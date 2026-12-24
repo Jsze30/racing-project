@@ -579,7 +579,15 @@ void terminalRoof(Geo g,int lod) {
         g.quad(b-drop,c-drop,c,b,lod==2?lit(ice.color,.65f):nickel);
         g.quad(d-drop,a-drop,a,d,trim);
         if (j==0) g.quad(a-drop,b-drop,b,a,shell);
-        if (j==15) g.quad(c-drop,d-drop,d,c,shell);
+        if (j==15) {
+            g.quad(c-drop,d-drop,d,c,shell);
+            // Rooflights between the purlins follow the eight arrivals bays below.
+            V3 span=unit(b-a),fall=unit(d-a);
+            Geo lights=g.local(Frame{(a+c)*.5f-span*2,cross(span,fall),span,fall});
+            lights.box({.06f,0,0},{.16f,31.36f,1.18f},iron);
+            for (int i=-4;i<4;++i)
+                pane(lights,{.16f,3.92f*(i+.5f),0},3.64f,.91f,lit(0xffcd94,.24f));
+        }
         g.quad({14,y,8.64f},{14,y+6,8.64f},{14,y+6,k-.34f},{14,y,h-.34f},glass(0x385774));
         g.quad({-18,y+6,8.64f},{-18,y,8.64f},{-18,y,h-.34f},{-18,y+6,k-.34f},blue);
         if (lod==2) continue;

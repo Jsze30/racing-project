@@ -275,7 +275,8 @@ void cooperative(Tile& out,Geo g,int detail) {
     if (detail==2) return;
     g.box({-5.27f,16.06f,5.08f},{23.06f,11.27f,.2f},iron);
     for (float x:{-13.f,-6.f,1.f}) shutter(g.local({x,11,pad}),detail);
-    g.text({1.f,10.979f,4.37f},-across,Up,"WEST QUAY",.71f,lit(0xb4f8ff,4),.85f);
+    g.box({1.f,10.51f,4.38f},{5.74f,.22f,.60f},enamel);
+    g.text({1.f,10.38f,4.38f},-across,Up,"WEST QUAY",.62f,lit(0xb4f8ff,4),.85f);
     if (detail) return;
     for (float x:{-16.36f,-9.5f,-2.5f,4.57f}) {
         g.tube({x,10.73f,pad},{x,10.73f,5.09f},.093f,alloy,10,false);
@@ -312,8 +313,8 @@ void portScreen(Tile& out,Geo g,int detail) {
     g.box({0,0,13.13f},{1.03f,5.95f,.149f},iron);
     g.box({0,0,2.08f},{.95f,5.91f,.23f},iron);
     g.box({-.46f,0,1.97f},{.12f,5.51f,.089f},ice);
-    g.box({.47f,0,1.67f},{.32f,3.49f,.87f},enamel);
-    g.text({.289f,0,1.67f},along,Up,"WEST QUAY",.537f,lit(0xe2fbff,3));
+    g.box({-.54f,0,2.04f},{.16f,3.49f,.64f},enamel);
+    g.text({-.64f,0,2.04f},along,Up,"WEST QUAY",.537f,lit(0xe2fbff,3));
     for (int i=0;i<5;++i) {
         float y=i%2 ? -1.87f : 1.87f;
         g.beam({.48f,y,.89f+i*2.31f},{.48f,-y,3.2f+i*2.31f},.16f,.14f,iron);

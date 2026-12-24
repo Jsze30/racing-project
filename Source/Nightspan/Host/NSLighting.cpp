@@ -343,11 +343,11 @@ UPlanarReflectionComponent* streetMirror(AActor* owner) {
     mirror->PrefilterRoughness = .014f;
     mirror->PrefilterRoughnessDistance = 2200;
     mirror->ExtraFOV = 2;
-    mirror->ShowFlags.SetDynamicShadows(false);
-    mirror->ShowFlags.SetVolumetricFog(false);
-    mirror->ShowFlags.SetTranslucency(false);
-    mirror->ShowFlags.SetAmbientOcclusion(false);
-    mirror->ShowFlags.SetFog(false);
+    mirror->SetShowFlagSettings({
+        {TEXT("DynamicShadows"),false}, {TEXT("VolumetricFog"),false},
+        {TEXT("Translucency"),false}, {TEXT("AmbientOcclusion"),false},
+        {TEXT("Fog"),false}
+    });
     mirror->SetVisibility(false);
     mirror->RegisterComponent();
     return mirror;

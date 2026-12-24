@@ -470,13 +470,11 @@ void campaignGeometry(Tile& out,const Lot& lot,int detail) {
             ad=campaigns[streetSlot(lot,7.f,std::size(campaigns))];
             trim=rng.index(3) ? Edges[ad] : mixColor(Edges[ad],0xffe8bf,.32f);
         } else {
-            // Walk the menu along the old pier in shop-sized intervals. Even
-            // the narrowest neighboring stalls get different trade signs.
+            // Offset the opposite stalls by half a cycle, as with the posters.
             constexpr std::string_view signs[]={
-                "FISH","OPEN","DINER","TEA","RICE","BROTH","SOUP","MARKET","BAR","CINEMA","ICE"};
-            float station=dot(lot.base.xy(),right(dir(lot.yaw)));
-            int slot=static_cast<int>(std::floor(station/7.f))+1024;
-            copy=signs[slot%std::size(signs)];
+                "BAR","DINER","CINEMA","TEA","MARKET","SHOP","FISH",
+                "BROTH","FIX","RICE","ICE","SOUP","SEW","OPEN"};
+            copy=signs[streetSlot(lot,7.f,std::size(signs))];
             if (roundSign(copy)) gap=1.61f;
             trim=copy=="TEA" ? 0x58ffba : copy=="ICE" ? 0x21dffc :
                  copy=="BAR" || copy=="CINEMA" ? 0xff2682 : pick%3 ? 0xff3223 : 0xff841f;

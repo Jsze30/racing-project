@@ -77,13 +77,13 @@ class StreetReflection {
         camera->CaptureSource = SCS_SceneColorHDRNoAlpha;
         camera->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
         camera->MaxViewDistanceOverride = 13000.f;
-        camera->ShowFlags.SetPostProcessing(false);
-        camera->ShowFlags.SetLighting(false);
-        camera->ShowFlags.SetDynamicShadows(false);
-        camera->ShowFlags.SetTranslucency(false);
-        camera->ShowFlags.SetFog(false);
-        camera->ShowFlags.SetAtmosphere(false);
-        camera->ShowFlags.SetAntiAliasing(false);
+        // Registration rebuilds ShowFlags from these overrides. Keep street lighting
+        // so non-emissive surfaces still reflect in the paint.
+        camera->SetShowFlagSettings({
+            {TEXT("DynamicShadows"),false}, {TEXT("AmbientOcclusion"),false},
+            {TEXT("Translucency"),false}, {TEXT("Fog"),false},
+            {TEXT("Atmosphere"),false}, {TEXT("AntiAliasing"),false}
+        });
         auto* target = NewObject<UTextureRenderTargetCube>(camera,NAME_None,RF_Transient);
         target->ClearColor = FLinearColor::Black;
         target->bAutoGenerateMips = true;
@@ -154,12 +154,11 @@ class RearCamera {
             camera->bCaptureOnMovement = false;
             camera->CaptureSource = SCS_SceneColorHDRNoAlpha;
             camera->FOVAngle = 86;
-            camera->ShowFlags.SetPostProcessing(false);
-            camera->ShowFlags.SetDynamicShadows(false);
-            camera->ShowFlags.SetScreenSpaceReflections(false);
-            camera->ShowFlags.SetAmbientOcclusion(false);
-            camera->ShowFlags.SetVolumetricFog(false);
-            camera->ShowFlags.SetMotionBlur(false);
+            camera->SetShowFlagSettings({
+                {TEXT("PostProcessing"),false}, {TEXT("DynamicShadows"),false},
+                {TEXT("ScreenSpaceReflections"),false}, {TEXT("AmbientOcclusion"),false},
+                {TEXT("VolumetricFog"),false}, {TEXT("MotionBlur"),false}
+            });
             camera->HideComponent(cabin);
             camera->TextureTarget = NewObject<UTextureRenderTarget2D>(camera,NAME_None,RF_Transient);
             camera->RegisterComponent();

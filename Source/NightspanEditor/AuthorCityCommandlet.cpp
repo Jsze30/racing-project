@@ -32,6 +32,7 @@
 #include "Materials/MaterialExpressionTransform.h"
 #include "Materials/MaterialExpressionUtils.h"
 #include "Materials/MaterialExpressionVertexColor.h"
+#include "Materials/MaterialExpressionWorldPosition.h"
 #include "Misc/App.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
@@ -58,13 +59,14 @@ struct TileRecipe {
     float NormalStrength;
 };
 
+constexpr float AsphaltMeanRoughness = .671f;
 constexpr TileRecipe Tiles[] = {
-    {Surface::Asphalt,  TEXT("Asphalt"),   .95f, .007f, .671f,  .51f,  .29f},
+    {Surface::Asphalt,  TEXT("Asphalt"),   .95f, .007f, AsphaltMeanRoughness, .51f, .29f},
     {Surface::Concrete, TEXT("Concrete"), 1.18f, .08f,  .495f,  .65f,  .66f},
     {Surface::FacadeA,  TEXT("FacadeA"),  1.15f, .012f, .343f,  .91f,  .86f},
     {Surface::FacadeB,  TEXT("FacadeB"),  1.30f, .024f, .131f, 1.08f,  .72f},
     {Surface::Metal,    TEXT("Metal"),    3.15f, .20f,  .266f, 1.30f,  .66f},
-    {Surface::Marking,  TEXT("Marking"),   .57f, .47f,  .506f, 1.25f,  .46f},
+    {Surface::Marking,  TEXT("Marking"),   .34f, .54f,  .506f, 1.25f,  .46f},
     {Surface::Rock,     TEXT("Rock"),    16.00f, .055f, .676f,  .74f,  .92f}
 };
 
@@ -418,6 +420,17 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
                 Roughness = G.AtLeast(G.Add(G.Offset(Roughness, -.054f), G.Scale(Pool, -.255f)), .09f);
                 Relief = G.Offset(G.Scale(Pool, -.77f), 1.f);
                 Base = G.Multiply(Base, G.Offset(G.Scale(Pool, -.18f), 1.f));
+            } else if (Slot == Surface::Marking) {
+                // Match the road's 4 m projection. Exposed aggregate and cracks
+                // interrupt the pigment and its return, fading out in coarse mips.
+                auto* RoadUV = G.Node<UMaterialExpressionMultiply>();
+                RoadUV->A.Connect(1, G.Node<UMaterialExpressionWorldPosition>()); // XY in centimeters
+                RoadUV->ConstB = 1.f / 400;
+                Expr* Grit = G.Channel(G.Sample(Textures.FindChecked(TEXT("Asphalt_Roughness")), RoadUV));
+                Expr* Wear = G.Add(G.Offset(Grit, -AsphaltMeanRoughness), G.Scale(G.Offset(Grain, -Tile.MeanRoughness), .5f));
+                Expr* Coverage = G.Offset(G.Scale(G.Saturate(G.Scale(Wear, 7.f)), -.7f), 1.f);
+                Base = G.Multiply(Base, Coverage);
+                Emission = G.Multiply(Emission, Coverage);
             } else if (Slot == Surface::FacadeA) {
                 // The apartment tile has dark glossy panes set into pale rough masonry.
                 Expr* Panes = G.Saturate(G.Scale(G.Offset(Grain, -.42f), -3.5f));

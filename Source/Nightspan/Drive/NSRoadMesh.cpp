@@ -8,6 +8,7 @@ constexpr Mat pavement{0x9da3af,.39f,0,0,Surface::Asphalt};
 constexpr Mat whiteLine{0xe5e4d9,.42f,0,.065f,Surface::Marking};
 constexpr Mat amberLine{0xf0b844,.42f,0,.055f,Surface::Marking};
 constexpr float paintLift=.008f;
+constexpr float paintRepeat=3.2f;
 constexpr float loweredCurb=.025f;
 constexpr float crownInset=1.45f;
 constexpr float dashPeriod=Road::dashPeriod;
@@ -431,8 +432,15 @@ V3 stripPoint(const PavingRow& a,const PavingRow& b,float s,float u) {
     return start+(a.at(left+1)-start)*across+(end-a.at(left+1))*t;
 }
 
+// Road Lines 004 has black margins. Keep the chipped edges at columns
+// 86 and 189 across the stroke and run its long axis down the road.
+V2 paintUV(float across,float along) {
+    return {.336f+.402f*across,along};
+}
+
 void stripe(Geo g,const PavingRow& a,const PavingRow& b,float start,float end,
-            float left,float edge,Mat m,unsigned roadSeed=0) {
+            float left,float edge,Mat m,float repeatsPerMeter=0,unsigned roadSeed=0) {
+    const float barStart=start,barDepth=end-start;
     start=std::max(start,a.s);
     end=std::min(end,b.s);
     if (end-start<.0005f) return;
@@ -441,8 +449,18 @@ void stripe(Geo g,const PavingRow& a,const PavingRow& b,float start,float end,
     };
     auto panel=[&](float from,float to,Mat ink) {
         V3 p=corner(from,left),q=corner(to,left),u=corner(to,edge),v=corner(from,edge);
-        // Keep the same paint grain across cuts. Short faded patches occupy
-        // the full footprint of the edge line without stacking extra faces.
+        if (ink.surface==Surface::Marking) {
+            if (!repeatsPerMeter) { // Stop bar, including pieces cut by a paving row.
+                float w=len(a.rightEdge-a.center)/paintRepeat;
+                auto uv=[&](float s,float y){return paintUV((s-barStart)/barDepth,y*w);};
+                return g.panel(p,q,u,v,ink,uv(from,left),uv(to,left),uv(to,edge),uv(from,edge));
+            }
+            // Stagger parallel strokes and rebase by whole repeats across cuts.
+            float phase=std::fmod(from*repeatsPerMeter+left,1.f);
+            float finish=phase+(to-from)*repeatsPerMeter;
+            return g.panel(p,q,u,v,ink,paintUV(0,phase),paintUV(0,finish),
+                           paintUV(1,finish),paintUV(1,phase));
+        }
         float phase=std::fmod(from*.5f,1.f);
         float across=std::fmod(left*len(a.rightEdge-a.center)*.5f,1.f);
         g.quad(p,q,u,v,ink,{(to-from)*.5f,len(v-p)*.5f},{phase,across});
@@ -498,13 +516,15 @@ void longitudinal(Geo g,const City& city,const Road& r,const PavingRow& a,const 
         }
     }
     const bool clipped=std::min(len2(a.rightEdge-a.left),len2(b.rightEdge-b.left))<4*w*w-.1f;
+    // End on a whole repeat where continuous stripes cross road IDs.
+    const float rate=std::max(1.f,std::round(r.length()/paintRepeat))/r.length();
     city.stripes(r,(a.s+b.s)*.5f,clipped,[&](float offset,bool amber,float on,float period) {
         float left=(offset-Road::stripeHalfWidth)/w,rightLine=(offset+Road::stripeHalfWidth)/w;
         if (!period) {
             unsigned seed=amber ? 0 : unsigned(r.a)*7919u+unsigned(r.b)*137u;
-            stripe(g,a,b,lo,hi,left,rightLine,amber ? amberLine : whiteLine,seed);
+            stripe(g,a,b,lo,hi,left,rightLine,amber ? amberLine : whiteLine,rate,seed);
         } else for (float s=std::floor(a.s/period)*period;s<b.s;s+=period)
-            stripe(g,a,b,std::max(lo,s),std::min(hi,s+on),left,rightLine,whiteLine);
+            stripe(g,a,b,std::max(lo,s),std::min(hi,s+on),left,rightLine,whiteLine,rate);
     });
     if (detail || city.branch(r)) return;
     float s=std::ceil((a.s-reflectorPhase)/dashPeriod)*dashPeriod+reflectorPhase;
@@ -689,8 +709,15 @@ void crossing(Geo g,V3 origin,V3 p,V3 q,V3 r,const Road& road,int node,int bars,
                 paint.rough=.54f;
             }
         }
-        for (int k=2;k<n;++k)
-            ink.tri(poly[0],poly[k-1],poly[k],paint);
+        // Keep the underlying plane and the same UVs on both sides of each cut.
+        const V3 normal=cross(b-a,c-a);
+        const auto base=static_cast<std::uint32_t>(ink.mesh.vertices.size());
+        for (int k=0;k<n;++k) {
+            V3 v=poly[k];
+            ink.vertex(v,normal,paintUV(.5f+(v.y-y)/.48f,(v.x+y)/paintRepeat),paint);
+            if (k>=2 && len2(cross(poly[k-1]-poly[0],v-poly[0]))>0)
+                ink.face(base,base+k-1,base+k);
+        }
     }
 }
 

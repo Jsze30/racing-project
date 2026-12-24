@@ -28,14 +28,17 @@ struct Wheel {
     bool contact=true;
 };
 struct Vehicle {
+    static constexpr float ShiftHold=.35f; // Seconds locked in the new ratio after torque returns.
     Model model=Model::Kestrel;
     V3 p{},velocity{}; // Ground reference at the axle midpoint, in world axes.
     float yaw=0,pitch=0,roll=0,yawRate=0,pitchRate=0,rollRate=0;
     float heave=0,heaveRate=0,steerAngle=0,ax=0,ay=0;
     float rpm=0,shiftTime=0,aero=0,skid=0,impact=0,accelDemand=0,brakeDemand=0;
+    float regeneration=0; // Fraction of rated energy recovery delivered by the tires.
     int gear=1,road=-1; // -1 denotes reverse.
     bool parking=true,braking=false;
     std::array<Wheel,4> wheels{}; // Front left, front right, rear left, rear right. Bikes use 0 and 2.
+    bool shifting()const{return shiftTime>ShiftHold;}
     float speed()const{return dot(velocity.xy(),dir(yaw));}
     float kmh()const{return len(velocity.xy())*3.6f;}
     Frame body()const{return pose(p+Up*heave,yaw,pitch,roll);}

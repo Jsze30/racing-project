@@ -52,7 +52,6 @@ static float axleTorque(Vehicle& v, const Spec& s, float speed, float dt) {
     }
 
     // The timer includes the post-engagement hold, so a shift cannot hunt between ratios.
-    constexpr float dwell = .35f;
     if (!hold) {
         if (rpm >= .96f * s.redline && gear + 1 < int(s.ratios.size()) && s.ratios[gear + 1] > 0.f) {
             ++v.gear;
@@ -66,13 +65,13 @@ static float axleTorque(Vehicle& v, const Spec& s, float speed, float dt) {
         }
         if (v.gear != gear + 1) {
             ratio = s.ratios[v.gear - 1];
-            v.shiftTime = dwell + (s.bike ? .045f : .075f);
+            v.shiftTime = Vehicle::ShiftHold + (s.bike ? .045f : .075f);
         }
     }
     const float shaft = std::max(s.idle, output * ratio);
     const bool limiter = shaft >= s.redline || (v.rpm >= s.redline && shaft > .97f * s.redline);
     v.rpm = limiter ? s.redline : shaft;
-    if (limiter || v.shiftTime > dwell) return 0.f;
+    if (limiter || v.shifting()) return 0.f;
     float torque = engineTorque(s, shaft) * ratio * s.finalDrive * .93f * v.accelDemand;
     if (reverse) {
         torque = -std::min(torque, s.mass * s.rearRadius * (s.bike ? 1.6f : 3.5f))
@@ -526,11 +525,14 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
         skid = std::max(skid, smooth(.75f, 1.6f, scrub) * smooth(1.f, 5.f, len(atPatch)));
     }
     v.skid = damp(v.skid, skid, skid > v.skid ? 35.f : 11.f, dt);
-    // Let delivered regeneration fluctuate with wheel load without flashing
-    // the lamps. A weak lift setting cannot latch them after pedal release.
+    v.regeneration = sat(regen / (s.mass * lift[model]));
+    // Switch on at measured deceleration, then keep the lamps steady through
+    // tire-load variations during a sustained lift. Never latch on weak regen.
     constexpr float lampOn = 1.3f, lampOff = 1.1f;
-    const float threshold = v.braking && lift[model] > lampOn ? lampOff : lampOn;
-    v.braking = v.brakeDemand > 0.f || controls.handbrake || regen > threshold * s.mass;
+    const bool holding = v.braking && lift[model] > lampOn;
+    const bool coasting = holding && v.accelDemand == 0.f && coast > lampOff * s.mass && regen > 0.f;
+    v.braking = v.brakeDemand > 0.f || controls.handbrake || coasting ||
+                regen > (holding ? lampOff : lampOn) * s.mass;
     const float staticBrake = controls.handbrake ? (1.f - s.frontWeight) * s.mass * Gravity : service;
     const bool hold = len2(velocity) < .01f && controls.throttle == 0.f &&
         std::min(staticBrake, mu * totalLoad) > len(force.xy());

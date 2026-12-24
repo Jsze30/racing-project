@@ -1,24 +1,32 @@
 #include "Host/NSPresentation.h"
 
 #include "Audio.h"
+#include "AudioDevice.h"
 #include "Components/AudioComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Sound/ReverbEffect.h"
 #include "Sound/SoundWaveProcedural.h"
+#include "UObject/StrongObjectPtrTemplates.h"
+#include <utility>
 
 namespace night::host {
 namespace {
 constexpr int32 SampleRate = 48000;
 constexpr int32 BytesPerSecond = SampleRate * sizeof(int16);
+// The Mac mixer includes platform headroom and a mono-to-stereo pan law.
+// Leave room for an impact on top of a full-throttle tunnel pass.
+constexpr float MixGain = 3.15f;
 
 // The actor owns the component, which in turn keeps its current wave alive.
 // Only the engine's procedural FIFO crosses the audio thread boundary.
 class Track {
     TWeakObjectPtr<UAudioComponent> component;
-    TArray<uint8> pcm;
-    int32 cursor = 0;
+    TArray<uint8> storage;
+    TConstArrayView<uint8> pcm;
+    int32 cursor = 0, reserve = BytesPerSecond / 4;
     float gain = 0.f, pitch = 1.f, cutoff = 18000.f;
     bool suspended = false;
 
@@ -33,10 +41,9 @@ class Track {
     }
 
     void refill(USoundWaveProcedural* wave) {
-        // Even at double pitch, leave 125 ms for a slow display frame.
         const int32 queued = wave->GetAvailableAudioByteCount();
-        if (queued >= BytesPerSecond / 4) return;
-        int32 remaining = BytesPerSecond / 2 - queued;
+        if (queued >= reserve) return;
+        int32 remaining = reserve + BytesPerSecond / 4 - queued;
         while (remaining > 0) {
             const int32 count = FMath::Min(remaining, pcm.Num() - cursor);
             wave->QueueAudio(pcm.GetData() + cursor, count);
@@ -53,7 +60,7 @@ public:
         }
     }
 
-    void load(AActor* owner, const TCHAR* file) {
+    static TArray<uint8> read(const TCHAR* file) {
         const FString path = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("DriveAudio"), file);
         TArray<uint8> bytes;
         FWaveModInfo info;
@@ -63,17 +70,51 @@ public:
             *info.pSamplesPerSec != SampleRate || *info.pBitsPerSample != 16 ||
             !info.SampleDataStart || !info.SampleDataSize || info.SampleDataSize % sizeof(int16)) {
             UE_LOG(LogTemp, Warning, TEXT("Nightspan audio skipped %s (expected mono PCM16 48 kHz)"), *path);
-            return;
+            return {};
         }
-        pcm.Append(info.SampleDataStart, static_cast<int32>(info.SampleDataSize));
+        return TArray<uint8>(info.SampleDataStart, static_cast<int32>(info.SampleDataSize));
+    }
+
+    void load(AActor* owner, const TCHAR* file, bool reverberate = true) {
+        storage = read(file);
+        bind(owner, storage, false, 0, reverberate);
+    }
+
+    void bind(AActor* owner, TConstArrayView<uint8> sample, bool spatial, int32 offset, bool reverberate = false) {
+        if (sample.IsEmpty()) return;
+        pcm = sample;
+        cursor = offset;
         auto* output = NewObject<UAudioComponent>(owner);
         output->SetAutoActivate(false);
         output->bAutoDestroy = false;
         output->bStopWhenOwnerDestroyed = true;
-        output->bAllowSpatialization = false;
+        // UE needs the attenuation path for manual reverb sends, even on
+        // centered sources such as the engine. Apply distance gain only once.
+        output->bAllowSpatialization = spatial || reverberate;
+        output->bReverb = reverberate;
+        output->bOverrideAttenuation = true;
+        auto& settings = output->AttenuationOverrides;
+        settings.bSpatialize = spatial;
+        settings.bAttenuate = false;
+        settings.bEnableReverbSend = reverberate;
+        settings.ReverbSendMethod = EReverbSendMethod::Manual;
+        settings.ManualReverbSendLevel = 0.f;
+        if (spatial) {
+            // Cover a 250 ms stall at maximum traffic pitch (1.2 x 1.2).
+            reserve = BytesPerSecond * 2 / 5;
+            output->SetAbsolute(true, true, true);
+        }
         output->SetupAttachment(owner->GetRootComponent());
         output->RegisterComponent();
         component = output;
+    }
+
+    void send(float amount) {
+        if (auto* output = component.Get()) {
+            auto settings = output->AttenuationOverrides;
+            settings.ManualReverbSendLevel = amount;
+            output->AdjustAttenuation(settings);
+        }
     }
 
     void loop(float volume, float rate, float master, float dt, float lowPass = 18000.f) {
@@ -94,7 +135,7 @@ public:
         refill(wave);
         pitch = output->IsPlaying() && !suspended ? damp(pitch, rate, 50.f, dt) : rate;
         output->SetPitchMultiplier(pitch);
-        output->SetVolumeMultiplier(level);
+        output->SetVolumeMultiplier(level * MixGain);
         if (std::abs(lowPass - cutoff) > 1.f) {
             output->SetLowPassFilterEnabled(lowPass < 18000.f);
             output->SetLowPassFilterFrequency(lowPass);
@@ -103,6 +144,26 @@ public:
         if (suspended) output->SetPaused(false);
         suspended = false;
         if (!output->IsPlaying()) output->Play();
+    }
+
+    void place(V3 p, float yaw, float tilt) {
+        if (auto* output = component.Get())
+            output->SetWorldLocationAndRotation(FVector(p.x, p.y, p.z) * 100.,
+                                                 FRotator(degrees(tilt), degrees(yaw), 0.));
+    }
+
+    // Keep refilling the old source until it is quiet enough to move.
+    bool release(float master, float dt) {
+        if (auto* output = component.Get(); output && !suspended && output->IsPlaying()) {
+            loop(0.f, pitch, master, dt, cutoff);
+            if (!suspended) return false;
+        }
+        gain = 0.f;
+        return true;
+    }
+
+    void hold(float master, float dt) {
+        loop(gain, pitch, master, dt, cutoff);
     }
 
     void hit(float strength, float level) {
@@ -114,7 +175,7 @@ public:
         wave->QueueAudio(pcm.GetData(), pcm.Num());
         const float rate = lerp(1.12f, .88f, strength);
         output->SetPitchMultiplier(rate);
-        output->SetVolumeMultiplier(level * std::sqrt(strength));
+        output->SetVolumeMultiplier(level * std::sqrt(strength) * MixGain);
         output->Play();
         output->StopDelayed(wave->Duration / rate);
     }
@@ -138,25 +199,146 @@ float waterfront(V2 position) {
 }
 
 class DriveAudio final : public Audio {
-    Track engine, idle, v12, moto, electric, tires, skid, harbor, impact;
+    FAudioDeviceHandle device;
+    TStrongObjectPtr<UReverbEffect> tunnel;
+    Track engine, idle, v12, moto, electric, reduction, belt, regeneration, shift;
+    Track tires, skid, harbor, impact, wind, suspension;
+    std::array<float,4> previousTravel{};
+    float interior = 0.f, suspensionDelay = 0.f;
+    bool moving = false;
+    bool shifting = false;
     float master = 0.f, cabin = 0.f, shore = 0.f, lastImpact = 0.f, hitDelay = 0.f;
     bool enabled = false, paused = false;
     Model model = Model::Kestrel;
 
+    // The bank outlives every view. Each component has its own phase and FIFO.
+    TArray<uint8> trafficPCM;
+    static constexpr int TrafficVoices = 4;
+    std::array<Track, TrafficVoices> traffic;
+    std::array<int, TrafficVoices> assigned{};
+    V3 lastPlayer{};
+
+    // Ramp the wet signal at the two actual tunnel mouths. Road names also
+    // cover the open cuttings, and a different road passes above each bore.
+    Deck acoustics(const Game& game) {
+        const Vehicle& v = game.player;
+        Deck deck = Deck::Ground;
+        float amount = 0;
+        if (v.road >= 0 && v.road < int(game.city->roads.size())) {
+            const Road& road = game.city->roads[v.road];
+            deck = road.deck;
+            if (deck == Deck::Tunnel) {
+                const Hit h = game.city->sample(v.p, v.road);
+                if (h.road == v.road && std::abs(v.p.z - h.groundZ) < 1.f)
+                    amount = sat(std::min(h.s, road.length() - h.s) / 15.f);
+            }
+        }
+        if (amount != interior && device.IsValid()) {
+            if (interior == 0.f)
+                device->ActivateReverbEffect(tunnel.Get(),tunnel->GetFName(),1.f,1.f,.02f);
+            if (amount == 0.f)
+                device->DeactivateReverbEffect(tunnel->GetFName());
+            for (Track* track : {&engine,&idle,&v12,&moto,&electric,&reduction,&belt,&regeneration,
+                                 &shift,&tires,&skid,&impact,&suspension})
+                track->send(.35f * amount);
+            interior = amount;
+        }
+        return deck;
+    }
+
+    void updateTraffic(const Game& game, float dt, float outside, float cutoff, bool changed) {
+        if (trafficPCM.IsEmpty()) return;
+        const int limit = game.quality == Quality::Core ? 2 : TrafficVoices;
+        if (paused) {
+            // Freeze the pass during garage camera movement, including a quick cancel.
+            int held = 0;
+            for (int i = 0; i < TrafficVoices; ++i)
+                if (assigned[i]) traffic[i].hold(++held <= limit ? master : 0.f, dt);
+            return;
+        }
+        const Vehicle& v = game.player;
+        const bool cut = changed || len(v.p - lastPlayer) > 6.f + dt * len(v.velocity);
+        lastPlayer = v.p;
+        const V3 listener = game.camera().p;
+        // Traffic retains velocity but no previous pose. Match the lens interpolation time.
+        const float lag = clamp(FixedDt - float(game.accumulator), 0.f, FixedDt);
+        const auto position = [lag](const TrafficCar& car) { return car.p - car.velocity * lag; };
+        std::array<std::pair<float, const TrafficCar*>, TrafficVoices> nearest{};
+        for (const TrafficCar& car : game.traffic.cars) {
+            const float d2 = len2(position(car) - listener);
+            if (d2 >= 80.f * 80.f) continue;
+            auto candidate = std::pair{d2, &car};
+            for (int i = 0; i < limit && candidate.second; ++i)
+                if (!nearest[i].second || candidate.first < nearest[i].first)
+                    std::swap(nearest[i], candidate);
+        }
+
+        // Only IDs survive the frame. Count fading voices against the cap.
+        int occupied = TrafficVoices - std::count(assigned.begin(), assigned.end(), 0);
+        for (int i = 0; i < TrafficVoices; ++i) {
+            if (!assigned[i]) continue;
+            const bool keep = std::any_of(nearest.begin(), nearest.end(), [&](const auto& entry) {
+                return entry.second && entry.second->id == assigned[i];
+            });
+            if (keep && !cut) continue;
+            if (traffic[i].release(cut || occupied > limit ? 0.f : master, dt)) {
+                assigned[i] = 0;
+                --occupied;
+            }
+        }
+        for (const auto& [d2, car] : nearest) {
+            if (!car) break;
+            auto slot = std::find(assigned.begin(), assigned.end(), car->id);
+            if (slot == assigned.end()) {
+                if (occupied >= limit) continue;
+                slot = std::find(assigned.begin(), assigned.end(), 0);
+                *slot = car->id;
+                ++occupied;
+            }
+            Track& voice = traffic[slot - assigned.begin()];
+            const V3 p = position(*car);
+            const float distance = std::sqrt(d2);
+            // Use physical velocities so a camera cut never produces a fly-by.
+            const float closing = dot(v.velocity - car->velocity, unit(p - listener));
+            const float doppler = clamp(343.f / (343.f - closing), .85f, 1.2f);
+            const float rate = lerp(.8f, 1.2f, sat(car->speed / 30.f)) * doppler;
+            const float gain = .18f * (5.f / std::max(5.f, distance)) * sat((80.f - distance) / 20.f);
+            voice.place(p, car->yaw, car->pitch);
+            voice.loop(gain * outside, rate, master, dt, cutoff);
+        }
+    }
+
 public:
     explicit DriveAudio(AActor* owner) {
         UWorld* world = IsValid(owner) ? owner->GetWorld() : nullptr;
-        if (!world || !world->AllowAudioPlayback() || !world->GetAudioDeviceRaw()) return;
+        if (!world || !world->AllowAudioPlayback()) return;
+        device = world->GetAudioDevice();
+        if (!device.IsValid()) return;
+        tunnel.Reset(NewObject<UReverbEffect>());
+        tunnel->DecayTime = 1.2f;
         engine.load(owner, TEXT("Engine.wav"));
         idle.load(owner, TEXT("Idle.wav"));
         v12.load(owner, TEXT("V12.wav"));
         moto.load(owner, TEXT("Moto.wav"));
         electric.load(owner, TEXT("Electric.wav"));
+        reduction.load(owner, TEXT("Reduction.wav"));
+        belt.load(owner, TEXT("Belt.wav"));
+        regeneration.load(owner, TEXT("Regeneration.wav"));
+        shift.load(owner, TEXT("Gearshift.wav"));
         tires.load(owner, TEXT("Tires.wav"));
         skid.load(owner, TEXT("Skid.wav"));
-        harbor.load(owner, TEXT("Harbor.wav"));
+        harbor.load(owner, TEXT("Harbor.wav"), false);
+        wind.load(owner, TEXT("Wind.wav"), false);
         impact.load(owner, TEXT("Impact.wav"));
+        suspension.load(owner, TEXT("Suspension.wav"));
+        trafficPCM = Track::read(TEXT("Traffic.wav"));
+        const int32 stride = trafficPCM.Num() / TrafficVoices / sizeof(int16) * sizeof(int16);
+        for (int i = 0; i < TrafficVoices; ++i) traffic[i].bind(owner, trafficPCM, true, i * stride);
         enabled = true;
+    }
+
+    ~DriveAudio() override {
+        if (device.IsValid() && interior > 0.f) device->DeactivateReverbEffect(tunnel->GetFName());
     }
 
     void update(const Game& game, float dt) override {
@@ -166,8 +348,14 @@ public:
         dt = clamp(dt, 0.f, .25f);
         const bool changed = model != v.model;
         if (paused && game.paused() && master == 0.f && !changed) return;
+        const Deck deck = acoustics(game);
         if (changed || (!paused && game.paused())) {
             impact.silenceHit();
+            suspension.silenceHit();
+            shift.silenceHit();
+            shifting = false;
+            moving = false;
+            suspensionDelay = 0.f;
             hitDelay = 0.f;
         }
         model = v.model;
@@ -184,11 +372,14 @@ public:
         cabin = approach(cabin, enclosed ? 1.f : 0.f, dt / .18f);
         const float outside = 1.f - .5f * cabin;
         const float cutoff = lerp(18000.f, 4000.f, cabin);
+        updateTraffic(game, dt, outside, cutoff, changed);
         const float speed = len(v.velocity.xy());
         const float rpm = sat((v.rpm - s.idle) / (s.redline - s.idle));
-        // The shift timer includes a 350 ms hold after the torque cut.
-        const float load = v.shiftTime > .35f || v.rpm >= s.redline ? 0.f : sat(v.accelDemand);
+        const float load = v.shifting() || v.rpm >= s.redline ? 0.f : sat(v.accelDemand);
         const float motor = master * (1.f - .24f * cabin);
+        if (shifting && !v.shifting() && !paused && v.shiftTime > 0.f)
+            shift.hit(s.bike ? .23f : .8f, (.17f + .14f * load) * motor);
+        shifting = !paused && v.shifting();
         const float blend = smooth(0.f, .22f, rpm + .095f * load);
         const float drive = std::sqrt(blend) * (.17f + .23f * load + .07f * rpm);
         const float rate = .62f + 1.3f * rpm;
@@ -199,32 +390,53 @@ public:
         engine.loop(v.model == Model::Kestrel ? drive : 0.f, rate, motor, dt);
         v12.loop(hybrid ? drive * .91f : 0.f, rate, motor, dt);
         moto.loop(v.model == Model::Kite ? drive : 0.f, rate, motor, dt);
-        const float whine = smooth(0.f, .1f, rpm) * (.11f + .20f * load + .05f * rpm);
+        const float turning = smooth(0.f, .085f, rpm);
+        const float whine = turning * (.18f + .34f * load + .06f * rpm);
         const float tone = v.model == Model::Halcyon ? 1.06f : s.bike ? .89f : 1.f;
-        electric.loop(s.electric ? whine : hybrid ? whine * .32f * load : 0.f,
+        const float traction = s.electric ? 1.f - .85f * v.regeneration : hybrid ? .25f * load : 0.f;
+        electric.loop(whine * traction * (v.model == Model::Alba ? .48f : 1.f),
                       tone * (.55f + 1.31f * rpm), motor, dt);
+        const float mesh = v.model == Model::Alba ? .45f : s.bike ? .21f : .14f;
+        reduction.loop(s.electric ? mesh * turning * (.46f + .54f * load) : 0.f,
+                       tone * (.63f + 1.05f * rpm), motor, dt);
+        belt.loop(v.model == Model::Wraith ? turning * (.04f + .07f * load) : 0.f,
+                  .56f + .88f * rpm, motor, dt);
+        // The tire model excludes friction brakes, handbrake lock and unladen wheels.
+        regeneration.loop(v.regeneration * turning * (hybrid ? .1f : .22f),
+                          tone * (.57f + .97f * rpm), motor, dt);
 
-        float weight = 0.f, scrub = 0.f;
-        for (const Wheel& wheel : v.wheels) {
+        float weight = 0.f, scrub = 0.f, compression = 0.f;
+        for (std::size_t i = 0; i < v.wheels.size(); ++i) {
+            const Wheel& wheel = v.wheels[i];
+            const float before = std::exchange(previousTravel[i], wheel.travel);
             if (!wheel.contact || wheel.load <= 0.f) continue;
+            if (wheel.travel > .055f || before < -.020f)
+                compression = std::max(compression, (wheel.travel - before) / std::max(dt, FixedDt));
             const float share = wheel.load / (s.mass * Gravity);
             const float slip = std::hypot(wheel.slip, wheel.slide) * std::max(1.f, speed);
             const float slide = sat((slip - .4f) / 3.6f);
             weight += share;
             scrub += share * slide * slide;
         }
+        // The rear axle and the return from the curb belong to the same hit.
+        suspensionDelay = std::max(0.f,suspensionDelay - dt);
+        const bool atSpeed = !paused && !changed && speed > 6.f;
+        if (moving && atSpeed && suspensionDelay == 0.f && v.impact <= .025f && compression > .85f) {
+            suspension.hit(sat((compression - .4f) / 1.6f), .22f * master * (1.f - .2f * cabin));
+            suspensionDelay = 1.2f;
+        }
+        moving = atSpeed;
         const float contact = std::sqrt(sat(weight));
         const float slide = std::max(std::sqrt(sat(scrub)), v.skid * contact);
         const float roll = sat((speed - 1.f) / 24.f) * contact;
         const float pace = sat(speed / 55.f);
-        tires.loop((.12f + .08f * pace) * roll * outside, .73f + .56f * pace, master, dt, cutoff);
+        tires.loop((.22f + .14f * pace) * roll * outside, .73f + .56f * pace, master, dt, cutoff);
         skid.loop(.31f * slide * (1.f - .28f * cabin), .86f + .2f * pace + .09f * slide, master, dt);
 
-        Deck deck = Deck::Ground;
-        if (game.city && v.road >= 0 && v.road < static_cast<int>(game.city->roads.size()))
-            deck = game.city->roads[v.road].deck;
         const bool bridge = deck == Deck::HighBridge || deck == Deck::LowBridge;
-        const float exposure = deck == Deck::Tunnel ? .25f : bridge ? 1.4f : 1.f;
+        const float exposure = bridge ? 1.4f : lerp(1.f, .25f, interior);
+        const float rush = .13f * smooth(5.f,45.f,speed) * outside * (s.bike ? 1.58f : 1.f);
+        wind.loop(rush * (bridge ? 1.41f : 1.f), .84f + .32f * pace, master, dt, cutoff);
         shore = damp(shore, waterfront(v.p.xy()), 5.f, dt);
         harbor.loop((.035f + .11f * shore) * exposure * outside, 1.f, master, dt, cutoff);
     }
