@@ -68,10 +68,11 @@ const PAIRED = 0, DRIVING = 1, MENU = 3;
 const clamp = value => Math.max(-1, Math.min(1, value));
 
 async function enableMotion() {
-  if (!window.DeviceMotionEvent) return false;
+  const sensor = window.DeviceMotionEvent || window.DeviceOrientationEvent;
+  if (!sensor) return false;
   try {
-    if ("requestPermission" in DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === "function" &&
-        await DeviceMotionEvent.requestPermission() !== "granted") return false;
+    if ("requestPermission" in sensor && typeof sensor.requestPermission === "function" &&
+        await sensor.requestPermission() !== "granted") return false;
     return true;
   } catch {
     return false;
@@ -187,6 +188,7 @@ function controller(writer, signal, close, motion) {
     button: /** @type {HTMLButtonElement} */ (element(id)),
     pointer: /** @type {number | null} */ (null),
     pressure: 0,
+    origin: 0,
     /** @param {number} value */
     setPressure(value) {
       if (this.pressure === value) return;
@@ -212,8 +214,13 @@ function controller(writer, signal, close, motion) {
   let writing = false;
   let pending = false;
 
-  let landscapeSide = 0;
   let lastSample = -Infinity;
+  let lastMotion = -Infinity;
+  let lastBind = -Infinity;
+  let orientationSide = 0;
+  let motionSide = 0;
+  let angle = 0;
+  const staleAfter = 300;
   let tilt = 0;
   /** @type {{pointer: number, pedal: boolean, start: number, range: number, value: number} | null} */
   let drag = null;
@@ -268,9 +275,11 @@ function controller(writer, signal, close, motion) {
       pause(true);
       return;
     }
-    const hasTilt = now - lastSample < 250;
+    const age = now - lastSample;
+    const hasTilt = age < staleAfter;
     if (hasTilt !== slide.hidden) slide.hidden = hasTilt;
-    const steer = drag ? drag.value : hasTilt ? tilt : 0;
+    // Brief gaps between sensor events should not snap the wheel straight.
+    const steer = drag ? drag.value : tilt * Math.max(0, Math.min(1, (400 - age) / 225));
     needle.style.left = (50 + 50 * steer) + "%";
 
     // Keep only the latest input if the browser stalls a write.
@@ -305,6 +314,7 @@ function controller(writer, signal, close, motion) {
     const elapsed = now - lastTick;
     if (state !== -1 && (elapsed > 180 || now - lastReply > 180)) pause(true);
     lastTick = now;
+    if (motion && driving && !document.hidden && now - lastSample > 500 && now - lastBind > 1500) bindSensors();
     for (const pedal of pedals) {
       if (pedal.pointer !== null) {
         const ramp = pedal === gas ? 115 : 72;
@@ -358,29 +368,60 @@ function controller(writer, signal, close, motion) {
     }
   }
 
+  // Both event types use the phone's physical axes, including in portrait.
+  // Some browsers report opposite gravity signs. Match each source once,
+  // using the other stream when available, then keep the same landscape end.
+  /** @param {number} x @param {number} y @param {number} now */
+  function side(x, y, now) {
+    if (now - lastSample < 500) return Math.sign(x * Math.cos(angle) + y * Math.sin(angle));
+    return Math.abs(x) >= Math.abs(y) ? Math.sign(x) : 0;
+  }
+
+  /** @param {number} x @param {number} y @param {number} now */
+  function steerFromGravity(x, y, now) {
+    if (drag?.pedal) drag = null;
+    const dt = now - lastSample;
+    lastSample = now;
+    angle = Math.atan2(y, x);
+    const degrees = angle * 180 / Math.PI;
+    const travel = Math.max(0, Math.abs(degrees) - 1.6) / (32 - 1.6);
+    const target = Math.sign(degrees) * Math.min(1, travel * (.68 + .32 * travel));
+    if (dt > staleAfter) tilt = target;
+    else tilt += (target - tilt) * (1 - Math.exp(-dt / 34));
+  }
+
   /** @param {DeviceMotionEvent} event */
   function onMotion(event) {
     const g = event.accelerationIncludingGravity;
     if (!g || g.x === null || g.y === null || !Number.isFinite(g.x) || !Number.isFinite(g.y) || document.hidden) return;
-    // A nearly flat phone has no reliable in-plane gravity direction.
-    if (Math.hypot(g.x, g.y) < 2.4) return;
+    const now = performance.now();
+    if (now - event.timeStamp > 180 || Math.hypot(g.x, g.y) < 1.4) return;
+    motionSide ||= side(g.x, g.y, now);
+    if (!motionSide) return;
+    lastMotion = now;
+    steerFromGravity(g.x * motionSide, g.y * motionSide, now);
+  }
+
+  /** @param {DeviceOrientationEvent} event */
+  function onOrientation(event) {
+    if (document.hidden || event.beta === null || event.gamma === null ||
+        !Number.isFinite(event.beta) || !Number.isFinite(event.gamma)) return;
     const now = performance.now();
     if (now - event.timeStamp > 180) return;
-    // Gravity is in device coordinates, independent of browser layout.
-    // Choose the end held on the left once. Keep an exact landscape zero
-    // even after crossing portrait, pausing or losing sensor samples.
-    if (!landscapeSide) {
-      if (Math.abs(g.x) < Math.abs(g.y)) return;
-      landscapeSide = Math.sign(g.x);
-    }
-    if (drag?.pedal) drag = null;
-    const dt = now - lastSample;
-    lastSample = now;
-    const degrees = Math.atan2(landscapeSide * g.y, landscapeSide * g.x) * 180 / Math.PI;
-    const travel = Math.max(0, Math.abs(degrees) - 1.6) / (32 - 1.6);
-    const target = Math.sign(degrees) * Math.min(1, travel * (.68 + .32 * travel));
-    if (dt > 250) tilt = target;
-    else tilt += (target - tilt) * (1 - Math.exp(-dt / 34));
+    const beta = event.beta * Math.PI / 180;
+    const x = -Math.cos(beta) * Math.sin(event.gamma * Math.PI / 180);
+    const y = Math.sin(beta);
+    if (Math.hypot(x, y) < .14) return;
+    orientationSide ||= side(x, y, now);
+    if (orientationSide && now - lastMotion > 80) steerFromGravity(x * orientationSide, y * orientationSide, now);
+  }
+
+  function bindSensors() {
+    lastBind = performance.now();
+    window.removeEventListener("devicemotion", onMotion);
+    window.removeEventListener("deviceorientation", onOrientation);
+    window.addEventListener("devicemotion", onMotion, { signal });
+    window.addEventListener("deviceorientation", onOrientation, { signal });
   }
 
   // Match the current landscape face when a browser that cannot lock
@@ -403,24 +444,30 @@ function controller(writer, signal, close, motion) {
     return reverseLayout ? innerHeight - event.clientY : event.clientY;
   }
 
-  /** @param {PointerEvent} event @param {boolean} onPedal */
-  function beginDrag(event, onPedal) {
-    if (drag) return;
+  /** @param {PointerEvent} event @param {number} [origin] */
+  function beginDrag(event, origin) {
+    const onPedal = origin !== undefined;
     const rect = steering.getBoundingClientRect();
     const width = portrait.matches ? rect.height : rect.width;
     const offset = !portrait.matches ? rect.left : reverseLayout ? innerHeight - rect.bottom : rect.top;
     const extent = portrait.matches ? innerHeight : innerWidth;
     drag = {
       pointer: event.pointerId, pedal: onPedal,
-      start: onPedal ? horizontal(event) : offset + width / 2,
+      start: origin ?? (offset + width / 2),
       range: onPedal ? Math.min(90, extent * .16) : width * .45,
       value: 0,
     };
-    move(event);
+    drag.value = clamp((horizontal(event) - drag.start) / drag.range);
   }
 
   /** @param {PointerEvent} event */
   function move(event) {
+    // The thumb may already have been down for minutes when tilt stops.
+    const pedal = pedals.find(p => p.pointer === event.pointerId);
+    if (pedal) {
+      if (performance.now() - lastSample < staleAfter) pedal.origin = horizontal(event);
+      else if (!drag) beginDrag(event, pedal.origin);
+    }
     if (drag?.pointer !== event.pointerId) return;
     drag.value = clamp((horizontal(event) - drag.start) / drag.range);
   }
@@ -445,23 +492,25 @@ function controller(writer, signal, close, motion) {
       pedal.button.setPointerCapture(event.pointerId);
       pedal.pointer = event.pointerId;
       pedal.setPressure(pedal === handbrake ? 1 : .16);
-      if (!slide.hidden) beginDrag(event, true);
+      pedal.origin = horizontal(event);
+      if (!slide.hidden && !drag) beginDrag(event, pedal.origin);
       send();
     }, { signal });
   }
 
   steering.addEventListener("pointerdown", event => {
-    if (!driving || event.button !== 0 || drag) return;
+    if (!driving || event.button !== 0 || (drag && !drag.pedal)) return;
     event.preventDefault();
     steering.setPointerCapture(event.pointerId);
-    beginDrag(event, false);
+    beginDrag(event);
     send();
   }, { signal });
   window.addEventListener("pointermove", move, { signal });
   window.addEventListener("pointerup", release, { signal });
   window.addEventListener("pointercancel", release, { signal });
   window.addEventListener("lostpointercapture", release, { signal });
-  if (motion) window.addEventListener("devicemotion", onMotion, { signal });
+  wheel.addEventListener("contextmenu", event => event.preventDefault(), { signal });
+  if (motion) bindSensors();
   if (screen.orientation) screen.orientation.addEventListener("change", layout, { signal });
   else window.addEventListener("orientationchange", layout, { signal });
   function requestRepair() {
@@ -488,8 +537,9 @@ function controller(writer, signal, close, motion) {
   function resume() {
     if (document.hidden || !suspended) return;
     suspended = false;
-    lastSample = -Infinity;
+    lastSample = lastMotion = -Infinity;
     tilt = 0;
+    if (motion) bindSensors();
     send();
   }
   document.addEventListener("visibilitychange", () => {
