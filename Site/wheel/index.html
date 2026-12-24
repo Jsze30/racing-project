@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#090e13">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <title>Nightspan Wheel</title>
+  <link rel="icon" href="/icon.png">
+  <link rel="stylesheet" href="/type.css">
+  <link rel="stylesheet" href="/wheel/style.css">
+  <script type="module" src="/wheel/wheel.js"></script>
+</head>
+<body>
+  <main>
+    <section id="welcome">
+      <h1>
+        <svg viewBox="0 0 1007 80" role="img" aria-label="Nightspan" fill="currentColor">
+          <g transform="matrix(1 0 -.18 1 14.5 0)">
+            <path id="n" d="M0 80V0H23L90 55V0H110V80H87L20 25V80Z"/>
+            <path d="M126 0H146V80H126Z"/>
+            <path transform="translate(162)" d="M108 0L98 16H27Q20 16 20 23V57Q20 64 27 64H88V49H54L63 34H108V80H23Q0 80 0 58V22Q0 0 23 0Z"/>
+            <path transform="translate(286)" d="M0 0H20V31H86V0H106V80H86V48H20V80H0Z"/>
+            <path transform="translate(408)" d="M0 0H100V17H60V80H40V17H0Z"/>
+            <path transform="translate(524)" d="M104 0L94 16H26Q20 16 20 22V25Q20 30 26 31L83 34Q104 35 104 54V59Q104 80 81 80H0L10 64H78Q84 64 84 58V55Q84 50 78 49L21 46Q0 45 0 26V21Q0 0 23 0Z"/>
+            <path transform="translate(644)" fill-rule="evenodd" d="M0 80V0H80Q104 0 104 22V33Q104 55 80 55H20V80ZM20 16V39H76Q84 39 84 31V24Q84 16 76 16Z"/>
+            <path transform="translate(744)" d="M0 80L49 0H73L122 80H99L90 65H43L52 50H81L61 17L23 80Z"/>
+            <use href="#n" x="882"/>
+          </g>
+        </svg>
+      </h1>
+      <button id="start" disabled>Start</button>
+      <p id="message" role="status"></p>
+      <noscript>Enable JavaScript to connect.</noscript>
+    </section>
+
+    <section id="wheel" aria-label="Driving controls" hidden>
+      <button id="brake" class="pedal" disabled>
+        Brake
+        <small>Hold for reverse</small>
+      </button>
+      <div class="dash">
+        <button id="action" disabled>Pause</button>
+        <div class="instruments">
+          <div class="speed">
+            <span id="mph">0</span>
+            <div class="units">
+              <span id="gear" aria-label="Gear">1</span>
+              MPH
+            </div>
+          </div>
+          <div id="steering" aria-label="Steering">
+            <div class="scale" aria-hidden="true">
+              <svg viewBox="0 0 200 20" preserveAspectRatio="none">
+                <path d="M0 10H200M1 2V18M25 6V14M50 4V16M75 6V14M125 6V14M150 4V16M175 6V14M199 2V18"/>
+                <path d="M100 0V20" stroke="white"/>
+              </svg>
+              <div id="needle"></div>
+            </div>
+          </div>
+        </div>
+        <button id="center">Recenter</button>
+        <small id="slide" hidden>Slide pedals to steer</small>
+      </div>
+      <button id="gas" class="pedal" disabled>Gas</button>
+    </section>
+  </main>
+</body>
+</html>
