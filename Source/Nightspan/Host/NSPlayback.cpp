@@ -1,8 +1,13 @@
 #include "Host/NSPlayback.h"
 
 #if !UE_BUILD_SHIPPING
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
+#include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
+#include "InputCoreTypes.h"
+#include "InputKeyEventArgs.h"
 #include "Misc/CommandLine.h"
 #include "Misc/DefaultValueHelper.h"
 #include "Misc/FileHelper.h"
@@ -63,6 +68,7 @@ Controls drive(const Game& game) {
 class DrivePlayback final : public Playback {
     FString name, directory, pending;
     TSet<int32> shots;
+    TMultiMap<int32, TPair<FKey, bool>> keys;
     TArray<Controls> inputs;
     TArray<float> frameTimes;
     int32 fps = 30, warmup = 300, count = 0, index = 0;
@@ -70,6 +76,44 @@ class DrivePlayback final : public Playback {
     bool movie = false;
     double started = 0, requested = 0, lastFrame = 0;
     float peakSpeed = 0, peakRoll = 0, peakPitch = 0;
+
+    bool readKeys(const FString& sequence) {
+        TArray<FString> strokes, fields;
+        sequence.ParseIntoArray(strokes, TEXT(","), false);
+        for (const FString& stroke : strokes) {
+            const int32 n = stroke.ParseIntoArray(fields, TEXT("."), false);
+            int32 start = 0, duration = 1;
+            if ((n != 2 && n != 3) || !FDefaultValueHelper::ParseInt(fields[0], start) || start < 0 ||
+                (n == 3 && !FDefaultValueHelper::ParseInt(fields[2], duration)) ||
+                duration <= 0 || start >= MAX_int32 - duration) return false;
+            const FKey key{FName(*fields[1])};
+            if (!key.IsValid() || key.IsAxis1D() || key.IsAxis2D() || key.IsAxis3D()) return false;
+            keys.Add(start, MakeTuple(key, true));
+            keys.Add(start+duration, MakeTuple(key, false));
+            count = std::max(count, start+duration+1);
+        }
+        return !keys.IsEmpty();
+    }
+
+    void dispatchKeys(Game& game) {
+        UGameViewportClient* viewport = GEngine ? GEngine->GameViewport : nullptr;
+        if (!viewport || !viewport->Viewport) {
+            UE_LOG(LogTemp, Error, TEXT("NightDrive missing game viewport"));
+            game.requestQuit = true;
+            return;
+        }
+        for (auto it = keys.CreateConstKeyIterator(index); it; ++it) {
+            const auto& [key, down] = it.Value();
+            viewport->InputKey(FInputKeyEventArgs::CreateSimulated(key, down ? IE_Pressed : IE_Released,
+                down ? 1.f : 0.f, -1, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(), false, viewport->Viewport));
+        }
+        if (keys.Contains(index - 2) || shots.Contains(index)) {
+            const Vehicle& v = game.player;
+            UE_LOG(LogTemp, Display, TEXT("NightDrive input frame=%d screen=%d view=%d car=%d selection=%d nav=%d quality=%d gear=%d speed=%.2f"),
+                   index, int32(game.screen), int32(game.view), int32(v.model)+1, game.selection,
+                   game.nav.destination, int32(game.quality), v.gear, v.kmh());
+        }
+    }
 
     void sample(const Game& game, double now) {
         const Vehicle& v = game.player;
@@ -97,6 +141,8 @@ class DrivePlayback final : public Playback {
     }
 
 public:
+    bool usePlayerInput() const override { return !keys.IsEmpty() && warmup == 0 && leadIn == 0; }
+
     bool configure(Game& game, const FString& scenario) {
         name = scenario.ToLower();
         const TCHAR* args = FCommandLine::Get();
@@ -156,6 +202,7 @@ public:
             !number(TEXT("-NightWarmup="), warmup) || warmup < 0 ||
             !number(TEXT("-NightLeadIn="), leadIn) || leadIn < 0) return false;
         if (FParse::Value(args, TEXT("-NightInput="), path, false) && !readInput(path, inputs)) return false;
+        if (FParse::Value(args, TEXT("-NightKeys="), list, false) && (!inputs.IsEmpty() || !readKeys(list))) return false;
         movie = FParse::Param(args, TEXT("NightMovie"));
         if (FParse::Value(args, TEXT("-NightFrames="), list, false)) {
             TArray<FString> frames;
@@ -219,7 +266,8 @@ public:
             return;
         }
         delta = 1.f / fps;
-        if (!inputs.IsEmpty()) controls = inputs[index];
+        if (!keys.IsEmpty()) dispatchKeys(game);
+        else if (!inputs.IsEmpty()) controls = inputs[index];
         else {
             if (index == 0) {
                 if (name == TEXT("garage")) game.action(Action::Garage);

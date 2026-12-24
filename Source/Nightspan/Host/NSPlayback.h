@@ -8,6 +8,7 @@ namespace night::host {
 class Playback {
 public:
     virtual ~Playback() = default;
+    virtual bool usePlayerInput() const = 0;
     virtual void frame(Game& game, float& delta, Controls& controls) = 0;
 };
 TUniquePtr<Playback> createPlayback(Game& game);

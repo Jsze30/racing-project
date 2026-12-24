@@ -188,12 +188,6 @@ void rearTrim(Geo g, Model model) {
 }
 
 void activeLamps(Geo g, const Vehicle& v) {
-    static const auto trim = [] {
-        std::array<Mesh,ModelCount> meshes;
-        for (int i = 0; i < ModelCount; ++i) rearTrim({meshes[i]},static_cast<Model>(i));
-        return meshes;
-    }();
-    g.mesh.append(trim[static_cast<std::size_t>(v.model)],g.frame);
     const Mat brake = v.braking ? lit(0xff2714, 19) : Mat{0x891122,.16f,.37f,.26f};
     constexpr Mat reverse = lit(0xfff6e8, 6);
     constexpr Mat head = lit(0xfff6ea, 10);
@@ -402,6 +396,10 @@ void uprights(Geo g, const Vehicle& v, const Spec& s) {
 }
 
 } // namespace
+
+void fixedTrim(Geo g, Model model) {
+    rearTrim(g, model);
+}
 
 void movingParts(Geo g, const Vehicle& v, double) {
     const Spec& s = spec(v.model);

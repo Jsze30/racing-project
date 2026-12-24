@@ -207,12 +207,14 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     if (Ready) {
         night::Controls Input;
         float Step = DeltaSeconds;
+        bool PlayerInput = true;
 #if !UE_BUILD_SHIPPING
         if (State.playback) {
+            PlayerInput = State.playback->usePlayerInput();
             State.playback->frame(Game, Step, Input);
-        } else
+        }
 #endif
-        if (Driver) {
+        if (Driver && PlayerInput) {
             buttons(*Driver, Game);
             Input = readControls(*Driver, Step, Game.screen);
             if (FSlateApplication::IsInitialized()) {

@@ -296,6 +296,7 @@ FleetMesh vehicleMesh(Model model) {
     case Model::Kite: kite(body,s); break;
     case Model::Wraith: wraith(body,s); break;
     }
+    fixedTrim(body,model);
     if (s.bike) rider(body,s);
     cabin({result.cockpit},s);
     for (int i = 0; i < 4; i += s.bike ? 2 : 1)

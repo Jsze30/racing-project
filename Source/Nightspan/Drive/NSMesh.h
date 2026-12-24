@@ -105,6 +105,7 @@ void cabin(Geo g,const Spec& s);
 void liveCabin(Geo g,const Vehicle& v);
 void rider(Geo g,const Spec& s);
 void wheel(Geo g,const Spec& s,bool front,bool left); // Centered at origin, axle is +Y.
+void fixedTrim(Geo g,Model model);
 void movingParts(Geo g,const Vehicle& v,double time); // In body frame.
 void trafficShell(Geo g,int style,RGB color,int detail); // Static body, wheels and inactive lamps.
 void trafficLights(Geo g,const TrafficCar& car,double time);

@@ -43,10 +43,18 @@ They do not navigate turns or stop for signals.
 | `-NightMovie` | Save every playback frame as a viewport PNG. |
 | `-NightLength=240` | Set the total playback frame count, including all requested frames. |
 | `-NightInput=/absolute/path.csv` | Replace scripted controls and menu actions with one analog input row per playback frame at the chosen spawn. |
+| `-NightKeys=0.G,8.Three,18.Enter,35.W.90` | Send simulated key events to the game viewport to open the garage, select Vesper, confirm and hold the throttle for 90 frames. |
+
+Key events use `frame.UnrealKeyName` with an optional duration in frames.
+Taps last one frame.
+The viewport passes events to the normal player controller, so allow a frame for the result.
+Use either a key sequence or a CSV drive in a single run.
+Simulated input cannot verify OS focus changes or a physical keyboard or controller.
 
 Use headerless CSV with three columns in order, `steer,throttle,brake`.
 Steering ranges from -1 to 1 with positive right, and pedals range from 0 to 1.
-The default length is the CSV row count, otherwise it ends after the highest requested frame or runs for eight seconds if no frames are listed.
+The default length is the CSV row count or the last requested key release or image, including that frame.
+With none specified the drive lasts eight seconds.
 An explicit length may shorten CSV playback.
 
 Captures go to `Saved/Captures/<lowercase-drive-name>/000000.png` and subsequent frame numbers.
