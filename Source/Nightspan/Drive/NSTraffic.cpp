@@ -855,7 +855,9 @@ static bool receding(V3 delta,V3 relative,V2 forward,bool initial=false) {
 // Keep arrivals off the course around the grid until the field has left.
 static bool nearGrid(const City& city,const Race& race,V3 p) {
     constexpr float launchTime=5.f,reach=220.f;
-    return race.elapsed<launchTime && len2(p-city.courses[race.course].at(0).p)<reach*reach;
+    if (race.elapsed>=launchTime) return false;
+    const V3 start=race.tag() ? race.origin.p : city.courses[race.course].at(0).p;
+    return len2(p-start)<reach*reach;
 }
 
 // Leave a rival three seconds of closing distance plus a fixed margin.
@@ -1095,10 +1097,14 @@ static bool trafficClear(const TrafficCar& c,const DriveLimits& limits,
         const Vehicle& player=*racer.car;
         const Spec& s=spec(player.model);
         // Don't pull across the player's reversing path after a sideswipe.
-        if (c.desired<0 && len2(c.p-player.p)<10*10 &&
+        const bool rival=&racer!=racers.data();
+        if (!rival && c.desired<0 && len2(c.p-player.p)<10*10 &&
             !recoveryClear(c,limits,player.p,dir(player.yaw),s.length*.5f,s.width*.5f,s.height,
                            V3{dir(player.yaw)*-3.f,0},.45f)) return false;
-        if (!recoveryClear(c,limits,player.p,dir(player.yaw),s.length*.5f,s.width*.5f,s.height,player.velocity,.45f))
+        // A waiting rival will yield while the driver clears the lane.
+        const bool waiting=rival && len2(player.velocity)<1.f;
+        if (!recoveryClear(c,limits,player.p,dir(player.yaw),s.length*.5f,s.width*.5f,s.height,
+                           waiting ? V3{} : player.velocity,waiting ? .12f : .45f))
             return false;
     }
     for (const auto& other:cars) {
@@ -1336,7 +1342,7 @@ void Traffic::clearAt(V3 p,float radius) {
 void Traffic::tick(const City& city,Vehicle& player,double time,float dt,int limit,V3 previousPlayer,Race* grid) {
     if (dt<=0) return;
     // A race has its own setting. Free roam keeps the driver's preference.
-    const Density level=!grid ? density : grid->tag() ? Density::Off : grid->traffic;
+    const Density level=grid ? grid->density() : density;
     if (level==Density::Off || limit<=0 || city.roads.empty()) {
         cars.clear();
         resolveContacts(city,player,previousPlayer,nullptr,dt,grid);

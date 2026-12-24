@@ -11,6 +11,129 @@ Spawn gridPoint(const City& city,const Course& course,float station,float offset
     return {p,heading(axis.tangent.xy()),axis.road};
 }
 
+// A stopped rival may be wedged between traffic and a rail. Rejoin on the
+// same deck, leaving space for vehicles that will arrive during the launch.
+bool clearForRival(const Game& game,const Race::Rival& rival,const Spawn& spawn) {
+    const Spec& s=spec(rival.car.model);
+    const V2 forward=dir(spawn.yaw);
+    const auto clear=[&](V3 p,V3 v,float yaw,float halfLength,float halfWidth) {
+        const V3 gap=p-spawn.p;
+        if (std::abs(gap.z)>3.f || len2(gap)>130.f*130.f) return true;
+        const V2 headingAxis=dir(yaw);
+        const float along=std::abs(dot(forward,headingAxis)),across=std::abs(cross(forward,headingAxis));
+        const float x=.5f*s.length+along*halfLength+across*halfWidth+1.f;
+        const float y=.5f*s.width+along*halfWidth+across*halfLength+.45f;
+        const V2 at{dot(forward,gap.xy())/x,cross(forward,gap.xy())/y};
+        const V2 rate{dot(forward,v.xy())/x,cross(forward,v.xy())/y};
+        const float t=clamp(-dot(at,rate)/std::max(.001f,len2(rate)),0.f,.85f);
+        const V2 nearest=at+rate*t;
+        return std::abs(nearest.x)>1.f || std::abs(nearest.y)>1.f;
+    };
+    const auto clearDriver=[&](const Vehicle& v) {
+        const Spec& shape=spec(v.model);
+        return clear(v.p,v.velocity,v.yaw,.5f*shape.length,.5f*shape.width);
+    };
+    if (!clearDriver(game.player)) return false;
+    for (std::size_t i=0;i<game.race.opponents();++i) {
+        const auto& other=game.race.rivals[i];
+        if (&other!=&rival && !clearDriver(other.car)) return false;
+    }
+    for (const TrafficCar& other:game.traffic.cars)
+        if (!clear(other.p,other.velocity,other.yaw,other.halfLength(),other.halfWidth())) return false;
+    return true;
+}
+
+void recoverRival(Game& game,Race::Rival& r,float dt) {
+    Race& race=game.race;
+    if (r.progress.finish>0 || race.ending() || race.elapsed<r.reaction) return;
+    const bool tag=race.tag();
+    const float speed=tag ? len(r.car.velocity.xy()) : r.speed;
+    if (speed>3.f) {r.blocked=0;return;}
+    // Give the driver time to steer around a queue or reverse out first.
+    if (speed<1.5f) r.blocked+=dt;
+    else r.blocked=std::max(0.f,r.blocked-dt);
+    const float delay=tag ? 5.f : 3.f;
+    if (r.blocked<delay) return;
+    r.blocked=delay-.25f;
+    const City& city=*game.city;
+    const auto place=[&](const Spawn& spawn,float offset,float distance) {
+        if (!clearForRival(game,r,spawn)) return false;
+        r.car=spawnVehicle(r.car.model,spawn);
+        integrateVehicle(r.car,{},city,FixedDt,game.weather.wet);
+        r.previous=r.car;
+        r.offset=offset;
+        r.progress.distance=distance;
+        r.speed=r.blocked=0;
+        return true;
+    };
+    if (tag) {
+        // Never let a trapped opponent disappear just before a tag.
+        if (len2(r.car.p-game.player.p)<25.f*25.f) return;
+        const Hit here=city.sample(r.car.p,r.car.road);
+        if (!here.valid()) return;
+        const Road& road=city.roads[here.road];
+        const bool along=road.oneWay || dot(dir(r.car.yaw),here.tangent.xy())>=0;
+        for (int i=0;i<=8;++i) {
+            const float at=here.s+(along ? -1.f : 1.f)*float(i)*7.f;
+            if (at<6 || at>road.length()-6) continue;
+            const Spawn spawn=laneSpawn(city,here.road,at,along);
+            if (len2(spawn.p-game.player.p)<25.f*25.f || !place(spawn,0,r.progress.distance)) continue;
+            race.pursuit={};
+            r.progress.next=0;
+            race.stalled=race.reroute=0;
+            return;
+        }
+        return;
+    }
+    const Course& course=city.courses[race.course];
+    const float start=float(r.progress.splits.size())*course.length();
+    const float now=r.progress.distance-start;
+    // If the entire road is blocked, resetting at the tail of the same
+    // queue just repeats the crash. Look for the first opening beyond the
+    // stopped street vehicle. Never pass a moving competitor or a gate.
+    const Hit here=course.at(now);
+    const V2 forward=unit(here.tangent.xy());
+    float obstruction=0;
+    for (const auto& traffic:game.traffic.cars) {
+        const V3 d=traffic.p-here.p;
+        if (len2(d)>13.f*13.f || std::abs(d.z)>1.5f || traffic.speed>2.f) continue;
+        const float x=dot(d.xy(),forward);
+        if (x<0 || std::abs(cross(forward,d.xy()))>here.halfWidth+1.f) continue;
+        obstruction=std::max(obstruction,x+traffic.halfLength()+.5f*spec(r.car.model).length+1.5f);
+    }
+    if (obstruction>0 && now>0) {
+        float gap=std::min(26.f,course.checkpoints[r.progress.next]-now-2.f);
+        const auto stopBefore=[&](const Race::Progress& other) {
+            const float lead=other.distance-r.progress.distance;
+            if (lead>0) gap=std::min(gap,lead-5.f);
+        };
+        // A stationary player can pin a wreck across the entire street.
+        // Only pass the obstruction if the landing is clear of both cars.
+        const bool pinned=len2(game.player.velocity)<.25f && len2(game.player.p-here.p)<16.f*16.f;
+        if (!pinned) stopBefore(race.player);
+        for (const auto& other:race.rivals) stopBefore(other.progress);
+        for (float step=obstruction;step<=gap;step+=2.f) {
+            const float at=now+step;
+            if (pinned && len2(course.at(at).p-game.player.p)<9.f*9.f) continue;
+            const float lane=std::max(0.f,std::min(1.8f,course.at(at).halfWidth-.5f*spec(r.car.model).width-.35f));
+            for (float offset:{lane,-lane,0.f})
+                if (place(gridPoint(city,course,at,offset),offset,start+at)) return;
+        }
+    }
+    // On open pavement try a different lane before backing up.
+    for (int i=0;i<9;++i) {
+        const float at=now-6.f*i;
+        if (at<-44.f) break;
+        const Hit axis=course.at(at);
+        const float lane=std::max(0.f,std::min(2.25f,axis.halfWidth-.5f*spec(r.car.model).width-.35f));
+        const float first=r.offset>0 ? -lane : lane;
+        for (float offset:{first,-first,0.f}) {
+            if (i==0 && std::abs(offset-r.offset)<1.f) continue;
+            if (place(gridPoint(city,course,at,offset),offset,start+at)) return;
+        }
+    }
+}
+
 void completeLap(Race::Progress& progress,const Course& course,float clock) {
     float lap=clock;
     for (float t:progress.splits) lap-=t;
@@ -81,6 +204,7 @@ void Game::startRace() {
     next.origin=race.origin;
     next.skill=race.skill;
     next.traffic=race.traffic;
+    next.chaseTraffic=race.chaseTraffic;
     next.course=race.course;
     next.choice=race.choice;
     next.active=true;
@@ -97,21 +221,14 @@ void Game::startRace() {
     const int id=race.course;
     const Model model=race.choice;
 
-    // Build one category-specific field for both modes. On a short roster
-    // the player's model is the last one repeated.
-    std::vector<Model> entries;
-    for (int j=1;j<ModelCount;++j) {
-        const auto other=Model((j+int(model))%ModelCount);
-        if (spec(other).bike==spec(model).bike) entries.push_back(other);
-    }
     if (race.tag()) {
         auto& rival=race.rivals[0];
         const int seed=std::max(0,race.origin.road)+race.skill;
-        rival.car.model=entries.empty() ? model : entries[seed%entries.size()];
+        // Both sides get the same drivetrain and gearing in a one-on-one.
         rival.finish=(finish()+1+seed%3)%FinishCount;
         rival.reaction=.08f+.108f*(4-race.skill);
         setVehicle(model,race.origin);
-        rival.car=spawnVehicle(rival.car.model,chaseStart());
+        rival.car=spawnVehicle(model,chaseStart());
         integrateVehicle(rival.car,{},*city,FixedDt,weather.wet);
         rival.previous=rival.car;
         return;
@@ -120,7 +237,11 @@ void Game::startRace() {
     const Course& c=city->courses[id];
     race.player.distance=-44.f;
     setVehicle(model,gridPoint(*city,c,race.player.distance,0));
-    entries.push_back(model);
+    std::vector<Model> entries;
+    for (int j=1;j<=ModelCount;++j) {
+        const auto other=Model((j+int(model))%ModelCount);
+        if (spec(other).bike==spec(model).bike) entries.push_back(other);
+    }
     constexpr std::array<float,5> pace{.51f,.75f,.99f,1.22f,1.50f};
     for (int i=0;i<int(race.rivals.size());++i) {
         auto& r=race.rivals[i];
@@ -142,6 +263,7 @@ void Game::exitRace() {
     Race next;
     next.skill=race.skill;
     next.traffic=race.traffic;
+    next.chaseTraffic=race.chaseTraffic;
     next.duration=race.duration;
     race=std::move(next);
     traffic.cars.clear();
@@ -171,6 +293,7 @@ void Game::chaseStep(float dt) {
         constrainVehicle(rival.car,*city,rival.previous.p,dt);
     } else advanceChase(dt);
     raceContacts(previous.freeMotion() ? previous.body().origin : previous.p,dt);
+    recoverRival(*this,rival,dt);
     if (!race.tagged && race.elapsed>=race.limit()) {
         race.elapsed=race.limit();
         race.timedOut=true;
@@ -223,6 +346,7 @@ void Game::raceStep(float dt) {
     advanceRivals(*this,dt);
     raceContacts(previous.freeMotion() ? previous.body().origin : previous.p,dt);
     for (auto& r:race.rivals) {
+        recoverRival(*this,r,dt);
         auto& p=r.progress;
         if (p.finish>0) continue;
         const float s=p.distance-float(p.splits.size())*length;

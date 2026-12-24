@@ -46,7 +46,7 @@ void PhoneController::update(Game& game, Controls& input, bool focused) {
     // Send a small speed/gear readout, never positions or account data.
     using Byte = std::uint8_t;
     const auto speed = std::clamp(int(std::round(game.player.mph())),0,999);
-    const bool resumable=game.screen==Screen::Pause ||
+    const bool resumable=(game.screen==Screen::Pause && game.eventSelection<0) ||
         (game.screen==Screen::Race && game.race.active && !game.race.finished());
     const Byte mode = !focused ? 3 : pairing ? 0 : !game.paused() ? 1 : resumable ? 2 : 3;
     const Byte display[]{mode, Byte(std::max(0,game.player.gear)), Byte(speed), Byte(speed>>8), acknowledged};
@@ -109,7 +109,9 @@ void PhoneController::update(Game& game, Controls& input, bool focused) {
         if (sample[6] == 4 && focused && mode==1) game.action(Action::Repair);
         if (sample[6] == 1 && focused && released && (mode==0 || mode==2)) {
             if (pairing) game.action(Action::Back);
-            game.action(Action::Pause);
+            if ((game.screen==Screen::Pause && game.eventSelection<0) ||
+                (game.screen==Screen::Race && game.race.active && !game.race.finished()))
+                game.action(Action::Pause);
             game.noticeTime = 0;
             started = true;
             input = {};

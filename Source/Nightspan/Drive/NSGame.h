@@ -10,7 +10,7 @@ enum class Action : std::uint8_t {
     Garage, Routes, Pause, Photo, Reverse, Camera, Hud, QualitySwitch,
     Prev, Next, Confirm, Back, Pick1, Pick2, Pick3, Pick4, Pick5, Pick6, Pick7, Pick8, Pick9, Atlas,
     Left, Right, Time, Weather, Select, Teleport, Pin, Level, ZoomIn, ZoomOut, Fit, Repair, Paint, Adjust,
-    SetRoute, ClearRoute, Areas, EnterRace, StartRace, RestartRace, ExitRace, MapJump, MapRace, EnterChase
+    SetRoute, ClearRoute, Areas, EnterRace, StartRace, RestartRace, ExitRace, MapJump, MapRace, EnterChase, Settings, PairPhone
 };
 constexpr float GarageWidth=348.f;
 constexpr float garageInset(float width) { return .04f*width; }
@@ -79,7 +79,9 @@ struct Race {
     std::size_t opponents()const{return tag()?1:rivals.size();}
     static constexpr std::array<int,3> minutes{1,5,10};
     int duration=0;
-    Traffic::Density traffic=Traffic::Density::Off;
+    Traffic::Density traffic=Traffic::Density::Off, chaseTraffic=Traffic::Density::Off;
+    Traffic::Density& density() {return tag() ? chaseTraffic : traffic;}
+    Traffic::Density density() const {return tag() ? chaseTraffic : traffic;}
     float limit()const{return 60.f*minutes[duration];}
     Spawn origin{};
     bool tagged=false,timedOut=false;
@@ -99,7 +101,7 @@ struct Race {
         Vehicle car{},previous{};
         int finish=0; // Paint option.
         Progress progress{};
-        float offset=0,speed=0,pace=1,reaction=0;
+        float offset=0,speed=0,pace=1,reaction=0,blocked=0;
     };
     std::array<Rival,Field-1> rivals{};
     Progress player{};
@@ -108,7 +110,9 @@ struct Race {
     bool active=false,offCourse=false,wrongWay=false;
     float elapsed=0,lapStart=0,splitTime=0,missedTime=0;
     bool finished()const{return player.finish>0;}
-    int lastRow()const{return active ? (finished()?1:2) : tag()?4:3;}
+    int startRow()const{return tag()?5:3;}
+    int settingsRow()const{return active ? 1 : startRow()+1;}
+    int lastRow()const{return active ? (finished()?1:3) : settingsRow();}
 };
 struct Game {
     Race race{};
@@ -181,6 +185,14 @@ struct Game {
     float daylight() const {return smooth(-.20f,.16f,solarHeight());}
     float resetTime=0,wrongWayTime=0,uiTime=0,noticeTime=0;
     int selection=0,pauseSelection=-1,emergencyResets=0;
+    Screen beforePhone=Screen::Drive;
+    int phoneSelection=0, eventSelection=-1, eventParent=-1;
+    bool settingsRow(int row)const {
+        return eventSelection<0 || row==0 || row==3 || row==4 || row==5 ||
+               row==7 || row==PhoneRow || row==TrafficRow;
+    }
+    Density& trafficSetting() {return eventSelection<0 ? traffic.density : race.density();}
+    Density trafficSetting()const {return eventSelection<0 ? traffic.density : race.density();}
     bool hud=true,needResetRelease=false,requestPhoto=false,requestQuit=false;
     bool gamepad=false;
     std::string notice;

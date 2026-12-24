@@ -1146,21 +1146,24 @@ void pauseMenu(Canvas& c, const Game& game) {
                                          "Time & weather", "Repair vehicle", "Handling", "Phone controller", "Traffic", "Chase", "Quit"};
     static_assert(std::size(options)==PauseRows);
     constexpr float inset = 20, header = 50, row = 40, groupGap = 10;
-    constexpr float rows = PauseRows*row + 2*groupGap;
-    constexpr float footer = header + rows + 32;
-    const V2 size{std::min(c.width-32,808.f), 2*inset+footer+38};
+    const bool event = game.eventSelection>=0;
+    float rows = 0;
+    for (int i=0; i<PauseRows; ++i) if (game.settingsRow(i)) rows += row + ((i==3 || i==PauseRows-1) ? groupGap : 0.f);
+    const float footer = header + rows + 32;
+    const V2 size{std::min(c.width-32,event ? 434.f : 808.f), 2*inset+footer+38};
     const V2 origin = (V2{c.width,c.height}-size)*.5f;
     const V2 p = origin+V2{inset,inset};
     const float gap = size.x*.05f;
-    const float width = (size.x-2*inset-gap)*.5f+20;
+    const float width = event ? size.x-2*inset : (size.x-2*inset-gap)*.5f+20;
     const float controls = p.x+width+gap;
     const float edge = origin.x+size.x-inset;
     c.glass(origin, size, 21, .68f);
-    c.rect(p+V2{width+gap*.5f,0}, {1,size.y-2*inset}, Paper, .14f);
-    c.text(p+V2{13,0}, "Paused", 36, Paper, Align::Left, 1, Typeface::Display);
+    if (!event) c.rect(p+V2{width+gap*.5f,0}, {1,size.y-2*inset}, Paper, .14f);
+    c.text(p+V2{13,0}, event ? "Settings" : "Paused", 36, Paper, Align::Left, 1, Typeface::Display);
     const auto time = timeLabel(game);
     float y = p.y+header;
     for (int i = 0; i < int(std::size(options)); ++i) {
+        if (!game.settingsRow(i)) continue;
         if (i == 3 || i == PauseRows-1) y += groupGap;
         std::string_view value;
         if (i == 3) value = game.quality == Quality::Core ? "Core   30 FPS" : "High   60 FPS";
@@ -1177,9 +1180,9 @@ void pauseMenu(Canvas& c, const Game& game) {
         }
         if (i == 7) value = "Sensitivity";
         if (i == ChaseRow && !game.gamepad) value = "J";
-        if (i == TrafficRow) value = Game::densities[int(game.traffic.density)];
-        if (i == PhoneRow) value = game.phone.phase==Phone::Paired ? "Connected" : "Pair";
-        menuRow(c, {p.x,y}, {width,row}, options[i], game.selection == i, value, false, i);
+        if (i == TrafficRow) value = Game::densities[int(game.trafficSetting())];
+        if (i == PhoneRow) value = game.phone.phase==Phone::Paired ? "Connected" : game.gamepad ? "Pair" : "P";
+        menuRow(c, {p.x,y}, {width,row}, event && !i ? "Back" : options[i], game.selection == i, value, false, i);
         y += row;
     }
     adjustmentHints(c, game, {p.x,y+10}, width);
@@ -1192,16 +1195,17 @@ void pauseMenu(Canvas& c, const Game& game) {
         c.text(at+V2{0,17-noticeSize*.54f}, game.notice, noticeSize, Amber, Align::Center, 1, Typeface::Emphasis);
     }
 
+    if (event) return;
     constexpr std::string_view bindings[][3]{
         {"Drive / brake","W / S","RT / LT"}, {"Steer","A / D","Left stick"}, {"Handbrake","Space","A"},
         {"Reverse","Brake and keep holding S","Stop, hold LT + tap X"}, {"Camera","C","Y"},
         {"Look around","Mouse","Right stick"}, {"Rear view","Hold R","Hold RB"},
-        {"Photo / capture","P / Space","D-pad down / A"}, {"Garage","G or 1-9","D-pad up"},
+        {"Photo / capture","O / Space","D-pad down / A"}, {"Garage","G or 1-9","D-pad up"},
         {"City atlas","M","D-pad right"}, {"Routes","Tab","Set in city atlas"}, {"Instruments","H","Pause menu"},
         {"Time & weather","T","Pause menu"}, {"Repair","Q","Pause menu"}, {"Recover","Backspace  1 s","D-pad left  1 s"}
     };
     c.text({controls,p.y+8}, "While driving", 22, Paper, Align::Left, 1, Typeface::Emphasis);
-    constexpr float step = (footer+19-header-row*.5f-2*groupGap)/(std::size(bindings)-1);
+    const float step = (footer+19-header-row*.5f-2*groupGap)/(std::size(bindings)-1);
     y = p.y+header+row*.5f;
     for (int i = 0; i < int(std::size(bindings)); ++i) {
         if (i == 4 || i == 8) y += groupGap;

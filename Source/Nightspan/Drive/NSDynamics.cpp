@@ -148,7 +148,7 @@ void Damage::strike(const Spec& s,const Frame& body,V3 velocity,V2 arm,V2 inward
     if (changed) ++damage.revision;
 }
 
-static float engineTorque(const Spec& s, float rpm) {
+float engineTorque(const Spec& s, float rpm) {
     const float index = sat(rpm / s.redline) * (s.torque.size() - 1);
     const int lo = std::min(int(index), int(s.torque.size()) - 2);
     return lerp(s.torque[lo], s.torque[lo + 1], index - lo);

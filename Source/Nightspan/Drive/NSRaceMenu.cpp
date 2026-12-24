@@ -365,7 +365,7 @@ void setup(Canvas& c,const Game& game,V2 p,float width) {
     const bool tag=race.tag();
     const int top=int(Race::levels.size())-1,skill=std::clamp(race.skill,0,top);
     int index=0;
-    c.rect(p,{width,3*SetupRow+(tag ? SetupRow : 0)},Paper,.07f,11);
+    c.rect(p,{width,race.startRow()*SetupRow},Paper,.07f,11);
     auto row=[&](std::string_view title,std::string_view value,bool first=false,bool last=false) {
         // The focused row covers the hairlines on both of its edges.
         if (index && game.selection!=index && game.selection!=index-1)
@@ -379,18 +379,23 @@ void setup(Canvas& c,const Game& game,V2 p,float width) {
     if (tag) {
         const int minutes=Race::minutes[race.duration];
         row("Time limit",std::to_string(minutes)+(minutes==1 ? " minute" : " minutes"));
-    } else row("Traffic",Game::densities[int(race.traffic)]);
+    }
+    row("Traffic",Game::densities[int(race.density())]);
     p.y+=14;
-    c.text(p,game.gamepad ? "D-pad up/down   Move" : "W / S   Move",15,Silver);
-    c.text(p+V2{width,0},game.gamepad ? "D-pad left/right   Adjust" : "A / D   Adjust",15,Silver,Align::Right);
+    c.text(p,game.gamepad ? "D-pad   Move / adjust" : "W / S   Move       A / D   Adjust",15,Silver);
+    c.text(p+V2{width,0},game.gamepad ? "B   Back" : "Esc   Back",15,Silver,Align::Right);
+    c.buttons.push_back({p+V2{width-90,-9},{90,32},Action::Back,-1});
     p.y+=38;
-    actionButton(c,game,p,width*.62f-5,index,Action::StartRace,tag ? "Start chase" : "Start race",game.gamepad ? "A" : "Space");
-    actionButton(c,game,p+V2{width*.62f+5,0},width*.38f-5,-1,Action::Back,"Back",game.gamepad ? "B" : "Esc");
+    const auto key=game.gamepad ? "A" : "Space";
+    const float split=width*.54f;
+    actionButton(c,game,p,split-5,index,Action::StartRace,tag ? "Start chase" : "Start race",game.selection==index ? key : "");
+    actionButton(c,game,p+V2{split+5,0},width-split-5,race.settingsRow(),Action::Settings,"Settings",
+                 game.selection==race.settingsRow() ? key : "");
 }
 
 void chaseBriefing(Canvas& c,const Game& game) {
     constexpr float width=416;
-    const V2 size{width+56,56+102+setupHeight(4)};
+    const V2 size{width+56,56+102+setupHeight(game.race.startRow())};
     const V2 origin=(V2{c.width,c.height}-size)*.5f;
     c.glass(origin,size,23,.78f);
     const V2 p=origin+V2{28,28};
@@ -415,7 +420,7 @@ void briefing(Canvas& c,const Game& game,const Course& course) {
         }
     }
     const float facts=first.empty() ? 86.f : second.empty() ? 122.f : 146.f;
-    const float height=facts+68+setupHeight(3);
+    const float height=facts+68+setupHeight(game.race.startRow());
     const V2 mapSize=stacked ? V2{width,std::min(width,c.height-height-148)}
                              : V2{std::min(540.f,c.width-width-148),height};
     const V2 size=stacked ? V2{width+56,height+mapSize.y+84} : V2{width+mapSize.x+84,height+56};
@@ -447,7 +452,7 @@ void raceBreak(Canvas& c,const Game& game,const Course* course) {
     const int count=finished && !tag && laps.size()>1 ? int(laps.size()) : 0;
     constexpr float width=400,lapRow=36;
     const float table=count ? count*lapRow+18 : 0.f;
-    const V2 size{width+56,56+162+table+(finished ? 106.f : 164.f)};
+    const V2 size{width+56,56+162+table+(finished ? 106.f : 222.f)};
     const V2 origin=(V2{c.width,c.height}-size)*.5f;
     c.glass(origin,size,23,.78f);
     V2 p=origin+V2{28,28};
@@ -494,7 +499,10 @@ void raceBreak(Canvas& c,const Game& game,const Course* course) {
         actionButton(c,game,p,width,index++,command,name,focus ? (game.gamepad ? "A" : "Space") : "");
         p.y+=58;
     };
-    if (!finished) button(Action::Back,"Resume");
+    if (!finished) {
+        button(Action::Back,"Resume");
+        button(Action::Settings,"Settings");
+    }
     button(Action::RestartRace,tag ? "Restart chase" : "Restart race");
     button(Action::ExitRace,tag ? "Exit chase" : "Exit race");
 }

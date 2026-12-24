@@ -33,7 +33,12 @@ The 14 routes range from a market sprint in Lantern to a 16 km run from Crown to
 Nine races finish across town, two loop back to the start once and three run for two laps.
 Check the route and its difficulty before picking your vehicle and setting rival skill from Rookie to Elite.
 You face eight cars or eight motorcycles to match your vehicle.
-Choose **Off**, **Light**, **Moderate** or **Busy** for street traffic without changing your free drive.
+The field uses your vehicle's power and gearing, with skill affecting reaction time, cornering and when a driver pulls out to pass.
+Blocked rivals look for a clear place to rejoin without skipping a checkpoint.
+Choose **Off**, **Light**, **Moderate** or **Busy** for street traffic.
+Races, Chase and free drive keep separate traffic levels.
+Open **Settings** before the start or from the pause menu to adjust handling, graphics, instruments, time, weather and traffic or connect a phone.
+Press **Esc** to return to your event.
 
 Accelerate on the last tone and follow the yellow gates in order.
 The translucent course map turns with your vehicle and shows the next section in yellow and all eight rivals.
@@ -44,7 +49,8 @@ The finish screen shows your place, lap times and total time.
 
 Press **J** on the road or choose **Chase** in the pause menu.
 Use **W / S** to pick a row, **A / D** to change it and **Space** to confirm.
-Choose your vehicle, rival skill and a limit of 1, 5 or 10 minutes.
+Choose a vehicle, skill level, traffic level and a limit of 1, 5 or 10 minutes.
+Your opponent drives the same model in a different finish, with matching acceleration and grip settings.
 In **Chase**, catch your rival and make contact before the clock runs out.
 In **Escape**, keep clear until the timer reaches zero.
 Watch the arrow and distance for your rival's position, even when they're off the mini-map.
@@ -80,7 +86,8 @@ Where roads overlap, check the road name and elevation and press **L** to cycle 
 
 ## Phone controller
 
-Join the same Wi-Fi network with both devices, then choose **Phone controller** in the Mac pause menu.
+Join the same Wi-Fi network with both devices and press **P** from any screen on the Mac.
+Press **P** again or **Esc** to return to the same screen.
 Scan the QR code on a phone that supports WebTransport, tap **Start** and allow local network and motion access when asked.
 The code expires in two minutes.
 The page loads from the Nightspan site and sends steering and pedal input directly to your Mac.
@@ -134,7 +141,8 @@ When you leave the menu, Nightspan saves each **Fixed** setting for your next dr
 | Repair in place | Q | Pause > Repair vehicle |
 | Recover on the road and repair | Hold Backspace for one second | Hold D-pad left for one second |
 | [Time and weather](#time-and-weather) | T | Pause menu, or Y in photo mode |
-| Photo mode, capture | P, Space | D-pad down, A |
+| [Phone controller](#phone-controller) | P | Pause menu |
+| Photo mode, capture | O, Space | D-pad down, A |
 | Orbit, adjust distance, change lens | Mouse, W / S, A / D | Right stick, triggers, LB / RB |
 | Show this session's last photo in Finder | F in photo mode | X in photo mode |
 | Toggle instruments, switch graphics | H, F6 | Pause menu |

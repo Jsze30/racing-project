@@ -41,6 +41,7 @@ struct Spec {
 };
 const Spec& spec(Model model);
 float failedRadius(const Spec& s,bool front);
+float engineTorque(const Spec& s,float rpm);
 struct Handling {
     static constexpr int Min=0, Max=200, Step=5, Default=100;
     static constexpr int AccelerationRow=0, BrakingRow=1, SteeringRow=2, CrashRow=3,

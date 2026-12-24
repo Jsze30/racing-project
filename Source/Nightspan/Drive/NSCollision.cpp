@@ -471,14 +471,18 @@ bool makeRepairRoom(Vehicle& v, const Vehicle& previous, const City& city, const
 }
 
 static void releaseLane(TrafficCar& car, const SweepBody& body, const City& city, float previousZ, float dt) {
+    const float hitSpeed = len(body.velocity-car.velocity.xy());
+    // Resting bumpers aren't new crashes. Let a driver already merging
+    // out of a pileup finish that maneuver while the contact is gentle.
+    const bool resting=car.hold<0 && hitSpeed<.3f;
+    if (resting && car.arcLength>0) return;
     car.p = body.end;
     followRoad(car.p, car.road, city);
     car.yaw = heading(body.last);
     car.yawRate = body.spin;
-    const float hitSpeed = len(body.velocity-car.velocity.xy());
     car.velocity = {body.velocity, (car.p.z - previousZ) / dt};
     car.speed = len(body.velocity);
-    car.hold = std::min(car.hold,-lerp(1.f,6.f,smooth(2.f,12.f,hitSpeed)));
+    if (!resting) car.hold = std::min(car.hold,-lerp(1.f,6.f,smooth(2.f,12.f,hitSpeed)));
     car.braking = true;
     car.node = car.next = -1;
     car.progress = car.arcLength = car.indicator = 0;
@@ -510,7 +514,7 @@ static SweepBody vehicleSweep(const Vehicle& v, V3 previous, float previousYaw) 
 // contacts in time order and resweep the remaining motion after each impulse,
 // including cars knocked off their lanes into a second car or a barrier.
 static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
-                          std::span<SweepBody> bodies, std::vector<Breakage>* broken) {
+                          std::span<SweepBody> bodies, std::vector<Breakage>* broken, Race* grid=nullptr) {
     if (dt <= 0) return;
     if (broken) for (auto& entry : *broken) entry.age = std::min(60.f, entry.age + dt);
     const float integratedZ = v.p.z, pitchRate = v.pitchRate, rollRate = v.rollRate;
@@ -564,6 +568,9 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
         SweepBody wall;
         SweepBody& a = bodies[first];
         SweepBody& b = second < 0 ? wall : bodies[second];
+        // Body zero is the player. A wall, prop or civilian never wins a chase.
+        if (first==0 && second>0 && !b.car && grid && grid->tag() && !grid->timedOut)
+            grid->tagged=true;
         // A breakaway base resists the initial strike, then lets go. Resolve
         // against its free mass and continue sweeping the rest of the step.
         if (broken && hit.prop) {
@@ -631,14 +638,12 @@ void Traffic::resolveContacts(const City& city, Vehicle& player, V3 previous, co
         const auto& rival = grid->rivals[i];
         bodies[count + 1 + i] = vehicleSweep(rival.car, rival.previous.p, rival.previous.yaw);
     }
-    solveContacts(city, player, previous, dt, std::span(bodies).first(count + 1 + opponents), &broken);
+    solveContacts(city, player, previous, dt, std::span(bodies).first(count + 1 + opponents), &broken, grid);
     for (std::size_t i = 0; i < count; ++i)
         if (bodies[i + 1].touched) releaseLane(cars[i], bodies[i + 1], city, previousCars[i].z, dt);
     for (std::size_t i = 0; i < opponents; ++i) {
         const auto& body = bodies[count + 1 + i];
         if (!body.touched) continue;
-        // A chase has no city traffic, so only the player can touch the rival.
-        if (grid->tag() && !grid->timedOut) grid->tagged = true;
         auto& rival = grid->rivals[i];
         Vehicle& car = rival.car;
         // The driver rebuilds its pose from distance and offset each step.
@@ -650,7 +655,10 @@ void Traffic::resolveContacts(const City& city, Vehicle& player, V3 previous, co
         // Keep the lateral impulse for steering recovery, but cap the speed
         // gain from a rear hit so it cannot launch the driver down the course.
         const V2 delta = body.velocity - car.velocity.xy();
-        rival.speed = std::max(0.f, rival.speed + std::min(3.f, dot(forward, delta)));
+        const float before=rival.speed;
+        rival.speed = std::max(0.f, before + std::min(3.f, dot(forward, delta)));
+        if (before-rival.speed>9.f && rival.speed<1.5f)
+            rival.blocked=std::max(rival.blocked,1.75f);
         car.p = body.end;
         car.yaw = heading(body.last);
         car.yawRate = body.spin;

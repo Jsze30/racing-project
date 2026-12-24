@@ -238,7 +238,7 @@ int trafficTarget(const City& city, const Vehicle& player, Traffic::Density dens
 } // namespace
 
 void Game::raceContacts(V3 from,float dt) {
-    const Density setting=race.tag() ? Density::Off : race.traffic;
+    const Density setting=race.density();
     traffic.tick(*city,player,seconds,dt,trafficTarget(*city,player,setting),from,&race);
 }
 
@@ -252,7 +252,7 @@ void Game::setTraffic(Density preset) {
 
 void Game::restoreScenery(float dt) {
     auto& cars=traffic.cars;
-    int excess=int(cars.size())-trafficTarget(*city,player,traffic.density);
+    int excess=int(cars.size())-trafficTarget(*city,player,race.active ? race.density() : traffic.density);
     if (traffic.broken.empty() && excess<=0 &&
         std::none_of(cars.begin(),cars.end(),[](const auto& c){ return c.damage.revision; })) return;
 
@@ -724,7 +724,7 @@ void Game::frame(float delta, Controls raw) {
             else raw={};
             if (race.elapsed<0) {
                 // Let street traffic approach the grid during the countdown.
-                if (!race.tag() && race.traffic!=Density::Off) raceContacts(player.p,FixedDt);
+                if (race.density()!=Density::Off) raceContacts(player.p,FixedDt);
                 continue;
             }
         }
@@ -941,7 +941,7 @@ void Game::select(int index) {
     } else if (inMap() && index >= 0 && index <= int(destinations().size())) {
         selection = index;
         if (const Destination* stop = mapGoal(); stop && mapMoved) panMap(stop->p.xy());
-    } else if ((screen == Screen::Pause && index >= 0 && index < PauseRows) ||
+    } else if ((screen == Screen::Pause && index >= 0 && index < PauseRows && settingsRow(index)) ||
                (screen == Screen::Handling && index >= 0 && index < Handling::Count+2)) {
         selection = index;
     }
@@ -949,6 +949,19 @@ void Game::select(int index) {
 
 bool Game::raceAction(Action command) {
     const bool back=command==Action::Back || command==Action::Pause;
+    if (eventSelection>=0) {
+        if (screen==Screen::Pause && (back || (command==Action::Confirm && selection==0))) {
+            show(*this,Screen::Race,eventSelection);
+            pauseSelection=eventParent;
+            eventSelection=eventParent=-1;
+            return true;
+        }
+        // Settings can be changed without leaving the event or moving the car.
+        return command==Action::EnterChase || command==Action::Garage ||
+               command==Action::Routes || command==Action::Atlas || command==Action::Photo ||
+               command==Action::Repair || command==Action::Reverse ||
+               (command>=Action::Pick1 && command<=Action::Pick9);
+    }
     if (!race.active && (screen==Screen::Drive || screen==Screen::Pause) && command==Action::EnterChase) {
         // Keep the chosen deck, lane and facing even where several roads cross.
         const Hit here=city->sample(player.p,player.road);
@@ -957,7 +970,7 @@ bool Game::raceAction(Action command) {
         race.mode=Race::Mode::Chase;
         race.course=-1;
         race.choice=player.model;
-        show(*this,Screen::Race,race.lastRow());
+        show(*this,Screen::Race,race.startRow());
         return true;
     }
     if (screen==Screen::Drive && !race.active && command==Action::EnterRace) {
@@ -966,7 +979,7 @@ bool Game::raceAction(Action command) {
             race.mode=Race::Mode::Circuit;
             race.course=event;
             race.choice=player.model;
-            show(*this,Screen::Race,race.lastRow());
+            show(*this,Screen::Race,race.startRow());
         }
         return true;
     }
@@ -981,7 +994,11 @@ bool Game::raceAction(Action command) {
     if (screen!=Screen::Race) return false;
     const bool confirm=command==Action::Confirm;
     const int bottom=race.lastRow();
-    if (command==Action::Next || command==Action::Prev) {
+    if (!race.finished() && (command==Action::Settings || (confirm && selection==race.settingsRow()))) {
+        eventSelection=selection;
+        eventParent=pauseSelection;
+        show(*this,Screen::Pause,3);
+    } else if (command==Action::Next || command==Action::Prev) {
         selection=(selection+(command==Action::Next ? 1 : bottom))%(bottom+1);
     } else if (!race.active) {
         if (back) {
@@ -989,10 +1006,10 @@ bool Game::raceAction(Action command) {
             race.mode=Race::Mode::Circuit;
             if (pauseSelection==ChaseRow) show(*this,Screen::Pause,ChaseRow);
             else show(*this,Screen::Drive);
-        } else if (command==Action::StartRace || (confirm && selection==bottom)) {
+        } else if (command==Action::StartRace || (confirm && selection==race.startRow())) {
             startRace();
         } else if (confirm) {
-            selection=bottom;
+            selection=race.startRow();
         } else if (command==Action::Left || command==Action::Right) {
             const int d=command==Action::Right ? 1 : -1;
             const int row=selection-int(race.tag());
@@ -1000,7 +1017,11 @@ bool Game::raceAction(Action command) {
             if (row==0) race.choice=Model((int(race.choice)+ModelCount+d)%ModelCount);
             if (row==1) race.skill=std::clamp(race.skill+d,0,int(Race::levels.size())-1);
             if (row==2 && race.tag()) race.duration=std::clamp(race.duration+d,0,int(Race::minutes.size())-1);
-            if (row==2 && !race.tag()) race.traffic=Density((int(race.traffic)+d+4)%4);
+            if (selection==race.startRow()-1) {
+                const int count=int(densities.size());
+                race.density()=Density((int(race.density())+d+count)%count);
+            }
+            if (selection>=race.startRow()) selection=selection==bottom ? race.startRow() : bottom;
         }
     } else if (command==Action::ExitRace || (confirm && selection==bottom) || (back && race.finished())) {
         exitRace();
@@ -1013,24 +1034,41 @@ bool Game::raceAction(Action command) {
 }
 
 void Game::action(Action command,const Controls* pedals) {
+    // Pairing is modal. Keep the orbit, map cursor and any open event intact.
+    if (screen==Screen::Phone) {
+        const bool confirm=command==Action::Confirm;
+        if (confirm && phone.phase!=Phone::Paired) {
+            if (phone.phase!=Phone::Pairing && phone.phase!=Phone::Starting) phone={};
+        } else if (confirm || command==Action::PairPhone || command==Action::Back || command==Action::Pause) {
+            if (confirm) phone={};
+            screen=beforePhone;
+            selection=phoneSelection;
+            filtered={};
+            resetTime=directionHold=0;
+        }
+        return;
+    }
+    if (command==Action::PairPhone) {
+        if (phone.phase!=Phone::Paired) phone={};
+        beforePhone=screen;
+        phoneSelection=selection;
+        screen=Screen::Phone;
+        filtered={};
+        resetTime=directionHold=0;
+        return;
+    }
     if (raceAction(command)) return;
     if (screen==Screen::Pause && selection==TrafficRow &&
         (command==Action::Confirm || command==Action::Left || command==Action::Right)) {
         const int count = int(densities.size());
-        setTraffic(Density((int(traffic.density)+(command==Action::Left ? count-1 : 1))%count));
-        return;
-    }
-    if (screen == Screen::Phone) {
-        if (command == Action::Back || command == Action::Pause) {
-            show(*this,Screen::Pause,PhoneRow);
-        } else if (command == Action::Confirm) {
-            if (phone.phase == Phone::Paired) {
-                show(*this,Screen::Pause,PhoneRow);
-                phone = {};
-            } else if (phone.phase != Phone::Pairing && phone.phase != Phone::Starting) {
-                phone = {};
+        const Density level=Density((int(trafficSetting())+(command==Action::Left ? count-1 : 1))%count);
+        if (eventSelection>=0) {
+            if (race.active) {
+                traffic.decisionClock=0;
+                if (race.density()==Density::Off && traffic.cars.empty()) traffic.populateNearby=true;
             }
-        }
+            race.density()=level;
+        } else setTraffic(level);
         return;
     }
     if (screen == Screen::Handling) {
@@ -1279,8 +1317,11 @@ void Game::action(Action command,const Controls* pedals) {
                           screen == Screen::Pause ? PauseRows : int(destinations().size()) + int(nav.goal()!=nullptr);
         const int step = command == Action::Next ? 1 : -1;
         const int start = selection == Navigation::Custom && inMap() ? (step == 1 ? -1 : count) : selection;
-        select(screen == Screen::Pause ? std::clamp(start + step, 0, count - 1)
-                                       : (start + count + step) % count);
+        if (screen==Screen::Pause) {
+            for (int row=start+step;row>=0 && row<count;row+=step) {
+                if (settingsRow(row)) { select(row); break; }
+            }
+        } else select((start+count+step)%count);
         return;
     }
     if (command != Action::Confirm) return;
@@ -1294,10 +1335,7 @@ void Game::action(Action command,const Controls* pedals) {
             case 5: action(Action::Time); break;
             case 6: action(Action::Repair); break;
             case 7: show(*this, Screen::Handling); break;
-            case PhoneRow:
-                if (phone.phase != Phone::Paired) phone = {};
-                show(*this, Screen::Phone);
-                break;
+            case PhoneRow: action(Action::PairPhone); break;
             case ChaseRow: action(Action::EnterChase); break;
             case PauseRows-1: requestQuit = true; break;
         }

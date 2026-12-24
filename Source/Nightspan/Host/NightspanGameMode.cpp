@@ -141,6 +141,10 @@ void buttons(APlayerController& pc, Game& game) {
         game.action(Action::Back);
         return;
     }
+    if (pressed(EKeys::P)) {
+        game.action(Action::PairPhone);
+        return;
+    }
     if (game.screen==Screen::Drive && !game.race.active && pressed(EKeys::J)) {
         game.action(Action::EnterChase);
         return;
@@ -166,7 +170,7 @@ void buttons(APlayerController& pc, Game& game) {
     if (pressed(EKeys::M)) game.action(Action::Atlas);
     if (pressed(EKeys::Tab)) game.action(Action::Routes);
     if (pressed(EKeys::H)) game.action(Action::Hud);
-    if (pressed(EKeys::P)) game.action(Action::Photo);
+    if (pressed(EKeys::O)) game.action(Action::Photo);
     if (pressed(EKeys::F6)) game.action(Action::QualitySwitch);
     const FKey numbers[] = {EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,
                             EKeys::Six,EKeys::Seven,EKeys::Eight,EKeys::Nine};

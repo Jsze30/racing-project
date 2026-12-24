@@ -17,7 +17,7 @@ Weather options are **Clear**, **Cloudy**, **Drizzle**, **Rain** and **After rai
 Press **Return** or **A** to freeze or resume only the selected setting.
 Nightspan saves each **Fixed** setting for the next drive.
 
-For a matched pair of shots, enter [photo mode](driving.md#photo-mode) with **P** or D-pad down.
+For a matched pair of shots, enter [photo mode](driving.md#photo-mode) with **O** or D-pad down.
 Press **T** or controller **Y** to set the time to 18:00 and choose **Rain**.
 Traffic stays frozen and the camera keeps its framing.
 Press **Esc** or **B** to return to the shot, then **Return** or **A** to capture it.

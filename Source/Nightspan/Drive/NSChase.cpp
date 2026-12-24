@@ -56,7 +56,63 @@ V3 chaseStation(const std::vector<V3>& line,int& cursor,V3 p) {
     return best;
 }
 
-void driveChase(Race& race,const City& city,const Vehicle& player,float wet,float dt) {
+// Project traffic into the next stretch of the route. A more experienced
+// driver commits to a clear pass earlier, with a shorter following gap.
+void passTraffic(const Game& game,const Hit& here,float skill,float braking,V3& aim,float& limit) {
+    if (game.traffic.cars.empty()) return;
+    const Vehicle& car=game.race.rivals.front().car;
+    const Spec& s=spec(car.model);
+    const V2 forward=dir(car.yaw),side=right(forward);
+    const float speed=std::max(0.f,car.speed());
+    const float vision=lerp(1.65f,3.6f,skill);
+    const float ahead=dot(forward,(aim-car.p).xy());
+    if (ahead<1.f) return;
+    const float edge=here.halfWidth-.5f*s.width-.45f;
+    const float offset=dot(side,(car.p-here.p).xy());
+    const float intended=dot(side,(aim-car.p).xy());
+    float left=-edge-offset,rightEdge=edge-offset;
+    const TrafficCar* lead=nullptr;
+    float eta=vision,center=0,clearance=0,room=0,pace=0;
+    for (const auto& other:game.traffic.cars) {
+        const V3 d=other.p-car.p;
+        const float distance=dot(d.xy(),forward);
+        if (distance< -8 || distance>vision*(speed+45.f)+8 || std::abs(d.z)>2.f+.06f*std::abs(distance)) continue;
+        const float along=dot(other.velocity.xy(),forward);
+        const float margin=distance-.5f*s.length-other.halfLength();
+        const float time=std::max(0.f,margin)/std::max(.5f,speed-along);
+        const float lateral=dot(d.xy(),side);
+        const float space=.5f*s.width+other.halfWidth()+lerp(.75f,.42f,skill);
+        if (distance<=1.f || (margin<2.f && std::abs(lateral)>space-.1f)) {
+            if (lateral>0) rightEdge=std::min(rightEdge,lateral-space);
+            else left=std::max(left,lateral+space);
+            continue;
+        }
+        if (time>=eta || (along>speed && margin>2.f)) continue;
+        const float crossing=lateral+dot(other.velocity.xy(),side)*std::min(time,1.5f);
+        if (std::abs(crossing-intended*sat(distance/ahead))>=space) continue;
+        eta=time;
+        lead=&other;
+        center=crossing;
+        clearance=space;
+        room=std::max(0.f,margin-1.f);
+        pace=std::max(0.f,along);
+    }
+    if (!lead) return;
+    const float a=center-clearance,b=center+clearance;
+    const bool passLeft=a>=left,passRight=b<=rightEdge;
+    if (passLeft || passRight) {
+        const float shift=passLeft && (!passRight || std::abs(a)<std::abs(b)) ? a : b;
+        aim+=V3{side*(shift-intended),0};
+        if (eta>.24f+std::abs(shift)/lerp(2.8f,5.f,skill)) return;
+    }
+    limit=std::min(limit,pace*pace+2*braking*room);
+}
+
+void driveChase(Game& game,float dt) {
+    Race& race=game.race;
+    const City& city=*game.city;
+    const Vehicle& player=game.player;
+    const float wet=game.weather.wet;
     auto& rival=race.rivals[0];
     Vehicle& car=rival.car;
     const Spec& s=spec(car.model);
@@ -109,7 +165,8 @@ void driveChase(Race& race,const City& city,const Vehicle& player,float wet,floa
     const float braking=grip*lerp(5.f,s.bike ? 8.f : 11.f,skill);
     const float look=3.f+(s.bike ? .85f : .54f)*speed;
     const float preview=look+speed*speed/(2*braking)+16.f;
-    const float cruise=std::min(s.maxSpeed,lerp(24.f,68.f,skill));
+    // Keep throttle fully open through the drivetrain's own rev and speed limiter.
+    const float cruise=s.maxSpeed+4.f;
     float limit=cruise*cruise;
     const bool along=road.oneWay || dot(here.tangent.xy(),forward)>=0;
     V3 aim=road.at(clamp(here.s+(along ? look : -look),0.f,road.length()));
@@ -160,6 +217,8 @@ void driveChase(Race& race,const City& city,const Vehicle& player,float wet,floa
         aim+=V3{right(forward)*rival.offset,0};
     }
 
+    if (!behind && race.stalled>=0 && (!close || range>12)) passTraffic(game,here,skill,braking,aim,limit);
+
     // A blocked nose needs room to turn. Back out under power, then ask
     // the graph for a fresh approach once the car can pull away again.
     if (race.stalled<0) {
@@ -192,11 +251,14 @@ void driveChase(Race& race,const City& city,const Vehicle& player,float wet,floa
     input.steer=clamp(steer,-1.f,1.f);
     if (reverse!=(car.gear<0)) input.brake=1;
     else {
-        input.throttle=std::min(lerp(.54f,1.f,skill),sat(.28f*error));
+        input.throttle=sat(.28f*error);
         input.brake=sat(-.38f*error);
     }
     const V3 from=car.p;
-    integrateVehicle(car,input,city,dt,wet);
+    Handling tuning;
+    tuning.acceleration=game.handling.acceleration;
+    tuning.grip=game.handling.grip;
+    integrateVehicle(car,input,city,dt,wet,tuning);
     constrainVehicle(car,city,from,dt);
     rival.speed=len(car.velocity.xy());
     rival.progress.distance+=len(car.p-from);
@@ -206,7 +268,7 @@ void driveChase(Race& race,const City& city,const Vehicle& player,float wet,floa
 
 void Game::advanceChase(float dt) {
     if (!city || !race.active || !race.tag() || race.ending() || dt<=0 || race.elapsed<race.rivals[0].reaction) return;
-    driveChase(race,*city,player,weather.wet,dt);
+    driveChase(*this,dt);
 }
 
 } // namespace night

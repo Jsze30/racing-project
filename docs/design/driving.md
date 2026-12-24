@@ -21,7 +21,8 @@ Use button positions for unfamiliar pads and show the current bindings in Pause.
 | Choose vehicle | G or 1 through 9 | D-pad up |
 | City atlas or Routes | M or Tab | D-pad right for the atlas |
 | Time & weather | T | Pause menu or top face in photo mode |
-| Photo mode / capture | P / Space | D-pad down / bottom face |
+| Phone pairing | P | Pause menu |
+| Photo mode / capture | O / Space | D-pad down / bottom face |
 | Instruments / graphics preset | H / F6 | Pause menu |
 | Recover and repair after holding 1 s | Backspace | D-pad left |
 | Pause | Escape | Menu or right face |
