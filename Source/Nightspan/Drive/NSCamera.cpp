@@ -49,10 +49,11 @@ float lotClearance(const City& city, V3 start, V3 ray, float reach) {
     return reach;
 }
 
-bool blocked(const City& city, V3 p, float baseZ) {
+bool blocked(const City& city, V3 p, float baseZ, bool chase, float* railGap) {
     // Test the layer occupied by the car even when orbiting up into the roof
     // or passing under a street that is closer to the lens than the tunnel.
-    bool onRoad = false, touchesRail = false, insideLane = false;
+    bool onRoad = false, insideLane = false;
+    float railTop = -std::numeric_limits<float>::infinity();
     auto bucket = city.nearby.find(cellKey(cellCoord(p.x), cellCoord(p.y)));
     if (bucket != city.nearby.end()) {
         for (Span span : bucket->second) {
@@ -73,8 +74,8 @@ bool blocked(const City& city, V3 p, float baseZ) {
             const float t = sat(along / run2);
             const float z = a.z + d.z * t;
             const float above = p.z - z;
-            const bool elevated = road.deck == Deck::HighBridge || road.deck == Deck::LowBridge
-                               || road.deck == Deck::Viaduct;
+            const bool bridge = road.deck == Deck::HighBridge || road.deck == Deck::LowBridge;
+            const bool elevated = bridge || road.deck == Deck::Viaduct;
             if (std::abs(z - baseZ) > 2.f) {
                 // Upper deck soffits can enter a high photo orbit.
                 if (elevated && edge <= .5f && above >= -2.4f - probeRadius && above <= probeRadius)
@@ -82,9 +83,14 @@ bool blocked(const City& city, V3 p, float baseZ) {
                 continue;
             }
 
+            // Beyond the rail cap are lamp posts, stays and truss feet.
+            // Keep the same clearance along the portal and maintenance walk.
+            constexpr float guideEdge = .35f;
+            if (chase && bridge && edge >= guideEdge - probeRadius) return true;
             if (bore || road.deck == Deck::Cutting) {
                 if (bore && above >= 5.12f - probeRadius) return true;
-                if (edge >= .72f - probeRadius && (bore || p.z <= 6.83f + probeRadius)) return true;
+                const float wall = chase ? guideEdge : .72f;
+                if (edge >= wall - probeRadius && (bore || p.z <= 6.83f + probeRadius)) return true;
                 if (edge >= -probeRadius && above <= .17f + probeRadius) return true;
                 onRoad = true;
             } else {
@@ -94,8 +100,9 @@ bool blocked(const City& city, V3 p, float baseZ) {
                 insideLane |= edge < -probeRadius;
                 if ((ridge || elevated) && edge >= -probeRadius && edge <= .45f + probeRadius) {
                     const float s = lerp(road.arc[i], road.arc[i + 1], t);
-                    const float h = p.z - road.surface(s, lateral).z;
-                    touchesRail |= h <= (ridge ? .85f : 1.2f) + probeRadius && h >= -.5f;
+                    const float surface = road.surface(s, lateral).z;
+                    if (p.z >= surface - .5f)
+                        railTop = std::max(railTop, surface + (ridge ? .85f : 1.2f) + probeRadius);
                 }
                 onRoad |= edge <= 0;
             }
@@ -105,20 +112,35 @@ bool blocked(const City& city, V3 p, float baseZ) {
             }
         }
     }
-    return (touchesRail && !insideLane)
-        || (!onRoad && p.z <= std::max(0.f, terrainAt(p.xy())) + probeRadius);
+    if (!onRoad && p.z <= std::max(0.f, terrainAt(p.xy())) + probeRadius) return true;
+    if (insideLane) return false;
+    // Catch a grazing approach before the coarse samples step over the corner.
+    // Only the first chase sweep uses this extra margin to find the rail face.
+    const float gap = p.z - railTop;
+    if (railGap && gap < probeRadius) {
+        *railGap = gap;
+        return true;
+    }
+    return gap <= 0;
 }
 
-float clearLength(const City& city, V3 start, V3 ray, float distance, float baseZ) {
+float clearLength(const City& city, V3 start, V3 ray, float distance, float baseZ,
+                  bool chase = false, float* railGap = nullptr) {
     const float end = lotClearance(city, start, ray, distance);
+    auto contact = [&](float at) {
+        float gap = probeRadius;
+        if (!blocked(city, start + ray * at, baseZ, chase, railGap ? &gap : nullptr)) return false;
+        if (railGap) *railGap = gap;
+        return true;
+    };
     // Overlapping probes catch thin rail walls. Refine only the first contact.
     float safe = 0;
     while (safe < end) {
         float next = std::min(end, safe + 1.8f * probeRadius);
-        if (blocked(city, start + ray * next, baseZ)) {
+        if (contact(next)) {
             for (int i = 0; i < 7; ++i) {
                 const float mid = .5f * (safe + next);
-                if (blocked(city, start + ray * mid, baseZ)) next = mid;
+                if (contact(mid)) next = mid;
                 else safe = mid;
             }
             return std::max(0.f, safe - contactGap);
@@ -128,10 +150,28 @@ float clearLength(const City& city, V3 start, V3 ray, float distance, float base
     return end;
 }
 
-void placeBoom(Rig& rig, const Vehicle& v, const City& city, V3 pivot, V3 desired, float dt) {
-    const V3 arm = desired - pivot;
+void placeBoom(Rig& rig, const Vehicle& v, const City& city, V3 pivot, V3 desired, float dt, bool chase = false) {
+    V3 arm = desired - pivot;
     const float reach = len(arm);
-    const float limit = clearLength(city, pivot, unit(arm), reach, v.p.z);
+    float railGap = probeRadius;
+    float limit = clearLength(city, pivot, unit(arm), reach, v.p.z, chase, chase ? &railGap : nullptr);
+    if (chase && (railGap < probeRadius || rig.lag.x > 0)) {
+        // Rotate about the seat, keeping both subject distance and framing.
+        // Lift at the near face scales with its fraction of the boom length.
+        const float run = len(arm.xy());
+        const float angle = std::atan2(arm.z, run);
+        const float rise = std::max(0.f, contactGap - railGap) * reach / (limit + contactGap);
+        const float required = std::atan2(arm.z + rise, run) - angle;
+        float& elevation = rig.lag.x;
+        elevation = std::max(required, damp(elevation, 0, 12, dt));
+        if (elevation < .0001f) elevation = 0;
+        if (elevation > 0) {
+            rig.lens.pitch -= elevation;
+            arm = V3{unit(arm.xy()) * std::cos(angle + elevation), std::sin(angle + elevation)} * reach;
+        }
+        // Check the actual path against everything, including overhead decks.
+        limit = clearLength(city, pivot, unit(arm), reach, v.p.z, true);
+    }
     // Store the clear fraction so unobstructed dolly and suspension changes
     // remain immediate. A fully collapsed arm reaches its stop in 350 ms.
     const float release = rig.cut ? 1.f : damp(rig.camLength, 1.01f, std::log(101.f) / .35f, dt);
@@ -207,7 +247,7 @@ void chase(Rig& rig, const Vehicle& v, const City& city, float dt) {
     const float roll = s.bike ? clamp(.15f * v.roll, -radians(6), radians(6)) : 0.f;
     rig.lens = {{}, yaw, std::atan(rig.lag.z) - radians(8) + rig.tilt, roll, 58};
     const V3 desired{v.p.xy() - forward * distance, rig.height + rise - distance * rig.lag.z};
-    placeBoom(rig, v, city, V3{v.p.xy(), base + s.height * .55f}, desired, dt);
+    placeBoom(rig, v, city, V3{v.p.xy(), base + s.height * .55f}, desired, dt, true);
 }
 
 void cockpit(Rig& rig, const Vehicle& v, float dt) {

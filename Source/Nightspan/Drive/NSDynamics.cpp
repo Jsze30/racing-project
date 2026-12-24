@@ -116,7 +116,8 @@ static TirePatch suspension(Vehicle& v, const Spec& s, const City& city, int i, 
     const float x = (front ? .5f : -.5f) * s.wheelbase;
     const float section = s.bike ? (front ? .060f : .090f) : 0.f;
     const float y = (i % 2 ? .5f : -.5f) * s.track + section * std::sin(v.roll);
-    const Hit h = city.sample(v.p + V3{forward * x + right(forward) * y, 0}, v.road);
+    const V3 contact = v.p + V3{forward * x + right(forward) * y, 0};
+    const Hit h = city.sample(contact, v.road);
     const V2 slope = roadSlope(h);
     TirePatch patch;
     patch.normal = unit(V3{-dot(slope, forward), -dot(slope, right(forward)), 1});
@@ -130,7 +131,7 @@ static TirePatch suspension(Vehicle& v, const Spec& s, const City& city, int i, 
         std::abs(h.groundZ - v.p.z) > 1.f)
         return patch;
 
-    float height = h.groundZ;
+    float height = city.tireHeight(contact,h,front ? s.frontRadius : s.rearRadius);
     patch.surface = pavement(city, h, height);
     const float relative = height - v.p.z - v.heave;
     const float compression = relative - x * std::sin(v.pitch)
@@ -143,7 +144,10 @@ static TirePatch suspension(Vehicle& v, const Spec& s, const City& city, int i, 
     const float frequency = Tau * (front ? s.frontRide : s.rearRide);
     const float stiffness = mass * frequency * frequency;
     const float damping = 2.f * (s.bike ? .68f : .58f) * mass * frequency;
-    const float rate = clamp((w.travel - previous) / dt, -2.f, 2.f);
+    float rate = clamp((w.travel - previous) / dt, -2.f, 2.f);
+    // The compression valve opens on sharp hits so the tire can climb a
+    // step without the damper launching the sprung mass off the far side.
+    if (s.bike && rate > .35f) rate = .35f + .15f * (rate - .35f);
     const float stop = std::max(0.f, w.travel - .065f);
     // A top-out spring takes up the remaining preload as the fork or swingarm
     // reaches full extension. Avoid a step in wheel load at lift-off.
@@ -349,10 +353,11 @@ static float riderAcceleration(const Vehicle& v, const Spec& s, float target, fl
     const float load = v.wheels[0].load + v.wheels[2].load;
     if (load <= 0.f) return torque / inertia;
 
-    // Grounded roll also moves the mass center around the tire contact line.
-    const float groundedInertia = inertia + s.mass * s.cg * s.cg;
+    // A single loaded tire still supports the rider. Fade the contact pivot
+    // and rider authority together as the last tire unloads.
+    const float support = smooth(0.f, .5f * s.mass * Gravity, load);
+    const float groundedInertia = inertia + support * s.mass * s.cg * s.cg;
     const float reaction = torque / groundedInertia;
-    if (v.wheels[0].load <= 0.f || v.wheels[2].load <= 0.f) return reaction;
 
     // A boot braces outboard of the leaning rider. Limit the weight shift
     // by the available support, leaving roll damping active even at full reach.
@@ -362,7 +367,19 @@ static float riderAcceleration(const Vehicle& v, const Spec& s, float target, fl
     const float maxRate = radians(s.model == Model::Kite ? 90.f : 70.f);
     const float desired = clamp(7.f * (target - v.roll), -maxRate, maxRate);
     const float riding = smooth(2.f, 7.f, std::abs(v.speed()));
-    return reaction + lerp(balance, 15.f * (desired - v.rollRate), riding);
+    return reaction + support * lerp(balance, 15.f * (desired - v.rollRate), riding);
+}
+
+static float liftControl(const Vehicle& v, const Spec& s, const TirePatch& patch, bool front) {
+    // Ease front brake or rear drive when pitching onto one wheel. Include
+    // pitch velocity to catch the onset of lift after a sharp bump.
+    const int other = front ? 2 : 0;
+    const float threshold = .15f * cornerMass(s, other) * Gravity;
+    const float lift = smooth(threshold, 0.f, v.wheels[other].load);
+    if (lift == 0.f) return 1.f;
+    const float slope = std::atan2(-patch.normal.x, patch.normal.z);
+    const float pitch = (front ? -1.f : 1.f) * (v.pitch - slope + .08f * v.pitchRate);
+    return 1.f - lift * smooth(radians(4), radians(10), pitch);
 }
 
 static void advanceBody(Vehicle& v, const Spec& s, const City& city, V2 forward, V2 localSpeed,
@@ -476,9 +493,14 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
         const bool rearBrake = controls.handbrake && !front;
         const float share = (front ? s.driveFront : 1.f - s.driveFront) *
             (s.bike ? 1.f : .5f + (front ? 0.f : (i == 2 ? vectoring : -vectoring)));
-        const float drive = rearBrake ? 0.f : torque * share;
+        float drive = rearBrake ? 0.f : torque * share;
         float brake = service * w.load / std::max(1.f, totalLoad) + extra * share;
         if (rearBrake) brake = std::max(brake, 1.4f * cornerMass(s, i) * Gravity);
+        if (s.bike && velocity.x > 0.f && w.load > 0.f) {
+            const float gain = liftControl(v, s, patch, front);
+            if (front) brake *= gain;
+            else drive *= gain;
+        }
         const V2 axis = dir(w.steer);
         const V2 atPatch = velocity + right(patch.arm.xy()) * v.yawRate;
         const V2 rolling{dot(atPatch, axis), cross(axis, atPatch)};

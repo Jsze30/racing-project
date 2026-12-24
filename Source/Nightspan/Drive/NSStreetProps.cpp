@@ -65,6 +65,7 @@ void timetable(Geo g,Zone zone,int detail) {
 }
 
 void shelter(Tile& out,Geo g,Zone zone,int campaign,int detail) {
+    if (g.fixture({4.78f,1.36f},2.52f,{0,1.35f,0})) return;
     const RGB color=transitColor(zone);
     const Mat neon=lit(color,7.5f);
     // The end lightbox and rear windbreak bear the cantilevered roof.
@@ -107,12 +108,14 @@ void shelter(Tile& out,Geo g,Zone zone,int campaign,int detail) {
 }
 
 void bollard(Geo g) {
+    if (g.fixture({.19f,.19f},.88f)) return;
     g.cone({0,0,-.01f},{0,0,.71f},.101f,.075f,iron,6,false);
     g.tube({0,0,.71f},{0,0,.815f},.075f,lit(0xffd488,1.45f),6,false);
     g.cone({0,0,.815f},{0,0,.88f},.075f,.042f,alloy,6);
 }
 
 void hydrant(Geo g) {
+    if (g.fixture({.45f,.36f},.96f)) return;
     constexpr Mat enamel{0xc74c2e,.33f,.35f};
     g.cone({0,0,-.014f},{0,0,.16f},.205f,.137f,iron,8,false);
     g.tube({0,0,.16f},{0,0,.76f},.137f,enamel,8,false);
@@ -127,6 +130,7 @@ void hydrant(Geo g) {
 }
 
 void meter(Geo g) {
+    if (g.fixture({.34f,.29f},1.77f)) return;
     g.box({0,0,.55f},{.16f,.17f,1.12f},iron);
     g.box({0,0,1.33f},{.43f,.34f,.82f},alloy);
     plate(g,{0,-.179f,1.36f},.36f,.65f,inset);
@@ -141,6 +145,7 @@ void meter(Geo g) {
 }
 
 void cycleStands(Geo g) {
+    if (g.fixture({2.36f,.83f},.81f)) return;
     for (float x:{-1.13f,0.f,1.13f}) {
         for (float side:{-1.f,1.f}) {
             V3 foot{x,side*.375f,0},elbow=foot+Up*.65f;
@@ -154,6 +159,7 @@ void cycleStands(Geo g) {
 }
 
 void payphone(Geo g,int detail) {
+    if (g.fixture({.86f,.78f},2.16f)) return;
     constexpr Mat lacquered{0xa3382c,.29f,.34f};
     g.box({0,.28f,1.044f},{.82f,.19f,2.11f},lacquered);
     g.box({0,-.016f,2.165f},{.94f,.87f,.18f},lacquered);
@@ -183,6 +189,7 @@ void payphone(Geo g,int detail) {
 }
 
 void parcelBank(Geo g,Zone zone,int detail) {
+    if (g.fixture({2.7f,.61f},2.07f)) return;
     const RGB color=transitColor(zone);
     g.box({0,0,1.018f},{2.66f,.56f,2.05f},iron);
     plate(g,{0,-.288f,1.894f},2.57f,.22f,lit(color,2.3f));
@@ -208,6 +215,10 @@ void parcelBank(Geo g,Zone zone,int detail) {
 }
 
 void cableBay(Geo g,int detail) {
+    if (g.fixture({1.47f,.76f},1.65f,{-.895f,.1f,0})) {
+        g.fixture({.84f,.71f},2.26f,{.986f,.11f,0});
+        return;
+    }
     constexpr Mat paint{0xb78039,.43f,.28f,0,Surface::Metal};
     g.box({-.895f,.1f,.805f},{1.44f,.73f,1.63f},iron);
     g.box({.986f,.11f,1.112f},{.81f,.69f,2.24f},paint);
@@ -276,6 +287,7 @@ void planterBasin(Geo g) {
 }
 
 void planter(Geo g,Zone zone,Rng rng,int detail) {
+    if (g.fixture({2.33f,.94f},.55f)) return;
     constexpr Mat bark{0x725842,.79f,0,.045f};
     const float wind=dot(g.frame.x,V3{.83f,-.55f,0})*rng.range(.44f,.76f);
     // Northline has shorter setbacks. Train the trunk away from the shop signs.

@@ -164,8 +164,8 @@ class DrivePlayback final : public Playback {
         }
         lastFrame = now;
         if (index != count) return;
-        UE_LOG(LogTemp, Display, TEXT("NightDrive peaks speed=%.2fkm/h roll=%.2fdeg pitch=%.2fdeg"),
-               peakSpeed,peakRoll,peakPitch);
+        UE_LOG(LogTemp, Display, TEXT("NightDrive peaks speed=%.2fkm/h roll=%.2fdeg pitch=%.2fdeg emergencyResets=%d"),
+               peakSpeed,peakRoll,peakPitch,game.emergencyResets);
         if (frameTimes.IsEmpty()) return;
         frameTimes.Sort();
         const int32 n = frameTimes.Num();

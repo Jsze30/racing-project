@@ -183,18 +183,22 @@ void curb(Geo g,V3 a,V3 b,V3 outA,V3 outB,V3 backA,V3 backB,float hA,float hB,
           int detail,bool inlet=false,bool capStart=false,bool capEnd=false,float service=-1) {
     const float length=len(b-a);
     if (length<.001f) return;
+    if (g.mesh.layout) {
+        g.mesh.layout->curbs.push_back({a,b,backA,backB,hA,hB});
+        return;
+    }
     const Zone zone=zoneAt((a.xy()+b.xy())*.5f);
-    const V3 lipA=a+.35f*outA-Up*.02f,lipB=b+.35f*outB-Up*.02f;
+    const V3 lipA=a+Curb::channel*outA-Up*Curb::depth,lipB=b+Curb::channel*outB-Up*Curb::depth;
     const V3 topA=lipA+Up*hA,topB=lipB+Up*hB;
-    const V3 rimA=topA+outA*.21f,rimB=topB+outB*.21f;
+    const V3 rimA=topA+outA*Curb::nose,rimB=topB+outB*Curb::nose;
     const bool hasWalk=len2((backA-rimA).xy())>.000001f;
-    const V3 rearA=hasWalk ? backA+Up*.13f : rimA;
-    const V3 rearB=hasWalk ? backB+Up*.13f : rimB;
+    const V3 rearA=hasWalk ? backA+Up*Curb::top : rimA;
+    const V3 rearB=hasWalk ? backB+Up*Curb::top : rimB;
     constexpr Mat skirt{0x55585a,.7f,0,0,Surface::Concrete};
     const RGB distant=zone==Zone::Lantern ? 0x918780 : zone==Zone::Crown ? 0xa7aaac : 0x979892;
     if (detail==2) {
         Mat slab{distant,.62f,0,0,Surface::Concrete};
-        if (hA==.15f && hB==.15f) return g.quad(a,b,rearB,rearA,slab,{length/2.4f,.9f});
+        if (hA==Curb::rise && hB==Curb::rise) return g.quad(a,b,rearB,rearA,slab,{length/2.4f,.9f});
         // Meet the unsplit distant walk at either end of the curb cut.
         auto cut=[](V3 edge,V3 rim,V3 rear) {
             float t=len((rim-edge).xy())/len((rear-edge).xy());
@@ -314,8 +318,8 @@ void roadCurb(Geo g,const Road& r,const PavingRow& a,const PavingRow& b,float si
     float service=-1;
     if (!detail && !inlet && !garage && p.z==q.z && b.s-a.s>=5 && dot(u,v)>.99999f)
         service=serviceLocation(r,a.s,b.s,side);
-    if (side>0) curb(g,p,q,u,v,backP,backQ,.15f,.15f,detail,inlet,resume,stop,service);
-    else curb(g,q,p,v,u,backQ,backP,.15f,.15f,detail,inlet,stop,resume,service);
+    if (side>0) curb(g,p,q,u,v,backP,backQ,Curb::rise,Curb::rise,detail,inlet,resume,stop,service);
+    else curb(g,q,p,v,u,backQ,backP,Curb::rise,Curb::rise,detail,inlet,stop,resume,service);
 }
 
 // The apron, turnout and motorway ramps all peel off to the right of a
@@ -813,7 +817,9 @@ void intersection(Geo g,const City& city,const Cell& cell,int node,int detail) {
         wedge(a.left,a.center);
         wedge(a.center,a.rightEdge);
         auto walk=[](const Road& road) {return std::max(.94f,road.edgeRadius()-road.halfWidth);};
-        returnCurve(j.p,a.rightEdge,b.left,r.outwardAxis(node),next.outwardAxis(node),walk(r),walk(next),outer,crowned,detail,
+        // Physics follows the near curb even when the index skips the paint pass.
+        const int curveDetail = g.mesh.layout ? 0 : detail;
+        returnCurve(j.p,a.rightEdge,b.left,r.outwardAxis(node),next.outwardAxis(node),walk(r),walk(next),outer,crowned,curveDetail,
             [&](V3 p,V3 q,V3 outP,V3 outQ,V3 backP,V3 backQ,float hP,float hQ) {
                 auto fit=[&](V3& point,V3& rear) {
                     if (!refine || len2(point-a.rightEdge)==0 || len2(point-b.left)==0) return;
@@ -973,7 +979,7 @@ void paveSection(Geo g,const City& city,const Cell& cell,Span span,int detail,
     float lo=a.s,hi=b.s;
     std::vector<V3> knots;
     if (city.branch(r) && !trimBranch(city,r,a,b,knots)) return;
-    pave(g,cell,a,b,knots);
+    if (!g.mesh.layout) pave(g,cell,a,b,knots);
     const bool garage=city.apron(r);
     if (detail<2) {
         longitudinal(g,city,r,a,b,start,end,detail);

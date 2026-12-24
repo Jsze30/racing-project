@@ -42,10 +42,12 @@ struct Junction {
     float phase=0;
     std::string id;
 };
-struct Lot {
+struct Footprint {
     V3 base{}; // Footprint center at ground level.
     V2 size{}; // X depth and Y frontage in local space, meters.
     float yaw=0, height=0; // Local +X points out onto the street.
+};
+struct Lot : Footprint {
     Zone zone=Zone::Crown;
     Landmark landmark=Landmark::None;
     std::uint32_t seed=1;
@@ -57,10 +59,18 @@ struct Hit {
     bool valid()const{return road>=0;}
 };
 struct Span {int road=-1,segment=-1;};
+// Actual gutter and footway boundaries, including the low ends of crossings.
+struct Curb {
+    V3 a,b,backA,backB;
+    float heightA,heightB;
+    static constexpr float channel=.35f, depth=.02f, nose=.21f, rise=.15f, top=rise-depth;
+};
 struct Cell {
     int x=0,y=0;
     std::vector<Span> spans; // Midpoint ownership, each span appears once.
     std::vector<int> junctions,lots;
+    std::vector<Curb> curbs;
+    std::vector<Footprint> fixtures; // Street hardware, independent of streamed visual detail.
 };
 constexpr float CellSize=128.f;
 inline int cellCoord(float x){return static_cast<int>(std::floor(x/CellSize));}
@@ -109,6 +119,7 @@ struct City {
         }
     }
     Hit sample(V3 p,int preferred=-1) const;
+    float tireHeight(V3 p,const Hit& road,float radius) const;
     void indexRoads();
     void indexLots();
 };
@@ -119,6 +130,7 @@ float terrainAt(V2 p);
 Zone zoneAt(V2 p);
 void buildRoads(City& city);
 void buildLots(City& city);
+void indexFixtures(City& city);
 float junctionSetback(const City& city,const Road& r,int node);
 City makeCity();
 Light signalAt(const City& city,int node,int road,double seconds);

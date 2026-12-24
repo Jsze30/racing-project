@@ -2,6 +2,20 @@
 
 namespace night {
 
+void indexFixtures(City& city) {
+    // Reuse the generators so collision and artwork share the same road
+    // stations, side, signs, clearance tests and deterministic variants.
+    for (auto& [key, cell] : city.cells) {
+        Tile plan;
+        cell.fixtures.clear();
+        cell.curbs.clear();
+        plan.mesh.layout = &cell;
+        roadGeometry(plan, city, cell, 2);
+        streetFurniture(plan, city, cell, 0);
+        streetProps(plan, city, cell, 0);
+    }
+}
+
 Tile buildTile(const City& city, const Cell& cell, int detail) {
     Tile result;
     terrainGeometry(result, city, cell, detail);

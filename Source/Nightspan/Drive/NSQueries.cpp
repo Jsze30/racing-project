@@ -273,6 +273,51 @@ Hit City::sample(V3 p, int preferred) const {
     return hit;
 }
 
+// Roll over the real channel, curb or dropped crossing without moving the
+// whole chassis when only one tire has reached the sidewalk.
+float City::tireHeight(V3 p, const Hit& road, float radius) const {
+    const float ground = road.groundZ;
+    if (!road.valid()) return ground;
+    const Road& span = roads[road.road];
+    if (span.deck != Deck::Ground) return ground;
+    // The distance circle beyond a T arm and the untrimmed garage apron
+    // can cover the opposite sidewalk. Let the curb decide support there.
+    if (road.distance <= road.halfWidth && road.s > 0.f && road.s < span.length() && !apron(span))
+        return ground;
+    const int cx=cellCoord(p.x), cy=cellCoord(p.y);
+    for (int y=cy-1; y<=cy+1; ++y) {
+        for (int x=cx-1; x<=cx+1; ++x) {
+            const auto it = cells.find(cellKey(x,y));
+            if (it == cells.end()) continue;
+            for (const Curb& c : it->second.curbs) {
+                const V2 from = (p-c.a).xy(), to = (c.b-p).xy();
+                if (dot(from,to) < -16 || std::abs(c.a.z-ground) > 1.f) continue;
+                const V2 left=(c.backA-c.a).xy(), rightEdge=(c.backB-c.b).xy();
+                const float a = cross(left,from), b = cross(rightEdge,to);
+                if (a*b < 0 || std::abs(a+b) < .0001f) continue;
+                // Invert the tapered strip. Its side vectors have different
+                // lengths on mixed-width junctions and turn through corners.
+                const float taper = cross(rightEdge-left,(c.b-c.a).xy());
+                const float linear = a+b-taper;
+                const float root = std::sqrt(std::max(0.f,linear*linear+4.f*taper*a));
+                const float f = a == 0.f ? 0.f : sat(2.f*a/(linear+std::copysign(root,a)));
+                const V3 edge=lerp(c.a,c.b,f), back=lerp(c.backA,c.backB,f);
+                const V2 out=(back-edge).xy(), delta=(p-edge).xy();
+                const float width=len(out), offset=dot(delta,out)/std::max(.001f,width);
+                if (offset < 0 || offset > width+.02f || len2(delta)>=(width+.025f)*(width+.025f)) continue;
+                const float lip = lerp(c.heightA,c.heightB,f);
+                const float base=edge.z-Curb::depth*sat(offset/Curb::channel);
+                // The leading edge of the tire reaches the riser before the axle.
+                const float reach=std::sqrt(std::max(0.f,lip*(2*radius-lip)));
+                const float up=smooth(Curb::channel-reach,Curb::channel+.015f,offset);
+                const float ramp=sat((offset-Curb::channel-Curb::nose)/std::max(.01f,width-Curb::channel-Curb::nose));
+                return lerp(base+up*lip,back.z+Curb::top,ramp);
+            }
+        }
+    }
+    return ground;
+}
+
 Spawn laneSpawn(const City& city, int road, float s, bool forward) {
     if (road < 0 || road >= static_cast<int>(city.roads.size())) return city.garage;
     const Road& r = city.roads[road];
@@ -286,6 +331,7 @@ City makeCity() {
     city.indexRoads();
     buildLots(city);
     city.indexLots();
+    indexFixtures(city);
     return city;
 }
 

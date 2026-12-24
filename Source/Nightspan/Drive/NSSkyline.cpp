@@ -6,21 +6,21 @@ namespace night {
 // The ferry slip faces the Kiln power exchange. On the eastbound run out
 // of Crown the receiver stands just south of the approach across the water.
 static constexpr Lot Peaks[] = {
-    {{ 1010, -300,6},{ 94, 94},0,616,Zone::Helix},
-    {{  783, -612,6},{ 70, 72},0,286,Zone::Helix},
-    {{ 1020, -540,6},{ 68, 64},0,175,Zone::Helix},
-    {{ 2018,-1120,6},{120,120},0,359,Zone::Helix},
-    {{ 1100, 1160,6},{ 86,112},0,432,Zone::Kiln},
-    {{  976, 1490,6},{ 84, 94},0,287,Zone::Kiln},
-    {{ 1940, 1920,6},{ 96,110},0,376,Zone::Kiln},
-    {{ 2490,  595,6},{ 86,108},0,341,Zone::Kiln},
-    {{ 1860, 2340,6},{ 72, 72},0,312,Zone::Kiln},
-    {{-1800, -300,6},{ 60, 66},0,323,Zone::Crown},
-    {{-2340, -270,6},{100,104},0,462,Zone::Crown},
-    {{-1850,-1040,6},{ 92, 94},0,387,Zone::Crown},
-    {{-2470,  910,6},{ 88, 88},0,278,Zone::WestQuay},
-    {{-2200, 1690,6},{ 88,104},0,315,Zone::WestQuay},
-    {{  315,-1080,6},{ 86, 90},0,253,Zone::Northline},
+    {{{ 1010, -300,6},{ 94, 94},0,616},Zone::Helix},
+    {{{  783, -612,6},{ 70, 72},0,286},Zone::Helix},
+    {{{ 1020, -540,6},{ 68, 64},0,175},Zone::Helix},
+    {{{ 2018,-1120,6},{120,120},0,359},Zone::Helix},
+    {{{ 1100, 1160,6},{ 86,112},0,432},Zone::Kiln},
+    {{{  976, 1490,6},{ 84, 94},0,287},Zone::Kiln},
+    {{{ 1940, 1920,6},{ 96,110},0,376},Zone::Kiln},
+    {{{ 2490,  595,6},{ 86,108},0,341},Zone::Kiln},
+    {{{ 1860, 2340,6},{ 72, 72},0,312},Zone::Kiln},
+    {{{-1800, -300,6},{ 60, 66},0,323},Zone::Crown},
+    {{{-2340, -270,6},{100,104},0,462},Zone::Crown},
+    {{{-1850,-1040,6},{ 92, 94},0,387},Zone::Crown},
+    {{{-2470,  910,6},{ 88, 88},0,278},Zone::WestQuay},
+    {{{-2200, 1690,6},{ 88,104},0,315},Zone::WestQuay},
+    {{{  315,-1080,6},{ 86, 90},0,253},Zone::Northline},
 };
 static constexpr Mat Rib=steel(0x596e80), Casing=steel(0x303c50);
 static constexpr Mat Obstruction=lit(0xff4135,9);
@@ -539,7 +539,7 @@ void skylineGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
         } else if (fromPeak.y<0) yaw+=Pi;
         float scale=zone==Zone::Highbank ? .52f : 1;
         float h=scale*rng.range(42.f+28*core,127.f+175*core)*(n==1 ? 1.12f : .87f);
-        Lot lot{{p,6},size,yaw,h,zone,Landmark::None,rng.next()};
+        Lot lot{{{p,6},size,yaw,h},zone,Landmark::None,rng.next()};
         backTower(g.local(lot.base,lot.yaw),lot,detail);
     }
 }

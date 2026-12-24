@@ -70,6 +70,7 @@ void signalLayout(const City& city,int node,Mount mount,Head head) {
 }
 
 void signalSupport(Geo g,float reach,int detail) {
+    if (g.fixture({.36f,.36f},3.7f)) return;
     const float top=reach>0 ? mainHeight+.2f : repeatHeight+.65f;
     g.cone({0,0,footing},{0,0,top},.118f,.082f,poleEnamel,detail ? 5 : 8,false);
     if (!detail) {
@@ -96,6 +97,7 @@ void lens(Geo g,float x,float z,float radius,Mat m) {
 }
 
 void housing(Geo g,int detail) {
+    if (g.mesh.layout) return;
     g.box({.15f,0,0},{.30f,.46f,1.23f},signalBlack);
     if (detail) return;
     g.box({.067f,0,0},{.042f,.60f,1.40f},poleEnamel);
@@ -157,6 +159,7 @@ RGB lampTint(Zone zone) {
 }
 
 void lampPost(Tile& out,Geo g,Zone zone,int detail,float foot) {
+    if (g.fixture({.31f,.31f},7.8f)) return;
     const RGB tint=lampTint(zone);
     const Mat light=lit(tint,7);
     const V3 source{0,-2.09f,8};
@@ -263,6 +266,7 @@ void guideMast(Geo g,const Road& r,float end,float z,int detail) {
     const float inset=r.halfWidth+.52f;
     const float foot=r.deck==Deck::Ground ? footing : -.08f;
     const float radius=highway ? .28f : .18f;
+    if (g.fixture({2.4f*radius,2.4f*radius},z,{.42f,inset,0})) return;
     g.cone({.42f,inset,foot},{.42f,inset,z+.2f},radius,radius*.8f,poleEnamel,detail ? 5 : 8,false);
     g.beam({.42f,inset,z},{.42f,end,z},.60f,highway ? .42f : .25f,poleSteel);
     if (detail) return;
@@ -283,6 +287,7 @@ void bypassSigns(Geo g,const City& city,const Road& r,int node,int detail) {
     const float left=split-.04f-leftWidth*.5f,rightEdge=split+.04f+rightWidth*.5f;
     constexpr float z=7.18f;
     guideMast(g,r,left-.4f*leftWidth,z,detail);
+    if (g.mesh.layout) return;
     auto panel=[&](std::string_view label,float center,float width,float lane,V2 direction) {
         Geo face=g.local({0,center,z});
         const Mat ink=guidePanel(face,width,highwayHeight,false,detail);
@@ -377,6 +382,7 @@ void approachSign(Geo g,const City& city,const Road& r,int node,int detail) {
     const float center=clamp(r.halfWidth+.4f-width*.5f,0,lanes);
     constexpr float z=6.f,step=streetHeight+.1f;
     guideMast(g,r,center-width*.45f,z+(pair ? step*.5f : 0),detail);
+    if (g.mesh.layout) return;
     auto panel=[&](const auto& choice,float level) {
         const auto& [turn,label]=choice;
         const bool local=turn->kind==Street::Local || label=="Port Road" ||
@@ -393,6 +399,7 @@ void approachSign(Geo g,const City& city,const Road& r,int node,int detail) {
 }
 
 void garageFascia(Geo g,const Road& garage,int detail) {
+    if (g.mesh.layout) return;
     // Seat an open canopy on the rear apron curbs, clear of the showroom orbit.
     constexpr Mat marine=steel(0x456677);
     for (float x:{-17.35f,-8.85f}) {
@@ -420,6 +427,7 @@ void garageFascia(Geo g,const Road& garage,int detail) {
 }
 
 void serviceCabinet(Geo g,Zone zone) {
+    if (g.fixture({.98f,.52f},1.43f)) return;
     const Mat paint=zone==Zone::Kiln ? Mat{0x86735a,.48f,.28f} : Mat{0x667c7f,.4f,.33f};
     g.box({0,0,(.28f+footing)*.5f},{.98f,.52f,.28f-footing},{0x707477,.72f,0,0,Surface::Concrete});
     g.box({0,0,.83f},{.89f,.44f,1.15f},paint);
@@ -433,6 +441,7 @@ void serviceCabinet(Geo g,Zone zone) {
 }
 
 void loadingRail(Geo g,bool freight) {
+    if (g.fixture({3.19f,.14f},.97f)) return;
     const Mat paint=freight ? Mat{0xdba33b,.40f,.26f} : poleSteel;
     for (float x:{-1.53f,1.53f}) {
         g.tube({x,0,footing},{x,0,.97f},.068f,paint,7);
@@ -444,6 +453,7 @@ void loadingRail(Geo g,bool freight) {
 }
 
 void ridgeMarker(Geo g) {
+    if (g.fixture({.14f,.14f},1.17f)) return;
     g.cone({0,0,footing},{0,0,1.17f},.073f,.054f,{0xe1ddd3,.46f},5);
     g.box({0,0,.97f},{.122f,.127f,.245f},signalBlack);
     g.quad({-.065f,-.046f,.897f},{-.065f,-.046f,1.04f},

@@ -7,6 +7,14 @@ float interpolateAngle(float a, float b, float t) {
     return a + wrapAngle(b - a) * t;
 }
 
+bool validPose(const Vehicle& v) {
+    // Wheel-only suspension cannot support an inverted chassis. Do not
+    // pass a diverging pose into traffic queries or camera interpolation.
+    return std::isfinite(len2(v.p)) && std::isfinite(len2(v.velocity)) &&
+           std::isfinite(v.yaw) && std::abs(v.pitch) < Pi && std::abs(v.roll) < Pi &&
+           std::isfinite(v.heave) && v.heave >= -2.f;
+}
+
 void sampleControls(Controls& input, const Controls& raw, float speed) {
     float steer = clamp(raw.steer, -1, 1);
     const float gas = sat(raw.throttle), brake = sat(raw.brake);
@@ -142,10 +150,12 @@ void Game::frame(float delta, Controls raw) {
         previous = player;
         lastLens = rig.lens;
         integrateVehicle(player, filtered, *city, FixedDt);
-        traffic.tick(*city, player, seconds, FixedDt, trafficTarget(*city, player));
-        constrainVehicle(player, *city, previous.p, FixedDt);
-        if (!std::isfinite(len2(player.p)) || !std::isfinite(player.heave) ||
-            player.heave < -2.f) {
+        if (validPose(player)) {
+            traffic.tick(*city, player, seconds, FixedDt, trafficTarget(*city, player));
+            constrainVehicle(player, *city, previous.p, FixedDt);
+        }
+        if (!validPose(player)) {
+            ++emergencyResets;
             setVehicle(previous.model, city->garage);
             notify("West Quay Garage");
         }

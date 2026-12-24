@@ -78,6 +78,12 @@ void Mesh::append(const Mesh& src, const Frame& frame) {
     for (std::size_t i = 0; i < indexCount; ++i) indices.push_back(base + src.indices[i]);
 }
 
+bool Geo::fixture(V2 size, float height, V3 base) const {
+    if (!mesh.layout) return false;
+    mesh.layout->fixtures.push_back({frame.point(base), size, heading(frame.x.xy()), height});
+    return true;
+}
+
 std::uint32_t Geo::vertex(V3 p, V3 n, V2 uv, Mat m) {
     const auto index = static_cast<std::uint32_t>(mesh.vertices.size());
     mesh.vertices.push_back({frame.point(p), normalized(frame.vector(n)), uv, m});

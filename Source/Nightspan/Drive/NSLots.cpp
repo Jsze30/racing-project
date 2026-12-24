@@ -190,7 +190,7 @@ static bool levelSite(const Lot& lot,V2 front) {
 static void reserveSites(auto& place) {
     constexpr float south=Pi*.5f;
     auto site=[&](Landmark id,Zone zone,V2 p,V2 size,float yaw,float height) {
-        place(Lot{{p,0},size,yaw,height,zone,id,mixBits(0x6e730100u+static_cast<unsigned>(id))});
+        place(Lot{{{p,0},size,yaw,height},zone,id,mixBits(0x6e730100u+static_cast<unsigned>(id))});
     };
     site(Landmark::TwinCrown,Zone::Crown,exchangeSite,{54,72},heading(bridgeCrest-exchangeSite),216);
     site(Landmark::Market,Zone::Lantern,{-1684,574},{30,36},south,27);
@@ -202,9 +202,9 @@ static void reserveSites(auto& place) {
     site(Landmark::Beacon,Zone::Highbank,relaySite,{12,21},south,24);
 
     // Matched landings across a 30 m campus street and a 24 m ferry forecourt.
-    place(Lot{{1167,-540,0},{36,48},0,25.2f,Zone::Helix,Landmark::None,0xd5a31041u});
-    place(Lot{{1233,-540,0},{36,54},Pi,29.4f,Zone::Helix,Landmark::None,0xba934255u});
-    place(Lot{{-993,1127,0},{30,60},-south,14.4f,Zone::WestQuay,Landmark::None,0x73418fdau});
+    place(Lot{{{1167,-540,0},{36,48},0,25.2f},Zone::Helix,Landmark::None,0xd5a31041u});
+    place(Lot{{{1233,-540,0},{36,54},Pi,29.4f},Zone::Helix,Landmark::None,0xba934255u});
+    place(Lot{{{-993,1127,0},{30,60},-south,14.4f},Zone::WestQuay,Landmark::None,0x73418fdau});
 }
 
 static float sideYard(Zone zone,Rng& rng) {

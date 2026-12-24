@@ -29,6 +29,8 @@ struct Vertex {V3 p,n; V2 uv; Mat mat;};
 struct Mesh {
     std::vector<Vertex> vertices;
     std::vector<std::uint32_t> indices;
+    // Set only during the one-time walk through the street placement rules.
+    Cell* layout=nullptr;
     bool empty() const{return indices.empty();}
     std::size_t bytes() const{return vertices.size()*sizeof(Vertex)+indices.size()*sizeof(std::uint32_t);}
     void append(const Mesh& src,const Frame& frame={});
@@ -42,6 +44,7 @@ struct Geo {
     Frame frame{};
     Geo local(Frame f) const{return {mesh,frame.compose(f)};}
     Geo local(V3 origin,float yaw=0,float pitch=0,float roll=0) const{return local(pose(origin,yaw,pitch,roll));}
+    bool fixture(V2 size, float height, V3 base={}) const;
     std::uint32_t vertex(V3 p,V3 n,V2 uv,Mat m);
     void face(std::uint32_t a,std::uint32_t b,std::uint32_t c);
     void tri(V3 a,V3 b,V3 c,Mat m);

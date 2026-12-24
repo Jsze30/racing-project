@@ -48,23 +48,25 @@ static void sweepSolid(WallContact& hit, V2 start, V2 move, V2 half, V2 forward,
     }
 }
 
-static void sweepBuildings(WallContact& hit, const City& city, V3 start, V2 move,
+static void sweepScenery(WallContact& hit, const City& city, V3 start, V2 move,
                            V2 half, V2 forward, float height) {
     const int cx = cellCoord(start.x), cy = cellCoord(start.y);
     const float reach = len(half) + len(move);
-    // Lots belong to their center cell, so include overhangs from adjacent cells.
+    // Lots belong to their center cell and fixtures to their road span.
+    // Include overhangs from adjacent cells, but reject other decks.
+    auto sweep = [&](const Footprint& bounds) {
+        if (bounds.base.z >= start.z + height || bounds.base.z + bounds.height <= start.z) return;
+        const V2 extent = bounds.size * .5f;
+        const float range = extent.x + extent.y + reach;
+        if (len2(bounds.base.xy() - start.xy()) > range * range) return;
+        sweepSolid(hit, start.xy(), move, half, forward, bounds.base.xy(), extent, dir(bounds.yaw));
+    };
     for (int y = cy - 1; y <= cy + 1; ++y) {
         for (int x = cx - 1; x <= cx + 1; ++x) {
             auto it = city.cells.find(cellKey(x, y));
             if (it == city.cells.end()) continue;
-            for (int id : it->second.lots) {
-                const Lot& lot = city.lots[id];
-                if (lot.base.z >= start.z + height || lot.base.z + lot.height <= start.z) continue;
-                const V2 extent = lot.size * .5f;
-                const float range = extent.x + extent.y + reach;
-                if (len2(lot.base.xy() - start.xy()) > range * range) continue;
-                sweepSolid(hit, start.xy(), move, half, forward, lot.base.xy(), extent, dir(lot.yaw));
-            }
+            for (int id : it->second.lots) sweep(city.lots[id]);
+            for (const auto& fixture : it->second.fixtures) sweep(fixture);
         }
     }
 }
@@ -229,7 +231,7 @@ void constrainVehicle(Vehicle& v, const City& city, V3 previous, float dt) {
         while (contacts < 8) {
             WallContact hit;
             const V3 center = v.p + V3{shift, 0};
-            sweepBuildings(hit, city, center, remaining, half, forward, s.height);
+            sweepScenery(hit, city, center, remaining, half, forward, s.height);
             sweepPavement(hit, city, center, remaining, half, forward);
             v.p += V3{remaining * hit.time, 0};
             if (hit.time == 1) break;
