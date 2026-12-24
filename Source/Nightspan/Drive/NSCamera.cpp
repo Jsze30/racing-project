@@ -320,9 +320,10 @@ void chase(Rig& rig, const Vehicle& v, const City& city, float dt) {
     }
 
     const float distance = s.bike ? 4.f : 5.6f;
-    const float rise = s.bike ? 1.85f : 2.05f;
+    // Look over the helmet at crossing paint while keeping the rear tire in frame.
+    const float rise = s.bike ? 2.20f : 2.05f;
     const float roll = s.bike ? clamp(.15f * v.roll, -radians(6), radians(6)) : 0.f;
-    rig.lens = {{}, yaw, std::atan(rig.lag.z) - radians(8) + rig.tilt, roll, 58};
+    rig.lens = {{}, yaw, std::atan(rig.lag.z) - radians(s.bike ? 13.f : 8.f) + rig.tilt, roll, 58};
     const V3 desired{v.p.xy() - forward * distance, rig.height + rise - distance * rig.lag.z};
     placeBoom(rig, v, city, V3{v.p.xy(), base + s.height * .55f}, desired, dt, true);
 }

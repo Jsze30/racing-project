@@ -240,6 +240,8 @@ void intake(Geo g,V3 lip,V3 chin,Mat paint,int style) {
         flank(g,side,top,upper,lower,base,Trim);
         flank(g,side,braceTop,braceFoot,braceFoot+web,braceTop+web,Mat{0x46505a,.48f,.23f});
     }
+    // Bridge the braces with the plate carrier, just proud of the inlet.
+    g.box({lip.x-.014f,0,.452f},{.036f,2*braceTop.y+web.y,.136f},Trim);
     across(g,top,upper,Trim);
     across(g,upper,lower,Undertray);
     across(g,lower,base,Mat{0x35414a,.42f,.25f});
@@ -277,16 +279,18 @@ void bumper(Geo g,int style,Mat paint,bool rear,bool near) {
         flank(g,side,marker(.13f,h),marker(.13f,h+.028f),marker(1,h+.024f),marker(1,h-.026f),
               rear ? lit(0xe91c18,.87f) : lit(0xff962a,.64f));
     }
+    // Keep the plate on both ends through the detail change.
+    const float x=p.length+.004f;
+    if (near) {
+        across(g,foot,{cut,y,.18f},Undertray);
+        if (rear) across(g,{x,.31f,.542f},{x,.28f,.365f},Trim);
+    }
+    across(g,{x+.003f,.218f,.51f},{x+.003f,.218f,.395f},Mat{0xd8d7c7,.36f});
     if (!near) return;
-    across(g,foot,{cut,y,.18f},Undertray);
-    float x=p.length+.004f;
-    if (rear) {
-        across(g,{x,.31f,.542f},{x,.28f,.365f},Trim);
-        across(g,{x+.003f,.218f,.51f},{x+.003f,.218f,.395f},Mat{0xd8d7c7,.36f});
-        auto number=mixBits(paint.color)%100;
-        const char plate[]{'P','S',' ',char('0'+number/10),char('0'+number%10)};
-        g.text({x+.006f,0,.452f},{0,-1,0},Up,{plate,sizeof plate},.081f,Mat{0x182936});
-    } else {
+    const auto number=mixBits(paint.color)%100;
+    const char plate[]{'P','S',' ',char('0'+number/10),char('0'+number%10)};
+    g.text({x+.006f,0,.452f},{0,-1,0},Up,{plate,sizeof plate},.081f,Mat{0x182936});
+    if (!rear) {
         const float grille=p.width-.24f-p.lampWidth-.045f;
         const float h=style==Van ? .774f : .727f;
         const float taper=style==Compact ? .095f : style==Sedan ? .06f : .017f;
