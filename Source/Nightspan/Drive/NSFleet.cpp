@@ -393,7 +393,7 @@ std::size_t movingScene(Tile& out, Mesh& hardware, const City& city, const Vehic
     const Spec& s = spec(player.model);
     contactPatch({out.mesh,pose(player.p,player.yaw)},city,s.length,s.width,&player);
     movingParts(body,player,time);
-    if (cockpit) liveCabin(body,player);
+    if (cockpit || s.bike) liveCabin(body,player,cockpit);
     if (player.model == Model::Kite) kiteSuspension(body,player);
     if (player.model == Model::Wraith) wraithSuspension(body,player);
     // The cached mudguards, cockpit and moving aero use the factory enamel.

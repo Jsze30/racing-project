@@ -111,7 +111,7 @@ void kite(Geo g,const Spec& s);
 void kiteSuspension(Geo g,const Vehicle& v); // Kite fork, chain and swingarm in body coordinates.
 void wraith(Geo g,const Spec& s);
 void cabin(Geo g,const Spec& s);
-void liveCabin(Geo g,const Vehicle& v);
+void liveCabin(Geo g,const Vehicle& v,bool cockpit);
 void rider(Geo g,const Spec& s);
 void wheel(Geo g,const Spec& s,bool front,bool left); // Centered at origin, axle is +Y.
 void fixedTrim(Geo g,Model model);

@@ -19,9 +19,13 @@ RGB cabinTrim(const Spec& s) {
 }
 
 // The section axis runs from a to b. Its local X points toward the front of the pad.
-Geo along(Geo g,V3 a,V3 b,V3 front=forwardAxis) {
+Frame sectionFrame(V3 a,V3 b,V3 front) {
     V3 z=unit(b-a), y=unit(cross(z,front));
-    return g.local(Frame{a,cross(y,z),y,z});
+    return {a,cross(y,z),y,z};
+}
+
+Geo along(Geo g,V3 a,V3 b,V3 front=forwardAxis) {
+    return g.local(sectionFrame(a,b,front));
 }
 
 // Ring points progress counterclockwise around the section axis. Share the seam and
@@ -1087,7 +1091,7 @@ void riderLeg(Geo g,const Spec& s,V3 hip,float side) {
     g.ellipsoid(knee+V3{.043f,.066f*side,-.012f},{.04f,.017f,.048f},satin,10,5);
 }
 
-void gauntlet(Geo g,float side,bool cockpit) {
+void gauntlet(Geo g,float side) {
     // Cut the right glove in grip space, then reflect the whole pattern.
     const auto first=g.mesh.indices.size();
     g.frame.y*=side;
@@ -1103,10 +1107,8 @@ void gauntlet(Geo g,float side,bool cockpit) {
     ringSurface(g,12,int(std::size(hand)),palm,[](int i,int j) {
         return (i>=3 && i<=9) || j==3 ? gloveGrip : gloveHide;
     },true,forwardAxis,forwardAxis);
-    if (cockpit) {
-        gloveSeam(g,palm,2,1,5);
-        gloveSeam(g,palm,10,2,5);
-    }
+    gloveSeam(g,palm,2,1,5);
+    gloveSeam(g,palm,10,2,5);
 
     // Work in the XZ plane around the grip. The pinky closes first and the
     // thumb comes back under the bar to meet the index finger.
@@ -1159,8 +1161,18 @@ V3 riderShoulders(const Spec& s) {
     return s.electric?V3{-.092f,0,1.217f}:V3{-.031f,0,1.201f};
 }
 
-void riderArm(Geo g,const Spec& s,float side,Frame grip,bool cockpit) {
-    V3 shoulder=riderShoulders(s)+V3{0,.198f*side,0};
+V3 riderHip(const Spec& s) {
+    return s.electric?V3{-.256f,0,.851f}:V3{-.289f,0,.91f};
+}
+
+Frame riderSpine(const Spec& s,float steer) {
+    // The wider Wraith bars need more shoulder rotation at parking speeds.
+    // Both wrists stay within arm's reach without moving the hips or helmet.
+    const float twist=steer*(s.electric?.88f:.46f);
+    return sectionFrame(riderHip(s),riderShoulders(s),{dir(twist),0});
+}
+
+void riderArm(Geo g,const Spec& s,float side,Frame grip,bool cockpit,V3 shoulder) {
     V3 wrist=grip.point({-.063f,0,.022f});
     // Bend outward and down in the plane of the reach while keeping both
     // bones the same length across the two different riding positions.
@@ -1264,9 +1276,8 @@ void fullFace(Geo g,const Spec& s) {
          {.064f,.006f,.032f,.082f}},16,.33f);
 }
 
-void jacket(Geo g,const Spec& s,V3 hip,V3 shoulder) {
-    Geo torso=along(g,hip,shoulder);
-    const float h=len(shoulder-hip);
+void jacket(Geo torso,const Spec& s) {
+    const float h=len(riderShoulders(s)-riderHip(s));
     padded(torso,suit,{{-.049f,0,.083f,.134f},{.015f,0,.119f,.169f},
         {.091f,0,.111f,.151f},{.158f,-.005f,.099f,.143f},
         {.275f,-.009f,.121f,.178f},{h-.043f,0,.125f,.206f},
@@ -1301,9 +1312,9 @@ void cabin(Geo g,const Spec& s) {
     }
 }
 
-void liveCabin(Geo g,const Vehicle& v) {
+void liveCabin(Geo g,const Vehicle& v,bool cockpit) {
     const Spec& s=spec(v.model);
-    liveInstruments(g.local(clusterMount(s)),s,v);
+    if (cockpit) liveInstruments(g.local(clusterMount(s)),s,v);
 
     // Only the pose changes. Keep the rounded grips and their controls indexed.
     static thread_local std::array<Mesh,ModelCount> controls;
@@ -1312,14 +1323,21 @@ void liveCabin(Geo g,const Vehicle& v) {
         if (s.bike) {
             bars({part},s);
             for (float side : {-1.f,1.f})
-                gauntlet({part,handHold(s,side)},side,true);
+                gauntlet({part,handHold(s,side)},side);
         } else steering({part},s);
     }
     if (s.bike) {
         const Frame turn=barTurn(s,v.wheels[0].steer);
+        const Frame spine=riderSpine(s,v.wheels[0].steer);
         g.mesh.append(part,g.local(turn).frame);
+        if (!cockpit) {
+            static thread_local std::array<Mesh,ModelCount> jackets;
+            Mesh& coat=jackets[static_cast<int>(s.model)];
+            if (coat.empty()) jacket({coat},s);
+            g.mesh.append(coat,g.local(spine).frame);
+        }
         for (float side : {-1.f,1.f})
-            riderArm(g,s,side,turn.compose(handHold(s,side)),true);
+            riderArm(g,s,side,turn.compose(handHold(s,side)),cockpit,riderShoulders(s)+spine.y*(.198f*side));
     } else {
         // The two compact yokes use progressive steer-by-wire travel.
         float turn=v.steerAngle*(s.model==Model::Alba?14.f:12.f);
@@ -1333,21 +1351,15 @@ void liveCabin(Geo g,const Vehicle& v) {
 
 void rider(Geo g,const Spec& s) {
     if (!s.bike) return;
-    bars(g,s);
     pegs(g,s);
-    const V3 hip=s.electric?V3{-.256f,0,.851f}:V3{-.289f,0,.91f};
+    const V3 hip=riderHip(s);
     const V3 shoulder=riderShoulders(s);
     V3 head=s.eye+V3{-.033f,0,.016f};
     g.ellipsoid(hip-V3{.018f,0,.014f},{.119f,.169f,.09f},hide,16,8);
-    jacket(g,s,hip,shoulder);
     g.cone(shoulder,head,.081f,.075f,suede,16);
     fullFace(g.local(head,0,s.electric?-.028f:-.09f),s);
-    for (float side : {-1.f,1.f}) {
+    for (float side : {-1.f,1.f})
         riderLeg(g,s,hip+V3{0,.105f*side,0},side);
-        const Frame grip=handHold(s,side);
-        riderArm(g,s,side,grip,false);
-        gauntlet(g.local(grip),side,false);
-    }
 }
 
 } // namespace night
