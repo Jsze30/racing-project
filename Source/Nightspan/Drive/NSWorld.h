@@ -105,6 +105,8 @@ struct Cell {
     std::vector<Lot> yards; // Open spaces between buildings, indexed after street fixtures.
     std::vector<Curb> curbs;
     std::vector<std::array<V3,3>> ground; // Driveable relief triangles. The flat quay needs no storage.
+    std::vector<std::array<V3,3>> promenades; // Clipped, level interiors of closed city blocks.
+    bool onPromenade(V2 point) const;
     std::vector<Footprint> fixtures; // Street hardware, independent of streamed visual detail.
 };
 constexpr float CellSize=128.f;

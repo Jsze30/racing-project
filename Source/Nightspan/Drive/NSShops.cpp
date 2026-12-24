@@ -858,15 +858,17 @@ void marketGate(Geo g,Mat frame) {
     front(g,.17f,0,1.84f,.047f,.12f,tidePaint);
 }
 
-void iceCounter(Geo g) {
+void iceCounter(Geo g,bool raised=false) {
     // Keep the under-counter rack open. Three bins leave one empty slot.
-    for (float z : {.14f,.51f,.88f}) transom(g,.13f,1.02f,2.32f,z,nickel);
-    for (float y : {-1.10f,0.f,1.10f}) stile(g,.15f,1.f,y,.061f,-.09f,.85f,anodized);
+    const float lift=raised ? .055f : 0;
+    for (float z : {.14f+lift,.51f,.88f}) transom(g,.13f,1.02f,2.32f,z,nickel);
+    for (float y : {-1.10f,0.f,1.10f}) stile(g,.15f,1.f,y,.061f,raised ? .15f : -.09f,.85f,anodized);
     for (int i=0;i<3;++i) {
         const float y=i==1 ? -.55f : .55f;
         const float z=i==2 ? .545f : .175f;
         const float x=.97f-.073f*i;
-        shopBlock(g,x,y,z,.58f,.92f,.28f,lit(0x596d72,.58f));
+        const float inset=i==2 ? 0.f : lift;
+        shopBlock(g,x,y,z+inset,.58f,.92f,.28f-inset,lit(0x596d72,.58f));
         front(g,x+.007f,y,z+.25f,.96f,.044f,nickel);
         front(g,x+.007f,y+.11f,z+.16f,.26f,.058f,shadow);
         mark(g,{x+.008f,y-.26f,z+.14f},.19f,Zone::Kiln,lit(0xfff5df,.91f));
@@ -1490,13 +1492,21 @@ void wingBay(Geo g,float width,Zone zone,unsigned seed,int kind,unsigned& seen,
     }
 }
 
-// Return the lab forecourt around the glazed street sides. Keep the paving
-// above the lower court but below the shoe shadows of people crossing it.
-void campusCorner(Geo shop,const Lot& lot,float shift,float half,int detail) {
-    constexpr float z=-.255f, reach=4.f, band=reach-.32f;
+// Keep the lab paving just above the court and below passing shoe shadows.
+void campusCorner(Geo shop,const City& city,const Lot& lot,float shift,float half,int detail) {
+    constexpr float reach=4.f, rim=.32f;
     constexpr Mat coping{0xbac6c6,.37f,0,0,Surface::Concrete};
+    Geo face=shop.local({0,-shift,0});
+    const float w=lot.size.y*.5f, back=lot.size.x-.5f;
+    auto level=[&](float x,float y) {
+        return city.landHeight(face.frame.point({x,y,0}).xy())==6.f;
+    };
+    const bool raised=level(-.5f,-w+.5f) && level(-.5f,w-.5f) &&
+                      level(reach,-w+.5f) && level(reach,w-.5f);
+    const float z=raised ? .005f : -.255f;
     Rng rng{lot.seed};
-    auto pave=[&](Geo wall,float a,float b) {
+    auto pave=[&](Geo wall,float a,float b,float depth) {
+        const float band=depth-rim;
         const int count=detail ? 1 : int(std::round((b-a)/3));
         const float pitch=(b-a)/count;
         for (int i=0;i<count;++i) {
@@ -1507,20 +1517,41 @@ void campusCorner(Geo shop,const Lot& lot,float shift,float half,int detail) {
                       V2{band+.5f,end-y}/2.4f,{0,y/2.4f});
         }
     };
-    auto edge=[&](Geo wall,float a,float b) {
-        wall.quad({band,a,z},{reach,a,z},{reach,b,z},{band,b,z},coping,{.13f,(b-a)/2.4f});
+    auto edge=[&](Geo wall,float a,float b,float depth) {
+        const float band=depth-rim;
+        wall.quad({band,a,z},{depth,a,z},{depth,b,z},{band,b,z},coping,{.13f,(b-a)/2.4f});
     };
-    Geo face=shop.local({0,-shift,0});
-    const float w=lot.size.y*.5f, back=lot.size.x-.5f;
-    pave(face,-w+.5f,w-.5f);
-    edge(face,lot.streetSides[0] ? -w-reach : -w+.5f,lot.streetSides[1] ? w+reach : w-.5f);
+    // At tight returns, keep the entire coping inside the level block.
+    // The front strip extends to the same outer corner as each side.
+    auto sideDepth=[&](float side) {
+        if (!lot.streetSides[side>0]) return -.5f;
+        if (!raised) return reach;
+        auto fits=[&](float depth) {
+            const float y=side*(w+depth);
+            return level(-back,y) && level(reach,y);
+        };
+        if (fits(reach)) return reach;
+        float lo=0,hi=reach;
+        while (hi-lo>.01f) {
+            const float mid=(lo+hi)*.5f;
+            if (fits(mid)) lo=mid;
+            else hi=mid;
+        }
+        return lo;
+    };
+    const float leftDepth=sideDepth(-1),rightDepth=sideDepth(1);
+    pave(face,-w+.5f,w-.5f,reach);
+    edge(face,-w-leftDepth,w+rightDepth,reach);
     for (float side : {-1.f,1.f}) {
         if (!lot.streetSides[side>0]) continue;
         Geo flank=face.local({0,side*w,0},side*Pi*.5f);
+        const float depth=side>0 ? rightDepth : leftDepth;
+        const float band=reach-rim;
         float a=side>0 ? -band : -back, b=side>0 ? back : band;
-        pave(flank,a,b);
-        edge(flank,a,b);
+        pave(flank,a,b,depth);
+        edge(flank,a,b,depth);
     }
+    if (raised) return;
 
     // Three short rises from the court to the existing 160 mm door step.
     auto tread=[&](float x,float low,float high,Mat m) {
@@ -1534,13 +1565,124 @@ void campusCorner(Geo shop,const Lot& lot,float shift,float half,int detail) {
     tread(1.61f,-.115f,.02f,coping);
 }
 
+// A side hatch can keep trading after the main gates go up. Its canvas
+// returns carry the short name for drivers looking along the building.
+void marketHatch(Tile& out,const City& city,Geo g,float width,float head,int room,bool closed,unsigned seed,int detail) {
+    const bool fish=room==10, fruit=room==9, tea=room==7;
+    const RGB light=shopLight(Zone::Lantern,room);
+    const unsigned boat=(seed>>4)%4;
+    constexpr RGB sail[]={0x18615c,0x274e79,0x87382a,0x365773};
+    const RGB dye=fish ? sail[boat] : fruit ? 0x546431 : tea ? 0x8a452c : room==8 ? 0x973222 : 0x4e394f;
+    const Mat canvas{dye,.83f,0,.32f};
+    const Mat ink=lit(ivory,2.25f);
+    const float half=width*.5f, top=head+.12f;
+    constexpr float reach=1.68f, hem=2.30f, nose=2.71f;
+    g.quad({.30f,-half,top},{reach,-half,nose},{reach,half,nose},{.30f,half,top},canvas);
+    front(g,reach,0,(nose+hem)*.5f,width,nose-hem,canvas);
+    for (float side : {-1.f,1.f}) {
+        const float y=side*half;
+        const V3 a{.30f,y,top},b{reach,y,nose},c{reach,y,hem},d{.30f,y,hem};
+        if (side>0) g.quad(a,b,c,d,canvas);
+        else g.quad(d,c,b,a,canvas);
+    }
+    // Close the soffit behind the hanging canvas.
+    g.quad({.30f,half,nose},{reach,half,nose},{reach,-half,nose},{.30f,-half,nose},
+           {mixColor(dye,light,.37f),.74f,0,.47f});
+    front(g,reach+.008f,0,hem+.032f,width,.036f,ink);
+    if (detail) {
+        shopBlock(g,1.28f,0,-.40f,1.15f,2.32f,1.20f,fish ? anodized : canvas);
+        front(g,1.29f,0,.78f,2.32f,.05f,lit(light,1.74f));
+        front(g,1.12f,0,.96f,2.10f,.32f,lit(fish ? 0xb6d7db : fruit ? 0xd69c42 : 0xb77a54,.78f));
+        return;
+    }
+
+    constexpr std::string_view catchSigns[]={"HOOK & LINE","DAY BOATS","RED BREAM","WICK CATCH"};
+    const std::string_view name=fish ? catchSigns[boat] :
+        fruit ? "ORCHARD" : tea ? "LEAF TEA" : room==8 ? "NOODLES" : "STEAM BUNS";
+    const std::string_view end=fish ? "ICE" : fruit ? "FRUIT" : tea ? "TEA" : room==8 ? "SOUP" : "BUNS";
+    signText(g,{reach+.015f,0,2.52f},name,width-.32f,.33f,ink);
+    for (float side : {-1.f,1.f}) {
+        Geo cheek=g.local({.99f,side*half,0},side*Pi*.5f);
+        signText(cheek,{.012f,0,2.60f},end,1.18f,.39f,ink);
+        front(cheek,.008f,0,hem+.032f,1.38f,.036f,ink);
+        // The inside of each canvas return is visible from the other end.
+        front(cheek.local({},Pi),.004f,0,(hem+nose)*.5f,1.38f,nose-hem,canvas);
+        g.tube({.28f,side*(half+.05f),2.12f},{1.58f,side*(half-.05f),nose},.024f,nickel,5,false);
+    }
+    front(g.local({reach,0,0},Pi),.004f,0,(hem+nose)*.5f,width,nose-hem,canvas);
+    // Gated shops have neither an entrance lamp nor a lit plaza.
+    g.quad({1.25f,1.06f,2.70f},{1.50f,1.06f,2.70f},{1.50f,-1.06f,2.70f},
+           {1.25f,-1.06f,2.70f},lit(light,3.8f));
+    if (closed)
+        out.lights.push_back({g.frame.point({1.38f,0,2.67f}),light,4.8f,570.f,
+                              g.frame.vector(unit(V3{-.19f,0,-1})),49.f});
+
+    const bool raised=city.landHeight(g.frame.point({.72f,0,0}).xy())>=g.frame.origin.z;
+    if (fish) {
+        // The chipped returns rack stands on a salt-proof kerb. Close its
+        // ends here because the wider corner bays have no flanking jambs.
+        const float lip=raised ? .01f : -.23f;
+        shopBlock(g,1.26f,0,-.40f,1.13f,2.40f,lip+.40f,stone);
+        for (float side : {-1.f,1.f})
+            stile(g,.35f,1.26f,side*1.18f,.04f,lip,.775f,anodized);
+        iceCounter(g.local({.24f,0,-.14f}),raised);
+        // Clip the lot ticket to the rim of the drained tray.
+        front(g,1.352f,.73f,.93f,.54f,.24f,signPaper(light));
+        constexpr std::string_view catchTags[]={"COD","HAKE","BREAM","BASS"};
+        lettering(g,{1.362f,.73f,.93f},catchTags[boat],.16f,shadow);
+        return;
+    }
+    if (!raised) shopBlock(g,1.18f,0,-.4f,1.05f,2.28f,.40f,anodized);
+    stile(g,.13f,1.23f,0,2.32f,0,.73f,lacquer(dye));
+    for (float y : {-.76f,-.38f,0.f,.38f,.76f}) front(g,1.237f,y,.365f,.021f,.73f,shadow);
+    shopBlock(g,1.31f,0,.73f,.97f,2.40f,.07f,nickel);
+    shopBlock(g,.39f,0,.80f,.05f,2.32f,.19f,anodized);
+    front(g,1.24f,0,.70f,2.28f,.024f,lit(light,1.74f));
+    if (fruit) {
+        constexpr RGB skin[]={0xda522d,0xe9a334,0x97b648};
+        constexpr Mat wood{0xb17949,.71f,0,.38f};
+        Rng rng{seed};
+        for (int i=-1;i<=1;++i) {
+            Geo crate=g.local({1.24f,.76f*i,.80f},0,-.28f);
+            shopBlock(g,.64f,.76f*i,.80f,.12f,.69f,.18f,wood);
+            shopBlock(crate,0,0,0,.76f,.73f,.14f,wood);
+            shopBlock(crate,0,0,.14f,.036f,.73f,.093f,wood);
+            front(crate,.007f,0,.084f,.21f,.042f,shadow);
+            front(crate,.008f,.22f,.16f,.20f,.13f,signPaper(ivory));
+            lettering(crate,{.016f,.22f,.16f},i ? "$3" : "$2",.12f,shadow);
+            const RGB peel=skin[(seed%3+unsigned(i+1))%3];
+            for (int j=0;j<7;++j) {
+                const float y=j<4 ? (j-1.5f)*.16f : (j-5)*.16f;
+                const float r=rng.range(.070f,.080f);
+                crate.ellipsoid({j<4 ? -.115f : -.26f,y,.14f+r},{r,r,r},
+                                {tint(peel,rng.range(.85f,1.13f)),.55f,0,.63f},5,3);
+            }
+        }
+    } else if (room==6) {
+        displayStock(g.local({.44f,0,0}),room,light,seed);
+    } else {
+        // A pair of lidded boilers and a row of tins behind the cups.
+        for (float y : {-.81f,-.31f}) {
+            const float z=y<-.5f ? 1.33f : 1.21f;
+            g.tube({.79f,y,.8f},{.79f,y,z},.216f,tea ? brass : nickel,8,false);
+            g.cone({.79f,y,z},{.79f,y,z+.08f},.23f,.13f,anodized,8);
+            g.tube({.79f,y,z+.08f},{.79f,y,z+.13f},.056f,shadow,5);
+            front(g,1.012f,y,z-.07f,.132f,.038f,lit(ivory,1.6f));
+        }
+        shelfStock(g.local({.32f,.55f,0}),.80f,.84f,room,seed);
+        for (float y : {.32f,.72f})
+            g.cone({1.06f,y,.8f},{1.06f,y,.96f},.068f,tea ? .086f : .14f,lit(ivory,.84f),7);
+    }
+}
+
 // Between the housing piers, the first window turns the street tenant's
 // room around the corner. Keep the rear delivery door clear in Lantern.
-void cornerShop(Geo lotFrame,const Lot& lot,float side,int room,RGB paint,bool closed,unsigned seen,int detail) {
+void cornerShop(Tile& out,const City& city,const Lot& lot,float side,int room,RGB paint,bool closed,unsigned seen,int detail) {
     const bool market=lot.zone==Zone::Lantern;
     const float delivery=market ? 3.f : 0.f;
     const float width=lot.size.x-5-delivery;
     const float half=width*.5f;
+    Geo lotFrame{out.mesh,pose(lot.base,lot.yaw)};
     Geo wall=lotFrame.local({delivery*.5f,side*(lot.size.y*.5f-.24f),0},side*Pi*.5f);
     Rng rng{mixBits(lot.seed^(side<0 ? 0xeb42du : 0x1eb93u))};
     const int bays=int(std::ceil(width/rng.range(3.6f,4.8f)));
@@ -1579,11 +1721,17 @@ void cornerShop(Geo lotFrame,const Lot& lot,float side,int room,RGB paint,bool c
         const float y=side*((i+.5f)*pitch-half);
         const float w=pitch-rng.range(.28f,.56f);
         const float power=closed ? .62f : (i ? rng.range(.87f,1.72f) : 2.08f);
-        wall.interior({.05f,y,(sill+head)*.5f},read,backdrop,w,head-sill,power,!closed);
         const bool blind=closed || rng.index(4)==0;
         const unsigned decor=mixBits(lot.seed^seed);
-        const float drop=closed ? 1.46f : .54f+.13f*((decor>>6)%4);
-        if (blind) front(wall,.075f,y,head-drop*.5f,w,drop,anodized);
+        // Give the corner hatch priority on shuttered blocks. Working
+        // shops only take a second counter in a wide, shaded first bay.
+        const bool hatch=market && i==0 && blind && room>=6 && room<=10 &&
+                         w>=(closed ? 2.56f : 3.05f);
+        wall.interior({.05f,y,(sill+head)*.5f},read,backdrop,w,head-sill,hatch ? 2.68f : power,!closed);
+        if (hatch) marketHatch(out,city,wall.local({0,y,0}),w,head,room,closed,decor,detail);
+        const float drop=!closed ? .54f+.13f*((decor>>6)%4) :
+                         market ? .81f+.13f*((decor>>6)%6) : 1.46f;
+        if (blind && !hatch) front(wall,.075f,y,head-drop*.5f,w,drop,anodized);
         if (detail) continue;
         const float pier=(pitch-w)*.5f;
         for (float hand : {-1.f,1.f}) {
@@ -1597,6 +1745,7 @@ void cornerShop(Geo lotFrame,const Lot& lot,float side,int room,RGB paint,bool c
                 front(wall.local({.15f,hand*half,0},hand*Pi*.5f),0,0,(sill+head)*.5f,.3f,head-sill,trim);
         }
         front(wall,.14f,y,(sill+.10f)*.5f,.018f,sill-.10f,shadow);
+        if (hatch) continue;
         const float lintel=head-.32f-.08f*((decor>>11)%3);
         transom(wall.local({0,y,0}),.20f,.284f,w,lintel,anodized);
         if (blind) {
@@ -1625,7 +1774,7 @@ void cornerShop(Geo lotFrame,const Lot& lot,float side,int room,RGB paint,bool c
 
 } // namespace
 
-void shopGeometry(Tile& out,const Lot& lot,int detail) {
+void shopGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
     if (out.mesh.layout || lot.landmark!=Landmark::None || lot.size.y<6) return;
     const Zone zone=lot.zone;
     const bool loading=zone==Zone::Kiln || zone==Zone::Breakwater;
@@ -1699,7 +1848,7 @@ void shopGeometry(Tile& out,const Lot& lot,int detail) {
     }
 
     if (zone==Zone::Helix && (lot.streetSides[0] || lot.streetSides[1]))
-        campusCorner(g,lot,shift,half,detail);
+        campusCorner(g,city,lot,shift,half,detail);
 
     // Preserve the same shop boundaries and lit slots through the distance swap.
     const float hatchSide=shift>0 ? -1.f : 1.f;
@@ -1759,7 +1908,7 @@ void shopGeometry(Tile& out,const Lot& lot,int detail) {
     if (market || zone==Zone::Northline || zone==Zone::Highbank) {
         for (float sign : {-1.f,1.f})
             if (lot.streetSides[sign>0])
-                cornerShop({out.mesh,pose(lot.base,lot.yaw)},lot,sign,room,paint,closed,seen,detail);
+                cornerShop(out,city,lot,sign,room,paint,closed,seen,detail);
     }
 
     canopy(g,half,zone,light,tube,closed,paint,style,detail);
@@ -1827,6 +1976,15 @@ void shopGeometry(Tile& out,const Lot& lot,int detail) {
             else if (service) rollerDoor(bay,3,zone,false);
             else displayCase(bay,zone,shopLight(zone,sideRoom),tube,layout,vending,sideRoom,frame);
         }
+    }
+    // Keep the lease's original sign cabinet when traders repaint the board.
+    const unsigned board=(style>>16)%4;
+    if (market && (room==10 || room==9) && board<3) {
+        constexpr std::string_view returns[]={"RIMEHOOK","BIN RETURN","CRATE DROP"};
+        constexpr std::string_view grocer[]={"Wick Foods","LATE GROCER","PORT CO-OP"};
+        constexpr std::string_view bar[]={"Salt cod","Cod & roe","Blue Fin"};
+        constexpr std::string_view auction[]={"Trawl sale","Day catch","SABLE ICE"};
+        name=room==9 ? grocer[board] : closed ? returns[board] : choice==0 ? bar[board] : auction[board];
     }
     fascia(g.local({0,signY,signZ}),zone,signWidth,layout>>5,branded,closed,paper,tube,name,paint);
     if (closed) return;

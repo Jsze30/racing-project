@@ -371,6 +371,35 @@ void lookAround(Rig& rig, const Controls& input, float dt, bool chaseView) {
     rig.tilt *= fraction;
 }
 
+// At parking speeds a post can stay between the lens and the vehicle.
+// Some supports (including the ferry piers) only index their low plinth.
+float rearOrbit(const City& city, const Vehicle& v, V2 body, float distance, float previous) {
+    const float speed = len(v.velocity.xy());
+    if (speed >= 6.f) return 0;
+    const Spec& s = spec(v.model);
+    float turn = 0;
+    nearbyCells(city, v.p, [&](const Cell& cell) {
+        for (const Footprint& f : cell.fixtures) {
+            const V3 d = f.base - v.p;
+            if (f.height < 1.2f || d.z > s.height || d.z + f.height < .5f) continue;
+            const float width = std::max(f.size.x, f.size.y);
+            if (width > 1.5f || width > f.height) continue;
+            const float along = dot(body, d.xy());
+            if (along <= 0 || along > distance + .5f * width) continue;
+            // Allow for the silhouette narrowing toward the lens.
+            const float radius = .5f * len(f.size) + probeRadius + .5f * s.width * sat(1 - along / distance);
+            const float across = cross(body, d.xy());
+            if (std::abs(across) >= radius) continue;
+            const float bearing = std::atan2(across, along);
+            const float half = std::asin(sat(radius / len(d.xy())));
+            // Keep passing on the same side as the nose swings through a hit.
+            const float angle = bearing + std::copysign(half, previous - bearing);
+            if (std::abs(angle) > std::abs(turn)) turn = angle;
+        }
+    });
+    return clamp(turn, -radians(22), radians(22)) * smooth(6.f, 4.f, speed);
+}
+
 void chase(Rig& rig, const Vehicle& v, const City& city, float dt, bool rear) {
     const Spec& s = spec(v.model);
     // Let the nose turn in frame before the horizon follows. The camera
@@ -388,7 +417,21 @@ void chase(Rig& rig, const Vehicle& v, const City& city, float dt, bool rear) {
         spring(rig.followYaw, rig.yawRate, rig.followYaw + turn, follow, dt);
         rig.followYaw = wrapAngle(rig.followYaw);
     }
-    const float yaw = rear ? v.yaw + Pi : rig.followYaw + rig.orbit;
+    // Outside the coupe and GT wheelbase range, keep the near axle at the
+    // same distance. Lift and widen the shot together above a GT roof so
+    // the road stays visible over a full-length cargo box in both directions.
+    const float axle = s.bike ? 0.f : .5f * (s.wheelbase - clamp(s.wheelbase, 2.60f, 3.02f));
+    const float roof = std::max(0.f, s.height - 1.36f);
+    const float distance = (rear ? (s.bike ? 4.5f : 6.f) : (s.bike ? 4.f : 5.45f)) + axle + 2.8f * roof;
+    // Keep rear clearance separate from the driver's manual orbit. The boom
+    // uses lag.x for elevation and leaves the matching damping slot free.
+    float& clearance = rig.lagRate.x;
+    if (rear) {
+        const float turn = rearOrbit(city, v, body, distance, clearance);
+        if (rig.cut || std::abs(turn - clearance) < .0001f) clearance = turn;
+        else clearance = approach(clearance, damp(clearance, turn, 24.f, dt), radians(150) * dt);
+    }
+    const float yaw = rear ? v.yaw + Pi + clearance : rig.followYaw + rig.orbit;
     const V2 forward = dir(yaw);
     V2 slope;
     city.driveHeight(v.p, city.sample(v.p, v.road), &slope);
@@ -411,12 +454,6 @@ void chase(Rig& rig, const Vehicle& v, const City& city, float dt, bool rear) {
     const float pace = smooth(3.f, 67.f, len(v.velocity.xy()));
     if (rig.cut) rig.lag.y = pace;
     spring(rig.lag.y, rig.lagRate.y, pace, 12, dt);
-    // Outside the coupe and GT wheelbase range, keep the near axle at the
-    // same distance. Lift and widen the shot together above a GT roof so
-    // the road stays visible over a full-length cargo box in both directions.
-    const float axle = s.bike ? 0.f : .5f * (s.wheelbase - clamp(s.wheelbase, 2.60f, 3.02f));
-    const float roof = std::max(0.f, s.height - 1.36f);
-    const float distance = (rear ? (s.bike ? 4.5f : 6.f) : (s.bike ? 4.f : 5.45f)) + axle + 2.8f * roof;
     const float rise = (rear ? 2.4f : (s.bike ? 2.20f : 2.05f)) + 1.9f * roof;
     const float down = rear ? (s.bike ? 14.f : 11.f) : (s.bike ? 13.f : 8.f);
     const float pitch = -radians(down + 4.f * roof) + (rear ? 0.f : rig.tilt);

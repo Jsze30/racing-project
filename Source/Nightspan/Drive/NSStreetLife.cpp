@@ -401,6 +401,7 @@ struct Shift {
     Zone zone{};
     bool pavement=true;
     Task action=Idle;
+    float finish=0,counterSide=0;
     float distance2=0;
 };
 
@@ -600,12 +601,19 @@ void worker(Geo world,const City& city,const Shift& site,double time,int lod,V3 
     // Focus is the player's axle midpoint. Include the worker's reach
     // beyond the largest bumper, even at the far end of a walk.
     if (std::abs(frame.origin.z-focus.z)<2.3f && len2(frame.origin.xy()-focus.xy())<3.5f*3.5f) return;
+    frame.origin.z+=site.finish;
     frame.x*=scale;
     frame.y*=scale;
     frame.z*=scale;
     // Fit each planted boot and its shadow to the paving, keeping the
     // torso upright. The ankle then drives the existing two-link leg.
     auto footing=[&](V2 foot,float yaw) {
+        // The forward boot on the hatch side can straddle the 3 mm
+        // landing lip. Fit the same heel and toe span as on the street.
+        if (foot.x>0 && foot.y*site.counterSide<0) {
+            const float slope=.003f/(.28f*scale);
+            return pose({foot,.09f*slope},yaw,std::atan(slope));
+        }
         if (!site.pavement) return pose({foot,0},yaw);
         const V2 forward=dir(yaw),across=right(forward);
         const V2 center=foot+forward*.05f;
@@ -885,6 +893,10 @@ void yardShift(const Cell& cell,const Footprint& fixture,V3 focus,float radius,a
         const bool port=zone==Zone::WestQuay || zone==Zone::Kiln;
         if (yard.seed%(power || (port && cabinet) ? 2 : 3)) return;
         const unsigned seed=mixBits(yard.seed);
+        // The yard owns the level pad even if its equipment crosses a
+        // cell edge. Keep the placement anchor independent of the finish.
+        const bool raised=cell.onPromenade(yard.base.xy());
+        const float finish=raised ? (locker ? .012f : counter ? .009f : .006f) : 0.f;
         if (cabinet) {
             // Stand off the end of the cabinet, inside its service strip.
             // The other end of the alley holds the rail and parked equipment.
@@ -896,13 +908,13 @@ void yardShift(const Cell& cell,const Footprint& fixture,V3 focus,float radius,a
             else if (fixture.height==2.12f || (zone==Zone::WestQuay && (seed&4))) task=Shift::Ticket;
             else if (zone==Zone::Kiln && (seed&4)) task=Shift::Returns;
             else if (seed&2) task=Shift::Gauge;
-            submit({p,yard.yaw+(end<0 ? Pi : 0.f)-end*side*.19f,0,seed,zone,true,task});
+            submit({p,yard.yaw+(end<0 ? Pi : 0.f)-end*side*.19f,0,seed,zone,!raised,task,finish});
             return;
         }
         const Frame bay=pose(fixture.base,fixture.yaw);
         if (power) {
             // Read the pack at the indicator end, clear of the truck approach.
-            submit({bay.point({1.46f,.94f,0}),fixture.yaw+Pi-.16f,0,seed,zone,true,Shift::Gauge});
+            submit({bay.point({1.46f,.94f,0}),fixture.yaw+Pi-.16f,0,seed,zone,!raised,Shift::Gauge,finish});
             return;
         }
         // Face the ticket slot or the open half of the serving hatch.
@@ -912,7 +924,8 @@ void yardShift(const Cell& cell,const Footprint& fixture,V3 focus,float radius,a
         if (std::abs(cross(front,p.xy()-yard.base.xy()))<2.48f) return;
         const auto task=locker ? (zone==Zone::Northline && (seed&4) ? Shift::Linen : Shift::Ticket) :
                         zone==Zone::Lantern ? Shift::Catch : Shift::Idle;
-        submit({p,fixture.yaw+Pi+hand*(locker ? .4f : .68f),0,seed,zone,true,task});
+        submit({p,fixture.yaw+Pi+hand*(locker ? .4f : .68f),0,seed,zone,!raised,task,finish,
+                raised && counter ? hand : 0.f});
         return;
     }
 }

@@ -1670,22 +1670,6 @@ V3 elbowPosition(V3 shoulder,V3 wrist,V3 down,float upper,float lower) {
     return shoulder+reach*axial+bend*std::sqrt(std::max(0.f,upper*upper-axial*axial));
 }
 
-void driverArms(Geo g,const Spec& s,Frame columnFrame,float turn) {
-    const bool squared=yoke(s);
-    const float wristOffset=steeringRim(squared,0).y+driverWrist.y;
-    for (float side : {-1.f,1.f}) {
-        const float angle=squared?turn:shuffleAngle(turn,side);
-        const Frame grip=columnFrame.compose(pose({},0,0,angle));
-        g.mesh.append(fittedGlove(squared,side),g.local(grip).frame);
-        const V3 wrist=grip.point({driverWrist.x,side*wristOffset,driverWrist.z});
-
-        // Keep the driver's elbows low and tucked between the armrest and console.
-        const V3 shoulder=s.eye+V3{.025f,.165f*side,-.177f};
-        const V3 elbow=elbowPosition(shoulder,wrist,{0,-.16f*side,-1},.29f,.277f);
-        g.mesh.append(driverSleeve(),along(g,wrist,elbow,Up).frame);
-    }
-}
-
 void ridingBoot(Geo g,float side) {
     // Local origin rests against the peg under the ball of the foot.
     padded(g,rubber(),{{.012f,-.016f,.129f,.049f},{.018f,-.016f,.139f,.055f},
@@ -1934,6 +1918,20 @@ void jacket(Geo torso,const Spec& s) {
            {h+.093f,-.034f,.075f,.079f}},16,.15f);
 }
 
+const Mesh& steeringControls(const Spec& s) {
+    // Only the pose changes. Keep the rounded grips and their controls indexed.
+    static thread_local std::array<Mesh,ModelCount> controls;
+    Mesh& part=controls[static_cast<int>(s.model)];
+    if (part.empty()) {
+        if (s.bike) {
+            bars({part},s);
+            for (float side : {-1.f,1.f})
+                gauntlet({part,handHold(s,side)},side);
+        } else steering({part},s);
+    }
+    return part;
+}
+
 } // namespace
 
 void cabin(Geo g,const Spec& s) {
@@ -1945,42 +1943,66 @@ void cabin(Geo g,const Spec& s) {
     }
 }
 
+// Local meshes and world frames share the original draw order: wheel, then
+// each glove and its sleeve from left to right. Only the frames change in motion.
+std::array<Mesh,CabinControlCount> cabinControls(Model model,int finish) {
+    const Spec& s=spec(model);
+    if (s.bike) return {};
+    const bool squared=yoke(s);
+    std::array<Mesh,CabinControlCount> parts{steeringControls(s),
+        fittedGlove(squared,-1),driverSleeve(),fittedGlove(squared,1),driverSleeve()};
+    if (finish) {
+        const RGB color=paintColor(model,finish);
+        for (auto& part : parts)
+            for (auto& vertex : part.vertices)
+                if (vertex.mat.color==s.color) vertex.mat.color=color;
+    }
+    return parts;
+}
+
+std::array<Frame,CabinControlCount> cabinControlFrames(const Vehicle& v) {
+    const Spec& s=spec(v.model);
+    if (s.bike) return {};
+    const bool squared=yoke(s);
+    // Compact yokes use progressive steer-by-wire travel.
+    const float turn=squared?.56f*std::atan(15.f*v.columnAngle)
+                            :v.columnAngle*(s.model==Model::Alba?14.f:12.f);
+    const Frame body=v.body(), mount=columnMount(s);
+    std::array<Frame,CabinControlCount> frames;
+    frames[0]=body.compose(mount).compose(pose({},0,0,turn));
+
+    const float wristOffset=steeringRim(squared,0).y+driverWrist.y;
+    std::size_t i=1;
+    for (float side : {-1.f,1.f}) {
+        const float angle=squared?turn:shuffleAngle(turn,side);
+        const Frame grip=mount.compose(pose({},0,0,angle));
+        frames[i++]=body.compose(grip);
+        const V3 wrist=grip.point({driverWrist.x,side*wristOffset,driverWrist.z});
+
+        // Keep the driver's elbows low and tucked between the armrest and console.
+        const V3 shoulder=s.eye+V3{.025f,.165f*side,-.177f};
+        const V3 elbow=elbowPosition(shoulder,wrist,{0,-.16f*side,-1},.29f,.277f);
+        frames[i++]=body.compose(sectionFrame(wrist,elbow,Up));
+    }
+    return frames;
+}
+
 void liveCabin(Geo g,const Vehicle& v,bool cockpit) {
     const Spec& s=spec(v.model);
     if (cockpit) liveInstruments(g.local(clusterMount(s)),s,v);
+    if (!s.bike) return;
 
-    // Only the pose changes. Keep the rounded grips and their controls indexed.
-    static thread_local std::array<Mesh,ModelCount> controls;
-    Mesh& part=controls[static_cast<int>(s.model)];
-    if (part.empty()) {
-        if (s.bike) {
-            bars({part},s);
-            for (float side : {-1.f,1.f})
-                gauntlet({part,handHold(s,side)},side);
-        } else steering({part},s);
+    const Frame turn=barTurn(s,v.wheels[0].steer);
+    const Frame spine=riderSpine(s,v.wheels[0].steer,cockpit);
+    g.mesh.append(steeringControls(s),g.local(turn).frame);
+    if (!cockpit) {
+        static thread_local std::array<Mesh,ModelCount> jackets;
+        Mesh& coat=jackets[static_cast<int>(s.model)];
+        if (coat.empty()) jacket({coat},s);
+        g.mesh.append(coat,g.local(spine).frame);
     }
-    if (s.bike) {
-        const Frame turn=barTurn(s,v.wheels[0].steer);
-        const Frame spine=riderSpine(s,v.wheels[0].steer,cockpit);
-        g.mesh.append(part,g.local(turn).frame);
-        if (!cockpit) {
-            static thread_local std::array<Mesh,ModelCount> jackets;
-            Mesh& coat=jackets[static_cast<int>(s.model)];
-            if (coat.empty()) jacket({coat},s);
-            g.mesh.append(coat,g.local(spine).frame);
-        }
-        for (float side : {-1.f,1.f})
-            riderArm(g,s,side,turn.compose(handHold(s,side)),cockpit,riderShoulders(s,cockpit)+spine.y*(.198f*side));
-    } else {
-        // Compact yokes use progressive steer-by-wire travel.
-        // Keep the rim and the glove contacts on one continuous column path.
-        float turn=v.columnAngle*(s.model==Model::Alba?14.f:12.f);
-        if (yoke(s))
-            turn=.56f*std::atan(15.f*v.columnAngle);
-        const Frame mount=columnMount(s);
-        g.mesh.append(part,g.local(mount).local(V3{},0,0,turn).frame);
-        driverArms(g,s,mount,turn);
-    }
+    for (float side : {-1.f,1.f})
+        riderArm(g,s,side,turn.compose(handHold(s,side)),cockpit,riderShoulders(s,cockpit)+spine.y*(.198f*side));
 }
 
 void rider(Geo g,const Spec& s) {

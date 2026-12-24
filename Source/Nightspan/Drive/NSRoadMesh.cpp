@@ -160,7 +160,7 @@ void laneFinish(Geo g,const Road& road,unsigned seed,std::uint32_t nearRow,std::
         column(center,-.16f);
         column(center+tireOffset,.91f);
     }
-    column(road.laneOffset(road.lanes-1)+1.35f,0,cityStreet(road) ? .17f : 0.f);
+    column(road.laneOffset(road.lanes-1)+1.35f,0,cityStreet(road) ? .26f : 0.f);
     if (road.wide()) column(road.halfWidth-.46f,0,.24f);
     column(road.halfWidth,0,.77f);
 }
@@ -1272,7 +1272,16 @@ void intersection(Geo g,const City& city,const Cell& cell,int node,int detail) {
             (r.kind==Street::Ridge || next.kind==Street::Ridge);
         auto walk=[](const Road& road) {return std::max(Road::walkWidth,road.edgeRadius()-road.halfWidth);};
         // Physics follows the near curb even when the index skips the paint pass.
-        const int curveDetail = g.mesh.layout || elevated || gradedLanding ? 0 : detail;
+        // A coarser return chord can overlap a raised block corner by 17 cm.
+        // Keep its exact perimeter through LOD switches on that side only.
+        const bool raised = [&] {
+            if (!detail || g.mesh.layout || elevated || gradedLanding) return false;
+            const V3 back = a.rightEdge + V3{right(r.outwardAxis(node))*walk(r),0};
+            const V2 toe = back.xy() + walkRun(city,a.rightEdge,back);
+            auto owner = city.cells.find(cellKey(cellCoord(toe.x),cellCoord(toe.y)));
+            return owner!=city.cells.end() && owner->second.onPromenade(toe);
+        }();
+        const int curveDetail = g.mesh.layout || elevated || gradedLanding || raised ? 0 : detail;
         returnCurve(j.p,a.rightEdge,b.left,r.outwardAxis(node),next.outwardAxis(node),walk(r),walk(next),outer,crowned,curveDetail,
             [&](V3 p,V3 q,V3 outP,V3 outQ,V3 backP,V3 backQ,float hP,float hQ) {
                 auto fit=[&](V3& point,V3& rear) {
@@ -1591,11 +1600,12 @@ void paveSection(Geo g,const City& city,const Cell& cell,Span span,int detail,
 }
 
 template<class Emit>
-void spanGeometry(const City& city,const Road& r,int segment,bool layout,Emit emit) {
+void spanGeometry(const City& city,const Road& r,int segment,bool layout,Emit emit,const PavingRow* previous=nullptr) {
     float start=junctionSetback(city,r,r.a),end=junctionSetback(city,r,r.b);
     float lo=std::max(start,r.arc[segment]),hi=std::min(r.length()-end,r.arc[segment+1]);
     if (hi<=lo) return;
-    PavingRow a=roadRow(city,r,lo),b=roadRow(city,r,hi);
+    PavingRow a=previous && previous->s==lo ? *previous : roadRow(city,r,lo);
+    const PavingRow b=roadRow(city,r,hi);
     // Align the exposure curve to whole metres from the portal, even on
     // eight-metre expressway quads. Paint and asphalt share these cuts.
     if (a.shelter!=b.shelter && !layout) {
@@ -1665,6 +1675,8 @@ bool levelStrip(const City& city,const Road& r,const PavingRow& a,const PavingRo
 // A cell owns its end rows even when its neighbor streams in at another detail.
 void distantSpans(Geo g,const City& city,const Cell& cell) {
     Span pending;
+    // Reuse the untrimmed end profile only on the same road and station.
+    int previous=-1;
     PavingRow first{},last{};
     float start=0,end=0;
     auto flush=[&] {
@@ -1674,9 +1686,11 @@ void distantSpans(Geo g,const City& city,const Cell& cell) {
     for (Span span:cell.spans) {
         const Road& r=city.roads[span.road];
         spanGeometry(city,r,span.segment,false,[&](const PavingRow& a,const PavingRow& b,float lo,float hi) {
+            previous=span.road;
             const bool contiguous=pending.road==span.road && a.s==last.s;
             if (!levelStrip(city,r,a,b,contiguous)) {
                 flush();
+                last=b;
                 return paveSection(g,city,cell,span,2,a,b,lo,hi);
             }
             if (!contiguous) {
@@ -1687,14 +1701,14 @@ void distantSpans(Geo g,const City& city,const Cell& cell) {
                 end=hi;
             }
             last=b;
-        });
+        },previous==span.road ? &last : nullptr);
     }
     flush();
 }
 
 // Adjacent sections emit their common row twice. Restrict sharing to this
 // tile's pavement, retaining separate corners at hard creases and cutbacks.
-void sharePavement(Mesh& mesh,const Cell& cell,size_t first,size_t index) {
+void sharePavement(Mesh& mesh,const Cell& cell,size_t first,size_t index,size_t spanEnd) {
     auto& vertices=mesh.vertices;
     if (vertices.size()==first) return;
     std::vector<std::uint32_t> remap(vertices.size()-first);
@@ -1702,16 +1716,22 @@ void sharePavement(Mesh& mesh,const Cell& cell,size_t first,size_t index) {
     const V2 origin{std::floor(center.x/2.4f)*2.4f,std::floor(center.y/2.4f)*2.4f};
     // One ordinary section emits six asphalt vertices and sixteen for the
     // walks. A short search also catches repeated corners in junction fans.
-    constexpr size_t window=24;
+    constexpr size_t window=24,asphaltWindow=4*window;
     constexpr float smoothLimit=.005f; // Less than 0.3 degrees between slab normals.
-    size_t next=first;
+    // Keep the same slab search window when a driveway pushes the
+    // shared asphalt row out of reach. Count those rows in the window.
+    std::array<size_t,window+1> starts;
+    starts.fill(first);
+    size_t slot=0,next=first;
     for (size_t i=first;i<vertices.size();++i) {
         Vertex& v=vertices[i];
         // Match the close slab projection, keeping the original mapping on vertical caps.
         const bool walk=v.mat.surface==Surface::Concrete && v.n.z>.8f;
         if (walk) v.uv=(v.p.xy()-origin)/2.4f;
         size_t j=next;
-        for (size_t k=next;k>first && next-k<window;--k) {
+        const bool asphalt=i<spanEnd && v.mat.surface==Surface::Asphalt;
+        const size_t limit=asphalt ? next-std::min(next-first,asphaltWindow) : starts[slot];
+        for (size_t k=next;k>limit;--k) {
             const Vertex& u=vertices[k-1];
             if (v.p.x!=u.p.x || v.p.y!=u.p.y || v.p.z!=u.p.z ||
                 len2(v.uv-u.uv)!=0 || len2(v.n-u.n)>(walk ? smoothLimit*smoothLimit : 0.f) ||
@@ -1722,7 +1742,11 @@ void sharePavement(Mesh& mesh,const Cell& cell,size_t first,size_t index) {
             if (walk) vertices[j].n=unit(u.n+v.n);
             break;
         }
-        if (j==next) vertices[next++]=v;
+        if (j==next || j<starts[slot]) {
+            if (j==next) vertices[next++]=v;
+            starts[slot]=next;
+            if (++slot==starts.size()) slot=0;
+        }
         remap[i-first]=std::uint32_t(j);
     }
     for (;index<mesh.indices.size();++index) mesh.indices[index]=remap[mesh.indices[index]-first];
@@ -1779,8 +1803,9 @@ void roadGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
     if (detail==2 && !g.mesh.layout) {
         const size_t first=g.mesh.vertices.size(),index=g.mesh.indices.size();
         distantSpans(g,city,cell);
+        const size_t spanEnd=g.mesh.vertices.size();
         for (int node:cell.junctions) intersection(g,city,cell,node,detail);
-        return sharePavement(g.mesh,cell,first,index);
+        return sharePavement(g.mesh,cell,first,index,spanEnd);
     }
     // Keep only the full-resolution curb index, without paint or repairs.
     if (g.mesh.layout) detail=2;

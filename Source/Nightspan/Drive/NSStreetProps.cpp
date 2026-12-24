@@ -611,12 +611,12 @@ template<class Emit> void forEachForecourt(Emit court) {
     court({1430,-646},0,5,4,true);
 }
 
-void forecourts(Geo world,const Cell& cell,int detail) {
-    // Surveyed on the lower paving, outside the curb returns and shop aprons.
+void forecourts(Geo world,const City& city,const Cell& cell,int detail) {
     // +X follows the seat. Stagger opposing benches on the wider courts.
     forEachForecourt([&](V2 p,float yaw,int bays,int rows,bool tree) {
         if (cellCoord(p.x)!=cell.x || cellCoord(p.y)!=cell.y) return;
-        Geo g=world.local({p,terrainAt(p)-.26f+.012f},yaw);
+        const float ground=city.landHeight(p);
+        Geo g=world.local({p,ground+.012f},yaw);
         const Zone zone=zoneAt(p);
         Rng rng{mixBits(unsigned(p.x+3200)+8192u*unsigned(p.y+2700))};
         const float length=4.f*bays,depth=2.4f*rows;
@@ -626,21 +626,25 @@ void forecourts(Geo world,const Cell& cell,int detail) {
         } else gardenSeat(g,zone,Rng{rng.next()},tree,detail);
         if (g.mesh.layout) return;
 
+        // Three Foundry courts extend 40 cm onto the apron at -Y. Pull only
+        // the border and first course back to the level block on raised walks.
+        const float trim=ground>Shelf && city.landHeight(g.frame.point({0,-depth*.5f,0}).xy())<ground ? .4f : 0.f;
         const RGB granite=zone==Zone::Crown ? 0xa49c91 : zone==Zone::Helix ? 0x8fa3a7 : 0xa78b76;
-        if (detail) return paving(g,{},length+.28f,depth,{granite,.51f,0,0,Surface::Concrete});
+        if (detail) return paving(g,{0,trim*.5f,0},length+.28f,depth-trim,{granite,.51f,0,0,Surface::Concrete});
         // Broad cross bands and split courses, with the darker court showing in the joints.
         constexpr Mat basalt{0x44515d,.31f,0,0,Surface::Concrete};
-        for (float side:{-1.f,1.f})
-            paving(g,{0,side*(depth*.5f-.16f),0},length+.28f,.32f,basalt);
+        paving(g,{0,-depth*.5f+.16f+trim,0},length+.28f,.32f,basalt);
+        paving(g,{0,depth*.5f-.16f,0},length+.28f,.32f,basalt);
         const float pitch=(depth-.64f)/rows;
         for (int i=0;i<=bays;++i) {
             float x=4.f*i-length*.5f;
-            paving(g,{x,0,0},.28f,depth-.64f,basalt);
+            paving(g,{x,trim*.5f,0},.28f,depth-.64f-trim,basalt);
             if (i==bays) break;
             for (int j=0;j<rows;++j) {
                 float y=(j+.5f-rows*.5f)*pitch;
                 Mat slab{tint(granite,rng.range(.86f,1.09f)),rng.range(.35f,.59f),0,0,Surface::Concrete};
-                paving(g,{x+2,y,0},3.68f,pitch-.035f,slab);
+                const float cut=j==0 ? trim : 0.f;
+                paving(g,{x+2,y+cut*.5f,0},3.68f,pitch-.035f-cut,slab);
             }
         }
     });
@@ -950,10 +954,14 @@ void reserveForecourts(const City& city,std::vector<Footprint>& out) {
     });
 }
 
-void streetProps(Tile& out,const City& city,const Cell& cell,int detail) {
-    if (detail>=2) return;
-    forecourts({out.mesh},cell,detail);
+std::size_t streetProps(Tile& out,const City& city,const Cell& cell,int detail) {
+    if (detail>=2) return 0;
+    const Cell* layout=out.mesh.layout;
+    const auto start=layout ? layout->fixtures.size() : 0;
+    forecourts({out.mesh},city,cell,detail);
+    const auto count=layout ? layout->fixtures.size()-start : 0;
     for (Span span:cell.spans) sidewalk(out,city,span,detail);
+    return count;
 }
 
 } // namespace night

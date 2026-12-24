@@ -39,8 +39,8 @@ void chord(Geo g,V3 a,V3 b,float width,Mat m,int sides=4) {
 }
 
 // Removable access plates with paired lifting slots on the flat quay paving.
-void coveredRun(Mesh& mesh,V2 a,V2 b,float width,Mat plate,Mat slot) {
-    Geo run{mesh,pose({a,Shelf},heading(b-a))};
+void coveredRun(Mesh& mesh,V2 a,V2 b,float width,Mat plate,Mat slot,float paving) {
+    Geo run{mesh,pose({a,paving},heading(b-a))};
     float length=len(b-a);
     auto strip=[&](float x,float end,float y,float half,float z,Mat mat) {
         run.quad({x,y-half,z},{end,y-half,z},{end,y+half,z},{x,y+half,z},mat);
@@ -61,7 +61,7 @@ void serviceCovers(Geo g,Zone zone) {
     for (const StorySite& site:stories()) {
         if (site.zone!=zone) continue;
         if (zone==Zone::Breakwater) {
-            coveredRun(g.mesh,site.p.xy()+V2{1.23f,0},g.frame.point({9,1.23f,0}).xy(),.66f,brass,iron);
+            coveredRun(g.mesh,site.p.xy()+V2{1.23f,0},g.frame.point({9,1.23f,0}).xy(),.66f,brass,iron,Shelf);
             return;
         }
         for (float side : {-1.f,1.f}) {
@@ -72,7 +72,7 @@ void serviceCovers(Geo g,Zone zone) {
             valve.tube({0,0,1.58f},{.27f,0,1.58f},.11f,trim,8);
             for (float z : {.38f,1.02f,1.49f})
                 valve.tube({0,0,z-.05f},{0,0,z+.05f},.15f,brass,8);
-            coveredRun(g.mesh,a,g.frame.point({25.4f,-14.6f-side*.51f,0}).xy(),.46f,trim,brass);
+            coveredRun(g.mesh,a,g.frame.point({25.4f,-14.6f-side*.51f,0}).xy(),.46f,trim,brass,site.p.z);
         }
         return;
     }

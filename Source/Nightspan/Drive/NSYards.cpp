@@ -20,6 +20,13 @@ void groundPatch(Geo g,const City& city,V2 center,V2 size,Mat finish,float repea
     const V2 extent{std::abs(x.x)*half.x+std::abs(y.x)*half.y,
                     std::abs(x.y)*half.x+std::abs(y.y)*half.y};
     const V2 lo=origin-extent,hi=origin+extent;
+    // Yard placements inside a closed block sit behind the outer edge
+    // of its apron. Retain the finish height and phase on the raised base.
+    if (const auto owner=city.cells.find(cellKey(cellCoord(origin.x),cellCoord(origin.y)));
+        owner!=city.cells.end() && owner->second.onPromenade(origin)) {
+        level(6.f);
+        return;
+    }
     // Reclaimed land has no relief mesh. Most small marks stay in one such cell.
     if (cellCoord(lo.x)==cellCoord(hi.x) && cellCoord(lo.y)==cellCoord(hi.y)) {
         const auto it=city.cells.find(cellKey(cellCoord(lo.x),cellCoord(lo.y)));

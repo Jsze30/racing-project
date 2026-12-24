@@ -21,6 +21,7 @@
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant2Vector.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
+#include "Materials/MaterialExpressionDesaturation.h"
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionFrac.h"
 #include "Materials/MaterialExpressionFresnel.h"
@@ -71,7 +72,7 @@ struct TileRecipe {
 
 constexpr float AsphaltMeanRoughness = .671f;
 constexpr TileRecipe Tiles[] = {
-    {Surface::Asphalt,  TEXT("Asphalt"),   .95f, .007f, AsphaltMeanRoughness, .90f, .34f},
+    {Surface::Asphalt,  TEXT("Asphalt"),   .95f, .007f, AsphaltMeanRoughness, .90f, .52f},
     {Surface::Concrete, TEXT("Concrete"), 1.18f, .08f,  .495f,  .65f,  .66f},
     {Surface::FacadeA,  TEXT("FacadeA"),  1.15f, .012f, .343f,  .91f,  .86f},
     {Surface::FacadeB,  TEXT("FacadeB"),  1.30f, .024f, .131f, 1.08f,  .72f},
@@ -648,7 +649,18 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
     } else if (Slot == Surface::FacadeA || Slot == Surface::FacadeB || Display) {
         Intensity = G.Scale(Intensity, 2.2f);
     }
-    Expr* Emission = G.Multiply(Tint, Intensity);
+    Expr* LampColor = Tint;
+    if (Slot == Surface::FacadeB) {
+        // Office glazing tints reflected daylight more than room light.
+        auto* Amount = G.Node<UMaterialExpressionConstant>();
+        Amount->R = .65f;
+        auto* Lamp = G.Node<UMaterialExpressionDesaturation>();
+        Lamp->Input.Connect(0,Tint);
+        Lamp->Fraction.Connect(0,Amount);
+        Lamp->LuminanceFactors = FLinearColor(.2126f,.7152f,.0722f,0.f);
+        LampColor = Lamp;
+    }
+    Expr* Emission = G.Multiply(LampColor, Intensity);
     if (Sky) Emission = G.HarborSky(Emission, Textures.FindChecked(TEXT("Clouds")));
     if (Display)
         Emission = G.Multiply(Emission, G.Sample(Textures.FindChecked(TEXT("Campaigns")), G.UV(0), TEXT("DisplayImage")));
@@ -730,6 +742,11 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
                 // Rough aggregate, tire scuffs and repairs break through the film first.
                 // Keep their UV1 finish even where the water flattens the normal.
                 Expr* Variation = G.Scale(G.Offset(G.Channel(Runoff), -Tile.MeanRoughness), 32.f);
+                // Bring back the broad dry aggregate at driving distance.
+                // It follows the same drainage map and disappears under rain.
+                Expr* Patch = G.Offset(G.Saturate(G.Offset(Variation,.5f)),-.5f);
+                Expr* DryPatch = G.Multiply(Patch,G.Offset(G.Scale(Wet,-1.f),1.f));
+                Base = G.Multiply(Base,G.Offset(G.Scale(DryPatch,.16f),1.f));
                 Expr* Exposed = G.Saturate(G.Add(Roughness, Variation));
                 Expr* Pools = G.AtLeast(G.Add(Roughness, G.Scale(G.Offset(Exposed, -1.f), .29f)), .10f);
                 Expr* Dry = G.Offset(G.Scale(Roughness, .6f), .49f);

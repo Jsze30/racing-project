@@ -547,7 +547,7 @@ public:
                 std::span<const Lamp> street, float dt) override {
         if (game.quality != quality) preset(game.quality);
         // Ease in a short shutter above city speeds. UI and stills stay sharp.
-        const float rush = smooth(14.f, 48.f, game.player.speed());
+        const float rush = smooth(14.f, game.cockpitView() ? 48.f : 42.f, len(game.player.velocity.xy()));
         const float shutter = game.cockpitView() ? .22f : .31f;
         volume->Settings.MotionBlurAmount = game.paused() ? 0.f : rush * shutter;
         const Lens lens = game.camera();

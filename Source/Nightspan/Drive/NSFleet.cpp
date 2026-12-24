@@ -76,11 +76,14 @@ void contactPatch(Geo g, const City& city, float length, float width, const Vehi
             float opacity = edge * (bike ? .74f : .93f);
             V3 p{x*outerLength,y*outerWidth,.018f};
             if (player) {
-                // Leave the outer fade clear of reflected lamps.
+                // The car already casts a directional shadow. Keep the broad
+                // bumper fade faint and concentrate occlusion at the tires.
+                if (!bike && (i == 1 || i == 4) && j > 0 && j < 4)
+                    opacity = j == 2 ? .20f : .07f;
                 if ((i == 2 || i == 3) && j > 0 && j < 4) {
                     p.y = offsets[i-2] + (j-2)*axleY;
                     if (bike) opacity = j == 2 ? .84f : .51f;
-                    else opacity = j == 2 ? .93f : .77f;
+                    else opacity = j == 2 ? .53f : .66f;
                 }
                 p.z += lerp(axleHeight(0,p.y),axleHeight(1,p.y),.5f+.5f*p.x/axleX);
             }

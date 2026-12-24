@@ -168,7 +168,7 @@ class RearCamera {
     double next = 0;
     bool active = false;
 
-    void install(UProceduralMeshComponent* cabin, bool high) {
+    void install(UProceduralMeshComponent* cabin, bool high, std::span<UProceduralMeshComponent* const> controls) {
         if (!camera) {
             camera = NewObject<USceneCaptureComponent2D>(cabin->GetOwner(),NAME_None,RF_Transient);
             camera->SetMobility(EComponentMobility::Movable);
@@ -183,6 +183,7 @@ class RearCamera {
                 {TEXT("VolumetricFog"),false}, {TEXT("MotionBlur"),false}
             });
             camera->HideComponent(cabin);
+            for (auto* control : controls) camera->HideComponent(control);
             camera->TextureTarget = NewObject<UTextureRenderTarget2D>(camera,NAME_None,RF_Transient);
             camera->RegisterComponent();
         }
@@ -203,7 +204,8 @@ class RearCamera {
 public:
     void invalidate() { next = 0; }
 
-    void update(UProceduralMeshComponent* cabin,const Vehicle& car,Quality quality,double time,bool rebind) {
+    void update(UProceduralMeshComponent* cabin,std::span<UProceduralMeshComponent* const> controls,
+                const Vehicle& car,Quality quality,double time,bool rebind) {
         const Spec& s = spec(car.model);
         const int32 slot = int32(Surface::Display);
         if (s.bike || !cabin->IsVisible() || slot >= cabin->GetNumSections()
@@ -212,7 +214,7 @@ public:
             return;
         }
         const bool high = quality == Quality::High;
-        if (!active || rebind) install(cabin,high);
+        if (!active || rebind) install(cabin,high,controls);
         else if (time + 1.e-5 < next) return;
         active = true;
         const Lens mirror = mirrorLens(car);
@@ -252,6 +254,7 @@ class StreamedScene final : public Scene {
 
     UProceduralMeshComponent* body = nullptr;
     UProceduralMeshComponent* cabin = nullptr;
+    std::array<UProceduralMeshComponent*,CabinControlCount> controls{};
     std::array<UProceduralMeshComponent*,4> wheels{};
     UProceduralMeshComponent* moving = nullptr;
     UProceduralMeshComponent* hardware = nullptr;
@@ -747,6 +750,13 @@ class StreamedScene final : public Scene {
             openBay = {};
             blown = {};
             upload->set(cabin, fleet.cockpit);
+            if (!spec(model).bike) {
+                const auto meshes = cabinControls(model,finish);
+                for (std::size_t i = 0; i < controls.size(); ++i) {
+                    if (!controls[i]) controls[i] = upload->create(false);
+                    upload->set(controls[i],meshes[i]);
+                }
+            }
             for (int i = 0; i < 4; ++i) {
                 if (!wheels[i] && !fleet.wheels[i].empty()) wheels[i] = upload->create(true);
                 if (wheels[i]) upload->set(wheels[i], fleet.wheels[i]);
@@ -788,6 +798,16 @@ class StreamedScene final : public Scene {
         if (newShape || qualityChanged) reflection.bind(body,quality,model);
         body->SetVisibility(exterior);
         cabin->SetVisibility(interior);
+        // Keep the controls as rigid parts. Their previous transforms supply
+        // the motion vectors used by temporal antialiasing and motion blur.
+        if (controls.front()) {
+            const bool visibleControls = interior && !spec(model).bike;
+            const auto poses = visibleControls ? cabinControlFrames(car) : std::array<Frame,CabinControlCount>{};
+            for (std::size_t i = 0; i < controls.size(); ++i) {
+                if (visibleControls) upload->place(controls[i],poses[i]);
+                controls[i]->SetVisibility(visibleControls);
+            }
+        }
         if (exterior || interior) upload->place(interior ? cabin : body, car.body());
         for (int i = 0; i < 4; ++i) {
             if (!wheels[i]) continue;
@@ -896,7 +916,7 @@ public:
         lastLocalSeconds = game.localSeconds;
         lastWeather = game.weather;
         // Deferred captures see this frame's lighting, which is set after the scene update.
-        if (warmed) rear.update(cabin,car,quality,game.seconds,newCabin || qualityChanged);
+        if (warmed) rear.update(cabin,controls,car,quality,game.seconds,newCabin || qualityChanged);
         reflection.update(visible,car.p,warmed && body->IsVisible() && quality == Quality::High,dt);
         focus = car.p;
     }

@@ -1380,6 +1380,21 @@ void headlands(Geo g,V2 lo,V2 hi,int detail) {
 
 } // namespace
 
+bool Cell::onPromenade(V2 point) const {
+    // Test against the same clipped triangles that appear in this tile.
+    // Allow for rounding where a driveway knot splits the walk edge.
+    const auto inside = [](V2 a,V2 b,V2 q) {
+        const V2 e = b-a;
+        const float side = cross(e,q-a);
+        return side >= 0 || side*side <= (.00035f*.00035f)*len2(e);
+    };
+    for (const auto& face : promenades) {
+        const V2 a=face[0].xy(), b=face[1].xy(), c=face[2].xy();
+        if (inside(a,b,point) && inside(b,c,point) && inside(c,a,point)) return true;
+    }
+    return false;
+}
+
 float City::landHeight(V2 point,V2* slope) const {
     if (slope) *slope={};
     constexpr float absent=-10.f;
@@ -1387,6 +1402,7 @@ float City::landHeight(V2 point,V2* slope) const {
     const int x=cellCoord(point.x),y=cellCoord(point.y);
     const auto owner=cells.find(cellKey(x,y));
     if (owner==cells.end()) return absent;
+    if (owner->second.onPromenade(point)) return 6.f;
     float height=cutRow(y) && !owner->second.ground.empty() ? absent : Shelf;
     auto sample=[&](const Cell& cell) {
         std::span ground{cell.ground};
@@ -1463,7 +1479,19 @@ void terrainGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
     }
     if (cell.x==cellCoord(city.garage.p.x) && cell.y==cellCoord(city.garage.p.y))
         garageBase(g.local(city.garage.p,city.garage.yaw),detail);
-    if (!g.mesh.layout) headlands(g,lo,hi,detail);
+    if (!g.mesh.layout) {
+        // Use one world projection on all blocks, so the pattern runs through
+        // cell boundaries and continues behind open alleys and shop windows.
+        constexpr Mat flags{0x777876,.63f,0,0,Surface::Concrete};
+        // Keep half-precision UVs small without changing the paving phase.
+        const V2 phase{std::floor(lo.x/2.4f),std::floor(lo.y/2.4f)};
+        for (const auto& face : cell.promenades) {
+            const auto first = std::uint32_t(out.mesh.vertices.size());
+            for (V3 p : face) g.vertex(p,Up,p.xy()/2.4f-phase,flags);
+            g.face(first,first+1,first+2);
+        }
+        headlands(g,lo,hi,detail);
+    }
 }
 
 } // namespace night

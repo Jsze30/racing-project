@@ -207,13 +207,19 @@ UTextureCube* createAmbientCube() {
         const float v = (y + .5f) * (2.f / size) - 1.f;
         for (int x = 0; x < size; ++x) {
             const float u = (x + .5f) * (2.f / size) - 1.f;
-            // World Z from Unreal's GetCubemapVector, in +X, -X, +Y, -Y, +Z, -Z order.
-            const float z[] = {-u, u, v, -v, 1.f, -1.f};
+            // The six faces share one angular skyline. Reflection highlights
+            // vary with direction while the diffuse light stays balanced.
+            const V3 basis[] = {{1,-v,-u},{-1,-v,u},{u,1,v},{u,-1,-v},{u,-v,1},{-u,-v,-1}};
             const float invLength = 1.f / std::sqrt(1.f + u * u + v * v);
             for (int face = 0; face < 6; ++face) {
-                const float height = z[face] * invLength;
+                const V3 normal = basis[face] * invLength;
+                const float height = normal.z;
+                const float angle = std::atan2(normal.y,normal.x);
+                const float horizon = smooth(-.30f,-.02f,height) * (1.f-smooth(.12f,.52f,height));
+                const float profile = .24f*std::cos(3*angle+.6f) + .17f*std::sin(5*angle)
+                                    + .13f*std::cos(8*angle-.9f) + .09f*std::sin(13*angle);
                 const float sky = lerp(1.30f, .72f, smooth(0.f, 1.f, height));
-                const float light = lerp(.10f, sky, smooth(-.30f, 0.f, height));
+                const float light = lerp(.14f,sky,smooth(-.30f,0.f,height)) * (1.f+horizon*profile);
                 pixels[(face * size + y) * size + x] = FFloat16Color(FLinearColor(light, light, light));
             }
         }

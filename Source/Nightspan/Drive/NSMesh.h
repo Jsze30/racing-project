@@ -109,11 +109,12 @@ void loadingGeometry(Tile& out,const City& city,const Lot& lot,int detail);
 void parkingGeometry(Tile& out,const City& city,const Lot& lot,int detail);
 void courtGeometry(Tile& out,const City& city,const Lot& lot,int detail);
 void alleyGeometry(Tile& out,const City& city,const Lot& lot,int detail);
-void shopGeometry(Tile& out,const Lot& lot,int detail);
+void shopGeometry(Tile& out,const City& city,const Lot& lot,int detail);
 void landmarkGeometry(Tile& out,const Lot& lot,int detail);
 void campaignGeometry(Tile& out,const Lot& lot,int detail);
 void quayGeometry(Tile& out,const City& city,const Cell& cell,int detail);
-void streetProps(Tile& out,const City& city,const Cell& cell,int detail);
+// Returns the number of forecourt fixtures at the start of this placement pass.
+std::size_t streetProps(Tile& out,const City& city,const Cell& cell,int detail);
 void skylineGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void elevatedTransit(Tile& out,const City& city,const Cell& cell,int detail);
 void signalGeometry(Mesh& out,const City& city,V3 focus,double time);
@@ -167,6 +168,10 @@ void missionS(Geo g,const Spec& s,Mesh* hood=nullptr);
 void svj(Geo g,const Spec& s,Mesh* hood=nullptr);
 void cabin(Geo g,const Spec& s);
 void liveCabin(Geo g,const Vehicle& v,bool cockpit);
+// Wheel, left glove and sleeve, right glove and sleeve. Bikes share the bar pose.
+constexpr std::size_t CabinControlCount=5;
+std::array<Mesh,CabinControlCount> cabinControls(Model model,int finish);
+std::array<Frame,CabinControlCount> cabinControlFrames(const Vehicle& v);
 void rider(Geo g,const Spec& s);
 void wheel(Geo g,const Spec& s,bool front,bool left,bool failed=false); // Centered at origin, axle is +Y.
 void fixedTrim(Geo g,Model model);

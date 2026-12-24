@@ -100,7 +100,7 @@ void reserveTanks(Tile& out,Geo g,int lod) {
 void floodBoard(Tile& out,Geo g,int lod) {
     constexpr Mat tideBlue{0x386989,.36f,.16f,.38f};
     constexpr Mat frame=steel(0x8c3d31,.44f);
-    g.box({0,0,-.18f},{2.1f,8.6f,.36f},saltStone);
+    g.box({0,0,-.177f},{2.1f,8.6f,.366f},saltStone);
     for (int i=-1;i<=1;++i) {
         Geo leaf=g.local({0,i*2.56f,0});
         leaf.box({0,0,1.43f},{.22f,2.52f,2.86f},0xbbb49f);

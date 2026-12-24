@@ -1389,24 +1389,43 @@ int nextRow(const Road& r,int first,int last,int detail) {
     return next;
 }
 
-// Beyond the express forks, extend a straight chord through successive
+// Beyond the approaches, extend a straight chord through successive
 // rows only while both deck edges and the soffit stay within millimetres.
-int straightRun(const Road& r,int first,int next,int last) {
+int straightRun(const City& city,const Road& r,int first,int next,int last) {
     const float a=r.arc[first],b=r.arc[next],w=r.halfWidth;
     if (a<=Road::forkReach || next==last || b<=a) return next;
     const V3 left=r.surface(a,-w),rightEdge=r.surface(a,w);
     const V3 l=r.surface(b,-w),h=r.surface(b,w);
     const float d=depth(r,a),drop=depth(r,b);
-    constexpr float tolerance=.003f;
+    // A ramp's varying depth changes the fascia slope and texture scale.
+    const bool express=r.kind==Street::Express;
+    if (!express && d!=drop) return next;
+    // A straight viaduct can still pass through a rail opening. Preserve
+    // every original trim interval, including the first one in the run.
+    auto uncut=[&](float from,float to) {
+        for (float side:{-1.f,1.f}) {
+            float begin=from,finish=to;
+            if (!trimRail(city,r,side,begin,finish) || begin!=from || finish!=to) return false;
+        }
+        return true;
+    };
+    const int firstEnd=next;
+    const float tolerance=express ? .003f : .001f;
     while (next<last) {
         const int end=nextRow(r,next,last,2);
         const float s=r.arc[end],t=(s-a)/(b-a);
         if (r.length()-s<=Road::forkReach) break;
         const V3 u=r.surface(s,-w),v=r.surface(s,w);
+        const float endDepth=depth(r,s);
         if (len2(u-lerp(left,l,t))>tolerance*tolerance ||
             len2(v-lerp(rightEdge,h,t))>tolerance*tolerance ||
             std::abs((v.z-u.z)-(rightEdge.z-left.z))>tolerance ||
-            std::abs(depth(r,s)-lerp(d,drop,t))>tolerance) break;
+            std::abs(endDepth-lerp(d,drop,t))>tolerance) break;
+        if (!express) {
+            if (endDepth!=d) break;
+            if (next==firstEnd && !uncut(a,b)) break;
+            if (!uncut(r.arc[next],s)) break;
+        }
         next=end;
     }
     return next;
@@ -1492,7 +1511,7 @@ void buildRun(Tile& out,const City& city,const Road& r,int first,int last,int de
     auto previous=g.mesh.vertices.size();
     for (int i=first;i<last;) {
         int next=nextRow(r,i,last,detail);
-        if (join && r.deck==Deck::Viaduct && r.kind==Street::Express) next=straightRun(r,i,next,last);
+        if (join && r.deck==Deck::Viaduct) next=straightRun(city,r,i,next,last);
         float a=std::max(start,r.arc[i]),b=std::min(end,r.arc[next]);
         i=next;
         if (b<=a) continue;

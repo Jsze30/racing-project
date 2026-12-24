@@ -238,8 +238,17 @@ static void storeys(Geo g,V2 size,float lo,float hi,Mat wall,unsigned seed,int d
     float storey=(hi-lo)/floors;
     // Lift changes mark the overnight tenants. Keep the tile coordinates
     // continuous where the upper suites switch colour temperature.
-    RGB suite=plan.index(3) ? 0xffd5a0 : 0xb5e2ff;
-    float occupancy=plan.index(2) ? 1.48f : .42f;
+    bool warm=plan.index(apartments ? 3 : 2)!=0;
+    bool busy=plan.index(2)!=0;
+    RGB suite=warm ? 0xffd5a0 : 0xb5e2ff;
+    float occupancy=busy ? 1.48f : .42f;
+    Mat lowerLease=wall;
+    if (!apartments) {
+        // Keep one lighting scheme around the corners of each office bank.
+        // The main floors carry more of the district tint than the suites.
+        lowerLease.color=mixColor(wall.color,warm ? 0xc5dcec : 0xffcf9e,plan.range(.07f,.47f));
+        occupancy=busy ? plan.range(1.06f,1.29f) : plan.range(.52f,.74f);
+    }
     for (int i=0;i<4;++i) {
         float w=i%2 ? size.x : size.y, a=w*.5f;
         int bays=std::max(1,int(std::round(w/(floors>=20 ? 3.6f : 3.f))));
@@ -262,13 +271,13 @@ static void storeys(Geo g,V2 size,float lo,float hi,Mat wall,unsigned seed,int d
         if (g.mesh.layout) continue;
         Rng phase{mixBits(seed+i)};
         V2 uv{phase.index(int(nx))/nx,phase.index(int(ny))/ny};
-        Mat glazing=wall;
+        Mat glazing=lowerLease;
         // A darker return separates the two elevations even after the fins
         // disappear. Keep the recessed stair landing warm on both faces.
         if ((i+seed)%2) {
-            glazing.glow*=.5f;
+            glazing.glow*=apartments ? .5f : .54f;
             glazing.color=mixColor(glazing.color,0x7795b4,.15f);
-        } else glazing.glow*=1.06f;
+        } else glazing.glow*=apartments ? 1.06f : .96f;
         auto wing=[&](int start,int end,Mat m) {
             float u=w*start/bays-a,v=w*end/bays-a;
             V2 l=uv+V2{start/nx,0},r=uv+V2{end/nx,0},down{0,floors/ny};
@@ -279,7 +288,7 @@ static void storeys(Geo g,V2 size,float lo,float hi,Mat wall,unsigned seed,int d
                 V2 line{0,(floors-lease)/ny};
                 side.panel({0,u,lo},{0,v,lo},{0,v,base},{0,u,base},m,l+down,r+down,r+line,l+line);
                 down=line;
-                m.color=mixColor(m.color,suite,.47f);
+                m.color=mixColor(m.color,suite,apartments ? .47f : .81f);
                 m.glow*=occupancy;
                 m.rough*=.78f;
                 m.metal+=.08f;
@@ -293,7 +302,8 @@ static void storeys(Geo g,V2 size,float lo,float hi,Mat wall,unsigned seed,int d
             left=(seed&1) ? shortWing : bays-shaft-shortWing;
             rightEdge=left+shaft;
             Mat shadow=glazing;
-            shadow.glow*=.38f;
+            shadow.glow*=apartments ? .38f : .48f;
+            if (!apartments) shadow.color=mixColor(shadow.color,suite,.61f);
             wing(0,left,left==shortWing ? shadow : glazing);
             liftCore(side,w*left/bays-a,w*rightEdge/bays-a,lo,hi,reveal,floors,uv,detail);
             wing(rightEdge,bays,left==shortWing ? glazing : shadow);
