@@ -46,6 +46,7 @@ The standalone lab samples at every physics tick and also checks individual whee
 | `-NightLeadIn=120` | Drive for 120 frames after the stationary warmup, before measuring or capturing anything. |
 | `-NightFrames=0,29,59` | Capture selected frames, counting from zero on the first step after warmup. |
 | `-NightMovie` | Save every playback frame as a viewport PNG. |
+| `-NightTake=westbound` | Put captures inside a named subfolder using up to 64 letters, digits, dashes or underscores. |
 | `-NightLength=240` | Set the total playback frame count, including all requested frames. |
 | `-NightInput=/absolute/path.csv` | Replace scripted controls and menu actions with one analog input row per playback frame at the chosen spawn. |
 | `-NightKeys=0.G,8.Three,18.Enter,35.W.90` | Send simulated key events to the game viewport to open the garage, select Vesper, confirm and hold the throttle for 90 frames. |

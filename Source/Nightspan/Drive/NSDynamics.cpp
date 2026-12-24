@@ -214,15 +214,17 @@ static float steerWheels(Vehicle& v, const Spec& s, const Controls& c, V2 veloci
             ? std::atan(s.wheelbase * .30f * Gravity * s.mu / std::max(1.f, len2(velocity)))
             : std::atan(s.wheelbase * 10.f / std::max(1.f, speed2)) + .055f;
         const float lock = std::min(radians(34), angle);
-        // In the linear range, follow the driver's requested curvature and
-        // compensate for crossfall. Leave intentional slides to the driver.
-        const float input = lock * c.steer;
-        const float targetYawRate = velocity.x * std::tan(input) / s.wheelbase;
-        const float lateral = velocity.x * targetYawRate / (mu * Gravity);
-        const float assist = c.handbrake ? 0.f : smooth(0.f, 7.f, velocity.x)
-            * smooth(1.f, 0.f, std::abs(lateral) + std::abs(c.steer));
-        const float target = trim + .5f * s.frontSlip * lateral + yawDamping * (targetYawRate - v.yawRate);
-        const float steer = clamp(lerp(input, target, assist), -lock, lock);
+        // Steer from the neutral recovery angle toward either lock.
+        // Increasing countersteer must never subtract from recovery.
+        const float assist = c.handbrake ? 0.f : smooth(0.f, 7.f, velocity.x);
+        const float center = clamp(assist * (trim - yawDamping * v.yawRate), -lock, lock);
+        // Match the small-angle yaw and tire slip gain near center. Limit
+        // the correction to half the remaining travel at high speed.
+        const float gain = speed / s.wheelbase * (yawDamping + .5f * s.frontSlip * speed / (mu * Gravity));
+        const float extra = assist * (gain - 1.f) * c.steer;
+        const float correction = -.5f * std::expm1(-2.f * std::abs(extra));
+        const float demand = c.steer + std::copysign(correction, extra) * (1.f - std::abs(c.steer));
+        const float steer = lock * demand + center * (1.f - std::abs(demand));
         v.steerAngle = approach(v.steerAngle, steer, rate * dt);
         const float tangent = std::tan(v.steerAngle);
         const float offset = .5f * s.track * tangent / s.wheelbase;
@@ -455,7 +457,11 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
     constexpr float rise[ModelCount] = {.12f, .20f, .09f, .13f, .10f, .18f};
     constexpr float lift[ModelCount] = {.85f, 2.20f, 1.25f, 1.65f, 1.05f, 1.40f};
     const auto model = static_cast<int>(s.model);
-    v.accelDemand = approach(v.accelDemand, controls.throttle, dt / rise[model]);
+    // Unwind residual torque over the first 5% of brake travel, keeping
+    // the requested throttle and its rise time when both pedals are held.
+    const float step = dt / rise[model];
+    const float release = lerp(step, 1.f, smooth(0.f, .05f, controls.brake));
+    v.accelDemand += clamp(controls.throttle - v.accelDemand, -release, step);
     // Count sideways travel in both stages of reverse speed control.
     const float driveSpeed = v.gear < 0 ? (velocity.x < 0.f ? len(velocity) : 0.f) : speed;
     const float governor = v.gear < 0 ? sat((driveSpeed - reverseLimit(s) + .08f) * 2.f) : 0.f;

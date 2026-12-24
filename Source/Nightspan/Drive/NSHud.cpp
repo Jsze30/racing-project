@@ -551,7 +551,7 @@ void pauseMenu(Canvas& c, const Game& game) {
         {"City atlas","M","D-pad right"}, {"Routes","Tab","Set in city atlas"}, {"Instruments","H","Pause menu"},
         {"Reset","Backspace  1 s","D-pad left  1 s"}
     };
-    c.text(p+V2{348,13}, "CONTROLS", 15, Amber);
+    c.text(p+V2{348,13}, "WHILE DRIVING", 15, Amber);
     float y = p.y+66;
     for (const auto& [action,key,pad] : bindings) {
         c.text({p.x+348,y}, action, 16, Silver);

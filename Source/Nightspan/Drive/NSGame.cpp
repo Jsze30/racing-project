@@ -55,21 +55,52 @@ Spawn safeSpawn(const Game& game, Model model) {
     const Road& road = city.roads[here.road];
     const bool forward = road.oneWay || dot(dir(v.yaw), here.tangent.xy()) >= 0;
     const Spec& candidate = spec(model);
-    const float margin = std::min(road.length() * .5f, 17.f + .5f * candidate.length);
-    for (int i = 0; i <= 16; ++i) {
-        const float delta = float((i + 1) / 2) * (i % 2 ? 10.f : -10.f);
-        const float s = clamp(here.s + delta, margin, road.length() - margin);
-        const Spawn spawn = laneSpawn(city, here.road, s, forward);
-        if (!safeGap(spawn, game.traffic, candidate)) continue;
+    const auto safe = [&](const Spawn& spawn) {
+        if (!safeGap(spawn, game.traffic, candidate)) return false;
         const Hit sample = city.sample(spawn.p, spawn.road);
-        if (sample.road == spawn.road && std::abs(sample.groundZ - spawn.p.z) < .35f) return spawn;
+        return sample.road == spawn.road && std::abs(sample.groundZ - spawn.p.z) < .35f;
+    };
+    constexpr float range = 200.f;
+    const float clearance = 17.f + .5f * candidate.length;
+    const float margin = std::min(road.length() * .5f, clearance);
+    for (float d = 0; d <= range; d += 10.f) {
+        for (float s : {here.s + d, here.s - d}) {
+            const Spawn spawn = laneSpawn(city, here.road, clamp(s, margin, road.length() - margin), forward);
+            if (safe(spawn)) return spawn;
+        }
+        if (here.s - d <= margin && here.s + d >= road.length() - margin) break;
     }
-    return city.garage;
+
+    // Continue the lane through either end, measuring distance along the road.
+    Spawn best = city.garage;
+    float nearest = range;
+    const auto& route = game.nav.route.roads;
+    for (int node : {road.a, road.b}) {
+        const float distance = node == road.a ? here.s : road.length() - here.s;
+        if (node < 0 || distance + clearance > nearest) continue;
+        const bool ahead = node == (forward ? road.b : road.a);
+        for (int id : city.nodes[node].roads) {
+            const Road& next = city.roads[id];
+            if (id == here.road || id == city.garage.road || next.deck != road.deck) continue;
+            const bool nextForward = ahead ? next.a == node : next.b == node;
+            if (next.oneWay && !nextForward) continue;
+            if (dot(road.outwardAxis(node), next.outwardAxis(node)) >= 0) continue;
+            const bool onRoute = std::find(route.begin(), route.end(), id) != route.end();
+            for (float d = clearance; d <= next.length() - clearance; d += 10.f) {
+                const float total = distance + d;
+                if (total > nearest || (total == nearest && !onRoute)) break;
+                const Spawn spawn = laneSpawn(city, id, next.a == node ? d : next.length() - d, nextForward);
+                if (!safe(spawn)) continue;
+                best = spawn;
+                nearest = total;
+                break;
+            }
+        }
+    }
+    return best;
 }
 
 void show(Game& game, Screen next, int focus = 0) {
-    const bool preview = game.screen == Screen::Garage || game.screen == Screen::Photo ||
-                         next == Screen::Garage || next == Screen::Photo;
     if (next == Screen::Drive || next == Screen::Pause) game.pauseSelection = -1;
     else if (game.screen == Screen::Pause) game.pauseSelection = game.selection;
     game.screen = next;
@@ -79,9 +110,9 @@ void show(Game& game, Screen next, int focus = 0) {
     game.filtered = {};
     game.accumulator = 0;
     game.previous = game.player;
-    if (preview) {
-        game.rig.cut = true;
-        game.rig.update(game.visible(), *game.city, {}, next, game.view, 0);
+    if (game.previewing()) {
+        game.previewRig = {};
+        game.previewRig.update(game.visible(), *game.city, {}, next, game.view, 0);
     }
     game.lastLens = game.rig.lens;
 }
@@ -130,10 +161,7 @@ void Game::frame(float delta, Controls raw) {
     uiTime += delta;
     noticeTime = std::max(0.f, noticeTime - delta);
     if (paused()) {
-        if (screen == Screen::Garage || screen == Screen::Photo) {
-            rig.update(visible(), *city, raw, screen, view, delta);
-            lastLens = rig.lens;
-        }
+        if (previewing()) previewRig.update(visible(), *city, raw, screen, view, delta);
         return;
     }
     accumulator += delta;
@@ -228,7 +256,9 @@ void Game::action(Action command) {
     if (command == Action::Prev || command == Action::Next) {
         const int count = screen == Screen::Garage ? ModelCount :
                           screen == Screen::Pause ? 6 : int(destinations().size()) + 1;
-        selection = (selection + count + (command == Action::Next ? 1 : -1)) % count;
+        const int step = command == Action::Next ? 1 : -1;
+        selection = screen == Screen::Pause ? std::clamp(selection + step, 0, count - 1)
+                                            : (selection + count + step) % count;
         return;
     }
     if (command != Action::Confirm) return;
@@ -276,6 +306,7 @@ Vehicle Game::visible() const {
 }
 
 Lens Game::camera() const {
+    if (previewing()) return previewRig.lens;
     Lens lens = rig.lens;
     if (paused()) return lens;
     const float f = sat(float(accumulator / FixedDt));

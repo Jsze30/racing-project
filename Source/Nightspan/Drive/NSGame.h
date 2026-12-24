@@ -39,7 +39,7 @@ struct Game {
     Traffic traffic{};
     Controls filtered{};
     Navigation nav{};
-    Rig rig{};
+    Rig rig{},previewRig{};
     Lens lastLens{};
     Screen screen=Screen::Drive;
     View view=View::Chase;
@@ -59,6 +59,7 @@ struct Game {
     Vehicle visible() const;
     Lens camera() const;
     bool paused()const{return screen!=Screen::Drive;}
+    bool previewing()const{return screen==Screen::Photo || screen==Screen::Garage;}
 };
 
 // Commands use pixels from the top-left; all colors are sRGB 0xRRGGBB.

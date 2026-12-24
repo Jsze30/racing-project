@@ -269,6 +269,13 @@ public:
         if (!number(TEXT("-NightLength="), count) || count <= 0 || count < required ||
             (!inputs.IsEmpty() && count > inputs.Num()) || count > MAX_int32/(keyHz/fps)) return false;
         directory = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Captures") / name);
+        FString take;
+        if (FParse::Value(args, TEXT("-NightTake="), take)) {
+            if (take.IsEmpty() || take.Len() > 64) return false;
+            for (TCHAR ch : take)
+                if (!FChar::IsAlnum(ch) && ch != TEXT('-') && ch != TEXT('_')) return false;
+            directory /= take;
+        }
         if ((movie || !shots.IsEmpty()) && !IFileManager::Get().MakeDirectory(*directory, true)) return false;
 
         game.hud = hud != 0;
