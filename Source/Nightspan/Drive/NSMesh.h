@@ -34,6 +34,7 @@ struct Mesh {
     std::vector<std::uint32_t> indices;
     // Set only during the one-time walk through the street placement rules.
     Cell* layout=nullptr;
+    std::span<const Breakage> broken{}; // Per-cell exclusions during tile construction only.
     bool empty() const{return indices.empty();}
     std::size_t bytes() const{return vertices.size()*sizeof(Vertex)+indices.size()*sizeof(std::uint32_t);}
     void append(const Mesh& src);
@@ -48,7 +49,7 @@ struct Geo {
     Frame frame{};
     Geo local(Frame f) const{return {mesh,frame.compose(f)};}
     Geo local(V3 origin,float yaw=0,float pitch=0,float roll=0) const{return local(pose(origin,yaw,pitch,roll));}
-    bool fixture(V2 size, float height, V3 base={}) const;
+    bool fixture(V2 size, float height, V3 base={}, Fixture kind=Fixture::Solid) const;
     std::uint32_t vertex(V3 p,V3 n,V2 uv,Mat m);
     void face(std::uint32_t a,std::uint32_t b,std::uint32_t c);
     void tri(V3 a,V3 b,V3 c,Mat m);
@@ -72,6 +73,9 @@ struct Geo {
     // Office, housing, retail and civic room backdrops, four variants per row.
     void interior(V3 center,V3 read,int room,float width,float height,float power=3.f,bool plaza=false);
 };
+inline void solidBox(Geo g,V3 center,V3 size,Mat finish) {
+    if (!g.fixture(size.xy(),size.z,center-Up*(size.z*.5f))) g.box(center,size,finish);
+}
 struct Lamp {
     V3 p{};
     RGB color=0xffffff;
@@ -86,7 +90,9 @@ struct Tile {
     std::vector<Lamp> lights;
 };
 // Detail 0 is close, 1 is mid-distance, 2 is silhouette. All geometry here is world-space.
-Tile buildTile(const City& city,const Cell& cell,int detail);
+Tile buildTile(const City& city,const Cell& cell,int detail,std::span<const Breakage> broken={});
+void brokenHydrant(Geo g,const Breakage& hit,int detail);
+void brokenLamp(Geo g,const Breakage& hit,int detail);
 void roadGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void structureGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void streetFurniture(Tile& out,const City& city,const Cell& cell,int detail);

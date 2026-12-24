@@ -21,6 +21,11 @@ struct Spec {
     V3 eye{};
 };
 const Spec& spec(Model model);
+struct Handling {
+    static constexpr int Min=50, Max=200, Step=10;
+    int acceleration=140, braking=140, steering=140;
+    bool operator==(const Handling&) const = default;
+};
 struct Controls {
     float steer=0,throttle=0,brake=0;
     bool handbrake=false,analog=false,lookBack=false,reset=false;
@@ -64,7 +69,7 @@ struct Vehicle {
     Frame body()const{return pose(p+Up*heave,yaw,pitch,roll);}
 };
 Vehicle spawnVehicle(Model model,const Spawn& where);
-void integrateVehicle(Vehicle& v,const Controls& controls,const City& city,float dt,float wet=1.f);
+void integrateVehicle(Vehicle& v,const Controls& controls,const City& city,float dt,float wet=1.f,const Handling& handling={});
 void constrainVehicle(Vehicle& v,const City& city,V3 previous,float dt);
 struct TrafficCar {
     int id=0,road=-1,lane=0,next=-1;
@@ -88,6 +93,7 @@ struct Traffic {
     static constexpr int Capacity=32;
     void resolveContacts(const City& city,Vehicle& player,V3 previous,const V3* previousCars,float dt);
     std::vector<TrafficCar> cars;
+    std::vector<Breakage> broken;
     std::uint32_t seed=21977;
     int nextId=1;
     float decisionClock=0;

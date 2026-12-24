@@ -66,11 +66,11 @@ When you leave the menu, Nightspan saves each **Fixed** setting for your next dr
 | Accelerate, brake, steer | W, S, A / D or arrows | RT, LT, left stick |
 | Reverse or drive | Hold S or W through the stop | Release RT, stop, hold LT and tap X |
 | Handbrake | Space | A |
-| Camera, look around, rear view | C, mouse, hold Q | Y, right stick, hold RB |
+| Camera, look around, rear view | C, mouse, hold R | Y, right stick, hold RB |
 | [Garage](#garage) | G or 1 to 9 | D-pad up |
 | [City atlas](#city-atlas) or Routes | M or Tab | D-pad right for atlas |
 | Navigate menus and confirm | WASD or arrows, Space | D-pad, A |
-| Repair in place | R | Pause > Repair vehicle |
+| Repair in place | Q | Pause > Repair vehicle |
 | Recover on the road and repair | Hold Backspace for one second | Hold D-pad left for one second |
 | [Time and weather](#time-and-weather) | T | Pause menu, or Y in photo mode |
 | Photo mode, capture | P, Space | D-pad down, A |

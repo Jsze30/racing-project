@@ -103,7 +103,7 @@ Key sequences replace scripted menu actions, so include `0.M` to open the atlas.
 Pointer samples use `frame.x.y` in viewport thousandths from the top left (0 to 1000 per axis).
 They use displayed frames even with `-NightKeyHz=120` and leave the system cursor alone.
 Pair them with `LeftMouseButton` in `-NightKeys` to click or hold across samples to drag.
-Use `SpaceBar` to set a route or save a photo, `F` to teleport from the map and `R` to repair while driving.
+Use `SpaceBar` to set a route or save a photo, `F` to teleport from the map and `Q` to repair while driving.
 Holding `S` through a stop engages reverse, while a CSV brake sample only brakes.
 
 For a stick, trigger or mouse axis, use `start.key.duration.amount` with the key rate equal to the frame rate.

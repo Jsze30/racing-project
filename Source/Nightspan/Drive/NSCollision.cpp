@@ -47,6 +47,7 @@ struct Contact {
     V2 normal{}, arm{};
     float span = 0, height = .42f;
     bool rail = false;
+    const Footprint* prop = nullptr;
 
     bool precedes(const Contact& other) const {
         return time < other.time || (time == other.time && depth > other.depth);
@@ -121,7 +122,8 @@ static void sweepSolid(Contact& hit, const SweepBody& a, const SweepBody& b) {
     hit = candidate;
 }
 
-static void sweepScenery(Contact& hit, const City& city, const SweepBody& body) {
+static void sweepScenery(Contact& hit, const City& city, const SweepBody& body,
+                         const std::vector<Breakage>* broken) {
     const int cx = cellCoord(body.start.x), cy = cellCoord(body.start.y);
     const float reach = len(body.half) + len(body.finish() - body.center()) + std::abs(body.lean);
     // Lots belong to their center cell and fixtures to their road span.
@@ -131,144 +133,28 @@ static void sweepScenery(Contact& hit, const City& city, const SweepBody& body) 
         const V2 extent = bounds.size * .5f;
         const float range = extent.x + extent.y + reach;
         if (len2(bounds.base.xy() - body.start.xy()) > range * range) return;
+        const bool breakable = bounds.fixture != Fixture::Solid;
+        if (breakable && broken && std::any_of(broken->begin(), broken->end(),
+            [&](const Breakage& entry) { return entry.matches(bounds.base); })) return;
         const V2 f = dir(bounds.yaw);
-        sweepSolid(hit, body, {bounds.base, bounds.base, f, f, extent, bounds.height});
+        Contact surface;
+        sweepSolid(surface, body, {bounds.base, bounds.base, f, f, extent, bounds.height});
+        if (surface.precedes(hit)) {
+            surface.rail = bounds.height < 1.65f && std::min(extent.x, extent.y) < .4f;
+            if (breakable) surface.prop = &bounds;
+            hit = surface;
+        }
     };
     for (int y = cy - 1; y <= cy + 1; ++y) {
         for (int x = cx - 1; x <= cx + 1; ++x) {
             auto it = city.cells.find(cellKey(x, y));
             if (it == city.cells.end()) continue;
-            for (int id : it->second.lots) sweep(city.lots[id]);
+            for (int id : it->second.lots) {
+                const Lot& lot = city.lots[id];
+                if (lot.landmark == Landmark::None) sweep(lot);
+            }
             for (const auto& fixture : it->second.fixtures) sweep(fixture);
         }
-    }
-}
-
-// Each span sweeps a disk out to the rail, or to the back of the paved walk.
-// At a junction the driveable area is the union, even where the widths differ.
-// The twin vaults share an overhead beam. Their center strip stays open all
-// the way through the portals, with raised maintenance walks at halfWidth.
-
-static V2 toSpine(const Road& road, int i, V2 point) {
-    const V2 a = road.path[i].xy(), d = road.path[i + 1].xy() - a;
-    const V2 ap = point - a;
-    return d * sat(dot(ap, d) / len2(d)) - ap;
-}
-
-static void sweepEdge(Contact& hit, const City& city, std::span<const Span> spans,
-                      V2 point, V2 move, V2 arm, V2 endArm) {
-    const V2 end = point + move;
-    float time = 0;
-    V2 inward{};
-    // A segment that contains both endpoints covers the whole sweep. Otherwise
-    // walk to its exit and continue only if a neighboring span covers that exit.
-    for (std::size_t step = 0; step <= spans.size(); ++step) {
-        const V2 p = point + move * time;
-        float depth = std::numeric_limits<float>::infinity();
-        Span closest;
-        V2 correction{};
-        for (Span span : spans) {
-            const Road& road = city.roads[span.road];
-            const float radius = road.edgeRadius();
-            const V2 delta = toSpine(road, span.segment, p);
-            const float gap = len(delta) - radius;
-            if (gap <= 0 && len(toSpine(road, span.segment, end)) <= radius) return;
-            if (gap < depth) {
-                depth = gap;
-                closest = span;
-                correction = delta;
-            }
-        }
-
-        if (depth > 0) {
-            if (step == 0) inward = unit(correction);
-            Contact sample{time, step == 0 ? depth : 0.f, inward, lerp(arm, endArm, time)};
-            sample.rail = true;
-            // Keep the extreme samples of one coplanar patch. The first
-            // perimeter point visited must not decide the spin of a square hit.
-            if (hit.rail && dot(hit.normal, inward) > .9998f &&
-                std::abs(hit.depth - sample.depth) + std::abs(hit.time - time) * len(move) < .012f) {
-                const V2 tangent = right(hit.normal);
-                const float offset = dot(sample.arm - hit.arm, tangent);
-                const float lo = std::min(-.5f * hit.span, offset);
-                const float hi = std::max(.5f * hit.span, offset);
-                hit.arm += tangent * (.5f * (lo + hi));
-                hit.span = hi - lo;
-                if (sample.precedes(hit)) {
-                    hit.depth = sample.depth;
-                    hit.time = time;
-                    hit.normal = inward;
-                }
-            } else if (sample.precedes(hit)) {
-                hit = sample;
-            }
-            return;
-        }
-
-        const Road& road = city.roads[closest.road];
-        const float radius = road.edgeRadius();
-        float inside = time, outside = 1;
-        for (int i = 0; i < 12; ++i) {
-            const float mid = (inside + outside) * .5f;
-            if (len(toSpine(road, closest.segment, point + move * mid)) <= radius)
-                inside = mid;
-            else
-                outside = mid;
-        }
-        time = outside;
-        inward = unit(toSpine(road, closest.segment, point + move * time));
-    }
-}
-
-static void sweepPavement(Contact& hit, const City& city, const SweepBody& body) {
-    const V3 start{body.center(), body.start.z};
-    const V2 move = body.finish() - body.center(), half = body.half;
-    auto it = city.nearby.find(cellKey(cellCoord(start.x), cellCoord(start.y)));
-    if (it == city.nearby.end()) return;
-    const float reach = len(half) + len(move);
-    // Keep ordinary junctions on the stack without truncating a dense fork.
-    std::array<Span, 32> local;
-    std::size_t count = 0;
-    std::vector<Span> overflow;
-    for (Span span : it->second) {
-        const Road& road = city.roads[span.road];
-        const V3 a = road.path[span.segment], b = road.path[span.segment + 1];
-        const V2 d = b.xy() - a.xy();
-        if (len2(d) == 0) continue;
-        const float t = sat(dot(start.xy() - a.xy(), d) / len2(d));
-        // Use the supported height before integration. A crossing above or below
-        // cannot open a hole in a rail, even if it is closer in plan.
-        if (std::abs(lerp(a.z, b.z, t) - start.z) > 1.f) continue;
-        const float distance = len(lerp(a.xy(), b.xy(), t) - start.xy());
-        const float radius = road.edgeRadius();
-        if (distance > radius + reach + 1.f) continue;
-        if (distance + reach < radius) return;
-        if (count < local.size()) {
-            local[count++] = span;
-        } else {
-            if (overflow.empty()) overflow.assign(local.begin(), local.end());
-            overflow.push_back(span);
-        }
-    }
-    if (count == 0) return;
-    const std::span<const Span> spans = overflow.empty() ? std::span(local.data(), count) : std::span(overflow);
-
-    // Trace each point between its actual poses, including the overhang swept
-    // during rotation. A narrow fork can enter between corners at a junction.
-    auto trace = [&](float x, float y) {
-        const V2 arm = body.first * x + right(body.first) * (y + body.lean);
-        const V2 endArm = body.last * x + right(body.last) * (y + body.lean);
-        sweepEdge(hit, city, spans, body.start.xy() + arm,
-                  (body.end - body.start).xy() + endArm - arm, arm, endArm);
-    };
-    const bool junction = spans.front().road != spans.back().road;
-    const int across = junction ? 24 : 2;
-    const int along = junction ? 48 : 4;
-    for (float sign : {-1.f, 1.f}) {
-        for (int i = 1; i < across; ++i)
-            trace(half.x * sign, half.y * (2.f * i / across - 1));
-        for (int i = 0; i <= along; ++i)
-            trace(half.x * (2.f * i / along - 1), half.y * sign);
     }
 }
 
@@ -348,9 +234,10 @@ static void resolveImpact(SweepBody& a, SweepBody& b, Contact hit, Vehicle* play
 
 static void followRoad(V3& position, int& road, const City& city) {
     const Hit h = city.sample(position, road);
-    if (!h.valid() || std::abs(h.groundZ - position.z) > 1.f || h.distance > city.roads[h.road].edgeRadius()) return;
-    road = h.road;
-    position.z = h.groundZ;
+    const float support = city.driveHeight(position, h);
+    if (std::abs(support - position.z) > 1.f) return;
+    if (h.valid() && std::abs(h.groundZ - position.z) < 1.f) road = h.road;
+    position.z = support;
 }
 
 static void releaseLane(TrafficCar& car, const SweepBody& body, const City& city, float previousZ, float dt) {
@@ -370,7 +257,7 @@ static void releaseLane(TrafficCar& car, const SweepBody& body, const City& city
 // contacts in time order and resweep the remaining motion after each impulse,
 // including cars knocked off their lanes into a second car or a barrier.
 static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
-                          std::span<TrafficCar> cars, const V3* previousCars, bool live) {
+                          std::span<TrafficCar> cars, const V3* previousCars, std::vector<Breakage>* broken) {
     if (dt <= 0) return;
     const Spec& s = spec(v.model);
     const float integratedZ = v.p.z, pitchRate = v.pitchRate, rollRate = v.rollRate;
@@ -401,8 +288,7 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
             if (a.correction <= 0) continue;
             if (i == 0 || a.touched || cars[i - 1].hold < 0) {
                 Contact wall;
-                sweepScenery(wall, city, a);
-                sweepPavement(wall, city, a);
+                sweepScenery(wall, city, a, broken);
                 if (wall.precedes(hit)) {
                     hit = wall;
                     first = i;
@@ -432,7 +318,22 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
         SweepBody wall;
         SweepBody& a = bodies[first];
         SweepBody& b = second < 0 ? wall : bodies[second];
-        resolveImpact(a, b, hit, first == 0 ? &v : nullptr, live);
+        // A breakaway base resists the initial strike, then lets go. Resolve
+        // against its free mass and continue sweeping the rest of the step.
+        if (broken && hit.prop) {
+            const V2 pointSpeed = a.velocity + right(hit.arm - a.first * a.offset) * a.spin;
+            const float closing = -dot(pointSpeed, hit.normal);
+            const bool lamp = hit.prop->fixture == Fixture::Streetlamp;
+            if (closing >= (lamp ? 1.7f : 1.1f)) {
+                wall.start = wall.end = hit.prop->base;
+                wall.invMass = 1.f / (lamp ? 75.f : 46.f);
+                resolveImpact(a, wall, hit, first == 0 ? &v : nullptr, true);
+                broken->push_back({*hit.prop, unit(wall.velocity, -hit.normal), closing, 0});
+                a.redirect({}, remaining);
+                continue;
+            }
+        }
+        resolveImpact(a, b, hit, first == 0 ? &v : nullptr, broken != nullptr);
         const float push = (hit.depth + .002f) / (a.invMass + b.invMass);
         a.redirect(hit.normal * std::min(a.correction, push * a.invMass), remaining);
         if (second >= 0)
@@ -464,12 +365,13 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
 
 void Traffic::resolveContacts(const City& city, Vehicle& player, V3 previous, const V3* previousCars, float dt) {
     const std::size_t count = std::min<std::size_t>(cars.size(), Capacity);
-    solveContacts(city, player, previous, dt, {cars.data(), count}, previousCars, true);
+    for (auto& entry : broken) entry.age = std::min(60.f, entry.age + dt);
+    solveContacts(city, player, previous, dt, {cars.data(), count}, previousCars, &broken);
 }
 
 void constrainVehicle(Vehicle& v, const City& city, V3 previous, float dt) {
     // Spawn probes need the same footprint correction without recording damage.
-    solveContacts(city, v, previous, dt, {}, nullptr, false);
+    solveContacts(city, v, previous, dt, {}, nullptr, nullptr);
 }
 
 } // namespace night

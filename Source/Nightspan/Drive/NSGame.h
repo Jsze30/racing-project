@@ -4,7 +4,7 @@
 
 namespace night {
 enum class View : std::uint8_t { Chase, Cockpit, Nose };
-enum class Screen : std::uint8_t { Drive, Garage, Routes, Pause, Photo, Atlas, Time };
+enum class Screen : std::uint8_t { Drive, Garage, Routes, Pause, Photo, Atlas, Time, Handling };
 enum class Quality : std::uint8_t { Core, High };
 enum class Action : std::uint8_t {
     Garage, Routes, Pause, Photo, Reverse, Camera, Hud, QualitySwitch,
@@ -52,8 +52,10 @@ struct Weather {
 struct Game {
     std::shared_ptr<const City> city;
     Vehicle player{},previous{};
+    Spawn lastRoad{};
     Traffic traffic{};
     Controls filtered{};
+    Handling handling{};
     Navigation nav{};
     Destination mapPin{"Waypoint",{}};
     V2 mapCenter{}, pointer{-1,-1}; // World meters and normalized viewport coordinates.

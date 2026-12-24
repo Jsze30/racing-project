@@ -1,4 +1,5 @@
 #include "NSWorld.h"
+#include <cassert>
 #include <initializer_list>
 
 namespace night {
@@ -71,9 +72,35 @@ static std::vector<V3> fillets(std::initializer_list<V2> points, float radius, f
     return path;
 }
 
-// Share one horizontal stationing of the mountain road between pavement and earthworks.
-// The two turnout throats and the overlook divide the pass into four graph edges.
-static const auto& highbankPaths() {
+// Authored junctions and grade breaks lie on axis-aligned tangents.
+static auto tangentVertex(std::vector<V3>& path, V3 p) {
+    for (auto b=path.begin()+1; b!=path.end(); ++b) {
+        V3 u = b[-1]-p, v = *b-p;
+        if (len2(v)==0) return b;
+        if (dot(u,v)<0 && len2(cross(u,v))==0) return path.insert(b,p);
+    }
+    return path.end();
+}
+
+static double horizontalLength(const std::vector<V3>& path) {
+    double total = 0;
+    for (std::size_t i=1; i<path.size(); ++i) total += len(path[i].xy()-path[i-1].xy());
+    return total;
+}
+
+template<class Profile>
+static void liftPath(std::vector<V3>& path, Profile rise) {
+    double s = 0;
+    for (std::size_t i=1; i<path.size(); ++i) {
+        s += len(path[i].xy()-path[i-1].xy());
+        path[i].z += rise(float(s));
+    }
+}
+
+// Share the graded lines between pavement and earthworks. The two turnout
+// throats and the overlook divide Highbank into four edges before Signal Hill.
+static constexpr std::size_t HighbankParts = 4;
+static const auto& ridgePaths() {
     static const auto paths = [] {
         auto line = fillets({
             {-2900,-420}, {-2900,-2060}, {-2530,-2450}, {-1750,-2450}, {-1750,-2060},
@@ -81,12 +108,11 @@ static const auto& highbankPaths() {
             {-860,-1970}, {-550,-2360}, {0,-2180}, {1150,-2360}, {2360,-2220},
             {2900,-1780}, {2900,-420}
         },75);
-        double total = 0;
-        for (std::size_t i=1; i<line.size(); ++i) total += len(line[i]-line[i-1]);
+        double total = horizontalLength(line);
         auto elevation = [total](float s) {
             return 6 + 102*(smooth(0,5300,s)-smooth(5500,float(total),s));
         };
-        std::array<std::vector<V3>,4> parts;
+        std::array<std::vector<V3>,HighbankParts+1> parts;
         constexpr float cuts[] = {5336,5400,5464};
         std::size_t part = 0;
         parts.front().push_back(line.front());
@@ -94,7 +120,7 @@ static const auto& highbankPaths() {
         for (std::size_t i=1; i<line.size(); ++i) {
             V3 a = line[i-1], b = line[i];
             float distance = len(b-a);
-            if (part+1 < parts.size() && cuts[part] <= s+distance) {
+            if (part+1 < HighbankParts && cuts[part] <= s+distance) {
                 V3 cut{lerp(a.xy(),b.xy(),float((cuts[part]-s)/distance)),108};
                 parts[part].push_back(cut);
                 parts[++part].push_back(cut);
@@ -102,6 +128,12 @@ static const auto& highbankPaths() {
             s += distance;
             parts[part].emplace_back(b.xy(),elevation(float(s)));
         }
+        auto& hill = parts.back();
+        hill = fillets({{900,-1800},{900,-2000},{1220,-2070},{1900,-2020},
+                        {2270,-1900},{2640,-1610},{2740,-1280},{2740,-420}},140);
+        liftPath(hill,[](float station) {
+            return 36*(smooth(95,1350,station)-smooth(1425,2640,station));
+        });
         return parts;
     }();
     return paths;
@@ -111,7 +143,7 @@ static float passTerrain(V2 p, float ground) {
     constexpr float reach = 12+65;
     static const auto nearby = [] {
         std::unordered_map<int,std::vector<Span>> cells;
-        const auto& paths = highbankPaths();
+        const auto& paths = ridgePaths();
         for (int r=0; r<int(paths.size()); ++r) {
             const auto& line = paths[r];
             for (int i=0; i+1<int(line.size()); ++i) {
@@ -127,7 +159,7 @@ static float passTerrain(V2 p, float ground) {
     if (it == nearby.end()) return ground;
     float best = reach*reach, deck = ground;
     for (Span span : it->second) {
-        const auto& path = highbankPaths()[span.road];
+        const auto& path = ridgePaths()[span.road];
         V3 a = path[span.segment], b = path[span.segment+1];
         V2 d = b.xy()-a.xy();
         float t = sat(dot(p-a.xy(),d)/len2(d));
@@ -148,7 +180,7 @@ float terrainAt(V2 p) {
     if (waterAt(p)) return -10 - 8*sat((p.y-900)/300);
     if (p.y > -340) {
         if (std::abs(p.x) >= 1100 && std::abs(p.y) <= 9) return bayHeight(p.x);
-        return 6;
+        return 6 + districtRise(p);
     }
     float dx = (p.x+750)/1260, dy = (p.y+1550)/540;
     float ground = 6 + 78*sat(1-dx*dx-dy*dy);
@@ -344,6 +376,29 @@ static void innerHarbor(City& city) {
     shore({{786,-180},{786,180},{900,180}},71);
 }
 
+// Retain the main stretch under its original ID for long runs. Append
+// the shorter connector after the primary street network is complete.
+static void splitStreet(City& city, std::string_view name, V3 p) {
+    for (Road& road : city.roads) {
+        if (road.name!=name) continue;
+        auto cut = tangentVertex(road.path,p);
+        if (cut==road.path.end()) continue;
+        std::vector<V3> connector;
+        if (cut-road.path.begin() < road.path.end()-cut-1) {
+            connector.assign(road.path.begin(),cut+1);
+            road.path.erase(road.path.begin(),cut);
+            road.a = roadNode(city,p);
+        } else {
+            connector.assign(cut,road.path.end());
+            road.path.erase(cut+1,road.path.end());
+            road.b = roadNode(city,p);
+        }
+        addRoad(city,name,road.kind,road.deck,std::move(connector));
+        return;
+    }
+    assert(false && "Street junction must be on its host tangent");
+}
+
 // Old rail and service rights of way survive outside the later survey grid.
 // Each has its own curvature and independent connections back to the main streets.
 static void serviceRoads(City& city) {
@@ -366,6 +421,21 @@ static void serviceRoads(City& city) {
                             {1040,1680},{1170,1680},{1320,1700},{1500,1700}},75);
     bend("Ballast Loop",{{2100,1020},{2250,1020},{2395,1200},{2395,1440},
                           {2100,1760},{1890,1760},{1745,1700},{1500,1700}},115);
+
+    splitStreet(city,"Outer Quay Road",{-2900,390,6});
+    splitStreet(city,"Ballast Loop",{1980,1760,6});
+    splitStreet(city,rowName(0,-900),{430,-900,6});
+    splitStreet(city,"Kiln Coast Road",{2900,85,6});
+    splitStreet(city,"Winch Road",{-1790,1700,6});
+    splitStreet(city,feederName(1),{2740,-420,6});
+
+    bend("Capstan Road",{{-2900,390},{-2770,390},{-2570,180},{-2420,180}},90);
+    bend("Millrace Way",{{1800,1020},{1800,1130},{1980,1270},{1980,1760}},96);
+    bend("Switchyard Road",{{430,-900},{430,-990},{660,-1150},{900,-1150}},83);
+    bend("Anneal Street",{{2100,-180},{2270,-180},{2510,85},{2900,85}},105);
+    bend("Hawser Lane",{{-1950,1020},{-1950,1110},{-2040,1220},
+                        {-2040,1440},{-1790,1590},{-1790,1700}},82);
+    addRoad(city,"Signal Hill Road",Street::Ridge,Deck::Ground,ridgePaths().back());
 }
 
 static void ferryTerminal(City& city) {
@@ -398,9 +468,9 @@ static void breakwater(City& city) {
 }
 
 static void mountainPass(City& city) {
-    const auto& parts = highbankPaths();
+    const auto& parts = ridgePaths();
     constexpr std::string_view ids[] = {"P.W","P.PullIn","P.View","P.PullOut","P.E"};
-    for (std::size_t i=0; i<parts.size(); ++i) {
+    for (std::size_t i=0; i<HighbankParts; ++i) {
         Road& road = addRoad(city,"Highbank Pass",Street::Ridge,Deck::Ground,parts[i]);
         city.nodes[road.a].id = ids[i];
         city.nodes[road.b].id = ids[i+1];
@@ -451,21 +521,32 @@ static void highBridge(City& city) {
 
 static void bypass(City& city) {
     auto section = [&](std::initializer_list<V2> controls, std::string_view a, std::string_view b,
-                       Deck deck=Deck::Viaduct, std::string_view name="Sable Bypass") {
+                       Deck deck=Deck::Viaduct, std::string_view name="Sable Bypass") -> Road& {
         Road& road = addRoad(city,name,Street::Express,deck,fillets(controls,500,16));
         city.nodes[road.a].id = a;
         city.nodes[road.b].id = b;
+        return road;
+    };
+    auto rolling = [](Road& road) {
+        auto& path = road.path;
+        // Keep the full ramp overlap level, even between sampled vertices.
+        tangentVertex(path,path.front()+unit(path[1]-path.front())*160);
+        tangentVertex(path,path.back()+unit(path[path.size()-2]-path.back())*160);
+        float length = float(horizontalLength(path));
+        liftPath(path,[length](float s) {
+            return 24*smooth(160,length/2,s)*smooth(160,length/2,length-s);
+        });
     };
     section({{-1750,-1450},{250,-1450}},"B.NW","B.NE",Deck::Tunnel,"Northline Tunnel");
     section({{250,-1450},{2600,-1450},{2600,-770}},"B.NE","ERoff");
     section({{2600,-770},{2600,-70}},"ERoff","ELoff");
-    section({{2600,-70},{2600,1350},{1850,1350}},"ELoff","KLoff");
+    rolling(section({{2600,-70},{2600,1350},{1850,1350}},"ELoff","KLoff"));
     section({{1850,1350},{1150,1350}},"KLoff","B.LE");
     section({{1150,1350},{350,1350}},"B.LE","B.LW",Deck::LowBridge,"Low Span");
     section({{350,1350},{-350,1350}},"B.LW","B.HE");
     highBridge(city);
     section({{-1150,1350},{-1850,1350}},"B.HW","QRoff");
-    section({{-1850,1350},{-2600,1350},{-2600,-70}},"QRoff","WLoff");
+    rolling(section({{-1850,1350},{-2600,1350},{-2600,-70}},"QRoff","WLoff"));
     section({{-2600,-70},{-2600,-770}},"WLoff","WRoff");
     section({{-2600,-770},{-2600,-1450},{-1750,-1450}},"WRoff","B.NW");
 }

@@ -57,15 +57,15 @@ void sampleControls(Game& game, Controls raw) {
         const float rise = lerp(.11f, .185f, fast);
         const bool changing = input.steer * steer < 0;
         const float travel = changing ? .0625f : steer == 0 ? .067f : rise;
-        input.steer = approach(input.steer, steer, FixedDt / travel);
+        input.steer = approach(input.steer, steer, FixedDt * (.01f * game.handling.steering) / travel);
     }
     const float gas = sat(raw.throttle), brake = sat(raw.brake);
     if (raw.analog && !raw.directional) {
         input.throttle = gas;
         input.brake = brake;
     } else {
-        input.throttle = approach(input.throttle, gas, FixedDt / (gas > input.throttle ? .042f : .033f));
-        input.brake = approach(input.brake, brake, FixedDt / (brake > input.brake ? .016f : .042f));
+        input.throttle = approach(input.throttle, gas, FixedDt * (.01f * game.handling.acceleration) / (gas > input.throttle ? .042f : .033f));
+        input.brake = approach(input.brake, brake, FixedDt * (.01f * game.handling.braking) / (brake > input.brake ? .016f : .042f));
     }
     input.handbrake = raw.handbrake;
     input.analog = raw.analog;
@@ -154,7 +154,7 @@ void show(Game& game, Screen next, int focus = 0) {
     game.resetTime = 0;
     game.directionHold = 0;
     game.needResetRelease = game.needResetRelease || game.filtered.reset;
-    // The frozen lens still faces backward if Q was held when pausing.
+    // The frozen lens still faces backward if R was held when pausing.
     const bool rearView = game.filtered.lookBack;
     game.filtered = {};
     game.filtered.lookBack = rearView;
@@ -289,6 +289,7 @@ void Game::notify(std::string text) {
 
 void Game::setVehicle(Model model, Spawn spawn) {
     player = spawnVehicle(model, spawn);
+    lastRoad = spawn;
     accumulator = 0;
     traffic.clearAt(spawn.p, 7);
     filtered = {};
@@ -456,9 +457,29 @@ void Game::frame(float delta, Controls raw) {
         sampleControls(*this, raw);
         previous = player;
         lastLens = rig.lens;
-        integrateVehicle(player, filtered, *city, FixedDt, weather.wet);
+        integrateVehicle(player, filtered, *city, FixedDt, weather.wet, handling);
         if (validPose(player)) {
             traffic.tick(*city, player, seconds, FixedDt, trafficTarget(*city, player), previous.p);
+        }
+        if (validPose(player)) {
+            // Remember a lane, not the exact pose that sent us over the edge.
+            // Both the bay tunnel and the bridge have valid pavement over water.
+            const Hit here = city->sample(player.p, player.road);
+            const bool onRoad = here.valid() && here.distance <= here.halfWidth &&
+                                std::abs(here.groundZ - player.p.z) < 1.f;
+            if (onRoad && (here.road != lastRoad.road || len2(player.p - lastRoad.p) > 100.f)) {
+                const Road& road = city->roads[here.road];
+                const float margin = std::min(14.f, road.length() * .45f);
+                const bool forward = road.oneWay || dot(dir(player.yaw), here.tangent.xy()) >= 0;
+                lastRoad = laneSpawn(*city, here.road, clamp(here.s, margin, road.length()-margin), forward);
+            }
+            const bool lost = !onRoad && player.heave < -.38f && waterAt(player.p.xy());
+            if (lost || player.heave < -1.55f) {
+                const Spawn safe = waypoint(lastRoad.p.xy(), lastRoad.road);
+                setVehicle(player.model, safe.road >= 0 ? safe : city->garage);
+                notify("Back on " + city->roads[player.road].name);
+                return;
+            }
         }
         if (!validPose(player)) {
             ++emergencyResets;
@@ -469,6 +490,7 @@ void Game::frame(float delta, Controls raw) {
         const int destination = nav.destination;
         nav.update(*city, player, FixedDt);
         confirmArrival(*this, destination);
+        rig.cut = cut;
         rig.update(player, *city, filtered, screen, view, FixedDt);
         if (cut) lastLens = rig.lens;
     }
@@ -515,12 +537,30 @@ void Game::select(int index) {
     } else if (inMap() && index >= 0 && index <= int(destinations().size())) {
         selection = index;
         if (const Destination* stop = mapGoal(); stop && mapMoved) panMap(stop->p.xy());
-    } else if (screen == Screen::Pause && index >= 0 && index < 8) {
+    } else if ((screen == Screen::Pause && index >= 0 && index < 9) ||
+               (screen == Screen::Handling && index >= 0 && index < 5)) {
         selection = index;
     }
 }
 
 void Game::action(Action command,const Controls* pedals) {
+    if (screen == Screen::Handling) {
+        if (command == Action::Prev || command == Action::Next) {
+            select(std::clamp(selection + (command == Action::Next ? 1 : -1), 0, 4));
+        } else if (command == Action::Left || command == Action::Right) {
+            int* settings[] = {&handling.acceleration, &handling.braking, &handling.steering};
+            if (selection >= 0 && selection < 3) {
+                int& setting = *settings[selection];
+                const int step = command == Action::Right ? Handling::Step : -Handling::Step;
+                setting = std::clamp(setting + step, Handling::Min, Handling::Max);
+            }
+        } else if (command == Action::Confirm && selection == 3) {
+            handling = {};
+        } else if (command == Action::Back || command == Action::Pause || command == Action::Confirm) {
+            show(*this, Screen::Pause, 7);
+        }
+        return;
+    }
     if (command == Action::Repair && (screen == Screen::Drive || screen == Screen::Pause)) {
         const bool damaged = player.damage.revision != 0;
         player.damage = previous.damage = {};
@@ -681,7 +721,7 @@ void Game::action(Action command,const Controls* pedals) {
     }
     if (command == Action::Prev || command == Action::Next) {
         const int count = screen == Screen::Garage ? ModelCount :
-                          screen == Screen::Pause ? 8 : int(destinations().size()) + 1;
+                          screen == Screen::Pause ? 9 : int(destinations().size()) + 1;
         const int step = command == Action::Next ? 1 : -1;
         const int start = selection == Navigation::Custom && inMap() ? (step == 1 ? -1 : count) : selection;
         select(screen == Screen::Pause ? std::clamp(start + step, 0, count - 1)
@@ -698,7 +738,8 @@ void Game::action(Action command,const Controls* pedals) {
             case 4: action(Action::Hud); break;
             case 5: action(Action::Time); break;
             case 6: action(Action::Repair); break;
-            case 7: requestQuit = true; break;
+            case 7: show(*this, Screen::Handling); break;
+            case 8: requestQuit = true; break;
         }
     } else if (screen == Screen::Garage) {
         const Model model = Model(selection);

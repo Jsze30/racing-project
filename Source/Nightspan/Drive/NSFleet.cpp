@@ -417,6 +417,13 @@ std::size_t movingScene(Tile& out, Mesh& hardware, const City& city, const Vehic
     signalGeometry(out.mesh,city,player.p,time);
     cityMotion(out.mesh,city,player.p,time,detail);
     streetLife(out.mesh,city,player.p,time,detail);
+    for (const Breakage& hit : traffic.broken) {
+        const float d = len2(hit.source.base - eye.origin);
+        if (d > 160.f * 160.f) continue;
+        const int lod = detail || d > 55.f * 55.f;
+        if (hit.source.fixture == Fixture::Streetlamp) brokenLamp({out.mesh}, hit, lod);
+        if (hit.source.fixture == Fixture::Hydrant) brokenHydrant({out.mesh}, hit, lod);
+    }
     roadMist(out.mesh,city,player,time,detail,wet);
     return streetTraffic(out,city,traffic,player.p,time,detail,eye,horizontalFov,nearCars,wet);
 }

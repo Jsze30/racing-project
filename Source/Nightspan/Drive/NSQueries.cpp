@@ -191,7 +191,36 @@ static void indexSpan(City& city, Span span) {
             city.nearby[cellKey(x, y)].push_back(span);
 }
 
+float districtRise(V2 p) {
+    const float x = std::abs(p.x);
+    if (x <= 900 || x >= 2100 || p.y <= 180 || p.y >= 1020) return 0;
+
+    // Keep both approaches level for 24 m on either side of each grid line.
+    auto profile = [](float distance, float spacing, const auto& heights) {
+        const int i = int(distance / spacing);
+        const float t = smooth(24, spacing - 24, distance - i * spacing);
+        return lerp(heights[i], heights[i + 1], t);
+    };
+    if (p.x < 0) {
+        static constexpr float lanternX[] = {0, 2.2f, 5.6f, 3.2f, 0, 0, 0, 3.4f, 0};
+        static constexpr float lanternY[] = {0, .5f, 1, 1, .65f, .3f, 0};
+        return profile(x - 900, 150, lanternX) * profile(p.y - 180, 140, lanternY);
+    }
+    static constexpr float kilnX[] = {0, 8, 2, 9, 0};
+    static constexpr float kilnY[] = {0, 1, .8f, 0};
+    return profile(x - 900, 300, kilnX) * profile(p.y - 180, 280, kilnY);
+}
+
 void City::indexRoads() {
+    // Grade the authored ground paths before measuring any 3D stations.
+    for (Road& road : roads) {
+        if (road.deck != Deck::Ground || road.path.empty()) continue;
+        for (V3& point : road.path) {
+            if (point.z == 6) point.z += districtRise(point.xy());
+        }
+        if (road.a >= 0) nodes[road.a].p.z = road.path.front().z;
+        if (road.b >= 0) nodes[road.b].p.z = road.path.back().z;
+    }
     cells.clear();
     nearby.clear();
     centerlineMeters = 0;
@@ -347,11 +376,35 @@ Hit City::sample(V3 p, int preferred) const {
 
 // Roll over the real channel, curb or dropped crossing without moving the
 // whole chassis when only one tire has reached the sidewalk.
+float City::driveHeight(V3 p, const Hit& hit, V2* slope) const {
+    if (!hit.valid() || std::abs(p.z-hit.groundZ)>1.f) return landHeight(p.xy(),slope);
+    const Road& road=roads[hit.road];
+    const float edge=hit.distance-road.edgeRadius();
+    if (edge<=0 || (road.maintenanceWalk(hit.s) && edge<=Road::walkWidth)) {
+        if (slope) {
+            const V2 along=unit(hit.tangent.xy());
+            *slope=along*(hit.tangent.z/std::max(.01f,len(hit.tangent.xy())))
+                    -right(along)*std::tan(hit.bank);
+        }
+        return hit.groundZ;
+    }
+    const float ground=landHeight(p.xy(),slope);
+    // Follow the apron smoothly after crossing the back of a sidewalk.
+    // Never extend a bridge, tunnel or cliff across the space beneath it.
+    if (road.deck==Deck::Ground && road.kind!=Street::Ridge && std::abs(ground-hit.groundZ)<1.f)
+        return lerp(hit.groundZ,ground,smooth(0,1.85f,edge));
+    return ground;
+}
+
 float City::tireHeight(V3 p, const Hit& road, float radius) const {
     const float ground = road.groundZ;
-    if (!road.valid()) return ground;
+    if (!road.valid() || std::abs(p.z-ground)>1.f) return landHeight(p.xy());
     const Road& span = roads[road.road];
-    if (span.deck != Deck::Ground) return ground;
+    if (span.maintenanceWalk(road.s) && road.distance>span.halfWidth &&
+        road.distance<=span.halfWidth+Road::walkWidth) return road.p.z+Road::walkRise;
+    if (span.deck!=Deck::Ground || span.kind==Street::Ridge || span.oneWay)
+        return road.distance<=span.halfWidth ? ground : landHeight(p.xy());
+    if (road.distance>12.2f) return landHeight(p.xy());
     // The distance circle beyond a T arm and the untrimmed garage apron
     // can cover the opposite sidewalk. Let the curb decide support there.
     if (road.distance <= road.halfWidth && road.s > 0.f && road.s < span.length() && !apron(span))
@@ -363,10 +416,28 @@ float City::tireHeight(V3 p, const Hit& road, float radius) const {
             if (it == cells.end()) continue;
             for (const Curb& c : it->second.curbs) {
                 const V2 from = (p-c.a).xy(), to = (c.b-p).xy();
-                if (dot(from,to) < -16 || std::abs(c.a.z-ground) > 1.f) continue;
+                if (dot(from,to) < -25 || std::abs(c.a.z-ground) > 1.f) continue;
                 const V2 left=(c.backA-c.a).xy(), rightEdge=(c.backB-c.b).xy();
                 const float a = cross(left,from), b = cross(rightEdge,to);
-                if (a*b < 0 || std::abs(a+b) < .0001f) continue;
+                // Past the focus of an inside bend both side rays reverse.
+                // Reject that second wedge before extending the strip.
+                if (a>0 || b>0 || a+b>-.0001f) continue;
+                const V2 rear=(c.backB-c.backA).xy(), beyond=(p-c.backA).xy();
+                const float d=cross(rear,beyond);
+                if (d>0 && len2(c.runA)+len2(c.runB)>0) {
+                    const V2 spread=c.runB-c.runA;
+                    if (cross(rear+spread,beyond-c.runA)>0) continue;
+                    // Solve cross(rear+t*spread, beyond-t*runA) == 0.
+                    // The two ends can taper independently at a merge.
+                    const float k=cross(rear,c.runA)-cross(spread,beyond);
+                    const float root=std::sqrt(std::max(0.f,k*k+4*d*cross(spread,c.runA)));
+                    if (k+root<=0) continue;
+                    const float t=sat(2*d/(k+root));
+                    const V2 along=rear+spread*t;
+                    const float station=sat(dot(beyond-c.runA*t,along)/std::max(1.e-8f,len2(along)));
+                    const float top=lerp(c.backA.z,c.backB.z,station)+Curb::top;
+                    return lerp(top,landHeight(p.xy()),smooth(0,1,t));
+                }
                 // Invert the tapered strip. Its side vectors have different
                 // lengths on mixed-width junctions and turn through corners.
                 const float taper = cross(rightEdge-left,(c.b-c.a).xy());
@@ -387,7 +458,13 @@ float City::tireHeight(V3 p, const Hit& road, float radius) const {
             }
         }
     }
-    return ground;
+    // The apron has a narrow separator and a pad directly behind the
+    // curb. Only the merge beyond station 32 has a full-width shoulder.
+    if (apron(span) && road.s<32 && (road.distance>road.halfWidth ||
+        (road.s==0 && dot(p-road.p,road.tangent)<0))) return landHeight(p.xy());
+    // Keep unsplit junction paving. Beyond the last walk there is no
+    // continuation of the road crown.
+    return road.distance<=span.edgeRadius() ? ground : landHeight(p.xy());
 }
 
 Spawn laneSpawn(const City& city, int road, float s, bool forward) {

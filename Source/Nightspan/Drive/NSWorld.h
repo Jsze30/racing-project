@@ -22,7 +22,13 @@ struct Road {
     std::vector<V3> path;
     std::vector<float> arc;
     float length() const{return arc.empty()?0:arc.back();}
-    // Hard rail or outside edge of the paved walk, also the tire support boundary.
+    // Paved width including any walk, independent of physical barriers.
+    static constexpr float walkWidth=.94f, walkRise=.17f;
+    float cutSetback() const {return halfWidth+4.4f;}
+    bool maintenanceWalk(float s) const {
+        return deck==Deck::Tunnel || (deck==Deck::Cutting &&
+            (path.front().z>path.back().z ? s : length()-s)>=cutSetback());
+    }
     float edgeRadius() const {
         return halfWidth + (deck == Deck::Ground && kind != Street::Ridge ? 2.15f : 0.f);
     }
@@ -43,10 +49,18 @@ struct Junction {
     float phase=0;
     std::string id;
 };
+enum class Fixture : std::uint8_t { Solid, Streetlamp, Hydrant };
 struct Footprint {
     V3 base{}; // Footprint center at ground level.
     V2 size{}; // X depth and Y frontage in local space, meters.
     float yaw=0, height=0; // Local +X points out onto the street.
+    Fixture fixture=Fixture::Solid;
+};
+struct Breakage {
+    Footprint source;
+    V2 direction{}; // horizontal unit of motion
+    float speed=0, age=0; // impact m/s and elapsed seconds
+    bool matches(V3 base) const {return len2(source.base-base)<.0025f;}
 };
 struct Lot : Footprint {
     Zone zone=Zone::Crown;
@@ -66,6 +80,7 @@ struct Curb {
     V3 a,b,backA,backB;
     float heightA,heightB;
     static constexpr float channel=.35f, depth=.02f, nose=.21f, rise=.15f, top=rise-depth;
+    V2 runA{},runB{};
 };
 struct Cell {
     int x=0,y=0;
@@ -73,6 +88,7 @@ struct Cell {
     std::vector<int> junctions,lots;
     std::vector<Lot> towers; // Skyline sites outside the street frontage.
     std::vector<Curb> curbs;
+    std::vector<std::array<V3,3>> ground; // Driveable relief triangles. The flat quay needs no storage.
     std::vector<Footprint> fixtures; // Street hardware, independent of streamed visual detail.
 };
 constexpr float CellSize=128.f;
@@ -90,6 +106,7 @@ struct City {
     double centerlineMeters=0;
     bool apron(const Road& r) const { return garage.road>=0 && &roads[garage.road]==&r; }
     bool branch(const Road& r) const { return r.oneWay || apron(r); }
+    float landHeight(V2 point,V2* slope=nullptr) const;
     float mouth(int node) const;
     bool forkAlong(const Road& r,int node) const;
     bool onStripe(const Hit& hit) const;
@@ -124,6 +141,8 @@ struct City {
         }
     }
     Hit sample(V3 p,int preferred=-1) const;
+    // Chassis reference surface. Individual tires also follow the curbs and raised walks.
+    float driveHeight(V3 p,const Hit& road,V2* slope=nullptr) const;
     float tireHeight(V3 p,const Hit& road,float radius) const;
     void indexRoads();
     void indexLots();
@@ -132,6 +151,7 @@ struct City {
 // Pure map functions. The road author defines the coastline and base terrain.
 bool waterAt(V2 p);
 float terrainAt(V2 p);
+float districtRise(V2 p);
 Zone zoneAt(V2 p);
 void buildRoads(City& city);
 void buildLots(City& city);

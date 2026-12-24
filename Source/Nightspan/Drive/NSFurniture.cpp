@@ -10,6 +10,7 @@ constexpr Mat poleSteel = steel(0x95a4aa,.39f);
 constexpr V3 readAcross{0,1,0};
 // Reach below the recessed terrain even where a crown fades out near a crossing.
 constexpr float footing=-.38f;
+constexpr float walkSetback=.95f;
 
 bool incoming(const Road& r,int node) {
     return r.b==node || !r.oneWay;
@@ -304,10 +305,17 @@ bool pairedMasts(const Road& r) {
     return r.kind==Street::Express || r.kind==Street::Avenue;
 }
 
-void lampPost(Tile& out,Geo g,Zone zone,int detail,float foot,bool paired) {
-    if (g.fixture({.31f,.31f},7.8f)) return;
+constexpr Mat unlitLens=glass(0x53616a);
+
+void lampDiffuser(Geo g,Mat finish) {
+    g.box({0,-2.09f,8.026f},{.35f,.92f,.064f},finish);
+    g.box({0,-2.09f,7.999f},{.37f,.047f,.025f},signalBlack);
+}
+
+void lampPost(Geo g,Zone zone,int detail,float foot,Tile* power=nullptr,bool paired=false) {
+    if (power && g.fixture({.31f,.31f},7.8f,{},Fixture::Streetlamp)) return;
     const RGB tint=lampTint(zone);
-    const Mat light=lit(tint,7);
+    const Mat light=power ? lit(tint,7) : unlitLens;
     const V3 source{0,-2.09f,8};
     if (detail==2) {
         // A narrow, downward facing lens keeps the cadence across the bay.
@@ -338,10 +346,10 @@ void lampPost(Tile& out,Geo g,Zone zone,int detail,float foot,bool paired) {
         g.quad(rim[i],rim[next],cap[next],cap[i],finish);
     }
     g.quad(cap[0],cap[1],cap[2],cap[3],poleSteel);
-    g.box({0,-2.09f,8.026f},{.35f,.92f,.064f},light);
-    g.box({0,-2.09f,7.999f},{.37f,.047f,.025f},signalBlack);
-    out.lights.push_back({g.frame.point(source-Up*.04f),tint,21,paired ? 10500.f : 14000.f,
-                          g.frame.vector({0,-std::sin(radians(15)), -std::cos(radians(15))}),62,source.z-.04f});
+    if (!power) return;
+    lampDiffuser(g,light);
+    power->lights.push_back({g.frame.point(source-Up*.04f),tint,21,paired ? 10500.f : 14000.f,
+                             g.frame.vector({0,-std::sin(radians(15)), -std::cos(radians(15))}),62,source.z-.04f});
 }
 
 // The capital ink occupies 61 of the atlas cell's 96 rows.
@@ -442,7 +450,8 @@ std::string_view streetDestination(const City& city,const Road& from,const Road&
     const V2 p=city.nodes[node].p.xy();
     if (to.kind==Street::Ramp && from.kind!=Street::Ramp)
         return nextExit(city,to.b,-to.outwardAxis(to.b));
-    if (to.kind==Street::Ridge && from.kind!=Street::Ridge) return zoneName(Zone::Highbank);
+    if (to.kind==Street::Ridge && from.kind!=Street::Ridge)
+        return to.name=="Highbank Pass" ? zoneName(Zone::Highbank) : std::string_view(to.name);
     if (to.name=="Highbank Overlook") return "Overlook";
     if (to.name=="Bay Tunnel") return zoneName(d.x>0 ? Zone::Helix : Zone::Crown);
     if (to.name=="West Quay Garage") return "Garage";
@@ -498,7 +507,7 @@ void approachSign(Geo g,const City& city,const Road& r,int node,int detail) {
         const auto name=streetDestination(city,r,to,node);
         if (name.empty() || name==primary.second) continue;
         const bool priority=name=="High Bridge" || name=="Port Road" || name=="Seawall" ||
-                            name=="Ferry Terminal" || name==zoneName(Zone::Highbank);
+                            name=="Ferry Terminal" || name==zoneName(Zone::Highbank) || to.kind==Street::Ridge;
         const int rank=name=="Garage" || name=="Overlook" ? 6 : priority ? 5 :
                        to.kind==Street::Ramp ? 4 : to.name!=r.name ? 3 : 1;
         if (rank<=runnerUp) continue;
@@ -536,18 +545,18 @@ void approachSign(Geo g,const City& city,const Road& r,int node,int detail) {
 }
 
 void garageFascia(Geo g,const Road& garage,int detail) {
-    if (g.mesh.layout) return;
     // Seat an open canopy on the rear apron curbs, clear of the showroom orbit.
     constexpr Mat marine=steel(0x456677);
     for (float x:{-17.35f,-8.85f}) {
         for (float y:{-4.35f,4.35f}) {
-            g.box({x,y,2.82f},{.32f,.30f,5.3f},marine);
-            if (detail) continue;
+            solidBox(g,{x,y,2.82f},{.32f,.30f,5.3f},marine);
+            if (g.mesh.layout || detail) continue;
             g.box({x,y,.63f},{.36f,.34f,.88f},poleSteel);
             g.box({x,y,1.12f},{.34f,.32f,.10f},brassBand);
             g.beam({x,y,4.24f},{x,.74f*y,5.37f},.14f,.18f,marine);
         }
     }
+    if (g.mesh.layout) return;
     g.box({-13.1f,0,5.52f},{9.1f,9.2f,.46f},marine);
     g.box({-13.1f,0,6.43f},{9.4f,9.5f,.14f},poleSteel);
     g.box({-13.1f,0,6.04f},{9.f,9.1f,.64f},poleEnamel);
@@ -613,6 +622,9 @@ void ridgeMarker(Geo g) {
 bool signedApproach(const City& city,const Road& r,int node) {
     if (!incoming(r,node) || r.length()<55) return false;
     const Junction& j=city.nodes[node];
+    // Both ends of Signal Hill meet ordinary, unsignalized streets.
+    if (!r.oneWay && r.kind!=Street::Ridge)
+        for (int id:j.roads) if (city.roads[id].kind==Street::Ridge) return true;
     return j.signal || r.kind==Street::Express || r.name=="Ferry Street" ||
            (r.name=="Breakwater Avenue" && j.p.y==1000) ||
            j.id=="P.W" || j.id=="P.E" || j.id=="P.PullIn" ||
@@ -657,7 +669,7 @@ void verge(Tile& out,const City& city,const Road& r,float s,float side,
            int index,int detail) {
     const bool ridge=r.kind==Street::Ridge;
     const bool walk=r.deck==Deck::Ground && !ridge;
-    const float setback=walk ? .95f : .53f;
+    const float setback=walk ? walkSetback : .53f;
     V3 base=r.surface(s,side*r.halfWidth);
     const V2 forward=unit(r.tangent(s).xy())*side;
     base+=V3{right(forward)*setback,0};
@@ -674,7 +686,7 @@ void verge(Tile& out,const City& city,const Road& r,float s,float side,
         if (!detail) ridgeMarker(g);
         return;
     }
-    lampPost(out,g,zone,detail,r.deck==Deck::Ground ? footing : -.08f,pairedMasts(r));
+    lampPost(g,zone,detail,r.deck==Deck::Ground ? footing : -.08f,&out,pairedMasts(r));
     if (detail || !walk) return;
 
     // Leave the first view out of the ferry garage open to the bridge.
@@ -711,6 +723,73 @@ void spanFurniture(Tile& out,const City& city,Span span,int detail) {
 }
 
 } // namespace
+
+void brokenLamp(Geo g,const Breakage& hit,int detail) {
+    Geo site=g.local(hit.source.base,hit.source.yaw);
+    constexpr float cut=Curb::top+.055f,reach=8.10f-cut;
+    site.box({0,0,(cut+footing)*.5f},{.43f,.43f,cut-footing},poleSteel);
+    if (!detail) {
+        site.tube({0,0,cut},{0,0,cut+.022f},.123f,signalBlack,8);
+        for (float x:{-.16f,.16f}) for (float y:{-.16f,.16f})
+            site.box({x,y,cut+.016f},{.046f,.046f,.032f},brassBand);
+    }
+
+    // As the foot slides off the plate, roll the arm flat on its nearer side.
+    // Local -Y crosses the curb onto the lower road surface.
+    const float yaw=wrapAngle(heading(hit.direction)-hit.source.yaw);
+    const V2 travel=dir(yaw);
+    const float side=travel.x<0 ? -1.f : 1.f;
+    const float force=sat(hit.speed/32.f);
+    const float slide=lerp(.32f,.55f,force);
+    const V2 head=travel*(slide+reach)-right(travel)*(side*2.09f);
+    auto pavement=[](float y) {
+        return Curb::top*smooth(Curb::channel-walkSetback-.08f,Curb::channel-walkSetback,y);
+    };
+    constexpr float heel=Curb::top+.175f;
+    const float rest=Pi*.5f+std::asin((heel-pavement(head.y)-.22f)/reach);
+
+    // Linearized inverted pendulum, followed by a low restitution bounce at the head.
+    const float rate=std::sqrt(1.5f*Gravity/reach);
+    const float omega=lerp(.53f,2.1f,force);
+    const float contact=std::asinh(rest*rate/omega)/rate;
+    const float elapsed=hit.age-contact;
+    const float rebound=.11f*reach*std::sqrt(omega*omega+3*Gravity/reach);
+    const float t=clamp(elapsed,0,2*rebound/Gravity);
+    const float angle=elapsed<0 ? omega*std::sinh(rate*hit.age)/rate :
+                      rest-t*(rebound-.5f*Gravity*t)/reach;
+    const float turn=side<0 ? Pi : 0.f;
+    const float twist=turn+wrapAngle(-yaw-turn)*(1-smooth(.1f,.95f,hit.age/contact));
+    const float slip=1-sat(hit.age/.36f);
+    const V3 pivot{travel*(slide*(1-slip*slip)),lerp(cut,heel,std::sin(angle))};
+    Frame pole=pose(pivot,yaw,-angle).compose(pose({},twist));
+    pole.origin-=pole.z*cut;
+    Geo mast=site.local(pole);
+    lampPost(mast,zoneAt(hit.source.base.xy()),detail ? 1 : 0,cut);
+    if (detail) return;
+
+    Rng rng{mixBits(unsigned(std::lround(hit.source.base.x*31+hit.source.base.y*17+250000)))};
+    if (hit.age<.32f) {
+        for (int i=0;i<12;++i) {
+            const V3 v{travel*2.f+dir(rng.range(0,Tau))*rng.range(1,5),rng.range(1,4)};
+            const float life=rng.range(.11f,.32f);
+            if (hit.age>=life) continue;
+            const V3 tip=Up*(cut+.19f)+v*hit.age-Up*(.5f*Gravity*hit.age*hit.age);
+            site.beam(tip-(v-Up*(Gravity*hit.age))*.026f,tip,.016f,.016f,
+                      lit(i%3 ? 0xffac47 : 0xfff4bd,12*(1-hit.age/life)));
+        }
+    }
+    if (elapsed<0) return lampDiffuser(mast,unlitLens);
+    // Keep the fragments at first contact while the empty housing rebounds.
+    for (int i=0;i<14;++i) {
+        const float speed=rng.range(.6f,2.3f);
+        const float flight=std::min(elapsed,2*speed/Gravity);
+        const V2 axis=dir(rng.range(0,Tau));
+        const V2 p=head+axis*(flight*rng.range(.8f,3.7f));
+        const V3 center{p,pavement(p.y)+.009f+flight*(speed-.5f*Gravity*flight)};
+        const V3 a{axis*rng.range(.035f,.102f),0},b{right(axis)*rng.range(.02f,.052f),0};
+        site.tri(center-a,center+a,center+b,glass(i%2 ? 0xbadade : 0x70969e));
+    }
+}
 
 void streetFurniture(Tile& out,const City& city,const Cell& cell,int detail) {
     for (Span span:cell.spans) spanFurniture(out,city,span,detail);

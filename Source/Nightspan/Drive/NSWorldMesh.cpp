@@ -9,15 +9,25 @@ void indexFixtures(City& city) {
         Tile plan;
         cell.fixtures.clear();
         cell.curbs.clear();
+        cell.ground.clear();
         plan.mesh.layout = &cell;
+        terrainGeometry(plan, city, cell, 0);
         roadGeometry(plan, city, cell, 2);
+        structureGeometry(plan, city, cell, 0);
+        quayGeometry(plan, city, cell, 0);
+        skylineGeometry(plan, city, cell, 0);
+        for (int id : cell.lots) {
+            const Lot& lot = city.lots[id];
+            if (lot.landmark != Landmark::None) landmarkGeometry(plan, lot, 0);
+        }
         streetFurniture(plan, city, cell, 0);
         streetProps(plan, city, cell, 0);
     }
 }
 
-Tile buildTile(const City& city, const Cell& cell, int detail) {
+Tile buildTile(const City& city, const Cell& cell, int detail, std::span<const Breakage> broken) {
     Tile result;
+    result.mesh.broken = broken;
     terrainGeometry(result, city, cell, detail);
     roadGeometry(result, city, cell, detail);
     structureGeometry(result, city, cell, detail);
@@ -37,6 +47,7 @@ Tile buildTile(const City& city, const Cell& cell, int detail) {
         }
     }
     storyGeometry(result, city, cell, detail);
+    result.mesh.broken = {};
     return result;
 }
 

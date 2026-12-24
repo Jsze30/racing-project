@@ -20,6 +20,7 @@ constexpr Mat ice=lit(0x55edff,8);
 constexpr Mat heat=lit(0xffab50,7);
 constexpr Mat rose=lit(0xff2679,11);
 
+// Keep the same full extents and local orientation for both passes.
 // Sheet metal, warning vinyl and inset lenses only need one two-sided face.
 void sheet(Geo g,V3 center,V3 width,V3 height,Mat finish) {
     V3 a=width*.5f,b=height*.5f;
@@ -69,12 +70,13 @@ void columnTrim(Geo g) {
 
 void knee(Geo g,int detail) {
     float foot=pad-roofLift;
-    g.box({0,0,(5.76f+foot)*.5f},{.44f,.48f,5.76f-foot},iron);
+    solidBox(g,{0,0,(5.76f+foot)*.5f},{.44f,.48f,5.76f-foot},iron);
     if (detail==2) return;
+    solidBox(g,{0,0,foot+.415f},{.89f,.86f,.85f},cast);
+    solidBox(g,{0,0,foot+.885f},{.76f,.74f,.115f},oxide);
+    if (g.fixture({.21f,.21f},6.34f-foot,{0,.45f,foot})) return;
     g.beam({0,.04f,4.18f},{0,-1.06f,5.76f},.29f,.32f,iron);
     g.beam({0,.13f,3.9f},{0,2.7f,5.76f},.24f,.3f,iron);
-    g.box({0,0,foot+.415f},{.89f,.86f,.85f},cast);
-    g.box({0,0,foot+.885f},{.76f,.74f,.115f},oxide);
     g.box({0,-.25f,3.87f},{.16f,.06f,2.72f},gasket);
     g.box({0,-.29f,3.87f},{.072f,.038f,2.56f},ice);
     if (detail) return;
@@ -118,8 +120,9 @@ void arch(Geo g,int detail) {
 void inspectionRoof(Tile& out,Geo g,int detail) {
     for (float x:{-6.5f,6.5f}) {
         knee(g.local({x,7.18f,0}),detail);
-        arch(g.local({x,0,0}),detail);
+        if (!g.mesh.layout) arch(g.local({x,0,0}),detail);
     }
+    if (g.mesh.layout) return;
     g.box({0,7.18f,5.79f},{13.4f,.58f,.45f},iron);
     g.box({0,-4.6f,6.17f},{13.42f,.22f,.92f},enamel);
     g.box({0,-4.72f,5.89f},{13.32f,.06f,.084f},ice);
@@ -163,8 +166,13 @@ void inspectionRoof(Tile& out,Geo g,int detail) {
 // A wheel rack, an empty two-post lift and a tool chest. Keep the
 // opening hollow so the near post travels across the bench in the orbit.
 void pitEquipment(Geo g) {
-    g.box({0,4.58f,.51f},{5.8f,.75f,1.02f},enamel);
-    g.box({0,4.55f,1.04f},{5.91f,.88f,.095f},alloy);
+    solidBox(g,{0,4.58f,.51f},{5.8f,.75f,1.02f},enamel);
+    solidBox(g,{0,4.55f,1.04f},{5.91f,.88f,.095f},alloy);
+    for (float x:{-1.45f,1.45f}) {
+        solidBox(g,{x,2,1.53f},{.31f,.32f,3.05f},lacquer(0xd34a24));
+        solidBox(g,{x,2,.49f},{.46f,.49f,.32f},safety);
+    }
+    if (g.fixture({.84f,3.13f},1.71f,{-3.05f,2.1f,.1775f})) return;
     for (int i=-2;i<=2;++i) {
         float x=1.1f*i;
         g.box({x,4.19f,.53f},{1.016f,.044f,.88f},i==1 ? Mat{0xb7321d} : iron);
@@ -189,9 +197,7 @@ void pitEquipment(Geo g) {
     for (float s:{-1.f,1.f}) {
         float x=s*1.45f;
         g.box({x,2,.09f},{.66f,.82f,.18f},alloy);
-        g.box({x,2,1.53f},{.31f,.32f,3.05f},lacquer(0xd34a24));
         g.box({x,1.83f,1.7f},{.138f,.044f,2.64f},iron);
-        g.box({x,2,.49f},{.46f,.49f,.32f},safety);
         for (float y:{1.f,3.f})
             g.beam({x,2,.45f},{x*.42f,y,.45f},.15f,.135f,safety);
         cable(g,{x,2,2.91f},{s*2.81f,4.72f,3.4f},.57f,.034f,gasket);
@@ -211,25 +217,29 @@ void pitEquipment(Geo g) {
 }
 
 void inspectionBay(Tile& out,Geo g,int detail) {
-    g.box({0,2.35f,4.23f},{7.92f,5.96f,1.13f},enamel);
-    g.box({0,5.17f,1.83f},{7.8f,.32f,3.67f},iron);
-    sheet(g,{0,4.997f,1.86f},across*7.34f,Up*3.62f,lit(0xf38b40,1.75f));
+    solidBox(g,{0,5.17f,1.83f},{7.8f,.32f,3.67f},iron);
     for (float x:{-3.76f,3.76f})
-        g.box({x,2.51f,1.83f},{.31f,5.08f,3.68f},iron);
+        solidBox(g,{x,2.51f,1.83f},{.31f,5.08f,3.68f},iron);
+    if (detail<2) for (float x:{-3.64f,3.64f})
+        solidBox(g,{x,-.069f,1.81f},{.17f,.174f,3.6f},safety);
+    if (!detail) {
+        pitEquipment(g.local({0,0,.07f}));
+        for (float x:{-3.64f,3.64f})
+            solidBox(g,{x,-.49f,.51f},{.32f,.36f,1.02f},enamel);
+    }
+    if (g.mesh.layout) return;
+    g.box({0,2.35f,4.23f},{7.92f,5.96f,1.13f},enamel);
+    sheet(g,{0,4.997f,1.86f},across*7.34f,Up*3.62f,lit(0xf38b40,1.75f));
     g.box({0,-.68f,4.65f},{7.82f,.135f,.095f},rose);
     if (detail==2) return;
     g.text({.32f,-.659f,4.13f},-across,Up,"MOTOR CO-OP",.72f,lit(0xff6297,6),.48f);
     g.box({0,0,3.59f},{7.59f,.56f,.27f},alloy);
     g.box({0,-.15f,3.44f},{6.97f,.15f,.064f},heat);
     g.box({0,2.56f,.015f},{7.31f,5.2f,.11f},steel(0x837361,.32f));
-    for (float x:{-3.64f,3.64f}) {
-        g.box({x,-.069f,1.81f},{.17f,.174f,3.6f},safety);
+    for (float x:{-3.64f,3.64f})
         g.box({x,-.164f,2.42f},{.11f,.042f,1.74f},heat);
-    }
     if (detail) return;
-    pitEquipment(g.local({0,0,.07f}));
     for (float x:{-3.64f,3.64f}) {
-        g.box({x,-.49f,.51f},{.32f,.36f,1.02f},enamel);
         g.box({x,-.48f,.96f},{.34f,.39f,.13f},safety);
         hazard(g.local({x,-.68f,.56f}),.29f,.18f);
         for (int i=0;i<12;++i)
@@ -249,6 +259,11 @@ void inspectionBay(Tile& out,Geo g,int detail) {
 // A foot-ferry screw on its balancing stand. The swept blades turn out of
 // the plane of the hub, with a narrow polished edge along each casting.
 void propeller(Geo g) {
+    if (g.fixture({1.64f,.27f},1.64f,{0,0,-.82f})) {
+        g.fixture({1.3f,.73f},1.09f,{0,.32f,-1.09f});
+        g.fixture({.314f,.76f},.314f,{0,.07f,-.157f});
+        return;
+    }
     constexpr Mat bronze{0xb47139,.43f,.58f,.25f,Surface::Metal};
     constexpr Mat edge{0xf2c17d,.29f,.63f,.55f};
     for (float side:{-1.f,1.f}) {
@@ -278,16 +293,19 @@ void propeller(Geo g) {
 void ferryBay(Geo g,int detail) {
     // The old inspection shutter stops just above the stand. Light from
     // the frosted shop partition silhouettes the screw through the opening.
-    sheet(g,{0,2.38f,1.32f},across*5.15f,Up*1.8f,lit(0xd8864a,.62f));
-    sheet(g,{0,1.18f,.013f},across*5.16f,along*2.37f,steel(0x64584c));
+    if (!g.mesh.layout) {
+        sheet(g,{0,2.38f,1.32f},across*5.15f,Up*1.8f,lit(0xd8864a,.62f));
+        sheet(g,{0,1.18f,.013f},across*5.16f,along*2.37f,steel(0x64584c));
+    }
     if (detail) return;
+    propeller(g.local({-.42f,.92f,1.10f},radians(32)));
+    Geo chest=g.local({-2.19f,1.22f,.014f},Pi*.5f);
+    solidBox(chest,{0,0,.48f},{1.53f,.67f,.96f},Mat{0xba5031,.42f,.23f,.27f});
+    solidBox(chest,{0,0,.97f},{1.62f,.74f,.082f},alloy);
+    if (g.mesh.layout) return;
     for (int i=-2;i<=2;++i)
         sheet(g,{i*.94f,2.365f,1.32f},across*.061f,Up*1.81f,enamel);
     sheet(g,{0,2.35f,1.73f},across*5.15f,Up*.055f,enamel);
-    propeller(g.local({-.42f,.92f,1.10f},radians(32)));
-    Geo chest=g.local({-2.19f,1.22f,.014f},Pi*.5f);
-    chest.box({0,0,.48f},{1.53f,.67f,.96f},Mat{0xba5031,.42f,.23f,.27f});
-    chest.box({0,0,.97f},{1.62f,.74f,.082f},alloy);
     for (int i=0;i<4;++i)
         sheet(chest,{0,-.345f,.27f+i*.19f},across*1.34f,Up*.045f,alloy);
     // Hose reel on the return wall, above the drawers.
@@ -299,14 +317,17 @@ void ferryBay(Geo g,int detail) {
 }
 
 void shutter(Geo g,int detail,float lift) {
+    if (!detail) {
+        for (float x:{-2.65f,2.65f}) {
+            solidBox(g,{x,-.093f,1.94f},{.145f,.21f,3.88f},alloy);
+            solidBox(g,{x,-.13f,.51f},{.269f,.31f,1.04f},safety);
+        }
+    }
+    if (g.fixture({5.18f,.03f},3.76f-lift,{0,-.011f,lift})) return;
     sheet(g,{0,-.011f,(3.76f+lift)*.5f},across*5.18f,Up*(3.76f-lift),iron);
     g.box({0,-.28f,4.02f},{5.74f,.64f,.19f},enamel);
     g.box({0,-.47f,3.91f},{4.85f,.14f,.06f},heat);
     if (detail) return;
-    for (float x:{-2.65f,2.65f}) {
-        g.box({x,-.093f,1.94f},{.145f,.21f,3.88f},alloy);
-        g.box({x,-.13f,.51f},{.269f,.31f,1.04f},safety);
-    }
     g.box({0,-.085f,lift+.077f},{5.18f,.17f,.15f},gasket);
     for (int i=1;i<26;++i) {
         float z=.14f*i;
@@ -317,6 +338,7 @@ void shutter(Geo g,int detail,float lift) {
 
 void closedBay(Geo g,int detail,Mat pane) {
     shutter(g,detail,0);
+    if (g.mesh.layout) return;
     sheet(g,{0,-.025f,2.34f},across*4.88f,Up*.61f,pane);
     if (detail) return;
     sheet(g,{0,-.03f,.315f},across*5.15f,Up*.31f,iron);
@@ -336,30 +358,34 @@ void closedBay(Geo g,int detail,Mat pane) {
 
 void cooperative(Tile& out,Geo g,int detail) {
     inspectionBay(out,g.local({12.49f,14.76f,pad},radians(-52)),detail);
-    g.box({-5.27f,10.91f,4.79f},{22.74f,.25f,.19f},ice);
+    if (!g.mesh.layout) g.box({-5.27f,10.91f,4.79f},{22.74f,.25f,.19f},ice);
     if (detail==2) {
         g.box({-5.27f,16.2f,2.47f},{22.6f,10.4f,5.09f},enamel);
         return;
     }
     // Keep the 2.4 m recess entirely behind the original shutter line.
-    g.box({-5.27f,17.4f,2.47f},{22.6f,8,5.09f},enamel);
-    g.box({-12.58f,12.2f,2.47f},{7.98f,2.4f,5.09f},enamel);
-    g.box({1.31f,12.2f,2.47f},{9.44f,2.4f,5.09f},enamel);
-    g.box({-6,12.2f,3.61f},{5.18f,2.4f,2.81f},enamel);
-    g.box({-5.27f,16.06f,5.08f},{23.06f,11.27f,.2f},iron);
+    solidBox(g,{-5.27f,17.4f,2.47f},{22.6f,8,5.09f},enamel);
+    solidBox(g,{-12.58f,12.2f,2.47f},{7.98f,2.4f,5.09f},enamel);
+    solidBox(g,{1.31f,12.2f,2.47f},{9.44f,2.4f,5.09f},enamel);
+    solidBox(g,{-6,12.2f,3.61f},{5.18f,2.4f,2.81f},enamel);
     closedBay(g.local({-13,11,pad}),detail,lit(0x8cb6c5,.38f));
     closedBay(g.local({1,11,pad}),detail,lit(0xffb462,1.1f));
     Geo center=g.local({-6,11,pad});
     shutter(center,detail,2.24f);
     ferryBay(center,detail);
-    g.box({-6,10.7f,4.38f},{5.74f,.6f,.60f},enamel);
-    g.text({-6,10.38f,4.38f},-across,Up,"WEST QUAY",.52f,lit(0xb4f8ff,2.4f),.85f);
+    if (!g.mesh.layout) {
+        g.box({-5.27f,16.06f,5.08f},{23.06f,11.27f,.2f},iron);
+        g.box({-6,10.7f,4.38f},{5.74f,.6f,.60f},enamel);
+        g.text({-6,10.38f,4.38f},-across,Up,"WEST QUAY",.52f,lit(0xb4f8ff,2.4f),.85f);
+    }
     if (detail) return;
     for (float x:{-16.36f,-9.5f,-2.5f,4.57f}) {
+        if (g.fixture({.186f,.186f},5.09f-pad,{x,10.73f,pad})) continue;
         g.tube({x,10.73f,pad},{x,10.73f,5.09f},.093f,alloy,10,false);
         for (float z:{.38f,2.82f,4.11f})
             g.box({x,10.826f,z},{.27f,.386f,.066f},oxide);
     }
+    if (g.mesh.layout) return;
     for (int i=0;i<2;++i)
         cable(g,{-16.36f,10.71f,4.78f},{-9.5f,10.71f,4.78f},.41f+i*.14f,.046f,gasket);
 }
@@ -367,19 +393,20 @@ void cooperative(Tile& out,Geo g,int detail) {
 // The screen hangs from a pair of old slipway guide posts. A rear catwalk
 // and ladder give it a different silhouette on the return from Ferry Street.
 void portScreen(Tile& out,Geo g,int detail) {
-    g.box({0,0,7.62f},{.61f,5.66f,10.88f},enamel);
-    g.poster({-.319f,0,7.62f},along,1,5.24f,10.48f,5.4f);
+    solidBox(g,{0,0,7.62f},{.61f,5.66f,10.88f},enamel);
+    if (!g.mesh.layout) g.poster({-.319f,0,7.62f},along,1,5.24f,10.48f,5.4f);
     for (float s:{-1.f,1.f}) {
         float y=s*1.86f;
-        g.box({.52f,y,6.35f},{.48f,.38f,12.75f},iron);
+        solidBox(g,{.52f,y,6.35f},{.48f,.38f,12.75f},iron);
         if (detail==2) continue;
-        g.box({.46f,y,.36f},{1.48f,1.04f,.74f},cast);
+        solidBox(g,{.46f,y,.36f},{1.48f,1.04f,.74f},cast);
+        if (!detail) solidBox(g,{1.95f,y,.058f},{.67f,.75f,.168f},oxide);
+        if (g.fixture({.86f,.18f},1.7f,{1.61f,y,pad})) continue;
         g.box({.49f,y,.77f},{1.25f,.87f,.1f},oxide);
         g.box({-.32f,s*2.737f,7.62f},{.116f,.098f,10.83f},alloy);
         g.box({0,s*2.84f,7.62f},{.29f,.052f,10.62f},ice);
         if (detail) continue;
         g.beam({.53f,y,3.39f},{1.97f,y,pad},.18f,.23f,iron);
-        g.box({1.95f,y,.058f},{.67f,.75f,.168f},oxide);
         for (int i=0;i<12;++i) {
             float z=2.58f+.91f*i;
             g.tube({-.386f,s*2.732f,z},{-.367f,s*2.732f,z},.036f,gasket,6);
@@ -387,10 +414,12 @@ void portScreen(Tile& out,Geo g,int detail) {
         }
     }
     if (detail==2) return;
+    // Keep clearance under the hanging sign between its two plinths.
+    solidBox(g,{0,0,2.08f},{.95f,5.91f,.23f},iron);
+    solidBox(g,{-.54f,0,2.04f},{.16f,3.49f,.64f},enamel);
+    if (g.fixture({.612f,.134f},13.89f,{1.205f,2.75f,-.065f})) return;
     g.box({0,0,13.13f},{1.03f,5.95f,.149f},iron);
-    g.box({0,0,2.08f},{.95f,5.91f,.23f},iron);
     g.box({-.46f,0,1.97f},{.12f,5.51f,.089f},ice);
-    g.box({-.54f,0,2.04f},{.16f,3.49f,.64f},enamel);
     g.text({-.64f,0,2.04f},along,Up,"WEST QUAY",.537f,lit(0xe2fbff,3));
     for (int i=0;i<5;++i) {
         float y=i%2 ? -1.87f : 1.87f;
@@ -413,9 +442,10 @@ void portScreen(Tile& out,Geo g,int detail) {
 }
 
 void reader(Geo g,int detail) {
-    g.box({0,0,.13f},{.76f,.71f,.3f},cast);
-    g.box({0,0,.88f},{.51f,.49f,1.25f},safety);
-    g.box({0,0,1.43f},{.54f,.55f,.57f},enamel);
+    solidBox(g,{0,0,.13f},{.76f,.71f,.3f},cast);
+    solidBox(g,{0,0,.88f},{.51f,.49f,1.25f},safety);
+    solidBox(g,{0,0,1.43f},{.54f,.55f,.57f},enamel);
+    if (g.mesh.layout) return;
     g.box({0,0,1.74f},{.47f,.48f,.082f},ice);
     if (detail) return;
     g.box({0,0,1.81f},{.6f,.61f,.083f},iron);
@@ -435,8 +465,9 @@ void reader(Geo g,int detail) {
 }
 
 void crashRail(Geo g,float length,int bays,int detail) {
-    g.box({length*.5f,0,.29f},{length,.294f,.61f},cast);
-    g.box({length*.5f,0,.82f},{length,.142f,.106f},alloy);
+    solidBox(g,{length*.5f,0,.29f},{length,.294f,.61f},cast);
+    solidBox(g,{length*.5f,0,.82f},{length,.142f,.106f},alloy);
+    if (g.mesh.layout) return;
     for (int i=0;i<=bays;++i) {
         float x=.091f+(length-.182f)*i/bays;
         g.box({x,0,.665f},{.102f,.109f,.36f},iron);
@@ -458,9 +489,18 @@ void mergeRail(Geo g,const City& city) {
     const V3 back=out*.3f,top=Up*.86f,foot=Up*yard;
     V3 a=apron.surface(32,radius);
     a.z=city.garage.p.z;
-    g.quad(a+foot,a+top,a+back+top,a+back+foot,cast);
+    if (!g.mesh.layout) g.quad(a+foot,a+top,a+back+top,a+back+foot,cast);
     auto panel=[&](V3 b,bool chevron) {
         b.z=a.z;
+        if (g.mesh.layout) {
+            // The rear face offsets along the garage axis, even on the bend.
+            // Project its depth onto the panel normal to keep the traffic face flush.
+            V2 run=(b-a).xy();
+            float depth=std::abs(cross(unit(run),back.xy()));
+            g.local((a+b+back)*.5f+foot,heading(run)).fixture({len(run),depth},top.z-foot.z);
+            a=b;
+            return;
+        }
         g.quad(a+foot,b+foot,b+top,a+top,cast);
         g.quad(a+top,b+top,b+back+top,a+back+top,alloy);
         g.quad(a+back+top,b+back+top,b+back+foot,a+back+foot,cast);
@@ -481,30 +521,36 @@ void mergeRail(Geo g,const City& city) {
         ++bay;
         panel(edge,bay>=5 && bay<=14 && (bay-5)%3==0);
     }
-    // The last collision disk projects beyond the narrower Ferry footway.
-    // Round the parapet onto its rear edge and close the crescent between.
+    // Round the parapet onto the narrower Ferry footway. The crescent is paving.
     for (int id:city.nodes[apron.b].roads) {
         const Road& ferry=city.roads[id];
         if (ferry.a!=apron.b) continue;
         V3 center=apron.path.back(),walk=center+out*ferry.edgeRadius();
-        g.quad(a,walk,walk+Up*Curb::top,a+Up*Curb::top,cast);
+        if (!g.mesh.layout) g.quad(a,walk,walk+Up*Curb::top,a+Up*Curb::top,cast);
         float angle=std::acos(ferry.edgeRadius()/radius);
         for (int i=1;i<=6;++i) {
             V3 b=center+rotateZ(out,-angle*i/6)*radius;
-            g.tri(walk+Up*Curb::top,b+Up*Curb::top,a+Up*Curb::top,cast);
+            if (!g.mesh.layout) g.tri(walk+Up*Curb::top,b+Up*Curb::top,a+Up*Curb::top,cast);
             panel(b,false);
         }
         break;
     }
-    g.quad(a+foot,a+back+foot,a+back+top,a+top,cast);
+    if (!g.mesh.layout) g.quad(a+foot,a+back+foot,a+back+top,a+top,cast);
 }
 
 void servicePad(Geo g,V3 rim,V3 edge,int detail) {
     // Step down from the back of the road kerb. Carry the pad under the
     // workshop and around the turn before dropping to the lower freight yard.
     const V3 edges[]={{-18,4.56f,pad},rim,edge,{56,edge.y,pad},{56,23.94f,pad},{-18,23.94f,pad}};
-    g.quad(edges[0],rim,edge,{-18,edge.y,pad},cast,{20.88f,.66f});
-    g.quad({-18,edge.y,pad},edges[3],edges[4],edges[5],cast,{30.83f,7.41f},{0,.66f});
+    auto surface=[&](V3 a,V3 b,V3 c,V3 d,V2 repeat,V2 offset={}) {
+        if (Cell* cell=g.mesh.layout) {
+            cell->ground.push_back({g.frame.point(a),g.frame.point(b),g.frame.point(c)});
+            cell->ground.push_back({g.frame.point(a),g.frame.point(c),g.frame.point(d)});
+        } else g.quad(a,b,c,d,cast,repeat,offset);
+    };
+    surface(edges[0],rim,edge,{-18,edge.y,pad},{20.88f,.66f});
+    surface({-18,edge.y,pad},edges[3],edges[4],edges[5],{30.83f,7.41f},{0,.66f});
+    if (g.mesh.layout) return;
     for (int i=0;i<6;++i) {
         V3 a=edges[i],b=edges[(i+1)%6],drop=Up*(pad-yard+.025f);
         g.quad(a-drop,b-drop,b,a,cast,{len(b-a)/2.4f,.11f});
@@ -543,6 +589,17 @@ void launchApron(Geo g,const Road& apron,int detail) {
     reader(g.local({8.85f,6.85f,pad},-.75f),detail);
     reader(g.local({22.53f,6.85f,pad},-.52f),detail);
     if (detail) return;
+    for (float x:{8.85f,22.53f}) {
+        for (float s:{-1.f,1.f}) {
+            Geo bollard=g.local({x+.63f*s,7.26f,pad});
+            if (bollard.fixture({.21f,.21f},.981f,{0,0,.129f})) continue;
+            bollard.box({0,0,.07f},{.38f,.37f,.14f},iron);
+            bollard.tube({0,0,.129f},{0,0,1.11f},.105f,safety,8);
+            for (float z:{.65f,.92f})
+                bollard.tube({0,0,z},{0,0,z+.124f},.112f,gasket,8,false);
+        }
+    }
+    if (g.mesh.layout) return;
     for (int i=0;i<13;++i) {
         float x=2.6f+2.3f*i;
         float y=5.07f+.69f*(1-smooth(1,10,i));
@@ -557,23 +614,16 @@ void launchApron(Geo g,const Road& apron,int detail) {
         g.quad({x,5.32f,pad+.012f},{x+.25f,5.32f,pad+.012f},
                {x+.76f,6.08f,pad+.012f},{x+.51f,6.08f,pad+.012f},safety);
     }
-    for (float x:{8.85f,22.53f}) {
-        for (float s:{-1.f,1.f}) {
-            Geo bollard=g.local({x+.63f*s,7.26f,pad});
-            bollard.box({0,0,.07f},{.38f,.37f,.14f},iron);
-            bollard.tube({0,0,.129f},{0,0,1.11f},.105f,safety,8);
-            for (float z:{.65f,.92f})
-                bollard.tube({0,0,z},{0,0,z+.124f},.112f,gasket,8,false);
-        }
-    }
 }
 
 // Insulated containers stacked in the marshalling lanes. The freezer plant
 // and paired bars on the end doors read first along the eastbound tangent.
 void coldStore(Geo g,RGB color,int detail) {
     Mat paint{color,.47f,.29f,.16f,Surface::Metal};
-    g.box({0,0,1.28f},{11.98f,2.41f,2.58f},paint);
+    solidBox(g,{0,0,1.28f},{11.98f,2.41f,2.58f},paint);
     if (detail==2) return;
+    if (!detail) solidBox(g,{6.116f,0,1.36f},{.29f,1.99f,2.23f},alloy);
+    if (g.mesh.layout) return;
     sheet(g,{-6,0,1.29f},-along*2.25f,Up*2.39f,enamel);
     for (float s:{-1.f,1.f}) {
         sheet(g,{-6.016f,s*.56f,1.29f},-along*1.065f,Up*2.27f,paint);
@@ -597,18 +647,19 @@ void coldStore(Geo g,RGB color,int detail) {
     }
     sheet(g,{-6.028f,-.91f,1.73f},-along*.28f,Up*.28f,Mat{0xe5d8bf});
     sheet(g,{-6.03f,.88f,2},-along*.37f,Up*.16f,safety);
-    g.box({6.116f,0,1.36f},{.29f,1.99f,2.23f},alloy);
     for (int i=0;i<9;++i)
         sheet(g,{6.27f,0,1.42f+.096f*i},along*1.74f,Up*.051f,gasket);
 }
 
 void transferHoist(Geo g,int detail) {
     constexpr Mat gantry{0xc76b30,.5f,.27f,.19f,Surface::Metal};
+    for (float x:{-8.6f,8.6f})
+        solidBox(g,{x,0,.37f},{1.02f,8.67f,.79f},iron);
+    if (g.mesh.layout) return;
     g.box({0,0,9.57f},{21.75f,1.64f,1.13f},gantry);
     for (float x:{-8.6f,8.6f}) {
         for (float s:{-1.f,1.f})
             g.beam({x,0,9.35f},{x,s*3.52f,.31f},.56f,.69f,gantry);
-        g.box({x,0,.37f},{1.02f,8.67f,.79f},iron);
         g.box({x,0,10.25f},{.41f,.41f,.31f},lit(0xff3036,8));
         if (detail==2) continue;
         g.box({x,0,4.31f},{.37f,4.24f,.31f},iron);
@@ -659,8 +710,9 @@ void marshallingYard(Geo g,int detail) {
     coldStore(g.local({115,41,yard},Pi*.5f),0xab7043,detail);
     for (float x:{58.f,80.f,108.f}) {
         Geo fence=g.local({x,5.9f,yard});
-        fence.box({9.5f,0,.35f},{19,.49f,.74f},cast);
-        fence.box({9.5f,0,1.73f},{19,.08f,.081f},iron);
+        solidBox(fence,{9.5f,0,.35f},{19,.49f,.74f},cast);
+        solidBox(fence,{9.5f,0,1.73f},{19,.08f,.081f},iron);
+        if (g.mesh.layout) continue;
         for (int i=0;i<6;++i) {
             float at=.15f+i*3.74f;
             fence.box({at,0,1.23f},{.14f,.15f,1.11f},iron);
@@ -675,7 +727,8 @@ void marshallingYard(Geo g,int detail) {
     }
     for (float x:{58.f,90.f,122.f}) {
         Geo post=g.local({x,47,yard});
-        post.box({0,0,4.35f},{.22f,.25f,8.77f},iron);
+        solidBox(post,{0,0,4.35f},{.22f,.25f,8.77f},iron);
+        if (g.mesh.layout) continue;
         post.box({0,0,8.78f},{2.41f,.26f,.24f},alloy);
         for (float s:{-1.f,1.f}) {
             post.box({s*.85f,-.18f,8.77f},{.79f,.64f,.44f},enamel);
@@ -758,10 +811,13 @@ void pierStones(Geo g,float half,int detail,Rng rng) {
 }
 
 void plantedPier(Geo g,bool flowering,Rng rng,int detail) {
+    if (detail<2) solidBox(g,{0,0,.29f},{5.4f,2.47f,.58f},cast);
+    if (!detail) solidBox(g,{0,0,.604f},{5.56f,2.6f,.099f},iron);
     constexpr Mat bark{0x705039,.72f,0,.12f};
     RGB leaf=flowering ? mixColor(0xb3565e,0xe29384,rng.value()) :
                          mixColor(0x32786c,0x91ad65,rng.value());
     V3 fork{rng.range(-.3f,.3f),0,rng.range(1.65f,2.3f)};
+    if (g.fixture({.4f,.4f},fork.z-.51f,{0,0,.51f})) return;
     float height=rng.range(3.75f,4.96f),phase=rng.range(0,Tau);
     if (detail==2) {
         V3 center{.18f,-.33f,height-.36f};
@@ -769,7 +825,6 @@ void plantedPier(Geo g,bool flowering,Rng rng,int detail) {
         g.ellipsoid(center,{2.67f,2.45f,1.62f},{leaf,.57f,0,.12f},6,2);
         return;
     }
-    g.box({0,0,.29f},{5.4f,2.47f,.58f},cast);
     for (float side:{-1.f,1.f})
         sheet(g,{side*2.71f,0,.43f},along*1.95f,Up*.08f,opal);
     g.cone({0,0,.51f},fork,.2f,.115f,bark,detail ? 3 : 7,false);
@@ -792,7 +847,6 @@ void plantedPier(Geo g,bool flowering,Rng rng,int detail) {
                       tint(leaf,.82f+i*.056f),cluster,detail,flowering);
     }
     if (detail) return;
-    g.box({0,0,.604f},{5.56f,2.6f,.099f},iron);
     sheet(g,{0,0,.658f},across*5.26f,along*2.31f,{0x312823,.86f});
     sheet(g,{0,-1.241f,.43f},across*4.81f,Up*.061f,lit(0xffba71,1.45f));
     for (int i=0;i<42;++i) {
@@ -807,6 +861,15 @@ void plantedPier(Geo g,bool flowering,Rng rng,int detail) {
 // carry it down the same hollow stanchions that support the reading lights.
 void readingBench(Tile& out,Geo g,int detail) {
     constexpr Mat bronze{0x735742,.36f,.45f,.16f,Surface::Metal};
+    if (detail<2) {
+        solidBox(g,{0,0,.19f},{5.35f,.74f,.38f},enamel);
+        solidBox(g,{0,0,.443f},{5.9f,1.07f,.126f},cedar);
+        for (float x:{-3.38f,3.38f}) {
+            solidBox(g,{x,0,1.49f},{.25f,.27f,2.98f},iron);
+            if (!detail) solidBox(g,{x,0,.19f},{.56f,.58f,.38f},cast);
+        }
+    }
+    if (g.fixture({5.57f,.125f},.35f,{0,0,.593f})) return;
     for (float side:{-1.f,1.f}) {
         V3 run{0,2.18f*side,.49f},ridge{0,0,2.94f};
         V3 eave=ridge+run;
@@ -819,7 +882,6 @@ void readingBench(Tile& out,Geo g,int detail) {
             sheet(g,post,across*.25f,Up*3.06f,iron);
             continue;
         }
-        g.box({side*3.38f,0,1.49f},{.25f,.27f,2.98f},iron);
         sheet(g,ridge+run*.5f+Up*.188f,across*(9*side),run,iron);
         for (float x:{-4.5f,4.5f}) {
             V3 mid=ridge+run*.5f+across*x;
@@ -828,7 +890,6 @@ void readingBench(Tile& out,Geo g,int detail) {
         }
         if (detail) continue;
         float x=side*3.38f;
-        g.box({x,0,.19f},{.56f,.58f,.38f},cast);
         g.box({x,0,.4f},{.45f,.48f,.09f},brass);
         sheet(g,{x,-.142f,1.61f},across*.076f,Up*2.18f,opal);
         for (float y:{-1.7f,1.7f})
@@ -837,8 +898,6 @@ void readingBench(Tile& out,Geo g,int detail) {
             sheet(g,ridge+run*(i/7.f)-Up*.005f,across*8.99f,unit(run)*.044f,bronze);
     }
     if (detail==2) return;
-    g.box({0,0,.19f},{5.35f,.74f,.38f},enamel);
-    g.box({0,0,.443f},{5.9f,1.07f,.126f},cedar);
     sheet(g,{0,-.378f,.301f},across*5.12f,Up*.079f,opal);
     if (detail) return;
     g.box({0,0,2.91f},{8.94f,.33f,.18f},iron);
@@ -854,7 +913,9 @@ void readingBench(Tile& out,Geo g,int detail) {
 
 void floodGauge(Geo g,bool helix,int detail) {
     // The blue inlay records Lantern's 2068 high water above the pavement.
-    g.box({0,0,1.12f},{.48f,1.34f,2.36f},iron);
+    solidBox(g,{0,0,1.12f},{.48f,1.34f,2.36f},iron);
+    if (!detail) solidBox(g,{0,0,.106f},{.91f,1.68f,.212f},cast);
+    if (g.mesh.layout) return;
     for (float side:{-1.f,1.f}) {
         Geo face=g.local({},side>0 ? Pi : 0.f);
         sheet(face,{-.256f,0,1.84f},along*1.34f,Up*.102f,surveyBlue);
@@ -874,10 +935,7 @@ void floodGauge(Geo g,bool helix,int detail) {
         for (int i=0;i<15;++i)
             sheet(face,{-.259f,-.47f,.24f+i*.1f},along*(i%5 ? .115f : .243f),Up*.035f,brass);
     }
-    if (!detail) {
-        g.box({0,0,.106f},{.91f,1.68f,.212f},cast);
-        g.box({0,0,2.34f},{.58f,1.41f,.084f},brass);
-    }
+    if (!detail) g.box({0,0,2.34f},{.58f,1.41f,.084f},brass);
 }
 
 void tidemark(Tile& out,const City& city,const Cell& cell,int detail) {
@@ -907,7 +965,7 @@ void tidemark(Tile& out,const City& city,const Cell& cell,int detail) {
         float x=side*(half-4.6f);
         bool helix=zoneAt(p.xy())==Zone::Helix;
         bool flowering=rng.index(helix ? 5 : 2)==0;
-        if (detail<2) pierStones(g,half,detail,Rng{mixBits(rng.seed)});
+        if (!g.mesh.layout && detail<2) pierStones(g,half,detail,Rng{mixBits(rng.seed)});
         Geo tree=g.local({x,rng.range(-2.f,2.f),0});
         plantedPier(tree,flowering,Rng{rng.next()},detail);
         if (covered) {
@@ -920,7 +978,7 @@ void tidemark(Tile& out,const City& city,const Cell& cell,int detail) {
                 Geo companion=g.local({-x*.62f,rng.range(-2.f,2.f),0});
                 plantedPier(companion,false,Rng{rng.next()},detail);
             }
-            if (!detail) {
+            if (!g.mesh.layout && !detail) {
                 sheet(tree,{0,-1.03f,.67f},across*.49f,along*.16f,opal);
                 out.lights.push_back({tree.frame.point({0,-1.03f,.72f}),0xffc18a,5,810,
                                       tree.frame.vector(unit(V3{0,.32f,1})),52});

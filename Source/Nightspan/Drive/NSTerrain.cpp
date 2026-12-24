@@ -12,8 +12,37 @@ constexpr Mat Caisson{0x757977,.66f,0,0,Surface::Concrete};
 constexpr Mat bedrock(RGB color,float rough) { return {color,rough,0,0,Surface::Rock}; }
 constexpr float Grain=1/3.2f;
 
+// Preserve the diagonal of the visible surface, including on twisted banks.
+void groundQuad(Cell& cell,V3 a,V3 b,V3 c,V3 d) {
+    cell.ground.push_back({a,b,c});
+    cell.ground.push_back({a,c,d});
+}
+
+// A fixture has a level top and bottom. Break up sloping panels so their
+// common solid interval follows the rock without projecting above it.
+void retainingFace(Geo g,V3 a,V3 b,V3 c,V3 d,float thickness) {
+    float change=std::max(std::abs(b.z-a.z),std::abs(c.z-d.z));
+    int count=std::max(1,int(std::ceil(change/.5f)));
+    V2 axis=(b-a).xy();
+    float length=len(axis)/count;
+    if (length<.01f) return;
+    Geo wall=g.local({a.xy(),0},heading(axis));
+    for (int i=0;i<count;++i) {
+        float lo=float(i)/count,hi=float(i+1)/count;
+        float bottom=std::max(lerp(a.z,b.z,lo),lerp(a.z,b.z,hi));
+        float top=std::min(lerp(d.z,c.z,lo),lerp(d.z,c.z,hi));
+        if (top-bottom>.25f)
+            wall.fixture({length,thickness},top-bottom,{(i+.5f)*length,0,bottom});
+    }
+}
+
 void rectangle(Geo g,V2 a,V2 b,float z,Mat m) {
     if (a.x>=b.x || a.y>=b.y) return;
+    if (g.mesh.layout) {
+        groundQuad(*g.mesh.layout,g.frame.point({a,z}),g.frame.point({b.x,a.y,z}),
+                   g.frame.point({b,z}),g.frame.point({a.x,b.y,z}));
+        return;
+    }
     float scale=m.surface==Surface::Water ? 1/12.f : 1/6.f;
     g.quad({a,z},{b.x,a.y,z},{b,z},{a.x,b.y,z},m,(b-a)*scale,a*scale);
 }
@@ -207,8 +236,12 @@ void coast(Geo g,V2 lo,V2 hi,int detail) {
     seawall(g,a,b,detail);
 }
 
+// The two rows touching the bay crossing store the remaining shelf around
+// each open cut. Inside those cells a missing triangle is an actual opening.
+bool cutRow(int y) { return y==-1 || y==0; }
+
 bool openCut(Geo g,const City& city,const Cell& cell,V2 lo,V2 hi) {
-    if (lo.y>0 || hi.y<0) return false;
+    if (!cutRow(cell.y)) return false;
     auto bucket=city.nearby.find(cellKey(cell.x,cell.y));
     if (bucket==city.nearby.end()) return false;
     for (Span span : bucket->second) {
@@ -499,6 +532,12 @@ std::array<V3,3> bankProfile(const Road& road,float s,float side) {
 void bankFace(Geo g,const Road& road,float start,float step,float side,
               const std::array<V3,3>& a,const std::array<V3,3>& b) {
     if (a[1].z<a[0].z+.35f && b[1].z<b[0].z+.35f) return;
+    if (g.mesh.layout) {
+        const auto& l=side<0 ? b : a;
+        const auto& r=side<0 ? a : b;
+        for (int i : {0,1}) groundQuad(*g.mesh.layout,l[i],r[i],r[i+1],l[i+1]);
+        return;
+    }
     // Meet adjacent cuts at the same grain, slope and moisture, even when
     // the section on the other side of a cell boundary changes detail.
     auto strip=[&](const std::array<V3,3>& row,float station,float u) {
@@ -549,6 +588,11 @@ void rockCourse(Geo g,const Road& road,float start,float end,float rise,int deta
     };
     if (!detail) {
         auto a=profile(start),b=profile(end);
+        if (g.mesh.layout) {
+            V3 u=(a[1]+a[2])*.5f,v=(b[1]+b[2])*.5f;
+            retainingFace(g,{u.xy(),a[0].z},{v.xy(),b[0].z},v,u,len((a[2]-a[1]).xy()));
+            return;
+        }
         g.quad(b[0],a[0],a[1],b[1],{0x797971,.45f,0,0,Surface::Concrete},{5,.55f});
         g.quad(b[1],a[1],a[2],b[2],{0x959488,.31f,0,0,Surface::Concrete},{5,.19f});
         g.quad(b[2],a[2],a[3],b[3],Granite);
@@ -618,10 +662,11 @@ int retainingWalls(Geo g,const City& city,const Cell& cell,int detail,int budget
                 rockCourse(g,road,i*step,(i+1)*step,rise,detail,rng);
                 budget+=detail ? 12 : 24;
             }
-            if (!detail && side>0 && rise>-.35f)
+            if (!g.mesh.layout && !detail && side>0 && rise>-.35f)
                 spillway(g,road,i*step,(i+1)*step);
         }
     });
+    if (g.mesh.layout) return 0;
     passSections(city,cell,[&](const Road& road,int i,float step,unsigned seed) {
         float mid=(i+.5f)*step;
         V3 p=road.at(mid);
@@ -689,6 +734,10 @@ const Road* northBore(const City& city,const Cell& cell) {
 // opening for the lining. A continuous height field here would seal the bore.
 void portalFace(Geo g,V3 lowA,V3 lowB,V3 highA,V3 highB,V3 end,float width,bool west) {
     auto piece=[&](V3 a,V3 b,V3 c,V3 d) {
+        if (g.mesh.layout) {
+            retainingFace(g,a,b,c,d,.12f);
+            return;
+        }
         if (west) {
             std::swap(a,b);
             std::swap(c,d);
@@ -729,6 +778,44 @@ Mat hillside(V3 p,V3 normal) {
     return bedrock(color,lerp(soil.rough,.4f+.32f*seep-.12f*rock,rise));
 }
 
+constexpr float PavingStep=8.f;
+constexpr int PavingSteps=int(CellSize/PavingStep);
+
+bool gradedDistrict(const Cell& cell) {
+    const V2 center=cellCenter(cell.x,cell.y);
+    return std::abs(center.x)>=896 && std::abs(center.x)<2176 && center.y>=128 && center.y<1024;
+}
+
+void districtPaving(Geo g,V2 lo) {
+    // Include one sample beyond each edge for matching normals across tiles.
+    constexpr int N=PavingSteps;
+    V3 grid[N+3][N+3];
+    for (int j=0;j<=N+2;++j) {
+        for (int i=0;i<=N+2;++i) {
+            V2 p=lo+V2{(i-1)*PavingStep,(j-1)*PavingStep};
+            grid[j][i]={p,Shelf+districtRise(p)};
+        }
+    }
+    if (Cell* layout=g.mesh.layout) {
+        // Row-major pairs let landHeight go straight to the wheel's square.
+        layout->ground.reserve(2*N*N);
+        for (int j=1;j<=N;++j)
+            for (int i=1;i<=N;++i)
+                groundQuad(*layout,grid[j][i],grid[j][i+1],grid[j+1][i+1],grid[j+1][i]);
+        return;
+    }
+    for (int j=1;j<=N+1;++j) {
+        for (int i=1;i<=N+1;++i) {
+            const V3 p=grid[j][i];
+            const V3 dx=grid[j][i+1]-grid[j][i-1],dy=grid[j+1][i]-grid[j-1][i];
+            const auto c=g.vertex(p,cross(dx,dy),p.xy()*(1/6.f),Paving);
+            if (j==1 || i==1) continue;
+            g.face(c-N-2,c-N-1,c);
+            g.face(c-N-2,c,c-1);
+        }
+    }
+}
+
 void upland(Geo g,const City& city,const Cell& cell,V2 lo,V2 hi,int detail,int spare) {
     constexpr int N=16;
     constexpr float Step=CellSize/N;
@@ -762,6 +849,8 @@ void upland(Geo g,const City& city,const Cell& cell,V2 lo,V2 hi,int detail,int s
         }
     }
     const int stride=flat && seam<0 ? 4 : 1;
+    if (flat && g.mesh.layout) return;
+    if (g.mesh.layout) g.mesh.layout->ground.reserve(g.mesh.layout->ground.size()+2*N*N);
     if (flat && woodland(lo)==0 && woodland({hi.x,lo.y})==0) {
         rectangle(g,lo,hi,Shelf,Paving);
         return;
@@ -799,6 +888,11 @@ void upland(Geo g,const City& city,const Cell& cell,V2 lo,V2 hi,int detail,int s
                 else portalFace(g,b,p,a,d,end,bore->halfWidth+1,false);
                 continue;
             }
+            if (g.mesh.layout) {
+                if (a.z!=Shelf || b.z!=Shelf || p.z!=Shelf || d.z!=Shelf)
+                    groundQuad(*g.mesh.layout,a,b,p,d);
+                continue;
+            }
             for (bool lower : {false,true}) {
                 bool rock=a.z>Shelf || p.z>Shelf || (lower ? d.z : b.z)>Shelf;
                 auto tl=corner(j-stride,i-stride,rock),br=corner(j,i,rock);
@@ -807,6 +901,7 @@ void upland(Geo g,const City& city,const Cell& cell,V2 lo,V2 hi,int detail,int s
             }
         }
     }
+    if (g.mesh.layout) return;
     Rng seed{mixBits(cellKey(cell.x,cell.y)^0x97b31u)};
     for (int j=1;j<=N;++j) {
         for (int i=1;i<=last;++i) {
@@ -896,15 +991,21 @@ void berths(Geo g,V2 lo,V2 hi,int detail) {
 
 void garageBase(Geo g,int detail) {
     // Continue the launch apron under the camera, behind the first road row.
-    g.box({-9,0,-.18f},{18,9,.34f},Caisson);
+    auto slab=[&](V3 center,V3 size,Mat material) {
+        if (g.mesh.layout) {
+            V2 half=size.xy()*.5f;
+            rectangle(g,center.xy()-half,center.xy()+half,center.z+size.z*.5f,material);
+        } else g.box(center,size,material);
+    };
+    slab({-9,0,-.18f},{18,9,.34f},Caisson);
     for (float side : {-1.f,1.f}) {
-        g.box({-8,side*4.35f,.085f},{20,.36f,.2f},steel(0x454d52));
-        if (detail==2) continue;
+        slab({-8,side*4.35f,.085f},{20,.36f,.2f},steel(0x454d52));
+        if (detail==2 || g.mesh.layout) continue;
         g.box({-9,side*3.63f,-.005f},{17.85f,.12f,.012f},{0xd5c388});
         for (int i=0;i<6;++i)
             g.box({-1.5f-i*3,side*4.35f,.189f},{1.6f,.34f,.012f},{0xeeb455});
     }
-    if (!detail) {
+    if (!detail && !g.mesh.layout) {
         g.box({-.52f,0,-.006f},{.38f,8.25f,.012f},steel(0x30383d));
         for (int i=-22;i<=22;++i)
             g.box({-.52f,i*.18f,.003f},{.34f,.045f,.01f},steel(0x788086));
@@ -947,6 +1048,60 @@ void headlands(Geo g,V2 lo,V2 hi) {
 
 } // namespace
 
+float City::landHeight(V2 point,V2* slope) const {
+    if (slope) *slope={};
+    constexpr float absent=-10.f;
+    if (waterAt(point)) return absent;
+    const int x=cellCoord(point.x),y=cellCoord(point.y);
+    const auto owner=cells.find(cellKey(x,y));
+    if (owner==cells.end()) return absent;
+    float height=cutRow(y) && !owner->second.ground.empty() ? absent : Shelf;
+    auto sample=[&](const Cell& cell) {
+        std::span ground{cell.ground};
+        if (gradedDistrict(cell) && ground.size()==2*PavingSteps*PavingSteps) {
+            if (cell.x!=x || cell.y!=y) return;
+            const int i=int((point.x-x*CellSize)/PavingStep);
+            const int j=int((point.y-y*CellSize)/PavingStep);
+            ground=ground.subspan(2*(j*PavingSteps+i),2);
+        }
+        for (const auto& [a,b,c] : ground) {
+            if (point.y<std::min({a.y,b.y,c.y}) || point.y>std::max({a.y,b.y,c.y}) ||
+                point.x<std::min({a.x,b.x,c.x}) || point.x>std::max({a.x,b.x,c.x})) continue;
+            V3 ab=b-a,ac=c-a;
+            V3 n=cross(ab,ac);
+            if (std::abs(n.z)<1.e-6f) continue;
+            V2 delta=point-a.xy();
+            float u=cross(delta,ac.xy())/n.z,v=cross(ab.xy(),delta)/n.z;
+            if (u<-.00001f || v<-.00001f || u+v>1.00001f) continue;
+            // Take the exposed surface where a rock bank or slab overlaps
+            // the base. Never average across a portal or probe its far side.
+            float z=a.z+u*ab.z+v*ac.z;
+            if (z<=height) continue;
+            height=z;
+            if (slope) {
+                // Limit the attitude on near-vertical rock, never its height.
+                V2 grade=-n.xy()/n.z;
+                *slope=len2(grade)>1 ? unit(grade) : grade;
+            }
+        }
+    };
+    sample(owner->second);
+
+    // A pass section belongs to its middle span, up to 4 m from the
+    // section midpoint. Its far toe reaches 17 m beyond the 7 m half span.
+    // The garage pad is longer and belongs to the launch apron cell.
+    const bool nearGarage=len2(point-garage.p.xy())<CellSize*CellSize;
+    if (!nearGarage && point.y>=-340) return height;
+    const float reach=nearGarage ? CellSize*.5f : 30.f;
+    for (int j=cellCoord(point.y-reach);j<=cellCoord(point.y+reach);++j)
+        for (int i=cellCoord(point.x-reach);i<=cellCoord(point.x+reach);++i) {
+            if (i==x && j==y) continue;
+            auto other=cells.find(cellKey(i,j));
+            if (other!=cells.end()) sample(other->second);
+        }
+    return height;
+}
+
 void terrainGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
     Geo g{out.mesh};
     V2 lo{cell.x*CellSize,std::max(-2700.f,cell.y*CellSize)};
@@ -958,7 +1113,9 @@ void terrainGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
         if (lo.x==-3200 || hi.x==3200) budget-=8;
         int spare=retainingWalls(g,city,cell,detail,budget);
         upland(g,city,cell,lo,hi,detail,spare);
-    } else if (!openCut(g,city,cell,lo,hi)) {
+    } else if (gradedDistrict(cell)) {
+        districtPaving(g,lo);
+    } else if (!openCut(g,city,cell,lo,hi) && !g.mesh.layout) {
         coast(g,lo,hi,detail);
         berths(g,lo,hi,detail);
         if (detail<2) {
@@ -972,7 +1129,7 @@ void terrainGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
     }
     if (cell.x==cellCoord(city.garage.p.x) && cell.y==cellCoord(city.garage.p.y))
         garageBase(g.local(city.garage.p,city.garage.yaw),detail);
-    headlands(g,lo,hi);
+    if (!g.mesh.layout) headlands(g,lo,hi);
 }
 
 } // namespace night

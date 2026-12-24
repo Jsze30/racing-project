@@ -29,6 +29,10 @@ std::size_t residentBytes(const Mesh& mesh) {
          + mesh.indices.size() * sizeof(std::uint32_t) * 3 + 8192;
 }
 
+std::size_t cachedBytes(const Mesh& mesh) {
+    return mesh.vertices.capacity() * sizeof(Vertex) + mesh.indices.capacity() * sizeof(std::uint32_t);
+}
+
 struct SceneCell;
 
 // Batch distant scenery into 512 m blocks, or 256 m in dense areas.
@@ -47,13 +51,19 @@ struct SceneCell {
     bool warm = false;
     // Replace estimates with the measured cost of each deterministic mesh as it arrives.
     std::array<std::size_t,3> bytes{20 * MiB, 2 * MiB, 0};
+    std::size_t shownBytes = 0;
     UProceduralMeshComponent* component = nullptr;
     std::vector<Lamp> lights{};
+    std::vector<Breakage> broken{};
+    std::size_t publishedHits = 0;
+
+    bool needsRefresh() const { return publishedHits != broken.size(); }
 };
 
 struct TileJob {
     SceneCell* target;
     int detail;
+    std::size_t hits;
     TFuture<Tile> result;
 };
 
@@ -220,6 +230,7 @@ class StreamedScene final : public Scene {
     std::vector<SceneCell*> retiring;
     std::vector<UProceduralMeshComponent*> idle;
     std::vector<TileJob> jobs;
+    std::size_t processedHits = 0;
     std::size_t resident = 0;
     Quality quality;
     int current = -1;
@@ -271,23 +282,61 @@ class StreamedScene final : public Scene {
         }
     }
 
+    void discardSilhouette(const SceneCell& entry) {
+        if (silhouettes.empty()) return;
+        auto& cached = silhouettes[&entry - cells.data()];
+        if (!cached) return;
+        const auto bytes = cachedBytes(*cached);
+        silhouetteBytes -= bytes;
+        skylineReserve -= bytes;
+        cached.reset();
+    }
+
+    std::size_t recordHits(std::span<const Breakage> hits) {
+        std::size_t uploads = 0;
+        // Spans own their fixtures even when the verge crosses a cell boundary.
+        // Only new impacts need a lookup. Age changes affect the moving scene alone.
+        while (processedHits < hits.size()) {
+            const Breakage& hit = hits[processedHits++];
+            const int x = cellCoord(hit.source.base.x), y = cellCoord(hit.source.base.y);
+            for (SceneCell& entry : cells) {
+                const Cell& cell = *entry.source;
+                if (std::abs(cell.x - x) > 1 || std::abs(cell.y - y) > 1) continue;
+                if (std::none_of(cell.fixtures.begin(),cell.fixtures.end(),[&](const Footprint& f) {
+                    return f.fixture == hit.source.fixture && hit.matches(f.base);
+                })) continue;
+                entry.broken.push_back(hit);
+                // Only streetlamps have a distant silhouette. Invalidate its
+                // cache now, but leave a covered block alone until retirement.
+                if (hit.source.fixture == Fixture::Streetlamp) {
+                    discardSilhouette(entry);
+                    if (entry.shown == Distant && !entry.backdrop->dirty) {
+                        entry.backdrop->dirty = true;
+                        uploads += entry.backdrop->sourceBytes;
+                    }
+                }
+                break;
+            }
+        }
+        return uploads;
+    }
+
     void collectSkyline(const Backdrop& block) {
         horizon.vertices.clear();
         horizon.indices.clear();
         for (const SceneCell* entry : block.members) {
             if (entry->shown != Distant) continue;
             if (quality == Quality::Core) {
-                horizon.append(buildTile(*city,*entry->source,Distant).mesh);
+                horizon.append(buildTile(*city,*entry->source,Distant,entry->broken).mesh);
                 continue;
             }
             // Reuse startup work, including empty tiles. After a preset change
             // only populate cells needed by a dirty block.
             auto& cached = silhouettes[entry - cells.data()];
             if (!cached) {
-                const Tile tile = buildTile(*city,*entry->source,Distant);
+                const Tile tile = buildTile(*city,*entry->source,Distant,entry->broken);
                 const Mesh& mesh = cached.emplace(tile.mesh);
-                const auto bytes = mesh.vertices.capacity() * sizeof(Vertex)
-                                 + mesh.indices.capacity() * sizeof(std::uint32_t);
+                const auto bytes = cachedBytes(mesh);
                 silhouetteBytes += bytes;
                 skylineReserve += bytes;
             }
@@ -420,27 +469,33 @@ class StreamedScene final : public Scene {
         }
         entry.lights = tile.lights;
         if (entry.shown == Distant) entry.backdrop->dirty = true;
-        resident -= entry.bytes[entry.shown];
+        if (entry.needsRefresh()) {
+            rear.invalidate();
+            reflection.invalidate();
+            entry.publishedHits = entry.broken.size();
+        }
+        resident -= entry.shownBytes;
         entry.shown = entry.wanted;
-        resident += entry.bytes[entry.shown];
+        entry.shownBytes = entry.bytes[entry.shown];
+        resident += entry.shownBytes;
     }
 
-    void stream(const Vehicle& car, const Lens& lens) {
+    void stream(const Vehicle& car, const Lens& lens, std::span<const Breakage> hits) {
         const bool high = quality == Quality::High;
         const double deadline = FPlatformTime::Seconds() + (high ? .00075 : .001);
         const std::size_t byteLimit = (high ? 4 : 2) * MiB;
         const std::size_t memoryLimit = (high ? 1536 : 600) * MiB;
         const std::size_t maxJobs = high ? 4 : 2;
-        std::size_t used = 0;
+        std::size_t used = recordHits(hits);
         auto fits = [&](const SceneCell& entry) {
-            const auto incoming = entry.bytes[entry.wanted], outgoing = entry.bytes[entry.shown];
+            const auto incoming = entry.bytes[entry.wanted], outgoing = entry.shownBytes;
             return incoming < outgoing || skylineReserve + resident - outgoing + incoming <= memoryLimit;
         };
         // While loading, allow only destination work and replacements that
         // free room for it. Keep outstanding workers charged until they finish.
         auto needed = [&](const SceneCell& entry) {
-            return entry.wanted != Distant && entry.wanted != entry.shown &&
-                (warmed || entry.warm || entry.bytes[entry.wanted] < entry.bytes[entry.shown]);
+            return entry.wanted != Distant && (entry.wanted != entry.shown || entry.needsRefresh()) &&
+                (warmed || entry.warm || entry.bytes[entry.wanted] < entry.shownBytes);
         };
 
         bool replan = false;
@@ -450,12 +505,14 @@ class StreamedScene final : public Scene {
                 continue;
             }
             SceneCell& entry = *it->target;
+            if (it->hits != entry.broken.size()) {
+                it = jobs.erase(it);
+                continue;
+            }
             const Tile& tile = it->result.Get();
             const auto bytes = residentBytes(tile.mesh);
             if (!warmed && entry.bytes[it->detail] != bytes) replan = true;
             entry.bytes[it->detail] = bytes;
-            // Only cell and detail determine a mesh, so exact matches remain
-            // usable even if the destination changed while a worker ran.
             const bool requested = it->detail == entry.wanted && needed(entry);
             if (requested && !fits(entry)) {
                 // Leave worker slots free for cheaper replacements after a preset change.
@@ -490,7 +547,8 @@ class StreamedScene final : public Scene {
                 entry.component = nullptr;
             }
             entry.lights.clear();
-            resident -= entry.bytes[entry.shown];
+            resident -= entry.shownBytes;
+            entry.shownBytes = 0;
             entry.shown = Distant;
             entry.backdrop->dirty = true;
         }
@@ -506,20 +564,27 @@ class StreamedScene final : public Scene {
         const std::size_t scratchLimit = (high ? 192 : 64) * MiB;
         std::size_t reserved = 0;
         for (const TileJob& job : jobs) reserved += job.target->bytes[job.detail] / 2;
-        for (SceneCell* entry : visible) {
-            if (jobs.size() >= maxJobs) break;
-            if (!needed(*entry) || !fits(*entry)) continue;
-            const auto scratch = entry->bytes[entry->wanted] / 2;
-            if (!jobs.empty() && reserved + scratch > scratchLimit) continue;
-            if (std::any_of(jobs.begin(), jobs.end(), [entry](const TileJob& job) {
-                return job.target == entry;
-            })) continue;
-            const int detail = entry->wanted;
-            reserved += scratch;
-            // A future owns the output until publication. The map keeps the source alive
-            // even when a world closes with jobs still queued on the engine pool.
-            jobs.push_back({entry, detail, Async(EAsyncExecution::ThreadPool,
-                [map = city, source = entry->source, detail] { return buildTile(*map,*source,detail); })});
+        // Give impacts first use of worker slots and the next upload budget.
+        for (bool refresh : {true,false}) {
+            if (refresh && !processedHits) continue;
+            for (SceneCell* entry : visible) {
+                if (jobs.size() >= maxJobs) break;
+                if (entry->needsRefresh() != refresh || !needed(*entry) || !fits(*entry)) continue;
+                const auto scratch = entry->bytes[entry->wanted] / 2;
+                if (!jobs.empty() && reserved + scratch > scratchLimit) continue;
+                if (std::any_of(jobs.begin(), jobs.end(), [entry](const TileJob& job) {
+                    return job.target == entry;
+                })) continue;
+                const int detail = entry->wanted;
+                reserved += scratch;
+                // Workers can outlive the scene. Keep the map alive and snapshot
+                // only this cell's exclusions before another impact can append.
+                TileJob job{entry, detail, entry->broken.size(), Async(EAsyncExecution::ThreadPool,
+                    [map = city, source = entry->source, detail, broken = entry->broken] {
+                        return buildTile(*map,*source,detail,broken);
+                    })};
+                jobs.insert(refresh ? jobs.begin() : jobs.end(),std::move(job));
+            }
         }
     }
 
@@ -669,6 +734,7 @@ public:
             block->members.push_back(&cells.back());
         }
         resetSilhouettes();
+        recordHits(game.traffic.broken);
         upload->setRoadWetness(game.weather.wet);
         rebuildSkyline(true);
         jobs.reserve(4);
@@ -690,7 +756,7 @@ public:
         if (relocated || qualityChanged || elapsed >= .1f || current != cellKey(cellCoord(car.p.x),cellCoord(car.p.y))
             || dot(car.velocity.xy(), travel) < -1.f || dot(dir(lens.yaw), look) < .9f)
             plan(car,lens);
-        stream(car,lens);
+        stream(car,lens,game.traffic.broken);
         const bool newCabin = !cabin || model != car.model || game.finish() != finish;
         updateVehicle(game,car,lens,qualityChanged,horizontalFov);
         // Ignore normal clock progression, including midnight, even if the frame was long.

@@ -294,14 +294,36 @@ void accessLid(Geo g,std::array<V3,4> slab,V2 origin,Mat concrete) {
     g.quad(lid[0],lid[1],lid[2],lid[3],{0x595c5b,.49f,.58f,0,Surface::Metal},{.68f,.46f});
 }
 
+// Continue the fitted rays of the walk, including the second Bezier on
+// tight returns. A fresh normal offset can fold across the next panel.
+V2 walkRun(const City& city,V3 edge,V3 back) {
+    const V2 ray=(back-edge).xy();
+    const float width=len(ray);
+    // End flush against the narrow maintenance walks, separator and pad.
+    if (width<1.f) return {};
+    // Leave 40 cm inside a 4.4 m return for the last curve of the toe.
+    const V2 run=ray*(.86f*smooth(1.f,2.15f,width));
+    if (city.garage.road>=0 && len2((back-city.garage.p).xy())<CellSize*CellSize) {
+        // Ferry Street shares its inside walk with the launch apron.
+        // Allow one 8 m span for the taper before the 18 m garage base.
+        const V2 along=dir(city.garage.yaw),delta=(back-city.garage.p).xy();
+        const float x=dot(delta,along),y=cross(along,delta);
+        const Road& apron=city.roads[city.garage.road];
+        if (x>=-18-8 && x<=dot((apron.path.back()-city.garage.p).xy(),along)+apron.halfWidth &&
+            y<0 && y>-apron.edgeRadius() && cross(along,run)>0) return {};
+    }
+    return waterAt(back.xy()+run) ? V2{} : run;
+}
+
 // Walk with the street on the left. The lip, eased nose, scored slabs and
-// outer skirt share a section. The back of the walk stays up at curb cuts.
-void curb(Geo g,V3 a,V3 b,V3 outA,V3 outB,V3 backA,V3 backB,float hA,float hB,
+// outer slope share a section. The back of the walk stays up at curb cuts.
+void curb(Geo g,const City& city,V3 a,V3 b,V3 outA,V3 outB,V3 backA,V3 backB,float hA,float hB,
           int detail,bool inlet=false,bool approach=false,bool capStart=false,bool capEnd=false,float service=-1) {
     const float length=len(b-a);
     if (length<.001f) return;
+    const V2 runA=walkRun(city,a,backA),runB=walkRun(city,b,backB);
     if (g.mesh.layout) {
-        g.mesh.layout->curbs.push_back({a,b,backA,backB,hA,hB});
+        g.mesh.layout->curbs.push_back({a,b,backA,backB,hA,hB,runA,runB});
         return;
     }
     const Zone zone=zoneAt((a.xy()+b.xy())*.5f);
@@ -313,6 +335,27 @@ void curb(Geo g,V3 a,V3 b,V3 outA,V3 outB,V3 backA,V3 backB,float hA,float hB,
     const V3 rearB=hasWalk ? backB+Up*Curb::top : rimB;
     constexpr Mat skirt{0x55585a,.7f,0,0,Surface::Concrete};
     const RGB distant=zone==Zone::Lantern ? 0x918780 : zone==Zone::Crown ? 0xa7aaac : 0x979892;
+    if (len2(runA)+len2(runB)>0) {
+        const float zA=city.landHeight(rearA.xy()+runA),zB=city.landHeight(rearB.xy()+runB);
+        const Mat finish{mixColor(distant,skirt.color,.42f),.68f,0,0,Surface::Concrete};
+        V3 p=rearA,q=rearB;
+        float last=0;
+        auto band=[&](float t) {
+            const float fall=smooth(0,1,t);
+            const V3 u{rearA.xy()+runA*t,lerp(rearA.z,zA,fall)};
+            const V3 v{rearB.xy()+runB*t,lerp(rearB.z,zB,fall)};
+            g.quad(p,q,v,u,finish,{length/2.4f,.77f*(t-last)},{0,.77f*last});
+            p=u;
+            q=v;
+            last=t;
+        };
+        if (!detail) band(.15f);
+        if (detail<2) {band(.33f);band(.67f);}
+        if (!detail) band(.85f);
+        band(1);
+    } else if (detail<2) {
+        g.quad(rearA,rearB,backB-Up*.4f,backA-Up*.4f,skirt,{length/2.4f,.23f});
+    }
     if (detail==2) {
         Mat slab{distant,.62f,0,0,Surface::Concrete};
         if (hA==Curb::rise && hB==Curb::rise) return g.quad(a,b,rearB,rearA,slab,{length/2.4f,.9f});
@@ -334,7 +377,6 @@ void curb(Geo g,V3 a,V3 b,V3 outA,V3 outB,V3 backA,V3 backB,float hA,float hB,
     const V3 frontA=topA-Up*bevel,frontB=topB-Up*bevel;
     channel(g,a,b,lipA,lipB,frontA,frontB,length,inlet,approach,detail);
     if (!detail) g.quad(frontA,frontB,noseB,noseA,cap,{length/1.2f,.024f});
-    g.quad(rearA,rearB,backB-Up*.4f,backA-Up*.4f,skirt,{length/2.4f,.23f});
     auto close=[&](V3 lip,V3 front,V3 nose,V3 rim,V3 rear,bool start) {
         auto fill=[&](V3 p,V3 q) {
             if (!start) std::swap(p,q);
@@ -426,13 +468,14 @@ float serviceLocation(const Road& road,float a,float b,float side) {
     return side>0 ? (target-a)/(b-a) : (b-target)/(b-a);
 }
 
-void roadCurb(Geo g,const Road& r,const PavingRow& a,const PavingRow& b,float side,
+void roadCurb(Geo g,const City& city,const Road& r,const PavingRow& a,const PavingRow& b,float side,
               float start,float end,int detail,bool garage,bool stop,bool resume) {
     V3 p=a.at(side),q=b.at(side);
     V3 u{unit((p-a.center).xy()),0},v{unit((q-b.center).xy()),0};
-    // The narrow separator at the garage shares its reserve with Ferry Street.
+    // Leave a 1 cm joint in the garage's 80 cm reserve against Ferry
+    // Street so the two skirts do not overlap or catch a tire.
     // On the opposite side the quay's concrete pad begins at the curb.
-    float width=garage ? (side<0 ? .74f : .56f) : r.edgeRadius()-r.halfWidth;
+    float width=garage ? (side<0 ? .79f : Curb::channel+Curb::nose) : r.edgeRadius()-r.halfWidth;
     const V3 backP=p+u*width,backQ=q+v*width;
     // One inlet just upstream of each return, plus staggered midblock drains.
     auto contains=[&](float s){return a.s<=s && s<b.s;};
@@ -444,8 +487,8 @@ void roadCurb(Geo g,const Road& r,const PavingRow& a,const PavingRow& b,float si
     float service=-1;
     if (!detail && !inlet && !garage && p.z==q.z && b.s-a.s>=5 && dot(u,v)>.99999f)
         service=serviceLocation(r,a.s,b.s,side);
-    if (side>0) curb(g,p,q,u,v,backP,backQ,Curb::rise,Curb::rise,detail,inlet,approach,resume,stop,service);
-    else curb(g,q,p,v,u,backQ,backP,Curb::rise,Curb::rise,detail,inlet,approach,stop,resume,service);
+    if (side>0) curb(g,city,p,q,u,v,backP,backQ,Curb::rise,Curb::rise,detail,inlet,approach,resume,stop,service);
+    else curb(g,city,q,p,v,u,backQ,backP,Curb::rise,Curb::rise,detail,inlet,approach,stop,resume,service);
 }
 
 // The apron, turnout and motorway ramps all peel off to the right of a
@@ -962,7 +1005,7 @@ void intersection(Geo g,const City& city,const Cell& cell,int node,int detail) {
         return result;
     };
     auto point=[&](V3 p) {return g.vertex(p,Up,asphaltUV(cell,p),pavement);};
-    auto center=point(j.p);
+    auto center=g.mesh.layout ? 0u : point(j.p);
     const float outer=arms.size()>=3 ? distance-Junction::setbackFromBar : 0;
     bool crowned=false,landing=false;
     std::vector<int> bars(detail==2 || arms.size()<3 ? 0 : arms.size());
@@ -996,6 +1039,7 @@ void intersection(Geo g,const City& city,const Cell& cell,int node,int detail) {
     // grade at the cut doesn't extend all the way to the junction center.
     const float innerScale=landing ? .75f : 1-crownInset/distance;
     auto wedge=[&](V3 p,V3 q) {
+        if (g.mesh.layout) return;
         if (!refine) return triangle(j.p,p,q);
         auto inner=[&](V3 v) {
             V3 t=lerp(j.p,v,innerScale);
@@ -1027,7 +1071,7 @@ void intersection(Geo g,const City& city,const Cell& cell,int node,int detail) {
                 fit(p,backP);
                 fit(q,backQ);
                 wedge(p,q);
-                curb(g,q,p,outQ,outP,backQ,backP,hQ,hP,detail);
+                curb(g,city,q,p,outQ,outP,backQ,backP,hQ,hP,detail);
             });
     }
 }
@@ -1250,7 +1294,7 @@ void paveSection(Geo g,const City& city,const Cell& cell,Span span,int detail,
         }
         bool stop=(garage || receiving) && hi==r.arc[i+1] && i+2<int(r.arc.size()) && r.arc[i+2]>limit;
         bool resume=lo==0 && side>0 && city.garage.road>=0 && r.a==city.roads[city.garage.road].b;
-        roadCurb(g,r,a,b,side,start,end,detail,garage,stop,resume);
+        roadCurb(g,city,r,a,b,side,start,end,detail,garage,stop,resume);
     }
 }
 
@@ -1294,6 +1338,8 @@ void spanGeometry(Geo g,const City& city,const Cell& cell,Span span,int detail) 
 
 void roadGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
     Geo g{out.mesh};
+    // Keep only the full-resolution curb index, without paint or repairs.
+    if (g.mesh.layout) detail=2;
     for (Span span:cell.spans) spanGeometry(g,city,cell,span,detail);
     for (int node:cell.junctions) intersection(g,city,cell,node,detail);
 }

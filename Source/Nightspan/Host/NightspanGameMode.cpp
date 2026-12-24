@@ -20,6 +20,7 @@
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "UnrealClient.h"
@@ -40,6 +41,14 @@ FString paintKey(int index) {
     return FString::Printf(TEXT("Finish%d"), index + 1);
 }
 
+void loadSensitivity(const TCHAR* key, int& setting) {
+    FString raw;
+    if (!GConfig->GetString(TEXT("Nightspan"),key,raw,GGameUserSettingsIni) || raw.Len()>3) return;
+    const int value = FCString::Atoi(*raw);
+    if (value >= Handling::Min && value <= Handling::Max && (value-Handling::Min)%Handling::Step == 0 &&
+        raw == FString::FromInt(value)) setting = value;
+}
+
 float stick(float amount, float dead) {
     return std::copysign(sat((std::abs(amount) - dead) / (1 - dead)), amount);
 }
@@ -48,6 +57,11 @@ float rawAxis(const APlayerController& pc, const FKey& key) {
     // The engine's default stick dead zone and mouse scaling precede GetKeyValue.
     // Do the filtering once here in display-independent units.
     return pc.PlayerInput ? pc.PlayerInput->GetRawKeyValue(key) : 0.f;
+}
+
+bool gameWindowActive(const UGameViewportClient* client) {
+    const auto window = FSlateApplication::Get().GetActiveTopLevelWindow();
+    return window && client && client->GetWindow() == window;
 }
 
 bool keyboardShortcut(const APlayerController& pc) {
@@ -59,7 +73,7 @@ bool keyboardShortcut(const APlayerController& pc) {
 }
 
 Controls readControls(APlayerController& pc, V2 look, const Game& game, TConstArrayView<FKey> menuKeys,
-                      TConstArrayView<FInputKeyEventArgs> later = {}) {
+                      TConstArrayView<FInputKeyEventArgs> later = {}, TConstArrayView<FKey> taps = {}) {
     const Screen screen = game.screen;
     const bool shortcut = keyboardShortcut(pc);
     auto held = [&](const FKey& key) {
@@ -68,7 +82,7 @@ Controls readControls(APlayerController& pc, V2 look, const Game& game, TConstAr
         // Before the first transition still due this frame, the key was in the opposite state.
         for (const auto& event : later)
             if (event.Key == key) return event.Event == IE_Released;
-        return pc.IsInputKeyDown(key);
+        return pc.IsInputKeyDown(key) || taps.Contains(key);
     };
     auto axis = [&](const FKey& key) {
         return (!game.paused() || screen==Screen::Photo) && menuKeys.Contains(key) ? 0.f : rawAxis(pc, key);
@@ -77,6 +91,15 @@ Controls readControls(APlayerController& pc, V2 look, const Game& game, TConstAr
     const float steer = stick(axis(EKeys::Gamepad_LeftX), .08f);
     const float power = stick(axis(EKeys::Gamepad_RightTriggerAxis), .02f);
     const float brake = stick(axis(EKeys::Gamepad_LeftTriggerAxis), .02f);
+    input.lookX = look.x;
+    input.lookY = look.y;
+    if (screen == Screen::Garage) {
+        // W and S browse cars. Only the triggers should move the camera.
+        input.throttle = power;
+        input.brake = brake;
+        input.analog = game.gamepad || power > 0 || brake > 0 || len2(look) > 0;
+        return input;
+    }
     const bool left = held(EKeys::A) || held(EKeys::Left) ||
                       (screen == Screen::Photo && held(EKeys::Gamepad_LeftShoulder));
     const bool rightward = held(EKeys::D) || held(EKeys::Right) ||
@@ -90,10 +113,8 @@ Controls readControls(APlayerController& pc, V2 look, const Game& game, TConstAr
     // A resting trigger must not switch the keyboard to instantaneous steering.
     input.analog = !left && !rightward && (game.gamepad || steer != 0 || power > 0 || brake > 0);
     input.handbrake = held(EKeys::SpaceBar) || held(EKeys::Gamepad_FaceButton_Bottom);
-    input.lookBack = held(EKeys::Q) || held(EKeys::Gamepad_RightShoulder);
+    input.lookBack = held(EKeys::R) || held(EKeys::Gamepad_RightShoulder);
     input.reset = held(EKeys::BackSpace) || held(EKeys::Gamepad_DPad_Left);
-    input.lookX = look.x;
-    input.lookY = look.y;
     return input;
 }
 
@@ -127,7 +148,7 @@ void buttons(APlayerController& pc, Game& game) {
         if (game.inMap() && i<int(destinations().size())) game.select(i);
         else game.action(Action(int(Action::Pick1) + i));
     }
-    if (pressed(EKeys::R)) game.action(Action::Repair);
+    if (pressed(EKeys::Q)) game.action(Action::Repair);
     if (game.paused()) {
         const bool menu = game.screen != Screen::Photo;
         const bool map = game.inMap();
@@ -161,9 +182,12 @@ struct FNightspanRuntime {
     night::Quality appliedQuality = game.quality;
     bool neutral = false, pad = false, started = false, heldLook = false;
     night::V2 pendingMouse{}, pressedAt{}, lastPointer{};
-    bool pointerDown = false, dragging = false;
+    TOptional<night::V2> pointerStart, pointerEnd;
+    bool pointerDown = false, dragging = false, rightDrag = false;
     uint64 inputStart = 0;
     TArray<FInputKeyEventArgs, TInlineAllocator<12>> transitions;
+    TArray<FKey, TInlineAllocator<4>> keyPresses;
+    bool liveMac = false, windowFocused = false;
     TArray<FKey, TInlineAllocator<8>> menuKeys;
     FString pendingPhoto, lastPhoto;
     night::Canvas overlay;
@@ -192,17 +216,25 @@ struct FNightspanRuntime {
             return false;
         V2 pixel{game.pointer.x*overlay.width,game.pointer.y*overlay.height};
         if (!isAutomated()) {
-            if (!pc.GetMousePosition(pixel.x,pixel.y) || pixel.x>=overlay.width || pixel.y>=overlay.height) {
-                pixel = {-1,-1};
-                pointerDown = dragging = false;
-            }
+            if (!pc.GetMousePosition(pixel.x,pixel.y)) pixel = {-1,-1};
+            if (pointerEnd) pixel = *pointerEnd;
+            if (pixel.x>=overlay.width || pixel.y>=overlay.height) pixel = {-1,-1};
             game.pointer = {pixel.x/overlay.width,pixel.y/overlay.height};
         }
+        const bool garage = game.screen == Screen::Garage;
         const bool map = game.inMap() && overlay.mapScale>0;
         const bool onMap = map && overlay.overMap(pixel);
         const bool shortcut = keyboardShortcut(pc);
         const auto held = [&](const FKey& key) {return !shortcut && pc.IsInputKeyDown(key);};
         const auto pressed = [&](const FKey& key) {return (!shortcut || key.IsGamepadKey()) && pc.WasInputKeyJustPressed(key);};
+        const float scroll = rawAxis(pc,EKeys::MouseWheelAxis);
+        const float wheel = scroll != 0 ? clamp(scroll,-2.f,2.f) :
+            float(pressed(EKeys::MouseScrollUp))-float(pressed(EKeys::MouseScrollDown));
+        if (garage && wheel != 0) {
+            auto& rig = game.previewRig;
+            rig.zoom = clamp(rig.zoom*std::exp2(.15f*wheel),.72f,1.60f);
+            rig.lookTimer = -1;
+        }
         if (map) {
             // Use the projection that was actually presented, including the
             // fitted route view, before taking over with a manual gesture.
@@ -221,16 +253,13 @@ struct FNightspanRuntime {
                 return true;
             }
             const float step = std::min(.06f,dt);
-            const float scroll = rawAxis(pc,EKeys::MouseWheelAxis);
-            const float wheel = !onMap ? 0.f : scroll != 0 ? clamp(scroll,-2.f,2.f) :
-                float(pressed(EKeys::MouseScrollUp))-float(pressed(EKeys::MouseScrollDown));
             const float analog = stick(rawAxis(pc,EKeys::Gamepad_RightTriggerAxis),.08f) -
                                  stick(rawAxis(pc,EKeys::Gamepad_LeftTriggerAxis),.08f);
-            float zoom = .34f*wheel + 2.4f*step*analog;
+            float zoom = (onMap ? .34f*wheel : 0.f) + 2.4f*step*analog;
             if (pressed(EKeys::D) || pressed(EKeys::Equals) || pressed(EKeys::Gamepad_DPad_Right)) zoom += .63f;
             if (pressed(EKeys::A) || pressed(EKeys::Hyphen) || pressed(EKeys::Gamepad_DPad_Left)) zoom -= .63f;
             if (zoom != 0) {
-                const V2 anchor = wheel ? overlay.worldAt(pixel) : overlay.mapCenter;
+                const V2 anchor = onMap && wheel ? overlay.worldAt(pixel) : overlay.mapCenter;
                 game.zoomMap(std::exp2(zoom),anchor);
             }
             V2 pan{rawAxis(pc,EKeys::Gamepad_LeftX),-rawAxis(pc,EKeys::Gamepad_LeftY)};
@@ -242,24 +271,45 @@ struct FNightspanRuntime {
                 game.panMap(game.mapCenter+pan*rate);
             }
         }
-        if (pressed(EKeys::LeftMouseButton)) {
+        if (pixel.x<0 || pixel.y<0) {
+            pointerDown = dragging = false;
+            return false;
+        }
+        if (!pointerDown && (pressed(EKeys::LeftMouseButton) || (garage && pressed(EKeys::RightMouseButton)))) {
             pointerDown = true;
+            rightDrag = !pressed(EKeys::LeftMouseButton);
             dragging = false;
-            pressedAt = lastPointer = pixel;
+            pressedAt = lastPointer = pointerStart.Get(pixel);
         }
         if (!pointerDown) return false;
-        const float tolerance = std::max(3.f,overlay.height*.005f);
+        const FKey& dragButton = rightDrag ? EKeys::RightMouseButton : EKeys::LeftMouseButton;
+        const float tolerance = garage ? 3.f : std::max(3.f,overlay.height*.005f);
         if (len2(pixel-pressedAt)>tolerance*tolerance) dragging = true;
-        if (dragging && map && overlay.overMap(pressedAt)) {
+        if (dragging && garage && !overlay.buttonAt(pressedAt)) {
+            // A drag is a displacement, independent of the frame interval.
+            const V2 travel = pixel-lastPointer;
+            auto& rig = game.previewRig;
+            // Keep turning at the display edge even when the drag starts in
+            // the middle. The pointer stays visible and can leave the window.
+            float turn = travel.x*(1.25f*Tau/overlay.width);
+            if (travel.x == 0 && pc.IsInputKeyDown(dragButton)) {
+                const float edge = smooth(12.f,2.f,overlay.width-1-pixel.x) - smooth(12.f,2.f,pixel.x);
+                turn += edge*radians(150)*std::min(dt,.125f);
+            }
+            rig.orbit = wrapAngle(rig.orbit + turn);
+            rig.tilt = clamp(rig.tilt + travel.y*(radians(90)/overlay.height),radians(4),radians(60));
+            rig.lookTimer = -1;
+            lastPointer = pixel;
+        } else if (dragging && map && overlay.overMap(pressedAt)) {
             game.panMap(overlay.mapCenter+(lastPointer-pixel)/overlay.mapScale);
             lastPointer = pixel;
         }
-        if (!pc.WasInputKeyJustReleased(EKeys::LeftMouseButton)) {
-            if (!pc.IsInputKeyDown(EKeys::LeftMouseButton)) pointerDown = dragging = false;
+        if (!pc.WasInputKeyJustReleased(dragButton)) {
+            if (!pc.IsInputKeyDown(dragButton)) pointerDown = dragging = false;
             return false;
         }
         pointerDown = false;
-        if (dragging) {
+        if (dragging || rightDrag) {
             dragging = false;
             return true;
         }
@@ -269,9 +319,14 @@ struct FNightspanRuntime {
             if (onMap) game.pinAt(overlay.worldAt(pixel));
         } else if (button->action == Action::Paint && game.screen == Screen::Garage) {
             game.previewFinish = button->index;
+        } else if (game.screen == Screen::Handling &&
+                   (button->action == Action::Left || button->action == Action::Right)) {
+            game.select(button->index);
+            game.action(button->action);
         } else if (button->action == Action::Select) {
             game.select(button->index);
-            if (game.screen == Screen::Pause) game.action(Action::Confirm);
+            if (game.screen == Screen::Pause || (game.screen == Screen::Handling && button->index >= 3))
+                game.action(Action::Confirm);
         } else {
             game.action(button->action);
         }
@@ -286,11 +341,15 @@ struct FNightspanRuntime {
         if (keyboardShortcut(pc)) {
             // A shortcut's letter can outlast Command. Keep it consumed
             // through release, just like the buttons used to leave a menu.
-            for (const auto& key : {EKeys::W, EKeys::A, EKeys::S, EKeys::D, EKeys::Q, EKeys::Up, EKeys::Down,
+            for (const auto& key : {EKeys::W, EKeys::A, EKeys::S, EKeys::D, EKeys::R, EKeys::Up, EKeys::Down,
                                     EKeys::Left, EKeys::Right, EKeys::BackSpace, EKeys::SpaceBar})
                 if (pc.IsInputKeyDown(key)) menuKeys.AddUnique(key);
         }
         if (before == night::Screen::Drive) return;
+        if (before == night::Screen::Garage && game.screen != before) {
+            for (const FKey& key : {EKeys::Gamepad_LeftTriggerAxis,EKeys::Gamepad_RightTriggerAxis})
+                if (std::abs(rawAxis(pc,key)) > .02f) menuKeys.AddUnique(key);
+        }
         // A confirm press must not pull the handbrake. Suppress only the
         // controls used by the menu, so held driving inputs keep working.
         for (const FKey& key : {EKeys::Up, EKeys::Down, EKeys::Left, EKeys::Right, EKeys::W, EKeys::S,
@@ -327,7 +386,7 @@ struct FNightspanRuntime {
         }
         // Stick deflection is a rate. Mouse counts are a distance, shared
         // across the exact ticks due and retained until at least one runs.
-        if (game.screen != Screen::Garage || pc.IsInputKeyDown(EKeys::RightMouseButton))
+        if (game.screen != Screen::Garage || (isDrivingReplay() && pc.IsInputKeyDown(EKeys::RightMouseButton)))
             pendingMouse += V2{rawAxis(pc, EKeys::MouseX), rawAxis(pc, EKeys::MouseY)};
         const double elapsed = game.accumulator + std::min(delta, .125f);
         const float interval = game.paused() ? std::min(delta, .05f) :
@@ -343,6 +402,16 @@ struct FNightspanRuntime {
     void keyChanged(const FInputKeyEventArgs& event) {
         if (!acceptsInput()) return;
         if (event.Event == IE_Pressed) game.gamepad = event.Key.IsGamepadKey();
+        // A complete click or drag can arrive between two controller ticks.
+        if (game.paused() && event.Viewport && !event.IsSimulatedInput() &&
+            (event.Key == EKeys::LeftMouseButton ||
+             (game.screen == night::Screen::Garage && event.Key == EKeys::RightMouseButton))) {
+            FIntPoint point;
+            event.Viewport->GetMousePos(point);
+            const night::V2 pixel{float(point.X),float(point.Y)};
+            if (event.Event == IE_Pressed) pointerStart = pixel;
+            if (event.Event == IE_Released) pointerEnd = pixel;
+        }
         // Both edges belong to the same menu gesture. Replaying just the
         // release would spuriously apply the handbrake for part of a frame.
         // Wait for the controller snapshot to catch up before unmasking.
@@ -352,17 +421,33 @@ struct FNightspanRuntime {
         const FKey& k = event.Key;
         if (k == EKeys::A || k == EKeys::Left || k == EKeys::D || k == EKeys::Right ||
             k == EKeys::W || k == EKeys::Up || k == EKeys::S || k == EKeys::Down ||
-            k == EKeys::SpaceBar || k == EKeys::Gamepad_FaceButton_Bottom)
-            transitions.Add(event);
+            k == EKeys::R || k == EKeys::SpaceBar || k == EKeys::Gamepad_FaceButton_Bottom) {
+            // Mac timestamps keys at dispatch, just before simulation. Sample
+            // their current state immediately, retaining taps within the batch.
+            if (liveMac && !event.IsSimulatedInput() && !k.IsGamepadKey()) {
+                if (event.Event == IE_Pressed) keyPresses.AddUnique(k);
+            } else transitions.Add(event);
+        }
     }
 
     // Preserve steering and pedal taps shorter than a display frame. The normal
     // simulation accumulator still integrates the entire drive at 120 Hz.
     float advanceToLastKey(APlayerController& driver, night::V2 look, float delta, uint64 previous,
                            TConstArrayView<FInputKeyEventArgs> events) {
-        if (!previous || inputStart <= previous || events.IsEmpty()) return delta;
+        keyPresses.RemoveAll([&](const FKey& key) {
+            return driver.IsInputKeyDown(key) || !driver.WasInputKeyJustReleased(key);
+        });
+        if (!previous || inputStart <= previous || (events.IsEmpty() && keyPresses.IsEmpty())) return delta;
         const float duration = FMath::Min(delta,.125f);
+        const float tapEnd = keyPresses.IsEmpty() ? 0.f : FMath::Min(duration,night::FixedDt);
         float applied = 0;
+        auto applyTap = [&](float until, TConstArrayView<FInputKeyEventArgs> later) {
+            const float end = FMath::Min(until,tapEnd);
+            if (end > applied) {
+                game.frame(end-applied, readControls(driver, look, game, menuKeys, later, keyPresses));
+                applied = end;
+            }
+        };
         for (int32 i=0; i<events.Num(); ++i) {
             const auto& key = events[i];
             if (key.EventTimestamp <= previous) continue;
@@ -370,10 +455,12 @@ struct FNightspanRuntime {
             const double elapsed = key.IsSimulatedInput() ? FPlatformTime::ToSeconds64(cycles)
                 : duration * (double(cycles) / double(inputStart-previous));
             const float until = FMath::Min(duration, float(elapsed));
+            applyTap(until, events.RightChop(i));
             if (until <= applied) continue;
             game.frame(until-applied, readControls(driver, look, game, menuKeys, events.RightChop(i)));
             applied = until;
         }
+        applyTap(duration, {});
         return duration-applied;
     }
 
@@ -470,6 +557,12 @@ void ANightspanPawn::BeginPlay() {
     Super::BeginPlay();
     Runtime = MakeShared<FNightspanRuntime>();
     if (GConfig && !Runtime->isDrivingReplay()) {
+        if (!Runtime->isAutomated()) {
+            auto& handling = Runtime->game.handling;
+            loadSensitivity(TEXT("Acceleration"),handling.acceleration);
+            loadSensitivity(TEXT("Braking"),handling.braking);
+            loadSensitivity(TEXT("Steering"),handling.steering);
+        }
         int32 fixed = -1;
         if (GConfig->GetInt(TEXT("Nightspan"), TEXT("FixedMinute"), fixed, GGameUserSettingsIni) &&
             fixed >= 0 && fixed < 1440) {
@@ -506,6 +599,22 @@ void ANightspanPawn::BeginPlay() {
     if (auto* Viewport = GetWorld()->GetGameViewport()) {
         Viewport->OnBeginDraw().AddSP(Runtime.ToSharedRef(), &FNightspanRuntime::beforeDraw, Viewport);
         Viewport->OnInputKey().AddSP(Runtime.ToSharedRef(), &FNightspanRuntime::keyChanged);
+#if PLATFORM_MAC && !WITH_EDITOR
+        if (!Runtime->isAutomated()) {
+            Runtime->liveMac = true;
+            // Slate normally drains the Mac event queue after the world tick.
+            // Drain it before controller polling too, without ticking Slate twice.
+            FCoreDelegates::OnSamplingInput.AddWeakLambda(this, [this] {
+                if (!Runtime || !Runtime->started || Runtime->game.paused() ||
+                    (Runtime->scene && !Runtime->scene->ready()) || !FSlateApplication::IsInitialized()) return;
+                auto& Slate = FSlateApplication::Get();
+                if (!Slate.IsActive() || Slate.IsProcessingInput() || Slate.GetActiveModalWindow()) return;
+                if (!gameWindowActive(GetWorld()->GetGameViewport())) return;
+                if (const auto Platform = Slate.GetPlatformApplication())
+                    Platform->ProcessDeferredEvents(Slate.GetDeltaTime());
+            });
+        }
+#endif
     }
     if (FApp::CanEverRender()) {
         Runtime->lighting = night::host::createLighting(this, Camera, Runtime->game.quality);
@@ -519,6 +628,9 @@ void ANightspanPawn::BeginPlay() {
 }
 
 void ANightspanPawn::EndPlay(const EEndPlayReason::Type Reason) {
+#if PLATFORM_MAC && !WITH_EDITOR
+    FCoreDelegates::OnSamplingInput.RemoveAll(this);
+#endif
     if (FSlateApplication::IsInitialized())
         FSlateApplication::Get().OnApplicationActivationStateChanged().RemoveAll(this);
     if (auto* Viewport = GetWorld()->GetGameViewport()) {
@@ -537,6 +649,7 @@ void ANightspanPawn::SuspendDrive() {
     Runtime->pendingMouse = {};
     Runtime->heldLook = true;
     Runtime->transitions.Reset();
+    Runtime->keyPresses.Reset();
     Runtime->inputStart = 0;
 }
 
@@ -564,6 +677,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     auto& Game = State.game;
     const auto OldCamera = Game.camera();
     const auto OldQuality = Game.quality;
+    const auto OldHandling = Game.handling;
     const auto OldScreen = Game.screen;
     const auto OldTime = Game.localSeconds;
     const auto OldWeather = Game.weather.phase;
@@ -587,7 +701,15 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
             AudioDelta = Step;
         }
 #endif
-        if (Driver && PlayerInput && State.acceptsInput()) {
+        bool AcceptInput = State.acceptsInput();
+        if (State.liveMac && FSlateApplication::IsInitialized()) {
+            // A different window can take focus while the app is still active.
+            // Drop accumulated relative motion and any active drag on that edge.
+            AcceptInput = AcceptInput && gameWindowActive(GetWorld()->GetGameViewport());
+            if (State.windowFocused && !AcceptInput) SuspendDrive();
+            State.windowFocused = AcceptInput;
+        }
+        if (Driver && PlayerInput && AcceptInput) {
             if (!State.menuInput(*Driver,Step)) buttons(*Driver, Game);
             State.updateMenuKeys(*Driver, OldScreen);
             const auto Look = State.readLook(*Driver, Step, OldScreen != Game.screen || OldView != Game.view);
@@ -628,6 +750,9 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
             State.started = true;
         }
     }
+    State.pointerStart.Reset();
+    State.pointerEnd.Reset();
+    State.keyPresses.Reset();
     if (!Ready) {
         State.transitions.Reset();
         State.pendingMouse = {};
@@ -643,8 +768,14 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
         State.syncPointer(Driver, GetWorld()->GetGameViewport());
     }
     const bool clockSet = OldScreen == night::Screen::Time && Game.screen != OldScreen;
-    if ((OldQuality != Game.quality || OldFinishes != Game.finishes || clockSet) &&
+    const bool handlingChanged = OldHandling != Game.handling && !State.isAutomated();
+    if ((OldQuality != Game.quality || OldFinishes != Game.finishes || clockSet || handlingChanged) &&
         GConfig && !State.isDrivingReplay()) {
+        if (handlingChanged) {
+            GConfig->SetInt(TEXT("Nightspan"), TEXT("Acceleration"), Game.handling.acceleration, GGameUserSettingsIni);
+            GConfig->SetInt(TEXT("Nightspan"), TEXT("Braking"), Game.handling.braking, GGameUserSettingsIni);
+            GConfig->SetInt(TEXT("Nightspan"), TEXT("Steering"), Game.handling.steering, GGameUserSettingsIni);
+        }
         if (clockSet) {
             GConfig->SetInt(TEXT("Nightspan"), TEXT("FixedMinute"),
                             Game.timeFixed ? Game.minuteOfDay() : -1, GGameUserSettingsIni);

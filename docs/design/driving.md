@@ -14,10 +14,10 @@ Use button positions for unfamiliar pads and show the current bindings in Pause.
 | Throttle / service brake | W / S or up / down | Right / left trigger |
 | Handbrake or bike rear brake | Space | Bottom face |
 | Reverse / drive | Hold S / W through a stop | Stop, hold left trigger and tap left face |
-| Repair in place | R | Pause > Repair vehicle |
+| Repair in place | Q | Pause > Repair vehicle |
 | Cycle chase, cockpit, nose | C | Top face |
 | Look around | Mouse movement | Right stick |
-| Look back while held | Q | Right shoulder |
+| Look back while held | R | Right shoulder |
 | Choose vehicle | G or 1 through 9 | D-pad up |
 | City atlas or Routes | M or Tab | D-pad right for the atlas |
 | Time & weather | T | Pause menu or top face in photo mode |

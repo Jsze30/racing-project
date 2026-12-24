@@ -72,9 +72,9 @@ void boot(Geo g,int lod,Mat trim) {
     } else g.box({.054f,0,.06f},{.286f,.119f,.12f},leather);
 }
 
-void shadow(Geo g,V3 foot) {
-    V3 center{foot.x+.04f,foot.y,.009f};
-    const Mat shade{0x05040c,1,0,.84f*(1-sat(foot.z/.14f)),Surface::Shade};
+void shadow(Geo g,float lift) {
+    V3 center{.04f,0,.009f};
+    const Mat shade{0x05040c,1,0,.84f*(1-sat(lift/.14f)),Surface::Shade};
     auto k=g.vertex(center,Up,{},shade);
     for (unsigned i=0;i<8;++i) {
         V2 d=dir(Tau*i/8);
@@ -85,7 +85,8 @@ void shadow(Geo g,V3 foot) {
 
 // The supporting sole travels back exactly as fast as the body advances.
 // The other leg clears the pavement, then reaches forward for heel strike.
-void leg(Geo g,int lod,V3 pelvis,float side,float cycle,float pace,float stance,Mat cloth,Mat trim) {
+void leg(Geo g,int lod,V3 pelvis,float side,float cycle,float pace,float stance,Mat cloth,Mat trim,
+         const auto& footing) {
     float t=cycle+(side>0 ? .5f : 0.f);
     t-=std::floor(t);
     float swing=sat((t-.54f)/.46f);
@@ -93,9 +94,10 @@ void leg(Geo g,int lod,V3 pelvis,float side,float cycle,float pace,float stance,
     float lift=std::sin(Pi*swing)*pace;
     V3 foot{lerp(-stance*.083f*side,stride,pace),side*lerp(.123f,.091f,pace),.124f*lift};
     const float turnout=lerp(.19f+.09f*side*stance,.085f,pace);
-    const Frame shoe=pose(foot,side*turnout,-lift*(.36f-.37f*swing));
+    const Frame floor=footing(foot.xy());
+    const Frame shoe=floor.compose(pose(Up*foot.z,side*turnout,-lift*(.36f-.37f*swing)));
     boot(g.local(shoe),lod,trim);
-    if (lod<2) shadow(g,foot);
+    if (lod<2) shadow(g.local(floor),foot.z);
     // Solve both links in body space. The knee folds forward even on a short stride.
     const V3 ankle=shoe.point({0,0,.104f});
     const V3 hip=pelvis+V3{0,.095f*side,0};
@@ -387,7 +389,7 @@ void walk(Frame& frame,float& cycle,float& pace,double time,float run,float scal
     pace=smooth(0,ramp,std::min(t,remaining));
 }
 
-void worker(Geo world,const Shift& site,double time,int lod) {
+void worker(Geo world,const City& city,const Shift& site,double time,int lod) {
     constexpr RGB jackets[]{0x4a6176,0xc38b46,0x348380,0x353949,0x9b5044,0xb5b0a0,0x406996};
     constexpr RGB shoulders[]{0xd17c35,0x889997,0x914333,0xb7bab2,0x397a85,0x4e5d77};
     constexpr RGB skins[]{0x8c5541,0xce9069,0xe0a981,0x754636,0xb2795c};
@@ -414,9 +416,30 @@ void worker(Geo world,const Shift& site,double time,int lod) {
     Frame frame=pose(site.anchor,site.yaw);
     float cycle=0,pace=0;
     if (site.run>0) walk(frame,cycle,pace,time,site.run,scale,rng);
+    // Only the lower promenade can cross a sloping walk back. Leave the
+    // authored shop steps and the inspection lift at their own elevations.
+    const Hit road=site.anchor.z==Shelf ? city.sample(frame.origin) : Hit{};
+    const bool onSlope=road.valid() && road.distance>city.roads[road.road].edgeRadius() &&
+        road.distance<city.roads[road.road].edgeRadius()+2.5f;
+    if (onSlope) frame.origin.z=city.tireHeight(frame.origin,road,0);
     frame.x*=scale;
     frame.y*=scale;
     frame.z*=scale;
+    // Fit each planted boot and its shadow to the paving, keeping the
+    // torso upright. The ankle then drives the existing two-link leg.
+    auto footing=[&](V2 foot) {
+        if (!onSlope) return pose({foot,0},0);
+        auto height=[&](V2 p) {
+            return (city.tireHeight(frame.point({p,0}),road,0)-frame.origin.z)/scale;
+        };
+        const V2 across=right(unit(road.tangent.xy()));
+        const V2 axis{dot(across,frame.x.xy())/scale,dot(across,frame.y.xy())/scale};
+        const V2 center=foot+V2{.05f,0};
+        const float low=height(center-axis*.14f),high=height(center+axis*.14f);
+        const V2 slope=axis*((high-low)/.28f);
+        const float z=std::max(height(center),.5f*(low+high))-.05f*slope.x;
+        return pose({foot,z},0,std::atan(slope.x),-std::atan(slope.y));
+    };
     Geo g=world.local(frame);
     const float sway=std::sin(Tau*cycle);
     const float swing=pace*std::cos(Tau*(cycle-.02f));
@@ -429,7 +452,7 @@ void worker(Geo world,const Shift& site,double time,int lod) {
     coat(chest,lod,shell,trim,raincoat,pack,workwear);
     for (float s:{-1.f,1.f}) {
         const bool tucked=!site.run && s<0 && (phone || smoke || (site.seed&4));
-        leg(g,lod,hips,s,cycle,pace,stance,cloth,style==0 ? tape : leather);
+        leg(g,lod,hips,s,cycle,pace,stance,cloth,style==0 ? tape : leather,footing);
         armAndHand(chest,lod,s,-s*swing+.041f*breath+.12f*s*stance*(1-pace),breath,draw,shell,trim,
                    style==0 ? leather : skin,phone && s>0,smoke && s>0,tucked);
     }
@@ -472,8 +495,7 @@ bool clearFrontages(const City& city,const Lot& owner,Frame strip,float run) {
     return true;
 }
 
-// Collision allows even a full-size car up to edgeRadius(). The walking
-// strips use the lower paving beyond that boundary, never the raised walk.
+// Keep walking strips clear of the raised walk and its street furniture.
 bool promenade(const City& city,const Lot& lot,Frame strip,float run,bool allowLocal) {
     // Reject narrow setbacks before doing the full road surface query.
     int lastKey=-1;
@@ -598,7 +620,7 @@ void streetLife(Mesh& out,const City& city,V3 focus,double time,int detail) {
     for (int i=0;i<count;++i) {
         const float d2=nearby[i].distance2;
         const int lod=!detail && i<2 && d2<30*30 ? 0 : d2<52*52 ? 1 : 2;
-        worker({out},nearby[i],time,lod);
+        worker({out},city,nearby[i],time,lod);
     }
 }
 

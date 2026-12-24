@@ -48,7 +48,7 @@ void applyQuality(Quality quality, FIntPoint viewport) {
     set(TEXT("r.SSR.Quality"), high ? 3 : 1);
     set(TEXT("r.AmbientOcclusionLevels"), high ? 2 : 1);
     set(TEXT("r.BloomQuality"), high ? 4 : 3);
-    set(TEXT("r.MotionBlurQuality"), high ? 3 : 0);
+    set(TEXT("r.MotionBlurQuality"), high ? 3 : 1);
     set(TEXT("r.VolumetricFog.GridPixelSize"), 12);
     set(TEXT("r.VolumetricFog.GridSizeZ"), 72);
     set(TEXT("t.MaxFPS"), high ? 60 : 30);
@@ -536,7 +536,10 @@ public:
     void update(const Game& game, std::span<const Lamp> vehicles,
                 std::span<const Lamp> street, float dt) override {
         if (game.quality != quality) preset(game.quality);
-        volume->Settings.MotionBlurAmount = game.paused() ? 0.f : .16f;
+        // Ease in a short shutter above city speeds. UI and stills stay sharp.
+        const float rush = smooth(22.f, 63.f, std::abs(game.player.speed()));
+        const float shutter = game.view == View::Cockpit ? .24f : .32f;
+        volume->Settings.MotionBlurAmount = game.paused() ? 0.f : rush * shutter;
         const Lens lens = game.camera();
         if (mirror) {
             const bool visible = game.weather.wet > .04f && lens.p.z > 6.08f && game.player.p.z < 10.f;

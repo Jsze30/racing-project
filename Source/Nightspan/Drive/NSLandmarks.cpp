@@ -8,6 +8,15 @@ constexpr Mat blue=glass(0x223b50), amber=lit(0xffaf58,2), ivory=lit(0xffe3b1,1.
 constexpr Mat ice=lit(0xc7e7ff,1.4f), teal=lit(0x54d9e8,1.6f);
 constexpr V3 read{0,1,0};
 
+// Keep the street-level shell and its collision bounds on the same local frame.
+// Opposite faces of the shaft form a rectangle through the center. Their
+// union follows the base polygon without closing off its diagonal corners.
+void shaftFoot(Geo g,float radius,int sides) {
+    V2 size=dir(Pi/sides)*(2*radius);
+    for (int i=0;i<sides/2;++i)
+        g.local({},(2*i+1)*Pi/sides).fixture(size,4);
+}
+
 // A street-facing elevation in the current frame, measured from its center.
 void pane(Geo g,V3 p,float w,float h,Mat m) {
     V3 a=read*(w*.5f), b=Up*(h*.5f);
@@ -204,7 +213,16 @@ void exchange(Tile& out,Geo g,int lod) {
     // The street opens onto the 24 x 18 m court between the two cores.
     for (float s : {-1.f,1.f}) {
         Geo wing=g.local({0,23*s,0});
-        wing.box({0,0,7.5f},{51,22,15},blue);
+        solidBox(wing,{0,0,7.5f},{51,22,15},blue);
+        if (g.mesh.layout) {
+            for (float y : {-9.f,0.f,9.f}) wing.fixture({1.34f,1.34f},1.08f,{26,y,0});
+            for (int j=0;j<6;++j) wing.fixture({.94f,.82f},15,{(j-2.5f)*9,11.2f*s,0});
+            Geo desk=wing.local({25.5f,4.5f*s,0});
+            for (float q : {-1.f,1.f}) desk.fixture({.92f,1.3f},1.12f,{.6f,2.83f*q,0});
+            if (s<0) desk.fixture({1.23f,4.1f},1.21f,{.72f,0,0});
+            else desk.local({.93f,.49f,0},-.18f).fixture({.83f,1.61f},1.63f);
+            continue;
+        }
         crownFin(g,s,lod);
         if (lod==2) continue;
         for (float z : {6.f,10.5f,14.65f})
@@ -238,7 +256,8 @@ void exchange(Tile& out,Geo g,int lod) {
             }
         }
     }
-    g.box({-9.25f,0,7.5f},{32.5f,24,15},glass(0x344750));
+    solidBox(g,{-9.25f,0,7.5f},{32.5f,24,15},glass(0x344750));
+    if (g.mesh.layout) return;
     for (float z : {71.f,154.f}) {
         g.box({0,0,z},{19,24,12},blue);
         for (float h : {-5.5f,5.5f}) g.box({0,0,z+h},{20,24,1},nickel);
@@ -268,11 +287,13 @@ void marketGate(Geo g,int lod) {
     constexpr Mat red=lacquer(0xad3932);
     int n=lod==2?8:lod?14:28;
     for (float s : {-1.f,1.f}) {
-        g.box({0,s*4.6f,2.6f},{1.4f,1.2f,5.2f},red);
+        solidBox(g,{0,s*4.6f,2.6f},{1.4f,1.2f,5.2f},red);
         if (lod==2) continue;
-        g.box({0,s*4.6f,.53f},{1.8f,1.65f,1.06f},stone);
+        solidBox(g,{0,s*4.6f,.53f},{1.8f,1.65f,1.06f},stone);
+        if (g.mesh.layout) continue;
         g.box({0,s*4.6f,5.1f},{1.9f,1.82f,.36f},steel(0xc09553));
     }
+    if (g.mesh.layout) return;
     auto arc=[&](int i,float r,float x) {
         float t=Pi*i/n;
         return V3{x,r*std::cos(t),5.2f+r*std::sin(t)};
@@ -327,7 +348,18 @@ void market(Tile& out,Geo g,int lod) {
         float peak=i?eave+5.4f:26.73f;
         float front=i?10:3;
         Geo hall=g.local({0,11.8f*i,0});
-        hall.box({(front-14)*.5f,0,eave*.5f},{front+14,11.8f,eave},0x693e36);
+        solidBox(hall,{(front-14)*.5f,0,eave*.5f},{front+14,11.8f,eave},0x693e36);
+        if (g.mesh.layout) {
+            if (!i) continue;
+            Geo stand=hall.local({front,0,0});
+            for (float s : {-1.f,1.f}) stand.fixture({2.3f,.6f},3.94f,{1.06f,5*s,0});
+            if (i<0) stand.fixture({1.47f,5.51f},1.075f,{.83f,1.59f,0});
+            else {
+                stand.fixture({1.08f,8.92f},1.195f,{1.33f,0,0});
+                for (int j=-3;j<=3;++j) stand.fixture({.62f,.62f},.79f,{2.48f,j*1.14f,0});
+            }
+            continue;
+        }
         for (float s : {-1.f,1.f}) {
             V3 a{-14.8f,6*s,eave}, b{front+1.2f,6*s,eave};
             V3 c{front+1.2f,0,peak}, d{-14.8f,0,peak};
@@ -477,6 +509,7 @@ void sailingBoard(Geo end,int lod) {
 
 void waitingSeats(Geo g,int count,Mat seat) {
     float w=count*.69f;
+    if (g.fixture({.61f,w},1.07f)) return;
     g.box({0,0,.34f},{.17f,w,.13f},iron);
     for (float s : {-1.f,1.f}) {
         float y=s*(w*.5f-.39f);
@@ -520,7 +553,15 @@ void arrivals(Tile& out,Geo end,int lod) {
 
 void ticketWindow(Geo booth) {
     constexpr Mat marine=steel(0x396478);
-    booth.box({0,0,1.54f},{1.38f,3.78f,3.08f},marine);
+    solidBox(booth,{0,0,1.54f},{1.38f,3.78f,3.08f},marine);
+    if (booth.mesh.layout) {
+        booth.fixture({.88f,3.85f},1.145f,{1,0,0});
+        for (float s : {-1.f,1.f}) {
+            booth.fixture({3.98f,.1f},1.09f,{3.52f,1.43f*s,0});
+            booth.fixture({.42f,.37f},1.3f,{5.56f,1.43f*s,0});
+        }
+        return;
+    }
     roomBay(booth,{.71f,0,1.61f},3.28f,1.8f,3,0,iron);
     booth.box({1,0,1.09f},{.88f,3.85f,.11f},nickel);
     pane(booth,{.71f,0,2.81f},3.56f,.49f,iron);
@@ -573,9 +614,16 @@ void passengerPier(Geo g,float height) {
 
 void terminalRoof(Geo g,int lod) {
     constexpr Mat marine=steel(0x567f92), shell=steel(0xb4c2c7,.42f);
-    g.box({-2,0,4.32f},{32,95,8.64f},blue);
+    solidBox(g,{-2,0,4.32f},{32,95,8.64f},blue);
     for (int j=0;j<16;++j) {
         float y=-48+6.f*j, h=roofHeight(j), k=roofHeight(j+1);
+        if (g.mesh.layout) {
+            for (float x : {-19.5f,18.5f}) {
+                if (j==0 || j==15) g.fixture({.52f,.52f},h,{x,y+6*(j==0?.13f:.87f),0});
+                if (j && j%2==0) g.fixture({1.1f,1.1f},1.3f,{x,y,0});
+            }
+            continue;
+        }
         V3 a{-20.8f,y,h},b{20.8f,y,h},c{20.8f,y+6,k},d{-20.8f,y+6,k};
         V3 drop=Up*.34f;
         g.quad(a,b,c,d,j%2?shell:trim);
@@ -702,9 +750,18 @@ void concourse(Tile& out,Geo g,int lod) {
 void terminal(Tile& out,Geo g,int lod) {
     constexpr Mat marine=steel(0x567f92);
     terminalRoof(g,lod);
-    terminalEnds(out,g,lod);
-    concourse(out,g,lod);
-    g.box({17.32f,-9,4.94f},{6.65f,6,9.88f},marine);
+    if (!g.mesh.layout) {
+        terminalEnds(out,g,lod);
+        concourse(out,g,lod);
+    }
+    solidBox(g,{17.32f,-9,4.94f},{6.65f,6,9.88f},marine);
+    if (!lod) for (float y : {-30.f,30.f}) ticketWindow(g.local({14.72f,y+3.6f,0}));
+    if (g.mesh.layout) {
+        for (float y : {-18.f,18.f,42.f}) waitingSeats(g.local({15.37f,y-4.44f,0}),3,marine);
+        Geo hall=g.local({-2,47.5f,0},Pi*.5f).local({0,7.84f,0});
+        for (float s : {-1.f,1.f}) waitingSeats(hall.local({1.18f,5.1f*s,0}),4,marine);
+        return;
+    }
     if (lod==2) return;
     g.box({16,0,4.56f},{5,94,.61f},marine);
     pane(g,{18.54f,19,4.51f},43,.085f,ivory);
@@ -714,7 +771,6 @@ void terminal(Tile& out,Geo g,int lod) {
     lettering(g,{20.72f,-9,5.21f},"SLIP 2",1.1f);
     pane(g,{20.68f,-9,2.22f},5.33f,4.44f,stone);
     if (lod) return;
-    for (float y : {-30.f,30.f}) ticketWindow(g.local({14.72f,y+3.6f,0}));
     for (float y : {-36.f,36.f}) lifeRing(g.local({19.1f,y,2.48f}));
     for (float y : {-42.f,-30.f,-18.f,6.f,18.f,30.f,42.f}) {
         for (float s : {-1.f,1.f}) {
@@ -774,8 +830,9 @@ void soundingDish(Geo g,int lod) {
 
 void gateRam(Geo g,int lod) {
     constexpr Mat rod=steel(0xbec7c5,.18f), barrel=steel(0x955340);
-    g.box({0,0,.57f},{2.41f,1.89f,1.14f},stone);
-    g.box({0,0,1.21f},{2.51f,1.94f,.2f},iron);
+    solidBox(g,{0,0,.57f},{2.41f,1.89f,1.14f},stone);
+    solidBox(g,{0,0,1.21f},{2.51f,1.94f,.2f},iron);
+    if (g.mesh.layout) return;
     g.tube({0,0,1.3f},{0,0,4.14f},.57f,barrel,lod?8:16,false);
     g.tube({0,0,4.14f},{0,0,7.21f},.31f,rod,lod?8:16,false);
     g.box({0,0,7.24f},{1.21f,1.51f,.84f},iron);
@@ -799,11 +856,14 @@ void gateRam(Geo g,int lod) {
     pane(g,{.69f,0,7.79f},.62f,.16f,amber);
 }
 
-void soundingGate(Tile& out,Geo g,int lod) {
-    constexpr Mat oxide=steel(0x884d3a,.6f);
-    Geo shaft=g.local({-7,-9,0});
-    int n=lod==2?8:lod?12:24;
-    shaft.cone({0,0,0},{0,0,30},5.7f,3.74f,stone,n,false);
+void soundingTower(Geo shaft,int n,int lod) {
+    constexpr float radius=5.7f;
+    if (shaft.mesh.layout) {
+        shaftFoot(shaft,radius,n);
+        for (float y : {-1.f,1.f}) shaft.fixture({.37f,.37f},4,{5.8f,y,0});
+        return;
+    }
+    shaft.cone({0,0,0},{0,0,30},radius,3.74f,stone,n,false);
     shaft.cone({0,0,29.8f},{0,0,32},3.82f,6.7f,trim,n,false);
     shaft.tube({0,0,32},{0,0,35.6f},6.1f,lod==2?lit(0xc3e0fc,.26f):glass(0x244351),n,false);
     shaft.tube({0,0,35.55f},{0,0,36},7,stone,n);
@@ -815,14 +875,25 @@ void soundingGate(Tile& out,Geo g,int lod) {
     }
     mount.tube({0,-2.43f,42},{0,2.43f,42},.63f,iron,n,false);
     soundingDish(mount.local({.73f,0,42.25f},0,.38f),lod);
-    g.box({8,0,3.26f},{2.24f,17,6.52f},oxide);
+}
+
+void soundingGate(Tile& out,Geo g,int lod) {
+    constexpr Mat oxide=steel(0x884d3a,.6f);
+    Geo shaft=g.local({-7,-9,0});
+    int n=lod==2?8:lod?12:24;
+    soundingTower(shaft,n,lod);
+    solidBox(g,{8,0,3.26f},{2.24f,17,6.52f},oxide);
     for (float s : {-1.f,1.f}) {
         Geo shed=g.local({8,15.5f*s,0});
         float h=s<0?8:10;
-        shed.box({0,0,h*.5f},{14,15,h},oxide);
-        shed.box({0,0,h+.22f},{14.8f,15.86f,.44f},trim);
+        solidBox(shed,{0,0,h*.5f},{14,15,h},oxide);
+        if (!g.mesh.layout) shed.box({0,0,h+.22f},{14.8f,15.86f,.44f},trim);
         if (lod==2) continue;
-        shed.box({0,0,.57f},{14.21f,15.4f,1.14f},stone);
+        solidBox(shed,{0,0,.57f},{14.21f,15.4f,1.14f},stone);
+        if (g.mesh.layout) {
+            for (float q : {-1.f,1.f}) shed.fixture({1.06f,1.51f},1.7f,{7.43f,5.93f*q,0});
+            continue;
+        }
         shutter(shed.local({7.11f,0,0}),8,5,lod);
         lettering(shed,{7.2f,0,6.49f},s<0?"SHED 6":"Winchwick Marine",1.22f);
         Geo side=shed.local({0,s*7.5f,0},s*Pi*.5f);
@@ -861,6 +932,10 @@ void soundingGate(Tile& out,Geo g,int lod) {
     }
     if (lod==2) return;
     for (float s : {-1.f,1.f}) gateRam(g.local({10.24f,6.96f*s,0}),lod);
+    if (g.mesh.layout) {
+        for (int i=-3;i<=3;++i) g.fixture({.42f,.23f},6.45f,{9.23f,2.25f*i,-.025f});
+        return;
+    }
     g.box({10.24f,0,7.27f},{.8f,13.96f,.72f},iron);
     if (!lod) {
         g.box({9.03f,0,6.59f},{2.1f,13.62f,.24f},trim);
@@ -906,11 +981,11 @@ void crane(Geo g,int index,int lod) {
     for (float s : {-1.f,1.f}) {
         for (float q : {-1.f,1.f}) {
             V3 foot{8*s,-4+14*q,.48f}, crown{3.4f*s,-4+12*q,deck};
-            chord(g,foot,crown,2.16f,cranePaint,lod==2?3:4);
+            if (!g.mesh.layout) chord(g,foot,crown,2.16f,cranePaint,lod==2?3:4);
             if (lod==2) continue;
-            g.box(foot+Up*.58f,{5.9f,2.84f,1.78f},iron);
-            g.box(foot+Up*1.68f,{5.8f,2.86f,.53f},cranePaint);
-            if (lod) continue;
+            solidBox(g,foot+Up*.58f,{5.9f,2.84f,1.78f},iron);
+            solidBox(g,foot+Up*1.68f,{5.8f,2.86f,.53f},cranePaint);
+            if (g.mesh.layout || lod) continue;
             for (float x : {-1.98f,0.f,1.98f}) {
                 V3 p=foot+V3{x,0,.35f};
                 g.tube(p-read*1.5f,p+read*1.5f,.65f,trim,9);
@@ -919,9 +994,12 @@ void crane(Geo g,int index,int lod) {
                 chord(g,lerp(foot,crown,z),lerp(foot,crown,z+.026f),2.29f,iron);
             chord(g,lerp(foot,crown,.54f),{s*3.4f,-4,deck},.94f,cranePaint);
         }
+        // The lower tie is a four-sided tube with one corner pointing down.
+        if (g.fixture({.88f,28},1.24f,{8*s,-4,1.38f})) continue;
         chord(g,{3.4f*s,-16,deck},top+V3{s,0,0},1.33f,cranePaint,3);
         chord(g,{3.4f*s,8,deck},top+V3{s,0,0},1.33f,cranePaint,3);
     }
+    if (g.mesh.layout) return;
     g.box({0,-12,deck},{8.8f,40,2.6f},cranePaint);
     g.box({0,-28,deck+2},{9.34f,12,6.24f},steel(0xadb4ad));
     g.beam(heel,toe,6.5f,1.86f,cranePaint);
@@ -1005,14 +1083,20 @@ void coldDock(Geo g,int lod) {
 }
 
 void lift(Tile& out,Geo g,int lod) {
-    for (float y : {-18.f,10.f}) {
+    if (!g.mesh.layout) for (float y : {-18.f,10.f}) {
         g.box({0,y,.13f},{77,.46f,.26f},iron);
         if (!lod) for (int j=-19;j<=19;++j)
             g.box({2.f*j,y,.09f},{.33f,2.14f,.18f},stone);
     }
     for (int i=-1;i<=1;++i) crane(g.local({25.f*i,0,0}),i,lod);
     Geo store=g.local({30,-35,0});
-    store.box({0,0,5.75f},{16,23,11.5f},0xc9c9bc);
+    solidBox(store,{0,0,5.75f},{16,23,11.5f},0xc9c9bc);
+    if (g.mesh.layout) {
+        for (float y : {-5.f,5.f}) for (float s : {-1.f,1.f})
+            store.fixture({.71f,.42f},5.13f,{8.42f,y+3.55f*s,0});
+        for (float s : {-1.f,1.f}) store.fixture({7.04f,.92f},.46f,{3.63f*s,-11.85f,.95f});
+        return;
+    }
     if (lod==2) return;
     store.box({0,0,10},{16.35f,23.47f,2.16f},iron);
     lettering(store,{8.26f,0,9.96f},"Rimehook Ice",1.5f);
@@ -1051,6 +1135,13 @@ void lift(Tile& out,Geo g,int lod) {
 }
 
 void orbit(Geo g,int lod) {
+    constexpr float radius=4.84f;
+    int sides=lod==2?6:lod?10:16;
+    if (g.mesh.layout) {
+        shaftFoot(g,radius,sides);
+        for (int i=0;i<8;++i) g.fixture({.37f,.37f},4,{dir(Tau*i/8)*4.9f,0});
+        return;
+    }
     Geo ring=g.local({0,0,76},-.23f,.62f);
     int n=lod==2?18:lod?30:60;
     auto at=[&](int i,float x,float r) {
@@ -1078,8 +1169,7 @@ void orbit(Geo g,int lod) {
         if (lod<2) for (float s : {-1.f,1.f})
             chord(ring,V3{std::sin(.62f),0,std::cos(.62f)}*(s*5),tip,.35f,nickel);
     }
-    int sides=lod==2?6:lod?10:16;
-    g.cone({0,0,0},{0,0,76},4.84f,1.38f,0xd5dedc,sides,false);
+    g.cone({0,0,0},{0,0,76},radius,1.38f,0xd5dedc,sides,false);
     g.cone({0,0,76},{0,0,105},1.38f,.68f,trim,sides,false);
     g.tube({0,0,105},{0,0,113},.38f,nickel,sides,false);
     g.tube({0,0,113},{0,0,114},.67f,teal,sides);
@@ -1132,7 +1222,17 @@ void laboratory(Tile& out,Geo g,int lod) {
         int floors=s>0?6:4;
         float h=4.2f*floors;
         Geo wing=g.local({s*2,24*s,0});
-        wing.box({0,0,h*.5f},{58,32,h},glass(0x22424b));
+        solidBox(wing,{0,0,h*.5f},{58,32,h},glass(0x22424b));
+        if (g.mesh.layout) {
+            wing.fixture({58.77f,32.78f},1.28f,{0,0,.01f});
+            wing.fixture({2.4f,13},5.48f,{30,0,0});
+            for (float q : {-1.f,1.f}) wing.fixture({1.13f,.33f},5.08f,{31.7f,6.28f*q,0});
+            if (s<0) {
+                wing.fixture({1.61f,5.94f},1.465f,{29.78f,9.59f,0});
+                wing.fixture({.89f,2.37f},.12f,{32.03f,-4.56f,.8f});
+            }
+            continue;
+        }
         wing.box({-17,0,h*.5f+1},{11,32.8f,h+2},ceramic);
         wing.box({0,0,h},{59,33,.96f},ceramic);
         for (int i=0;i<floors;++i) {
@@ -1232,7 +1332,19 @@ void trainHall(Geo hall,int bay,int lod) {
         float t=Pi*i/n;
         return V3{x,21.9f*std::cos(t),9+rise*std::sin(t)};
     };
-    hall.box({0,0,4.5f},{span*2,43.8f,9},glass(0x342f30));
+    solidBox(hall,{0,0,4.5f},{span*2,43.8f,9},glass(0x342f30));
+    if (hall.mesh.layout) {
+        for (float s : {-1.f,1.f}) for (float x=-span;x<=span;x+=9)
+            hall.fixture({1.22f,1.87f},1.62f,{x,21.26f*s,0});
+        Geo face=hall.local({span,0,0});
+        for (int i=-2;i<=2;++i) face.fixture({1.43f,1.19f},1.06f,{.67f,i*8.1f,0});
+        waitingSeats(face.local({1.16f,-12.15f,0}),6,cobalt);
+        if (bay==1) {
+            face.fixture({1.38f,4.21f},1.14f,{.91f,13.29f,0});
+            face.fixture({1.02f,2.21f},1.52f,{.87f,10.12f,0});
+        }
+        return;
+    }
     for (int i=0;i<n;++i) {
         V3 a=arc(i,span), b=arc(i+1,span), c=arc(i+1,-span), d=arc(i,-span);
         int panel=i*12/n;
@@ -1299,6 +1411,11 @@ void station(Tile& out,Geo g,int lod) {
         Geo hall=g.local({1.5f*i,(i-1)*44.8f,0});
         trainHall(hall,i,lod);
         Geo face=g.local({front,(i-1)*44.8f,0});
+        if (g.mesh.layout) {
+            if (i==1) face.fixture({1.81f,3.49f},2.66f,{1.01f,18.77f,0});
+            else face.fixture({.46f,3.41f},3.97f,{.19f,18.77f,.025f});
+            continue;
+        }
         if (i==1) {
             int sides=lod==2?10:lod?16:32;
             if (lod<2) face.tube({-.02f,0,13},{1.03f,0,13},3.58f,cobalt,sides);
@@ -1344,8 +1461,9 @@ void relayTower(Geo g,int lod) {
     };
     for (int i=0;i<4;++i) {
         V3 foot=vertex(i,0);
-        chord(g,foot,vertex(i,levels),.38f,nickel,lod==2?3:5);
-        if (lod<2) g.box(foot-Up*.15f,{1.33f,1.33f,.88f},stone);
+        if (!g.mesh.layout) chord(g,foot,vertex(i,levels),.38f,nickel,lod==2?3:5);
+        if (lod<2) solidBox(g,foot-Up*.15f,{1.33f,1.33f,.88f},stone);
+        if (g.mesh.layout) continue;
         for (int j=1;j<=levels;++j) {
             V3 a=vertex(i,j), b=vertex(i+1,j), c=vertex(i+1,j-1), d=vertex(i,j-1);
             chord(g,a,b,.23f,trim,lod==2?3:4);
@@ -1358,6 +1476,7 @@ void relayTower(Geo g,int lod) {
             }
         }
     }
+    if (g.fixture({.09f,.71f},20.5f,{-.52f,0,1})) return;
     g.box({0,0,21.64f},{3.33f,3.33f,.31f},iron);
     int n=lod==2?6:lod?12:20;
     g.cone({0,0,21.78f},{0,0,22.43f},1.08f,.71f,trim,n,false);
@@ -1410,10 +1529,20 @@ void relayCabinet(Geo g,int lod) {
 void redwatch(Tile& out,Geo g,int lod) {
     // The uphill shoulder rises toward the roadway. Carry the service bench
     // through the slope and seat the four lattice shoes above it.
-    g.box({-.7f,0,-.62f},{10.42f,20.8f,4.9f},stone);
+    solidBox(g,{-.7f,0,-.62f},{10.42f,20.8f,4.9f},stone);
     relayTower(g.local({0,-5.2f,0}),lod);
     Geo house=g.local({-1.42f,4.72f,1.83f});
-    house.box({0,0,2.23f},{7.25f,9.25f,4.46f},0x798875);
+    solidBox(house,{0,0,2.23f},{7.25f,9.25f,4.46f},0x798875);
+    if (g.mesh.layout) {
+        g.fixture({1.08f,3.37f},2.3f,{3.61f,-5.2f,1.83f});
+        for (float x : {3.19f,4.25f}) {
+            g.fixture({.1f,2.5f},1.09f,{x,-8.61f,1.83f});
+            g.fixture({.1f,4.65f},1.09f,{x,7.535f,1.83f});
+        }
+        for (int i=0;i<3;++i) house.fixture({.392f,2.36f},.66f,{6.13f+.39f*i,-1.78f,-.16f*(i+1)-.66f});
+        for (float s : {-1.f,1.f}) house.fixture({1.22f,.08f},1.48f,{6.37f,-1.78f+s*1.11f,-.48f});
+        return;
+    }
     for (float s : {-1.f,1.f}) {
         V3 a{-4.14f,s*5.21f,4.31f}, b{4.14f,s*5.21f,4.31f};
         V3 c{4.14f,0,6.27f}, d{-4.14f,0,6.27f};

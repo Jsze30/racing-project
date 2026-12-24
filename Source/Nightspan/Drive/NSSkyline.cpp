@@ -6,23 +6,24 @@ namespace night {
 // The ferry slip faces the Kiln power exchange. On the eastbound run out
 // of Crown the receiver stands just south of the approach across the water.
 static constexpr Lot Peaks[] = {
-    {{{ 1010, -300,6},{ 94, 94},0,616},Zone::Helix},
-    {{{  783, -612,6},{ 70, 72},0,286},Zone::Helix},
-    {{{ 1020, -540,6},{ 68, 64},0,175},Zone::Helix},
-    {{{ 2018,-1120,6},{120,120},0,359},Zone::Helix},
-    {{{ 1100, 1160,6},{ 86,112},0,432},Zone::Kiln},
+    {{{ 1010, -300,6},{ 94, 94},0,876},Zone::Helix},
+    {{{  783, -612,6},{ 70, 72},0,417},Zone::Helix},
+    {{{ 1020, -540,6},{ 68, 64},0,247},Zone::Helix},
+    {{{ 2018,-1120,6},{120,120},0,594},Zone::Helix},
+    {{{ 1100, 1160,6},{ 86,112},0,623},Zone::Kiln},
     {{{  976, 1490,6},{ 84, 94},0,287},Zone::Kiln},
-    {{{ 1940, 1920,6},{ 96,110},0,376},Zone::Kiln},
+    {{{ 1940, 1920,6},{ 96,110},0,396},Zone::Kiln},
     {{{ 2490,  595,6},{ 86,108},0,341},Zone::Kiln},
     {{{ 1860, 2340,6},{ 72, 72},0,312},Zone::Kiln},
-    {{{-1800, -300,6},{ 60, 66},0,323},Zone::Crown},
-    {{{-2340, -270,6},{100,104},0,462},Zone::Crown},
-    {{{-1850,-1040,6},{ 92, 94},0,387},Zone::Crown},
+    {{{-1800, -300,6},{ 60, 66},0,486},Zone::Crown},
+    {{{-2340, -270,6},{100,104},0,748},Zone::Crown},
+    {{{-1850,-1040,6},{ 92, 94},0,541},Zone::Crown},
     {{{-2470,  910,6},{ 88, 88},0,278},Zone::WestQuay},
     {{{-2200, 1690,6},{ 88,104},0,315},Zone::WestQuay},
-    {{{  315,-1080,6},{ 86, 90},0,253},Zone::Northline},
+    {{{  315,-1080,6},{ 86, 90},0,365},Zone::Northline},
 };
 static constexpr Mat Rib=steel(0x596e80), Casing=steel(0x303c50);
+static constexpr float TrimHeight=110; // Above this, sub-metre reveals read as flat strips even in close tiles.
 static constexpr Mat Obstruction=lit(0xff4135,9);
 
 static bool overlapsSite(V2 center,V2 half,const Lot& other) {
@@ -69,6 +70,7 @@ static bool keepOpen(V2 p) {
     if (std::abs(p.x)<560 && p.y>-820) return true;
     if (p.x<0 && p.x>-1640 && p.y>180) return true;
     if (p.y>-1240 && p.y<-400 && std::abs(p.x+1390)<220) return true;
+    if (p.y>-1450 && p.y<-476 && std::abs(p.x+1750-(p.y+1450)*.35f)<88) return true;
     if (p.y>-495 && p.y<240 && std::abs(p.x+1410-(p.y+476)*.44f)<195) return true;
     if (p.y>-800 && p.y<-300 && std::abs(p.x-1450)<135) return true;
     if (p.x>0 && p.x<900 && p.y>1110 && p.y<1450) return true;
@@ -109,7 +111,7 @@ static void nightFloors(Geo side,float w,float lo,float hi,int floors,int bays,
         float lightHeight=suite ? storey*.82f : 1.32f;
         if (core) u*=hand;
         stripe(side,u,z,(count-.25f)*pitch,lightHeight,lit(color,suite ? power*.64f : power),.17f);
-        if (!detail) for (int k=1;k<count;++k)
+        if (!detail && z<TrimHeight) for (int k=1;k<count;++k)
             stripe(side,u+(k-count*.5f)*pitch,z,.21f,lightHeight+.08f,Casing,.23f);
     }
 }
@@ -118,7 +120,10 @@ static void nightFloors(Geo side,float w,float lo,float hi,int floors,int bays,
 // same occupied rooms stay lit across all three detail levels.
 static void storeys(Geo g,V2 size,float lo,float hi,Mat wall,unsigned seed,int detail) {
     float x=size.x*.5f,y=size.y*.5f;
-    g.quad({-x,-y,hi},{x,-y,hi},{x,y,hi},{-x,y,hi},Casing);
+    if (g.mesh.layout) {
+        if (lo>=0) return;
+        g.fixture(size,hi-lo,Up*lo);
+    } else g.quad({-x,-y,hi},{x,-y,hi},{x,y,hi},{-x,y,hi},Casing);
     bool apartments=wall.surface==Surface::FacadeA;
     float nx=apartments ? 16 : 40, ny=apartments ? 12 : 40;
     int floors=std::max(1,int(std::round((hi-lo)/(apartments ? 3.4f : 4.1f))));
@@ -126,6 +131,9 @@ static void storeys(Geo g,V2 size,float lo,float hi,Mat wall,unsigned seed,int d
         float w=i%2 ? size.x : size.y, a=w*.5f;
         int bays=std::max(1,int(std::round(w/3)));
         Geo side=g.local({dir(i*Pi*.5f)*(i%2 ? y : x),0},i*Pi*.5f);
+        if (lo<0 && (detail<2 || g.mesh.layout))
+            solidBox(side,{.27f,0,1.84f},{.79f,w-.28f,4.6f},Casing);
+        if (g.mesh.layout) continue;
         Rng phase{mixBits(seed+i)};
         V2 uv{phase.index(int(nx))/nx,phase.index(int(ny))/ny};
         V2 repeat{bays/nx,floors/ny};
@@ -136,10 +144,10 @@ static void storeys(Geo g,V2 size,float lo,float hi,Mat wall,unsigned seed,int d
         side.panel({0,-a,lo},{0,a,lo},{0,a,hi},{0,-a,hi},glazing,
                    uv+V2{0,repeat.y},uv+repeat,uv+V2{repeat.x,0},uv);
         float span=hi-lo;
-        nightFloors(side,w,lo,hi,floors,bays,phase,glazing,detail);
+        // The distant facade tile already contains the occupied windows.
         if (detail==2) continue;
+        nightFloors(side,w,lo,hi,floors,bays,phase,glazing,detail);
         if (lo<0) {
-            side.box({.27f,0,1.84f},{.79f,w-.28f,4.6f},Casing);
             stripe(side,0,3.87f,w-.34f,.15f,lit(0xffc281,3.2f),.73f);
             if (!detail) for (int j=0;j<bays;++j) {
                 float u=(j+.5f)*w/bays-a;
@@ -149,12 +157,13 @@ static void storeys(Geo g,V2 size,float lo,float hi,Mat wall,unsigned seed,int d
         }
         for (int j=1;j<bays;j+=detail ? 5 : 2) {
             float u=w*j/bays-a;
-            side.box({.15f,u,(hi+lo)*.5f},{.42f,.32f,span-.1f},Rib);
+            if (detail || lo>TrimHeight) stripe(side,u,(hi+lo)*.5f,.32f,span-.1f,Rib,.36f);
+            else side.box({.15f,u,(hi+lo)*.5f},{.42f,.32f,span-.1f},Rib);
         }
         for (int level=9;level<floors;level+=9) {
             float z=lo+span*level/floors;
             stripe(side,0,z,w,1.45f,Casing,.41f);
-            if (!detail) {
+            if (!detail && z<TrimHeight) {
                 side.box({.4f,0,z+.67f},{.64f,w,.19f},Rib);
                 stripe(side,.26f*w,z-.37f,w*.32f,.18f,lit(0xfad7a2,2),.48f);
             }
@@ -212,12 +221,15 @@ static void receiver(Geo g,V2 size,float h,Mat glassWall,Mat accent,unsigned see
         Geo face=g.local({},i*Pi*.5f);
         float r=size.x*.35f;
         for (float s : {-1.f,1.f}) {
-            face.box({r,s*r*.82f,h*.275f},{2.7f,4.7f,h*.55f},Casing);
+            solidBox(face,{r,s*r*.82f,h*.275f},{2.7f,4.7f,h*.55f},Casing);
+            if (g.mesh.layout) continue;
             stripe(face,s*r*.82f,h*.434f,1.65f,h*.212f,accent,r+1.5f);
         }
+        if (g.mesh.layout) continue;
         stripe(face,0,h*.721f,size.x*.55f,2.2f,accent,size.x*.275f+.72f);
         if (i%2==0) face.text({r+.81f,0,h*.505f},{0,-1,0},Up,"HELIX",8,lit(0xe1faff,5));
     }
+    if (g.mesh.layout) return;
     // Show the underside of the lower array from Crown Approach.
     orbitalDeck(g.local(Up*(h*.798f)),radius,accent,detail,h>400 ? -.54f : 0);
     if (h>400) orbitalDeck(g.local(Up*(h*.85f)),radius*.74f,lit(0xaacfff,3.2f),detail);
@@ -229,6 +241,15 @@ static void receiver(Geo g,V2 size,float h,Mat glassWall,Mat accent,unsigned see
 static void powerExchange(Geo g,V2 size,float h,Mat windows,Mat accent,unsigned seed,int detail) {
     float x=size.x*.43f,y=size.y*.5f, deck=h*.58f;
     storeys(g,{2*x,1.9f*y},-1,deck,windows,seed,detail);
+    for (float face : {0.f,Pi}) {
+        Geo side=g.local({},face);
+        for (float s : {-1.f,1.f}) {
+            float high=deck-7;
+            solidBox(side,{x,s*.81f*y,high*.5f},{2.4f,5,high},Rib);
+            if (!g.mesh.layout) stripe(side,s*.81f*y,high*.75f,1.55f,high*.48f,accent,x+1.38f);
+        }
+    }
+    if (g.mesh.layout) return;
     float crossHeight=h*.793f;
     for (float s : {-1.f,1.f}) {
         float top=h*(s<0 ? .965f : .877f);
@@ -248,11 +269,6 @@ static void powerExchange(Geo g,V2 size,float h,Mat windows,Mat accent,unsigned 
     for (float face : {0.f,Pi}) {
         Geo side=g.local({},face);
         stripe(side,0,crossHeight,.61f*y,3,accent,x*.67f+.2f);
-        for (float s : {-1.f,1.f}) {
-            float high=deck-7;
-            side.box({x,s*.81f*y,high*.5f},{2.4f,5,high},Rib);
-            stripe(side,s*.81f*y,high*.75f,1.55f,high*.48f,accent,x+1.38f);
-        }
         side.text({x+.84f,0,deck-14},{0,-1,0},Up,"KILN",11,accent);
         if (detail<2) {
             for (int j=0;j<6;++j) {
@@ -276,11 +292,13 @@ static void steppedSpire(Geo g,V2 size,float h,Mat windows,Mat accent,unsigned s
             float x=j%2 ? plan.y*.5f : plan.x*.5f;
             float y=j%2 ? plan.x*.5f : plan.y*.5f;
             for (float s : {-1.f,1.f}) {
-                side.box({x,s*y*.86f,(lo+hi)*.5f+1.5f},{2.65f,3.4f,hi-lo+3},Rib);
+                solidBox(side,{x,s*y*.86f,(lo+hi)*.5f+1.5f},{2.65f,3.4f,hi-lo+3},Rib);
+                if (g.mesh.layout) continue;
                 stripe(side,s*y*.86f,hi-(hi-lo)*.27f,1.44f,(hi-lo)*.54f,accent,x+1.5f);
             }
-            stripe(side,0,hi-3,y*1.53f,2.6f,accent,x+.83f);
+            if (!g.mesh.layout) stripe(side,0,hi-3,y*1.53f,2.6f,accent,x+.83f);
         }
+        if (g.mesh.layout) return;
     }
     aerial(g.local(Up*(h*.89f)),h*.11f,accent,detail);
 }
@@ -293,7 +311,7 @@ static void stackedWings(Geo g,V2 size,float h,Mat windows,Mat accent,unsigned s
     // Raise both outboard wings to leave a view through the lifting bay.
     bool gantry=y>=100;
     const float levels[]={gantry ? .94f : .73f,gantry ? .62f : .94f,gantry ? .82f : .61f};
-    if (gantry) {
+    if (gantry && !g.mesh.layout) {
         V3 high{0,-y*.29f,h*.91f},low{0,y*.29f,h*.77f};
         g.beam(high,low,x*.52f,12,Rib);
         for (float side : {-1.f,1.f}) {
@@ -301,7 +319,7 @@ static void stackedWings(Geo g,V2 size,float h,Mat windows,Mat accent,unsigned s
             g.beam(high+lip,low+lip,.68f,3.6f,accent);
         }
     }
-    g.box({0,0,h*.30f},{x*.44f,y*.74f,h*.61f},Casing);
+    solidBox(g,{0,0,h*.30f},{x*.44f,y*.74f,h*.61f},Casing);
     for (int i=-1;i<=1;++i) {
         float level=h*levels[i+1];
         V2 plan{x*(i==0 ? .72f : .86f),y*(i==0 ? .34f : .25f)};
@@ -310,14 +328,16 @@ static void stackedWings(Geo g,V2 size,float h,Mat windows,Mat accent,unsigned s
         for (float face : {0.f,Pi}) {
             Geo wall=wing.local({},face);
             float edge=plan.x*.5f;
+            if (i==0) solidBox(wall,{edge,0,level*.456f},{2.8f,5,level*.92f},Casing);
+            if (g.mesh.layout) continue;
             for (int j=0;j<3;++j)
                 stripe(wall,0,level-3.2f-3*j,plan.y*.85f,1.24f,accent,edge+.85f);
             if (i==0) {
-                wall.box({edge,0,level*.456f},{2.8f,5,level*.92f},Casing);
                 for (int j=0;j<6;++j)
                     stripe(wall,0,level*(.43f+.086f*j),2.5f,level*.075f,accent,edge+1.55f);
             }
         }
+        if (g.mesh.layout) continue;
         if (i==(gantry ? -1 : 0)) {
             for (float s : {-1.f,1.f})
                 aerial(wing.local({s*x*.26f,0,level}),h*.06f,accent,detail);
@@ -327,10 +347,53 @@ static void stackedWings(Geo g,V2 size,float h,Mat windows,Mat accent,unsigned s
     }
 }
 
+// Two lift banks carry an open crown. At Helix they cradle a vertical
+// induction ring. Across the harbour a sloping transfer hall joins the fins.
+static void splitSummit(Geo g,const Lot& lot,Mat windows,unsigned seed,int detail) {
+    bool ring=lot.zone==Zone::Helix;
+    Mat neon=lit(ring ? 0xa777ff : 0xff8642,5.4f);
+    float x=lot.size.x,y=lot.size.y,h=lot.height;
+    float shoulder=h*(ring ? .71f : .57f);
+    storeys(g,{.8f*x,.94f*y},-1,shoulder,windows,seed,detail);
+    if (g.mesh.layout) return;
+    for (float s : {-1.f,1.f}) {
+        Geo fin=g.local({0,s*y*.35f,0});
+        float top=h*(ring ? .94f : s<0 ? .96f : .78f);
+        storeys(fin,{.55f*x,.20f*y},shoulder,top,windows,seed+(s<0 ? 4 : 8),detail);
+        for (float face : {0.f,Pi}) {
+            Geo wall=fin.local({},face);
+            stripe(wall,0,(top+shoulder)*.5f,.1f*y,top-shoulder,Casing,.275f*x+.58f);
+            stripe(wall,0,(top+shoulder)*.5f,2.6f,top-shoulder,neon,.275f*x+.65f);
+            Geo base=g.local({},face);
+            stripe(base,s*.35f*y,shoulder*.71f,3.2f,shoulder*.56f,neon,.4f*x+.58f);
+        }
+        float rise=ring || s<0 ? h-top : .045f*h;
+        V3 foot{0,s*.078f*y,top};
+        fin.box(foot+Up*((rise-3)*.5f),{.33f*x,.028f*y,rise+3},Rib);
+        fin.box(foot+Up*rise,{.34f*x,.03f*y,1.8f},neon);
+    }
+    if (ring) {
+        V3 hub=Up*(h*.83f);
+        int n=detail==2 ? 20 : 48;
+        g.torus(hub,{1,0,0},y*.242f,3.2f,Rib,n,6);
+        for (float s : {-1.f,1.f})
+            g.torus(hub+V3{3*s,0,0},{1,0,0},y*.242f,1.4f,neon,n,4);
+    } else {
+        V3 a{0,-.35f*y,h*.89f},b{0,.35f*y,h*.72f};
+        g.beam(a,b,.45f*x,15,Casing);
+        for (float s : {-1.f,1.f}) {
+            V3 offset{s*.226f*x,0,0};
+            g.beam(a+offset,b+offset,.6f,5,neon);
+        }
+    }
+}
+
 static void peakTower(Geo g,const Lot& lot,int detail) {
     unsigned seed=mixBits(cellKey(cellCoord(lot.base.x),cellCoord(lot.base.y)));
     Mat windows{0xbad6ee,.25f,.27f,3.8f,Surface::FacadeB};
-    if (lot.zone==Zone::Helix && lot.height>320) {
+    if ((lot.zone==Zone::Helix && lot.size.x==120) || (lot.zone==Zone::Crown && lot.size.x==92)) {
+        splitSummit(g,lot,windows,seed,detail);
+    } else if (lot.zone==Zone::Helix && lot.height>500) {
         receiver(g,lot.size,lot.height,windows,lit(0x23edff,5.5f),seed,detail);
     } else if (lot.zone==Zone::Kiln && lot.height>350) {
         windows.color=0xe6d2c6;
@@ -457,9 +520,9 @@ static void backTower(Geo g,const Lot& lot,int detail) {
     Mat glazing{hue,.28f,.23f,glow,housing ? Surface::FacadeA : Surface::FacadeB};
     float h=lot.height;
     V2 size=lot.size;
-    int form=rng.index(5);
+    int form=rng.index(h>185 && size.y>24 ? 6 : 5);
     float split=h*rng.range(.54f,.78f);
-    bool step=form==0 || form==1 || form==3;
+    bool step=form==0 || form==1 || form==3 || form==5;
     V2 roof=size;
     if (form==0) {
         split=h-std::min(21.f,h*.16f);
@@ -469,6 +532,19 @@ static void backTower(Geo g,const Lot& lot,int detail) {
     float rise=std::min(h*.106f,14.f);
     if (form==4) h-=std::min(h*.15f,21.f);
     storeys(g,size,-1,step ? split : h,glazing,lot.seed,detail);
+    if (g.mesh.layout) return;
+    if (form==5) {
+        // Stagger the two penthouses and rake their roofs away from the slot.
+        V2 blade{size.x*.78f,size.y*.38f};
+        for (float s : {-1.f,1.f}) {
+            Geo wing=g.local({s*size.x*.08f,s*size.y*.28f,0},s<0 ? 0 : Pi);
+            float top=s<0 ? h : h-(h-split)*.43f;
+            storeys(wing,blade,split,top,glazing,lot.seed+(s<0 ? 4 : 8),detail);
+            rakedRoof(wing.local(Up*top),blade,rise*1.6f,accent);
+            stripe(wing,0,(top+split)*.5f,1.5f,top-split,accent,blade.x*.5f+.83f);
+        }
+        return;
+    }
     V2 shift{(size.x-roof.x)*.28f,(roof.y-size.y)*.34f};
     Geo tower=g.local({shift,0});
     bool bright=rng.index(4)==0;
@@ -499,7 +575,7 @@ static void backTower(Geo g,const Lot& lot,int detail) {
             flashing(wall,w,h);
             if (!detail) {
                 for (float s : {-1.f,1.f})
-                    wall.box({.28f,s*(w*.5f-.38f),(h+bottom)*.5f},{.72f,.58f,span-.72f},Rib);
+                    wall.box({.28f,s*(w*.5f-.45f),(h+bottom)*.5f},{.72f,.58f,span-.72f},Rib);
             }
         }
     }
@@ -528,39 +604,56 @@ void skylineGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
 
 void siteTowers(const City& city,Cell& cell) {
     cell.towers.clear();
-    // Vary the block subdivision, keeping each site's full rotated envelope
-    // inside its own plot. Placement is independent of tile generation order.
+    V2 center=cellCenter(cell.x,cell.y);
     Rng block{mixBits(cellKey(cell.x,cell.y)^0xdc35fea1u)};
-    int n=block.index(4) ? 2 : 1;
-    float pitch=CellSize/n;
-    for (int i=0;i<n*n;++i) {
+    V2 fromPeak=center-Peaks[0].base.xy();
+    for (const Lot& peak : Peaks) {
+        V2 delta=center-peak.base.xy();
+        if (len2(delta)<len2(fromPeak)) fromPeak=delta;
+    }
+    float core=smooth(825,90,len(fromPeak));
+    Zone district=zoneAt(center);
+    bool downtown=district==Zone::Crown || district==Zone::Helix;
+    float density=downtown ? .68f+.32f*core : .84f*core;
+    if (block.value()>.76f+density) return;
+
+    // Try an anchor first, then smaller parcels in the remaining gaps. Keep
+    // the rotated envelope and half the service lane within the owner cell.
+    // No site depends on which neighbouring cell happened to build first.
+    int attempts=6+int(32*density);
+    int limit=1+block.index(2)+int(3*density);
+    for (int i=0;i<attempts && int(cell.towers.size())<limit;++i) {
         Rng rng{block.next()};
-        V2 center{cell.x*CellSize+(i%n+.5f)*pitch,cell.y*CellSize+(i/n+.5f)*pitch};
-        V2 p=center+V2{rng.range(-.109f,.109f),rng.range(-.109f,.109f)}*pitch;
+        float width=i==0 ? rng.range(32,56) : rng.range(19,34);
+        V2 size{width,width*rng.range(.76f,1.36f)};
+        float yaw=rng.range(-.19f,.19f);
+        V2 half=(size+V2{size.y,size.x}*std::abs(yaw))*.5f+V2{1,1};
+        V2 room=V2{CellSize*.5f-4,CellSize*.5f-4}-half;
+        V2 p=center+V2{rng.range(-room.x,room.x),rng.range(-room.y,room.y)};
         if (keepOpen(p) || waterAt(p)) continue;
         Zone zone=zoneAt(p);
         if (zone==Zone::Breakwater || (zone==Zone::Highbank && p.y<-1530)) continue;
-
-        V2 fromPeak=p-Peaks[0].base.xy();
-        V2 size=V2{rng.range(.39f,.62f),rng.range(.41f,.63f)}*pitch;
-        float yaw=rng.range(-.134f,.134f);
-        V2 half=(size+V2{size.y,size.x}*std::abs(yaw))*.5f+V2{1,1};
         bool occupied=false;
-        for (const Lot& peak : Peaks) {
-            V2 delta=p-peak.base.xy();
+        for (const Lot& peak : Peaks)
             if (overlapsSite(p,half+V2{16,16},peak)) occupied=true;
-            if (len2(delta)<len2(fromPeak)) fromPeak=delta;
-        }
-        float core=smooth(780,80,len(fromPeak));
-        if (occupied || rng.value()>.36f+.47f*core || !vacant(city,p,half)) continue;
-        // Each group steps up towards its landmark. A quarter turn with
-        // exchanged axes keeps the original footprint and sight reserves.
+        for (const Lot& other : cell.towers)
+            if (overlapsSite(p,half+V2{9,9},other)) occupied=true;
+        if (occupied || !vacant(city,p,half)) continue;
+
+        // Face the nearest landmark across the shorter run of blocks.
         if (std::abs(fromPeak.x)>std::abs(fromPeak.y)) {
             yaw+=fromPeak.x<0 ? Pi*.5f : -Pi*.5f;
             std::swap(size.x,size.y);
         } else if (fromPeak.y<0) yaw+=Pi;
-        float scale=zone==Zone::Highbank ? .52f : 1;
-        float h=scale*rng.range(42.f+28*core,127.f+175*core)*(n==1 ? 1.12f : .87f);
+        float h=rng.range(42+34*core,132+192*core);
+        if (zone==Zone::Crown || zone==Zone::Helix) {
+            float scale=lerp(.76f,1.19f,sat((width-22)/26));
+            h=scale*rng.range(71+81*core,240+245*core);
+        } else if (zone==Zone::Highbank) h=rng.range(26,73);
+        // Step down to the ferry basins. Keep the Kiln exchange and the
+        // Helix receiver visible above the near side of the water.
+        if (p.y>-820 && std::abs(p.x)<1150)
+            h*=lerp(.32f,1.f,smooth(815,1150,std::abs(p.x)));
         cell.towers.push_back({{{p,6},size,yaw,h},zone,Landmark::None,rng.next()});
     }
 }

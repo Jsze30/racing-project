@@ -7,10 +7,12 @@ namespace night {
 // the split between its fins opens directly onto the high span.
 static constexpr V2 bridgeCrest{-750,1318};
 static constexpr V2 exchangeSite{-1410,-476};
+static constexpr V2 marketSite{-1684,574};
 static constexpr V2 ferrySite{-1002,1067};
 static constexpr V2 craneSite{765,1260};
 static constexpr V2 radarSite{-195,1050};
 static constexpr V2 orbitSite{1420,-716};
+static constexpr V2 stationSite{827,-1258};
 static constexpr V2 relaySite{-1280,-1349};
 
 static float streetReserve(const Road& road) {
@@ -83,66 +85,78 @@ static bool preservesViews(const Lot& lot,V2 front,V2 garage) {
     return true;
 }
 
-static float crownHeight(V2 p,V2 size,Rng& rng) {
-    // Two clusters of offices, with hotels between them and a low waterfront.
-    float core=sat(1-len(p-exchangeSite)/570);
-    float west=sat(1-len(p-V2{-1970,-330})/320);
-    float density=std::max(core,west*.67f);
-    if (size.y>=36 && size.x>=30 && rng.value()<density*.85f)
-        return 15+3.9f*(25+rng.index(1+static_cast<int>(density*16)));
-    return 7.8f+3.9f*(3+rng.index(6+static_cast<int>(density*12)));
-}
-
 static void frameExchange(Lot& lot,V2 front) {
     // Cap intervening roofs below the bottom of the slot, allowing for plant
     // on the roof and the nearest corner of the footprint.
-    for (V3 eye : {V3{bridgeCrest,38},V3{-1750,-1450,18},V3{-1100,0,4}}) {
+    for (V3 eye : {V3{bridgeCrest,38},V3{relaySite,108},V3{-1750,-1450,18},V3{-1100,0,4}}) {
         if (!cutsLot(lot,front,eye.xy(),exchangeSite,40)) continue;
         V2 ray=exchangeSite-eye.xy();
         float t=sat((dot(lot.base.xy()-eye.xy(),unit(ray))-.5f*len(lot.size))/len(ray));
         float ceiling=lerp(eye.z,171.f,t)-lot.base.z-6;
-        lot.height=std::min(lot.height,3.9f*std::floor(ceiling/3.9f));
+        if (lot.height>ceiling) {
+            float step=lot.zone==Zone::Lantern ? 3.3f : lot.zone==Zone::WestQuay ? 3.6f : 3.9f;
+            lot.height-=step*std::ceil((lot.height-ceiling)/step);
+        }
     }
 }
 
-static Lot streetLot(Zone zone,std::uint32_t seed,float previousHeight) {
+static Lot streetLot(V2 p,std::uint32_t seed,float previousHeight,float blockRise,bool infill) {
     Lot lot;
-    lot.zone=zone;
+    lot.zone=zoneAt(p);
     lot.seed=seed;
     Rng shape{mixBits(seed^0x6a102f37u)}, floors{mixBits(seed^0xa71dc8u)};
-    auto bays=[&](int low,int high) { return 3.f*(low+shape.index(high-low+1)); };
-    auto roof=[&](float lowest,float step,int levels) {
+    auto bays=[&](int low,int high) { return 3.f*(low+shape.index(infill ? 2 : high-low+1)); };
+    // Each side of a street has its own profile. Narrow plots step down
+    // between the towers and the tallest buildings gather around local hubs.
+    Rng mass{mixBits(seed^0x94e622c1u)};
+    float rise=blockRise*mass.range(.48f,1.14f);
+    auto roof=[&](float lowest,float step,int levels,float extra=0.f) {
+        lowest+=step*std::round(extra*rise);
         int n=floors.index(levels);
         if (lowest+n*step==previousHeight) n=(n+1)%levels;
         return lowest+n*step;
     };
-    switch (zone) {
-    case Zone::Crown:
-        lot.size=shape.index(7)==0 ? V2{54,72} : V2{bays(8,15),bays(7,17)};
+    switch (lot.zone) {
+    case Zone::Crown: {
+        lot.size=!infill && shape.index(7)==0 ? V2{54,72} : V2{bays(8,15),bays(7,17)};
+        float distance=len(p-exchangeSite);
+        float core=smooth(790,140,distance);
+        float west=smooth(590,80,len(p-V2{-2050,-330}));
+        float density=std::max(core,west*.86f);
+        bool tower=lot.size.y>=30 && lot.size.x>=27 && mass.value()<.24f+.66f*density;
+        float storeys=(12+23*density+14*west)*smooth(65,235,distance);
+        lot.height=tower ? roof(15+3.9f*15,3.9f,10,storeys)
+                         : roof(19.5f,3.9f,6,4+11*density);
         break;
+    }
     case Zone::Lantern:
         lot.size={bays(5,8),bays(2,4)};
-        lot.height=roof(4.5f+3*3.3f,3.3f,5);
+        lot.height=roof(4.5f+3*3.3f,3.3f,5,lot.size.y>=9 ? 7*smooth(125,350,len(p-marketSite)) : 0);
         break;
-    case Zone::WestQuay:
+    case Zone::WestQuay: {
         lot.size={bays(7,13),bays(8,16)};
-        lot.height=roof(7.2f,3.6f,3);
+        // Only the quay hotels grow. The open ramp decks stay below 15 m.
+        bool hotel=mixBits(seed^0x92837fu)%5>=3;
+        lot.height=roof(7.2f,3.6f,3,hotel ? 20*smooth(260,580,len(p-ferrySite)) : 0);
         break;
+    }
     case Zone::Breakwater:
         lot.size={bays(5,9),bays(6,12)};
         lot.height=roof(6,1.5f,4);
         break;
     case Zone::Kiln:
         lot.size={bays(11,22),bays(12,26)};
-        lot.height=roof(10,1.5f,5);
+        lot.height=roof(10,1.5f,5,11*smooth(265,630,len(p-craneSite)));
         break;
     case Zone::Helix:
         lot.size={bays(8,13),bays(9,18)};
-        lot.height=roof(16.8f,4.2f,4);
+        lot.height=roof(16.8f,4.2f,4,(9+18*smooth(850,100,len(p-V2{1810,-360})))
+                        *smooth(140,310,len(p-orbitSite)));
         break;
     case Zone::Northline:
         lot.size={bays(6,10),bays(5,10)};
-        lot.height=roof(13.2f,3.3f,3);
+        lot.height=roof(13.2f,3.3f,3,(6+16*smooth(740,100,len(p-V2{1410,-1370})))
+                        *smooth(150,340,len(p-stationSite)));
         break;
     case Zone::Highbank:
         lot.size={bays(4,6),bays(4,7)};
@@ -193,12 +207,12 @@ static void reserveSites(auto& place) {
         place(Lot{{{p,0},size,yaw,height},zone,id,mixBits(0x6e730100u+static_cast<unsigned>(id))});
     };
     site(Landmark::TwinCrown,Zone::Crown,exchangeSite,{54,72},heading(bridgeCrest-exchangeSite),216);
-    site(Landmark::Market,Zone::Lantern,{-1684,574},{30,36},south,27);
+    site(Landmark::Market,Zone::Lantern,marketSite,{30,36},south,27);
     site(Landmark::Ferry,Zone::WestQuay,ferrySite,{42,96},south,21);
     site(Landmark::Radar,Zone::Breakwater,radarSite,{36,48},-south,50);
     site(Landmark::Crane,Zone::Kiln,craneSite,{78,96},south,72);
     site(Landmark::Laboratory,Zone::Helix,orbitSite,{72,84},south,114);
-    site(Landmark::Station,Zone::Northline,{827,-1258},{84,135},0,30);
+    site(Landmark::Station,Zone::Northline,stationSite,{84,135},0,30);
     site(Landmark::Beacon,Zone::Highbank,relaySite,{12,21},south,24);
 
     // Matched landings across a 30 m campus street and a 24 m ferry forecourt.
@@ -228,23 +242,31 @@ static std::uint32_t blockSeed(const Road& road,float side) {
     return mixBits(seed^(side>0 ? 0xb594f201u : 0x32de8a17u));
 }
 
-static void buildFrontage(const Road& road,float side,auto& place) {
+static void buildFrontage(const Road& road,float side,bool infill,auto& place) {
     // Tidemark follows the old sea wall clockwise. Leave its promenade open.
     if (road.name=="Tidemark Drive" && side>0) return;
+    if (infill && road.kind==Street::Ridge) return;
     std::uint32_t block=blockSeed(road,side);
+    float blockRise=Rng{block}.range(.22f,1.18f);
+    if (infill) block=mixBits(block^0xd8e043fdu);
     float setback=streetReserve(road);
     float cursor=road.kind==Street::Local ? 15.f : 21.f;
+    if (infill) cursor-=5;
     float end=road.length()-cursor;
     float previousHeight=0;
     for (std::uint32_t i=0;cursor+6<=end;++i) {
         std::uint32_t seed=mixBits(block+i);
         Rng spacing{mixBits(seed^0x587aa325u)};
         V2 outward=right(unit(road.tangent(cursor).xy()))*side;
-        Zone zone=zoneAt(road.at(cursor).xy()+outward*(setback+12));
-        Lot lot=streetLot(zone,seed,previousHeight);
+        V2 p=road.at(cursor).xy()+outward*(setback+12);
+        Lot lot=streetLot(p,seed,previousHeight,blockRise,infill);
+        Zone zone=lot.zone;
         float station=cursor+lot.size.y*.5f;
         if (cursor+lot.size.y>end) break;
-        cursor+=lot.size.y+sideYard(zone,spacing);
+        cursor+=infill ? lot.size.y*.5f : lot.size.y+sideYard(zone,spacing);
+        if (infill && (zone==Zone::Highbank || zone==Zone::Breakwater || zone==Zone::Lantern
+            || len(p-ferrySite)<260 || len(p-stationSite)<150 || len(p-orbitSite)<140
+            || len(p-craneSite)<265)) continue;
 
         V2 front=right(unit(road.tangent(station).xy()))*(-side);
         V2 street=road.at(station).xy();
@@ -261,11 +283,6 @@ static void buildFrontage(const Road& road,float side,auto& place) {
         V2 center=street-front*(setback+yard+lot.size.x*.5f);
         lot.base={center,0};
         lot.yaw=heading(front);
-        if (zone==Zone::Crown) {
-            Rng floors{mixBits(seed^0xa71dc8u)};
-            lot.height=crownHeight(center,lot.size,floors);
-            if (lot.height==previousHeight) lot.height+=lot.height>120 ? -3.9f : 3.9f;
-        }
         previousHeight=lot.height;
         place(lot);
     }
@@ -321,7 +338,7 @@ void buildLots(City& city) {
         lot.base.z=terrainAt(center);
         if (lot.landmark==Landmark::None) {
             if (!preservesViews(lot,front,city.garage.p.xy())) return;
-            if (lot.zone==Zone::Crown) {
+            if (lot.zone==Zone::Crown || lot.zone==Zone::Lantern || lot.zone==Zone::WestQuay) {
                 frameExchange(lot,front);
                 if (lot.height<7) return;
             }
@@ -361,8 +378,11 @@ void buildLots(City& city) {
         return std::tuple{road->kind!=Street::Avenue,a.y,a.x,b.y,b.x,mid.y,mid.x};
     };
     std::sort(streets.begin(),streets.end(),[&](auto a,auto b){ return order(a)<order(b); });
-    for (auto road : streets)
-        for (float side : {-1.f,1.f}) buildFrontage(*road,side,place);
+    // Fit compact plots only after all original frontages and skywalk
+    // landings are occupied. Both passes use the same clearance checks.
+    for (bool infill : {false,true})
+        for (auto road : streets)
+            for (float side : {-1.f,1.f}) buildFrontage(*road,side,infill,place);
 
     markCorners(city,occupied,reach);
 
