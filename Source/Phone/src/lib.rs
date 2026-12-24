@@ -75,9 +75,11 @@ async fn exchange(link: Connection, shared: &Shared) {
             continue;
         };
         let seq = u16::from_le_bytes([packet[0], packet[1]]);
+        // The high bit carries continuous handbrake input independently of commands.
+        let command = packet[6] & 0x7f;
         if last_sequence.is_some_and(|last| (seq.wrapping_sub(last) as i16) <= 0)
-            || packet[6] > 4
-            || (packet[6] != 0 && packet[7] == 0)
+            || command > 4
+            || (command != 0 && packet[7] == 0)
         {
             continue;
         }
@@ -133,7 +135,7 @@ async fn serve(shared: &Shared) -> Result<Phase, Box<dyn std::error::Error>> {
     let host = server.local_addr()?.to_string();
     // Only advertise the in-drive repair button to clients with a game
     // that understands the new command. The fragment stays on the phone.
-    let url = format!("{ORIGIN}/wheel/#{host}/{token}/{pin}/2");
+    let url = format!("{ORIGIN}/wheel/#{host}/{token}/{pin}/3");
     let code = QrCode::encode_text(&url, QrCodeEcc::Medium).map_err(|_| "QR overflow")?;
     if code.size() as usize > MAX_SIDE {
         return Ok(Phase::Failed);

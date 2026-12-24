@@ -132,7 +132,22 @@ button:disabled { opacity: .53; }
   color: var(--accent);
 }
 
+.brakes {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-width: 0;
+}
+
 #brake { --accent: #ff9e91; }
+
+#handbrake {
+  --accent: var(--amber);
+  margin-top: var(--gap);
+  min-height: 48px;
+  height: clamp(48px, 21dvmin, 104px);
+  font-size: clamp(16px, min(4.4dvmax, 6.2dvmin), 31px);
+  border-radius: clamp(14px, 5dvmin, 27px);
+}
 
 .pedal::before {
   content: "";

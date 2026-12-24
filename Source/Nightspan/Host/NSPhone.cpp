@@ -81,7 +81,9 @@ void PhoneController::update(Game& game, Controls& input, bool focused) {
         }
         return;
     }
-    const bool released = !sample[4] && !sample[5];
+    const bool handbrake=(sample[6] & 0x80)!=0;
+    sample[6]&=0x7f;
+    const bool released = !sample[4] && !sample[5] && !handbrake;
     if (sample[6] && sample[7] != acknowledged) {
         acknowledged = sample[7];
         if (sample[6] == 3) {
@@ -118,6 +120,7 @@ void PhoneController::update(Game& game, Controls& input, bool focused) {
         input.steer = clamp(float(steer)/32767.f,-1.f,1.f);
         input.analog = true;
     }
+    input.handbrake |= handbrake;
     if (sample[4] || sample[5]) {
         // Preserve both directions. The same brake-priority logic as W+S
         // stops the car and inhibits a shift until the opposite pedal lifts.

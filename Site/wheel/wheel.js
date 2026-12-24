@@ -21,7 +21,7 @@ function pairingFromFragment() {
   const fragment = location.hash;
   if (fragment) history.replaceState(null, "", location.pathname);
   if (location.origin !== "https://racing-project-gamma.vercel.app" || !/^\/wheel\/?$/.test(location.pathname)) return null;
-  const match = /^#(\d{1,3}(?:\.\d{1,3}){3}):([1-9]\d{0,4})\/([\w-]{21}[AQgw])\/([\w-]{42}[AEIMQUYcgkosw048])(?:\/(2))?$/.exec(fragment);
+  const match = /^#(\d{1,3}(?:\.\d{1,3}){3}):([1-9]\d{0,4})\/([\w-]{21}[AQgw])\/([\w-]{42}[AEIMQUYcgkosw048])(?:\/([23]))?$/.exec(fragment);
   if (!match) return null;
 
   const [, address, port, token, pin, version] = match;
@@ -33,7 +33,7 @@ function pairingFromFragment() {
 
   const bytes = atob(pin.replace(/-/g, "+").replace(/_/g, "/") + "=");
   const value = Uint8Array.from(bytes, c => c.charCodeAt(0));
-  return { url: `https://${address}:${port}/drive/${token}`, value, canRepair: version === "2" };
+  return { url: `https://${address}:${port}/drive/${token}`, value, canRepair: !!version, canDrift: version === "3" };
 }
 
 const pairing = pairingFromFragment();
@@ -183,7 +183,7 @@ async function connect() {
  * @param {boolean} motion
  */
 function controller(writer, signal, close, motion) {
-  const pedals = ["gas", "brake"].map(id => ({
+  const pedals = ["gas", "brake", "handbrake"].map(id => ({
     button: /** @type {HTMLButtonElement} */ (element(id)),
     pointer: /** @type {number | null} */ (null),
     pressure: 0,
@@ -195,7 +195,8 @@ function controller(writer, signal, close, motion) {
       this.button.classList.toggle("held", value > 0);
     },
   }));
-  const [gas, brake] = pedals;
+  const [gas, brake, handbrake] = pedals;
+  handbrake.button.hidden = !pairing?.canDrift;
   let state = -1;
   let startRequested = true;
   let suspended = document.hidden;
@@ -284,7 +285,9 @@ function controller(writer, signal, close, motion) {
       packet.setUint8(4, Math.round(gas.pressure * 255));
       packet.setUint8(5, Math.round(brake.pressure * 255));
     }
-    packet.setUint8(6, command);
+    // The high bit is held input. Repair and pause keep their own acknowledgement.
+    const drift = driving && pairing?.canDrift && handbrake.pressure > 0;
+    packet.setUint8(6, command | (drift ? 0x80 : 0));
     packet.setUint8(7, commandId);
     writing = true;
     writer.write(new Uint8Array(packet.buffer)).then(() => {
@@ -441,7 +444,7 @@ function controller(writer, signal, close, motion) {
       event.preventDefault();
       pedal.button.setPointerCapture(event.pointerId);
       pedal.pointer = event.pointerId;
-      pedal.setPressure(.16);
+      pedal.setPressure(pedal === handbrake ? 1 : .16);
       if (!slide.hidden) beginDrag(event, true);
       send();
     }, { signal });
