@@ -121,6 +121,7 @@ const Mesh& trafficWheel(int style);
 std::array<Frame,4> trafficWheelFrames(const TrafficCar& car,const Frame& body);
 float trafficSignal(const TrafficCar& car,double time);
 void trafficOptics(Geo g,const TrafficCar& car,double time);
+void trafficSpray(Mesh& out,const City& city,const TrafficCar& car,const Frame& frame,V3 eye,float fade);
 void trafficLights(std::vector<Lamp>& lamps,const TrafficCar& car,const Frame& frame,float fade,bool paired);
 
 struct FleetMesh {

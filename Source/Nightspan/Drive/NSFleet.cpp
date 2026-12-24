@@ -276,7 +276,8 @@ std::size_t streetTraffic(Tile& out, const City& city, const Traffic& traffic,
     std::size_t placed = 0;
     // Budget road beams and brake spill for the closest cars.
     constexpr float range = 65;
-    std::array<std::pair<float,const TrafficCar*>,3> nearest{};
+    // One extra distance fades the last wake before cars swap rank.
+    std::array<std::pair<float,const TrafficCar*>,4> nearest{};
     const int count = detail == 0 ? 3 : 1;
     // Keep the rolling wheels on both presets while their spokes resolve.
     const float close = detail == 0 ? 46.f : 21.f;
@@ -328,14 +329,20 @@ std::size_t streetTraffic(Tile& out, const City& city, const Traffic& traffic,
             contactPatch({out.mesh,frame},city,car.style == 1 ? 4.8f : 4.1f,1.8f);
         if (d2 >= range*range || std::abs(delta.z) > 4.f + .08f*len(delta.xy())) continue;
         auto candidate = std::pair{d2,&car};
-        for (int i = 0; i < count && candidate.second; ++i)
+        for (int i = 0; i <= count && candidate.second; ++i)
             if (!nearest[i].second || candidate.first < nearest[i].first)
                 std::swap(nearest[i],candidate);
     }
-    for (const auto& [d2,car] : nearest) {
+    const float far = nearest[count].second ? std::min(33.f,std::sqrt(nearest[count].first)) : 33.f;
+    for (int i = 0; i < count; ++i) {
+        const auto& [d2,car] = nearest[i];
         if (!car) break;
-        const float fade = 1 - smooth(43,range,std::sqrt(d2));
-        trafficLights(out.lights,*car,trafficFrame(city,*car),fade,detail == 0);
+        const float distance = std::sqrt(d2);
+        const Frame frame = trafficFrame(city,*car);
+        trafficLights(out.lights,*car,frame,1-smooth(43,range,distance),detail == 0);
+        const float fade = smooth(3.8f,5.8f,distance)*smooth(far,far-8,distance)
+                         * smooth(4.f,2.f,std::abs(car->p.z-focus.z));
+        trafficSpray(out.mesh,city,*car,frame,eye.origin,fade);
     }
     return placed;
 }

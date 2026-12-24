@@ -424,6 +424,7 @@ public:
             strip->SetSourceWidth(520.f);
             strip->SetSourceHeight(55.f);
             strip->SetAttenuationRadius(860.f);
+            strip->SetSpecularScale(.56f);
             strip->SetLightFColor(i ? FColor(136,206,255) : FColor(255,208,186));
             strip->SetIntensity(0);
             strip->RegisterComponent();

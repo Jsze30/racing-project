@@ -93,14 +93,19 @@ float occupancy(unsigned key,int i) {
     return r%5>1?0.f:.36f+.12f*((r>>8)%4);
 }
 
-void windows(Geo g,V3 center,float width,float height,int bays,int lod,unsigned key,Mat light) {
+void windows(Geo g,V3 center,float width,float height,int bays,int lod,unsigned key,Mat light,int room=-1) {
     float pitch=width/bays;
     for (int i=0;i<bays;++i) {
         Mat m=light;
         m.glow*=occupancy(key,i);
         if (m.glow==0) continue;
         V3 p=center+read*((i+.5f)*pitch-width*.5f);
-        pane(g,p,pitch-.17f,height,m);
+        if (room>=0) {
+            // Vary the rooms within a lit suite, keeping both facade passes in sync.
+            const unsigned choice=mixBits(key*131u+i)%4;
+            const int interior=choice==0 ? room : choice==1 ? 1 : 3;
+            g.interior(p,-read,interior,pitch-.17f,height,12.8f*m.glow);
+        } else pane(g,p,pitch-.17f,height,m);
         if (!lod) {
             pane(g,p+V3{.024f,0,0},.065f,height,iron);
             pane(g,p+V3{.024f,0,height*.3f},pitch-.16f,.07f,iron);
@@ -151,7 +156,7 @@ void crownFin(Geo base,float s,int lod) {
         for (int floor=0;floor<floors;++floor) {
             float z=15+3.9f*floor;
             if (!lod || floor%4==0) pane(wall,{.03f,0,z+.43f},w,.86f,trim);
-            windows(wall,{.06f,0,z+2.4f},w,2.48f,bays,lod,key+floor,lit(0xc7ddff,.84f));
+            windows(wall,{.06f,0,z+2.4f},w,2.48f,bays,lod,key+floor,lit(0xc7ddff,.84f),0);
         }
     }
     for (float x : {-1.f,1.f}) {
@@ -1149,7 +1154,7 @@ void laboratory(Tile& out,Geo g,int lod) {
                         int room=rooms[(k+3*i+(s>0?4:0))%10];
                         wall.interior({.06f,3.f*k-13.5f,0},-read,room,2.84f,2.59f,room==1?1.65f:2.28f);
                     }
-                } else windows(wall,{.04f,0,0},bays*3.f,1.94f,bays,lod,123*i+j,ice);
+                } else windows(wall,{.04f,0,0},bays*3.f,1.94f,bays,lod,123*i+j,ice,12);
                 if (!lod) {
                     for (int k=0;k<=bays;++k)
                         wall.box({.12f,3.f*(k-bays/2),0},{.28f,.13f,2.93f},nickel);

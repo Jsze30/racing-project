@@ -87,13 +87,13 @@ void pave(Geo g,const Cell& cell,const PavingRow& a,const PavingRow& b,std::span
 
 // Use the existing panel corners for damp edges, retaining Geo's choice of
 // diagonal on twisted cuts. A degenerate panel may emit no vertices.
-void dampen(Geo g,size_t first,float a,float b,float c=0,float d=0) {
+void dampen(Geo g,size_t first,float a,float b,float c=0,float d=0,float wetRoughness=.32f) {
     if (g.mesh.vertices.size()!=first+4) return;
     for (float wet:{a,b,c,d}) {
         Mat& m=g.mesh.vertices[first++].mat;
         if (wet<=0) continue;
         m.color=mixColor(m.color,0x282e30,wet);
-        m.rough=lerp(m.rough,.32f,wet);
+        m.rough=lerp(m.rough,wetRoughness,wet);
     }
 }
 
@@ -264,6 +264,17 @@ void curb(Geo g,V3 a,V3 b,V3 outA,V3 outB,V3 backA,V3 backB,float hA,float hB,
     Rng rng{mixBits(unsigned(std::lround(4*(a.x+3200))) ^ (unsigned(std::lround(4*(a.y+2700)))<<15))};
     // Keep the slab sequence identical when the narrow joints drop out.
     Rng joints{mixBits(rng.seed)};
+    // Let one wet patch span several slabs. Water gathers at the grate
+    // and along the lowered edge of a crossing.
+    Rng rain{mixBits(joints.seed)};
+    const float center=inlet ? .5f : rain.range(.25f,.75f);
+    const float radius=rain.range(2.5f,4.2f);
+    const float pool=inlet ? .50f : std::max(0.f,rain.range(-.17f,.54f));
+    auto runoff=[&](float x) {
+        float low=smooth(Curb::rise,loweredCurb,lerp(hA,hB,x));
+        float splash=length<1.2f ? 0 : pool*smooth(radius,0,std::abs(x-center)*length);
+        return std::max(.39f*low,splash);
+    };
     const float contrast=detail ? .55f : 1.f;
     const RGB cement=mixColor(walkColor(zone),distant,detail ? .22f : 0.f);
     auto section=[&](float s,float t,Mat stone,Mat slab,float wetA,float wetB,bool lid) {
@@ -275,7 +286,8 @@ void curb(Geo g,V3 a,V3 b,V3 outA,V3 outB,V3 backA,V3 backB,float hA,float hB,
         if (lid) return accessLid(g,{p,q,r,u},origin,slab);
         const auto first=g.mesh.vertices.size();
         g.panel(p,q,r,u,slab,uv(p),uv(q),uv(r),uv(u));
-        dampen(g,first,wetA,wetB);
+        if (detail) return dampen(g,first,wetA,wetB);
+        dampen(g,first,wetA,wetB,.2f*wetB,.2f*wetA,.18f);
     };
     for (int i=0;i<count;++i) {
         float s=float(i)/count,t=float(i+1)/count;
@@ -288,12 +300,12 @@ void curb(Geo g,V3 a,V3 b,V3 outA,V3 outB,V3 backA,V3 backB,float hA,float hB,
             slab.rough+=contrast*rng.range(-.1f,.12f);
             stone.color=tint(cap.color,1+contrast*rng.range(-.18f,.05f));
             if (zone==Zone::Kiln) stone.color=mixColor(stone.color,0x858079,rng.range(.05f,.67f));
-            auto runoff=[&](float x) {
-                float stain=inlet ? .29f*sat(1-std::abs(x-.5f)*length/1.6f) : 0;
-                return contrast*rng.range(.04f,.26f)+stain;
-            };
-            wetA=runoff(s);
-            wetB=runoff(t);
+            wetA=contrast*rng.range(.04f,.26f);
+            wetB=contrast*rng.range(.04f,.26f);
+        }
+        if (!detail) {
+            wetA+=runoff(s);
+            wetB+=runoff(t);
         }
         if (!detail && length>=1.2f) {
             const Mat joint{mixColor(0x22282b,cement,joints.range(.08f,.35f)),.65f};

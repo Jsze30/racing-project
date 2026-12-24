@@ -45,6 +45,15 @@ float exposureToRain(const City& city, const Hit& hit) {
     return 1;
 }
 
+V2 contactGrade(const Hit& hit) {
+    const V2 axis = unit(hit.tangent.xy());
+    return axis*(hit.tangent.z/std::max(.01f,len(hit.tangent.xy()))) - right(axis)*std::tan(hit.bank);
+}
+
+RGB sprayColor(bool braking) {
+    return braking ? 0xffb2aa : 0xb8d7f5;
+}
+
 void spray(Geo g, const City& city, const Vehicle& v, double time, int count) {
     const float speed = v.speed();
     if (v.parking || speed <= 6) return;
@@ -62,9 +71,7 @@ void spray(Geo g, const City& city, const Vehicle& v, double time, int count) {
 
         // Follow the contact plane through banking and braking. The wake
         // trails the axle's actual velocity, including yaw and lateral slip.
-        const V2 axis = unit(hit.tangent.xy());
-        const V2 grade = axis*(hit.tangent.z/std::max(.01f,len(hit.tangent.xy())))
-                       - right(axis)*std::tan(hit.bank);
+        const V2 grade = contactGrade(hit);
         auto onRoad = [&](V2 p) { return V3{p,dot(grade,p)}; };
         const V3 back = onRoad(-unit(v.velocity.xy()+right(arm)*v.yawRate,forward));
         const V3 across = onRoad(lateral);
@@ -82,8 +89,7 @@ void spray(Geo g, const City& city, const Vehicle& v, double time, int count) {
             const float width = (s.bike ? .10f : .15f) + .31f*age;
             const V3 rise = Up*lift + back*(.16f+.51f*age) + across*(.08f*curl);
             const float fade = smooth(0,.18f,age)*smooth(1,.43f,age);
-            const RGB color = v.braking ? 0xffb2aa : 0xb8d7f5;
-            wisp(g,center,across*width,rise,color,energy*fade);
+            wisp(g,center,across*width,rise,sprayColor(v.braking),energy*fade);
         }
     }
 }
@@ -188,6 +194,47 @@ void curbSteam(Geo g, const City& city, V3 focus, double time, bool high) {
 }
 
 } // namespace
+
+void trafficSpray(Mesh& out, const City& city, const TrafficCar& car, const Frame& frame, V3 eye, float fade) {
+    if (fade <= 0 || car.speed <= 6 || car.hold < 0 || std::size_t(car.road) >= city.roads.size()) return;
+    const Road& road = city.roads[car.road];
+    // A car keeps the incoming road ID across a portal connector.
+    // Let the rear contact decide when it has emerged from the bore.
+    if (car.node < 0 && road.deck == Deck::Tunnel) return;
+    const float force = smooth(6,21,car.speed);
+    const RGB color = sprayColor(car.braking);
+    const auto wheels = trafficWheelFrames(car,{});
+    const V2 forward = unit(frame.x.xy());
+    const float direction = car.forward ? 1.f : -1.f;
+    const float station = car.s + direction*wheels[0].origin.x;
+    // Rear mounts precede the fronts on each side. Strip the local tire radius
+    // before sampling so pitch under braking cannot lift the spray off the road.
+    for (int i : {0,2}) {
+        const V3 wheel = frame.point({wheels[i].origin.xy(),0});
+        const Hit hit = city.sample(wheel,car.road);
+        float ground = hit.groundZ;
+        // A turnout can have a nearer centerline even where its pavement
+        // was cut away. Stay on the through lane until the connector.
+        if (car.node < 0 && hit.valid() && hit.road != car.road && city.branch(city.roads[hit.road]) &&
+            station >= 0 && station <= road.length())
+            ground = road.surface(station,direction*(road.laneOffset(car.lane)+wheels[i].origin.y)).z;
+        const float wet = exposureToRain(city,hit)*smooth(.14f,.04f,std::abs(wheel.z-ground));
+        if (!wet) continue;
+        const V2 grade = contactGrade(hit);
+        const V2 side = right(forward)*(i == 0 ? -1.f : 1.f);
+        const V3 across{side,dot(grade,side)}, back{-forward,-dot(grade,forward)};
+        const V3 contact{wheel.xy(),ground};
+        const float flutter = std::sin(Tau*cycle(car.travelMeters/5 + .37*i + .61*car.id));
+        const V3 trail = back + across*(.19f+.03f*flutter);
+        const V3 root = contact + trail*.68f + Up*.105f;
+        const V3 tail = contact + trail*(1.1f+.55f*force+.07f*flutter) + Up*(.14f+.04f*force);
+        const float energy = wet*fade*force*smooth(2.8f,4.3f,len((tail-eye).xy()));
+        // Two overlapping fans per tire. Tilt the second across the track
+        // so a passing car and a car seen from behind both catch the light.
+        wisp({out},root,trail*.55f+Up*.05f,Up*.08f+across*.10f,color,.12f*energy);
+        wisp({out},tail,trail*(.64f+.22f*force)+Up*.09f,Up*.105f-across*.26f,color,.08f*energy);
+    }
+}
 
 void roadMist(Mesh& out, const City& city, const Vehicle& player, double time, int detail) {
     if (std::size_t(player.road) >= city.roads.size() ||

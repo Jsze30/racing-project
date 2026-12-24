@@ -563,18 +563,31 @@ void garageFascia(Geo g,const Road& garage,int detail) {
     }
 }
 
-void serviceCabinet(Geo g,Zone zone) {
+void serviceCabinet(Geo g,Zone zone,bool refit) {
     if (g.fixture({.98f,.52f},1.43f)) return;
     const Mat paint=zone==Zone::Kiln ? Mat{0x86735a,.48f,.28f} : Mat{0x667c7f,.4f,.33f};
     g.box({0,0,(.28f+footing)*.5f},{.98f,.52f,.28f-footing},{0x707477,.72f,0,0,Surface::Concrete});
     g.box({0,0,.83f},{.89f,.44f,1.15f},paint);
     g.box({0,0,1.405f},{.96f,.51f,.054f},poleSteel);
     g.box({0,-.23f,.83f},{.82f,.025f,1.025f},signalBlack);
-    g.box({0,-.244f,.83f},{.79f,.022f,.996f},paint);
+    g.box({0,-.244f,.83f},{.79f,.022f,.996f},refit ? poleEnamel : paint);
     g.box({.31f,-.27f,.88f},{.034f,.04f,.142f},poleSteel);
-    g.box({-.19f,-.26f,1.16f},{.26f,.015f,.102f},brassBand);
+    g.quad({-.32f,-.26f,1.11f},{-.06f,-.26f,1.11f},{-.06f,-.26f,1.21f},{-.32f,-.26f,1.21f},brassBand);
     for (int i=0;i<5;++i)
         g.box({0,-.26f,.47f+.045f*i},{.57f,.036f,.018f},signalBlack);
+
+    // Crews can spot a feeder from either direction. Replacement doors came with inverse plates.
+    for (float yaw:{0.f,Pi}) {
+        Geo end=g.local({},yaw);
+        end.quad({-.45f,-.175f,.755f},{-.45f,-.175f,1.245f},
+                 {-.45f,.175f,1.245f},{-.45f,.175f,.755f},refit ? brassBand : signalBlack);
+        const Mat bolt=refit ? signalBlack : brassBand;
+        constexpr V3 left{-.455f,-.12f,.97f},right{-.455f,.12f,1.03f};
+        constexpr V3 heel{-.455f,-.018f,.97f},neck{-.455f,.015f,1.03f};
+        end.quad(left,{-.455f,0,1.19f},{-.455f,.11f,1.19f},neck,bolt);
+        end.quad(left,neck,right,heel,bolt);
+        end.tri(heel,right,{-.455f,-.08f,.81f},bolt);
+    }
 }
 
 void loadingRail(Geo g,bool freight) {
@@ -666,7 +679,7 @@ void verge(Tile& out,const City& city,const Road& r,float s,float side,
 
     // Leave the first view out of the ferry garage open to the bridge.
     if (len2((base-city.garage.p).xy())<90*90) return;
-    if (index%7==0) serviceCabinet(g.local({2.1f,.23f,0}),zone);
+    if (index%7==0) serviceCabinet(g.local({2.1f,.23f,0}),zone,index%3==1);
     else if ((zone==Zone::Kiln || zone==Zone::WestQuay || zone==Zone::Breakwater) && index%3==1)
         loadingRail(g.local({3.4f,0,0}),zone==Zone::Kiln);
 }
