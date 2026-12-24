@@ -26,6 +26,7 @@ Open the city atlas to read the history of each district.
 | Return to the road after a crash | Hold Backspace for one second | Hold D-pad left for one second |
 | Photo mode, capture | P, Return | D-pad down, A |
 | Adjust photo distance and field of view | W / S, A / D | Triggers, bumpers |
+| Show the last saved photo in Finder | F in photo mode | Y in photo mode |
 | Show instruments or switch graphics | H, F6 | Pause menu |
 | Pause, go back | Esc | Menu or B |
 
@@ -46,6 +47,7 @@ open Artifacts/Development/Mac/Nightspan.app
 Set `UE_ROOT` to the folder containing `Engine` if Unreal is outside `/Users/Shared/Epic Games/UE_5.9`.
 The build compiles the editor module, authors materials, cooks content and verifies the packaged app.
 Run `./Tools/Build/mac.sh Shipping` for an optimized app at `Artifacts/Shipping/Mac/Nightspan.app`.
+Run `./Tools/Build/mac.sh Dmg` to put that app in a verified local disk image at `Artifacts/Nightspan-Mac.dmg`.
 The packaged game runs without Xcode or the Unreal Editor.
 
 ## Driving and performance

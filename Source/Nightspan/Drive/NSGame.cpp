@@ -101,6 +101,10 @@ Spawn safeSpawn(const Game& game, Model model) {
 }
 
 void show(Game& game, Screen next, int focus = 0) {
+    if (game.screen == Screen::Photo) {
+        game.noticeTime = 0;
+        game.requestPhoto = false;
+    }
     if (next == Screen::Drive || next == Screen::Pause) game.pauseSelection = -1;
     else if (game.screen == Screen::Pause) game.pauseSelection = game.selection;
     game.screen = next;
@@ -113,6 +117,11 @@ void show(Game& game, Screen next, int focus = 0) {
     if (game.previewing()) {
         game.previewRig = {};
         game.previewRig.update(game.visible(), *game.city, {}, next, game.view, 0);
+    }
+    if (next == Screen::Photo) {
+        game.notify(game.gamepad ? "Right stick  Orbit    Triggers  Distance    LB / RB  Lens    A  Save    B  Back"
+                                 : "Mouse  Orbit    W / S  Distance    A / D  Lens    Return  Save    Esc  Back");
+        game.noticeTime = 5.f;
     }
     game.lastLens = game.rig.lens;
 }

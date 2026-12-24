@@ -66,6 +66,12 @@ RGB mixColor(RGB a, RGB b, float t) {
     return (mix(16) << 16) | (mix(8) << 8) | mix(0);
 }
 
+void Mesh::append(const Mesh& src) {
+    const auto base = static_cast<std::uint32_t>(vertices.size());
+    vertices.insert(vertices.end(),src.vertices.begin(),src.vertices.end());
+    for (auto index : src.indices) indices.push_back(base + index);
+}
+
 void Mesh::append(const Mesh& src, const Frame& frame) {
     const auto base = static_cast<std::uint32_t>(vertices.size());
     const auto vertexCount = src.vertices.size();
@@ -254,7 +260,7 @@ void Geo::poster(V3 center, V3 read, int campaign, float width, float height, fl
     const V3 rise = Up * (.5f * height);
     const V2 topLeft{(campaign % 4) * .25f + .0025f, (campaign / 4) * .5f + .004f};
     quad(center - side + rise, center + side + rise, center + side - rise, center - side - rise,
-         {0xffffff, .34f, 0, power, Surface::Campaign}, {.245f, .492f}, topLeft);
+         {0xffffff, .34f, 0, power, Surface::Display}, {.245f, .492f}, topLeft);
 }
 
 // Bend each branch down at the tips. The lighting normal follows the

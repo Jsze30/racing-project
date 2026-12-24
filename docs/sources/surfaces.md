@@ -13,13 +13,14 @@ The road material adds wetness at runtime, so Asphalt 025 C serves only as a ref
 | FacadeB | [Facade 011](https://ambientcg.com/view?id=Facade011) | [1K JPG](https://ambientcg.com/get?file=Facade011_1K-JPG.zip) | 1024 x 1024 |
 | Metal | [Metal Plates 001](https://ambientcg.com/view?id=MetalPlates001) | [1K JPG](https://ambientcg.com/get?file=MetalPlates001_1K-JPG.zip) | 1024 x 1024 |
 | Marking | [Road Lines 004](https://ambientcg.com/view?id=RoadLines004) | [1K JPG](https://ambientcg.com/get?file=RoadLines004_1K-JPG.zip) | 256 x 1024 |
+| Rock | [Rock 014](https://ambientcg.com/view?id=Rock014) | [1K JPG](https://ambientcg.com/get?file=Rock014_1K-JPG.zip) | 1024 x 1024 |
 | Reference only | [Asphalt 025 C](https://ambientcg.com/view?id=Asphalt025C) | [1K JPG](https://ambientcg.com/get?file=Asphalt025C_1K-JPG.zip) | 1024 x 1024 |
 
 ## Reproduction
 
 Run `python3 Tools/Build/prepare_surfaces.py` from the repository root to restore all 18 maps.
 Pass `--cache DIRECTORY` to use a folder containing the original archive names or short names such as `Asphalt025A.zip`.
-The [script](../../Tools/Build/prepare_surfaces.py) downloads missing packs and verifies the six pinned ZIP SHA-256 values before replacing any textures.
+The [script](../../Tools/Build/prepare_surfaces.py) downloads missing packs and verifies each pinned ZIP SHA-256 value before replacing any textures.
 The reference ZIP has SHA-256 `5a21213be4892b152c544ac20d2ee376fd6d332257ab4572920a459b9c4042e0` and is excluded from the build.
 
 ## JPEG SHA-256
@@ -43,4 +44,7 @@ c4d63d09c9792616429a14b49a638dd37a5c3afe156e80a764ad49c39ad88053  Marking_Roughn
 6532fc4e7598c85302611fe5e07c4a2d21ae5f74383d8420f153f2a0c778ed72  Metal_Color.jpg
 80d583d1e044d9dcf0d14456ce4a75b06a01f9bfc0b799c46ae6205caf9da3e3  Metal_Normal.jpg
 627e805fde93f8a6bc3e1caa6b621197ce70799e0da6316d72f320684fc6eb6b  Metal_Roughness.jpg
+6bf32218c2e1ce9476fc157a30904e626b96692b43b6bc254b25bf2a90dcef84  Rock_Color.jpg
+d43c3a3944416df570c5e7fc9c39cfeb873137cb2a5351b85ae97f88848a6179  Rock_Normal.jpg
+cdbe3e6efbbe77a8babd4e0ec7e767b2a73d6c50cd8045176cd8fb670e21b6df  Rock_Roughness.jpg
 ```

@@ -10,7 +10,7 @@ cores=$(sysctl -n hw.logicalcpu)
 unused=$(( cores > 4 ? cores - 4 : 1 ))
 shader_options="-ini:Engine:[DevOptions.Shaders]:NumUnusedShaderCompilingThreads=$unused,[DevOptions.Shaders]:NumUnusedShaderCompilingThreadsDuringGame=$unused,[DevOptions.Shaders]:ShaderCompilerCoreCountThreshold=128"
 mode=${1:-Development}
-if [[ ! -x "$editor" || ! -x "$batch/Mac/Build.sh" ]]; then
+if [[ "$mode" != Dmg && ( ! -x "$editor" || ! -x "$batch/Mac/Build.sh" ) ]]; then
     echo "Install Unreal Engine 5.9 or set UE_ROOT to the directory containing Engine." >&2
     exit 1
 fi
@@ -54,7 +54,8 @@ author_materials() {
     "$editor" "$project" -run=AuthorCity -AllowCommandletRendering -RenderOffscreen \
         -unattended -nosplash -NoP4 -NoSound -NoLiveCoding -stdout "$shader_options" \
         "-ini:Engine:[/Script/Engine.GarbageCollectionSettings]:gc.AllowParallelGC=False"
-    for i in {0..17}; do
+    test -s "Content/Generated/M_NS_LowBeam.uasset"
+    for i in {0..18}; do
         test -s "Content/Generated/M_NS_$i.uasset"
     done
 }
@@ -85,6 +86,28 @@ package_game() (
     echo "Packaged $output/Nightspan.app"
 )
 
+disk_image() (
+    local app="$PWD/Artifacts/Shipping/Mac/Nightspan.app"
+    local output="$PWD/Artifacts/Nightspan-Mac.dmg" temporary
+    if [[ ! -x "$app/Contents/MacOS/Nightspan" ]]; then
+        echo "Build Shipping before creating the disk image." >&2
+        exit 1
+    fi
+    codesign --verify --deep --strict "$app"
+    lipo -verify_arch arm64 "$app/Contents/MacOS/Nightspan"
+    temporary=$(mktemp -d "$PWD/Artifacts/.image.XXXXXX")
+    trap 'rm -rf -- "$temporary"' EXIT
+    mkdir "$temporary/volume"
+    ditto "$app" "$temporary/volume/Nightspan.app"
+    ln -s /Applications "$temporary/volume/Applications"
+    hdiutil create -quiet -format UDZO -fs HFS+ -volname Nightspan \
+        -srcfolder "$temporary/volume" "$temporary/Nightspan.dmg"
+    hdiutil verify -quiet "$temporary/Nightspan.dmg"
+    mv -f "$temporary/Nightspan.dmg" "$output"
+    echo "Created $output"
+    echo "Local build only. This step does not sign or notarize the disk image."
+)
+
 case "$mode" in
     Icon) prepare_icon ;;
     Editor) build_target NightspanEditor Development ;;
@@ -99,8 +122,9 @@ case "$mode" in
         author_materials
         package_game "$mode"
         ;;
+    Dmg) disk_image ;;
     *)
-        echo "Usage: Tools/Build/mac.sh [Icon|Editor|Materials|Play|Development|Shipping]" >&2
+        echo "Usage: Tools/Build/mac.sh [Icon|Editor|Materials|Play|Development|Shipping|Dmg]" >&2
         exit 2
         ;;
 esac

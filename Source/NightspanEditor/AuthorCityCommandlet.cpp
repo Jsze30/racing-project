@@ -11,8 +11,10 @@
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionAdd.h"
+#include "Materials/MaterialExpressionCameraVectorWS.h"
 #include "Materials/MaterialExpressionComponentMask.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
+#include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionFresnel.h"
 #include "Materials/MaterialExpressionLinearInterpolate.h"
 #include "Materials/MaterialExpressionMax.h"
@@ -25,7 +27,9 @@
 #include "Materials/MaterialExpressionSaturate.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTextureSample.h"
+#include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #include "Materials/MaterialExpressionTextureSampleParameterCube.h"
+#include "Materials/MaterialExpressionTransform.h"
 #include "Materials/MaterialExpressionUtils.h"
 #include "Materials/MaterialExpressionVertexColor.h"
 #include "Misc/App.h"
@@ -55,12 +59,13 @@ struct TileRecipe {
 };
 
 constexpr TileRecipe Tiles[] = {
-    {Surface::Asphalt,  TEXT("Asphalt"),  1.88f, .012f, .671f,  .57f,  .31f},
+    {Surface::Asphalt,  TEXT("Asphalt"),   .95f, .007f, .671f,  .51f,  .29f},
     {Surface::Concrete, TEXT("Concrete"), 1.18f, .08f,  .495f,  .65f,  .66f},
     {Surface::FacadeA,  TEXT("FacadeA"),  1.15f, .012f, .343f,  .91f,  .86f},
     {Surface::FacadeB,  TEXT("FacadeB"),  1.30f, .024f, .131f, 1.08f,  .72f},
     {Surface::Metal,    TEXT("Metal"),    3.15f, .20f,  .266f, 1.30f,  .66f},
-    {Surface::Marking,  TEXT("Marking"),   .57f, .47f,  .506f, 1.25f,  .46f}
+    {Surface::Marking,  TEXT("Marking"),   .57f, .47f,  .506f, 1.25f,  .46f},
+    {Surface::Rock,     TEXT("Rock"),    16.00f, .055f, .676f,  .74f,  .92f}
 };
 
 constexpr float InkThreshold = .36f;
@@ -182,8 +187,14 @@ public:
         return Mask;
     }
 
-    UMaterialExpressionTextureSample* Sample(UTexture2D* Texture, Expr* Coord) {
-        auto* Tex = Node<UMaterialExpressionTextureSample>();
+    UMaterialExpressionTextureSample* Sample(UTexture2D* Texture, Expr* Coord, FName Name = NAME_None) {
+        UMaterialExpressionTextureSample* Tex;
+        if (Name.IsNone()) Tex = Node<UMaterialExpressionTextureSample>();
+        else {
+            auto* Parameter = Node<UMaterialExpressionTextureSampleParameter2D>();
+            Parameter->ParameterName = Name;
+            Tex = Parameter;
+        }
         Tex->Texture = Texture;
         Tex->Coordinates.Connect(0, Coord);
         Tex->SamplerType = MaterialExpressionUtils::GetSamplerTypeForTexture(Texture);
@@ -244,6 +255,33 @@ public:
         return Unit;
     }
 
+    Expr* InteriorUV() {
+        auto* View = Node<UMaterialExpressionTransform>();
+        View->Input.Connect(0, Node<UMaterialExpressionCameraVectorWS>());
+        View->TransformSourceType = TRANSFORMSOURCE_World;
+        View->TransformType = TRANSFORM_Tangent;
+        auto* Room = Node<UMaterialExpressionCustom>();
+        Room->Description = TEXT("Recessed windows");
+        Room->OutputType = CMOT_Float2;
+        Room->Inputs.SetNum(2);
+        Room->Inputs[0].InputName = TEXT("WindowUV");
+        Room->Inputs[0].Input.Connect(0, UV(0));
+        Room->Inputs[1].InputName = TEXT("ToEye");
+        Room->Inputs[1].Input.Connect(0, View);
+        // Each room occupies one cell of the 4x4 sheet. Follow the ray
+        // through the pane to the first wall, keeping the atlas gutter.
+        Room->Code =
+            TEXT("float2 anchor = (floor(WindowUV * 4.0) + 0.5) * 0.25;\n")
+            TEXT("float2 entry = clamp((WindowUV - anchor) / 0.119, -1.0, 1.0);\n")
+            TEXT("float2 ray = -ToEye.xy;\n")
+            TEXT("float slope = max(abs(ToEye.z), 0.0001);\n")
+            TEXT("float2 edge = (1.0 - sign(ray) * entry) / max(abs(ray), 0.0001);\n")
+            TEXT("float depth = min(0.58 / slope, min(edge.x, edge.y));\n")
+            TEXT("float2 hit = (entry + depth * ray) / (1.0 + 0.52 * depth * slope);\n")
+            TEXT("return anchor + 0.119 * clamp(hit, -1.0, 1.0);");
+        return Room;
+    }
+
     Expr* Waves(UTexture2D* Detail) {
         // Stretch two different frequencies along the harbor and drift them out of phase.
         auto Layer = [&](float U, float V, float Speed) {
@@ -269,14 +307,41 @@ public:
     }
 };
 
+bool BuildLowBeam(UMaterial* Material) {
+    Material->PreEditChange(nullptr);
+    Editor::DeleteAllMaterialExpressions(Material);
+    Material->MaterialDomain = MD_LightFunction;
+    Material->BlendMode = BLEND_Opaque;
+    Material->SetShadingModel(MSM_Unlit);
+    // The mask uses only unscaled UV0, and reaches zero at all four edges.
+    Material->bForceCompatibleWithLightFunctionAtlas = true;
+    MaterialGraph G(Material);
+    auto* Beam = G.Node<UMaterialExpressionCustom>();
+    Beam->Description = TEXT("Right-hand traffic low beam");
+    Beam->OutputType = CMOT_Float1;
+    Beam->Inputs.SetNum(1);
+    Beam->Inputs[0].InputName = TEXT("BeamUV");
+    Beam->Inputs[0].Input.Connect(0, G.UV(0));
+    // In UE spot projection U goes up, V goes right. With a 12 degree cone
+    // the cutoff is 0.7 degrees below the horizon and lifts on the shoulder.
+    Beam->Code =
+        TEXT("float2 p = BeamUV * 2.0 - 1.0;\n")
+        TEXT("float cut = 0.079 + 0.026 * smoothstep(0.04, 0.40, p.y);\n")
+        TEXT("float falloff = 1.0 - smoothstep(cut - 0.025, cut + 0.025, p.x);\n")
+        TEXT("float width = p.y < 0.0 ? 0.78 : 0.98;\n")
+        TEXT("return falloff * smoothstep(-0.44, 0.016, p.x) * (1.0 - smoothstep(0.18, width, abs(p.y)));");
+    G.Output(MP_EmissiveColor, Beam);
+    return G.Finish();
+}
+
 bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTexture2D*>& Textures) {
     const bool Letters = Slot == Surface::Letters;
     const bool Foliage = Slot == Surface::Foliage;
     const bool Spill = Slot == Surface::Spill;
     const bool Sky = Slot == Surface::Sky;
-    const bool Campaign = Slot == Surface::Campaign;
+    const bool Display = Slot == Surface::Display;
     const bool Shade = Slot == Surface::Shade;
-    const bool Unlit = Letters || Spill || Sky || Campaign || Shade;
+    const bool Unlit = Letters || Spill || Sky || Display || Shade;
 
     Material->PreEditChange(nullptr);
     Editor::DeleteAllMaterialExpressions(Material);
@@ -302,12 +367,12 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
         Intensity = G.AtLeast(G.Scale(Intensity, 2.4f), 1.1f);
     } else if (Slot == Surface::Plain) {
         Intensity = G.Scale(Intensity, 3.6f);
-    } else if (Slot == Surface::FacadeA || Slot == Surface::FacadeB || Campaign) {
+    } else if (Slot == Surface::FacadeA || Slot == Surface::FacadeB || Display) {
         Intensity = G.Scale(Intensity, 2.2f);
     }
     Expr* Emission = G.Multiply(Tint, Intensity);
-    if (Campaign)
-        Emission = G.Multiply(Emission, G.Sample(Textures.FindChecked(TEXT("Campaigns")), G.UV(0)));
+    if (Display)
+        Emission = G.Multiply(Emission, G.Sample(Textures.FindChecked(TEXT("Campaigns")), G.UV(0), TEXT("DisplayImage")));
     if (Shade) G.Output(MP_Opacity, G.Saturate(Intensity));
     if (!Unlit) {
         Expr* Finish = G.UV(1);
@@ -322,7 +387,7 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
             Emission = G.Multiply(Base, Intensity);
         }
         if (Slot == Surface::Interior) {
-            Expr* Room = G.Sample(Textures.FindChecked(TEXT("Interiors")), G.UV(0));
+            Expr* Room = G.Sample(Textures.FindChecked(TEXT("Interiors")), G.InteriorUV());
             Emission = G.Multiply(Emission, G.Scale(Room, 2.8f));
             Base = G.Multiply(G.Scale(Room, .30f), Tint);
         }
@@ -343,12 +408,16 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
                 // The base projection repeats every 4 m. Pooling repeats every 64 by 32 m,
                 // preserving continuity at 128 m cell boundaries even with local UVs.
                 auto* Runoff = G.Sample(RoughTile, G.UV(0, 1.f / 16, 1.f / 8));
-                Runoff->MipValueMode = TMVM_MipBias;
+                // Keep the water film at 1 by 0.5 m per texel as the camera moves.
+                Runoff->MipValueMode = TMVM_MipLevel;
+                Runoff->AutomaticViewMipBias = false;
                 Runoff->ConstMipValue = 4;
-                Expr* Pool = G.Saturate(G.Scale(G.Offset(G.Channel(Runoff), -.72f), -10.f));
-                Roughness = G.AtLeast(G.Add(G.Offset(Roughness, -.095f), G.Scale(Pool, -.165f)), .12f);
-                Relief = G.Offset(G.Scale(Pool, -.60f), 1.f);
-                Base = G.Multiply(Base, G.Offset(G.Scale(Pool, -.21f), 1.f));
+                // At mip four the runoff distribution spans roughly 0.66-0.68.
+                // Keep coarse aggregate exposed between dark, smoother pools.
+                Expr* Pool = G.Saturate(G.Offset(G.Scale(G.Offset(G.Channel(Runoff), -Tile.MeanRoughness), -25.f), .52f));
+                Roughness = G.AtLeast(G.Add(G.Offset(Roughness, -.054f), G.Scale(Pool, -.255f)), .09f);
+                Relief = G.Offset(G.Scale(Pool, -.77f), 1.f);
+                Base = G.Multiply(Base, G.Offset(G.Scale(Pool, -.18f), 1.f));
             } else if (Slot == Surface::FacadeA) {
                 // The apartment tile has dark glossy panes set into pale rough masonry.
                 Expr* Panes = G.Saturate(G.Scale(G.Offset(Grain, -.42f), -3.5f));
@@ -445,6 +514,10 @@ int32 UAuthorCityCommandlet::Main(const FString&) {
         if (!Material || !BuildMaterial(Material, static_cast<Surface>(Index), Textures)) return 1;
         Assets.Add(Material);
     }
+
+    UMaterial* Beam = OpenAsset<UMaterial>(TEXT("M_NS_LowBeam"));
+    if (!Beam || !BuildLowBeam(Beam)) return 1;
+    Assets.Add(Beam);
 
     // Only persist a complete, compiled set. Texture packages precede their consumers.
     FAssetCompilingManager::Get().FinishAllCompilation();

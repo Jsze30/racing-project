@@ -471,14 +471,15 @@ void guidance(Canvas& c, const Navigation& nav, V2 at) {
 
 void drive(Canvas& c, const Game& game) {
     const V2 inset{c.width*.05f,c.height*.05f};
-    if (game.hud) {
+    const bool instruments = game.screen == Screen::Drive && game.hud;
+    if (instruments) {
         miniMap(c, game, {inset.x,c.height-inset.y});
         speedometer(c, game.player, {c.width-inset.x,c.height-inset.y});
         guidance(c, game.nav, inset);
     }
     const bool holding = game.resetTime > 0 && !game.needResetRelease;
     const float fromBay = len(game.player.p - game.city->garage.p);
-    const bool firstDrive = game.hud && game.player.road == game.city->garage.road &&
+    const bool firstDrive = instruments && game.player.road == game.city->garage.road &&
                             game.nav.destination < 0 && fromBay < 5 && game.noticeTime <= 0;
     if (!holding && !firstDrive && (game.noticeTime <= 0 || game.notice.empty())) return;
     const std::string_view controls = game.gamepad
@@ -489,7 +490,7 @@ void drive(Canvas& c, const Game& game) {
         smooth(0,.25f,game.noticeTime);
     const float size = std::min(17.f,(c.width*.9f-32)/textWidth(message,1));
     const float width = std::max(168.f, textWidth(message,size)+32);
-    const bool aboveMap = game.hud && c.width*.9f-width < 420;
+    const bool aboveMap = instruments && c.width*.9f-width < 420;
     const V2 p{(c.width-width)*.5f, c.height-inset.y-(aboveMap ? 198 : 48)};
     c.rect(p, {width,48}, Ink, .89f*alpha);
     c.text(p+V2{width*.5f,24-size*.59f}, message, size, Paper, Align::Center, alpha);
@@ -787,7 +788,7 @@ void atlas(Canvas& c, const Game& game, bool stacked) {
 
 Canvas drawInterface(const Game& game, float width, float height) {
     Canvas c{width,height,{}};
-    if (width <= 0 || height <= 0 || game.screen == Screen::Photo) return c;
+    if (width <= 0 || height <= 0) return c;
 
     // Author at a 720-unit short side. Stack the atlas below its map in portrait.
     const bool atlasScreen = game.screen == Screen::Atlas || game.screen == Screen::Routes;
@@ -798,12 +799,12 @@ Canvas drawInterface(const Game& game, float width, float height) {
     const auto parcels = game.screen == Screen::Atlas ? game.city->lots.size() : 0;
     c.items.reserve(atlasScreen ? 3072+parcels : game.screen == Screen::Drive && game.hud ? 1536 : 128);
     switch (game.screen) {
+        case Screen::Photo:
         case Screen::Drive: drive(c,game); break;
         case Screen::Pause: pauseMenu(c,game); break;
         case Screen::Garage: garage(c,game); break;
         case Screen::Routes:
         case Screen::Atlas: atlas(c,game,stacked); break;
-        case Screen::Photo: break;
     }
     c.width = width;
     c.height = height;

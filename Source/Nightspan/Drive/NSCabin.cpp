@@ -362,15 +362,18 @@ void steering(Geo g,const Spec& s) {
         return wrap?palm:leather;
     };
     ringSurface(g,10,rimSegments+1,grip,finish,false);
-    // Narrow saddle stitches lie on the inside shoulder of the rim.
-    for (int i=0;i<112;++i) {
-        if (!s.electric && (i==27 || i==28)) continue;
-        float a=i*Tau/112,b=(i+.59f)*Tau/112;
-        auto thread=[&](float t,float r) {
-            return steeringRim(squared,t,r)-forwardAxis*(.020f+.47f*(r+.004f));
+    // Lay two stitches per facet on the inside shoulder of the leather.
+    for (int i=0;i<rimSegments;++i) {
+        const V3 a=grip(3,i),b=grip(3,i+1);
+        const V3 c=grip(4,i),d=grip(4,i+1);
+        auto thread=[&](float t,float inset) {
+            return lerp(lerp(a,b,t),lerp(c,d,t),inset)-forwardAxis*.00045f;
         };
-        g.quad(thread(a,-.010f),thread(a+.012f,-.010f),
-               thread(b+.012f,-.005f),thread(b,-.005f),accent);
+        for (int j=0;j<2;++j) {
+            if (!s.electric && i+j==rimSegments/4) continue; // Leave room for the center stripe.
+            const float t=j*.5f;
+            g.quad(thread(t,.53f),thread(t+.11f,.53f),thread(t+.405f,0),thread(t+.295f,0),accent);
+        }
     }
     if (!s.electric) {
         g.tube({0,-.007f,halfHeight},{0,.007f,halfHeight},.0202f,accent,14,false);
@@ -495,13 +498,46 @@ void console(Geo g,const Spec& s) {
         g.beam({-.202f,.076f*side,-.457f},{.264f,.076f*side,-.457f},.005f,.008f,steel(cabinTrim(s)));
 }
 
+void rearViewMirror(Geo deck,const Spec& s,float header) {
+    // Keep the glass inside the sloping windshield, tucked under the roof beam.
+    const float height=.047f+.32f*header, drop=header-height;
+    Geo mount=deck.local({.254f,s.eye.y+.09f,height});
+    padded(mount,hide,{{.012f,.005f,.004f,.008f},{.017f,.005f,.003f,.005f},
+                       {drop-.005f,.004f,.004f,.006f},{drop-.003f,.003f,.007f,.013f},
+                       {drop+.002f,.003f,.008f,.014f}},10,.4f);
+    mount.tube({.005f,0,.016f},{.005f,0,.018f},.0055f,graphite,12);
+
+    Geo mirror=mount.local(V3{},.04f,.06f);
+    constexpr float w=.048f,h=w*.25f;
+    // Sweep the back shell, anodized edge and black glass border around the
+    // same four corners. Match the faceted corners of the two yoke cabins.
+    const int steps=yoke(s)?1:3;
+    const Mat trim{mixColor(graphite.color,cabinTrim(s),.44f),.31f,.63f,.23f};
+    auto point=[&](int i,int j) {
+        constexpr float depth[]={.011f,.008f,.002f,.0005f};
+        constexpr float radius[]={.0025f,.0045f,.0045f,.0032f};
+        const int corner=i/(steps+1);
+        const V2 d=dir((corner+float(i%(steps+1))/steps)*Pi*.5f);
+        return V3{depth[j],(corner<2?1:-1)*(w-.001f)+radius[j]*d.y,
+                           (corner==0 || corner==3?1:-1)*(h-.001f)+radius[j]*d.x};
+    };
+    ringSurface(mirror,4*(steps+1),4,point,[&](int,int j) {
+        return j==3?screen:j==2?trim:suede;
+    },true,-forwardAxis,-forwardAxis);
+    ink(mirror,{0,.038f,-.0133f},.003f,.0008f,aqua);
+    constexpr Mat feed{0xffffff,.34f,0,.45f,Surface::Display};
+    mirror.panel({0,-w,h},{0,w,h},{0,w,-h},{0,-w,-h},feed,{1,0},{0,0},{0,1},{1,1});
+}
+
 // The exterior shell is hidden in first person. Carry the door caps around
 // the footwells and up to the header, leaving an open aperture for the road.
 void windshieldTrim(Geo deck,const Spec& s,float width) {
     const float rise=s.height-s.eye.z-.052f;
     const float rail=width-.024f;
     const Mat welt{cabinTrim(s),.34f,.42f,.17f};
-    deck.beam({.224f,-rail,rise},{.224f,rail,rise},.091f,.045f,suede);
+    constexpr float headerHeight=.045f;
+    deck.beam({.224f,-rail,rise},{.224f,rail,rise},.091f,headerHeight,suede);
+    rearViewMirror(deck,s,rise-.5f*headerHeight);
     deck.box({-.132f,0,rise+.021f},{.72f,rail*2,.035f},suede);
     for (float side : {-1.f,1.f}) {
         V3 foot{.864f,side*(width+.023f),-.266f};
@@ -562,15 +598,35 @@ void hood(Geo deck,const Spec& s,float width) {
 void dashSkin(Geo g,const Spec& s,float width,float floorZ) {
     const Mat leather{s.model==Model::Alba?0x57463au:0x343841u,.61f,0,.11f};
     const Mat thread{mixColor(0x85817a,cabinTrim(s),.38f),.62f,0,.19f};
+    const std::array<float,4> lower{-.434f,-.021f,.152f,width};
+    const std::array<float,4> upper{-.337f,0,.125f,width};
     const std::array<float,4> shoulder{-.278f,.02f,.13f,width*.94f};
     const std::array<float,4> crown{-.249f,.012f,.084f,width*.84f};
     constexpr int sides=20;
     constexpr float square=.47f;
     padded(g,leather,{{floorZ,0,.119f,width*.97f},{-.531f,0,.118f,width},
-           {-.434f,-.021f,.152f,width},{-.337f,0,.125f,width},shoulder,crown},sides,square);
+           lower,upper,shoulder,crown},sides,square);
 
-    // Follow the sloped shoulder of the leather, just below the turned edge.
+    // Seat the chamfered inlay in the same leather sections, including the
+    // turn back toward each door. Both returns tuck under the surface.
+    auto inlay=[&](int i) {
+        const float a=Tau*i/sides;
+        const V3 top=padPoint(upper,a,square),base=padPoint(lower,a,square);
+        const V3 center=lerp(top,base,.2f);
+        const V3 rise=(top-base)/(top.z-base.z);
+        const V3 lip=center-forwardAxis*.0035f,back=center+forwardAxis*.0015f;
+        return std::array{back+rise*.0035f,lip+rise*.002f,lip-rise*.002f,back-rise*.0035f};
+    };
+    const Mat trim=steel(cabinTrim(s));
+    auto start=inlay(7);
+    g.quad(start[3],start[2],start[1],start[0],gunmetal);
     for (int i=7;i<13;++i) {
+        const auto next=inlay(i+1);
+        for (int j=0;j<3;++j)
+            g.quad(start[j],start[j+1],next[j+1],next[j],j==2?gunmetal:trim);
+        start=next;
+
+        // Follow the sloped shoulder of the leather, just below the turned edge.
         const float a=Tau*i/sides,b=Tau*(i+1)/sides;
         const V3 top=padPoint(crown,a,square),end=padPoint(crown,b,square);
         const V3 low=padPoint(shoulder,a,square),tip=padPoint(shoulder,b,square);
@@ -586,6 +642,7 @@ void dashSkin(Geo g,const Spec& s,float width,float floorZ) {
             g.quad(seam(u,.28f),seam(v,.28f),seam(v,.23f),seam(u,.23f),thread);
         }
     }
+    g.quad(start[0],start[1],start[2],start[3],gunmetal);
 }
 
 void carInterior(Geo g,const Spec& s) {
@@ -605,10 +662,6 @@ void carInterior(Geo g,const Spec& s) {
     // Pull the dash skin forward below the binnacle to clear the bottom
     // edge of the inclined display, then wrap the ends back to the doors.
     dashSkin(deck.local({.831f,0,0}),s,sideWidth,floorZ);
-    for (float side : {-1.f,1.f}) {
-        deck.beam({.69f,0,-.352f},{.706f,side*sideWidth*.72f,-.361f},.012f,.007f,steel(cabinTrim(s)));
-        deck.beam({.706f,side*sideWidth*.72f,-.361f},{.749f,side*sideWidth*.923f,-.34f},.012f,.007f,steel(cabinTrim(s)));
-    }
     Geo vent=deck.local({.703f,-s.eye.y,-.307f},.064f,-.285f);
     bezel(vent,{},.301f,.054f,.072f,suede,.005f);
     louvers(vent,.259f,.011f,3,.033f);

@@ -25,9 +25,17 @@ void strip(Geo g,float x,float y,float z,float w,float h,Mat m) {
     g.quad({x,l,b},{x,r,b},{x,r,t},{x,l,t},m);
 }
 
-void wallWash(Tile& out,Geo wall,V3 point,float side,RGB color) {
-    out.lights.push_back({wall.frame.point(point),color,7.f,890.f,
-                          wall.frame.vector(unit(V3{-1,side*.83f,-1.15f})),52.f});
+// Stand off below the trim. Narrow the cone on tall signs and keep its
+// back edge six degrees out from vertical to clear the shop canopies.
+void signSpill(Tile& out,Geo street,V3 base,RGB color) {
+    base.z-=.18f;
+    const float cone=std::min(radians(38.f),std::atan2(6.4f,base.z));
+    const float tilt=cone+radians(6.f);
+    const V3 aim=street.frame.vector({std::sin(tilt),0,-std::cos(tilt)});
+    // Budget 44 lux at one mounting height before tilt and radial falloff.
+    const float solidAngle=Tau*(1.f-std::cos(cone));
+    const float lumens=44.f*solidAngle*base.z*base.z;
+    out.lights.push_back({street.frame.point(base),color,base.z*2.1f,lumens,aim,degrees(cone)});
 }
 
 // Attach to the solid wall behind the mullions, even on projecting balcony stacks.
@@ -187,7 +195,8 @@ void taperedBlade(Geo blade,float w,float h,std::string_view copy,RGB ink,RGB tr
     }
 }
 
-void bladeSign(Geo wall,float h,std::string_view copy,RGB ink,RGB trim,float reach,int ad,int detail) {
+// Return the distance from the wall to the light under the blade.
+float bladeSign(Geo wall,float h,std::string_view copy,RGB ink,RGB trim,float reach,int ad,int detail) {
     bool disc=roundSign(copy);
     bool stack=copy=="WASH" || copy=="OPEN" || copy=="BAR" || copy=="PARK" || copy=="RICE";
     float w=ad>=0 ? h*.5f+.08f : disc ? 2.45f : stack ? 1.52f : 2.03f;
@@ -227,6 +236,7 @@ void bladeSign(Geo wall,float h,std::string_view copy,RGB ink,RGB trim,float rea
         strip(wall,reach+w,0,0,.22f,h,lit(trim,3.f));
     } else if (stack) stackedLetters(blade,w,h,copy,ink,trim,detail);
     else taperedBlade(blade,w,h,copy,ink,trim,detail);
+    return reach+w*.42f;
 }
 
 // The canted face spans two pairs of cantilevers. Leave the screen opening clear
@@ -332,7 +342,7 @@ void deckRail(Geo street,float y,float height,int detail) {
 
 // Leave the middle of the podium open for the rooftop gallery. The transfer
 // beam sits above its roof, with both feet outboard of the landing recess.
-void crownDisplay(Geo street,float span,float side,float ceiling,int ad,int detail) {
+void crownDisplay(Tile& out,Geo street,float span,float side,float ceiling,int ad,int detail) {
     constexpr std::string_view lines[]={"DRY ROOMS","SLIP 1","TIDAL LAB","HOT BROTH","FLAKE ICE",
                                         "VESPER 12","ALL NIGHT","KITE 900"};
     constexpr float base=20.f,back=5.48f,maxDepth=7.96f,beamSetback=3.67f;
@@ -395,10 +405,12 @@ void crownDisplay(Geo street,float span,float side,float ceiling,int ad,int deta
         if (detail==1) strip(g,depth+.03f,0,top*.52f,.23f,top*.92f,line);
         return;
     }
+    constexpr float centerProjection=.42f;
+    signSpill(out,street,{depth-back+centerProjection,center,base},line.color);
     g.box({depth-.23f,0,top*.5f},{.54f,1.03f,top},Enamel);
     for (int i=-1;i<=1;++i) {
         float rise=top*(i==0 ? finRatio : .94f);
-        float projection=i==0 ? .42f : .23f;
+        float projection=i==0 ? centerProjection : .23f;
         g.box({depth+projection*.5f,i*.323f,rise*.5f},{projection,.28f,rise},Chrome);
         strip(g,depth+projection+.02f,i*.323f,rise*.5f,.164f,rise-.36f,line);
     }
@@ -429,7 +441,7 @@ void campaignGeometry(Tile& out,const Lot& lot,int detail) {
             ad=campaigns[streetSlot(lot,24.f,std::size(campaigns))];
             float ceiling=std::min(lot.height,rng.range(47.f,59.f));
             if (lot.height>=33.f) {
-                crownDisplay(g.local({front,0,0}),span,side,ceiling,ad,detail);
+                crownDisplay(out,g.local({front,0,0}),span,side,ceiling,ad,detail);
                 return;
             }
         } else if (pick<65 && high-low>=4.9f) {
@@ -549,8 +561,8 @@ void campaignGeometry(Tile& out,const Lot& lot,int detail) {
     if (blade) {
         float y=side*(span*.5f-(lot.zone==Zone::Lantern ? .12f : .68f));
         if (parking) deckRail(street,y,lot.height,detail);
-        bladeSign(wall.local({0,y,0}),h,copy,ink,trim,gap,ad,detail);
-        if (!detail && rng.index(4)==0) wallWash(out,wall,{gap+.2f,y+.26f,-h*.32f},1,trim);
+        float x=bladeSign(wall.local({0,y,0}),h,copy,ink,trim,gap,ad,detail);
+        if (!detail) signSpill(out,street,{x,y,z-h*.5f},trim);
         return;
     }
 
@@ -577,13 +589,12 @@ void campaignGeometry(Tile& out,const Lot& lot,int detail) {
         strip(end,0,0,0,gap,h,Housing);
     }
     returnFace(wall,frame.point({0,-side*width*.5f,0}),side,depth,h,reverse,trim,detail,parking);
+    if (!detail) signSpill(out,street,frame.point({0,-side*width*.4f,z-h*.5f}),trim);
     if (!screen) {
         channelSign(face,copy,width,h,ink,trim,detail);
         return;
     }
     face.poster({},Read,ad,width-.28f,h-.28f,ad==4 || ad==6 ? 4.5f : 5.6f);
     if (detail==2) strip(face,0,0,-h*.5f+.07f,width,.14f,lit(trim,6.2f));
-    if (!detail && rng.index(2))
-        wallWash(out,wall,frame.point({-.17f,-side*width*.37f,-h*.51f}),-side,trim);
 }
 } // namespace night

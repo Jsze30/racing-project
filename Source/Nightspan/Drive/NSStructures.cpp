@@ -575,7 +575,7 @@ void portal(Tile& out,const Road& r,bool entering,int detail) {
             face.box({-1.63f,y+dy,6.96f},{.33f,.86f,.14f},lit(0xc4ecff,4.3f));
         if (!detail)
             out.lights.push_back({face.frame.point({-1.63f,y,6.84f}),0xc4ecff,17,8500,
-                                  face.frame.vector({-.28f,0,-.96f}),58});
+                                  face.frame.vector({-.28f,0,-.96f}),58,6.84f});
     }
     const float signZ=height-.81f;
     const float x=north ? -.94f : -1.76f;
@@ -775,7 +775,7 @@ void tunnel(Tile& out,const Road& r,float a,float b,int detail) {
         for (float side:{-1.f,1.f}) {
             V3 light=r.at(s)+Up*6.03f+across*(side*offset);
             V3 aim=unit(across*(side*(center-offset))-Up*6);
-            out.lights.push_back({light,stripWhite,17,12300,aim,65});
+            out.lights.push_back({light,stripWhite,17,12300,aim,65,6.03f});
         }
     });
 }

@@ -9,6 +9,9 @@ constexpr Mat Basin{0x163441,.16f,.28f,0,Surface::Water};
 constexpr Mat Granite{0x424a50,.81f};
 constexpr Mat Caisson{0x757977,.66f,0,0,Surface::Concrete};
 
+constexpr Mat bedrock(RGB color,float rough) { return {color,rough,0,0,Surface::Rock}; }
+constexpr float Grain=1/3.2f;
+
 void rectangle(Geo g,V2 a,V2 b,float z,Mat m) {
     if (a.x>=b.x || a.y>=b.y) return;
     float scale=m.surface==Surface::Water ? 1/12.f : 1/6.f;
@@ -41,13 +44,19 @@ void riprap(Geo g,float length,int detail,Rng& rng) {
         float size=rng.range(2.5f,4.8f);
         V3 peak{length*(i+.5f)/count,rng.range(-2.f,-.4f),size*rng.range(.8f,1.45f)};
         V3 foot{peak.x,-1.2f,-.6f};
-        Mat stone{mixColor(0x353e45,0x646967,rng.value()),.71f};
-        V3 a=foot+V3{size,0,0};
-        for (int j=1;j<=5;++j) {
-            V3 b=foot+V3{dir(j*Tau/5)*size,0};
-            g.tri(a,b,peak,stone);
-            a=b;
+        RGB stone=mixColor(0x53626b,0x949589,rng.value());
+        // Carry the bedding over the crest. The foot stays in the splash zone.
+        V2 origin=g.frame.point(foot).xy()*.4f;
+        origin={std::floor(origin.x),std::floor(origin.y)};
+        auto uv=[&](V3 p) { return g.frame.point(p).xy()*.4f-origin; };
+        auto top=g.vertex(peak,Up,uv(peak),bedrock(tint(stone,1.12f),.54f));
+        Mat wet=bedrock(tint(stone,.56f),.22f);
+        for (int j=0;j<5;++j) {
+            V2 radial=dir(j*Tau/5);
+            V3 p=foot+V3{radial*size,0};
+            g.vertex(p,{radial,.41f},uv(p),wet);
         }
+        for (int j=0;j<5;++j) g.face(top+1+j,top+1+(j+1)%5,top);
     }
 }
 
@@ -70,7 +79,20 @@ void seawall(Geo g,V2 a,V2 b,int detail) {
                   {length/5,(high-low)/5});
     };
     if (rock) {
-        band(-.4f,Shelf,Granite);
+        // Project across the coast so the tile does not restart at each tide sample.
+        V2 axis=std::abs(b.x-a.x)>std::abs(b.y-a.y) ? V2{.36f,0} : V2{0,.36f};
+        float offset=std::floor(dot(a,axis));
+        auto edge=[&](V2 p,float x) {
+            float u=dot(p,axis)-offset;
+            float salt=.5f+.5f*std::sin(p.x*.17f+p.y*.11f);
+            RGB stone=mixColor(0x66777d,0xa39e8e,salt);
+            auto foot=wall.vertex({x,0,-.4f},{0,-1,0},{u,-.4f*Grain},bedrock(0x374745,.22f));
+            wall.vertex({x,0,Shelf},{0,-1,0},{u,Shelf*Grain},bedrock(stone,.57f));
+            return foot;
+        };
+        auto l=edge(a,0),r=edge(b,length);
+        wall.face(l,r,r+1);
+        wall.face(l,r+1,l+1);
         if (length>1) riprap(wall,length,detail,rng);
         return;
     }
@@ -307,21 +329,26 @@ void grove(Geo g,const City& city,V3 a,V3 b,V3 c,V3 d,int detail,Rng& rng,int& s
     spare-=cost;
 }
 
-// Split normals at the joints. The wet foot and recessed faces stay dark
-// even when the pass is outside the shadow distance.
+// Tilt the grain up both flanks of a slab. Switch to an end projection only
+// where it would stretch too far, using the same planes at both distances.
 void outcrop(Geo g,float width,float depth,float height,Rng& source,int detail) {
     Rng rng{source.next()};
-    RGB stone=mixColor(0x465361,0x877d6e,rng.value());
-    RGB moss=mixColor(stone,0x586849,rng.range(.18f,.58f));
+    RGB stone=mixColor(0x778999,0xb3a694,rng.value());
+    RGB moss=mixColor(stone,0x6d8262,rng.range(.25f,.67f));
+    V2 phase=V2{dot(g.frame.origin.xy(),g.frame.x.xy()),g.frame.origin.z}*.375f;
+    phase-=V2{std::floor(phase.x),std::floor(phase.y)};
     auto facet=[&](V3 a,V3 b,V3 c,float shade) {
         V3 n=unit(cross(b-a,c-a),Up);
-        V3 strike=unit(cross(Up,n),V3{1,0,0});
-        V3 slope=cross(n,strike);
-        RGB color=tint(n.z>.72f ? moss : stone,shade);
+        V3 slope{0,-std::copysign(.5f,n.y),.866f};
+        bool flank=.866f*std::abs(n.y)+.5f*n.z>.46f;
+        RGB color=mixColor(stone,moss,smooth(.52f,.92f,n.z));
         auto corner=[&](V3 v) {
-            float light=.39f+.68f*smooth(-.25f,height*.75f,v.z);
-            V2 uv{dot(v,strike),dot(v,slope)};
-            return g.vertex(v,n,uv*.53f,{tint(color,light),.33f+.32f*sat(n.z),0,0,Surface::Concrete});
+            float dry=smooth(-.36f,height*.78f,v.z);
+            float light=(.54f+.54f*dry)*lerp(1.f,shade,.59f);
+            V2 uv=flank ? V2{v.x,dot(v,slope)} : (std::abs(n.x)>std::abs(n.z) ? V2{v.y,v.z} : v.xy());
+            V3 radial=unit(v-V3{0,-depth,height*.24f});
+            return g.vertex(v,n+radial*.43f,phase+uv*.375f,
+                            bedrock(tint(color,light),.28f+.15f*dry+.21f*sat(n.z)));
         };
         auto start=corner(a);
         corner(b);
@@ -417,28 +444,36 @@ void bankFace(Geo g,const Road& road,float start,float step,float side,
         V3 face=unit(cross(along,row[1]-row[0])*side,Up);
         V3 back=unit(cross(along,row[2]-row[1])*side,Up);
         float damp=.5f+.5f*std::sin(row[1].x*.24f+row[1].y*.17f);
-        RGB rock=mixColor(0x777568,0x495462,damp);
-        RGB moss=mixColor(rock,0x435444,.62f);
-        float v=len(row[1]-row[0])*.5f;
-        auto first=g.vertex(row[0],face,{u,0},{tint(rock,.63f),.48f,0,0,Surface::Concrete});
-        g.vertex(row[1],face,{u,v},{moss,.73f,0,0,Surface::Concrete});
-        g.vertex(row[1],back,{u,v},{moss,.73f,0,0,Surface::Concrete});
-        g.vertex(row[2],back,{u,v+len(row[2]-row[1])*.5f},{0x3a4642,.81f,0,0,Surface::Concrete});
+        RGB rock=mixColor(0xaba696,0x657889,damp);
+        RGB moss=mixColor(rock,0x68795f,.53f);
+        float v=len(row[1]-row[0])*Grain;
+        auto first=g.vertex(row[0],face,{u,0},bedrock(tint(rock,.71f),.38f-.12f*damp));
+        g.vertex(row[1],face,{u,v},bedrock(moss,.63f));
+        g.vertex(row[1],back,{u,v},bedrock(moss,.63f));
+        g.vertex(row[2],back,{u,v+len(row[2]-row[1])*Grain},bedrock(0x48544f,.7f));
         return first;
     };
-    float u=start*.5f-std::floor(start*.5f);
-    auto l=strip(a,start,u),r=strip(b,start+step,u+step*.5f);
+    float u=start*Grain-std::floor(start*Grain);
+    auto l=strip(a,start,u),r=strip(b,start+step,u+step*Grain);
     if (side<0) std::swap(l,r);
     for (int i : {0,2}) {
         g.face(l+i,r+i,r+i+1);
         g.face(l+i,r+i+1,l+i+1);
     }
     // A neighbor may already have switched to the distant terrain alone.
-    constexpr Mat end{0x434b49,.78f,0,0,Surface::Concrete};
+    auto cap=[&](V3 p,V3 q,V3 r) {
+        V3 n=unit(cross(q-p,r-p));
+        V2 axis=unit((q-p).xy());
+        constexpr Mat end=bedrock(0x545f5c,.62f);
+        auto base=g.vertex(p,n,{},end);
+        for (V3 v : {q,r})
+            g.vertex(v,n,V2{dot((v-p).xy(),axis),v.z-p.z}*Grain,end);
+        g.face(base,base+1,base+2);
+    };
     const auto& first=side<0 ? a : b;
     const auto& last=side<0 ? b : a;
-    g.tri(first[0],first[2],first[1],end);
-    g.tri(last[0],last[1],last[2],end);
+    cap(first[0],first[2],first[1]);
+    cap(last[0],last[1],last[2]);
 }
 
 void rockCourse(Geo g,const Road& road,float start,float end,float rise,int detail,Rng& rng) {
@@ -592,8 +627,12 @@ const Road* northBore(const City& city,const Cell& cell) {
 // opening for the lining. A continuous height field here would seal the bore.
 void portalFace(Geo g,V3 lowA,V3 lowB,V3 highA,V3 highB,V3 end,float width,bool west) {
     auto piece=[&](V3 a,V3 b,V3 c,V3 d) {
-        if (west) g.quad(b,a,d,c,Granite);
-        else g.quad(a,b,c,d,Granite);
+        if (west) {
+            std::swap(a,b);
+            std::swap(c,d);
+        }
+        auto uv=[&](V3 p) { return V2{p.y-end.y,p.z-end.z}*Grain; };
+        g.panel(a,b,c,d,bedrock(0x768387,.49f),uv(a),uv(b),uv(c),uv(d));
     };
     float start=sat((end.y-width-lowA.y)/(lowB.y-lowA.y));
     float finish=sat((end.y+width-lowA.y)/(lowB.y-lowA.y));
@@ -621,10 +660,10 @@ Mat hillside(V3 p,V3 normal) {
     float rise=smooth(6,19,p.z);
     float rock=smooth(.98f,.67f,normal.z);
     float seep=.5f+.27f*std::sin(p.x*.18f+p.y*.27f)+.23f*std::sin(p.y*.08f-p.x*.13f);
-    RGB moss=mixColor(0x304441,0x62604e,seep);
-    RGB shale=mixColor(0x3d444e,0x797671,seep);
+    RGB moss=mixColor(0x394e47,0x74735b,seep);
+    RGB shale=mixColor(0x586674,0x918e80,seep);
     RGB color=mixColor(Paving.color,mixColor(moss,shale,rock),rise);
-    return {color,lerp(Paving.rough,.4f+.32f*seep-.12f*rock,rise),0,0,Surface::Concrete};
+    return bedrock(color,lerp(Paving.rough,.4f+.32f*seep-.12f*rock,rise));
 }
 
 void upland(Geo g,const City& city,const Cell& cell,V2 lo,V2 hi,int detail,int spare) {
@@ -668,9 +707,11 @@ void upland(Geo g,const City& city,const Cell& cell,V2 lo,V2 hi,int detail,int s
         float z=terrainAt(p)-.26f;
         return V3{p,z-erosion(city,p,z)};
     };
-    std::uint32_t ids[N+1][N+2];
-    for (int j=0;j<=N;++j) {
-        for (int i=0;i<=last;++i) {
+    // Share grid vertices except where the rock meets a paved lot.
+    std::uint32_t ids[N+1][N+2][2]{};
+    auto corner=[&](int j,int i,bool rock) {
+        auto& id=ids[j][i][rock];
+        if (!id) {
             V3 p=grid[j][i];
             // Sample through the next cell for a common slope at both edges.
             // Keep the discontinuous tunnel lip one-sided.
@@ -680,16 +721,26 @@ void upland(Geo g,const City& city,const Cell& cell,V2 lo,V2 hi,int detail,int s
             V3 dy=(j==N ? sample(p.xy()+V2{0,Step}) : grid[j+1][i])
                  -(j==0 ? sample(p.xy()-V2{0,Step}) : grid[j-1][i]);
             V3 normal=unit(cross(dx,dy),Up);
-            ids[j][i]=g.vertex(p,normal,(p.xy()-lo)/4,hillside(p,normal));
-            if (!i || !j) continue;
-            V3 a=grid[j-1][i-1],b=grid[j-1][i],d=grid[j][i-1];
+            // Fifty repeats per cell keep the sloping ground in phase across tiles.
+            V2 uv=(p.xy()-lo)*(rock ? 50/CellSize : .25f);
+            id=g.vertex(p,normal,uv,rock ? hillside(p,normal) : Paving)+1;
+        }
+        return id-1;
+    };
+    for (int j=1;j<=N;++j) {
+        for (int i=1;i<=last;++i) {
+            V3 a=grid[j-1][i-1],b=grid[j-1][i],p=grid[j][i],d=grid[j][i-1];
             if (i-1==seam) {
                 if (west) portalFace(g,a,d,b,p,end,bore->halfWidth+1,true);
                 else portalFace(g,b,p,a,d,end,bore->halfWidth+1,false);
                 continue;
             }
-            g.face(ids[j-1][i-1],ids[j-1][i],ids[j][i]);
-            g.face(ids[j-1][i-1],ids[j][i],ids[j][i-1]);
+            for (bool lower : {false,true}) {
+                bool rock=a.z>Shelf || p.z>Shelf || (lower ? d.z : b.z)>Shelf;
+                auto tl=corner(j-1,i-1,rock),br=corner(j,i,rock);
+                if (lower) g.face(tl,br,corner(j,i-1,rock));
+                else g.face(tl,corner(j-1,i,rock),br);
+            }
         }
     }
     Rng seed{mixBits(cellKey(cell.x,cell.y)^0x97b31u)};

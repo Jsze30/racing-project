@@ -264,7 +264,7 @@ void lampPost(Tile& out,Geo g,Zone zone,int detail,float foot) {
     g.box({0,-2.09f,8.026f},{.35f,.92f,.064f},light);
     g.box({0,-2.09f,7.999f},{.37f,.047f,.025f},signalBlack);
     out.lights.push_back({g.frame.point(source-Up*.04f),tint,21,14000,
-                          g.frame.vector({0,-std::sin(radians(15)), -std::cos(radians(15))}),62});
+                          g.frame.vector({0,-std::sin(radians(15)), -std::cos(radians(15))}),62,source.z-.04f});
 }
 
 // The capital ink occupies 61 of the atlas cell's 96 rows.

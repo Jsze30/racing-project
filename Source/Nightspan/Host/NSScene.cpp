@@ -1,6 +1,8 @@
 #include "Host/NSUpload.h"
 #include "Async/Async.h"
+#include "Components/SceneCaptureComponent2D.h"
 #include "Components/SceneCaptureComponentCube.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Engine/TextureRenderTargetCube.h"
 #include "GameFramework/Actor.h"
 #include "HAL/PlatformTime.h"
@@ -28,11 +30,11 @@ std::size_t residentBytes(const Mesh& mesh) {
 
 struct SceneCell;
 
-// Share a draw per material across a 512 m square of distant scenery.
-// Small blocks let each close cell replace its own outline without z-fighting.
+// Batch distant scenery into 512 m blocks, or 256 m in dense areas.
 struct Backdrop {
     std::vector<SceneCell*> members;
     UProceduralMeshComponent* component = nullptr;
+    std::size_t sourceBytes = 0;
     bool dirty = true;
 };
 
@@ -136,16 +138,79 @@ public:
     }
 };
 
+// The screen is part of the cabin, so leaning and looking around move it
+// through the driver's view. Its camera stays fixed to the rear of the car.
+class RearCamera {
+    USceneCaptureComponent2D* camera = nullptr;
+    double next = 0;
+    bool active = false;
+
+    void install(UProceduralMeshComponent* cabin, bool high) {
+        if (!camera) {
+            camera = NewObject<USceneCaptureComponent2D>(cabin->GetOwner(),NAME_None,RF_Transient);
+            camera->SetMobility(EComponentMobility::Movable);
+            camera->SetAbsolute(true,true,true);
+            camera->bCaptureEveryFrame = false;
+            camera->bCaptureOnMovement = false;
+            camera->CaptureSource = SCS_SceneColorHDRNoAlpha;
+            camera->FOVAngle = 86;
+            camera->ShowFlags.SetPostProcessing(false);
+            camera->ShowFlags.SetDynamicShadows(false);
+            camera->ShowFlags.SetScreenSpaceReflections(false);
+            camera->ShowFlags.SetAmbientOcclusion(false);
+            camera->ShowFlags.SetVolumetricFog(false);
+            camera->ShowFlags.SetMotionBlur(false);
+            camera->HideComponent(cabin);
+            camera->TextureTarget = NewObject<UTextureRenderTarget2D>(camera,NAME_None,RF_Transient);
+            camera->RegisterComponent();
+        }
+        auto* target = camera->TextureTarget.Get();
+        const int32 width = high ? 640 : 320;
+        if (target->SizeX != width) {
+            target->ClearColor = FLinearColor::Black;
+            target->InitCustomFormat(width,width/4,PF_FloatRGBA,true);
+            target->UpdateResourceImmediate(true);
+        }
+        camera->MaxViewDistanceOverride = high ? 22000.f : 13000.f;
+        constexpr int32 slot = int32(Surface::Display);
+        auto* display = Cast<UMaterialInstanceDynamic>(cabin->GetMaterial(slot));
+        if (!display) display = cabin->CreateDynamicMaterialInstance(slot);
+        if (display) display->SetTextureParameterValue(TEXT("DisplayImage"),target);
+    }
+
+public:
+    void update(UProceduralMeshComponent* cabin,const Vehicle& car,Quality quality,double time,bool rebind) {
+        const Spec& s = spec(car.model);
+        const int32 slot = int32(Surface::Display);
+        if (s.bike || !cabin->IsVisible() || slot >= cabin->GetNumSections()
+            || cabin->GetProcMeshSection(slot)->ProcIndexBuffer.IsEmpty()) {
+            active = false;
+            return;
+        }
+        const bool high = quality == Quality::High;
+        if (!active || rebind) install(cabin,high);
+        else if (time + 1.e-5 < next) return;
+        active = true;
+        const V3 eye = car.body().point({-.48f*s.length,0,.8f*s.height});
+        const FRotator rotation(-degrees(car.pitch)-3.f, degrees(car.yaw)+180.f, -degrees(car.roll));
+        camera->SetWorldLocationAndRotation(FVector(eye.x,eye.y,eye.z)*100.,rotation);
+        camera->CaptureScene();
+        next = time + 1. / (high ? 30 : 15);
+    }
+};
+
 class StreamedScene final : public Scene {
     TUniquePtr<Upload> upload;
     std::shared_ptr<const City> city;
-    std::unordered_map<int,Backdrop> skyline;
+    std::vector<Backdrop> skyline;
     std::size_t skylineReserve = 0;
     Mesh horizon;
     StreetReflection reflection;
+    RearCamera rear;
     std::vector<SceneCell> cells;
     std::vector<SceneCell*> visible;
     std::vector<SceneCell*> retiring;
+    std::vector<UProceduralMeshComponent*> idle;
     std::vector<TileJob> jobs;
     std::size_t resident = 0;
     Quality quality;
@@ -160,26 +225,55 @@ class StreamedScene final : public Scene {
     UProceduralMeshComponent* moving = nullptr;
     Model model = Model::Kestrel;
     Tile motion;
+    std::vector<Lamp> fixtures;
     V3 focus{};
     double lastTime = -1;
     bool lastExterior = false;
+    float lastFov = 0;
+
+    void collectSkyline(const Backdrop& block) {
+        horizon.vertices.clear();
+        horizon.indices.clear();
+        for (const SceneCell* entry : block.members) {
+            if (entry->shown != Distant) continue;
+            Tile tile = buildTile(*city,*entry->source,Distant);
+            horizon.append(tile.mesh);
+        }
+    }
+
+    // At startup all silhouettes are present. Split only blocks that
+    // would take over half of a Core frame's streaming budget.
+    void subdivide(Backdrop& block) {
+        Backdrop* quadrants[4]{};
+        auto members = std::move(block.members);
+        block.members.clear();
+        for (auto* entry : members) {
+            const Cell& cell = *entry->source;
+            Backdrop*& group = quadrants[(cell.x & 2) + ((cell.y & 2) >> 1)];
+            if (!group) group = block.members.empty() ? &block : &skyline.emplace_back();
+            entry->backdrop = group;
+            group->members.push_back(entry);
+        }
+    }
 
     void rebuildSkyline(bool initial = false) {
-        for (auto& pair : skyline) {
-            Backdrop& block = pair.second;
+        const auto fullBlocks = skyline.size();
+        for (std::size_t i = 0; i < skyline.size(); ++i) {
+            Backdrop& block = skyline[i];
             if (!block.dirty) continue;
             block.dirty = false;
-            horizon.vertices.clear();
-            horizon.indices.clear();
-            for (const SceneCell* entry : block.members) {
-                if (entry->shown != Distant) continue;
-                Tile tile = buildTile(*city,*entry->source,Distant);
-                horizon.append(tile.mesh);
+            collectSkyline(block);
+            if (initial && i < fullBlocks && horizon.bytes() > MiB) {
+                subdivide(block);
+                collectSkyline(block);
             }
             if (!block.component && !horizon.empty()) block.component = upload->create(false);
             const Cell& anchor = *block.members.front()->source;
             if (block.component) upload->set(block.component,horizon,{cellCenter(anchor.x,anchor.y),0});
-            if (initial) skylineReserve += residentBytes(horizon);
+            if (initial) {
+                block.sourceBytes = horizon.bytes();
+                skylineReserve += residentBytes(horizon);
+            }
         }
     }
 
@@ -250,7 +344,14 @@ class StreamedScene final : public Scene {
     void publish(SceneCell& entry, const Tile& tile) {
         const V3 origin{cellCenter(entry.source->x,entry.source->y), 0};
         const bool shadows = entry.wanted == 0;
-        if (!entry.component && !tile.mesh.empty()) entry.component = upload->create(shadows);
+        if (!entry.component && !tile.mesh.empty()) {
+            if (idle.empty()) entry.component = upload->create(shadows);
+            else {
+                entry.component = idle.back();
+                idle.pop_back();
+                entry.component->SetVisibility(true);
+            }
+        }
         if (entry.component) {
             entry.component->SetCastShadow(shadows);
             upload->set(entry.component, tile.mesh, origin);
@@ -286,19 +387,31 @@ class StreamedScene final : public Scene {
                 // Leave worker slots free for cheaper replacements after a preset change.
                 plan(car,lens);
             } else if (it->detail == entry.wanted) {
-                // Upload::set replaces a whole cell. Give an oversized cell its own frame.
-                if (used && (used + tile.mesh.bytes() > byteLimit || FPlatformTime::Seconds() >= deadline))
+                // Replace the silhouette in the same frame to avoid double
+                // geometry or holes. Charge each changed block only once.
+                const auto cost = tile.mesh.bytes() + (entry.shown == Distant && !entry.backdrop->dirty
+                                  ? entry.backdrop->sourceBytes : 0);
+                if (used && (used + cost > byteLimit || FPlatformTime::Seconds() >= deadline))
                     break;
                 publish(entry, tile);
-                used += tile.mesh.bytes();
+                used += cost;
             }
             it = jobs.erase(it);
         }
         while (!retiring.empty() && FPlatformTime::Seconds() < deadline) {
             SceneCell& entry = *retiring.back();
+            const auto cost = entry.backdrop->dirty ? 0 : entry.backdrop->sourceBytes;
+            if (used && used + cost > byteLimit) break;
+            used += cost;
             retiring.pop_back();
-            if (entry.component) entry.component->DestroyComponent();
-            entry.component = nullptr;
+            if (entry.component) {
+                // Release the CPU arrays immediately and reuse the registered
+                // component instead of keeping a whole mesh until the next GC.
+                entry.component->SetVisibility(false);
+                entry.component->ClearAllMeshSections();
+                idle.push_back(entry.component);
+                entry.component = nullptr;
+            }
             entry.lights.clear();
             resident -= entry.bytes[entry.shown];
             entry.shown = Distant;
@@ -333,7 +446,7 @@ class StreamedScene final : public Scene {
         }
     }
 
-    void updateVehicle(const Game& game, const Vehicle& car, const Lens& lens, bool qualityChanged) {
+    void updateVehicle(const Game& game, const Vehicle& car, const Lens& lens, bool qualityChanged, float horizontalFov) {
         const bool interior = game.view == View::Cockpit && game.screen != Screen::Garage
                            && game.screen != Screen::Photo && !lens.hideCar;
         const bool exterior = !interior && !lens.hideCar;
@@ -365,33 +478,43 @@ class StreamedScene final : public Scene {
         }
 
         const double sampleTime = game.seconds + (game.paused() ? FixedDt : game.accumulator);
+        // A paused camera can orbit freely. The cockpit sees traffic in both
+        // directions, and a second reflected view can see past the frame.
+        const float fov = game.paused() || interior || quality == Quality::High ? 0.f : horizontalFov;
         if (!changed && !qualityChanged && lastTime == sampleTime
-            && lastExterior == exterior && len2(focus - car.p) == 0.f) return;
+            && lastFov == fov && lastExterior == exterior && len2(focus - car.p) == 0.f) return;
         motion.mesh.vertices.clear();
         motion.mesh.indices.clear();
         motion.lights.clear();
-        movingScene(motion,*city,car,game.traffic,game.seconds,interior,quality == Quality::High ? 0 : 1);
+        movingScene(motion,*city,car,game.traffic,game.seconds,interior,quality == Quality::High ? 0 : 1,
+                    pose(lens.p,lens.yaw,lens.pitch,lens.roll), fov);
         upload->set(moving,motion.mesh,car.p);
         lastTime = sampleTime;
+        lastFov = fov;
         lastExterior = exterior;
     }
 
 public:
     StreamedScene(AActor* owner, const Game& game)
         : upload(createUpload(owner)), city(game.city), quality(game.quality) {
+        // At most one backdrop per cell. Neither vector can reallocate once
+        // the cells and their owners have taken pointers into one another.
         cells.reserve(city->cells.size());
+        skyline.reserve(city->cells.size());
+        std::unordered_map<int,Backdrop*> blocks;
         for (const auto& pair : city->cells) {
             const Cell& cell = pair.second;
-            Backdrop& block = skyline[cellKey(int(std::floor(cell.x*.25f)),int(std::floor(cell.y*.25f)))];
-            cells.push_back({&cell,&block});
-            block.members.push_back(&cells.back());
+            Backdrop*& block = blocks[cellKey(int(std::floor(cell.x*.25f)),int(std::floor(cell.y*.25f)))];
+            if (!block) block = &skyline.emplace_back();
+            cells.push_back({&cell,block});
+            block->members.push_back(&cells.back());
         }
         rebuildSkyline(true);
         jobs.reserve(4);
-        update(game,0.f);
+        update(game,0.f,0.f);
     }
 
-    void update(const Game& game, float dt) override {
+    void update(const Game& game, float dt, float horizontalFov) override {
         const Vehicle car = game.visible();
         const Lens lens = game.camera();
         const bool qualityChanged = quality != game.quality;
@@ -401,24 +524,31 @@ public:
             || dot(car.velocity.xy(), travel) < -1.f || dot(dir(lens.yaw), look) < .9f)
             plan(car,lens);
         stream(car,lens);
-        updateVehicle(game,car,lens,qualityChanged);
+        const bool newCabin = !cabin || model != car.model;
+        updateVehicle(game,car,lens,qualityChanged,horizontalFov);
+        if (warmed) rear.update(cabin,car,quality,game.seconds,newCabin || qualityChanged);
         reflection.update(visible,car.p,warmed && body->IsVisible() && quality == Quality::High,dt);
         focus = car.p;
     }
 
-    void lamps(std::vector<Lamp>& result) const override {
-        result = motion.lights;
+    std::span<const Lamp> vehicleLights() const override { return motion.lights; }
+
+    std::span<const Lamp> streetLights() override {
+        fixtures.clear();
         const bool high = quality == Quality::High;
         const float range = high ? 160.f : 112.f;
         for (const SceneCell* entry : visible) {
             if (entry->distance > range + CellSize) continue;
             for (const Lamp& lamp : entry->lights)
-                if (len2(lamp.p - focus) <= range * range) result.push_back(lamp);
+                if (len2(lamp.p - focus) <= range * range) fixtures.push_back(lamp);
         }
-        const auto count = std::min(result.size(), motion.lights.size() + (high ? 96 : 48));
-        std::partial_sort(result.begin() + motion.lights.size(), result.begin() + count, result.end(),
-            [this](const Lamp& a, const Lamp& b) { return len2(a.p - focus) < len2(b.p - focus); });
-        result.resize(count);
+        const std::size_t limit = high ? 96 : 48;
+        if (fixtures.size() > limit) {
+            std::nth_element(fixtures.begin(), fixtures.begin() + limit, fixtures.end(),
+                [this](const Lamp& a, const Lamp& b) { return len2(a.p - focus) < len2(b.p - focus); });
+            fixtures.resize(limit);
+        }
+        return fixtures;
     }
 
     bool ready() const override { return warmed; }

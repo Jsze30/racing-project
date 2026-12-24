@@ -16,14 +16,16 @@ namespace night::host {
 class Scene {
 public:
     virtual ~Scene() = default;
-    virtual void update(const Game& game, float dt) = 0;
-    virtual void lamps(std::vector<Lamp>& result) const = 0;
+    virtual void update(const Game& game, float dt, float horizontalFov) = 0;
+    virtual std::span<const Lamp> vehicleLights() const = 0;
+    virtual std::span<const Lamp> streetLights() = 0;
     virtual bool ready() const = 0;
 };
 class Lighting {
 public:
     virtual ~Lighting() = default;
-    virtual void update(const Game& game,const std::vector<Lamp>& lamps,float dt) = 0;
+    virtual void update(const Game& game, std::span<const Lamp> vehicles,
+                        std::span<const Lamp> street, float dt) = 0;
 };
 class Audio {
 public:
@@ -36,5 +38,5 @@ TUniquePtr<Audio> createAudio(AActor* owner);
 UProceduralMeshComponent* createSky(AActor* owner);
 UFont* createFont(UObject* outer);
 void drawCanvas(UCanvas* target,const Canvas& canvas,UFont* font);
-void applyQuality(Quality quality);
+void applyQuality(Quality quality,FIntPoint viewport);
 } // namespace night::host

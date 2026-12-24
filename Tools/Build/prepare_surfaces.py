@@ -1,4 +1,4 @@
-"""Restore Nightspan's six CC0 surface sets from verified ambientCG 1K JPG packs."""
+"""Restore Nightspan's CC0 surface sets from verified ambientCG 1K JPG packs."""
 
 import argparse
 import hashlib
@@ -17,6 +17,7 @@ PACKS = {
     "FacadeB": ("Facade011", "9570707240c6229452b615d00f66b887996aae82ac2f783568d77eb8097bcd3a"),
     "Metal": ("MetalPlates001", "12b65ca3471b8c9695cf3363ea9a857e6ef1f402eece567b9cc89abbb5d48d89"),
     "Marking": ("RoadLines004", "c184693ed11f99040096be118e76f148a71b7a1fd16c5f4d46bd82197646e79a"),
+    "Rock": ("Rock014", "998615eb214f7f43a7e9d47c32a4aa003b79ac66607af293426b3ae08a78e6b6"),
 }
 MAPS = {"Color": "Color", "Normal": "NormalDX", "Roughness": "Roughness"}
 MAX_BYTES = 10 * 1024 * 1024

@@ -249,16 +249,25 @@ Frame trafficFrame(const City& city, const TrafficCar& car) {
 }
 
 void streetTraffic(Tile& out, const City& city, const Traffic& traffic,
-                   V3 focus, double time, int detail) {
+                   V3 focus, double time, int detail, const Frame& eye, float horizontalFov) {
     // Budget a combined road beam and a brake spill for each close car.
     constexpr float range = 65;
     std::array<std::pair<float,const TrafficCar*>,3> nearest{};
     const int count = detail == 0 ? 3 : 1;
     // Keep the rolling wheels on both presets while their spokes resolve.
     const float close = detail == 0 ? 46.f : 21.f;
+    // Beyond the last contact shadow, a 4 m sphere encloses even the van
+    // with both signals lit. Leave the simulation and all beam candidates intact.
+    const float tangent = std::tan(.5f * horizontalFov);
+    const float margin = 4.f * std::sqrt(1.f + tangent*tangent);
     for (const TrafficCar& car : traffic.cars) {
         const V3 delta = car.p-focus;
         const float d2 = len2(delta);
+        if (horizontalFov > 0 && d2 > 95.f*95.f) {
+            const V3 ray = car.p - eye.origin;
+            const float depth = dot(ray,eye.x);
+            if (depth < -4.f || std::abs(dot(ray,eye.y)) > depth*tangent + margin) continue;
+        }
         const Frame frame = trafficFrame(city,car);
         const int level = d2 < close*close ? 0 : d2 < 500*500 ? 1 : 2;
         out.mesh.append(cachedShell(car,level),frame);
@@ -315,7 +324,7 @@ Frame wheelFrame(const Vehicle& v, int wheelIndex) {
 }
 
 void movingScene(Tile& out, const City& city, const Vehicle& player, const Traffic& traffic,
-                 double time, bool cockpit, int detail) {
+                 double time, bool cockpit, int detail, const Frame& eye, float horizontalFov) {
     const Geo body{out.mesh,player.body()};
     const Spec& s = spec(player.model);
     contactPatch({out.mesh,groundFrame(city,player)},s.length,s.width,s.bike);
@@ -328,7 +337,7 @@ void movingScene(Tile& out, const City& city, const Vehicle& player, const Traff
     cityMotion(out.mesh,city,player.p,time,detail);
     streetLife(out.mesh,city,player.p,time,detail);
     roadMist(out.mesh,city,player,time,detail);
-    streetTraffic(out,city,traffic,player.p,time,detail);
+    streetTraffic(out,city,traffic,player.p,time,detail,eye,horizontalFov);
 }
 
 } // namespace night

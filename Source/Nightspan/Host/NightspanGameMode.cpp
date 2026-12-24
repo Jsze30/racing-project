@@ -10,6 +10,8 @@
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
 #include "GenericPlatform/GenericApplication.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformProcess.h"
 #include "HAL/PlatformMemory.h"
 #include "HAL/PlatformTime.h"
 #include "InputCoreTypes.h"
@@ -18,6 +20,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Parse.h"
+#include "Misc/Paths.h"
 #include "UnrealClient.h"
 
 namespace {
@@ -36,15 +39,19 @@ float stick(float amount, float dead) {
     return std::copysign(sat((std::abs(amount) - dead) / (1 - dead)), amount);
 }
 
-Controls readControls(APlayerController& pc, float dt, Screen screen,
+Controls readControls(APlayerController& pc, float dt, const Game& game, TConstArrayView<FKey> menuKeys,
                       TConstArrayView<FInputKeyEventArgs> later = {}) {
+    const Screen screen = game.screen;
     auto held = [&](const FKey& key) {
+        if (!game.paused() && menuKeys.Contains(key)) return false;
         // Before the first transition still due this frame, the key was in the opposite state.
         for (const auto& event : later)
             if (event.Key == key) return event.Event == IE_Released;
         return pc.IsInputKeyDown(key);
     };
-    auto axis = [&](const FKey& key) { return pc.GetInputAnalogKeyState(key); };
+    auto axis = [&](const FKey& key) {
+        return !game.paused() && menuKeys.Contains(key) ? 0.f : pc.GetInputAnalogKeyState(key);
+    };
     Controls input;
     const float steer = stick(axis(EKeys::Gamepad_LeftX), .08f);
     const float power = stick(axis(EKeys::Gamepad_RightTriggerAxis), .02f);
@@ -56,7 +63,8 @@ Controls readControls(APlayerController& pc, float dt, Screen screen,
     input.steer = left || rightward ? float(rightward) - float(left) : steer;
     input.throttle = held(EKeys::W) || held(EKeys::Up) ? 1 : power;
     input.brake = held(EKeys::S) || held(EKeys::Down) ? 1 : brake;
-    input.analog = steer != 0 || power > 0 || brake > 0;
+    // Returning a thumbstick or trigger to zero is still an analog sample.
+    input.analog = game.gamepad || steer != 0 || power > 0 || brake > 0;
     input.handbrake = held(EKeys::SpaceBar) || held(EKeys::Gamepad_FaceButton_Bottom);
     input.lookBack = held(EKeys::Q) || held(EKeys::Gamepad_RightShoulder);
     input.reset = held(EKeys::BackSpace) || held(EKeys::Gamepad_DPad_Left);
@@ -110,13 +118,39 @@ struct FNightspanRuntime {
 #if !UE_BUILD_SHIPPING
     TUniquePtr<night::host::Playback> playback = night::host::createPlayback(game);
 #endif
-    std::vector<night::Lamp> lights;
+    FIntPoint viewport = FIntPoint::ZeroValue;
+    night::Quality appliedQuality = game.quality;
     bool neutral = false, pad = false, started = false;
     uint64 inputStart = 0;
     TArray<FInputKeyEventArgs, TInlineAllocator<12>> transitions;
+    TArray<FKey, TInlineAllocator<8>> menuKeys;
+    FString pendingPhoto, lastPhoto;
+
+    void updateMenuKeys(APlayerController& pc, night::Screen before) {
+        menuKeys.RemoveAll([&](const FKey& key) {
+            return key.IsAxis1D() ? pc.GetInputAnalogKeyState(key) <= .02f :
+                !pc.IsInputKeyDown(key) || pc.WasInputKeyJustReleased(key);
+        });
+        if (before == night::Screen::Drive) return;
+        // A confirm press must not pull the handbrake. Suppress only the
+        // controls used by the menu, so held driving inputs keep working.
+        for (const FKey& key : {EKeys::Up, EKeys::Down, EKeys::Left, EKeys::Right,
+                                EKeys::Gamepad_DPad_Left, EKeys::Gamepad_FaceButton_Bottom})
+            if (pc.WasInputKeyJustPressed(key) && pc.IsInputKeyDown(key)) menuKeys.AddUnique(key);
+        if (before == night::Screen::Photo) {
+            for (const FKey& key : {EKeys::W, EKeys::A, EKeys::S, EKeys::D, EKeys::Gamepad_RightShoulder})
+                if (pc.IsInputKeyDown(key)) menuKeys.AddUnique(key);
+            for (const FKey& key : {EKeys::Gamepad_LeftTriggerAxis, EKeys::Gamepad_RightTriggerAxis})
+                if (pc.GetInputAnalogKeyState(key) > .02f) menuKeys.AddUnique(key);
+        }
+    }
 
     void keyChanged(const FInputKeyEventArgs& event) {
         if (event.Event == IE_Pressed) game.gamepad = event.Key.IsGamepadKey();
+        // Both edges belong to the same menu gesture. Replaying just the
+        // release would spuriously apply the handbrake for part of a frame.
+        // Wait for the controller snapshot to catch up before unmasking.
+        if (event.Event == IE_Released && menuKeys.Contains(event.Key)) return;
         if (!started || neutral || game.paused() || !event.EventTimestamp ||
             (event.Event != IE_Pressed && event.Event != IE_Released)) return;
         const FKey& k = event.Key;
@@ -141,7 +175,7 @@ struct FNightspanRuntime {
                 : duration * (double(cycles) / double(inputStart-previous));
             const float until = FMath::Min(duration, float(elapsed));
             if (until <= applied) continue;
-            game.frame(until-applied, readControls(driver, duration, game.screen, events.RightChop(i)));
+            game.frame(until-applied, readControls(driver, duration, game, menuKeys, events.RightChop(i)));
             applied = until;
         }
         return duration-applied;
@@ -153,6 +187,29 @@ struct FNightspanRuntime {
 #else
         return false;
 #endif
+    }
+
+    void updatePhoto(APlayerController* driver) {
+        if (!pendingPhoto.IsEmpty() && !FScreenshotRequest::IsScreenshotRequested()) {
+            if (IFileManager::Get().FileSize(*pendingPhoto) > 0) {
+                lastPhoto = MoveTemp(pendingPhoto);
+                game.notify(game.gamepad ? "Photo saved     Y  Show in Finder" : "Photo saved     F  Show in Finder");
+            } else {
+                game.notify("Could not save photo");
+            }
+            pendingPhoto.Reset();
+        }
+        if (game.screen == night::Screen::Photo && driver && !lastPhoto.IsEmpty() &&
+            (driver->WasInputKeyJustPressed(EKeys::F) ||
+             driver->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Top))) {
+            FPlatformProcess::ExploreFolder(*FPaths::ConvertRelativePathToFull(lastPhoto));
+        }
+        if (game.requestPhoto && !FScreenshotRequest::IsScreenshotRequested()) {
+            FScreenshotRequest::RequestScreenshot(TEXT("Nightspan"), false, true, false, FIntRect(), true);
+            pendingPhoto = FScreenshotRequest::GetFilename();
+            if (pendingPhoto.IsEmpty()) game.notify("Could not save photo");
+            game.requestPhoto = false;
+        }
     }
 };
 
@@ -233,6 +290,12 @@ void ANightspanPawn::UpdateLens(APlayerController* Driver, bool Cut) {
         FRotator(night::degrees(Lens.pitch), night::degrees(Lens.yaw), night::degrees(Lens.roll)));
     int32 Width = 0, Height = 0;
     if (Driver) Driver->GetViewportSize(Width, Height);
+    const FIntPoint Size(Width,Height);
+    if (Width > 0 && Height > 0 && (Size != Runtime->viewport || Game.quality != Runtime->appliedQuality)) {
+        night::host::applyQuality(Game.quality, Size);
+        Runtime->viewport = Size;
+        Runtime->appliedQuality = Game.quality;
+    }
     const float Aspect = Width && Height ? float(Width)/Height : 16.f/9.f;
     const float Ratio = std::max(1.25f, Aspect);
     Camera->SetAspectRatio(Aspect);
@@ -267,7 +330,8 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
 #endif
         if (Driver && PlayerInput) {
             buttons(*Driver, Game);
-            Input = readControls(*Driver, Step, Game.screen);
+            State.updateMenuKeys(*Driver, OldScreen);
+            Input = readControls(*Driver, Step, Game, State.menuKeys);
             if (FSlateApplication::IsInitialized()) {
                 const auto Platform = FSlateApplication::Get().GetPlatformApplication();
                 const bool Connected = Platform && Platform->IsGamepadAttached();
@@ -278,7 +342,6 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
                 if (Connected && Input.analog) Game.gamepad = true;
                 State.pad = Connected && Game.gamepad;
             }
-            if (OldScreen != Game.screen && !Game.paused()) State.neutral = true;
             if (State.neutral && !Game.paused()) {
                 State.neutral = Input.throttle > 0 || Input.brake > 0 ||
                                 Input.steer != 0 || Input.handbrake || Input.reset;
@@ -307,19 +370,15 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
                      night::len2(Lens.p - OldCamera.p) > 36.f;
     UpdateLens(Driver, Cut);
     if (State.scene) {
-        State.scene->update(Game, DeltaSeconds);
-        State.scene->lamps(State.lights);
-        State.lighting->update(Game, State.lights, DeltaSeconds);
+        State.scene->update(Game, DeltaSeconds, night::radians(Camera->FieldOfView));
+        State.lighting->update(Game, State.scene->vehicleLights(), State.scene->streetLights(), DeltaSeconds);
     }
     if (State.audio) State.audio->update(Game, DeltaSeconds);
-    if (Game.requestPhoto) {
-        FScreenshotRequest::RequestScreenshot(TEXT("Nightspan"), false, true);
-        Game.requestPhoto = false;
-    }
+    State.updatePhoto(Driver);
 }
 
 void ANightspanPawn::DrawInstruments(UCanvas* Target) const {
-    if (!Runtime || !Target || !DisplayFont) return;
+    if (!Runtime || !Target || !DisplayFont || !Runtime->pendingPhoto.IsEmpty()) return;
     const float W = Target->SizeX, H = Target->SizeY;
     if (Runtime->scene && !Runtime->scene->ready()) {
         night::Canvas Welcome{W,H,{}};

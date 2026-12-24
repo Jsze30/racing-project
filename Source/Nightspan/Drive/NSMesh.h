@@ -6,7 +6,7 @@ namespace night {
 // Surface ordinals also select landscape and sign textures in the two render paths.
 enum class Surface : std::uint8_t {
     Plain, Asphalt, Concrete, FacadeA, FacadeB, Metal, Marking,
-    Glass, Water, Letters, Paint, Rubber, Spill, Sky, Campaign, Shade, Interior, Foliage, Count
+    Glass, Water, Letters, Paint, Rubber, Spill, Sky, Display, Shade, Interior, Foliage, Rock, Count
 };
 using RGB=std::uint32_t;
 struct Mat {
@@ -33,7 +33,8 @@ struct Mesh {
     Cell* layout=nullptr;
     bool empty() const{return indices.empty();}
     std::size_t bytes() const{return vertices.size()*sizeof(Vertex)+indices.size()*sizeof(std::uint32_t);}
-    void append(const Mesh& src,const Frame& frame={});
+    void append(const Mesh& src);
+    void append(const Mesh& src,const Frame& frame);
 };
 
 // Builder transforms positions and normals using its local basis. Boxes take full extents.
@@ -74,6 +75,7 @@ struct Lamp {
     float radius=10,power=1200; // m and lumens
     V3 direction{0,0,-1};
     float cone=0; // Outer half angle in degrees, zero for point light.
+    float mastHeight=0; // Height above the lane for road lighting, zero for other lights.
 };
 struct Tile {
     Mesh mesh;
@@ -123,5 +125,5 @@ struct FleetMesh {
 FleetMesh vehicleMesh(Model model);
 Frame wheelFrame(const Vehicle& vehicle,int wheelIndex);
 void movingScene(Tile& out,const City& city,const Vehicle& player,const Traffic& traffic,
-                 double time,bool cockpit,int detail);
+                 double time,bool cockpit,int detail,const Frame& eye={},float horizontalFov=0);
 } // namespace night

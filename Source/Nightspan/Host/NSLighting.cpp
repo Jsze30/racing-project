@@ -3,6 +3,7 @@
 #include "Camera/CameraComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
+#include "Components/PlanarReflectionComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/PostProcessComponent.h"
 #include "Components/RectLightComponent.h"
@@ -12,11 +13,12 @@
 #include "Engine/Texture2D.h"
 #include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h"
+#include "Materials/MaterialInterface.h"
 #include "ProceduralMeshComponent.h"
 
 namespace night::host {
 
-void applyQuality(Quality quality) {
+void applyQuality(Quality quality, FIntPoint viewport) {
     const bool high = quality == Quality::High;
     auto set = [](const TCHAR* name, int32 value) {
         if (auto* variable = IConsoleManager::Get().FindConsoleVariable(name))
@@ -24,9 +26,20 @@ void applyQuality(Quality quality) {
     };
     set(TEXT("r.AntiAliasingMethod"), high ? 4 : 2);
     set(TEXT("r.TemporalAA.Upsampling"), 1);
-    set(TEXT("r.ScreenPercentage"), high ? 85 : 75);
+    // Leave the instruments at native Retina resolution. Bound the 3D
+    // image and temporal history separately on large or external displays.
+    const double pixels = double(viewport.X) * viewport.Y;
+    const double history = high ? 2560. * 1440 : 1280. * 720;
+    const double render = high ? 1632. * 918 : 960. * 540;
+    const int32 output = FMath::Clamp(FMath::RoundToInt(100 * std::sqrt(history / pixels)), 1, 100);
+    const int32 primary = FMath::Clamp(FMath::RoundToInt(10000 * std::sqrt(render / pixels) / output), 50, 100);
+    set(TEXT("r.SecondaryScreenPercentage.GameViewport"), output);
+    set(TEXT("r.ScreenPercentage"), primary);
+    UE_LOG(LogTemp, Display, TEXT("Nightspan viewport=%dx%d render=%d%% output=%d%%"),
+           viewport.X,viewport.Y,primary,output);
     set(TEXT("r.MaxAnisotropy"), high ? 8 : 4);
     set(TEXT("r.ShadowQuality"), high ? 4 : 3);
+    set(TEXT("r.LightFunctionQuality"), 1);
     set(TEXT("r.Shadow.MaxResolution"), high ? 1024 : 512);
     set(TEXT("r.SSR.Quality"), high ? 3 : 1);
     set(TEXT("r.AmbientOcclusionLevels"), high ? 2 : 1);
@@ -183,7 +196,7 @@ UDirectionalLightComponent* atmosphere(AActor* owner, FVector eye, UExponentialH
     fog->SetVolumetricFog(false);
     fog->SetVolumetricFogAlbedo(FColor(195,209,230));
     fog->SetVolumetricFogScatteringDistribution(.28f);
-    fog->SetVolumetricFogExtinctionScale(1.5f);
+    fog->SetVolumetricFogExtinctionScale(1.1f);
     fog->SetVolumetricFogDistance(9800);
     fog->SetStartDistance(4000);
     fog->SetFogCutoffDistance(900000);
@@ -313,25 +326,57 @@ public:
     }
 };
 
+// The old flood-table streets share one datum. Capture lanterns and signs
+// above the crown, so the asphalt cannot occlude its own reflection.
+UPlanarReflectionComponent* streetMirror(AActor* owner) {
+    auto* mirror = worldComponent<UPlanarReflectionComponent>(owner);
+    mirror->SetWorldLocation(FVector(0,0,604));
+    mirror->SetWorldScale3D(FVector(175,175,1));
+    mirror->bShowPreviewPlane = false;
+    mirror->ScreenPercentage = 32;
+    mirror->MaxViewDistanceOverride = 14000;
+    mirror->DistanceFromPlaneFadeoutStart = 23;
+    mirror->DistanceFromPlaneFadeoutEnd = 46;
+    mirror->AngleFromPlaneFadeStart = 15;
+    mirror->AngleFromPlaneFadeEnd = 30;
+    mirror->NormalDistortionStrength = 310;
+    mirror->PrefilterRoughness = .014f;
+    mirror->PrefilterRoughnessDistance = 2200;
+    mirror->ExtraFOV = 2;
+    mirror->ShowFlags.SetDynamicShadows(false);
+    mirror->ShowFlags.SetVolumetricFog(false);
+    mirror->ShowFlags.SetTranslucency(false);
+    mirror->ShowFlags.SetAmbientOcclusion(false);
+    mirror->ShowFlags.SetFog(false);
+    mirror->SetVisibility(false);
+    mirror->RegisterComponent();
+    return mirror;
+}
+
 class NightLighting final : public Lighting {
     UProceduralMeshComponent* sky;
     UPostProcessComponent* volume;
     UExponentialHeightFogComponent* fog = nullptr;
     UDirectionalLightComponent* moon;
+    UPlanarReflectionComponent* mirror = nullptr;
     std::array<URectLightComponent*, 2> strips{};
     Quality quality;
     std::array<USpotLightComponent*, 2> heads{};
     std::array<USpotLightComponent*, 6> moving{};
     Fixtures<6, 12> roads;
-    Fixtures<2, 6> signs;
+    Fixtures<4, 10> signs;
 
     void preset(Quality next) {
         quality = next;
-        applyQuality(next);
         const bool high = next == Quality::High;
+        if (high && !mirror) mirror = streetMirror(moon->GetOwner());
+        if (!high && mirror) {
+            mirror->DestroyComponent();
+            mirror = nullptr;
+        }
         moon->SetCastShadows(high);
         fog->SetVolumetricFog(high);
-        fog->SetFogDensity(high ? .020f : .013f);
+        fog->SetFogDensity(high ? .017f : .013f);
         fog->SetStartDistance(high ? 0.f : 4000.f);
         fog->SetFogInscatteringColor(high ? FLinearColor(.067f,.064f,.164f) : FLinearColor(.15f,.116f,.29f));
         auto& p = volume->Settings;
@@ -340,7 +385,7 @@ class NightLighting final : public Lighting {
         p.AmbientOcclusionQuality = high ? 75 : 40;
     }
 
-    void beams(const std::vector<Lamp>& lamps) {
+    void beams(std::span<const Lamp> lamps) {
         if (lamps.size() < heads.size()) {
             for (auto* head : heads) head->SetIntensity(0);
             return;
@@ -382,18 +427,28 @@ public:
             strip->RegisterComponent();
             strips[i] = strip;
         }
-        for (auto& head : heads) head = makeLocal(owner, true);
+        auto* beam = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Generated/M_NS_LowBeam.M_NS_LowBeam"));
+        if (!beam) UE_LOG(LogTemp, Error, TEXT("Missing Nightspan low beam material"));
+        for (auto& head : heads) {
+            head = makeLocal(owner, true);
+            head->SetLightFunctionMaterial(beam);
+        }
         for (auto& light : moving) light = makeLocal(owner);
         roads.init(owner);
         signs.init(owner);
     }
 
-    void update(const Game& game, const std::vector<Lamp>& lamps, float dt) override {
+    void update(const Game& game, std::span<const Lamp> vehicles,
+                std::span<const Lamp> street, float dt) override {
         if (game.quality != quality) preset(game.quality);
         volume->Settings.MotionBlurAmount = game.paused() ? 0.f : .16f;
         const Lens lens = game.camera();
+        if (mirror) {
+            const bool visible = lens.p.z > 6.08f && game.player.p.z < 10.f;
+            if (mirror->IsVisible() != visible) mirror->SetVisibility(visible);
+        }
         sky->SetWorldLocation(centimeters(lens.p));
-        beams(lamps);
+        beams(vehicles);
         const bool inspect = game.screen == Screen::Garage;
         for (int i = 0; i < 2; ++i) {
             if (inspect) {
@@ -410,27 +465,27 @@ public:
         signs.begin(high);
         const std::size_t movingLimit = high ? moving.size() : 2;
         std::size_t used = 0;
+        // The fleet supplies player optics first, then brake lights and
+        // traffic in range order. These lamps follow their mounts every tick.
+        for (std::size_t i = heads.size(); i < vehicles.size() && used < movingLimit; ++i) {
+            const Lamp& lamp = vehicles[i];
+            if (lamp.power <= 0) continue;
+            auto* spot = moving[used++];
+            aim(spot, lamp);
+            spot->SetIntensity(lamp.power);
+        }
+        while (used < moving.size()) moving[used++]->SetIntensity(0);
+
         const V3 view = pose({}, lens.yaw, lens.pitch).x;
         const V3 driver = game.player.p;
         const V3 ahead = driver + game.player.velocity * .18f;
-        for (std::size_t i = heads.size(); i < lamps.size(); ++i) {
-            const Lamp& lamp = lamps[i];
+        for (const Lamp& lamp : street) {
             if (lamp.power <= 0) continue;
-            // Fleet emits brake and reverse spill, then traffic in distance
-            // order with its own range fade. Follow mounts without any lag.
-            if (lamp.direction.z > -.75f && lamp.power < 1000 && lamp.cone > 0) {
-                if (used < movingLimit) {
-                    auto* spot = moving[used++];
-                    aim(spot, lamp);
-                    spot->SetIntensity(lamp.power);
-                }
-                continue;
-            }
 
             // Score the lit patch, not the lens. A mast just behind the
             // camera can still put a broad highlight in the driver's lane.
-            const bool road = lamp.radius >= 15;
-            const float height = lamp.radius * (road ? .38f : .45f);
+            const bool road = lamp.mastHeight > 0;
+            const float height = road ? lamp.mastHeight : lamp.radius * .45f;
             const V3 patch = lamp.p + lamp.direction * (height / std::max(.65f, -lamp.direction.z));
             const V3 relative = patch - driver;
             const float distance = len(relative.xy());
@@ -443,10 +498,15 @@ public:
             const float visibility = smooth(-.1f, .65f, (dot(ray, view) + radius) / std::max(1.f, len(ray)));
             const float footprint = area / (area + len2(patch - ahead));
             const float score = deck * footprint * (.22f + .78f * visibility) * std::sqrt(lamp.power);
-            if (road) roads.consider(lamp, score);
-            else signs.consider(lamp, score);
+            if (road) {
+                roads.consider(lamp, score);
+            } else {
+                // Preserve colored signs among the numerous white doors.
+                const int red = lamp.color >> 16, green = (lamp.color >> 8) & 255, blue = lamp.color & 255;
+                const int chroma = std::max({red,green,blue}) - std::min({red,green,blue});
+                signs.consider(lamp, score * (1 + .6f * chroma / 255));
+            }
         }
-        while (used < moving.size()) moving[used++]->SetIntensity(0);
         roads.commit(dt);
         signs.commit(dt);
     }

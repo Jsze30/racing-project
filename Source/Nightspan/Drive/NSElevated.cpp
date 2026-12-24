@@ -213,7 +213,7 @@ static void stopName(Geo g,std::string_view name,RGB line,int detail) {
     }
 }
 
-static void underdeck(Tile& out,Geo g,float run,float w,int bays,RGB line,RGB light,int detail) {
+static void underdeck(Tile& out,Geo g,float run,float w,int bays,RGB line,RGB light,int detail,float level) {
     const float pitch=run*2/bays;
     for (float side : {-1.f,1.f}) {
         float y=side*(w-.38f);
@@ -240,11 +240,11 @@ static void underdeck(Tile& out,Geo g,float run,float w,int bays,RGB line,RGB li
             for (float y : {-.4f,.4f}) g.box({x,y,-.87f},{.43f,.046f,.044f},Web);
     }
     if (!detail)
-        out.lights.push_back({g.frame.point({0,0,-.93f}),mixColor(light,line,.32f),19,10800,{0,0,-1},57});
+        out.lights.push_back({g.frame.point({0,0,-.93f}),mixColor(light,line,.32f),19,10800,{0,0,-1},57,level-.93f});
 }
 
 static void skywalk(Tile& out,Geo g,float end,Zone zone,std::string_view name,
-                    std::uint32_t seed,int detail,bool rooftop) {
+                    std::uint32_t seed,int detail,bool rooftop,float level) {
     const bool market=zone==Zone::Lantern;
     const bool lab=zone==Zone::Helix;
     const float w=market ? 1.62f : lab ? 2.55f : 2.17f;
@@ -299,7 +299,7 @@ static void skywalk(Tile& out,Geo g,float end,Zone zone,std::string_view name,
                         vent.box({0,y,i*.11f},{2.83f,.059f,.046f},Joint);
         }
     }
-    underdeck(out,g,run,w,bays,line,light,detail);
+    underdeck(out,g,run,w,bays,line,light,detail,level);
 }
 
 // Resolve the actual face on either side, including unequal setbacks. Only
@@ -358,7 +358,7 @@ void elevatedTransit(Tile& out,const City& city,const Cell& cell,int detail) {
         Geo g{out.mesh,pose(center,heading(axis))};
         float end=(left+rightEnd)*.5f+(rooftop ? 1.86f : 0);
         if (rack) pipeRack(g,end,zone,detail);
-        else skywalk(out,g,end,zone,name,mixBits(cellKey(cell.x,cell.y)),detail,rooftop);
+        else skywalk(out,g,end,zone,name,mixBits(cellKey(cell.x,cell.y)),detail,rooftop,level);
     }
 }
 
