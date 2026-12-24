@@ -74,7 +74,7 @@ Toggle the map, speed and turn prompts together with H or the Instruments option
 
 Freeze the shared clock, traffic, signals and driving input in all menus and photo mode, using real time only for UI and camera controls.
 Use WASD, arrows or the D-pad to navigate menus, Space or bottom face to accept and Escape or right face to cancel.
-In the [garage](README.md#garage), use W / S to browse nine vehicles and A / D to preview paint.
+In the [garage](../../README.md#garage), use W / S to browse the vehicles and A / D to preview paint.
 Number keys select a row directly.
 Click a paint swatch to preview it, then choose Drive to save the finish.
 Cancel or reselect the current vehicle to restore the exact driving state.
@@ -101,11 +101,12 @@ Frame Crown's twin peaks from the island return, Kiln's cranes across the low sp
 Follow the [high bridge boards](signage.md) eastbound, with a [3 m arrow](../research/streets.md#paint-and-exit-signs) over the Kiln through lanes and another over the Breakwater exit toward Seawall.
 Open the [City atlas](../../README.md#city-atlas) with M for a city overview or Tab to fit the route.
 Browse eight district waypoints with W / S or D-pad up / down.
-Zoom with the wheel, A / D or LT / RT and pan by dragging, using the arrows or moving the left stick.
+Press D to move the pin with WASD, or pan by dragging or moving the left stick.
+Zoom with the wheel, minus and plus, or LT and RT.
 Click to pin a road or drop a pin at the center with E or Y.
 Custom pins snap to a clear lane with wheel support and space for the vehicle.
-Space or A sets the route, F or X teleports to the selection, and Escape or B discards the preview.
-Select Clear route and confirm to end guidance.
+F or A sets the route, Space or gamepad X teleports to the selection, and Escape or B closes the map.
+Press X on the keyboard or LB on the gamepad to end guidance.
 
 [Routing](../../Source/Nightspan/Drive/NSRoute.cpp) uses A* over directed roads, accounting for speed limits, approach direction, turns and signals.
 Match by supported deck, heading and continuity from the previous lane, retaining the last match while airborne.

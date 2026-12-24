@@ -452,7 +452,8 @@ static Spawn findSpawn(const Game& game, V2 target, int preferRoad, bool recover
         }
     };
 
-    const auto searchRoad = [&](int id, float direction = 0.f) {
+    const auto searchRoad = [&](int id, float direction = 0.f, float from = 0.f,
+                                float to = std::numeric_limits<float>::infinity()) {
         const Road& road = city->roads[id];
         const bool apron = city->apron(road);
         const auto setback = [&](int node) {
@@ -474,7 +475,8 @@ static Spawn findSpawn(const Game& game, V2 target, int preferRoad, bool recover
             }
             return cut + .5f * vehicle.length + 1.f;
         };
-        const float start = setback(road.a), finish = road.length() - setback(road.b);
+        const float start = std::max(from, setback(road.a));
+        const float finish = std::min(to, road.length() - setback(road.b));
         for (std::size_t i = 1; i < road.path.size(); ++i) {
             const float lo = std::max(start, road.arc[i - 1]), hi = std::min(finish, road.arc[i]);
             if (lo > hi) continue;
@@ -502,6 +504,37 @@ static Spawn findSpawn(const Game& game, V2 target, int preferRoad, bool recover
         const Hit here = city->sample(game.lastRoad.p, preferRoad);
         const bool forward = road.oneWay || dot(dir(game.lastRoad.yaw), here.tangent.xy()) >= 0;
         nearest = recoveryRange;
+        if (deckOnly) {
+            // Viaducts can cross each other or double back overhead. Only
+            // follow pavement reachable along this stretch in the same direction.
+            searchRoad(preferRoad, forward ? 1.f : -1.f, here.s - recoveryRange, here.s + recoveryRange);
+            const bool found = best.road >= 0;
+            if (found && !road.oneWay) return best;
+            for (int node : {road.a, road.b}) {
+                const float reach = recoveryRange - (node == road.a ? here.s : road.length() - here.s);
+                if (node < 0 || reach <= 0) continue;
+                const bool ahead = node == (forward ? road.b : road.a);
+                const V2 delta = target - city->nodes[node].p.xy();
+                for (int id : city->nodes[node].roads) {
+                    const Road& next = city->roads[id];
+                    if (id == preferRoad || next.deck != road.deck || city->apron(next)) continue;
+                    // An exit can own the nearest centerline even in a through lane.
+                    const V2 axis = next.outwardAxis(node);
+                    const float alignment = dot(road.outwardAxis(node), axis);
+                    const float along = dot(delta, axis);
+                    const bool shared = road.oneWay && !next.oneWay && alignment > .9f &&
+                                        along >= 0 && along <= Road::forkReach &&
+                                        std::abs(cross(axis, delta)) <= next.halfWidth;
+                    if (!shared && (found || alignment >= 0)) continue;
+                    const bool onward = shared ? dot(dir(game.lastRoad.yaw), axis) >= 0 : ahead;
+                    const float start = next.a == node ? 0.f : next.length() - reach;
+                    const bool nextForward = onward == (next.a == node);
+                    if (!next.oneWay || nextForward)
+                        searchRoad(id, nextForward ? 1.f : -1.f, start, start + reach);
+                }
+            }
+            return best;
+        }
         searchRoad(preferRoad, forward ? 1.f : -1.f);
         if (best.road >= 0) return best;
         if (!road.oneWay) searchRoad(preferRoad, forward ? -1.f : 1.f);
@@ -527,6 +560,30 @@ static Spawn findSpawn(const Game& game, V2 target, int preferRoad, bool recover
         if (best.road >= 0) return best;
     }
     return city->garage;
+}
+
+static void recoverUpright(Game& game) {
+    const City& city = *game.city;
+    const Damage damage = game.player.damage;
+    // A tumble can end several lanes away from the last saved checkpoint.
+    // Use the ground reference rather than the height of the rolling body.
+    const Spawn saved = game.lastRoad;
+    Spawn spawn;
+    for (const Spawn& origin : {Spawn{game.player.p, game.player.yaw, game.player.road},
+                                Spawn{game.previous.p, game.previous.yaw, game.previous.road}, saved}) {
+        // Bound coordinates before the spatial index converts them to integers.
+        if (!(len2(origin.p) < 1.e8f) || !std::isfinite(origin.yaw)) continue;
+        const Hit here = city.sample(origin.p, origin.road);
+        if (!here.valid() || here.distance > city.roads[here.road].edgeRadius() ||
+            std::abs(here.groundZ - origin.p.z) > 1.f) continue;
+        game.lastRoad = {origin.p, origin.yaw, here.road};
+        spawn = findSpawn(game, origin.p.xy(), here.road, true, true);
+        if (spawn.road >= 0) break;
+    }
+    if (spawn.road < 0) spawn = city.garage;
+    game.setVehicle(game.player.model, spawn);
+    game.previous.damage = game.player.damage = damage;
+    game.notify(spawn.road == city.garage.road ? "West Quay Garage" : "Back on " + city.roads[spawn.road].name);
 }
 
 Spawn Game::waypoint(V2 target, int preferRoad) const {
@@ -689,8 +746,8 @@ void Game::frame(float delta, Controls raw) {
         }
         if (!validPose(player)) {
             ++emergencyResets;
-            setVehicle(previous.model, city->garage);
-            notify("West Quay Garage");
+            recoverUpright(*this);
+            return;
         }
         if (player.overboard) {
             // A cockpit or bumper would disappear below the surface. Take

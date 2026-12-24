@@ -368,7 +368,7 @@ void tireMist(Geo g, const City& city, const Vehicle& v, double time, int count,
         float heat = smooth(1.9f,3.8f,scrub);
         if (!spray && !heat) continue;
         const float side = s.bike ? 0.f : (i%2 ? 1.f : -1.f);
-        const float offset = s.bike ? (front ? .06f : .09f)*std::sin(v.roll) : .5f*side*s.track;
+        const float offset = s.bike ? s.bikeSection(front)*std::sin(v.roll) : .5f*side*s.track;
         const V2 arm = lateral*offset + forward*((front ? .5f : -.5f)*s.wheelbase);
         const Hit hit = city.sample(v.p + V3{arm,0},v.road);
         if (!hit.valid() || hit.distance > hit.halfWidth) continue;

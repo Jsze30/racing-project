@@ -436,13 +436,17 @@ public:
         FString vehicle, camera, list, path;
         Model model = game.player.model;
         if (FParse::Value(args, TEXT("-NightVehicle="), vehicle)) {
-            int32 i = 0;
-            for (; i < ModelCount; ++i) {
+            // Resolve garage slots before matching word suffixes. In
+            // particular, "12" is Relay Zero, while "Vesper 12" is slot 3.
+            int32 slot = 0;
+            const bool numbered = FDefaultValueHelper::ParseInt(vehicle,slot) && slot>0 && slot<=ModelCount;
+            int32 i = numbered ? slot-1 : 0;
+            for (; !numbered && i<ModelCount; ++i) {
                 const auto title = spec(Model(i)).name;
                 const FUTF8ToTCHAR converted(title.data(), int32(title.size()));
                 const FString label(converted.Length(), converted.Get());
                 int32 space;
-                if (vehicle == FString::FromInt(i+1) || vehicle == label ||
+                if (vehicle == label ||
                     (label.FindChar(TEXT(' '), space) && (vehicle == label.Left(space) || vehicle == label.Mid(space+1) || label.EndsWith(TEXT(" ") + vehicle)))) break;
             }
             if (i == ModelCount) return false;

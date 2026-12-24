@@ -3,8 +3,8 @@
 [![Drive through Port Sable in Nightspan](Site/poster.jpg)](https://racing-project-gamma.vercel.app/)
 
 Nightspan is a single-player, open-world driving game for Apple silicon Macs.
-You have the keys to 15 cars and five motorcycles in [Port Sable, 2096](docs/design/port-sable.md).
-Explore eight districts and about 126 miles of roads, from Bay Tunnel to the switchbacks of Highbank Pass.
+You have the keys to 16 cars and six motorcycles in [Port Sable, 2096](docs/design/port-sable.md).
+Explore eight districts and about 145 miles of roads, from Bay Tunnel to Beacon Line, 673 feet above the harbor.
 
 **[Build for Mac](#build-for-mac)** with Unreal Engine 5.9 and Xcode.
 The download is source only.
@@ -130,8 +130,11 @@ Choose **Drive** to save the color for that vehicle or go back to discard the pr
 | Marlin X | Orbit the open rear rim in the garage before a waterfront run. |
 | Aster VX | Thread the narrow electric bike around Lantern. |
 | Brontide R12 | Wind the big twin up Highbank Pass. |
+| Chevrolet Corvette Stingray | Climb Crown Lift, then open up the V8 on Beacon Line. |
+| Honda Gold Wing Tour DCT | Take the long way down Locker Incline with the flat-six in seventh. |
 
 The P1, Mission S and Aventador SVJ are [unofficial models](docs/design/hypercars.md) with original geometry.
+The [Stingray](https://www.chevrolet.com/performance/previous-year/corvette/stingray) and [Gold Wing Tour](https://www.honda.co.uk/motorcycles/range/touring/gl1800-gold-wing-tour/specifications-and-price.html) are also unofficial models built from original geometry.
 Mission S dimensions and performance are estimates.
 
 ## Build for Mac

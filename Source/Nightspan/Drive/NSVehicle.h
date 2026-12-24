@@ -7,9 +7,10 @@ constexpr float MetersPerMile=5280*MetersPerFoot;
 
 enum class Model : std::uint8_t {
     Kestrel, Alba, Vesper, Halcyon, Kite, Wraith, P1, MissionS, SVJ,
-    Gannet, Monarch, Relay, Peregrine, Caldera, Meridian, Tern, Parallax, Marlin, Aster, Brontide
+    Gannet, Monarch, Relay, Peregrine, Caldera, Meridian, Tern, Parallax, Marlin, Aster, Brontide,
+    Stingray, GoldWing
 };
-constexpr int ModelCount=int(Model::Brontide)+1;
+constexpr int ModelCount=int(Model::GoldWing)+1;
 struct Spec {
     Model model=Model::Kestrel;
     std::string_view name{},description{};
@@ -19,6 +20,10 @@ struct Spec {
     float mass=0,frontWeight=0,cg=0,frontRide=0,rearRide=0,frontBar=0,rearBar=0;
     float mu=0,slipRatio=0,frontSlip=0,rearSlip=0,drag=0,downforce=0;
     float driveFront=0,finalDrive=0,redline=0,idle=0,maxSpeed=0;
+    constexpr float bikeSection(bool front) const {
+        if (model==Model::GoldWing) return front ? .065f : .100f;
+        return front ? .060f : .090f;
+    }
     // Nominal front share under 0.7 g braking on level ground.
     constexpr float brakeBias() const {return frontWeight + .7f*cg/wheelbase;}
     std::array<float,9> ratios{}; // Forward gears from index 0, zero terminator if fewer than nine.

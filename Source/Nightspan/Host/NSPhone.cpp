@@ -100,6 +100,7 @@ void PhoneController::update(Game& game, Controls& input, bool focused) {
         if (sample[6] == 1 && focused && released && (mode==0 || mode==2)) {
             if (pairing) game.action(Action::Back);
             game.action(Action::Pause);
+            game.noticeTime = 0;
             started = true;
             input = {};
             return;

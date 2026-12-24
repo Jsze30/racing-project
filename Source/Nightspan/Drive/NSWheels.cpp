@@ -331,6 +331,7 @@ void boltCircle(Geo g,float r,float y,int count,float size,Mat finish,float phas
 
 // Stations specify radius, sweep and half-span in radians, and face height.
 // The crown and cut edges follow the twist of the web from the hub to the rim.
+// A zero depth joins two mirrored halves at the center plane without a back face.
 template<int slices=2>
 void blade(Geo g,float base,float hand,std::initializer_list<std::array<float,4>> stations,
            float depth,Mat face,Mat bevel,Mat flank,bool closeTip=false,float flute=0) {
@@ -340,7 +341,8 @@ void blade(Geo g,float base,float hand,std::initializer_list<std::array<float,4>
         const float a=base+hand*sweep;
         const float cut=std::min(.004f/r,.32f*span);
         int n=0;
-        section[n++]=polar(a-span,r,y-depth);
+        const float back=depth==0 ? 0 : y-depth;
+        section[n++]=polar(a-span,r,back);
         section[n++]=polar(a-span,r,y-.004f);
         for (int j=0;j<=slices;++j) {
             const float t=2.f*j/slices-1;
@@ -349,9 +351,10 @@ void blade(Geo g,float base,float hand,std::initializer_list<std::array<float,4>
         }
         section[n++]=polar(a+span,r,y-.004f);
         for (int j=slices;j>0;--j)
-            section[n++]=polar(a+span*(2.f*j/slices-1),r,y-depth);
+            section[n++]=polar(a+span*(2.f*j/slices-1),r,back);
         if (!first) {
-            for (int j=0;j<n;++j) {
+            const int sides=depth==0 ? n-slices : n;
+            for (int j=0;j<sides;++j) {
                 const int k=(j+1)%n;
                 const bool groove=flute>0 && (j==slices/2+1 || j==slices/2+2);
                 const Mat m=(j==1 || j==slices+2) ? bevel : (j>=2 && j<slices+2 && !groove ? face : flank);
@@ -394,6 +397,13 @@ void carHub(Geo g,Model model,float y,Mat finish) {
         return;
     }
     const bool p1=model==Model::P1;
+    if (model==Model::Stingray) {
+        boltCircle(g,.060f,y,5,.009f,Machined,Pi/5);
+        g.cone({0,y-.001f,0},{0,y+.005f,0},.036f,.033f,WheelShadow,32);
+        band(g,{.034f,y+.004f},{.031f,y+.006f},Machined,32);
+        g.cone({0,y+.004f,0},{0,y+.007f,0},.031f,.027f,finish,32);
+        return;
+    }
     boltCircle(g,.051f,y,5,p1 ? .010f : .009f,p1 ? Barrel : Machined,Pi/5);
     if (p1) {
         g.cone({0,y-.001f,0},{0,y+.006f,0},.037f,.022f,finish,32);
@@ -457,6 +467,28 @@ void dialFace(Geo g,float rim,float y,Mat finish) {
     }
 }
 
+// The Z51 iron disc has smooth swept faces with a vented perimeter.
+// Leave the cooling passages open between the two cheeks.
+void stingrayDisc(Geo g,float inner,float outer,float y) {
+    const Mat oxidized=steel(0x665d55,.53f);
+    const float root=outer-.048f;
+    band(g,{outer,y-.007f},{outer,y-.001f},oxidized);
+    band(g,{outer,y-.001f},{outer-.002f,y},Machined);
+    band(g,{outer-.002f,y},{root,y},Iron);
+    band(g,{root,y},{inner,y},oxidized);
+    band(g,{inner,y},{inner,y-.024f},Barrel);
+    band(g,{inner,y-.024f},{outer,y-.024f},Iron);
+    band(g,{outer,y-.024f},{outer,y-.017f},oxidized);
+    band(g,{outer,y-.017f},{root,y-.017f},WheelShadow);
+    band(g,{root,y-.017f},{root,y-.007f},WheelShadow);
+    band(g,{root,y-.007f},{outer,y-.007f},WheelShadow);
+    for (int i=0;i<48;++i) {
+        const float a=Tau*i/48;
+        Geo vane=g.local(polar(a,outer-.010f,y-.012f),0,a);
+        vane.box({}, {.018f,.0105f,.004f},oxidized);
+    }
+}
+
 void carFace(Geo g,Model model,float radius,float rim,float width,float hand,bool front,Mat finish) {
     const float edge=rim-.014f;
     const float y=width*.88f;
@@ -467,12 +499,35 @@ void carFace(Geo g,Model model,float radius,float rim,float width,float hand,boo
     constexpr float disc=.042f;
     const float outer=radius*.56f;
     const float inner=outer-.060f;
-    rotor(g,inner,outer,disc,.024f,36,ceramicBrakes(model));
+    if (model==Model::Stingray) stingrayDisc(g,inner,outer,disc);
+    else rotor(g,inner,outer,disc,.024f,36,ceramicBrakes(model));
     annulus(g,.067f,inner+.001f,disc-.002f,.018f,WheelGunmetal,Barrel);
     boltCircle(g,inner-.013f,disc-.002f,10,.005f,Bronze);
     carHub(g,model,hub,finish);
 
     switch (model) {
+    case Model::Stingray: {
+        // Each recessed graphite heel splits into two diamond-cut arms.
+        // The machined lands turn back into the lip at the outer knuckle.
+        const Mat turned=steel(0xd8dadd,.21f);
+        const Mat bevel=steel(0x858e99,.26f);
+        for (int i=0;i<5;++i) {
+            const float a=i*Tau/5;
+            blade<4>(g,a,1,{
+                {.065f,0,.426f,hub-.004f},{.080f,0,.327f,hub+.004f},
+                {.109f,0,.224f,hub+.007f}},
+                .026f,turned,bevel,finish,true,.006f);
+            for (float branch : {-1.f,1.f}) {
+                blade(g,a,branch,{
+                    {.102f,.117f,.111f,hub+.005f},{.118f,.136f,.091f,hub+.009f},
+                    {.159f,.213f,.061f,y+.003f},{edge-.023f,.268f,.045f,y+.003f},
+                    {edge-.003f,.284f,.054f,width*.93f},
+                    {rim-.006f,.287f,.068f,width*.94f-.001f}},
+                    .024f,turned,bevel,finish,true);
+            }
+        }
+        break;
+    }
     case Model::Gannet:
         // Seven swept wishbones. Each short heel carries a yellow witness mark.
         for (int i=0;i<7;++i) {
@@ -647,7 +702,7 @@ void carFace(Geo g,Model model,float radius,float rim,float width,float hand,boo
     }
 }
 
-void kiteDisc(Geo g,bool front) {
+void bikeDisc(Geo g,bool front) {
     const float y=front ? .055f : .069f;
     const float outer=front ? .155f : .115f;
     const float inner=outer-.043f;
@@ -660,18 +715,53 @@ void kiteDisc(Geo g,bool front) {
     boltCircle(g,inner-.006f,y-.0005f,6,.0045f,Bronze);
 }
 
+// Slotted wheel-speed ring carried on the right hub, outside the rotor spider.
+void goldWingEncoder(Geo g,float y) {
+    constexpr Mat satin=steel(0x85888a,.39f);
+    annulus(g,.038f,.048f,y,.002f,satin,Barrel,40);
+    annulus(g,.056f,.059f,y,.002f,satin,Barrel,80);
+    for (int i=0;i<40;++i) {
+        const float a=Tau*i/40;
+        Geo tooth=g.local(polar(a,.052f,y-.001f),0,a);
+        tooth.box({}, {.009f,.0018f,.004f},satin);
+    }
+    boltCircle(g,.043f,y,6,.003f,Machined);
+}
+
 void spokedWheel(Geo g,float rim,bool front,Model model,Mat finish) {
-    const float half=front ? .062f : .079f;
+    const bool touring=model==Model::GoldWing;
+    const float half=front ? (touring ? .058f : .062f) : .079f;
     g.tube({0,-half,0},{0,half,0},.041f,Barrel,32);
     for (float side : {-1.f,1.f}) {
         Geo face=wheelSide(g,side);
-        if (front || side>0) kiteDisc(face,front);
+        if (front || side>0) bikeDisc(face,front);
+        if (touring) {
+            if (side>0) goldWingEncoder(face,half+.001f);
+            face.cone({0,half-.001f,0},{0,half+.002f,0},.036f,.030f,WheelGunmetal,32);
+            face.tube({0,half+.001f,0},{0,half+.005f,0},.021f,Machined,12);
+            face.tube({0,half+.004f,0},{0,half+.006f,0},.014f,WheelShadow,16);
+            band(face,{.056f,0},{.056f,.016f},Barrel,40);
+            band(face,{.056f,.016f},{.047f,.028f},Barrel,40);
+            band(face,{.047f,.028f},{.040f,.028f},WheelGunmetal,40);
+            // Both faces trace the same swept casting through the center plane.
+            // The rear widens towards the bead, clear of the single right disc.
+            const float lip=front ? .024f : .036f;
+            for (int i=0;i<10;++i) {
+                blade(face,side*Tau*i/10,side,{
+                    {.038f,0,.280f,.023f},{.069f,.040f,.156f,.020f},
+                    {.112f,.117f,.078f,.017f},{.157f,.184f,.052f,.016f},
+                    {rim-.034f,.220f,.048f,lip-.005f},{rim-.015f,.229f,.077f,lip}},
+                    0,steel(0x41464c,.30f),WheelGunmetal,Barrel);
+            }
+            continue;
+        }
         face.cone({0,half-.001f,0},{0,half+.004f,0},.037f,.028f,WheelGunmetal,24);
         face.tube({0,half+.003f,0},{0,half+.010f,0},.019f,Machined,12);
         face.tube({0,half+.009f,0},{0,half+.011f,0},.012f,WheelShadow,12);
         const Mat stripe=model==Model::Kite ? lacquer(0xd4322b) : steel(0xdfaa4e);
         band(face,{rim-.004f,front ? .057f : .085f},{rim-.008f,front ? .057f : .085f},stripe);
     }
+    if (touring) return;
     if (model==Model::Brontide) {
         // Both faces have machined roots, including the exposed chain side.
         for (float side : {-1.f,1.f}) {
@@ -824,7 +914,7 @@ float failedRadius(const Spec& s,bool front) {
 
 void wheel(Geo g,const Spec& s,bool front,bool left,bool failed) {
     const float radius=front ? s.frontRadius : s.rearRadius;
-    float width=front ? .060f : .090f;
+    float width=s.bikeSection(front);
     float rim=.216f;
     Mat finish=WheelGunmetal;
     // Nominal diameter is measured at the bead seat, below the outer flange.
@@ -938,6 +1028,15 @@ void wheel(Geo g,const Spec& s,bool front,bool left,bool failed) {
     case Model::Brontide:
         rim=flange(17);
         finish=steel(0x514c48,.27f);
+        break;
+    case Model::Stingray:
+        width=front ? .1225f : .1525f;
+        rim=flange(front ? 19 : 20);
+        finish=steel(0x363b43,.27f);
+        break;
+    case Model::GoldWing:
+        rim=flange(front ? 18 : 16);
+        finish=steel(0x9fa6ac,.24f);
         break;
     }
     const bool open=group!=0;

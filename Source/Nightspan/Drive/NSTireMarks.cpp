@@ -92,7 +92,7 @@ void Game::recordTireMarks() {
 
         // The force solver sampled the beginning of this step. Match its
         // rounded bike sections, including the lateral shift under lean.
-        const float section=i<2 ? .060f : .090f;
+        const float section=s.bikeSection(i<2);
         const float offset=s.bike ? section*std::sin(previous.roll) : (i%2 ? .5f : -.5f)*s.track;
         const V2 arm=forward*((i<2 ? .5f : -.5f)*s.wheelbase)+right(forward)*offset;
         const V3 point=previous.p+V3{arm,0};

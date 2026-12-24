@@ -290,14 +290,17 @@ class DriveAudio final : public Audio {
 
     void drivetrain(const Vehicle& v, const Spec& s, float dt, bool changed) {
         const float rpm=sat((v.rpm-s.idle)/(s.redline-s.idle));
-        const float load=v.shifting() || v.rpm>=s.redline ? 0.f : sat(v.accelDemand);
+        // The driver's foot stays down at the limiter. Track sustained
+        // engine load, leaving the combustion texture intact through a cut.
+        const float load=sat(v.accelDemand)*(v.shifting() ? .45f : 1.f);
         const float motor=master*(1.f-.14f*cabin);
         const float muffler=lerp(18000.f,3600.f,cabin);
         const bool svj=v.model==Model::SVJ, monarch=v.model==Model::Monarch;
         const bool twelve=svj || monarch || v.model==Model::Vesper;
         const bool p1=v.model==Model::P1, gannet=v.model==Model::Gannet;
         const bool blower=v.model==Model::Tern, kestrel=v.model==Model::Kestrel;
-        const bool v8=blower || kestrel || p1 || gannet;
+        const bool stingray=v.model==Model::Stingray, tour=v.model==Model::GoldWing;
+        const bool v8=blower || kestrel || p1 || gannet || stingray;
         const bool caldera=v.model==Model::Caldera, peregrine=v.model==Model::Peregrine;
         const bool boxer=v.model==Model::MissionS;
         const bool kite=v.model==Model::Kite, brontide=v.model==Model::Brontide;
@@ -310,13 +313,14 @@ class DriveAudio final : public Audio {
 
         // Keep the lower exhaust orders through a shift. Unloading the
         // intake and higher harmonics makes a lift distinct from coasting.
-        const float pitch=kite ? 1.22f : svj ? 1.04f : peregrine ? 1.07f :
+        const float pitch=stingray ? .79f : tour ? .73f : kite ? 1.22f : svj ? .96f : peregrine ? 1.07f :
                           p1 ? .98f : gannet ? .91f : blower ? .77f :
                           brontide ? .76f : monarch ? .82f : boxer ? .84f : .89f;
         const float bottom=running*(.19f+.22f*load+.056f*full);
-        const float bassMix=blower ? .87f : monarch ? .78f : kestrel ? .71f :
+        const float bassMix=stingray ? .81f : tour ? .31f : svj ? .56f :
+                            blower ? .87f : monarch ? .78f : kestrel ? .71f :
                             v8 ? .49f : brontide ? .41f : twelve || peregrine ? .37f : .0f;
-        const float idleWeight=brontide ? .12f : kite ? .19f : .265f;
+        const float idleWeight=tour ? .145f : brontide ? .12f : kite ? .19f : .265f;
         idle.loop(running*idleWeight*std::sqrt(1.f-rise),pitch*(.97f+.29f*rise),motor,dt,muffler);
         rumble.loop(bottom*(1.f-.79f*bassMix)*(caldera ? .25f : s.bike ? .38f : .89f),
                     pitch*(.74f+.85f*rpm),motor,dt,1750.f);
@@ -325,16 +329,17 @@ class DriveAudio final : public Audio {
                     pitch*(.63f+1.08f*rpm),motor,dt,muffler);
 
         eight.loop(v8 ? voice*(turbo ? .9f-.49f*full : .87f) : 0.f,
-                   ratio(blower ? 4900.f : gannet ? 4550.f : p1 ? 3930.f : 4220.f),motor,dt,muffler);
+                   ratio(stingray ? 4770.f : blower ? 4900.f : gannet ? 4550.f : p1 ? 3930.f : 4220.f),motor,dt,muffler);
         boost.loop(turbo ? voice*(p1 ? .79f : caldera ? .69f : .55f)*std::sqrt(full) : 0.f,
                    ratio(p1 ? 5990.f : caldera ? 5650.f : 6500.f),motor,dt,muffler);
-        flatSix.loop(boxer ? voice*.89f : 0.f,ratio(4660.f),motor,dt,muffler);
-        six.loop(caldera ? voice*(.82f-.16f*full) : boxer ? voice*.29f : 0.f,
-                 ratio(caldera ? 4890.f : 4350.f),motor,dt,muffler);
+        flatSix.loop(tour ? voice*.57f : boxer ? voice*.89f : 0.f,
+                     ratio(tour ? 5020.f : 4660.f),motor,dt,tour ? std::min(3900.f,muffler) : muffler);
+        six.loop(tour ? voice*.31f : caldera ? voice*(.82f-.16f*full) : boxer ? voice*.29f : 0.f,
+                 ratio(tour ? 5300.f : caldera ? 4890.f : 4350.f),motor,dt,muffler);
         lug.loop(twelve ? voice*((monarch ? .81f : .64f)-.49f*full) : 0.f,
                  ratio(svj ? 3540.f : monarch ? 4740.f : 3940.f),motor,dt,muffler);
         v12.loop(twelve ? voice*((monarch ? .32f : .45f)+.41f*full) : 0.f,
-                 ratio(svj ? 4280.f : monarch ? 5570.f : 4850.f),motor,dt,muffler);
+                 ratio(svj ? 4690.f : monarch ? 5570.f : 4850.f),motor,dt,muffler);
         ten.loop(peregrine ? voice*(.57f+.32f*full) : 0.f,ratio(5810.f),motor,dt,muffler);
         twin.loop(brontide ? running*(.23f+.23f*rise+.19f*load) : 0.f,
                   .65f+1.15f*rpm,motor,dt,muffler);

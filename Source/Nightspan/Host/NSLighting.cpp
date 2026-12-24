@@ -156,7 +156,7 @@ UPostProcessComponent* film(AActor* owner, UCameraComponent* camera) {
     p.bOverride_MotionBlurMax = true;
     p.bOverride_MotionBlurTargetFPS = true;
     p.MotionBlurAmount = 0;
-    p.MotionBlurMax = 1.85f;
+    p.MotionBlurMax = 3.5f;
     p.MotionBlurTargetFPS = 60;
     volume->RegisterComponent();
     return volume;
@@ -546,9 +546,12 @@ public:
     void update(const Game& game, std::span<const Lamp> vehicles,
                 std::span<const Lamp> street, float dt) override {
         if (game.quality != quality) preset(game.quality);
-        // Ease in a short shutter above city speeds. UI and stills stay sharp.
-        const float rush = smooth(14.f, game.cockpitView() ? 48.f : 42.f, len(game.player.velocity.xy()));
-        const float shutter = game.cockpitView() ? .22f : .31f;
+        // Let the near kerb stretch earlier. Keep cockpit hand motion
+        // restrained, and add a little more exposure on the expressways.
+        const float speed = len(game.player.velocity.xy());
+        const float rush = smooth(10.f, game.cockpitView() ? 39.f : 34.f, speed);
+        const float express = smooth(38.f,69.f,speed);
+        const float shutter = game.cockpitView() ? .35f+.07f*express : .52f+.13f*express;
         volume->Settings.MotionBlurAmount = game.paused() ? 0.f : rush * shutter;
         const Lens lens = game.camera();
         if (mirror) {

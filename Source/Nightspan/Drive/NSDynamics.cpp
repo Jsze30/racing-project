@@ -193,20 +193,24 @@ static float axleTorque(Vehicle& v, const Spec& s, float speed, float dt) {
         }
     }
     const float shaft = std::max(s.idle, output * ratio);
-    const bool limiter = shaft >= s.redline || (v.rpm >= s.redline && shaft > .97f * s.redline);
-    v.rpm = limiter ? s.redline : shaft;
+    // Progressively close the throttle at the rev ceiling instead of
+    // latching the drive off until wheel speed has fallen by three percent.
+    const float limiter = 1.f-smooth(.967f*s.redline,s.redline,shaft);
+    v.rpm = std::min(shaft,s.redline);
     if (v.damage.heat>=.82f) {
         v.rpm = 0;
         return 0;
     }
-    if (limiter || v.shifting()) return 0.f;
+    if (v.shifting()) return 0.f;
     float torque = engineTorque(s, shaft) * ratio * s.finalDrive * .93f * v.accelDemand;
     torque *= (1.f - v.damage.powerLoss) * (1.f-smooth(.55f,.82f,v.damage.heat));
     if (reverse) {
         torque = -std::min(torque, s.mass * s.rearRadius * (s.bike ? 1.6f : 3.5f))
                  * sat((reverseLimit(s) - speed) / .5f);
     }
-    return torque;
+    // Fade drive at the rated road speed. Downhill momentum stays physical.
+    if (!reverse && s.maxSpeed>0.f) torque *= 1.f-smooth(s.maxSpeed-1.15f,s.maxSpeed,speed);
+    return limiter*torque;
 }
 
 // Temporary contact data is rebuilt from the resident road surface every step.
@@ -242,7 +246,7 @@ static TirePatch suspension(Vehicle& v, const Spec& s, const City& city, int i, 
     Wheel& w = v.wheels[i];
     const bool front = i < 2;
     const float x = (front ? .5f : -.5f) * s.wheelbase;
-    const float section = s.bike ? (front ? .060f : .090f) : 0.f;
+    const float section = s.bike ? s.bikeSection(front) : 0.f;
     const float y = (i % 2 ? .5f : -.5f) * s.track + section * std::sin(v.roll);
     const V3 contact = v.p + V3{forward * x + right(forward) * y, 0};
     const Hit h = city.sample(contact, v.road);
@@ -402,7 +406,9 @@ static float steerWheels(Vehicle& v, const Spec& s, const Controls& c, V2 veloci
     const float fast = cornerCommitment(v,speed);
     const float leanGain = std::min(steering, 1.27f) + .15f*fast*std::max(0.f,steering-1.4f);
     const float response = fast*bikeResponse(steering);
-    const float leanLimit = std::min(1.62f, (leanGain+.6f*response) * std::tan(limit));
+    // The Tour's low cases touch down much sooner than a sport fairing.
+    const float clearance = s.model==Model::GoldWing ? std::tan(radians(37.f)) : 1.62f;
+    const float leanLimit = std::min(clearance, (leanGain+.6f*response) * std::tan(limit));
     const float lock = radians(lerp(41.f,36.f,smooth(3.5f,7.f,speed)));
     const float grip = std::min(.86f, mu * .78f) * Gravity;
     const float curvature = std::min(std::tan(lock) / s.wheelbase, grip / std::max(1.f,speed2));
@@ -918,20 +924,20 @@ void integrateVehicle(Vehicle& v, const Controls& input, const City& city, float
     const float unload = smooth(4.f, 10.f, v.crashSpeed) * (1.f-smooth(.17f,.47f,v.crashAge));
     const float torque = (1.f-unload) * acceleration * axleTorque(v, s, driveSpeed, dt);
     const bool firing = !s.electric && v.gear > 0 && v.damage.heat < .5f && v.crashAge > .4f;
-    const float decay = !firing ? .09f : controls.throttle > .8f ? .59f : .34f;
-    v.exhaustPulse = approach(v.exhaustPulse, 0.f, dt / decay);
+    // Full throttle keeps a continuous hot core, even at terminal speed
+    // where longitudinal acceleration averages zero. A shift can flare the
+    // stream, but a new ratio or a brief cut never extinguishes it.
+    const float rev = sat(v.rpm/s.redline);
+    const float demand = smooth(.74f,.975f,v.accelDemand) * smooth(2.f,11.f,velocity.x);
+    const float jet = firing ? demand * lerp(.31f,.78f,smooth(.24f,.73f,rev)) : 0.f;
+    const float decay = !firing ? .09f : controls.throttle>.8f ? .59f : .34f;
+    v.exhaustPulse = approach(v.exhaustPulse,jet,dt/(jet>v.exhaustPulse ? .16f : decay));
     if (firing) {
-        const float rev = v.rpm/s.redline;
-        // Keep a shorter core in the exhaust stream while the engine pulls.
-        // Speed and acceleration suppress the jet while parked or cruising.
-        const float load = smooth(.8f, .98f, v.accelDemand) * smooth(.39f, .77f, rev);
-        const float jet = .53f * load * smooth(2.f, 10.f, velocity.x) * smooth(.25f, 2.9f, v.ax);
-        v.exhaustPulse = approach(v.exhaustPulse, std::max(jet,v.exhaustPulse), dt/.105f);
         const bool punch = priorLoad<.78f && v.accelDemand>=.78f && controls.throttle>.86f;
         const bool liftOff = priorLoad>.5f && v.accelDemand<=.5f && controls.throttle<.32f;
         if (v.gear>priorGear && v.accelDemand>.65f) v.exhaustPulse = 1;
-        else if (punch && rev>.23f) v.exhaustPulse = .65f+.29f*rev;
-        else if (liftOff && rev>.48f) v.exhaustPulse = .46f+.35f*rev;
+        else if (punch && rev>.23f) v.exhaustPulse = std::max(v.exhaustPulse,.65f+.29f*rev);
+        else if (liftOff && rev>.48f) v.exhaustPulse = std::max(v.exhaustPulse,.46f+.35f*rev);
     }
     // Reserve enough hydraulic force to use the available tire load at speed.
     const float pressure = v.parking ? 1.f : std::max(v.brakeDemand * braking, governor);

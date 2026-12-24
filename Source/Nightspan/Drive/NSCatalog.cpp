@@ -373,7 +373,46 @@ const Spec& spec(Model model) {
             .rise = 0.049f, .lift = 1.25f, .nose = 1.076f, .bumpers = {},
             .caliper = 0xDF9F25, .head = {0.847f, 0.083f, 0.869f}, .stop = {-1.056f, 0.063f, 0.811f},
             .plate = {-1.068f, 0.f, 0.707f}, .tailpipe = {-0.873f, 0.182f, 0.424f}, .outlet = 0.043f, .registration = "H 12"
-        }, 161, 8270)
+        }, 161, 8270),
+        // Both DCTs have cruising overdrives. Match effective drag to the road
+        // speed target in sixth at unity drive gain. Mass includes a 78 kg driver.
+        Spec{
+            .model = Model::Stingray, .name = "Chevrolet Corvette Stingray",
+            .description = "Z51 coupe with a mid-mounted 6.2L LT2 V8",
+            .color = 0x2186EB,
+            .length = 4.634f, .width = 1.934f, .height = 1.235f, .wheelbase = 2.722f, .track = 1.610f,
+            .frontRadius = 0.327f, .rearRadius = 0.3455f,
+            .mass = 1683, .frontWeight = 0.405f, .cg = 0.465f,
+            .frontRide = 1.78f, .rearRide = 1.91f, .frontBar = 15500, .rearBar = 10500,
+            .mu = 1.24f, .slipRatio = 0.103f, .frontSlip = 0.115f, .rearSlip = 0.126f,
+            .drag = 0.975f, .downforce = 0.43f,
+            .driveFront = 0.f, .finalDrive = 5.17f, .redline = 6500, .idle = 700, .maxSpeed = 184.f * MetersPerMile / 3600.f,
+            .ratios = {2.905f, 1.759f, 1.220f, 0.878f, 0.653f, 0.508f, 0.397f, 0.329f},
+            .torque = {350, 510, 595, 637, 542.3f},
+            .eye = {-0.033f, -0.376f, 1.010f},
+            .rise = 0.048f, .lift = 0.92f, .nose = 2.374f, .bumpers = {-0.057f, 0.057f, 0.52f, 0.79f},
+            .caliper = 0xD62128, .head = {2.112f, 0.731f, 0.607f}, .stop = {-2.186f, 0.682f, 0.721f},
+            .plate = {-2.223f, 0.f, 0.492f}, .tailpipe = {-2.254f, 0.735f, 0.288f}, .outlet = 0.045f, .registration = "C 51",
+            .panelCenter = {1.595f, 0.f, 0.665f}, .panelHalf = {0.624f, 0.556f, 0.142f}
+        },
+        Spec{
+            .model = Model::GoldWing, .name = "Honda Gold Wing Tour DCT",
+            .description = "1833 cc flat-six with a seven-speed DCT",
+            .color = 0x9D1937, .bike = true,
+            .length = 2.615f, .width = 0.905f, .height = 1.430f, .wheelbase = 1.695f, .track = 0.f,
+            .frontRadius = 0.3196f, .rearRadius = 0.3132f,
+            .mass = 471, .frontWeight = 0.465f, .cg = 0.545f,
+            .frontRide = 1.67f, .rearRide = 1.81f, .frontBar = 0, .rearBar = 0,
+            .mu = 1.07f, .slipRatio = 0.115f, .frontSlip = 0.131f, .rearSlip = 0.139f,
+            .drag = 1.f, .downforce = 0.f,
+            .driveFront = 0.f, .finalDrive = 1.795f * 2.615f, .redline = 6000, .idle = 750, .maxSpeed = 180.f / 3.6f,
+            .ratios = {2.166f, 1.695f, 1.304f, 1.038f, 0.820f, 0.666f, 0.522f},
+            .torque = {100, 144, 163, 170, 148.4f},
+            .eye = {-0.078f, 0.f, 1.398f},
+            .rise = 0.073f, .lift = 0.75f, .nose = 1.170f, .bumpers = {0.1375f, -0.1375f, 0.065f, 0.215f},
+            .caliper = 0x898B8E, .head = {0.949f, 0.178f, 0.878f}, .stop = {-1.404f, 0.215f, 0.977f},
+            .plate = {-1.384f, 0.f, 0.637f}, .tailpipe = {-1.192f, 0.322f, 0.340f}, .outlet = 0.049f, .registration = "W 18"
+        }
     };
     static_assert(garage.size() == ModelCount);
     const auto index = static_cast<std::size_t>(model);

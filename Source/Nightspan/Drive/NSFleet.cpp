@@ -245,6 +245,8 @@ FleetMesh vehicleMesh(Model model, int finish, Mesh* hood) {
     case Model::Marlin: marlin(body,s); break;
     case Model::Aster: aster(body,s); break;
     case Model::Brontide: brontide(body,s); break;
+    case Model::Stingray: stingray(body,s,hood); break;
+    case Model::GoldWing: goldWing(body,s); break;
     }
     fixedTrim(body,model);
     if (s.bike) rider(body,s);
@@ -275,6 +277,7 @@ std::size_t movingScene(Tile& out, Mesh& hardware, const City& city, const Vehic
     if (player.model == Model::Marlin) marlinSuspension(body,player);
     if (player.model == Model::Aster) asterSuspension(body,player);
     if (player.model == Model::Brontide) brontideSuspension(body,player);
+    if (player.model == Model::GoldWing) goldWingSuspension(body,player);
     // The cached mudguards, cockpit and moving aero use the factory enamel.
     // Refinish the player's copy, leaving the shared parts and traffic untouched.
     if (finish) {
@@ -285,7 +288,8 @@ std::size_t movingScene(Tile& out, Mesh& hardware, const City& city, const Vehic
     playerLights(out.lights,player,body.frame);
     if (player.exhaustPulse>0 && !s.electric) {
         exhaust(body,player,time);
-        const V3 tail=body.frame.point(s.bike ? V3{-.89f,.24f,.49f} : V3{-s.length*.5f-.27f,0,.31f});
+        const V3 tail=body.frame.point(s.outlet>0 ? V3{s.tailpipe.x-.24f,0,s.tailpipe.z+.04f} :
+                                       s.bike ? V3{-.89f,.24f,.49f} : V3{-s.length*.5f-.27f,0,.31f});
         out.lights.push_back({tail,0xff7228,2.6f,464*player.exhaustPulse});
     }
     const float fire = smooth(.7f,.95f,player.damage.heat);

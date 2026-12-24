@@ -279,6 +279,8 @@ void activeLamps(Geo g, const Vehicle& v) {
     case Model::Marlin: marlinLamps(g,brake,backing); break;
     case Model::Aster: asterLamps(g,brake,backing); break;
     case Model::Brontide: brontideLamps(g,brake,backing); break;
+    case Model::Stingray: stingrayLamps(g,brake,backing); break;
+    case Model::GoldWing: goldWingLamps(g,brake,backing); break;
     }
 }
 
@@ -578,7 +580,7 @@ void exhaust(Geo body, const Vehicle& v, double time) {
     const float reach = pulse * (.69f + .18f*rev + .09f*speed + .08f*v.accelDemand);
     const float heat = std::sqrt(pulse);
     const float flicker = float(std::fmod(time*71.,double(Tau)));
-    const bool stacked = v.model == Model::MissionS;
+    const bool quadTips = v.model == Model::MissionS || v.model == Model::Stingray;
 
     // Work in the pipe's frame. The cut of the lip skews the first section
     // along X, while the gas itself travels straight out of the bore.
@@ -605,7 +607,7 @@ void exhaust(Geo body, const Vehicle& v, double time) {
 
         // Cross translucent sheets through the hot center. Split their ends
         // as the white flame breaks up, leaving blue along the open edges.
-        const int sheets = stacked ? 2 : 3;
+        const int sheets = quadTips ? 2 : 3;
         for (int i = 0; i < sheets; ++i) {
             const float angle = Pi*i/sheets + .18f*std::sin(phase);
             const float curl = std::sin(phase + 2.4f*i);
@@ -632,7 +634,7 @@ void exhaust(Geo body, const Vehicle& v, double time) {
         }
 
         // Thin tongues of burning fuel peel off the turbulent outer edge.
-        const int tongues = stacked ? 3 : 6;
+        const int tongues = quadTips ? 3 : 6;
         for (int i = 0; i < tongues; ++i) {
             const float wave = phase + 2.4f*i;
             const float angle = Tau*i/tongues + seed + .28f*std::sin(wave);
@@ -677,6 +679,15 @@ void exhaust(Geo body, const Vehicle& v, double time) {
     case Model::SVJ:
         for (float side : {-1.f,1.f})
             jet(body.local({-2.372f,side*.31f,.476f}),{.065f,.065f},{0,-.118f*.065f},.9f,side*2.f);
+        break;
+    case Model::Stingray:
+        // The socket is halfway between the two tips on each side.
+        for (float side : {-1.f,1.f}) {
+            for (float offset : {-.058f,.058f}) {
+                const V3 lip{s.tailpipe.x,side*(s.tailpipe.y+offset),s.tailpipe.z};
+                jet(body.local(lip),{s.outlet,s.outlet},{},.64f,side*1.9f+17*offset);
+            }
+        }
         break;
     case Model::Alba:
     case Model::Halcyon:

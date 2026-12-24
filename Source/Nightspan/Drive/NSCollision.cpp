@@ -47,7 +47,11 @@ struct SweepBody {
 // and fully folded meshes: nose/tail inset from half length, then the lateral
 // distances to the load-bearing shoulders of each bumper, all in meters.
 static void fitShell(SweepBody& body, const Damage& damage, const Spec& s) {
-    if (s.bike) return;
+    if (s.bike) {
+        // A touring trunk can extend well beyond the rear axle.
+        body.shift=.5f*(s.bumpers[1]-s.bumpers[0]);
+        return;
+    }
     const auto [frontInset,rearInset,frontShoulder,rearShoulder] = s.bumpers;
     // Both shoulders must yield before the entire bumper recedes. Sample the
     // dent field farther out on the flatter tail than on the rounded nose.
