@@ -388,8 +388,9 @@ void cockpit(Rig& rig, const Vehicle& v, float dt) {
 
 void bumper(Rig& rig, const Vehicle& v, const City& city, bool rear) {
     // Account for the offset of the axle midpoint and the Vesper's splitter.
-    constexpr std::array<float, ModelCount> nose{2.16f, 2.34f, 2.38f, 2.40f, 1.01f, 1.125f};
-    constexpr std::array<float, ModelCount> lamp{.695f, .80f, .61f, .61f, .93f, .79f};
+    constexpr float nose[]{2.16f, 2.34f, 2.38f, 2.40f, 1.01f, 1.125f, 2.36f, 2.41f, 2.62f};
+    constexpr float lamp[]{.695f, .80f, .61f, .61f, .93f, .79f, .68f, .67f, .72f};
+    static_assert(std::size(nose) == ModelCount && std::size(lamp) == ModelCount);
     const Spec& s = spec(v.model);
     const int i = static_cast<int>(s.model);
     const float reach = rear ? .5f * s.length + .15f : nose[i] + .1f;

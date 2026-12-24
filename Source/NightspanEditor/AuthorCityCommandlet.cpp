@@ -500,10 +500,10 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
                 // The base projection repeats every 4 m. Pooling repeats every 64 by 32 m,
                 // preserving continuity at 128 m cell boundaries even with local UVs.
                 auto* Runoff = G.Sample(RoughTile, G.UV(0, 1.f / 16, 1.f / 8));
-                // Mip three gives a stable 50 by 25 cm footprint on the 1K tile.
+                // Preserve the 50 by 25 cm runoff footprint on the 4K tile.
                 Runoff->MipValueMode = TMVM_MipLevel;
                 Runoff->AutomaticViewMipBias = false;
-                Runoff->ConstMipValue = 3;
+                Runoff->ConstMipValue = 5;
                 // Rough aggregate, tire scuffs and repairs break through the film first.
                 // Keep their UV1 finish even where the water flattens the normal.
                 Expr* Variation = G.Scale(G.Offset(G.Channel(Runoff), -Tile.MeanRoughness), 32.f);

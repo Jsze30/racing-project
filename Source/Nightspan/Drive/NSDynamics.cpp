@@ -24,6 +24,86 @@ Vehicle spawnVehicle(Model model, const Spawn& where) {
     return v;
 }
 
+static bool recordDent(Damage& damage, const Damage::Dent& hit) {
+    // Keep the deepest deformation and worst abrasion independently. A
+    // glancing pass over a crushed panel must not move or widen the crush.
+    const auto weight = [](const Damage::Dent& dent) { return dent.depth + .025f * dent.scrape; };
+    Damage::Dent* weakest = &damage.dents.front();
+    Damage::Dent* match = nullptr;
+    float nearest = 1.f;
+    for (auto& dent : damage.dents) {
+        if (weight(dent) < weight(*weakest)) weakest = &dent;
+        if (dent.depth == 0.f || dot(dent.inward, hit.inward) < .65f) continue;
+        const float reach = .36f * (dent.radius + hit.radius);
+        const float distance = len2(dent.center - hit.center) / (reach * reach);
+        if (distance < nearest) {
+            nearest = distance;
+            match = &dent;
+        }
+    }
+    if (!match) {
+        if (weight(hit) <= weight(*weakest) + .002f) return false;
+        *weakest = hit;
+        return true;
+    }
+    const bool deeper = hit.depth > match->depth + .002f;
+    const bool wider = hit.depth >= match->depth && hit.radius > match->radius + .06f;
+    if (!deeper && !wider && hit.scrape <= match->scrape + .04f) return false;
+    const float scrape = std::max(hit.scrape, match->scrape);
+    if (deeper || wider) *match = hit;
+    match->scrape = scrape;
+    return true;
+}
+
+void Vehicle::strike(V2 arm, V2 inward, float closing, float deltaV, float slide, float span) {
+    // Closing speed times normal impulse per mass measures work per mass.
+    // A spinning corner can close fast while transferring very little load.
+    if (closing < .35f || deltaV < .15f) return;
+    const float load = std::min(closing, deltaV);
+    const float severity = std::sqrt(closing * load);
+    const float crush = smooth(1.6f, 18.f, severity);
+    // A light brush can strip paint at speed, even below the crush threshold.
+    const float rub = smooth(.5f, 22.f, std::abs(slide) * std::min(load, 2.f));
+    const float scrape = std::max(rub, .85f * smooth(1.4f, 10.f, severity));
+    if (crush < .01f && scrape < .06f) return;
+
+    const Spec& s = spec(model);
+    const V2 forward = dir(yaw);
+    const V2 center{clamp(dot(forward, arm), -.5f * s.length, .5f * s.length),
+                    clamp(cross(forward, arm), -.5f * s.width, .5f * s.width)};
+    const V2 normal{dot(forward, inward), cross(forward, inward)};
+    const float travel = s.bike ? .10f : lerp(.20f, .41f, normal.x * normal.x);
+    const float depth = std::max(.003f, travel * crush);
+    const float radius = std::min(s.bike ? .65f : 1.55f,
+        (s.bike ? .25f : .40f) + .45f * span + .50f * crush + .16f * rub);
+    bool changed = recordDent(damage, {center, normal, depth, radius, scrape});
+
+    // Use peak loads, never the number of solver iterations spent pressed
+    // against the obstacle. Measure each hub from the actual contact segment.
+    const float shock = smooth(5.f, 19.f, severity);
+    if (shock > 0.f) {
+        const V2 tangent = right(normal);
+        for (int i = 0; i < 4; i += s.bike ? 2 : 1) {
+            const V2 hub{(i < 2 ? .5f : -.5f) * s.wheelbase, (i % 2 ? .5f : -.5f) * s.track};
+            const V2 offset = hub - center;
+            const V2 gap = offset - tangent * clamp(dot(offset, tangent), -.5f * span, .5f * span);
+            const float reach = s.bike ? .85f : 1.55f;
+            const float impairment = shock * smooth(reach, .25f, len(gap));
+            if (impairment > damage.wheel[i] + .01f) {
+                damage.wheel[i] = impairment;
+                changed = true;
+            }
+        }
+        const float end = smooth(.18f, .47f, std::abs(center.x) / s.length);
+        const float loss = smooth(8.f, 24.f, severity) * lerp(.22f, 1.f, end);
+        if (loss > damage.powerLoss + .01f) {
+            damage.powerLoss = loss;
+            changed = true;
+        }
+    }
+    if (changed) ++damage.revision;
+}
+
 static float engineTorque(const Spec& s, float rpm) {
     const float index = sat(rpm / s.redline) * (s.torque.size() - 1);
     const int lo = std::min(int(index), int(s.torque.size()) - 2);
@@ -73,6 +153,7 @@ static float axleTorque(Vehicle& v, const Spec& s, float speed, float dt) {
     v.rpm = limiter ? s.redline : shaft;
     if (limiter || v.shifting()) return 0.f;
     float torque = engineTorque(s, shaft) * ratio * s.finalDrive * .93f * v.accelDemand;
+    torque *= 1.f - .22f * v.damage.powerLoss;
     if (reverse) {
         torque = -std::min(torque, s.mass * s.rearRadius * (s.bike ? 1.6f : 3.5f))
                  * sat((reverseLimit(s) - speed) / .5f);
@@ -235,6 +316,14 @@ static float steerWheels(Vehicle& v, const Spec& s, const Controls& c, V2 veloci
         const float offset = .5f * s.track * tangent / s.wheelbase;
         v.wheels[0].steer = std::atan(tangent / (1.f + offset));
         v.wheels[1].steer = std::atan(tangent / (1.f - offset));
+        // A bent front link toes out, a rear link toes in. Equal damage on
+        // both sides cancels the pull. Leave the rider's balance loop alone.
+        const auto& alignment = v.damage.wheel;
+        const float toe = radians(.32f) * smooth(1.f, 6.f, speed);
+        v.wheels[0].steer -= toe * alignment[0];
+        v.wheels[1].steer += toe * alignment[1];
+        v.wheels[2].steer = .4f * toe * alignment[2];
+        v.wheels[3].steer = -.4f * toe * alignment[3];
         return 0.f;
     }
 
@@ -348,6 +437,14 @@ static float aeroLoads(Vehicle& v, const Spec& s, float speed, float dt, V3& for
             v.aero = approach(v.aero, 0.f, dt / .4f);
         drag += .48f * v.aero;
         rear += .32f * v.aero;
+    } else if (s.model == Model::P1) {
+        // First extend the wing, then tip the blade forward under braking.
+        const float extension = .72f * smooth(22.f, 44.f, speed);
+        const float brake = smooth(17.f, 30.f, speed) * smooth(.23f, .77f, v.brakeDemand);
+        const float target = lerp(extension, 1.f, brake);
+        v.aero = approach(v.aero, target, dt / (target > v.aero ? .37f : .78f));
+        drag += .085f * v.aero + .34f * smooth(.72f, 1.f, v.aero);
+        rear += .34f * v.aero;
     } else if (s.model == Model::Halcyon) {
         v.aero = smooth(32.f, 48.f, speed);
         drag += .08f * v.aero;
@@ -459,8 +556,9 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
         }
     }
     if (controls.throttle > 0.f) v.parking = false;
-    constexpr float rise[ModelCount] = {.12f, .20f, .09f, .13f, .10f, .18f};
-    constexpr float lift[ModelCount] = {.85f, 2.20f, 1.25f, 1.65f, 1.05f, 1.40f};
+    constexpr float rise[] = {.12f, .20f, .09f, .13f, .10f, .18f, .09f, .11f, .10f};
+    constexpr float lift[] = {.85f, 2.20f, 1.25f, 1.65f, 1.05f, 1.40f, 1.25f, .95f, 1.05f};
+    static_assert(std::size(rise) == ModelCount && std::size(lift) == ModelCount);
     const auto model = static_cast<int>(s.model);
     // Unwind residual torque over the first 5% of brake travel, keeping
     // the requested throttle and its rise time when both pedals are held.
@@ -486,6 +584,7 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
         if (load <= 0.f) continue;
         const float sensitivity = clamp(std::pow(load / (cornerMass(s, i) * Gravity), -.1f), .8f, 1.2f);
         patches[i].grip = s.mu * patches[i].surface * sensitivity * load;
+        patches[i].grip *= 1.f - (s.bike ? .06f : .12f) * v.damage.wheel[i];
         mu = std::min(mu, patches[i].grip / load);
         totalLoad += load;
     }
@@ -525,7 +624,7 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
         const V3 reaction = patch.normal * w.load + along * tire.x + cross(patch.normal, along) * tire.y;
         force += reaction;
         moment += cross(patch.arm, reaction);
-        if ((s.electric || s.model == Model::Vesper) && !rearBrake && tire.x * rolling.x < 0.f)
+        if ((s.electric || s.model == Model::Vesper || s.model == Model::P1) && !rearBrake && tire.x * rolling.x < 0.f)
             regen += std::min({brake, std::abs(tire.x), s.mass * lift[model] * share});
         const float scrub = std::hypot(w.slip / s.slipRatio, w.slide / (front ? s.frontSlip : s.rearSlip));
         skid = std::max(skid, smooth(.75f, 1.6f, scrub) * smooth(1.f, 5.f, len(atPatch)));

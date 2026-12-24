@@ -32,14 +32,16 @@ void applyQuality(Quality quality, FIntPoint viewport) {
     // image and temporal history separately on large or external displays.
     const double pixels = double(viewport.X) * viewport.Y;
     const double history = high ? 2560. * 1440 : 1280. * 720;
-    const double render = high ? 1632. * 918 : 960. * 540;
+    const double render = high ? 2048. * 1152 : 960. * 540;
     const int32 output = FMath::Clamp(FMath::RoundToInt(100 * std::sqrt(history / pixels)), 1, 100);
     const int32 primary = FMath::Clamp(FMath::RoundToInt(10000 * std::sqrt(render / pixels) / output), 50, 100);
     set(TEXT("r.SecondaryScreenPercentage.GameViewport"), output);
     set(TEXT("r.ScreenPercentage"), primary);
     UE_LOG(LogTemp, Display, TEXT("Nightspan viewport=%dx%d render=%d%% output=%d%%"),
            viewport.X,viewport.Y,primary,output);
-    set(TEXT("r.MaxAnisotropy"), high ? 8 : 4);
+    set(TEXT("r.MaxAnisotropy"), high ? 16 : 4);
+    set(TEXT("r.Streaming.PoolSize"), high ? 960 : 384);
+    set(TEXT("r.Streaming.MipBias"), high ? 0 : 1);
     set(TEXT("r.ShadowQuality"), high ? 4 : 3);
     set(TEXT("r.LightFunctionQuality"), 1);
     set(TEXT("r.Shadow.MaxResolution"), high ? 1024 : 512);

@@ -115,6 +115,10 @@ void halcyon(Geo g,const Spec& s);
 void kite(Geo g,const Spec& s);
 void kiteSuspension(Geo g,const Vehicle& v); // Kite fork, chain and swingarm in body coordinates.
 void wraith(Geo g,const Spec& s);
+void p1(Geo g,const Spec& s);
+void deform(Mesh& mesh,const Vehicle& car,bool worldSpace=false);
+void missionS(Geo g,const Spec& s);
+void svj(Geo g,const Spec& s);
 void cabin(Geo g,const Spec& s);
 void liveCabin(Geo g,const Vehicle& v,bool cockpit);
 void rider(Geo g,const Spec& s);

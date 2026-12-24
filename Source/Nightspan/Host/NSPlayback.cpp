@@ -211,6 +211,7 @@ class DrivePlayback final : public Playback {
     std::size_t checkpoint = 0;
     int32 fps = 30, warmup = 300, count = 0, index = 0;
     int32 keyHz = 0;
+    TMap<int32,V2> cursor;
     int32 leadIn = 0;
     int32 laneIndex = 0;
     int32 pace = 0;
@@ -438,7 +439,7 @@ public:
                 const FString label(converted.Length(), converted.Get());
                 int32 space;
                 if (vehicle == FString::FromInt(i+1) || vehicle == label ||
-                    (label.FindChar(TEXT(' '), space) && vehicle == label.Left(space))) break;
+                    (label.FindChar(TEXT(' '), space) && (vehicle == label.Left(space) || vehicle == label.Mid(space+1) || label.EndsWith(TEXT(" ") + vehicle)))) break;
             }
             if (i == ModelCount) return false;
             model = Model(i);
@@ -458,6 +459,19 @@ public:
             !number(TEXT("-NightWarmup="), warmup) || warmup < 0 ||
             !number(TEXT("-NightLeadIn="), leadIn) || leadIn < 0) return false;
         if (FParse::Value(args, TEXT("-NightInput="), path, false) && !readInput(path, inputs)) return false;
+        // Replay pointer coordinates in viewport thousandths. This never moves the system cursor.
+        if (FParse::Value(args,TEXT("-NightPointer="),list,false)) {
+            TArray<FString> points, fields;
+            list.ParseIntoArray(points,TEXT(","),false);
+            for (const auto& point : points) {
+                int32 frameNumber, x, y;
+                if (point.ParseIntoArray(fields,TEXT("."),false)!=3 ||
+                    !FDefaultValueHelper::ParseInt(fields[0],frameNumber) || frameNumber<0 ||
+                    !FDefaultValueHelper::ParseInt(fields[1],x) || x<0 || x>1000 ||
+                    !FDefaultValueHelper::ParseInt(fields[2],y) || y<0 || y>1000) return false;
+                cursor.Add(frameNumber,V2{x*.001f,y*.001f});
+            }
+        }
         keyHz = fps;
         if (!number(TEXT("-NightKeyHz="),keyHz) || (keyHz != fps && keyHz != 120)) return false;
         if (FParse::Value(args, TEXT("-NightKeys="), list, false) && (!inputs.IsEmpty() || !readKeys(list))) return false;
@@ -475,7 +489,7 @@ public:
         }
         const int32 required = count;
         if (!inputs.IsEmpty()) count = inputs.Num();
-        if (!count) count = fps * (tour.line.empty() ? 8 : 7200);
+        if (!count) count = fps * (!tour.line.empty() ? 7200 : name == TEXT("garage") ? ModelCount + 2 : 8);
         if (!number(TEXT("-NightLength="), count) || count <= 0 ||
             (!inputs.IsEmpty() && count > inputs.Num()) || count > MAX_int32/(keyHz/fps)) return false;
         if (count < required) {
@@ -573,6 +587,7 @@ public:
             return;
         }
         delta = 1.f / fps;
+        if (const V2* point = cursor.Find(index)) game.pointer = *point;
         if (!keys.IsEmpty()) dispatchKeys(game, inputStart);
         else if (!inputs.IsEmpty()) controls = inputs[index];
         else if (tour.line.empty()) {

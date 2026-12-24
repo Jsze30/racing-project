@@ -25,16 +25,23 @@ bool hasContact(const Vehicle& player) {
                        [](const Wheel& wheel) { return wheel.contact; });
 }
 
-// A junction start adds the origin node. The final N-1 nodes join the N
-// roads because each district destination lies inside its last road.
-std::span<const int> routeJoins(const Route& route) {
-    return std::span(route.nodes).last(route.roads.size() - 1);
+// routeTo can include a junction at either endpoint. Only the N-1
+// interior nodes join consecutive roads and generate turn instructions.
+std::span<const int> routeJoins(const City& city, const Route& route) {
+    auto nodes = std::span(route.nodes);
+    const auto count = route.roads.size() - 1;
+    if (nodes.size() > count && len2(city.nodes[nodes.back()].p - route.line.back()) < .0001f)
+        nodes = nodes.first(nodes.size() - 1);
+    return nodes.last(count);
 }
 
 std::string_view streetName(const City& city, const Route& route, std::size_t leg) {
-    // Ramp names are internal IDs. Name the road they serve.
-    if (city.roads[route.roads[leg]].kind == Street::Ramp && leg + 1 < route.roads.size()) ++leg;
-    return city.roads[route.roads[leg]].name;
+    // Ramp names are internal IDs. A waypoint can end on the ramp itself.
+    while (leg < route.roads.size()) {
+        const Road& road = city.roads[route.roads[leg++]];
+        if (road.kind != Street::Ramp) return road.name;
+    }
+    return {};
 }
 
 float maneuver(const Road& in, const Road& out, V2 approach, V2 departure) {
@@ -50,7 +57,7 @@ float maneuver(const Road& in, const Road& out, V2 approach, V2 departure) {
 std::size_t currentLeg(const City& city, const Navigation& nav, float goalStation,
                        std::ptrdiff_t& start) {
     const Route& route = nav.route;
-    const auto joins = routeJoins(route);
+    const auto joins = routeJoins(city, route);
     start = std::ssize(route.line) - 1;
     for (std::size_t i = joins.size(); ; --i) {
         const Road& road = city.roads[route.roads[i]];
@@ -70,10 +77,10 @@ std::size_t currentLeg(const City& city, const Navigation& nav, float goalStatio
 void upcoming(Navigation& nav, const City& city, std::size_t leg, float distance,
               float goalStation, bool turnBack) {
     const Route& route = nav.route;
-    const auto joins = routeJoins(route);
+    const auto joins = routeJoins(city, route);
     nav.turnAngle = turnBack ? Pi : 0.f;
     nav.turnDistance = 0;
-    std::string_view street = city.roads[turnBack ? route.roads[leg] : route.roads.back()].name;
+    std::string_view street = streetName(city, route, turnBack ? leg : route.roads.size() - 1);
 
     for (std::size_t i = leg; i < joins.size(); ++i) {
         const Road& in = city.roads[route.roads[i]];
@@ -98,7 +105,7 @@ void upcoming(Navigation& nav, const City& city, std::size_t leg, float distance
 
 void directions(Navigation& nav, const City& city, const Hit& here, V2 heading,
                 std::size_t leg, std::ptrdiff_t start, float goalStation) {
-    const auto joins = routeJoins(nav.route);
+    const auto joins = routeJoins(city, nav.route);
     const Road& current = city.roads[here.road];
     const bool forward = leg < joins.size() ? current.b == joins[leg] :
                          leg > 0 ? current.a == joins.back() : here.s < goalStation;
@@ -114,7 +121,7 @@ void directions(Navigation& nav, const City& city, const Hit& here, V2 heading,
 // On overlapping ground branches keep the route until the driver leaves
 // its pavement. A parallel turnout may also reach the same final stop.
 Hit branchMatch(const City& city, const Navigation& nav, std::size_t leg, const Hit& here,
-                V3 position, V2 travel, float goalStation) {
+                V3 position, V2 travel, float goalStation, V3 target) {
     const Road& actual = city.roads[here.road];
     if (actual.deck != Deck::Ground) return here;
     const auto& roads = nav.route.roads;
@@ -136,7 +143,7 @@ Hit branchMatch(const City& city, const Navigation& nav, std::size_t leg, const 
     if (len(position.xy() - center.xy()) > planned.halfWidth) {
         const float end = planned.a == node ? goalStation : planned.length() - goalStation;
         if (!turnout || actual.a != node || dot(travel, here.tangent.xy()) <= 0 ||
-            !atStop(actual.at(end), destinations()[nav.destination].p)) return here;
+            !atStop(actual.at(end), target)) return here;
     }
     const Hit projected = city.sample(center, id);
     return projected.road == id ? projected : here;
@@ -146,7 +153,7 @@ Hit branchMatch(const City& city, const Navigation& nav, std::size_t leg, const 
 // onto the planned arm without advancing the cursor or clearing the turn cue.
 bool trackFork(Navigation& nav, const City& city, std::size_t leg, const Hit& here,
                V3 position, float goalStation) {
-    const int node = routeJoins(nav.route)[leg];
+    const int node = routeJoins(city, nav.route)[leg];
     const Road& planned = city.roads[nav.route.roads[leg + 1]];
     const Road& actual = city.roads[here.road];
     if (actual.a != node && (actual.b != node || actual.oneWay)) return false;
@@ -165,20 +172,32 @@ bool trackFork(Navigation& nav, const City& city, std::size_t leg, const Hit& he
 
 } // namespace
 
+const Destination* Navigation::goal() const {
+    if (destination == Custom) return &pin;
+    const auto index = static_cast<std::size_t>(destination);
+    return index < destinations().size() ? &destinations()[index] : nullptr;
+}
+
 void Navigation::choose(int index, const City& city, const Vehicle& player) {
+    const Destination waypoint = pin;
     *this = {};
-    if (index < 0 || index >= static_cast<int>(destinations().size())) return;
+    if (index == Custom) pin = waypoint;
     destination = index;
+    if (!goal()) {
+        destination = -1;
+        return;
+    }
     update(city, player, 0.f);
 }
 
 void Navigation::update(const City& city, const Vehicle& player, float dt) {
-    if (destination < 0 || !hasContact(player)) return;
+    const Destination* stop = goal();
+    if (!stop || !hasContact(player)) return;
     const Hit support = city.sample(player.p, player.road);
     if (!support.valid() || support.distance > support.halfWidth + .5f ||
         std::abs(player.p.z - support.groundZ) > 1.f) return;
 
-    const V3 target = destinations()[destination].p;
+    const V3 target = stop->p;
     if (atStop({player.p.xy(), support.groundZ}, target)) {
         *this = {};
         return;
@@ -195,7 +214,7 @@ void Navigation::update(const City& city, const Vehicle& player, float dt) {
         const float station = city.sample(route.line.back(), route.roads.back()).s;
         std::size_t leg = currentLeg(city, *this, station, start);
         if (here.road != route.roads[leg])
-            here = branchMatch(city, *this, leg, here, player.p, travel, station);
+            here = branchMatch(city, *this, leg, here, player.p, travel, station, target);
         if (here.road != route.roads[leg] && leg + 1 < route.roads.size()) {
             if (here.road == route.roads[leg + 1]) {
                 start += std::ssize(city.roads[route.roads[leg]].path) - 1;

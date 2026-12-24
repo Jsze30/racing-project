@@ -16,6 +16,7 @@ The original stereo takes and continuation data are private production files.
   A hard suspension compression makes a distinct thump.
   The impact sample plays on a collision.
 - The wind rises on open spans and is louder for riders.
+  Tire and wind pitch keep rising through the Vesper's top speed, even when the driver holds the same gear.
   Passing vehicles share one recording of a motor and tires on wet pavement.
   Its position, pitch and volume follow each car.
 - [Rain.wav](../../Content/DriveAudio/Rain.wav) was generated with the OpenAI Sound plugin (`audiogen`), looped with a 0.8-second crossfade and converted to 48 kHz mono.

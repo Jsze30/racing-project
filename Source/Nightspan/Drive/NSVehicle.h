@@ -5,8 +5,8 @@ namespace night {
 constexpr float MetersPerFoot=.3048f;
 constexpr float MetersPerMile=5280*MetersPerFoot;
 
-enum class Model : std::uint8_t { Kestrel, Alba, Vesper, Halcyon, Kite, Wraith };
-constexpr int ModelCount=6;
+enum class Model : std::uint8_t { Kestrel, Alba, Vesper, Halcyon, Kite, Wraith, P1, MissionS, SVJ };
+constexpr int ModelCount=int(Model::SVJ)+1;
 struct Spec {
     Model model=Model::Kestrel;
     std::string_view name{},description{};
@@ -25,10 +25,22 @@ struct Controls {
     float steer=0,throttle=0,brake=0;
     bool handbrake=false,analog=false,lookBack=false,reset=false;
     float lookX=0,lookY=0; // Signed normalized camera demand.
+    bool directional=false; // Keyboard pedals select direction after stopping.
 };
 struct Wheel {
     float spin=0,omega=0,travel=0,load=0,slip=0,slide=0,steer=0;
     bool contact=true;
+};
+struct Damage {
+    // Local meters, +X forward and +Y to the right. A zero depth slot is unused.
+    struct Dent {
+        V2 center{},inward{};
+        float depth=0,radius=0,scrape=0;
+    };
+    std::array<Dent,12> dents{};
+    std::array<float,4> wheel{}; // Alignment damage, normalized per corner.
+    float powerLoss=0;
+    std::uint32_t revision=0;
 };
 struct Vehicle {
     static constexpr float ShiftHold=.35f; // Seconds locked in the new ratio after torque returns.
@@ -41,6 +53,9 @@ struct Vehicle {
     int gear=1,road=-1; // -1 denotes reverse.
     bool parking=true,braking=false;
     std::array<Wheel,4> wheels{}; // Front left, front right, rear left, rear right. Bikes use 0 and 2.
+    Damage damage{};
+    // World XY arm from axle midpoint, unit normal into the player, m/s and contact width in meters.
+    void strike(V2 arm,V2 inward,float closing,float deltaV,float slide,float span);
     bool shifting()const{return shiftTime>ShiftHold;}
     float speed()const{return dot(velocity.xy(),dir(yaw));}
     float kmh()const{return len(velocity.xy())*3.6f;}
@@ -63,13 +78,20 @@ struct TrafficCar {
     V3 start{},end{},c1{},c2{};
     float progress=0,arcLength=0;
     int node=-1;
+    float yawRate=0;
+    float halfLength()const;
+    float halfWidth()const;
+    float height()const;
+    float mass()const;
 };
 struct Traffic {
+    static constexpr int Capacity=32;
+    void resolveContacts(const City& city,Vehicle& player,V3 previous,const V3* previousCars,float dt);
     std::vector<TrafficCar> cars;
     std::uint32_t seed=21977;
     int nextId=1;
     float decisionClock=0;
-    void tick(const City& city,Vehicle& player,double time,float dt,int limit);
+    void tick(const City& city,Vehicle& player,double time,float dt,int limit,V3 previousPlayer);
     void clearAt(V3 p,float radius);
 };
 } // namespace night

@@ -28,6 +28,30 @@ void Canvas::glass(V2 topLeft, V2 extent, float radius, float alpha) {
     items.push_back({Glyph::Glass, topLeft, extent, {}, Ink, sat(alpha), radius, {}});
 }
 
+bool Canvas::overMap(V2 pixel) const {
+    const V2 p = pixel-mapOrigin;
+    return mapScale > 0 && p.x >= 0 && p.y >= 0 && p.x < mapSize.x && p.y < mapSize.y;
+}
+
+const Canvas::Button* Canvas::buttonAt(V2 pixel) const {
+    for (auto b=buttons.rbegin(); b!=buttons.rend(); ++b)
+        if (b->contains(pixel)) return &*b;
+    return nullptr;
+}
+
+void Canvas::button(V2 p,V2 size,Action command,int index,bool selected) {
+    const Button area{p,size,command,index};
+    buttons.push_back(area);
+    const bool hover = area.contains(pointer);
+    // The parent panel already blurs the scene. Nested buttons add a tinted
+    // glass face and a narrow catching edge without spending a second pass.
+    const float radius = std::min(11.f,size.y*.28f);
+    const RGB edge = selected ? Cyan : Paper;
+    rect(p,size,edge,selected ? .66f : hover ? .46f : .15f,radius);
+    rect(p+V2{1,1},size-V2{2,2},selected ? 0x123b48 : 0x0b1823,
+         hover ? .60f : selected ? .84f : .76f,radius-1);
+}
+
 void Canvas::tri(V2 a, V2 b, V2 c, RGB color, float alpha) {
     if (alpha <= 0) return;
     items.push_back({Glyph::Triangle, a, b, c, color, sat(alpha), 1, {}});
@@ -82,14 +106,6 @@ void paragraph(Canvas& c, V2 at, std::string_view text, float width, float size)
     }
 }
 
-void outline(Canvas& c, V2 p, V2 size, RGB color, float weight = 1) {
-    c.rect(p, {size.x, weight}, color);
-    c.rect(p + V2{0, size.y-weight}, {size.x, weight}, color);
-    c.rect(p, {weight, size.y}, color);
-    c.rect(p + V2{size.x-weight, 0}, {weight, size.y}, color);
-}
-
-// A map's east vector encodes both its rotation and its scale in screen units.
 struct Chart {
     V2 origin, size, center, east;
 
@@ -176,21 +192,19 @@ struct Chart {
 };
 
 void harbor(Canvas& c, const Chart& map) {
-    // Cache the world's wet intervals as strips. Both charts can rotate and
-    // clip them, without maintaining a second set of coastline coordinates.
+    // Shore vertices lie on 10 m rows. Sample inside each band and extend
+    // both banks to its edges, so even the narrow tip of the island survives.
     static const auto water = [] {
         std::vector<std::array<V2,4>> strips;
-        std::vector<std::pair<V2,V2>> seawalls;
-        std::vector<float> previous, row, ends;
-        constexpr float step = 10;
-        float start = -2700;
-        for (float y=-2700; y<=2700; y+=step) {
+        std::vector<std::pair<V2,V2>> walls;
+        std::vector<float> top, bottom, previous, ends;
+        auto banks = [](float y, std::vector<float>& row) {
             row.clear();
             bool wet = false;
             for (float x=-3200; x<=3200; x+=32) {
                 if (waterAt({x,y}) == wet) continue;
                 float lo = x-32, hi = x;
-                while (hi-lo > 1) {
+                for (int i=0; i<16; ++i) {
                     const float mid = (lo+hi)*.5f;
                     if (waterAt({mid,y}) == wet) lo = mid;
                     else hi = mid;
@@ -198,103 +212,377 @@ void harbor(Canvas& c, const Chart& map) {
                 row.push_back((lo+hi)*.5f);
                 wet = !wet;
             }
-            if (previous == row && y < 2700) continue;
-            // At a step in the quay, only the differences between wet
-            // intervals are exposed. Pair the combined, sorted endpoints.
-            auto continuous = [y](float a, float b) {
-                const float x = (a+b)*.5f;
-                return std::abs(a-b)<32 || waterAt({x,y-1}) != waterAt({x,y-step+1});
-            };
-            const bool join = std::equal(previous.begin(),previous.end(),row.begin(),row.end(),continuous);
-            if (!join) {
-                ends.resize(previous.size()+row.size());
-                std::merge(previous.begin(),previous.end(),row.begin(),row.end(),ends.begin());
-                for (std::size_t i=1; i<ends.size(); i+=2)
-                    if (ends[i]-ends[i-1] > 1) seawalls.emplace_back(V2{ends[i-1],y},V2{ends[i],y});
+        };
+        constexpr float step = 10;
+        for (float y=-2700; y<2700; y+=step) {
+            banks(y+step*.25f,top);
+            banks(y+step*.75f,bottom);
+            if (top.size() != bottom.size()) bottom = top;
+            for (std::size_t i=0; i<top.size(); ++i) {
+                const float dx = (bottom[i]-top[i])*.5f;
+                top[i] -= dx;
+                bottom[i] += dx;
+                for (float x : previous)
+                    if (std::abs(top[i]-x)<.01f) top[i] = x;
+                if (i && std::abs(top[i]-top[i-1])<.01f) top[i] = top[i-1];
             }
-            for (std::size_t i=1; i<previous.size(); i+=2) {
-                const float l = previous[i-1], r = previous[i];
-                if (start < y-step)
-                    strips.push_back({V2{l,start}, V2{r,start}, V2{r,y-step}, V2{l,y-step}});
-                strips.push_back({V2{l,y-step}, V2{r,y-step},
-                                  V2{join ? row[i] : r,y}, V2{join ? row[i-1] : l,y}});
+            // The symmetric difference is the horizontal part of the quay.
+            ends.resize(previous.size()+top.size());
+            std::merge(previous.begin(),previous.end(),top.begin(),top.end(),ends.begin());
+            for (std::size_t i=1; i<ends.size(); i+=2)
+                if (ends[i]-ends[i-1]>.01f) walls.emplace_back(V2{ends[i-1],y},V2{ends[i],y});
+            for (std::size_t i=1; i<top.size(); i+=2) {
+                const V2 a{top[i-1],y}, b{top[i],y}, d{bottom[i],y+step}, e{bottom[i-1],y+step};
+                // Keep one quad per straight run, even alongside the island.
+                auto matches = [&](const auto& strip) {
+                    if (len2(strip[3]-a)>0 || len2(strip[2]-b)>0) return false;
+                    const float t = step/(y-strip[0].y);
+                    return len2(e-a-(a-strip[0])*t)<.0001f && len2(d-b-(b-strip[1])*t)<.0001f;
+                };
+                auto it = std::find_if(strips.rbegin(),strips.rend(),matches);
+                if (it == strips.rend()) strips.push_back({a,b,d,e});
+                else { (*it)[2] = d; (*it)[3] = e; }
             }
-            previous.swap(row);
-            start = y;
+            previous.swap(bottom);
         }
-        return std::pair{std::move(strips),std::move(seawalls)};
+        for (const auto& strip : strips) {
+            walls.emplace_back(strip[0],strip[3]);
+            walls.emplace_back(strip[1],strip[2]);
+        }
+        if (!previous.empty()) {
+            walls.emplace_back(V2{-3200,2700},V2{previous.front(),2700});
+            walls.emplace_back(V2{previous.back(),2700},V2{3200,2700});
+        }
+        return std::pair{std::move(strips),std::move(walls)};
     }();
-    const float radius = .5f*len(map.size)/len(map.east);
-    for (const auto& strip : water.first) {
-        if (strip[2].y < map.center.y-radius || strip[0].y > map.center.y+radius ||
-            std::min(strip[0].x,strip[3].x) > map.center.x+radius ||
-            std::max(strip[1].x,strip[2].x) < map.center.x-radius) continue;
-        const V2 a = map.project(strip[0]), b = map.project(strip[1]);
-        const V2 d = map.project(strip[2]), e = map.project(strip[3]);
-        map.fill(c,{a,b,d,e},0x063544);
-        map.segment(c,a,e,1,0x367485);
-        map.segment(c,b,d,1,0x367485);
+    const float scale = len(map.east);
+    const float radius = .5f*len(map.size)/scale;
+    auto visible = [&](V2 a,V2 b) {
+        const float reach = radius+8;
+        return std::min(a.x,b.x)<=map.center.x+reach && std::max(a.x,b.x)>=map.center.x-reach &&
+               std::min(a.y,b.y)<=map.center.y+reach && std::max(a.y,b.y)>=map.center.y-reach;
+    };
+    constexpr RGB basin = 0x0b3a49;
+    for (const auto& s : water.first) {
+        if (!visible({std::min(s[0].x,s[3].x),s[0].y},{std::max(s[1].x,s[2].x),s[2].y})) continue;
+        map.fill(c,{map.project(s[0]),map.project(s[1]),map.project(s[2]),map.project(s[3])},basin);
     }
-    for (const auto& [a,b] : water.second)
-        map.segment(c,map.project(a),map.project(b),1,0x367485);
+    // The outer harbor continues past the southern edge of the street grid.
+    if (map.center.y+radius>2700) {
+        const V2 a{map.center.x-radius,2700}, b{map.center.x+radius,2700};
+        const V2 depth{0,map.center.y+radius-2700};
+        map.fill(c,{map.project(a),map.project(b),map.project(b+depth),map.project(a+depth)},basin);
+    }
+    for (const auto& [from,to] : water.second) {
+        if (!visible(from,to)) continue;
+        const V2 a = map.project(from), b = map.project(to);
+        if (scale>.22f) {
+            const V2 normal = right(unit(b-a));
+            const V2 edge = normal*std::min(9.f,scale*4);
+            map.fill(c,{a-edge,b-edge,b+edge,a+edge},0x205060);
+        }
+        const float weight = clamp(.9f+scale*.5f,1,3);
+        if (map.contains(a,weight+1) && map.contains(b,weight+1)) c.line(a,b,weight,0x5795a2);
+        else {
+            const V2 edge = right(unit(b-a))*(weight*.5f);
+            map.fill(c,{a-edge,b-edge,b+edge,a+edge},0x5795a2);
+        }
+    }
+}
+
+// Lot and span ownership is by center. Include neighboring cells for
+// geometry that crosses the viewport, including the rotated driving map.
+void chartCells(const Chart& map, const City& city, auto visit) {
+    const float x = std::abs(map.east.x), y = std::abs(map.east.y);
+    const V2 extent{map.size.x*x+map.size.y*y,map.size.x*y+map.size.y*x};
+    const V2 reach = extent*(.5f/len2(map.east))+V2{CellSize,CellSize};
+    for (int row=cellCoord(map.center.y-reach.y); row<=cellCoord(map.center.y+reach.y); ++row) {
+        for (int col=cellCoord(map.center.x-reach.x); col<=cellCoord(map.center.x+reach.x); ++col) {
+            const auto cell = city.cells.find(cellKey(col,row));
+            if (cell!=city.cells.end()) visit(cell->second);
+        }
+    }
 }
 
 void blocks(Canvas& c, const Chart& map, const City& city, bool local = true) {
     const float scale = len(map.east);
-    const float reach = .5f*len(map.size)/scale + CellSize;
-    for (int y=cellCoord(map.center.y-reach); y<=cellCoord(map.center.y+reach); ++y) {
-        for (int x=cellCoord(map.center.x-reach); x<=cellCoord(map.center.x+reach); ++x) {
-            const auto cell = city.cells.find(cellKey(x,y));
-            if (cell == city.cells.end()) continue;
-            for (int i : cell->second.lots) {
-                const Lot& lot = city.lots[i];
-                const V2 p = map.project(lot.base.xy());
-                const float radius = .5f*len(lot.size)*scale;
-                if (!map.contains(p,-radius)) continue;
-                const V2 axis = rotate(map.east,lot.yaw);
-                const V2 a = axis*(.5f*lot.size.x), b = right(axis)*(.5f*lot.size.y);
-                const RGB color = lot.landmark != Landmark::None ? 0x518b91 :
-                                  lot.height > 65 ? 0x304857 : 0x223440;
-                if (!map.contains(p,radius)) map.fill(c,{p-a-b,p+a-b,p+a+b,p-a+b},color);
-                else if (!local && std::min(std::abs(a.x),std::abs(a.y)) < .01f) {
-                    // One pixel-snapped command per aligned parcel on the north-up atlas.
-                    const V2 half{std::abs(a.x)+std::abs(b.x),std::abs(a.y)+std::abs(b.y)};
-                    c.rect(p-half,half*2,color);
-                } else quad(c,p-a-b,p+a-b,p+a+b,p-a+b,color);
+    auto building = [&](const Lot& lot) {
+        const V2 p = map.project(lot.base.xy());
+        const V2 size = lot.size*scale;
+        const bool landmark = lot.landmark != Landmark::None;
+        const float shortSide = std::min(size.x,size.y);
+        if (!landmark && shortSide<.85f) return;
+        const float halfDiagonal = .5f*len(size);
+        if (!map.contains(p,-halfDiagonal-(local ? 0 : 16))) return;
+        const V2 axis = rotate(map.east/scale,lot.yaw);
+        const V2 a = axis*(size.x*.5f), b = right(axis)*(size.y*.5f);
+        if (local) {
+            const RGB color = landmark ? 0x518b91 : lot.height>65 ? 0x304857 : 0x223440;
+            if (map.contains(p,halfDiagonal)) quad(c,p-a-b,p+a-b,p+a+b,p-a+b,color);
+            else map.fill(c,{p-a-b,p+a-b,p+a+b,p-a+b},color);
+            return;
+        }
+
+        // Preserve the surveyed envelope and orientation, including the
+        // freestanding towers away from the street frontage.
+        const bool aligned = std::min(std::abs(axis.x),std::abs(axis.y))<.00001f;
+        auto face = [&](V2 center, V2 u, V2 v, RGB color) {
+            const V2 extent{std::abs(u.x)+std::abs(v.x),std::abs(u.y)+std::abs(v.y)};
+            const V2 lo = center-extent, hi = center+extent;
+            if (map.contains(lo,0) && map.contains(hi,0)) {
+                if (aligned) c.rect(lo,extent*2,color);
+                else quad(c,center-u-v,center+u-v,center+u+v,center-u+v,color);
+            } else if (hi.x>map.origin.x && hi.y>map.origin.y &&
+                       lo.x<map.origin.x+map.size.x && lo.y<map.origin.y+map.size.y) {
+                map.fill(c,{center-u-v,center+u-v,center+u+v,center-u+v},color);
+            }
+        };
+        const float height = smooth(6,150,lot.height);
+        const RGB fill = landmark ? 0x539897 : mixColor(0x344e65,0x577590,height);
+        if (shortSide<3.5f) {
+            face(p,a,b,fill);
+            return;
+        }
+
+        // Keep the base on the lot. Limit the rise by both screen size
+        // and frontage so a high-rise never covers the next street.
+        const float depth = std::min({11.f,shortSide*.23f,scale*(1.8f+.095f*lot.height)});
+        const V2 lift = V2{-.52f,-1}*depth;
+        const V2 roof = p+lift;
+        if (shortSide<9) {
+            if (depth>.65f) face(p,a,b,0x1d344a);
+            face(roof,a,b,fill);
+            return;
+        }
+        const V2 x = dot(a,lift)<0 ? a : -a, y = dot(b,lift)<0 ? b : -b;
+        auto wall = [&](V2 u,V2 v) {
+            const RGB shade = u.x>u.y ? 0x284259 : 0x1a3045;
+            map.fill(c,{p+u-v,p+u+v,roof+u+v,roof+u-v},shade);
+        };
+        wall(x,y);
+        wall(y,x);
+        const float rim = clamp(scale*.38f,.9f,2);
+        const RGB lip = landmark ? 0x97d3c8 : mixColor(fill,Silver,.24f);
+        face(roof,a,b,lip);
+        face(roof,a-axis*rim,b-right(axis)*rim,fill);
+        if (shortSide>24 && lot.height>55) {
+            // A setback gives tall sites a second, narrower roofline.
+            const V2 u = a*.71f, v = b*.66f;
+            const V2 crown = roof+lift*.28f;
+            face(roof,u,v,0x243e52);
+            face(crown,u,v,lip);
+            face(crown,u-axis*rim,v-right(axis)*rim,mixColor(fill,Silver,.1f));
+        }
+    };
+    chartCells(map,city,[&](const Cell& cell) {
+        for (int i : cell.lots) building(city.lots[i]);
+        if (!local) for (const Lot& tower : cell.towers) building(tower);
+    });
+}
+
+// Use the same span ownership, paint intervals and junction setbacks as
+// the pavement. Only visit cells close enough to contribute visible paint.
+void streetPaint(Canvas& c, const Chart& map, const City& city, bool elevated) {
+    const float scale = len(map.east);
+    if (scale<1.8f) return;
+    const float weight = std::max(1.f,2*Road::stripeHalfWidth*scale);
+    auto stroke = [&](V2 a,V2 b,float width,RGB color) {
+        if (map.contains(a,width+1) && map.contains(b,width+1)) c.line(a,b,width,color);
+        else {
+            const V2 edge = right(unit(b-a))*(width*.5f);
+            map.fill(c,{a-edge,b-edge,b+edge,a+edge},color);
+        }
+    };
+    chartCells(map,city,[&](const Cell& cell) {
+        for (Span span : cell.spans) {
+            const Road& r = city.roads[span.road];
+            if (r.deck==Deck::Tunnel || (r.kind==Street::Express)!=elevated || r.kind==Street::Ramp) continue;
+            const int i = span.segment;
+            const V2 a = r.path[i].xy(), b = r.path[i+1].xy();
+            if (!map.contains(map.project((a+b)*.5f),-(r.halfWidth+5)*scale)) continue;
+            const float lo = r.arc[i]<16 ? std::max(r.arc[i],junctionSetback(city,r,r.a)) : r.arc[i];
+            const float hi = r.length()-r.arc[i+1]<16 ?
+                std::min(r.arc[i+1],r.length()-junctionSetback(city,r,r.b)) : r.arc[i+1];
+            if (hi<=lo) continue;
+            // Interpolate on the same two pavement rows for every stripe.
+            // Sampling only their horizontal normals avoids deck banking.
+            const V2 u = right(unit(r.tangent(r.arc[i]).xy()));
+            const V2 v = right(unit(r.tangent(r.arc[i+1]).xy()));
+            auto point = [&](float s,float offset) {
+                const float t = (s-r.arc[i])/(r.arc[i+1]-r.arc[i]);
+                return map.project(lerp(a+u*offset,b+v*offset,t));
+            };
+            city.stripes(r,(lo+hi)*.5f,false,[&](float offset,bool amber,float on,float period) {
+                auto mark = [&](float start,float end) {
+                    if (end<=start) return;
+                    stroke(point(start,offset),point(end,offset),weight,amber ? 0xacc2ca : 0xd1dfe4);
+                };
+                if (!period) mark(lo,hi);
+                else for (float s=std::floor(lo/period)*period; s<hi; s+=period)
+                    mark(std::max(lo,s),std::min(hi,s+on));
+            });
+        }
+        if (elevated || scale<3) return;
+        for (const Curb& curb : cell.curbs) {
+            const V2 a = map.project(curb.a.xy()), b = map.project(curb.b.xy());
+            if (!map.contains((a+b)*.5f,-(len(b-a)*.5f+3*scale))) continue;
+            map.fill(c,{a,b,map.project(curb.backB.xy()),map.project(curb.backA.xy())},0x3a515f);
+            stroke(a,b,clamp(scale*Curb::nose,1,2),0x8096a0);
+        }
+        for (int id : cell.junctions) {
+            const Junction& node = city.nodes[id];
+            if (node.roads.size()<3 || !map.contains(map.project(node.p.xy()),-18*scale)) continue;
+            const float outer = city.mouth(id)-Junction::setbackFromBar;
+            if (outer<=0) continue;
+            for (int arm : node.roads) {
+                const Road& r = city.roads[arm];
+                const V2 axis = r.outwardAxis(id);
+                const int count = int((2*r.halfWidth-.25f)/.87f);
+                for (int i=0; i<count; ++i) {
+                    const V2 edge = node.p.xy()+axis*outer+right(axis)*((i-(count-1)*.5f)*.87f);
+                    stroke(map.project(edge),map.project(edge-axis*Junction::crossingWidth),
+                           .43f*scale,0xb0c7ce);
+                }
             }
         }
-    }
+    });
 }
 
 void streets(Canvas& c, const Chart& map, const City& city, bool local) {
-    const float radius = .5f * len(map.size)/len(map.east);
-    std::vector<const Road*> express, ramps;
-    for (const Road& road : city.roads) {
-        if (road.path.empty()) continue;
-        // By arc length, even the farthest bend must lie within this reach.
-        const float reach = radius + .5f * road.length();
-        if (local && !road.arc.empty() &&
-            len2(road.at(road.length()*.5f).xy()-map.center) > reach*reach) continue;
-        if (road.kind == Street::Express && road.deck != Deck::Tunnel) {
-            express.push_back(&road);
-            continue;
+    const float scale = len(map.east);
+    const float radius = .5f*len(map.size)/scale;
+    auto visible = [&](const Road& road) {
+        // The midpoint's arc distance bounds even a winding mountain pass.
+        const float mid = road.length()*.5f, reach = radius+mid+road.edgeRadius()+1+5/scale;
+        return road.path.size()>1 && len2(road.at(mid).xy()-map.center)<=reach*reach;
+    };
+    if (local) {
+        std::vector<const Road*> express, ramps;
+        for (const Road& road : city.roads) {
+            if (!visible(road)) continue;
+            if (road.kind==Street::Express && road.deck!=Deck::Tunnel) express.push_back(&road);
+            else if (road.kind==Street::Ramp) ramps.push_back(&road);
+            else {
+                const bool avenue = road.kind==Street::Avenue || road.kind==Street::Express;
+                const bool minor = road.kind==Street::Local;
+                const RGB color = road.deck==Deck::Tunnel ? 0x516679 :
+                                  avenue ? 0x9fb4be : minor ? 0x627986 : 0x86a1b2;
+                map.path(c,road.path,avenue ? 4.4f : minor ? 2.3f : 3.1f,color);
+            }
         }
-        if (road.kind == Street::Ramp) {
-            ramps.push_back(&road);
-            continue;
-        }
-        const bool avenue = road.kind == Street::Avenue || road.kind == Street::Express;
-        const bool minor = road.kind == Street::Local;
-        const float weight = local ? (avenue ? 4.4f : minor ? 2.3f : 3.1f) : (minor ? 1.15f : 1.8f);
-        const RGB color = road.deck == Deck::Tunnel ? 0x516679 :
-                          avenue ? 0x9fb4be : minor ? 0x627986 : 0x86a1b2;
-        map.path(c, road.path, weight, color);
+        for (const Road* road : express) map.path(c,road->path,9,Ink);
+        for (const Road* road : ramps) map.path(c,road->path,3.1f,0x86a1b2);
+        for (const Road* road : express) map.path(c,road->path,6,0xb0d6db);
+        for (const Road* road : express) map.path(c,road->path,1.4f,0x467481);
+        return;
     }
-    // Ink beneath the elevated deck separates flyovers from surface junctions.
-    for (const Road* road : express) map.path(c,road->path,local ? 9 : 5,Ink);
-    for (const Road* road : ramps) map.path(c,road->path,local ? 3.1f : 1.8f,0x86a1b2);
-    for (const Road* road : express) map.path(c,road->path,local ? 6 : 2.8f,0xb0d6db);
-    if (local) for (const Road* road : express) map.path(c,road->path,1.4f,0x467481);
+
+    // Simplify each visible centerline once for all passes. Include a gutter
+    // for roads whose outer lanes enter the frame before their centerline.
+    const float pad = 14*scale+6;
+    const V2 gutter{pad,pad};
+    const Chart expanded{map.origin-gutter,map.size+gutter*2,map.center,map.east};
+    // At street level the pass and bypass can be kilometres outside the
+    // viewport while still passing the arc-length bound. Cull by span owner.
+    std::vector<bool> nearby;
+    if (scale>.55f) {
+        nearby.resize(city.roads.size());
+        chartCells(expanded,city,[&](const Cell& cell) {
+            for (Span span : cell.spans) nearby[span.road] = true;
+        });
+    }
+    Canvas lines{};
+    lines.items.reserve(scale<.5f ? 1024 : 128);
+    std::vector<std::size_t> first(city.roads.size()+1);
+    std::vector<std::size_t> surface, ramps, decks, tunnels;
+    for (std::size_t i=0; i<city.roads.size(); ++i) {
+        const Road& r = city.roads[i];
+        first[i] = lines.items.size();
+        if (nearby.empty() ? !visible(r) : !nearby[i]) continue;
+        expanded.path(lines,r.path,1,Ink);
+        if (lines.items.size()==first[i]) continue;
+        if (r.deck==Deck::Tunnel) tunnels.push_back(i);
+        else if (r.kind==Street::Express) decks.push_back(i);
+        else if (r.kind==Street::Ramp) ramps.push_back(i);
+        else surface.push_back(i);
+    }
+    first.back() = lines.items.size();
+    auto width = [&](const Road& r) {
+        const float minimum = r.kind==Street::Express ? 3.8f : r.kind==Street::Avenue ? 2.3f :
+                              r.kind==Street::Local ? 1.25f : 1.85f;
+        return std::max(minimum,2*r.halfWidth*scale);
+    };
+    auto ribbon = [&](std::size_t road, float weight, RGB color) {
+        const float half = weight*.5f;
+        for (std::size_t i=first[road]; i<first[road+1]; ++i) {
+            const Draw& line = lines.items[i];
+            const V2 a = line.a, b = line.b;
+            // Native line caps extend by half a stroke in each direction.
+            const float margin = 1.42f*half+1;
+            if (weight<=7 && map.contains(a,margin) && map.contains(b,margin)) {
+                c.line(a,b,weight,color);
+                continue;
+            }
+            // Wide roads share an edge at every bend. Clip the pavement
+            // itself so oblique spans end flush against the glass.
+            const V2 normal = right(unit(b-a));
+            auto join = [&](const Draw& other) {
+                const V2 n = right(unit(other.b-other.a));
+                return (normal+n)*(half/std::max(1.f,1+dot(normal,n)));
+            };
+            const V2 u = i>first[road] && len2(lines.items[i-1].b-a)<.01f ?
+                         join(lines.items[i-1]) : normal*half;
+            const V2 v = i+1<first[road+1] && len2(lines.items[i+1].a-b)<.01f ?
+                         join(lines.items[i+1]) : normal*half;
+            map.fill(c,{a-u,b-v,b+v,a+u},color);
+        }
+    };
+
+    // Dashes follow the actual portals. Anchor their phase to the road,
+    // so dragging the chart never makes a tunnel crawl across the water.
+    for (auto i : tunnels) {
+        const Road& r = city.roads[i];
+        const float w = width(r);
+        ribbon(i,w+2,0x102733);
+        ribbon(i,w,0x395767);
+        const V2 start = map.project(r.path.front().xy());
+        const V2 axis = unit(map.project(r.path.back().xy())-start);
+        const float step = std::max(12.f,12*scale);
+        for (auto j=first[i]; j<first[i+1]; ++j) {
+            const Draw& line = lines.items[j];
+            const float lo = dot(line.a-start,axis), hi = dot(line.b-start,axis);
+            for (float s=std::floor(lo/step)*step; s<hi; s+=step) {
+                const float a = std::max(s,lo), b = std::min(s+step*.55f,hi);
+                if (b>a) map.segment(c,start+axis*a,start+axis*b,clamp(.38f*w,1.2f,4),0x97b6c5);
+            }
+        }
+    }
+
+    // All casings precede their fills, leaving street junctions open.
+    const float close = smooth(.38f,1.8f,scale);
+    for (auto i : surface) {
+        const Road& r = city.roads[i];
+        const float walk = (r.edgeRadius()-r.halfWidth)*scale;
+        ribbon(i,width(r)+2*std::max(.85f,walk),mixColor(0x101f29,0x3a515f,close));
+    }
+    for (bool avenue : {false,true}) {
+        for (auto i : surface) {
+            const Road& r = city.roads[i];
+            if ((r.kind==Street::Avenue)!=avenue) continue;
+            const RGB color = avenue ? 0xa3bcca : r.kind==Street::Ridge ? 0x88a6b7 : 0x7590a2;
+            ribbon(i,width(r),mixColor(color,avenue ? 0x658292 : 0x506978,close));
+        }
+    }
+    streetPaint(c,map,city,false);
+    for (auto i : ramps) ribbon(i,width(city.roads[i])+2,Ink);
+    for (auto i : decks) ribbon(i,width(city.roads[i])+std::max(3.f,scale*1.6f),Ink);
+    for (auto i : ramps) ribbon(i,width(city.roads[i]),mixColor(0x97bec6,0x658b95,close));
+    for (auto i : decks) {
+        const float w = width(city.roads[i]);
+        ribbon(i,w,mixColor(0xa3d6d5,0x638996,close));
+        if (w>=5) ribbon(i,std::max(1.f,scale*2),0x315863);
+    }
+    streetPaint(c,map,city,true);
 }
 
 void playerMark(Canvas& c, V2 at, V2 forward, float scale = 1) {
@@ -308,16 +596,15 @@ void playerMark(Canvas& c, V2 at, V2 forward, float scale = 1) {
 }
 
 void marker(Canvas& c, V2 p, bool focused) {
-    const float side = focused ? 13 : 8;
-    const V2 size{side,side}, corner = p-size*.5f;
-    c.rect(corner-V2{2,2}, size+V2{4,4}, Ink);
-    if (focused) outline(c, corner, size, Amber, 3);
-    else c.rect(corner, size, Silver);
-}
-
-const Destination* stopFor(int index) {
-    const auto i = static_cast<std::size_t>(index);
-    return i < destinations().size() ? &destinations()[i] : nullptr;
+    // Keep the exact road position visible through the center of the ring.
+    const float r = focused ? 8.f : 5.5f;
+    auto disk = [&](float radius,RGB color,float alpha) {
+        c.rect(p-V2{radius,radius},{radius*2,radius*2},color,alpha,radius);
+    };
+    if (focused) disk(r+6,Amber,.17f);
+    disk(r+2,Ink,.94f);
+    disk(r,focused ? Amber : Paper,1);
+    disk(r-3,Ink,.93f);
 }
 
 void remainingRoute(Canvas& c, const Chart& map, const Navigation& nav) {
@@ -357,7 +644,7 @@ void miniMap(Canvas& c, const Game& game, V2 bottomLeft) {
 
     const V2 car = map.project(v.p.xy());
     const Navigation& nav = game.nav;
-    if (const auto* destination = stopFor(nav.destination)) {
+    if (const auto* destination = nav.goal()) {
         remainingRoute(c, map, nav);
         const V2 stop = map.project(destination->p.xy());
         if (map.contains(stop, 10)) marker(c, stop, true);
@@ -454,7 +741,7 @@ void speedometer(Canvas& c, const Vehicle& v, V2 bottomRight) {
 }
 
 void guidance(Canvas& c, const Navigation& nav, V2 at) {
-    const Destination* destination = stopFor(nav.destination);
+    const Destination* destination = nav.goal();
     if (!destination || nav.route.line.empty()) return;
     const auto district = destination->name;
     const float angle = std::abs(nav.turnAngle);
@@ -539,15 +826,15 @@ void drive(Canvas& c, const Game& game) {
     const bool firstDrive = instruments && inBay && !inbound && fromBay < 5 && game.noticeTime <= 0;
     if (!holding && !firstDrive && (game.noticeTime <= 0 || game.notice.empty())) return;
     std::string_view controls = game.player.gear < 0
-        ? (game.gamepad ? "Stop, hold LT and tap X to drive forward" : "Stop, hold S and tap R to drive forward")
+        ? (game.gamepad ? "Stop, hold LT and tap X to drive forward" : "Hold W to brake and drive forward")
         : (game.gamepad ? "RT  Drive    LT  Brake    Left stick  Steer    D-pad up  Garage    Menu  Help"
-                        : "W  Drive    S  Brake    A / D  Steer    G  Garage    M  Atlas    Esc  Help");
+                        : "W  Drive    S  Brake / reverse    A / D  Steer    G  Garage    M  Map");
     // Keep the launch hint between the map and speedometer, clear of the car.
     const float afterMap = inset.x + MiniMapSize.x + 12;
     const float available = c.width - inset.x - GaugeSize.x - 12 - afterMap;
     if (firstDrive && textWidth(controls,17)+32 > available) {
         if (game.player.gear < 0)
-            controls = game.gamepad ? "LT + X  Drive forward" : "S + R  Drive forward";
+            controls = game.gamepad ? "LT + X  Drive forward" : "W  Drive forward";
         else if (available >= 440)
             controls = game.gamepad ? "RT  Drive    LT  Brake    Menu  Help" : "W  Drive    S  Brake    A / D  Steer    Esc  Help";
         else
@@ -569,88 +856,112 @@ void drive(Canvas& c, const Game& game) {
 }
 
 void menuRow(Canvas& c, V2 p, V2 size, std::string_view label, bool focus,
-             std::string_view value = {}, bool active = false) {
-    if (focus) {
-        c.rect(p, size, 0xb2f1f9, .54f, 10);
-        c.rect(p+V2{1,1}, size-V2{2,2}, 0x0f2c35, .81f, 9);
-    }
-    const float height = size.y < 40 ? 17 : 20;
+             std::string_view value = {}, bool active = false, int index = -1) {
+    c.button(p, size, Action::Select, index, focus);
+    const float desired = size.y < 40 ? 18 : 20;
+    const float room = size.x-26-(value.empty() ? 0 : textWidth(value,desired-2)+13);
+    const float height = std::min(desired, room/std::max(1.f,textWidth(label,1)));
     const float y = p.y + (size.y-height)*.5f-1;
     c.text({p.x+13,y}, label, height, active ? SeaGlass : Paper);
     c.text({p.x+size.x-13,y+1}, value, height-2, focus ? Cyan : Silver, Align::Right);
 }
 
+void menuAction(Canvas& c, V2 p, V2 size, Action command, std::string_view label,
+                std::string_view key) {
+    c.button(p, size, command);
+    const float y = p.y + size.y*.5f;
+    c.text({p.x+12,y-9}, label, 17, command == Action::Confirm ? Cyan : Paper);
+    c.text({p.x+size.x-12,y-8}, key, 15, Silver, Align::Right);
+}
+
 void menuFooter(Canvas& c, const Game& game, V2 at, float width, std::string_view action) {
-    c.rect(at, {width,1}, Paper, .23f);
-    c.text(at+V2{0,14}, (game.gamepad ? "A  " : "Return  ") + std::string(action), 15, Paper);
-    c.text(at+V2{width*.57f,14}, game.gamepad ? "D-pad" : "Up / Down", 15, Silver, Align::Center);
-    c.text(at+V2{width,14}, game.gamepad ? "B  Back" : "Esc  Back", 15, Silver, Align::Right);
+    const float split = width*.56f;
+    menuAction(c, at, {split,38}, Action::Confirm, action, game.gamepad ? "A" : "Space");
+    menuAction(c, at+V2{split+8,0}, {width-split-8,38}, Action::Back, "Back", game.gamepad ? "B" : "Esc");
 }
 
 void garage(Canvas& c, const Game& game) {
     const int selected = std::clamp(game.selection, 0, ModelCount-1);
-    // Keep the center of the preview clear, including on a tall display.
-    const V2 origin{c.width*.05f, c.height >= c.width ? c.height*.05f : (c.height-548)*.5f};
-    c.glass(origin, {298,548}, 22);
-    const V2 p = origin + V2{22,21};
-    c.text(p, "Garage", 33, Paper);
+    constexpr float width = 282, step = 41;
+    constexpr float details = 56 + ModelCount*step;
+    constexpr V2 size{width+36,details+218};
+    // Leave the center of the orbit clear even on a square or portrait display.
+    const V2 origin{std::min(c.width*.05f,c.width*.5f-size.x-20),
+                    c.height > c.width ? c.height*.05f : (c.height-size.y)*.5f};
+    c.glass(origin, size, 22, .64f);
+    const V2 p = origin + V2{18,18};
+    c.text(p, "Garage", 32, Paper);
+    c.text(p+V2{width,10}, game.gamepad ? "D-pad up/down" : "W / S   Browse", 16, Silver, Align::Right);
     for (int i = 0; i < ModelCount; ++i) {
         const auto model = static_cast<Model>(i);
-        menuRow(c, p+V2{0,59.f+float(i)*45}, {254,43}, spec(model).name, i == selected,
-                game.gamepad ? "" : std::to_string(i+1), model == game.player.model);
+        menuRow(c, p+V2{0,48.f+i*step}, {width,36}, spec(model).name, i == selected,
+                game.gamepad ? "" : std::to_string(i+1), model == game.player.model, i);
     }
-    const Spec& car = spec(static_cast<Model>(selected));
-    paragraph(c, p+V2{0,345}, car.description, 254, 16);
-    constexpr float KilogramsPerPound = .45359237f;
-    c.text(p+V2{0,398}, whole(car.mass / KilogramsPerPound)+" lb", 17, Paper);
-    c.text(p+V2{254,398}, whole(car.redline)+" rpm", 17, Silver, Align::Right);
 
-    c.text(p+V2{0,433}, "Paint", 17, Paper);
-    c.text(p+V2{254,434}, game.gamepad ? "D-pad left/right" : "Left / Right", 15, Silver, Align::Right);
+    const Spec& car = spec(static_cast<Model>(selected));
+    const V2 info = p+V2{0,details};
+    paragraph(c, info, car.description, width, 16);
+    constexpr float KilogramsPerPound = .45359237f;
+    c.text(info+V2{0,64}, whole(car.mass / KilogramsPerPound)+" lb", 17, Paper);
+    c.text(info+V2{width,64}, whole(car.redline)+" rpm", 17, Silver, Align::Right);
+
+    const V2 paint = info+V2{0,96};
+    c.text(paint+V2{0,9}, "Paint", 17, Paper);
+    c.button(paint+V2{48,0}, {46,36}, Action::Left);
+    c.text(paint+V2{71,9}, game.gamepad ? "Left" : "A", 16, Paper, Align::Center);
+    c.button(paint+V2{width-46,0}, {46,36}, Action::Right);
+    c.text(paint+V2{width-23,9}, game.gamepad ? "Right" : "D", 16, Paper, Align::Center);
     for (int i = 0; i < FinishCount; ++i) {
-        const V2 at = p+V2{40.f+18*i,431};
-        if (i == game.previewFinish) c.rect(at, {18,22}, Amber, 1, 5);
-        c.rect(at+V2{1.5f,1.5f}, {15,19}, Ink, .8f, 4);
-        c.rect(at+V2{3,3}, {12,16}, paintColor(car.model,i), 1, 3);
+        const V2 at = paint+V2{102.f+18*i,6};
+        c.buttons.push_back({at-V2{0,6},{18,36},Action::Paint,i});
+        if (i == game.previewFinish || c.buttons.back().contains(c.pointer))
+            c.rect(at, {18,24}, i == game.previewFinish ? Cyan : Paper, 1, 5);
+        c.rect(at+V2{1.5f,1.5f}, {15,21}, Ink, .8f, 4);
+        c.rect(at+V2{3,3}, {12,18}, paintColor(car.model,i), 1, 3);
     }
-    menuFooter(c, game, p+V2{0,470}, 254, "Drive");
+    menuFooter(c, game, info+V2{0,144}, width, "Drive");
 }
 
 void pauseMenu(Canvas& c, const Game& game) {
-    const V2 p{(c.width-622)*.5f,(c.height-454)*.5f};
-    c.glass(p-V2{24,22}, {670,498}, 22);
-    c.rect(p+V2{311,0}, {1,454}, Paper, .18f);
+    constexpr V2 size{676,510};
+    const V2 origin = (V2{c.width,c.height}-size)*.5f;
+    const V2 p = origin+V2{22,22};
+    c.glass(origin, size, 22, .64f);
+    c.rect(p+V2{310,0}, {1,466}, Paper, .18f);
     c.text(p, "Paused", 34, Paper);
-    constexpr std::string_view options[]{"Resume", "Garage", "City atlas", "Graphics", "Instruments", "Time & weather", "Quit"};
+    constexpr std::string_view options[]{"Resume", "Garage", "City atlas", "Graphics", "Instruments", "Time & weather", "Repair vehicle", "Quit"};
     const auto time = timeLabel(game);
     for (int i = 0; i < int(std::size(options)); ++i) {
         std::string_view value;
         if (i == 3) value = game.quality == Quality::Core ? "Core   30 FPS" : "High   60 FPS";
         if (i == 4) value = game.hud ? "On" : "Off";
         if (i == 5) value = time;
-        menuRow(c, p+V2{0,62.f+float(i)*48}, {274,46}, options[i], game.selection == i, value);
+        if (i == 6) value = game.player.damage.revision ? "Damaged" : "Intact";
+        menuRow(c, p+V2{0,51.f+i*42}, {286,37}, options[i], game.selection == i, value, false, i);
     }
-    menuFooter(c, game, p+V2{0,423}, 274, "Select");
+    c.text(p+V2{0,393}, game.gamepad ? "D-pad up/down" : "W / S   Move", 15, Silver);
+    c.text(p+V2{286,393}, game.gamepad ? "D-pad left/right   Adjust" : "A / D   Adjust", 15, Silver, Align::Right);
+    menuFooter(c, game, p+V2{0,428}, 286, "Select");
     if (game.noticeTime > 0 && !game.notice.empty()) {
-        const float width = std::min(622.f,textWidth(game.notice,18)+36);
-        const V2 at = p+V2{311,488};
+        const float width = std::min(632.f,textWidth(game.notice,18)+36);
+        const V2 at = p+V2{316,500};
         c.glass(at-V2{width*.5f,0}, {width,46}, 16);
         c.text(at+V2{0,13}, game.notice, std::min(18.f,(width-36)/textWidth(game.notice,1)), Amber, Align::Center);
     }
 
     constexpr std::string_view bindings[][3]{
         {"Drive / brake","W / S","RT / LT"}, {"Steer","A / D","Left stick"}, {"Handbrake","Space","A"},
-        {"Reverse","Stop, hold S + tap R","Stop, hold LT + tap X"}, {"Camera","C","Y"},
-        {"Look around","Mouse","Right stick"}, {"Rear view","Q","RB"},
-        {"Photo mode","P, then Return to capture","D-pad down, then A"}, {"Garage","G","D-pad up"},
+        {"Reverse","Brake and keep holding S","Stop, hold LT + tap X"}, {"Camera","C","Y"},
+        {"Look around","Mouse","Right stick"}, {"Rear view","Hold Q","Hold RB"},
+        {"Photo / capture","P / Space","D-pad down / A"}, {"Garage","G or 1-9","D-pad up"},
         {"City atlas","M","D-pad right"}, {"Routes","Tab","Set in city atlas"}, {"Instruments","H","Pause menu"},
-        {"Time & weather","T","Pause menu"}, {"Reset","Backspace  1 s","D-pad left  1 s"}
+        {"Time & weather","T","Pause menu"}, {"Repair","R","Pause menu"}, {"Recover","Backspace  1 s","D-pad left  1 s"}
     };
-    c.text(p+V2{348,13}, "WHILE DRIVING", 15, Amber);
-    float y = p.y+66;
+    c.text(p+V2{334,10}, "WHILE DRIVING", 16, SeaGlass);
+    float y = p.y+51;
     for (const auto& [action,key,pad] : bindings) {
-        c.text({p.x+348,y}, action, 16, Silver);
-        c.text({p.x+622,y}, game.gamepad ? pad : key, 16, Paper, Align::Right);
+        c.text({p.x+334,y}, action, 17, Silver);
+        c.text({p.x+632,y}, game.gamepad ? pad : key, 17, Paper, Align::Right);
         y += 28;
     }
 }
@@ -658,79 +969,76 @@ void pauseMenu(Canvas& c, const Game& game) {
 void timeMenu(Canvas& c, const Game& game) {
     const bool weather = game.weatherMenu;
     const bool fixed = weather ? game.weather.fixed : game.timeFixed;
-    const V2 size{428,156};
+    const bool pad = game.gamepad;
+    constexpr V2 size{486,200};
     const V2 origin{c.width*.05f,c.height*.95f-size.y};
-    c.glass(origin,size,20);
-    const V2 p = origin+V2{20,16};
-    const float width = size.x-40;
-    c.text(p,weather ? "Weather" : "Time of day",18,Silver);
-    c.text(p+V2{width,0},fixed ? "Fixed" : weather ? "Changing" : "Running",
-           18,fixed ? Amber : SeaGlass,Align::Right);
-    const auto leftRight = game.gamepad ? "D-pad left/right" : "Left / Right";
+    c.glass(origin, size, 20, .64f);
+    const V2 p = origin+V2{18,18};
+    c.text(p, weather ? "Weather" : "Time of day", 22, Paper);
+    c.text(p+V2{450,3}, fixed ? "Fixed" : weather ? "Changing" : "Running",
+           17, fixed ? Amber : SeaGlass, Align::Right);
+    constexpr V2 step{144,36};
     if (weather) {
-        c.text(p+V2{0,27},game.weather.name(),42,Paper);
-        c.text(p+V2{width,41},leftRight,17,Silver,Align::Right);
+        c.text(p+V2{0,54}, game.weather.name(), 34, Paper);
+        menuAction(c, p+V2{154,54}, step, Action::Left, "Previous", pad ? "D-pad left" : "A");
+        menuAction(c, p+V2{306,54}, step, Action::Right, "Next", pad ? "D-pad right" : "D");
     } else {
-        c.text(p+V2{0,22},timeLabel(game),50,Paper);
-        c.text(p+V2{160,25},leftRight,17,Silver);
-        c.text(p+V2{160,51},game.gamepad ? "D-pad down/up" : "Down / Up",17,Silver);
-        c.text(p+V2{width,25},"1 hour",17,Paper,Align::Right);
-        c.text(p+V2{width,51},"5 min",17,Paper,Align::Right);
+        c.text(p+V2{0,46}, timeLabel(game), 52, Paper);
+        menuAction(c, p+V2{154,32}, step, Action::Left, "-1 hour", pad ? "D-pad left" : "A");
+        menuAction(c, p+V2{306,32}, step, Action::Right, "+1 hour", pad ? "D-pad right" : "D");
+        menuAction(c, p+V2{154,76}, step, Action::Next, "-5 min", pad ? "D-pad down" : "S");
+        menuAction(c, p+V2{306,76}, step, Action::Prev, "+5 min", pad ? "D-pad up" : "W");
     }
-    c.rect(p+V2{0,88},{width,1},Paper,.23f);
-    const auto action = weather ? (fixed ? "Resume changes" : "Freeze weather")
-                                : (fixed ? "Resume time" : "Freeze time");
-    c.text(p+V2{0,103},std::string(game.gamepad ? "A  " : "Return  ")+action,16,Amber);
-    c.text(p+V2{width*.57f,103},std::string(game.gamepad ? "X  " : "Tab  ")+(weather ? "Time" : "Weather"),
-           16,Paper,Align::Center);
-    c.text(p+V2{width,103},game.gamepad ? "B  Back" : "Esc  Back",16,Silver,Align::Right);
+    menuAction(c, p+V2{0,126}, {160,38}, Action::Confirm, fixed ? "Resume" : "Freeze", pad ? "A" : "Space");
+    menuAction(c, p+V2{168,126}, {160,38}, Action::Weather, weather ? "Time" : "Weather", pad ? "X" : "Tab");
+    menuAction(c, p+V2{336,126}, {114,38}, Action::Back, "Back", pad ? "B" : "Esc");
 }
 
-// The frozen player and selected district are the only route inputs that
-// change in a menu. Keep the preview separate from the active navigation.
-const Route& preview(const Game& game) {
+// Menu previews must not disturb an existing route until the driver confirms.
+const Route& preview(const Game& game, V3 target) {
     static thread_local std::weak_ptr<const City> owner;
-    static thread_local int district = -1;
-    static thread_local V3 from;
+    static thread_local V3 from, to;
     static thread_local float yaw = 0;
     static thread_local Route route;
     const Vehicle& v = game.player;
-    const float approachYaw = v.speed() > 3 ? heading(v.velocity.xy()) : v.yaw;
-    if (district != game.selection || owner.lock() != game.city || len2(from-v.p) > 0 || yaw != approachYaw) {
+    const float approachYaw = heading(v.travelHeading());
+    if (owner.lock() != game.city || len2(to-target)>0 || len2(from-v.p)>0 || yaw != approachYaw) {
         owner = game.city;
-        district = game.selection;
         from = v.p;
+        to = target;
         yaw = approachYaw;
-        route = routeTo(*game.city, from, yaw, stopFor(district)->p);
+        route = routeTo(*game.city,from,yaw,to);
     }
     return route;
 }
 
-Chart atlasChart(const Game& game, V2 origin, V2 size, const Route* route) {
+Chart atlasChart(Canvas& c,const Game& game,V2 origin,V2 size,const Route* route) {
     V2 lo = game.player.p.xy(), hi = lo;
     auto include = [&](V2 p) {
-        lo = {std::min(lo.x,p.x), std::min(lo.y,p.y)};
-        hi = {std::max(hi.x,p.x), std::max(hi.y,p.y)};
+        lo = {std::min(lo.x,p.x),std::min(lo.y,p.y)};
+        hi = {std::max(hi.x,p.x),std::max(hi.y,p.y)};
     };
-    if (game.screen == Screen::Routes && route) {
-        for (V3 p : route->line) include(p.xy());
-        const V2 target = stopFor(game.selection)->p.xy();
-        include(target-V2{1150,900});
-        include(target+V2{1150,900});
-    } else {
-        for (const Road& road : game.city->roads)
-            for (V3 p : road.path) include(p.xy());
+    for (const Road& road : game.city->roads)
+        for (V3 point : road.path) include(point.xy());
+    const auto fit = [&]() {
+        return std::min((size.x-60)/std::max(1.f,hi.x-lo.x),(size.y-64)/std::max(1.f,hi.y-lo.y));
+    };
+    const float overview = fit();
+    c.mapCenter = game.mapMoved ? game.mapCenter : (hi+lo)*.5f;
+    c.mapZoom = game.mapZoom;
+    if (!game.mapMoved && game.screen == Screen::Routes && route) {
+        lo = hi = game.player.p.xy();
+        for (V3 point : route->line) include(point.xy());
+        const V2 target = game.mapGoal()->p.xy();
+        include(target-V2{560,420});
+        include(target+V2{560,420});
+        c.mapZoom = std::max(1.f,fit()/overview);
+        c.mapCenter = (hi+lo)*.5f;
     }
-    const V2 span = hi-lo;
-    const float scale = std::min((size.x-72)/std::max(1.f,span.x), (size.y-72)/std::max(1.f,span.y));
-    V2 center = (hi+lo)*.5f;
-    if (route) {
-        // Scroll through spare space along the long axis without cutting off roads.
-        const V2 slack = ((size-V2{72,72})/scale-span)*.5f;
-        const V2 pan = (stopFor(game.selection)->p.xy()-center)*.35f;
-        center += {clamp(pan.x,-slack.x,slack.x),clamp(pan.y,-slack.y,slack.y)};
-    }
-    return {origin,size,center,{scale,0}};
+    c.mapOrigin = origin;
+    c.mapSize = size;
+    c.mapScale = overview*c.mapZoom;
+    return {origin,size,c.mapCenter,{c.mapScale,0}};
 }
 
 // Check the actual clipped route strokes, including diagonal ramps, and the
@@ -748,13 +1056,14 @@ bool crossesCaption(const Draw& item, V2 center, V2 half) {
            std::abs(cross(offset,d)) < half.x*y+half.y*x;
 }
 
-V2 atlasNames(Canvas& c, const Chart& map, const Destination* stop, V2 player,
+V2 atlasNames(Canvas& c, const Chart& map, const City& city, const Destination* stop, V2 player,
               std::size_t streetStart, std::size_t overlayStart, V2 focus) {
     const auto overlayEnd = c.items.size();
     std::vector<std::pair<V2,V2>> placed;
     placed.reserve(destinations().size());
     auto clear = [&](V2 center, V2 half) {
         if (!map.contains(center-half,4) || !map.contains(center+half,4)) return false;
+        if (center.y+half.y > map.origin.y+map.size.y-38 && center.x-half.x < map.origin.x+200) return false;
         if (std::abs(center.x-player.x) < half.x+13 && std::abs(center.y-player.y) < half.y+13)
             return false;
         for (const auto& [p,r] : placed)
@@ -775,6 +1084,7 @@ V2 atlasNames(Canvas& c, const Chart& map, const Destination* stop, V2 player,
     // Reserve the selected caption before laying out the surrounding names.
     auto name = [&](const Destination& district, bool selected) {
         const V2 at = map.project(district.p.xy());
+        if (!map.contains(at,10)) return;
         const float width = textWidth(district.name,16);
         const V2 half = selected ? V2{width*.5f+10,14} : V2{width*.43f+3,10};
         const float x = (half.x+13)*(at.x < map.origin.x+map.size.x*.5f ? -1.f : 1.f);
@@ -801,7 +1111,8 @@ V2 atlasNames(Canvas& c, const Chart& map, const Destination* stop, V2 player,
         const V2 top = center-V2{0,9};
         for (V2 shift : {V2{-1.5f,0},V2{1.5f,0},V2{0,-1.5f},V2{0,1.5f}})
             c.text(top+shift,district.name,16,Ink,Align::Center);
-        c.text(top,district.name,16,Silver,Align::Center);
+        c.text(top,district.name,16,Paper,Align::Center);
+        c.buttons.push_back({center-half,half*2,Action::Select,int(&district-destinations().data())});
     };
     if (stop) name(*stop,true);
     for (const Destination& district : destinations())
@@ -814,100 +1125,185 @@ V2 atlasNames(Canvas& c, const Chart& map, const Destination* stop, V2 player,
     };
     waterName({0,340},"INLAND BASIN");
     waterName({0,2190},"OUTER HARBOR");
+
+    // Use names from the drivable graph. Pick the best visible segment
+    // rather than flickering labels at every junction as the camera moves.
+    if (map.east.x >= .19f) {
+        std::vector<std::string_view> labels;
+        const V2 center = map.origin+map.size*.5f;
+        const V2 reach = map.size*(.5f/map.east.x);
+        for (const Road& road : city.roads) {
+            if (road.kind==Street::Ramp || road.name.empty() ||
+                (road.kind==Street::Local && map.east.x<.45f)) continue;
+            if (std::find(labels.begin(),labels.end(),road.name)!=labels.end()) continue;
+            const float station = .5f*road.length();
+            const V2 mid = road.at(station).xy();
+            if (std::abs(mid.x-map.center.x)>reach.x+station || std::abs(mid.y-map.center.y)>reach.y+station) continue;
+            const V2 half{textWidth(road.name,14)*.5f+5,10};
+            V2 at{};
+            float best = std::numeric_limits<float>::infinity();
+            for (std::size_t j=1;j<road.path.size();++j) {
+                const V2 a = map.project(road.path[j-1].xy()), delta = map.project(road.path[j].xy())-a;
+                const V2 q = a+delta*clamp(dot(center-a,delta)/std::max(.001f,len2(delta)),.08f,.92f);
+                if (len2(q-center)<best && map.contains(q,10)) {
+                    at = q;
+                    best = len2(q-center);
+                }
+            }
+            if (!std::isfinite(best)) continue;
+            const float offset = std::min(36.f,road.halfWidth*map.east.x)+13;
+            for (V2 shift : {V2{0,-offset},V2{0,offset},V2{half.x+offset,0},V2{-half.x-offset,0}}) {
+                const V2 p = at+shift;
+                if (!clear(p,half+V2{10,7})) continue;
+                placed.emplace_back(p,half);
+                labels.push_back(road.name);
+                const bool major = road.deck!=Deck::Ground || road.kind==Street::Express;
+                c.rect(p-half,half*2,Ink,.77f,5);
+                c.text(p-V2{0,8},road.name,14,major ? SeaGlass : Silver,Align::Center);
+                break;
+            }
+            if (labels.size()>=12) break;
+        }
+    }
     return focus;
 }
 
-void atlasMap(Canvas& c, const Game& game, const Chart& map, const Route* route, const StorySite* story) {
-    const bool full = game.screen == Screen::Atlas;
-    c.rect(map.origin-V2{8,8}, map.size+V2{16,16}, Ink, .28f, 14);
-    harbor(c, map);
-    if (full) blocks(c, map, *game.city, false);
+void atlasMap(Canvas& c,const Game& game,const Chart& map,const Route* route,const StorySite* story) {
+    c.rect(map.origin-V2{8,8},map.size+V2{16,16},0x809fb8,.29f,16);
+    c.rect(map.origin-V2{7,7},map.size+V2{14,14},0x081521,.95f,15);
+    harbor(c,map);
+    blocks(c,map,*game.city,false);
     const auto streetStart = c.items.size();
-    streets(c, map, *game.city, false);
+    streets(c,map,*game.city,false);
     const auto overlayStart = c.items.size();
-    if (route) map.path(c, route->line, 3.5f, Amber);
-
-    const V2 player = map.project(game.player.p.xy());
-    const Destination* stop = stopFor(game.selection);
-    for (const Destination& district : destinations()) {
-        const V2 at = map.project(district.p.xy());
-        if (map.contains(at, 10) && &district != stop) marker(c, at, false);
+    if (route) {
+        const float weight = clamp(4+map.east.x,4,10);
+        map.path(c,route->line,weight+4,Ink);
+        map.path(c,route->line,weight,Amber);
     }
+    const V2 player = map.project(game.player.p.xy());
+    const Destination* stop = game.mapGoal();
+    if (stop && !map.contains(map.project(stop->p.xy()),14)) stop = nullptr;
+    for (int i=0; i<int(destinations().size()); ++i) {
+        const auto& district = destinations()[i];
+        const V2 at = map.project(district.p.xy());
+        if (!map.contains(at,10)) continue;
+        c.buttons.push_back({at-V2{13,13},{26,26},Action::Select,i});
+        if (&district == stop) continue;
+        if (c.buttons.back().contains(c.pointer)) c.rect(at-V2{11,11},{22,22},Cyan,.38f,11);
+        marker(c,at,false);
+    }
+
     V2 focus{};
     if (stop) {
         const V2 at = map.project(stop->p.xy());
         const V2 site = story ? map.project(story->p.xy()) : at;
-        // A roadside story can be across the water from its signed approach.
-        const bool separate = len2(site-at) > 20*20 && map.contains(site, 6);
-        if (separate) {
-            c.line(at, site, 1, SeaGlass);
-            c.rect(site-V2{5,5}, {10,10}, Ink);
-            c.rect(site-V2{3,3}, {6,6}, SeaGlass);
+        if (len2(site-at)>28*28 && map.contains(site,6)) {
+            map.segment(c,at,site,1.5f,SeaGlass);
+            c.rect(site-V2{5,5},{10,10},Ink,1,4);
+            c.rect(site-V2{3,3},{6,6},SeaGlass,1,3);
         }
-        marker(c, at, true);
+        marker(c,at,true);
         const float width = textWidth(stop->name,16)+20;
-        const float y = at.y-map.origin.y;
-        const bool below = y < 48 || (y < map.size.y-48 && (separate ? site.y : player.y) < at.y);
-        V2 label{clamp(at.x-width*.5f,map.origin.x+4,map.origin.x+map.size.x-width-4),
-                 at.y + (below ? 14.f : -42.f)};
-        // A neighboring district can sit under the caption on narrow maps.
-        for (const Destination& neighbor : destinations()) {
-            const V2 q = map.project(neighbor.p.xy());
-            if (q.y < label.y-7 || q.y > label.y+35 || q.x < label.x-7 || q.x > label.x+width+7)
-                continue;
-            const float x = q.x < at.x ? q.x+9 : q.x-width-9;
-            label.x = clamp(x,map.origin.x+4,map.origin.x+map.size.x-width-4);
-        }
-        focus = label+V2{width*.5f,14};
+        const V2 edge = map.origin+map.size;
+        focus.x = clamp(at.x,map.origin.x+width*.5f+4,edge.x-width*.5f-4);
+        focus.y = at.y + (at.y-map.origin.y<54 ? 35.f : -35.f);
     }
-    if (full) focus = atlasNames(c,map,stop,player,streetStart,overlayStart,focus);
+    focus = atlasNames(c,map,*game.city,stop,player,streetStart,overlayStart,focus);
     if (stop) {
         const V2 size{textWidth(stop->name,16)+20,28};
-        c.rect(focus-size*.5f, size, Ink, .9f, 8);
-        c.text(focus-V2{0,9}, stop->name, 16, Amber, Align::Center);
+        c.rect(focus-size*.5f,size,Ink,.95f,8);
+        c.text(focus-V2{0,9},stop->name,16,Amber,Align::Center);
+        c.buttons.push_back({focus-size*.5f,size,Action::Select,game.selection});
     }
-    playerMark(c, player, dir(game.player.yaw),.72f);
+    if (map.contains(player,15)) playerMark(c,player,dir(game.player.yaw),1.17f);
 
-    const float meters = map.east.x > .19f ? 1000 * MetersPerFoot : .3f * MetersPerMile;
+    // The mouse and the keyboard / gamepad reticle use the same projection.
+    const V2 center = map.origin+map.size*.5f;
+    if (game.mapMoved || game.gamepad) {
+        for (const V2 axis : {V2{1,0},V2{0,1},V2{-1,0},V2{0,-1}}) {
+            c.line(center+axis*5,center+axis*11,4,Ink,.85f);
+            c.line(center+axis*5,center+axis*11,2,Paper,.94f);
+        }
+    }
+    constexpr float feet[]{10,20,50,100,200,500,1000,2000,2640,5280};
+    float meters = 10*MetersPerFoot;
+    for (float value : feet) {
+        if (value*MetersPerFoot*map.east.x>102) break;
+        meters = value*MetersPerFoot;
+    }
     const float length = meters*map.east.x;
-    const V2 key = map.origin+V2{15,map.size.y-19};
-    c.rect(key, {length,2}, Silver);
-    c.text(key+V2{length+8,-7}, distanceLabel(meters), 14, Paper);
+    const V2 key = map.origin+V2{16,map.size.y-19};
+    c.rect(key-V2{9,13},{length+78,26},Ink,.81f,7);
+    c.rect(key,{length,2},Silver);
+    c.rect(key-V2{0,4},{2,5},Silver);
+    c.rect(key+V2{length-2,-4},{2,5},Silver);
+    c.text(key+V2{length+8,-8},distanceLabel(meters),14,Paper);
 }
 
-void atlas(Canvas& c, const Game& game, bool stacked) {
-    const V2 area{std::min(c.width*.9f,1320.f), std::min(c.height*.9f,stacked ? 1050.f : 735.f)};
+void atlas(Canvas& c,const Game& game,bool stacked) {
+    const V2 area{std::min(c.width*.934f,1512.f),std::min(c.height*.916f,stacked ? 1096.f : 788.f)};
     const V2 p = (V2{c.width,c.height}-area)*.5f;
-    c.glass(p-V2{20,20}, area+V2{40,40}, 22, .62f);
-    const Route* route = stopFor(game.selection) ? &preview(game) : nullptr;
+    c.glass(p-V2{17,17},area+V2{34,34},24,.68f);
+    const auto* stop = game.mapGoal();
+    const Route* route = stop ? &preview(game,stop->p) : nullptr;
     const StorySite* story = nullptr;
     for (const auto& site : stories()) {
-        if (static_cast<int>(site.zone) == game.selection) {
+        if (int(site.zone)==game.selection) {
             story = &site;
             break;
         }
     }
-    const V2 list = p + V2{0,stacked ? area.y-389 : 62};
-    const V2 notes = list + (stacked ? V2{288,0} : V2{0,356});
-    const float listWidth = stacked ? 252 : 280;
-    const V2 mapOrigin = p + (stacked ? V2{0,56} : V2{314,0});
-    const V2 mapSize = area - (stacked ? V2{0,470} : V2{314,0});
-    atlasMap(c, game, atlasChart(game,mapOrigin,mapSize,route), route, story);
-    c.text(p, game.screen == Screen::Routes ? "Routes" : "City atlas", 32, Paper);
-    c.text(p+V2{listWidth,12}, "PORT SABLE", 14, Silver, Align::Right);
-    for (int i = 0; i <= static_cast<int>(destinations().size()); ++i) {
-        const bool selected = i == game.selection;
-        const auto* district = stopFor(i);
-        const auto name = district ? district->name : "Clear route";
+    const float width = stacked ? 265 : 286;
+    const float gap = width+28;
+    const V2 list = p+V2{0,stacked ? area.y-340 : 58};
+    const V2 notes = list+(stacked ? V2{gap,0} : V2{0,357});
+    const float notesWidth = stacked ? area.x-gap : width;
+    const V2 origin = p+(stacked ? V2{8,58} : V2{gap,8});
+    const V2 size = area-(stacked ? V2{16,478} : V2{gap+8,69});
+    const Chart map = atlasChart(c,game,origin,size,route);
+    atlasMap(c,game,map,route,story);
+
+    const bool pad = game.gamepad;
+    const V2 bar = origin+V2{-8,size.y+22};
+    auto square = [&](float x,Action action,std::string_view text,float w) {
+        c.button(bar+V2{x,0},{w,38},action);
+        c.text(bar+V2{x+w*.5f,7},text,text.size()==1 ? 21.f : 17.f,Paper,Align::Center);
+    };
+    square(0,Action::ZoomOut,"-",38);
+    square(44,Action::ZoomIn,"+",38);
+    square(88,Action::Fit,"Fit",53);
+    const float available = size.x+16-141-110;
+    std::string_view help = pad ? "Stick  Pan     LT / RT  Zoom     Y  Pin" :
+                                 "Drag  Pan     Scroll  Zoom     Click  Pin";
+    if (available < textWidth(help,16)+22)
+        help = pad ? "Stick  Pan    Y  Pin" : "Drag to pan    Click to pin";
+    c.text(bar+V2{141+available*.5f,10},help,std::min(16.f,(available-12)/textWidth(help,1)),Silver,Align::Center);
+    menuAction(c,bar+V2{size.x+16-110,0},{110,38},Action::Back,"Back",pad ? "B" : "Esc");
+    c.text(p,game.screen == Screen::Routes ? "Routes" : "City atlas",33,Paper);
+    c.text(p+V2{stacked ? area.x : width,12},"PORT SABLE",15,SeaGlass,Align::Right);
+    for (int i=0; i<=int(destinations().size()); ++i) {
+        const bool selected = i==game.selection;
+        const auto name = i<int(destinations().size()) ? destinations()[i].name : std::string_view("Clear route");
         const auto distance = selected && route && !route->line.empty() ? distanceLabel(route->distance) : "";
-        menuRow(c, list+V2{0,float(i)*37}, {listWidth,35}, name, selected, distance, game.nav.destination == i);
+        menuRow(c,list+V2{0,float(i)*38},{width,33},name,selected,distance,game.nav.destination==i,i);
     }
     if (story) {
-        const float width = stacked ? area.x-288 : listWidth;
-        c.text(notes, story->name, 19, SeaGlass);
-        paragraph(c, notes+V2{0,30}, story->story, width, 15);
+        c.text(notes,story->name,20,SeaGlass);
+        paragraph(c,notes+V2{0,29},story->story,notesWidth,15);
+    } else if (stop) {
+        c.text(notes,stop->name,std::min(21.f,notesWidth/textWidth(stop->name,1)),SeaGlass);
+        c.text(notes+V2{0,30},zoneName(zoneAt(stop->p.xy())),17,Silver);
+        if (route && !route->line.empty()) c.text(notes+V2{notesWidth,30},distanceLabel(route->distance),17,Amber,Align::Right);
     }
-    menuFooter(c, game, {p.x,p.y+area.y-34}, listWidth, route ? "Set route" : "Clear");
+    const V2 buttons{notes.x,p.y+area.y-39};
+    const std::string_view move = pad ? "D-pad  District" : "W / S  District";
+    const std::string_view zoom = pad ? "Y  Pin" : "A / D  Zoom";
+    c.text(buttons-V2{0,32},move,15,Silver);
+    c.text(buttons+V2{notesWidth,-32},zoom,15,Silver,Align::Right);
+    const float split = notesWidth*.53f;
+    menuAction(c,buttons,{stop ? split : notesWidth,39},Action::Confirm,stop ? "Set route" : "Clear route",pad ? "A" : "Space");
+    if (stop) menuAction(c,buttons+V2{split+7,0},{notesWidth-split-7,39},Action::Teleport,"Teleport",pad ? "X" : "F");
 }
 } // namespace
 
@@ -921,6 +1317,7 @@ Canvas drawInterface(const Game& game, float width, float height) {
     const float scale = stacked ? std::min(width/680, height/1000) : std::min(width,height)/720;
     c.width /= scale;
     c.height /= scale;
+    if (!game.gamepad) c.pointer = {game.pointer.x*c.width,game.pointer.y*c.height};
     const auto parcels = game.screen == Screen::Atlas ? game.city->lots.size() : 0;
     c.items.reserve(atlasScreen ? 3072+parcels : game.screen == Screen::Drive && game.hud ? 1536 : 128);
     switch (game.screen) {
@@ -934,6 +1331,14 @@ Canvas drawInterface(const Game& game, float width, float height) {
     }
     c.width = width;
     c.height = height;
+    c.pointer *= scale;
+    c.mapOrigin *= scale;
+    c.mapSize *= scale;
+    c.mapScale *= scale;
+    for (auto& button : c.buttons) {
+        button.p *= scale;
+        button.size *= scale;
+    }
     for (Draw& item : c.items) {
         item.a *= scale;
         item.b *= scale;

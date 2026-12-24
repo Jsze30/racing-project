@@ -8,8 +8,8 @@ enum class Screen : std::uint8_t { Drive, Garage, Routes, Pause, Photo, Atlas, T
 enum class Quality : std::uint8_t { Core, High };
 enum class Action : std::uint8_t {
     Garage, Routes, Pause, Photo, Reverse, Camera, Hud, QualitySwitch,
-    Prev, Next, Confirm, Back, Pick1, Pick2, Pick3, Pick4, Pick5, Pick6, Atlas,
-    Left, Right, Time, Weather
+    Prev, Next, Confirm, Back, Pick1, Pick2, Pick3, Pick4, Pick5, Pick6, Pick7, Pick8, Pick9, Atlas,
+    Left, Right, Time, Weather, Select, Teleport, Pin, ZoomIn, ZoomOut, Fit, Repair, Paint
 };
 struct Lens {
     V3 p{};
@@ -27,6 +27,9 @@ struct Rig {
 struct Destination {std::string_view name; V3 p;};
 const std::array<Destination,8>& destinations();
 struct Navigation {
+    static constexpr int Custom=9; // Slots 0-7 are districts, 8 clears the active route.
+    Destination pin{"Waypoint",{}};
+    const Destination* goal() const;
     Route route;
     int destination=-1;
     float remaining=0,turnDistance=0,turnAngle=0,cooldown=0;
@@ -52,6 +55,12 @@ struct Game {
     Traffic traffic{};
     Controls filtered{};
     Navigation nav{};
+    Destination mapPin{"Waypoint",{}};
+    V2 mapCenter{}, pointer{-1,-1}; // World meters and normalized viewport coordinates.
+    float mapZoom=1, directionHold=0;
+    bool mapMoved=false;
+    void panMap(V2 world);
+    void zoomMap(float factor,V2 anchor);
     Rig rig{},previewRig{};
     Lens lastLens{};
     Screen screen=Screen::Drive;
@@ -77,6 +86,11 @@ struct Game {
     void frame(float delta,Controls raw);
     void action(Action command,const Controls* pedals=nullptr);
     void recover();
+    Spawn waypoint(V2 target, int preferRoad=-1) const;
+    bool inMap() const {return screen==Screen::Atlas || screen==Screen::Routes;}
+    const Destination* mapGoal() const;
+    void select(int index);
+    void pinAt(V2 world);
     void setVehicle(Model model,Spawn spawn);
     void notify(std::string text);
     int finish()const{return screen==Screen::Garage ? previewFinish : finishes[int(player.model)];}
@@ -101,6 +115,22 @@ struct Draw {
 struct Canvas {
     float width=0,height=0;
     std::vector<Draw> items;
+    struct Button {
+        V2 p,size;
+        Action action;
+        int index;
+        bool contains(V2 pixel) const {
+            const V2 offset=pixel-p;
+            return offset.x>=0 && offset.y>=0 && offset.x<size.x && offset.y<size.y;
+        }
+    };
+    std::vector<Button> buttons{};
+    V2 pointer{-1,-1},mapOrigin{},mapSize{},mapCenter{};
+    float mapScale=0,mapZoom=1;
+    V2 worldAt(V2 pixel) const {return mapCenter+(pixel-mapOrigin-mapSize*.5f)/mapScale;}
+    bool overMap(V2 pixel) const;
+    const Button* buttonAt(V2 pixel) const;
+    void button(V2 p,V2 size,Action command,int index=-1,bool selected=false);
     void text(V2 p,std::string_view s,float height,RGB color=0xffffff,Align anchor=Align::Left,float alpha=1);
     void line(V2 a,V2 b,float thickness,RGB color,float alpha=1);
     void rect(V2 topLeft,V2 extent,RGB color,float alpha=1,float radius=0);

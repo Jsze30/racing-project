@@ -3,9 +3,11 @@
 namespace night {
 namespace {
 
-constexpr Mat anodized{0x414950,.43f,.63f,.04f,Surface::Metal};
-constexpr Mat nickel{0xabb4b4,.31f,.68f,.07f,Surface::Metal};
-constexpr Mat brass{0xc79c64,.32f,.65f,.14f,Surface::Metal};
+// Extrusions and fittings have a continuous finish. Reserve riveted sheet
+// for the wide panels, where the fasteners can stay at their actual scale.
+constexpr Mat anodized{0x495259,.43f,.63f,.04f};
+constexpr Mat nickel{0xabb4b4,.31f,.68f,.07f};
+constexpr Mat brass{0xc79c64,.32f,.65f,.14f};
 constexpr V3 read{0,-1,0};
 constexpr Mat stone{0x686765,.65f,0,0,Surface::Concrete};
 constexpr Mat shadow{0x15191d};
@@ -13,7 +15,8 @@ constexpr RGB ivory = 0xffe7ba;
 
 void front(Geo g,float x,float y,float z,float width,float height,Mat m) {
     const float l=y-width*.5f, r=y+width*.5f, b=z-height*.5f, t=z+height*.5f;
-    g.quad({x,l,b},{x,r,b},{x,r,t},{x,l,t},m);
+    const float tile=m.surface==Surface::Metal ? 1.6f : 2.4f;
+    g.quad({x,l,b},{x,r,b},{x,r,t},{x,l,t},m,{width/tile,-height/tile},{l/tile,-b/tile});
 }
 
 // A viewer looking back at the lot faces -X, so reading right goes toward -Y.
@@ -219,9 +222,20 @@ void fascia(Geo g,Zone zone,float width,unsigned seed,bool branded,bool closed,R
     const float h=std::min(height*.74f,(width-inset-.48f)/(.58f*name.size()));
     const bool paper=!closed && !branded && (seed&4);
     const Mat ink=closed ? Mat{0xb1a99d} : paper ? shadow : lit(branded?markColor(zone):tube,6.4f);
-    const Mat face=paper ? lit(mixColor(tube,ivory,.82f),1.68f) : lit(paint,closed?.12f:.57f);
-    g.box({1.13f,0,0},{.10f,width,height},anodized);
-    front(g,1.19f,0,0,width-.08f,height-.08f,face);
+    const Mat face=paper ? lit(mixColor(tube,ivory,.82f),1.68f) :
+                   Mat{paint,.29f,.26f,closed?.12f:.48f,Surface::Paint};
+    // The folded rim catches daylight above the inset enamel or paper face.
+    const Mat rim=zone==Zone::Crown || (seed&32) ? brass : nickel;
+    g.box({1.13f,0,0},{.10f,width,height},shadow);
+    front(g,1.19f,0,0,width-.10f,height-.10f,face);
+    const float w=width*.5f, top=height*.5f;
+    for (float side : {-1.f,1.f}) {
+        const float y=side*w,z=side*top;
+        g.quad({1.18f,-side*w,z},{1.206f,side*(.03f-w),z-side*.03f},
+               {1.206f,side*(w-.03f),z-side*.03f},{1.18f,side*w,z},rim);
+        g.quad({1.18f,y,-z},{1.18f,y,z},{1.206f,y-side*.03f,z-side*.03f},
+               {1.206f,y-side*.03f,-z+side*.03f},rim);
+    }
     if (branded) mark(g,{1.21f,width*.5f-.53f,0},.72f,zone,ink);
     lettering(g,{1.21f,-inset*.5f,0},name,h,ink);
     if (!closed && !paper && (seed&2)) {
@@ -280,7 +294,7 @@ void blade(Geo g,Zone zone,RGB tube,bool branded,RGB paint,int room,bool paper) 
         g.box({(.53f+reach)*.5f,0,z+h*end},{reach-.53f,.05f,.06f},nickel);
 }
 
-void entrance(Geo g,Zone zone,bool branded,RGB light,bool closed,RGB tube,int room) {
+void entrance(Geo g,Zone zone,bool branded,RGB light,bool closed,RGB tube,int room,Mat frame) {
     // Set the doors 900 mm behind the outer frame. Return the glazing into the reveal.
     g.box({.11f,0,1.56f},{.14f,2.42f,2.56f},anodized);
     g.box({.69f,0,-.18f},{1.29f,2.39f,.68f},stone);
@@ -299,9 +313,12 @@ void entrance(Geo g,Zone zone,bool branded,RGB light,bool closed,RGB tube,int ro
         g.quad({x,-1.18f,z},{x+.035f,-1.18f,z},{x+.035f,1.18f,z},{x,1.18f,z},nickel);
     }
     for (float side : {-1.f,1.f}) {
-        g.box({.63f,side*1.26f,1.4f},{.90f,.16f,2.90f},anodized);
+        g.box({.63f,side*1.26f,1.4f},{.90f,.16f,2.90f},frame);
+        front(g,1.09f,side*1.205f,1.56f,.028f,2.55f,trim);
+        front(g,1.09f,side*1.26f,.22f,.16f,.47f,anodized);
         Geo reveal=g.local({.63f,side*1.18f,0},-side*Pi*.5f);
-        front(reveal,.005f,0,1.53f,.80f,2.18f,glass(0x344251));
+        front(reveal,.005f,0,1.53f,.80f,2.18f,glass(mixColor(0x344251,light,.14f)));
+        front(reveal,.012f,0,1.32f,.80f,.032f,trim);
         front(reveal,.012f,0,2.49f,.8f,.18f,lit(light,.33f));
         if (closed) front(g,.19f,side*.56f,1.46f,1.055f,2.18f,glass());
         front(g,.20f,side*.56f,2.46f,1.055f,.18f,glass(0x42505c));
@@ -316,6 +333,14 @@ void entrance(Geo g,Zone zone,bool branded,RGB light,bool closed,RGB tube,int ro
     front(latch,.045f,0,1.29f,.119f,.09f,lit(0x86dfce,.85f));
     front(latch,.045f,0,1.17f,.092f,.018f,trim);
     front(g,.19f,0,2.68f,2.18f,.14f,lit(light,closed?.52f:3.f));
+    if (!closed && zone==Zone::Lantern && (room==6 || room==8)) {
+        // Mount the menu on the return, clear of the door and card reader.
+        Geo menu=g.local({.68f,1.16f,1.62f},-Pi*.5f);
+        front(menu,0,0,0,.52f,.35f,lit(ivory,.95f));
+        front(menu,.006f,0,.12f,.48f,.033f,finish(zone));
+        lettering(menu,{.008f,0,.035f},room==8 ? "Fish broth" : "Coffee",.073f,shadow);
+        lettering(menu,{.008f,0,-.082f},room==8 ? "$6" : "$4",.112f,shadow);
+    }
     if (!closed && (branded || room==9 || room==8)) {
         front(g,.22f,0,2.25f,1.31f,.39f,shadow);
         lettering(g,{.234f,0,2.25f},branded ? "WELCOME" : "OPEN",branded?.28f:.36f,lit(tube,4.6f));
@@ -327,35 +352,63 @@ void entrance(Geo g,Zone zone,bool branded,RGB light,bool closed,RGB tube,int ro
     mark(g,{.20f,.56f,1.81f},.26f,zone,lit(markColor(zone),.78f));
 }
 
-void canopy(Geo g,float half,Zone zone,RGB light,RGB tube,bool closed,RGB paint,unsigned seed) {
+void canopy(Geo g,float half,Zone zone,RGB light,RGB tube,bool closed,RGB paint,unsigned seed,int detail) {
     const bool market=zone==Zone::Lantern;
-    const bool canvas=market && seed%4!=0;
+    const bool canvas=(market && seed%4!=0) ||
+                      ((zone==Zone::Highbank || zone==Zone::Northline) && seed%3==0);
     const Mat trim=market ? lacquer(paint) : zone==Zone::Crown ? brass : nickel;
     const float w=half-.16f;
+    const float reach=canvas ? 1.47f+.055f*((seed>>7)%3) : 1.35f;
+    const float hem=2.65f+.047f*((seed>>12)%3);
+    const Mat cloth{tint(paint,1.32f),.85f,0,.12f};
+    if (detail) {
+        const float low=canvas ? hem : 2.85f;
+        g.box({(1.04f+reach)*.5f,0,(3.03f+low)*.5f},{reach-1.04f,2*w,3.03f-low},canvas ? cloth : trim);
+        front(g,reach+.01f,0,canvas ? 2.88f : 2.94f,2*w-.14f,canvas ? .03f : .06f,
+              lit(canvas ? ivory : tube,closed ? .3f : canvas ? 1.65f : 5.6f));
+        return;
+    }
     // Recess both ends so the projecting sign and its anchors clear the fascia.
     front(g,.02f,0,1.15f,2*w,3.40f,shadow);
-    g.box({.54f,0,3.49f},{1.08f,2*w,.92f},Mat{paint,.47f,.44f,.09f,Surface::Metal});
-    g.box({.68f,0,2.94f},{1.34f,2*w,.18f},trim);
-    g.quad({.35f,w-.1f,2.84f},{1.24f,w-.1f,2.84f},{1.24f,.1f-w,2.84f},
-           {.35f,.1f-w,2.84f},lit(light,closed?.14f:1.95f));
+    g.box({.54f,0,canvas ? 3.44f : 3.49f},{1.08f,2*w,canvas ? 1.02f : .92f},steel(paint,.47f));
+    front(g,1.087f,0,3.49f,2*w,.92f,{paint,.47f,.44f,.09f,Surface::Metal});
+    front(g,1.097f,0,3.92f,2*w,.052f,trim);
+    g.box({.68f,0,canvas ? 2.89f : 2.94f},{1.34f,2*w,canvas ? .08f : .18f},anodized);
+    // Separate recessed diffusers leave dark ribs between the three-metre bays.
+    for (float y=1.5f-half;y<half;y+=3.f) {
+        const float span=zone==Zone::Crown ? 1.29f : .98f;
+        g.quad({.96f,y+span,2.84f},{1.29f,y+span,2.84f},{1.29f,y-span,2.84f},
+               {.96f,y-span,2.84f},lit(light,closed?.14f:2.65f));
+    }
     if (canvas) {
-        g.quad({1.08f,-w,3.22f},{1.35f,-w,3.03f},{1.35f,w,3.03f},{1.08f,w,3.22f},trim);
-        g.tri({1.08f,-w,3.03f},{1.35f,-w,3.03f},{1.08f,-w,3.22f},trim);
-        g.tri({1.08f,w,3.03f},{1.08f,w,3.22f},{1.35f,w,3.03f},trim);
-        const int count=(seed&8) ? 7 : 5;
+        const Mat binding{mixColor(paint,ivory,.74f),.83f,0,.23f};
+        const int count=half>3 ? 9 : 7;
         const float pitch=w*2/count;
+        for (float side : {-1.f,1.f}) {
+            const float y=side*w;
+            const V3 top{1.09f,y,3.12f}, bottom{1.09f,y,2.91f}, lip{reach,y,2.91f};
+            if (side>0) g.tri(top,lip,bottom,cloth);
+            else g.tri(top,bottom,lip,cloth);
+        }
         for (int i=0;i<count;++i) {
             const float y=(i+.5f)*pitch-w;
             const bool stripe=(seed&16) && i%2;
-            front(g,1.355f,y,2.89f,pitch-.018f,.22f,stripe ? Mat{0xc7a875} : trim);
-            front(g,1.36f,y,2.82f,pitch-.018f,.033f,lit(ivory,closed?.25f:2.8f));
+            const Mat panel=stripe ? binding : cloth;
+            const float a=y-pitch*.5f,b=y+pitch*.5f;
+            g.quad({1.09f,a,3.12f},{reach,a,2.91f},{reach,b,2.91f},{1.09f,b,3.12f},panel);
+            // A shallow fold in each hanging panel breaks up the silhouette.
+            g.quad({reach,a,2.91f},{reach,a,hem},{reach+.024f,y,hem-.035f},{reach,y,2.91f},panel);
+            g.quad({reach,y,2.91f},{reach+.024f,y,hem-.035f},{reach,b,hem},{reach,b,2.91f},panel);
         }
+        front(g,reach+.016f,0,2.88f,2*w,.024f,lit(ivory,closed?.25f:1.65f));
     } else {
+        front(g,1.36f,0,3.005f,2*w,.044f,trim);
+        front(g,1.36f,0,2.875f,2*w,.044f,trim);
         front(g,1.355f,0,2.94f,w*2-.10f,.045f,lit(tube,closed?.35f:5.6f));
     }
     for (float side : {-1.f,1.f}) {
         float y=side*(w-.067f);
-        g.beam({1.28f,y,3.02f},{1.08f,y,3.86f},.035f,.035f,nickel);
+        g.beam({reach-.04f,y,canvas ? 2.93f : 3.02f},{1.10f,y,3.86f},.035f,.035f,nickel);
         g.box({1.094f,y,3.86f},{.045f,.104f,.105f},trim);
         float post=side*(half-.08f);
         g.box({.265f,post,1.70f},{.53f,.16f,4.50f},trim);
@@ -396,8 +449,10 @@ void rollerDoor(Geo g,float width,Zone zone,bool branded) {
     front(g,.60f,0,1.42f,w,2.76f,Mat{freezer ? 0x42494au : 0x363e43u,.52f,.53f,.08f,Surface::Metal});
     for (int i=1;i<16;++i) {
         float z=.17f*i;
+        // The folded seam casts a narrow shadow below its galvanized edge.
         front(g,.61f,0,z,w,.025f,shadow);
-        front(g,.61f,0,z+.02f,w,.015f,steel(0x626969));
+        g.quad({.615f,-w*.5f,z+.012f},{.615f,w*.5f,z+.012f},
+               {.60f,w*.5f,z+.038f},{.60f,-w*.5f,z+.038f},steel(0x737b7d,.48f));
     }
     g.box({.695f,0,.11f},{.2f,w,.13f},anodized);
     for (float side : {-1.f,1.f}) {
@@ -613,8 +668,34 @@ void displayStock(Geo g,int room,RGB light) {
     }
 }
 
-void showWindow(Geo g,int room,RGB light,Mat trim) {
-    g.box({.54f,0,.32f},{.96f,2.33f,.86f},stone);
+// Fold the outer casing back into the display. The bevel and the inset
+// pane catch different parts of the street as the driver passes the shop.
+void windowFrame(Geo g,Zone zone,Mat frame,Mat rails) {
+    for (float side : {-1.f,1.f}) {
+        Geo jamb=g.local({.52f,side*1.16f,0},-side*Pi*.5f);
+        front(jamb,0,0,1.33f,.94f,3.04f,frame);
+        front(jamb,.01f,side*.36f,1.69f,.038f,2.18f,rails);
+        front(g.local({.55f,side*1.34f,0},side*Pi*.5f),0,0,1.33f,1.f,3.04f,frame);
+        const float inner=side*1.16f, edge=side*1.225f;
+        const float a=side<0 ? 2.85f : -.19f, b=side<0 ? -.19f : 2.85f;
+        g.quad({.99f,inner,a},{1.05f,edge,a},{1.05f,edge,b},{.99f,inner,b},rails);
+        front(g,1.05f,side*1.2825f,1.33f,.115f,3.04f,frame);
+        if (zone==Zone::Lantern)
+            front(g,1.06f,side*1.2825f,1.84f,.115f,.12f,lit(0x386989,.54f));
+    }
+}
+
+void showWindow(Geo g,int room,RGB light,Mat trim,Mat frame) {
+    const bool paneled=room==11 || room==15 || room==2 || room==7;
+    g.box({.54f,0,.32f},{.96f,2.33f,.86f},paneled ? frame : stone);
+    front(g,1.03f,0,.065f,2.32f,.17f,anodized);
+    if (paneled) {
+        front(g,1.03f,0,.402f,2.13f,.395f,shadow);
+        front(g,1.04f,0,.402f,2.075f,.35f,frame);
+    } else {
+        for (float y : {-.42f,.42f})
+            front(g,1.03f,y,.41f,.015f,.52f,shadow);
+    }
     g.box({.56f,0,.775f},{1.06f,2.36f,.05f},trim);
     front(g,1.03f,0,.67f,2.30f,.047f,shadow);
     front(g,1.04f,0,.68f,2.23f,.014f,lit(light,2.7f));
@@ -622,26 +703,28 @@ void showWindow(Geo g,int room,RGB light,Mat trim) {
     const float rail=room==11 || room==15 ? .67f : -.77f;
     g.box({.97f,rail,1.82f},{.07f,.046f,2.04f},trim);
     front(g,1.015f,rail,1.77f,.014f,1.93f,shadow);
-    front(g,1.02f,0,1.14f,2.32f,.018f,nickel);
+    // Only the narrow fanlight is reflective. Opaque glass across the
+    // whole bay would hide the interior and all of the foreground stock.
+    front(g,.97f,0,2.59f,2.31f,.33f,glass(mixColor(0x365469,light,.21f)));
+    front(g,1.02f,0,2.39f,2.32f,.058f,trim);
+    front(g,.99f,0,2.72f,2.23f,.024f,lit(light,1.86f));
 }
 
-void windowBay(Geo g,Zone zone,RGB light,bool branded,bool campaign,int room) {
+void windowBay(Geo g,Zone zone,RGB light,bool branded,bool campaign,int room,Mat frame) {
     const bool food=room==8 || room==6;
     const Mat rails=zone==Zone::Crown ? brass : nickel;
     g.interior({.07f,0,1.53f},read,room,2.43f,2.62f,2.93f);
     front(g,.09f,0,2.76f,2.33f,.07f,lit(light,3.35f));
-    for (float side : {-1.f,1.f}) {
-        g.box({.54f,side*1.215f,1.39f},{.96f,.11f,2.90f},anodized);
-        front(g,1.03f,side*1.215f,1.92f,.028f,1.78f,rails);
-        if (zone==Zone::Lantern)
-            front(g,1.04f,side*1.215f,1.84f,.11f,.12f,lit(0x386989,.54f));
-    }
+    windowFrame(g,zone,frame,rails);
+    const bool collection=room==15 && (branded || zone==Zone::Northline);
+    if (!food && !collection && !campaign && !branded && room!=13)
+        return showWindow(g,room,light,rails,frame);
     g.box({.82f,0,2.38f},{.29f,2.34f,.065f},rails);
     if (food) {
         counter(g,zone,branded,room);
-    } else if (room==15 && (branded || zone==Zone::Northline)) {
+    } else if (collection) {
         lockers(g,zone,branded);
-    } else if (campaign || branded || room==13) {
+    } else {
         g.box({.80f,0,.19f},{.47f,2.34f,.47f},stone);
         g.box({.87f,0,.43f},{.47f,2.37f,.068f},rails);
         for (float side : {-1.f,1.f}) {
@@ -662,8 +745,6 @@ void windowBay(Geo g,Zone zone,RGB light,bool branded,bool campaign,int room) {
                 lettering(g,{.73f,0,1.38f},text,.14f,shadow);
             }
         }
-    } else {
-        showWindow(g,room,light,rails);
     }
     if (campaign) {
         const bool campus=zone==Zone::Helix;
@@ -726,14 +807,12 @@ void kiosk(Geo g,RGB tube,int campaign) {
         front(g,.83f,-.46f,.22f+.052f*i,.58f,.028f,shadow);
 }
 
-void displayCase(Geo g,RGB light,RGB tube,unsigned seed,bool machine,int room) {
+void displayCase(Geo g,Zone zone,RGB light,RGB tube,unsigned seed,bool machine,int room,Mat frame) {
     g.interior({.08f,0,1.42f},read,room,2.38f,2.83f,2.53f);
-    for (float side : {-1.f,1.f})
-        g.box({.52f,side*1.22f,1.36f},{.93f,.13f,2.96f},anodized);
+    const Mat rails=zone==Zone::Crown ? brass : nickel;
+    windowFrame(g,zone,frame,rails);
     if (!machine && room!=9) {
-        showWindow(g,room,light,nickel);
-        g.box({.77f,0,2.76f},{.47f,2.32f,.18f},anodized);
-        front(g,1.02f,0,2.73f,1.89f,.043f,lit(light,4.2f));
+        showWindow(g,room,light,rails,frame);
         return;
     }
     if (machine) {
@@ -797,6 +876,19 @@ void wingRooms(Geo g,float width,int count,int room,unsigned seed,bool detail,fl
     }
 }
 
+// Keep the foliage low and offset from the center of the display.
+void windowBox(Geo g,float sill,unsigned seed) {
+    const Mat clay{seed&1 ? 0x995940u : 0x677267u,.78f,0,0,Surface::Concrete};
+    g.box({.23f,0,sill},{.37f,.96f,.065f},anodized);
+    g.box({.235f,0,sill+.135f},{.31f,.86f,.205f},clay);
+    front(g,.399f,0,sill+.20f,.88f,.044f,steel(0x624736,.52f));
+    for (int i=-1;i<=1;++i) {
+        const float h=i ? .17f : .23f;
+        g.bough({.23f,i*.27f,sill+.215f+h},{.073f*i,-.24f,0},{.048f,0,h},
+                (seed>>(i+4))&1,0xdbe3b9);
+    }
+}
+
 void lounge(Geo g,float width,int panes,RGB light,RGB tube,bool freight,unsigned seed) {
     const float pitch=width/panes;
     const float sill=freight ? .97f : .59f+.11f*(seed%4);
@@ -825,7 +917,7 @@ void lounge(Geo g,float width,int panes,RGB light,RGB tube,bool freight,unsigned
         } else if (style==1) {
             bay.tube({.45f,offset,2.19f},{.45f,offset,2.96f},.016f,anodized,3,false);
             bay.cone({.45f,offset,1.9f},{.45f,offset,2.21f},.19f,.13f,lit(light,2.56f),6,false);
-            front(bay,.58f,offset,sill+.25f,.51f,.50f,rubber());
+            windowBox(bay.local({.28f,-offset,0}),sill+.033f,seed+i);
         } else if (style==2) {
             front(bay,.43f,0,sill+.18f,pitch-.3f,.36f,lit(0x66382d,.27f));
             const int lamps=pitch>3.5f && (seed&64) ? 2 : 1;
@@ -837,9 +929,10 @@ void lounge(Geo g,float width,int panes,RGB light,RGB tube,bool freight,unsigned
             }
         } else if (style==3) {
             // A narrow frosted band across the meeting room, clear above and below.
-            front(bay,.59f,0,1.41f,pitch-.15f,.44f,lit(mixColor(light,0x324756,.72f),.48f));
-            for (float z : {1.12f,1.70f})
-                front(bay,.59f,0,z,pitch-.15f,.034f,lit(light,.64f));
+            front(bay,.59f,0,1.41f,pitch-.15f,.18f,
+                  {mixColor(light,0x537080,.74f),.46f,.12f,.27f,Surface::Glass});
+            for (float z : {1.27f,1.55f})
+                front(bay,.59f,0,z,pitch-.15f,.021f,lit(light,.64f));
             front(bay,.71f,offset,1.68f,.058f,2.56f,nickel);
         } else {
             front(bay,.64f,offset,1.68f,.48f,2.56f,anodized);
@@ -1023,7 +1116,7 @@ void cornerShop(Geo lotFrame,const Lot& lot,float side,int room,RGB paint,bool c
     const float pitch=width/bays;
     const float sill=rng.range(.57f,.93f);
     const float head=sill+rng.range(2.36f,2.73f);
-    const Mat trim=market ? lacquer(paint) : anodized;
+    const Mat trim=market ? lacquer(paint) : steel(mixColor(paint,0xacaba1,.31f),.45f);
     const RGB light=shopLight(lot.zone,room);
     const float shade=rng.range(.32f,.49f);
     seen|=1u<<room;
@@ -1036,6 +1129,8 @@ void cornerShop(Geo lotFrame,const Lot& lot,float side,int room,RGB paint,bool c
         wall.box({shade*.5f,0,head+.15f},{shade,width,.30f},trim);
         wall.box({.11f,0,sill},{.22f,width,.085f},nickel);
         front(wall,shade+.01f,0,head+.25f,width-.12f,.028f,brass);
+        front(wall,.14f,0,.055f,width,.19f,anodized);
+        front(wall,.14f,0,sill-.084f,width,.072f,shadow);
     }
     for (int i=0;i<bays;++i) {
         const unsigned seed=i ? rng.next() : 0;
@@ -1054,18 +1149,26 @@ void cornerShop(Geo lotFrame,const Lot& lot,float side,int room,RGB paint,bool c
         const float power=closed ? .62f : (i ? rng.range(.87f,1.72f) : 2.08f);
         wall.interior({.05f,y,(sill+head)*.5f},read,backdrop,w,head-sill,power,!closed);
         const bool blind=closed || rng.index(4)==0;
-        if (blind) front(wall,.075f,y,head-.32f,w,.64f,anodized);
+        const unsigned decor=mixBits(lot.seed^seed);
+        const float drop=closed ? 1.46f : .54f+.13f*((decor>>6)%4);
+        if (blind) front(wall,.075f,y,head-drop*.5f,w,drop,anodized);
         if (detail) continue;
+        const float stile=(pitch-w)*.5f;
         for (float hand : {-1.f,1.f}) {
-            const float jamb=y+hand*(w*.5f+.055f);
-            front(wall,.18f,jamb,(sill+head)*.5f,.11f,head-sill,trim);
+            const float jamb=y+hand*(w+stile)*.5f;
+            front(wall,.18f,jamb,(sill+head)*.5f,stile,head-sill,trim);
+            // Lantern's flood mark follows the masonry, never the glass.
+            if (market) front(wall,.19f,jamb,1.84f,stile,.12f,lit(0x386989,.38f));
             Geo reveal=wall.local({.115f,y+hand*w*.5f,0},-hand*Pi*.5f);
             front(reveal,0,0,(sill+head)*.5f,.13f,head-sill,anodized);
         }
-        front(wall,.14f,y,head-.48f,w,.067f,anodized);
+        front(wall,.14f,y,(sill+.10f)*.5f,.018f,sill-.10f,shadow);
+        const float lintel=head-.32f-.08f*((decor>>11)%3);
+        front(wall,.16f,y,lintel,w,.067f,anodized);
         if (blind) {
-            for (int slat=1;slat<=4;++slat)
-                front(wall,.09f,y,head-.14f*slat,w,.026f,nickel);
+            for (float slat=.13f;slat<drop;slat+=.13f)
+                front(wall,.09f,y,head-slat,w,.023f,steel(0x7a8284,.55f));
+            front(wall,.11f,y,head-drop,w,.049f,trim);
         } else if (market && (room==6 || room==7 || room==8)) {
             const float u=y-side*w*.28f;
             const float bottom=std::max(2.f,head-1.19f);
@@ -1073,10 +1176,14 @@ void cornerShop(Geo lotFrame,const Lot& lot,float side,int room,RGB paint,bool c
             wall.cone({.22f,u,bottom},{.22f,u,bottom+.5f},.15f,.12f,lit(ivory,1.93f),6);
             wall.tube({.22f,u,bottom},{.22f,u,bottom+.04f},.155f,trim,6,false);
         } else {
-            front(wall,.15f,y+side*w*.20f,(sill+head)*.5f,.074f,head-sill,anodized);
+            const float rail=y+side*w*((decor&1) ? .24f : -.16f);
+            front(wall,.11f,y,(lintel+head)*.5f,w,head-lintel,glass(mixColor(0x344454,light,.20f)));
+            front(wall,.15f,rail,(sill+head)*.5f,.074f,head-sill,anodized);
+            front(wall,.17f,rail,lintel+.14f,.024f,.22f,nickel);
+            if (!market && w>2.4f && decor%3==0)
+                windowBox(wall.local({0,y-side*w*.25f,0}),sill+.075f,decor);
         }
     }
-    if (market) front(wall,.19f,0,1.84f,width,.12f,lit(0x386989,.38f));
     front(wall,shade+.01f,-side*width*.16f,head+.045f,width*.56f,.046f,lit(light,closed?.32f:2.65f));
 }
 
@@ -1181,10 +1288,9 @@ void shopGeometry(Tile& out,const Lot& lot,int detail) {
                 cornerShop({out.mesh,pose(lot.base,lot.yaw)},lot,sign,room,paint,closed,seen,detail);
     }
 
+    canopy(g,half,zone,light,tube,closed,paint,style,detail);
     if (detail) {
         g.box({.54f,0,1.91f},{1.04f,half*2,4.08f},anodized);
-        g.box({1.19f,0,2.94f},{.30f,half*2-.32f,.18f},market?lacquer(paint):nickel);
-        front(g,1.345f,0,2.94f,half*2-.46f,.09f,lit(tube,closed?.35f:6.f));
         if (closed) return;
         g.interior({1.08f,door,1.54f},read,adjoiningRoom(room),2.30f,2.48f,1.92f);
         front(g,1.09f,door,2.61f,2.22f,.26f,lit(light,3));
@@ -1202,18 +1308,19 @@ void shopGeometry(Tile& out,const Lot& lot,int detail) {
         return;
     }
 
-    canopy(g,half,zone,light,tube,closed,paint,style);
-    entrance(g.local({0,door,0}),zone,branded,light,closed,tube,room);
+    const Mat frame=market ? lacquer(tint(paint,1.24f)) : crown ? steel(0x786452,.36f) :
+                    (style&128) ? anodized : steel(mixColor(paint,0xbcc2bd,.32f),.44f);
+    entrance(g.local({0,door,0}),zone,branded,light,closed,tube,room,frame);
     if (loading) {
         rollerDoor(g.local({0,display,0}),wide?6.f:3.f,zone,branded);
     } else {
         Geo window=g.local({0,display,0});
         if (closed) rollerDoor(window,3,zone,false);
-        else windowBay(window,zone,light,branded,campaign,room);
+        else windowBay(window,zone,light,branded,campaign,room,frame);
         if (wide) {
             Geo bay=g.local({0,other,0});
             if (service) rollerDoor(bay,3,zone,false);
-            else displayCase(bay,light,tube,layout,vending,sideRoom);
+            else displayCase(bay,zone,light,tube,layout,vending,sideRoom,frame);
         }
     }
     fascia(g.local({0,signY,signZ}),zone,signWidth,layout>>5,branded,closed,tube,name,paint);

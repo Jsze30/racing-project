@@ -165,14 +165,17 @@ void wraithSuspension(Geo g, const Vehicle& v) {
 void playerLights(std::vector<Lamp>& lamps, const Vehicle& v, const Frame& body) {
     // Positive-side optical centers, just beyond the bezels. The switched
     // lens surfaces themselves are part of movingParts.
-    constexpr std::array<V3,ModelCount> heads{{
+    constexpr V3 heads[]{
         {2.106f,.621f,.383f}, {2.353f,.734f,.575f}, {2.188f,.652f,.458f},
-        {2.359f,.562f,.495f}, {.909f,.114f,.798f}, {.960f,.026f,.783f}
-    }};
-    constexpr std::array<V3,ModelCount> stops{{
+        {2.359f,.562f,.495f}, {.909f,.114f,.798f}, {.960f,.026f,.783f},
+        {2.360f,.690f,.536f}, {2.360f,.775f,.604f}, {2.360f,.728f,.626f}
+    };
+    constexpr V3 stops[]{
         {-2.320f,.657f,.634f}, {-2.450f,.684f,.719f}, {-2.206f,.756f,.613f},
-        {-2.275f,.778f,.611f}, {-1.069f,.051f,.902f}, {-1.095f,0,.773f}
-    }};
+        {-2.275f,.778f,.611f}, {-1.069f,.051f,.902f}, {-1.095f,0,.773f},
+        {-2.256f,.579f,.671f}, {-2.288f,.665f,.657f}, {-2.370f,.655f,.668f}
+    };
+    static_assert(std::size(heads) == ModelCount && std::size(stops) == ModelCount);
     const Spec& s = spec(v.model);
     const auto index = static_cast<std::size_t>(s.model);
     for (float side : {-1.f,1.f}) {
@@ -373,6 +376,9 @@ FleetMesh vehicleMesh(Model model, int finish) {
     case Model::Halcyon: halcyon(body,s); break;
     case Model::Kite: kite(body,s); break;
     case Model::Wraith: wraith(body,s); break;
+    case Model::P1: p1(body,s); break;
+    case Model::MissionS: missionS(body,s); break;
+    case Model::SVJ: svj(body,s); break;
     }
     fixedTrim(body,model);
     if (s.bike) rider(body,s);

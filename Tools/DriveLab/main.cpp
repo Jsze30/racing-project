@@ -241,7 +241,8 @@ static void trafficAndGarage(const Map& city) {
     g.action(Action::Back);
     require(!g.paused() && g.player.model == Model::Kestrel, "Garage cancel changed vehicle");
     constexpr Action picks[]{Action::Pick1, Action::Pick2, Action::Pick3,
-                             Action::Pick4, Action::Pick5, Action::Pick6};
+                             Action::Pick4, Action::Pick5, Action::Pick6,
+                             Action::Pick7, Action::Pick8, Action::Pick9};
     static_assert(std::size(picks) == ModelCount);
     for (int i = 1; i <= ModelCount; ++i) {
         const int index = i % ModelCount;

@@ -688,6 +688,10 @@ const Mesh& trafficWheel(int style) {
     return wheels[std::clamp(style,Compact,Sedan)];
 }
 
+float TrafficCar::halfLength() const { return profiles[std::clamp(style,Compact,Sedan)].length; }
+float TrafficCar::halfWidth() const { return profiles[std::clamp(style,Compact,Sedan)].width; }
+float TrafficCar::height() const { return profiles[std::clamp(style,Compact,Sedan)].roof; }
+
 std::array<Frame,4> trafficWheelFrames(const TrafficCar& car,const Frame& body) {
     std::array<Frame,4> frames;
     int i=0;

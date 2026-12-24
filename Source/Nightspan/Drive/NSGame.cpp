@@ -15,16 +15,50 @@ bool validPose(const Vehicle& v) {
            std::isfinite(v.heave) && v.heave >= -2.f;
 }
 
-void sampleControls(Controls& input, const Controls& raw, float speed) {
+void changeDirection(Game& game) {
+    // Never carry a throttle release ramp across a gear reversal.
+    game.filtered.throttle = 0;
+    game.player.accelDemand = 0;
+    game.player.gear = game.player.gear < 0 ? 1 : -1;
+    game.player.shiftTime = 0;
+    game.directionHold = 0;
+}
+
+void sampleControls(Game& game, Controls raw) {
+    Controls& input = game.filtered;
+    Vehicle& player = game.player;
+    const float speed = std::abs(player.speed());
+    if (raw.directional) {
+        const bool forward = raw.throttle > 0, backward = raw.brake > 0;
+        const bool opposed = player.gear < 0 ? forward : backward;
+        // Hold the service brake through a short stop, including on grades.
+        // Sideways motion also blocks the shift.
+        if (opposed && forward != backward && !raw.handbrake && len(player.velocity.xy()) < .3f) {
+            game.directionHold += FixedDt;
+            if (game.directionHold >= .175f) changeDirection(game);
+        } else {
+            game.directionHold = 0;
+        }
+        if (player.gear < 0) std::swap(raw.throttle, raw.brake);
+    }
+    // Space can arrive on the same tick that the driver releases W or S.
+    const bool releasingKey = input.directional && raw.throttle == 0 && raw.brake == 0;
+    if ((raw.directional || releasingKey) && (raw.brake > 0 || raw.handbrake)) {
+        raw.throttle = input.throttle = 0;
+        player.accelDemand = 0;
+    }
     float steer = clamp(raw.steer, -1, 1);
-    const float gas = sat(raw.throttle), brake = sat(raw.brake);
     if (raw.analog) {
         input.steer = lerp(steer, steer * steer * steer, .4f * sat(speed / 30));
-        input.throttle = gas;
-        input.brake = brake;
     } else {
         if (input.steer * steer < 0) steer = 0;
         input.steer = approach(input.steer, steer, FixedDt / (steer == 0 ? .12f : .25f));
+    }
+    const float gas = sat(raw.throttle), brake = sat(raw.brake);
+    if (raw.analog && !raw.directional) {
+        input.throttle = gas;
+        input.brake = brake;
+    } else {
         input.throttle = approach(input.throttle, gas, FixedDt / (gas > input.throttle ? .15f : .1f));
         input.brake = approach(input.brake, brake, FixedDt / (brake > input.brake ? .075f : .1f));
     }
@@ -34,6 +68,7 @@ void sampleControls(Controls& input, const Controls& raw, float speed) {
     input.lookY = raw.lookY;
     input.lookBack = raw.lookBack;
     input.reset = raw.reset;
+    input.directional = raw.directional;
 }
 
 bool safeGap(const Spawn& spawn, const Traffic& traffic, const Spec& candidate) {
@@ -47,6 +82,12 @@ bool safeGap(const Spawn& spawn, const Traffic& traffic, const Spec& candidate) 
     return true;
 }
 
+bool supportedSpawn(const City& city, const Spawn& spawn, const Traffic& traffic, const Spec& candidate) {
+    if (!safeGap(spawn, traffic, candidate)) return false;
+    const Hit sample = city.sample(spawn.p, spawn.road);
+    return sample.road == spawn.road && std::abs(sample.groundZ - spawn.p.z) < .35f;
+}
+
 Spawn safeSpawn(const Game& game, Model model) {
     const City& city = *game.city;
     const Vehicle& v = game.player;
@@ -55,18 +96,13 @@ Spawn safeSpawn(const Game& game, Model model) {
     const Road& road = city.roads[here.road];
     const bool forward = road.oneWay || dot(dir(v.yaw), here.tangent.xy()) >= 0;
     const Spec& candidate = spec(model);
-    const auto safe = [&](const Spawn& spawn) {
-        if (!safeGap(spawn, game.traffic, candidate)) return false;
-        const Hit sample = city.sample(spawn.p, spawn.road);
-        return sample.road == spawn.road && std::abs(sample.groundZ - spawn.p.z) < .35f;
-    };
     constexpr float range = 200.f;
     const float clearance = 17.f + .5f * candidate.length;
     const float margin = std::min(road.length() * .5f, clearance);
     for (float d = 0; d <= range; d += 10.f) {
         for (float s : {here.s + d, here.s - d}) {
             const Spawn spawn = laneSpawn(city, here.road, clamp(s, margin, road.length() - margin), forward);
-            if (safe(spawn)) return spawn;
+            if (supportedSpawn(city, spawn, game.traffic, candidate)) return spawn;
         }
         if (here.s - d <= margin && here.s + d >= road.length() - margin) break;
     }
@@ -90,7 +126,7 @@ Spawn safeSpawn(const Game& game, Model model) {
                 const float total = distance + d;
                 if (total > nearest || (total == nearest && !onRoute)) break;
                 const Spawn spawn = laneSpawn(city, id, next.a == node ? d : next.length() - d, nextForward);
-                if (!safe(spawn)) continue;
+                if (!supportedSpawn(city, spawn, game.traffic, candidate)) continue;
                 best = spawn;
                 nearest = total;
                 break;
@@ -111,7 +147,8 @@ void show(Game& game, Screen next, int focus = 0) {
     game.selection = focus;
     if (next == Screen::Garage) game.previewFinish = game.finishes[focus];
     game.resetTime = 0;
-    game.needResetRelease = game.filtered.reset;
+    game.directionHold = 0;
+    game.needResetRelease = game.needResetRelease || game.filtered.reset;
     // The frozen lens still faces backward if Q was held when pausing.
     const bool rearView = game.filtered.lookBack;
     game.filtered = {};
@@ -124,7 +161,7 @@ void show(Game& game, Screen next, int focus = 0) {
     }
     if (next == Screen::Photo) {
         game.notify(game.gamepad ? "Right stick  Orbit    Triggers  Distance    LB / RB  Lens    Y  Time    A  Save    B  Back"
-                                 : "Mouse  Orbit    W / S  Distance    A / D  Lens    T  Time    Return  Save    Esc  Back");
+                                 : "Mouse  Orbit    W / S  Distance    A / D  Lens    T  Time    Space  Save    Esc  Back");
         game.noticeTime = 5.f;
     }
 }
@@ -168,9 +205,10 @@ bool againstTraffic(const City& city, const Vehicle& v) {
 }
 
 void confirmArrival(Game& game, int destination) {
-    if (!game.hud || game.nav.destination >= 0 || destination < 0 ||
-        destination >= int(destinations().size())) return;
-    game.notify("Arrived at " + std::string(destinations()[destination].name));
+    if (!game.hud || game.nav.destination >= 0 || destination < 0) return;
+    if (destination == Navigation::Custom) game.notify("Waypoint reached");
+    else if (destination < int(destinations().size()))
+        game.notify("Arrived at " + std::string(destinations()[destination].name));
 }
 
 int trafficTarget(const City& city, const Vehicle& player) {
@@ -249,6 +287,7 @@ void Game::setVehicle(Model model, Spawn spawn) {
     accumulator = 0;
     traffic.clearAt(spawn.p, 7);
     filtered = {};
+    directionHold = 0;
     resetTime = 0;
     wrongWayTime = 0;
     rig = {};
@@ -260,10 +299,126 @@ void Game::setVehicle(Model model, Spawn spawn) {
     if (nav.destination >= 0) nav.choose(nav.destination, *city, player);
 }
 
+Spawn Game::waypoint(V2 target, int preferRoad) const {
+    if (!std::isfinite(len2(target))) return city->garage;
+    const Spec& vehicle = spec(player.model);
+    constexpr float localRadius = 16.f;
+    Spawn best;
+    float nearest = localRadius;
+    const auto safe = [&](const Spawn& spawn) {
+        if (!supportedSpawn(*city, spawn, traffic, vehicle)) return false;
+        // Run the same parked step as setVehicle, then reject any wall or rail correction.
+        Vehicle probe = spawnVehicle(player.model, spawn);
+        integrateVehicle(probe, {}, *city, FixedDt, weather.wet);
+        if (!validPose(probe)) return false;
+        for (int i = 0; i < 4; i += vehicle.bike ? 2 : 1)
+            if (!probe.wheels[i].contact) return false;
+        constrainVehicle(probe, *city, spawn.p, FixedDt);
+        return probe.road == spawn.road && len2(probe.p.xy() - spawn.p.xy()) < 1.e-6f;
+    };
+
+    const auto project = [&](V2 a, V2 b) {
+        const V2 d = b - a;
+        return len2(d) > 0 ? sat(dot(target - a, d) / len2(d)) : 0.f;
+    };
+    const auto searchLane = [&](int id, float lo, float hi, float offset, float sign) {
+        const Road& road = city->roads[id];
+        const V2 a = road.surface(lo, offset).xy(), b = road.surface(hi, offset).xy();
+        const float station = lerp(lo, hi, project(a, b));
+        const auto consider = [&](float s) {
+            const V3 p = road.surface(s, offset);
+            const float distance = len(p.xy() - target);
+            if (distance >= nearest) return true;
+            const Spawn spawn{p, heading(road.tangent(s).xy() * sign), id};
+            if (!safe(spawn)) return false;
+            best = spawn;
+            nearest = distance;
+            return true;
+        };
+        if (consider(station)) return;
+        // Traffic can block only part of a lane. Find the first clear point
+        // on either side and refine the edge of the gap to within a centimeter.
+        for (float end : {lo, hi}) {
+            float blocked = station;
+            while (blocked != end) {
+                float clear = approach(blocked, end, .25f);
+                if (!consider(clear)) {
+                    blocked = clear;
+                    continue;
+                }
+                for (int i = 0; i < 5; ++i) {
+                    const float mid = (blocked + clear) * .5f;
+                    if (consider(mid)) clear = mid;
+                    else blocked = mid;
+                }
+                break;
+            }
+        }
+    };
+
+    const auto searchRoad = [&](int id) {
+        const Road& road = city->roads[id];
+        const bool apron = city->apron(road);
+        const auto setback = [&](int node) {
+            if (apron && node == road.a) return 0.f;
+            float cut = junctionSetback(*city, road, node);
+            if (cut == 0 && node >= 0) {
+                const auto& arms = city->nodes[node].roads;
+                // A straight deck seam needs no buffer. Give unmarked merges
+                // enough room for the entire car to clear the shared pavement.
+                if (arms.size() == 2 && dot(city->roads[arms[0]].outwardAxis(node),
+                                            city->roads[arms[1]].outwardAxis(node)) < -.999f) return 0.f;
+                for (int arm : arms) {
+                    const Road& other = city->roads[arm];
+                    // Traffic reserves the first 48 m while a ramp crosses the through lanes.
+                    if (road.kind == Street::Ramp && other.kind == Street::Express)
+                        cut = std::max(cut, std::min(48.f, road.length() * .35f));
+                    cut = std::max(cut, other.halfWidth);
+                }
+            }
+            return cut + .5f * vehicle.length + 1.f;
+        };
+        const float start = setback(road.a), finish = road.length() - setback(road.b);
+        for (std::size_t i = 1; i < road.path.size(); ++i) {
+            const float lo = std::max(start, road.arc[i - 1]), hi = std::min(finish, road.arc[i]);
+            if (lo > hi) continue;
+            const V2 a = road.path[i - 1].xy(), b = road.path[i].xy();
+            const float reach = nearest + road.halfWidth;
+            if (len2(lerp(a, b, project(a, b)) - target) > reach * reach) continue;
+            if (apron) {
+                // The garage has one unmarked driveway facing Ferry Street.
+                searchLane(id, lo, hi, 0, 1);
+                continue;
+            }
+            for (int lane = 0; lane < road.lanes; ++lane) {
+                const float offset = road.laneOffset(lane);
+                searchLane(id, lo, hi, offset, 1);
+                if (!road.oneWay) searchLane(id, lo, hi, -offset, -1);
+            }
+        }
+    };
+
+    // Honor the authored deck inside the arrival radius. Otherwise compare
+    // horizontal distance alone, with road order breaking ties at crossings.
+    const int count = int(city->roads.size());
+    if (preferRoad >= 0 && preferRoad < count) {
+        searchRoad(preferRoad);
+        if (best.road == preferRoad && atStop(best.p, {target, best.p.z})) return best;
+    }
+    // Bound expensive tire and body checks even when a long road starts
+    // kilometers from the click. The final pass also covers off-map targets.
+    for (float radius : {localRadius, 64.f, 256.f, 1024.f, std::numeric_limits<float>::infinity()}) {
+        nearest = radius;
+        for (int id = 0; id < count; ++id) searchRoad(id);
+        if (best.road >= 0) return best;
+    }
+    return city->garage;
+}
+
 void Game::recover() {
     setVehicle(player.model, safeSpawn(*this, player.model));
     needResetRelease = true;
-    notify(player.road == city->garage.road ? "West Quay Garage" : "Back on the road");
+    notify(player.road == city->garage.road ? "West Quay Garage" : "Recovered and repaired");
 }
 
 void Game::frame(float delta, Controls raw) {
@@ -275,6 +430,7 @@ void Game::frame(float delta, Controls raw) {
         if (previewing()) previewRig.update(visible(), *city, raw, screen, view, delta);
         return;
     }
+    if (!raw.directional) directionHold = 0;
     accumulator += delta;
     while (accumulator >= FixedDt) {
         accumulator -= FixedDt;
@@ -292,13 +448,12 @@ void Game::frame(float delta, Controls raw) {
             if (resetTime >= 1.f - 1.e-6f) recover();
         }
         const bool cut = rig.cut || raw.lookBack != filtered.lookBack;
-        sampleControls(filtered, raw, std::abs(player.speed()));
+        sampleControls(*this, raw);
         previous = player;
         lastLens = rig.lens;
         integrateVehicle(player, filtered, *city, FixedDt, weather.wet);
         if (validPose(player)) {
-            traffic.tick(*city, player, seconds, FixedDt, trafficTarget(*city, player));
-            constrainVehicle(player, *city, previous.p, FixedDt);
+            traffic.tick(*city, player, seconds, FixedDt, trafficTarget(*city, player), previous.p);
         }
         if (!validPose(player)) {
             ++emergencyResets;
@@ -314,7 +469,88 @@ void Game::frame(float delta, Controls raw) {
     }
 }
 
+const Destination* Game::mapGoal() const {
+    if (selection == Navigation::Custom) return &mapPin;
+    if (selection >= 0 && selection < int(destinations().size())) return &destinations()[selection];
+    return nullptr;
+}
+
+void Game::panMap(V2 world) {
+    if (!inMap()) return;
+    mapMoved = true;
+    mapCenter = {clamp(world.x, -3000.f, 3000.f), clamp(world.y, -2600.f, 2400.f)};
+}
+
+void Game::zoomMap(float factor,V2 anchor) {
+    if (!inMap()) return;
+    const float zoom = clamp(mapZoom * factor, 1.f, 64.f);
+    if (zoom == 1.f) {
+        mapMoved = false;
+    } else if (zoom != mapZoom) {
+        // The point under the cursor stays put even over a bridge or tunnel.
+        panMap(anchor + (mapCenter-anchor) * (mapZoom/zoom));
+    }
+    mapZoom = zoom;
+}
+
+void Game::pinAt(V2 world) {
+    if (!inMap()) return;
+    const Spawn spot = waypoint(world);
+    if (spot.road < 0) return;
+    const Road& road = city->roads[spot.road];
+    mapPin = {road.kind == Street::Ramp || road.name.empty() ? std::string_view("Waypoint") :
+              std::string_view(road.name), spot.p};
+    selection = Navigation::Custom;
+}
+
+void Game::select(int index) {
+    if (screen == Screen::Garage && index >= 0 && index < ModelCount) {
+        if (selection != index) previewFinish = finishes[index];
+        selection = index;
+    } else if (inMap() && index >= 0 && index <= int(destinations().size())) {
+        selection = index;
+        if (const Destination* stop = mapGoal(); stop && mapMoved) panMap(stop->p.xy());
+    } else if (screen == Screen::Pause && index >= 0 && index < 8) {
+        selection = index;
+    }
+}
+
 void Game::action(Action command,const Controls* pedals) {
+    if (command == Action::Repair && (screen == Screen::Drive || screen == Screen::Pause)) {
+        const bool damaged = player.damage.revision != 0;
+        player.damage = previous.damage = {};
+        if (screen == Screen::Pause) show(*this,Screen::Drive);
+        notify(damaged ? "Vehicle repaired" : "No damage");
+        return;
+    }
+    if (inMap()) {
+        if (command == Action::Fit) {
+            mapZoom = 1;
+            mapMoved = false;
+            return;
+        }
+        if (command == Action::Pin) {
+            pinAt(mapCenter);
+            return;
+        }
+        if (command == Action::ZoomIn || command == Action::ZoomOut) {
+            zoomMap(command == Action::ZoomIn ? 1.6f : .625f, mapCenter);
+            return;
+        }
+        if (command == Action::Teleport) {
+            const auto* stop = mapGoal();
+            if (!stop) return;
+            const Spawn target = waypoint(stop->p.xy(), city->sample(stop->p).road);
+            if (target.road < 0) return;
+            if (nav.destination == selection) nav = {};
+            setVehicle(player.model, target);
+            show(*this,Screen::Drive);
+            const auto& road = city->roads[target.road];
+            notify(std::string(zoneName(zoneAt(target.p.xy()))) + (road.kind == Street::Ramp || road.name.empty()
+                   ? "" : "   /   " + road.name));
+            return;
+        }
+    }
     if (screen == Screen::Time) {
         if (command == Action::Weather) {
             weatherMenu = !weatherMenu;
@@ -362,10 +598,7 @@ void Game::action(Action command,const Controls* pedals) {
     const int pick = int(command) - int(Action::Pick1);
     if (pick >= 0 && pick < ModelCount && (screen == Screen::Drive || screen == Screen::Garage)) {
         if (screen != Screen::Garage) show(*this, Screen::Garage, pick);
-        else if (selection != pick) {
-            selection = pick;
-            previewFinish = finishes[pick];
-        }
+        else select(pick);
         return;
     }
     if (command == Action::Left || command == Action::Right) {
@@ -402,7 +635,13 @@ void Game::action(Action command,const Controls* pedals) {
         const auto next = command == Action::Routes ? Screen::Routes : Screen::Atlas;
         const int district = nav.destination >= 0 ? nav.destination : int(zoneAt(player.p.xy()));
         if (screen == next) action(Action::Back);
-        else show(*this, next, district);
+        else {
+            show(*this, next, district);
+            mapZoom = 1;
+            mapMoved = false;
+            mapCenter = player.p.xy();
+            if (district == Navigation::Custom) mapPin = nav.pin;
+        }
         return;
     }
     if (command == Action::Photo) {
@@ -418,13 +657,10 @@ void Game::action(Action command,const Controls* pedals) {
             // The pedal dead zones have already been applied. At a stop the
             // driver can press the brake and change direction in one frame.
             const Controls& demand = pedals ? *pedals : filtered;
+            if (demand.directional) return;
             if (len(player.velocity.xy()) < .3f && (player.parking || demand.brake > 0) &&
                 demand.throttle == 0) {
-                // Never carry a keyboard release ramp across a gear reversal.
-                filtered.throttle = 0;
-                player.accelDemand = 0;
-                player.gear = player.gear < 0 ? 1 : -1;
-                player.shiftTime = 0;
+                changeDirection(*this);
                 notify(player.gear < 0 ? "Reverse" : "Drive");
             } else if (demand.throttle > 0 && demand.brake > 0) {
                 notify("Release the throttle and keep braking to shift");
@@ -440,11 +676,11 @@ void Game::action(Action command,const Controls* pedals) {
     }
     if (command == Action::Prev || command == Action::Next) {
         const int count = screen == Screen::Garage ? ModelCount :
-                          screen == Screen::Pause ? 7 : int(destinations().size()) + 1;
+                          screen == Screen::Pause ? 8 : int(destinations().size()) + 1;
         const int step = command == Action::Next ? 1 : -1;
-        selection = screen == Screen::Pause ? std::clamp(selection + step, 0, count - 1)
-                                            : (selection + count + step) % count;
-        if (screen == Screen::Garage) previewFinish = finishes[selection];
+        const int start = selection == Navigation::Custom && inMap() ? (step == 1 ? -1 : count) : selection;
+        select(screen == Screen::Pause ? std::clamp(start + step, 0, count - 1)
+                                       : (start + count + step) % count);
         return;
     }
     if (command != Action::Confirm) return;
@@ -456,7 +692,8 @@ void Game::action(Action command,const Controls* pedals) {
             case 3: action(Action::QualitySwitch); break;
             case 4: action(Action::Hud); break;
             case 5: action(Action::Time); break;
-            case 6: requestQuit = true; break;
+            case 6: action(Action::Repair); break;
+            case 7: requestQuit = true; break;
         }
     } else if (screen == Screen::Garage) {
         const Model model = Model(selection);
@@ -464,6 +701,7 @@ void Game::action(Action command,const Controls* pedals) {
         if (model != player.model) setVehicle(model, safeSpawn(*this, model));
         show(*this, Screen::Drive);
     } else {
+        if (selection == Navigation::Custom) nav.pin = mapPin;
         nav.choose(selection, *city, player);
         confirmArrival(*this, selection);
         if (!hud && nav.destination >= 0)
@@ -486,6 +724,7 @@ Vehicle Game::visible() const {
     v.roll = lerp(previous.roll, player.roll, f);
     v.heave = lerp(previous.heave, player.heave, f);
     v.steerAngle = lerp(previous.steerAngle, player.steerAngle, f);
+    v.aero = lerp(previous.aero, player.aero, f);
     for (int i = 0; i < 4; ++i) {
         const Wheel& a = previous.wheels[i];
         Wheel& b = v.wheels[i];

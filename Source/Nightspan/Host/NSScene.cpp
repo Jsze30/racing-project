@@ -234,6 +234,8 @@ class StreamedScene final : public Scene {
     UProceduralMeshComponent* hardware = nullptr;
     Model model = Model::Kestrel;
     int finish = 0;
+    Mesh undamaged;
+    uint32 damageRevision = 0;
     Mesh parts;
     Tile motion;
     // Keep the same primitive across frames so temporal reconstruction sees
@@ -352,7 +354,7 @@ class StreamedScene final : public Scene {
             entry.warm = (std::abs(cell.x - x) <= 1 && std::abs(cell.y - y) <= 1)
                       || (facing > .55f && entry.distance < 2 * CellSize);
             int band = 0;
-            while (band < Distant && entry.distance > radius[band] + (entry.band <= band ? 32.f : 0.f))
+            while (band < Distant && entry.distance > radius[band] + (warmed && entry.band <= band ? 32.f : 0.f))
                 ++band;
             entry.band = band;
             entry.wanted = Distant;
@@ -391,6 +393,14 @@ class StreamedScene final : public Scene {
             if (entry->band == 1) promote(*entry, 1);
             if (entry->wanted == Distant && entry->shown != Distant) retiring.push_back(entry);
         }
+        // After a jump, release the old close meshes first. Group neighbors so
+        // replacing several cells typically costs just one backdrop upload.
+        if (!warmed) {
+            std::sort(retiring.begin(), retiring.end(), [](const SceneCell* a, const SceneCell* b) {
+                if (a->shown != b->shown) return a->shown > b->shown;
+                return a->backdrop < b->backdrop;
+            });
+        }
     }
 
     void publish(SceneCell& entry, const Tile& tile) {
@@ -426,7 +436,14 @@ class StreamedScene final : public Scene {
             const auto incoming = entry.bytes[entry.wanted], outgoing = entry.bytes[entry.shown];
             return incoming < outgoing || skylineReserve + resident - outgoing + incoming <= memoryLimit;
         };
+        // While loading, allow only destination work and replacements that
+        // free room for it. Keep outstanding workers charged until they finish.
+        auto needed = [&](const SceneCell& entry) {
+            return entry.wanted != Distant && entry.wanted != entry.shown &&
+                (warmed || entry.warm || entry.bytes[entry.wanted] < entry.bytes[entry.shown]);
+        };
 
+        bool replan = false;
         for (auto it = jobs.begin(); it != jobs.end();) {
             if (!it->result.IsReady()) {
                 ++it;
@@ -434,11 +451,16 @@ class StreamedScene final : public Scene {
             }
             SceneCell& entry = *it->target;
             const Tile& tile = it->result.Get();
-            entry.bytes[it->detail] = residentBytes(tile.mesh);
-            if (it->detail == entry.wanted && !fits(entry)) {
+            const auto bytes = residentBytes(tile.mesh);
+            if (!warmed && entry.bytes[it->detail] != bytes) replan = true;
+            entry.bytes[it->detail] = bytes;
+            // Only cell and detail determine a mesh, so exact matches remain
+            // usable even if the destination changed while a worker ran.
+            const bool requested = it->detail == entry.wanted && needed(entry);
+            if (requested && !fits(entry)) {
                 // Leave worker slots free for cheaper replacements after a preset change.
-                plan(car,lens);
-            } else if (it->detail == entry.wanted) {
+                replan = true;
+            } else if (requested) {
                 // Replace the silhouette in the same frame to avoid double
                 // geometry or holes. Charge each changed block only once.
                 const auto cost = tile.mesh.bytes() + (entry.shown == Distant && !entry.backdrop->dirty
@@ -450,7 +472,10 @@ class StreamedScene final : public Scene {
             }
             it = jobs.erase(it);
         }
-        while (!retiring.empty() && FPlatformTime::Seconds() < deadline) {
+        // Reconcile measured sizes before deciding what is still missing,
+        // even with simulation time stopped on the loading screen.
+        if (replan) plan(car,lens);
+        while (!retiring.empty() && ((!warmed && !used) || FPlatformTime::Seconds() < deadline)) {
             SceneCell& entry = *retiring.back();
             const auto cost = entry.backdrop->dirty ? 0 : entry.backdrop->sourceBytes;
             if (used && used + cost > byteLimit) break;
@@ -470,6 +495,11 @@ class StreamedScene final : public Scene {
             entry.backdrop->dirty = true;
         }
         rebuildSkyline();
+        if (!warmed) {
+            warmed = std::all_of(visible.begin(), visible.end(), [](const SceneCell* entry) {
+                return !entry->warm || entry->shown <= entry->wanted;
+            });
+        }
 
         // Source vertices cost roughly a quarter of their uploaded size. Allow
         // twice that for vector growth and builder scratch, including ready jobs.
@@ -478,7 +508,7 @@ class StreamedScene final : public Scene {
         for (const TileJob& job : jobs) reserved += job.target->bytes[job.detail] / 2;
         for (SceneCell* entry : visible) {
             if (jobs.size() >= maxJobs) break;
-            if (entry->wanted == Distant || entry->wanted == entry->shown || !fits(*entry)) continue;
+            if (!needed(*entry) || !fits(*entry)) continue;
             const auto scratch = entry->bytes[entry->wanted] / 2;
             if (!jobs.empty() && reserved + scratch > scratchLimit) continue;
             if (std::any_of(jobs.begin(), jobs.end(), [entry](const TileJob& job) {
@@ -490,11 +520,6 @@ class StreamedScene final : public Scene {
             // even when a world closes with jobs still queued on the engine pool.
             jobs.push_back({entry, detail, Async(EAsyncExecution::ThreadPool,
                 [map = city, source = entry->source, detail] { return buildTile(*map,*source,detail); })});
-        }
-        if (!warmed) {
-            warmed = std::all_of(visible.begin(), visible.end(), [](const SceneCell* entry) {
-                return !entry->warm || entry->shown <= entry->wanted;
-            });
         }
     }
 
@@ -551,24 +576,35 @@ class StreamedScene final : public Scene {
                            && !game.photoView() && !lens.hideCar;
         const bool exterior = !interior && !lens.hideCar;
         const bool changed = !body || car.model != model || game.finish() != finish;
+        const bool newShape = changed || car.damage.revision != damageRevision;
         if (changed) {
             model = car.model;
             finish = game.finish();
-            const FleetMesh fleet = vehicleMesh(model,finish);
+            FleetMesh fleet = vehicleMesh(model,finish);
             if (!body) {
                 body = upload->create(true);
                 cabin = upload->create(false);
                 moving = upload->create(false);
                 hardware = upload->create(true);
             }
-            upload->set(body, fleet.body);
+            undamaged = std::move(fleet.body);
             upload->set(cabin, fleet.cockpit);
             for (int i = 0; i < 4; ++i) {
                 if (!wheels[i] && !fleet.wheels[i].empty()) wheels[i] = upload->create(true);
                 if (wheels[i]) upload->set(wheels[i], fleet.wheels[i]);
             }
         }
-        if (changed || qualityChanged) reflection.bind(body,quality,model);
+        if (newShape) {
+            damageRevision = car.damage.revision;
+            if (damageRevision && !spec(model).bike) {
+                // Always work from the original skin. Repeated impacts do not
+                // bend a previously displaced vertex a second time.
+                Mesh shell = undamaged;
+                deform(shell,car);
+                upload->set(body,shell);
+            } else upload->set(body,undamaged);
+        }
+        if (newShape || qualityChanged) reflection.bind(body,quality,model);
         body->SetVisibility(exterior);
         cabin->SetVisibility(interior);
         if (exterior || interior) upload->place(interior ? cabin : body, car.body());
@@ -589,7 +625,7 @@ class StreamedScene final : public Scene {
         const bool viewChanged = (raining || game.photoView()) &&
             (len2(lens.p - lastLens.p) != 0.f || lens.yaw != lastLens.yaw || lens.pitch != lastLens.pitch ||
              lens.roll != lastLens.roll || lens.fov != lastLens.fov);
-        if (!changed && !qualityChanged && !viewChanged && lastTime == sampleTime
+        if (!newShape && !qualityChanged && !viewChanged && lastTime == sampleTime
             && game.weather.rain == lastWeather.rain && game.weather.wet == lastWeather.wet && daylight == lastDaylight
             && lastFov == fov && lastExterior == exterior && len2(focus - car.p) == 0.f) return;
         motion.mesh.vertices.clear();
@@ -606,6 +642,7 @@ class StreamedScene final : public Scene {
             rainfall(motion.mesh,*city,car,eye,game.seconds,detail,game.weather.rain,daylight);
         // Use the same reflection as the body on active aero and suspension.
         // Traffic and street furniture never inherit the player's environment.
+        if (car.damage.revision && exterior) deform(parts,car,true);
         upload->set(hardware,parts,car.p,body->GetMaterial(int32(Surface::Paint)));
         upload->set(moving,motion.mesh,car.p);
         updatePassing({nearby.data(),placed},game.seconds);
@@ -645,8 +682,12 @@ public:
         quality = game.quality;
         upload->setRoadWetness(game.weather.wet);
         if (qualityChanged) resetSilhouettes();
+        // Half a cell in one frame is well beyond normal driving, even at
+        // the simulation's 125 ms cap. Garage and photo orbits move only the eye.
+        const bool relocated = current != -1 && len2(car.p.xy() - focus.xy()) > .25f * CellSize * CellSize;
+        if (relocated) warmed = false;
         elapsed += dt;
-        if (qualityChanged || elapsed >= .1f || current != cellKey(cellCoord(car.p.x),cellCoord(car.p.y))
+        if (relocated || qualityChanged || elapsed >= .1f || current != cellKey(cellCoord(car.p.x),cellCoord(car.p.y))
             || dot(car.velocity.xy(), travel) < -1.f || dot(dir(lens.yaw), look) < .9f)
             plan(car,lens);
         stream(car,lens);
@@ -658,7 +699,7 @@ public:
         // The weather picker runs with simulation time stopped. Natural fronts keep the normal capture cadence.
         const bool weatherEdited = game.seconds == lastSeconds && (game.weather.cloud != lastWeather.cloud ||
             game.weather.rain != lastWeather.rain || game.weather.wet != lastWeather.wet);
-        if (clockEdited || weatherEdited) {
+        if (relocated || clockEdited || weatherEdited) {
             rear.invalidate();
             reflection.invalidate();
         }

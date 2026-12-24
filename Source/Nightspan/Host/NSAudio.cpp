@@ -26,7 +26,8 @@ class Track {
     TWeakObjectPtr<UAudioComponent> component;
     TArray<uint8> storage;
     TConstArrayView<uint8> pcm;
-    int32 cursor = 0, reserve = BytesPerSecond / 4;
+    // Allow a quarter second of audio consumption even at twice source pitch.
+    int32 cursor = 0, reserve = BytesPerSecond / 2;
     float gain = 0.f, pitch = 1.f, cutoff = 18000.f;
     bool suspended = false;
 
@@ -374,12 +375,14 @@ public:
         const float blend = smooth(0.f, .22f, rpm + .095f * load);
         const float drive = std::sqrt(blend) * (.17f + .23f * load + .07f * rpm);
         const float rate = .62f + 1.3f * rpm;
-        const bool hybrid = v.model == Model::Vesper;
+        const bool hybrid = v.model == Model::Vesper || v.model == Model::P1;
+        const bool twelve = v.model == Model::Vesper || v.model == Model::SVJ;
         const float idleRate = s.bike ? 1.28f : hybrid ? 1.08f : 1.f;
         idle.loop(!s.electric && v.rpm > 0.f ? .24f * std::sqrt(1.f - blend) : 0.f,
                   idleRate + .22f * blend, motor, dt);
-        engine.loop(v.model == Model::Kestrel ? drive : 0.f, rate, motor, dt);
-        v12.loop(hybrid ? drive * .91f : 0.f, rate, motor, dt);
+        const float combustionPitch = v.model == Model::P1 ? 1.07f : v.model == Model::MissionS ? .91f : 1.f;
+        engine.loop(!s.bike && !s.electric && !twelve ? drive : 0.f, rate * combustionPitch, motor, dt);
+        v12.loop(twelve ? drive * .91f : 0.f, rate * (v.model == Model::SVJ ? 1.09f : 1.f), motor, dt);
         moto.loop(v.model == Model::Kite ? drive : 0.f, rate, motor, dt);
         const float turning = smooth(0.f, .085f, rpm);
         const float whine = turning * (.18f + .34f * load + .06f * rpm);
@@ -421,6 +424,8 @@ public:
         const float slide = std::max(std::sqrt(sat(scrub)), v.skid * contact);
         const float roll = sat((speed - 1.f) / 24.f) * contact;
         const float pace = sat(speed / 55.f);
+        // Retain the response around town, then carry the rush through sixth gear.
+        const float fast = sat((speed - 45.f) / 75.f);
         // The tire recording includes spray. Keep the tread audible as the road dries.
         float rainExposure = depth > 0.f ? 0.f : 1.f;
         if (depth == 0.f && (game.weather.wet > 0.f || game.weather.rain > 0.f)) {
@@ -431,14 +436,14 @@ public:
         const float wet = game.weather.wet * rainExposure;
         const float tread = (.22f + .14f * pace) * roll * outside * lerp(.7f, 1.f, wet);
         const float tireCutoff = lerp(lerp(2200.f, 1500.f, cabin), cutoff, wet);
-        tires.loop(tread, .73f + .56f * pace, master, dt, tireCutoff);
+        tires.loop(tread, .73f + .56f * pace + .24f * fast, master, dt, tireCutoff);
         skid.loop(.31f * slide * (1.f - .28f * cabin), .86f + .2f * pace + .09f * slide, master, dt);
 
         const Deck deck = std::size_t(v.road) < city.roads.size() ? city.roads[v.road].deck : Deck::Ground;
         const bool bridge = deck == Deck::HighBridge || deck == Deck::LowBridge;
         const float exposure = bridge ? 1.4f : lerp(1.f, .25f, interior);
-        const float rush = .13f * smooth(5.f,45.f,speed) * outside * (s.bike ? 1.58f : 1.f);
-        wind.loop(rush * (bridge ? 1.41f : 1.f), .84f + .32f * pace, master, dt, cutoff);
+        const float rush = lerp(.115f,.13f,fast) * smooth(5.f,45.f,speed) * outside * (s.bike ? 1.58f : 1.f);
+        wind.loop(rush * (bridge ? 1.41f : 1.f), .84f + .32f * pace + .20f * fast, master, dt, cutoff);
         const float rainfall = rainExposure * std::sqrt(game.weather.rain);
         rain.loop(.14f * rainfall * outside, 1.f, master, dt, cutoff);
         shore = damp(shore, waterfront(v.p.xy()), 5.f, dt);

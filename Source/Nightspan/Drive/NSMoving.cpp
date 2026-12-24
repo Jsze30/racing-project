@@ -1,4 +1,4 @@
-#include "NSMesh.h"
+#include "NSCoachwork.h"
 
 namespace night {
 namespace {
@@ -184,6 +184,18 @@ void rearTrim(Geo g, Model model) {
         registration(g.local(mount),kite ? "NL 9" : "HX 7",.108f,.053f,0);
         break;
     }
+    case Model::P1:
+        registration(g.local({-2.241f,0,.323f}),"MK 375",.183f,.071f,.045f);
+        break;
+    case Model::MissionS:
+        // The angled plate and its light tubes are part of the rear valance.
+        break;
+    case Model::SVJ:
+        registration(g.local({-2.360f,0,.254f}),"VA 900",.183f,.071f,.052f);
+        // Turn the two mounting tabs up into the sloping diffuser roof.
+        for (float side : {-1.f,1.f})
+            g.box({-2.301f,side*.08235f,.288f},{.012f,.023f,.035f},steel(0x343d46,.30f));
+        break;
     }
 }
 
@@ -237,41 +249,39 @@ void activeLamps(Geo g, const Vehicle& v) {
         optic(g, .935f, {-.052f,.783f}, {.052f,.783f}, .040f, head);
         pair(.935f, {.084f,.747f}, {.106f,.827f}, .019f, lit(0x52dce8, 4));
         break;
+    case Model::P1:
+        centerStop(-.650f,1.107f,.055f,.064f);
+        stops(-2.226f, {.476f,.624f}, {.681f,.718f}, .024f, 4);
+        if (backing) pair(-2.226f, {.757f,.506f}, {.825f,.611f}, .021f, reverse);
+        break;
+    case Model::MissionS:
+        stops(-2.258f, {.544f,.661f}, {.786f,.653f}, .016f, 6);
+        if (backing) pair(-2.258f, {.453f,.664f}, {.525f,.662f}, .015f, reverse);
+        break;
+    case Model::SVJ:
+        centerStop(-2.326f,.805f,.273f,.028f);
+        stops(-2.340f, {.463f,.653f}, {.847f,.682f}, .024f, 3);
+        if (backing) pair(-2.340f, {.333f,.644f}, {.428f,.651f}, .021f, reverse);
+        break;
     }
 }
 
-constexpr Mat foilCarbon{0x182029, .29f, .31f};
+constexpr Mat foilCarbon{0x29333d, .26f, .34f};
+constexpr Mat chrome = steel(0xcbd4da,.17f);
 constexpr float trayDepth = .045f;
 
-// Each sample gives distance aft as a fraction of chord, then the painted
-// crown and carbon underside in multiples of the hinge-to-deck height.
-constexpr V3 pinSection{.32f,1.f,-.80f};
-
-// The section rounds over the pivot, then turns up into a thin trailing lip.
-void aerofoil(Geo blade, float halfSpan, float chord, float height, Mat skin, Mat trim) {
-    constexpr V3 section[] = {
-        {0,0,0}, {.008f,.145f,-.092f}, {.025f,.30f,-.24f}, {.075f,.61f,-.47f},
-        {.17f,.89f,-.69f}, pinSection, {.52f,.92f,-.69f}, {.74f,.72f,-.31f},
-        {.87f,.66f,.05f}, {.95f,.71f,.34f}, {1.f,.82f,.60f}
-    };
-    constexpr float span[] = {-1.f,-.93f,-.74f,0,.74f,.93f,1.f};
-    constexpr int rows = std::size(span), cols = std::size(section);
+// Both skins share the round nose and split at the machined trailing edge.
+template<int rows, int cols, class Sample>
+void foilSkin(Geo blade, const float (&span)[rows], const V3 (&section)[cols],
+              Mat skin, Mat trim, Sample sample) {
     V3 upper[rows][cols], lower[rows][cols];
     for (int i = 0; i < rows; ++i) {
-        const float t = span[i];
-        const float tip = sat((std::abs(t)-.74f)/.26f);
-        const float sweep = tip*tip;
-        const float scale = height * (1.f - .22f*sweep);
-        const float crown = scale - height*.14f*t*t;
         for (int j = 0; j < cols; ++j) {
-            const auto [u,top,bottom] = section[j];
-            const float x = lerp(.07f*sweep,1.f-.10f*sweep,u);
-            const V2 plan{-chord*x,halfSpan*t};
-            upper[i][j] = {plan,crown*top};
-            lower[i][j] = {plan,(bottom > 0 ? crown : scale)*bottom};
+            const auto [a,b] = sample(span[i],section[j]);
+            upper[i][j] = a;
+            lower[i][j] = b;
         }
     }
-    // Share tangent normals across the skin, splitting only at the metal edges.
     auto surface = [&](const auto& points, bool top) {
         for (int i = 0; i < rows; ++i) {
             V3 previous{};
@@ -303,6 +313,27 @@ void aerofoil(Geo blade, float halfSpan, float chord, float height, Mat skin, Ma
     }
 }
 
+constexpr V3 pinSection{.32f,1.f,-.80f};
+
+void aerofoil(Geo blade, float halfSpan, float chord, float height, Mat skin, Mat trim) {
+    constexpr V3 section[] = {
+        {0,0,0}, {.008f,.145f,-.092f}, {.025f,.30f,-.24f}, {.075f,.61f,-.47f},
+        {.17f,.89f,-.69f}, pinSection, {.52f,.92f,-.69f}, {.74f,.72f,-.31f},
+        {.87f,.66f,.05f}, {.95f,.71f,.34f}, {1.f,.82f,.60f}
+    };
+    constexpr float span[] = {-1.f,-.97f,-.93f,-.85f,-.74f,-.5f,0,.5f,.74f,.85f,.93f,.97f,1.f};
+    foilSkin(blade,span,section,skin,trim,[&](float t, V3 profile) {
+        const float tip = sat((std::abs(t)-.74f)/.26f);
+        const float sweep = tip*tip;
+        const float scale = height * (1.f - .22f*sweep);
+        const float crown = scale - height*.14f*t*t;
+        const auto [u,top,bottom] = profile;
+        const float x = lerp(.07f*sweep,1.f-.10f*sweep,u);
+        const V2 plan{-chord*x,halfSpan*t};
+        return std::pair{V3{plan,crown*top},V3{plan,(bottom > 0 ? crown : scale)*bottom}};
+    });
+}
+
 // The hinge line is only 4 mm from the forward return. Taper the bearing
 // up to the pivot and leave the bottom open where it sits on the tray.
 void hingeBearing(Geo base, float station, float height) {
@@ -321,17 +352,26 @@ void hingeBearing(Geo base, float station, float height) {
     base.tri(b[3],b[2],b[1],graphite);
 }
 
+void pivot(Geo g, V3 center, float halfWidth, float radius) {
+    const V3 axle{0,halfWidth,0};
+    g.tube(center-axle,center+axle,radius,steel(0x54616d),12);
+    for (float side : {-1.f,1.f}) {
+        const V3 end = center+side*axle;
+        g.cone(end,end+V3{0,.002f*side,0},radius*.78f,radius*.60f,chrome,6);
+    }
+}
+
 void actuator(Geo base, Frame hinge, float chord, float height, float station) {
-    constexpr float footRadius = .007f;
+    constexpr float footRadius = .009f;
     const V3 foot{-.82f * chord, station, height-trayDepth+footRadius};
     const V3 pin{-pinSection.x * chord, station, -.020f};
-    const V3 collar = foot + unit(hinge.point(pin) - foot) * (.42f * chord);
-    base.tube(foot, collar, .0055f, foilCarbon, 8);
-    base.tube(collar, hinge.point(pin), .0035f, steel(0xbac4c9, .19f), 8, false);
-    base.tube(foot - V3{0,.016f,0}, foot + V3{0,.016f,0}, footRadius, steel(0x323941), 8);
-    // Carry the pin with the deepest part of the lower skin.
-    base.local(hinge).tube(pin - V3{0,.014f,0}, pin + V3{0,.014f,0},
-                           pinSection.z*height-pin.z, steel(0x5d6874), 8);
+    const V3 shaft = unit(hinge.point(pin)-foot);
+    const V3 collar = foot + shaft*(.42f*chord);
+    base.tube(foot,collar,.007f,steel(0x56626d,.25f),10,false);
+    base.cone(collar-.010f*shaft,collar,.0085f,.0075f,chrome,10);
+    base.tube(collar,hinge.point(pin),.0045f,chrome,10,false);
+    pivot(base,foot,.019f,footRadius);
+    pivot(base.local(hinge),pin,.015f,pinSection.z*height-pin.z+.0005f);
 }
 
 void airbrake(Geo g, const Spec& s, float deployment) {
@@ -354,6 +394,67 @@ void stabilizers(Geo g, const Spec& s, float deployment) {
         hingeBearing(base, -.192f, height);
         hingeBearing(base, .192f, height);
         actuator(base, hinge, chord, height, 0);
+    }
+}
+
+constexpr float p1Post = .460f;
+
+Mesh p1Blade(V3 hinge) {
+    Mesh mesh;
+    Geo blade = Geo{mesh}.local(-hinge);
+    constexpr float span[] = {
+        -.697f,-.691f,-.677f,-.651f,-.620f,-.580f,-.540f,-.500f,-.460f,-.420f,-.380f,-.340f,-.28f,-.16f,
+        0,.16f,.28f,.340f,.380f,.420f,.460f,.500f,.540f,.580f,.620f,.651f,.677f,.691f,.697f
+    };
+    // Chord fraction, then offsets from the deck for the painted face and
+    // the hollowed underside. The flap narrows as the shoulders rise.
+    constexpr V3 profile[] = {
+        {0,-.011f,-.011f},{.004f,-.006f,-.015f},{.015f,-.003f,-.019f},
+        {.045f,-.001f,-.022f},{.12f,0,-.024f},{.27f,.001f,-.026f},
+        {.45f,.001f,-.025f},{.60f,0,-.022f},{.76f,-.001f,-.016f},
+        {.91f,-.001f,-.010f},{.985f,0,-.006f},{1,0,-.004f}
+    };
+    const Mat paint = lacquer(spec(Model::P1).color);
+    const auto slot = [](float y) { return -2.074f-.041f*smooth(.21f,.697f,std::abs(y)); };
+    for (bool flap : {false,true}) {
+        foilSkin(blade,span,profile,paint,flap ? steel(0x949da3,.22f) : foilCarbon,
+                 [&](float y, V3 p) {
+            const float corner = .013f*smooth(.676f,.697f,std::abs(y));
+            const float x = flap ? lerp(slot(y)-.005f,-2.195f+corner,p.x)
+                                 : lerp(-1.800f-corner,slot(y),p.x);
+            const float z = p1WingHeight(x,y);
+            const float scale = flap ? .63f : 1.f;
+            return std::pair{V3{x,y,z+scale*p.y},V3{x,y,z+scale*p.z}};
+        });
+    }
+    for (float side : {-1.f,1.f}) {
+        for (float y : {side*p1Post,side*.674f}) {
+            const float x = slot(y);
+            const V3 bridge{x,y,p1WingHeight(x,y)-.012f};
+            blade.beam(bridge+V3{.048f,0,.004f},bridge-V3{.053f,0,.002f},.014f,.010f,foilCarbon);
+        }
+        pivot(blade,{hinge.x,side*p1Post,hinge.z},.018f,.010f);
+    }
+    return mesh;
+}
+
+void p1Wing(Geo g, float deployment) {
+    constexpr float x = -1.967f;
+    const float crown = p1WingHeight(x,p1Post);
+    const V3 hinge{x,0,crown-.030f};
+    static const Mesh blade = p1Blade(hinge);
+    // Clear the 4 mm rim vertically. The last part of the stroke is reserved
+    // for braking, in step with the load curve in aeroLoads.
+    const float lift = .300f*smooth(0,.72f,deployment);
+    const float angle = 9.f*smooth(.055f,.300f,lift)+20.f*smooth(.72f,1.f,deployment);
+    g.mesh.append(blade,g.frame.compose(pose(hinge+lift*Up,0,-radians(angle))));
+    for (float y : {-p1Post,p1Post}) {
+        const V3 foot{x,y,crown-trayDepth};
+        const V3 pin{x,y,hinge.z+lift};
+        g.cone(foot-.010f*Up,foot+.006f*Up,.024f,.018f,foilCarbon,16);
+        g.tube(foot+.006f*Up,foot+.009f*Up,.016f,chrome,16);
+        g.tube(foot+.009f*Up,pin,.010f,chrome,16,false);
+        g.cone(pin-.008f*Up,pin,.011f,.013f,steel(0x4d575f),12,false);
     }
 }
 
@@ -417,9 +518,11 @@ void caliper(Geo hub, float offset, float radius, bool front, bool bike, Mat fin
 }
 
 void uprights(Geo g, const Vehicle& v, const Spec& s) {
-    constexpr std::array<RGB, ModelCount> enamel{
-        0xf2ae2b, 0x477b95, 0xe66832, 0xd28655, 0xbc8646, 0x686c73
+    constexpr RGB enamel[]{
+        0xf2ae2b, 0x477b95, 0xe66832, 0xd28655, 0xbc8646, 0x686c73,
+        0xff6316, 0xd4f22b, 0xe52819
     };
+    static_assert(std::size(enamel) == ModelCount);
     const Mat finish{enamel[static_cast<std::size_t>(s.model)], .32f, .46f};
     // Use the wheel builder's exact steering and suspension pose in body
     // coordinates, with no rotation of the casting around the axle.
@@ -454,6 +557,7 @@ void movingParts(Geo g, const Vehicle& v, double) {
     const Spec& s = spec(v.model);
     if (s.model == Model::Vesper) airbrake(g, s, sat(v.aero));
     if (s.model == Model::Halcyon) stabilizers(g, s, sat(v.aero));
+    if (s.model == Model::P1) p1Wing(g, sat(v.aero));
     activeLamps(g, v);
     uprights(g, v, s);
 }

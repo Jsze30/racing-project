@@ -82,10 +82,13 @@ Controls readControls(APlayerController& pc, V2 look, const Game& game, TConstAr
     const bool rightward = held(EKeys::D) || held(EKeys::Right) ||
                            (screen == Screen::Photo && held(EKeys::Gamepad_RightShoulder));
     input.steer = left || rightward ? float(rightward) - float(left) : steer;
-    input.throttle = held(EKeys::W) || held(EKeys::Up) ? 1 : power;
-    input.brake = held(EKeys::S) || held(EKeys::Down) ? 1 : brake;
-    // Returning a thumbstick or trigger to zero is still an analog sample.
-    input.analog = game.gamepad || steer != 0 || power > 0 || brake > 0;
+    const bool forward = held(EKeys::W) || held(EKeys::Up);
+    const bool backward = held(EKeys::S) || held(EKeys::Down);
+    input.directional = forward || backward;
+    input.throttle = forward ? 1.f : power;
+    input.brake = backward ? 1.f : brake;
+    // A resting trigger must not switch the keyboard to instantaneous steering.
+    input.analog = !left && !rightward && (game.gamepad || steer != 0 || power > 0 || brake > 0);
     input.handbrake = held(EKeys::SpaceBar) || held(EKeys::Gamepad_FaceButton_Bottom);
     input.lookBack = held(EKeys::Q) || held(EKeys::Gamepad_RightShoulder);
     input.reset = held(EKeys::BackSpace) || held(EKeys::Gamepad_DPad_Left);
@@ -116,15 +119,27 @@ void buttons(APlayerController& pc, Game& game) {
     if (pressed(EKeys::H)) game.action(Action::Hud);
     if (pressed(EKeys::P)) game.action(Action::Photo);
     if (pressed(EKeys::F6)) game.action(Action::QualitySwitch);
-    const FKey numbers[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six };
-    for (int i = 0; i < ModelCount; ++i)
-        if (pressed(numbers[i])) game.action(Action(int(Action::Pick1) + i));
+    const FKey numbers[] = {EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,
+                            EKeys::Six,EKeys::Seven,EKeys::Eight,EKeys::Nine};
+    static_assert(UE_ARRAY_COUNT(numbers)==ModelCount);
+    for (int i = 0; i < ModelCount; ++i) {
+        if (!pressed(numbers[i])) continue;
+        if (game.inMap() && i<int(destinations().size())) game.select(i);
+        else game.action(Action(int(Action::Pick1) + i));
+    }
+    if (pressed(EKeys::R)) game.action(Action::Repair);
     if (game.paused()) {
-        if (pressed(EKeys::Up) || pressed(EKeys::Gamepad_DPad_Up)) game.action(Action::Prev);
-        if (pressed(EKeys::Down) || pressed(EKeys::Gamepad_DPad_Down)) game.action(Action::Next);
-        if (pressed(EKeys::Left) || pressed(EKeys::Gamepad_DPad_Left)) game.action(Action::Left);
-        if (pressed(EKeys::Right) || pressed(EKeys::Gamepad_DPad_Right)) game.action(Action::Right);
-        if (pressed(EKeys::Enter) || pressed(EKeys::Gamepad_FaceButton_Bottom)) game.action(Action::Confirm);
+        const bool menu = game.screen != Screen::Photo;
+        const bool map = game.inMap();
+        if ((menu && pressed(EKeys::W)) || (!map && pressed(EKeys::Up)) || pressed(EKeys::Gamepad_DPad_Up))
+            game.action(Action::Prev);
+        if ((menu && pressed(EKeys::S)) || (!map && pressed(EKeys::Down)) || pressed(EKeys::Gamepad_DPad_Down))
+            game.action(Action::Next);
+        if (!map && ((menu && pressed(EKeys::A)) || pressed(EKeys::Left) || pressed(EKeys::Gamepad_DPad_Left)))
+            game.action(Action::Left);
+        if (!map && ((menu && pressed(EKeys::D)) || pressed(EKeys::Right) || pressed(EKeys::Gamepad_DPad_Right)))
+            game.action(Action::Right);
+        if (pressed(EKeys::SpaceBar) || pressed(EKeys::Gamepad_FaceButton_Bottom)) game.action(Action::Confirm);
     } else {
         if (pressed(EKeys::Gamepad_DPad_Up)) game.action(Action::Garage);
         if (pressed(EKeys::Gamepad_DPad_Right)) game.action(Action::Atlas);
@@ -145,7 +160,8 @@ struct FNightspanRuntime {
     FIntPoint viewport = FIntPoint::ZeroValue;
     night::Quality appliedQuality = game.quality;
     bool neutral = false, pad = false, started = false, heldLook = false;
-    night::V2 pendingMouse{};
+    night::V2 pendingMouse{}, pressedAt{}, lastPointer{};
+    bool pointerDown = false, dragging = false;
     uint64 inputStart = 0;
     TArray<FInputKeyEventArgs, TInlineAllocator<12>> transitions;
     TArray<FKey, TInlineAllocator<8>> menuKeys;
@@ -170,9 +186,99 @@ struct FNightspanRuntime {
         if (lighting) lighting->backdrop(overlay);
     }
 
+    bool menuInput(APlayerController& pc, float dt) {
+        using namespace night;
+        if (!game.paused() || game.screen == Screen::Photo || overlay.width<=0 || overlay.height<=0)
+            return false;
+        V2 pixel{game.pointer.x*overlay.width,game.pointer.y*overlay.height};
+        if (!isAutomated()) {
+            if (!pc.GetMousePosition(pixel.x,pixel.y)) {
+                pixel = {-1,-1};
+                pointerDown = dragging = false;
+            }
+            game.pointer = {pixel.x/overlay.width,pixel.y/overlay.height};
+        }
+        const bool map = game.inMap() && overlay.mapScale>0;
+        const bool onMap = map && overlay.overMap(pixel);
+        const bool shortcut = keyboardShortcut(pc);
+        const auto held = [&](const FKey& key) {return !shortcut && pc.IsInputKeyDown(key);};
+        const auto pressed = [&](const FKey& key) {return (!shortcut || key.IsGamepadKey()) && pc.WasInputKeyJustPressed(key);};
+        if (map) {
+            // Use the projection that was actually presented, including the
+            // fitted route view, before taking over with a manual gesture.
+            game.mapCenter = overlay.mapCenter;
+            game.mapZoom = overlay.mapZoom;
+            if (pressed(EKeys::F) || pressed(EKeys::Gamepad_FaceButton_Left)) {
+                game.action(Action::Teleport);
+                return true;
+            }
+            if (pressed(EKeys::E) || pressed(EKeys::Gamepad_FaceButton_Top)) {
+                game.action(Action::Pin);
+                return true;
+            }
+            if (pressed(EKeys::Home) || pressed(EKeys::Gamepad_RightThumbstick)) {
+                game.action(Action::Fit);
+                return true;
+            }
+            const float step = std::min(.06f,dt);
+            const float wheel = onMap ? float(pressed(EKeys::MouseScrollUp))-float(pressed(EKeys::MouseScrollDown)) : 0;
+            const float analog = stick(rawAxis(pc,EKeys::Gamepad_RightTriggerAxis),.08f) -
+                                 stick(rawAxis(pc,EKeys::Gamepad_LeftTriggerAxis),.08f);
+            float zoom = .34f*wheel + 2.4f*step*analog;
+            if (pressed(EKeys::D) || pressed(EKeys::Equals) || pressed(EKeys::Gamepad_DPad_Right)) zoom += .63f;
+            if (pressed(EKeys::A) || pressed(EKeys::Hyphen) || pressed(EKeys::Gamepad_DPad_Left)) zoom -= .63f;
+            if (zoom != 0) {
+                const V2 anchor = wheel ? overlay.worldAt(pixel) : overlay.mapCenter;
+                game.zoomMap(std::exp2(zoom),anchor);
+            }
+            V2 pan{rawAxis(pc,EKeys::Gamepad_LeftX),-rawAxis(pc,EKeys::Gamepad_LeftY)};
+            pan = unit(pan)*stick(len(pan),.16f);
+            pan += V2{float(held(EKeys::Right))-float(held(EKeys::Left)),
+                      float(held(EKeys::Down))-float(held(EKeys::Up))};
+            if (len2(pan)>.0001f) {
+                const float rate = step*std::min(overlay.mapSize.x,overlay.mapSize.y)*.88f/overlay.mapScale;
+                game.panMap(game.mapCenter+pan*rate);
+            }
+        }
+        if (pressed(EKeys::LeftMouseButton)) {
+            pointerDown = true;
+            dragging = false;
+            pressedAt = lastPointer = pixel;
+        }
+        if (!pointerDown) return false;
+        const float tolerance = std::max(3.f,overlay.height*.005f);
+        if (len2(pixel-pressedAt)>tolerance*tolerance) dragging = true;
+        if (dragging && map && overlay.overMap(pressedAt)) {
+            game.panMap(overlay.mapCenter+(lastPointer-pixel)/overlay.mapScale);
+            lastPointer = pixel;
+        }
+        if (!pc.WasInputKeyJustReleased(EKeys::LeftMouseButton)) {
+            if (!pc.IsInputKeyDown(EKeys::LeftMouseButton)) pointerDown = dragging = false;
+            return false;
+        }
+        pointerDown = false;
+        if (dragging) {
+            dragging = false;
+            return true;
+        }
+        const Canvas::Button* button = overlay.buttonAt(pixel);
+        if (button != overlay.buttonAt(pressedAt)) return true;
+        if (!button) {
+            if (onMap) game.pinAt(overlay.worldAt(pixel));
+        } else if (button->action == Action::Paint && game.screen == Screen::Garage) {
+            game.previewFinish = button->index;
+        } else if (button->action == Action::Select) {
+            game.select(button->index);
+            if (game.screen == Screen::Pause) game.action(Action::Confirm);
+        } else {
+            game.action(button->action);
+        }
+        return true;
+    }
+
     void updateMenuKeys(APlayerController& pc, night::Screen before) {
         menuKeys.RemoveAll([&](const FKey& key) {
-            return key.IsAxis1D() ? rawAxis(pc, key) <= .02f :
+            return key.IsAxis1D() ? std::abs(rawAxis(pc, key)) <= .02f :
                 !pc.IsInputKeyDown(key) || pc.WasInputKeyJustReleased(key);
         });
         if (keyboardShortcut(pc)) {
@@ -185,14 +291,18 @@ struct FNightspanRuntime {
         if (before == night::Screen::Drive) return;
         // A confirm press must not pull the handbrake. Suppress only the
         // controls used by the menu, so held driving inputs keep working.
-        for (const FKey& key : {EKeys::Up, EKeys::Down, EKeys::Left, EKeys::Right,
-                                EKeys::Gamepad_DPad_Left, EKeys::Gamepad_FaceButton_Bottom})
+        for (const FKey& key : {EKeys::Up, EKeys::Down, EKeys::Left, EKeys::Right, EKeys::W, EKeys::S,
+                                EKeys::A, EKeys::D, EKeys::SpaceBar, EKeys::Gamepad_DPad_Left,
+                                EKeys::Gamepad_FaceButton_Bottom})
             if (pc.WasInputKeyJustPressed(key) && pc.IsInputKeyDown(key)) menuKeys.AddUnique(key);
-        if (before == night::Screen::Photo) {
+        if (before == night::Screen::Photo || before == night::Screen::Time) {
             for (const FKey& key : {EKeys::W, EKeys::A, EKeys::S, EKeys::D, EKeys::Gamepad_RightShoulder})
                 if (pc.IsInputKeyDown(key)) menuKeys.AddUnique(key);
-            for (const FKey& key : {EKeys::Gamepad_LeftTriggerAxis, EKeys::Gamepad_RightTriggerAxis})
-                if (rawAxis(pc, key) > .02f) menuKeys.AddUnique(key);
+        }
+        if (before == night::Screen::Photo || before == night::Screen::Time ||
+            before == night::Screen::Atlas || before == night::Screen::Routes) {
+            for (const FKey& key : {EKeys::Gamepad_LeftTriggerAxis,EKeys::Gamepad_RightTriggerAxis,EKeys::Gamepad_LeftX})
+                if (std::abs(rawAxis(pc,key)) > .02f) menuKeys.AddUnique(key);
         }
     }
 
@@ -214,7 +324,8 @@ struct FNightspanRuntime {
         }
         // Stick deflection is a rate. Mouse counts are a distance, shared
         // across the exact ticks due and retained until at least one runs.
-        pendingMouse += V2{rawAxis(pc, EKeys::MouseX), rawAxis(pc, EKeys::MouseY)};
+        if (game.screen != Screen::Garage || pc.IsInputKeyDown(EKeys::RightMouseButton))
+            pendingMouse += V2{rawAxis(pc, EKeys::MouseX), rawAxis(pc, EKeys::MouseY)};
         const double elapsed = game.accumulator + std::min(delta, .125f);
         const float interval = game.paused() ? std::min(delta, .05f) :
             float(std::floor(elapsed / FixedDt)) * FixedDt;
@@ -281,7 +392,7 @@ struct FNightspanRuntime {
         if (!driver || !client) return;
         // FInputModeGameOnly overrides the engine's offscreen DoNotLock safeguard.
         const bool automated = isAutomated();
-        const bool capture = !automated && acceptsInput() && (!game.paused() || game.previewing());
+        const bool capture = !automated && acceptsInput() && (!game.paused() || game.screen == night::Screen::Photo);
         if (capture) {
             driver->bShowMouseCursor = false;
             driver->SetInputMode(FInputModeGameOnly());
@@ -290,7 +401,10 @@ struct FNightspanRuntime {
             if (!automated)
                 driver->SetInputMode(FInputModeGameAndUI().SetLockMouseToViewportBehavior(
                     EMouseLockMode::DoNotLock).SetHideCursorDuringCapture(false));
-            client->SetMouseCaptureMode(EMouseCaptureMode::NoCapture);
+            // UE skips button-down delivery on a live game viewport with NoCapture.
+            // Keep the cursor visible and release the drag as soon as the button is up.
+            client->SetMouseCaptureMode(automated ? EMouseCaptureMode::NoCapture :
+                                                    EMouseCaptureMode::CaptureDuringMouseDown);
             client->SetMouseLockMode(EMouseLockMode::DoNotLock);
             client->SetHideCursorDuringCapture(false);
             client->SetIgnoreInput(false);
@@ -416,6 +530,7 @@ void ANightspanPawn::SuspendDrive() {
     if (!Runtime || Runtime->isDrivingReplay()) return;
     if (!Runtime->game.paused()) Runtime->game.action(night::Action::Pause);
     Runtime->neutral = true;
+    Runtime->pointerDown = Runtime->dragging = false;
     Runtime->pendingMouse = {};
     Runtime->heldLook = true;
     Runtime->transitions.Reset();
@@ -470,7 +585,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
         }
 #endif
         if (Driver && PlayerInput && State.acceptsInput()) {
-            buttons(*Driver, Game);
+            if (!State.menuInput(*Driver,Step)) buttons(*Driver, Game);
             State.updateMenuKeys(*Driver, OldScreen);
             const auto Look = State.readLook(*Driver, Step, OldScreen != Game.screen || OldView != Game.view);
             Input = readControls(*Driver, Look, Game, State.menuKeys);
@@ -498,8 +613,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
                 Input = {};
             } else if (!Game.paused() && OldScreen == Game.screen) {
                 Step = State.advanceToLastKey(*Driver, Look, Step, PreviousInput, Events);
-                if ((!keyboardShortcut(*Driver) && Driver->WasInputKeyJustPressed(EKeys::R)) ||
-                    Driver->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Left))
+                if (Driver->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Left))
                     Game.action(night::Action::Reverse, &Input);
             }
         }
@@ -509,11 +623,20 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
             State.started = true;
         }
     }
+    if (!Ready) {
+        State.transitions.Reset();
+        State.pendingMouse = {};
+        State.inputStart = 0;
+    }
     if (Game.requestQuit) {
         FPlatformMisc::RequestExit(false);
         return;
     }
-    if (OldScreen != Game.screen) State.syncPointer(Driver, GetWorld()->GetGameViewport());
+    if (OldScreen != Game.screen) {
+        State.pointerDown = State.dragging = false;
+        Game.pointer = {-1,-1};
+        State.syncPointer(Driver, GetWorld()->GetGameViewport());
+    }
     const bool clockSet = OldScreen == night::Screen::Time && Game.screen != OldScreen;
     if ((OldQuality != Game.quality || OldFinishes != Game.finishes || clockSet) &&
         GConfig && !State.isDrivingReplay()) {
@@ -531,7 +654,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
         GConfig->Flush(false, GGameUserSettingsIni);
     }
     const auto Lens = Game.camera();
-    const bool Cut = OldScreen != Game.screen || OldView != Game.view || OldCar != Game.player.model ||
+    const bool Cut = !Ready || OldScreen != Game.screen || OldView != Game.view || OldCar != Game.player.model ||
                      WasLookingBack != Game.filtered.lookBack ||
                      (OldScreen == night::Screen::Time && (OldTime != Game.localSeconds || OldWeather != Game.weather.phase)) ||
                      std::abs(night::wrapAngle(Lens.yaw - OldCamera.yaw)) > night::Pi * .5f ||
@@ -551,7 +674,9 @@ void ANightspanPawn::DrawInstruments(UCanvas* Target) const {
     if (Runtime->scene && !Runtime->scene->ready()) {
         night::Canvas Welcome{W,H,{}};
         Welcome.rect({}, {W,H}, 0x050a11);
-        Welcome.text({.5f*W, .44f*H}, "NIGHTSPAN", .067f*H, 0xf1eddf, night::Align::Center);
+        const auto district = night::zoneName(night::zoneAt(Runtime->game.player.p.xy()));
+        Welcome.text({.5f*W, .44f*H}, Runtime->started ? district : std::string_view("NIGHTSPAN"),
+                     .067f*H, 0xf1eddf, night::Align::Center);
         const int minute = Runtime->game.minuteOfDay();
         const FString location = FString::Printf(TEXT("PORT SABLE     %02d:%02d"), minute / 60, minute % 60);
         Welcome.text({.5f*W, .55f*H}, TCHAR_TO_UTF8(*location), .022f*H, 0xe9a85a, night::Align::Center);

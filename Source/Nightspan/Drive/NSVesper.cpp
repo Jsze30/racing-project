@@ -1,5 +1,4 @@
-#include "NSMesh.h"
-#include <initializer_list>
+#include "NSCoachwork.h"
 
 namespace night {
 namespace {
@@ -11,55 +10,6 @@ constexpr Mat titanium = steel(0x9fabb1,.24f);
 constexpr Mat bronze = steel(0xc19968,.28f);
 constexpr float tail = -2.16f, nose = 2.255f;
 constexpr float hingeLip = -1.776f, trayEdge = .664f;
-
-// Shape-preserving cubic interpolation between design stations.
-float section(float x, std::initializer_list<V2> stations) {
-    const auto first = stations.begin(), last = stations.end() - 1;
-    if (x <= first->x) return first->y;
-    if (x >= last->x) return last->y;
-    const auto slope = [](const V2* p) { return (p[1].y-p->y)/(p[1].x-p->x); };
-    const auto tangent = [&](const V2* p) {
-        if (p == first) return slope(first);
-        if (p == last) return slope(last-1);
-        float a = slope(p-1), b = slope(p);
-        return a*b <= 0 ? 0.f : 2*a*b/(a+b);
-    };
-    auto p = first;
-    while (x > p[1].x) ++p;
-    float d = p[1].x-p->x, t = (x-p->x)/d;
-    return lerp(p->y,p[1].y,t*t*(3-2*t)) + d*t*(1-t)*lerp(tangent(p),-tangent(p+1),t);
-}
-
-V3 bezier(V3 a, V3 b, V3 c, V3 d, float t) {
-    float q = 1-t;
-    return a*(q*q*q) + b*(3*q*q*t) + c*(3*q*t*t) + d*(t*t*t);
-}
-
-// Each call is one smooth patch on the right half, with a hard boundary at a return or crease.
-template<class Sample>
-void skin(Geo g, Mat m, int nu, int nv, Sample p, bool reverse = false) {
-    const auto base = static_cast<std::uint32_t>(g.mesh.vertices.size());
-    const int stride = nv+1;
-    for (int i=0; i<=nu; ++i) {
-        for (int j=0; j<=nv; ++j) {
-            float u = float(i)/nu, v = float(j)/nv;
-            V3 a = p(u,v);
-            V3 du = p(sat(u+.002f),v)-p(sat(u-.002f),v);
-            V3 dv = p(u,sat(v+.002f))-p(u,sat(v-.002f));
-            V3 n = cross(unit(du),unit(dv));
-            if (a.y == 0) n.y = 0;
-            g.vertex(a,reverse ? -n : n,{u,v},m);
-        }
-    }
-    for (int i=0; i<nu; ++i) {
-        for (int j=0; j<nv; ++j) {
-            auto a = base+i*stride+j, b = a+stride, c = a+1;
-            if (reverse) std::swap(b,c);
-            g.face(a,b,c);
-            g.face(c,b,a+stride+1);
-        }
-    }
-}
 
 float edgeY(float x) {
     return section(x,{{tail,.938f},{-1.55f,1.001f},{-1.32f,1.005f},{-.94f,.99f},
@@ -106,28 +56,43 @@ float coverStation(float u,float v) {
     return lerp(-1.535f,-.685f,u)+.122f*sat((v-.144f)/.504f);
 }
 
-void engineCover(Geo g) {
+void engineCover(Geo g,Mat paint) {
+    // The raised keel dies into the canopy at both ends. The outboard
+    // rails pick up the same sweep as the tips of the six panes.
+    auto rail = [&](Mat m,float a,float b,float za,float zb) {
+        skin(g,m,36,2,[&](float u,float v) {
+            float t = lerp(a,b,v);
+            float height = lerp(za,zb,v)*std::sin(Pi*u);
+            return canopyPoint(coverStation(u,t),t)+Up*height;
+        });
+    };
+    rail(carbon,0,.059f,.038f,.036f);
+    rail(bronze,.059f,.078f,.036f,.032f);
+    rail(graphite,.078f,.118f,.032f,.007f);
+    rail(recess,.118f,.144f,.007f,0);
+    rail(graphite,.648f,.665f,0,.014f);
+    rail(paint,.665f,.702f,.014f,.016f);
+    rail(carbon,.702f,.72f,.016f,0);
     for (int i=0; i<6; ++i) {
         auto strip = [&](Mat m,int steps,float a,float b,float start,float end) {
-            auto point = [&](float u,float v) {
-                return canopyPoint(coverStation((i+lerp(a,b,u))/6,v),v);
-            };
-            skin(g,carbon,steps,2,[&](float u,float v){return point(u,.144f*v);});
-            skin(g,m,steps,7,[&](float u,float v) {
-                float span = smooth(0,.15f,v)*smooth(1,.85f,v);
+            skin(g,m,steps,10,[&](float u,float v) {
+                float t = lerp(.144f,.648f,v);
+                float station = (i+lerp(a,b,u))/6;
+                float x = coverStation(station,t);
+                float span = smooth(0,.2f,v)*smooth(1,.8f,v);
                 float h = lerp(start,end,m.surface==Surface::Glass ? u*u : u);
-                return point(u,lerp(.144f,.648f,v))+Up*(h*span);
+                float crown = .011f*std::sin(Pi*v)*std::sin(Pi*station);
+                return canopyPoint(x,t)+Up*((h+crown)*span);
             });
-            skin(g,carbon,steps,1,[&](float u,float v){return point(u,lerp(.648f,.72f,v));});
         };
-        strip(graphite,1,0,.05f,i ? -.012f : 0.f,.012f);
-        strip(i==0 ? bronze : titanium,1,.05f,.105f,.012f,.014f);
-        strip(glass(0x26404c),3,.105f,.915f,.014f,-.012f);
+        strip(graphite,1,0,.05f,i ? -.012f : 0.f,.015f);
+        strip(i==0 ? bronze : titanium,1,.05f,.124f,.015f,.02f);
+        strip(glass(0x26404c),4,.124f,.915f,.02f,-.012f);
         strip(recess,1,.915f,1,-.012f,i==5 ? 0.f : -.012f);
     }
 }
 
-void greenhouse(Geo g) {
+void greenhouse(Geo g,Mat paint) {
     constexpr Mat screen = glass(0x172328,0);
     // Carry the header into the A pillar. The side light widens below the roof rail.
     auto header = [](float v) {
@@ -159,7 +124,7 @@ void greenhouse(Geo g) {
     auto back = [](float v) { return coverStation(0,v); };
     auto front = [](float v) { return coverStation(1,v); };
     panel(carbon,6,10,0,.72f,tip,back);
-    engineCover(g);
+    engineCover(g,paint);
     panel(carbon,5,9,0,.648f,front,quarter);
     panel(carbon,5,1,.648f,.706f,front,quarter);
     panel(carbon,5,1,.706f,.72f,front,quarter);
@@ -255,7 +220,7 @@ void extractor(Geo g,Mat paint,SurfacePoint surface,float a,float b,
 }
 
 void topsides(Geo g,Mat paint) {
-    greenhouse(g);
+    greenhouse(g,paint);
     // Separate the nose service cover from the sloping wings with a
     // narrow recessed shut line. The gap closes at the two cross seams.
     auto cover = [](float u,float v,float d) {
@@ -275,7 +240,9 @@ void topsides(Geo g,Mat paint) {
     strip(channel,-.865f,.82f,43,16);
     strip(channel,.82f,1.24f,20,16);
     strip(channel,1.24f,1.54f,14,16);
-    strip(channel,1.54f,nose,19,16);
+    strip(channel,1.54f,1.596f,3,16);
+    extractor(g,paint,channel,1.596f,1.954f,3,9,4,2,.062f);
+    strip(channel,1.954f,nose,10,16);
 
     // Louvres sit on the inboard slopes above the tubs, clear of the liners.
     strip(shoulder,tail,-1.59f,16,13);
@@ -444,6 +411,12 @@ void doors(Geo g, Mat paint) {
     }
 }
 
+// The rear cooling outlets and the Venturi roof share a rolled, arched sill.
+float venturiRise(float u) {
+    return section(u,{{0,0},{.12f,.044f},{.38f,.099f},{.57f,.104f},
+                      {.81f,.079f},{.96f,.03f},{1,0}});
+}
+
 // The four walls share a throat just inboard of the wheel tubs. Both ends are open.
 V3 mouth(bool front,float u,float v) {
     if (front) {
@@ -451,7 +424,7 @@ V3 mouth(bool front,float u,float v) {
         return shell(nose,y,.155f+.24f*v+.018f*u);
     }
     float y = lerp(.24f+.076f*v,.868f-.203f*v,u);
-    return {tail+.037f*(1-v),y,.255f+.455f*v-.016f*u};
+    return {tail+.037f*(1-v),y,.255f+.455f*v-.016f*u+venturiRise(u)*(1-v)*(1-v)};
 }
 
 V3 ductPoint(bool front,float u,float v,float t) {
@@ -496,7 +469,9 @@ void tunnels(Geo g) {
         auto wall = [=](float u,float v,float t) { return ductPoint(front,u,v,t); };
         for (float side : {0.f,1.f}) {
             const Mat finish = !front && side==0 ? lining : carbon;
-            skin(g,finish,8,6,[&](float u,float t){return wall(u,side,t);},front==(side>0));
+            skin(g,finish,!front && side==0 ? 32 : 8,6,[&](float u,float t){
+                return wall(u,side,t);
+            },front==(side>0));
             skin(g,recess,8,6,[&](float v,float t){return wall(side,v,t);},front==(side==0));
         }
         // One angled rib on each side of the bridge socket. The front
@@ -589,6 +564,18 @@ void headlights(Geo g,Mat paint) {
         },side!=0);
     }
     skin(g,recess,20,5,[&](float u,float v){return socket(u,.114f+.772f*v,-.012f);});
+    // A slim light pipe sits under the upper rim. The tapered ends
+    // carry the contour of the fender past the projector reflectors.
+    auto eyebrow = [&](Mat m,float h0,float d0,float h1,float d1) {
+        skin(g,m,24,1,[&](float u,float v) {
+            float width = .16f+.84f*std::sin(Pi*u);
+            return socket(.018f+.964f*u,.89f+lerp(h0,h1,v)*width,lerp(d0,d1,v));
+        });
+    };
+    eyebrow(graphite,-.039f,-.01f,-.033f,.009f);
+    eyebrow(lit(0x87cdff,2.5f),-.033f,.009f,-.012f,.013f);
+    eyebrow(lit(0xd9f5ff,5),-.012f,.013f,.023f,.013f);
+    eyebrow(titanium,.023f,.013f,.036f,.003f);
     for (int i=0; i<3; ++i) {
         float s = .1f+.31f*i;
         auto projector = [&](float u,float v,float d) {
@@ -636,6 +623,24 @@ void prow(Geo g, Mat paint) {
     };
     splitter(bronze,0,.18f);
     splitter(graphite,.18f,1);
+    // Roll the corner of the splitter up into a dive plane. Its root
+    // follows the inlet jamb, clear of the steering pocket behind it.
+    auto plane = [](float u,float v) {
+        V3 root = mouth(true,1,.04f+.575f*u);
+        float reach = .102f*std::sin(.78f*Pi*u)+.047f;
+        return root+V3{(.075f-.115f*u)*v,reach*v,.041f*v*v*u};
+    };
+    for (float side : {0.f,1.f}) {
+        skin(g,carbon,14,5,[&](float u,float v) {
+            return plane(u,v)-Up*(.014f*side);
+        },side==0);
+        skin(g,graphite,5,1,[&](float v,float h) {
+            return plane(side,v)-Up*(.014f*h);
+        },side==0);
+    }
+    skin(g,bronze,14,1,[&](float u,float h) {
+        return plane(u,1)-Up*(.014f*h);
+    },true);
     // The cast nose badge folds two fins around a narrow keel.
     V3 root{2.292f,0,.271f}, peak{2.302f,.022f,.302f}, rim{2.282f,.091f,.332f};
     g.tri(root,rim,peak,bronze);
@@ -704,13 +709,25 @@ void exhaust(Geo g) {
             return exit((i+.11f+.72f*u)/16,-.01f+.074f*v,r);
         },true);
     }
-    // A divided collector inside the oval, one pipe per bank.
+    // Two rolled titanium tips, each with a recessed inner sleeve and a
+    // slash cut to expose the lower half of the heat-stained throat.
     auto pipe = [](float u,float r,float depth) {
-        return V3{tail+depth,.064f+.057f*r*std::cos(Tau*u),.566f+.057f*r*std::sin(Tau*u)};
+        float z = .056f*r*std::sin(Tau*u);
+        return V3{tail+depth-.27f*z,.064f+.057f*r*std::cos(Tau*u),.566f+z};
     };
-    skin(g,graphite,20,1,[&](float u,float v){return pipe(u,1,.036f+.125f*v);});
-    skin(g,titanium,20,1,[&](float u,float v){return pipe(u,1-.108f*v,.036f-.005f*v);},true);
-    skin(g,recess,20,1,[&](float u,float v){return pipe(u,.892f-.14f*v,.031f+.13f*v);},true);
+    auto collar = [&](Mat m,float d0,float r0,float d1,float r1) {
+        skin(g,m,28,1,[&](float u,float v) {
+            return pipe(u,lerp(r0,r1,v),lerp(d0,d1,v));
+        },true);
+    };
+    collar(graphite,.18f,.85f,.026f,1);
+    collar(steel(0x685161),.026f,1,.003f,1.035f);
+    collar(titanium,.003f,1.035f,-.002f,.985f);
+    collar(steel(0x9e7b52),-.002f,.985f,0,.891f);
+    collar(steel(0x50617b),0,.891f,.014f,.851f);
+    collar(recess,.014f,.851f,.039f,.851f);
+    collar(graphite,.039f,.851f,.045f,.787f);
+    collar(recess,.045f,.787f,.18f,.728f);
     for (int i=0; i<32; ++i)
         g.tri({tail+.161f,0,.566f},exit((i+1)/32.f,.161f,.816f),exit(i/32.f,.161f,.816f),recess);
 }
@@ -760,80 +777,123 @@ void tailHeader(Geo g,Mat paint) {
     strip(paint,.735f,.925f,0,-.007f);
     strip(paint,.925f,1,-.007f,0);
     auto slot = [&](float u,float v,float depth) {
-        return fascia(lerp(.27f+.038f*(1-v),.931f-.042f*v,u),lerp(.23f,.735f,v),depth);
+        // Tuck the upper return under the tray without crossing its rear wall.
+        float inset = depth*(1-.66f*smooth(.39f,.67f,v));
+        return fascia(lerp(.27f+.038f*(1-v),.931f-.042f*v,u),lerp(.23f,.735f,v),inset);
     };
     for (float side : {0.f,1.f}) {
         skin(g,paint,5,1,[&](float u,float v) {
             return lerp(fascia(side,lerp(.23f,.735f,v),0),slot(side,v,0),u);
         },side==0);
-        skin(g,graphite,1,1,[&](float v,float d){return slot(side,v,.026f*d);},side!=0);
+        skin(g,graphite,6,1,[&](float v,float d){return slot(side,v,.026f*d);},side!=0);
         skin(g,carbon,12,1,[&](float u,float d){return slot(u,side,.026f*d);},side==0);
     }
-    skin(g,recess,12,1,[&](float u,float v){return slot(u,v,.026f);},true);
+    skin(g,recess,12,6,[&](float u,float v){return slot(u,v,.026f);},true);
     for (int i=0; i<12; ++i) {
-        skin(g,graphite,1,1,[&](float u,float v){
+        skin(g,graphite,1,6,[&](float u,float v){
             return slot((i+.28f+.115f*u)/12,v,.006f-.002f*u);
         },true);
-        skin(g,carbon,1,1,[&](float u,float v){
+        skin(g,carbon,1,6,[&](float u,float v){
             return slot((i+.395f+.33f*u)/12,v,.004f+.022f*u);
         },true);
     }
 }
 
+// Cantilever each running light over the cooling grille. A dark break
+// before the vertical stop keeps the three brake cells individually legible.
+void tailArc(Geo g,Mat paint) {
+    auto rail = [](float u,float h,float depth) {
+        V3 p = bezier({-2.169f,.224f,.627f},{-2.18f,.316f,.725f},
+                      {-2.178f,.518f,.64f},{-2.173f,.65f,.725f},u);
+        return p+V3{depth,0,h*(.18f+.82f*std::sin(u*1.92f))};
+    };
+    auto ribbon = [&](Mat m,float bottom,float back,float top,float front) {
+        skin(g,m,24,1,[&](float u,float v) {
+            return rail(u,lerp(bottom,top,v),lerp(back,front,v));
+        },true);
+        for (float u : {0.f,1.f}) {
+            V3 a = rail(u,bottom,back), b = rail(u,top,front);
+            if (u==0) std::swap(a,b);
+            g.tri(rail(u,0,.012f),a,b,recess);
+        }
+    };
+    ribbon(carbon,-.025f,.055f,-.023f,.006f);
+    ribbon(graphite,-.023f,.006f,-.015f,0);
+    ribbon(Mat{0x620b19,.18f,.34f,.57f},-.015f,0,-.009f,-.005f);
+    ribbon(lit(0xf20b16,2.7f),-.009f,-.005f,-.003f,-.008f);
+    ribbon(lit(0xff3020,5.f),-.003f,-.008f,.004f,-.008f);
+    ribbon(lit(0xf20b16,2.7f),.004f,-.008f,.01f,-.005f);
+    ribbon(Mat{0x620b19,.18f,.34f,.57f},.01f,-.005f,.014f,0);
+    ribbon(carbon,.014f,0,.019f,.004f);
+    ribbon(paint,.019f,.004f,.029f,.023f);
+    ribbon(carbon,.029f,.023f,.021f,.055f);
+    ribbon(recess,.021f,.055f,-.025f,.055f);
+}
+
 void tailPanel(Geo g,Mat paint) {
     exhaust(g);
     tailHeader(g,paint);
+    tailArc(g,paint);
     auto corner = [](float s) {return sidePoint(tail,1-.87f*s);};
     auto cheek = [&](float u,float v){
         V3 p = lerp(mouth(false,1,v),corner(v),u);
-        p.x -= .006f*std::sin(Pi*u);
+        p.x -= (.008f+.024f*std::sin(Pi*v))*std::sin(Pi*u);
+        p.z += .026f*std::sin(Pi*u)*(1-v)*v;
         return p;
     };
     skin(g,paint,13,4,[&](float u,float v){
         return lerp(cheek(u,1),shoulder(tail,u),v);
     },true);
     skin(g,paint,13,14,cheek,true);
-    // The outer lamp cassette spans both strips and returns into the flared cheek.
+    // A pinched surround follows the two diagonal sockets and rolls
+    // around the fender into a body-coloured fence.
     auto cassette = [](float u,float v,float bevel) {
-        float y = lerp(.8f,.95f,u)-.169f*v;
-        return V3{-2.167f+.005f*bevel,y+.009f*(2*u-1)*bevel,
-                  lerp(.441f,.782f,v)+.008f*(2*v-1)*bevel};
+        float waist = .067f+.014f*std::sin(Pi*v);
+        float y = .875f-.169f*v+(2*u-1)*(waist+.009f*bevel);
+        float z = lerp(.437f,.787f,v)+.013f*(2*v-1)*(bevel-4*(u-.5f)*(u-.5f));
+        return V3{-2.167f+.005f*bevel,y,z};
     };
-    skin(g,recess,1,1,[&](float u,float v){return cassette(u,v,0);},true);
+    skin(g,recess,8,14,[&](float u,float v){return cassette(u,v,0);},true);
+    auto returnPoint = [&](float u,float v,float d) {
+        V3 p = cassette(u,v,1);
+        p.x += d*(.07f+.055f*(1-v));
+        p.y += .027f*u*std::sin(Pi*d)-.052f*d;
+        // Drop the top lip below the airbrake tray before turning inboard.
+        p.z -= .036f*smooth(.8f,1,v)*smooth(0,.16f,d);
+        return p;
+    };
     for (float side : {0.f,1.f}) {
-        skin(g,side ? titanium : graphite,1,1,[&](float u,float v) {
+        skin(g,side ? titanium : graphite,14,1,[&](float u,float v) {
             return cassette(side,u,v);
         },side==0);
-        skin(g,graphite,1,1,[&](float u,float v){return cassette(u,side,v);},side!=0);
-        skin(g,carbon,5,1,[&](float u,float v) {
-            V3 p = cassette(side,u,1);
-            p.x += v*(.07f+.055f*(1-u));
-            p.y -= .052f*v;
-            return p;
+        skin(g,graphite,8,1,[&](float u,float v){return cassette(u,side,v);},side!=0);
+        skin(g,side ? paint : carbon,14,6,[&](float u,float v) {
+            return returnPoint(side,u,v);
         },side==0);
-        skin(g,carbon,3,1,[&](float u,float v){
-            V3 p = cassette(u,side,1);
-            p.x += v*(.07f+.055f*(1-side));
-            p.y -= .052f*v;
-            return p;
+        skin(g,carbon,8,6,[&](float u,float v){
+            return returnPoint(u,side,v);
         },side!=0);
     }
     // Each bridge narrows towards the collector and kicks up into the
     // lamp housing. Leave the reverse socket on a flat central section.
     auto bridge = [](float u,float v,float depth) {
-        float inner = smooth(.41f,0,u), outer = smooth(.73f,1,u);
-        float z = .485f-.052f*inner+.032f*outer;
-        float h = .031f-.016f*inner-.008f*outer;
-        return V3{-2.165f+.038f*inner+depth,.266f+.53f*u,z+(2*v-1)*h};
+        float inner = smooth(.43f,0,u), outer = smooth(.69f,1,u);
+        float z = .485f-.085f*inner+.07f*outer;
+        float h = .035f-.022f*inner-.012f*outer;
+        return V3{-2.165f+.038f*inner+.009f*outer+depth,.25f+.546f*u,z+(2*v-1)*h};
     };
     skin(g,carbon,24,1,[&](float u,float v){return bridge(u,v,0);},true);
-    for (float v : {0.f,1.f}) {
-        skin(g,v ? titanium : graphite,24,1,[&](float u,float t){
-            return bridge(u,v,.005f*t)+Up*((2*v-1)*.006f*t);
-        },v!=0);
-        skin(g,graphite,24,1,[&](float u,float t){
-            return bridge(u,v,.005f+.043f*t)+Up*((2*v-1)*.006f);
-        },v!=0);
+    for (float side : {0.f,1.f}) {
+        auto bead = [&](Mat m,float x0,float z0,float x1,float z1) {
+            skin(g,m,24,1,[&](float u,float v) {
+                float scale = (.34f+.66f*std::sin(Pi*u))*(side ? .45f : 1.f);
+                return bridge(u,side,lerp(x0,x1,v)*scale)+Up*((2*side-1)*lerp(z0,z1,v)*scale);
+            },side!=0);
+        };
+        bead(graphite,0,0,-.009f,.005f);
+        bead(paint,-.009f,.005f,-.015f,.017f);
+        bead(side ? titanium : paint,-.015f,.017f,-.006f,.026f);
+        bead(carbon,-.006f,.026f,.064f,.01f);
     }
     tailLamp(g,{.896f,.47f},{.755f,.755f},.034f,lit(0xff2516,3));
     tailLamp(g,{.826f,.47f},{.685f,.755f},.032f,Mat{0x66131a,.21f,.43f});
@@ -841,35 +901,60 @@ void tailPanel(Geo g,Mat paint) {
 }
 
 void undertray(Geo g) {
+    // Keep the plate plinth flat. Let the outer roof grow in both height
+    // and width from the flat floor, with a rolled edge exposed to the chase view.
     auto diffuser = [](float u,float v) {
         float y = .868f*v;
-        float z = .255f-.016f*sat((y-.24f)/.628f);
-        return V3{lerp(tail+.037f,-1.789f,u),y,lerp(z,.114f,u*(2-u))};
+        V3 start = mouth(false,sat((y-.24f)/.628f),0);
+        return V3{lerp(start.x,-1.789f,u),y,lerp(start.z,.114f,u*(2-u))};
     };
-    skin(g,carbon,9,12,diffuser,true);
-    auto lip = [&](float v,float t) {
-        return diffuser(0,v)+V3{-.029f*t,0,-.005f*t};
+    auto rim = [&](float v,float extension,float drop) {
+        V3 p = diffuser(0,v);
+        float swept = smooth(.24f,.54f,p.y)*smooth(.868f,.75f,p.y);
+        return p-V3{extension*(1+.84f*swept),0,drop};
     };
-    skin(g,graphite,1,12,[&](float u,float v){return lip(v,u);},true);
-    skin(g,carbon,1,12,[&](float u,float v){
-        return lip(v,1)+V3{.004f*u,0,-.017f*u};
-    },true);
-    skin(g,graphite,1,12,[&](float u,float v) {
-        return lerp(lip(v,1)+V3{.004f,0,-.017f},diffuser(0,v),u);
-    },true);
-    for (float y : {.103f,.284f,.538f,.788f}) {
-        auto strake = [&](float u,float v) {
-            V3 p = diffuser(u,y/.868f);
-            p.x -= .048f*v*(1-u);
-            p.z = lerp(p.z,.089f+.023f*u,v);
-            p.y += .042f*v*(1-u);
+    for (float side : {0.f,1.f}) {
+        auto across = [=](float v){return (side ? .24f+.628f*v : .24f*v)/.868f;};
+        const int spans = side ? 32 : 6;
+        skin(g,carbon,10,spans,[&](float u,float v){return diffuser(u,across(v));},true);
+        auto lip = [&](Mat m,float x0,float z0,float x1,float z1) {
+            skin(g,m,1,spans,[&](float u,float v) {
+                return rim(across(v),lerp(x0,x1,u),lerp(z0,z1,u));
+            },true);
+        };
+        lip(graphite,0,0,.032f,.004f);
+        lip(bronze,.032f,.004f,.039f,.011f);
+        lip(carbon,.039f,.011f,.035f,.032f);
+        lip(graphite,.035f,.032f,.009f,.028f);
+        lip(recess,.009f,.028f,0,0);
+    }
+    // Box the vanes around a tapered core. The outboard pair turn away
+    // from the channel as they descend and end in broad floor skids.
+    for (float y : {.106f,.236f,.547f,.842f}) {
+        const float span = y>.5f ? .022f : .014f;
+        auto strake = [&](float u,float v,float w) {
+            float across = y+span*w*(1-.66f*u);
+            V3 p = diffuser(u,across/.868f);
+            float flare = v*(1-u);
+            p.x -= flare*(.049f+.042f*y+.021f*std::sin(Pi*v));
+            p.z = lerp(p.z,.093f+.018f*u,v);
+            p.y += flare*(.018f+.053f*y+.009f*w);
             return p;
         };
-        for (float side : {0.f,1.f}) {
-            skin(g,carbon,8,1,[&](float u,float v){return strake(u,v)+V3{0,.012f*side,0};},side==0);
+        auto leadingEdge = [&](float v,float w) {
+            return strake(0,v,.44f*w)-V3{.014f,0,0};
+        };
+        for (float side : {-1.f,1.f}) {
+            skin(g,carbon,10,6,[&](float u,float v){return strake(u,v,side);},side<0);
+            skin(g,graphite,6,1,[&](float v,float w) {
+                return lerp(strake(0,v,side),leadingEdge(v,side),w);
+            },side<0);
         }
-        skin(g,titanium,1,1,[&](float u,float v){return strake(0,v)+V3{0,.012f*u,0};});
-        skin(g,carbon,8,1,[&](float u,float v){return strake(u,1)+V3{0,.012f*v,0};},true);
+        skin(g,steel(0x727f86),6,1,[&](float v,float w) {
+            return leadingEdge(v,2*w-1);
+        },true);
+        g.quad(strake(0,1,-1),leadingEdge(1,-1),leadingEdge(1,1),strake(0,1,1),carbon);
+        skin(g,carbon,10,2,[&](float u,float v){return strake(u,1,2*v-1);},true);
     }
     skin(g,recess,4,1,[](float u,float v){return V3{lerp(-1.789f,1.818f,u),.485f*v,.114f};},true);
     skin(g,carbon,42,2,[](float u,float v){
@@ -933,14 +1018,7 @@ void vesper(Geo g,const Spec& s) {
     tailPanel(half,paint);
     undertray(half);
 
-    g.mesh.append(right,g.frame);
-    for (auto& v : right.vertices) {
-        v.p.y = -v.p.y;
-        v.n.y = -v.n.y;
-    }
-    for (std::size_t i=0; i<right.indices.size(); i+=3)
-        std::swap(right.indices[i+1],right.indices[i+2]);
-    g.mesh.append(right,g.frame);
+    mirrorBody(g,right);
 }
 
 } // namespace night
