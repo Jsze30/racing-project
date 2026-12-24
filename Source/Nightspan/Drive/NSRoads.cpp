@@ -1004,6 +1004,148 @@ static void highbankExchange(City& city) {
     expressApproach(city,name,end,{end.x,-900});
 }
 
+// The line of headlights led evacuees to the Northline railway depot.
+// Swing past the Highbank beacon, then aim the descent toward the Helix labs.
+static void beaconLine(City& city) {
+    constexpr V3 west{-1670,-1260,164}, east{1400,-1345,158};
+    auto path = fillets({west.xy(),{-1150,west.y},{-140,-1840},{280,-1840},
+                         {980,east.y},east.xy()},620,west.z);
+    liftPath(path,[length=float(horizontalLength(path))](float s) {
+        constexpr float summit = 205, crest = 1812, level = 72;
+        return (summit-west.z)*gradeFraction(s-level,crest-level,330)
+             - (summit-east.z)*gradeFraction(s-crest,length-crest-level,330);
+    });
+    path.back() = east;
+    Road& crossCity=addRoad(city,"Beacon Line",Street::Avenue,Deck::Viaduct,std::move(path));
+    crossCity.limit = 110/3.6f;
+    greenWave(city.nodes[crossCity.a],0);
+    greenWave(city.nodes[crossCity.b],0);
+}
+
+// Saltglass Hotel couriers take the high road from Lantern Market to Kiln.
+// The westbound lanes pass below the edge of the white Helix airship.
+static void saltglassWay(City& city) {
+    constexpr V3 west{-1600,400,128}, east{1560,504,120};
+    auto path = fillets({west.xy(),{-1285,400},{-1005,195},{-750,195},{-175,326},
+                         {300,326},{820,730},{1265,504},east.xy()},510,west.z);
+    liftPath(path,[length=float(horizontalLength(path))](float s) {
+        return 14*gradeFraction(s-52,504,140) - 19*gradeFraction(s-660,780,185)
+             + 16*gradeFraction(s-1840,600,150) - 19*gradeFraction(s-2490,length-2542,172);
+    });
+    path.back() = east;
+    Road& crossCity=addRoad(city,"Saltglass Way",Street::Avenue,Deck::Viaduct,std::move(path));
+    crossCity.limit = 110/3.6f;
+    greenWave(city.nodes[crossCity.a],0);
+    greenWave(city.nodes[crossCity.b],0);
+}
+
+static void crownLift(City& city) {
+    constexpr V3 north{-1670,-1260,164}, south{-1600,400,128};
+    // Swing over both Highbank ramps before turning back between Crest and Bourse.
+    auto path = fillets({north.xy(),{north.x,-1110},{-1795,-780},{-1585,-455},
+                         {south.x,190},south.xy()},410,north.z);
+    liftPath(path,[length=float(horizontalLength(path))](float s) {
+        return -59*gradeFraction(s-40,1120,120) + 23*gradeFraction(s-1160,length-1200,115);
+    });
+    path.back() = south;
+    addRoad(city,"Crown Lift",Street::Avenue,Deck::Viaduct,std::move(path)).limit = 90/3.6f;
+}
+
+static void relayRise(City& city) {
+    constexpr V3 north{1400,-1345,158}, south{1560,504,120};
+    // Sweep over Transbay and Kiln, then dip above Gauge just west of the Foundry skywalk.
+    auto path = fillets({north.xy(),{1400,-1110},{1960,-780},{1240,20},
+                         {1560,320},south.xy()},305,north.z);
+    liftPath(path,[=,length=float(horizontalLength(path))](float s) {
+        constexpr float low = 86, bottom = 1360, level = 40;
+        return (low-north.z)*gradeFraction(s-level,bottom-level,110)
+             + (south.z-low)*gradeFraction(s-bottom,length-bottom-level,110);
+    });
+    path.back() = south;
+    addRoad(city,"Relay Rise",Street::Avenue,Deck::Viaduct,std::move(path)).limit = 100/3.6f;
+}
+
+static void lockerIncline(City& city) {
+    // Mint already takes the north arm of Crown Terrace. Branch from its level straight.
+    constexpr V3 mint{-1946,-490,44}, locker{-1670,-1260,164};
+    splitStreet(city,mint,true);
+    city.roads.back().limit = 70/3.6f;
+
+    // Duck under the West Lantern ramps, then climb past Venn's lower and upper bends.
+    auto path = fillets({mint.xy(),{-3080,mint.y},{-3195,-1764},{-2740,-2320},
+                         {-2300,-1960},{-2240,locker.y},locker.xy()},375,mint.z);
+    liftPath(path,[=,length=float(horizontalLength(path))](float s) {
+        return 58*gradeFraction(s-430,1460,260)
+             + 62*gradeFraction(s-2080,length-2250,240);
+    });
+    path.back() = locker;
+    addRoad(city,"Locker Incline",Street::Avenue,Deck::Viaduct,std::move(path)).limit = 100/3.6f;
+}
+
+static void repeaterRise(City& city) {
+    constexpr V3 gantry{1800,-1704,44}, summit{1400,-1345,158};
+    greenWave(city.nodes[roadNode(city,gantry)],0);
+    constexpr float split = 2605;
+    auto path = fillets({gantry.xy(),{1800,-1860},{2030,-2220},{2720,-2510},
+                         {2120,-470},{3000,-610},{3000,summit.y},{split+30,summit.y}},307,gantry.z);
+
+    // Split between piers so both passes are selectable on the map.
+    // Sample the change in pavement crown at 2 m intervals on each side.
+    auto tangent = [&](float end) {
+        for (int i=30; i>=0; i-=2) straightTo(path,{end+i,summit.y,gantry.z});
+    };
+    tangent(split);
+    const auto count = path.size();
+    tangent(split-30);
+    tangent(summit.x);
+    liftPath(path,[length=float(horizontalLength(path))](float s) {
+        // Gain the first 18 m early to clear Signal Hill Road.
+        return 18*gradeFraction(s-36,600,100) + 96*gradeFraction(s-36,length-76,160);
+    });
+    path.back() = summit;
+    auto span = [&](std::vector<V3> line) {
+        addRoad(city,"Repeater Rise",Street::Avenue,Deck::Viaduct,std::move(line)).limit = 100/3.6f;
+    };
+    auto cut = path.begin()+count-1;
+    span({path.begin(),cut+1});
+    span({cut,path.end()});
+}
+
+// The old paper fares came up from the ferry slips along this road.
+static void nightClerk(City& city) {
+    constexpr V3 market{-1425,678,52}, west{-1600,400,128};
+    greenWave(city.nodes[roadNode(city,market)],0);
+    auto path = fillets({market.xy(),{market.x,950},{-2180,1160},{-2180,1485}},250,market.z);
+    auto quay = fillets({path.back().xy(),{-2180,1810},{-2750,2260},{-3230,1400},
+                         {-2960,west.y},west.xy()},435,market.z);
+    path.insert(path.end(),quay.begin()+1,quay.end());
+
+    // Dip under West Lantern near the market, then cross above it on the return.
+    liftPath(path,[=,length=float(horizontalLength(path))](float s) {
+        return -16*gradeFraction(s-38,432,98) + 119*gradeFraction(s-625,2540,205)
+             - 27*gradeFraction(s-3440,length-3480,180);
+    });
+    path.back() = west;
+    addRoad(city,"Night Clerk Road",Street::Avenue,Deck::Viaduct,std::move(path)).limit = 90/3.6f;
+}
+
+// Rise over the empties yard, then turn back toward the harbor above Rivet.
+static void glazeLift(City& city) {
+    constexpr V3 claybank{1570,846,41}, landing{1560,504,120};
+    greenWave(city.nodes[roadNode(city,claybank)],0);
+    auto path = fillets({claybank.xy(),{1570,550},{1900,550}},245,claybank.z);
+    auto sweep = fillets({path.back().xy(),{2110,550},{2630,1260},{3195,1260},
+                          {3195,180},{2650,180},{2020,504},landing.xy()},360,claybank.z);
+    path.insert(path.end(),sweep.begin()+1,sweep.end());
+    liftPath(path,[=,length=float(horizontalLength(path))](float s) {
+        constexpr float crest = 135, summit = 2730;
+        return (crest-claybank.z)*gradeFraction(s-40,summit-40,235)
+             - (crest-landing.z)*gradeFraction(s-summit,length-summit-40,240);
+    });
+    path.back() = landing;
+    addRoad(city,"Glaze Lift",Street::Avenue,Deck::Viaduct,std::move(path)).limit = 95/3.6f;
+}
+
 void buildRoads(City& city) {
     city.roads.clear();
     city.nodes.clear();
@@ -1033,6 +1175,14 @@ void buildRoads(City& city) {
     outerBight(city);
     sterlingExchange(city);
     highbankExchange(city);
+    beaconLine(city);
+    saltglassWay(city);
+    crownLift(city);
+    relayRise(city);
+    lockerIncline(city);
+    repeaterRise(city);
+    nightClerk(city);
+    glazeLift(city);
 }
 
 } // namespace night

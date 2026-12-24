@@ -311,6 +311,10 @@ static float stoppingSpeedSquared(float bumperGap) {
     return 4*std::max(0.f,bumperGap-standstillGap);
 }
 
+// At 60 km/h the three-second amber covers 50 m, roughly the
+// distance to react and brake at 3 m/s².
+static constexpr float signalSpeed=60/3.6f;
+
 static float cruiseSpeed(const City& city,const TrafficCar& c) {
     const Road& r=city.roads[c.road];
     float limit=r.limit*(.9f+.1f*(mixBits(c.id)%101)/100.f);
@@ -328,6 +332,12 @@ static float cruiseSpeed(const City& city,const TrafficCar& c) {
     if (entry<horizon && c.next>=0) {
         const Road& out=city.roads[c.next];
         target=std::min(target,out.limit*out.limit+4*std::max(0.f,entry));
+        if (city.nodes[destination(r,c.forward)].signal) {
+            // Allow two seconds for the lane controller to settle at the
+            // crossing speed before it needs to brake for the signal or turn.
+            const float stop=stoppingSpeedSquared(entry-c.halfLength()-2*signalSpeed);
+            target=std::min(target,std::max(signalSpeed*signalSpeed,stop));
+        }
         if (r.kind==Street::Express && out.kind==Street::Avenue && out.wide()) {
             // Both lanes turn at the far signal. Keep enough braking room
             // through the straight connector until the turn is planned.
@@ -366,9 +376,10 @@ static bool permitted(const City& city,const TrafficCar& c,int node,float gap,do
     if (light!=Light::Amber) return light==Light::Green;
     constexpr float reaction=.25f;
     if (gap>=reaction*c.speed+c.speed*c.speed/6) return false;
-    // Estimate arrival after the reaction interval using the speed at the
-    // bar implied by cruiseSpeed's 2 m/s² braking profile for the turn.
-    float eta=gap/std::max(.1f,c.speed);
+    // A through driver may still be slowing to the crossing speed.
+    // For turns, use the 2 m/s² profile after the reaction interval.
+    const float speed=turn ? c.speed : std::min(c.speed,signalSpeed);
+    float eta=gap/std::max(.1f,speed);
     if (turn && eta>reaction) {
         float target=std::sqrt(std::max(0.f,c.desired*c.desired-4*gap));
         eta=reaction+2*(gap-reaction*c.speed)/(c.speed+std::min(c.speed,target));

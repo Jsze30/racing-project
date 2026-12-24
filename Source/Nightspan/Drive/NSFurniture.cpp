@@ -68,17 +68,33 @@ void stopSign(Mesh& mesh,const City& city,const Road& r,int node,int detail) {
 
 // The right-hand corner across the junction supports the cantilever. The
 // crossing approach can use the same post for its lower, near-side repeater.
-Frame farCorner(const City& city,int node,const Road& r) {
+Frame farCorner(const City& city,int node,const Road& r,bool elevated) {
     const Junction& j=city.nodes[node];
     const V2 forward=-r.outwardAxis(node);
     float width=0, farWidth=r.halfWidth;
+    bool through=false,turnRight=false;
     for (int id:j.roads) {
         const Road& other=city.roads[id];
-        const float along=dot(forward,other.outwardAxis(node));
+        const V2 axis=other.outwardAxis(node);
+        const float along=dot(forward,axis);
         if (std::abs(along)<.5f) width=std::max(width,other.halfWidth);
         // A local approach can open directly onto a divided viaduct.
         // Keep the post outside the pavement on the far side of the crossing.
-        if (along>.9f) farWidth=other.halfWidth;
+        if (along>.9f) {
+            farWidth=other.halfWidth;
+            through=true;
+        }
+        if (elevated && dot(right(forward),axis)>.9f) turnRight=true;
+    }
+    if (elevated) {
+        // Midpoint of the quarter-circle return, halfway between the .45 m
+        // parapet and the fascia. A missing arm leaves the straight back of a T.
+        constexpr float ledge=(.45f+Road::walkWidth)*.5f;
+        const float cut=city.mouth(node);
+        auto corner=[&](float edge) {return cut-(cut-edge-ledge)*std::sqrt(.5f);};
+        const float x=through ? corner(width) : width+ledge;
+        const float y=turnRight ? corner(farWidth) : farWidth+ledge;
+        return pose(j.p+V3{forward*x+right(forward)*y,0},heading(forward));
     }
     const float inset=2.1f+.10f*std::abs(width-farWidth);
     const V2 offset=forward*(width+inset)+right(forward)*(farWidth+inset);
@@ -89,19 +105,27 @@ constexpr float aspectSpacing=.39f;
 constexpr float mainHeight=5.95f;
 constexpr float repeatHeight=3.05f;
 constexpr float repeatGap=.91f;
+constexpr float deckBracket=.22f;
+
+bool elevatedSignal(const City& city,int node) {
+    const auto& arms=city.nodes[node].roads;
+    return std::all_of(arms.begin(),arms.end(),[&](int id){return city.roads[id].deck==Deck::Viaduct;});
+}
 
 // Use identical socket frames for streamed hardware and live aspects.
 // Local +X follows traffic, so all glass faces point toward -X.
 template<class Mount,class Head>
 void signalLayout(const City& city,int node,Mount mount,Head head) {
     const Junction& j=city.nodes[node];
+    const bool elevated=elevatedSignal(city,node);
     for (int id:j.roads) {
         const Road& r=city.roads[id];
         if (!incoming(r,node)) continue;
-        Frame far=farCorner(city,node,r);
-        const float center=.5f*(r.laneOffset()+r.laneOffset(r.lanes-1));
-        const float reach=dot(far.origin-j.p,far.y)-center;
+        Frame far=farCorner(city,node,r,elevated);
         const bool left=hasLeftTurn(city,node,id);
+        const float outer=r.laneOffset(r.lanes-1);
+        const float center=elevated && left ? outer : .5f*(r.laneOffset()+outer);
+        const float reach=dot(far.origin-j.p,far.y)-center;
         const float gap=std::max(1.05f,center-r.laneOffset());
         mount(far,reach+(left ? gap : 0));
 
@@ -111,27 +135,33 @@ void signalLayout(const City& city,int node,Mount mount,Head head) {
         for (int other:j.roads) {
             const Road& arm=city.roads[other];
             if (incoming(arm,node) && dot(-arm.outwardAxis(node),far.y.xy())>.9f) {
-                nearPost.origin=farCorner(city,node,arm).origin;
+                nearPost.origin=farCorner(city,node,arm,elevated).origin;
                 shared=true;
                 break;
             }
         }
         if (!shared) mount(nearPost,0.f);
-        // Pivot the whole repeater about the pole so the two faces stay coplanar.
         const Frame main=far.compose(pose({-.35f,-reach,mainHeight},0));
-        const Frame repeater=nearPost.compose(pose({0,0,repeatHeight},.45f)).compose(pose({-.35f,0,0},0));
+        // Stack the repeaters over the narrow ledge. A 45 degree turn keeps
+        // both hoods clear of the lane on curved and straight parapets.
+        const float height=elevated ? 2.65f : repeatHeight;
+        const Frame pivot=nearPost.compose(pose({0,0,height},elevated ? Pi*.25f : .45f));
+        const Frame repeater=pivot.compose(pose({-.35f,elevated ? -deckBracket : 0,0},0));
         head(id,main,repeater,false);
-        if (left)
-            head(id,main.compose(pose({0,-gap,0},0)),repeater.compose(pose({0,-repeatGap,0},0)),true);
+        if (left) {
+            const V3 offset=elevated ? Up*1.5f : V3{0,-repeatGap,0};
+            head(id,main.compose(pose({0,-gap,0},0)),repeater.compose(pose(offset,0)),true);
+        }
     }
 }
 
-void signalSupport(Geo g,float reach,int detail) {
-    if (g.fixture({.36f,.36f},3.7f)) return;
+void signalSupport(Geo g,float reach,int detail,bool elevated) {
+    const float width=elevated ? .30f : .36f;
     const float top=reach>0 ? mainHeight+.2f : repeatHeight+.65f;
+    if (g.fixture({width,width},elevated ? top+.025f : 3.7f)) return;
     g.cone({0,0,footing},{0,0,top},.118f,.082f,poleEnamel,detail ? 5 : 8,false);
     if (!detail) {
-        g.cone({0,0,footing},{0,0,.78f},.21f,.15f,steel(0x505b60),8);
+        g.cone({0,0,footing},{0,0,.78f},elevated ? .15f : .21f,.15f,steel(0x505b60),8);
         g.tube({0,0,.78f},{0,0,.86f},.15f,brassBand,8,false);
         g.tube({0,0,top-.06f},{0,0,top+.025f},.105f,poleSteel,8);
     }
@@ -307,7 +337,7 @@ void crossingLight(Tile& out,const City& city,int node,int detail,bool stop) {
     Geo g{out.mesh};
     for (int id : {first,last}) {
         const Road& road=city.roads[id];
-        const Frame foot=stop ? stopPost(city,road,node) : farCorner(city,node,road);
+        const Frame foot=stop ? stopPost(city,road,node) : farCorner(city,node,road,false);
         Geo pole=g.local(foot);
         const bool existing=stop || j.signal;
         if (!existing && pole.fixture({.30f,.30f},eye)) continue;
@@ -538,6 +568,12 @@ std::string_view streetDestination(const City& city,const Road& from,const Road&
         // At a stacked T the through arms share a name. Sign the landing
         // reached by each arm, even where the climb doubles back on itself.
         if (terrace(from)) {
+            if (to.name=="Mint Incline" && (from.name=="Locker Incline" || from.name==to.name))
+                return d.y<0 ? "North Bank" : "Crown Terrace";
+            if (to.name=="Repeater Rise" && from.name==to.name)
+                return to.a==node ? "Beacon Line" : "Gauge Viaduct";
+            if (to.name=="Night Clerk Road") return "Night Clerk Rd";
+            if (to.name=="Return Yard Road") return "Return Yard Rd";
             if (to.name=="Crown Terrace") return d.x<0 ? "Wick St" : "Crest Rd";
             if (to.name=="Wick Terrace") return d.x<0 ? "Lantern Rd" : "Ferry St";
             if (to.name=="Ladle Viaduct") return d.x<0 ? "Terminal Rd" : "Wick St";
@@ -633,14 +669,25 @@ V2 turnArrow(const Road& to,int node,V2 forward) {
 
 void approachSign(Geo g,const City& city,const Road& r,int node,int detail) {
     const V2 forward=-r.outwardAxis(node);
-    // Keep the approach destination on the lower, longer-visible row.
-    std::pair<const Road*,std::string_view> primary{},secondary{};
+    const auto& arms=city.nodes[node].roads;
+    const bool upper=arms.size()>=3 && std::all_of(arms.begin(),arms.end(),
+        [&](int id){return terrace(city.roads[id]);});
+    std::pair<const Road*,std::string_view> primary{},secondary{},straight{};
     int best=0,runnerUp=0;
-    for (int id:city.nodes[node].roads) {
+    for (int id:arms) {
         const Road& to=city.roads[id];
         if (&to==&r || (to.oneWay && to.a!=node) || dot(forward,to.outwardAxis(node))<-.85f) continue;
         const auto name=streetDestination(city,r,to,node);
         if (name.empty() || name==primary.second) continue;
+        // Read top to bottom as straight, left, right on the upper decks.
+        // The turns stay in the windshield longest.
+        if (upper) {
+            const float side=turnArrow(to,node,forward).x;
+            if (side>0) primary={&to,name};
+            else if (side<0) secondary={&to,name};
+            else straight={&to,name};
+            continue;
+        }
         const bool priority=name=="High Bridge" || name=="Port Road" || name=="Seawall" ||
                             name=="Ferry Terminal" || name==zoneName(Zone::Highbank) || to.kind==Street::Ridge;
         const int rank=to.wide() || terrace(to) || name=="Garage" || name=="Overlook" ? 6 : priority ? 5 :
@@ -653,19 +700,34 @@ void approachSign(Geo g,const City& city,const Road& r,int node,int detail) {
             std::swap(best,runnerUp);
         }
     }
+    if (upper) {
+        if (!primary.first) std::swap(primary,secondary);
+        if (!secondary.first) std::swap(secondary,straight);
+    }
     if (!primary.first) return;
     const bool pair=secondary.first && (best>=5 || terrace(r) || r.name=="Outer Quay Descent" ||
                                         r.name=="Sterling Descent" || r.name=="Sterling Street" ||
                                         freightExit(city.nodes[node]) || foundryExit(city.nodes[node]));
     // The top row leaves the cockpit sooner. Give paired boards larger type.
     const float type=pair ? .99f : .88f;
-    const auto count=std::max(primary.second.size(),pair ? secondary.second.size() : 0);
+    const auto count=std::max({primary.second.size(),pair ? secondary.second.size() : 0,straight.second.size()});
     const float width=letterAspect*type*float(count)+1.96f;
     const float lanes=.5f*(r.laneOffset()+r.laneOffset(r.lanes-1));
-    const float center=clamp(r.halfWidth+.4f-width*.5f,0,lanes);
+    // Keep the right edge clear of the windshield mirror in the inside lane.
+    const float edge=upper ? r.laneOffset(r.lanes-1)-.9f : r.halfWidth+.4f;
+    const float center=clamp(edge-width*.5f,0,lanes);
     constexpr float z=6.f,step=streetHeight+.1f;
-    guideMast(g,r,center-width*.45f,z+(pair ? step*.5f : 0),detail);
+    // Hang the extra row on the existing crossarm, including the single
+    // mast at the foot of Locker where both exits take Mint Incline.
+    const bool lowMount=pair && r.name=="Locker Incline" && primary.first->name==secondary.first->name;
+    const float mount=z+(pair && !lowMount ? step*.5f : 0);
+    guideMast(g,r,center-width*.45f,mount,detail);
     if (g.mesh.layout) return;
+    if (straight.first || lowMount) {
+        const float top=z+(straight.first ? 2 : 1)*step;
+        for (float side:{-1.f,1.f})
+            g.box({.19f,center+side*.34f*width,(top+mount)*.5f},{.18f,.10f,top-mount},poleSteel);
+    }
     auto panel=[&](const auto& choice,float level) {
         const auto& [turn,label]=choice;
         const bool local=turn->kind==Street::Local || label=="Port Road" ||
@@ -679,6 +741,7 @@ void approachSign(Geo g,const City& city,const Road& r,int node,int detail) {
     };
     panel(primary,z);
     if (pair) panel(secondary,z+step);
+    if (straight.first) panel(straight,z+2*step);
 }
 
 void garageFascia(Geo g,const Road& garage,int detail) {
@@ -1012,14 +1075,17 @@ void streetFurniture(Tile& out,const City& city,const Cell& cell,int detail) {
             continue;
         }
         if (!city.nodes[node].signal) continue;
+        const bool elevated=elevatedSignal(city,node);
         signalLayout(city,node,
-            [&](Frame post,float reach){signalSupport({out.mesh,post},reach,detail);},
+            [&](Frame post,float reach){signalSupport({out.mesh,post},reach,detail,elevated);},
             [&](int,Frame main,Frame repeater,bool left){
                 // The close, steep sightline at the stop bar needs shorter visors.
                 housing({out.mesh,main},detail,left,.20f);
                 housing({out.mesh,repeater},detail,left,.08f);
-                if (left && !out.mesh.layout)
-                    Geo{out.mesh,repeater}.box({.32f,repeatGap*.5f,0},{.10f,repeatGap,.13f},poleEnamel);
+                if ((left || elevated) && !out.mesh.layout) {
+                    const float span=elevated ? deckBracket : repeatGap;
+                    Geo{out.mesh,repeater}.box({.32f,span*.5f,0},{.10f,span,.13f},poleEnamel);
+                }
             });
     }
 }
@@ -1027,7 +1093,8 @@ void streetFurniture(Tile& out,const City& city,const Cell& cell,int detail) {
 void signalGeometry(Mesh& out,const City& city,V3 focus,double time) {
     for (int node=0;node<int(city.nodes.size());++node) {
         const Junction& j=city.nodes[node];
-        if (!j.signal || len2(j.p-focus)>170.f*170.f) continue;
+        const float reach=j.p.z>30.f ? 285.f : 170.f;
+        if (!j.signal || len2(j.p-focus)>reach*reach) continue;
         signalLayout(city,node,[](Frame,float){},[&](int id,Frame main,Frame repeater,bool left) {
             const Light state=signalAt(city,node,id,time,left);
             liveAspect({out,main},state,left);

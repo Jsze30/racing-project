@@ -745,6 +745,15 @@ void supports(Geo g,const City& city,const Road& r,int first,int last,int detail
             if (s==57 || s==95 || s==589 || s==627 || (s>=1577 && s<=1653)) return;
             pier(g,city,r,s,detail);
         });
+    } else if (r.name=="Saltglass Way") {
+        // The ferries and the airborne couriers use the same channel.
+        // Assign the moved shafts to their actual cells, even across a seam.
+        for (float s : {1147.f,1215.f})
+            if (s>=a && s<b) pier(g,city,r,s,detail);
+        stations(a,b,38,19,[&](float s) {
+            if (s!=1007 && s!=1159 && s!=1197 && s!=1995 && s!=2185)
+                pier(g,city,r,s,detail);
+        });
     } else if (r.kind==Street::Ramp) {
         const bool exit=city.mouth(r.a)==0;
         stations(a,b,32,16,[&](float s) {
@@ -753,6 +762,8 @@ void supports(Geo g,const City& city,const Road& r,int first,int last,int detail
     } else {
         float pitch=r.deck==Deck::LowBridge ? 32 : 38;
         stations(a,b,pitch,pitch*.5f,[&](float s) {
+            // The summit junction girder supports the last Repeater bay.
+            if (r.name=="Repeater Rise" && r.length()-s<9.f) return;
             if (r.sounding()) {
                 // Leave the air lanes and the tied arch's navigation span open.
                 if (s>Road::archStart && s<Road::archEnd) return;

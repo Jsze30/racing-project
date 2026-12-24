@@ -53,6 +53,48 @@ float maneuver(const Road& in, const Road& out, V2 approach, V2 departure) {
     return angle;
 }
 
+// A detour can approach the destination road from its far end. On the
+// original approach, let a lane or speed change end the cooldown.
+constexpr float AwaitingExit = std::numeric_limits<float>::infinity();
+
+bool bypassesGoal(const City& city, const Route& route) {
+    if (route.roads.size() < 3 || route.roads.front() == route.roads.back() ||
+        route.roads[1] == route.roads.back()) return false;
+    const int node = routeJoins(city, route).front();
+    const Road& out = city.roads[route.roads.back()];
+    return out.a == node || (!out.oneWay && out.b == node);
+}
+
+bool exitReady(const City& city, const Route& route, const Hit& here, const Vehicle& player) {
+    const int node = routeJoins(city, route).front();
+    const Road& in = city.roads[here.road];
+    const Road& out = city.roads[route.roads.back()];
+    const bool forward = in.b == node;
+    const float distance = forward ? in.length() - here.s : here.s;
+    const float available = distance - junctionSetback(city, in, node);
+    if (available <= 0 || dot(player.travelHeading(), here.tangent.xy()) * (forward ? 1.f : -1.f) < .8f) return false;
+
+    // Match firstExitSeconds' lane-change and braking budgets. When too
+    // close to change lanes, wait until the car clears the divider.
+    const float speed = len(player.velocity.xy());
+    const V2 approach = -in.outwardAxis(node);
+    if (in.lanes > 1 && available < 4.f * std::max(speed, in.limit)) {
+        const float turn = maneuver(in, out, approach, out.outwardAxis(node));
+        const float lateral = forward ? here.offset : -here.offset;
+        const float clearance = (lateral - in.laneDivider()) * (turn > 0 ? 1.f : -1.f);
+        if (lateral <= 0 || clearance < .5f * spec(player.model).width) return false;
+    }
+    const float target = in.kind == Street::Express ? out.limit : 8.f;
+    if (speed <= target || available >= speed + (speed * speed - target * target) / 10.f) return true;
+    // At a T with no through lane the driver must turn either way.
+    const auto& arms = city.nodes[node].roads;
+    return std::none_of(arms.begin(), arms.end(), [&](int id) {
+        const Road& arm = city.roads[id];
+        return id != route.roads.back() && (!arm.oneWay || arm.a == node) &&
+               dot(approach, arm.outwardAxis(node)) > .9f;
+    });
+}
+
 // routeTo keeps the interior vertices of each road in travel order. Count
 // back from the destination to locate the current leg even on a route that
 // visits a road twice. The first road can start midway through its path.
@@ -236,11 +278,24 @@ void Navigation::update(const City& city, const Vehicle& player, float dt) {
             }
         }
         if (here.road == route.roads[leg]) {
-            cooldown = 0;
+            if (leg != 0 || cooldown != AwaitingExit) {
+                cooldown = 0;
+            } else if (exitReady(city, route, here, player)) {
+                // Consume the retry even if the planner keeps the detour.
+                cooldown = 0;
+                Route direct = routeTo(city, player.p, heading(travel), target, len(player.velocity.xy()));
+                if (direct.roads.size() == 2 && direct.roads.front() == here.road &&
+                    direct.roads.back() == route.roads.back()) {
+                    route = std::move(direct);
+                    cursor = 0;
+                    currentLeg(city, *this, station, start);
+                }
+            }
             directions(*this, city, here, travel, leg, start, station);
             return;
         }
         // A brief crossing of another road's axis must not run A* again.
+        if (cooldown == AwaitingExit) cooldown = 0;
         cooldown += dt;
         if (cooldown < .3f) return;
         const Road& actual = city.roads[here.road];
@@ -260,6 +315,8 @@ void Navigation::update(const City& city, const Vehicle& player, float dt) {
         const float station = city.sample(route.line.back(), route.roads.back()).s;
         currentLeg(city, *this, station, start);
         directions(*this, city, here, travel, 0, start, station);
+        if (bypassesGoal(city, route) && !exitReady(city, route, here, player))
+            cooldown = AwaitingExit;
     } else {
         // A route chosen on a junction can start directly on the outgoing edge.
         const V2 startHeading = unit((route.line[1] - route.line[0]).xy());

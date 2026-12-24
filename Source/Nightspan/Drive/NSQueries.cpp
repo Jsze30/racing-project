@@ -153,13 +153,28 @@ float Road::laneOffset(int lane) const {
     return fraction * halfWidth;
 }
 
+static float crownApproach(const Road& road, float s) {
+    const float fromEnd = road.length() - s;
+    const float edge = std::min(s, fromEnd);
+    // Ramp paths stay level for the first 75 m of shared pavement.
+    if (road.wide()) return smooth(75, 155, edge);
+    if (road.deck == Deck::Viaduct && road.kind == Street::Avenue && !road.path.empty()) {
+        // Leave street-level landings on the adjoining street profile.
+        // Above them, keep the mouth flat and spread the outer lane's
+        // rise over 40 m to keep a fast bike loaded across the crest.
+        const float mouth = road.halfWidth + MouthInset;
+        const float full = mouth + 40;
+        if (edge < full && (s < fromEnd ? road.path.front() : road.path.back()).z > 6)
+            return smooth(mouth, full, edge);
+    }
+    return smooth(10, 25, edge);
+}
+
 static float crossSlope(const Road& road, float s, float lateral) {
     const float slope = bankSlope(road, s);
     if (road.oneWay || lateral == 0) return slope;
     if (road.levelShoulder && lateral>0) return slope;
-    // Ramp paths stay level for the first 75 m of shared pavement.
-    const float edge = std::min(s, road.length() - s);
-    const float approach = road.wide() ? smooth(75, 155, edge) : smooth(10, 25, edge);
+    const float approach = crownApproach(road, s);
     const float crown = 0.02f * approach * (1 - std::abs(slope) / MaxBankSlope);
     return slope + std::copysign(crown, lateral);
 }

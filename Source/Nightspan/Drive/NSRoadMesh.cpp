@@ -971,6 +971,22 @@ void arrow(Geo g,const PavingRow& a,const PavingRow& b,float width,float s,float
     imprint(g,a,b,width,{edge,tip,p(.20f,.74f)},whiteLine);
 }
 
+// At an elevated T the inner lane turns left and the outer lane turns right.
+// Keep the bent arrow inside the actual swept lane, on the banked pavement.
+void turnArrow(Geo g,const PavingRow& a,const PavingRow& b,float width,float s,float sign,float offset,float turn) {
+    auto p=[&](float x,float y){return V2{s+sign*x,offset+sign*y*turn};};
+    auto shaft=[&](V2 l,V2 m,V2 n,V2 o) {
+        if (turn>0) imprint(g,a,b,width,{l,m,n,o},whiteLine);
+        else imprint(g,a,b,width,{o,n,m,l},whiteLine);
+    };
+    shaft(p(-2.2f,-.15f),p(.38f,-.15f),p(.38f,.15f),p(-2.2f,.15f));
+    shaft(p(.38f,-.15f),p(1.23f,.46f),p(.82f,.56f),p(.38f,.15f));
+    shaft(p(1.23f,.46f),p(1.27f,.68f),p(.84f,.68f),p(.82f,.56f));
+    const V2 l=p(.1f,.5f), tip=p(1.06f,1.39f), r=p(2.02f,.5f);
+    if (turn>0) imprint(g,a,b,width,{l,r,tip},whiteLine);
+    else imprint(g,a,b,width,{l,tip,r},whiteLine);
+}
+
 // Stretch the bend and swept head along the road for the low chase view.
 void mergeArrow(Geo g,const PavingRow& a,const PavingRow& b,float width) {
     if (a.s>=21.65f || b.s<=12.f) return;
@@ -1036,8 +1052,11 @@ void approachPaint(Geo g,const City& city,const Road& r,const PavingRow& a,
         if (other.oneWay && other.a!=node) continue;
         if (dot(headingIn,other.outwardAxis(node))>.85f) {
             for (int i=0;i<r.lanes;++i) arrow(g,a,b,r.halfWidth,s,sign,sign*r.laneOffset(i));
-            break;
+            return;
         }
+    }
+    if (r.deck==Deck::Viaduct && j.signal && j.roads.size()==3 && r.lanes==2 && !r.oneWay) {
+        for (int i=0;i<2;++i) turnArrow(g,a,b,r.halfWidth,s,sign,sign*r.laneOffset(i),i ? 1.f : -1.f);
     }
 }
 
@@ -1634,7 +1653,8 @@ void spanGeometry(const City& city,const Road& r,int segment,bool layout,Emit em
         if (lo<r.length()*.5f && hi>r.length()*.5f) steps=std::max(steps,2);
     } else if (!city.branch(r) && std::abs(twist)>.002f) {
         // Keep the original edge chords wherever the lookout shares them.
-        if (approach || (ridge && !city.forkAlong(r,fromStart ? r.a : r.b)))
+        if (approach || (r.kind==Street::Avenue && r.deck==Deck::Viaduct) ||
+            (ridge && !city.forkAlong(r,fromStart ? r.a : r.b)))
             steps=int(std::ceil((hi-a.s)*r.halfWidth/5.5f));
     }
     lo=a.s;
