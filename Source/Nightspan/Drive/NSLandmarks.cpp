@@ -321,8 +321,11 @@ void terminal(Tile& out,Geo g,int lod) {
         V3 drop=Up*.34f;
         g.quad(a,b,c,d,j%2?shell:trim);
         g.quad(a-drop,d-drop,c-drop,b-drop,iron);
-        g.quad(b-drop,c-drop,c,b,nickel);
+        // Keep the blue edge of each fold as a single dimmer fascia at distance.
+        g.quad(b-drop,c-drop,c,b,lod==2?lit(ice.color,.65f):nickel);
         g.quad(d-drop,a-drop,a,d,trim);
+        if (j==0) g.quad(a-drop,b-drop,b,a,shell);
+        if (j==15) g.quad(c-drop,d-drop,d,c,shell);
         g.quad({14,y,8.64f},{14,y+6,8.64f},{14,y+6,k-.34f},{14,y,h-.34f},glass(0x385774));
         g.quad({-18,y+6,8.64f},{-18,y,8.64f},{-18,y,h-.34f},{-18,y+6,k-.34f},blue);
         if (lod==2) continue;
@@ -411,8 +414,10 @@ void terminal(Tile& out,Geo g,int lod) {
         booth.box({0,0,1.54f},{1.38f,3.78f,3.08f},marine);
         pane(booth,{.71f,0,1.79f},3.56f,1.13f,lit(0xffce91,.64f));
         booth.box({.9f,0,1.21f},{.61f,3.85f,.11f},nickel);
-        lettering(booth,{.73f,0,2.76f},"Foot passengers",.35f);
-        lettering(booth,{.73f,0,.69f},"Last sailing 00:40",.26f);
+        // Both queues serve the foot ferry. The stopped clock belongs to the car ramp.
+        pane(booth,{.71f,0,2.72f},3.56f,.59f,iron);
+        lettering(booth,{.73f,0,2.72f},"SLIP 1",.53f,ice);
+        lettering(booth,{.73f,0,1.79f},"Foot passengers",.35f,iron);
         for (float x : {2.3f,4.65f})
             railing(booth,{x,-6,0},{x,0,0},4);
     }
@@ -546,12 +551,20 @@ void crane(Geo g,int index,int lod) {
     g.box({0,-28,deck+2},{9.34f,12,6.24f},steel(0xadb4ad));
     g.beam(heel,toe,6.5f,1.86f,cranePaint);
     g.box(top,{4,3,1.28f},cranePaint);
+    g.box(top+Up*.8f,{1,1,.41f},lit(0xff3828,3));
+    // Paired work lights wrap under the nose so the lifted boom still lights the berth.
+    Geo nose=g.local(toe,Pi*.5f,std::atan2(toe.z-heel.z,toe.y-heel.y));
+    for (float y : {-2.2f,2.2f}) {
+        if (lod<2) nose.box({-.43f,y,-.57f},{.98f,1.62f,.88f},iron);
+        pane(nose,{.075f,y,-.62f},1.34f,.62f,amber);
+        nose.quad({-.76f,y-.67f,-1.025f},{-.76f,y+.67f,-1.025f},
+                  {0,y+.67f,-1.025f},{0,y-.67f,-1.025f},amber);
+    }
     if (lod==2) {
         chord(g,top,ballast,.55f,iron,3);
         chord(g,top,toe,.55f,iron,3);
         return;
     }
-    g.box(top+Up*.8f,{1,1,.41f},lit(0xff3828,3));
     for (float s : {-1.f,1.f}) {
         V3 apex=top+V3{s,0,0};
         chord(g,apex,ballast+V3{3*s,0,0},.42f,iron);
@@ -711,7 +724,8 @@ void laboratory(Tile& out,Geo g,int lod) {
 
 constexpr Mat cobalt=steel(0x425887);
 void trainHall(Geo hall,int bay,int lod) {
-    int n=lod==2?8:lod?12:18;
+    // Keep the same three lit fanlights as the barrel roof simplifies.
+    int n=lod?12:24;
     float rise=(lod==2?9.f:8.54f)+6.f*bay, span=36.f-4.5f*bay;
     auto arc=[&](int i,float x) {
         float t=Pi*i/n;
@@ -720,8 +734,9 @@ void trainHall(Geo hall,int bay,int lod) {
     hall.box({0,0,4.5f},{span*2,43.8f,9},glass(0x342f30));
     for (int i=0;i<n;++i) {
         V3 a=arc(i,span), b=arc(i+1,span), c=arc(i+1,-span), d=arc(i,-span);
-        hall.quad(a,d,c,b,i%3?steel(0x687783,.52f):glass(0x38596c));
-        hall.tri({span,0,9},a,b,i%4==0?lit(0xf2c291,.67f):glass(0x836555));
+        int panel=i*12/n;
+        hall.quad(a,d,c,b,panel%3?steel(0x687783,.52f):glass(0x38596c));
+        hall.tri({span,0,9},a,b,panel%4==0?lit(0xf2c291,.67f):glass(0x836555));
         hall.tri({-span,0,9},c,d,blue);
         if (lod==2) continue;
         chord(hall,a,b,.65f,cobalt);
@@ -766,13 +781,16 @@ void station(Tile& out,Geo g,int lod) {
         float front=36-3.f*i;
         Geo hall=g.local({1.5f*i,(i-1)*44.8f,0});
         trainHall(hall,i,lod);
-        if (lod==2) continue;
         Geo face=g.local({front,(i-1)*44.8f,0});
+        if (i==1) {
+            int sides=lod==2?10:lod?16:32;
+            if (lod<2) face.tube({-.02f,0,13},{1.03f,0,13},3.58f,cobalt,sides);
+            face.tube({lod==2?-.02f:1.03f,0,13},{1.12f,0,13},3.27f,ivory,sides);
+        }
+        if (lod==2) continue;
         if (i==1) {
             face.box({1.16f,0,6.6f},{.45f,30,3.3f},cobalt);
             lettering(face,{1.43f,0,6.58f},"FANLIGHT STATION",2.31f);
-            face.tube({.43f,0,13},{1.03f,0,13},3.58f,cobalt,lod?16:32);
-            face.tube({1.03f,0,13},{1.12f,0,13},3.27f,ivory,lod?16:32);
             for (int j=0;j<12;++j) {
                 V2 v=dir(Tau*j/12);
                 chord(face,{1.19f,v.x*2.65f,13+v.y*2.65f},{1.19f,v.x*3,13+v.y*3},.14f,iron);

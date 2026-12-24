@@ -42,6 +42,14 @@ float cut(const Road& r,float distance) {
     return std::min(r.length()*.35f,distance);
 }
 
+} // namespace
+
+float junctionSetback(const City& city,const Road& r,int node) {
+    return cut(r,mouth(city,node));
+}
+
+namespace {
+
 // Keep UVs small enough for half precision in a streamed tile. CellSize is an
 // integer number of repeats, so the projection continues across every cut.
 V2 asphaltUV(const Cell& cell,V3 p) {
@@ -206,21 +214,23 @@ bool trimBranch(const City& city,const Road& r,PavingRow& a,PavingRow& b,std::ve
         float ga=gap(a.rightEdge),gb=gap(b.rightEdge);
         if (ga<=0 && gb<=0) return false;
         float leftA=gap(a.left),leftB=gap(b.left);
-        if (leftA>=0 && leftB>=0) break;
+        if (leftA>0 && leftB>0) break;
         V3 crossingPoint{};
         if (leftA*leftB<0)
             crossingPoint=seam(lerp(a.left,b.left,leftA/(leftA-leftB)));
-        auto trim=[&](PavingRow& row,float distance) {
+        auto trim=[&](PavingRow& row,float left,float distance) {
             if (distance<=0) {
                 V3 tip=seam(lerp(a.rightEdge,b.rightEdge,ga/(ga-gb)));
                 row.left=row.center=row.rightEdge=tip;
-            } else if (gap(row.left)<=0) {
-                row.left=seam(lerp(row.left,row.rightEdge,-gap(row.left)/(distance-gap(row.left))));
+            } else if (left<=0) {
+                row.left=seam(lerp(row.left,row.rightEdge,-left/(distance-left)));
                 row.center=lerp(row.left,row.rightEdge,.5f);
             }
         };
-        trim(a,ga);
-        trim(b,gb);
+        trim(a,leftA,ga);
+        trim(b,leftB,gb);
+        // A single touching row needs the shared height but has no shared run.
+        if ((leftA==0 && leftB>0) || (leftB==0 && leftA>0)) break;
         // The left edge can enter or leave the mainline between two rows.
         // Preserve that corner and each mainline vertex in the shared run.
         if (leftA>0) knots.push_back(crossingPoint);
@@ -440,6 +450,16 @@ void returnCurve(V3 center,V3 p,V3 q,V2 from,V2 to,int detail,Emit emit) {
     V3 u{right(from),0},v{-right(to),0};
     float angle=cross(from,to);
     if (std::abs(angle)<.05f) {
+        // Keep the wider arm intact up to the node. Only the narrower
+        // approach takes the taper along the back of a T.
+        float a=dot(p-center,u),b=dot(q-center,v);
+        if (dot(from,to)<0 && std::abs(a-b)>.001f) {
+            V3 normal=a>b ? u : v;
+            V3 mid=center+normal*std::max(a,b);
+            emit(p,mid,u,normal,.15f,.15f);
+            emit(mid,q,normal,v,.15f,.15f);
+            return;
+        }
         emit(p,q,u,v,.15f,.15f);
         return;
     }
@@ -517,7 +537,7 @@ void intersection(Geo g,const City& city,const Cell& cell,int node,int detail) {
 void spanGeometry(Geo g,const City& city,const Cell& cell,Span span,int detail) {
     const Road& r=city.roads[span.road];
     int i=span.segment;
-    float start=cut(r,mouth(city,r.a)),end=cut(r,mouth(city,r.b));
+    float start=junctionSetback(city,r,r.a),end=junctionSetback(city,r,r.b);
     float lo=std::max(start,r.arc[i]),hi=std::min(r.length()-end,r.arc[i+1]);
     if (hi<=lo) return;
     PavingRow a=roadRow(city,r,lo),b=roadRow(city,r,hi);

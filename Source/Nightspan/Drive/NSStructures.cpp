@@ -1,6 +1,9 @@
 #include "NSMesh.h"
 
 namespace night {
+// Shared with the pavement cuts in NSRoadMesh.cpp.
+float junctionSetback(const City& city,const Road& r,int node);
+
 namespace {
 constexpr Mat concrete{0x93999b,.72f,0,0,Surface::Concrete};
 constexpr Mat soffit{0x505d68,.8f,0,0,Surface::Concrete};
@@ -11,6 +14,7 @@ constexpr Mat enamel{0x244453,.37f,.36f};
 constexpr Mat towerStone{0xc4c8c6,.55f,0,.055f,Surface::Concrete};
 constexpr Mat cable{0xc6cdd0,.45f,.37f,.14f};
 constexpr RGB stripWhite=0xffe1bc;
+constexpr float railWidth=.45f;
 
 // Across a deck change, use the bisector of the two sampled chords, as on
 // the road surface. A ramp at the same node is a branch, not a continuation.
@@ -77,12 +81,13 @@ bool trimRail(const City& city,const Road& road,float side,float& a,float& b) {
     if (road.kind==Street::Express && std::min(a,road.length()-b)>105) return true;
     if (road.deck==Deck::Ground && road.oneWay) return true;
     // Along the pass, only the south edge opens into the turnout.
-    if (road.kind==Street::Ridge && side<0 &&
-        (a>18 || city.nodes[road.a].id!="P.W") &&
-        (b<road.length()-18 || city.nodes[road.b].id!="P.E")) return true;
+    if (road.kind==Street::Ridge && side<0) return true;
+    // Allow for the express barrier's back face, then both barriers once
+    // the inside ramp rail begins alongside it.
+    float margin=.04f;
+    if (road.kind==Street::Express) margin+=railWidth;
+    if (road.kind==Street::Ramp && side<0) margin=2*railWidth+.05f;
     auto exposed=[&](float s) {
-        // Leave the full barrier width free on the inside of a diverging ramp.
-        float margin=road.kind==Street::Ramp && side<0 ? .95f : .04f;
         return clearance(city,road,road.surface(s,side*road.halfWidth),false)>margin;
     };
     bool start=exposed(a), end=exposed(b);
@@ -117,7 +122,7 @@ void rail(Geo g,const City& city,const Road& road,float a,float b,float side,int
     if (detail==2) {
         if (!ridge || lookout) {
             band({0,-.1f},{0,h},wall);
-            band({.45f,h},{.45f,-.1f},fascia);
+            band({railWidth,h},{railWidth,-.1f},fascia);
         }
         return;
     }
@@ -126,8 +131,8 @@ void rail(Geo g,const City& city,const Road& road,float a,float b,float side,int
         band({0,.14f},{.12f,h-.045f},wall);
         band({.12f,h-.045f},{.16f,h},concrete);
     } else band({0,base},{.16f,h},wall);
-    band({.16f,h},{.45f,h},concrete);
-    band({.45f,h},{.45f,base},fascia);
+    band({.16f,h},{railWidth,h},concrete);
+    band({railWidth,h},{railWidth,base},fascia);
     if (detail) {
         band({.21f,top-.11f},{.21f,top},guard);
         band({.35f,top},{.35f,top-.11f},guard);
@@ -584,12 +589,15 @@ void buildRun(Tile& out,const City& city,const Road& r,int first,int last,int de
     const bool lookout=r.deck==Deck::Ground && r.oneWay;
     if (r.deck==Deck::Ground && !ridge && !lookout) return;
     if (ridge && detail==2) return;
+    const float start=ridge ? junctionSetback(city,r,r.a) : 0;
+    const float end=r.length()-(ridge ? junctionSetback(city,r,r.b) : 0);
     if (r.deck==Deck::HighBridge || r.deck==Deck::LowBridge || r.deck==Deck::Viaduct)
         supports(g,city,r,first,last,detail);
     for (int i=first;i<last;) {
         int next=nextRow(r,i,last,detail);
-        float a=r.arc[i],b=r.arc[next];
+        float a=std::max(start,r.arc[i]),b=std::min(end,r.arc[next]);
         i=next;
+        if (b<=a) continue;
         if (r.deck==Deck::Tunnel) {
             tunnel(out,r,a,b,detail);
             continue;

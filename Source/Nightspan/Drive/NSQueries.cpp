@@ -152,7 +152,8 @@ Hit City::sample(V3 p, int preferred) const {
         const float run2 = len2(delta.xy());
         if (run2 == 0) return;
         // Project vertically onto the road. Wheel height must not shift station on a grade.
-        const float t = sat(dot(p.xy() - a.xy(), delta.xy()) / run2);
+        const float projection = dot(p.xy() - a.xy(), delta.xy()) / run2;
+        const float t = sat(projection);
         const V3 center = a + delta * t;
         const V2 across = p.xy() - center.xy();
         const float distance2 = len2(across);
@@ -171,7 +172,9 @@ Hit City::sample(V3 p, int preferred) const {
         const bool supported = distance <= road.halfWidth && dz <= 1.f;
         // Ignore normal suspension travel when ranking spans on the same slope.
         const float separation = 3.f * std::max(0.f, dz - 0.3f);
-        const float bias = preferred >= 0 && preferred != span.road ? 0.2f : 0.f;
+        // A clamped span must compete on distance alone. Holding its endpoint
+        // past a portal flattens the grade, then drops the wheels onto the next road.
+        const float bias = preferred >= 0 && (preferred != span.road || projection != t) ? 0.2f : 0.f;
         const float score = std::sqrt(distance2 + separation * separation) + bias + (supported ? 0.f : QueryMargin);
         if (score >= best) return;
         best = score;
