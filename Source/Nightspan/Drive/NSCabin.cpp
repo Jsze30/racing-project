@@ -1,4 +1,4 @@
-#include "NSMesh.h"
+#include "NSCoachwork.h"
 
 namespace night {
 namespace {
@@ -23,6 +23,10 @@ RGB cabinTrim(const Spec& s) {
 
 bool hypercar(const Spec& s) {
     return s.model==Model::P1 || s.model==Model::MissionS || s.model==Model::SVJ;
+}
+
+Mat cabinThread(const Spec& s) {
+    return {hypercar(s)?cabinTrim(s):mixColor(0x85817a,cabinTrim(s),.38f),.62f,0,hypercar(s)?.5f:.19f};
 }
 
 // The section axis runs from a to b. Its local X points toward the front of the pad.
@@ -101,36 +105,37 @@ void legend(Geo g,V3 p,std::string_view label,float height,Mat m=dialInk) {
 constexpr Mat digits=lit(0xf1fafc,3.4f), amber=lit(0xffb767,3.1f);
 constexpr Mat aqua=lit(0x60e4de,2.9f), unlitSegment{0x304152,.42f,.12f,.38f};
 
-// The crown stays behind the ink plane. A tighter radius at the polished
-// perimeter carries the highlight without washing out the middle of the dial.
-void lens(Geo g,V3 p,float w,float h,bool round=false) {
-    const int n=round?48:24;
-    const float k=round?0.f:.46f;
-    constexpr Mat smoked{0x101c26,.23f,.19f,.16f};
-    const auto center=g.vertex(p,-forwardAxis,{},smoked);
-    for (int row=0;row<3;++row) {
-        const float inset=row==0?.002f:0.f;
-        const float depth=row==0?.001f:row==1?.0024f:.006f;
-        const float facing=row==0?14.f:row==1?1.f:0.f;
-        const float halfH=.5f*h-inset,halfW=.5f*w-inset;
-        const auto start=center+1+n*row;
-        for (int i=0;i<n;++i) {
-            const float angle=Tau*i/n;
-            const V2 d=dir(angle);
-            const V3 r=padPoint({depth,0,halfH,halfW},angle,k);
-            const V3 normal=unit(V3{0,halfH*d.y*(1+k-3*k*d.x*d.x),halfW*d.x*(1+k-3*k*d.y*d.y)});
-            Mat m=row==0?smoked:graphite;
-            if (row==0) m.color=mixColor(smoked.color,0x345165,sat(d.x)*.65f);
-            g.vertex(p+V3{r.z,r.y,r.x},normal-forwardAxis*facing,d,m);
-            auto a=start+i,b=start+(i+1)%n;
-            if (row==0) g.face(center,a,b);
-            else {
-                g.face(a-n,a,b);
-                g.face(a-n,b,b-n);
-            }
+// The face sits behind a dark reveal and a turned lip. Its crown stays
+// behind the lettering plane even when the rim stands proud of the ink.
+void recessedFace(Geo g,V3 p,float w,float h,Mat face,Mat trim,int sides=24,float square=.46f) {
+    const auto center=g.vertex(p,-forwardAxis,{},face);
+    for (int i=0;i<sides;++i) {
+        const float angle=Tau*i/sides;
+        const V2 d=dir(angle);
+        const V3 r=padPoint({0,0,.5f*h,.5f*w},angle,square);
+        const V3 radial=unit(V3{0,h*d.y*(1+square-3*square*d.x*d.x),
+                                 w*d.x*(1+square-3*square*d.y*d.y)});
+        const V3 edge=p+V3{0,r.y,r.x};
+        auto row=[&](float offset,float depth,V3 normal,Mat m) {
+            return g.vertex(edge+radial*offset+forwardAxis*depth,normal,d,m);
+        };
+        const auto a=row(-.0015f,.0008f,radial*.064f-forwardAxis,face);
+        row(-.0012f,-.0014f,-radial,suede);
+        row(-.0003f,-.0026f,-radial-forwardAxis,trim);
+        row( .0015f,-.0026f,radial*.3f-forwardAxis,trim);
+        row( .0025f,-.0015f,radial-forwardAxis,graphite);
+        row( .0025f,.010f,radial,gunmetal);
+        const auto stride=static_cast<std::uint32_t>(g.mesh.vertices.size())-a;
+        const auto b=i+1==sides?center+1:a+stride;
+        g.face(center,a,b);
+        for (std::uint32_t j=1;j<stride;++j) {
+            g.face(a+j-1,a+j,b+j);
+            g.face(a+j-1,b+j,b+j-1);
         }
     }
 }
+
+constexpr Mat smoked{0x101c26,.23f,.19f,.16f};
 
 Frame clusterMount(const Spec& s) {
     if (s.bike)
@@ -156,8 +161,7 @@ void tachometer(Geo mount,const Spec& s) {
     Geo g=mount.local(dialMount(s));
     float radius=dialRadius(s);
     g.tube({.021f,0,0},{.003f,0,0},radius+.005f,gunmetal,48);
-    lens(g,{},2*radius,2*radius,true);
-    g.torus({.001f,0,0},forwardAxis,radius,.0022f,s.model==Model::P1?steel(cabinTrim(s)):machined,48,6);
+    recessedFace(g,{},2*radius,2*radius,smoked,s.model==Model::P1?steel(cabinTrim(s)):machined,48,0);
     const int thousands=int(std::ceil(s.redline*.001f));
     for (int i=0;i<=thousands*5;++i) {
         const bool major=i%5==0;
@@ -195,10 +199,9 @@ void missionCluster(Geo g,const Spec& s) {
             Geo pod=g.local(missionDial(side,outer));
             float r=outer?.028f:.039f;
             pod.tube({.043f,0,0},{.003f,0,0},r+.004f,graphite,40);
-            lens(pod,{},2*r,2*r,true);
-            pod.torus({},forwardAxis,r,.0016f,machined,40,6);
+            recessedFace(pod,{},2*r,2*r,smoked,machined,40,0);
             if (outer) {
-                legend(pod,{-.001f,0,-.004f},side<0?"BRK":"THR",.012f);
+                legend(pod,{-.001f,0,.004f},side<0?"BRK":"THR",.012f);
             } else {
                 legend(pod,{-.001f,0,-.017f},side<0?"GEAR":"MPH",.013f);
                 ink(pod,{-.001f,0,.027f},.018f,.0015f,dialRed);
@@ -237,7 +240,8 @@ void carCluster(Geo g,const Spec& s) {
     const float width=gt?.48f:.395f, height=gt?.116f:.153f;
     bezel(g,{},width,height,.126f,hide,.009f,jet?8:16);
     bezel(g,{-.003f,0,0},width-.023f,height-.018f,.011f,graphite,.004f,jet?8:16);
-    if (s.model!=Model::MissionS) lens(g,{-.0056f,0,0},width-.032f,height-.026f);
+    if (s.model!=Model::MissionS)
+        recessedFace(g,{-.0056f,0,0},width-.032f,height-.026f,smoked,gt?steel(cabinTrim(s)):satin);
     // A double return on the top edge shields the inclined glass from the sky.
     for (float side : {-1.f,1.f}) {
         V3 top{-.034f,side*width*.41f,height*.46f};
@@ -282,14 +286,14 @@ void bikeCluster(Geo g,const Spec& s) {
     if (s.electric) {
         bezel(g,{},.244f,.116f,.067f,steel(s.color),.009f);
         bezel(g,{-.002f,0,0},.225f,.098f,.014f,gunmetal);
-        lens(g,{-.0056f,0,0},.214f,.09f);
+        recessedFace(g,{-.0056f,0,0},.214f,.09f,smoked,machined);
         legend(g,{-.007f,0,-.023f},"MPH",.012f);
         legend(g,{-.007f,-.057f,-.023f},"GEAR",.011f);
         legend(g,{-.007f,.061f,-.023f},"RPM",.011f);
     } else {
         bezel(g,{},.23f,.12f,.048f,gunmetal,.009f);
         tachometer(g,s);
-        lens(g,{-.0056f,.057f,0},.084f,.091f);
+        recessedFace(g,{-.0056f,.057f,0},.081f,.091f,smoked,satin);
         legend(g,{-.007f,.057f,.003f},"MPH",.011f);
         legend(g,{-.007f,.046f,-.018f},"GEAR",.011f);
         ink(g,{-.007f,.057f,-.006f},.06f,.0014f,dialRed);
@@ -308,9 +312,10 @@ void electricScale(Geo g,const Vehicle& v) {
         bool active=i<0 ? i>=demand*count-.5f : i<=demand*count+.5f;
         Mat m=i==0 ? dialInk : !active ? unlitSegment : i<0 ? aqua : amber;
         float height=i%6?.009f:.015f;
-        if (v.model==Model::Alba)
-            ink(g,{-.007f,i*.0073f,.024f},.0053f,height,m);
-        else {
+        if (v.model==Model::Alba) {
+            const float y=i*.007f;
+            ink(g,{-.007f,y,.024f-.32f*y*y},.0053f,height,m);
+        } else {
             Geo arc=g.local({-.007f,0,-.117f},0,0,i*.029f);
             ink(arc,{0,0,.147f},.0032f,height,m);
         }
@@ -327,9 +332,10 @@ void liveInstruments(Geo g,const Spec& s,const Vehicle& v) {
             legend(g,missionDial(side,false)+V3{-.001f,0,.006f},side<0?gear:speed,.032f,side<0?gearInk:digits);
             Geo pod=g.local(missionDial(side,true));
             const float demand=side<0?v.brakeDemand:v.accelDemand;
+            // Only the lower arc clears both the adjacent dial and the wheel rim.
             for (int i=0;i<15;++i) {
-                Geo tick=pod.local(V3{},0,0,(i-7)*.249f);
-                ink(tick,{-.001f,0,.021f},.0033f,.006f,
+                Geo tick=pod.local(V3{},0,0,(7-i)*.15f);
+                ink(tick,{-.001f,0,-.018f},.0019f,.005f,
                     demand*15<i+.5f?unlitSegment:side<0?dialRed:aqua);
             }
         }
@@ -465,6 +471,24 @@ V3 steeringRim(bool squared,float angle,float offset=0) {
               ((squared?.144f:.169f)+offset)*p.y*(1+k*p.x*p.x)};
 }
 
+void hornPad(Geo g,const Spec& s,V3 p,float w,float h,Mat leather,Mat trim,int sides=16,float square=.46f) {
+    recessedFace(g,p,w,h,leather,trim,sides,square);
+    const Mat thread=cabinThread(s);
+    auto seam=[&](int i) {
+        const V3 q=padPoint({0,0,.42f*h,.42f*w},Tau*i/sides,square);
+        return p+V3{.00015f,q.y,q.x};
+    };
+    for (int i=0;i<sides;++i) {
+        const V3 a=seam(i),b=seam(i+1);
+        const V3 across=unit(cross(forwardAxis,b-a))*.00055f;
+        const int count=std::max(1,int(std::round(len(b-a)/.008f)));
+        for (int j=0;j<count;++j) {
+            const V3 start=lerp(a,b,(j+.16f)/count),end=lerp(a,b,(j+.84f)/count);
+            g.quad(start-across,start+across,end+across,end-across,thread);
+        }
+    }
+}
+
 void wheelHub(Geo g,const Spec& s,Mat leather,Mat accent) {
     const bool p1=s.model==Model::P1, jet=s.model==Model::SVJ;
     for (float side : {-1.f,1.f}) {
@@ -489,13 +513,11 @@ void wheelHub(Geo g,const Spec& s,Mat leather,Mat accent) {
         Geo pad=g.local({-.026f,0,-.012f});
         pad.cone({.05f,0,0},{},.06f,.053f,graphite,40);
         pad.torus({},forwardAxis,.05f,.002f,machined,40,6);
-        pad.cone({}, {-.007f,0,0},.048f,.044f,leather,40);
-        pad.torus({-.007f,0,0},forwardAxis,.041f,.0009f,accent,40,5);
+        hornPad(pad,s,{-.005f,0,0},.088f,.088f,leather,accent,32,0);
     } else {
         int sides=jet?8:24;
         bezel(g,{-.023f,0,-.009f},.139f,.096f,.057f,graphite,.009f,sides);
-        bezel(g,{-.026f,0,-.009f},.121f,.081f,.009f,jet?machined:accent,.002f,sides);
-        bezel(g,{-.033f,0,-.009f},.116f,.077f,.011f,leather,.005f,sides);
+        hornPad(g,s,{-.031f,0,-.009f},.113f,.073f,leather,jet?machined:accent,sides);
         for (float side : {-1.f,1.f}) {
             V3 bolt{-.021f,side*.066f,-.014f};
             g.tube(bolt+.012f*forwardAxis,bolt,.0043f,machined,12);
@@ -558,8 +580,8 @@ void steering(Geo g,const Spec& s) {
     if (!squared)
         g.beam({0,0,-.02f},{0,0,-halfHeight},.034f,.019f,satin);
     bezel(g,{-.023f,0,-drop},.126f,.092f,.058f,graphite,.009f);
-    bezel(g,{-.031f,0,-drop},.113f,.079f,.021f,leather,.008f);
-    legend(g,{-.032f,0,-drop},s.name,.014f,Mat{0xc3c9cb,.31f,.62f,.23f});
+    hornPad(g,s,{-.030f,0,-drop},.106f,.072f,leather,touring?steel(cabinTrim(s)):satin);
+    legend(g,{-.031f,0,-drop},s.name,.014f,Mat{0xc3c9cb,.31f,.62f,.23f});
 }
 
 void bucketSeat(Geo g,const Spec& s,bool rear) {
@@ -849,7 +871,7 @@ void hood(Geo deck,const Spec& s,float width) {
 
 void dashSkin(Geo g,const Spec& s,float width,float floorZ) {
     const Mat leather{s.model==Model::Alba?0x57463au:hypercar(s)?0x22252bu:0x343841u,.61f,0,.11f};
-    const Mat thread{hypercar(s)?cabinTrim(s):mixColor(0x85817a,cabinTrim(s),.38f),.62f,0,hypercar(s)?.5f:.19f};
+    const Mat thread=cabinThread(s);
     const std::array<float,4> lower{-.434f,-.021f,.152f,width};
     const std::array<float,4> upper{-.337f,0,.125f,width};
     const std::array<float,4> shoulder{-.278f,.02f,.13f,width*.94f};
@@ -1498,27 +1520,26 @@ void fullFace(Geo g,const Spec& s) {
     padded(g,armor,{{-.134f,.046f,.1f,.081f},{-.127f,.043f,.113f,.093f},
            {-.12f,.04f,.118f,.097f}},20,.12f);
 
-    // Wrap an opaque smoked shield around the chin bar. Side pivots and a
-    // rubber perimeter stay visible in reflections even with glass disabled.
-    auto visor=[](float t,float v) {
-        V2 a=dir(t*1.59f);
-        float taper=1-.56f*t*t;
-        float bulge=(1-v*v)*.006f;
-        return V3{(.158f+bulge)*a.x-.006f*v,(.13f+bulge)*a.y,.007f+.053f*v*taper};
+    // The crown flattens at the hinges so both ends tuck inside the pivot caps.
+    auto visor=[](float u,float v) {
+        const float t=2*u-1, h=2*v-1;
+        const V2 a=dir(t*1.61f);
+        const float crown=(.009f-.007f*t*t)*(1-h*h);
+        return V3{(.160f-.007f*h+crown)*a.x,(.134f+crown)*a.y,
+                  .008f-.003f*t*t+h*(.046f-.029f*t*t)};
     };
-    for (int i=0;i<24;++i) {
-        float t=i/12.f-1, next=(i+1)/12.f-1;
-        for (int j=0;j<6;++j) {
-            float v=j/3.f-1, high=(j+1)/3.f-1;
-            g.quad(visor(t,v),visor(next,v),visor(next,high),visor(t,high),
-                   j==0 || j==5?armor:steel(0x27435b,.105f));
-        }
-        for (float edge : {-1.f,1.f}) {
-            V3 a=visor(t,edge),b=visor(next,edge);
-            if (edge<0) std::swap(a,b);
-            V3 shrink{0,0,edge*.006f};
-            g.quad(a,b,b*.86f-shrink,a*.86f-shrink,armor);
-        }
+    skin(g,glass(s.electric?0x13363e:0x192d47,.29f),24,6,visor);
+    // A polished cut edge turns into the rubber seal, then returns through the shell.
+    for (float edge : {-1.f,1.f}) {
+        auto lip=[&](float u,float w) {
+            const V3 p=visor(u,edge>0?1.f:0.f);
+            return p+(.0025f*edge*Up-.002f*V3{unit(p.xy()),0})*w;
+        };
+        skin(g,glass(0x638697,.44f),24,1,lip,edge<0);
+        skin(g,rubber(0x171b21),24,2,[&](float u,float w) {
+            const V3 p=lip(u,1);
+            return p+Up*(edge*.006f*w)-V3{p.xy(),0}*(.16f*w*w*w*w);
+        },edge<0);
     }
     for (float side : {-1.f,1.f}) {
         V3 p{-.006f,.125f*side,.004f},out=rightAxis*side;

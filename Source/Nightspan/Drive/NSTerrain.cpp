@@ -523,13 +523,18 @@ void passAccess(Geo g) {
 
 // Both sides are sampled in world space, including at the shared graph nodes.
 // The left bank backs onto the ridge. Keep the harbor side below the rail.
-std::array<V3,3> bankProfile(const Road& road,float s,float side) {
+std::array<V3,3> bankProfile(const City& city,const Road& road,float s,float side) {
     V3 p=road.at(s);
     V2 out=right(unit(road.tangent(s).xy()))*side;
     float wave=.5f+.3f*std::sin(p.x*.071f+p.y*.053f)+.2f*std::sin(p.y*.19f-p.x*.24f);
     float gap=smooth(12,28,p.z);
-    if (side>0) gap*=smooth(85,112,std::abs(p.x+1280)+std::abs(p.y+1330));
-    else gap*=smooth(15,34,std::abs(p.x+1280)+std::abs(p.y+1330));
+    if (side>0) {
+        gap*=smooth(85,112,std::abs(p.x+1280)+std::abs(p.y+1330));
+        // Lower the first bank section through each ramp landing. The same
+        // profile keeps its spillway and loose rocks out of the crossing.
+        if (city.nodes[road.a].signal) gap*=smooth(12,32,s);
+        if (city.nodes[road.b].signal) gap*=smooth(12,32,road.length()-s);
+    } else gap*=smooth(15,34,std::abs(p.x+1280)+std::abs(p.y+1330));
     float crest=side<0 ? 1.3f+4.9f*wave : .72f+wave*.71f;
     float run=side<0 ? 8.2f+wave*4 : 6.2f+wave*2.1f;
     V2 back=p.xy()+out*(side<0 ? 17.f : 12.f);
@@ -666,7 +671,7 @@ int retainingWalls(Geo out,const City& city,const Cell& cell,int detail,int budg
     if (detail<2) passSections(city,cell,[&](const Road& road,int i,float step,unsigned seed) {
         Rng rng{seed};
         for (float side : {-1.f,1.f}) {
-            auto a=bankProfile(road,i*step,side),b=bankProfile(road,(i+1)*step,side);
+            auto a=bankProfile(city,road,i*step,side),b=bankProfile(city,road,(i+1)*step,side);
             bankFace(g,road,i*step,step,side,a,b);
             float rise=(a[1].z+b[1].z-a[0].z-b[0].z)*.5f-1.1f;
             if (side<0 && rise>.3f) {
@@ -682,7 +687,7 @@ int retainingWalls(Geo out,const City& city,const Cell& cell,int detail,int budg
         V3 p=road.at(mid);
         V2 direction=unit(road.tangent(mid).xy());
         Rng rng{seed^0x47dd37u};
-        auto a=bankProfile(road,i*step,-1),b=bankProfile(road,(i+1)*step,-1);
+        auto a=bankProfile(city,road,i*step,-1),b=bankProfile(city,road,(i+1)*step,-1);
         bool trees=a[1].z>a[0].z+1.85f && rng.value()<.84f;
         float height=rng.range(5.5f,15.5f);
         float lower=rng.range(4.2f,9.7f);
@@ -707,7 +712,7 @@ int retainingWalls(Geo out,const City& city,const Cell& cell,int detail,int budg
             }
         }
         if (detail || left()<30) return;
-        auto c=bankProfile(road,i*step,1),d=bankProfile(road,(i+1)*step,1);
+        auto c=bankProfile(city,road,i*step,1),d=bankProfile(city,road,(i+1)*step,1);
         if (c[1].z>c[0].z+.46f && d[1].z>d[0].z+.46f) {
             for (int j=-1;j<=1;++j) {
                 if (j && rng.value()<.23f) continue;

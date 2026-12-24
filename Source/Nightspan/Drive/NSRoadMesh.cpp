@@ -509,7 +509,12 @@ float edgeHeight(const Road& r,float s,float side) {
 bool trimBranch(const City& city,const Road& r,PavingRow& a,PavingRow& b,std::vector<V3>& knots) {
     bool fromStart=!city.apron(r) && a.s+b.s<r.length();
     int node=fromStart ? r.a : r.b;
-    if (r.kind==Street::Ramp && city.nodes[node].signal) return true;
+    // The fork shares a straight edge only near the split. A long slip can
+    // cross back under that edge after it has descended to another deck.
+    if (r.kind==Street::Ramp) {
+        const float distance=fromStart ? a.s : r.length()-b.s;
+        if (city.nodes[node].signal || distance>Road::forkReach) return true;
+    }
     V2 intoBranch=r.outwardAxis(node);
     for (int id:city.nodes[node].roads) {
         const Road& through=city.roads[id];
@@ -1012,13 +1017,17 @@ void intersection(Geo g,const City& city,const Cell& cell,int node,int detail) {
     };
     auto point=[&](V3 p) {return g.vertex(p,Up,asphaltUV(cell,p),pavement);};
     auto center=g.mesh.layout ? 0u : point(j.p);
-    const float outer=arms.size()>=3 ? distance-Junction::setbackFromBar : 0;
-    bool crowned=false,landing=false;
-    std::vector<int> bars(detail==2 || arms.size()<3 ? 0 : arms.size());
+    const bool elevated=arms.size()>=3 && std::all_of(arms.begin(),arms.end(),[&](int id) {
+        return city.roads[id].deck==Deck::Viaduct;
+    });
+    const float outer=arms.size()>=3 && !elevated ? distance-Junction::setbackFromBar : 0;
+    bool crowned=false,landing=false,ridge=false;
+    std::vector<int> bars(detail==2 || !outer ? 0 : arms.size());
     for (size_t i=0;i<arms.size();++i) {
         const Road& arm=city.roads[arms[i]];
         auto a=row(arm);
         landing|=arm.kind==Street::Ramp;
+        ridge|=arm.kind==Street::Ridge;
         crowned|=std::abs(a.rightEdge.z-a.center.z)>.002f;
         if (bars.empty()) continue;
         // Only a local street flanked by two perpendicular avenues has
@@ -1047,17 +1056,28 @@ void intersection(Geo g,const City& city,const Cell& cell,int node,int detail) {
     };
     // On ramp landings bring the inner row through the crossing so that the
     // grade at the cut doesn't extend all the way to the junction center.
+    const bool gradedLanding=landing && ridge;
     const float innerScale=landing ? .75f : 1-crownInset/distance;
+    const int steps=gradedLanding ? 6 : 2;
     auto wedge=[&](V3 p,V3 q,bool ridgeReturn=false) {
         if (g.mesh.layout && !ridgeReturn) return;
         if (!refine) return triangle(j.p,p,q);
-        auto inner=[&](V3 v) {
-            V3 t=lerp(j.p,v,innerScale);
+        auto inner=[&](V3 v,float scale) {
+            V3 t=lerp(j.p,v,scale);
             t.z=city.sample(t).groundZ;
             return t;
         };
-        V3 u=inner(p),v=inner(q);
-        triangle(j.p,u,v);
+        // At a pass landing the through grade eases out across the width
+        // of the slip. Sample that twist right through the turn.
+        V3 u=j.p,v=j.p;
+        for (int k=1;k<steps;++k) {
+            const float scale=gradedLanding ? float(k)/steps : innerScale;
+            V3 a=inner(p,scale),b=inner(q,scale);
+            triangle(u,a,b);
+            if (k>1) triangle(u,b,v);
+            u=a;
+            v=b;
+        }
         triangle(u,p,q);
         triangle(u,q,v);
     };
@@ -1071,9 +1091,9 @@ void intersection(Geo g,const City& city,const Cell& cell,int node,int detail) {
         // the terrain. Include only the asphalt up to the shared curb.
         const bool ridgeReturn=r.deck==Deck::Ground && next.deck==Deck::Ground &&
             (r.kind==Street::Ridge || next.kind==Street::Ridge);
-        auto walk=[](const Road& road) {return std::max(.94f,road.edgeRadius()-road.halfWidth);};
+        auto walk=[](const Road& road) {return std::max(Road::walkWidth,road.edgeRadius()-road.halfWidth);};
         // Physics follows the near curb even when the index skips the paint pass.
-        const int curveDetail = g.mesh.layout ? 0 : detail;
+        const int curveDetail = g.mesh.layout || elevated || gradedLanding ? 0 : detail;
         returnCurve(j.p,a.rightEdge,b.left,r.outwardAxis(node),next.outwardAxis(node),walk(r),walk(next),outer,crowned,curveDetail,
             [&](V3 p,V3 q,V3 outP,V3 outQ,V3 backP,V3 backQ,float hP,float hQ) {
                 auto fit=[&](V3& point,V3& rear) {
@@ -1085,6 +1105,17 @@ void intersection(Geo g,const City& city,const Cell& cell,int node,int detail) {
                 fit(p,backP);
                 fit(q,backQ);
                 wedge(p,q,ridgeReturn);
+                // The parapet follows the indexed curb at every detail.
+                // Close its level ledge to the top of the deck fascia.
+                if (elevated) {
+                    if (!g.mesh.layout) {
+                        constexpr Mat ledge{0x93999b,.72f,0,0,Surface::Concrete};
+                        g.quad(q,p,backP,backQ,ledge);
+                        g.quad(backQ,backP,backP-Up*.35f,backQ-Up*.35f,ledge);
+                        return;
+                    }
+                    hP=hQ=Curb::rise;
+                }
                 curb(g,city,q,p,outQ,outP,backQ,backP,hQ,hP,detail);
             });
     }
@@ -1335,20 +1366,27 @@ void spanGeometry(Geo g,const City& city,const Cell& cell,Span span,int detail) 
             a=row;
         }
     }
-    // Only refine a changing crown on a junction approach. Fork seams and
-    // planar midblock repairs retain their original span boundaries.
-    float twist=(b.rightEdge.z-b.center.z)-(a.rightEdge.z-a.center.z);
-    bool approach=lo+hi<r.length() ? start>0 : end>0;
-    if (approach && !city.branch(r) && std::abs(twist)>.002f) {
-        // A diagonal can miss a twisting strip by a quarter of its change
-        // in edge height. Limit each step to 11 mm at peak crown gradient.
-        lo=a.s;
-        int steps=int(std::ceil((hi-lo)*r.halfWidth/5.5f));
-        for (int k=1;k<steps;++k) {
-            PavingRow row=roadRow(city,r,lerp(lo,hi,float(k)/steps));
-            paveSection(g,city,cell,span,detail,a,row,start,end);
-            a=row;
-        }
+    // A diagonal can miss a twisting strip by a quarter of the change
+    // in edge height. Banked decks change at different rates on each side.
+    const float twist=(b.rightEdge.z-b.center.z)-(a.rightEdge.z-a.center.z);
+    const bool fromStart=lo+hi<r.length();
+    const bool approach=fromStart ? start>0 : end>0;
+    int steps=1;
+    if (!g.mesh.layout && r.kind==Street::Express && r.deck==Deck::Viaduct) {
+        const float left=(b.left.z-b.center.z)-(a.left.z-a.center.z);
+        steps=int(std::ceil(std::max(std::abs(twist),std::abs(left))/.018f));
+        // On a short link the two crown tapers can meet inside one span.
+        if (lo<r.length()*.5f && hi>r.length()*.5f) steps=std::max(steps,2);
+    } else if (!city.branch(r) && std::abs(twist)>.002f) {
+        // Keep the original edge chords wherever the lookout shares them.
+        if (approach || (r.kind==Street::Ridge && !city.forkAlong(r,fromStart ? r.a : r.b)))
+            steps=int(std::ceil((hi-a.s)*r.halfWidth/5.5f));
+    }
+    lo=a.s;
+    for (int k=1;k<steps;++k) {
+        PavingRow row=roadRow(city,r,lerp(lo,hi,float(k)/steps));
+        paveSection(g,city,cell,span,detail,a,row,start,end);
+        a=row;
     }
     paveSection(g,city,cell,span,detail,a,b,start,end);
 }

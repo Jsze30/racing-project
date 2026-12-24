@@ -12,6 +12,7 @@ constexpr Mat ruby{0x790815,.16f,.36f,.23f};
 constexpr float tail = -2.214f, hood = 2.f;
 constexpr float trayRear = -2.199f, trayFront = -1.796f, traySpan = .701f;
 constexpr float cowl = 1.248f;
+constexpr float rearDuctDepth = .047f;
 
 // Sweep the nose in plan above the splitter. The rear corners wrap forward
 // outside the light guides, leaving the elevating wing clear of the body.
@@ -221,7 +222,7 @@ void upperShell(Geo g,Mat paint) {
         return valley(x,t);
     };
     auto slot = [&](float u,float v,float t) {
-        return duct(u,v)-Up*((.047f-.041f*u*u)*t);
+        return duct(u,v)-Up*((rearDuctDepth-.041f*u*u)*t);
     };
     for (float side : {0.f,1.f}) {
         skin(g,paint,22,4,[&](float u,float v){return duct(u,side*2-1+v);});
@@ -320,7 +321,7 @@ V3 sidePanel(float x,float t) {
 
 void arch(Geo g,Mat paint,float axle,float radius) {
     // Clear the 85 mm bump stop, including the swept front tread at full lock.
-    float depth = axle>0 ? .479f : .627f;
+    float depth = axle>0 ? .466f : .627f;
     float reach = axle>0 ? .381f : .378f;
     auto rim = [&](float u,float lip) {
         float k = 2*u-1, leg = sat((std::abs(k)-.8f)*5);
@@ -342,15 +343,22 @@ void arch(Geo g,Mat paint,float axle,float radius) {
     skin(g,paint,50,2,[&](float u,float v){
         return rim(u,0)+V3{0,-.015f*v,.003f*v*v};
     });
-    auto liner = [&](float u) {
-        V3 p = rim(u,0);
-        return V3{p.x,depth,p.z+.003f};
+    // Pack rows toward the inboard wall where the body drops away from the
+    // fender crown. Leave room below the rear intake floor as well.
+    auto liner = [&](float u,float v) {
+        V3 p = rim(u,0)+V3{0,-.015f,.003f};
+        p.y = lerp(depth,p.y,(1-v)*(1-.8f*v));
+        float inner = waist(p.x), outer = ridge(p.x);
+        if (p.y<outer) {
+            float t = sat((p.y-inner)/(outer-inner));
+            float clearance = .014f+(axle<0 ? rearDuctDepth : 0.f);
+            p.z = std::min(p.z,valley(p.x,t).z-clearance);
+        }
+        return p;
     };
-    skin(g,black,50,1,[&](float u,float v){
-        return lerp(rim(u,0)+V3{0,-.015f,.003f},liner(u),v);
-    });
+    skin(g,black,50,8,liner);
     V3 foot{axle,depth,.116f};
-    for (int i=0;i<50;++i) g.tri(liner(i/50.f),liner((i+1)/50.f),foot,black);
+    for (int i=0;i<50;++i) g.tri(liner(i/50.f,1),liner((i+1)/50.f,1),foot,black);
     for (float sign : {-1.f,1.f}) {
         float start = axle+sign*.498f;
         float end = axle+sign*(reach+.039f);
@@ -363,7 +371,7 @@ void arch(Geo g,Mat paint,float axle,float radius) {
             if (sign<0) std::swap(a,b);
             g.quad(jamb(a),sidePanel(start,a),sidePanel(start,b),jamb(b),paint);
         }
-        V3 corner = liner(sign>0 ? 1.f : 0.f);
+        V3 corner = liner(sign>0 ? 1.f : 0.f,1);
         V3 bottom{corner.x,depth,.116f};
         if (sign>0) g.tri(corner,bottom,foot,black);
         else g.tri(bottom,corner,foot,black);
@@ -545,22 +553,23 @@ void engineMesh(Geo g) {
     skin(g,carbon,31,3,[](float u,float v){
         return lerp(tailEdge(.236f+.631f*u),grille(u,0),v);
     });
-    // Hexagonal punched screen suspended ahead of the heat exchangers.
-    // Leave the dark inner walls visible through each opening.
+    // Bevel the shared hex edges into a recessed, dark throat.
+    constexpr Mat satin = steel(0x939fa6,.39f);
+    constexpr float pitch = .039f, rise = .028f;
     for (int row=0;row<10;++row) {
-        float z = .472f+row*.028f;
+        float z = .472f+row*rise;
         for (int i=0;i<17;++i) {
-            float y = .201f+i*.039f+.0195f*(row%2);
+            float y = .201f+pitch*(i+.5f*(row%2));
             if (y<.186f+.394f*(z-.455f) || y>surround((.756f-z)/.566f).y-.034f ||
                 z<shelf(y)+.012f || z>ribbon(y)-.044f) continue;
             auto point = [&](int j,float size,float d) {
                 V2 v = dir((j+.5f)*Pi/3);
-                return V3{-2.176f+d,y+.02255f*size*v.x,z+.01866f*size*v.y};
+                return V3{-2.176f+d,y+pitch/std::sqrt(3.f)*size*v.x,z+rise*(2.f/3)*size*v.y};
             };
             for (int j=0;j<6;++j) {
-                V3 a = point(j,.78f,0), b = point(j+1,.78f,0);
-                g.quad(point(j,1,0),a,b,point(j+1,1,0),graphite);
-                g.quad(a,point(j,.77f,.008f),point(j+1,.77f,.008f),b,seal);
+                V3 a = point(j,.78f,.0025f), b = point(j+1,.78f,.0025f);
+                g.quad(point(j,1,0),a,b,point(j+1,1,0),satin);
+                g.quad(a,point(j,.75f,.018f),point(j+1,.75f,.018f),b,seal);
             }
         }
     }

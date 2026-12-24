@@ -74,13 +74,24 @@ static float routeTurnSeconds(const Road& in, const Road& out, V2 approach, V2 d
     return delay + (cross(approach, departure) > 0 ? 2.f : 4.f) * (1.f - alignment);
 }
 
-static float firstExitSeconds(const Road& in, float offset, float remaining) {
-    if (in.kind != Street::Express || in.lanes < 2) return 0;
-    const float outerBoundary = (in.laneOffset(in.lanes - 2) + in.laneOffset(in.lanes - 1)) * 0.5f;
-    // A centerline waypoint gives no evidence that the driver is in the inner lane.
-    if (offset == 0 || std::abs(offset) >= outerBoundary) return 0;
-    constexpr float changeSeconds = 4.f;
-    return remaining >= changeSeconds * in.limit ? changeSeconds : std::numeric_limits<float>::infinity();
+static float firstExitSeconds(const City& city, int node, const Road& in, const Road& out,
+                              V2 approach, float remaining, float speed, bool changeLane) {
+    constexpr float missed = std::numeric_limits<float>::infinity();
+    const float available = remaining - junctionSetback(city, in, node);
+    const float changeSeconds = changeLane ? 4.f : 0.f;
+    if (changeLane && available < changeSeconds * std::max(speed, in.limit)) return missed;
+
+    // Allow one second to react, then brake at 5 m/s². At a T with no
+    // through road the driver must still take the turn from their lane.
+    const float target = in.kind == Street::Express ? out.limit : 8.f;
+    if (speed > target && available < speed + (speed * speed - target * target) / 10.f) {
+        for (int id : city.nodes[node].roads) {
+            const Road& arm = city.roads[id];
+            if (arm.oneWay && arm.a != node) continue;
+            if (&arm != &out && dot(approach, arm.outwardAxis(node)) > .9f) return missed;
+        }
+    }
+    return changeSeconds;
 }
 
 static void appendRouteSpan(Route& route, const Road& road, float begin, float end) {
@@ -96,7 +107,7 @@ static void appendRouteSpan(Route& route, const Road& road, float begin, float e
     route.line.push_back(road.at(end));
 }
 
-Route routeTo(const City& city, V3 from, float yaw, V3 to) {
+Route routeTo(const City& city, V3 from, float yaw, V3 to, float speed) {
     const Hit start = routeMatch(city, from, dir(yaw), city.sample(from));
     Hit goal = city.sample(to);
     if (!start.valid() || !goal.valid()) return {};
@@ -125,15 +136,15 @@ Route routeTo(const City& city, V3 from, float yaw, V3 to) {
     float topSpeed = 1.f;
     for (const Road& road : city.roads) topSpeed = std::max(topSpeed, road.limit);
 
-    // A turn depends on the incoming direction. Keep the two partial starting
-    // traversals separate so a later full approach can still reach a missed exit.
+    // Keep the initial approach separate across straight road seams. A later
+    // visit from around the block can still reach an initially missed turn.
     struct Arrival {
         double seconds = std::numeric_limits<double>::infinity();
         int previous = -1, road = -1, node = -1;
-        float begin = 0, end = 0;
+        float begin = 0, end = 0, run = 0;
     };
     const int partial = 2 * static_cast<int>(city.roads.size());
-    const int origin = partial + 2;
+    const int origin = 2 * partial;
     const int target = origin + 1;
     std::vector<Arrival> arrivals(target + 1);
     using Entry = std::tuple<double, double, int>;
@@ -163,24 +174,43 @@ Route routeTo(const City& city, V3 from, float yaw, V3 to) {
 
             const V2 departure = routeHeading(road, begin, forward);
             double seconds = elapsed + std::abs(end - begin) / road.limit;
+            bool initial = current >= partial;
             if (current == origin) {
                 const float alignment = clamp(dot(approach, departure), -1.f, 1.f);
-                const bool fork = road.kind == Street::Ramp && entry.kind == Street::Express;
-                const bool confined = road.deck == Deck::Tunnel || road.deck == Deck::Cutting;
-                if ((road.kind == Street::Express || fork || confined) && alignment < -0.5f) return;
+                if (alignment < -.5f) {
+                    // Never replace a missed exit with a U-turn across lanes.
+                    // Keep the only way out of a dead end or a wrong-way ramp.
+                    const bool forced = city.apron(entry) || (entry.oneWay && startNode < 0);
+                    if (!forced && (speed > 3.f || startNode >= 0 || entry.lanes > 1 ||
+                                    entry.deck != Deck::Ground)) return;
+                    initial = false;
+                }
                 seconds += 6.f * (1.f - alignment);
             } else {
                 const Road& in = city.roads[last.road];
                 seconds += routeTurnSeconds(in, road, approach, departure, city.nodes[last.node].signal);
-                if (startNode < 0 && last.previous == origin && road.kind == Street::Ramp)
-                    seconds += firstExitSeconds(in, start.offset, std::abs(last.end - last.begin));
+            }
+            if (initial && last.node >= 0) {
+                const Road& in = current == origin ? entry : city.roads[last.road];
+                const float turn = cross(approach, departure);
+                const bool fork = in.kind == Street::Express && road.kind == Street::Ramp;
+                if (fork || std::abs(turn) > .35f) {
+                    // Match traffic's inner left and outer right lanes. A
+                    // centerline waypoint gives no evidence of a lane.
+                    const bool outer = std::abs(start.offset) >= entry.laneDivider();
+                    const bool change = city.nodes[last.node].roads.size() > 2 && in.lanes > 1 &&
+                        entry.lanes > 1 && start.offset != 0 && outer != (fork || turn > 0);
+                    seconds += firstExitSeconds(city, last.node, in, road, approach, last.run, speed, change);
+                    initial = false;
+                }
             }
 
             const bool finished = finishesInside || exit == goalNode;
-            const int base = last.node < 0 ? partial : 2 * id;
+            const int base = (initial ? partial : 0) + 2 * id;
             const int next = finished ? target : base + !forward;
             if (seconds >= arrivals[next].seconds) return;
-            arrivals[next] = {seconds, current, id, finishesInside ? -1 : exit, begin, end};
+            arrivals[next] = {seconds, current, id, finishesInside ? -1 : exit, begin, end,
+                              last.run + std::abs(end - begin)};
             const float remaining = finished ? 0.f : len(city.nodes[exit].p - goal.p) / topSpeed;
             open.emplace(seconds + remaining, seconds, next);
         };
@@ -215,6 +245,10 @@ Route routeTo(const City& city, V3 from, float yaw, V3 to) {
     for (std::size_t i = 1; i < route.line.size(); ++i) meters += len(route.line[i] - route.line[i - 1]);
     route.distance = static_cast<float>(meters);
     return route;
+}
+
+Route routeTo(const City& city, V3 from, float yaw, V3 to) {
+    return routeTo(city, from, yaw, to, 0.f);
 }
 
 } // namespace night

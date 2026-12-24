@@ -9,7 +9,7 @@ enum class Quality : std::uint8_t { Core, High };
 enum class Action : std::uint8_t {
     Garage, Routes, Pause, Photo, Reverse, Camera, Hud, QualitySwitch,
     Prev, Next, Confirm, Back, Pick1, Pick2, Pick3, Pick4, Pick5, Pick6, Pick7, Pick8, Pick9, Atlas,
-    Left, Right, Time, Weather, Select, Teleport, Pin, ZoomIn, ZoomOut, Fit, Repair, Paint
+    Left, Right, Time, Weather, Select, Teleport, Pin, Level, ZoomIn, ZoomOut, Fit, Repair, Paint
 };
 struct Lens {
     V3 p{};
@@ -78,6 +78,8 @@ struct Game {
     Handling handling{};
     Navigation nav{};
     Destination mapPin{"Waypoint",{}};
+    std::vector<Spawn> mapLevels;
+    int mapLevel=0;
     V2 mapCenter{}, mapCursor{}; // World meters. The cursor moves freely between drivable lanes.
     V2 pointer{-1,-1}; // Normalized viewport coordinates.
     float mapZoom=1, directionHold=0;
@@ -114,7 +116,8 @@ struct Game {
     bool movingPin() const { return inMap() && selection == Navigation::Custom; }
     const Destination* mapGoal() const;
     void select(int index);
-    void pinAt(V2 world);
+    void pinAt(V2 world, int preferRoad=-1);
+    void selectLevel(int level);
     void setVehicle(Model model,Spawn spawn);
     void notify(std::string text);
     int finish()const{return screen==Screen::Garage ? previewFinish : finishes[int(player.model)];}

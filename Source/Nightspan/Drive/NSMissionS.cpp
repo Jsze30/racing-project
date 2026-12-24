@@ -42,9 +42,10 @@ float rail(float x) {
 }
 
 float waist(float x) {
+    // Carry the shoulder over the steered tire at full compression.
     return section(x,{{tail,.731f},{deck,.804f},{-1.375f,.86f},{-.84f,.843f},
-        {-.44f,.803f},{.22f,.791f},{.86f,.786f},{cowl,.768f},{1.54f,.714f},
-        {1.95f,.537f},{nose,.434f}});
+        {-.44f,.803f},{.22f,.791f},{.86f,.786f},{cowl,.768f},{1.50f,.791f},
+        {1.60f,.773f},{1.75f,.648f},{1.95f,.537f},{nose,.434f}});
 }
 
 float crown(float x) {
@@ -53,8 +54,10 @@ float crown(float x) {
         {.8f,.92f},{cowl,.727f},{1.55f,.613f},{1.99f,.481f},{nose,.392f}});
 }
 
+constexpr float cowlSweep = .315f;
+
 float station(float x,float v) {
-    return x-.315f*v*v*smooth(.38f,cowl,x)*smooth(1.94f,cowl,x);
+    return x-cowlSweep*v*v*smooth(.38f,cowl,x)*smooth(1.94f,cowl,x);
 }
 
 V3 centerline(float x,float v) {
@@ -92,6 +95,33 @@ V3 side(float x,float v) {
     return flank(x,lerp(belt(x),sill(x),v));
 }
 
+V3 hood(float x,float v) {
+    V3 p = centerline(x,v);
+    float trench = smooth(1.29f,1.866f,x)*smooth(.224f,.345f,v)*smooth(.796f,.64f,v);
+    p.z -= .082f*trench;
+    return p;
+}
+
+float linerHeight(V3 p) {
+    // Invert the swept stations at this lateral offset. The fender starts
+    // at the same station as the outer edge of the detachable bonnet.
+    float lo = p.x, hi = p.x+cowlSweep;
+    for (int i=0;i<13;++i) {
+        float x = .5f*(lo+hi);
+        if (station(x,sat(p.y/rail(x)))<p.x) lo=x;
+        else hi=x;
+    }
+    float x = .5f*(lo+hi);
+    float y = rail(x);
+    float v = sat(p.y/y);
+    // Allow 24 mm for the bonnet ribs and 6 mm of air. Continue the
+    // return under the steeper fender until it meets the original arch.
+    float z = hood(x,v).z-.030f+.85f*std::max(0.f,p.y-y);
+    constexpr float blend = .024f;
+    float t = sat(1-std::abs(z-p.z)/blend);
+    return std::min(z,p.z)-.25f*blend*t*t;
+}
+
 constexpr float frontReach = .401f, rearReach = .393f, foot = .017f;
 
 void wheelArch(Geo g,Mat paint,float axle,float r) {
@@ -117,13 +147,15 @@ void wheelArch(Geo g,Mat paint,float axle,float r) {
         return lip(u)+V3{0,.004f*std::sin(Pi*u)-.014f*t,.003f*t*t};
     };
     skin(g,paint,50,3,edge);
-    auto inner = [&](float u) {
+    auto liner = [&](float u,float v) {
         V3 p = edge(u,1);
-        return V3{p.x,depth,p.z};
+        p.y = lerp(p.y,depth,v);
+        if (front) p.z = linerHeight(p);
+        return p;
     };
-    skin(g,shadow,50,1,[&](float u,float v){return lerp(edge(u,1),inner(u),v);});
+    skin(g,shadow,50,front ? 12 : 1,liner);
     for (int i=0;i<50;++i)
-        g.tri(inner(float(i)/50.f),inner(float(i+1)/50.f),{axle,depth,.104f},shadow);
+        g.tri(liner(float(i)/50.f,1),liner(float(i+1)/50.f,1),{axle,depth,.104f},shadow);
 }
 
 void doors(Geo g,Mat paint,float aft,float front) {
@@ -308,13 +340,6 @@ void greenhouse(Geo g,Mat paint) {
     });
 }
 
-V3 hood(float x,float v) {
-    V3 p = centerline(x,v);
-    float trench = smooth(1.29f,1.866f,x)*smooth(.224f,.345f,v)*smooth(.796f,.64f,v);
-    p.z -= .082f*trench;
-    return p;
-}
-
 void filler(Geo g) {
     // The single quick-release filler sits just ahead of the right windshield corner.
     V3 p = hood(1.342f,.708f);
@@ -338,7 +363,8 @@ void serviceBay(Geo g) {
         float rim = smooth(0,.09f,u)*smooth(1,.91f,u)*smooth(1,.93f,v);
         float depth = lerp(.001f,.028f,smooth(.61f,.475f,p.y));
         float well = smooth(.09f,.21f,u)*smooth(.92f,.8f,u)*smooth(.477f,.407f,p.y);
-        p.z = lerp(p.z-depth*rim,.31f,well);
+        // Recess the rim below the differently tessellated cover.
+        p.z = lerp(p.z-.003f-depth*rim,.31f,well);
         return p;
     });
     // Finned coolers and a V brace between the strut mounts and latch carrier.

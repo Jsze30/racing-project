@@ -65,15 +65,21 @@ bool City::onStripe(const Hit& hit) const {
     bool paint=false;
     const float mid=.5f*(road.arc[hit.segment]+road.arc[hit.segment+1]);
     bool clipped=false;
-    if (road.kind==Street::Ramp && std::min(s,road.length()-s)<76) {
-        const int node=mid<road.length()*.5f ? road.a : road.b;
+    if (road.kind==Street::Ramp &&
+        std::min(road.arc[hit.segment],road.length()-road.arc[hit.segment+1])<=Road::forkReach) {
+        const bool fromStart=mid<road.length()*.5f;
+        const int node=fromStart ? road.a : road.b;
         if (node>=0 && !nodes[node].signal) {
             for (int id:nodes[node].roads) {
                 const Road& through=roads[id];
-                if (branch(through) || dot(through.outwardAxis(node),road.outwardAxis(node))<.9f) continue;
+                if (branch(through)) continue;
+                const V2 axis=through.outwardAxis(node);
+                if (dot(axis,road.outwardAxis(node))<.9f) continue;
+                // The ramp's inside edge turns away from the mainline.
+                // Use both ends of the painted span, as in trimBranch.
                 for (int index:{hit.segment,hit.segment+1}) {
-                    const V2 gap=road.path[index].xy()-nodes[node].p.xy();
-                    clipped |= std::abs(cross(through.outwardAxis(node),gap))<through.halfWidth+road.halfWidth;
+                    const V2 gap=road.surface(road.arc[index],-road.halfWidth).xy()-nodes[node].p.xy();
+                    clipped |= (fromStart ? 1.f : -1.f)*cross(axis,gap)<through.halfWidth;
                 }
             }
         }
@@ -255,7 +261,7 @@ void City::indexLots() {
     for (auto& entry : cells) siteTowers(*this,entry.second);
 }
 
-// A ramp and its crossing avenue share one paved landing, even when the
+// A ramp and its crossing street share one paved landing, even when the
 // closest road (and thus the frame of the reported grade) changes.
 static void fitLanding(const City& city, int node, V2 p, Hit& hit) {
     const Junction& j = city.nodes[node];
@@ -263,10 +269,12 @@ static void fitLanding(const City& city, int node, V2 p, Hit& hit) {
         const Road& ramp = city.roads[id];
         if (ramp.kind != Street::Ramp) continue;
         const V2 outward = ramp.outwardAxis(node);
-        const float run = dot(p - j.p.xy(), outward);
-        if (run <= 0) continue;
+        // A wider ramp's endpoint can win even on the opposite gutter of
+        // a T. Keep the through grade there, with no ramp contribution.
+        const float run = std::max(0.f, dot(p - j.p.xy(), outward));
+        if (run == 0 && (hit.road != id || j.roads.size() != 3)) continue;
         const float cut = junctionSetback(city, ramp, node);
-        if (run > cut) continue;
+        if (cut <= 0 || run > cut) continue;
 
         // Project onto the curved approach before feathering the shoulder.
         const float s = ramp.a == node ? run : ramp.length() - run;
@@ -281,13 +289,29 @@ static void fitLanding(const City& city, int node, V2 p, Hit& hit) {
         if (std::abs(offset) >= edge + Junction::crossingWidth) continue;
         const float t = sat(.5f + (edge - std::abs(offset)) / (2 * Junction::crossingWidth));
         const float weight = smooth(0, 1, t);
-        const float rise = ramp.at(s + dot(delta, axis)).z - j.p.z;
-        hit.groundZ = j.p.z + weight * rise;
+
+        // Carry the through grade across the landing even when the ramp
+        // wins the nearest-span query. Ease it out at the ramp's cut.
+        V2 through{};
+        for (int arm : j.roads) {
+            const Road& road = city.roads[arm];
+            if (city.branch(road)) continue;
+            const V3 along = road.a == node ? road.tangent(0) : -road.tangent(road.length());
+            if (dot(p - j.p.xy(), along.xy()) < 0) continue;
+            through = along.xy() * (along.z / len2(along.xy()));
+            break;
+        }
+        const float host = dot(p - j.p.xy(), through);
+        const float blend = smooth(0, cut, run);
+        const float rise = ramp.at(s + dot(delta, axis)).z - j.p.z - blend * host;
+        hit.groundZ = j.p.z + host + weight * rise;
 
         // Differentiate the taper and the widening edge for the tire normal.
         const float widening = 6 * u * (1 - u) * Junction::crossingWidth / MouthInset;
         const V2 taper = outward * widening - right(axis) * std::copysign(1.f, offset);
-        const V2 grade = axis * (weight * tangent.z / len(tangent.xy()))
+        const float fade = 6 * (run / cut) * (1 - run / cut) / cut;
+        const V2 grade = through * (1 - weight * blend) - outward * (weight * host * fade)
+                       + axis * (weight * tangent.z / len(tangent.xy()))
                        + taper * (rise * 3 * t * (1 - t) / Junction::crossingWidth);
         const V2 forward = unit(hit.tangent.xy());
         hit.tangent = unit(V3{forward, dot(forward, grade)});
@@ -374,13 +398,43 @@ Hit City::sample(V3 p, int preferred) const {
     return hit;
 }
 
+// The junction fan continues past both arm widths on a rounded turn.
+// Its perimeter is already indexed in reverse winding by the curb pass.
+static bool onReturn(const City& city, V3 p, const Hit& hit) {
+    const Road& road = city.roads[hit.road];
+    if (road.deck != Deck::Viaduct && road.deck != Deck::Ground) return false;
+    const float end = road.length() - hit.s;
+    if (std::min(hit.s, end) > QueryMargin || hit.distance > QueryMargin) return false;
+    const int node = hit.s < end ? road.a : road.b;
+    const float cut = city.mouth(node);
+    if (!cut) return false;
+    const V3 center = city.nodes[node].p;
+    const auto cell = city.cells.find(cellKey(cellCoord(center.x), cellCoord(center.y)));
+    if (cell == city.cells.end()) return false;
+    const float width = cut - MouthInset;
+    const float reach2 = cut * cut + width * width;
+    const V2 point = (p - center).xy();
+    for (const Curb& c : cell->second.curbs) {
+        const V2 a = (c.a - center).xy(), b = (c.b - center).xy();
+        if (std::abs(c.a.z - hit.groundZ) > 1.f || std::max(len2(a), len2(b)) > reach2 + .01f) continue;
+        const V2 from = point - a, to = b - point;
+        const float side = cross(b - a, from);
+        if (cross(b, point) >= 0 && cross(point, a) >= 0 && side <= 0) return true;
+        // The walk meets the mouth squarely, not along a ray from the center.
+        if (side >= 0 && cross((c.backA - c.a).xy(), from) <= 0 &&
+            cross((c.backB - c.b).xy(), to) <= 0 &&
+            cross((c.backB - c.backA).xy(), (p - c.backA).xy()) <= 0) return true;
+    }
+    return false;
+}
+
 // Roll over the real channel, curb or dropped crossing without moving the
 // whole chassis when only one tire has reached the sidewalk.
 float City::driveHeight(V3 p, const Hit& hit, V2* slope) const {
     if (!hit.valid() || std::abs(p.z-hit.groundZ)>1.f) return landHeight(p.xy(),slope);
     const Road& road=roads[hit.road];
     const float edge=hit.distance-road.edgeRadius();
-    if (edge<=0 || (road.maintenanceWalk(hit.s) && edge<=Road::walkWidth)) {
+    if (edge<=0 || (road.maintenanceWalk(hit.s) && edge<=Road::walkWidth) || onReturn(*this,p,hit)) {
         if (slope) {
             const V2 along=unit(hit.tangent.xy());
             *slope=along*(hit.tangent.z/std::max(.01f,len(hit.tangent.xy())))
@@ -402,13 +456,15 @@ float City::tireHeight(V3 p, const Hit& road, float radius) const {
     const Road& span = roads[road.road];
     if (span.maintenanceWalk(road.s) && road.distance>span.halfWidth &&
         road.distance<=span.halfWidth+Road::walkWidth) return road.p.z+Road::walkRise;
-    if (span.deck!=Deck::Ground || span.kind==Street::Ridge || span.oneWay)
-        return road.distance<=span.halfWidth ? ground : landHeight(p.xy());
-    if (road.distance>std::max(12.2f,span.edgeRadius()+1.85f)) return landHeight(p.xy());
+    const bool bare = span.deck!=Deck::Ground || span.kind==Street::Ridge || span.oneWay;
+    if (bare && span.kind!=Street::Ramp && road.distance<=span.halfWidth) return ground;
+    if (road.distance>QueryMargin) return landHeight(p.xy());
     // The distance circle beyond a T arm and the untrimmed garage apron
     // can cover the opposite sidewalk. Let the curb decide support there.
     if (road.distance <= road.halfWidth && road.s > 0.f && road.s < span.length() && !apron(span))
         return ground;
+    const bool supported = road.distance<=(bare ? span.halfWidth : span.edgeRadius()) || onReturn(*this,p,road);
+    if (bare && !supported) return landHeight(p.xy());
     const int cx=cellCoord(p.x), cy=cellCoord(p.y);
     for (int y=cy-1; y<=cy+1; ++y) {
         for (int x=cx-1; x<=cx+1; ++x) {
@@ -464,7 +520,7 @@ float City::tireHeight(V3 p, const Hit& road, float radius) const {
         (road.s==0 && dot(p-road.p,road.tangent)<0))) return landHeight(p.xy());
     // Keep unsplit junction paving. Beyond the last walk there is no
     // continuation of the road crown.
-    return road.distance<=span.edgeRadius() ? ground : landHeight(p.xy());
+    return supported ? ground : landHeight(p.xy());
 }
 
 Spawn laneSpawn(const City& city, int road, float s, bool forward) {

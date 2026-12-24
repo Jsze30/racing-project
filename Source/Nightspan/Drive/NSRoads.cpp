@@ -377,15 +377,15 @@ static void innerHarbor(City& city) {
     shore({{786,-180},{786,180},{900,180}},71);
 }
 
-// Keep the longer run under its original ID. Curves sample more densely
-// than straights, so compare stations rather than vertex counts.
-static Junction& splitStreet(City& city, V3 p) {
+// Keep the longer run under its original ID unless the start must retain it.
+// Compare stations since curves sample more densely than straights.
+static Junction& splitStreet(City& city, V3 p, bool keepStart=false) {
     int node = roadNode(city,p);
     for (Road& road : city.roads) {
         auto cut = tangentVertex(road.path,p);
         if (cut==road.path.end() || cut+1==road.path.end()) continue;
         std::vector<V3> connector;
-        if (horizontalLength({road.path.begin(),cut+1}) < horizontalLength({cut,road.path.end()})) {
+        if (!keepStart && horizontalLength({road.path.begin(),cut+1}) < horizontalLength({cut,road.path.end()})) {
             connector.assign(road.path.begin(),cut+1);
             road.path.erase(road.path.begin(),cut);
             road.a = node;
@@ -666,6 +666,180 @@ static void kilnExpressway(City& city) {
     });
 }
 
+// The two east-west crossings meet the side viaducts on level tangents.
+static constexpr V3 GalleryWest{-1200,-760,90}, GalleryEast{1200,-760,90};
+static constexpr V3 SoundingWest{-1200,980,70}, SoundingEast{1200,980,70};
+
+static void eastLifts(City& city) {
+    for (bool north : {true,false}) {
+        const V2 toe = north ? V2{2100,460} : V2{2340,-1150};
+        const V2 start = north ? V2{2160,460} : V2{2482,-1150};
+        const V3 end = north ? GalleryEast : SoundingEast;
+        const std::string_view name = north ? "Rivet Viaduct" : "Carriage Flyover";
+        greenWave(city.nodes[roadNode(city,{toe,6})],0);
+        expressApproach(city,name,toe,start);
+        auto path = north
+            ? fillets({start,{2865,460},{2865,-840},{1500,-840},{1310,-760},end.xy()},480)
+            : fillets({start,{3150,-1150},{3150,980},end.xy()},500);
+        liftPath(path,[north,length=float(horizontalLength(path))](float s) {
+            // Rivet steps over Temper, then under Sable before climbing.
+            if (north) return 8.6f*gradeFraction(s-8,225,65) + 75.4f*gradeFraction(s-500,length-550,175);
+            // Keep the south toe below Sable, then clear Signal Hill Road.
+            return 13*gradeFraction(s-20,345,65) + 51*gradeFraction(s-365,length-415,180);
+        });
+        path.back() = end;
+        addRoad(city,name,Street::Express,Deck::Viaduct,std::move(path));
+    }
+}
+
+// Follow the existing grade and sampling of Highbank Pass at each landing.
+static V3 highbankLanding(V2 point) {
+    const auto& pass = ridgePaths().front();
+    auto nearest = std::min_element(pass.begin(),pass.end(),[point](V3 a, V3 b) {
+        return len2(a.xy()-point) < len2(b.xy()-point);
+    });
+    assert(len2(nearest->xy()-point) < 1);
+    return *nearest;
+}
+
+// Paired reverse curves shift a ramp clear of the mainline and restore its
+// heading before the first bend. Build from the fork even for entering ramps.
+static std::vector<V3> rampFork(V3 fork, V2 along, float shift, int steps) {
+    constexpr float radius = 185;
+    const V2 across = right(along)*std::copysign(1.f,shift);
+    const float width = std::abs(shift);
+    const float angle = std::acos(1-width/(2*radius));
+    std::vector<V3> path{fork};
+    for (int i=1; i<=2*steps; ++i) {
+        float a = angle*std::min(i,2*steps-i)/steps;
+        float x = radius*std::sin(a), y = radius*(1-std::cos(a));
+        if (i>steps) {
+            x = 2*radius*std::sin(angle)-x;
+            y = width-y;
+        }
+        path.emplace_back(fork.xy()+along*x+across*y,fork.z);
+    }
+    return path;
+}
+
+static void westLantern(City& city) {
+    const V3 hillOn = highbankLanding({-2293,-1630}), hillOff = highbankLanding({-2037,-1630});
+    constexpr V3 coastOff{-2900,1610,6}, coastOn{-2900,1940,6};
+    // Retain the original road and its station origin up to the first signal.
+    // The second cut leaves the longer continuation in the first appended slot.
+    auto landings = [&](V3 first, V3 second) {
+        greenWave(splitStreet(city,first,true),0);
+        greenWave(splitStreet(city,second),0);
+    };
+    landings(hillOn,hillOff);
+    landings(coastOff,coastOn);
+
+    constexpr V3 north{-1570,-760,106}, middle{-2483,300,122}, south{-1410,980,70};
+    auto mainline = [&](std::vector<V3> path) {
+        addRoad(city,"West Lantern Viaduct",Street::Express,Deck::Viaduct,std::move(path));
+    };
+    auto first = fillets({GalleryWest.xy(),north.xy()},520,GalleryWest.z);
+    liftPath(first,[](float s) { return 16*gradeFraction(s,370,70); });
+    first.back() = north;
+    mainline(std::move(first));
+
+    // Grade the entire bend continuously before cutting at the crest.
+    auto center = fillets({north.xy(),{middle.x,north.y},{middle.x,south.y},south.xy()},520,north.z);
+    liftPath(center,[length=float(horizontalLength(center))](float s) {
+        return 16*gradeFraction(s-280,1180,150) - 52*gradeFraction(s-1860,length-1860-215,180);
+    });
+    center.back() = south;
+    auto cut = tangentVertex(center,middle);
+    assert(cut!=center.end());
+    std::vector<V3> last(cut,center.end());
+    center.erase(cut+1,center.end());
+    mainline(std::move(center));
+    mainline(fillets({south.xy(),SoundingWest.xy()},520,south.z));
+
+    // Leave 88 m level at each fork and 40 m at each surface signal.
+    auto ramp = [&](std::string_view name, bool entering, V3 landing, std::vector<V3> path,
+                    const std::vector<V3>& tail, auto profile) {
+        path.insert(path.end(),tail.begin()+1,tail.end());
+        float length = float(horizontalLength(path));
+        liftPath(path,[&](float s) { return profile(s,length); });
+        // roadNode joins exact positions, including the sampled pass elevation.
+        path.back() = landing;
+        if (entering) std::reverse(path.begin(),path.end());
+        addRoad(city,name,Street::Ramp,Deck::Viaduct,std::move(path));
+    };
+    for (bool entering : {true,false}) {
+        const V3 end = entering ? hillOn : hillOff;
+        auto path = rampFork(north,{-1,0},entering ? -56 : 98,54);
+        V2 start = path.back().xy();
+        auto tail = fillets({start,{end.x,start.y},end.xy()},entering ? 225 : 190,north.z);
+        ramp(entering ? "Highbank Rise" : "Highbank Descent",entering,end,std::move(path),tail,
+             [=](float s, float length) {
+                 // The entry ducks under the viaduct before meeting the pass.
+                 if (entering) return -20*gradeFraction(s-88,480,80)
+                                    + (end.z-north.z+20)*gradeFraction(s-650,length-690,95);
+                 return (end.z-north.z)*gradeFraction(s-88,length-128,90);
+             });
+    }
+    for (bool entering : {true,false}) {
+        const V3 end = entering ? coastOn : coastOff;
+        auto path = rampFork(south,{-1,0},entering ? -65 : 56,54);
+        V2 start = path.back().xy();
+        auto tail = entering
+            ? fillets({start,{-1880,start.y},{-1880,end.y},end.xy()},225,south.z)
+            : fillets({start,{-2130,start.y},{-2460,end.y},end.xy()},270,south.z);
+        ramp(entering ? "Outer Quay Rise" : "Outer Quay Descent",entering,end,std::move(path),tail,
+             [=](float s, float length) {
+                 if (entering) return (end.z-south.z)*gradeFraction(s-88,length-128,90);
+                 return -30*gradeFraction(s-88,990,110) - 34*gradeFraction(s-1078,length-1118,95);
+             });
+    }
+    mainline(std::move(last));
+
+    const V3 lowOn = highbankLanding({-2900,-1624}), lowOff = highbankLanding({-2900,-1855});
+    landings(lowOn,lowOff);
+    for (bool entering : {true,false}) {
+        const V3 end = entering ? lowOn : lowOff;
+        auto path = rampFork(middle,{0,-1},entering ? -210 : 102,64);
+        V2 start = path.back().xy();
+        auto tail = fillets({start,{start.x,end.y},end.xy()},entering ? 190 : 490,middle.z);
+        ramp(entering ? "Highbank Climb" : "Highbank Cut",entering,end,std::move(path),tail,
+             [=](float s, float length) { return (end.z-middle.z)*gradeFraction(s-88,length-128,105); });
+    }
+}
+
+static void upperCrossings(City& city) {
+    for (bool south : {false,true}) {
+        auto path = south
+            ? fillets({SoundingWest.xy(),{-904,980},{-340,756},{85,756},{835,980},SoundingEast.xy()},650,SoundingWest.z)
+            : fillets({GalleryWest.xy(),{-900,-760},{-425,-986},{85,-986},{815,-760},GalleryEast.xy()},680,GalleryWest.z);
+        const float length = float(horizontalLength(path));
+        const float mid = south ? 1340 : length*.5f;
+        liftPath(path,[=](float s) {
+            if (south) return 41*(gradeFraction(s-245,mid-245,205)-gradeFraction(s-mid,length-mid-64,213));
+            return 44*(gradeFraction(s-95,mid-95,245)-gradeFraction(s-mid,length-mid-95,245));
+        });
+        Road& road = addRoad(city,south ? "Sounding Bridge" : "Crown Gallery",
+                             Street::Express,Deck::Viaduct,std::move(path));
+        road.limit = 130/3.6f;
+        city.nodes[road.a].id = south ? "Sounding.W" : "Gallery.W";
+        city.nodes[road.b].id = south ? "Sounding.E" : "Gallery.E";
+    }
+}
+
+static void crownTerrace(City& city) {
+    constexpr V3 gate{-1964,-100,44};
+    auto arm = [&](std::string_view name, std::initializer_list<V2> axis, float radius, float run, float ease) {
+        auto path = fillets(axis,radius);
+        liftPath(path,[=](float s) { return (gate.z-6)*gradeFraction(s-18,run,ease); });
+        path.back() = gate;
+        addRoad(city,name,Street::Avenue,Deck::Viaduct,std::move(path)).limit = 70/3.6f;
+    };
+    arm("Crown Terrace",{{-2100,320},{-2345,320},{-2345,-100},gate.xy()},198,807,100);
+    arm("Crown Terrace",{{-1700,-900},{-1700,-1110},{-1160,-1110},{-1160,-100},gate.xy()},185,795,95);
+    arm("Mint Incline",{{-2100,-900},{-2410,-900},{-2410,-1280},{-1946,-1280},
+                        {-1946,-398},{-1964,-264},gate.xy()},185,880,110);
+}
+
 void buildRoads(City& city) {
     city.roads.clear();
     city.nodes.clear();
@@ -685,6 +859,10 @@ void buildRoads(City& city) {
     foundryDiamond(city);
     transbayExpressway(city);
     kilnExpressway(city);
+    eastLifts(city);
+    westLantern(city);
+    upperCrossings(city);
+    crownTerrace(city);
 }
 
 } // namespace night

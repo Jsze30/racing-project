@@ -35,7 +35,10 @@ struct Road {
     V3 at(float s) const;
     V3 tangent(float s) const;
     float bank(float s) const; // Positive = surface descends to the right.
-    static constexpr float expressWidth=11.12f;
+    static constexpr float expressWidth=11.12f, forkReach=105.f;
+    static constexpr float archStart=1007.f, archEnd=1273.f;
+    bool sounding() const {return name=="Sounding Bridge";}
+    bool gallery() const {return name=="Crown Gallery";}
     bool wide() const { return kind==Street::Express || (kind==Street::Avenue && halfWidth==expressWidth); }
     float laneOffset(int lane=0) const; // Nonnegative for forward travel, inner lane first.
     float laneDivider() const { return .5f*(laneOffset(0)+laneOffset(1)); }
@@ -180,4 +183,5 @@ struct Route {
 };
 Hit routeMatch(const City& city, V3 p, V2 travel, Hit support);
 Route routeTo(const City& city, V3 from, float yaw, V3 to);
+Route routeTo(const City& city, V3 from, float yaw, V3 to, float speed);
 } // namespace night

@@ -53,6 +53,7 @@ Tile buildTile(const City& city, const Cell& cell, int detail, std::span<const B
     terrainGeometry(result, city, cell, detail);
     roadGeometry(result, city, cell, detail);
     structureGeometry(result, city, cell, detail);
+    spanGeometry(result, city, cell, detail);
     quayGeometry(result, city, cell, detail);
     streetProps(result, city, cell, detail);
     yards(result,city,cell,detail);

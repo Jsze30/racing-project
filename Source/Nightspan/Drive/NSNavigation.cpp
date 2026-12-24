@@ -36,19 +36,21 @@ std::span<const int> routeJoins(const City& city, const Route& route) {
 }
 
 std::string_view streetName(const City& city, const Route& route, std::size_t leg) {
-    // Ramp names are internal IDs. A waypoint can end on the ramp itself.
+    // Skip compact interchange IDs such as NRoff, but keep named ramps.
     while (leg < route.roads.size()) {
         const Road& road = city.roads[route.roads[leg++]];
-        if (road.kind != Street::Ramp) return road.name;
+        if (road.kind != Street::Ramp || road.name.find(' ') != std::string::npos) return road.name;
     }
     return {};
 }
 
 float maneuver(const Road& in, const Road& out, V2 approach, V2 departure) {
-    // A slip road starts almost tangent to the through lane. Indicate
-    // the right fork even when the first sampled segment looks straight.
-    if (in.kind == Street::Express && out.kind == Street::Ramp) return radians(35);
-    return std::atan2(cross(approach, departure), dot(approach, departure));
+    const float angle = std::atan2(cross(approach, departure), dot(approach, departure));
+    // Show the signed turn at a ramp's street entrance. Only the nearly
+    // tangent departure from a through lane needs a synthetic fork cue.
+    if (out.kind == Street::Ramp && in.kind != Street::Ramp && std::abs(angle) < radians(20))
+        return radians(35);
+    return angle;
 }
 
 // routeTo keeps the interior vertices of each road in travel order. Count
@@ -237,7 +239,7 @@ void Navigation::update(const City& city, const Vehicle& player, float dt) {
             actual.length() - here.s < junctionSetback(city, actual, actual.b)) return;
     }
 
-    Route replacement = routeTo(city, player.p, heading(travel), target);
+    Route replacement = routeTo(city, player.p, heading(travel), target, len(player.velocity.xy()));
     if (replacement.roads.empty() || replacement.line.size() < 2) {
         cooldown = -1.f;
         return;
@@ -251,11 +253,18 @@ void Navigation::update(const City& city, const Vehicle& player, float dt) {
         directions(*this, city, here, travel, 0, start, station);
     } else {
         // A route chosen on a junction can start directly on the outgoing edge.
-        remaining = route.distance;
-        turnDistance = 0;
         const V2 startHeading = unit((route.line[1] - route.line[0]).xy());
-        turnAngle = maneuver(city.roads[here.road], city.roads[route.roads.front()], travel, startHeading);
-        nextStreet = streetName(city, route, 0);
+        const Road& first = city.roads[route.roads.front()];
+        const float angle = maneuver(city.roads[here.road], first, travel, startHeading);
+        if (std::abs(angle) < radians(20)) {
+            const float station = city.sample(route.line.back(), route.roads.back()).s;
+            upcoming(*this, city, 0, route.roads.size() == 1 ? route.distance : first.length(), station, false);
+        } else {
+            remaining = route.distance;
+            turnDistance = 0;
+            turnAngle = angle;
+            nextStreet = streetName(city, route, 0);
+        }
     }
 }
 

@@ -182,10 +182,24 @@ static float spanSearchRadius(const City& city) {
     return radius;
 }
 
+// Lot height includes the roof plant and aerials. Keep the same envelope
+// for open courts, loading bays and entrances as for the tallest infill.
+static constexpr float infillTop=12.f, roofGap=4.f;
+
+static float clearanceTop(const Lot& lot) {
+    return lot.base.z+std::max(lot.height,infillTop)+roofGap;
+}
+
 static bool clearOfStreet(const City& city,const Cell& cell,const Lot& lot,V2 front,const Road* entrance=nullptr) {
     for (Span span : cell.spans) {
         const Road& road=city.roads[span.road];
         if (&road==entrance) continue;
+        if (road.deck==Deck::Viaduct && lot.landmark==Landmark::None) {
+            // Bound the entire banked span, including portal beams and braces.
+            const float low=std::min(road.path[span.segment].z,road.path[span.segment+1].z);
+            const float soffit=low-.5f-5.5f;
+            if (clearanceTop(lot)<=soffit) continue;
+        }
         float clearance=streetReserve(road);
         // The relay house occupies the uphill shoulder of the straight at
         // P.View. Keep the full inside-bend sight reserve on the rest of the pass.
@@ -345,7 +359,7 @@ static void markCorners(City& city,const auto& occupied,float reach) {
     }
 }
 
-void buildLots(City& city) {
+static void placeLots(City& city,const auto& reserved) {
     city.lots.clear();
     city.lots.reserve(5000);
     float reach=spanSearchRadius(city);
@@ -375,6 +389,8 @@ void buildLots(City& city) {
                     if (lotsConflict(lot,front,city.lots[id])) return;
             }
         }
+        if (lot.landmark==Landmark::None &&
+            reserved.blocked(center,front,lot.size,clearanceTop(lot))) return;
         reach=std::max(reach,radius+12);
         occupied[cellKey(cellCoord(center.x),cellCoord(center.y))].push_back(int(city.lots.size()));
         city.lots.push_back(lot);
@@ -416,9 +432,10 @@ void buildLots(City& city) {
 class YardIndex {
     struct Reservation {
         V2 center,front,size;
-        float gap;
+        float gap,bottom;
         bool buildingsOnly;
     };
+    static constexpr float shopProjection=3.2f;
     static constexpr int pitch=16, columns=6400/pitch, rows=5408/pitch;
     std::vector<std::vector<int>> buckets{columns*rows};
     std::vector<Reservation> occupied;
@@ -443,18 +460,18 @@ public:
         // Expand the candidate in its own axes, including a millimetre
         // for rounding near a shared edge at world scale.
         gap+=.001f;
-        occupied.push_back({center,front,box.size,gap,buildingsOnly});
+        occupied.push_back({center,front,box.size,gap,box.base.z,buildingsOnly});
         visit(center,front,box.size,gap*std::sqrt(2.f),[&](int bucket) {
             buckets[bucket].push_back(id);
             return false;
         });
     }
 
-    bool blocked(V2 center,V2 front,V2 size,bool building=false) const {
+    bool blocked(V2 center,V2 front,V2 size,float top,bool building=false) const {
         return visit(center,front,size,0,[&](int bucket) {
             for (int id:buckets[bucket]) {
                 const auto& item=occupied[id];
-                if (item.buildingsOnly && !building) continue;
+                if (item.bottom>top || (item.buildingsOnly && !building)) continue;
                 V2 padded=size+V2{2*item.gap,2*item.gap};
                 if (parcelsOverlap(item.center-center,front,padded,item.front,item.size,0)) return true;
             }
@@ -465,14 +482,20 @@ public:
     void building(const Lot& lot) {
         // Include the shop steps, awnings and side returns in the reservation.
         Footprint box=lot;
-        box.base+=V3{dir(lot.yaw)*1.6f,0};
-        box.size.x+=3.2f;
+        box.base+=V3{dir(lot.yaw)*(shopProjection*.5f),0};
+        box.size.x+=shopProjection;
         add(box,lot.use==Lot::Use::Infill ? 1.5f : 1.35f);
         if (lot.landmark!=Landmark::None) add(lot,10.12f);
         if (lot.zone==Zone::Helix) add(lot,12.12f,true);
     }
 
     explicit YardIndex(const City& city) {
+        std::vector<Footprint> courts;
+        reserveForecourts(city,courts);
+        for (const Footprint& box:courts) add(box,shopProjection);
+    }
+
+    void reserveYards(const City& city) {
         std::size_t count=city.lots.size();
         for (const auto& [key,cell]:city.cells) count+=cell.fixtures.size()+cell.towers.size();
         occupied.reserve(count+10000);
@@ -487,15 +510,35 @@ public:
         // pedestrians when checking whether a whole walk is still viable.
         for (const Footprint& box:reserved) add(box,1.f);
         reserved.clear();
-        reserveForecourts(city,reserved);
-        for (const Footprint& box:reserved) add(box,.85f);
-        reserved.clear();
         reserveCrossings(city,reserved);
         for (const Footprint& box:reserved) add(box,.12f);
         for (const StorySite& site:stories()) add({site.p,{22,22}},.12f);
         add({city.garage.p,{160,145}},.12f);
     }
 };
+
+void buildLots(City& city) {
+    // Use the collision generators before siting frontages. The scratch cell
+    // keeps these reservations separate from the final driveable layout.
+    YardIndex reserved(city);
+    Tile plan;
+    Cell layout;
+    plan.mesh.layout=&layout;
+    auto elevated=[&](Span span) { return city.roads[span.road].deck==Deck::Viaduct; };
+    for (const auto& [key,cell]:city.cells) {
+        // Include pole bases and shafts, even when owned by a nearby span.
+        layout.fixtures.clear();
+        streetFurniture(plan,city,cell,0);
+        for (const Footprint& box:layout.fixtures) reserved.add(box,.85f);
+        if (std::none_of(cell.spans.begin(),cell.spans.end(),elevated)) continue;
+        layout.fixtures.clear();
+        structureGeometry(plan,city,cell,0);
+        // Keep the projecting shop fronts and corner canopies clear of the
+        // full plinth, both shafts and any transverse ties between them.
+        for (const Footprint& box:layout.fixtures) reserved.add(box,4.5f);
+    }
+    placeLots(city,reserved);
+}
 
 static bool yardGrade(const City& city,const Lot& lot,V2 front) {
     // Include all four edges and sample at most two metres apart on the
@@ -546,6 +589,7 @@ static bool yardAllowed(Lot::Use use,V2 p,Zone zone,std::uint32_t group) {
 
 void buildYards(City& city) {
     YardIndex index(city);
+    index.reserveYards(city);
     const float reach=spanSearchRadius(city)+.2f;
     auto pack=[&](Lot::Use use,V2 size,float entryWidth) {
         const bool infill=use==Lot::Use::Infill;
@@ -572,12 +616,13 @@ void buildYards(City& city) {
                     V2 p=road.at(s).xy()-front*(setback+half.x);
                     Zone zone=zoneAt(p);
                     if (!yardAllowed(use,p,zone,mixBits(block^unsigned(s/29)))) continue;
-                    if (index.blocked(p+front*(steps*.5f),front,size+V2{steps,0},infill)) continue;
-                    V2 access=p+front*(half.x+apron*.5f);
-                    Lot entry{{{access,0},{apron,entryWidth}}};
-                    if (entryWidth && index.blocked(access,front,entry.size)) continue;
-                    Lot lot{{{p,0},size,heading(front)},zone};
+                    Lot lot{{{p,terrainAt(p)},size,heading(front)},zone};
                     lot.use=use;
+                    const float top=clearanceTop(lot);
+                    if (index.blocked(p+front*(steps*.5f),front,size+V2{steps,0},top,infill)) continue;
+                    V2 access=p+front*(half.x+apron*.5f);
+                    Lot entry{{{access,lot.base.z},{apron,entryWidth}}};
+                    if (entryWidth && index.blocked(access,front,entry.size,top)) continue;
                     if (!dryFootprint(lot,front) || !preservesViews(lot,front,city.garage.p.xy())) continue;
                     if (!yardClearOfStreets(city,lot,front,reach)) continue;
                     if (entryWidth && !yardClearOfStreets(city,entry,front,reach,&road)) continue;
@@ -585,7 +630,6 @@ void buildYards(City& city) {
                     lot.seed=mixBits(block^mixBits(unsigned(std::lround(s*10)))^unsigned(use));
                     Cell& owner=city.cells.at(cellKey(cellCoord(p.x),cellCoord(p.y)));
                     if (infill) {
-                        lot.base.z=terrainAt(p);
                         const float roof=10.f+.5f*(lot.seed%5);
                         lot.height=roof;
                         frameExchange(lot,front);

@@ -59,6 +59,14 @@ Light signalAt(const City& city,int node,int road,double seconds,bool leftTurn) 
     return Light::Red;
 }
 
+// A gradual slip road can still overlap the outer lane 48 m from the
+// fork. Start its curve farther out so it never cuts into the inner lane.
+static float forkSetback(const Road& ramp,const Road& express,int node) {
+    V2 delta=(ramp.at(stationFrom(ramp,node,48))-ramp.at(stationFrom(ramp,node,0))).xy();
+    float offset=std::abs(cross(express.outwardAxis(node),delta));
+    return offset<express.laneOffset(express.lanes-1)+3.f ? 80.f : 48.f;
+}
+
 // The connector starts at the upstream edge of the painted bar. Merges
 // without a pavement cut still need room to reserve the shared lane.
 static float setback(const City& city,int node,const Road& r) {
@@ -69,9 +77,11 @@ static float setback(const City& city,int node,const Road& r) {
         const Road& arm=city.roads[i];
         // Reserve the merge from where the ramp is still separate. Otherwise
         // a merging car can run into a through car waiting nearer the node.
-        if (r.kind==Street::Ramp && arm.kind==Street::Express) return std::min(r.length()*.35f,48.f);
+        if (r.kind==Street::Ramp && arm.kind==Street::Express)
+            return std::min(r.length()*.35f,forkSetback(r,arm,node));
         if (r.kind==Street::Express && arm.kind==Street::Ramp && arm.b==node &&
-            dot(outward(r,node),outward(arm,node))>.8f) return std::min(r.length()*.35f,48.f);
+            dot(outward(r,node),outward(arm,node))>.8f)
+            return std::min(r.length()*.35f,forkSetback(arm,r,node));
         width=std::max(width,arm.halfWidth);
     }
     return std::min(r.length()*.35f,width+2.4f+2.4f);
@@ -375,11 +385,15 @@ static bool playerCrossing(const City& city,int node,const TrafficCar& c,const V
 static bool hasPriority(const City& city,const TrafficCar& c,const TrafficCar& other,int node,
                         float gap,double time) {
     float theirs=toEntry(city,other)-other.halfLength();
-    if (theirs>std::max(3.f,other.speed*3) || !permitted(city,other,node,theirs,time)) return true;
+    // Fast through traffic can pass its braking point more than three
+    // seconds out. Give it time to respond before claiming the merge.
+    float braking=other.speed*other.speed/6;
+    float lookahead=std::max({3.f,other.speed*3,braking+.5f*other.speed});
+    if (theirs>lookahead || !permitted(city,other,node,theirs,time)) return true;
     // A longer-waiting driver can regain a clear exit after another car
     // has already passed its braking point.
     bool committed=gap<c.speed*c.speed/6;
-    bool rivalCommitted=theirs<other.speed*other.speed/6;
+    bool rivalCommitted=theirs<braking;
     if (committed!=rivalCommitted) return committed;
     if (other.hold!=c.hold) return c.hold>other.hold;
     float eta=gap/std::max(1.f,c.speed), rivalEta=theirs/std::max(1.f,other.speed);
@@ -525,7 +539,14 @@ static void drive(const City& city,TrafficCar& c,const std::vector<TrafficCar>& 
         if (stopRequired(city,node) && barGap<2.6f && (c.speed<.24f || c.hold>0)) c.hold+=dt;
         if (!canEnter(city,c,cars,player,barGap,time)) follow(barGap,0);
     }
-    if (entry<std::max(25.f,c.speed*3)) c.indicator=float(turnDirection(city,c));
+    if (entry<std::max(25.f,c.speed*3) && c.next>=0) {
+        // Tangent forks are straight for routing, but drivers still signal
+        // right to leave the expressway and left to join the outer lane.
+        const Street out=city.roads[c.next].kind;
+        if (r.kind==Street::Express && out==Street::Ramp) c.indicator=1;
+        else if (r.kind==Street::Ramp && out==Street::Express) c.indicator=-1;
+        else c.indicator=float(turnDirection(city,c));
+    }
     float v=c.speed, ratio=v/c.desired;
     float desiredGap=standstillGap+std::max(0.f,1.5f*v+v*(v-leaderSpeed)/std::sqrt(12.f));
     float pressure=desiredGap/std::max(.1f,gap);

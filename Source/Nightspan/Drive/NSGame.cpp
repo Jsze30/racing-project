@@ -545,10 +545,15 @@ const Destination* Game::mapGoal() const {
     return nullptr;
 }
 
+static V2 chartBounds(V2 position) {
+    // Match the terrain and road index, including the outer Carriage climb.
+    return {clamp(position.x,-3200.f,3200.f),clamp(position.y,-2700.f,2700.f)};
+}
+
 void Game::panMap(V2 world) {
     if (!inMap()) return;
     mapMoved = true;
-    mapCenter = {clamp(world.x, -3000.f, 3000.f), clamp(world.y, -2600.f, 2400.f)};
+    mapCenter = chartBounds(world);
 }
 
 void Game::zoomMap(float factor,V2 anchor) {
@@ -563,16 +568,49 @@ void Game::zoomMap(float factor,V2 anchor) {
     mapZoom = zoom;
 }
 
-void Game::pinAt(V2 world) {
-    if (!inMap()) return;
-    mapCursor = {clamp(world.x, -3000.f, 3000.f), clamp(world.y, -2600.f, 2400.f)};
-    const Spawn spot = waypoint(mapCursor);
-    if (spot.road < 0) return;
+void Game::selectLevel(int level) {
+    if (level<0 || level>=int(mapLevels.size())) return;
+    mapLevel = level;
+    const Spawn& spot = mapLevels[level];
     const Road& road = city->roads[spot.road];
-    mapPin = {road.kind == Street::Ramp || road.name.empty() ? std::string_view("Waypoint") :
-              std::string_view(road.name), spot.p};
+    mapPin = {road.name.empty() ? std::string_view("Waypoint") : std::string_view(road.name),spot.p};
     selection = Navigation::Custom;
     mapMoved = true;
+}
+
+void Game::pinAt(V2 world, int preferRoad) {
+    if (!inMap()) return;
+    mapCursor = chartBounds(world);
+    const Spawn nearest = waypoint(mapCursor,preferRoad);
+    if (nearest.road<0) return;
+    // Keep the driver's chosen level while nudging a pin across stacked decks.
+    const int previousRoad = movingPin() && mapLevels.size()>1 ? mapLevels[mapLevel].road : -1;
+    mapLevels.clear();
+    mapLevels.push_back(nearest);
+    const auto nearby = city->nearby.find(cellKey(cellCoord(mapCursor.x),cellCoord(mapCursor.y)));
+    if (nearby!=city->nearby.end()) {
+        for (Span span : nearby->second) {
+            const Road& road = city->roads[span.road];
+            const V3 a = road.path[span.segment], delta = road.path[span.segment+1]-a;
+            const float u = sat(dot(mapCursor-a.xy(),delta.xy())/std::max(.0001f,len2(delta.xy())));
+            const V3 foot = a+delta*u;
+            const float reach = road.halfWidth+3.f;
+            if (len2(foot.xy()-mapCursor)>reach*reach) continue;
+            // At-grade arms, seams and merges share one button entry.
+            if (std::any_of(mapLevels.begin(),mapLevels.end(),[&](const Spawn& s) {
+                return s.road==span.road || std::abs(s.p.z-foot.z)<4.f;
+            })) continue;
+            const Spawn other = waypoint(mapCursor,span.road);
+            if (other.road==span.road && len2(other.p.xy()-mapCursor)<16.f*16.f) mapLevels.push_back(other);
+        }
+    }
+    std::sort(mapLevels.begin(),mapLevels.end(),[](const Spawn& a,const Spawn& b){return a.p.z>b.p.z;});
+    int selected = 0;
+    for (int i=0;i<int(mapLevels.size());++i) {
+        if (mapLevels[i].road==nearest.road) selected = i;
+        if (mapLevels[i].road==previousRoad && preferRoad<0) { selected = i; break; }
+    }
+    selectLevel(selected);
 }
 
 void Game::select(int index) {
@@ -631,6 +669,10 @@ void Game::action(Action command,const Controls* pedals) {
             mapMoved = false;
             return;
         }
+        if (command == Action::Level && movingPin() && mapLevels.size()>1) {
+            selectLevel((mapLevel+1)%int(mapLevels.size()));
+            return;
+        }
         if (command == Action::Pin) {
             pinAt(mapCenter);
             return;
@@ -643,7 +685,8 @@ void Game::action(Action command,const Controls* pedals) {
             if (!mapGoal()) pinAt(mapCenter);
             const auto* stop = mapGoal();
             if (!stop) return;
-            const Spawn target = waypoint(stop->p.xy(), city->sample(stop->p).road);
+            const Spawn target = movingPin() && !mapLevels.empty() ? mapLevels[mapLevel] :
+                                 waypoint(stop->p.xy(), city->sample(stop->p).road);
             if (target.road < 0) return;
             if (nav.destination == selection) nav = {};
             setVehicle(player.model, target);
@@ -744,8 +787,9 @@ void Game::action(Action command,const Controls* pedals) {
             mapMoved = false;
             mapCenter = player.p.xy();
             if (district == Navigation::Custom) {
-                mapPin = nav.pin;
-                mapCursor = mapPin.p.xy();
+                mapLevels.clear();
+                pinAt(nav.pin.p.xy(),city->sample(nav.pin.p).road);
+                mapMoved = false;
             }
         }
         return;

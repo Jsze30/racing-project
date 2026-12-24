@@ -380,9 +380,18 @@ void blocks(Canvas& c, const Chart& map, const City& city, bool local = true) {
     });
 }
 
+// Adjacent pieces of a single road can pass both over and under the
+// same route. Sort the visible pieces by their actual height at the span.
+int chartLayer(const Road& road,int segment) {
+    if (road.deck==Deck::Tunnel) return -1;
+    if (road.deck==Deck::Ground && road.kind!=Street::Ramp && !road.wide()) return 0;
+    const float z = (road.path[segment].z+road.path[segment+1].z)*.5f;
+    return 1+int(std::max(0.f,z)/5.f);
+}
+
 // Use the same span ownership, paint intervals and junction setbacks as
 // the pavement. Only visit cells close enough to contribute visible paint.
-void streetPaint(Canvas& c, const Chart& map, const City& city, bool elevated) {
+void streetPaint(Canvas& c, const Chart& map, const City& city, int layer) {
     const float scale = len(map.east);
     if (scale<1.8f) return;
     const float weight = std::max(1.f,2*Road::stripeHalfWidth*scale);
@@ -396,7 +405,7 @@ void streetPaint(Canvas& c, const Chart& map, const City& city, bool elevated) {
     chartCells(map,city,[&](const Cell& cell) {
         for (Span span : cell.spans) {
             const Road& r = city.roads[span.road];
-            if (r.deck==Deck::Tunnel || (r.kind==Street::Express)!=elevated || r.kind==Street::Ramp) continue;
+            if (chartLayer(r,span.segment)!=layer || r.kind==Street::Ramp) continue;
             const int i = span.segment;
             const V2 a = r.path[i].xy(), b = r.path[i+1].xy();
             if (!map.contains(map.project((a+b)*.5f),-(r.halfWidth+5)*scale)) continue;
@@ -422,7 +431,7 @@ void streetPaint(Canvas& c, const Chart& map, const City& city, bool elevated) {
                     mark(std::max(lo,s),std::min(hi,s+on));
             });
         }
-        if (elevated || scale<3) return;
+        if (layer || scale<3) return;
         for (const Curb& curb : cell.curbs) {
             const V2 a = map.project(curb.a.xy()), b = map.project(curb.b.xy());
             if (!map.contains((a+b)*.5f,-(len(b-a)*.5f+3*scale))) continue;
@@ -456,59 +465,47 @@ void streets(Canvas& c, const Chart& map, const City& city, bool local) {
         const float mid = road.length()*.5f, reach = radius+mid+road.edgeRadius()+1+5/scale;
         return road.path.size()>1 && len2(road.at(mid).xy()-map.center)<=reach*reach;
     };
-    if (local) {
-        std::vector<const Road*> express, ramps;
-        for (const Road& road : city.roads) {
-            if (!visible(road)) continue;
-            if (road.kind==Street::Express && road.deck!=Deck::Tunnel) express.push_back(&road);
-            else if (road.kind==Street::Ramp) ramps.push_back(&road);
-            else {
-                const bool avenue = road.kind==Street::Avenue || road.kind==Street::Express;
-                const bool minor = road.kind==Street::Local;
-                const RGB color = road.deck==Deck::Tunnel ? 0x516679 :
-                                  avenue ? 0x9fb4be : minor ? 0x627986 : 0x86a1b2;
-                map.path(c,road.path,avenue ? 4.4f : minor ? 2.3f : 3.1f,color);
-            }
-        }
-        for (const Road* road : express) map.path(c,road->path,9,Ink);
-        for (const Road* road : ramps) map.path(c,road->path,3.1f,0x86a1b2);
-        for (const Road* road : express) map.path(c,road->path,6,0xb0d6db);
-        for (const Road* road : express) map.path(c,road->path,1.4f,0x467481);
-        return;
-    }
-
     // Simplify each visible centerline once for all passes. Include a gutter
     // for roads whose outer lanes enter the frame before their centerline.
     const float pad = 14*scale+6;
     const V2 gutter{pad,pad};
     const Chart expanded{map.origin-gutter,map.size+gutter*2,map.center,map.east};
-    // At street level the pass and bypass can be kilometres outside the
-    // viewport while still passing the arc-length bound. Cull by span owner.
     std::vector<bool> nearby;
-    if (scale>.55f) {
+    if (local || scale>.55f) {
         nearby.resize(city.roads.size());
         chartCells(expanded,city,[&](const Cell& cell) {
             for (Span span : cell.spans) nearby[span.road] = true;
         });
     }
     Canvas lines{};
-    lines.items.reserve(scale<.5f ? 1024 : 128);
-    std::vector<std::size_t> first(city.roads.size()+1);
-    std::vector<std::size_t> surface, ramps, decks, tunnels;
+    lines.items.reserve(!local && scale<.5f ? 1280 : 128);
+    std::vector<std::size_t> first, owner;
+    std::vector<std::size_t> surface, tunnels;
+    std::vector<std::vector<std::size_t>> decks;
     for (std::size_t i=0; i<city.roads.size(); ++i) {
         const Road& r = city.roads[i];
-        first[i] = lines.items.size();
         if (nearby.empty() ? !visible(r) : !nearby[i]) continue;
-        expanded.path(lines,r.path,1,Ink);
-        if (lines.items.size()==first[i]) continue;
-        if (r.deck==Deck::Tunnel) tunnels.push_back(i);
-        else if (r.kind==Street::Express) decks.push_back(i);
-        else if (r.kind==Street::Ramp) ramps.push_back(i);
-        else surface.push_back(i);
+        for (int start=0, end=1; end<int(r.path.size()); start=end,++end) {
+            const int layer=chartLayer(r,start);
+            while (end+1<int(r.path.size()) && chartLayer(r,end)==layer) ++end;
+            const auto begin=lines.items.size();
+            expanded.path(lines,std::span<const V3>(r.path).subspan(start,end-start+1),1,Ink);
+            if (begin==lines.items.size()) continue;
+            const auto id=first.size();
+            first.push_back(begin);
+            owner.push_back(i);
+            if (layer<0) tunnels.push_back(id);
+            else if (!layer) surface.push_back(id);
+            else {
+                if (layer>=int(decks.size())) decks.resize(layer+1);
+                decks[layer].push_back(id);
+            }
+        }
     }
-    first.back() = lines.items.size();
+    first.push_back(lines.items.size());
     auto width = [&](const Road& r) {
-        const float minimum = r.kind==Street::Express ? 3.8f : r.kind==Street::Avenue ? 2.3f :
+        if (local) return r.wide() ? 6.f : r.kind==Street::Avenue ? 4.4f : r.kind==Street::Local ? 2.3f : 3.1f;
+        const float minimum = r.wide() ? 3.8f : r.kind==Street::Avenue ? 2.3f :
                               r.kind==Street::Local ? 1.25f : 1.85f;
         return std::max(minimum,2*r.halfWidth*scale);
     };
@@ -519,7 +516,7 @@ void streets(Canvas& c, const Chart& map, const City& city, bool local) {
             const V2 a = line.a, b = line.b;
             // Native line caps extend by half a stroke in each direction.
             const float margin = 1.42f*half+1;
-            if (weight<=7 && map.contains(a,margin) && map.contains(b,margin)) {
+            if (weight<=7 && chartLayer(city.roads[owner[road]],0)<=0 && map.contains(a,margin) && map.contains(b,margin)) {
                 c.line(a,b,weight,color);
                 continue;
             }
@@ -530,9 +527,11 @@ void streets(Canvas& c, const Chart& map, const City& city, bool local) {
                 const V2 n = right(unit(other.b-other.a));
                 return (normal+n)*(half/std::max(1.f,1+dot(normal,n)));
             };
-            const V2 u = i>first[road] && len2(lines.items[i-1].b-a)<.01f ?
+            const bool before = road>0 && owner[road-1]==owner[road];
+            const bool after = road+1<owner.size() && owner[road+1]==owner[road];
+            const V2 u = (i>first[road] || before) && len2(lines.items[i-1].b-a)<.01f ?
                          join(lines.items[i-1]) : normal*half;
-            const V2 v = i+1<first[road+1] && len2(lines.items[i+1].a-b)<.01f ?
+            const V2 v = (i+1<first[road+1] || after) && len2(lines.items[i+1].a-b)<.01f ?
                          join(lines.items[i+1]) : normal*half;
             map.fill(c,{a-u,b-v,b+v,a+u},color);
         }
@@ -541,7 +540,8 @@ void streets(Canvas& c, const Chart& map, const City& city, bool local) {
     // Dashes follow the actual portals. Anchor their phase to the road,
     // so dragging the chart never makes a tunnel crawl across the water.
     for (auto i : tunnels) {
-        const Road& r = city.roads[i];
+        const Road& r = city.roads[owner[i]];
+        if (local) { ribbon(i,4.4f,0x516679); continue; }
         const float w = width(r);
         ribbon(i,w+2,0x102733);
         ribbon(i,w,0x395767);
@@ -561,28 +561,40 @@ void streets(Canvas& c, const Chart& map, const City& city, bool local) {
     // All casings precede their fills, leaving street junctions open.
     const float close = smooth(.38f,1.8f,scale);
     for (auto i : surface) {
-        const Road& r = city.roads[i];
+        const Road& r = city.roads[owner[i]];
+        if (local) continue;
         const float walk = (r.edgeRadius()-r.halfWidth)*scale;
         ribbon(i,width(r)+2*std::max(.85f,walk),mixColor(0x101f29,0x3a515f,close));
     }
     for (bool avenue : {false,true}) {
         for (auto i : surface) {
-            const Road& r = city.roads[i];
+            const Road& r = city.roads[owner[i]];
             if ((r.kind==Street::Avenue)!=avenue) continue;
             const RGB color = avenue ? 0xa3bcca : r.kind==Street::Ridge ? 0x88a6b7 : 0x7590a2;
-            ribbon(i,width(r),mixColor(color,avenue ? 0x658292 : 0x506978,close));
+            ribbon(i,width(r),local ? (avenue ? 0x9fb4be : color) : mixColor(color,avenue ? 0x658292 : 0x506978,close));
         }
     }
-    streetPaint(c,map,city,false);
-    for (auto i : ramps) ribbon(i,width(city.roads[i])+2,Ink);
-    for (auto i : decks) ribbon(i,width(city.roads[i])+std::max(3.f,scale*1.6f),Ink);
-    for (auto i : ramps) ribbon(i,width(city.roads[i]),mixColor(0x97bec6,0x658b95,close));
-    for (auto i : decks) {
-        const float w = width(city.roads[i]);
-        ribbon(i,w,mixColor(0xa3d6d5,0x638996,close));
-        if (w>=5) ribbon(i,std::max(1.f,scale*2),0x315863);
+    if (!local) streetPaint(c,map,city,0);
+    // Each level gets its own underlay, carriageway and lane paint. This
+    // keeps crossings separate without closing up same-level intersections.
+    for (int layer=1;layer<int(decks.size());++layer) {
+        const auto& routes=decks[layer];
+        if (routes.empty()) continue;
+        for (auto i : routes) {
+            const Road& r=city.roads[owner[i]];
+            const float border=r.wide() ? (local ? 3.f : std::max(3.f,scale*1.6f)) : 2.f;
+            ribbon(i,width(r)+border,Ink);
+        }
+        for (auto i : routes) {
+            const Road& r=city.roads[owner[i]];
+            const bool ramp=r.kind==Street::Ramp;
+            const float w=width(r);
+            const RGB deck=mixColor(0x9ccad3,0xa8ebd2,smooth(2,26,float(layer)));
+            ribbon(i,w,ramp ? mixColor(0x97bec6,0x658b95,close) : mixColor(deck,0x638996,close));
+            if (r.wide() && w>=5) ribbon(i,local ? 1.4f : std::max(1.f,scale*2),0x315863);
+        }
+        if (!local) streetPaint(c,map,city,layer);
     }
-    streetPaint(c,map,city,true);
 }
 
 void playerMark(Canvas& c, V2 at, V2 forward, float scale = 1) {
@@ -1055,16 +1067,19 @@ void timeMenu(Canvas& c, const Game& game) {
 const Route& preview(const Game& game, V3 target) {
     static thread_local std::weak_ptr<const City> owner;
     static thread_local V3 from, to;
-    static thread_local float yaw = 0;
+    static thread_local float yaw = 0, speed = 0;
     static thread_local Route route;
     const Vehicle& v = game.player;
     const float approachYaw = heading(v.travelHeading());
-    if (owner.lock() != game.city || len2(to-target)>0 || len2(from-v.p)>0 || yaw != approachYaw) {
+    const float approachSpeed = len(v.velocity.xy());
+    if (owner.lock() != game.city || len2(to-target)>0 || len2(from-v.p)>0 ||
+        yaw != approachYaw || speed != approachSpeed) {
         owner = game.city;
         from = v.p;
         to = target;
         yaw = approachYaw;
-        route = routeTo(*game.city,from,yaw,to);
+        speed = approachSpeed;
+        route = routeTo(*game.city,from,yaw,to,speed);
     }
     return route;
 }
@@ -1353,7 +1368,14 @@ void atlas(Canvas& c,const Game& game,bool stacked) {
         paragraph(c,notes+V2{0,29},story->story,notesWidth,15);
     } else if (stop) {
         c.text(notes,stop->name,std::min(21.f,notesWidth/textWidth(stop->name,1)),SeaGlass);
-        c.text(notes+V2{0,30},zoneName(zoneAt(stop->p.xy())),17,Silver);
+        const std::string location = std::string(zoneName(zoneAt(stop->p.xy())))+"   /   "+
+                                     whole(stop->p.z/MetersPerFoot)+" ft";
+        c.text(notes+V2{0,30},location,17,Silver);
+        if (game.movingPin() && game.mapLevels.size()>1) {
+            const std::string level = "Change level    "+std::to_string(game.mapLevel+1)+
+                                      " / "+std::to_string(game.mapLevels.size());
+            menuAction(c,notes+V2{0,58},{notesWidth,36},Action::Level,level,pad ? "RB" : "L");
+        }
         if (route && !route->line.empty()) c.text(notes+V2{notesWidth,30},distanceLabel(route->distance),17,Amber,Align::Right);
     }
     const V2 buttons{notes.x,p.y+area.y-39};

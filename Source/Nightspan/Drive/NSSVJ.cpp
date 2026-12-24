@@ -88,10 +88,25 @@ void arch(Geo g,Mat finish,float axle,float radius) {
     skin(g,finish,arcs,9,surround);
     auto liner = [&](float u,float d) {
         V3 q = surround(u,1);
-        return V3{q.x,lerp(q.y,depth,d),q.z+.003f*sat(16*d)};
+        q.y = lerp(q.y,depth,d);
+        q.z += .003f*sat(16*d);
+        // Follow the slope under the service bay, leaving the tire shoulder at full height.
+        if (front) q.z = std::min(q.z,ledge(q.x)-.024f+.72f*(q.y-rail(q.x)));
+        return q;
     };
-    skin(g,finish,arcs,1,[&](float u,float v){return liner(u,v*.0625f);});
-    skin(g,shadow,arcs,1,[&](float u,float v){return liner(u,lerp(.0625f,1.f,v));});
+    auto strip = [&](Mat m,float from,float to,int rows) {
+        auto point = [&](float u,float v){return liner(u,lerp(from,to,v));};
+        skin(g,m,arcs,rows,point);
+        for (float end : {0.f,1.f}) {
+            skin(g,shadow,rows,1,[&](float u,float v) {
+                V3 p = point(end,u);
+                p.z = lerp(p.z,.113f,v);
+                return p;
+            },end!=0);
+        }
+    };
+    strip(finish,0,.0625f,1);
+    strip(shadow,.0625f,1,front ? 4 : 1);
     V3 hub{axle,depth,radius};
     for (int i=0;i<arcs;++i)
         g.tri(hub,liner(float(i)/arcs,1),liner(float(i+1)/arcs,1),shadow);
@@ -100,13 +115,6 @@ void arch(Geo g,Mat finish,float axle,float radius) {
     g.tri(hub,b,d,shadow);
     g.tri(hub,d,c,shadow);
     g.tri(hub,c,a,shadow);
-    for (float end : {0.f,1.f}) {
-        skin(g,shadow,3,1,[&](float u,float v) {
-            V3 p = liner(end,u);
-            p.z = lerp(p.z,.113f,v);
-            return p;
-        },end!=0);
-    }
 }
 
 // The door's trailing edge and the raised lip of the intake share the same sweep.

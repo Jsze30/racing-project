@@ -248,6 +248,10 @@ struct FNightspanRuntime {
                 game.action(Action::Teleport);
                 return true;
             }
+            if (game.movingPin() && (pressed(EKeys::L) || pressed(EKeys::Gamepad_RightShoulder))) {
+                game.action(Action::Level);
+                return true;
+            }
             if (pressed(EKeys::E) || pressed(EKeys::Gamepad_FaceButton_Top)) {
                 game.action(Action::Pin);
                 return true;
