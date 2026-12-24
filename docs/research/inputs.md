@@ -1,0 +1,63 @@
+# Driving controls on macOS
+
+Use UE 5.9 [Enhanced Input](https://dev.epicgames.com/documentation/en-us/unreal-engine/enhanced-input-in-unreal-engine) for both Mac tiers and feed the same timestamped demands to the [fixed-step simulation](handling.md).
+These defaults are proposals, with no hardware measurements yet.
+
+## Driving
+
+Add one driving context through `UEnhancedInputLocalPlayerSubsystem::AddMappingContext` and bind actions with `UEnhancedInputComponent::BindAction`.
+Each key below uses the [`EKeys::` prefix](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/InputCore/EKeys).
+
+| Action | QWERTY or arrows | Gamepad |
+| --- | --- | --- |
+| Steer left / right | `A` / `D` or `Left` / `Right` | `Gamepad_LeftX` |
+| Throttle | `W` or `Up` | `Gamepad_RightTriggerAxis` |
+| Brake | `S` or `Down` | `Gamepad_LeftTriggerAxis` |
+| Handbrake / bike rear brake | `SpaceBar` | `Gamepad_FaceButton_Bottom` |
+| Toggle drive / reverse while stopped | `R` | `Gamepad_FaceButton_Left` |
+| Change view | `C` | `Gamepad_FaceButton_Top` |
+| Look around | `Mouse2D` | `Gamepad_Right2D` |
+| Pause | `Escape` | `Gamepad_Special_Right` |
+
+- Combine aliases per direction before subtracting left from right so opposite keys cancel even with both layouts held.
+  Apply the [250 ms steering rise and 120 ms return](experience.md) once in simulation time, bypassing keyboard ramps for analog steering.
+- Give each pedal its own `Axis1D` from 0 to 1 so the driver can overlap throttle and brake.
+  Bind continuous values on [`Triggered`](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Plugins/EnhancedInput/ETriggerEvent), clear on `Completed` or `Canceled`, and toggle views on `Started`.
+- Start [`UInputModifierDeadZone`](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Plugins/EnhancedInput/UInputModifierDeadZone) at 0.08 to 1.00 axial for steering, 0.02 to 1.00 per trigger and 0.12 to 1.00 radial for look.
+  Expose the lower thresholds separately because suppressing drift also costs fine control.
+  Treat stick look as angular speed and mouse movement as displacement.
+
+## Pause and recovery
+
+- On [`UGameViewportClient::LostFocus`](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/UGameViewportClient) or active pad disconnect via [`GetOnInputDeviceConnectionChange()`](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/ApplicationCore/IPlatformInputDeviceMapper), pause, stop feedback and clear queued and smoothed inputs.
+  Enable [`bShouldFlushPressedKeysOnViewportFocusLost`](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/UInputSettings) and require explicit resume after Command-Tab or reconnect.
+- Remove the driving context, call [`SetInputMode_UIOnlyEx`](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/UMG/UWidgetBlueprintLibrary) and focus Resume.
+  Let the widget handle arrows or D-pad, Enter or bottom face to accept, and Escape or right face to back out.
+  Restore `SetInputMode_GameOnly` and re-add driving with [`bIgnoreAllPressedKeysUntilRelease`](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Plugins/EnhancedInput/FModifyContextOptions) so accepting cannot apply the handbrake.
+  After input resumes, sample each bound analog axis with [`GetInputAnalogKeyState`](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/APlayerController) and ignore held pedals or steering until neutral.
+
+## Rebinding and prompts
+
+- Enable [`bEnableUserSettings`](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Plugins/EnhancedInput/UEnhancedInputDeveloperSettings) and register the driving context once with [`UEnhancedInputUserSettings::RegisterInputMappingContext`](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Plugins/EnhancedInput/UEnhancedInputUserSettings) so bindings stay editable while paused.
+  Give each direction a stable mapping name and keep alternate keyboard and pad slots distinct.
+- Capture buttons with [`UInputKeySelector`](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/UMG/UInputKeySelector) and offer compatible axes in a separate list.
+  Offer a swap on conflict, preserve a way back and pass the selected [mapping, slot, device and key](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Plugins/EnhancedInput/FMapPlayerKeyArgs) to `MapPlayerKey`.
+  Surface failure tags before saving, then [request a rebuild](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Plugins/EnhancedInput/IEnhancedInputSubsystemInterface) and call `AsyncSaveSettings` on success.
+- Refresh prompts from the [active profile](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Plugins/EnhancedInput/UEnhancedPlayerMappableKeyProfil-) on [`ControlMappingsRebuiltDelegate`](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Plugins/EnhancedInput/UEnhancedInputLocalPlayerSubsyst-) and [`UCommonInputSubsystem::OnInputMethodChanged`](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Plugins/CommonInput/UCommonInputSubsystem).
+  Ignore stick noise and use plain button positions for unknown pads.
+
+## Fullscreen and feedback
+
+- Offer [`EWindowMode::WindowedFullscreen`](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/ApplicationCore/EWindowMode__Type) and a resizable window via [`UGameUserSettings`](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/UGameUserSettings).
+  After `ApplyResolutionSettings`, call `ConfirmVideoMode` on acceptance or `RevertVideoMode` and reapply on a 15-second timeout.
+  Measure actual Retina output because 75% [scene resolution](https://dev.epicgames.com/documentation/en-us/unreal-engine/screen-percentage-with-temporal-upscale-in-unreal-engine) depends on the viewport and can exceed the [rendering budgets](rendering.md).
+- Anchor speed and gear inside the lower safe margin and show directions only while routing.
+  Use a [Shortest Side DPI curve](https://dev.epicgames.com/documentation/en-us/unreal-engine/dpi-scaling-in-unreal-engine) plus adjustable text size, keeping HUD scale independent of scene resolution.
+  Check that the longest district name clears the instruments at 1280×720 and stays inside the safe area on taller Mac displays.
+- [Apple supports pairing](https://support.apple.com/en-us/111099) Xbox and PlayStation pads, but [UE force feedback](https://dev.epicgames.com/documentation/en-us/unreal-engine/force-feedback-in-unreal-engine) on each Mac connection remains unverified.
+  Gate short curb and slip pulses through [`ClientPlayForceFeedback` and `ClientStopForceFeedback`](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/APlayerController) with an off switch and visible wheel slip cues.
+  Verify simultaneous trigger travel, reconnect and rumble separately over USB and Bluetooth in packaged builds at 30 and 60 FPS.
+
+Study [SDL's separate handle and trigger checks](https://github.com/libsdl-org/SDL/blob/1c9049e0e89b8492e4d90af4fe588eef1250c393/src/joystick/apple/SDL_mfijoystick.m#L924-L932) against [Apple's supported localities](https://developer.apple.com/documentation/gamecontroller/gcdevicehaptics/supportedlocalities).
+Keep SDL as a [zlib-licensed reference](https://github.com/libsdl-org/SDL/blob/1c9049e0e89b8492e4d90af4fe588eef1250c393/LICENSE.txt) to avoid a second input backend.
+Use installed [Unreal APIs](https://www.unrealengine.com/en-US/eula/unreal) and publish only original mappings, response curves, feedback effects and HUD artwork.
