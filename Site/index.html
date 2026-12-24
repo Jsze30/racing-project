@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#090e13">
+  <meta name="description" content="Drive the rain-slick streets of Port Sable in Nightspan, an open-world driving game for Mac.">
+  <title>Nightspan</title>
+  <link rel="icon" type="image/png" href="icon.png">
+  <link rel="preload" href="Nightspan.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <picture aria-hidden="true">
+      <source media="(orientation: portrait)" srcset="poster-mobile.jpg">
+      <img src="poster.jpg" alt="" fetchpriority="high">
+    </picture>
+    <video id="drive" muted playsinline loop
+           disablepictureinpicture aria-hidden="true"></video>
+    <h1>
+      <svg viewBox="0 0 1007 80" role="img" aria-label="Nightspan" fill="currentColor">
+        <g transform="matrix(1 0 -.18 1 14.5 0)">
+          <path id="n" d="M0 80V0H23L90 55V0H110V80H87L20 25V80Z"/>
+          <path d="M126 0H146V80H126Z"/>
+          <path transform="translate(162)" d="M108 0L98 16H27Q20 16 20 23V57Q20 64 27 64H88V49H54L63 34H108V80H23Q0 80 0 58V22Q0 0 23 0Z"/>
+          <path transform="translate(286)" d="M0 0H20V31H86V0H106V80H86V48H20V80H0Z"/>
+          <path transform="translate(408)" d="M0 0H100V17H60V80H40V17H0Z"/>
+          <path transform="translate(524)" d="M104 0L94 16H26Q20 16 20 22V25Q20 30 26 31L83 34Q104 35 104 54V59Q104 80 81 80H0L10 64H78Q84 64 84 58V55Q84 50 78 49L21 46Q0 45 0 26V21Q0 0 23 0Z"/>
+          <path transform="translate(644)" fill-rule="evenodd" d="M0 80V0H80Q104 0 104 22V33Q104 55 80 55H20V80ZM20 16V39H76Q84 39 84 31V24Q84 16 76 16Z"/>
+          <path transform="translate(744)" d="M0 80L49 0H73L122 80H99L90 65H43L52 50H81L61 17L23 80Z"/>
+          <use href="#n" x="882"/>
+        </g>
+      </svg>
+    </h1>
+    <a href="https://github.com/Jsze30/racing-project/archive/refs/heads/main.zip">Download source</a>
+    <button type="button" aria-controls="drive" hidden>Play video</button>
+  </main>
+  <script>
+    const drive = document.querySelector('video');
+    const control = document.querySelector('button');
+    const motion = matchMedia('(prefers-reduced-motion: reduce)');
+    const portrait = matchMedia('(orientation: portrait)');
+
+    function updateControl() {
+      control.hidden = Boolean(drive.error);
+      const action = drive.paused ? 'Play' : 'Pause';
+      control.textContent = action + ' video';
+    }
+
+    function play() {
+      if (!drive.hasAttribute('src')) {
+        drive.src = portrait.matches ? 'drive-mobile.mp4' : 'drive.mp4';
+      }
+      drive.play().catch(updateControl);
+    }
+
+    function syncMotion() {
+      if (motion.matches) {
+        // Restore the poster and defer downloading video until Play.
+        drive.removeAttribute('src');
+        drive.load();
+      } else {
+        play();
+      }
+      updateControl();
+    }
+
+    drive.addEventListener('play', updateControl);
+    drive.addEventListener('pause', updateControl);
+    drive.addEventListener('loadeddata', () => drive.classList.add('ready'));
+    drive.addEventListener('emptied', () => drive.classList.remove('ready'));
+    drive.addEventListener('error', updateControl);
+    control.addEventListener('click', () => {
+      if (drive.paused) play();
+      else drive.pause();
+    });
+    motion.addEventListener('change', syncMotion);
+    portrait.addEventListener('change', () => {
+      if (!drive.hasAttribute('src')) return;
+      const resume = !drive.paused;
+      const time = drive.currentTime;
+      drive.src = portrait.matches ? 'drive-mobile.mp4' : 'drive.mp4';
+      drive.currentTime = time;
+      if (resume) play();
+    });
+    syncMotion();
+  </script>
+</body>
+</html>

@@ -1,5 +1,7 @@
 # Nightspan
 
+[![The Vesper crossing High Bridge toward Port Sable](Site/poster.jpg)](https://racing-project-gamma.vercel.app/)
+
 The board at West Quay still says the last ferry leaves at 00:40.
 Twenty-eight years ago, someone bricked up the ramp.
 Tonight you have the keys to everything in the garage.
@@ -7,6 +9,8 @@ Tonight you have the keys to everything in the garage.
 Nightspan is a single-player, open-world driving game for Apple silicon Macs, built in Unreal Engine 5.9.
 Explore [Port Sable in 2096](docs/design/port-sable.md) across eight districts and nearly 116 km of roads, including two harbor bridges, an underwater crossing and a mountain pass.
 Pick one of four original cars or two motorcycles, set a route or just drive.
+
+[Watch all six vehicles in motion](https://racing-project-gamma.vercel.app/) · [Build for Mac](#build-for-mac)
 
 ## First drive
 

@@ -1,0 +1,116 @@
+@font-face {
+  font-family: Barlow;
+  src: url("Nightspan.ttf") format("truetype");
+  font-weight: 600;
+  font-display: swap;
+}
+
+body {
+  margin: 0;
+  background: #090e13;
+  color: #faf7ee;
+  font: 600 1rem/1 Barlow, sans-serif;
+}
+
+main {
+  --edge: clamp(1.25rem, 5vmin, 4rem);
+  position: relative;
+  isolation: isolate;
+  box-sizing: border-box;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  padding: calc(15vh + env(safe-area-inset-top)) max(6vw, env(safe-area-inset-right))
+           calc(5rem + env(safe-area-inset-bottom)) max(6vw, env(safe-area-inset-left));
+}
+
+picture, video {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
+picture img, video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: .88;
+}
+
+video:not(.ready), picture:has(+ video.ready) {
+  visibility: hidden;
+}
+
+h1 {
+  width: min(100%, 66vw, 115vh, 84rem);
+  margin: 0;
+  filter: drop-shadow(0 2px 12px rgb(0 0 0 / 55%));
+}
+
+svg {
+  display: block;
+  width: 100%;
+}
+
+a, button {
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 2px;
+  font: inherit;
+  letter-spacing: .055em;
+  cursor: pointer;
+  text-decoration: none;
+  transition: color .18s, background-color .18s;
+}
+
+a {
+  margin-top: clamp(1.5rem, 4.5vmin, 3rem);
+  padding: 1rem 2.25rem;
+  color: #090e13;
+  background: #faf7ee;
+  box-shadow: 0 2px 16px rgb(0 0 0 / 20%);
+}
+
+button {
+  position: absolute;
+  right: max(var(--edge), env(safe-area-inset-right));
+  bottom: calc(var(--edge) + env(safe-area-inset-bottom));
+  min-width: 7rem;
+  min-height: 2.75rem;
+  background: rgb(9 14 19 / 78%);
+  color: inherit;
+  font-size: .9375rem;
+}
+
+a:focus-visible, button:focus-visible {
+  outline: 3px solid white;
+  outline-offset: 4px;
+  box-shadow: 0 0 0 9px #090e13;
+}
+
+@media (hover: hover) {
+  a:hover {
+    background: #f6bc78;
+  }
+
+  button:hover {
+    color: #090e13;
+    background: #faf7ee;
+  }
+}
+
+@media (orientation: portrait) {
+  h1 {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  a, button {
+    transition: none;
+  }
+}

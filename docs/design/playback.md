@@ -91,3 +91,14 @@ Times of `-1` indicate unavailable readings.
 Use the samples to find a location to investigate, without adding overlapping times together.
 The game logs spawn details and completed motion once per playback second and at the end, then quits after the last requested image.
 Elapsed wall time includes capture overhead and excludes warmup.
+
+## Landing page footage
+
+Build the Development app first and install FFmpeg with `libx264` and `ffprobe`.
+Run `./Tools/Build/reel.sh` from the project root.
+It starts a new take, records all six vehicles without instruments or audio and writes the two videos and poster frames to `Site/`.
+The desktop cut runs at 1920 by 1080 and 60 frames per second.
+The portrait cut uses a narrower chase camera for the cars and a center crop for the motorcycles and cockpit at 30 frames per second.
+The capture uses Unreal's `-NoWrite` option to keep the recording resolutions out of the player's settings.
+Each shot's PNG sequence is removed after encoding and frame-count checks.
+The individual clips and engine logs remain under `Saved/Gameplay/`.
