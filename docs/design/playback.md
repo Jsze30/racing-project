@@ -22,12 +22,17 @@ The host supplies inputs before each game frame, including while running in the 
 | `crown` or `lantern` | Head east on Crown Approach or Lantern Road. |
 | `highbank` | Follow the pass toward the overlook. |
 | `road` | Select the road by `-NightRoad=271`, distance in meters by `-NightStation=140` and direction by `-NightForward=1` or `0`. |
+| `tour` | Drive the 111-checkpoint, 63 km DriveLab itinerary under rendering load, with traffic recruitment off. |
 | `garage` | Preview each vehicle for one second, confirm the last at six seconds, then drive. |
 | `atlas` or `pause` | Hold the selected screen open. |
 | `route` | Open routes, select Breakwater at one second, confirm at two seconds, then drive. |
 
 Road drives use steering and pedals to follow the current lane for short shots.
 They do not navigate turns or stop for signals.
+The tour follows a planned lane through all eight districts and stops at the ferry.
+Use `-NightLength=7200 -NightFPS=60` to time just the first two minutes.
+It shares the route and steering logic with DriveLab and samples the controls once per displayed frame.
+The standalone lab samples at every physics tick and also checks individual wheel loads and gate crossings.
 
 ## Options
 
@@ -45,8 +50,12 @@ They do not navigate turns or stop for signals.
 | `-NightInput=/absolute/path.csv` | Replace scripted controls and menu actions with one analog input row per playback frame at the chosen spawn. |
 | `-NightKeys=0.G,8.Three,18.Enter,35.W.90` | Send simulated key events to the game viewport to open the garage, select Vesper, confirm and hold the throttle for 90 frames. |
 
-Key events use `frame.UnrealKeyName` with an optional duration in frames.
-Taps last one frame.
+Use `-NightKeyHz=120` to specify key positions and durations in physics ticks when comparing the same drive across frame rates.
+This dispatches timestamped input events within each rendered frame.
+Capture frame numbers and run length stay in displayed frames.
+
+Key events use `frame.UnrealKeyName` with an optional duration at the same rate.
+Taps last one input interval.
 The viewport passes events to the normal player controller, so allow a frame for the result.
 Use either a key sequence or a CSV drive in a single run.
 Simulated input cannot verify OS focus changes or a physical keyboard or controller.

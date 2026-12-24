@@ -1,6 +1,7 @@
 #include "Host/NSPlayback.h"
 
 #if !UE_BUILD_SHIPPING
+#include "Drive/NSTour.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
@@ -71,11 +72,42 @@ class DrivePlayback final : public Playback {
     TMultiMap<int32, TPair<FKey, bool>> keys;
     TArray<Controls> inputs;
     TArray<float> frameTimes;
+    Route tour;
+    std::vector<int> gates;
+    std::vector<float> speeds;
+    int station = 0, stalled = 0;
+    std::size_t checkpoint = 0;
     int32 fps = 30, warmup = 300, count = 0, index = 0;
+    int32 keyHz = 0;
     int32 leadIn = 0;
     bool movie = false;
     double started = 0, requested = 0, lastFrame = 0;
     float peakSpeed = 0, peakRoll = 0, peakPitch = 0;
+
+    Controls followTour(Game& game) {
+        const Vehicle& v = game.player;
+        const auto& path = tour.line;
+        const int next = advanceTour(path, station, v.p);
+        stalled = next == station ? stalled+1 : 0;
+        station = next;
+        if (checkpoint < gates.size() && station >= gates[checkpoint]) {
+            ++checkpoint;
+            UE_LOG(LogTemp, Display, TEXT("NightDrive tour gate=%d/%d road=%d offset=%.2fm"),
+                int32(checkpoint), int32(gates.size()), v.road, len(v.p-path[station]));
+        }
+        if (stalled > 5*fps || len(v.p-path[station]) > 3 || std::abs(v.p.z-path[station].z) > .5f || v.impact > 0) {
+            UE_LOG(LogTemp, Error, TEXT("NightDrive tour interrupted road=%d station=%d speed=%.2fkm/h offset=%.2fm"),
+                v.road, station, v.kmh(), len(v.p-path[station]));
+            game.requestQuit = true;
+            return {};
+        }
+        if (station+2 >= int(path.size()) && v.kmh() < .5f) {
+            UE_LOG(LogTemp, Display, TEXT("NightDrive tour complete at %d gates, %.2fs"), int32(checkpoint), game.seconds);
+            count = index;
+            return {};
+        }
+        return driveTour(v, path, speeds, station);
+    }
 
     bool readKeys(const FString& sequence) {
         TArray<FString> strokes, fields;
@@ -90,24 +122,29 @@ class DrivePlayback final : public Playback {
             if (!key.IsValid() || key.IsAxis1D() || key.IsAxis2D() || key.IsAxis3D()) return false;
             keys.Add(start, MakeTuple(key, true));
             keys.Add(start+duration, MakeTuple(key, false));
-            count = std::max(count, start+duration+1);
+            count = std::max(count, (start+duration)/(keyHz/fps)+1);
         }
         return !keys.IsEmpty();
     }
 
-    void dispatchKeys(Game& game) {
+    void dispatchKeys(Game& game, uint64 inputStart) {
         UGameViewportClient* viewport = GEngine ? GEngine->GameViewport : nullptr;
         if (!viewport || !viewport->Viewport) {
             UE_LOG(LogTemp, Error, TEXT("NightDrive missing game viewport"));
             game.requestQuit = true;
             return;
         }
-        for (auto it = keys.CreateConstKeyIterator(index); it; ++it) {
-            const auto& [key, down] = it.Value();
-            viewport->InputKey(FInputKeyEventArgs::CreateSimulated(key, down ? IE_Pressed : IE_Released,
-                down ? 1.f : 0.f, -1, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(), false, viewport->Viewport));
+        const int32 stride = keyHz / fps;
+        for (int32 sub = 0; sub < stride; ++sub) {
+            for (auto it = keys.CreateConstKeyIterator(index * stride + sub); it; ++it) {
+                const auto& [key, down] = it.Value();
+                auto event = FInputKeyEventArgs::CreateSimulated(key, down ? IE_Pressed : IE_Released,
+                    down ? 1.f : 0.f, -1, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(), false, viewport->Viewport);
+                event.EventTimestamp = inputStart + uint64(double(sub) / keyHz / FPlatformTime::GetSecondsPerCycle64() + .5);
+                viewport->InputKey(event);
+            }
         }
-        if (keys.Contains(index - 2) || shots.Contains(index)) {
+        if (keys.Contains((index - 2)*stride) || shots.Contains(index)) {
             const Vehicle& v = game.player;
             UE_LOG(LogTemp, Display, TEXT("NightDrive input frame=%d screen=%d view=%d car=%d selection=%d nav=%d quality=%d gear=%d speed=%.2f"),
                    index, int32(game.screen), int32(game.view), int32(v.model)+1, game.selection,
@@ -157,18 +194,21 @@ public:
         else if (name == TEXT("crown")) spawn = lane({-1740,-420,6}, false);
         else if (name == TEXT("lantern")) spawn = lane({-1790,600,6}, false);
         else if (name == TEXT("highbank")) spawn = lane({-1510,-1462,108}, true);
-        else if (name == TEXT("road")) {
+        else if (name == TEXT("tour")) {
+            if (!planTour(*game.city, tour, speeds, gates)) return false;
+            game.traffic.decisionClock = 7201.f;
+        } else if (name == TEXT("road")) {
             int32 id = -1, forward = 1;
-            float station = 0;
+            float roadStart = 0;
             FString value;
             if (!FParse::Value(args, TEXT("-NightRoad="), value) ||
                 !FDefaultValueHelper::ParseInt(*value,id) || id < 0 || id >= int32(game.city->roads.size())) return false;
             if (FParse::Value(args, TEXT("-NightStation="), value) &&
-                (!FDefaultValueHelper::ParseFloat(*value,station) ||
-                 !(station >= 0 && station <= game.city->roads[id].length()))) return false;
+                (!FDefaultValueHelper::ParseFloat(*value,roadStart) ||
+                 !(roadStart >= 0 && roadStart <= game.city->roads[id].length()))) return false;
             if (FParse::Value(args, TEXT("-NightForward="), value) &&
                 (!FDefaultValueHelper::ParseInt(*value,forward) || (forward != 0 && forward != 1))) return false;
-            spawn = laneSpawn(*game.city,id,station,forward != 0);
+            spawn = laneSpawn(*game.city,id,roadStart,forward != 0);
         } else if (name != TEXT("default") && name != TEXT("westquay") && name != TEXT("garage") &&
                  name != TEXT("atlas") && name != TEXT("pause") && name != TEXT("route")) return false;
 
@@ -202,7 +242,10 @@ public:
             !number(TEXT("-NightWarmup="), warmup) || warmup < 0 ||
             !number(TEXT("-NightLeadIn="), leadIn) || leadIn < 0) return false;
         if (FParse::Value(args, TEXT("-NightInput="), path, false) && !readInput(path, inputs)) return false;
+        keyHz = fps;
+        if (!number(TEXT("-NightKeyHz="),keyHz) || (keyHz != fps && keyHz != 120)) return false;
         if (FParse::Value(args, TEXT("-NightKeys="), list, false) && (!inputs.IsEmpty() || !readKeys(list))) return false;
+        if (!tour.line.empty() && (!inputs.IsEmpty() || !keys.IsEmpty())) return false;
         movie = FParse::Param(args, TEXT("NightMovie"));
         if (FParse::Value(args, TEXT("-NightFrames="), list, false)) {
             TArray<FString> frames;
@@ -216,9 +259,9 @@ public:
         }
         const int32 required = count;
         if (!inputs.IsEmpty()) count = inputs.Num();
-        if (!count) count = fps * 8;
+        if (!count) count = fps * (tour.line.empty() ? 8 : 7200);
         if (!number(TEXT("-NightLength="), count) || count <= 0 || count < required ||
-            (!inputs.IsEmpty() && count > inputs.Num())) return false;
+            (!inputs.IsEmpty() && count > inputs.Num()) || count > MAX_int32/(keyHz/fps)) return false;
         directory = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Captures") / name);
         if ((movie || !shots.IsEmpty()) && !IFileManager::Get().MakeDirectory(*directory, true)) return false;
 
@@ -230,7 +273,7 @@ public:
         return true;
     }
 
-    void frame(Game& game, float& delta, Controls& controls) override {
+    void frame(Game& game, float& delta, Controls& controls, uint64 inputStart) override {
         delta = 0;
         controls = {};
         if (game.requestQuit) return;
@@ -241,7 +284,7 @@ public:
         if (leadIn > 0) {
             --leadIn;
             delta = 1.f / fps;
-            controls = drive(game);
+            controls = tour.line.empty() ? drive(game) : followTour(game);
             return;
         }
         const double now = FPlatformTime::Seconds();
@@ -255,6 +298,7 @@ public:
             }
             pending.Reset();
         }
+        if (!tour.line.empty() && index < count) controls = followTour(game);
         sample(game,now);
         if (index == count || (index > 0 && index % fps == 0)) {
             const Vehicle& v = game.player;
@@ -266,9 +310,9 @@ public:
             return;
         }
         delta = 1.f / fps;
-        if (!keys.IsEmpty()) dispatchKeys(game);
+        if (!keys.IsEmpty()) dispatchKeys(game, inputStart);
         else if (!inputs.IsEmpty()) controls = inputs[index];
-        else {
+        else if (tour.line.empty()) {
             if (index == 0) {
                 if (name == TEXT("garage")) game.action(Action::Garage);
                 if (name == TEXT("atlas")) game.action(Action::Atlas);

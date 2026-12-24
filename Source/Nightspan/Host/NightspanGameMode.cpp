@@ -5,12 +5,15 @@
 #include "Components/SceneComponent.h"
 #include "Engine/Canvas.h"
 #include "Engine/Font.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
 #include "GenericPlatform/GenericApplication.h"
 #include "HAL/PlatformMemory.h"
+#include "HAL/PlatformTime.h"
 #include "InputCoreTypes.h"
+#include "InputKeyEventArgs.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
@@ -33,8 +36,14 @@ float stick(float amount, float dead) {
     return std::copysign(sat((std::abs(amount) - dead) / (1 - dead)), amount);
 }
 
-Controls readControls(APlayerController& pc, float dt, Screen screen) {
-    auto held = [&](const FKey& key) { return pc.IsInputKeyDown(key); };
+Controls readControls(APlayerController& pc, float dt, Screen screen,
+                      TConstArrayView<FInputKeyEventArgs> later = {}) {
+    auto held = [&](const FKey& key) {
+        // Before the first transition still due this frame, the key was in the opposite state.
+        for (const auto& event : later)
+            if (event.Key == key) return event.Event == IE_Released;
+        return pc.IsInputKeyDown(key);
+    };
     auto axis = [&](const FKey& key) { return pc.GetInputAnalogKeyState(key); };
     Controls input;
     const float steer = stick(axis(EKeys::Gamepad_LeftX), .08f);
@@ -103,6 +112,39 @@ struct FNightspanRuntime {
 #endif
     std::vector<night::Lamp> lights;
     bool neutral = false, pad = false, started = false;
+    uint64 inputStart = 0;
+    TArray<FInputKeyEventArgs, TInlineAllocator<12>> transitions;
+
+    void keyChanged(const FInputKeyEventArgs& event) {
+        if (!started || neutral || game.paused() || !event.EventTimestamp ||
+            (event.Event != IE_Pressed && event.Event != IE_Released)) return;
+        const FKey& k = event.Key;
+        if (k == EKeys::A || k == EKeys::Left || k == EKeys::D || k == EKeys::Right ||
+            k == EKeys::W || k == EKeys::Up || k == EKeys::S || k == EKeys::Down ||
+            k == EKeys::SpaceBar || k == EKeys::Gamepad_FaceButton_Bottom)
+            transitions.Add(event);
+    }
+
+    // Preserve steering and pedal taps shorter than a display frame. The normal
+    // simulation accumulator still integrates the entire drive at 120 Hz.
+    float advanceToLastKey(APlayerController& driver, float delta, uint64 previous,
+                           TConstArrayView<FInputKeyEventArgs> events) {
+        if (!previous || inputStart <= previous || events.IsEmpty()) return delta;
+        const float duration = FMath::Min(delta,.125f);
+        float applied = 0;
+        for (int32 i=0; i<events.Num(); ++i) {
+            const auto& key = events[i];
+            if (key.EventTimestamp <= previous) continue;
+            const uint64 cycles = key.EventTimestamp - previous;
+            const double elapsed = key.IsSimulatedInput() ? FPlatformTime::ToSeconds64(cycles)
+                : duration * (double(cycles) / double(inputStart-previous));
+            const float until = FMath::Min(duration, float(elapsed));
+            if (until <= applied) continue;
+            game.frame(until-applied, readControls(driver, duration, game.screen, events.RightChop(i)));
+            applied = until;
+        }
+        return duration-applied;
+    }
 
     bool isDrivingReplay() const {
 #if !UE_BUILD_SHIPPING
@@ -153,6 +195,8 @@ void ANightspanPawn::BeginPlay() {
     }
     UpdateLens(Driver, true);
     FCoreDelegates::ApplicationWillDeactivateDelegate.AddUObject(this, &ANightspanPawn::SuspendDrive);
+    if (auto* Viewport = GetWorld()->GetGameViewport())
+        Viewport->OnInputKey().AddSP(Runtime.ToSharedRef(), &FNightspanRuntime::keyChanged);
     if (FApp::CanEverRender()) {
         Runtime->lighting = night::host::createLighting(this, Camera, Runtime->game.quality);
         Runtime->scene = night::host::createScene(this, Runtime->game);
@@ -166,6 +210,7 @@ void ANightspanPawn::BeginPlay() {
 
 void ANightspanPawn::EndPlay(const EEndPlayReason::Type Reason) {
     FCoreDelegates::ApplicationWillDeactivateDelegate.RemoveAll(this);
+    if (auto* Viewport = GetWorld()->GetGameViewport()) Viewport->OnInputKey().RemoveAll(Runtime.Get());
     Runtime.Reset();
     Super::EndPlay(Reason);
 }
@@ -174,6 +219,8 @@ void ANightspanPawn::SuspendDrive() {
     if (!Runtime || Runtime->isDrivingReplay()) return;
     if (!Runtime->game.paused()) Runtime->game.action(night::Action::Pause);
     Runtime->neutral = true;
+    Runtime->transitions.Reset();
+    Runtime->inputStart = 0;
 }
 
 void ANightspanPawn::UpdateLens(APlayerController* Driver, bool Cut) {
@@ -205,13 +252,16 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     const auto OldCar = Game.player.model;
     const bool Ready = !State.scene || State.scene->ready();
     if (Ready) {
+        const uint64 PreviousInput = State.inputStart;
+        State.inputStart = FPlatformTime::Cycles64();
+        auto Events = MoveTemp(State.transitions);
         night::Controls Input;
         float Step = DeltaSeconds;
         bool PlayerInput = true;
 #if !UE_BUILD_SHIPPING
         if (State.playback) {
             PlayerInput = State.playback->usePlayerInput();
-            State.playback->frame(Game, Step, Input);
+            State.playback->frame(Game, Step, Input, State.inputStart);
         }
 #endif
         if (Driver && PlayerInput) {
@@ -228,6 +278,8 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
                 State.neutral = Input.throttle > 0 || Input.brake > 0 ||
                                 Input.steer != 0 || Input.handbrake || Input.reset;
                 Input = {};
+            } else if (!Game.paused() && OldScreen == Game.screen) {
+                Step = State.advanceToLastKey(*Driver, Step, PreviousInput, Events);
             }
         }
         Game.frame(Step, Input);
