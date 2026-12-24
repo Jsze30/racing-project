@@ -531,9 +531,10 @@ void drive(Canvas& c, const Game& game) {
     const bool firstDrive = instruments && inBay && !inbound &&
                             game.nav.destination < 0 && fromBay < 5 && game.noticeTime <= 0;
     if (!holding && !firstDrive && (game.noticeTime <= 0 || game.notice.empty())) return;
-    const std::string_view controls = game.gamepad
-        ? "RT  Drive    LT  Brake    Left stick  Steer    D-pad up  Garage    Menu  Help"
-        : "W  Drive    S  Brake    A / D  Steer    G  Garage    M  Atlas    Esc  Help";
+    const std::string_view controls = game.player.gear < 0
+        ? (game.gamepad ? "Stop, hold LT and tap X to drive forward" : "Stop, hold S and tap R to drive forward")
+        : (game.gamepad ? "RT  Drive    LT  Brake    Left stick  Steer    D-pad up  Garage    Menu  Help"
+                        : "W  Drive    S  Brake    A / D  Steer    G  Garage    M  Atlas    Esc  Help");
     const std::string_view message = holding ? "Reset vehicle" : firstDrive ? controls : std::string_view(game.notice);
     const float alpha = holding ? 1.f : firstDrive ? smooth(5,2,fromBay) :
         smooth(0,.25f,game.noticeTime);
@@ -597,7 +598,7 @@ void pauseMenu(Canvas& c, const Game& game) {
     constexpr std::string_view options[]{"Resume", "Garage", "City atlas", "Graphics", "Instruments", "Quit"};
     for (int i = 0; i < 6; ++i) {
         std::string_view value;
-        if (i == 3) value = game.quality == Quality::Core ? "Core" : "High";
+        if (i == 3) value = game.quality == Quality::Core ? "Core   30 FPS" : "High   60 FPS";
         if (i == 4) value = game.hud ? "On" : "Off";
         menuRow(c, p+V2{0,62.f+float(i)*48}, {274,46}, options[i], game.selection == i, value);
     }
@@ -605,7 +606,8 @@ void pauseMenu(Canvas& c, const Game& game) {
 
     constexpr std::string_view bindings[][3]{
         {"Drive / brake","W / S","RT / LT"}, {"Steer","A / D","Left stick"}, {"Handbrake","Space","A"},
-        {"Reverse","Stop, hold S + tap R","Stop, hold LT + tap X"}, {"Camera","C","Y"}, {"Rear view","Q","RB"},
+        {"Reverse","Stop, hold S + tap R","Stop, hold LT + tap X"}, {"Camera","C","Y"},
+        {"Look around","Mouse","Right stick"}, {"Rear view","Q","RB"},
         {"Photo mode","P, then Return to capture","D-pad down, then A"}, {"Garage","G","D-pad up"},
         {"City atlas","M","D-pad right"}, {"Routes","Tab","Set in city atlas"}, {"Instruments","H","Pause menu"},
         {"Reset","Backspace  1 s","D-pad left  1 s"}
@@ -615,7 +617,7 @@ void pauseMenu(Canvas& c, const Game& game) {
     for (const auto& [action,key,pad] : bindings) {
         c.text({p.x+348,y}, action, 16, Silver);
         c.text({p.x+622,y}, game.gamepad ? pad : key, 16, Paper, Align::Right);
-        y += 29;
+        y += 26;
     }
 }
 

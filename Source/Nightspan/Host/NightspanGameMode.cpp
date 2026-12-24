@@ -9,6 +9,7 @@
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerInput.h"
 #include "GenericPlatform/GenericApplication.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
@@ -43,10 +44,26 @@ float stick(float amount, float dead) {
     return std::copysign(sat((std::abs(amount) - dead) / (1 - dead)), amount);
 }
 
+float rawAxis(const APlayerController& pc, const FKey& key) {
+    // The engine's default stick dead zone and mouse scaling precede GetKeyValue.
+    // Do the filtering once here in display-independent units.
+    return pc.PlayerInput ? pc.PlayerInput->GetRawKeyValue(key) : 0.f;
+}
+
+bool keyboardShortcut(const APlayerController& pc) {
+    // Mac maps Command to Control for some input paths. Include a complete
+    // modifier tap within one frame, even if it has already been released.
+    for (const auto& key : {EKeys::LeftCommand, EKeys::RightCommand, EKeys::LeftControl, EKeys::RightControl})
+        if (pc.IsInputKeyDown(key) || pc.WasInputKeyJustPressed(key) || pc.WasInputKeyJustReleased(key)) return true;
+    return false;
+}
+
 Controls readControls(APlayerController& pc, float dt, const Game& game, TConstArrayView<FKey> menuKeys,
                       TConstArrayView<FInputKeyEventArgs> later = {}) {
     const Screen screen = game.screen;
+    const bool shortcut = keyboardShortcut(pc);
     auto held = [&](const FKey& key) {
+        if (shortcut && !key.IsGamepadKey()) return false;
         if (!game.paused() && menuKeys.Contains(key)) return false;
         // Before the first transition still due this frame, the key was in the opposite state.
         for (const auto& event : later)
@@ -54,7 +71,7 @@ Controls readControls(APlayerController& pc, float dt, const Game& game, TConstA
         return pc.IsInputKeyDown(key);
     };
     auto axis = [&](const FKey& key) {
-        return !game.paused() && menuKeys.Contains(key) ? 0.f : pc.GetInputAnalogKeyState(key);
+        return !game.paused() && menuKeys.Contains(key) ? 0.f : rawAxis(pc, key);
     };
     Controls input;
     const float steer = stick(axis(EKeys::Gamepad_LeftX), .08f);
@@ -74,8 +91,7 @@ Controls readControls(APlayerController& pc, float dt, const Game& game, TConstA
     input.reset = held(EKeys::BackSpace) || held(EKeys::Gamepad_DPad_Left);
     V2 look{axis(EKeys::Gamepad_RightX), axis(EKeys::Gamepad_RightY)};
     look = unit(look) * stick(len(look), .12f);
-    float dx = 0, dy = 0;
-    pc.GetInputMouseDelta(dx, dy);
+    const float dx = axis(EKeys::MouseX), dy = axis(EKeys::MouseY);
     const float degreesPerSecond = .12f / std::max(dt, .001f);
     input.lookX = clamp(look.x + dx * degreesPerSecond / 150.f, -5, 5);
     input.lookY = clamp(look.y + dy * degreesPerSecond / 90.f, -5, 5);
@@ -83,7 +99,8 @@ Controls readControls(APlayerController& pc, float dt, const Game& game, TConstA
 }
 
 void buttons(APlayerController& pc, Game& game) {
-    auto pressed = [&](const FKey& key) { return pc.WasInputKeyJustPressed(key); };
+    const bool shortcut = keyboardShortcut(pc);
+    auto pressed = [&](const FKey& key) { return (!shortcut || key.IsGamepadKey()) && pc.WasInputKeyJustPressed(key); };
     if (pressed(EKeys::Escape) || pressed(EKeys::Gamepad_Special_Right) ||
         pressed(EKeys::Gamepad_FaceButton_Right)) {
         game.action(Action::Back);
@@ -101,10 +118,8 @@ void buttons(APlayerController& pc, Game& game) {
     if (game.paused()) {
         if (pressed(EKeys::Up) || pressed(EKeys::Gamepad_DPad_Up)) game.action(Action::Prev);
         if (pressed(EKeys::Down) || pressed(EKeys::Gamepad_DPad_Down)) game.action(Action::Next);
-        if (pressed(EKeys::Left) || pressed(EKeys::Gamepad_DPad_Left))
-            game.action(game.screen == Screen::Garage ? Action::PrevFinish : Action::Prev);
-        if (pressed(EKeys::Right) || pressed(EKeys::Gamepad_DPad_Right))
-            game.action(game.screen == Screen::Garage ? Action::NextFinish : Action::Next);
+        if (pressed(EKeys::Left) || pressed(EKeys::Gamepad_DPad_Left)) game.action(Action::Left);
+        if (pressed(EKeys::Right) || pressed(EKeys::Gamepad_DPad_Right)) game.action(Action::Right);
         if (pressed(EKeys::Enter) || pressed(EKeys::Gamepad_FaceButton_Bottom)) game.action(Action::Confirm);
     } else {
         if (pressed(EKeys::Gamepad_DPad_Up)) game.action(Action::Garage);
@@ -146,9 +161,16 @@ struct FNightspanRuntime {
 
     void updateMenuKeys(APlayerController& pc, night::Screen before) {
         menuKeys.RemoveAll([&](const FKey& key) {
-            return key.IsAxis1D() ? pc.GetInputAnalogKeyState(key) <= .02f :
+            return key.IsAxis1D() ? rawAxis(pc, key) <= .02f :
                 !pc.IsInputKeyDown(key) || pc.WasInputKeyJustReleased(key);
         });
+        if (keyboardShortcut(pc)) {
+            // A shortcut's letter can outlast Command. Keep it consumed
+            // through release, just like the buttons used to leave a menu.
+            for (const auto& key : {EKeys::W, EKeys::A, EKeys::S, EKeys::D, EKeys::Q, EKeys::Up, EKeys::Down,
+                                    EKeys::Left, EKeys::Right, EKeys::BackSpace, EKeys::SpaceBar})
+                if (pc.IsInputKeyDown(key)) menuKeys.AddUnique(key);
+        }
         if (before == night::Screen::Drive) return;
         // A confirm press must not pull the handbrake. Suppress only the
         // controls used by the menu, so held driving inputs keep working.
@@ -159,7 +181,7 @@ struct FNightspanRuntime {
             for (const FKey& key : {EKeys::W, EKeys::A, EKeys::S, EKeys::D, EKeys::Gamepad_RightShoulder})
                 if (pc.IsInputKeyDown(key)) menuKeys.AddUnique(key);
             for (const FKey& key : {EKeys::Gamepad_LeftTriggerAxis, EKeys::Gamepad_RightTriggerAxis})
-                if (pc.GetInputAnalogKeyState(key) > .02f) menuKeys.AddUnique(key);
+                if (rawAxis(pc, key) > .02f) menuKeys.AddUnique(key);
         }
     }
 
@@ -218,7 +240,7 @@ struct FNightspanRuntime {
             pendingPhoto.Reset();
         }
         if (game.screen == night::Screen::Photo && driver && !lastPhoto.IsEmpty() &&
-            (driver->WasInputKeyJustPressed(EKeys::F) ||
+            ((!keyboardShortcut(*driver) && driver->WasInputKeyJustPressed(EKeys::F)) ||
              driver->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Top))) {
             FPlatformProcess::ExploreFolder(*FPaths::ConvertRelativePathToFull(lastPhoto));
         }

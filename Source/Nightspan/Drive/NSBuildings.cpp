@@ -902,10 +902,12 @@ void laboratories(Geo g,const Lot& lot,int detail) {
     }
 }
 
+constexpr float RampRun=23.f;
+
 // Each deck leaves the same opening at the back for a stacked series of ramps.
 void rampDeck(Geo g,V2 size,float z,float pitch,bool last) {
     float x=size.x*.5f,y=size.y*.5f;
-    float a=-x+2.5f,b=a+5.6f,run=std::min(23.f,size.y-8);
+    float a=-x+2.5f,b=a+5.6f,run=std::min(RampRun,size.y-8);
     auto panel=[&](float left,float right,float start,float end) {
         V3 p{left,start,z},q{right,start,z},r{right,end,z},s{left,end,z};
         g.quad(p,q,r,s,RoofFelt);
@@ -990,6 +992,18 @@ void parking(Geo g,const Lot& lot,int detail) {
                 float run=(j==0 ? 1 : -1)*(bay*.5f-.37f);
                 wall.beam({-.45f,center-run,floor},{-.45f,center+run,z-.48f},.26f,.31f,Flashing);
             }
+
+            // Overnight parking at West Quay. Keep the front row one bay
+            // from the corner. Allow 6 m each for stalls and aisle past the ramp.
+            const bool front=side==0 && i==0 && bays>=5;
+            const bool end=side==(stair>0 ? 3 : 1) && size.y*.5f>RampRun*.5f+12;
+            if (!front && !end) return;
+            const int slot=end ? (bays-1+i)%bays : (stair>0 ? 1 : bays-2);
+            float center=bay*(slot+.5f)-width*.5f;
+            const bool van=i==0 && (end || (lot.seed&1));
+            Geo space=wall.local({-3.2f,center,floor},van || i%2 ? 0 : Pi);
+            const RGB paint=van ? 0xe7e1d6 : i%2 ? 0x9bbfd4 : 0xd67346;
+            trafficShell(space,van ? 1 : 3,paint,2); // Fixed wheels, lights off.
         });
     }
     // One set of posts per corner, with returns spaced to the lighting bays.

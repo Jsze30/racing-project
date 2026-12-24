@@ -172,8 +172,8 @@ void confirmArrival(Game& game, int destination) {
 }
 
 int trafficTarget(const City& city, const Vehicle& player) {
-    if (zoneAt(player.p.xy()) == Zone::Highbank) return 12;
     if (player.road >= 0 && city.roads[player.road].kind == Street::Express) return 18;
+    if (zoneAt(player.p.xy()) == Zone::Highbank) return 12;
     return 24;
 }
 
@@ -263,10 +263,16 @@ void Game::action(Action command) {
         }
         return;
     }
-    if (screen == Screen::Garage && (command == Action::PrevFinish || command == Action::NextFinish)) {
-        const int step = command == Action::NextFinish ? 1 : -1;
-        previewFinish = (previewFinish + step + FinishCount) % FinishCount;
-        return;
+    if (command == Action::Left || command == Action::Right) {
+        if (screen == Screen::Garage) {
+            const int step = command == Action::Right ? 1 : -1;
+            previewFinish = (previewFinish + step + FinishCount) % FinishCount;
+            return;
+        }
+        if (screen == Screen::Pause) {
+            if (selection != 3 && selection != 4) return;
+            command = Action::Confirm;
+        } else command = command == Action::Right ? Action::Next : Action::Prev;
     }
     if (command == Action::Back || command == Action::Pause) {
         if (pauseSelection >= 0) show(*this, Screen::Pause, pauseSelection);
@@ -346,6 +352,8 @@ void Game::action(Action command) {
     } else {
         nav.choose(selection, *city, player);
         confirmArrival(*this, selection);
+        if (!hud && nav.destination >= 0)
+            notify(gamepad ? "Route set    Pause to show instruments" : "Route set    H to show directions");
         show(*this, Screen::Drive);
     }
 }

@@ -116,7 +116,7 @@ struct DriveMix final : ISubmixBufferListener {
 class DrivePlayback final : public Playback {
     FString name, directory, pending;
     TSet<int32> shots;
-    TMultiMap<int32, TPair<FKey, bool>> keys;
+    TMultiMap<int32, TPair<FKey, float>> keys;
     TArray<Controls> inputs;
     TArray<float> frameTimes;
     Route tour;
@@ -186,13 +186,24 @@ class DrivePlayback final : public Playback {
         for (const FString& stroke : strokes) {
             const int32 n = stroke.ParseIntoArray(fields, TEXT("."), false);
             int32 start = 0, duration = 1;
-            if ((n != 2 && n != 3) || !FDefaultValueHelper::ParseInt(fields[0], start) || start < 0 ||
-                (n == 3 && !FDefaultValueHelper::ParseInt(fields[2], duration)) ||
+            if (n < 2 || n > 4 || !FDefaultValueHelper::ParseInt(fields[0], start) || start < 0 ||
+                (n >= 3 && !FDefaultValueHelper::ParseInt(fields[2], duration)) ||
                 duration <= 0 || start >= MAX_int32 - duration) return false;
             const FKey key{FName(*fields[1])};
-            if (!key.IsValid() || key.IsAxis1D() || key.IsAxis2D() || key.IsAxis3D()) return false;
-            keys.Add(start, MakeTuple(key, true));
-            keys.Add(start+duration, MakeTuple(key, false));
+            if (!key.IsValid() || key.IsAxis2D() || key.IsAxis3D()) return false;
+            if (key.IsAxis1D()) {
+                // Feed the viewport once per frame, before Unreal's axis filtering.
+                const bool mouse = key == EKeys::MouseX || key == EKeys::MouseY;
+                int32 value = 0;
+                if (n != 4 || keyHz != fps || duration > 60*fps || (!mouse && !key.IsGamepadKey()) ||
+                    !FDefaultValueHelper::ParseInt(fields[3], value) || value < -100 || value > 100) return false;
+                for (int32 t = start; t < start + duration; ++t)
+                    keys.Add(t, MakeTuple(key, mouse ? float(value) : value*.01f));
+            } else {
+                if (n == 4) return false;
+                keys.Add(start, MakeTuple(key, 1.f));
+            }
+            keys.Add(start+duration, MakeTuple(key, 0.f));
             count = std::max(count, (start+duration)/(keyHz/fps)+1);
         }
         return !keys.IsEmpty();
@@ -208,18 +219,25 @@ class DrivePlayback final : public Playback {
         const int32 stride = keyHz / fps;
         for (int32 sub = 0; sub < stride; ++sub) {
             for (auto it = keys.CreateConstKeyIterator(index * stride + sub); it; ++it) {
-                const auto& [key, down] = it.Value();
-                auto event = FInputKeyEventArgs::CreateSimulated(key, down ? IE_Pressed : IE_Released,
-                    down ? 1.f : 0.f, -1, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(), false, viewport->Viewport);
+                const auto& [key, value] = it.Value();
+                const auto type = key.IsAxis1D() ? IE_Axis : value != 0 ? IE_Pressed : IE_Released;
+                auto event = FInputKeyEventArgs::CreateSimulated(key, type,
+                    value, -1, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(), false, viewport->Viewport);
                 event.EventTimestamp = inputStart + uint64(double(sub) / keyHz / FPlatformTime::GetSecondsPerCycle64() + .5);
-                viewport->InputKey(event);
+                if (type == IE_Axis) {
+                    event.DeltaTime = 1.f / fps;
+                    viewport->InputAxis(event);
+                } else {
+                    viewport->InputKey(event);
+                }
             }
         }
         if (keys.Contains((index - 2)*stride) || shots.Contains(index)) {
             const Vehicle& v = game.player;
-            UE_LOG(LogTemp, Display, TEXT("NightDrive input frame=%d screen=%d view=%d car=%d selection=%d nav=%d quality=%d gear=%d speed=%.2f"),
+            UE_LOG(LogTemp, Display, TEXT("NightDrive input frame=%d screen=%d view=%d car=%d selection=%d nav=%d quality=%d gear=%d speed=%.2f steer=%.4f yaw=%.2f hud=%d"),
                    index, int32(game.screen), int32(game.view), int32(v.model)+1, game.selection,
-                   game.nav.destination, int32(game.quality), v.gear, v.kmh());
+                   game.nav.destination, int32(game.quality), v.gear, v.kmh(), game.filtered.steer,
+                   degrees(game.camera().yaw), int32(game.hud));
         }
     }
 

@@ -9,7 +9,7 @@ enum class Quality : std::uint8_t { Core, High };
 enum class Action : std::uint8_t {
     Garage, Routes, Pause, Photo, Reverse, Camera, Hud, QualitySwitch,
     Prev, Next, Confirm, Back, Pick1, Pick2, Pick3, Pick4, Pick5, Pick6, Atlas,
-    PrevFinish, NextFinish
+    Left, Right
 };
 struct Lens {
     V3 p{};
