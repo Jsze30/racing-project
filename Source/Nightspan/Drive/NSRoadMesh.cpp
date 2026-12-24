@@ -662,17 +662,32 @@ void intersection(Geo g,const City& city,const Cell& cell,int node,int detail) {
     auto point=[&](V3 p) {return g.vertex(p,Up,asphaltUV(cell,p),pavement);};
     auto center=point(j.p);
     const float outer=arms.size()>=3 ? distance-2 : 0;
-    // Preserve the continuous landing at a graded ramp, where the closest
-    // road can switch between two different elevations inside the junction.
-    bool crowned=false;
+    bool crowned=false,landing=false;
     for (int id:arms) {
-        auto a=row(city.roads[id]);
-        if (std::abs(a.center.z-j.p.z)>.002f) {
-            crowned=false;
-            break;
-        }
+        const Road& arm=city.roads[id];
+        auto a=row(arm);
+        landing|=arm.kind==Street::Ramp;
         crowned|=std::abs(a.rightEdge.z-a.center.z)>.002f;
     }
+    const bool refine=crowned || landing;
+    // At the shoulder the contact owner jumps from a rising ramp to a flat
+    // avenue. Ease the grade across the shoulder and widen it to meet the
+    // full ramp at the cut. Leave room for a tire straddling the edge.
+    auto elevation=[&](V3 p) {
+        if (!landing) return city.sample(p).groundZ;
+        for (int id:arms) {
+            const Road& ramp=city.roads[id];
+            if (ramp.kind!=Street::Ramp) continue;
+            float run=dot((p-j.p).xy(),ramp.outwardAxis(node));
+            if (run<=0) continue;
+            V3 centerline=ramp.at(ramp.a==node ? run : ramp.length()-run);
+            float across=len((p-centerline).xy());
+            float edge=ramp.halfWidth+.3f+crossingWidth*smooth(outer-crossingWidth,distance,run);
+            if (across>=edge+crossingWidth) continue;
+            return lerp(j.p.z,centerline.z,smooth(edge+crossingWidth,edge-crossingWidth,across));
+        }
+        return city.sample(p).groundZ;
+    };
     auto triangle=[&](V3 o,V3 p,V3 q) {
         if (cross((p-o).xy(),(q-o).xy())<.000001f) return;
         auto i=len2(o-j.p)==0 ? center : point(o);
@@ -684,13 +699,14 @@ void intersection(Geo g,const City& city,const Cell& cell,int node,int detail) {
             crossing(g,j.p,o,p,q,r.outwardAxis(node),r.halfWidth,outer);
         }
     };
-    // Wide junctions still have crown at the cut. End the fan just inside
-    // the mouth so that its edge height doesn't extend across the crossing.
+    // On ramp landings bring the inner row through the crossing so that the
+    // grade at the cut doesn't extend all the way to the junction center.
+    const float innerScale=landing ? .75f : 1-crownInset/distance;
     auto wedge=[&](V3 p,V3 q) {
-        if (!crowned) return triangle(j.p,p,q);
+        if (!refine) return triangle(j.p,p,q);
         auto inner=[&](V3 v) {
-            V3 t=lerp(j.p,v,1-crownInset/distance);
-            t.z=city.sample(t).groundZ;
+            V3 t=lerp(j.p,v,innerScale);
+            t.z=elevation(t);
             return t;
         };
         V3 u=inner(p),v=inner(q);
@@ -708,8 +724,8 @@ void intersection(Geo g,const City& city,const Cell& cell,int node,int detail) {
         returnCurve(j.p,a.rightEdge,b.left,r.outwardAxis(node),next.outwardAxis(node),walk(r),walk(next),outer,crowned,detail,
             [&](V3 p,V3 q,V3 outP,V3 outQ,V3 backP,V3 backQ,float hP,float hQ) {
                 auto fit=[&](V3& point,V3& rear) {
-                    if (!crowned || len2(point-a.rightEdge)==0 || len2(point-b.left)==0) return;
-                    float z=city.sample(point).groundZ;
+                    if (!refine || len2(point-a.rightEdge)==0 || len2(point-b.left)==0) return;
+                    float z=elevation(point);
                     rear.z+=z-point.z;
                     point.z=z;
                 };

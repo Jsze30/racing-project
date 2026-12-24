@@ -556,9 +556,278 @@ void marshallingYard(Geo g,int detail) {
     }
 }
 
+// Tidemark follows the filled-in piers. Leave a clear walk between each
+// court and the raised sidewalk, and keep the working seawall unobstructed.
+bool clearCourt(const City& city,const Frame& court,float half) {
+    for (float x:{-half,0.f,half}) {
+        for (float y:{-5.f,0.f,5.f}) {
+            V2 p=court.point({x,y,0}).xy();
+            if (waterAt(p) || terrainAt(p)!=6) return false;
+        }
+    }
+    int cx=cellCoord(court.origin.x),cy=cellCoord(court.origin.y);
+    for (int y=cy-1;y<=cy+1;++y) for (int x=cx-1;x<=cx+1;++x) {
+        auto it=city.cells.find(cellKey(x,y));
+        if (it==city.cells.end()) continue;
+        for (int id:it->second.lots) {
+            const Lot& lot=city.lots[id];
+            V3 d=lot.base-court.origin;
+            V2 front=dir(lot.yaw);
+            float c=std::abs(dot(front,court.x.xy())),s=std::abs(dot(front,court.y.xy()));
+            if (std::abs(dot(d,court.x))<half+4+.5f*(c*lot.size.x+s*lot.size.y) &&
+                std::abs(dot(d,court.y))<9+.5f*(s*lot.size.x+c*lot.size.y)) return false;
+        }
+        for (Span span:it->second.spans) {
+            const Road& road=city.roads[span.road];
+            if (road.deck==Deck::Tunnel) continue;
+            V3 a=road.path[span.segment],b=road.path[span.segment+1];
+            V3 d=(a+b)*.5f-court.origin,r=(b-a)*.5f;
+            float margin=road.edgeRadius()+3.f;
+            if (std::abs(dot(d,court.x))<half+margin+std::abs(dot(r,court.x)) &&
+                std::abs(dot(d,court.y))<5+margin+std::abs(dot(r,court.y))) return false;
+        }
+    }
+    return true;
+}
+
+constexpr Mat surveyBlue=lit(0x51d4f1,1.18f);
+constexpr Mat brass{0xc38449,.34f,.52f,.18f,Surface::Metal};
+constexpr Mat cedar{0xc38253,.47f,0,.13f};
+constexpr Mat opal=lit(0xffcc87,3.6f);
+
+void pierStones(Geo g,float half,int detail,Rng rng) {
+    constexpr Mat slate{0x657075,.37f,0,.1f,Surface::Concrete};
+    constexpr Mat stoneAverage{0x939795,.34f,0,.14f,Surface::Concrete};
+    float start=rng.range(-half+1,half-13);
+    g.box({0,0,-.036f},{2*half,10,.072f},detail ? stoneAverage : slate);
+    if (!detail) {
+        for (int row=0;row<6;++row) {
+            float y=-4.5f+row*1.5f;
+            float x=-half+.5f;
+            while (x<half-.5f) {
+                float end=std::min(half-.5f,x+(row%2 && x==-half+.5f ? 1.25f : 2.5f));
+                float value=rng.range(.88f,1.07f);
+                Mat stone{tint(row==1 || row==4 ? 0x8b8179 : 0x9da5a3,value),
+                          rng.range(.23f,.44f),0,.14f,Surface::Concrete};
+                g.quad({x+.014f,y,.009f},{end-.014f,y,.009f},{end-.014f,y+1.47f,.009f},
+                       {x+.014f,y+1.47f,.009f},stone,{(end-x)*.4f,.6f},{rng.value(),rng.value()});
+                x=end;
+            }
+        }
+    }
+    // Eleven divisions, one per minute between the surge and the last sailing.
+    sheet(g,{start+6,-4.74f,.008f},across*12.4f,along*.23f,enamel);
+    sheet(g,{start+6,-4.74f,.014f},across*12,along*.082f,surveyBlue);
+    if (detail) return;
+    for (int i=0;i<=11;++i) {
+        float x=start+12.f*i/11;
+        sheet(g,{x,-4.74f,.019f},across*.091f,along*(i%11 ? .32f : .49f),brass);
+    }
+}
+
+// A forked, wind-trained crown with sprays breaking the lower silhouette.
+void bough(Geo g,V3 center,float size,RGB leaf,Rng rng,int detail) {
+    float phase=rng.range(0,Tau);
+    int count=detail ? 4 : 9;
+    V3 rim[9];
+    auto tip=g.vertex(center+V3{.21f,0,.83f}*size,Up,{},{tint(leaf,1.25f),.52f,0,.17f});
+    auto base=g.vertex(center-Up*(size*.62f),-Up,{},{tint(leaf,.51f),.81f,0,.07f});
+    for (int i=0;i<count;++i) {
+        V2 ray=dir(phase+Tau*i/count);
+        V3 p=center+V3{ray*rng.range(.82f,1.24f),rng.range(-.21f,.29f)}*size;
+        rim[i]=p;
+        Mat foliage{tint(leaf,rng.range(.74f,1.15f)),.5f,0,.13f};
+        g.vertex(p,{ray,.12f},{},foliage);
+    }
+    for (int i=0;i<count;++i) {
+        int j=(i+1)%count;
+        auto a=base+1+i,b=base+1+j;
+        g.face(tip,a,b);
+        g.face(base,b,a);
+        if (detail) continue;
+        V3 ray{dir(phase+Tau*(i+.5f)/count),0};
+        V3 p=lerp(rim[i],rim[j],rng.range(.22f,.78f));
+        V3 spur=ray*rng.range(.14f,.42f);
+        spur.z=-rng.range(.11f,.46f);
+        auto end=g.vertex(p+spur*size,ray,{},{tint(leaf,rng.range(.84f,1.35f)),.41f,0,.18f});
+        g.face(a,end,b);
+    }
+}
+
+void plantedPier(Geo g,bool flowering,Rng rng,int detail) {
+    constexpr Mat bark{0x705039,.72f,0,.12f};
+    RGB leaf=flowering ? mixColor(0xb3565e,0xe29384,rng.value()) :
+                         mixColor(0x32786c,0x91ad65,rng.value());
+    V3 fork{rng.range(-.3f,.3f),0,rng.range(1.65f,2.3f)};
+    float height=rng.range(3.75f,4.96f),phase=rng.range(0,Tau);
+    if (detail==2) {
+        V3 center{.18f,-.33f,height-.36f};
+        g.cone({0,0,-.05f},center,.2f,.095f,bark,3,false);
+        g.ellipsoid(center,{2.67f,2.45f,1.62f},{leaf,.57f,0,.12f},6,2);
+        return;
+    }
+    g.box({0,0,.29f},{5.4f,2.47f,.58f},cast);
+    for (float side:{-1.f,1.f})
+        sheet(g,{side*2.71f,0,.43f},along*1.95f,Up*.08f,opal);
+    g.cone({0,0,.51f},fork,.2f,.115f,bark,detail ? 3 : 7,false);
+    for (int i=0;i<6;++i) {
+        V2 ray=dir(phase+2.4f*i);
+        float spread=i==5 ? .22f : rng.range(1.11f,1.57f);
+        V3 end{ray*spread+V2{.18f,-.33f},height-.96f+i*.23f};
+        float size=rng.range(.98f,1.33f);
+        Rng cluster{rng.next()};
+        if (detail && (i==3 || i==4)) continue;
+        if (detail) {
+            g.cone(fork-Up*.08f,end,.109f,.028f,bark,3,false);
+        } else {
+            V3 bend=lerp(fork,end,.61f)+V3{ray*.27f,-.31f};
+            g.cone(fork-Up*.08f,bend,.114f,.068f,bark,4,false);
+            g.cone(bend-unit(end-bend)*.048f,end,.069f,.028f,bark,4,false);
+        }
+        bough(g,end,size*(detail ? 1.28f : 1.f),tint(leaf,.82f+i*.056f),cluster,detail);
+    }
+    if (detail) return;
+    g.box({0,0,.604f},{5.56f,2.6f,.099f},iron);
+    sheet(g,{0,0,.658f},across*5.26f,along*2.31f,{0x312823,.86f});
+    sheet(g,{0,-1.241f,.43f},across*4.81f,Up*.061f,lit(0xffba71,1.45f));
+    for (int i=0;i<42;++i) {
+        V3 root{rng.range(-2.4f,2.4f),rng.range(-.94f,.94f),.65f};
+        V3 fan{dir(rng.range(0,Tau))*.16f,0};
+        V3 peak=root+V3{right(fan.xy()),rng.range(.2f,.52f)};
+        g.tri(root-fan,root+fan,peak,{tint(0x759956,rng.range(.7f,1.3f)),.54f,0,.14f});
+    }
+}
+
+// The old ferry sheds caught rain in a central valley. These smaller roofs
+// carry it down the same hollow stanchions that support the reading lights.
+void readingBench(Tile& out,Geo g,int detail) {
+    constexpr Mat bronze{0x735742,.36f,.45f,.16f,Surface::Metal};
+    for (float side:{-1.f,1.f}) {
+        V3 run{0,2.18f*side,.49f},ridge{0,0,2.94f};
+        V3 eave=ridge+run;
+        sheet(g,ridge+run*.5f,across*(9*side),run,cedar);
+        sheet(g,eave+Up*.094f,across*(-9*side),Up*.188f,bronze);
+        sheet(g,eave+V3{0,.008f*side,.072f},across*(-8.84f*side),Up*.068f,opal);
+        if (detail==2) {
+            V3 post{side*3.38f,0,1.47f};
+            sheet(g,post,along*.27f,Up*3.06f,iron);
+            sheet(g,post,across*.25f,Up*3.06f,iron);
+            continue;
+        }
+        g.box({side*3.38f,0,1.49f},{.25f,.27f,2.98f},iron);
+        sheet(g,ridge+run*.5f+Up*.188f,across*(9*side),run,iron);
+        for (float x:{-4.5f,4.5f}) {
+            V3 mid=ridge+run*.5f+across*x;
+            sheet(g,mid+Up*.094f,run,Up*.188f,bronze);
+            sheet(g,mid+V3{.002f*x,0,.069f},run*.93f,Up*.064f,opal);
+        }
+        if (detail) continue;
+        float x=side*3.38f;
+        g.box({x,0,.19f},{.56f,.58f,.38f},cast);
+        g.box({x,0,.4f},{.45f,.48f,.09f},brass);
+        sheet(g,{x,-.142f,1.61f},across*.076f,Up*2.18f,opal);
+        for (float y:{-1.7f,1.7f})
+            g.beam({x,0,2.15f},{x,y,3.32f},.145f,.14f,iron);
+        for (int i=1;i<=6;++i)
+            sheet(g,ridge+run*(i/7.f)-Up*.005f,across*8.99f,unit(run)*.044f,bronze);
+    }
+    if (detail==2) return;
+    g.box({0,0,.19f},{5.35f,.74f,.38f},enamel);
+    g.box({0,0,.443f},{5.9f,1.07f,.126f},cedar);
+    sheet(g,{0,-.378f,.301f},across*5.12f,Up*.079f,opal);
+    if (detail) return;
+    g.box({0,0,2.91f},{8.94f,.33f,.18f},iron);
+    g.box({0,0,2.796f},{6.22f,.23f,.05f},opal);
+    for (float x:{-2.47f,0.f,2.47f})
+        g.box({x,0,.697f},{.09f,.096f,.41f},brass);
+    for (int i=0;i<3;++i)
+        g.box({0,0,.64f+.128f*i},{5.57f,.125f,.094f},cedar);
+    for (int i=-3;i<=3;++i)
+        sheet(g,{0,i*.134f,.51f},across*5.89f,along*.014f,bronze);
+    out.lights.push_back({g.frame.point({0,0,2.74f}),0xffb66a,7.8f,2400,-Up,69});
+}
+
+void floodGauge(Geo g,bool helix,int detail) {
+    // The blue inlay records Lantern's 2068 high water above the pavement.
+    g.box({0,0,1.12f},{.48f,1.34f,2.36f},iron);
+    for (float side:{-1.f,1.f}) {
+        Geo face=g.local({},side>0 ? Pi : 0.f);
+        sheet(face,{-.256f,0,1.84f},along*1.34f,Up*.102f,surveyBlue);
+        sheet(face,{0,-.678f,1.84f},across*.48f,Up*.102f,surveyBlue);
+        if (detail) continue;
+        sheet(face,{-.249f,0,1.15f},along*1.22f,Up*2.18f,enamel);
+        face.text({-.263f,0,2.05f},along,Up,"2068",.31f,opal);
+        face.text({-.263f,.12f,1.56f},along,Up,helix ? "00:29" : "1.84 M",.212f,lit(0xbbe6ea,1.6f));
+        face.text({-.263f,.12f,1.22f},along,Up,helix ? "HELIX" : "LANTERN",.177f,lit(0xdcb486,1.1f));
+        if (helix) {
+            // The laboratory's two records diverge after the gate shuts.
+            sheet(face,{-.262f,-.134f,.67f},along*.34f,Up*.036f,brass);
+            for (float slope:{-1.f,1.f})
+                sheet(face,{-.262f,.296f,.67f+.166f*slope},{0,.47f,.28f*slope},
+                      Up*.036f,slope>0 ? surveyBlue : brass);
+        }
+        for (int i=0;i<15;++i)
+            sheet(face,{-.259f,-.47f,.24f+i*.1f},along*(i%5 ? .115f : .243f),Up*.035f,brass);
+    }
+    if (!detail) {
+        g.box({0,0,.106f},{.91f,1.68f,.212f},cast);
+        g.box({0,0,2.34f},{.58f,1.41f,.084f},brass);
+    }
+}
+
+void tidemark(Tile& out,const City& city,const Cell& cell,int detail) {
+    for (Span span:cell.spans) {
+        const Road& road=city.roads[span.road];
+        if (road.name!="Tidemark Drive" || road.deck!=Deck::Ground) continue;
+        // One owner per court, even on bends or across a streaming boundary.
+        int count=int((road.length()-32)/45);
+        if (count<1) continue;
+        float step=(road.length()-32)/count;
+        float a=road.arc[span.segment],b=road.arc[span.segment+1];
+        int i=int(((a+b)*.5f-16)/step);
+        float station=16+(i+.5f)*step;
+        if (i<0 || i>=count || station<a || station>=b) continue;
+        Rng rng{mixBits(unsigned(i)^unsigned(std::lround(road.length()*10)))};
+        station+=rng.range(-1.8f,1.8f);
+        V3 p=road.at(station);
+        V2 axis=unit(road.tangent(station).xy());
+        bool covered=i%5==0 || i%5==3;
+        bool gauge=i%5==2;
+        float half=rng.index(2) ? 13.f : 15.5f;
+        float offset=road.edgeRadius()+rng.range(10.8f,gauge ? 16.f : 13.f);
+        Frame court=pose(p+V3{right(axis)*offset,yard+.04f},heading(axis));
+        if (!clearCourt(city,court,half)) continue;
+        Geo g{out.mesh,court};
+        float side=rng.index(2) ? 1.f : -1.f;
+        float x=side*(half-4.6f);
+        bool helix=zoneAt(p.xy())==Zone::Helix;
+        bool flowering=rng.index(helix ? 5 : 2)==0;
+        if (detail<2) pierStones(g,half,detail,Rng{mixBits(rng.seed)});
+        Geo tree=g.local({x,rng.range(-2.f,2.f),0});
+        plantedPier(tree,flowering,Rng{rng.next()},detail);
+        if (covered) {
+            bool crosswise=rng.index(3)==0;
+            float y=crosswise ? 0.f : rng.range(-1.6f,1.6f);
+            readingBench(out,g.local({-side*4.75f,y,0},crosswise ? Pi*.5f : 0.f),detail);
+        } else {
+            if (gauge) floodGauge(g.local({-side*5.4f,-2.5f,0}),helix,detail);
+            else {
+                Geo companion=g.local({-x*.62f,rng.range(-2.f,2.f),0});
+                plantedPier(companion,false,Rng{rng.next()},detail);
+            }
+            if (!detail) {
+                sheet(tree,{0,-1.03f,.67f},across*.49f,along*.16f,opal);
+                out.lights.push_back({tree.frame.point({0,-1.03f,.72f}),0xffc18a,5,810,
+                                      tree.frame.vector(unit(V3{0,.32f,1})),52});
+            }
+        }
+    }
+}
+
 } // namespace
 
 void quayGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
+    tidemark(out,city,cell,detail);
     if (city.garage.road<0 || cell.y!=cellCoord(city.garage.p.y)) return;
     Geo g{out.mesh,pose(city.garage.p,city.garage.yaw)};
     if (cell.x==cellCoord(city.garage.p.x)) {

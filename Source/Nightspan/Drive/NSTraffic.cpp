@@ -61,9 +61,11 @@ Light signalAt(const City& city,int node,int road,double seconds) {
     return Light::Red;
 }
 
-// Cut both roads back from the common node. A vehicle owns its movement from
-// front bumper entry at the upstream bar until its rear clears the exit.
+// The connector starts at the upstream edge of the painted bar. Merges
+// without a pavement cut still need room to reserve the shared lane.
 static float setback(const City& city,int node,const Road& r) {
+    float cut=junctionSetback(city,r,node);
+    if (cut>0) return cut+.4f;
     float width=0;
     for (int i:city.nodes[node].roads) {
         const Road& arm=city.roads[i];
@@ -283,13 +285,14 @@ static bool playerCrossing(const TrafficCar& c,const Vehicle& player) {
 
 static bool hasPriority(const City& city,const TrafficCar& c,const TrafficCar& other,int node,
                         float gap,double time) {
-    float theirs=toEntry(city,other);
+    float theirs=toEntry(city,other)-halfLength(other);
     if (theirs>std::max(3.f,other.speed*3) || !permitted(city,other,node,theirs,time)) return true;
-    if (other.hold!=c.hold) return c.hold>other.hold;
-    // Do not revoke an approach inside braking distance for a later arrival.
+    // A longer-waiting driver can regain a clear exit after another car
+    // has already passed its braking point.
     bool committed=gap<c.speed*c.speed/6;
     bool rivalCommitted=theirs<other.speed*other.speed/6;
     if (committed!=rivalCommitted) return committed;
+    if (other.hold!=c.hold) return c.hold>other.hold;
     float eta=gap/std::max(1.f,c.speed), rivalEta=theirs/std::max(1.f,other.speed);
     if (committed && eta!=rivalEta) return eta<rivalEta;
     int rank=priority(city.roads[c.road]), rival=priority(city.roads[other.road]);
@@ -418,10 +421,11 @@ static void drive(const City& city,TrafficCar& c,const std::vector<TrafficCar>& 
             follow(entry+c.arcLength*(1-c.progress)+fromExit-space,other.speed);
         }
     }
-    if (c.node<0 && entry<.25f*c.speed*c.speed+3*c.speed+12) {
+    float barGap=entry-halfLength(c);
+    if (c.node<0 && barGap<.25f*c.speed*c.speed+3*c.speed+12) {
         int node=destination(r,c.forward);
-        if (stopRequired(city,node) && entry<2.6f && (c.speed<.24f || c.hold>0)) c.hold+=dt;
-        if (!canEnter(city,c,cars,player,entry,time)) follow(entry,0);
+        if (stopRequired(city,node) && barGap<2.6f && (c.speed<.24f || c.hold>0)) c.hold+=dt;
+        if (!canEnter(city,c,cars,player,barGap,time)) follow(barGap,0);
     }
     if (entry<std::max(25.f,c.speed*3)) c.indicator=float(turnDirection(city,c));
     float v=c.speed, ratio=v/c.desired;
@@ -530,7 +534,7 @@ static bool spawnCar(Traffic& traffic,const City& city,const Vehicle& player,
     planMovement(city,c,rng);
     if (c.next<0) return false;
     c.desired=cruiseSpeed(city,c);
-    c.speed=std::min(c.desired,std::sqrt(4*std::max(0.f,toEntry(city,c)-2)));
+    c.speed=std::min(c.desired,std::sqrt(4*std::max(0.f,toEntry(city,c)-halfLength(c)-2)));
     for (const TrafficCar& other:traffic.cars) {
         if (len2(other.p-c.p)<9*9) return false;
         if (!sameApproach(c,other)) continue;
