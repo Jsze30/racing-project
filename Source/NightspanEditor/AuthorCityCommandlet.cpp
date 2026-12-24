@@ -4,6 +4,7 @@
 #include "AssetCompilingManager.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/Texture2D.h"
+#include "Engine/TextureCube.h"
 #include "HAL/FileManager.h"
 #include "ImageCore.h"
 #include "ImageUtils.h"
@@ -12,15 +13,19 @@
 #include "Materials/MaterialExpressionAdd.h"
 #include "Materials/MaterialExpressionComponentMask.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
+#include "Materials/MaterialExpressionFresnel.h"
 #include "Materials/MaterialExpressionLinearInterpolate.h"
 #include "Materials/MaterialExpressionMax.h"
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionNormalize.h"
 #include "Materials/MaterialExpressionPanner.h"
 #include "Materials/MaterialExpressionPower.h"
+#include "Materials/MaterialExpressionReflectionVectorWS.h"
+#include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionSaturate.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTextureSample.h"
+#include "Materials/MaterialExpressionTextureSampleParameterCube.h"
 #include "Materials/MaterialExpressionUtils.h"
 #include "Materials/MaterialExpressionVertexColor.h"
 #include "Misc/App.h"
@@ -118,6 +123,7 @@ UTexture2D* ImportTexture(const FString& Name, TextureCompressionSettings Compre
     Image.ChangeFormat(Gray ? ERawImageFormat::G8 : ERawImageFormat::BGRA8, EGammaSpace::Linear);
     UTexture2D* Texture = OpenAsset<UTexture2D>(TEXT("T_NS_") + Name);
     if (!Texture) return nullptr;
+    if (Texture->IsCompiling()) Texture->BlockOnAnyAsyncBuild();
     Texture->PreEditChange(nullptr);
     Texture->Source.Init(Image.SizeX, Image.SizeY, 1, 1, Gray ? TSF_G8 : TSF_BGRA8, Image.RawData.GetData());
     Texture->CompressionSettings = Compression;
@@ -351,6 +357,23 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
             G.Output(MP_CustomData0, G.Offset(G.Scale(Metallic, .1f), .62f));
             G.Output(MP_CustomData1, G.Scale(Roughness, .55f));
         }
+        // The near-field probe is bound only on the driver's exterior.
+        // Its highlight fades at normal incidence, broadening across the flanks.
+        if (Slot == Surface::Paint || Slot == Surface::Glass) {
+            auto* Environment = G.Node<UMaterialExpressionTextureSampleParameterCube>();
+            Environment->ParameterName = TEXT("StreetReflection");
+            Environment->Texture = LoadObject<UTextureCube>(nullptr,TEXT("/Engine/EngineResources/DefaultTextureCube.DefaultTextureCube"));
+            if (!Environment->Texture) return false;
+            Environment->SamplerType = MaterialExpressionUtils::GetSamplerTypeForTexture(Environment->Texture);
+            Environment->Coordinates.Connect(0,G.Node<UMaterialExpressionReflectionVectorWS>());
+            auto* Strength = G.Node<UMaterialExpressionScalarParameter>();
+            Strength->ParameterName = TEXT("StreetStrength");
+            Strength->DefaultValue = 0.f;
+            auto* Rim = G.Node<UMaterialExpressionFresnel>();
+            Rim->Exponent = 3.1f;
+            Rim->BaseReflectFraction = Slot == Surface::Glass ? .34f : .19f;
+            Emission = G.Add(Emission,G.Multiply(Environment,G.Multiply(Rim,Strength)));
+        }
         // Glass and lacquer use the individual finish of each vehicle, including its metal flake.
         G.Output(MP_BaseColor, Base);
         G.Output(MP_Roughness, G.Saturate(Roughness));
@@ -400,6 +423,12 @@ int32 UAuthorCityCommandlet::Main(const FString&) {
         !Import(TEXT("Interiors"), TC_Default)) return 1;
     FAssetCompilingManager::Get().FinishAllCompilation();
 
+    for (const auto& Pair : Textures) {
+        if (Pair.Value->GetNumMips() <= 0) {
+            UE_LOG(LogAuthorCity, Error, TEXT("No compiled mip levels for %s"), *Pair.Key);
+            return 1;
+        }
+    }
     for (int32 Index = 0; Index < static_cast<int32>(Surface::Count); ++Index) {
         UMaterial* Material = OpenAsset<UMaterial>(FString::Printf(TEXT("M_NS_%d"), Index));
         if (!Material || !BuildMaterial(Material, static_cast<Surface>(Index), Textures)) return 1;

@@ -49,21 +49,41 @@ build_target() {
 }
 
 author_materials() {
+    # The editor recompiles streaming metadata for each material. A cold shader
+    # cache can otherwise starve the parallel garbage collector on this path.
     "$editor" "$project" -run=AuthorCity -AllowCommandletRendering -RenderOffscreen \
-        -unattended -nosplash -NoP4 -NoSound -NoLiveCoding -stdout "$shader_options"
+        -unattended -nosplash -NoP4 -NoSound -NoLiveCoding -stdout "$shader_options" \
+        "-ini:Engine:[/Script/Engine.GarbageCollectionSettings]:gc.AllowParallelGC=False"
     for i in {0..16}; do
         test -s "Content/Generated/M_NS_$i.uasset"
     done
 }
 
-package_game() {
+package_game() (
     build_target Nightspan "$1"
+    # UAT merges into an existing archive and leaves removed plugins behind.
+    # Archive into a fresh directory, then swap in the verified bundle.
+    local output="$PWD/Artifacts/$1/Mac" archive
+    mkdir -p "$output"
+    archive=$(mktemp -d "$PWD/Artifacts/.archive.XXXXXX")
+    trap 'rm -rf -- "$archive"' EXIT
     "$batch/RunUAT.sh" BuildCookRun -project="$project" -nop4 -installed -unattended \
         -nocompileeditor -skipbuildeditor -platform=Mac -clientconfig="$1" -target=Nightspan \
         -cook -stage -pak -iostore -compressed -package -archive -nodebuginfo \
-        -archivedirectory="$PWD/Artifacts/$1" -utf8output -UbtArgs="-MaxParallelActions=2" \
+        -archivedirectory="$archive" -utf8output -UbtArgs="-MaxParallelActions=2" \
         -AdditionalCookerOptions="$shader_options"
-}
+    codesign --verify --deep --strict "$archive/Mac/Nightspan.app"
+    if [[ -d "$output/Nightspan.app" ]]; then
+        mv "$output/Nightspan.app" "$archive/previous.app"
+    fi
+    if ! mv "$archive/Mac/Nightspan.app" "$output/"; then
+        if [[ -d "$archive/previous.app" ]]; then
+            mv "$archive/previous.app" "$output/Nightspan.app"
+        fi
+        exit 1
+    fi
+    echo "Packaged $output/Nightspan.app"
+)
 
 case "$mode" in
     Icon) prepare_icon ;;

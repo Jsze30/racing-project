@@ -7,15 +7,12 @@
     { "Name": "Nightspan", "Type": "Runtime", "LoadingPhase": "Default" },
     { "Name": "NightspanEditor", "Type": "Editor", "LoadingPhase": "Default" }
   ],
+  "DisableEnginePluginsByDefault": true,
   "Plugins": [
-    { "Name": "AndroidFileServer", "Enabled": false },
+    { "Name": "ACLPlugin", "Enabled": true },
+    { "Name": "Cascade", "Enabled": true },
     { "Name": "EnhancedInput", "Enabled": true },
-    { "Name": "Fab", "Enabled": false },
-    { "Name": "ModelContextProtocol", "Enabled": false },
-    { "Name": "ProceduralMeshComponent", "Enabled": true },
-    { "Name": "ModelingToolsEditorMode", "Enabled": false },
-    { "Name": "OpenImageDenoise", "Enabled": false },
-    { "Name": "PythonScriptPlugin", "Enabled": false }
+    { "Name": "ProceduralMeshComponent", "Enabled": true }
   ],
   "TargetPlatforms": ["Mac"]
 }

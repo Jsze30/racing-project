@@ -1,6 +1,12 @@
 #include "Host/NSUpload.h"
 #include "Async/Async.h"
+#include "Components/SceneCaptureComponentCube.h"
+#include "Engine/TextureRenderTargetCube.h"
+#include "GameFramework/Actor.h"
 #include "HAL/PlatformTime.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "ProceduralMeshComponent.h"
 
 namespace night::host {
@@ -48,12 +54,95 @@ struct TileJob {
     TFuture<Tile> result;
 };
 
+// Capture nearby illuminated facades, outside the chase camera's frustum too.
+// No shadow pass, distant scenery, vehicle meshes or recursive reflections.
+class StreetReflection {
+    USceneCaptureComponentCube* camera = nullptr;
+    UMaterialInstanceDynamic* paint = nullptr;
+    UMaterialInstanceDynamic* glass = nullptr;
+    V3 center{};
+    float age = 0;
+    bool valid = false;
+    bool enabled = false;
+    const bool requested = !FParse::Param(FCommandLine::Get(),TEXT("NightNoProbe"));
+
+    void create(AActor* owner) {
+        camera = NewObject<USceneCaptureComponentCube>(owner,NAME_None,RF_Transient);
+        camera->SetMobility(EComponentMobility::Movable);
+        camera->SetAbsolute(true,true,true);
+        camera->bCaptureEveryFrame = false;
+        camera->bCaptureOnMovement = false;
+        camera->CaptureSource = SCS_SceneColorHDRNoAlpha;
+        camera->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
+        camera->MaxViewDistanceOverride = 13000.f;
+        camera->ShowFlags.SetPostProcessing(false);
+        camera->ShowFlags.SetLighting(false);
+        camera->ShowFlags.SetDynamicShadows(false);
+        camera->ShowFlags.SetTranslucency(false);
+        camera->ShowFlags.SetFog(false);
+        camera->ShowFlags.SetAtmosphere(false);
+        camera->ShowFlags.SetAntiAliasing(false);
+        auto* target = NewObject<UTextureRenderTargetCube>(camera,NAME_None,RF_Transient);
+        target->ClearColor = FLinearColor::Black;
+        target->bAutoGenerateMips = true;
+        target->Init(128,PF_FloatRGBA);
+        target->UpdateResourceImmediate(true);
+        camera->TextureTarget = target;
+        camera->RegisterComponent();
+    }
+
+public:
+    void bind(UProceduralMeshComponent* body, Quality quality) {
+        if (!requested || quality == Quality::Core) {
+            if (paint) paint->SetScalarParameterValue(TEXT("StreetStrength"),0.f);
+            if (glass) glass->SetScalarParameterValue(TEXT("StreetStrength"),0.f);
+            paint = glass = nullptr;
+            enabled = valid = false;
+            return;
+        }
+        if (!camera) create(body->GetOwner());
+        auto material = [body,this](Surface surface) {
+            const int32 slot = int32(surface);
+            if (slot >= body->GetNumSections() || body->GetProcMeshSection(slot)->ProcIndexBuffer.IsEmpty())
+                return static_cast<UMaterialInstanceDynamic*>(nullptr);
+            auto* instance = Cast<UMaterialInstanceDynamic>(body->GetMaterial(slot));
+            if (!instance) instance = body->CreateDynamicMaterialInstance(slot);
+            if (instance) instance->SetTextureParameterValue(TEXT("StreetReflection"), camera->TextureTarget);
+            return instance;
+        };
+        paint = material(Surface::Paint);
+        glass = material(Surface::Glass);
+        enabled = valid = false;
+    }
+
+    void update(const std::vector<SceneCell*>& visible, V3 p, bool active, float dt) {
+        if (!camera || (!paint && !glass)) return;
+        if (enabled != active) {
+            if (paint) paint->SetScalarParameterValue(TEXT("StreetStrength"),active ? .27f : 0.f);
+            if (glass) glass->SetScalarParameterValue(TEXT("StreetStrength"),active ? .46f : 0.f);
+            enabled = active;
+        }
+        if (!active) return;
+        age += dt;
+        if (valid && (age < .085f || (age < 1.5f && len2(p - center) < .24f*.24f))) return;
+        camera->ClearShowOnlyComponents();
+        for (const SceneCell* entry : visible)
+            if (entry->component && entry->distance < 128.f) camera->ShowOnlyComponent(entry->component);
+        camera->SetWorldLocation(FVector(p.x,p.y,p.z + 1.3f)*100);
+        camera->CaptureScene();
+        valid = true;
+        age = 0;
+        center = p;
+    }
+};
+
 class StreamedScene final : public Scene {
     TUniquePtr<Upload> upload;
     std::shared_ptr<const City> city;
     std::unordered_map<int,Backdrop> skyline;
     std::size_t skylineReserve = 0;
     Mesh horizon;
+    StreetReflection reflection;
     std::vector<SceneCell> cells;
     std::vector<SceneCell*> visible;
     std::vector<SceneCell*> retiring;
@@ -264,6 +353,7 @@ class StreamedScene final : public Scene {
                 if (wheels[i]) upload->set(wheels[i], fleet.wheels[i]);
             }
         }
+        if (changed || qualityChanged) reflection.bind(body,quality);
         body->SetVisibility(exterior);
         cabin->SetVisibility(interior);
         if (exterior || interior) upload->place(interior ? cabin : body, car.body());
@@ -312,6 +402,7 @@ public:
             plan(car,lens);
         stream(car,lens);
         updateVehicle(game,car,lens,qualityChanged);
+        reflection.update(visible,car.p,warmed && body->IsVisible() && quality == Quality::High,dt);
         focus = car.p;
     }
 
