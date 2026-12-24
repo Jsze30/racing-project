@@ -359,8 +359,12 @@ void miniMap(Canvas& c, const Game& game, V2 bottomLeft) {
     constexpr std::string_view bearings[]{"E","SE","S","SW","W","NW","N","NE"};
     const int headingIndex = int(std::lround(wrapAngle(v.yaw)*8/Tau)) + 8;
     std::string_view address = zoneName(zoneAt(v.p.xy()));
-    if (v.road >= 0 && std::size_t(v.road) < game.city->roads.size()) {
-        const Road& road = game.city->roads[v.road];
+    // At crossings a side street can support the tires for a few frames.
+    // Keep the displayed street aligned with the route through the junction.
+    const auto& city = *game.city;
+    const Hit here = routeMatch(city, v.p, v.travelHeading(), city.sample(v.p,v.road));
+    if (here.valid()) {
+        const Road& road = city.roads[here.road];
         if (road.kind != Street::Ramp && !road.name.empty()) address = road.name;
     }
     const V2 corner = map.origin+V2{size.x-map.cut,0};

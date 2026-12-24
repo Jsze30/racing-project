@@ -41,6 +41,7 @@ struct Vehicle {
     bool shifting()const{return shiftTime>ShiftHold;}
     float speed()const{return dot(velocity.xy(),dir(yaw));}
     float kmh()const{return len(velocity.xy())*3.6f;}
+    V2 travelHeading()const{return speed()>3.f ? unit(velocity.xy()) : dir(yaw);}
     Frame body()const{return pose(p+Up*heave,yaw,pitch,roll);}
 };
 Vehicle spawnVehicle(Model model,const Spawn& where);

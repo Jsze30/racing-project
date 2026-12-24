@@ -3,8 +3,6 @@
 
 namespace night {
 
-Hit routeMatch(const City& city, V3 p, V2 travel, Hit support);
-
 const std::array<Destination,8>& destinations() {
     // Arrival stations are inside road spans so either approach can reach them.
     static const std::array<Destination,8> stops{{
@@ -25,11 +23,6 @@ namespace {
 bool hasContact(const Vehicle& player) {
     return std::any_of(player.wheels.begin(), player.wheels.end(),
                        [](const Wheel& wheel) { return wheel.contact; });
-}
-
-V2 travelHeading(const Vehicle& player) {
-    if (player.speed() > 3.f) return unit(player.velocity.xy());
-    return dir(player.yaw);
 }
 
 // A junction start adds the origin node. The final N-1 nodes join the N
@@ -191,7 +184,7 @@ void Navigation::update(const City& city, const Vehicle& player, float dt) {
         return;
     }
 
-    const V2 travel = travelHeading(player);
+    const V2 travel = player.travelHeading();
     if (cooldown < 0) {
         cooldown = std::min(0.f, cooldown + dt);
         if (cooldown < 0) return;

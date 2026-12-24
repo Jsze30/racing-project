@@ -148,5 +148,6 @@ struct Route {
     std::vector<V3> line;
     float distance=0;
 };
+Hit routeMatch(const City& city, V3 p, V2 travel, Hit support);
 Route routeTo(const City& city, V3 from, float yaw, V3 to);
 } // namespace night
