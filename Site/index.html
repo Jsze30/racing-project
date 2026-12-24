@@ -13,8 +13,8 @@
 <body>
   <main>
     <picture aria-hidden="true">
-      <source media="(orientation: portrait)" srcset="poster-mobile.jpg">
-      <img src="poster.jpg" alt="" fetchpriority="high">
+      <source media="(orientation: portrait)" srcset="poster-mobile.jpg?v=9533db5">
+      <img src="poster.jpg?v=9533db5" alt="" fetchpriority="high">
     </picture>
     <video id="drive" muted playsinline loop
            disablepictureinpicture aria-hidden="true"></video>
@@ -41,6 +41,7 @@
     const control = document.querySelector('button');
     const motion = matchMedia('(prefers-reduced-motion: reduce)');
     const portrait = matchMedia('(orientation: portrait)');
+    const movie = () => portrait.matches ? 'drive-mobile.mp4?v=9533db5' : 'drive.mp4?v=9533db5';
 
     function updateControl() {
       control.hidden = Boolean(drive.error);
@@ -49,9 +50,7 @@
     }
 
     function play() {
-      if (!drive.hasAttribute('src')) {
-        drive.src = portrait.matches ? 'drive-mobile.mp4' : 'drive.mp4';
-      }
+      if (!drive.hasAttribute('src')) drive.src = movie();
       drive.play().catch(updateControl);
     }
 
@@ -80,7 +79,7 @@
       if (!drive.hasAttribute('src')) return;
       const resume = !drive.paused;
       const time = drive.currentTime;
-      drive.src = portrait.matches ? 'drive-mobile.mp4' : 'drive.mp4';
+      drive.src = movie();
       drive.currentTime = time;
       if (resume) play();
     });
