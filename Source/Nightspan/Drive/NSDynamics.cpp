@@ -223,7 +223,13 @@ static float steerWheels(Vehicle& v, const Spec& s, const Controls& c, V2 veloci
         const float extra = assist * (gain - 1.f) * c.steer;
         const float correction = -.5f * std::expm1(-2.f * std::abs(extra));
         const float demand = c.steer + std::copysign(correction, extra) * (1.f - std::abs(c.steer));
-        const float steer = lock * demand + center * (1.f - std::abs(demand));
+        // Let the driver follow front trim beyond the speed-dependent lock,
+        // up to peak front slip. Fade the extra travel as recovery unwinds.
+        const float side = std::copysign(1.f, c.steer);
+        const float counter = smooth(.5f * lock, lock, center * side);
+        const float reserve = std::max(0.f, std::min(trim * side, s.frontSlip) - lock);
+        const float steer = lock * demand + center * (1.f - std::abs(demand))
+                          + c.steer * counter * reserve;
         v.steerAngle = approach(v.steerAngle, steer, rate * dt);
         const float tangent = std::tan(v.steerAngle);
         const float offset = .5f * s.track * tangent / s.wheelbase;

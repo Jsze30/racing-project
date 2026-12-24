@@ -294,18 +294,32 @@ static bool conflict(const City& city,const TrafficCar& c,const TrafficCar& othe
     return false;
 }
 
-static bool playerCrossing(const TrafficCar& c,const Vehicle& player) {
+static bool playerCrossing(const City& city,int node,const TrafficCar& c,const Vehicle& player) {
     // Look two seconds past arrival at the bar when deciding whether to
     // brake. At the braking point, time to the bar at current speed is v/6.
-    float horizon=2+std::min(c.speed/6,len(c.p-c.start)/std::max(1.f,c.speed));
+    float entry=len(c.p-c.start);
+    float horizon=2+std::min(c.speed/6,entry/std::max(1.f,c.speed));
+    V2 along=dir(c.yaw), facing=dir(player.yaw);
+    if (!city.nodes[node].signal && city.nodes[node].roads.size()>2 &&
+        dot(along,facing)<-.7f && dot(along,player.velocity.xy())<0 && turnDirection(city,c)<0) {
+        // On an unprotected left, look until our rear clears the opposing lane.
+        // Approximate the turn as a quarter circle at cruiseSpeed's bend limit.
+        float speed=std::sqrt(std::max(1.f,2.5f*c.arcLength/(Pi*.5f)));
+        float beyond=std::abs(cross(facing,(c.end-player.p).xy()));
+        float distance=c.arcLength-beyond+halfLength(c)+spec(player.model).width*.5f+.3f;
+        float approachTime=std::min(3.f,entry/std::max(speed,c.speed));
+        // Allow half the time to accelerate to turn speed at 1.5 m/s².
+        float launch=std::max(0.f,speed-c.speed)/3;
+        horizon=std::max(horizon,approachTime+distance/speed+launch);
+    }
     float reach=c.arcLength+6+horizon*len(player.velocity);
     if (len2(player.p-c.start)>reach*reach) return false;
     const Spec& s=spec(player.model);
     // A driver following in our lane will reach the same pavement later.
     // Braking in front of them would only close the gap.
-    V2 along=dir(c.yaw), offset=(player.p-c.p).xy();
+    V2 offset=(player.p-c.p).xy();
     if (dot(along,offset)<-halfLength(c)-s.length*.5f && std::abs(cross(along,offset))<2.f &&
-        dot(along,dir(player.yaw))>.98f && std::abs(player.yawRate)<.1f &&
+        dot(along,facing)>.98f && std::abs(player.yawRate)<.1f &&
         std::abs(cross(along,player.velocity.xy()))<1.5f) return false;
     V3 p=player.p;
     V2 velocity=player.velocity.xy();
@@ -357,7 +371,7 @@ static bool sameApproach(const TrafficCar& c,const TrafficCar& other) {
 // priority. Only drivers with a clear path and receiving gap can compete.
 static bool movementClear(const City& city,const TrafficCar& c,int node,
                           const std::vector<TrafficCar>& cars,const Vehicle& player) {
-    if (playerCrossing(c,player)) return false;
+    if (playerCrossing(city,node,c,player)) return false;
     for (const TrafficCar& other:cars) {
         if (&other==&c) continue;
         // Drivers leaving the same lane follow each other until they split.
