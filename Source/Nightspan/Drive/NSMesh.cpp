@@ -1,0 +1,245 @@
+#include "NSMesh.h"
+
+namespace night {
+namespace {
+
+RGB channel(float value) {
+    return static_cast<RGB>(clamp(value, 0.f, 255.f) + .5f);
+}
+
+float component(RGB color, int shift) {
+    return static_cast<float>((color >> shift) & 255u);
+}
+
+// Small trim faces can have an area below the direction threshold in unit().
+V3 normalized(V3 v) {
+    const float square = len2(v);
+    return square > 0 ? v / std::sqrt(square) : Up;
+}
+
+Frame axialFrame(V3 origin, V3 axis) {
+    const V3 x = normalized(axis);
+    const V3 side = cross(Up, x);
+    const V3 y = len2(side) > 0 ? normalized(side) : V3{0, 1, 0};
+    return {origin, x, y, normalized(cross(x, y))};
+}
+
+// Close a UV seam with exactly the same position and normal as its first sample.
+V2 circle(int i, int count) {
+    return i == count ? V2{1, 0} : dir(Tau * (float(i) / count));
+}
+
+void stitch(Geo g, std::uint32_t lower, std::uint32_t upper, int sides,
+            bool lowerTip = false, bool upperTip = false) {
+    // A pole has one vertex per wedge at its midpoint U, with no closing duplicate.
+    for (int i = 0; i < sides; ++i, ++lower, ++upper) {
+        if (!lowerTip) g.face(lower, lower + 1, upper);
+        if (!upperTip) g.face(upper, lowerTip ? lower : lower + 1, upper + 1);
+    }
+}
+
+void cap(Geo g, std::uint32_t rim, V3 axis, Mat m, int sides, bool reverse) {
+    const auto start = static_cast<std::uint32_t>(g.mesh.vertices.size());
+    const V3 normal = normalized(g.frame.vector(reverse ? -axis : axis));
+    for (int i = 0; i < sides; ++i) {
+        // Reuse the transformed rim positions exactly, splitting only normals and UVs.
+        const V3 p = g.mesh.vertices[rim + i].p;
+        const V2 uv = (circle(i, sides) + V2{1, 1}) * .5f;
+        g.mesh.vertices.push_back({p, normal, uv, m});
+        if (i < 2) continue;
+        const auto v = start + i;
+        if (reverse) g.face(start, v, v - 1);
+        else g.face(start, v - 1, v);
+    }
+}
+
+} // namespace
+
+RGB tint(RGB color, float amount) {
+    const auto scale = [&](int shift) { return channel(component(color, shift) * amount); };
+    return (scale(16) << 16) | (scale(8) << 8) | scale(0);
+}
+
+RGB mixColor(RGB a, RGB b, float t) {
+    t = sat(t);
+    const auto mix = [&](int shift) { return channel(lerp(component(a, shift), component(b, shift), t)); };
+    return (mix(16) << 16) | (mix(8) << 8) | mix(0);
+}
+
+void Mesh::append(const Mesh& src, const Frame& frame) {
+    const auto base = static_cast<std::uint32_t>(vertices.size());
+    const auto vertexCount = src.vertices.size();
+    const auto indexCount = src.indices.size();
+    Geo g{*this, frame};
+    for (std::size_t i = 0; i < vertexCount; ++i) {
+        const Vertex& v = src.vertices[i];
+        g.vertex(v.p, v.n, v.uv, v.mat);
+    }
+    for (std::size_t i = 0; i < indexCount; ++i) indices.push_back(base + src.indices[i]);
+}
+
+std::uint32_t Geo::vertex(V3 p, V3 n, V2 uv, Mat m) {
+    const auto index = static_cast<std::uint32_t>(mesh.vertices.size());
+    mesh.vertices.push_back({frame.point(p), normalized(frame.vector(n)), uv, m});
+    return index;
+}
+
+void Geo::face(std::uint32_t a, std::uint32_t b, std::uint32_t c) {
+    mesh.indices.push_back(a);
+    mesh.indices.push_back(b);
+    mesh.indices.push_back(c);
+}
+
+void Geo::tri(V3 a, V3 b, V3 c, Mat m) {
+    const V3 n = cross(b - a, c - a);
+    if (len2(n) == 0) return;
+    const auto start = vertex(a, n, {0, 0}, m);
+    vertex(b, n, {1, 0}, m);
+    vertex(c, n, {0, 1}, m);
+    face(start, start + 1, start + 2);
+}
+
+void Geo::quad(V3 a, V3 b, V3 c, V3 d, Mat m, V2 repeat, V2 offset) {
+    panel(a, b, c, d, m, offset, offset + V2{repeat.x, 0}, offset + repeat, offset + V2{0, repeat.y});
+}
+
+void Geo::panel(V3 a, V3 b, V3 c, V3 d, Mat m, V2 uvA, V2 uvB, V2 uvC, V2 uvD) {
+    const V3 abc = cross(b - a, c - a);
+    const V3 acd = cross(c - a, d - a);
+    const V3 n = abc + acd;
+    if (len2(n) == 0) return;
+    const auto start = vertex(a, n, uvA, m);
+    vertex(b, n, uvB, m);
+    vertex(c, n, uvC, m);
+    vertex(d, n, uvD, m);
+
+    // On twisted road panels use the diagonal with the smaller change in slope.
+    const float agreement = dot(abc, acd);
+    if (agreement <= 0 || agreement * agreement < .999999f * len2(abc) * len2(acd)) {
+        const V3 bcd = cross(c - b, d - b);
+        const V3 bda = cross(d - b, a - b);
+        if (dot(normalized(bcd), normalized(bda)) > dot(normalized(abc), normalized(acd))) {
+            if (len2(bcd) > 0) face(start + 1, start + 2, start + 3);
+            if (len2(bda) > 0) face(start + 1, start + 3, start);
+            return;
+        }
+    }
+    if (len2(abc) > 0) face(start, start + 1, start + 2);
+    if (len2(acd) > 0) face(start, start + 2, start + 3);
+}
+
+void Geo::box(V3 center, V3 size, Mat m, float yaw) {
+    const V2 forward = dir(yaw);
+    const V3 x{forward * (.5f * std::abs(size.x)), 0};
+    const V3 y{right(forward) * (.5f * std::abs(size.y)), 0};
+    const V3 z = Up * (.5f * std::abs(size.z));
+    const V3 a = center - x - y, b = center + x - y, c = center + x + y, d = center - x + y;
+    quad(a + z, b + z, c + z, d + z, m);
+    quad(d - z, c - z, b - z, a - z, m);
+    quad(a - z, b - z, b + z, a + z, m);
+    quad(b - z, c - z, c + z, b + z, m);
+    quad(c - z, d - z, d + z, c + z, m);
+    quad(d - z, a - z, a + z, d + z, m);
+}
+
+void Geo::beam(V3 a, V3 b, float width, float height, Mat m) {
+    const float length = len(b - a);
+    if (length == 0) return;
+    local(axialFrame((a + b) * .5f, b - a)).box({}, {length, width, height}, m);
+}
+
+void Geo::tube(V3 a, V3 b, float radius, Mat m, int sides, bool caps) {
+    cone(a, b, radius, radius, m, sides, caps);
+}
+
+void Geo::cone(V3 a, V3 b, float r0, float r1, Mat m, int sides, bool caps) {
+    const float length = len(b - a);
+    if (length == 0 || r0 < 0 || r1 < 0 || (r0 == 0 && r1 == 0)) return;
+    sides = std::max(3, sides);
+    const Frame basis = axialFrame(a, b - a);
+    const V3 slope = basis.x * ((r0 - r1) / length);
+    const auto ring = [&](V3 center, float radius, float v) {
+        const auto start = static_cast<std::uint32_t>(mesh.vertices.size());
+        const bool tip = radius == 0;
+        const int count = tip ? sides : sides + 1;
+        for (int i = 0; i < count; ++i) {
+            const float u = (i + (tip ? .5f : 0.f)) / sides;
+            const V2 p = tip ? dir(Tau * u) : circle(i, sides);
+            const V3 radial = basis.y * p.x + basis.z * p.y;
+            vertex(center + radial * radius, radial + slope, {u, v}, m);
+        }
+        return start;
+    };
+    const auto lower = ring(a, r0, 1);
+    const auto upper = ring(b, r1, 0);
+    stitch(*this, lower, upper, sides, r0 == 0, r1 == 0);
+    if (caps && r0 > 0) cap(*this, lower, basis.x, m, sides, true);
+    if (caps && r1 > 0) cap(*this, upper, basis.x, m, sides, false);
+}
+
+void Geo::ellipsoid(V3 center, V3 radii, Mat m, int sides, int rings) {
+    if (radii.x <= 0 || radii.y <= 0 || radii.z <= 0) return;
+    sides = std::max(3, sides);
+    rings = std::max(2, rings);
+    std::uint32_t previous = 0;
+    for (int j = 0; j <= rings; ++j) {
+        const auto start = static_cast<std::uint32_t>(mesh.vertices.size());
+        const float t = float(j) / rings;
+        const bool pole = j == 0 || j == rings;
+        const V2 latitude = pole ? V2{0, 2 * t - 1} : dir(Pi * (t - .5f));
+        const int count = pole ? sides : sides + 1;
+        for (int i = 0; i < count; ++i) {
+            const float u = (i + (pole ? .5f : 0.f)) / sides;
+            const V3 p{pole ? V2{} : circle(i, sides) * latitude.x, latitude.y};
+            const V3 offset{p.x * radii.x, p.y * radii.y, p.z * radii.z};
+            const V3 n{p.x / radii.x, p.y / radii.y, p.z / radii.z};
+            vertex(center + offset, n, {u, 1 - t}, m);
+        }
+        if (j > 0) stitch(*this, previous, start, sides, j == 1, pole);
+        previous = start;
+    }
+}
+
+void Geo::torus(V3 center, V3 axis, float major, float minor, Mat m, int sides, int rings) {
+    if (len2(axis) == 0 || major <= 0 || minor <= 0) return;
+    sides = std::max(3, sides);
+    rings = std::max(3, rings);
+    const Frame basis = axialFrame(center, axis);
+    std::uint32_t previous = 0;
+    for (int j = 0; j <= rings; ++j) {
+        const auto start = static_cast<std::uint32_t>(mesh.vertices.size());
+        const V2 section = circle(j, rings);
+        for (int i = 0; i <= sides; ++i) {
+            const V2 p = circle(i, sides);
+            const V3 radial = basis.y * p.x + basis.z * p.y;
+            const V3 n = radial * section.x + basis.x * section.y;
+            vertex(center + radial * major + n * minor, n, {float(i) / sides, 1 - float(j) / rings}, m);
+        }
+        if (j > 0) stitch(*this, previous, start, sides);
+        previous = start;
+    }
+}
+
+void Geo::text(V3 center, V3 read, V3 up, std::string_view value, float height, Mat m, float aspect) {
+    if (value.empty() || height <= 0 || aspect <= 0 || len2(read) == 0) return;
+    read = normalized(read);
+    const V3 normal = cross(up, read);
+    if (len2(normal) == 0) return;
+    // Local X reads to the right and local Y runs down the atlas.
+    Geo sign = local(Frame{center, read, normalized(cross(normal, read)), normalized(normal)});
+    const float width = height * aspect;
+    const float half = .5f * height;
+    const float mid = .5f * float(value.size());
+    m.surface = Surface::Letters;
+    for (std::size_t i = 0; i < value.size(); ++i) {
+        const auto code = static_cast<unsigned char>(value[i]);
+        if (code == ' ' || code >= 128) continue;
+        const V2 uv{(code % 16) / 16.f, (code / 16) / 8.f};
+        const float left = (float(i) - mid) * width;
+        const float right = (float(i + 1) - mid) * width;
+        sign.quad({left, -half, 0}, {right, -half, 0}, {right, half, 0}, {left, half, 0},
+                  m, {1.f / 16, 1.f / 8}, uv);
+    }
+}
+
+} // namespace night

@@ -1,0 +1,497 @@
+#include "NSMesh.h"
+
+namespace night {
+namespace {
+
+constexpr Mat poleEnamel{0x364751,.33f,.44f};
+constexpr Mat brassBand{0xd69c53,.36f,.52f};
+constexpr Mat signalBlack{0x182027,.46f,.18f};
+constexpr Mat poleSteel = steel(0x95a4aa,.39f);
+constexpr V3 readAcross{0,1,0};
+// Reach below the recessed terrain even where a crown fades out near a crossing.
+constexpr float footing=-.38f;
+
+V2 departing(const Road& r,int node) {
+    return unit((node==r.a ? r.tangent(0) : -r.tangent(r.length())).xy());
+}
+
+bool incoming(const Road& r,int node) {
+    return r.b==node || !r.oneWay;
+}
+
+// The right-hand corner across the junction supports the cantilever. The
+// crossing approach can use the same post for its lower, near-side repeater.
+Frame farCorner(const City& city,int node,const Road& r) {
+    const Junction& j=city.nodes[node];
+    const V2 forward=-departing(r,node);
+    float width=0;
+    for (int id:j.roads) {
+        const Road& other=city.roads[id];
+        if (std::abs(dot(forward,departing(other,node)))<.5f)
+            width=std::max(width,other.halfWidth);
+    }
+    // The elliptical return on an unequal crossing sweeps farther into the corner.
+    const float inset=2.1f+.10f*std::abs(width-r.halfWidth);
+    const V2 offset=forward*(width+inset)+right(forward)*(r.halfWidth+inset);
+    return pose(j.p+V3{offset,0},heading(forward));
+}
+
+constexpr float aspectSpacing=.39f;
+constexpr float mainHeight=5.95f;
+constexpr float repeatHeight=3.05f;
+
+// Use identical socket frames for streamed hardware and live aspects.
+// Local +X follows traffic, so all glass faces point toward -X.
+template<class Mount,class Head>
+void signalLayout(const City& city,int node,Mount mount,Head head) {
+    const Junction& j=city.nodes[node];
+    for (int id:j.roads) {
+        const Road& r=city.roads[id];
+        if (!incoming(r,node)) continue;
+        Frame far=farCorner(city,node,r);
+        const float reach=dot(far.origin-j.p,far.y)-.5f*(r.laneOffset()+r.laneOffset(r.lanes-1));
+        mount(far,reach);
+
+        Frame nearPost=far;
+        nearPost.origin-=far.x*(2*dot(far.origin-j.p,far.x));
+        bool shared=false;
+        for (int other:j.roads) {
+            const Road& arm=city.roads[other];
+            if (incoming(arm,node) && dot(-departing(arm,node),far.y.xy())>.9f) {
+                nearPost.origin=farCorner(city,node,arm).origin;
+                shared=true;
+                break;
+            }
+        }
+        if (!shared) mount(nearPost,0.f);
+        head(id,far.compose(pose({-.29f,-reach,mainHeight},0)),
+             nearPost.compose(pose({-.31f,0,repeatHeight},.32f)));
+    }
+}
+
+void signalSupport(Geo g,float reach,int detail) {
+    const float top=reach>0 ? mainHeight+.2f : repeatHeight+.65f;
+    g.cone({0,0,footing},{0,0,top},.118f,.082f,poleEnamel,detail ? 5 : 8,false);
+    if (!detail) {
+        g.cone({0,0,footing},{0,0,.78f},.21f,.15f,steel(0x505b60),8);
+        g.tube({0,0,.78f},{0,0,.86f},.15f,brassBand,8,false);
+        g.tube({0,0,top-.06f},{0,0,top+.025f},.105f,poleSteel,8);
+    }
+    if (reach>0) {
+        g.beam({0,0,mainHeight},{0,-reach-.18f,mainHeight},.15f,.18f,poleEnamel);
+        if (!detail)
+            g.beam({0,0,mainHeight-.95f},{0,-reach*.53f,mainHeight},.075f,.1f,poleSteel);
+    }
+}
+
+// A single front cap, with shared boundary vertices and no hidden back faces.
+void lens(Geo g,float x,float z,float radius,Mat m) {
+    constexpr int sides=16;
+    const auto first=g.vertex({x,radius,z},{-1,0,0},{},m);
+    for (int i=1;i<sides;++i) {
+        const float angle=-Tau*i/sides;
+        auto v=g.vertex({x,radius*std::cos(angle),z+radius*std::sin(angle)},{-1,0,0},{},m);
+        if (i>1) g.face(first,v-1,v);
+    }
+}
+
+void housing(Geo g,int detail) {
+    g.box({.15f,0,0},{.30f,.46f,1.23f},signalBlack);
+    if (detail) return;
+    g.box({.067f,0,0},{.042f,.60f,1.40f},poleEnamel);
+    for (float z:{-aspectSpacing,0.f,aspectSpacing}) {
+        lens(g,-.005f,z,.168f,glass(0x101720));
+        // Rolled visor, longest at its crown and open underneath.
+        V3 back{0,.18f,z},front{-.05f,.18f,z};
+        for (int i=1;i<=8;++i) {
+            float a=Pi*i/8;
+            V3 b{0,.18f*std::cos(a),z+.18f*std::sin(a)};
+            V3 f=b-V3{.05f+.15f*std::sin(a),0,0};
+            g.quad(back,b,f,front,signalBlack);
+            back=b;
+            front=f;
+        }
+    }
+}
+
+void liveAspect(Geo g,Light state) {
+    switch (state) {
+        case Light::Red:   lens(g,-.014f, aspectSpacing,.15f,lit(0xff2313,12)); break;
+        case Light::Amber: lens(g,-.014f,0,.15f,lit(0xffac10,9)); break;
+        case Light::Green: lens(g,-.014f,-aspectSpacing,.15f,lit(0x18ff98,8)); break;
+        case Light::Uncontrolled: break;
+    }
+}
+
+// Test only indexed neighbors. A closest-centerline query can miss the
+// expressway above a street or the other edge of a shared ramp throat.
+bool clearSite(const City& city,const Road& owner,V3 base,float height,float margin) {
+    auto bucket=city.nearby.find(cellKey(cellCoord(base.x),cellCoord(base.y)));
+    if (bucket==city.nearby.end()) return true;
+    for (Span span:bucket->second) {
+        const Road& r=city.roads[span.road];
+        if (&r==&owner || r.deck==Deck::Tunnel) continue;
+        const V3 a=r.path[span.segment],b=r.path[span.segment+1];
+        const V2 d=(b-a).xy();
+        const float t=sat(dot((base-a).xy(),d)/std::max(.0001f,len2(d)));
+        const V3 p=lerp(a,b,t);
+        const float clearance=r.halfWidth+margin;
+        if (p.z>base.z-1.5f && p.z<base.z+height+2.5f &&
+            len2((base-p).xy())<clearance*clearance) return false;
+    }
+    return true;
+}
+
+RGB lampTint(Zone zone) {
+    switch (zone) {
+        case Zone::Lantern: return 0xffbc79;
+        case Zone::Kiln: return 0xffb264;
+        case Zone::WestQuay: return 0xffd499;
+        case Zone::Highbank: return 0xffc786;
+        case Zone::Crown: return 0xffebcd;
+        case Zone::Helix: return 0xfff2df;
+        case Zone::Northline: return 0xffdfb7;
+        case Zone::Breakwater: return 0xffefd6;
+    }
+    return 0xffdfb7;
+}
+
+void lampPost(Tile& out,Geo g,Zone zone,int detail,float foot) {
+    const RGB tint=lampTint(zone);
+    const Mat light=lit(tint,7);
+    const V3 source{0,-2.09f,8};
+    if (detail==2) {
+        // A narrow, downward facing lens keeps the cadence across the bay.
+        g.quad({-.19f,-1.56f,8},{.19f,-1.56f,8},{.19f,-2.62f,8},{-.19f,-2.62f,8},light);
+        return;
+    }
+
+    const Mat finish=zone==Zone::Lantern ? Mat{0x632f29,.34f,.4f} : poleEnamel;
+    g.cone({0,0,foot},{0,0,7.75f},.102f,.062f,finish,detail ? 4 : 8,false);
+    g.tube({0,0,7.67f},{0,-1.64f,8.14f},.069f,finish,detail ? 4 : 7,false);
+    if (detail) {
+        g.box({0,-2.05f,8.12f},{.44f,1.12f,.22f},finish);
+        g.quad({-.18f,-1.62f,8},{.18f,-1.62f,8},{.18f,-2.56f,8},{-.18f,-2.56f,8},light);
+        return;
+    }
+
+    g.cone({0,0,foot},{0,0,.68f},.175f,.12f,poleSteel,8);
+    g.tube({0,0,.67f},{0,0,.74f},.126f,brassBand,8,false);
+    g.beam({0,0,7.18f},{0,-1.15f,7.99f},.048f,.057f,poleSteel);
+    // Shallow cast canopy with a raised driver cover and split diffuser.
+    g.box({0,-2.05f,8.10f},{.44f,1.12f,.09f},finish);
+    constexpr V3 rim[]={{-.22f,-2.61f,8.145f},{.22f,-2.61f,8.145f},
+                        {.22f,-1.49f,8.145f},{-.22f,-1.49f,8.145f}};
+    constexpr V3 cap[]={{-.16f,-2.40f,8.25f},{.16f,-2.40f,8.25f},
+                        {.16f,-1.59f,8.25f},{-.16f,-1.59f,8.25f}};
+    for (int i=0;i<4;++i) {
+        int next=(i+1)%4;
+        g.quad(rim[i],rim[next],cap[next],cap[i],finish);
+    }
+    g.quad(cap[0],cap[1],cap[2],cap[3],poleSteel);
+    g.box({0,-2.09f,8.026f},{.35f,.92f,.064f},light);
+    g.box({0,-2.09f,7.999f},{.37f,.047f,.025f},signalBlack);
+    out.lights.push_back({g.frame.point(source-Up*.04f),tint,21,14000,
+                          g.frame.vector({0,-std::sin(radians(15)), -std::cos(radians(15))}),62});
+}
+
+void guideArrow(Geo g,V3 center,V2 direction,float size,Mat ink) {
+    const V3 axis=V3{0,direction.x,direction.y}*size;
+    const V3 side{0,axis.z,-axis.y};
+    const V3 neck=center+axis*.04f;
+    const V3 tail=center-axis*.5f;
+    g.quad(tail-side*.105f,neck-side*.105f,neck+side*.105f,tail+side*.105f,ink);
+    g.tri(neck-side*.38f,center+axis*.5f,neck+side*.38f,ink);
+}
+
+void guidePanel(Geo g,std::string_view label,V2 direction,float arrowOffset,
+                float width,bool highway,bool local,int detail) {
+    const float height=highway ? 2.75f : 1.18f;
+    const Mat field=local ? lit(0xffefce,.52f) : lit(0x103f37,.43f);
+    const Mat ink=local ? signalBlack : lit(0xf5fff5,1.65f);
+    g.box({.06f,0,0},{.12f,width,height},field);
+    if (!detail) {
+        for (float sign:{-1.f,1.f}) {
+            const float edge=sign*(width*.5f-.085f);
+            g.box({-.01f,edge,0},{.024f,.035f,height-.14f},ink);
+            g.box({-.01f,0,sign*(height*.5f-.085f)},{.024f,width-.20f,.035f},ink);
+            g.box({.18f,edge*.73f,0},{.15f,.08f,height-.1f},poleSteel);
+        }
+        g.box({-.075f,0,height*.5f},{.37f,width,.08f},signalBlack);
+        g.box({-.145f,0,height*.5f-.05f},{.075f,width-.32f,.035f},lit(0xffebcd,2));
+    }
+    if (highway) {
+        g.text({-.027f,0,.61f},readAcross,Up,label,.88f,ink);
+        guideArrow(g,{-.025f,arrowOffset,-.54f},direction,1.14f,ink);
+    } else {
+        g.text({-.027f,.47f,0},readAcross,Up,label,.57f,ink);
+        guideArrow(g,{-.025f,.68f-width*.5f,0},direction,.77f,ink);
+    }
+}
+
+// A bypass node can contain both an off-ramp and a merge for opposite traffic.
+std::string_view exitHere(const City& city,int node,V2 forward) {
+    for (int id:city.nodes[node].roads) {
+        const Road& ramp=city.roads[id];
+        if (ramp.kind==Street::Ramp && ramp.a==node && dot(forward,departing(ramp,node))>.8f)
+            return zoneName(zoneAt(city.nodes[ramp.b].p.xy()));
+    }
+    return {};
+}
+
+std::string_view nextExit(const City& city,int node,V2 forward) {
+    for (std::size_t step=0;step<city.nodes.size();++step) {
+        int next=-1;
+        for (int id:city.nodes[node].roads) {
+            const Road& r=city.roads[id];
+            if (r.kind!=Street::Express || dot(forward,departing(r,node))<.8f) continue;
+            next=r.a==node ? r.b : r.a;
+            forward=-departing(r,next);
+            break;
+        }
+        if (next<0) break;
+        node=next;
+        const auto label=exitHere(city,node,forward);
+        if (!label.empty()) return label;
+    }
+    return {};
+}
+
+void guideMast(Geo g,const Road& r,float end,float z,int detail) {
+    const float inset=r.halfWidth+.52f;
+    const float foot=r.deck==Deck::Ground ? footing : -.08f;
+    g.cone({.25f,inset,foot},{.25f,inset,z+.2f},.143f,.10f,poleEnamel,detail ? 4 : 8,false);
+    g.beam({.25f,inset,z},{.25f,end,z},.28f,.21f,poleSteel);
+    if (detail) return;
+    g.beam({.25f,inset,z-1.22f},{.25f,lerp(inset,end,.38f),z},.115f,.105f,poleEnamel);
+    g.box({.25f,inset,(.29f+foot)*.5f},{.39f,.39f,.29f-foot},poleSteel);
+}
+
+void bypassSigns(Geo g,const City& city,const Road& r,int node,int detail) {
+    const V2 forward=-departing(r,node);
+    const auto branch=exitHere(city,node,forward);
+    if (branch.empty()) return;
+    const auto through=nextExit(city,node,forward);
+    if (through.empty()) return;
+    const float inner=r.laneOffset(),outer=r.laneOffset(r.lanes-1);
+    const float split=.5f*(inner+outer);
+    const float left=split-3.04f,rightEdge=split+3.04f;
+    guideMast(g,r,.12f,6.94f,detail);
+    guidePanel(g.local({0,left,6.94f}),through,{0,1},inner-left,6,true,false,detail);
+    guidePanel(g.local({0,rightEdge,6.94f}),branch,unit(V2{.75f,1}),outer-rightEdge,6,true,false,detail);
+}
+
+// Select destinations from the actual outgoing street and its direction.
+// The island exit, for instance, is reached via different ramps on either shore.
+std::string_view streetDestination(const City& city,const Road& from,const Road& to,int node) {
+    const V2 d=departing(to,node);
+    const V2 p=city.nodes[node].p.xy();
+    if (to.kind==Street::Ramp && from.kind!=Street::Ramp)
+        return nextExit(city,to.b,-departing(to,to.b));
+    if (to.kind==Street::Ridge) return zoneName(Zone::Highbank);
+    if (to.name=="Highbank Overlook") return "Overlook";
+    if (to.name=="Bay Tunnel") return zoneName(d.x>0 ? Zone::Helix : Zone::Crown);
+    if (to.name=="West Quay Garage") return "Garage";
+    if (to.name=="Ferry Street") {
+        if (from.name=="Ferry Street" && d.y<-.9f) return "High Bridge";
+        return "Ferry Terminal";
+    }
+    if (to.name=="Terminal Road" && d.x<0 && from.name=="Ferry Street") return "High Bridge";
+    if (to.name=="Breakwater Avenue" && from.kind==Street::Ramp) return "Seawall";
+    if (to.name=="Quay Boulevard") {
+        if (d.y>0 && p.y>=900 && p.y<=1275 && from.kind!=Street::Ramp) return "High Bridge";
+        if (d.y>0 && p.y<900) return zoneName(p.y<180 ? Zone::Lantern : Zone::WestQuay);
+        if (d.y<0) return zoneName(p.y>900 ? Zone::Lantern : Zone::Crown);
+    }
+    if (to.name=="Foundry Avenue") {
+        if (d.y>0 && p.y<1275) return zoneName(Zone::Kiln);
+        if (d.y<0) return zoneName(p.y>180 ? Zone::Helix : Zone::Northline);
+    }
+    if (to.name=="North Bank Boulevard" && d.x*p.x<0)
+        return zoneName(d.x>0 ? Zone::Helix : Zone::Crown);
+    if (to.name=="Station Road" && d.y<0) return "Station";
+    if (to.name=="Lantern Road" && d.x<0) return "Old Market";
+    if (to.name=="Crown Approach" || to.name=="Helix Approach")
+        return zoneName(d.x*p.x>0 ? Zone::Highbank : p.x<0 ? Zone::Crown : Zone::Helix);
+    return {};
+}
+
+void approachSign(Geo g,const City& city,const Road& r,int node,int detail) {
+    const V2 forward=-departing(r,node);
+    const Road* turn=nullptr;
+    std::string_view label;
+    int best=0;
+    for (int id:city.nodes[node].roads) {
+        const Road& to=city.roads[id];
+        if (&to==&r || (to.oneWay && to.a!=node) || dot(forward,departing(to,node))<-.85f) continue;
+        const auto name=streetDestination(city,r,to,node);
+        if (name.empty()) continue;
+        const int rank=name=="High Bridge" || name=="Garage" ? 5 : to.kind==Street::Ramp ? 4 :
+                       to.name!=r.name ? 3 : 1;
+        if (rank<=best) continue;
+        best=rank;
+        turn=&to;
+        label=name;
+    }
+    if (!turn) return;
+    const V2 d=departing(*turn,node);
+    const float width=1.56f+.331f*label.size();
+    const float center=std::min(r.halfWidth-width*.5f,.5f*(r.laneOffset()+r.laneOffset(r.lanes-1)));
+    const bool local=turn->kind==Street::Local || r.kind==Street::Ramp;
+    guideMast(g,r,center-width*.45f,5.98f,detail);
+    guidePanel(g.local({0,center,5.98f}),label,{cross(forward,d),dot(forward,d)},0,width,false,local,detail);
+}
+
+void serviceCabinet(Geo g,Zone zone) {
+    const Mat paint=zone==Zone::Kiln ? Mat{0x86735a,.48f,.28f} : Mat{0x667c7f,.4f,.33f};
+    g.box({0,0,(.28f+footing)*.5f},{.98f,.52f,.28f-footing},{0x707477,.72f,0,0,Surface::Concrete});
+    g.box({0,0,.83f},{.89f,.44f,1.15f},paint);
+    g.box({0,0,1.405f},{.96f,.51f,.054f},poleSteel);
+    g.box({0,-.23f,.83f},{.82f,.025f,1.025f},signalBlack);
+    g.box({0,-.244f,.83f},{.79f,.022f,.996f},paint);
+    g.box({.31f,-.27f,.88f},{.034f,.04f,.142f},poleSteel);
+    g.box({-.19f,-.26f,1.16f},{.26f,.015f,.102f},brassBand);
+    for (int i=0;i<5;++i)
+        g.box({0,-.26f,.47f+.045f*i},{.57f,.036f,.018f},signalBlack);
+}
+
+void loadingRail(Geo g,bool freight) {
+    const Mat paint=freight ? Mat{0xdba33b,.40f,.26f} : poleSteel;
+    for (float x:{-1.53f,1.53f}) {
+        g.tube({x,0,footing},{x,0,.97f},.068f,paint,7);
+        g.tube({x,0,.69f},{x,0,.82f},.072f,signalBlack,7,false);
+        g.tube({x,0,.85f},{x,0,.94f},.072f,lit(0xffe9bb,.56f),7,false);
+    }
+    g.tube({-1.53f,0,.96f},{1.53f,0,.96f},.052f,paint,6,false);
+    g.tube({-1.53f,0,.52f},{1.53f,0,.52f},.035f,paint,5,false);
+}
+
+void ridgeMarker(Geo g) {
+    g.cone({0,0,footing},{0,0,1.17f},.073f,.054f,{0xe1ddd3,.46f},5);
+    g.box({0,0,.97f},{.122f,.127f,.245f},signalBlack);
+    g.quad({-.065f,-.046f,.897f},{-.065f,-.046f,1.04f},
+           {-.065f,.046f,1.04f},{-.065f,.046f,.897f},lit(0xffd384,1.1f));
+}
+
+bool signedApproach(const City& city,const Road& r,int node) {
+    if (!incoming(r,node) || r.length()<55) return false;
+    const Junction& j=city.nodes[node];
+    return j.signal || r.kind==Street::Express || r.name=="Ferry Street" ||
+           j.id=="P.W" || j.id=="P.E" || j.id=="P.PullIn" ||
+           (r.name=="Quay Boulevard" && (j.p.y==600 || j.p.y==1100)) ||
+           (r.kind==Street::Avenue && j.roads.size()>2 && j.p.y<=-900);
+}
+
+float advanceDistance(const Road& r) {
+    if (r.kind==Street::Express) return 200;
+    // The lower cross street passes under the bypass between paired terminals.
+    return std::min(65.f,.36f*r.length());
+}
+
+void spanSigns(Geo g,const City& city,const Road& r,float a,float b,int detail) {
+    for (int node:{r.a,r.b}) {
+        if (!signedApproach(city,r,node)) continue;
+        const bool forward=node==r.b;
+        auto place=[&](float distance) {
+            const float s=forward ? r.length()-distance : distance;
+            if (s<a || s>=b) return;
+            const float side=forward ? 1.f : -1.f;
+            V3 origin=r.at(s);
+            origin.z=r.surface(s,side*r.halfWidth).z;
+            Geo at=g.local(origin,heading(r.tangent(s).xy()*side));
+            V3 foot=at.frame.point({0,r.halfWidth+.55f,0});
+            if (!clearSite(city,r,foot,8,1.f)) return;
+            if (r.kind==Street::Express) bypassSigns(at,city,r,node,detail);
+            else approachSign(at,city,r,node,detail);
+        };
+        place(advanceDistance(r));
+        if (r.kind==Street::Express) place(32);
+    }
+}
+
+void verge(Tile& out,const City& city,const Road& r,float s,float side,
+           int index,int detail) {
+    const bool ridge=r.kind==Street::Ridge;
+    const bool walk=r.deck==Deck::Ground && !ridge;
+    const float setback=walk ? .95f : .53f;
+    V3 base=r.surface(s,side*r.halfWidth);
+    const V2 forward=unit(r.tangent(s).xy())*side;
+    base+=V3{right(forward)*setback,0};
+    const int node=side>0 ? r.b : r.a;
+    const float distance=side>0 ? r.length()-s : s;
+    if (signedApproach(city,r,node) && (std::abs(distance-advanceDistance(r))<5.5f ||
+        (r.kind==Street::Express && std::abs(distance-32)<3))) return;
+    if (r.deck==Deck::HighBridge && std::abs(std::abs(base.x+750)-150)<7) return;
+    if (!clearSite(city,r,base,8.3f,2.4f)) return;
+
+    Geo g{out.mesh,pose(base,heading(forward))};
+    const Zone zone=zoneAt(base.xy());
+    if (ridge && index%3!=0) {
+        if (!detail) ridgeMarker(g);
+        return;
+    }
+    lampPost(out,g,zone,detail,r.deck==Deck::Ground ? footing : -.08f);
+    if (detail || !walk) return;
+
+    // Leave the first view out of the ferry garage open to the bridge.
+    if (len2((base-city.garage.p).xy())<90*90) return;
+    if (index%7==0) serviceCabinet(g.local({2.1f,.23f,0}),zone);
+    else if ((zone==Zone::Kiln || zone==Zone::WestQuay || zone==Zone::Breakwater) && index%3==1)
+        loadingRail(g.local({3.4f,0,0}),zone==Zone::Kiln);
+}
+
+void spanFurniture(Tile& out,const City& city,Span span,int detail) {
+    const Road& r=city.roads[span.road];
+    if (r.deck==Deck::Tunnel || span.road==city.garage.road ||
+        (r.oneWay && r.deck==Deck::Ground)) return;
+    const float a=r.arc[span.segment],b=r.arc[span.segment+1];
+    if (detail<2) spanSigns({out.mesh},city,r,a,b,detail);
+
+    // Half-open station intervals keep shared endpoints in exactly one cell.
+    constexpr float pitch=24;
+    const float reserve=r.kind==Street::Express ? 12 : 19;
+    const int gaps=int(std::floor((r.length()-2*reserve)/pitch));
+    const float start=.5f*(r.length()-pitch*gaps);
+    int k=std::max(0,int(std::floor((a-start)/pitch)));
+    for (;k<=gaps && start+k*pitch<b;++k) {
+        const float station=start+k*pitch;
+        if (station<a) continue;
+        const int index=k+int(mixBits(span.road)%42);
+        float side=(index%2==0 || r.oneWay) ? 1.f : -1.f;
+        if (r.kind==Street::Ramp && (city.nodes[r.a].signal ? r.length()-station : station)<85)
+            continue;
+        verge(out,city,r,station,side,index,detail);
+        if (r.kind==Street::Express || r.kind==Street::Avenue)
+            verge(out,city,r,station,-side,index+3,detail);
+    }
+}
+
+} // namespace
+
+void streetFurniture(Tile& out,const City& city,const Cell& cell,int detail) {
+    for (Span span:cell.spans) spanFurniture(out,city,span,detail);
+    if (detail>1) return;
+    for (int node:cell.junctions) {
+        if (!city.nodes[node].signal) continue;
+        signalLayout(city,node,
+            [&](Frame post,float reach){signalSupport({out.mesh,post},reach,detail);},
+            [&](int,Frame main,Frame repeater){
+                housing({out.mesh,main},detail);
+                housing({out.mesh,repeater},detail);
+            });
+    }
+}
+
+void signalGeometry(Mesh& out,const City& city,V3 focus,double time) {
+    for (int node=0;node<int(city.nodes.size());++node) {
+        const Junction& j=city.nodes[node];
+        if (!j.signal || len2(j.p-focus)>170.f*170.f) continue;
+        signalLayout(city,node,[](Frame,float){},[&](int id,Frame main,Frame repeater) {
+            const Light state=signalAt(city,node,id,time);
+            liveAspect({out,main},state);
+            liveAspect({out,repeater},state);
+        });
+    }
+}
+
+} // namespace night

@@ -1,0 +1,204 @@
+#include "NSMesh.h"
+#include <initializer_list>
+#include <numbers>
+
+namespace night {
+namespace {
+
+float phase(double time, double period) {
+    return static_cast<float>(std::remainder(time,period) * (2*std::numbers::pi/period));
+}
+
+float flash(double time, double period) {
+    return 1-smooth(.06f,.23f,static_cast<float>(std::abs(std::remainder(time,period))));
+}
+
+// The longer legs are the fast crossings. Slow down and bank through the turns.
+Frame circuit(V3 center, V2 radii, double time, double period, float bankLimit) {
+    V2 d=dir(phase(time,period));
+    V2 tangent{-radii.x*d.y,radii.y*d.x};
+    float omega=Tau/static_cast<float>(period);
+    float lateral=omega*omega*radii.x*radii.y/len(tangent);
+    float bank=clamp(std::atan(lateral/Gravity),-bankLimit,bankLimit);
+    return pose(center+V3{radii.x*d.x,radii.y*d.y,0},heading(tangent),0,bank);
+}
+
+void lens(Geo g, V3 p, float radius, Mat m) {
+    V3 x{radius,0,0}, y{0,radius,0}, z{0,0,radius};
+    for (V3 side : {x,-x}) {
+        V3 next=cross(Up,side);
+        g.tri(p+side,p+next,p+z,m);
+        g.tri(p+next,p-side,p+z,m);
+        g.tri(p+next,p+side,p-z,m);
+        g.tri(p-side,p+next,p-z,m);
+    }
+}
+
+Mat runningLight(float side) {
+    return lit(side<0 ? 0xff3828 : 0x62e6ae,5);
+}
+
+// Transverse sections from stern to bow, with independent rake and tumblehome.
+std::array<V3,4> section(float x, float bottom, float top, float halfWidth,
+                         float upperWidth, float rake=0) {
+    return {{{x,-halfWidth,bottom},{x,halfWidth,bottom},
+             {x+rake,upperWidth,top},{x+rake,-upperWidth,top}}};
+}
+
+void shell(Geo g, std::initializer_list<std::array<V3,4>> sections, Mat body, Mat roof) {
+    const auto& stern=*sections.begin();
+    g.quad(stern[3],stern[2],stern[1],stern[0],body);
+    for (std::size_t k=1;k<sections.size();++k) {
+        const auto& a=sections.begin()[k-1];
+        const auto& b=sections.begin()[k];
+        for (int i=0;i<4;++i) {
+            int j=(i+1)%4;
+            g.quad(a[i],a[j],b[j],b[i],i==2 ? roof : body);
+        }
+    }
+    const auto& bow=sections.begin()[sections.size()-1];
+    g.quad(bow[0],bow[1],bow[2],bow[3],body);
+}
+
+void windows(Geo g, float halfWidth, float start, float end, float sill, float height,
+             int count, RGB color) {
+    float bay=(end-start)/count;
+    for (float side : {-1.f,1.f}) {
+        for (int i=0;i<count;++i) {
+            V3 center{start+(i+.5f)*bay,side*(halfWidth+.025f),sill};
+            V3 edge{side*bay*(count==1 ? .49f : .42f),0,0};
+            V3 up=Up*height;
+            float glow=count==1 ? 1.25f : (i%4==1 ? .55f : 1.65f);
+            g.quad(center+edge,center-edge,center-edge+up,center+edge+up,lit(color,glow));
+        }
+    }
+}
+
+void commuter(Geo world, V3 focus, double time, int detail) {
+    Frame route=circuit({0,140,280},{1710,1110},time+49,212,.22f);
+    Geo train=world.local(route);
+    bool close=detail<2 && len2(route.origin-focus)<1100*1100;
+    Mat pearl=steel(0xa9bcc5,.27f), keel=steel(0x26364a);
+    for (int i=-1;i<=1;++i) {
+        Geo car=train.local(V3{22.f*i,0,0});
+        float tail=i==-1 ? -8.f : -10.f;
+        float nose=i==1 ? 7.f : 10.f;
+        shell(car,{section(tail,-1.7f,.8f,1.65f,2.1f),
+                   section(nose,-1.7f,.8f,1.65f,2.1f)},keel,pearl);
+        shell(car,{section(tail,.7f,2.2f,2.1f,2.1f),
+                   section(nose,.7f,2.2f,2.1f,2.1f)},glass(),pearl);
+        windows(car,2.1f,tail+.35f,nose-.35f,.92f,1,close ? 7 : 1,0xffd99d);
+        if (i<1) car.box({11,0,.15f},{2.2f,3.25f,3.15f},rubber());
+        for (float side : {-1.f,1.f}) {
+            Geo runner=car.local(V3{0,side*1.8f,-1.15f});
+            shell(runner,{section(-7,-.7f,.35f,.32f,.55f,-.6f),
+                          section(6,-.7f,.35f,.32f,.55f,1.7f)},pearl,keel);
+            if (close) runner.box({-5,0,-.72f},{2.8f,.42f,.08f},lit(0xb1daeb,2));
+        }
+    }
+    shell(train,{section(28.9f,-1.7f,2.2f,1.65f,2.1f),
+                 section(34,-1.1f,.6f,1.2f,1.38f,-.65f)},pearl,glass(0x253d50));
+    shell(train,{section(-33,-1.35f,.75f,1.3f,1.5f,1),
+                 section(-29.9f,-1.7f,2.2f,1.65f,2.1f)},keel,pearl);
+    for (float side : {-1.f,1.f}) {
+        lens(train,{33.77f,side*.92f,-.5f},.44f,lit(0xe1f4ff,6));
+        lens(train,{-32.75f,side*1.1f,-.95f},.39f,lit(0xff4934,4));
+    }
+    lens(train,{0,0,-1.72f},.46f,lit(0xff402c,.45f+6*flash(time,2.4)));
+}
+
+void courier(Geo world, Frame route, V3 focus, double time, int detail) {
+    if (len2(route.origin-focus)>1650*1650) return;
+    Geo g=world.local(route);
+    Mat ceramic=steel(0xb6c3c5), graphite=steel(0x2d3d4b);
+    shell(g,{section(-3.2f,-.34f,.62f,.56f,.51f,.55f),
+             section(.85f,-.85f,1.05f,1.06f,.78f),
+             section(3.1f,-.5f,.1f,.65f,.62f,-.3f)},ceramic,glass());
+    for (float side : {-1.f,1.f}) {
+        Geo wing=g.local(V3{0,0,.33f},side*Pi*.5f);
+        shell(wing,{section(.52f,0,.28f,1.2f,1),
+                    section(4,.54f,.74f,.52f,.45f)},graphite,ceramic);
+        Geo pod=g.local(V3{0,side*4,.9f});
+        shell(pod,{section(-1.9f,-.36f,.4f,.38f,.3f),
+                   section(1.5f,-.32f,.36f,.5f,.3f,-.55f)},graphite,ceramic);
+        lens(pod,{.45f,side*.4f,0},.2f,runningLight(side));
+        if (detail<2 && len2(route.origin-focus)<480*480)
+            pod.box({-.45f,0,-.365f},{1.95f,.47f,.045f},lit(0xd3eafa,2));
+    }
+    lens(g,{-3.15f,0,-.28f},.22f,lit(0xffefe1,.65f+4*flash(time,1.8)));
+}
+
+void wake(Geo g, float length, double time) {
+    float swell=std::sin(phase(time,3.8));
+    for (float side : {-1.f,1.f}) {
+        V3 a{-length*.43f,side*3.4f,.075f}, b{-length*.81f,side*(5.4f+swell*.25f),.06f};
+        V3 c{-length*1.35f,side*8.7f,.04f};
+        V3 width{0,.68f,0};
+        g.quad(a+width*.3f,b+width,b-width,a-width*.3f,Mat(0x8ca3ae,.48f));
+        g.tri(b-width,b+width,c,Mat(0x566f7f,.46f));
+    }
+}
+
+void ferry(Geo world, V3 focus, Frame route, double time, int detail, float length, RGB stripe) {
+    float distance=len(route.origin-focus);
+    if (distance>3100) return;
+    bool close=detail<2 && distance<(detail==0 ? 560 : 360);
+    float wave=std::sin(phase(time,4.3));
+    Geo level=world.local(route);
+    Geo g=level.local({0,0,.095f*wave},0,.009f*std::sin(phase(time,5.7)),.019f*wave);
+    float stern=-length*.5f, bow=length*.5f;
+    Mat ivory{0xd8d7cb,.47f}, slate=steel(0x32414d);
+    shell(g,{section(stern,-1,2.5f,3.25f,3.8f,-.45f),
+             section(bow-7,-1,2.5f,3.4f,3.8f),
+             section(bow-2,-1,3.15f,.3f,.44f,2)},Mat(stripe),slate);
+    shell(g,{section(stern+2,2.45f,5.4f,3.32f,3.32f,1),
+             section(bow-7,2.45f,5.4f,3.32f,3.32f,-1.4f)},ivory,ivory);
+    windows(g,3.32f,stern+3.5f,bow-8.7f,3.25f,1.38f,close ? int(length/3) : 1,0xffc782);
+    shell(g,{section(stern+5,5.35f,8.1f,1.18f,1,-1),
+             section(stern+8,5.35f,8.1f,1.18f,1,-1)},Mat(stripe),slate);
+    Geo bridge=g.local(V3{bow-11,0,5.4f});
+    shell(bridge,{section(-3,-.05f,2.05f,2.55f,2.9f,-.6f),
+                  section(2,-.05f,2.05f,2.55f,2.9f,.68f)},glass(0x334556),ivory);
+    bridge.box({-.5f,0,2.13f},{6.8f,6.3f,.23f},ivory);
+    bridge.box({-1,0,3.7f},{.24f,.24f,3},slate);
+    lens(bridge,{-1,0,5.25f},.25f,lit(0xfff1ce,5));
+    for (float side : {-1.f,1.f})
+        lens(bridge,{1.9f,side*3.12f,2.24f},.2f,runningLight(side));
+    if (close) {
+        g.box({-2.5f,0,5.51f},{length-11,7.08f,.27f},slate);
+        bridge.box({-1,0,4.31f},{.28f,3.1f,.22f},ivory,phase(time,2.6));
+        for (float side : {-1.f,1.f})
+            g.box({-3.7f,side*3.81f,2.36f},{length-6.7f,.16f,.22f},rubber());
+    }
+    if (distance<900 && detail<2) wake(level,length,time);
+}
+
+void buoy(Geo world, V3 focus, V2 p, float side, double time) {
+    if (len2(p-focus.xy())>1250*1250) return;
+    float swell=std::sin(phase(time+side*.3,3.1));
+    Geo g=world.local({p,.15f*swell},0,.07f*swell,.05f*std::cos(phase(time,4.1)));
+    Mat enamel{side<0 ? 0x17765fU : 0xab3828U,.38f};
+    g.cone({0,0,-.45f},{0,0,.87f},1.24f,.85f,enamel,6);
+    g.cone({0,0,.84f},{0,0,3.1f},.55f,.22f,steel(0xb3b9b2),5);
+    lens(g,{0,0,3.24f},.35f,lit(side<0 ? 0x62e6ae : 0xff3828,.6f+5*flash(time,4)));
+}
+
+} // namespace
+
+void cityMotion(Mesh& out, const City&, V3 focus, double time, int detail) {
+    Geo world{out};
+    commuter(world,focus,time,detail);
+    courier(world,circuit({-567,619,67},{108,550},time+6,138,.27f),focus,time,detail);
+    courier(world,circuit({461,192,91},{126,555},time+89,157,.27f),focus,time+1,detail);
+
+    // Keep each service clear of the bridge piers and the island shoreline.
+    ferry(world,focus,circuit({-580,1090,0},{126,84},time+34,132,0),time,detail,28,0x245463);
+    ferry(world,focus,circuit({0,75,0},{550,355},time+95,427,0),time+1,detail,38,0x923a2d);
+    ferry(world,focus,circuit({110,2200,0},{825,242},time+301,650,0),time+2,detail,46,0x233c56);
+    for (float side : {-1.f,1.f}) {
+        buoy(world,focus,{-580+136*side,1210},side,time);
+        buoy(world,focus,{-580+136*side,1620},side,time+1.5);
+    }
+}
+
+} // namespace night
