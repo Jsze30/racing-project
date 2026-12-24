@@ -1,6 +1,7 @@
 #include "Host/NSUpload.h"
 
 #include "GameFramework/Actor.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "ProceduralMeshComponent.h"
 #include "UObject/StrongObjectPtrTemplates.h"
@@ -21,7 +22,7 @@ void writeVertex(FProcMeshVertex& out, const Vertex& v, const FVector& origin) {
     out.Normal = vector(v.n);
     out.UV0 = FVector2D(v.uv.x, v.uv.y);
     out.UV1 = FVector2D(v.mat.rough, v.mat.metal);
-    out.UV2 = FVector2D(v.mat.glow, 0);
+    out.UV2 = FVector2D(v.mat.glow, v.mat.shelter / 255.f);
     out.UV3 = FVector2D::ZeroVector;
     const RGB rgb = v.mat.color;
     out.Color = FColor(uint8(rgb >> 16), uint8(rgb >> 8), uint8(rgb), 255);
@@ -55,6 +56,7 @@ void finishTangent(FProcMeshVertex& v) {
 class MeshUpload final : public Upload {
     AActor* owner;
     TStrongObjectPtr<UMaterialInterface> materials[surfaceCount];
+    float roadWetness = -1.f;
     TArray<int32> localIndex;
     FProcMeshSection staging;
 
@@ -68,6 +70,24 @@ public:
                 UE_LOG(LogTemp, Error, TEXT("Missing Nightspan surface material %s"), *path);
             }
         }
+    }
+
+    void setRoadWetness(float wetness) override {
+        check(IsInGameThread());
+        if (wetness == roadWetness) return;
+        static const FName parameter(TEXT("RoadWetness"));
+        for (Surface surface : {Surface::Asphalt, Surface::Marking}) {
+            auto& material = materials[int32(surface)];
+            if (!material) continue;
+            auto* instance = Cast<UMaterialInstanceDynamic>(material.Get());
+            if (!instance) {
+                instance = UMaterialInstanceDynamic::Create(material.Get(), owner);
+                if (!ensure(instance)) continue;
+                material.Reset(instance);
+            }
+            instance->SetScalarParameterValue(parameter, wetness);
+        }
+        roadWetness = wetness;
     }
 
     UProceduralMeshComponent* create(bool castShadow) override {

@@ -93,6 +93,8 @@ struct City {
     float mouth(int node) const;
     bool forkAlong(const Road& r,int node) const;
     bool onStripe(const Hit& hit) const;
+    float rainExposure(const Road& road,float s) const;
+    float tunnelDepth(V3 p,int road) const; // Metres from the nearer portal, zero outside.
     // Share the layout between pavement painting and the tire contact model.
     // A period of zero is solid. All distances are measured in metres.
     template<class Emit>

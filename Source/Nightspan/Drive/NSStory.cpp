@@ -8,7 +8,7 @@ constexpr StorySite sites[] = {
     {Zone::Crown,{-1410,-434,6},"Seven days",
      "On Crown Approach, two silver tanks promised the trading floors seven days of power. The market had eleven minutes."},
     {Zone::Lantern,{-1672,592,6},"Above the blue",
-     "On Lantern Road the blue stripe marks the flood of 2068. The fishmongers moved every socket above it. Even the lowest is over 1.84 m up."},
+     "On Lantern Road the blue stripe marks the flood of 2068. The fishmongers moved every socket above it. Even the lowest is over six feet up."},
     {Zone::WestQuay,{-993,1091,6},"The last sailing",
      "The board over Slip 2 still says 00:40. The ledger says nobody sailed. Iona Venn drove the first truck up the unfinished bridge."},
     {Zone::Breakwater,{-195,1009,6},"The handwheel",
@@ -117,7 +117,7 @@ void floodBoard(Tile& out,Geo g,int lod) {
     hood(out,g,{.11f,0,2.99f},2.94f,lod);
     inlay(g,{.197f,0,1.84f},7.84f,.12f,tideBlue);
     inlay(g,{.125f,0,2.38f},2.39f,.76f,tideBlue);
-    imprint(g,{.14f,0,2.38f},"1.84 M",.59f);
+    imprint(g,{.14f,0,2.38f},"6 FT",.59f);
     imprint(g,{.14f,0,1.26f},"2068",.62f,enamel);
     if (lod) return;
     imprint(g,{.14f,0,.72f},"17 OCT",.26f,enamel);

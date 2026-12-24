@@ -1,65 +1,87 @@
 # Nightspan
 
-[![The Vesper crossing High Bridge toward Port Sable](Site/poster.jpg)](https://racing-project-gamma.vercel.app/)
+[![Drive through Port Sable in Nightspan](Site/poster.jpg)](https://racing-project-gamma.vercel.app/)
 
-The departure board at West Quay still reads 00:40.
-No car ferry has left Slip 2 in twenty-eight years.
-Tonight you have the keys to everything in the garage.
+Nightspan is a single-player, open-world driving game for Apple silicon Macs.
+You have the keys to four cars and two motorcycles in [Port Sable, 2096](docs/design/port-sable.md).
+Explore eight districts and about 72 miles of roads, from Bay Tunnel to the switchbacks of Highbank Pass.
 
-Nightspan is a single-player, open-world driving game for Apple silicon Macs, built in Unreal Engine 5.9.
-Explore eight districts across [Port Sable in 2096](docs/design/port-sable.md), a harbor city with about 115 km of roads.
-Cross both bridges via Breakwater, dive beneath the harbor in Bay Tunnel or take the 11.75 km Highbank Pass.
-Pick one of four original cars or two motorcycles, set a route or just drive.
+**[Build for Mac](#build-for-mac)** with Unreal Engine 5.9 and Xcode.
+The download is source only.
 
-[Watch all six vehicles in motion](https://racing-project-gamma.vercel.app/) · [Build for Mac](#build-for-mac) · [Controls](#controls)
+[Watch gameplay](https://racing-project-gamma.vercel.app/) · [First drive](#first-drive) · [Time and weather](#time-and-weather) · [Controls](#controls)
 
 ## First drive
 
-Ease left out of the garage onto Ferry Street.
-For a skyline view, set a route to Highbank and take the pass up to the old beacon.
-Open the city atlas to read the history of each district.
-In the garage, use up and down to select a vehicle and left and right to try its seven paint finishes.
-Choose Drive to save that vehicle's color, or go back to discard the preview.
+You start in the Kestrel R at West Quay Garage.
+Hold **W** to accelerate, steer with **A** and **D**, and brake with **S**.
+On a controller, use **RT** for power, the **left stick** to steer and **LT** to brake.
 
-| Vehicle | What to try |
-| --- | --- |
-| Kestrel R | Roll off the gas before a bend, then feed power back to the rear wheels on the way out. |
-| Alba GT | Use the strong regenerative braking to slow for the lights in Lantern. |
-| Vesper 12 | Watch the airbrake rise under hard braking above 90 km/h. |
-| Halcyon | Accelerate through a long bend and feel the electric drivetrain shift torque between the rear wheels. |
-| Kite 900 | Take the six-speed bike up Highbank Pass and lean into the switchbacks. |
-| Wraith | Ride through the tunnel in cockpit view and listen to the single-speed electric motor. |
+Ease left onto Ferry Street and open **City atlas** with **M** or **D-pad right**.
+Select **Highbank** and press **Return** or **A** to follow directions to the old beacon.
+
+## Time and weather
+
+A full day takes one hour of driving.
+Clouds and rain move in on their own schedule.
+Roads stay slick after the rain stops and regain grip as they dry.
+
+Press **T** while driving or choose **Time & weather** in the pause menu.
+In photo mode, press **T** or **Y** to adjust the scene without losing your framing.
+
+| Action | Keyboard | Xbox controller |
+| --- | --- | --- |
+| Switch between Time of day and Weather | Tab | X |
+| Change the hour or choose weather | Left / Right | D-pad left / right |
+| Adjust time in five-minute steps | Down / Up | D-pad down / up |
+| Freeze or resume the selected setting | Return | A |
+| Go back | Esc | B |
+
+Weather options are **Clear**, **Cloudy**, **Drizzle**, **Rain** and **After rain**.
+For a rainy sunset, freeze the clock at 18:00, then switch to **Weather** and select **Rain**.
+Leave weather on **Changing** to watch the rain clear or freeze it too.
+When you leave the menu, Nightspan saves each **Fixed** setting for your next drive.
 
 ## Controls
 
-| Action | Keyboard and mouse | Controller with Xbox button labels |
+| Action | Keyboard and mouse | Xbox controller |
 | --- | --- | --- |
 | Accelerate, brake, steer | W, S, A / D or arrows | RT, LT, left stick |
 | Reverse or drive | Release W, stop, hold S and tap R | Release RT, stop, hold LT and tap X |
 | Handbrake | Space | A |
 | Camera, look around, rear view | C, mouse, hold Q | Y, right stick, hold RB |
-| Garage | G or 1 to 6 | D-pad up |
-| Preview paint in the garage | Left / Right | D-pad left / right |
-| City atlas, route list | M for the map, Tab for the list | D-pad right for the map |
+| [Garage](#garage) | G or 1 to 6 | D-pad up |
+| City atlas | M or Tab for the route list | D-pad right |
 | Select and confirm | Arrows, Return | D-pad, A |
 | Return to the road after a crash | Hold Backspace for one second | Hold D-pad left for one second |
+| [Time and weather](#time-and-weather) | T | Pause menu, or Y in photo mode |
 | Photo mode, capture | P, Return | D-pad down, A |
-| Adjust photo distance and field of view | W / S, A / D | Triggers, bumpers |
-| Show this session's last photo in Finder | F in photo mode | Y in photo mode |
-| Show instruments or switch graphics | H, F6 or pause menu | Pause menu |
+| Orbit, adjust distance, change lens | Mouse, W / S, A / D | Right stick, triggers, LB / RB |
+| Show this session's last photo in Finder | F in photo mode | X in photo mode |
+| Toggle instruments, switch graphics | H, F6 | Pause menu |
 | Pause, go back | Esc | Menu or B |
+
+## Garage
+
+Press **G** or **D-pad up** anywhere on the road.
+Use up and down to pick a vehicle and left and right to preview its seven paint finishes.
+Choose **Drive** to save the color for that vehicle or go back to discard the preview.
+
+| Vehicle | What to try |
+| --- | --- |
+| Kestrel R | Ease off before a bend, then feed power back to the rear wheels. |
+| Alba GT | Lift off the throttle to slow down with regenerative braking. |
+| Vesper 12 | Watch the airbrake rise under hard braking above 56 mph. |
+| Halcyon | Accelerate through a bend as the electric motors shift torque between the rear wheels. |
+| Kite 900 | Lean into the switchbacks on Highbank Pass. |
+| Wraith | Ride through Bay Tunnel in cockpit view and listen to the electric motor. |
 
 ## Build for Mac
 
-The download contains the editable project and its source art.
-There is no notarized public installer yet.
-The build signs the app locally for your Mac.
-
 Install [Unreal Engine 5.9](https://www.unrealengine.com/download) and full Xcode.
 Open Xcode once to finish setup, select it under Settings > Locations > Command Line Tools and install the [Metal Toolchain](https://developer.apple.com/documentation/xcode/downloading-and-installing-additional-xcode-components).
-The tested setup for both builds used Unreal Engine 5.9.0 (61469031) and Xcode 27.3 on macOS 26.7.3.
 
-Unzip the download and open Terminal in `racing-project-main`, the folder containing `Nightspan.uproject`.
+Unzip the [Mac source](https://github.com/Jsze30/racing-project/archive/refs/heads/main.zip) and open Terminal in `racing-project-main`, the folder containing `Nightspan.uproject`.
 If you installed Unreal outside `/Users/Shared/Epic Games/UE_5.9`, first run `export UE_ROOT="/path/to/UE_5.9"` with the absolute path to the folder that contains `Engine`.
 Build and open the optimized game with one command.
 
@@ -67,13 +89,9 @@ Build and open the optimized game with one command.
 /bin/bash Tools/Build/mac.sh Shipping && open Artifacts/Shipping/Mac/Nightspan.app
 ```
 
-The build compiles the editor module, authors materials, cooks content and verifies the packaged app.
+The build signs and verifies the app locally for this Mac.
 After that, open `Artifacts/Shipping/Mac/Nightspan.app` directly to play.
-Run `/bin/bash Tools/Build/mac.sh Dmg` to put the last Shipping build in a verified local disk image at `Artifacts/Nightspan-Mac.dmg`.
 For recorded inputs and performance measurements, run `/bin/bash Tools/Build/mac.sh Development` to build `Artifacts/Development/Mac/Nightspan.app`.
-The packaged game runs without Xcode or the Unreal Editor.
-The tested Shipping app occupied 417 MB and its disk image was 237 MB.
-The clean project folder after the Shipping build occupied 3.25 GB, excluding Unreal, Xcode and external caches.
 
 ## Editing Port Sable
 
@@ -88,10 +106,8 @@ The simulation advances at 120 Hz, independently of display rate.
 Tire grip, weight transfer, suspension travel, motorcycle lean and collisions all use the same [road network](docs/design/roads.md).
 The first launch selects High on Macs with 24 GB of memory or more and Core on smaller Macs.
 Press F6 to switch and save the preset.
-High targets 60 FPS on a 48 GB M5 Pro.
-Core targets 30 FPS on an 8 GB M3 and keeps the same city, fleet, traffic and handling.
-It lowers the rendering resolution, shortens the distance at which the most detailed meshes appear and reduces lighting and reflection costs.
-The 8 GB Mac still needs a hardware test.
+High caps the frame rate at 60 FPS and Core at 30 FPS.
+Core reduces rendering resolution, lighting detail and reflections while keeping the same city, traffic and handling.
 
 Run `./Tools/DriveLab/run.sh` with a C++20 compiler for the handling checks and two 63 km simulation drives.
 After a Development build, `python3 Tools/DriveLab/turns.py` repeats the [24 packaged driving checks](docs/design/playback.md#repeat-the-handling-checks-in-unreal).

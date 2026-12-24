@@ -53,7 +53,7 @@ A chipped square on a van, taxi or workshop door still means the same thing.
 | District | What survives | What changed |
 |---|---|---|
 | West Quay | The ferry board is fixed at 00:40 over car slip 2. | The old inspection bay is the motor cooperative. Foot ferries still use slip 1. |
-| Lantern | A blue band 1.84 m above the pavement runs through the market. | New storefronts have removable gates and power outlets above the band. |
+| Lantern | A blue band six feet above the pavement runs through the market. | New storefronts have removable gates and power outlets above the band. |
 | Crown | The exchange kept its original seven-day backup tanks. | The hotel advertises guaranteed dry rooms where the evacuation office used to be. |
 | Breakwater | A brass plate on the sea gate shows the manual release at 00:29. | The radar now watches the inland basin as well as the sea. |
 | Kiln | Returned fish bins still carry chipped white paint. | Refrigeration trucks share the road with driverless freight carts. |

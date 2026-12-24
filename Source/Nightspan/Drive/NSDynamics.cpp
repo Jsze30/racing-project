@@ -93,14 +93,15 @@ static V2 roadSlope(const Hit& hit) {
            - right(along) * std::tan(hit.bank);
 }
 
-static float pavement(const City& city, const Hit& h, float& height) {
-    const Road& road=city.roads[h.road];
+static float pavement(const City& city, const Hit& h, float& height, float wet) {
+    const Road& road = city.roads[h.road];
+    const float dry = 1.f - sat(wet * city.rainExposure(road, h.s));
     const float edge = std::min(h.s, road.length() - h.s);
     const bool bridge = road.deck == Deck::HighBridge || road.deck == Deck::LowBridge;
     if (bridge && edge < 1.2f) {
         // Feather the expansion plate back to the approach elevation at the seam.
         height += .004f * smooth(.60f, 0.f, std::abs(edge - .60f));
-        if (edge < .10f) return .54f;
+        if (edge < .10f) return lerp(.54f, .78f, dry);
     }
     // Adjacent roads have different ripple phases. Fade to the common
     // junction surface before either arm can take ownership of a tire.
@@ -109,11 +110,10 @@ static float pavement(const City& city, const Hit& h, float& height) {
     const float ripple = .0017f * std::sin(1.43f * h.s + .5f * h.offset)
                        + .0009f * std::sin(3.61f * h.s - h.offset);
     height += smooth(start, start + 6.f, edge) * ripple;
-    if (city.onStripe(h)) return .63f;
-    return road.deck == Deck::Tunnel ? 1.f : .86f;
+    return city.onStripe(h) ? lerp(.63f, .90f, dry) : lerp(.86f, 1.f, dry);
 }
 
-static TirePatch suspension(Vehicle& v, const Spec& s, const City& city, int i, V2 forward, float dt) {
+static TirePatch suspension(Vehicle& v, const Spec& s, const City& city, int i, V2 forward, float dt, float wet) {
     Wheel& w = v.wheels[i];
     const bool front = i < 2;
     const float x = (front ? .5f : -.5f) * s.wheelbase;
@@ -135,7 +135,7 @@ static TirePatch suspension(Vehicle& v, const Spec& s, const City& city, int i, 
         return patch;
 
     float height = city.tireHeight(contact,h,front ? s.frontRadius : s.rearRadius);
-    patch.surface = pavement(city, h, height);
+    patch.surface = pavement(city, h, height, wet);
     const float relative = height - v.p.z - v.heave;
     const float compression = relative - x * std::sin(v.pitch)
         + (s.bike ? section * (1.f - std::cos(patch.camber)) : y * std::sin(v.roll));
@@ -444,7 +444,7 @@ static void advanceBody(Vehicle& v, const Spec& s, const City& city, V2 forward,
     v.heave += vertical * dt + (oldZ - v.p.z) + offset * (std::sin(oldPitch) - std::sin(v.pitch));
 }
 
-void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, float dt) {
+void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, float dt, float wet) {
     if (dt <= 0.f) return;
     const Spec& s = spec(v.model);
     const V2 forward = dir(v.yaw);
@@ -474,7 +474,7 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
     const int stride = s.bike ? 2 : 1;
     std::array<TirePatch, 4> patches{};
     for (int i = 0; i < 4; i += stride)
-        patches[i] = suspension(v, s, city, i, forward, dt);
+        patches[i] = suspension(v, s, city, i, forward, dt, wet);
     if (!s.bike) {
         antiRoll(v.wheels[0], v.wheels[1], s.frontBar);
         antiRoll(v.wheels[2], v.wheels[3], s.rearBar);

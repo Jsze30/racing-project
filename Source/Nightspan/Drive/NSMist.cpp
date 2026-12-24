@@ -31,18 +31,84 @@ float cycle(double turns) {
     return float(turns - std::floor(turns));
 }
 
+// Keep a bright center with zero energy at both ends and along both edges.
+// A drop narrower than a pixel still covers a sample as the camera moves.
+void streak(Geo g, V3 center, V3 ray, V3 velocity, float depth, float glow) {
+    const V3 normal = -unit(ray);
+    const V3 side = cross(normal,velocity);
+    const float speed = len(side);
+    if (speed < .5f) return;
+    const V3 across = side*(.0021f*depth/speed);
+    const V3 along = velocity*std::min(.009f,.034f*depth/speed);
+    // Spread the same light over a longer trace at speed.
+    glow *= smooth(.5f,2.f,speed)*std::sqrt(9.f/std::max(9.f,speed));
+    auto vertex = [&](V3 p, float weight) {
+        return g.vertex(center+p,normal,{}, {0xc8e1f5,.5f,0,glow*weight,Surface::Spill});
+    };
+    const auto hub = vertex({},1);
+    vertex(along,0);
+    vertex(across,0);
+    vertex(-along,0);
+    vertex(-across,0);
+    for (unsigned i = 0; i < 4; ++i)
+        g.face(hub,hub+1+i,hub+1+(i+1)%4);
+}
+
+// Spans belong to their midpoint cell. Collect only nearby roofs once per
+// frame, so a street under a viaduct needs no road queries per raindrop.
+int rainCover(const City& city, V3 eye, std::span<Span> roofs) {
+    constexpr float reach = 36;
+    int count = 0;
+    for (int y = cellCoord(eye.y-reach); y <= cellCoord(eye.y+reach); ++y) {
+        for (int x = cellCoord(eye.x-reach); x <= cellCoord(eye.x+reach); ++x) {
+            const auto cell = city.cells.find(cellKey(x,y));
+            if (cell == city.cells.end()) continue;
+            for (Span span : cell->second.spans) {
+                const Road& road = city.roads[span.road];
+                if (road.deck == Deck::Ground || road.deck == Deck::Cutting) continue;
+                const int i = span.segment;
+                const V3 mid = .5f*(road.path[i]+road.path[i+1]);
+                if (len2((mid-eye).xy()) > reach*reach) continue;
+                if (std::size_t(count) == roofs.size()) return count;
+                roofs[count++] = span;
+            }
+        }
+    }
+    return count;
+}
+
+bool sheltered(const City& city, std::span<const Span> roofs, V3 p, float margin, float rise) {
+    if (city.garage.road >= 0 && len2((p-city.garage.p).xy()) < 21*21) {
+        // The inspection shed and the shorter canopy behind the launch bay.
+        const V2 apron = rotate((p-city.garage.p).xy(),-city.garage.yaw);
+        const float z = p.z-city.garage.p.z;
+        if (z <= 7.3f+rise && std::abs(apron.x) <= 6.72f+margin &&
+            std::abs(apron.y-2.9f) <= 7.65f+margin) return true;
+        if (z <= 6.5f+rise && std::abs(apron.x+13.1f) <= 4.7f+margin &&
+            std::abs(apron.y) <= 4.75f+margin) return true;
+    }
+    for (Span span : roofs) {
+        const Road& road = city.roads[span.road];
+        const V3 a = road.path[span.segment], d = road.path[span.segment+1]-a;
+        const bool tunnel = road.deck == Deck::Tunnel;
+        const V2 delta = p.xy()-a.xy();
+        const float run2 = len2(d.xy());
+        const float t = dot(delta,d.xy())/std::max(.0001f,run2);
+        const float edge = std::max(-t,t-1);
+        const float end = margin + (tunnel ? 1.2f : .35f);
+        if (edge > 0 && edge*edge*run2 > end*end) continue;
+        const float top = a.z+d.z*sat(t)+(tunnel ? 7.f : .5f);
+        if (p.z > top+rise) continue;
+        const float width = road.halfWidth+1.f+margin;
+        const float lateral = cross(delta,d.xy());
+        if (lateral*lateral <= width*width*run2) return true;
+    }
+    return false;
+}
+
 float exposureToRain(const City& city, const Hit& hit) {
     if (!hit.valid() || hit.distance > hit.halfWidth) return 0;
-    const Road& road = city.roads[hit.road];
-    if (road.deck == Deck::Tunnel) return 0;
-    const float edge = std::min(hit.s,road.length()-hit.s);
-    if (edge < 10) {
-        const int node = hit.s < road.length()*.5f ? road.a : road.b;
-        if (node >= 0)
-            for (int id : city.nodes[node].roads)
-                if (city.roads[id].deck == Deck::Tunnel) return smooth(4,10,edge);
-    }
-    return 1;
+    return city.rainExposure(city.roads[hit.road], hit.s);
 }
 
 V2 contactGrade(const Hit& hit) {
@@ -54,9 +120,9 @@ RGB sprayColor(bool braking) {
     return braking ? 0xffb2aa : 0xb8d7f5;
 }
 
-void spray(Geo g, const City& city, const Vehicle& v, double time, int count) {
+void spray(Geo g, const City& city, const Vehicle& v, double time, int count, float wet) {
     const float speed = v.speed();
-    if (v.parking || speed <= 6) return;
+    if (wet <= 0 || v.parking || speed <= 6) return;
     const Spec& s = spec(v.model);
     const V2 forward = dir(v.yaw), lateral = right(forward);
     const float force = smooth(6,28,speed);
@@ -66,8 +132,8 @@ void spray(Geo g, const City& city, const Vehicle& v, double time, int count) {
         const float offset = s.bike ? .09f*std::sin(v.roll) : .5f*side*s.track;
         const V2 arm = lateral*offset - forward*(.5f*s.wheelbase);
         const Hit hit = city.sample(v.p + V3{arm,0},v.road);
-        const float wet = exposureToRain(city,hit);
-        if (!wet) continue;
+        const float exposure = exposureToRain(city,hit);
+        if (!exposure) continue;
 
         // Follow the contact plane through banking and braking. The wake
         // trails the axle's actual velocity, including yaw and lateral slip.
@@ -78,7 +144,7 @@ void spray(Geo g, const City& city, const Vehicle& v, double time, int count) {
         const V3 contact{v.p.xy()+arm,hit.groundZ};
         const float reach = std::min(3.3f,.14f*speed);
         const float spread = s.bike ? 0.f : side;
-        const float energy = wet * force * (.56f/count);
+        const float energy = wet * exposure * force * (.56f/count);
         for (int j = 0; j < count; ++j) {
             const float age = cycle(time*5 + float(j)/count + .37f*i);
             const float curl = std::sin(5*age + j*2.4f + i);
@@ -195,7 +261,69 @@ void curbSteam(Geo g, const City& city, V3 focus, double time, bool high) {
 
 } // namespace
 
-void trafficSpray(Mesh& out, const City& city, const TrafficCar& car, const Frame& frame, V3 eye, float fade) {
+void rainfall(Mesh& out, const City& city, const Vehicle& player, const Frame& eye,
+              double time, int detail, float rain, float daylight) {
+    if (rain <= 0) return;
+    if (std::size_t(player.road) < city.roads.size()) {
+        const Road& road = city.roads[player.road];
+        // Keep the exterior visible through either portal.
+        if (road.deck == Deck::Tunnel && !road.path.empty() &&
+            len2(eye.origin-road.path.front()) > 24*24 && len2(eye.origin-road.path.back()) > 24*24) return;
+    }
+    std::array<Span,96> spans;
+    const int count = rainCover(city,eye.origin,spans);
+    const auto roofs = std::span(spans).first(count);
+    const Spec& vehicle = spec(player.model);
+    const Frame body = player.body();
+    // Integrate the gust so position and shutter direction agree even when
+    // time is paused or replayed. Keep wind in harbor coordinates.
+    const double gust = time*.63;
+    const V3 wind{.74f,-1.64f-.56f*float(std::sin(gust)),0};
+    const double driftY = -1.64*time + (.56/.63)*std::cos(gust);
+    const float light = lerp(.18f,.48f,daylight)*std::sqrt(rain);
+    const int samples = detail == 0 ? 2048 : 896;
+    int budget = detail == 0 ? 480 : 208;
+    for (int i = 0; i < samples && budget > 0; ++i) {
+        Rng rng{mixBits(i+0x5e41ab39u)};
+        const float strength = smooth(0,.14f,rain-.86f*rng.value());
+        if (!strength) continue;
+        const float fall = rng.range(5.2f,9.1f);
+        // Two periodic volumes put more samples near the lens. The camera
+        // selects the nearest copy, never the seed or the trajectory.
+        const float radius = i%4 ? 11.f : 5.5f;
+        const V3 lead = eye.x*(radius*.6f);
+        const V3 focus = eye.origin+lead;
+        auto wrap = [&](double position) {
+            return radius*(2*cycle(position/(2*radius)+rng.value())-1);
+        };
+        const V3 offset{wrap(.74*time-focus.x),wrap(driftY-focus.y),wrap(-fall*time-focus.z)};
+        const float r2 = len2(offset)/(radius*radius);
+        if (r2 >= 1) continue;
+        const V3 ray = lead+offset;
+        const float depth = dot(ray,eye.x);
+        if (depth <= 1.2f || std::abs(dot(ray,eye.z)) > .9f*depth ||
+            std::abs(dot(ray,eye.y)) > 2.3f*depth) continue;
+        const V3 p = eye.origin+ray;
+        // Leave room for downhill grades without tipping the rain cutoff
+        // with a leaning bike. The depth buffer handles the pavement itself.
+        if (p.z < player.p.z-2.5f) continue;
+        const V3 velocity = wind-Up*fall-player.velocity;
+        const float margin = .009f*len(velocity)+.04f;
+        const V3 local = p-body.origin;
+        if (!vehicle.bike && dot(local,body.z) <= vehicle.height+margin &&
+            std::abs(dot(local,body.x)) <= .5f*vehicle.length+margin &&
+            std::abs(dot(local,body.y)) <= .5f*vehicle.width+margin) continue;
+        if (sheltered(city,roofs,p,margin,.009f*std::abs(velocity.z)+.04f)) continue;
+        const float fade = smooth(1,.36f,r2)*smooth(1.2f,3.5f,depth);
+        const float glow = light*strength*fade*rng.range(.32f,1.25f);
+        if (glow < .003f) continue;
+        streak({out},p,ray,velocity,depth,glow);
+        --budget;
+    }
+}
+
+void trafficSpray(Mesh& out, const City& city, const TrafficCar& car, const Frame& frame, V3 eye, float fade, float wet) {
+    fade *= wet;
     if (fade <= 0 || car.speed <= 6 || car.hold < 0 || std::size_t(car.road) >= city.roads.size()) return;
     const Road& road = city.roads[car.road];
     // A car keeps the incoming road ID across a portal connector.
@@ -218,8 +346,8 @@ void trafficSpray(Mesh& out, const City& city, const TrafficCar& car, const Fram
         if (car.node < 0 && hit.valid() && hit.road != car.road && city.branch(city.roads[hit.road]) &&
             station >= 0 && station <= road.length())
             ground = road.surface(station,direction*(road.laneOffset(car.lane)+wheels[i].origin.y)).z;
-        const float wet = exposureToRain(city,hit)*smooth(.14f,.04f,std::abs(wheel.z-ground));
-        if (!wet) continue;
+        const float exposure = exposureToRain(city,hit)*smooth(.14f,.04f,std::abs(wheel.z-ground));
+        if (!exposure) continue;
         const V2 grade = contactGrade(hit);
         const V2 side = right(forward)*(i == 0 ? -1.f : 1.f);
         const V3 across{side,dot(grade,side)}, back{-forward,-dot(grade,forward)};
@@ -228,7 +356,7 @@ void trafficSpray(Mesh& out, const City& city, const TrafficCar& car, const Fram
         const V3 trail = back + across*(.19f+.03f*flutter);
         const V3 root = contact + trail*.68f + Up*.105f;
         const V3 tail = contact + trail*(1.1f+.55f*force+.07f*flutter) + Up*(.14f+.04f*force);
-        const float energy = wet*fade*force*smooth(2.8f,4.3f,len((tail-eye).xy()));
+        const float energy = exposure*fade*force*smooth(2.8f,4.3f,len((tail-eye).xy()));
         // Two overlapping fans per tire. Tilt the second across the track
         // so a passing car and a car seen from behind both catch the light.
         wisp({out},root,trail*.55f+Up*.05f,Up*.08f+across*.10f,color,.12f*energy);
@@ -236,12 +364,12 @@ void trafficSpray(Mesh& out, const City& city, const TrafficCar& car, const Fram
     }
 }
 
-void roadMist(Mesh& out, const City& city, const Vehicle& player, double time, int detail) {
+void roadMist(Mesh& out, const City& city, const Vehicle& player, double time, int detail, float wet) {
     if (std::size_t(player.road) >= city.roads.size() ||
         city.roads[player.road].deck == Deck::Tunnel) return;
     // 24 triangles per wisp, at most (2 tires + 6 drains) * 8 on High,
     // or (2 tires + 2 drains) * 4 on Core.
-    spray({out},city,player,time,detail == 0 ? 8 : 4);
+    spray({out},city,player,time,detail == 0 ? 8 : 4,wet);
     curbSteam({out},city,player.p,time,detail == 0);
 }
 

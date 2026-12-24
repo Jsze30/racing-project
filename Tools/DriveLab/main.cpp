@@ -204,10 +204,12 @@ static void collision(const Map& city, Model model, bool analog) {
 static void frozen(Game& g, Screen expected) {
     require(g.screen == expected, "Wrong menu");
     const double time = g.seconds;
+    const double local = g.localSeconds;
     const V3 p = g.player.p;
     const auto traffic = g.traffic.cars;
     for (int i = 0; i < 60; ++i) g.frame(2 * FixedDt, {.steer = 1, .throttle = 1});
     require(g.seconds == time && len2(g.player.p - p) == 0, "Clock or player moved in menu");
+    require(g.localSeconds == local, "Time of day advanced in menu");
     require(traffic.size() == g.traffic.cars.size(), "Traffic count changed in menu");
     for (std::size_t i = 0; i < traffic.size(); ++i) {
         const auto& car = g.traffic.cars[i];
@@ -265,6 +267,58 @@ static void choose(Game& g, int index) {
     require(!g.paused(), "Route confirmation did not resume driving");
 }
 
+static void timeOfDay(const Map& city) {
+    Game g(city);
+    require(!g.timeFixed && g.localSeconds == 2400 && g.minuteOfDay() == 40,
+            "Expected a running clock at 00:40");
+    choose(g, 0);
+    for (int i = 0; i < 60; ++i) drive(g, {.throttle = 1}, 2);
+    require(std::abs(g.localSeconds - 2424) < 1e-5, "Clock did not advance at 24x");
+
+    const double time = g.seconds;
+    const Vehicle player = g.player;
+    const Navigation nav = g.nav;
+    g.action(Action::Time);
+    frozen(g, Screen::Time);
+    g.action(Action::Left);
+    require(g.minuteOfDay() == 23 * 60 + 40, "Hour back did not wrap to 23:40");
+    g.action(Action::Right);
+    require(g.minuteOfDay() == 40, "Hour forward did not wrap to 00:40");
+    g.action(Action::Prev);
+    require(g.minuteOfDay() == 45, "Up did not add five minutes");
+    g.action(Action::Next);
+    require(g.minuteOfDay() == 40, "Down did not subtract five minutes");
+    g.action(Action::Right);
+    g.action(Action::Confirm);
+    require(g.screen == Screen::Time && g.timeFixed, "Could not freeze time of day");
+    const double fixed = g.localSeconds;
+    g.action(Action::Back);
+    require(!g.paused() && g.seconds == time && len2(g.player.p - player.p) == 0 &&
+            len2(g.player.velocity - player.velocity) == 0 && g.player.yaw == player.yaw,
+            "Changing time affected the drive or signal clock");
+    require(nav.destination >= 0 && g.nav.destination == nav.destination &&
+            g.nav.remaining == nav.remaining && g.nav.route.roads == nav.route.roads,
+            "Changing time affected navigation");
+    for (int i = 0; i < 60; ++i) drive(g, {}, 2);
+    require(g.localSeconds == fixed && g.minuteOfDay() == 100, "Fixed time changed while driving");
+
+    g.action(Action::Pause);
+    for (int i = 0; i < 5; ++i) g.action(Action::Next);
+    g.action(Action::Confirm);
+    require(g.screen == Screen::Time && !g.requestQuit, "Pause did not open time of day");
+    g.action(Action::Confirm);
+    require(!g.timeFixed, "Could not resume time of day");
+    g.setMinuteOfDay(23 * 60 + 59);
+    g.action(Action::Back);
+    require(g.screen == Screen::Pause && g.selection == 5, "Lost pause menu selection");
+    frozen(g, Screen::Pause);
+    g.action(Action::Back);
+    for (int i = 0; i < 180; ++i) drive(g, {}, 2);
+    require(g.minuteOfDay() == 0 && std::abs(g.localSeconds - 12) < 1e-5,
+            "Running clock did not wrap at midnight");
+    require(std::abs(g.seconds - 5) < 1e-6, "Time controls interrupted the signal clock");
+}
+
 static void directions(const Map& city, int index) {
     Game g(city);
     choose(g, index);
@@ -301,6 +355,15 @@ static void controls(Game g, bool analog) {
     require(std::cos(g.camera().yaw - g.player.yaw) < -.9f, "Rear view failed");
     g.action(Action::Photo);
     frozen(g, Screen::Photo);
+    const Lens shot = g.camera();
+    g.action(Action::Time);
+    frozen(g, Screen::Time);
+    g.action(Action::Right);
+    g.action(Action::Back);
+    const Lens restored = g.camera();
+    require(g.screen == Screen::Photo && len2(restored.p - shot.p) == 0 &&
+            restored.yaw == shot.yaw && restored.pitch == shot.pitch && restored.fov == shot.fov,
+            "Changing time lost the photo framing");
     g.action(Action::Back);
     g.action(Action::Atlas);
     frozen(g, Screen::Atlas);
@@ -338,6 +401,7 @@ int main() {
         }
     };
     check("West Quay traffic, pause and garage", [&] { trafficAndGarage(city); });
+    check("Time of day, freeze and midnight", [&] { timeOfDay(city); });
     for (int i = 0; i < int(destinations().size()); ++i)
         check(destinations()[i].name, [&] { directions(city, i); });
 

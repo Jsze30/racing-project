@@ -32,6 +32,26 @@ bool City::forkAlong(const Road& road,int node) const {
     return false;
 }
 
+float City::rainExposure(const Road& road, float s) const {
+    if (road.deck == Deck::Tunnel) return 0.f;
+    const float fromEnd = road.length() - s;
+    const float edge = std::min(s, fromEnd);
+    if (edge >= 10.f) return 1.f;
+    const int node = s < fromEnd ? road.a : road.b;
+    if (node >= 0)
+        for (int id : nodes[node].roads)
+            if (roads[id].deck == Deck::Tunnel) return smooth(4.f, 10.f, edge);
+    return 1.f;
+}
+
+float City::tunnelDepth(V3 p, int road) const {
+    if (std::size_t(road) >= roads.size() || roads[road].deck != Deck::Tunnel) return 0.f;
+    // A different road passes above each bore.
+    const Hit hit = sample(p, road);
+    if (hit.road != road || hit.distance > hit.halfWidth || std::abs(p.z - hit.groundZ) >= 1.f) return 0.f;
+    return std::min(hit.s, roads[road].length() - hit.s);
+}
+
 bool City::onStripe(const Hit& hit) const {
     const Road& road=roads[hit.road];
     const float s=hit.s;

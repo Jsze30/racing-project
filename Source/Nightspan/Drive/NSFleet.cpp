@@ -276,7 +276,7 @@ Frame trafficFrame(const City& city, const TrafficCar& car) {
 
 std::size_t streetTraffic(Tile& out, const City& city, const Traffic& traffic,
                           V3 focus, double time, int detail, const Frame& eye, float horizontalFov,
-                          std::span<std::pair<const TrafficCar*,Frame>> nearCars) {
+                          std::span<std::pair<const TrafficCar*,Frame>> nearCars,float wet) {
     std::size_t placed = 0;
     // Budget road beams and brake spill for the closest cars.
     constexpr float range = 65;
@@ -346,7 +346,7 @@ std::size_t streetTraffic(Tile& out, const City& city, const Traffic& traffic,
         trafficLights(out.lights,*car,frame,1-smooth(43,range,distance),detail == 0);
         const float fade = smooth(3.8f,5.8f,distance)*smooth(far,far-8,distance)
                          * smooth(4.f,2.f,std::abs(car->p.z-focus.z));
-        trafficSpray(out.mesh,city,*car,frame,eye.origin,fade);
+        trafficSpray(out.mesh,city,*car,frame,eye.origin,fade,wet);
     }
     return placed;
 }
@@ -392,7 +392,7 @@ Frame wheelFrame(const Vehicle& v, int wheelIndex) {
 
 std::size_t movingScene(Tile& out, Mesh& hardware, const City& city, const Vehicle& player, const Traffic& traffic,
                         double time, bool cockpit, int detail, int finish, const Frame& eye, float horizontalFov,
-                        std::span<std::pair<const TrafficCar*,Frame>> nearCars) {
+                        std::span<std::pair<const TrafficCar*,Frame>> nearCars,float wet) {
     const Geo body{hardware,player.body()};
     const Spec& s = spec(player.model);
     contactPatch({out.mesh,pose(player.p,player.yaw)},city,s.length,s.width,&player);
@@ -411,8 +411,8 @@ std::size_t movingScene(Tile& out, Mesh& hardware, const City& city, const Vehic
     signalGeometry(out.mesh,city,player.p,time);
     cityMotion(out.mesh,city,player.p,time,detail);
     streetLife(out.mesh,city,player.p,time,detail);
-    roadMist(out.mesh,city,player,time,detail);
-    return streetTraffic(out,city,traffic,player.p,time,detail,eye,horizontalFov,nearCars);
+    roadMist(out.mesh,city,player,time,detail,wet);
+    return streetTraffic(out,city,traffic,player.p,time,detail,eye,horizontalFov,nearCars,wet);
 }
 
 } // namespace night

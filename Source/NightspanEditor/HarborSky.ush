@@ -1,0 +1,60 @@
+// Custom material inputs use linear light. The view ray stays in world space as
+// the star mesh rotates, so the moving cloud layers keep their offshore heading.
+float3 ray = -normalize(ToEye.xyz);
+float3 sunDir = normalize(Sun.xyz);
+float cloud = saturate(Air.x);
+float rain = saturate(Air.y);
+float elevation = sunDir.z;
+float altitude = max(0.0, ray.z);
+float seaHaze = exp2(-6.2 * altitude);
+float day = smoothstep(-0.20, 0.16, elevation);
+float noon = smoothstep(0.0, 0.80, elevation);
+float overcast = smoothstep(0.42, 0.96, cloud);
+float distanceToSun = length(ray - sunDir);
+float scatter = exp(-distanceToSun * 2.35);
+float dusk = (1.0 - smoothstep(0.02, 0.35, elevation)) * smoothstep(-0.22, -0.02, elevation);
+float2 across = ray.xy / (altitude + 0.17);
+float2 wind = float2(Air.z, 0.0);
+float2 uv = across * float2(0.184, 0.128) + wind;
+float3 field = Texture2DSample(CloudTex, CloudTexSampler, uv).rgb;
+float3 thin = Texture2DSample(CloudTex, CloudTexSampler, uv * 1.8 - wind * 0.8 + float2(0.31,0.17)).rgb;
+// Probe toward the sun to estimate how much of each billow is self-shadowed.
+float2 offset = (sunDir.xy - ray.xy * min(1.0, abs(elevation))) * 0.012;
+float other = Texture2DSample(CloudTex, CloudTexSampler, uv + offset).r;
+float density = field.r * 0.79 + field.g * 0.21 + (thin.g - 0.5) * 0.16;
+float threshold = lerp(0.755, 0.18, cloud);
+float fade = smoothstep(0.0, 0.095, altitude);
+float cover = smoothstep(threshold - 0.10, threshold + 0.09, density);
+float filament = saturate(0.67 * thin.b + 0.32 * field.b);
+float veil = fade * saturate(cover + filament * 0.36 + overcast * 0.16);
+float relief = saturate(0.46 + 2.0 * (field.r - other) - (density - threshold) * 0.53);
+float rim = (1.0 - cover) * 3.0 * scatter;
+
+float3 blue = lerp(float3(2.1,6.9,16.8), float3(18.4,21.7,24.5), seaHaze);
+float3 shade = lerp(float3(5.7,8.1,12.6), float3(20.2,22.4,24.8), relief);
+float3 sunlight = float3(1.0,0.91,0.74);
+float3 highSky = lerp(blue, shade + sunlight * (rim * 12.0 + 4.0 * seaHaze), veil);
+highSky += sunlight * (3.0 * scatter + 17.0 * exp(-distanceToSun * 10.0));
+highSky *= lerp(0.47,1.0,noon);
+float3 amber = lerp(float3(0.38,0.62,1.96),float3(5.7,1.42,0.67),seaHaze);
+amber += float3(15.7,4.7,0.68) * scatter * (0.25 + 0.75 * seaHaze);
+float3 sunsetCloud = lerp(float3(0.76,0.51,1.27),float3(7.49,2.42,1.05),relief);
+amber = lerp(amber, sunsetCloud * (1.0 + rim + scatter), veil * 0.9);
+highSky = lerp(highSky,amber,dusk);
+
+// At night use the dome's original hand-lit harbor, stars and crescent.
+float3 midnight = lerp(Night.rgb, float3(0.086,0.090,0.17) + 0.16 * seaHaze,
+                       smoothstep(0.22,0.95,cloud) * (0.5 + 0.5 * veil));
+float3 storm = float3(0.71,0.79,0.93) * (2.4 + relief * 3.7 + seaHaze * 4.1);
+storm *= (0.48 + 0.52 * noon) * (1.0 - 0.27 * rain);
+highSky = lerp(highSky, storm, overcast * 0.90);
+float3 skyColor = lerp(midnight,highSky,day);
+
+// Smooth the solar limb over one pixel even at Core's internal resolution.
+float pixelWidth = max(0.0002, fwidth(distanceToSun));
+float disc = 1.0 - smoothstep(0.009 - pixelWidth, 0.009 + pixelWidth, distanceToSun);
+float scattering = 140.0 * exp(-distanceToSun * 42.0) + 720.0 * disc;
+float transmittance = saturate(1.0 - veil * 1.29) * (1.0 - overcast);
+float3 sunColor = lerp(float3(1.0,0.37,0.105),sunlight,smoothstep(-0.01,0.25,elevation));
+skyColor += sunColor * scattering * transmittance * smoothstep(-0.035,0.03,elevation);
+return lerp(float3(0.01,0.012,0.03),skyColor,smoothstep(-0.23,-0.009,ray.z));

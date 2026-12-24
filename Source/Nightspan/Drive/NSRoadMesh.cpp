@@ -25,9 +25,14 @@ struct PavingRow {
     V3 left,center,rightEdge;
     V3 tangent;
     float s;
+    std::uint8_t shelter;
 
     V3 at(float fraction) const {
         return lerp(center,fraction<0 ? left : rightEdge,std::abs(fraction));
+    }
+
+    std::uint8_t shelterAt(const PavingRow& next,float fraction) const {
+        return std::uint8_t(lerp(float(shelter),float(next.shelter),sat(fraction))+.5f);
     }
 };
 
@@ -51,7 +56,7 @@ PavingRow roadRow(const City& city,const Road& r,float s) {
             break;
         }
     }
-    return {left,center,edge,tangent,s};
+    return {left,center,edge,tangent,s,std::uint8_t((1-city.rainExposure(r,s))*255.f+.5f)};
 }
 
 void pave(Geo g,const Cell& cell,const PavingRow& a,const PavingRow& b,std::span<const V3> seam) {
@@ -59,11 +64,13 @@ void pave(Geo g,const Cell& cell,const PavingRow& a,const PavingRow& b,std::span
     const bool endTip=len2(b.rightEdge-b.left)<1e-8f;
     if (startTip && endTip) return;
     auto row=[&](const PavingRow& r) {
+        Mat asphalt=pavement;
+        asphalt.shelter=r.shelter;
         auto point=[&](V3 p,V3 across) {
-            return g.vertex(p,cross(r.tangent,across),asphaltUV(cell,p),pavement);
+            return g.vertex(p,cross(r.tangent,across),asphaltUV(cell,p),asphalt);
         };
         if (len2(r.rightEdge-r.left)<1e-8f)
-            return g.vertex(r.center,Up,asphaltUV(cell,r.center),pavement);
+            return g.vertex(r.center,Up,asphaltUV(cell,r.center),asphalt);
         auto index=point(r.left,r.center-r.left);
         point(r.center,r.rightEdge-r.left);
         point(r.rightEdge,r.rightEdge-r.center);
@@ -462,16 +469,26 @@ void stripe(Geo g,const PavingRow& a,const PavingRow& b,float start,float end,
     auto panel=[&](float from,float to,Mat ink) {
         V3 p=corner(from,left),q=corner(to,left),u=corner(to,edge),v=corner(from,edge);
         if (ink.surface==Surface::Marking) {
+            const auto first=g.mesh.vertices.size();
+            ink.shelter=a.shelter;
+            if (a.shelter!=b.shelter) ink.shelter=a.shelterAt(b,(from-a.s)/(b.s-a.s));
             if (!repeatsPerMeter) { // Stop bar, including pieces cut by a paving row.
                 float w=len(a.rightEdge-a.center)/paintRepeat;
                 auto uv=[&](float s,float y){return paintUV((s-barStart)/barDepth,y*w);};
-                return g.panel(p,q,u,v,ink,uv(from,left),uv(to,left),uv(to,edge),uv(from,edge));
+                g.panel(p,q,u,v,ink,uv(from,left),uv(to,left),uv(to,edge),uv(from,edge));
+            } else {
+                // Stagger parallel strokes and rebase by whole repeats across cuts.
+                float phase=std::fmod(from*repeatsPerMeter+left,1.f);
+                float finish=phase+(to-from)*repeatsPerMeter;
+                g.panel(p,q,u,v,ink,paintUV(0,phase),paintUV(0,finish),
+                        paintUV(1,finish),paintUV(1,phase));
             }
-            // Stagger parallel strokes and rebase by whole repeats across cuts.
-            float phase=std::fmod(from*repeatsPerMeter+left,1.f);
-            float finish=phase+(to-from)*repeatsPerMeter;
-            return g.panel(p,q,u,v,ink,paintUV(0,phase),paintUV(0,finish),
-                           paintUV(1,finish),paintUV(1,phase));
+            if (a.shelter!=b.shelter && g.mesh.vertices.size()==first+4) {
+                const auto farShelter=a.shelterAt(b,(to-a.s)/(b.s-a.s));
+                g.mesh.vertices[first+1].mat.shelter=farShelter;
+                g.mesh.vertices[first+2].mat.shelter=farShelter;
+            }
+            return;
         }
         float phase=std::fmod(from*.5f,1.f);
         float across=std::fmod(left*len(a.rightEdge-a.center)*.5f,1.f);
@@ -574,6 +591,7 @@ void clip(std::array<V3,8>& poly,int& n,V2 normal,float limit) {
 void imprint(Geo g,const PavingRow& a,const PavingRow& b,float width,
              std::initializer_list<V2> shape,Mat mat) {
     const bool track=mat.surface==Surface::Asphalt;
+    mat.shelter=a.shelter;
     const float lift=track ? .004f : paintLift;
     const V2 origin=cellCenter(cellCoord(a.center.x),cellCoord(a.center.y));
     for (float left:{-1.f,0.f}) {
@@ -597,6 +615,7 @@ void imprint(Geo g,const PavingRow& a,const PavingRow& b,float width,
             auto base=static_cast<std::uint32_t>(g.mesh.vertices.size());
             for (int i=0;i<n;++i) {
                 V3 at=p+dx*poly[i].x+dy*poly[i].y+Up*lift;
+                if (a.shelter!=b.shelter) mat.shelter=a.shelterAt(b,poly[i].x);
                 poly[i]=at;
                 g.vertex(at,normal,(at.xy()-origin)*(track ? .25f : .5f),mat);
                 // Clipping can leave a sliver narrower than a world-space float.
@@ -1110,6 +1129,18 @@ void spanGeometry(Geo g,const City& city,const Cell& cell,Span span,int detail) 
     float lo=std::max(start,r.arc[span.segment]),hi=std::min(r.length()-end,r.arc[span.segment+1]);
     if (hi<=lo) return;
     PavingRow a=roadRow(city,r,lo),b=roadRow(city,r,hi);
+    // Align the exposure curve to whole metres from the portal, even on
+    // eight-metre expressway quads. Paint and asphalt share these cuts.
+    if (a.shelter!=b.shelter && !g.mesh.layout) {
+        const float origin=lo+hi<r.length() ? 0.f : r.length();
+        for (float s=origin+std::floor(lo-origin)+1.f;s<hi-.001f;s+=1.f) {
+            if (s<=lo+.001f) continue;
+            PavingRow row=roadRow(city,r,s);
+            if (a.shelter==row.shelter && row.shelter==b.shelter) break;
+            paveSection(g,city,cell,span,detail,a,row,start,end);
+            a=row;
+        }
+    }
     // Only refine a changing crown on a junction approach. Fork seams and
     // planar midblock repairs retain their original span boundaries.
     float twist=(b.rightEdge.z-b.center.z)-(a.rightEdge.z-a.center.z);
@@ -1117,6 +1148,7 @@ void spanGeometry(Geo g,const City& city,const Cell& cell,Span span,int detail) 
     if (approach && !city.branch(r) && std::abs(twist)>.002f) {
         // A diagonal can miss a twisting strip by a quarter of its change
         // in edge height. Limit each step to 11 mm at peak crown gradient.
+        lo=a.s;
         int steps=int(std::ceil((hi-lo)*r.halfWidth/5.5f));
         for (int k=1;k<steps;++k) {
             PavingRow row=roadRow(city,r,lerp(lo,hi,float(k)/steps));

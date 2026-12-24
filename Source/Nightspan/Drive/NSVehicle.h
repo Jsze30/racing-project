@@ -2,6 +2,9 @@
 #include "NSWorld.h"
 
 namespace night {
+constexpr float MetersPerFoot=.3048f;
+constexpr float MetersPerMile=5280*MetersPerFoot;
+
 enum class Model : std::uint8_t { Kestrel, Alba, Vesper, Halcyon, Kite, Wraith };
 constexpr int ModelCount=6;
 struct Spec {
@@ -41,11 +44,12 @@ struct Vehicle {
     bool shifting()const{return shiftTime>ShiftHold;}
     float speed()const{return dot(velocity.xy(),dir(yaw));}
     float kmh()const{return len(velocity.xy())*3.6f;}
+    float mph()const{return len(velocity.xy())*(3600.f/MetersPerMile);}
     V2 travelHeading()const{return speed()>3.f ? unit(velocity.xy()) : dir(yaw);}
     Frame body()const{return pose(p+Up*heave,yaw,pitch,roll);}
 };
 Vehicle spawnVehicle(Model model,const Spawn& where);
-void integrateVehicle(Vehicle& v,const Controls& controls,const City& city,float dt);
+void integrateVehicle(Vehicle& v,const Controls& controls,const City& city,float dt,float wet=1.f);
 void constrainVehicle(Vehicle& v,const City& city,V3 previous,float dt);
 struct TrafficCar {
     int id=0,road=-1,lane=0,next=-1;

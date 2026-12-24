@@ -35,6 +35,77 @@
 namespace night::host {
 namespace {
 
+int parseMinuteOfDay(const FString& value) {
+    if (value.Len() != 5 || value[2] != ':') return -1;
+    for (int i : {0, 1, 3, 4})
+        if (value[i] < '0' || value[i] > '9') return -1;
+    const int hour = 10 * (value[0] - '0') + (value[1] - '0');
+    const int minute = 10 * (value[3] - '0') + (value[4] - '0');
+    return hour < 24 && minute < 60 ? hour * 60 + minute : -1;
+}
+
+int32 parsePace(const FString& value) {
+    int32 kmh = 0;
+    for (TCHAR ch : value) {
+        if (ch < '0' || ch > '9') return 0;
+        kmh = kmh * 10 + (ch - '0');
+        if (kmh > 350) return 0;
+    }
+    return kmh >= 10 ? kmh : 0;
+}
+
+constexpr const TCHAR* weatherTokens[] = {
+    TEXT("Clear"), TEXT("Cloudy"), TEXT("Drizzle"), TEXT("Rain"), TEXT("AfterRain")
+};
+
+bool configureDrive(Game& game, const TCHAR* args, int32& pace) {
+    bool weatherFixed = game.weather.fixed;
+    // Read whole switches so empty values and trailing separators cannot be skipped.
+    FString token;
+    while (*args) {
+        FParse::Token(args, token, false);
+        FString key, value;
+        if (!token.Split(TEXT("="), &key, &value)) key = token;
+        if (key == TEXT("-NightTime")) {
+            const int minute = parseMinuteOfDay(value);
+            if (minute < 0) {
+                UE_LOG(LogTemp, Error, TEXT("NightDrive requires -NightTime=HH:MM from 00:00 through 23:59"));
+                return false;
+            }
+            game.setMinuteOfDay(minute);
+        } else if (key == TEXT("-NightFixed") || key == TEXT("-NightWeatherFixed")) {
+            if (value != TEXT("0") && value != TEXT("1")) {
+                UE_LOG(LogTemp, Error, TEXT("NightDrive requires %s=0 or %s=1"), *key, *key);
+                return false;
+            }
+            if (key == TEXT("-NightFixed")) game.timeFixed = value == TEXT("1");
+            else weatherFixed = value == TEXT("1");
+        } else if (key == TEXT("-NightWeather")) {
+            int32 preset = 0;
+            while (preset < int32(UE_ARRAY_COUNT(weatherTokens)) &&
+                   !value.Equals(weatherTokens[preset], ESearchCase::IgnoreCase)) ++preset;
+            if (preset == int32(UE_ARRAY_COUNT(weatherTokens))) {
+                UE_LOG(LogTemp, Error, TEXT("NightDrive requires -NightWeather=Clear, Cloudy, Drizzle, Rain or AfterRain"));
+                return false;
+            }
+            game.weather.choose(preset);
+        } else if (key == TEXT("-NightPace")) {
+            pace = parsePace(value);
+            if (!pace) {
+                UE_LOG(LogTemp, Error, TEXT("NightDrive requires -NightPace to be an integer from 10 to 350 km/h"));
+                return false;
+            }
+        }
+    }
+    game.weather.fixed = weatherFixed;
+    return true;
+}
+
+FString timeStatus(const Game& game) {
+    const int minute = game.minuteOfDay();
+    return FString::Printf(TEXT("localTime=%02d:%02d fixed=%d"), minute / 60, minute % 60, int32(game.timeFixed));
+}
+
 bool readInput(const FString& path, TArray<Controls>& inputs) {
     TArray<FString> lines, fields;
     const FString file = FPaths::IsRelative(path) ? FPaths::ProjectSavedDir() / TEXT("Inputs") / path : path;
@@ -60,7 +131,7 @@ bool readInput(const FString& path, TArray<Controls>& inputs) {
 }
 
 // Aim ahead on the player's lane. Leave traction, grade, traffic and collisions to Game.
-Controls drive(const Game& game, int laneIndex) {
+Controls drive(const Game& game, int laneIndex, int32 pace) {
     const Vehicle& v = game.player;
     const City& city = *game.city;
     const Hit hit = city.sample(v.p, v.road);
@@ -78,11 +149,11 @@ Controls drive(const Game& game, int laneIndex) {
     const V3 aim = road.surface(s, apron ? 0.f : sign * road.laneOffset(laneIndex)) + road.tangent(s) * (station-s);
     const float curve = 2.f * cross(dir(v.yaw), (aim-v.p).xy()) / (reach*reach);
     const float gain = spec(v.model).bike ? std::max(3.f, speed*speed / Gravity) : 5.f + .03f*speed*speed;
-    const float target = apron ? 7.f : std::min(road.limit, 25.f);
+    const float target = pace ? pace / 3.6f : (apron ? 7.f : std::min(road.limit, 25.f));
     c.analog = true;
     // A crossing street can briefly be the nearest centerline.
     if (std::abs(alignment) > .7f) c.steer = clamp(curve * gain, -1, 1);
-    c.throttle = clamp((target-speed) * .16f, 0, .8f);
+    c.throttle = clamp((target-speed) * .16f, 0, pace ? 1.f : .8f);
     c.brake = sat((speed-target-1.f) * .2f);
     return c;
 }
@@ -142,6 +213,7 @@ class DrivePlayback final : public Playback {
     int32 keyHz = 0;
     int32 leadIn = 0;
     int32 laneIndex = 0;
+    int32 pace = 0;
     bool movie = false;
     double started = 0, requested = 0, lastFrame = 0;
     float peakSpeed = 0, peakRoll = 0, peakPitch = 0;
@@ -320,6 +392,7 @@ public:
     bool configure(Game& game, const FString& scenario) {
         name = scenario.ToLower();
         const TCHAR* args = FCommandLine::Get();
+        if (!configureDrive(game, args, pace)) return false;
         Spawn spawn = game.city->garage;
         auto lane = [&](V3 point, bool forward) {
             const Hit hit = game.city->sample(point);
@@ -438,8 +511,8 @@ public:
         game.hud = hud != 0;
         game.setVehicle(model, spawn);
         const Vehicle& v = game.player;
-        UE_LOG(LogTemp, Display, TEXT("NightDrive %s car=%d road=%d xyz=(%.2f,%.2f,%.2f)m yaw=%.1fdeg frames=%d fps=%d warmup=%d dir=%s"),
-            *name, int32(v.model)+1, v.road, v.p.x, v.p.y, v.p.z, degrees(v.yaw), count, fps, warmup, *directory);
+        UE_LOG(LogTemp, Display, TEXT("NightDrive %s car=%d road=%d xyz=(%.2f,%.2f,%.2f)m yaw=%.1fdeg frames=%d %s fps=%d warmup=%d dir=%s"),
+            *name, int32(v.model)+1, v.road, v.p.x, v.p.y, v.p.z, degrees(v.yaw), count, *timeStatus(game), fps, warmup, *directory);
         return true;
     }
 
@@ -454,7 +527,7 @@ public:
         if (leadIn > 0) {
             --leadIn;
             delta = 1.f / fps;
-            controls = tour.line.empty() ? drive(game, laneIndex) : followTour(game);
+            controls = tour.line.empty() ? drive(game, laneIndex, pace) : followTour(game);
             return;
         }
         const double now = FPlatformTime::Seconds();
@@ -486,8 +559,11 @@ public:
         sample(game,now);
         if (index == count || (index > 0 && index % fps == 0)) {
             const Vehicle& v = game.player;
-            UE_LOG(LogTemp, Display, TEXT("NightDrive completed=%d/%d sim=%.3fs wall=%.3fs car=%d xyz=(%.2f,%.2f,%.2f)m speed=%.2fkm/h gear=%d"),
-                index, count, game.seconds, now-started, int32(v.model)+1, v.p.x, v.p.y, v.p.z, v.kmh(), v.gear);
+            const auto& weather = game.weather;
+            const FString paceStatus = pace ? FString::Printf(TEXT(" pace=%dkm/h"), pace) : FString();
+            UE_LOG(LogTemp, Display, TEXT("NightDrive completed=%d/%d sim=%.3fs wall=%.3fs car=%d xyz=(%.2f,%.2f,%.2f)m speed=%.2fkm/h gear=%d %s weather=%s weatherFixed=%d cloud=%.3f rain=%.3f wet=%.3f phase=%.3fs%s"),
+                index, count, game.seconds, now-started, int32(v.model)+1, v.p.x, v.p.y, v.p.z, v.kmh(), v.gear, *timeStatus(game),
+                weatherTokens[weather.preset()], int32(weather.fixed), weather.cloud, weather.rain, weather.wet, weather.phase, *paceStatus);
         }
         if (index == count) {
 #if UE_BUILD_DEVELOPMENT && UE_GAME
@@ -511,7 +587,7 @@ public:
             if (name == TEXT("garage") && index == ModelCount*fps) game.action(Action::Confirm);
             if (name == TEXT("route") && index == fps) game.action(Action::Next);
             if (name == TEXT("route") && index == 2*fps) game.action(Action::Confirm);
-            if (!game.paused()) controls = drive(game, laneIndex);
+            if (!game.paused()) controls = drive(game, laneIndex, pace);
         }
         if (movie || shots.Contains(index)) {
             pending = directory / FString::Printf(TEXT("%06d.png"), index);

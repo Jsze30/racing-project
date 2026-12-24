@@ -15,6 +15,7 @@ struct Mat {
     RGB color=0xffffff;
     float rough=0.6f, metal=0.f, glow=0.f;
     Surface surface=Surface::Plain;
+    std::uint8_t shelter=0; // 255 keeps pavement dry even in heavy rain.
     constexpr Mat()=default;
     constexpr Mat(RGB c,float r=.6f,float m=0,float e=0,Surface s=Surface::Plain)
         :color(c),rough(r),metal(m),glow(e),surface(s){}
@@ -101,7 +102,9 @@ void elevatedTransit(Tile& out,const City& city,const Cell& cell,int detail);
 void signalGeometry(Mesh& out,const City& city,V3 focus,double time);
 void cityMotion(Mesh& out,const City& city,V3 focus,double time,int detail);
 void streetLife(Mesh& out,const City& city,V3 focus,double time,int detail);
-void roadMist(Mesh& out,const City& city,const Vehicle& player,double time,int detail);
+void roadMist(Mesh& out,const City& city,const Vehicle& player,double time,int detail,float wet=1.f);
+void rainfall(Mesh& out,const City& city,const Vehicle& player,const Frame& eye,double time,int detail,
+              float rain,float daylight);
 
 // Vehicle-local +X forward, +Y right. Wheel center X = +/- wheelbase/2 at rest.
 // Body geometry is built once per model. Glass may be omitted for an open cockpit view.
@@ -123,7 +126,7 @@ const Mesh& trafficWheel(int style);
 std::array<Frame,4> trafficWheelFrames(const TrafficCar& car,const Frame& body);
 float trafficSignal(const TrafficCar& car,double time);
 void trafficOptics(Geo g,const TrafficCar& car,double time);
-void trafficSpray(Mesh& out,const City& city,const TrafficCar& car,const Frame& frame,V3 eye,float fade);
+void trafficSpray(Mesh& out,const City& city,const TrafficCar& car,const Frame& frame,V3 eye,float fade,float wet=1.f);
 void trafficLights(std::vector<Lamp>& lamps,const TrafficCar& car,const Frame& frame,float fade,bool paired);
 
 struct FleetMesh {
@@ -138,5 +141,5 @@ Frame wheelFrame(const Vehicle& vehicle,int wheelIndex);
 // frame. Overflow and distant traffic stay batched in the moving mesh.
 std::size_t movingScene(Tile& out,Mesh& hardware,const City& city,const Vehicle& player,const Traffic& traffic,
                         double time,bool cockpit,int detail,int finish,const Frame& eye={},float horizontalFov=0,
-                        std::span<std::pair<const TrafficCar*,Frame>> nearCars={});
+                        std::span<std::pair<const TrafficCar*,Frame>> nearCars={},float wet=1.f);
 } // namespace night

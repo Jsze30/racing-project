@@ -95,6 +95,8 @@ class StreetReflection {
     }
 
 public:
+    void invalidate() { valid = false; }
+
     void bind(UProceduralMeshComponent* body, Quality quality, Model model) {
         const bool capture = requested && quality == Quality::High;
         if (capture && !camera) create(body->GetOwner());
@@ -132,7 +134,7 @@ public:
         for (const SceneCell* entry : visible)
             if (entry->component && entry->distance < 128.f) camera->ShowOnlyComponent(entry->component);
         camera->SetWorldLocation(FVector(p.x,p.y,p.z + 1.3f)*100);
-        camera->CaptureScene();
+        camera->CaptureSceneDeferred();
         valid = true;
         age = 0;
         center = p;
@@ -179,6 +181,8 @@ class RearCamera {
     }
 
 public:
+    void invalidate() { next = 0; }
+
     void update(UProceduralMeshComponent* cabin,const Vehicle& car,Quality quality,double time,bool rebind) {
         const Spec& s = spec(car.model);
         const int32 slot = int32(Surface::Display);
@@ -194,7 +198,7 @@ public:
         const V3 eye = car.body().point({-.48f*s.length,0,.8f*s.height});
         const FRotator rotation(-degrees(car.pitch)-3.f, degrees(car.yaw)+180.f, -degrees(car.roll));
         camera->SetWorldLocationAndRotation(FVector(eye.x,eye.y,eye.z)*100.,rotation);
-        camera->CaptureScene();
+        camera->CaptureSceneDeferred();
         next = time + 1. / (high ? 30 : 15);
     }
 };
@@ -209,6 +213,8 @@ class StreamedScene final : public Scene {
     Mesh horizon;
     StreetReflection reflection;
     RearCamera rear;
+    double lastSeconds = 0, lastLocalSeconds = 0;
+    Weather lastWeather{};
     std::vector<SceneCell> cells;
     std::vector<SceneCell*> visible;
     std::vector<SceneCell*> retiring;
@@ -246,6 +252,8 @@ class StreamedScene final : public Scene {
     std::vector<Lamp> fixtures;
     V3 focus{};
     double lastTime = -1;
+    Lens lastLens{};
+    float lastDaylight = -1.f;
     bool lastExterior = false;
     float lastFov = 0;
 
@@ -540,7 +548,7 @@ class StreamedScene final : public Scene {
 
     void updateVehicle(const Game& game, const Vehicle& car, const Lens& lens, bool qualityChanged, float horizontalFov) {
         const bool interior = game.view == View::Cockpit && game.screen != Screen::Garage
-                           && game.screen != Screen::Photo && !lens.hideCar;
+                           && !game.photoView() && !lens.hideCar;
         const bool exterior = !interior && !lens.hideCar;
         const bool changed = !body || car.model != model || game.finish() != finish;
         if (changed) {
@@ -575,7 +583,14 @@ class StreamedScene final : public Scene {
         // A paused camera can orbit freely. The cockpit sees traffic in both
         // directions, and a second reflected view can see past the frame.
         const float fov = game.paused() || interior || quality == Quality::High ? 0.f : horizontalFov;
-        if (!changed && !qualityChanged && lastTime == sampleTime
+        // Photo framing and rain streaks can change while the simulation is frozen.
+        const bool raining = game.weather.rain > .001f;
+        const float daylight = game.daylight();
+        const bool viewChanged = (raining || game.photoView()) &&
+            (len2(lens.p - lastLens.p) != 0.f || lens.yaw != lastLens.yaw || lens.pitch != lastLens.pitch ||
+             lens.roll != lastLens.roll || lens.fov != lastLens.fov);
+        if (!changed && !qualityChanged && !viewChanged && lastTime == sampleTime
+            && game.weather.rain == lastWeather.rain && game.weather.wet == lastWeather.wet && daylight == lastDaylight
             && lastFov == fov && lastExterior == exterior && len2(focus - car.p) == 0.f) return;
         motion.mesh.vertices.clear();
         motion.mesh.indices.clear();
@@ -583,14 +598,20 @@ class StreamedScene final : public Scene {
         parts.vertices.clear();
         parts.indices.clear();
         std::array<std::pair<const TrafficCar*,Frame>,PassingLimit> nearby{};
+        const Frame eye = pose(lens.p,lens.yaw,lens.pitch,lens.roll);
+        const int detail = quality == Quality::High ? 0 : 1;
         const auto placed = movingScene(motion,parts,*city,car,game.traffic,game.seconds,interior,
-            quality == Quality::High ? 0 : 1,finish,pose(lens.p,lens.yaw,lens.pitch,lens.roll),fov,nearby);
+                                        detail,finish,eye,fov,nearby,game.weather.wet);
+        if (raining)
+            rainfall(motion.mesh,*city,car,eye,game.seconds,detail,game.weather.rain,daylight);
         // Use the same reflection as the body on active aero and suspension.
         // Traffic and street furniture never inherit the player's environment.
         upload->set(hardware,parts,car.p,body->GetMaterial(int32(Surface::Paint)));
         upload->set(moving,motion.mesh,car.p);
         updatePassing({nearby.data(),placed},game.seconds);
         lastTime = sampleTime;
+        lastLens = lens;
+        lastDaylight = daylight;
         lastFov = fov;
         lastExterior = exterior;
     }
@@ -611,6 +632,7 @@ public:
             block->members.push_back(&cells.back());
         }
         resetSilhouettes();
+        upload->setRoadWetness(game.weather.wet);
         rebuildSkyline(true);
         jobs.reserve(4);
         update(game,0.f,0.f);
@@ -621,6 +643,7 @@ public:
         const Lens lens = game.camera();
         const bool qualityChanged = quality != game.quality;
         quality = game.quality;
+        upload->setRoadWetness(game.weather.wet);
         if (qualityChanged) resetSilhouettes();
         elapsed += dt;
         if (qualityChanged || elapsed >= .1f || current != cellKey(cellCoord(car.p.x),cellCoord(car.p.y))
@@ -629,6 +652,20 @@ public:
         stream(car,lens);
         const bool newCabin = !cabin || model != car.model || game.finish() != finish;
         updateVehicle(game,car,lens,qualityChanged,horizontalFov);
+        // Ignore normal clock progression, including midnight, even if the frame was long.
+        const double advance = game.timeFixed ? 0. : (game.seconds - lastSeconds) * 24.;
+        const bool clockEdited = std::abs(std::remainder(game.localSeconds - lastLocalSeconds - advance,86400.)) > 1.e-5;
+        // The weather picker runs with simulation time stopped. Natural fronts keep the normal capture cadence.
+        const bool weatherEdited = game.seconds == lastSeconds && (game.weather.cloud != lastWeather.cloud ||
+            game.weather.rain != lastWeather.rain || game.weather.wet != lastWeather.wet);
+        if (clockEdited || weatherEdited) {
+            rear.invalidate();
+            reflection.invalidate();
+        }
+        lastSeconds = game.seconds;
+        lastLocalSeconds = game.localSeconds;
+        lastWeather = game.weather;
+        // Deferred captures see this frame's lighting, which is set after the scene update.
         if (warmed) rear.update(cabin,car,quality,game.seconds,newCabin || qualityChanged);
         reflection.update(visible,car.p,warmed && body->IsVisible() && quality == Quality::High,dt);
         focus = car.p;

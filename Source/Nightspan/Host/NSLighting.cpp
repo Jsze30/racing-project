@@ -11,9 +11,11 @@
 #include "Components/SpotLightComponent.h"
 #include "Engine/Scene.h"
 #include "Engine/Texture2D.h"
+#include "Engine/TextureCube.h"
 #include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "ProceduralMeshComponent.h"
 
 namespace night::host {
@@ -157,20 +159,20 @@ UPostProcessComponent* film(AActor* owner, UCameraComponent* camera) {
     return volume;
 }
 
-UDirectionalLightComponent* atmosphere(AActor* owner, FVector eye, UExponentialHeightFogComponent*& fog) {
-    // Only the 12 km sky shell lies beyond the capture threshold. Registration
-    // queues the initial capture. Keep it fixed even as the camera moves.
-    auto* sky = worldComponent<USkyLightComponent>(owner);
-    sky->SetWorldLocation(eye);
-    sky->SourceType = SLS_CapturedScene;
-    sky->bRealTimeCapture = false;
-    sky->bCaptureEmissiveOnly = true;
-    sky->SkyDistanceThreshold = 900000;
-    sky->CubemapResolution = 128;
-    sky->SetLowerHemisphereColor(FLinearColor(.025f, .018f, .017f));
-    sky->SetCastShadows(false);
-    sky->SetIntensity(1.65f);
-    sky->RegisterComponent();
+UDirectionalLightComponent* atmosphere(AActor* owner, USkyLightComponent*& ambient,
+                                       UDirectionalLightComponent*& fill, UExponentialHeightFogComponent*& fog) {
+    // Filter a neutral hemisphere once. The live sun and moon are separate
+    // light sources, so their old positions never get baked into the paint.
+    ambient = worldComponent<USkyLightComponent>(owner);
+    ambient->SourceType = SLS_SpecifiedCubemap;
+    ambient->bRealTimeCapture = false;
+    ambient->CubemapResolution = 64;
+    ambient->Cubemap = createAmbientCube();
+    ambient->bLowerHemisphereIsBlack = false;
+    ambient->SetCastShadows(false);
+    ambient->SetIntensity(.4f);
+    ambient->SetLightColor(FLinearColor(.36f,.3f,1.f));
+    ambient->RegisterComponent();
 
     auto directional = [owner](FRotator rotation, float lux, float kelvin, float angle) {
         auto* light = worldComponent<UDirectionalLightComponent>(owner);
@@ -186,10 +188,8 @@ UDirectionalLightComponent* atmosphere(AActor* owner, FVector eye, UExponentialH
         return light;
     };
     // Rays travel away from the crescent at azimuth 24 and elevation 14.
-    auto* moon = directional(FRotator(-14, -156, 0), 3.15f, 9100, 3.2f);
-    moon->SetDynamicShadowDistanceMovableLight(6800.f);
-    moon->SetDynamicShadowCascades(2);
-    directional(FRotator(-38, 49, 0), 1.35f, 3950, 12);
+    auto* key = directional(FRotator(-14, -156, 0), 3.15f, 9100, 3.2f);
+    fill = directional(FRotator(-38, 49, 0), 1.35f, 3950, 12);
 
     fog = worldComponent<UExponentialHeightFogComponent>(owner);
     fog->SetWorldLocation(FVector::ZeroVector);
@@ -206,7 +206,7 @@ UDirectionalLightComponent* atmosphere(AActor* owner, FVector eye, UExponentialH
     fog->SetDirectionalInscatteringColor(FLinearColor(.042f, .051f, .09f));
     fog->SetDirectionalInscatteringExponent(12);
     fog->RegisterComponent();
-    return moon;
+    return key;
 }
 
 template<class T = USpotLightComponent>
@@ -356,8 +356,13 @@ UPlanarReflectionComponent* streetMirror(AActor* owner) {
 class NightLighting final : public Lighting {
     UProceduralMeshComponent* sky;
     UPostProcessComponent* volume;
+    UMaterialInstanceDynamic* dome = nullptr;
+    UMaterialInstanceDynamic* frost = nullptr;
+    int32 frostSlot = INDEX_NONE;
+    USkyLightComponent* ambient = nullptr;
+    UDirectionalLightComponent* fill = nullptr;
     UExponentialHeightFogComponent* fog = nullptr;
-    UDirectionalLightComponent* moon;
+    UDirectionalLightComponent* key;
     UPlanarReflectionComponent* mirror = nullptr;
     std::array<URectLightComponent*, 2> strips{};
     Quality quality;
@@ -371,23 +376,81 @@ class NightLighting final : public Lighting {
     void preset(Quality next) {
         quality = next;
         const bool high = next == Quality::High;
-        if (high && !mirror) mirror = streetMirror(moon->GetOwner());
+        if (high && !mirror) mirror = streetMirror(key->GetOwner());
         if (!high && mirror) {
             mirror->DestroyComponent();
             mirror = nullptr;
         }
-        moon->SetCastShadows(high);
+        key->SetDynamicShadowDistanceMovableLight(high ? 10000.f : 4600.f);
+        key->SetDynamicShadowCascades(high ? 2 : 1);
         fog->SetVolumetricFog(high);
-        fog->SetFogDensity(high ? .017f : .013f);
         fog->SetStartDistance(high ? 0.f : 4000.f);
-        fog->SetFogInscatteringColor(high ? FLinearColor(.067f,.064f,.164f) : FLinearColor(.15f,.116f,.29f));
         auto& p = volume->Settings;
         p.ScreenSpaceReflectionQuality = high ? 75 : 35;
         p.ScreenSpaceReflectionMaxRoughness = high ? .68f : .48f;
         p.AmbientOcclusionQuality = high ? 75 : 40;
     }
 
-    void beams(std::span<const Lamp> lamps) {
+    float daylight(const Game& game, V3 eye) {
+        const float cycle = float(game.localSeconds / 86400.);
+        const float height = game.solarHeight();
+        const FVector sun(std::sin(cycle*Tau), height*(.5267827f/.85f), height);
+        const float cloud = game.weather.cloud, rain = game.weather.rain;
+        const float storm = smooth(.42f,.96f,cloud);
+        const float fullDay = smooth(0.f,.80f,height);
+        const float rotation = cycle * 360.f - 10.f; // Crescent at 24 degrees at the last sailing.
+        sky->SetWorldLocationAndRotation(centimeters(eye), FRotator(0,rotation,0));
+        if (dome) {
+            dome->SetVectorParameterValue(TEXT("Sun"),FLinearColor(sun.X,sun.Y,sun.Z));
+            dome->SetVectorParameterValue(TEXT("Air"),FLinearColor(cloud,rain,cycle));
+        }
+
+        // The elevated roads pass above the two bores. Select the occupied
+        // deck, keeping the actual sun visible through either tunnel mouth.
+        const Vehicle car = game.visible();
+        const float bore = smooth(0,30,game.city->tunnelDepth(car.p,car.road));
+        const float day = game.daylight() * (1.f-bore);
+        const float bright = day * lerp(.38f,1.f,fullDay);
+        const float direct = smooth(-.02f,.085f,height) * (1.f-bore);
+        const float warm = 1.f-smooth(.02f,.40f,height);
+        const bool sunlight = height > -.02f;
+        const bool high = quality == Quality::High;
+        // Swap direction at zero direct light, between moonset and sunrise.
+        const float moonlight = 3.15f * (1.f-smooth(-.22f,-.02f,height));
+        const float daylightLux = lerp(53.f,160.f,smooth(.02f,.66f,height)) * direct;
+        key->SetWorldRotation(sunlight ? (-sun).Rotation() : FRotator(-14, -156+rotation, 0));
+        key->SetCastShadows(high || (sunlight && height > 0));
+        key->SetIntensity((moonlight + 3.15f * bore * game.daylight()) * (1.f-.41f*storm)
+                          + daylightLux * (1.f-.94f*storm));
+        key->SetTemperature(sunlight ? lerp(5600.f,2800.f,warm*(1.f-storm)) : 9100.f);
+        key->SetLightSourceAngle(sunlight ? 1.0f + 4.f*storm : 3.2f);
+        key->SetSpecularScale(sunlight ? .43f : .22f);
+        fill->SetIntensity(lerp(1.35f,2.1f,day));
+        fill->SetTemperature(lerp(3950.f,6900.f,day));
+
+        const FLinearColor openSky(.62f,.80f,1.f), stormSky(.72f,.80f,.94f);
+        const FLinearColor skyColor = lerp(openSky,stormSky,storm);
+        ambient->SetLightColor(lerp(FLinearColor(.36f,.30f,1.f),skyColor,day));
+        ambient->SetIntensity(.4f + bright * (9.6f + 2.f*storm));
+
+        const FLinearColor nightFog = high ? FLinearColor(.067f,.064f,.164f) : FLinearColor(.15f,.116f,.29f);
+        const FLinearColor noonFog(3.65f,5.6f,8.9f), lowFog(2.1f,.82f,.72f);
+        const FLinearColor haze = lerp(noonFog,lowFog,warm*(1.f-storm));
+        fog->SetFogDensity(lerp(high ? .017f : .013f, .0115f,day) + .023f*rain);
+        fog->SetFogInscatteringColor(lerp(nightFog, haze*(1.f-.58f*storm), day));
+        fog->SetDirectionalInscatteringColor(lerp(FLinearColor(.042f,.051f,.09f),
+            FLinearColor(1.65f,.88f,.47f),direct*(1.f-storm)));
+
+        auto& p = volume->Settings;
+        const float shift = std::log2(1.f + 7.f * bright * (1.f-.52f*storm));
+        p.WhiteTemp = lerp(4300.f,6500.f,day);
+        p.AutoExposureMinBrightness = 1.7f + .97f*shift;
+        p.AutoExposureMaxBrightness = 2.8f + shift;
+        p.BloomIntensity = lerp(.54f,.31f,day);
+        return day;
+    }
+
+    void beams(std::span<const Lamp> lamps, float intensity) {
         if (lamps.size() < heads.size()) {
             for (auto* head : heads) head->SetIntensity(0);
             return;
@@ -399,12 +462,12 @@ class NightLighting final : public Lighting {
             center.direction = unit(lamps[0].direction + lamps[1].direction);
             center.p = (lamps[0].p + lamps[1].p) * .5f + center.direction * .25f;
             aim(heads[0], center, true);
-            heads[0]->SetIntensity(lamps[0].power + lamps[1].power);
+            heads[0]->SetIntensity(intensity * (lamps[0].power + lamps[1].power));
             heads[1]->SetIntensity(0);
         } else {
             for (std::size_t i = 0; i < heads.size(); ++i) {
                 aim(heads[i], lamps[i], true);
-                heads[i]->SetIntensity(lamps[i].power);
+                heads[i]->SetIntensity(intensity * lamps[i].power);
             }
         }
     }
@@ -412,8 +475,15 @@ class NightLighting final : public Lighting {
 public:
     NightLighting(AActor* owner, UCameraComponent* camera, Quality initial)
         : sky(createSky(owner)), volume(film(owner, camera)),
-          moon(atmosphere(owner, camera->GetComponentLocation(), fog)), quality(initial) {
+          key(atmosphere(owner,ambient,fill,fog)), quality(initial) {
         preset(initial);
+        dome = sky->CreateDynamicMaterialInstance(int32(Surface::Sky));
+        if (!dome) UE_LOG(LogTemp,Error,TEXT("Missing Nightspan sky material"));
+        auto* panel = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Generated/M_NS_Frost.M_NS_Frost"));
+        if (panel) {
+            frost = UMaterialInstanceDynamic::Create(panel,volume);
+            frostSlot = volume->Settings.WeightedBlendables.Array.Emplace(0.f,frost);
+        } else UE_LOG(LogTemp,Error,TEXT("Missing Nightspan frost material"));
         const FVector eye = camera->GetComponentLocation();
         sky->SetWorldLocation(eye);
         // The garage uses two soft inspection strips that reflect along the fenders.
@@ -441,17 +511,37 @@ public:
         signs.init(owner);
     }
 
+    void backdrop(const Canvas& canvas) override {
+        if (!frost) return;
+        static const FName names[]{TEXT("Frost0"),TEXT("Frost1"),TEXT("Frost2"),TEXT("Frost3")};
+        FLinearColor radii = FLinearColor::Transparent;
+        int32 count = 0;
+        for (const auto& item : canvas.items) {
+            if (item.kind != Glyph::Glass) continue;
+            const FLinearColor bounds(item.a.x / canvas.width,item.a.y / canvas.height,
+                                      item.b.x / canvas.width,item.b.y / canvas.height);
+            frost->SetVectorParameterValue(names[count],bounds);
+            radii.Component(count) = item.size / std::min(canvas.width,canvas.height);
+            if (++count == int32(UE_ARRAY_COUNT(names))) break;
+        }
+        volume->Settings.WeightedBlendables.Array[frostSlot].Weight = count ? 1.f : 0.f;
+        if (!count) return;
+        for (; count < int32(UE_ARRAY_COUNT(names)); ++count)
+            frost->SetVectorParameterValue(names[count],FLinearColor::Transparent);
+        frost->SetVectorParameterValue(TEXT("FrostRadii"),radii);
+    }
+
     void update(const Game& game, std::span<const Lamp> vehicles,
                 std::span<const Lamp> street, float dt) override {
         if (game.quality != quality) preset(game.quality);
         volume->Settings.MotionBlurAmount = game.paused() ? 0.f : .16f;
         const Lens lens = game.camera();
         if (mirror) {
-            const bool visible = lens.p.z > 6.08f && game.player.p.z < 10.f;
+            const bool visible = game.weather.wet > .04f && lens.p.z > 6.08f && game.player.p.z < 10.f;
             if (mirror->IsVisible() != visible) mirror->SetVisibility(visible);
         }
-        sky->SetWorldLocation(centimeters(lens.p));
-        beams(vehicles);
+        const float day = daylight(game,lens.p);
+        beams(vehicles,lerp(1.f,.08f,day * (1.f - .65f * game.weather.rain)));
         const bool inspect = game.screen == Screen::Garage;
         for (int i = 0; i < 2; ++i) {
             if (inspect) {

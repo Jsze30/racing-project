@@ -2,6 +2,12 @@
 
 namespace night {
 
+namespace {
+constexpr RGB Ink = 0x091218, Paper = 0xf7f5ec, Silver = 0xcbd9dc;
+constexpr RGB Amber = 0xffc477, SeaGlass = 0x86e4d0;
+constexpr RGB Cyan = 0x69eff0;
+}
+
 void Canvas::text(V2 p, std::string_view s, float textHeight, RGB color, Align anchor, float alpha) {
     if (s.empty() || textHeight <= 0 || alpha <= 0) return;
     items.push_back({Glyph::Text, p, {}, {}, color, sat(alpha), textHeight, std::string(s), anchor});
@@ -12,9 +18,14 @@ void Canvas::line(V2 a, V2 b, float thickness, RGB color, float alpha) {
     items.push_back({Glyph::Line, a, b, {}, color, sat(alpha), thickness, {}});
 }
 
-void Canvas::rect(V2 topLeft, V2 extent, RGB color, float alpha) {
+void Canvas::rect(V2 topLeft, V2 extent, RGB color, float alpha, float radius) {
     if (extent.x <= 0 || extent.y <= 0 || alpha <= 0) return;
-    items.push_back({Glyph::Rect, topLeft, extent, {}, color, sat(alpha), 1, {}});
+    items.push_back({Glyph::Rect, topLeft, extent, {}, color, sat(alpha), radius, {}});
+}
+
+void Canvas::glass(V2 topLeft, V2 extent, float radius, float alpha) {
+    if (extent.x <= 0 || extent.y <= 0 || alpha <= 0) return;
+    items.push_back({Glyph::Glass, topLeft, extent, {}, Ink, sat(alpha), radius, {}});
 }
 
 void Canvas::tri(V2 a, V2 b, V2 c, RGB color, float alpha) {
@@ -23,9 +34,6 @@ void Canvas::tri(V2 a, V2 b, V2 c, RGB color, float alpha) {
 }
 
 namespace {
-constexpr RGB Ink = 0x091218, Paper = 0xf7f5ec, Silver = 0xbbcbd0, Rule = 0x40545e;
-constexpr RGB Amber = 0xffc477, SeaGlass = 0x86e4d0;
-constexpr RGB Cyan = 0x69eff0;
 
 void quad(Canvas& canvas, V2 a, V2 b, V2 c, V2 d, RGB color, float alpha = 1) {
     canvas.tri(a,b,c,color,alpha);
@@ -36,10 +44,16 @@ std::string whole(float value) {
     return std::to_string(static_cast<int>(std::round(value)));
 }
 
+std::string timeLabel(const Game& game) {
+    const int minute = game.minuteOfDay();
+    auto twoDigits = [](int n) { return (n < 10 ? "0" : "") + std::to_string(n); };
+    return twoDigits(minute / 60) + ":" + twoDigits(minute % 60);
+}
+
 std::string distanceLabel(float meters) {
-    if (meters < 1000) return whole(std::max(0.f, meters)) + " m";
-    const int tenths = static_cast<int>(std::round(meters / 100));
-    return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10) + " km";
+    if (meters < .2f * MetersPerMile) return whole(std::max(0.f, meters) / MetersPerFoot) + " ft";
+    const int tenths = static_cast<int>(std::round(meters * 10 / MetersPerMile));
+    return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10) + " mi";
 }
 
 // Canvas has no font measurement API. Budget advances by glyph class and leave
@@ -78,7 +92,6 @@ void outline(Canvas& c, V2 p, V2 size, RGB color, float weight = 1) {
 // A map's east vector encodes both its rotation and its scale in screen units.
 struct Chart {
     V2 origin, size, center, east;
-    float cut = 0;
 
     V2 project(V2 p) const {
         V2 delta = p-center;
@@ -87,14 +100,13 @@ struct Chart {
 
     bool contains(V2 p, float inset) const {
         p -= origin;
-        return p.x >= inset && p.y >= inset && p.x <= size.x-inset && p.y <= size.y-inset &&
-               p.x-p.y <= size.x-cut-2*inset;
+        return p.x >= inset && p.y >= inset && p.x <= size.x-inset && p.y <= size.y-inset;
     }
 
-    // Clip projected parcels and water against the same bevel as the roads.
-    void fill(Canvas& c, std::array<V2,4> corners, RGB color, float alpha = 1) const {
+    // The rectangular chart sits inside the rounded glass rim.
+    void fill(Canvas& c, std::array<V2,4> corners, RGB color) const {
         // Each half-plane adds at most one vertex to a convex polygon.
-        std::array<V2,9> points, next;
+        std::array<V2,8> points, next;
         std::copy(corners.begin(),corners.end(),points.begin());
         int count = 4;
         auto clip = [&](auto distance) {
@@ -118,9 +130,8 @@ struct Chart {
         clip([&](V2 p){ return end.x-p.x; });
         clip([&](V2 p){ return p.y-origin.y; });
         clip([&](V2 p){ return end.y-p.y; });
-        if (cut) clip([&](V2 p){ return end.x-p.x+p.y-origin.y-cut; });
         for (int i=2; i<count; ++i)
-            c.tri(points[0],points[i-1],points[i],color,alpha);
+            c.tri(points[0],points[i-1],points[i],color);
     }
 
     // Clip both ends, including through roads with both endpoints off the map.
@@ -136,8 +147,7 @@ struct Chart {
             return lo < hi;
         };
         const V2 start = a-origin;
-        if (clip(start.x,d.x,size.x) && clip(start.y,d.y,size.y) &&
-            (!cut || clip(start.x-start.y+size.y,d.x-d.y,size.x+size.y-cut-weight)))
+        if (clip(start.x,d.x,size.x) && clip(start.y,d.y,size.y))
             c.line(a+d*lo, a+d*hi, weight, color);
     }
 
@@ -330,14 +340,17 @@ void remainingRoute(Canvas& c, const Chart& map, const Navigation& nav) {
     map.path(c, line.subspan(first), 4, Amber);
 }
 
+constexpr V2 MiniMapSize{246,154}, GaugeSize{198,90};
+
 void miniMap(Canvas& c, const Game& game, V2 bottomLeft) {
     const Vehicle& v = game.player;
-    const V2 size{192,114}, label = bottomLeft-V2{0,24};
+    const V2 origin = bottomLeft-V2{0,MiniMapSize.y};
+    c.glass(origin,MiniMapSize,18,.64f);
+    const V2 size = MiniMapSize-V2{18,40};
     const float scale = lerp(.175f,.135f,smooth(40,145,v.kmh()));
     const float ahead = v.gear < 0 ? -16 : 24;
-    Chart map{label-V2{0,size.y}, size, v.p.xy()+dir(v.yaw)*(ahead/scale),
-              dir(-v.yaw-Pi*.5f)*scale,16};
-    map.fill(c,{map.origin,map.origin+V2{size.x,0},label+V2{size.x,0},label},Ink,.92f);
+    Chart map{origin+V2{9,9}, size, v.p.xy()+dir(v.yaw)*(ahead/scale),
+              dir(-v.yaw-Pi*.5f)*scale};
     harbor(c, map);
     blocks(c, map, *game.city);
     streets(c, map, *game.city, true);
@@ -367,12 +380,11 @@ void miniMap(Canvas& c, const Game& game, V2 bottomLeft) {
         const Road& road = city.roads[here.road];
         if (road.kind != Street::Ramp && !road.name.empty()) address = road.name;
     }
-    const V2 corner = map.origin+V2{size.x-map.cut,0};
-    c.line(corner,corner+V2{map.cut,map.cut},1.5f,Cyan);
-    quad(c,label,label+V2{size.x,0},bottomLeft+V2{size.x-12,0},bottomLeft,Ink,.95f);
-    c.line(label+V2{34,6},label+V2{28,18},1.5f,Rule);
-    c.text(label+V2{15,4},bearings[headingIndex%8],15,Cyan,Align::Center);
-    c.text(label+V2{42,4},address,std::min(16.f,135/textWidth(address,1)),Paper);
+    const V2 label = bottomLeft-V2{0,25};
+    c.line(label+V2{38,2},label+V2{32,14},1.5f,Silver,.5f);
+    c.text(label+V2{20,0},bearings[headingIndex%8],15,Cyan,Align::Center);
+    c.text(label+V2{45,0},address,std::min(16.f,135/textWidth(address,1)),Paper);
+    c.text(label+V2{MiniMapSize.x-14,0},timeLabel(game),16,Silver,Align::Right);
 }
 
 void speedDigit(Canvas& c, V2 at, int digit) {
@@ -396,23 +408,13 @@ void speedDigit(Canvas& c, V2 at, int digit) {
 }
 
 void revCounter(Canvas& c, V2 origin, float revs, float limit) {
-    // Distance along a tangent, a 60 degree bend and a straight. The housing
-    // and each end of every lens follow the same curve at different depths.
+    // Each lens follows the same tangent, 60 degree bend and straight.
     constexpr float radius = 40, bend = radius*Pi/3;
     auto edge = [&](float s, float inset) {
         const float arc = clamp(s,-bend,0.f);
         const V2 tangent = dir(arc/radius);
         return origin+V2{70,radius} + tangent*(s-arc) - right(tangent)*(radius-inset);
     };
-    const V2 corner = origin+V2{164,78};
-    V2 prev = edge(-108.8f,0);
-    for (int i=0; i<=10; ++i) {
-        const V2 p = edge((i-10)*bend/10,0);
-        c.tri(corner,prev,p,Ink,.88f);
-        prev = p;
-    }
-    quad(c,prev,origin+V2{180,0},origin+V2{180,62},corner,Ink,.88f);
-
     constexpr int count = 25;
     constexpr float pitch = 200.f/count;
     const int active = int(std::round(revs*count));
@@ -430,14 +432,16 @@ void revCounter(Canvas& c, V2 origin, float revs, float limit) {
 
 void speedometer(Canvas& c, const Vehicle& v, V2 bottomRight) {
     const Spec& model = spec(v.model);
-    const V2 p = bottomRight-V2{180,78};
+    const V2 origin = bottomRight-GaugeSize;
+    c.glass(origin,GaugeSize,18,.64f);
+    const V2 p = origin+V2{8,6};
     const bool upshift = v.gear > 0 && !model.electric && std::size_t(v.gear)<model.ratios.size()
                          && model.ratios[v.gear]>0;
     // NSDynamics shifts at 96% of redline. Single speeds and top gear run to the limiter.
     const float limit = upshift ? .96f : 1.f;
     const float revs = sat(v.rpm/model.redline);
     revCounter(c,p,revs,limit);
-    int speed = std::clamp(int(std::round(v.kmh())),0,999);
+    int speed = std::clamp(int(std::round(v.mph())),0,999);
     for (int i=0; i<3; ++i) {
         speedDigit(c,p+V2{101.f-29*i,25},i && !speed ? -1 : speed%10);
         speed /= 10;
@@ -446,7 +450,7 @@ void speedometer(Canvas& c, const Vehicle& v, V2 bottomRight) {
     const bool shift = upshift && revs >= limit-.06f;
     quad(c,p+V2{139,23},p+V2{172,23},p+V2{167,50},p+V2{134,50},shift ? 0xff654d : Amber);
     c.text(p+V2{153,20},gear,31,Ink,Align::Center);
-    c.text(p+V2{151,52},"km/h",18,Paper,Align::Center);
+    c.text(p+V2{151,52},"mph",18,Paper,Align::Center);
 }
 
 void guidance(Canvas& c, const Navigation& nav, V2 at) {
@@ -460,14 +464,14 @@ void guidance(Canvas& c, const Navigation& nav, V2 at) {
     const std::string_view turn = straight ? "Ahead" : back ? "U-turn" :
                                   bear ? (left ? "Bear left" : "Bear right") :
                                   left ? "Left" : "Right";
-    const auto meters = nav.turnDistance < 3 ? "Now" : distanceLabel(nav.turnDistance);
+    const auto turnDistance = nav.turnDistance < 3 ? "Now" : distanceLabel(nav.turnDistance);
     std::string target(district);
     if (nav.remaining > nav.turnDistance+1) target += "   " + distanceLabel(nav.remaining);
     std::string_view street = nav.nextStreet;
     if (street == district) street = {};
     const float width = std::max({222.f, textWidth(street,18)+28, textWidth(target,15)+28,
-                                  textWidth(turn,24)+textWidth(meters,24)+80});
-    c.rect(at, {width, street.empty() ? 71.f : 95.f}, Ink, .9f);
+                                  textWidth(turn,24)+textWidth(turnDistance,24)+80});
+    c.glass(at, {width, street.empty() ? 71.f : 95.f}, 18);
 
     // Phosphor Bold arrows on the original 256-unit grid. Keep U-turns on
     // the median side, including when turnAngle is positive pi.
@@ -505,7 +509,7 @@ void guidance(Canvas& c, const Navigation& nav, V2 at) {
         stroke({224,104},{176,152});
     }
     c.text(at+V2{50,9}, turn, 24, Amber);
-    c.text(at+V2{width-14,9}, meters, 24, Paper, Align::Right);
+    c.text(at+V2{width-14,9}, turnDistance, 24, Paper, Align::Right);
     if (!street.empty()) c.text(at+V2{14,39}, street, 18, Paper);
     c.text(at+V2{14,street.empty() ? 42.f : 66.f}, target, 15, Silver);
 }
@@ -523,7 +527,7 @@ void drive(Canvas& c, const Game& game) {
         if (game.wrongWayTime >= .75f || inbound) {
             const auto title = inbound ? (game.gamepad ? "D-pad up  Garage" : "G  Garage") : "Wrong way";
             const auto prompt = game.gamepad ? "Hold D-pad left to reset" : "Hold Backspace to reset";
-            c.rect(inset,{std::max(222.f,textWidth(prompt,18)+28),71},Ink,.9f);
+            c.glass(inset,{std::max(222.f,textWidth(prompt,18)+28),71},18);
             c.text(inset+V2{14,9},title,24,inbound ? Amber : 0xff8064);
             c.text(inset+V2{14,39},prompt,18,Paper);
         } else {
@@ -539,7 +543,8 @@ void drive(Canvas& c, const Game& game) {
         : (game.gamepad ? "RT  Drive    LT  Brake    Left stick  Steer    D-pad up  Garage    Menu  Help"
                         : "W  Drive    S  Brake    A / D  Steer    G  Garage    M  Atlas    Esc  Help");
     // Keep the launch hint between the map and speedometer, clear of the car.
-    const float available = c.width*.9f - 420;
+    const float afterMap = inset.x + MiniMapSize.x + 12;
+    const float available = c.width - inset.x - GaugeSize.x - 12 - afterMap;
     if (firstDrive && textWidth(controls,17)+32 > available) {
         if (game.player.gear < 0)
             controls = game.gamepad ? "LT + X  Drive forward" : "S + R  Drive forward";
@@ -551,27 +556,32 @@ void drive(Canvas& c, const Game& game) {
     const std::string_view message = holding ? "Reset vehicle" : firstDrive ? controls : std::string_view(game.notice);
     const float alpha = holding ? 1.f : firstDrive ? smooth(5,2,fromBay) :
         smooth(0,.25f,game.noticeTime);
-    const float size = std::min(17.f,(c.width*.9f-32)/textWidth(message,1));
+    const float maxWidth = firstDrive ? available : c.width*.9f;
+    const float size = std::min(17.f,(maxWidth-32)/textWidth(message,1));
     const float width = std::max(168.f, textWidth(message,size)+32);
-    const bool aboveMap = instruments && width > available;
-    const V2 p{(c.width-width)*.5f, c.height-inset.y-(aboveMap ? 198 : 48)};
-    c.rect(p, {width,48}, Ink, .89f*alpha);
+    const bool aboveMap = instruments && !firstDrive && width > available;
+    float x = (c.width-width)*.5f;
+    if (instruments && !aboveMap) x = std::max(x, afterMap);
+    const V2 p{x, c.height-inset.y-48-(aboveMap ? MiniMapSize.y+12 : 0)};
+    c.glass(p, {width,48}, 16, .57f*alpha);
     c.text(p+V2{width*.5f,24-size*.59f}, message, size, Paper, Align::Center, alpha);
-    if (holding) c.rect(p+V2{0,45}, {width*sat(game.resetTime),3}, Amber);
+    if (holding) c.rect(p+V2{16,39}, {(width-32)*sat(game.resetTime),3}, Amber, 1, 1);
 }
 
 void menuRow(Canvas& c, V2 p, V2 size, std::string_view label, bool focus,
              std::string_view value = {}, bool active = false) {
-    if (focus) outline(c, p, size, Amber, 1.5f);
-    float height = size.y < 40 ? 17 : 20;
-    const float y = p.y + (size.y-height)*.5f;
-    c.text({p.x+13,y}, label, height, focus ? Amber : Paper);
-    if (active) c.rect({p.x+13,y+height+2}, {textWidth(label,height)*.84f,1.5f}, SeaGlass);
-    c.text({p.x+size.x-13,y+1}, value, height-2, focus ? Amber : Silver, Align::Right);
+    if (focus) {
+        c.rect(p, size, 0xb2f1f9, .54f, 10);
+        c.rect(p+V2{1,1}, size-V2{2,2}, 0x0f2c35, .81f, 9);
+    }
+    const float height = size.y < 40 ? 17 : 20;
+    const float y = p.y + (size.y-height)*.5f-1;
+    c.text({p.x+13,y}, label, height, active ? SeaGlass : Paper);
+    c.text({p.x+size.x-13,y+1}, value, height-2, focus ? Cyan : Silver, Align::Right);
 }
 
 void menuFooter(Canvas& c, const Game& game, V2 at, float width, std::string_view action) {
-    c.rect(at, {width,1}, Rule);
+    c.rect(at, {width,1}, Paper, .23f);
     c.text(at+V2{0,14}, (game.gamepad ? "A  " : "Return  ") + std::string(action), 15, Paper);
     c.text(at+V2{width*.57f,14}, game.gamepad ? "D-pad" : "Up / Down", 15, Silver, Align::Center);
     c.text(at+V2{width,14}, game.gamepad ? "B  Back" : "Esc  Back", 15, Silver, Align::Right);
@@ -581,7 +591,7 @@ void garage(Canvas& c, const Game& game) {
     const int selected = std::clamp(game.selection, 0, ModelCount-1);
     // Keep the center of the preview clear, including on a tall display.
     const V2 origin{c.width*.05f, c.height >= c.width ? c.height*.05f : (c.height-548)*.5f};
-    c.rect(origin, {298,548}, Ink, .94f);
+    c.glass(origin, {298,548}, 22);
     const V2 p = origin + V2{22,21};
     c.text(p, "Garage", 33, Paper);
     for (int i = 0; i < ModelCount; ++i) {
@@ -591,34 +601,42 @@ void garage(Canvas& c, const Game& game) {
     }
     const Spec& car = spec(static_cast<Model>(selected));
     paragraph(c, p+V2{0,345}, car.description, 254, 16);
-    c.text(p+V2{0,398}, whole(car.mass)+" kg", 17, Paper);
+    constexpr float KilogramsPerPound = .45359237f;
+    c.text(p+V2{0,398}, whole(car.mass / KilogramsPerPound)+" lb", 17, Paper);
     c.text(p+V2{254,398}, whole(car.redline)+" rpm", 17, Silver, Align::Right);
 
     c.text(p+V2{0,433}, "Paint", 17, Paper);
     c.text(p+V2{254,434}, game.gamepad ? "D-pad left/right" : "Left / Right", 15, Silver, Align::Right);
     for (int i = 0; i < FinishCount; ++i) {
         const V2 at = p+V2{40.f+18*i,431};
-        if (i == game.previewFinish) outline(c, at, {18,22}, Amber, 1.5f);
-        else c.rect(at+V2{2,2}, {14,18}, Rule);
-        c.rect(at+V2{3,3}, {12,16}, paintColor(car.model,i));
+        if (i == game.previewFinish) c.rect(at, {18,22}, Amber, 1, 5);
+        c.rect(at+V2{1.5f,1.5f}, {15,19}, Ink, .8f, 4);
+        c.rect(at+V2{3,3}, {12,16}, paintColor(car.model,i), 1, 3);
     }
     menuFooter(c, game, p+V2{0,470}, 254, "Drive");
 }
 
 void pauseMenu(Canvas& c, const Game& game) {
-    c.rect({}, {c.width,c.height}, Ink, .72f);
-    const V2 p{(c.width-622)*.5f,(c.height-406)*.5f};
+    const V2 p{(c.width-622)*.5f,(c.height-454)*.5f};
+    c.glass(p-V2{24,22}, {670,498}, 22);
+    c.rect(p+V2{311,0}, {1,454}, Paper, .18f);
     c.text(p, "Paused", 34, Paper);
-    constexpr std::string_view options[]{"Resume", "Garage", "City atlas", "Graphics", "Instruments", "Quit"};
-    for (int i = 0; i < 6; ++i) {
+    constexpr std::string_view options[]{"Resume", "Garage", "City atlas", "Graphics", "Instruments", "Time & weather", "Quit"};
+    const auto time = timeLabel(game);
+    for (int i = 0; i < int(std::size(options)); ++i) {
         std::string_view value;
         if (i == 3) value = game.quality == Quality::Core ? "Core   30 FPS" : "High   60 FPS";
         if (i == 4) value = game.hud ? "On" : "Off";
+        if (i == 5) value = time;
         menuRow(c, p+V2{0,62.f+float(i)*48}, {274,46}, options[i], game.selection == i, value);
     }
-    menuFooter(c, game, p+V2{0,375}, 274, "Select");
-    if (game.noticeTime > 0)
-        c.text(p+V2{311,444}, game.notice, 18, Amber, Align::Center);
+    menuFooter(c, game, p+V2{0,423}, 274, "Select");
+    if (game.noticeTime > 0 && !game.notice.empty()) {
+        const float width = std::min(622.f,textWidth(game.notice,18)+36);
+        const V2 at = p+V2{311,488};
+        c.glass(at-V2{width*.5f,0}, {width,46}, 16);
+        c.text(at+V2{0,13}, game.notice, std::min(18.f,(width-36)/textWidth(game.notice,1)), Amber, Align::Center);
+    }
 
     constexpr std::string_view bindings[][3]{
         {"Drive / brake","W / S","RT / LT"}, {"Steer","A / D","Left stick"}, {"Handbrake","Space","A"},
@@ -626,15 +644,46 @@ void pauseMenu(Canvas& c, const Game& game) {
         {"Look around","Mouse","Right stick"}, {"Rear view","Q","RB"},
         {"Photo mode","P, then Return to capture","D-pad down, then A"}, {"Garage","G","D-pad up"},
         {"City atlas","M","D-pad right"}, {"Routes","Tab","Set in city atlas"}, {"Instruments","H","Pause menu"},
-        {"Reset","Backspace  1 s","D-pad left  1 s"}
+        {"Time & weather","T","Pause menu"}, {"Reset","Backspace  1 s","D-pad left  1 s"}
     };
     c.text(p+V2{348,13}, "WHILE DRIVING", 15, Amber);
     float y = p.y+66;
     for (const auto& [action,key,pad] : bindings) {
         c.text({p.x+348,y}, action, 16, Silver);
         c.text({p.x+622,y}, game.gamepad ? pad : key, 16, Paper, Align::Right);
-        y += 26;
+        y += 28;
     }
+}
+
+void timeMenu(Canvas& c, const Game& game) {
+    const bool weather = game.weatherMenu;
+    const bool fixed = weather ? game.weather.fixed : game.timeFixed;
+    const V2 size{428,156};
+    const V2 origin{c.width*.05f,c.height*.95f-size.y};
+    c.glass(origin,size,20);
+    const V2 p = origin+V2{20,16};
+    const float width = size.x-40;
+    c.text(p,weather ? "Weather" : "Time of day",18,Silver);
+    c.text(p+V2{width,0},fixed ? "Fixed" : weather ? "Changing" : "Running",
+           18,fixed ? Amber : SeaGlass,Align::Right);
+    const auto leftRight = game.gamepad ? "D-pad left/right" : "Left / Right";
+    if (weather) {
+        c.text(p+V2{0,27},game.weather.name(),42,Paper);
+        c.text(p+V2{width,41},leftRight,17,Silver,Align::Right);
+    } else {
+        c.text(p+V2{0,22},timeLabel(game),50,Paper);
+        c.text(p+V2{160,25},leftRight,17,Silver);
+        c.text(p+V2{160,51},game.gamepad ? "D-pad down/up" : "Down / Up",17,Silver);
+        c.text(p+V2{width,25},"1 hour",17,Paper,Align::Right);
+        c.text(p+V2{width,51},"5 min",17,Paper,Align::Right);
+    }
+    c.rect(p+V2{0,88},{width,1},Paper,.23f);
+    const auto action = weather ? (fixed ? "Resume changes" : "Freeze weather")
+                                : (fixed ? "Resume time" : "Freeze time");
+    c.text(p+V2{0,103},std::string(game.gamepad ? "A  " : "Return  ")+action,16,Amber);
+    c.text(p+V2{width*.57f,103},std::string(game.gamepad ? "X  " : "Tab  ")+(weather ? "Time" : "Weather"),
+           16,Paper,Align::Center);
+    c.text(p+V2{width,103},game.gamepad ? "B  Back" : "Esc  Back",16,Silver,Align::Right);
 }
 
 // The frozen player and selected district are the only route inputs that
@@ -770,7 +819,7 @@ V2 atlasNames(Canvas& c, const Chart& map, const Destination* stop, V2 player,
 
 void atlasMap(Canvas& c, const Game& game, const Chart& map, const Route* route, const StorySite* story) {
     const bool full = game.screen == Screen::Atlas;
-    c.rect(map.origin, map.size, 0x14232d);
+    c.rect(map.origin-V2{8,8}, map.size+V2{16,16}, Ink, .28f, 14);
     harbor(c, map);
     if (full) blocks(c, map, *game.city, false);
     const auto streetStart = c.items.size();
@@ -814,12 +863,12 @@ void atlasMap(Canvas& c, const Game& game, const Chart& map, const Route* route,
     if (full) focus = atlasNames(c,map,stop,player,streetStart,overlayStart,focus);
     if (stop) {
         const V2 size{textWidth(stop->name,16)+20,28};
-        c.rect(focus-size*.5f, size, Ink, .96f);
+        c.rect(focus-size*.5f, size, Ink, .9f, 8);
         c.text(focus-V2{0,9}, stop->name, 16, Amber, Align::Center);
     }
     playerMark(c, player, dir(game.player.yaw),.72f);
 
-    const float meters = map.east.x > .19f ? 250 : 500;
+    const float meters = map.east.x > .19f ? 1000 * MetersPerFoot : .3f * MetersPerMile;
     const float length = meters*map.east.x;
     const V2 key = map.origin+V2{15,map.size.y-19};
     c.rect(key, {length,2}, Silver);
@@ -827,9 +876,9 @@ void atlasMap(Canvas& c, const Game& game, const Chart& map, const Route* route,
 }
 
 void atlas(Canvas& c, const Game& game, bool stacked) {
-    c.rect({}, {c.width,c.height}, Ink, .97f);
     const V2 area{std::min(c.width*.9f,1320.f), std::min(c.height*.9f,stacked ? 1050.f : 735.f)};
     const V2 p = (V2{c.width,c.height}-area)*.5f;
+    c.glass(p-V2{20,20}, area+V2{40,40}, 22, .62f);
     const Route* route = stopFor(game.selection) ? &preview(game) : nullptr;
     const StorySite* story = nullptr;
     for (const auto& site : stories()) {
@@ -878,6 +927,7 @@ Canvas drawInterface(const Game& game, float width, float height) {
         case Screen::Photo:
         case Screen::Drive: drive(c,game); break;
         case Screen::Pause: pauseMenu(c,game); break;
+        case Screen::Time: timeMenu(c,game); break;
         case Screen::Garage: garage(c,game); break;
         case Screen::Routes:
         case Screen::Atlas: atlas(c,game,stacked); break;
@@ -888,7 +938,7 @@ Canvas drawInterface(const Game& game, float width, float height) {
         item.a *= scale;
         item.b *= scale;
         item.c *= scale;
-        if (item.kind == Glyph::Line || item.kind == Glyph::Text) item.size *= scale;
+        if (item.kind != Glyph::Triangle) item.size *= scale;
     }
     return c;
 }

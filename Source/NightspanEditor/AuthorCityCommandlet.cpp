@@ -1,4 +1,6 @@
 #include "AuthorCityCommandlet.h"
+#include "Frost.h"
+#include "HarborClouds.h"
 
 #include "../Nightspan/Drive/NSMesh.h"
 #include "AssetCompilingManager.h"
@@ -26,6 +28,7 @@
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionSaturate.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
+#include "Materials/MaterialExpressionTextureObject.h"
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #include "Materials/MaterialExpressionTextureSampleParameterCube.h"
@@ -167,6 +170,27 @@ UTexture2D* ImportTexture(const FString& Name, TextureCompressionSettings Compre
     return Texture;
 }
 
+UTexture2D* CloudTexture() {
+    UTexture2D* Texture = OpenAsset<UTexture2D>(TEXT("T_NS_Clouds"));
+    if (!Texture) return nullptr;
+    if (Texture->IsCompiling()) Texture->BlockOnAnyAsyncBuild();
+    constexpr int32 Size = 1024;
+    TArray<FColor> Texels;
+    Texels.Reserve(Size * Size);
+    for (int Y = 0; Y < Size; ++Y)
+        for (int X = 0; X < Size; ++X) Texels.Add(harborCloud(X,Y));
+
+    Texture->PreEditChange(nullptr);
+    Texture->Source.Init(Size, Size, 1, 1, TSF_BGRA8, reinterpret_cast<const uint8*>(Texels.GetData()));
+    Texture->CompressionSettings = TC_Masks;
+    Texture->SRGB = false;
+    Texture->AddressX = Texture->AddressY = TA_Wrap;
+    Texture->NeverStream = true;
+    Texture->MipGenSettings = TMGS_SimpleAverage;
+    Texture->PostEditChange();
+    return Texture;
+}
+
 class MaterialGraph {
     UMaterial* Material;
     bool Connected = true;
@@ -270,6 +294,47 @@ public:
         auto* Unit = Node<UMaterialExpressionNormalize>();
         Unit->VectorInput.Connect(0, Blend);
         return Unit;
+    }
+
+    Expr* Blend(Expr* A, Expr* B, Expr* Alpha) {
+        auto* Mix = Node<UMaterialExpressionLinearInterpolate>();
+        Mix->A.Connect(0, A);
+        Mix->B.Connect(0, B);
+        Mix->Alpha.Connect(0, Alpha);
+        return Mix;
+    }
+
+    Expr* HarborSky(Expr* Night, UTexture2D* Clouds) {
+        auto* Sky = Node<UMaterialExpressionCustom>();
+        Sky->Description = TEXT("Port Sable sky");
+        Sky->OutputType = CMOT_Float3;
+        const FString File = FPaths::ProjectDir() / TEXT("Source/NightspanEditor/HarborSky.ush");
+        if (!FFileHelper::LoadFileToString(Sky->Code, *File)) {
+            UE_LOG(LogAuthorCity, Error, TEXT("Missing sky shader %s"), *File);
+            Connected = false;
+            return Night;
+        }
+        auto Vector = [&](FName Name, FLinearColor Default) {
+            auto* Parameter = Node<UMaterialExpressionVectorParameter>();
+            Parameter->ParameterName = Name;
+            Parameter->DefaultValue = Default;
+            return Parameter;
+        };
+        auto* Noise = Node<UMaterialExpressionTextureObject>();
+        Noise->Texture = Clouds;
+        Noise->SamplerType = MaterialExpressionUtils::GetSamplerTypeForTexture(Clouds);
+        Sky->Inputs.Reset();
+        auto Input = [&](FName Name, Expr* Source) {
+            auto& Pin = Sky->Inputs.AddDefaulted_GetRef();
+            Pin.InputName = Name;
+            Pin.Input.Connect(0, Source);
+        };
+        Input(TEXT("Night"), Night);
+        Input(TEXT("ToEye"), Node<UMaterialExpressionCameraVectorWS>());
+        Input(TEXT("Sun"), Vector(TEXT("Sun"), FLinearColor(0, -.526783f, -.85f)));
+        Input(TEXT("Air"), Vector(TEXT("Air"), FLinearColor(.22f, 0, 0)));
+        Input(TEXT("CloudTex"), Noise);
+        return Sky;
     }
 
     Expr* InteriorUV() {
@@ -389,6 +454,7 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
         Intensity = G.Scale(Intensity, 2.2f);
     }
     Expr* Emission = G.Multiply(Tint, Intensity);
+    if (Sky) Emission = G.HarborSky(Emission, Textures.FindChecked(TEXT("Clouds")));
     if (Display)
         Emission = G.Multiply(Emission, G.Sample(Textures.FindChecked(TEXT("Campaigns")), G.UV(0), TEXT("DisplayImage")));
     if (Shade) G.Output(MP_Opacity, G.Saturate(Intensity));
@@ -422,6 +488,14 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
             Roughness = G.Add(Roughness, G.Scale(G.Offset(Grain, -Tile.MeanRoughness), Tile.RoughnessGain));
 
             Expr* Relief = nullptr;
+            Expr* Wet = nullptr;
+            if (Slot == Surface::Asphalt || Slot == Surface::Marking) {
+                auto* Rain = G.Node<UMaterialExpressionScalarParameter>();
+                Rain->ParameterName = TEXT("RoadWetness");
+                Rain->DefaultValue = 1;
+                Expr* Shelter = G.Channel(G.UV(2), true);
+                Wet = G.Multiply(Rain, G.Offset(G.Scale(Shelter,-1.f),1.f));
+            }
             if (Slot == Surface::Asphalt) {
                 // The base projection repeats every 4 m. Pooling repeats every 64 by 32 m,
                 // preserving continuity at 128 m cell boundaries even with local UVs.
@@ -434,9 +508,12 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
                 // Keep their UV1 finish even where the water flattens the normal.
                 Expr* Variation = G.Scale(G.Offset(G.Channel(Runoff), -Tile.MeanRoughness), 32.f);
                 Expr* Exposed = G.Saturate(G.Add(Roughness, Variation));
-                Roughness = G.AtLeast(G.Add(Roughness, G.Scale(G.Offset(Exposed, -1.f), .29f)), .10f);
-                Relief = G.Offset(G.Scale(Exposed, .85f), .15f);
-                Base = G.Multiply(Base, G.Offset(G.Scale(Exposed, .18f), .82f));
+                Expr* Pools = G.AtLeast(G.Add(Roughness, G.Scale(G.Offset(Exposed, -1.f), .29f)), .10f);
+                Expr* Dry = G.Offset(G.Scale(Roughness, .6f), .49f);
+                Roughness = G.Blend(Dry, Pools, Wet);
+                Expr* Covered = G.Multiply(G.Offset(Exposed, -1.f), Wet);
+                Relief = G.Offset(G.Scale(Covered, .85f), 1.f);
+                Base = G.Multiply(Base, G.Add(G.Offset(G.Scale(Wet, -.48f), 1.48f), G.Scale(Covered, .18f)));
             } else if (Slot == Surface::Marking) {
                 // Match the road's 4 m projection. Exposed aggregate and cracks
                 // interrupt the pigment and its return, fading out in coarse mips.
@@ -446,6 +523,7 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
                 Expr* Grit = G.Channel(G.Sample(Textures.FindChecked(TEXT("Asphalt_Roughness")), RoadUV));
                 Expr* Wear = G.Add(G.Offset(Grit, -AsphaltMeanRoughness), G.Scale(G.Offset(Grain, -Tile.MeanRoughness), .5f));
                 Expr* Coverage = G.Offset(G.Scale(G.Saturate(G.Scale(Wear, 7.f)), -.7f), 1.f);
+                Roughness = G.Blend(G.Offset(G.Scale(Roughness,.55f), .36f), Roughness, Wet);
                 Base = G.Multiply(Base, Coverage);
                 Emission = G.Multiply(Emission, Coverage);
             } else if (Slot == Surface::FacadeA) {
@@ -537,6 +615,10 @@ int32 UAuthorCityCommandlet::Main(const FString&) {
         !Import(TEXT("Campaigns"), TC_Default) ||
         !Import(TEXT("Interiors"), TC_Default) ||
         !Import(TEXT("Foliage"), TC_Default)) return 1;
+    UTexture2D* Clouds = CloudTexture();
+    if (!Clouds) return 1;
+    Textures.Add(TEXT("Clouds"), Clouds);
+    Assets.Add(Clouds);
     FAssetCompilingManager::Get().FinishAllCompilation();
 
     for (const auto& Pair : Textures) {
@@ -554,6 +636,9 @@ int32 UAuthorCityCommandlet::Main(const FString&) {
     UMaterial* Beam = OpenAsset<UMaterial>(TEXT("M_NS_LowBeam"));
     if (!Beam || !BuildLowBeam(Beam)) return 1;
     Assets.Add(Beam);
+    UMaterial* Frost = OpenAsset<UMaterial>(TEXT("M_NS_Frost"));
+    if (!Frost || !BuildFrost(Frost)) return 1;
+    Assets.Add(Frost);
 
     // Only persist a complete, compiled set. Texture packages precede their consumers.
     FAssetCompilingManager::Get().FinishAllCompilation();

@@ -6,6 +6,8 @@ The host supplies inputs before each game frame, including while running in the 
 
 ```text
 -NightDrive=default -NightFrames=0,30,90
+-NightDrive=bridge -NightTime=18:30 -NightFixed=1 -NightFrames=0,60,120
+-NightDrive=hero -NightWeather=AfterRain -NightWeatherFixed=1 -NightPace=180 -NightLeadIn=240 -NightFrames=0,60
 -NightDrive=garage -NightFrames=15,45,75,105,135,165,195
 -NightDrive=hero -NightVehicle=Vesper -NightFPS=60 -NightLength=480 -NightMovie
 -NightDrive=tunnel -NightCamera=cockpit -NightHUD=0 -NightWarmup=360 -NightFrames=90
@@ -57,6 +59,11 @@ The analog samples enter the simulation after device processing, so this check c
 | `-NightVehicle=Kestrel` | Use Kestrel, Alba, Vesper, Halcyon, Kite or Wraith, or garage number 1 through 6. |
 | `-NightCamera=chase` | Start in chase, cockpit or nose view. |
 | `-NightHUD=0` | Hide instruments, or use 1 to show them. |
+| `-NightTime=18:30` | Set the starting local time in `HH:MM` format, from `00:00` through `23:59`, with two ASCII digits per field. |
+| `-NightFixed=1` | Hold local time constant, or use `0` to let it advance while driving. |
+| `-NightWeather=Rain` | Start with `Clear`, `Cloudy`, `Drizzle`, `Rain` or `AfterRain` in any letter case. |
+| `-NightWeatherFixed=1` | Hold the weather constant, or use `0` to let it change while driving. |
+| `-NightPace=180` | Give the lane driver a whole-number speed target from 10 to 350 km/h, including during lead-in. |
 | `-NightWarmup=300` | Wait this many frames after scene readiness with zero simulation delta, including zero to skip. |
 | `-NightFPS=30` | Set the simulation step per rendered frame to 1/30 or 1/60 second using 30 or 60. |
 | `-NightLeadIn=120` | Drive for 120 frames after the stationary warmup, before measuring or capturing anything. |
@@ -67,6 +74,17 @@ The analog samples enter the simulation after device processing, so this check c
 | `-NightLength=240` | Set the total playback frame count, including all requested frames. |
 | `-NightInput=drive.csv` | Read one analog input row per playback frame from `Saved/Inputs/drive.csv` instead of using scripted controls and menu actions. |
 | `-NightKeys=0.G,8.Three,18.Enter,35.W.90` | Send simulated key events to the game viewport to open the garage, select Vesper, confirm and hold the throttle for 90 frames. |
+
+By default, local time starts at `00:40` and advances 24 seconds per second of driving, wrapping at midnight.
+You can set and freeze local time and weather independently for this run.
+For example, `-NightTime=18:30 -NightFixed=1 -NightWeather=Drizzle -NightWeatherFixed=0` lets the weather change at dusk.
+Traffic, vehicle physics and elapsed simulation time keep running even with both settings fixed.
+Playback rejects empty or malformed time, weather and pace values.
+
+Without `-NightPace`, the lane driver follows the road limit up to 90 km/h, targets 25.2 km/h on the garage apron and uses at most 80% throttle.
+With a target, the driver can use full throttle, but acceleration, grip, traffic and vehicle limits still determine actual speed.
+For key and CSV drives, the target applies only during the automatic lead-in.
+The tour uses its own speed plan throughout.
 
 Use `-NightKeyHz=120` to specify key positions and durations in physics ticks when comparing the same drive across frame rates.
 This dispatches timestamped input events within each rendered frame.
@@ -106,6 +124,9 @@ The thread and GPU timers are the latest available samples and can refer to diff
 Times of `-1` indicate unavailable readings.
 Use the samples to find a location to investigate, without adding overlapping times together.
 The game logs spawn details and completed motion once per playback second and at the end, then quits after the last requested image.
+The startup and `NightDrive completed` lines include the current clock and freeze state, for example `localTime=18:30 fixed=1`.
+Each `NightDrive completed` line also reports the current weather preset, `weatherFixed`, cloud cover, rain intensity, road wetness and weather cycle phase in seconds.
+When supplied, `pace` gives the requested lane driver target in km/h and `speed` remains the measured speed.
 Elapsed wall time includes capture overhead and excludes warmup.
 
 ## Landing page footage

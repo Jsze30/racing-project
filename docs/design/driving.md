@@ -60,7 +60,7 @@ Keep the selected view updating underneath, restore it on release and clear temp
 
 Draw the canvas HUD after upscaling inside the intersection of the platform safe area and a 5% inset on each edge.
 Use segmented figures for speed and [Barlow Semi Condensed SemiBold](../sources/type.md) for labels.
-Anchor whole km/h from ground speed and the engaged gear, D for single speed or R for reverse, at lower right in chase and nose.
+Show whole mph from ground speed and the engaged gear, D for single speed or R for reverse, at lower right in chase and nose.
 Drive cockpit gauges from the same values and offer the digital overlay when the cluster is hard to read.
 Keep directions at upper left, wrapping the district below the arrow and distance on narrow screens.
 Toggle the map, speed and turn prompts together with H or the Instruments option in Pause.

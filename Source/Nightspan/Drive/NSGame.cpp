@@ -123,8 +123,8 @@ void show(Game& game, Screen next, int focus = 0) {
         game.previewRig.update(game.visible(), *game.city, {}, next, game.view, 0);
     }
     if (next == Screen::Photo) {
-        game.notify(game.gamepad ? "Right stick  Orbit    Triggers  Distance    LB / RB  Lens    A  Save    B  Back"
-                                 : "Mouse  Orbit    W / S  Distance    A / D  Lens    Return  Save    Esc  Back");
+        game.notify(game.gamepad ? "Right stick  Orbit    Triggers  Distance    LB / RB  Lens    Y  Time    A  Save    B  Back"
+                                 : "Mouse  Orbit    W / S  Distance    A / D  Lens    T  Time    Return  Save    Esc  Back");
         game.noticeTime = 5.f;
     }
 }
@@ -181,9 +181,62 @@ int trafficTarget(const City& city, const Vehicle& player) {
 
 } // namespace
 
+// A rain front moves inland on its own schedule. Pavement holds water long
+// after the drops stop, then dries in the clearing wind off the channel.
+namespace {
+struct Front {
+    double at;
+    float cloud, rain, wet;
+};
+constexpr Front fronts[]{
+    {0, .22f, 0, 1}, {45, .22f, 0, 1}, {160, .18f, 0, .54f}, {280, .09f, 0, 0},
+    {500, .10f, 0, 0}, {670, .81f, 0, 0}, {760, .86f, .03f, .04f},
+    {870, .86f, .38f, .61f}, {940, .96f, .75f, .94f}, {1030, 1, 1, 1},
+    {1170, .96f, .65f, 1}, {1240, .78f, .18f, 1}, {1290, .63f, 0, 1},
+    {1410, .22f, 0, 1}
+};
+constexpr int forecasts[]{3,5,7,9,0};
+constexpr std::string_view conditions[]{"Clear","Cloudy","Drizzle","Rain","After rain"};
+static_assert(std::size(forecasts) == Weather::Count && std::size(conditions) == Weather::Count);
+} // namespace
+
+void Weather::choose(int index) {
+    seek(fronts[forecasts[(index % Count + Count) % Count]].at);
+}
+
+int Weather::preset() const {
+    if (rain >= .6f) return 3;
+    if (rain >= .03f) return 2;
+    if (wet > .08f) return 4;
+    return cloud >= .52f ? 1 : 0;
+}
+
+std::string_view Weather::name() const { return conditions[preset()]; }
+
+void Weather::tick(float dt) {
+    if (!fixed) seek(phase + dt);
+}
+
+void Weather::seek(double seconds) {
+    constexpr double period = fronts[std::size(fronts)-1].at;
+    phase = std::isfinite(seconds) && seconds > 0 ? std::fmod(seconds, period) : 0;
+    auto b = std::upper_bound(std::begin(fronts),std::end(fronts),phase,
+        [](double t,const Front& f){return t < f.at;});
+    const Front& a = b[-1];
+    const float t = smooth(0,1,float((phase - a.at)/(b->at - a.at)));
+    cloud = lerp(a.cloud,b->cloud,t);
+    rain = lerp(a.rain,b->rain,t);
+    wet = lerp(a.wet,b->wet,t);
+}
+
 Game::Game(std::shared_ptr<const City> map, Quality preset)
     : city(std::move(map)), quality(preset) {
     setVehicle(Model::Kestrel, city->garage);
+}
+
+void Game::setMinuteOfDay(int minute) {
+    constexpr int day = 24 * 60;
+    localSeconds = ((minute % day + day) % day) * 60;
 }
 
 void Game::notify(std::string text) {
@@ -200,7 +253,7 @@ void Game::setVehicle(Model model, Spawn spawn) {
     wrongWayTime = 0;
     rig = {};
     // Derive road pitch and wheel support before placing the camera.
-    integrateVehicle(player, {}, *city, FixedDt);
+    integrateVehicle(player, {}, *city, FixedDt, weather.wet);
     previous = player;
     rig.update(player, *city, {}, Screen::Drive, view, 0);
     lastLens = rig.lens;
@@ -226,6 +279,11 @@ void Game::frame(float delta, Controls raw) {
     while (accumulator >= FixedDt) {
         accumulator -= FixedDt;
         seconds += FixedDt;
+        weather.tick(FixedDt);
+        if (!timeFixed) {
+            localSeconds += 24.0 * FixedDt;
+            if (localSeconds >= 86400) localSeconds -= 86400;
+        }
         if (!raw.reset) {
             resetTime = 0;
             needResetRelease = false;
@@ -237,7 +295,7 @@ void Game::frame(float delta, Controls raw) {
         sampleControls(filtered, raw, std::abs(player.speed()));
         previous = player;
         lastLens = rig.lens;
-        integrateVehicle(player, filtered, *city, FixedDt);
+        integrateVehicle(player, filtered, *city, FixedDt, weather.wet);
         if (validPose(player)) {
             traffic.tick(*city, player, seconds, FixedDt, trafficTarget(*city, player));
             constrainVehicle(player, *city, previous.p, FixedDt);
@@ -257,6 +315,50 @@ void Game::frame(float delta, Controls raw) {
 }
 
 void Game::action(Action command,const Controls* pedals) {
+    if (screen == Screen::Time) {
+        if (command == Action::Weather) {
+            weatherMenu = !weatherMenu;
+            return;
+        }
+        if (weatherMenu) {
+            if (command == Action::Left || command == Action::Right) {
+                weather.choose(weather.preset() + (command == Action::Right ? 1 : -1));
+                return;
+            }
+            if (command == Action::Confirm) {
+                weather.fixed = !weather.fixed;
+                return;
+            }
+            if (command == Action::Next || command == Action::Prev) return;
+        }
+        switch (command) {
+            case Action::Left: setMinuteOfDay(minuteOfDay() - 60); break;
+            case Action::Right: setMinuteOfDay(minuteOfDay() + 60); break;
+            case Action::Prev: setMinuteOfDay((minuteOfDay() / 5 + 1) * 5); break;
+            case Action::Next: setMinuteOfDay((minuteOfDay() + 4) / 5 * 5 - 5); break;
+            case Action::Confirm: timeFixed = !timeFixed; break;
+            case Action::Time:
+            case Action::Back:
+            case Action::Pause:
+                // Keep the orbit, focal length and camera distance of the original shot.
+                if (timeInPhoto) {
+                    timeInPhoto = false;
+                    screen = Screen::Photo;
+                } else if (pauseSelection >= 0) show(*this, Screen::Pause, pauseSelection);
+                else show(*this, Screen::Drive);
+                break;
+            default: break;
+        }
+        return;
+    }
+    if (command == Action::Time) {
+        if (screen == Screen::Drive || screen == Screen::Pause || screen == Screen::Photo) {
+            timeInPhoto = screen == Screen::Photo;
+            weatherMenu = false;
+            show(*this, Screen::Time);
+        }
+        return;
+    }
     const int pick = int(command) - int(Action::Pick1);
     if (pick >= 0 && pick < ModelCount && (screen == Screen::Drive || screen == Screen::Garage)) {
         if (screen != Screen::Garage) show(*this, Screen::Garage, pick);
@@ -273,7 +375,7 @@ void Game::action(Action command,const Controls* pedals) {
             return;
         }
         if (screen == Screen::Pause) {
-            if (selection != 3 && selection != 4) return;
+            if (selection != 3 && selection != 4 && selection != 5) return;
             command = Action::Confirm;
         } else command = command == Action::Right ? Action::Next : Action::Prev;
     }
@@ -338,7 +440,7 @@ void Game::action(Action command,const Controls* pedals) {
     }
     if (command == Action::Prev || command == Action::Next) {
         const int count = screen == Screen::Garage ? ModelCount :
-                          screen == Screen::Pause ? 6 : int(destinations().size()) + 1;
+                          screen == Screen::Pause ? 7 : int(destinations().size()) + 1;
         const int step = command == Action::Next ? 1 : -1;
         selection = screen == Screen::Pause ? std::clamp(selection + step, 0, count - 1)
                                             : (selection + count + step) % count;
@@ -353,7 +455,8 @@ void Game::action(Action command,const Controls* pedals) {
             case 2: action(Action::Atlas); break;
             case 3: action(Action::QualitySwitch); break;
             case 4: action(Action::Hud); break;
-            case 5: requestQuit = true; break;
+            case 5: action(Action::Time); break;
+            case 6: requestQuit = true; break;
         }
     } else if (screen == Screen::Garage) {
         const Model model = Model(selection);
@@ -372,7 +475,7 @@ void Game::action(Action command,const Controls* pedals) {
 Vehicle Game::visible() const {
     if (screen == Screen::Garage && selection != int(player.model)) {
         Vehicle preview = spawnVehicle(Model(selection), {player.p, player.yaw, player.road});
-        integrateVehicle(preview, {}, *city, FixedDt);
+        integrateVehicle(preview, {}, *city, FixedDt, weather.wet);
         return preview;
     }
     const float f = sat(float(accumulator / FixedDt));
@@ -394,7 +497,7 @@ Vehicle Game::visible() const {
 }
 
 Lens Game::camera() const {
-    if (previewing()) return previewRig.lens;
+    if (photoView() || screen == Screen::Garage) return previewRig.lens;
     Lens lens = rig.lens;
     const float f = sat(float(accumulator / FixedDt));
     lens.p = lerp(lastLens.p, lens.p, f);

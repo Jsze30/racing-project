@@ -73,10 +73,13 @@ void drawText(FCanvas& screen, const Draw& item, UFont* font, const FSlateFontMe
 
 void drawShape(FBatchedElements& batch, FHitProxyId hit, const Draw& item) {
     const FLinearColor color = ink(item);
+    auto tintedVertex = [&](V2 p, const FLinearColor& tint) {
+        return batch.AddVertexf(FVector4f(p.x, p.y, 0, 1), FVector2f::ZeroVector, tint, hit);
+    };
     auto vertex = [&](V2 p, float coverage = 1.f) {
         FLinearColor tint = color;
         tint.A *= coverage;
-        return batch.AddVertexf(FVector4f(p.x, p.y, 0, 1), FVector2f::ZeroVector, tint, hit);
+        return tintedVertex(p, tint);
     };
     auto triangle = [&](int32 a, int32 b, int32 c) {
         batch.AddTriangle(a, b, c, GWhiteTexture, SE_BLEND_Translucent, FDepthFieldGlowInfo());
@@ -87,12 +90,57 @@ void drawShape(FBatchedElements& batch, FHitProxyId hit, const Draw& item) {
     };
     if (item.kind == Glyph::Triangle) {
         triangle(vertex(item.a), vertex(item.b), vertex(item.c));
-    } else if (item.kind == Glyph::Rect) {
-        // Snap shared edges together so adjacent water strips stay seamless.
-        const V2 a{std::round(item.a.x), std::round(item.a.y)};
-        const V2 end = item.a + item.b;
-        const V2 b{std::max(a.x + 1, std::round(end.x)), std::max(a.y + 1, std::round(end.y))};
-        quad(vertex(a), vertex({b.x, a.y}), vertex(b), vertex({a.x, b.y}));
+    } else if (item.kind == Glyph::Rect || item.kind == Glyph::Glass) {
+        const bool glass = item.kind == Glyph::Glass;
+        if ((!glass && item.size <= 0) || item.b.x <= 1 || item.b.y <= 1) {
+            // Snap shared edges together so adjacent water strips stay seamless.
+            const V2 a{std::round(item.a.x), std::round(item.a.y)};
+            const V2 end = item.a + item.b;
+            const V2 b{std::max(a.x + 1, std::round(end.x)), std::max(a.y + 1, std::round(end.y))};
+            quad(vertex(a), vertex({b.x, a.y}), vertex(b), vertex({a.x, b.y}));
+            return;
+        }
+
+        const V2 half = item.b * .5f, center = item.a + half;
+        const float radius = clamp(item.size, .5f, std::min(half.x, half.y));
+        const V2 offset = half - V2{radius, radius};
+        const V2 corners[] = {{offset.x, -offset.y}, offset, {-offset.x, offset.y}, -offset};
+        constexpr V2 axes[] = {{0,-1}, {1,0}, {0,1}, {-1,0}, {0,-1}};
+        // Keep the chord error below 0.15 output pixels even on high DPI displays.
+        const int steps = int(std::ceil(1.5f * std::sqrt(radius + .5f)));
+        const int32 hub = vertex(center);
+        FLinearColor edge = color;
+        if (glass) {
+            edge = FMath::Lerp(color, FLinearColor::White, .12f);
+            edge.A = color.A;
+        }
+        FLinearColor clear = edge;
+        clear.A = 0;
+
+        // Share the fill and feather boundary. Glass adds a one-pixel inset rim.
+        auto section = [&](V2 origin, V2 normal) {
+            const int32 rim = tintedVertex(origin + normal * (radius - .5f), edge);
+            const int32 fill = glass ? vertex(origin + normal * std::max(0.f, radius - 1.5f)) : rim;
+            const int32 outer = tintedVertex(origin + normal * (radius + .5f), clear);
+            return std::array{fill, rim, outer};
+        };
+        const auto first = section(center + corners[3], axes[0]);
+        auto previous = first;
+        for (int corner = 0; corner < 4; ++corner) {
+            const V2 origin = center + corners[corner];
+            for (int i = 0; i <= steps; ++i) {
+                const float angle = .5f * Pi * i / steps;
+                const V2 normal = i == steps ? axes[corner+1] :
+                    axes[corner] * std::cos(angle) + axes[corner+1] * std::sin(angle);
+                const auto next = corner == 3 && i == steps ? first : section(origin, normal);
+                const auto [fill0, rim0, outer0] = previous;
+                const auto [fill1, rim1, outer1] = next;
+                triangle(hub, fill0, fill1);
+                if (glass) quad(fill0, rim0, rim1, fill1);
+                quad(rim0, outer0, outer1, rim1);
+                previous = next;
+            }
+        }
     } else if (item.kind == Glyph::Line) {
         // Canvas line primitives ignore alpha. Feather a strip over one pixel on each side.
         const V2 axis = unit(item.b - item.a);

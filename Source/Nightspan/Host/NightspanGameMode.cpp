@@ -17,6 +17,7 @@
 #include "HAL/PlatformTime.h"
 #include "InputCoreTypes.h"
 #include "InputKeyEventArgs.h"
+#include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Parse.h"
@@ -101,6 +102,14 @@ void buttons(APlayerController& pc, Game& game) {
         game.action(Action::Back);
         return;
     }
+    if (pressed(EKeys::T) || (game.photoView() && pressed(EKeys::Gamepad_FaceButton_Top))) {
+        game.action(Action::Time);
+        return;
+    }
+    if (game.screen == Screen::Time && (pressed(EKeys::Tab) || pressed(EKeys::Gamepad_FaceButton_Left))) {
+        game.action(Action::Weather);
+        return;
+    }
     if (pressed(EKeys::G)) game.action(Action::Garage);
     if (pressed(EKeys::M)) game.action(Action::Atlas);
     if (pressed(EKeys::Tab)) game.action(Action::Routes);
@@ -141,6 +150,7 @@ struct FNightspanRuntime {
     TArray<FInputKeyEventArgs, TInlineAllocator<12>> transitions;
     TArray<FKey, TInlineAllocator<8>> menuKeys;
     FString pendingPhoto, lastPhoto;
+    night::Canvas overlay;
 
     void beforeDraw(UGameViewportClient* client) {
         // The viewport can first acquire its Retina size between BeginPlay and
@@ -148,10 +158,16 @@ struct FNightspanRuntime {
         FVector2D pixels = FVector2D::ZeroVector;
         client->GetViewportSize(pixels);
         const FIntPoint size(int32(pixels.X), int32(pixels.Y));
-        if (size.X <= 0 || size.Y <= 0 || (size == viewport && game.quality == appliedQuality)) return;
-        night::host::applyQuality(game.quality, size);
-        viewport = size;
-        appliedQuality = game.quality;
+        if (size.X <= 0 || size.Y <= 0) return;
+        if (size != viewport || game.quality != appliedQuality) {
+            night::host::applyQuality(game.quality, size);
+            viewport = size;
+            appliedQuality = game.quality;
+        }
+        // Lay out the panels once so the postprocess mask and the HUD share exact pixel bounds.
+        if (!pendingPhoto.IsEmpty() || (scene && !scene->ready())) overlay = {};
+        else overlay = night::drawInterface(game, size.X, size.Y);
+        if (lighting) lighting->backdrop(overlay);
     }
 
     void updateMenuKeys(APlayerController& pc, night::Screen before) {
@@ -255,19 +271,45 @@ struct FNightspanRuntime {
 #endif
     }
 
+    bool isAutomated() const {
+        return isDrivingReplay() || FApp::IsUnattended() ||
+            FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen")) ||
+            (FSlateApplication::IsInitialized() && FSlateApplication::Get().IsRenderingOffScreen());
+    }
+
+    void syncPointer(APlayerController* driver, UGameViewportClient* client) const {
+        if (!driver || !client) return;
+        // FInputModeGameOnly overrides the engine's offscreen DoNotLock safeguard.
+        const bool automated = isAutomated();
+        const bool capture = !automated && acceptsInput() && (!game.paused() || game.previewing());
+        if (capture) {
+            driver->bShowMouseCursor = false;
+            driver->SetInputMode(FInputModeGameOnly());
+        } else {
+            driver->bShowMouseCursor = true;
+            if (!automated)
+                driver->SetInputMode(FInputModeGameAndUI().SetLockMouseToViewportBehavior(
+                    EMouseLockMode::DoNotLock).SetHideCursorDuringCapture(false));
+            client->SetMouseCaptureMode(EMouseCaptureMode::NoCapture);
+            client->SetMouseLockMode(EMouseLockMode::DoNotLock);
+            client->SetHideCursorDuringCapture(false);
+            client->SetIgnoreInput(false);
+        }
+    }
+
     void updatePhoto(APlayerController* driver) {
         if (!pendingPhoto.IsEmpty() && !FScreenshotRequest::IsScreenshotRequested()) {
             if (IFileManager::Get().FileSize(*pendingPhoto) > 0) {
                 lastPhoto = MoveTemp(pendingPhoto);
-                game.notify(game.gamepad ? "Photo saved     Y  Show in Finder" : "Photo saved     F  Show in Finder");
+                game.notify(game.gamepad ? "Photo saved     X  Show in Finder" : "Photo saved     F  Show in Finder");
             } else {
                 game.notify("Could not save photo");
             }
             pendingPhoto.Reset();
         }
-        if (game.screen == night::Screen::Photo && driver && !lastPhoto.IsEmpty() &&
+        if (!isAutomated() && game.screen == night::Screen::Photo && driver && !lastPhoto.IsEmpty() &&
             ((!keyboardShortcut(*driver) && driver->WasInputKeyJustPressed(EKeys::F)) ||
-             driver->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Top))) {
+             driver->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Left))) {
             FPlatformProcess::ExploreFolder(*FPaths::ConvertRelativePathToFull(lastPhoto));
         }
         if (game.requestPhoto && !FScreenshotRequest::IsScreenshotRequested()) {
@@ -311,6 +353,18 @@ void ANightspanPawn::BeginPlay() {
     Super::BeginPlay();
     Runtime = MakeShared<FNightspanRuntime>();
     if (GConfig && !Runtime->isDrivingReplay()) {
+        int32 fixed = -1;
+        if (GConfig->GetInt(TEXT("Nightspan"), TEXT("FixedMinute"), fixed, GGameUserSettingsIni) &&
+            fixed >= 0 && fixed < 1440) {
+            Runtime->game.setMinuteOfDay(fixed);
+            Runtime->game.timeFixed = true;
+        }
+        double weatherPhase = -1;
+        if (GConfig->GetDouble(TEXT("Nightspan"), TEXT("FixedWeatherPhase"), weatherPhase, GGameUserSettingsIni) &&
+            weatherPhase >= 0 && std::isfinite(weatherPhase)) {
+            Runtime->game.weather.seek(weatherPhase);
+            Runtime->game.weather.fixed = true;
+        }
         for (int i = 0; i < night::ModelCount; ++i) {
             int32 finish = 0;
             if (GConfig->GetInt(TEXT("Nightspan"), *paintKey(i), finish, GGameUserSettingsIni) &&
@@ -320,14 +374,17 @@ void ANightspanPawn::BeginPlay() {
     DisplayFont = night::host::createFont(this);
     auto* Driver = Cast<APlayerController>(GetController());
     if (Driver) {
-        Driver->SetInputMode(FInputModeGameOnly());
-        Driver->bShowMouseCursor = false;
+        Runtime->syncPointer(Driver, GetWorld()->GetGameViewport());
         Driver->SetViewTarget(this);
     }
     UpdateLens(Driver, true);
     if (FSlateApplication::IsInitialized()) {
         FSlateApplication::Get().OnApplicationActivationStateChanged().AddWeakLambda(
-            this, [this](bool active) { if (!active) SuspendDrive(); });
+            this, [this](bool active) {
+                if (!active) SuspendDrive();
+                if (Runtime && !Runtime->isDrivingReplay())
+                    Runtime->syncPointer(Cast<APlayerController>(GetController()), GetWorld()->GetGameViewport());
+            });
     }
     if (auto* Viewport = GetWorld()->GetGameViewport()) {
         Viewport->OnBeginDraw().AddSP(Runtime.ToSharedRef(), &FNightspanRuntime::beforeDraw, Viewport);
@@ -390,6 +447,8 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     const auto OldCamera = Game.camera();
     const auto OldQuality = Game.quality;
     const auto OldScreen = Game.screen;
+    const auto OldTime = Game.localSeconds;
+    const auto OldWeather = Game.weather.phase;
     const auto OldView = Game.view;
     const bool WasLookingBack = Game.filtered.lookBack;
     const auto OldCar = Game.player.model;
@@ -454,7 +513,16 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
         FPlatformMisc::RequestExit(false);
         return;
     }
-    if ((OldQuality != Game.quality || OldFinishes != Game.finishes) && GConfig && !State.isDrivingReplay()) {
+    if (OldScreen != Game.screen) State.syncPointer(Driver, GetWorld()->GetGameViewport());
+    const bool clockSet = OldScreen == night::Screen::Time && Game.screen != OldScreen;
+    if ((OldQuality != Game.quality || OldFinishes != Game.finishes || clockSet) &&
+        GConfig && !State.isDrivingReplay()) {
+        if (clockSet) {
+            GConfig->SetInt(TEXT("Nightspan"), TEXT("FixedMinute"),
+                            Game.timeFixed ? Game.minuteOfDay() : -1, GGameUserSettingsIni);
+            GConfig->SetDouble(TEXT("Nightspan"), TEXT("FixedWeatherPhase"),
+                               Game.weather.fixed ? Game.weather.phase : -1., GGameUserSettingsIni);
+        }
         if (OldQuality != Game.quality)
             GConfig->SetBool(TEXT("Nightspan"), TEXT("High"), Game.quality == night::Quality::High, GGameUserSettingsIni);
         for (int i = 0; i < night::ModelCount; ++i)
@@ -465,6 +533,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     const auto Lens = Game.camera();
     const bool Cut = OldScreen != Game.screen || OldView != Game.view || OldCar != Game.player.model ||
                      WasLookingBack != Game.filtered.lookBack ||
+                     (OldScreen == night::Screen::Time && (OldTime != Game.localSeconds || OldWeather != Game.weather.phase)) ||
                      std::abs(night::wrapAngle(Lens.yaw - OldCamera.yaw)) > night::Pi * .5f ||
                      night::len2(Lens.p - OldCamera.p) > 36.f;
     UpdateLens(Driver, Cut);
@@ -483,11 +552,16 @@ void ANightspanPawn::DrawInstruments(UCanvas* Target) const {
         night::Canvas Welcome{W,H,{}};
         Welcome.rect({}, {W,H}, 0x050a11);
         Welcome.text({.5f*W, .44f*H}, "NIGHTSPAN", .067f*H, 0xf1eddf, night::Align::Center);
-        Welcome.text({.5f*W, .55f*H}, "PORT SABLE     00:40", .022f*H, 0xe9a85a, night::Align::Center);
+        const int minute = Runtime->game.minuteOfDay();
+        const FString location = FString::Printf(TEXT("PORT SABLE     %02d:%02d"), minute / 60, minute % 60);
+        Welcome.text({.5f*W, .55f*H}, TCHAR_TO_UTF8(*location), .022f*H, 0xe9a85a, night::Align::Center);
         night::host::drawCanvas(Target, Welcome, DisplayFont);
         return;
     }
-    night::host::drawCanvas(Target, night::drawInterface(Runtime->game, W, H), DisplayFont);
+    if (Runtime->overlay.width == W && Runtime->overlay.height == H)
+        night::host::drawCanvas(Target, Runtime->overlay, DisplayFont);
+    else
+        night::host::drawCanvas(Target, night::drawInterface(Runtime->game, W, H), DisplayFont);
 }
 
 void ANightspanHUD::DrawHUD() {

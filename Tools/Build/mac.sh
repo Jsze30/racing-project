@@ -55,6 +55,8 @@ author_materials() {
         -unattended -nosplash -NoP4 -NoSound -NoLiveCoding -stdout "$shader_options" \
         "-ini:Engine:[/Script/Engine.GarbageCollectionSettings]:gc.AllowParallelGC=False"
     test -s "Content/Generated/M_NS_LowBeam.uasset"
+    test -s "Content/Generated/M_NS_Frost.uasset"
+    test -s "Content/Generated/T_NS_Clouds.uasset"
     for i in {0..18}; do
         test -s "Content/Generated/M_NS_$i.uasset"
     done

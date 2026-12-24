@@ -4,12 +4,12 @@
 
 namespace night {
 enum class View : std::uint8_t { Chase, Cockpit, Nose };
-enum class Screen : std::uint8_t { Drive, Garage, Routes, Pause, Photo, Atlas };
+enum class Screen : std::uint8_t { Drive, Garage, Routes, Pause, Photo, Atlas, Time };
 enum class Quality : std::uint8_t { Core, High };
 enum class Action : std::uint8_t {
     Garage, Routes, Pause, Photo, Reverse, Camera, Hud, QualitySwitch,
     Prev, Next, Confirm, Back, Pick1, Pick2, Pick3, Pick4, Pick5, Pick6, Atlas,
-    Left, Right
+    Left, Right, Time, Weather
 };
 struct Lens {
     V3 p{};
@@ -35,6 +35,17 @@ struct Navigation {
     void choose(int index,const City& city,const Vehicle& player);
     void update(const City& city,const Vehicle& player,float dt);
 };
+struct Weather {
+    static constexpr int Count = 5;
+    float cloud = .22f, rain = 0, wet = 1;
+    double phase = 0;
+    bool fixed = false;
+    int preset() const;
+    std::string_view name() const;
+    void choose(int index);
+    void seek(double seconds);
+    void tick(float dt);
+};
 struct Game {
     std::shared_ptr<const City> city;
     Vehicle player{},previous{};
@@ -47,6 +58,12 @@ struct Game {
     View view=View::Chase;
     Quality quality=Quality::High;
     double seconds=0,accumulator=0;
+    // Port Sable's civil clock can be edited without moving traffic or rewinding the simulation.
+    double localSeconds=40*60;
+    bool timeFixed=false,timeInPhoto=false,weatherMenu=false;
+    Weather weather{};
+    float solarHeight() const {return -.85f*std::cos(float((localSeconds/86400.)*Tau));}
+    float daylight() const {return smooth(-.20f,.16f,solarHeight());}
     float resetTime=0,wrongWayTime=0,uiTime=0,noticeTime=0;
     int selection=0,pauseSelection=-1,emergencyResets=0;
     bool hud=true,needResetRelease=false,requestPhoto=false,requestQuit=false;
@@ -55,6 +72,8 @@ struct Game {
     std::array<int,ModelCount> finishes{};
     int previewFinish=0;
     explicit Game(std::shared_ptr<const City> map,Quality preset=Quality::High);
+    int minuteOfDay() const {return int(localSeconds/60);}
+    void setMinuteOfDay(int minute);
     void frame(float delta,Controls raw);
     void action(Action command,const Controls* pedals=nullptr);
     void recover();
@@ -64,11 +83,12 @@ struct Game {
     Vehicle visible() const;
     Lens camera() const;
     bool paused()const{return screen!=Screen::Drive;}
+    bool photoView()const{return screen==Screen::Photo || (screen==Screen::Time && timeInPhoto);}
     bool previewing()const{return screen==Screen::Photo || screen==Screen::Garage;}
 };
 
 // Commands use pixels from the top-left; all colors are sRGB 0xRRGGBB.
-enum class Glyph : std::uint8_t { Text, Line, Rect, Triangle };
+enum class Glyph : std::uint8_t { Text, Line, Rect, Triangle, Glass };
 enum class Align : std::uint8_t { Left, Center, Right };
 struct Draw {
     Glyph kind=Glyph::Text;
@@ -83,7 +103,8 @@ struct Canvas {
     std::vector<Draw> items;
     void text(V2 p,std::string_view s,float height,RGB color=0xffffff,Align anchor=Align::Left,float alpha=1);
     void line(V2 a,V2 b,float thickness,RGB color,float alpha=1);
-    void rect(V2 topLeft,V2 extent,RGB color,float alpha=1);
+    void rect(V2 topLeft,V2 extent,RGB color,float alpha=1,float radius=0);
+    void glass(V2 topLeft,V2 extent,float radius,float alpha=.57f);
     void tri(V2 a,V2 b,V2 c,RGB color,float alpha=1);
 };
 Canvas drawInterface(const Game& game,float width,float height);

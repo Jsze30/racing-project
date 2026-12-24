@@ -862,7 +862,7 @@ void floodGauge(Geo g,bool helix,int detail) {
         if (detail) continue;
         sheet(face,{-.249f,0,1.15f},along*1.22f,Up*2.18f,enamel);
         face.text({-.263f,0,2.05f},along,Up,"2068",.31f,opal);
-        face.text({-.263f,.12f,1.56f},along,Up,helix ? "00:29" : "1.84 M",.212f,lit(0xbbe6ea,1.6f));
+        face.text({-.263f,.12f,1.56f},along,Up,helix ? "00:29" : "6 FT",.212f,lit(0xbbe6ea,1.6f));
         face.text({-.263f,.12f,1.22f},along,Up,helix ? "HELIX" : "LANTERN",.177f,lit(0xdcb486,1.1f));
         if (helix) {
             // The laboratory's two records diverge after the gate shuts.

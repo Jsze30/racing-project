@@ -203,7 +203,7 @@ class DriveAudio final : public Audio {
     FAudioDeviceHandle device;
     TStrongObjectPtr<UReverbEffect> tunnel;
     Track engine, idle, v12, moto, electric, reduction, belt, regeneration, shift;
-    Track tires, skid, harbor, impact, wind, suspension;
+    Track tires, skid, harbor, rain, impact, wind, suspension;
     std::array<float,4> previousTravel{};
     float interior = 0.f, suspensionDelay = 0.f;
     bool moving = false;
@@ -219,21 +219,8 @@ class DriveAudio final : public Audio {
     std::array<int, TrafficVoices> assigned{};
     V3 lastPlayer{};
 
-    // Ramp the wet signal at the two actual tunnel mouths. Road names also
-    // cover the open cuttings, and a different road passes above each bore.
-    Deck acoustics(const Game& game) {
-        const Vehicle& v = game.player;
-        Deck deck = Deck::Ground;
-        float amount = 0;
-        if (v.road >= 0 && v.road < int(game.city->roads.size())) {
-            const Road& road = game.city->roads[v.road];
-            deck = road.deck;
-            if (deck == Deck::Tunnel) {
-                const Hit h = game.city->sample(v.p, v.road);
-                if (h.road == v.road && std::abs(v.p.z - h.groundZ) < 1.f)
-                    amount = sat(std::min(h.s, road.length() - h.s) / 15.f);
-            }
-        }
+    void acoustics(float depth) {
+        const float amount = sat(depth / 15.f);
         if (amount != interior && device.IsValid()) {
             if (interior == 0.f)
                 device->ActivateReverbEffect(tunnel.Get(),tunnel->GetFName(),1.f,1.f,.02f);
@@ -244,7 +231,6 @@ class DriveAudio final : public Audio {
                 track->send(.35f * amount);
             interior = amount;
         }
-        return deck;
     }
 
     void updateTraffic(const Game& game, float dt, float outside, float cutoff, bool changed) {
@@ -331,6 +317,7 @@ public:
         tires.load(owner, TEXT("Tires.wav"));
         skid.load(owner, TEXT("Skid.wav"));
         harbor.load(owner, TEXT("Harbor.wav"), false);
+        rain.load(owner, TEXT("Rain.wav"), false);
         wind.load(owner, TEXT("Wind.wav"), false);
         suspension.load(owner, TEXT("Suspension.wav"));
         trafficPCM = Track::read(TEXT("Traffic.wav"));
@@ -350,7 +337,9 @@ public:
         dt = clamp(dt, 0.f, .25f);
         const bool changed = model != v.model;
         if (paused && game.paused() && master == 0.f && !changed) return;
-        const Deck deck = acoustics(game);
+        const City& city = *game.city;
+        const float depth = city.tunnelDepth(v.p, v.road);
+        acoustics(depth);
         if (changed || (!paused && game.paused())) {
             impact.silenceHit();
             suspension.silenceHit();
@@ -432,13 +421,26 @@ public:
         const float slide = std::max(std::sqrt(sat(scrub)), v.skid * contact);
         const float roll = sat((speed - 1.f) / 24.f) * contact;
         const float pace = sat(speed / 55.f);
-        tires.loop((.22f + .14f * pace) * roll * outside, .73f + .56f * pace, master, dt, cutoff);
+        // The tire recording includes spray. Keep the tread audible as the road dries.
+        float rainExposure = depth > 0.f ? 0.f : 1.f;
+        if (depth == 0.f && (game.weather.wet > 0.f || game.weather.rain > 0.f)) {
+            const Hit hit = city.sample(v.p, v.road);
+            if (hit.valid() && hit.distance <= hit.halfWidth && std::abs(v.p.z - hit.groundZ) < 1.f)
+                rainExposure = city.rainExposure(city.roads[hit.road], hit.s);
+        }
+        const float wet = game.weather.wet * rainExposure;
+        const float tread = (.22f + .14f * pace) * roll * outside * lerp(.7f, 1.f, wet);
+        const float tireCutoff = lerp(lerp(2200.f, 1500.f, cabin), cutoff, wet);
+        tires.loop(tread, .73f + .56f * pace, master, dt, tireCutoff);
         skid.loop(.31f * slide * (1.f - .28f * cabin), .86f + .2f * pace + .09f * slide, master, dt);
 
+        const Deck deck = std::size_t(v.road) < city.roads.size() ? city.roads[v.road].deck : Deck::Ground;
         const bool bridge = deck == Deck::HighBridge || deck == Deck::LowBridge;
         const float exposure = bridge ? 1.4f : lerp(1.f, .25f, interior);
         const float rush = .13f * smooth(5.f,45.f,speed) * outside * (s.bike ? 1.58f : 1.f);
         wind.loop(rush * (bridge ? 1.41f : 1.f), .84f + .32f * pace, master, dt, cutoff);
+        const float rainfall = rainExposure * std::sqrt(game.weather.rain);
+        rain.loop(.14f * rainfall * outside, 1.f, master, dt, cutoff);
         shore = damp(shore, waterfront(v.p.xy()), 5.f, dt);
         harbor.loop((.035f + .11f * shore) * exposure * outside, 1.f, master, dt, cutoff);
     }

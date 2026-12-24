@@ -8,6 +8,7 @@ class UMaterialInterface;
 class UCameraComponent;
 class UCanvas;
 class UFont;
+class UTextureCube;
 class UWorld;
 class UObject;
 
@@ -24,6 +25,7 @@ public:
 class Lighting {
 public:
     virtual ~Lighting() = default;
+    virtual void backdrop(const Canvas& canvas) = 0;
     virtual void update(const Game& game, std::span<const Lamp> vehicles,
                         std::span<const Lamp> street, float dt) = 0;
 };
@@ -36,6 +38,7 @@ TUniquePtr<Scene> createScene(AActor* owner,const Game& game);
 TUniquePtr<Lighting> createLighting(AActor* owner,UCameraComponent* camera,Quality quality);
 TUniquePtr<Audio> createAudio(AActor* owner);
 UProceduralMeshComponent* createSky(AActor* owner);
+UTextureCube* createAmbientCube();
 UFont* createFont(UObject* outer);
 void drawCanvas(UCanvas* target,const Canvas& canvas,UFont* font);
 void applyQuality(Quality quality,FIntPoint viewport);

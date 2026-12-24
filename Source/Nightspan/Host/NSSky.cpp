@@ -1,6 +1,9 @@
 #include "Host/NSUpload.h"
 #include "Drive/NSMesh.h"
+#include "Engine/TextureCube.h"
+#include "Math/Float16Color.h"
 #include "ProceduralMeshComponent.h"
+#include "TextureResource.h"
 
 namespace night::host {
 namespace {
@@ -192,6 +195,33 @@ void skyCrescent(Geo g, const Frame& moon) {
 }
 
 } // namespace
+
+UTextureCube* createAmbientCube() {
+    constexpr int size = 64;
+    auto* cube = UTextureCube::CreateTransient(size, size, PF_FloatRGBA);
+    if (!cube) return nullptr;
+    cube->SRGB = false;
+    auto& data = cube->GetPlatformData()->Mips[0].BulkData;
+    auto* pixels = static_cast<FFloat16Color*>(data.Lock(LOCK_READ_WRITE));
+    for (int y = 0; y < size; ++y) {
+        const float v = (y + .5f) * (2.f / size) - 1.f;
+        for (int x = 0; x < size; ++x) {
+            const float u = (x + .5f) * (2.f / size) - 1.f;
+            // World Z from Unreal's GetCubemapVector, in +X, -X, +Y, -Y, +Z, -Z order.
+            const float z[] = {-u, u, v, -v, 1.f, -1.f};
+            const float invLength = 1.f / std::sqrt(1.f + u * u + v * v);
+            for (int face = 0; face < 6; ++face) {
+                const float height = z[face] * invLength;
+                const float sky = lerp(1.30f, .72f, smooth(0.f, 1.f, height));
+                const float light = lerp(.10f, sky, smooth(-.30f, 0.f, height));
+                pixels[(face * size + y) * size + x] = FFloat16Color(FLinearColor(light, light, light));
+            }
+        }
+    }
+    data.Unlock();
+    cube->UpdateResource();
+    return cube;
+}
 
 UProceduralMeshComponent* createSky(AActor* owner) {
     const Frame moon = pose({}, radians(24), radians(14), radians(31));

@@ -192,9 +192,9 @@ void carCluster(Geo g,const Spec& s) {
     if (s.model==Model::Kestrel) {
         tachometer(g,s);
         legend(g,{-.007f,-.095f,-.023f},"GEAR",.014f);
-        legend(g,{-.007f,.100f,-.023f},"KM/H",.014f);
+        legend(g,{-.007f,.100f,-.023f},"MPH",.014f);
     } else {
-        legend(g,{-.007f,.054f,-.009f},"KM/H",.014f);
+        legend(g,{-.007f,.054f,-.009f},"MPH",.014f);
         ink(g,{-.007f,-.041f,-.009f},.0015f,.027f,unlitSegment);
         if (gt) {
             legend(g,{-.007f,-.108f,-.004f},"REGEN",.014f);
@@ -216,14 +216,14 @@ void bikeCluster(Geo g,const Spec& s) {
         bezel(g,{},.244f,.116f,.067f,steel(s.color),.009f);
         bezel(g,{-.002f,0,0},.225f,.098f,.014f,gunmetal);
         lens(g,{-.0056f,0,0},.214f,.09f);
-        legend(g,{-.007f,0,-.023f},"KM/H",.012f);
+        legend(g,{-.007f,0,-.023f},"MPH",.012f);
         legend(g,{-.007f,-.057f,-.023f},"GEAR",.011f);
         legend(g,{-.007f,.061f,-.023f},"RPM",.011f);
     } else {
         bezel(g,{},.23f,.12f,.048f,gunmetal,.009f);
         tachometer(g,s);
         lens(g,{-.0056f,.057f,0},.084f,.091f);
-        legend(g,{-.007f,.057f,.003f},"KM/H",.011f);
+        legend(g,{-.007f,.057f,.003f},"MPH",.011f);
         legend(g,{-.007f,.046f,-.018f},"GEAR",.011f);
         ink(g,{-.007f,.057f,-.006f},.06f,.0014f,dialRed);
     }
@@ -251,7 +251,7 @@ void electricScale(Geo g,const Vehicle& v) {
 }
 
 void liveInstruments(Geo g,const Spec& s,const Vehicle& v) {
-    const std::string speed=std::to_string(std::lround(v.kmh()));
+    const std::string speed=std::to_string(std::lround(v.mph()));
     const std::string gear=v.gear<0?"R":s.electric?"D":std::to_string(v.gear);
     const Mat gearInk=v.gear<0 || (!s.electric && v.rpm>=.93f*s.redline)?dialRed:amber;
     if (s.model==Model::Kestrel || s.model==Model::Kite) {
