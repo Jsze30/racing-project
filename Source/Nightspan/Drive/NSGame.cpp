@@ -293,6 +293,7 @@ void Game::notify(std::string text) {
 }
 
 void Game::setVehicle(Model model, Spawn spawn) {
+    breakTireMarks();
     player = spawnVehicle(model, spawn);
     lastRoad = spawn;
     accumulator = 0;
@@ -491,6 +492,18 @@ void Game::frame(float delta, Controls raw) {
         integrateVehicle(player, filtered, *city, FixedDt, weather.wet, handling);
         if (validPose(player)) {
             traffic.tick(*city, player, seconds, FixedDt, trafficTarget(*city, player), previous.p);
+            recordTireMarks();
+            const auto& now = player.damage;
+            const auto& before = previous.damage;
+            if (before.heat<.7f && now.heat>=.7f) {
+                notify(gamepad ? "Vehicle fire    Repair in pause menu" : "Vehicle fire    Q  Repair");
+            } else if (before.revision != now.revision) {
+                bool failed=false;
+                for (int i=0; i<4; ++i) failed |= now.failed(i) && !before.failed(i);
+                if (failed) notify(gamepad ? "Blown tire    Repair in pause menu" : "Blown tire    Q  Repair");
+                else if (before.powerLoss<.30f && now.powerLoss>=.30f)
+                    notify(gamepad ? "Power loss    Repair in pause menu" : "Power loss    Q  Repair");
+            }
         }
         if (validPose(player)) {
             // Remember a lane, not the exact pose that sent us over the edge.
@@ -570,7 +583,7 @@ void Game::select(int index) {
         selection = index;
         if (const Destination* stop = mapGoal(); stop && mapMoved) panMap(stop->p.xy());
     } else if ((screen == Screen::Pause && index >= 0 && index < 9) ||
-               (screen == Screen::Handling && index >= 0 && index < 5)) {
+               (screen == Screen::Handling && index >= 0 && index < Handling::Count+2)) {
         selection = index;
     }
 }
@@ -578,15 +591,16 @@ void Game::select(int index) {
 void Game::action(Action command,const Controls* pedals) {
     if (screen == Screen::Handling) {
         if (command == Action::Prev || command == Action::Next) {
-            select(std::clamp(selection + (command == Action::Next ? 1 : -1), 0, 4));
+            select(std::clamp(selection + (command == Action::Next ? 1 : -1), 0, Handling::Count+1));
         } else if (command == Action::Left || command == Action::Right) {
-            int* settings[] = {&handling.acceleration, &handling.braking, &handling.steering};
-            if (selection >= 0 && selection < 3) {
+            int* settings[] = {&handling.acceleration, &handling.braking, &handling.steering, &handling.crash};
+            static_assert(std::size(settings) == Handling::Count);
+            if (selection >= 0 && selection < Handling::Count) {
                 int& setting = *settings[selection];
-                const int step = command == Action::Right ? Handling::Step : -Handling::Step;
-                setting = std::clamp(setting + step, Handling::Min, Handling::Max);
+                const int step = (command == Action::Right ? 1 : -1) * Handling::step(selection);
+                setting = std::clamp(setting + step, Handling::minimum(selection), Handling::maximum(selection));
             }
-        } else if (command == Action::Confirm && selection == 3) {
+        } else if (command == Action::Confirm && selection == Handling::Count) {
             handling = {};
         } else if (command == Action::Back || command == Action::Pause || command == Action::Confirm) {
             show(*this, Screen::Pause, 7);
@@ -596,6 +610,8 @@ void Game::action(Action command,const Controls* pedals) {
     if (command == Action::Repair && (screen == Screen::Drive || screen == Screen::Pause)) {
         const bool damaged = player.damage.revision != 0;
         player.damage = previous.damage = {};
+        player.crashAge = previous.crashAge = 1;
+        player.crashSpeed = previous.crashSpeed = 0;
         if (screen == Screen::Pause) show(*this,Screen::Drive);
         notify(damaged ? "Vehicle repaired" : "No damage");
         return;

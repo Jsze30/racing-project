@@ -52,6 +52,26 @@ struct Weather {
 struct Game {
     std::shared_ptr<const City> city;
     Vehicle player{},previous{};
+    struct TireTrail {
+        struct Sample {
+            V3 center,halfSpan;
+            double time;
+            float opacity;
+            bool start;
+        };
+        static constexpr int Capacity=1024;
+        std::vector<Sample> samples;
+        int next=0;
+        float pressure=0;
+        V3 advance{}; // Current contact motion for the interpolated render pose.
+        Span span{};
+        std::vector<std::array<V3,3>> pavement;
+        float height(const City& streets,V3 point,const Hit& hit,V2& grade);
+    };
+    std::array<TireTrail,4> tireTrails{};
+    void recordTireMarks();
+    void breakTireMarks();
+    void drawTireMarks(Mesh& out,int detail) const;
     Spawn lastRoad{};
     Traffic traffic{};
     Controls filtered{};

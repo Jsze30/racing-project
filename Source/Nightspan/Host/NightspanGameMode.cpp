@@ -41,11 +41,12 @@ FString paintKey(int index) {
     return FString::Printf(TEXT("Finish%d"), index + 1);
 }
 
-void loadSensitivity(const TCHAR* key, int& setting) {
+void loadSensitivity(const TCHAR* key, int& setting, int row=0) {
     FString raw;
     if (!GConfig->GetString(TEXT("Nightspan"),key,raw,GGameUserSettingsIni) || raw.Len()>3) return;
     const int value = FCString::Atoi(*raw);
-    if (value >= Handling::Min && value <= Handling::Max && (value-Handling::Min)%Handling::Step == 0 &&
+    if (value >= Handling::minimum(row) && value <= Handling::maximum(row) &&
+        (value-Handling::minimum(row))%Handling::step(row) == 0 &&
         raw == FString::FromInt(value)) setting = value;
 }
 
@@ -351,7 +352,7 @@ struct FNightspanRuntime {
             game.action(button->action);
         } else if (button->action == Action::Select) {
             game.select(button->index);
-            if (game.screen == Screen::Pause || (game.screen == Screen::Handling && button->index >= 3))
+            if (game.screen == Screen::Pause || (game.screen == Screen::Handling && button->index >= Handling::Count))
                 game.action(Action::Confirm);
         } else {
             game.action(button->action);
@@ -587,7 +588,8 @@ void ANightspanPawn::BeginPlay() {
             auto& handling = Runtime->game.handling;
             loadSensitivity(TEXT("Acceleration"),handling.acceleration);
             loadSensitivity(TEXT("Braking"),handling.braking);
-            loadSensitivity(TEXT("Steering"),handling.steering);
+            loadSensitivity(TEXT("Steering"),handling.steering,Handling::SteeringRow);
+            loadSensitivity(TEXT("CrashDamage"),handling.crash,Handling::CrashRow);
         }
         int32 fixed = -1;
         if (GConfig->GetInt(TEXT("Nightspan"), TEXT("FixedMinute"), fixed, GGameUserSettingsIni) &&
@@ -801,6 +803,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
             GConfig->SetInt(TEXT("Nightspan"), TEXT("Acceleration"), Game.handling.acceleration, GGameUserSettingsIni);
             GConfig->SetInt(TEXT("Nightspan"), TEXT("Braking"), Game.handling.braking, GGameUserSettingsIni);
             GConfig->SetInt(TEXT("Nightspan"), TEXT("Steering"), Game.handling.steering, GGameUserSettingsIni);
+            GConfig->SetInt(TEXT("Nightspan"), TEXT("CrashDamage"), Game.handling.crash, GGameUserSettingsIni);
         }
         if (clockSet) {
             GConfig->SetInt(TEXT("Nightspan"), TEXT("FixedMinute"),

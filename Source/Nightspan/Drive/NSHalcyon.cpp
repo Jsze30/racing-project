@@ -203,24 +203,76 @@ void motorDeck(Geo g,Mat paint) {
     }
 }
 
+constexpr float cowl=1.22f, ventRear=1.318f, ventFront=2.156f, latch=2.278f;
+
+void serviceBay(Geo body,Geo lid) {
+    // Match the bonnet's 4, 24 and 4 rows so the folded edge meets the skin.
+    auto edge = [](float u,float v) {
+        const float row=u*32;
+        const float x=row<4 ? lerp(cowl,ventRear,row/4) :
+                      row>28 ? lerp(ventFront,latch,(row-28)/4) :
+                               lerp(ventRear,ventFront,(row-4)/24);
+        return deckPoint(x,v*inboard);
+    };
+    auto backing = [&](float u,float v) {
+        const float rib=smooth(.09f,0,std::abs(v-.75f+.4f*u))*smooth(0,.12f,u)*smooth(1,.88f,u);
+        const float depth=smooth(0,.10f,u)*smooth(1,.90f,u)*smooth(1,.75f,v);
+        return edge(u,v)-Up*(.014f+.032f*depth+.012f*rib);
+    };
+    auto seal = [&](float u,float v) {return edge(u,v)-Up*.011f;};
+    auto lip = [](float u,float v) {
+        return deckPoint(lerp(1.28f,2.22f,u),.482f*v)-Up*.009f;
+    };
+    auto floor = [](float u,float v) {return V3{lerp(1.36f,2.12f,u),.38f*v,.356f};};
+    // Both returns share the cut line. Leave the center open for the mirrored half.
+    auto rim = [](Geo g,Mat m,auto a,auto b,bool outward) {
+        for (float end : {0.f,1.f}) {
+            skin(g,m,20,1,[&](float v,float t) {
+                return lerp(a(end,v),b(end,v),t);
+            },(end==0)!=outward);
+        }
+        skin(g,m,32,1,[&](float u,float t){return lerp(a(u,1),b(u,1),t);},!outward);
+    };
+    rim(lid,graphite,edge,backing,true);
+    skin(lid,ceramic,32,20,backing,true);
+    rim(body,graphite,edge,seal,false);
+    rim(body,carbon,seal,lip,false);
+    rim(body,ceramic,lip,floor,false);
+    skin(body,recess,8,4,floor);
+
+    // Cast inverter covers and copper bus bars between the front wheel tubs.
+    body.box({1.61f,.195f,.460f},{.452f,.336f,.224f},graphite);
+    body.box({1.61f,.195f,.579f},{.414f,.304f,.014f},carbon);
+    for (int i=0;i<6;++i) {
+        const float y=.078f+.046f*i;
+        body.beam({1.44f,y,.590f},{1.77f,y,.590f},.014f,.012f,graphite);
+    }
+    body.box({2.018f,.195f,.411f},{.178f,.338f,.126f},ceramic);
+    for (float y : {.109f,.252f}) {
+        body.beam({1.815f,y,.523f},{2.018f,y,.463f},.033f,.019f,copper);
+        body.tube({2.018f,y,.472f},{2.018f,y,.486f},.024f,satin,8);
+    }
+}
+
 // A tapering hot-air exit sits in each valley beside the hood spine.
 // The outer edge stops inboard of the wheel tub even at full lock.
-void bonnet(Geo g,Mat paint) {
-    constexpr float rear=1.318f,front=2.156f;
+void bonnet(Geo body,Mat paint,Mesh* lid) {
+    Geo g=lid ? Geo{*lid} : body;
     auto slot = [](float u,float v,float depth) {
         const float t=lerp(.026f*depth,1-.026f*depth,u);
         const float inner=lerp(.174f,.065f,t);
         const float outer=lerp(.422f,.124f,t);
         const float y=lerp(inner+.012f*depth,outer-.012f*depth,v);
-        return deckPoint(lerp(rear,front,t),y)-Up*(.036f*depth);
+        return deckPoint(lerp(ventRear,ventFront,t),y)-Up*(.036f*depth);
     };
     for (float side : {0.f,1.f}) {
         skin(g,paint,24,side==0 ? 6 : 15,[&](float u,float v) {
             const V3 p=slot(u,side,0);
             return deckPoint(p.x,side==0 ? v*p.y : lerp(p.y,inboard,v));
         });
-        skin(g,paint,side==0 ? 4 : 8,20,[&](float u,float v) {
-            return deckPoint(side==0 ? lerp(1.22f,rear,u) : lerp(front,nose,u),v*inboard);
+        skin(g,paint,(side==0 || lid) ? 4 : 8,20,[&](float u,float v) {
+            const float x=side==0 ? lerp(cowl,ventRear,u) : lerp(ventFront,lid ? latch : nose,u);
+            return deckPoint(x,v*inboard);
         });
         auto returnEdge = [&](float a,float b,Mat m) {
             skin(g,m,24,1,[&](float u,float v) {
@@ -246,13 +298,17 @@ void bonnet(Geo g,Mat paint) {
         vane(.012f,.029f,.020f,.030f,satin);
         vane(.020f,.030f,.111f,0,carbon);
     }
+    if (lid) {
+        skin(body,paint,4,20,[](float u,float v){return deckPoint(lerp(latch,nose,u),v*inboard);});
+        serviceBay(body,g);
+    }
 }
 
-void upperShell(Geo g,Mat paint) {
+void upperShell(Geo g,Mat paint,Mesh* lid) {
     stabilizerBay(g);
     canopy(g,paint);
     motorDeck(g,paint);
-    bonnet(g,paint);
+    bonnet(g,paint,lid);
     auto shoulder = [&](float a,float b,int rows) {
         skin(g,paint,rows,10,[&](float u,float v) {
             return railPoint(lerp(a,b,u),v);
@@ -1065,17 +1121,7 @@ void rearPanel(Geo g,Mat paint) {
     tailOptics(g);
 }
 
-} // namespace
-
-void halcyon(Geo g,const Spec& s) {
-    Mesh half;
-    Geo body{half};
-    const Mat paint = lacquer(s.color);
-    upperShell(body,paint);
-    lowerShell(body,s,paint);
-    nosePanel(body,paint);
-    rearPanel(body,paint);
-
+void finishShell(Geo g,Mesh& half) {
     // Lower the prow between the wheel crowns and lift the valance corners.
     // Carry the lamps and the duct walls with the skin, clear of both tubs.
     auto shape = [](V3 p) {
@@ -1098,6 +1144,20 @@ void halcyon(Geo g,const Spec& s) {
         vert.p=shape(vert.p);
     }
     mirrorBody(g,half);
+}
+
+} // namespace
+
+void halcyon(Geo g,const Spec& s,Mesh* hood) {
+    Mesh half,lid;
+    Geo body{half};
+    const Mat paint = lacquer(s.color);
+    upperShell(body,paint,hood ? &lid : nullptr);
+    lowerShell(body,s,paint);
+    nosePanel(body,paint);
+    rearPanel(body,paint);
+    finishShell(g,half);
+    if (hood) finishShell(Geo{*hood},lid);
     g.text({stern+.002f,0,.821f},{0,1,0},Up,"H A L C Y O N",.057f,
            Mat{0xdad9e1,.28f,.64f,.32f},.79f);
 }

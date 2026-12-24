@@ -155,10 +155,60 @@ void ductReturn(Geo g,float side,int columns,int rows,Mat paint,const auto& thro
     loft(g,side,columns,rows,seal,[&](float u,float v){return throat(u,v,1);});
 }
 
-void bonnet(Geo g,float side,Mat paint) {
+void openBonnet(Geo g,Geo lid,float side,const auto& skin) {
+    // Wrap the cowl, fender and nose in one continuous return on each half.
+    auto band = [&](Geo out,Mat m,const auto& top,const auto& base,bool inward=true) {
+        loft(out,side,32,1,m,[&](float u,float v) {
+            return lerp(top(u,1),base(u,1),v);
+        },inward);
+        for (float end : {0.f,1.f}) {
+            loft(out,side,1,23,m,[&](float u,float v) {
+                return lerp(top(end,v),base(end,v),u);
+            },inward==(end==1));
+        }
+    };
+    // Deepen the inner pressing around the radiator exits and fold the edges.
+    auto inner = [&](float u,float v) {
+        float pocket = smooth(.06f,.19f,u)*smooth(.63f,.49f,u)*smooth(1,.86f,v);
+        return skin(u,v)-Up*(.016f+.049f*pocket);
+    };
+    band(lid,trim,skin,inner,false);
+    loft(lid,side,32,23,shadow,inner,true);
+    for (float span : {.18f,.78f}) {
+        loft(lid,side,24,4,satin,[&](float u,float v) {
+            float t = .06f+.88f*u;
+            return inner(t,span*(1-.48f*u*u)+.074f*v)-Up*(.013f*std::sin(Pi*v)*std::sin(Pi*u));
+        },true);
+    }
+
+    // Keep the shoulders above the wheel tubs, then taper the bin inboard.
+    auto shoulder = [](float u,float v) {
+        float x = lerp(1.40f,2.17f,u);
+        float rise = .051f*smooth(1.85f,1.59f,x)*smooth(1.36f,1.51f,x);
+        return V3{x,.406f*v,heightAt(x,1)-.056f+rise*v*v};
+    };
+    auto rim = [&](float u,float v) {
+        return shoulder(u,v)+V3{.024f*(1-2*u),-.024f*v,-.017f};
+    };
+    auto floor = [](float u,float v) {return V3{lerp(1.48f,2.09f,u),.326f*v,.476f};};
+    band(g,satin,skin,shoulder);
+    band(g,trim,shoulder,rim);
+    band(g,shadow,rim,floor);
+    loft(g,side,1,1,seal,floor);
+    for (int i=0;i<4;++i)
+        g.box({1.785f,side*(.044f+.084f*i),.479f},{.53f,.024f,.012f},satin);
+    V3 mount{1.326f,side*.53f,.871f};
+    g.tube(mount-Up*.023f,mount+Up*.009f,.046f,trim,16);
+    g.tube(mount+Up*.009f,mount+Up*.014f,.03f,seal,16);
+    g.tube(mount+Up*.014f,mount+Up*.018f,.016f,champagne,6);
+    g.beam(mount,{1.392f,side*.225f,.831f},.036f,.021f,titanium);
+}
+
+void bonnet(Geo g,float side,Mat paint,Mesh* loose) {
     // A pressed ridge dies out at the cowl and the nose. Cut the shut line
     // into the same surface so its floor never disappears under a curved panel.
     auto panel = [&](int rows,Mat m,V2 left,V2 rightEdge,float da,float db,bool vent=false) {
+        Geo lid = vent && loose ? Geo{*loose} : g;
         // The outer edges are fixed. Only the columns of the gap follow the ridge.
         auto across = [&](float edge,float v) {
             V2 column = lerp(left,rightEdge,v);
@@ -184,7 +234,7 @@ void bonnet(Geo g,float side,Mat paint) {
         };
         for (int section = -1; section <= 1; ++section) {
             auto patch = [&](float a,float b,int count) {
-                loft(g,side,section < 0 ? 10 : section > 0 ? 16 : 5,count,m,
+                loft(lid,side,section < 0 ? 10 : section > 0 ? 16 : 5,count,m,
                      [&](float u,float v){return hood(section+u,lerp(a,b,v));});
             };
             if (!vent) {
@@ -201,16 +251,17 @@ void bonnet(Geo g,float side,Mat paint) {
                 V3 p = hood(lerp(inset,1-inset,u),.22f+.64f*v+(.5f-v)*.055f*d);
                 return p+V3{.018f*d,0,-.052f*d};
             };
-            ductReturn(g,side,5,14,paint,throat);
+            ductReturn(lid,side,5,14,paint,throat);
             // The rolled leading edge sits slightly below the opening.
             for (float station : {.22f,.55f}) {
-                loft(g,side,4,14,graphite,[&](float u,float v) {
+                loft(lid,side,4,14,graphite,[&](float u,float v) {
                     return throat(station+.24f*u,v,.63f-.40f*std::sin(u*Pi*.5f));
                 });
-                loft(g,side,2,14,titanium,[&](float u,float v) {
+                loft(lid,side,2,14,titanium,[&](float u,float v) {
                     return throat(station+.24f+.035f*u,v,.23f+.13f*u*u);
                 });
             }
+            if (loose) openBonnet(g,lid,side,skin);
         }
         // Roll the seam forward across the leading edge into the bumper.
         auto apron = [&](float start,float finish,float d0,float d1,Mat finishMat) {
@@ -326,7 +377,7 @@ void deckFoil(Geo g,float side,Mat paint) {
     skin(back,lip,0,2,titanium,titanium);
 }
 
-void greenhouse(Geo g, float side, Mat paint) {
+void greenhouse(Geo g, float side, Mat paint, Mesh* hood) {
     fastback(g,side,paint);
     deckFoil(g,side,paint);
     auto span = [&](float a, float b, int steps, Mat m) {
@@ -339,7 +390,7 @@ void greenhouse(Geo g, float side, Mat paint) {
     span(.455f,.474f,1,seal);
     span(.474f,1.282f,20,lens);
     span(1.282f,1.305f,1,seal);
-    bonnet(g,side,paint);
+    bonnet(g,side,paint,hood);
 
     // The roof rail and belt molding roll into the same recessed glazing.
     // Use the window's swept coordinates at both ends of each pillar.
@@ -1128,10 +1179,10 @@ void mirror(Geo g,float side,Mat paint) {
 
 } // namespace
 
-void alba(Geo g,const Spec& s) {
+void alba(Geo g,const Spec& s,Mesh* hood) {
     const Mat paint = lacquer(s.color);
     for (float side : {-1.f,1.f}) {
-        greenhouse(g,side,paint);
+        greenhouse(g,side,paint,hood);
         lowerBody(g,side,paint,s);
         bumper(g,side,true,paint);
         bumper(g,side,false,paint);

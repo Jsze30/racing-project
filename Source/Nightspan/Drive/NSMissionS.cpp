@@ -327,15 +327,57 @@ void filler(Geo g) {
     cap.tube({-.026f,0,.007f},{.026f,0,.007f},.005f,red,8);
 }
 
-void bonnet(Geo g,Mat paint) {
+void serviceBay(Geo g) {
+    // Return into the inner walls of the wheel tubs beneath their crowns.
+    skin(g,shadow,28,28,[](float u,float v) {
+        float x = lerp(cowl,1.891f,u);
+        float arch = smooth(1.446f,1.492f,x)*smooth(1.72f,1.668f,x);
+        v *= lerp(1.f,.485f/rail(x),arch);
+        V3 p = lerp(hood(x,v),centerline(x,v),smooth(1.866f,1.891f,x));
+        p.x -= .002f*smooth(.06f,0,u); // Tuck under the curved windshield seal.
+        float rim = smooth(0,.09f,u)*smooth(1,.91f,u)*smooth(1,.93f,v);
+        float depth = lerp(.001f,.028f,smooth(.61f,.475f,p.y));
+        float well = smooth(.09f,.21f,u)*smooth(.92f,.8f,u)*smooth(.477f,.407f,p.y);
+        p.z = lerp(p.z-depth*rim,.31f,well);
+        return p;
+    });
+    // Finned coolers and a V brace between the strut mounts and latch carrier.
+    g.box({1.589f,.244f,.354f},{.224f,.292f,.106f},carbon);
+    for (int i=0;i<10;++i)
+        g.box({1.499f+.02f*i,.244f,.411f},{.009f,.26f,.009f},chrome);
+    V3 mount{1.368f,.327f,.537f}, latch{1.752f,.053f,.41f};
+    g.cone(mount-.234f*Up,mount,.079f,.064f,carbon,20);
+    g.tube(mount,mount+.012f*Up,.054f,chrome,20);
+    g.tube(mount+.012f*Up,mount+.024f*Up,.021f,red,8);
+    g.box(latch-.05f*Up,{.079f,.092f,.116f},carbon);
+    g.tube(mount-.018f*Up,latch,.017f,steel(0x85888c),12);
+    g.tube(latch,latch+.014f*Up,.012f,alloy,6);
+}
+
+void bonnet(Geo g,Mat paint,Mesh* loose) {
+    Geo lid = loose ? Geo{*loose} : g;
     // Two sunken outlets with a steep back wall and a shallow ramp to the cowl.
     auto bank = [&](float a,float b,int n) {
-        skin(g,paint,21,n,[&](float u,float v) {
-            return hood(lerp(cowl,1.866f,u),lerp(a,b,v));
-        });
-        skin(g,a==.224f ? shadow : paint,3,n,[&](float u,float v) {
+        auto ramp = [&](float u,float v){return hood(lerp(cowl,1.866f,u),lerp(a,b,v));};
+        auto outlet = [&](float u,float v) {
             return lerp(hood(1.866f,lerp(a,b,v)),centerline(1.891f,lerp(a,b,v)),u);
-        });
+        };
+        skin(lid,paint,21,n,ramp);
+        skin(lid,a==.224f ? shadow : paint,3,n,outlet);
+        if (!loose) return;
+        // Press a pair of longitudinal ribs into the inner shell beside each duct.
+        auto depth = [&](float v) {
+            float t = lerp(a,b,v);
+            return .01f+.014f*smooth(.055f,0,std::abs(std::min(t,1-t)-.09f));
+        };
+        skin(lid,carbon,21,n,[&](float u,float v){return ramp(u,v)-depth(v)*Up;},true);
+        skin(lid,carbon,3,n,[&](float u,float v){return outlet(u,v)-depth(v)*Up;},true);
+        skin(lid,carbon,n,1,[&](float u,float v){return ramp(0,u)-v*depth(u)*Up;});
+        skin(lid,carbon,n,1,[&](float u,float v){return outlet(1,u)-v*depth(u)*Up;},true);
+        if (b==1) {
+            skin(lid,carbon,21,1,[&](float u,float v){return ramp(u,1)-v*depth(1)*Up;});
+            skin(lid,carbon,3,1,[&](float u,float v){return outlet(u,1)-v*depth(1)*Up;});
+        }
     };
     bank(0,.224f,5);
     bank(.224f,.796f,18);
@@ -347,7 +389,7 @@ void bonnet(Geo g,Mat paint) {
         return centerline(x,.993f+.007f*v)+.0015f*Up;
     });
     for (int i=0;i<3;++i) {
-        skin(g,chrome,1,10,[&](float u,float v) {
+        skin(lid,chrome,1,10,[&](float u,float v) {
             V3 p = hood(1.866f,lerp(.348f,.634f,v));
             return p+V3{.005f*float(i)+.002f*u,0,.013f+.015f*float(i)+.004f*u};
         });
@@ -709,12 +751,13 @@ void diffuser(Geo g) {
 
 } // namespace
 
-void missionS(Geo g,const Spec& s) {
+void missionS(Geo g,const Spec& s,Mesh* hood) {
     const Mat paint = lacquer(s.color);
-    Mesh right;
+    Mesh right,lid;
     Geo half{right};
     greenhouse(half,paint);
-    bonnet(half,paint);
+    bonnet(half,paint,hood ? &lid : nullptr);
+    if (hood) serviceBay(half);
     skin(half,paint,122,20,[](float u,float v){return haunch(lerp(tail,nose,u),v);});
     const float axle = .5f*s.wheelbase;
     for (bool front : {false,true}) {
@@ -737,7 +780,8 @@ void missionS(Geo g,const Spec& s) {
     tailLights(half);
     diffuser(half);
     mirrorBody(g,right);
-    filler(g);
+    if (hood) mirrorBody({*hood},lid);
+    filler(hood ? Geo{*hood} : g);
     fanRotor(g);
     plate(g);
 }

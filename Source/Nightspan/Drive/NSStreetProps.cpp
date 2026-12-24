@@ -432,7 +432,7 @@ void planterBasin(Geo g) {
                    {-side*b.x,side*b.y,b.z},{side*b.x,side*b.y,b.z},finish);
         }
     };
-    band({1.06f,.39f,-.012f},{1.06f,.39f,.075f},iron);
+    band({1.06f,.39f,-.10f},{1.06f,.39f,.075f},iron);
     band({1.06f,.39f,.075f},{1.2f,.509f,.439f},stone);
     band({1.2f,.509f,.439f},{1.2f,.509f,.534f},iron);
     band({1.2f,.509f,.534f},{1.08f,.407f,.497f},alloy);
@@ -481,6 +481,21 @@ void planter(Geo g,Zone zone,Rng rng,int detail) {
     g.leafCluster(leader,{.79f,narrow ? .48f : .57f,.77f},wind,tint(leaf,1.11f),rng,detail);
 }
 
+void shrubBed(Geo bed,bool lab,Rng& rng,float side,int detail) {
+    const RGB leaf=lab ? 0x528d83 : 0x809450;
+    if (detail) {
+        bed.box({0,0,.21f},{2.4f,1,.62f},stone);
+        bed.leafCluster({0,0,.88f},{1.04f,.4f,.42f},0,leaf,Rng{rng.next()},detail,lab);
+        return;
+    }
+    planterBasin(bed);
+    for (float x:{-.46f,.46f}) {
+        const float h=rng.range(.29f,.51f);
+        bed.leafCluster({x,0,.48f+h},{.61f,.39f,h},side*.2f,leaf,
+                        Rng{rng.next()},1,lab && x>0);
+    }
+}
+
 void gardenSeat(Geo g,Zone zone,Rng rng,bool tree,int detail) {
     // A continuous seat wall with a planted bowl at each end.
     if (g.fixture({8.4f,1.02f},.54f)) return;
@@ -501,25 +516,31 @@ void gardenSeat(Geo g,Zone zone,Rng rng,bool tree,int detail) {
             planter(bed,zone,Rng{rng.next()},detail);
             continue;
         }
-        const RGB leaf=lab ? 0x528d83 : 0x809450;
-        if (detail) {
-            bed.box({0,0,.26f},{2.4f,1,.52f},stone);
-            bed.leafCluster({0,0,.88f},{1.04f,.4f,.42f},0,leaf,Rng{rng.next()},detail,lab);
-            continue;
-        }
-        planterBasin(bed);
-        for (float x:{-.46f,.46f}) {
-            const float h=rng.range(.29f,.51f);
-            bed.leafCluster({x,0,.48f+h},{.61f,.39f,h},side*.2f,leaf,
-                            Rng{rng.next()},1,lab && x>0);
-        }
+        shrubBed(bed,lab,rng,side,detail);
     }
+}
+
+template<class Emit> void forEachForecourt(Emit court) {
+    // Crest Road and Crown Approach. Keep the west hotel entrance clear.
+    court({-1712,-440},-Pi*.5f,3,4,true);
+    court({-1713,-401},Pi*.5f,3,4,false);
+    court({-1679,-441},-Pi*.5f,4,6,true);
+    court({-1677,-397},0,7,7,true);
+    // Foundry Avenue. Keep the tree west of the view to Orbit House.
+    court({1456,-443},Pi,10,7,true);
+    court({1483,-453},Pi*.5f,5,4,false);
+    court({1480,-395},Pi*.5f,6,7,false);
+    court({1514,-444},-Pi*.5f,5,2,false);
+    court({1514,-398},-Pi*.5f,4,2,false);
+    // Northline, south of Platform Street.
+    court({1475,-1130},0,6,7,true);
+    court({1522,-1134},0,4,5,false);
 }
 
 void forecourts(Geo world,const Cell& cell,int detail) {
     // Surveyed on the lower paving, outside the curb returns and shop aprons.
     // +X follows the seat. Stagger opposing benches on the wider courts.
-    auto court=[&](V2 p,float yaw,int bays,int rows,bool tree) {
+    forEachForecourt([&](V2 p,float yaw,int bays,int rows,bool tree) {
         if (cellCoord(p.x)!=cell.x || cellCoord(p.y)!=cell.y) return;
         Geo g=world.local({p,terrainAt(p)-.26f+.012f},yaw);
         const Zone zone=zoneAt(p);
@@ -548,21 +569,7 @@ void forecourts(Geo world,const Cell& cell,int detail) {
                 paving(g,{x+2,y,0},3.68f,pitch-.035f,slab);
             }
         }
-    };
-    // Crest Road and Crown Approach. Keep the west hotel entrance clear.
-    court({-1712,-440},-Pi*.5f,3,4,true);
-    court({-1713,-401},Pi*.5f,3,4,false);
-    court({-1679,-441},-Pi*.5f,4,6,true);
-    court({-1677,-397},0,7,7,true);
-    // Foundry Avenue. Keep the tree west of the view to Orbit House.
-    court({1456,-443},Pi,10,7,true);
-    court({1483,-453},Pi*.5f,5,4,false);
-    court({1480,-395},Pi*.5f,6,7,false);
-    court({1514,-444},-Pi*.5f,5,2,false);
-    court({1514,-398},-Pi*.5f,4,2,false);
-    // Northline, south of Platform Street.
-    court({1475,-1130},0,6,7,true);
-    court({1522,-1134},0,4,5,false);
+    });
 }
 
 bool clearWalk(const City& city,const Road& road,V3 center) {
@@ -585,7 +592,98 @@ bool clearWalk(const City& city,const Road& road,V3 center) {
     return true;
 }
 
-void furnish(Tile& out,Geo g,Zone zone,bool stop,Rng rng,int detail) {
+// The curb strip ends before the pedestrian promenade and shop aprons.
+// Only fill gaps opposite a street-facing lot, including its side yard.
+bool activeFrontage(const City& city,const Frame& curb) {
+    const V2 p=curb.origin.xy();
+    constexpr float reach=CellSize*.5f;
+    for (int y=cellCoord(p.y-reach);y<=cellCoord(p.y+reach);++y) {
+        for (int x=cellCoord(p.x-reach);x<=cellCoord(p.x+reach);++x) {
+            auto it=city.cells.find(cellKey(x,y));
+            if (it==city.cells.end()) continue;
+            for (int id:it->second.lots) {
+                const Lot& lot=city.lots[id];
+                if (lot.use==Lot::Use::Infill) continue;
+                const V2 delta=lot.base.xy()-p;
+                if (std::abs(dot(delta,curb.x.xy()))>lot.size.y*.5f+9) continue;
+                const float depth=dot(delta,curb.y.xy())-lot.size.x*.5f;
+                if (depth<3 || depth>25 || dot(dir(lot.yaw),curb.y.xy())>-.97f) continue;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void drinks(Geo g,Zone zone,int detail) {
+    if (g.fixture({1.24f,.74f},1.98f)) return;
+    const bool tea=zone==Zone::Lantern;
+    const Mat enamel=lacquer(tea ? 0xb63326 : 0x176578);
+    const Mat header=lit(tea ? 0xffce74 : transitColor(zone),2.6f);
+    // The plinth extends into the paving on the downhill side.
+    g.box({0,0,.02f},{1.24f,.74f,.2f},iron);
+    g.box({0,0,1.045f},{1.20f,.71f,1.87f},enamel);
+    plate(g,{0,-.363f,1.78f},1.12f,.28f,header);
+    plate(g,{-.607f,0,1.78f},.66f,.28f,header,approaching);
+    plate(g,{-.146f,-.363f,1.18f},.82f,.82f,lit(0xfff4d3,1.32f));
+    if (detail) return;
+    g.text({0,-.37f,1.78f},across,Up,tea ? "ICED TEA" : "DRINKS",.21f,inset);
+    g.text({-.614f,0,1.78f},approaching,Up,tea ? "TEA" : "ICE",.25f,inset);
+    constexpr RGB labels[]{0xd65c36,0x328297,0x63833e,0xf3b533};
+    for (int row=0;row<3;++row) {
+        const float z=.94f+row*.257f;
+        plate(g,{-.146f,-.371f,z-.108f},.82f,.038f,iron);
+        for (int col=0;col<5;++col) {
+            const float x=-.45f+col*.152f;
+            plate(g,{x,-.372f,z},.104f,.17f,{labels[(row+col/2)%4],.32f,.25f});
+            plate(g,{x,-.379f,z+.016f},.083f,.033f,porcelain);
+        }
+    }
+    plate(g,{.42f,-.365f,1.2f},.23f,.52f,inset);
+    plate(g,{.42f,-.373f,1.35f},.18f,.112f,header);
+    plate(g,{.42f,-.373f,1.08f},.145f,.028f,alloy);
+    plate(g,{-.146f,-.364f,.46f},.78f,.245f,inset);
+    g.box({-.146f,-.401f,.564f},{.80f,.094f,.044f},alloy);
+    for (int i=0;i<4;++i) plate(g,{-.607f,0,.25f+.067f*i},.50f,.034f,iron,approaching);
+}
+
+void recycling(Geo g,Zone zone,int detail) {
+    if (g.fixture({1.18f,.64f},1.13f)) return;
+    g.box({0,0,.02f},{1.18f,.64f,.2f},iron);
+    g.box({0,0,.59f},{1.14f,.61f,.96f},steel(0x536268));
+    g.box({0,0,1.085f},{1.18f,.64f,.09f},alloy);
+    for (float side:{-1.f,1.f}) {
+        const float x=side*.28f;
+        const Mat paint=lacquer(side<0 ? 0x328977 : zone==Zone::Kiln ? 0xd48a32 : 0x294354);
+        plate(g,{x,-.312f,.58f},.529f,.86f,paint);
+        plate(g,{x,-.319f,.878f},.39f,.126f,inset);
+        if (detail) continue;
+        plate(g,{side*.576f,0,.58f},.52f,.86f,paint,-side*approaching);
+        plate(g,{side*.583f,0,.878f},.31f,.071f,inset,-side*approaching);
+        g.text({x,-.32f,.675f},across,Up,side<0 ? "CANS" : "WASTE",.123f,porcelain);
+        g.box({x,-.34f,.957f},{.438f,.079f,.03f},alloy);
+        for (int i=0;i<3;++i) plate(g,{x,-.32f,.24f+i*.067f},.36f,.025f,iron);
+    }
+}
+
+// Short plinths can meet the grade without tilting the cabinet or its
+// collision box. Keep the deeper shelters and loose hydrants on level bays.
+void curbside(Geo g,Zone zone,Rng rng,int detail) {
+    const bool market=zone==Zone::Lantern;
+    const bool yard=zone==Zone::Kiln || zone==Zone::Breakwater;
+    const int pick=rng.index(12);
+    if (pick<(yard ? 2 : market ? 3 : 5)) {
+        Geo bed=g.local({0,1.23f,0});
+        if (bed.fixture({2.4f,1.02f},.534f)) return;
+        shrubBed(bed,zone==Zone::Helix,rng,1,detail);
+    } else if (pick<(market ? 8 : yard ? 4 : 7)) {
+        drinks(g.local({0,1.14f,0}),zone,detail);
+    } else if (pick<10) {
+        recycling(g.local({0,1.14f,0}),zone,detail);
+    }
+}
+
+void furnish(Tile& out,const City& city,Geo g,Zone zone,bool stop,bool raised,Rng rng,int detail) {
     if (stop) {
         constexpr int localAd[]={0,3,1,4,4,2,6,7};
         int campaign=rng.index(3) ? localAd[static_cast<int>(zone)] : rng.index(8);
@@ -594,22 +692,28 @@ void furnish(Tile& out,Geo g,Zone zone,bool stop,Rng rng,int detail) {
     }
     const bool freight=zone==Zone::Kiln || zone==Zone::Breakwater || zone==Zone::WestQuay;
     const int pick=rng.index(100);
+    auto fillGap=[&] {
+        if (raised || activeFrontage(city,g.frame)) curbside(g,zone,rng,detail);
+    };
     if (pick<(freight ? 28 : 8)) {
+        if (raised) return fillGap();
         cableBay(g.local({0,1.38f,0}),detail);
     } else if (pick<33) {
-        if (!freight && zone!=Zone::Lantern)
-            planter(g.local({0,1.34f,0}),zone,rng,detail);
+        if (freight || zone==Zone::Lantern) return fillGap();
+        planter(g.local({0,1.34f,0}),zone,rng,detail);
     } else if (pick<41) {
         payphone(g.local({0,1.45f,0}),detail);
     } else if (pick<52) {
         parcelBank(g.local({0,1.68f,0}),zone,detail);
+    } else if (pick>=(raised ? 63 : freight ? 76 : 89)) {
+        fillGap();
     } else if (!detail && pick<63) {
         cycleStands(g.local({0,1.29f,0}));
     } else if (!detail && pick<76) {
         hydrant(g.local({0,1.13f,0}));
         if (freight)
             for (float x:{-.82f,.82f}) bollard(g.local({x,1.13f,0}));
-    } else if (!detail && pick<89 && !freight) {
+    } else if (!detail) {
         meter(g.local({0,1.02f,0}));
         if (rng.index(2)) bollard(g.local({2.32f,1.02f,0}));
     }
@@ -631,8 +735,8 @@ void sidewalk(Tile& out,const City& city,Span span,int detail) {
     const float station=first+k*pitch;
     if (station>=b) return;
     const V3 center=road.at(station);
-    if (std::abs(center.x)>2300 || center.y>1820 || center.z!=6) return;
-    if (dot(road.tangent(station-5),road.tangent(station+5))<.99999f) return;
+    if (std::abs(center.x)>2300 || center.y>1820) return;
+    if (dot(unit(road.tangent(station-5).xy()),unit(road.tangent(station+5).xy()))<.99999f) return;
     const unsigned block=mixBits(unsigned(span.road)+0x9b84175u);
     for (float side:{-1.f,1.f}) {
         Rng rng{mixBits(block+2*k+unsigned(side>0))};
@@ -642,7 +746,10 @@ void sidewalk(Tile& out,const City& city,Span span,int detail) {
         // one longer advance to protect the clock on the return trip.
         if (std::abs(ahead-std::min(65.f,.36f*road.length()))<4.8f ||
             (road.name=="Ferry Street" && std::abs(ahead-75)<4.8f)) continue;
-        V3 edge=road.surface(s,side*road.halfWidth)+Up*.13f;
+        // Same crown and curb section as roadCurb. Nearby cells may still
+        // be unindexed during layout, so use the authored surface directly.
+        const float lateral=side*road.halfWidth;
+        const V3 edge=road.surface(s,lateral)+Up*Curb::top;
         Geo g{out.mesh,pose(edge,heading(road.tangent(s).xy()*side))};
         V3 base=g.frame.point({0,1.35f,0});
         if (!clearWalk(city,road,base)) continue;
@@ -657,8 +764,22 @@ void sidewalk(Tile& out,const City& city,Span span,int detail) {
         const bool route=road.kind==Street::Avenue || road.name=="Station Road" ||
                          road.name=="Lantern Road" || road.name=="Ferry Street";
         const bool stop=route && gaps>=4 && fromStart%12==0 && (gaps>=7 || block%3!=0);
-        if (!stop && road.length()>700 && rng.index(3)) continue;
-        furnish(out,g,zone,stop,rng,detail);
+        const float crown=road.at(s).z;
+        const bool raised=std::abs(crown-6.f)>.001f;
+        const bool sparse=!stop && road.length()>700 && rng.index(3);
+        if (raised || sparse) {
+            if (!activeFrontage(city,g.frame)) continue;
+            if (std::abs(terrainAt(base.xy())-crown)>.55f) continue;
+            const float before=road.surface(s-4,lateral).z+Curb::top;
+            const float after=road.surface(s+4,lateral).z+Curb::top;
+            const float rise=std::max(std::abs(before-edge.z),std::abs(after-edge.z));
+            if (rise>.32f) continue;
+            if (sparse || rise>.004f) {
+                curbside(g,zone,rng,detail);
+                continue;
+            }
+        }
+        furnish(out,city,g,zone,stop,raised,rng,detail);
     }
 }
 
@@ -676,6 +797,12 @@ void brokenHydrant(Geo g,const Breakage& hit,int detail) {
     Geo outlet=base.local(V3{0,0,.096f});
     hydrantJet(outlet,travel,hit.age,detail);
     hydrantDrops(outlet,travel,hit.age,detail);
+}
+
+void reserveForecourts(const City& city,std::vector<Footprint>& out) {
+    forEachForecourt([&](V2 p,float yaw,int bays,int rows,bool) {
+        out.push_back({{p,city.landHeight(p)},{4.f*bays+.28f,2.4f*rows},yaw});
+    });
 }
 
 void streetProps(Tile& out,const City& city,const Cell& cell,int detail) {

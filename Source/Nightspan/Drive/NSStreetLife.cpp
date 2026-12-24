@@ -85,7 +85,7 @@ void shadow(Geo g,float lift) {
 
 // The supporting sole travels back exactly as fast as the body advances.
 // The other leg clears the pavement, then reaches forward for heel strike.
-void leg(Geo g,int lod,V3 pelvis,float side,float cycle,float pace,float stance,Mat cloth,Mat trim,
+void leg(Geo g,int lod,V3 pelvis,float side,float cycle,float pace,float stance,float pivot,Mat cloth,Mat trim,
          const auto& footing) {
     float t=cycle+(side>0 ? .5f : 0.f);
     t-=std::floor(t);
@@ -93,9 +93,19 @@ void leg(Geo g,int lod,V3 pelvis,float side,float cycle,float pace,float stance,
     float stride=.3294f-1.22f*t+1.22f*smooth(0,1,swing);
     float lift=std::sin(Pi*swing)*pace;
     V3 foot{lerp(-stance*.083f*side,stride,pace),side*lerp(.123f,.091f,pace),.124f*lift};
-    const float turnout=lerp(.19f+.09f*side*stance,.085f,pace);
-    const Frame floor=footing(foot.xy());
-    const Frame shoe=floor.compose(pose(Up*foot.z,side*turnout,-lift*(.36f-.37f*swing)));
+    float yaw=side*lerp(.19f+.09f*side*stance,.085f,pace);
+    // Turn in two steps. Rotate the resting foot back by the body's turn
+    // so it stays planted while the other boot lifts and changes heading.
+    if (pivot!=0) {
+        const float angle=std::copysign(Pi*.5f,pivot);
+        const float step=sat(2*std::abs(pivot)-(pivot*side>0 ? 0.f : 1.f));
+        const float relative=angle*(smooth(0,1,step)-smooth(0,1,std::abs(pivot)));
+        foot=rotateZ(foot,relative);
+        foot.z+=.072f*std::sin(Pi*step);
+        yaw+=relative;
+    }
+    const Frame floor=footing(foot.xy(),yaw);
+    const Frame shoe=floor.compose(pose(Up*foot.z,0,-lift*(.36f-.37f*swing)));
     boot(g.local(shoe),lod,trim);
     if (lod<2) shadow(g.local(floor),foot.z);
     // Solve both links in body space. The knee folds forward even on a short stride.
@@ -364,10 +374,11 @@ struct Shift {
     float yaw=0,run=0;
     unsigned seed=0;
     Zone zone{};
+    bool pavement=true;
     float distance2=0;
 };
 
-void walk(Frame& frame,float& cycle,float& pace,double time,float run,float scale,Rng rng) {
+float walk(Frame& frame,float& cycle,float& pace,double time,float run,float scale,Rng rng) {
     const float speed=rng.range(1.06f,1.38f);
     const float pause=rng.range(3.7f,8.f);
     constexpr float ramp=.66f;
@@ -383,10 +394,12 @@ void walk(Frame& frame,float& cycle,float& pace,double time,float run,float scal
     if (remaining<ramp) distance=run-.5f*speed*remaining*remaining/ramp;
     frame.origin+=frame.y*(sign*(distance-.5f*run));
     // Turn to look across the street during the pause, then start the return.
-    const float turn=smooth(duration,duration+1.1f,t)+smooth(float(half)-1.1f,float(half),t);
+    const float arrival=sat((t-duration)/1.1f),departure=sat(1+(t-float(half))/1.1f);
+    const float turn=smooth(0,1,arrival)+smooth(0,1,departure);
     frame=frame.compose(pose({},sign*Pi*.5f*(1-turn)));
     cycle=distance/(1.22f*scale);
     pace=smooth(0,ramp,std::min(t,remaining));
+    return -sign*(arrival<1 ? arrival : departure);
 }
 
 void worker(Geo world,const City& city,const Shift& site,double time,int lod) {
@@ -415,30 +428,45 @@ void worker(Geo world,const City& city,const Shift& site,double time,int lod) {
     const float draw=smoke ? 1-smooth(.56f,1.75f,float(std::abs(std::remainder(clock,13.7)))) : 0.f;
     Frame frame=pose(site.anchor,site.yaw);
     float cycle=0,pace=0;
-    if (site.run>0) walk(frame,cycle,pace,time,site.run,scale,rng);
-    // Only the lower promenade can cross a sloping walk back. Leave the
-    // authored shop steps and the inspection lift at their own elevations.
-    const Hit road=site.anchor.z==Shelf ? city.sample(frame.origin) : Hit{};
-    const bool onSlope=road.valid() && road.distance>city.roads[road.road].edgeRadius() &&
-        road.distance<city.roads[road.road].edgeRadius()+2.5f;
-    if (onSlope) frame.origin.z=city.tireHeight(frame.origin,road,0);
+    const float pivot=site.run>0 ? walk(frame,cycle,pace,time,site.run,scale,rng) : 0;
+    // Query at the current station, including the rise since the strip's
+    // midpoint. A doorway or the inspection lift has its own level floor.
+    Hit road;
+    if (site.pavement) {
+        frame.origin.z=city.landHeight(frame.origin.xy());
+        road=city.sample(frame.origin);
+        if (road.valid() && road.distance>city.roads[road.road].edgeRadius()+2.45f) road={};
+        if (road.valid()) frame.origin.z=city.tireHeight(frame.origin,road,0);
+    }
     frame.x*=scale;
     frame.y*=scale;
     frame.z*=scale;
     // Fit each planted boot and its shadow to the paving, keeping the
     // torso upright. The ankle then drives the existing two-link leg.
-    auto footing=[&](V2 foot) {
-        if (!onSlope) return pose({foot,0},0);
-        auto height=[&](V2 p) {
-            return (city.tireHeight(frame.point({p,0}),road,0)-frame.origin.z)/scale;
-        };
-        const V2 across=right(unit(road.tangent.xy()));
-        const V2 axis{dot(across,frame.x.xy())/scale,dot(across,frame.y.xy())/scale};
-        const V2 center=foot+V2{.05f,0};
-        const float low=height(center-axis*.14f),high=height(center+axis*.14f);
-        const V2 slope=axis*((high-low)/.28f);
-        const float z=std::max(height(center),.5f*(low+high))-.05f*slope.x;
-        return pose({foot,z},0,std::atan(slope.x),-std::atan(slope.y));
+    auto footing=[&](V2 foot,float yaw) {
+        if (!site.pavement) return pose({foot,0},yaw);
+        const V2 forward=dir(yaw),across=right(forward);
+        const V2 center=foot+forward*.05f;
+        V2 slope;
+        float z;
+        if (road.valid()) {
+            // The apron curves across the walk and rises along the street.
+            auto height=[&](float x,float y) {
+                V3 p=frame.point({center+forward*x+across*y,0});
+                return (city.tireHeight(p,road,0)-frame.origin.z)/scale;
+            };
+            const float heel=height(-.14f,0),toe=height(.14f,0);
+            const float left=height(0,-.06f),rightEdge=height(0,.06f);
+            slope={(toe-heel)/.28f,(rightEdge-left)/.12f};
+            z=.5f*std::max(heel+toe,left+rightEdge);
+        } else {
+            V2 grade;
+            z=(city.landHeight(frame.point({center,0}).xy(),&grade)-frame.origin.z)/scale;
+            const V2 local{dot(grade,frame.x.xy())/scale,dot(grade,frame.y.xy())/scale};
+            slope={dot(local,forward),dot(local,across)};
+        }
+        z-=.05f*slope.x;
+        return pose({foot,z},yaw,std::atan(slope.x),-std::atan(slope.y));
     };
     Geo g=world.local(frame);
     const float sway=std::sin(Tau*cycle);
@@ -452,7 +480,7 @@ void worker(Geo world,const City& city,const Shift& site,double time,int lod) {
     coat(chest,lod,shell,trim,raincoat,pack,workwear);
     for (float s:{-1.f,1.f}) {
         const bool tucked=!site.run && s<0 && (phone || smoke || (site.seed&4));
-        leg(g,lod,hips,s,cycle,pace,stance,cloth,style==0 ? tape : leather,footing);
+        leg(g,lod,hips,s,cycle,pace,stance,pivot,cloth,style==0 ? tape : leather,footing);
         armAndHand(chest,lod,s,-s*swing+.041f*breath+.12f*s*stance*(1-pace),breath,draw,shell,trim,
                    style==0 ? leather : skin,phone && s>0,smoke && s>0,tucked);
     }
@@ -478,30 +506,39 @@ float entranceOffset(const Lot& lot) {
 // of both boots plus space for that frontage's most projecting fixtures.
 bool clearFrontages(const City& city,const Lot& owner,Frame strip,float run) {
     const int cx=cellCoord(strip.origin.x),cy=cellCoord(strip.origin.y);
+    auto overlaps=[&](const Footprint& box,float margin) {
+        const float reach=.5f*(box.size.x+box.size.y)+margin;
+        const V3 delta=box.base-strip.origin;
+        const float radius=reach+.5f*run+margin;
+        if (len2(delta.xy())>radius*radius) return false;
+        const float across=std::abs(dot(delta,strip.x)),along=std::abs(dot(delta,strip.y));
+        if (across>reach || along>reach+.5f*run) return false;
+        const V2 front=dir(box.yaw);
+        const float c=std::abs(dot(front,strip.x.xy())),s=std::abs(dot(front,strip.y.xy()));
+        return across<margin+.5f*(c*box.size.x+s*box.size.y) &&
+               along<margin+.5f*(run+s*box.size.x+c*box.size.y);
+    };
     for (int y=cy-1;y<=cy+1;++y) for (int x=cx-1;x<=cx+1;++x) {
         const auto cell=city.cells.find(cellKey(x,y));
         if (cell==city.cells.end()) continue;
         for (int id:cell->second.lots) {
             const Lot& lot=city.lots[id];
-            if (&lot==&owner) continue;
-            V3 delta=lot.base-strip.origin;
-            if (len2(delta.xy())>96*96) continue;
-            V2 front=dir(lot.yaw);
-            float c=std::abs(dot(front,strip.x.xy())),s=std::abs(dot(front,strip.y.xy()));
-            if (std::abs(dot(delta,strip.x))<2.2f+.5f*(c*lot.size.x+s*lot.size.y) &&
-                std::abs(dot(delta,strip.y))<2.2f+.5f*(run+s*lot.size.x+c*lot.size.y)) return false;
+            if (&lot!=&owner && overlaps(lot,2.2f)) return false;
         }
+        for (const Footprint& fixture:cell->second.fixtures)
+            if (overlaps(fixture,.68f)) return false;
     }
     return true;
 }
 
 // Keep walking strips clear of the raised walk and its street furniture.
-bool promenade(const City& city,const Lot& lot,Frame strip,float run,bool allowLocal) {
+bool promenade(const City& city,const Lot& lot,Frame strip,float run) {
     // Reject narrow setbacks before doing the full road surface query.
     int lastKey=-1;
     for (float side:{-1.f,1.f}) {
         const V3 end=strip.origin+strip.y*(run*.5f*side);
-        if (terrainAt(end.xy())!=6) return false;
+        const float z=run ? city.landHeight(end.xy()) : strip.origin.z;
+        if (z<0 || std::abs(z-strip.origin.z)>.1f+run*.06f) return false;
         const int key=cellKey(cellCoord(end.x),cellCoord(end.y));
         if (key==lastKey) continue;
         lastKey=key;
@@ -519,7 +556,7 @@ bool promenade(const City& city,const Lot& lot,Frame strip,float run,bool allowL
     const Hit hit=city.sample(strip.origin);
     if (!hit.valid()) return false;
     const Road& road=city.roads[hit.road];
-    if (road.kind!=Street::Avenue && !(allowLocal && road.kind==Street::Local)) return false;
+    if (road.kind!=Street::Avenue && road.kind!=Street::Local) return false;
     if (road.deck!=Deck::Ground || road.oneWay ||
         hit.distance<road.edgeRadius()+.8f || dot(hit.p-strip.origin,strip.x)<hit.distance-.01f ||
         std::min(hit.s,road.length()-hit.s)<run*.5f+16.f) return false;
@@ -527,6 +564,9 @@ bool promenade(const City& city,const Lot& lot,Frame strip,float run,bool allowL
 }
 
 void frontage(const City& city,const Lot& lot,V3 focus,float range2,auto& submit) {
+    // Infill is placed after reserving these walks. It can block a path
+    // like any wall, but cannot introduce a new, unreserved walking strip.
+    if (lot.use!=Lot::Use::Building) return;
     const Frame base=pose(lot.base,lot.yaw);
     const unsigned seed=mixBits(lot.seed^0x3da27fb1u);
     // Keep one passenger at the ticket window and one on the open concourse.
@@ -541,38 +581,94 @@ void frontage(const City& city,const Lot& lot,V3 focus,float range2,auto& submit
         submit({base.point({12.28f,-14.72f,-.26f}),lot.yaw+.66f,0,seed,lot.zone});
         return;
     }
-    if (lot.landmark!=Landmark::None || lot.size.y<6 || lot.base.z!=6 || lot.zone==Zone::Highbank) return;
+    if (lot.landmark!=Landmark::None || lot.size.y<6 || lot.zone==Zone::Highbank) return;
     Rng rng{mixBits(seed)};
     const bool market=lot.zone==Zone::Lantern;
-    const bool forecourt=market || lot.zone==Zone::Crown || lot.zone==Zone::WestQuay;
-    if (rng.index(100)>=(forecourt ? 55 : 44)) return;
+    const bool campus=lot.zone==Zone::Helix;
+    const bool broad=campus || lot.zone==Zone::Kiln;
+    if (rng.index(100)>=(market ? 64 : broad ? 86 : 76)) return;
     const float front=lot.size.x*.5f;
     const V3 start=base.point({front,0,0});
     if (start.x>-1200 && start.x<-990 && start.y>1094 && start.y<1204) return;
     for (const StorySite& site:stories())
         if (len2(site.p-start)<28*28) return;
-    // The reduced storefront seals its recess. Keep people on the
-    // lower paving in the shopping streets, clear of the bottom step.
-    const bool stroll=market ? lot.size.y>=9 : lot.size.y>=21 && rng.index(3);
-    if (forecourt || stroll) {
-        const float run=stroll ? std::min(21.f,lot.size.y-(market ? 3 : 9)) : 0.f;
+    const float door=entranceOffset(lot);
+    const bool stroll=lot.size.y>=9 && (market || rng.index(4)!=0);
+    const float run=stroll ? std::min(24.f,lot.size.y-(market ? 3 : 6)) : 0.f;
+    // Keep the open leaf clear. Friends meet by the window on the longer
+    // side of the entrance. On deep courts a walker can pass in front.
+    const float side=door>0 ? -1.f : 1.f;
+    const bool pair=lot.size.y>=12 && (!stroll ? rng.index(3)!=0 : broad && rng.index(3)==0);
+    const float setback=broad ? rng.range(3.8f,4.9f) : lot.zone==Zone::Crown ? 2.22f : 1.85f;
+    auto place=[&](float depth,float y,float span,bool friends) {
         Frame strip=base;
-        strip.origin=base.point({front+(market || lot.zone==Zone::WestQuay ? 1.85f : 2.22f),0,-.26f});
-        if (forecourt && len2(strip.origin-focus)>range2) return;
-        if (promenade(city,lot,strip,run,forecourt)) {
-            submit({strip.origin,lot.yaw,run,seed,lot.zone});
-            return;
+        strip.origin=base.point({front+depth,y,0});
+        const float d2=len2(strip.origin.xy()-focus.xy());
+        if (d2>range2 && (!friends || std::sqrt(d2)>std::sqrt(range2)+.5f*span)) return;
+        strip.origin.z=city.landHeight(strip.origin.xy());
+        if (strip.origin.z<0 || !promenade(city,lot,strip,span)) return;
+        if (friends) {
+            submit({strip.point({0,-.62f,0}),lot.yaw+1.26f,0,mixBits(seed+1),lot.zone});
+            submit({strip.point({0,.62f,0}),lot.yaw-1.44f,0,mixBits(seed+2),lot.zone});
+        } else {
+            submit({strip.origin,lot.yaw+(span ? 0 : rng.range(-1.25f,1.25f)),span,seed,lot.zone});
         }
-        if (forecourt) return;
+    };
+    if (stroll || !pair) {
+        const float drift=market ? .3f : .4f*(lot.size.y-run);
+        const float offset=stroll ? rng.range(-drift,drift) : door+side*1.7f;
+        place(setback,offset,run,false);
     }
-    float door=entranceOffset(lot);
-    if (terrainAt(base.point({front+1.3f,door,0}).xy())!=6) return;
-    float offset=rng.range(.27f,.55f);
-    if (rng.index(2)) offset=-offset;
-    submit({base.point({front+.635f,door+offset,.317f}),lot.yaw+rng.range(-.78f,.78f),0,seed,lot.zone});
+    if (pair) place(campus ? 2.55f : 1.96f,door+side*2.53f,1.24f,true);
+
+    // Match the clamped shop foundation and the top tread in NSShops.
+    if (!broad || pair || !stroll || rng.index(3)) return;
+    const V2 step=base.point({front+1.3f,door,0}).xy();
+    const float rise=clamp(terrainAt(step)-lot.base.z,-.8f,.60f);
+    const V3 threshold=base.point({front+.635f,door+side*.39f,rise+.317f});
+    if (len2(threshold-focus)>range2) return;
+    const float stepHeight=threshold.z-city.landHeight(threshold.xy());
+    if (stepHeight<.18f || stepHeight>.98f) return;
+    submit({threshold,lot.yaw+rng.range(-.68f,.68f),0,mixBits(seed+3),lot.zone,false});
+}
+
+void passengers(const Footprint& stop,auto& submit) {
+    // Use the actual shelter footprint recorded by NSStreetProps, so a
+    // skipped bay never leaves a queue standing on a bare curb.
+    if (stop.size.x!=4.78f || stop.size.y!=1.36f || stop.height!=2.52f) return;
+    const unsigned seed=mixBits(unsigned(std::lround((stop.base.x+4000)*16)) ^
+                                (unsigned(std::lround((stop.base.y+4000)*16))<<16));
+    if (seed%5==0) return;
+    const Zone zone=zoneAt(stop.base.xy());
+    const Frame bay=pose(stop.base,stop.yaw);
+    // Between the bench and the fare reader, then beyond the timetable.
+    submit({bay.point({1.02f,-.08f,0}),stop.yaw-1.94f,0,seed,zone});
+    if (seed&2) submit({bay.point({4.24f,.03f,0}),stop.yaw-2.54f,0,mixBits(seed),zone});
+}
+
+void garageVisitors(const City& city,auto& submit) {
+    if (city.garage.road<0) return;
+    const Frame apron=pose(city.garage.p,city.garage.yaw);
+    // At the lip of the co-op lift, then just past the westbound
+    // shelter on Ferry Street. Its bench and boarding strip stay clear.
+    const Frame lift=apron.compose(pose({12.49f,14.76f,.035f},radians(-52)));
+    submit({lift.point({0,.52f,0}),city.garage.yaw-2.26f,0,814,Zone::WestQuay,false});
+    submit({apron.point({28.3f,-16.08f,-.26f}),city.garage.yaw+1.03f,0,2068,Zone::WestQuay});
 }
 
 } // namespace
+
+void reserveWalks(const City& city,std::vector<Footprint>& out) {
+    // Yard placement needs every potential walk, before camera culling.
+    auto reserve=[&](const Shift& site) {
+        out.push_back({site.anchor,{2.6f,site.run+2.6f},site.yaw,2.f});
+    };
+    garageVisitors(city,reserve);
+    for (const Lot& lot:city.lots)
+        frontage(city,lot,lot.base,std::numeric_limits<float>::max(),reserve);
+    for (const auto& [key,cell]:city.cells)
+        for (const Footprint& fixture:cell.fixtures) passengers(fixture,reserve);
+}
 
 void streetLife(Mesh& out,const City& city,V3 focus,double time,int detail) {
     const float radius=detail ? 64.f : 88.f;
@@ -592,19 +688,13 @@ void streetLife(Mesh& out,const City& city,V3 focus,double time,int detail) {
         nearby[at]=site;
         count=std::min(count+1,limit);
     };
-    if (city.garage.road>=0) {
-        const Frame apron=pose(city.garage.p,city.garage.yaw);
-        // At the lip of the co-op lift, then just past the westbound
-        // shelter on Ferry Street. Its bench and boarding strip stay clear.
-        const Frame lift=apron.compose(pose({12.49f,14.76f,.035f},radians(-52)));
-        submit({lift.point({0,.52f,0}),city.garage.yaw-2.26f,0,814,Zone::WestQuay});
-        submit({apron.point({28.3f,-16.08f,-.26f}),city.garage.yaw+1.03f,0,2068,Zone::WestQuay});
-    }
+    garageVisitors(city,submit);
     const float reach=radius+46;
     for (int y=cellCoord(focus.y-reach);y<=cellCoord(focus.y+reach);++y) {
         for (int x=cellCoord(focus.x-reach);x<=cellCoord(focus.x+reach);++x) {
             auto cell=city.cells.find(cellKey(x,y));
             if (cell==city.cells.end()) continue;
+            for (const Footprint& fixture:cell->second.fixtures) passengers(fixture,submit);
             for (int id:cell->second.lots) {
                 const Lot& lot=city.lots[id];
                 if (len2(lot.base-focus)>=reach*reach) continue;

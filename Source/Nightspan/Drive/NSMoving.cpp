@@ -553,6 +553,125 @@ void fixedTrim(Geo g, Model model) {
     rearTrim(g, model);
 }
 
+void exhaust(Geo body, const Vehicle& v, double time) {
+    const float pulse = sat(v.exhaustPulse);
+    const Spec& s = spec(v.model);
+    if (pulse <= 0 || s.electric) return;
+
+    const float rev = sat(v.rpm / s.redline);
+    const float speed = sat(v.speed() / 65.f);
+    const float slip = dot(v.velocity.xy(),right(dir(v.yaw))) - .5f*s.wheelbase*v.yawRate;
+    const float drift = clamp(-.009f*slip,-.14f,.14f);
+    const float reach = pulse * (.69f + .18f*rev + .09f*speed + .08f*v.accelDemand);
+    const float heat = std::sqrt(pulse);
+    const float flicker = float(std::fmod(time*71.,double(Tau)));
+    const bool stacked = v.model == Model::MissionS;
+
+    // Work in the pipe's frame. The cut of the lip skews the first section
+    // along X, while the gas itself travels straight out of the bore.
+    const auto jet = [&](Geo pipe, V2 bore, V2 cut, float length, float seed) {
+        const float phase = flicker + seed;
+        const float extent = length*reach*(1.f + .085f*std::sin(phase));
+        const auto path = [&](float t) {
+            const float bend = extent*t*t;
+            return V3{-extent*t, bend*(drift + .044f*std::sin(phase-7*t)),
+                      bend*(.054f - .04f*speed + .043f*std::cos(phase-9*t))};
+        };
+        const auto rim = [&](float angle, float t) {
+            const V2 d = dir(angle)*heat;
+            return V3{dot(cut,d)*sat(1.f-5*t),d.x*lerp(bore.x,bore.y,t),d.y*bore.y};
+        };
+        const auto glow = [&](V3 p, RGB color, float power) {
+            return pipe.vertex(p,{-1,0,0},{},{color,.5f,0,power*heat,Surface::Spill});
+        };
+
+        // Catch the blue flash on the lip when viewed directly from behind.
+        const auto center = glow({},0xc6f4ff,4.f);
+        for (int i = 0; i < 8; ++i) glow(rim(i*Tau/8,0),0x426dff,0);
+        for (int i = 0; i < 8; ++i) pipe.face(center,center+1+(i+1)%8,center+1+i);
+
+        // Cross translucent sheets through the hot center. Split their ends
+        // as the white flame breaks up, leaving blue along the open edges.
+        const int sheets = stacked ? 2 : 3;
+        for (int i = 0; i < sheets; ++i) {
+            const float angle = Pi*i/sheets + .18f*std::sin(phase);
+            const float curl = std::sin(phase + 2.4f*i);
+            const auto section = [&](float t, float width, RGB color, float power) {
+                const V3 p = path(t);
+                const V3 edge = width*rim(angle + t*curl,t);
+                const auto a = glow(p-edge,0x214bff,0);
+                glow(p,color,power/sheets);
+                glow(p+edge,0x214bff,0);
+                return a;
+            };
+            const auto a = section(0,.82f,0x548aff,8);
+            section(.19f,1.13f,0xcdedff,19);
+            section(.46f+.06f*curl,.66f,0x6abaff,9);
+            const auto tip = glow(path(.74f+.12f*curl) + .44f*rim(angle,.8f),0x4759ff,0);
+            for (auto b : {a,a+3}) {
+                for (auto j : {b,b+1}) {
+                    pipe.face(j,j+3,j+4);
+                    pipe.face(j,j+4,j+1);
+                }
+            }
+            pipe.face(a+6,tip,a+7);
+            pipe.face(a+7,tip,a+8);
+        }
+
+        // Thin tongues of burning fuel peel off the turbulent outer edge.
+        const int tongues = stacked ? 3 : 6;
+        for (int i = 0; i < tongues; ++i) {
+            const float wave = phase + 2.4f*i;
+            const float angle = Tau*i/tongues + seed + .28f*std::sin(wave);
+            const float t = .42f+.13f*std::sin(wave);
+            const float end = .83f+.21f*std::cos(wave);
+            const V3 p = path(t) + (1.f+.24f*std::cos(wave))*rim(angle,t);
+            const V3 edge = .43f*rim(angle+1.2f,t);
+            const auto a = glow(p,0xff9226,6.5f);
+            glow(path(.1f)+.57f*rim(angle,.1f),0xffdd84,1.3f);
+            glow(p+edge,0xff3908,0);
+            glow(path(end)+.63f*rim(angle+.6f*std::sin(wave),end),0xff480c,0);
+            glow(p-edge,0xff5208,0);
+            for (int j = 0; j < 4; ++j) pipe.face(a,a+1+j,a+1+(j+1)%4);
+        }
+    };
+
+    // Inner lip centers and half openings from the matching coachwork.
+    switch (v.model) {
+    case Model::Kestrel:
+        for (float side : {-1.f,1.f})
+            jet(body.local({-2.296f,side*.679f,.425f}),{.073f,.056f},{side*.017f,0},.84f,side*1.7f);
+        break;
+    case Model::Vesper:
+        jet(body.local({-2.198f,0,.566f}),{.157f,.092f},{},.95f,3.f);
+        break;
+    case Model::Kite: {
+        Geo can = body.local({-.263f,.178f,.226f},-.101f,-.395f);
+        jet(can.local({-.388f,0,0}),{.034f,.034f},{},.49f,1.f);
+        break;
+    }
+    case Model::P1:
+        jet(body.local({-2.253f,0,.537f}),{.144f,.056f},{},1.f,2.f);
+        break;
+    case Model::MissionS:
+        for (float side : {-1.f,1.f}) {
+            for (float z : {.232f,.37f}) {
+                const float x = -2.173f-.398f*(z-.232f);
+                jet(body.local({x,side*.527f,z}),{.052f,.052f},{0,-.398f*.052f},.64f,side*1.6f+17*z);
+            }
+        }
+        break;
+    case Model::SVJ:
+        for (float side : {-1.f,1.f})
+            jet(body.local({-2.372f,side*.31f,.476f}),{.065f,.065f},{0,-.118f*.065f},.9f,side*2.f);
+        break;
+    case Model::Alba:
+    case Model::Halcyon:
+    case Model::Wraith:
+        break;
+    }
+}
+
 void movingParts(Geo g, const Vehicle& v, double) {
     const Spec& s = spec(v.model);
     if (s.model == Model::Vesper) airbrake(g, s, sat(v.aero));

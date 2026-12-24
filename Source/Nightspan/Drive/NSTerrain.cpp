@@ -288,7 +288,7 @@ bool hasClearance(const City& city,V2 p) {
                 return std::abs(delta.x)<lot.size.x*.5f+margin && std::abs(delta.y)<lot.size.y*.5f+margin;
             };
             for (int id : near->second.lots)
-                if (inside(city.lots[id],4)) return false;
+                if (city.lots[id].use!=Lot::Use::Infill && inside(city.lots[id],4)) return false;
             for (const Lot& lot : near->second.towers)
                 if (inside(lot,7)) return false;
         }

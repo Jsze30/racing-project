@@ -21,9 +21,13 @@ struct Spec {
     V3 eye{};
 };
 const Spec& spec(Model model);
+float failedRadius(const Spec& s,bool front);
 struct Handling {
-    static constexpr int Min=50, Max=200, Step=10;
-    int acceleration=140, braking=140, steering=140;
+    static constexpr int Min=50, Max=200, Step=10, SteeringRow=2, CrashRow=3, Count=4;
+    static constexpr int minimum(int i) { return i==CrashRow ? 0 : i==SteeringRow ? 20 : Min; }
+    static constexpr int maximum(int i) { return i==CrashRow || i==SteeringRow ? 400 : Max; }
+    static constexpr int step(int i) { return i==CrashRow ? 20 : Step; }
+    int acceleration=140, braking=140, steering=140, crash=100;
     bool operator==(const Handling&) const = default;
 };
 struct Controls {
@@ -44,7 +48,19 @@ struct Damage {
     };
     std::array<Dent,12> dents{};
     std::array<float,4> wheel{}; // Alignment damage, normalized per corner.
-    float powerLoss=0;
+    float powerLoss=0; // Fraction of usable drive torque lost.
+    float heat=0, heatEnd=1; // Smoke grows into fire at the damaged end.
+    bool failed(int i) const { return wheel[i]>=.90f; }
+    static constexpr float panelLife=12.f;
+    float hoodAge=-1, hoodYaw=0, hoodPitch=0, hoodRoll=0, hoodSpin=0;
+    V3 hoodCenter{}, hoodVelocity{};
+    bool detached() const { return hoodAge>=0; }
+    static V3 hoodPivot(const Spec& s) { return {.326f*s.length, 0, .526f*s.height}; }
+    Frame hood(const Spec& s) const {
+        Frame f=pose(hoodCenter,hoodYaw,hoodPitch,hoodRoll);
+        f.origin-=f.vector(hoodPivot(s));
+        return f;
+    }
     std::uint32_t revision=0;
 };
 struct Vehicle {
@@ -55,6 +71,10 @@ struct Vehicle {
     float heave=0,heaveRate=0,steerAngle=0,ax=0,ay=0;
     float rpm=0,shiftTime=0,aero=0,skid=0,impact=0,accelDemand=0,brakeDemand=0;
     float crashDelta=0, scrapeSpeed=0; // Recent normal speed lost and tangential rubbing speed, m/s.
+    V2 contactPoint{}, contactNormal{}; // Vehicle-local contact for fragments and sparks.
+    float crashAge=1, crashSpeed=0, crashSlide=0;
+    float exhaustPulse=0; // Brief ignition at the exhaust after a loaded shift or throttle change.
+    float crashScale=1; // Damage response at the instant of contact. Impulses remain physical.
     float regeneration=0; // Fraction of rated energy recovery delivered by the tires.
     int gear=1,road=-1; // -1 denotes reverse.
     bool parking=true,braking=false;

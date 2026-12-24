@@ -975,7 +975,7 @@ void pauseMenu(Canvas& c, const Game& game) {
     }
 }
 
-constexpr V2 HandlingSize{498,406};
+constexpr V2 HandlingSize{498,480};
 
 void handlingMenu(Canvas& c, const Game& game) {
     constexpr float width = HandlingSize.x-44, side = 64, gap = 8, middle = width-2*(side+gap);
@@ -987,24 +987,27 @@ void handlingMenu(Canvas& c, const Game& game) {
     const std::pair<std::string_view,int> settings[]{
         {"Acceleration",game.handling.acceleration},
         {"Braking",game.handling.braking},
-        {"Steering",game.handling.steering}
+        {"Steering",game.handling.steering},
+        {"Crash damage",game.handling.crash}
     };
+    static_assert(std::size(settings)==Handling::Count);
     for (int i = 0; i < int(std::size(settings)); ++i) {
         const bool focus = game.selection == i;
         const auto& [label,value] = settings[i];
+        const int minimum=Handling::minimum(i), maximum=Handling::maximum(i);
         const V2 row = p+V2{0,52.f+74*i};
         const V2 center = row+V2{side+gap,0};
         c.button(row, {side,66}, Action::Left, i);
         c.button(center, {middle,66}, Action::Select, i, focus);
         c.button(row+V2{width-side,0}, {side,66}, Action::Right, i);
-        c.text(row+V2{side*.5f,17}, "-", 28, Paper, Align::Center, value == Handling::Min ? .35f : 1.f);
-        c.text(row+V2{width-side*.5f,17}, "+", 28, Paper, Align::Center, value == Handling::Max ? .35f : 1.f);
+        c.text(row+V2{side*.5f,17}, "-", 28, Paper, Align::Center, value == minimum ? .35f : 1.f);
+        c.text(row+V2{width-side*.5f,17}, "+", 28, Paper, Align::Center, value == maximum ? .35f : 1.f);
         c.text(center+V2{16,9}, label, 20, Paper);
         c.text(center+V2{middle-16,9}, std::to_string(value)+"%", 20, focus ? Cyan : Silver, Align::Right);
 
         const V2 track = center+V2{18,46};
         constexpr float span = middle-36;
-        const float fill = span*(value-Handling::Min)/(Handling::Max-Handling::Min);
+        const float fill = span*(value-minimum)/(maximum-minimum);
         c.rect(track, {span,4}, Paper, .22f, 2);
         c.rect(track, {fill,4}, focus ? Cyan : SeaGlass, 1, 2);
         c.rect(track+V2{fill-6,-4}, {12,12}, Paper, 1, 6);
@@ -1012,12 +1015,12 @@ void handlingMenu(Canvas& c, const Game& game) {
         if (fill > 6) c.buttons.push_back({track-V2{0,12},{fill-6,28},Action::Left,i});
         if (fill < span-6) c.buttons.push_back({track+V2{fill+6,-12},{span-fill-6,28},Action::Right,i});
     }
-    adjustmentHints(c, game, p+V2{0,282}, width);
+    adjustmentHints(c, game, p+V2{0,356}, width);
     constexpr float split = 254;
-    menuRow(c, p+V2{0,316}, {split,46}, "Reset defaults", game.selection == 3,
-            game.selection == 3 ? (game.gamepad ? "A" : "Space") : "", false, 3);
-    menuRow(c, p+V2{split+gap,316}, {width-split-gap,46}, "Back", game.selection == 4,
-            game.gamepad ? "B" : "Esc", false, 4);
+    menuRow(c, p+V2{0,390}, {split,46}, "Reset defaults", game.selection == Handling::Count,
+            game.selection == Handling::Count ? (game.gamepad ? "A" : "Space") : "", false, Handling::Count);
+    menuRow(c, p+V2{split+gap,390}, {width-split-gap,46}, "Back", game.selection == Handling::Count+1,
+            game.gamepad ? "B" : "Esc", false, Handling::Count+1);
 }
 
 void timeMenu(Canvas& c, const Game& game) {

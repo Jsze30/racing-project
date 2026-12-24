@@ -234,6 +234,45 @@ RGB lampTint(Zone zone) {
     return 0xffdfb7;
 }
 
+// The folded lower edge catches light from the lenses. Keep the recess shallow
+// so both panels are visible at the low viewing angle of an approaching car.
+void lampHead(Geo g,V2 half,Mat finish,Mat lens,int detail) {
+    const float x=half.x,y=half.y;
+    auto panel=[&](float w,float a,float b,float z,Mat face) {
+        g.quad({-w,b,z},{w,b,z},{w,a,z},{-w,a,z},face);
+    };
+    if (detail) {
+        g.box({0,0,.12f},{2*x,2*y,.22f},finish);
+        panel(x-.04f,-y+.08f,y-.08f,0,lens);
+        return;
+    }
+
+    auto ring=[](float w,float length,float z) {
+        return std::array<V3,4>{{{-w,-length,z},{w,-length,z},{w,length,z},{-w,length,z}}};
+    };
+    const auto crown=ring(x-.065f,y-.15f,.25f);
+    const auto shoulder=ring(x,y,.12f);
+    const auto lip=ring(x-.012f,y-.034f,0);
+    const float w=x-.05f,end=y-.09f;
+    constexpr float inset=.008f,split=.07f;
+    const auto opening=ring(w,end,inset);
+    Mat rim=poleSteel;
+    if (lens.glow>0) {
+        rim.color=mixColor(rim.color,lens.color,.56f);
+        rim.glow=.34f;
+    }
+    for (int i=0;i<4;++i) {
+        const int j=(i+1)%4;
+        g.quad(shoulder[i],shoulder[j],crown[j],crown[i],finish);
+        g.quad(lip[i],lip[j],shoulder[j],shoulder[i],rim);
+        g.quad(lip[j],lip[i],opening[i],opening[j],rim);
+    }
+    g.quad(crown[0],crown[1],crown[2],crown[3],poleSteel);
+    panel(w,-end,-split,inset,lens);
+    panel(w,-split,split,inset,finish);
+    panel(w,split,end,inset,lens);
+}
+
 // Suspend one light over the gap between the last lamps on each approach.
 // The old market shares the signposts. Avenues use the signal masts where present.
 void crossingLight(Tile& out,const City& city,int node,int detail,bool stop) {
@@ -292,11 +331,8 @@ void crossingLight(Tile& out,const City& city,int node,int detail,bool stop) {
     if (out.mesh.layout) return;
     Geo lamp=g.local(source,heading(city.roads[first].outwardAxis(node)));
     lamp.tube({0,0,.18f},{0,0,.52f},.052f,poleSteel,6);
-    lamp.box({0,0,.145f},{.60f,1.32f,.14f},poleEnamel);
-    lamp.box({0,0,.045f},{.51f,1.22f,.065f},lit(tint,5.5f));
+    lampHead(lamp,{.30f,.66f},poleEnamel,lit(tint,5.5f),detail);
     if (detail) return;
-    lamp.box({0,0,.222f},{.42f,.72f,.075f},poleSteel);
-    for (float y:{-.56f,0.f,.56f}) lamp.box({0,y,.038f},{.55f,.038f,.09f},signalBlack);
     const float power=stop ? 4100.f : 7400.f;
     out.lights.push_back({source,tint,stop ? 16.f : 23.f,power,-Up,68,lensZ});
 }
@@ -305,50 +341,35 @@ bool pairedMasts(const Road& r) {
     return r.kind==Street::Express || r.kind==Street::Avenue;
 }
 
-constexpr Mat unlitLens=glass(0x53616a);
-
-void lampDiffuser(Geo g,Mat finish) {
-    g.box({0,-2.09f,8.026f},{.35f,.92f,.064f},finish);
-    g.box({0,-2.09f,7.999f},{.37f,.047f,.025f},signalBlack);
-}
-
-void lampPost(Geo g,Zone zone,int detail,float foot,Tile* power=nullptr,bool paired=false) {
+void lampPost(Geo g,Zone zone,int detail,float foot,Mat lens,Tile* power=nullptr,bool paired=false) {
     if (power && g.fixture({.31f,.31f},7.8f,{},Fixture::Streetlamp)) return;
-    const RGB tint=lampTint(zone);
-    const Mat light=power ? lit(tint,7) : unlitLens;
     const V3 source{0,-2.09f,8};
     if (detail==2) {
         // A narrow, downward facing lens keeps the cadence across the bay.
-        g.quad({-.19f,-1.56f,8},{.19f,-1.56f,8},{.19f,-2.62f,8},{-.19f,-2.62f,8},light);
+        g.quad({-.19f,-1.56f,8},{.19f,-1.56f,8},{.19f,-2.62f,8},{-.19f,-2.62f,8},lens);
         return;
     }
 
-    const Mat finish=zone==Zone::Lantern ? Mat{0x632f29,.34f,.4f} : poleEnamel;
-    g.cone({0,0,foot},{0,0,7.75f},.102f,.062f,finish,detail ? 4 : 8,false);
-    g.tube({0,0,7.67f},{0,-1.64f,8.14f},.069f,finish,detail ? 4 : 7,false);
-    if (detail) {
-        g.box({0,-2.05f,8.12f},{.44f,1.12f,.22f},finish);
-        g.quad({-.18f,-1.62f,8},{.18f,-1.62f,8},{.18f,-2.56f,8},{-.18f,-2.56f,8},light);
-        return;
+    const Mat finish=zone==Zone::Lantern ? Mat{0x803e32,.34f,.4f} :
+                     zone==Zone::Kiln || zone==Zone::WestQuay ? steel(0x79858a,.48f) :
+                     Mat{0x526571,.33f,.44f};
+    Mat arm=poleSteel;
+    if (power) {
+        arm.color=mixColor(arm.color,lens.color,.31f);
+        arm.glow=.15f;
     }
+    g.cone({0,0,foot},{0,0,detail ? 7.75f : 6.85f},.102f,detail ? .062f : .072f,
+           finish,detail ? 4 : 8,false);
+    g.tube({0,0,7.67f},{0,-1.64f,8.14f},.069f,arm,detail ? 4 : 7,false);
+    lampHead(g.local(source),{.22f,.61f},finish,lens,detail);
+    if (detail) return;
 
+    g.cone({0,0,6.85f},{0,0,7.75f},.072f,.062f,arm,8,false);
     g.cone({0,0,foot},{0,0,.68f},.175f,.12f,poleSteel,8);
     g.tube({0,0,.67f},{0,0,.74f},.126f,brassBand,8,false);
-    g.beam({0,0,7.18f},{0,-1.15f,7.99f},.048f,.057f,poleSteel);
-    // Shallow cast canopy with a raised driver cover and split diffuser.
-    g.box({0,-2.05f,8.10f},{.44f,1.12f,.09f},finish);
-    constexpr V3 rim[]={{-.22f,-2.61f,8.145f},{.22f,-2.61f,8.145f},
-                        {.22f,-1.49f,8.145f},{-.22f,-1.49f,8.145f}};
-    constexpr V3 cap[]={{-.16f,-2.40f,8.25f},{.16f,-2.40f,8.25f},
-                        {.16f,-1.59f,8.25f},{-.16f,-1.59f,8.25f}};
-    for (int i=0;i<4;++i) {
-        int next=(i+1)%4;
-        g.quad(rim[i],rim[next],cap[next],cap[i],finish);
-    }
-    g.quad(cap[0],cap[1],cap[2],cap[3],poleSteel);
+    g.beam({0,0,7.18f},{0,-1.15f,7.99f},.048f,.057f,arm);
     if (!power) return;
-    lampDiffuser(g,light);
-    power->lights.push_back({g.frame.point(source-Up*.04f),tint,21,paired ? 10500.f : 14000.f,
+    power->lights.push_back({g.frame.point(source-Up*.04f),lens.color,21,paired ? 10500.f : 14000.f,
                              g.frame.vector({0,-std::sin(radians(15)), -std::cos(radians(15))}),62,source.z-.04f});
 }
 
@@ -771,7 +792,7 @@ void verge(Tile& out,const City& city,const Road& r,float s,float side,
         if (!detail) ridgeMarker(g);
         return;
     }
-    lampPost(g,zone,detail,r.deck==Deck::Ground ? footing : -.08f,&out,pairedMasts(r));
+    lampPost(g,zone,detail,r.deck==Deck::Ground ? footing : -.08f,lit(lampTint(zone),7),&out,pairedMasts(r));
     if (detail || !walk) return;
 
     // Leave the first view out of the ferry garage open to the bridge.
@@ -849,7 +870,7 @@ void brokenLamp(Geo g,const Breakage& hit,int detail) {
     Frame pole=pose(pivot,yaw,-angle).compose(pose({},twist));
     pole.origin-=pole.z*cut;
     Geo mast=site.local(pole);
-    lampPost(mast,zoneAt(hit.source.base.xy()),detail ? 1 : 0,cut);
+    lampPost(mast,zoneAt(hit.source.base.xy()),detail ? 1 : 0,cut,elapsed<0 ? glass(0x53616a) : signalBlack);
     if (detail) return;
 
     Rng rng{mixBits(unsigned(std::lround(hit.source.base.x*31+hit.source.base.y*17+250000)))};
@@ -863,7 +884,7 @@ void brokenLamp(Geo g,const Breakage& hit,int detail) {
                       lit(i%3 ? 0xffac47 : 0xfff4bd,12*(1-hit.age/life)));
         }
     }
-    if (elapsed<0) return lampDiffuser(mast,unlitLens);
+    if (elapsed<0) return;
     // Keep the fragments at first contact while the empty housing rebounds.
     for (int i=0;i<14;++i) {
         const float speed=rng.range(.6f,2.3f);

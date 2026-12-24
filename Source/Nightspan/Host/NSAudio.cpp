@@ -203,13 +203,18 @@ float waterfront(V2 position) {
 class DriveAudio final : public Audio {
     FAudioDeviceHandle device;
     TStrongObjectPtr<UReverbEffect> tunnel;
-    Track engine, idle, v12, moto, electric, reduction, belt, regeneration, shift;
-    Track tires, skid, harbor, rain, impact, wind, suspension;
+    Track idle, rumble, intake, eight, boost, flatSix, lug, v12, moto, race;
+    Track pulse, flux, reduction, belt, regeneration, shift, blip, overrun, bypass;
+    Track tap, chassis, crunch, wreck, glassBreak, post, jet, fire, scrape, flat, blowout;
+    Track tires, skid, harbor, rain, wind, suspension;
+    double lastBreak=-1;
+    int lastFlatCount=0;
+    float lastCrashAge=1.f, lastPulse=0.f;
     std::array<float,4> previousTravel{};
     float interior = 0.f, suspensionDelay = 0.f;
     bool moving = false;
     bool shifting = false;
-    float master = 0.f, cabin = 0.f, shore = 0.f, lastImpact = 0.f, hitDelay = 0.f;
+    float master = 0.f, cabin = 0.f, shore = 0.f;
     bool enabled = false, paused = false;
     Model model = Model::Kestrel;
 
@@ -227,11 +232,121 @@ class DriveAudio final : public Audio {
                 device->ActivateReverbEffect(tunnel.Get(),tunnel->GetFName(),1.f,1.f,.02f);
             if (amount == 0.f)
                 device->DeactivateReverbEffect(tunnel->GetFName());
-            for (Track* track : {&engine,&idle,&v12,&moto,&electric,&reduction,&belt,&regeneration,
-                                 &shift,&tires,&skid,&impact,&suspension})
+            for (Track* track : {&idle,&rumble,&intake,&eight,&boost,&flatSix,&lug,&v12,&moto,&race,
+                                 &pulse,&flux,&reduction,&belt,&regeneration,&shift,&blip,&overrun,&bypass,
+                                 &tap,&chassis,&crunch,&wreck,&glassBreak,&post,&jet,&fire,&scrape,&flat,
+                                 &blowout,&tires,&skid,&suspension})
                 track->send(.35f * amount);
             interior = amount;
         }
+    }
+
+    void impacts(const Game& game, float dt, float speed, float cutoff, bool changed) {
+        const Vehicle& v=game.player;
+        const float level=master*(1.f-.24f*cabin);
+        const bool live=!paused && !changed;
+        const bool strike=v.crashAge < lastCrashAge && v.crashAge < .15f;
+        lastCrashAge=v.crashAge;
+        if (live && strike) {
+            // Delta-v is the speed actually lost along the normal. Sliding
+            // along a wall at speed produces a grind, not a frontal wreck.
+            const float dv=v.crashSpeed;
+            const float energy=smooth(.45f,11.f,dv);
+            const float severe=smooth(7.f,19.f,dv);
+            if (dv<4.f) tap.hit(smooth(.35f,3.f,dv),.46f*level);
+            if (dv>1.f) chassis.hit(smooth(.7f,9.f,dv),.47f*level);
+            if (dv>2.1f) crunch.hit(energy,(.57f-.35f*severe)*level);
+            if (dv>7.f) wreck.hit(severe,.79f*level);
+            if (dv>9.f && v.damage.revision && !spec(v.model).bike)
+                glassBreak.hit(smooth(9.f,23.f,dv),.33f*level);
+        }
+        int flatCount=0;
+        for (int i=0;i<4;++i) if (v.damage.failed(i)) ++flatCount;
+        if (live && flatCount>lastFlatCount) blowout.hit(1.f,.44f*level);
+        lastFlatCount=flatCount;
+        flat.loop(flatCount ? .31f*smooth(.5f,6.f,speed) : 0.f,
+                  clamp(speed/12.5f,.51f,1.92f),level,dt,cutoff);
+        const float rub=v.scrapeSpeed;
+        scrape.loop(.41f*smooth(1.f,19.f,rub),.65f+.63f*sat(rub/35.f),level,dt,cutoff);
+        fire.loop(.52f*smooth(.68f,1.f,v.damage.heat),1.f,level,dt,cutoff);
+
+        float spray=0;
+        for (const Breakage& prop:game.traffic.broken) {
+            const float distance=len(prop.source.base-v.p);
+            if (distance>35.f) continue;
+            const float near=1.f-smooth(4.f,35.f,distance);
+            const double brokenAt=game.seconds-prop.age;
+            if (live && prop.age<.12f && brokenAt>lastBreak+.035) {
+                post.hit(smooth(1.f,20.f,prop.speed),.52f*near*level);
+                lastBreak=brokenAt;
+            }
+            if (prop.source.fixture==Fixture::Hydrant)
+                spray=std::max(spray,near*(1.f-smooth(11.f,15.f,prop.age)));
+        }
+        jet.loop(.29f*spray,1.f,level,dt,cutoff);
+    }
+
+    void drivetrain(const Vehicle& v, const Spec& s, float dt, bool changed) {
+        const float rpm=sat((v.rpm-s.idle)/(s.redline-s.idle));
+        const float load=v.shifting() || v.rpm>=s.redline ? 0.f : sat(v.accelDemand);
+        const float motor=master*(1.f-.14f*cabin);
+        const float muffler=lerp(18000.f,3600.f,cabin);
+        const bool twelve=v.model==Model::Vesper || v.model==Model::SVJ;
+        const bool p1=v.model==Model::P1;
+        const bool boxer=v.model==Model::MissionS;
+        const bool v8=p1 || v.model==Model::Kestrel;
+        const bool bike=v.model==Model::Kite;
+        const bool combustion=!s.electric && v.rpm>0.f;
+        const float running=combustion ? 1.f : 0.f;
+        const float rise=smooth(.015f,.26f,rpm+.092f*load);
+        const float full=smooth(.31f,.71f,rpm);
+        const float demand=running*(.19f+.105f*rpm+.255f*load);
+        const float voice=demand*std::sqrt(rise);
+        const auto ratio=[&](float anchor) {return clamp(v.rpm/anchor,.52f,1.94f);};
+        // Use separate low orders and intake pulses under the exhaust note.
+        // Keep the low layer audible across a gear change and on overrun.
+        const float pitch=bike ? 1.19f : twelve ? 1.04f : boxer ? .87f : p1 ? .97f : .92f;
+        idle.loop(running*.265f*std::sqrt(1.f-rise),pitch*(.91f+.32f*rise),motor,dt,muffler);
+        rumble.loop(running*(.165f+.18f*load+.037f*full)*(bike ? .68f : 1.f),
+                    pitch*(.75f+.96f*rpm),motor,dt,1650.f);
+        intake.loop(running*(bike ? .7f : 1.f)*(.05f+.23f*load+.066f*rise),
+                    pitch*(.62f+1.13f*rpm),motor,dt,muffler);
+        eight.loop(v8 ? voice*(p1 ? 1.f-.7f*full : .91f) : 0.f,
+                   ratio(p1 ? 3930.f : 4150.f),motor,dt,muffler);
+        boost.loop(p1 ? voice*.84f*std::sqrt(full) : 0.f,ratio(5990),motor,dt,muffler);
+        flatSix.loop(boxer ? voice*.94f : 0.f,ratio(4390),motor,dt,muffler);
+        const bool svj=v.model==Model::SVJ;
+        lug.loop(twelve ? voice*(.73f-.53f*full) : 0.f,ratio(svj ? 3540 : 3840),motor,dt,muffler);
+        v12.loop(twelve ? voice*(.47f+.4f*full) : 0.f,ratio(svj ? 4170 : 4750),motor,dt,muffler);
+        moto.loop(bike ? voice*(.8f-.51f*full) : 0.f,ratio(8100),motor,dt,muffler);
+        race.loop(bike ? voice*.93f*std::sqrt(full) : 0.f,ratio(11850),motor,dt,muffler);
+
+        const float turning=smooth(0.f,.066f,rpm);
+        const float traction=s.electric ? turning*(1.f-.74f*v.regeneration) :
+                             (p1 || v.model==Model::Vesper) ? .13f*load : 0.f;
+        const bool wraith=v.model==Model::Wraith;
+        const bool alba=v.model==Model::Alba;
+        const float tone=wraith ? 1.18f : alba ? .82f : 1.f;
+        const float torque=traction*(.44f+.56f*load);
+        pulse.loop((wraith ? .36f : alba ? .41f : .48f)*torque,
+                   tone*(.7f+.95f*rpm),motor,dt,3100.f);
+        reduction.loop((wraith ? .23f : alba ? .41f : .34f)*torque,
+                       tone*(.63f+1.02f*rpm),motor,dt,muffler);
+        flux.loop((wraith ? .125f : .065f)*torque,tone*(.56f+.95f*rpm),motor,dt,muffler);
+        belt.loop(wraith ? turning*(.07f+.09f*load) : 0.f,.56f+.88f*rpm,motor,dt,muffler);
+        regeneration.loop(v.regeneration*turning*(s.electric ? .16f : .06f),
+                          tone*(.57f+.97f*rpm),motor,dt,muffler);
+        if (!paused && !changed) {
+            if (shifting && !v.shifting() && v.shiftTime>0)
+                shift.hit(s.bike ? .23f : .8f,(.17f+.14f*load)*motor);
+            if (v.exhaustPulse > lastPulse+.13f) {
+                if (load<.33f && !v.shifting()) overrun.hit(v.exhaustPulse,.31f*motor);
+                else blip.hit(v.exhaustPulse,.26f*motor);
+                if (p1 || v.model==Model::Kestrel) bypass.hit(v.exhaustPulse,(p1 ? .23f : .11f)*motor);
+            }
+        }
+        lastPulse=v.exhaustPulse;
+        shifting=!paused && v.shifting();
     }
 
     void updateTraffic(const Game& game, float dt, float outside, float cutoff, bool changed) {
@@ -304,17 +419,36 @@ public:
         if (!device.IsValid()) return;
         tunnel.Reset(NewObject<UReverbEffect>());
         tunnel->DecayTime = 1.2f;
-        engine.load(owner, TEXT("Engine.wav"));
-        idle.load(owner, TEXT("Idle.wav"));
-        v12.load(owner, TEXT("V12.wav"));
+        idle.load(owner, TEXT("EightIdle.wav"));
+        rumble.load(owner, TEXT("Rumble.wav"));
+        intake.load(owner, TEXT("Intake.wav"));
+        eight.load(owner, TEXT("Eight.wav"));
+        boost.load(owner, TEXT("Turbo.wav"));
+        flatSix.load(owner, TEXT("Boxer.wav"));
+        lug.load(owner, TEXT("Lug.wav"));
+        v12.load(owner, TEXT("Twelve.wav"));
         moto.load(owner, TEXT("Moto.wav"));
-        electric.load(owner, TEXT("Electric.wav"));
+        race.load(owner, TEXT("RaceBike.wav"));
+        pulse.load(owner, TEXT("Pulse.wav"));
+        flux.load(owner, TEXT("Flux.wav"));
         reduction.load(owner, TEXT("Reduction.wav"));
         belt.load(owner, TEXT("Belt.wav"));
         regeneration.load(owner, TEXT("Regeneration.wav"));
-        // Cue both hits near zero just before the main attack (48 kHz mono samples).
+        blip.load(owner, TEXT("Blip.wav"));
+        overrun.load(owner, TEXT("Overrun.wav"));
+        bypass.load(owner, TEXT("Bypass.wav"));
+        tap.load(owner, TEXT("Tap.wav"));
+        chassis.load(owner, TEXT("Chassis.wav"));
+        crunch.load(owner, TEXT("Crunch.wav"));
+        wreck.load(owner, TEXT("Wreck.wav"));
+        glassBreak.load(owner, TEXT("Glass.wav"));
+        post.load(owner, TEXT("Break.wav"));
+        jet.load(owner, TEXT("Jet.wav"));
+        fire.load(owner, TEXT("Fire.wav"));
+        scrape.load(owner, TEXT("Scrape.wav"));
+        blowout.load(owner, TEXT("Blowout.wav"));
+        flat.load(owner, TEXT("Flat.wav"));
         shift.load(owner, TEXT("Gearshift.wav"), true, 3743);
-        impact.load(owner, TEXT("Impact.wav"), true, 4393);
         tires.load(owner, TEXT("Tires.wav"));
         skid.load(owner, TEXT("Skid.wav"));
         harbor.load(owner, TEXT("Harbor.wav"), false);
@@ -342,62 +476,24 @@ public:
         const float depth = city.tunnelDepth(v.p, v.road);
         acoustics(depth);
         if (changed || (!paused && game.paused())) {
-            impact.silenceHit();
-            suspension.silenceHit();
-            shift.silenceHit();
+            for (Track* track : {&tap,&chassis,&crunch,&wreck,&post,&glassBreak,&blowout,
+                                 &suspension,&shift,&blip,&overrun,&bypass})
+                track->silenceHit();
             shifting = false;
             moving = false;
             suspensionDelay = 0.f;
-            hitDelay = 0.f;
         }
         model = v.model;
         paused = game.paused();
         master = approach(master, paused ? 0.f : 1.f, dt / (paused ? .08f : .15f));
-        hitDelay = std::max(0.f, hitDelay - dt);
-        if (!paused && !changed && hitDelay == 0.f && v.impact > lastImpact + .025f) {
-            impact.hit(sat(v.impact), .58f * master * (1.f - .2f * cabin));
-            hitDelay = .1f;
-        }
-        lastImpact = v.impact;
-
         const bool enclosed = !s.bike && game.view == View::Cockpit && !game.filtered.lookBack;
         cabin = approach(cabin, enclosed ? 1.f : 0.f, dt / .18f);
         const float outside = 1.f - .5f * cabin;
         const float cutoff = lerp(18000.f, 4000.f, cabin);
         updateTraffic(game, dt, outside, cutoff, changed);
         const float speed = len(v.velocity.xy());
-        const float rpm = sat((v.rpm - s.idle) / (s.redline - s.idle));
-        const float load = v.shifting() || v.rpm >= s.redline ? 0.f : sat(v.accelDemand);
-        const float motor = master * (1.f - .24f * cabin);
-        if (shifting && !v.shifting() && !paused && v.shiftTime > 0.f)
-            shift.hit(s.bike ? .23f : .8f, (.17f + .14f * load) * motor);
-        shifting = !paused && v.shifting();
-        const float blend = smooth(0.f, .22f, rpm + .095f * load);
-        const float drive = std::sqrt(blend) * (.17f + .23f * load + .07f * rpm);
-        const float rate = .62f + 1.3f * rpm;
-        const bool hybrid = v.model == Model::Vesper || v.model == Model::P1;
-        const bool twelve = v.model == Model::Vesper || v.model == Model::SVJ;
-        const float idleRate = s.bike ? 1.28f : hybrid ? 1.08f : 1.f;
-        idle.loop(!s.electric && v.rpm > 0.f ? .24f * std::sqrt(1.f - blend) : 0.f,
-                  idleRate + .22f * blend, motor, dt);
-        const float combustionPitch = v.model == Model::P1 ? 1.07f : v.model == Model::MissionS ? .91f : 1.f;
-        engine.loop(!s.bike && !s.electric && !twelve ? drive : 0.f, rate * combustionPitch, motor, dt);
-        v12.loop(twelve ? drive * .91f : 0.f, rate * (v.model == Model::SVJ ? 1.09f : 1.f), motor, dt);
-        moto.loop(v.model == Model::Kite ? drive : 0.f, rate, motor, dt);
-        const float turning = smooth(0.f, .085f, rpm);
-        const float whine = turning * (.18f + .34f * load + .06f * rpm);
-        const float tone = v.model == Model::Halcyon ? 1.06f : s.bike ? .89f : 1.f;
-        const float traction = s.electric ? 1.f - .85f * v.regeneration : hybrid ? .25f * load : 0.f;
-        electric.loop(whine * traction * (v.model == Model::Alba ? .48f : 1.f),
-                      tone * (.55f + 1.31f * rpm), motor, dt);
-        const float mesh = v.model == Model::Alba ? .45f : s.bike ? .21f : .14f;
-        reduction.loop(s.electric ? mesh * turning * (.46f + .54f * load) : 0.f,
-                       tone * (.63f + 1.05f * rpm), motor, dt);
-        belt.loop(v.model == Model::Wraith ? turning * (.04f + .07f * load) : 0.f,
-                  .56f + .88f * rpm, motor, dt);
-        // The tire model excludes friction brakes, handbrake lock and unladen wheels.
-        regeneration.loop(v.regeneration * turning * (hybrid ? .1f : .22f),
-                          tone * (.57f + .97f * rpm), motor, dt);
+        impacts(game, dt, speed, cutoff, changed);
+        drivetrain(v, s, dt, changed);
 
         float weight = 0.f, scrub = 0.f, compression = 0.f;
         for (std::size_t i = 0; i < v.wheels.size(); ++i) {

@@ -58,12 +58,12 @@ static bool recordDent(Damage& damage, const Damage::Dent& hit) {
 void Vehicle::strike(V2 arm, V2 inward, float closing, float deltaV, float slide, float span) {
     // Closing speed times normal impulse per mass measures work per mass.
     // A spinning corner can close fast while transferring very little load.
-    if (closing < .35f || deltaV < .15f) return;
+    if (crashScale <= 0.f || closing < .35f || deltaV < .15f) return;
     const float load = std::min(closing, deltaV);
-    const float severity = std::sqrt(closing * load);
-    const float crush = smooth(1.6f, 18.f, severity);
+    const float severity = std::sqrt(closing * load * crashScale);
+    const float crush = smooth(1.f, 16.f, severity);
     // A light brush can strip paint at speed, even below the crush threshold.
-    const float rub = smooth(.5f, 22.f, std::abs(slide) * std::min(load, 2.f));
+    const float rub = smooth(.5f, 22.f, std::abs(slide) * std::min(load, 2.f) * std::sqrt(crashScale));
     const float scrape = std::max(rub, .85f * smooth(1.4f, 10.f, severity));
     if (crush < .01f && scrape < .06f) return;
 
@@ -72,7 +72,7 @@ void Vehicle::strike(V2 arm, V2 inward, float closing, float deltaV, float slide
     const V2 center{clamp(dot(forward, arm), -.5f * s.length, .5f * s.length),
                     clamp(cross(forward, arm), -.5f * s.width, .5f * s.width)};
     const V2 normal{dot(forward, inward), cross(forward, inward)};
-    const float travel = s.bike ? .10f : lerp(.20f, .41f, normal.x * normal.x);
+    const float travel = s.bike ? .11f : lerp(.235f, .48f, normal.x * normal.x);
     const float depth = std::max(.003f, travel * crush);
     const float radius = std::min(s.bike ? .65f : 1.55f,
         (s.bike ? .25f : .40f) + .45f * span + .50f * crush + .16f * rub);
@@ -80,7 +80,7 @@ void Vehicle::strike(V2 arm, V2 inward, float closing, float deltaV, float slide
 
     // Use peak loads, never the number of solver iterations spent pressed
     // against the obstacle. Measure each hub from the actual contact segment.
-    const float shock = smooth(5.f, 19.f, severity);
+    const float shock = smooth(3.8f, 17.f, severity);
     if (shock > 0.f) {
         const V2 tangent = right(normal);
         for (int i = 0; i < 4; i += s.bike ? 2 : 1) {
@@ -88,16 +88,40 @@ void Vehicle::strike(V2 arm, V2 inward, float closing, float deltaV, float slide
             const V2 offset = hub - center;
             const V2 gap = offset - tangent * clamp(dot(offset, tangent), -.5f * span, .5f * span);
             const float reach = s.bike ? .85f : 1.55f;
-            const float impairment = shock * smooth(reach, .25f, len(gap));
+            // A pinched sidewall at the struck corner can fail outright.
+            // The entire axle loads up in a square, full-width frontal hit.
+            const float clearance = len(gap);
+            const float sidewall = smooth(reach, s.bike ? .25f : .64f, clearance);
+            const float impairment = sat(shock * sidewall * (1.f+.4f*smooth(14.f,25.f,severity)));
             if (impairment > damage.wheel[i] + .01f) {
                 damage.wheel[i] = impairment;
                 changed = true;
             }
         }
         const float end = smooth(.18f, .47f, std::abs(center.x) / s.length);
-        const float loss = smooth(8.f, 24.f, severity) * lerp(.22f, 1.f, end);
+        const float loss = .9f * smooth(4.5f, 25.f, severity) * lerp(.28f, 1.f, end);
+        if (!s.bike && !damage.detached() && normal.x<-.46f &&
+            center.x>.32f*s.length && severity>lerp(18.f,13.f,std::abs(center.y)/s.width)) {
+            // The latch lets go and the panel inherits some of the car's
+            // momentum. Redirect the launch away from the contact plane.
+            damage.hoodAge = 0;
+            damage.hoodCenter = body().point(Damage::hoodPivot(s));
+            damage.hoodYaw = yaw;
+            damage.hoodPitch = pitch;
+            damage.hoodRoll = roll;
+            damage.hoodSpin = clamp(-center.y*3.f-slide*.08f,-4.5f,4.5f);
+            const V2 across = right(inward);
+            const float lift = smooth(9.f,36.f,closing);
+            const float side = dot(across,velocity.xy())*.72f - center.y*2.1f;
+            damage.hoodVelocity = {across*side + inward*lerp(2.3f,5.2f,lift),lerp(4.3f,8.f,lift)};
+            changed = true;
+        }
         if (loss > damage.powerLoss + .01f) {
             damage.powerLoss = loss;
+            if (loss > .30f) {
+                damage.heatEnd = center.x >= 0 ? 1.f : -1.f;
+                damage.heat = std::max(.04f,damage.heat);
+            }
             changed = true;
         }
     }
@@ -151,9 +175,13 @@ static float axleTorque(Vehicle& v, const Spec& s, float speed, float dt) {
     const float shaft = std::max(s.idle, output * ratio);
     const bool limiter = shaft >= s.redline || (v.rpm >= s.redline && shaft > .97f * s.redline);
     v.rpm = limiter ? s.redline : shaft;
+    if (v.damage.heat>=.82f) {
+        v.rpm = 0;
+        return 0;
+    }
     if (limiter || v.shifting()) return 0.f;
     float torque = engineTorque(s, shaft) * ratio * s.finalDrive * .93f * v.accelDemand;
-    torque *= 1.f - .22f * v.damage.powerLoss;
+    torque *= (1.f - v.damage.powerLoss) * (1.f-smooth(.55f,.82f,v.damage.heat));
     if (reverse) {
         torque = -std::min(torque, s.mass * s.rearRadius * (s.bike ? 1.6f : 3.5f))
                  * sat((reverseLimit(s) - speed) / .5f);
@@ -165,7 +193,7 @@ static float axleTorque(Vehicle& v, const Spec& s, float speed, float dt) {
 // Positions and forces below use the vehicle's horizontal forward/right basis.
 struct TirePatch {
     V3 arm{}, normal{};
-    float surface = 0.f, camber = 0.f, grip = 0.f;
+    float surface = 0.f, camber = 0.f, grip = 0.f, radius = 0.f;
 };
 
 static float pavement(const City& city, const Hit& h, float& height, float wet) {
@@ -199,6 +227,8 @@ static TirePatch suspension(Vehicle& v, const Spec& s, const City& city, int i, 
     V2 slope;
     city.driveHeight(contact, h, &slope);
     TirePatch patch;
+    const float nominal = front ? s.frontRadius : s.rearRadius;
+    patch.radius = v.damage.failed(i) ? failedRadius(s,front) : nominal;
     patch.normal = unit(V3{-dot(slope, forward), -dot(slope, right(forward)), 1});
     patch.camber = v.roll - std::atan2(patch.normal.y, patch.normal.z);
     const float droop = s.bike ? .037f : .090f;
@@ -207,11 +237,11 @@ static TirePatch suspension(Vehicle& v, const Spec& s, const City& city, int i, 
     w.load = 0.f;
     w.travel = -droop;
     if (patch.normal.z < .5f) return patch;
-    float height = city.tireHeight(contact, h, front ? s.frontRadius : s.rearRadius);
+    float height = city.tireHeight(contact, h, patch.radius);
     if (std::abs(height - v.p.z) > 1.f) return patch;
     const bool pavementContact = h.valid() && std::abs(h.groundZ - v.p.z) < 1.f && h.distance <= h.halfWidth;
     patch.surface = pavementContact ? pavement(city, h, height, wet) : lerp(.82f, .68f, wet);
-    const float relative = height - v.p.z - v.heave;
+    const float relative = height - v.p.z - v.heave - (nominal-patch.radius);
     const float compression = relative - x * std::sin(v.pitch)
         + (s.bike ? section * (1.f - std::cos(patch.camber)) : y * std::sin(v.roll));
     if (compression < -droop) return patch;
@@ -280,6 +310,12 @@ static float ridingBlend(float speed) {
     return smooth(4.4f, 9.f, speed);
 }
 
+// A quick correction stays small even with an aggressive steering setting.
+// Only use the extra range after the bike is committed to a fast corner.
+static float cornerCommitment(const Vehicle& v, float speed) {
+    return smooth(9.f,18.f,speed)*smooth(radians(6.f),radians(12.f),std::abs(v.roll));
+}
+
 static float steerWheels(Vehicle& v, const Spec& s, const Controls& c, V2 velocity,
                          const std::array<TirePatch, 4>& patches, float mu, float steering, float dt) {
     const float speed = std::abs(velocity.x);
@@ -290,7 +326,9 @@ static float steerWheels(Vehicle& v, const Spec& s, const Controls& c, V2 veloci
     if (!s.bike) {
         // In reverse the steering axle trails the turn. Reserve lateral grip
         // to straighten the car as the driver unwinds, retaining full parking lock.
-        const float lock = radians(34);
+        // Extra rack travel belongs to parking and U-turns. Keep the normal
+        // ratio as speed rises so a correction on the highway stays small.
+        const float lock = radians(lerp(42.f,34.f,smooth(4.f,11.f,speed)));
         const float parking = v.gear < 0
             ? std::min(lock, std::atan(s.wheelbase * .30f * Gravity * s.mu / std::max(1.f, len2(velocity))))
             : lock;
@@ -319,7 +357,7 @@ static float steerWheels(Vehicle& v, const Spec& s, const Controls& c, V2 veloci
         // A bent front link toes out, a rear link toes in. Equal damage on
         // both sides cancels the pull. Leave the rider's balance loop alone.
         const auto& alignment = v.damage.wheel;
-        const float toe = radians(.32f) * smooth(1.f, 6.f, speed);
+        const float toe = radians(1.85f) * smooth(.5f, 4.f, speed);
         v.wheels[0].steer -= toe * alignment[0];
         v.wheels[1].steer += toe * alignment[1];
         v.wheels[2].steer = .4f * toe * alignment[2];
@@ -329,12 +367,18 @@ static float steerWheels(Vehicle& v, const Spec& s, const Controls& c, V2 veloci
 
     const float riding = ridingBlend(speed);
     const float limit = radians(s.model == Model::Kite ? 46.f : 43.f);
-    const float leanLimit = std::min(steering, 1.27f) * std::tan(limit);
-    const float lock = radians(36);
+    // Higher sensitivity increases the rider's commitment through a sweeping
+    // turn while leaving the planted-foot maneuver and tire grip independent.
+    const float leanGain = std::min(steering, 1.27f) + .15f*cornerCommitment(v,speed)*std::max(0.f,steering-1.4f);
+    const float leanLimit = leanGain * std::tan(limit);
+    const float lock = radians(lerp(41.f,36.f,smooth(3.5f,7.f,speed)));
     const float grip = std::min(.86f, mu * .78f) * Gravity;
     const float curvature = std::min(std::tan(lock) / s.wheelbase, grip / std::max(1.f,speed2));
     const float directYaw = c.steer * velocity.x * curvature;
-    const float directLean = .60f * std::atan(directYaw * velocity.x / Gravity);
+    // At a walk the rider counterbalances while the fork turns directly.
+    // Blend to lean steering only as corner speed builds.
+    const float balance = smooth(3.1f,7.5f,speed);
+    const float directLean = .62f * balance * std::atan(directYaw * velocity.x / Gravity);
     // Build steering support once the bike has tipped into the requested
     // turn. Leave the initial countersteer and small corrections alone.
     const float entry = smooth(radians(5), radians(15), c.steer * v.roll);
@@ -367,7 +411,7 @@ static V2 shear(V2 demand) {
 static V2 wheelForce(Wheel& w, const Spec& s, const TirePatch& patch, int i,
                      V2 velocity, float torque, float brake, bool rearBrake,
                      float aspect, float reserveY, float dt) {
-    const float radius = i < 2 ? s.frontRadius : s.rearRadius;
+    const float radius = patch.radius;
     // A stiffer rear axle develops cornering force before the tail swings out.
     const float peak = i < 2 ? s.frontSlip : s.rearSlip * (s.bike ? 1.f : .62f);
     const float gripX = patch.grip * aspect;
@@ -565,10 +609,57 @@ static void advanceBody(Vehicle& v, const Spec& s, const City& city, V2 forward,
     v.heave += vertical * dt + (oldZ - v.p.z) + offset * (std::sin(oldPitch) - std::sin(v.pitch));
 }
 
+// A hot but serviceable powertrain vents. A ruptured one progresses to
+// sustained fire. This runs on the same clock as wheel contact and traffic.
+static void advanceDamage(Vehicle& v, const Spec& s, const City& city, float dt) {
+    Damage& damage = v.damage;
+    if (damage.heat>0) {
+        const float severity = smooth(.30f,.90f,damage.powerLoss);
+        const float limit = damage.powerLoss>.70f ? 1.f : lerp(.12f,.53f,severity);
+        damage.heat = approach(damage.heat,limit,dt*lerp(.045f,.145f,severity));
+    }
+    if (!damage.detached() || damage.hoodAge>=Damage::panelLife) return;
+
+    damage.hoodAge += dt;
+    V3& center = damage.hoodCenter;
+    V3& velocity = damage.hoodVelocity;
+    velocity.z -= Gravity*dt;
+    velocity *= std::max(0.f,1.f-dt*(.24f+.044f*len(velocity)));
+    center += velocity*dt;
+    damage.hoodPitch = wrapAngle(damage.hoodPitch + dt*(4.8f+std::abs(damage.hoodSpin)*.3f));
+    damage.hoodRoll = wrapAngle(damage.hoodRoll + dt*damage.hoodSpin);
+    damage.hoodYaw = wrapAngle(damage.hoodYaw + dt*damage.hoodSpin*.34f);
+    // Select the closest deck below the falling panel, including tunnel
+    // floors. A piece thrown off the quay may disappear into the bay.
+    const Hit h = city.sample(center, v.road);
+    const float ground = h.valid() && h.distance<=h.halfWidth && h.groundZ<center.z+1.f ?
+        h.groundZ : city.landHeight(center.xy());
+    if (center.z < -1.f && ground < -5.f && waterAt(center.xy())) {
+        damage.hoodAge=Damage::panelLife;
+        return;
+    }
+    const float rest = ground + .14f*s.height;
+    if (center.z>rest || velocity.z>0) return;
+    center.z = rest;
+    if (velocity.z < -2.f) {
+        velocity.z *= -.24f;
+        velocity.x *= .61f;
+        velocity.y *= .61f;
+        damage.hoodSpin *= .46f;
+        return;
+    }
+    velocity = {unit(velocity.xy())*std::max(0.f, len(velocity.xy())-5.8f*dt),0};
+    damage.hoodSpin = 0;
+    damage.hoodPitch = approach(damage.hoodPitch,0.f,11.f*dt);
+    damage.hoodRoll = approach(damage.hoodRoll,0.f,11.f*dt);
+}
+
 void integrateVehicle(Vehicle& v, const Controls& input, const City& city, float dt,
                       float wet, const Handling& handling) {
     if (dt <= 0.f) return;
     const Spec& s = spec(v.model);
+    v.crashScale = handling.crash * .01f;
+    if (v.damage.revision) advanceDamage(v, s, city, dt);
     const V2 forward = dir(v.yaw);
     const V2 velocity{dot(forward, v.velocity.xy()), cross(forward, v.velocity.xy())};
     const float speed = std::abs(velocity.x);
@@ -601,11 +692,16 @@ void integrateVehicle(Vehicle& v, const Controls& input, const City& city, float
     const float pedal = .01f * handling.braking;
     const float assist = std::max(0.f, pedal - 1.f) * smooth(1.f, 12.f, speed);
     const float braking = pedal + assist * (.62f + .92f * smooth(18.f, 62.f, speed)) * (s.bike ? .42f : 1.f);
-    const float steering = .01f * handling.steering;
+    const float rackGain = .01f * handling.steering;
+    // Limit the grip assist. A faster rack should not double tire friction
+    // again above 200 percent, or take away basic grip at the lowest setting.
+    const float steering = clamp(rackGain,.65f,2.f);
     // Unwind residual torque over the first 5% of brake travel, keeping
     // the requested throttle and its rise time when both pedals are held.
     const float step = dt * acceleration / rise[model];
     const float release = lerp(step, 1.f, smooth(0.f, .05f, controls.brake));
+    const float priorLoad = v.accelDemand;
+    const int priorGear = v.gear;
     v.accelDemand += clamp(controls.throttle - v.accelDemand, -release, step);
     // Count sideways travel in both stages of reverse speed control.
     const float driveSpeed = v.gear < 0 ? (velocity.x < 0.f ? len(velocity) : 0.f) : speed;
@@ -646,13 +742,24 @@ void integrateVehicle(Vehicle& v, const Controls& input, const City& city, float
         if (load <= 0.f) continue;
         const float sensitivity = clamp(std::pow(load / (cornerMass(s, i) * Gravity), -.1f), .8f, 1.2f);
         patches[i].grip = s.mu * patches[i].surface * sensitivity * load;
-        patches[i].grip *= 1.f - (s.bike ? .06f : .12f) * v.damage.wheel[i];
+        patches[i].grip *= v.damage.failed(i) ? (s.bike ? .61f : .36f) :
+                            1.f - (s.bike ? .12f : .31f) * v.damage.wheel[i];
         mu = std::min(mu, patches[i].grip / load);
         patches[i].grip *= steering;
         totalLoad += load;
     }
-    const float lean = steerWheels(v, s, controls, velocity, patches, mu * steering, steering, dt);
-    const float torque = acceleration * axleTorque(v, s, driveSpeed, dt);
+    const float lean = steerWheels(v, s, controls, velocity, patches, mu * steering, rackGain, dt);
+    const float unload = smooth(4.f, 10.f, v.crashSpeed) * (1.f-smooth(.17f,.47f,v.crashAge));
+    const float torque = (1.f-unload) * acceleration * axleTorque(v, s, driveSpeed, dt);
+    v.exhaustPulse = approach(v.exhaustPulse,0.f,dt/.148f);
+    if (!s.electric && v.gear>0 && v.damage.heat<.5f && v.crashAge>.4f) {
+        const float rev = v.rpm/s.redline;
+        const bool punch = priorLoad<.78f && v.accelDemand>=.78f && controls.throttle>.86f;
+        const bool liftOff = priorLoad>.5f && v.accelDemand<=.5f && controls.throttle<.32f;
+        if (v.gear>priorGear && v.accelDemand>.65f) v.exhaustPulse = 1;
+        else if (punch && rev>.23f) v.exhaustPulse = .65f+.29f*rev;
+        else if (liftOff && rev>.48f) v.exhaustPulse = .46f+.35f*rev;
+    }
     // Reserve enough hydraulic force to use the available tire load at speed.
     const float pressure = v.parking ? 1.f : std::max(v.brakeDemand * braking, governor);
     const float service = (s.bike ? 1.23f : 1.47f) * s.mass * Gravity * pressure;
@@ -676,6 +783,7 @@ void integrateVehicle(Vehicle& v, const Controls& input, const City& city, float
             (s.bike ? 1.f : .5f + (front ? 0.f : (i == 2 ? vectoring : -vectoring)));
         float drive = rearBrake ? 0.f : torque * share;
         float brake = service * w.load / std::max(1.f, totalLoad) + extra * share;
+        if (v.damage.failed(i)) brake += w.load * (s.bike ? .07f : .16f);
         if (rearBrake) brake = std::max(brake, 1.4f * cornerMass(s, i) * Gravity);
         if (s.bike && velocity.x > 0.f && w.load > 0.f) {
             const float gain = liftControl(v, s, patch, front);
@@ -715,7 +823,8 @@ void integrateVehicle(Vehicle& v, const Controls& input, const City& city, float
     const float staticBrake = controls.handbrake ? (1.f - s.frontWeight) * s.mass * Gravity : service;
     const bool hold = len2(velocity) < .01f && controls.throttle == 0.f &&
         std::min(staticBrake, mu * totalLoad) > len(force.xy());
-    advanceBody(v, s, city, forward, velocity, force, moment, lean, hold, controls.handbrake, steering, dt);
+    const float rider = s.bike ? steering+cornerCommitment(v,speed)*std::max(0.f,rackGain-steering) : steering;
+    advanceBody(v, s, city, forward, velocity, force, moment, lean, hold, controls.handbrake, rider, dt);
 }
 
 } // namespace night

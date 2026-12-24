@@ -336,6 +336,13 @@ static float landing(const City& city,V3 center,V2 axis,Zone zone,bool rack) {
     return supported ? nearest : 0;
 }
 
+void reserveCrossings(const City& city,std::vector<Footprint>& out) {
+    for (const auto& crossing : Crossings) {
+        const Hit road = city.sample({crossing.first,6});
+        if (road.valid()) out.push_back({road.p,{90,10},heading(right(road.tangent.xy()))});
+    }
+}
+
 void elevatedTransit(Tile& out,const City& city,const Cell& cell,int detail) {
     for (const auto& [site,name] : Crossings) {
         if (cellCoord(site.x)!=cell.x || cellCoord(site.y)!=cell.y) continue;

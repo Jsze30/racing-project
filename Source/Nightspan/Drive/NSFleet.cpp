@@ -178,11 +178,20 @@ void playerLights(std::vector<Lamp>& lamps, const Vehicle& v, const Frame& body)
     static_assert(std::size(heads) == ModelCount && std::size(stops) == ModelCount);
     const Spec& s = spec(v.model);
     const auto index = static_cast<std::size_t>(s.model);
+    const auto transmission = [&](V2 lens) {
+        float crush=0;
+        for (const auto& dent : v.damage.dents) {
+            if (dent.radius<=0) continue;
+            const float weight=sat(1.f-len2(lens-dent.center)/(dent.radius*dent.radius));
+            crush=std::max(crush,dent.depth*weight*weight);
+        }
+        return 1.f-smooth(.025f,.062f,crush);
+    };
     for (float side : {-1.f,1.f}) {
         const V3 head = heads[index];
         // Each 12 degree cone covers 0.137 sr, about 12,000 cd per lamp.
         const V3 aim = unit(body.vector({1,.016f*side,-.029f}));
-        lamps.push_back({body.point({head.x,side*head.y,head.z}),0xfff2de,90,1650,aim,12});
+        lamps.push_back({body.point({head.x,side*head.y,head.z}),0xfff2de,90,1650*transmission({head.x,side*head.y}),aim,12});
     }
     const V3 stop = stops[index];
     if (v.gear > 0 || v.braking) {
@@ -192,12 +201,12 @@ void playerLights(std::vector<Lamp>& lamps, const Vehicle& v, const Frame& body)
         const float x = stop.x - (s.model == Model::Halcyon ? .07f : s.model == Model::Wraith ? .055f : 0.f);
         const float power = (s.bike ? 82.f : 135.f) * (v.braking ? 1.f : .21f);
         for (float side : {-1.f,1.f}) {
-            lamps.push_back({body.point({x,side*stop.y,stop.z}),0xff1a0c,5,power,rearward,58,0,.018f});
+            lamps.push_back({body.point({x,side*stop.y,stop.z}),0xff1a0c,5,power*transmission({x,side*stop.y}),rearward,58,0,.018f});
             if (stop.y == 0) break;
         }
     }
     if (v.gear < 0 && !s.bike)
-        lamps.push_back({body.point({stop.x,0,stop.z}),0xfff6e8,9,285,unit(-body.x-.46f*body.z),49});
+        lamps.push_back({body.point({stop.x,0,stop.z}),0xfff6e8,9,285*transmission({stop.x,0}),unit(-body.x-.46f*body.z),49});
 }
 
 // Fit the player shadow to the road at each axle. A single tangent
@@ -364,21 +373,21 @@ RGB paintColor(Model model, int finish) {
     return colors[finish >= 0 && finish < FinishCount ? finish : 0];
 }
 
-FleetMesh vehicleMesh(Model model, int finish) {
+FleetMesh vehicleMesh(Model model, int finish, Mesh* hood) {
     FleetMesh result;
     Spec s = spec(model);
     s.color = paintColor(model,finish);
     Geo body{result.body};
     switch (s.model) {
-    case Model::Kestrel: kestrel(body,s); break;
-    case Model::Alba: alba(body,s); break;
-    case Model::Vesper: vesper(body,s); break;
-    case Model::Halcyon: halcyon(body,s); break;
+    case Model::Kestrel: kestrel(body,s,hood); break;
+    case Model::Alba: alba(body,s,hood); break;
+    case Model::Vesper: vesper(body,s,hood); break;
+    case Model::Halcyon: halcyon(body,s,hood); break;
     case Model::Kite: kite(body,s); break;
     case Model::Wraith: wraith(body,s); break;
-    case Model::P1: p1(body,s); break;
-    case Model::MissionS: missionS(body,s); break;
-    case Model::SVJ: svj(body,s); break;
+    case Model::P1: p1(body,s,hood); break;
+    case Model::MissionS: missionS(body,s,hood); break;
+    case Model::SVJ: svj(body,s,hood); break;
     }
     fixedTrim(body,model);
     if (s.bike) rider(body,s);
@@ -414,6 +423,17 @@ std::size_t movingScene(Tile& out, Mesh& hardware, const City& city, const Vehic
             if (vertex.mat.color == s.color) vertex.mat.color = color;
     }
     playerLights(out.lights,player,body.frame);
+    if (player.exhaustPulse>0 && !s.electric) {
+        exhaust(body,player,time);
+        const V3 tail=body.frame.point(s.bike ? V3{-.89f,.24f,.49f} : V3{-s.length*.5f-.27f,0,.31f});
+        out.lights.push_back({tail,0xff7228,2.6f,464*player.exhaustPulse});
+    }
+    const float fire = smooth(.7f,.95f,player.damage.heat);
+    if (fire>0) {
+        const V3 flame=body.frame.point({.32f*s.length*player.damage.heatEnd,0,.95f*s.height});
+        const float power = 2100 + 290*std::sin(float(time*23)) + 160*std::sin(float(time*37));
+        out.lights.push_back({flame,0xff812d,6.8f,power*fire});
+    }
     signalGeometry(out.mesh,city,player.p,time);
     cityMotion(out.mesh,city,player.p,time,detail);
     streetLife(out.mesh,city,player.p,time,detail);
@@ -424,7 +444,7 @@ std::size_t movingScene(Tile& out, Mesh& hardware, const City& city, const Vehic
         if (hit.source.fixture == Fixture::Streetlamp) brokenLamp({out.mesh}, hit, lod);
         if (hit.source.fixture == Fixture::Hydrant) brokenHydrant({out.mesh}, hit, lod);
     }
-    roadMist(out.mesh,city,player,time,detail,wet);
+    roadMist(out.mesh,city,player,time,detail,wet,cockpit ? nullptr : &eye);
     return streetTraffic(out,city,traffic,player.p,time,detail,eye,horizontalFov,nearCars,wet);
 }
 

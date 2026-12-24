@@ -83,6 +83,35 @@ void projection(Geo wall,float y,float width,float depth,float low,float high,Ma
     wall.quad({0,b,low},{depth,b,low},{depth,a,low},{0,a,low},finish,cap);
 }
 
+// Fold the jambs, sill and shaded head out from the glazing. The opening
+// splays slightly toward the street so its edges also read when seen head on.
+void reveal(Geo glassPlane,float y,float width,float sill,float head,float depth,Mat finish) {
+    float a=y-width*.5f,b=y+width*.5f;
+    float lip=std::min(.095f,depth*.34f);
+    V3 l{0,a,sill},r{0,b,sill},left{depth,a-lip,sill-lip},right{depth,b+lip,sill-lip};
+    V3 rise=Up*(head-sill),outer=rise+Up*(2*lip);
+    float span=len(V2{depth,lip})/sheetSize(finish);
+    V2 side{span,-rise.z/sheetSize(finish)};
+    glassPlane.quad(left,l,l+rise,left+outer,finish,side);
+    glassPlane.quad(r,right,right+outer,r+rise,finish,side);
+    glassPlane.quad(l,left,right,r,finish,{span,width/sheetSize(finish)});
+    glassPlane.quad(l+rise,r+rise,right+outer,left+outer,Seal);
+    // Close the outside of the fold against the wall behind the pane.
+    // Otherwise the back faces disappear when driving past at a low angle.
+    V3 back{-.1f-depth,0,0};
+    V2 flank{-back.x,-outer.z},cap{-back.x,width+2*lip};
+    glassPlane.quad(left+back,left,left+outer,left+outer+back,finish,flank/sheetSize(finish));
+    glassPlane.quad(right,right+back,right+outer+back,right+outer,finish,flank/sheetSize(finish));
+    glassPlane.quad(left,left+back,right+back,right,Seal);
+    glassPlane.quad(left+outer+back,left+outer,right+outer,right+outer+back,finish,cap/sheetSize(finish));
+}
+
+void rollerShade(Geo wall,float y,float width,float head,float drop,Mat fabric) {
+    float z=head-drop;
+    cladding(wall,.058f,y,width,z,head,fabric);
+    cladding(wall,.077f,y,width,z-.054f,z,Seal);
+}
+
 void glazedWall(Geo wall,float width,float low,float high,int floors,Mat finish,
                 std::uint32_t seed,bool mergeBase) {
     // Extend the tile below the sill at distance without sliding the upper windows.
@@ -125,17 +154,23 @@ void serviceDoor(Geo wall,float y,float width,float height,Mat finish) {
     float half=width*.5f;
     finish.surface=Surface::Metal;
     cladding(wall,.035f,y,width,.16f,height,finish);
-    cladding(wall,.035f,y,width,-.18f,.16f,rubber());
-    cladding(wall,.058f,y,width-.2f,.16f,.23f,Zinc);
+    float edge=half-.11f;
+    wall.quad({.035f,y-edge,.16f},{.24f,y-edge,.015f},{.24f,y+edge,.015f},
+              {.035f,y+edge,.16f},Zinc,V2{.25f,edge*2}/sheetSize(Zinc));
+    cladding(wall,.24f,y,edge*2,Footing,.015f,Zinc);
     for (float side : {-1.f,1.f}) {
-        projection(wall,y+side*half,.22f,.24f,-.2f,height,Seal);
-        projection(wall,y+side*(half+.36f),.32f,.28f,.22f,.95f,rubber());
+        projection(wall,y+side*half,.22f,.24f,Footing,height,Seal,false);
+        float pad=y+side*(half+.36f);
+        projection(wall,pad,.32f,.28f,.22f,.95f,rubber());
+        cladding(wall,.29f,pad,.27f,.77f,.89f,0xe2a43e);
     }
     projection(wall,y,width+.3f,.43f,height,height+.23f,Flashing);
     cladding(wall,.45f,y,width*.36f,height+.07f,height+.16f,lit(0xffdbab,3));
-    for (int slat=1;slat*.36f+.035f<height;++slat) {
-        float z=slat*.36f;
-        if (width>3 && slat==5) {
+    int vision=height>=4.f ? 3 : 5;
+    float slatHeight=1.8f/vision;
+    for (int slat=1;slat*slatHeight+.035f<height;++slat) {
+        float z=slat*slatHeight;
+        if (width>3 && slat==vision) {
             // The vision slat sits inside the guides, clear of the dock bumpers.
             cladding(wall,.058f,y,width-.6f,z,z+.28f,Seal);
             int panes=int(width/.95f);
@@ -193,6 +228,31 @@ void podiumWall(Geo wall,float width,Mat finish,std::uint32_t seed,int detail) {
     }
 }
 
+// The double leaves sit behind the stone sill line. Two short treads,
+// the reader and pull handles all fit within the half metre side setback.
+void lobbyEntry(Geo wall,float y,RGB accent,Mat stone,int detail) {
+    cladding(wall,.048f,y,2.72f,Footing,3.56f,Seal);
+    cladding(wall,.062f,y,2.46f,.08f,2.87f,glass(0x344b59));
+    cladding(wall,.08f,y,1.82f,3.13f,3.24f,lit(accent,2.4f));
+    if (detail) return;
+    Geo door=wall.local({.062f,y,0});
+    reveal(door,0,2.46f,.08f,2.87f,.33f,Zinc);
+    projection(door,0,.083f,.067f,.08f,2.87f,Seal,false);
+    for (float sign : {-1.f,1.f})
+        projection(door,sign*.16f,.045f,.103f,.86f,1.64f,Flashing);
+    cladding(door,.018f,0,2.46f,.21f,.38f,Zinc);
+    cladding(door,.018f,0,2.46f,1.37f,1.43f,stone);
+    auto step=[&](float x,float end,float low,float high) {
+        projection(wall,y,2.68f,end,low,high,stone,false);
+        wall.quad({x,y-1.34f,high},{end,y-1.34f,high},{end,y+1.34f,high},{x,y+1.34f,high},
+                  stone,V2{end-x,2.68f}/sheetSize(stone));
+    };
+    step(.245f,.48f,Footing,-.102f);
+    step(0,.245f,-.102f,.042f);
+    cladding(wall,.082f,y+1.51f,.24f,1.06f,1.47f,Seal);
+    cladding(wall,.096f,y+1.51f,.14f,1.29f,1.4f,lit(accent,1.7f));
+}
+
 // Keep the shop mounting plane at the lot line. The other walls are recessed
 // for the returns, stone reveals, lights and rain screens.
 void lobby(Geo g,V2 size,Mat stone,RGB accent,const Lot& lot,int detail,
@@ -210,6 +270,9 @@ void lobby(Geo g,V2 size,Mat stone,RGB accent,const Lot& lot,int detail,
         Rng bays{mixBits(lot.seed+side)};
         int count=int(std::round(width/3));
         float pitch=width/count;
+        // Keep the first and last groups free for corner piers and posters.
+        int entry=count>=7 && (lot.streetSides[side==1] || side==1+2*int(lot.seed&1))
+                  ? 3*(count/6) : -1;
         if (!detail && lot.streetSides[side==1]) {
             Mat toe=stone;
             toe.color=tint(toe.color,.67f);
@@ -225,7 +288,7 @@ void lobby(Geo g,V2 size,Mat stone,RGB accent,const Lot& lot,int detail,
             float bayWidth=span*pitch;
             float center=(i*pitch-width*.5f)+bayWidth*.5f;
             // The center pressure plate hides the seam between suites.
-            if (detail==0 && span>1) {
+            if (detail==0 && span>1 && i!=entry) {
                 projection(wall,center,.14f,.19f,.66f,4.28f,Flashing,false);
                 if (span==3)
                     for (float hand : {-1.f,1.f})
@@ -245,18 +308,35 @@ void lobby(Geo g,V2 size,Mat stone,RGB accent,const Lot& lot,int detail,
                 float y=center+(j+.5f-suites*.5f)*pane;
                 wall.interior({0,y,2.185f},RoomRead,uses[previous],pane,3.15f,
                               j==0 ? 3.25f : 2.24f,lot.streetSides[side==1]);
+                unsigned draw=mixBits(lot.seed+side+31*i+j*13);
+                if (!detail && i!=entry && draw%3==0)
+                    rollerShade(wall,y,pane-.34f,3.56f,.34f+.19f*((draw>>4)%6),
+                                Mat{draw&8 ? 0x847866u : 0x556570u,.86f});
             }
             if (detail>0) continue;
             cladding(wall,.06f,center,bayWidth-.34f,3.6f,3.69f,lit(lamp,2.9f));
-            if (!desk && i>0 && i+span<count) {
+            if (!desk && i!=entry && i>0 && i+span<count) {
                 windowDesk(wall,center+pane*.24f,pane*.35f,lamp);
                 desk=true;
             }
         }
+        if (entry>=0) {
+            float center=(entry+1.5f)*pitch-width*.5f;
+            lobbyEntry(wall,center,accent,stone,detail);
+            if (!detail) {
+                for (float sign : {-1.f,1.f}) {
+                    float run=width*.5f-sign*center-1.34f;
+                    float y=center+sign*(1.34f+run*.5f);
+                    projection(wall,y,run,.32f,.48f,.66f,Zinc);
+                    cladding(wall,.095f,y,run,2.92f,3.03f,Seal);
+                }
+            }
+        } else if (!detail) {
+            projection(wall,0,width,.32f,.48f,.66f,Zinc);
+            cladding(wall,.095f,0,width,2.92f,3.03f,Seal);
+        }
         if (detail>0) return;
-        projection(wall,0,width,.32f,.48f,.66f,Zinc);
         projection(wall,0,width,.38f,4.28f,4.54f,stone);
-        cladding(wall,.095f,0,width,2.92f,3.03f,Seal);
         auto pier=[&](float y) {
             projection(wall,y,.34f,.3f,.66f,4.28f,stone,false);
             if (lot.streetSides[side==1]) {
@@ -293,15 +373,20 @@ void rainHood(Geo wall,float y,float width,float z,float depth,Mat trim) {
 void sash(Geo wall,float y,float width,float sill,float head,Mat trim,unsigned pattern) {
     float hand=pattern&1 ? 1.f : -1.f;
     float stile=y+width*hand*.19f;
+    if (sill<ShopTop+2.f) {
+        reveal(wall.local({.032f,0,0}),y,width,sill,head,.19f,Flashing);
+        cladding(wall,.222f,y,width+.13f,head+.064f,head+.13f,trim);
+    } else {
+        rainHood(wall,y,width+.14f,head,.36f+.035f*((pattern>>2)%4),trim);
+    }
     projection(wall,stile,.078f,.167f,sill,head,trim,false);
     float transom=lerp(sill,head,.77f);
     cladding(wall,.143f,y,width,transom-.035f,transom+.035f,Seal);
     // Partially lowered blinds in the narrow pane, behind the sash.
-    for (int i=0;i<2+int((pattern>>1)&1);++i) {
-        float z=transom-.13f-i*.123f;
-        cladding(wall,.058f,y+hand*width*.345f,width*.31f,z,z+.072f,trim);
-    }
-    rainHood(wall,y,width+.14f,head,.36f+.035f*((pattern>>2)%4),trim);
+    float blind=y+hand*width*.345f;
+    float drop=(transom-sill)*(.24f+.13f*((pattern>>5)%5));
+    rollerShade(wall,blind,width*.31f,transom,drop,Mat{pattern&2 ? 0xaa9778u : 0x677781u,.82f});
+    cladding(wall,.073f,blind,width*.31f,transom-drop*.5f,transom-drop*.5f+.041f,trim);
 }
 
 // Tapered pressure caps catch the light on alternate returns. Offset the
@@ -750,7 +835,7 @@ void occupiedRooms(Geo g,V2 size,float low,float pitch,int floors,std::uint32_t 
             float sill=z+.17f*pitch,head=z+rng.range(.56f,.87f)*pitch;
             int room=4+rng.index(4);
             float pane=clamp(1.54f,.74f*(head-sill),1.82f*(head-sill));
-            wall.interior({.03f,y,(sill+head)*.5f},RoomRead,room,pane,head-sill,
+            wall.interior({.032f,y,(sill+head)*.5f},RoomRead,room,pane,head-sill,
                           rng.range(1.65f,3.1f));
             if (detail>0) continue;
             if (side%2==0 && i<3 && std::abs(y)<width*.5f-2.8f) {
@@ -777,8 +862,8 @@ void shopBase(Geo g,V2 size,float recess,Mat finish,const Lot& lot,int detail) {
 }
 
 void marketEntry(Geo wall,float door,float hand,Mat paint,RGB light,int detail) {
-    cladding(wall,.034f,door,1.32f,-.24f,2.48f,Seal);
-    cladding(wall,.047f,door,1.1f,-.2f,2.33f,paint);
+    cladding(wall,.034f,door,1.32f,Footing,2.48f,Seal);
+    cladding(wall,.047f,door,1.1f,Footing,2.33f,paint);
     cladding(wall,.073f,door,.76f,1.54f,2.12f,lit(light,.79f));
     cladding(wall,.068f,door,.83f,2.37f,2.46f,lit(light,4.5f));
     if (detail) return;
@@ -857,6 +942,7 @@ void marketSide(Geo wall,float width,float side,float h,Mat masonry,std::uint32_
     wall.interior({.041f,window,(2.08f+head)*.5f},RoomRead,room,pane,
                   head-2.08f,rng.range(1.72f,2.64f));
     if (detail) return;
+    reveal(wall.local({.041f,0,0}),window,pane,2.08f,head,.18f,Zinc);
     cladding(wall,.057f,window+pane*rng.range(-.2f,.2f),.095f,2.08f,head,Seal);
     cladding(wall,.06f,window,pane,head-.4f,head-.32f,Seal);
 }
@@ -984,6 +1070,23 @@ void housing(Geo g,const Lot& lot,int detail) {
         Geo party=g.local({0,side*size.y*.5f,0},side*Pi*.5f);
         bool corner=lot.streetSides[side>0];
         if (market) marketSide(party,size.x,side,h,masonry,lot.seed,detail,corner);
+        else if (!corner) {
+            // A tradesman's entrance on one return and a lower flat on the other.
+            float bay=-side*size.x*.2f;
+            if (side==hand) {
+                if (!detail) marketEntry(party,bay,hand,ridge ? steel(0x445469) : trim,0xffdcad,ridge ? 1 : 0);
+                else if (!ridge) cladding(party,.06f,bay,1.32f,Footing,2.48f,Seal);
+            } else {
+                float pane=std::min(size.x*.32f,3.8f);
+                party.interior({.036f,bay,2.18f},RoomRead,4+lot.seed%4,pane,2.12f,1.95f);
+                if (!detail) {
+                    reveal(party.local({.036f,0,0}),bay,pane,1.12f,3.24f,.18f,Zinc);
+                    projection(party,bay,.082f,.15f,1.12f,3.24f,trim,false);
+                    rollerShade(party,bay+hand*pane*.25f,pane*.5f,3.24f,.39f+.14f*(lot.seed%6),
+                                Mat{0xab9981,.86f});
+                }
+            }
+        }
         if (detail) continue;
         for (float end : {-1.f,1.f}) {
             float y=end*(size.x*.5f-.63f);
@@ -1279,6 +1382,71 @@ void waterfront(Geo g,const Lot& lot,int detail) {
     }
 }
 
+// A run of factory windows between the steel uprights. Vary the height of
+// the inspection floor and the mix of wired glass, lit panes and intakes.
+void worksGallery(Geo wall,float width,float rail,float eaves,Mat trim,bool cold,
+                  std::uint32_t seed,int detail) {
+    Rng rng{mixBits(seed^0x89af23u)};
+    float clear=eaves-rail;
+    if (clear<1.65f) return;
+    int bays=std::max(2,int(std::round(width/rng.range(5.6f,8.4f))));
+    float pitch=width/bays;
+    float height=std::min(clear-.85f,rng.range(1.62f,2.58f));
+    float sill=rail+.42f+(clear-height-.85f)*rng.range(.02f,.48f);
+    float head=sill+height;
+    Mat steelwork{cold ? 0x43566bu : 0x4f3631u,.46f,.61f,0,Surface::Metal};
+    cladding(wall,.022f,0,width-.22f,sill-.16f,head+.16f,detail ? glass(0x354657) : steelwork);
+    if (!detail) {
+        projection(wall,0,width-.22f,.42f,sill-.16f,sill,trim);
+        rainHood(wall,0,width-.22f,head+.19f,.48f,steelwork);
+    }
+    for (int i=0;i<bays;++i) {
+        float y=(i+.5f)*pitch-width*.5f;
+        float pane=pitch-.68f;
+        int use=rng.index(6);
+        if (detail && (use==0 || use>2)) continue;
+        Mat window=use==0 ? Seal : use<3 ? lit(cold ? 0xbadbe6 : 0xffcd92,1.38f)
+                                         : glass(cold ? 0x38536a : 0x485056);
+        cladding(wall,.045f,y,pane,sill,head,window);
+        if (detail) continue;
+        if (use==0) {
+            for (int j=1;j<=4;++j) {
+                float z=sill+height*j*.2f;
+                V3 root{.045f,y-pane*.5f,z},lip=root+V3{.31f,0,-.12f},run{0,pane,0};
+                wall.quad(root,lip,lip+run,root+run,Zinc,{len(lip-root)/sheetSize(Zinc),pane/sheetSize(Zinc)});
+            }
+        } else {
+            cladding(wall,.21f,y,pane,head-height*.33f,head-height*.33f+.087f,Seal);
+            for (float sign : {-1.f,1.f})
+                cladding(wall,.23f,y+sign*pane/6,.105f,sill,head,trim);
+            if (use==1 || use==4)
+                rollerShade(wall,y+pane/3,pane/3,head,height*.53f,Zinc);
+        }
+    }
+    if (detail) return;
+    for (int i=0;i<=bays;++i) {
+        float y=(width-.46f)*(float(i)/bays-.5f);
+        projection(wall,y,.22f,.35f,rail,eaves-.27f,steelwork,false);
+    }
+}
+
+// The side door and workbench share the existing six metre structural grid.
+// Recess the light and the partially drawn screen behind the sash.
+void worksWindow(Geo wall,float y,float head,bool cold,unsigned seed,int detail) {
+    constexpr float sill=1.28f;
+    float width=seed&1 ? 3.68f : 4.42f;
+    wall.interior({.08f,y,(sill+head)*.5f},RoomRead,cold ? 12 : 14,width,head-sill,1.64f);
+    if (detail) return;
+    cladding(wall,.061f,y,width+.22f,sill-.13f,head+.12f,Seal);
+    Geo frame=wall.local({.08f,0,0});
+    reveal(frame,y,width,sill,head,.32f,Zinc);
+    cladding(frame,.28f,y,.104f,sill,head,Flashing);
+    float hand=seed&2 ? .25f : -.25f;
+    rollerShade(frame,y+hand*width,width*.5f,head,(head-sill)*(.24f+.13f*((seed>>2)%4)),Zinc);
+    cladding(frame,.22f,y,width,head-.44f,head-.37f,Seal);
+    rainHood(wall,y,width+.24f,head+.19f,.54f,Flashing);
+}
+
 void workshops(Geo g,const Lot& lot,int detail) {
     bool cold=lot.zone==Zone::Kiln;
     Rng rng{mixBits(lot.seed^0x6732a9u)};
@@ -1289,7 +1457,9 @@ void workshops(Geo g,const Lot& lot,int detail) {
     float rise=cold ? rng.range(1.2f,2.6f) : std::min(h-ShopTop-.55f,rng.range(1.35f,2.36f));
     float eaves=h-rise;
     float pitch=cold ? rng.range(.47f,.76f) : rng.range(.34f,.66f);
-    Mat panel{tint(cold ? 0xd9ddda : 0x884d3a,rng.range(.72f,1.05f)),.53f,.38f,0,Surface::Metal};
+    constexpr RGB insulation[]={0xd9ddda,0x96a6b2,0xbec9c3,0x8798aa,0xd2c8ae};
+    RGB paint=cold ? insulation[(lot.seed>>6)%std::size(insulation)] : 0x884d3a;
+    Mat panel{tint(paint,rng.range(.72f,1.05f)),.53f,.38f,0,Surface::Metal};
     Mat trim=steel(cold ? 0x596776 : 0x553837);
     Mat roof{cold ? 0x8798a5u : 0x4f575eu,.51f,.77f,0,Surface::Metal};
     shopBase(g,size,.92f,panel,lot,detail);
@@ -1315,10 +1485,12 @@ void workshops(Geo g,const Lot& lot,int detail) {
         g.quad({-half,ridge,h},{half,ridge,h},{half,b,eaves},{-half,b,eaves},roof,
                V2{size.x,len(V2{b-ridge,rise})}/sheetSize(roof));
         float bottom=eaves+.05f,head=eaves+rise*.72f;
-        if (detail<2) cladding(street,.06f,ridge,width*.24f,bottom,head,Seal);
+        // Centre the opening under the two slopes on asymmetric roofs.
+        float center=lerp((a+b)*.5f,ridge,.72f);
+        if (!detail) cladding(street,.06f,center,width*.24f,bottom,head,Seal);
         Rng lamps{mixBits(lot.seed+std::uint32_t(i))};
         Mat clerestory=lamps.index(3) ? lit(cold ? 0xcce8ef : 0xffcc89,3.9f) : glass();
-        cladding(street,.085f,ridge,width*.22f,bottom+.07f,head-.04f,clerestory);
+        cladding(street,.085f,center,width*.22f,bottom+.07f,head-.04f,clerestory);
         if (detail>0) continue;
         for (float end : {a,b}) {
             street.beam({.1f,end,eaves},{.1f,ridge,h},.25f,.22f,trim);
@@ -1328,8 +1500,10 @@ void workshops(Geo g,const Lot& lot,int detail) {
                 g.quad({x,y0,z0},{x+.13f,y0,z0},{x+.13f,y1,z1},{x,y1,z1},Flashing);
             }
         }
+        if (rise>1.f)
+            reveal(street.local({.085f,0,0}),center,width*.22f,bottom+.07f,head-.04f,.23f,Zinc);
         for (int j=-2;j<=2;++j)
-            cladding(street,.11f,ridge+j*width*.04f,.09f,bottom,head,trim);
+            cladding(street,.15f,center+j*width*.04f,.09f,bottom,head,trim);
         g.box({0,ridge,h+.045f},{size.x,.45f,.16f},Flashing);
     }
     for (float sign : {-1.f,1.f}) {
@@ -1339,8 +1513,13 @@ void workshops(Geo g,const Lot& lot,int detail) {
     if (detail==2) return;
     ledge(g,size,.12f,eaves-.27f,eaves,trim,Flashing,detail);
     float rail=std::min(5.4f,eaves-.38f);
-    projection(street,0,size.y,.48f,rail-.17f,rail,steel(cold ? 0xd5a133 : 0x643428));
-    int docks=std::min(4,int(size.y/9));
+    Mat lintel=steel(cold ? 0xd5a133 : 0x643428);
+    if (detail) cladding(street,.08f,0,size.y,rail-.17f,rail,lintel);
+    else projection(street,0,size.y,.48f,rail-.17f,rail,lintel);
+    worksGallery(street,size.y,rail,eaves,trim,cold,lot.seed,detail);
+    // Cold stores split deliveries between the rear apron and both flanks.
+    bool sideLoading=cold && size.x>=18;
+    int docks=std::min(sideLoading ? 2 : 4,int(size.y/9));
     for (int i=0;i<docks;++i) {
         float y=(i+.5f-docks*.5f)*7.2f;
         if (detail==0) serviceDoor(rear,y,4.3f,4.1f,trim);
@@ -1356,10 +1535,15 @@ void workshops(Geo g,const Lot& lot,int detail) {
                 cladding(side,.085f,y,3.12f,sill+.12f,sill+.96f,lit(0xffe2bf,2.75f));
             if (detail==0) projection(side,y-2.8f,.18f,.21f,.05f,eaves,Flashing,false);
         }
-        if (lot.streetSides[sign>0]) {
+        bool corner=lot.streetSides[sign>0];
+        unsigned flank=mixBits(lot.seed+(sign>0 ? 5 : 9));
+        if (corner || sideLoading) {
             // A shutter every third span below the clerestory. Leave the
             // first span for the drain and skip the short end span.
-            const float first=size.x>=18 && ((lot.seed>>(sign>0 ? 5 : 9))&1) ? 15.f : 9.f;
+            float start=9.f;
+            if (!corner && sign<0 && size.x>=24)
+                start=6.f*std::floor((size.x-5.8f)/6.f)-3.f;
+            const float first=start+(size.x>=18 && (flank&1) ? 6.f : 0.f);
             const float head=std::min(sill-.37f,cold ? 4.2f : 3.5f);
             for (float y=first-half;y+2.8f<half;y+=18) {
                 if (detail==0) serviceDoor(side.local({.05f,0,0}),y,4.1f,head,trim);
@@ -1367,22 +1551,26 @@ void workshops(Geo g,const Lot& lot,int detail) {
                     cladding(side,.09f,y,4.36f,-.18f,head,trim);
                     cladding(side,.12f,y,1.48f,head+.07f,head+.16f,lit(0xffdbab,3));
                 }
+                if (!corner) break;
             }
+            float window=first==start ? start+6.f : start;
+            if (window+2.8f<size.x)
+                worksWindow(side,window-half,std::min(sill-.34f,3.68f),cold,flank,detail);
+        } else if (size.x>11.8f) {
+            worksWindow(side,9.f-half,std::min(sill-.34f,3.68f),cold,flank,detail);
         }
         if (detail>0) continue;
-        side.tube({.48f,1-half,.15f},{.48f,1-half,eaves},.12f,Flashing,7);
+        side.tube({.43f,1-half,Footing},{.43f,1-half,eaves-.2f},.12f,Flashing,6,false);
         projection(side,1-half,.68f,.56f,eaves-.4f,eaves,trim);
     }
     if (detail>0) return;
-    for (float y=3-size.y*.5f;y<size.y*.5f;y+=3)
-        cladding(street,.04f,y,.065f,ShopTop,eaves-.27f,trim);
     for (float y=4-size.y*.5f;y<size.y*.5f;y+=9) {
-        projection(street,y,.34f,.57f,rail-.17f,rail+.23f,Seal);
-        cladding(street,.6f,y,.28f,rail-.11f,rail+.04f,lit(0xffdfa7,5.7f));
+        cladding(street,.501f,y,.46f,rail-.17f,rail,Seal);
+        cladding(street,.518f,y,.31f,rail-.13f,rail-.04f,lit(0xffdfa7,5.7f));
     }
     if (cold) {
         for (float z : {5.1f,5.58f})
-            rear.tube({.6f,-size.y*.46f,z},{.6f,size.y*.46f,z},.18f,Flashing,8);
+            rear.tube({.6f,-size.y*.46f,z},{.6f,size.y*.46f,z},.18f,Flashing,6);
         for (float y=2-size.y*.5f;y<size.y*.5f;y+=9)
             projection(rear,y,.16f,.88f,4.83f,5.85f,trim);
     }
@@ -1391,7 +1579,7 @@ void workshops(Geo g,const Lot& lot,int detail) {
 } // namespace
 
 void buildingGeometry(Tile& out,const Lot& lot,int detail) {
-    if (lot.landmark!=Landmark::None) return;
+    if (out.mesh.layout || lot.landmark!=Landmark::None) return;
     Geo g{out.mesh,pose(lot.base,lot.yaw)};
     switch (lot.zone) {
     case Zone::Crown: offices(g,lot,detail); break;

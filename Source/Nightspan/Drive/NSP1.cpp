@@ -262,6 +262,46 @@ void frontLid(Geo g,Mat paint) {
     }
 }
 
+void openBonnet(Geo g,Geo lid) {
+    auto top = [](float u,float v) {return bonnet(lerp(cowl,hood,u),v);};
+    auto backing = [&](float u,float v) {
+        // Mold the inner skin around the radiator returns, with a rib on each side.
+        float pocket = smooth(.43f,.52f,u)*smooth(.74f,.65f,u)
+                     * smooth(.1f,.2f,v)*smooth(.83f,.75f,v);
+        float rib = smooth(.06f,0,std::min(std::abs(v-.083f),std::abs(v-.875f)));
+        return top(u,v)-Up*(.016f+.034f*pocket+.014f*rib*smooth(0,.1f,u)*smooth(1,.9f,u));
+    };
+    auto floor = [](float u,float v) {
+        return V3{lerp(1.32f,2.055f,u),lerp(.335f,.229f,u)*v,.366f};
+    };
+    skin(lid,carbon,34,24,backing,true);
+    skin(g,black,1,1,floor);
+    auto rim = [&](V2 a,V2 b,int n) {
+        skin(lid,seal,n,1,[&](float u,float t) {
+            V2 p = lerp(a,b,u);
+            return lerp(top(p.x,p.y),backing(p.x,p.y),t);
+        });
+        skin(g,carbon,n,1,[&](float u,float t) {
+            V2 p = lerp(a,b,u);
+            return lerp(top(p.x,p.y),floor(p.x,p.y),t);
+        },true);
+    };
+    rim({0,0},{0,1},24);
+    rim({0,1},{1,1},25);
+    rim({1,1},{1,0},15);
+
+    // Twin cooler cores and a triangulated brace between the suspension mounts.
+    g.box({1.751f,.144f,.395f},{.398f,.234f,.09f},carbon);
+    g.box({1.751f,.144f,.44f},{.367f,.205f,.008f},black);
+    for (int i=0;i<12;++i)
+        g.box({1.586f+.03f*i,.144f,.448f},{.01f,.197f,.012f},graphite);
+    V3 mount{1.397f,.298f,.559f};
+    g.cone(mount-Up*.2f,mount,.069f,.048f,carbon,16);
+    g.tube(mount,mount+Up*.012f,.043f,graphite,16);
+    g.tube(mount+Up*.012f,mount+Up*.022f,.016f,alloy,6);
+    g.beam(mount-Up*.023f,{1.535f,0,.49f},.032f,.024f,graphite);
+}
+
 float hem(float x) {
     return .167f+.023f*smooth(-1.814f,tail,x)-.014f*smooth(1.76f,hood,x);
 }
@@ -885,14 +925,19 @@ void chin(Geo g) {
 
 } // namespace
 
-void p1(Geo g,const Spec& s) {
+void p1(Geo g,const Spec& s,Mesh* looseHood) {
     Mesh right;
     Geo half{right};
     const Mat paint = lacquer(s.color);
     canopy(half,paint);
     snorkel(half);
     upperShell(half,paint);
-    frontLid(half,paint);
+    if (looseHood) {
+        Mesh lid;
+        frontLid({lid},paint);
+        openBonnet(half,{lid});
+        mirrorBody({*looseHood},lid);
+    } else frontLid(half,paint);
     sides(half,paint,s);
     mirrors(half,paint);
     sill(half);

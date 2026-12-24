@@ -5,6 +5,7 @@ namespace {
 
 constexpr float probeRadius = .15f;
 constexpr float contactGap = .03f;
+constexpr float shopDepth = 1.65f; // Windows and canvas awnings project past the lot line.
 
 // Exact critically damped step for a constant target, including the incoming velocity.
 void spring(float& value, float& rate, float target, float omega, float dt) {
@@ -21,13 +22,13 @@ bool slender(const Footprint& object) {
 
 // Tall, broad fixtures include shed walls. Sweep their actual slabs instead
 // of sidestepping a circle the size of the whole facade.
-bool wall(const Footprint& object) {
-    return object.height > 3.f && !slender(object);
+bool wall(const Footprint& object, bool chase = false) {
+    return object.height > (chase ? 1.5f : 3.f) && !slender(object);
 }
 
-void sweep(const Footprint& object, V3 start, V3 ray, float& reach, bool lensOnly) {
+void sweep(const Footprint& object, V3 start, V3 ray, float& reach, bool lensOnly, float front = 0) {
     const V3 delta = start - object.base;
-    const float range = reach + probeRadius + .5f * (object.size.x + object.size.y);
+    const float range = reach + probeRadius + front + .5f * (object.size.x + object.size.y);
     if (len2(delta.xy()) > range * range) return;
 
     float enter = 0, exit = reach;
@@ -42,7 +43,7 @@ void sweep(const Footprint& object, V3 start, V3 ray, float& reach, bool lensOnl
     };
     const V2 axis = dir(object.yaw);
     if (!slab(delta.z - .5f * object.height, ray.z, .5f * object.height)
-        || !slab(dot(delta.xy(), axis), dot(ray.xy(), axis), .5f * object.size.x)
+        || !slab(dot(delta.xy(), axis) - .5f * front, dot(ray.xy(), axis), .5f * (object.size.x + front))
         || !slab(cross(axis, delta.xy()), cross(axis, ray.xy()), .5f * object.size.y)) return;
     if (!lensOnly || exit >= reach) reach = std::max(0.f, enter - contactGap);
 }
@@ -137,9 +138,14 @@ float clearLength(const City& city, V3 start, V3 ray, float distance, float base
                   bool chase, float* railGap = nullptr, bool bumper = false) {
     float end = distance;
     nearbyCells(city, start, [&](const Cell& cell) {
-        for (int id : cell.lots) sweep(city.lots[id], start, ray, end, false);
+        for (int id : cell.lots) {
+            const Lot& lot = city.lots[id];
+            // Landmark grounds are driveable. Their solid walls are indexed as fixtures.
+            if (chase && lot.landmark != Landmark::None) continue;
+            sweep(lot, start, ray, end, false, chase ? shopDepth : 0.f);
+        }
         for (const auto& f : cell.fixtures)
-            if (bumper || wall(f)) sweep(f, start, ray, end, slender(f));
+            if (bumper || wall(f, chase)) sweep(f, start, ray, end, slender(f));
     });
     auto contact = [&](float at) {
         float gap = probeRadius;
@@ -279,16 +285,38 @@ void clearFixtures(Rig& rig, const City& city, const Vehicle& v, V3 pivot, bool 
 
 void placeBoom(Rig& rig, const Vehicle& v, const City& city, V3 pivot, V3 desired, float dt, bool chase = false) {
     V3 arm = desired - pivot;
+    const float run = len(arm.xy());
+    // The seat can lie under an awning. Start the sweep on the street side
+    // and allow room to turn past the facade without snapping straight up.
+    if (chase) nearbyCells(city, pivot, [&](const Cell& cell) {
+        for (int id : cell.lots) {
+            const Lot& lot = city.lots[id];
+            const V3 d = pivot - lot.base;
+            if (lot.landmark != Landmark::None || d.z < -1 || d.z > lot.height) continue;
+            const float range = run + .5f * (lot.size.x + lot.size.y);
+            if (len2(d.xy()) > range * range) continue;
+            const V2 front = dir(lot.yaw);
+            const float gap = dot(d.xy(), front) - .5f * lot.size.x;
+            if (gap < 0 || gap > shopDepth + .5f * run) continue;
+            const float edge = std::abs(cross(front, d.xy())) - .5f * lot.size.y;
+            const float inward = -dot(front, arm.xy());
+            const float setback = shopDepth + std::max(probeRadius + contactGap,
+                                                       .85f + .75f * inward * (1 - inward / run));
+            const float push = std::max(0.f, setback - gap) * smooth(shopDepth, probeRadius, edge);
+            pivot += V3{front * push, 0};
+        }
+    });
     const float reach = len(arm);
     float railGap = probeRadius;
     float limit = clearLength(city, pivot, unit(arm), reach, v.p.z, chase, chase ? &railGap : nullptr);
-    if (chase && (railGap < probeRadius || rig.lag.x > 0)) {
-        // Rotate about the seat, keeping both subject distance and framing.
-        // Lift at the near face scales with its fraction of the boom length.
-        const float run = len(arm.xy());
+    if (chase && (limit < reach || rig.lag.x > 0)) {
+        // Clear low rails by their height. For a wall, trade lost horizontal
+        // reach for elevation, easing toward a top-down view at full contact.
         const float angle = std::atan2(arm.z, run);
         const float rise = std::max(0.f, contactGap - railGap) * reach / (limit + contactGap);
-        const float required = std::atan2(arm.z + rise, run) - angle;
+        const float remaining = limit / reach;
+        const float required = railGap < probeRadius ? std::atan2(arm.z + rise, run) - angle
+            : (Pi * .5f - angle) * (1 - remaining) * (1 + .25f * remaining);
         float& elevation = rig.lag.x;
         elevation = std::max(required, damp(elevation, 0, 12, dt));
         if (elevation < .0001f) elevation = 0;
@@ -305,6 +333,14 @@ void placeBoom(Rig& rig, const Vehicle& v, const City& city, V3 pivot, V3 desire
     rig.camLength = std::min(release, reach > 0 ? limit / reach : 1.f);
     rig.lens.p = pivot + arm * rig.camLength;
     clearFixtures(rig, city, v, pivot, chase, dt);
+    const V2 shift = pivot.xy() - v.p.xy();
+    if (chase && len2(shift) > 0) {
+        const V3 offset = rig.lens.p - pivot;
+        const float distance = len(offset.xy());
+        const float along = distance - dot(shift, dir(rig.lens.yaw));
+        rig.lens.pitch += std::atan2(offset.z, distance) - std::atan2(offset.z, along);
+    }
+    if (chase) rig.lens.pitch = std::max(rig.lens.pitch, -radians(88));
 
     const Spec& s = spec(v.model);
     const Frame body = v.body();

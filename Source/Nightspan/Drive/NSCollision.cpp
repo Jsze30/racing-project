@@ -280,7 +280,7 @@ static void resolveImpact(SweepBody& a, SweepBody& b, Contact hit, Vehicle* play
     // Two deformable bodies return less speed than a rigid barrier.
     const float restitution = b.invMass > 0 ? .17f : hit.rail ? .21f : .24f;
     const float rebound = restitution * closing * smooth(.6f, 4.f, closing) / (1.f + closing / 18.f);
-    const float friction = hit.rail ? .11f : b.invMass > 0 ? .32f : .24f;
+    const float friction = hit.rail ? .14f : b.invMass > 0 ? .32f : .40f;
     const float normalMass = 1 / (inverseAt(a, ra, n) + inverseAt(b, rb, n));
     const float tangentMass = 1 / (inverseAt(a, ra, t) + inverseAt(b, rb, t));
     const float spinLimit = 3.3f + 1.5f * smooth(12.f, 38.f, closing);
@@ -318,6 +318,18 @@ static void resolveImpact(SweepBody& a, SweepBody& b, Contact hit, Vehicle* play
             const float pressure = smooth(.05f, .65f, delta / (Gravity * dt));
             player->scrapeSpeed = std::max(player->scrapeSpeed, std::min(42.f, std::abs(slide)) * pressure);
         }
+        // Keep the largest hit long enough to animate its debris. Sliding
+        // refreshes the local contact without restarting the burst each tick.
+        const bool impact = delta > .45f && (player->crashAge > .60f || delta > player->crashSpeed);
+        if (impact || (!hit.prop && std::abs(slide)>2.f && delta>.015f)) {
+            player->contactPoint = {dot(a.first,hit.arm),cross(a.first,hit.arm)};
+            player->contactNormal = {dot(a.first,n),cross(a.first,n)};
+        }
+        if (impact) {
+            player->crashAge = 0;
+            player->crashSpeed = delta;
+            player->crashSlide = slide;
+        }
         const auto revision = player->damage.revision;
         player->strike(hit.arm, n, closing, delta, slide, hit.span);
         if (player->damage.revision != revision) {
@@ -346,9 +358,10 @@ static void releaseLane(TrafficCar& car, const SweepBody& body, const City& city
     followRoad(car.p, car.road, city);
     car.yaw = heading(body.last);
     car.yawRate = body.spin;
+    const float hitSpeed = len(body.velocity-car.velocity.xy());
     car.velocity = {body.velocity, (car.p.z - previousZ) / dt};
     car.speed = len(body.velocity);
-    car.hold = -1;
+    car.hold = std::min(car.hold,-lerp(1.f,6.f,smooth(2.f,12.f,hitSpeed)));
     car.braking = true;
     car.node = car.next = -1;
     car.progress = car.arcLength = car.indicator = 0;
@@ -363,6 +376,7 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
     const Spec& s = spec(v.model);
     const float integratedZ = v.p.z, pitchRate = v.pitchRate, rollRate = v.rollRate;
     v.impact = approach(v.impact, 0, 5.f * dt);
+    v.crashAge = std::min(60.f,v.crashAge+dt);
     v.crashDelta = std::max(0.f, v.crashDelta - 105.f * dt);
     v.scrapeSpeed = std::max(0.f, v.scrapeSpeed - 90.f * dt);
     const float lean = s.bike ? .5f * s.height * std::sin(v.roll) : 0.f;

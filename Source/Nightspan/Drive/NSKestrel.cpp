@@ -412,7 +412,45 @@ void brow(Geo g,Mat paint,bool front,int n,float from,float to) {
     });
 }
 
-void hoodPanel(Geo g,Mat paint,bool front) {
+template<class SurfaceFn>
+void openHood(Geo g,Geo lid,SurfaceFn top) {
+    // Press the inner skin around the two deep extractor pans.
+    auto back = [&](float u,float v) {
+        float pan=smooth(.16f,.22f,u)*smooth(.64f,.57f,u)*smooth(.25f,.33f,v)*smooth(.81f,.73f,v);
+        float rib=smooth(.065f,0,std::abs(v-lerp(.87f,.13f,smooth(.57f,.95f,u))));
+        return top(u,v)-Up*(.013f+.034f*pan+.014f*rib);
+    };
+    skin(lid,-1,Carbon,30,15,back);
+    // Keep the tub inboard of the wheel liners, with a shelf over each arch.
+    auto floor = [](float u,float v) { return V3{lerp(1.16f,1.86f,u),.352f*v,.338f}; };
+    skin(g,1,Shadow,1,1,floor);
+    for (int i=1;i<4;++i) {
+        int n=i==2 ? 30 : 15;
+        auto rim = [&](float t) { auto p=perimeter(i,t); return top(p.x,p.y); };
+        auto hem = [&](float t) { auto p=perimeter(i,t); return back(p.x,p.y); };
+        auto shelf = [&](float t) {
+            auto p=perimeter(i,t);
+            float x=lerp(1.10f,1.93f,p.x);
+            return deck(x,.438f*p.y/(width(x)-.014f))-Up*.009f;
+        };
+        auto lip = [&](float t) { return shelf(t)-Up*.042f; };
+        auto base = [&](float t) { auto p=perimeter(i,t); return floor(p.x,p.y); };
+        join(lid,-1,Gunmetal,n,rim,hem);
+        join(g,1,Seal,n,rim,shelf);
+        join(g,1,Gunmetal,n,shelf,lip);
+        join(g,1,Carbon,n,lip,base);
+    }
+    V3 mount{1.30f,.366f,.597f};
+    g.tube(mount-Up*.27f,mount,.069f,Seal,16);
+    g.tube(mount,mount+Up*.017f,.064f,Gunmetal,16);
+    g.beam(mount,{1.16f,0,.616f},.045f,.023f,Satin);
+    g.tube(mount+Up*.017f,mount+Up*.028f,.022f,Satin,6);
+    for (int j=0;j<3;++j)
+        g.box({1.54f,.056f+.112f*j,.341f},{.50f,.033f,.012f},Seal);
+}
+
+void hoodPanel(Geo g,Mat paint,bool front,Mesh* hood=nullptr) {
+    Geo lid=hood ? Geo{*hood} : g;
     float start=front ? CabinFront : CabinBack;
     float end=front ? Nose : Tail;
     float part=Waist/(width(start)-.014f);
@@ -426,44 +464,53 @@ void hoodPanel(Geo g,Mat paint,bool front) {
     auto edge = [&](float u) { return front ? .710f+.132f*u : .590f+.156f*u; };
     float a=front ? .210f : .046f, b=front ? .495f : .841f;
     float left=front ? .34f : 0.f, right=front ? .72f : 1.f;
+    constexpr float split=.895f;
     auto band = [&](float lo,float hi,int n,bool opening,bool seam) {
         // Carry each transverse strip around the rolled nose and tail with
         // the identical boundary samples. Otherwise the curved seams open up.
-        auto strip = [&](int m,Mat mat,auto span) {
-            skin(g,sign,mat,n,m,[&](float u,float v) {
+        auto strip = [&](Geo dst,int m,Mat mat,auto span) {
+            skin(dst,sign,mat,n,m,[&](float u,float v) {
                 float x=lerp(lo,hi,u);
                 return panel(x,span(x,v));
             });
             if (hi==1) brow(g,paint,front,m,part*span(1,0),part*span(1,1));
         };
         Mat finish=seam ? Seal : paint;
-        if (front) strip(5,finish,[&](float x,float v){return left*v*edge(x);});
-        if (!opening) strip(front ? 6 : 15,finish,[&](float x,float v){return lerp(left,right,v)*edge(x);});
-        if (front) strip(4,finish,[&](float x,float v){return lerp(right,1.f,v)*edge(x);});
-        strip(1,front && hi<=.899f ? Seal : paint,[&](float x,float v){return edge(x)+.005f*v;});
-        strip(6,paint,[&](float x,float v){return lerp(edge(x)+.005f,1.f,v);});
-        strip(8,paint,[&](float,float v){return lerp(1.f,1.f/part,v);});
+        Geo center=hi<=split ? lid : g;
+        if (front) strip(center,5,finish,[&](float x,float v){return left*v*edge(x);});
+        if (!opening) strip(center,front ? 6 : 15,finish,[&](float x,float v){return lerp(left,right,v)*edge(x);});
+        if (front) strip(center,4,finish,[&](float x,float v){return lerp(right,1.f,v)*edge(x);});
+        strip(g,1,front && hi<=.899f ? Seal : paint,[&](float x,float v){return edge(x)+.005f*v;});
+        strip(g,6,paint,[&](float x,float v){return lerp(edge(x)+.005f,1.f,v);});
+        strip(g,8,paint,[&](float,float v){return lerp(1.f,1.f/part,v);});
     };
     band(0,a,front ? 7 : 2,false,false);
     band(a,b,front ? 10 : 24,true,false);
     if (front) {
-        band(b,.895f,13,false,false);
-        band(.895f,.899f,1,false,true);
+        band(b,split,13,false,false);
+        band(split,.899f,1,false,true);
         band(.899f,1,4,false,false);
     } else band(b,1,6,false,false);
-    extractor(g,paint,front,[&](float u,float v) {
+    extractor(lid,paint,front,[&](float u,float v) {
         float x=lerp(a,b,front ? u : 1-u);
         return panel(x,lerp(left,right,v)*edge(x));
     });
+    if (hood) openHood(g,lid,[&](float u,float v) {
+        // Match the 7/10/13 longitudinal and 5/6/4 transverse strip samples.
+        float i=30*u, j=15*v;
+        float x=i<7 ? a*i/7 : i<17 ? lerp(a,b,(i-7)/10) : lerp(b,split,(i-17)/13);
+        float y=j<5 ? left*j/5 : j<11 ? lerp(left,right,(j-5)/6) : lerp(right,1.f,(j-11)/4);
+        return panel(x,y*edge(x));
+    });
 }
 
-void upperBody(Geo g, Mat paint) {
+void upperBody(Geo g, Mat paint,Mesh* hood) {
     skin(g,1,paint,52,9,[](float u,float v) {
         float x = lerp(CabinBack,CabinFront,u);
         return deck(x,lerp(Waist/(width(x)-.014f),1.f,v));
     });
     hoodPanel(g,paint,false);
-    hoodPanel(g,paint,true);
+    hoodPanel(g,paint,true,hood);
 }
 
 V3 roof(float u,float t) {
@@ -903,11 +950,11 @@ void brakeDuct(Geo g,Mat paint) {
     }
 }
 
-void nose(Geo g,Mat paint) {
+void nose(Geo g,Mat paint,Mesh* hood) {
     recess(g,paint,Nose,.347f,.429f,.080f,.947f,.962f);
     noseVanes(g);
     headlamp(g);
-    crest(g,true);
+    crest(hood ? Geo{*hood} : g,true);
     skin(g,1,paint,24,4,[](float u,float v) {
         auto p=fascia(Nose,u,lerp(.286f,.347f,v));
         p.x-=.009f*std::sin(Pi*v)*(1-u);
@@ -948,20 +995,8 @@ void mirror(Geo g, Mat paint) {
         g.tri(center+V3{.094f,0,0},housing(i/20.f,1),housing((i+1)/20.f,1),paint);
     }
 }
-} // namespace
 
-void kestrel(Geo g,const Spec& s) {
-    Mesh half;
-    Geo body{half};
-    Mat paint=lacquer(s.color);
-    lowerBody(body,s);
-    upperBody(body,paint);
-    canopy(body,paint);
-    buttress(body,paint);
-    stern(body,paint);
-    nose(body,paint);
-    mirror(body,paint);
-
+void appendBoth(Geo g,Mesh& half) {
     g.mesh.append(half,g.frame);
     for (auto& v : half.vertices) {
         v.p.y = -v.p.y;
@@ -971,6 +1006,23 @@ void kestrel(Geo g,const Spec& s) {
     for (std::size_t i=0;i<half.indices.size();i+=3)
         std::swap(half.indices[i+1],half.indices[i+2]);
     g.mesh.append(half,g.frame);
+}
+} // namespace
+
+void kestrel(Geo g,const Spec& s,Mesh* hood) {
+    Mesh half,lid;
+    Mesh* panel=hood ? &lid : nullptr;
+    Geo body{half};
+    Mat paint=lacquer(s.color);
+    lowerBody(body,s);
+    upperBody(body,paint,panel);
+    canopy(body,paint);
+    buttress(body,paint);
+    stern(body,paint);
+    nose(body,paint,panel);
+    mirror(body,paint);
+    appendBoth(g,half);
+    if (hood) appendBoth(Geo{*hood},lid);
 }
 
 } // namespace night

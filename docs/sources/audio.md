@@ -1,20 +1,20 @@
 # Port Sable sound effects
 
-The 17 files in [DriveAudio](../../Content/DriveAudio/) are game effects made for Nightspan with OpenAI Sound.
+The 37 files in [DriveAudio](../../Content/DriveAudio/) are game effects made for Nightspan with OpenAI Sound.
 The mix contains no music.
 Each file is mono, 48 kHz, signed 16-bit PCM.
 The original stereo takes and continuation data are private production files.
 
-- The idle layer is an isolated car engine at rest.
-  The Kestrel combines an edited idle recording and retimed, filtered high-rev engine audio.
-  The Vesper and Kite use a combustion engine and a motorcycle engine respectively.
-  The gearbox clicks when torque returns after a shift.
+- The engine mix blends idle, low exhaust, intake and loaded engine recordings.
+  The V8, V12, flat-six and motorcycle have separate voices.
+  Shifts, throttle lifts and turbo pressure changes trigger short recordings over the continuous engine sound.
 - The electric vehicles blend motor whine and reduction gears at different levels and playback rates.
   The Alba emphasizes the gears, the Halcyon emphasizes the motor and the Wraith adds a retimed belt recording.
   A separate recording follows the regenerative force delivered through the wheels, including on the hybrid Vesper.
 - Tires use road spray, with a separate sustained squeal when traction breaks.
   A hard suspension compression makes a distinct thump.
-  The impact sample plays on a collision.
+  The change in speed at the contact selects a tap, chassis thud, crunch or heavy wreck.
+  Glass, metal scrapes, collapsing poles, hydrant jets, tire damage and fire have independent sounds.
 - The wind rises on open spans and is louder for riders.
   Tire and wind pitch keep rising through the Vesper's top speed, even when the driver holds the same gear.
   Passing vehicles share one recording of a motor and tires on wet pavement.

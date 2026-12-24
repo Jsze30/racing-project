@@ -130,7 +130,11 @@ To tune a ride, start with the [vehicle specifications](Source/Nightspan/Drive/N
 The simulation advances at 120 Hz, independently of display rate.
 Tire grip, weight transfer, suspension travel, motorcycle lean and collisions all use the same [road network](docs/design/roads.md).
 Crashes can dent panels and scrape paint.
-Hard hits can also affect steering, grip and power.
+Hard hits can break tires, dislodge a hood or start a fire.
+Damage affects steering, grip and power until you repair with Q.
+In the pause menu you can set steering from 20% to 400% and crash damage from 0% to 400%.
+A higher steering setting increases cornering authority on a bike once it is leaning.
+At walking speed the front fork turns and the bike stays upright.
 
 The first launch selects High on Macs with 24 GB of memory or more and Core on smaller Macs.
 Press F6 to switch and save the preset.

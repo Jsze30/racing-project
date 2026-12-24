@@ -98,6 +98,15 @@ void structureGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void streetFurniture(Tile& out,const City& city,const Cell& cell,int detail);
 void terrainGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void buildingGeometry(Tile& out,const Lot& lot,int detail);
+// Local planar coordinates, fitted to the same triangles used for wheel contact.
+void groundPatch(Geo g,const City& city,V2 center,V2 size,Mat finish,float repeat=3.f,float lift=.006f);
+void reserveWalks(const City& city,std::vector<Footprint>& out);
+void reserveForecourts(const City& city,std::vector<Footprint>& out);
+void reserveCrossings(const City& city,std::vector<Footprint>& out);
+void loadingGeometry(Tile& out,const City& city,const Lot& lot,int detail);
+void parkingGeometry(Tile& out,const City& city,const Lot& lot,int detail);
+void courtGeometry(Tile& out,const City& city,const Lot& lot,int detail);
+void alleyGeometry(Tile& out,const City& city,const Lot& lot,int detail);
 void shopGeometry(Tile& out,const Lot& lot,int detail);
 void landmarkGeometry(Tile& out,const Lot& lot,int detail);
 void campaignGeometry(Tile& out,const Lot& lot,int detail);
@@ -108,28 +117,29 @@ void elevatedTransit(Tile& out,const City& city,const Cell& cell,int detail);
 void signalGeometry(Mesh& out,const City& city,V3 focus,double time);
 void cityMotion(Mesh& out,const City& city,V3 focus,double time,int detail);
 void streetLife(Mesh& out,const City& city,V3 focus,double time,int detail);
-void roadMist(Mesh& out,const City& city,const Vehicle& player,double time,int detail,float wet=1.f);
+void roadMist(Mesh& out,const City& city,const Vehicle& player,double time,int detail,float wet=1.f,const Frame* eye=nullptr);
 void rainfall(Mesh& out,const City& city,const Vehicle& player,const Frame& eye,double time,int detail,
               float rain,float daylight);
 
 // Vehicle-local +X forward, +Y right. Wheel center X = +/- wheelbase/2 at rest.
 // Body geometry is built once per model. Glass may be omitted for an open cockpit view.
-void kestrel(Geo g,const Spec& s);
-void alba(Geo g,const Spec& s);
-void vesper(Geo g,const Spec& s);
-void halcyon(Geo g,const Spec& s);
+void kestrel(Geo g,const Spec& s,Mesh* hood=nullptr);
+void alba(Geo g,const Spec& s,Mesh* hood=nullptr);
+void vesper(Geo g,const Spec& s,Mesh* hood=nullptr);
+void halcyon(Geo g,const Spec& s,Mesh* hood=nullptr);
 void kite(Geo g,const Spec& s);
 void kiteSuspension(Geo g,const Vehicle& v); // Kite fork, chain and swingarm in body coordinates.
 void wraith(Geo g,const Spec& s);
-void p1(Geo g,const Spec& s);
+void p1(Geo g,const Spec& s,Mesh* hood=nullptr);
 void deform(Mesh& mesh,const Vehicle& car,bool worldSpace=false);
-void missionS(Geo g,const Spec& s);
-void svj(Geo g,const Spec& s);
+void missionS(Geo g,const Spec& s,Mesh* hood=nullptr);
+void svj(Geo g,const Spec& s,Mesh* hood=nullptr);
 void cabin(Geo g,const Spec& s);
 void liveCabin(Geo g,const Vehicle& v,bool cockpit);
 void rider(Geo g,const Spec& s);
-void wheel(Geo g,const Spec& s,bool front,bool left); // Centered at origin, axle is +Y.
+void wheel(Geo g,const Spec& s,bool front,bool left,bool failed=false); // Centered at origin, axle is +Y.
 void fixedTrim(Geo g,Model model);
+void exhaust(Geo body,const Vehicle& v,double time);
 void movingParts(Geo g,const Vehicle& v,double time); // In body frame.
 void trafficShell(Geo g,int style,RGB color,int detail); // Includes fixed wheels at distance.
 const Mesh& trafficWheel(int style);
@@ -145,7 +155,8 @@ struct FleetMesh {
 };
 constexpr int FinishCount=7;
 RGB paintColor(Model model,int finish);
-FleetMesh vehicleMesh(Model model,int finish=0);
+// If supplied, return the lifted front lid separately and expose its bay.
+FleetMesh vehicleMesh(Model model,int finish=0,Mesh* hood=nullptr);
 Frame wheelFrame(const Vehicle& vehicle,int wheelIndex);
 // Returns the number of cars handed to the renderer for rigid placement this
 // frame. Overflow and distant traffic stay batched in the moving mesh.

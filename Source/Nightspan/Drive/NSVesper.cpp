@@ -219,30 +219,77 @@ void extractor(Geo g,Mat paint,SurfacePoint surface,float a,float b,
     }
 }
 
-void topsides(Geo g,Mat paint) {
+V3 cover(float u,float v,float d) {
+    float x = lerp(1.24f,nose,u);
+    float rise = .009f*(1-v*v)*smooth(1.24f,1.7f,x);
+    return shell(x,rootY(x)*v,deckZ(x)+rise+d*std::sin(Pi*u));
+}
+
+void serviceBay(Geo g,Geo lid) {
+    // Match the outer rail stations and the split across the nose and cowl.
+    auto panel = [](float u,float v,float depth) {
+        float i = 33*u, j = 23*v;
+        float x = i<14 ? lerp(1.24f,1.54f,i/14) : i<17 ? lerp(1.54f,1.596f,(i-14)/3)
+                : i<23 ? lerp(1.596f,1.954f,(i-17)/6) : lerp(1.954f,nose,(i-23)/10);
+        float t = j<4 ? .944f*j/4 : j<5 ? .944f+.016f*(j-4)
+                : j<6 ? .96f+.024f*(j-5) : .984f+.016f*(j-6);
+        V3 p = j<7 ? cover((x-1.24f)/(nose-1.24f),t,0) : channel(x,(j-7)/16);
+        // Press two ribs into the backing and clear the recessed extractor blades.
+        float rib = smooth(1.4f,0,std::min(std::abs(j-3),std::abs(j-21)));
+        float pocket = smooth(1.51f,1.59f,x)*smooth(2.04f,1.96f,x)*smooth(7,10,j)*smooth(22,19,j);
+        return p-Up*(depth*(.012f+.012f*rib+.046f*pocket));
+    };
+    skin(lid,carbon,33,23,[&](float u,float v){return panel(u,v,1);},true);
+    auto floor = [](float u,float v){return V3{lerp(1.35f,2.12f,u),.255f*v,.38f};};
+    auto edge = [&](int count,auto uv,bool reverse) {
+        skin(lid,graphite,count,1,[&](float t,float d) {
+            V2 a = uv(t);
+            return panel(a.x,a.y,d);
+        },reverse);
+        // Turn inboard before dropping past the top of the steering pocket.
+        skin(g,carbon,count,4,[&](float t,float d) {
+            V2 a = uv(t);
+            V3 p = panel(a.x,a.y,0), q = floor(a.x,a.y);
+            float drop = lerp(d,d*d,.8f*smooth(.435f,.49f,p.y));
+            return V3{lerp(p.x,q.x,d),lerp(p.y,q.y,d),lerp(p.z,q.z,drop)};
+        },!reverse);
+    };
+    edge(33,[](float u){return V2{u,1};},false);
+    for (float side : {0.f,1.f}) edge(23,[=](float v){return V2{side,v};},side!=0);
+    skin(g,recess,1,1,floor);
+    g.box({1.46f,.182f,.442f},{.158f,.118f,.128f},recess);
+    g.tube({1.46f,.182f,.504f},{1.46f,.182f,.518f},.042f,graphite,12);
+    g.tube({1.46f,.182f,.518f},{1.46f,.182f,.527f},.018f,bronze,6);
+    g.beam({1.49f,.182f,.485f},{1.76f,.036f,.427f},.033f,.028f,graphite);
+    g.box({1.76f,.04f,.405f},{.084f,.08f,.054f},carbon);
+    for (float x : {1.88f,1.96f,2.04f}) g.box({x,.124f,.385f},{.022f,.248f,.014f},carbon);
+}
+
+void topsides(Geo g,Mat paint,Mesh* hood) {
     greenhouse(g,paint);
+    Mesh right;
+    Geo lid = hood ? Geo{right} : g;
     // Separate the nose service cover from the sloping wings with a
     // narrow recessed shut line. The gap closes at the two cross seams.
-    auto cover = [](float u,float v,float d) {
-        float x = lerp(1.24f,nose,u);
-        float rise = .009f*(1-v*v)*smooth(1.24f,1.7f,x);
-        return shell(x,rootY(x)*v,deckZ(x)+rise+d*std::sin(Pi*u));
-    };
-    skin(g,paint,26,4,[&](float u,float v) {return cover(u,v*.944f,0);});
-    skin(g,graphite,26,1,[&](float u,float v) {return cover(u,.944f+.016f*v,-.004f*v);});
-    skin(g,recess,26,1,[&](float u,float v) {return cover(u,.96f+.024f*v,-.004f);});
-    skin(g,paint,26,1,[&](float u,float v) {return cover(u,.984f+.016f*v,-.004f*(1-v));});
-    auto strip = [&](auto surface,float a,float b,int nx,int ny) {
-        skin(g,paint,nx,ny,[&](float u,float v) {return surface(lerp(a,b,u),v);});
+    skin(lid,paint,26,4,[&](float u,float v) {return cover(u,v*.944f,0);});
+    skin(lid,graphite,26,1,[&](float u,float v) {return cover(u,.944f+.016f*v,-.004f*v);});
+    skin(lid,recess,26,1,[&](float u,float v) {return cover(u,.96f+.024f*v,-.004f);});
+    skin(lid,paint,26,1,[&](float u,float v) {return cover(u,.984f+.016f*v,-.004f*(1-v));});
+    auto strip = [&](auto surface,float a,float b,int nx,int ny,bool onLid=false) {
+        skin(onLid ? lid : g,paint,nx,ny,[&](float u,float v) {return surface(lerp(a,b,u),v);});
     };
     strip(channel,hingeLip,-1.676f,3,16);
     extractor(g,paint,channel,-1.676f,-.865f,2,9,5,9,.054f);
     strip(channel,-.865f,.82f,43,16);
     strip(channel,.82f,1.24f,20,16);
-    strip(channel,1.24f,1.54f,14,16);
-    strip(channel,1.54f,1.596f,3,16);
-    extractor(g,paint,channel,1.596f,1.954f,3,9,4,2,.062f);
-    strip(channel,1.954f,nose,10,16);
+    strip(channel,1.24f,1.54f,14,16,true);
+    strip(channel,1.54f,1.596f,3,16,true);
+    extractor(lid,paint,channel,1.596f,1.954f,3,9,4,2,.062f);
+    strip(channel,1.954f,nose,10,16,true);
+    if (hood) {
+        serviceBay(g,lid);
+        mirrorBody(Geo{*hood},right);
+    }
 
     // Louvres sit on the inboard slopes above the tubs, clear of the liners.
     strip(shoulder,tail,-1.59f,16,13);
@@ -1000,11 +1047,11 @@ void undertray(Geo g) {
 
 } // namespace
 
-void vesper(Geo g,const Spec& s) {
+void vesper(Geo g,const Spec& s,Mesh* hood) {
     Mesh right;
     Geo half{right};
     const Mat paint = lacquer(s.color);
-    topsides(half,paint);
+    topsides(half,paint,hood);
     wheelCut(half,paint,s.wheelbase*.5f,s.frontRadius);
     wheelCut(half,paint,-s.wheelbase*.5f,s.rearRadius);
     doors(half,paint);

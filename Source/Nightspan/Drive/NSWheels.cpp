@@ -148,12 +148,74 @@ void tire(Geo g,float radius,float width,float rim,float side,const Spec& s) {
     band(g,{ridge.x-.002f,width},bead,Sidewall,64,angle);
 }
 
-void rimLip(Geo g,float rim,float w,float side,const Spec& s,Mat finish) {
+// A narrow belt still carries the load. The shoulder is gone, leaving the
+// barrel exposed between the torn belt edge and the rubber on the bead.
+void shreddedTire(Geo g,float radius,float w,float rim,float side,bool bike,int phase) {
+    const float height=radius-rim;
+    const float start=side*treadSweep(bike);
+    const Mat ply=rubber(0x454343);
+    const Mat cord{0x998d77,.76f};
+    const Mat surfaces[]={Tread,Sidewall,ply,Channel,Barrel,Channel,ply,Sidewall};
+    std::array<V3,9> prev{};
+    for (int i=0;i<=64;++i) {
+        const int k=i%64;
+        const float a=start+Tau*(float(k)/64);
+        const V3 out=radial(a);
+        const auto at=[&](float r,float y) { return out*r+V3{0,y*w,0}; };
+        Rng rng{static_cast<unsigned>(k+phase*64)};
+        const float edge=rng.range(.31f,.61f);
+        const float belt=radius-height*rng.range(.08f,.26f);
+        // Leave a few long, folded flaps among short stubs. Keep both edges
+        // of each flap connected to the neighboring cross sections.
+        const float wave=std::sin(5*a+phase)+.55f*std::cos(9*a-phase);
+        const float flap=sat(.48f*wave+rng.range(-.18f,.46f));
+        const float torn=rim+lerp(.004f,height-.002f,flap);
+        const float fold=.08f*flap;
+        const std::array<V3,9> row{
+            at(radius,0),at(radius-.001f,.22f),at(belt,edge),
+            at(belt-.005f,edge-.03f),at(rim+.002f,edge-.05f),
+            at(rim+.002f,.76f),at(torn,.79f+fold),at(torn,.91f+fold),at(rim,.91f)
+        };
+        if (i) {
+            for (std::size_t j=0;j<std::size(surfaces);++j)
+                g.quad(prev[j],prev[j+1],row[j+1],row[j],surfaces[j]);
+        }
+        if (flap>.58f && k%2==0) {
+            for (float offset : {.82f,.88f}) {
+                const V3 root=at(torn-.002f,offset+fold);
+                const float sweep=side*rng.range(.055f,.135f);
+                const V3 bend=polar(a+sweep*.4f,torn+.0005f,(offset+fold)*w);
+                const V3 end=polar(a+sweep,radius-.002f,(offset+.095f)*w);
+                g.tube(root,bend,.0012f,cord,5);
+                g.tube(bend,end,.0012f,cord,5);
+            }
+        }
+        prev=row;
+    }
+}
+
+void rimLip(Geo g,float rim,float w,float side,const Spec& s,Mat finish,bool failed) {
     const float angle=side*treadSweep(s.bike);
     const V2 bead{rim,w*.91f},lip{rim-.003f,w*.94f},flat{rim-.010f,w*.94f};
     const V2 inset{rim-.015f,w*.89f},bed{rim-.019f,w*.76f};
     band(g,bead,lip,s.model==Model::P1 ? WheelGunmetal : Machined,64,angle);
-    band(g,lip,flat,finish,64,angle);
+    if (failed) {
+        // Cut the abrasion into the face itself so it cannot flicker over the finish.
+        V3 lastLip{},lastCut{},lastFlat{};
+        for (int i=0;i<=64;++i) {
+            const float a=angle+Tau*(float(i%64)/64);
+            const float wear=sat(.55f+.48f*std::sin(4*a)+.32f*std::cos(13*a));
+            const V3 outer=polar(a,lip.x,lip.y),inner=polar(a,flat.x,flat.y);
+            const V3 cut=lerp(outer,inner,.09f+.81f*wear);
+            if (i) {
+                g.quad(lastLip,lastCut,cut,outer,wear>.65f ? steel(0xb2afa9,.57f) : WheelGunmetal);
+                g.quad(lastCut,lastFlat,inner,cut,finish);
+            }
+            lastLip=outer;
+            lastCut=cut;
+            lastFlat=inner;
+        }
+    } else band(g,lip,flat,finish,64,angle);
     band(g,flat,inset,Barrel,64,angle);
     band(g,inset,bed,s.model==Model::MissionS ? WheelShadow : finish,64,angle);
     band(g,bed,{bed.x,0},Barrel,64,angle);
@@ -524,7 +586,12 @@ void wraithWheel(Geo g,float rim,float radius,bool front,Mat finish) {
 
 } // namespace
 
-void wheel(Geo g,const Spec& s,bool front,bool left) {
+float failedRadius(const Spec& s,bool front) {
+    const float radius=front ? s.frontRadius : s.rearRadius;
+    return radius-std::min(radius*(s.bike ? .14f : .17f),s.bike ? .045f : .074f);
+}
+
+void wheel(Geo g,const Spec& s,bool front,bool left,bool failed) {
     const float radius=front ? s.frontRadius : s.rearRadius;
     float width=front ? .060f : .090f;
     float rim=.216f;
@@ -576,8 +643,11 @@ void wheel(Geo g,const Spec& s,bool front,bool left) {
     const float hand=left ? -1.f : 1.f;
     for (float side : {-1.f,1.f}) {
         Geo face=wheelSide(g,side);
-        tire(face,radius,width,rim,side,s);
-        rimLip(face,rim,width,side,s,finish);
+        if (failed) {
+            const int phase=(front ? 4 : 0)+(left ? 2 : 0)+(side>0 ? 1 : 0);
+            shreddedTire(face,failedRadius(s,front),width,rim,side,s.bike,phase);
+        } else tire(face,radius,width,rim,side,s);
+        rimLip(face,rim,width,side,s,finish,failed);
     }
     const Geo face=wheelSide(g,s.bike ? 1.f : hand);
     valve(face,rim,width,s.model==Model::P1 ? 0.f : s.model==Model::MissionS ? Pi/5 : .51f);

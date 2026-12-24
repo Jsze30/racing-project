@@ -82,25 +82,25 @@ static void stripe(Geo wall,float y,float z,float width,float height,Mat m,float
     wall.quad(a,b,b+Up*height,a+Up*height,m);
 }
 
-// Trade the first two runs of task lighting on long elevations for a dark
-// lift core and a single run of stair lights. Leave whole bays on either side.
+// Splay both jambs so the lit return is visible head on. The roof plate
+// caps the shaft and the lobby casing closes it at pavement level.
+static void liftCore(Geo side,float left,float rightEdge,float lo,float hi,Mat reveal) {
+    float width=rightEdge-left;
+    float depth=std::min(3.6f,width*.38f);
+    V3 a{0,left,lo},b{-depth,left+width*.28f,lo};
+    V3 c{-depth,rightEdge-width*.14f,lo},d{0,rightEdge,lo};
+    V3 rise=Up*(hi-lo);
+    side.quad(a,b,b+rise,a+rise,reveal);
+    side.quad(b,c,c+rise,b+rise,steel(0x192636));
+    side.quad(c,d,d+rise,c+rise,Rib);
+}
+
 static void nightFloors(Geo side,float w,float lo,float hi,int floors,int bays,
-                        Rng phase,Mat glazing,int detail) {
+                        int left,int rightEdge,int transfer,Rng phase,int detail) {
     float pitch=w/bays,storey=(hi-lo)/floors;
-    bool core=floors>=17 && bays>=8 && (phase.seed&2);
-    int shaft=std::max(2,bays/5);
-    float hand=(phase.seed&1) ? 1.f : -1.f;
-    float center=hand*(w*.5f-pitch*(1+shaft*.5f));
-    if (core) {
-        float bottom=lo<0 ? 4.2f : lo;
-        stripe(side,center,(bottom+hi)*.5f,shaft*pitch,hi-bottom,Casing,.46f);
-        float height=(hi-lo)*.38f;
-        stripe(side,center-hand*shaft*pitch*.32f,hi-storey-height*.5f,
-               1.1f,height,lit(mixColor(glazing.color,0xffcb98,.45f),1.65f),.52f);
-    }
-    int usable=core ? bays-shaft-1 : bays;
-    int first=core ? 13 : 2;
-    for (int floor=first+phase.index(4);floor<floors-1;floor+=4+phase.index(5)) {
+    int usable=std::max(left,bays-rightEdge);
+    for (int floor=2+phase.index(4);floor<floors-1;floor+=4+phase.index(5)) {
+        if (floor==transfer || floor==transfer+1) continue;
         float z=lo+storey*(floor+.5f);
         int count=2+phase.index(std::min(5,usable-1));
         float u=(phase.index(usable-count+1)+count*.5f)*pitch-w*.5f;
@@ -109,7 +109,7 @@ static void nightFloors(Geo side,float w,float lo,float hi,int floors,int bays,
         // Full-height glazing for suites, desk lights for the late shifts.
         bool suite=floor>floors/2 && phase.index(4)==0;
         float lightHeight=suite ? storey*.82f : 1.32f;
-        if (core) u*=hand;
+        if (left<usable) u=-u;
         stripe(side,u,z,(count-.25f)*pitch,lightHeight,lit(color,suite ? power*.64f : power),.17f);
         if (!detail && z<TrimHeight) for (int k=1;k<count;++k)
             stripe(side,u+(k-count*.5f)*pitch,z,.21f,lightHeight+.08f,Casing,.23f);
@@ -127,26 +127,55 @@ static void storeys(Geo g,V2 size,float lo,float hi,Mat wall,unsigned seed,int d
     bool apartments=wall.surface==Surface::FacadeA;
     float nx=apartments ? 16 : 40, ny=apartments ? 12 : 40;
     int floors=std::max(1,int(std::round((hi-lo)/(apartments ? 3.4f : 4.1f))));
+    // A double-height mechanical floor links both wings at the same level
+    // around the block. Stagger its height between neighbouring towers.
+    Rng plan{mixBits(seed)};
+    int transfer=floors>=25 ? int(floors*plan.range(.44f,.78f)) : -2;
+    int axis=size.x>size.y ? 1 : 0;
+    bool paired=floors>=45 && plan.index(3)==0;
+    Mat reveal=lit(wall.color,plan.range(.035f,.16f));
     for (int i=0;i<4;++i) {
         float w=i%2 ? size.x : size.y, a=w*.5f;
-        int bays=std::max(1,int(std::round(w/3)));
+        int bays=std::max(1,int(std::round(w/(floors>=20 ? 3.6f : 3.f))));
         Geo side=g.local({dir(i*Pi*.5f)*(i%2 ? y : x),0},i*Pi*.5f);
         if (lo<0 && (detail<2 || g.mesh.layout))
             solidBox(side,{.27f,0,1.84f},{.79f,w-.28f,4.6f},Casing);
         if (g.mesh.layout) continue;
         Rng phase{mixBits(seed+i)};
         V2 uv{phase.index(int(nx))/nx,phase.index(int(ny))/ny};
-        V2 repeat{bays/nx,floors/ny};
-        Mat glazing=wall;
-        // A floor plate can be occupied on the harbour side while the
-        // adjoining elevation is still in shadow.
-        if ((i+seed)%2) glazing.glow*=.62f;
-        side.panel({0,-a,lo},{0,a,lo},{0,a,hi},{0,-a,hi},glazing,
-                   uv+V2{0,repeat.y},uv+repeat,uv+V2{repeat.x,0},uv);
         float span=hi-lo;
-        // The distant facade tile already contains the occupied windows.
+        Mat glazing=wall;
+        if ((i+seed)%2) glazing.glow*=.62f;
+        auto wing=[&](int start,int end,Mat m) {
+            float u=w*start/bays-a,v=w*end/bays-a;
+            V2 l=uv+V2{start/nx,0},r=uv+V2{end/nx,0},down{0,floors/ny};
+            side.panel({0,u,lo},{0,v,lo},{0,v,hi},{0,u,hi},m,l+down,r+down,r,l);
+        };
+        int left=bays,rightEdge=bays;
+        if (floors>=20 && bays>=7 && (i%2==axis || paired)) {
+            int shaft=std::max(2,int(std::round(bays*.29f)));
+            int shortWing=std::max(2,bays/4);
+            left=(seed&1) ? shortWing : bays-shaft-shortWing;
+            rightEdge=left+shaft;
+            Mat shadow=glazing;
+            shadow.glow*=.46f;
+            wing(0,left,left==shortWing ? shadow : glazing);
+            liftCore(side,w*left/bays-a,w*rightEdge/bays-a,lo,hi,reveal);
+            wing(rightEdge,bays,left==shortWing ? glazing : shadow);
+        } else wing(0,bays,glazing);
+        if (transfer>=0) {
+            float storey=span/floors,z=lo+storey*(transfer+1);
+            stripe(side,0,z,w,storey*2,Casing,.43f);
+            unsigned corner=(i+seed)%4;
+            if (corner<2) {
+                float fraction=corner ? .32f : .64f;
+                float hand=corner ? -1.f : 1.f;
+                stripe(side,hand*w*(.47f-fraction*.5f),z-.18f*storey,w*fraction,storey*.87f,
+                       lit(mixColor(wall.color,0xffe5bc,.25f),.72f),.54f);
+            }
+        }
         if (detail==2) continue;
-        nightFloors(side,w,lo,hi,floors,bays,phase,glazing,detail);
+        nightFloors(side,w,lo,hi,floors,bays,left,rightEdge,transfer,phase,detail);
         if (lo<0) {
             stripe(side,0,3.87f,w-.34f,.15f,lit(0xffc281,3.2f),.73f);
             if (!detail) for (int j=0;j<bays;++j) {
@@ -156,11 +185,13 @@ static void storeys(Geo g,V2 size,float lo,float hi,Mat wall,unsigned seed,int d
             }
         }
         for (int j=1;j<bays;j+=detail ? 5 : 2) {
+            if (j>left && j<rightEdge) continue;
             float u=w*j/bays-a;
             if (detail || lo>TrimHeight) stripe(side,u,(hi+lo)*.5f,.32f,span-.1f,Rib,.36f);
             else side.box({.15f,u,(hi+lo)*.5f},{.42f,.32f,span-.1f},Rib);
         }
         for (int level=9;level<floors;level+=9) {
+            if (std::abs(level-transfer-1)<=1) continue;
             float z=lo+span*level/floors;
             stripe(side,0,z,w,1.45f,Casing,.41f);
             if (!detail && z<TrimHeight) {
@@ -390,17 +421,18 @@ static void splitSummit(Geo g,const Lot& lot,Mat windows,unsigned seed,int detai
 
 static void peakTower(Geo g,const Lot& lot,int detail) {
     unsigned seed=mixBits(cellKey(cellCoord(lot.base.x),cellCoord(lot.base.y)));
-    Mat windows{0xbad6ee,.25f,.27f,3.8f,Surface::FacadeB};
+    Mat windows{0xbad6ee,.25f,.27f,3.1f,Surface::FacadeB};
     if ((lot.zone==Zone::Helix && lot.size.x==120) || (lot.zone==Zone::Crown && lot.size.x==92)) {
         splitSummit(g,lot,windows,seed,detail);
     } else if (lot.zone==Zone::Helix && lot.height>500) {
         receiver(g,lot.size,lot.height,windows,lit(0x23edff,5.5f),seed,detail);
     } else if (lot.zone==Zone::Kiln && lot.height>350) {
-        windows.color=0xe6d2c6;
+        windows.color=0xffbe89;
         Mat lamps=lit(lot.height>400 ? 0xff2175 : 0xffac49,5.2f);
         powerExchange(g,lot.size,lot.height,windows,lamps,seed,detail);
     } else if (lot.zone==Zone::Kiln || lot.zone==Zone::WestQuay || lot.zone==Zone::Helix) {
         RGB light=lot.zone==Zone::Kiln ? 0xffab4a : lot.zone==Zone::Helix ? 0x45dcff : 0xad79ff;
+        if (lot.zone==Zone::Kiln) windows.color=0xffce99;
         Geo base=g.local({},(seed&1) ? Pi : 0);
         stackedWings(base,lot.size,lot.height,windows,lit(light,4.3f),seed,detail);
     } else {
@@ -419,10 +451,10 @@ static void lanternRoof(Geo g,V2 size,float rise,float rake,Mat accent,int detai
     g.tri(a,l,d,Rib);
     g.tri(b,c,r,Rib);
     // The recessed light runs under the ridge, between the two folded faces.
-    V3 e=lerp(a,l,.83f),f=lerp(b,r,.83f);
+    V3 e=lerp(a,l,.77f),f=lerp(b,r,.77f);
     g.quad(a,b,f,e,Casing);
     g.quad(e,f,r,l,accent);
-    V3 lowerLeft=lerp(d,l,.91f),lowerRight=lerp(c,r,.91f);
+    V3 lowerLeft=lerp(d,l,.8f),lowerRight=lerp(c,r,.8f);
     g.quad(c,d,lowerLeft,lowerRight,steel(0x7f92a3));
     g.quad(lowerRight,lowerLeft,l,r,accent);
     if (detail==2) return;
@@ -469,7 +501,7 @@ static RGB windowTint(Zone zone,bool housing,float mix) {
     if (housing) return mixColor(0xffc38a,0xffebcd,mix);
     if (zone==Zone::Helix) return mixColor(0x97d9df,0xe2e6fa,mix);
     if (zone==Zone::Crown) return mixColor(0xc0d7f0,0xffc486,mix);
-    if (zone==Zone::Kiln) return mixColor(0xbed9ea,0xffad74,mix);
+    if (zone==Zone::Kiln) return mixColor(0xffd8ad,0xff9c69,mix);
     return mixColor(0xafaed7,0xffbd87,mix);
 }
 
@@ -488,13 +520,13 @@ static void roofPlant(Geo g,V2 size,float rise,int detail) {
 
 // Seen from the ridge, a dark fascia separates the lit gallery from the
 // windows below it. Only the shorter return carries the district colour.
-static void terrace(Geo g,V2 size,float z,float height,Mat accent,float fraction) {
+static void terrace(Geo g,V2 size,float z,float height,Mat accent,float fraction,int detail) {
     Geo gallery=g.local({-size.x*.5f,0,z},Pi);
     float w=size.y*fraction;
     float lip=std::min(2.35f,height*.28f);
     stripe(gallery,0,-2,size.y,4,Casing,.56f);
     stripe(gallery,0,-2,w,lip,lit(0xffcf98,2.15f),.62f);
-    for (float hand : {-1.f,1.f})
+    if (detail<2) for (float hand : {-1.f,1.f})
         stripe(gallery,hand*w*.25f,-2,std::min(1.5f,w*.065f),lip+.12f,Casing,.69f);
     stripe(g.local({},Pi*.5f),-.1f*size.x,z-1.25f,size.x*.52f,lip*.72f,accent,size.y*.5f+.58f);
 }
@@ -516,7 +548,7 @@ static void backTower(Geo g,const Lot& lot,int detail) {
     Mat accent=districtLight(lot.zone,rng);
     bool housing=lot.height<104 && rng.index(3);
     RGB hue=windowTint(lot.zone,housing,rng.value());
-    float glow=rng.range(1.55f,3.65f)*(housing ? .18f : 1.f);
+    float glow=rng.range(1.55f,3.65f)*(housing ? .18f : .79f);
     Mat glazing{hue,.28f,.23f,glow,housing ? Surface::FacadeA : Surface::FacadeB};
     float h=lot.height;
     V2 size=lot.size;
@@ -533,6 +565,8 @@ static void backTower(Geo g,const Lot& lot,int detail) {
     if (form==4) h-=std::min(h*.15f,21.f);
     storeys(g,size,-1,step ? split : h,glazing,lot.seed,detail);
     if (g.mesh.layout) return;
+    bool bright=rng.index(4)==0;
+    if (!bright) accent=lit(mixColor(hue,accent.color,.46f),.88f);
     if (form==5) {
         // Stagger the two penthouses and rake their roofs away from the slot.
         V2 blade{size.x*.78f,size.y*.38f};
@@ -541,36 +575,28 @@ static void backTower(Geo g,const Lot& lot,int detail) {
             float top=s<0 ? h : h-(h-split)*.43f;
             storeys(wing,blade,split,top,glazing,lot.seed+(s<0 ? 4 : 8),detail);
             rakedRoof(wing.local(Up*top),blade,rise*1.6f,accent);
-            stripe(wing,0,(top+split)*.5f,1.5f,top-split,accent,blade.x*.5f+.83f);
         }
         return;
     }
     V2 shift{(size.x-roof.x)*.28f,(roof.y-size.y)*.34f};
     Geo tower=g.local({shift,0});
-    bool bright=rng.index(4)==0;
     float band=rng.range(.56f,.93f);
     if (step) {
         Mat upper=glazing;
         upper.color=mixColor(hue,form==0 ? 0xffbd80 : 0xe3edff,.52f);
         upper.glow*=form==0 ? 1.35f : 1.13f;
         storeys(tower,roof,split,h,upper,lot.seed+12,detail);
-        terrace(g,size,split,h-split,accent,band);
+        if (form!=3 || bright) terrace(g,size,split,h-split,accent,band,detail);
     }
     bool beacon=h>135 && form==1;
-    if (!bright) accent=lit(mixColor(hue,accent.color,.46f),1.85f);
     float bottom=step ? split : 0;
     float span=h-bottom;
     for (int j=0;j<4;++j) {
         float x=.5f*(j%2 ? roof.y : roof.x),w=j%2 ? roof.x : roof.y;
         Geo wall=tower.local({dir(j*Pi*.5f)*x,0},j*Pi*.5f);
         float depth=detail==2 ? .59f : .84f;
-        if ((bright || form==0) && form<3 && j%2==0)
-            stripe(wall,0,h-1.8f,w*band,std::min(1.42f,span*.25f),accent,depth);
-        if (j%2==0 && form>=3 && span>10) {
-            float run=(band-.2f)*(span-5);
-            if (detail<2) wall.box({.28f,w*.34f,h-4-run*.5f},{.94f,2.54f,run+1.24f},Casing);
-            stripe(wall,w*.34f,h-4-run*.5f,1.32f,run,accent,depth);
-        }
+        if (bright && form<2 && j%2==0 && span>7)
+            stripe(wall,0,h-2.8f,w*band,std::min(3.1f,span*.31f),accent,depth);
         if (detail<2) {
             flashing(wall,w,h);
             if (!detail) {
@@ -582,11 +608,30 @@ static void backTower(Geo g,const Lot& lot,int detail) {
     if (form==2) {
         lanternRoof(tower.local(Up*h),roof,std::min(h*rng.range(.1f,.19f),36.f),band,accent,detail);
     } else if (form==4) {
-        rakedRoof(tower.local(Up*h),roof,lot.height+rise-h,accent);
+        rakedRoof(tower.local(Up*h,(lot.seed&1) ? Pi : 0),roof,lot.height+rise-h,accent);
+    } else if (form==3) {
+        // A high, off-centre exhaust stack meets the lower sloping air intake.
+        // Leave the opening on the short end in shadow on most towers.
+        Geo cap=tower.local(Up*h,(lot.seed&1) ? Pi : 0);
+        float x=roof.x*.44f,y=roof.y*.39f;
+        float top=rise*(.94f+band);
+        roofPlant(cap.local({-x*.65f,0,0}),{x*.7f,y*2},top,detail);
+        V3 a{-.3f*x,-y*.85f,0},b{x,-y*.85f,0},c{x,y*.85f,0},d{-.3f*x,y*.85f,0};
+        V3 high=Up*(top*.68f),low=Up*(rise*.3f);
+        cap.quad(a,b,b+low,a+high,Casing);
+        cap.quad(c,d,d+high,c+low,Casing);
+        cap.quad(a+high,b+low,c+low,d+high,Rib);
+        cap.quad(b,c,c+low,b+low,bright ? accent : Casing);
+        if (bright) stripe(cap,0,top*.83f,y*1.7f,top*.18f,accent,-.3f*x+.14f);
     } else {
         V2 plant{roof.x*rng.range(.36f,.72f),roof.y*rng.range(.32f,.68f)};
         Geo lift=tower.local({-.09f*roof.x,.13f*roof.y,h});
         roofPlant(lift,plant,rise,detail);
+        if (form==0 && h>110 && !bright) {
+            Geo room=lift.local({plant.x*.15f,-plant.y*.13f,rise});
+            roofPlant(room,{plant.x*.58f,plant.y*.66f},rise*band,detail);
+            stripe(room,0,rise*band*.43f,plant.y*.54f,rise*band*.36f,accent,plant.x*.29f+.13f);
+        }
         if (beacon) aerial(lift.local(Up*rise),h*.16f,accent,detail);
     }
 }

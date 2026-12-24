@@ -245,7 +245,9 @@ class StreamedScene final : public Scene {
     UProceduralMeshComponent* hardware = nullptr;
     Model model = Model::Kestrel;
     int finish = 0;
-    Mesh undamaged;
+    Mesh undamaged, openBay;
+    UProceduralMeshComponent* looseHood = nullptr;
+    std::array<bool,4> blown{};
     uint32 damageRevision = 0;
     Mesh parts;
     Tile motion;
@@ -653,6 +655,8 @@ class StreamedScene final : public Scene {
                 hardware = upload->create(true);
             }
             undamaged = std::move(fleet.body);
+            openBay = {};
+            blown = {};
             upload->set(cabin, fleet.cockpit);
             for (int i = 0; i < 4; ++i) {
                 if (!wheels[i] && !fleet.wheels[i].empty()) wheels[i] = upload->create(true);
@@ -661,13 +665,36 @@ class StreamedScene final : public Scene {
         }
         if (newShape) {
             damageRevision = car.damage.revision;
-            if (damageRevision && !spec(model).bike) {
-                // Always work from the original skin. Repeated impacts do not
-                // bend a previously displaced vertex a second time.
-                Mesh shell = undamaged;
+            const Spec& vehicle = spec(model);
+            if (damageRevision && !vehicle.bike) {
+                // Evaluate a fresh skin on each major hit. Once released, the
+                // lid keeps the folds from this hit as it travels independently.
+                if (car.damage.detached() && openBay.empty()) {
+                    Mesh lid;
+                    openBay = vehicleMesh(model,finish,&lid).body;
+                    deform(lid,car);
+                    if (!looseHood) looseHood=upload->create(true);
+                    upload->set(looseHood,lid);
+                }
+                Mesh shell = car.damage.detached() ? openBay : undamaged;
                 deform(shell,car);
                 upload->set(body,shell);
-            } else upload->set(body,undamaged);
+            } else {
+                openBay={};
+                upload->set(body,undamaged);
+            }
+            for (int i=0; i<4; i+=vehicle.bike ? 2 : 1) {
+                if (blown[i]==car.damage.failed(i)) continue;
+                blown[i]=car.damage.failed(i);
+                Mesh tire;
+                wheel({tire},vehicle,i<2,i%2==0,blown[i]);
+                upload->set(wheels[i],tire);
+            }
+        }
+        if (looseHood) {
+            const bool show = car.damage.detached() && car.damage.hoodAge<Damage::panelLife && !lens.hideCar;
+            looseHood->SetVisibility(show);
+            if (show) upload->place(looseHood,car.damage.hood(spec(model)));
         }
         if (newShape || qualityChanged) reflection.bind(body,quality,model);
         body->SetVisibility(exterior);
@@ -703,6 +730,7 @@ class StreamedScene final : public Scene {
         const int detail = quality == Quality::High ? 0 : 1;
         const auto placed = movingScene(motion,parts,*city,car,game.traffic,game.seconds,interior,
                                         detail,finish,eye,fov,nearby,game.weather.wet);
+        game.drawTireMarks(motion.mesh,detail);
         if (raining)
             rainfall(motion.mesh,*city,car,eye,game.seconds,detail,game.weather.rain,daylight);
         // Use the same reflection as the body on active aero and suspension.

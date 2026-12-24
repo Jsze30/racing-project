@@ -502,26 +502,80 @@ void headlights(Geo g,Mat finish) {
     }
 }
 
-void bonnet(Geo g,Mat finish) {
-    auto panel = [](float u,float v) {
-        float x = lerp(cowl+.023f,prow,u);
-        V3 p = canopy(x,v);
-        float fold = smooth(.014f,.211f,u)*smooth(1,.863f,u);
-        p.z += .017f*fold*smooth(.23f,0,std::abs(v-.558f));
-        return p;
+V3 bonnetPanel(float u,float v) {
+    float x = lerp(cowl+.023f,prow,u);
+    V3 p = canopy(x,v);
+    float fold = smooth(.014f,.211f,u)*smooth(1,.863f,u);
+    p.z += .017f*fold*smooth(.23f,0,std::abs(v-.558f));
+    return p;
+}
+
+float lidEnd(float v) { return .728f+.047f*v; }
+
+void serviceBay(Geo g,Mat finish,Mesh& hood) {
+    Mesh right;
+    Geo lid{right};
+    auto top = [](float u,float v){return bonnetPanel(u*lidEnd(.989f*v),.989f*v);};
+    skin(lid,finish,28,20,top);
+    skin(lid,carbon,28,20,[&](float u,float v){
+        float rib = std::max(smooth(.085f,0,std::abs(v-.25f)),smooth(.085f,0,std::abs(v-.8f)));
+        return top(u,v)-Up*(.012f+.015f*rib*smooth(0,.12f,u)*smooth(1,.88f,u));
+    },true);
+
+    // Taper the luggage tub inside the wheel liners and above the intake duct.
+    auto rim = [](float u,float v){return V3{lerp(1.38f,2.035f,u),(.426f-.078f*u)*v,lerp(.633f,.463f,u)};};
+    auto floor = [](float u,float v){return V3{lerp(1.44f,1.98f,u),(.364f-.066f*u)*v,.394f};};
+    skin(g,shadow,1,1,floor);
+    auto edge = [&](V2 a,V2 b,int n,bool reverse){
+        auto border = [&](float t,float d){
+            V2 p = lerp(a,b,t);
+            return top(p.x,p.y)-Up*d;
+        };
+        skin(lid,carbon,n,1,[&](float t,float v){return border(t,.012f*v);},!reverse);
+        skin(g,shadow,n,1,[&](float t,float v){return border(t,.018f*v);},reverse);
+        skin(g,carbon,n,2,[&](float t,float v){
+            V2 p = lerp(a,b,t);
+            return lerp(border(t,.018f),rim(p.x,p.y),v);
+        },reverse);
+        skin(g,rubber(),n,1,[&](float t,float v){
+            V2 p = lerp(a,b,t);
+            return lerp(rim(p.x,p.y),floor(p.x,p.y),v);
+        },reverse);
     };
+    edge({0,0},{0,1},20,true);
+    edge({0,1},{1,1},28,true);
+    edge({1,0},{1,1},20,false);
+    mirrorBody({hood},right);
+
+    V3 mount{1.345f,.362f,.667f};
+    g.box(mount,{.058f,.12f,.048f},satin);
+    for (float offset : {-.036f,.036f}) {
+        V3 bolt = mount+V3{0,offset,.024f};
+        g.tube(bolt,bolt+Up*.008f,.011f,nickel,6);
+    }
+    g.tube({mount.x,0,mount.z},mount,.014f,carbon,10,false);
+}
+
+void bonnet(Geo g,Mat finish,Mesh* hood) {
     auto band = [&](Mat m,float a,float b,int n) {
-        skin(g,m,36,n,[&](float u,float v){return panel(u,lerp(a,b,v));});
+        skin(g,m,36,n,[&](float u,float v){return bonnetPanel(u,lerp(a,b,v));});
     };
-    band(finish,0,.989f,20);
+    if (hood) {
+        serviceBay(g,finish,*hood);
+        skin(g,finish,10,20,[](float u,float v){
+            return bonnetPanel(lerp(lidEnd(.989f*v),1.f,u),.989f*v);
+        });
+    } else {
+        band(finish,0,.989f,20);
+    }
     band(shadow,.989f,1,1);
     skin(g,shadow,1,18,[&](float u,float v){
-        return panel(.728f+.047f*v+.007f*u,v)+Up*.002f;
+        return bonnetPanel(lidEnd(v)+.007f*u,v)+Up*.002f;
     });
     // Two low ALA ports set in folded pockets ahead of the service lid.
     auto port = [&](float u,float v,float inset,float lift){
-        return panel(.832f+.038f*u+lerp(-inset,.052f+inset,v),
-                     lerp(.296f-inset,.901f+inset,u)-.033f*v)+Up*lift;
+        return bonnetPanel(.832f+.038f*u+lerp(-inset,.052f+inset,v),
+                           lerp(.296f-inset,.901f+inset,u)-.033f*v)+Up*lift;
     };
     skin(g,shadow,14,3,[&](float u,float v){return port(u,v,0,.003f);},true);
     for (float edge : {0.f,1.f}) {
@@ -915,7 +969,7 @@ void spine(Geo g,Mat finish) {
 
 } // namespace
 
-void svj(Geo g,const Spec& s) {
+void svj(Geo g,const Spec& s,Mesh* hood) {
     Mesh right;
     Geo half{right};
     Mat finish = lacquer(s.color);
@@ -927,7 +981,7 @@ void svj(Geo g,const Spec& s) {
     glazing(half,finish);
     deck(half,finish);
     mirror(half,finish);
-    bonnet(half,finish);
+    bonnet(half,finish,hood);
     headlights(half,finish);
     frontValance(half,finish);
     tailBand(half,finish);
