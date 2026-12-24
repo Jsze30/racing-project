@@ -310,9 +310,16 @@ void Geo::interior(V3 center, V3 read, int room, float width, float height, floa
     if (room < 0 || room >= 16 || width <= 0 || height <= 0) return;
     const V3 side = unit(read) * (.5f * width);
     const V3 rise = Up * (.5f * height);
-    const V2 topLeft{(room % 4) * .25f + .006f, (room / 4) * .25f + .006f};
+    // Key the view to the window, so neighboring rooms can differ without
+    // changing the tenant or shifting the furniture as detail levels switch.
+    const V3 p = frame.point(center);
+    const auto key = [](float v) { return std::uint32_t(std::lround(v * 4.f)); };
+    const auto view = mixBits(key(p.x) * 73856093u ^ key(p.y) * 19349663u ^ key(p.z) * 83492791u);
+    const bool mirror = (view & 2u) != 0;
+    const int row = room / 4 + (view & 1u ? 4 : 0);
+    const V2 topLeft{(room % 4) * .25f + (mirror ? .244f : .006f), row * .125f + .003f};
     quad(center - side + rise, center + side + rise, center + side - rise, center - side - rise,
-         {0xffffff,.39f,.02f,power,Surface::Interior}, {.238f,.238f}, topLeft);
+         {0xffffff,.39f,.02f,power,Surface::Interior}, {mirror ? -.238f : .238f,.119f}, topLeft);
 }
 
 } // namespace night

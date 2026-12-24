@@ -112,23 +112,38 @@ bool SaveAsset(UObject* Asset) {
 
 UTexture2D* ImportTexture(const FString& Name, TextureCompressionSettings Compression, bool Atlas = false) {
     const bool Foliage = Name == TEXT("Foliage");
-    const bool Sheet = Atlas || Foliage || Name == TEXT("Campaigns") || Name == TEXT("Interiors");
-    const FString File = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("SourceArt"),
-        Atlas ? TEXT("Type") : TEXT("Surfaces"), Name + (Sheet ? TEXT(".png") : TEXT(".jpg")));
-    TArray<uint8> Bytes;
-    FImage Image;
-    if (!FFileHelper::LoadFileToArray(Bytes, *File) || Bytes.IsEmpty() ||
-        !FImageUtils::DecompressImage(Bytes.GetData(), Bytes.Num(), Image) ||
-        Image.NumSlices != 1 || Image.SizeX <= 0 || Image.SizeY <= 0 ||
-        (Atlas && (Image.SizeX != 16 * 64 || Image.SizeY != 8 * 96))) {
-        UE_LOG(LogAuthorCity, Error, TEXT("Invalid or missing source image %s"), *File);
-        return nullptr;
-    }
-
-    // Copy the encoded bytes. Only the color sampler should decode sRGB.
+    const bool Interiors = Name == TEXT("Interiors");
+    const bool Sheet = Atlas || Foliage || Name == TEXT("Campaigns") || Interiors;
     const bool Gray = Compression == TC_Grayscale;
-    Image.GammaSpace = EGammaSpace::Linear;
-    Image.ChangeFormat(Gray ? ERawImageFormat::G8 : ERawImageFormat::BGRA8, EGammaSpace::Linear);
+    auto ReadImage = [&](const FString& Stem, FImage& Image) {
+        const FString File = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("SourceArt"),
+            Atlas ? TEXT("Type") : TEXT("Surfaces"), Stem + (Sheet ? TEXT(".png") : TEXT(".jpg")));
+        TArray<uint8> Bytes;
+        if (!FFileHelper::LoadFileToArray(Bytes, *File) || Bytes.IsEmpty() ||
+            !FImageUtils::DecompressImage(Bytes.GetData(), Bytes.Num(), Image) ||
+            Image.NumSlices != 1 || Image.SizeX <= 0 || Image.SizeY <= 0 ||
+            (Atlas && (Image.SizeX != 16 * 64 || Image.SizeY != 8 * 96))) {
+            UE_LOG(LogAuthorCity, Error, TEXT("Invalid or missing source image %s"), *File);
+            return false;
+        }
+        // Copy the encoded bytes. Only the color sampler should decode sRGB.
+        Image.GammaSpace = EGammaSpace::Linear;
+        Image.ChangeFormat(Gray ? ERawImageFormat::G8 : ERawImageFormat::BGRA8, EGammaSpace::Linear);
+        return true;
+    };
+    FImage Image;
+    if (!ReadImage(Name, Image)) return nullptr;
+    if (Interiors) {
+        // Stack corresponding sets of rooms so all windows share one sampler and material.
+        FImage Alternate;
+        if (!ReadImage(Name + TEXT("B"), Alternate)) return nullptr;
+        if (Image.SizeX != Alternate.SizeX || Image.SizeY != Alternate.SizeY) {
+            UE_LOG(LogAuthorCity, Error, TEXT("Both interior sheets must have identical dimensions"));
+            return nullptr;
+        }
+        Image.RawData.Append(Alternate.RawData);
+        Image.SizeY += Alternate.SizeY;
+    }
     UTexture2D* Texture = OpenAsset<UTexture2D>(TEXT("T_NS_") + Name);
     if (!Texture) return nullptr;
     if (Texture->IsCompiling()) Texture->BlockOnAnyAsyncBuild();
@@ -270,17 +285,18 @@ public:
         Room->Inputs[0].Input.Connect(0, UV(0));
         Room->Inputs[1].InputName = TEXT("ToEye");
         Room->Inputs[1].Input.Connect(0, View);
-        // Each room occupies one cell of the 4x4 sheet. Follow the ray
+        // Each room occupies one cell of the 4x8 sheet. Follow the ray
         // through the pane to the first wall, keeping the atlas gutter.
         Room->Code =
-            TEXT("float2 anchor = (floor(WindowUV * 4.0) + 0.5) * 0.25;\n")
-            TEXT("float2 entry = clamp((WindowUV - anchor) / 0.119, -1.0, 1.0);\n")
+            TEXT("float2 grid = float2(4.0, 8.0);\n")
+            TEXT("float2 anchor = floor(WindowUV * grid) + 0.5;\n")
+            TEXT("float2 entry = clamp((WindowUV * grid - anchor) / 0.476, -1.0, 1.0);\n")
             TEXT("float2 ray = -ToEye.xy;\n")
             TEXT("float slope = max(abs(ToEye.z), 0.0001);\n")
             TEXT("float2 edge = (1.0 - sign(ray) * entry) / max(abs(ray), 0.0001);\n")
             TEXT("float depth = min(0.58 / slope, min(edge.x, edge.y));\n")
             TEXT("float2 hit = (entry + depth * ray) / (1.0 + 0.52 * depth * slope);\n")
-            TEXT("return anchor + 0.119 * clamp(hit, -1.0, 1.0);");
+            TEXT("return (anchor + 0.476 * clamp(hit, -1.0, 1.0)) / grid;");
         return Room;
     }
 
