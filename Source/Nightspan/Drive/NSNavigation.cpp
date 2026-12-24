@@ -10,10 +10,10 @@ const std::array<Destination,8>& destinations() {
         {zoneName(Zone::Lantern),    {-1684,  600,   6}}, // Market stalls
         {zoneName(Zone::WestQuay),   {-1002, 1100,   6}}, // Ferry forecourt
         {zoneName(Zone::Breakwater), { -195, 1000,   6}}, // Seawall below the radar
-        {zoneName(Zone::Kiln),       {  765, 1350,  16}}, // Low Span at the crane
+        {zoneName(Zone::Kiln),       {  961, 1020,   6}}, // Port Road return bay
         {zoneName(Zone::Helix),      { 1420, -660,   6}}, // Orbital Road
         {zoneName(Zone::Northline),  {  900,-1258,   6}}, // Station entrance
-        {zoneName(Zone::Highbank),   {-1295,-1330, 108}}, // Pass beside the turnout
+        {zoneName(Zone::Highbank),   {-1284,-1330, 108}}, // Beacon beside the turnout
     }};
     return stops;
 }

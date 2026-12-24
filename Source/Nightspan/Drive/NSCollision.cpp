@@ -73,10 +73,6 @@ static void sweepBuildings(WallContact& hit, const City& city, V3 start, V2 move
 // At a junction the driveable area is the union, even where the widths differ.
 // The twin vaults share an overhead beam. Their center strip stays open all
 // the way through the portals, with raised maintenance walks at halfWidth.
-static float edgeRadius(const Road& road) {
-    const bool walk = road.deck == Deck::Ground && road.kind != Street::Ridge;
-    return road.halfWidth + (walk ? 2.15f : 0.f);
-}
 
 static V2 toSpine(const Road& road, int i, V2 point) {
     const V2 a = road.path[i].xy(), d = road.path[i + 1].xy() - a;
@@ -98,7 +94,7 @@ static void sweepEdge(WallContact& hit, const City& city, std::span<const Span> 
         V2 correction{};
         for (Span span : spans) {
             const Road& road = city.roads[span.road];
-            const float radius = edgeRadius(road);
+            const float radius = road.edgeRadius();
             const V2 delta = toSpine(road, span.segment, p);
             const float gap = len(delta) - radius;
             if (gap <= 0 && len(toSpine(road, span.segment, end)) <= radius) return;
@@ -119,7 +115,7 @@ static void sweepEdge(WallContact& hit, const City& city, std::span<const Span> 
         }
 
         const Road& road = city.roads[closest.road];
-        const float radius = edgeRadius(road);
+        const float radius = road.edgeRadius();
         float inside = time, outside = hit.time;
         for (int i = 0; i < 12; ++i) {
             const float mid = (inside + outside) * .5f;
@@ -152,7 +148,7 @@ static void sweepPavement(WallContact& hit, const City& city, V3 start, V2 move,
         // cannot open a hole in a rail, even if it is closer in plan.
         if (std::abs(lerp(a.z, b.z, t) - start.z) > 1.f) continue;
         const float distance = len(lerp(a.xy(), b.xy(), t) - start.xy());
-        const float radius = edgeRadius(road);
+        const float radius = road.edgeRadius();
         if (distance > radius + reach + 1.f) continue;
         if (distance + reach < radius) return;
         if (count < local.size()) {
@@ -201,7 +197,7 @@ static void resolveWall(Vehicle& v, V2 normal, V2 forward, V2 half) {
 
 static void followRoad(Vehicle& v, const City& city) {
     const Hit h = city.sample(v.p, v.road);
-    if (!h.valid() || std::abs(h.groundZ - v.p.z) > 1.f || h.distance > edgeRadius(city.roads[h.road])) return;
+    if (!h.valid() || std::abs(h.groundZ - v.p.z) > 1.f || h.distance > city.roads[h.road].edgeRadius()) return;
     v.road = h.road;
     v.p.z = h.groundZ;
 }

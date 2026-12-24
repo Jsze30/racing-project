@@ -1,0 +1,370 @@
+#include "NSGame.h"
+
+#include <iomanip>
+#include <iostream>
+#include <stdexcept>
+
+using namespace night;
+using Map = std::shared_ptr<const City>;
+
+static void require(bool ok, const char* message) {
+    if (!ok) throw std::runtime_error(message);
+}
+
+static int roadId(const City& city, std::string_view name, Deck deck) {
+    for (int i = 0; i < int(city.roads.size()); ++i) {
+        const Road& road = city.roads[i];
+        if (road.name == name && road.deck == deck) return i;
+    }
+    throw std::runtime_error("Missing road " + std::string(name));
+}
+
+static Game start(const Map& city, Model model, int id, float station) {
+    require(station > 0 && station < city->roads.at(id).length(), "Invalid lane station");
+    const Spawn spawn = laneSpawn(*city, id, station);
+    const Hit hit = city->sample(spawn.p, id);
+    require(hit.road == id && hit.distance < hit.halfWidth &&
+            std::abs(hit.groundZ - spawn.p.z) < .05f, "Invalid lane spawn");
+    Game game(city);
+    game.setVehicle(model, spawn);
+    // Defer traffic recruitment past the end of each isolated maneuver.
+    game.traffic.cars.clear();
+    game.traffic.decisionClock = 60;
+    return game;
+}
+
+static void drive(Game& g, Controls input, int ticks = 1, bool allowImpact = false) try {
+    const double before = g.seconds;
+    g.frame(ticks * FixedDt, input);
+    const Vehicle& v = g.player;
+    require(!g.paused() && std::abs(g.seconds - before - ticks * FixedDt) < 1e-6,
+            "Unexpected simulation clock step");
+    require(std::isfinite(len2(v.p)) && std::isfinite(len2(v.velocity)) &&
+            std::isfinite(v.yaw + v.pitch + v.roll + v.yawRate + v.heave + v.rpm + v.impact) &&
+            std::isfinite(len2(g.camera().p)), "Nonfinite vehicle or camera");
+    require(v.road >= 0 && v.road < int(g.city->roads.size()), "Missing road");
+    bool grounded = false;
+    for (const Wheel& w : v.wheels) {
+        require(std::isfinite(w.load + w.omega + w.travel + w.slip + w.slide), "Nonfinite wheel");
+        grounded |= w.contact && w.load > 0;
+    }
+    require(grounded, "Lost wheel support");
+    require(allowImpact || v.impact == 0, "Unexpected collision");
+} catch (const std::runtime_error&) {
+    const Vehicle& v = g.player;
+    std::cerr << "  t=" << g.seconds << " s   road=" << v.road << "   xyz=("
+              << v.p.x << ", " << v.p.y << ", " << v.p.z << ") m   " << v.kmh()
+              << " km/h   roll=" << degrees(v.roll) << " deg   pitch=" << degrees(v.pitch)
+              << " deg   brake=" << v.brakeDemand << '\n';
+    throw;
+}
+
+static void launch(Game& g, bool analog, float kmh, int ticks = 1) {
+    const double startTime = g.seconds;
+    while (g.player.kmh() < kmh) {
+        require(g.seconds - startTime < 20, "Acceleration timed out");
+        drive(g, {.throttle = 1, .analog = analog}, ticks);
+    }
+    require(g.player.speed() > 0 && g.traffic.cars.empty(), "Invalid acceleration run");
+}
+
+// Capture the first stopped sample only after half a second of sustained rest.
+static auto brake(Game& g, bool analog, int ticks = 1) {
+    const double begin = g.seconds;
+    double meters = 0;
+    int held = 0;
+    std::pair<double, double> stop{};
+    while (held < 60) {
+        require(g.seconds - begin < 12, "Braking timed out");
+        const V3 previous = g.player.p;
+        drive(g, {.brake = 1, .analog = analog}, ticks);
+        meters += len(g.player.p - previous);
+        if (g.player.kmh() < .5f) {
+            if (!held) stop = {g.seconds - begin, meters};
+            held += ticks;
+        } else {
+            held = 0;
+        }
+    }
+    require(stop.second > 0 && g.player.braking, "Invalid braking run");
+    return stop;
+}
+
+static void straight(Game g, bool analog) {
+    const V3 origin = g.player.p;
+    launch(g, analog, 100);
+    const float speed = g.player.kmh();
+    const double time = g.seconds;
+    const float distance = len(g.player.p - origin);
+    std::cout << "  0-100 km/h " << time << " s / " << distance << " m\n";
+    g.action(Action::Reverse);
+    require(g.player.gear > 0, "Reverse engaged at speed");
+    const auto [seconds, meters] = brake(g, analog);
+    std::cout << "  stop from " << speed << " km/h " << seconds << " s / " << meters << " m\n";
+}
+
+static void reverseDrive(Game g, bool analog) {
+    for (int i = 0; i < 30; ++i) drive(g, {.brake = 1, .analog = analog});
+    g.action(Action::Reverse);
+    require(g.player.gear == -1, "Reverse unavailable at rest with brakes held");
+    const V3 stopped = g.player.p;
+    const V2 forward = dir(g.player.yaw);
+    float peak = 0;
+    for (int i = 0; i < 360; ++i) {
+        drive(g, {.throttle = 1, .analog = analog});
+        peak = std::max(peak, -g.player.speed());
+    }
+    const float backwards = dot((stopped - g.player.p).xy(), forward);
+    require(backwards > 1 && peak <= (spec(g.player.model).bike ? 1.5f : 5.f) + .25f,
+            "Reverse distance or speed outside limits");
+    brake(g, analog);
+    g.action(Action::Reverse);
+    require(g.player.gear > 0, "Could not return to drive");
+    std::cout << "  reverse " << peak << " m/s peak / " << backwards << " m in 3 s\n";
+}
+
+static void turn(Game g, bool analog, bool rearBrake) {
+    launch(g, analog, 55);
+    const Vehicle entry = g.player;
+    float roll = 0, slip = 0, yawRate = 0;
+    for (int i = 0; i < 96; ++i) {
+        drive(g, {.steer = analog ? -.8f : -1.f, .throttle = analog ? .65f : 1.f,
+                  .handbrake = rearBrake, .analog = analog});
+        const Vehicle& v = g.player;
+        roll = std::max(roll, std::abs(v.roll - entry.roll));
+        slip = std::max(slip, std::abs(wrapAngle(heading(v.velocity.xy()) - v.yaw)));
+        yawRate = std::max(yawRate, std::abs(v.yawRate));
+    }
+    const float lateral = cross(dir(entry.yaw), (g.player.p - entry.p).xy());
+    std::cout << (rearBrake ? "  rear brake" : "  throttle  ")
+              << "   peak yaw " << degrees(yawRate) << " deg/s   roll change " << degrees(roll)
+              << " deg   sideslip " << degrees(slip) << " deg   lateral " << lateral << " m\n";
+    require(yawRate > .01f && roll > .0001f && lateral < 0, "No left turn or body response");
+    require(!rearBrake || g.player.braking, "Rear brake ignored");
+}
+
+static double reversal(const Game& initial, bool analog, int ticks) {
+    std::array<double, 3> stops{};
+    for (double& meters : stops) {
+        Game g = initial;
+        launch(g, analog, 80, ticks);
+        // Split the frame at each 18-tick input edge, including at 30 Hz.
+        for (float steer : {-1.f, 1.f})
+            for (int i = 0; i < 18; i += ticks)
+                drive(g, {.steer = steer, .analog = analog}, std::min(ticks, 18 - i));
+        meters = brake(g, analog, ticks).second;
+    }
+    std::sort(stops.begin(), stops.end());
+    return stops[1];
+}
+
+static void crossing(const Map& city, Model model, bool analog, Deck deck) {
+    const bool bridge = deck == Deck::HighBridge;
+    const int id = roadId(*city, bridge ? "High Bridge" : "Bay Tunnel", deck);
+    const float length = city->roads[id].length();
+    Game g = start(city, model, id, bridge ? length - 35 : length / 2);
+    const V3 origin = g.player.p;
+    while (len(g.player.p - origin) < 60) {
+        require(g.seconds < 12, "Deck crossing timed out");
+        drive(g, {.throttle = 1, .analog = analog});
+        const Hit hit = city->sample(g.player.p, g.player.road);
+        if (!hit.valid() || city->roads[hit.road].deck != deck) {
+            std::cerr << "  t=" << g.seconds << " s   elevation " << origin.z << " to "
+                      << g.player.p.z << " m   " << g.notice << '\n';
+            throw std::runtime_error("Left the supported deck");
+        }
+        require(std::abs(hit.groundZ - g.player.p.z) < .1f && hit.distance <= hit.halfWidth,
+                "Lost pavement contact");
+    }
+    if (bridge) require(g.player.road != id && g.player.p.z > 30, "Missed bridge joint");
+    else require(g.player.p.z < -20, "Wrong tunnel depth");
+    std::cout << "  elevation " << g.player.p.z << " m after 60 m\n";
+}
+
+static void collision(const Map& city, Model model, bool analog) {
+    const int low = roadId(*city, "Northline Tunnel", Deck::Tunnel);
+    Game under = start(city, model, low, city->roads[low].length() / 2);
+    launch(under, analog, 60);
+    const float wall = city->roads[low].halfWidth;
+    for (int i = 0; i < 480; ++i) {
+        const float before = under.player.kmh();
+        drive(under, {.steer = 1, .throttle = 1, .analog = analog}, 1, true);
+        const Hit hit = city->sample(under.player.p, low);
+        require(hit.road == low && hit.distance < wall, "Escaped the tunnel wall");
+        if (under.player.impact > 0) {
+            std::cout << "  wall " << before << " to " << under.player.kmh() << " km/h"
+                      << "   impact " << under.player.impact << '\n';
+            require(under.player.kmh() < before, "Wall collision did not reduce speed");
+            return;
+        }
+    }
+    throw std::runtime_error("No tunnel wall impact");
+}
+
+static void frozen(Game& g, Screen expected) {
+    require(g.screen == expected, "Wrong menu");
+    const double time = g.seconds;
+    const V3 p = g.player.p;
+    const auto traffic = g.traffic.cars;
+    for (int i = 0; i < 60; ++i) g.frame(2 * FixedDt, {.steer = 1, .throttle = 1});
+    require(g.seconds == time && len2(g.player.p - p) == 0, "Clock or player moved in menu");
+    require(traffic.size() == g.traffic.cars.size(), "Traffic count changed in menu");
+    for (std::size_t i = 0; i < traffic.size(); ++i) {
+        const auto& car = g.traffic.cars[i];
+        require(car.id == traffic[i].id && len2(car.p - traffic[i].p) == 0 &&
+                car.speed == traffic[i].speed, "Traffic advanced in menu");
+    }
+}
+
+static void trafficAndGarage(const Map& city) {
+    Game g(city);
+    require(g.player.model == Model::Kestrel && g.player.parking && g.nav.destination < 0 &&
+            g.view == View::Chase && g.player.road == city->garage.road, "Invalid opening state");
+    for (int i = 0; i < 60; ++i) drive(g, {}, 2);
+    require(!g.traffic.cars.empty(), "No traffic near West Quay");
+    const auto traffic = g.traffic.cars;
+    g.action(Action::Pause);
+    frozen(g, Screen::Pause);
+    g.action(Action::Confirm);
+    for (int i = 0; i < 60; ++i) drive(g, {}, 2);
+    int moving = 0;
+    for (const auto& car : g.traffic.cars)
+        for (const auto& old : traffic)
+            if (car.id == old.id && len(car.p - old.p) > 1) ++moving;
+    require(moving > 0 && g.player.kmh() < .5f, "Traffic or player did not resume correctly");
+    std::cout << "  " << moving << " traffic vehicles moved after resume\n";
+
+    g.action(Action::Garage);
+    g.action(Action::Next);
+    g.action(Action::Back);
+    require(!g.paused() && g.player.model == Model::Kestrel, "Garage cancel changed vehicle");
+    constexpr Action picks[]{Action::Pick1, Action::Pick2, Action::Pick3,
+                             Action::Pick4, Action::Pick5, Action::Pick6};
+    static_assert(std::size(picks) == ModelCount);
+    for (int i = 1; i <= ModelCount; ++i) {
+        const int index = i % ModelCount;
+        const V3 p = g.player.p;
+        g.action(picks[index]);
+        frozen(g, Screen::Garage);
+        require(g.selection == index, "Wrong garage shortcut");
+        g.action(Action::Confirm);
+        drive(g, {});
+        require(g.player.model == Model(index) && g.player.kmh() < .5f &&
+                std::abs(g.player.p.z - p.z) < 1 && g.player.gear > 0,
+                "Garage swap failed or changed decks");
+    }
+}
+
+static void choose(Game& g, int index) {
+    g.action(Action::Routes);
+    require(g.screen == Screen::Routes, "Routes did not open");
+    for (int i = 0; g.selection != index && i < int(destinations().size()); ++i)
+        g.action(g.selection < index ? Action::Next : Action::Prev);
+    require(g.selection == index, "Cannot focus route");
+    g.action(Action::Confirm);
+    require(!g.paused(), "Route confirmation did not resume driving");
+}
+
+static void directions(const Map& city, int index) {
+    Game g(city);
+    choose(g, index);
+    const Navigation& nav = g.nav;
+    const Route& route = nav.route;
+    const Hit goal = city->sample(destinations()[index].p);
+    require(nav.destination == index && goal.valid() && !route.roads.empty() &&
+            route.line.size() >= 2 && route.roads.back() == goal.road &&
+            len(route.line.back() - goal.p) < 1 && len(route.line.front() - g.player.p) < 5,
+            "Route endpoints do not match");
+    require(nav.remaining > 0 && std::isfinite(nav.remaining) && !nav.nextStreet.empty() &&
+            std::isfinite(nav.turnAngle) && nav.turnDistance >= 0 &&
+            nav.turnDistance <= nav.remaining + 1, "Missing or invalid directions");
+    const float remaining = nav.remaining;
+    std::cout << "  " << remaining << " m   " << nav.nextStreet << " in " << nav.turnDistance << " m\n";
+    for (int i = 0; i < 90; ++i) drive(g, {.throttle = 1}, 2);
+    require(nav.destination == index && nav.remaining < remaining - 1, "Guidance made no progress");
+    choose(g, int(destinations().size()));
+    require(nav.destination < 0 && route.roads.empty(), "Clear route failed");
+}
+
+static void controls(Game g, bool analog) {
+    for (View view : {View::Cockpit, View::Nose, View::Chase}) {
+        g.action(Action::Camera);
+        drive(g, {}, 2);
+        require(g.view == view, "Camera cycle failed");
+    }
+    const Lens forward = g.camera();
+    for (int i = 0; i < 30; ++i)
+        drive(g, {.analog = analog, .lookX = .6f, .lookY = .4f}, 2);
+    require(std::abs(wrapAngle(g.camera().yaw - forward.yaw)) > .1f &&
+            std::abs(g.camera().pitch - forward.pitch) > .05f, "Look controls ignored");
+    for (int i = 0; i < 5; ++i) drive(g, {.analog = analog, .lookBack = true}, 2);
+    require(std::cos(g.camera().yaw - g.player.yaw) < -.9f, "Rear view failed");
+    g.action(Action::Photo);
+    frozen(g, Screen::Photo);
+    g.action(Action::Back);
+    g.action(Action::Atlas);
+    frozen(g, Screen::Atlas);
+    g.action(Action::Back);
+    const bool hud = g.hud;
+    g.action(Action::Hud);
+    require(g.hud != hud, "HUD toggle failed");
+    g.action(Action::Hud);
+    const Quality quality = g.quality;
+    g.action(Action::QualitySwitch);
+    require(g.quality != quality, "Quality toggle failed");
+
+    launch(g, analog, 40);
+    for (int i = 0; i < 60; ++i) drive(g, {.analog = analog, .reset = true});
+    require(g.player.kmh() > 1, "Short reset hold triggered recovery");
+    drive(g, {.analog = analog});
+    for (int i = 0; i < 126; ++i) drive(g, {.analog = analog, .reset = true});
+    require(g.player.parking && g.player.kmh() < .5f, "Held reset did not recover vehicle");
+}
+
+int main() {
+    std::cout << std::fixed << std::setprecision(2)
+              << "Nightspan DriveLab | C++ simulation with scripted inputs\n"
+              << "Mac input hardware, Unreal rendering, frame pacing and driving feel remain unverified.\n";
+    const auto city = std::make_shared<const City>(makeCity());
+    int failed = 0, total = 0;
+    auto check = [&](std::string_view name, auto run) {
+        ++total;
+        std::cout << name << std::endl;
+        try {
+            run();
+        } catch (const std::exception& error) {
+            ++failed;
+            std::cerr << "FAIL " << name << " - " << error.what() << '\n';
+        }
+    };
+    check("West Quay traffic, pause and garage", [&] { trafficAndGarage(city); });
+    for (int i = 0; i < int(destinations().size()); ++i)
+        check(destinations()[i].name, [&] { directions(city, i); });
+
+    const int kiln = roadId(*city, "Kiln Coast Road", Deck::Ground);
+    std::cout << "Kiln Coast Road, forward lane at 1000 m | 120 Hz physics\n";
+    for (int i = 0; i < ModelCount; ++i) {
+        const Model model = Model(i);
+        for (bool analog : {false, true}) {
+            const std::string label = std::string(spec(model).name) + (analog ? " analog " : " keyboard ");
+            const Game initial = start(city, model, kiln, 1000);
+            check(label + "straight", [&] { straight(initial, analog); });
+            check(label + "reverse", [&] { reverseDrive(initial, analog); });
+            for (bool rearBrake : {false, true})
+                check(label + (rearBrake ? "rear brake turn" : "power turn"),
+                      [&] { turn(initial, analog, rearBrake); });
+            check(label + "80 km/h steering reversal", [&] {
+                const double slow = reversal(initial, analog, 4);
+                const double fast = reversal(initial, analog, 2);
+                std::cout << "  median stop after reversal, 30 Hz " << slow << " m / 60 Hz " << fast << " m\n";
+                require(std::abs(slow - fast) <= .05 * fast, "Stopping distances differ by over 5%");
+            });
+            check(label + "High Bridge", [&] { crossing(city, model, analog, Deck::HighBridge); });
+            check(label + "Bay Tunnel", [&] { crossing(city, model, analog, Deck::Tunnel); });
+            check(label + "Northline Tunnel wall", [&] { collision(city, model, analog); });
+            if (i == 0) check(label + "camera, menus and recovery", [&] { controls(initial, analog); });
+        }
+    }
+    std::cout << total - failed << "/" << total << " checks passed\n";
+    return failed ? 1 : 0;
+}

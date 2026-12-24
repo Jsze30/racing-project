@@ -247,9 +247,9 @@ void wheelCut(Geo g, Mat paint, float axle, float radius) {
     g.tri(liner(1),{liner(1).x,depth,.114f},foot,recess);
     // Fan out from the two ends of the shoulder to the lower jambs.
     for (float sign : {-1.f,1.f}) {
-        float edge = axle+sign*.52f, foot = axle+sign*(reach+.025f);
+        float edge = axle+sign*.52f, jambX = axle+sign*(reach+.025f);
         auto jamb = [&](float v) {
-            return flank(lerp(edge,foot,v),lerp(edgeZ(edge),lowerZ(foot),v));
+            return flank(lerp(edge,jambX,v),lerp(edgeZ(edge),lowerZ(jambX),v));
         };
         for (int i=0; i<12; ++i) {
             float a = i/12.f, b = (i+1)/12.f;

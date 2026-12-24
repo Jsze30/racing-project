@@ -22,6 +22,10 @@ struct Road {
     std::vector<V3> path;
     std::vector<float> arc;
     float length() const{return arc.empty()?0:arc.back();}
+    // Hard rail or outside edge of the paved walk, also the tire support boundary.
+    float edgeRadius() const {
+        return halfWidth + (deck == Deck::Ground && kind != Street::Ridge ? 2.15f : 0.f);
+    }
     V3 at(float s) const;
     V3 tangent(float s) const;
     float bank(float s) const; // Positive = surface descends to the right.

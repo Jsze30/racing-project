@@ -1,0 +1,276 @@
+#include "NSGame.h"
+
+namespace night {
+namespace {
+
+float interpolateAngle(float a, float b, float t) {
+    return a + wrapAngle(b - a) * t;
+}
+
+void sampleControls(Controls& input, const Controls& raw, float speed) {
+    float steer = clamp(raw.steer, -1, 1);
+    const float gas = sat(raw.throttle), brake = sat(raw.brake);
+    if (raw.analog) {
+        input.steer = lerp(steer, steer * steer * steer, .4f * sat(speed / 30));
+        input.throttle = gas;
+        input.brake = brake;
+    } else {
+        if (input.steer * steer < 0) steer = 0;
+        input.steer = approach(input.steer, steer, FixedDt / (steer == 0 ? .12f : .25f));
+        input.throttle = approach(input.throttle, gas, FixedDt / (gas > input.throttle ? .15f : .1f));
+        input.brake = approach(input.brake, brake, FixedDt / (brake > input.brake ? .075f : .1f));
+    }
+    input.handbrake = raw.handbrake;
+    input.analog = raw.analog;
+    input.lookX = raw.lookX;
+    input.lookY = raw.lookY;
+    input.lookBack = raw.lookBack;
+    input.reset = raw.reset;
+}
+
+bool safeGap(const Spawn& spawn, const Traffic& traffic, const Spec& candidate) {
+    const float radius = .5f * candidate.length + 3.4f;
+    for (const TrafficCar& car : traffic.cars) {
+        const V3 separation = car.p - spawn.p;
+        if (std::abs(separation.z) > 4 || len2(separation) > 160.f * 160.f) continue;
+        const float closing = -dot(separation, car.velocity) / std::max(1.f, len2(car.velocity));
+        if (len2(separation + car.velocity * clamp(closing, 0, 3)) < radius * radius) return false;
+    }
+    return true;
+}
+
+Spawn safeSpawn(const Game& game, Model model) {
+    const City& city = *game.city;
+    const Vehicle& v = game.player;
+    const Hit here = city.sample(v.p, v.road);
+    if (!here.valid() || here.road == city.garage.road) return city.garage;
+    const Road& road = city.roads[here.road];
+    const bool forward = road.oneWay || dot(dir(v.yaw), here.tangent.xy()) >= 0;
+    const Spec& candidate = spec(model);
+    const float margin = std::min(road.length() * .5f, 17.f + .5f * candidate.length);
+    for (int i = 0; i <= 16; ++i) {
+        const float delta = float((i + 1) / 2) * (i % 2 ? 10.f : -10.f);
+        const float s = clamp(here.s + delta, margin, road.length() - margin);
+        const Spawn spawn = laneSpawn(city, here.road, s, forward);
+        if (!safeGap(spawn, game.traffic, candidate)) continue;
+        const Hit sample = city.sample(spawn.p, spawn.road);
+        if (sample.road == spawn.road && std::abs(sample.groundZ - spawn.p.z) < .35f) return spawn;
+    }
+    return city.garage;
+}
+
+void show(Game& game, Screen next, int focus = 0) {
+    const bool preview = game.screen == Screen::Garage || game.screen == Screen::Photo ||
+                         next == Screen::Garage || next == Screen::Photo;
+    game.screen = next;
+    game.selection = focus;
+    game.resetTime = 0;
+    game.needResetRelease = game.filtered.reset;
+    game.filtered = {};
+    game.accumulator = 0;
+    game.previous = game.player;
+    if (preview) {
+        game.rig.cut = true;
+        game.rig.update(game.visible(), *game.city, {}, next, game.view, 0);
+    }
+    game.lastLens = game.rig.lens;
+}
+
+int trafficTarget(const City& city, const Vehicle& player) {
+    if (zoneAt(player.p.xy()) == Zone::Highbank) return 12;
+    if (player.road >= 0 && city.roads[player.road].kind == Street::Express) return 18;
+    return 24;
+}
+
+} // namespace
+
+Game::Game(std::shared_ptr<const City> map, Quality preset)
+    : city(std::move(map)), quality(preset) {
+    setVehicle(Model::Kestrel, city->garage);
+}
+
+void Game::notify(std::string text) {
+    notice = std::move(text);
+    noticeTime = 2.4f;
+}
+
+void Game::setVehicle(Model model, Spawn spawn) {
+    player = spawnVehicle(model, spawn);
+    traffic.clearAt(spawn.p, 7);
+    filtered = {};
+    resetTime = 0;
+    rig = {};
+    // Derive road pitch and wheel support before placing the camera.
+    integrateVehicle(player, {}, *city, FixedDt);
+    previous = player;
+    rig.update(player, *city, {}, Screen::Drive, view, 0);
+    lastLens = rig.lens;
+    if (nav.destination >= 0) nav.choose(nav.destination, *city, player);
+}
+
+void Game::recover() {
+    setVehicle(player.model, safeSpawn(*this, player.model));
+    needResetRelease = true;
+    notify(player.road == city->garage.road ? "West Quay Garage" : "Back on the road");
+}
+
+void Game::frame(float delta, Controls raw) {
+    if (!std::isfinite(delta) || delta <= 0) return;
+    delta = std::min(.125f, delta);
+    uiTime += delta;
+    noticeTime = std::max(0.f, noticeTime - delta);
+    if (paused()) {
+        if (screen == Screen::Garage || screen == Screen::Photo) {
+            rig.update(visible(), *city, raw, screen, view, delta);
+            lastLens = rig.lens;
+        }
+        return;
+    }
+    accumulator += delta;
+    while (accumulator >= FixedDt) {
+        accumulator -= FixedDt;
+        seconds += FixedDt;
+        if (!raw.reset) {
+            resetTime = 0;
+            needResetRelease = false;
+        } else if (!needResetRelease) {
+            resetTime += FixedDt;
+            if (resetTime >= 1.f - 1.e-6f) recover();
+        }
+        const bool cut = rig.cut || raw.lookBack != filtered.lookBack;
+        sampleControls(filtered, raw, std::abs(player.speed()));
+        previous = player;
+        lastLens = rig.lens;
+        integrateVehicle(player, filtered, *city, FixedDt);
+        traffic.tick(*city, player, seconds, FixedDt, trafficTarget(*city, player));
+        constrainVehicle(player, *city, previous.p, FixedDt);
+        if (!std::isfinite(len2(player.p)) || !std::isfinite(player.heave) ||
+            player.heave < -2.f) {
+            setVehicle(previous.model, city->garage);
+            notify("West Quay Garage");
+        }
+        nav.update(*city, player, FixedDt);
+        rig.update(player, *city, filtered, screen, view, FixedDt);
+        if (cut) lastLens = rig.lens;
+    }
+}
+
+void Game::action(Action command) {
+    const int pick = int(command) - int(Action::Pick1);
+    if (pick >= 0 && pick < ModelCount && (screen == Screen::Drive || screen == Screen::Garage)) {
+        if (screen != Screen::Garage) show(*this, Screen::Garage, pick);
+        else selection = pick;
+        return;
+    }
+    if (command == Action::Back || command == Action::Pause) {
+        show(*this, paused() ? Screen::Drive : Screen::Pause);
+        return;
+    }
+    if (command == Action::Hud) {
+        hud = !hud;
+        return;
+    }
+    if (command == Action::QualitySwitch) {
+        quality = quality == Quality::High ? Quality::Core : Quality::High;
+        notify(quality == Quality::High ? "High graphics" : "Core graphics");
+        return;
+    }
+    if (command == Action::Garage) {
+        if (screen == Screen::Garage) show(*this, Screen::Drive);
+        else show(*this, Screen::Garage, int(player.model));
+        return;
+    }
+    if (command == Action::Routes || command == Action::Atlas) {
+        const auto next = command == Action::Routes ? Screen::Routes : Screen::Atlas;
+        const int district = nav.destination >= 0 ? nav.destination : int(zoneAt(player.p.xy()));
+        if (screen == next) show(*this, Screen::Drive);
+        else show(*this, next, district);
+        return;
+    }
+    if (command == Action::Photo) {
+        show(*this, screen == Screen::Photo ? Screen::Drive : Screen::Photo);
+        return;
+    }
+    if (!paused()) {
+        if (command == Action::Camera) {
+            view = View((int(view) + 1) % 3);
+            rig.cut = true;
+        } else if (command == Action::Reverse) {
+            if (len(player.velocity.xy()) < .3f && (player.parking || filtered.brake > .1f) &&
+                filtered.throttle < .01f) {
+                player.gear = player.gear < 0 ? 1 : -1;
+                player.shiftTime = 0;
+                notify(player.gear < 0 ? "Reverse" : "Drive");
+            } else {
+                notify("Stop and hold the brake to shift");
+            }
+        }
+        return;
+    }
+    if (screen == Screen::Photo) {
+        if (command == Action::Confirm) requestPhoto = true;
+        return;
+    }
+    if (command == Action::Prev || command == Action::Next) {
+        const int count = screen == Screen::Garage ? ModelCount :
+                          screen == Screen::Pause ? 6 : int(destinations().size()) + 1;
+        selection = (selection + count + (command == Action::Next ? 1 : -1)) % count;
+        return;
+    }
+    if (command != Action::Confirm) return;
+    if (screen == Screen::Pause) {
+        switch (selection) {
+            case 0: show(*this, Screen::Drive); break;
+            case 1: action(Action::Garage); break;
+            case 2: action(Action::Atlas); break;
+            case 3: action(Action::QualitySwitch); break;
+            case 4: action(Action::Hud); break;
+            case 5: requestQuit = true; break;
+        }
+    } else if (screen == Screen::Garage) {
+        const Model model = Model(selection);
+        if (model != player.model) setVehicle(model, safeSpawn(*this, model));
+        show(*this, Screen::Drive);
+    } else {
+        nav.choose(selection, *city, player);
+        show(*this, Screen::Drive);
+    }
+}
+
+Vehicle Game::visible() const {
+    if (screen == Screen::Garage && selection != int(player.model)) {
+        Vehicle preview = spawnVehicle(Model(selection), {player.p, player.yaw, player.road});
+        integrateVehicle(preview, {}, *city, FixedDt);
+        return preview;
+    }
+    if (paused()) return player;
+    const float f = sat(float(accumulator / FixedDt));
+    Vehicle v = player;
+    v.p = lerp(previous.p, player.p, f);
+    v.yaw = interpolateAngle(previous.yaw, player.yaw, f);
+    v.pitch = lerp(previous.pitch, player.pitch, f);
+    v.roll = lerp(previous.roll, player.roll, f);
+    v.heave = lerp(previous.heave, player.heave, f);
+    for (int i = 0; i < 4; ++i) {
+        const Wheel& a = previous.wheels[i];
+        Wheel& b = v.wheels[i];
+        b.travel = lerp(a.travel, b.travel, f);
+        b.spin = interpolateAngle(a.spin, b.spin, f);
+        b.steer = lerp(a.steer, b.steer, f);
+    }
+    return v;
+}
+
+Lens Game::camera() const {
+    Lens lens = rig.lens;
+    if (paused()) return lens;
+    const float f = sat(float(accumulator / FixedDt));
+    lens.p = lerp(lastLens.p, lens.p, f);
+    lens.yaw = interpolateAngle(lastLens.yaw, lens.yaw, f);
+    lens.pitch = lerp(lastLens.pitch, lens.pitch, f);
+    lens.roll = lerp(lastLens.roll, lens.roll, f);
+    lens.fov = lerp(lastLens.fov, lens.fov, f);
+    return lens;
+}
+
+} // namespace night
