@@ -219,63 +219,67 @@ bool hasClearance(const City& city,V2 p) {
     return true;
 }
 
-void fir(Geo g,V3 base,float h,int detail,Rng& source) {
+// Keep the trunk on one axis through the crest, even when the distant
+// mesh drops the road bank and the root must reach the hillside below.
+void fir(Geo g,V3 base,float h,int detail,Rng& source,int passLayers=0,float drop=0) {
     Rng rng{source.next()};
     float width=h*rng.range(.16f,.226f);
-    RGB needles=mixColor(0x284543,0x4b6759,rng.value());
+    float shade=rng.value();
     float angle=rng.range(0,Tau);
     V3 axis{dir(angle)*rng.range(-.065f,.065f)*h,h};
-    float skirt=rng.range(.18f,.31f);
-    Mat bark{0x544338,.77f,0,0,Surface::Concrete};
+    float skirt=passLayers ? rng.range(.21f,.32f) : rng.range(.18f,.31f);
+    V3 root=base-axis*((1.4f+drop)/h),leader=base+axis;
+    Mat bark{0x403733,.77f,0,0,Surface::Concrete};
+    if (!detail) g.cone(root,leader,h*.018f,0,bark,3,false);
+    else {
+        V3 foot{dir(angle)*(.016f*h),0};
+        g.tri(root-foot,root+foot,leader,bark);
+        foot={right(foot.xy()),0};
+        g.tri(root-foot,root+foot,leader,bark);
+    }
     if (detail==2) {
-        V3 root=base-Up*1.5f,foot{dir(angle)*(.023f*h),0};
-        g.tri(root-foot,root+foot,base+axis*.62f,{bark.color,.8f});
-        for (int i=0;i<4;++i) {
-            float t=i*.25f;
-            V3 arm{dir(angle+i*2.4f)*(width*(1-.86f*t)),0};
+        RGB needles=mixColor(0x284543,0x4b6759,shade);
+        for (int i=0;i<3;++i) {
+            float t=i*.275f;
+            V3 arm{dir(angle+i*1.31f)*(width*(1-.82f*t)),0};
             V3 fork=base+axis*lerp(skirt,1.f,t);
-            V3 peak=base+axis*lerp(skirt,1.f,std::min(1.f,t+.43f));
-            g.tri(fork-arm*rng.range(.71f,1.12f)-Up*(h*.064f),fork+arm,peak,
-                  {tint(needles,.73f+.42f*t),.78f});
+            V3 peak=base+axis*lerp(skirt,1.f,std::min(1.f,t+.64f));
+            g.tri(fork-arm*rng.range(.78f,1.12f)-Up*(h*.07f),fork+arm,peak,
+                  {tint(needles,.68f+.42f*t),.78f});
         }
         return;
     }
 
-    g.cone(base-Up*1.4f,base+axis*.69f,h*.018f,0,bark,3,false);
-    // The two-sided sprays share a dark spine. Leave sky between each year's
-    // growth and fold a shorter fan of needles under the long, wet tips.
-    int layers=detail ? 5 : 7;
-    auto stem=[&](float t) {
-        RGB core=tint(needles,.47f+.38f*t);
-        return g.vertex(base+axis*lerp(skirt,1.f,t),Up,{},{core,.86f});
-    };
-    auto low=stem(0),previous=low;
-    float twist=rng.range(2.23f,2.72f);
-    float t=0;
-    for (int layer=0;layer<layers;++layer) {
-        float next=layer+1==layers ? 1.f : (layer+1+rng.range(-.2f,.2f))/layers;
-        auto high=stem(next);
+    int layers=passLayers ? passLayers : 6;
+    float twist=rng.range(1.14f,1.42f);
+    RGB tone=mixColor(0x86aaba,0xc4e9ec,shade);
+    for (int i=0;i<layers;++i) {
+        Rng tier{rng.next()};
+        float t=(i+tier.range(-.13f,.13f))/layers;
+        float reach=width*(1-.61f*t-.34f*t*t)*tier.range(.86f,1.09f);
         V3 fork=base+axis*lerp(skirt,1.f,t);
-        float reach=width*(1-.55f*t-.41f*t*t)*rng.range(.84f,1.04f);
-        for (int j=0;j<3;++j) {
-            V2 arm=dir(angle+twist*layer+j*Tau/3+rng.range(-.27f,.27f));
-            float radius=reach*rng.range(.74f,1.13f);
-            float drop=radius*rng.range(-.05f,.54f);
-            V3 tip=fork+V3{arm*radius,-drop};
-            RGB fresh=tint(needles,rng.range(.85f,1.15f)+.28f*t);
-            auto end=g.vertex(tip,{arm,.62f},{},{fresh,.53f,0,.025f});
-            g.face(j==2 ? previous : low,end,high);
-            if (j==0) {
-                V2 side=arm*.61f-right(arm)*.4f;
-                V3 fringe=fork+V3{side*radius,-drop*.61f-radius*rng.range(.19f,.4f)};
-                auto tail=g.vertex(fringe,{side,.17f},{},{tint(fresh,.67f),.79f});
-                g.face(low,tail,end);
-                if (detail ? layer==1 : layer%2==1) g.face(low,high,tail);
-            }
+        V2 arm=dir(angle+i*twist+tier.range(-.24f,.24f));
+        // Taper each pair of branches toward the leader. The bottom
+        // center of the fir cutout is the stem, as on the folded sprays.
+        float span=std::min(2.4f/layers,1-t);
+        V3 peak=fork+axis*((1-skirt)*span);
+        V3 across{arm*reach,reach*tier.range(-.22f,.22f)};
+        V3 tip{across.xy()*(1-.96f*span/(1-t)),0};
+        RGB fresh=tint(tone,tier.range(.79f,1.02f)+.19f*t);
+        g.panel(peak-tip,peak+tip,fork+across,fork-across,{fresh,.67f,0,.18f,Surface::Foliage},
+                {.504f,.504f},{.996f,.504f},{.996f,.996f},{.504f,.996f});
+        // Older limbs hang under their own weight. Short new growth
+        // turns upward. Keep the same main branches at middle distance.
+        if (detail || i==layers-1 || (!passLayers && i%3)) continue;
+        for (float side : {-1.f,1.f}) {
+            if (!passLayers && side<0) continue;
+            V2 out=rotate(right(arm)*side,tier.range(-.36f,.36f));
+            float radius=reach*tier.range(.85f,1.08f);
+            V3 limb{out*radius,radius*(tier.range(-.39f,-.17f)+.55f*t)};
+            V3 spread{right(out)*(.53f*radius),side*tier.range(.25f,.39f)*radius};
+            V3 joint=fork+axis*(tier.range(.47f,.77f)/layers);
+            g.bough(joint+limb*.46f,spread,limb*.54f,3,tint(fresh,tier.range(.81f,1.13f)));
         }
-        previous=low;
-        low=high;
-        t=next;
     }
 }
 
@@ -294,80 +298,13 @@ void grove(Geo g,const City& city,V3 a,V3 b,V3 c,V3 d,int detail,Rng& rng,int& s
     Rng sapling{rng.next()};
     if (detail<2 || h>13) fir(g,p,h,detail,rng);
     // Grow a second, shorter generation in pockets on the same ground patch.
-    int cost=detail ? 5 : 24;
+    int cost=detail ? 5 : 14;
     if (detail==2 || spare<cost || sapling.value()>.76f) return;
     V3 q=root(1-u,1-v);
     if (len2(q.xy()-p.xy())<6 || !clear(q)) return;
     float lower=h*sapling.range(.44f,.83f);
     fir(g,q,lower,detail+1,sapling);
     spare-=cost;
-}
-
-// Keep the tips, lean and leader fixed when the folded sprays simplify.
-void passFir(Geo g,V3 base,float h,int layers,int detail,Rng& source,float drop=0) {
-    Rng rng{source.next()};
-    float width=h*rng.range(.16f,.226f);
-    RGB needles=mixColor(0x284543,0x4b6759,rng.value());
-    float angle=rng.range(0,Tau);
-    V3 axis{dir(angle)*rng.range(-.065f,.065f)*h,h};
-    float skirt=rng.range(.21f,.32f);
-    V3 root=base-Up*(1.4f+drop);
-    Mat bark{0x544338,.77f,0,0,Surface::Concrete};
-    if (!detail) g.cone(root,base+axis*.69f,h*.018f,0,bark,3,false);
-    else {
-        V3 foot{dir(angle)*(.022f*h),0};
-        g.tri(root-foot,root+foot,base+axis*.62f,bark);
-    }
-    if (detail==2) {
-        for (int i=0;i<2;++i) {
-            V3 span{dir(angle+i*Pi*.5f)*width,0};
-            V3 fork=base+axis*skirt;
-            g.tri(fork-span*.78f,fork+span*.86f-Up*(h*.06f),base+axis,{needles,.8f});
-            V3 middle=base+axis*.54f;
-            g.tri(middle-span*.76f-Up*(h*.09f),middle+span*.68f,base+axis*.84f,
-                  {tint(needles,.81f),.8f});
-        }
-        return;
-    }
-    float twist=rng.range(2.19f,2.68f);
-    for (int i=0;i<layers;++i) {
-        Rng tier{rng.next()};
-        if (detail && i%3==1) continue;
-        float t=(i+tier.range(-.12f,.12f))/layers;
-        float reach=width*(1-.61f*t-.34f*t*t)*tier.range(.88f,1.05f);
-        V3 fork=base+axis*lerp(skirt,1.f,t);
-        // Span a missing tier at middle distance, tapering into a single leader.
-        float remaining=float(layers-i);
-        float overlap=std::min(2.6f,.75f*remaining+.25f);
-        V3 peak=lerp(fork,base+axis,overlap/remaining);
-        auto top=g.vertex(peak,Up,{},{tint(needles,.53f+.38f*t),.83f});
-        std::array<std::uint32_t,4> tips{},elbows{};
-        for (int j=0;j<4;++j) {
-            float yaw=angle+i*twist+j*Pi*.5f+tier.range(-.21f,.21f);
-            V2 arm=dir(yaw);
-            float radius=reach*tier.range(.75f,1.14f);
-            V3 end=fork+V3{arm*radius,-radius*tier.range(.09f,.5f)};
-            RGB fresh=tint(needles,tier.range(.91f,1.16f)+.23f*t);
-            tips[j]=g.vertex(end,{arm,.46f},{},{fresh,.56f});
-            Rng spray{tier.next()};
-            if (detail) continue;
-            V2 side=dir(yaw-Pi*.25f);
-            V3 bend=fork+V3{side*reach*spray.range(.39f,.64f),reach*spray.range(.04f,.27f)};
-            elbows[j]=g.vertex(bend,{side,.82f},{},{tint(fresh,.71f),.73f});
-            V3 fringe=end-V3{arm*radius*spray.range(.12f,.37f)+right(arm)*radius*.29f,
-                             radius*spray.range(.11f,.4f)};
-            auto tail=g.vertex(fringe,{arm,.12f},{},{tint(fresh,.62f),.8f});
-            g.face(elbows[j],tail,tips[j]);
-        }
-        for (int j=0;j<4;++j) {
-            int k=(j+1)%4;
-            if (detail) g.face(top,tips[j],tips[k]);
-            else {
-                g.face(top,elbows[j],elbows[k]);
-                g.face(elbows[j],tips[j],elbows[k]);
-            }
-        }
-    }
 }
 
 // Split normals at the joints. The wet foot and recessed faces stay dark
@@ -571,7 +508,7 @@ int retainingWalls(Geo g,const City& city,const Cell& cell,int detail,int budget
     // Draw all continuous surfaces first. Only discrete objects use the
     // remaining budget, so a long bend cannot truncate a wall at a tile edge.
     // Credit only the extra faces actually drawn on the pass. Per 14 m section
-    // the two firs add 80/24 and both banks add at most 48/12 (near/mid).
+    // the two firs add 52/18 and both banks add at most 48/12 (near/mid).
     auto first=g.mesh.indices.size();
     auto left=[&] { return budget-int((g.mesh.indices.size()-first)/3); };
     if (detail<2) passSections(city,cell,[&](const Road& road,int i,float step,unsigned seed) {
@@ -599,12 +536,12 @@ int retainingWalls(Geo g,const City& city,const Cell& cell,int detail,int budget
         float lower=rng.range(4.2f,9.7f);
         if (detail==2) {
             float drop=a[1].z-a[0].z;
-            if (trees && height>11 && left()>=5) passFir(g,a[1],height,7,detail,rng,drop);
+            if (trees && height>11 && left()>=5) fir(g,a[1],height,detail,rng,7,drop);
             return;
         }
         if (trees && left()>=(detail ? 5 : 34)) {
-            passFir(g,a[1],height,7,detail,rng);
-            budget+=detail ? 16 : 53;
+            fir(g,a[1],height,detail,rng,7);
+            budget+=detail ? 11 : 31;
         }
         if (p.z<22) return;
         Geo shoulder=g.local(p,heading(direction));
@@ -613,8 +550,8 @@ int retainingWalls(Geo g,const City& city,const Cell& cell,int detail,int budget
             if (i%7==3) {
                 if (!detail && left()>=78) passAccess(shoulder.local({0,-5.22f,0}));
             } else if (trees && left()>=(detail ? 5 : 24)) {
-                passFir(g,lerp(a[1],b[1],.32f)-Up*.8f,lower,4,detail,rng);
-                budget+=detail ? 8 : 27;
+                fir(g,lerp(a[1],b[1],.32f)-Up*.8f,lower,detail,rng,5);
+                budget+=detail ? 7 : 21;
             }
         }
         if (detail || left()<30) return;

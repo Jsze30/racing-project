@@ -48,6 +48,7 @@ struct TrafficCar {
     float s=0,speed=0,desired=0,yaw=0,pitch=0,steer=0,indicator=0,hold=0;
     bool forward=true,braking=false;
     V3 p{},velocity{};
+    double travelMeters=0; // Longitudinal travel, continuous across connectors and stops.
     std::uint32_t color=0;
     int style=0;
     // Connector traversal is owned by the traffic simulation.

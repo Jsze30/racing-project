@@ -477,18 +477,22 @@ void drive(Canvas& c, const Game& game) {
         guidance(c, game.nav, inset);
     }
     const bool holding = game.resetTime > 0 && !game.needResetRelease;
-    const bool firstDrive = game.hud && game.player.parking && game.player.road == game.city->garage.road &&
-                            game.nav.destination < 0 && game.seconds < 15 && game.notice.empty();
+    const float fromBay = len(game.player.p - game.city->garage.p);
+    const bool firstDrive = game.hud && game.player.road == game.city->garage.road &&
+                            game.nav.destination < 0 && fromBay < 5 && game.noticeTime <= 0;
     if (!holding && !firstDrive && (game.noticeTime <= 0 || game.notice.empty())) return;
-    const std::string_view message = holding ? "Reset vehicle" :
-        firstDrive ? "W  Drive      G  Garage      M  Atlas      Esc  Controls" : std::string_view(game.notice);
-    const float alpha = holding ? 1.f : firstDrive ? smooth(0,1,15.f-float(game.seconds)) :
+    const std::string_view controls = game.gamepad
+        ? "RT  Drive    LT  Brake    Left stick  Steer    D-pad up  Garage    Menu  Help"
+        : "W  Drive    S  Brake    A / D  Steer    G  Garage    M  Atlas    Esc  Help";
+    const std::string_view message = holding ? "Reset vehicle" : firstDrive ? controls : std::string_view(game.notice);
+    const float alpha = holding ? 1.f : firstDrive ? smooth(5,2,fromBay) :
         smooth(0,.25f,game.noticeTime);
-    const float width = std::max(168.f, textWidth(message,17)+32);
+    const float size = std::min(17.f,(c.width*.9f-32)/textWidth(message,1));
+    const float width = std::max(168.f, textWidth(message,size)+32);
     const bool aboveMap = game.hud && c.width*.9f-width < 420;
     const V2 p{(c.width-width)*.5f, c.height-inset.y-(aboveMap ? 198 : 48)};
     c.rect(p, {width,48}, Ink, .89f*alpha);
-    c.text(p+V2{width*.5f,14}, message, 17, Paper, Align::Center, alpha);
+    c.text(p+V2{width*.5f,24-size*.59f}, message, size, Paper, Align::Center, alpha);
     if (holding) c.rect(p+V2{0,45}, {width*sat(game.resetTime),3}, Amber);
 }
 
@@ -502,10 +506,10 @@ void menuRow(Canvas& c, V2 p, V2 size, std::string_view label, bool focus,
     c.text({p.x+size.x-13,y+1}, value, height-2, focus ? Amber : Silver, Align::Right);
 }
 
-void menuFooter(Canvas& c, V2 at, float width, std::string_view action) {
+void menuFooter(Canvas& c, const Game& game, V2 at, float width, std::string_view action) {
     c.rect(at, {width,1}, Rule);
-    c.text(at+V2{0,14}, action, 15, Paper);
-    c.text(at+V2{width,14}, "Esc  Back", 15, Silver, Align::Right);
+    c.text(at+V2{0,14}, (game.gamepad ? "A  " : "Return  ") + std::string(action), 15, Paper);
+    c.text(at+V2{width,14}, game.gamepad ? "B  Back" : "Esc  Back", 15, Silver, Align::Right);
 }
 
 void garage(Canvas& c, const Game& game) {
@@ -518,13 +522,13 @@ void garage(Canvas& c, const Game& game) {
     for (int i = 0; i < ModelCount; ++i) {
         const auto model = static_cast<Model>(i);
         menuRow(c, p+V2{0,59.f+float(i)*45}, {254,43}, spec(model).name, i == selected,
-                std::to_string(i+1), model == game.player.model);
+                game.gamepad ? "" : std::to_string(i+1), model == game.player.model);
     }
     const Spec& car = spec(static_cast<Model>(selected));
     paragraph(c, p+V2{0,350}, car.description, 254, 16);
     c.text(p+V2{0,415}, whole(car.mass)+" kg", 17, Paper);
     c.text(p+V2{254,415}, whole(car.redline)+" rpm", 17, Silver, Align::Right);
-    menuFooter(c, p+V2{0,470}, 254, "Return  Drive");
+    menuFooter(c, game, p+V2{0,470}, 254, "Drive");
 }
 
 void pauseMenu(Canvas& c, const Game& game) {
@@ -538,19 +542,20 @@ void pauseMenu(Canvas& c, const Game& game) {
         if (i == 4) value = game.hud ? "On" : "Off";
         menuRow(c, p+V2{0,62.f+float(i)*48}, {274,46}, options[i], game.selection == i, value);
     }
-    menuFooter(c, p+V2{0,375}, 274, "Return  Select");
+    menuFooter(c, game, p+V2{0,375}, 274, "Select");
 
-    constexpr std::pair<std::string_view,std::string_view> bindings[]{
-        {"Drive / brake","W / S"}, {"Steer","A / D"}, {"Handbrake","Space"},
-        {"Reverse","Stop, hold brake (S) + R"}, {"Camera","C"}, {"Rear view","Q"},
-        {"Photo mode","P, then Return to capture"}, {"Garage","G"},
-        {"City atlas","M"}, {"Routes","Tab"}, {"Instruments","H"}, {"Reset","Backspace  1 s"}
+    constexpr std::string_view bindings[][3]{
+        {"Drive / brake","W / S","RT / LT"}, {"Steer","A / D","Left stick"}, {"Handbrake","Space","A"},
+        {"Reverse","Stop, hold S + tap R","Stop, hold LT + tap X"}, {"Camera","C","Y"}, {"Rear view","Q","RB"},
+        {"Photo mode","P, then Return to capture","D-pad down, then A"}, {"Garage","G","D-pad up"},
+        {"City atlas","M","D-pad right"}, {"Routes","Tab","Set in city atlas"}, {"Instruments","H","Pause menu"},
+        {"Reset","Backspace  1 s","D-pad left  1 s"}
     };
     c.text(p+V2{348,13}, "CONTROLS", 15, Amber);
     float y = p.y+66;
-    for (const auto& [action,key] : bindings) {
+    for (const auto& [action,key,pad] : bindings) {
         c.text({p.x+348,y}, action, 16, Silver);
-        c.text({p.x+622,y}, key, 16, Paper, Align::Right);
+        c.text({p.x+622,y}, game.gamepad ? pad : key, 16, Paper, Align::Right);
         y += 29;
     }
 }
@@ -776,7 +781,7 @@ void atlas(Canvas& c, const Game& game, bool stacked) {
         c.text(notes, story->name, 19, SeaGlass);
         paragraph(c, notes+V2{0,30}, story->story, width, 15);
     }
-    menuFooter(c, {p.x,p.y+area.y-34}, listWidth, route ? "Return  Set route" : "Return  Clear");
+    menuFooter(c, game, {p.x,p.y+area.y-34}, listWidth, route ? "Set route" : "Clear");
 }
 } // namespace
 

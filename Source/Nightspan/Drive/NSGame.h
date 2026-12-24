@@ -48,6 +48,7 @@ struct Game {
     float resetTime=0,uiTime=0,noticeTime=0;
     int selection=0,pauseSelection=-1,emergencyResets=0;
     bool hud=true,needResetRelease=false,requestPhoto=false,requestQuit=false;
+    bool gamepad=false;
     std::string notice;
     explicit Game(std::shared_ptr<const City> map,Quality preset=Quality::High);
     void frame(float delta,Controls raw);

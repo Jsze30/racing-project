@@ -116,6 +116,7 @@ struct FNightspanRuntime {
     TArray<FInputKeyEventArgs, TInlineAllocator<12>> transitions;
 
     void keyChanged(const FInputKeyEventArgs& event) {
+        if (event.Event == IE_Pressed) game.gamepad = event.Key.IsGamepadKey();
         if (!started || neutral || game.paused() || !event.EventTimestamp ||
             (event.Event != IE_Pressed && event.Event != IE_Released)) return;
         const FKey& k = event.Key;
@@ -270,8 +271,12 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
             if (FSlateApplication::IsInitialized()) {
                 const auto Platform = FSlateApplication::Get().GetPlatformApplication();
                 const bool Connected = Platform && Platform->IsGamepadAttached();
-                if (State.pad && !Connected) SuspendDrive();
-                State.pad = Connected && (State.pad || Input.analog);
+                if (State.pad && !Connected) {
+                    Game.gamepad = false;
+                    SuspendDrive();
+                }
+                if (Connected && Input.analog) Game.gamepad = true;
+                State.pad = Connected && Game.gamepad;
             }
             if (OldScreen != Game.screen && !Game.paused()) State.neutral = true;
             if (State.neutral && !Game.paused()) {

@@ -271,6 +271,46 @@ static void buildFrontage(const Road& road,float side,auto& place) {
     }
 }
 
+static void markCorners(City& city,const auto& occupied,float reach) {
+    // A second frontage needs a view from the junction into its first bay.
+    // Test after placement so even a later side street can block that view.
+    constexpr float setbackLimit=26, gapLimit=32, firstBay=5;
+    const float search=reach+std::hypot(setbackLimit+firstBay,gapLimit);
+    std::vector<int> nearby;
+    for (int index=0;index<int(city.nodes.size());++index) {
+        const Junction& node=city.nodes[index];
+        if (node.roads.size()<3) continue;
+        V2 p=node.p.xy();
+        nearby.clear();
+        for (int y=cellCoord(p.y-search);y<=cellCoord(p.y+search);++y) {
+            for (int x=cellCoord(p.x-search);x<=cellCoord(p.x+search);++x) {
+                auto it=occupied.find(cellKey(x,y));
+                if (it!=occupied.end()) nearby.insert(nearby.end(),it->second.begin(),it->second.end());
+            }
+        }
+        for (int id : nearby) {
+            Lot& lot=city.lots[id];
+            if (lot.landmark!=Landmark::None || std::abs(lot.base.z-node.p.z)>3) continue;
+            V2 front=dir(lot.yaw), delta=p-lot.base.xy();
+            float setback=dot(delta,front)-lot.size.x*.5f;
+            float side=cross(front,delta);
+            float gap=std::abs(side)-lot.size.y*.5f;
+            if (setback<0 || setback>setbackLimit || gap<0 || gap>gapLimit) continue;
+            auto alongside=[&](int road) {
+                const Road& r=city.roads[road];
+                return r.deck==Deck::Ground && dot(r.outwardAxis(index),front)<-.8f;
+            };
+            if (std::none_of(node.roads.begin(),node.roads.end(),alongside)) continue;
+            V2 bay=lot.base.xy()+front*(lot.size.x*.5f-firstBay)+right(front)*std::copysign(lot.size.y*.5f,side);
+            auto blocks=[&](int other) {
+                const Lot& b=city.lots[other];
+                return id!=other && cutsLot(b,dir(b.yaw),p,bay,.5f);
+            };
+            if (std::none_of(nearby.begin(),nearby.end(),blocks)) lot.streetSides[side>0]=true;
+        }
+    }
+}
+
 void buildLots(City& city) {
     city.lots.clear();
     city.lots.reserve(5000);
@@ -323,6 +363,8 @@ void buildLots(City& city) {
     std::sort(streets.begin(),streets.end(),[&](auto a,auto b){ return order(a)<order(b); });
     for (auto road : streets)
         for (float side : {-1.f,1.f}) buildFrontage(*road,side,place);
+
+    markCorners(city,occupied,reach);
 
     // Publish landmarks first, then stable parcel IDs within each owner cell.
     auto key=[](const Lot& lot) {

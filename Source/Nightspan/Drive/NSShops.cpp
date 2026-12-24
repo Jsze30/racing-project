@@ -966,6 +966,65 @@ void wingBay(Geo g,float width,Zone zone,unsigned seed,int kind,unsigned& seen,
     }
 }
 
+// Between the housing piers, the first window turns the street tenant's
+// room around the corner. Keep the rear delivery door clear in Lantern.
+void cornerShop(Geo lotFrame,const Lot& lot,float side,int room,RGB paint,bool closed,unsigned seen,int detail) {
+    const bool market=lot.zone==Zone::Lantern;
+    const float delivery=market ? 3.f : 0.f;
+    const float width=lot.size.x-5-delivery;
+    const float half=width*.5f;
+    Geo wall=lotFrame.local({delivery*.5f,side*(lot.size.y*.5f-.24f),0},side*Pi*.5f);
+    Rng rng{mixBits(lot.seed^(side<0 ? 0xeb42du : 0x1eb93u))};
+    const int bays=int(std::ceil(width/rng.range(3.6f,4.8f)));
+    const float pitch=width/bays;
+    const float sill=rng.range(.57f,.93f);
+    const float head=sill+rng.range(2.36f,2.73f);
+    const Mat trim=market ? lacquer(paint) : anodized;
+    const RGB light=shopLight(lot.zone,room);
+    const float shade=rng.range(.32f,.49f);
+    seen|=1u<<room;
+    front(wall,.03f,0,(sill+head)*.5f,width,head-sill,shadow);
+    front(wall,.13f,0,(sill-.4f)*.5f,width,sill+.4f,stone);
+    if (detail) {
+        front(wall,shade,0,head+.15f,width,.30f,trim);
+    } else {
+        wall.box({shade*.5f,0,head+.15f},{shade,width,.30f},trim);
+        wall.box({.11f,0,sill},{.22f,width,.085f},nickel);
+        front(wall,shade+.01f,0,head+.25f,width-.12f,.028f,brass);
+    }
+    for (int i=0;i<bays;++i) {
+        if (i) room=nextShop(lot.zone,rng.next(),seen,room).second;
+        const float y=side*((i+.5f)*pitch-half);
+        const float w=pitch-rng.range(.28f,.56f);
+        const float power=closed ? .62f : (i ? rng.range(.87f,1.72f) : 2.08f);
+        wall.interior({.05f,y,(sill+head)*.5f},read,room,w,head-sill,power);
+        const bool blind=closed || rng.index(4)==0;
+        if (blind) front(wall,.075f,y,head-.32f,w,.64f,anodized);
+        if (detail) continue;
+        for (float hand : {-1.f,1.f}) {
+            const float jamb=y+hand*(w*.5f+.055f);
+            front(wall,.18f,jamb,(sill+head)*.5f,.11f,head-sill,trim);
+            Geo reveal=wall.local({.115f,y+hand*w*.5f,0},-hand*Pi*.5f);
+            front(reveal,0,0,(sill+head)*.5f,.13f,head-sill,anodized);
+        }
+        front(wall,.14f,y,head-.48f,w,.067f,anodized);
+        if (blind) {
+            for (int slat=1;slat<=4;++slat)
+                front(wall,.09f,y,head-.14f*slat,w,.026f,nickel);
+        } else if (market && (room==6 || room==7 || room==8)) {
+            const float u=y-side*w*.28f;
+            const float bottom=std::max(2.f,head-1.19f);
+            front(wall,.22f,u,(bottom+.5f+head)*.5f,.024f,head-bottom-.5f,shadow);
+            wall.cone({.22f,u,bottom},{.22f,u,bottom+.5f},.15f,.12f,lit(ivory,1.93f),6);
+            wall.tube({.22f,u,bottom},{.22f,u,bottom+.04f},.155f,trim,6,false);
+        } else {
+            front(wall,.15f,y+side*w*.20f,(sill+head)*.5f,.074f,head-sill,anodized);
+        }
+    }
+    if (market) front(wall,.19f,0,1.84f,width,.12f,lit(0x386989,.38f));
+    front(wall,shade+.01f,-side*width*.16f,head+.045f,width*.56f,.046f,lit(light,closed?.32f:2.65f));
+}
+
 } // namespace
 
 void shopGeometry(Tile& out,const Lot& lot,int detail) {
@@ -1056,6 +1115,12 @@ void shopGeometry(Tile& out,const Lot& lot,int detail) {
             bool hatch=loading && sign==hatchSide && i==0;
             wingBay(g.local({0,y,0}),pitch,zone,wing.next(),kind,seen,loading,hatch,branded,detail);
         }
+    }
+
+    if (market || zone==Zone::Northline || zone==Zone::Highbank) {
+        for (float sign : {-1.f,1.f})
+            if (lot.streetSides[sign>0])
+                cornerShop({out.mesh,pose(lot.base,lot.yaw)},lot,sign,room,paint,closed,seen,detail);
     }
 
     if (detail) {

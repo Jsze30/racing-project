@@ -8,7 +8,6 @@ constexpr Mat pavement{0x9da3af,.39f,0,0,Surface::Asphalt};
 constexpr Mat whiteLine{0xe5e4d9,.42f,0,.065f,Surface::Marking};
 constexpr Mat amberLine{0xf0b844,.42f,0,.055f,Surface::Marking};
 constexpr float paintLift=.008f;
-constexpr float crossingWidth=2.4f;
 constexpr float loweredCurb=.025f;
 constexpr float crownInset=1.45f;
 constexpr float dashPeriod=Road::dashPeriod;
@@ -630,7 +629,7 @@ void crossing(Geo g,V3 origin,V3 p,V3 q,V3 r,V2 axis,float width,float outer) {
         return V3{dot(d.xy(),axis),dot(d.xy(),lateral),d.z};
     };
     V3 a=local(p),b=local(q),c=local(r);
-    float inner=outer-crossingWidth;
+    float inner=outer-Junction::crossingWidth;
     if (std::max({a.x,b.x,c.x})<=inner || std::min({a.x,b.x,c.x})>=outer) return;
     const int bars=int((2*width-.25f)/.87f);
     Geo ink=g.local(Frame{origin+Up*paintLift,{axis,0},{lateral,0},Up});
@@ -677,7 +676,7 @@ void returnCurve(V3 center,V3 p,V3 q,V2 from,V2 to,float widthP,float widthQ,
             step(lerp(mid,end,t),unit(lerp(normal,out,t)),lerp(back,rear,t),height);
         };
         if (outer>0) {
-            const float inner=outer-crossingWidth;
+            const float inner=outer-Junction::crossingWidth;
             constexpr float ease=1.5f;
             cut(inner-ease,.15f);
             cut(inner,loweredCurb);
@@ -757,7 +756,7 @@ void intersection(Geo g,const City& city,const Cell& cell,int node,int detail) {
     };
     auto point=[&](V3 p) {return g.vertex(p,Up,asphaltUV(cell,p),pavement);};
     auto center=point(j.p);
-    const float outer=arms.size()>=3 ? distance-2 : 0;
+    const float outer=arms.size()>=3 ? distance-Junction::setbackFromBar : 0;
     bool crowned=false,landing=false;
     for (int id:arms) {
         const Road& arm=city.roads[id];
@@ -766,24 +765,6 @@ void intersection(Geo g,const City& city,const Cell& cell,int node,int detail) {
         crowned|=std::abs(a.rightEdge.z-a.center.z)>.002f;
     }
     const bool refine=crowned || landing;
-    // At the shoulder the contact owner jumps from a rising ramp to a flat
-    // avenue. Ease the grade across the shoulder and widen it to meet the
-    // full ramp at the cut. Leave room for a tire straddling the edge.
-    auto elevation=[&](V3 p) {
-        if (!landing) return city.sample(p).groundZ;
-        for (int id:arms) {
-            const Road& ramp=city.roads[id];
-            if (ramp.kind!=Street::Ramp) continue;
-            float run=dot((p-j.p).xy(),ramp.outwardAxis(node));
-            if (run<=0) continue;
-            V3 centerline=ramp.at(ramp.a==node ? run : ramp.length()-run);
-            float across=len((p-centerline).xy());
-            float edge=ramp.halfWidth+.3f+crossingWidth*smooth(outer-crossingWidth,distance,run);
-            if (across>=edge+crossingWidth) continue;
-            return lerp(j.p.z,centerline.z,smooth(edge+crossingWidth,edge-crossingWidth,across));
-        }
-        return city.sample(p).groundZ;
-    };
     auto triangle=[&](V3 o,V3 p,V3 q) {
         if (cross((p-o).xy(),(q-o).xy())<.000001f) return;
         auto i=len2(o-j.p)==0 ? center : point(o);
@@ -802,7 +783,7 @@ void intersection(Geo g,const City& city,const Cell& cell,int node,int detail) {
         if (!refine) return triangle(j.p,p,q);
         auto inner=[&](V3 v) {
             V3 t=lerp(j.p,v,innerScale);
-            t.z=elevation(t);
+            t.z=city.sample(t).groundZ;
             return t;
         };
         V3 u=inner(p),v=inner(q);
@@ -823,7 +804,7 @@ void intersection(Geo g,const City& city,const Cell& cell,int node,int detail) {
             [&](V3 p,V3 q,V3 outP,V3 outQ,V3 backP,V3 backQ,float hP,float hQ) {
                 auto fit=[&](V3& point,V3& rear) {
                     if (!refine || len2(point-a.rightEdge)==0 || len2(point-b.left)==0) return;
-                    float z=elevation(point);
+                    float z=city.sample(point).groundZ;
                     rear.z+=z-point.z;
                     point.z=z;
                 };

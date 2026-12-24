@@ -103,9 +103,13 @@ static float pavement(const City& city, const Hit& h, float& height) {
         height += .004f * smooth(.60f, 0.f, std::abs(edge - .60f));
         if (edge < .10f) return .54f;
     }
-    // Preserve the phase along a road so the rear axle encounters the same relief.
-    height += smooth(0.f, 6.f, edge) * (.0017f * std::sin(1.43f * h.s + .5f * h.offset)
-                                      + .0009f * std::sin(3.61f * h.s - h.offset));
+    // Adjacent roads have different ripple phases. Fade to the common
+    // junction surface before either arm can take ownership of a tire.
+    const int node = h.s < road.length() * .5f ? road.a : road.b;
+    const float start = junctionSetback(city, road, node);
+    const float ripple = .0017f * std::sin(1.43f * h.s + .5f * h.offset)
+                       + .0009f * std::sin(3.61f * h.s - h.offset);
+    height += smooth(start, start + 6.f, edge) * ripple;
     if (city.onStripe(h)) return .63f;
     return road.deck == Deck::Tunnel ? 1.f : .86f;
 }

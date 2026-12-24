@@ -11,10 +11,6 @@ constexpr V3 readAcross{0,1,0};
 // Reach below the recessed terrain even where a crown fades out near a crossing.
 constexpr float footing=-.38f;
 
-V2 departing(const Road& r,int node) {
-    return unit((node==r.a ? r.tangent(0) : -r.tangent(r.length())).xy());
-}
-
 bool incoming(const Road& r,int node) {
     return r.b==node || !r.oneWay;
 }
@@ -23,11 +19,11 @@ bool incoming(const Road& r,int node) {
 // crossing approach can use the same post for its lower, near-side repeater.
 Frame farCorner(const City& city,int node,const Road& r) {
     const Junction& j=city.nodes[node];
-    const V2 forward=-departing(r,node);
+    const V2 forward=-r.outwardAxis(node);
     float width=0;
     for (int id:j.roads) {
         const Road& other=city.roads[id];
-        if (std::abs(dot(forward,departing(other,node)))<.5f)
+        if (std::abs(dot(forward,other.outwardAxis(node)))<.5f)
             width=std::max(width,other.halfWidth);
     }
     // The elliptical return on an unequal crossing sweeps farther into the corner.
@@ -39,6 +35,7 @@ Frame farCorner(const City& city,int node,const Road& r) {
 constexpr float aspectSpacing=.39f;
 constexpr float mainHeight=5.95f;
 constexpr float repeatHeight=3.05f;
+constexpr float repeatGap=.91f;
 
 // Use identical socket frames for streamed hardware and live aspects.
 // Local +X follows traffic, so all glass faces point toward -X.
@@ -49,23 +46,30 @@ void signalLayout(const City& city,int node,Mount mount,Head head) {
         const Road& r=city.roads[id];
         if (!incoming(r,node)) continue;
         Frame far=farCorner(city,node,r);
-        const float reach=dot(far.origin-j.p,far.y)-.5f*(r.laneOffset()+r.laneOffset(r.lanes-1));
-        mount(far,reach);
+        const float center=.5f*(r.laneOffset()+r.laneOffset(r.lanes-1));
+        const float reach=dot(far.origin-j.p,far.y)-center;
+        const bool left=hasLeftTurn(city,node,id);
+        const float gap=std::max(1.05f,center-r.laneOffset());
+        mount(far,reach+(left ? gap : 0));
 
         Frame nearPost=far;
         nearPost.origin-=far.x*(2*dot(far.origin-j.p,far.x));
         bool shared=false;
         for (int other:j.roads) {
             const Road& arm=city.roads[other];
-            if (incoming(arm,node) && dot(-departing(arm,node),far.y.xy())>.9f) {
+            if (incoming(arm,node) && dot(-arm.outwardAxis(node),far.y.xy())>.9f) {
                 nearPost.origin=farCorner(city,node,arm).origin;
                 shared=true;
                 break;
             }
         }
         if (!shared) mount(nearPost,0.f);
-        head(id,far.compose(pose({-.29f,-reach,mainHeight},0)),
-             nearPost.compose(pose({-.31f,0,repeatHeight},.32f)));
+        // Pivot the whole repeater about the pole so the two faces stay coplanar.
+        const Frame main=far.compose(pose({-.35f,-reach,mainHeight},0));
+        const Frame repeater=nearPost.compose(pose({0,0,repeatHeight},.45f)).compose(pose({-.35f,0,0},0));
+        head(id,main,repeater,false);
+        if (left)
+            head(id,main.compose(pose({0,-gap,0},0)),repeater.compose(pose({0,-repeatGap,0},0)),true);
     }
 }
 
@@ -96,19 +100,27 @@ void lens(Geo g,float x,float z,float radius,Mat m) {
     }
 }
 
-void housing(Geo g,int detail) {
+void housing(Geo g,int detail,bool left,float visorDepth) {
     if (g.mesh.layout) return;
-    g.box({.15f,0,0},{.30f,.46f,1.23f},signalBlack);
+    const float width=left ? .72f : .46f;
+    g.box({.15f,0,0},{.30f,width,1.23f},signalBlack);
     if (detail) return;
-    g.box({.067f,0,0},{.042f,.60f,1.40f},poleEnamel);
+    g.box({.067f,0,0},{.042f,width+.14f,1.40f},poleEnamel);
     for (float z:{-aspectSpacing,0.f,aspectSpacing}) {
+        if (left) {
+            // Wide arrow windows with a shallow hood clear the low cockpit view.
+            g.quad({-.005f,-.32f,z-.175f},{-.005f,-.32f,z+.175f},
+                   {-.005f,.32f,z+.175f},{-.005f,.32f,z-.175f},glass(0x101720));
+            g.box({-.25f*visorDepth,0,z+.19f},{.5f*visorDepth,.68f,.018f},signalBlack);
+            continue;
+        }
         lens(g,-.005f,z,.168f,glass(0x101720));
         // Rolled visor, longest at its crown and open underneath.
         V3 back{0,.18f,z},front{-.05f,.18f,z};
         for (int i=1;i<=8;++i) {
             float a=Pi*i/8;
             V3 b{0,.18f*std::cos(a),z+.18f*std::sin(a)};
-            V3 f=b-V3{.05f+.15f*std::sin(a),0,0};
+            V3 f=b-V3{lerp(.05f,visorDepth,std::sin(a)),0,0};
             g.quad(back,b,f,front,signalBlack);
             back=b;
             front=f;
@@ -116,11 +128,24 @@ void housing(Geo g,int detail) {
     }
 }
 
-void liveAspect(Geo g,Light state) {
+void guideArrow(Geo g,V3 center,V2 direction,float size,Mat ink,float breadth=1.f) {
+    const V3 axis=V3{0,direction.x,direction.y}*size;
+    const V3 side=V3{0,axis.z,-axis.y}*breadth;
+    const V3 neck=center+axis*.04f;
+    const V3 tail=center-axis*.5f;
+    g.quad(tail-side*.125f,neck-side*.125f,neck+side*.125f,tail+side*.125f,ink);
+    g.tri(neck-side*.38f,center+axis*.5f,neck+side*.38f,ink);
+}
+
+void liveAspect(Geo g,Light state,bool left) {
+    auto show=[&](float z,Mat ink) {
+        if (left) guideArrow(g,{-.014f,0,z},{-1,0},.58f,ink,.73f);
+        else lens(g,-.014f,z,.15f,ink);
+    };
     switch (state) {
-        case Light::Red:   lens(g,-.014f, aspectSpacing,.15f,lit(0xff2313,12)); break;
-        case Light::Amber: lens(g,-.014f,0,.15f,lit(0xffac10,9)); break;
-        case Light::Green: lens(g,-.014f,-aspectSpacing,.15f,lit(0x18ff98,8)); break;
+        case Light::Red:   show( aspectSpacing,lit(0xff2313,12)); break;
+        case Light::Amber: show(0,lit(0xffac10,9)); break;
+        case Light::Green: show(-aspectSpacing,lit(0x18ff98,8)); break;
         case Light::Uncontrolled: break;
     }
 }
@@ -198,15 +223,6 @@ void lampPost(Tile& out,Geo g,Zone zone,int detail,float foot) {
                           g.frame.vector({0,-std::sin(radians(15)), -std::cos(radians(15))}),62});
 }
 
-void guideArrow(Geo g,V3 center,V2 direction,float size,Mat ink) {
-    const V3 axis=V3{0,direction.x,direction.y}*size;
-    const V3 side{0,axis.z,-axis.y};
-    const V3 neck=center+axis*.04f;
-    const V3 tail=center-axis*.5f;
-    g.quad(tail-side*.125f,neck-side*.125f,neck+side*.125f,tail+side*.125f,ink);
-    g.tri(neck-side*.38f,center+axis*.5f,neck+side*.38f,ink);
-}
-
 // The capital ink occupies 61 of the atlas cell's 96 rows.
 constexpr float highwayType=1.36f;
 constexpr float highwayHeight=3.46f,streetHeight=1.48f;
@@ -237,7 +253,7 @@ Mat guidePanel(Geo g,float width,float height,bool local,int detail) {
 std::string_view exitHere(const City& city,int node,V2 forward) {
     for (int id:city.nodes[node].roads) {
         const Road& ramp=city.roads[id];
-        if (ramp.kind==Street::Ramp && ramp.a==node && dot(forward,departing(ramp,node))>.8f)
+        if (ramp.kind==Street::Ramp && ramp.a==node && dot(forward,ramp.outwardAxis(node))>.8f)
             return zoneName(zoneAt(city.nodes[ramp.b].p.xy()));
     }
     return {};
@@ -248,9 +264,9 @@ std::string_view nextExit(const City& city,int node,V2 forward) {
         int next=-1;
         for (int id:city.nodes[node].roads) {
             const Road& r=city.roads[id];
-            if (r.kind!=Street::Express || dot(forward,departing(r,node))<.8f) continue;
+            if (r.kind!=Street::Express || dot(forward,r.outwardAxis(node))<.8f) continue;
             next=r.a==node ? r.b : r.a;
-            forward=-departing(r,next);
+            forward=-r.outwardAxis(next);
             break;
         }
         if (next<0) break;
@@ -275,7 +291,7 @@ void guideMast(Geo g,const Road& r,float end,float z,int detail) {
 }
 
 void bypassSigns(Geo g,const City& city,const Road& r,int node,int detail) {
-    const V2 forward=-departing(r,node);
+    const V2 forward=-r.outwardAxis(node);
     const auto branch=exitHere(city,node,forward);
     if (branch.empty()) return;
     const auto through=nextExit(city,node,forward);
@@ -301,16 +317,16 @@ void bypassSigns(Geo g,const City& city,const Road& r,int node,int detail) {
 // Select destinations from the actual outgoing street and its direction.
 // The island exit, for instance, is reached via different ramps on either shore.
 std::string_view streetDestination(const City& city,const Road& from,const Road& to,int node) {
-    const V2 d=departing(to,node);
+    const V2 d=to.outwardAxis(node);
     const V2 p=city.nodes[node].p.xy();
     if (to.kind==Street::Ramp && from.kind!=Street::Ramp)
-        return nextExit(city,to.b,-departing(to,to.b));
+        return nextExit(city,to.b,-to.outwardAxis(to.b));
     if (to.kind==Street::Ridge && from.kind!=Street::Ridge) return zoneName(Zone::Highbank);
     if (to.name=="Highbank Overlook") return "Overlook";
     if (to.name=="Bay Tunnel") return zoneName(d.x>0 ? Zone::Helix : Zone::Crown);
     if (to.name=="West Quay Garage") return "Garage";
     if (to.name=="Ferry Street") {
-        if (from.name=="Ferry Street" && (d.y<-.9f || (d.x<-.9f && departing(from,node).x>.9f)))
+        if (from.name=="Ferry Street" && (d.y<-.9f || (d.x<-.9f && from.outwardAxis(node).x>.9f)))
             return "High Bridge";
         return "Ferry Terminal";
     }
@@ -351,13 +367,13 @@ V2 turnArrow(const Road& to,int node,V2 forward) {
 }
 
 void approachSign(Geo g,const City& city,const Road& r,int node,int detail) {
-    const V2 forward=-departing(r,node);
+    const V2 forward=-r.outwardAxis(node);
     // Keep the approach destination on the lower, longer-visible row.
     std::pair<const Road*,std::string_view> primary{},secondary{};
     int best=0,runnerUp=0;
     for (int id:city.nodes[node].roads) {
         const Road& to=city.roads[id];
-        if (&to==&r || (to.oneWay && to.a!=node) || dot(forward,departing(to,node))<-.85f) continue;
+        if (&to==&r || (to.oneWay && to.a!=node) || dot(forward,to.outwardAxis(node))<-.85f) continue;
         const auto name=streetDestination(city,r,to,node);
         if (name.empty() || name==primary.second) continue;
         const bool priority=name=="High Bridge" || name=="Port Road" || name=="Seawall" ||
@@ -572,9 +588,12 @@ void streetFurniture(Tile& out,const City& city,const Cell& cell,int detail) {
         if (!city.nodes[node].signal) continue;
         signalLayout(city,node,
             [&](Frame post,float reach){signalSupport({out.mesh,post},reach,detail);},
-            [&](int,Frame main,Frame repeater){
-                housing({out.mesh,main},detail);
-                housing({out.mesh,repeater},detail);
+            [&](int,Frame main,Frame repeater,bool left){
+                // The close, steep sightline at the stop bar needs shorter visors.
+                housing({out.mesh,main},detail,left,.20f);
+                housing({out.mesh,repeater},detail,left,.08f);
+                if (left && !out.mesh.layout)
+                    Geo{out.mesh,repeater}.box({.32f,repeatGap*.5f,0},{.10f,repeatGap,.13f},poleEnamel);
             });
     }
 }
@@ -583,10 +602,10 @@ void signalGeometry(Mesh& out,const City& city,V3 focus,double time) {
     for (int node=0;node<int(city.nodes.size());++node) {
         const Junction& j=city.nodes[node];
         if (!j.signal || len2(j.p-focus)>170.f*170.f) continue;
-        signalLayout(city,node,[](Frame,float){},[&](int id,Frame main,Frame repeater) {
-            const Light state=signalAt(city,node,id,time);
-            liveAspect({out,main},state);
-            liveAspect({out,repeater},state);
+        signalLayout(city,node,[](Frame,float){},[&](int id,Frame main,Frame repeater,bool left) {
+            const Light state=signalAt(city,node,id,time,left);
+            liveAspect({out,main},state,left);
+            liveAspect({out,repeater},state,left);
         });
     }
 }

@@ -36,6 +36,7 @@ struct Road {
     V3 surface(float s,float lateral) const;
 };
 struct Junction {
+    static constexpr float crossingWidth=2.4f, setbackFromBar=2.f;
     V3 p{};
     std::vector<int> roads;
     bool signal=false;
@@ -51,6 +52,7 @@ struct Lot : Footprint {
     Zone zone=Zone::Crown;
     Landmark landmark=Landmark::None;
     std::uint32_t seed=1;
+    std::array<bool,2> streetSides{}; // Cross street visible from the -Y and +Y walls.
 };
 struct Hit {
     int road=-1, segment=-1;
@@ -133,7 +135,8 @@ void buildLots(City& city);
 void indexFixtures(City& city);
 float junctionSetback(const City& city,const Road& r,int node);
 City makeCity();
-Light signalAt(const City& city,int node,int road,double seconds);
+Light signalAt(const City& city,int node,int road,double seconds,bool leftTurn=false);
+bool hasLeftTurn(const City& city,int node,int road);
 Spawn laneSpawn(const City& city,int road,float s,bool forward=true);
 struct Route {
     std::vector<int> roads, nodes;

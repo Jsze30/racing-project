@@ -1,15 +1,62 @@
-# Racing Project
+# Nightspan
 
-An open-world night drive through a fictional coastal city, built for Unreal Engine 5.
-Pick a car or motorcycle, cross the harbor, drive the hills, or follow the lights downtown.
+The board at West Quay still says the last ferry leaves at 00:40.
+Twenty-eight years ago, someone bricked up the ramp.
+Tonight you have the keys to everything in the garage.
 
-## Development
+Nightspan is a single-player, open-world driving game for Apple silicon Macs, built in Unreal Engine 5.9.
+Explore [Port Sable in 2096](docs/design/port-sable.md) across eight districts and nearly 116 km of roads, including two harbor bridges, an underwater crossing and a mountain pass.
+Pick one of four original cars or two motorcycles, set a route or just drive.
 
-The project is in preproduction.
-There is no playable release yet.
+## First drive
 
-- [Research](docs/research/)
-- [Design](docs/design/)
+Ease left out of the garage onto Ferry Street.
+For a skyline view, set a route to Highbank and take the pass up to the old beacon.
+Open the city atlas to read the history of each district.
 
-The first performance targets are a 30 FPS mode on an 8 GB M3 Mac and a 60 FPS mode on a 48 GB M5 Pro.
-These targets still need hardware verification.
+| Action | Keyboard and mouse | Controller with Xbox button labels |
+| --- | --- | --- |
+| Accelerate, brake, steer | W, S, A / D or arrows | RT, LT, left stick |
+| Reverse or drive | Stop, hold S and tap R | Stop, hold LT and tap X |
+| Handbrake | Space | A |
+| Camera, look around, rear view | C, mouse, hold Q | Y, right stick, hold RB |
+| Garage | G or 1 to 6 | D-pad up |
+| City atlas and routes | M or Tab | D-pad right |
+| Select and confirm | Arrows, Return | D-pad, A |
+| Return to the road after a crash | Hold Backspace for one second | Hold D-pad left for one second |
+| Photo mode, capture | P, Return | D-pad down, A |
+| Adjust photo distance and field of view | W / S, A / D | Triggers, bumpers |
+| Show instruments or switch graphics | H, F6 | Pause menu |
+| Pause, go back | Esc | Menu or B |
+
+## Build for Mac
+
+This repository contains the editable project and its source art.
+You'll need [Unreal Engine 5.9](https://www.unrealengine.com/download), full Xcode with the Metal toolchain, and room for the engine, build products and shader cache.
+The local build signs the app for the build Mac.
+There is no notarized public installer yet.
+
+From the project root, run the following command.
+
+```sh
+./Tools/Build/mac.sh Development
+open Artifacts/Development/Mac/Nightspan.app
+```
+
+Set `UE_ROOT` to the folder containing `Engine` if Unreal is outside `/Users/Shared/Epic Games/UE_5.9`.
+The build compiles the editor module, authors materials, cooks content and verifies the packaged app.
+Run `./Tools/Build/mac.sh Shipping` for an optimized app at `Artifacts/Shipping/Mac/Nightspan.app`.
+The packaged game runs without Xcode or the Unreal Editor.
+
+## Driving and performance
+
+The simulation advances at 120 Hz, independently of display rate.
+Tire grip, weight transfer, suspension travel, motorcycle lean and collisions all use the same [road network](docs/design/roads.md).
+High targets 60 FPS on a 48 GB M5 Pro.
+Core targets 30 FPS on an 8 GB M3 and keeps the same city, fleet and handling, with lighter graphics and fewer nearby vehicles.
+The 8 GB Mac still needs a hardware test.
+
+Run `./Tools/DriveLab/run.sh` with a C++20 compiler for the handling checks and two 63 km simulation drives.
+Use [development playback](docs/design/playback.md) to reproduce routes in the packaged game.
+
+[Research](docs/research/) · [Design](docs/design/) · [Art and audio sources](docs/sources/) · [Mac release notes](docs/research/release.md)

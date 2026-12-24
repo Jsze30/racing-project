@@ -2,6 +2,8 @@
 
 namespace night {
 
+static constexpr float MouthInset = Junction::crossingWidth + Junction::setbackFromBar;
+
 float City::mouth(int node) const {
     if (node<0) return 0;
     const auto& arms=nodes[node].roads;
@@ -14,7 +16,7 @@ float City::mouth(int node) const {
     }
     // Straight changes of deck and merging ramps share a through lane.
     if (arms.size()==2 && dot(roads[arms[0]].outwardAxis(node),roads[arms[1]].outwardAxis(node))<-.999f) return 0;
-    return width+2.4f+2.f;
+    return width+MouthInset;
 }
 
 float junctionSetback(const City& city,const Road& road,int node) {
@@ -202,6 +204,47 @@ void City::indexLots() {
         owner(*this, lots[i].base).lots.push_back(i);
 }
 
+// A ramp and its crossing avenue share one paved landing, even when the
+// closest road (and thus the frame of the reported grade) changes.
+static void fitLanding(const City& city, int node, V2 p, Hit& hit) {
+    const Junction& j = city.nodes[node];
+    for (int id : j.roads) {
+        const Road& ramp = city.roads[id];
+        if (ramp.kind != Street::Ramp) continue;
+        const V2 outward = ramp.outwardAxis(node);
+        const float run = dot(p - j.p.xy(), outward);
+        if (run <= 0) continue;
+        const float cut = junctionSetback(city, ramp, node);
+        if (run > cut) continue;
+
+        // Project onto the curved approach before feathering the shoulder.
+        const float s = ramp.a == node ? run : ramp.length() - run;
+        const V3 tangent = ramp.tangent(s);
+        const V2 axis = unit(tangent.xy());
+        const V2 delta = p - ramp.at(s).xy();
+        const float offset = cross(axis, delta);
+
+        // Widen through the crosswalk to meet the full ramp at the cut.
+        const float u = sat(1 + (run - cut) / MouthInset);
+        const float edge = ramp.halfWidth + .3f + Junction::crossingWidth * smooth(0, 1, u);
+        if (std::abs(offset) >= edge + Junction::crossingWidth) continue;
+        const float t = sat(.5f + (edge - std::abs(offset)) / (2 * Junction::crossingWidth));
+        const float weight = smooth(0, 1, t);
+        const float rise = ramp.at(s + dot(delta, axis)).z - j.p.z;
+        hit.groundZ = j.p.z + weight * rise;
+
+        // Differentiate the taper and the widening edge for the tire normal.
+        const float widening = 6 * u * (1 - u) * Junction::crossingWidth / MouthInset;
+        const V2 taper = outward * widening - right(axis) * std::copysign(1.f, offset);
+        const V2 grade = axis * (weight * tangent.z / len(tangent.xy()))
+                       + taper * (rise * 3 * t * (1 - t) / Junction::crossingWidth);
+        const V2 forward = unit(hit.tangent.xy());
+        hit.tangent = unit(V3{forward, dot(forward, grade)});
+        hit.bank = std::atan(-cross(forward, grade));
+        return;
+    }
+}
+
 Hit City::sample(V3 p, int preferred) const {
     Hit hit;
     float best = std::numeric_limits<float>::infinity();
@@ -269,6 +312,13 @@ Hit City::sample(V3 p, int preferred) const {
             visit(x - ring, y + dy);
             visit(x + ring, y + dy);
         }
+    }
+    if (hit.valid()) {
+        const Road& road = roads[hit.road];
+        const float fromEnd = road.length() - hit.s;
+        const int node = hit.s < fromEnd ? road.a : road.b;
+        if (node >= 0 && std::min(hit.s, fromEnd) < QueryMargin && nodes[node].roads.size() > 2)
+            fitLanding(*this, node, p.xy(), hit);
     }
     return hit;
 }

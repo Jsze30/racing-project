@@ -254,13 +254,15 @@ void streetTraffic(Tile& out, const City& city, const Traffic& traffic,
     constexpr float range = 65;
     std::array<std::pair<float,const TrafficCar*>,3> nearest{};
     const int count = detail == 0 ? 3 : 1;
+    // Keep the rolling wheels on both presets while their spokes resolve.
+    const float close = detail == 0 ? 46.f : 21.f;
     for (const TrafficCar& car : traffic.cars) {
         const V3 delta = car.p-focus;
         const float d2 = len2(delta);
         const Frame frame = trafficFrame(city,car);
-        const int level = d2 < 150*150 ? 0 : d2 < 500*500 ? 1 : 2;
-        out.mesh.append(cachedShell(car,std::max(level,detail)),frame);
-        trafficLights({out.mesh,frame},car,time);
+        const int level = d2 < close*close ? 0 : d2 < 500*500 ? 1 : 2;
+        out.mesh.append(cachedShell(car,level),frame);
+        trafficMovingParts({out.mesh,frame},car,time,level);
         if (d2 < 95.f*95.f)
             contactPatch({out.mesh,frame},car.style == 1 ? 4.8f : 4.1f,1.8f,false);
         if (d2 >= range*range || std::abs(delta.z) > 4.f + .08f*len(delta.xy())) continue;

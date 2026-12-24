@@ -709,7 +709,7 @@ void marketExhaust(Geo wall,float y,float h,int detail) {
             cladding(wall,.238f,y,1.35f,z,z+.065f,zinc);
 }
 
-void marketSide(Geo wall,float width,float side,float h,Mat masonry,std::uint32_t seed,int detail) {
+void marketSide(Geo wall,float width,float side,float h,Mat masonry,std::uint32_t seed,int detail,bool corner) {
     Rng rng{mixBits(seed^(side<0 ? 0xaa129u : 0x71c35u))};
     // Leave both end piers clear. The exhaust can occupy the middle or
     // rear bay, with the kitchen and delivery entrance sharing the rest.
@@ -726,7 +726,14 @@ void marketSide(Geo wall,float width,float side,float h,Mat masonry,std::uint32_
     stain.color=mixColor(masonry.color,0x353f42,rng.range(.36f,.72f));
     cladding(wall,.009f,0,span,Footing,1.78f,stain,{span/3,.82f});
     cladding(wall,.018f,0,width,1.78f,1.9f,0x386989);
-    marketEntry(wall,door,hand,steel(paint[rng.index(std::size(paint))]),light,detail);
+    Mat enamel=steel(paint[rng.index(std::size(paint))]);
+    if (corner) {
+        // Keep the back three metres for deliveries. The shop takes the
+        // remaining bays and the kitchen exhaust stays on the alley side.
+        marketEntry(wall,side*(span*.5f-1.28f),-side,enamel,light,detail);
+        return;
+    }
+    marketEntry(wall,door,hand,enamel,light,detail);
 
     // Blank one complete apartment bay so the flue never cuts a window.
     int bays=int(std::round(width/3));
@@ -811,7 +818,7 @@ void housing(Geo g,const Lot& lot,int detail) {
     }
     for (float side : {-1.f,1.f}) {
         Geo party=g.local({0,side*size.y*.5f,0},side*Pi*.5f);
-        if (market) marketSide(party,size.x,side,h,masonry,lot.seed,detail);
+        if (market) marketSide(party,size.x,side,h,masonry,lot.seed,detail,lot.streetSides[side>0]);
         if (detail) continue;
         for (float end : {-1.f,1.f})
             projection(party,end*(size.x*.5f-.63f),1.2f,.16f,.04f,eaves,masonry);
@@ -1114,6 +1121,19 @@ void workshops(Geo g,const Lot& lot,int detail) {
             if (rng.index(4)==0)
                 cladding(side,.085f,y,3.12f,sill+.12f,sill+.96f,lit(0xffe2bf,2.75f));
             if (detail==0) projection(side,y-2.8f,.18f,.21f,.05f,eaves,Flashing,false);
+        }
+        if (lot.streetSides[sign>0]) {
+            // A shutter every third span below the clerestory. Leave the
+            // first span for the drain and skip the short end span.
+            const float first=size.x>=18 && ((lot.seed>>(sign>0 ? 5 : 9))&1) ? 15.f : 9.f;
+            const float head=std::min(sill-.37f,cold ? 4.2f : 3.5f);
+            for (float y=first-half;y+2.8f<half;y+=18) {
+                if (detail==0) serviceDoor(side.local({.05f,0,0}),y,4.1f,head,trim);
+                else {
+                    cladding(side,.09f,y,4.36f,-.18f,head,trim);
+                    cladding(side,.12f,y,1.48f,head+.07f,head+.16f,lit(0xffdbab,3));
+                }
+            }
         }
         if (detail>0) continue;
         side.tube({.48f,1-half,.15f},{.48f,1-half,eaves},.12f,Flashing,7);

@@ -45,19 +45,19 @@ static int phaseTick(const Junction& j,double seconds) {
     return static_cast<int>((tick%7200+7200)%7200);
 }
 
-Light signalAt(const City& city,int node,int road,double seconds) {
+Light signalAt(const City& city,int node,int road,double seconds,bool leftTurn) {
     if (node<0 || node>=static_cast<int>(city.nodes.size()) || road<0 ||
         road>=static_cast<int>(city.roads.size()) || !city.nodes[node].signal)
         return Light::Uncontrolled;
-    int t=phaseTick(city.nodes[node],seconds);
-    // The single public head reports the active movement group on this approach.
-    if (arterial(city,node,road)) {
-        if (t<20*120 || (t>=24*120 && t<30*120)) return Light::Green;
-        if (t<23*120 || (t>=30*120 && t<33*120)) return Light::Amber;
-    } else {
-        if ((t>=34*120 && t<46*120) || (t>=50*120 && t<56*120)) return Light::Green;
-        if ((t>=46*120 && t<49*120) || (t>=56*120 && t<59*120)) return Light::Amber;
-    }
+    // The circular head and the protected arrow never grant the same
+    // approach green together. Drivers and lamp faces use the same clock.
+    const bool major=arterial(city,node,road);
+    const int start=leftTurn ? (major ? 24 : 50) : (major ? 0 : 34);
+    const int duration=leftTurn ? 6 : (major ? 20 : 12);
+    const int elapsed=phaseTick(city.nodes[node],seconds)-start*120;
+    if (elapsed<0) return Light::Red;
+    if (elapsed<duration*120) return Light::Green;
+    if (elapsed<(duration+3)*120) return Light::Amber;
     return Light::Red;
 }
 
@@ -84,12 +84,16 @@ static float toEntry(const City& city,const TrafficCar& c) {
     return (c.forward ? r.length()-c.s : c.s)-setback(city,destination(r,c.forward),r);
 }
 
+static int turnDirection(V3 incoming,V3 outgoing) {
+    const float turn=cross(incoming.xy(),outgoing.xy());
+    return turn>.35f ? 1 : turn<-.35f ? -1 : 0;
+}
+
 static int turnDirection(const City& city,const TrafficCar& c) {
     if (c.next<0) return 0;
     const Road& r=city.roads[c.road];
     int node=destination(r,c.forward);
-    float turn=cross(-outward(r,node).xy(),outward(city.roads[c.next],node).xy());
-    return turn>.35f ? 1 : turn<-.35f ? -1 : 0;
+    return turnDirection(-outward(r,node),outward(city.roads[c.next],node));
 }
 
 static int exitLane(const City& city,const TrafficCar& c) {
@@ -110,28 +114,46 @@ static V3 derivative(const TrafficCar& c,float t) {
     return 3.f*lerp(lerp(a,b,t),lerp(b,d,t),t);
 }
 
+// The lamp installer and the traffic planner must agree on legal exits.
+static void forEachExit(const City& city,int node,int road,int lane,auto visit) {
+    const Road& r=city.roads[road];
+    const V3 incoming=-outward(r,node);
+    for (int i:city.nodes[node].roads) {
+        const Road& out=city.roads[i];
+        if (i==road || (out.oneWay && out.a!=node) || out.length()<2) continue;
+        if (pullout(city,i)) continue;
+        const V3 outgoing=outward(out,node);
+        const float alignment=dot(incoming,outgoing);
+        const int turn=turnDirection(incoming,outgoing);
+        if (alignment<-.85f || ((r.kind==Street::Express || out.kind==Street::Express) && alignment<=0)) continue;
+        if (city.nodes[node].roads.size()>2) {
+            if (turn<0 && lane!=0) continue;
+            if ((turn>0 || out.kind==Street::Ramp) && lane!=r.lanes-1) continue;
+        }
+        visit(i,turn,alignment);
+    }
+}
+
+bool hasLeftTurn(const City& city,int node,int road) {
+    if (node<0 || node>=int(city.nodes.size()) || road<0 || road>=int(city.roads.size())) return false;
+    const Road& r=city.roads[road];
+    if (node!=r.b && (node!=r.a || r.oneWay)) return false;
+    bool left=false;
+    forEachExit(city,node,road,0,[&](int,int turn,float){ left |= turn<0; });
+    return left;
+}
+
 static void planMovement(const City& city,TrafficCar& c,Rng& rng) {
     const Road& r=city.roads[c.road];
-    int node=destination(r,c.forward);
-    V3 incoming=-outward(r,node);
+    const int node=destination(r,c.forward);
     c.next=-1;
     c.progress=c.arcLength=0;
     float total=0;
-    for (int i:city.nodes[node].roads) {
-        const Road& out=city.roads[i];
-        if (i==c.road || (out.oneWay && out.a!=node) || out.length()<2) continue;
-        if (pullout(city,i)) continue;
-        V3 outgoing=outward(out,node);
-        float alignment=dot(incoming,outgoing), turn=cross(incoming.xy(),outgoing.xy());
-        if (alignment<-.85f || ((r.kind==Street::Express || out.kind==Street::Express) && alignment<=0)) continue;
-        if (city.nodes[node].roads.size()>2) {
-            if (turn<-.35f && c.lane!=0) continue;
-            if ((turn>.35f || out.kind==Street::Ramp) && c.lane!=r.lanes-1) continue;
-        }
-        float weight=alignment>.8f && out.kind==r.kind ? 5.f : 1.f;
+    forEachExit(city,node,c.road,c.lane,[&](int i,int,float alignment) {
+        const float weight=alignment>.8f && city.roads[i].kind==r.kind ? 5.f : 1.f;
         total+=weight;
         if (rng.value()*total<weight) c.next=i;
-    }
+    });
     if (c.next<0) return;
     const Road& out=city.roads[c.next];
     float s=stationFrom(r,node,setback(city,node,r));
@@ -239,11 +261,8 @@ static bool permitted(const City& city,const TrafficCar& c,int node,float gap,do
     if (c.next<0) return false;
     const Junction& j=city.nodes[node];
     if (!j.signal) return !stopRequired(city,node) || c.hold>=.45f;
-    Light light=signalAt(city,node,c.road,time);
+    Light light=signalAt(city,node,c.road,time,turnDirection(city,c)<0);
     if (light==Light::Red) return false;
-    int t=phaseTick(j,time);
-    bool protectedLeft=(t>=24*120 && t<33*120) || t>=50*120;
-    if ((turnDirection(city,c)<0)!=protectedLeft) return false;
     return light==Light::Green || gap<.25f*c.speed+c.speed*c.speed/6;
 }
 
@@ -780,6 +799,11 @@ void Traffic::tick(const City& city,Vehicle& player,double time,float dt,int lim
         collide(player,nullptr,cars[i],playerStart,previous[i],dt);
         for (int j=0;j<i;++j)
             collide(player,&cars[j],cars[i],previous[j],previous[i],dt);
+    }
+    // A side impact can move a stopped car without turning its wheels.
+    for (int i=0;i<count;++i) {
+        TrafficCar& c=cars[i];
+        c.travelMeters+=dot(c.p-previous[i],pose({},c.yaw,c.pitch).x);
     }
     seed=rng.seed;
 }
