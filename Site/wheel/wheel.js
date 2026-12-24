@@ -198,14 +198,11 @@ function controller(writer, signal, close, motion) {
   let command = NONE;
   let commandId = 0;
   let driving = false;
-  const connectedAt = performance.now();
+  let connectedAt = performance.now();
   let lastReply = connectedAt;
   let lastSequence = -1;
   let neutralUntil = 0;
   let focusTimer = 0;
-  // Telemetry travels in the opposite direction from the pedals. A late
-  // speedometer update must never issue a pause/resume pair to the Mac.
-  const telemetryGap = 800;
   let lastTick = lastReply;
   let nextTick = lastTick;
   let timer = 0;
@@ -223,7 +220,9 @@ function controller(writer, signal, close, motion) {
   let orientationSide = 0;
   let motionSide = 0;
   let angle = 0;
+  let uprightAt = connectedAt;
   const staleAfter = 450;
+  const fadedAfter = 900;
   const retryAfter = 340;
   let tilt = 0;
   /** @type {{pointer: number, pedal: boolean, start: number, range: number, value: number} | null} */
@@ -288,7 +287,7 @@ function controller(writer, signal, close, motion) {
     }
     // An interrupted feed is not a request to steer straight. Bridge brief
     // gaps and let a held thumb take over immediately during a longer outage.
-    const steer = drag ? drag.value : tilt * Math.max(0, Math.min(1, (900 - age) / (900 - staleAfter)));
+    const steer = drag ? drag.value : tilt * Math.max(0, Math.min(1, (fadedAfter - age) / (fadedAfter - staleAfter)));
     needle.style.left = (50 + 50 * steer) + "%";
 
     // Keep only the latest input if the browser stalls a write.
@@ -298,9 +297,11 @@ function controller(writer, signal, close, motion) {
     }
     const packet = new DataView(new ArrayBuffer(8));
     packet.setUint16(0, sequence++, true);
-    const transmitting = driving && now >= neutralUntil && now - lastReply < telemetryGap;
+    // The Mac times out this direction itself. Late telemetry must not cut
+    // the controls, and re-arming the pedals must not center the wheel.
+    const transmitting = driving && now >= neutralUntil;
+    if (driving) packet.setInt16(2, Math.round(steer * 32767), true);
     if (transmitting) {
-      packet.setInt16(2, Math.round(steer * 32767), true);
       packet.setUint8(4, gas.pointer === null ? 0 : 255);
       packet.setUint8(5, brake.pointer === null ? 0 : 255);
     }
@@ -326,7 +327,7 @@ function controller(writer, signal, close, motion) {
     // builds with a short neutral interval. A held thumb stays captured.
     if (driving && elapsed > 170) neutralUntil = now + 65;
     lastTick = now;
-    if (motion && driving && !document.hidden && now - lastSample > retryAfter &&
+    if (motion && driving && !document.hidden && now - Math.max(lastSample, lastReading) > retryAfter &&
         now - lastBind > (now - Math.max(connectedAt, lastSample) < 1800 ? retryAfter : 1200)) {
       bindSensors(true);
     }
@@ -388,12 +389,22 @@ function controller(writer, signal, close, motion) {
   /** @param {number} x @param {number} y @param {number} now */
   function steerFromGravity(x, y, now) {
     lastGravity = now;
+    // Full lock is 32 degrees, so a wheel held upside down is the other
+    // landscape end. Turn both streams over together.
+    if (x > -.85 * Math.hypot(x, y)) uprightAt = now;
+    else if (now - uprightAt > 700) {
+      motionSide = -motionSide;
+      orientationSide = -orientationSide;
+      uprightAt = now;
+      x = -x;
+      y = -y;
+    }
     applySteering(Math.atan2(y, x), now);
   }
 
   /** @param {number} radians @param {number} now */
   function applySteering(radians, now) {
-    if (drag?.pedal) drag = null;
+    drag = null;
     const dt = now - lastSample;
     lastSample = now;
     angle = radians;
@@ -402,9 +413,13 @@ function controller(writer, signal, close, motion) {
     const target = Math.sign(degrees) * Math.min(1, travel * (.68 + .32 * travel));
     if (dt > staleAfter) tilt = target;
     else tilt += (target - tilt) * (1 - Math.exp(-dt / 34));
-    // iOS can delay timer tasks while tracking a finger. Fresh motion
-    // events can carry the heartbeat too, without starting a second loop.
-    if (driving && now - lastTick > 32) {
+    heartbeat();
+  }
+
+  // iOS can delay timer tasks while tracking a finger. Motion and touch
+  // events can carry the heartbeat too, without starting a second loop.
+  function heartbeat() {
+    if (driving && performance.now() - lastTick > 32) {
       clearTimeout(timer);
       tick();
     }
@@ -525,11 +540,12 @@ function controller(writer, signal, close, motion) {
     // The thumb may already have been down for minutes when tilt stops.
     const pedal = pedals.find(p => p.pointer === event.pointerId);
     if (pedal) {
-      if (performance.now() - lastSample < staleAfter) pedal.origin = horizontal(event);
+      if (performance.now() - lastSample < fadedAfter) pedal.origin = horizontal(event);
       else if (!drag && Math.abs(horizontal(event) - pedal.origin) > 4) beginDrag(event, pedal.origin);
     }
     if (drag?.pointer !== event.pointerId) return;
     drag.value = clamp((horizontal(event) - drag.start) / drag.range);
+    heartbeat();
   }
 
   /** @param {PointerEvent} event */
@@ -552,14 +568,15 @@ function controller(writer, signal, close, motion) {
       pedal.button.setPointerCapture(event.pointerId);
       pedal.pointer = event.pointerId;
       pedal.button.classList.add("held");
-      if (motion && performance.now() - lastSample > retryAfter && performance.now() - lastBind > retryAfter) bindSensors(true);
+      if (motion && performance.now() - Math.max(lastSample, lastReading) > retryAfter && performance.now() - lastBind > retryAfter) bindSensors(true);
       pedal.origin = horizontal(event);
       send();
     }, { signal });
   }
 
   steering.addEventListener("pointerdown", event => {
-    if (!driving || event.button !== 0 || (drag && !drag.pedal)) return;
+    if (!driving || event.button !== 0 || (drag && !drag.pedal) ||
+        performance.now() - lastSample < staleAfter) return;
     event.preventDefault();
     steering.setPointerCapture(event.pointerId);
     beginDrag(event);
@@ -594,6 +611,7 @@ function controller(writer, signal, close, motion) {
     if (!event.detail) requestRepair();
   }, { signal });
   action.addEventListener("click", () => {
+    resume();
     if (driving) pause();
     else if (command === NONE && state !== MENU && !document.hidden) request(DRIVE);
   }, { signal });
@@ -604,6 +622,7 @@ function controller(writer, signal, close, motion) {
   function resume() {
     if (document.hidden || !suspended) return;
     suspended = false;
+    connectedAt = performance.now();
     lastSample = lastMotion = lastGravity = lastRate = lastReading = -Infinity;
     tilt = 0;
     if (motion) bindSensors(true);

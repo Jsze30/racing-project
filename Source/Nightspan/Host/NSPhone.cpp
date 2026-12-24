@@ -73,12 +73,19 @@ void PhoneController::update(Game& game, Controls& input, bool focused) {
     }
     if (phase != Phone::Paired) return;
     if (game.paused()) armed = false;
+    const auto applySteer = [&](float weight) {
+        if (input.steer) return;
+        const auto steer = std::int16_t(sample[2] | (sample[3]<<8));
+        input.steer = clamp(float(steer)/32767.f,-1.f,1.f)*weight;
+        input.analog = true;
+    };
     if (ageMs >= 180) {
         // Coasting is safer than holding an old pedal. Keep the neutral
         // latch through packet jitter so the next fresh tilt still works.
         if (started && !game.paused()) {
             game.filtered.throttle = game.player.accelDemand = 0;
             if (ageMs >= 1100) stop("Phone signal lost");
+            else if (focused) applySteer(clamp((900.f-float(ageMs))/450.f,0.f,1.f));
         }
         return;
     }
@@ -110,16 +117,12 @@ void PhoneController::update(Game& game, Controls& input, bool focused) {
         }
     }
     if (!focused || game.paused()) return;
+    applySteer(1.f);
     // After any menu, require a neutral packet before accepting a pedal.
     if (!armed) {
         armed = released;
         started = true;
         if (!armed) return;
-    }
-    const auto steer = std::int16_t(sample[2] | (sample[3]<<8));
-    if (!input.steer) {
-        input.steer = clamp(float(steer)/32767.f,-1.f,1.f);
-        input.analog = true;
     }
     input.handbrake |= handbrake;
     if (sample[4] || sample[5]) {
