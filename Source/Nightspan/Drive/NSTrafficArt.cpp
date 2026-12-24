@@ -256,7 +256,6 @@ void bumper(Geo g,const TrafficProfile& p,Mat paint,bool rear,bool near) {
     across(g,crown,lip,paint);
     across(g,lip,chin,paint);
     across(g,chin,foot,Trim);
-    if (!near) return;
     // Wrap a side marker around the chamfer, following the bumper taper.
     for (float side:{-1.f,1.f}) {
         float h=p.lampCenter(rear)+p.rake;
@@ -266,6 +265,7 @@ void bumper(Geo g,const TrafficProfile& p,Mat paint,bool rear,bool near) {
         flank(g,side,marker(.13f,h),marker(.13f,h+.028f),marker(1,h+.024f),marker(1,h-.026f),
               rear ? lit(0xe91c18,.87f) : lit(0xff962a,.64f));
     }
+    if (!near) return;
     across(g,foot,{cut,y,.18f},Undertray);
     float x=p.length+.004f;
     across(g,{x,rear ? .31f : .54f,.542f},{x,rear ? .28f : .43f,.365f},Trim);
@@ -282,18 +282,22 @@ void bumper(Geo g,const TrafficProfile& p,Mat paint,bool rear,bool near) {
 }
 
 void distantBody(Geo g,const TrafficProfile& p,Mat paint) {
-    const float y=p.width-.09f;
+    const float y=p.width-.09f, sill=p.width-.022f;
     V3 back{-p.length,y,p.belt}, nose{p.length,y,p.belt};
-    V3 a{-p.length,y-.07f,.20f}, b{p.length,y-.07f,.20f};
+    V3 a{-p.length,sill,.18f}, b{p.length,sill,.18f};
     across(g,a,back,paint);
     across(g,nose,b,paint);
     for (float side:{-1.f,1.f}) flank(g,side,a,back,nose,b,paint);
+    // One side and one tread per tire keep daylight under the axles.
+    const float r=p.radius, outer=p.width;
     for (float x:{-p.axle,p.axle}) {
-        V3 foot{x-p.radius*.72f,y,0}, toe{x+p.radius*.72f,y,0};
-        V3 rear{x-p.radius,y+.025f,p.radius}, front{x+p.radius,y+.025f,p.radius};
-        across(g,foot,rear,Undertray);
-        across(g,front,toe,Undertray);
-        for (float side:{-1.f,1.f}) flank(g,side,foot,rear,front,toe,Undertray);
+        V3 foot{x-r*.5f,outer,0}, toe{x+r*.5f,outer,0};
+        V3 rear{x-r*.95f,outer,1.75f*r}, front{x+r*.95f,outer,1.75f*r};
+        for (float side:{-1.f,1.f}) {
+            flank(g,side,foot,rear,front,toe,Undertray);
+            Geo tire=g.local({x,side*(outer-.096f),0},x>0 ? 0 : Pi);
+            across(tire,{r*.95f,.096f,1.75f*r},{r*.5f,.096f,0},Undertray);
+        }
     }
 }
 
@@ -311,7 +315,8 @@ void taxiLamp(Geo g,float roof,int detail) {
     V3 base{.10f,.335f,roof-.016f}, peak{.066f,.28f,roof+.164f};
     for (float end:{-1.f,1.f}) {
         Geo face=g.local(V3{},end>0 ? 0 : Pi);
-        across(face,peak,base,lit(0xffcb62,1.7f));
+        // The dark letters cover about a tenth of the lit panel.
+        across(face,peak,base,lit(0xffcb62,detail ? 1.58f : 1.7f));
         if (detail==0)
             face.text({.088f,0,roof+.076f},{0,-1,0},unit(peak-V3{base.x,peak.y,base.z}),
                       "TAXI",.137f,Mat{0x1a1c20});
@@ -529,7 +534,7 @@ void fascia(Geo g,const TrafficProfile& p,int style) {
     }
 }
 
-void optics(Geo g,int style,bool rear,const TrafficCar* car,bool flash,bool near) {
+void optics(Geo g,int style,bool rear,const TrafficCar* car,bool flash) {
     const auto& p=profiles[style];
     const float width=rear ? p.tailWidth : p.lampWidth;
     const float half=.5f*(rear ? p.tailHeight : p.lampHeight);
@@ -548,13 +553,13 @@ void optics(Geo g,int style,bool rear,const TrafficCar* car,bool flash,bool near
             strip(inner-.031f,edge+.097f,-half-.026f,half+.026f,rear ? Mat{0x451622} : Trim);
             continue;
         }
-        if (!near) strip(inner,edge,-half,half,on);
-        else if (style==Compact) {
-            strip(inner,edge,0,half,on);
-            strip(edge-.067f,edge,-half-.009f,0,on);
+        // Keep the same luminous area and signature at every shell distance.
+        if (style==Compact) {
+            strip(inner,edge,-.014f,half+.005f,on);
+            strip(edge-.067f,edge,-half-.009f,-.014f,on);
         } else if (style==Sedan) {
-            strip(inner,edge,-half,-.012f,on);
-            strip(inner+.057f,edge,.012f,half,on);
+            strip(inner,edge,-half-.006f,-.008f,on);
+            strip(inner+.057f,edge,.008f,half+.006f,on);
         } else if (style==Van && rear) {
             strip(inner,edge,-half,-.048f,on);
             strip(inner,edge,-.014f,half,on);
@@ -580,8 +585,8 @@ void trafficShell(Geo g,int style,RGB color,int detail) {
         runningGear(g,p,style,detail,paint);
         bumper(g,p,paint,false,!detail);
         bumper(g.local(V3{},Pi),p,paint,true,!detail);
-        optics(g,style,false,nullptr,false,!detail);
-        optics(g.local(V3{},Pi),style,true,nullptr,false,!detail);
+        optics(g,style,false,nullptr,false);
+        optics(g.local(V3{},Pi),style,true,nullptr,false);
     }
     greenhouse(g,p,style,detail,paint);
     if (!detail) {
@@ -595,8 +600,8 @@ void trafficMovingParts(Geo g,const TrafficCar& car,double time,int detail) {
     if (!detail) rollingWheels(g,style,car);
     const auto& p=profiles[style];
     const bool flash=std::fmod(time,2./3.)<1./3.;
-    optics(g,style,false,&car,flash,!detail);
-    optics(g.local(V3{},Pi),style,true,&car,flash,!detail);
+    optics(g,style,false,&car,flash);
+    optics(g.local(V3{},Pi),style,true,&car,flash);
     if (car.braking) {
         V3 base{p.back,.177f,p.belt}, top{p.roofBack,.177f,p.roof-.05f};
         V3 center=lerp(base,top,.86f)-V3{.025f,0,0};

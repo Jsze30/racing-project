@@ -29,14 +29,12 @@ float skyNoise(V2 p) {
                 lerp(sample(i, j + 1), sample(i + 1, j + 1), u), v);
 }
 
-float cloudField(V2 p) {
-    // Bend the large cells before layering smaller scallops along their edges.
-    p += V2{skyNoise(p * .71f), skyNoise(p * .71f + V2{17, 31})} * .64f;
+float cloudField(V2 p, int octaves) {
     float field = 0, weight = .56f;
-    for (int octave = 0; octave < 5; ++octave) {
+    for (int octave = 0; octave < octaves; ++octave) {
         field += weight * skyNoise(p);
         p = p * 1.63f + right(p) * 1.21f + V2{7.2f, 3.1f};
-        weight *= .52f;
+        weight *= .575f;
     }
     return field;
 }
@@ -57,24 +55,39 @@ V3 skyLight(V3 ray, V3 moon, float* transmission = nullptr) {
 
     float cover = 0;
     if (ray.z > 0) {
-        // Project through a curved cloud deck to compress the distant banks
-        // without a singularity at the horizon or a longitude seam.
-        const V2 deck = ray.xy() / (.24f + height);
-        const V2 p{deck.x * 1.52f + deck.y * .48f, deck.y * 2.31f - deck.x * .69f};
-        const float opening = south * .39f + .65f * (1.f - smooth(.04f, .29f, distance));
-        const float bank = cloudField(p + V2{8.3f, -5.1f}) - opening;
-        const float wisps = skyNoise({p.x * 2.7f, 11.f * p.y + 1.8f * bank});
-        const float depth = bank + .079f * wisps;
-        cover = smooth(.006f, .105f, height) * smooth(-.24f, .29f, depth);
+        // Compress distant banks into the haze. Both projections use the
+        // same offshore wind and meet continuously around the horizon.
+        const V2 wind{ray.x + .21f * ray.y, ray.y - .21f * ray.x};
+        const float opening = south * .48f + .65f * (1.f - smooth(.04f, .29f, distance));
+        const V2 distant = wind / (.19f + height);
+        const float veil = skyNoise({distant.x * 2.7f, distant.y * 1.4f})
+                         + .5f * skyNoise({distant.x * 5.5f, distant.y * 4.1f});
+        const float mist = smooth(.01f, .09f, height) * (1.f - smooth(.15f, .5f, height))
+                         * smooth(.06f, .65f, veil - opening * 2.f);
+        light += (V3{.027f, .023f, .061f} + V3{.078f, .034f, .02f} * port) * mist;
 
-        // Silver light catches thinner edges. Dense lower clouds pick up the
-        // colored bounce of the harbor and shade the stars behind them.
-        const float rim = 1.f - smooth(-.06f, .33f, depth);
-        const V3 clouds = V3{.024f, .021f, .079f}
-                        + V3{.15f, .064f, .159f} * haze
-                        + V3{.39f, .113f, .071f} * port
-                        + V3{.14f, .13f, .28f} * (rim * (.42f + 3.7f * aureole));
-        light = lerp(light, clouds, cover);
+        const V2 deck = V2{wind.x * 3.15f, wind.y * 1.85f} / (.33f + height);
+        V2 p = deck + V2{9.1f, -6.1f};
+        p += V2{skyNoise(p * .71f), skyNoise(p * .71f + V2{17, 31})} * .52f;
+        const float density = cloudField(p, 5);
+        const float depth = density - opening;
+        const float bank = smooth(.015f, .12f, height) * smooth(-.13f, .19f, depth);
+        cover = bank + (1.f - bank) * mist * .46f;
+
+        if (bank > 0) {
+            // Sample slightly lower in the sky. Exposed undersides pick up city
+            // light, while thin upper edges catch the cooler moonlight.
+            const float relief = density - cloudField(p + deck * .044f, 3);
+            const float bounce = smooth(.015f, .46f, relief);
+            const float rim = (1.f - smooth(-.03f, .24f, depth))
+                            * (.48f + 1.07f * smooth(-.08f, .23f, -relief));
+            const V3 clouds = V3{.022f, .022f, .076f}
+                            + V3{.131f, .065f, .152f} * haze
+                            + V3{.32f, .102f, .065f} * port
+                            + V3{.125f, .156f, .31f} * (rim * (.86f + 5.f * aureole))
+                            + V3{.182f, .114f, .172f} * (bounce * (.1f + 1.1f * haze + port));
+            light = lerp(light, clouds, bank);
+        }
     }
     if (transmission) *transmission = (1.f - cover) * smooth(.07f, .36f, height);
     light += V3{.61f, .76f, 1.f} * (halo * (1.f - .84f * cover));
@@ -112,8 +125,11 @@ void skyDome(Geo g, V3 moon) {
     };
 
     for (float altitude : {-72.f, -45.f, -24.f, -12.f, -6.f, -3.f, -1.5f, -.6f}) ring(altitude);
-    for (int i = 0; i < 84; ++i) ring(30.f * i / 84);
-    for (int i = 0; i <= 80; ++i) ring(30.f + 60.f * i / 80);
+    // Concentrate samples on cloud edges just above the skyline.
+    for (int i = 0; i < 8; ++i) ring(.5f * i);
+    for (int i = 0; i < 64; ++i) ring(4.f + .25f * i);
+    for (int i = 0; i < 20; ++i) ring(20.f + .5f * i);
+    for (int i = 0; i <= 62; ++i) ring(30.f + 60.f * i / 62);
 }
 
 void skyStars(Geo g, V3 moon) {
@@ -131,8 +147,8 @@ void skyStars(Geo g, V3 moon) {
         const float magnitude = rng.value();
         const float bright = magnitude * magnitude * magnitude;
         const V3 tint = lerp(V3{.55f, .72f, 1.f}, V3{1.f, .84f, .65f}, rng.value());
-        const V3 core = background + tint * ((1.9f + 13.f * bright) * transmission);
-        const float width = radius * (.0012f + .0011f * bright);
+        const V3 core = background + tint * ((.78f + 4.7f * bright) * transmission);
+        const float width = radius * (.00081f + .00045f * bright);
         const V3 center = ray * radius, side{right(bearing), 0}, up = cross(ray, side);
         const auto hub = g.vertex(center, -ray, {}, skyMaterial(core));
         const Mat edge = skyMaterial(background);

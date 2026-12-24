@@ -178,7 +178,8 @@ static void aerial(Geo g,float rise,Mat accent,int detail) {
     }
 }
 
-static void orbitalDeck(Geo g,float radius,Mat edge,int detail) {
+static void orbitalDeck(Geo mast,float radius,Mat edge,int detail,float pitch=0) {
+    Geo g=mast.local({},0,pitch);
     int n=detail==2 ? 20 : 40;
     for (int i=0;i<n;++i) {
         V2 a=radius*dir(Tau*i/n), b=radius*dir(Tau*((i+1)%n)/n);
@@ -188,8 +189,10 @@ static void orbitalDeck(Geo g,float radius,Mat edge,int detail) {
         g.quad({a,4},{b,4},{c,4},{d,4},Rib);
         g.quad({d,0},{c,0},{b,0},{a,0},Casing);
         if (i%(n/4)==0) {
-            g.beam({a*.26f,-radius*.29f},{a*.89f,1},2.4f,2.4f,Rib);
-            g.beam({a*.26f,radius*.44f},{a*.89f,3},1.15f,1.2f,Rib);
+            // Keep each stay embedded in the vertical core even on the tilted deck.
+            V2 foot=a*(pitch==0 ? .26f : .09f);
+            g.beam({foot,-radius*.29f},{a*.89f,1},2.4f,2.4f,Rib);
+            g.beam({foot,radius*.44f},{a*.89f,3},1.15f,1.2f,Rib);
         }
         if (detail<2) {
             g.beam({a,4.12f},{b,4.12f},.52f,.46f,Rib);
@@ -215,7 +218,8 @@ static void receiver(Geo g,V2 size,float h,Mat glassWall,Mat accent,unsigned see
         stripe(face,0,h*.721f,size.x*.55f,2.2f,accent,size.x*.275f+.72f);
         if (i%2==0) face.text({r+.81f,0,h*.505f},{0,-1,0},Up,"HELIX",8,lit(0xe1faff,5));
     }
-    orbitalDeck(g.local(Up*(h*.798f)),radius,accent,detail);
+    // Show the underside of the lower array from Crown Approach.
+    orbitalDeck(g.local(Up*(h*.798f)),radius,accent,detail,h>400 ? -.54f : 0);
     if (h>400) orbitalDeck(g.local(Up*(h*.85f)),radius*.74f,lit(0xaacfff,3.2f),detail);
     aerial(g.local(Up*(h*.89f)),h*.11f,accent,detail);
 }
@@ -285,9 +289,21 @@ static void steppedSpire(Geo g,V2 size,float h,Mat windows,Mat accent,unsigned s
 // continuous service spines join the wings across the deep vertical reveals.
 static void stackedWings(Geo g,V2 size,float h,Mat windows,Mat accent,unsigned seed,int detail) {
     float x=size.x,y=size.y;
+    // Matching gantries mark the old ferry trade between West Quay and Kiln.
+    // Raise both outboard wings to leave a view through the lifting bay.
+    bool gantry=y>=100;
+    const float levels[]={gantry ? .94f : .73f,gantry ? .62f : .94f,gantry ? .82f : .61f};
+    if (gantry) {
+        V3 high{0,-y*.29f,h*.91f},low{0,y*.29f,h*.77f};
+        g.beam(high,low,x*.52f,12,Rib);
+        for (float side : {-1.f,1.f}) {
+            V3 lip{side*(x*.26f+.18f),0,-1.8f};
+            g.beam(high+lip,low+lip,.68f,3.6f,accent);
+        }
+    }
     g.box({0,0,h*.30f},{x*.44f,y*.74f,h*.61f},Casing);
     for (int i=-1;i<=1;++i) {
-        float level=h*(i==0 ? .94f : i<0 ? .73f : .61f);
+        float level=h*levels[i+1];
         V2 plan{x*(i==0 ? .72f : .86f),y*(i==0 ? .34f : .25f)};
         Geo wing=g.local({i*x*.042f,i*y*.35f,0});
         storeys(wing,plan,-1,level,windows,seed+(i+1)*4,detail);
@@ -302,7 +318,7 @@ static void stackedWings(Geo g,V2 size,float h,Mat windows,Mat accent,unsigned s
                     stripe(wall,0,level*(.43f+.086f*j),2.5f,level*.075f,accent,edge+1.55f);
             }
         }
-        if (i==0) {
+        if (i==(gantry ? -1 : 0)) {
             for (float s : {-1.f,1.f})
                 aerial(wing.local({s*x*.26f,0,level}),h*.06f,accent,detail);
         } else {

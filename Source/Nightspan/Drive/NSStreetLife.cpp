@@ -388,7 +388,7 @@ void walk(Frame& frame,float& cycle,float& pace,double time,float run,float scal
 }
 
 void worker(Geo world,const Shift& site,double time,int lod) {
-    constexpr RGB jackets[]{0x344454,0x403844,0x266160,0x303441,0x71413c,0x484f40,0x365771};
+    constexpr RGB jackets[]{0x4a6176,0xc38b46,0x348380,0x353949,0x9b5044,0xb5b0a0,0x406996};
     constexpr RGB shoulders[]{0xd17c35,0x889997,0x914333,0xb7bab2,0x397a85,0x4e5d77};
     constexpr RGB skins[]{0x8c5541,0xce9069,0xe0a981,0x754636,0xb2795c};
     constexpr RGB hairColors[]{0x211b20,0x46312a,0x221e1c,0x806453,0x463844};
@@ -397,7 +397,7 @@ void worker(Geo world,const Shift& site,double time,int lod) {
     const int style=rng.index(port ? 5 : 8)%4;
     const bool phone=!site.run && rng.index(5)<2;
     const bool smoke=!site.run && !phone && style!=0 && rng.index(3)==0;
-    const bool pack=site.run || rng.index(4)==0;
+    const bool pack=site.run ? (style==0 || (site.seed&2)) : rng.index(4)==0;
     const bool raincoat=!site.run && style!=0 && rng.index(3)==0;
     const RGB accent=port && style==0 ? 0xde9237u : shoulders[rng.index(6)];
     const Mat shell{jackets[rng.index(7)],raincoat ? .29f : .49f,.03f,.098f};
@@ -474,13 +474,8 @@ bool clearFrontages(const City& city,const Lot& owner,Frame strip,float run) {
 
 // Collision allows even a full-size car up to edgeRadius(). The walking
 // strips use the lower paving beyond that boundary, never the raised walk.
-bool promenade(const City& city,const Lot& lot,Frame strip,float run) {
-    Hit hit=city.sample(strip.origin);
-    if (!hit.valid()) return false;
-    const Road& road=city.roads[hit.road];
-    if (road.kind!=Street::Avenue || road.deck!=Deck::Ground || road.oneWay ||
-        hit.distance<road.edgeRadius()+.8f || dot(hit.p-strip.origin,strip.x)<hit.distance-.01f ||
-        std::min(hit.s,road.length()-hit.s)<run*.5f+16.f) return false;
+bool promenade(const City& city,const Lot& lot,Frame strip,float run,bool allowLocal) {
+    // Reject narrow setbacks before doing the full road surface query.
     int lastKey=-1;
     for (float side:{-1.f,1.f}) {
         const V3 end=strip.origin+strip.y*(run*.5f*side);
@@ -499,39 +494,54 @@ bool promenade(const City& city,const Lot& lot,Frame strip,float run) {
                 std::abs(dot(mid,strip.y))<padding+std::abs(dot(half,strip.y))+run*.5f) return false;
         }
     }
+    const Hit hit=city.sample(strip.origin);
+    if (!hit.valid()) return false;
+    const Road& road=city.roads[hit.road];
+    if (road.kind!=Street::Avenue && !(allowLocal && road.kind==Street::Local)) return false;
+    if (road.deck!=Deck::Ground || road.oneWay ||
+        hit.distance<road.edgeRadius()+.8f || dot(hit.p-strip.origin,strip.x)<hit.distance-.01f ||
+        std::min(hit.s,road.length()-hit.s)<run*.5f+16.f) return false;
     return clearFrontages(city,lot,strip,run);
 }
 
-void frontage(const City& city,const Lot& lot,auto& submit) {
+void frontage(const City& city,const Lot& lot,V3 focus,float range2,auto& submit) {
     const Frame base=pose(lot.base,lot.yaw);
     const unsigned seed=mixBits(lot.seed^0x3da27fb1u);
-    // Foot ferry queue between the two guide rails, and a night porter
-    // beneath the covered shutter opposite the Three Ladles counter.
+    // Keep one passenger at the ticket window and one on the open concourse.
     if (lot.landmark==Landmark::Ferry) {
         submit({base.point({18.12f,30.8f,-.26f}),lot.yaw+2.29f,0,seed,lot.zone});
-        submit({base.point({16.59f,17.8f,-.26f}),lot.yaw-.47f,0,mixBits(seed),lot.zone});
+        submit({base.point({22.6f,17.8f,-.26f}),lot.yaw,20,mixBits(seed),lot.zone});
         return;
     }
     if (lot.landmark==Landmark::Market) {
+        // Pass the gate west of the flood board, leaving the porter at the shutter.
+        submit({base.point({15.7f,8.6f,-.26f}),lot.yaw,14,mixBits(seed),lot.zone});
         submit({base.point({12.28f,-14.72f,-.26f}),lot.yaw+.66f,0,seed,lot.zone});
         return;
     }
     if (lot.landmark!=Landmark::None || lot.size.y<6 || lot.base.z!=6 || lot.zone==Zone::Highbank) return;
     Rng rng{mixBits(seed)};
-    if (rng.index(100)>=(lot.zone==Zone::Lantern ? 16 : 44)) return;
+    const bool market=lot.zone==Zone::Lantern;
+    const bool forecourt=market || lot.zone==Zone::Crown || lot.zone==Zone::WestQuay;
+    if (rng.index(100)>=(forecourt ? 55 : 44)) return;
     const float front=lot.size.x*.5f;
     const V3 start=base.point({front,0,0});
     if (start.x>-1200 && start.x<-990 && start.y>1094 && start.y<1204) return;
     for (const StorySite& site:stories())
         if (len2(site.p-start)<28*28) return;
-    if (lot.size.y>=21 && rng.index(3)) {
-        const float run=std::min(21.f,lot.size.y-9);
+    // The reduced storefront seals its recess. Keep people on the
+    // lower paving in the shopping streets, clear of the bottom step.
+    const bool stroll=market ? lot.size.y>=9 : lot.size.y>=21 && rng.index(3);
+    if (forecourt || stroll) {
+        const float run=stroll ? std::min(21.f,lot.size.y-(market ? 3 : 9)) : 0.f;
         Frame strip=base;
-        strip.origin=base.point({front+2.22f,0,-.26f});
-        if (promenade(city,lot,strip,run)) {
+        strip.origin=base.point({front+(market || lot.zone==Zone::WestQuay ? 1.85f : 2.22f),0,-.26f});
+        if (forecourt && len2(strip.origin-focus)>range2) return;
+        if (promenade(city,lot,strip,run,forecourt)) {
             submit({strip.origin,lot.yaw,run,seed,lot.zone});
             return;
         }
+        if (forecourt) return;
     }
     float door=entranceOffset(lot);
     if (terrainAt(base.point({front+1.3f,door,0}).xy())!=6) return;
@@ -575,7 +585,9 @@ void streetLife(Mesh& out,const City& city,V3 focus,double time,int detail) {
             if (cell==city.cells.end()) continue;
             for (int id:cell->second.lots) {
                 const Lot& lot=city.lots[id];
-                if (len2(lot.base-focus)<reach*reach) frontage(city,lot,submit);
+                if (len2(lot.base-focus)>=reach*reach) continue;
+                const float range2=count==limit ? nearby[limit-1].distance2 : radius*radius;
+                frontage(city,lot,focus,range2,submit);
             }
         }
     }
