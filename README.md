@@ -3,8 +3,8 @@
 [![Drive through Port Sable in Nightspan](Site/poster.jpg)](https://racing-project-gamma.vercel.app/)
 
 Nightspan is a single-player, open-world driving game for Apple silicon Macs.
-You have the keys to seven cars and two motorcycles in [Port Sable, 2096](docs/design/port-sable.md).
-Explore eight districts and about 72 miles of roads, from Bay Tunnel to the switchbacks of Highbank Pass.
+You have the keys to 15 cars and five motorcycles in [Port Sable, 2096](docs/design/port-sable.md).
+Explore eight districts and about 105 miles of roads, from Bay Tunnel to the switchbacks of Highbank Pass.
 
 **[Build for Mac](#build-for-mac)** with Unreal Engine 5.9 and Xcode.
 The download is source only.
@@ -19,23 +19,39 @@ Keep holding **S** after you stop to reverse, then hold **W** to drive forward a
 On a controller, use **RT** for power, the **left stick** to steer and **LT** to brake.
 
 Ease left onto Ferry Street and open the [City atlas](#city-atlas) with **M** or **D-pad right**.
-Select **Highbank** and press **Space** or **A** to follow directions to the old beacon.
+Select **Highbank**, press **F** or **A** to set a pin, then close the map to follow directions to the old beacon.
 
 ## City atlas
 
 Pick one of eight district waypoints or click anywhere on the map to drop a custom pin.
 Pins snap to a clear stretch of road, even if you click a building or the harbor.
-Choose **Set route** to drive there or **Teleport** to arrive at rest.
+**F** sets the pin and highlights the route without closing the map.
+Press **Esc** to return to driving or **X** to clear the route.
+**Space** teleports you to the selection at rest.
 
 | Action | Keyboard and mouse | Xbox controller |
 | --- | --- | --- |
 | Browse districts | W / S | D-pad up / down |
-| Zoom out / in | Scroll wheel or A / D | LT / RT |
-| Pan | Drag or use arrow keys | Left stick |
+| Move the pin | D then WASD, or click | Left stick or D-pad right then D-pad |
+| Return to districts | Tab | Click left stick |
+| Change road level at a crossing | L | RB |
+| Zoom out / in | Scroll wheel or minus / plus | LT / RT |
+| Pan | Drag | Left stick |
 | Pin the center of the map | E | Y |
 | Fit the city or route | Home | Click right stick |
-| Set route or confirm **Clear route** | Space | A |
-| Teleport to the selection | F | X |
+| Set pin | F | A |
+| Clear route | X | LB |
+| Close map | Esc | B |
+| Teleport to the selection | Space | X |
+
+## Phone controller
+
+Join the same Wi-Fi network with both devices, then choose **Phone controller** in the Mac pause menu.
+Scan the QR code with a phone that supports WebTransport and allow local network and motion access when asked.
+The code expires in two minutes.
+The page loads from the Nightspan site and sends steering and pedal input directly to your Mac.
+Hold the phone sideways and tilt to steer.
+Press the right side for power or hold the left side to brake and reverse.
 
 ## Time and weather
 
@@ -97,13 +113,25 @@ Choose **Drive** to save the color for that vehicle or go back to discard the pr
 | McLaren P1 | Watch the rear wing extend at speed and tilt forward under braking. |
 | Porsche Mission S | Ease the rear-drive concept out of a tight Highbank bend. |
 | Lamborghini Aventador SVJ | Launch the all-wheel-drive V12 on a long Kiln straight. |
+| Gannet R8 | Roll the twin-turbo V8 onto the power leaving Net Lane. |
+| Monarch V12 | Take the long hood across West Quay in cockpit view. |
+| Relay Zero | Start an electric sprint at the ferry terminal. |
+| Peregrine GT | Run the V10 over Sounding Bridge. |
+| Caldera X6 | Climb out of Kiln in the hybrid V6. |
+| Meridian IX | Carry the longtail through the sweeping bends of Crown Gallery. |
+| Tern R | Look back across the open cockpit on the West Lantern Viaduct. |
+| Parallax One | Take the four-motor prototype through Helix. |
+| Marlin X | Orbit the open rear rim in the garage before a waterfront run. |
+| Aster VX | Thread the narrow electric bike around Lantern. |
+| Brontide R12 | Wind the big twin up Highbank Pass. |
 
 The P1, Mission S and Aventador SVJ are [unofficial models](docs/design/hypercars.md) with original geometry.
 Mission S dimensions and performance are estimates.
 
 ## Build for Mac
 
-Install [Unreal Engine 5.9](https://www.unrealengine.com/download) and full Xcode.
+Install [Unreal Engine 5.9](https://www.unrealengine.com/download), full Xcode and [stable Rust with Cargo](https://rustup.rs/).
+The Mac build compiles the phone controller library from the locked dependencies in [Source/Phone](Source/Phone).
 Open Xcode once to finish setup, select it under Settings > Locations > Command Line Tools and install the [Metal Toolchain](https://developer.apple.com/documentation/xcode/downloading-and-installing-additional-xcode-components).
 
 Unzip the [Mac source](https://github.com/Jsze30/racing-project/archive/refs/heads/main.zip) and open Terminal in `racing-project-main`, the folder containing `Nightspan.uproject`.
@@ -129,10 +157,14 @@ To tune a ride, start with the [vehicle specifications](Source/Nightspan/Drive/N
 
 The simulation advances at 120 Hz, independently of display rate.
 Tire grip, weight transfer, suspension travel, motorcycle lean and collisions all use the same [road network](docs/design/roads.md).
-Crashes can dent panels and scrape paint.
+Crashes can dent panels and scrape paint on both your vehicle and traffic.
 Hard hits can break tires, dislodge a hood or start a fire.
 Damage affects steering, grip and power until you repair with Q.
-In the pause menu you can set steering from 20% to 400% and crash damage from 0% to 400%.
+Damaged traffic, hydrants and streetlights recover once you leave them out of view.
+Choose **Traffic** in the pause menu to switch between Off, Light, Moderate and Busy.
+Under **Handling**, set acceleration, braking, steering, crash damage, tire grip, stability assist and body roll from 0 to 200.
+All seven start at 100.
+Zero disables damage or stability assist, while the other controls keep a minimum drivable response.
 A higher steering setting increases cornering authority on a bike once it is leaning.
 At walking speed the front fork turns and the bike stays upright.
 

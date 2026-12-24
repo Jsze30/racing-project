@@ -486,7 +486,7 @@ public:
         model = v.model;
         paused = game.paused();
         master = approach(master, paused ? 0.f : 1.f, dt / (paused ? .08f : .15f));
-        const bool enclosed = !s.bike && game.view == View::Cockpit && !game.filtered.lookBack;
+        const bool enclosed = !s.bike && game.cockpitView();
         cabin = approach(cabin, enclosed ? 1.f : 0.f, dt / .18f);
         const float outside = 1.f - .5f * cabin;
         const float cutoff = lerp(18000.f, 4000.f, cabin);

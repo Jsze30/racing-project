@@ -30,6 +30,7 @@ public:
     virtual void BeginPlay() override;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     virtual void Tick(float DeltaSeconds) override;
+    virtual void CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) override;
     void DrawInstruments(UCanvas* Target) const;
 
 private:
@@ -42,6 +43,7 @@ private:
     UPROPERTY(Transient)
     TObjectPtr<UFont> DisplayFont;
 
+    float GarageOffsetX = 0;
     TSharedPtr<FNightspanRuntime> Runtime;
 };
 

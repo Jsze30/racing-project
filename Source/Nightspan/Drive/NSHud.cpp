@@ -3,14 +3,14 @@
 namespace night {
 
 namespace {
-constexpr RGB Ink = 0x091218, Paper = 0xf7f5ec, Silver = 0xcbd9dc;
-constexpr RGB Amber = 0xffc477, SeaGlass = 0x86e4d0;
-constexpr RGB Cyan = 0x69eff0;
+constexpr RGB Ink = 0x0d1219, Paper = 0xf8fbff, Silver = 0xccd4de;
+constexpr RGB Amber = 0xffb567, SeaGlass = 0xa8e1e0;
+constexpr RGB Cyan = 0x8cf4ec;
 }
 
-void Canvas::text(V2 p, std::string_view s, float textHeight, RGB color, Align anchor, float alpha) {
+void Canvas::text(V2 p, std::string_view s, float textHeight, RGB color, Align anchor, float alpha, Typeface face) {
     if (s.empty() || textHeight <= 0 || alpha <= 0) return;
-    items.push_back({Glyph::Text, p, {}, {}, color, sat(alpha), textHeight, std::string(s), anchor});
+    items.push_back({Glyph::Text, p, {}, {}, color, sat(alpha), textHeight, std::string(s), anchor, face});
 }
 
 void Canvas::line(V2 a, V2 b, float thickness, RGB color, float alpha) {
@@ -43,13 +43,12 @@ void Canvas::button(V2 p,V2 size,Action command,int index,bool selected) {
     const Button area{p,size,command,index};
     buttons.push_back(area);
     const bool hover = area.contains(pointer);
-    // The parent panel already blurs the scene. Nested buttons add a tinted
-    // glass face and a narrow catching edge without spending a second pass.
-    const float radius = std::min(11.f,size.y*.28f);
+    // A thin keyline and a single translucent fill on the parent glass.
+    const float radius = std::min(11.f,size.y*.27f);
     const RGB edge = selected ? Cyan : Paper;
-    rect(p,size,edge,selected ? .66f : hover ? .46f : .15f,radius);
-    rect(p+V2{1,1},size-V2{2,2},selected ? 0x123b48 : 0x0b1823,
-         hover ? .60f : selected ? .84f : .76f,radius-1);
+    rect(p,size,edge,selected ? .26f : hover ? .21f : .10f,radius);
+    rect(p+V2{1,1},size-V2{2,2},selected ? 0x203c45 : 0x141a23,
+         hover ? .32f : selected ? .62f : .44f,radius-1);
 }
 
 void Canvas::tri(V2 a, V2 b, V2 c, RGB color, float alpha) {
@@ -80,16 +79,17 @@ std::string distanceLabel(float meters) {
     return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10) + " mi";
 }
 
-// Canvas has no font measurement API. Budget advances by glyph class and leave
-// room for the difference between the packaged face and the host fallback.
-float textWidth(std::string_view text, float size) {
-    float width = 0;
-    for (char ch : text) {
-        if (std::string_view(" iIlj.,:'!|").find(ch) != std::string_view::npos) width += .32f;
-        else if (std::string_view("WwMm@").find(ch) != std::string_view::npos) width += .91f;
-        else width += ch >= 'A' && ch <= 'Z' ? .72f : .60f;
+#include "NSGlyphs.inl"
+
+// Text and hit areas use the same packaged advances. The host rounds to
+// display pixels, so leave a little space for hinting at small resolutions.
+float textWidth(std::string_view text,float size,Typeface face=Typeface::Label) {
+    int advance=0;
+    for (unsigned char ch:text) {
+        if ((ch&0xc0)==0x80) continue;
+        advance+=ch>=32 && ch<127 ? GlyphAdvance[int(face)][ch-32] : 800;
     }
-    return width * size;
+    return size*.00081f*advance;
 }
 
 void paragraph(Canvas& c, V2 at, std::string_view text, float width, float size) {
@@ -262,7 +262,7 @@ void harbor(Canvas& c, const Chart& map) {
         return std::min(a.x,b.x)<=map.center.x+reach && std::max(a.x,b.x)>=map.center.x-reach &&
                std::min(a.y,b.y)<=map.center.y+reach && std::max(a.y,b.y)>=map.center.y-reach;
     };
-    constexpr RGB basin = 0x0b3a49;
+    constexpr RGB basin = 0x103842;
     for (const auto& s : water.first) {
         if (!visible({std::min(s[0].x,s[3].x),s[0].y},{std::max(s[1].x,s[2].x),s[2].y})) continue;
         map.fill(c,{map.project(s[0]),map.project(s[1]),map.project(s[2]),map.project(s[3])},basin);
@@ -273,21 +273,24 @@ void harbor(Canvas& c, const Chart& map) {
         const V2 depth{0,map.center.y+radius-2700};
         map.fill(c,{map.project(a),map.project(b),map.project(b+depth),map.project(a+depth)},basin);
     }
-    for (const auto& [from,to] : water.second) {
-        if (!visible(from,to)) continue;
-        const V2 a = map.project(from), b = map.project(to);
-        if (scale>.22f) {
-            const V2 normal = right(unit(b-a));
-            const V2 edge = normal*std::min(9.f,scale*4);
-            map.fill(c,{a-edge,b-edge,b+edge,a+edge},0x205060);
+    // Lay down the whole quay before tracing its edge. Adjacent water
+    // strips must not paint over the hairline at a return in the wall.
+    auto shoreline = [&](float weight, RGB color) {
+        for (const auto& [from,to] : water.second) {
+            if (!visible(from,to)) continue;
+            const V2 a = map.project(from), b = map.project(to);
+            const float margin = .71f*weight+1;
+            if (map.contains(a,margin) && map.contains(b,margin)) c.line(a,b,weight,color);
+            else {
+                const V2 edge = right(unit(b-a))*(weight*.5f);
+                map.fill(c,{a-edge,b-edge,b+edge,a+edge},color);
+            }
         }
-        const float weight = clamp(.9f+scale*.5f,1,3);
-        if (map.contains(a,weight+1) && map.contains(b,weight+1)) c.line(a,b,weight,0x5795a2);
-        else {
-            const V2 edge = right(unit(b-a))*(weight*.5f);
-            map.fill(c,{a-edge,b-edge,b+edge,a+edge},0x5795a2);
-        }
-    }
+    };
+    const float edgeWidth = clamp(.9f+scale*.5f,1,3);
+    const float quayWidth = std::min(18.f,scale*8);
+    if (quayWidth>edgeWidth+.5f) shoreline(quayWidth,0x21505a);
+    shoreline(edgeWidth,0x548d96);
 }
 
 // Lot and span ownership is by center. Include neighboring cells for
@@ -306,18 +309,21 @@ void chartCells(const Chart& map, const City& city, auto visit) {
 
 void blocks(Canvas& c, const Chart& map, const City& city, bool local = true) {
     const float scale = len(map.east);
+    const float detail = smooth(.13f,.56f,scale);
+    const RGB low = mixColor(0x21303d,0x354956,detail);
+    const RGB high = mixColor(0x304452,0x506b79,detail);
     auto building = [&](const Lot& lot) {
         const V2 p = map.project(lot.base.xy());
         const V2 size = lot.size*scale;
         const bool landmark = lot.landmark != Landmark::None;
         const float shortSide = std::min(size.x,size.y);
-        if (!landmark && shortSide<.85f) return;
+        if (!landmark && shortSide<1) return;
         const float halfDiagonal = .5f*len(size);
         if (!map.contains(p,-halfDiagonal-(local ? 0 : 16))) return;
         const V2 axis = rotate(map.east/scale,lot.yaw);
         const V2 a = axis*(size.x*.5f), b = right(axis)*(size.y*.5f);
         if (local) {
-            const RGB color = landmark ? 0x518b91 : lot.height>65 ? 0x304857 : 0x223440;
+            const RGB color = landmark ? 0x497a7c : lot.height>65 ? high : low;
             if (map.contains(p,halfDiagonal)) quad(c,p-a-b,p+a-b,p+a+b,p-a+b,color);
             else map.fill(c,{p-a-b,p+a-b,p+a+b,p-a+b},color);
             return;
@@ -338,7 +344,9 @@ void blocks(Canvas& c, const Chart& map, const City& city, bool local = true) {
             }
         };
         const float height = smooth(6,150,lot.height);
-        const RGB fill = landmark ? 0x539897 : mixColor(0x344e65,0x577590,height);
+        // Keep the small roof silhouettes quiet at city scale so the
+        // streets read continuously through the dense market blocks.
+        const RGB fill = landmark ? 0x508989 : mixColor(low,high,height);
         if (shortSide<3.5f) {
             face(p,a,b,fill);
             return;
@@ -350,19 +358,19 @@ void blocks(Canvas& c, const Chart& map, const City& city, bool local = true) {
         const V2 lift = V2{-.52f,-1}*depth;
         const V2 roof = p+lift;
         if (shortSide<9) {
-            if (depth>.65f) face(p,a,b,0x1d344a);
+            if (depth>.65f) face(p,a,b,0x192b38);
             face(roof,a,b,fill);
             return;
         }
         const V2 x = dot(a,lift)<0 ? a : -a, y = dot(b,lift)<0 ? b : -b;
         auto wall = [&](V2 u,V2 v) {
-            const RGB shade = u.x>u.y ? 0x284259 : 0x1a3045;
+            const RGB shade = u.x>u.y ? 0x293e4a : 0x1a2c38;
             map.fill(c,{p+u-v,p+u+v,roof+u+v,roof+u-v},shade);
         };
         wall(x,y);
         wall(y,x);
         const float rim = clamp(scale*.38f,.9f,2);
-        const RGB lip = landmark ? 0x97d3c8 : mixColor(fill,Silver,.24f);
+        const RGB lip = landmark ? 0x96c9bf : mixColor(fill,Silver,.1f+.12f*detail);
         face(roof,a,b,lip);
         face(roof,a-axis*rim,b-right(axis)*rim,fill);
         if (shortSide>24 && lot.height>55) {
@@ -396,9 +404,13 @@ void streetPaint(Canvas& c, const Chart& map, const City& city, int layer) {
     if (scale<1.8f) return;
     const float weight = std::max(1.f,2*Road::stripeHalfWidth*scale);
     auto stroke = [&](V2 a,V2 b,float width,RGB color) {
-        if (map.contains(a,width+1) && map.contains(b,width+1)) c.line(a,b,width,color);
+        // A square cap on both ends would extend each dash and crossing
+        // into the next gap. Preserve the surveyed ends even at high zoom.
+        const V2 cap = unit(b-a)*(width*.5f);
+        if (len2(b-a)>width*width && map.contains(a,width+1) && map.contains(b,width+1))
+            c.line(a+cap,b-cap,width,color);
         else {
-            const V2 edge = right(unit(b-a))*(width*.5f);
+            const V2 edge = right(cap);
             map.fill(c,{a-edge,b-edge,b+edge,a+edge},color);
         }
     };
@@ -424,7 +436,7 @@ void streetPaint(Canvas& c, const Chart& map, const City& city, int layer) {
             city.stripes(r,(lo+hi)*.5f,false,[&](float offset,bool amber,float on,float period) {
                 auto mark = [&](float start,float end) {
                     if (end<=start) return;
-                    stroke(point(start,offset),point(end,offset),weight,amber ? 0xacc2ca : 0xd1dfe4);
+                    stroke(point(start,offset),point(end,offset),weight,amber ? 0xd5c6a8 : 0xc8d8dd);
                 };
                 if (!period) mark(lo,hi);
                 else for (float s=std::floor(lo/period)*period; s<hi; s+=period)
@@ -511,14 +523,25 @@ void streets(Canvas& c, const Chart& map, const City& city, bool local) {
     };
     auto ribbon = [&](std::size_t road, float weight, RGB color) {
         const float half = weight*.5f;
+        const Road& r = city.roads[owner[road]];
+        const bool raised = chartLayer(r,0)>0;
+        const float margin = 1.42f*half+1;
         for (std::size_t i=first[road]; i<first[road+1]; ++i) {
             const Draw& line = lines.items[i];
             const V2 a = line.a, b = line.b;
-            // Native line caps extend by half a stroke in each direction.
-            const float margin = 1.42f*half+1;
-            if (weight<=7 && chartLayer(city.roads[owner[road]],0)<=0 && map.contains(a,margin) && map.contains(b,margin)) {
-                c.line(a,b,weight,color);
-                continue;
+            if (weight<=(raised ? 10.f : 7.f) && map.contains(a,margin) && map.contains(b,margin)) {
+                if (!raised) {
+                    c.line(a,b,weight,color);
+                    continue;
+                }
+                // Feather narrow decks too. Keep the casing and fill ends
+                // aligned so a higher span cannot cut a dark bar across
+                // its own approach when it changes elevation bands.
+                if (len2(b-a)>weight*weight) {
+                    const V2 trim = unit(b-a)*std::max(0.f,half-.5f);
+                    c.line(a+trim,b-trim,weight,color);
+                    continue;
+                }
             }
             // Wide roads share an edge at every bend. Clip the pavement
             // itself so oblique spans end flush against the glass.
@@ -541,10 +564,10 @@ void streets(Canvas& c, const Chart& map, const City& city, bool local) {
     // so dragging the chart never makes a tunnel crawl across the water.
     for (auto i : tunnels) {
         const Road& r = city.roads[owner[i]];
-        if (local) { ribbon(i,4.4f,0x516679); continue; }
-        const float w = width(r);
-        ribbon(i,w+2,0x102733);
-        ribbon(i,w,0x395767);
+        const float w = local ? 4.4f : width(r);
+        ribbon(i,w+2,0x10212c);
+        ribbon(i,w,0x354e5d);
+        const float dash = clamp(.38f*w,1.2f,4);
         const V2 start = map.project(r.path.front().xy());
         const V2 axis = unit(map.project(r.path.back().xy())-start);
         const float step = std::max(12.f,12*scale);
@@ -552,8 +575,8 @@ void streets(Canvas& c, const Chart& map, const City& city, bool local) {
             const Draw& line = lines.items[j];
             const float lo = dot(line.a-start,axis), hi = dot(line.b-start,axis);
             for (float s=std::floor(lo/step)*step; s<hi; s+=step) {
-                const float a = std::max(s,lo), b = std::min(s+step*.55f,hi);
-                if (b>a) map.segment(c,start+axis*a,start+axis*b,clamp(.38f*w,1.2f,4),0x97b6c5);
+                const float a = std::max(s+dash*.5f,lo), b = std::min(s+step*.55f-dash*.5f,hi);
+                if (b>a) map.segment(c,start+axis*a,start+axis*b,dash,0xa4bcc5);
             }
         }
     }
@@ -570,8 +593,8 @@ void streets(Canvas& c, const Chart& map, const City& city, bool local) {
         for (auto i : surface) {
             const Road& r = city.roads[owner[i]];
             if ((r.kind==Street::Avenue)!=avenue) continue;
-            const RGB color = avenue ? 0xa3bcca : r.kind==Street::Ridge ? 0x88a6b7 : 0x7590a2;
-            ribbon(i,width(r),local ? (avenue ? 0x9fb4be : color) : mixColor(color,avenue ? 0x658292 : 0x506978,close));
+            const RGB color = avenue ? 0xa2b6c0 : r.kind==Street::Ridge ? 0x849eac : 0x698392;
+            ribbon(i,width(r),mixColor(color,avenue ? 0x5a7381 : 0x465e6d,close));
         }
     }
     if (!local) streetPaint(c,map,city,0);
@@ -588,41 +611,47 @@ void streets(Canvas& c, const Chart& map, const City& city, bool local) {
         for (auto i : routes) {
             const Road& r=city.roads[owner[i]];
             const bool ramp=r.kind==Street::Ramp;
-            const float w=width(r);
-            const RGB deck=mixColor(0x9ccad3,0xa8ebd2,smooth(2,26,float(layer)));
-            ribbon(i,w,ramp ? mixColor(0x97bec6,0x658b95,close) : mixColor(deck,0x638996,close));
-            if (r.wide() && w>=5) ribbon(i,local ? 1.4f : std::max(1.f,scale*2),0x315863);
+            const RGB deck=mixColor(0xb1ccd0,0xace8d6,smooth(2,26,float(layer)));
+            ribbon(i,width(r),ramp ? mixColor(0x91b4bb,0x597983,close) : mixColor(deck,0x587984,close));
+        }
+        // Keep the divider continuous through same-level ramp mouths.
+        for (auto i : routes) {
+            const Road& r=city.roads[owner[i]];
+            if (r.wide() && width(r)>=5) ribbon(i,local ? 1.4f : std::max(1.f,scale*2),0x345562);
         }
         if (!local) streetPaint(c,map,city,layer);
     }
 }
 
 void playerMark(Canvas& c, V2 at, V2 forward, float scale = 1) {
-    for (float radius : {12.f, 8.f}) {
-        const V2 f = forward*(radius*scale), r = right(f)*.88f;
-        const V2 tip = at+f*1.4f, tail = at-f*.9f;
-        const V2 notch = at-f*.46f;
-        c.tri(tip,tail+r,notch,radius > 8 ? Ink : Paper);
-        c.tri(tip,notch,tail-r,radius > 8 ? Ink : Cyan);
-    }
+    // Fit every heading inside the atlas's 15-unit edge clearance.
+    const V2 f = forward*scale, r = right(f);
+    auto pointer = [&](float nose, float back, float wing, float cut, RGB left, RGB rightFace) {
+        const V2 tip = at+f*nose, tail = at-f*back, notch = at-f*cut;
+        c.tri(tip,tail+r*wing,notch,rightFace);
+        c.tri(tip,notch,tail-r*wing,left);
+    };
+    pointer(12.75f,8,9.75f,4.25f,Ink,Ink);
+    pointer(9,5,6.5f,2.3f,Paper,Cyan);
 }
 
 void marker(Canvas& c, V2 p, bool focused) {
-    // Keep the exact road position visible through the center of the ring.
-    const float r = focused ? 8.f : 5.5f;
+    const float r = focused ? 8.f : 5.f;
     auto disk = [&](float radius,RGB color,float alpha) {
         c.rect(p-V2{radius,radius},{radius*2,radius*2},color,alpha,radius);
     };
-    if (focused) disk(r+6,Amber,.17f);
-    disk(r+2,Ink,.94f);
+    if (focused) disk(r+5,Amber,.18f);
+    disk(r+2,Ink,1);
     disk(r,focused ? Amber : Paper,1);
-    disk(r-3,Ink,.93f);
+    disk(r-2.5f,Ink,1);
+    if (focused) disk(2,Amber,1);
 }
 
 void remainingRoute(Canvas& c, const Chart& map, const Navigation& nav) {
     // Walk back from the goal so loops cannot snap to the wrong branch.
     const std::span<const V3> line = nav.route.line;
     if (line.size() < 2) return;
+    const auto startStroke = c.items.size();
     float remaining = nav.remaining;
     std::size_t first = line.size()-1;
     while (first > 0 && remaining > 0) {
@@ -630,13 +659,18 @@ void remainingRoute(Canvas& c, const Chart& map, const Navigation& nav) {
         const float length = len(end-start);
         if (remaining < length) {
             const V2 here = lerp(end.xy(), start.xy(), remaining/length);
-            map.segment(c, map.project(here), map.project(end.xy()), 4, Amber);
+            map.segment(c, map.project(here), map.project(end.xy()), 7, Ink);
             break;
         }
         remaining -= length;
         --first;
     }
-    map.path(c, line.subspan(first), 4, Amber);
+    map.path(c, line.subspan(first), 7, Ink);
+    // Reuse the clipped centerline. Paint all bends over the entire
+    // casing, keeping the route continuous through tight switchbacks.
+    const auto endStroke = c.items.size();
+    for (auto i=startStroke; i<endStroke; ++i)
+        c.line(c.items[i].a,c.items[i].b,4,Amber);
 }
 
 constexpr V2 MiniMapSize{246,154}, GaugeSize{198,90};
@@ -644,12 +678,14 @@ constexpr V2 MiniMapSize{246,154}, GaugeSize{198,90};
 void miniMap(Canvas& c, const Game& game, V2 bottomLeft) {
     const Vehicle& v = game.player;
     const V2 origin = bottomLeft-V2{0,MiniMapSize.y};
-    c.glass(origin,MiniMapSize,18,.64f);
+    c.glass(origin,MiniMapSize,21,.68f);
     const V2 size = MiniMapSize-V2{18,40};
     const float scale = lerp(.175f,.135f,smooth(40,145,v.kmh()));
     const float ahead = v.gear < 0 ? -16 : 24;
     Chart map{origin+V2{9,9}, size, v.p.xy()+dir(v.yaw)*(ahead/scale),
               dir(-v.yaw-Pi*.5f)*scale};
+    // Keep the ground tone stable over bright concrete and headlamps.
+    c.rect(map.origin-V2{3,3},size+V2{6,6},0x0b1721,.84f,10);
     harbor(c, map);
     blocks(c, map, *game.city);
     streets(c, map, *game.city, true);
@@ -680,76 +716,73 @@ void miniMap(Canvas& c, const Game& game, V2 bottomLeft) {
         if (road.kind != Street::Ramp && !road.name.empty()) address = road.name;
     }
     const V2 label = bottomLeft-V2{0,25};
-    c.line(label+V2{38,2},label+V2{32,14},1.5f,Silver,.5f);
-    c.text(label+V2{20,0},bearings[headingIndex%8],15,Cyan,Align::Center);
-    c.text(label+V2{45,0},address,std::min(16.f,135/textWidth(address,1)),Paper);
-    c.text(label+V2{MiniMapSize.x-14,0},timeLabel(game),16,Silver,Align::Right);
+    c.line(label+V2{36,3},label+V2{36,15},1,Silver,.36f);
+    c.text(label+V2{20,0},bearings[headingIndex%8],17,Cyan,Align::Center,1,Typeface::Emphasis);
+    const float height = std::min(17.f,138/textWidth(address,1));
+    c.text(label+V2{45,(17-height)*.54f},address,height,Paper);
+    c.text(label+V2{MiniMapSize.x-14,0},timeLabel(game),17,Silver,Align::Right,1,Typeface::Display);
 }
 
 void speedDigit(Canvas& c, V2 at, int digit) {
-    // Clockwise from the top bar, with the waist last. Shared slanted cuts
-    // keep the three digit positions fixed while the speed changes.
-    constexpr unsigned masks[]{0x3f,0x06,0x5b,0x4f,0x66,0x6d,0x7d,0x07,0x7f,0x6f};
-    auto point = [&](float x, float y) { return at+V2{x+(42-y)*.16f,y}; };
-    auto bar = [&](int bit, V2 a, V2 b, V2 d, V2 e) {
-        const bool litBar = digit >= 0 && (masks[digit] & (1u << bit));
-        quad(c,a,b,d,e,litBar ? Paper : 0x20323b);
-    };
-    bar(0,point(1,0),point(23,0),point(18,5),point(6,5));
-    bar(1,point(24,1),point(24,20),point(19,17),point(19,6));
-    bar(2,point(24,22),point(24,41),point(19,36),point(19,25));
-    bar(3,point(23,42),point(1,42),point(6,37),point(18,37));
-    bar(4,point(0,41),point(0,22),point(5,25),point(5,36));
-    bar(5,point(0,20),point(0,1),point(5,6),point(5,17));
-    const RGB waist = digit >= 0 && (masks[digit]&64) ? Paper : 0x20323b;
-    quad(c,point(1,21),point(6,18.5f),point(18,18.5f),point(23,21),waist);
-    quad(c,point(23,21),point(18,23.5f),point(6,23.5f),point(1,21),waist);
+    c.text(at,std::to_string(digit),74,Paper,Align::Center,1,Typeface::Display);
 }
 
 void revCounter(Canvas& c, V2 origin, float revs, float limit) {
-    // Each lens follows the same tangent, 60 degree bend and straight.
-    constexpr float radius = 40, bend = radius*Pi/3;
-    auto edge = [&](float s, float inset) {
-        const float arc = clamp(s,-bend,0.f);
-        const V2 tangent = dir(arc/radius);
-        return origin+V2{70,radius} + tangent*(s-arc) - right(tangent)*(radius-inset);
+    // Equal distances represent equal RPM changes around the gear and along the straight.
+    constexpr float radius = 35, bend = radius*radians(130), length = bend+130;
+    auto point = [&](float fraction, float inset = 0.f) {
+        const float distance = fraction*length-bend;
+        const V2 tangent = dir(std::min(distance,0.f)/radius);
+        return origin+V2{50,51}+V2{std::max(distance,0.f),0}-right(tangent)*(radius-inset);
     };
-    constexpr int count = 25;
-    constexpr float pitch = 200.f/count;
-    const int active = int(std::round(revs*count));
-    for (int i=0; i<count; ++i) {
-        const float start = -95+i*pitch, end = start+pitch-1.8f;
-        const bool hot = float(i)/count >= limit;
-        const bool warning = float(i)/count >= limit-.12f;
-        const RGB off = hot ? 0xb45441 : warning ? 0x896544 : 0x39535f;
-        const RGB on = hot ? 0xff654d : warning ? Amber : Cyan;
-        const float depth = (i+1)%5 == 0 ? 15 : 12;
-        quad(c,edge(start,4),edge(end,4),edge(end-2,depth),edge(start-2,depth),
-             i<active ? on : off);
+
+    auto trace = [&](float from, float to, RGB unlit, RGB lit) {
+        const V2 a = point(from), b = point(to);
+        if (revs < to) c.line(a,b,4,unlit);
+        if (revs > from) c.line(a,revs >= to ? b : point(revs),4,lit);
+    };
+    constexpr int steps = 18;
+    constexpr float arc = bend/length;
+    for (int i=0; i<steps; ++i)
+        trace(arc*i/steps,arc*(i+1)/steps,0x46575f,Cyan);
+    trace(arc,limit-.12f,0x46575f,Cyan);
+    trace(limit-.12f,limit-.04f,0x976745,Amber);
+    trace(limit-.04f,1,0xa74939,0xff7056);
+
+    for (int i=0; i<=10; ++i) {
+        const float fraction = i*.1f;
+        c.line(point(fraction,-5),point(fraction,i%5 == 0 ? -9.f : -7.f),
+               1.25f,Silver,fraction <= revs ? .9f : .48f);
     }
+    c.line(point(revs,-5),point(revs,5),2.5f,Paper);
 }
 
 void speedometer(Canvas& c, const Vehicle& v, V2 bottomRight) {
     const Spec& model = spec(v.model);
     const V2 origin = bottomRight-GaugeSize;
-    c.glass(origin,GaugeSize,18,.64f);
-    const V2 p = origin+V2{8,6};
+    c.glass(origin,GaugeSize,21,.68f);
     const bool upshift = v.gear > 0 && !model.electric && std::size_t(v.gear)<model.ratios.size()
                          && model.ratios[v.gear]>0;
     // NSDynamics shifts at 96% of redline. Single speeds and top gear run to the limiter.
     const float limit = upshift ? .96f : 1.f;
     const float revs = sat(v.rpm/model.redline);
-    revCounter(c,p,revs,limit);
-    int speed = std::clamp(int(std::round(v.mph())),0,999);
-    for (int i=0; i<3; ++i) {
-        speedDigit(c,p+V2{101.f-29*i,25},i && !speed ? -1 : speed%10);
-        speed /= 10;
-    }
+    revCounter(c,origin,revs,limit);
+
     const std::string gear = v.gear < 0 ? "R" : model.ratios[1] == 0 ? "D" : std::to_string(v.gear);
     const bool shift = upshift && revs >= limit-.06f;
-    quad(c,p+V2{139,23},p+V2{172,23},p+V2{167,50},p+V2{134,50},shift ? 0xff654d : Amber);
-    c.text(p+V2{153,20},gear,31,Ink,Align::Center);
-    c.text(p+V2{151,52},"mph",18,Paper,Align::Center);
+    const RGB gearColor = shift || revs >= 1 ? 0xff7056 : v.gear < 0 ? Amber : Cyan;
+    c.text(origin+V2{41,28},gear,43,gearColor,Align::Center,1,Typeface::Display);
+
+    // Fixed advances keep adjacent digits steady as the speed changes.
+    int speed = std::clamp(int(std::round(v.mph())),0,999);
+    constexpr float pitch = 38;
+    const int digits = speed >= 100 ? 3 : speed >= 10 ? 2 : 1;
+    const V2 units = origin+V2{120+pitch*(digits-1)*.5f,6};
+    for (int i=0; i<digits; ++i) {
+        speedDigit(c,units-V2{pitch*i,0},speed%10);
+        speed /= 10;
+    }
+    c.text(origin+V2{120,65},"mph",17,Silver,Align::Center,1,Typeface::Emphasis);
 }
 
 void guidance(Canvas& c, const Navigation& nav, V2 at) {
@@ -868,22 +901,38 @@ void drive(Canvas& c, const Game& game) {
 }
 
 void menuRow(Canvas& c, V2 p, V2 size, std::string_view label, bool focus,
-             std::string_view value = {}, bool active = false, int index = -1) {
-    c.button(p, size, Action::Select, index, focus);
+             std::string_view value = {}, bool active = false, int index = -1,
+             Action action = Action::Select) {
+    // Keep the list on a single pane. Only the current choice is raised.
+    c.buttons.push_back({p,size,action,index});
+    const bool hover=c.buttons.back().contains(c.pointer);
+    if (focus || hover) c.rect(p,size,Paper,focus ? .92f : .12f,10);
     const float desired = size.y < 40 ? 18 : 20;
-    const float room = size.x-26-(value.empty() ? 0 : textWidth(value,desired-2)+13);
-    const float height = std::min(desired, room/std::max(1.f,textWidth(label,1)));
-    const float y = p.y + (size.y-height)*.5f-1;
-    c.text({p.x+13,y}, label, height, active ? SeaGlass : Paper);
-    c.text({p.x+size.x-13,y+1}, value, height-2, focus ? Cyan : Silver, Align::Right);
+    const float room = size.x-26-(value.empty() ? 0 : textWidth(value,desired-2)+12);
+    const Typeface weight=focus ? Typeface::Emphasis : Typeface::Label;
+    const float height = std::min(desired, room/std::max(1.f,textWidth(label,1,weight)));
+    const float y = p.y + size.y*.5f - height*.54f;
+    c.text({p.x+13,y}, label, height, focus ? Ink : active ? Cyan : Paper,Align::Left,1,weight);
+    c.text({p.x+size.x-13,y+1}, value, height-2, focus ? 0x364353 : Silver, Align::Right);
 }
 
 void menuAction(Canvas& c, V2 p, V2 size, Action command, std::string_view label,
                 std::string_view key) {
-    c.button(p, size, command);
+    const bool primary=command==Action::Teleport || (command==Action::Confirm && key!="F");
+    if (primary) {
+        c.buttons.push_back({p,size,command,-1});
+        c.rect(p,size,Paper,c.buttons.back().contains(c.pointer) ? 1.f : .90f,11);
+    } else {
+        c.button(p,size,command);
+    }
     const float y = p.y + size.y*.5f;
-    c.text({p.x+12,y-9}, label, 17, command == Action::Confirm ? Cyan : Paper);
-    c.text({p.x+size.x-12,y-8}, key, 15, Silver, Align::Right);
+    const float badgeWidth = std::max(22.f,textWidth(key,14.f,Typeface::Emphasis)+12.f);
+    const float h = std::min(18.f,(size.x-28.f-badgeWidth)/textWidth(label,1,Typeface::Emphasis));
+    const V2 badge=p+V2{size.x-badgeWidth-8.f,(size.y-23)*.5f};
+    const RGB fg=primary ? Ink : Paper;
+    c.text({p.x+12,y-h*.54f}, label, h, fg, Align::Left, 1, Typeface::Emphasis);
+    c.rect(badge,{badgeWidth,23},fg,primary ? .10f : .12f,6);
+    c.text({badge.x+badgeWidth*.5f,y-7.5f},key,14,fg,Align::Center,.9f,Typeface::Emphasis);
 }
 
 void menuFooter(Canvas& c, const Game& game, V2 at, float width, std::string_view action) {
@@ -898,76 +947,167 @@ void adjustmentHints(Canvas& c, const Game& game, V2 at, float width) {
 }
 
 void garage(Canvas& c, const Game& game) {
-    const int selected = std::clamp(game.selection, 0, ModelCount-1);
-    constexpr float width = 282, step = 41;
-    constexpr float details = 56 + ModelCount*step;
-    constexpr V2 size{width+36,details+246};
-    // Leave the center of the orbit clear even on a square or portrait display.
-    const V2 origin{std::min(c.width*.05f,c.width*.5f-size.x-20),
-                    c.height > c.width ? c.height*.05f : (c.height-size.y)*.5f};
-    c.glass(origin, size, 22, .64f);
-    const V2 p = origin + V2{18,18};
-    c.text(p, "Garage", 32, Paper);
-    c.text(p+V2{width,10}, game.gamepad ? "D-pad up/down" : "W / S   Browse", 16, Silver, Align::Right);
-    for (int i = 0; i < ModelCount; ++i) {
-        const auto model = static_cast<Model>(i);
-        menuRow(c, p+V2{0,48.f+i*step}, {width,36}, spec(model).name, i == selected,
-                game.gamepad ? "" : std::to_string(i+1), model == game.player.model, i);
+    constexpr int rows=std::min(ModelCount,8);
+    constexpr float width=GarageWidth-44, step=41;
+    constexpr V2 size{GarageWidth,652};
+    const V2 origin{garageInset(c.width),(c.height-size.y)*.5f};
+    const V2 p=origin+V2{22,20};
+    c.glass(origin,size,23,.68f);
+    const int selected=std::clamp(game.selection,0,ModelCount-1);
+    const Spec& car=spec(Model(selected));
+    c.text(p,"Garage",36,Paper,Align::Left,1,Typeface::Display);
+    c.text(p+V2{width,10},std::to_string(selected+1)+" / "+std::to_string(ModelCount),
+           18,Silver,Align::Right,1,Typeface::Display);
+    c.text(p+V2{1,44},game.gamepad ? "D-pad up/down   Browse" : "W / S   Browse",15,Silver);
+    const int first=std::clamp(selected-(rows-1)/2,0,ModelCount-rows);
+    for (int row=0;row<rows;++row) {
+        const int i=first+row;
+        menuRow(c,p+V2{0,73.f+row*step},{width-9,39},spec(Model(i)).name,i==selected,
+                game.gamepad || i>=GarageShortcuts ? "" : std::to_string(i+1),Model(i)==game.player.model,i);
     }
+    constexpr float track=rows*step-2;
+    const V2 rail=p+V2{width-2,73};
+    c.rect(rail,{2,track},Paper,.13f,1);
+    c.rect(rail+V2{0,track*first/ModelCount},{2,track*rows/ModelCount},Paper,.76f,1);
 
-    const Spec& car = spec(static_cast<Model>(selected));
-    const V2 info = p+V2{0,details};
-    paragraph(c, info, car.description, width, 16);
-    constexpr float KilogramsPerPound = .45359237f;
-    c.text(info+V2{0,64}, whole(car.mass / KilogramsPerPound)+" lb", 17, Paper);
-    c.text(info+V2{width,64}, whole(car.redline)+" rpm", 17, Silver, Align::Right);
-
-    const V2 paint = info+V2{0,96};
-    c.text(paint+V2{0,9}, "Paint", 17, Paper);
-    c.button(paint+V2{48,0}, {46,36}, Action::Left);
-    c.text(paint+V2{71,9}, game.gamepad ? "Left" : "A", 16, Paper, Align::Center);
-    c.button(paint+V2{width-46,0}, {46,36}, Action::Right);
-    c.text(paint+V2{width-23,9}, game.gamepad ? "Right" : "D", 16, Paper, Align::Center);
-    for (int i = 0; i < FinishCount; ++i) {
-        const V2 at = paint+V2{102.f+18*i,6};
-        c.buttons.push_back({at-V2{0,6},{18,36},Action::Paint,i});
-        if (i == game.previewFinish || c.buttons.back().contains(c.pointer))
-            c.rect(at, {18,24}, i == game.previewFinish ? Cyan : Paper, 1, 5);
-        c.rect(at+V2{1.5f,1.5f}, {15,21}, Ink, .8f, 4);
-        c.rect(at+V2{3,3}, {12,18}, paintColor(car.model,i), 1, 3);
+    const V2 info=p+V2{0,415};
+    c.rect(info-V2{0,5},{width,1},Paper,.17f);
+    paragraph(c,info+V2{0,9},car.description,width,17);
+    constexpr float KilogramsPerPound=.45359237f;
+    c.text(info+V2{0,53},whole(car.mass/KilogramsPerPound)+" lb",20,Paper,Align::Left,1,Typeface::Display);
+    c.text(info+V2{width,53},whole(car.redline)+" rpm",20,Paper,Align::Right,1,Typeface::Display);
+    const V2 paint=info+V2{0,89};
+    c.button(paint,{35,36},Action::Left);
+    c.button(paint+V2{width-35,0},{35,36},Action::Right);
+    c.text(paint+V2{17.5f,9},game.gamepad ? "Left" : "A",15,Paper,Align::Center,1,Typeface::Emphasis);
+    c.text(paint+V2{width-17.5f,9},game.gamepad ? "Right" : "D",15,Paper,Align::Center,1,Typeface::Emphasis);
+    constexpr float stride=(width-84)/FinishCount;
+    for (int i=0;i<FinishCount;++i) {
+        const V2 at=paint+V2{42.f+stride*i,0};
+        c.buttons.push_back({at,{stride,36},Action::Paint,i});
+        const bool current=i==game.previewFinish;
+        if (current || c.buttons.back().contains(c.pointer))
+            c.rect(at+V2{1,2},{stride-2,32},Paper,current ? 1.f : .5f,8);
+        c.rect(at+V2{3,4},{stride-6,28},Ink,.88f,6);
+        c.rect(at+V2{5,6},{stride-10,24},paintColor(car.model,i),1,5);
     }
-    c.text(info+V2{0,144}, game.gamepad ? "Right stick   Orbit" : "Drag to orbit", 16, Silver);
-    c.text(info+V2{width,144}, game.gamepad ? "LT / RT   Zoom" : "Wheel to zoom", 16, Silver, Align::Right);
-    menuFooter(c, game, info+V2{0,172}, width, "Drive");
+    c.text(info+V2{0,137},game.gamepad ? "Right stick   Orbit" : "Drag to orbit",15,Silver);
+    c.text(info+V2{width,137},game.gamepad ? "LT / RT   Zoom" : "Scroll to zoom",15,Silver,Align::Right);
+    menuFooter(c,game,info+V2{0,174},width,"Drive");
+}
+
+void phoneMenu(Canvas& c, const Game& game) {
+    const auto& phone = game.phone;
+    const bool pairing = phone.phase == Phone::Pairing && phone.side;
+    const bool linked = phone.phase == Phone::Paired;
+    const V2 size{490, pairing ? 548.f : 250.f};
+    const V2 origin = (V2{c.width,c.height}-size)*.5f;
+    const V2 p = origin + V2{size.x/2,0};
+    c.glass(origin,size,22,.77f);
+    c.text(p+V2{0,25},"Phone controller",34,Paper,Align::Center,1,Typeface::Display);
+    if (pairing) {
+        c.text(p+V2{0,72},"Connect both devices to the same Wi-Fi.",18,Silver,Align::Center);
+        // Leave a four-module quiet zone. The canvas snaps rectangle edges
+        // to pixels so the code stays sharp at fractional Retina scales.
+        const float unit = 318.f/(phone.side+8);
+        const V2 center = p+V2{0,266};
+        const V2 corner = center-V2{1,1}*(phone.side*unit*.5f);
+        c.rect(center-V2{161,161},{322,322},0xffffff,1,12);
+        for (int y=0; y<phone.side; ++y) {
+            const auto* scan = phone.modules.data()+y*phone.side;
+            for (int x=0; x<phone.side;) {
+                if (!scan[x]) { ++x; continue; }
+                const int left=x++;
+                while (x<phone.side && scan[x]) ++x;
+                c.rect(corner+V2{left*unit,y*unit},{(x-left)*unit,unit},0x070a0c);
+            }
+        }
+        c.text(p+V2{0,445},"Scan with your camera, then tap Start.",20,Paper,Align::Center);
+    } else {
+        std::string_view line, hint;
+        switch (phone.phase) {
+            case Phone::Paired:
+                line="Phone connected";
+                hint="Use your phone to start driving.";
+                break;
+            case Phone::NoNetwork:
+                line="No local network";
+                hint="Connect this Mac to Wi-Fi and try again.";
+                break;
+            case Phone::Expired:
+                line="Code expired";
+                hint="Get a new code to pair your phone.";
+                break;
+            case Phone::Failed:
+                line="Can't start the phone controller";
+                hint="Check local network access in System Settings.";
+                break;
+            case Phone::Disconnected:
+                line="Phone disconnected";
+                hint="Scan a new code to reconnect.";
+                break;
+            default:
+                line="Preparing your code...";
+                break;
+        }
+        c.text(p+V2{0,90},line,23,linked ? SeaGlass : Paper,Align::Center);
+        c.text(p+V2{0,131},hint,18,Silver,Align::Center);
+    }
+    const auto at = origin+V2{24,size.y-61};
+    if (pairing || phone.phase==Phone::Starting)
+        menuAction(c,at,{size.x-48,38},Action::Back,"Cancel",game.gamepad?"B":"Esc");
+    else
+        menuFooter(c,game,at,size.x-48,linked?"Disconnect":"New code");
 }
 
 void pauseMenu(Canvas& c, const Game& game) {
     constexpr std::string_view options[]{"Resume", "Garage", "City atlas", "Graphics", "Instruments",
-                                         "Time & weather", "Repair vehicle", "Handling", "Quit"};
-    constexpr float hints = 57 + std::size(options)*42;
-    constexpr V2 size{676,hints+117};
+                                         "Time & weather", "Repair vehicle", "Handling", "Phone controller", "Traffic", "Quit"};
+    static_assert(std::size(options)==PauseRows);
+    constexpr float inset = 20, header = 50, row = 40, groupGap = 10;
+    constexpr float rows = PauseRows*row + 2*groupGap;
+    constexpr float footer = header + rows + 32;
+    const V2 size{std::min(c.width-32,808.f), 2*inset+footer+38};
     const V2 origin = (V2{c.width,c.height}-size)*.5f;
-    const V2 p = origin+V2{22,22};
-    c.glass(origin, size, 22, .64f);
-    c.rect(p+V2{310,0}, {1,size.y-44}, Paper, .18f);
-    c.text(p, "Paused", 34, Paper);
+    const V2 p = origin+V2{inset,inset};
+    const float gap = size.x*.05f;
+    const float width = (size.x-2*inset-gap)*.5f+20;
+    const float controls = p.x+width+gap;
+    const float edge = origin.x+size.x-inset;
+    c.glass(origin, size, 21, .68f);
+    c.rect(p+V2{width+gap*.5f,0}, {1,size.y-2*inset}, Paper, .14f);
+    c.text(p+V2{13,0}, "Paused", 36, Paper, Align::Left, 1, Typeface::Display);
     const auto time = timeLabel(game);
+    float y = p.y+header;
     for (int i = 0; i < int(std::size(options)); ++i) {
+        if (i == 3 || i == PauseRows-1) y += groupGap;
         std::string_view value;
         if (i == 3) value = game.quality == Quality::Core ? "Core   30 FPS" : "High   60 FPS";
         if (i == 4) value = game.hud ? "On" : "Off";
         if (i == 5) value = time;
-        if (i == 6) value = game.player.damage.revision ? "Damaged" : "Intact";
+        if (i == 6) {
+            const Damage& d = game.player.damage;
+            float depth=0;
+            for (const auto& dent:d.dents) depth=std::max(depth,dent.depth);
+            const bool flat=std::any_of(d.wheel.begin(),d.wheel.end(),[](float wear){return wear>=.90f;});
+            value=d.heat>=.82f ? "Stalled" : d.heat>=.7f ? "On fire" : flat ? "Flat tire" :
+                  d.powerLoss>=.30f ? "Power loss" : d.detached() ? "Hood lost" :
+                  depth>.09f ? "Crushed" : depth>.012f ? "Dented" : d.revision ? "Scuffed" : "Intact";
+        }
         if (i == 7) value = "Sensitivity";
-        menuRow(c, p+V2{0,51.f+i*42}, {286,37}, options[i], game.selection == i, value, false, i);
+        if (i == TrafficRow) value = Game::densities[int(game.traffic.density)];
+        if (i == PhoneRow) value = game.phone.phase==Phone::Paired ? "Connected" : "Pair";
+        menuRow(c, {p.x,y}, {width,row}, options[i], game.selection == i, value, false, i);
+        y += row;
     }
-    adjustmentHints(c, game, p+V2{0,hints}, 286);
-    menuFooter(c, game, p+V2{0,hints+35}, 286, "Select");
+    adjustmentHints(c, game, {p.x,y+10}, width);
+    menuFooter(c, game, p+V2{0,footer}, width, "Select");
     if (game.noticeTime > 0 && !game.notice.empty()) {
-        const float width = std::min(632.f,textWidth(game.notice,18)+36);
-        const V2 at = origin+V2{size.x*.5f,size.y+12};
-        c.glass(at-V2{width*.5f,0}, {width,46}, 16);
-        c.text(at+V2{0,13}, game.notice, std::min(18.f,(width-36)/textWidth(game.notice,1)), Amber, Align::Center);
+        const float noticeSize = std::clamp((size.x-36)/textWidth(game.notice,1),14.f,17.f);
+        const float noticeWidth = textWidth(game.notice,noticeSize)+36;
+        const V2 at = origin+V2{size.x*.5f,size.y+6};
+        c.glass(at-V2{noticeWidth*.5f,0}, {noticeWidth,34}, 11, .68f);
+        c.text(at+V2{0,17-noticeSize*.54f}, game.notice, noticeSize, Amber, Align::Center, 1, Typeface::Emphasis);
     }
 
     constexpr std::string_view bindings[][3]{
@@ -978,60 +1118,56 @@ void pauseMenu(Canvas& c, const Game& game) {
         {"City atlas","M","D-pad right"}, {"Routes","Tab","Set in city atlas"}, {"Instruments","H","Pause menu"},
         {"Time & weather","T","Pause menu"}, {"Repair","Q","Pause menu"}, {"Recover","Backspace  1 s","D-pad left  1 s"}
     };
-    c.text(p+V2{334,10}, "WHILE DRIVING", 16, SeaGlass);
-    float y = p.y+51;
-    for (const auto& [action,key,pad] : bindings) {
-        c.text({p.x+334,y}, action, 17, Silver);
-        c.text({p.x+632,y}, game.gamepad ? pad : key, 17, Paper, Align::Right);
-        y += 31;
+    c.text({controls,p.y+8}, "While driving", 22, Paper, Align::Left, 1, Typeface::Emphasis);
+    constexpr float step = (footer+19-header-row*.5f-2*groupGap)/(std::size(bindings)-1);
+    y = p.y+header+row*.5f;
+    for (int i = 0; i < int(std::size(bindings)); ++i) {
+        if (i == 4 || i == 8) y += groupGap;
+        const auto& [action,key,pad] = bindings[i];
+        const auto input = game.gamepad ? pad : key;
+        const float height = std::clamp((edge-controls-14)/(textWidth(action,1)+textWidth(input,1)),14.f,17.f);
+        const float top = y-height*.54f;
+        c.text({controls,top}, action, height, Silver);
+        c.text({edge,top}, input, height, Paper, Align::Right, 1, Typeface::Emphasis);
+        y += step;
     }
 }
 
-constexpr V2 HandlingSize{498,480};
+constexpr V2 HandlingSize{542,620};
 
 void handlingMenu(Canvas& c, const Game& game) {
-    constexpr float width = HandlingSize.x-44, side = 64, gap = 8, middle = width-2*(side+gap);
+    constexpr float width = HandlingSize.x-44, side = 56, gap = 7, middle = width-2*(side+gap);
     const V2 origin = (V2{c.width,c.height}-HandlingSize)*.5f;
     const V2 p = origin+V2{22,22};
     c.glass(origin, HandlingSize, 22, .64f);
-    c.text(p, "Handling", 34, Paper);
-
-    const std::pair<std::string_view,int> settings[]{
-        {"Acceleration",game.handling.acceleration},
-        {"Braking",game.handling.braking},
-        {"Steering",game.handling.steering},
-        {"Crash damage",game.handling.crash}
-    };
-    static_assert(std::size(settings)==Handling::Count);
-    for (int i = 0; i < int(std::size(settings)); ++i) {
+    c.text(p, "Handling", 36, Paper, Align::Left, 1, Typeface::Display);
+    for (int i=0; i<Handling::Count; ++i) {
         const bool focus = game.selection == i;
-        const auto& [label,value] = settings[i];
-        const int minimum=Handling::minimum(i), maximum=Handling::maximum(i);
-        const V2 row = p+V2{0,52.f+74*i};
+        const auto label = Handling::ranges[i].label;
+        const int value = game.handling.at(i);
+        const V2 row = p+V2{0,50.f+63*i};
         const V2 center = row+V2{side+gap,0};
-        c.button(row, {side,66}, Action::Left, i);
-        c.button(center, {middle,66}, Action::Select, i, focus);
-        c.button(row+V2{width-side,0}, {side,66}, Action::Right, i);
-        c.text(row+V2{side*.5f,17}, "-", 28, Paper, Align::Center, value == minimum ? .35f : 1.f);
-        c.text(row+V2{width-side*.5f,17}, "+", 28, Paper, Align::Center, value == maximum ? .35f : 1.f);
-        c.text(center+V2{16,9}, label, 20, Paper);
-        c.text(center+V2{middle-16,9}, std::to_string(value)+"%", 20, focus ? Cyan : Silver, Align::Right);
-
-        const V2 track = center+V2{18,46};
+        c.button(row, {side,56}, Action::Left, i);
+        c.button(center, {middle,56}, Action::Select, i, focus);
+        c.button(row+V2{width-side,0}, {side,56}, Action::Right, i);
+        c.text(row+V2{side*.5f,12}, "-", 28, Paper, Align::Center, value==Handling::Min ? .35f : 1.f);
+        c.text(row+V2{width-side*.5f,12}, "+", 28, Paper, Align::Center, value==Handling::Max ? .35f : 1.f);
+        c.text(center+V2{16,6}, label, 19, Paper);
+        c.text(center+V2{middle-16,6}, std::to_string(value)+"%", 19, focus ? Cyan : Silver, Align::Right);
+        const V2 track = center+V2{18,38};
         constexpr float span = middle-36;
-        const float fill = span*(value-minimum)/(maximum-minimum);
+        const float fill = span*value/Handling::Max;
         c.rect(track, {span,4}, Paper, .22f, 2);
-        c.rect(track, {fill,4}, focus ? Cyan : SeaGlass, 1, 2);
+        if (fill>0) c.rect(track, {fill,4}, focus ? Cyan : SeaGlass, 1, 2);
+        c.rect(track+V2{span*.5f-1,-3}, {2,10}, Paper, .7f, 1);
         c.rect(track+V2{fill-6,-4}, {12,12}, Paper, 1, 6);
-        // A tap on either side of the thumb steps toward the pointer.
-        if (fill > 6) c.buttons.push_back({track-V2{0,12},{fill-6,28},Action::Left,i});
-        if (fill < span-6) c.buttons.push_back({track+V2{fill+6,-12},{span-fill-6,28},Action::Right,i});
+        c.buttons.push_back({track-V2{6,12},{span+12,28},Action::Adjust,i});
     }
-    adjustmentHints(c, game, p+V2{0,356}, width);
-    constexpr float split = 254;
-    menuRow(c, p+V2{0,390}, {split,46}, "Reset defaults", game.selection == Handling::Count,
+    adjustmentHints(c, game, p+V2{0,498}, width);
+    constexpr float split = 280;
+    menuRow(c, p+V2{0,530}, {split,46}, "Reset defaults", game.selection == Handling::Count,
             game.selection == Handling::Count ? (game.gamepad ? "A" : "Space") : "", false, Handling::Count);
-    menuRow(c, p+V2{split+gap,390}, {width-split-gap,46}, "Back", game.selection == Handling::Count+1,
+    menuRow(c, p+V2{split+gap,530}, {width-split-gap,46}, "Back", game.selection == Handling::Count+1,
             game.gamepad ? "B" : "Esc", false, Handling::Count+1);
 }
 
@@ -1039,28 +1175,42 @@ void timeMenu(Canvas& c, const Game& game) {
     const bool weather = game.weatherMenu;
     const bool fixed = weather ? game.weather.fixed : game.timeFixed;
     const bool pad = game.gamepad;
-    constexpr V2 size{486,200};
-    const V2 origin{c.width*.05f,c.height*.95f-size.y};
-    c.glass(origin, size, 20, .64f);
-    const V2 p = origin+V2{18,18};
-    c.text(p, weather ? "Weather" : "Time of day", 22, Paper);
-    c.text(p+V2{450,3}, fixed ? "Fixed" : weather ? "Changing" : "Running",
-           17, fixed ? Amber : SeaGlass, Align::Right);
-    constexpr V2 step{144,36};
+    constexpr float width = 396, inset = 22;
+    constexpr V2 size{width+2*inset,246+2*inset};
+    const V2 origin{std::min(c.width*.05f,48.f),c.height-size.y-36};
+    c.glass(origin, size, 21, .68f);
+    const V2 p = origin+V2{inset,inset};
+    c.text(p, weather ? "Weather" : "Time of day", 36, Paper, Align::Left, 1, Typeface::Display);
+    menuAction(c, p+V2{width-144,0}, {144,40}, Action::Weather, weather ? "Time" : "Weather", pad ? "X" : "Tab");
+
+    constexpr float center = 88;
+    const std::string_view status = fixed ? "Fixed" : weather ? "Changing" : "Running";
+    const auto value = weather ? std::string(game.weather.name()) : timeLabel(game);
+    const float room = width-textWidth("Changing",18)-20;
+    const float height = std::min(weather ? 62.f : 88.f,room/textWidth(value,1));
+    c.text(p+V2{0,center-height*.54f}, value, height, Paper, Align::Left, 1, Typeface::Display);
+    c.text(p+V2{width,center-10}, status, 18, fixed ? Silver : Cyan, Align::Right, 1, Typeface::Emphasis);
+
+    // Keep the two pairs distinct and the switch and footer stationary across modes.
+    constexpr float pair = (width-16)*.5f, step = (pair-6)*.5f;
+    const float span = weather ? pair : step;
+    const float hint = pad ? std::min(15.f,(span-12)/textWidth("D-pad down",1)) : 15.f;
+    auto adjust = [&](float x, Action action, std::string_view label, std::string_view key) {
+        const V2 at = p+V2{x,136};
+        c.button(at, {span,56}, action);
+        c.text(at+V2{span*.5f,6}, label, 20, Paper, Align::Center, 1, Typeface::Emphasis);
+        c.text(at+V2{span*.5f,39-hint*.54f}, key, hint, Silver, Align::Center);
+    };
     if (weather) {
-        c.text(p+V2{0,54}, game.weather.name(), 34, Paper);
-        menuAction(c, p+V2{154,54}, step, Action::Left, "Previous", pad ? "D-pad left" : "A");
-        menuAction(c, p+V2{306,54}, step, Action::Right, "Next", pad ? "D-pad right" : "D");
+        adjust(0, Action::Left, "Previous", pad ? "D-pad left" : "A");
+        adjust(width-pair, Action::Right, "Next", pad ? "D-pad right" : "D");
     } else {
-        c.text(p+V2{0,46}, timeLabel(game), 52, Paper);
-        menuAction(c, p+V2{154,32}, step, Action::Left, "-1 hour", pad ? "D-pad left" : "A");
-        menuAction(c, p+V2{306,32}, step, Action::Right, "+1 hour", pad ? "D-pad right" : "D");
-        menuAction(c, p+V2{154,76}, step, Action::Next, "-5 min", pad ? "D-pad down" : "S");
-        menuAction(c, p+V2{306,76}, step, Action::Prev, "+5 min", pad ? "D-pad up" : "W");
+        adjust(0, Action::Left, "-1 hour", pad ? "D-pad left" : "A");
+        adjust(pair-step, Action::Right, "+1 hour", pad ? "D-pad right" : "D");
+        adjust(width-pair, Action::Next, "-5 min", pad ? "D-pad down" : "S");
+        adjust(width-step, Action::Prev, "+5 min", pad ? "D-pad up" : "W");
     }
-    menuAction(c, p+V2{0,126}, {160,38}, Action::Confirm, fixed ? "Resume" : "Freeze", pad ? "A" : "Space");
-    menuAction(c, p+V2{168,126}, {160,38}, Action::Weather, weather ? "Time" : "Weather", pad ? "X" : "Tab");
-    menuAction(c, p+V2{336,126}, {114,38}, Action::Back, "Back", pad ? "B" : "Esc");
+    menuFooter(c, game, p+V2{0,208}, width, fixed ? "Resume" : "Freeze");
 }
 
 // Menu previews must not disturb an existing route until the driver confirms.
@@ -1128,72 +1278,103 @@ bool crossesCaption(const Draw& item, V2 center, V2 half) {
            std::abs(cross(offset,d)) < half.x*y+half.y*x;
 }
 
-V2 atlasNames(Canvas& c, const Chart& map, const City& city, const Destination* stop, V2 player,
-              std::size_t streetStart, std::size_t overlayStart, V2 focus) {
+void atlasNames(Canvas& c, const Chart& map, const Game& game, const Destination* stop, V2 player,
+                std::size_t streetStart, std::size_t overlayStart, std::size_t markerStart) {
     const auto overlayEnd = c.items.size();
+    constexpr std::size_t roadLimit = 12;
     std::vector<std::pair<V2,V2>> placed;
-    placed.reserve(destinations().size());
-    auto clear = [&](V2 center, V2 half) {
+    placed.reserve(destinations().size()+3+roadLimit);
+    auto clear = [&](V2 center, V2 half, bool allowRoute = false) {
         if (!map.contains(center-half,4) || !map.contains(center+half,4)) return false;
         if (center.y+half.y > map.origin.y+map.size.y-38 && center.x-half.x < map.origin.x+200) return false;
-        if (std::abs(center.x-player.x) < half.x+13 && std::abs(center.y-player.y) < half.y+13)
+        if (std::abs(center.x-player.x) < half.x+20 && std::abs(center.y-player.y) < half.y+20)
             return false;
         for (const auto& [p,r] : placed)
             if (std::abs(center.x-p.x) < half.x+r.x+4 && std::abs(center.y-p.y) < half.y+r.y+4)
                 return false;
-        for (auto i=overlayStart; i<overlayEnd; ++i)
+        for (auto i=allowRoute ? markerStart : overlayStart; i<overlayEnd; ++i)
             if (crossesCaption(c.items[i],center,half+V2{3,3})) return false;
         return true;
     };
 
-    // Prefer a clear view of the elevated deck, even on the compact map.
+    // Elevated road casings are clipped into triangles. Keep their indices
+    // because emitting labels can reallocate the canvas.
+    std::vector<std::size_t> decks;
+    for (auto i=streetStart; i<overlayStart; ++i)
+        if (c.items[i].color==Ink) decks.push_back(i);
     auto coversDeck = [&](V2 center, V2 half) {
-        for (auto i=streetStart; i<overlayStart; ++i)
-            if (c.items[i].color == Ink && crossesCaption(c.items[i],center,half)) return true;
+        const V2 lo = center-half, hi = center+half;
+        for (auto i : decks) {
+            const Draw& d = c.items[i];
+            if (d.kind!=Glyph::Triangle) {
+                if (crossesCaption(d,center,half)) return true;
+                continue;
+            }
+            if (std::max({d.a.x,d.b.x,d.c.x})<lo.x || std::min({d.a.x,d.b.x,d.c.x})>hi.x ||
+                std::max({d.a.y,d.b.y,d.c.y})<lo.y || std::min({d.a.y,d.b.y,d.c.y})>hi.y) continue;
+            auto outside = [&](V2 a,V2 b,V2 opposite) {
+                const V2 axis = right(b-a);
+                const float reach = std::abs(axis.x)*half.x+std::abs(axis.y)*half.y;
+                const float side = dot(center-a,axis);
+                return std::abs(side)>reach && side*dot(opposite-a,axis)<0;
+            };
+            if (!outside(d.a,d.b,d.c) && !outside(d.b,d.c,d.a) && !outside(d.c,d.a,d.b)) return true;
+        }
         return false;
     };
 
+    auto caption = [&](V2 center, std::string_view label, float size, RGB color, Typeface face) {
+        const V2 top = center-V2{0,size*.54f};
+        for (V2 shift : {V2{-1.5f,0},V2{1.5f,0},V2{0,-1.5f},V2{0,1.5f}})
+            c.text(top+shift,label,size,Ink,Align::Center,1,face);
+        c.text(top,label,size,color,Align::Center,1,face);
+    };
+
+    const auto* hovered = c.buttonAt(c.pointer);
+    const int hoveredMarker = hovered && hovered->action==Action::Select ? hovered->index : -1;
     // Reserve the selected caption before laying out the surrounding names.
-    auto name = [&](const Destination& district, bool selected) {
+    auto name = [&](const Destination& district, int index, bool selected) {
         const V2 at = map.project(district.p.xy());
         if (!map.contains(at,10)) return;
-        const float width = textWidth(district.name,16);
-        const V2 half = selected ? V2{width*.5f+10,14} : V2{width*.43f+3,10};
-        const float x = (half.x+13)*(at.x < map.origin.x+map.size.x*.5f ? -1.f : 1.f);
-        const float y = (half.y+14)*(selected && focus.y > at.y ? 1.f : -1.f);
+        const float size = selected ? 21.f : 18.f;
+        const V2 half{textWidth(district.name,size)*.5f+3,selected ? 13.f : 11.f};
+        // The player arrow can occupy the landing ring after fast travel.
+        const float gap = selected || len2(at-player)<35*35 ? 21.f : 15.f;
+        const float x = (half.x+gap)*(at.x < map.origin.x+map.size.x*.5f ? -1.f : 1.f);
+        const float y = (half.y+gap)*(at.y-map.origin.y<half.y*2+gap+4 ? 1.f : -1.f);
         const V2 options[]{{0,y},{0,-y},{x,0},{-x,0},{x*.7f,y},{-x*.7f,y},
                            {x*.7f,-y},{-x*.7f,-y},{x,y},{-x,y},{x,-y},{-x,-y}};
-        V2 center = focus;
-        bool found = false;
-        for (V2 offset : options) {
-            const V2 candidate = at+offset;
-            if (!clear(candidate,half)) continue;
-            const bool deck = coversDeck(candidate,half);
-            if (!found || !deck) center = candidate;
-            found = true;
-            if (!deck) break;
-        }
-        if (!found && !selected) return;
+        V2 center{};
+        auto place = [&](bool allowRoute) {
+            bool found = false;
+            for (V2 offset : options) {
+                V2 candidate = at+offset;
+                candidate.x = clamp(candidate.x,map.origin.x+half.x+4,map.origin.x+map.size.x-half.x-4);
+                if (!clear(candidate,half,allowRoute)) continue;
+                const bool deck = coversDeck(candidate,half);
+                if (!found || !deck) center = candidate;
+                found = true;
+                if (!deck) break;
+            }
+            return found;
+        };
+        if (!place(false) && !(selected && place(true))) return;
         placed.emplace_back(center,half);
-        if (selected) {
-            focus = center;
-            return;
-        }
-        // A narrow halo keeps the grid visible between letterforms.
-        const V2 top = center-V2{0,9};
-        for (V2 shift : {V2{-1.5f,0},V2{1.5f,0},V2{0,-1.5f},V2{0,1.5f}})
-            c.text(top+shift,district.name,16,Ink,Align::Center);
-        c.text(top,district.name,16,Paper,Align::Center);
-        c.buttons.push_back({center-half,half*2,Action::Select,int(&district-destinations().data())});
+        c.buttons.push_back({center-half,half*2,Action::Select,index});
+        const bool hover = index==hoveredMarker || c.buttons.back().contains(c.pointer);
+        caption(center,district.name,size,selected ? Amber : hover ? Cyan : Paper,
+                selected ? Typeface::Display : Typeface::Emphasis);
     };
-    if (stop) name(*stop,true);
-    for (const Destination& district : destinations())
-        if (&district != stop) name(district,false);
+    if (stop) name(*stop,game.selection,true);
+    for (int i=0; i<int(destinations().size()); ++i)
+        if (&destinations()[i] != stop) name(destinations()[i],i,false);
 
     auto waterName = [&](V2 world, std::string_view label) {
         const V2 center = map.project(world);
-        if (clear(center,{textWidth(label,15)*.45f,10}))
-            c.text(center-V2{0,8},label,15,0x79b6c5,Align::Center);
+        const V2 half{textWidth(label,15)*.5f+2,10};
+        if (!clear(center,half) || coversDeck(center,half)) return;
+        placed.emplace_back(center,half);
+        c.text(center-V2{0,8},label,15,SeaGlass,Align::Center,.78f);
     };
     waterName({0,340},"INLAND BASIN");
     waterName({0,2190},"OUTER HARBOR");
@@ -1202,42 +1383,45 @@ V2 atlasNames(Canvas& c, const Chart& map, const City& city, const Destination* 
     // rather than flickering labels at every junction as the camera moves.
     if (map.east.x >= .19f) {
         std::vector<std::string_view> labels;
+        labels.reserve(roadLimit);
         const V2 center = map.origin+map.size*.5f;
         const V2 reach = map.size*(.5f/map.east.x);
-        for (const Road& road : city.roads) {
-            if (road.kind==Street::Ramp || road.name.empty() ||
+        for (const Road& road : game.city->roads) {
+            if (road.kind==Street::Ramp || road.name.empty() || (stop && road.name==stop->name) ||
                 (road.kind==Street::Local && map.east.x<.45f)) continue;
             if (std::find(labels.begin(),labels.end(),road.name)!=labels.end()) continue;
             const float station = .5f*road.length();
             const V2 mid = road.at(station).xy();
             if (std::abs(mid.x-map.center.x)>reach.x+station || std::abs(mid.y-map.center.y)>reach.y+station) continue;
-            const V2 half{textWidth(road.name,14)*.5f+5,10};
+            const V2 half{textWidth(road.name,15)*.5f+3,10};
             V2 at{};
+            bool vertical = false;
             float best = std::numeric_limits<float>::infinity();
             for (std::size_t j=1;j<road.path.size();++j) {
                 const V2 a = map.project(road.path[j-1].xy()), delta = map.project(road.path[j].xy())-a;
                 const V2 q = a+delta*clamp(dot(center-a,delta)/std::max(.001f,len2(delta)),.08f,.92f);
                 if (len2(q-center)<best && map.contains(q,10)) {
                     at = q;
+                    vertical = std::abs(delta.y)>std::abs(delta.x);
                     best = len2(q-center);
                 }
             }
             if (!std::isfinite(best)) continue;
             const float offset = std::min(36.f,road.halfWidth*map.east.x)+13;
-            for (V2 shift : {V2{0,-offset},V2{0,offset},V2{half.x+offset,0},V2{-half.x-offset,0}}) {
+            const V2 above{0,-offset}, beside{half.x+offset,0};
+            const V2 first = vertical ? beside : above, second = vertical ? above : beside;
+            for (V2 shift : {first,-first,second,-second}) {
                 const V2 p = at+shift;
                 if (!clear(p,half+V2{10,7})) continue;
                 placed.emplace_back(p,half);
                 labels.push_back(road.name);
                 const bool major = road.deck!=Deck::Ground || road.kind==Street::Express;
-                c.rect(p-half,half*2,Ink,.77f,5);
-                c.text(p-V2{0,8},road.name,14,major ? SeaGlass : Silver,Align::Center);
+                caption(p,road.name,15,major ? SeaGlass : Silver,major ? Typeface::Emphasis : Typeface::Label);
                 break;
             }
-            if (labels.size()>=12) break;
+            if (labels.size()>=roadLimit) break;
         }
     }
-    return focus;
 }
 
 void atlasMap(Canvas& c,const Game& game,const Chart& map,const Route* route,const StorySite* story) {
@@ -1253,6 +1437,7 @@ void atlasMap(Canvas& c,const Game& game,const Chart& map,const Route* route,con
         map.path(c,route->line,weight+4,Ink);
         map.path(c,route->line,weight,Amber);
     }
+    const auto markerStart = c.items.size();
     const V2 player = map.project(game.player.p.xy());
     const Destination* stop = game.mapGoal();
     if (stop && !map.contains(map.project(stop->p.xy()),14)) stop = nullptr;
@@ -1266,7 +1451,6 @@ void atlasMap(Canvas& c,const Game& game,const Chart& map,const Route* route,con
         marker(c,at,false);
     }
 
-    V2 focus{};
     if (stop) {
         const V2 at = map.project(stop->p.xy());
         const V2 site = story ? map.project(story->p.xy()) : at;
@@ -1276,17 +1460,12 @@ void atlasMap(Canvas& c,const Game& game,const Chart& map,const Route* route,con
             c.rect(site-V2{3,3},{6,6},SeaGlass,1,3);
         }
         marker(c,at,true);
-        const float width = textWidth(stop->name,16)+20;
-        const V2 edge = map.origin+map.size;
-        focus.x = clamp(at.x,map.origin.x+width*.5f+4,edge.x-width*.5f-4);
-        focus.y = at.y + (at.y-map.origin.y<54 ? 35.f : -35.f);
+        c.rect(at-V2{1.5f,1.5f},{3,3},Paper,1,1.5f);
     }
-    focus = atlasNames(c,map,*game.city,stop,player,streetStart,overlayStart,focus);
-    if (stop) {
-        const V2 size{textWidth(stop->name,16)+20,28};
-        c.rect(focus-size*.5f,size,Ink,.95f,8);
-        c.text(focus-V2{0,9},stop->name,16,Amber,Align::Center);
-        c.buttons.push_back({focus-size*.5f,size,Action::Select,game.selection});
+
+    if (const auto* pin = game.nav.goal(); pin && (!stop || len2(pin->p-stop->p)>=1.f)) {
+        const V2 target = map.project(pin->p.xy());
+        if (map.contains(target,12)) marker(c,target,true);
     }
     if (map.contains(player,15)) playerMark(c,player,dir(game.player.yaw),1.17f);
 
@@ -1301,6 +1480,8 @@ void atlasMap(Canvas& c,const Game& game,const Chart& map,const Route* route,con
             c.line(center+axis*5,center+axis*11,2,Paper,.94f);
         }
     }
+    atlasNames(c,map,game,stop,player,streetStart,overlayStart,markerStart);
+
     constexpr float feet[]{10,20,50,100,200,500,1000,2000,2640,5280};
     float meters = 10*MetersPerFoot;
     for (float value : feet) {
@@ -1309,11 +1490,17 @@ void atlasMap(Canvas& c,const Game& game,const Chart& map,const Route* route,con
     }
     const float length = meters*map.east.x;
     const V2 key = map.origin+V2{16,map.size.y-19};
-    c.rect(key-V2{9,13},{length+78,26},Ink,.81f,7);
+    c.rect(key-V2{1,1},{length+2,4},Ink,.94f);
+    c.rect(key-V2{1,5},{4,7},Ink,.94f);
+    c.rect(key+V2{length-3,-5},{4,7},Ink,.94f);
     c.rect(key,{length,2},Silver);
     c.rect(key-V2{0,4},{2,5},Silver);
     c.rect(key+V2{length-2,-4},{2,5},Silver);
-    c.text(key+V2{length+8,-8},distanceLabel(meters),14,Paper);
+    const auto scale = distanceLabel(meters);
+    const V2 label = key+V2{length+9,-8};
+    for (V2 shift : {V2{-1,0},V2{1,0},V2{0,-1},V2{0,1}})
+        c.text(label+shift,scale,15,Ink,Align::Left,1,Typeface::Emphasis);
+    c.text(label,scale,15,Paper,Align::Left,1,Typeface::Emphasis);
 }
 
 void atlas(Canvas& c,const Game& game,bool stacked) {
@@ -1337,7 +1524,10 @@ void atlas(Canvas& c,const Game& game,bool stacked) {
     const V2 origin = p+(stacked ? V2{8,58} : V2{gap,8});
     const V2 size = area-(stacked ? V2{16,478} : V2{gap+8,69});
     const Chart map = atlasChart(c,game,origin,size,route);
-    atlasMap(c,game,map,route,story);
+    const auto* active = game.nav.goal();
+    const bool chosen = active && stop && game.nav.destination==game.selection &&
+                        len2(active->p-stop->p)<1.f;
+    atlasMap(c,game,map,active ? (chosen ? route : &game.nav.route) : nullptr,story);
 
     const bool pad = game.gamepad;
     const V2 bar = origin+V2{-8,size.y+22};
@@ -1354,17 +1544,21 @@ void atlas(Canvas& c,const Game& game,bool stacked) {
     if (available < textWidth(help,16)+22)
         help = pad ? "Stick  Move pin" : "Drag to pan    Click to pin";
     c.text(bar+V2{141+available*.5f,10},help,std::min(16.f,(available-12)/textWidth(help,1)),Silver,Align::Center);
-    menuAction(c,bar+V2{size.x+16-110,0},{110,38},Action::Back,game.movingPin() ? "Areas" : "Back",pad ? "B" : "Esc");
-    c.text(p,game.screen == Screen::Routes ? "Routes" : "City atlas",33,Paper);
-    c.text(p+V2{stacked ? area.x : width,12},"PORT SABLE",15,SeaGlass,Align::Right);
-    for (int i=0; i<=int(destinations().size()); ++i) {
+    menuAction(c,bar+V2{size.x+16-110,0},{110,38},Action::Back,"Close",pad ? "B" : "Esc");
+    c.text(p,game.screen == Screen::Routes ? "Routes" : "City atlas",36,Paper,Align::Left,1,Typeface::Display);
+    c.text(p+V2{stacked ? area.x : width,12},"Port Sable",16,Silver,Align::Right,1,Typeface::Emphasis);
+    const int districts = int(destinations().size());
+    for (int i=0; i<districts; ++i) {
         const bool selected = i==game.selection;
-        const auto name = i<int(destinations().size()) ? destinations()[i].name : std::string_view("Clear route");
+        const auto name = destinations()[i].name;
         const auto distance = selected && route && !route->line.empty() ? distanceLabel(route->distance) : "";
         menuRow(c,list+V2{0,float(i)*38},{width,33},name,selected,distance,game.nav.destination==i,i);
     }
+    if (active)
+        menuRow(c,list+V2{0,float(districts)*38},{width,33},"Clear route",game.selection==districts,
+                pad ? "LB" : "X",false,districts,Action::ClearRoute);
     if (story) {
-        c.text(notes,story->name,20,SeaGlass);
+        c.text(notes,story->name,21,SeaGlass,Align::Left,1,Typeface::Emphasis);
         paragraph(c,notes+V2{0,29},story->story,notesWidth,15);
     } else if (stop) {
         c.text(notes,stop->name,std::min(21.f,notesWidth/textWidth(stop->name,1)),SeaGlass);
@@ -1382,13 +1576,14 @@ void atlas(Canvas& c,const Game& game,bool stacked) {
     const bool pin = game.movingPin();
     const std::string_view move = pin ? (pad ? "D-pad  Move pin" : "WASD  Move pin") :
                                         (pad ? "D-pad  District" : "W / S  District");
-    const std::string_view control = pin ? (pad ? "Y  Center" : "+ / -  Zoom") :
+    const std::string_view control = pin ? (pad ? "LS  Areas" : "Tab  Areas") :
                                            (pad ? "Right  Map" : "D  Map");
     c.text(buttons-V2{0,32},move,15,pin ? SeaGlass : Silver);
     c.text(buttons+V2{notesWidth,-32},control,15,pin ? Silver : SeaGlass,Align::Right);
-    const float split = notesWidth*.53f;
-    menuAction(c,buttons,{stop ? split : notesWidth,39},Action::Confirm,stop ? "Set route" : "Clear route",pad ? "A" : "Space");
-    if (stop) menuAction(c,buttons+V2{split+7,0},{notesWidth-split-7,39},Action::Teleport,"Teleport",pad ? "X" : "F");
+    const float split = notesWidth*.45f;
+    if (!stop) return;
+    menuAction(c,buttons,{split,39},Action::SetRoute,chosen ? "Pin set" : "Set pin",pad ? "A" : "F");
+    menuAction(c,buttons+V2{split+7,0},{notesWidth-split-7,39},Action::Teleport,"Teleport",pad ? "X" : "Space");
 }
 } // namespace
 
@@ -1411,6 +1606,7 @@ Canvas drawInterface(const Game& game, float width, float height) {
         case Screen::Photo:
         case Screen::Drive: drive(c,game); break;
         case Screen::Pause: pauseMenu(c,game); break;
+        case Screen::Phone: phoneMenu(c,game); break;
         case Screen::Handling: handlingMenu(c,game); break;
         case Screen::Time: timeMenu(c,game); break;
         case Screen::Garage: garage(c,game); break;

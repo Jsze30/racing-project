@@ -63,19 +63,18 @@ void shoulder(Geo g,float radius,float width,float side,bool bike) {
         const float t=float(j)/rows;
         const bool end=j==0 || j==rows;
         const float slope=bike ? radians(75)*t : radians(65)*t*t;
-        const float r=bike ? radius-width*(1-std::cos(slope))
-                           : radius-.003f-.023f*t*t*t*t;
-        const float y=bike ? width*std::sin(slope)
-                           : width*lerp(.54f,.97f,1.5f*t-.5f*t*t);
+        const float r=bike ? radius-width*(1-std::cos(slope)) : radius-.003f-.023f*t*t*t*t;
+        const float y=bike ? width*std::sin(slope) : width*lerp(.54f,.97f,1.5f*t-.5f*t*t);
         const float sweep=side*treadSweep(bike)*t*(1.4f-.4f*t);
+        constexpr float spread=.036f,depth=.0045f;
         for (int i=0;i<=samples;i+=end ? 2 : 1) {
             const int k=i%4;
             const float center=Tau*(i%samples)/samples+sweep;
-            const float angle=center+(k==1 ? -.036f : k==3 ? .036f : 0);
+            const float angle=center+(k==1 ? -spread : k==3 ? spread : 0);
             const V3 out=radial(angle);
             const V3 normal=out*std::cos(slope)+V3{0,std::sin(slope),0};
             const bool groove=k==0 && !end;
-            const V3 p=out*r+V3{0,y,0}-normal*(groove ? .0045f : 0.f);
+            const V3 p=out*r+V3{0,y,0}-normal*(groove ? depth : 0.f);
             row[i]=g.vertex(p,normal,{float(i)/4,t},groove ? Channel : Tread);
         }
         if (j) {
@@ -126,6 +125,12 @@ void moldRibs(Geo g,V2 outer,V2 inner,float width,float angle,int count) {
     }
 }
 
+bool ceramicBrakes(Model model) {
+    return model==Model::P1 || model==Model::MissionS || model==Model::SVJ ||
+           model==Model::Peregrine || model==Model::Caldera || model==Model::Tern ||
+           model==Model::Gannet || model==Model::Monarch;
+}
+
 void tire(Geo g,float radius,float width,float rim,float side,const Spec& s,bool exposed) {
     const bool bike=s.bike;
     if (!bike) {
@@ -143,7 +148,7 @@ void tire(Geo g,float radius,float width,float rim,float side,const Spec& s,bool
     const float angle=side*treadSweep(bike);
     const V2 shoulderEnd=bike ? V2{radius-width*(1-std::cos(radians(75))),width*std::sin(radians(75))}
                               : V2{radius-.026f,width*.97f};
-    const bool sport=s.model==Model::P1 || s.model==Model::MissionS || s.model==Model::SVJ;
+    const bool sport=ceramicBrakes(s.model);
     const float height=shoulderEnd.x-rim;
     const V2 wall{lerp(shoulderEnd.x,rim,.32f),sport ? width-.0006f : width};
     const V2 belt{rim+height*(sport ? .40f : .48f),width-(sport ? .0012f : .001f)};
@@ -223,9 +228,9 @@ void shreddedTire(Geo g,float radius,float w,float rim,float side,bool bike,int 
     }
 }
 
-void rimLip(Geo g,float rim,float w,float side,const Spec& s,Mat finish,bool failed) {
+V2 rimLip(Geo g,float rim,float w,float side,const Spec& s,Mat finish,bool failed,bool open) {
     const float angle=side*treadSweep(s.bike);
-    const V2 bead{rim,w*.91f},lip{rim-.003f,w*.94f},flat{rim-.010f,w*.94f};
+    const V2 bead{rim,w*.91f},lip{rim-.003f,w*.94f},flat{rim-(open ? .006f : .010f),w*.94f};
     const V2 inset{rim-.015f,w*.89f},bed{rim-.019f,w*.76f};
     const Mat chamfer=s.model==Model::P1 ? WheelGunmetal : Machined;
     band(g,bead,lip,failed ? steel(0x89837a,.52f) : chamfer,64,angle);
@@ -246,9 +251,11 @@ void rimLip(Geo g,float rim,float w,float side,const Spec& s,Mat finish,bool fai
             lastFlat=inner;
         }
     } else band(g,lip,flat,finish,64,angle);
+    if (open) return flat;
     band(g,flat,inset,Barrel,64,angle);
     band(g,inset,bed,s.model==Model::MissionS ? WheelShadow : finish,64,angle);
     band(g,bed,{bed.x,0},Barrel,64,angle);
+    return bed;
 }
 
 void valve(Geo g,float rim,float w,float a) {
@@ -367,9 +374,13 @@ void carHub(Geo g,Model model,float y,Mat finish) {
     g.tube({0,-.012f,0},{0,y-.005f,0},.074f,Barrel,40);
     const bool dial=model==Model::MissionS;
     g.cone({0,y-.006f,0},{0,y,0},.074f,.068f,dial ? WheelShadow : finish,40);
-    if (model==Model::SVJ || model==Model::Vesper || dial) {
+    if (model==Model::SVJ || model==Model::Vesper || dial ||
+        model==Model::Peregrine || model==Model::Gannet || model==Model::Monarch ||
+        model==Model::Caldera || model==Model::Tern) {
         const bool svj=model==Model::SVJ;
-        const Mat lock=svj ? steel(0x34363a,.26f) : dial ? WheelGunmetal : Machined;
+        const Mat lock=svj ? steel(0x34363a,.26f) : dial ? WheelGunmetal :
+                       model==Model::Caldera ? steel(0xd67237) :
+                       model==Model::Monarch ? steel(0xd7a079) : Machined;
         const int teeth=svj ? 18 : 12;
         g.cone({0,y-.001f,0},{0,y+.004f,0},.053f,.048f,WheelShadow,40);
         g.cone({0,y+.003f,0},{0,y+.014f,0},.041f,.034f,lock,2*teeth);
@@ -456,13 +467,95 @@ void carFace(Geo g,Model model,float radius,float rim,float width,float hand,boo
     constexpr float disc=.042f;
     const float outer=radius*.56f;
     const float inner=outer-.060f;
-    const bool ceramic=model==Model::P1 || model==Model::MissionS || model==Model::SVJ;
-    rotor(g,inner,outer,disc,.024f,36,ceramic);
+    rotor(g,inner,outer,disc,.024f,36,ceramicBrakes(model));
     annulus(g,.067f,inner+.001f,disc-.002f,.018f,WheelGunmetal,Barrel);
     boltCircle(g,inner-.013f,disc-.002f,10,.005f,Bronze);
     carHub(g,model,hub,finish);
 
     switch (model) {
+    case Model::Gannet:
+        // Seven swept wishbones. Each short heel carries a yellow witness mark.
+        for (int i=0;i<7;++i) {
+            const float a=i*Tau/7;
+            blade<4>(g,a,hand,{
+                {.061f,0,.320f,hub-.003f},{.089f,.023f,.182f,hub+.004f},
+                {.124f,.045f,.123f,lerp(hub,y,.52f)},{edge-.021f,.247f,.052f,y+.003f},
+                {edge,.284f,.074f,y}},
+                .022f,finish,Machined,Barrel,false,.004f);
+            blade(g,a,hand,{
+                {.092f,-.051f,.084f,hub},{.148f,-.115f,.055f,lerp(hub,y,.73f)},
+                {edge,-.148f,.046f,y}},
+                .018f,WheelGunmetal,Machined,Barrel);
+            band(g,{rim-.004f,.94f*width+.001f},{rim-.009f,.94f*width+.001f},
+                 lacquer(0xffd535),3,a+hand*.284f-.052f,.104f);
+        }
+        break;
+    case Model::Monarch: {
+        // Pairs of satin copper ribs fold away from the diamond-cut rim.
+        const Mat copper=steel(0xdfa984,.25f);
+        for (int i=0;i<10;++i) {
+            const float a=i*Tau/10;
+            for (float branch : {-1.f,1.f}) {
+                blade(g,a,branch,{
+                    {.066f,.115f,.111f,hub-.002f},{.103f,.084f,.061f,hub+.002f},
+                    {.167f,.079f,.036f,lerp(hub,y,.53f)},
+                    {edge-.023f,.144f,.024f,y+.004f},{edge,.184f,.046f,y}},
+                    .018f,branch>0 ? finish : copper,Machined,WheelShadow);
+            }
+        }
+        band(g,{edge,y},{edge-.006f,y+.001f},copper);
+        band(g,{edge-.006f,y+.001f},{edge-.008f,y-.008f},Barrel);
+        break;
+    }
+    case Model::Peregrine:
+        for (int i=0;i<9;++i) {
+            const float a=i*Tau/9;
+            blade(g,a,hand,{
+                {.063f,0,.272f,hub-.004f},{.096f,-.066f,.128f,hub+.003f},
+                {.149f,-.146f,.068f,y-.006f},{edge,-.206f,.040f,y}},
+                .023f,finish,Machined,Barrel);
+            blade(g,a,hand,{
+                {.122f,-.075f,.049f,lerp(hub,y,.44f)},
+                {.164f,.022f,.033f,y-.009f},{edge,.105f,.043f,y-.002f}},
+                .018f,finish,steel(0xc6ab81),Barrel);
+        }
+        break;
+    case Model::Caldera: {
+        // Fluted carbon webs meet a deep cooling shroud with a machined throat.
+        const Mat carbon=steel(0x31343b,.42f);
+        for (int i=0;i<6;++i) {
+            const float a=i*Tau/6;
+            blade<6>(g,a,hand,{
+                {.062f,0,.365f,hub-.002f},{.100f,-.069f,.206f,hub+.004f},
+                {.143f,-.192f,.123f,lerp(hub,y,.68f)},{edge-.044f,-.310f,.122f,y-.003f},
+                {edge-.029f,-.346f,.174f,y-.002f}},
+                .024f,finish,Machined,WheelShadow,false,.006f);
+        }
+        annulus(g,edge-.035f,edge+.002f,y+.003f,.018f,carbon,Barrel,64);
+        band(g,{edge-.035f,y+.003f},{edge-.040f,y-.002f},Machined);
+        band(g,{edge-.040f,y-.002f},{edge-.040f,y-.015f},Barrel);
+        band(g,{edge-.040f,y-.015f},{edge-.035f,y-.015f},WheelShadow);
+        band(g,{edge-.009f,y+.004f},{edge-.014f,y+.004f},lacquer(0xe9642a));
+        for (int i=0;i<3;++i)
+            band(g,{edge-.018f,y+.004f},{edge-.028f,y+.004f},steel(0xf1ede5),3,i*.085f,.048f);
+        break;
+    }
+    case Model::Tern:
+        // Five open trusses scalloped out to the flange.
+        for (int i=0;i<5;++i) {
+            const float a=i*Tau/5;
+            blade<4>(g,a,hand,{
+                {.064f,0,.349f,hub-.003f},{.106f,.067f,.152f,hub+.004f},
+                {.179f,.205f,.065f,y+.003f},{edge,.241f,.086f,y}},
+                .022f,finish,Machined,Barrel,false,.004f);
+            blade(g,a,hand,{
+                {.086f,-.088f,.098f,hub-.001f},{.137f,-.281f,.067f,lerp(hub,y,.51f)},
+                {edge-.031f,-.368f,.045f,y-.001f},{edge,-.373f,.074f,y}},
+                .019f,finish,steel(0x82d7c7),Barrel);
+            blade(g,a,hand,{{.133f,-.272f,.044f,y-.009f},{.183f,.181f,.042f,y-.006f}},
+                  .015f,WheelGunmetal,Machined,Barrel);
+        }
+        break;
     case Model::P1:
         // Ten slim, nearly radial spokes. The root blends into the lug
         // circle and the narrow tips climb over the stepped inner lip.
@@ -550,24 +643,6 @@ void carFace(Geo g,Model model,float radius,float rim,float width,float hand,boo
                 .021f,finish,gold,shadow);
         }
         break;
-    case Model::Halcyon:
-        for (int i=0;i<4;++i) {
-            const float a=i*Tau/4;
-            const Mat copper=steel(0xd09c76,.27f);
-            blade<6>(g,a,hand,{
-                {.060f,0,.628f,hub-.004f},{.138f,.117f,.391f,y-.007f},
-                {.202f,.324f,.254f,y},{edge-.028f,.423f,.277f,y+.003f},
-                {edge,.452f,.320f,y-.002f}},
-                .023f,finish,copper,Barrel);
-            blade(g,a,hand,{
-                {.087f,-.376f,.168f,hub-.004f},{.154f,-.354f,.083f,y-.013f},
-                {edge,-.134f,.095f,y-.006f}},
-                .019f,WheelGunmetal,copper,Barrel);
-            band(g,{edge-.023f,y+.005f},{edge-.037f,y+.005f},WheelShadow,7,a+hand*.42f-.208f,.416f);
-            band(g,{edge-.027f,y+.006f},{edge-.032f,y+.006f},
-                 lit(0xc1bbff,1.35f),6,a+hand*.42f-.17f,.34f);
-        }
-        break;
     default: break;
     }
 }
@@ -585,7 +660,7 @@ void kiteDisc(Geo g,bool front) {
     boltCircle(g,inner-.006f,y-.0005f,6,.0045f,Bronze);
 }
 
-void kiteWheel(Geo g,float rim,bool front) {
+void spokedWheel(Geo g,float rim,bool front,Model model,Mat finish) {
     const float half=front ? .062f : .079f;
     g.tube({0,-half,0},{0,half,0},.041f,Barrel,32);
     for (float side : {-1.f,1.f}) {
@@ -594,8 +669,30 @@ void kiteWheel(Geo g,float rim,bool front) {
         face.cone({0,half-.001f,0},{0,half+.004f,0},.037f,.028f,WheelGunmetal,24);
         face.tube({0,half+.003f,0},{0,half+.010f,0},.019f,Machined,12);
         face.tube({0,half+.009f,0},{0,half+.011f,0},.012f,WheelShadow,12);
-        band(face,{rim-.004f,front ? .057f : .085f},{rim-.008f,front ? .057f : .085f},
-             lacquer(0xd4322b));
+        const Mat stripe=model==Model::Kite ? lacquer(0xd4322b) : steel(0xdfaa4e);
+        band(face,{rim-.004f,front ? .057f : .085f},{rim-.008f,front ? .057f : .085f},stripe);
+    }
+    if (model==Model::Brontide) {
+        // Both faces have machined roots, including the exposed chain side.
+        for (float side : {-1.f,1.f}) {
+            Geo face=wheelSide(g,side);
+            band(face,{.051f,.015f},{.044f,.025f},finish,40);
+            band(face,{.044f,.025f},{.040f,.025f},Bronze,40);
+            band(face,{rim-.019f,.027f},{rim-.024f,.023f},WheelGunmetal);
+            band(face,{rim-.024f,.023f},{rim-.024f,0},Barrel);
+        }
+        for (int i=0;i<5;++i) {
+            const float a=i*Tau/5;
+            blade<4>(g,a,1,{
+                {.035f,0,.474f,.022f},{.080f,0,.211f,.019f},{.127f,0,.119f,.016f}},
+                .036f,finish,Bronze,Barrel,true,.004f);
+            for (float branch : {-1.f,1.f})
+                blade(g,a,branch,{
+                    {.109f,.065f,.067f,.016f},{.156f,.179f,.055f,.015f},
+                    {rim-.015f,.316f,.057f,.021f}},
+                    .034f,finish,Bronze,Barrel);
+        }
+        return;
     }
     // One shared casting spans the hub between the two brake planes.
     for (int i=0;i<3;++i) {
@@ -607,34 +704,115 @@ void kiteWheel(Geo g,float rim,bool front) {
     }
 }
 
-void wraithWheel(Geo g,float rim,float radius,bool front,Mat finish) {
-    const float outer=.62f*radius;
-    const float inner=outer-.043f;
-    const float face=front ? .030f : .041f;
-    const float bed=rim-.016f;
-    for (float side : {-1.f,1.f}) {
-        const Geo f=wheelSide(g,side);
-        band(f,{bed,face},{bed-.012f,face+.003f},finish);
-        band(f,{bed-.012f,face+.003f},{bed-.019f,face},Machined);
-        band(f,{bed-.019f,face},{inner+.012f,face},Barrel);
-        band(f,{inner+.012f,face},{inner+.005f,face-.004f},finish);
-        band(f,{inner+.005f,face-.004f},{inner-.005f,face-.004f},WheelGunmetal);
-        band(f,{inner-.005f,face-.004f},{inner-.005f,0},WheelShadow);
-        for (int i=0;i<12;++i) {
-            const float a=i*Tau/12;
-            band(f,{bed-.022f,face+.001f},{bed-.026f,face+.001f},
-                 lit(0x50d5dd,1.45f),5,a,.395f);
-            band(f,{bed-.030f,face+.001f},{bed-.036f,face+.001f},finish,4,a,.31f);
-        }
-        if ((side<0)==front) {
-            const float y=front ? .059f : .070f;
-            rotor(f,inner,outer,y,.006f,32);
-            annulus(f,inner-.007f,inner+.001f,y-.001f,y-face+.004f,WheelGunmetal,WheelShadow,64);
-            boltCircle(f,inner-.003f,y-.001f,12,.003f,Bronze);
+// Mill the slots into the annular face itself. The outer and inner contours
+// keep all 64 rim samples so neither seam breaks when the wheel spins.
+void stator(Geo g,V2 outer,V2 inner,float angle,int group,float skew,Mat finish) {
+    const Mat casing=steel(mixColor(Barrel.color,finish.color,.21f),.31f);
+    V3 a=polar(angle,outer.x,outer.y),b=polar(angle,inner.x,inner.y);
+    for (int i=0;i<64;++i) {
+        const float t=angle+Tau*((i+1)%64)/64;
+        const V3 c=polar(t,inner.x,inner.y),d=polar(t,outer.x,outer.y);
+        const int k=i%group;
+        if (k<group/2) {
+            const auto at=[&](float u,float v) {
+                return lerp(lerp(a,d,u),lerp(b,c,u),v);
+            };
+            const float end=.84f-.32f*k/(group/2);
+            const V3 p=at(.25f-skew,.16f),q=at(.31f+skew,end);
+            const V3 r=at(.69f+skew,end),s=at(.75f-skew,.16f);
+            g.quad(a,b,q,p,casing);
+            g.quad(b,c,r,q,Barrel);
+            g.quad(c,d,s,r,casing);
+            g.quad(d,a,p,s,casing);
+            const V3 cut{0,.004f,0};
+            g.quad(p,q,q-cut,p-cut,WheelGunmetal);
+            g.quad(q,r,r-cut,q-cut,finish);
+            g.quad(r,s,s-cut,r-cut,WheelShadow);
+            g.quad(s,p,p-cut,s-cut,WheelShadow);
+            g.quad(p-cut,q-cut,r-cut,s-cut,steel(0x090d12,.55f));
         } else {
-            boltCircle(f,inner+.019f,face,12,.004f,Machined);
+            // A shallow turned step continues around each blank between slot banks.
+            const float u=float(k-group/2)/(group/2);
+            const float v=float(k+1-group/2)/(group/2);
+            const auto rail=[](V3 high,V3 low,float x) {
+                return lerp(high,low,.28f+.32f*x) + V3{0,.0025f*std::sin(Pi*x),0};
+            };
+            const V3 p=rail(a,b,u),q=rail(d,c,v);
+            g.quad(a,p,q,d,casing);
+            g.quad(p,b,c,q,WheelShadow);
         }
+        a=d;
+        b=c;
     }
+}
+
+// The turning shell runs from the bead to the bore in one section. The two
+// light guides wrap over the edges so they also read at a grazing angle.
+void ringFace(Geo g,const Spec& s,V2 lip,float side,bool front,Mat finish,
+              Mat ribbon,Mat guide,int group,float skew) {
+    const bool bike=s.bike;
+    const float radius=front ? s.frontRadius : s.rearRadius;
+    const bool brake=bike && (side<0)==front;
+    const float angle=side*treadSweep(bike);
+    const float rotorEdge=.62f*radius;
+    const float bore=bike ? rotorEdge-.050f : radius*(s.model==Model::Parallax ? .575f : .55f);
+    const float face=bike ? (front ? .030f : .041f) : lip.y-.009f;
+    const float lightEdge=bike ? rotorEdge+.023f : lip.x-(s.model==Model::Meridian ? .015f : .020f);
+    V2 last=lip;
+    const auto to=[&](float r,float y,Mat m) {
+        band(g,last,{r,y},m,64,angle);
+        last={r,y};
+    };
+    // Aster's larger front flange leaves room for an ivory land outside the optic.
+    if (s.model==Model::Aster && front) {
+        to(lip.x-.006f,lip.y,finish);
+        to(lip.x-.009f,lip.y-.001f,Machined);
+    }
+    to(last.x-.002f,lip.y-.002f,WheelShadow);
+    to(lightEdge+.002f,lip.y-.002f,ribbon);
+    to(lightEdge,lip.y-.005f,ribbon);
+    if (bike) {
+        to(lightEdge,lip.y-.010f,WheelGunmetal);
+        to(lightEdge+.002f,lip.y-.012f,finish);
+    }
+    to(lightEdge,face,WheelShadow);
+    to(lightEdge-.004f,face-.003f,finish);
+
+    if (brake) {
+        // Keep the 6 mm disc centered in the fixed caliper slot. Mount it
+        // only on the innermost 7 mm so the pads and bridge stay clear.
+        const float y=front ? .059f : .070f;
+        rotor(g,bore+.007f,rotorEdge,y,.006f,32,true);
+        to(bore+.008f,face-.003f,Barrel);
+        to(bore+.008f,y-.001f,WheelGunmetal);
+        to(bore+.002f,y-.001f,guide);
+        to(bore,y-.004f,Machined);
+    } else {
+        const V2 foot{bore+.020f,face-.006f};
+        stator(g,last,foot,angle,group,side*skew,finish);
+        last=foot;
+        to(bore+.017f,face,finish);
+        to(bore+.014f,face,Machined);
+        to(bore+.012f,face-.004f,WheelShadow);
+        to(bore+.005f,face-.004f,guide);
+        to(bore+.002f,face-.007f,guide);
+        to(bore,face-.009f,finish);
+    }
+    // Annular bearing races. The stationary bike bearing ends 6 mm inside
+    // this surface, even when the tire has lost its entire shoulder.
+    if (!bike) {
+        to(bore,face-.023f,WheelGunmetal);
+        to(bore+.004f,face-.027f,WheelShadow);
+        to(bore+.004f,face-.036f,finish);
+        to(bore+.007f,face-.039f,WheelShadow);
+        to(bore+.007f,.033f,Barrel);
+        to(bore+.003f,.025f,WheelGunmetal);
+    }
+    to(bore,.016f,Barrel);
+    to(bore+.002f,.013f,Machined);
+    to(bore+.002f,.007f,WheelShadow);
+    to(bore,.005f,finish);
+    to(bore,0,WheelGunmetal);
 }
 
 } // namespace
@@ -651,6 +829,9 @@ void wheel(Geo g,const Spec& s,bool front,bool left,bool failed) {
     Mat finish=WheelGunmetal;
     // Nominal diameter is measured at the bead seat, below the outer flange.
     const auto flange=[](float inches) { return inches*.0127f+.010f; };
+    Mat ribbon,guide;
+    int group=0;
+    float skew=0;
     switch (s.model) {
     case Model::Kestrel:
         width=front ? .1225f : .1525f;
@@ -671,11 +852,15 @@ void wheel(Geo g,const Spec& s,bool front,bool left,bool failed) {
         width=front ? .1375f : .1475f;
         rim=.279f;
         finish=steel(0x544d65,.24f);
+        ribbon=lit(0xff6357,3.5f); guide=lit(0xff9983,2.4f);
+        group=8; skew=.18f;
         break;
     case Model::Kite: break;
     case Model::Wraith:
         rim=front ? .238f : .247f;
         finish=steel(0xb6a389,.29f);
+        ribbon=lit(0x12dfff,3.8f); guide=lit(0x60f3ff,2.1f);
+        group=8; skew=.16f;
         break;
     case Model::P1:
         width=front ? .1225f : .1575f;
@@ -692,7 +877,70 @@ void wheel(Geo g,const Spec& s,bool front,bool left,bool failed) {
         rim=flange(front ? 20 : 21);
         finish=steel(0xab8966,.31f);
         break;
+    case Model::Gannet:
+        width=front ? .133f : .164f;
+        rim=flange(front ? 20 : 21);
+        finish=steel(0x484b54,.24f);
+        break;
+    case Model::Monarch:
+        width=front ? .140f : .163f;
+        rim=flange(front ? 21 : 22);
+        finish=steel(0x978578,.25f);
+        break;
+    case Model::Relay:
+        width=front ? .137f : .162f;
+        rim=flange(front ? 21 : 22);
+        finish=steel(0xb3cbda,.23f);
+        ribbon=lit(0xd6f7ff,2.8f); guide=lit(0x18dfff,3.2f);
+        group=8; skew=-.04f;
+        break;
+    case Model::Peregrine:
+        width=front ? .133f : .164f;
+        rim=flange(front ? 19 : 20);
+        finish=steel(0x877970,.27f);
+        break;
+    case Model::Caldera:
+        width=front ? .134f : .166f;
+        rim=flange(front ? 20 : 21);
+        finish=steel(0x656970,.26f);
+        break;
+    case Model::Meridian:
+        width=front ? .140f : .171f;
+        rim=flange(front ? 21 : 22);
+        finish=steel(0xd8b27b,.24f);
+        ribbon=lit(0xffdc95,2.7f); guide=lit(0xffb763,1.9f);
+        group=16; skew=.12f;
+        break;
+    case Model::Tern:
+        width=front ? .126f : .156f;
+        rim=flange(front ? 19 : 20);
+        finish=steel(0x45565c,.23f);
+        break;
+    case Model::Parallax:
+        width=front ? .141f : .174f;
+        rim=flange(front ? 21 : 22);
+        finish=steel(0x645580,.23f);
+        ribbon=lit(0x9a40ff,4.3f); guide=lit(0xc9aaff,2.6f);
+        group=4; skew=-.21f;
+        break;
+    case Model::Marlin:
+        rim=flange(front ? 19 : 20);
+        finish=steel(0xcc8050,.24f);
+        ribbon=lit(0x2778ff,4.2f); guide=lit(0xffac38,3.2f);
+        group=16; skew=-.20f;
+        break;
+    case Model::Aster:
+        rim=flange(19);
+        finish=steel(0xe3e0ce,.23f);
+        ribbon=lit(0x3defa1,3.1f); guide=lit(0xc1ffe0,2.2f);
+        group=4; skew=.03f;
+        break;
+    case Model::Brontide:
+        rim=flange(17);
+        finish=steel(0x514c48,.27f);
+        break;
     }
+    const bool open=group!=0;
     const float hand=left ? -1.f : 1.f;
     for (float side : {-1.f,1.f}) {
         Geo face=wheelSide(g,side);
@@ -700,13 +948,14 @@ void wheel(Geo g,const Spec& s,bool front,bool left,bool failed) {
             const int phase=(front ? 4 : 0)+(left ? 2 : 0)+(side>0 ? 1 : 0);
             shreddedTire(face,failedRadius(s,front),width,rim,side,s.bike,phase);
         } else tire(face,radius,width,rim,side,s,s.bike || side==hand);
-        rimLip(face,rim,width,side,s,finish,failed);
+        const V2 lip=rimLip(face,rim,width,side,s,finish,failed,open);
+        if (open) ringFace(face,s,lip,side,front,finish,ribbon,guide,group,skew);
     }
+    if (open) return;
     const Geo face=wheelSide(g,s.bike ? 1.f : hand);
     valve(face,rim,width,s.model==Model::P1 ? 0.f : s.model==Model::MissionS ? Pi/5 : .51f);
-    if (s.model==Model::Kite) kiteWheel(g,rim,front);
-    else if (s.model==Model::Wraith) wraithWheel(g,rim,radius,front,finish);
-    else carFace(face,s.model,radius,rim,width,hand,front,finish);
+    if (!s.bike) carFace(face,s.model,radius,rim,width,hand,front,finish);
+    else spokedWheel(g,rim,front,s.model,finish);
 }
 
 } // namespace night

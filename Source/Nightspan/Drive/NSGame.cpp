@@ -60,15 +60,15 @@ void sampleControls(Game& game, Controls raw) {
         // reversal. The physical rack still has to travel through center.
         if (changing) input.steer = 0.f;
         const float travel = steer == 0 ? .050f : rise;
-        input.steer = approach(input.steer, steer, FixedDt * (.01f * game.handling.steering) / travel);
+        input.steer = approach(input.steer, steer, FixedDt * game.handling.gain(Handling::SteeringRow) / travel);
     }
     const float gas = sat(raw.throttle), brake = sat(raw.brake);
     if (raw.analog && !raw.directional) {
         input.throttle = gas;
         input.brake = brake;
     } else {
-        input.throttle = approach(input.throttle, gas, FixedDt * (.01f * game.handling.acceleration) / (gas > input.throttle ? .042f : .033f));
-        input.brake = approach(input.brake, brake, FixedDt * (.01f * game.handling.braking) / (brake > input.brake ? .016f : .042f));
+        input.throttle = approach(input.throttle, gas, FixedDt * game.handling.gain(Handling::AccelerationRow) / (gas > input.throttle ? .042f : .033f));
+        input.brake = approach(input.brake, brake, FixedDt * game.handling.gain(Handling::BrakingRow) / (brake > input.brake ? .016f : .042f));
     }
     input.handbrake = raw.handbrake;
     input.analog = raw.analog;
@@ -221,13 +221,79 @@ void confirmArrival(Game& game, int destination) {
         game.notify("Arrived at " + std::string(destinations()[destination].name));
 }
 
-int trafficTarget(const City& city, const Vehicle& player) {
-    if (player.road >= 0 && city.roads[player.road].kind == Street::Express) return 18;
-    if (zoneAt(player.p.xy()) == Zone::Highbank) return 12;
-    return 24;
+int trafficTarget(const City& city, const Vehicle& player, Traffic::Density density) {
+    // Keep the same mix of nearby traffic on slower roads and fast approaches.
+    const bool express=player.road>=0 && city.roads[player.road].kind==Street::Express;
+    const int base=express ? 18 : zoneAt(player.p.xy())==Zone::Highbank ? 12 : 24;
+    switch (density) {
+    case Traffic::Density::Off: return 0;
+    case Traffic::Density::Light: return base/2;
+    case Traffic::Density::Busy: return base*4/3;
+    default: return base;
+    }
 }
 
 } // namespace
+
+void Game::setTraffic(Density preset) {
+    if (preset==traffic.density) return;
+    traffic.density=preset;
+    traffic.decisionClock=0;
+    if (preset==Density::Off) traffic.cars.clear();
+}
+
+void Game::restoreScenery(float dt) {
+    auto& cars=traffic.cars;
+    int excess=int(cars.size())-trafficTarget(*city,player,traffic.density);
+    if (traffic.broken.empty() && excess<=0 &&
+        std::none_of(cars.begin(),cars.end(),[](const auto& c){ return c.damage.revision; })) return;
+
+    // A whole object must leave the frustum, including the head of a fallen
+    // lamp. A little hysteresis avoids popping during a rapid mirror check.
+    const Lens lens=camera();
+    const Frame eye=pose(lens.p,lens.yaw,lens.pitch,lens.roll);
+    const float y=std::tan(.5f*radians(lens.fov)), x=y*aspect;
+    const float horizontal=std::sqrt(1+x*x), vertical=std::sqrt(1+y*y);
+    const auto visibleAt=[&](V3 center,float radius) {
+        const V3 ray=center-eye.origin;
+        const float depth=dot(ray,eye.x);
+        return depth>=-radius && std::abs(dot(ray,eye.y))<depth*x+radius*horizontal &&
+               std::abs(dot(ray,eye.z))<depth*y+radius*vertical;
+    };
+    std::erase_if(cars,[&](TrafficCar& car){
+        if (car.damage.revision==0 && excess<=0) return false;
+        const float d2=len2(car.p-player.p);
+        const bool loose=car.damage.detached() && car.damage.hoodAge<Damage::panelLife;
+        const bool seen=visibleAt(car.p+Up*.85f,3.f) || (loose && visibleAt(car.damage.hoodCenter,1.2f));
+        car.unseen=seen ? 0.f : std::min(1.f,car.unseen+dt);
+        if (car.unseen<.14f) return false;
+        if (excess>0 && d2>18.f*18.f) {
+            --excess;
+            return true;
+        }
+        // Never re-inflate the body into the player or another traffic car.
+        if (car.damage.revision && d2>6.f*6.f && car.damage.quiet>.16f &&
+            std::none_of(cars.begin(),cars.end(),[&](const TrafficCar& other){
+                return other.id!=car.id && len2(other.p-car.p)<5.f*5.f;
+            })) {
+            car.damage={};
+            car.unseen=0;
+        }
+        return false;
+    });
+    std::erase_if(traffic.broken,[&](Breakage& hit){
+        const V3 base=hit.source.base;
+        const bool pole=hit.source.fixture==Fixture::Streetlamp;
+        const float height=pole ? 8.2f : 2.8f;
+        const bool seen=visibleAt(base+Up*(height*.5f),height*.5f+.45f) ||
+                        visibleAt(base+V3{hit.direction*(pole ? 4.4f : 1.6f),.4f},pole ? 5.2f : 2.4f);
+        hit.unseen=seen ? 0.f : hit.unseen+dt;
+        if (hit.unseen<.14f || hit.age<.4f || len2(base-player.p)<4.f*4.f) return false;
+        return std::none_of(cars.begin(),cars.end(),[&](const TrafficCar& car){
+            return len2(car.p-base)<3.f*3.f;
+        });
+    });
+}
 
 // A rain front moves inland on its own schedule. Pavement holds water long
 // after the drops stop, then dries in the clearing wind off the channel.
@@ -464,7 +530,9 @@ void Game::recover() {
 static void animateColumn(Vehicle& v, float dt) {
     // Rate-limit a critically damped linkage. A short key tap still shows a
     // correction, while unwinding from full lock takes several hand strokes.
-    constexpr float frequency = 25.f;
+    // At speed the rack corrects faster than the driver's arms. Keep
+    // deliberate low-speed hand-over-hand steering quick and direct.
+    const float frequency=lerp(25.f,16.f,smooth(16.f,28.f,std::abs(v.speed())));
     constexpr float maxRate = radians(43.f);
     const float delta = v.columnAngle-v.steerAngle;
     const float impulse = (v.columnRate+frequency*delta)*dt;
@@ -473,6 +541,59 @@ static void animateColumn(Vehicle& v, float dt) {
     const float step = clamp(move,-maxRate*dt,maxRate*dt);
     v.columnRate = step==move ? clamp((v.columnRate-frequency*impulse)*decay,-maxRate,maxRate) : step/dt;
     v.columnAngle += step;
+}
+
+// Once clear of the quay the road-relative suspension is no longer a
+// useful reference. Carry the body's existing velocity through free fall,
+// then shed momentum against the water for one full second before recovery.
+static void enterWater(Vehicle& v) {
+    v.overboard=true;
+    v.p.z+=v.heave;
+    v.velocity.z+=v.heaveRate;
+    v.heave=v.heaveRate=0;
+    v.accelDemand=v.brakeDemand=v.exhaustPulse=v.skid=v.regeneration=0;
+    v.braking=false;
+    for (auto& wheel:v.wheels) {
+        wheel.contact=false;
+        wheel.load=wheel.slip=wheel.slide=0;
+    }
+}
+
+static void advanceOverboard(Vehicle& v,float dt) {
+    const auto& s=spec(v.model);
+    if (v.waterTime<0) {
+        v.velocity.z-=9.81f*dt;
+        v.p+=v.velocity*dt;
+        v.pitch=clamp(v.pitch+clamp(v.pitchRate,-.45f,.45f)*dt,-.46f,.46f);
+        v.roll=clamp(v.roll+clamp(v.rollRate,-.55f,.55f)*dt,-.75f,.75f);
+        v.yaw=wrapAngle(v.yaw+v.yawRate*dt);
+        if (v.p.z<=0) {
+            v.p.z=0;
+            v.splashOrigin=v.p;
+            v.entryVelocity=v.velocity;
+            v.waterTime=0;
+        }
+    } else {
+        v.waterTime+=dt;
+        const float t=v.waterTime;
+        // A steep initial dip gives way to slower flooding of the cabin.
+        const float drag=3.6f+.055f*len(v.entryVelocity.xy());
+        const float coast=std::exp(-drag*t);
+        const float depth=s.bike ? 1.89f : s.height+.34f;
+        const float dip=clamp(-.026f*v.entryVelocity.z,.14f,.46f);
+        const float drop=dip*(1-std::exp(-12*t))+(depth-dip)*t;
+        v.p=v.splashOrigin+V3{v.entryVelocity.xy()*((1-coast)/drag),-drop};
+        v.velocity={v.entryVelocity.xy()*coast,-(12*dip*std::exp(-12*t)+depth-dip)};
+        v.pitch=damp(v.pitch,-.24f*clamp(dot(dir(v.yaw),v.entryVelocity.xy())*.28f,-1.f,1.f),4.f,dt);
+        v.roll=damp(v.roll,std::copysign(s.bike ? .78f : .11f,v.roll),3.f,dt);
+        v.yawRate=damp(v.yawRate,0,5.f,dt);
+        v.yaw=wrapAngle(v.yaw+v.yawRate*dt);
+    }
+    v.rpm=damp(v.rpm,v.waterTime<0 ? s.idle : 0.f,5.f,dt);
+    for (auto& wheel:v.wheels) {
+        wheel.spin=wrapAngle(wheel.spin+wheel.omega*dt);
+        wheel.omega=damp(wheel.omega,0,v.waterTime<0 ? 1.f : 8.f,dt);
+    }
 }
 
 void Game::frame(float delta, Controls raw) {
@@ -502,14 +623,19 @@ void Game::frame(float delta, Controls raw) {
             if (resetTime >= 1.f - 1.e-6f) recover();
         }
         const bool cut = rig.cut || raw.lookBack != filtered.lookBack;
-        sampleControls(*this, raw);
         previous = player;
         lastLens = rig.lens;
-        integrateVehicle(player, filtered, *city, FixedDt, weather.wet, handling);
-        if (!spec(player.model).bike) animateColumn(player,FixedDt);
+        if (player.overboard) {
+            filtered={};
+            advanceOverboard(player,FixedDt);
+        } else {
+            sampleControls(*this, raw);
+            integrateVehicle(player, filtered, *city, FixedDt, weather.wet, handling);
+            if (!spec(player.model).bike) animateColumn(player,FixedDt);
+        }
         if (validPose(player)) {
-            traffic.tick(*city, player, seconds, FixedDt, trafficTarget(*city, player), previous.p);
-            recordTireMarks();
+            traffic.tick(*city, player, seconds, FixedDt, trafficTarget(*city, player, traffic.density), previous.p);
+            if (!player.overboard) recordTireMarks();
             const auto& now = player.damage;
             const auto& before = previous.damage;
             if (before.heat<.7f && now.heat>=.7f) {
@@ -528,14 +654,20 @@ void Game::frame(float delta, Controls raw) {
             const Hit here = city->sample(player.p, player.road);
             const bool onRoad = here.valid() && here.distance <= here.halfWidth &&
                                 std::abs(here.groundZ - player.p.z) < 1.f;
-            if (onRoad && (here.road != lastRoad.road || len2(player.p - lastRoad.p) > 100.f)) {
+            if (!player.overboard && onRoad && (here.road != lastRoad.road || len2(player.p - lastRoad.p) > 100.f)) {
                 const Road& road = city->roads[here.road];
                 const float margin = std::min(14.f, road.length() * .45f);
                 const bool forward = road.oneWay || dot(dir(player.yaw), here.tangent.xy()) >= 0;
                 lastRoad = laneSpawn(*city, here.road, clamp(here.s, margin, road.length()-margin), forward);
             }
-            const bool lost = !onRoad && player.heave < -.38f && waterAt(player.p.xy());
-            if (lost || player.heave < -1.55f) {
+            if (!player.overboard && !onRoad && player.p.z>=0 && player.heave<-.38f &&
+                waterAt(player.p.xy()) && city->driveHeight(player.p,here)<-5.f) {
+                enterWater(player);
+                breakTireMarks();
+                if (view!=View::Chase || filtered.lookBack) rig.cut=true;
+                filtered={};
+            }
+            if (player.waterTime>=1.f-1.e-5f || player.heave < -1.55f) {
                 setVehicle(player.model, findSpawn(*this, lastRoad.p.xy(), lastRoad.road, true));
                 notify("Back on " + city->roads[player.road].name);
                 return;
@@ -546,6 +678,14 @@ void Game::frame(float delta, Controls raw) {
             setVehicle(previous.model, city->garage);
             notify("West Quay Garage");
         }
+        if (player.overboard) {
+            // A cockpit or bumper would disappear below the surface. Take
+            // the shot from above the edge and follow through the splash.
+            const bool switchView=!previous.overboard && (view!=View::Chase || rig.cut);
+            rig.followFall(player,!previous.overboard,switchView,FixedDt);
+            if (switchView) lastLens=rig.lens;
+            continue;
+        }
         wrongWayTime = againstTraffic(*city, player) ? wrongWayTime + FixedDt : 0.f;
         const int destination = nav.destination;
         nav.update(*city, player, FixedDt);
@@ -554,6 +694,7 @@ void Game::frame(float delta, Controls raw) {
         rig.update(player, *city, filtered, screen, view, FixedDt);
         if (cut) lastLens = rig.lens;
     }
+    restoreScenery(delta);
 }
 
 const Destination* Game::mapGoal() const {
@@ -641,23 +782,40 @@ void Game::select(int index) {
     } else if (inMap() && index >= 0 && index <= int(destinations().size())) {
         selection = index;
         if (const Destination* stop = mapGoal(); stop && mapMoved) panMap(stop->p.xy());
-    } else if ((screen == Screen::Pause && index >= 0 && index < 9) ||
+    } else if ((screen == Screen::Pause && index >= 0 && index < PauseRows) ||
                (screen == Screen::Handling && index >= 0 && index < Handling::Count+2)) {
         selection = index;
     }
 }
 
 void Game::action(Action command,const Controls* pedals) {
+    if (screen==Screen::Pause && selection==TrafficRow &&
+        (command==Action::Confirm || command==Action::Left || command==Action::Right)) {
+        const int count = int(densities.size());
+        setTraffic(Density((int(traffic.density)+(command==Action::Left ? count-1 : 1))%count));
+        return;
+    }
+    if (screen == Screen::Phone) {
+        if (command == Action::Back || command == Action::Pause) {
+            show(*this,Screen::Pause,PhoneRow);
+        } else if (command == Action::Confirm) {
+            if (phone.phase == Phone::Paired) {
+                show(*this,Screen::Pause,PhoneRow);
+                phone = {};
+            } else if (phone.phase != Phone::Pairing && phone.phase != Phone::Starting) {
+                phone = {};
+            }
+        }
+        return;
+    }
     if (screen == Screen::Handling) {
         if (command == Action::Prev || command == Action::Next) {
             select(std::clamp(selection + (command == Action::Next ? 1 : -1), 0, Handling::Count+1));
         } else if (command == Action::Left || command == Action::Right) {
-            int* settings[] = {&handling.acceleration, &handling.braking, &handling.steering, &handling.crash};
-            static_assert(std::size(settings) == Handling::Count);
             if (selection >= 0 && selection < Handling::Count) {
-                int& setting = *settings[selection];
-                const int step = (command == Action::Right ? 1 : -1) * Handling::step(selection);
-                setting = std::clamp(setting + step, Handling::minimum(selection), Handling::maximum(selection));
+                int& setting = handling.at(selection);
+                const int step = (command == Action::Right ? 1 : -1) * Handling::Step;
+                setting = std::clamp(setting + step, Handling::Min, Handling::Max);
             }
         } else if (command == Action::Confirm && selection == Handling::Count) {
             handling = {};
@@ -668,10 +826,22 @@ void Game::action(Action command,const Controls* pedals) {
     }
     if (command == Action::Repair && (screen == Screen::Drive || screen == Screen::Pause)) {
         const bool damaged = player.damage.revision != 0;
+        if (screen == Screen::Pause) show(*this,Screen::Drive);
+        bool syncPose = false;
+        if (damaged && !makeRepairRoom(player, previous, *city, traffic, syncPose)) {
+            notify(gamepad ? "No room    Hold D-pad left to reset" : "No room    Hold Backspace to reset");
+            return;
+        }
         player.damage = previous.damage = {};
         player.crashAge = previous.crashAge = 1;
         player.crashSpeed = previous.crashSpeed = 0;
-        if (screen == Screen::Pause) show(*this,Screen::Drive);
+        if (syncPose) {
+            // Never interpolate a restored bumper through its old contact.
+            previous = player;
+            breakTireMarks();
+            rig.update(player, *city, filtered, screen, view, 0);
+            lastLens = rig.lens;
+        }
         notify(damaged ? "Vehicle repaired" : "No damage");
         return;
     }
@@ -681,8 +851,30 @@ void Game::action(Action command,const Controls* pedals) {
             pinAt(stop ? stop->p.xy() : player.p.xy());
             return;
         }
-        if (command == Action::Back && movingPin()) {
+        if (command == Action::Areas && movingPin()) {
             select(int(zoneAt(mapPin.p.xy())));
+            return;
+        }
+        if (command == Action::ClearRoute) {
+            if (nav.goal()) {
+                if (!mapGoal()) select(int(zoneAt(player.p.xy())));
+                nav = {};
+                notify("Route cleared");
+            }
+            return;
+        }
+        if (command == Action::SetRoute) {
+            if (!mapGoal()) {
+                action(Action::ClearRoute);
+                return;
+            }
+            if (movingPin()) nav.pin = mapPin;
+            nav.choose(selection, *city, player);
+            confirmArrival(*this, selection);
+            if (nav.goal()) {
+                noticeTime = 0;
+                if (!hud) notify(gamepad ? "Route set    Pause to show instruments" : "Route set    H to show directions");
+            }
             return;
         }
         if (command == Action::Fit) {
@@ -765,7 +957,7 @@ void Game::action(Action command,const Controls* pedals) {
         return;
     }
     const int pick = int(command) - int(Action::Pick1);
-    if (pick >= 0 && pick < ModelCount && (screen == Screen::Drive || screen == Screen::Garage)) {
+    if (pick >= 0 && pick < GarageShortcuts && (screen == Screen::Drive || screen == Screen::Garage)) {
         if (screen != Screen::Garage) show(*this, Screen::Garage, pick);
         else select(pick);
         return;
@@ -849,7 +1041,7 @@ void Game::action(Action command,const Controls* pedals) {
     }
     if (command == Action::Prev || command == Action::Next) {
         const int count = screen == Screen::Garage ? ModelCount :
-                          screen == Screen::Pause ? 9 : int(destinations().size()) + 1;
+                          screen == Screen::Pause ? PauseRows : int(destinations().size()) + int(nav.goal()!=nullptr);
         const int step = command == Action::Next ? 1 : -1;
         const int start = selection == Navigation::Custom && inMap() ? (step == 1 ? -1 : count) : selection;
         select(screen == Screen::Pause ? std::clamp(start + step, 0, count - 1)
@@ -867,19 +1059,22 @@ void Game::action(Action command,const Controls* pedals) {
             case 5: action(Action::Time); break;
             case 6: action(Action::Repair); break;
             case 7: show(*this, Screen::Handling); break;
-            case 8: requestQuit = true; break;
+            case PhoneRow:
+                if (phone.phase != Phone::Paired) phone = {};
+                show(*this, Screen::Phone);
+                break;
+            case PauseRows-1: requestQuit = true; break;
         }
     } else if (screen == Screen::Garage) {
         const Model model = Model(selection);
         finishes[selection] = previewFinish;
-        if (model != player.model) setVehicle(model, safeSpawn(*this, model));
+        if (model != player.model) {
+            noticeTime = 0;
+            setVehicle(model, safeSpawn(*this,model));
+        }
         show(*this, Screen::Drive);
-    } else {
-        if (selection == Navigation::Custom) nav.pin = mapPin;
-        nav.choose(selection, *city, player);
-        confirmArrival(*this, selection);
-        if (!hud && nav.destination >= 0)
-            notify(gamepad ? "Route set    Pause to show instruments" : "Route set    H to show directions");
+    } else if (inMap()) {
+        action(Action::SetRoute);
         show(*this, Screen::Drive);
     }
 }

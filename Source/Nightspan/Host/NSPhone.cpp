@@ -1,0 +1,126 @@
+#include "Host/NSPhone.h"
+
+namespace night::host {
+extern "C" {
+    PhoneLink* nightspan_phone_open();
+    std::uint8_t nightspan_phone_poll(PhoneLink*, const std::uint8_t* display,
+                                     std::uint8_t* input, std::uint32_t* ageMs);
+    std::uint8_t nightspan_phone_qr(PhoneLink*, std::uint8_t* pixels);
+    void nightspan_phone_close(PhoneLink*);
+}
+
+void PhoneController::close() {
+    if (link) nightspan_phone_close(link);
+    link = nullptr;
+    acknowledged = 0;
+    armed = started = false;
+}
+
+PhoneController::~PhoneController() { close(); }
+
+void PhoneController::update(Game& game, Controls& input, bool focused) {
+    auto& phone = game.phone;
+    const bool pairing = game.screen == Screen::Phone;
+    if (!pairing && phone.phase != Phone::Paired) {
+        if (link) {
+            close();
+            phone = {};
+        }
+        return;
+    }
+    if (pairing && phone.phase == Phone::Starting && !link) {
+        link = nightspan_phone_open();
+        if (!link) phone.phase = Phone::Failed;
+    }
+    if (!link) return;
+
+    const auto stop = [&](std::string_view reason) {
+        game.player.accelDemand=game.filtered.throttle=game.directionHold=0;
+        if (!game.paused()) {
+            game.action(Action::Pause);
+            game.notify(std::string(reason));
+        }
+        input = {};
+        armed = false;
+    };
+    // Send a small speed/gear readout, never positions or account data.
+    using Byte = std::uint8_t;
+    const auto speed = std::clamp(int(std::round(game.player.mph())),0,999);
+    const Byte mode = !focused ? 3 : pairing ? 0 : !game.paused() ? 1 : game.screen==Screen::Pause ? 2 : 3;
+    const Byte display[]{mode, Byte(std::max(0,game.player.gear)), Byte(speed), Byte(speed>>8), acknowledged};
+    Byte sample[8]{};
+    std::uint32_t ageMs = 0;
+    const auto phase = static_cast<Phone::Phase>(nightspan_phone_poll(link,display,sample,&ageMs));
+    if (phase != phone.phase) {
+        phone.phase = phase;
+        if (phase == Phone::Pairing) {
+            phone.modules.resize(Phone::MaxSide*Phone::MaxSide);
+            phone.side = nightspan_phone_qr(link,phone.modules.data());
+        } else {
+            if (phone.side) {
+                std::fill(phone.modules.begin(),phone.modules.end(),0);
+                phone.modules.clear();
+                phone.side = 0;
+            }
+            if (phase != Phone::Paired) {
+                if (phase==Phone::Disconnected) stop("Phone disconnected");
+                close();
+                return;
+            }
+        }
+    }
+    if (phase != Phone::Paired) return;
+    if (game.paused()) armed = false;
+    if (ageMs >= 180) {
+        // Stop applying drive input immediately. A longer outage pauses the
+        // simulation even if the browser has not closed the connection.
+        if (started && ageMs >= 480) stop("Phone signal lost");
+        if (started && !game.paused()) {
+            armed = false;
+            game.filtered.throttle = game.player.accelDemand = 0;
+        }
+        return;
+    }
+    const bool released = !sample[4] && !sample[5];
+    if (sample[6] && sample[7] != acknowledged) {
+        acknowledged = sample[7];
+        if (sample[6] == 3) {
+            stop("Phone disconnected");
+            close();
+            phone.phase = Phone::Disconnected;
+            return;
+        }
+        if (sample[6] == 2) {
+            stop("Paused from phone");
+            return;
+        }
+        if (sample[6] == 1 && focused && released && (mode==0 || mode==2)) {
+            if (pairing) game.action(Action::Back);
+            game.action(Action::Pause);
+            started = true;
+            input = {};
+            return;
+        }
+    }
+    if (!focused || game.paused()) return;
+    // After any menu, require a neutral packet before accepting a pedal.
+    if (!armed) {
+        armed = released;
+        started = true;
+        if (!armed) return;
+    }
+    const auto steer = std::int16_t(sample[2] | (sample[3]<<8));
+    if (!input.steer) {
+        input.steer = clamp(float(steer)/32767.f,-1.f,1.f);
+        input.analog = true;
+    }
+    if (sample[4] || sample[5]) {
+        // Preserve both directions. The same brake-priority logic as W+S
+        // stops the car and inhibits a shift until the opposite pedal lifts.
+        input.brake = std::max(input.brake, sample[5]/255.f);
+        input.throttle = std::max(input.throttle, sample[4]/255.f);
+        input.directional = true;
+    }
+}
+
+} // namespace night::host

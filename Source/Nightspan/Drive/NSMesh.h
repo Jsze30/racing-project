@@ -126,6 +126,31 @@ void rainfall(Mesh& out,const City& city,const Vehicle& player,const Frame& eye,
 
 // Vehicle-local +X forward, +Y right. Wheel center X = +/- wheelbase/2 at rest.
 // Body geometry is built once per model. Glass may be omitted for an open cockpit view.
+void gannet(Geo g,const Spec& s,Mesh* hood=nullptr);
+void gannetLamps(Geo g,Mat brake,bool reversing);
+void monarch(Geo g,const Spec& s,Mesh* hood=nullptr);
+void monarchLamps(Geo g,Mat brake,bool reversing);
+void relay(Geo g,const Spec& s,Mesh* hood=nullptr);
+void relayLamps(Geo g,Mat brake,bool reversing);
+void peregrine(Geo g,const Spec& s,Mesh* hood=nullptr);
+void peregrineLamps(Geo g,Mat brake,bool reversing);
+void caldera(Geo g,const Spec& s,Mesh* hood=nullptr);
+void calderaLamps(Geo g,Mat brake,bool reversing);
+void meridian(Geo g,const Spec& s,Mesh* hood=nullptr);
+void meridianLamps(Geo g,Mat brake,bool reversing);
+void tern(Geo g,const Spec& s,Mesh* hood=nullptr);
+void ternLamps(Geo g,Mat brake,bool reversing);
+void parallax(Geo g,const Spec& s,Mesh* hood=nullptr);
+void parallaxLamps(Geo g,Mat brake,bool reversing);
+void marlin(Geo g,const Spec& s);
+void marlinLamps(Geo g,Mat brake,bool reversing);
+void marlinSuspension(Geo g,const Vehicle& v);
+void aster(Geo g,const Spec& s);
+void asterLamps(Geo g,Mat brake,bool reversing);
+void asterSuspension(Geo g,const Vehicle& v);
+void brontide(Geo g,const Spec& s);
+void brontideLamps(Geo g,Mat brake,bool reversing);
+void brontideSuspension(Geo g,const Vehicle& v);
 void kestrel(Geo g,const Spec& s,Mesh* hood=nullptr);
 void alba(Geo g,const Spec& s,Mesh* hood=nullptr);
 void vesper(Geo g,const Spec& s,Mesh* hood=nullptr);
@@ -133,8 +158,10 @@ void halcyon(Geo g,const Spec& s,Mesh* hood=nullptr);
 void kite(Geo g,const Spec& s);
 void kiteSuspension(Geo g,const Vehicle& v); // Kite fork, chain and swingarm in body coordinates.
 void wraith(Geo g,const Spec& s);
+void wraithSuspension(Geo g,const Vehicle& v);
 void p1(Geo g,const Spec& s,Mesh* hood=nullptr);
 void deform(Mesh& mesh,const Vehicle& car,bool worldSpace=false);
+void deform(Mesh& mesh,const Spec& s,const Damage& damage,const Frame* world=nullptr);
 void missionS(Geo g,const Spec& s,Mesh* hood=nullptr);
 void svj(Geo g,const Spec& s,Mesh* hood=nullptr);
 void cabin(Geo g,const Spec& s);
@@ -144,8 +171,10 @@ void wheel(Geo g,const Spec& s,bool front,bool left,bool failed=false); // Cente
 void fixedTrim(Geo g,Model model);
 void exhaust(Geo body,const Vehicle& v,double time);
 void movingParts(Geo g,const Vehicle& v,double time); // In body frame.
-void trafficShell(Geo g,int style,RGB color,int detail); // Includes fixed wheels at distance.
-const Mesh& trafficWheel(int style);
+void trafficBody(Mesh& shell,Mesh& lid,const TrafficCar& car,double time,int detail);
+void trafficShell(Geo g,int style,RGB color,int detail,Mesh* hood=nullptr); // Includes fixed wheels at distance.
+const Mesh& trafficWheel(int style,bool failed=false);
+void trafficWreck(Geo g,const TrafficCar& car,const Frame& body,const Frame& eye,double time,int detail);
 std::array<Frame,4> trafficWheelFrames(const TrafficCar& car,const Frame& body);
 float trafficSignal(const TrafficCar& car,double time);
 void trafficOptics(Geo g,const TrafficCar& car,double time);

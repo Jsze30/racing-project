@@ -4,13 +4,17 @@
 
 namespace night {
 enum class View : std::uint8_t { Chase, Cockpit, Nose };
-enum class Screen : std::uint8_t { Drive, Garage, Routes, Pause, Photo, Atlas, Time, Handling };
+enum class Screen : std::uint8_t { Drive, Garage, Routes, Pause, Photo, Atlas, Time, Handling, Phone };
 enum class Quality : std::uint8_t { Core, High };
 enum class Action : std::uint8_t {
     Garage, Routes, Pause, Photo, Reverse, Camera, Hud, QualitySwitch,
     Prev, Next, Confirm, Back, Pick1, Pick2, Pick3, Pick4, Pick5, Pick6, Pick7, Pick8, Pick9, Atlas,
-    Left, Right, Time, Weather, Select, Teleport, Pin, Level, ZoomIn, ZoomOut, Fit, Repair, Paint
+    Left, Right, Time, Weather, Select, Teleport, Pin, Level, ZoomIn, ZoomOut, Fit, Repair, Paint, Adjust,
+    SetRoute, ClearRoute, Areas
 };
+constexpr float GarageWidth=348.f;
+constexpr float garageInset(float width) { return .04f*width; }
+constexpr int GarageShortcuts = int(Action::Pick9) - int(Action::Pick1) + 1;
 struct Lens {
     V3 p{};
     float yaw=0,pitch=0,roll=0,fov=58; // Vertical FOV in degrees, rotation in radians.
@@ -23,6 +27,7 @@ struct Rig {
     V2 boomEnd{},postShift{};
     bool cut=true;
     void update(const Vehicle& v,const City& city,const Controls& controls,Screen screen,View view,float dt);
+    void followFall(const Vehicle& v,bool begin,bool switchView,float dt);
 };
 struct Destination {std::string_view name; V3 p;};
 const std::array<Destination,8>& destinations();
@@ -49,7 +54,18 @@ struct Weather {
     void seek(double seconds);
     void tick(float dt);
 };
+struct Phone {
+    // Status codes shared with the Mac controller transport. The QR is only
+    // present while waiting for a phone, never serialized with preferences.
+    enum Phase : std::uint8_t { Starting, Pairing, Paired, Disconnected, Expired, NoNetwork, Failed };
+    Phase phase=Starting;
+    static constexpr int MaxSide=65;
+    int side=0;
+    std::vector<std::uint8_t> modules;
+};
+constexpr int PhoneRow=8, TrafficRow=9, PauseRows=11;
 struct Game {
+    Phone phone{};
     std::shared_ptr<const City> city;
     Vehicle player{},previous{};
     struct TireTrail {
@@ -74,6 +90,11 @@ struct Game {
     void drawTireMarks(Mesh& out,int detail) const;
     Spawn lastRoad{};
     Traffic traffic{};
+    using Density = Traffic::Density;
+    static constexpr std::array<std::string_view,4> densities{"Off","Light","Moderate","Busy"};
+    float aspect=16.f/9.f;
+    void setTraffic(Density preset);
+    void restoreScenery(float dt);
     Controls filtered{};
     Handling handling{};
     Navigation nav{};
@@ -125,11 +146,13 @@ struct Game {
     Lens camera() const;
     bool paused()const{return screen!=Screen::Drive;}
     bool photoView()const{return screen==Screen::Photo || (screen==Screen::Time && timeInPhoto);}
+    bool cockpitView()const{return view==View::Cockpit && !player.overboard && !filtered.lookBack && screen!=Screen::Garage && !photoView();}
     bool previewing()const{return screen==Screen::Photo || screen==Screen::Garage;}
 };
 
 // Commands use pixels from the top-left; all colors are sRGB 0xRRGGBB.
 enum class Glyph : std::uint8_t { Text, Line, Rect, Triangle, Glass };
+enum class Typeface : std::uint8_t { Label, Emphasis, Display };
 enum class Align : std::uint8_t { Left, Center, Right };
 struct Draw {
     Glyph kind=Glyph::Text;
@@ -138,6 +161,7 @@ struct Draw {
     float alpha=1, size=1;
     std::string text;
     Align align=Align::Left;
+    Typeface face=Typeface::Label;
 };
 struct Canvas {
     float width=0,height=0;
@@ -158,7 +182,8 @@ struct Canvas {
     bool overMap(V2 pixel) const;
     const Button* buttonAt(V2 pixel) const;
     void button(V2 p,V2 size,Action command,int index=-1,bool selected=false);
-    void text(V2 p,std::string_view s,float height,RGB color=0xffffff,Align anchor=Align::Left,float alpha=1);
+    void text(V2 p,std::string_view s,float height,RGB color=0xffffff,Align anchor=Align::Left,
+              float alpha=1,Typeface face=Typeface::Label);
     void line(V2 a,V2 b,float thickness,RGB color,float alpha=1);
     void rect(V2 topLeft,V2 extent,RGB color,float alpha=1,float radius=0);
     void glass(V2 topLeft,V2 extent,float radius,float alpha=.57f);

@@ -243,11 +243,16 @@ static void trafficAndGarage(const Map& city) {
     constexpr Action picks[]{Action::Pick1, Action::Pick2, Action::Pick3,
                              Action::Pick4, Action::Pick5, Action::Pick6,
                              Action::Pick7, Action::Pick8, Action::Pick9};
-    static_assert(std::size(picks) == ModelCount);
+    static_assert(std::size(picks) == GarageShortcuts);
     for (int i = 1; i <= ModelCount; ++i) {
         const int index = i % ModelCount;
         const V3 p = g.player.p;
-        g.action(picks[index]);
+        if (index < GarageShortcuts) g.action(picks[index]);
+        else {
+            // The rest of the fleet is reached by browsing from the last car.
+            g.action(Action::Garage);
+            g.action(Action::Next);
+        }
         frozen(g, Screen::Garage);
         require(g.selection == index, "Wrong garage shortcut");
         g.action(Action::Confirm);

@@ -34,8 +34,8 @@ void optic(Geo g, float x, V2 start, V2 end, float width, Mat core) {
 // continuous filament follows the elbow of the lamp without overlapping caps.
 void lightGuide(Geo g, float x, std::span<const V2> path, float width, float tip = 1.f) {
     constexpr Mat ruby{0x9d091a,.17f,.29f,.65f};
-    constexpr Mat shoulder = lit(0xff0719, 2.8f);
-    constexpr Mat filament = lit(0xff3021, 6.2f);
+    constexpr Mat shoulder = lit(0xff0719, 1.7f);
+    constexpr Mat filament = lit(0xff3021, 3.8f);
     constexpr std::array finish{ruby, shoulder, filament, shoulder, ruby};
     auto section = [&](std::size_t i) {
         const V2 p = path[i];
@@ -196,11 +196,16 @@ void rearTrim(Geo g, Model model) {
         for (float side : {-1.f,1.f})
             g.box({-2.301f,side*.08235f,.288f},{.012f,.023f,.035f},steel(0x343d46,.30f));
         break;
+    default: {
+        const Spec& car = spec(model);
+        registration(g.local(car.plate),car.registration,car.bike?.115f:.18f,car.bike?.053f:.07f,.015f);
+        break;
+    }
     }
 }
 
 void activeLamps(Geo g, const Vehicle& v) {
-    const Mat brake = v.braking ? lit(0xff2714, 19) : Mat{0x891122,.16f,.37f,.26f};
+    const Mat brake = v.braking ? lit(0xff2714, 16) : Mat{0x891122,.16f,.37f,.08f};
     constexpr Mat reverse = lit(0xfff6e8, 6);
     constexpr Mat head = lit(0xfff6ea, 10);
     const auto pair = [&](float x, V2 a, V2 b, float width, Mat m) {
@@ -263,6 +268,17 @@ void activeLamps(Geo g, const Vehicle& v) {
         stops(-2.340f, {.463f,.653f}, {.847f,.682f}, .024f, 3);
         if (backing) pair(-2.340f, {.333f,.644f}, {.428f,.651f}, .021f, reverse);
         break;
+    case Model::Gannet: gannetLamps(g,brake,backing); break;
+    case Model::Monarch: monarchLamps(g,brake,backing); break;
+    case Model::Relay: relayLamps(g,brake,backing); break;
+    case Model::Peregrine: peregrineLamps(g,brake,backing); break;
+    case Model::Caldera: calderaLamps(g,brake,backing); break;
+    case Model::Meridian: meridianLamps(g,brake,backing); break;
+    case Model::Tern: ternLamps(g,brake,backing); break;
+    case Model::Parallax: parallaxLamps(g,brake,backing); break;
+    case Model::Marlin: marlinLamps(g,brake,backing); break;
+    case Model::Aster: asterLamps(g,brake,backing); break;
+    case Model::Brontide: brontideLamps(g,brake,backing); break;
     }
 }
 
@@ -518,12 +534,9 @@ void caliper(Geo hub, float offset, float radius, bool front, bool bike, Mat fin
 }
 
 void uprights(Geo g, const Vehicle& v, const Spec& s) {
-    constexpr RGB enamel[]{
-        0xf2ae2b, 0x477b95, 0xe66832, 0xd28655, 0xbc8646, 0x686c73,
-        0xff6316, 0xd4f22b, 0xe52819
-    };
-    static_assert(std::size(enamel) == ModelCount);
-    const Mat finish{enamel[static_cast<std::size_t>(s.model)], .32f, .46f};
+    if (s.model==Model::Halcyon || s.model==Model::Relay ||
+        s.model==Model::Meridian || s.model==Model::Parallax) return;
+    const Mat finish{s.caliper, .32f, .46f};
     // Use the wheel builder's exact steering and suspension pose in body
     // coordinates, with no rotation of the casting around the axle.
     Vehicle local{.model = s.model, .steerAngle = v.steerAngle, .wheels = v.wheels};
@@ -532,14 +545,14 @@ void uprights(Geo g, const Vehicle& v, const Spec& s) {
         const Geo hub = g.local(wheelFrame(local, i));
         const bool front = i < 2;
         const float radius = front ? s.frontRadius : s.rearRadius;
-        if (s.model == Model::Kite) {
+        if (s.bike && !s.electric) {
             if (front) {
                 for (float side : {-1.f, 1.f})
                     caliper(hub, side * .052f, .155f, front, s.bike, finish);
             } else {
                 caliper(hub, .066f, .115f, front, s.bike, finish);
             }
-        } else if (s.model == Model::Wraith) {
+        } else if (s.bike) {
             caliper(hub, front ? -.056f : .067f, radius * .62f, front, s.bike, finish);
         } else {
             caliper(hub, i % 2 ? .030f : -.030f, radius * .56f, front, s.bike, finish);
@@ -668,6 +681,13 @@ void exhaust(Geo body, const Vehicle& v, double time) {
     case Model::Alba:
     case Model::Halcyon:
     case Model::Wraith:
+        break;
+    default:
+        if (s.outlet>0) for (float side : {-1.f,1.f}) {
+            const V3 lip{s.tailpipe.x,side*s.tailpipe.y,s.tailpipe.z};
+            jet(body.local(lip),{s.outlet,s.outlet},{},s.bike?.47f:.79f,side*1.9f);
+            if (s.tailpipe.y==0) break;
+        }
         break;
     }
 }

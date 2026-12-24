@@ -14,5 +14,8 @@
     { "Name": "EnhancedInput", "Enabled": true },
     { "Name": "ProceduralMeshComponent", "Enabled": true }
   ],
+  "PreBuildSteps": {
+    "Mac": ["bash \"$(ProjectDir)/Tools/Build/phone.sh\""]
+  },
   "TargetPlatforms": ["Mac"]
 }

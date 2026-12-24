@@ -867,9 +867,9 @@ void tailArc(Geo g,Mat paint) {
     ribbon(carbon,-.025f,.055f,-.023f,.006f);
     ribbon(graphite,-.023f,.006f,-.015f,0);
     ribbon(Mat{0x620b19,.18f,.34f,.57f},-.015f,0,-.009f,-.005f);
-    ribbon(lit(0xf20b16,2.7f),-.009f,-.005f,-.003f,-.008f);
-    ribbon(lit(0xff3020,5.f),-.003f,-.008f,.004f,-.008f);
-    ribbon(lit(0xf20b16,2.7f),.004f,-.008f,.01f,-.005f);
+    ribbon(lit(0xf20b16,1.7f),-.009f,-.005f,-.003f,-.008f);
+    ribbon(lit(0xff3020,3.8f),-.003f,-.008f,.004f,-.008f);
+    ribbon(lit(0xf20b16,1.7f),.004f,-.008f,.01f,-.005f);
     ribbon(Mat{0x620b19,.18f,.34f,.57f},.01f,-.005f,.014f,0);
     ribbon(carbon,.014f,0,.019f,.004f);
     ribbon(paint,.019f,.004f,.029f,.023f);
@@ -942,7 +942,7 @@ void tailPanel(Geo g,Mat paint) {
         bead(side ? titanium : paint,-.015f,.017f,-.006f,.026f);
         bead(carbon,-.006f,.026f,.064f,.01f);
     }
-    tailLamp(g,{.896f,.47f},{.755f,.755f},.034f,lit(0xff2516,3));
+    tailLamp(g,{.896f,.47f},{.755f,.755f},.034f,lit(0xff2516,1));
     tailLamp(g,{.826f,.47f},{.685f,.755f},.032f,Mat{0x66131a,.21f,.43f});
     tailLamp(g,{.508f,.485f},{.608f,.485f},.025f,Mat{0x69767b,.17f,.52f});
 }

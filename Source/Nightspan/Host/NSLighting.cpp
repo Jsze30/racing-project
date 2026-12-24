@@ -116,9 +116,9 @@ UPostProcessComponent* film(AActor* owner, UCameraComponent* camera) {
     p.LocalExposureShadowContrastScale = 1;
 
     p.bOverride_FilmSlope = true;
-    p.FilmSlope = .88f;
+    p.FilmSlope = .90f;
     p.bOverride_FilmToe = true;
-    p.FilmToe = .48f;
+    p.FilmToe = .465f;
     p.bOverride_FilmShoulder = true;
     p.FilmShoulder = .26f;
     p.bOverride_FilmBlackClip = true;
@@ -128,9 +128,10 @@ UPostProcessComponent* film(AActor* owner, UCameraComponent* camera) {
     p.bOverride_BloomMethod = true;
     p.BloomMethod = BM_SOG;
     p.bOverride_BloomIntensity = true;
-    p.BloomIntensity = .54f;
+    p.BloomIntensity = .49f;
     p.bOverride_BloomThreshold = true;
-    p.BloomThreshold = .65f;
+    p.BloomThreshold = .82f;
+    p.bOverride_Sharpen = true;
     p.bOverride_LensFlareIntensity = true;
     p.LensFlareIntensity = 0;
     p.bOverride_VignetteIntensity = true;
@@ -200,6 +201,9 @@ UDirectionalLightComponent* atmosphere(AActor* owner, USkyLightComponent*& ambie
     fog->SetVolumetricFogScatteringDistribution(.28f);
     fog->SetVolumetricFogExtinctionScale(1.1f);
     fog->SetVolumetricFogDistance(9800);
+    // Keep the chase camera and bodywork clear, then ease into the light pools.
+    fog->SetVolumetricFogStartDistance(650);
+    fog->SetVolumetricFogNearFadeInDistance(1200);
     fog->SetStartDistance(4000);
     fog->SetFogCutoffDistance(900000);
     fog->SetFogDensity(.013f);
@@ -233,7 +237,7 @@ void aim(UPointLightComponent* light, const Lamp& lamp, bool headlamp = false) {
         const V3 d = lamp.direction;
         spot->SetWorldLocationAndRotation(centimeters(lamp.p), FVector(d.x, d.y, d.z).Rotation());
         spot->SetOuterConeAngle(lamp.cone);
-        spot->SetInnerConeAngle(lamp.cone * (headlamp ? .26f : .54f));
+        spot->SetInnerConeAngle(lamp.cone * (headlamp ? .32f : .54f));
     } else {
         light->SetWorldLocation(centimeters(lamp.p));
     }
@@ -388,6 +392,8 @@ class NightLighting final : public Lighting {
         fog->SetVolumetricFog(high);
         fog->SetStartDistance(high ? 0.f : 4000.f);
         auto& p = volume->Settings;
+        // Core reconstructs from fewer samples. Avoid ringing on neon and wires.
+        p.Sharpen = high ? .32f : .40f;
         p.ScreenSpaceReflectionQuality = high ? 75 : 35;
         p.ScreenSpaceReflectionMaxRoughness = high ? .68f : .48f;
         p.AmbientOcclusionQuality = high ? 75 : 40;
@@ -419,26 +425,30 @@ class NightLighting final : public Lighting {
         const bool high = quality == Quality::High;
         // Swap direction at zero direct light, between moonset and sunrise.
         const float moonlight = 3.15f * (1.f-smooth(-.22f,-.02f,height));
-        const float daylightLux = lerp(53.f,160.f,smooth(.02f,.66f,height)) * direct;
+        const float daylightLux = lerp(53.f,166.f,smooth(.02f,.66f,height)) * direct;
         key->SetWorldRotation(sunlight ? (-sun).Rotation() : FRotator(-14, -156+rotation, 0));
         key->SetCastShadows(high || (sunlight && height > 0));
         key->SetIntensity((moonlight + 3.15f * bore * game.daylight()) * (1.f-.41f*storm)
-                          + daylightLux * (1.f-.94f*storm));
+                          + daylightLux * (1.f-.915f*storm));
         key->SetTemperature(sunlight ? lerp(5600.f,2800.f,warm*(1.f-storm)) : 9100.f);
         key->SetLightSourceAngle(sunlight ? 1.0f + 4.f*storm : 3.2f);
-        key->SetSpecularScale(sunlight ? .43f : .22f);
+        key->SetSpecularScale(sunlight ? lerp(.50f,.36f,storm) : .26f);
         fill->SetIntensity(lerp(1.35f,2.1f,day));
         fill->SetTemperature(lerp(3950.f,6900.f,day));
 
         const FLinearColor openSky(.62f,.80f,1.f), stormSky(.72f,.80f,.94f);
         const FLinearColor skyColor = lerp(openSky,stormSky,storm);
         ambient->SetLightColor(lerp(FLinearColor(.36f,.30f,1.f),skyColor,day));
-        ambient->SetIntensity(.4f + bright * (9.6f + 2.f*storm));
+        ambient->SetIntensity(.4f + bright * (8.6f + 2.8f*storm));
 
         const FLinearColor nightFog = high ? FLinearColor(.067f,.064f,.164f) : FLinearColor(.15f,.116f,.29f);
-        const FLinearColor noonFog(3.65f,5.6f,8.9f), lowFog(2.1f,.82f,.72f);
+        const FLinearColor noonFog(3.65f,5.45f,8.2f), lowFog(2.1f,.82f,.72f);
         const FLinearColor haze = lerp(noonFog,lowFog,warm*(1.f-storm));
-        fog->SetFogDensity(lerp(high ? .017f : .013f, .0115f,day) + .023f*rain);
+        // Harbor mist sits low in clear air, thickens at twilight and rises in rain.
+        const float twilight = 1.f - smooth(.02f,.22f,std::abs(height));
+        const float clearDensity = lerp(high ? .0145f : .0115f, .0088f,day);
+        fog->SetFogDensity(clearDensity + .0016f*twilight*(1.f-bore) + .024f*rain);
+        fog->SetFogHeightFalloff(lerp(.17f,.12f,rain));
         fog->SetFogInscatteringColor(lerp(nightFog, haze*(1.f-.58f*storm), day));
         fog->SetDirectionalInscatteringColor(lerp(FLinearColor(.042f,.051f,.09f),
             FLinearColor(1.65f,.88f,.47f),direct*(1.f-storm)));
@@ -448,7 +458,7 @@ class NightLighting final : public Lighting {
         p.WhiteTemp = lerp(4300.f,6500.f,day);
         p.AutoExposureMinBrightness = 1.7f + .97f*shift;
         p.AutoExposureMaxBrightness = 2.8f + shift;
-        p.BloomIntensity = lerp(.54f,.31f,day);
+        p.BloomIntensity = lerp(.49f,.29f,day);
         return day;
     }
 
@@ -538,7 +548,7 @@ public:
         if (game.quality != quality) preset(game.quality);
         // Ease in a short shutter above city speeds. UI and stills stay sharp.
         const float rush = smooth(14.f, 48.f, game.player.speed());
-        const float shutter = game.view == View::Cockpit ? .35f : .48f;
+        const float shutter = game.cockpitView() ? .35f : .48f;
         volume->Settings.MotionBlurAmount = game.paused() ? 0.f : rush * shutter;
         const Lens lens = game.camera();
         if (mirror) {
@@ -546,7 +556,7 @@ public:
             if (mirror->IsVisible() != visible) mirror->SetVisibility(visible);
         }
         const float day = daylight(game,lens.p);
-        beams(vehicles,lerp(1.f,.08f,day * (1.f - .65f * game.weather.rain)));
+        beams(vehicles,lerp(1.12f,.08f,day * (1.f - .65f * game.weather.rain)));
         const bool inspect = game.screen == Screen::Garage;
         for (int i = 0; i < 2; ++i) {
             if (inspect) {

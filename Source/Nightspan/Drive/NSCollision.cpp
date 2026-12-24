@@ -14,6 +14,7 @@ struct SweepBody {
     float spin = 0, correction = .10f;
     bool touched = false;
     float shift = 0;
+    TrafficCar* car = nullptr;
 
     V2 bias(V2 f) const { return f * shift + right(f) * lean; }
     V2 center() const { return start.xy() + bias(first); }
@@ -45,24 +46,14 @@ struct SweepBody {
 // Each shell is asymmetric about the axle midpoint. Calibrated on the clean
 // and fully folded meshes: nose/tail inset from half length, then the lateral
 // distances to the load-bearing shoulders of each bumper, all in meters.
-static void fitShell(SweepBody& body, const Vehicle& v, const Spec& s) {
+static void fitShell(SweepBody& body, const Damage& damage, const Spec& s) {
     if (s.bike) return;
-    static constexpr std::array<std::array<float,4>, ModelCount> bumpers{{
-        { .072f, -.095f, .55f, .83f}, // Kestrel
-        { .003f, -.039f, .66f, .84f}, // Alba
-        {-.087f,  .071f, .43f, .95f}, // Vesper
-        {-.031f,  .002f, .61f, .71f}, // Halcyon
-        {}, {},                       // Kite, Wraith
-        {-.042f,  .028f, .45f, .85f}, // P1
-        {-.057f,  .051f, .43f, .84f}, // Mission S
-        {-.083f,  .071f, .43f, .83f}  // SVJ
-    }};
-    const auto [frontInset, rearInset, frontShoulder, rearShoulder] = bumpers[int(s.model)];
+    const auto [frontInset,rearInset,frontShoulder,rearShoulder] = s.bumpers;
     // Both shoulders must yield before the entire bumper recedes. Sample the
     // dent field farther out on the flatter tail than on the rounded nose.
     auto reach = [&](float sign, float rest, float shoulder, float radius) {
         float left = 0, rightSide = 0;
-        for (const auto& d : v.damage.dents) {
+        for (const auto& d : damage.dents) {
             const float depth = -sign * d.inward.x * d.depth;
             if (depth <= 0 || d.radius <= 0) continue;
             auto crush = [&](float y) {
@@ -78,6 +69,18 @@ static void fitShell(SweepBody& body, const Vehicle& v, const Spec& s) {
     const float tail = reach(-1, .5f * s.length - rearInset, rearShoulder, s.rearRadius);
     body.half.x = .5f * (nose + tail);
     body.shift = .5f * (nose - tail);
+}
+
+static void fitTrafficShell(SweepBody& body, const TrafficCar& car) {
+    if (car.damage.revision) fitShell(body, car.damage, car.chassis());
+}
+
+// Keep the struck end on the plane as the shell folds. The new footprint
+// lies inside the original one, including on resweeps.
+static void foldShell(SweepBody& body, const Damage& damage, const Spec& s) {
+    const float shift = body.shift;
+    fitShell(body, damage, s);
+    body.start += V3{body.first * (shift - body.shift) * 2.f, 0};
 }
 
 // Normal points into the first body. Initial penetration takes priority over
@@ -260,9 +263,10 @@ static float inverseAt(const SweepBody& body, V2 arm, V2 axis) {
 // Solve one accumulated normal and friction impulse. Re-evaluate point speed
 // after each change, including the steering recovery limit on collision spin.
 // Otherwise a hard corner strike can leave the bumper driving through a post.
-static void resolveImpact(SweepBody& a, SweepBody& b, Contact hit, Vehicle* player, bool live, float dt) {
+static void resolveImpact(SweepBody& a, SweepBody& b, Contact hit, Vehicle& player, bool live, float dt) {
     const V2 n = hit.normal, t = right(n);
-    const V2 rb = b.invMass > 0 ? (a.start - b.start).xy() + hit.arm - b.first * b.offset : V2{};
+    const V2 armB = (a.start - b.start).xy() + hit.arm;
+    const V2 rb = b.invMass > 0 ? armB - b.first * b.offset : V2{};
     // Lean expands the rider's clearance, not the width of the chassis.
     // Map the contact back to the motorcycle before computing its torque.
     if (a.lean != 0) {
@@ -303,46 +307,56 @@ static void resolveImpact(SweepBody& a, SweepBody& b, Contact hit, Vehicle* play
         speed = relative();
         if (std::abs(jn - oldN) + std::abs(jt - oldT) < .01f) break;
     }
+    if (live && player.crashScale > 0) {
+        // Use each car's pose and incoming velocity at this contact, including
+        // any earlier impulse in the same step. Reversing both relative motion
+        // and the normal leaves the signed tangential speed unchanged.
+        auto strike = [&](SweepBody& body, V2 arm, V2 inward) {
+            TrafficCar& car = *body.car;
+            const Spec& chassis = car.chassis();
+            const Frame frame = pose(body.start, heading(body.first), car.pitch);
+            const auto revision = car.damage.revision;
+            car.damage.strike(chassis, frame, {body.velocity, car.velocity.z}, arm, inward,
+                              closing, jn * body.invMass, slide, hit.span, player.crashScale);
+            if (car.damage.revision != revision) foldShell(body, car.damage, chassis);
+        };
+        if (a.car) strike(a, hit.arm, n);
+        if (b.car) strike(b, armB, -n);
+    }
     a.velocity += impulse * a.invMass;
     b.velocity -= impulse * b.invMass;
     a.spin = spinA;
     b.spin = spinB;
-    if (!player) return;
+    if (a.car) return;
 
-    player->p = a.start;
-    player->yaw = heading(a.first);
+    player.p = a.start;
+    player.yaw = heading(a.first);
     if (live) {
         const float delta = jn * a.invMass;
-        player->crashDelta = std::max(player->crashDelta, delta);
+        player.crashDelta = std::max(player.crashDelta, delta);
         if (!hit.prop) {
             const float pressure = smooth(.05f, .65f, delta / (Gravity * dt));
-            player->scrapeSpeed = std::max(player->scrapeSpeed, std::min(42.f, std::abs(slide)) * pressure);
+            player.scrapeSpeed = std::max(player.scrapeSpeed, std::min(42.f, std::abs(slide)) * pressure);
         }
         // Keep the largest hit long enough to animate its debris. Sliding
         // refreshes the local contact without restarting the burst each tick.
-        const bool impact = delta > .45f && (player->crashAge > .60f || delta > player->crashSpeed);
+        const bool impact = delta > .45f && (player.crashAge > .60f || delta > player.crashSpeed);
         if (impact || (!hit.prop && std::abs(slide)>2.f && delta>.015f)) {
-            player->contactPoint = {dot(a.first,hit.arm),cross(a.first,hit.arm)};
-            player->contactNormal = {dot(a.first,n),cross(a.first,n)};
+            player.contactPoint = {dot(a.first,hit.arm),cross(a.first,hit.arm)};
+            player.contactNormal = {dot(a.first,n),cross(a.first,n)};
         }
         if (impact) {
-            player->crashAge = 0;
-            player->crashSpeed = delta;
-            player->crashSlide = slide;
+            player.crashAge = 0;
+            player.crashSpeed = delta;
+            player.crashSlide = slide;
         }
-        const auto revision = player->damage.revision;
-        player->strike(hit.arm, n, closing, delta, slide, hit.span);
-        if (player->damage.revision != revision) {
-            // Keep the struck end on the plane as the shell folds. The new
-            // footprint lies inside the original one, including on resweeps.
-            const float shift = a.shift;
-            fitShell(a, *player, spec(player->model));
-            a.start += V3{a.first * (shift - a.shift) * 2.f, 0};
-        }
+        const auto revision = player.damage.revision;
+        player.strike(hit.arm, n, closing, delta, slide, hit.span);
+        if (player.damage.revision != revision) foldShell(a, player.damage, spec(player.model));
     }
-    player->impact = std::max(player->impact, smooth(.5f, 6.f, closing));
-    if (closing > 1.f) player->parking = false;
-    loadSuspension(*player, spec(player->model), hit, impulse * a.invMass);
+    player.impact = std::max(player.impact, smooth(.5f, 6.f, closing));
+    if (closing > 1.f) player.parking = false;
+    loadSuspension(player, spec(player.model), hit, impulse * a.invMass);
 }
 
 static void followRoad(V3& position, int& road, const City& city) {
@@ -351,6 +365,81 @@ static void followRoad(V3& position, int& road, const City& city) {
     if (std::abs(support - position.z) > 1.f) return;
     if (h.valid() && std::abs(h.groundZ - position.z) < 1.f) road = h.road;
     position.z = support;
+}
+
+// Repair expands the shell only along the chassis. Keep the folded footprint
+// inside the restored one, so a repair cannot move sideways or cross a post.
+bool makeRepairRoom(Vehicle& v, const Vehicle& previous, const City& city, const Traffic& traffic, bool& syncPose) {
+    syncPose = false;
+    const Spec& s = spec(v.model);
+    if (s.bike) return true;
+    const V2 f = dir(v.yaw);
+    SweepBody folded{v.p, v.p, f, f, {0, .5f * s.width}, s.height};
+    SweepBody full = folded;
+    fitShell(folded, v.damage, s);
+    fitShell(full, Damage{}, s);
+    const float growth = full.half.x - folded.half.x;
+    if (growth <= 0) return true;
+
+    // Traffic stays exactly where it is. No impulses, broken props or lane
+    // releases are allowed while looking for room.
+    auto clearance = [&](const SweepBody& body) {
+        Contact hit;
+        sweepScenery(hit, city, body, &traffic.broken);
+        for (const auto& car : traffic.cars) {
+            const V2 axis = dir(car.yaw);
+            SweepBody other{car.p, car.p, axis, axis, {car.halfLength(), car.halfWidth()}, car.height()};
+            fitTrafficShell(other, car);
+            sweepSolid(hit, body, other);
+        }
+        return hit.time;
+    };
+    if (clearance(full) == 1) {
+        // On rebound the current bumper can be clear one tick before the
+        // interpolated one. Keep ordinary free-driving interpolation intact.
+        full.end = previous.p;
+        full.last = dir(previous.yaw);
+        syncPose = clearance(full) < 1;
+        return true;
+    }
+
+    // A sweep of the shorter shell measures how much of the missing length
+    // fits at each end. Use the closest allowed position to the original.
+    auto space = [&](float sign) {
+        const float distance = 2 * growth;
+        folded.end = v.p + V3{f * (sign * distance), 0};
+        const float t = clearance(folded);
+        return t == 1 ? distance : std::max(0.f, t * distance - .002f);
+    };
+    const float minFront = 2 * growth - space(-1);
+    const float maxFront = space(1);
+    if (minFront > maxFront) return false;
+    const float front = growth + (full.shift - folded.shift);
+    const float move = clamp(front, minFront, maxFront) - front;
+    V3 p = v.p + V3{f * move, 0};
+    const Hit road = city.sample(p, v.road);
+    p.z = city.driveHeight(p, road);
+    if (std::abs(p.z - v.p.z) > .2f) return false;
+
+    // Check each tire on the actual deck, including over water. A repair
+    // must not drop a wheel off the quay or drive it up a curb in one tick.
+    for (float x : {.5f * s.wheelbase, -.5f * s.wheelbase}) {
+        for (float y : {-.5f * s.track, .5f * s.track}) {
+            auto support = [&](V3 center) {
+                const V3 tire = center + V3{f * x + right(f) * y, 0};
+                return city.tireHeight(tire, city.sample(tire, v.road),
+                                       x > 0 ? s.frontRadius : s.rearRadius) - center.z;
+            };
+            const float height = support(p);
+            if (std::abs(height) >= 1.f || std::abs(height - support(v.p)) > .05f) return false;
+        }
+    }
+    full.start = full.end = p;
+    if (clearance(full) < 1) return false;
+    v.p = p;
+    if (road.valid() && std::abs(road.groundZ - p.z) < 1.f) v.road = road.road;
+    syncPose = true;
+    return true;
 }
 
 static void releaseLane(TrafficCar& car, const SweepBody& body, const City& city, float previousZ, float dt) {
@@ -387,14 +476,17 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
               {.5f * s.length, .5f * s.width + std::abs(lean)}, s.height, lean,
               (s.frontWeight - .5f) * s.wheelbase, 1 / s.mass, 1 / (s.mass * radius * radius),
               v.velocity.xy(), v.yawRate};
-    fitShell(player, v, s);
+    fitShell(player, v.damage, s);
+    if (v.overboard) player.correction=0;
     const int count = 1 + int(cars.size());
     for (int i = 1; i < count; ++i) {
-        const TrafficCar& c = cars[i - 1];
+        TrafficCar& c = cars[i - 1];
         const float r = .56f * c.halfLength();
         bodies[i] = {previousCars[i - 1], c.p, dir(c.yaw - c.yawRate * dt), dir(c.yaw),
                      {c.halfLength(), c.halfWidth()}, c.height(), 0, 0,
                      1 / c.mass(), 1 / (c.mass() * r * r), c.velocity.xy(), c.yawRate};
+        bodies[i].car = &c;
+        fitTrafficShell(bodies[i], c);
     }
 
     float remaining = dt;
@@ -445,13 +537,13 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
             if (closing >= (lamp ? 1.7f : 1.1f)) {
                 wall.start = wall.end = hit.prop->base;
                 wall.invMass = 1.f / (lamp ? 75.f : 46.f);
-                resolveImpact(a, wall, hit, first == 0 ? &v : nullptr, true, dt);
+                resolveImpact(a, wall, hit, v, true, dt);
                 broken->push_back({*hit.prop, unit(wall.velocity, -hit.normal), closing, 0});
                 a.redirect({}, remaining);
                 continue;
             }
         }
-        resolveImpact(a, b, hit, first == 0 ? &v : nullptr, broken != nullptr, dt);
+        resolveImpact(a, b, hit, v, broken != nullptr, dt);
         const float push = (hit.depth + .002f) / (a.invMass + b.invMass);
         a.redirect(hit.normal * std::min(a.correction, push * a.invMass), remaining);
         if (second >= 0)
@@ -461,6 +553,7 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
     for (int i = 1; i < count; ++i)
         if (bodies[i].touched) releaseLane(cars[i - 1], bodies[i], city, previousCars[i - 1].z, dt);
 
+    if (v.overboard) return;
     // Dynamics stores vertical motion as deck motion plus suspension travel.
     // Changing the ground reference after a slide must not launch the body.
     v.p = {player.end.xy(), previous.z};

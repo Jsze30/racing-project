@@ -97,7 +97,9 @@ bool blocked(const City& city, V3 p, float baseZ, bool chase, float* railGap) {
             // Keep the same clearance along the portal and maintenance walk.
             constexpr float guideEdge = .35f;
             if (chase && bridge && edge >= guideEdge - probeRadius) return true;
-            if (bore || road.deck == Deck::Cutting) {
+            // The cutting wall ends with the walk, before the junction.
+            // Extending it across the corner can block every garage angle.
+            if (bore || (road.deck == Deck::Cutting && road.maintenanceWalk(lerp(road.arc[i], road.arc[i + 1], t)))) {
                 if (bore && above >= 5.12f - probeRadius) return true;
                 const float wall = chase ? guideEdge : .72f;
                 if (edge >= wall - probeRadius && (bore || p.z <= 6.83f + probeRadius)) return true;
@@ -141,7 +143,7 @@ float clearLength(const City& city, V3 start, V3 ray, float distance, float base
         for (int id : cell.lots) {
             const Lot& lot = city.lots[id];
             // Landmark grounds are driveable. Their solid walls are indexed as fixtures.
-            if (chase && lot.landmark != Landmark::None) continue;
+            if (lot.landmark != Landmark::None) continue;
             sweep(lot, start, ray, end, false, chase ? shopDepth : 0.f);
         }
         for (const auto& f : cell.fixtures)
@@ -409,10 +411,15 @@ void chase(Rig& rig, const Vehicle& v, const City& city, float dt, bool rear) {
     const float pace = smooth(3.f, 67.f, len(v.velocity.xy()));
     if (rig.cut) rig.lag.y = pace;
     spring(rig.lag.y, rig.lagRate.y, pace, 12, dt);
-    const float distance = rear ? (s.bike ? 4.5f : 6.f) : (s.bike ? 4.f : 5.45f);
-    const float rise = rear ? 2.4f : (s.bike ? 2.20f : 2.05f);
-    const float pitch = rear ? -radians(s.bike ? 14.f : 11.f)
-                             : -radians(s.bike ? 13.f : 8.f) + rig.tilt;
+    // Outside the coupe and GT wheelbase range, keep the near axle at the
+    // same distance. Lift and widen the shot together above a GT roof so
+    // the road stays visible over a full-length cargo box in both directions.
+    const float axle = s.bike ? 0.f : .5f * (s.wheelbase - clamp(s.wheelbase, 2.60f, 3.02f));
+    const float roof = std::max(0.f, s.height - 1.36f);
+    const float distance = (rear ? (s.bike ? 4.5f : 6.f) : (s.bike ? 4.f : 5.45f)) + axle + 2.8f * roof;
+    const float rise = (rear ? 2.4f : (s.bike ? 2.20f : 2.05f)) + 1.9f * roof;
+    const float down = rear ? (s.bike ? 14.f : 11.f) : (s.bike ? 13.f : 8.f);
+    const float pitch = -radians(down + 4.f * roof) + (rear ? 0.f : rig.tilt);
     rig.lens = {{}, yaw, std::atan(rig.lag.z) + pitch, 0, rear ? 60.f : 55.f + rig.lag.y * 9.f};
     // Place the rear axle on the optical centerline through a turn. A
     // manual orbit or a rear view stays centered on the whole vehicle.
@@ -429,27 +436,24 @@ void cockpit(Rig& rig, const Vehicle& v, float dt) {
     // Leave room for the inside grip as the bike leans under the rider.
     const float setback = s.bike ? (s.electric ? .10f : .13f) : 0.f;
     const V3 eye = v.body().point(s.eye + V3{-setback, rig.lag.y, 0});
-    const float pitch = v.pitch - radians(s.bike ? 10.f : 5.f);
+    // Higher cabs still look at the road about thirteen metres ahead.
+    const float down = s.bike ? radians(10) : std::max(radians(5), std::atan2(s.eye.z, 13.25f));
+    const float pitch = v.pitch - down;
     const float roll = s.bike ? clamp(.35f * v.roll, -radians(15), radians(15)) : v.roll;
     rig.lens = {eye, v.yaw + rig.orbit, pitch + rig.tilt, roll, 62};
 }
 
 void bumper(Rig& rig, const Vehicle& v, const City& city) {
-    // Account for the offset of the axle midpoint and the Vesper's splitter.
-    constexpr float nose[]{2.16f, 2.34f, 2.38f, 2.40f, 1.01f, 1.125f, 2.36f, 2.41f, 2.62f};
-    static_assert(std::size(nose) == ModelCount);
     const Frame body = v.body();
     const V3 start = body.point({0, 0, .65f});
-    const float reach = nose[static_cast<int>(v.model)] + .1f;
+    const float reach = spec(v.model).nose + .1f;
     const float distance = clearLength(city, start, body.x, reach, v.p.z, false, nullptr, true);
     rig.lens = {start + body.x * distance, v.yaw + rig.orbit, v.pitch + rig.tilt, 0, 56, true};
 }
 
 constexpr float garageRate = radians(8);
 
-float garageDistance(const Spec& s) {
-    return s.bike ? 4.1f : s.length * 1.72f;
-}
+constexpr float garageReach = 8.502f; // West Quay's clear orbit inside the canopy posts.
 
 void frameGarage(Rig& rig, const Vehicle& v, const City& city) {
     // Plan once for the longest boom so swapping models keeps the same angle.
@@ -457,8 +461,6 @@ void frameGarage(Rig& rig, const Vehicle& v, const City& city) {
     constexpr int count = 36;
     constexpr float step = Tau / count;
     std::array<bool, count> obscured{};
-    float reach = 0;
-    for (int i = 0; i < ModelCount; ++i) reach = std::max(reach, garageDistance(spec(Model(i))));
     const float slope = std::tan(rig.tilt);
     nearbyCells(city, v.p, [&](const Cell& cell) {
         for (const auto& f : cell.fixtures) {
@@ -466,9 +468,9 @@ void frameGarage(Rig& rig, const Vehicle& v, const City& city) {
             const V3 d = f.base - v.p;
             const float radius = .5f * len(f.size) + probeRadius;
             const float range = len(d.xy());
-            if (range > reach + radius || d.z > 2 || d.z + f.height < .3f + slope * (range - radius)) continue;
+            if (range > garageReach + radius || d.z > 2 || d.z + f.height < .3f + slope * (range - radius)) continue;
             // The silhouette spans about 30% of boom length on each side at the pivot.
-            const float width = radius + .3f * std::max(0.f, reach - range);
+            const float width = radius + .3f * std::max(0.f, garageReach - range);
             const float half = std::asin(sat(width / std::max(.01f, range)));
             const float angle = heading(-d.xy()) - v.yaw;
             for (int i = 0; i < count; ++i)
@@ -476,11 +478,12 @@ void frameGarage(Rig& rig, const Vehicle& v, const City& city) {
         }
     });
     // Reject angles where a wall or road would retract the boom.
-    const V3 pivot = v.p + Up * .55f;
+    // Include the low coupes when checking rail clearance on a bank.
+    const V3 pivot = v.p + Up * .45f;
     for (int i = 0; i < count; ++i) {
         if (obscured[i]) continue;
         const V3 ray = -pose({}, v.yaw + i * step, -rig.tilt).x;
-        obscured[i] = clearLength(city, pivot, ray, reach, v.p.z, false) < reach;
+        obscured[i] = clearLength(city, pivot, ray, garageReach, v.p.z, false) < garageReach;
     }
     if (std::find(obscured.begin(), obscured.end(), true) == obscured.end()) return;
 
@@ -493,9 +496,36 @@ void frameGarage(Rig& rig, const Vehicle& v, const City& city) {
             end = i;
         }
     }
-    // Require at least 90 degrees between reversals.
-    if (longest <= count / 4) return;
+    if (!longest) {
+        // The silhouette margins can overlap in a tight street. Hold the
+        // longest sightline through the actual gaps, favoring the entry angle.
+        float best = -1, turn = Tau, angle = rig.orbit;
+        for (int i = 0; i < count; ++i) {
+            const float yaw = i * step;
+            const V3 ray = -pose({}, v.yaw + yaw, -rig.tilt).x;
+            float reach = clearLength(city, pivot, ray, garageReach, v.p.z, false);
+            nearbyCells(city, v.p, [&](const Cell& cell) {
+                for (const auto& f : cell.fixtures)
+                    if (!wall(f)) sweep(f, pivot, ray, reach, false);
+            });
+            const float delta = std::abs(wrapAngle(yaw - rig.orbit));
+            if (reach > best || (reach == best && delta < turn)) {
+                best = reach;
+                turn = delta;
+                angle = yaw;
+            }
+        }
+        rig.orbit = wrapAngle(angle);
+        rig.lookTimer = -1;
+        return;
+    }
     rig.followYaw = wrapAngle((end - .5f * (longest - 1)) * step);
+    // Hold a short arc at its center until the driver takes over.
+    if (longest <= count / 4) {
+        rig.orbit = rig.followYaw;
+        rig.lookTimer = -1;
+        return;
+    }
     const float extent = .5f * (longest - 1) * step;
     const float start = extent - radians(15);
     rig.orbit = rig.followYaw + clamp(wrapAngle(rig.orbit - rig.followYaw), -start, start);
@@ -534,7 +564,7 @@ void showcase(Rig& rig, const Vehicle& v, const City& city, const Controls& inpu
     const float height = s.bike ? s.eye.z + .16f : s.height;
     const Frame body = v.body();
     const V3 pivot = body.point({0, 0, height * .5f});
-    float distance = garageDistance(s);
+    float distance;
     if (photo) {
         // Intersect the orbit ray with the oriented body envelope before dollying.
         const float surface = .5f / std::max({std::abs(dot(axis, body.x)) / s.length,
@@ -547,7 +577,19 @@ void showcase(Rig& rig, const Vehicle& v, const City& city, const Controls& inpu
     } else {
         // Optical zoom leaves the orbit inside its checked clearance.
         rig.zoom = clamp(rig.zoom + (input.throttle - input.brake) * dt, .72f, 1.60f);
-        rig.lens.fov = degrees(2.f * std::atan(std::tan(radians(19.5f)) / rig.zoom));
+        const float framing = s.bike ? 4.1f : s.length * 1.72f;
+        distance = std::min(framing, garageReach);
+        // The inspection bay lights hang 6 m above the apron. Only the
+        // columns are indexed as fixtures, so allow for the ceiling here.
+        if (city.garage.road >= 0 && v.road == city.garage.road && len2((v.p - city.garage.p).xy()) < 7.f * 7.f) {
+            const float headroom = city.garage.p.z + 6.f - probeRadius - contactGap - pivot.z;
+            if (headroom > .5f * s.length) distance = std::min(distance, headroom / axis.z);
+        }
+        // Match the near axle's apparent size without carrying a correction
+        // into the next selection when switching between long and short cars.
+        const float axle = .5f * s.wheelbase;
+        const float zoom = rig.zoom * ((distance - axle) / (framing - axle));
+        rig.lens.fov = degrees(2.f * std::atan(std::tan(radians(19.5f)) / zoom));
     }
     V3 desired = pivot + axis * distance;
     if (photo && desired.z < v.p.z + 2.f) {
@@ -560,14 +602,47 @@ void showcase(Rig& rig, const Vehicle& v, const City& city, const Controls& inpu
         const float floor = sameDeck ? h.groundZ : v.p.z;
         desired.z = std::max(desired.z, floor + probeRadius + contactGap);
     }
-    // Keep the car to the right of the garage list at every magnification.
-    rig.lens.yaw = yaw - (photo ? 0.f : std::atan(std::tan(radians(10)) / rig.zoom));
+    // The host frames the pivot in the viewport beside the garage menu.
+    rig.lens.yaw = yaw;
     rig.lens.pitch = std::atan2(pivot.z - desired.z, len((desired - pivot).xy()));
     rig.lens.roll = 0;
     placeBoom(rig, v, city, pivot, desired, dt);
 }
 
 } // namespace
+
+void Rig::followFall(const Vehicle& v,bool begin,bool switchView,float dt) {
+    // Keep the last horizontal bearing. A normal chase boom retracts as it
+    // crosses the quay, so stay high until there is open water beneath it.
+    if (begin) {
+        if (switchView || lens.hideCar) {
+            const V2 travel=unit(v.velocity.xy(),dir(v.yaw));
+            lens={v.p+V3{-travel*5.4f,2.65f},heading(travel),-radians(17.f),0,60};
+        }
+        lookTimer=0;
+        lag={lens.p.xy()-v.p.xy(),lens.p.z};
+        height=lens.p.z;
+        followYaw=lens.yaw;
+        tilt=lens.pitch;
+        cut=false;
+    }
+    lookTimer+=dt;
+    const float progress=smooth(0,.74f,lookTimer);
+    const float speed=len((v.waterTime>=0 ? v.entryVelocity : v.velocity).xy());
+    const float crawl=1.f-smooth(1.5f,12.f,speed);
+    const V2 arm=lag.xy()*lerp(1.f,lerp(1.18f,.38f,crawl),progress);
+    const V2 at=v.p.xy()+arm;
+    // Maintain a line of sight over the lip at low speed. Damp the descent
+    // from the height of the road, with a fixed waterline floor.
+    const float goal=waterAt(at) ? std::max(3.35f,v.p.z+2.5f) : lag.z;
+    height=damp(height,goal,6.f,dt);
+    const float lookHeight=std::max(.14f,v.p.z+spec(v.model).height*.45f);
+    const float pitch=std::atan2(lookHeight-height,std::max(1.f,len(arm)));
+    lens.p={at,height};
+    lens.pitch=lerp(tilt,pitch,progress);
+    lens.yaw=followYaw;
+    lens.fov=damp(lens.fov,59.f,3.f,dt);
+}
 
 void Rig::update(const Vehicle& v, const City& city, const Controls& controls, Screen screen, View view, float dt) {
     dt = clamp(dt, 0.f, .05f);

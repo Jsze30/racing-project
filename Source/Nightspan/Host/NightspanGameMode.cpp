@@ -1,5 +1,6 @@
 #include "Host/NightspanGameMode.h"
 #include "Host/NSPlayback.h"
+#include "Host/NSPhone.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/SceneComponent.h"
@@ -41,13 +42,26 @@ FString paintKey(int index) {
     return FString::Printf(TEXT("Finish%d"), index + 1);
 }
 
-void loadSensitivity(const TCHAR* key, int& setting, int row=0) {
-    FString raw;
-    if (!GConfig->GetString(TEXT("Nightspan"),key,raw,GGameUserSettingsIni) || raw.Len()>3) return;
-    const int value = FCString::Atoi(*raw);
-    if (value >= Handling::minimum(row) && value <= Handling::maximum(row) &&
-        (value-Handling::minimum(row))%Handling::step(row) == 0 &&
-        raw == FString::FromInt(value)) setting = value;
+constexpr int32 HandlingScale = 2;
+
+void loadPreferences(Game& game) {
+    int32 version=0;
+    GConfig->GetInt(TEXT("Nightspan"), TEXT("HandlingScale"), version, GGameUserSettingsIni);
+    for (int i=0; i<Handling::Count; ++i) {
+        FString raw;
+        if (!GConfig->GetString(TEXT("Nightspan"), UTF8_TO_TCHAR(Handling::ranges[i].key.data()),
+                                raw, GGameUserSettingsIni) || raw.Len()>3) continue;
+        const int value = FCString::Atoi(*raw);
+        if (value<0 || raw!=FString::FromInt(value)) continue;
+        if (version<HandlingScale && i<=Handling::CrashRow && value<=400)
+            game.handling.at(i)=Handling::fromOldScale(i,value);
+        else if (version==HandlingScale && value<=Handling::Max && value%Handling::Step==0)
+            game.handling.at(i)=value;
+    }
+    int32 traffic=0;
+    if (GConfig->GetInt(TEXT("Nightspan"), TEXT("Traffic"), traffic, GGameUserSettingsIni) &&
+        traffic>=0 && traffic<int(Game::densities.size()))
+        game.setTraffic(Game::Density(traffic));
 }
 
 float stick(float amount, float dead) {
@@ -143,8 +157,8 @@ void buttons(APlayerController& pc, Game& game) {
     if (pressed(EKeys::F6)) game.action(Action::QualitySwitch);
     const FKey numbers[] = {EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,
                             EKeys::Six,EKeys::Seven,EKeys::Eight,EKeys::Nine};
-    static_assert(UE_ARRAY_COUNT(numbers)==ModelCount);
-    for (int i = 0; i < ModelCount; ++i) {
+    static_assert(UE_ARRAY_COUNT(numbers)==GarageShortcuts);
+    for (int i = 0; i < GarageShortcuts; ++i) {
         if (!pressed(numbers[i])) continue;
         if (game.inMap() && i<int(destinations().size())) game.select(i);
         else game.action(Action(int(Action::Pick1) + i));
@@ -178,6 +192,7 @@ struct FNightspanRuntime {
     TUniquePtr<night::host::Scene> scene;
     TUniquePtr<night::host::Lighting> lighting;
     TUniquePtr<night::host::Audio> audio;
+    night::host::PhoneController phone;
 #if !UE_BUILD_SHIPPING
     TUniquePtr<night::host::Playback> playback = night::host::createPlayback(game);
 #endif
@@ -187,6 +202,7 @@ struct FNightspanRuntime {
     night::V2 pendingMouse{}, pressedAt{}, lastPointer{};
     TOptional<night::V2> pointerStart, pointerEnd;
     bool pointerDown = false, dragging = false, rightDrag = false;
+    bool tuningChanged = false;
     bool enteringMap = false;
     uint64 inputStart = 0;
     TArray<FInputKeyEventArgs, TInlineAllocator<12>> transitions;
@@ -206,6 +222,7 @@ struct FNightspanRuntime {
         if (size != viewport || game.quality != appliedQuality) {
             night::host::applyQuality(game.quality, size);
             viewport = size;
+            game.aspect = std::max(1.25f,float(size.X)/size.Y);
             appliedQuality = game.quality;
         }
         // Lay out the panels once so the postprocess mask and the HUD share exact pixel bounds.
@@ -235,6 +252,15 @@ struct FNightspanRuntime {
         const float wheel = scroll != 0 ? clamp(scroll,-2.f,2.f) :
             float(pressed(EKeys::MouseScrollUp))-float(pressed(EKeys::MouseScrollDown));
         if (garage && wheel != 0) {
+            // A wheel over the list browses models. Everywhere else it frames the car.
+            for (const auto& row : overlay.buttons) {
+                if (row.action != Action::Select) continue;
+                const auto d = pixel-row.p;
+                if (d.x>=0 && d.x<row.size.x && d.y>=0 && d.y<row.size.y*1.14f) {
+                    game.action(wheel>0 ? Action::Prev : Action::Next);
+                    return true;
+                }
+            }
             auto& rig = game.previewRig;
             rig.zoom = clamp(rig.zoom*std::exp2(.15f*wheel),.72f,1.60f);
             rig.lookTimer = -1;
@@ -244,8 +270,20 @@ struct FNightspanRuntime {
             // fitted route view, before taking over with a manual gesture.
             game.mapCenter = overlay.mapCenter;
             game.mapZoom = overlay.mapZoom;
-            if (pressed(EKeys::F) || pressed(EKeys::Gamepad_FaceButton_Left)) {
-                game.action(Action::Teleport);
+            if (pressed(EKeys::X) || pressed(EKeys::Gamepad_LeftShoulder)) {
+                game.action(Action::ClearRoute);
+                return true;
+            }
+            if (game.movingPin() && (pressed(EKeys::Tab) || pressed(EKeys::Gamepad_LeftThumbstick))) {
+                game.action(Action::Areas);
+                return true;
+            }
+            if (pressed(EKeys::F) || pressed(EKeys::Gamepad_FaceButton_Bottom)) {
+                game.action(Action::SetRoute);
+                return true;
+            }
+            if (pressed(EKeys::SpaceBar) || pressed(EKeys::Gamepad_FaceButton_Left)) {
+                game.action(game.mapGoal() ? Action::Teleport : Action::ClearRoute);
                 return true;
             }
             if (game.movingPin() && (pressed(EKeys::L) || pressed(EKeys::Gamepad_RightShoulder))) {
@@ -313,6 +351,20 @@ struct FNightspanRuntime {
         }
         if (!pointerDown) return false;
         const FKey& dragButton = rightDrag ? EKeys::RightMouseButton : EKeys::LeftMouseButton;
+        if (game.screen==Screen::Handling) {
+            const auto* track=overlay.buttonAt(pressedAt);
+            if (track && track->action==Action::Adjust) {
+                if (pixel.x>=0) {
+                    const float inset=track->size.y*(6.f/28.f);
+                    const float t=sat((pixel.x-track->p.x-inset)/(track->size.x-2*inset));
+                    game.select(track->index);
+                    game.handling.at(track->index)=int(std::round(t*(Handling::Max/Handling::Step)))*Handling::Step;
+                }
+                if (!pc.IsInputKeyDown(dragButton) || pc.WasInputKeyJustReleased(dragButton))
+                    pointerDown = dragging = false;
+                return true;
+            }
+        }
         const float tolerance = garage ? 3.f : std::max(3.f,overlay.height*.005f);
         if (len2(pixel-pressedAt)>tolerance*tolerance) dragging = true;
         if (dragging && garage && !overlay.buttonAt(pressedAt)) {
@@ -589,11 +641,7 @@ void ANightspanPawn::BeginPlay() {
     Runtime = MakeShared<FNightspanRuntime>();
     if (GConfig && !Runtime->isDrivingReplay()) {
         if (!Runtime->isAutomated()) {
-            auto& handling = Runtime->game.handling;
-            loadSensitivity(TEXT("Acceleration"),handling.acceleration);
-            loadSensitivity(TEXT("Braking"),handling.braking);
-            loadSensitivity(TEXT("Steering"),handling.steering,Handling::SteeringRow);
-            loadSensitivity(TEXT("CrashDamage"),handling.crash,Handling::CrashRow);
+            loadPreferences(Runtime->game);
         }
         int32 fixed = -1;
         if (GConfig->GetInt(TEXT("Nightspan"), TEXT("FixedMinute"), fixed, GGameUserSettingsIni) &&
@@ -695,10 +743,23 @@ void ANightspanPawn::UpdateLens(APlayerController* Driver, bool Cut) {
     int32 Width = 0, Height = 0;
     if (Driver) Driver->GetViewportSize(Width, Height);
     const float Aspect = Width && Height ? float(Width)/Height : 16.f/9.f;
-    const float Ratio = std::max(1.25f, Aspect);
+    float Ratio = std::max(1.25f, Aspect);
+    GarageOffsetX = 0;
+    if (Game.screen == night::Screen::Garage) {
+        const float Units = 720.f * std::max(1.f,Aspect);
+        const float RightEdge = night::garageInset(Units) + night::GarageWidth;
+        GarageOffsetX = -RightEdge / Units;
+        // Allow the widest neutral orbit plus twelve units on either side.
+        Ratio = std::max(Ratio,.95f*Units/(Units-RightEdge-24.f));
+    }
     Camera->SetAspectRatio(Aspect);
     Camera->SetFieldOfView(night::degrees(2.f * std::atan(std::tan(night::radians(Lens.fov * .5f)) * Ratio)));
     if (Cut && Driver && Driver->PlayerCameraManager) Driver->PlayerCameraManager->SetGameCameraCutThisFrame();
+}
+
+void ANightspanPawn::CalcCamera(float DeltaTime,FMinimalViewInfo& OutResult) {
+    Super::CalcCamera(DeltaTime,OutResult);
+    OutResult.OffCenterProjectionOffset.X=GarageOffsetX;
 }
 
 void ANightspanPawn::Tick(float DeltaSeconds) {
@@ -710,6 +771,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     const auto OldCamera = Game.camera();
     const auto OldQuality = Game.quality;
     const auto OldHandling = Game.handling;
+    const auto OldTraffic = Game.traffic.density;
     const auto OldScreen = Game.screen;
     const auto OldTime = Game.localSeconds;
     const auto OldWeather = Game.weather.phase;
@@ -757,16 +819,16 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
                 State.pad = Connected && (State.pad || Game.gamepad || rawAxis(*Driver,EKeys::Gamepad_RightTriggerAxis)>.02f ||
                                             rawAxis(*Driver,EKeys::Gamepad_LeftTriggerAxis)>.02f);
             }
-            if (State.neutral && !Game.paused()) {
+            if (State.neutral) {
                 const auto Physical = readControls(*Driver,{},Game,{});
                 State.neutral = Physical.throttle>0 || Physical.brake>0 || Physical.steer!=0 ||
                                 Input.handbrake || Physical.reset || Physical.lookBack;
                 // A return from another app or a disconnected controller must
                 // never advance the car while its steering and brakes are masked.
-                if (State.neutral) {
+                if (State.neutral && !Game.paused()) {
                     Game.action(night::Action::Pause);
                     Game.notify("Release driving controls, then resume");
-                } else if (OldScreen == night::Screen::Pause) {
+                } else if (!State.neutral && OldScreen == night::Screen::Pause) {
                     Game.noticeTime = 0;
                 }
                 Input = {};
@@ -776,6 +838,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
                     Game.action(night::Action::Reverse, &Input);
             }
         }
+        State.phone.update(Game, Input, PlayerInput && AcceptInput && !State.neutral);
         Game.frame(Step, Input);
         if (!State.started) {
             UE_LOG(LogTemp, Display, TEXT("Nightspan ready to drive"));
@@ -800,15 +863,20 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
         State.syncPointer(Driver, GetWorld()->GetGameViewport());
     }
     const bool clockSet = OldScreen == night::Screen::Time && Game.screen != OldScreen;
-    const bool handlingChanged = OldHandling != Game.handling && !State.isAutomated();
-    if ((OldQuality != Game.quality || OldFinishes != Game.finishes || clockSet || handlingChanged) &&
+    if (OldHandling!=Game.handling && !State.isAutomated()) State.tuningChanged=true;
+    const bool saveTuning=State.tuningChanged && (!State.pointerDown || OldScreen!=Game.screen);
+    const bool volumeChanged=OldTraffic!=Game.traffic.density && !State.isAutomated();
+    if ((OldQuality != Game.quality || OldFinishes != Game.finishes || clockSet || saveTuning || volumeChanged) &&
         GConfig && !State.isDrivingReplay()) {
-        if (handlingChanged) {
-            GConfig->SetInt(TEXT("Nightspan"), TEXT("Acceleration"), Game.handling.acceleration, GGameUserSettingsIni);
-            GConfig->SetInt(TEXT("Nightspan"), TEXT("Braking"), Game.handling.braking, GGameUserSettingsIni);
-            GConfig->SetInt(TEXT("Nightspan"), TEXT("Steering"), Game.handling.steering, GGameUserSettingsIni);
-            GConfig->SetInt(TEXT("Nightspan"), TEXT("CrashDamage"), Game.handling.crash, GGameUserSettingsIni);
+        if (saveTuning) {
+            GConfig->SetInt(TEXT("Nightspan"),TEXT("HandlingScale"),HandlingScale,GGameUserSettingsIni);
+            for (int i=0; i<night::Handling::Count; ++i)
+                GConfig->SetInt(TEXT("Nightspan"),UTF8_TO_TCHAR(night::Handling::ranges[i].key.data()),
+                                Game.handling.at(i),GGameUserSettingsIni);
+            State.tuningChanged=false;
         }
+        if (volumeChanged)
+            GConfig->SetInt(TEXT("Nightspan"),TEXT("Traffic"),int(Game.traffic.density),GGameUserSettingsIni);
         if (clockSet) {
             GConfig->SetInt(TEXT("Nightspan"), TEXT("FixedMinute"),
                             Game.timeFixed ? Game.minuteOfDay() : -1, GGameUserSettingsIni);

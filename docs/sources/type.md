@@ -9,6 +9,15 @@ The navigation arrows adapt the bold Arrow Up, Arrow Up Right, Arrow Bend Up Rig
 The game draws their centerlines with the HUD canvas and mirrors the turn and fork for left turns.
 The [MIT license](../../Content/SourceArt/Type/Phosphor-LICENSE.txt) accompanies the packaged game.
 
+## Interface type
+
+The instrument numerals and display face use [Space Grotesk](https://github.com/google/fonts/tree/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/spacegrotesk).
+Labels and emphasized controls use [Manrope](https://github.com/google/fonts/tree/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/manrope).
+Their [Space Grotesk license](../../Content/SourceArt/Type/SpaceGrotesk-OFL.txt) and [Manrope license](../../Content/SourceArt/Type/Manrope-OFL.txt) accompany the game and site.
+
+Run `uv run Tools/Build/prepare_type.py` to check the pinned variable fonts and rebuild the static game faces, text advances and WOFF2 subsets.
+The [type generator](../../Tools/Build/prepare_type.py) checks each input digest before creating any derived files.
+
 ## Rebuild
 
 Run `uv run Tools/Build/letter_atlas.py` at the repository root.

@@ -11,12 +11,19 @@
 #include "Misc/Parse.h"
 #include "ProceduralMeshComponent.h"
 #include <optional>
+#include <tuple>
 
 namespace night::host {
 namespace {
 
 constexpr std::size_t MiB = 1024 * 1024;
 constexpr int Distant = 2;
+
+// Collisions copy the exact footprint from the immutable city. Motion, age
+// and time out of view do not affect the static tile.
+auto fixtureKey(const Footprint& f) {
+    return std::tuple{f.fixture,f.base.x,f.base.y,f.base.z};
+}
 
 float distanceToCell(V2 offset) {
     return len(V2{std::max(0.f, std::abs(offset.x) - CellSize * .5f),
@@ -54,16 +61,18 @@ struct SceneCell {
     std::size_t shownBytes = 0;
     UProceduralMeshComponent* component = nullptr;
     std::vector<Lamp> lights{};
-    std::vector<Breakage> broken{};
-    std::size_t publishedHits = 0;
+    std::vector<Breakage> broken{}, pending{};
+    // Detail zero tracks every change. Detail one only advances for lamps.
+    std::array<std::uint64_t,Distant> revision{};
+    std::uint64_t publishedRevision = 0;
 
-    bool needsRefresh() const { return publishedHits != broken.size(); }
+    bool needsRefresh() const { return shown != Distant && publishedRevision < revision[shown]; }
 };
 
 struct TileJob {
     SceneCell* target;
     int detail;
-    std::size_t hits;
+    std::uint64_t revision;
     TFuture<Tile> result;
 };
 
@@ -230,7 +239,8 @@ class StreamedScene final : public Scene {
     std::vector<SceneCell*> retiring;
     std::vector<UProceduralMeshComponent*> idle;
     std::vector<TileJob> jobs;
-    std::size_t processedHits = 0;
+    std::vector<std::pair<const Footprint*,SceneCell*>> fixtureOwners;
+    std::vector<Breakage> lastHits;
     std::size_t resident = 0;
     Quality quality;
     int current = -1;
@@ -259,6 +269,9 @@ class StreamedScene final : public Scene {
         RGB color = 0;
         bool braking = false;
         float signal = 0;
+        uint32 revision = 0;
+        std::array<bool,4> flat{};
+        UProceduralMeshComponent* lid = nullptr;
         UProceduralMeshComponent* shell = nullptr;
         std::array<UProceduralMeshComponent*,4> tires{};
     };
@@ -295,29 +308,46 @@ class StreamedScene final : public Scene {
     }
 
     std::size_t recordHits(std::span<const Breakage> hits) {
+        const auto same = [](const Breakage& a, const Breakage& b) {
+            return fixtureKey(a.source) == fixtureKey(b.source);
+        };
+        if (std::equal(hits.begin(),hits.end(),lastHits.begin(),lastHits.end(),same)) return 0;
+        lastHits.assign(hits.begin(),hits.end());
+        for (const Breakage& hit : hits) {
+            const auto key = fixtureKey(hit.source);
+            const auto owner = std::lower_bound(fixtureOwners.begin(),fixtureOwners.end(),key,
+                [](const auto& item, const auto& id) { return fixtureKey(*item.first) < id; });
+            if (owner != fixtureOwners.end() && fixtureKey(*owner->first) == key)
+                owner->second->pending.push_back(hit);
+        }
+
         std::size_t uploads = 0;
-        // Spans own their fixtures even when the verge crosses a cell boundary.
-        // Only new impacts need a lookup. Age changes affect the moving scene alone.
-        while (processedHits < hits.size()) {
-            const Breakage& hit = hits[processedHits++];
-            const int x = cellCoord(hit.source.base.x), y = cellCoord(hit.source.base.y);
-            for (SceneCell& entry : cells) {
-                const Cell& cell = *entry.source;
-                if (std::abs(cell.x - x) > 1 || std::abs(cell.y - y) > 1) continue;
-                if (std::none_of(cell.fixtures.begin(),cell.fixtures.end(),[&](const Footprint& f) {
-                    return f.fixture == hit.source.fixture && hit.matches(f.base);
-                })) continue;
-                entry.broken.push_back(hit);
-                // Only streetlamps have a distant silhouette. Invalidate its
-                // cache now, but leave a covered block alone until retirement.
-                if (hit.source.fixture == Fixture::Streetlamp) {
-                    discardSilhouette(entry);
-                    if (entry.shown == Distant && !entry.backdrop->dirty) {
-                        entry.backdrop->dirty = true;
-                        uploads += entry.backdrop->sourceBytes;
-                    }
-                }
-                break;
+        for (SceneCell& entry : cells) {
+            auto& next = entry.pending;
+            if (next.empty() && entry.broken.empty()) continue;
+            // Canonical order makes a swap-erase elsewhere a no-op here.
+            std::sort(next.begin(),next.end(),[](const Breakage& a, const Breakage& b) {
+                return fixtureKey(a.source) < fixtureKey(b.source);
+            });
+            const auto [oldHit,newHit] = std::mismatch(entry.broken.begin(),entry.broken.end(),
+                                                       next.begin(),next.end(),same);
+            const bool changed = oldHit != entry.broken.end() || newHit != next.end();
+            // Lamps sort before hydrants. Only lamps exist beyond detail zero.
+            const bool lampsChanged =
+                (oldHit != entry.broken.end() && oldHit->source.fixture == Fixture::Streetlamp) ||
+                (newHit != next.end() && newHit->source.fixture == Fixture::Streetlamp);
+            if (changed) {
+                ++entry.revision[0];
+                entry.broken.swap(next);
+            }
+            next.clear();
+            if (!lampsChanged) continue;
+            entry.revision[1] = entry.revision[0];
+            discardSilhouette(entry);
+            if (entry.shown == Distant && !entry.backdrop->dirty) {
+                entry.backdrop->dirty = true;
+                uploads += entry.backdrop->sourceBytes;
+                rear.invalidate();
             }
         }
         return uploads;
@@ -503,10 +533,10 @@ class StreamedScene final : public Scene {
         }
         entry.lights = tile.lights;
         if (entry.shown == Distant) entry.backdrop->dirty = true;
-        if (entry.needsRefresh()) {
+        if (entry.publishedRevision != entry.revision[0]) {
             rear.invalidate();
             reflection.invalidate();
-            entry.publishedHits = entry.broken.size();
+            entry.publishedRevision = entry.revision[0];
         }
         resident -= entry.shownBytes;
         entry.shown = entry.wanted;
@@ -539,7 +569,7 @@ class StreamedScene final : public Scene {
                 continue;
             }
             SceneCell& entry = *it->target;
-            if (it->hits != entry.broken.size()) {
+            if (it->revision != entry.revision[it->detail]) {
                 it = jobs.erase(it);
                 continue;
             }
@@ -581,6 +611,10 @@ class StreamedScene final : public Scene {
                 entry.component = nullptr;
             }
             entry.lights.clear();
+            if (entry.needsRefresh()) {
+                rear.invalidate();
+                reflection.invalidate();
+            }
             resident -= entry.shownBytes;
             entry.shownBytes = 0;
             entry.shown = Distant;
@@ -589,7 +623,7 @@ class StreamedScene final : public Scene {
         rebuildSkyline();
         if (!warmed) {
             warmed = std::all_of(visible.begin(), visible.end(), [](const SceneCell* entry) {
-                return !entry->warm || entry->shown <= entry->wanted;
+                return !entry->warm || (entry->shown <= entry->wanted && !entry->needsRefresh());
             });
         }
 
@@ -598,9 +632,8 @@ class StreamedScene final : public Scene {
         const std::size_t scratchLimit = (high ? 192 : 64) * MiB;
         std::size_t reserved = 0;
         for (const TileJob& job : jobs) reserved += job.target->bytes[job.detail] / 2;
-        // Give impacts first use of worker slots and the next upload budget.
+        // Repairs also need priority when the last impact disappears.
         for (bool refresh : {true,false}) {
-            if (refresh && !processedHits) continue;
             for (SceneCell* entry : visible) {
                 if (jobs.size() >= maxJobs) break;
                 if (entry->needsRefresh() != refresh || !needed(*entry) || !fits(*entry)) continue;
@@ -612,8 +645,8 @@ class StreamedScene final : public Scene {
                 const int detail = entry->wanted;
                 reserved += scratch;
                 // Workers can outlive the scene. Keep the map alive and snapshot
-                // only this cell's exclusions before another impact can append.
-                TileJob job{entry, detail, entry->broken.size(), Async(EAsyncExecution::ThreadPool,
+                // only this cell's exclusions before another impact or repair.
+                TileJob job{entry, detail, entry->revision[detail], Async(EAsyncExecution::ThreadPool,
                     [map = city, source = entry->source, detail, broken = entry->broken] {
                         return buildTile(*map,*source,detail,broken);
                     })};
@@ -628,6 +661,7 @@ class StreamedScene final : public Scene {
                 return item.first->id == slot.id;
             })) continue;
             slot.shell->SetVisibility(false);
+            if (slot.lid) slot.lid->SetVisibility(false);
             for (auto* tire : slot.tires) tire->SetVisibility(false);
             slot.id = 0;
         }
@@ -646,19 +680,35 @@ class StreamedScene final : public Scene {
                 }
             }
             const bool restyled = it->style != car->style;
-            if (restyled)
-                for (auto* tire : it->tires) upload->set(tire,trafficWheel(car->style));
+            const bool struck = it->revision != car->damage.revision;
+            if (restyled || struck || fresh) {
+                for (int i=0; i<4; ++i) {
+                    const bool flat=car->flatAtMount(i);
+                    if (restyled || it->flat[i]!=flat) upload->set(it->tires[i],trafficWheel(car->style,flat));
+                    it->flat[i]=flat;
+                }
+            }
             const float signal = trafficSignal(*car,time);
-            if (fresh || restyled || it->color != car->color || it->braking != car->braking || it->signal != signal) {
+            if (fresh || restyled || struck || it->color != car->color || it->braking != car->braking || it->signal != signal) {
                 parts.vertices.clear();
                 parts.indices.clear();
-                trafficShell({parts},car->style,car->color,0);
-                trafficOptics({parts},*car,time);
+                Mesh lid;
+                trafficBody(parts,lid,*car,time,0);
+                if (!lid.empty() && (fresh || !it->lid || !it->lid->IsVisible())) {
+                    if (!it->lid) it->lid=upload->create(false);
+                    upload->set(it->lid,lid);
+                }
+                it->revision=car->damage.revision;
                 upload->set(it->shell,parts);
                 it->style = car->style;
                 it->color = car->color;
                 it->braking = car->braking;
                 it->signal = signal;
+            }
+            if (it->lid) {
+                const bool showLid=car->damage.detached() && car->damage.hoodAge<Damage::panelLife;
+                it->lid->SetVisibility(showLid);
+                if (showLid) upload->place(it->lid,car->damage.hood(car->chassis()));
             }
             upload->place(it->shell,frame);
             const auto axles = trafficWheelFrames(*car,frame);
@@ -671,8 +721,7 @@ class StreamedScene final : public Scene {
     }
 
     void updateVehicle(const Game& game, const Vehicle& car, const Lens& lens, bool qualityChanged, float horizontalFov) {
-        const bool interior = game.view == View::Cockpit && game.screen != Screen::Garage
-                           && !game.photoView() && !lens.hideCar;
+        const bool interior = game.cockpitView() && !lens.hideCar;
         const bool exterior = !interior && !lens.hideCar;
         const bool changed = !body || car.model != model || game.finish() != finish;
         const bool newShape = changed || car.damage.revision != damageRevision;
@@ -698,7 +747,7 @@ class StreamedScene final : public Scene {
         if (newShape) {
             damageRevision = car.damage.revision;
             const Spec& vehicle = spec(model);
-            if (damageRevision && !vehicle.bike) {
+            if (damageRevision) {
                 // Evaluate a fresh skin on each major hit. Once released, the
                 // lid keeps the folds from this hit as it travels independently.
                 if (car.damage.detached() && openBay.empty()) {
@@ -792,7 +841,13 @@ public:
             if (!block) block = &skyline.emplace_back();
             cells.push_back({&cell,block});
             block->members.push_back(&cells.back());
+            // A span owns its fixtures even when the verge crosses into another cell.
+            for (const Footprint& f : cell.fixtures)
+                if (f.fixture != Fixture::Solid) fixtureOwners.emplace_back(&f,&cells.back());
         }
+        std::sort(fixtureOwners.begin(),fixtureOwners.end(),[](const auto& a, const auto& b) {
+            return fixtureKey(*a.first) < fixtureKey(*b.first);
+        });
         resetSilhouettes();
         recordHits(game.traffic.broken);
         upload->setRoadWetness(game.weather.wet);

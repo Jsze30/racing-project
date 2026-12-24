@@ -4,6 +4,8 @@
 <dict>
     <key>CFBundleDisplayName</key>
     <string>Nightspan</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Connect to the phone you pair for steering, braking and accelerating on this Wi-Fi network.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
 </dict>

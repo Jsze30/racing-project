@@ -5,8 +5,11 @@ namespace night {
 constexpr float MetersPerFoot=.3048f;
 constexpr float MetersPerMile=5280*MetersPerFoot;
 
-enum class Model : std::uint8_t { Kestrel, Alba, Vesper, Halcyon, Kite, Wraith, P1, MissionS, SVJ };
-constexpr int ModelCount=int(Model::SVJ)+1;
+enum class Model : std::uint8_t {
+    Kestrel, Alba, Vesper, Halcyon, Kite, Wraith, P1, MissionS, SVJ,
+    Gannet, Monarch, Relay, Peregrine, Caldera, Meridian, Tern, Parallax, Marlin, Aster, Brontide
+};
+constexpr int ModelCount=int(Model::Brontide)+1;
 struct Spec {
     Model model=Model::Kestrel;
     std::string_view name{},description{};
@@ -19,15 +22,55 @@ struct Spec {
     std::array<float,9> ratios{}; // Forward gears from index 0, zero terminator if fewer than nine.
     std::array<float,5> torque{}; // Nm at normalized engine speed 0, .25, .5, .75, 1.
     V3 eye{};
+    float rise=0, lift=0; // Throttle uptake and off-pedal deceleration.
+    float nose=0; // Forward reach from the axle midpoint for the bumper camera.
+    std::array<float,4> bumpers{}; // Nose and tail insets, then shoulder distances.
+    std::uint32_t caliper=0;
+    V3 head{}, stop{}; // Right-hand lamp sockets, mirror for the left side.
+    V3 plate{}, tailpipe{};
+    float outlet=0;
+    std::string_view registration{};
+    V3 panelCenter{}, panelHalf{}; // Optional dimensions for a separately modeled front lid.
 };
 const Spec& spec(Model model);
 float failedRadius(const Spec& s,bool front);
 struct Handling {
-    static constexpr int Min=50, Max=200, Step=10, SteeringRow=2, CrashRow=3, Count=4;
-    static constexpr int minimum(int i) { return i==CrashRow ? 0 : i==SteeringRow ? 20 : Min; }
-    static constexpr int maximum(int i) { return i==CrashRow || i==SteeringRow ? 400 : Max; }
-    static constexpr int step(int i) { return i==CrashRow ? 20 : Step; }
-    int acceleration=140, braking=140, steering=140, crash=100;
+    static constexpr int Min=0, Max=200, Step=5, Default=100;
+    static constexpr int AccelerationRow=0, BrakingRow=1, SteeringRow=2, CrashRow=3,
+                         GripRow=4, StabilityRow=5, RollRow=6, Count=7;
+    int acceleration=Default, braking=Default, steering=Default, crash=Default;
+    int grip=Default, stability=Default, roll=Default;
+
+    struct Range {
+        std::string_view label, key;
+        int Handling::*value;
+        float low, normal, high;
+    };
+    // 100 is the tuned road car. The lower end keeps basic maneuverability
+    // even at zero. Damage and stability assistance can be switched off.
+    static constexpr std::array<Range,Count> ranges{{
+        {"Acceleration", "Acceleration", &Handling::acceleration, .5f, 1.40f, 2.40f},
+        {"Braking", "Braking", &Handling::braking, .50f, 1.60f, 4.f},
+        {"Steering", "Steering", &Handling::steering, .20f, 1.60f, 4.f},
+        {"Crash damage", "CrashDamage", &Handling::crash, 0.f, 1.f, 4.f},
+        {"Tire grip", "TireGrip", &Handling::grip, .72f, 1.f, 1.28f},
+        {"Stability assist", "Stability", &Handling::stability, 0.f, 1.f, 2.f},
+        {"Body roll", "BodyRoll", &Handling::roll, .35f, 1.f, 1.7f},
+    }};
+    int& at(int i) { return this->*ranges[i].value; }
+    int at(int i) const { return this->*ranges[i].value; }
+    float gain(int i) const {
+        const auto& r=ranges[i];
+        const float t=clamp(at(i)*.01f,0.f,2.f);
+        return t<=1 ? lerp(r.low,r.normal,t) : lerp(r.normal,r.high,t-1);
+    }
+    static int fromOldScale(int i,int old) {
+        const auto& r=ranges[i];
+        const float gain=clamp(old*.01f,r.low,r.high);
+        const float t=gain<r.normal ? (gain-r.low)/(r.normal-r.low)
+                                     : 1+(gain-r.normal)/(r.high-r.normal);
+        return int(std::round(t*(Default/Step)))*Step;
+    }
     bool operator==(const Handling&) const = default;
 };
 struct Controls {
@@ -47,15 +90,32 @@ struct Damage {
         float depth=0,radius=0,scrape=0;
     };
     std::array<Dent,12> dents{};
+    // Contact bursts can span many fixed steps and several solver passes.
+    float quiet=1, priorLoss=0;
+    void strike(const Spec& s,const Frame& body,V3 velocity,V2 arm,V2 inward,
+                float closing,float deltaV,float slide,float span,float scale);
+    void advance(const Spec& s,const Frame& body,V3 velocity,const City& city,float dt,
+                 int road,float yawRate);
     std::array<float,4> wheel{}; // Alignment damage, normalized per corner.
     float powerLoss=0; // Fraction of usable drive torque lost.
     float heat=0, heatEnd=1; // Smoke grows into fire at the damaged end.
+    float transmission(V2 lens) const {
+        float crush=0;
+        for (const auto& dent : dents) {
+            if (dent.radius<=0) continue;
+            const float weight=sat(1.f-len2(lens-dent.center)/(dent.radius*dent.radius));
+            crush=std::max(crush,dent.depth*weight*weight);
+        }
+        return 1.f-smooth(.025f,.062f,crush);
+    }
     bool failed(int i) const { return wheel[i]>=.90f; }
     static constexpr float panelLife=12.f;
     float hoodAge=-1, hoodYaw=0, hoodPitch=0, hoodRoll=0, hoodSpin=0;
     V3 hoodCenter{}, hoodVelocity{};
     bool detached() const { return hoodAge>=0; }
-    static V3 hoodPivot(const Spec& s) { return {.326f*s.length, 0, .526f*s.height}; }
+    static V3 hoodPivot(const Spec& s) {
+        return s.panelHalf.x>0 ? s.panelCenter : V3{.326f*s.length,0,.526f*s.height};
+    }
     Frame hood(const Spec& s) const {
         Frame f=pose(hoodCenter,hoodYaw,hoodPitch,hoodRoll);
         f.origin-=f.vector(hoodPivot(s));
@@ -74,6 +134,10 @@ struct Vehicle {
     float crashDelta=0, scrapeSpeed=0; // Recent normal speed lost and tangential rubbing speed, m/s.
     V2 contactPoint{}, contactNormal{}; // Vehicle-local contact for fragments and sparks.
     float crashAge=1, crashSpeed=0, crashSlide=0;
+    // Impact with harbor water starts the one-second immersion. The surface is z=0.
+    bool overboard=false;
+    float waterTime=-1;
+    V3 splashOrigin{}, entryVelocity{};
     float exhaustPulse=0; // Brief ignition at the exhaust after a loaded shift or throttle change.
     float crashScale=1; // Damage response at the instant of contact. Impulses remain physical.
     float regeneration=0; // Fraction of rated energy recovery delivered by the tires.
@@ -106,6 +170,14 @@ struct TrafficCar {
     float progress=0,arcLength=0;
     int node=-1;
     float yawRate=0;
+    Damage damage{};
+    float unseen=0;
+    const Spec& chassis()const;
+    bool flatAtMount(int mount) const {
+        // The chassis model lays out each side rear first, left before right.
+        constexpr int corners[]{2,0,3,1};
+        return damage.failed(corners[mount]);
+    }
     float halfLength()const;
     float halfWidth()const;
     float height()const;
@@ -118,8 +190,11 @@ struct Traffic {
     std::vector<Breakage> broken;
     std::uint32_t seed=21977;
     int nextId=1;
+    enum class Density : std::uint8_t { Off, Light, Moderate, Busy };
+    Density density=Density::Moderate;
     float decisionClock=0;
     void tick(const City& city,Vehicle& player,double time,float dt,int limit,V3 previousPlayer);
     void clearAt(V3 p,float radius);
 };
+bool makeRepairRoom(Vehicle& v, const Vehicle& previous, const City& city, const Traffic& traffic, bool& syncPose);
 } // namespace night

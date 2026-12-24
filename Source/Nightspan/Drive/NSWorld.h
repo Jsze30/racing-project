@@ -68,6 +68,7 @@ struct Breakage {
     Footprint source;
     V2 direction{}; // horizontal unit of motion
     float speed=0, age=0; // impact m/s and elapsed seconds
+    float unseen=0;
     bool matches(V3 base) const {return len2(source.base-base)<.0025f;}
 };
 struct Lot : Footprint {

@@ -20,16 +20,26 @@
 
 namespace night::host {
 
+namespace {
+const FName& faceName(Typeface face) {
+    static const FName names[]{TEXT("Label"),TEXT("Emphasis"),TEXT("Display")};
+    return names[int(face)];
+}
+}
+
 UFont* createFont(UObject* outer) {
-    const FString path = FPaths::ProjectContentDir() / TEXT("SourceArt/Type/Nightspan.ttf");
-    if (!IFileManager::Get().FileExists(*path)) return UEngine::GetMediumFont();
+    const FString directory = FPaths::ProjectContentDir() / TEXT("SourceArt/Type");
+    const TCHAR* files[]{TEXT("Manrope-Medium.ttf"),TEXT("Manrope-Bold.ttf"),TEXT("SpaceGrotesk-Bold.ttf")};
+    for (const auto* file:files)
+        if (!IFileManager::Get().FileExists(*(directory/file))) return UEngine::GetMediumFont();
 
     UFont* font = NewObject<UFont>(outer ? outer : GetTransientPackage(), NAME_None, RF_Transient);
     font->FontCacheType = EFontCacheType::Runtime;
     font->RuntimeFontSource = ERuntimeFontSource::Asset;
-    font->LegacyFontName = FName(TEXT("Regular"));
-    font->GetMutableInternalCompositeFont() = FCompositeFont(
-        font->LegacyFontName, path, EFontHinting::AutoLight, EFontLoadingPolicy::LazyLoad);
+    font->LegacyFontName = faceName(Typeface::Label);
+    auto& family=font->GetMutableInternalCompositeFont().DefaultTypeface;
+    for (auto face:{Typeface::Label,Typeface::Emphasis,Typeface::Display})
+        family.AppendFont(faceName(face),directory/files[int(face)],EFontHinting::AutoLight,EFontLoadingPolicy::LazyLoad);
     return font;
 }
 
@@ -49,13 +59,14 @@ FVector2D textOrigin(const Draw& item, float width) {
 }
 
 void drawText(FCanvas& screen, const Draw& item, UFont* font, const FSlateFontMeasure* measure,
-              float pointsPerPixel) {
+              const float* pointsPerPixel) {
     const FUTF8ToTCHAR converted(item.text.c_str());
     const FStringView text(converted.Get(), converted.Length());
     if (measure) {
         // Request actual glyphs at the output resolution, including on high DPI displays.
         FSlateFontInfo info = font->GetLegacySlateFontInfo();
-        info.Size = std::max(1.f, std::round(item.size) * pointsPerPixel);
+        info.TypefaceFontName=faceName(item.face);
+        info.Size=std::max(1.f,std::round(item.size)*pointsPerPixel[int(item.face)]);
         const float width = item.align == Align::Left ? 0.f : float(measure->Measure(text, info, 1.f).X);
         FCanvasTextStringViewItem label(textOrigin(item, width), text, info, ink(item));
         label.BlendMode = SE_BLEND_Translucent;
@@ -161,13 +172,17 @@ void drawCanvas(UCanvas* target, const Canvas& canvas, UFont* font) {
     FCanvas& screen = *target->Canvas;
     if (!font) font = UEngine::GetMediumFont();
     TSharedPtr<FSlateFontMeasure> measure;
-    float pointsPerPixel = 1.f;
+    float pointsPerPixel[]{1.f,1.f,1.f};
     if (font && font->FontCacheType == EFontCacheType::Runtime) {
         if (FSlateApplication::IsInitialized() && FSlateApplication::Get().GetRenderer()) {
             measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
             FSlateFontInfo reference = font->GetLegacySlateFontInfo();
             reference.Size = 64.f;
-            pointsPerPixel = reference.Size / std::max(1.f, float(measure->GetMaxCharacterHeight(reference, 1.f)));
+            for (auto face:{Typeface::Label,Typeface::Emphasis,Typeface::Display}) {
+                reference.TypefaceFontName=faceName(face);
+                const float pixels=float(measure->GetMaxCharacterHeight(reference,1.f));
+                pointsPerPixel[int(face)]=reference.Size/std::max(1.f,pixels);
+            }
         } else {
             font = nullptr;
         }

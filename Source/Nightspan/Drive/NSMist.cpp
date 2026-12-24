@@ -172,48 +172,72 @@ void flame(Geo g, V3 root, V3 span, V3 rise, float phase, float fire) {
     }
 }
 
-void engineSmoke(Geo g, const Vehicle& v, const Frame& eye, double time, bool high) {
-    const float heat = v.damage.heat;
-    if (heat <= .03f) return;
-    const Spec& s = spec(v.model);
-    const Frame body = v.body();
-    const float end = v.damage.heatEnd;
+constexpr float smokeThreshold = .03f;
+
+void engineSmoke(Geo g, const Spec& s, const Damage& damage, const Frame& body, V3 motion,
+                 const Frame& eye, double time, bool high, bool traffic) {
+    const float heat = damage.heat;
+    const float end = damage.heatEnd;
     float depth = 0, side = 1;
-    for (const auto& d : v.damage.dents) {
+    for (const auto& d : damage.dents) {
         if (d.center.x*end <= 0 || d.depth <= depth) continue;
         depth = d.depth;
         side = std::copysign(1.f,d.center.y);
     }
-    const V3 base = body.point({end*.32f*s.length,side*.16f*s.width,.65f*s.height});
-    const float proximity = smooth(80*80,55*55,len2(base-eye.origin));
+    // Traffic includes short bonnets and near-vertical rear doors. Vent
+    // beyond the glass, at the belt line even on the tallest body.
+    V3 vent{end*.32f*s.length,side*.16f*s.width,.65f*s.height};
+    if (traffic) {
+        vent.x = (end > 0 ? .40f : -.47f)*s.length;
+        vent.z = std::min(vent.z,1.02f);
+    }
+    const V3 base = body.point(vent);
+    const float distance2 = len2(base-eye.origin);
+    const float proximity = smooth(80*80,55*55,distance2);
     if (!proximity) return;
-    const V3 wind = V3{.21f,-.52f,0} - V3{v.velocity.xy(),0};
-    const V3 wake = wind*(2.3f/(5.f+len(wind)));
+    const V3 wind = V3{.21f,-.52f,0} - V3{motion.xy(),0};
+    const V3 slipstream = wind*(2.3f/(5.f+len(wind)));
+    V3 wake = slipstream;
+    if (traffic) {
+        // Deflect the low part of the plume around the cabin on a skid.
+        const float inward = std::max(0.f,-end*dot(wake,body.x));
+        wake += (body.x*end + body.y*(side*.35f))*inward;
+    }
     const float scale = s.bike ? .67f : 1.f;
     const float soot = smooth(.24f,.94f,heat);
-    const float smoke = smooth(.03f,.23f,heat)*(.26f+.39f*soot);
+    const float smoke = smooth(smokeThreshold,.23f,heat)*(.26f+.39f*soot);
     const float fire = smooth(.7f,.95f,heat);
     const RGB tintColor = mixColor(0xe3e5e6,0x514d4a,soot);
-    const int count = high ? 8 : 5;
-    for (int i = 0; i < count; ++i) {
+    // Fade alternate samples without moving the surviving roots or
+    // changing their phase. Distant wrecks keep three wisps and flames.
+    const float extra = traffic ? smooth(high ? 36*36 : 20*20,high ? 18*18 : 9*9,distance2) : 1.f;
+    const int step = extra > 0 ? 1 : 2;
+    const int count = traffic ? 6 : (high ? 8 : 5);
+    const float plumeHeight = scale*(1.55f+1.24f*soot);
+    for (int i = 0; i < count; i += step) {
         const float age = cycle(time*.89 + float(i)/count);
         const float curl = std::sin(7*age+2.4f*i);
         const float width = scale*(.19f+age*(.38f+.35f*soot))*(1+.16f*curl);
-        const V3 lift = Up*(scale*(1.55f+1.24f*soot)) + wake*(.58f+.42f*age);
+        const float clearance = vent.z + age*plumeHeight - s.height;
+        const V3 drift = traffic ? lerp(wake,slipstream,smooth(-.18f,.56f,clearance)) : wake;
+        const V3 lift = Up*plumeHeight + drift*(.58f+.42f*age);
         const V3 p = base + lift*age + body.y*(age*.21f*curl);
         const float fade = smooth(0,.15f,age)*smooth(1,.48f,age);
         const RGB color = mixColor(tintColor,0xf78d49,fire*smooth(.5f,.05f,age));
+        const float weight = i%2 ? extra : 2.f-extra;
         vapor(g,&eye,p,body.y*width,body.x*width,Up*width+lift*.12f,color,
-              proximity*smoke*fade*(6.f/count),Surface::Shade);
+              proximity*smoke*fade*(6.f/count)*weight,Surface::Shade);
     }
     if (!fire) return;
-    const int tongues = high ? 7 : 4;
-    for (int i = 0; i < tongues; ++i) {
+    const int tongues = traffic ? 5 : (high ? 7 : 4);
+    const float spread = traffic ? lerp(1.95f,1.32f,extra) : (high ? 1.f : 1.6f);
+    const V3 stagger = body.x*(traffic ? end*.05f : .09f);
+    for (int i = 0; i < tongues; i += step) {
         const float lane = float(i)/(tongues-1)-.5f;
         const float phase = Tau*cycle(time*(2.6+.27*i)+.38*i);
         const float flicker = .16f*std::sin(phase)+.09f*std::sin(phase*2+1.4f*i);
         const float size = scale*(.52f+.48f*fire)*(1.f-.67f*std::abs(lane)+flicker);
-        const V3 root = base + body.y*(lane*s.width*.32f) + body.x*(i%2 ? -.09f : .09f) - Up*.1f;
+        const V3 root = base + body.y*(lane*s.width*.32f) + (i%2 ? -stagger : stagger) - Up*.1f;
         const V3 offset = root-eye.origin;
         const float fade = smooth(.35f+.65f*size,.9f+1.45f*size,dot(offset,eye.x));
         if (!fade) continue;
@@ -225,15 +249,17 @@ void engineSmoke(Geo g, const Vehicle& v, const Frame& eye, double time, bool hi
         const float height = i%2 ? 1.13f : .84f;
         V3 rise = Up*height + wake*.42f;
         rise += upright*std::max(0.f,.82f*height-dot(rise,upright));
-        const float width = (i%2 ? .15f : .22f)*(high ? 1.f : 1.6f);
-        flame(g,root,across*(size*width),rise*size,phase,proximity*fire*fade);
+        const float width = (i%2 ? .15f : .22f)*spread;
+        flame(g,root,across*(size*width),rise*size,phase,proximity*fire*fade*(i%2 ? extra : 1.f));
     }
-    for (int i = 0; i < (high ? 8 : 4); ++i) {
+    if (!extra) return;
+    const int sparks = traffic ? (high ? 4 : 2) : (high ? 8 : 4);
+    for (int i = 0; i < sparks; ++i) {
         const float age = cycle(time*(1.13+.11*i)+.38*i);
         const V3 lift = (Up*(1.32f+.09f*i)+body.y*(.51f*std::sin(4.2f*i))+wake)*scale;
         const V3 p = base + lift*age + body.y*(.2f*std::cos(7*age+i));
         const V3 velocity = (lift-body.y*(1.4f*std::sin(7*age+i)))*(1.13f+.11f*i);
-        spark(g,eye,p,velocity,proximity*fire*smooth(0,.18f,age)*smooth(1,.34f,age)*.72f);
+        spark(g,eye,p,velocity,proximity*fire*smooth(0,.18f,age)*smooth(1,.34f,age)*.72f*extra);
     }
 }
 
@@ -388,6 +414,116 @@ void tireMist(Geo g, const City& city, const Vehicle& v, double time, int count,
             const float fade = smooth(0,.18f,age)*smooth(1,.43f,age);
             vapor(g,eye,center,fan*width,back*(.16f+.51f*age),rise,sprayColor(v.braking),energy*fade);
         }
+    }
+}
+
+void harborSplash(Geo g, const Vehicle& v, const Frame* eye, bool high) {
+    const float t = v.waterTime;
+    if (t >= 1) return;
+    const Spec& s = spec(v.model);
+    const V3 forward{unit(v.entryVelocity.xy(),dir(v.yaw)),0};
+    const V3 across = cross(Up,forward);
+    const float speed = len(v.entryVelocity.xy());
+    const float drive = smooth(0,42,speed);
+    const float fall = smooth(0,16,-v.entryVelocity.z);
+    const float force = (.32f+.5f*fall+.34f*drive)*(s.bike ? .74f : 1.f);
+    const float fade = smooth(1,.74f,t);
+    const float spread = (1.9f+3.6f*force)*t/(1+.72f*t);
+    const V3 origin = v.splashOrigin+Up*.018f;
+    const V3 travel{(v.p-v.splashOrigin).xy(),0};
+    auto footprint = [&](V2 d) {
+        return forward*(.41f*s.length*d.x)+across*(.49f*s.width*d.y);
+    };
+
+    // The stern stays at first contact as the bow follows the sinking car.
+    // A low roll travels on after the sheets have folded back into the bay.
+    // Ten triangles per sector, 24 per cloud and four per drop.
+    // At most 688 on Core and 1424 on High.
+    const int sectors = high ? 56 : 28;
+    const bool crown = t > 0 && t < .71f+.09f*force;
+    const unsigned stride = crown ? 7 : 3;
+    const float foam = fade*(1-.54f*t);
+    for (int i = 0; i <= sectors; ++i) {
+        const int j = i%sectors;
+        const V2 d = dir(Tau*j/sectors);
+        const V3 outward = forward*d.x+across*d.y;
+        Rng rng{mixBits(0x513af7u+j*(high ? 1 : 2))};
+        const float chop = rng.range(.82f,1.14f);
+        const float front = .5f+.5f*d.x;
+        const V3 base = origin+footprint(d)+travel*front;
+        const V3 rim = base+outward*(spread*(.65f+.35f*chop)+.09f*chop);
+        const float width = (.19f+.29f*force+.21f*t)*rng.range(.45f,1.3f);
+        const float froth = foam*rng.range(.31f,.92f);
+        const auto k = g.vertex(rim-outward*width,Up,{},{0x70959f,.5f,0,0,Surface::Shade});
+        g.vertex(rim+Up*(.085f*froth),Up,{},{0xd3e8e7,.5f,0,froth,Surface::Shade});
+        g.vertex(rim+outward*(width*.39f),Up,{},{0xa3cfd4,.5f,0,0,Surface::Shade});
+        if (i) for (unsigned a : {k,k+1}) {
+            g.face(a-stride,a-stride+1,a);
+            g.face(a,a-stride+1,a+1);
+        }
+        if (!crown) continue;
+
+        // Stagger the collapse around the lip. The higher jets peel away
+        // from the darker foot of the sheet before breaking into spray.
+        const float life = rng.range(.42f,.71f)+.09f*force;
+        const float age = sat(t/life);
+        const float lift = 4*age*(1-age);
+        const float crest = rng.range(.8f,2.38f)*force*(.69f+.55f*front);
+        const float height = crest*lift;
+        const float alpha = smooth(0,.045f,t)*smooth(1,.49f,age)*rng.range(.41f,.83f);
+        const V3 bend = outward*(spread*.58f*chop)+forward*(drive*t);
+        const V3 foot = base+outward*(spread*.41f);
+        g.vertex(foot,outward,{},{0x628c9a,.5f,0,alpha*.74f,Surface::Shade});
+        g.vertex(foot+bend*.25f+Up*(height*.49f),outward,{},{0x98c4ce,.5f,0,alpha*.63f,Surface::Shade});
+        g.vertex(foot+bend*.77f+Up*(height*.86f),outward,{},{0xe0f1f0,.5f,0,alpha,Surface::Shade});
+        g.vertex(foot+bend+Up*height,outward,{},{0xd2e9ed,.5f,0,0,Surface::Shade});
+        if (!i) continue;
+        for (unsigned a : {k+3,k+4,k+5}) {
+            g.face(a-stride,a,a-stride+1);
+            g.face(a,a+1,a-stride+1);
+        }
+    }
+
+    // Slow suspended spray drifts above the wake. Use the same projected
+    // ellipses as tire mist, with opacity instead of additive light.
+    const int clouds = high ? 14 : 7;
+    const float haze = force*smooth(0,.13f,t)*smooth(.98f,.34f,t);
+    for (int i = 0; i < clouds; ++i) {
+        Rng rng{mixBits(i+0xc8d2u)};
+        const V2 d = dir(i*2.4f);
+        const V3 radial = forward*d.x+across*d.y;
+        const float radius = (.39f+.94f*t)*rng.range(.77f,1.29f);
+        const V3 p = origin+footprint(d)+travel*(.5f+.46f*d.x)+radial*(spread*.69f)
+                   + Up*(.14f+force*rng.range(.68f,1.57f)*smooth(0,.4f,t));
+        vapor(g,eye,p,across*radius,forward*(1.44f*radius),Up*radius+radial*(.32f*radius),
+              0xd0e5eb,haze*(3.6f/clouds),Surface::Shade);
+    }
+
+    // Fixed launch samples keep the same paths on both quality settings.
+    // Drag slows horizontal spray while gravity turns the streaks downward.
+    if (!eye || !t) return;
+    const V3 carry = forward*std::min(speed,55.f);
+    const int drops = high ? 132 : 60;
+    for (int i = 0; i < drops; ++i) {
+        Rng rng{mixBits(i+0x5f160u)};
+        const float delay = i%3 ? rng.range(.015f,.26f) : 0.f;
+        const float age = t-delay;
+        if (age <= 0) continue;
+        const V2 d = dir(i*2.4f+rng.range(-.21f,.21f));
+        const V3 radial = forward*d.x+across*d.y;
+        const float rise = rng.range(2.9f,8.7f)*std::sqrt(force);
+        const float z = age*(rise-.5f*Gravity*age);
+        if (z <= 0) continue;
+        const float outward = force*rng.range(2.4f,8.9f);
+        const V3 jet = radial*outward+carry*rng.range(.1f,.38f);
+        const float drag = 1/(1+1.35f*age);
+        const V3 launch = origin+footprint(d)+carry*(delay/(1+4*delay));
+        const V3 p = launch+jet*(age*drag)+Up*z;
+        const V3 velocity = jet*(drag*drag)+Up*(rise-Gravity*age);
+        const V3 ray = p-eye->origin;
+        const float depth = dot(ray,eye->x);
+        const float light = fade*smooth(0,.17f,z)*smooth(.7f,2.f,depth)*rng.range(.64f,2.2f);
+        if (light > .01f) streak(g,p,ray,velocity,std::min(13.f,depth),light,0xd4efff);
     }
 }
 
@@ -595,10 +731,21 @@ void trafficSpray(Mesh& out, const City& city, const TrafficCar& car, const Fram
     }
 }
 
+void trafficWreck(Geo g, const TrafficCar& car, const Frame& body, const Frame& eye, double time, int detail) {
+    if (car.damage.heat <= smokeThreshold || dot(body.origin-eye.origin,eye.x) < -6.f) return;
+    const double phase = mixBits(car.id)*0x1p-32;
+    engineSmoke(g,car.chassis(),car.damage,body,car.velocity,eye,time+phase,detail == 0,true);
+}
+
 void roadMist(Mesh& out, const City& city, const Vehicle& player, double time, int detail, float wet, const Frame* eye) {
+    if (player.waterTime >= 0) {
+        harborSplash({out},player,eye,detail == 0);
+        return;
+    }
     if (eye) {
         metalContact({out},player,*eye,time,detail == 0);
-        engineSmoke({out},player,*eye,time,detail == 0);
+        if (player.damage.heat > smokeThreshold)
+            engineSmoke({out},spec(player.model),player.damage,player.body(),player.velocity,*eye,time,detail == 0,false);
     }
     if (std::size_t(player.road) >= city.roads.size()) return;
     // 24 triangles per wisp, up to four smoking tires, two spray fans
