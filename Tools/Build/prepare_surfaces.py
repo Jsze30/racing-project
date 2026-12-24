@@ -1,88 +1,122 @@
-"""Restore Nightspan's CC0 surface sets from verified ambientCG 1K JPG packs."""
+"""Restore Nightspan's CC0 surface sets from verified ambientCG 4K and 2K JPG packs."""
 
 import argparse
+import filecmp
 import hashlib
-import io
+import shutil
 import tempfile
 import urllib.request
 import zipfile
 from pathlib import Path
 
 OUTPUT = Path(__file__).resolve().parents[2] / "Content" / "SourceArt" / "Surfaces"
-CACHE = Path.home() / "Library" / "Caches" / "RacingBuild" / "sources"
+CACHE = Path.home() / "Library" / "Caches" / "RacingBuild" / "HD52"
 PACKS = {
-    "Asphalt": ("Asphalt025A", "a007d81975030430efdfbb404cb66d211b946f5eccd1c5d08dcfe1b50511ba82"),
-    "Concrete": ("Concrete046", "72bf4321acbb39ddbc3b786f5996813b2a3cede12efefb47955e97ea9668985b"),
-    "FacadeA": ("Facade021A", "a428846f4f2716b46d9ebce7ddf5273d3a9729ddb1950daff55523f924efb4d7"),
-    "FacadeB": ("Facade011", "9570707240c6229452b615d00f66b887996aae82ac2f783568d77eb8097bcd3a"),
-    "Metal": ("MetalPlates001", "12b65ca3471b8c9695cf3363ea9a857e6ef1f402eece567b9cc89abbb5d48d89"),
-    "Marking": ("RoadLines004", "c184693ed11f99040096be118e76f148a71b7a1fd16c5f4d46bd82197646e79a"),
-    "Rock": ("Rock014", "998615eb214f7f43a7e9d47c32a4aa003b79ac66607af293426b3ae08a78e6b6"),
+    "Asphalt": (
+        "Asphalt025A_4K-JPG",
+        "e441d060d769445d459581757a8b3fa0c8d240085c11bf356faad64107a2150a",
+    ),
+    "Concrete": (
+        "Concrete046_4K-JPG",
+        "ca5757af54176e96add5a5440efd9672885d6dee271070ccef496e64c3a9ce93",
+    ),
+    "FacadeA": (
+        "Facade021A_4K-JPG",
+        "d2992e3253b240ceafb8b7fd3b55b414335345c31d5093903ea981294d1535f4",
+    ),
+    "FacadeB": (
+        "Facade011_4K-JPG",
+        "e636daa9883a4e1099a0b962799a6ce8d1db56044a91b5a1d526b57e34184a74",
+    ),
+    "Metal": (
+        "MetalPlates001_2K-JPG",
+        "9e17012c7d2c735ac63d07255c1231a249d72eb13e931ef15d9e335abc39411d",
+    ),
+    "Marking": (
+        "RoadLines004_2K-JPG",
+        "eb64e72b75769d1e439fd443fd50ba830100cc3b4f5af909307b82a199727eb8",
+    ),
+    "Rock": (
+        "Rock014_2K-JPG",
+        "fffffcec32d6c62ae1a90c4e6acb63a948a3897c3c29ab23c3fb612c28267a3d",
+    ),
 }
 MAPS = {"Color": "Color", "Normal": "NormalDX", "Roughness": "Roughness"}
-MAX_BYTES = 10 * 1024 * 1024
+MAX_PACK_BYTES = 128 * 1024 * 1024
+MAX_MAP_BYTES = 40_000_000
 
 
-def verified_pack(cache: Path, asset: str, digest: str) -> bytes:
-    filename = f"{asset}_1K-JPG.zip"
-    path = cache / f"{asset}.zip"
-    if not path.exists():
-        path = cache / filename
-
-    download = not path.exists()
-    if download:
-        request = urllib.request.Request(
-            f"https://ambientcg.com/get?file={filename}",
-            headers={
-                "User-Agent": "Nightspan/1.0 (surface preparation)",
-                "Referer": f"https://ambientcg.com/view?id={asset}",
-            },
-        )
-        try:
-            source = urllib.request.urlopen(request, timeout=60)
-        except OSError as error:
-            raise OSError(f"Could not download {filename}: {error}") from error
-    else:
-        source = path.open("rb")
-
-    with source:
-        data = source.read(MAX_BYTES + 1)
-    if len(data) > MAX_BYTES or hashlib.sha256(data).hexdigest() != digest:
+def verify(path: Path, digest: str) -> None:
+    sha = hashlib.sha256()
+    if path.stat().st_size > MAX_PACK_BYTES:
+        raise ValueError(f"{path.name} exceeds the archive size limit")
+    with path.open("rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            sha.update(chunk)
+    if sha.hexdigest() != digest:
         raise ValueError(f"{path.name} failed SHA-256 verification")
 
-    if download:
-        cache.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=cache) as folder:
-            temp = Path(folder) / filename
-            temp.write_bytes(data)
-            temp.replace(path)
-    return data
+
+def verified_pack(cache: Path, stem: str, digest: str) -> Path:
+    asset = stem.split("_")[0]
+    path = cache / f"{stem}.zip"
+    for candidate in (path, cache / f"{asset}.zip"):
+        if candidate.exists():
+            verify(candidate, digest)
+            return candidate
+
+    request = urllib.request.Request(
+        f"https://ambientcg.com/get?file={path.name}",
+        headers={
+            "User-Agent": "Nightspan/1.0 (surface preparation)",
+            "Referer": f"https://ambientcg.com/view?id={asset}",
+        },
+    )
+    cache.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=cache) as folder:
+        temp = Path(folder) / path.name
+        with (
+            urllib.request.urlopen(request, timeout=120) as source,
+            temp.open("wb") as out,
+        ):
+            for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                if out.tell() + len(chunk) > MAX_PACK_BYTES:
+                    raise ValueError(f"{path.name} exceeds the archive size limit")
+                out.write(chunk)
+        verify(temp, digest)
+        temp.replace(path)
+    return path
 
 
 def prepare(cache: Path) -> None:
     # Verify the entire selection before replacing any source art.
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=OUTPUT.parent) as folder:
-        for surface, (asset, digest) in PACKS.items():
-            data = verified_pack(cache, asset, digest)
-            with zipfile.ZipFile(io.BytesIO(data)) as pack:
+        for surface, (stem, digest) in PACKS.items():
+            with zipfile.ZipFile(verified_pack(cache, stem, digest)) as pack:
                 for suffix, channel in MAPS.items():
-                    member = f"{asset}_1K-JPG_{channel}.jpg"
+                    member = pack.getinfo(f"{stem}_{channel}.jpg")
+                    if not 0 < member.file_size < MAX_MAP_BYTES:
+                        raise ValueError(f"Invalid size for {member.filename}")
                     target = Path(folder) / f"{surface}_{suffix}.jpg"
-                    target.write_bytes(pack.read(member))
-            print(f"Verified {asset} for {surface}")
+                    with pack.open(member) as source, target.open("wb") as out:
+                        shutil.copyfileobj(source, out)
+            print(f"Verified {stem} for {surface}")
 
         OUTPUT.mkdir(exist_ok=True)
         for temp in Path(folder).iterdir():
             target = OUTPUT / temp.name
-            if not target.exists() or target.read_bytes() != temp.read_bytes():
+            if not target.exists() or not filecmp.cmp(target, temp, shallow=False):
                 temp.replace(target)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--cache", type=Path, default=CACHE, help="ZIP folder (missing packs are downloaded)"
+        "--cache",
+        type=Path,
+        default=CACHE,
+        help="ZIP folder (missing packs are downloaded)",
     )
     try:
         prepare(parser.parse_args().cache)

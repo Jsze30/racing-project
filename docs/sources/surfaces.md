@@ -1,50 +1,51 @@
 # Nightspan surface textures
 
 [ambientCG](https://docs.ambientcg.com/license/) releases these maps under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/).
-Each file in [Surfaces](../../Content/SourceArt/Surfaces/) is an unchanged JPEG from the linked 1K pack.
+Each of the 21 [surface JPEGs](../../Content/SourceArt/Surfaces/) is an unchanged file from the linked pack.
 Use sRGB for `Color`, DirectX tangent space for `Normal` (the original `NormalDX`), and linear grayscale for `Roughness`.
-The road material adds wetness at runtime, so Asphalt 025 C serves only as a reference.
+The road material adds wetness to Asphalt 025 A at runtime.
 
 | Surface | Source | ZIP | Width x height |
 | --- | --- | --- | --- |
-| Asphalt | [Asphalt 025 A](https://ambientcg.com/view?id=Asphalt025A) | [1K JPG](https://ambientcg.com/get?file=Asphalt025A_1K-JPG.zip) | 1024 x 1024 |
-| Concrete | [Concrete 046](https://ambientcg.com/view?id=Concrete046) | [1K JPG](https://ambientcg.com/get?file=Concrete046_1K-JPG.zip) | 1024 x 1024 |
-| FacadeA | [Facade 021 A](https://ambientcg.com/view?id=Facade021A) | [1K JPG](https://ambientcg.com/get?file=Facade021A_1K-JPG.zip) | 1024 x 1024 |
-| FacadeB | [Facade 011](https://ambientcg.com/view?id=Facade011) | [1K JPG](https://ambientcg.com/get?file=Facade011_1K-JPG.zip) | 1024 x 1024 |
-| Metal | [Metal Plates 001](https://ambientcg.com/view?id=MetalPlates001) | [1K JPG](https://ambientcg.com/get?file=MetalPlates001_1K-JPG.zip) | 1024 x 1024 |
-| Marking | [Road Lines 004](https://ambientcg.com/view?id=RoadLines004) | [1K JPG](https://ambientcg.com/get?file=RoadLines004_1K-JPG.zip) | 256 x 1024 |
-| Rock | [Rock 014](https://ambientcg.com/view?id=Rock014) | [1K JPG](https://ambientcg.com/get?file=Rock014_1K-JPG.zip) | 1024 x 1024 |
+| Asphalt | [Asphalt 025 A](https://ambientcg.com/view?id=Asphalt025A) | [4K JPG](https://ambientcg.com/get?file=Asphalt025A_4K-JPG.zip) | 4096 x 4096 |
+| Concrete | [Concrete 046](https://ambientcg.com/view?id=Concrete046) | [4K JPG](https://ambientcg.com/get?file=Concrete046_4K-JPG.zip) | 4096 x 4096 |
+| FacadeA | [Facade 021 A](https://ambientcg.com/view?id=Facade021A) | [4K JPG](https://ambientcg.com/get?file=Facade021A_4K-JPG.zip) | 4096 x 4096 |
+| FacadeB | [Facade 011](https://ambientcg.com/view?id=Facade011) | [4K JPG](https://ambientcg.com/get?file=Facade011_4K-JPG.zip) | 4096 x 4096 |
+| Metal | [Metal Plates 001](https://ambientcg.com/view?id=MetalPlates001) | [2K JPG](https://ambientcg.com/get?file=MetalPlates001_2K-JPG.zip) | 2048 x 2048 |
+| Marking | [Road Lines 004](https://ambientcg.com/view?id=RoadLines004) | [2K JPG](https://ambientcg.com/get?file=RoadLines004_2K-JPG.zip) | 512 x 2048 |
+| Rock | [Rock 014](https://ambientcg.com/view?id=Rock014) | [2K JPG](https://ambientcg.com/get?file=Rock014_2K-JPG.zip) | 2048 x 2048 |
 | Reference only | [Asphalt 025 C](https://ambientcg.com/view?id=Asphalt025C) | [1K JPG](https://ambientcg.com/get?file=Asphalt025C_1K-JPG.zip) | 1024 x 1024 |
 
 ## Reproduction
 
 Run `python3 Tools/Build/prepare_surfaces.py` from the repository root to restore all 21 maps.
-Pass `--cache DIRECTORY` to use a folder containing the original archive names or short names such as `Asphalt025A.zip`.
+The default cache is `~/Library/Caches/RacingBuild/HD52`.
+Use `--cache DIRECTORY` for another folder containing the linked packs under their original names or short names such as `Asphalt025A.zip`.
 The [script](../../Tools/Build/prepare_surfaces.py) downloads missing packs and verifies each pinned ZIP SHA-256 value before replacing any textures.
 The reference ZIP has SHA-256 `5a21213be4892b152c544ac20d2ee376fd6d332257ab4572920a459b9c4042e0` and is excluded from the build.
 
 ## JPEG SHA-256
 
 ```text
-937906797e5ba8b550b4997fe37b20e517d208c15a93972f073aa4452e11e80c  Asphalt_Color.jpg
-fe274ce8fb3f8e1a23ec61c1eadb099b891ddbd90566989a08bb1130eaff50a5  Asphalt_Normal.jpg
-b935bb6fea9735303deeafb9b51d5fa6686b87aba6da40a7b7d895aa960f3c1c  Asphalt_Roughness.jpg
-2f155b85c2656305815e94a0efcc0b0087c141e52e98395cc03eb906252150af  Concrete_Color.jpg
-dea95cc867439cfbd026e36b3e83c4bc402c44eb84cf5c710ec70a372fb5a6fb  Concrete_Normal.jpg
-ee79cf1139197522ac6ed6dad2d9c0429626cd8f2e107aaaf9daa1f4f30e7d7d  Concrete_Roughness.jpg
-709cc0177b55cfe9766f8904790ff2c7b031e5423a19132fc727176ec33e73ff  FacadeA_Color.jpg
-e638fd309ecaab49cb2862da7f65ebfa22ac2a5e77a57832cd73b709474b2cb7  FacadeA_Normal.jpg
-1e45eaa3880d3a2ef64c8eb2586588df5ebfcdc2e2137a3bfb5ebaf6b5a01d92  FacadeA_Roughness.jpg
-6261ebb2cdb0511ed6c0c0ba0374a1b018931ea2e289537c374f9b08c2e0c731  FacadeB_Color.jpg
-9fd9425ee9358ee4cd8342c842a86821a982bd855e81a5c66359cca864bf50fc  FacadeB_Normal.jpg
-4785010ce41b6b3f271fa266624cbae20cfe1e7197813402840af9bc9eb5e835  FacadeB_Roughness.jpg
-65f2a1fde90b6e8398d4f58d8c54205a656e51fb0c22c039dc5d300203a0281e  Marking_Color.jpg
-2f6e75616a1967aa276345b2efa3abf9d60bdc658f7d17c3cc3b1d65b6216af8  Marking_Normal.jpg
-c4d63d09c9792616429a14b49a638dd37a5c3afe156e80a764ad49c39ad88053  Marking_Roughness.jpg
-6532fc4e7598c85302611fe5e07c4a2d21ae5f74383d8420f153f2a0c778ed72  Metal_Color.jpg
-80d583d1e044d9dcf0d14456ce4a75b06a01f9bfc0b799c46ae6205caf9da3e3  Metal_Normal.jpg
-627e805fde93f8a6bc3e1caa6b621197ce70799e0da6316d72f320684fc6eb6b  Metal_Roughness.jpg
-6bf32218c2e1ce9476fc157a30904e626b96692b43b6bc254b25bf2a90dcef84  Rock_Color.jpg
-d43c3a3944416df570c5e7fc9c39cfeb873137cb2a5351b85ae97f88848a6179  Rock_Normal.jpg
-cdbe3e6efbbe77a8babd4e0ec7e767b2a73d6c50cd8045176cd8fb670e21b6df  Rock_Roughness.jpg
+22c4516bab7d976c7cb4e02787183246abf27fc93f84da9e2d4f9b118be6dde5  Asphalt_Color.jpg
+c544ec2ddda6b4f0f83b152f3ff12b7a2033e4ea7ca0f2ab743430efcfdab49a  Asphalt_Normal.jpg
+78a0e4964d40bb53660d496680320836532f18a2181b46972ec4bb47d527dacb  Asphalt_Roughness.jpg
+80ac114d8011ece4d5220c16405470509b69a8699c760ef8edd3e61948fde859  Concrete_Color.jpg
+6c6cec3f4f8cc9493df935b9a9b3f4e9a5ba0f0ef5d59266249f005b6b76f221  Concrete_Normal.jpg
+b3a9f4a7220aeeee331b5db75570814db206cf048fb13144ae557f94cbd9b3ce  Concrete_Roughness.jpg
+eedba05089be322f2264a420eb828694f0b38dd7e2a34f1937586eddb6187171  FacadeA_Color.jpg
+2876e43ab61fb8ad16bba6cb41b992239312edb61ad40675a3bdca854e19d5c3  FacadeA_Normal.jpg
+4b0b3c9517dde6278b018149828e26ae9dc93a7d894d2ec371c3304f70dbed54  FacadeA_Roughness.jpg
+49dd1b1cf3878b91cf13aa9157072c7010e2ceeb5b28f0755db85dfbddd82f9d  FacadeB_Color.jpg
+8c52f099edbac6295c906de4c549450d6c1299b3785f42e41cf3e89df9e0184a  FacadeB_Normal.jpg
+3ff026b3dc4e5a2891996025e340ab3704d91b0dc469e1089a963a99470b076f  FacadeB_Roughness.jpg
+b50aa604358a143a501dbbde9ba1dc6ad55337891b470bdff70277cfaee866a1  Marking_Color.jpg
+3bdebbffe383263c0ce47c435456045537b7a743ce91ca34ac1c4d64a30b6adc  Marking_Normal.jpg
+ca2212e8bff0225db4f0c67f5731a79a91e41ffac610076fad4698c34b15cc8f  Marking_Roughness.jpg
+325fdcc47a50a2c4f343998bdee71ac78b7a1b3e0fd897075bb6b09ddd9d7a6b  Metal_Color.jpg
+38963cf071882bd9ab2f364f0a581de546c5ea00565d4e879b93a88a64ebcd50  Metal_Normal.jpg
+65993da123843a92e4b9b593d563511d280ed5df48f060d9f90d5080155e25c9  Metal_Roughness.jpg
+6074c9f2407113be3c47f75bf18d1eff3e827aa07f0de4e62719ddca8aa7d125  Rock_Color.jpg
+db36054624871adf69f01b6b5563cd7b8107661c736e9efe0fc9f863c09a67bc  Rock_Normal.jpg
+ff16892446a7924c673c89f9fd0d39a121dc7c27a48eaf2dbab2164e5c5a2149  Rock_Roughness.jpg
 ```
