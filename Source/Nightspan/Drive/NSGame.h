@@ -8,7 +8,8 @@ enum class Screen : std::uint8_t { Drive, Garage, Routes, Pause, Photo, Atlas };
 enum class Quality : std::uint8_t { Core, High };
 enum class Action : std::uint8_t {
     Garage, Routes, Pause, Photo, Reverse, Camera, Hud, QualitySwitch,
-    Prev, Next, Confirm, Back, Pick1, Pick2, Pick3, Pick4, Pick5, Pick6, Atlas
+    Prev, Next, Confirm, Back, Pick1, Pick2, Pick3, Pick4, Pick5, Pick6, Atlas,
+    PrevFinish, NextFinish
 };
 struct Lens {
     V3 p{};
@@ -50,12 +51,15 @@ struct Game {
     bool hud=true,needResetRelease=false,requestPhoto=false,requestQuit=false;
     bool gamepad=false;
     std::string notice;
+    std::array<int,ModelCount> finishes{};
+    int previewFinish=0;
     explicit Game(std::shared_ptr<const City> map,Quality preset=Quality::High);
     void frame(float delta,Controls raw);
     void action(Action command);
     void recover();
     void setVehicle(Model model,Spawn spawn);
     void notify(std::string text);
+    int finish()const{return screen==Screen::Garage ? previewFinish : finishes[int(player.model)];}
     Vehicle visible() const;
     Lens camera() const;
     bool paused()const{return screen!=Screen::Drive;}

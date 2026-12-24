@@ -35,6 +35,10 @@ Quality graphicsPreset() {
     return high ? Quality::High : Quality::Core;
 }
 
+FString paintKey(int index) {
+    return FString::Printf(TEXT("Finish%d"), index + 1);
+}
+
 float stick(float amount, float dead) {
     return std::copysign(sat((std::abs(amount) - dead) / (1 - dead)), amount);
 }
@@ -95,10 +99,12 @@ void buttons(APlayerController& pc, Game& game) {
     for (int i = 0; i < ModelCount; ++i)
         if (pressed(numbers[i])) game.action(Action(int(Action::Pick1) + i));
     if (game.paused()) {
-        if (pressed(EKeys::Up) || pressed(EKeys::Left) ||
-            pressed(EKeys::Gamepad_DPad_Up) || pressed(EKeys::Gamepad_DPad_Left)) game.action(Action::Prev);
-        if (pressed(EKeys::Down) || pressed(EKeys::Right) ||
-            pressed(EKeys::Gamepad_DPad_Down) || pressed(EKeys::Gamepad_DPad_Right)) game.action(Action::Next);
+        if (pressed(EKeys::Up) || pressed(EKeys::Gamepad_DPad_Up)) game.action(Action::Prev);
+        if (pressed(EKeys::Down) || pressed(EKeys::Gamepad_DPad_Down)) game.action(Action::Next);
+        if (pressed(EKeys::Left) || pressed(EKeys::Gamepad_DPad_Left))
+            game.action(game.screen == Screen::Garage ? Action::PrevFinish : Action::Prev);
+        if (pressed(EKeys::Right) || pressed(EKeys::Gamepad_DPad_Right))
+            game.action(game.screen == Screen::Garage ? Action::NextFinish : Action::Next);
         if (pressed(EKeys::Enter) || pressed(EKeys::Gamepad_FaceButton_Bottom)) game.action(Action::Confirm);
     } else {
         if (pressed(EKeys::Gamepad_DPad_Up)) game.action(Action::Garage);
@@ -244,6 +250,13 @@ ANightspanPawn::ANightspanPawn() {
 void ANightspanPawn::BeginPlay() {
     Super::BeginPlay();
     Runtime = MakeShared<FNightspanRuntime>();
+    if (GConfig && !Runtime->isDrivingReplay()) {
+        for (int i = 0; i < night::ModelCount; ++i) {
+            int32 finish = 0;
+            if (GConfig->GetInt(TEXT("Nightspan"), *paintKey(i), finish, GGameUserSettingsIni) &&
+                finish >= 0 && finish < night::FinishCount) Runtime->game.finishes[i] = finish;
+        }
+    }
     DisplayFont = night::host::createFont(this);
     auto* Driver = Cast<APlayerController>(GetController());
     if (Driver) {
@@ -314,6 +327,8 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     const auto OldScreen = Game.screen;
     const auto OldView = Game.view;
     const auto OldCar = Game.player.model;
+    const auto OldFinishes = Game.finishes;
+    float AudioDelta = DeltaSeconds;
     const bool Ready = !State.scene || State.scene->ready();
     if (Ready) {
         const uint64 PreviousInput = State.inputStart;
@@ -326,6 +341,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
         if (State.playback) {
             PlayerInput = State.playback->usePlayerInput();
             State.playback->frame(Game, Step, Input, State.inputStart);
+            AudioDelta = Step;
         }
 #endif
         if (Driver && PlayerInput) {
@@ -360,8 +376,12 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
         FPlatformMisc::RequestExit(false);
         return;
     }
-    if (OldQuality != Game.quality && GConfig && !State.isDrivingReplay()) {
-        GConfig->SetBool(TEXT("Nightspan"), TEXT("High"), Game.quality == night::Quality::High, GGameUserSettingsIni);
+    if ((OldQuality != Game.quality || OldFinishes != Game.finishes) && GConfig && !State.isDrivingReplay()) {
+        if (OldQuality != Game.quality)
+            GConfig->SetBool(TEXT("Nightspan"), TEXT("High"), Game.quality == night::Quality::High, GGameUserSettingsIni);
+        for (int i = 0; i < night::ModelCount; ++i)
+            if (OldFinishes[i] != Game.finishes[i])
+                GConfig->SetInt(TEXT("Nightspan"), *paintKey(i), Game.finishes[i], GGameUserSettingsIni);
         GConfig->Flush(false, GGameUserSettingsIni);
     }
     const auto Lens = Game.camera();
@@ -373,7 +393,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
         State.scene->update(Game, DeltaSeconds, night::radians(Camera->FieldOfView));
         State.lighting->update(Game, State.scene->vehicleLights(), State.scene->streetLights(), DeltaSeconds);
     }
-    if (State.audio) State.audio->update(Game, DeltaSeconds);
+    if (State.audio) State.audio->update(Game, AudioDelta);
     State.updatePhoto(Driver);
 }
 

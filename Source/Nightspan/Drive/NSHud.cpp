@@ -526,9 +526,18 @@ void garage(Canvas& c, const Game& game) {
                 game.gamepad ? "" : std::to_string(i+1), model == game.player.model);
     }
     const Spec& car = spec(static_cast<Model>(selected));
-    paragraph(c, p+V2{0,350}, car.description, 254, 16);
-    c.text(p+V2{0,415}, whole(car.mass)+" kg", 17, Paper);
-    c.text(p+V2{254,415}, whole(car.redline)+" rpm", 17, Silver, Align::Right);
+    paragraph(c, p+V2{0,345}, car.description, 254, 16);
+    c.text(p+V2{0,398}, whole(car.mass)+" kg", 17, Paper);
+    c.text(p+V2{254,398}, whole(car.redline)+" rpm", 17, Silver, Align::Right);
+
+    c.text(p+V2{0,433}, "Paint", 17, Paper);
+    c.text(p+V2{254,434}, game.gamepad ? "D-pad left/right" : "Left / Right", 15, Silver, Align::Right);
+    for (int i = 0; i < FinishCount; ++i) {
+        const V2 at = p+V2{40.f+18*i,431};
+        if (i == game.previewFinish) outline(c, at, {18,22}, Amber, 1.5f);
+        else c.rect(at+V2{2,2}, {14,18}, Rule);
+        c.rect(at+V2{3,3}, {12,16}, paintColor(car.model,i));
+    }
     menuFooter(c, game, p+V2{0,470}, 254, "Drive");
 }
 

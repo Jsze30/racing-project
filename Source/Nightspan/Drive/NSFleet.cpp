@@ -295,9 +295,18 @@ void streetTraffic(Tile& out, const City& city, const Traffic& traffic,
 
 } // namespace
 
-FleetMesh vehicleMesh(Model model) {
+RGB paintColor(Model model, int finish) {
+    // The motor co-op stocks six enamels beside each factory finish.
+    const RGB colors[] = {spec(model).color, 0xf6b42e, 0x3784ed, 0x65d447,
+                          0xc33286, model == Model::Alba ? 0xcd291fU : 0xeeeae2U, 0x252a36};
+    static_assert(std::size(colors) == FinishCount);
+    return colors[finish >= 0 && finish < FinishCount ? finish : 0];
+}
+
+FleetMesh vehicleMesh(Model model, int finish) {
     FleetMesh result;
-    const Spec& s = spec(model);
+    Spec s = spec(model);
+    s.color = paintColor(model,finish);
     Geo body{result.body};
     switch (s.model) {
     case Model::Kestrel: kestrel(body,s); break;
@@ -323,15 +332,22 @@ Frame wheelFrame(const Vehicle& v, int wheelIndex) {
     return v.body().compose(mount.compose(spin));
 }
 
-void movingScene(Tile& out, const City& city, const Vehicle& player, const Traffic& traffic,
-                 double time, bool cockpit, int detail, const Frame& eye, float horizontalFov) {
-    const Geo body{out.mesh,player.body()};
+void movingScene(Tile& out, Mesh& hardware, const City& city, const Vehicle& player, const Traffic& traffic,
+                 double time, bool cockpit, int detail, int finish, const Frame& eye, float horizontalFov) {
+    const Geo body{hardware,player.body()};
     const Spec& s = spec(player.model);
     contactPatch({out.mesh,groundFrame(city,player)},s.length,s.width,s.bike);
     movingParts(body,player,time);
     if (cockpit) liveCabin(body,player);
     if (player.model == Model::Kite) kiteSuspension(body,player);
     if (player.model == Model::Wraith) wraithSuspension(body,player);
+    // The cached mudguards, cockpit and moving aero use the factory enamel.
+    // Refinish the player's copy, leaving the shared parts and traffic untouched.
+    if (finish) {
+        const RGB color = paintColor(player.model,finish);
+        for (auto& vertex : hardware.vertices)
+            if (vertex.mat.color == s.color) vertex.mat.color = color;
+    }
     playerLights(out.lights,player,body.frame);
     signalGeometry(out.mesh,city,player.p,time);
     cityMotion(out.mesh,city,player.p,time,detail);

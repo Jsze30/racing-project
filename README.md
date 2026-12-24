@@ -13,6 +13,8 @@ Pick one of four original cars or two motorcycles, set a route or just drive.
 Ease left out of the garage onto Ferry Street.
 For a skyline view, set a route to Highbank and take the pass up to the old beacon.
 Open the city atlas to read the history of each district.
+In the garage, use up and down to select a vehicle and left and right to try its seven paint finishes.
+Choose Drive to save that vehicle's color, or go back to discard the preview.
 
 | Action | Keyboard and mouse | Controller with Xbox button labels |
 | --- | --- | --- |
@@ -21,6 +23,7 @@ Open the city atlas to read the history of each district.
 | Handbrake | Space | A |
 | Camera, look around, rear view | C, mouse, hold Q | Y, right stick, hold RB |
 | Garage | G or 1 to 6 | D-pad up |
+| Preview paint in the garage | Left / Right | D-pad left / right |
 | City atlas and routes | M or Tab | D-pad right |
 | Select and confirm | Arrows, Return | D-pad, A |
 | Return to the road after a crash | Hold Backspace for one second | Hold D-pad left for one second |

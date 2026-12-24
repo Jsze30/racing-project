@@ -109,6 +109,7 @@ void show(Game& game, Screen next, int focus = 0) {
     else if (game.screen == Screen::Pause) game.pauseSelection = game.selection;
     game.screen = next;
     game.selection = focus;
+    if (next == Screen::Garage) game.previewFinish = game.finishes[focus];
     game.resetTime = 0;
     game.needResetRelease = game.filtered.reset;
     game.filtered = {};
@@ -208,7 +209,15 @@ void Game::action(Action command) {
     const int pick = int(command) - int(Action::Pick1);
     if (pick >= 0 && pick < ModelCount && (screen == Screen::Drive || screen == Screen::Garage)) {
         if (screen != Screen::Garage) show(*this, Screen::Garage, pick);
-        else selection = pick;
+        else if (selection != pick) {
+            selection = pick;
+            previewFinish = finishes[pick];
+        }
+        return;
+    }
+    if (screen == Screen::Garage && (command == Action::PrevFinish || command == Action::NextFinish)) {
+        const int step = command == Action::NextFinish ? 1 : -1;
+        previewFinish = (previewFinish + step + FinishCount) % FinishCount;
         return;
     }
     if (command == Action::Back || command == Action::Pause) {
@@ -268,6 +277,7 @@ void Game::action(Action command) {
         const int step = command == Action::Next ? 1 : -1;
         selection = screen == Screen::Pause ? std::clamp(selection + step, 0, count - 1)
                                             : (selection + count + step) % count;
+        if (screen == Screen::Garage) previewFinish = finishes[selection];
         return;
     }
     if (command != Action::Confirm) return;
@@ -282,6 +292,7 @@ void Game::action(Action command) {
         }
     } else if (screen == Screen::Garage) {
         const Model model = Model(selection);
+        finishes[selection] = previewFinish;
         if (model != player.model) setVehicle(model, safeSpawn(*this, model));
         show(*this, Screen::Drive);
     } else {

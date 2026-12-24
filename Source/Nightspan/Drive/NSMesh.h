@@ -122,8 +122,10 @@ struct FleetMesh {
     Mesh body,cockpit;
     std::array<Mesh,4> wheels;
 };
-FleetMesh vehicleMesh(Model model);
+constexpr int FinishCount=7;
+RGB paintColor(Model model,int finish);
+FleetMesh vehicleMesh(Model model,int finish=0);
 Frame wheelFrame(const Vehicle& vehicle,int wheelIndex);
-void movingScene(Tile& out,const City& city,const Vehicle& player,const Traffic& traffic,
-                 double time,bool cockpit,int detail,const Frame& eye={},float horizontalFov=0);
+void movingScene(Tile& out,Mesh& hardware,const City& city,const Vehicle& player,const Traffic& traffic,
+                 double time,bool cockpit,int detail,int finish,const Frame& eye={},float horizontalFov=0);
 } // namespace night

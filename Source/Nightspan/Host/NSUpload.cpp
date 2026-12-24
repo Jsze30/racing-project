@@ -84,7 +84,7 @@ public:
         return mesh;
     }
 
-    void set(UProceduralMeshComponent* mesh, const Mesh& data, V3 origin) override {
+    void set(UProceduralMeshComponent* mesh, const Mesh& data, V3 origin, UMaterialInterface* paint) override {
         check(IsInGameThread());
         const FVector base = vector(origin);
         const FTransform transform(base * centimetersPerMeter);
@@ -169,7 +169,8 @@ public:
         for (int32 i = 0; i < count; ++i) {
             if (!sections[i]) continue;
             for (auto& v : sections[i]->ProcVertexBuffer) finishTangent(v);
-            if (mesh->GetMaterial(i) != materials[i].Get()) mesh->SetMaterial(i, materials[i].Get());
+            auto* material = i == int32(Surface::Paint) && paint ? paint : materials[i].Get();
+            if (mesh->GetMaterial(i) != material) mesh->SetMaterial(i, material);
         }
         mesh->SetWorldTransform(transform);
         mesh->SetProcMeshSection(publish, staging);

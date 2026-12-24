@@ -222,7 +222,10 @@ class StreamedScene final : public Scene {
     UProceduralMeshComponent* cabin = nullptr;
     std::array<UProceduralMeshComponent*,4> wheels{};
     UProceduralMeshComponent* moving = nullptr;
+    UProceduralMeshComponent* hardware = nullptr;
     Model model = Model::Kestrel;
+    int finish = 0;
+    Mesh parts;
     Tile motion;
     std::vector<Lamp> fixtures;
     V3 focus{};
@@ -449,14 +452,16 @@ class StreamedScene final : public Scene {
         const bool interior = game.view == View::Cockpit && game.screen != Screen::Garage
                            && game.screen != Screen::Photo && !lens.hideCar;
         const bool exterior = !interior && !lens.hideCar;
-        const bool changed = !body || car.model != model;
+        const bool changed = !body || car.model != model || game.finish() != finish;
         if (changed) {
             model = car.model;
-            const FleetMesh fleet = vehicleMesh(model);
+            finish = game.finish();
+            const FleetMesh fleet = vehicleMesh(model,finish);
             if (!body) {
                 body = upload->create(true);
                 cabin = upload->create(false);
                 moving = upload->create(false);
+                hardware = upload->create(true);
             }
             upload->set(body, fleet.body);
             upload->set(cabin, fleet.cockpit);
@@ -485,8 +490,13 @@ class StreamedScene final : public Scene {
         motion.mesh.vertices.clear();
         motion.mesh.indices.clear();
         motion.lights.clear();
-        movingScene(motion,*city,car,game.traffic,game.seconds,interior,quality == Quality::High ? 0 : 1,
+        parts.vertices.clear();
+        parts.indices.clear();
+        movingScene(motion,parts,*city,car,game.traffic,game.seconds,interior,quality == Quality::High ? 0 : 1,finish,
                     pose(lens.p,lens.yaw,lens.pitch,lens.roll), fov);
+        // Use the same reflection as the body on active aero and suspension.
+        // Traffic and street furniture never inherit the player's environment.
+        upload->set(hardware,parts,car.p,body->GetMaterial(int32(Surface::Paint)));
         upload->set(moving,motion.mesh,car.p);
         lastTime = sampleTime;
         lastFov = fov;
@@ -523,7 +533,7 @@ public:
             || dot(car.velocity.xy(), travel) < -1.f || dot(dir(lens.yaw), look) < .9f)
             plan(car,lens);
         stream(car,lens);
-        const bool newCabin = !cabin || model != car.model;
+        const bool newCabin = !cabin || model != car.model || game.finish() != finish;
         updateVehicle(game,car,lens,qualityChanged,horizontalFov);
         if (warmed) rear.update(cabin,car,quality,game.seconds,newCabin || qualityChanged);
         reflection.update(visible,car.p,warmed && body->IsVisible() && quality == Quality::High,dt);

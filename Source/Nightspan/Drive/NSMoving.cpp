@@ -240,71 +240,120 @@ void activeLamps(Geo g, const Vehicle& v) {
     }
 }
 
-// Blade-local X points into the airflow, Y runs along the hinge.
-// The tip sections shorten at both ends while the center spans the full tray.
+constexpr Mat foilCarbon{0x182029, .29f, .31f};
+constexpr float trayDepth = .045f;
+
+// Each sample gives distance aft as a fraction of chord, then the painted
+// crown and carbon underside in multiples of the hinge-to-deck height.
+constexpr V3 pinSection{.32f,1.f,-.80f};
+
+// The section rounds over the pivot, then turns up into a thin trailing lip.
 void aerofoil(Geo blade, float halfSpan, float chord, float height, Mat skin, Mat trim) {
-    constexpr Mat carbon{0x182029, .29f, .31f};
-    const auto profile = [&](float station) {
-        const float y = station * halfSpan;
-        const float tip = std::abs(station) == 1.f ? 1.f : 0.f;
-        const float nose = -.12f * tip * chord;
-        const float tail = (-1.f + .18f * tip) * chord;
-        const float h = height * (1.f - .35f * tip);
-        return std::array<V3, 6>{{
-            {nose,y,0}, {nose - .10f*chord,y,h}, {-.46f*chord,y,h},
-            {tail,y,.31f*h}, {tail,y,-.25f*h}, {-.32f*chord,y,-h}
-        }};
+    constexpr V3 section[] = {
+        {0,0,0}, {.008f,.145f,-.092f}, {.025f,.30f,-.24f}, {.075f,.61f,-.47f},
+        {.17f,.89f,-.69f}, pinSection, {.52f,.92f,-.69f}, {.74f,.72f,-.31f},
+        {.87f,.66f,.05f}, {.95f,.71f,.34f}, {1.f,.82f,.60f}
     };
-    auto previous = profile(-1);
-    for (std::size_t i = 1; i + 1 < previous.size(); ++i)
-        blade.tri(previous[0], previous[i], previous[i+1], trim);
-    for (float station : {-.78f, .78f, 1.f}) {
-        const auto next = profile(station);
-        for (std::size_t i = 0; i < next.size(); ++i) {
-            const std::size_t j = (i + 1) % next.size();
-            const Mat m = i == 3 ? trim : (i >= 4 || i == 0 ? carbon : skin);
-            blade.quad(previous[i], next[i], next[j], previous[j], m);
+    constexpr float span[] = {-1.f,-.93f,-.74f,0,.74f,.93f,1.f};
+    constexpr int rows = std::size(span), cols = std::size(section);
+    V3 upper[rows][cols], lower[rows][cols];
+    for (int i = 0; i < rows; ++i) {
+        const float t = span[i];
+        const float tip = sat((std::abs(t)-.74f)/.26f);
+        const float sweep = tip*tip;
+        const float scale = height * (1.f - .22f*sweep);
+        const float crown = scale - height*.14f*t*t;
+        for (int j = 0; j < cols; ++j) {
+            const auto [u,top,bottom] = section[j];
+            const float x = lerp(.07f*sweep,1.f-.10f*sweep,u);
+            const V2 plan{-chord*x,halfSpan*t};
+            upper[i][j] = {plan,crown*top};
+            lower[i][j] = {plan,(bottom > 0 ? crown : scale)*bottom};
         }
-        previous = next;
     }
-    for (std::size_t i = 1; i + 1 < previous.size(); ++i)
-        blade.tri(previous[0], previous[i+1], previous[i], trim);
+    // Share tangent normals across the skin, splitting only at the metal edges.
+    auto surface = [&](const auto& points, bool top) {
+        for (int i = 0; i < rows; ++i) {
+            V3 previous{};
+            for (int j = 0; j < cols; ++j) {
+                const V3 p = points[i][j];
+                const V3 across = points[std::min(i+1,rows-1)][j] - points[std::max(0,i-1)][j];
+                const V3 next = j+1 < cols ? unit(points[i][j+1]-p) : V3{};
+                const V3 along = previous + next;
+                previous = next;
+                const V3 n = cross(across,j == 0 ? Up : (top ? along : -along));
+                const auto d = blade.vertex(p,n,{span[i],section[j].x},top ? skin : foilCarbon);
+                if (!i || !j) continue;
+                const auto a = d-cols-1, b = d-1, c = d-cols;
+                blade.face(a,top ? b : c,d);
+                blade.face(a,d,top ? c : b);
+            }
+        }
+    };
+    surface(upper,true);
+    surface(lower,false);
+    for (int i = 1; i < rows; ++i)
+        blade.quad(upper[i-1][cols-1],upper[i][cols-1],lower[i][cols-1],lower[i-1][cols-1],trim);
+    for (int i : {0,rows-1}) {
+        for (int j = 1; j < cols; ++j) {
+            const int a = i ? j : j-1, b = i ? j-1 : j;
+            if (j == 1) blade.tri(upper[i][a],upper[i][b],lower[i][j],trim);
+            else blade.quad(upper[i][a],upper[i][b],lower[i][b],lower[i][a],trim);
+        }
+    }
 }
 
-void hingeBearing(Geo base, float station) {
+// The hinge line is only 4 mm from the forward return. Taper the bearing
+// up to the pivot and leave the bottom open where it sits on the tray.
+void hingeBearing(Geo base, float station, float height) {
+    const float floor = height-trayDepth;
     constexpr Mat graphite = steel(0x414951);
-    base.box({-.006f,station,-.020f}, {.018f,.048f,.024f}, graphite);
-    base.tube({0,station-.035f,0}, {0,station+.035f,0}, .011f, graphite, 8);
+    const auto cheek = [&](float y) {
+        return std::array<V3,5>{{{.002f,y,floor},{.002f,y,-.006f},{0,y,0},
+                                 {-.009f,y,-.007f},{-.014f,y,floor}}};
+    };
+    const auto a = cheek(station-.024f), b = cheek(station+.024f);
+    for (int i = 0; i < 4; ++i)
+        base.quad(a[i],b[i],b[i+1],a[i+1],graphite);
+    base.quad(a[0],a[1],a[3],a[4],graphite);
+    base.tri(a[1],a[2],a[3],graphite);
+    base.quad(b[4],b[3],b[1],b[0],graphite);
+    base.tri(b[3],b[2],b[1],graphite);
 }
 
-void actuator(Geo base, Frame hinge, float chord, float station) {
-    const V3 foot{-.82f * chord, station, -.027f};
-    const V3 pin = hinge.point({-.32f * chord, station, -.020f});
-    const V3 collar = foot + unit(pin - foot) * (.42f * chord);
-    base.tube(foot, collar, .0075f, steel(0x505966), 6);
-    base.tube(collar, pin, .0045f, steel(0xbac4c9, .19f), 6, false);
-    base.tube(foot - V3{0,.016f,0}, foot + V3{0,.016f,0}, .010f, steel(0x323941), 6);
-    base.tube(pin - V3{0,.014f,0}, pin + V3{0,.014f,0}, .009f, steel(0x5d6874), 6);
+void actuator(Geo base, Frame hinge, float chord, float height, float station) {
+    constexpr float footRadius = .007f;
+    const V3 foot{-.82f * chord, station, height-trayDepth+footRadius};
+    const V3 pin{-pinSection.x * chord, station, -.020f};
+    const V3 collar = foot + unit(hinge.point(pin) - foot) * (.42f * chord);
+    base.tube(foot, collar, .0055f, foilCarbon, 8);
+    base.tube(collar, hinge.point(pin), .0035f, steel(0xbac4c9, .19f), 8, false);
+    base.tube(foot - V3{0,.016f,0}, foot + V3{0,.016f,0}, footRadius, steel(0x323941), 8);
+    // Carry the pin with the deepest part of the lower skin.
+    base.local(hinge).tube(pin - V3{0,.014f,0}, pin + V3{0,.014f,0},
+                           pinSection.z*height-pin.z, steel(0x5d6874), 8);
 }
 
 void airbrake(Geo g, const Spec& s, float deployment) {
+    constexpr float chord = .365f, height = .015f;
     const Geo base = g.local({-1.780f,0,.805f});
     const Frame hinge = pose({}, 0, -radians(55) * deployment);
-    aerofoil(base.local(hinge), .660f, .365f, .015f, lacquer(s.color), steel(0xb88a52));
+    aerofoil(base.local(hinge), .660f, chord, height, lacquer(s.color), steel(0xb88a52));
     for (float side : {-1.f, 1.f}) {
-        hingeBearing(base, .432f * side);
-        actuator(base, hinge, .365f, .342f * side);
+        hingeBearing(base, .432f * side, height);
+        actuator(base, hinge, chord, height, .342f * side);
     }
 }
 
 void stabilizers(Geo g, const Spec& s, float deployment) {
+    constexpr float chord = .270f, height = .014f;
     const Frame hinge = pose({}, 0, -radians(65) * deployment);
     for (float side : {-1.f, 1.f}) {
         const Geo base = g.local({-1.805f,.630f*side,.830f}, -side * Pi * .5f);
-        aerofoil(base.local(hinge), .325f, .270f, .014f, lacquer(s.color), steel(0xce8459));
-        hingeBearing(base, -.192f);
-        hingeBearing(base, .192f);
-        actuator(base, hinge, .270f, 0);
+        aerofoil(base.local(hinge), .325f, chord, height, lacquer(s.color), steel(0xce8459));
+        hingeBearing(base, -.192f, height);
+        hingeBearing(base, .192f, height);
+        actuator(base, hinge, chord, height, 0);
     }
 }
 

@@ -530,7 +530,8 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
     // tire-load variations during a sustained lift. Never latch on weak regen.
     constexpr float lampOn = 1.3f, lampOff = 1.1f;
     const bool holding = v.braking && lift[model] > lampOn;
-    const bool coasting = holding && v.accelDemand == 0.f && coast > lampOff * s.mass && regen > 0.f;
+    const float driveForce = std::abs(torque) * lerp(1.f / s.rearRadius, 1.f / s.frontRadius, s.driveFront);
+    const bool coasting = holding && regen > 0.f && coast - driveForce > lampOff * s.mass;
     v.braking = v.brakeDemand > 0.f || controls.handbrake || coasting ||
                 regen > (holding ? lampOff : lampOn) * s.mass;
     const float staticBrake = controls.handbrake ? (1.f - s.frontWeight) * s.mass * Gravity : service;

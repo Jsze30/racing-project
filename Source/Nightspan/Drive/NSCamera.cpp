@@ -256,7 +256,9 @@ void cockpit(Rig& rig, const Vehicle& v, float dt) {
     const float outward = -.02f * clamp(v.ay / Gravity, -1, 1);
     rig.lag.x = damp(rig.lag.x, forward, 30, dt);
     rig.lag.y = damp(rig.lag.y, outward, 30, dt);
-    const V3 eye = v.body().point(s.eye + V3{rig.lag.xy(), 0});
+    // Leave room for the inside grip as the bike leans under the rider.
+    const float setback = s.bike ? (s.electric ? .04f : .09f) : 0.f;
+    const V3 eye = v.body().point(s.eye + V3{rig.lag.x - setback, rig.lag.y, 0});
     const float pitch = v.pitch - radians(s.bike ? 10.f : 5.f);
     const float roll = s.bike ? clamp(.35f * v.roll, -radians(15), radians(15)) : v.roll;
     rig.lens = {eye, v.yaw + rig.orbit, pitch + rig.tilt, roll, 62};

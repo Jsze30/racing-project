@@ -966,6 +966,50 @@ void wingBay(Geo g,float width,Zone zone,unsigned seed,int kind,unsigned& seen,
     }
 }
 
+// Return the lab forecourt around the glazed street sides. Keep the paving
+// above the lower court but below the shoe shadows of people crossing it.
+void campusCorner(Geo shop,const Lot& lot,float shift,float half,int detail) {
+    constexpr float z=-.255f, reach=4.f, band=reach-.32f;
+    constexpr Mat coping{0xbac6c6,.37f,0,0,Surface::Concrete};
+    Rng rng{lot.seed};
+    auto pave=[&](Geo wall,float a,float b) {
+        const int count=detail ? 1 : int(std::round((b-a)/3));
+        const float pitch=(b-a)/count;
+        for (int i=0;i<count;++i) {
+            float y=a+i*pitch, end=y+pitch-(detail ? 0.f : .024f);
+            float shade=detail ? 1.f : rng.range(.91f,1.08f);
+            Mat slab{tint(0x96a7a9,shade),.46f,0,0,Surface::Concrete};
+            wall.quad({-.5f,y,z},{band,y,z},{band,end,z},{-.5f,end,z},slab,
+                      V2{band+.5f,end-y}/2.4f,{0,y/2.4f});
+        }
+    };
+    auto edge=[&](Geo wall,float a,float b) {
+        wall.quad({band,a,z},{reach,a,z},{reach,b,z},{band,b,z},coping,{.13f,(b-a)/2.4f});
+    };
+    Geo face=shop.local({0,-shift,0});
+    const float w=lot.size.y*.5f, back=lot.size.x-.5f;
+    pave(face,-w+.5f,w-.5f);
+    edge(face,lot.streetSides[0] ? -w-reach : -w+.5f,lot.streetSides[1] ? w+reach : w-.5f);
+    for (float side : {-1.f,1.f}) {
+        if (!lot.streetSides[side>0]) continue;
+        Geo flank=face.local({0,side*w,0},side*Pi*.5f);
+        float a=side>0 ? -band : -back, b=side>0 ? back : band;
+        pave(flank,a,b);
+        edge(flank,a,b);
+    }
+
+    // Three short rises from the court to the existing 160 mm door step.
+    auto tread=[&](float x,float low,float high,Mat m) {
+        shop.quad({0,-half,high},{x,-half,high},{x,half,high},{0,half,high},m,{x/2.4f,half/1.2f});
+        front(shop,x,0,(low+high)*.5f,2*half,high-low,stone);
+        for (float side : {-1.f,1.f})
+            front(shop.local({x*.5f,side*half,0},side*Pi*.5f),0,0,(low+high)*.5f,x,high-low,stone);
+    };
+    if (detail) return tread(1.88f,-.27f,.02f,stone);
+    tread(1.88f,-.27f,-.115f,stone);
+    tread(1.61f,-.115f,.02f,coping);
+}
+
 // Between the housing piers, the first window turns the street tenant's
 // room around the corner. Keep the rear delivery door clear in Lantern.
 void cornerShop(Geo lotFrame,const Lot& lot,float side,int room,RGB paint,bool closed,unsigned seen,int detail) {
@@ -1079,6 +1123,9 @@ void shopGeometry(Tile& out,const Lot& lot,int detail) {
         }
         return;
     }
+
+    if (zone==Zone::Helix && (lot.streetSides[0] || lot.streetSides[1]))
+        campusCorner(g,lot,shift,half,detail);
 
     // Preserve the same shop boundaries and lit slots through the distance swap.
     const float hatchSide=shift>0 ? -1.f : 1.f;
