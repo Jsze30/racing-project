@@ -94,6 +94,9 @@ void PhoneController::update(Game& game, Controls& input, bool focused) {
             stop("Paused from phone");
             return;
         }
+        // Repair is a single press, even if the acknowledgement is lost.
+        // It must not clear a held pedal or resume a paused game.
+        if (sample[6] == 4 && focused && mode==1) game.action(Action::Repair);
         if (sample[6] == 1 && focused && released && (mode==0 || mode==2)) {
             if (pairing) game.action(Action::Back);
             game.action(Action::Pause);

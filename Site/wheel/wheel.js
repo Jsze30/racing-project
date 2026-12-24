@@ -9,7 +9,7 @@ const welcome = element("welcome");
 const wheel = element("wheel");
 const start = /** @type {HTMLButtonElement} */ (element("start"));
 const action = /** @type {HTMLButtonElement} */ (element("action"));
-const center = element("center");
+const repair = /** @type {HTMLButtonElement} */ (element("repair"));
 const message = element("message");
 const mph = element("mph");
 const gear = element("gear");
@@ -21,10 +21,10 @@ function pairingFromFragment() {
   const fragment = location.hash;
   if (fragment) history.replaceState(null, "", location.pathname);
   if (location.origin !== "https://racing-project-gamma.vercel.app" || !/^\/wheel\/?$/.test(location.pathname)) return null;
-  const match = /^#(\d{1,3}(?:\.\d{1,3}){3}):([1-9]\d{0,4})\/([\w-]{21}[AQgw])\/([\w-]{42}[AEIMQUYcgkosw048])$/.exec(fragment);
+  const match = /^#(\d{1,3}(?:\.\d{1,3}){3}):([1-9]\d{0,4})\/([\w-]{21}[AQgw])\/([\w-]{42}[AEIMQUYcgkosw048])(?:\/(2))?$/.exec(fragment);
   if (!match) return null;
 
-  const [, address, port, token, pin] = match;
+  const [, address, port, token, pin, version] = match;
   const octets = address.split(".").map(Number);
   if (octets.join(".") !== address || octets.some(n => n > 255) || Number(port) > 65535) return null;
   const [a, b] = octets;
@@ -33,7 +33,7 @@ function pairingFromFragment() {
 
   const bytes = atob(pin.replace(/-/g, "+").replace(/_/g, "/") + "=");
   const value = Uint8Array.from(bytes, c => c.charCodeAt(0));
-  return { url: `https://${address}:${port}/drive/${token}`, value };
+  return { url: `https://${address}:${port}/drive/${token}`, value, canRepair: version === "2" };
 }
 
 const pairing = pairingFromFragment();
@@ -62,7 +62,7 @@ if (!pairing) {
   start.addEventListener("click", connect);
 }
 
-const NONE = 0, DRIVE = 1, PAUSE = 2, DISCONNECT = 3;
+const NONE = 0, DRIVE = 1, PAUSE = 2, DISCONNECT = 3, REPAIR = 4;
 const PAIRED = 0, DRIVING = 1, MENU = 3;
 /** @param {number} value */
 const clamp = value => Math.max(-1, Math.min(1, value));
@@ -78,13 +78,26 @@ async function enableMotion() {
   }
 }
 
+// Fullscreen and orientation locking are optional on mobile browsers.
+// The wheel uses a rotated layout when the OS keeps the tab in portrait.
+async function landscape() {
+  const orientation = /** @type {ScreenOrientation & {lock?: (mode: string) => Promise<void>}} */ (screen.orientation);
+  if (!orientation?.lock || !matchMedia("(pointer: coarse)").matches) return;
+  if (!document.fullscreenElement && document.fullscreenEnabled) {
+    try { await document.documentElement.requestFullscreen({ navigationUI: "hide" }); } catch {}
+  }
+  try { await orientation.lock("landscape"); } catch {}
+}
+
 async function connect() {
   if (start.disabled || !pairing) return;
   start.disabled = true;
   start.textContent = "Connecting…";
   message.textContent = "";
 
-  const motion = await enableMotion();
+  const permission = enableMotion();
+  void landscape();
+  const motion = await permission;
   if (document.hidden) {
     showStart("", true);
     return;
@@ -180,6 +193,7 @@ function controller(writer, signal, close, motion) {
   const [gas, brake] = pedals;
   let state = -1;
   let startRequested = true;
+  let suspended = document.hidden;
   let sequence = 0;
   let command = NONE;
   let commandId = 0;
@@ -194,7 +208,7 @@ function controller(writer, signal, close, motion) {
 
   /** @type {number | null} */
   let origin = null;
-  let angle = 0;
+  let sideways = false;
   let lastSample = -Infinity;
   let calibrateUntil = 0;
   let tilt = 0;
@@ -203,7 +217,10 @@ function controller(writer, signal, close, motion) {
 
   function updateControls() {
     for (const { button } of pedals) button.disabled = !driving;
-    action.disabled = command !== NONE || state === MENU;
+    // A repair must never interrupt a held pedal or block Pause.
+    repair.disabled = !pairing?.canRepair || !driving || command !== NONE;
+    repair.textContent = !pairing?.canRepair ? "Q on Mac to repair" : command === REPAIR ? "Repairing…" : "Repair";
+    action.disabled = (command !== NONE && command !== REPAIR) || state === MENU;
     action.classList.toggle("resume", !driving && !action.disabled);
     action.textContent = state === MENU ? "Use your Mac"
       : command === DRIVE ? "Starting…"
@@ -221,17 +238,19 @@ function controller(writer, signal, close, motion) {
 
   /** @param {number} next */
   function request(next) {
-    driving = false;
-    neutral();
+    if (next !== REPAIR) {
+      driving = false;
+      neutral();
+    }
     command = next;
     commandId = commandId % 255 + 1;
     updateControls();
     send();
   }
 
-  function pause() {
-    startRequested = false;
+  function pause(automatic = false) {
     if (!driving && command !== DRIVE) return;
+    startRequested = automatic;
     driving = false;
     neutral();
     command = NONE;
@@ -243,14 +262,11 @@ function controller(writer, signal, close, motion) {
     if (signal.aborted) return;
     const now = performance.now();
     if (driving && (document.hidden || now - lastReply > 180 || now - lastTick > 180)) {
-      pause();
+      pause(true);
       return;
     }
     const hasTilt = now - lastSample < 250;
-    if (hasTilt !== slide.hidden) {
-      center.hidden = !hasTilt;
-      slide.hidden = hasTilt;
-    }
+    if (hasTilt !== slide.hidden) slide.hidden = hasTilt;
     const steer = drag ? drag.value : hasTilt ? tilt : 0;
     needle.style.left = (50 + 50 * steer) + "%";
 
@@ -282,7 +298,7 @@ function controller(writer, signal, close, motion) {
     const now = performance.now();
     if (now - lastReply > 3000) return close();
     const elapsed = now - lastTick;
-    if (state !== -1 && (elapsed > 180 || now - lastReply > 180)) pause();
+    if (state !== -1 && (elapsed > 180 || now - lastReply > 180)) pause(true);
     lastTick = now;
     for (const pedal of pedals) {
       if (pedal.pointer !== null) {
@@ -305,7 +321,7 @@ function controller(writer, signal, close, motion) {
       lastSequence = sequence;
     }
     const now = performance.now();
-    if (state !== -1 && (now - lastReply > 180 || now - lastTick > 180)) pause();
+    if (state !== -1 && (now - lastReply > 180 || now - lastTick > 180)) pause(true);
     lastReply = now;
     const previous = state;
     state = reply.getUint8(0);
@@ -314,27 +330,27 @@ function controller(writer, signal, close, motion) {
     if (previous === -1) {
       welcome.hidden = true;
       wheel.hidden = false;
-      if (startRequested && !document.hidden && state !== MENU) return request(DRIVE);
     }
 
     const acknowledged = command !== NONE && reply.getUint8(4) === commandId;
     if (acknowledged) {
-      driving = command === DRIVE && state === DRIVING && !document.hidden;
+      if (command !== REPAIR) driving = command === DRIVE && state === DRIVING && !suspended;
       command = NONE;
     }
-    if (state !== DRIVING) driving = false;
+    // A Mac-side resume is authoritative. For brief interruptions, wait
+    // for a fresh reply and the pause acknowledgement before resuming.
+    if (state !== DRIVING || suspended || document.hidden) driving = false;
+    else if (command === NONE && previous !== DRIVING) driving = true;
     if (!driving) neutral();
+    if (startRequested && command === NONE && !suspended && !document.hidden && state !== MENU) {
+      startRequested = false;
+      if (state !== DRIVING) return request(DRIVE);
+      driving = true;
+    }
     if (acknowledged || state !== previous) {
       updateControls();
       send();
     }
-  }
-
-  function recenter() {
-    calibrateUntil = 0;
-    origin = performance.now() - lastSample < 250 ? angle : null;
-    tilt = 0;
-    send();
   }
 
   /** @param {DeviceMotionEvent} event */
@@ -348,7 +364,13 @@ function controller(writer, signal, close, motion) {
     const dt = now - lastSample;
     lastSample = now;
     // Relative angles cancel both landscape rotations and reversed gravity axes.
-    angle = Math.atan2(-g.x, g.y) * 180 / Math.PI;
+    const angle = Math.atan2(-g.x, g.y) * 180 / Math.PI;
+    // A portrait-locked browser does not emit orientationchange when
+    // the driver turns the phone sideways after scanning the code.
+    if (!sideways && Math.abs(g.x) > 1.6 * Math.abs(g.y)) {
+      sideways = true;
+      origin = null;
+    }
     if (origin === null) calibrateUntil = now + 160;
     if (origin === null || now < calibrateUntil) origin = angle;
     const degrees = (angle - origin + 540) % 360 - 180;
@@ -361,19 +383,30 @@ function controller(writer, signal, close, motion) {
   function rotate() {
     neutral();
     origin = null;
+    sideways = false;
     lastSample = -Infinity;
     tilt = 0;
     send();
+  }
+
+  const portrait = matchMedia("(orientation: portrait)");
+  portrait.addEventListener("change", rotate, { signal });
+  /** @param {PointerEvent} event */
+  function horizontal(event) {
+    return portrait.matches ? event.clientY : event.clientX;
   }
 
   /** @param {PointerEvent} event @param {boolean} onPedal */
   function beginDrag(event, onPedal) {
     if (drag) return;
     const rect = steering.getBoundingClientRect();
+    const width = portrait.matches ? rect.height : rect.width;
+    const offset = portrait.matches ? rect.top : rect.left;
+    const extent = portrait.matches ? innerHeight : innerWidth;
     drag = {
       pointer: event.pointerId,
-      start: onPedal ? event.clientX : rect.left + rect.width / 2,
-      range: onPedal ? Math.min(90, innerWidth * .16) : rect.width * .45,
+      start: onPedal ? horizontal(event) : offset + width / 2,
+      range: onPedal ? Math.min(90, extent * .16) : width * .45,
       value: 0,
     };
     move(event);
@@ -382,7 +415,7 @@ function controller(writer, signal, close, motion) {
   /** @param {PointerEvent} event */
   function move(event) {
     if (drag?.pointer !== event.pointerId) return;
-    drag.value = clamp((event.clientX - drag.start) / drag.range);
+    drag.value = clamp((horizontal(event) - drag.start) / drag.range);
   }
 
   /** @param {PointerEvent} event */
@@ -424,23 +457,47 @@ function controller(writer, signal, close, motion) {
   if (motion) window.addEventListener("devicemotion", onMotion, { signal });
   if (screen.orientation) screen.orientation.addEventListener("change", rotate, { signal });
   else window.addEventListener("orientationchange", rotate, { signal });
-  center.addEventListener("click", recenter, { signal });
+  function requestRepair() {
+    if (pairing?.canRepair && driving && command === NONE && !document.hidden) request(REPAIR);
+  }
+  // Browsers can suppress the click from a second finger while the first
+  // is holding the gas. Handle touch on contact and keep keyboard activation.
+  repair.addEventListener("pointerdown", event => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    requestRepair();
+  }, { signal });
+  repair.addEventListener("click", event => {
+    if (!event.detail) requestRepair();
+  }, { signal });
   action.addEventListener("click", () => {
     if (driving) pause();
     else if (command === NONE && state !== MENU && !document.hidden) request(DRIVE);
   }, { signal });
+  function suspend() {
+    suspended = true;
+    pause(true);
+  }
+  function resume() {
+    if (document.hidden || !suspended) return;
+    suspended = false;
+    rotate();
+  }
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) pause();
-    else send();
+    if (document.hidden) suspend();
+    else resume();
   }, { signal });
-  window.addEventListener("blur", pause, { signal });
+  window.addEventListener("blur", suspend, { signal });
+  window.addEventListener("focus", resume, { signal });
   window.addEventListener("pagehide", event => {
-    pause();
+    suspend();
     if (!event.persisted) request(DISCONNECT);
   }, { signal });
   signal.addEventListener("abort", () => {
     clearTimeout(timer);
     neutral();
+    try { screen.orientation?.unlock?.(); } catch {}
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   });
 
   // Confirm the local link with neutral input and command ID zero before Drive.

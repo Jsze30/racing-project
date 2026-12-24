@@ -76,7 +76,7 @@ async fn exchange(link: Connection, shared: &Shared) {
         };
         let seq = u16::from_le_bytes([packet[0], packet[1]]);
         if last_sequence.is_some_and(|last| (seq.wrapping_sub(last) as i16) <= 0)
-            || packet[6] > 3
+            || packet[6] > 4
             || (packet[6] != 0 && packet[7] == 0)
         {
             continue;
@@ -131,7 +131,9 @@ async fn serve(shared: &Shared) -> Result<Phase, Box<dyn std::error::Error>> {
         .build();
     let server = Endpoint::server(config)?;
     let host = server.local_addr()?.to_string();
-    let url = format!("{ORIGIN}/wheel/#{host}/{token}/{pin}");
+    // Only advertise the in-drive repair button to clients with a game
+    // that understands the new command. The fragment stays on the phone.
+    let url = format!("{ORIGIN}/wheel/#{host}/{token}/{pin}/2");
     let code = QrCode::encode_text(&url, QrCodeEcc::Medium).map_err(|_| "QR overflow")?;
     if code.size() as usize > MAX_SIDE {
         return Ok(Phase::Failed);

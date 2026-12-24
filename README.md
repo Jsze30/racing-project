@@ -48,11 +48,15 @@ Where roads overlap, check the road name and elevation and press **L** to cycle 
 ## Phone controller
 
 Join the same Wi-Fi network with both devices, then choose **Phone controller** in the Mac pause menu.
-Scan the QR code with a phone that supports WebTransport and allow local network and motion access when asked.
+Scan the QR code on a phone that supports WebTransport, tap **Start** and allow local network and motion access when asked.
 The code expires in two minutes.
 The page loads from the Nightspan site and sends steering and pedal input directly to your Mac.
-Hold the phone sideways and tilt to steer.
+The controller opens in landscape and starts driving automatically.
+Hold the phone sideways and tilt to steer, or slide along a pedal if motion is unavailable.
 Press the right side for power or hold the left side to brake and reverse.
+Tap **Repair** to fix the vehicle while driving, just like **Q** on the Mac.
+A brief interruption pauses the car and returning restores control while the link is active.
+If you choose **Pause**, tap **Resume** or resume on the Mac.
 
 ## Time and weather
 
