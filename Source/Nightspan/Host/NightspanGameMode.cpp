@@ -132,6 +132,18 @@ struct FNightspanRuntime {
     TArray<FKey, TInlineAllocator<8>> menuKeys;
     FString pendingPhoto, lastPhoto;
 
+    void beforeDraw(UGameViewportClient* client) {
+        // The viewport can first acquire its Retina size between BeginPlay and
+        // the first tick. Budget the render targets before the view family exists.
+        FVector2D pixels = FVector2D::ZeroVector;
+        client->GetViewportSize(pixels);
+        const FIntPoint size(int32(pixels.X), int32(pixels.Y));
+        if (size.X <= 0 || size.Y <= 0 || (size == viewport && game.quality == appliedQuality)) return;
+        night::host::applyQuality(game.quality, size);
+        viewport = size;
+        appliedQuality = game.quality;
+    }
+
     void updateMenuKeys(APlayerController& pc, night::Screen before) {
         menuKeys.RemoveAll([&](const FKey& key) {
             return key.IsAxis1D() ? pc.GetInputAnalogKeyState(key) <= .02f :
@@ -266,8 +278,10 @@ void ANightspanPawn::BeginPlay() {
     }
     UpdateLens(Driver, true);
     FCoreDelegates::ApplicationWillDeactivateDelegate.AddUObject(this, &ANightspanPawn::SuspendDrive);
-    if (auto* Viewport = GetWorld()->GetGameViewport())
+    if (auto* Viewport = GetWorld()->GetGameViewport()) {
+        Viewport->OnBeginDraw().AddSP(Runtime.ToSharedRef(), &FNightspanRuntime::beforeDraw, Viewport);
         Viewport->OnInputKey().AddSP(Runtime.ToSharedRef(), &FNightspanRuntime::keyChanged);
+    }
     if (FApp::CanEverRender()) {
         Runtime->lighting = night::host::createLighting(this, Camera, Runtime->game.quality);
         Runtime->scene = night::host::createScene(this, Runtime->game);
@@ -281,7 +295,10 @@ void ANightspanPawn::BeginPlay() {
 
 void ANightspanPawn::EndPlay(const EEndPlayReason::Type Reason) {
     FCoreDelegates::ApplicationWillDeactivateDelegate.RemoveAll(this);
-    if (auto* Viewport = GetWorld()->GetGameViewport()) Viewport->OnInputKey().RemoveAll(Runtime.Get());
+    if (auto* Viewport = GetWorld()->GetGameViewport()) {
+        Viewport->OnBeginDraw().RemoveAll(Runtime.Get());
+        Viewport->OnInputKey().RemoveAll(Runtime.Get());
+    }
     Runtime.Reset();
     Super::EndPlay(Reason);
 }
@@ -303,12 +320,6 @@ void ANightspanPawn::UpdateLens(APlayerController* Driver, bool Cut) {
         FRotator(night::degrees(Lens.pitch), night::degrees(Lens.yaw), night::degrees(Lens.roll)));
     int32 Width = 0, Height = 0;
     if (Driver) Driver->GetViewportSize(Width, Height);
-    const FIntPoint Size(Width,Height);
-    if (Width > 0 && Height > 0 && (Size != Runtime->viewport || Game.quality != Runtime->appliedQuality)) {
-        night::host::applyQuality(Game.quality, Size);
-        Runtime->viewport = Size;
-        Runtime->appliedQuality = Game.quality;
-    }
     const float Aspect = Width && Height ? float(Width)/Height : 16.f/9.f;
     const float Ratio = std::max(1.25f, Aspect);
     Camera->SetAspectRatio(Aspect);
