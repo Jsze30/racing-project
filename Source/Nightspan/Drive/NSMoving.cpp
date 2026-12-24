@@ -18,7 +18,7 @@ void optic(Geo g, float x, V2 start, V2 end, float width, Mat core) {
         return std::array{p - .58f*w, p + u - w, q - u - w, q - .58f*w,
                           q + .58f*w, q - u + w, p + u + w, p + .58f*w};
     };
-    const auto rim = outline(0, .001f);
+    const auto rim = outline(0, x < 0 ? -.002f : .001f);
     const auto face = outline(width * .095f, .004f);
     const Mat edge = lit(core.color, core.glow * .32f);
     for (std::size_t i = 0; i < face.size(); ++i) {
@@ -30,38 +30,216 @@ void optic(Geo g, float x, V2 start, V2 end, float width, Mat core) {
     g.quad(face[2], face[3], face[4], face[5], core);
 }
 
+// Sweep a red prism over the running lens. Miter the cross sections so a
+// continuous filament follows the elbow of the lamp without overlapping caps.
+void lightGuide(Geo g, float x, std::span<const V2> path, float width, float tip = 1.f) {
+    constexpr Mat ruby{0x9d091a,.17f,.29f,.65f};
+    constexpr Mat shoulder = lit(0xff0719, 2.8f);
+    constexpr Mat filament = lit(0xff3021, 6.2f);
+    constexpr std::array finish{ruby, shoulder, filament, shoulder, ruby};
+    auto section = [&](std::size_t i) {
+        const V2 p = path[i];
+        const V2 before = unit(p - path[i ? i-1 : 0]);
+        const V2 after = unit(path[std::min(i+1,path.size()-1)] - p);
+        const V2 normal = right(unit(before + after));
+        const float scale = i == 0 || i+1 == path.size() ? tip : 1.f;
+        const V2 miter = normal * (.5f * width * scale / dot(normal,right(i ? before : after)));
+        auto point = [&](float t, float depth) {
+            const V2 yz = p + miter*t;
+            return V3{x-depth,yz.x,yz.y};
+        };
+        return std::array{point(-1,-.001f), point(-1,.003f), point(-.48f,.007f),
+                          point(.48f,.007f), point(1,.003f), point(1,-.001f)};
+    };
+    auto previous = section(0);
+    auto cap = [&](const auto& rim) {
+        g.quad(rim[0],rim[5],rim[4],rim[1],ruby);
+        g.quad(rim[1],rim[4],rim[3],rim[2],shoulder);
+    };
+    cap(previous);
+    for (std::size_t i = 1; i < path.size(); ++i) {
+        const auto next = section(i);
+        for (std::size_t j = 0; j < finish.size(); ++j)
+            g.quad(previous[j],previous[j+1],next[j+1],next[j],finish[j]);
+        previous = next;
+    }
+    std::reverse(previous.begin(),previous.end());
+    cap(previous);
+}
+
+// The face sits below the rolled lip. Two downlights pick out the stamped
+// numerals, leaving the enamel dark enough to read beside the brake lights.
+void plateLamps(Geo g, float w, float h) {
+    for (float side : {-1.f,1.f}) {
+        const float y = side*.51f*w;
+        g.box({-.007f,y,h-.004f},{.019f,.43f*w,.010f},steel(0x394049));
+        g.box({-.010f,y,h-.009f},{.010f,.32f*w,.003f},lit(0xffedce,2.2f));
+        const float bolt = side*(w-.022f);
+        g.cone({.001f,bolt,0},{-.004f,bolt,0},.005f,.0035f,steel(0xb0b6b6),6);
+    }
+}
+
+void registration(Geo g, std::string_view code, float w, float h, float mountDepth) {
+    constexpr Mat frame = steel(0x343d46,.30f);
+    auto rim = [&](float x, float inset) {
+        const float y = w-inset, z = h-inset, r = .010f-.5f*inset;
+        return std::array<V3,8>{{{x,-y,-z+r},{x,-y,z-r},{x,-y+r,z},{x,y-r,z},
+                                 {x,y,z-r},{x,y,-z+r},{x,y-r,-z},{x,-y+r,-z}}};
+    };
+    auto edge = rim(.016f,.004f);
+    auto fill = [&](Mat m) {
+        g.quad(edge[0],edge[1],edge[4],edge[5],m);
+        g.quad(edge[1],edge[2],edge[3],edge[4],m);
+        g.quad(edge[5],edge[6],edge[7],edge[0],m);
+    };
+    std::reverse(edge.begin(),edge.end());
+    fill(frame);
+    std::reverse(edge.begin(),edge.end());
+    auto band = [&](float x, float inset, Mat m) {
+        const auto next = rim(x,inset);
+        for (std::size_t i = 0; i < edge.size(); ++i) {
+            const auto j = (i+1)%edge.size();
+            g.quad(edge[i],edge[j],next[j],next[i],m);
+        }
+        edge = next;
+    };
+    band(-.004f,0,frame);
+    band(-.007f,.004f,steel(0x929a9c,.24f));
+    band(-.007f,.008f,frame);
+    band(0,.011f,Mat{0x111820,.43f});
+    fill(Mat{0x1b3242,.34f,.18f,.62f});
+    if (mountDepth > 0) {
+        for (float side : {-1.f,1.f})
+            g.box({.014f+.5f*mountDepth,side*.45f*w,0},{mountDepth,.025f,.78f*h},frame);
+    }
+    const bool header = h > .065f;
+    const float height = std::min((header ? 1.18f : 1.50f)*h, (2*w-.056f)/(.55f*code.size()));
+    g.text({-.002f,0,header ? -.15f*h : .05f*h},{0,1,0},Up,code,height,lit(0xffefd4,1.55f),.55f);
+    if (header)
+        g.text({-.002f,0,.53f*h},{0,1,0},Up,"PORT SABLE",.029f,lit(0x9ad8e3,1.1f));
+    plateLamps(g,w,h);
+}
+
+void rearTrim(Geo g, Model model) {
+    switch (model) {
+    case Model::Kestrel:
+        // Raised hooked guides over the two forked lenses. The two folded
+        // grille vanes end just short of the exhaust heat shields.
+        for (float s : {-1.f,1.f}) {
+            const std::array hook{V2{.382f*s,.658f},V2{.454f*s,.695f},
+                                  V2{.805f*s,.695f},V2{.860f*s,.695f}};
+            lightGuide(g,-2.290f,hook,.025f,.74f);
+            for (float z : {.383f,.456f}) {
+                V3 a{-2.263f,.195f*s,z}, b{-2.237f,.539f*s,z+.024f};
+                if (s < 0) std::swap(a,b);
+                const V3 lip{.035f,0,.012f};
+                g.quad(a,a+lip,b+lip,b,steel(0x414a53));
+                g.quad(a,b,b-.006f*Up,a-.006f*Up,steel(0x918a86,.25f));
+            }
+        }
+        registration(g.local({-2.276f,0,.425f}),"WQ 814",.206f,.078f,.074f);
+        break;
+    case Model::Alba: {
+        std::array<V2,33> arch;
+        for (int i = -16; i <= 16; ++i) {
+            const float t = i / 16.f;
+            arch[i+16] = {.865f*t,.854f-.081f*t*t};
+        }
+        lightGuide(g,-2.422f,arch,.025f);
+        // The hotel's PS 02 registration is stamped into the original bumper.
+        plateLamps(g.local({-2.406f,0,.531f}),.196f,.081f);
+        break;
+    }
+    case Model::Vesper:
+        for (float s : {-1.f,1.f}) {
+            const std::array blade{V2{.896f*s,.470f},V2{.791f*s,.682f},V2{.755f*s,.755f}};
+            lightGuide(g,-2.176f,blade,.035f,.70f);
+        }
+        registration(g.local({-2.190f,0,.347f}),"IM 512",.191f,.072f,.059f);
+        break;
+    case Model::Halcyon:
+        for (float s : {-1.f,1.f}) {
+            const std::array bracket{V2{.702f*s,.758f},V2{.844f*s,.758f},
+                                     V2{.844f*s,.464f},V2{.702f*s,.464f}};
+            lightGuide(g,-2.245f,bracket,.027f,.50f);
+        }
+        registration(g.local({-2.321f,0,.708f}),"PA 067",.184f,.051f,.175f);
+        break;
+    case Model::Kite:
+    case Model::Wraith: {
+        const bool kite = model == Model::Kite;
+        for (float s : {-1.f,1.f}) {
+            if (kite) {
+                const std::array wing{V2{.018f*s,.902f},V2{.092f*s,.965f}};
+                lightGuide(g,-1.039f,wing,.017f);
+            } else {
+                const std::array spar{V2{.101f*s,.740f},V2{.101f*s,.850f}};
+                lightGuide(g,-1.065f,spar,.023f);
+            }
+        }
+        const Frame mount = pose(kite ? V3{-1.020f,0,.782f} : V3{-1.102f,0,.679f},
+                                 0,radians(-9));
+        g.beam(kite ? V3{-.976f,0,.864f} : V3{-1.022f,0,.761f},
+               mount.point({.012f,0,.023f}),.028f,.014f,steel(0x434950));
+        registration(g.local(mount),kite ? "NL 9" : "HX 7",.108f,.053f,0);
+        break;
+    }
+    }
+}
+
 void activeLamps(Geo g, const Vehicle& v) {
-    constexpr Mat brake = lit(0xff1a0c, 12);
+    static const auto trim = [] {
+        std::array<Mesh,ModelCount> meshes;
+        for (int i = 0; i < ModelCount; ++i) rearTrim({meshes[i]},static_cast<Model>(i));
+        return meshes;
+    }();
+    g.mesh.append(trim[static_cast<std::size_t>(v.model)],g.frame);
+    const Mat brake = v.braking ? lit(0xff2714, 19) : Mat{0x891122,.16f,.37f,.26f};
     constexpr Mat reverse = lit(0xfff6e8, 6);
     constexpr Mat head = lit(0xfff6ea, 10);
     const auto pair = [&](float x, V2 a, V2 b, float width, Mat m) {
         optic(g, x, a, b, width, m);
         optic(g, x, {-a.x, a.y}, {-b.x, b.y}, width, m);
     };
+    // Regeneration and pedal braking share the same signal. Dark seams
+    // separate the individual reflector cells even at full brightness.
+    const auto stops = [&](float x, V2 a, V2 b, float width, int count) {
+        const V2 gap = .003f*unit(b-a);
+        for (int i = 0; i < count; ++i)
+            pair(x,lerp(a,b,float(i)/count)+gap,lerp(a,b,float(i+1)/count)-gap,width,brake);
+    };
+    const auto centerStop = [&](float x, float z, float halfWidth, float depth) {
+        g.box({x+.5f*depth,0,z},{depth,2*halfWidth+.012f,.022f},steel(0x262632));
+        optic(g,x,{-halfWidth,z},{halfWidth,z},.014f,brake);
+    };
     const bool backing = v.gear == -1;
     switch (v.model) {
     case Model::Kestrel:
-        if (v.braking) pair(-2.290f, {.455f,.634f}, {.860f,.634f}, .032f, brake);
+        centerStop(-2.303f,.721f,.121f,.062f);
+        stops(-2.290f, {.455f,.634f}, {.860f,.634f}, .032f, 5);
         if (backing) pair(-2.290f, {.306f,.634f}, {.401f,.634f}, .026f, reverse);
         break;
     case Model::Alba:
-        if (v.braking) pair(-2.420f, {.525f,.719f}, {.843f,.719f}, .033f, brake);
+        centerStop(-2.420f,.806f,.214f,.010f);
+        stops(-2.420f, {.525f,.719f}, {.843f,.719f}, .033f, 2);
         if (backing) pair(-2.420f, {.365f,.719f}, {.472f,.719f}, .025f, reverse);
         break;
     case Model::Vesper:
-        if (v.braking) pair(-2.176f, {.826f,.470f}, {.685f,.755f}, .032f, brake);
+        centerStop(-2.168f,.762f,.150f,.012f);
+        stops(-2.176f, {.826f,.470f}, {.685f,.755f}, .032f, 3);
         if (backing) pair(-2.176f, {.508f,.485f}, {.608f,.485f}, .025f, reverse);
         break;
     case Model::Halcyon:
-        if (v.braking) pair(-2.245f, {.778f,.515f}, {.778f,.707f}, .040f, brake);
+        centerStop(-2.322f,.650f,.108f,.023f);
+        stops(-2.245f, {.778f,.515f}, {.778f,.707f}, .040f, 3);
         if (backing) pair(-2.245f, {.670f,.515f}, {.670f,.601f}, .026f, reverse);
         break;
     case Model::Kite:
-        if (v.braking) pair(-1.039f, {.014f,.871f}, {.089f,.934f}, .021f, brake);
+        stops(-1.039f, {.014f,.871f}, {.089f,.934f}, .021f, 1);
         pair(.884f, {.064f,.773f}, {.164f,.822f}, .031f, head);
         break;
     case Model::Wraith:
-        if (v.braking) optic(g, -1.065f, {-.066f,.773f}, {.066f,.773f}, .026f, brake);
+        optic(g, -1.065f, {-.066f,.773f}, {.066f,.773f}, .026f, brake);
         optic(g, .935f, {-.052f,.783f}, {.052f,.783f}, .040f, head);
         pair(.935f, {.084f,.747f}, {.106f,.827f}, .019f, lit(0x52dce8, 4));
         break;

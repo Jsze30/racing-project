@@ -1,0 +1,425 @@
+#include "NSGame.h"
+
+namespace night {
+namespace {
+
+// +X follows adjacent traffic. A passenger looking out from the road reads toward -X.
+constexpr V3 across{-1,0,0}, approaching{0,1,0};
+constexpr Mat iron{0x25343d,.37f,.48f,0,Surface::Metal};
+constexpr Mat alloy{0x9aa8a8,.35f,.62f,0,Surface::Metal};
+constexpr Mat inset{0x101a22,.53f};
+constexpr Mat stone{0x939188,.64f,0,0,Surface::Concrete};
+constexpr Mat porcelain=lit(0xffedd2,2.8f);
+constexpr Mat amber=lit(0xffb447,3.7f);
+
+void plate(Geo g,V3 center,float width,float height,Mat m,V3 read=across) {
+    V3 w=read*(width*.5f),h=Up*(height*.5f);
+    g.quad(center-w+h,center+w+h,center+w-h,center-w-h,m);
+}
+
+void paving(Geo g,V3 p,float length,float depth,Mat m) {
+    V3 x{length*.5f,0,0},y{0,depth*.5f,0};
+    g.quad(p-x-y,p+x-y,p+x+y,p-x+y,m,{length*.5f,depth*.5f});
+}
+
+void boardingStrip(Geo g) {
+    constexpr Mat ochre{0xe4ae52,.53f,.04f};
+    for (int i=0;i<8;++i) {
+        float x=-1.69f+i*.56f;
+        paving(g,{x,.77f,.008f},.55f,.34f,ochre);
+        for (float y:{.67f,.77f,.87f})
+            paving(g,{x,y,.015f},.47f,.037f,{0xffdb86,.48f});
+    }
+    // Slot channel under the downpipe, separate from the street's storm grates.
+    paving(g,{-2.58f,1.36f,.007f},.18f,1.38f,iron);
+    for (int i=0;i<10;++i)
+        paving(g,{-2.58f,.77f+i*.116f,.012f},.13f,.055f,inset);
+}
+
+RGB transitColor(Zone zone) {
+    switch (zone) {
+        case Zone::Crown: case Zone::Northline: return 0xa78aff;
+        case Zone::Lantern: return 0xff427e;
+        case Zone::Kiln: case Zone::Breakwater: return 0xffa640;
+        default: return 0x43e7ff;
+    }
+}
+
+void timetable(Geo g,Zone zone,int detail) {
+    const Mat ink=lit(transitColor(zone),4.5f);
+    g.box({0,0,1.5f},{.21f,.77f,3.02f},iron);
+    plate(g,{-.111f,0,2.62f},.73f,.66f,ink,approaching);
+    plate(g,{-.111f,0,1.39f},.63f,1.59f,lit(0xf8f0dc,1.6f),approaching);
+    plate(g,{0,-.392f,1.79f},.125f,2.33f,ink);
+    if (detail) return;
+    g.text({-.12f,0,2.62f},approaching,Up,"BUS",.36f,inset);
+    g.text({-.12f,0,2.03f},approaching,Up,"NIGHT",.16f,iron);
+    plate(g,{-.121f,-.21f,1.39f},.027f,1.05f,{0x973b38},approaching);
+    constexpr std::string_view times[]{"00:15","00:35","00:55","01:15","01:35","01:55"};
+    for (int i=0;i<6;++i) {
+        float z=1.86f-i*.19f;
+        plate(g,{-.128f,-.21f,z},.075f,.075f,inset,approaching);
+        g.text({-.121f,.072f,z},approaching,Up,times[i],.128f,iron);
+    }
+    g.box({0,0,.105f},{.28f,.84f,.22f},alloy);
+}
+
+void shelter(Tile& out,Geo g,Zone zone,int campaign,int detail) {
+    const RGB color=transitColor(zone);
+    const Mat neon=lit(color,7.5f);
+    // The end lightbox and rear windbreak bear the cantilevered roof.
+    g.box({-2.29f,1.34f,1.245f},{.18f,1.27f,2.51f},iron);
+    g.poster({-2.387f,1.34f,1.27f},approaching,campaign,1.09f,2.18f,4.3f);
+    g.box({0,1.985f,1.245f},{4.62f,.106f,2.51f},glass(0x315367));
+    g.box({0,1.29f,2.58f},{5.34f,1.6f,.17f},iron);
+    plate(g,{0,.48f,2.59f},5.21f,.076f,neon);
+    plate(g,{2.68f,1.29f,2.59f},1.53f,.076f,neon,-approaching);
+    plate(g,{-2.68f,1.29f,2.59f},1.53f,.076f,neon,approaching);
+    timetable(g.local({3.16f,1.24f,0}),zone,detail);
+    if (detail) return;
+
+    boardingStrip(g);
+    g.poster({-2.193f,1.34f,1.27f},-approaching,campaign,1.09f,2.18f,3.2f);
+    for (float x:{-2.25f,.58f,2.27f}) {
+        g.box({x,1.96f,1.24f},{.12f,.17f,2.51f},alloy);
+        g.tube({x,1.925f,2.1f},{x,.76f,2.53f},.051f,alloy,4,false);
+    }
+    g.box({0,1.3f,2.69f},{5.18f,1.46f,.062f},alloy);
+    g.box({0,.693f,2.465f},{4.96f,.134f,.062f},porcelain);
+    g.tube({-2.58f,1.91f,0},{-2.58f,1.91f,2.5f},.052f,alloy,6,false);
+    // The names are stop locations. The amber strip is a paper fare validator.
+    plate(g,{-.82f,1.92f,1.89f},2.58f,.51f,iron);
+    g.text({-.82f,1.91f,1.89f},across,Up,zoneName(zone),.375f,porcelain);
+    plate(g,{1.44f,1.92f,1.89f},1.44f,.51f,lit(color,1.8f));
+    g.text({1.44f,1.91f,1.89f},across,Up,"NITE",.36f,inset);
+    for (float x:{-1.69f,.22f})
+        g.box({x,1.59f,.225f},{.094f,.39f,.46f},iron);
+    for (float y:{1.433f,1.602f,1.771f})
+        g.box({-.73f,y,.48f},{2.46f,.15f,.073f},{0xa76a47,.48f});
+    g.box({1.72f,1.785f,1.07f},{.49f,.32f,.93f},iron);
+    plate(g,{1.72f,1.617f,1.33f},.4f,.24f,amber);
+    g.text({1.72f,1.608f,1.33f},across,Up,"FARE",.14f,inset);
+    plate(g,{1.72f,1.616f,1.06f},.26f,.047f,inset);
+    g.quad({1.64f,1.62f,1.06f},{1.64f,1.54f,.96f},
+           {1.8f,1.54f,.96f},{1.8f,1.62f,1.06f},{0xffedc6});
+    out.lights.push_back({g.frame.point({0,.84f,2.34f}),mixColor(color,0xfff1dc,.62f),
+                          6.5f,1250,g.frame.vector({0,-.28f,-.96f}),72});
+}
+
+void bollard(Geo g) {
+    g.cone({0,0,-.01f},{0,0,.71f},.101f,.075f,iron,6,false);
+    g.tube({0,0,.71f},{0,0,.815f},.075f,lit(0xffd488,1.45f),6,false);
+    g.cone({0,0,.815f},{0,0,.88f},.075f,.042f,alloy,6);
+}
+
+void hydrant(Geo g) {
+    constexpr Mat enamel{0xc74c2e,.33f,.35f};
+    g.cone({0,0,-.014f},{0,0,.16f},.205f,.137f,iron,8,false);
+    g.tube({0,0,.16f},{0,0,.76f},.137f,enamel,8,false);
+    g.tube({0,0,.76f},{0,0,.82f},.168f,alloy,8);
+    g.cone({0,0,.82f},{0,0,.956f},.158f,.049f,enamel,8,false);
+    g.tube({0,0,.95f},{0,0,1.01f},.051f,alloy,5);
+    g.tube({-.26f,0,.56f},{.26f,0,.56f},.086f,enamel,7,true);
+    g.tube({0,-.206f,.46f},{0,-.06f,.46f},.108f,alloy,8);
+    g.tube({0,-.25f,.46f},{0,-.202f,.46f},.048f,iron,5);
+    for (float side:{-1.f,1.f})
+        g.tube({side*.25f,0,.56f},{side*.31f,0,.56f},.05f,alloy,5);
+}
+
+void meter(Geo g) {
+    g.box({0,0,.55f},{.16f,.17f,1.12f},iron);
+    g.box({0,0,1.33f},{.43f,.34f,.82f},alloy);
+    plate(g,{0,-.179f,1.36f},.36f,.65f,inset);
+    plate(g,{0,-.188f,1.52f},.29f,.16f,lit(0x89d2de,1.8f));
+    g.text({0,-.196f,1.52f},across,Up,"PAY",.116f,iron);
+    plate(g,{0,-.188f,1.21f},.21f,.034f,amber);
+    for (float sign:{-1.f,1.f}) {
+        plate(g,{.222f*sign,0,1.53f},.31f,.35f,lit(0x1661bc,1.6f),-sign*approaching);
+        g.text({.23f*sign,0,1.53f},-sign*approaching,Up,"P",.36f,porcelain);
+    }
+    g.box({0,-.024f,1.762f},{.49f,.47f,.062f},iron);
+}
+
+void cycleStands(Geo g) {
+    for (float x:{-1.13f,0.f,1.13f}) {
+        for (float side:{-1.f,1.f}) {
+            V3 foot{x,side*.375f,0},elbow=foot+Up*.65f;
+            g.tube(foot-Up*.01f,elbow,.036f,alloy,5,false);
+            g.tube(elbow-Up*.014f,{x,side*.245f,.791f},.036f,alloy,5);
+            g.tube(foot-Up*.01f,foot+Up*.093f,.063f,iron,5);
+        }
+        g.tube({x,-.26f,.78f},{x,.26f,.78f},.036f,alloy,5,false);
+        g.tube({x,-.37f,.32f},{x,.37f,.32f},.024f,iron,4,false);
+    }
+}
+
+void payphone(Geo g,int detail) {
+    constexpr Mat lacquered{0xa3382c,.29f,.34f};
+    g.box({0,.28f,1.044f},{.82f,.19f,2.11f},lacquered);
+    g.box({0,-.016f,2.165f},{.94f,.87f,.18f},lacquered);
+    plate(g,{0,-.46f,2.164f},.86f,.141f,lit(0xffc586,3.6f));
+    plate(g,{-.478f,0,2.164f},.74f,.141f,lit(0xffc586,3.6f),approaching);
+    if (detail) return;
+    g.text({0,-.47f,2.164f},across,Up,"PHONE",.164f,inset);
+    g.text({-.487f,0,2.164f},approaching,Up,"TEL",.165f,inset);
+    for (float x:{-.39f,.39f}) {
+        g.box({x,-.083f,1.5f},{.046f,.555f,1.16f},glass(0x465663));
+        g.box({x,-.378f,1.499f},{.057f,.055f,1.17f},alloy);
+    }
+    g.box({0,-.1f,.918f},{.84f,.59f,.052f},alloy);
+    g.box({0,.12f,1.445f},{.51f,.18f,.805f},iron);
+    plate(g,{-.052f,.023f,1.713f},.29f,.095f,lit(0x88fcd7,2.6f));
+    for (int i=0;i<12;++i)
+        plate(g,{-.16f+(i%3)*.08f,.023f,1.55f-(i/3)*.077f},.056f,.045f,alloy);
+    plate(g,{-.083f,.023f,1.16f},.126f,.025f,amber);
+    g.tube({.151f,-.067f,1.315f},{.151f,-.067f,1.698f},.033f,{0xe5cdc1,.34f},6,false);
+    for (float z:{1.319f,1.698f})
+        g.tube({.151f,-.087f,z},{.151f,.04f,z},.066f,{0xe5cdc1,.34f},7);
+    V3 cord[]={{.151f,-.067f,1.31f},{.205f,-.186f,1.015f},{.283f,-.142f,.99f},
+               {.291f,.131f,1.055f},{.226f,.14f,1.13f}};
+    for (int i=1;i<5;++i) g.tube(cord[i-1],cord[i],.013f,rubber(),4,false);
+    g.quad({-.31f,-.17f,2.069f},{.31f,-.17f,2.069f},
+           {.31f,-.29f,2.069f},{-.31f,-.29f,2.069f},porcelain);
+}
+
+void parcelBank(Geo g,Zone zone,int detail) {
+    const RGB color=transitColor(zone);
+    g.box({0,0,1.018f},{2.66f,.56f,2.05f},iron);
+    plate(g,{0,-.288f,1.894f},2.57f,.22f,lit(color,2.3f));
+    plate(g,{-1.337f,0,1.894f},.52f,.22f,lit(color,3.7f),approaching);
+    if (detail) return;
+    g.text({0,-.296f,1.894f},across,Up,"PARCEL  /  24H",.215f,inset);
+    g.box({0,-.104f,2.079f},{2.8f,.819f,.092f},alloy);
+    for (int col=-2;col<=2;++col) {
+        float x=col*.514f;
+        for (int row=0;row<4;++row) {
+            float z=.33f+.408f*row;
+            if (!col && row>=2) continue;
+            Mat door=(row+col)%3 ? Mat{0x7d9195,.41f,.36f} : Mat{0x49636f,.42f,.32f};
+            plate(g,{x,-.288f,z},.494f,.388f,door);
+            plate(g,{x+.179f,-.296f,z+.097f},.09f,.032f,inset);
+            plate(g,{x-.147f,-.296f,z+.095f},.098f,.045f,{0xd0c4ab});
+        }
+    }
+    plate(g,{0,-.29f,1.456f},.404f,.395f,lit(0xa4f6f9,1.9f));
+    g.text({0,-.302f,1.46f},across,Up,"CODE",.144f,iron);
+    plate(g,{0,-.29f,1.1f},.206f,.035f,amber);
+    g.box({0,-.018f,.056f},{2.77f,.646f,.13f},stone);
+}
+
+void cableBay(Geo g,int detail) {
+    constexpr Mat paint{0xb78039,.43f,.28f,0,Surface::Metal};
+    g.box({-.895f,.1f,.805f},{1.44f,.73f,1.63f},iron);
+    g.box({.986f,.11f,1.112f},{.81f,.69f,2.24f},paint);
+    plate(g,{.986f,-.246f,1.914f},.704f,.44f,lit(0xffc478,2.5f));
+    plate(g,{.566f,.115f,1.914f},.58f,.44f,lit(0xffc478,2.5f),approaching);
+    if (detail) return;
+    g.text({.986f,-.26f,1.914f},across,Up,"GRID",.242f,iron);
+    g.text({.554f,.115f,1.914f},approaching,Up,"HV",.31f,iron);
+    g.box({.986f,.017f,2.249f},{.922f,.94f,.08f},iron);
+    g.box({-.895f,.098f,1.64f},{1.51f,.805f,.066f},alloy);
+    // The pump's inspection hatch and diagonal warning tape face traffic.
+    plate(g,{-1.622f,.1f,.89f},.58f,1.08f,alloy,approaching);
+    plate(g,{-1.63f,.1f,.89f},.531f,1.024f,iron,approaching);
+    plate(g,{-1.638f,.1f,1.13f},.46f,.19f,lit(0xffbd58,.96f),approaching);
+    for (int i=0;i<4;++i) {
+        float y=-.117f+i*.098f;
+        g.quad({-1.646f,y,1.035f},{-1.646f,y+.084f,1.225f},
+               {-1.646f,y+.134f,1.225f},{-1.646f,y+.05f,1.035f},inset);
+    }
+    for (int i=0;i<4;++i)
+        plate(g,{-1.638f,.1f,.51f+i*.075f},.37f,.035f,inset,approaching);
+    for (int i=0;i<9;++i) {
+        float z=.43f+i*.114f;
+        g.quad({-1.51f,-.273f,z},{-1.51f,-.34f,z-.06f},
+               {-.28f,-.34f,z-.06f},{-.28f,-.273f,z},alloy);
+    }
+    for (float y:{-.068f,.264f}) {
+        g.tube({-.22f,y,1.27f},{.64f,y,1.27f},.114f,alloy,7,false);
+        for (float x:{-.113f,.474f})
+            g.tube({x-.035f,y,1.27f},{x+.035f,y,1.27f},.144f,paint,7);
+    }
+    plate(g,{.99f,-.244f,1.276f},.594f,.533f,inset);
+    plate(g,{.99f,-.25f,1.412f},.45f,.123f,lit(0xbaf1de,1.8f));
+    // Broad hanging lead with a return bend and a brass plug in its holster.
+    V3 hose[]={{.787f,-.216f,1.145f},{.707f,-.382f,1.034f},{.562f,-.404f,.407f},
+               {.68f,-.43f,.202f},{.988f,-.435f,.162f},{1.247f,-.43f,.359f},
+               {1.319f,-.391f,.947f},{1.206f,-.367f,1.18f}};
+    for (int i=1;i<8;++i) {
+        V3 overlap=unit(hose[i]-hose[i-1])*.028f;
+        g.tube(hose[i-1]-overlap,hose[i]+overlap,.046f,rubber(0x26242a),5,false);
+    }
+    g.tube(hose[7],{1.18f,-.198f,1.18f},.082f,paint,6);
+    for (float x:{-2.08f,1.94f}) bollard(g.local({x,-.36f,0}));
+}
+
+// Short, salt-pruned crowns. Split the silhouette into uneven tiers, with
+// narrow sprays hanging from the outer ring and lighter new growth above.
+void leafCluster(Geo g,V3 center,float width,float height,float lean,RGB leaf,Rng& rng,int detail) {
+    const int count=detail ? 5 : 8;
+    V3 bottom=center-Up*(height*.76f);
+    V3 top=center+V3{lean*.32f,0,height};
+    auto rim=[&](int i) {
+        V2 v=dir(i*Tau/count)*rng.range(.76f,1.15f);
+        return center+V3{v.x*width,v.y*width*.54f,height*rng.range(-.22f,.13f)};
+    };
+    V3 first=rim(0),p=first;
+    for (int i=1;i<=count;++i) {
+        V3 q=i==count ? first : rim(i);
+        Mat foliage{tint(leaf,rng.range(.78f,1.08f)),.77f,.025f,.09f};
+        const Mat underside{tint(leaf,.59f),.86f};
+        if (detail) {
+            g.tri(bottom,q,p,underside);
+            g.tri(p,q,top,foliage);
+        } else {
+            V3 spray=lerp(center,lerp(p,q,.51f),rng.range(1.21f,1.53f));
+            spray+=V3{lean*.17f,0,-rng.range(.07f,.32f)};
+            g.tri(p,spray,top,foliage);
+            g.tri(spray,q,top,{tint(leaf,1.14f),.71f,.035f,.13f});
+            g.tri(bottom,spray,p,underside);
+            g.tri(bottom,q,spray,{tint(leaf,.72f),.8f});
+        }
+        p=q;
+    }
+}
+
+void planter(Geo g,Zone zone,Rng rng,int detail) {
+    g.box({0,0,.234f},{2.31f,.93f,.49f},stone);
+    if (!detail) {
+        g.box({0,0,.491f},{2.4f,1.018f,.086f},iron);
+        paving(g,{0,0,.54f},2.17f,.856f,{0x372c22,.97f});
+        for (float side:{-1.f,1.f})
+            plate(g,{1.207f*side,0,.49f},.64f,.044f,lit(0xffcf8b,2.1f),-approaching*side);
+    }
+    const Mat bark{0x594637,.83f};
+    float wind=dot(g.frame.x,V3{.83f,-.55f,0})*rng.range(.52f,.85f);
+    float height=rng.range(3.66f,4.15f);
+    V3 fork{wind*.17f,0,1.92f};
+    V3 leader{wind,0,height};
+    RGB leaf=zone==Zone::Crown ? 0x51735b : 0x4f8067;
+    if (rng.index(5)==0) leaf=0xa4733d;
+    if (detail) {
+        V3 crown=lerp(fork,leader,.57f);
+        g.cone({0,0,.44f},crown,.108f,.052f,bark,4,false);
+        leafCluster(g,crown,1.4f,1.55f,wind,leaf,rng,detail);
+        return;
+    }
+    g.cone({0,0,.51f},fork,.126f,.073f,bark,7,false);
+    g.cone(fork,leader,.074f,.024f,bark,6,false);
+    for (int i=0;i<5;++i) {
+        float t=.165f*i;
+        V3 start=lerp(fork,leader,t);
+        float side=i%2 ? 1.f : -1.f;
+        V3 branch=start+V3{side*(1.03f-.54f*t)+wind*.48f,rng.range(-.21f,.21f),rng.range(.71f,1.1f)};
+        g.cone(start,branch,.048f,.016f,bark,5,false);
+        float width=rng.range(.64f,.97f),rise=rng.range(.52f,.94f);
+        leafCluster(g,branch,width,rise,wind,leaf,rng,detail);
+    }
+    leafCluster(g,leader,.93f,.88f,wind,tint(leaf,1.17f),rng,detail);
+}
+
+bool clearWalk(const City& city,const Road& road,V3 center) {
+    // Include the entire bay, not just its origin, in the apron exclusion.
+    if (center.x>=-1194 && center.x<=-991 && center.y>=1098 && center.y<=1204) return false;
+    for (const StorySite& site:stories())
+        if (len2((site.p-center).xy())<13*13) return false;
+    auto bucket=city.nearby.find(cellKey(cellCoord(center.x),cellCoord(center.y)));
+    if (bucket==city.nearby.end()) return true;
+    for (Span span:bucket->second) {
+        const Road& other=city.roads[span.road];
+        if (&other==&road || other.deck==Deck::Tunnel) continue;
+        V2 a=other.path[span.segment].xy();
+        V2 d=other.path[span.segment+1].xy()-a;
+        V2 delta=center.xy()-a;
+        V2 offset=delta-d*sat(dot(delta,d)/std::max(.001f,len2(d)));
+        float clearance=other.edgeRadius()+4.25f;
+        if (len2(offset)<clearance*clearance) return false;
+    }
+    return true;
+}
+
+void furnish(Tile& out,Geo g,Zone zone,bool stop,Rng rng,int detail) {
+    if (stop) {
+        constexpr int localAd[]={0,3,1,4,4,2,6,7};
+        int campaign=rng.index(3) ? localAd[static_cast<int>(zone)] : rng.index(8);
+        shelter(out,g,zone,campaign,detail);
+        return;
+    }
+    const bool freight=zone==Zone::Kiln || zone==Zone::Breakwater || zone==Zone::WestQuay;
+    const int pick=rng.index(100);
+    if (pick<(freight ? 28 : 8)) {
+        cableBay(g.local({0,1.38f,0}),detail);
+    } else if (pick<33) {
+        if (!freight && zone!=Zone::Lantern)
+            planter(g.local({0,1.34f,0}),zone,rng,detail);
+    } else if (pick<41) {
+        payphone(g.local({0,1.45f,0}),detail);
+    } else if (pick<52) {
+        parcelBank(g.local({0,1.68f,0}),zone,detail);
+    } else if (!detail && pick<63) {
+        cycleStands(g.local({0,1.29f,0}));
+    } else if (!detail && pick<76) {
+        hydrant(g.local({0,1.13f,0}));
+        if (freight)
+            for (float x:{-.82f,.82f}) bollard(g.local({x,1.13f,0}));
+    } else if (!detail && pick<89 && !freight) {
+        meter(g.local({0,1.02f,0}));
+        if (rng.index(2)) bollard(g.local({2.32f,1.02f,0}));
+    }
+}
+
+void sidewalk(Tile& out,const City& city,Span span,int detail) {
+    const Road& road=city.roads[span.road];
+    if (road.deck!=Deck::Ground || road.oneWay || span.road==city.garage.road ||
+        (road.kind!=Street::Avenue && road.kind!=Street::Local)) return;
+    // Center each candidate in an NSFurniture lamp interval. The service rail
+    // beside a lamp reaches 5 m downstream, leaving room for a staggered bay.
+    constexpr float pitch=24.f,reserve=19.f;
+    const int gaps=int(std::floor((road.length()-2*reserve)/pitch));
+    if (gaps<=0) return;
+    const float first=.5f*(road.length()-(gaps-1)*pitch);
+    const float a=road.arc[span.segment],b=road.arc[span.segment+1];
+    const int k=std::max(0,int(std::ceil((a-first)/pitch)));
+    if (k>=gaps) return;
+    const float station=first+k*pitch;
+    if (station>=b) return;
+    const V3 center=road.at(station);
+    if (std::abs(center.x)>2300 || center.y>1820 || center.z!=6) return;
+    if (dot(road.tangent(station-5),road.tangent(station+5))<.99999f) return;
+    const unsigned block=mixBits(unsigned(span.road)+0x9b84175u);
+    for (float side:{-1.f,1.f}) {
+        Rng rng{mixBits(block+2*k+unsigned(side>0))};
+        float s=station+rng.range(-1.9f,1.9f);
+        float ahead=side>0 ? road.length()-s : s;
+        // Guide masts sit on the right of an approach. Ferry Street has
+        // one longer advance to protect the clock on the return trip.
+        if (std::abs(ahead-std::min(65.f,.36f*road.length()))<4.8f ||
+            (road.name=="Ferry Street" && std::abs(ahead-75)<4.8f)) continue;
+        V3 edge=road.surface(s,side*road.halfWidth)+Up*.13f;
+        Geo g{out.mesh,pose(edge,heading(road.tangent(s).xy()*side))};
+        V3 base=g.frame.point({0,1.35f,0});
+        if (!clearWalk(city,road,base)) continue;
+        const Zone zone=zoneAt(base.xy());
+        if (zone==Zone::Highbank) continue;
+        // Leave the return face of the Slip 2 clock visible from the garage.
+        if (road.name=="Ferry Street" && base.x>-1110 && base.x<-980) {
+            if (!detail && rng.index(2)) hydrant(g.local({0,1.13f,0}));
+            continue;
+        }
+        const int fromStart=side>0 ? k : gaps-1-k;
+        const bool route=road.kind==Street::Avenue || road.name=="Station Road" ||
+                         road.name=="Lantern Road" || road.name=="Ferry Street";
+        const bool stop=route && gaps>=4 && fromStart%12==0 && (gaps>=7 || block%3!=0);
+        if (!stop && road.length()>700 && rng.index(3)) continue;
+        furnish(out,g,zone,stop,rng,detail);
+    }
+}
+
+} // namespace
+
+void streetProps(Tile& out,const City& city,const Cell& cell,int detail) {
+    if (detail>=2) return;
+    for (Span span:cell.spans) sidewalk(out,city,span,detail);
+}
+
+} // namespace night

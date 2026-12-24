@@ -183,14 +183,44 @@ void playerLights(std::vector<Lamp>& lamps, const Vehicle& v, const Frame& body)
     }
     const V3 rearward = unit(-body.x - .46f*body.z);
     const V3 stop = stops[index];
-    if (v.braking) {
-        const float power = s.bike ? 68.f : 94.f;
+    if (v.gear > 0 || v.braking) {
+        const float power = (s.bike ? 82.f : 135.f) * (v.braking ? 1.f : .21f);
         lamps.push_back({body.point(stop),0xff1a0c,5,power,rearward,58});
         if (stop.y > 0)
             lamps.push_back({body.point({stop.x,-stop.y,stop.z}),0xff1a0c,5,power,rearward,58});
     }
     if (v.gear < 0 && !s.bike)
         lamps.push_back({body.point({stop.x,0,stop.z}),0xfff6e8,9,285,rearward,49});
+}
+
+// A shallow penumbra below the chassis keeps the tires grounded even at night
+// under a large light source. Use the deck plane, independent of suspension.
+void contactPatch(Geo g, float length, float width, bool bike) {
+    constexpr float widths[]{-.5f,-.37f,0,.37f,.5f};
+    constexpr float lengths[]{-.5f,-.37f,-.25f,.25f,.37f,.5f};
+    const float outerWidth = width + (bike ? .33f : .63f);
+    const float outerLength = length + (bike ? .24f : .45f);
+    for (int i=0; i<6; ++i) {
+        for (int j=0; j<5; ++j) {
+            const float x = lengths[i], y = widths[j];
+            const float edge = smooth(.5f,.275f,std::abs(y)) * smooth(.5f,.258f,std::abs(x));
+            const float opacity = edge * (bike ? .74f : .93f);
+            const auto k = g.vertex({x*outerLength,y*outerWidth,.018f},Up,{x+.5f,y+.5f},
+                                    {0x05040c,1,0,opacity,Surface::Shade});
+            if (!i || !j) continue;
+            g.face(k-6,k-1,k);
+            g.face(k-6,k,k-5);
+        }
+    }
+}
+
+Frame groundFrame(const City& city, const Vehicle& v) {
+    const Hit hit = city.sample(v.p,v.road);
+    const V2 axis = unit(hit.tangent.xy());
+    const V2 grade = axis*(hit.tangent.z/std::max(.01f,len(hit.tangent.xy())))
+                   - right(axis)*std::tan(hit.bank);
+    const V2 f = dir(v.yaw), r = right(f);
+    return {{v.p.xy(),hit.groundZ},{f,dot(grade,f)},{r,dot(grade,r)},Up};
 }
 
 const Mesh& cachedShell(const TrafficCar& car, int detail) {
@@ -231,6 +261,8 @@ void streetTraffic(Tile& out, const City& city, const Traffic& traffic,
         const int level = d2 < 150*150 ? 0 : d2 < 500*500 ? 1 : 2;
         out.mesh.append(cachedShell(car,std::max(level,detail)),frame);
         trafficLights({out.mesh,frame},car,time);
+        if (d2 < 95.f*95.f)
+            contactPatch({out.mesh,frame},car.style == 1 ? 4.8f : 4.1f,1.8f,false);
         if (d2 >= range*range || std::abs(delta.z) > 4.f + .08f*len(delta.xy())) continue;
         auto candidate = std::pair{d2,&car};
         for (int i = 0; i < count && candidate.second; ++i)
@@ -280,9 +312,12 @@ Frame wheelFrame(const Vehicle& v, int wheelIndex) {
 }
 
 void movingScene(Tile& out, const City& city, const Vehicle& player, const Traffic& traffic,
-                 double time, bool /*cockpit*/, int detail) {
+                 double time, bool cockpit, int detail) {
     const Geo body{out.mesh,player.body()};
+    const Spec& s = spec(player.model);
+    contactPatch({out.mesh,groundFrame(city,player)},s.length,s.width,s.bike);
     movingParts(body,player,time);
+    if (cockpit) liveCabin(body,player);
     if (player.model == Model::Kite) kiteSuspension(body,player);
     if (player.model == Model::Wraith) wraithSuspension(body,player);
     playerLights(out.lights,player,body.frame);

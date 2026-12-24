@@ -5,6 +5,7 @@
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/PostProcessComponent.h"
+#include "Components/RectLightComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Engine/Scene.h"
@@ -82,9 +83,9 @@ UPostProcessComponent* film(AActor* owner, UCameraComponent* camera) {
     p.bOverride_AutoExposureBias = true;
     p.AutoExposureBias = 0;
     p.bOverride_AutoExposureMinBrightness = true;
-    p.AutoExposureMinBrightness = 2.5f;
+    p.AutoExposureMinBrightness = 1.7f;
     p.bOverride_AutoExposureMaxBrightness = true;
-    p.AutoExposureMaxBrightness = 3.5f;
+    p.AutoExposureMaxBrightness = 2.8f;
     p.bOverride_AutoExposureSpeedUp = true;
     p.AutoExposureSpeedUp = 1.5f;
     p.bOverride_AutoExposureSpeedDown = true;
@@ -97,7 +98,7 @@ UPostProcessComponent* film(AActor* owner, UCameraComponent* camera) {
     p.bOverride_FilmSlope = true;
     p.FilmSlope = .88f;
     p.bOverride_FilmToe = true;
-    p.FilmToe = .55f;
+    p.FilmToe = .48f;
     p.bOverride_FilmShoulder = true;
     p.FilmShoulder = .26f;
     p.bOverride_FilmBlackClip = true;
@@ -107,9 +108,9 @@ UPostProcessComponent* film(AActor* owner, UCameraComponent* camera) {
     p.bOverride_BloomMethod = true;
     p.BloomMethod = BM_SOG;
     p.bOverride_BloomIntensity = true;
-    p.BloomIntensity = .15f;
+    p.BloomIntensity = .54f;
     p.bOverride_BloomThreshold = true;
-    p.BloomThreshold = 2;
+    p.BloomThreshold = .65f;
     p.bOverride_LensFlareIntensity = true;
     p.LensFlareIntensity = 0;
     p.bOverride_VignetteIntensity = true;
@@ -124,7 +125,7 @@ UPostProcessComponent* film(AActor* owner, UCameraComponent* camera) {
     p.bOverride_ScreenSpaceReflectionQuality = true;
     p.bOverride_ScreenSpaceReflectionMaxRoughness = true;
     p.bOverride_AmbientOcclusionIntensity = true;
-    p.AmbientOcclusionIntensity = .72f;
+    p.AmbientOcclusionIntensity = .94f;
     p.bOverride_AmbientOcclusionRadiusInWS = true;
     p.AmbientOcclusionRadiusInWS = true;
     p.bOverride_AmbientOcclusionRadius = true;
@@ -134,7 +135,7 @@ UPostProcessComponent* film(AActor* owner, UCameraComponent* camera) {
     return volume;
 }
 
-void atmosphere(AActor* owner, FVector eye) {
+UDirectionalLightComponent* atmosphere(AActor* owner, FVector eye) {
     // Only the 12 km sky shell lies beyond the capture threshold. Registration
     // queues the initial capture. Keep it fixed even as the camera moves.
     auto* sky = worldComponent<USkyLightComponent>(owner);
@@ -146,7 +147,7 @@ void atmosphere(AActor* owner, FVector eye) {
     sky->CubemapResolution = 128;
     sky->SetLowerHemisphereColor(FLinearColor(.025f, .018f, .017f));
     sky->SetCastShadows(false);
-    sky->SetIntensity(1.35f);
+    sky->SetIntensity(1.65f);
     sky->RegisterComponent();
 
     auto directional = [owner](FRotator rotation, float lux, float kelvin, float angle) {
@@ -158,24 +159,28 @@ void atmosphere(AActor* owner, FVector eye) {
         light->SetTemperature(kelvin);
         light->SetIntensity(lux);
         light->SetLightSourceAngle(angle);
+        light->SetSpecularScale(.22f);
         light->RegisterComponent();
+        return light;
     };
     // Rays travel away from the crescent at azimuth 24 and elevation 14.
-    directional(FRotator(-14, -156, 0), 4.2f, 7900, 2.6f);
-    directional(FRotator(-38, 49, 0), 1.15f, 3050, 12);
+    auto* moon = directional(FRotator(-14, -156, 0), 3.15f, 9100, 3.2f);
+    moon->SetDynamicShadowDistanceMovableLight(6800.f);
+    moon->SetDynamicShadowCascades(2);
+    directional(FRotator(-38, 49, 0), .96f, 3950, 12);
 
     auto* fog = worldComponent<UExponentialHeightFogComponent>(owner);
     fog->SetWorldLocation(FVector::ZeroVector);
     fog->SetVolumetricFog(false);
     fog->SetStartDistance(4000);
     fog->SetFogCutoffDistance(900000);
-    // Base-2 extinction over 96,000 cm leaves about 60% contrast at 1 km.
-    fog->SetFogDensity(.008f);
+    fog->SetFogDensity(.013f);
     fog->SetFogHeightFalloff(.12f);
-    fog->SetFogInscatteringColor(FLinearColor(.205f, .146f, .315f));
+    fog->SetFogInscatteringColor(FLinearColor(.15f, .116f, .29f));
     fog->SetDirectionalInscatteringColor(FLinearColor(.042f, .051f, .09f));
     fog->SetDirectionalInscatteringExponent(12);
     fog->RegisterComponent();
+    return moon;
 }
 
 template<class T = USpotLightComponent>
@@ -297,6 +302,8 @@ public:
 class NightLighting final : public Lighting {
     UProceduralMeshComponent* sky;
     UPostProcessComponent* volume;
+    UDirectionalLightComponent* moon;
+    std::array<URectLightComponent*, 2> strips{};
     Quality quality;
     std::array<USpotLightComponent*, 2> heads{};
     std::array<USpotLightComponent*, 6> moving{};
@@ -307,6 +314,7 @@ class NightLighting final : public Lighting {
         quality = next;
         applyQuality(next);
         const bool high = next == Quality::High;
+        moon->SetCastShadows(high);
         auto& p = volume->Settings;
         p.ScreenSpaceReflectionQuality = high ? 75 : 35;
         p.ScreenSpaceReflectionMaxRoughness = high ? .68f : .48f;
@@ -337,11 +345,24 @@ class NightLighting final : public Lighting {
 
 public:
     NightLighting(AActor* owner, UCameraComponent* camera, Quality initial)
-        : sky(createSky(owner)), volume(film(owner, camera)), quality(initial) {
+        : sky(createSky(owner)), volume(film(owner, camera)),
+          moon(atmosphere(owner, camera->GetComponentLocation())), quality(initial) {
         preset(initial);
         const FVector eye = camera->GetComponentLocation();
         sky->SetWorldLocation(eye);
-        atmosphere(owner, eye);
+        // The garage uses two soft inspection strips that reflect along the fenders.
+        for (int i = 0; i < 2; ++i) {
+            auto* strip = worldComponent<URectLightComponent>(owner);
+            strip->SetCastShadows(false);
+            strip->SetIntensityUnits(ELightUnits::Lumens);
+            strip->SetSourceWidth(520.f);
+            strip->SetSourceHeight(55.f);
+            strip->SetAttenuationRadius(860.f);
+            strip->SetLightFColor(i ? FColor(136,206,255) : FColor(255,208,186));
+            strip->SetIntensity(0);
+            strip->RegisterComponent();
+            strips[i] = strip;
+        }
         for (auto& head : heads) head = makeLocal(owner, true);
         for (auto& light : moving) light = makeLocal(owner);
         roads.init(owner);
@@ -353,6 +374,16 @@ public:
         const Lens lens = game.camera();
         sky->SetWorldLocation(centimeters(lens.p));
         beams(lamps);
+        const bool inspect = game.screen == Screen::Garage;
+        for (int i = 0; i < 2; ++i) {
+            if (inspect) {
+                const Frame bay = game.visible().body();
+                const V3 pos = bay.point({.2f, i ? 3.35f : -3.35f, i ? 2.9f : 3.9f});
+                const V3 aim = bay.point({.2f,0,.72f}) - pos;
+                strips[i]->SetWorldLocationAndRotation(centimeters(pos),centimeters(aim).Rotation());
+            }
+            strips[i]->SetIntensity(inspect ? (i ? 2150.f : 3400.f) : 0.f);
+        }
 
         const bool high = quality == Quality::High;
         roads.begin(high);

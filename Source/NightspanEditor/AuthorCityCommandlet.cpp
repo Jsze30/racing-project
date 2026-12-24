@@ -50,8 +50,8 @@ struct TileRecipe {
 };
 
 constexpr TileRecipe Tiles[] = {
-    {Surface::Asphalt,  TEXT("Asphalt"),  2.35f, .018f, .671f, 1.10f, .54f},
-    {Surface::Concrete, TEXT("Concrete"), 1.38f, .12f,  .495f,  .80f, 1.0f},
+    {Surface::Asphalt,  TEXT("Asphalt"),  1.88f, .012f, .671f,  .57f,  .31f},
+    {Surface::Concrete, TEXT("Concrete"), 1.18f, .08f,  .495f,  .65f,  .66f},
     {Surface::FacadeA,  TEXT("FacadeA"),  1.15f, .012f, .343f,  .91f,  .86f},
     {Surface::FacadeB,  TEXT("FacadeB"),  1.30f, .024f, .131f, 1.08f,  .72f},
     {Surface::Metal,    TEXT("Metal"),    3.15f, .20f,  .266f, 1.30f,  .66f},
@@ -99,8 +99,9 @@ bool SaveAsset(UObject* Asset) {
 }
 
 UTexture2D* ImportTexture(const FString& Name, TextureCompressionSettings Compression, bool Atlas = false) {
+    const bool Sheet = Atlas || Name == TEXT("Campaigns");
     const FString File = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("SourceArt"),
-        Atlas ? TEXT("Type") : TEXT("Surfaces"), Name + (Atlas ? TEXT(".png") : TEXT(".jpg")));
+        Atlas ? TEXT("Type") : TEXT("Surfaces"), Name + (Sheet ? TEXT(".png") : TEXT(".jpg")));
     TArray<uint8> Bytes;
     FImage Image;
     if (!FFileHelper::LoadFileToArray(Bytes, *File) || Bytes.IsEmpty() ||
@@ -122,13 +123,13 @@ UTexture2D* ImportTexture(const FString& Name, TextureCompressionSettings Compre
     Texture->CompressionSettings = Compression;
     Texture->SRGB = Compression == TC_Default;
     Texture->bFlipGreenChannel = false; // The source normals are already DirectX.
-    Texture->AddressX = Atlas ? TA_Clamp : TA_Wrap;
-    Texture->AddressY = Atlas ? TA_Clamp : TA_Wrap;
+    Texture->AddressX = Sheet ? TA_Clamp : TA_Wrap;
+    Texture->AddressY = Sheet ? TA_Clamp : TA_Wrap;
     Texture->LODGroup = Compression == TC_Normalmap ? TEXTUREGROUP_WorldNormalMap : TEXTUREGROUP_World;
     Texture->MipGenSettings = TMGS_SimpleAverage;
+    // Preserve normalized atlas coordinates through the full mip chain.
+    if (Sheet) Texture->PowerOfTwoMode = ETexturePowerOfTwoSetting::StretchToPowerOfTwo;
     if (Atlas) {
-        // Stretch at build time so normalized cell boundaries survive the full mip chain.
-        Texture->PowerOfTwoMode = ETexturePowerOfTwoSetting::StretchToPowerOfTwo;
         Texture->bDoScaleMipsForAlphaCoverage = true;
         Texture->AlphaCoverageThresholds = FVector4(InkThreshold, 0, 0, 0);
     }
@@ -264,14 +265,17 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
     const bool Letters = Slot == Surface::Letters;
     const bool Spill = Slot == Surface::Spill;
     const bool Sky = Slot == Surface::Sky;
-    const bool Unlit = Letters || Spill || Sky;
+    const bool Campaign = Slot == Surface::Campaign;
+    const bool Shade = Slot == Surface::Shade;
+    const bool Unlit = Letters || Spill || Sky || Campaign || Shade;
 
     Material->PreEditChange(nullptr);
     Editor::DeleteAllMaterialExpressions(Material);
     Material->TwoSided = true;
-    Material->BlendMode = Letters ? BLEND_Masked : Spill ? BLEND_Additive : BLEND_Opaque;
+    Material->BlendMode = Letters ? BLEND_Masked : Spill ? BLEND_Additive :
+                          Shade ? BLEND_Translucent : BLEND_Opaque;
     Material->bIsSky = Sky;
-    Material->SetShadingModel(Unlit ? MSM_Unlit : MSM_DefaultLit);
+    Material->SetShadingModel(Unlit ? MSM_Unlit : Slot == Surface::Paint ? MSM_ClearCoat : MSM_DefaultLit);
     Material->OpacityMaskClipValue = InkThreshold;
 
     MaterialGraph G(Material);
@@ -282,9 +286,16 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
     if (Letters) {
         G.Output(MP_OpacityMask, G.Channel(G.Sample(Textures.FindChecked(TEXT("Letters")), G.UV(0))));
         // Painted labels and license plates have no lamp of their own.
-        Intensity = G.AtLeast(Intensity, .42f);
+        Intensity = G.AtLeast(G.Scale(Intensity, 2.4f), 1.1f);
+    } else if (Slot == Surface::Plain) {
+        Intensity = G.Scale(Intensity, 3.6f);
+    } else if (Slot == Surface::FacadeA || Slot == Surface::FacadeB || Campaign) {
+        Intensity = G.Scale(Intensity, 2.2f);
     }
     Expr* Emission = G.Multiply(Tint, Intensity);
+    if (Campaign)
+        Emission = G.Multiply(Emission, G.Sample(Textures.FindChecked(TEXT("Campaigns")), G.UV(0)));
+    if (Shade) G.Output(MP_Opacity, G.Saturate(Intensity));
     if (!Unlit) {
         Expr* Finish = G.UV(1);
         Expr* Roughness = G.Channel(Finish);
@@ -308,10 +319,10 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
                 // preserving continuity at 128 m cell boundaries even with local UVs.
                 auto* Runoff = G.Sample(RoughTile, G.UV(0, 1.f / 16, 1.f / 8));
                 Runoff->MipValueMode = TMVM_MipBias;
-                Runoff->ConstMipValue = 3;
-                Expr* Pool = G.Saturate(G.Scale(G.Offset(G.Channel(Runoff), -.667f), -80.f));
-                Roughness = G.AtLeast(G.Add(Roughness, G.Scale(Pool, -.28f)), .10f);
-                Relief = G.Offset(G.Scale(Pool, -.72f), 1.f);
+                Runoff->ConstMipValue = 4;
+                Expr* Pool = G.Saturate(G.Scale(G.Offset(G.Channel(Runoff), -.72f), -10.f));
+                Roughness = G.AtLeast(G.Add(G.Offset(Roughness, -.095f), G.Scale(Pool, -.165f)), .12f);
+                Relief = G.Offset(G.Scale(Pool, -.60f), 1.f);
                 Base = G.Multiply(Base, G.Offset(G.Scale(Pool, -.21f), 1.f));
             } else if (Slot == Surface::FacadeA) {
                 // The apartment tile has dark glossy panes set into pale rough masonry.
@@ -326,6 +337,10 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
         }
         if (Slot == Surface::Water) {
             G.Output(MP_Normal, G.Waves(Textures.FindChecked(TEXT("Asphalt_Normal"))));
+        }
+        if (Slot == Surface::Paint) {
+            G.Output(MP_CustomData0, G.Offset(G.Scale(Metallic, .1f), .62f));
+            G.Output(MP_CustomData1, G.Scale(Roughness, .55f));
         }
         // Glass and lacquer use the individual finish of each vehicle, including its metal flake.
         G.Output(MP_BaseColor, Base);
@@ -371,7 +386,8 @@ int32 UAuthorCityCommandlet::Main(const FString&) {
             !Import(Stem + TEXT("_Normal"), TC_Normalmap) ||
             !Import(Stem + TEXT("_Roughness"), TC_Grayscale)) return 1;
     }
-    if (!Import(TEXT("Letters"), TC_Grayscale, true)) return 1;
+    if (!Import(TEXT("Letters"), TC_Grayscale, true) ||
+        !Import(TEXT("Campaigns"), TC_Default)) return 1;
     FAssetCompilingManager::Get().FinishAllCompilation();
 
     for (int32 Index = 0; Index < static_cast<int32>(Surface::Count); ++Index) {

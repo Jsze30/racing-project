@@ -259,7 +259,7 @@ class StreamedScene final : public Scene {
         motion.mesh.vertices.clear();
         motion.mesh.indices.clear();
         motion.lights.clear();
-        movingScene(motion,*city,car,game.traffic,game.seconds,!exterior,quality == Quality::High ? 0 : 1);
+        movingScene(motion,*city,car,game.traffic,game.seconds,interior,quality == Quality::High ? 0 : 1);
         upload->set(moving,motion.mesh,car.p);
         lastTime = sampleTime;
         lastExterior = exterior;

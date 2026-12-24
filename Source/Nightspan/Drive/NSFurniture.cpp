@@ -464,9 +464,10 @@ float advanceDistance(const City& city,const Road& r,int node) {
     // Keep the outer corner of the Breakwater board between the fan stays.
     if (r.deck==Deck::HighBridge) return 202;
     if (r.kind==Street::Express) return 200;
-    // Keep the return sign clear of the sightline from the apron to the Slip 2 clock.
-    if (r.name=="Ferry Street" && node==r.a && city.garage.road>=0 &&
-        node==city.roads[city.garage.road].b) return 75;
+    // Keep the eastbound board behind the garage camera and the return
+    // sign clear of the view from the apron to the Slip 2 clock.
+    if (r.name=="Ferry Street" && city.garage.road>=0 &&
+        node==city.roads[city.garage.road].b) return node==r.a ? 75.f : 104.f;
     // The lower cross street passes under the bypass between paired terminals.
     return std::min(65.f,.36f*r.length());
 }

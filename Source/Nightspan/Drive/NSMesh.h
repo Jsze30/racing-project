@@ -6,7 +6,7 @@ namespace night {
 // Surface ordinals also select landscape and sign textures in the two render paths.
 enum class Surface : std::uint8_t {
     Plain, Asphalt, Concrete, FacadeA, FacadeB, Metal, Marking,
-    Glass, Water, Letters, Paint, Rubber, Spill, Sky, Count
+    Glass, Water, Letters, Paint, Rubber, Spill, Sky, Campaign, Shade, Count
 };
 using RGB=std::uint32_t;
 struct Mat {
@@ -56,6 +56,9 @@ struct Geo {
     // Text centered at center, along normalized horizontal read direction and up axis.
     // Character ink lives in a 16x8 grid of 64x96 px cells in ASCII order (UV origin top left).
     void text(V3 center,V3 read,V3 up,std::string_view value,float height,Mat m,float aspect=.58f);
+    // Local read direction runs from the viewer's left to right. Face normal = cross(Up,read).
+    // Campaigns in order: Saltglass, Wakebell, Helix, Three Ladles, Rimehook, Vesper, Fathomfold, Kite.
+    void poster(V3 center,V3 read,int campaign,float width,float height,float power=5.f);
 };
 struct Lamp {
     V3 p{};
@@ -77,6 +80,11 @@ void terrainGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void buildingGeometry(Tile& out,const Lot& lot,int detail);
 void shopGeometry(Tile& out,const Lot& lot,int detail);
 void landmarkGeometry(Tile& out,const Lot& lot,int detail);
+void campaignGeometry(Tile& out,const Lot& lot,int detail);
+void quayGeometry(Tile& out,const City& city,const Cell& cell,int detail);
+void streetProps(Tile& out,const City& city,const Cell& cell,int detail);
+void skylineGeometry(Tile& out,const City& city,const Cell& cell,int detail);
+void elevatedTransit(Tile& out,const City& city,const Cell& cell,int detail);
 void signalGeometry(Mesh& out,const City& city,V3 focus,double time);
 void cityMotion(Mesh& out,const City& city,V3 focus,double time,int detail);
 
@@ -90,6 +98,7 @@ void kite(Geo g,const Spec& s);
 void kiteSuspension(Geo g,const Vehicle& v); // Kite fork, chain and swingarm in body coordinates.
 void wraith(Geo g,const Spec& s);
 void cabin(Geo g,const Spec& s);
+void liveCabin(Geo g,const Vehicle& v);
 void rider(Geo g,const Spec& s);
 void wheel(Geo g,const Spec& s,bool front,bool left); // Centered at origin, axle is +Y.
 void movingParts(Geo g,const Vehicle& v,double time); // In body frame.

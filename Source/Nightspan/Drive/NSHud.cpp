@@ -25,6 +25,12 @@ void Canvas::tri(V2 a, V2 b, V2 c, RGB color, float alpha) {
 namespace {
 constexpr RGB Ink = 0x091218, Paper = 0xf7f5ec, Silver = 0xbbcbd0, Rule = 0x40545e;
 constexpr RGB Amber = 0xffc477, SeaGlass = 0x86e4d0;
+constexpr RGB Cyan = 0x69eff0;
+
+void quad(Canvas& canvas, V2 a, V2 b, V2 c, V2 d, RGB color, float alpha = 1) {
+    canvas.tri(a,b,c,color,alpha);
+    canvas.tri(a,c,d,color,alpha);
+}
 
 std::string whole(float value) {
     return std::to_string(static_cast<int>(std::round(value)));
@@ -72,6 +78,7 @@ void outline(Canvas& c, V2 p, V2 size, RGB color, float weight = 1) {
 // A map's east vector encodes both its rotation and its scale in screen units.
 struct Chart {
     V2 origin, size, center, east;
+    float cut = 0;
 
     V2 project(V2 p) const {
         V2 delta = p-center;
@@ -80,7 +87,40 @@ struct Chart {
 
     bool contains(V2 p, float inset) const {
         p -= origin;
-        return p.x >= inset && p.y >= inset && p.x <= size.x-inset && p.y <= size.y-inset;
+        return p.x >= inset && p.y >= inset && p.x <= size.x-inset && p.y <= size.y-inset &&
+               p.x-p.y <= size.x-cut-2*inset;
+    }
+
+    // Clip projected parcels and water against the same bevel as the roads.
+    void fill(Canvas& c, std::array<V2,4> corners, RGB color, float alpha = 1) const {
+        // Each half-plane adds at most one vertex to a convex polygon.
+        std::array<V2,9> points, next;
+        std::copy(corners.begin(),corners.end(),points.begin());
+        int count = 4;
+        auto clip = [&](auto distance) {
+            if (count < 3) return;
+            V2 a = points[count-1];
+            float da = distance(a);
+            int n = 0;
+            for (int i=0; i<count; ++i) {
+                const V2 b = points[i];
+                const float db = distance(b);
+                if ((da < 0) != (db < 0)) next[n++] = lerp(a,b,da/(da-db));
+                if (db >= 0) next[n++] = b;
+                a = b;
+                da = db;
+            }
+            count = n;
+            std::copy_n(next.begin(),count,points.begin());
+        };
+        const V2 end = origin+size;
+        clip([&](V2 p){ return p.x-origin.x; });
+        clip([&](V2 p){ return end.x-p.x; });
+        clip([&](V2 p){ return p.y-origin.y; });
+        clip([&](V2 p){ return end.y-p.y; });
+        if (cut) clip([&](V2 p){ return end.x-p.x+p.y-origin.y-cut; });
+        for (int i=2; i<count; ++i)
+            c.tri(points[0],points[i-1],points[i],color,alpha);
     }
 
     // Clip both ends, including through roads with both endpoints off the map.
@@ -95,7 +135,9 @@ struct Chart {
             hi = std::min(hi, std::max(t0,t1));
             return lo < hi;
         };
-        if (clip(a.x-origin.x,d.x,size.x) && clip(a.y-origin.y,d.y,size.y))
+        const V2 start = a-origin;
+        if (clip(start.x,d.x,size.x) && clip(start.y,d.y,size.y) &&
+            (!cut || clip(start.x-start.y+size.y,d.x-d.y,size.x+size.y-cut-weight)))
             c.line(a+d*lo, a+d*hi, weight, color);
     }
 
@@ -123,31 +165,131 @@ struct Chart {
     }
 };
 
+void harbor(Canvas& c, const Chart& map) {
+    // Cache the world's wet intervals as strips. Both charts can rotate and
+    // clip them, without maintaining a second set of coastline coordinates.
+    static const auto water = [] {
+        std::vector<std::array<V2,4>> strips;
+        std::vector<std::pair<V2,V2>> seawalls;
+        std::vector<float> previous, row, ends;
+        constexpr float step = 10;
+        float start = -2700;
+        for (float y=-2700; y<=2700; y+=step) {
+            row.clear();
+            bool wet = false;
+            for (float x=-3200; x<=3200; x+=32) {
+                if (waterAt({x,y}) == wet) continue;
+                float lo = x-32, hi = x;
+                while (hi-lo > 1) {
+                    const float mid = (lo+hi)*.5f;
+                    if (waterAt({mid,y}) == wet) lo = mid;
+                    else hi = mid;
+                }
+                row.push_back((lo+hi)*.5f);
+                wet = !wet;
+            }
+            if (previous == row && y < 2700) continue;
+            // At a step in the quay, only the differences between wet
+            // intervals are exposed. Pair the combined, sorted endpoints.
+            auto continuous = [y](float a, float b) {
+                const float x = (a+b)*.5f;
+                return std::abs(a-b)<32 || waterAt({x,y-1}) != waterAt({x,y-step+1});
+            };
+            const bool join = std::equal(previous.begin(),previous.end(),row.begin(),row.end(),continuous);
+            if (!join) {
+                ends.resize(previous.size()+row.size());
+                std::merge(previous.begin(),previous.end(),row.begin(),row.end(),ends.begin());
+                for (std::size_t i=1; i<ends.size(); i+=2)
+                    if (ends[i]-ends[i-1] > 1) seawalls.emplace_back(V2{ends[i-1],y},V2{ends[i],y});
+            }
+            for (std::size_t i=1; i<previous.size(); i+=2) {
+                const float l = previous[i-1], r = previous[i];
+                if (start < y-step)
+                    strips.push_back({V2{l,start}, V2{r,start}, V2{r,y-step}, V2{l,y-step}});
+                strips.push_back({V2{l,y-step}, V2{r,y-step},
+                                  V2{join ? row[i] : r,y}, V2{join ? row[i-1] : l,y}});
+            }
+            previous.swap(row);
+            start = y;
+        }
+        return std::pair{std::move(strips),std::move(seawalls)};
+    }();
+    const float radius = .5f*len(map.size)/len(map.east);
+    for (const auto& strip : water.first) {
+        if (strip[2].y < map.center.y-radius || strip[0].y > map.center.y+radius ||
+            std::min(strip[0].x,strip[3].x) > map.center.x+radius ||
+            std::max(strip[1].x,strip[2].x) < map.center.x-radius) continue;
+        const V2 a = map.project(strip[0]), b = map.project(strip[1]);
+        const V2 d = map.project(strip[2]), e = map.project(strip[3]);
+        map.fill(c,{a,b,d,e},0x063544);
+        map.segment(c,a,e,1,0x367485);
+        map.segment(c,b,d,1,0x367485);
+    }
+    for (const auto& [a,b] : water.second)
+        map.segment(c,map.project(a),map.project(b),1,0x367485);
+}
+
+void blocks(Canvas& c, const Chart& map, const City& city) {
+    const float scale = len(map.east);
+    const float reach = .5f*len(map.size)/scale + CellSize;
+    for (int y=cellCoord(map.center.y-reach); y<=cellCoord(map.center.y+reach); ++y) {
+        for (int x=cellCoord(map.center.x-reach); x<=cellCoord(map.center.x+reach); ++x) {
+            const auto cell = city.cells.find(cellKey(x,y));
+            if (cell == city.cells.end()) continue;
+            for (int i : cell->second.lots) {
+                const Lot& lot = city.lots[i];
+                const V2 p = map.project(lot.base.xy());
+                const float radius = .5f*len(lot.size)*scale;
+                if (!map.contains(p,-radius)) continue;
+                const V2 axis = rotate(map.east,lot.yaw);
+                const V2 a = axis*(.5f*lot.size.x), b = right(axis)*(.5f*lot.size.y);
+                const RGB color = lot.landmark != Landmark::None ? 0x518b91 :
+                                  lot.height > 65 ? 0x304857 : 0x223440;
+                if (map.contains(p,radius)) quad(c,p-a-b,p+a-b,p+a+b,p-a+b,color);
+                else map.fill(c,{p-a-b,p+a-b,p+a+b,p-a+b},color);
+            }
+        }
+    }
+}
+
 void streets(Canvas& c, const Chart& map, const City& city, bool local) {
     const float radius = .5f * len(map.size)/len(map.east);
+    std::vector<const Road*> express, ramps;
     for (const Road& road : city.roads) {
         if (road.path.empty()) continue;
         // By arc length, even the farthest bend must lie within this reach.
         const float reach = radius + .5f * road.length();
         if (local && !road.arc.empty() &&
             len2(road.at(road.length()*.5f).xy()-map.center) > reach*reach) continue;
-        float weight = local ? 2.2f : 1.15f;
-        RGB color = local ? 0x68808b : 0x4d636e;
-        if (road.kind != Street::Local) {
-            weight = road.kind == Street::Express ? 2.8f : 1.8f;
-            if (local) weight *= 1.8f;
-            color = road.kind == Street::Express ? 0xa6b9bf : 0x8199a2;
+        if (road.kind == Street::Express && road.deck != Deck::Tunnel) {
+            express.push_back(&road);
+            continue;
         }
-        if (road.deck == Deck::Tunnel) color = 0x526777;
+        if (road.kind == Street::Ramp) {
+            ramps.push_back(&road);
+            continue;
+        }
+        const bool avenue = road.kind == Street::Avenue || road.kind == Street::Express;
+        const bool minor = road.kind == Street::Local;
+        const float weight = local ? (avenue ? 4.4f : minor ? 2.3f : 3.1f) : (minor ? 1.15f : 1.8f);
+        const RGB color = road.deck == Deck::Tunnel ? 0x516679 :
+                          avenue ? 0x9fb4be : minor ? 0x627986 : 0x86a1b2;
         map.path(c, road.path, weight, color);
     }
+    // Ink beneath the elevated deck separates flyovers from surface junctions.
+    for (const Road* road : express) map.path(c,road->path,local ? 9 : 5,Ink);
+    for (const Road* road : ramps) map.path(c,road->path,local ? 3.1f : 1.8f,0x86a1b2);
+    for (const Road* road : express) map.path(c,road->path,local ? 6 : 2.8f,0xb0d6db);
+    if (local) for (const Road* road : express) map.path(c,road->path,1.4f,0x467481);
 }
 
-void playerMark(Canvas& c, V2 at, V2 forward) {
-    for (float radius : {13.f, 10.f}) {
-        const V2 f = forward*radius, r = right(f)*.75f;
-        const V2 tail = at-f*.72f;
-        c.tri(at+f*1.24f, tail+r, tail-r, radius > 10 ? Ink : Paper);
+void playerMark(Canvas& c, V2 at, V2 forward, float scale = 1) {
+    for (float radius : {12.f, 8.f}) {
+        const V2 f = forward*(radius*scale), r = right(f)*.88f;
+        const V2 tip = at+f*1.4f, tail = at-f*.9f;
+        const V2 notch = at-f*.46f;
+        c.tri(tip,tail+r,notch,radius > 8 ? Ink : Paper);
+        c.tri(tip,notch,tail-r,radius > 8 ? Ink : Cyan);
     }
 }
 
@@ -165,8 +307,7 @@ const Destination* stopFor(int index) {
 }
 
 void remainingRoute(Canvas& c, const Chart& map, const Navigation& nav) {
-    // Navigation's cursor indexes roads. Walk the sampled line from the goal
-    // by distance so stacked roads and loops cannot snap to the wrong branch.
+    // Walk back from the goal so loops cannot snap to the wrong branch.
     const std::span<const V3> line = nav.route.line;
     if (line.size() < 2) return;
     float remaining = nav.remaining;
@@ -187,33 +328,117 @@ void remainingRoute(Canvas& c, const Chart& map, const Navigation& nav) {
 
 void miniMap(Canvas& c, const Game& game, V2 bottomLeft) {
     const Vehicle& v = game.player;
-    const V2 size{198,134};
-    const float scale = lerp(.355f, .218f, smooth(35,130,v.kmh()));
-    Chart map{bottomLeft-V2{0,size.y}, size, v.p.xy()+dir(v.yaw)*(20/scale),
-              dir(-v.yaw-Pi*.5f)*scale};
-    c.rect(map.origin, size, Ink, .89f);
+    const V2 size{192,114}, label = bottomLeft-V2{0,24};
+    const float scale = lerp(.175f,.135f,smooth(40,145,v.kmh()));
+    const float ahead = v.gear < 0 ? -16 : 24;
+    Chart map{label-V2{0,size.y}, size, v.p.xy()+dir(v.yaw)*(ahead/scale),
+              dir(-v.yaw-Pi*.5f)*scale,16};
+    map.fill(c,{map.origin,map.origin+V2{size.x,0},label+V2{size.x,0},label},Ink,.92f);
+    harbor(c, map);
+    blocks(c, map, *game.city);
     streets(c, map, *game.city, true);
 
+    const V2 car = map.project(v.p.xy());
     const Navigation& nav = game.nav;
-    if (const auto* district = stopFor(nav.destination)) {
+    if (const auto* destination = stopFor(nav.destination)) {
         remainingRoute(c, map, nav);
-        const V2 stop = map.project(district->p.xy());
+        const V2 stop = map.project(destination->p.xy());
         if (map.contains(stop, 10)) marker(c, stop, true);
+    } else {
+        for (const Destination& district : destinations()) {
+            const V2 stop = map.project(district.p.xy());
+            if (map.contains(stop,7) && len2(stop-car) > 22*22) marker(c,stop,false);
+        }
     }
-    playerMark(c, map.project(v.p.xy()), {0,-1});
+    playerMark(c, car, {0,-1});
+
+    constexpr std::string_view bearings[]{"E","SE","S","SW","W","NW","N","NE"};
+    const int headingIndex = int(std::lround(wrapAngle(v.yaw)*8/Tau)) + 8;
+    std::string_view address = zoneName(zoneAt(v.p.xy()));
+    if (v.road >= 0 && std::size_t(v.road) < game.city->roads.size()) {
+        const Road& road = game.city->roads[v.road];
+        if (road.kind != Street::Ramp && !road.name.empty()) address = road.name;
+    }
+    const V2 corner = map.origin+V2{size.x-map.cut,0};
+    c.line(corner,corner+V2{map.cut,map.cut},1.5f,Cyan);
+    quad(c,label,label+V2{size.x,0},bottomLeft+V2{size.x-12,0},bottomLeft,Ink,.95f);
+    c.line(label+V2{34,6},label+V2{28,18},1.5f,Rule);
+    c.text(label+V2{15,4},bearings[headingIndex%8],15,Cyan,Align::Center);
+    c.text(label+V2{42,4},address,std::min(16.f,135/textWidth(address,1)),Paper);
+}
+
+void speedDigit(Canvas& c, V2 at, int digit) {
+    // Clockwise from the top bar, with the waist last. Shared slanted cuts
+    // keep the three digit positions fixed while the speed changes.
+    constexpr unsigned masks[]{0x3f,0x06,0x5b,0x4f,0x66,0x6d,0x7d,0x07,0x7f,0x6f};
+    auto point = [&](float x, float y) { return at+V2{x+(42-y)*.16f,y}; };
+    auto bar = [&](int bit, V2 a, V2 b, V2 d, V2 e) {
+        const bool litBar = digit >= 0 && (masks[digit] & (1u << bit));
+        quad(c,a,b,d,e,litBar ? Paper : 0x20323b);
+    };
+    bar(0,point(1,0),point(23,0),point(18,5),point(6,5));
+    bar(1,point(24,1),point(24,20),point(19,17),point(19,6));
+    bar(2,point(24,22),point(24,41),point(19,36),point(19,25));
+    bar(3,point(23,42),point(1,42),point(6,37),point(18,37));
+    bar(4,point(0,41),point(0,22),point(5,25),point(5,36));
+    bar(5,point(0,20),point(0,1),point(5,6),point(5,17));
+    const RGB waist = digit >= 0 && (masks[digit]&64) ? Paper : 0x20323b;
+    quad(c,point(1,21),point(6,18.5f),point(18,18.5f),point(23,21),waist);
+    quad(c,point(23,21),point(18,23.5f),point(6,23.5f),point(1,21),waist);
+}
+
+void revCounter(Canvas& c, V2 origin, float revs, float limit) {
+    // Distance along a tangent, a 60 degree bend and a straight. The housing
+    // and each end of every lens follow the same curve at different depths.
+    constexpr float radius = 40, bend = radius*Pi/3;
+    auto edge = [&](float s, float inset) {
+        const float arc = clamp(s,-bend,0.f);
+        const V2 tangent = dir(arc/radius);
+        return origin+V2{70,radius} + tangent*(s-arc) - right(tangent)*(radius-inset);
+    };
+    const V2 corner = origin+V2{164,78};
+    V2 prev = edge(-108.8f,0);
+    for (int i=0; i<=10; ++i) {
+        const V2 p = edge((i-10)*bend/10,0);
+        c.tri(corner,prev,p,Ink,.88f);
+        prev = p;
+    }
+    quad(c,prev,origin+V2{180,0},origin+V2{180,62},corner,Ink,.88f);
+
+    constexpr int count = 25;
+    constexpr float pitch = 200.f/count;
+    const int active = int(std::round(revs*count));
+    for (int i=0; i<count; ++i) {
+        const float start = -95+i*pitch, end = start+pitch-1.8f;
+        const bool hot = float(i)/count >= limit;
+        const bool warning = float(i)/count >= limit-.12f;
+        const RGB off = hot ? 0xb45441 : warning ? 0x896544 : 0x39535f;
+        const RGB on = hot ? 0xff654d : warning ? Amber : Cyan;
+        const float depth = (i+1)%5 == 0 ? 15 : 12;
+        quad(c,edge(start,4),edge(end,4),edge(end-2,depth),edge(start-2,depth),
+             i<active ? on : off);
+    }
 }
 
 void speedometer(Canvas& c, const Vehicle& v, V2 bottomRight) {
     const Spec& model = spec(v.model);
-    const V2 size{162,58}, p = bottomRight-size;
-    const std::string gear = v.gear < 0 ? "R" : model.ratios[1] == 0 ? "D" : std::to_string(v.gear);
-    c.rect(p, size, Ink, .86f);
-    c.text(p+V2{78,9}, whole(v.kmh()), 36, Paper, Align::Right);
-    c.text(p+V2{85,23}, "km/h", 18, Silver);
-    c.text(p+V2{145,23}, gear, 18, Amber, Align::Center);
-    c.rect(p+V2{0,55}, {size.x,3}, Rule);
+    const V2 p = bottomRight-V2{180,78};
+    const bool upshift = v.gear > 0 && !model.electric && std::size_t(v.gear)<model.ratios.size()
+                         && model.ratios[v.gear]>0;
+    // NSDynamics shifts at 96% of redline. Single speeds and top gear run to the limiter.
+    const float limit = upshift ? .96f : 1.f;
     const float revs = sat(v.rpm/model.redline);
-    c.rect(p+V2{0,55}, {size.x*revs,3}, revs > .92f ? Amber : SeaGlass);
+    revCounter(c,p,revs,limit);
+    int speed = std::clamp(int(std::round(v.kmh())),0,999);
+    for (int i=0; i<3; ++i) {
+        speedDigit(c,p+V2{101.f-29*i,25},i && !speed ? -1 : speed%10);
+        speed /= 10;
+    }
+    const std::string gear = v.gear < 0 ? "R" : model.ratios[1] == 0 ? "D" : std::to_string(v.gear);
+    const bool shift = upshift && revs >= limit-.06f;
+    quad(c,p+V2{139,23},p+V2{172,23},p+V2{167,50},p+V2{134,50},shift ? 0xff654d : Amber);
+    c.text(p+V2{153,20},gear,31,Ink,Align::Center);
+    c.text(p+V2{151,52},"km/h",18,Paper,Align::Center);
 }
 
 void guidance(Canvas& c, const Navigation& nav, V2 at) {
@@ -368,38 +593,8 @@ Chart atlasChart(const Game& game, V2 origin, V2 size, const Route* route) {
     return {origin,size,center,{scale,0}};
 }
 
-void harbor(Canvas& c, const Chart& map) {
-    // Sample the world's shoreline once, coalescing identical rows of water.
-    static const auto water = [] {
-        std::vector<std::pair<V2,V2>> bands;
-        constexpr float step = 10;
-        for (float y = -2700; y < 2700; y += step) {
-            float x = -3200;
-            auto wet = [&] { return waterAt({x+step*.5f,y+step*.5f}); };
-            while (x < 3200) {
-                while (x < 3200 && !wet()) x += step;
-                float start = x;
-                while (x < 3200 && wet()) x += step;
-                if (x == start) break;
-                if (!bands.empty() && bands.back().first.x == start &&
-                    bands.back().second.x == x && bands.back().second.y == y)
-                    bands.back().second.y += step;
-                else bands.emplace_back(V2{start,y}, V2{x,y+step});
-            }
-        }
-        return bands;
-    }();
-    const V2 edge = map.origin+map.size;
-    for (const auto& [start,end] : water) {
-        const V2 a = map.project(start), b = map.project(end);
-        const V2 top{std::max(map.origin.x,a.x),std::max(map.origin.y,a.y)};
-        const V2 bottom{std::min(edge.x,b.x),std::min(edge.y,b.y)};
-        c.rect(top, bottom-top, 0x0a1a25);
-    }
-}
-
 void atlasMap(Canvas& c, const Game& game, const Chart& map, const Route* route, const StorySite* story) {
-    c.rect(map.origin, map.size, 0x1b3039);
+    c.rect(map.origin, map.size, 0x14232d);
     harbor(c, map);
     streets(c, map, *game.city, false);
     if (route) map.path(c, route->line, 3.5f, Amber);
@@ -424,12 +619,20 @@ void atlasMap(Canvas& c, const Game& game, const Chart& map, const Route* route,
         const float width = textWidth(stop->name,16)+20;
         const float y = at.y-map.origin.y;
         const bool below = y < 48 || (y < map.size.y-48 && (separate ? site.y : player.y) < at.y);
-        const V2 label{clamp(at.x-width*.5f,map.origin.x+4,map.origin.x+map.size.x-width-4),
-                       at.y + (below ? 14.f : -42.f)};
+        V2 label{clamp(at.x-width*.5f,map.origin.x+4,map.origin.x+map.size.x-width-4),
+                 at.y + (below ? 14.f : -42.f)};
+        // A neighboring district can sit under the caption on narrow maps.
+        for (const Destination& neighbor : destinations()) {
+            const V2 q = map.project(neighbor.p.xy());
+            if (q.y < label.y-7 || q.y > label.y+35 || q.x < label.x-7 || q.x > label.x+width+7)
+                continue;
+            const float x = q.x < at.x ? q.x+9 : q.x-width-9;
+            label.x = clamp(x,map.origin.x+4,map.origin.x+map.size.x-width-4);
+        }
         c.rect(label, {width,28}, Ink, .96f);
         c.text(label+V2{width*.5f,5}, stop->name, 16, Amber, Align::Center);
     }
-    playerMark(c, player, dir(game.player.yaw));
+    playerMark(c, player, dir(game.player.yaw),.72f);
 
     const float meters = map.east.x > .19f ? 250 : 500;
     const float length = meters*map.east.x;
@@ -484,7 +687,7 @@ Canvas drawInterface(const Game& game, float width, float height) {
     const float scale = stacked ? std::min(width/680, height/1000) : std::min(width,height)/720;
     c.width /= scale;
     c.height /= scale;
-    c.items.reserve(atlasScreen ? 1024 : 128);
+    c.items.reserve(atlasScreen ? 3072 : game.screen == Screen::Drive && game.hud ? 1536 : 128);
     switch (game.screen) {
         case Screen::Drive: drive(c,game); break;
         case Screen::Pause: pauseMenu(c,game); break;

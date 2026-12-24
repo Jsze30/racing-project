@@ -8,6 +8,10 @@
     { "Name": "NightspanEditor", "Type": "Editor", "LoadingPhase": "Default" }
   ],
   "Plugins": [
+    { "Name": "AndroidFileServer", "Enabled": false },
+    { "Name": "EnhancedInput", "Enabled": true },
+    { "Name": "Fab", "Enabled": false },
+    { "Name": "ModelContextProtocol", "Enabled": false },
     { "Name": "ProceduralMeshComponent", "Enabled": true },
     { "Name": "ModelingToolsEditorMode", "Enabled": false },
     { "Name": "OpenImageDenoise", "Enabled": false },
