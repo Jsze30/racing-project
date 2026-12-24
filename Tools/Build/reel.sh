@@ -22,44 +22,41 @@ frame_count() {
     ffprobe -v error -select_streams v:0 -show_entries stream=nb_frames -of csv=p=0 "$1"
 }
 
-encode() {
-    local suffix=$1 filter=$2 length=$3
-    local clip="$work/$scene$suffix.mp4"
-    shift 3
-    ffmpeg -nostdin -v error -xerror -framerate "$fps" -start_number 0 -i "$images/%06d.png" \
-        -frames:v "$length" -an -vf "${filter}scale=out_color_matrix=bt709:out_range=tv,format=yuv420p" \
-        -colorspace bt709 -color_trc bt709 -color_primaries bt709 -c:v libx264 -threads 4 \
-        -preset slow -profile:v high "$@" "$clip"
-    [[ $(frame_count "$clip") == "$length" ]]
-    echo "file '$scene$suffix.mp4'" >>"$work/shots$suffix.txt"
-}
-
 record() {
-    local mode=$1 scene=$2 car=$3 lead=$4 count=$5
-    shift 5
-    local suffix= width=1920 fps=60
-    if [[ $mode == mobile ]]; then
-        # The existing narrow viewport lens gives the rear corners room even at 9:21.
+    local fps=$1 shot=$2 car=$3 camera=$4 lead=$5 count=$6
+    shift 6
+    local suffix='' width=1920 filter=''
+    local quality=(-crf 19 -maxrate 10M -bufsize 15M -level:v 4.2)
+    if [[ $fps == 30 ]]; then
         suffix=-mobile
-        width=960
-        fps=30
+        quality=(-crf 20 -maxrate 4M -bufsize 6M -level:v 4.0)
+        # Keep the tighter bike and cockpit framing. Give chase cars the narrow viewport lens.
+        if [[ $camera == cockpit || $car == 5 || $car == 6 ]]; then
+            filter='crop=960:1080,'
+        else
+            width=960
+        fi
+        # Both schedules use the same elapsed time. Key events stay on their own 120 Hz clock.
         lead=$((lead / 2))
         count=$((count / 2))
     fi
-    local log="$work/$scene$suffix.log" images
-    echo "$car at $scene$suffix"
+    local name="$shot$suffix"
+    local log="$work/$name.log" clip="$work/$name.mp4" capture="$take-$name" images
+    echo "$car at $name"
     "$game" -windowed "-ResX=$width" -ResY=1080 -unattended -NoPause -NoSplash -NoScreenMessages \
-        -RenderOffscreen -NoWrite -nosound -stdout -FullStdOutLogOutput "-abslog=$work/$scene$suffix-ue.log" \
-        -NightHigh -NightHUD=0 -NightWarmup=180 "-NightFPS=$fps" -NightMovie "-NightTake=$take$suffix" \
-        "-NightDrive=$scene" "-NightVehicle=$car" "-NightLeadIn=$lead" "-NightLength=$count" \
+        -RenderOffscreen -NoSaveConfig -NoWrite -nosound -stdout -FullStdOutLogOutput "-abslog=$work/$name-ue.log" \
+        -DefaultViewportMouseCaptureMode=NoCapture '-ini:Input:[/Script/Engine.InputSettings]:bCaptureMouseOnLaunch=False' \
+        -NightHigh -NightHUD=0 -NightWarmup=48 "-NightFPS=$fps" -NightMovie "-NightTake=$capture" \
+        -NightFixed=1 -NightWeatherFixed=1 \
+        -NightDrive=road "-NightVehicle=$car" "-NightCamera=$camera" "-NightLeadIn=$lead" "-NightLength=$count" \
         "$@" >"$log" 2>&1
     if ! grep -Fq "NightDrive completed=$count/$count " "$log" ||
        ! grep -q "emergencyResets=0" "$log" || grep -Eq 'Fatal error|: Error:|Ensure condition failed' "$log"; then
         echo "Playback failed, see $log" >&2
         exit 1
     fi
-    images=$(sed -n "s/^.*NightDrive $scene car=.* dir=//p" "$log" | tr -d '\r')
-    if [[ "$images" != /*/Saved/Captures/"$scene"/"$take$suffix" || ! -s "$images/000000.png" ]]; then
+    images=$(sed -n 's/^.*NightDrive road car=.* dir=//p' "$log" | tr -d '\r')
+    if [[ "$images" != /*/Saved/Captures/road/"$capture" || ! -s "$images/000000.png" ]]; then
         echo "Missing or unexpected capture directory in $log" >&2
         exit 1
     fi
@@ -68,15 +65,13 @@ record() {
         echo "Unexpected viewport size in $images" >&2
         exit 1
     fi
-    if [[ $mode != mobile ]]; then
-        encode "" "" "$count" -crf 19 -maxrate 8M -bufsize 14M -level:v 4.2
-        frames=$((frames + count))
-    fi
-    if [[ $mode != desktop ]]; then
-        # Bikes and cockpit already fit. Use their raw frames, avoiding another encode generation.
-        encode -mobile 'fps=30,crop=960:1080,' "$((count * 30 / fps))" -crf 21 -maxrate 3M -bufsize 6M -level:v 4.0
-    fi
-    if [[ "$scene" == hero ]]; then
+    ffmpeg -nostdin -v error -xerror -framerate "$fps" -start_number 0 -i "$images/%06d.png" \
+        -frames:v "$count" -an -vf "${filter}scale=out_color_matrix=bt709:out_range=tv,format=yuv420p" \
+        -colorspace bt709 -color_trc bt709 -color_primaries bt709 -c:v libx264 -threads 4 \
+        -preset slow -profile:v high "${quality[@]}" "$clip"
+    [[ $(frame_count "$clip") == "$count" ]]
+    echo "file '$name.mp4'" >>"$work/shots$suffix.txt"
+    if [[ $shot == hero ]]; then
         ffmpeg -nostdin -v error -i "$images/000000.png" -frames:v 1 -q:v 2 "$work/poster$suffix.jpg"
     fi
     # Only discard this take's raw frames after verifying its encoded clip.
@@ -84,17 +79,30 @@ record() {
     rmdir "$images"
 }
 
-chase() {
-    record desktop "$@"
-    record mobile "$@"
+shot() {
+    record 60 "$@"
+    record 30 "$@"
+    frames=$((frames + $5))
 }
 
-chase hero Vesper 510 240
-record both lantern Wraith 478 210
-record both tunnel Halcyon 198 180 -NightCamera=cockpit
-chase road Alba 1590 210 -NightRoad=299 -NightStation=300
-record both highbank Kite 584 180
-chase crown Kestrel 305 210
+# Shot, garage slot, camera, then lead-in and duration in 60 Hz frames.
+# The replay uses game time at both frame rates. No speed-up or frame interpolation.
+shot hero 3 chase 684 106 -NightRoad=336 -NightStation=4580 -NightForward=0 -NightLane=0 -NightPace=275 \
+    -NightTime=18:38 -NightWeather=Clear
+shot crossfire 9 cockpit 260 100 -NightRoad=297 -NightStation=284 -NightForward=0 -NightLane=0 -NightPace=126 \
+    -NightTime=18:25 -NightWeather=Clear
+shot kiln 6 chase 808 100 -NightRoad=343 -NightStation=450 -NightForward=1 -NightLane=0 -NightPace=211 \
+    -NightTime=18:38 -NightWeather=Clear
+shot tidemark 8 chase 288 94 -NightRoad=299 -NightStation=1860 -NightForward=1 -NightLane=0 -NightPace=200 \
+    -NightTime=22:00 -NightWeather=AfterRain
+shot signal 9 chase 240 110 -NightRoad=323 -NightStation=1898 -NightForward=1 -NightLane=0 -NightPace=149 \
+    -NightTime=17:45 -NightWeather=Clear
+shot quay 7 chase 720 106 -NightRoad=267 -NightStation=800 -NightForward=1 -NightLane=0 -NightPace=350 \
+    -NightTime=21:00 -NightWeather=AfterRain
+shot lean 5 chase 294 92 -NightRoad=259 -NightStation=4367 -NightForward=0 -NightLane=0 -NightPace=117 \
+    -NightTime=18:25 -NightWeather=Clear
+shot low 3 chase 550 90 -NightRoad=270 -NightStation=90 -NightForward=0 -NightLane=0 -NightPace=350 \
+    -NightTime=18:15 -NightWeather=Clear
 
 for suffix in "" -mobile; do
     # Keep the AVC stream and the MP4 color tags consistent across cuts.
