@@ -72,10 +72,10 @@ The page loads from the Nightspan site and sends steering and pedal input direct
 The controller opens in landscape and starts driving automatically.
 Hold the phone sideways and tilt to steer, or slide along a pedal if motion is unavailable.
 Level landscape stays straight ahead even if the browser rotates during a sharp turn.
-Touch low on a pedal for light pressure and slide up to apply more.
-Press the right pedal for power or hold the left pedal to brake and reverse.
+Hold anywhere on the right pedal for full power or on the left pedal to brake and reverse.
 Hold the handbrake below the left pedal to drift.
-If tilt drops out, tap **Restore tilt** or steer by sliding sideways on the pedal.
+If sensor readings stop, the controller retries automatically.
+You can still steer by sliding sideways on a held pedal or across the steering scale.
 Tap **Repair** to fix the vehicle while driving, just like **Q** on the Mac.
 A brief interruption pauses the car and returning restores control while the link is active.
 If you choose **Pause**, tap **Resume** or resume on the Mac.

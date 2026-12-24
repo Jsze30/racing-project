@@ -149,15 +149,17 @@ button:disabled { opacity: .53; }
   position: absolute;
   object-fit: contain;
   transform-origin: center bottom;
-  transform: rotateX(calc(var(--pressure, 0) * 15deg)) translateY(calc(var(--pressure, 0) * 4px));
+  transition: transform 80ms ease-out;
   filter: drop-shadow(0 8px 6px #000a);
 }
 
-#brake img { inset: 0 14% auto 1%; width: 85%; height: 85%; object-position: center 74%; }
-#gas img { inset: 0 3% auto 15%; width: 82%; height: 92%; }
+.pedal.held img { transform: rotateX(15deg) translateY(4px); }
+
+#brake img { inset: 0 5% auto; width: 90%; height: 85%; object-position: center 74%; }
+#gas img { inset: 0 5% auto; width: 90%; height: 92%; }
 
 #handbrake img {
-  inset: 0 8% auto 0;
+  inset: 0 4% auto;
   width: 92%;
   height: 84%;
   transform-origin: 16% 60%;
@@ -172,56 +174,13 @@ button:disabled { opacity: .53; }
 
 .pedal .caption {
   position: absolute;
-  inset: auto 10% 0 0;
+  inset: auto 0 0;
   color: #e1e8ed;
   font-size: clamp(12px, 3.8vmin, 19px);
   line-height: 1.1;
 }
 
-#gas .caption { inset-inline: 15% 3%; }
-#brake .caption { inset-inline: 0 15%; }
-
 .pedal.held .caption { color: var(--accent); }
-
-.meter {
-  position: absolute;
-  inset: 4% 2% 17% auto;
-  width: clamp(5px, 1.5dvmin, 9px);
-  border-radius: 2px;
-  background-color: #3b4650;
-  box-shadow: 0 0 0 1px #0008;
-}
-
-#gas .meter { inset: 4% auto 9% 5%; }
-
-.meter::before,
-.meter::after {
-  content: "";
-  position: absolute;
-  background: var(--accent);
-  border-radius: 2px;
-  inset: 0;
-  transform-origin: bottom;
-  transform: scaleY(var(--pressure, 0));
-}
-
-.meter::after {
-  inset: auto -3px calc(var(--pressure, 0) * 100%) -3px;
-  transform: none;
-  height: 3px;
-  box-shadow: 0 0 9px var(--accent);
-}
-
-.analog output {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  color: var(--accent);
-  font-size: clamp(12px, 3.8vmin, 19px);
-  font-variant-numeric: tabular-nums;
-}
-
-#gas output { left: 0; right: auto; }
 
 .dash {
   display: grid;
@@ -350,5 +309,5 @@ button:disabled { opacity: .53; }
   .scale svg { height: 12px; }
   #slide { min-height: 36px; height: 36px; font-size: 13px; }
   #steering:has(#slide:not([hidden])) { height: 52px; }
-  .pedal .caption, .analog output { font-size: 11px; }
+  .pedal .caption { font-size: 11px; }
 }

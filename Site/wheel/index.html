@@ -9,8 +9,8 @@
   <title>Nightspan Wheel</title>
   <link rel="icon" href="/icon.png">
   <link rel="stylesheet" href="/type.css">
-  <link rel="stylesheet" href="/wheel/style.css?v=machine2">
-  <script type="module" src="/wheel/wheel.js?v=heartbeat"></script>
+  <link rel="stylesheet" href="/wheel/style.css?v=hold1">
+  <script type="module" src="/wheel/wheel.js?v=hold1"></script>
 </head>
 <body>
   <main>
@@ -37,10 +37,8 @@
 
     <section id="wheel" aria-label="Driving controls" hidden>
       <div class="brakes">
-        <button id="brake" class="pedal analog" aria-label="Brake, hold for reverse" disabled>
+        <button id="brake" class="pedal" aria-label="Brake, hold for reverse" disabled>
           <img src="/wheel/brake.webp" alt="" draggable="false">
-          <span class="meter" aria-hidden="true"></span>
-          <output aria-hidden="true">0%</output>
           <span class="caption">Brake / Reverse</span>
         </button>
         <button id="handbrake" class="pedal" hidden disabled>
@@ -66,15 +64,13 @@
               </svg>
               <div id="needle"></div>
             </div>
-            <button type="button" id="slide" hidden>Restore tilt</button>
+            <button type="button" id="slide" hidden>Enable tilt</button>
           </div>
         </div>
         <button id="repair" disabled>Repair</button>
       </div>
-      <button id="gas" class="pedal analog" disabled>
+      <button id="gas" class="pedal" disabled>
         <img src="/wheel/accelerator.webp" alt="" draggable="false">
-        <span class="meter" aria-hidden="true"></span>
-        <output aria-hidden="true">0%</output>
         <span class="caption">Gas</span>
       </button>
     </section>
