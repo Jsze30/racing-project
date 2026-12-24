@@ -76,7 +76,7 @@ static float axleTorque(Vehicle& v, const Spec& s, float speed, float dt) {
     float torque = engineTorque(s, shaft) * ratio * s.finalDrive * .93f * v.accelDemand;
     if (reverse) {
         torque = -std::min(torque, s.mass * s.rearRadius * (s.bike ? 1.6f : 3.5f))
-                 * sat((reverseLimit(s) + v.speed()) / .5f);
+                 * sat((reverseLimit(s) - speed) / .5f);
     }
     return torque;
 }
@@ -94,7 +94,8 @@ static V2 roadSlope(const Hit& hit) {
            - right(along) * std::tan(hit.bank);
 }
 
-static float pavement(const Road& road, const Hit& h, float& height) {
+static float pavement(const City& city, const Hit& h, float& height) {
+    const Road& road=city.roads[h.road];
     const float edge = std::min(h.s, road.length() - h.s);
     const bool bridge = road.deck == Deck::HighBridge || road.deck == Deck::LowBridge;
     if (bridge && edge < 1.2f) {
@@ -105,13 +106,7 @@ static float pavement(const Road& road, const Hit& h, float& height) {
     // Preserve the phase along a road so the rear axle encounters the same relief.
     height += smooth(0.f, 6.f, edge) * (.0017f * std::sin(1.43f * h.s + .5f * h.offset)
                                       + .0009f * std::sin(3.61f * h.s - h.offset));
-    const float offset = std::abs(h.offset);
-    if ((!road.oneWay && offset < .075f) || std::abs(offset - road.halfWidth) < .075f)
-        return .63f;
-    if (road.lanes > 1 && std::fmod(h.s, 12.19f) < 3.05f) {
-        const float divider = .5f * (road.laneOffset(0) + road.laneOffset(1));
-        if (std::abs(offset - divider) < .075f) return .63f;
-    }
+    if (city.onStripe(h)) return .63f;
     return road.deck == Deck::Tunnel ? 1.f : .86f;
 }
 
@@ -136,7 +131,7 @@ static TirePatch suspension(Vehicle& v, const Spec& s, const City& city, int i, 
         return patch;
 
     float height = h.groundZ;
-    patch.surface = pavement(city.roads[h.road], h, height);
+    patch.surface = pavement(city, h, height);
     const float relative = height - v.p.z - v.heave;
     const float compression = relative - x * std::sin(v.pitch)
         + (s.bike ? section * (1.f - std::cos(patch.camber)) : y * std::sin(v.roll));
@@ -205,7 +200,12 @@ static float steerWheels(Vehicle& v, const Spec& s, const Controls& c, V2 veloci
     const float trim = steeringTrim(v, s, velocity, patches);
     constexpr float yawDamping = .16f;
     if (!s.bike) {
-        const float lock = std::min(radians(34), std::atan(s.wheelbase * 10.f / std::max(1.f, speed2)) + .055f);
+        // In reverse the steering axle trails the turn. Reserve lateral grip
+        // to straighten the car as the driver unwinds, retaining full parking lock.
+        const float angle = v.gear < 0
+            ? std::atan(s.wheelbase * .30f * Gravity * s.mu / std::max(1.f, len2(velocity)))
+            : std::atan(s.wheelbase * 10.f / std::max(1.f, speed2)) + .055f;
+        const float lock = std::min(radians(34), angle);
         // In the linear range, follow the driver's requested curvature and
         // compensate for crossfall. Leave intentional slides to the driver.
         const float input = lock * c.steer;
@@ -428,8 +428,10 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
     constexpr float lift[ModelCount] = {.85f, 2.20f, 1.25f, 1.65f, 1.05f, 1.40f};
     const auto model = static_cast<int>(s.model);
     v.accelDemand = approach(v.accelDemand, controls.throttle, dt / rise[model]);
-    const float governor = v.gear < 0 ? sat((-velocity.x - reverseLimit(s) + .08f) * 2.f) : 0.f;
-    v.brakeDemand = v.parking ? 1.f : std::max(controls.brake, governor);
+    // Count sideways travel in both stages of reverse speed control.
+    const float driveSpeed = v.gear < 0 ? (velocity.x < 0.f ? len(velocity) : 0.f) : speed;
+    const float governor = v.gear < 0 ? sat((driveSpeed - reverseLimit(s) + .08f) * 2.f) : 0.f;
+    v.brakeDemand = v.parking ? 1.f : controls.brake;
     const int stride = s.bike ? 2 : 1;
     std::array<TirePatch, 4> patches{};
     for (int i = 0; i < 4; i += stride)
@@ -449,8 +451,8 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
         totalLoad += load;
     }
     const float lean = steerWheels(v, s, controls, velocity, patches, mu, dt);
-    const float torque = axleTorque(v, s, speed, dt);
-    const float service = 1.2f * s.mass * Gravity * v.brakeDemand;
+    const float torque = axleTorque(v, s, driveSpeed, dt);
+    const float service = 1.2f * s.mass * Gravity * std::max(v.brakeDemand, governor);
     const float coast = s.mass * lift[model] * sat(speed / 2.f) * sat(1.f - v.accelDemand / .15f);
     const float extra = std::max(0.f, coast - service);
     const float yawError = velocity.x * std::tan(v.steerAngle) / s.wheelbase - v.yawRate;
@@ -485,7 +487,11 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
         skid = std::max(skid, smooth(.75f, 1.6f, scrub) * smooth(1.f, 5.f, len(atPatch)));
     }
     v.skid = damp(v.skid, skid, skid > v.skid ? 35.f : 11.f, dt);
-    v.braking = v.brakeDemand > 0.f || controls.handbrake || regen > 1.3f * s.mass;
+    // Let delivered regeneration fluctuate with wheel load without flashing
+    // the lamps. A weak lift setting cannot latch them after pedal release.
+    constexpr float lampOn = 1.3f, lampOff = 1.1f;
+    const float threshold = v.braking && lift[model] > lampOn ? lampOff : lampOn;
+    v.braking = v.brakeDemand > 0.f || controls.handbrake || regen > threshold * s.mass;
     const float staticBrake = controls.handbrake ? (1.f - s.frontWeight) * s.mass * Gravity : service;
     const bool hold = len2(velocity) < .01f && controls.throttle == 0.f &&
         std::min(staticBrake, mu * totalLoad) > len(force.xy());

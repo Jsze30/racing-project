@@ -2,6 +2,66 @@
 
 namespace night {
 
+float City::mouth(int node) const {
+    if (node<0) return 0;
+    const auto& arms=nodes[node].roads;
+    if (arms.size()<2) return 0;
+    float width=0;
+    for (int arm:arms) {
+        const Road& r=roads[arm];
+        if (r.kind==Street::Express || (branch(r) && r.deck==Deck::Ground)) return 0;
+        width=std::max(width,r.halfWidth);
+    }
+    // Straight changes of deck and merging ramps share a through lane.
+    if (arms.size()==2 && dot(roads[arms[0]].outwardAxis(node),roads[arms[1]].outwardAxis(node))<-.999f) return 0;
+    return width+2.4f+2.f;
+}
+
+float junctionSetback(const City& city,const Road& road,int node) {
+    return std::min(road.length()*.35f,city.mouth(node));
+}
+
+bool City::forkAlong(const Road& road,int node) const {
+    if (node<0) return false;
+    for (int arm:nodes[node].roads) {
+        const Road& other=roads[arm];
+        if (other.oneWay && dot(road.outwardAxis(node),other.outwardAxis(node))>.9f) return true;
+    }
+    return false;
+}
+
+bool City::onStripe(const Hit& hit) const {
+    const Road& road=roads[hit.road];
+    const float s=hit.s;
+    // Longitudinal lines end at the stop bar even at an unsignalled T.
+    auto beforeBar=[&](int node,float distance) {
+        if (distance>=16) return false;
+        const float end=junctionSetback(*this,road,node);
+        return end>0 && distance<end+.4f;
+    };
+    if (beforeBar(road.a,s) || beforeBar(road.b,road.length()-s)) return false;
+    bool paint=false;
+    const float mid=.5f*(road.arc[hit.segment]+road.arc[hit.segment+1]);
+    bool clipped=false;
+    if (road.kind==Street::Ramp && std::min(s,road.length()-s)<76) {
+        const int node=mid<road.length()*.5f ? road.a : road.b;
+        if (node>=0 && !nodes[node].signal) {
+            for (int id:nodes[node].roads) {
+                const Road& through=roads[id];
+                if (branch(through) || dot(through.outwardAxis(node),road.outwardAxis(node))<.9f) continue;
+                for (int index:{hit.segment,hit.segment+1}) {
+                    const V2 gap=road.path[index].xy()-nodes[node].p.xy();
+                    clipped |= std::abs(cross(through.outwardAxis(node),gap))<through.halfWidth+road.halfWidth;
+                }
+            }
+        }
+    }
+    stripes(road,mid,clipped,[&](float u,bool,float on,float period) {
+        if (std::abs(hit.offset-u)<Road::stripeHalfWidth && (period==0 || std::fmod(s,period)<on)) paint=true;
+    });
+    return paint;
+}
+
 static int segmentAt(const Road& road, float s) {
     const auto& arc = road.arc;
     const auto end = std::upper_bound(arc.begin() + 1, arc.end() - 1, s);
@@ -169,13 +229,16 @@ Hit City::sample(V3 p, int preferred) const {
         // Keep actual pavement under the wheels before comparing centerlines.
         const float dz = std::abs(p.z - ground);
         const float distance = std::sqrt(distance2);
-        const bool supported = distance <= road.halfWidth && dz <= 1.f;
+        // A side street's center can be closer than the far lane's edge at
+        // a wide intersection. Keep its unsupported arm behind a paved walk.
+        const float penalty = dz > 1.f || distance > road.edgeRadius() ? 2.f * QueryMargin
+                            : distance > road.halfWidth ? QueryMargin : 0.f;
         // Ignore normal suspension travel when ranking spans on the same slope.
         const float separation = 3.f * std::max(0.f, dz - 0.3f);
         // A clamped span must compete on distance alone. Holding its endpoint
         // past a portal flattens the grade, then drops the wheels onto the next road.
         const float bias = preferred >= 0 && (preferred != span.road || projection != t) ? 0.2f : 0.f;
-        const float score = std::sqrt(distance2 + separation * separation) + bias + (supported ? 0.f : QueryMargin);
+        const float score = std::sqrt(distance2 + separation * separation) + bias + penalty;
         if (score >= best) return;
         best = score;
         hit = {span.road, i, center, tangent, s, offset, distance,

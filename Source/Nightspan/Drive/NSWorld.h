@@ -30,6 +30,9 @@ struct Road {
     V3 tangent(float s) const;
     float bank(float s) const; // Positive = surface descends to the right.
     float laneOffset(int lane=0) const; // Nonnegative for forward travel, inner lane first.
+    float laneDivider() const { return .5f*(laneOffset(0)+laneOffset(1)); }
+    V2 outwardAxis(int node) const { return unit((node==a ? tangent(0) : -tangent(length())).xy()); }
+    static constexpr float dashPeriod=12.19f, stripeHalfWidth=.075f;
     V3 surface(float s,float lateral) const;
 };
 struct Junction {
@@ -72,6 +75,39 @@ struct City {
     std::unordered_map<int,std::vector<Span>> nearby;
     Spawn garage{};
     double centerlineMeters=0;
+    bool apron(const Road& r) const { return garage.road>=0 && &roads[garage.road]==&r; }
+    bool branch(const Road& r) const { return r.oneWay || apron(r); }
+    float mouth(int node) const;
+    bool forkAlong(const Road& r,int node) const;
+    bool onStripe(const Hit& hit) const;
+    // Share the layout between pavement painting and the tire contact model.
+    // A period of zero is solid. All distances are measured in metres.
+    template<class Emit>
+    void stripes(const Road& road,float station,bool clipped,Emit emit) const {
+        const bool express=road.kind==Street::Express;
+        const bool ramp=road.kind==Street::Ramp;
+        const bool garageApron=apron(road);
+        const bool turnout=road.oneWay && road.deck==Deck::Ground;
+        if (!branch(road)) {
+            if (express || road.kind==Street::Avenue) {
+                for (float side:{-1.f,1.f}) {
+                    emit(side*(express ? 1.8f : 1.6f),true,0.f,0.f);
+                    emit(side*road.laneDivider(),false,3.05f,Road::dashPeriod);
+                }
+            } else emit(0.f,true,0.f,0.f);
+        }
+        if ((road.kind==Street::Local && !garageApron && !turnout) || (ramp && clipped) ||
+            (garageApron && station>32) || (turnout && std::min(station,road.length()-station)<18)) return;
+        const bool fork=(express || road.kind==Street::Ridge) &&
+            ((station<76 && forkAlong(road,road.a)) || (road.length()-station<76 && forkAlong(road,road.b)));
+        const float inset=express ? 2.f : ramp ? 1.6f : garageApron ? .37f : .22f;
+        for (float side:{-1.f,1.f}) {
+            if (turnout && side<0) continue;
+            const float edge=side*(road.halfWidth-inset);
+            if (fork && (express || side>0)) emit(edge,false,.91f,3.65f);
+            else emit(edge,ramp && side<0,0.f,0.f);
+        }
+    }
     Hit sample(V3 p,int preferred=-1) const;
     void indexRoads();
     void indexLots();
@@ -83,6 +119,7 @@ float terrainAt(V2 p);
 Zone zoneAt(V2 p);
 void buildRoads(City& city);
 void buildLots(City& city);
+float junctionSetback(const City& city,const Road& r,int node);
 City makeCity();
 Light signalAt(const City& city,int node,int road,double seconds);
 Spawn laneSpawn(const City& city,int road,float s,bool forward=true);

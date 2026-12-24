@@ -229,6 +229,8 @@ static std::uint32_t blockSeed(const Road& road,float side) {
 }
 
 static void buildFrontage(const Road& road,float side,auto& place) {
+    // Tidemark follows the old sea wall clockwise. Leave its promenade open.
+    if (road.name=="Tidemark Drive" && side>0) return;
     std::uint32_t block=blockSeed(road,side);
     float setback=streetReserve(road);
     float cursor=road.kind==Street::Local ? 15.f : 21.f;

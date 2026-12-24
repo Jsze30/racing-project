@@ -6,6 +6,7 @@ namespace {
 constexpr V3 forwardAxis{1,0,0}, rightAxis{0,1,0};
 constexpr Mat hide{0x272a31,.55f}, suede{0x16191f,.84f}, screen{0x080f16,.23f};
 constexpr Mat satin=steel(0x838993,.41f), gunmetal=steel(0x353b46,.38f);
+constexpr Mat machined{0xb5bfca,.24f,.78f,.074f}, graphite{0x454c57,.32f,.54f,.11f};
 constexpr Mat dialInk=lit(0xe8f0ed,1.65f), dialRed=lit(0xff5238,2.1f);
 
 RGB cabinTrim(const Spec& s) {
@@ -25,8 +26,8 @@ Geo along(Geo g,V3 a,V3 b,V3 front=forwardAxis) {
 
 // Ring points progress counterclockwise around local Z. Share the seam and
 // derive normals across sections so the rounded shoulders catch moving light.
-template<class Point>
-void ringSurface(Geo g,int sides,int rows,Point point,Mat m,bool caps=true) {
+template<class Point,class Finish>
+void ringSurface(Geo g,int sides,int rows,Point point,Finish finish,bool caps=true) {
     auto base=static_cast<std::uint32_t>(g.mesh.vertices.size());
     for (int j=0;j<rows;++j) {
         for (int i=0;i<sides;++i) {
@@ -35,7 +36,7 @@ void ringSurface(Geo g,int sides,int rows,Point point,Mat m,bool caps=true) {
             int above=j==rows-1 ? (caps?j:1) : j+1;
             int below=j==0 ? (caps?0:rows-2) : j-1;
             V3 rise=point(i,above)-point(i,below);
-            g.vertex(point(i,j),cross(around,rise),{float(i)/sides,float(j)/(rows-1)},m);
+            g.vertex(point(i,j),cross(around,rise),{float(i)/sides,float(j)/(rows-1)},finish(i,j));
             if (j==0) continue;
             auto a=base+(j-1)*sides+i, b=base+(j-1)*sides+next;
             g.face(a,b,b+sides);
@@ -47,22 +48,26 @@ void ringSurface(Geo g,int sides,int rows,Point point,Mat m,bool caps=true) {
         auto start=static_cast<std::uint32_t>(g.mesh.vertices.size());
         for (int i=0;i<sides;++i) {
             V3 p=point(i,j);
-            g.vertex(p,j==0 ? -Up : Up,p.xy(),m);
+            g.vertex(p,j==0 ? -Up : Up,p.xy(),finish(i,j));
         }
         for (int i=1;i<sides-1;++i)
             g.face(start,start+i+(j==0),start+i+(j!=0));
     }
 }
 
+V3 padPoint(std::array<float,4> row,float angle,float square) {
+    auto [z,x,depth,width]=row;
+    V2 d=dir(angle);
+    return {x+depth*d.x*(1+square*d.y*d.y),width*d.y*(1+square*d.x*d.x),z};
+}
+
 // Rows hold height, fore/aft displacement, depth radius and width radius.
 void padded(Geo g,Mat m,std::initializer_list<std::array<float,4>> rows,
             int sides=12,float square=.24f) {
     auto point=[&](int i,int j) {
-        auto [z,x,depth,width]=rows.begin()[j];
-        V2 d=dir(Tau*i/sides);
-        return V3{x+depth*d.x*(1+square*d.y*d.y),width*d.y*(1+square*d.x*d.x),z};
+        return padPoint(rows.begin()[j],Tau*i/sides,square);
     };
-    ringSurface(g,sides,int(rows.size()),point,m);
+    ringSurface(g,sides,int(rows.size()),point,[m](int,int){return m;});
 }
 
 // Face is at the supplied point, oriented toward the driver's eye (-X).
@@ -83,7 +88,37 @@ void legend(Geo g,V3 p,std::string_view label,float height,Mat m=dialInk) {
 
 constexpr Mat digits=lit(0xf1fafc,3.4f), amber=lit(0xffb767,3.1f);
 constexpr Mat aqua=lit(0x60e4de,2.9f), unlitSegment{0x304152,.42f,.12f,.38f};
-constexpr Mat lens{0x0c1722,.16f,.28f,.20f};
+
+// The crown stays behind the ink plane. A tighter radius at the polished
+// perimeter carries the highlight without washing out the middle of the dial.
+void lens(Geo g,V3 p,float w,float h,bool round=false) {
+    const int n=round?48:24;
+    const float k=round?0.f:.46f;
+    constexpr Mat smoked{0x101c26,.23f,.19f,.16f};
+    const auto center=g.vertex(p,-forwardAxis,{},smoked);
+    for (int row=0;row<3;++row) {
+        const float inset=row==0?.002f:0.f;
+        const float depth=row==0?.001f:row==1?.0024f:.006f;
+        const float facing=row==0?14.f:row==1?1.f:0.f;
+        const float halfH=.5f*h-inset,halfW=.5f*w-inset;
+        const auto start=center+1+n*row;
+        for (int i=0;i<n;++i) {
+            const float angle=Tau*i/n;
+            const V2 d=dir(angle);
+            const V3 r=padPoint({depth,0,halfH,halfW},angle,k);
+            const V3 normal=unit(V3{0,halfH*d.y*(1+k-3*k*d.x*d.x),halfW*d.x*(1+k-3*k*d.y*d.y)});
+            Mat m=row==0?smoked:graphite;
+            if (row==0) m.color=mixColor(smoked.color,0x345165,sat(d.x)*.65f);
+            g.vertex(p+V3{r.z,r.y,r.x},normal-forwardAxis*facing,d,m);
+            auto a=start+i,b=start+(i+1)%n;
+            if (row==0) g.face(center,a,b);
+            else {
+                g.face(a-n,a,b);
+                g.face(a-n,b,b-n);
+            }
+        }
+    }
+}
 
 Frame clusterMount(const Spec& s) {
     if (s.bike)
@@ -108,8 +143,8 @@ void tachometer(Geo mount,const Spec& s) {
     Geo g=mount.local(dialMount(s));
     float radius=dialRadius(s);
     g.tube({.021f,0,0},{.003f,0,0},radius+.005f,gunmetal,48);
-    g.tube({.003f,0,0},{0,0,0},radius,lens,48);
-    g.torus({.001f,0,0},forwardAxis,radius,.0022f,satin,48,6);
+    lens(g,{},2*radius,2*radius,true);
+    g.torus({.001f,0,0},forwardAxis,radius,.0022f,machined,48,6);
     const int thousands=int(std::ceil(s.redline*.001f));
     for (int i=0;i<=thousands*5;++i) {
         const bool major=i%5==0;
@@ -139,8 +174,8 @@ void carCluster(Geo g,const Spec& s) {
     const bool gt=s.model==Model::Alba;
     const float width=gt?.48f:.395f, height=gt?.116f:.153f;
     bezel(g,{},width,height,.126f,hide,.009f);
-    bezel(g,{-.003f,0,0},width-.023f,height-.018f,.011f,gunmetal);
-    bezel(g,{-.005f,0,0},width-.032f,height-.026f,.007f,lens,.002f);
+    bezel(g,{-.003f,0,0},width-.023f,height-.018f,.011f,graphite);
+    lens(g,{-.0056f,0,0},width-.032f,height-.026f);
     // A double return on the top edge shields the inclined glass from the sky.
     for (float side : {-1.f,1.f}) {
         V3 top{-.034f,side*width*.41f,height*.46f};
@@ -175,14 +210,14 @@ void bikeCluster(Geo g,const Spec& s) {
     if (s.electric) {
         bezel(g,{},.244f,.116f,.067f,steel(s.color),.009f);
         bezel(g,{-.002f,0,0},.225f,.098f,.014f,gunmetal);
-        bezel(g,{-.005f,0,0},.214f,.09f,.009f,lens,.002f);
+        lens(g,{-.0056f,0,0},.214f,.09f);
         legend(g,{-.007f,0,-.023f},"KM/H",.012f);
         legend(g,{-.007f,-.057f,-.023f},"GEAR",.011f);
         legend(g,{-.007f,.061f,-.023f},"RPM",.011f);
     } else {
         bezel(g,{},.23f,.12f,.048f,gunmetal,.009f);
         tachometer(g,s);
-        bezel(g,{-.005f,.057f,0},.092f,.091f,.016f,lens);
+        lens(g,{-.0056f,.057f,0},.084f,.091f);
         legend(g,{-.007f,.057f,.003f},"KM/H",.011f);
         legend(g,{-.007f,.046f,-.018f},"GEAR",.011f);
         ink(g,{-.007f,.057f,-.006f},.06f,.0014f,dialRed);
@@ -273,10 +308,26 @@ void column(Geo g,const Spec& s) {
     for (float side : {-1.f,1.f}) {
         g.beam({.06f,0,0},{.056f,side*.115f,.01f},.012f,.016f,gunmetal);
         Geo paddle=g.local({.052f,side*.126f,.011f},0,0,side*.18f);
-        bezel(paddle,{},.03f,.119f,.01f,satin,.003f);
-        legend(paddle,{-.001f,0,.04f},side>0?"+":"-",.021f,screen);
+        bezel(paddle,{},.03f,.119f,.01f,Mat{0x9ea9b1,.31f,.72f,.09f},.003f);
+        legend(paddle,{-.001f,0,.04f},side>0?"+":"-",.021f,Mat(0xd9e2e0));
         for (int i=-4;i<=4;++i)
             ink(paddle,{-.001f,0,i*.005f},.016f,.0015f,gunmetal);
+    }
+}
+
+void thumbwheel(Geo g,V3 p) {
+    // The recessed ends disappear through the slot in the spoke.
+    for (int i=-5;i<=5;++i) {
+        V2 d=dir(i*.23f);
+        const V3 q=p+V3{.009f-.011f*d.x,0,.011f*d.y};
+        const float depth=i%2?.001f:0.f;
+        const V3 edge=q-forwardAxis*depth;
+        auto a=g.vertex(edge-.0055f*rightAxis,{-d.x,0,d.y},{},i%2?machined:gunmetal);
+        g.vertex(edge+.0055f*rightAxis,{-d.x,0,d.y},{},i%2?machined:gunmetal);
+        if (i>-5) {
+            g.face(a-2,a,a+1);
+            g.face(a-2,a+1,a-1);
+        }
     }
 }
 
@@ -294,7 +345,16 @@ void steering(Geo g,const Spec& s) {
         V2 d=dir(i*Tau/10);
         return rim((j%56)*Tau/56,.0175f*d.x)-forwardAxis*(.019f*d.y);
     };
-    ringSurface(g,10,57,grip,squared?Mat{0x262b32,.68f,.04f,.14f}:Mat{0x34363b,.49f,.02f,.16f},false);
+    const bool touring=s.model==Model::Alba;
+    const Mat leather{touring?0x655044u:0x424752u,.47f,.025f,.16f};
+    const Mat palm{touring?0x46382eu:0x282d36u,squared?.74f:.61f,0,.17f};
+    auto finish=[&](int i,int j) {
+        const int sector=j%28;
+        const bool wrap=sector<=6 || sector>=23;
+        if (i==4 || i==5) return Mat{0x171b23,.74f,.01f,.11f};
+        return wrap?palm:leather;
+    };
+    ringSurface(g,10,57,grip,finish,false);
     // Narrow saddle stitches lie on the inside shoulder of the rim.
     for (int i=0;i<112;++i) {
         if (!s.electric && (i==27 || i==28)) continue;
@@ -308,20 +368,23 @@ void steering(Geo g,const Spec& s) {
     if (!s.electric) {
         g.tube({0,-.007f,halfHeight},{0,.007f,halfHeight},.0202f,accent,14,false);
         for (float side : {-1.f,1.f})
-            g.tube({0,side*.007f,halfHeight},{0,side*.009f,halfHeight},.0202f,satin,14,false);
+            g.tube({0,side*.007f,halfHeight},{0,side*.009f,halfHeight},.0202f,machined,14,false);
     }
     constexpr float drop=.006f;
     for (float side : {-1.f,1.f}) {
-        g.beam({.009f,0,-.008f},{0,side*halfWidth,-.026f},.022f,.04f,gunmetal);
-        g.beam({-.003f,.042f*side,-.031f},{-.011f,.156f*side,-.046f},.006f,.005f,satin);
+        g.beam({.009f,0,-.008f},{0,side*halfWidth,-.026f},.022f,.04f,graphite);
+        g.beam({-.003f,.042f*side,-.031f},{-.011f,.156f*side,-.046f},.006f,.005f,machined);
+        V3 bolt{-.008f,.068f*side,-.016f};
+        g.cone(bolt+.004f*forwardAxis,bolt,.005f,.004f,machined,8);
+        g.tube(bolt+.001f*forwardAxis,bolt-.0005f*forwardAxis,.0023f,suede,6);
         bezel(g,{-.015f,.107f*side,-.019f},.065f,.042f,.02f,hide,.004f,12);
         for (int i=-1;i<=1;++i) {
             V3 p{-.018f,side*(.107f+i*.017f),-.019f};
-            bezel(g,p,.015f,.024f,.006f,suede,.001f,8);
             if (i==0) {
-                for (int j=-2;j<=2;++j)
-                    ink(g,p+V3{-.001f,0,j*.003f},.009f,.0015f,satin);
+                ink(g,p+forwardAxis*.0025f,.014f,.023f,screen);
+                thumbwheel(g,p);
             } else {
+                bezel(g,p,.015f,.024f,.006f,graphite,.001f,8);
                 legend(g,p-forwardAxis*.001f,i>0?"+":"-",.012f,dialInk);
             }
         }
@@ -330,8 +393,8 @@ void steering(Geo g,const Spec& s) {
     }
     if (!squared)
         g.beam({0,0,-.02f},{0,0,-halfHeight},.034f,.019f,satin);
-    bezel(g,{-.023f,0,-drop},.126f,.092f,.058f,gunmetal,.009f);
-    bezel(g,{-.031f,0,-drop},.113f,.079f,.021f,hide,.008f);
+    bezel(g,{-.023f,0,-drop},.126f,.092f,.058f,graphite,.009f);
+    bezel(g,{-.031f,0,-drop},.113f,.079f,.021f,leather,.008f);
     legend(g,{-.032f,0,-drop},s.name,.014f,Mat{0xc3c9cb,.31f,.62f,.23f});
 }
 
@@ -388,18 +451,33 @@ void doorTrim(Geo g,const Spec& s) {
         g.box({-.064f,-.12f+i*.041f,-.006f},{.026f,.03f,.014f},gunmetal);
 }
 
+void louvers(Geo g,float span,float pitch,int count,float tabWidth) {
+    for (int i=-count/2;i<=count/2;++i) {
+        const V3 y=rightAxis*(span*(.5f-.012f*i*i));
+        const V3 lip{-.009f,0,i*pitch};
+        const V3 back=lip+V3{.01f,0,.0045f};
+        const V3 edge=lip+V3{.001f,0,.0015f};
+        g.quad(lip-y,edge-y,edge+y,lip+y,graphite);
+        g.quad(edge-y,back-y,back+y,edge+y,gunmetal);
+        g.tri(lip-y,back-y,edge-y,gunmetal);
+        g.tri(lip+y,edge+y,back+y,gunmetal);
+    }
+    g.box({-.012f,0,0},{.009f,tabWidth,.009f},machined);
+    ink(g,{-.017f,0,0},tabWidth-.004f,.0055f,hide);
+    for (int i=-2;i<=2;++i)
+        ink(g,{-.0175f,.003f*i,0},.001f,.004f,graphite);
+}
+
 void console(Geo g,const Spec& s) {
     padded(g,gunmetal,{{s.model==Model::Alba?-.878f:-.746f,0,.504f,.122f},{-.545f,-.04f,.475f,.114f},
            {-.471f,.008f,.413f,.092f},{-.452f,.017f,.375f,.084f}},16,.44f);
     Geo stack=g.local({.363f,0,-.373f},0,-.41f);
-    bezel(stack,{},.213f,.245f,.177f,hide,.012f);
+    bezel(stack,{},.213f,.245f,.177f,graphite,.012f);
     bezel(stack,{-.006f,0,.041f},.184f,.118f,.012f,screen);
-    for (int i=-2;i<=2;++i)
-        stack.box({-.01f,0,.042f+i*.016f},{.013f,.159f,.004f},gunmetal);
-    stack.box({-.019f,0,.042f},{.012f,.036f,.009f},satin);
+    louvers(stack.local({-.006f,0,.042f}),.159f,.016f,5,.036f);
     for (int i=-1;i<=1;++i) {
         V3 p{-.022f,i*.055f,-.064f};
-        stack.tube(p+forwardAxis*.024f,p,.021f,satin,16);
+        stack.tube(p+forwardAxis*.024f,p,.021f,machined,16);
         stack.tube(p,p-forwardAxis*.004f,.018f,suede,16);
         ink(stack,p+V3{-.005f,0,.013f},.002f,.007f,dialInk);
     }
@@ -422,10 +500,10 @@ void windshieldTrim(Geo deck,const Spec& s,float width) {
         V3 foot{.864f,side*(width+.023f),-.266f};
         V3 top{.223f,side*rail,rise};
         deck.beam(top,{-.51f,side*rail,rise},.058f,.057f,suede);
-        deck.beam(foot,top,.049f,.044f,hide);
+        deck.beam(foot,top,.049f,.044f,Mat{0x373841,.73f,0,.09f});
         V3 edge{0,-.024f*side,.009f};
         deck.beam(foot+edge,top+edge,.009f,.028f,suede);
-        deck.beam(foot+edge+Up*.013f,top+edge+Up*.013f,.006f,.006f,gunmetal);
+        deck.beam(foot+edge+Up*.013f,top+edge+Up*.013f,.006f,.006f,graphite);
         deck.beam(foot,{-.512f,side*width,-.234f},.097f,.055f,hide);
         deck.beam(foot-.047f*side*rightAxis,{-.512f,side*(width-.047f),-.234f},.006f,.004f,welt);
         padded(deck.local({.762f,side*(width-.034f),0}),suede,
@@ -434,14 +512,18 @@ void windshieldTrim(Geo deck,const Spec& s,float width) {
         Geo vent=deck.local({.552f,side*(width-.046f),-.356f},side*.14f,-.176f);
         bezel(vent,{},.119f,.098f,.082f,gunmetal,.009f);
         bezel(vent,{-.002f,0,0},.099f,.078f,.012f,screen);
-        for (int i=-2;i<=2;++i)
-            vent.box({-.004f,0,i*.012f},{.007f,.081f,.0035f},hide);
-        vent.box({-.008f,0,0},{.009f,.026f,.007f},satin);
+        louvers(vent.local({-.002f,0,0}),.081f,.012f,5,.026f);
     }
     // A recessed demister grille and the parked wiper at the base of the glass.
     deck.box({.90f,0,-.276f},{.208f,2*width,.057f},suede);
-    for (int i=-34;i<=34;++i)
-        deck.box({.939f,i*width*.026f,-.247f},{.049f,.007f,.002f},screen,.18f);
+    for (int i=-34;i<=34;++i) {
+        if (std::abs(i)==12) continue;
+        const V3 p{.939f,i*width*.026f,-.247f};
+        const V3 a{.024f,i*.00019f,0},b{0,.004f,0};
+        deck.quad(p-a-b,p+a-b,p+a+b,p-a+b,Mat{0x0c0e12,.77f});
+        const V3 lip=p-a+V3{-.002f,0,.001f};
+        deck.quad(lip-b,p-a-b,p-a+b,lip+b,graphite);
+    }
     deck.beam({.974f,-.46f,-.242f},{.978f,.32f,-.244f},.014f,.012f,gunmetal);
     deck.beam({.97f,-.061f,-.235f},{.99f,.51f,-.246f},.011f,.009f,suede);
     deck.tube({.99f,.51f,-.255f},{.99f,.51f,-.239f},.015f,gunmetal,12);
@@ -470,6 +552,35 @@ void hood(Geo deck,const Spec& s,float width) {
     }
 }
 
+void dashSkin(Geo g,const Spec& s,float width,float floorZ) {
+    const Mat leather{s.model==Model::Alba?0x57463au:0x343841u,.61f,0,.11f};
+    const Mat thread{mixColor(0x85817a,cabinTrim(s),.38f),.62f,0,.19f};
+    const std::array<float,4> shoulder{-.278f,.02f,.13f,width*.94f};
+    const std::array<float,4> crown{-.249f,.012f,.084f,width*.84f};
+    constexpr int sides=20;
+    constexpr float square=.47f;
+    padded(g,leather,{{floorZ,0,.119f,width*.97f},{-.531f,0,.118f,width},
+           {-.434f,-.021f,.152f,width},{-.337f,0,.125f,width},shoulder,crown},sides,square);
+
+    // Follow the sloped shoulder of the leather, just below the turned edge.
+    for (int i=7;i<13;++i) {
+        const float a=Tau*i/sides,b=Tau*(i+1)/sides;
+        const V3 top=padPoint(crown,a,square),end=padPoint(crown,b,square);
+        const V3 low=padPoint(shoulder,a,square),tip=padPoint(shoulder,b,square);
+        const int stitches=int(len(end-top)/.009f);
+        // Split at the same diagonal as ringSurface.
+        auto seam=[&](float u,float drop) {
+            V3 p=u+drop<=1 ? top+(end-top)*u+(low-top)*drop
+                           : tip+(low-tip)*(1-u)+(end-tip)*(1-drop);
+            return p+V3{-.0006f,0,.0006f};
+        };
+        for (int j=0;j<stitches;++j) {
+            const float u=float(j)/stitches,v=(j+.64f)/stitches;
+            g.quad(seam(u,.28f),seam(v,.28f),seam(v,.23f),seam(u,.23f),thread);
+        }
+    }
+}
+
 void carInterior(Geo g,const Spec& s) {
     Geo deck=g.local({s.eye.x,0,s.eye.z});
     const bool gt=s.model==Model::Alba;
@@ -486,19 +597,14 @@ void carInterior(Geo g,const Spec& s) {
     }
     // Pull the dash skin forward below the binnacle to clear the bottom
     // edge of the inclined display, then wrap the ends back to the doors.
-    padded(deck.local({.831f,0,0}),hide,
-          {{floorZ,0,.119f,sideWidth*.97f},{-.531f,0,.118f,sideWidth},
-           {-.434f,-.021f,.152f,sideWidth},{-.337f,0,.125f,sideWidth},
-           {-.278f,.02f,.13f,sideWidth*.94f},{-.249f,.012f,.084f,sideWidth*.84f}},20,.47f);
+    dashSkin(deck.local({.831f,0,0}),s,sideWidth,floorZ);
     for (float side : {-1.f,1.f}) {
         deck.beam({.69f,0,-.352f},{.706f,side*sideWidth*.72f,-.361f},.012f,.007f,steel(cabinTrim(s)));
         deck.beam({.706f,side*sideWidth*.72f,-.361f},{.749f,side*sideWidth*.923f,-.34f},.012f,.007f,steel(cabinTrim(s)));
     }
     Geo vent=deck.local({.703f,-s.eye.y,-.307f},.064f,-.285f);
     bezel(vent,{},.301f,.054f,.072f,suede,.005f);
-    for (int i=-1;i<=1;++i)
-        vent.box({-.002f,0,i*.011f},{.007f,.259f,.002f},gunmetal);
-    vent.box({-.008f,0,0},{.009f,.033f,.008f},satin);
+    louvers(vent,.259f,.011f,3,.033f);
     console(deck.local({.227f,0,0}),s);
     carCluster(g.local(clusterMount(s)),s);
     column(g.local(columnMount(s)),s);
@@ -526,15 +632,16 @@ void switchgear(Geo g,const Spec& s,float side) {
     V3 pivot{.056f,-.102f*side,.003f}, bend{.074f,-.051f*side,0};
     V3 tip{.068f,side*(s.electric?.026f:.059f),-.013f};
     g.beam(-.11f*out,pivot,.019f,.025f,gunmetal);
-    g.tube(pivot-.015f*Up,pivot+.014f*Up,.013f,satin,12);
-    g.tube(pivot+.014f*Up,pivot+.017f*Up,.008f,gunmetal,6);
+    g.tube(pivot-.015f*Up,pivot+.014f*Up,.013f,machined,12);
+    g.tube(pivot+.014f*Up,pivot+.017f*Up,.008f,graphite,6);
     g.beam(pivot,bend,.017f,.01f,satin);
     g.cone(bend,tip,.009f,.005f,satin,8);
     g.ellipsoid(tip,{.009f,.009f,.009f},satin,8,4);
     if (side>0 && !s.electric) {
         V3 tank{.052f,-.119f,.022f};
         g.beam(pivot,tank,.012f,.009f,gunmetal);
-        g.tube(tank,tank+.043f*Up,.022f,Mat(0xb89155,.29f),16);
+        g.tube(tank,tank+.029f*Up,.022f,Mat(0xb87538,.24f,.08f,.13f),16,false);
+        g.tube(tank+.029f*Up,tank+.043f*Up,.022f,Mat(0xedd9af,.41f,.03f,.09f),16,false);
         g.tube(tank+.04f*Up,tank+.051f*Up,.025f,suede,16);
         g.tube(tank-.005f*Up,tank+.006f*Up,.024f,gunmetal,16);
         for (float z : {.016f,.032f})
@@ -578,19 +685,23 @@ void bikeInterior(Geo g,const Spec& s) {
 
 void bars(Geo g,const Spec& s) {
     const Frame pivot=headstock(s);
-    const Mat finish=steel(s.electric?s.color:0x7b8185);
+    const Mat finish{s.electric?s.color:0x969d9fu,.3f,.76f,.07f};
     Geo clamp=g.local(pivot);
-    padded(clamp,gunmetal,{{-.023f,0,.045f,.124f},{.014f,0,.05f,.133f},
+    padded(clamp,graphite,{{-.023f,0,.045f,.124f},{.014f,0,.05f,.133f},
            {.022f,0,.045f,.12f}},16,.41f);
-    clamp.tube({0,0,.021f},{0,0,.036f},.021f,finish,6);
+    clamp.cone({0,0,.021f},{0,0,.026f},.032f,.029f,machined,16);
+    clamp.tube({0,0,.026f},{0,0,.036f},.021f,finish,6);
     clamp.tube({0,0,.036f},{0,0,.037f},.011f,suede,8);
     for (float side : {-1.f,1.f}) {
         Frame hand=handHold(s,side);
         V3 bolt{s.electric?0.f:.006f,.096f*side,0};
         clamp.tube(bolt-.108f*Up,bolt+.026f*Up,.03f,finish,12);
-        clamp.tube(bolt+.026f*Up,bolt+.031f*Up,.022f,gunmetal,12);
-        clamp.tube(bolt+.031f*Up,bolt+.036f*Up,.014f,steel(0xc19454),6);
-        clamp.tube(bolt+.036f*Up,bolt+.038f*Up,.008f,satin,10);
+        clamp.cone(bolt+.026f*Up,bolt+.031f*Up,.025f,.021f,gunmetal,12);
+        clamp.tube(bolt+.031f*Up,bolt+.036f*Up,.014f,
+                   Mat{s.electric?0x578c92u:0xc19454u,.29f,.73f,.14f},6);
+        clamp.tube(bolt+.036f*Up,bolt+.038f*Up,.008f,machined,10);
+        clamp.box(bolt+.0383f*Up,{.012f,.002f,.001f},suede,side*.61f);
+        clamp.beam(bolt+V3{-.022f,0,.0265f},bolt+V3{-.029f,0,.0265f},.002f,.0015f,hide);
         V3 block=pivot.origin+V3{0,.095f*side,.006f};
         V3 riser=hand.point({0,-.151f*side,0});
         g.cone(block,riser,.021f,.015f,gunmetal,10,false);

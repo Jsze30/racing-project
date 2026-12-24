@@ -5,6 +5,54 @@
 
 namespace night {
 
+static float laneError(const Road& road, float offset, V2 tangent, V2 travel) {
+    const float sign = !road.oneWay && dot(tangent, travel) < 0 ? -1.f : 1.f;
+    float lateral = std::abs(offset - sign * road.laneOffset());
+    for (int lane = 1; lane < road.lanes; ++lane)
+        lateral = std::min(lateral, std::abs(offset - sign * road.laneOffset(lane)));
+    // Compare heading over a car length as well as position within the lane.
+    return lateral + 5.f * len(travel - tangent * sign);
+}
+
+// Wheel contact identifies the deck, but a crossing or slip road's centerline
+// can be closer than our own. Only consider paved arms of the same junction.
+Hit routeMatch(const City& city, V3 p, V2 travel, Hit support) {
+    if (!support.valid()) return support;
+    const Road& road = city.roads[support.road];
+    const int node = support.s < .5f * road.length() ? road.a : road.b;
+    if (node < 0) return support;
+    const auto bucket = city.nearby.find(cellKey(cellCoord(p.x), cellCoord(p.y)));
+    if (bucket == city.nearby.end()) return support;
+
+    Hit best = support;
+    float error = laneError(road, support.offset, unit(support.tangent.xy()), travel);
+    for (Span span : bucket->second) {
+        if (span.road == support.road) continue;
+        const Road& arm = city.roads[span.road];
+        if (arm.a != node && arm.b != node) continue;
+        const int i = span.segment;
+        const V2 a = arm.path[i].xy(), delta = arm.path[i + 1].xy() - a;
+        const float run = len2(delta);
+        const float along = dot(p.xy() - a, delta);
+        if (run == 0 || along < 0 || along > run) continue;
+        const float t = along / run;
+        const V3 center = lerp(arm.path[i], arm.path[i + 1], t);
+        const V2 gap = p.xy() - center.xy();
+        if (len2(gap) > arm.halfWidth * arm.halfWidth) continue;
+        const float s = lerp(arm.arc[i], arm.arc[i + 1], t);
+        const V3 tangent = arm.tangent(s);
+        const V2 axis = unit(tangent.xy());
+        const float offset = cross(axis, gap);
+        const float score = laneError(arm, offset, axis, travel);
+        if (score >= error) continue;
+        const float ground = arm.surface(s, offset).z;
+        if (std::abs(ground - support.groundZ) > 1.f || std::abs(ground - p.z) > 1.f) continue;
+        error = score;
+        best = {span.road, i, center, tangent, s, offset, len(gap), arm.halfWidth, ground, arm.bank(s)};
+    }
+    return best;
+}
+
 static int routeEndpoint(const Road& road, float s) {
     if (s <= 0) return road.a;
     if (s >= road.length()) return road.b;
@@ -49,7 +97,7 @@ static void appendRouteSpan(Route& route, const Road& road, float begin, float e
 }
 
 Route routeTo(const City& city, V3 from, float yaw, V3 to) {
-    const Hit start = city.sample(from);
+    const Hit start = routeMatch(city, from, dir(yaw), city.sample(from));
     const Hit goal = city.sample(to);
     if (!start.valid() || !goal.valid()) return {};
 

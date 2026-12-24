@@ -229,7 +229,7 @@ void harbor(Canvas& c, const Chart& map) {
         map.segment(c,map.project(a),map.project(b),1,0x367485);
 }
 
-void blocks(Canvas& c, const Chart& map, const City& city) {
+void blocks(Canvas& c, const Chart& map, const City& city, bool local = true) {
     const float scale = len(map.east);
     const float reach = .5f*len(map.size)/scale + CellSize;
     for (int y=cellCoord(map.center.y-reach); y<=cellCoord(map.center.y+reach); ++y) {
@@ -245,8 +245,12 @@ void blocks(Canvas& c, const Chart& map, const City& city) {
                 const V2 a = axis*(.5f*lot.size.x), b = right(axis)*(.5f*lot.size.y);
                 const RGB color = lot.landmark != Landmark::None ? 0x518b91 :
                                   lot.height > 65 ? 0x304857 : 0x223440;
-                if (map.contains(p,radius)) quad(c,p-a-b,p+a-b,p+a+b,p-a+b,color);
-                else map.fill(c,{p-a-b,p+a-b,p+a+b,p-a+b},color);
+                if (!map.contains(p,radius)) map.fill(c,{p-a-b,p+a-b,p+a+b,p-a+b},color);
+                else if (!local && std::min(std::abs(a.x),std::abs(a.y)) < .01f) {
+                    // One pixel-snapped command per aligned parcel on the north-up atlas.
+                    const V2 half{std::abs(a.x)+std::abs(b.x),std::abs(a.y)+std::abs(b.y)};
+                    c.rect(p-half,half*2,color);
+                } else quad(c,p-a-b,p+a-b,p+a+b,p-a+b,color);
             }
         }
     }
@@ -473,9 +477,13 @@ void drive(Canvas& c, const Game& game) {
         guidance(c, game.nav, inset);
     }
     const bool holding = game.resetTime > 0 && !game.needResetRelease;
-    if (!holding && (game.noticeTime <= 0 || game.notice.empty())) return;
-    const std::string_view message = holding ? "Reset vehicle" : std::string_view(game.notice);
-    const float alpha = holding ? 1.f : smooth(0,.25f,game.noticeTime);
+    const bool firstDrive = game.hud && game.player.parking && game.player.road == game.city->garage.road &&
+                            game.nav.destination < 0 && game.seconds < 15 && game.notice.empty();
+    if (!holding && !firstDrive && (game.noticeTime <= 0 || game.notice.empty())) return;
+    const std::string_view message = holding ? "Reset vehicle" :
+        firstDrive ? "W  Drive      G  Garage      M  Atlas      Esc  Controls" : std::string_view(game.notice);
+    const float alpha = holding ? 1.f : firstDrive ? smooth(0,1,15.f-float(game.seconds)) :
+        smooth(0,.25f,game.noticeTime);
     const float width = std::max(168.f, textWidth(message,17)+32);
     const bool aboveMap = game.hud && c.width*.9f-width < 420;
     const V2 p{(c.width-width)*.5f, c.height-inset.y-(aboveMap ? 198 : 48)};
@@ -533,8 +541,9 @@ void pauseMenu(Canvas& c, const Game& game) {
     menuFooter(c, p+V2{0,375}, 274, "Return  Select");
 
     constexpr std::pair<std::string_view,std::string_view> bindings[]{
-        {"Drive / brake","W / S"}, {"Steer","A / D"}, {"Handbrake","Space"}, {"Reverse","R"},
-        {"Camera","C"}, {"Rear view","Q"}, {"Photo mode","P"}, {"Garage","G"},
+        {"Drive / brake","W / S"}, {"Steer","A / D"}, {"Handbrake","Space"},
+        {"Reverse","Stop, hold brake (S) + R"}, {"Camera","C"}, {"Rear view","Q"},
+        {"Photo mode","P, then Return to capture"}, {"Garage","G"},
         {"City atlas","M"}, {"Routes","Tab"}, {"Instruments","H"}, {"Reset","Backspace  1 s"}
     };
     c.text(p+V2{348,13}, "CONTROLS", 15, Amber);
@@ -593,10 +602,98 @@ Chart atlasChart(const Game& game, V2 origin, V2 size, const Route* route) {
     return {origin,size,center,{scale,0}};
 }
 
+// Check the actual clipped route strokes, including diagonal ramps, and the
+// marker rectangles. A line and a box can also separate along the line normal.
+bool crossesCaption(const Draw& item, V2 center, V2 half) {
+    if (item.kind == Glyph::Rect) {
+        const V2 d = item.a + item.b*.5f - center;
+        return std::abs(d.x) < half.x+item.b.x*.5f && std::abs(d.y) < half.y+item.b.y*.5f;
+    }
+    if (item.kind != Glyph::Line) return false;
+    const V2 d = (item.b-item.a)*.5f, offset = item.a+d-center;
+    half += V2{item.size,item.size};
+    const float x = std::abs(d.x), y = std::abs(d.y);
+    return std::abs(offset.x) < half.x+x && std::abs(offset.y) < half.y+y &&
+           std::abs(cross(offset,d)) < half.x*y+half.y*x;
+}
+
+V2 atlasNames(Canvas& c, const Chart& map, const Destination* stop, V2 player,
+              std::size_t streetStart, std::size_t overlayStart, V2 focus) {
+    const auto overlayEnd = c.items.size();
+    std::vector<std::pair<V2,V2>> placed;
+    placed.reserve(destinations().size());
+    auto clear = [&](V2 center, V2 half) {
+        if (!map.contains(center-half,4) || !map.contains(center+half,4)) return false;
+        if (std::abs(center.x-player.x) < half.x+13 && std::abs(center.y-player.y) < half.y+13)
+            return false;
+        for (const auto& [p,r] : placed)
+            if (std::abs(center.x-p.x) < half.x+r.x+4 && std::abs(center.y-p.y) < half.y+r.y+4)
+                return false;
+        for (auto i=overlayStart; i<overlayEnd; ++i)
+            if (crossesCaption(c.items[i],center,half+V2{3,3})) return false;
+        return true;
+    };
+
+    // Prefer a clear view of the elevated deck, even on the compact map.
+    auto coversDeck = [&](V2 center, V2 half) {
+        for (auto i=streetStart; i<overlayStart; ++i)
+            if (c.items[i].color == Ink && crossesCaption(c.items[i],center,half)) return true;
+        return false;
+    };
+
+    // Reserve the selected caption before laying out the surrounding names.
+    auto name = [&](const Destination& district, bool selected) {
+        const V2 at = map.project(district.p.xy());
+        const float width = textWidth(district.name,16);
+        const V2 half = selected ? V2{width*.5f+10,14} : V2{width*.43f+3,10};
+        const float x = (half.x+13)*(at.x < map.origin.x+map.size.x*.5f ? -1.f : 1.f);
+        const float y = (half.y+14)*(selected && focus.y > at.y ? 1.f : -1.f);
+        const V2 options[]{{0,y},{0,-y},{x,0},{-x,0},{x*.7f,y},{-x*.7f,y},
+                           {x*.7f,-y},{-x*.7f,-y},{x,y},{-x,y},{x,-y},{-x,-y}};
+        V2 center = focus;
+        bool found = false;
+        for (V2 offset : options) {
+            const V2 candidate = at+offset;
+            if (!clear(candidate,half)) continue;
+            const bool deck = coversDeck(candidate,half);
+            if (!found || !deck) center = candidate;
+            found = true;
+            if (!deck) break;
+        }
+        if (!found && !selected) return;
+        placed.emplace_back(center,half);
+        if (selected) {
+            focus = center;
+            return;
+        }
+        // A narrow halo keeps the grid visible between letterforms.
+        const V2 top = center-V2{0,9};
+        for (V2 shift : {V2{-1.5f,0},V2{1.5f,0},V2{0,-1.5f},V2{0,1.5f}})
+            c.text(top+shift,district.name,16,Ink,Align::Center);
+        c.text(top,district.name,16,Silver,Align::Center);
+    };
+    if (stop) name(*stop,true);
+    for (const Destination& district : destinations())
+        if (&district != stop) name(district,false);
+
+    auto waterName = [&](V2 world, std::string_view label) {
+        const V2 center = map.project(world);
+        if (clear(center,{textWidth(label,15)*.45f,10}))
+            c.text(center-V2{0,8},label,15,0x79b6c5,Align::Center);
+    };
+    waterName({0,340},"INLAND BASIN");
+    waterName({0,2190},"OUTER HARBOR");
+    return focus;
+}
+
 void atlasMap(Canvas& c, const Game& game, const Chart& map, const Route* route, const StorySite* story) {
+    const bool full = game.screen == Screen::Atlas;
     c.rect(map.origin, map.size, 0x14232d);
     harbor(c, map);
+    if (full) blocks(c, map, *game.city, false);
+    const auto streetStart = c.items.size();
     streets(c, map, *game.city, false);
+    const auto overlayStart = c.items.size();
     if (route) map.path(c, route->line, 3.5f, Amber);
 
     const V2 player = map.project(game.player.p.xy());
@@ -605,6 +702,7 @@ void atlasMap(Canvas& c, const Game& game, const Chart& map, const Route* route,
         const V2 at = map.project(district.p.xy());
         if (map.contains(at, 10) && &district != stop) marker(c, at, false);
     }
+    V2 focus{};
     if (stop) {
         const V2 at = map.project(stop->p.xy());
         const V2 site = story ? map.project(story->p.xy()) : at;
@@ -629,8 +727,13 @@ void atlasMap(Canvas& c, const Game& game, const Chart& map, const Route* route,
             const float x = q.x < at.x ? q.x+9 : q.x-width-9;
             label.x = clamp(x,map.origin.x+4,map.origin.x+map.size.x-width-4);
         }
-        c.rect(label, {width,28}, Ink, .96f);
-        c.text(label+V2{width*.5f,5}, stop->name, 16, Amber, Align::Center);
+        focus = label+V2{width*.5f,14};
+    }
+    if (full) focus = atlasNames(c,map,stop,player,streetStart,overlayStart,focus);
+    if (stop) {
+        const V2 size{textWidth(stop->name,16)+20,28};
+        c.rect(focus-size*.5f, size, Ink, .96f);
+        c.text(focus-V2{0,9}, stop->name, 16, Amber, Align::Center);
     }
     playerMark(c, player, dir(game.player.yaw),.72f);
 
@@ -687,7 +790,8 @@ Canvas drawInterface(const Game& game, float width, float height) {
     const float scale = stacked ? std::min(width/680, height/1000) : std::min(width,height)/720;
     c.width /= scale;
     c.height /= scale;
-    c.items.reserve(atlasScreen ? 3072 : game.screen == Screen::Drive && game.hud ? 1536 : 128);
+    const auto parcels = game.screen == Screen::Atlas ? game.city->lots.size() : 0;
+    c.items.reserve(atlasScreen ? 3072+parcels : game.screen == Screen::Drive && game.hud ? 1536 : 128);
     switch (game.screen) {
         case Screen::Drive: drive(c,game); break;
         case Screen::Pause: pauseMenu(c,game); break;

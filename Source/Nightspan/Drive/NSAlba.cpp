@@ -120,8 +120,10 @@ V3 crown(float x, float u) {
 float waist(float x, float t) {
     float doors = smooth(-1.32f,-.62f,x)*smooth(1.38f,.71f,x);
     float scallop = smooth(-1.08f,-.46f,x)*smooth(1.06f,.50f,x);
+    float crease = .28f+.12f*smooth(-1.08f,.83f,x);
     return .010f*std::sin(Pi*t) - (.030f+.041f*doors)*smooth(.12f,.78f,t)
-        - .015f*scallop*smooth(.19f,.49f,t)*smooth(.77f,.49f,t)
+        - .026f*scallop*smooth(crease-.05f,crease+.09f,t)*smooth(.76f,crease+.10f,t)
+        + .009f*doors*smooth(.72f,.18f,t)*smooth(.06f,.16f,t)
         + .024f*doors*smooth(.77f,.93f,t) - .035f*smooth(.93f,1.f,t);
 }
 
@@ -171,22 +173,73 @@ void bonnet(Geo g,float side,Mat paint) {
     panel(4,paint,{.006f,1},{1,0},0,0);
 }
 
+// Follow the same pressed rails from the deck, around the inset backlight
+// and along the roof. Stations 0 and 1 are the two edges of the glass.
+void fastback(Geo g,float side,Mat paint) {
+    auto skin = [](float station,float across) {
+        float q = across*across;
+        float foot = -1.89f+.207f*q, header = -.925f+.070f*q;
+        float x = station < 0 ? lerp(rear,foot,station+1) :
+                  station < 1 ? lerp(foot,header,station) : lerp(header,.455f-.054f*q,station-1);
+        V3 p = crown(x,across);
+        float spine = .78f+.105f*smooth(0,1,station);
+        float roll = smooth(spine-.29f,spine,across)*smooth(1,spine,across);
+        float rise = .026f*smooth(-1,-.44f,station)*smooth(.54f,-.21f,station);
+        float scoop = .012f*smooth(-1,-.65f,station)*smooth(.04f,-.32f,station);
+        p.z += rise*roll - scoop*smooth(.72f,.31f,across);
+        return p;
+    };
+    auto span = [&](float a,float b,int steps,Mat finish,float from,float to) {
+        auto point = [=](float u,float v) {
+            float t = lerp(a,b,u);
+            float edge = .841f-.122f*smooth(.47f,0,t)-.042f*smooth(.14f,0,t)
+                               -.036f*smooth(.88f,1,t)+.067f*smooth(1,1.7f,t);
+            float y = v <= 1 ? edge*v : v <= 4 ? edge+.023f*(v-1) :
+                      v <= 5 ? lerp(edge+.069f,.994f,v-4) : .994f+.006f*(v-5);
+            float recess = lerp(from,to,u)*sat(3-v);
+            float rail = .009f*sat(v-3)*sat(5-v)*smooth(-.72f,0,t)*smooth(2,1.74f,t);
+            return skin(t,y)+Up*(rail-recess);
+        };
+        loft(g,side,steps,10,finish,point);
+        bool deck = b <= 0;
+        for (int band = 1; band <= 4; ++band) {
+            Mat m = deck || band == 4 ? paint : band == 1 ? graphite : band == 2 ? seal : champagne;
+            loft(g,side,steps,band == 4 ? 3 : 1,m,[&](float u,float v){return point(u,band+v);});
+        }
+        loft(g,side,steps,1,b <= 1 ? seal : paint,[&](float u,float v){return point(u,5+v);});
+    };
+
+    span(-1,0,14,paint,0,0);
+    span(0,.024f,1,seal,0,.010f);
+    span(.024f,.09f,2,graphite,.010f,.007f);
+    // The heater conductors replace strips of glass, keeping them flush even
+    // at grazing angles and leaving a continuous reflection across the pane.
+    constexpr Mat smoked = glass(0x202e38);
+    constexpr Mat heater{0x514945,.19f,.53f,0,Surface::Glass};
+    float start = .09f;
+    for (int i=1;i<=6;++i) {
+        float wire = .09f+i*.116f;
+        span(start,wire,2,smoked,.007f,.007f);
+        span(wire,wire+.005f,1,heater,.007f,.007f);
+        start = wire+.005f;
+    }
+    span(start,.902f,3,smoked,.007f,.007f);
+    span(.902f,.956f,2,graphite,.007f,.009f);
+    span(.956f,.979f,1,seal,.009f,-.008f);
+    span(.979f,1,1,trim,-.008f,-.013f);
+    span(1,1.12f,4,graphite,-.013f,0);
+    span(1.12f,2,21,graphite,0,0);
+}
+
 void greenhouse(Geo g, float side, Mat paint) {
-    // The windshield and backlight sweep around the corners of the roof.
+    fastback(g,side,paint);
     auto span = [&](float a, float b, int steps, Mat m) {
         loft(g,side,steps,12,m,[=](float u,float v) {
             float x = lerp(a,b,u);
-            float setback = .054f*smooth(0,.43f,x) + .069f*smooth(.43f,1.25f,x)
-                          - .071f*smooth(-.30f,-.92f,x) - .113f*smooth(-.92f,-1.96f,x);
-            setback *= smooth(rear,-2.f,x)*smooth(nose,1.55f,x);
+            float setback = .054f + .069f*smooth(.455f,1.25f,x);
             return crown(x-setback*v*v,v);
         });
     };
-    span(rear,-1.998f,13,paint);
-    span(-1.998f,-1.975f,1,seal);
-    span(-1.975f,-.934f,22,lens);
-    span(-.934f,-.915f,1,seal);
-    span(-.915f,.455f,28,graphite);
     span(.455f,.474f,1,seal);
     span(.474f,1.282f,20,lens);
     span(1.282f,1.305f,1,seal);
@@ -221,7 +274,7 @@ void greenhouse(Geo g, float side, Mat paint) {
         band(.99f,1,ridge,{},trim);
     };
     windows(rear,-1.814f,18,paint);
-    windows(-1.814f,-1.54f,6,graphite);
+    windows(-1.814f,-1.54f,6,paint);
     windows(-1.54f,-1.505f,2,seal);
     windows(-1.505f,-.329f,29,lens);
     windows(-.329f,-.277f,2,graphite);
@@ -231,12 +284,9 @@ void greenhouse(Geo g, float side, Mat paint) {
     windows(1.182f,nose,30,paint);
 
     loft(g,side,120,8,paint,[](float u,float v){return crown(lerp(rear,nose,u),2+v);});
-    for (float edge : {-1.f,1.f}) {
-        loft(g,side,16,1,trim,[=](float u,float v) {
-            float x = edge < 0 ? -1.998f+.184f*u*u : 1.305f-.123f*u*u;
-            return crown(x-edge*(.008f+.005f*v),u)+Up*.002f;
-        },edge < 0);
-    }
+    loft(g,side,16,1,trim,[](float u,float v) {
+        return crown(1.305f-.123f*u*u-(.008f+.005f*v),u)+Up*.002f;
+    });
 }
 
 constexpr float liner = .438f;
@@ -413,6 +463,11 @@ void lowerBody(Geo g,float side,Mat paint,const Spec& s) {
     },true);
 }
 
+// The hatch narrows between the lamps and the ends of the battery guard.
+float hatchEdge(float t) {
+    return .675f-.186f*smooth(.304f,.746f,t);
+}
+
 // Stretch a transverse section down to the tray. At the corner the last
 // column becomes the flank itself, so the bumper rolls right into the quarter.
 V3 endPanel(bool front, float u, float t) {
@@ -431,13 +486,19 @@ V3 endPanel(bool front, float u, float t) {
         offset = .070f*(1-std::pow(1-sat(t/.35f),3.f)) - .040f*smooth(.38f,.62f,t)
                + .012f*smooth(.79f,.87f,t) - .091f*smooth(.88f,1,t);
     } else {
+        // Sweep the top edge of the valance up around the reflector pockets.
+        float wing = smooth(.36f,.86f,k);
+        float cut = .674f-.166f*wing+.222f*smooth(.86f,1,k);
+        float row = t;
+        if (t > .305f && t < .86f)
+            t = t <= .73f ? lerp(.305f,cut,(t-.305f)/.425f) : lerp(cut,.86f,(t-.73f)/.13f);
+        float pocket = smooth(.328f,.406f,t)*smooth(.673f,.61f,t)
+                     * smooth(hatchEdge(row)-.018f,hatchEdge(row)-.161f,u);
         offset = -.032f*smooth(0,.034f,t) + .055f*smooth(.034f,.106f,t)
-               - .039f*smooth(.27f,.47f,t) + .034f*smooth(.47f,.71f,t)
-               + .110f*smooth(.77f,1,t);
-    }
-    if (!front) {
-        float pocket = smooth(.29f,.406f,t)*smooth(.71f,.591f,t)*smooth(.61f,.275f,k);
-        offset += .053f*pocket;
+               - .036f*smooth(.29f,.45f,t) + .014f*smooth(.47f,.68f,t)
+               + .063f*pocket + .101f*smooth(.82f,1,t);
+        float reveal = smooth(.719f,.754f,row)*smooth(.889f,.834f,row);
+        offset += (.024f+.035f*wing)*reveal;
         // Sink the lamp bed under the turned-up lip. The plate pocket begins
         // below the lower bezel, leaving a narrow pearl step between the two.
         offset += .029f*smooth(.034f,.085f,t)*smooth(.415f,.33f,t);
@@ -449,8 +510,26 @@ V3 endPanel(bool front, float u, float t) {
 }
 
 void bumper(Geo g,float side,bool front,Mat paint) {
-    auto band = [&](float a,float b,int rows,Mat m) {
-        for (int i = 0; i < 3; ++i) {
+    auto band = [&](float a,float b,int rows,Mat m,bool hatch = false) {
+        if (!front) {
+            // Keep the same columns above and below the liftgate so the
+            // weather seal and both returns meet the adjacent panels exactly.
+            auto panel = [&](int steps,V2 left,V2 rightEdge,float da=0,float db=0,bool gap=false) {
+                loft(g,side,steps,rows,hatch && gap ? seal : m,[&](float u,float v) {
+                    float t = lerp(a,b,v);
+                    V2 column = lerp(left,rightEdge,u);
+                    V3 p = endPanel(false,column.x+column.y*hatchEdge(t),t);
+                    if (hatch) p.x += lerp(da,db,u)*smooth(0,.08f,v)*smooth(1,.92f,v);
+                    return p;
+                });
+            };
+            panel(8,{0,0},{-.008f,1});
+            panel(1,{-.008f,1},{-.003f,1},0,.004f);
+            panel(1,{-.003f,1},{.003f,1},.004f,.004f,true);
+            panel(1,{.003f,1},{.008f,1},.004f,0);
+            panel(5,{.008f,1},{1,0});
+        }
+        for (int i = front ? 0 : 1; i < 3; ++i) {
             loft(g,side,i == 0 ? 13 : 8,rows,m,[&](float u,float v) {
                 return endPanel(front,i+u,lerp(a,b,v));
             },front);
@@ -470,8 +549,11 @@ void bumper(Geo g,float side,bool front,Mat paint) {
         band(0,.034f,3,paint);
         band(.034f,.106f,4,paint);
         band(.106f,.305f,4,paint);
-        band(.305f,.73f,12,paint);
-        band(.73f,.86f,4,graphite);
+        band(.305f,.73f,13,paint,true);
+        band(.73f,.739f,1,trim);
+        band(.739f,.748f,1,champagne);
+        band(.748f,.762f,1,graphite);
+        band(.762f,.86f,3,shadow);
         band(.86f,1,4,seal);
     }
     // The return pinches down to a single point at the outboard corner.
@@ -749,27 +831,66 @@ void fleetPlate(Geo g) {
 }
 
 void batteryGuard(Geo g,float side) {
-    for (int i = 0; i < 13; ++i) {
-        float center = .035f + i*.073f;
-        loft(g,side,3,8,trim,[=](float u,float v){
-            V3 p = endPanel(false,center+.022f*(u-.5f),.748f+.247f*v);
-            float rib = .023f*std::sin(Pi*u)*std::sin(Pi*v);
-            return p-V3{rib+.001f,0,rib};
+    // Swept ribs stiffen the guard. Broader outer shoes turn into the two
+    // pockets below the quarters, leaving the central channels in shadow.
+    for (int i = 0; i < 5; ++i) {
+        float center = .093f+i*.182f;
+        float width = i == 4 ? .047f : .027f;
+        auto rib = [&](float u,float v,float depth) {
+            float row = lerp(.76f,.995f,v);
+            float y = center*(1+.069f*v)+width*u*(.55f+.45f*v);
+            V3 p = endPanel(false,y,row);
+            float lift = smooth(0,.31f,v)*smooth(1,.69f,v);
+            p.x -= depth*(.012f+.044f*lift)-.007f;
+            p.z -= depth*.012f*lift;
+            return p;
+        };
+        for (float edge : {-1.f,1.f}) {
+            loft(g,side,1,8,graphite,[&](float u,float v) {
+                return rib(edge*lerp(1.f,.38f,u),v,u);
+            },edge>0);
+        }
+        loft(g,side,1,8,steel(0x70787c,.27f),[&](float u,float v) {
+            return rib(.38f*(2*u-1),v,1);
+        });
+        for (float end : {0.f,1.f}) {
+            loft(g,side,1,1,trim,[&](float u,float v) {
+                return rib((2*u-1)*lerp(1.f,.38f,v),end,v);
+            },end==1);
+        }
+    }
+    // Recess the red prism between two folded vanes, clear of the stop lamps.
+    auto vane = [](float u,float row,float depth) {
+        float angle = smooth(0,.18f,u)*smooth(1,.82f,u);
+        V3 p = endPanel(false,1.035f+1.29f*u,row);
+        p.x -= depth*angle-.004f;
+        return p;
+    };
+    for (float row : {.776f,.831f}) {
+        loft(g,side,14,1,trim,[&](float u,float v) {
+            return vane(u,row+.008f*v,.036f*v);
+        });
+        loft(g,side,14,1,bright,[&](float u,float v) {
+            return vane(u,row+.008f+.004f*v,.036f-.004f*v);
+        });
+        loft(g,side,14,1,graphite,[&](float u,float v) {
+            return vane(u,row+.012f+.002f*v,.032f*(1-v));
         });
     }
-    loft(g,side,15,2,steel(0x982d31),[](float u,float v){
-        return endPanel(false,1.07f+u*.986f,.754f+.043f*v)+V3{-.003f,0,0};
+    auto prism = [&](float u,float v,float depth) {
+        return vane(.18f+.64f*u,.796f+.024f*v,depth);
+    };
+    for (float edge : {0.f,1.f}) {
+        loft(g,side,12,1,trim,[&](float u,float v) {
+            return prism(u,edge,.014f*v);
+        },edge==1);
+        loft(g,side,1,3,trim,[&](float u,float v) {
+            return prism(edge,v,(.014f+.004f*std::sin(Pi*v))*u);
+        },edge==1);
+    }
+    loft(g,side,12,3,Mat{0xaa2429,.18f,.47f,.12f},[&](float u,float v){
+        return prism(u,v,.014f+.004f*std::sin(Pi*v));
     });
-}
-
-void panelSeams(Geo g,float side) {
-    loft(g,side,21,1,seal,[](float u,float v) {
-        float across = .993f+.006f*v;
-        return crown(lerp(-1.815f,rear,u),across)+Up*.0018f;
-    },true);
-    loft(g,side,19,1,seal,[](float u,float v) {
-        return endPanel(false,.996f+.006f*v,.084f*u)+V3{-.002f,0,0};
-    },true);
 }
 
 void mirror(Geo g,float side,Mat paint) {
@@ -821,7 +942,6 @@ void alba(Geo g,const Spec& s) {
         noseBadge(g,side);
         tailLights(g,side);
         batteryGuard(g,side);
-        panelSeams(g,side);
         mirror(g,side,paint);
     }
     fleetPlate(g.local({-2.406f,0,.531f}));

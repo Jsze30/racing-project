@@ -8,54 +8,12 @@ constexpr Mat pavement{0x9da3af,.39f,0,0,Surface::Asphalt};
 constexpr Mat whiteLine{0xe5e4d9,.42f,0,.065f,Surface::Marking};
 constexpr Mat amberLine{0xf0b844,.42f,0,.055f,Surface::Marking};
 constexpr float paintLift=.008f;
-constexpr float dashPeriod=12.19f;
+constexpr float crossingWidth=2.4f;
+constexpr float loweredCurb=.025f;
+constexpr float crownInset=1.45f;
+constexpr float dashPeriod=Road::dashPeriod;
 constexpr float reflectorPhase=5.f;
 constexpr float tireOffset=.79f;
-
-float laneDivider(const Road& road) {
-    return .5f*(road.laneOffset(0)+road.laneOffset(1));
-}
-
-bool apron(const City& city,const Road& r) {
-    return city.garage.road>=0 && &city.roads[city.garage.road]==&r;
-}
-
-bool branch(const City& city,const Road& r) {
-    return r.oneWay || apron(city,r);
-}
-
-V2 outwardAxis(const Road& r,int node) {
-    return unit((node==r.a ? r.tangent(0) : -r.tangent(r.length())).xy());
-}
-
-// A fork is an overlap along the through road, never a cross street.
-// Straight deck changes likewise use a shared end row instead of a junction.
-float mouth(const City& city,int node) {
-    const Junction& j=city.nodes[node];
-    if (j.roads.size()<2) return 0;
-    float width=0;
-    for (int id:j.roads) {
-        const Road& r=city.roads[id];
-        if (r.kind==Street::Express || (branch(city,r) && r.deck==Deck::Ground)) return 0;
-        width=std::max(width,r.halfWidth);
-    }
-    if (j.roads.size()==2 && dot(outwardAxis(city.roads[j.roads[0]],node),
-                                 outwardAxis(city.roads[j.roads[1]],node))<-.999f) return 0;
-    // Downstream edge of the bar. Traffic stops at its upstream edge.
-    return width+2.4f+2.f;
-}
-
-float cut(const Road& r,float distance) {
-    return std::min(r.length()*.35f,distance);
-}
-
-} // namespace
-
-float junctionSetback(const City& city,const Road& r,int node) {
-    return cut(r,mouth(city,node));
-}
-
-namespace {
 
 // Keep UVs small enough for half precision in a streamed tile. CellSize is an
 // integer number of repeats, so the projection continues across every cut.
@@ -77,12 +35,12 @@ PavingRow roadRow(const City& city,const Road& r,float s) {
     V3 tangent=r.tangent(s);
     V3 center=r.at(s);
     V3 left=r.surface(s,-r.halfWidth),edge=r.surface(s,r.halfWidth);
-    if ((s==0 || s==r.length()) && !branch(city,r)) {
+    if ((s==0 || s==r.length()) && !city.branch(r)) {
         const int node=s==0 ? r.a : r.b;
         // Weld the tiny chord-angle difference at the bridge crest and ends.
         for (int id:city.nodes[node].roads) {
             const Road& other=city.roads[id];
-            if (&other==&r || branch(city,other)) continue;
+            if (&other==&r || city.branch(other)) continue;
             V3 entering=other.a==node ? other.tangent(0) : -other.tangent(other.length());
             entering*=s==0 ? -1.f : 1.f;
             if (dot(tangent,entering)<.999f) continue;
@@ -142,8 +100,8 @@ void channel(Geo g,V3 a,V3 b,V3 lipA,V3 lipB,float length,bool inlet,int detail)
         band(s,t,.09f,.8f,bed);
         band(s,t,.8f,1,{0x43454a,.32f,.08f});
     };
-    if (!inlet || length<1.6f) return run(0,1);
-    float lo=.5f-.39f/length,hi=1-lo;
+    if (!inlet || length<.5f) return run(0,1);
+    float lo=.5f-std::min(.39f/length,.45f),hi=1-lo;
     run(0,lo);
     run(hi,1);
     Mat iron{0x77756c,.47f,.6f,0,Surface::Metal};
@@ -180,7 +138,18 @@ void curb(Geo g,V3 a,V3 b,V3 outA,V3 outB,V3 backA,V3 backB,float hA,float hB,
     constexpr Mat skirt{0x55585a,.7f,0,0,Surface::Concrete};
     const RGB cement=zone==Zone::Lantern ? 0x918780 : zone==Zone::Crown ? 0xa7aaac : 0x979892;
     if (detail==2) {
-        g.quad(a,b,rearB,rearA,{cement,.62f,0,0,Surface::Concrete},{length/2.4f,.9f});
+        Mat slab{cement,.62f,0,0,Surface::Concrete};
+        if (hA==.15f && hB==.15f) return g.quad(a,b,rearB,rearA,slab,{length/2.4f,.9f});
+        // Meet the unsplit distant walk at either end of the curb cut.
+        auto cut=[](V3 edge,V3 rim,V3 rear) {
+            float t=len((rim-edge).xy())/len((rear-edge).xy());
+            V3 p=lerp(edge,rear,t);
+            p.z=std::min(p.z,rim.z);
+            return p;
+        };
+        V3 cutA=cut(a,rimA,rearA),cutB=cut(b,rimB,rearB);
+        g.quad(a,b,cutB,cutA,slab,{length/2.4f,.23f});
+        g.quad(cutA,cutB,rearB,rearA,slab,{length/2.4f,.67f},{0,.23f});
         return;
     }
     channel(g,a,b,lipA,lipB,length,inlet,detail);
@@ -268,14 +237,14 @@ float edgeHeight(const Road& r,float s,float side) {
 }
 
 bool trimBranch(const City& city,const Road& r,PavingRow& a,PavingRow& b,std::vector<V3>& knots) {
-    bool fromStart=!apron(city,r) && a.s+b.s<r.length();
+    bool fromStart=!city.apron(r) && a.s+b.s<r.length();
     int node=fromStart ? r.a : r.b;
     if (r.kind==Street::Ramp && city.nodes[node].signal) return true;
-    V2 intoBranch=outwardAxis(r,node);
+    V2 intoBranch=r.outwardAxis(node);
     for (int id:city.nodes[node].roads) {
         const Road& through=city.roads[id];
-        if (branch(city,through)) continue;
-        V2 axis=outwardAxis(through,node);
+        if (city.branch(through)) continue;
+        V2 axis=through.outwardAxis(node);
         if (dot(axis,intoBranch)<.9f) continue;
         V2 out=right(axis)*(fromStart ? 1.f : -1.f);
         V2 start=city.nodes[node].p.xy();
@@ -293,7 +262,7 @@ bool trimBranch(const City& city,const Road& r,PavingRow& a,PavingRow& b,std::ve
             float d=dot(p.xy()-start,axis);
             return V3{start+axis*d+out*through.halfWidth,edgeHeight(through,station(p),side)};
         };
-        if (apron(city,r)) {
+        if (city.apron(r)) {
             // Narrow the eight metre apron to the receiving lane at its tip.
             for (PavingRow* row:{&a,&b}) {
                 float tip=smooth(10,0,r.length()-row->s);
@@ -367,7 +336,7 @@ void stripe(Geo g,const PavingRow& a,const PavingRow& b,float start,float end,
     float split=lerp(a.s,b.s,u<0 ? u+1 : u);
     float side=u<0 ? -1.f : 1.f;
     float twist=(b.at(side)-b.center).z-(a.at(side)-a.center).z;
-    if (std::abs(twist)>.01f && split>start+.002f && split<end-.002f) {
+    if (std::abs(twist)>.003f && split>start+.002f && split<end-.002f) {
         panel(start,split,m);
         panel(split,end,m);
     } else if (m.surface==Surface::Marking && std::abs(u)>.7f && end-start>3) {
@@ -396,20 +365,9 @@ void catEye(Geo g,V3 p,V3 tangent,RGB color) {
               {.036f,.052f,.034f},{-.036f,.052f,.034f},base);
 }
 
-bool forkAlong(const City& city,const Road& r,int node) {
-    for (int id:city.nodes[node].roads) {
-        const Road& other=city.roads[id];
-        if (other.oneWay && dot(outwardAxis(r,node),outwardAxis(other,node))>.9f) return true;
-    }
-    return false;
-}
-
 void longitudinal(Geo g,const City& city,const Road& r,const PavingRow& a,const PavingRow& b,
                   float start,float end,int detail) {
     const float w=r.halfWidth;
-    const bool express=r.kind==Street::Express;
-    const bool garage=apron(city,r);
-    const bool bay=r.oneWay && r.deck==Deck::Ground;
     const bool bridge=r.deck==Deck::HighBridge || r.deck==Deck::LowBridge;
     float lo=start>0 ? start+.4f : 0;
     float hi=r.length()-(end>0 ? end+.4f : 0);
@@ -424,44 +382,21 @@ void longitudinal(Geo g,const City& city,const Road& r,const PavingRow& a,const 
             }
         }
     }
-    auto line=[&](float u,Mat m,float width=.15f) {
-        stripe(g,a,b,lo,hi,(u-width*.5f)/w,(u+width*.5f)/w,m);
-    };
-    auto dashes=[&](float u,float on,float period) {
-        for (float s=std::floor(a.s/period)*period;s<b.s;s+=period)
-            stripe(g,a,b,std::max(lo,s),std::min(hi,s+on),(u-.075f)/w,(u+.075f)/w,whiteLine);
-    };
-    if (!branch(city,r)) {
-        if (express || r.kind==Street::Avenue) {
-            const float inset=express ? 1.8f : 1.6f;
-            for (float side:{-1.f,1.f}) {
-                line(side*inset,amberLine);
-                dashes(side*laneDivider(r),3.05f,dashPeriod);
-            }
-        } else line(0,amberLine);
-    }
-
-    const float mid=(a.s+b.s)*.5f;
-    const bool fork=(express || r.kind==Street::Ridge) &&
-        ((mid<76 && forkAlong(city,r,r.a)) || (r.length()-mid<76 && forkAlong(city,r,r.b)));
-    for (float side:{-1.f,1.f}) {
-        if (r.kind==Street::Local && !garage && !bay) continue;
-        if (r.kind==Street::Ramp &&
-            std::min(len2(a.rightEdge-a.left),len2(b.rightEdge-b.left))<4*w*w-.1f) continue;
-        if (bay && (side<0 || std::min(mid,r.length()-mid)<18)) continue;
-        if (garage && mid>32) continue;
-        float edge=side*(w-(express ? 2.f : r.kind==Street::Ramp ? 1.6f : garage ? .37f : .22f));
-        if (fork && (express || side>0)) dashes(edge,.91f,3.65f);
-        else line(edge,side<0 && r.kind==Street::Ramp ? amberLine : whiteLine);
-    }
-    if (detail || branch(city,r)) return;
+    const bool clipped=std::min(len2(a.rightEdge-a.left),len2(b.rightEdge-b.left))<4*w*w-.1f;
+    city.stripes(r,(a.s+b.s)*.5f,clipped,[&](float offset,bool amber,float on,float period) {
+        float left=(offset-Road::stripeHalfWidth)/w,rightLine=(offset+Road::stripeHalfWidth)/w;
+        if (!period) stripe(g,a,b,lo,hi,left,rightLine,amber ? amberLine : whiteLine);
+        else for (float s=std::floor(a.s/period)*period;s<b.s;s+=period)
+            stripe(g,a,b,std::max(lo,s),std::min(hi,s+on),left,rightLine,whiteLine);
+    });
+    if (detail || city.branch(r)) return;
     float s=std::ceil((a.s-reflectorPhase)/dashPeriod)*dashPeriod+reflectorPhase;
     if (s>=b.s || s<lo || s>hi) return;
     auto reflect=[&](float u,RGB color) {
         catEye(g,stripPoint(a,b,s,u/w),r.tangent(s),color);
     };
     if (r.lanes>1) {
-        for (float side:{-1.f,1.f}) reflect(side*laneDivider(r),0xe9f5fb);
+        for (float side:{-1.f,1.f}) reflect(side*r.laneDivider(),0xe9f5fb);
     } else reflect(0,0xffb44e);
 }
 
@@ -579,11 +514,11 @@ void approachPaint(Geo g,const City& city,const Road& r,const PavingRow& a,
     }
     float s=bar-sign*14;
     if (s+2.2f<=a.s || s-2.2f>=b.s || (!j.signal && r.kind!=Street::Ramp)) return;
-    V2 headingIn=-outwardAxis(r,node);
+    V2 headingIn=-r.outwardAxis(node);
     for (int id:j.roads) {
         const Road& other=city.roads[id];
         if (other.oneWay && other.a!=node) continue;
-        if (dot(headingIn,outwardAxis(other,node))>.85f) {
+        if (dot(headingIn,other.outwardAxis(node))>.85f) {
             for (int i=0;i<r.lanes;++i) arrow(g,a,b,r.halfWidth,s,sign,sign*r.laneOffset(i));
             break;
         }
@@ -592,21 +527,21 @@ void approachPaint(Geo g,const City& city,const Road& r,const PavingRow& a,
 
 // Clip the asphalt triangle to each white rectangle in the arm's local frame.
 // Keeping Z in the interpolation lets a crossing run over a ramp landing.
-void crossing(Geo g,V3 origin,V3 p,V3 q,V2 axis,float width,float outer) {
+void crossing(Geo g,V3 origin,V3 p,V3 q,V3 r,V2 axis,float width,float outer) {
     const V2 lateral=right(axis);
     auto local=[&](V3 v) {
         V3 d=v-origin;
         return V3{dot(d.xy(),axis),dot(d.xy(),lateral),d.z};
     };
-    V3 a=local(p),b=local(q);
-    float inner=outer-2.4f;
-    if (std::max(a.x,b.x)<=inner) return;
+    V3 a=local(p),b=local(q),c=local(r);
+    float inner=outer-crossingWidth;
+    if (std::max({a.x,b.x,c.x})<=inner || std::min({a.x,b.x,c.x})>=outer) return;
     const int bars=int((2*width-.25f)/.87f);
     Geo ink=g.local(Frame{origin+Up*paintLift,{axis,0},{lateral,0},Up});
     for (int i=0;i<bars;++i) {
         float y=(i-.5f*(bars-1))*.87f;
-        if (y+.24f<=std::min({0.f,a.y,b.y}) || y-.24f>=std::max({0.f,a.y,b.y})) continue;
-        std::array<V3,8> poly{{{},a,b}};
+        if (y+.24f<=std::min({a.y,b.y,c.y}) || y-.24f>=std::max({a.y,b.y,c.y})) continue;
+        std::array<V3,8> poly{{a,b,c}};
         int n=3;
         clip(poly,n,{1,0},inner);
         clip(poly,n,{-1,0},-outer);
@@ -621,29 +556,57 @@ void crossing(Geo g,V3 origin,V3 p,V3 q,V2 axis,float width,float outer) {
 // straight back edge. An outside bend wraps around the node instead of
 // cutting diagonally across the turning lane.
 template<class Emit>
-void returnCurve(V3 center,V3 p,V3 q,V2 from,V2 to,float widthP,float widthQ,int detail,Emit emit) {
+void returnCurve(V3 center,V3 p,V3 q,V2 from,V2 to,float widthP,float widthQ,
+                 float outer,bool crowned,int detail,Emit emit) {
     V3 u{right(from),0},v{-right(to),0};
     float angle=cross(from,to);
+    // Project the painted limits onto the straight walk, including tapers.
+    // Every cut is a shared knot of the asphalt and gutter.
+    auto straight=[&](V3 mid,V3 normal,V3 back,V3 end,V3 out,V2 axis,float width,bool reverse) {
+        V3 rear=end+out*width;
+        float lo=dot((mid-center).xy(),axis),hi=dot((end-center).xy(),axis);
+        V3 prev=mid,n=normal,walk=back;
+        float h=.15f;
+        auto step=[&](V3 next,V3 dir,V3 edge,float height) {
+            if (reverse) emit(next,prev,dir,n,edge,walk,height,h);
+            else emit(prev,next,n,dir,walk,edge,h,height);
+            prev=next;
+            n=dir;
+            walk=edge;
+            h=height;
+        };
+        auto cut=[&](float s,float height) {
+            if (s<=lo || s>=hi) return;
+            float t=(s-lo)/(hi-lo);
+            step(lerp(mid,end,t),unit(lerp(normal,out,t)),lerp(back,rear,t),height);
+        };
+        if (outer>0) {
+            const float inner=outer-crossingWidth;
+            constexpr float ease=1.5f;
+            cut(inner-ease,.15f);
+            cut(inner,loweredCurb);
+            cut(outer,loweredCurb);
+            cut(outer+ease,.15f);
+        } else if (crowned) cut(hi-crownInset,.15f);
+        step(end,out,rear,.15f);
+    };
     if (std::abs(angle)<.05f) {
-        // Keep the wider arm intact up to the node. Only the narrower
-        // approach takes the taper along the back of a T.
-        float a=dot(p-center,u),b=dot(q-center,v);
-        if (dot(from,to)<0 && std::abs(a-b)>.001f) {
+        // Only the narrower approach tapers along the back of a T.
+        if (dot(from,to)<0) {
+            float a=dot(p-center,u),b=dot(q-center,v);
             V3 normal=a>b ? u : v;
             V3 mid=center+normal*std::max(a,b);
             V3 back=mid+normal*std::max(widthP,widthQ);
-            emit(p,mid,u,normal,p+u*widthP,back,.15f,.15f);
-            emit(mid,q,normal,v,back,q+v*widthQ,.15f,.15f);
-            return;
-        }
-        emit(p,q,u,v,p+u*widthP,q+v*widthQ,.15f,.15f);
+            straight(mid,normal,back,p,u,from,widthP,true);
+            straight(mid,normal,back,q,v,to,widthQ,false);
+        } else emit(p,q,u,v,p+u*widthP,q+v*widthQ,.15f,.15f);
         return;
     }
     if (angle<0) {
         V3 first=p-V3{from*dot((p-center).xy(),from),0};
         V3 last=q-V3{to*dot((q-center).xy(),to),0};
-        emit(p,first,u,u,p+u*widthP,first+u*widthP,.15f,.15f);
-        emit(last,q,v,v,last+v*widthQ,q+v*widthQ,.15f,.15f);
+        straight(first,u,first+u*widthP,p,u,from,widthP,true);
+        straight(last,v,last+v*widthQ,q,v,to,widthQ,false);
         p=first;
         q=last;
     }
@@ -659,15 +622,18 @@ void returnCurve(V3 center,V3 p,V3 q,V2 from,V2 to,float widthP,float widthQ,int
     V3 r2=rearQ-V3{to,0}*(.552285f*cross(from,(rearQ-rearP).xy())/angle);
     V3 prev=p,normal=u,back=rearP;
     float h=.15f;
-    int steps=detail==2 ? 3 : detail ? 6 : 12;
+    constexpr int steps=12;
+    const int stride=detail==2 ? 4 : detail ? 2 : 1;
     for (int i=1;i<=steps;++i) {
+        // Keep the first crown sample at each end even on distant corners.
+        if (i%stride && !(crowned && (i==1 || i==steps-1))) continue;
         float t=float(i)/steps;
         V3 a=lerp(lerp(p,c1,t),lerp(c1,c2,t),t);
         V3 b=lerp(lerp(c1,c2,t),lerp(c2,q,t),t);
         V3 next=i==steps ? q : lerp(a,b,t);
         V3 n=i==steps ? v : V3{-right(unit((b-a).xy())),0};
         float drop=smooth(.48f,.19f,std::abs(t-.5f));
-        float height=.15f-.125f*drop;
+        float height=lerp(.15f,loweredCurb,drop);
         V3 ra=lerp(lerp(rearP,r1,t),lerp(r1,r2,t),t);
         V3 rb=lerp(lerp(r1,r2,t),lerp(r2,rearQ,t),t);
         V3 rear=i==steps ? rearQ : lerp(ra,rb,t);
@@ -680,30 +646,57 @@ void returnCurve(V3 center,V3 p,V3 q,V2 from,V2 to,float widthP,float widthQ,int
 }
 
 void intersection(Geo g,const City& city,const Cell& cell,int node,int detail) {
-    float distance=mouth(city,node);
+    float distance=city.mouth(node);
     if (!distance) return;
     const Junction& j=city.nodes[node];
     auto arms=j.roads;
     std::sort(arms.begin(),arms.end(),[&](int a,int b) {
-        return heading(outwardAxis(city.roads[a],node))<heading(outwardAxis(city.roads[b],node));
+        return heading(city.roads[a].outwardAxis(node))<heading(city.roads[b].outwardAxis(node));
     });
     auto row=[&](const Road& r) {
-        float d=cut(r,distance);
+        float d=junctionSetback(city,r,node);
         auto result=roadRow(city,r,node==r.a ? d : r.length()-d);
         if (node==r.b) std::swap(result.left,result.rightEdge);
         return result;
     };
     auto point=[&](V3 p) {return g.vertex(p,Up,asphaltUV(cell,p),pavement);};
     auto center=point(j.p);
-    auto wedge=[&](V3 p,V3 q) {
-        if (cross((p-j.p).xy(),(q-j.p).xy())<.000001f) return;
-        auto i=point(p);
-        g.face(center,i,point(q));
+    const float outer=arms.size()>=3 ? distance-2 : 0;
+    // Preserve the continuous landing at a graded ramp, where the closest
+    // road can switch between two different elevations inside the junction.
+    bool crowned=false;
+    for (int id:arms) {
+        auto a=row(city.roads[id]);
+        if (std::abs(a.center.z-j.p.z)>.002f) {
+            crowned=false;
+            break;
+        }
+        crowned|=std::abs(a.rightEdge.z-a.center.z)>.002f;
+    }
+    auto triangle=[&](V3 o,V3 p,V3 q) {
+        if (cross((p-o).xy(),(q-o).xy())<.000001f) return;
+        auto i=len2(o-j.p)==0 ? center : point(o);
+        auto first=point(p);
+        g.face(i,first,point(q));
         if (detail==2 || arms.size()<3) return;
         for (int id:arms) {
             const Road& r=city.roads[id];
-            crossing(g,j.p,p,q,outwardAxis(r,node),r.halfWidth,distance-2);
+            crossing(g,j.p,o,p,q,r.outwardAxis(node),r.halfWidth,outer);
         }
+    };
+    // Wide junctions still have crown at the cut. End the fan just inside
+    // the mouth so that its edge height doesn't extend across the crossing.
+    auto wedge=[&](V3 p,V3 q) {
+        if (!crowned) return triangle(j.p,p,q);
+        auto inner=[&](V3 v) {
+            V3 t=lerp(j.p,v,1-crownInset/distance);
+            t.z=city.sample(t).groundZ;
+            return t;
+        };
+        V3 u=inner(p),v=inner(q);
+        triangle(j.p,u,v);
+        triangle(u,p,q);
+        triangle(u,q,v);
     };
     for (size_t i=0;i<arms.size();++i) {
         const Road& r=city.roads[arms[i]];
@@ -712,8 +705,16 @@ void intersection(Geo g,const City& city,const Cell& cell,int node,int detail) {
         wedge(a.left,a.center);
         wedge(a.center,a.rightEdge);
         auto walk=[](const Road& road) {return std::max(.94f,road.edgeRadius()-road.halfWidth);};
-        returnCurve(j.p,a.rightEdge,b.left,outwardAxis(r,node),outwardAxis(next,node),walk(r),walk(next),detail,
+        returnCurve(j.p,a.rightEdge,b.left,r.outwardAxis(node),next.outwardAxis(node),walk(r),walk(next),outer,crowned,detail,
             [&](V3 p,V3 q,V3 outP,V3 outQ,V3 backP,V3 backQ,float hP,float hQ) {
+                auto fit=[&](V3& point,V3& rear) {
+                    if (!crowned || len2(point-a.rightEdge)==0 || len2(point-b.left)==0) return;
+                    float z=city.sample(point).groundZ;
+                    rear.z+=z-point.z;
+                    point.z=z;
+                };
+                fit(p,backP);
+                fit(q,backQ);
                 wedge(p,q);
                 curb(g,q,p,outQ,outP,backQ,backP,hQ,hP,detail);
             });
@@ -817,7 +818,7 @@ void midblockWear(Geo g,const Road& road,Span span,const PavingRow& a,const Pavi
         float end=std::min(b.s-.25f,phase+dashPeriod-.25f);
         if (end-begin>4.f) {
             float drift=(rng.index(2) ? 1.f : -1.f)*rng.range(.64f,.94f);
-            float offset=side*(laneDivider(road)-tireOffset)-drift*.5f;
+            float offset=side*(road.laneDivider()-tireOffset)-drift*.5f;
             scuffs(g,a,b,road.halfWidth,begin,end,offset,drift,0,.17f);
             return;
         }
@@ -857,17 +858,15 @@ void repairs(Geo g,const Road& road,Span span,const PavingRow& a,const PavingRow
     }
 }
 
-void spanGeometry(Geo g,const City& city,const Cell& cell,Span span,int detail) {
+void paveSection(Geo g,const City& city,const Cell& cell,Span span,int detail,
+                 PavingRow a,PavingRow b,float start,float end) {
     const Road& r=city.roads[span.road];
     int i=span.segment;
-    float start=junctionSetback(city,r,r.a),end=junctionSetback(city,r,r.b);
-    float lo=std::max(start,r.arc[i]),hi=std::min(r.length()-end,r.arc[i+1]);
-    if (hi<=lo) return;
-    PavingRow a=roadRow(city,r,lo),b=roadRow(city,r,hi);
+    float lo=a.s,hi=b.s;
     std::vector<V3> knots;
-    if (branch(city,r) && !trimBranch(city,r,a,b,knots)) return;
+    if (city.branch(r) && !trimBranch(city,r,a,b,knots)) return;
     pave(g,cell,a,b,knots);
-    const bool garage=apron(city,r);
+    const bool garage=city.apron(r);
     if (detail<2) {
         longitudinal(g,city,r,a,b,start,end,detail);
         if (lo<start+17) approachPaint(g,city,r,a,b,start,false,detail);
@@ -886,10 +885,33 @@ void spanGeometry(Geo g,const City& city,const Cell& cell,Span span,int detail) 
         bool receiving=!garage && side>0 && city.garage.road>=0 && r.b==city.roads[city.garage.road].b;
         float limit=garage ? 32.f : receiving ? r.length()-34 : r.length();
         if (hi>limit) continue;
-        bool stop=(garage || receiving) && i+2<int(r.arc.size()) && r.arc[i+2]>limit;
+        bool stop=(garage || receiving) && hi==r.arc[i+1] && i+2<int(r.arc.size()) && r.arc[i+2]>limit;
         bool resume=lo==0 && side>0 && city.garage.road>=0 && r.a==city.roads[city.garage.road].b;
         roadCurb(g,r,a,b,side,start,end,detail,garage,stop,resume);
     }
+}
+
+void spanGeometry(Geo g,const City& city,const Cell& cell,Span span,int detail) {
+    const Road& r=city.roads[span.road];
+    float start=junctionSetback(city,r,r.a),end=junctionSetback(city,r,r.b);
+    float lo=std::max(start,r.arc[span.segment]),hi=std::min(r.length()-end,r.arc[span.segment+1]);
+    if (hi<=lo) return;
+    PavingRow a=roadRow(city,r,lo),b=roadRow(city,r,hi);
+    // Only refine a changing crown on a junction approach. Fork seams and
+    // planar midblock repairs retain their original span boundaries.
+    float twist=(b.rightEdge.z-b.center.z)-(a.rightEdge.z-a.center.z);
+    bool approach=lo+hi<r.length() ? start>0 : end>0;
+    if (approach && !city.branch(r) && std::abs(twist)>.002f) {
+        // A diagonal can miss a twisting strip by a quarter of its change
+        // in edge height. Limit each step to 11 mm at peak crown gradient.
+        int steps=int(std::ceil((hi-lo)*r.halfWidth/5.5f));
+        for (int k=1;k<steps;++k) {
+            PavingRow row=roadRow(city,r,lerp(lo,hi,float(k)/steps));
+            paveSection(g,city,cell,span,detail,a,row,start,end);
+            a=row;
+        }
+    }
+    paveSection(g,city,cell,span,detail,a,b,start,end);
 }
 
 } // namespace

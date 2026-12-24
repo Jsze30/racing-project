@@ -283,7 +283,6 @@ static bool playerCrossing(const TrafficCar& c,const Vehicle& player) {
 
 static bool hasPriority(const City& city,const TrafficCar& c,const TrafficCar& other,int node,
                         float gap,double time) {
-    if (other.node==node) return false;
     float theirs=toEntry(city,other);
     if (theirs>std::max(3.f,other.speed*3) || !permitted(city,other,node,theirs,time)) return true;
     if (other.hold!=c.hold) return c.hold>other.hold;
@@ -300,17 +299,20 @@ static bool hasPriority(const City& city,const TrafficCar& c,const TrafficCar& o
     return eta!=rivalEta ? eta<rivalEta : c.id<other.id;
 }
 
-static bool canEnter(const City& city,const TrafficCar& c,const std::vector<TrafficCar>& cars,
-                     const Vehicle& player,float gap,double time) {
-    int node=destination(city.roads[c.road],c.forward);
-    if (!permitted(city,c,node,gap,time)) return false;
+static bool sameApproach(const TrafficCar& c,const TrafficCar& other) {
+    return c.road==other.road && c.forward==other.forward && c.lane==other.lane;
+}
+
+// Check physical obstructions and existing reservations independently of
+// priority. Only drivers with a clear path and receiving gap can compete.
+static bool movementClear(const City& city,const TrafficCar& c,int node,
+                          const std::vector<TrafficCar>& cars,const Vehicle& player) {
     if (playerCrossing(c,player)) return false;
     for (const TrafficCar& other:cars) {
         if (&other==&c) continue;
         // A leader on the same path is handled by the following gap all the
         // way through the movement, including the last few meters of its exit.
-        if (other.hold>=0 && c.road==other.road && c.forward==other.forward &&
-            c.lane==other.lane && (other.node<0 || c.next==other.next)) continue;
+        if (other.hold>=0 && sameApproach(c,other) && (other.node<0 || c.next==other.next)) continue;
         if (len2(other.p-c.end)<7.f*7.f) {
             V2 along=unit((c.end-c.c2).xy());
             V2 delta=(other.p-c.end).xy();
@@ -328,8 +330,20 @@ static bool canEnter(const City& city,const TrafficCar& c,const std::vector<Traf
                 for (int i=0;i<=12;++i) if (len2(curve(c,i/12.f)-other.p)<16) return false;
             continue;
         }
-        if (other.next<0 || destination(city.roads[other.road],other.forward)!=node) continue;
-        if (!hasPriority(city,c,other,node,gap,time) && conflict(city,c,other)) return false;
+        if (other.node==node && conflict(city,c,other)) return false;
+    }
+    return true;
+}
+
+static bool canEnter(const City& city,const TrafficCar& c,const std::vector<TrafficCar>& cars,
+                     const Vehicle& player,float gap,double time) {
+    int node=destination(city.roads[c.road],c.forward);
+    if (!permitted(city,c,node,gap,time) || !movementClear(city,c,node,cars,player)) return false;
+    for (const TrafficCar& other:cars) {
+        if (other.node>=0 || other.next<0 || sameApproach(c,other) ||
+            destination(city.roads[other.road],other.forward)!=node) continue;
+        if (!hasPriority(city,c,other,node,gap,time) && conflict(city,c,other) &&
+            movementClear(city,other,node,cars,player)) return false;
     }
     return true;
 }
@@ -393,8 +407,7 @@ static void drive(const City& city,TrafficCar& c,const std::vector<TrafficCar>& 
             continue;
         }
         float space=halfLength(c)+halfLength(other);
-        if (c.road==other.road && c.forward==other.forward && c.lane==other.lane &&
-            (c.node<0 || c.next==other.next)) {
+        if (sameApproach(c,other) && (c.node<0 || c.next==other.next)) {
             float distance=(other.s-c.s)*signOfTravel(c)+other.progress*other.arcLength-c.progress*c.arcLength;
             if (distance>0) follow(distance-space,other.speed);
         }
@@ -496,6 +509,8 @@ static bool candidate(const City& city,const Hit& root,const Vehicle& player,Tra
     return false;
 }
 
+static constexpr float spawnRadius=450.f;
+
 static bool spawnCar(Traffic& traffic,const City& city,const Vehicle& player,
                      TrafficCar& c,bool initial,Rng& rng) {
     lanePose(city.roads[c.road],c);
@@ -504,7 +519,7 @@ static bool spawnCar(Traffic& traffic,const City& city,const Vehicle& player,
     float longitudinal=dot(dir(player.yaw),d.xy());
     if (initial) {
         if (radius<20 || (radius<100 && longitudinal<.8f*radius)) return false;
-    } else if (radius<180 || (radius<405 && std::abs(longitudinal)>.5f*radius)) return false;
+    } else if (radius<180 || radius>spawnRadius || (radius<405 && std::abs(longitudinal)>.5f*radius)) return false;
     static constexpr std::uint32_t paints[]{
         0xdeddd6,0x2b3741,0x953735,0x949994,0x223c57,0x274846,0xb4aca2,0x494749,0xebe8de
     };
@@ -518,7 +533,7 @@ static bool spawnCar(Traffic& traffic,const City& city,const Vehicle& player,
     c.speed=std::min(c.desired,std::sqrt(4*std::max(0.f,toEntry(city,c)-2)));
     for (const TrafficCar& other:traffic.cars) {
         if (len2(other.p-c.p)<9*9) return false;
-        if (other.road!=c.road || other.lane!=c.lane || other.forward!=c.forward) continue;
+        if (!sameApproach(c,other)) continue;
         float ahead=(other.s-c.s)*signOfTravel(c);
         // Don't spend the fleet on a growing queue behind a stopped player.
         V3 offset=other.p-player.p;
@@ -597,9 +612,14 @@ static void populate(Traffic& traffic,const City& city,const Vehicle& player,con
     int attempts=initial ? 5*target : 12;
     for (int i=0;i<attempts && int(traffic.cars.size())<target;++i) {
         bool through=!initial && i<6 && incoming<3;
-        float distance=through ? rng.range(415,450) : rng.range(230,450);
-        if (recruit(distance,through,through || rng.value()<.5f) && !initial) break;
+        float distance=rng.range(through ? 415.f : 230.f,spawnRadius);
+        if (recruit(distance,through,through || rng.value()<.5f) && !initial) return;
     }
+    if (initial) return;
+    // A bend can keep the first 450 m of road too close to the player.
+    // Search farther along incoming branches without expanding the spawn radius.
+    for (int i=0;i<4;++i)
+        if (recruit(rng.range(spawnRadius,1.5f*spawnRadius),false,true)) return;
 }
 
 // A negative hold releases the lane controller. Preserve world momentum and

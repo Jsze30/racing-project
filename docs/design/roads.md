@@ -84,6 +84,23 @@ Run the ferry street from (-1500,1100) to (-900,1100), returning north at X -900
 Place the garage pullout G at (-1160,1110,6), yaw 0°, in a traffic-free 32 × 8 m apron with an eastbound taper back to the ferry street over 40 m.
 Keep B.HC and the first pylon visible and sign the route via (-900,1020) west to the quay spine then south to Q.
 
+## Streets left by the working harbor
+
+Tidemark Drive follows the original seawall from the north end of Lantern, around the basin to Helix.
+The newest stretch of North Bank Boulevard cuts straight across the reclaimed ground behind it.
+Keep the water side of Tidemark open so the driver can look back at the Exchange while turning through the three long curves.
+Bourse Road and Campus Road join the two ends at Y -180.
+
+West of the survey grid, Cinder Cut follows the former boiler tramway to Market Street.
+Winch Road runs below the bypass to the old cable sheds on West Quay.
+On the opposite shore, Cold Store Way passes below the low bridge and joins Ballast Loop at Foundry Avenue.
+This lets a driver follow the route that Rimehook trucks used before the freight approaches opened.
+The broad bends on Carriage Way trace the southbound departure track from Northline.
+Temper Road follows the switching lead that once fed the kilns.
+
+Together the 15 links add about 13 km of drivable road.
+Use the same road graph for their curbs, lots, signals, traffic, recovery and navigation.
+
 ## Scenic alternatives and length
 
 Round the island loop at X ±300 and Y 1000 and 1700 with 70 m fillets, keeping both underpasses clear for views of the quay and cranes.

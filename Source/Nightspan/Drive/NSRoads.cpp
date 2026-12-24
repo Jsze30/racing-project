@@ -330,6 +330,44 @@ static void cityStreets(City& city) {
     street(city,{900,-1800},{1500,-1800},"Gantry Road");
 }
 
+// The first seawall still follows the natural edge of the inner harbor.
+// Keep the water to the right on the clockwise run from the market to Helix.
+static void innerHarbor(City& city) {
+    auto shore = [&](std::initializer_list<V2> points, float radius) {
+        addRoad(city,"Tidemark Drive",Street::Avenue,Deck::Ground,fillets(points,radius));
+    };
+    shore({{-900,180},{-746,180},{-746,-180}},88);
+    street(city,{-900,-180},{-746,-180},"Bourse Road");
+    shore({{-746,-180},{-746,-309},{-440,-765},{-197,-765},{-42,-812},
+           {137,-812},{323,-758},{468,-758},{786,-418},{786,-180}},152);
+    street(city,{786,-180},{900,-180},"Campus Road");
+    shore({{786,-180},{786,180},{900,180}},71);
+}
+
+// Old rail and service rights of way survive outside the later survey grid.
+// Each has its own curvature and independent connections back to the main streets.
+static void serviceRoads(City& city) {
+    auto bend = [&](std::string_view name, std::initializer_list<V2> points, float radius) {
+        addRoad(city,name,Street::Local,Deck::Ground,fillets(points,radius));
+    };
+    bend("Cinder Cut",{{-2100,-180},{-2240,-180},{-2420,-45},{-2420,180}},80);
+    street(city,{-2420,180},{-2100,180},"Market Street");
+    bend("Cinder Cut",{{-2420,180},{-2420,274},{-2315,460},{-2100,460}},92);
+    bend("Winch Road",{{-2100,740},{-2235,740},{-2370,892},{-2370,1070},
+                       {-2050,1530},{-1880,1700},{-1500,1700}},108);
+
+    bend("Carriage Way",{{1500,-1800},{2040,-1800},{2340,-1530},{2340,-1150}},173);
+    bend("Carriage Way",{{2340,-1150},{2340,-900},{2100,-900}},145);
+    bend("Platform Street",{{1500,-1150},{1730,-1150},{1885,-1250},{2070,-1250},
+                             {2218,-1150},{2340,-1150}},112);
+    bend("Temper Road",{{2100,180},{2260,180},{2400,325},{2400,510},
+                         {2240,740},{2100,740}},105);
+    bend("Cold Store Way",{{900,1020},{900,1350},{830,1460},{830,1590},
+                            {1040,1680},{1170,1680},{1320,1700},{1500,1700}},75);
+    bend("Ballast Loop",{{2100,1020},{2250,1020},{2395,1200},{2395,1440},
+                          {2100,1760},{1890,1760},{1745,1700},{1500,1700}},115);
+}
+
 static void ferryTerminal(City& city) {
     V2 merge{-1088,1100};
     street(city,{-1500,1100},merge,"Ferry Street");
@@ -476,6 +514,8 @@ void buildRoads(City& city) {
     diamond(city,"K",{1500,1350},{1,0});
     diamond(city,"W",{-2600,-420},{0,1});
     diamond(city,"E",{2600,-420},{0,1});
+    innerHarbor(city);
+    serviceRoads(city);
 }
 
 } // namespace night

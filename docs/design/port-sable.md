@@ -67,6 +67,12 @@ The low span is for freight and sits on the old kiln railway piles.
 The newer underbay tunnel was sold as an all-weather crossing, so its portals sit inland behind enormous paired flood doors.
 The ridge switchbacks began as the only all-season road that did not rely on a pump.
 
+On a clear night you can read the age of the city from the steering wheel.
+North Bank Boulevard runs straight because the surveyors laid it out after the fill had settled.
+One street nearer the water, Tidemark Drive still bends around piers that disappeared under the concrete.
+The shortest road to the laboratories passes under the bay, but the people who worked the flood gates take Tidemark home.
+They like to be able to see the water.
+
 The Kestrel belonged to the ferry electrician's apprentice.
 Alba came off the Saltglass Hotel fleet after its drive battery was replaced.
 Vesper is a bonded import kept roadworthy for the shipper.
