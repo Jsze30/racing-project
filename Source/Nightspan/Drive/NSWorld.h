@@ -22,6 +22,8 @@ struct Road {
     float halfWidth=3.6f, limit=13.89f; // Pavement edge and posted speed in m/s.
     std::vector<V3> path;
     std::vector<float> arc;
+    struct Driveway {float s, side, width;};
+    std::vector<Driveway> driveways;
     float length() const{return arc.empty()?0:arc.back();}
     // Paved width including any walk, independent of physical barriers.
     static constexpr float walkWidth=.94f, walkRise=.17f;
@@ -92,6 +94,8 @@ struct Curb {
     float heightA,heightB;
     static constexpr float channel=.35f, depth=.02f, nose=.21f, rise=.15f, top=rise-depth;
     V2 runA{},runB{};
+    bool driveway=false;
+    static constexpr float entrance=.025f;
 };
 struct Cell {
     int x=0,y=0;

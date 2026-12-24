@@ -175,7 +175,7 @@ class RearCamera {
             camera->bCaptureEveryFrame = false;
             camera->bCaptureOnMovement = false;
             camera->CaptureSource = SCS_SceneColorHDRNoAlpha;
-            camera->FOVAngle = 86;
+            camera->FOVAngle = MirrorFov;
             camera->SetShowFlagSettings({
                 {TEXT("PostProcessing"),false}, {TEXT("DynamicShadows"),false},
                 {TEXT("ScreenSpaceReflections"),false}, {TEXT("AmbientOcclusion"),false},
@@ -189,7 +189,7 @@ class RearCamera {
         const int32 width = high ? 640 : 320;
         if (target->SizeX != width) {
             target->ClearColor = FLinearColor::Black;
-            target->InitCustomFormat(width,width/4,PF_FloatRGBA,true);
+            target->InitCustomFormat(width,width/int32(MirrorAspect),PF_FloatRGBA,true);
             target->UpdateResourceImmediate(true);
         }
         camera->MaxViewDistanceOverride = high ? 22000.f : 13000.f;
@@ -214,8 +214,9 @@ public:
         if (!active || rebind) install(cabin,high);
         else if (time + 1.e-5 < next) return;
         active = true;
-        const V3 eye = car.body().point({-.48f*s.length,0,.8f*s.height});
-        const FRotator rotation(-degrees(car.pitch)-3.f, degrees(car.yaw)+180.f, -degrees(car.roll));
+        const Lens mirror = mirrorLens(car);
+        const V3 eye = mirror.p;
+        const FRotator rotation(degrees(mirror.pitch),degrees(mirror.yaw),degrees(mirror.roll));
         camera->SetWorldLocationAndRotation(FVector(eye.x,eye.y,eye.z)*100.,rotation);
         camera->CaptureSceneDeferred();
         next = time + 1. / (high ? 30 : 15);
@@ -497,7 +498,10 @@ class StreamedScene final : public Scene {
         };
         for (SceneCell* entry : visible)
             if (entry->warm) promote(*entry, 1);
-        if (!visible.empty() && visible.front()->distance == 0.f) promote(*visible.front(), 0);
+        // Keep both sides of a cell boundary detailed when the camera trails
+        // the car into the next block. Pay for these before the wider streets.
+        for (SceneCell* entry : visible)
+            if (entry->distance <= 10.f) promote(*entry, 0);
         for (SceneCell* entry : visible)
             if (entry->distance <= 256.f) promote(*entry, 1);
         for (SceneCell* entry : visible)

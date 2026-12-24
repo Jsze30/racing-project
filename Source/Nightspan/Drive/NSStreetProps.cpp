@@ -828,6 +828,35 @@ void furnish(Tile& out,const City& city,const Road& road,Geo g,Zone zone,bool st
     }
 }
 
+// Cuts are fitted around the collision plan after the bays are reserved.
+// Keep each post upright and its head at the authored height. Only the feet
+// and the thin paving details at bus stops follow the finished sidewalk.
+void seatBay(Geo g,const City& city,int roadId,float s,float side,std::size_t first) {
+    auto bay=std::span(g.mesh.vertices).subspan(first);
+    if (bay.empty()) return;
+    const float top=g.frame.origin.z;
+    float footing=top;
+    for (const auto& entry:city.roads[roadId].driveways) {
+        // Half a shelter plus the sloping wing at either end.
+        if (entry.side!=side || std::abs(s-entry.s)>=entry.width*.5f+4.f) continue;
+        // The driveway rises toward the back of the walk. Sample the rim
+        // at the nearest foot so long plinths cannot bridge its diagonal.
+        const float toward=entry.s>s ? side : -side;
+        float reach=0;
+        for (const auto& v:bay)
+            if (v.p.z<=top) reach=std::max(reach,toward*dot(v.p-g.frame.origin,g.frame.x));
+        const V3 rim=g.frame.point({toward*reach,Curb::channel+Curb::nose,0});
+        footing=std::min(footing,city.tireHeight(rim,city.sample(rim,roadId),0));
+    }
+    if (footing>=top) return;
+    for (auto& vertex:bay) {
+        V3& p=vertex.p;
+        const float offset=p.z-top;
+        if (offset<=0) p.z=footing+offset;
+        else if (offset<=.016f) p.z=city.tireHeight(p,city.sample(p,roadId),0)+offset;
+    }
+}
+
 void sidewalk(Tile& out,const City& city,Span span,int detail) {
     const Road& road=city.roads[span.road];
     if (road.deck!=Deck::Ground || road.oneWay || span.road==city.garage.road ||
@@ -864,9 +893,13 @@ void sidewalk(Tile& out,const City& city,Span span,int detail) {
         if (!clearWalk(city,road,base)) continue;
         const Zone zone=zoneAt(base.xy());
         if (zone==Zone::Highbank) continue;
+        const auto firstVertex=g.mesh.vertices.size();
         // Leave the return face of the Slip 2 clock visible from the garage.
         if (road.name=="Ferry Street" && base.x>-1110 && base.x<-980) {
-            if (!detail && rng.index(2)) hydrant(g.local({0,1.13f,0}));
+            if (!detail && rng.index(2)) {
+                hydrant(g.local({0,1.13f,0}));
+                seatBay(g,city,span.road,s,side,firstVertex);
+            }
             continue;
         }
         const int fromStart=side>0 ? k : gaps-1-k;
@@ -885,10 +918,12 @@ void sidewalk(Tile& out,const City& city,Span span,int detail) {
             if (rise>.32f) continue;
             if (sparse || rise>.004f) {
                 curbside(g,road,zone,rng,detail);
+                seatBay(g,city,span.road,s,side,firstVertex);
                 continue;
             }
         }
         furnish(out,city,road,g,zone,stop,raised,rng,detail);
+        seatBay(g,city,span.road,s,side,firstVertex);
     }
 }
 
@@ -898,7 +933,8 @@ void brokenHydrant(Geo g,const Breakage& hit,int detail) {
     Geo base=g.local(hit.source.base,hit.source.yaw);
     const V2 travel=rotate(hit.direction,-hit.source.yaw);
     looseHydrant(base,travel,hit.speed,hit.age);
-    base.tube({0,0,0},{0,0,.064f},.171f,iron,8);
+    // The buried socket stays anchored even on the low side of a cut.
+    base.tube({0,0,Curb::entrance-Curb::rise},{0,0,.064f},.171f,iron,8);
     base.tube({0,0,.064f},{0,0,.094f},.116f,alloy,8);
     base.tube({0,0,.094f},{0,0,.097f},.094f,inset,8);
     if (hit.age<=0) return;

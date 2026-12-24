@@ -94,6 +94,7 @@ Tile buildTile(const City& city,const Cell& cell,int detail,std::span<const Brea
 void brokenHydrant(Geo g,const Breakage& hit,int detail);
 void brokenLamp(Geo g,const Breakage& hit,int detail);
 void roadGeometry(Tile& out,const City& city,const Cell& cell,int detail);
+bool acceptsDriveway(const City& city,const Road& road,float s,float side,float width);
 void structureGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void spanGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void streetFurniture(Tile& out,const City& city,const Cell& cell,int detail);

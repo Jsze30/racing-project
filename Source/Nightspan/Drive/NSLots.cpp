@@ -540,24 +540,36 @@ void buildLots(City& city) {
     placeLots(city,reserved);
 }
 
-static bool yardGrade(const City& city,const Lot& lot,V2 front) {
+// Keep the original allocation boundary stable for existing yards.
+static bool beyondYardGrid(V2 p,float extent=0) {
+    return std::abs(p.x)+extent>=2816 || p.y-extent< -1184;
+}
+
+static bool yardGrade(const City& city,const Lot& lot,V2 front,bool perimeter=false) {
     // Include all four edges and sample at most two metres apart on the
     // actual drive surface. Reject cut banks and the hillside above the quay.
     V2 half=lot.size*.5f;
     int nx=int(std::ceil(half.x)),ny=int(std::ceil(half.y));
     float low=city.landHeight(lot.base.xy()),high=low;
+    bool outside=false;
     float relief=lot.use==Lot::Use::Infill ? .28f : .5f;
     for (int i=0;i<=nx;++i) for (int j=0;j<=ny;++j) {
         V2 p=lot.base.xy()+front*(lot.size.x*i/nx-half.x)+right(front)*(lot.size.y*j/ny-half.y);
-        if (std::abs(p.x)>=2816 || p.y< -1184 || p.y>2690) return false;
+        if (p.y>2690) return false;
+        if (beyondYardGrid(p)) {
+            // Follow the start of the woodland blend on the valley floor.
+            if (!perimeter || p.y< -1190 || (std::abs(p.x)>2820 && p.y< -480)) return false;
+            outside=true;
+        }
         V2 slope;
         float z=city.landHeight(p,&slope);
+        if (perimeter && z!=Shelf) return false;
         if (z<=5.71f || std::abs(z-Shelf-districtRise(p))>=.11f || len2(slope)>.045f*.045f) return false;
         low=std::min(low,z);
         high=std::max(high,z);
         if (high-low>relief) return false;
     }
-    return true;
+    return outside==perimeter;
 }
 
 static bool yardClearOfStreets(const City& city,const Lot& lot,V2 front,float reach,const Road* entrance=nullptr) {
@@ -587,11 +599,145 @@ static bool yardAllowed(Lot::Use use,V2 p,Zone zone,std::uint32_t group) {
     return false;
 }
 
+static constexpr V2 infillSize{18,15};
+static constexpr float alleyWidth=4.4f;
+
+static float infillHeight(const Lot& lot) {
+    return 10.f+.5f*(lot.seed%5);
+}
+
+static void addInfill(City& city,Cell& owner,YardIndex& index,const Lot& lot) {
+    index.building(lot);
+    owner.lots.push_back(int(city.lots.size()));
+    city.lots.push_back(lot);
+}
+
+// A second street must close the block. Do not build out from the
+// seaward side of the quay or the outside of a bend.
+static bool insideBlock(const City& city,V2 start,V2 inward) {
+    Lot strip{{{start+inward*180,0},{240,24}}};
+    // Include span midpoints beyond the two long edges of the strip.
+    V2 half=strip.size*.5f;
+    V2 extent{std::abs(inward.x)*half.x+half.y+8,std::abs(inward.y)*half.x+half.y+8};
+    V2 lo=strip.base.xy()-extent,hi=strip.base.xy()+extent;
+    for (int y=cellCoord(lo.y);y<=cellCoord(hi.y);++y) {
+        for (int x=cellCoord(lo.x);x<=cellCoord(hi.x);++x) {
+            auto cell=city.cells.find(cellKey(x,y));
+            if (cell==city.cells.end()) continue;
+            for (Span span:cell->second.spans) {
+                const Road& road=city.roads[span.road];
+                if (road.deck!=Deck::Ground || city.branch(road) ||
+                    (road.kind!=Street::Local && road.kind!=Street::Avenue)) continue;
+                V2 a=road.path[span.segment].xy(),b=road.path[span.segment+1].xy();
+                if (std::abs(dot(unit(b-a),inward))<.4f && cutsLot(strip,inward,a,b,0)) return true;
+            }
+        }
+    }
+    return false;
+}
+
+// Face the wings across a service lane, never across its end. Both the
+// walk up to the doors and the full 4.4 m passage must stay level and dry.
+static bool placeWing(City& city,YardIndex& index,float reach,const Lot& mouth,Lot lot) {
+    const V2 inward=-dir(mouth.yaw),front=dir(lot.yaw);
+    const V2 end=mouth.base.xy()+inward*(mouth.size.x*.5f);
+    constexpr float setback=7.5f, yardGap=1.51f;
+    // Cover the distance from the lane edge to the shop, including steps
+    // and awnings, and leave two metres around the remaining walls.
+    // Stop the occupancy query a centimetre short of our lane reservation.
+    constexpr float apron=setback-alleyWidth*.5f, query=apron-.01f;
+    for (float along=13.5f;along<=67.5f;along+=9) {
+        V2 p=end+inward*(along+lot.size.y*.5f)-front*(setback+lot.size.x*.5f);
+        lot.base={p,terrainAt(p)};
+        if (nearLandmark(p) || index.blocked(p+front*((query-2)*.5f),front,
+                lot.size+V2{query+2,4},clearanceTop(lot),true)) continue;
+        if (!dryFootprint(lot,front) || !preservesViews(lot,front,city.garage.p.xy())) continue;
+        Lot envelope=lot;
+        frameExchange(envelope,front);
+        if (envelope.height<lot.height) continue;
+        // Leave the outer ring for street frontages. Keep additional
+        // headroom below elevated roads for projections and roof plant.
+        envelope.height=std::max(lot.height,infillTop)+roofGap;
+        envelope.size+=V2{28,28};
+        if (!yardClearOfStreets(city,envelope,front,reach)) continue;
+
+        float length=along+lot.size.y;
+        Lot lane{{{end+inward*(length*.5f),mouth.base.z},{length,alleyWidth},mouth.yaw},lot.zone};
+        // Exclude the mouth's own reservation only from the occupancy query.
+        if (index.blocked(lane.base.xy()+inward*(yardGap*.5f),inward,
+                          {length-yardGap,alleyWidth},clearanceTop(lane))) break;
+        if (!dryFootprint(lane,inward) || !yardClearOfStreets(city,lane,inward,reach) ||
+            !yardGrade(city,lane,inward)) break;
+        Lot landing=lot;
+        landing.base+=V3{front*(apron*.5f),0};
+        landing.size.x+=apron;
+        if (!levelSite(lot,front) || !yardGrade(city,lot,front) || !yardGrade(city,landing,front)) continue;
+        index.add(lane,0,true);
+        Cell& owner=city.cells.at(cellKey(cellCoord(p.x),cellCoord(p.y)));
+        addInfill(city,owner,index,lot);
+        return true;
+    }
+    return false;
+}
+
+static void innerLots(City& city,YardIndex& index,float reach) {
+    std::vector<const Lot*> mouths;
+    Tile plan;
+    Cell peaks;
+    plan.mesh.layout=&peaks;
+    for (const auto& [key,cell]:city.cells) {
+        for (const Lot& yard:cell.yards) {
+            if (yard.use!=Lot::Use::Alley && yard.use!=Lot::Use::Court) continue;
+            mouths.push_back(&yard);
+            // Preserve the run out of every alley even if a neighbouring
+            // entrance gets its buildings first.
+            float run=yard.use==Lot::Use::Alley ? 108.f : 24.f;
+            V2 center=yard.base.xy()-dir(yard.yaw)*(.5f*(yard.size.x+run));
+            index.add({{center,yard.base.z},{run,alleyWidth},yard.yaw},0,true);
+        }
+        // With no background towers in this cell the skyline generator
+        // yields only the named peaks. Allow for their inset ground floors,
+        // projecting upper works and eight-metre service apron.
+        peaks.x=cell.x;
+        peaks.y=cell.y;
+        peaks.fixtures.clear();
+        skylineGeometry(plan,city,peaks,0);
+        for (const Footprint& f:peaks.fixtures) index.add(f,24,true);
+    }
+    auto order=[](const Lot* lot) {
+        return std::tuple{lot->use!=Lot::Use::Alley,lot->base.y,lot->base.x};
+    };
+    std::sort(mouths.begin(),mouths.end(),[&](auto a,auto b){return order(a)<order(b);});
+    for (const Lot* mouth:mouths) {
+        V2 inward=-dir(mouth->yaw);
+        if (!insideBlock(city,mouth->base.xy(),inward)) continue;
+        for (float side:{-1.f,1.f}) {
+            auto seed=mixBits(mouth->seed^(side<0 ? 0x1be43267u : 0x34ed62b1u));
+            Lot lot=streetLot(mouth->base.xy(),seed,0,0,true);
+            lot.use=Lot::Use::Infill;
+            lot.yaw=heading(right(inward)*side);
+            // Match the office podium in Crown, use low passenger halls
+            // on the quay and give the market a four-bay rear frontage.
+            if (lot.zone==Zone::Crown) lot.height=11.6f;
+            if (lot.zone==Zone::WestQuay) lot.height=mouth->use==Lot::Use::Court ? 7.2f : 10.8f;
+            if (lot.zone==Zone::Lantern) {
+                lot.size.y=12;
+                lot.height=std::min(lot.height,17.7f);
+            }
+            if (placeWing(city,index,reach,*mouth,lot)) continue;
+            if (lot.zone==Zone::Lantern || lot.zone==Zone::Helix || lot.zone==Zone::Breakwater) continue;
+            lot.size=infillSize;
+            lot.height=infillHeight(lot);
+            placeWing(city,index,reach,*mouth,lot);
+        }
+    }
+}
+
 void buildYards(City& city) {
     YardIndex index(city);
     index.reserveYards(city);
     const float reach=spanSearchRadius(city)+.2f;
-    auto pack=[&](Lot::Use use,V2 size,float entryWidth) {
+    auto pack=[&](Lot::Use use,V2 size,float entryWidth,bool perimeter=false) {
         const bool infill=use==Lot::Use::Infill;
         const V2 half=size*.5f;
         // Allow for projecting steps at shop entrances. The narrower alley
@@ -600,7 +746,7 @@ void buildYards(City& city) {
         const float stride=use==Lot::Use::Alley ? 1.f : 2.f;
         // Break up long ranks of parked cars with space for a planted court.
         const float spacing=use==Lot::Use::Parking ? 32.f : size.y+2;
-        for (const Road& road:city.roads) {
+        for (Road& road:city.roads) {
             if (road.deck!=Deck::Ground || city.branch(road) ||
                 (road.kind!=Street::Local && road.kind!=Street::Avenue)) continue;
             float begin=std::max(16.f,junctionSetback(city,road,road.a)+5)+half.y;
@@ -608,6 +754,12 @@ void buildYards(City& city) {
             if (begin>end) continue;
             float setback=streetReserve(road)+1.8f;
             float apron=setback-road.halfWidth;
+            if (perimeter) {
+                const float extent=setback+half.x+len(half);
+                if (std::none_of(road.path.begin(),road.path.end(),[&](V3 p) {
+                    return beyondYardGrid(p.xy(),extent);
+                })) continue;
+            }
             for (float side:{-1.f,1.f}) {
                 if (road.name=="Tidemark Drive" && side>0) continue;
                 const auto block=blockSeed(road,side);
@@ -626,24 +778,36 @@ void buildYards(City& city) {
                     if (!dryFootprint(lot,front) || !preservesViews(lot,front,city.garage.p.xy())) continue;
                     if (!yardClearOfStreets(city,lot,front,reach)) continue;
                     if (entryWidth && !yardClearOfStreets(city,entry,front,reach,&road)) continue;
-                    if (!yardGrade(city,lot,front)) continue;
+                    if (!yardGrade(city,lot,front,perimeter)) continue;
+                    if (perimeter) {
+                        // Check a truck lane along either side, past the back
+                        // of the deepest Kiln sheds. Leave 2 m by the new yard.
+                        constexpr V2 lane{96,4};
+                        auto passage=[&](float sign) {
+                            V2 center=p+front*(half.x+apron-lane.x*.5f)
+                                +right(front)*(sign*(half.y+2+lane.y*.5f));
+                            return !index.blocked(center,front,lane,top);
+                        };
+                        if (!passage(-1) && !passage(1)) continue;
+                    }
                     lot.seed=mixBits(block^mixBits(unsigned(std::lround(s*10)))^unsigned(use));
                     Cell& owner=city.cells.at(cellKey(cellCoord(p.x),cellCoord(p.y)));
                     if (infill) {
-                        const float roof=10.f+.5f*(lot.seed%5);
+                        const float roof=infillHeight(lot);
                         lot.height=roof;
                         frameExchange(lot,front);
                         if (lot.height<roof || !levelSite(lot,front)) continue;
-                        index.building(lot);
-                        owner.lots.push_back(int(city.lots.size()));
-                        city.lots.push_back(lot);
+                        addInfill(city,owner,index,lot);
                     } else {
                         lot.base.z=city.landHeight(p);
                         owner.yards.push_back(lot);
-                        index.add(lot,1.5f);
+                        // Leave a truck length between service strips on the long coast bends.
+                        index.add(lot,perimeter ? 12.f : 1.5f);
                         if (entryWidth) {
                             entry.yaw=lot.yaw;
                             index.add(entry,.12f);
+                            if (acceptsDriveway(city,road,s,side,entryWidth))
+                                road.driveways.push_back({s,side,entryWidth});
                         }
                     }
                     s+=spacing-stride;
@@ -653,10 +817,15 @@ void buildYards(City& city) {
     };
     // Claim broad frontage first. Small courts and alleys can still fit
     // between adjacent walls or alongside the mouth of a service drive.
-    pack(Lot::Use::Infill,{18,15},0);
-    pack(Lot::Use::Loading,{16,12},5.3f);
-    pack(Lot::Use::Parking,{12,15},5.3f);
-    pack(Lot::Use::Court,{7,11},0);
-    pack(Lot::Use::Alley,{13,4.4f},4);
+    pack(Lot::Use::Infill,infillSize,0);
+    // Reserve the original yards before furnishing the paved coast and
+    // northern fringe. Keep the new sites open under the skyline.
+    for (bool perimeter:{false,true}) {
+        pack(Lot::Use::Loading,{16,12},5.3f,perimeter);
+        pack(Lot::Use::Parking,{12,15},5.3f,perimeter);
+        pack(Lot::Use::Court,{7,11},0,perimeter);
+        pack(Lot::Use::Alley,{13,alleyWidth},4,perimeter);
+    }
+    innerLots(city,index,reach);
 }
 } // namespace night

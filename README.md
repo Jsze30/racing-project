@@ -4,7 +4,7 @@
 
 Nightspan is a single-player, open-world driving game for Apple silicon Macs.
 You have the keys to 15 cars and five motorcycles in [Port Sable, 2096](docs/design/port-sable.md).
-Explore eight districts and about 105 miles of roads, from Bay Tunnel to the switchbacks of Highbank Pass.
+Explore eight districts and about 126 miles of roads, from Bay Tunnel to the switchbacks of Highbank Pass.
 
 **[Build for Mac](#build-for-mac)** with Unreal Engine 5.9 and Xcode.
 The download is source only.
@@ -28,6 +28,7 @@ Pins snap to a clear stretch of road, even if you click a building or the harbor
 **F** sets the pin and highlights the route without closing the map.
 Press **Esc** to return to driving or **X** to clear the route.
 **Space** teleports you to the selection at rest.
+Where roads overlap, check the road name and elevation and press **L** to cycle through the available levels.
 
 | Action | Keyboard and mouse | Xbox controller |
 | --- | --- | --- |
@@ -171,7 +172,7 @@ At walking speed the front fork turns and the bike stays upright.
 The first launch selects High on Macs with 24 GB of memory or more and Core on smaller Macs.
 Press F6 to switch and save the preset.
 High caps the frame rate at 60 FPS and Core at 30 FPS.
-Core lowers 3D resolution, shadow detail and reflections and disables motion blur.
+Core lowers 3D resolution, shadow detail, reflections and the quality of the speed-dependent motion blur.
 Both presets keep the instruments at display resolution and use the same city, traffic and handling.
 
 Run `./Tools/DriveLab/run.sh` with a C++20 compiler for the handling checks and two 39-mile simulation drives.

@@ -204,6 +204,7 @@ class DriveAudio final : public Audio {
     FAudioDeviceHandle device;
     TStrongObjectPtr<UReverbEffect> tunnel;
     Track idle, rumble, intake, eight, boost, flatSix, lug, v12, moto, race;
+    Track torqueBed, ten, six, twin, four, straight, induction;
     Track pulse, flux, reduction, belt, regeneration, shift, blip, overrun, bypass;
     Track tap, chassis, crunch, wreck, glassBreak, post, jet, fire, scrape, flat, blowout;
     Track tires, skid, harbor, rain, wind, suspension;
@@ -233,6 +234,7 @@ class DriveAudio final : public Audio {
             if (amount == 0.f)
                 device->DeactivateReverbEffect(tunnel->GetFName());
             for (Track* track : {&idle,&rumble,&intake,&eight,&boost,&flatSix,&lug,&v12,&moto,&race,
+                                 &torqueBed,&ten,&six,&twin,&four,&straight,&induction,
                                  &pulse,&flux,&reduction,&belt,&regeneration,&shift,&blip,&overrun,&bypass,
                                  &tap,&chassis,&crunch,&wreck,&glassBreak,&post,&jet,&fire,&scrape,&flat,
                                  &blowout,&tires,&skid,&suspension})
@@ -291,58 +293,85 @@ class DriveAudio final : public Audio {
         const float load=v.shifting() || v.rpm>=s.redline ? 0.f : sat(v.accelDemand);
         const float motor=master*(1.f-.14f*cabin);
         const float muffler=lerp(18000.f,3600.f,cabin);
-        const bool twelve=v.model==Model::Vesper || v.model==Model::SVJ;
-        const bool p1=v.model==Model::P1;
+        const bool svj=v.model==Model::SVJ, monarch=v.model==Model::Monarch;
+        const bool twelve=svj || monarch || v.model==Model::Vesper;
+        const bool p1=v.model==Model::P1, gannet=v.model==Model::Gannet;
+        const bool blower=v.model==Model::Tern, kestrel=v.model==Model::Kestrel;
+        const bool v8=blower || kestrel || p1 || gannet;
+        const bool caldera=v.model==Model::Caldera, peregrine=v.model==Model::Peregrine;
         const bool boxer=v.model==Model::MissionS;
-        const bool v8=p1 || v.model==Model::Kestrel;
-        const bool bike=v.model==Model::Kite;
-        const bool combustion=!s.electric && v.rpm>0.f;
-        const float running=combustion ? 1.f : 0.f;
+        const bool kite=v.model==Model::Kite, brontide=v.model==Model::Brontide;
+        const bool turbo=p1 || gannet || caldera;
+        const float running=!s.electric && v.rpm>0.f ? 1.f : 0.f;
         const float rise=smooth(.015f,.26f,rpm+.092f*load);
         const float full=smooth(.31f,.71f,rpm);
-        const float demand=running*(.19f+.105f*rpm+.255f*load);
-        const float voice=demand*std::sqrt(rise);
+        const float voice=running*(.17f+.115f*rpm+.31f*load)*std::sqrt(rise);
         const auto ratio=[&](float anchor) {return clamp(v.rpm/anchor,.52f,1.94f);};
-        // Use separate low orders and intake pulses under the exhaust note.
-        // Keep the low layer audible across a gear change and on overrun.
-        const float pitch=bike ? 1.19f : twelve ? 1.04f : boxer ? .87f : p1 ? .97f : .92f;
-        idle.loop(running*.265f*std::sqrt(1.f-rise),pitch*(.91f+.32f*rise),motor,dt,muffler);
-        rumble.loop(running*(.165f+.18f*load+.037f*full)*(bike ? .68f : 1.f),
-                    pitch*(.75f+.96f*rpm),motor,dt,1650.f);
-        intake.loop(running*(bike ? .7f : 1.f)*(.05f+.23f*load+.066f*rise),
-                    pitch*(.62f+1.13f*rpm),motor,dt,muffler);
-        eight.loop(v8 ? voice*(p1 ? 1.f-.7f*full : .91f) : 0.f,
-                   ratio(p1 ? 3930.f : 4150.f),motor,dt,muffler);
-        boost.loop(p1 ? voice*.84f*std::sqrt(full) : 0.f,ratio(5990),motor,dt,muffler);
-        flatSix.loop(boxer ? voice*.94f : 0.f,ratio(4390),motor,dt,muffler);
-        const bool svj=v.model==Model::SVJ;
-        lug.loop(twelve ? voice*(.73f-.53f*full) : 0.f,ratio(svj ? 3540 : 3840),motor,dt,muffler);
-        v12.loop(twelve ? voice*(.47f+.4f*full) : 0.f,ratio(svj ? 4170 : 4750),motor,dt,muffler);
-        moto.loop(bike ? voice*(.8f-.51f*full) : 0.f,ratio(8100),motor,dt,muffler);
-        race.loop(bike ? voice*.93f*std::sqrt(full) : 0.f,ratio(11850),motor,dt,muffler);
+
+        // Keep the lower exhaust orders through a shift. Unloading the
+        // intake and higher harmonics makes a lift distinct from coasting.
+        const float pitch=kite ? 1.22f : svj ? 1.04f : peregrine ? 1.07f :
+                          p1 ? .98f : gannet ? .91f : blower ? .77f :
+                          brontide ? .76f : monarch ? .82f : boxer ? .84f : .89f;
+        const float bottom=running*(.19f+.22f*load+.056f*full);
+        const float bassMix=blower ? .87f : monarch ? .78f : kestrel ? .71f :
+                            v8 ? .49f : brontide ? .41f : twelve || peregrine ? .37f : .0f;
+        const float idleWeight=brontide ? .12f : kite ? .19f : .265f;
+        idle.loop(running*idleWeight*std::sqrt(1.f-rise),pitch*(.97f+.29f*rise),motor,dt,muffler);
+        rumble.loop(bottom*(1.f-.79f*bassMix)*(caldera ? .25f : s.bike ? .38f : .89f),
+                    pitch*(.74f+.85f*rpm),motor,dt,1750.f);
+        torqueBed.loop(bottom*bassMix,pitch*(.78f+.76f*rpm),motor,dt,2350.f);
+        intake.loop(running*(s.bike ? .67f : 1.f)*(.036f+.235f*load+.053f*rise),
+                    pitch*(.63f+1.08f*rpm),motor,dt,muffler);
+
+        eight.loop(v8 ? voice*(turbo ? .9f-.49f*full : .87f) : 0.f,
+                   ratio(blower ? 4900.f : gannet ? 4550.f : p1 ? 3930.f : 4220.f),motor,dt,muffler);
+        boost.loop(turbo ? voice*(p1 ? .79f : caldera ? .69f : .55f)*std::sqrt(full) : 0.f,
+                   ratio(p1 ? 5990.f : caldera ? 5650.f : 6500.f),motor,dt,muffler);
+        flatSix.loop(boxer ? voice*.89f : 0.f,ratio(4660.f),motor,dt,muffler);
+        six.loop(caldera ? voice*(.82f-.16f*full) : boxer ? voice*.29f : 0.f,
+                 ratio(caldera ? 4890.f : 4350.f),motor,dt,muffler);
+        lug.loop(twelve ? voice*((monarch ? .81f : .64f)-.49f*full) : 0.f,
+                 ratio(svj ? 3540.f : monarch ? 4740.f : 3940.f),motor,dt,muffler);
+        v12.loop(twelve ? voice*((monarch ? .32f : .45f)+.41f*full) : 0.f,
+                 ratio(svj ? 4280.f : monarch ? 5570.f : 4850.f),motor,dt,muffler);
+        ten.loop(peregrine ? voice*(.57f+.32f*full) : 0.f,ratio(5810.f),motor,dt,muffler);
+        twin.loop(brontide ? running*(.23f+.23f*rise+.19f*load) : 0.f,
+                  .65f+1.15f*rpm,motor,dt,muffler);
+        four.loop(kite ? bottom*.84f : 0.f,.68f+.95f*rpm,motor,dt,3200.f);
+        moto.loop(kite ? voice*(.79f-.50f*full) : brontide ? voice*.33f*full : 0.f,
+                  ratio(kite ? 8100.f : 8700.f),motor,dt,muffler);
+        race.loop(kite ? voice*.87f*std::sqrt(full) : 0.f,ratio(11850.f),motor,dt,muffler);
 
         const float turning=smooth(0.f,.066f,rpm);
         const float traction=s.electric ? turning*(1.f-.74f*v.regeneration) :
-                             (p1 || v.model==Model::Vesper) ? .13f*load : 0.f;
-        const bool wraith=v.model==Model::Wraith;
-        const bool alba=v.model==Model::Alba;
-        const float tone=wraith ? 1.18f : alba ? .82f : 1.f;
+                             (p1 || caldera || v.model==Model::Vesper) ? .13f*load : 0.f;
+        const bool wraith=v.model==Model::Wraith, aster=v.model==Model::Aster;
+        const bool marlin=v.model==Model::Marlin, alba=v.model==Model::Alba;
+        const bool longtail=v.model==Model::Meridian, relay=v.model==Model::Relay;
+        const float tone=aster ? 1.22f : wraith ? 1.10f : marlin ? .94f : longtail ? .72f :
+                         alba ? .82f : relay ? 1.06f : v.model==Model::Parallax ? .91f : 1.f;
         const float torque=traction*(.44f+.56f*load);
-        pulse.loop((wraith ? .36f : alba ? .41f : .48f)*torque,
-                   tone*(.7f+.95f*rpm),motor,dt,3100.f);
-        reduction.loop((wraith ? .23f : alba ? .41f : .34f)*torque,
-                       tone*(.63f+1.02f*rpm),motor,dt,muffler);
-        flux.loop((wraith ? .125f : .065f)*torque,tone*(.56f+.95f*rpm),motor,dt,muffler);
-        belt.loop(wraith ? turning*(.07f+.09f*load) : 0.f,.56f+.88f*rpm,motor,dt,muffler);
+        pulse.loop((aster ? .32f : wraith ? .36f : alba ? .41f : .48f)*torque,
+                   tone*(.68f+.89f*rpm),motor,dt,3100.f);
+        reduction.loop((s.bike ? .23f : alba ? .41f : longtail ? .46f : .34f)*torque,
+                       tone*(.64f+.93f*rpm),motor,dt,muffler);
+        flux.loop((wraith || relay ? .115f : .063f)*torque,tone*(.56f+.95f*rpm),motor,dt,muffler);
+        belt.loop((wraith || marlin || blower) ? turning*(.06f+.095f*load) : 0.f,
+                  .53f+.8f*rpm,motor,dt,9300.f);
+        straight.loop((longtail || marlin || blower || peregrine) ? torque*.33f +
+                      voice*(blower ? .31f : .24f) : 0.f, .76f+.82f*rpm,motor,dt,3600.f);
+        induction.loop((s.electric || caldera) ? traction*load*(.24f-.12f*rpm) : 0.f,
+                       tone*(.51f+.96f*rpm),motor,dt,muffler);
         regeneration.loop(v.regeneration*turning*(s.electric ? .16f : .06f),
                           tone*(.57f+.97f*rpm),motor,dt,muffler);
         if (!paused && !changed) {
             if (shifting && !v.shifting() && v.shiftTime>0)
                 shift.hit(s.bike ? .23f : .8f,(.17f+.14f*load)*motor);
-            if (v.exhaustPulse > lastPulse+.13f) {
+            if (v.exhaustPulse>.46f && v.exhaustPulse > lastPulse+.13f) {
                 if (load<.33f && !v.shifting()) overrun.hit(v.exhaustPulse,.31f*motor);
                 else blip.hit(v.exhaustPulse,.26f*motor);
-                if (p1 || v.model==Model::Kestrel) bypass.hit(v.exhaustPulse,(p1 ? .23f : .11f)*motor);
+                if (turbo || kestrel) bypass.hit(v.exhaustPulse,(turbo ? .23f : .11f)*motor);
             }
         }
         lastPulse=v.exhaustPulse;
@@ -429,6 +458,13 @@ public:
         v12.load(owner, TEXT("Twelve.wav"));
         moto.load(owner, TEXT("Moto.wav"));
         race.load(owner, TEXT("RaceBike.wav"));
+        torqueBed.load(owner,TEXT("Torque.wav"));
+        ten.load(owner,TEXT("Ten.wav"));
+        six.load(owner,TEXT("Six.wav"));
+        twin.load(owner,TEXT("Twin.wav"));
+        four.load(owner,TEXT("Four.wav"));
+        straight.load(owner,TEXT("Straight.wav"));
+        induction.load(owner,TEXT("Induction.wav"));
         pulse.load(owner, TEXT("Pulse.wav"));
         flux.load(owner, TEXT("Flux.wav"));
         reduction.load(owner, TEXT("Reduction.wav"));

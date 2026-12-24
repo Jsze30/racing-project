@@ -48,7 +48,7 @@ float maneuver(const Road& in, const Road& out, V2 approach, V2 departure) {
     const float angle = std::atan2(cross(approach, departure), dot(approach, departure));
     // Show the signed turn at a ramp's street entrance. Only the nearly
     // tangent departure from a through lane needs a synthetic fork cue.
-    if (out.kind == Street::Ramp && in.kind != Street::Ramp && std::abs(angle) < radians(20))
+    if (out.kind == Street::Ramp && in.kind == Street::Express && std::abs(angle) < radians(20))
         return radians(35);
     return angle;
 }

@@ -532,6 +532,69 @@ void frameGarage(Rig& rig, const Vehicle& v, const City& city) {
     rig.lookTimer = extent / garageRate; // Seconds from the midpoint to either end at full speed.
 }
 
+// Fit the final, collision-adjusted view. The host leaves at least .95
+// viewport heights clear beside the panel, including in narrow windows.
+void frameGarage(Lens& lens, const Vehicle& v, float zoom) {
+    if (lens.hideCar) return;
+    const Spec& s = spec(v.model);
+    const Frame body = v.body();
+    const float requested = std::tan(radians(.5f * lens.fov));
+    const float halfWidth = .5f * s.width;
+    const float tail = s.nose - s.length;
+    const float axle = .5f * s.wheelbase;
+    for (int pass = 0; pass < 2; ++pass) {
+        const Frame eye = pose(lens.p, lens.yaw, lens.pitch);
+        V2 low{}, high{};
+        auto include = [&](float x, float y, float z) {
+            const V3 d = body.point({x, y, z}) - eye.origin;
+            const float depth = std::max(.05f, dot(d, eye.x));
+            const V2 p{dot(d, eye.y) / depth, dot(d, eye.z) / depth};
+            low = {std::min(low.x, p.x), std::min(low.y, p.y)};
+            high = {std::max(high.x, p.x), std::max(high.y, p.y)};
+        };
+        for (float side : {-1.f, 1.f}) {
+            const float y = halfWidth * side;
+            if (s.bike) {
+                // Tire contact patches, tread, fairing and helmet.
+                const float radius = side > 0 ? s.frontRadius : s.rearRadius;
+                const float travel = v.wheels[side > 0 ? 0 : 2].travel;
+                include(side * (axle + .5f * radius), 0, travel);
+                for (float edge : {-.08f, .08f}) {
+                    include(side * (axle + radius), edge, travel + .5f * radius);
+                    include(side * (axle + radius), edge, travel + 1.5f * radius);
+                }
+                include(tail, .45f * y, s.height);
+                include(axle + .05f, y, s.height);
+                include(.9f * s.nose, .5f * y, .85f * s.height);
+                include(.18f * side, y * .5f, s.eye.z + .31f);
+            } else {
+                // Allow for the rear wing without extending the roof over the hood.
+                include(tail, y, 0);
+                include(tail, y, s.height);
+                include(s.nose, y, 0);
+                include(s.nose, y, .65f * s.height);
+                include(axle, y, s.height);
+                include(s.eye.x + .6f, y + side * .16f, .75f * s.height); // Mirrors.
+            }
+        }
+        const float width = std::max(-low.x, high.x) / .95f;
+        const float height = std::max(-low.y, high.y) / .95f;
+        if (pass == 0) {
+            // Center only the tight axis so a wide silhouette never pulls the lens down.
+            const float horizontal = smooth(.8f, 1.f, width / requested);
+            const float vertical = smooth(.8f, 1.f, height / requested);
+            if (horizontal == 0 && vertical == 0) return;
+            const float pan = .5f * (std::atan(low.x) + std::atan(high.x));
+            lens.yaw += horizontal * pan / std::max(.5f, std::cos(lens.pitch));
+            lens.pitch += .5f * vertical * (std::atan(low.y) + std::atan(high.y));
+        } else {
+            // Reserve the last few percent of the available frame for the zoom control.
+            const float fit = std::max(width, height) * (1.f + .07f * (1.60f - zoom));
+            if (fit > requested) lens.fov = degrees(2.f * std::atan(fit));
+        }
+    }
+}
+
 float garageTurn(Rig& rig, const Controls& input, float dt) {
     // Once the driver takes over, leave the shot where they put it.
     if (input.lookX != 0 || input.lookY != 0 || input.throttle != input.brake) rig.lookTimer = -1;
@@ -607,39 +670,72 @@ void showcase(Rig& rig, const Vehicle& v, const City& city, const Controls& inpu
     rig.lens.pitch = std::atan2(pivot.z - desired.z, len((desired - pivot).xy()));
     rig.lens.roll = 0;
     placeBoom(rig, v, city, pivot, desired, dt);
+    if (!photo) frameGarage(rig.lens, v, rig.zoom);
 }
 
 } // namespace
 
 void Rig::followFall(const Vehicle& v,bool begin,bool switchView,float dt) {
-    // Keep the last horizontal bearing. A normal chase boom retracts as it
-    // crosses the quay, so stay high until there is open water beneath it.
+    // Clear the 31 cm coping and the fender bands projecting 49 cm out
+    // from the wall, including the full lens probe on oblique crossings.
+    auto openWater=[](V2 p) {
+        constexpr float margin=.49f+probeRadius+contactGap;
+        return waterAt(p) && waterAt(p+V2{margin,margin}) && waterAt(p+V2{margin,-margin})
+            && waterAt(p+V2{-margin,margin}) && waterAt(p-V2{margin,margin});
+    };
+    const Spec& s=spec(v.model);
+    const float focus=std::max(.14f,v.p.z+s.height*.45f);
+    cut=begin && (switchView || lens.hideCar);
     if (begin) {
-        if (switchView || lens.hideCar) {
-            const V2 travel=unit(v.velocity.xy(),dir(v.yaw));
-            lens={v.p+V3{-travel*5.4f,2.65f},heading(travel),-radians(17.f),0,60};
+        const V2 velocity=v.velocity.xy();
+        // A late tip can leave the whole cabin below the coping before the
+        // fall starts. Cut straight to the crane shot in that case.
+        const bool tipped=focus<Shelf-.25f && (cut || !openWater(lens.p.xy()));
+        cut=cut || tipped;
+        if (cut) {
+            const V2 travel=unit(velocity,dir(v.yaw));
+            if (tipped)
+                lens={V3{v.p.xy()-travel*.4f,Shelf+4.5f},heading(travel),-radians(84.f),0,60};
+            else
+                lens={v.p+V3{-travel*5.4f,2.65f},heading(travel),-radians(17.f),0,60};
         }
-        lookTimer=0;
-        lag={lens.p.xy()-v.p.xy(),lens.p.z};
+        // The chase lens still belongs to the preceding integration step.
+        const V2 origin=cut ? v.p.xy() : v.p.xy()-velocity*dt;
+        lag={lens.p.xy()-origin,lens.p.z};
+        // Plan once along the incoming bearing. Only shorten the boom if
+        // it would still be over concrete half a second into the fall.
+        const V2 ahead=v.p.xy()+velocity*.5f;
+        camLength=tipped ? 1.f : 1.18f;
+        if (!tipped && !openWater(ahead+lag.xy()*camLength)) {
+            float far=camLength;
+            camLength=.07f;
+            for (int i=0;i<8;++i) {
+                const float mid=.5f*(camLength+far);
+                if (openWater(ahead+lag.xy()*mid)) camLength=mid;
+                else far=mid;
+            }
+        }
+        lookTimer=heightRate=0;
         height=lens.p.z;
         followYaw=lens.yaw;
-        tilt=lens.pitch;
-        cut=false;
+        tilt=lens.pitch-std::atan2(focus-height,len(lag.xy()));
     }
     lookTimer+=dt;
-    const float progress=smooth(0,.74f,lookTimer);
-    const float speed=len((v.waterTime>=0 ? v.entryVelocity : v.velocity).xy());
-    const float crawl=1.f-smooth(1.5f,12.f,speed);
-    const V2 arm=lag.xy()*lerp(1.f,lerp(1.18f,.38f,crawl),progress);
+    const float crane=1.f-smooth(.07f,1.f,camLength);
+    const float progress=smooth(0,lerp(.74f,.6f,crane),lookTimer);
+    const V2 arm=lag.xy()*lerp(1.f,camLength,progress);
     const V2 at=v.p.xy()+arm;
-    // Maintain a line of sight over the lip at low speed. Damp the descent
-    // from the height of the road, with a fixed waterline floor.
-    const float goal=waterAt(at) ? std::max(3.35f,v.p.z+2.5f) : lag.z;
-    height=damp(height,goal,6.f,dt);
-    const float lookHeight=std::max(.14f,v.p.z+spec(v.model).height*.45f);
-    const float pitch=std::atan2(lookHeight-height,std::max(1.f,len(arm)));
-    lens.p={at,height};
-    lens.pitch=lerp(tilt,pitch,progress);
+    // Trade horizontal reach for height, then ease down only when the
+    // whole probe clears the edge. Retain room to frame a full roof.
+    const float lift=2.5f*crane;
+    const float floor=std::max(3.35f,s.length+.6f-len(lag.xy())*camLength-lift);
+    const bool clear=openWater(at);
+    const float goal=clear ? std::max(floor,v.p.z+2.5f) : lag.z;
+    spring(height,heightRate,goal,6.f,dt);
+    // A grazing path can meet a second face of the quay.
+    constexpr float lip=Shelf+.145f+probeRadius+contactGap;
+    lens.p={at,std::max(clear ? 0.f : lip,height+lift*smooth(0,.45f,lookTimer))};
+    lens.pitch=std::max(-radians(88.f),std::atan2(focus-lens.p.z,len(arm))+tilt*smooth(.26f,0,lookTimer));
     lens.yaw=followYaw;
     lens.fov=damp(lens.fov,59.f,3.f,dt);
 }

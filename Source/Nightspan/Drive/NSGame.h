@@ -20,6 +20,13 @@ struct Lens {
     float yaw=0,pitch=0,roll=0,fov=58; // Vertical FOV in degrees, rotation in radians.
     bool hideCar=false;
 };
+inline constexpr float MirrorFov=86.f, MirrorAspect=4.f;
+inline Lens mirrorLens(const Vehicle& car) {
+    const Spec& s=spec(car.model);
+    const float vertical=2*std::atan(std::tan(.5f*radians(MirrorFov))/MirrorAspect);
+    return {car.body().point({-.48f*s.length,0,.8f*s.height}),car.yaw+Pi,-car.pitch-radians(3.f),
+            -car.roll,degrees(vertical)};
+}
 struct Rig {
     Lens lens{};
     float followYaw=0,yawRate=0,height=0,heightRate=0,camLength=0,orbit=0,tilt=0,zoom=0,lookTimer=0;

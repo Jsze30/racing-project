@@ -850,7 +850,8 @@ const Spec& TrafficCar::chassis() const {
             result[i]=Spec{
                 .length=2*p.length,.width=2*p.width,.height=p.roof,
                 .wheelbase=2*p.axle,.track=2*p.halfTrack(),.frontRadius=p.radius,.rearRadius=p.radius,
-                .mass=TrafficCar{.style=i}.mass(),.nose=p.length,
+                .mass=TrafficCar{.style=i}.mass(),.frontWeight=i==Van ? .54f : .58f,
+                .cg=i==Van ? .72f : .51f,.driveFront=i==Van ? 0.f : 1.f,.nose=p.length,
                 .bumpers={0,0,p.shoulder(),p.shoulder()},.head=p.socket(false),.stop=p.socket(true),
                 .panelCenter={.5f*(p.front+p.length-.16f),0,p.belt-.03f},
                 .panelHalf={.5f*(p.length-.16f-p.front),p.width-.172f,.072f}

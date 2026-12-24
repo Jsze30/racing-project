@@ -75,6 +75,20 @@ One street nearer the water, Tidemark Drive still bends around piers that disapp
 The shortest road to the laboratories passes under the bay, but the people who worked the flood gates take Tidemark home.
 They like to be able to see the water.
 
+Look for the blue band on the old market walls under Wick Terrace.
+After the flood, the traders fought for an upper delivery lane so that lorries could still get fresh fish to the stalls when the pumps stopped.
+The coach company agreed to share the cost if its buses could turn around above the market.
+That is why Coach Exchange is halfway up the buildings, and why the road down into the pot sellers’ quarter is called Ladle Viaduct.
+
+On the opposite bank the empties come back by a different road.
+Claybank Viaduct climbs above the freight yards and slips under the bypass, with the turning space for a truck full of insulated bins.
+Along the laboratory shore, Gauge Viaduct follows the instrument crews’ service line.
+From there you can pick out three generations of road above the same patch of water.
+
+The city offered to name the new gate crossing after Iona Venn.
+The cooperative asked for her name on the way up to Highbank instead.
+The brass letters went on the climb where a driver coming off the waterfront can finally see the ridge.
+
 The Kestrel belonged to the ferry electrician's apprentice.
 Alba came off the Saltglass Hotel fleet after its drive battery was replaced.
 Vesper is a bonded import kept roadworthy for the shipper.

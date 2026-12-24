@@ -239,7 +239,7 @@ void Game::setTraffic(Density preset) {
     if (preset==traffic.density) return;
     traffic.density=preset;
     traffic.decisionClock=0;
-    if (preset==Density::Off) traffic.cars.clear();
+    // Let the next driving tick apply Off. Browsing past it in Pause is reversible.
 }
 
 void Game::restoreScenery(float dt) {
@@ -248,39 +248,50 @@ void Game::restoreScenery(float dt) {
     if (traffic.broken.empty() && excess<=0 &&
         std::none_of(cars.begin(),cars.end(),[](const auto& c){ return c.damage.revision; })) return;
 
-    // A whole object must leave the frustum, including the head of a fallen
-    // lamp. A little hysteresis avoids popping during a rapid mirror check.
+    // A whole object has to clear both live views. Leave a small time
+    // margin for the mirror's lower refresh rate and rapid camera pans.
     const Lens lens=camera();
     const Frame eye=pose(lens.p,lens.yaw,lens.pitch,lens.roll);
-    const float y=std::tan(.5f*radians(lens.fov)), x=y*aspect;
-    const float horizontal=std::sqrt(1+x*x), vertical=std::sqrt(1+y*y);
+    const float y=std::tan(.5f*radians(lens.fov));
+    const bool mirrored=cockpitView() && !spec(player.model).bike;
+    const Lens rear=mirrored ? mirrorLens(visible()) : Lens{};
+    const Frame mirror=pose(rear.p,rear.yaw,rear.pitch,rear.roll);
+    const float rearX=std::tan(.5f*radians(MirrorFov));
+    const float range=quality==Quality::High ? 220.f : 130.f;
     const auto visibleAt=[&](V3 center,float radius) {
-        const V3 ray=center-eye.origin;
-        const float depth=dot(ray,eye.x);
-        return depth>=-radius && std::abs(dot(ray,eye.y))<depth*x+radius*horizontal &&
-               std::abs(dot(ray,eye.z))<depth*y+radius*vertical;
+        const auto inside=[&](const Frame& viewFrame,float wide,float tall,float farPlane) {
+            const V3 ray=center-viewFrame.origin;
+            const float depth=dot(ray,viewFrame.x);
+            return depth>=-radius && depth<=farPlane+radius &&
+                   std::abs(dot(ray,viewFrame.y))<depth*wide+radius*std::sqrt(1+wide*wide) &&
+                   std::abs(dot(ray,viewFrame.z))<depth*tall+radius*std::sqrt(1+tall*tall);
+        };
+        return inside(eye,y*aspect,y,1.e6f) ||
+               (mirrored && inside(mirror,rearX,rearX/MirrorAspect,range));
     };
-    std::erase_if(cars,[&](TrafficCar& car){
-        if (car.damage.revision==0 && excess<=0) return false;
-        const float d2=len2(car.p-player.p);
+    // Do the separation checks before compacting the traffic array, so
+    // no damaged vehicle is tested against an already moved neighbour.
+    for (TrafficCar& car:cars) {
+        if (!car.damage.revision && excess<=0) {
+            car.unseen=0;
+            continue;
+        }
         const bool loose=car.damage.detached() && car.damage.hoodAge<Damage::panelLife;
         const bool seen=visibleAt(car.p+Up*.85f,3.f) || (loose && visibleAt(car.damage.hoodCenter,1.2f));
         car.unseen=seen ? 0.f : std::min(1.f,car.unseen+dt);
-        if (car.unseen<.14f) return false;
-        if (excess>0 && d2>18.f*18.f) {
+        if (car.unseen<.14f || !car.damage.revision || car.damage.quiet<=.16f ||
+            len2(car.p-player.p)<=6.f*6.f) continue;
+        if (std::none_of(cars.begin(),cars.end(),[&](const TrafficCar& other){
+                return other.id!=car.id && len2(other.p-car.p)<5.f*5.f;
+            })) car.damage={};
+    }
+    if (excess>0) {
+        std::erase_if(cars,[&](const TrafficCar& car){
+            if (excess<=0 || car.unseen<.14f || len2(car.p-player.p)<=18.f*18.f) return false;
             --excess;
             return true;
-        }
-        // Never re-inflate the body into the player or another traffic car.
-        if (car.damage.revision && d2>6.f*6.f && car.damage.quiet>.16f &&
-            std::none_of(cars.begin(),cars.end(),[&](const TrafficCar& other){
-                return other.id!=car.id && len2(other.p-car.p)<5.f*5.f;
-            })) {
-            car.damage={};
-            car.unseen=0;
-        }
-        return false;
-    });
+        });
+    }
     std::erase_if(traffic.broken,[&](Breakage& hit){
         const V3 base=hit.source.base;
         const bool pole=hit.source.fixture==Fixture::Streetlamp;
@@ -377,7 +388,7 @@ void Game::setVehicle(Model model, Spawn spawn) {
     if (nav.destination >= 0) nav.choose(nav.destination, *city, player);
 }
 
-static Spawn findSpawn(const Game& game, V2 target, int preferRoad, bool recovery) {
+static Spawn findSpawn(const Game& game, V2 target, int preferRoad, bool recovery, bool deckOnly = false) {
     const auto& city = game.city;
     const Vehicle& player = game.player;
     if (!std::isfinite(len2(target))) return city->garage;
@@ -503,6 +514,9 @@ static Spawn findSpawn(const Game& game, V2 target, int preferRoad, bool recover
     // horizontal distance alone, with road order breaking ties at crossings.
     if (preferRoad >= 0 && preferRoad < count) {
         searchRoad(preferRoad);
+        // Level selection only needs a safe lane on this deck. Fork setbacks
+        // can put that lane just beyond a destination's arrival radius.
+        if (deckOnly) return best;
         if (best.road == preferRoad && atStop(best.p, {target, best.p.z})) return best;
     }
     // Bound expensive tire and body checks even when a long road starts
@@ -683,7 +697,7 @@ void Game::frame(float delta, Controls raw) {
             // the shot from above the edge and follow through the splash.
             const bool switchView=!previous.overboard && (view!=View::Chase || rig.cut);
             rig.followFall(player,!previous.overboard,switchView,FixedDt);
-            if (switchView) lastLens=rig.lens;
+            if (rig.cut) lastLens=rig.lens;
             continue;
         }
         wrongWayTime = againstTraffic(*city, player) ? wrongWayTime + FixedDt : 0.f;
@@ -759,8 +773,8 @@ void Game::pinAt(V2 world, int preferRoad) {
             if (std::any_of(mapLevels.begin(),mapLevels.end(),[&](const Spawn& s) {
                 return s.road==span.road || std::abs(s.p.z-foot.z)<4.f;
             })) continue;
-            const Spawn other = waypoint(mapCursor,span.road);
-            if (other.road==span.road && len2(other.p.xy()-mapCursor)<16.f*16.f) mapLevels.push_back(other);
+            const Spawn other = findSpawn(*this, mapCursor, span.road, false, true);
+            if (other.road == span.road) mapLevels.push_back(other);
         }
     }
     std::sort(mapLevels.begin(),mapLevels.end(),[](const Spawn& a,const Spawn& b){return a.p.z>b.p.z;});

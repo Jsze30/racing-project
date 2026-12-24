@@ -13,11 +13,11 @@ static constexpr Lot Peaks[] = {
     {{{ 1100, 1160,6},{ 86,112},0,623},Zone::Kiln},
     {{{  976, 1490,6},{ 84, 94},0,287},Zone::Kiln},
     {{{ 1940, 1920,6},{ 96,110},0,396},Zone::Kiln},
-    {{{ 2490,  595,6},{ 86,108},0,341},Zone::Kiln},
+    {{{ 2490,  565,6},{ 86,108},0,341},Zone::Kiln},
     {{{ 1860, 2340,6},{ 72, 72},0,312},Zone::Kiln},
     {{{-1800, -300,6},{ 60, 66},0,486},Zone::Crown},
     {{{-2340, -270,6},{100,104},0,748},Zone::Crown},
-    {{{-1850,-1040,6},{ 92, 94},0,541},Zone::Crown},
+    {{{-1822,-1061,6},{ 92, 94},0,541},Zone::Crown},
     {{{-2470,  910,6},{ 88, 88},0,278},Zone::WestQuay},
     {{{-2200, 1690,6},{ 88,104},0,315},Zone::WestQuay},
     {{{  315,-1080,6},{ 86, 90},0,365},Zone::Northline},
@@ -104,6 +104,8 @@ static void liftCore(Geo side,float left,float rightEdge,float lo,float hi,Mat r
     V3 rise=Up*(hi-lo);
     side.quad(a,b,b+rise,a+rise,reveal,{len(b-a)/2.4f,-rise.z/2.4f});
     V2 tile{std::round((c.y-b.y)/2.65f)/40,-floors/40.f};
+    // The stair uses office glass even behind a residential facade.
+    phase={std::round(phase.x*40)/40,std::round(phase.y*40)/40};
     Mat stair{0xffdfb1,.38f,.29f,1.08f,Surface::FacadeB};
     side.quad(b,c,c+rise,b+rise,stair,tile,phase+V2{0,-tile.y});
     side.quad(c,d,d+rise,c+rise,Intake,{len(d-c)/2.4f,-rise.z/2.4f});
@@ -124,13 +126,11 @@ static void liftCore(Geo side,float left,float rightEdge,float lo,float hi,Mat r
 
 // Project a chamfered surround from the curtain wall. The recessed room,
 // deep sill and blind move against one another when passing on a viaduct.
-static void windowBay(Geo side,float u,float z,float width,float height,int room,float power,bool roadside) {
-    Geo bay=side.local({.03f,u,z});
+static void windowBay(Geo bay,float width,float height,int room,bool roadside) {
     float y=width*.5f,h=height*.5f;
     V3 a{0,-y,-h},b{0,y,-h},c{0,y,h},d{0,-y,h};
     V3 l{.52f,-y-.13f,-h-.12f},r{.52f,y+.13f,-h-.12f};
     V3 rise=Up*(height+.24f);
-    bay.interior({},{0,-1,0},room,width,height,power);
     bay.quad(a,l,r,b,Rib);
     bay.quad(d,c,r+rise,l+rise,Casing);
     bay.quad(a,d,l+rise,l,Rib);
@@ -150,17 +150,19 @@ static void windowBay(Geo side,float u,float z,float width,float height,int room
 }
 
 static void nightFloors(Geo side,float w,float lo,float hi,int floors,int bays,
-                        int left,int rightEdge,int transfer,Rng phase,int detail,bool apartments,float roadHeight) {
+                        int left,int rightEdge,int transfer,Rng phase,int detail,Mat glazing,float roadHeight) {
+    bool apartments=glazing.surface==Surface::FacadeA;
     float pitch=w/bays,storey=(hi-lo)/floors;
     // A tenant occupies a pair of neighbouring bays or the same bay on
     // consecutive floors. Keep the lift shaft and transfer plant dark.
     for (int floor=2+phase.index(4);floor<floors-1;floor+=5+phase.index(5)) {
+        if (lo+storey*(floor+.5f)>=TrimHeight) break;
         bool rightWing=rightEdge<bays && phase.index(2);
         int start=rightWing ? rightEdge : 0, end=rightWing ? bays : left;
         int first=start+phase.index(end-start);
         bool upstairs=first+1==end || phase.index(2);
         int count=1+phase.index(3);
-        RGB color=apartments || phase.index(3) ? 0xffcf98 : 0xbceaff;
+        bool cool=!apartments && phase.index(3)==0;
         float power=phase.range(.85f,2.1f);
         for (int k=0;k<count;++k) {
             int level=floor+(upstairs ? k : k/2);
@@ -171,16 +173,33 @@ static void nightFloors(Geo side,float w,float lo,float hi,int floors,int bays,
             float light=power*phase.range(.54f,1.05f);
             int room=(apartments ? 4 : 0)+phase.index(4);
             bool roadside=std::abs(z-roadHeight)<storey*4;
-            if (!detail && z<TrimHeight && !k) {
-                windowBay(side,u,z,pitch*.78f,height,room,light*2.1f,roadside);
-            } else {
-                stripe(side,u,z,pitch*.72f,height,lit(color,light),.1f);
-                if (!detail && roadside) {
-                    V3 l{.1f,u-.078f,z-height*.5f},r{.1f,u+.078f,l.z};
-                    V3 nose{.28f,u,l.z},rise=Up*height;
-                    side.quad(l,nose,nose+rise,l+rise,Rib);
-                    side.quad(nose,r,r+rise,nose+rise,Casing);
-                }
+            // Above the framed windows the facade already carries occupied
+            // offices. Keep extra rooms together only beside the carriageway.
+            if (z>=TrimHeight || (k && !roadside)) continue;
+            float width=pitch*(k ? .72f : .78f);
+            float depth=k ? .1f : .03f;
+            if (detail) {
+                // Keep the same opening in the street mesh. A single bay
+                // from the wall tile needs no separate interior section.
+                Mat pane=glazing;
+                pane.color=mixColor(pane.color,cool ? 0xa7ddff : 0xffd199,.62f);
+                pane.glow=light*(apartments ? .58f : .42f);
+                V2 tile=apartments ? V2{16,12} : V2{40,40};
+                // Paired office panes behind open blinds on the top tile row.
+                V2 crop=apartments ? V2{float(room-4),1} : V2{(cool ? 25.f : 16.f)+(room&1),0};
+                V3 l{depth,u-width*.5f,z-height*.5f},r{depth,u+width*.5f,l.z};
+                side.quad(l,r,r+Up*height,l+Up*height,pane,{1/tile.x,-1/tile.y},
+                          {crop.x/tile.x,(crop.y+1)/tile.y});
+                continue;
+            }
+            Geo bay=side.local({depth,u,z});
+            bay.interior({},{0,-1,0},room,width,height,light*(k ? 1.65f : 2.1f));
+            if (!k) windowBay(bay,width,height,room,roadside);
+            else {
+                V3 l{depth,u-.078f,z-height*.5f},r{depth,u+.078f,l.z};
+                V3 nose{.28f,u,l.z},rise=Up*height;
+                side.quad(l,nose,nose+rise,l+rise,Rib);
+                side.quad(nose,r,r+rise,nose+rise,Casing);
             }
         }
     }
@@ -244,7 +263,12 @@ static void storeys(Geo g,V2 size,float lo,float hi,Mat wall,unsigned seed,int d
         Rng phase{mixBits(seed+i)};
         V2 uv{phase.index(int(nx))/nx,phase.index(int(ny))/ny};
         Mat glazing=wall;
-        if ((i+seed)%2) glazing.glow*=.62f;
+        // A darker return separates the two elevations even after the fins
+        // disappear. Keep the recessed stair landing warm on both faces.
+        if ((i+seed)%2) {
+            glazing.glow*=.5f;
+            glazing.color=mixColor(glazing.color,0x7795b4,.15f);
+        } else glazing.glow*=1.06f;
         auto wing=[&](int start,int end,Mat m) {
             float u=w*start/bays-a,v=w*end/bays-a;
             V2 l=uv+V2{start/nx,0},r=uv+V2{end/nx,0},down{0,floors/ny};
@@ -257,6 +281,8 @@ static void storeys(Geo g,V2 size,float lo,float hi,Mat wall,unsigned seed,int d
                 down=line;
                 m.color=mixColor(m.color,suite,.47f);
                 m.glow*=occupancy;
+                m.rough*=.78f;
+                m.metal+=.08f;
             }
             side.panel({0,u,base},{0,v,base},{0,v,hi},{0,u,hi},m,l+down,r+down,r,l);
         };
@@ -267,7 +293,7 @@ static void storeys(Geo g,V2 size,float lo,float hi,Mat wall,unsigned seed,int d
             left=(seed&1) ? shortWing : bays-shaft-shortWing;
             rightEdge=left+shaft;
             Mat shadow=glazing;
-            shadow.glow*=.46f;
+            shadow.glow*=.38f;
             wing(0,left,left==shortWing ? shadow : glazing);
             liftCore(side,w*left/bays-a,w*rightEdge/bays-a,lo,hi,reveal,floors,uv,detail);
             wing(rightEdge,bays,left==shortWing ? glazing : shadow);
@@ -297,7 +323,7 @@ static void storeys(Geo g,V2 size,float lo,float hi,Mat wall,unsigned seed,int d
                        lit(mixColor(wall.color,0xffe5bc,.25f),1.28f),close ? .68f : depth+.11f);
         }
         if (detail==2) continue;
-        nightFloors(side,w,lo,hi,floors,bays,left,rightEdge,transfer,phase,detail,apartments,roadHeight);
+        nightFloors(side,w,lo,hi,floors,bays,left,rightEdge,transfer,phase,detail,glazing,roadHeight);
         if (lo<0) {
             stripe(side,0,3.87f,std::min(5.f,w*.33f),.15f,lit(0xffc281,2.4f),.73f);
             if (!detail) for (int j=0;j<bays;++j) {
@@ -647,7 +673,7 @@ static void rakedRoof(Geo g,V2 size,float rise,Mat accent,int detail) {
     V2 repeat{std::round(size.x/2.5f)/40,std::max(1.f,std::round(rise/4.5f))/40};
     g.panel(a,b,b+high,a+high,service,{0,repeat.y},repeat,{repeat.x,0},{});
     Geo end=g.local({},-Pi*.5f);
-    stripe(end,x*.52f,rise*.74f,std::min(5.f,x*.46f),std::min(1.8f,rise*.16f),accent,y+.12f);
+    stripe(end,x*.52f,rise*.74f,std::min(6.f,x*.62f),std::min({1.2f,rise*.12f,x*.19f}),accent,y+.12f);
     if (!detail && g.frame.origin.z<TrimHeight) {
         for (int i=-2;i<=2;++i)
             end.box({y+.17f,i*x*.33f,rise*.5f},{.56f,.38f,rise},Rib);
@@ -750,7 +776,8 @@ static void roofPlant(Geo g,V2 size,float rise,int detail) {
 static void terrace(Geo gallery,float depth,float width,Mat accent,int detail) {
     float w=std::min(7.6f,width*.59f);
     stripe(gallery,0,1.46f,w,2.92f,glass(0x243845),.39f);
-    stripe(gallery,w*.22f,1.5f,w*.37f,2.44f,accent,.43f);
+    // Run a transom under the canopy, leaving the door glass visible.
+    stripe(gallery,0,2.61f,w*.84f,.36f,accent,.43f);
     if (detail || gallery.frame.origin.z>TrimHeight) return;
     float reach=std::min(3.4f,depth-.32f);
     gallery.box({reach*.5f,0,3.16f},{reach,w+.55f,.48f},Rib);
@@ -885,7 +912,7 @@ static void backTower(Geo g,const Lot& lot,int detail,float roadHeight) {
         Geo wall=tower.local({dir(j*Pi*.5f)*x,0},j*Pi*.5f);
         float depth=detail==2 ? .59f : .84f;
         if (bright && form<2 && j%2==0 && span>7)
-            stripe(wall,w*.27f,shoulder-2.8f,std::min(4.6f,w*.24f),std::min(2.2f,span*.27f),accent,depth);
+            stripe(wall,w*.27f,shoulder-2.8f,std::min(7.6f,w*.34f),std::min(1.24f,w*.1f),accent,depth);
         if (detail<2) {
             flashing(wall,w,shoulder-.94f,.83f,.77f,Casing);
             if (!detail && bottom<TrimHeight) {
@@ -937,7 +964,7 @@ static void backTower(Geo g,const Lot& lot,int detail,float roadHeight) {
         cap.quad(c,d,d+high,c+low,Casing);
         cap.quad(a+high,b+low,c+low,d+high,Rib);
         cap.quad(b,c,c+low,b+low,Casing);
-        if (bright) stripe(cap,0,top*.83f,std::min(4.f,y),top*.18f,accent,-.3f*x+.14f);
+        if (bright) stripe(cap,0,low.z*.72f,std::min(8.f,y*1.36f),low.z*.18f,accent,x+.14f);
     } else {
         V2 plant{roof.x*rng.range(.36f,.72f),roof.y*rng.range(.32f,.68f)};
         Geo lift=tower.local({-.09f*roof.x,.13f*roof.y,h});
@@ -953,7 +980,8 @@ static void backTower(Geo g,const Lot& lot,int detail,float roadHeight) {
             } else {
                 Geo room=lift.local({plant.x*.15f,-plant.y*.13f,rise});
                 roofPlant(room,{plant.x*.58f,plant.y*.66f},rise*band,detail);
-                stripe(room,0,rise*band*.43f,std::min(5.f,plant.y*.54f),rise*band*.36f,accent,plant.x*.29f+.13f);
+                float width=std::min(7.6f,plant.y*.54f);
+                stripe(room,0,rise*band*.84f,width,std::min(width*.24f,rise*band*.11f),accent,plant.x*.29f+.13f);
             }
         }
         if (beacon) aerial(lift.local(Up*rise),h*.16f,accent,detail);

@@ -1562,13 +1562,17 @@ void atlas(Canvas& c,const Game& game,bool stacked) {
         paragraph(c,notes+V2{0,29},story->story,notesWidth,15);
     } else if (stop) {
         c.text(notes,stop->name,std::min(21.f,notesWidth/textWidth(stop->name,1)),SeaGlass);
-        const std::string location = std::string(zoneName(zoneAt(stop->p.xy())))+"   /   "+
-                                     whole(stop->p.z/MetersPerFoot)+" ft";
-        c.text(notes+V2{0,30},location,17,Silver);
+        const auto district = zoneName(zoneAt(stop->p.xy()));
+        const std::string height = whole(stop->p.z/MetersPerFoot)+" ft";
         if (game.movingPin() && game.mapLevels.size()>1) {
-            const std::string level = "Change level    "+std::to_string(game.mapLevel+1)+
-                                      " / "+std::to_string(game.mapLevels.size());
-            menuAction(c,notes+V2{0,58},{notesWidth,36},Action::Level,level,pad ? "RB" : "L");
+            c.text(notes+V2{0,30},district,17,Silver);
+            const std::string level = "Level "+std::to_string(game.mapLevel+1)+" of "+
+                                      std::to_string(game.mapLevels.size());
+            c.text(notes+V2{0,60},level,18,Paper,Align::Left,1,Typeface::Emphasis);
+            c.text(notes+V2{notesWidth,60},"Elevation  "+height,18,Paper,Align::Right);
+            menuAction(c,notes+V2{0,88},{notesWidth,39},Action::Level,"Switch level",pad ? "RB" : "L");
+        } else {
+            c.text(notes+V2{0,30},std::string(district)+"   /   "+height,17,Silver);
         }
         if (route && !route->line.empty()) c.text(notes+V2{notesWidth,30},distanceLabel(route->distance),17,Amber,Align::Right);
     }

@@ -50,14 +50,60 @@ void wheelStop(Geo g,int detail,bool industrial) {
     }
 }
 
-void chargePoint(Geo g,const City& city,int detail) {
-    if (g.fixture({.34f,.50f},1.72f) || detail>=2) return;
+// A single folded roof drains back to the charger mast. The cantilever
+// leaves both door swings and the full transfer strip beside a wide bay free.
+void chargeRoof(Geo g,float pitch,bool crown,int detail) {
+    const Mat web=steel(0x324350,.52f);
+    const Mat rim=crown ? steel(0xb99062,.42f) : Mat{0xbed1d3,.39f,.29f};
+    const float half=pitch*.5f-.12f;
+    g.box({-.048f,0,2.21f},{.21f,.37f,1.02f},web);
+    Geo roof=g.local({0,0,2.76f},0,.065f);
+    roof.box({1.89f,0,0},{4.22f,2*half,.14f},rim);
+    if (detail) return;
+    // Taper the structural spine toward the free end.
+    const V3 a{0,.114f,-.47f},b{3.79f,.114f,-.12f};
+    const V3 span{0,2*a.y,0};
+    const V3 c{b.x,b.y,-.07f},d{a.x,a.y,-.07f};
+    roof.quad(a,d,c,b,web);
+    roof.quad(b-span,c-span,d-span,a-span,web);
+    roof.quad(a,b,b-span,a-span,web);
+    roof.quad(b,c,c-span,b-span,web);
+    for (float side:{-1.f,1.f}) {
+        Geo face=roof.local({1.89f,0,0},side>0 ? 0 : Pi);
+        // Recessed dark soffit panels and standing seams over the drain.
+        face.quad({-2.f,.14f,-.074f},{-2.f,half-.09f,-.074f},
+                  {2.f,half-.09f,-.074f},{2.f,.14f,-.074f},web);
+        for (float y:{.32f,.96f})
+            face.quad({-2.08f,y,.074f},{2.08f,y,.074f},
+                      {2.08f,y+.027f,.074f},{-2.08f,y+.027f,.074f},web);
+    }
+    roof.box({-.17f,0,.096f},{.095f,2*half,.052f},web);
+    roof.quad({4.005f,-half+.1f,-.028f},{4.005f,half-.1f,-.028f},
+              {4.005f,half-.1f,.028f},{4.005f,-half+.1f,.028f},crown ? web : Charge);
+}
+
+void chargePoint(Geo g,const City& city,int detail,float shelteredWidth,bool crown) {
+    if (g.fixture({.34f,.50f},shelteredWidth>0 ? 2.76f : 1.72f) || detail>=2) return;
+    if (shelteredWidth>0) chargeRoof(g,shelteredWidth,crown,detail);
     g.box({0,0,.86f},{.34f,.50f,1.72f},steel(0xbac9ca,.44f));
     if (detail) return;
     g.box({0,0,.09f},{.36f,.52f,.18f},rubber(0x262b33));
     g.box({.176f,0,1.22f},{.024f,.41f,.77f},glass(0x122733));
-    g.box({.19f,0,1.48f},{.008f,.31f,.049f},lit(0x71f9df,3.6f));
-    g.box({.19f,0,1.25f},{.01f,.19f,.125f},lit(0x508aa1,.95f));
+    auto inlay=[&](float y,float z,float width,float height,Mat finish) {
+        const V3 p{.193f,y,z},across{0,width*.5f,0},rise{0,0,height*.5f};
+        g.quad(p-across-rise,p+across-rise,p+across+rise,p-across+rise,finish);
+    };
+    inlay(0,1.48f,.31f,.049f,lit(0x71f9df,3.6f));
+    inlay(0,1.25f,.19f,.125f,lit(0x508aa1,.95f));
+    for (int i=0;i<4;++i) inlay(-.103f+i*.034f,1.11f,.022f,.031f,Charge);
+    for (float side:{-1.f,1.f}) {
+        Geo flank=g.local({0,side*.254f,0},side*Pi*.5f);
+        flank.quad({0,-.17f,1.455f},{0,.17f,1.455f},{0,.17f,1.505f},{0,-.17f,1.505f},Charge);
+        for (int i=0;i<4;++i) {
+            const float z=.29f+i*.042f;
+            flank.quad({0,-.106f,z},{0,.106f,z},{0,.106f,z+.019f},{0,-.106f,z+.019f},rubber());
+        }
+    }
     g.box({.21f,.142f,.94f},{.075f,.064f,.16f},rubber());
     constexpr V3 cable[]{{.12f,.23f,1.37f},{.14f,.37f,1.25f},{.17f,.41f,.48f},
                           {.18f,.36f,.36f},{.21f,.24f,.37f},{.22f,.14f,.87f}};
@@ -66,7 +112,37 @@ void chargePoint(Geo g,const City& city,int detail) {
     contact(g.local({.60f,0,0}),city,{.82f,.66f},{0x278676,.5f,0,.38f,Surface::Spill});
 }
 
-void parkedCar(Geo g,const City& city,const TrafficCar& car,int detail) {
+// The same chipped white corner as the free-seat sign on Port Road.
+void workDoors(Geo g,const TrafficCar& car,bool coOp) {
+    const Mat seal=rubber(0x202a32);
+    const Mat handle=steel(0x9fa9ae,.4f);
+    auto seatMark=[](Geo door,V3 p,V3 r,V3 u) {
+        door.quad(p-r-u,p+r-u,p+r+u,p-r*.43f+u,BayWhite);
+        door.tri(p-r-u,p-r*.43f+u,p-r+u*.39f,BayWhite);
+    };
+    const float y=car.halfWidth()-.017f;
+    for (float side:{-1.f,1.f}) {
+        Geo panel=g.local({0,side*y,0},side*Pi*.5f);
+        const float split=side*(car.style==1 ? -.335f : .135f);
+        panel.quad({0,split,.2f},{0,split+.014f,.2f},{0,split+.014f,.78f},{0,split,.78f},seal);
+        const float x=split-side*.15f;
+        panel.quad({0,x-.08f,.745f},{0,x+.08f,.745f},{0,x+.08f,.777f},{0,x-.08f,.777f},handle);
+        if (coOp) seatMark(panel,{0,split-side*.315f,.54f},{0,.15f,0},Up*.15f);
+    }
+    if (car.style!=1) return;
+    // Follow the van's inclined back doors without covering the bumper lamps.
+    auto rear=[](float yPos,float t) {return V3{-2.217f+.07f*t,yPos,1.02f+.99f*t};};
+    if (coOp) seatMark(g,rear(.39f,.55f),{0,-.19f,0},rear(0,.19f)-rear(0,0));
+    g.quad(rear(-.012f,0),rear(-.012f,1),rear(.012f,1),rear(.012f,0),seal);
+    for (float side:{-1.f,1.f}) {
+        const float mount=side*.66f;
+        for (float z:{.15f,.81f})
+            g.quad(rear(mount-.07f,z),rear(mount-.07f,z+.055f),
+                   rear(mount+.07f,z+.055f),rear(mount+.07f,z),handle);
+    }
+}
+
+void parkedCar(Geo g,const City& city,const TrafficCar& car,int detail,bool coOp) {
     const V2 half{car.halfLength(),car.halfWidth()};
     if (g.fixture(half*2,car.height())) return;
     g.frame.origin.z+=.006f;
@@ -95,6 +171,7 @@ void parkedCar(Geo g,const City& city,const TrafficCar& car,int detail) {
         if (std::abs(dot(v.p-g.frame.origin,g.frame.z))<.001f)
             v.p.z=city.landHeight(v.p.xy())+.006f;
     }
+    if (!detail && (car.style==1 || car.style==2)) workDoors(g,car,coOp);
     if (!detail) contact(g,city,half+V2{.28f,.24f},{0x05040c,1,0,.88f,Surface::Shade});
 }
 
@@ -106,6 +183,7 @@ void parkingGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
     Rng rng{mixBits(lot.seed^key(lot.base.x)*73856093u^key(lot.base.y)*19349663u)};
     const bool industrial=lot.zone==Zone::Kiln || lot.zone==Zone::WestQuay || lot.zone==Zone::Breakwater;
     const bool helix=lot.zone==Zone::Helix;
+    const bool crown=lot.zone==Zone::Crown;
     const bool wide=rng.index(100)<(industrial ? 76 : 38);
     const int bays=wide ? 4 : 5;
     const float pitch=wide ? 3.05f : 2.8f;
@@ -123,6 +201,10 @@ void parkingGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
         groundPatch(court,city,{},lot.size,paving,concrete ? 3.f : 4.f);
     }
     if (render && !detail) {
+        // Flush precast service strip behind the stops, with a continuous
+        // slot drain on the tire side. Keep both clear of the painted lines.
+        groundPatch(court,city,{-5.68f,0},{.62f,14.4f},{0x747b7e,.68f,0,0,Surface::Concrete},2,.010f);
+        groundPatch(court,city,{-5.42f,0},{.062f,14.4f},steel(0x232c30,.59f),1,.014f);
         if (wide) {
             mark({-2.65f,side*7.f},{5.3f,.10f},stripe);
             for (int i=0;i<5;++i)
@@ -143,6 +225,15 @@ void parkingGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
     constexpr RGB paint[]{0xede7dc,0x344456,0xbbc6ce,0x983b35,0x38695f,0xb9a991,0x376291,0x565257};
     const int first=rng.index(std::size(paint));
     int used=0;
+    int openBay=-1;
+    auto park=[&](const TrafficCar& car,float y) {
+        const V3 wheelCenter=trafficWheelFrames(car,{})[0].origin;
+        const float x=StopX+.10f-wheelCenter.x+wheelCenter.z+rng.range(.06f,.20f);
+        const float facing=rng.index(2) ? Pi : 0;
+        const float yaw=facing+rng.range(-.053f,.053f);
+        const bool coOp=industrial || lot.zone==Zone::Northline;
+        parkedCar(onGrade(court,city,{x,y+rng.range(-.14f,.14f)},yaw),city,car,detail,coOp);
+    };
     for (int i=0;i<=bays;++i) {
         const float edge=side*(-7+i*pitch);
         if (render && !detail) mark({-2.65f,edge},{5.3f,.10f},stripe);
@@ -150,13 +241,22 @@ void parkingGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
         const float y=edge+side*pitch*.5f;
         wheelStop(onGrade(court,city,{StopX,y}),detail,industrial);
         if (i==ev) {
-            chargePoint(onGrade(court,city,{-5.68f,y}),city,detail);
+            const bool covered=crown || (helix && wide);
+            chargePoint(onGrade(court,city,{-5.68f,y}),city,detail,covered ? pitch : 0,crown);
+            if (covered && render && detail<2) {
+                Mat pad{0x57676b,.63f,0,0,Surface::Concrete};
+                pad.shelter=200;
+                groundPatch(court,city,{-3.60f,y},{3.54f,pitch-.33f},pad,3,.009f);
+            }
             if (render && !detail) {
                 mark({-.25f,y},{.28f,pitch-.12f},Charge);
                 for (float s:{-1.f,1.f}) mark({-2.83f,y+s*(pitch*.5f-.14f)},{4.86f,.12f},Charge);
             }
         }
-        if (rng.index(bays-i)>=remaining) continue;
+        if (rng.index(bays-i)>=remaining) {
+            if (i!=ev) openBay=i;
+            continue;
+        }
         --remaining;
         const int pool=rng.index(5) ? 3 : 4;
         const int pick=!used && rng.index(2) ? 0 : used+rng.index(pool-used);
@@ -165,11 +265,16 @@ void parkingGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
         car.style=styles[used];
         car.color=car.style==2 ? 0xf5b32e : tint(paint[(first+3*used)%std::size(paint)],rng.range(.87f,1.05f));
         ++used;
-        const V3 wheelCenter=trafficWheelFrames(car,{})[0].origin;
-        const float x=StopX+.10f-wheelCenter.x+wheelCenter.z+rng.range(.06f,.20f);
-        const float facing=rng.index(2) ? Pi : 0;
-        const float yaw=facing+rng.range(-.053f,.053f);
-        parkedCar(onGrade(court,city,{x,y+rng.range(-.14f,.14f)},yaw),city,car,detail);
+        park(car,y);
+    }
+    // Late trains and hotel pickups. Keep the charger available and use the
+    // last free bay, beside the transfer strip when one is present.
+    if ((lot.zone==Zone::Northline || (crown && (wide || !used))) &&
+        openBay>=0 && used<2 && (!used || styles[0]!=2)) {
+        TrafficCar taxi;
+        taxi.style=2;
+        taxi.color=tint(0xf5b32e,rng.range(.87f,1.03f));
+        park(taxi,side*(-7+(openBay+.5f)*pitch));
     }
 }
 } // namespace night

@@ -16,6 +16,7 @@ static void yards(Tile& tile,const City& city,const Cell& cell,int detail) {
 }
 
 void indexFixtures(City& city) {
+    for (Road& road:city.roads) road.driveways.clear();
     // Reuse the generators so collision and artwork share the same road
     // stations, side, signs, clearance tests and deterministic variants.
     for (auto& [key, cell] : city.cells) {
@@ -43,6 +44,17 @@ void indexFixtures(City& city) {
     for (auto& [key, cell] : city.cells) {
         Tile plan;
         plan.mesh.layout = &cell;
+        // Driveways can only be placed after reserving the original
+        // sidewalks, hardware, terrain, walk paths and storefronts.
+        if (std::any_of(cell.spans.begin(),cell.spans.end(),[&](Span span) {
+                return !city.roads[span.road].driveways.empty();
+            })) {
+            Cell rebuilt;
+            plan.mesh.layout = &rebuilt;
+            roadGeometry(plan,city,cell,2);
+            cell.curbs=std::move(rebuilt.curbs);
+            plan.mesh.layout = &cell;
+        }
         yards(plan,city,cell,0);
     }
 }

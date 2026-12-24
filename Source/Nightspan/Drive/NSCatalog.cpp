@@ -27,8 +27,6 @@ static constexpr Spec drivetrain(Spec car) {
     const float wheelRate = car.driveFront / car.frontRadius + (1.f - car.driveFront) / car.rearRadius;
     car.maxSpeed = car.redline * Tau / (60.f * topGear * car.finalDrive * wheelRate);
 
-    // Nominal front share under 0.7 g braking on level ground.
-    car.brakeBias = car.frontWeight + 0.7f * car.cg / car.wheelbase;
     return car;
 }
 

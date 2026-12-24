@@ -146,7 +146,11 @@ Controls drive(const Game& game, int laneIndex, int32 pace) {
     const float s = clamp(station, 0, road.length());
     // Continue the tangent across short junction gaps. Start centered on the garage apron.
     const bool apron = hit.road == city.garage.road;
-    const V3 aim = road.surface(s, apron ? 0.f : sign * road.laneOffset(laneIndex)) + road.tangent(s) * (station-s);
+    // Leave the rider room to lean toward the outside rail on narrow viaducts.
+    float offset = apron ? 0.f : road.laneOffset(laneIndex);
+    if (spec(v.model).bike && laneIndex > 0 && road.deck == Deck::Viaduct)
+        offset = std::min(offset, road.halfWidth - 2.25f);
+    const V3 aim = road.surface(s, sign * offset) + road.tangent(s) * (station-s);
     const float curve = 2.f * cross(dir(v.yaw), (aim-v.p).xy()) / (reach*reach);
     const float gain = spec(v.model).bike ? std::max(3.f, speed*speed / Gravity) : 5.f + .03f*speed*speed;
     const float target = pace ? pace / 3.6f : (apron ? 7.f : std::min(road.limit, 25.f));

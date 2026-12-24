@@ -841,6 +841,169 @@ static void crownTerrace(City& city) {
                         {-1946,-398},{-1964,-264},gate.xy()},185,880,110);
 }
 
+static void lanternTerrace(City& city) {
+    constexpr V3 wick{-1425,242,52}, market{-1425,678,52};
+    constexpr std::string_view north = "Wick Terrace", south = "Ladle Viaduct";
+
+    // Leave the first 20 m level on each street and level out before both elevated junctions.
+    auto arm = [&](std::string_view name, V2 start, float turnX, V3 end,
+                   float radius, float run, float ease) {
+        auto path = fillets({start,{turnX,start.y},{turnX,end.y},end.xy()},radius);
+        liftPath(path,[=](float s) { return (end.z-6)*gradeFraction(s-20,run,ease); });
+        path.back() = end;
+        addRoad(city,name,Street::Avenue,Deck::Viaduct,std::move(path)).limit = 80/3.6f;
+    };
+    arm(north,{-2100,600},-2460,wick,168,892,110);
+    arm(north,{-900,1020},-680,wick,165,1020,130);
+    // The shorter vertical curve gives the first bend clearance over Winch Road.
+    arm(south,{-2100,1020},-2490,market,170,796,50);
+    arm(south,{-900,320},-715,market,162,882,100);
+
+    addRoad(city,"Coach Exchange",Street::Avenue,Deck::Viaduct,
+            fillets({wick.xy(),market.xy()},160,wick.z)).limit = 70/3.6f;
+}
+
+// The short turn off Tideway follows the quay before the long sweep over the freight yards.
+static void foundryViaduct(City& city) {
+    constexpr V3 junction{1570,846,41};
+    auto arm = [&](std::string_view name, std::vector<V3> path, float speed) {
+        path.back() = junction;
+        addRoad(city,name,Street::Avenue,Deck::Viaduct,std::move(path)).limit = speed/3.6f;
+    };
+
+    auto quay = fillets({{900,460},{792,460},{792,600}},88);
+    auto sweep = fillets({{792,600},{792,junction.y},junction.xy()},220);
+    quay.insert(quay.end(),sweep.begin()+1,sweep.end());
+    liftPath(quay,[](float s) { return 35*gradeFraction(s-20,786,78); });
+    arm("Claybank Viaduct",std::move(quay),70);
+
+    auto dock = fillets({{1200,1020},{1200,1220},{junction.x,1220},junction.xy()},170);
+    liftPath(dock,[](float s) { return 35*gradeFraction(s-24,712,80); });
+    arm("Return Yard Road",std::move(dock),75);
+
+    // Thread the gap above Ballast Loop and below Sable, then rise over Kiln.
+    auto yard = fillets({{2100,1020},{2100,1204},{2300,1204},{2450,1150},{2500,1150}},160);
+    auto bend = fillets({{2500,1150},{2800,1150},{2800,650},{2460,650},{2090,junction.y},junction.xy()},240);
+    yard.insert(yard.end(),bend.begin()+1,bend.end());
+    liftPath(yard,[length=float(horizontalLength(yard))](float s) {
+        return 13.5f*gradeFraction(s-24,316,80) + 21.5f*gradeFraction(s-length+806,600,110);
+    });
+    arm("Claybank Viaduct",std::move(yard),80);
+}
+
+static void helixViaduct(City& city) {
+    constexpr V3 campus{2210,-225,19.5f}, gantry{1800,-1704,44};
+    constexpr std::string_view gauge = "Gauge Viaduct";
+    auto arm = [&](std::string_view name, V3 landing, std::initializer_list<V2> axis, float radius,
+                   float run, float ease) {
+        auto path = fillets(axis,radius);
+        liftPath(path,[=](float s) { return (landing.z-6)*gradeFraction(s-22,run,ease); });
+        path.back() = landing;
+        // Measure the 38 m pier spacing from the elevated junction on every arm.
+        std::reverse(path.begin(),path.end());
+        addRoad(city,name,Street::Avenue,Deck::Viaduct,std::move(path)).limit = 70/3.6f;
+    };
+    arm(gauge,campus,{{2430,-420},{2430,-225},campus.xy()},162,298,66);
+    arm("Orbital Rise",campus,{{2100,-660},{2380,-660},{2210,-283},campus.xy()},162,310,68);
+    arm(gauge,gantry,{{2100,-900},{2100,-960},{2116,-1060},{2116,-1704},gantry.xy()},240,730,90);
+    arm("Flint Rise",gantry,{{1800,-900},gantry.xy()},220,716,80);
+
+    // Crest above Transbay, then pass under Crown Gallery on the run to Gantry.
+    auto path = fillets({campus.xy(),{2130,-225},{1940,-253},{1136,-253},
+                         {1136,-1704},gantry.xy()},302,campus.z);
+    liftPath(path,[=,length=float(horizontalLength(path))](float s) {
+        constexpr float crest = 60;
+        return (crest-campus.z)*gradeFraction(s-35,840,125)
+             - (crest-gantry.z)*gradeFraction(s-1240,length-1290,170);
+    });
+    path.back() = gantry;
+    addRoad(city,gauge,Street::Avenue,Deck::Viaduct,std::move(path)).limit = 90/3.6f;
+}
+
+static void outerBight(City& city) {
+    constexpr std::string_view name = "Gate Aqueduct";
+    constexpr V3 gate{-935,2237,48};
+    auto arm = [&](std::string_view label, std::vector<V3> path, float speed) {
+        path.back() = gate;
+        addRoad(city,label,Street::Avenue,Deck::Viaduct,std::move(path)).limit = speed/3.6f;
+    };
+
+    auto west = fillets({{-1790,1700},{-1790,gate.y},gate.xy()},405);
+    liftPath(west,[](float s) { return 42*gradeFraction(s-24,840,104); });
+    arm(name,std::move(west),90);
+
+    // End the abutment on the island, then ease the grade over the ferry basin.
+    auto island = fillets({{0,1700},{0,1930},{gate.x,1930},gate.xy()},200);
+    liftPath(island,[](float s) {
+        return 14*gradeFraction(s-20,300,60) + 28*gradeFraction(s-410,800,160);
+    });
+    arm("Sluice Rise",std::move(island),80);
+
+    // Station the long span from the gate so the ferry passes between
+    // paired piers on both sides of its circuit.
+    auto east = fillets({gate.xy(),{1980,gate.y},{1980,1760}},380,gate.z);
+    liftPath(east,[length=float(horizontalLength(east))](float s) {
+        return 40*gradeFraction(s-140,1180,215) - 82*gradeFraction(s-1540,length-1564,122);
+    });
+    east.back() = {1980,1760,6};
+    addRoad(city,name,Street::Avenue,Deck::Viaduct,std::move(east)).limit = 100/3.6f;
+}
+
+static void sterlingExchange(City& city) {
+    for (bool entering : {true,false}) {
+        const V3 landing{-900,entering ? -420.f : -660.f,6};
+        auto path = rampFork(GalleryEast,{-1,0},entering ? -72 : 68,54);
+        const V2 start = path.back().xy();
+        auto tail = entering
+            ? fillets({start,{704,start.y},{404,-560},{-530,-560},{-808,-420},landing.xy()},235,GalleryEast.z)
+            : fillets({start,{830,start.y},{390,-700},{-85,-660},landing.xy()},445,GalleryEast.z);
+        path.insert(path.end(),tail.begin()+1,tail.end());
+
+        // Gain 12 m early to clear Tidemark. Keep 27 m level at Shore and 88 m at the fork.
+        const float length = float(horizontalLength(path));
+        liftPath(path,[=](float s) {
+            const float run = length-s-27;
+            return 72*gradeFraction(run,length-115,75) + 12*gradeFraction(run,565,70) - 84;
+        });
+        path.back() = landing;
+        if (entering) std::reverse(path.begin(),path.end());
+        addRoad(city,entering ? "Exchange Rise" : "Sterling Descent",
+                Street::Ramp,Deck::Viaduct,std::move(path)).limit = 80/3.6f;
+        greenWave(city.nodes[roadNode(city,landing)],0);
+    }
+}
+
+static void highbankExchange(City& city) {
+    constexpr std::string_view name = "Venn Viaduct";
+    constexpr V2 toe{-2900,-420}, start{-3066,-576}, end{-1900,-960};
+
+    // Turn at street speed beyond the foot of Highbank Pass. Keep the
+    // full width and a level tangent through each change of deck.
+    auto approach = fillets({toe,{start.x,toe.y},start},136);
+    addRoad(city,name,Street::Avenue,Deck::Ground,std::move(approach)).halfWidth = Road::expressWidth;
+    auto path = fillets({start,{start.x,-1870},{-1750,-1870}},325);
+    const float north = float(horizontalLength(path));
+    auto extend = [&](std::initializer_list<V2> axis, float radius) {
+        auto tail = fillets(axis,radius);
+        path.insert(path.end(),tail.begin()+1,tail.end());
+    };
+
+    // The diagonal threads the Crown and Sterling skywalk landings.
+    constexpr V2 east{-810,-765}, west{-2250,-494};
+    extend({path.back().xy(),{east.x,-1870},east,(east+west)*.5f},425);
+    extend({path.back().xy(),west,{west.x,-1246},{end.x,-1246},end},173);
+    liftPath(path,[=,length=float(horizontalLength(path))](float s) {
+        // Take the steeper grades on the straights. Clear the upper pass,
+        // then cross Mint Incline twice above and once below it.
+        return 119*gradeFraction(s-12,north+25,80) + 12*gradeFraction(s-12,926,70)
+             - 113*gradeFraction(s-north-1380,length-north-1400,95)
+             - 18*gradeFraction(s-north-1670,1460,140);
+    });
+    path.back() = {end,6};
+    addRoad(city,name,Street::Express,Deck::Viaduct,std::move(path));
+    expressApproach(city,name,end,{end.x,-900});
+}
+
 void buildRoads(City& city) {
     city.roads.clear();
     city.nodes.clear();
@@ -864,6 +1027,12 @@ void buildRoads(City& city) {
     westLantern(city);
     upperCrossings(city);
     crownTerrace(city);
+    lanternTerrace(city);
+    foundryViaduct(city);
+    helixViaduct(city);
+    outerBight(city);
+    sterlingExchange(city);
+    highbankExchange(city);
 }
 
 } // namespace night

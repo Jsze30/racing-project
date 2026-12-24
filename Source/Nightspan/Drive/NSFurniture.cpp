@@ -420,6 +420,7 @@ bool foundryExit(const Junction& j) {
 }
 
 std::string_view exitName(const City& city,const Road& ramp) {
+    if (ramp.name=="Sterling Descent") return "Sterling St";
     if (ramp.name=="Highbank Cut") return ramp.name;
     if (ramp.name=="Outer Quay Descent") return "Outer Quay";
     const Junction& j=city.nodes[ramp.b];
@@ -506,7 +507,7 @@ void advanceBoard(Geo g,const Road& r,std::string_view destination,std::string_v
 }
 
 bool terrace(const Road& r) {
-    return r.name=="Crown Terrace" || r.name=="Mint Incline";
+    return r.kind==Street::Avenue && r.deck==Deck::Viaduct && !r.wide();
 }
 
 // Select destinations from the actual outgoing street and its direction.
@@ -514,6 +515,14 @@ bool terrace(const Road& r) {
 std::string_view streetDestination(const City& city,const Road& from,const Road& to,int node) {
     const V2 d=to.outwardAxis(node);
     const V2 p=city.nodes[node].p.xy();
+    if (to.name=="Exchange Rise" || to.name=="Venn Viaduct") return to.name;
+    if (to.name=="Sterling Street" && from.name=="Shore Street") return "Sterling St";
+    if ((from.name=="Sterling Descent" || from.name=="Sterling Street") && to.name=="Shore Street")
+        return d.y<0 ? "North Bank" : "Crown Approach";
+    if (from.name=="Venn Viaduct") {
+        if (to.name=="Outer Quay Road") return "Outer Quay";
+        if (to.name=="North Bank Boulevard") return d.x<0 ? "Drift St" : "Crest Rd";
+    }
     if (to.name=="Transbay Expressway") return "Transbay Expy";
     if (to.name=="Kiln Expressway") return "Kiln Expy";
     if (to.name=="Rivet Viaduct" || to.name=="Carriage Flyover") return to.name;
@@ -526,14 +535,44 @@ std::string_view streetDestination(const City& city,const Road& from,const Road&
     if ((from.name=="Highbank Descent" || from.name=="Highbank Cut") && to.name=="Highbank Pass")
         return to.a==node ? "Overlook" : zoneName(Zone::Crown);
     if (terrace(to)) {
-        // Both through arms share a name at the elevated T. Sign their landings.
-        if (terrace(from) && to.name=="Crown Terrace") return d.x<0 ? "Wick St" : "Crest Rd";
+        // At a stacked T the through arms share a name. Sign the landing
+        // reached by each arm, even where the climb doubles back on itself.
+        if (terrace(from)) {
+            if (to.name=="Crown Terrace") return d.x<0 ? "Wick St" : "Crest Rd";
+            if (to.name=="Wick Terrace") return d.x<0 ? "Lantern Rd" : "Ferry St";
+            if (to.name=="Ladle Viaduct") return d.x<0 ? "Terminal Rd" : "Wick St";
+            if (to.name=="Claybank Viaduct") return d.x<0 ? "Tideway" : "Survey Rd";
+            if (to.name=="Gate Aqueduct") return d.x<0 ? "Winch Rd" : "Ballast Loop";
+            if (to.name=="Gauge Viaduct") {
+                const int end=to.a==node ? to.b : to.a;
+                for (int id:city.nodes[end].roads) {
+                    const Road& arm=city.roads[id];
+                    if (arm.name=="Flint Rise" || arm.name=="Orbital Rise") return arm.name;
+                    if (arm.name=="Transbay Expressway") return "Transbay Expy";
+                    if (arm.name=="North Bank Boulevard") return "North Bank";
+                }
+            }
+        }
         return to.name;
     }
     if (terrace(from)) {
+        if (to.name=="Drift Street" && from.name=="Wick Terrace") return d.y<0 ? "Wick St" : "Winch Rd";
+        if (to.name=="Shore Street" && from.name=="Ladle Viaduct") return d.y<0 ? "Crown" : "Ferry Terminal";
+        if (to.name=="Tideway") return d.y<0 ? "Helix" : "Port Road";
+        if (to.name=="Terminal Road") return "Terminal Rd";
+        if (to.name=="Ferry Street") return "Ferry St";
+        if (to.name=="Carriage Way") return to.name;
+        if (to.name=="North Bank Boulevard" && from.name=="Gauge Viaduct") return "North Bank";
+        if (to.name=="Survey Road" && from.name=="Orbital Rise") return d.y<0 ? "North Bank" : "Helix Approach";
+        if (to.name=="Survey Road" && from.name=="Claybank Viaduct") return "Survey Rd";
+        if (to.name=="North Bank Boulevard" && from.name=="Flint Rise")
+            return d.x<0 ? "Crown" : "Carriage Way";
+        if (to.name=="Port Road" && from.name=="Return Yard Road") return d.x<0 ? "Tideway" : "Foundry Ave";
+        if (to.name=="Winch Road") return d.x<0 ? "Drift St" : "Quay Blvd";
+        if (to.name=="Ballast Loop") return d.x<0 ? "Foundry Ave" : "Port Road";
         if (to.name=="Wick Street") return "Wick St";
         if (to.name=="Crest Road") return "Crest Rd";
-        if (to.name=="Drift Street" && from.name=="Mint Incline") return "Drift St";
+        if (to.name=="Drift Street") return "Drift St";
         if (to.name=="North Bank Boulevard" && d.x>0) return "North Bank";
     }
     if (city.nodes[node].signal && to.name=="Gantry Road") return d.x<0 ? "Station" : "Foundry";
@@ -552,6 +591,9 @@ std::string_view streetDestination(const City& city,const Road& from,const Road&
         return "Ferry Terminal";
     }
     if (to.name=="Terminal Road" && d.x<0 && from.name=="Ferry Street") return "High Bridge";
+    // Both Seawall arms loop to the same point. Mark the central through road.
+    if (p.y==1700 && to.name=="Breakwater Avenue") return "Breakwater Ave";
+    if (p.y==1700 && to.name=="Seawall") return {};
     if (to.name=="Breakwater Avenue" && d.y<0) return "Seawall";
     if (to.name=="Seawall" && d.x<0) return to.name;
     if (to.name=="Port Road" && d.x<0) return to.name;
@@ -613,6 +655,7 @@ void approachSign(Geo g,const City& city,const Road& r,int node,int detail) {
     }
     if (!primary.first) return;
     const bool pair=secondary.first && (best>=5 || terrace(r) || r.name=="Outer Quay Descent" ||
+                                        r.name=="Sterling Descent" || r.name=="Sterling Street" ||
                                         freightExit(city.nodes[node]) || foundryExit(city.nodes[node]));
     // The top row leaves the cockpit sooner. Give paired boards larger type.
     const float type=pair ? .99f : .88f;
@@ -722,7 +765,7 @@ bool signedApproach(const City& city,const Road& r,int node) {
     if (!r.oneWay && r.kind!=Street::Ridge) {
         for (int id:j.roads) {
             const Road& arm=city.roads[id];
-            if (arm.kind==Street::Ridge || terrace(arm)) return true;
+            if (arm.kind==Street::Ridge || terrace(arm) || arm.name=="Venn Viaduct") return true;
         }
     }
     return j.signal || r.kind==Street::Express || r.name=="Ferry Street" ||
@@ -736,6 +779,8 @@ float advanceDistance(const City& city,const Road& r,int node) {
     // Keep the outer corner of the Breakwater board between the fan stays.
     if (r.deck==Deck::HighBridge) return 202;
     if (r.kind==Street::Express) return 200;
+    // Leave four seconds at speed on the long Gauge and Gate approaches.
+    if (terrace(r) && r.limit>=25) return 4*r.limit;
     // Keep the eastbound board behind the garage camera and the return
     // sign clear of the view from the apron to the Slip 2 clock.
     if (r.name=="Ferry Street" && city.garage.road>=0 &&
@@ -760,18 +805,29 @@ void signSites(const City& city,const Road& r,int node,auto visit) {
         // Measure back from the signal, including the short at-grade approach.
         const int end=approach.a==node ? approach.b : approach.a;
         visit(600-approach.length(),5.5f,[&](Geo at,int detail) {
-            const auto ahead=approach.name=="Rivet Viaduct" ? "Rivet St" :
-                             approach.name=="Carriage Flyover" ? "Platform St" : terminalName(city.nodes[end]);
-            advanceBoard(at,r,ahead,"Signals 600 m",detail);
+            auto ahead=terminalName(city.nodes[end]);
+            const V2 arrival=-approach.outwardAxis(end);
+            for (int arm:city.nodes[end].roads) {
+                const Road& to=city.roads[arm];
+                if ((to.oneWay && to.a!=end) || dot(arrival,to.outwardAxis(end))<.8f) continue;
+                if (to.name=="Rivet Street") ahead="Rivet St";
+                else if (to.name=="Platform Street") ahead="Platform St";
+                else if (to.name=="Mint Street") ahead="Mint St";
+                else ahead=to.name;
+                break;
+            }
+            advanceBoard(at,r,ahead,city.nodes[end].signal ? "Signals 600 m" : "Junction 600 m",detail);
         });
         // Sable crosses Carriage directly above the usual 200 m station.
-        const float distance=approach.name=="Carriage Flyover" ? 260.f : 200.f;
+        // Venn curves through a quarter turn on the long approach to the pass.
+        const float distance=approach.name=="Carriage Flyover" ? 260.f : std::max(200.f,approach.length()+60.f);
         visit(distance-approach.length(),5.5f,[&](Geo at,int detail) {
+            const V2 arrival=-approach.outwardAxis(end);
             std::string_view left,rightTurn;
             for (int arm:city.nodes[end].roads) {
                 const Road& to=city.roads[arm];
                 if (&to==&approach || (to.oneWay && to.a!=end)) continue;
-                const V2 arrow=turnArrow(to,end,forward);
+                const V2 arrow=turnArrow(to,end,arrival);
                 if (arrow.x==0) continue;
                 (arrow.x<0 ? left : rightTurn)=streetDestination(city,approach,to,end);
             }

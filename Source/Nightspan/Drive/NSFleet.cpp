@@ -110,13 +110,6 @@ const Mesh& cachedShell(const TrafficCar& car, int detail) {
     return mesh;
 }
 
-Frame trafficFrame(const City& city, const TrafficCar& car) {
-    float bank = 0;
-    if (car.node < 0 && car.road >= 0 && std::size_t(car.road) < city.roads.size())
-        bank = city.roads[car.road].bank(car.s) * (car.forward ? 1.f : -1.f);
-    return pose(car.p,car.yaw,car.pitch,bank);
-}
-
 std::size_t streetTraffic(Tile& out, const City& city, const Traffic& traffic,
                           V3 focus, double time, int detail, const Frame& eye, float horizontalFov,
                           std::span<std::pair<const TrafficCar*,Frame>> nearCars,float wet) {

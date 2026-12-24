@@ -789,12 +789,18 @@ void frontage(const City& city,const Lot& lot,V3 focus,float range2,auto& submit
         if (d2>range2 && (!friends || std::sqrt(d2)>std::sqrt(range2)+.5f*span)) return;
         strip.origin.z=city.landHeight(strip.origin.xy());
         if (strip.origin.z<0 || !promenade(city,lot,strip,span)) return;
+        // Fathomfold and Shift pickup use the same lease in NSShops.
+        // Keep the exchange on the reserved walk beside the entrance.
+        const bool laundry=lot.zone==Zone::Northline && mixBits(lot.seed^0x9d505u)%5==0;
         if (friends) {
-            submit({strip.point({0,-.62f,0}),lot.yaw+1.26f,0,mixBits(seed+1),lot.zone});
-            submit({strip.point({0,.62f,0}),lot.yaw-1.44f,0,mixBits(seed+2),lot.zone});
+            submit({strip.point({0,-.62f,0}),lot.yaw+1.26f,0,mixBits(seed+1),lot.zone,true,
+                    laundry ? Shift::Linen : Shift::Idle});
+            submit({strip.point({0,.62f,0}),lot.yaw-1.44f,0,mixBits(seed+2),lot.zone,true,
+                    laundry ? Shift::Ticket : Shift::Idle});
         } else {
             auto task=Shift::Idle;
-            if (span && seed%4==0) {
+            if (laundry) task=span ? Shift::Linen : Shift::Ticket;
+            else if (span && seed%4==0) {
                 if (market) task=Shift::Catch;
                 if (lot.zone==Zone::Kiln) task=Shift::Returns;
                 if (lot.zone==Zone::Northline || lot.zone==Zone::WestQuay) task=Shift::Case;
@@ -857,19 +863,58 @@ void nightShift(const Lot& lot,auto& submit) {
     }
 }
 
-void alleyShift(const City& city,const Lot& lot,auto& submit) {
-    if (lot.use!=Lot::Use::Alley || lot.seed%5) return;
-    // Stand in the service strip of a fitted alley. Use the actual fixture
-    // index to clear the cabinets, parked scooters and reels on either side.
-    const float side=lot.seed&1 ? 1.f : -1.f;
-    const float along=.001f*((lot.seed>>8)%3500)-1.75f;
-    Frame strip=pose(lot.base,lot.yaw);
-    strip.origin=strip.point({along,1.62f*side,0});
-    if (!clearFrontages(city,lot,strip,0)) return;
-    const bool freight=lot.zone==Zone::Kiln || lot.zone==Zone::Breakwater;
-    const auto task=freight ? Shift::Gauge : lot.zone==Zone::Lantern ? Shift::Returns :
-                    lot.zone==Zone::Northline ? Shift::Ticket : Shift::Idle;
-    submit({strip.origin,lot.yaw-side*.79f,0,lot.seed,lot.zone,true,task});
+// Yard fixtures belong to the cell of the yard, even across a tile seam.
+// Use the installed equipment after packing so no worker moves a driveway.
+void yardShift(const Cell& cell,const Footprint& fixture,V3 focus,float radius,auto& submit) {
+    const bool cabinet=fixture.size.x==.54f && fixture.size.y>=1.12f && fixture.size.y<=1.64f &&
+                       fixture.height>=1.38f && fixture.height<=2.12f;
+    const bool power=fixture.size.x==1.62f && fixture.size.y==3.28f && fixture.height==1.81f;
+    const bool locker=fixture.size.x==.88f && fixture.size.y==2.68f && fixture.height==2.22f;
+    const bool counter=fixture.size.x==1.56f && fixture.size.y==2.78f && fixture.height==2.48f;
+    if (!(cabinet || power || locker || counter) || len2(fixture.base-focus)>(radius+2)*(radius+2)) return;
+    const auto use=cabinet ? Lot::Use::Alley : power ? Lot::Use::Loading : Lot::Use::Court;
+    for (const Lot& yard:cell.yards) {
+        if (yard.use!=use) continue;
+        const V2 delta=fixture.base.xy()-yard.base.xy();
+        if (len2(delta)>.25f*len2(yard.size)) continue;
+        const V2 front=dir(yard.yaw);
+        const float x=dot(front,delta),y=cross(front,delta);
+        if (std::abs(x)>yard.size.x*.5f || std::abs(y)>yard.size.y*.5f) continue;
+
+        const Zone zone=yard.zone;
+        const bool port=zone==Zone::WestQuay || zone==Zone::Kiln;
+        if (yard.seed%(power || (port && cabinet) ? 2 : 3)) return;
+        const unsigned seed=mixBits(yard.seed);
+        if (cabinet) {
+            // Stand off the end of the cabinet, inside its service strip.
+            // The other end of the alley holds the rail and parked equipment.
+            const float side=y>0 ? 1.f : -1.f;
+            const float end=x>0 ? 1.f : -1.f;
+            const V3 p=fixture.base-V3{front*(end*(fixture.size.y*.5f+.82f))+right(front)*(.05f*side),0};
+            auto task=Shift::Idle;
+            if (zone==Zone::Lantern) task=Shift::Returns;
+            else if (fixture.height==2.12f || (zone==Zone::WestQuay && (seed&4))) task=Shift::Ticket;
+            else if (zone==Zone::Kiln && (seed&4)) task=Shift::Returns;
+            else if (seed&2) task=Shift::Gauge;
+            submit({p,yard.yaw+(end<0 ? Pi : 0.f)-end*side*.19f,0,seed,zone,true,task});
+            return;
+        }
+        const Frame bay=pose(fixture.base,fixture.yaw);
+        if (power) {
+            // Read the pack at the indicator end, clear of the truck approach.
+            submit({bay.point({1.46f,.94f,0}),fixture.yaw+Pi-.16f,0,seed,zone,true,Shift::Gauge});
+            return;
+        }
+        // Face the ticket slot or the open half of the serving hatch.
+        // Keep the full central four metres free for through traffic.
+        const float hand=seed&8 ? 1.f : -1.f;
+        const V3 p=bay.point(locker ? V3{1.21f,.29f*hand,0} : V3{1.75f,.54f*hand,0});
+        if (std::abs(cross(front,p.xy()-yard.base.xy()))<2.48f) return;
+        const auto task=locker ? (zone==Zone::Northline && (seed&4) ? Shift::Linen : Shift::Ticket) :
+                        zone==Zone::Lantern ? Shift::Catch : Shift::Idle;
+        submit({p,fixture.yaw+Pi+hand*(locker ? .4f : .68f),0,seed,zone,true,task});
+        return;
+    }
 }
 
 void passengers(const Footprint& stop,auto& submit) {
@@ -935,9 +980,10 @@ void streetLife(Mesh& out,const City& city,V3 focus,double time,int detail) {
         for (int x=cellCoord(focus.x-reach);x<=cellCoord(focus.x+reach);++x) {
             auto cell=city.cells.find(cellKey(x,y));
             if (cell==city.cells.end()) continue;
-            for (const Footprint& fixture:cell->second.fixtures) passengers(fixture,submit);
-            if (detail<2) for (const Lot& yard:cell->second.yards)
-                if (len2(yard.base-focus)<(radius+3)*(radius+3)) alleyShift(city,yard,submit);
+            for (const Footprint& fixture:cell->second.fixtures) {
+                passengers(fixture,submit);
+                if (detail<2) yardShift(cell->second,fixture,focus,radius,submit);
+            }
             for (int id:cell->second.lots) {
                 const Lot& lot=city.lots[id];
                 if (len2(lot.base-focus)>=reach*reach) continue;

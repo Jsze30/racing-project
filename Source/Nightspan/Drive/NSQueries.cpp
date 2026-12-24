@@ -321,6 +321,46 @@ static void fitLanding(const City& city, int node, V2 p, Hit& hit) {
     }
 }
 
+// Invert Road::surface only after choosing the road and deck. On a bend
+// the nearest chord can end on the other side of the shared cross section.
+static void fitCrossSection(const Road& road, V2 p, Hit& hit) {
+    if (hit.distance > QueryMargin || road.path.size() == 2) return;
+    int i = hit.segment;
+    for (;;) {
+        const V3 a = road.path[i], b = road.path[i + 1];
+        const V2 delta = (b - a).xy();
+        if (i == hit.segment && cross(delta, hit.tangent.xy()) == 0) return;
+        const V3 first = spanTangent(road, i, 0), last = spanTangent(road, i, 1);
+        const float start = dot(first.xy(), p - a.xy());
+        const float finish = dot(last.xy(), b.xy() - p);
+        if (start < 0 || finish < 0) {
+            if (i != hit.segment) return;
+            i += start < 0 ? -1 : 1;
+            if (i < 0 || i + 1 >= int(road.path.size())) return;
+            continue;
+        }
+
+        // At the station, the horizontal displacement is perpendicular to
+        // the interpolated tangent. Use the stable root, including straight spans.
+        const float curve = dot((last - first).xy(), delta);
+        const float linear = start + finish - curve;
+        const float root = std::sqrt(std::max(0.f, linear * linear + 4 * curve * start));
+        if (linear + root <= 0) return;
+        const float t = sat(2 * start / (linear + root));
+        hit.segment = i;
+        hit.s = lerp(road.arc[i], road.arc[i + 1], t);
+        hit.p = lerp(a, b, t);
+        hit.tangent = unit(lerp(first, last, t), hit.tangent);
+        hit.offset = cross(unit(hit.tangent.xy()), p - hit.p.xy());
+        hit.distance = std::abs(hit.offset);
+        const float lateral = clamp(hit.offset, -road.halfWidth, road.halfWidth);
+        const float slope = crossSlope(road, hit.s, lateral);
+        hit.groundZ = hit.p.z - lateral * slope;
+        hit.bank = std::atan(slope);
+        return;
+    }
+}
+
 Hit City::sample(V3 p, int preferred) const {
     Hit hit;
     float best = std::numeric_limits<float>::infinity();
@@ -391,6 +431,7 @@ Hit City::sample(V3 p, int preferred) const {
     }
     if (hit.valid()) {
         const Road& road = roads[hit.road];
+        fitCrossSection(road, p.xy(), hit);
         const float fromEnd = road.length() - hit.s;
         const int node = hit.s < fromEnd ? road.a : road.b;
         if (node >= 0 && std::min(hit.s, fromEnd) < QueryMargin && nodes[node].roads.size() > 2)
@@ -420,7 +461,10 @@ static bool onReturn(const City& city, V3 p, const Hit& hit) {
         if (std::abs(c.a.z - hit.groundZ) > 1.f || std::max(len2(a), len2(b)) > reach2 + .01f) continue;
         const V2 from = point - a, to = b - point;
         const float side = cross(b - a, from);
-        if (cross(b, point) >= 0 && cross(point, a) >= 0 && side <= 0) return true;
+        // Adjacent triangles share a radial seam. Roundoff at city scale
+        // must not create a one-point hole between two valid deck faces.
+        const float epsilon = .00025f * cut;
+        if (cross(b, point) >= -epsilon && cross(point, a) >= -epsilon && side <= 0) return true;
         // The walk meets the mouth squarely, not along a ray from the center.
         if (side >= 0 && cross((c.backA - c.a).xy(), from) <= 0 &&
             cross((c.backB - c.b).xy(), to) <= 0 &&
@@ -484,11 +528,145 @@ static bool forkLip(const City& city, V3 p, const Hit& hit, float& height, V2* s
     return false;
 }
 
-// Roll over the real channel, curb or dropped crossing without moving the
-// whole chassis when only one tire has reached the sidewalk.
+// The rendered panel can twist on a grade. Use Geo::panel's diagonal and
+// the plane under the contact point for both elevation and tire normal.
+static float curbPanel(V2 point,V3 a,V3 b,V3 c,V3 d,V2* slope) {
+    const V3 abc=cross(b-a,c-a),acd=cross(c-a,d-a);
+    auto plane=[&](V3 origin,V3 first,V3 second,V3 diagonal) {
+        const bool before=cross(diagonal.xy(),point-origin.xy())<=0;
+        // At the end of a crease one triangle collapses to an edge.
+        constexpr float minArea=1.e-6f;
+        const V3 n=second.z<=minArea || (first.z>minArea && before) ? first : second;
+        const V2 grade=n.z>minArea ? -n.xy()/n.z : V2{};
+        if (slope) *slope=grade;
+        return origin.z+dot(grade,point-origin.xy());
+    };
+    const float agreement=dot(abc,acd);
+    if (agreement<=0 || agreement*agreement<.999999f*len2(abc)*len2(acd)) {
+        const V3 bcd=cross(c-b,d-b),bda=cross(d-b,a-b);
+        if (dot(unit(bcd,Up),unit(bda,Up))>dot(unit(abc,Up),unit(acd,Up)))
+            return plane(b,bcd,bda,d-b);
+    }
+    return plane(a,abc,acd,c-a);
+}
+
+// The curb index splits a driveway at each wing and rim. The apron behind
+// it spans the entire parent panel, with one terrain sample at either end.
+static float rearApron(const City& city,V2 point,const std::vector<Curb>& curbs,
+                       const Curb& curb,V2* slope) {
+    const Curb* first=&curb;
+    const Curb* last=&curb;
+    if (curb.driveway) {
+        while (first!=&curbs.front() && first[-1].driveway && len2(first[-1].b-first->a)==0) --first;
+        while (last!=&curbs.back() && last[1].driveway && len2(last->b-last[1].a)==0) ++last;
+    }
+    const V3 a=first->backA+Up*Curb::top,b=last->backB+Up*Curb::top;
+    const V2 runA=first->runA,runB=last->runB;
+    const float zA=city.landHeight(a.xy()+runA),zB=city.landHeight(b.xy()+runB);
+    V3 p=a,q=b,u,v;
+    for (float t:{.15f,.33f,.67f,.85f,1.f}) {
+        const float fall=smooth(0,1,t);
+        u={a.xy()+runA*t,lerp(a.z,zA,fall)};
+        v={b.xy()+runB*t,lerp(b.z,zB,fall)};
+        if (t==1.f || cross((v-u).xy(),point-u.xy())<=0) break;
+        p=u;
+        q=v;
+    }
+    // On a graded block the ground can emerge through the last band.
+    const float height=curbPanel(point,p,q,v,u,slope);
+    V2 grade;
+    const float land=city.landHeight(point,slope ? &grade : nullptr);
+    if (height>=land) return height;
+    if (slope) *slope=grade;
+    return land;
+}
+
+static float curbHeight(V2 point,const Curb& c,float radius,V2* slope) {
+    const V3 outA{unit((c.backA-c.a).xy()),0},outB{unit((c.backB-c.b).xy()),0};
+    const V3 lipA=c.a+Curb::channel*outA-Up*Curb::depth,lipB=c.b+Curb::channel*outB-Up*Curb::depth;
+    const V3 topA=lipA+Up*c.heightA,topB=lipB+Up*c.heightB;
+    const V3 rimA=topA+outA*Curb::nose,rimB=topB+outB*Curb::nose;
+    auto before=[&](V3 a,V3 b) {return cross((b-a).xy(),point-a.xy())<0;};
+    if (before(rimA,rimB)) {
+        // A rolling tire contacts the riser before its axle reaches it.
+        // A point query instead follows the channel and the 2 cm bevel.
+        constexpr float bevel=.02f;
+        const V3 noseA=topA+outA*bevel,noseB=topB+outB*bevel;
+        if (!before(noseA,noseB)) return curbPanel(point,noseA,noseB,rimB,rimA,slope);
+        if (radius<=0) {
+            if (before(lipA,lipB)) return curbPanel(point,c.a,c.b,lipB,lipA,slope);
+            return curbPanel(point,topA-Up*bevel,topB-Up*bevel,noseB,noseA,slope);
+        }
+        // Invert the tapered strip so a tire follows the same side rays
+        // through a tight turn or a transition between sidewalk widths.
+        const V2 left=(c.backA-c.a).xy(),rightEdge=(c.backB-c.b).xy();
+        const float a=cross(left,point-c.a.xy()),b=cross(rightEdge,c.b.xy()-point);
+        const float taper=cross(rightEdge-left,(c.b-c.a).xy());
+        const float linear=a+b-taper;
+        const float root=std::sqrt(std::max(0.f,linear*linear+4.f*taper*a));
+        const float f=a==0.f ? 0.f : sat(2.f*a/(linear+std::copysign(root,a)));
+        const V3 edge=lerp(c.a,c.b,f),back=lerp(c.backA,c.backB,f);
+        const V2 out=(back-edge).xy();
+        const float offset=dot(point-edge.xy(),out)/std::max(.001f,len(out));
+        const float lip=lerp(c.heightA,c.heightB,f);
+        const float base=edge.z-Curb::depth*sat(offset/Curb::channel);
+        const float reach=std::sqrt(std::max(0.f,lip*(2*radius-lip)));
+        return base+lip*smooth(Curb::channel-reach,Curb::channel+.015f,offset);
+    }
+    const V3 rearA=c.backA+Up*Curb::top,rearB=c.backB+Up*Curb::top;
+    if (c.driveway && c.heightA!=c.heightB) {
+        // drivewayWalk folds each wing from the low rim to the high rear.
+        auto crease=[](V3 rim,V3 back,float height) {
+            if (height==Curb::rise) return back;
+            if (height==Curb::entrance) return rim;
+            V3 v=lerp(rim,back,(height-Curb::entrance)/(Curb::rise-Curb::entrance));
+            v.z=rim.z;
+            return v;
+        };
+        const V3 a=crease(rimA,rearA,c.heightA),b=crease(rimB,rearB,c.heightB);
+        if (before(a,b)) return curbPanel(point,rimA,rimB,b,a,slope);
+        return curbPanel(point,a,b,rearB,rearA,slope);
+    }
+    return curbPanel(point,rimA,rimB,rearB,rearA,slope);
+}
+
+static bool curbSupport(const City& city,V3 p,const Hit& hit,float radius,float& height,V2* slope) {
+    const int cx=cellCoord(p.x), cy=cellCoord(p.y);
+    for (int y=cy-1; y<=cy+1; ++y) {
+        for (int x=cx-1; x<=cx+1; ++x) {
+            const auto it=city.cells.find(cellKey(x,y));
+            if (it==city.cells.end()) continue;
+            for (const Curb& c : it->second.curbs) {
+                const V2 from=(p-c.a).xy(),to=(c.b-p).xy();
+                if (dot(from,to)<-25 || std::abs(c.a.z-hit.groundZ)>1.f) continue;
+                const V2 left=(c.backA-c.a).xy(),rightEdge=(c.backB-c.b).xy();
+                const float a=cross(left,from),b=cross(rightEdge,to);
+                // Reject the reversed wedge past the focus of an inside bend.
+                if (a>0 || b>0 || a+b>-.0001f || cross((c.b-c.a).xy(),from)<0) continue;
+                const V2 rear=(c.backB-c.backA).xy(),beyond=(p-c.backA).xy();
+                if (cross(rear,beyond)>0) {
+                    if (len2(c.runA)+len2(c.runB)==0) continue;
+                    // Allow for float rounding where a cut meets the unsplit toe.
+                    const V2 toe=c.backA.xy()+c.runA,across=c.backB.xy()+c.runB-toe;
+                    if (cross(across,p.xy()-toe)>.00035f*len(across)) continue;
+                    height=rearApron(city,p.xy(),it->second.curbs,c,slope);
+                } else {
+                    height=curbHeight(p.xy(),c,radius,slope);
+                }
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 float City::driveHeight(V3 p, const Hit& hit, V2* slope) const {
     if (!hit.valid() || std::abs(p.z-hit.groundZ)>1.f) return landHeight(p.xy(),slope);
     const Road& road=roads[hit.road];
+    float height;
+    if (road.deck==Deck::Ground && road.kind!=Street::Ridge && !road.oneWay && hit.distance<=QueryMargin &&
+        (hit.distance>road.halfWidth || hit.s==0 || hit.s==road.length() || apron(road)) &&
+        curbSupport(*this,p,hit,0,height,slope)) return height;
     const float edge=hit.distance-road.edgeRadius();
     if (edge<=0 || (road.maintenanceWalk(hit.s) && edge<=Road::walkWidth) || onReturn(*this,p,hit)) {
         if (slope) {
@@ -526,55 +704,8 @@ float City::tireHeight(V3 p, const Hit& road, float radius) const {
         float lip;
         return forkLip(*this,p,road,lip) ? lip : landHeight(p.xy());
     }
-    const int cx=cellCoord(p.x), cy=cellCoord(p.y);
-    for (int y=cy-1; y<=cy+1; ++y) {
-        for (int x=cx-1; x<=cx+1; ++x) {
-            const auto it = cells.find(cellKey(x,y));
-            if (it == cells.end()) continue;
-            for (const Curb& c : it->second.curbs) {
-                const V2 from = (p-c.a).xy(), to = (c.b-p).xy();
-                if (dot(from,to) < -25 || std::abs(c.a.z-ground) > 1.f) continue;
-                const V2 left=(c.backA-c.a).xy(), rightEdge=(c.backB-c.b).xy();
-                const float a = cross(left,from), b = cross(rightEdge,to);
-                // Past the focus of an inside bend both side rays reverse.
-                // Reject that second wedge before extending the strip.
-                if (a>0 || b>0 || a+b>-.0001f) continue;
-                const V2 rear=(c.backB-c.backA).xy(), beyond=(p-c.backA).xy();
-                const float d=cross(rear,beyond);
-                if (d>0 && len2(c.runA)+len2(c.runB)>0) {
-                    const V2 spread=c.runB-c.runA;
-                    if (cross(rear+spread,beyond-c.runA)>0) continue;
-                    // Solve cross(rear+t*spread, beyond-t*runA) == 0.
-                    // The two ends can taper independently at a merge.
-                    const float k=cross(rear,c.runA)-cross(spread,beyond);
-                    const float root=std::sqrt(std::max(0.f,k*k+4*d*cross(spread,c.runA)));
-                    if (k+root<=0) continue;
-                    const float t=sat(2*d/(k+root));
-                    const V2 along=rear+spread*t;
-                    const float station=sat(dot(beyond-c.runA*t,along)/std::max(1.e-8f,len2(along)));
-                    const float top=lerp(c.backA.z,c.backB.z,station)+Curb::top;
-                    return lerp(top,landHeight(p.xy()),smooth(0,1,t));
-                }
-                // Invert the tapered strip. Its side vectors have different
-                // lengths on mixed-width junctions and turn through corners.
-                const float taper = cross(rightEdge-left,(c.b-c.a).xy());
-                const float linear = a+b-taper;
-                const float root = std::sqrt(std::max(0.f,linear*linear+4.f*taper*a));
-                const float f = a == 0.f ? 0.f : sat(2.f*a/(linear+std::copysign(root,a)));
-                const V3 edge=lerp(c.a,c.b,f), back=lerp(c.backA,c.backB,f);
-                const V2 out=(back-edge).xy(), delta=(p-edge).xy();
-                const float width=len(out), offset=dot(delta,out)/std::max(.001f,width);
-                if (offset < 0 || offset > width+.02f || len2(delta)>=(width+.025f)*(width+.025f)) continue;
-                const float lip = lerp(c.heightA,c.heightB,f);
-                const float base=edge.z-Curb::depth*sat(offset/Curb::channel);
-                // The leading edge of the tire reaches the riser before the axle.
-                const float reach=std::sqrt(std::max(0.f,lip*(2*radius-lip)));
-                const float up=smooth(Curb::channel-reach,Curb::channel+.015f,offset);
-                const float ramp=sat((offset-Curb::channel-Curb::nose)/std::max(.01f,width-Curb::channel-Curb::nose));
-                return lerp(base+up*lip,back.z+Curb::top,ramp);
-            }
-        }
-    }
+    float height;
+    if (curbSupport(*this,p,road,radius,height,nullptr)) return height;
     // The apron has a narrow separator and a pad directly behind the
     // curb. Only the merge beyond station 32 has a full-width shoulder.
     if (apron(span) && road.s<32 && (road.distance>road.halfWidth ||

@@ -18,7 +18,9 @@ struct Spec {
     float length=0,width=0,height=0,wheelbase=0,track=0,frontRadius=0,rearRadius=0;
     float mass=0,frontWeight=0,cg=0,frontRide=0,rearRide=0,frontBar=0,rearBar=0;
     float mu=0,slipRatio=0,frontSlip=0,rearSlip=0,drag=0,downforce=0;
-    float driveFront=0,finalDrive=0,redline=0,idle=0,maxSpeed=0,brakeBias=0;
+    float driveFront=0,finalDrive=0,redline=0,idle=0,maxSpeed=0;
+    // Nominal front share under 0.7 g braking on level ground.
+    constexpr float brakeBias() const {return frontWeight + .7f*cg/wheelbase;}
     std::array<float,9> ratios{}; // Forward gears from index 0, zero terminator if fewer than nine.
     std::array<float,5> torque{}; // Nm at normalized engine speed 0, .25, .5, .75, 1.
     V3 eye{};
@@ -138,7 +140,7 @@ struct Vehicle {
     bool overboard=false;
     float waterTime=-1;
     V3 splashOrigin{}, entryVelocity{};
-    float exhaustPulse=0; // Brief ignition at the exhaust after a loaded shift or throttle change.
+    float exhaustPulse=0; // Exhaust flame envelope from sustained load, shifts and throttle changes.
     float crashScale=1; // Damage response at the instant of contact. Impulses remain physical.
     float regeneration=0; // Fraction of rated energy recovery delivered by the tires.
     int gear=1,road=-1; // -1 denotes reverse.
@@ -183,6 +185,7 @@ struct TrafficCar {
     float height()const;
     float mass()const;
 };
+Frame trafficFrame(const City& city,const TrafficCar& car);
 struct Traffic {
     static constexpr int Capacity=32;
     void resolveContacts(const City& city,Vehicle& player,V3 previous,const V3* previousCars,float dt);

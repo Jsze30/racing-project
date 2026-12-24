@@ -154,7 +154,10 @@ RGB tubeColor(Zone zone,int room,unsigned seed) {
     case Zone::Lantern:
         if (room==10) return 0x7adacb;
         if (room==7) return ivory;
-        return seed&1 ? 0xff5245 : 0xff4886;
+        if (room==8) return 0xffab57;  // Broth counters
+        if (room==14) return 0x85c6ee; // Marine radio
+        if (room==11) return 0xf6acc1; // Alterations
+        return seed&1 ? 0xff6951 : 0xff6292;
     case Zone::Crown:
         switch (room) {
         case 0: case 3: return 0xb6daff;
@@ -243,16 +246,30 @@ RGB shopLight(Zone zone,int room) {
     }
 }
 
-void fascia(Geo g,Zone zone,float width,unsigned seed,bool branded,bool closed,RGB tube,
+// Keep long names inside the rim. Give shorter ones wider strokes for
+// oblique views along the curb, without stretching a three-letter word across the shop.
+float signText(Geo g,V3 center,std::string_view name,float width,float height,Mat ink) {
+    const float pitch=width/name.size();
+    const float h=std::min(height,pitch/.58f);
+    const float advance=std::min(pitch,.72f*h);
+    g.text(center,read,Up,name,h,ink,advance/h);
+    return advance*name.size();
+}
+
+Mat signPaper(RGB tube) {
+    return {mixColor(tube,ivory,.58f),.76f,0,.84f};
+}
+
+void fascia(Geo g,Zone zone,float width,unsigned seed,bool branded,bool closed,bool paper,RGB tube,
             std::string_view name,RGB paint) {
     const float inset=branded ? .88f : 0.f;
-    const float height=branded ? .91f : .61f+.10f*((seed>>3)%4);
-    const float h=std::min(height*.74f,(width-inset-.48f)/(.58f*name.size()));
-    const bool paper=!closed && !branded && (seed&4);
-    const Mat ink=closed ? (zone==Zone::Lantern ? lit(0xd8ceba,.64f) : Mat{0xb1a99d}) :
-                  paper ? shadow : lit(branded?markColor(zone):tube,6.4f);
-    const Mat face=paper ? lit(mixColor(tube,ivory,.82f),1.68f) :
-                   Mat{paint,.29f,.26f,closed?.12f:.48f,Surface::Paint};
+    const float height=branded ? .91f : .72f+.06f*((seed>>3)%4);
+    // Keep the shuttered stalls legible in the shade without lighting the
+    // entire cabinet. The brighter tubes belong to the open shops.
+    const Mat ink=closed ? lit(0xf3e3c5,2.75f) :
+                  paper ? shadow : lit(branded?markColor(zone):tube,branded?4.8f:5.4f);
+    const Mat face=paper ? signPaper(tube) :
+                   Mat{tint(paint,.68f),.57f,.08f,closed?.12f:.32f,Surface::Paint};
     // The folded rim catches daylight above the inset enamel or paper face.
     const Mat rim=zone==Zone::Crown || (seed&32) ? brass : nickel;
     g.box({1.13f,0,0},{.10f,width,height},shadow);
@@ -266,10 +283,16 @@ void fascia(Geo g,Zone zone,float width,unsigned seed,bool branded,bool closed,R
                {1.206f,y-side*.03f,-z+side*.03f},rim);
     }
     if (branded) mark(g,{1.21f,width*.5f-.53f,0},.72f,zone,ink);
-    lettering(g,{1.21f,-inset*.5f,0},name,h,ink);
-    if (!closed && !paper && (seed&2)) {
+    const float x=paper ? 1.196f : 1.21f;
+    const float span=signText(g,{x,-inset*.5f,0},name,width-inset-.48f,height*.87f,ink);
+    // Use the spare space on short market names for a pair of painted rules.
+    if (zone==Zone::Lantern && !closed && width-span>1.3f) {
+        const float run=(width-span)*.5f-.36f;
         for (float side : {-1.f,1.f})
-            front(g,1.20f,side*(width*.5f-.13f),0,.039f,height-.23f,lit(tube,6));
+            front(g,x,side*(w-.18f-run*.5f),0,run,.045f,paper ? shadow : lit(tube,2.2f));
+    } else if (!closed && !paper && (seed&2)) {
+        for (float side : {-1.f,1.f})
+            front(g,1.20f,side*(width*.5f-.13f),0,.039f,height-.23f,lit(tube,3.2f));
     } else {
         for (float side : {-1.f,1.f})
             for (float z : {-.5f,.5f})
@@ -279,11 +302,14 @@ void fascia(Geo g,Zone zone,float width,unsigned seed,bool branded,bool closed,R
 
 std::string_view bladeCopy(Zone zone,int room) {
     switch (room) {
-    case 0: return zone==Zone::Crown ? "BANK" : "PASS";
+    case 0: return zone==Zone::Crown ? "BANK" : "FARE";
     case 1: return zone==Zone::WestQuay ? "PARK" : "DATA";
     case 2: return "BOOKS";
     case 3: return zone==Zone::WestQuay ? "PASS" : "DESK";
-    case 4: return zone==Zone::Crown ? "BAR" : "OPEN";
+    case 4:
+        if (zone==Zone::Crown) return "BAR";
+        if (zone==Zone::Northline) return "RAIL";
+        return zone==Zone::Highbank ? "BEDS" : "OPEN";
     case 6: return zone==Zone::Lantern ? "DINE" : "CAFE";
     case 7: return zone==Zone::Helix ? "READ" : "TEA";
     case 8: return zone==Zone::Lantern ? "SOUP" : "CAFE";
@@ -309,12 +335,11 @@ void blade(Geo g,Zone zone,RGB tube,bool branded,RGB paint,int room,bool paper) 
     g.box({x,0,z},{w,.105f,h},anodized);
     for (float side : {-1.f,1.f}) {
         Geo face=g.local({x,side*.061f,z},side*Pi*.5f);
-        front(face,0,0,0,w-.064f,h-.064f,paper ? lit(mixColor(tube,ivory,.62f),1.48f) : lit(paint,.75f));
-        if (branded) mark(face,{.012f,0,0},.63f,zone,lit(markColor(zone),7));
+        front(face,0,0,0,w-.064f,h-.064f,paper ? signPaper(tube) : lit(tint(paint,.68f),.32f));
+        if (branded) mark(face,{.012f,0,0},.63f,zone,lit(markColor(zone),5.f));
         else {
             const auto copy=bladeCopy(zone,room);
-            const float height=std::min(.53f,(w-.15f)/(.58f*copy.size()));
-            lettering(face,{.012f,0,paper ? 0.f : .044f},copy,height,paper ? shadow : lit(tube,5.6f));
+            signText(face,{.012f,0,paper ? 0.f : .044f},copy,w-.15f,.58f,paper ? shadow : lit(tube,5.4f));
             if (!paper) front(face,.012f,0,-.275f,w-.25f,.031f,lit(ivory,3.6f));
         }
     }
@@ -1426,7 +1451,7 @@ void wingBay(Geo g,float width,Zone zone,unsigned seed,int kind,unsigned& seen,
         if (shutter) front(g,.34f,0,1.61f,w,2.70f,anodized);
         else if (w>=8.f) front(g,.86f,0,2.46f,w,.074f,anodized);
         front(g,.36f,0,shutter?2.59f:2.88f,w,shutter?.42f:.11f,lit(light,shutter?.48f:2.9f));
-        if (panel) front(g,.38f,signY,mid,signWidth,signHeight-.09f,lit(accent,letters?.46f:1.37f));
+        if (panel) front(g,.38f,signY,mid,signWidth,signHeight-.09f,letters ? lit(accent,.46f) : signPaper(accent));
         front(g,.41f,0,.53f,w,.46f,anodized);
         return;
     }
@@ -1437,9 +1462,8 @@ void wingBay(Geo g,float width,Zone zone,unsigned seed,int kind,unsigned& seen,
         return;
     }
     if (panel) {
-        float height=std::min(signHeight*.82f,(signWidth-.18f)/(.58f*name.size()));
-        front(g,depth+.01f,signY,mid,signWidth,signHeight-.09f,letters ? shadow : lit(accent,1.63f));
-        lettering(g,{depth+.024f,signY,mid},name,height,letters ? lit(accent,4.8f) : shadow);
+        front(g,depth+.01f,signY,mid,signWidth,signHeight-.09f,letters ? shadow : signPaper(accent));
+        signText(g,{depth+.024f,signY,mid},name,signWidth-.18f,signHeight*.85f,letters ? lit(accent,4.8f) : shadow);
     } else {
         front(g,depth+.01f,0,3.15f,w*.68f,.035f,seed&1 ? brass : lit(accent,3.8f));
     }
@@ -1653,6 +1677,12 @@ void shopGeometry(Tile& out,const Lot& lot,int detail) {
     const RGB tube=tubeColor(zone,room,style);
     constexpr RGB stallPaint[]={0x762b2c,0x284448,0x583829,0x2e343a,0x92322c,0x444c32};
     const RGB paint=market ? stallPaint[(style>>11)%6] : tint(finish(zone),.75f+.13f*(style%5));
+    // Reserve enamel for the diner, broth counter and night market so
+    // the printed light boxes don't run together along the street.
+    const bool paper=!closed && !branded && (layout&128) &&
+                     (!market || room==10 || room==11 || room==14 || room==7);
+    // At distance the single face stands in for both the lettering and its ground.
+    const Mat distantSign=paper ? signPaper(tube) : lit(mixColor(paint,branded?markColor(zone):tube,.55f),.96f);
     const float signWidth=std::min(2*half-1.f,branded ? 7.3f : 2.36f+.34f*name.size()+.21f*(style%4));
     const float signY=side*(half-signWidth*.5f-.42f)*((style&8) ? .92f : -.55f);
     const float signZ=market ? 3.63f : 3.55f+.03f*((style>>4)%4);
@@ -1662,7 +1692,7 @@ void shopGeometry(Tile& out,const Lot& lot,int detail) {
     Geo g{out.mesh,origin};
     if (detail>=2) {
         if (!closed) {
-            front(g,.24f,signY,signZ,signWidth,.76f,lit(tube,1.82f));
+            front(g,.24f,signY,signZ,signWidth,.76f,distantSign);
             front(g,.23f,door,1.63f,2.3f,2.36f,lit(light,1.02f));
         }
         return;
@@ -1744,7 +1774,7 @@ void shopGeometry(Tile& out,const Lot& lot,int detail) {
             if (market) front(g,.06f,0,1.84f,2*half,.12f,tidePaint);
             return;
         }
-        front(g,1.08f,signY,signZ,signWidth,.76f,lit(branded?markColor(zone):tube,1.62f));
+        front(g,1.08f,signY,signZ,signWidth,.76f,distantSign);
         g.interior({.19f,door,1.46f},read,adjoiningRoom(room),2.18f,2.18f,1.92f);
         front(g,.25f,door,1.46f,.078f,2.18f,anodized);
         front(g,.20f,door,2.68f,2.18f,.12f,lit(light,3));
@@ -1764,7 +1794,7 @@ void shopGeometry(Tile& out,const Lot& lot,int detail) {
         g.interior({1.08f,door,1.54f},read,adjoiningRoom(room),2.30f,2.48f,1.92f);
         front(g,1.115f,door,1.39f,.078f,2.18f,anodized);
         front(g,1.09f,door,2.61f,2.22f,.26f,lit(light,3));
-        front(g,1.08f,signY,signZ,signWidth,.76f,lit(branded?markColor(zone):tube,1.62f));
+        front(g,1.08f,signY,signZ,signWidth,.76f,distantSign);
         if (loading) {
             front(g,1.08f,display,2.13f,wide?3.8f:1.8f,.36f,lit(light,1.68f));
         } else {
@@ -1798,7 +1828,7 @@ void shopGeometry(Tile& out,const Lot& lot,int detail) {
             else displayCase(bay,zone,shopLight(zone,sideRoom),tube,layout,vending,sideRoom,frame);
         }
     }
-    fascia(g.local({0,signY,signZ}),zone,signWidth,layout>>5,branded,closed,tube,name,paint);
+    fascia(g.local({0,signY,signZ}),zone,signWidth,layout>>5,branded,closed,paper,tube,name,paint);
     if (closed) return;
     if (!loading && ((crown && !inland) || ((layout&2) && (branded || style%3==0))))
         blade(g.local({0,side*(half-.08f),0}),zone,tube,branded,paint,room,!branded && (style&32));
