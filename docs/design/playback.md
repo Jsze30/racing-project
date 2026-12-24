@@ -63,7 +63,8 @@ Use either a key sequence or a CSV drive in a single run.
 For a stick, trigger or mouse axis, use `start.key.duration.amount` with the key rate equal to the frame rate.
 For example, `-NightKeys=0.Gamepad_RightTriggerAxis.120.40,30.Gamepad_LeftX.25.-35` holds 40% throttle and steers left at 35% for 25 frames.
 Mouse amounts are counts per frame, so `-NightKeys=0.P,12.MouseX.60.10` orbits the photo camera by 600 counts.
-Axis amounts range from -100 to 100 and each continuous stroke lasts up to one minute.
+Mouse counts range from -8192 to 8192 and pad percentages range from -100 to 100.
+Each continuous stroke lasts up to one minute.
 Simulated input cannot verify OS focus changes or a physical keyboard or controller.
 
 Use headerless CSV with three columns in order, `steer,throttle,brake`.

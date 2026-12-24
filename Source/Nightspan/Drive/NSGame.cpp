@@ -112,7 +112,10 @@ void show(Game& game, Screen next, int focus = 0) {
     if (next == Screen::Garage) game.previewFinish = game.finishes[focus];
     game.resetTime = 0;
     game.needResetRelease = game.filtered.reset;
+    // The frozen lens still faces backward if Q was held when pausing.
+    const bool rearView = game.filtered.lookBack;
     game.filtered = {};
+    game.filtered.lookBack = rearView;
     game.accumulator = 0;
     game.previous = game.player;
     if (game.previewing()) {

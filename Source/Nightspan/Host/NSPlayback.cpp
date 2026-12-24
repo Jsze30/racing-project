@@ -196,7 +196,9 @@ class DrivePlayback final : public Playback {
                 const bool mouse = key == EKeys::MouseX || key == EKeys::MouseY;
                 int32 value = 0;
                 if (n != 4 || keyHz != fps || duration > 60*fps || (!mouse && !key.IsGamepadKey()) ||
-                    !FDefaultValueHelper::ParseInt(fields[3], value) || value < -100 || value > 100) return false;
+                    !FDefaultValueHelper::ParseInt(fields[3], value)) return false;
+                const int32 limit = mouse ? 8192 : 100;
+                if (value < -limit || value > limit) return false;
                 for (int32 t = start; t < start + duration; ++t)
                     keys.Add(t, MakeTuple(key, mouse ? float(value) : value*.01f));
             } else {
@@ -234,10 +236,10 @@ class DrivePlayback final : public Playback {
         }
         if (keys.Contains((index - 2)*stride) || shots.Contains(index)) {
             const Vehicle& v = game.player;
-            UE_LOG(LogTemp, Display, TEXT("NightDrive input frame=%d screen=%d view=%d car=%d selection=%d nav=%d quality=%d gear=%d speed=%.2f steer=%.4f yaw=%.2f hud=%d"),
+            UE_LOG(LogTemp, Display, TEXT("NightDrive input frame=%d screen=%d view=%d car=%d selection=%d nav=%d quality=%d gear=%d speed=%.2f steer=%.4f yaw=%.2f hud=%d pitch=%.2f"),
                    index, int32(game.screen), int32(game.view), int32(v.model)+1, game.selection,
                    game.nav.destination, int32(game.quality), v.gear, v.kmh(), game.filtered.steer,
-                   degrees(game.camera().yaw), int32(game.hud));
+                   degrees(game.camera().yaw), int32(game.hud), degrees(game.camera().pitch));
         }
     }
 

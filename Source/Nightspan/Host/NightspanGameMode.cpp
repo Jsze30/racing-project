@@ -19,7 +19,6 @@
 #include "InputKeyEventArgs.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
-#include "Misc/CoreDelegates.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "UnrealClient.h"
@@ -58,7 +57,7 @@ bool keyboardShortcut(const APlayerController& pc) {
     return false;
 }
 
-Controls readControls(APlayerController& pc, float dt, const Game& game, TConstArrayView<FKey> menuKeys,
+Controls readControls(APlayerController& pc, V2 look, const Game& game, TConstArrayView<FKey> menuKeys,
                       TConstArrayView<FInputKeyEventArgs> later = {}) {
     const Screen screen = game.screen;
     const bool shortcut = keyboardShortcut(pc);
@@ -89,12 +88,8 @@ Controls readControls(APlayerController& pc, float dt, const Game& game, TConstA
     input.handbrake = held(EKeys::SpaceBar) || held(EKeys::Gamepad_FaceButton_Bottom);
     input.lookBack = held(EKeys::Q) || held(EKeys::Gamepad_RightShoulder);
     input.reset = held(EKeys::BackSpace) || held(EKeys::Gamepad_DPad_Left);
-    V2 look{axis(EKeys::Gamepad_RightX), axis(EKeys::Gamepad_RightY)};
-    look = unit(look) * stick(len(look), .12f);
-    const float dx = axis(EKeys::MouseX), dy = axis(EKeys::MouseY);
-    const float degreesPerSecond = .12f / std::max(dt, .001f);
-    input.lookX = clamp(look.x + dx * degreesPerSecond / 150.f, -5, 5);
-    input.lookY = clamp(look.y + dy * degreesPerSecond / 90.f, -5, 5);
+    input.lookX = look.x;
+    input.lookY = look.y;
     return input;
 }
 
@@ -141,7 +136,8 @@ struct FNightspanRuntime {
 #endif
     FIntPoint viewport = FIntPoint::ZeroValue;
     night::Quality appliedQuality = game.quality;
-    bool neutral = false, pad = false, started = false;
+    bool neutral = false, pad = false, started = false, heldLook = false;
+    night::V2 pendingMouse{};
     uint64 inputStart = 0;
     TArray<FInputKeyEventArgs, TInlineAllocator<12>> transitions;
     TArray<FKey, TInlineAllocator<8>> menuKeys;
@@ -185,7 +181,38 @@ struct FNightspanRuntime {
         }
     }
 
+    bool acceptsInput() const {
+        return isDrivingReplay() || !FSlateApplication::IsInitialized() || FSlateApplication::Get().IsActive();
+    }
+
+    night::V2 readLook(APlayerController& pc, float delta, bool changed) {
+        using namespace night;
+        // Slate inverts the controller's vertical axis before PlayerInput.
+        V2 look{rawAxis(pc, EKeys::Gamepad_RightX), -rawAxis(pc, EKeys::Gamepad_RightY)};
+        look = unit(look) * stick(len(look), .12f);
+        if (changed && !game.paused()) heldLook = true;
+        if (len2(look) == 0) heldLook = false;
+        if (heldLook) look = {};
+        if (changed || (neutral && !game.paused()) || !started || (game.paused() && !game.previewing())) {
+            pendingMouse = {};
+            return {};
+        }
+        // Stick deflection is a rate. Mouse counts are a distance, shared
+        // across the exact ticks due and retained until at least one runs.
+        pendingMouse += V2{rawAxis(pc, EKeys::MouseX), rawAxis(pc, EKeys::MouseY)};
+        const double elapsed = game.accumulator + std::min(delta, .125f);
+        const float interval = game.paused() ? std::min(delta, .05f) :
+            float(std::floor(elapsed / FixedDt)) * FixedDt;
+        if (interval > 0) {
+            look.x += pendingMouse.x * .12f / (150.f * interval);
+            look.y += pendingMouse.y * .12f / (90.f * interval);
+            pendingMouse = {};
+        }
+        return look;
+    }
+
     void keyChanged(const FInputKeyEventArgs& event) {
+        if (!acceptsInput()) return;
         if (event.Event == IE_Pressed) game.gamepad = event.Key.IsGamepadKey();
         // Both edges belong to the same menu gesture. Replaying just the
         // release would spuriously apply the handbrake for part of a frame.
@@ -202,7 +229,7 @@ struct FNightspanRuntime {
 
     // Preserve steering and pedal taps shorter than a display frame. The normal
     // simulation accumulator still integrates the entire drive at 120 Hz.
-    float advanceToLastKey(APlayerController& driver, float delta, uint64 previous,
+    float advanceToLastKey(APlayerController& driver, night::V2 look, float delta, uint64 previous,
                            TConstArrayView<FInputKeyEventArgs> events) {
         if (!previous || inputStart <= previous || events.IsEmpty()) return delta;
         const float duration = FMath::Min(delta,.125f);
@@ -215,7 +242,7 @@ struct FNightspanRuntime {
                 : duration * (double(cycles) / double(inputStart-previous));
             const float until = FMath::Min(duration, float(elapsed));
             if (until <= applied) continue;
-            game.frame(until-applied, readControls(driver, duration, game, menuKeys, events.RightChop(i)));
+            game.frame(until-applied, readControls(driver, look, game, menuKeys, events.RightChop(i)));
             applied = until;
         }
         return duration-applied;
@@ -299,7 +326,10 @@ void ANightspanPawn::BeginPlay() {
         Driver->SetViewTarget(this);
     }
     UpdateLens(Driver, true);
-    FCoreDelegates::ApplicationWillDeactivateDelegate.AddUObject(this, &ANightspanPawn::SuspendDrive);
+    if (FSlateApplication::IsInitialized()) {
+        FSlateApplication::Get().OnApplicationActivationStateChanged().AddWeakLambda(
+            this, [this](bool active) { if (!active) SuspendDrive(); });
+    }
     if (auto* Viewport = GetWorld()->GetGameViewport()) {
         Viewport->OnBeginDraw().AddSP(Runtime.ToSharedRef(), &FNightspanRuntime::beforeDraw, Viewport);
         Viewport->OnInputKey().AddSP(Runtime.ToSharedRef(), &FNightspanRuntime::keyChanged);
@@ -316,7 +346,8 @@ void ANightspanPawn::BeginPlay() {
 }
 
 void ANightspanPawn::EndPlay(const EEndPlayReason::Type Reason) {
-    FCoreDelegates::ApplicationWillDeactivateDelegate.RemoveAll(this);
+    if (FSlateApplication::IsInitialized())
+        FSlateApplication::Get().OnApplicationActivationStateChanged().RemoveAll(this);
     if (auto* Viewport = GetWorld()->GetGameViewport()) {
         Viewport->OnBeginDraw().RemoveAll(Runtime.Get());
         Viewport->OnInputKey().RemoveAll(Runtime.Get());
@@ -329,6 +360,8 @@ void ANightspanPawn::SuspendDrive() {
     if (!Runtime || Runtime->isDrivingReplay()) return;
     if (!Runtime->game.paused()) Runtime->game.action(night::Action::Pause);
     Runtime->neutral = true;
+    Runtime->pendingMouse = {};
+    Runtime->heldLook = true;
     Runtime->transitions.Reset();
     Runtime->inputStart = 0;
 }
@@ -359,6 +392,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     const auto OldQuality = Game.quality;
     const auto OldScreen = Game.screen;
     const auto OldView = Game.view;
+    const bool WasLookingBack = Game.filtered.lookBack;
     const auto OldCar = Game.player.model;
     const auto OldFinishes = Game.finishes;
     float AudioDelta = DeltaSeconds;
@@ -377,10 +411,11 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
             AudioDelta = Step;
         }
 #endif
-        if (Driver && PlayerInput) {
+        if (Driver && PlayerInput && State.acceptsInput()) {
             buttons(*Driver, Game);
             State.updateMenuKeys(*Driver, OldScreen);
-            Input = readControls(*Driver, Step, Game, State.menuKeys);
+            const auto Look = State.readLook(*Driver, Step, OldScreen != Game.screen || OldView != Game.view);
+            Input = readControls(*Driver, Look, Game, State.menuKeys);
             if (FSlateApplication::IsInitialized()) {
                 const auto Platform = FSlateApplication::Get().GetPlatformApplication();
                 const bool Connected = Platform && Platform->IsGamepadAttached();
@@ -393,10 +428,10 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
             }
             if (State.neutral && !Game.paused()) {
                 State.neutral = Input.throttle > 0 || Input.brake > 0 ||
-                                Input.steer != 0 || Input.handbrake || Input.reset;
+                                Input.steer != 0 || Input.handbrake || Input.reset || Input.lookBack;
                 Input = {};
             } else if (!Game.paused() && OldScreen == Game.screen) {
-                Step = State.advanceToLastKey(*Driver, Step, PreviousInput, Events);
+                Step = State.advanceToLastKey(*Driver, Look, Step, PreviousInput, Events);
             }
         }
         Game.frame(Step, Input);
@@ -419,6 +454,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     }
     const auto Lens = Game.camera();
     const bool Cut = OldScreen != Game.screen || OldView != Game.view || OldCar != Game.player.model ||
+                     WasLookingBack != Game.filtered.lookBack ||
                      std::abs(night::wrapAngle(Lens.yaw - OldCamera.yaw)) > night::Pi * .5f ||
                      night::len2(Lens.p - OldCamera.p) > 36.f;
     UpdateLens(Driver, Cut);
@@ -427,7 +463,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
         State.lighting->update(Game, State.scene->vehicleLights(), State.scene->streetLights(), DeltaSeconds);
     }
     if (State.audio) State.audio->update(Game, AudioDelta);
-    State.updatePhoto(Driver);
+    State.updatePhoto(State.acceptsInput() ? Driver : nullptr);
 }
 
 void ANightspanPawn::DrawInstruments(UCanvas* Target) const {
