@@ -8,7 +8,7 @@ namespace {
 void trace(City& city, Zone zone, std::string_view name, std::string_view story,
            int rating, int laps, float pad, float start, float finish,
            std::initializer_list<int> itinerary) {
-    auto& c=city.courses[int(zone)];
+    auto& c=city.courses.emplace_back();
     c.name=name;
     c.story=story;
     c.zone=zone;
@@ -165,22 +165,35 @@ float Course::targetSpeed(float s)const {
 }
 
 void buildCourses(City& city) {
+    city.courses.clear();
     trace(city,Zone::Crown,"Crown Encore","The Saltglass valets run one lap for each tower.",
-          1,2,84,84,-1,{30,-20,-7,-4,5,18});
+          1,2,84,84,-1,{30,-20,19,-9,-6,-4,5,-15,16,28});
     trace(city,Zone::Lantern,"Three Ladles Circuit","Last one back to the quay buys broth for the auction crew.",
-          4,2,86,86,-1,{102,119,135,137,139,-125,-122,-106,-103,-101});
-    trace(city,Zone::WestQuay,"The Last Sailing","Follow Iona Venn's convoy route to the railway refuge.",
-          3,1,96,96,108,{223,224,278,-272,-271,-270,-269,-268,-267,-266,-265,330,-327,-326,-245,242});
+          4,1,86,86,-1,{102,119,135,138,154,156,-142,141,-126,-304,-302,219,-90,-88,89,-103,-101});
+    trace(city,Zone::WestQuay,"The Last Sailing","Race to the railway refuge where Iona Venn's convoy found shelter.",
+          3,1,65,65,108,{179,-166,-149,-132,-129,-113,-96,-79,-76,297,299,300,-64,63,-57,-48,-45,241,242});
     trace(city,Zone::Breakwater,"Manual Release","The night shift starts at the handwheel stamped 00:29.",
-          1,1,215,140,270,{-251,253,254,282,-269,-268,-267,-266});
+          1,1,215,140,660,{-251,253,284,271,272,279,224,225,-316,388,-389});
     trace(city,Zone::Kiln,"Rimehook Return","The road belongs to the drivers when the last fish bin comes back.",
-          2,2,96,180,-1,{216,311,-319});
-    trace(city,Zone::Helix,"Double Reading","The gate crew takes the coast. The lab crew takes the tunnel. Race both.",
-          5,1,205,205,-1,{-301,-299,-297,76,78,80,82,-221,261,262,263,233,-188,-186});
-    trace(city,Zone::Northline,"Ticket 814","Race above the route of the 814 people counted on laundry tickets.",
-          2,1,3250,3250,1700,{-396,398,397});
-    trace(city,Zone::Highbank,"Bronze Headlight","Climb for the drivers who lit the bends with a single headlight.",
-          4,1,995,995,335,{256,367,366,355,354,257,258,259});
+          2,1,80,144,-1,{200,209,-214,-213,310,-313,-319,-211,-202,-199});
+    trace(city,Zone::Helix,"Double Reading","The lab crew clocks you out of Bay Tunnel. The gate crew clocks you on Tidemark.",
+          5,1,118,118,279,{263,-232,-73,-66,-63,64,-300,-299,-297,-218});
+    trace(city,Zone::Northline,"Ticket 814","Race down to the railway refuge where the night clerk counted 814 arrivals.",
+          3,1,1560,1560,108,{-402,385,-307,-308,-243,-47,-45,241,242});
+    trace(city,Zone::Highbank,"Bronze Headlight","Climb for the drivers who lit the bends. Turn at Beacon Line for Crown.",
+          4,1,1900,1900,1160,{401,398});
+    trace(city,Zone::Lantern,"Supper Ice","Bring the evening ice down Wick Terrace before the fish stalls run warm.",
+          2,1,400,400,110,{-376,178,-164,163,-149,148,150,153});
+    trace(city,Zone::Highbank,"Last Lamp Down","The drivers who lit the blind turns were the last ones home.",
+          3,1,1640,1640,270,{-401,400,-372});
+    trace(city,Zone::Kiln,"One Empty Seat","Kiln van crews carry the anniversary's empty seat home to West Quay.",
+          4,1,90,90,140,{338,-313,-311,-212,-203,350,351,392,14,27,298,-297,76,78,81,98,114,116,-102,101,103,105,-91,90,-303,304,126,143,305,316,-225,-224,-223,247});
+    trace(city,Zone::Crown,"White Square","A white square on the door meant a free ride home from Crown to Kiln.",
+          5,1,676,676,2400,{256,367,366,361,-358,370,-351,-350,-201,202,-208,209,-214,381,405});
+    trace(city,Zone::Northline,"Warm Coat","The depot laundry keeps one dry coat for the first driver back from Helix.",
+          3,2,150,150,-1,{49,51,53,-384,383,-237,-69,-61,-58,-50});
+    trace(city,Zone::Helix,"Slow Cooling","The Anneal Street glass crew makes the lab's tide tubes and races while each batch cools.",
+          3,2,400,400,-1,{-315,-239,-317,-238,-333,-383,384,62,71,321});
 }
 
 } // namespace night

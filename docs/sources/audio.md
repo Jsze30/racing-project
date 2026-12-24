@@ -1,15 +1,18 @@
 # Port Sable sound effects
 
-The 44 files in [DriveAudio](../../Content/DriveAudio/) are game effects made for Nightspan with OpenAI Sound.
+The 49 files in [DriveAudio](../../Content/DriveAudio/) are game effects made for Nightspan with OpenAI Sound.
 The mix contains no music.
 Each file is mono, 48 kHz, signed 16-bit PCM.
 The original stereo takes and continuation data are private production files.
 
+- The race and chase countdowns play three [Grid](../../Content/DriveAudio/Grid.wav) tones followed by [Go](../../Content/DriveAudio/Go.wav).
 - The engine mix blends idle, low exhaust, intake and loaded engine recordings.
   The V8, V10, V12 and six-cylinder cars use different mixes, with a low exhaust layer that carries through the gear changes.
+  [Growl](../../Content/DriveAudio/Growl.wav) adds the low exhaust note under load and [Headers](../../Content/DriveAudio/Headers.wav) adds the V8 exhaust pulses.
   The Kite and Brontide use separate four-cylinder and twin recordings.
   Shifts, throttle lifts and turbo pressure changes trigger short recordings over the continuous engine sound.
 - The electric vehicles blend motor whine and reduction gears at different levels and playback rates.
+  [Field](../../Content/DriveAudio/Field.wav) follows the electric drive's torque and speed.
   The Alba emphasizes the gears, the Halcyon emphasizes the motor and the Wraith adds a retimed belt recording.
   The Meridian and Marlin add a straight-cut gear recording, and the induction sound follows the load on the electric drive.
   A separate recording follows the regenerative force delivered through the wheels, including on the hybrid Vesper.

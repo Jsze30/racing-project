@@ -402,6 +402,10 @@ public:
             FString raw;
             return !FParse::Value(args, key, raw) || FDefaultValueHelper::ParseInt(*raw, value);
         };
+        int32 density=name==TEXT("race") ? int32(Traffic::Density::Off) : int32(game.traffic.density);
+        if (!number(TEXT("-NightTraffic="),density) || density<0 || density>=int32(Game::densities.size())) return false;
+        if (name == TEXT("race")) game.race.traffic=Traffic::Density(density);
+        else game.setTraffic(Traffic::Density(density));
         Spawn spawn = game.city->garage;
         auto lane = [&](V3 point, bool forward) {
             const Hit hit = game.city->sample(point);

@@ -51,6 +51,18 @@ void Canvas::button(V2 p,V2 size,Action command,int index,bool selected) {
          hover ? .32f : selected ? .62f : .44f,radius-1);
 }
 
+void Canvas::playerMark(V2 at,V2 forward,float scale) {
+    // Fit every heading inside the atlas's 15-unit edge clearance.
+    const V2 f = forward*scale, r = right(f);
+    auto layer = [&](float nose, float back, float wing, float cut, RGB left, RGB rightFace) {
+        const V2 tip = at+f*nose, tail = at-f*back, notch = at-f*cut;
+        tri(tip,tail+r*wing,notch,rightFace);
+        tri(tip,notch,tail-r*wing,left);
+    };
+    layer(12.75f,8,9.75f,4.25f,Ink,Ink);
+    layer(9,5,6.5f,2.3f,Paper,Cyan);
+}
+
 void Canvas::tri(V2 a, V2 b, V2 c, RGB color, float alpha) {
     if (alpha <= 0) return;
     items.push_back({Glyph::Triangle, a, b, c, color, sat(alpha), 1, {}});
@@ -623,18 +635,6 @@ void streets(Canvas& c, const Chart& map, const City& city, bool local) {
     }
 }
 
-void playerMark(Canvas& c, V2 at, V2 forward, float scale = 1) {
-    // Fit every heading inside the atlas's 15-unit edge clearance.
-    const V2 f = forward*scale, r = right(f);
-    auto pointer = [&](float nose, float back, float wing, float cut, RGB left, RGB rightFace) {
-        const V2 tip = at+f*nose, tail = at-f*back, notch = at-f*cut;
-        c.tri(tip,tail+r*wing,notch,rightFace);
-        c.tri(tip,notch,tail-r*wing,left);
-    };
-    pointer(12.75f,8,9.75f,4.25f,Ink,Ink);
-    pointer(9,5,6.5f,2.3f,Paper,Cyan);
-}
-
 void marker(Canvas& c, V2 p, bool focused) {
     const float r = focused ? 8.f : 5.f;
     auto disk = [&](float radius,RGB color,float alpha) {
@@ -677,117 +677,22 @@ constexpr V2 MiniMapSize{246,154}, GaugeSize{198,90};
 
 constexpr RGB MiniMapYellow = 0xffda38;
 
-void miniMapRace(Canvas& c, const Chart& map, const Race& race, const Course& course, V2 car) {
-    const std::span<const V3> line = course.route.line;
-    const float length = course.length();
-    if (line.size()<2 || course.arc.size()!=line.size() || length<=0) return;
-    const auto& progress = race.player;
-    const int lap = int(progress.splits.size());
-    const bool another = course.circuit && lap+1<course.laps;
-    const float here = clamp(progress.distance-lap*length,0,length);
-    const float scale = len(map.east);
-    const float ahead = std::min(length,140/scale);
-    const float end = another ? here+ahead : std::min(length,here+ahead);
-
-    // Split by lap distance, never by proximity at an overpass. Draw the
-    // forward stretch last, including the far side of a live lap stripe.
-    const bool wraps = end>length;
-    const auto& arc = course.arc;
-    const auto first = std::upper_bound(arc.begin(),arc.end(),here);
-    const auto stop = std::lower_bound(arc.begin(),arc.end(),wraps ? end-length : end);
-    const auto from = first==arc.begin() ? 0 : std::size_t(first-arc.begin()-1);
-    const auto last = std::min(std::size_t(stop-arc.begin()),line.size()-1);
-    const auto start = c.items.size();
-    auto stroke = [&](std::size_t a,std::size_t b) {
-        if (b>a) map.path(c,line.subspan(a,b-a+1),7,Ink);
-    };
-    if (wraps) stroke(last,from);
-    else {
-        stroke(0,from);
-        stroke(last,line.size()-1);
+void pursuitMarker(Canvas& c,const Chart& map,V2 car,const Race& race) {
+    const V2 target=map.project(race.rivals[0].car.p.xy());
+    const V2 delta=target-car;
+    const V2 f=unit(delta,{0,-1}), side=right(f);
+    const V2 pad{10,10};
+    const V2 before=car-map.origin-pad,after=map.origin+map.size-car-pad;
+    const float scale=std::max({delta.x/after.x,delta.y/after.y,-delta.x/before.x,-delta.y/before.y});
+    const V2 p=car+f*std::max(17.f,len(delta)/std::max(1.f,scale));
+    const RGB color=race.mode==Race::Mode::Chase ? MiniMapYellow : 0xff8064;
+    if (scale>1) {
+        c.tri(p+f*10,p-f*5+side*9,p-f*5-side*9,Ink);
+        c.tri(p+f*7,p-f*3+side*6,p-f*3-side*6,color);
+    } else {
+        c.rect(p-V2{7,7},{14,14},Ink,1,7);
+        c.rect(p-V2{5,5},{10,10},color,1,5);
     }
-    const auto highlight = c.items.size();
-    if (wraps) {
-        stroke(from,line.size()-1);
-        stroke(0,last);
-    } else stroke(from,last);
-    const auto finish = c.items.size();
-    for (auto i=start; i<finish; ++i)
-        c.line(c.items[i].a,c.items[i].b,i<highlight ? 2.5f : 4.f,i<highlight ? 0xb29555 : MiniMapYellow);
-
-    // On the grid the entire pack can fit under the player pointer. Hold
-    // close contacts at its rim on their true bearing and merge overlaps.
-    std::array<V2,Race::Field-1> contacts;
-    int count = 0;
-    for (const auto& rival : race.rivals) {
-        V2 p = map.project(rival.car.p.xy());
-        if (!map.contains(p,4)) continue;
-        if (len2(p-car)<16*16) p = car+unit(p-car)*16;
-        if (std::none_of(contacts.begin(),contacts.begin()+count,[&](V2 q){return len2(p-q)<16;}))
-            contacts[count++] = p;
-    }
-    for (int i=0; i<count; ++i) c.rect(contacts[i]-V2{3.5f,3.5f},{7,7},Ink);
-    for (int i=0; i<count; ++i) c.rect(contacts[i]-V2{2,2},{4,4},0xff8064);
-
-    auto direction = [&](const Hit& hit) {
-        const V2 t = hit.tangent.xy();
-        return unit(map.east*t.x+right(map.east)*t.y);
-    };
-    // The gate straddles the line so it stays readable just after a bend.
-    if (progress.next>=0 && progress.next<int(course.checkpoints.size())) {
-        const Hit gate = course.at(course.checkpoints[progress.next]);
-        const V2 p = map.project(gate.p.xy());
-        if (map.contains(p,11)) {
-            const V2 side = right(direction(gate));
-            for (float sign : {-1.f,1.f}) {
-                const V2 a = p+side*(4*sign), b = p+side*(8*sign);
-                c.line(a,b,5,Ink);
-                c.line(a,b,2.5f,Paper);
-            }
-        } else {
-            // Keep the target on the rim even after a missed checkpoint.
-            const V2 d = p-car, inset{8,8};
-            const V2 lo = car-map.origin-inset, hi = map.origin+map.size-car-inset;
-            const V2 rim = car+d/std::max({d.x/hi.x,d.y/hi.y,-d.x/lo.x,-d.y/lo.y});
-            const V2 f = unit(d), r = right(f);
-            c.tri(rim+f*7,rim-f*4+r*6,rim-f*4-r*6,Ink);
-            c.tri(rim+f*4,rim-f*2+r*3,rim-f*2-r*3,Paper);
-        }
-    }
-
-    // Follow the exit tangent instead of pointing straight at a gate
-    // across a corner. Keep a smaller cue for a closely linked second turn.
-    V2 previous = car;
-    auto arrow = [&](float s,float size) {
-        if (s>end) return false;
-        const Hit hit = course.at(s>length ? s-length : s);
-        const V2 p = map.project(hit.p.xy());
-        if (!map.contains(p,9*size) || len2(p-previous)<16*16) return false;
-        const V2 f = direction(hit)*size, side = right(f);
-        for (float sign : {-1.f,1.f})
-            c.line(p+f*3,p-f*2+side*(5*sign),5*size,Ink);
-        for (float sign : {-1.f,1.f})
-            c.line(p+f*3,p-f*2+side*(5*sign),2.5f*size,MiniMapYellow);
-        previous = p;
-        return true;
-    };
-    float turn = -1;
-    for (int pass=0; pass<=(wraps ? 1 : 0); ++pass) {
-        for (const auto& bend : course.turns) {
-            const float s = bend.s+pass*length;
-            if (s<here || s>end) continue;
-            if (turn>=0) {
-                if (s-turn<=200) arrow(s+12/scale,.76f);
-                return;
-            }
-            if (!arrow(s+12/scale,1)) {
-                arrow(here+30/scale,1);
-                return;
-            }
-            turn = s;
-        }
-    }
-    if (turn<0) arrow(here+30/scale,1);
 }
 
 void jumpArrows(Canvas& c,V2 at,V2 forward) {
@@ -839,7 +744,10 @@ void miniMapPads(Canvas& c, const Chart& map, const Game& game, V2 car) {
     }
 }
 
-void miniMap(Canvas& c, const Game& game, V2 bottomLeft) {
+V2 miniMap(Canvas& c, const Game& game, V2 bottomLeft) {
+    if (game.race.active && !game.race.tag()) {
+        return raceMap(c,game,bottomLeft);
+    }
     const Vehicle& v = game.player;
     const V2 origin = bottomLeft-V2{0,MiniMapSize.y};
     c.glass(origin,MiniMapSize,21,.68f);
@@ -856,10 +764,8 @@ void miniMap(Canvas& c, const Game& game, V2 bottomLeft) {
 
     const V2 car = map.project(v.p.xy());
     const Navigation& nav = game.nav;
-    const auto& courses = game.city->courses;
     if (game.race.active) {
-        if (game.race.course>=0 && game.race.course<int(courses.size()))
-            miniMapRace(c,map,game.race,courses[game.race.course],car);
+        pursuitMarker(c,map,car,game.race);
     } else if (const auto* destination = nav.goal()) {
         remainingRoute(c, map, nav);
         const V2 stop = map.project(destination->p.xy());
@@ -871,7 +777,7 @@ void miniMap(Canvas& c, const Game& game, V2 bottomLeft) {
         }
     }
     if (!game.race.active) miniMapPads(c,map,game,car);
-    playerMark(c, car, {0,-1});
+    c.playerMark(car, {0,-1});
 
     constexpr std::string_view bearings[]{"E","SE","S","SW","W","NW","N","NE"};
     const int headingIndex = int(std::lround(wrapAngle(v.yaw)*8/Tau)) + 8;
@@ -890,6 +796,7 @@ void miniMap(Canvas& c, const Game& game, V2 bottomLeft) {
     const float height = std::min(17.f,138/textWidth(address,1));
     c.text(label+V2{45,(17-height)*.54f},address,height,Paper);
     c.text(label+V2{MiniMapSize.x-14,0},timeLabel(game),17,Silver,Align::Right,1,Typeface::Display);
+    return MiniMapSize;
 }
 
 void speedDigit(Canvas& c, V2 at, int digit) {
@@ -1022,8 +929,9 @@ void drive(Canvas& c, const Game& game) {
     const bool inBay = game.player.road == garage.road;
     const bool inbound = inBay && std::abs(game.player.speed()) < .6f &&
                          dot(dir(game.player.yaw),dir(garage.yaw)) < -.4f;
+    V2 mapSize{};
     if (instruments) {
-        miniMap(c, game, {inset.x,c.height-inset.y});
+        mapSize = miniMap(c, game, {inset.x,c.height-inset.y});
         speedometer(c, game.player, {c.width-inset.x,c.height-inset.y});
     }
     const bool event = game.race.active || (game.screen==Screen::Drive && game.nearbyRace()>=0);
@@ -1048,7 +956,7 @@ void drive(Canvas& c, const Game& game) {
         : (game.gamepad ? "RT  Drive    LT  Brake    Left stick  Steer    D-pad up  Garage    Menu  Help"
                         : "W  Drive    S  Brake / reverse    A / D  Steer    G  Garage    M  Map");
     // Keep the launch hint between the map and speedometer, clear of the car.
-    const float afterMap = inset.x + MiniMapSize.x + 12;
+    const float afterMap = inset.x + mapSize.x + 12;
     const float available = c.width - inset.x - GaugeSize.x - 12 - afterMap;
     if (firstDrive && textWidth(controls,17)+32 > available) {
         if (game.player.gear < 0)
@@ -1067,7 +975,7 @@ void drive(Canvas& c, const Game& game) {
     const bool aboveMap = instruments && !firstDrive && width > available;
     float x = (c.width-width)*.5f;
     if (instruments && !aboveMap) x = std::max(x, afterMap);
-    const V2 p{x, c.height-inset.y-48-(aboveMap ? MiniMapSize.y+12 : 0)};
+    const V2 p{x, c.height-inset.y-48-(aboveMap ? mapSize.y+12 : 0)};
     c.glass(p, {width,48}, 16, .57f*alpha);
     c.text(p+V2{width*.5f,24-size*.59f}, message, size, Paper, Align::Center, alpha);
     if (holding) c.rect(p+V2{16,39}, {(width-32)*sat(game.resetTime),3}, Amber, 1, 1);
@@ -1235,7 +1143,7 @@ void phoneMenu(Canvas& c, const Game& game) {
 
 void pauseMenu(Canvas& c, const Game& game) {
     constexpr std::string_view options[]{"Resume", "Garage", "City atlas", "Graphics", "Instruments",
-                                         "Time & weather", "Repair vehicle", "Handling", "Phone controller", "Traffic", "Quit"};
+                                         "Time & weather", "Repair vehicle", "Handling", "Phone controller", "Traffic", "Chase", "Quit"};
     static_assert(std::size(options)==PauseRows);
     constexpr float inset = 20, header = 50, row = 40, groupGap = 10;
     constexpr float rows = PauseRows*row + 2*groupGap;
@@ -1268,6 +1176,7 @@ void pauseMenu(Canvas& c, const Game& game) {
                   depth>.09f ? "Crushed" : depth>.012f ? "Dented" : d.revision ? "Scuffed" : "Intact";
         }
         if (i == 7) value = "Sensitivity";
+        if (i == ChaseRow && !game.gamepad) value = "J";
         if (i == TrafficRow) value = Game::densities[int(game.traffic.density)];
         if (i == PhoneRow) value = game.phone.phase==Phone::Paired ? "Connected" : "Pair";
         menuRow(c, {p.x,y}, {width,row}, options[i], game.selection == i, value, false, i);
@@ -1551,7 +1460,7 @@ std::string_view atlasNames(Canvas& c, const Chart& map, const Game& game, const
     for (const auto& event : events)
         placed.emplace_back(event.p+event.size*.5f,event.size*.5f);
     if (game.movingPin() && !game.mapJump() && game.mapRace()<0)
-        placed.emplace_back(map.project(game.mapCursor),V2{12,12});
+        placed.emplace_back(map.project(game.mapPin.p.xy()),V2{12,12});
     auto clear = [&](V2 center, V2 half, bool allowRoute = false) {
         if (!map.contains(center-half,4) || !map.contains(center+half,4)) return false;
         if (center.y+half.y > map.origin.y+map.size.y-38 && center.x-half.x < map.origin.x+200) return false;
@@ -1754,9 +1663,10 @@ std::string_view atlasMap(Canvas& c,const Game& game,const Chart& map,const Rout
         marker(c,at,false);
     }
 
-    const V2 center = map.project(game.mapCursor);
     const bool freePin = game.movingPin() && !launch && race<0;
-    // Free placement has one cursor. The selected road and level live in the side panel.
+    // Keep WASD travel continuous while the marker locks onto the exact
+    // drivable lane selected for navigation and teleporting.
+    const V2 center=map.project(freePin && stop ? stop->p.xy() : game.mapCursor);
     if (freePin) stop=nullptr;
     const bool distant = stop && launch && len2(map.project(launch->marker())-map.project(stop->p.xy()))>24*24;
     if (stop && (!selected || distant)) {
@@ -1778,7 +1688,7 @@ std::string_view atlasMap(Canvas& c,const Game& game,const Chart& map,const Rout
     const auto fallback = atlasNames(c,map,game,selected ? nullptr : stop,player,events,hovered ? hovered : selected,
                                      streetStart,overlayStart,markerStart);
     atlasSymbols(c,game,events,selected);
-    if (map.contains(player,15)) playerMark(c,player,dir(game.player.yaw),1.17f);
+    if (map.contains(player,15)) c.playerMark(player,dir(game.player.yaw),1.17f);
     if (freePin && map.contains(center,11)) {
         c.rect(center-V2{10,10},{20,20},Ink,.83f,10);
         c.rect(center-V2{8,8},{16,16},Cyan,1,8);

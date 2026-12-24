@@ -238,6 +238,9 @@ void indexFixtures(City& city) {
         terrainGeometry(plan, city, cell, 0);
         roadGeometry(plan, city, cell, 2);
         structureGeometry(plan, city, cell, 0);
+        transferGeometry(plan,city,cell,0);
+        riseGeometry(plan,city,cell,0);
+        ferryJumpGeometry(plan,city,cell,0);
         quayGeometry(plan, city, cell, 0);
         skylineGeometry(plan, city, cell, 0);
         for (int id : cell.lots) {
@@ -252,6 +255,16 @@ void indexFixtures(City& city) {
     // All neighboring terrain and street furniture must be known before
     // allocating the gaps left between buildings and pedestrian approaches.
     buildYards(city);
+    city.roads[297].driveways.push_back({363.87274f,1,6.2f});
+    city.roads[301].driveways.push_back({112.35f,1,6.2f});
+    for (int i:{28,29}) {
+        const Jump& jump=Jumps[i];
+        Road& road=city.roads[jump.road];
+        const Hit h=city.sample({jump.entrance,6},jump.road);
+        if (h.road!=jump.road) continue;
+        const float side=cross(h.tangent.xy(),jump.direction)<0 ? -1.f : 1.f;
+        if (acceptsDriveway(city,road,h.s,side,6.2f)) road.driveways.push_back({h.s,side,6.2f});
+    }
     for (auto& [key, cell] : city.cells) {
         // Driveways can only be placed after reserving the original
         // sidewalks, hardware, terrain, walk paths and storefronts.
@@ -290,6 +303,9 @@ Tile buildTile(const City& city, const Cell& cell, int detail, std::span<const B
     spanGeometry(result, city, cell, detail);
     quayGeometry(result, city, cell, detail);
     launchGeometry(result, city, cell, detail);
+    transferGeometry(result,city,cell,detail);
+    riseGeometry(result,city,cell,detail);
+    ferryJumpGeometry(result,city,cell,detail);
     slipGeometry(result, city, cell, detail);
     freightGeometry(result, city, cell, detail);
     streetProps(result, city, cell, detail);

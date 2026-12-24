@@ -219,7 +219,8 @@ static void sweepScenery(Contact& hit, const City& city, const SweepBody& body,
     const float reach = len(body.half) + len(body.finish() - body.center()) + std::abs(body.lean) + std::abs(body.shift);
     // The deck is accessible from the low end. Sweep the driver against
     // the vertical back and only the portion of a side above the sill.
-    if (body.start.z<10.5f && body.start.z>4.f) for (const Jump& j:Jumps) {
+    if (body.start.z<26.f && body.start.z>4.f) for (const Jump& j:Jumps) {
+        if (body.start.z+body.height<j.toe.z) continue;
         const V2 delta=body.start.xy()-j.toe.xy();
         if (len2(delta)>(j.length+reach)*(j.length+reach)) continue;
         const float station=dot(delta,j.direction);
@@ -528,8 +529,8 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
         for (int i = 0; i < count; ++i) {
             const SweepBody& a = bodies[i];
             if (a.correction <= 0) continue;
-            // Rival drivers manage their own spacing. Only the player sweeps
-            // against them, while ordinary traffic can also hit one another.
+            // Rival drivers manage their own spacing. The player and ordinary
+            // traffic sweep against them, and traffic can also hit one another.
             if (i != 0 && !a.car) continue;
             if (i == 0 || a.touched || a.car->hold < 0) {
                 Contact wall;
@@ -610,10 +611,11 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
     v.velocity.z = groundSpeed;
 }
 
-void Traffic::resolveContacts(const City& city, Vehicle& player, V3 previous, const V3* previousCars, float dt) {
+void Traffic::resolveContacts(const City& city, Vehicle& player, V3 previous, const V3* previousCars, float dt, Race* grid) {
     if (dt <= 0) return;
     const std::size_t count = std::min<std::size_t>(cars.size(), Capacity);
-    std::array<SweepBody, Capacity + 1> bodies;
+    const std::size_t opponents = grid ? grid->opponents() : 0;
+    std::array<SweepBody, Capacity + Race::Field> bodies;
     for (std::size_t i = 0; i < count; ++i) {
         TrafficCar& c = cars[i];
         const float r = .56f * c.halfLength();
@@ -624,23 +626,20 @@ void Traffic::resolveContacts(const City& city, Vehicle& player, V3 previous, co
         body.car = &c;
         fitTrafficShell(body, c);
     }
-    solveContacts(city, player, previous, dt, {bodies.data(), count + 1}, &broken);
+    // Rivals go last, so each one is only ever the struck body of a pair.
+    for (std::size_t i = 0; i < opponents; ++i) {
+        const auto& rival = grid->rivals[i];
+        bodies[count + 1 + i] = vehicleSweep(rival.car, rival.previous.p, rival.previous.yaw);
+    }
+    solveContacts(city, player, previous, dt, std::span(bodies).first(count + 1 + opponents), &broken);
     for (std::size_t i = 0; i < count; ++i)
         if (bodies[i + 1].touched) releaseLane(cars[i], bodies[i + 1], city, previousCars[i].z, dt);
-}
-
-void Game::raceContacts(V3 from, float dt) {
-    if (dt <= 0) return;
-    std::array<SweepBody, Race::Field> bodies;
-    for (std::size_t i = 0; i < race.rivals.size(); ++i) {
-        const auto& rival = race.rivals[i];
-        bodies[i + 1] = vehicleSweep(rival.car, rival.previous.p, rival.previous.yaw);
-    }
-    solveContacts(*city, player, from, dt, bodies, &traffic.broken);
-    for (std::size_t i = 0; i < race.rivals.size(); ++i) {
-        const auto& body = bodies[i + 1];
+    for (std::size_t i = 0; i < opponents; ++i) {
+        const auto& body = bodies[count + 1 + i];
         if (!body.touched) continue;
-        auto& rival = race.rivals[i];
+        // A chase has no city traffic, so only the player can touch the rival.
+        if (grid->tag() && !grid->timedOut) grid->tagged = true;
+        auto& rival = grid->rivals[i];
         Vehicle& car = rival.car;
         // The driver rebuilds its pose from distance and offset each step.
         // Carry over the solved displacement so it cannot snap through us.

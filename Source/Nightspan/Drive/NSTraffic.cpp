@@ -1,9 +1,16 @@
-#include "NSVehicle.h"
+#include "NSGame.h"
 
 namespace night {
 
 float TrafficCar::mass() const { return style==1 ? 1700.f : 1300.f; }
 static float signOfTravel(const TrafficCar& c) { return c.forward ? 1.f : -1.f; }
+
+// The player first, then every rival during a race.
+struct Racer {
+    const Vehicle* car=nullptr;
+    Hit road{};
+};
+using Racers=std::span<const Racer>;
 
 Frame trafficFrame(const City& city,const TrafficCar& car) {
     if (car.road<0 || std::size_t(car.road)>=city.roads.size()) return pose(car.p,car.yaw,car.pitch);
@@ -474,11 +481,11 @@ static bool conflict(const City& city,const TrafficCar& c,const TrafficCar& othe
     return false;
 }
 
-static bool playerCrossing(const City& city,int node,const TrafficCar& c,const Vehicle& player) {
-    // Look two seconds past arrival at the bar when deciding whether to
+static bool playerCrossing(const City& city,int node,const TrafficCar& c,const Vehicle& player,float lookahead) {
+    // Look at least two seconds past arrival at the bar when deciding whether to
     // brake. At the braking point, time to the bar at current speed is v/6.
     float entry=len(c.p-c.start);
-    float horizon=2+std::min(c.speed/6,entry/std::max(1.f,c.speed));
+    float horizon=lookahead+std::min(c.speed/6,entry/std::max(1.f,c.speed));
     V2 along=dir(c.yaw), facing=dir(player.yaw);
     if (!city.nodes[node].signal && city.nodes[node].roads.size()>2 &&
         dot(along,facing)<-.7f && dot(along,player.velocity.xy())<0 && turnDirection(city,c)<0) {
@@ -492,8 +499,15 @@ static bool playerCrossing(const City& city,int node,const TrafficCar& c,const V
         float launch=std::max(0.f,speed-c.speed)/3;
         horizon=std::max(horizon,approachTime+distance/speed+launch);
     }
-    float reach=c.arcLength+6+horizon*len(player.velocity);
+    // A field leaving the grid covers far more ground than its speed suggests.
+    V2 velocity=player.velocity.xy();
+    if (lookahead>2) velocity+=facing*(.5f*horizon*std::max(0.f,player.ax));
+    float reach=c.arcLength+6+horizon*std::max(len(velocity),len(player.velocity));
     if (len2(player.p-c.start)>reach*reach) return false;
+    // Reject a straight pass wide of the junction before sweeping it.
+    const V2 toward=(c.start-player.p).xy(), run=velocity*horizon;
+    const float wide=c.arcLength+6+.5f*std::abs(player.yawRate)*horizon*len(run);
+    if (len2(toward-run*sat(dot(toward,run)/std::max(.01f,len2(run))))>wide*wide) return false;
     const Spec& s=spec(player.model);
     // A driver following in our lane will reach the same pavement later.
     // Braking in front of them would only close the gap.
@@ -502,7 +516,6 @@ static bool playerCrossing(const City& city,int node,const TrafficCar& c,const V
         dot(along,facing)>.98f && std::abs(player.yawRate)<.1f &&
         std::abs(cross(along,player.velocity.xy()))<1.5f) return false;
     V3 p=player.p;
-    V2 velocity=player.velocity.xy();
     int samples=std::max(8,int(std::ceil(.5f*horizon*len(velocity))));
     float dt=horizon/samples;
     int steps=std::max(10,int(std::ceil(c.arcLength/2)));
@@ -560,23 +573,32 @@ static bool overlapsLane(const TrafficCar& c,V2 along,float offset,V2 axis,float
 // Check physical obstructions and existing reservations independently of
 // priority. Only drivers with a clear path and receiving gap can compete.
 static bool movementClear(const City& city,const TrafficCar& c,int node,
-                          const std::vector<TrafficCar>& cars,const Vehicle& player) {
-    if (playerCrossing(city,node,c,player)) return false;
+                          const std::vector<TrafficCar>& cars,Racers racers) {
     const bool controlled=city.nodes[node].signal || stopRequired(city,node);
     const V2 along=unit((c.end-c.c2).xy());
     // From nose at entry to tail clear of the exit, accelerating at 1.5 m/s².
     const float run=c.arcLength+2*c.halfLength();
-    const float horizon=controlled ? 2*run/(c.speed+std::sqrt(c.speed*c.speed+3*run))
-                                   : std::min(2.f,c.arcLength/std::max(1.f,c.speed));
+    const float clearing=2*run/(c.speed+std::sqrt(c.speed*c.speed+3*run));
+    const float horizon=controlled ? clearing : std::min(2.f,c.arcLength/std::max(1.f,c.speed));
+    // A race arrives too fast to brake for a car still crossing. Leave the
+    // same two seconds after the whole movement has finished.
+    const bool racing=racers.size()>1;
+    const float lookahead=racing ? 2+clearing : 2.f;
+    // The field can sweep up on a car already too close to stop at the bar.
+    const bool committed=racing && len(c.p-c.start)-c.halfLength()<c.speed*c.speed/8;
+    if (!committed)
+        for (const Racer& racer:racers) if (playerCrossing(city,node,c,*racer.car,lookahead)) return false;
     const int lane=controlled ? exitLane(city,c) : -1;
     float required=2*c.halfLength()+standstillGap;
     float room=1e6f;
-    if (controlled && std::abs(player.p.z-c.end.z)<1.6f) {
-        const V2 delta=(player.p-c.end).xy(), axis=dir(player.yaw);
-        const Spec& body=spec(player.model);
+    if (controlled) for (const Racer& racer:racers) {
+        const Vehicle& car=*racer.car;
+        if (std::abs(car.p.z-c.end.z)>=1.6f) continue;
+        const V2 delta=(car.p-c.end).xy(), axis=dir(car.yaw);
+        const Spec& body=spec(car.model);
         if (dot(along,delta)>0 && overlapsLane(c,along,cross(along,delta),axis,body.length*.5f,body.width*.5f))
-            room=dot(along,delta)+horizon*dot(along,player.velocity.xy())-
-                 projectedExtent(along,axis,body.length*.5f,body.width*.5f);
+            room=std::min(room,dot(along,delta)+horizon*dot(along,car.velocity.xy())-
+                 projectedExtent(along,axis,body.length*.5f,body.width*.5f));
     }
     for (const TrafficCar& other:cars) {
         if (&other==&c) continue;
@@ -613,25 +635,25 @@ static bool movementClear(const City& city,const TrafficCar& c,int node,
 }
 
 static bool canEnter(const City& city,const TrafficCar& c,const std::vector<TrafficCar>& cars,
-                     const Vehicle& player,float gap,double time) {
+                     Racers racers,float gap,double time) {
     int node=destination(city.roads[c.road],c.forward);
-    if (!permitted(city,c,node,gap,time) || !movementClear(city,c,node,cars,player)) return false;
+    if (!permitted(city,c,node,gap,time) || !movementClear(city,c,node,cars,racers)) return false;
     for (const TrafficCar& other:cars) {
         if (other.node>=0 || other.next<0 || sameApproach(c,other) ||
             (other.speed==0 && other.damage.heat>=.82f) ||
             destination(city.roads[other.road],other.forward)!=node) continue;
         if (!hasPriority(city,c,other,node,gap,time) && conflict(city,c,other) &&
-            movementClear(city,other,node,cars,player)) return false;
+            movementClear(city,other,node,cars,racers)) return false;
     }
     return true;
 }
 
 static void drive(const City& city,TrafficCar& c,const std::vector<TrafficCar>& cars,
-                  const Vehicle& player,const Hit& support,double time,float dt,Rng& rng,
+                  Racers racers,double time,float dt,Rng& rng,
                   const DriveLimits& limits) {
     const Road& r=city.roads[c.road];
     float entry=c.progress==0 ? toEntry(city,c) : 0;
-    int period=entry<100 || len2(c.p-player.p)<120*120 ? 6 : 24;
+    int period=entry<100 || len2(c.p-racers[0].car->p)<120*120 ? 6 : 24;
     if (c.desired<=0 || (std::llround(time*120)+c.id)%period==0) c.desired=cruiseSpeed(city,c);
     float gap=1e6f, leaderSpeed=0, freeSpace=1e6f;
     auto follow=[&](float distance,float speed,bool physical=false) {
@@ -648,25 +670,29 @@ static void drive(const City& city,TrafficCar& c,const std::vector<TrafficCar>& 
         // Once footprints overlap the sweep must see the full closing velocity.
         if (distance>0) follow(distance,dot(velocity.xy(),f),true);
     };
-    const Spec& s=spec(player.model);
-    obstacle(player.p,player.yaw,player.velocity,s.length*.5f,s.width*.5f);
-    // A straight sight line loses a queued player around a bend or on a
-    // grade long before there is room to brake. Measure along the lane too.
-    if ((support.road==c.road || support.road==c.next) && support.valid() &&
-        std::abs(support.groundZ-player.p.z)<1.6f) {
-        bool outgoing=support.road==c.next;
-        const Road& path=city.roads[support.road];
-        int node=destination(r,c.forward);
-        float sign=outgoing ? (path.a==node ? 1.f : -1.f) : signOfTravel(c);
-        int lane=outgoing ? exitLane(city,c) : c.lane;
-        V2 along=unit(support.tangent.xy())*sign, axis=dir(player.yaw);
-        float lateral=support.offset*sign-path.laneOffset(lane);
-        if (overlapsLane(c,along,lateral,axis,s.length*.5f,s.width*.5f)) {
-            float distance=(support.s-c.s)*sign;
-            if (outgoing) distance=entry+c.arcLength*(1-c.progress)+
-                (support.s-stationFrom(path,node,setback(city,node,path)))*sign;
-            distance-=c.halfLength()+projectedExtent(along,axis,s.length*.5f,s.width*.5f);
-            if (distance>0) follow(distance,dot(player.velocity.xy(),along),true);
+    for (const Racer& racer:racers) {
+        const Vehicle& player=*racer.car;
+        const Hit& support=racer.road;
+        const Spec& s=spec(player.model);
+        obstacle(player.p,player.yaw,player.velocity,s.length*.5f,s.width*.5f);
+        // A straight sight line loses a queued player around a bend or on a
+        // grade long before there is room to brake. Measure along the lane too.
+        if ((support.road==c.road || support.road==c.next) && support.valid() &&
+            std::abs(support.groundZ-player.p.z)<1.6f) {
+            bool outgoing=support.road==c.next;
+            const Road& path=city.roads[support.road];
+            int node=destination(r,c.forward);
+            float sign=outgoing ? (path.a==node ? 1.f : -1.f) : signOfTravel(c);
+            int lane=outgoing ? exitLane(city,c) : c.lane;
+            V2 along=unit(support.tangent.xy())*sign, axis=dir(player.yaw);
+            float lateral=support.offset*sign-path.laneOffset(lane);
+            if (overlapsLane(c,along,lateral,axis,s.length*.5f,s.width*.5f)) {
+                float distance=(support.s-c.s)*sign;
+                if (outgoing) distance=entry+c.arcLength*(1-c.progress)+
+                    (support.s-stationFrom(path,node,setback(city,node,path)))*sign;
+                distance-=c.halfLength()+projectedExtent(along,axis,s.length*.5f,s.width*.5f);
+                if (distance>0) follow(distance,dot(player.velocity.xy(),along),true);
+            }
         }
     }
     for (const TrafficCar& other:cars) {
@@ -680,6 +706,7 @@ static void drive(const City& city,TrafficCar& c,const std::vector<TrafficCar>& 
             }
             continue;
         }
+        if (other.road!=c.road && other.road!=c.next) continue;
         float space=c.halfLength()+other.halfLength();
         if (sameApproach(c,other)) {
             float distance=(other.s-c.s)*signOfTravel(c)+other.progress*other.arcLength-c.progress*c.arcLength;
@@ -700,7 +727,7 @@ static void drive(const City& city,TrafficCar& c,const std::vector<TrafficCar>& 
         const bool stop=stopRequired(city,node);
         const bool atBar=barGap<2.6f;
         if (stop && atBar && (c.speed==0 || c.hold>0)) c.hold+=dt;
-        if (!canEnter(city,c,cars,player,barGap,time)) {
+        if (!canEnter(city,c,cars,racers,barGap,time)) {
             follow(barGap,0);
             holdBrake=atBar && c.speed<.24f && (stop || city.nodes[node].signal);
         }
@@ -812,6 +839,8 @@ static constexpr float approachStart=540.f;
 static constexpr float spawnRadius=660.f;
 static constexpr float retireRadius=840.f;
 static constexpr float forwardCone=.35f;
+// Busy can afford to keep side and trailing traffic through a camera pan.
+static constexpr float busyRadius=420.f;
 
 static bool receding(V3 delta,V3 relative,V2 forward,bool initial=false) {
     if (len2(delta)<285*285 || dot(delta,relative)<=0) return false;
@@ -823,8 +852,23 @@ static bool receding(V3 delta,V3 relative,V2 forward,bool initial=false) {
     return along<forwardCone*len(delta);
 }
 
-static bool prepareSpawn(const Traffic& traffic,const City& city,const Vehicle& player,
+// Keep arrivals off the course around the grid until the field has left.
+static bool nearGrid(const City& city,const Race& race,V3 p) {
+    constexpr float launchTime=5.f,reach=220.f;
+    return race.elapsed<launchTime && len2(p-city.courses[race.course].at(0).p)<reach*reach;
+}
+
+// Leave a rival three seconds of closing distance plus a fixed margin.
+static bool nearRival(const TrafficCar& c,const Vehicle& rival) {
+    const V3 d=c.p-rival.p;
+    const float distance=len(d);
+    const float closing=-dot(d,c.velocity-rival.velocity)/std::max(.01f,distance);
+    return distance<60+3*std::max(0.f,closing);
+}
+
+static bool prepareSpawn(const Traffic& traffic,Traffic::Density density,const City& city,Racers racers,const Race* grid,
                          TrafficCar& c,bool initial,Rng& rng,double time) {
+    const Vehicle& player=*racers[0].car;
     V3 d;
     auto place=[&] {
         lanePose(city.roads[c.road],c);
@@ -832,11 +876,11 @@ static bool prepareSpawn(const Traffic& traffic,const City& city,const Vehicle& 
         float radius=len(d);
         float longitudinal=dot(dir(player.yaw),d.xy());
         if (initial) return radius>=20 && (radius>=100 || longitudinal>=.8f*radius);
-        return radius>=240 && radius<=spawnRadius &&
+        return radius>=(density==Traffic::Density::Busy ? busyRadius : 240.f) && radius<=spawnRadius &&
                (radius>=approachStart || longitudinal<=forwardCone*radius) &&
                (radius>=405 || longitudinal>=-.5f*radius);
     };
-    if (!place()) return false;
+    if (!place() || (grid && nearGrid(city,*grid,c.p))) return false;
     const int lane=c.lane;
     static constexpr std::uint32_t paints[]{
         0xdeddd6,0x2b3741,0x953735,0x949994,0x223c57,0x274846,0xb4aca2,0x494749,0xebe8de
@@ -864,6 +908,7 @@ static bool prepareSpawn(const Traffic& traffic,const City& city,const Vehicle& 
         if (ahead>0 && ahead<60) c.speed=std::min(c.speed,leader);
     }
     c.velocity=city.roads[c.road].tangent(c.s)*(signOfTravel(c)*c.speed);
+    for (const Racer& rival:racers.subspan(1)) if (nearRival(c,*rival.car)) return false;
     V3 relative=c.velocity-player.velocity;
     // Spend distant slots on cars that will come closer. In particular,
     // avoid materializing tail lamps ahead of a stationary observer.
@@ -881,26 +926,30 @@ static bool prepareSpawn(const Traffic& traffic,const City& city,const Vehicle& 
     return true;
 }
 
-static void refreshApproaches(Traffic& traffic,const Vehicle& player,bool initial) {
+static void refreshApproaches(Traffic& traffic,Traffic::Density density,const Vehicle& player,bool initial) {
     V2 forward=dir(player.yaw);
     std::erase_if(traffic.cars,[&](const TrafficCar& car) {
+        if (!initial && density==Traffic::Density::Busy && len2(car.p-player.p)<busyRadius*busyRadius)
+            return false;
         return car.node<0 && car.hold>=0 && receding(car.p-player.p,car.velocity-player.velocity,forward,initial);
     });
 }
 
-static void populate(Traffic& traffic,const City& city,const Vehicle& player,const Hit& support,
+static void populate(Traffic& traffic,Traffic::Density density,const City& city,Racers racers,const Race* grid,
                      int limit,bool initial,Rng& rng,double time) {
+    const Vehicle& player=*racers[0].car;
+    const Hit& support=racers[0].road;
     if (!support.valid() || support.distance>support.halfWidth+12) return;
     const Hit root=streetOrigin(city,support);
     const Road& road=city.roads[root.road];
-    const bool light=traffic.density==Traffic::Density::Light;
-    const bool busy=traffic.density==Traffic::Density::Busy;
+    const bool light=density==Traffic::Density::Light;
+    const bool busy=density==Traffic::Density::Busy;
     int target=limit;
     // Preserve the original Moderate cap where the sampled road crosses a zone boundary.
-    if (traffic.density==Traffic::Density::Moderate)
+    if (density==Traffic::Density::Moderate)
         target=std::min(limit,road.kind==Street::Ridge ? 12 : road.kind==Street::Express ? 18 : 24);
     // Reuse receding slots before considering any other car on a camera cut.
-    refreshApproaches(traffic,player,initial);
+    refreshApproaches(traffic,density,player,initial);
     auto& cars=traffic.cars;
     if (!initial && int(cars.size())>=target) return;
     auto recruit=[&](float distance,bool through,bool approaching) {
@@ -919,7 +968,7 @@ static void populate(Traffic& traffic,const City& city,const Vehicle& player,con
         }
         TrafficCar c;
         if (!candidate(city,root,player,c,distance,through,approaching,rng) ||
-            !prepareSpawn(traffic,city,player,c,initial,rng,time)) return false;
+            !prepareSpawn(traffic,density,city,racers,grid,c,initial,rng,time)) return false;
         if (replace) *replace=c;
         else cars.push_back(c);
         ++traffic.nextId;
@@ -942,11 +991,20 @@ static void populate(Traffic& traffic,const City& city,const Vehicle& player,con
             if (road.lanes>1) recruit(rng.range(150,195),true,false);
         }
         recruit(rng.range(275,345),true,true);
+        if (busy) {
+            // Fill gaps between the opening groups and feed the nearest
+            // intersection from its side streets before the first draw.
+            recruit(rng.range(60,72),true,true);
+            recruit(rng.range(85,100),true,false);
+            recruit(rng.range(167,200),true,false);
+            for (int i=0;i<target/2 && int(cars.size())<target;++i)
+                recruit(rng.range(100,230),false,true);
+        }
         for (int i=0;i<5*target && int(traffic.cars.size())<target;++i) {
-            float distance=rng.range(230.f,initialRadius);
+            float distance=busy ? rng.range(120.f,approachStart) : rng.range(230.f,initialRadius);
             recruit(distance,false,rng.value()<.5f);
         }
-        refreshApproaches(traffic,player,true);
+        refreshApproaches(traffic,density,player,true);
         return;
     }
     // Count both streams by station on bends. Across a junction count
@@ -969,7 +1027,7 @@ static void populate(Traffic& traffic,const City& city,const Vehicle& player,con
         if (alignment>.65f) ++leading;
     }
     const bool fast=player.speed()>road.limit;
-    const int baseTarget=light ? 1 : busy ? 5 : 3;
+    const int baseTarget=light ? 1 : busy ? target/5 : 3;
     const int incomingTarget=road.oneWay ? 0 : baseTarget+(fast && road.lanes>1 ? 2 : 0);
     const int leadingTarget=fast ? baseTarget : 0;
     // Recruit the stream with the smaller share of its target first.
@@ -978,9 +1036,10 @@ static void populate(Traffic& traffic,const City& city,const Vehicle& player,con
     // Give branches first choice every third vacancy. Keep the same total
     // attempt budget even if no side street is reachable.
     const int first=traffic.nextId%3==0 ? 4 : 0;
+    const float branchStart=busy ? busyRadius : 240.f;
     for (int i=0;i<12;++i) {
         bool through=prioritize && i>=first && i<first+6;
-        float distance=rng.range(through ? approachStart : 240.f,spawnRadius);
+        float distance=rng.range(through ? approachStart : branchStart,spawnRadius);
         if (recruit(distance,through,through ? approaching : rng.value()<.5f)) return;
     }
     // On a bend, the same radial distance may be farther along the road.
@@ -1031,14 +1090,17 @@ static bool recoveryClear(const TrafficCar& c,const DriveLimits& limits,V3 base,
 }
 
 static bool trafficClear(const TrafficCar& c,const DriveLimits& limits,
-                         const std::vector<TrafficCar>& cars,const Vehicle& player) {
-    const Spec& s=spec(player.model);
-    // Don't pull across the player's reversing path after a sideswipe.
-    if (c.desired<0 && len2(c.p-player.p)<10*10 &&
-        !recoveryClear(c,limits,player.p,dir(player.yaw),s.length*.5f,s.width*.5f,s.height,
-                       V3{dir(player.yaw)*-3.f,0},.45f)) return false;
-    if (!recoveryClear(c,limits,player.p,dir(player.yaw),s.length*.5f,s.width*.5f,s.height,player.velocity,.45f))
-        return false;
+                         const std::vector<TrafficCar>& cars,Racers racers) {
+    for (const Racer& racer:racers) {
+        const Vehicle& player=*racer.car;
+        const Spec& s=spec(player.model);
+        // Don't pull across the player's reversing path after a sideswipe.
+        if (c.desired<0 && len2(c.p-player.p)<10*10 &&
+            !recoveryClear(c,limits,player.p,dir(player.yaw),s.length*.5f,s.width*.5f,s.height,
+                           V3{dir(player.yaw)*-3.f,0},.45f)) return false;
+        if (!recoveryClear(c,limits,player.p,dir(player.yaw),s.length*.5f,s.width*.5f,s.height,player.velocity,.45f))
+            return false;
+    }
     for (const auto& other:cars) {
         if (&other==&c) continue;
         if (!recoveryClear(c,limits,other.p,dir(other.yaw),other.halfLength(),other.halfWidth(),
@@ -1086,7 +1148,8 @@ static bool recoveryPath(const City& city,TrafficCar& c,const Traffic& traffic,c
 // junction can clear it onto a legal exit. It never acquires a green light
 // or stop credit by waiting for the skid to finish.
 static void planRecovery(const City& city,TrafficCar& c,const Hit& hit,
-                         const Traffic& traffic,const Vehicle& player,const DriveLimits& limits) {
+                         const Traffic& traffic,Racers racers,const DriveLimits& limits) {
+    const Vehicle& player=*racers[0].car;
     const Road& road=city.roads[hit.road];
     V2 facing=dir(c.yaw);
     // A broadside car has little directional preference. Keep it on its
@@ -1117,7 +1180,7 @@ static void planRecovery(const City& city,TrafficCar& c,const Hit& hit,
         c.c1=c.start+V3{facing,0}*(arm*lerp(.37f,.59f,bend));
         c.c2=c.end-along*(arm*lerp(.33f,.25f,bend));
         c.desired=reverse ? -1.6f : 3.f;
-        if (!trafficClear(c,limits,traffic.cars,player) || !recoveryPath(city,c,traffic,limits)) return false;
+        if (!trafficClear(c,limits,traffic.cars,racers) || !recoveryPath(city,c,traffic,limits)) return false;
         c.road=id;
         c.forward=forward;
         c.lane=lane;
@@ -1172,7 +1235,7 @@ static void planRecovery(const City& city,TrafficCar& c,const Hit& hit,
         c.c1=c.start-V3{facing,0}*startArm;
         c.c2=c.end+V3{end,0}*endArm;
         c.desired=-1.6f;
-        if (!trafficClear(c,limits,traffic.cars,player) || !recoveryPath(city,c,traffic,limits)) return false;
+        if (!trafficClear(c,limits,traffic.cars,racers) || !recoveryPath(city,c,traffic,limits)) return false;
         c.s=station;
         c.lane=lane;
         return true;
@@ -1200,7 +1263,7 @@ static void planRecovery(const City& city,TrafficCar& c,const Hit& hit,
 }
 
 static void rejoin(const City& city,TrafficCar& c,const std::vector<TrafficCar>& cars,
-                   const Vehicle& player,float dt,const DriveLimits& limits) {
+                   Racers racers,float dt,const DriveLimits& limits) {
     const float sign=c.desired<0 ? -1.f : 1.f;
     const float wheelbase=c.chassis().wheelbase;
     if (c.progress==0) {
@@ -1213,7 +1276,7 @@ static void rejoin(const City& city,TrafficCar& c,const std::vector<TrafficCar>&
     float target=std::abs(c.desired)*limits.pace;
     if (sign<0 || toEntry(city,c)<c.halfLength()+5)
         target=std::min(target,std::sqrt(4*len(c.p-recoveryCenter(c,1))));
-    if (target>0 && !trafficClear(c,limits,cars,player)) target=0;
+    if (target>0 && !trafficClear(c,limits,cars,racers)) target=0;
     c.speed=approach(speed,target,(target<speed ? limits.braking : limits.acceleration)*dt);
     c.braking=c.speed<speed || c.speed<.2f;
     float travel=.5f*(speed+c.speed)*dt;
@@ -1241,7 +1304,7 @@ static void rejoin(const City& city,TrafficCar& c,const std::vector<TrafficCar>&
 // A negative hold releases the lane controller. Tire scrub slows translation
 // and spin independently. Both are swept against traffic and scenery below.
 static void skid(const City& city,TrafficCar& c,const Traffic& traffic,
-                 const Vehicle& player,float dt,const DriveLimits& limits) {
+                 Racers racers,float dt,const DriveLimits& limits) {
     c.steer=damp(c.steer,0,3,dt);
     c.yawRate=approach(damp(c.yawRate,0,1.2f,dt),0,1.6f*dt);
     c.yaw=wrapAngle(c.yaw+c.yawRate*dt);
@@ -1263,18 +1326,20 @@ static void skid(const City& city,TrafficCar& c,const Traffic& traffic,
     c.hold+=dt;
     if (c.hold<0) return;
     c.hold=-.35f;
-    planRecovery(city,c,hit,traffic,player,limits);
+    planRecovery(city,c,hit,traffic,racers,limits);
 }
 
 void Traffic::clearAt(V3 p,float radius) {
     std::erase_if(cars,[&](const TrafficCar& c){return len2(c.p-p)<=radius*radius;});
 }
 
-void Traffic::tick(const City& city,Vehicle& player,double time,float dt,int limit,V3 previousPlayer) {
+void Traffic::tick(const City& city,Vehicle& player,double time,float dt,int limit,V3 previousPlayer,Race* grid) {
     if (dt<=0) return;
-    if (density==Density::Off || limit<=0 || city.roads.empty()) {
+    // A race has its own setting. Free roam keeps the driver's preference.
+    const Density level=!grid ? density : grid->tag() ? Density::Off : grid->traffic;
+    if (level==Density::Off || limit<=0 || city.roads.empty()) {
         cars.clear();
-        resolveContacts(city,player,previousPlayer,nullptr,dt);
+        resolveContacts(city,player,previousPlayer,nullptr,dt,grid);
         return;
     }
     limit=std::min(limit,Capacity);
@@ -1283,14 +1348,20 @@ void Traffic::tick(const City& city,Vehicle& player,double time,float dt,int lim
         return c.road<0 || c.road>=int(city.roads.size()) || len2(c.p-player.p)>retireRadius*retireRadius;
     });
     Rng rng{seed};
-    const Hit support=city.sample(player.p,player.road);
+    std::array<Racer,Race::Field> field{{{&player,city.sample(player.p,player.road)}}};
+    std::size_t entries=1;
+    if (grid) for (std::size_t i=0;i<grid->opponents();++i) {
+        const Vehicle& car=grid->rivals[i].car;
+        field[entries++]={&car,city.sample(car.p,car.road)};
+    }
+    const Racers racers=std::span(field).first(entries);
     decisionClock-=dt;
     if (decisionClock<=0) {
         const bool fresh=populateNearby || (time<=FixedDt && nextId==1 && cars.empty());
-        populate(*this,city,player,support,limit,fresh,rng,time);
+        populate(*this,level,city,racers,grid,limit,fresh,rng,time);
         populateNearby=false;
         // At speed, check again after about 20 m of travel.
-        decisionClock=std::min(density==Density::Busy ? 1.f/3.f : .5f,
+        decisionClock=std::min(level==Density::Busy ? .2f : .5f,
                                20.f/clamp(player.speed(),1.f,80.f));
     }
     std::array<V3,Capacity> previous;
@@ -1304,14 +1375,14 @@ void Traffic::tick(const City& city,Vehicle& player,double time,float dt,int lim
             c.damage.advance(chassis,pose(c.p,c.yaw,c.pitch),c.velocity,city,dt,c.road,c.yawRate);
             limits=driveLimits(c.damage,chassis);
         }
-        if (c.hold<0 && c.arcLength>0) rejoin(city,c,cars,player,dt,limits);
-        else if (c.hold<0) skid(city,c,*this,player,dt,limits);
+        if (c.hold<0 && c.arcLength>0) rejoin(city,c,cars,racers,dt,limits);
+        else if (c.hold<0) skid(city,c,*this,racers,dt,limits);
         else {
             if (c.arcLength<=0) planMovement(city,c,rng,time,cars);
-            drive(city,c,cars,player,support,time,dt,rng,limits);
+            drive(city,c,cars,racers,time,dt,rng,limits);
         }
     }
-    resolveContacts(city,player,previousPlayer,previous.data(),dt);
+    resolveContacts(city,player,previousPlayer,previous.data(),dt,grid);
     // A side impact can move a stopped car without turning its wheels.
     // Hand off only after the sweep. A fresh impact cancels the connector.
     for (int i=0;i<count;++i) {

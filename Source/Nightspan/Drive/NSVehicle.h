@@ -199,9 +199,10 @@ struct TrafficCar {
     float mass()const;
 };
 Frame trafficFrame(const City& city,const TrafficCar& car);
+struct Race;
 struct Traffic {
-    static constexpr int Capacity=32;
-    void resolveContacts(const City& city,Vehicle& player,V3 previous,const V3* previousCars,float dt);
+    static constexpr int Capacity=64;
+    void resolveContacts(const City& city,Vehicle& player,V3 previous,const V3* previousCars,float dt,Race* grid=nullptr);
     std::vector<TrafficCar> cars;
     std::vector<Breakage> broken;
     std::uint32_t seed=21977;
@@ -210,7 +211,7 @@ struct Traffic {
     Density density=Density::Moderate;
     float decisionClock=0;
     bool populateNearby=false; // Permit nearby arrivals only across a camera cut.
-    void tick(const City& city,Vehicle& player,double time,float dt,int limit,V3 previousPlayer);
+    void tick(const City& city,Vehicle& player,double time,float dt,int limit,V3 previousPlayer,Race* grid=nullptr);
     void clearAt(V3 p,float radius);
 };
 bool makeRepairRoom(Vehicle& v, const Vehicle& previous, const City& city, const Traffic& traffic, bool& syncPose);

@@ -3,25 +3,22 @@
 
 namespace night {
 namespace {
-constexpr RGB Ink=0x0d1219, Paper=0xf8fbff, Silver=0xccd4de, Cyan=0x8cf4ec, Yellow=0xffdc58;
+constexpr RGB Ink=0x0d1219, Paper=0xf8fbff, Silver=0xccd4de, Cyan=0x8cf4ec, Yellow=0xffdc58, Coral=0xff8064;
 constexpr auto Bold=Typeface::Emphasis, Display=Typeface::Display;
 #include "NSGlyphs.inl"
 
-float fit(std::string_view text,float size,float width,Typeface face) {
+float textWidth(std::string_view text,float size,Typeface face) {
     int advance=0;
     for (unsigned char ch:text)
         if ((ch&0xc0)!=0x80) advance+=ch>=32 && ch<127 ? GlyphAdvance[int(face)][ch-32] : 800;
-    return std::min(size,width/std::max(.001f,.00084f*advance));
+    return .00084f*advance*size;
 }
 
-std::string duration(float seconds) {
-    const int ticks=int(std::round(seconds*100));
-    char time[32];
-    std::snprintf(time,sizeof(time),"%02d:%02d.%02d",ticks/6000,ticks/100%60,ticks%100);
-    return time;
+float fit(std::string_view text,float size,float width,Typeface face) {
+    return std::min(size,width/std::max(.001f,textWidth(text,1,face)));
 }
 
-// Reduce the street network and the racing line at their actual display scale.
+// Reduce the street network and the course at their actual display scale.
 void trace(std::span<const V3> path,float tolerance,std::vector<V2>& points) {
     const V2 a=path.front().xy(), d=path.back().xy()-a;
     const float inverse=1/std::max(len2(d),.00001f);
@@ -52,7 +49,7 @@ void street(Canvas& c,V2 a,V2 b,V2 low,V2 high,bool major) {
         return first<last;
     };
     if (clip(a.x,d.x,low.x,high.x) && clip(a.y,d.y,low.y,high.y))
-        c.line(a+d*first,a+d*last,major ? 2.5f : 1.5f,major ? 0x385163 : 0x2c4050);
+        c.line(a+d*first,a+d*last,major ? 2.f : 1.2f,major ? 0x2f4353 : 0x223340);
 }
 
 void chevron(Canvas& c,V2 center,V2 axis,float radius,float weight,RGB color) {
@@ -60,108 +57,228 @@ void chevron(Canvas& c,V2 center,V2 axis,float radius,float weight,RGB color) {
     for (float sign:{-1.f,1.f}) c.line(base+right(axis)*(radius*sign),tip,weight,color);
 }
 
-// Keep the checks clear of the stripe, including when a circuit starts northbound.
-V2 flagPosition(std::span<const V2> line) {
-    V2 best{};
-    float clearance=-1;
-    for (float y:{-22.f,22.f}) {
-        for (float x:{19.f,-19.f}) {
-            const V2 point=line.back()+V2{x,y};
-            float nearest=len2(point-line.front());
-            for (std::size_t i=1;i<line.size();++i) {
-                const V2 v=line[i]-line[i-1], d=point-line[i-1];
-                nearest=std::min(nearest,len2(d-v*sat(dot(d,v)/std::max(.0001f,len2(v)))));
-            }
-            if (nearest>clearance) {
-                best=point;
-                clearance=nearest;
-            }
+// Canvas lines overrun both ends by half their width. Trim them to the joint and
+// round it, so street corners stay clean at any resolution.
+void ribbon(Canvas& c,std::span<const V2> points,float width,RGB color) {
+    const float radius=.5f*width;
+    for (std::size_t i=1;i<points.size();++i) {
+        const V2 a=points[i-1],d=points[i]-a,axis=unit(d);
+        const float length=len(d);
+        if (length>width) c.line(a+axis*radius,points[i]-axis*radius,width,color);
+        else {
+            const V2 half=right(axis)*(.5f*(width-length));
+            c.line(a+d*.5f-half,a+d*.5f+half,length,color);
         }
+        if (i+1<points.size() && dot(axis,unit(points[i+1]-points[i]))<.998f)
+            c.rect(points[i]-V2{radius,radius},{width,width},color,1,radius);
     }
-    return best;
 }
 
+// Fit a whole course inside a box, north up and never stretched.
+struct Track {
+    const Course& course;
+    V2 low{},high{},center{};
+    float scale=1;
+
+    Track(const Course& c,V2 box):course(c) {
+        low=high=c.route.line.front().xy();
+        for (const V3 v:c.route.line) {
+            low={std::min(low.x,v.x),std::min(low.y,v.y)};
+            high={std::max(high.x,v.x),std::max(high.y,v.y)};
+        }
+        scale=std::min(box.x/std::max(1.f,high.x-low.x),box.y/std::max(1.f,high.y-low.y));
+    }
+    V2 size()const{return (high-low)*scale;}
+    V2 project(V2 world)const{return center+(world-(low+high)*.5f)*scale;}
+    // Stations wrap on a circuit and run on past both ends of a sprint.
+    Hit at(float s)const{return course.at(course.circuit ? s-std::floor(s/course.length())*course.length() : s);}
+
+    void stroke(Canvas& c,float from,float to,float width,RGB color)const {
+        const float length=course.length();
+        if (course.circuit && (from<0 || to>length)) {
+            stroke(c,from<0 ? from+length : from,length,width,color);
+            stroke(c,0,from<0 ? to : to-length,width,color);
+            return;
+        }
+        if (to<=from) return;
+        const auto& arc=course.arc;
+        const auto first=std::upper_bound(arc.begin(),arc.end(),from)-arc.begin();
+        const auto last=std::max(first,std::lower_bound(arc.begin(),arc.end(),to)-arc.begin());
+        std::vector<V3> line{course.at(from).p};
+        line.insert(line.end(),course.route.line.begin()+first,course.route.line.begin()+last);
+        line.push_back(course.at(to).p);
+        std::vector<V2> points{line.front().xy()};
+        trace(line,.35f/scale,points);
+        for (V2& point:points) point=project(point);
+        ribbon(c,points,width,color);
+    }
+    // A chequered stripe across the road. Short lines keep rotated checks feathered.
+    void stripe(Canvas& c,float s,float cell)const {
+        const Hit hit=course.at(s);
+        const V2 p=project(hit.p.xy()),f=unit(hit.tangent.xy()),r=right(f);
+        c.line(p-r*cell,p+r*cell,2*cell+3,Ink);
+        c.line(p-r*(1.5f*cell),p+r*(1.5f*cell),2*cell+3,Ink);
+        for (int row=0;row<4;++row) {
+            const V2 at=p+r*((row-1.5f)*cell)+f*((row%2 ? .5f : -.5f)*cell);
+            c.line(at-r*.01f,at+r*.01f,cell,Paper);
+        }
+    }
+    void gate(Canvas& c,float s)const {
+        const Hit hit=at(s);
+        const V2 p=project(hit.p.xy()),r=right(unit(hit.tangent.xy()));
+        for (auto [weight,color]:{std::pair{5.f,Ink},std::pair{2.5f,Paper}})
+            for (float sign:{-1.f,1.f}) c.line(p+r*(5*sign),p+r*(8*sign),weight,color);
+    }
+};
+
 void preview(Canvas& c,const City& city,const Course& course,V2 p,V2 size) {
-    c.rect(p,size,0x394c5c,1,15);
-    c.rect(p+V2{1,1},size-V2{2,2},0x121e29,1,14);
-    const auto& line=course.route.line;
-    if (line.size()<2) return;
-    V2 low=line.front().xy(), high=low;
-    for (const V3 v:line) {
-        low={std::min(low.x,v.x),std::min(low.y,v.y)};
-        high={std::max(high.x,v.x),std::max(high.y,v.y)};
-    }
-    const V2 span=high-low;
-    const float scale=std::min((size.x-80)/std::max(1.f,span.x),(size.y-76)/std::max(1.f,span.y));
-    const V2 center=p+size*.5f;
-    auto project=[&](V2 world){return center+(world-(low+high)*.5f)*scale;};
-    const V2 inset{10,10};
-    for (const Lot& lot:city.lots) {
-        const V2 extent=lot.size*(scale*.5f);
-        if (std::min(extent.x,extent.y)<1.6f) continue;
-        const V2 at=project(lot.base.xy()), offset=at-center;
-        const float rim=10+len(extent);
-        if (std::abs(offset.x)+rim>size.x*.5f || std::abs(offset.y)+rim>size.y*.5f) continue;
-        const V2 axis=dir(lot.yaw), u=axis*extent.x, v=right(axis)*extent.y;
-        const RGB roof=lot.landmark==Landmark::None ? 0x1d2d3b : 0x25424d;
-        c.tri(at-u-v,at+u-v,at+u+v,roof);
-        c.tri(at-u-v,at+u+v,at-u+v,roof);
-    }
+    c.rect(p,size,0x111c26,1,14);
+    if (course.route.line.size()<2) return;
+    Track track(course,size-V2{72,72});
+    track.center=p+size*.5f;
+    const V2 inset{8,8};
     std::vector<V2> points;
     for (const Road& road:city.roads) {
         if (road.path.size()<2) continue;
         points.clear();
         points.push_back(road.path.front().xy());
-        trace(road.path,.8f/scale,points);
+        trace(road.path,.8f/track.scale,points);
         for (std::size_t i=1;i<points.size();++i)
-            street(c,project(points[i-1]),project(points[i]),p+inset,p+size-inset,
+            street(c,track.project(points[i-1]),track.project(points[i]),p+inset,p+size-inset,
                    road.kind==Street::Express || road.kind==Street::Avenue);
     }
-    points.clear();
-    points.push_back(line.front().xy());
-    trace(line,.35f/scale,points);
-    for (auto& point:points) point=project(point);
-    auto stroke=[&](float width,RGB color,float alpha) {
-        for (std::size_t i=1;i<points.size();++i) c.line(points[i-1],points[i],width,color,alpha);
-    };
-    stroke(13,0xffc425,.12f);
-    stroke(8,Ink,1);
-    stroke(5,Yellow,1);
+    const float length=course.length();
+    track.stroke(c,0,length,12,Ink);
+    track.stroke(c,0,length,6,Yellow);
 
     // Space arrows along the travel axis, leaving both ends clear for the markers.
-    const V2 start=points.front(), finish=points.back(), flag=flagPosition(points);
-    const int count=std::clamp(int(course.length()*scale/122),2,7);
+    const V2 start=track.project(course.route.line.front().xy()),finish=track.project(course.route.line.back().xy());
+    const int count=std::clamp(int(length*track.scale/150),2,6);
     V2 previous=start;
     for (int i=0;i<count;++i) {
         // Move a chevron along its section if it would straddle a hairpin or a marker.
         for (float fraction:{.5f,.7f,.3f}) {
-            const float s=course.length()*(i+fraction)/count;
+            const float s=length*(i+fraction)/count;
             const Hit sample=course.at(s);
-            const V2 at=project(sample.p.xy());
-            if (len(at-start)<30 || len(at-finish)<24 || len(at-flag)<27 || len(at-previous)<42) continue;
-            const V2 before=course.at(s-8/scale).tangent.xy(), after=course.at(s+8/scale).tangent.xy();
+            const V2 at=track.project(sample.p.xy());
+            if (len(at-start)<30 || len(at-finish)<30 || len(at-previous)<42) continue;
+            const V2 before=course.at(s-8/track.scale).tangent.xy(),after=course.at(s+8/track.scale).tangent.xy();
             if (dot(before,after)<.82f) continue;
             const V2 axis=unit(sample.tangent.xy());
-            chevron(c,at,axis,5,6,Ink);
-            chevron(c,at,axis,5,2.8f,Yellow);
+            chevron(c,at,axis,7,8,Ink);
+            chevron(c,at,axis,7,3.2f,Yellow);
             previous=at;
             break;
         }
     }
-    c.line(finish,flag,5,Ink);
-    c.line(finish,flag,2,Paper);
-    c.rect(flag-V2{12,10},{24,20},Ink);
-    for (int y=0;y<3;++y)
-        for (int x=0;x<4;++x)
-            if ((x+y)%2==0) c.rect(flag+V2{x*5.f-10,y*5.f-7.5f},{5,5},Paper);
     if (!course.circuit) {
-        c.rect(finish-V2{6,6},{12,12},Ink,1,6);
-        c.rect(finish-V2{3,3},{6,6},Paper,1,3);
+        c.rect(start-V2{10,10},{20,20},Ink,1,10);
+        c.rect(start-V2{7,7},{14,14},Cyan,1,7);
     }
-    c.rect(start-V2{12,12},{24,24},Ink,1,12);
-    c.rect(start-V2{9,9},{18,18},Cyan,1,9);
-    const V2 forward=unit(course.at(0).tangent.xy()),side=right(forward);
-    c.tri(start+forward*6,start-forward*4+side*5,start-forward*4-side*5,Ink);
+    track.stripe(c,length,5);
+}
+
+// Hold every rival in physical order along the course. The pack closes up two
+// abreast, the least it can move, and files around the player's arrow.
+void contacts(Canvas& c,const Track& track,const Race& race,V2 car,V2 low,V2 high) {
+    constexpr int Count=Race::Field-1;
+    constexpr float Pitch=4.7f,Clear=9.2f,Touch=7.2f,Reach=13;
+    const float lap=track.course.length()*track.scale;
+    struct Contact {float x=0,shown=0,side=0; int id=-1;}; // x in pixels along the course.
+    std::array<Contact,Race::Field> all;
+    std::array<int,Count> rank;
+    for (int i=0;i<Count;++i) rank[i]=i;
+    std::sort(rank.begin(),rank.end(),[&](int a,int b) {
+        const float da=race.rivals[a].progress.distance,db=race.rivals[b].progress.distance;
+        return da!=db ? da>db : a<b;
+    });
+    // Passing swaps neighbors, so two identical dots trade slots without a jump.
+    for (int i=0;i<Count;++i)
+        all[i]={race.rivals[rank[i]].progress.distance*track.scale,0,i%2 ? 1.f : -1.f,rank[i]};
+    all.back().x=race.player.distance*track.scale;
+    if (track.course.circuit) for (auto& a:all) a.x-=std::floor(a.x/lap)*lap;
+    const auto behind=[](const Contact& a,const Contact& b){return a.x!=b.x ? a.x<b.x : a.id>b.id;};
+    std::sort(all.begin(),all.end(),behind);
+    if (track.course.circuit) {
+        // Open the lap at its widest gap so the pack stays whole across the stripe.
+        std::size_t cut=0;
+        float widest=all.front().x+lap-all.back().x;
+        for (std::size_t i=1;i<all.size();++i) if (all[i].x-all[i-1].x>widest) {
+            widest=all[i].x-all[i-1].x;
+            cut=i;
+        }
+        for (std::size_t i=0;i<cut;++i) all[i].x+=lap;
+        std::rotate(all.begin(),all.begin()+cut,all.end());
+    }
+    const int player=int(std::find_if(all.begin(),all.end(),[](const Contact& a){return a.id<0;})-all.begin());
+    const float here=all[player].x;
+    all[player].shown=here;
+    const float astray=len(car-track.project(track.at(here/track.scale).p.xy()));
+    const float reach=std::max(0.f,Reach-astray);
+    for (int step:{1,-1}) {
+        // Least-squares spacing in order: merge neighbors until their means ascend.
+        struct Block {float sum; int count;};
+        std::array<Block,Count> blocks;
+        std::array<float,Count> offsets;
+        int n=0,used=0;
+        for (int i=player+step;i>=0 && i<=Count;i+=step,++n) {
+            const float gap=(all[i].x-here)*step;
+            const float near=reach*smooth(0,12*track.scale,gap);
+            const float pitch=n && all[i].side==all[i-step].side ? Clear : Pitch;
+            offsets[n]=n ? std::max(offsets[n-1]+pitch,near) : near;
+            blocks[used++]={gap-offsets[n],1};
+            while (used>1 && blocks[used-2].sum*blocks[used-1].count>blocks[used-1].sum*blocks[used-2].count) {
+                blocks[used-2].sum+=blocks[used-1].sum;
+                blocks[used-2].count+=blocks[used-1].count;
+                --used;
+            }
+        }
+        // Sprint finishers roll to a stop past the stripe. Queue them back from there.
+        const bool finish=n && step>0 && !track.course.circuit;
+        const float room=finish ? lap+std::min(10.f,245*track.scale)-here-offsets[n-1] : 1e6f;
+        for (int b=0,i=0;b<used;++b)
+            for (int j=0;j<blocks[b].count;++j,++i)
+                all[player+step*(i+1)].shown=here+step*(std::min(room,std::max(0.f,blocks[b].sum/blocks[b].count))+offsets[i]);
+    }
+    std::array<V2,Count> dots;
+    int count=0;
+    for (int i=0;i<=Count;++i) {
+        const Contact& a=all[i];
+        if (a.id<0) continue;
+        float gap=Clear;
+        for (int j:{i-1,i+1}) {
+            if (j==player) j+=j-i;
+            if (j>=0 && j<=Count) gap=std::min(gap,std::abs(all[j].shown-a.shown));
+        }
+        const float along=a.shown-here;
+        const float side=std::max(.5f*std::sqrt(Clear*Clear-gap*gap),
+                                  std::sqrt(std::max(0.f,reach*reach-along*along)));
+        const Hit slot=track.at(a.shown/track.scale);
+        const V2 shift=(slot.p-track.at(a.x/track.scale).p).xy()*track.scale;
+        // Average the axis over the pack's width so a tight bend turns it gradually.
+        const float reachOut=Clear/track.scale;
+        const V2 axis=unit((track.at(slot.s+reachOut).p-track.at(slot.s-reachOut).p).xy());
+        const V2 p=track.project(race.rivals[a.id].car.p.xy())+shift+right(axis)*(side*a.side);
+        dots[count++]={clamp(p.x,low.x,high.x),clamp(p.y,low.y,high.y)};
+    }
+    // Ease apart dots that tight bends, nearby legs or the panel edge still squeeze.
+    for (int pass=0;pass<10;++pass) {
+        for (int i=0;i<Count;++i) {
+            for (int j=0;j<i;++j) {
+                const V2 d=dots[i]-dots[j];
+                const float overlap=Touch-len(d);
+                if (overlap<=0) continue;
+                const V2 push=unit(d,dir(float(i)))*(.5f*overlap);
+                dots[i]+=push;
+                dots[j]-=push;
+            }
+            const V2 d=dots[i]-car;
+            dots[i]+=unit(d,dir(float(i)))*std::max(0.f,Reach-2-len(d));
+        }
+        for (V2& p:dots) p={clamp(p.x,low.x,high.x),clamp(p.y,low.y,high.y)};
+    }
+    for (V2 p:dots) c.rect(p-V2{4.6f,4.6f},{9.2f,9.2f},Ink,1,4.6f);
+    for (V2 p:dots) c.rect(p-V2{3.3f,3.3f},{6.6f,6.6f},Coral,1,3.3f);
 }
 
 void actionButton(Canvas& c,const Game& game,V2 p,float width,int index,Action command,
@@ -183,132 +300,258 @@ void actionButton(Canvas& c,const Game& game,V2 p,float width,int index,Action c
     }
 }
 
+constexpr float SetupRow=50;
+
 void selector(Canvas& c,const Game& game,V2 p,float width,int index,std::string_view title,
-              std::string_view value,std::string_view detail) {
+              std::string_view value,bool first=false,bool last=false) {
     const bool focus=game.selection==index;
     const RGB color=focus ? Ink : Paper;
-    c.text(p,title,17,Silver,Align::Left,1,Bold);
-    c.text(p+V2{width,0},detail,17,Silver,Align::Right);
-    p.y+=25;
-    c.rect(p,{width,48},Paper,focus ? .93f : .09f,11);
+    if (focus) c.rect(p,{width,SetupRow},Paper,.93f,11);
+    c.text(p+V2{15,SetupRow*.5f-10},title,18,focus ? Ink : Silver,Align::Left,1,focus ? Bold : Typeface::Label);
+    const float left=width*.36f,room=width-left;
     for (int i=0;i<2;++i) {
-        const V2 half=p+V2{width*.5f*i,0};
-        c.buttons.push_back({half,{width*.5f,48},i ? Action::Right : Action::Left,index});
-        const V2 arrow=p+V2{i ? width-24 : 24,24};
-        if (c.buttons.back().contains(c.pointer)) c.rect(arrow-V2{19,19},{38,38},color,.13f,8);
-        chevron(c,arrow,{i ? 1.f : -1.f,0},6,2.3f,color);
+        const V2 half=p+V2{left+room*.5f*i,0};
+        c.buttons.push_back({half,{room*.5f,SetupRow},i ? Action::Right : Action::Left,index});
+        const V2 arrow=p+V2{i ? width-24 : left+24,SetupRow*.5f};
+        const bool end=i ? last : first;
+        if (!end && c.buttons.back().contains(c.pointer)) c.rect(arrow-V2{17,17},{34,34},color,.13f,8);
+        chevron(c,arrow,{i ? 1.f : -1.f,0},6,2.3f,end ? (focus ? 0xa9b0b8 : 0x4b5662) : color);
     }
-    const float size=fit(value,22,width-98,Bold);
-    c.text(p+V2{width*.5f,24-size*.54f},value,size,color,Align::Center,1,Bold);
+    const float size=fit(value,20,room-92,Bold);
+    c.text(p+V2{left+room*.5f,SetupRow*.5f-size*.54f},value,size,color,Align::Center,1,Bold);
+}
+
+struct Stat {std::string_view label; std::string value; RGB color=Paper;};
+
+// Share the leftover width between columns so both edges stay flush.
+void statRow(Canvas& c,V2 p,float width,float size,std::initializer_list<Stat> stats) {
+    const auto extent=[](const Stat& s,float height) {
+        return std::max(textWidth(s.label,16,Typeface::Label),textWidth(s.value,height,Display));
+    };
+    const auto total=[&](float height) {
+        float sum=0;
+        for (const Stat& s:stats) sum+=extent(s,height);
+        return sum;
+    };
+    while (size>16 && total(size)+18*(stats.size()-1)>width) --size;
+    const float gap=(width-total(size))/float(std::max<std::size_t>(1,stats.size()-1)),edge=p.x+width;
+    std::size_t i=0;
+    for (const Stat& s:stats) {
+        const bool end=++i==stats.size() && i>1;
+        const V2 at{end ? edge : p.x,p.y};
+        c.text(at,s.label,16,Silver,end ? Align::Right : Align::Left);
+        c.text(at+V2{0,20},s.value,size,s.color,end ? Align::Right : Align::Left,1,Display);
+        p.x+=extent(s,size)+gap;
+    }
+}
+
+std::string_view role(const Race& race) {
+    return race.mode==Race::Mode::Chase ? "Chase" : "Escape";
+}
+
+float setupHeight(int rows) {return rows*SetupRow+100;}
+
+void setup(Canvas& c,const Game& game,V2 p,float width) {
+    const Race& race=game.race;
+    const bool tag=race.tag();
+    const int top=int(Race::levels.size())-1,skill=std::clamp(race.skill,0,top);
+    int index=0;
+    c.rect(p,{width,3*SetupRow+(tag ? SetupRow : 0)},Paper,.07f,11);
+    auto row=[&](std::string_view title,std::string_view value,bool first=false,bool last=false) {
+        // The focused row covers the hairlines on both of its edges.
+        if (index && game.selection!=index && game.selection!=index-1)
+            c.rect(p+V2{15,0},{width-30,1},Paper,.12f);
+        selector(c,game,p,width,index++,title,value,first,last);
+        p.y+=SetupRow;
+    };
+    if (tag) row("Role",role(race));
+    row("Vehicle",spec(race.choice).name);
+    row("Rival skill",Race::levels[skill],skill==0,skill==top);
+    if (tag) {
+        const int minutes=Race::minutes[race.duration];
+        row("Time limit",std::to_string(minutes)+(minutes==1 ? " minute" : " minutes"));
+    } else row("Traffic",Game::densities[int(race.traffic)]);
+    p.y+=14;
+    c.text(p,game.gamepad ? "D-pad up/down   Move" : "W / S   Move",15,Silver);
+    c.text(p+V2{width,0},game.gamepad ? "D-pad left/right   Adjust" : "A / D   Adjust",15,Silver,Align::Right);
+    p.y+=38;
+    actionButton(c,game,p,width*.62f-5,index,Action::StartRace,tag ? "Start chase" : "Start race",game.gamepad ? "A" : "Space");
+    actionButton(c,game,p+V2{width*.62f+5,0},width*.38f-5,-1,Action::Back,"Back",game.gamepad ? "B" : "Esc");
+}
+
+void chaseBriefing(Canvas& c,const Game& game) {
+    constexpr float width=416;
+    const V2 size{width+56,56+102+setupHeight(4)};
+    const V2 origin=(V2{c.width,c.height}-size)*.5f;
+    c.glass(origin,size,23,.78f);
+    const V2 p=origin+V2{28,28};
+    const std::string_view rule=game.race.mode==Race::Mode::Chase
+        ? "Touch your rival before time runs out." : "Avoid contact with your rival until time runs out.";
+    c.text(p-V2{0,5},"Chase",44,Paper,Align::Left,1,Display);
+    c.text(p+V2{0,54},rule,fit(rule,18,width,Typeface::Label),Silver);
+    setup(c,game,p+V2{0,102},width);
 }
 
 void briefing(Canvas& c,const Game& game,const Course& course) {
-    const bool stacked=c.width<880;
-    const bool story=!course.story.empty() && (!stacked || c.height>=800);
-    const float width=stacked ? std::min(620.f,c.width-96) : 384.f;
-    const float height=story ? 472.f : 416.f;
-    const V2 mapSize=stacked ? V2{width,std::min(444.f,c.height-height-112)}
-                             : V2{std::min(544.f,c.width-width-128),height};
-    const V2 size=stacked ? V2{width+48,height+mapSize.y+68}
-                         : V2{width+mapSize.x+76,height+48};
-    const V2 origin=(V2{c.width,c.height}-size)*.5f;
-    c.glass(origin,size,23,.74f);
-    const V2 map=origin+V2{24,24};
-    preview(c,*game.city,course,map,mapSize);
-    V2 p=map+(stacked ? V2{0,mapSize.y+20} : V2{mapSize.x+28,0});
-    c.text(p,std::string(zoneName(course.zone))+(course.circuit ? "   /   Circuit" : "   /   Sprint"),
-           18,Cyan,Align::Left,1,Bold);
-    c.text(p+V2{0,23},course.name,fit(course.name,39,width,Display),Paper,Align::Left,1,Display);
-    if (story) {
-        std::string_view copy=course.story;
-        std::size_t split=copy.size();
-        if (fit(copy,18,width,Typeface::Label)<18) {
-            split=copy.find(' ',copy.size()/2);
-            if (split==copy.npos) split=copy.size();
+    const bool stacked=c.height>=900 && c.width<c.height;
+    const float width=stacked ? std::min(620.f,c.width-120) : std::min(400.f,c.width*.42f);
+    // Break a long note once, at the word nearest its middle.
+    std::string_view first=course.story,second;
+    if (textWidth(first,18,Typeface::Label)>width) {
+        const auto middle=first.size()/2,after=first.find(' ',middle),before=first.rfind(' ',middle);
+        const auto split=after==first.npos || (before!=first.npos && middle-before<after-middle) ? before : after;
+        if (split!=first.npos) {
+            second=first.substr(split+1);
+            first=first.substr(0,split);
         }
-        const auto first=copy.substr(0,split),second=copy.substr(std::min(copy.size(),split+1));
-        const float font=fit(first,fit(second,18,width,Typeface::Label),width,Typeface::Label);
-        c.text(p+V2{0,second.empty() ? 83.f : 74.f},first,font,Silver);
-        c.text(p+V2{0,96},second,font,Silver);
-    } else p.y-=56;
-    c.rect(p+V2{0,132},{width,1},Paper,.17f);
+    }
+    const float facts=first.empty() ? 86.f : second.empty() ? 122.f : 146.f;
+    const float height=facts+68+setupHeight(3);
+    const V2 mapSize=stacked ? V2{width,std::min(width,c.height-height-148)}
+                             : V2{std::min(540.f,c.width-width-148),height};
+    const V2 size=stacked ? V2{width+56,height+mapSize.y+84} : V2{width+mapSize.x+84,height+56};
+    const V2 origin=(V2{c.width,c.height}-size)*.5f;
+    c.glass(origin,size,23,.78f);
+    const V2 map=origin+V2{28,28};
+    preview(c,*game.city,course,map,mapSize);
+    const V2 p=map+(stacked ? V2{0,mapSize.y+28} : V2{mapSize.x+28,0});
+    c.text(p-V2{0,3},std::string(zoneName(course.zone))+(course.circuit ? "   /   Circuit" : "   /   Sprint"),
+           17,Cyan,Align::Left,1,Bold);
+    c.text(p+V2{0,20},course.name,fit(course.name,44,width,Display),Paper,Align::Left,1,Display);
+    const float note=fit(second,fit(first,18,width,Typeface::Label),width,Typeface::Label);
+    c.text(p+V2{0,78},first,note,Silver);
+    c.text(p+V2{0,102},second,note,Silver);
     char miles[32];
     std::snprintf(miles,sizeof(miles),"%.2f mi",course.length()*course.laps/MetersPerMile);
     constexpr std::string_view ratings[]{"Easy","Moderate","Challenging","Hard","Expert"};
-    auto stat=[&](float x,std::string_view label,std::string_view value) {
-        c.text(p+V2{x,145},label,16,Silver);
-        c.text(p+V2{x,165},value,22,Paper,Align::Left,1,Display);
-    };
-    stat(0,"Distance",miles);
-    stat(width*.38f,"Laps",std::to_string(course.laps));
-    stat(width*.62f,"Track difficulty",ratings[std::clamp(course.rating,1,5)-1]);
-    c.rect(p+V2{0,202},{width,1},Paper,.17f);
-    const Race& race=game.race;
-    const Spec& car=spec(race.choice);
-    selector(c,game,p+V2{0,218},width,0,"Vehicle",car.name,
-             std::to_string(Race::Field)+(car.bike ? " bikes on grid" : " cars on grid"));
-    const int skill=std::clamp(race.skill,0,int(Race::levels.size())-1);
-    selector(c,game,p+V2{0,304},width,1,"Rival skill",Race::levels[skill],
-             std::to_string(skill+1)+" / "+std::to_string(Race::levels.size()));
-    c.text(p+V2{0,390},game.gamepad ? "D-pad up/down   Move" : "W / S   Move",16,Silver);
-    c.text(p+V2{width,390},game.gamepad ? "D-pad left/right   Adjust" : "A / D   Adjust",16,Silver,Align::Right);
-    actionButton(c,game,p+V2{0,424},width*.6f-5,2,Action::StartRace,"Start race",game.gamepad ? "A" : "Space");
-    actionButton(c,game,p+V2{width*.6f+5,424},width*.4f-5,-1,Action::Back,"Back",game.gamepad ? "B" : "Esc");
+    statRow(c,p+V2{0,facts},width,23,{{"Distance",miles},{"Laps",std::to_string(course.laps)},
+        {"Grid",std::to_string(Race::Field)+(spec(game.race.choice).bike ? " bikes" : " cars")},
+        {"Difficulty",std::string(ratings[std::clamp(course.rating,1,5)-1])}});
+    setup(c,game,p+V2{0,facts+68},width);
 }
 
-void raceBreak(Canvas& c,const Game& game,const Course& course) {
+void raceBreak(Canvas& c,const Game& game,const Course* course) {
     const Race& race=game.race;
-    const bool finished=race.finished();
+    const bool finished=race.finished(),tag=race.tag();
     const auto& laps=race.player.splits;
-    const int count=int(laps.size());
-    constexpr float width=390;
-    const float times=finished ? 78.f+count*34 : 0.f;
-    const V2 size{width+48,256+times+(finished ? 104 : 160)};
+    // One lap is already the total time.
+    const int count=finished && !tag && laps.size()>1 ? int(laps.size()) : 0;
+    constexpr float width=400,lapRow=36;
+    const float table=count ? count*lapRow+18 : 0.f;
+    const V2 size{width+56,56+162+table+(finished ? 106.f : 164.f)};
     const V2 origin=(V2{c.width,c.height}-size)*.5f;
-    c.glass(origin,size,23,.75f);
-    V2 p=origin+V2{24,22};
-    c.text(p,finished ? "Race results" : "Race paused",18,Cyan,Align::Left,1,Bold);
-    c.text(p+V2{0,24},course.name,fit(course.name,36,width,Display),Paper,Align::Left,1,Display);
-    c.rect(p+V2{0,82},{width,1},Paper,.17f);
-    c.text(p+V2{0,100},"Position",17,Silver);
-    c.text(p+V2{width,100},finished ? "Total time" : "Race time",17,Silver,Align::Right);
-    const std::string place=std::to_string(race.place)+" / "+std::to_string(Race::Field);
-    c.text(p+V2{0,121},place,36,finished ? Yellow : Paper,Align::Left,1,Display);
-    c.text(p+V2{width,121},duration(finished ? race.player.finish : std::max(0.f,race.elapsed)),
-           36,Paper,Align::Right,1,Display);
-    p.y+=178;
-    if (finished) {
-        c.rect(p,{width,1},Paper,.17f);
-        p.y+=15;
-        for (int i=0;i<count;++i) {
-            c.text(p,"Lap "+std::to_string(i+1),20,Silver);
-            c.text(p+V2{width,0},duration(laps[i]),20,Paper,Align::Right,1,Display);
-            p.y+=34;
+    c.glass(origin,size,23,.78f);
+    V2 p=origin+V2{28,28};
+    const std::string_view event=tag ? role(race) : course->name;
+    const std::string_view caption=finished ? event : (tag ? "Chase paused" : "Race paused");
+    const std::string_view title=finished ? (race.won() ? "You win" : "You lose")
+                                          : (tag ? spec(race.choice).name : event);
+    c.text(p-V2{0,3},caption,fit(caption,17,width,Bold),Cyan,Align::Left,1,Bold);
+    c.text(p+V2{0,20},title,fit(title,44,width,Display),Paper,Align::Left,1,Display);
+    p.y+=86;
+    const float elapsed=std::max(0.f,race.elapsed);
+    if (!tag) {
+        const std::string place=std::to_string(race.place)+" / "+std::to_string(Race::Field);
+        if (finished) statRow(c,p,width,38,{{"Position",place,Yellow},{"Total time",raceTime(race.player.finish)}});
+        else {
+            const int lap=std::min(course->laps,int(laps.size())+1);
+            statRow(c,p,width,32,{{"Position",place,Yellow},
+                {"Lap",std::to_string(lap)+" / "+std::to_string(course->laps)},{"Race time",raceTime(elapsed)}});
         }
-        const float best=laps.empty() ? race.player.finish : *std::min_element(laps.begin(),laps.end());
-        c.text(p,"Best lap",20,Cyan,Align::Left,1,Bold);
-        c.text(p+V2{width,0},duration(best),20,Cyan,Align::Right,1,Display);
-        p.y+=42;
-        c.rect(p,{width,1},Paper,.17f);
-        p.y+=21;
+    } else if (finished) {
+        const bool chasing=race.mode==Race::Mode::Chase;
+        const auto outcome=race.tagged ? (chasing ? "Rival tagged" : "You were tagged")
+                                       : (chasing ? "Rival escaped" : "You escaped");
+        statRow(c,p,width,30,{{"Outcome",outcome,Yellow},{"Time used",raceTime(race.player.finish)}});
+    } else {
+        statRow(c,p,width,32,{{"Your role",std::string(role(race))},
+            {"Time left",raceTime(std::max(0.f,race.limit()-elapsed))}});
     }
-    c.text(p,game.gamepad ? "D-pad up/down   Move" : "W / S   Move",16,Silver);
-    c.text(p+V2{width,0},game.gamepad ? "A   Select" : "Space   Select",16,Silver,Align::Right);
-    p.y+=32;
-    if (!finished) {
-        actionButton(c,game,p,width,0,Action::Back,"Resume",game.gamepad ? "B" : "Esc");
-        p.y+=56;
+    p.y+=76;
+    const auto best=std::min_element(laps.begin(),laps.end());
+    for (int i=0;i<count;++i) {
+        const bool fastest=best==laps.begin()+i;
+        const RGB color=fastest ? Cyan : Paper;
+        c.rect(p,{width,1},Paper,.14f);
+        c.text(p+V2{0,8},"Lap "+std::to_string(i+1),18,fastest ? Cyan : Silver,Align::Left,1,fastest ? Bold : Typeface::Label);
+        if (fastest) c.text(p+V2{width*.5f,8},"Best lap",18,Cyan,Align::Center,1,Bold);
+        c.text(p+V2{width,7},raceTime(laps[i]),21,color,Align::Right,1,Display);
+        p.y+=lapRow;
     }
-    actionButton(c,game,p,width,finished ? 0 : 1,Action::RestartRace,"Restart race");
-    actionButton(c,game,p+V2{0,56},width,finished ? 1 : 2,Action::ExitRace,"Exit race");
+    if (count) p.y+=18;
+    int index=0;
+    auto button=[&](Action command,std::string_view name) {
+        const bool focus=game.selection==index;
+        actionButton(c,game,p,width,index++,command,name,focus ? (game.gamepad ? "A" : "Space") : "");
+        p.y+=58;
+    };
+    if (!finished) button(Action::Back,"Resume");
+    button(Action::RestartRace,tag ? "Restart chase" : "Restart race");
+    button(Action::ExitRace,tag ? "Exit chase" : "Exit race");
 }
 } // namespace
 
+V2 raceMap(Canvas& c,const Game& game,V2 bottomLeft) {
+    const Race& race=game.race;
+    if (!game.city || race.tag() || race.course<0 || race.course>=int(game.city->courses.size())) return {};
+    const Course& course=game.city->courses[race.course];
+    const float length=course.length();
+    if (course.route.line.size()<2 || length<=0 || race.player.next<0 ||
+        race.player.next>=int(course.checkpoints.size())) return {};
+    // The panel closes in on the course, leaving a tall circuit more open road.
+    constexpr float Margin=21;
+    const V2 limit=V2{285,204}*clamp(c.width/1280,.8f,1.f),margin{Margin,Margin};
+    Track track(course,limit-margin*2);
+    const V2 extent=track.size()+margin*2;
+    const V2 size{std::max(extent.x,.5f*limit.x),std::max(extent.y,.5f*limit.y)};
+    const V2 origin=bottomLeft-V2{0,size.y};
+    track.center=origin+size*.5f;
+    c.glass(origin,size,18,.8f);
+
+    track.stroke(c,0,length,8,Ink);
+    constexpr RGB Road=0x8a99a8;
+    track.stroke(c,0,length,4,Road);
+    if (!course.circuit) {
+        const Hit start=course.at(0);
+        const V2 p=track.project(start.p.xy()),side=right(unit(start.tangent.xy()))*4;
+        c.line(p-side,p+side,4,Road);
+    }
+    // Light the road through the next gate and far enough to read its exit.
+    const int lap=std::min(course.laps-1,int(race.player.splits.size()));
+    const float here=std::min(length,race.player.distance-lap*length);
+    const float next=course.checkpoints[race.player.next];
+    const bool finalLap=lap+1==course.laps;
+    float ahead=std::max(next+16/track.scale,here+60/track.scale);
+    if (finalLap) ahead=std::min(ahead,length);
+    track.stroke(c,here,ahead,8,Ink);
+    track.stroke(c,here,ahead,4.5f,Yellow);
+    track.stripe(c,length,3);
+    if (next<length) track.gate(c,next);
+    if (ahead<length || !finalLap) {
+        const Hit tip=track.at(ahead);
+        const V2 at=track.project(tip.p.xy()),axis=unit(tip.tangent.xy());
+        chevron(c,at,axis,5,6,Ink);
+        chevron(c,at,axis,5,2.8f,Yellow);
+    }
+
+    const V2 rim{8,8},low=origin+rim,high=origin+size-rim;
+    V2 car=track.project(game.player.p.xy());
+    car={clamp(car.x,low.x+4,high.x-4),clamp(car.y,low.y+4,high.y-4)};
+    contacts(c,track,race,car,low,high);
+    c.playerMark(car,dir(game.player.yaw),1.06f);
+    return size;
+}
+
 void raceMenu(Canvas& c,const Game& game) {
+    if (game.race.tag()) {
+        if (game.race.active) raceBreak(c,game,nullptr);
+        else chaseBriefing(c,game);
+        return;
+    }
     const int index=game.race.course;
     if (!game.city || index<0 || index>=int(game.city->courses.size())) return;
     const Course& course=game.city->courses[index];
-    if (game.race.active) raceBreak(c,game,course);
+    if (game.race.active) raceBreak(c,game,&course);
     else briefing(c,game,course);
 }
 } // namespace night

@@ -690,6 +690,7 @@ class StreamedScene final : public Scene {
         if (!game.race.active) {
             if (!onGrid) return;
             for (auto& slot:passing) {
+                if (!slot.shell) continue;
                 slot.shell->SetVisibility(false);
                 slot.shell->ClearAllMeshSections();
                 for (auto* tire:slot.tires) {
@@ -719,7 +720,7 @@ class StreamedScene final : public Scene {
             busy+=slot.bake.IsValid();
         }
         bool uploaded=false;
-        for (std::size_t i=0;i<passing.size();++i) {
+        for (std::size_t i=0;i<game.race.opponents();++i) {
             auto& slot=passing[i];
             const auto& rival=game.race.rivals[i];
             const Model id=rival.car.model;
@@ -948,8 +949,11 @@ class StreamedScene final : public Scene {
         std::array<std::pair<const TrafficCar*,Frame>,PassingLimit> nearby{};
         const Frame eye = pose(lens.p,lens.yaw,lens.pitch,lens.roll);
         const int detail = quality == Quality::High ? 0 : 1;
+        // On a race grid all rigid slots belong to competitors. Keep every
+        // civilian in the moving mesh, including traffic close to the camera.
+        const auto slots=std::span(nearby).first(game.race.active ? 0 : nearby.size());
         const auto placed = movingScene(motion,parts,*city,car,game.traffic,game.seconds,interior,
-                                        detail,finish,eye,fov,nearby,game.weather.wet);
+                                        detail,finish,eye,fov,slots,game.weather.wet);
         updateGrid(game,qualityChanged);
         raceGeometry(motion.mesh,game,eye.origin);
         if (exterior) rimAfterglow(motion.mesh,car,eye,rearOptic.first,rearOptic.second);

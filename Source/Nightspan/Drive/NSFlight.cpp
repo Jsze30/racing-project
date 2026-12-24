@@ -93,14 +93,28 @@ void sail(Vehicle& v,const City& city,const Spec& s,float dt) {
     const float vz=vertical-(Gravity+drag*vertical)*dt;
     const V3 origin=v.body().origin+V3{(v.velocity.xy()+travel)*.5f,(vertical+vz)*.5f}*dt;
     const V3 reference{origin.xy(),v.p.z};
-    const Hit hit=city.sample(reference,v.road);
+    Hit hit=city.sample(reference,v.road);
     V2 slope{};
-    const float floor=city.driveHeight(reference,hit,&slope);
-    const bool supported=std::abs(floor-reference.z)<1.25f;
-    const float datum=supported ? floor : reference.z;
+    float floor=city.driveHeight(reference,hit,&slope);
+    bool supported=std::abs(floor-reference.z)<1.25f;
+    // A launch can finish on a higher ramp or the street below it. Only
+    // pick up a new deck while descending through the wheel contact band.
+    // Never use a distant overhead road as an invisible landing plane.
+    if (vz<0 && (!supported || origin.z>floor+1.f)) {
+        const Hit landingRoad=city.sample(origin,v.road);
+        V2 grade{};
+        const float surface=city.driveHeight(origin,landingRoad,&grade);
+        if (surface<=origin.z+.35f && surface>=origin.z-1.f) {
+            hit=landingRoad;
+            floor=surface;
+            slope=grade;
+            supported=true;
+        }
+    }
+    const float datum=supported ? floor : std::min(reference.z,std::max(Shelf,origin.z-1.f));
     v.p={origin.xy(),datum};
     v.heave=origin.z-datum;
-    v.velocity={travel,(datum-reference.z)/dt};
+    v.velocity={travel,supported ? dot(travel,slope) : 0.f};
     v.heaveRate=vz-v.velocity.z;
     if (hit.valid() && std::abs(hit.groundZ-datum)<1.f && hit.distance<hit.halfWidth) v.road=hit.road;
 
@@ -274,7 +288,7 @@ void beginFlight(Vehicle& v,const Vehicle& previous) {
         startTumble(v);
         return;
     }
-    if (previous.p.z<5.2f || previous.p.z>10.6f) return;
+    if (previous.p.z<5.2f || previous.p.z>26.f) return;
     for (const Jump& jump:Jumps) {
         if (!jump.over(previous.p.xy()) || jump.over(v.p.xy())) continue;
         const float last=dot(previous.p.xy()-jump.toe.xy(),jump.direction);

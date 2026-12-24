@@ -1,4 +1,5 @@
 #include "NSWorld.h"
+#include <span>
 
 namespace night {
 
@@ -684,17 +685,33 @@ static bool curbSupport(const City& city,V3 p,const Hit& hit,float radius,float&
 }
 
 
-// The upper limit prevents a vehicle on a bridge from riding the launch below it.
-// Reaching over the end with a front tire is allowed, approaching the solid back is not.
-static bool launchHeight(V3 p,float& z,V2* slope=nullptr) {
-    if (p.z<4.7f || p.z>10.9f) return false;
+// A wheel may reach past the lip. A vehicle on a road underneath may not
+// climb into a crossing simply because its XY projection overlaps the deck.
+static bool launchHeight(const City& city,V3 p,float& z,V2* slope=nullptr) {
+    if (p.z<4.6f || p.z>29.f) return false;
     for (const Jump& jump : Jumps) {
         const V2 delta=p.xy()-jump.toe.xy();
-        if (std::abs(delta.x)>41 || std::abs(delta.y)>41 || !jump.over(p.xy())) continue;
+        const float lateral=std::abs(cross(jump.direction,delta));
+        if (lateral>.5f*jump.width) continue;
         const float s=dot(delta,jump.direction);
+        if (s<0 || s>jump.length) continue;
         z=jump.toe.z+jump.rise(s);
-        if (p.z<z-.95f) continue;
+        if (std::abs(p.z-z)>1.f) continue;
         if (slope) *slope=jump.direction*(jump.grade*sat(s/jump.lead));
+        return true;
+    }
+    return city.transferHeight(p,z,slope);
+}
+
+bool City::transferHeight(V3 p,float& z,V2* slope) const {
+    for (const Jump& jump:std::span(Jumps).last<3>()) {
+        const V2 delta=p.xy()-jump.toe.xy();
+        const float lateral=cross(jump.direction,delta);
+        if (std::abs(lateral)>12.f) continue;
+        float lo,hi,grade;
+        if (!jump.extension(*this,dot(delta,jump.direction),lo,hi,z,grade) ||
+            lateral<lo || lateral>hi || std::abs(z-p.z)>1.f) continue;
+        if (slope) *slope=jump.direction*grade;
         return true;
     }
     return false;
@@ -702,7 +719,7 @@ static bool launchHeight(V3 p,float& z,V2* slope=nullptr) {
 
 float City::driveHeight(V3 p, const Hit& hit, V2* slope) const {
     float launch;
-    if (launchHeight(p,launch,slope)) return launch;
+    if (launchHeight(*this,p,launch,slope)) return launch;
     if (!hit.valid() || std::abs(p.z-hit.groundZ)>1.f) return landHeight(p.xy(),slope);
     const Road& road=roads[hit.road];
     float height;
@@ -730,7 +747,7 @@ float City::driveHeight(V3 p, const Hit& hit, V2* slope) const {
 
 float City::tireHeight(V3 p, const Hit& road, float radius) const {
     float launch;
-    if (launchHeight(p,launch)) return launch;
+    if (launchHeight(*this,p,launch)) return launch;
     const float ground = road.groundZ;
     if (!road.valid() || std::abs(p.z-ground)>1.f) return landHeight(p.xy());
     const Road& span = roads[road.road];

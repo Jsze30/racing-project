@@ -10,6 +10,7 @@
 #include "Sound/ReverbEffect.h"
 #include "Sound/SoundWaveProcedural.h"
 #include "UObject/StrongObjectPtrTemplates.h"
+#include <limits>
 #include <utility>
 
 namespace night::host {
@@ -101,14 +102,24 @@ public:
         settings.bEnableReverbSend = reverberate;
         settings.ReverbSendMethod = EReverbSendMethod::Manual;
         settings.ManualReverbSendLevel = 0.f;
-        if (spatial) {
-            // Cover a 250 ms stall at maximum traffic pitch (1.2 x 1.2).
-            reserve = BytesPerSecond * 2 / 5;
-            output->SetAbsolute(true, true, true);
-        }
+        if (spatial) output->SetAbsolute(true, true, true);
         output->SetupAttachment(owner->GetRootComponent());
         output->RegisterComponent();
         component = output;
+    }
+
+    TConstArrayView<uint8> samples() const { return pcm; }
+
+    // Release the voice before changing its recording.
+    void source(TConstArrayView<uint8> sample, int32 offset) {
+        if (sample.IsEmpty() || sample.GetData() == pcm.GetData()) return;
+        if (auto* output = component.Get()) {
+            output->Stop();
+            output->SetSound(nullptr);
+        }
+        pcm = sample;
+        cursor = offset;
+        suspended = false;
     }
 
     void send(float amount) {
@@ -188,6 +199,18 @@ public:
     }
 };
 
+// Circuit opponents follow the course without a drivetrain. Infer their
+// revs from road speed, with a gap between shifts so a gear never hunts.
+float courseRevs(const Vehicle& car, int& gear) {
+    const Spec& s = spec(car.model);
+    const float shaft = len(car.velocity.xy()) * s.finalDrive * 60.f / Tau *
+                        lerp(1.f / s.rearRadius, 1.f / s.frontRadius, s.driveFront);
+    while (gear + 1 < int(s.ratios.size()) && s.ratios[gear + 1] > 0.f &&
+           shaft * s.ratios[gear] > .95f * s.redline) ++gear;
+    while (gear > 0 && shaft * s.ratios[gear - 1] < .78f * s.redline) --gear;
+    return clamp(shaft * s.ratios[gear], s.idle, s.redline);
+}
+
 float waterfront(V2 position) {
     if (waterAt(position)) return 1.f;
     // Probe the authored shoreline, including the island, in expanding rings.
@@ -205,6 +228,7 @@ class DriveAudio final : public Audio {
     TStrongObjectPtr<UReverbEffect> tunnel;
     Track idle, rumble, intake, eight, boost, flatSix, lug, v12, moto, race;
     Track torqueBed, ten, six, twin, four, straight, induction;
+    Track headers, growl, field, grid, go;
     Track pulse, flux, reduction, belt, regeneration, shift, blip, overrun, bypass;
     Track tap, chassis, crunch, wreck, glassBreak, post, jet, fire, scrape, flat, blowout;
     Track tires, skid, harbor, rain, wind, suspension;
@@ -220,10 +244,13 @@ class DriveAudio final : public Audio {
     Model model = Model::Kestrel;
 
     // The bank outlives every view. Each component has its own phase and FIFO.
+    // Race opponents share these voices under negative IDs.
     TArray<uint8> trafficPCM;
     static constexpr int TrafficVoices = 4;
     std::array<Track, TrafficVoices> traffic;
-    std::array<int, TrafficVoices> assigned{};
+    std::array<int, TrafficVoices> assigned{}, gears{};
+    double raceStart = std::numeric_limits<double>::lowest();
+    int countdown = 0;
     V3 lastPlayer{};
 
     void acoustics(float depth) {
@@ -234,7 +261,7 @@ class DriveAudio final : public Audio {
             if (amount == 0.f)
                 device->DeactivateReverbEffect(tunnel->GetFName());
             for (Track* track : {&idle,&rumble,&intake,&eight,&boost,&flatSix,&lug,&v12,&moto,&race,
-                                 &torqueBed,&ten,&six,&twin,&four,&straight,&induction,
+                                 &torqueBed,&ten,&six,&twin,&four,&straight,&induction,&headers,&growl,&field,
                                  &pulse,&flux,&reduction,&belt,&regeneration,&shift,&blip,&overrun,&bypass,
                                  &tap,&chassis,&crunch,&wreck,&glassBreak,&post,&jet,&fire,&scrape,&flat,
                                  &blowout,&tires,&skid,&suspension})
@@ -288,12 +315,12 @@ class DriveAudio final : public Audio {
         jet.loop(.29f*spray,1.f,level,dt,cutoff);
     }
 
-    void drivetrain(const Vehicle& v, const Spec& s, float dt, bool changed) {
+    void drivetrain(const Vehicle& v, const Spec& s, float dt, float duck, bool changed) {
         const float rpm=sat((v.rpm-s.idle)/(s.redline-s.idle));
         // The driver's foot stays down at the limiter. Track sustained
         // engine load, leaving the combustion texture intact through a cut.
         const float load=sat(v.accelDemand)*(v.shifting() ? .45f : 1.f);
-        const float motor=master*(1.f-.14f*cabin);
+        const float motor=master*duck*(1.f-.14f*cabin);
         const float muffler=lerp(18000.f,3600.f,cabin);
         const bool svj=v.model==Model::SVJ, monarch=v.model==Model::Monarch;
         const bool twelve=svj || monarch || v.model==Model::Vesper;
@@ -318,35 +345,47 @@ class DriveAudio final : public Audio {
                           brontide ? .76f : monarch ? .82f : boxer ? .84f : .89f;
         const float bottom=running*(.19f+.22f*load+.056f*full);
         const float bassMix=stingray ? .81f : tour ? .31f : svj ? .56f :
-                            blower ? .87f : monarch ? .78f : kestrel ? .71f :
+                            blower ? .87f : monarch ? .78f : kestrel ? .64f :
                             v8 ? .49f : brontide ? .41f : twelve || peregrine ? .37f : .0f;
         const float idleWeight=tour ? .145f : brontide ? .12f : kite ? .19f : .265f;
         idle.loop(running*idleWeight*std::sqrt(1.f-rise),pitch*(.97f+.29f*rise),motor,dt,muffler);
+        // Slow the lowest orders above the knee so the weight stays in the
+        // bass near redline instead of rising out of it.
+        const auto climb=[rpm](float slope,float knee) {
+            return slope*std::min(rpm,knee)+.28f*std::max(0.f,rpm-knee);
+        };
         rumble.loop(bottom*(1.f-.79f*bassMix)*(caldera ? .25f : s.bike ? .38f : .89f),
-                    pitch*(.74f+.85f*rpm),motor,dt,1750.f);
+                    pitch*(.74f+climb(.85f,boxer ? 1.f : kite ? 0.f : .55f)),motor,dt,1750.f);
+        const float chest=stingray ? .46f : blower || svj || caldera ? .40f : kestrel ? .36f :
+                          gannet || monarch || brontide ? .34f : p1 ? .30f : twelve ? .28f :
+                          peregrine ? .26f : tour ? .20f : kite ? .16f : 0.f;
+        growl.loop(bottom*chest*(.35f+.65f*load),pitch*(.80f+.40f*rpm),motor,dt,1900.f);
         torqueBed.loop(bottom*bassMix,pitch*(.78f+.76f*rpm),motor,dt,2350.f);
         intake.loop(running*(s.bike ? .67f : 1.f)*(.036f+.235f*load+.053f*rise),
-                    pitch*(.63f+1.08f*rpm),motor,dt,muffler);
+                    pitch*(.63f+(kite ? .97f : 1.08f)*rpm),motor,dt,muffler);
 
-        eight.loop(v8 ? voice*(turbo ? .9f-.49f*full : .87f) : 0.f,
-                   ratio(stingray ? 4770.f : blower ? 4900.f : gannet ? 4550.f : p1 ? 3930.f : 4220.f),motor,dt,muffler);
+        // Each anchor is the recorded engine speed, so one factor keeps the
+        // layers of an engine in tune. It also holds redline under the pitch
+        // ceiling. A layer that would reach the ceiling fades out first.
+        const float crank=stingray ? 1.12f : blower ? 1.15f : gannet ? 1.075f : p1 ? 1.03f : 1.085f;
+        eight.loop(v8 ? voice*(turbo ? .82f-.41f*full : .70f) : 0.f,ratio(4260.f*crank),motor,dt,muffler);
+        headers.loop(v8 ? voice*(turbo ? .40f*(1.f-full) : .52f) : 0.f,ratio(4092.f*crank),motor,dt,muffler);
         boost.loop(turbo ? voice*(p1 ? .79f : caldera ? .69f : .55f)*std::sqrt(full) : 0.f,
-                   ratio(p1 ? 5990.f : caldera ? 5650.f : 6500.f),motor,dt,muffler);
+                   ratio(caldera ? 5650.f : 5964.f*crank),motor,dt,muffler);
         flatSix.loop(tour ? voice*.57f : boxer ? voice*.89f : 0.f,
                      ratio(tour ? 5020.f : 4660.f),motor,dt,tour ? std::min(3900.f,muffler) : muffler);
         six.loop(tour ? voice*.31f : caldera ? voice*(.82f-.16f*full) : boxer ? voice*.29f : 0.f,
-                 ratio(tour ? 5300.f : caldera ? 4890.f : 4350.f),motor,dt,muffler);
-        lug.loop(twelve ? voice*((monarch ? .81f : .64f)-.49f*full) : 0.f,
-                 ratio(svj ? 3540.f : monarch ? 4740.f : 3940.f),motor,dt,muffler);
-        v12.loop(twelve ? voice*((monarch ? .32f : .45f)+.41f*full) : 0.f,
-                 ratio(svj ? 4690.f : monarch ? 5570.f : 4850.f),motor,dt,muffler);
+                 ratio(tour ? 5300.f : caldera ? 4920.f : 4350.f),motor,dt,muffler);
+        const float bank=svj ? .89f : monarch ? 1.05f : .90f;
+        lug.loop(twelve ? voice*(monarch ? .81f : .64f)*(1.f-full) : 0.f,ratio(3978.f*bank),motor,dt,muffler);
+        v12.loop(twelve ? voice*((monarch ? .32f : .45f)+.45f*full) : 0.f,ratio(5826.f*bank),motor,dt,muffler);
         ten.loop(peregrine ? voice*(.57f+.32f*full) : 0.f,ratio(5810.f),motor,dt,muffler);
         twin.loop(brontide ? running*(.23f+.23f*rise+.19f*load) : 0.f,
                   .65f+1.15f*rpm,motor,dt,muffler);
         four.loop(kite ? bottom*.84f : 0.f,.68f+.95f*rpm,motor,dt,3200.f);
         moto.loop(kite ? voice*(.79f-.50f*full) : brontide ? voice*.33f*full : 0.f,
                   ratio(kite ? 8100.f : 8700.f),motor,dt,muffler);
-        race.loop(kite ? voice*.87f*std::sqrt(full) : 0.f,ratio(11850.f),motor,dt,muffler);
+        race.loop(kite ? voice*(.87f-.10f*smooth(.72f,1.f,rpm))*std::sqrt(full) : 0.f,ratio(11850.f),motor,dt,muffler);
 
         const float turning=smooth(0.f,.066f,rpm);
         const float traction=s.electric ? turning*(1.f-.74f*v.regeneration) :
@@ -358,9 +397,12 @@ class DriveAudio final : public Audio {
                          alba ? .82f : relay ? 1.06f : v.model==Model::Parallax ? .91f : 1.f;
         const float torque=traction*(.44f+.56f*load);
         pulse.loop((aster ? .32f : wraith ? .36f : alba ? .41f : .48f)*torque,
-                   tone*(.68f+.89f*rpm),motor,dt,3100.f);
+                   tone*(.68f+climb(.89f,alba ? 1.f : .45f)),motor,dt,3100.f);
         reduction.loop((s.bike ? .23f : alba ? .41f : longtail ? .46f : .34f)*torque,
                        tone*(.64f+.93f*rpm),motor,dt,muffler);
+        const float stator=!s.electric ? 0.f : alba ? .10f : longtail ? .19f : wraith ? .20f :
+                           aster ? .18f : relay ? .25f : .22f;
+        field.loop(stator*torque,tone*(.58f+.92f*rpm),motor,dt,muffler);
         flux.loop((wraith || relay ? .115f : .063f)*torque,tone*(.56f+.95f*rpm),motor,dt,muffler);
         belt.loop((wraith || marlin || blower) ? turning*(.06f+.095f*load) : 0.f,
                   .53f+.8f*rpm,motor,dt,9300.f);
@@ -383,6 +425,28 @@ class DriveAudio final : public Audio {
         shifting=!paused && v.shifting();
     }
 
+    // An opponent's own engine recording and the engine speed of that take.
+    std::pair<const Track*, float> engineOf(Model id) const {
+        switch (id) {
+        case Model::Kestrel: case Model::P1: case Model::Gannet: case Model::Tern: case Model::Stingray:
+            return {&headers, 5350.f};
+        case Model::Vesper: case Model::SVJ: case Model::Monarch: return {&v12, 5826.f};
+        case Model::Peregrine: return {&ten, 5810.f};
+        case Model::Caldera: return {&boost, 5964.f};
+        case Model::MissionS: case Model::GoldWing: return {&flatSix, 5430.f};
+        case Model::Kite: return {&race, 11850.f};
+        case Model::Brontide: return {&moto, 8700.f};
+        default: return {&field, 0.f};
+        }
+    }
+
+    struct Passing {
+        int id = 0;
+        V3 p{}, velocity{};
+        float yaw = 0.f, pitch = 0.f, speed = 0.f, rank = 0.f;
+        const Vehicle* rival = nullptr;
+    };
+
     void updateTraffic(const Game& game, float dt, float outside, float cutoff, bool changed) {
         if (trafficPCM.IsEmpty()) return;
         const int limit = game.quality == Quality::Core ? 2 : TrafficVoices;
@@ -397,25 +461,33 @@ class DriveAudio final : public Audio {
         const bool cut = changed || len(v.p - lastPlayer) > 6.f + dt * len(v.velocity);
         lastPlayer = v.p;
         const V3 listener = game.camera().p;
-        // Traffic retains velocity but no previous pose. Match the lens interpolation time.
+        // Other vehicles retain velocity but no previous pose. Match the lens interpolation time.
         const float lag = clamp(FixedDt - float(game.accumulator), 0.f, FixedDt);
-        const auto position = [lag](const TrafficCar& car) { return car.p - car.velocity * lag; };
-        std::array<std::pair<float, const TrafficCar*>, TrafficVoices> nearest{};
-        for (const TrafficCar& car : game.traffic.cars) {
-            const float d2 = len2(position(car) - listener);
-            if (d2 >= 80.f * 80.f) continue;
-            auto candidate = std::pair{d2, &car};
-            for (int i = 0; i < limit && candidate.second; ++i)
-                if (!nearest[i].second || candidate.first < nearest[i].first)
-                    std::swap(nearest[i], candidate);
+        std::array<Passing, TrafficVoices> nearest{};
+        const auto consider = [&](Passing car, float range, float priority) {
+            car.p -= car.velocity * lag;
+            const float d2 = len2(car.p - listener);
+            if (d2 >= range * range) return;
+            // Favor a voice in use so a close pack does not trade places every frame.
+            const bool heard = std::find(assigned.begin(), assigned.end(), car.id) != assigned.end();
+            car.rank = d2 * priority * (heard ? .7f : 1.f);
+            for (int i = 0; i < limit && car.id; ++i)
+                if (!nearest[i].id || car.rank < nearest[i].rank) std::swap(nearest[i], car);
+        };
+        for (const TrafficCar& car : game.traffic.cars)
+            consider({car.id, car.p, car.velocity, car.yaw, car.pitch, car.speed}, 80.f, 1.f);
+        const Race& event = game.race;
+        for (int i = 0; event.active && i < int(event.opponents()); ++i) {
+            const Vehicle& car = event.rivals[i].car;
+            consider({-1 - i, car.p, car.velocity, car.yaw, car.pitch, 0.f, 0.f, &car}, 140.f, .25f);
         }
 
         // Only IDs survive the frame. Count fading voices against the cap.
         int occupied = TrafficVoices - std::count(assigned.begin(), assigned.end(), 0);
         for (int i = 0; i < TrafficVoices; ++i) {
             if (!assigned[i]) continue;
-            const bool keep = std::any_of(nearest.begin(), nearest.end(), [&](const auto& entry) {
-                return entry.second && entry.second->id == assigned[i];
+            const bool keep = std::any_of(nearest.begin(), nearest.end(), [&](const Passing& car) {
+                return car.id == assigned[i];
             });
             if (keep && !cut) continue;
             if (traffic[i].release(cut || occupied > limit ? 0.f : master, dt)) {
@@ -423,25 +495,42 @@ class DriveAudio final : public Audio {
                 --occupied;
             }
         }
-        for (const auto& [d2, car] : nearest) {
-            if (!car) break;
-            auto slot = std::find(assigned.begin(), assigned.end(), car->id);
+        for (const Passing& car : nearest) {
+            if (!car.id) break;
+            const auto [engine, anchor] = car.rival ? engineOf(car.rival->model) : std::pair<const Track*, float>{};
+            auto slot = std::find(assigned.begin(), assigned.end(), car.id);
             if (slot == assigned.end()) {
                 if (occupied >= limit) continue;
                 slot = std::find(assigned.begin(), assigned.end(), 0);
-                *slot = car->id;
+                *slot = car.id;
                 ++occupied;
+                const int index = int(slot - assigned.begin());
+                const TConstArrayView<uint8> bank = engine ? engine->samples() : TConstArrayView<uint8>(trafficPCM);
+                traffic[index].source(bank, index * (bank.Num() / TrafficVoices / int32(sizeof(int16)) * int32(sizeof(int16))));
+                gears[index] = 0;
             }
-            Track& voice = traffic[slot - assigned.begin()];
-            const V3 p = position(*car);
-            const float distance = std::sqrt(d2);
+            const int index = int(slot - assigned.begin());
+            const float distance = len(car.p - listener);
             // Use physical velocities so a camera cut never produces a fly-by.
-            const float closing = dot(v.velocity - car->velocity, unit(p - listener));
+            const float closing = dot(v.velocity - car.velocity, unit(car.p - listener));
             const float doppler = clamp(343.f / (343.f - closing), .85f, 1.2f);
-            const float rate = lerp(.8f, 1.2f, sat(car->speed / 30.f)) * doppler;
-            const float gain = .18f * (5.f / std::max(5.f, distance)) * sat((80.f - distance) / 20.f);
-            voice.place(p, car->yaw, car->pitch);
-            voice.loop(gain * outside, rate, master, dt, cutoff);
+            float rate = lerp(.8f, 1.2f, sat(car.speed / 30.f));
+            float gain = .18f * (5.f / std::max(5.f, distance)) * sat((80.f - distance) / 20.f);
+            float air = cutoff;
+            if (car.rival) {
+                const Spec& s = spec(car.rival->model);
+                const float rpm = event.tag() ? car.rival->rpm : courseRevs(*car.rival, gears[index]);
+                const float revs = rpm / s.redline;
+                const float effort = .2f * car.rival->accelDemand + .3f * revs;
+                // Leave room for Doppler below the engine's pitch ceiling of two.
+                rate = s.electric ? .55f + 1.05f * revs : clamp(rpm / anchor, .52f, 1.66f);
+                gain = (s.electric ? 1.4f * effort * smooth(0.f, .05f, revs) : rpm > 0.f ? .5f + effort : 0.f) *
+                       .42f * (6.f / std::max(6.f, distance)) * sat((140.f - distance) / 40.f);
+                air = std::min(cutoff, lerp(18000.f, 5000.f, sat(distance / 140.f)));
+            }
+            Track& voice = traffic[index];
+            voice.place(car.p, car.yaw, car.pitch);
+            voice.loop(gain * outside, rate * doppler, master, dt, air);
         }
     }
 
@@ -470,6 +559,11 @@ public:
         four.load(owner,TEXT("Four.wav"));
         straight.load(owner,TEXT("Straight.wav"));
         induction.load(owner,TEXT("Induction.wav"));
+        headers.load(owner,TEXT("Headers.wav"));
+        growl.load(owner,TEXT("Growl.wav"));
+        field.load(owner,TEXT("Field.wav"));
+        grid.load(owner,TEXT("Grid.wav"),false);
+        go.load(owner,TEXT("Go.wav"),false);
         pulse.load(owner, TEXT("Pulse.wav"));
         flux.load(owner, TEXT("Flux.wav"));
         reduction.load(owner, TEXT("Reduction.wav"));
@@ -511,14 +605,18 @@ public:
         const Vehicle& v = game.player;
         const Spec& s = spec(v.model);
         dt = clamp(dt, 0.f, .25f);
-        const bool changed = model != v.model;
+        // Both clocks advance together, so only a new start moves their difference.
+        const Race& event = game.race;
+        const double start = game.seconds - event.elapsed;
+        const bool started = event.active && !game.paused() && start > raceStart + .5 * FixedDt;
+        const bool changed = started || model != v.model;
         if (paused && game.paused() && master == 0.f && !changed) return;
         const City& city = *game.city;
         const float depth = city.tunnelDepth(v.p, v.road);
         acoustics(depth);
         if (changed || (!paused && game.paused())) {
             for (Track* track : {&tap,&chassis,&crunch,&wreck,&post,&glassBreak,&blowout,
-                                 &suspension,&shift,&blip,&overrun,&bypass})
+                                 &suspension,&shift,&blip,&overrun,&bypass,&grid,&go})
                 track->silenceHit();
             shifting = false;
             moving = false;
@@ -527,14 +625,28 @@ public:
         model = v.model;
         paused = game.paused();
         master = approach(master, paused ? 0.f : 1.f, dt / (paused ? .08f : .15f));
+        if (event.active && !paused) {
+            raceStart = start;
+            if (started) countdown = 4;
+            // Match the numeral on screen. The fade in from the menu must not
+            // soften the first cue, and half strength is the recorded pitch.
+            const int beat = event.elapsed < 0.f ? int(std::ceil(-event.elapsed)) : 0;
+            if (beat < countdown) {
+                if (beat) grid.hit(.5f, .85f);
+                else if (event.elapsed < .5f) go.hit(.5f, 1.f);
+                countdown = beat;
+            }
+        }
+        // Hold the engines back under the countdown, then open up off the line.
+        const float duck = event.active ? lerp(.7f, 1.f, smooth(.25f, .9f, event.elapsed)) : 1.f;
         const bool enclosed = !s.bike && game.cockpitView();
         cabin = approach(cabin, enclosed ? 1.f : 0.f, dt / .18f);
         const float outside = 1.f - .5f * cabin;
         const float cutoff = lerp(18000.f, 4000.f, cabin);
-        updateTraffic(game, dt, outside, cutoff, changed);
+        updateTraffic(game, dt, outside * duck, cutoff, changed);
         const float speed = len(v.velocity.xy());
         impacts(game, dt, speed, cutoff, changed);
-        drivetrain(v, s, dt, changed);
+        drivetrain(v, s, dt, duck, changed);
 
         float weight = 0.f, scrub = 0.f, compression = 0.f;
         for (std::size_t i = 0; i < v.wheels.size(); ++i) {

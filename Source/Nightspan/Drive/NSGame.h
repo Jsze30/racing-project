@@ -10,7 +10,7 @@ enum class Action : std::uint8_t {
     Garage, Routes, Pause, Photo, Reverse, Camera, Hud, QualitySwitch,
     Prev, Next, Confirm, Back, Pick1, Pick2, Pick3, Pick4, Pick5, Pick6, Pick7, Pick8, Pick9, Atlas,
     Left, Right, Time, Weather, Select, Teleport, Pin, Level, ZoomIn, ZoomOut, Fit, Repair, Paint, Adjust,
-    SetRoute, ClearRoute, Areas, EnterRace, StartRace, RestartRace, ExitRace, MapJump, MapRace
+    SetRoute, ClearRoute, Areas, EnterRace, StartRace, RestartRace, ExitRace, MapJump, MapRace, EnterChase
 };
 constexpr float GarageWidth=348.f;
 constexpr float garageInset(float width) { return .04f*width; }
@@ -70,9 +70,24 @@ struct Phone {
     int side=0;
     std::vector<std::uint8_t> modules;
 };
-constexpr int PhoneRow=8, TrafficRow=9, PauseRows=11;
+constexpr int PhoneRow=8, TrafficRow=9, ChaseRow=10, PauseRows=12;
 struct Race {
     static constexpr int Field=9;
+    enum class Mode { Circuit, Chase, Escape };
+    Mode mode=Mode::Circuit;
+    bool tag()const{return mode!=Mode::Circuit;}
+    std::size_t opponents()const{return tag()?1:rivals.size();}
+    static constexpr std::array<int,3> minutes{1,5,10};
+    int duration=0;
+    Traffic::Density traffic=Traffic::Density::Off;
+    float limit()const{return 60.f*minutes[duration];}
+    Spawn origin{};
+    bool tagged=false,timedOut=false;
+    float resultDelay=0;
+    bool ending()const{return tagged||timedOut;}
+    bool won()const{return tag() ? (mode==Mode::Chase ? tagged : timedOut) : place==1;}
+    Route pursuit{};
+    float reroute=0,stalled=0;
     static constexpr std::array<std::string_view,5> levels{"Rookie","Club","Sport","Expert","Elite"};
     struct Progress {
         float distance=0; // Cumulative metres. Negative behind the stripe on the grid.
@@ -93,12 +108,17 @@ struct Race {
     bool active=false,offCourse=false,wrongWay=false;
     float elapsed=0,lapStart=0,splitTime=0,missedTime=0;
     bool finished()const{return player.finish>0;}
+    int lastRow()const{return active ? (finished()?1:2) : tag()?4:3;}
 };
 struct Game {
     Race race{};
     int nearbyRace()const; // Entry pad under a stopped player, or -1.
     int mapRace()const; // Pad selected in the atlas, or -1.
     void startRace();
+    void advanceChase(float dt);
+    void chaseStep(float dt);
+    void chaseRecover();
+    Spawn chaseStart()const;
     void exitRace();
     bool raceAction(Action command);
     void raceStep(float dt);
@@ -228,9 +248,12 @@ struct Canvas {
     void line(V2 a,V2 b,float thickness,RGB color,float alpha=1);
     void rect(V2 topLeft,V2 extent,RGB color,float alpha=1,float radius=0);
     void glass(V2 topLeft,V2 extent,float radius,float alpha=.57f);
+    void playerMark(V2 at,V2 forward,float scale=1);
     void tri(V2 a,V2 b,V2 c,RGB color,float alpha=1);
 };
 void raceMenu(Canvas& canvas,const Game& game);
+std::string raceTime(float seconds);
+V2 raceMap(Canvas& canvas,const Game& game,V2 bottomLeft);
 void raceHud(Canvas& canvas,const Game& game);
 void raceGeometry(Mesh& out,const Game& game,V3 eye);
 void advanceRivals(Game& game,float dt);

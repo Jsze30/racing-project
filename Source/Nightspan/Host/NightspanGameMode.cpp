@@ -141,6 +141,10 @@ void buttons(APlayerController& pc, Game& game) {
         game.action(Action::Back);
         return;
     }
+    if (game.screen==Screen::Drive && !game.race.active && pressed(EKeys::J)) {
+        game.action(Action::EnterChase);
+        return;
+    }
     if (game.race.active && pressed(EKeys::Y)) {
         game.action(Action::RestartRace);
         return;
@@ -340,7 +344,7 @@ struct FNightspanRuntime {
             if (len2(movement)>.0001f) {
                 if (!game.movingPin()) game.action(Action::Right);
                 const float rate = step*std::min(overlay.mapSize.x,overlay.mapSize.y)*.56f/overlay.mapScale;
-                game.pinAt(game.mapCursor+movement*(rate/std::max(1.f,len(movement))));
+                game.pinAt(game.mapCursor+movement*(rate/std::max(1.f,len(movement))),-1,10.f/overlay.mapScale);
                 // Keep the cursor inside the frame. Snapping to the nearest safe
                 // lane affects the destination only, never the next keypress.
                 const V2 bounds = overlay.mapSize*(.39f/overlay.mapScale);
@@ -393,7 +397,7 @@ struct FNightspanRuntime {
             lastPointer = pixel;
         } else if (dragging && map && overlay.overMap(pressedAt)) {
             game.panMap(overlay.mapCenter+(lastPointer-pixel)/overlay.mapScale);
-            game.pinAt(game.mapCenter);
+            game.pinAt(game.mapCenter,-1,10.f/overlay.mapScale);
             lastPointer = pixel;
         }
         if (!pc.WasInputKeyJustReleased(dragButton)) {

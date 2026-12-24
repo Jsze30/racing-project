@@ -119,6 +119,16 @@ float clearance(const City& city,const Road& road,V3 p,bool below) {
 }
 
 bool trimRail(const City& city,const Road& road,float side,float& a,float& b) {
+    // Lantern Rise joins the straight, constant-grade part of the on-ramp.
+    // Clip before the post, wall and fixture passes, including distant chords.
+    if (side<0 && road.name=="Outer Quay Rise") {
+        const float x=road.at(a).x,y=road.at(b).x;
+        if (x< -2140 && y> -2310) {
+            if (x< -2310) b=lerp(a,b,(-2310-x)/(y-x));
+            else if (y> -2140) a=lerp(a,b,(-2140-x)/(y-x));
+            else return false;
+        }
+    }
     if (road.kind==Street::Express && std::min(a,road.length()-b)>Road::forkReach) return true;
     if (road.deck==Deck::Ground && road.oneWay) return true;
     // Along the pass, only the south edge opens into the turnout.
@@ -294,7 +304,12 @@ void rail(Geo g,const City& city,const Road& road,float a,float b,float side,int
             else g.quad(high,low,outerLow,outerHigh,mat);
         };
         if (capStart) cap(a,true);
-        if (capEnd) cap(b,false);
+        if (capEnd) {
+            // Reflective terminal facing anyone coming back down the merge.
+            if (side<0 && road.name=="Outer Quay Rise" && std::abs(road.at(b).x+2310)<.01f)
+                mat=from.y>=.14f ? lit(0xffb24d,1.35f) : bearing;
+            cap(b,false);
+        }
     };
     auto inside=[&](V2 from,V2 to,float back,Mat mat) {
         band(from,to,mat);

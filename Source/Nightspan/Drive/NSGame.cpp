@@ -42,7 +42,7 @@ void sampleControls(Game& game, Controls raw) {
     }
     // Space can arrive on the same tick that the driver releases W or S.
     const bool releasingKey = input.directional && raw.throttle == 0 && raw.brake == 0;
-    const bool drift=raw.handbrake && !spec(player.model).bike && player.gear>0 && player.speed()>3.f &&
+    const bool drift=raw.handbrake && player.gear>0 && player.speed()>3.f &&
                      (std::abs(raw.steer)>.05f || std::abs(player.yawRate)>.25f ||
                       std::abs(cross(dir(player.yaw),player.velocity.xy()))>1.f);
     if ((raw.directional || releasingKey) && (raw.brake>0 || (raw.handbrake && !drift))) {
@@ -229,13 +229,18 @@ int trafficTarget(const City& city, const Vehicle& player, Traffic::Density dens
     const int base=express ? 18 : zoneAt(player.p.xy())==Zone::Highbank ? 12 : 24;
     switch (density) {
     case Traffic::Density::Off: return 0;
-    case Traffic::Density::Light: return base/2;
-    case Traffic::Density::Busy: return base*4/3;
+    case Traffic::Density::Light: return express ? 5 : base==12 ? 4 : 7;
+    case Traffic::Density::Busy: return express ? 48 : base==12 ? 28 : 60;
     default: return base;
     }
 }
 
 } // namespace
+
+void Game::raceContacts(V3 from,float dt) {
+    const Density setting=race.tag() ? Density::Off : race.traffic;
+    traffic.tick(*city,player,seconds,dt,trafficTarget(*city,player,setting),from,&race);
+}
 
 void Game::setTraffic(Density preset) {
     if (preset==traffic.density) return;
@@ -715,8 +720,13 @@ void Game::frame(float delta, Controls raw) {
             if (localSeconds >= 86400) localSeconds -= 86400;
         }
         if (race.active) {
-            race.elapsed+=FixedDt;
-            if (race.elapsed<0) continue;
+            if (!race.ending()) race.elapsed+=FixedDt;
+            else raw={};
+            if (race.elapsed<0) {
+                // Let street traffic approach the grid during the countdown.
+                if (!race.tag() && race.traffic!=Density::Off) raceContacts(player.p,FixedDt);
+                continue;
+            }
         }
         if (!raw.reset) {
             resetTime = 0;
@@ -921,7 +931,7 @@ void Game::pinAt(V2 world, int preferRoad, float markerRadius) {
 }
 
 void Game::select(int index) {
-    if (screen==Screen::Race && index>=0 && index<=(race.finished()?1:2)) {
+    if (screen==Screen::Race && index>=0 && index<=race.lastRow()) {
         selection=index;
         return;
     }
@@ -939,12 +949,24 @@ void Game::select(int index) {
 
 bool Game::raceAction(Action command) {
     const bool back=command==Action::Back || command==Action::Pause;
+    if (!race.active && (screen==Screen::Drive || screen==Screen::Pause) && command==Action::EnterChase) {
+        // Keep the chosen deck, lane and facing even where several roads cross.
+        const Hit here=city->sample(player.p,player.road);
+        const bool grounded=here.valid() && !player.freeMotion() && !player.overboard;
+        race.origin=grounded ? Spawn{player.p,player.yaw,here.road} : lastRoad;
+        race.mode=Race::Mode::Chase;
+        race.course=-1;
+        race.choice=player.model;
+        show(*this,Screen::Race,race.lastRow());
+        return true;
+    }
     if (screen==Screen::Drive && !race.active && command==Action::EnterRace) {
         const int event=nearbyRace();
         if (event>=0) {
+            race.mode=Race::Mode::Circuit;
             race.course=event;
             race.choice=player.model;
-            show(*this,Screen::Race,2);
+            show(*this,Screen::Race,race.lastRow());
         }
         return true;
     }
@@ -953,26 +975,32 @@ bool Game::raceAction(Action command) {
         else if (command==Action::ExitRace) exitRace();
         else if (back) show(*this,Screen::Race);
         else if (command==Action::Repair || command==Action::Camera || command==Action::Hud ||
-                 command==Action::QualitySwitch) return false;
+                 command==Action::QualitySwitch || command==Action::Reverse) return false;
         return true;
     }
     if (screen!=Screen::Race) return false;
     const bool confirm=command==Action::Confirm;
-    const int bottom=race.finished() ? 1 : 2;
+    const int bottom=race.lastRow();
     if (command==Action::Next || command==Action::Prev) {
         selection=(selection+(command==Action::Next ? 1 : bottom))%(bottom+1);
     } else if (!race.active) {
         if (back) {
             race.course=-1;
-            show(*this,Screen::Drive);
-        } else if (command==Action::StartRace || (confirm && selection==2)) {
+            race.mode=Race::Mode::Circuit;
+            if (pauseSelection==ChaseRow) show(*this,Screen::Pause,ChaseRow);
+            else show(*this,Screen::Drive);
+        } else if (command==Action::StartRace || (confirm && selection==bottom)) {
             startRace();
         } else if (confirm) {
-            selection=2;
+            selection=bottom;
         } else if (command==Action::Left || command==Action::Right) {
             const int d=command==Action::Right ? 1 : -1;
-            if (selection==0) race.choice=Model((int(race.choice)+ModelCount+d)%ModelCount);
-            if (selection==1) race.skill=std::clamp(race.skill+d,0,int(Race::levels.size())-1);
+            const int row=selection-int(race.tag());
+            if (row==-1) race.mode=race.mode==Race::Mode::Chase ? Race::Mode::Escape : Race::Mode::Chase;
+            if (row==0) race.choice=Model((int(race.choice)+ModelCount+d)%ModelCount);
+            if (row==1) race.skill=std::clamp(race.skill+d,0,int(Race::levels.size())-1);
+            if (row==2 && race.tag()) race.duration=std::clamp(race.duration+d,0,int(Race::minutes.size())-1);
+            if (row==2 && !race.tag()) race.traffic=Density((int(race.traffic)+d+4)%4);
         }
     } else if (command==Action::ExitRace || (confirm && selection==bottom) || (back && race.finished())) {
         exitRace();
@@ -1270,6 +1298,7 @@ void Game::action(Action command,const Controls* pedals) {
                 if (phone.phase != Phone::Paired) phone = {};
                 show(*this, Screen::Phone);
                 break;
+            case ChaseRow: action(Action::EnterChase); break;
             case PauseRows-1: requestQuit = true; break;
         }
     } else if (screen == Screen::Garage) {

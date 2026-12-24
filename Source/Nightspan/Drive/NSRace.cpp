@@ -52,7 +52,7 @@ bool crossed(const Hit& gate,V3 from,V3 to,float& fraction) {
 } // namespace
 
 int Game::nearbyRace() const {
-    if (race.active || player.freeMotion() || player.overboard || len2(player.velocity.xy())>10.f*10.f) return -1;
+    if (race.active || player.freeMotion() || player.overboard || len2(player.velocity.xy())>3.f*3.f) return -1;
     for (int i=0;i<int(city->courses.size());++i) {
         const Course& c=city->courses[i];
         if (c.pad.road<0) continue;
@@ -72,33 +72,56 @@ int Game::mapRace() const {
 }
 
 void Game::startRace() {
-    if (race.course<0 || race.course>=int(city->courses.size())) return;
-    const int id=race.course,skill=race.skill;
-    const Model model=race.choice;
-    const Course& c=city->courses[id];
-    if (c.checkpoints.empty()) return;
-    race={};
-    race.skill=skill;
-    race.choice=model;
-    race.course=id;
-    race.active=true;
-    race.elapsed=-3;
+    if (!race.tag() && (race.course<0 || race.course>=int(city->courses.size()) ||
+                        city->courses[race.course].checkpoints.empty())) return;
+    // Preserve setup across restarts, reset the entire simulation and split history.
+    Race next;
+    next.mode=race.mode;
+    next.duration=race.duration;
+    next.origin=race.origin;
+    next.skill=race.skill;
+    next.traffic=race.traffic;
+    next.course=race.course;
+    next.choice=race.choice;
+    next.active=true;
+    next.elapsed=-3;
+    race=std::move(next);
     screen=Screen::Drive;
     selection=0;
+    pauseSelection=-1;
     noticeTime=0;
     traffic.cars.clear();
+    traffic.populateNearby=true;
+    traffic.decisionClock=0;
     tireTrails={};
-    race.player.distance=-44.f;
-    setVehicle(model,gridPoint(*city,c,race.player.distance,0));
-    // All racers use the same category as the chosen vehicle. Rotate the
-    // field by event, spacing duplicates apart when there are only six bikes.
+    const int id=race.course;
+    const Model model=race.choice;
+
+    // Build one category-specific field for both modes. On a short roster
+    // the player's model is the last one repeated.
     std::vector<Model> entries;
     for (int j=1;j<ModelCount;++j) {
-        const auto opponent=Model((j+int(model))%ModelCount);
-        if (spec(opponent).bike==spec(model).bike) entries.push_back(opponent);
+        const auto other=Model((j+int(model))%ModelCount);
+        if (spec(other).bike==spec(model).bike) entries.push_back(other);
     }
+    if (race.tag()) {
+        auto& rival=race.rivals[0];
+        const int seed=std::max(0,race.origin.road)+race.skill;
+        rival.car.model=entries.empty() ? model : entries[seed%entries.size()];
+        rival.finish=(finish()+1+seed%3)%FinishCount;
+        rival.reaction=.08f+.108f*(4-race.skill);
+        setVehicle(model,race.origin);
+        rival.car=spawnVehicle(rival.car.model,chaseStart());
+        integrateVehicle(rival.car,{},*city,FixedDt,weather.wet);
+        rival.previous=rival.car;
+        return;
+    }
+
+    const Course& c=city->courses[id];
+    race.player.distance=-44.f;
+    setVehicle(model,gridPoint(*city,c,race.player.distance,0));
     entries.push_back(model);
-    constexpr std::array<float,5> pace{.59f,.74f,.89f,1.025f,1.15f};
+    constexpr std::array<float,5> pace{.51f,.75f,.99f,1.22f,1.50f};
     for (int i=0;i<int(race.rivals.size());++i) {
         auto& r=race.rivals[i];
         const Model other=entries[(id*3+i)%entries.size()];
@@ -106,8 +129,8 @@ void Game::startRace() {
         if (other==model && r.finish==finish()) r.finish=(r.finish+1)%FinishCount;
         r.offset=i%2 ? 1.46f : -1.46f;
         r.progress.distance=-4.f-9.5f*(i/2)-2.f*(i%2);
-        r.pace=pace[skill]*(.91f+.013f*((id+i*5)%8));
-        r.reaction=.11f+.105f*(4-skill)+.036f*((i*3+id)%8);
+        r.pace=pace[race.skill]*(.94f+.0085f*((id+i*5)%8));
+        r.reaction=.08f+.10f*(4-race.skill)+.014f*((i*3+id)%8);
         r.car=spawnVehicle(other,gridPoint(*city,c,r.progress.distance,r.offset));
         integrateVehicle(r.car,{},*city,FixedDt,weather.wet);
         r.previous=r.car;
@@ -115,10 +138,13 @@ void Game::startRace() {
 }
 
 void Game::exitRace() {
-    const Spawn entry=city->courses[race.course].pad;
-    const int skill=race.skill;
-    race={};
-    race.skill=skill;
+    const Spawn entry=race.tag()?race.origin:city->courses[race.course].pad;
+    Race next;
+    next.skill=race.skill;
+    next.traffic=race.traffic;
+    next.duration=race.duration;
+    race=std::move(next);
+    traffic.cars.clear();
     screen=Screen::Drive;
     selection=0;
     traffic.populateNearby=true;
@@ -127,7 +153,39 @@ void Game::exitRace() {
     noticeTime=0;
 }
 
+void Game::chaseRecover() {
+    if (race.ending()) return;
+    const Spawn local=waypoint(player.p.xy(),player.road);
+    setVehicle(player.model,local.road>=0 ? local : lastRoad);
+    race.reroute=0;
+    needResetRelease=true;
+}
+
+void Game::chaseStep(float dt) {
+    auto& rival=race.rivals[0];
+    rival.previous=rival.car;
+    if (race.ending()) {
+        // Do not cut away at first contact. Both vehicles keep their solved
+        // velocity and angular impulse while the driver releases the pedals.
+        integrateVehicle(rival.car,{},*city,dt,weather.wet);
+        constrainVehicle(rival.car,*city,rival.previous.p,dt);
+    } else advanceChase(dt);
+    raceContacts(previous.freeMotion() ? previous.body().origin : previous.p,dt);
+    if (!race.tagged && race.elapsed>=race.limit()) {
+        race.elapsed=race.limit();
+        race.timedOut=true;
+    }
+    if (!race.ending()) return;
+    race.resultDelay+=dt;
+    if (race.resultDelay<(race.tagged ? 1.35f : .38f)) return;
+    race.player.finish=std::max(FixedDt,race.elapsed);
+    screen=Screen::Race;
+    selection=0;
+    filtered={};
+}
+
 void Game::raceRecover() {
+    if (race.tag()) {chaseRecover();return;}
     const Course& course=city->courses[race.course];
     auto& progress=race.player;
     const float lapStart=float(progress.splits.size())*course.length();
@@ -135,8 +193,12 @@ void Game::raceRecover() {
     const float target=course.checkpoints[progress.next];
     // Give a missed gate room to come back into view, but never move a
     // recovering driver forward or let a reset gain a checkpoint.
-    float s=clamp(progress.distance-lapStart-5.f,cleared,target-23.f);
+    const float current=progress.distance-lapStart;
+    float s=std::min({current, std::max(cleared,current-5.f),target-23.f});
     if (progress.distance<0) s=-44;
+    // Never drop a stationary car sideways in the middle of a junction.
+    for (const auto& turn:course.turns)
+        if (s>=turn.s-9.f && s<turn.s+12.f) s=std::max(0.f,turn.s-19.f);
     for (int step=0;step<10;++step) {
         bool occupied=false;
         for (const auto& r:race.rivals)
@@ -152,6 +214,7 @@ void Game::raceRecover() {
 }
 
 void Game::raceStep(float dt) {
+    if (race.tag()) { chaseStep(dt); return; }
     const Course& c=city->courses[race.course];
     const float length=c.length();
     auto& driver=race.player;
@@ -186,7 +249,7 @@ void Game::raceStep(float dt) {
         race.wrongWay=race.offCourse=false;
     } else {
         float distance;
-        const float station=projectDriver(c,player.p,last-45.f,next+25.f,distance);
+        const float station=projectDriver(c,player.p,std::min(last,driver.distance-lapStart)-45.f,next+25.f,distance);
         const Hit axis=c.at(station);
         const bool missed=distance>axis.halfWidth+4.f || station>next+5.f;
         race.missedTime=missed ? race.missedTime+dt : 0.f;

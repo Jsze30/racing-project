@@ -1,54 +1,107 @@
 #include "NSGame.h"
 
 namespace night {
-namespace {
-constexpr RGB RaceWhite=0xf8fbff, RaceSilver=0xccd4de, RaceYellow=0xffdc58;
-constexpr RGB RaceMint=0x8cf4ec, RaceRed=0xff856e;
-
-std::string raceDistance(float metres) {
-    if (metres < MetersPerMile*.2f)
-        return std::to_string(int(std::round(std::max(0.f,metres)/MetersPerFoot)))+" ft";
-    const int tenths=int(std::round(metres*10/MetersPerMile));
-    return std::to_string(tenths/10)+"."+std::to_string(tenths%10)+" mi";
-}
-
-std::string stopwatch(float seconds) {
+std::string raceTime(float seconds) {
     const int ticks=int(std::round(std::max(0.f,seconds)*100));
     const auto two=[](int n) {return (n<10 ? "0" : "")+std::to_string(n);};
-    return two(ticks/6000)+":"+two(ticks/100%60)+"."+two(ticks%100);
+    return std::to_string(ticks/6000)+":"+two(ticks/100%60)+"."+two(ticks%100);
+}
+
+namespace {
+constexpr RGB RaceInk=0x0d1219, RaceWhite=0xf8fbff, RaceSilver=0xccd4de, RaceYellow=0xffdc58;
+constexpr RGB RaceMint=0x8cf4ec, RaceRed=0xff856e;
+constexpr float PaneHeight=84, Margin=18;
+#include "NSGlyphs.inl"
+
+float advance(std::string_view text,float size,Typeface face) {
+    int units=0;
+    for (const char ch:text) units+=GlyphAdvance[int(face)][ch-32];
+    return size*.00079f*units;
+}
+
+// All three packaged faces sit on the same baseline, 77.5% down their line box.
+void label(Canvas& c,V2 base,std::string_view text,float size,RGB color,Align align=Align::Left,
+           float alpha=1,Typeface face=Typeface::Label) {
+    c.text(base-V2{0,.775f*size},text,size,color,align,alpha,face);
+}
+
+// Set each figure in its own cell from the right, so a changing digit never
+// moves its neighbours. Returns the left edge.
+float figures(Canvas& c,V2 base,std::string_view text,float size,RGB color,float alpha=1) {
+    for (std::size_t i=text.size();i-->0;) {
+        const auto glyph=text.substr(i,1);
+        const bool digit=glyph[0]>='0' && glyph[0]<='9';
+        const float cell=digit ? .485f*size : advance(glyph,size,Typeface::Emphasis);
+        label(c,base-V2{cell*.5f,0},glyph,size,color,Align::Center,alpha,Typeface::Emphasis);
+        base.x-=cell;
+    }
+    return base.x;
+}
+
+struct Distance {std::string value; std::string_view unit;};
+
+// Coarse steps can be read at speed, where single feet only flicker.
+Distance raceDistance(float metres) {
+    if (metres<MetersPerMile*.2f) {
+        const float feet=std::max(0.f,metres)/MetersPerFoot, step=feet<100 ? 5.f : 10.f;
+        return {std::to_string(int(std::round(feet/step)*step)),"ft"};
+    }
+    const int tenths=int(std::round(metres*10/MetersPerMile));
+    return {std::to_string(tenths/10)+"."+std::to_string(tenths%10),"mi"};
+}
+
+void distanceLabel(Canvas& c,V2 base,float metres,float size,float unitSize,RGB color,
+                   std::string_view suffix={}) {
+    const auto [value,unit]=raceDistance(metres);
+    const std::string tail=std::string(unit)+std::string(suffix);
+    label(c,base,tail,unitSize,RaceSilver,Align::Right);
+    figures(c,base-V2{advance(tail,unitSize,Typeface::Label)+.12f*size,0},value,size,color);
 }
 
 void raceEntry(Canvas& c,const Course& course,V2 at,bool pad) {
-    c.glass(at,{350,80},18,.76f);
-    c.text(at+V2{17,10},course.name,25,RaceWhite,Align::Left,1,Typeface::Display);
-    const auto length=raceDistance(course.length()*course.laps);
-    c.text(at+V2{17,46},length+"   /   "+std::to_string(course.laps)+(course.laps==1 ? " lap" : " laps"),
-           17,RaceSilver);
-    c.text(at+V2{333,45},pad ? "A   Enter race" : "Space   Enter race",18,RaceYellow,
-           Align::Right,1,Typeface::Emphasis);
+    c.glass(at,{350,PaneHeight},18,.76f);
+    label(c,at+V2{Margin,38},course.name,30,RaceWhite,Align::Left,1,Typeface::Display);
+    const auto [length,unit]=raceDistance(course.length()*course.laps);
+    label(c,at+V2{Margin,68},length+" "+std::string(unit)+"   /   "+std::to_string(course.laps)+
+          (course.laps==1 ? " lap" : " laps"),18,RaceSilver);
+    label(c,at+V2{350-Margin,68},pad ? "A   Enter race" : "Space   Enter race",18,RaceYellow,
+          Align::Right,1,Typeface::Emphasis);
 }
+
+constexpr float StandingsWidth=264;
 
 void standings(Canvas& c,const Game& game,V2 at,int lap,int laps) {
     const Race& race=game.race;
-    c.glass(at,{286,78},18,.76f);
-    const auto counter=[&](float x,std::string_view label,int value,int total,RGB color) {
-        c.text(at+V2{x-11,4},std::to_string(value),39,color,Align::Center,1,Typeface::Display);
-        c.text(at+V2{x+3,21},"/ "+std::to_string(total),20,RaceSilver,Align::Left,1,Typeface::Display);
-        c.text(at+V2{x,47},label,16,RaceSilver,Align::Center);
-    };
-    counter(41,"Position",race.place,Race::Field,RaceYellow);
-    counter(113,"Lap",lap,laps,RaceWhite);
-    c.rect(at+V2{151,14},{1,50},RaceWhite,.2f);
-    c.text(at+V2{218,13},stopwatch(race.elapsed),27,RaceWhite,Align::Center,1,Typeface::Display);
-    c.text(at+V2{218,47},game.gamepad ? "Menu   Race" : "Esc   Race menu",16,RaceSilver,Align::Center);
+    // Only four panes can be frosted. Open this one for a split instead of adding another.
+    const float open=race.player.splits.empty() ? 0.f :
+        smooth(0,.3f,race.splitTime)*(1-smooth(2.55f,2.8f,race.splitTime));
+    c.glass(at,{StandingsWidth,PaneHeight+36*open},18,.76f);
+    const V2 edge=at+V2{StandingsWidth-Margin,0};
 
-    if (race.splitTime>0 && !race.player.splits.empty()) {
-        const float alpha=smooth(0,.3f,race.splitTime);
-        const V2 split=at+V2{97,86};
-        c.glass(split,{189,43},13,.76f*alpha);
-        c.text(split+V2{15,11},"Lap "+std::to_string(race.player.splits.size()),18,RaceWhite,Align::Left,alpha);
-        c.text(split+V2{174,7},stopwatch(race.player.splits.back()),24,RaceMint,Align::Right,alpha,Typeface::Display);
+    figures(c,at+V2{61,67},std::to_string(race.place),92,RaceYellow);
+    label(c,at+V2{63,67},"/"+std::to_string(Race::Field),28,RaceSilver,Align::Left,1,Typeface::Emphasis);
+    figures(c,edge+V2{0,43},raceTime(race.elapsed),46,RaceWhite);
+    if (race.elapsed<0) {
+        label(c,edge+V2{0,68},game.gamepad ? "Menu   Race" : "Esc   Race menu",18,RaceSilver,Align::Right);
+    } else {
+        const float left=figures(c,edge+V2{0,68},std::to_string(lap)+"/"+std::to_string(laps),22,RaceWhite);
+        label(c,{left-7,at.y+68},"Lap",18,RaceSilver,Align::Right);
     }
+
+    const float alpha=smooth(.6f,1,open);
+    if (alpha<=0) return;
+    label(c,at+V2{Margin,103},"Lap "+std::to_string(race.player.splits.size()),20,RaceMint,
+          Align::Left,alpha,Typeface::Emphasis);
+    figures(c,edge+V2{0,103},raceTime(race.player.splits.back()),28,RaceMint,alpha);
+}
+
+// Phosphor ArrowUp Bold, rotated into the screen-space bearing.
+void straightArrow(Canvas& c,V2 centre,V2 forward,float size,RGB color) {
+    const V2 shaft=forward*(88*size/256);
+    const V2 tip=centre+shaft;
+    c.line(centre-shaft,tip,size*.1f,color);
+    c.line(tip,tip+(right(forward)-forward)*(72*size/256),size*.1f,color);
+    c.line(tip,tip-(right(forward)+forward)*(72*size/256),size*.1f,color);
 }
 
 // Phosphor Bold arrow geometry, mirrored about the centre for left turns.
@@ -59,9 +112,7 @@ void raceArrow(Canvas& c,V2 centre,float angle,float size,RGB color) {
     };
     const auto stroke=[&](V2 a,V2 b) {c.line(point(a),point(b),size*.1f,color);};
     if (angle==0) {
-        stroke({128,216},{128,40});
-        stroke({56,112},{128,40});
-        stroke({128,40},{200,112});
+        straightArrow(c,centre,{0,-1},size,color);
     } else if (std::abs(angle)<50) {
         stroke({64,192},{192,64});
         stroke({88,64},{192,64});
@@ -79,6 +130,47 @@ void raceArrow(Canvas& c,V2 centre,float angle,float size,RGB color) {
     }
 }
 
+void raceCountdown(Canvas& c,float elapsed,float top) {
+    if (elapsed>=.9f) return;
+    const bool go=elapsed>=0;
+    const int count=int(std::ceil(-elapsed));
+    const float beat=go ? elapsed : float(count)+elapsed;
+    const float leave=go ? smooth(.55f,.9f,beat) : smooth(.84f,1,beat);
+    const float alpha=smooth(-.06f,.08f,beat)*(1-leave);
+    const float settle=1-sat(beat/.32f);
+    // Glide at a fixed size. Scaling the type would rasterize new glyphs every frame.
+    const V2 at{c.width*.5f,top+60+28*settle*settle*settle-14*leave};
+    const std::string text=go ? "GO" : std::to_string(count);
+    for (int i=0;i<8;++i)
+        c.text(at+dir(Tau*i/8)*3,text,168,RaceInk,Align::Center,alpha,Typeface::Emphasis);
+    c.text(at,text,168,go ? RaceMint : RaceWhite,Align::Center,alpha,Typeface::Emphasis);
+}
+
+void chaseHud(Canvas& c,const Game& game,V2 inset) {
+    const Race& race=game.race;
+    if (race.ending()) return;
+    const bool chase=race.mode==Race::Mode::Chase;
+    const RGB accent=chase ? RaceYellow : RaceRed;
+    const V3 gap=race.rivals[0].car.p-game.player.p;
+    const V2 local=unit(rotate(gap.xy(),-game.player.yaw),{1,0});
+    constexpr float width=236, clockWidth=160;
+    c.glass(inset,{width,PaneHeight},18,.76f);
+    straightArrow(c,inset+V2{44,42},{local.y,-local.x},60,accent);
+    distanceLabel(c,inset+V2{width-Margin,45},len(gap),56,22,RaceWhite);
+    label(c,inset+V2{width-Margin,69},chase ? "1v1 Chase" : "1v1 Escape",18,accent,
+          Align::Right,1,Typeface::Emphasis);
+
+    const float remaining=race.limit()-clamp(race.elapsed,0,race.limit());
+    const V2 clock{c.width-inset.x-clockWidth,inset.y};
+    c.glass(clock,{clockWidth,PaneHeight},18,.76f);
+    const std::string time=raceTime(std::ceil(remaining));
+    const V2 edge=clock+V2{clockWidth-Margin,0};
+    figures(c,edge+V2{0,45},std::string_view(time).substr(0,time.size()-3),56,
+            remaining<=10 ? RaceRed : RaceWhite);
+    label(c,edge+V2{0,69},"Time left",18,RaceSilver,Align::Right);
+    raceCountdown(c,race.elapsed,inset.y);
+}
+
 float brakeDistance(const Game& game,const Course& course,float station,float speed,float target) {
     const Spec& car=spec(game.player.model);
     const float grip=car.mu*game.handling.gain(Handling::GripRow)*lerp(1.f,.86f,game.weather.wet);
@@ -91,13 +183,15 @@ float brakeDistance(const Game& game,const Course& course,float station,float sp
 
 void raceGuidance(Canvas& c,const Game& game,const Course& course,V2 at,int lap) {
     const Race& race=game.race;
-    c.glass(at,{246,78},18,.76f);
+    constexpr float width=276;
+    c.glass(at,{width,PaneHeight},18,.76f);
+    const V2 edge=at+V2{width-Margin,0};
     const bool holding=game.resetTime>0 && !game.needResetRelease;
     if (race.wrongWay || race.offCourse || holding) {
         const auto warning=race.wrongWay ? "Wrong way" : race.offCourse ? "Off course" : "Reset vehicle";
-        c.text(at+V2{16,8},warning,26,RaceRed,Align::Left,1,Typeface::Display);
-        c.text(at+V2{16,41},game.gamepad ? "Hold D-pad left to reset" : "Hold Backspace to reset",18,RaceWhite);
-        if (holding) c.rect(at+V2{16,67},{214*sat(game.resetTime),3},RaceYellow);
+        label(c,at+V2{Margin,40},warning,32,RaceRed,Align::Left,1,Typeface::Display);
+        label(c,at+V2{Margin,65},game.gamepad ? "Hold D-pad left to reset" : "Hold Backspace to reset",18,RaceWhite);
+        if (holding) c.rect(at+V2{Margin,74},{(width-2*Margin)*sat(game.resetTime),3},RaceYellow);
         return;
     }
 
@@ -111,6 +205,7 @@ void raceGuidance(Canvas& c,const Game& game,const Course& course,V2 at,int lap)
     const std::string gateName=stripe ? (finalLap ? "Finish" : "Lap line") : "Checkpoint "+std::to_string(gate+1);
     const auto& turns=course.turns;
     auto turn=std::find_if(turns.begin(),turns.end(),[&](const Course::Turn& t) {return t.s>=station;});
+    const auto previous=turn==turns.begin() ? turns.end() : turn-1;
     float offset=0;
     if (turn==turns.end() && !finalLap) {
         turn=turns.begin();
@@ -121,24 +216,33 @@ void raceGuidance(Canvas& c,const Game& game,const Course& course,V2 at,int lap)
     const float braking=turn==turns.end() ? 0 : brakeDistance(game,course,station,speed,turn->speed);
     const bool corner=turn!=turns.end() && distance<=std::max({175.f,5.f*speed,braking+2.f*speed});
     const bool brake=corner && race.elapsed>=0 && speed>turn->speed+1.5f && distance<=braking;
-    const float angle=corner ? turn->angle : 0.f;
+    float angle=corner ? turn->angle : 0.f;
+    // A sweeping bend's cue lies inside the curve. Hold its arrow until the
+    // road straightens, unless the next instruction is already due.
+    if (!corner && previous!=turns.end()) {
+        const V2 here=course.at(station-4).tangent.xy();
+        const V2 ahead=course.at(station+20).tangent.xy();
+        const float bend=degrees(std::atan2(cross(here,ahead),dot(here,ahead)));
+        if (std::abs(bend)>=4 && bend*previous->angle>0) angle=previous->angle;
+    }
     const RGB accent=brake ? RaceRed : RaceYellow;
-    raceArrow(c,at+V2{30,26},angle,40,accent);
-    const float cueDistance=corner ? distance : gateDistance;
-    c.text(at+V2{230,9},cueDistance<3 ? "Now" : raceDistance(cueDistance),28,RaceWhite,Align::Right,1,Typeface::Display);
+    raceArrow(c,at+V2{43,33},angle,54,accent);
+    const float cueDistance=corner ? distance : angle!=0 ? 0.f : gateDistance;
+    if (cueDistance<3) label(c,edge+V2{0,43},"Now",38,RaceWhite,Align::Right,1,Typeface::Emphasis);
+    else distanceLabel(c,edge+V2{0,43},cueDistance,46,20,RaceWhite);
     if (corner && !brake && turn+1!=turns.end() && (turn+1)->s-turn->s<=200) {
-        c.text(at+V2{56,15},"Then",18,RaceSilver);
-        raceArrow(c,at+V2{111,26},(turn+1)->angle,25,RaceSilver);
+        label(c,at+V2{78,43},"Then",18,RaceSilver);
+        raceArrow(c,at+V2{132,36},(turn+1)->angle,25,RaceSilver);
     } else {
         const auto action=brake ? "Brake" : angle<0 ? "Left" : angle>0 ? "Right" : "Ahead";
-        c.text(at+V2{55,12},action,23,accent,Align::Left,1,Typeface::Emphasis);
+        label(c,at+V2{78,43},action,24,accent,Align::Left,1,Typeface::Emphasis);
     }
-    c.text(at+V2{16,47},gateName,17,RaceSilver);
-    if (corner) {
-        c.text(at+V2{230,47},raceDistance(gateDistance),17,RaceSilver,Align::Right);
+    label(c,at+V2{Margin,69},gateName,18,RaceSilver);
+    if (angle!=0) {
+        distanceLabel(c,edge+V2{0,69},gateDistance,20,18,RaceSilver);
     } else if (!stripe) {
         const float remaining=course.laps*course.length()-race.player.distance;
-        c.text(at+V2{230,47},raceDistance(remaining)+" left",17,RaceSilver,Align::Right);
+        distanceLabel(c,edge+V2{0,69},remaining,20,18,RaceSilver," left");
     }
 }
 }
@@ -146,26 +250,22 @@ void raceGuidance(Canvas& c,const Game& game,const Course& course,V2 at,int lap)
 void raceHud(Canvas& c,const Game& game) {
     if (game.screen!=Screen::Drive || !game.city) return;
     const Race& race=game.race;
+    const V2 inset{c.width*.05f,c.height*.05f};
+    if (race.active && race.tag()) {
+        chaseHud(c,game,inset);
+        return;
+    }
     const int index=race.active ? race.course : game.nearbyRace();
     if (index<0 || index>=int(game.city->courses.size())) return;
     const Course& course=game.city->courses[index];
-    const V2 inset{c.width*.05f,c.height*.05f};
     if (!race.active) {
         raceEntry(c,course,inset,game.gamepad);
         return;
     }
 
     const int lap=std::min(course.laps,int(race.player.splits.size())+1);
-    standings(c,game,{c.width-inset.x-286,inset.y},lap,course.laps);
+    standings(c,game,{c.width-inset.x-StandingsWidth,inset.y},lap,course.laps);
     raceGuidance(c,game,course,inset,lap);
-    if (race.elapsed<.9f) {
-        const bool go=race.elapsed>=0;
-        const float alpha=1-smooth(.55f,.9f,race.elapsed);
-        const float y=inset.y+(c.width<800 ? 92.f : 0.f);
-        const V2 centre{c.width*.5f,y};
-        c.glass(centre-V2{55,0},{110,86},18,.78f*alpha);
-        c.text(centre+V2{0,3},go ? "GO" : std::to_string(int(std::ceil(-race.elapsed))),
-               68,go ? RaceMint : RaceYellow,Align::Center,alpha,Typeface::Display);
-    }
+    raceCountdown(c,race.elapsed,inset.y);
 }
 } // namespace night

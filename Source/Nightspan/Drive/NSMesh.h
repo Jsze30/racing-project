@@ -3,7 +3,6 @@
 #include <span>
 
 namespace night {
-inline constexpr float Shelf = 6.f-.26f; // Quayside paving below the road crown and gutter.
 
 // Surface ordinals also select landscape and sign textures in the two render paths.
 enum class Surface : std::uint8_t {
@@ -115,6 +114,9 @@ void campaignGeometry(Tile& out,const Lot& lot,int detail);
 void quayGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void ridgeWalkGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void launchGeometry(Tile& out,const City& city,const Cell& cell,int detail);
+void transferGeometry(Tile& out,const City& city,const Cell& cell,int detail);
+void riseGeometry(Tile& out,const City& city,const Cell& cell,int detail);
+void ferryJumpGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void slipGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void freightGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 // Returns the number of forecourt fixtures at the start of this placement pass.

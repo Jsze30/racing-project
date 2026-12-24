@@ -29,13 +29,26 @@ Staying on full throttle at full lock for several seconds can spin the car.
 
 Stop on a yellow grid and press **Space** to enter.
 You can also click a yellow flag on the atlas, teleport with **Space**, then press **Space** again to open the event.
-Each district has a course with its own rating, route preview and lap count.
-Pick a vehicle and set rival skill from Rookie to Elite.
-Cars race cars and bikes race bikes, with eight rivals and no civilian traffic.
+The 14 routes range from a market sprint in Lantern to a 16 km run from Crown to Kiln.
+Nine races finish across town, two loop back to the start once and three run for two laps.
+Check the route and its difficulty before picking your vehicle and setting rival skill from Rookie to Elite.
+You face eight cars or eight motorcycles to match your vehicle.
+Choose **Off**, **Light**, **Moderate** or **Busy** for street traffic without changing your free drive.
 
-Follow the yellow gates in order.
+Accelerate on the last tone and follow the yellow gates in order.
+The course map shows the next section in yellow and all eight rivals.
 Hold **Backspace** to recover, press **Y** to restart, or use **Esc** to resume, restart or leave the race.
-The finish screen shows the placing, individual laps and total time.
+The finish screen shows your place, lap times and total time.
+
+## Chase
+
+Press **J** on the road or choose **Chase** in the pause menu.
+Use **W / S** to pick a row, **A / D** to change it and **Space** to confirm.
+Choose your vehicle, rival skill and a limit of 1, 5 or 10 minutes.
+In **Chase**, catch your rival and make contact before the clock runs out.
+In **Escape**, keep clear until the timer reaches zero.
+Watch the arrow and distance for your rival's position, even when they're off the mini-map.
+Press **Y** to restart or **Esc** to pause and leave.
 
 ## City atlas
 
@@ -44,8 +57,10 @@ Pins snap to a clear stretch of road, even if you click a building or the harbor
 **F** sets the pin and highlights the route without closing the map.
 Press **Esc** to return to driving or **X** to clear the route.
 **Space** teleports you to the selection at rest.
-Choose any of the 27 jump markers to line up for a launch.
-Hold the throttle straight through the ramp and the landing, or set directions to the street entrance with **F**.
+Choose one of 30 jumps to line up on its approach, or press **F** for directions to the entrance.
+Hold the throttle straight through the launch.
+Eight approaches have amber strips that accelerate your vehicle.
+Try **Tidemark Gap** for a long crossing, **Lantern Rise** to merge right onto a higher road, or **Last Ferry** to land on Ferry Street.
 Where roads overlap, check the road name and elevation and press **L** to cycle through the available levels.
 
 | Action | Keyboard and mouse | Xbox controller |
@@ -108,7 +123,10 @@ When you leave the menu, Nightspan saves each **Fixed** setting for your next dr
 | --- | --- | --- |
 | Accelerate, brake, steer | W, S, A / D or arrows | RT, LT, left stick |
 | Reverse or drive | Hold S or W through the stop | Release RT, stop, hold LT and tap X |
-| Handbrake | Space | A |
+| Handbrake or drift | Space | A |
+| Enter a street race at a yellow flag | Space | A |
+| [Chase](#chase) | J | Pause menu |
+| Restart race or chase | Y | Pause menu |
 | Camera, look around, rear view | C, mouse, hold R | Y, right stick, hold RB |
 | [Garage](#garage) | G or 1 to 9 | D-pad up |
 | [City atlas](#city-atlas) or Routes | M or Tab | D-pad right for atlas |
