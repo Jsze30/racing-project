@@ -30,35 +30,41 @@ Choose Drive to save that vehicle's color, or go back to discard the preview.
 | Photo mode, capture | P, Return | D-pad down, A |
 | Adjust photo distance and field of view | W / S, A / D | Triggers, bumpers |
 | Show the last saved photo in Finder | F in photo mode | Y in photo mode |
-| Show instruments or switch graphics | H, F6 | Pause menu |
+| Show instruments or switch graphics | H, F6 or pause menu | Pause menu |
 | Pause, go back | Esc | Menu or B |
 
 ## Build for Mac
 
-This repository contains the editable project and its source art.
-You'll need [Unreal Engine 5.9](https://www.unrealengine.com/download), full Xcode with the Metal toolchain, and room for the engine, build products and shader cache.
-The local build signs the app for the build Mac.
+The download contains the editable project and its source art.
 There is no notarized public installer yet.
+The build signs the app locally for your Mac.
 
-From the project root, run the following command.
+Install [Unreal Engine 5.9](https://www.unrealengine.com/download) and full Xcode.
+Open Xcode once to finish setup, select it under Settings > Locations > Command Line Tools and install the [Metal Toolchain](https://developer.apple.com/documentation/xcode/downloading-and-installing-additional-xcode-components).
+The tested setup for both builds used Unreal Engine 5.9.0 (61469031) and Xcode 27.3 on macOS 26.7.3.
+
+Unzip the download and open Terminal in `racing-project-main`, the folder containing `Nightspan.uproject`.
+If you installed Unreal outside `/Users/Shared/Epic Games/UE_5.9`, first run `export UE_ROOT="/path/to/UE_5.9"` with the absolute path to the folder that contains `Engine`.
+Build and open the game with one command.
 
 ```sh
-./Tools/Build/mac.sh Development
-open Artifacts/Development/Mac/Nightspan.app
+/bin/bash Tools/Build/mac.sh Development && open Artifacts/Development/Mac/Nightspan.app
 ```
 
-Set `UE_ROOT` to the folder containing `Engine` if Unreal is outside `/Users/Shared/Epic Games/UE_5.9`.
 The build compiles the editor module, authors materials, cooks content and verifies the packaged app.
-Run `./Tools/Build/mac.sh Shipping` for an optimized app at `Artifacts/Shipping/Mac/Nightspan.app`.
-Run `./Tools/Build/mac.sh Dmg` to put that app in a verified local disk image at `Artifacts/Nightspan-Mac.dmg`.
+Run `/bin/bash Tools/Build/mac.sh Shipping` for an optimized app at `Artifacts/Shipping/Mac/Nightspan.app`.
+Run `/bin/bash Tools/Build/mac.sh Dmg` to put that app in a verified local disk image at `Artifacts/Nightspan-Mac.dmg`.
 The packaged game runs without Xcode or the Unreal Editor.
+The tested Shipping app occupied 417 MB and its disk image was 237 MB.
+The clean project folder after the build occupied 3.2 GB, excluding Unreal, Xcode and external caches.
 
 ## Driving and performance
 
 The simulation advances at 120 Hz, independently of display rate.
 Tire grip, weight transfer, suspension travel, motorcycle lean and collisions all use the same [road network](docs/design/roads.md).
 High targets 60 FPS on a 48 GB M5 Pro.
-Core targets 30 FPS on an 8 GB M3 and keeps the same city, fleet and handling, with lighter graphics and fewer nearby vehicles.
+Core targets 30 FPS on an 8 GB M3 and keeps the same city, fleet, traffic and handling.
+It lowers the rendering resolution, shortens the distance at which the most detailed meshes appear and reduces lighting and reflection costs.
 The 8 GB Mac still needs a hardware test.
 
 Run `./Tools/DriveLab/run.sh` with a C++20 compiler for the handling checks and two 63 km simulation drives.
