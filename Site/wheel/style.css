@@ -265,6 +265,14 @@ small {
              max(var(--edge), env(safe-area-inset-left))
              max(var(--edge), env(safe-area-inset-top));
   }
+
+  .reverse main {
+    transform: translate(-50%, -50%) rotate(-90deg);
+    padding: max(var(--edge), env(safe-area-inset-left))
+             max(var(--edge), env(safe-area-inset-top))
+             max(var(--edge), env(safe-area-inset-right))
+             max(var(--edge), env(safe-area-inset-bottom));
+  }
 }
 
 @media (max-height: 300px), (max-width: 300px) {

@@ -53,6 +53,7 @@ The code expires in two minutes.
 The page loads from the Nightspan site and sends steering and pedal input directly to your Mac.
 The controller opens in landscape and starts driving automatically.
 Hold the phone sideways and tilt to steer, or slide along a pedal if motion is unavailable.
+Level landscape stays straight ahead even if the browser rotates during a sharp turn.
 Press the right side for power or hold the left side to brake and reverse.
 Tap **Repair** to fix the vehicle while driving, just like **Q** on the Mac.
 A brief interruption pauses the car and returning restores control while the link is active.

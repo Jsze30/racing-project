@@ -86,7 +86,12 @@ async function landscape() {
   if (!document.fullscreenElement && document.fullscreenEnabled) {
     try { await document.documentElement.requestFullscreen({ navigationUI: "hide" }); } catch {}
   }
-  try { await orientation.lock("landscape"); } catch {}
+  const face = orientation.type?.startsWith("landscape") ? orientation.type : "landscape";
+  try { await orientation.lock(face); } catch {
+    if (face !== "landscape") {
+      try { await orientation.lock("landscape"); } catch {}
+    }
+  }
 }
 
 async function connect() {
@@ -206,13 +211,10 @@ function controller(writer, signal, close, motion) {
   let writing = false;
   let pending = false;
 
-  /** @type {number | null} */
-  let origin = null;
-  let sideways = false;
+  let landscapeSide = 0;
   let lastSample = -Infinity;
-  let calibrateUntil = 0;
   let tilt = 0;
-  /** @type {{pointer: number, start: number, range: number, value: number} | null} */
+  /** @type {{pointer: number, pedal: boolean, start: number, range: number, value: number} | null} */
   let drag = null;
 
   function updateControls() {
@@ -361,39 +363,41 @@ function controller(writer, signal, close, motion) {
     if (Math.hypot(g.x, g.y) < 2.4) return;
     const now = performance.now();
     if (now - event.timeStamp > 180) return;
+    // Gravity is in device coordinates, independent of browser layout.
+    // Choose the end held on the left once. Keep an exact landscape zero
+    // even after crossing portrait, pausing or losing sensor samples.
+    if (!landscapeSide) {
+      if (Math.abs(g.x) < Math.abs(g.y)) return;
+      landscapeSide = Math.sign(g.x);
+    }
+    if (drag?.pedal) drag = null;
     const dt = now - lastSample;
     lastSample = now;
-    // Relative angles cancel both landscape rotations and reversed gravity axes.
-    const angle = Math.atan2(-g.x, g.y) * 180 / Math.PI;
-    // A portrait-locked browser does not emit orientationchange when
-    // the driver turns the phone sideways after scanning the code.
-    if (!sideways && Math.abs(g.x) > 1.6 * Math.abs(g.y)) {
-      sideways = true;
-      origin = null;
-    }
-    if (origin === null) calibrateUntil = now + 160;
-    if (origin === null || now < calibrateUntil) origin = angle;
-    const degrees = (angle - origin + 540) % 360 - 180;
+    const degrees = Math.atan2(landscapeSide * g.y, landscapeSide * g.x) * 180 / Math.PI;
     const travel = Math.max(0, Math.abs(degrees) - 1.6) / (32 - 1.6);
     const target = Math.sign(degrees) * Math.min(1, travel * (.68 + .32 * travel));
-    if (dt > 250) tilt = 0;
+    if (dt > 250) tilt = target;
     else tilt += (target - tilt) * (1 - Math.exp(-dt / 34));
   }
 
-  function rotate() {
-    neutral();
-    origin = null;
-    sideways = false;
-    lastSample = -Infinity;
-    tilt = 0;
-    send();
-  }
-
+  // Match the current landscape face when a browser that cannot lock
+  // rotates to portrait. Never reset the pedals or steering on resize.
   const portrait = matchMedia("(orientation: portrait)");
-  portrait.addEventListener("change", rotate, { signal });
+  let reverseLayout = false;
+  function layout() {
+    if (!portrait.matches) {
+      const angle = screen.orientation?.angle ?? window.orientation;
+      if (angle === 90 || angle === -90 || angle === 270) reverseLayout = angle !== 90;
+    }
+    document.documentElement.classList.toggle("reverse", reverseLayout);
+    if (drag) drag = null;
+  }
+  layout();
+  portrait.addEventListener("change", layout, { signal });
   /** @param {PointerEvent} event */
   function horizontal(event) {
-    return portrait.matches ? event.clientY : event.clientX;
+    if (!portrait.matches) return event.clientX;
+    return reverseLayout ? innerHeight - event.clientY : event.clientY;
   }
 
   /** @param {PointerEvent} event @param {boolean} onPedal */
@@ -401,10 +405,10 @@ function controller(writer, signal, close, motion) {
     if (drag) return;
     const rect = steering.getBoundingClientRect();
     const width = portrait.matches ? rect.height : rect.width;
-    const offset = portrait.matches ? rect.top : rect.left;
+    const offset = !portrait.matches ? rect.left : reverseLayout ? innerHeight - rect.bottom : rect.top;
     const extent = portrait.matches ? innerHeight : innerWidth;
     drag = {
-      pointer: event.pointerId,
+      pointer: event.pointerId, pedal: onPedal,
       start: onPedal ? horizontal(event) : offset + width / 2,
       range: onPedal ? Math.min(90, extent * .16) : width * .45,
       value: 0,
@@ -455,8 +459,8 @@ function controller(writer, signal, close, motion) {
   window.addEventListener("pointercancel", release, { signal });
   window.addEventListener("lostpointercapture", release, { signal });
   if (motion) window.addEventListener("devicemotion", onMotion, { signal });
-  if (screen.orientation) screen.orientation.addEventListener("change", rotate, { signal });
-  else window.addEventListener("orientationchange", rotate, { signal });
+  if (screen.orientation) screen.orientation.addEventListener("change", layout, { signal });
+  else window.addEventListener("orientationchange", layout, { signal });
   function requestRepair() {
     if (pairing?.canRepair && driving && command === NONE && !document.hidden) request(REPAIR);
   }
@@ -481,7 +485,9 @@ function controller(writer, signal, close, motion) {
   function resume() {
     if (document.hidden || !suspended) return;
     suspended = false;
-    rotate();
+    lastSample = -Infinity;
+    tilt = 0;
+    send();
   }
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) suspend();
