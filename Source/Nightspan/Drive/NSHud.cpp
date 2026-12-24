@@ -569,6 +569,7 @@ void menuRow(Canvas& c, V2 p, V2 size, std::string_view label, bool focus,
 void menuFooter(Canvas& c, const Game& game, V2 at, float width, std::string_view action) {
     c.rect(at, {width,1}, Rule);
     c.text(at+V2{0,14}, (game.gamepad ? "A  " : "Return  ") + std::string(action), 15, Paper);
+    c.text(at+V2{width*.57f,14}, game.gamepad ? "D-pad" : "Up / Down", 15, Silver, Align::Center);
     c.text(at+V2{width,14}, game.gamepad ? "B  Back" : "Esc  Back", 15, Silver, Align::Right);
 }
 
@@ -612,6 +613,8 @@ void pauseMenu(Canvas& c, const Game& game) {
         menuRow(c, p+V2{0,62.f+float(i)*48}, {274,46}, options[i], game.selection == i, value);
     }
     menuFooter(c, game, p+V2{0,375}, 274, "Select");
+    if (game.noticeTime > 0)
+        c.text(p+V2{311,444}, game.notice, 18, Amber, Align::Center);
 
     constexpr std::string_view bindings[][3]{
         {"Drive / brake","W / S","RT / LT"}, {"Steer","A / D","Left stick"}, {"Handbrake","Space","A"},

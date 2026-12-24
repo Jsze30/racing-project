@@ -429,6 +429,14 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
             if (State.neutral && !Game.paused()) {
                 State.neutral = Input.throttle > 0 || Input.brake > 0 ||
                                 Input.steer != 0 || Input.handbrake || Input.reset || Input.lookBack;
+                // A return from another app or a disconnected controller must
+                // never advance the car while its steering and brakes are masked.
+                if (State.neutral) {
+                    Game.action(night::Action::Pause);
+                    Game.notify("Release driving controls, then resume");
+                } else if (OldScreen == night::Screen::Pause) {
+                    Game.noticeTime = 0;
+                }
                 Input = {};
             } else if (!Game.paused() && OldScreen == Game.screen) {
                 Step = State.advanceToLastKey(*Driver, Look, Step, PreviousInput, Events);

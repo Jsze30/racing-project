@@ -116,8 +116,8 @@ void show(Game& game, Screen next, int focus = 0) {
     const bool rearView = game.filtered.lookBack;
     game.filtered = {};
     game.filtered.lookBack = rearView;
-    game.accumulator = 0;
-    game.previous = game.player;
+    // Preserve the fraction of the last physics step that was on screen.
+    // Menu time never enters the simulation accumulator.
     if (game.previewing()) {
         game.previewRig = {};
         game.previewRig.update(game.visible(), *game.city, {}, next, game.view, 0);
@@ -127,7 +127,6 @@ void show(Game& game, Screen next, int focus = 0) {
                                  : "Mouse  Orbit    W / S  Distance    A / D  Lens    Return  Save    Esc  Back");
         game.noticeTime = 5.f;
     }
-    game.lastLens = game.rig.lens;
 }
 
 bool againstTraffic(const City& city, const Vehicle& v) {
@@ -194,6 +193,7 @@ void Game::notify(std::string text) {
 
 void Game::setVehicle(Model model, Spawn spawn) {
     player = spawnVehicle(model, spawn);
+    accumulator = 0;
     traffic.clearAt(spawn.p, 7);
     filtered = {};
     resetTime = 0;
@@ -369,7 +369,6 @@ Vehicle Game::visible() const {
         integrateVehicle(preview, {}, *city, FixedDt);
         return preview;
     }
-    if (paused()) return player;
     const float f = sat(float(accumulator / FixedDt));
     Vehicle v = player;
     v.p = lerp(previous.p, player.p, f);
@@ -377,6 +376,7 @@ Vehicle Game::visible() const {
     v.pitch = lerp(previous.pitch, player.pitch, f);
     v.roll = lerp(previous.roll, player.roll, f);
     v.heave = lerp(previous.heave, player.heave, f);
+    v.steerAngle = lerp(previous.steerAngle, player.steerAngle, f);
     for (int i = 0; i < 4; ++i) {
         const Wheel& a = previous.wheels[i];
         Wheel& b = v.wheels[i];
@@ -390,7 +390,6 @@ Vehicle Game::visible() const {
 Lens Game::camera() const {
     if (previewing()) return previewRig.lens;
     Lens lens = rig.lens;
-    if (paused()) return lens;
     const float f = sat(float(accumulator / FixedDt));
     lens.p = lerp(lastLens.p, lens.p, f);
     lens.yaw = interpolateAngle(lastLens.yaw, lens.yaw, f);
