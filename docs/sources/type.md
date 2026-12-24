@@ -5,6 +5,10 @@ Only the filename changed from [BarlowSemiCondensed-SemiBold.ttf](https://raw.gi
 Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow).
 Include [OFL.txt](../../Content/SourceArt/Type/OFL.txt) with each distribution of the font and atlas to carry the copyright notice and SIL Open Font License 1.1.
 
+The navigation arrows adapt the bold Arrow Up, Arrow Up Right, Arrow Bend Up Right and Arrow U Left Down from [Phosphor Icons 2.1.1](https://www.npmjs.com/package/@phosphor-icons/core/v/2.1.1).
+The game draws their centerlines with the HUD canvas and mirrors the turn and fork for left turns.
+The [MIT license](../../Content/SourceArt/Type/Phosphor-LICENSE.txt) accompanies the packaged game.
+
 ## Rebuild
 
 Run `uv run Tools/Build/letter_atlas.py` at the repository root.

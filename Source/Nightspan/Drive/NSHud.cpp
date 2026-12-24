@@ -451,9 +451,10 @@ void guidance(Canvas& c, const Navigation& nav, V2 at) {
     const auto district = destination->name;
     const float angle = std::abs(nav.turnAngle);
     const bool left = nav.turnAngle < 0;
-    const std::string_view turn = angle < radians(12) ? "Ahead" :
-                                  angle > radians(155) ? "U-turn" :
-                                  angle < radians(50) ? (left ? "Bear left" : "Bear right") :
+    const bool straight = angle < radians(12), back = angle > radians(155);
+    const bool bear = angle < radians(50);
+    const std::string_view turn = straight ? "Ahead" : back ? "U-turn" :
+                                  bear ? (left ? "Bear left" : "Bear right") :
                                   left ? "Left" : "Right";
     const auto meters = nav.turnDistance < 3 ? "Now" : distanceLabel(nav.turnDistance);
     std::string target(district);
@@ -461,9 +462,45 @@ void guidance(Canvas& c, const Navigation& nav, V2 at) {
     std::string_view street = nav.nextStreet;
     if (street == district) street = {};
     const float width = std::max({222.f, textWidth(street,18)+28, textWidth(target,15)+28,
-                                  textWidth(turn,24)+textWidth(meters,24)+44});
+                                  textWidth(turn,24)+textWidth(meters,24)+80});
     c.rect(at, {width, street.empty() ? 71.f : 95.f}, Ink, .9f);
-    c.text(at+V2{14,9}, turn, 24, Amber);
+
+    // Phosphor Bold arrows on the original 256-unit grid. Keep U-turns on
+    // the median side, including when turnAngle is positive pi.
+    const auto point = [&](V2 p) {
+        if (left && !back) p.x = 256 - p.x;
+        return at + V2{10,7} + p*.125f;
+    };
+    const auto stroke = [&](V2 a, V2 b) { c.line(point(a),point(b),3,Amber); };
+    const auto arc = [&](V2 center, float radius, float start, float sweep) {
+        V2 previous = center + dir(start)*radius;
+        for (int i=1; i<=8; ++i) {
+            const V2 next = center + dir(start+sweep*i/8)*radius;
+            stroke(previous,next);
+            previous = next;
+        }
+    };
+    if (straight) {
+        stroke({128,216},{128,40});
+        stroke({56,112},{128,40});
+        stroke({128,40},{200,112});
+    } else if (back) {
+        stroke({200,176},{200,88});
+        arc({144,88},56,0,-Pi);
+        stroke({88,88},{88,216});
+        stroke({40,168},{88,216});
+        stroke({88,216},{136,168});
+    } else if (bear) {
+        stroke({64,192},{192,64});
+        stroke({88,64},{192,64});
+        stroke({192,64},{192,168});
+    } else {
+        arc({128,200},96,Pi,Pi*.5f);
+        stroke({128,104},{224,104});
+        stroke({176,56},{224,104});
+        stroke({224,104},{176,152});
+    }
+    c.text(at+V2{50,9}, turn, 24, Amber);
     c.text(at+V2{width-14,9}, meters, 24, Paper, Align::Right);
     if (!street.empty()) c.text(at+V2{14,39}, street, 18, Paper);
     c.text(at+V2{14,street.empty() ? 42.f : 66.f}, target, 15, Silver);
@@ -472,14 +509,26 @@ void guidance(Canvas& c, const Navigation& nav, V2 at) {
 void drive(Canvas& c, const Game& game) {
     const V2 inset{c.width*.05f,c.height*.05f};
     const bool instruments = game.screen == Screen::Drive && game.hud;
+    const Spawn& garage = game.city->garage;
+    const bool inBay = game.player.road == garage.road;
+    const bool inbound = inBay && std::abs(game.player.speed()) < .6f &&
+                         dot(dir(game.player.yaw),dir(garage.yaw)) < -.4f;
     if (instruments) {
         miniMap(c, game, {inset.x,c.height-inset.y});
         speedometer(c, game.player, {c.width-inset.x,c.height-inset.y});
-        guidance(c, game.nav, inset);
+        if (game.wrongWayTime >= .75f || inbound) {
+            const auto title = inbound ? (game.gamepad ? "D-pad up  Garage" : "G  Garage") : "Wrong way";
+            const auto prompt = game.gamepad ? "Hold D-pad left to reset" : "Hold Backspace to reset";
+            c.rect(inset,{std::max(222.f,textWidth(prompt,18)+28),71},Ink,.9f);
+            c.text(inset+V2{14,9},title,24,inbound ? Amber : 0xff8064);
+            c.text(inset+V2{14,39},prompt,18,Paper);
+        } else {
+            guidance(c, game.nav, inset);
+        }
     }
     const bool holding = game.resetTime > 0 && !game.needResetRelease;
-    const float fromBay = len(game.player.p - game.city->garage.p);
-    const bool firstDrive = instruments && game.player.road == game.city->garage.road &&
+    const float fromBay = len(game.player.p - garage.p);
+    const bool firstDrive = instruments && inBay && !inbound &&
                             game.nav.destination < 0 && fromBay < 5 && game.noticeTime <= 0;
     if (!holding && !firstDrive && (game.noticeTime <= 0 || game.notice.empty())) return;
     const std::string_view controls = game.gamepad

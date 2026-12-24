@@ -118,6 +118,37 @@ void directions(Navigation& nav, const City& city, const Hit& here, V2 heading,
     upcoming(nav, city, leg, forward ? end - here.s : here.s - end, goalStation, turnBack);
 }
 
+// On overlapping ground branches keep the route until the driver leaves
+// its pavement. A parallel turnout may also reach the same final stop.
+Hit branchMatch(const City& city, const Navigation& nav, std::size_t leg, const Hit& here,
+                V3 position, V2 travel, float goalStation) {
+    const Road& actual = city.roads[here.road];
+    if (actual.deck != Deck::Ground) return here;
+    const auto& roads = nav.route.roads;
+    const bool turnout = actual.oneWay && leg + 2 >= roads.size();
+    const int id = turnout ? roads.back() : roads[leg];
+    const Road& planned = city.roads[id];
+    if (id == here.road || planned.deck != Deck::Ground ||
+        (!city.branch(planned) && !city.branch(actual))) return here;
+    const int node = actual.a == planned.a || actual.a == planned.b ? actual.a : actual.b;
+    if (node < 0 || (node != planned.a && node != planned.b) ||
+        dot(planned.outwardAxis(node), actual.outwardAxis(node)) < .9f) return here;
+
+    const float distance = actual.a == node ? here.s : actual.length() - here.s;
+    if (distance > planned.length()) return here;
+    const float s = planned.a == node ? distance : planned.length() - distance;
+    const float projection = s + dot(position - planned.at(s), planned.tangent(s));
+    const V3 center = planned.at(projection);
+    if (std::abs(center.z - here.p.z) > 1.f) return here;
+    if (len(position.xy() - center.xy()) > planned.halfWidth) {
+        const float end = planned.a == node ? goalStation : planned.length() - goalStation;
+        if (!turnout || actual.a != node || dot(travel, here.tangent.xy()) <= 0 ||
+            !atStop(actual.at(end), destinations()[nav.destination].p)) return here;
+    }
+    const Hit projected = city.sample(center, id);
+    return projected.road == id ? projected : here;
+}
+
 // An exit can cross the through lanes before the pavement separates. Project
 // onto the planned arm without advancing the cursor or clearing the turn cue.
 bool trackFork(Navigation& nav, const City& city, std::size_t leg, const Hit& here,
@@ -155,21 +186,23 @@ void Navigation::update(const City& city, const Vehicle& player, float dt) {
         std::abs(player.p.z - support.groundZ) > 1.f) return;
 
     const V3 target = destinations()[destination].p;
-    if (std::abs(support.groundZ - target.z) < 1.f && len2(player.p.xy() - target.xy()) < 12.f * 12.f) {
+    if (atStop({player.p.xy(), support.groundZ}, target)) {
         *this = {};
         return;
     }
 
     const V2 travel = travelHeading(player);
-    const float station = city.sample(target).s;
     if (cooldown < 0) {
         cooldown = std::min(0.f, cooldown + dt);
         if (cooldown < 0) return;
     }
-    const Hit here = routeMatch(city, player.p, travel, support);
+    Hit here = routeMatch(city, player.p, travel, support);
     std::ptrdiff_t start = 0;
     if (!route.roads.empty()) {
+        const float station = city.sample(route.line.back(), route.roads.back()).s;
         std::size_t leg = currentLeg(city, *this, station, start);
+        if (here.road != route.roads[leg])
+            here = branchMatch(city, *this, leg, here, player.p, travel, station);
         if (here.road != route.roads[leg] && leg + 1 < route.roads.size()) {
             if (here.road == route.roads[leg + 1]) {
                 start += std::ssize(city.roads[route.roads[leg]].path) - 1;
@@ -201,6 +234,7 @@ void Navigation::update(const City& city, const Vehicle& player, float dt) {
     cursor = 0;
     cooldown = 0;
     if (here.road == route.roads.front()) {
+        const float station = city.sample(route.line.back(), route.roads.back()).s;
         currentLeg(city, *this, station, start);
         directions(*this, city, here, travel, 0, start, station);
     } else {

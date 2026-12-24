@@ -46,7 +46,7 @@ struct Game {
     View view=View::Chase;
     Quality quality=Quality::High;
     double seconds=0,accumulator=0;
-    float resetTime=0,uiTime=0,noticeTime=0;
+    float resetTime=0,wrongWayTime=0,uiTime=0,noticeTime=0;
     int selection=0,pauseSelection=-1,emergencyResets=0;
     bool hud=true,needResetRelease=false,requestPhoto=false,requestQuit=false;
     bool gamepad=false;

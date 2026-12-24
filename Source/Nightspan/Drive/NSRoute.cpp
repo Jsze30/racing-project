@@ -98,10 +98,21 @@ static void appendRouteSpan(Route& route, const Road& road, float begin, float e
 
 Route routeTo(const City& city, V3 from, float yaw, V3 to) {
     const Hit start = routeMatch(city, from, dir(yaw), city.sample(from));
-    const Hit goal = city.sample(to);
+    Hit goal = city.sample(to);
     if (!start.valid() || !goal.valid()) return {};
 
-    const int startNode = routeEndpoint(city.roads[start.road], start.s);
+    // The pass and its turnout share a fork. Use the same station on the
+    // turnout only if it reaches the stop within Navigation's arrival bounds.
+    const Road& entry = city.roads[start.road];
+    const Road& pass = city.roads[goal.road];
+    if (entry.oneWay && entry.deck == Deck::Ground && pass.kind == Street::Ridge &&
+        entry.a == pass.a && goal.s < entry.length()) {
+        const V3 stop = entry.at(goal.s);
+        if (atStop({from.xy(), start.groundZ}, to)) goal = start;
+        else if (start.s < goal.s && atStop(stop, to)) goal = city.sample(stop, start.road);
+    }
+
+    const int startNode = routeEndpoint(entry, start.s);
     const int goalNode = routeEndpoint(city.roads[goal.road], goal.s);
     if ((start.road == goal.road && start.s == goal.s) || (startNode >= 0 && startNode == goalNode)) {
         Route here;
@@ -154,8 +165,9 @@ Route routeTo(const City& city, V3 from, float yaw, V3 to) {
             double seconds = elapsed + std::abs(end - begin) / road.limit;
             if (current == origin) {
                 const float alignment = clamp(dot(approach, departure), -1.f, 1.f);
-                const bool fork = road.kind == Street::Ramp && city.roads[start.road].kind == Street::Express;
-                if ((road.kind == Street::Express || fork) && alignment < -0.5f) return;
+                const bool fork = road.kind == Street::Ramp && entry.kind == Street::Express;
+                const bool confined = road.deck == Deck::Tunnel || road.deck == Deck::Cutting;
+                if ((road.kind == Street::Express || fork || confined) && alignment < -0.5f) return;
                 seconds += 6.f * (1.f - alignment);
             } else {
                 const Road& in = city.roads[last.road];

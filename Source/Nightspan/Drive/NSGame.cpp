@@ -127,6 +127,44 @@ void show(Game& game, Screen next, int focus = 0) {
     game.lastLens = game.rig.lens;
 }
 
+bool againstTraffic(const City& city, const Vehicle& v) {
+    if (v.road < 0 || v.gear < 0 || v.speed() < 3.f) return false;
+    const Road& road = city.roads[v.road];
+    if (!road.oneWay && road.kind != Street::Express) return false;
+    if (std::none_of(v.wheels.begin(), v.wheels.end(), [](const Wheel& w) { return w.contact; })) return false;
+    const Hit hit = city.sample(v.p, v.road);
+    if (hit.road != v.road || hit.distance > road.halfWidth || std::abs(v.p.z - hit.groundZ) > 1.f) return false;
+
+    const V2 travel = unit(v.velocity.xy());
+    const auto opposingLane = [&](const Road& through, V2 axis, float offset) {
+        if (through.kind != Street::Express || through.lanes < 2) return false;
+        // Clear the median stripe with the whole width of the vehicle.
+        const float innerEdge = 2.f * through.laneOffset() - through.laneDivider();
+        if (std::abs(offset) < innerEdge + .5f * spec(v.model).width) return false;
+        return dot(travel, axis) * (offset > 0 ? 1.f : -1.f) < -.8f;
+    };
+    if (!road.oneWay) return opposingLane(road, hit.tangent.xy(), hit.offset);
+    if (dot(travel, hit.tangent.xy()) >= -.8f) return false;
+
+    // A ramp can be the nearest centerline in either through lane.
+    // Keep the through road's direction while its pavement is shared.
+    const int node = hit.s < road.length() * .5f ? road.a : road.b;
+    if (node < 0) return true;
+    const float distance = std::min(hit.s, road.length() - hit.s);
+    if (distance < junctionSetback(city, road, node)) return false;
+    const V2 delta = v.p.xy() - city.nodes[node].p.xy();
+    for (int id : city.nodes[node].roads) {
+        const Road& through = city.roads[id];
+        if (city.branch(through)) continue;
+        const V2 axis = through.outwardAxis(node);
+        if (dot(axis, road.outwardAxis(node)) < .9f) continue;
+        const float offset = cross(axis, delta);
+        if (std::abs(offset) <= through.halfWidth)
+            return opposingLane(through, axis, offset);
+    }
+    return true;
+}
+
 int trafficTarget(const City& city, const Vehicle& player) {
     if (zoneAt(player.p.xy()) == Zone::Highbank) return 12;
     if (player.road >= 0 && city.roads[player.road].kind == Street::Express) return 18;
@@ -150,6 +188,7 @@ void Game::setVehicle(Model model, Spawn spawn) {
     traffic.clearAt(spawn.p, 7);
     filtered = {};
     resetTime = 0;
+    wrongWayTime = 0;
     rig = {};
     // Derive road pitch and wheel support before placing the camera.
     integrateVehicle(player, {}, *city, FixedDt);
@@ -199,6 +238,7 @@ void Game::frame(float delta, Controls raw) {
             setVehicle(previous.model, city->garage);
             notify("West Quay Garage");
         }
+        wrongWayTime = againstTraffic(*city, player) ? wrongWayTime + FixedDt : 0.f;
         nav.update(*city, player, FixedDt);
         rig.update(player, *city, filtered, screen, view, FixedDt);
         if (cut) lastLens = rig.lens;

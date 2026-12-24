@@ -139,6 +139,10 @@ Light signalAt(const City& city,int node,int road,double seconds,bool leftTurn=f
 bool hasLeftTurn(const City& city,int node,int road);
 bool stopRequired(const City& city,int node);
 Spawn laneSpawn(const City& city,int road,float s,bool forward=true);
+// Use the same horizontal and deck tolerances for route previews and arrival.
+inline bool atStop(V3 p, V3 target) {
+    return std::abs(p.z - target.z) < 1.f && len2(p.xy() - target.xy()) < 12.f * 12.f;
+}
 struct Route {
     std::vector<int> roads, nodes;
     std::vector<V3> line;
