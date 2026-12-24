@@ -231,6 +231,8 @@ class StreamedScene final : public Scene {
     // the passing car's velocity instead of the player's. Allocate on demand.
     struct TrafficComponents {
         int id = 0;
+        int style = -1;
+        RGB color = 0;
         bool braking = false;
         float signal = 0;
         UProceduralMeshComponent* shell = nullptr;
@@ -481,15 +483,19 @@ class StreamedScene final : public Scene {
                     it->shell = upload->create(false);
                     for (auto& tire : it->tires) tire = upload->create(false);
                 }
-                for (auto* tire : it->tires) upload->set(tire,trafficWheel(car->style));
             }
+            const bool restyled = it->style != car->style;
+            if (restyled)
+                for (auto* tire : it->tires) upload->set(tire,trafficWheel(car->style));
             const float signal = trafficSignal(*car,time);
-            if (fresh || it->braking != car->braking || it->signal != signal) {
+            if (fresh || restyled || it->color != car->color || it->braking != car->braking || it->signal != signal) {
                 parts.vertices.clear();
                 parts.indices.clear();
                 trafficShell({parts},car->style,car->color,0);
                 trafficOptics({parts},*car,time);
                 upload->set(it->shell,parts);
+                it->style = car->style;
+                it->color = car->color;
                 it->braking = car->braking;
                 it->signal = signal;
             }

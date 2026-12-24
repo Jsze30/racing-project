@@ -61,7 +61,7 @@ struct TileRecipe {
 
 constexpr float AsphaltMeanRoughness = .671f;
 constexpr TileRecipe Tiles[] = {
-    {Surface::Asphalt,  TEXT("Asphalt"),   .95f, .007f, AsphaltMeanRoughness, .51f, .29f},
+    {Surface::Asphalt,  TEXT("Asphalt"),   .95f, .007f, AsphaltMeanRoughness, .90f, .34f},
     {Surface::Concrete, TEXT("Concrete"), 1.18f, .08f,  .495f,  .65f,  .66f},
     {Surface::FacadeA,  TEXT("FacadeA"),  1.15f, .012f, .343f,  .91f,  .86f},
     {Surface::FacadeB,  TEXT("FacadeB"),  1.30f, .024f, .131f, 1.08f,  .72f},
@@ -426,16 +426,17 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
                 // The base projection repeats every 4 m. Pooling repeats every 64 by 32 m,
                 // preserving continuity at 128 m cell boundaries even with local UVs.
                 auto* Runoff = G.Sample(RoughTile, G.UV(0, 1.f / 16, 1.f / 8));
-                // Keep the water film at 1 by 0.5 m per texel as the camera moves.
+                // Mip three gives a stable 50 by 25 cm footprint on the 1K tile.
                 Runoff->MipValueMode = TMVM_MipLevel;
                 Runoff->AutomaticViewMipBias = false;
-                Runoff->ConstMipValue = 4;
-                // At mip four the runoff distribution spans roughly 0.66-0.68.
-                // Keep coarse aggregate exposed between dark, smoother pools.
-                Expr* Pool = G.Saturate(G.Offset(G.Scale(G.Offset(G.Channel(Runoff), -Tile.MeanRoughness), -25.f), .52f));
-                Roughness = G.AtLeast(G.Add(G.Offset(Roughness, -.054f), G.Scale(Pool, -.255f)), .09f);
-                Relief = G.Offset(G.Scale(Pool, -.77f), 1.f);
-                Base = G.Multiply(Base, G.Offset(G.Scale(Pool, -.18f), 1.f));
+                Runoff->ConstMipValue = 3;
+                // Rough aggregate, tire scuffs and repairs break through the film first.
+                // Keep their UV1 finish even where the water flattens the normal.
+                Expr* Variation = G.Scale(G.Offset(G.Channel(Runoff), -Tile.MeanRoughness), 32.f);
+                Expr* Exposed = G.Saturate(G.Add(Roughness, Variation));
+                Roughness = G.AtLeast(G.Add(Roughness, G.Scale(G.Offset(Exposed, -1.f), .29f)), .10f);
+                Relief = G.Offset(G.Scale(Exposed, .85f), .15f);
+                Base = G.Multiply(Base, G.Offset(G.Scale(Exposed, .18f), .82f));
             } else if (Slot == Surface::Marking) {
                 // Match the road's 4 m projection. Exposed aggregate and cracks
                 // interrupt the pigment and its return, fading out in coarse mips.

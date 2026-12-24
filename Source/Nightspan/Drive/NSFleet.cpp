@@ -280,6 +280,26 @@ std::size_t streetTraffic(Tile& out, const City& city, const Traffic& traffic,
     const int count = detail == 0 ? 3 : 1;
     // Keep the rolling wheels on both presets while their spokes resolve.
     const float close = detail == 0 ? 46.f : 21.f;
+    // Pick rigid cars in the output span before batching. Keep traffic order
+    // and evict the last of equally distant cars only on overflow.
+    std::size_t selected = 0;
+    if (!nearCars.empty()) {
+        for (const TrafficCar& car : traffic.cars) {
+            const float d2 = len2(car.p-focus);
+            if (d2 >= close*close) continue;
+            if (selected == nearCars.size()) {
+                auto distance2 = [&](std::size_t i) { return len2(nearCars[i].first->p-focus); };
+                std::size_t drop = 0;
+                for (std::size_t i = 1; i < selected; ++i)
+                    if (distance2(i) >= distance2(drop)) drop = i;
+                if (d2 >= distance2(drop)) continue;
+                for (std::size_t i = drop+1; i < selected; ++i)
+                    nearCars[i-1].first = nearCars[i].first;
+                --selected;
+            }
+            nearCars[selected++].first = &car;
+        }
+    }
     // Beyond the last contact shadow, a 4 m sphere encloses even the van
     // with both signals lit. Leave the simulation and all beam candidates intact.
     const float tangent = std::tan(.5f * horizontalFov);
@@ -294,9 +314,9 @@ std::size_t streetTraffic(Tile& out, const City& city, const Traffic& traffic,
         }
         const Frame frame = trafficFrame(city,car);
         const int level = d2 < close*close ? 0 : d2 < 500*500 ? 1 : 2;
-        if (level == 0 && placed < nearCars.size()) {
+        if (placed < selected && nearCars[placed].first == &car) {
             // The renderer keeps rigid transforms for these cars between frames.
-            nearCars[placed++] = {&car,frame};
+            nearCars[placed++].second = frame;
         } else {
             out.mesh.append(cachedShell(car,level),frame);
             trafficOptics({out.mesh,frame},car,time);

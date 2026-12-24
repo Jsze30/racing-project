@@ -75,9 +75,10 @@ public:
         return TArray<uint8>(info.SampleDataStart, static_cast<int32>(info.SampleDataSize));
     }
 
-    void load(AActor* owner, const TCHAR* file, bool reverberate = true) {
+    void load(AActor* owner, const TCHAR* file, bool reverberate = true, int32 firstSample = 0) {
         storage = read(file);
-        bind(owner, storage, false, 0, reverberate);
+        const TConstArrayView<uint8> samples = storage;
+        bind(owner, samples.RightChop(firstSample * sizeof(int16)), false, 0, reverberate);
     }
 
     void bind(AActor* owner, TConstArrayView<uint8> sample, bool spatial, int32 offset, bool reverberate = false) {
@@ -324,12 +325,13 @@ public:
         reduction.load(owner, TEXT("Reduction.wav"));
         belt.load(owner, TEXT("Belt.wav"));
         regeneration.load(owner, TEXT("Regeneration.wav"));
-        shift.load(owner, TEXT("Gearshift.wav"));
+        // Cue both hits near zero just before the main attack (48 kHz mono samples).
+        shift.load(owner, TEXT("Gearshift.wav"), true, 3743);
+        impact.load(owner, TEXT("Impact.wav"), true, 4393);
         tires.load(owner, TEXT("Tires.wav"));
         skid.load(owner, TEXT("Skid.wav"));
         harbor.load(owner, TEXT("Harbor.wav"), false);
         wind.load(owner, TEXT("Wind.wav"), false);
-        impact.load(owner, TEXT("Impact.wav"));
         suspension.load(owner, TEXT("Suspension.wav"));
         trafficPCM = Track::read(TEXT("Traffic.wav"));
         const int32 stride = trafficPCM.Num() / TrafficVoices / sizeof(int16) * sizeof(int16);

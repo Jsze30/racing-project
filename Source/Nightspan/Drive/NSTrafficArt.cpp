@@ -372,10 +372,11 @@ void mirror(Geo g,V3 mount,Mat paint,bool van,bool near) {
 
 // Traffic has no local reflection probe. Pick up sky color toward the
 // header and spread direct lamp highlights over the wet glass.
-Mat trafficGlass(RGB tint,float sky) {
+Mat trafficGlass(RGB tint=glass().color,float sky=0) {
     Mat pane=glass(mixColor(tint,0x57748c,sky));
     pane.glow=.065f;
-    pane.rough=.33f;
+    pane.metal=0;
+    pane.rough=.50f;
     return pane;
 }
 
@@ -473,14 +474,14 @@ void greenhouse(Geo g,const TrafficProfile& p,int style,int detail,Mat paint) {
     }
     auto screen=[&](V3 start,V3 end,RGB tint) {
         if (detail>=2) {
-            across(g,start,end,glass(tint));
+            across(g,start,end,trafficGlass(tint));
             return;
         }
         across(g,start,end,paint);
         V3 inset=unit(cross(end-start,V3{0,1,0}))*.005f;
         inset.y=-.057f;
         V3 foot=lerp(start,end,.042f)+inset, head=lerp(start,end,.963f)+inset;
-        if (detail) across(g,foot,head,trafficGlass(tint,0));
+        if (detail) across(g,foot,head,trafficGlass(tint));
         else glazing(g,opposite(foot),opposite(head),head,foot,tint);
     };
     if (van) across(g,a,c,paint);
@@ -508,7 +509,7 @@ void greenhouse(Geo g,const TrafficProfile& p,int style,int detail,Mat paint) {
         }
     }
     for (float side:{-1.f,1.f}) {
-        flank(g,side,a,c,d,b,detail>=2 && !van ? glass() : paint);
+        flank(g,side,a,c,d,b,detail>=2 && !van ? trafficGlass() : paint);
         if (detail==1) flank(g,side,c,e,f,d,paint);
         if (!detail) {
             V3 rail{peak.x,c.y+.014f,peak.z-.031f};
@@ -530,7 +531,7 @@ void greenhouse(Geo g,const TrafficProfile& p,int style,int detail,Mat paint) {
             mirror(g,mount,van ? Trim : paint,van,!detail);
         }
         if (detail) {
-            flank(g,side,bottom,top,corner,leading,trafficGlass(glass().color,0));
+            flank(g,side,bottom,top,corner,leading,trafficGlass());
             continue;
         }
         auto pane=[&](V3 l,V3 h,V3 r,V3 s,RGB tint) {
@@ -619,7 +620,7 @@ void optics(Geo g,int style,bool rear,const TrafficCar* car,bool flash) {
     const float edge=p.width-.24f, inner=edge-width;
     const float z=p.lampCenter(rear);
     const float x=p.length+(car ? .011f : .006f);
-    Mat on=rear ? lit(0xff231b,car && car->braking ? 6.f : 1.5f) : lit(0xfff2db,5.f);
+    Mat on=rear ? lit(0xff231b,car && car->braking ? 6.f : 1.5f) : lit(0xfff2db,8.f);
     for (float side:{-1.f,1.f}) {
         auto strip=[&](float start,float end,float lo,float hi,Mat m) {
             auto point=[&](float y,float h) {return V3{x,y,z+h+p.rake*sat((y-inner)/width)};};
@@ -657,7 +658,8 @@ void optics(Geo g,int style,bool rear,const TrafficCar* car,bool flash) {
 void trafficShell(Geo g,int style,RGB color,int detail) {
     style=std::clamp(style,Compact,Sedan);
     const auto& p=profiles[style];
-    const Mat paint=lacquer(color);
+    Mat paint=lacquer(color);
+    paint.metal=.30f; // Keep the pigment visible in shade against the grille and trim.
     if (detail>=2) distantBody(g,p,paint);
     else {
         runningGear(g,p,style,detail,paint);
@@ -722,13 +724,13 @@ void trafficLights(std::vector<Lamp>& lamps,const TrafficCar& car,const Frame& f
     const auto& p=profiles[std::clamp(car.style,Compact,Sedan)];
     const float nose=p.length+.05f;
     const float offset=p.width-.24f-.5f*p.lampWidth;
-    // Full specular from one point at the grille obliterates the center line
-    // on wet asphalt. Split the same flux across the actual running lights.
+    // Keep the same beam flux and limit each wet-road highlight to one
+    // lamp, even when the pair shares a single spot on Core.
     for (int i=0;i<(paired ? 2 : 1);++i) {
         const float side=paired ? (i ? 1.f : -1.f) : 0.f;
         const V3 source=frame.point({nose,side*offset,p.lampCenter(false)+p.rake*.5f});
         lamps.push_back({source,0xfff2db,36,(paired ? 460.f : 920.f)*fade,
-                         unit(frame.x-.055f*frame.z),19,0,.22f});
+                         unit(frame.x-.055f*frame.z),19,0,paired ? .04f : .02f});
     }
     if (car.braking)
         lamps.push_back({frame.point({-nose,0,p.lampCenter(true)}),0xff231b,5,120*fade,

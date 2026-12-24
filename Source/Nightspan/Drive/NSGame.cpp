@@ -165,6 +165,12 @@ bool againstTraffic(const City& city, const Vehicle& v) {
     return true;
 }
 
+void confirmArrival(Game& game, int destination) {
+    if (!game.hud || game.nav.destination >= 0 || destination < 0 ||
+        destination >= int(destinations().size())) return;
+    game.notify("Arrived at " + std::string(destinations()[destination].name));
+}
+
 int trafficTarget(const City& city, const Vehicle& player) {
     if (zoneAt(player.p.xy()) == Zone::Highbank) return 12;
     if (player.road >= 0 && city.roads[player.road].kind == Street::Express) return 18;
@@ -239,7 +245,9 @@ void Game::frame(float delta, Controls raw) {
             notify("West Quay Garage");
         }
         wrongWayTime = againstTraffic(*city, player) ? wrongWayTime + FixedDt : 0.f;
+        const int destination = nav.destination;
         nav.update(*city, player, FixedDt);
+        confirmArrival(*this, destination);
         rig.update(player, *city, filtered, screen, view, FixedDt);
         if (cut) lastLens = rig.lens;
     }
@@ -337,6 +345,7 @@ void Game::action(Action command) {
         show(*this, Screen::Drive);
     } else {
         nav.choose(selection, *city, player);
+        confirmArrival(*this, selection);
         show(*this, Screen::Drive);
     }
 }
