@@ -198,7 +198,7 @@ public:
             if (!planTour(*game.city, tour, speeds, gates)) return false;
             game.traffic.decisionClock = 7201.f;
         } else if (name == TEXT("road")) {
-            int32 id = -1, forward = 1;
+            int32 id = -1, forward = 1, laneIndex = 0;
             float roadStart = 0;
             FString value;
             if (!FParse::Value(args, TEXT("-NightRoad="), value) ||
@@ -208,7 +208,13 @@ public:
                  !(roadStart >= 0 && roadStart <= game.city->roads[id].length()))) return false;
             if (FParse::Value(args, TEXT("-NightForward="), value) &&
                 (!FDefaultValueHelper::ParseInt(*value,forward) || (forward != 0 && forward != 1))) return false;
+            const Road& road = game.city->roads[id];
+            if (FParse::Value(args, TEXT("-NightLane="), value) &&
+                (!FDefaultValueHelper::ParseInt(value,laneIndex) || laneIndex < 0 || laneIndex >= road.lanes))
+                return false;
             spawn = laneSpawn(*game.city,id,roadStart,forward != 0);
+            if (laneIndex > 0)
+                spawn.p = road.surface(roadStart, (forward || road.oneWay ? 1.f : -1.f) * road.laneOffset(laneIndex));
         } else if (name != TEXT("default") && name != TEXT("westquay") && name != TEXT("garage") &&
                  name != TEXT("atlas") && name != TEXT("pause") && name != TEXT("route")) return false;
 

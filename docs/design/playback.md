@@ -21,7 +21,7 @@ The host supplies inputs before each game frame, including while running in the 
 | `tunnel` | Drive east inside Bay Tunnel. |
 | `crown` or `lantern` | Head east on Crown Approach or Lantern Road. |
 | `highbank` | Follow the pass toward the overlook. |
-| `road` | Select the road by `-NightRoad=271`, distance in meters by `-NightStation=140` and direction by `-NightForward=1` or `0`. |
+| `road` | Select the road by `-NightRoad=271`, lane from the inside by `-NightLane=0`, distance in meters by `-NightStation=140` and direction by `-NightForward=1` or `0`. |
 | `tour` | Drive the 111-checkpoint, 63 km DriveLab itinerary under rendering load, with traffic recruitment off. |
 | `garage` | Preview each vehicle for one second, confirm the last at six seconds, then drive. |
 | `atlas` or `pause` | Hold the selected screen open. |

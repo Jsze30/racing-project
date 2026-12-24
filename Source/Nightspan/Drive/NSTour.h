@@ -136,7 +136,10 @@ inline Controls driveTour(const Vehicle& v, const std::vector<V3>& path, const s
                       : std::atan(wheelbase * curvature) / lock;
     // Approximate the inverse of Game's speed-dependent stick response.
     float steer = clamp(turn / (1 - .4f * sat(velocity / 30) * (1 - sat(turn * turn))), -1, 1);
-    float error = speed[std::min(last, at + 1)] - velocity;
+    // Let the bike unwind its lean before accelerating away from a tight exit.
+    const int target = std::min(last, at+1);
+    const int first = bike ? std::max(0,target-12) : target;
+    const float error = *std::min_element(speed.begin()+first, speed.begin()+target+1) - velocity;
     return {.steer = steer, .throttle = sat(.2f * error),
             .brake = at + 1 >= last ? 1.f : sat(-.25f * error), .analog = true};
 }

@@ -345,16 +345,24 @@ static float aeroLoads(Vehicle& v, const Spec& s, float speed, float dt, V3& for
     return pressure * drag;
 }
 
-static float riderAcceleration(const Vehicle& v, const Spec& s, float target, float reaction, float inertia) {
-    if (v.wheels[0].load <= 0 || v.wheels[2].load <= 0) return reaction;
-    const float riding = smooth(2.f, 7.f, std::abs(v.speed()));
-    const float cap = .65f * s.mass * Gravity * s.cg / inertia;
-    const float balance = clamp(-reaction - 100.f * v.roll - 16.f * v.rollRate, -cap, cap);
+static float riderAcceleration(const Vehicle& v, const Spec& s, float target, float torque, float inertia) {
+    const float load = v.wheels[0].load + v.wheels[2].load;
+    if (load <= 0.f) return torque / inertia;
+
+    // Grounded roll also moves the mass center around the tire contact line.
+    const float groundedInertia = inertia + s.mass * s.cg * s.cg;
+    const float reaction = torque / groundedInertia;
+    if (v.wheels[0].load <= 0.f || v.wheels[2].load <= 0.f) return reaction;
+
+    // A boot braces outboard of the leaning rider. Limit the weight shift
+    // by the available support, leaving roll damping active even at full reach.
+    const float reach = s.cg * (.65f + std::abs(std::sin(v.roll)));
+    const float cap = load * reach / groundedInertia;
+    const float balance = clamp(-reaction - 100.f * v.roll, -cap, cap) - 16.f * v.rollRate;
     const float maxRate = radians(s.model == Model::Kite ? 90.f : 70.f);
     const float desired = clamp(7.f * (target - v.roll), -maxRate, maxRate);
-    // The rider shifts weight to catch the unstable roll mode as the bars
-    // return into the corner. Keep the road reaction in the feedback loop.
-    return lerp(reaction + balance, .24f * reaction + 15.f * (desired - v.rollRate), riding);
+    const float riding = smooth(2.f, 7.f, std::abs(v.speed()));
+    return reaction + lerp(balance, 15.f * (desired - v.rollRate), riding);
 }
 
 static void advanceBody(Vehicle& v, const Spec& s, const City& city, V2 forward, V2 localSpeed,
@@ -365,8 +373,7 @@ static void advanceBody(Vehicle& v, const Spec& s, const City& city, V2 forward,
     const V3 inertia = V3{rx * rx, ry * ry, rz * rz} * s.mass;
     const V3 omega{-v.rollRate, -v.pitchRate, v.yawRate};
     moment -= cross(omega, {omega.x * inertia.x, omega.y * inertia.y, omega.z * inertia.z});
-    float rollAccel = -moment.x / inertia.x;
-    if (s.bike) rollAccel = riderAcceleration(v, s, lean, rollAccel, inertia.x);
+    const float rollAccel = s.bike ? riderAcceleration(v, s, lean, -moment.x, inertia.x) : -moment.x / inertia.x;
     v.rollRate += dt * rollAccel;
     v.pitchRate -= dt * moment.y / inertia.y;
     v.yawRate += dt * moment.z / inertia.z;

@@ -298,6 +298,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     }
     const auto Lens = Game.camera();
     const bool Cut = OldScreen != Game.screen || OldView != Game.view || OldCar != Game.player.model ||
+                     std::abs(night::wrapAngle(Lens.yaw - OldCamera.yaw)) > night::Pi * .5f ||
                      night::len2(Lens.p - OldCamera.p) > 36.f;
     UpdateLens(Driver, Cut);
     if (State.scene) {
