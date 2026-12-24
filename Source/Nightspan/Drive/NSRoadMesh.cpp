@@ -563,6 +563,18 @@ void arrow(Geo g,const PavingRow& a,const PavingRow& b,float width,float s,float
     imprint(g,a,b,width,{edge,tip,p(.20f,.74f)},whiteLine);
 }
 
+// Stretch the bend and swept head along the road for the low chase view.
+void mergeArrow(Geo g,const PavingRow& a,const PavingRow& b,float width) {
+    if (a.s>=21.65f || b.s<=12.f) return;
+    imprint(g,a,b,width,{{12,.42f},{14.7f,.42f},{14.7f,.88f},{12,.88f}},whiteLine);
+    imprint(g,a,b,width,{{14.7f,.42f},{16,.24f},{16,.72f},{14.7f,.88f}},whiteLine);
+    V2 left{16.8f,-.31f},edge{18.6f,-.13f},tip{18.65f,-1.75f};
+    imprint(g,a,b,width,{{16,.24f},left,edge,{16,.72f}},whiteLine);
+    imprint(g,a,b,width,{left,{14.7f,-.54f},tip},whiteLine);
+    imprint(g,a,b,width,{left,tip,edge},whiteLine);
+    imprint(g,a,b,width,{edge,tip,{21.65f,.05f}},whiteLine);
+}
+
 // A short pair of uneven tire prints. The narrowing ends, drift and wear
 // belong to the whole braking path rather than the individual mesh span.
 void scuffs(Geo g,const PavingRow& a,const PavingRow& b,float width,float begin,float end,
@@ -953,6 +965,23 @@ void repairs(Geo g,const Road& road,Span span,const PavingRow& a,const PavingRow
     }
 }
 
+// Stay flush with the trimmed asphalt. A raised walk on this bend would
+// kick the tires before the guardrail.
+void garageShoulder(Geo g,const Road& r,const PavingRow& a,const PavingRow& b,float yaw) {
+    V3 p=r.surface(a.s,r.edgeRadius()),q=r.surface(b.s,r.edgeRadius());
+    V3 end=b.rightEdge;
+    if (b.s==r.length()) {
+        // The last oblique row reaches slightly past the start of Ferry's gutter.
+        V2 axis=dir(yaw);
+        q=r.path.back()+V3{right(axis)*r.edgeRadius(),0};
+        end=lerp(a.rightEdge,end,dot((q-a.rightEdge).xy(),axis)/dot((end-a.rightEdge).xy(),axis));
+    }
+    p.z=a.rightEdge.z;
+    q.z=end.z;
+    g.quad(a.rightEdge,end,q,p,{walkColor(Zone::WestQuay),.56f,0,0,Surface::Concrete},
+           {(b.s-a.s)/2.4f,.9f},{a.s/2.4f,0});
+}
+
 void paveSection(Geo g,const City& city,const Cell& cell,Span span,int detail,
                  PavingRow a,PavingRow b,float start,float end) {
     const Road& r=city.roads[span.road];
@@ -967,7 +996,7 @@ void paveSection(Geo g,const City& city,const Cell& cell,Span span,int detail,
         if (lo<start+17) approachPaint(g,city,r,a,b,start,false,detail);
         if (hi>r.length()-end-17) approachPaint(g,city,r,a,b,end,true,detail);
         if (garage) {
-            if (lo<19.2f && hi>14.8f) arrow(g,a,b,r.halfWidth,17,1,0);
+            mergeArrow(g,a,b,r.halfWidth);
             scuffs(g,a,b,r.halfWidth,.6f,11.7f,.07f,-.21f,detail);
             scuffs(g,a,b,r.halfWidth,23.6f,43.f,.21f,-.59f,detail);
         }
@@ -975,11 +1004,13 @@ void paveSection(Geo g,const City& city,const Cell& cell,Span span,int detail,
     if (r.deck!=Deck::Ground || r.kind==Street::Ridge || r.oneWay) return;
     if (detail<2) repairs(g,r,span,a,b,start,end,garage,detail);
     for (float side:{-1.f,1.f}) {
-        // Keep the original open throat of the garage merge, and close only
-        // the exposed ends of the footways, outside the asphalt strip.
+        // Stop the two inner walks at the open throat of the garage merge.
         bool receiving=!garage && side>0 && city.garage.road>=0 && r.b==city.roads[city.garage.road].b;
         float limit=garage ? 32.f : receiving ? r.length()-34 : r.length();
-        if (hi>limit) continue;
+        if (hi>limit) {
+            if (garage && side>0 && !g.mesh.layout) garageShoulder(g,r,a,b,city.garage.yaw);
+            continue;
+        }
         bool stop=(garage || receiving) && hi==r.arc[i+1] && i+2<int(r.arc.size()) && r.arc[i+2]>limit;
         bool resume=lo==0 && side>0 && city.garage.road>=0 && r.a==city.roads[city.garage.road].b;
         roadCurb(g,r,a,b,side,start,end,detail,garage,stop,resume);

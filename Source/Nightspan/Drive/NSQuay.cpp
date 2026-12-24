@@ -373,19 +373,69 @@ void crashRail(Geo g,float length,int bays,int detail) {
     }
 }
 
-void servicePad(Geo g,int detail) {
+void mergeRail(Geo g,const City& city) {
+    const Road& apron=city.roads[city.garage.road];
+    const float radius=apron.edgeRadius();
+    V3 out{right(dir(city.garage.yaw)),0};
+    const V3 back=out*.3f,top=Up*.86f,foot=Up*yard;
+    V3 a=apron.surface(32,radius);
+    a.z=city.garage.p.z;
+    g.quad(a+foot,a+top,a+back+top,a+back+foot,cast);
+    auto panel=[&](V3 b,bool chevron) {
+        b.z=a.z;
+        g.quad(a+foot,b+foot,b+top,a+top,cast);
+        g.quad(a+top,b+top,b+back+top,a+back+top,alloy);
+        g.quad(a+back+top,b+back+top,b+back+foot,a+back+foot,cast);
+        if (chevron) {
+            // Reflective inserts lie flush along the traffic face.
+            auto at=[&](float t,float h) { return lerp(a,b,t)+Up*h-out*.009f; };
+            g.quad(at(.04f,.09f),at(.96f,.09f),at(.96f,.81f),at(.04f,.81f),enamel);
+            for (float side:{-1.f,1.f})
+                sheet(g,at(.5f,.45f+.15f*side)-out*.008f,(b-a)*.29f,
+                      Up*.3f-(b-a)*(.43f*side),heat);
+        }
+        a=b;
+    };
+    int bay=0;
+    for (float s:apron.arc) {
+        if (s<=32) continue;
+        V3 edge=s==apron.length() ? apron.path.back()+out*radius : apron.surface(s,radius);
+        ++bay;
+        panel(edge,bay>=5 && bay<=14 && (bay-5)%3==0);
+    }
+    // The last collision disk projects beyond the narrower Ferry footway.
+    // Round the parapet onto its rear edge and close the crescent between.
+    for (int id:city.nodes[apron.b].roads) {
+        const Road& ferry=city.roads[id];
+        if (ferry.a!=apron.b) continue;
+        V3 center=apron.path.back(),walk=center+out*ferry.edgeRadius();
+        g.quad(a,walk,walk+Up*Curb::top,a+Up*Curb::top,cast);
+        float angle=std::acos(ferry.edgeRadius()/radius);
+        for (int i=1;i<=6;++i) {
+            V3 b=center+rotateZ(out,-angle*i/6)*radius;
+            g.tri(walk+Up*Curb::top,b+Up*Curb::top,a+Up*Curb::top,cast);
+            panel(b,false);
+        }
+        break;
+    }
+    g.quad(a+foot,a+back+foot,a+back+top,a+top,cast);
+}
+
+void servicePad(Geo g,V3 rim,V3 edge,int detail) {
     // Step down from the back of the road kerb. Carry the pad under the
     // workshop and around the turn before dropping to the lower freight yard.
-    constexpr V3 edges[]={{-18,4.56f,pad},{56,4.56f,pad},{56,23.94f,pad},{-18,23.94f,pad}};
-    g.quad(edges[0],edges[1],edges[2],edges[3],cast,{30.83f,8.08f});
-    for (int i=0;i<4;++i) {
-        V3 a=edges[i],b=edges[(i+1)%4],drop=Up*(pad-yard+.025f);
+    const V3 edges[]={{-18,4.56f,pad},rim,edge,{56,edge.y,pad},{56,23.94f,pad},{-18,23.94f,pad}};
+    g.quad(edges[0],rim,edge,{-18,edge.y,pad},cast,{20.88f,.66f});
+    g.quad({-18,edge.y,pad},edges[3],edges[4],edges[5],cast,{30.83f,7.41f},{0,.66f});
+    for (int i=0;i<6;++i) {
+        V3 a=edges[i],b=edges[(i+1)%6],drop=Up*(pad-yard+.025f);
         g.quad(a-drop,b-drop,b,a,cast,{len(b-a)/2.4f,.11f});
     }
     if (detail) return;
     for (int i=0;i<14;++i) {
         float x=-15.5f+i*5;
-        sheet(g,{x,14.21f,pad+.005f},across*.021f,along*19.21f,enamel);
+        float start=(x<rim.x ? rim.y : edge.y)+.045f;
+        sheet(g,{x,(start+23.815f)*.5f,pad+.005f},across*.021f,along*(23.815f-start),enamel);
     }
     for (float y:{8.55f,12.55f,16.55f,20.55f})
         sheet(g,{19,y,pad+.006f},across*73.9f,along*.022f,enamel);
@@ -402,16 +452,20 @@ void servicePad(Geo g,int detail) {
     }
 }
 
-void launchApron(Geo g,int detail) {
-    servicePad(g,detail);
+void launchApron(Geo g,const Road& apron,int detail) {
+    auto corner=[&](float offset) {
+        V3 p=apron.surface(32,offset)-g.frame.origin;
+        return V3{dot(p,g.frame.x),dot(p,g.frame.y),pad};
+    };
+    V3 edge=corner(apron.edgeRadius());
+    servicePad(g,corner(apron.halfWidth+Curb::channel+Curb::nose),edge,detail);
     if (detail==2) return;
     crashRail(g.local({9.43f,6.39f,pad}),12.19f,5,detail);
-    crashRail(g.local({23.4f,6.39f,pad}),16.55f,7,detail);
-    crashRail(g.local({40,6.39f,pad},-.09f),15.65f,6,detail);
+    crashRail(g.local({23.4f,6.39f,pad}),edge.x-23.42f,4,detail);
     reader(g.local({8.85f,6.85f,pad},-.75f),detail);
     reader(g.local({22.53f,6.85f,pad},-.52f),detail);
     if (detail) return;
-    for (int i=0;i<17;++i) {
+    for (int i=0;i<13;++i) {
         float x=2.6f+2.3f*i;
         float y=5.07f+.69f*(1-smooth(1,10,i));
         float size=.69f-.024f*i;
@@ -804,11 +858,12 @@ void quayGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
     if (city.garage.road<0 || cell.y!=cellCoord(city.garage.p.y)) return;
     Geo g{out.mesh,pose(city.garage.p,city.garage.yaw)};
     if (cell.x==cellCoord(city.garage.p.x)) {
-        launchApron(g,detail);
+        launchApron(g,city.roads[city.garage.road],detail);
         inspectionRoof(out,g.local({0,0,roofLift}),detail);
         cooperative(out,g,detail);
     }
     if (cell.x==cellCoord(city.garage.p.x+33.5f)) {
+        mergeRail({out.mesh},city);
         portScreen(out,g.local({33.5f,9.69f,pad},radians(15)),detail);
         marshallingYard(g,detail);
     }
