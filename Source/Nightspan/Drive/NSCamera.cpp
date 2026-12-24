@@ -158,24 +158,59 @@ float clearLength(const City& city, V3 start, V3 ray, float distance, float base
     return end;
 }
 
+// Approach a mast across the direction of camera travel. Retain the passing
+// side as the driver turns and ease out when the lens has cleared the pole.
+constexpr float PostLead = 1.65f;
+V2 passPost(const Footprint* post, V2 p, V2 pivot, V2 motion, V2 old, bool parked, float dt) {
+    V2 target{}, side{}, delta{};
+    float guard = 0;
+    if (post) {
+        const float radius = .5f * std::max(post->size.x,post->size.y) + probeRadius;
+        guard = radius - .5f * probeRadius;
+        delta = p - post->base.xy();
+        side = len2(motion) < 1.e-6f ? unit(old, unit(delta, unit(pivot-p))) : right(unit(motion));
+        if (parked) side = unit(pivot-post->base.xy(),side);
+        const float across = dot(side,delta+old);
+        if (std::abs(across) < .06f ? dot(side,p-pivot) > 0 : across < 0) side = -side;
+        if (dot(side,unit(old)) > .87f) side = unit(old);
+        target = side * clamp(radius-dot(side,delta),0.f,radius) * smooth(PostLead,radius,len(delta));
+    }
+    const float step = .9f * dt + .16f * len(motion);
+    V2 shift = old + unit(target-old) * std::min(step,len(target-old));
+    // A sudden reversal can outrun the eased offset.
+    const V2 offset = delta + shift;
+    if (len2(offset) < guard * guard)
+        shift = unit(offset+side*.04f,side) * guard - delta;
+    return shift;
+}
+
 // Keep street furniture in the foreground until it approaches the lens itself.
 // Work from the released boom and leave its spring free to extend past a fixture.
-void clearFixtures(Rig& rig, const City& city, const Vehicle& v, V3 pivot) {
+void clearFixtures(Rig& rig, const City& city, const Vehicle& v, V3 pivot, bool chase, float dt) {
     V3& p = rig.lens.p;
     const V3 arm = p - pivot;
     // Allow more room to rise on a wide shot than a close-up.
     const float lead = clamp(len(arm) - .5f * spec(v.model).length - .5f, 2 * probeRadius, 1.5f);
     constexpr float margin = probeRadius + contactGap;
     // Keep the same sidestep through a dolly or orbit, including a pause mid-shot.
-    const V2 motion = rig.cut ? arm.xy() : p.xy() - rig.lag.xy();
-    const V2 side = unit(rig.lagRate.xy(), right(unit(motion, unit(arm.xy()))));
-    rig.lag = p;
+    const V2 motion = rig.cut ? V2{} : p.xy() - rig.boomEnd;
+    const V2 side = unit(rig.postShift, right(unit(motion, unit(arm.xy()))));
+    rig.boomEnd = p.xy();
+    const Footprint* nearest = nullptr;
+    float best = PostLead * PostLead;
     V2 shift{};
     float lift = 0;
     bool nearby = false;
     nearbyCells(city, pivot, [&](const Cell& cell) {
         for (const Footprint& f : cell.fixtures) {
             const V3 delta = p - f.base;
+            if (chase) {
+                if (!slender(f) || f.height <= 3.f || delta.z < -probeRadius ||
+                    delta.z > f.height + probeRadius || len2(delta.xy()) >= best) continue;
+                best = len2(delta.xy());
+                nearest = &f;
+                continue;
+            }
             const float range = .5f * (f.size.x + f.size.y) + 2 * (lead + margin);
             if (delta.z < -margin || delta.z >= f.height + margin
                 || len2(delta.xy()) > range * range) continue;
@@ -187,7 +222,7 @@ void clearFixtures(Rig& rig, const City& city, const Vehicle& v, V3 pivot) {
                 const float across = dot(side, delta.xy());
                 const float clearance = radius - std::max(0.f, along - radius);
                 if (clearance - std::abs(across) > len(shift)) {
-                    const float target = len2(rig.lagRate) > 0 ? clearance : std::copysign(clearance, across);
+                    const float target = len2(rig.postShift) > 0 ? clearance : std::copysign(clearance, across);
                     shift = side * (target - across);
                 }
             } else {
@@ -199,18 +234,27 @@ void clearFixtures(Rig& rig, const City& city, const Vehicle& v, V3 pivot) {
             }
         }
     });
-    rig.lagRate = {shift, 0};
+    if (chase) {
+        shift = passPost(nearest,p.xy(),pivot.xy(),motion,rig.postShift,len2(v.velocity.xy()) < .25f,dt);
+        if (len2(shift) < 1.e-8f) shift = {};
+        nearby = len2(shift) > 0;
+    }
+    rig.postShift = shift;
     if (!nearby) return;
     if (lift > 0 || len2(shift) > 0) {
         const V3 candidate = p + V3{shift, lift};
         const V3 moved = candidate - pivot;
         const float reach = len(moved);
-        if (clearLength(city, pivot, unit(moved), reach, v.p.z, false) >= reach) {
+        if (clearLength(city, pivot, unit(moved), reach, v.p.z, chase) >= reach) {
             rig.lens.yaw += wrapAngle(heading(moved.xy()) - heading(arm.xy()));
-            rig.lens.pitch = std::atan2(-moved.z, len(moved.xy()));
+            // Preserve the player's requested tilt when looking around.
+            rig.lens.pitch += std::atan2(arm.z,len(arm.xy())) - std::atan2(moved.z,len(moved.xy()));
             p = candidate;
-        }
+            if (chase) return;
+        } else if (chase) rig.postShift = {};
     }
+
+    if (chase && (!nearest || best >= .25f)) return;
 
     // A wall can prevent the slide. Each inward step clears at least one slab,
     // but may land in another, even one visited earlier in the same cell.
@@ -253,7 +297,7 @@ void placeBoom(Rig& rig, const Vehicle& v, const City& city, V3 pivot, V3 desire
     const float release = rig.cut ? 1.f : damp(rig.camLength, 1.01f, std::log(101.f) / .35f, dt);
     rig.camLength = std::min(release, reach > 0 ? limit / reach : 1.f);
     rig.lens.p = pivot + arm * rig.camLength;
-    if (!chase) clearFixtures(rig, city, v, pivot);
+    clearFixtures(rig, city, v, pivot, chase, dt);
 
     const Spec& s = spec(v.model);
     const Frame body = v.body();
@@ -482,6 +526,7 @@ void Rig::update(const Vehicle& v, const City& city, const Controls& controls, S
     if (cut) {
         yawRate = heightRate = orbit = tilt = lookTimer = 0;
         lag = lagRate = {};
+        postShift = {};
     }
     if (screen == Screen::Garage || screen == Screen::Photo) {
         showcase(*this, v, city, controls, screen == Screen::Photo, dt);

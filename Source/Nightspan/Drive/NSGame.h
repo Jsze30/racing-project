@@ -20,6 +20,7 @@ struct Rig {
     Lens lens{};
     float followYaw=0,yawRate=0,height=0,heightRate=0,camLength=0,orbit=0,tilt=0,zoom=0,lookTimer=0;
     V3 lag{},lagRate{};
+    V2 boomEnd{},postShift{};
     bool cut=true;
     void update(const Vehicle& v,const City& city,const Controls& controls,Screen screen,View view,float dt);
 };
