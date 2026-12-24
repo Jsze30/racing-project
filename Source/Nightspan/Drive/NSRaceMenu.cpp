@@ -74,10 +74,10 @@ void ribbon(Canvas& c,std::span<const V2> points,float width,RGB color) {
     }
 }
 
-// Fit a whole course inside a box, north up and never stretched.
+// The briefing faces north. The live view keeps every mark in the driver's frame.
 struct Track {
     const Course& course;
-    V2 low{},high{},center{};
+    V2 low{},high{},center{},east{1,0};
     float scale=1;
 
     Track(const Course& c,V2 box):course(c) {
@@ -88,8 +88,17 @@ struct Track {
         }
         scale=std::min(box.x/std::max(1.f,high.x-low.x),box.y/std::max(1.f,high.y-low.y));
     }
-    V2 size()const{return (high-low)*scale;}
-    V2 project(V2 world)const{return center+(world-(low+high)*.5f)*scale;}
+    V2 orient(V2 v)const{return east*v.x+right(east)*v.y;}
+    V2 project(V2 world)const{return center+orient(world-(low+high)*.5f)*scale;}
+    void faceDriver(float yaw,float diameter) {
+        east=dir(-yaw-Pi*.5f);
+        // Fit the route once for every heading. A changing bounding box causes
+        // a distracting pulse in both the track and the pack on every turn.
+        const V2 mid=(low+high)*.5f;
+        float radius2=1;
+        for (const auto& p:course.route.line) radius2=std::max(radius2,len2(p.xy()-mid));
+        scale=.5f*diameter/std::sqrt(radius2);
+    }
     // Stations wrap on a circuit and run on past both ends of a sprint.
     Hit at(float s)const{return course.at(course.circuit ? s-std::floor(s/course.length())*course.length() : s);}
 
@@ -115,7 +124,7 @@ struct Track {
     // A chequered stripe across the road. Short lines keep rotated checks feathered.
     void stripe(Canvas& c,float s,float cell)const {
         const Hit hit=course.at(s);
-        const V2 p=project(hit.p.xy()),f=unit(hit.tangent.xy()),r=right(f);
+        const V2 p=project(hit.p.xy()),f=orient(unit(hit.tangent.xy())),r=right(f);
         c.line(p-r*cell,p+r*cell,2*cell+3,Ink);
         c.line(p-r*(1.5f*cell),p+r*(1.5f*cell),2*cell+3,Ink);
         for (int row=0;row<4;++row) {
@@ -125,7 +134,7 @@ struct Track {
     }
     void gate(Canvas& c,float s)const {
         const Hit hit=at(s);
-        const V2 p=project(hit.p.xy()),r=right(unit(hit.tangent.xy()));
+        const V2 p=project(hit.p.xy()),r=right(orient(unit(hit.tangent.xy())));
         for (auto [weight,color]:{std::pair{5.f,Ink},std::pair{2.5f,Paper}})
             for (float sign:{-1.f,1.f}) c.line(p+r*(5*sign),p+r*(8*sign),weight,color);
     }
@@ -254,10 +263,10 @@ void contacts(Canvas& c,const Track& track,const Race& race,V2 car,V2 low,V2 hig
         const float side=std::max(.5f*std::sqrt(Clear*Clear-gap*gap),
                                   std::sqrt(std::max(0.f,reach*reach-along*along)));
         const Hit slot=track.at(a.shown/track.scale);
-        const V2 shift=(slot.p-track.at(a.x/track.scale).p).xy()*track.scale;
+        const V2 shift=track.orient((slot.p-track.at(a.x/track.scale).p).xy())*track.scale;
         // Average the axis over the pack's width so a tight bend turns it gradually.
         const float reachOut=Clear/track.scale;
-        const V2 axis=unit((track.at(slot.s+reachOut).p-track.at(slot.s-reachOut).p).xy());
+        const V2 axis=track.orient(unit((track.at(slot.s+reachOut).p-track.at(slot.s-reachOut).p).xy()));
         const V2 p=track.project(race.rivals[a.id].car.p.xy())+shift+right(axis)*(side*a.side);
         dots[count++]={clamp(p.x,low.x,high.x),clamp(p.y,low.y,high.y)};
     }
@@ -498,23 +507,22 @@ V2 raceMap(Canvas& c,const Game& game,V2 bottomLeft) {
     const float length=course.length();
     if (course.route.line.size()<2 || length<=0 || race.player.next<0 ||
         race.player.next>=int(course.checkpoints.size())) return {};
-    // The panel closes in on the course, leaving a tall circuit more open road.
-    constexpr float Margin=21;
-    const V2 limit=V2{285,204}*clamp(c.width/1280,.8f,1.f),margin{Margin,Margin};
-    Track track(course,limit-margin*2);
-    const V2 extent=track.size()+margin*2;
-    const V2 size{std::max(extent.x,.5f*limit.x),std::max(extent.y,.5f*limit.y)};
+    const Vehicle driver=game.visible();
+    const float side=224.f*clamp(std::min(c.width/1280,c.height/720),.8f,1.f);
+    const V2 size{side,side};
+    Track track(course,size);
+    track.faceDriver(driver.yaw,side-36.f);
     const V2 origin=bottomLeft-V2{0,size.y};
     track.center=origin+size*.5f;
-    c.glass(origin,size,18,.8f);
+    c.glass(origin,size,20,.29f);
 
     track.stroke(c,0,length,8,Ink);
-    constexpr RGB Road=0x8a99a8;
+    constexpr RGB Road=0xd1dfe7;
     track.stroke(c,0,length,4,Road);
     if (!course.circuit) {
         const Hit start=course.at(0);
-        const V2 p=track.project(start.p.xy()),side=right(unit(start.tangent.xy()))*4;
-        c.line(p-side,p+side,4,Road);
+        const V2 p=track.project(start.p.xy()),stripe=right(track.orient(unit(start.tangent.xy())))*4;
+        c.line(p-stripe,p+stripe,4,Road);
     }
     // Light the road through the next gate and far enough to read its exit.
     const int lap=std::min(course.laps-1,int(race.player.splits.size()));
@@ -529,16 +537,16 @@ V2 raceMap(Canvas& c,const Game& game,V2 bottomLeft) {
     if (next<length) track.gate(c,next);
     if (ahead<length || !finalLap) {
         const Hit tip=track.at(ahead);
-        const V2 at=track.project(tip.p.xy()),axis=unit(tip.tangent.xy());
+        const V2 at=track.project(tip.p.xy()),axis=track.orient(unit(tip.tangent.xy()));
         chevron(c,at,axis,5,6,Ink);
         chevron(c,at,axis,5,2.8f,Yellow);
     }
 
     const V2 rim{8,8},low=origin+rim,high=origin+size-rim;
-    V2 car=track.project(game.player.p.xy());
+    V2 car=track.project(driver.p.xy());
     car={clamp(car.x,low.x+4,high.x-4),clamp(car.y,low.y+4,high.y-4)};
     contacts(c,track,race,car,low,high);
-    c.playerMark(car,dir(game.player.yaw),1.06f);
+    c.playerMark(car,{0,-1},1.06f);
     return size;
 }
 

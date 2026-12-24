@@ -36,7 +36,7 @@ You face eight cars or eight motorcycles to match your vehicle.
 Choose **Off**, **Light**, **Moderate** or **Busy** for street traffic without changing your free drive.
 
 Accelerate on the last tone and follow the yellow gates in order.
-The course map shows the next section in yellow and all eight rivals.
+The translucent course map turns with your vehicle and shows the next section in yellow and all eight rivals.
 Hold **Backspace** to recover, press **Y** to restart, or use **Esc** to resume, restart or leave the race.
 The finish screen shows your place, lap times and total time.
 
