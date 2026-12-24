@@ -334,7 +334,7 @@ void cockpit(Rig& rig, const Vehicle& v, float dt) {
     rig.lag.x = damp(rig.lag.x, forward, 30, dt);
     rig.lag.y = damp(rig.lag.y, outward, 30, dt);
     // Leave room for the inside grip as the bike leans under the rider.
-    const float setback = s.bike ? (s.electric ? .04f : .09f) : 0.f;
+    const float setback = s.bike ? (s.electric ? .10f : .13f) : 0.f;
     const V3 eye = v.body().point(s.eye + V3{rig.lag.x - setback, rig.lag.y, 0});
     const float pitch = v.pitch - radians(s.bike ? 10.f : 5.f);
     const float roll = s.bike ? clamp(.35f * v.roll, -radians(15), radians(15)) : v.roll;
@@ -357,6 +357,76 @@ void bumper(Rig& rig, const Vehicle& v, const City& city, bool rear) {
     else rig.lens = {p, v.yaw + rig.orbit, v.pitch + rig.tilt, 0, 56, true};
 }
 
+constexpr float garageRate = radians(8);
+
+float garageDistance(const Spec& s) {
+    return s.bike ? 4.1f : s.length * 1.72f;
+}
+
+void frameGarage(Rig& rig, const Vehicle& v, const City& city) {
+    // Plan once for the longest boom so swapping models keeps the same angle.
+    rig.yawRate = garageRate;
+    constexpr int count = 36;
+    constexpr float step = Tau / count;
+    std::array<bool, count> obscured{};
+    float reach = 0;
+    for (int i = 0; i < ModelCount; ++i) reach = std::max(reach, garageDistance(spec(Model(i))));
+    const float slope = std::tan(rig.tilt);
+    nearbyCells(city, v.p, [&](const Cell& cell) {
+        for (const auto& f : cell.fixtures) {
+            const V3 d = f.base - v.p;
+            const float radius = .5f * len(f.size) + probeRadius;
+            const float range = len(d.xy());
+            if (range > reach + radius || d.z > 2 || d.z + f.height < .3f + slope * (range - radius)) continue;
+            // The silhouette spans about 30% of boom length on each side at the pivot.
+            const float width = radius + .3f * std::max(0.f, reach - range);
+            const float half = std::asin(sat(width / std::max(.01f, range)));
+            const float angle = heading(-d.xy()) - v.yaw;
+            for (int i = 0; i < count; ++i)
+                if (std::abs(wrapAngle(i * step - angle)) <= half + .5f * step) obscured[i] = true;
+        }
+    });
+    if (std::find(obscured.begin(), obscured.end(), true) == obscured.end()) return;
+
+    // Reject angles where a wall or road would retract the boom.
+    const V3 pivot = v.p + Up * .55f;
+    for (int i = 0; i < count; ++i) {
+        if (obscured[i]) continue;
+        const V3 ray = -pose({}, v.yaw + i * step, -rig.tilt).x;
+        obscured[i] = clearLength(city, pivot, ray, reach, v.p.z, false) < reach;
+    }
+    // Scan twice to include arcs crossing zero.
+    int longest = 0, end = 0, run = 0;
+    for (int i = 0; i < 2 * count; ++i) {
+        run = obscured[i % count] ? 0 : run + 1;
+        if (run > longest) {
+            longest = run;
+            end = i;
+        }
+    }
+    // Require at least 90 degrees between reversals.
+    if (longest <= count / 4) return;
+    rig.followYaw = wrapAngle((end - .5f * (longest - 1)) * step);
+    const float extent = .5f * (longest - 1) * step;
+    const float start = extent - radians(15);
+    rig.orbit = rig.followYaw + clamp(wrapAngle(rig.orbit - rig.followYaw), -start, start);
+    rig.lookTimer = extent / garageRate; // Seconds from the midpoint to either end at full speed.
+}
+
+float garageTurn(Rig& rig, const Controls& input, float dt) {
+    // Once the driver takes over, leave the shot where they put it.
+    if (input.lookX != 0 || input.lookY != 0) rig.lookTimer = -1;
+    if (rig.lookTimer < 0) return radians(70) * input.lookX;
+    if (rig.lookTimer > 0) {
+        const float offset = wrapAngle(rig.orbit - rig.followYaw);
+        // Brake for one second and accelerate back out along the same arc.
+        const bool turning = std::abs(offset) >= (rig.lookTimer - .5f) * garageRate;
+        const float target = std::copysign(garageRate, turning ? -offset : rig.yawRate);
+        rig.yawRate = approach(rig.yawRate, target, garageRate * dt);
+    }
+    return rig.yawRate;
+}
+
 void showcase(Rig& rig, const Vehicle& v, const City& city, const Controls& input, bool photo, float dt) {
     const Spec& s = spec(v.model);
     if (rig.cut) {
@@ -364,9 +434,10 @@ void showcase(Rig& rig, const Vehicle& v, const City& city, const Controls& inpu
         rig.tilt = radians(photo ? 12.f : 8.f);
         rig.zoom = s.bike ? 3.8f : 6.f;
         rig.lens.fov = photo ? 45.f : 39.f;
+        if (!photo) frameGarage(rig, v, city);
     }
-    const float turn = photo ? 150.f * input.lookX : 8.f + 70.f * input.lookX;
-    rig.orbit = wrapAngle(rig.orbit + radians(turn) * dt);
+    const float turn = photo ? radians(150.f * input.lookX) : garageTurn(rig, input, dt);
+    rig.orbit = wrapAngle(rig.orbit + turn * dt);
     rig.tilt = clamp(rig.tilt + radians(90) * input.lookY * dt,
                      radians(photo ? -15.f : 4.f), radians(photo ? 80.f : 25.f));
     const float yaw = v.yaw + rig.orbit;
@@ -374,7 +445,7 @@ void showcase(Rig& rig, const Vehicle& v, const City& city, const Controls& inpu
     const float height = s.bike ? s.eye.z + .16f : s.height;
     const Frame body = v.body();
     const V3 pivot = body.point({0, 0, height * .5f});
-    float distance = s.bike ? 4.1f : s.length * 1.72f;
+    float distance = garageDistance(s);
     if (photo) {
         // Intersect the orbit ray with the oriented body envelope before dollying.
         const float surface = .5f / std::max({std::abs(dot(axis, body.x)) / s.length,

@@ -528,19 +528,28 @@ void drive(Canvas& c, const Game& game) {
     }
     const bool holding = game.resetTime > 0 && !game.needResetRelease;
     const float fromBay = len(game.player.p - garage.p);
-    const bool firstDrive = instruments && inBay && !inbound &&
-                            game.nav.destination < 0 && fromBay < 5 && game.noticeTime <= 0;
+    const bool firstDrive = instruments && inBay && !inbound && fromBay < 5 && game.noticeTime <= 0;
     if (!holding && !firstDrive && (game.noticeTime <= 0 || game.notice.empty())) return;
-    const std::string_view controls = game.player.gear < 0
+    std::string_view controls = game.player.gear < 0
         ? (game.gamepad ? "Stop, hold LT and tap X to drive forward" : "Stop, hold S and tap R to drive forward")
         : (game.gamepad ? "RT  Drive    LT  Brake    Left stick  Steer    D-pad up  Garage    Menu  Help"
                         : "W  Drive    S  Brake    A / D  Steer    G  Garage    M  Atlas    Esc  Help");
+    // Keep the launch hint between the map and speedometer, clear of the car.
+    const float available = c.width*.9f - 420;
+    if (firstDrive && textWidth(controls,17)+32 > available) {
+        if (game.player.gear < 0)
+            controls = game.gamepad ? "LT + X  Drive forward" : "S + R  Drive forward";
+        else if (available >= 440)
+            controls = game.gamepad ? "RT  Drive    LT  Brake    Menu  Help" : "W  Drive    S  Brake    A / D  Steer    Esc  Help";
+        else
+            controls = game.gamepad ? "RT / LT    Menu  Help" : "WASD    Esc  Help";
+    }
     const std::string_view message = holding ? "Reset vehicle" : firstDrive ? controls : std::string_view(game.notice);
     const float alpha = holding ? 1.f : firstDrive ? smooth(5,2,fromBay) :
         smooth(0,.25f,game.noticeTime);
     const float size = std::min(17.f,(c.width*.9f-32)/textWidth(message,1));
     const float width = std::max(168.f, textWidth(message,size)+32);
-    const bool aboveMap = instruments && c.width*.9f-width < 420;
+    const bool aboveMap = instruments && width > available;
     const V2 p{(c.width-width)*.5f, c.height-inset.y-(aboveMap ? 198 : 48)};
     c.rect(p, {width,48}, Ink, .89f*alpha);
     c.text(p+V2{width*.5f,24-size*.59f}, message, size, Paper, Align::Center, alpha);

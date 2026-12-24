@@ -318,6 +318,8 @@ void Game::action(Action command) {
                 player.gear = player.gear < 0 ? 1 : -1;
                 player.shiftTime = 0;
                 notify(player.gear < 0 ? "Reverse" : "Drive");
+            } else if (filtered.throttle >= .01f && filtered.brake > .1f) {
+                notify("Release the throttle and keep braking to shift");
             } else {
                 notify("Stop and hold the brake to shift");
             }
