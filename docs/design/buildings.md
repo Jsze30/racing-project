@@ -1,0 +1,97 @@
+# Port Sable building kits
+
+## Day-one views
+
+Build all eight landmark silhouettes before filling ordinary lots, using the [district centers](README.md) and [shoreline](../research/geography.md) to choose their sites.
+At the West Quay garage threshold, leave the bridge deck and first pylon visible through a gap between the terminal and parking decks.
+On the eastbound climb, separate Breakwater's radar from Kiln's cranes against the sky and keep the island exit board in front of dark water or wall.
+Frame Crown's two tips northwest from the westbound crossing and south from the western tunnel exit, then hide them along Lantern's narrow market street.
+Finish street detail first at the garage, ferry turn, market corner and first signal after each tunnel exit, including walls level with elevated lanes.
+Reserve the [road sight lines](../research/city.md) before placing lots, including 61 m at 30 mph and 174 m at 60 mph on level ground, extending for wet braking and descents.
+Check the lowest car and leaning bike views with signs, bloom and reflections off, then restore signs and move any facade light that competes with a signal.
+
+## Lots and podiums
+
+Derive lots once from the shared road geometry in meters, excluding sidewalks, abutments, ramp sweeps, portal cuts and the sight lines above.
+In the [scene library](README.md), seed massing, tenants and occupancy separately by city seed, generator revision, stable block and lot IDs.
+Emit shell geometry and instance transforms through the shared chunk builder, using [Unreal authoring](../research/authoring.md) for reusable bays and materials.
+Reserve corners, lobby and loading doors before fitting [3 m bays](../research/architecture.md), absorbing remainders in solid end walls and using frontage under 6 m for service courts.
+Share slab edges, cores, doors, vents and blank bays across districts, but keep each landmark assembly unique and never repeat the same height, frontage and roof combination on adjacent lots.
+Start a Crown podium on a 72 by 54 m footprint with a 24 by 18 m open court, a 6 m lobby level and two 4.5 m floors above.
+Run 9 m column lines through the podium, step the tower back at least 6 m and carry its core to grade beside the court.
+Where tower columns miss the grid, show a deep transfer beam above the lobby and land both ends on piers.
+Cut a 6 m rear loading bay through the outer wall only, with a recessed shutter, dock bumpers and a service route to the core.
+Return storefronts around exposed corners, recess entries 0.9 m and bolt canopy rods into the slab edge above the fascia.
+Repeat each [tenant mark](signage.md) from the [night shift](../research/identity.md) on fascia, blade and delivery door, with one luminous mark per shop.
+Author original meshes and marks, and record source, license and checksum for any imported [CC0 surfaces](../research/materials.md).
+
+## District kits
+
+### Crown | Splitlight Exchange
+Raise two silver fins to 216 m and 204 m above the street, leaving a 24 m through-slot above 165 m with its opening facing the high bridge.
+Run amber maintenance lights down the inner faces and keep the slot empty through every mesh reduction.
+Surround it with 25 to 40 office floors at 3.9 m spacing above podiums, pairing blue glass and silver spandrels with amber hotel canopies over recessed drop-offs.
+
+### Lantern | Ladle Hall
+Terminate the market bend with three stepped tile gables, the middle ridge 27 m high above the Three Ladles corner counter.
+Fit four to eight floors on 6 to 12 m shop lots, with brick party walls, stacked balconies and kitchen flues on the alley side.
+Fold red lacquer shutters back into deep jambs and hang ivory paper shades below the awning so the lit counter reads between dark neighbors.
+
+### West Quay | Wakebell Terminal
+Lift a folded brushed-metal roof from 9 m at ticketing to a 21 m seaward lip on paired branching columns visible from the garage.
+Repeat 12 m truss bays over the waiting hall and expose the gutter in each valley down to the column drain.
+Keep adjacent parking decks below 15 m with open slab edges, ramp landings, warm stair cores and ribbed steel kick plates at the garage mouth.
+
+### Breakwater | Sounding Gate
+Set a 14 m white radar dish on a 36 m concrete control shaft beside the flood gate, offset from its two squat winch houses in the bridge view.
+Seat the dish on a fork and bearing ring above a railed service platform, with cable trays descending to the control room.
+Step oxide-red repair sheds down to the perimeter road, exposing hoist rails over sliding doors and tide stains below raised equipment plinths.
+
+### Kiln | Rimehook Lift
+Mark the low-span landfall with a yellow 72 m quayside crane, its raised boom crossing open sky above two horizontal working booms.
+Place portal legs on parallel berth rails and connect the boom stays to a backstay frame above the landward counterweight.
+Keep cold stores 10 to 16 m high with insulated white panels, dark dock seals, reefer sockets and overhead pipe racks clear of the truck gates.
+
+### Helix | Orbit House
+Thread a 114 m mast through a tilted maintenance ring 42 m across on three radial braces, exposing the ring's broad face to the long approach from Kiln.
+Set pale ceramic lab wings four to seven floors high around sunken courts, with continuous dark glazing and teal soffits at the skywalk landings.
+Align service stacks with opaque stair bays and leave a full 12 m gap between wings to reveal the mast on the inside of the bend.
+
+### Northline | Fanlight Station
+Fan three offset barrel roofs across the tracks, stepping their apexes from 18 to 30 m toward the bypass exit.
+Spring steel ribs from paired platform piers every 9 m and expose the end trusses against warm clerestories.
+Step buff brick housing uphill in six-floor terraces with recessed loggias, bicycle stores and tiled stairs facing the station forecourt.
+
+### Highbank | Redwatch House
+Set a single red beacon atop a 24 m open lattice tower above a low slate relay house on the ridge, visible across the last two uphill bends.
+Bench two to four floors of housing into the contour with uphill garage entries, downhill balconies and muted lilac tile at stair landings.
+Break retaining walls into lifts up to 3 m high with planted setbacks, weep holes and dark runoff below each joint, keeping the overlook open toward Crown.
+
+## Skywalks and roofs
+
+Connect Helix lab cores across the road with a 30 m enclosed span, a 4.5 m clear corridor and two 3.6 m deep steel side trusses divided into six panels.
+Align both landings with finished floors, use a fixed bearing at one end and a sliding bearing under a joint cover at the other.
+Carry transverse floor beams between lower chords, return the ceiling into the lobbies and show the underside seams, drain and recessed maintenance lights from the road.
+At Wakebell use a 24 m covered passenger walk with open sides, mesh guards and twin plate girders between the parking stair and ticket hall.
+Keep every fitting at least 5.5 m above the highest road point below, shifting the entire crossing to another bay if it hides an advance board or signal.
+Give each walk one owner, index it in every touched cell and keep both landing recesses visible whenever the span draws.
+Cap every shell seen from a bridge or ridge, continuing lift cores into overruns and grouping plant on raised curbs beside the risers.
+Pitch flat roofs 2% toward drains, cut overflow scuppers through 1.1 m parapets and leave a 1 m service path from the stair door to screened fans.
+Keep broad roof seams, dark ponding at low points and screen shadows visible from above before adding conduits or handrails.
+
+## Detail by distance
+
+Use the [shared distance bands](performance.md#detail-and-travel) measured horizontally from the nearer of driver and camera to the closest point on the chunk bounds.
+On [both presets](../research/rendering.md), keep detail for 32 m beyond each boundary and until the replacement is ready.
+
+| Core | High | Visible geometry |
+|---|---|---|
+| 0 to 128 m | 0 to 192 m | Recesses, lit ceilings, blind depth, fasteners, drain fittings and legible tenant marks |
+| 128 to 384 m | 192 to 640 m | Instanced bays, opaque window tiles, canopy depth, balcony slabs and truss chords |
+| 384 to 896 m | 640 to 1,536 m | Merged block shells, courts, stepped roofs, open spans and filtered window masks |
+| Beyond 896 m | Beyond 1,536 m | Individual landmark proxies to the visible horizon |
+
+Batch repeated parts by [cell, mesh and material](../research/streaming.md) and bake the same occupied room groups into every coarser mask.
+Keep landmark proxies resident, excluding their geometry from block merges so the detailed replacement never doubles a light or fills a gap.
+At 960 internal pixels across and 90° horizontal view, preserve at least four pixels of sky between Crown's fins from the westbound bridge crest.
+At fixed exposure, keep average window luminance within 10% across a swap and reject any visible change to a landmark opening, walk clearance or roofline during a reversal.

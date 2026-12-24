@@ -1,0 +1,97 @@
+# Coachwork
+
+Each vehicle should be recognizable by its unlit outline from above and by its running lights from behind.
+Use the [garage](README.md#garage) dimensions and the simulation's axle, tire and suspension data for every view.
+Build all panels, markings and instruments from original C++ geometry and masks without external models, badges or game assets.
+
+## Build the shell
+
+Use the [geometry reference](../research/geometry.md#scale-and-motion) origin on the ground halfway between axles, with +X forward, +Y right and +Z up.
+Place that origin at `((0.5 - F) × L, 0, -h)` relative to the mass center using the [dynamics parameters](dynamics.md#vehicle-parameters).
+Work in meters until Unreal upload and measure front overhang from the front axle to the nose.
+Subtract wheelbase and front overhang from total length to get rear overhang.
+At the nose, axles, glazing ends, roof peak and tail, specify half-sections through the centerline, crown, shoulder, belt, sill and floor.
+Join corresponding points along X with slope-limited cubic curves and sample extra rings where the chord misses the curve by over 2 mm.
+Bridge adjacent rings with indexed triangles, negate Y for the opposite side, reverse mirrored winding and share centerline normals.
+Split the cabin, fenders and lower body into separate patches wherever an opening changes the section topology.
+Leave holes between boundary loops for vents, return the edges inward 25 mm and connect visible through-ducts to their exits.
+Trace wheel wells around the tire envelope through full steering and travel with 15 mm clearance, then close the underside around the suspension mounts.
+Use 3 mm panel gaps with recessed dark floors and 2 mm edge bevels to catch passing lights.
+Derive normals from surface tangents, split vertices at hard edges and UV seams, and preserve tangent handedness on both sides.
+Cache fixed geometry by vehicle and detail level, grouping by material and pivot so only transforms and material parameters change during a drive.
+
+## Kestrel R
+
+From above, pinch the vermilion doors to 1.72 m across and flare to full width over the rear axle.
+Start the wedge 0.86 m ahead of the front axle and run a rising crease from the low nose into a triangular intake behind each door.
+Bridge the roof to the rear haunches with two hollow buttresses flanking a louvered engine cover.
+Set shallow white blades under the front fender lips and recess the center intake 90 mm behind a projecting lower lip.
+Stack two red slots per side above a black mesh recess, twin heat-shielded exhausts and three open diffuser channels.
+Fit five split spokes, exposed rear half-shafts, two bolstered seats, a stitched round wheel and a central tachometer with a moving needle.
+
+## Alba GT
+
+Carry a 1.42 m wide graphite roof forward over the pearl body and taper it into a single curved rear window.
+Give the nose 0.90 m of overhang and draw one continuous arc from the windshield base to a short turned-up tail.
+Keep the battery sill 160 mm deep and suspend a body-colored eyebrow over the upper quarter of each rear wheel.
+Wrap white corner lamps down the sides of a closed front panel and reveal angled cooling fins inside the low intake.
+Follow the deck lip with a single red arch and place the brake segments below its ends above a ribbed battery guard.
+Use flat wheel discs with six swept openings, four visible headrests and a horizontal instrument strip with a signed power and regeneration meter.
+
+## Vesper 12
+
+Taper the exposed carbon canopy to a point between two deep teal rear fenders and leave a 180 mm wide channel on each side.
+Project the splitter 1.02 m ahead of the axle and lift the side skin clear of the floor behind the front wheels.
+From the front, frame the raised center nose with two open tunnels and stand three short white light bars over each inlet.
+End the tunnels in tall rear outlets edged by inward-sloping red lamps that remain visible through the airbrake's full stroke.
+Hinge the 1.32 m wide airbrake at its leading edge and raise its trailing edge from flush to 55° with simulated deployment.
+Expose bronze ten-spoke wheels, inboard rocker links and a high central exhaust above the diffuser.
+Set two low shells against the battery spine and mount shift paddles and a segmented rev display behind the squared wheel.
+
+## Halcyon
+
+From above, cut the violet-black nose and tail corners back 240 mm and inset a narrow faceted canopy between parallel shoulder rails.
+Use 0.96 m of front overhang, a level beltline and a deep recess separating the upper door from the battery skirt.
+Recess two white projectors beneath a continuous brow and cut a rectangular air passage through each outer corner.
+Slot two 650 mm stabilizers into the rear shoulders and rotate them upward about longitudinal hinges to 65° at full deployment.
+Place a tall red bracket outboard of each hinge and leave a dark gap between the two rear motor housings.
+Use four broad vanes per wheel, copper cooling lines, a hooded speed display and separate left and right motor torque indicators.
+
+## Kite 900
+
+Use the front tire radius as front overhang and extend the pointed tail 20 mm past the rear tire.
+From above, swell the red tank to 380 mm across, cut knee pockets down to 240 mm and taper into a cream seat surround.
+Raise the seat from 0.82 m to a hollow tail at 0.98 m and expose four curved headers merging into a low right silencer.
+Divide the front fairing with a triangular intake below a clear screen and place one swept white lamp on each cheek.
+Outline the tail opening with two rising red strokes and leave the rear tread, chain, sprocket and offset damper visible below.
+Turn the clip-ons with the fork, move the chain texture by sprocket travel and spin three paired spokes inside twin front rotors.
+Mount the tachometer above the top clamp with a gear window, lever pivots, knurled grips and a visible brake reservoir.
+
+## Wraith
+
+Run the front mudguard 5 mm past the tire, end the bike at the rear tread and split the warm titanium shell around a 90 mm central slot.
+In profile, bridge the finned battery case to a cantilevered 0.76 m saddle, leaving daylight above the rear swingarm.
+Frame a white headlamp with two recessed cyan optics and carry the fork shrouds down to the front wheel's inner ring.
+Use concentric enclosed drive rings with an open center, a fixed inner carrier and a rotating outer tire bed on each wheel.
+Attach the front carrier to the fork lowers and the powered rear carrier to the swingarm, leaving a 6 mm dark seam at each rotating interface.
+Cap the two tail spars with vertical red strips and tuck a separate brake lamp under the seat between them.
+Fit swept bars with short levers and recess a speed readout and regeneration arc into the bridge between the grips.
+
+## Motion and night finish
+
+Revolve tire and rim profiles around local Y with 64 angular segments up close and 24 at distance.
+Start with front/rear tread widths of 245/305 mm for Kestrel, 255/255 mm for Alba, 265/315 mm for Vesper and 275/295 mm for Halcyon.
+Use broad tread flats and rounded edges on cars and match the [bike contact profile](../research/bikes.md#grip-and-drive) through lean.
+Cut directional grooves into the tread normal mask and add a molded sidewall ridge and a valve stem to show slow wheel rotation.
+Interpolate suspension and steering before local wheel spin, rotating hubs and discs while keeping calipers fixed to the uprights.
+Connect control arms to the moving hubs and telescope fork tubes and dampers between their actual attachment points.
+Multiply each aero hinge's maximum angle by its interpolated deployment fraction from dynamics.
+In the cars, recess side glass 8 mm into rubber seals and leave the headrests, binnacle and steering rim visible through the windshield.
+Anchor rider hands to grips, boots to pegs and hips to the saddle through lean, releasing one boot to reach the ground at rest.
+Use [paint guidance](../research/vehicles.md#night-detail-and-cost) with 0.35 base roughness, 0.10 clear coat roughness and 0.72 tire roughness.
+Keep flake noise off the coat normal, fade it below pixel scale and use one smooth normal on the lower tier.
+Recess reflectors 20 mm behind lenses and mask white beams, red running and brake lights, amber indicators and applicable white reverse lamps independently.
+Drive brake segments from the simulation's braking signal including regeneration, keeping them separate from the running pattern.
+At distance remove cabin stitching, tread relief and fasteners before simplifying wheel shoulders, lamp outlines or open ducts.
+Sweep a strip light over both flanks to find pinched highlights and inspect the underside from chase height over a crest.
+At 25 m behind each vehicle in a wet tunnel, the brake pattern must remain distinct from the running lights and their reflections.

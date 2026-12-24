@@ -1,0 +1,100 @@
+# Street construction
+
+The shared C++ scene library builds each street from the [Port Sable road graph](README.md) in meters.
+Consume its alignments, elevation controls, deck IDs, lane widths, permitted movements and structure limits unchanged.
+Generate one indexed surface for each connected deck before dividing it into [streaming cells](../research/streaming.md).
+Upload visual sections with collision disabled and keep the full driving surface and barrier faces resident for simulation.
+
+## Sections and seams
+
+Use horizontal arc length `s` for grade and integrate actual 3D lane length separately for traffic and paint.
+For horizontal unit tangent `T = (tx,ty)`, positive offset `u` goes right along `R = (-ty,tx)`.
+Place each row vertex at `XY = C(s) + uR` and `Z = h(s) + b(s)u - c(s)|u|`, where `b` is signed bank and `c` is crown slope.
+Use a 2% crown on ordinary two-way streets, reducing it to zero as signed bank takes over on curves.
+On a divided carriageway use a single outward 2% fall unless the graph specifies bank.
+Fit cubic Hermite elevations through control heights with shared grades `dh/ds = rise / horizontal run`, multiplying endpoint grades by the horizontal interval for normalized interpolation.
+Ease changes in bank, crown and shoulder width using `3t² - 2t³` over the full transition.
+Derive upward normals from the longitudinal and transverse surface derivatives so changing bank affects pitch at the edges.
+
+Insert rows at controls, section changes, junction cuts, structure ends and cell cuts.
+Subdivide to at most 8 m between rows, 20 mm horizontal chord error at either edge and 3 mm vertical error across the driving surface.
+Include vertices at crown, lane, shoulder, gutter and curb breaks and split each quad along the diagonal with less normal discontinuity.
+Collapse a taper ending at zero width to one triangle and reject reversed faces or crossing offsets with the offending road ID and station.
+Compute each cut once in double precision, sharing positions, normals, lane distances and triangle edge splits across both neighbors.
+Lock these boundary vertices through every LOD and keep reconstructed edges within 1 mm after Unreal conversion.
+
+## Curbs and intersections
+
+On urban streets add a 0.35 m gutter dropping 20 mm to a 150 mm curb with a 20 mm bevel and a 1.8 m default walk beyond it.
+Lower the curb flush at crossings over 1.5 m on each side and carry the gutter around the corner.
+Set grated inlets just upstream of returns and at sags, with flush metal covers, patched seams and puddles clear of drains.
+Use dark stone joints in Lantern, brushed steel edges on West Quay and chipped yellow loading curbs in Kiln.
+
+At an explicit same-deck junction sort outward arms by heading and union their paved footprints in plan.
+Trace the exposed boundary so a T keeps its far curb and a skew crossing retains its actual angles.
+Round each inside sidewalk corner by intersecting the two curb tangents offset into the sidewalk by 6 m locally or 10 m on the quay and freight turns.
+Project the arc center back onto each tangent for the endpoints and sample the intervening arc to 20 mm chord error.
+For a 90° corner each setback equals the radius, while a sidewalk wedge of angle `θ` needs `r / tan(θ/2)` along each edge.
+For an acute wedge that exceeds available frontage, shorten the radius to fit and check the [combined fleet sweep](mobility.md#pavement-and-movements) with 0.25 m side clearance.
+Increase the radius where clearance requires and frontage permits, flagging an infeasible turn for graph review instead of clipping a lane or extending a curb across another mouth.
+
+Cut perpendicular to each arm at the farther tangent point, continuing the shorter return with straight curb to the same row.
+Fit a plane through the node height by least squares against incoming grades expressed along outward tangents.
+Blend the approach surface to that plane over the last 15 m before each cut using the same cubic easing, preserving fixed elevation controls.
+Shorten overlapping blends to half the available run and flag any conflict with fixed heights or grade limits.
+Constrained-triangulate the junction once in XY with cut rows locked and raised islands as holes, then lift it onto the plane.
+Sample connector heights from this surface and sweep [traffic movements](../research/traffic.md) over it to locate conflict areas.
+
+## Stop boxes and paint
+
+For each controlled approach project the nearest crossing edge or conflicting sweep onto each inbound lane, taking the first obstruction.
+Set the downstream edge of a 0.40 m white stop bar 2 m upstream of that limit across the inbound group.
+Use the most restrictive lane for a common perpendicular bar, splitting groups around islands or staggered mouths.
+Reserve the preceding 6 m of each lane as its stop box, ending at the upstream paint edge used by traffic as the stop line.
+Keep the box clear of arrows and street furniture and face the corresponding signal heads toward its center.
+Read lamp aspects from the same movement permissions and simulation clock that control entry.
+
+At corners and stop boxes clip the junction mask to the paved outline and project it across adjoining strip cuts in one local XY frame.
+Apply [markings](../research/streets.md) in the opaque pavement shader so paint and expansion joints add no collision step or overlapping faces.
+Use 150 mm white right edges and lane dividers, with yellow against opposing flows and along divided left shoulders.
+Use 3.05 m strokes and 9.14 m gaps for through lanes, switching to 0.91 m and 2.74 m where a lane changes function.
+Trim longitudinal paint at crossings and bars, guiding ambiguous turns with 0.61 m strokes and 1.22 m gaps along connector boundaries.
+Carry the starting dash phase through each cut, adding unwrapped local distance before taking the remainder in the shader.
+Filter edges over one pixel and sample original arrows and bars from the junction mask.
+Use the same paint footprint for tire surface queries regardless of visual filtering.
+
+## Spans and bores
+
+Carry the approach lanes and crossfall through each [crossing](../research/city.md), keeping shoulders clear of supports.
+Beyond each outer shoulder place a 0.45 m wide concrete upstand 0.75 m high with steel posts every 2.5 m and a top rail at 1.20 m.
+Use a continuous smooth collision face to rail height and taper its ends into approach barriers so a bike cannot catch a post.
+On the high span frame the channel with paired split pylons, fan stays anchored outside the rails at 12 m intervals and a 2.4 m deep box girder.
+On the low span use 1.3 m deep parallel beams, paired piers at roughly 32 m intervals and amber rail reflectors every 10 m.
+End each span with a visible bearing shelf, flush transverse joint and abutment wings meeting the embankment.
+
+Sweep one bore per direction through the northern tunnel, allowing 10 m between walls for two 3.66 m lanes, 0.80 m inner strip, 0.98 m outer strip and 0.90 m raised walk.
+Widen the shell for any additional graph width and maintain 5 m vertical clearance above the highest pavement under every fixture.
+Join vertical walls to a shallow vaulted soffit, close the terrain cut with flared concrete wing walls and mask exterior light inside the lining.
+Use pale tile on the lower 2 m, dark acoustic panels overhead and recessed service doors beside the walk.
+
+## Lighting and distance budgets
+
+Mount [roadway fixtures](lighting.md#fixtures-and-reflected-color) 8 m high every 24 m along continuous stationing, shifting poles clear of signals and sight lines.
+Set poles 0.6 m behind the curb or outside the rail and aim the unshadowed spots 15° inward from vertical.
+Bake each fixture's diffuse footprint into deck-local shading, then crossfade its contribution to a live light near the driver so passing cars receive light without doubling pavement brightness.
+Prioritize visible fixtures ahead on the current deck, suppress spill through stacked roads and reserve moving shadows for headlights.
+Run continuous 4000 K strips above the tunnel lane centers and sample [steady illumination](lighting.md#northline-portals) every meter on pavement and lower walls.
+With headlights off target 2.5 cd/m² average in the bore, maximum/minimum ≤3.5 and at least 0.84 cd/m² average for 174 m outside each portal.
+
+Batch poles, grates and rail posts by cell and material, replacing distant geometry with filtered opaque masks.
+Use these provisional [Core and High](../research/rendering.md) budgets per 100 m of ordinary street, counting both sides and excluding landmark structures.
+Use the [shared distance bands](performance.md#detail-and-travel) and their 32 m retention margin for each chunk.
+
+| Detail | Core range | High range | Triangle target | Retained features |
+| --- | --- | --- | --- | --- |
+| Near | 0-128 m | 0-192 m | 12,000 | Bevels, grates, posts and live spots capped globally at 6 Core or 12 High |
+| Street | 128-384 m | 192-640 m | 3,000 | Curb profile, solid rail strips, lane paint and emissive heads |
+| District | 384-896 m | 640-1536 m | 600 | Deck ribbon, edge contrast, portals and continuous lamp rows |
+
+Beyond these ranges retain resident road ribbons and skyline proxies for pylons, stays and visible spans, keeping signals readable throughout the braking distance.
+Reject visible seam flashes, floating bars or disappearing exits from the lowest cockpit and leaning bike views with bloom and screen reflections disabled.

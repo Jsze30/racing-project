@@ -21,7 +21,7 @@ Return nonzero from `Main` on failed creation, connection, compilation or save s
 ## Author in dependency order
 
 - Generate seamless 1K road and 512 px facade tiles from periodic noise and original masks, sampling across wrapped edges when deriving tangent normals from height.
-  Create each `UTexture2D` with `NewObject` in its own named package with `RF_Public | RF_Standalone`.
+  Use `CreatePackage` and `NewObject<UTexture2D>` with `RF_Public | RF_Standalone` for one persistent texture per package.
   Between `PreEditChange(nullptr)` and `PostEditChange()`, call [`Source.Init(W, H, 1, 1, TSF_BGRA8, Bytes)`](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/FTextureSource/Init), set both address modes to `TA_Wrap`, enable mip generation and set `SRGB` explicitly.
 - Use [IAssetTools::CreateAsset](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Developer/AssetTools/IAssetTools) with `UMaterialFactoryNew` for opaque road and facade parents.
   Use [UMaterialEditingLibrary](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Editor/MaterialEditor/UMaterialEditingLibrary) methods `CreateMaterialExpression`, `ConnectMaterialExpressions` and `ConnectMaterialProperty`.
@@ -40,17 +40,19 @@ Return nonzero from `Main` on failed creation, connection, compilation or save s
   Route [PerInstanceCustomData](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/UMaterialExpressionPerInstanceCu-) index 0 through [VertexInterpolator](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/UMaterialExpressionVertexInterpo-) and multiply by window alpha and an HDR tint for `MP_EmissiveColor`.
   This lets bays share one material instance.
 - Call `SetMaterialUsage` for [`MATUSAGE_InstancedStaticMeshes`](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/EMaterialUsage) on instanced parents, then require an empty `RecompileMaterial` error array.
-  Create variants via [UMaterialInstanceConstantFactoryNew::InitialParent](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Editor/UnrealEd/UMaterialInstanceConstantFactory-), check `GetTextureParameterNames` before `SetMaterialInstanceTextureParameterValue` because the setter skips name validation, then call `UpdateMaterialInstance`.
+  Set [UMaterialInstanceConstantFactoryNew::InitialParent](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Editor/UnrealEd/UMaterialInstanceConstantFactory-) before creating variants with `CreateAsset`.
+  Check `GetTextureParameterNames` before `SetMaterialInstanceTextureParameterValue` because the setter skips name validation, then call `UpdateMaterialInstance`.
 
 ## Keep assets reachable
 
-Build [static meshes](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/UStaticMesh) with `BuildFromMeshDescriptions`, committing source descriptions, and assign each slot with `SetMaterial`.
-Create the startup world with [UWorld::CreateWorld](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/UWorld), place the generated actors and [save the map](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Editor/UnrealEd/UEditorLoadingAndSavingUtils) as `/Game/Generated/City`.
-For manually created assets call [FAssetRegistryModule::AssetCreated](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/AssetRegistry/FAssetRegistryModule), mark packages dirty, [finish compilation](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/FAssetCompilingManager) and check [UPackage::SavePackage](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/CoreUObject/UPackage/SavePackage) for each asset before saving the map.
+Match [static mesh](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/UStaticMesh) material slots to polygon groups, assign instances with `SetMaterial` and call `BuildFromMeshDescriptions` with [`bCommitMeshDescription=true`](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/UStaticMesh/FBuildMeshDescriptionsParams).
+Register manually created assets once with [FAssetRegistryModule::AssetCreated](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/AssetRegistry/FAssetRegistryModule), mark all changed packages dirty and [finish compilation](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/FAssetCompilingManager).
+Convert each package name to a filename with [FPackageName::LongPackageNameToFilename](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/CoreUObject/FPackageName) and `GetAssetPackageExtension()`, then check [UPackage::SavePackage](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/CoreUObject/UPackage/SavePackage).
+Create the startup world with [UWorld::CreateWorld](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/UWorld), place the generated actors and call [UEditorLoadingAndSavingUtils::SaveMap](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Editor/UnrealEd/UEditorLoadingAndSavingUtils) with `/Game/Generated/City`.
 
 Set [GameDefaultMap](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/EngineSettings/UGameMapsSettings) to `/Game/Generated/City.City`.
 Keep [hard references](https://dev.epicgames.com/documentation/en-us/unreal-engine/referencing-assets-in-unreal-engine) local to each streamed cell, from component to mesh to material instance to parent and textures.
-For runtime selections built from strings, add only their dedicated folder to [DirectoriesToAlwaysCook](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Developer/DeveloperToolSettings/UProjectPackagingSettings) and load by object path such as `/Game/Generated/Variants/MI_Wet.MI_Wet`.
+For paint variants selected by runtime strings, add only `/Game/Generated/Paint` to [DirectoriesToAlwaysCook](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Developer/DeveloperToolSettings/UProjectPackagingSettings) and load by object path such as `/Game/Generated/Paint/MI_Red.MI_Red`.
 
 ## Alternatives and rights
 

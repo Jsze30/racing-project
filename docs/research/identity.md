@@ -1,14 +1,14 @@
 # Port Sable after midnight
 
 Give drivers three levels of detail to discover on the [harbor loop](geography.md).
-From the bridge they see a district silhouette, at the turn they recognize a trade sign, and at a red light they can read who works there.
+Drivers can pick out a district silhouette from the bridge, recognize a trade sign at the turn and read who works there at a red light.
 These proposed tenants and paint colors follow the [eight districts](../design/README.md#one-city).
 
 ## Follow the night shift
 
 | Place | What drivers see | What the lettering says |
 | --- | --- | --- |
-| Crown | Silver `#AAB6C1` fins on the split tower, amber hotel canopies, brass luggage rails | **The Sounding Room** · Night desk on Quay Street |
+| Crown | Silver `#AAB6C1` fins on the split tower, amber hotel canopies, brass luggage rails | **Sounding House** · Night desk at lower lobby |
 | Lantern | Red lacquer `#AD3932`, ivory menus and a neon ladle above the corner | **Three Ladles** · Fish broth · Counter open till 03:00 |
 | West Quay | Brushed steel, blue `#567F92` slip numbers and a lit passenger walk above ferry lanes | **Wakebell Ferries** · Slip 2 · Last sailing 00:40 |
 | Breakwater | Oxide primer `#884D3A` on flood gates and giant shed numbers beneath the radar sweep | **Winchwick Marine** · Net loft · Hoist bookings at Shed 6 |
@@ -28,6 +28,7 @@ Fit one fascia to each tenant’s [3 m bays](architecture.md) and reserve projec
 Use [Pike Place’s shop guidance](https://www.seattle.gov/Documents/Departments/Neighborhoods/HistoricPreservation/HistoricDistricts/PikePlaceMarket/MeetingDocuments/mhc8421_Jun9.pdf#page=2) for modest lettering and recognizable trade symbols.
 Study [M+’s account of a projecting neon sign](https://www.mplus.org.hk/en/audio-guide/9041-english/) for joined metal panels, rust at seams and reflected light inside cut letters.
 Give each shop one painted accent from the table, warm white task lighting and at most one steady luminous mark.
+Repeat the trade symbol on the shopfront, the service door and the delivery crate, with hours and collection instructions only at eye level.
 Keep the neighboring shutters dark so the open shop reads in rain.
 
 ## Signs at speed
