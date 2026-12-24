@@ -87,22 +87,22 @@ shot() {
 
 # Shot, garage slot, camera, then lead-in and duration in 60 Hz frames.
 # The replay uses game time at both frame rates. No speed-up or frame interpolation.
-shot hero 3 chase 684 106 -NightRoad=336 -NightStation=4580 -NightForward=0 -NightLane=0 -NightPace=275 \
-    -NightTime=18:38 -NightWeather=Clear
-shot crossfire 9 cockpit 260 100 -NightRoad=297 -NightStation=284 -NightForward=0 -NightLane=0 -NightPace=126 \
-    -NightTime=18:25 -NightWeather=Clear
-shot kiln 6 chase 808 100 -NightRoad=343 -NightStation=450 -NightForward=1 -NightLane=0 -NightPace=211 \
-    -NightTime=18:38 -NightWeather=Clear
-shot tidemark 8 chase 288 94 -NightRoad=299 -NightStation=1860 -NightForward=1 -NightLane=0 -NightPace=200 \
-    -NightTime=22:00 -NightWeather=AfterRain
-shot signal 9 chase 240 110 -NightRoad=323 -NightStation=1898 -NightForward=1 -NightLane=0 -NightPace=149 \
-    -NightTime=17:45 -NightWeather=Clear
-shot quay 7 chase 720 106 -NightRoad=267 -NightStation=800 -NightForward=1 -NightLane=0 -NightPace=350 \
-    -NightTime=21:00 -NightWeather=AfterRain
-shot lean 5 chase 294 92 -NightRoad=259 -NightStation=4367 -NightForward=0 -NightLane=0 -NightPace=117 \
-    -NightTime=18:25 -NightWeather=Clear
-shot low 3 chase 550 90 -NightRoad=270 -NightStation=90 -NightForward=0 -NightLane=0 -NightPace=350 \
-    -NightTime=18:15 -NightWeather=Clear
+shot hero 3 chase 352 102 -NightRoad=370 -NightStation=1068 -NightForward=1 -NightLane=0 -NightPace=300 \
+    -NightTime=18:42 -NightWeather=Clear
+shot lantern 2 chase 640 96 -NightRoad=222 -NightStation=22 -NightForward=0 -NightLane=0 -NightPace=350 \
+    -NightTime=06:10 -NightWeather=AfterRain -NightFinish=1
+shot lanternlink 5 chase 508 106 -NightRoad=356 -NightStation=1365 -NightForward=1 -NightLane=0 -NightPace=135 \
+    -NightTime=19:15 -NightWeather=Clear
+shot sounding 6 chase 690 90 -NightRoad=371 -NightStation=536 -NightForward=1 -NightLane=0 -NightPace=280 \
+    -NightTime=16:48 -NightWeather=Cloudy -NightFinish=2
+shot helm 8 cockpit 268 102 -NightRoad=297 -NightStation=255 -NightForward=0 -NightLane=1 -NightPace=110 \
+    -NightTime=15:45 -NightWeather=Drizzle
+shot monsoon 9 chase 636 100 -NightRoad=229 -NightStation=732 -NightForward=0 -NightLane=0 -NightPace=287 \
+    -NightTime=23:40 -NightWeather=Rain
+shot kiln 7 chase 568 108 -NightRoad=345 -NightStation=530 -NightForward=1 -NightLane=0 -NightPace=276 \
+    -NightTime=18:08 -NightWeather=Clear
+shot portal 4 chase 406 108 -NightRoad=262 -NightStation=1876 -NightForward=1 -NightLane=0 -NightPace=350 \
+    -NightTime=12:55 -NightWeather=Cloudy
 
 for suffix in "" -mobile; do
     # Keep the AVC stream and the MP4 color tags consistent across cuts.
