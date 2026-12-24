@@ -94,9 +94,12 @@ Mesh roadWheel(const TrafficProfile& p,int style,bool near,bool failed=false) {
     if (failed) {
         // The narrow belt supports the car. Torn flaps reveal the barrel and
         // a strip of fabric, with every tip inside the rolling radius.
-        const auto barrel=ring(n,rim,.036f,steel(0x50535a,.56f),1.f);
-        band(tread,barrel,n);
-        const auto bead=ring(n,rim,.078f,steel(0x50535a,.56f),1.f);
+        // A triangle belongs to a single material section. Duplicate the
+        // two seam rings so rubber and metal meet without sharing vertices.
+        constexpr float innerEdge=.036f,outerEdge=.078f;
+        const auto barrel=ring(n,rim,innerEdge,steel(0x50535a,.56f),1.f);
+        const auto bead=ring(n,rim,outerEdge,steel(0x50535a,.56f),1.f);
+        band(tread,ring(n,rim,innerEdge,rubber(0x262429),.1f),n);
         band(barrel,bead,n);
         auto torn=[&](float y,Mat mat,float tilt) {
             auto start=std::uint32_t(mesh.vertices.size());
@@ -112,7 +115,7 @@ Mesh roadWheel(const TrafficProfile& p,int style,bool near,bool failed=false) {
         };
         const auto cord=torn(.080f,rubber(0x827764),1.f);
         const auto edge=torn(.088f,rubber(0x262429),.44f);
-        band(bead,cord,n);
+        band(ring(n,rim,outerEdge,rubber(0x827764),.15f),cord,n);
         band(cord,edge,n);
         const auto cheek=ring(n,rim,.096f,rubber(0x14181d),.08f);
         band(edge,cheek,n);
