@@ -120,120 +120,73 @@ button:disabled { opacity: .53; }
   gap: var(--gap);
 }
 
-.pedal {
+.pedal,
+.pedal:enabled:active {
   --accent: var(--mint);
   position: relative;
-  overflow: hidden;
-  isolation: isolate;
-  border-radius: clamp(18px, 7vmin, 34px);
-  font-size: clamp(28px, min(8dvmax, 12dvmin), 60px);
-  background-color: color-mix(in srgb, var(--accent) 12%, rgb(12 21 28 / 78%));
-  border-color: color-mix(in srgb, var(--accent) 38%, transparent);
-  color: var(--accent);
+  display: block;
+  background: none;
+  border: 0;
+  padding: 0;
+  box-shadow: none;
+  perspective: 680px;
 }
 
 .brakes {
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr) 28%;
+  row-gap: var(--gap);
   min-width: 0;
 }
 
+.brakes:has(#handbrake[hidden]) { grid-template-rows: 1fr; }
 #brake { --accent: #ff9e91; }
+#handbrake { --accent: var(--amber); }
 
-#handbrake {
-  --accent: var(--amber);
-  margin-top: var(--gap);
-  min-height: 48px;
-  height: clamp(48px, 21dvmin, 104px);
-  font-size: clamp(16px, min(4.4dvmax, 6.2dvmin), 31px);
-  border-radius: clamp(14px, 5dvmin, 27px);
-}
+.pedal > * { pointer-events: none; }
 
-.pedal::before {
-  content: "";
+.pedal img {
   position: absolute;
-  inset: 0;
-  background-color: var(--accent);
-  z-index: -1;
-  transform: scaleY(var(--pressure, 0));
-  transform-origin: bottom;
-  opacity: .24;
-}
-
-.pedal.held {
-  color: white;
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 2px var(--accent), inset 0 0 48px rgb(255 255 255 / 7%);
-}
-
-small {
-  color: #d3dfe3;
-  font-size: clamp(14px, 4vmin, 20px);
-  white-space: nowrap;
-}
-
-/* The hit surface stays fixed while the metal face pivots away. */
-.analog,
-.analog:enabled:active,
-.analog.held {
-  --led: clamp(6px, 1.8dvmin, 10px);
-  padding: 0;
-  background: none;
-  box-shadow: none;
-  border: 0;
-  perspective: 740px;
-  overflow: visible;
-}
-
-.analog::before { content: none; }
-.analog > * { pointer-events: none; }
-
-.plate {
-  position: absolute;
-  inset: 2.5% 13% 6% 13%;
-  display: grid;
-  grid-template-rows: 1fr auto 1fr;
-  align-items: stretch;
-  gap: clamp(4px, 2.5dvmin, 13px);
-  padding: min(3.1dvmin, 20px) 9%;
-  background-color: #b4bfc5;
-  border: 1px solid #d0d9dc;
-  border-radius: clamp(14px, 6vmin, 38px);
-  box-shadow: inset 0 2px 0 #f5f8f9, inset 0 -3px 0 #78858c,
-              inset 3px 0 0 #ced6da, inset -3px 0 0 #94a1a9,
-              0 4px 0 #505b64, 0 7px 0 #30383f, 0 15px 22px #0009;
+  object-fit: contain;
   transform-origin: center bottom;
-  transform: rotateX(calc(var(--pressure, 0) * 13deg)) translateY(calc(var(--pressure, 0) * 4px));
+  transform: rotateX(calc(var(--pressure, 0) * 15deg)) translateY(calc(var(--pressure, 0) * 4px));
+  filter: drop-shadow(0 8px 6px #000a);
 }
 
-#brake .plate { inset: 3% 15% 15% 2%; }
-#gas .plate { inset-inline: 18% 4%; }
+#brake img { inset: 0 14% auto 1%; width: 85%; height: 85%; object-position: center 74%; }
+#gas img { inset: 0 3% auto 15%; width: 82%; height: 92%; }
 
-.treads {
-  display: grid;
-  grid-auto-rows: 1fr;
-  gap: clamp(3px, 1.6dvmin, 10px);
+#handbrake img {
+  inset: 0 8% auto 0;
+  width: 92%;
+  height: 84%;
+  transform-origin: 16% 60%;
+  transform: rotate(0deg);
+  transition: transform .12s ease-out;
 }
 
-.treads i {
-  background: #222b32;
-  border: 1px solid #0b1013;
-  border-radius: 4px;
-  box-shadow: inset 0 2px 0 #49535a, inset 0 -2px 0 #14191c, 0 2px 0 #dfe7ea;
+#handbrake.held img {
+  transform: rotate(-13deg);
+  filter: drop-shadow(0 2px 8px #fbaf5666);
 }
 
-.stamp {
-  color: #222b31;
-  font: 700 clamp(14px, 4.6dvmin, 26px)/1 "Space Grotesk", Manrope, sans-serif;
-  text-transform: uppercase;
-  letter-spacing: .13em;
-  text-shadow: 0 1px 0 #f0f5f7;
+.pedal .caption {
+  position: absolute;
+  inset: auto 10% 0 0;
+  color: #e1e8ed;
+  font-size: clamp(12px, 3.8vmin, 19px);
+  line-height: 1.1;
 }
+
+#gas .caption { inset-inline: 15% 3%; }
+#brake .caption { inset-inline: 0 15%; }
+
+.pedal.held .caption { color: var(--accent); }
 
 .meter {
   position: absolute;
   inset: 4% 2% 17% auto;
-  width: var(--led);
+  width: clamp(5px, 1.5dvmin, 9px);
   border-radius: 2px;
   background-color: #3b4650;
   box-shadow: 0 0 0 1px #0008;
@@ -269,15 +222,6 @@ small {
 }
 
 #gas output { left: 0; right: auto; }
-
-.analog small {
-  position: absolute;
-  inset: auto auto 0 4%;
-  font-size: clamp(10px, 3.25vmin, 17px);
-}
-
-.analog.held .stamp { color: #050d12; }
-.analog.held .plate { border-color: var(--accent); }
 
 .dash {
   display: grid;
@@ -354,6 +298,8 @@ small {
   text-align: center;
 }
 
+#steering:has(#slide:not([hidden])) { height: 66px; }
+
 .scale {
   position: relative;
   margin: 0 5%;
@@ -402,8 +348,7 @@ small {
   .speed { font-size: min(10dvmax, 19dvmin); }
   #steering { height: 34px; gap: 2px; }
   .scale svg { height: 12px; }
-  #slide { height: 22px; font-size: 12px; }
-  .plate { padding: 6px 8%; gap: 4px; }
-  .treads { gap: 3px; }
-  .analog small { font-size: 10px; }
+  #slide { min-height: 36px; height: 36px; font-size: 13px; }
+  #steering:has(#slide:not([hidden])) { height: 52px; }
+  .pedal .caption, .analog output { font-size: 11px; }
 }
