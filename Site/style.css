@@ -68,16 +68,18 @@ a {
   min-height: 3.25rem;
   padding: .85rem 1.55rem;
   border-radius: 99rem;
-  color: #1d1c19;
-  background: rgb(255 254 253 / 77%);
-  -webkit-backdrop-filter: blur(18px) saturate(155%);
-  backdrop-filter: blur(18px) saturate(155%);
+  color: white;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 35%);
+  background: rgb(247 250 255 / 24%);
+  -webkit-backdrop-filter: blur(13px) saturate(165%) brightness(.74);
+  backdrop-filter: blur(13px) saturate(165%) brightness(.74);
   font-size: 1rem;
   font-weight: 500;
   letter-spacing: -.015em;
   text-decoration: none;
   white-space: nowrap;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 80%), inset 0 0 0 1px rgb(255 255 255 / 36%),
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 65%), inset 0 0 0 1px rgb(255 255 255 / 32%),
+              inset 0 -1px 3px rgb(255 255 255 / 16%),
               0 2px 3px rgb(9 12 18 / 6%), 0 8px 22px rgb(9 12 18 / 16%);
   transition: background-color .16s, transform .16s;
 }
@@ -96,13 +98,13 @@ a:focus-visible {
 
 @media (hover: hover) {
   a:hover {
-    background: rgb(255 255 255 / 87%);
+    background: rgb(255 255 255 / 32%);
     transform: translateY(-1px);
   }
 }
 
 a:active {
-  background: rgb(248 247 245 / 70%);
+  background: rgb(240 245 255 / 18%);
   transform: translateY(1px);
 }
 
@@ -146,6 +148,8 @@ a:active {
 @media (prefers-reduced-transparency: reduce) {
   a, a:hover, a:active {
     background: #fffefd;
+    color: #171719;
+    text-shadow: none;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
