@@ -9,6 +9,12 @@ constexpr Mat whiteLine{0xe5e4d9,.42f,0,.065f,Surface::Marking};
 constexpr Mat amberLine{0xf0b844,.42f,0,.055f,Surface::Marking};
 constexpr float paintLift=.008f;
 constexpr float dashPeriod=12.19f;
+constexpr float reflectorPhase=5.f;
+constexpr float tireOffset=.79f;
+
+float laneDivider(const Road& road) {
+    return .5f*(road.laneOffset(0)+road.laneOffset(1));
+}
 
 bool apron(const City& city,const Road& r) {
     return city.garage.road>=0 && &city.roads[city.garage.road]==&r;
@@ -430,7 +436,7 @@ void longitudinal(Geo g,const City& city,const Road& r,const PavingRow& a,const 
             const float inset=express ? 1.8f : 1.6f;
             for (float side:{-1.f,1.f}) {
                 line(side*inset,amberLine);
-                dashes(side*.5f*(r.laneOffset(0)+r.laneOffset(1)),3.05f,dashPeriod);
+                dashes(side*laneDivider(r),3.05f,dashPeriod);
             }
         } else line(0,amberLine);
     }
@@ -449,13 +455,13 @@ void longitudinal(Geo g,const City& city,const Road& r,const PavingRow& a,const 
         else line(edge,side<0 && r.kind==Street::Ramp ? amberLine : whiteLine);
     }
     if (detail || branch(city,r)) return;
-    float s=std::ceil((a.s-5)/dashPeriod)*dashPeriod+5;
+    float s=std::ceil((a.s-reflectorPhase)/dashPeriod)*dashPeriod+reflectorPhase;
     if (s>=b.s || s<lo || s>hi) return;
     auto reflect=[&](float u,RGB color) {
         catEye(g,stripPoint(a,b,s,u/w),r.tangent(s),color);
     };
     if (r.lanes>1) {
-        for (float side:{-1.f,1.f}) reflect(side*.5f*(r.laneOffset(0)+r.laneOffset(1)),0xe9f5fb);
+        for (float side:{-1.f,1.f}) reflect(side*laneDivider(r),0xe9f5fb);
     } else reflect(0,0xffb44e);
 }
 
@@ -530,14 +536,14 @@ void arrow(Geo g,const PavingRow& a,const PavingRow& b,float width,float s,float
 // A short pair of uneven tire prints. The narrowing ends, drift and wear
 // belong to the whole braking path rather than the individual mesh span.
 void scuffs(Geo g,const PavingRow& a,const PavingRow& b,float width,float begin,float end,
-            float offset,float drift,int detail) {
+            float offset,float drift,int detail,float strength=.32f) {
     if (a.s>=end || b.s<=begin) return;
     constexpr int steps=7;
     for (float tire:{-1.f,1.f}) {
         auto edge=[&](float t,float side) {
             float fade=4*t*(1-t);
             float half=.012f+fade*(tire>0 ? .093f : .076f);
-            float y=offset+.79f*tire+drift*t*t*(2-t)+side*half;
+            float y=offset+tireOffset*tire+drift*t*t*(2-t)+side*half;
             return V2{lerp(begin,end,t),y};
         };
         int count=detail ? 3 : steps;
@@ -545,7 +551,7 @@ void scuffs(Geo g,const PavingRow& a,const PavingRow& b,float width,float begin,
             float s=float(i)/count,t=float(i+1)/count;
             if (lerp(begin,end,t)<=a.s || lerp(begin,end,s)>=b.s) continue;
             float wear=std::sin(Pi*(s+t)*.5f)*(tire>0 ? 1 : .8f);
-            Mat rubbered{tint(pavement.color,1-.32f*wear),pavement.rough+.11f*wear,0,0,Surface::Asphalt};
+            Mat rubbered{tint(pavement.color,1-strength*wear),pavement.rough+.11f*wear,0,0,Surface::Asphalt};
             imprint(g,a,b,width,{edge(s,-1),edge(t,-1),edge(t,1),edge(s,1)},rubbered);
         }
     }
@@ -767,6 +773,58 @@ void sealedCrack(Geo g,float length,Rng& rng) {
     }
 }
 
+// A utility trench with saw overruns and a flush, slightly rougher infill.
+// The seal and asphalt meet edge to edge, sharing the road's texture phase.
+void serviceCut(Geo g,const Road& road,const PavingRow& a,const PavingRow& b,float lane,Rng& rng) {
+    const bool across=rng.index(2);
+    const float mid=lerp(a.s,b.s,rng.range(.43f,.57f));
+    const float offset=across ? lane : lane+(rng.index(2) ? .62f : -.62f);
+    const float run=across ? rng.range(.76f,1.15f) : (b.s-a.s)*rng.range(.19f,.36f);
+    const float half=rng.range(.16f,.33f);
+    const float joint=rng.range(.033f,.058f);
+    auto point=[&](float x,float y) {
+        return across ? V2{mid-y,offset+x} : V2{mid+x,offset+y};
+    };
+    auto band=[&](float x0,float x1,float y0,float y1,Mat mat) {
+        imprint(g,a,b,road.halfWidth,{point(x0,y0),point(x1,y0),point(x1,y1),point(x0,y1)},mat);
+    };
+    Mat seal=pavement;
+    seal.color=tint(seal.color,rng.range(.54f,.69f));
+    seal.rough=.31f;
+    Mat fill=pavement;
+    fill.color=tint(fill.color,rng.range(.82f,.95f));
+    fill.rough=rng.range(.43f,.52f);
+    band(-run,run,-half,half,fill);
+    band(-run-joint,-run,-half,half,seal);
+    band(run,run+joint,-half,half,seal);
+    band(-run-rng.range(.07f,.16f),run+joint,-half-joint,-half,seal);
+    band(-run-joint,run+rng.range(.07f,.16f),half,half+joint,seal);
+    if (rng.index(3)) return;
+    // A faded surveyor's chalk tee beside one corner of the cut.
+    const Mat chalk{0xa99c78,.58f,0,0,Surface::Marking};
+    band(-run,-run+.21f,half+.09f,half+.13f,chalk);
+    band(-run+.08f,-run+.13f,half+.13f,half+.27f,chalk);
+}
+
+void midblockWear(Geo g,const Road& road,Span span,const PavingRow& a,const PavingRow& b) {
+    Rng rng{mixBits(unsigned(span.road)*7919u+unsigned(span.segment/3))};
+    if (span.segment%3!=rng.index(3)) return;
+    float side=rng.index(2) ? 1.f : -1.f;
+    if (road.kind==Street::Avenue) {
+        // Cross only the gap after the reflector and before the next dash.
+        float phase=std::floor((a.s+b.s)*.5f/dashPeriod)*dashPeriod;
+        float begin=std::max(a.s+.25f,phase+reflectorPhase+.3f);
+        float end=std::min(b.s-.25f,phase+dashPeriod-.25f);
+        if (end-begin>4.f) {
+            float drift=(rng.index(2) ? 1.f : -1.f)*rng.range(.64f,.94f);
+            float offset=side*(laneDivider(road)-tireOffset)-drift*.5f;
+            scuffs(g,a,b,road.halfWidth,begin,end,offset,drift,0,.17f);
+            return;
+        }
+    }
+    serviceCut(g,road,a,b,side*road.laneOffset(rng.index(road.lanes)),rng);
+}
+
 // Confine rigid ironwork and repairs to planar stretches between approaches.
 // Pick one candidate per block of spans so successive lids never bunch up.
 void repairs(Geo g,const Road& road,Span span,const PavingRow& a,const PavingRow& b,
@@ -778,7 +836,10 @@ void repairs(Geo g,const Road& road,Span span,const PavingRow& a,const PavingRow
     if (!cover) {
         if (detail) return;
         bool seam=garage ? a.s==0 : span.segment%10==rng.index(10);
-        if (!seam) return;
+        if (!seam) {
+            if (!garage) midblockWear(g,road,span,a,b);
+            return;
+        }
     }
     float side=garage || rng.index(2) ? 1.f : -1.f;
     float offset=cover ? road.halfWidth-rng.range(.94f,1.36f) : road.laneOffset(road.lanes-1);

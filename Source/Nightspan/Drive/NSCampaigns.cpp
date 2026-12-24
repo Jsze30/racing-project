@@ -9,6 +9,16 @@ constexpr Mat Chrome=steel(0xb7bbc4);
 constexpr Mat Enamel{0x201c29,.29f,.26f};
 constexpr RGB Edges[]={0xff389b,0x12e5ff,0xb04eff,0xff4924,0x62a8ff,0x12ffe7,0xff962f,0xff223b};
 
+// Use the same direction of travel on both sides of the street, but start
+// opposite frontages half a rotation apart. No dependence on tile build order.
+int streetSlot(const Lot& lot,float pitch,int count) {
+    V2 along=right(dir(lot.yaw));
+    bool reverse=(std::abs(along.x)>std::abs(along.y) ? along.x : along.y)<0;
+    float station=dot(lot.base.xy(),reverse ? -along : along);
+    int slot=static_cast<int>(std::floor(station/pitch))+(reverse ? count/2 : 0);
+    return (slot%count+count)%count;
+}
+
 // Local +X faces the viewer. The face of a cabinet sits at x = 0.
 void strip(Geo g,float x,float y,float z,float w,float h,Mat m) {
     float l=y-w*.5f,r=y+w*.5f,b=z-h*.5f,t=z+h*.5f;
@@ -194,9 +204,17 @@ void bladeSign(Geo wall,float h,std::string_view copy,RGB ink,RGB trim,float rea
         for (float yaw : {0.f,Pi}) {
             Geo face=blade.local({},yaw);
             face.poster({.15f,0,0},Read,ad,w-.16f,h-.16f,5.1f);
-            if (detail<2)
-                for (float s : {-1.f,1.f})
-                    strip(face,.155f,0,s*(h*.5f-.04f),w,.042f,lit(trim,6.f));
+            if (detail==2) continue;
+            for (float s : {-1.f,1.f}) {
+                // Cool artwork gets full-height tubes, warm prints get
+                // staggered lights along the roof and sill.
+                if (ad==1 || ad==4 || ad==5)
+                    strip(face,.155f,s*(w*.5f-.04f),0,.041f,h-.23f,lit(trim,6.f));
+                else
+                    strip(face,.155f,s*w*.1f,s*(h*.5f-.04f),w*.72f,.045f,lit(trim,6.f));
+                if (!detail)
+                    strip(face,.157f,s*(w*.5f-.04f),s*(h*.5f-.055f),.068f,.09f,Chrome);
+            }
         }
         strip(wall,reach+w+.012f,0,0,.14f,h-.19f,lit(trim,4.8f));
     } else if (disc) lanternDisc(blade,w,h,copy,trim,detail);
@@ -312,38 +330,44 @@ void deckRail(Geo street,float y,float height,int detail) {
     if (detail==1) strip(street,.11f,y,(height+5.f)*.5f,.2f,height-5.24f,Housing);
 }
 
-// Crown's folded displays sit on the front lip of the podium. The two rear
-// columns stand behind the rooftop gallery and the projecting screens clear
-// its roof. Both approaches see the full artwork, never the back of a print.
-void crownDisplay(Geo street,float span,float side,float height,int ad,int detail) {
+// Leave the middle of the podium open for the rooftop gallery. The transfer
+// beam sits above its roof, with both feet outboard of the landing recess.
+void crownDisplay(Geo street,float span,float side,float ceiling,int ad,int detail) {
     constexpr std::string_view lines[]={"DRY ROOMS","SLIP 1","TIDAL LAB","HOT BROTH","FLAKE ICE",
                                         "VESPER 12","ALL NIGHT","KITE 900"};
-    constexpr float base=19.6f,back=5.91f;
-    const float w=height*.5f;
-    const float depth=std::min(5.42f,w*.84f);
+    constexpr float base=20.f,back=5.48f,maxDepth=7.96f,beamSetback=3.67f;
+    constexpr float apronRatio=.19f,finRatio=1.053f;
+    const float maxRun=span*.5f-1.4f;
+    const float maxWidth=(ceiling-base-.4f)/((2.f+apronRatio)*finRatio);
+    const float w=std::min(maxWidth,std::hypot(maxRun,maxDepth));
+    const float height=2*w;
+    const float depth=std::min(maxDepth,w*.84f);
     const float run=std::sqrt(w*w-depth*depth);
-    const float center=side*(span*.5f-run-1.4f);
+    const float center=side*(maxRun-run)*.64f;
     Geo g=street.local({-back,center,base});
     const Mat line=lit(Edges[ad],6.7f);
-    const float apron=w*.19f;
+    const float apron=w*apronRatio;
     const float top=height+apron;
+    Geo support=street.local({-beamSetback,0,base});
+    if (!detail) support.box({0,0,-.23f},{.65f,span-.38f,.5f},Housing);
+    else strip(support,.32f,0,-.23f,span-.38f,.5f,Housing);
     for (float s : {-1.f,1.f}) {
         Geo wing=g.local({depth*.5f,s*(.5f+run*.5f),0},s*std::atan2(depth,run));
         wing.poster({0,0,apron+height*.5f},Read,ad,w,height,5.8f);
-        strip(wing,.018f,0,top-.065f,w,.13f,line);
-        float y=s*(run+.36f);
+        strip(wing,.018f,0,top-.13f,w-.28f,.12f,line);
+        strip(wing,0,0,apron*.5f,w,apron,Enamel);
+        float y=s*(span*.5f-.41f);
         if (detail==2) {
-            strip(g,0,y,(15.f-base+apron)*.5f,.52f,base-15.f+apron,Housing);
+            strip(support,.25f,y,(15.f-base)*.5f,.52f,base-15.f,Housing);
             continue;
         }
-        strip(wing,0,0,apron*.5f,w,apron,Enamel);
         wing.text({.061f,0,apron*.51f},Read,Up,lines[ad],apron*.85f,lit(0xffe4c2,4.2f),.59f);
-        strip(wing,.025f,s*(w*.5f-.055f),top*.5f,.11f,top-.26f,line);
+        strip(wing,.025f,s*(w*.5f-.055f),top*.5f,.11f,top-.42f,line);
         if (detail==1) {
             strip(wing.local({-.34f,0,0},Pi),0,0,top*.5f,w,top,Housing);
             strip(wing.local({-.17f,s*w*.5f,0},s*Pi*.5f),0,0,top*.5f,.34f,top,Chrome);
             wing.quad({0,-w*.5f,0},{-.34f,-w*.5f,0},{-.34f,w*.5f,0},{0,w*.5f,0},Housing);
-            g.box({0,y,(15.f-base)*.5f},{.5f,.52f,base-15.f},Housing);
+            support.box({0,y,(15.f-base)*.5f},{.5f,.52f,base-15.f},Housing);
             continue;
         }
 
@@ -359,12 +383,12 @@ void crownDisplay(Geo street,float span,float side,float height,int ad,int detai
             float at=i*w*.129f;
             strip(wing,-.145f,at,top+.18f,w*.117f,.1f,i==2 ? Chrome : line);
         }
-        g.box({0,y,(14.94f-base)*.5f},{.49f,.54f,base-14.94f},Housing);
-        g.box({0,y,15.17f-base},{.86f,.96f,.4f},Chrome);
-        g.beam({0,y,-3.8f},{0,s*.48f,0},.29f,.28f,Chrome);
-        g.beam({0,y,0},{depth-.28f,s*.47f,top*.44f},.29f,.29f,Housing);
+        support.box({0,y,(14.94f-base)*.5f},{.49f,.54f,base-14.94f},Housing);
+        support.box({0,y,15.17f-base},{.86f,.74f,.4f},Chrome);
+        V3 rear{0,s*(run+.5f),0};
+        g.beam({back-beamSetback,y-center,-.19f},rear+Up*(top*.28f),.29f,.28f,Chrome);
+        g.beam(rear,{depth-.28f,s*.47f,top*.44f},.29f,.29f,Housing);
     }
-    if (!detail) g.box({0,0,0},{.36f,2*run+.84f,.34f},Housing);
     // A triple stepped fin closes the arris between the two faces.
     if (detail) {
         strip(g,depth,0,top*.5f,1.02f,top,Housing);
@@ -373,7 +397,7 @@ void crownDisplay(Geo street,float span,float side,float height,int ad,int detai
     }
     g.box({depth-.23f,0,top*.5f},{.54f,1.03f,top},Enamel);
     for (int i=-1;i<=1;++i) {
-        float rise=top*(i==0 ? 1.053f : .94f);
+        float rise=top*(i==0 ? finRatio : .94f);
         float projection=i==0 ? .42f : .23f;
         g.box({depth+projection*.5f,i*.323f,rise*.5f},{projection,.28f,rise},Chrome);
         strip(g,depth+projection+.02f,i*.323f,rise*.5f,.164f,rise-.36f,line);
@@ -401,11 +425,11 @@ void campaignGeometry(Tile& out,const Lot& lot,int detail) {
         span-=1.f;
         high=(lot.height>=26 ? 15.f : lot.height>=15 ? 11.6f : lot.height)-.55f;
         if (pick<54 && high-low>=4.9f) {
-            constexpr int campaigns[]={0,5,2,0,1,7};
-            ad=campaigns[rng.index(6)];
+            constexpr int campaigns[]={5,2,6,1,7};
+            ad=campaigns[streetSlot(lot,24.f,std::size(campaigns))];
+            float ceiling=std::min(lot.height,rng.range(47.f,59.f));
             if (lot.height>=33.f) {
-                float height=std::min({(lot.height-20.5f)*.85f,span*.96f,rng.range(17.2f,22.4f)});
-                crownDisplay(g.local({front,0,0}),span,side,height,ad,detail);
+                crownDisplay(g.local({front,0,0}),span,side,ceiling,ad,detail);
                 return;
             }
         } else if (pick<65 && high-low>=4.9f) {
@@ -428,8 +452,11 @@ void campaignGeometry(Tile& out,const Lot& lot,int detail) {
         blade=true;
         gap=1.87f;
         if (pick<13) {
-            ad=rng.index(3) ? 3 : 7;
-            trim=Edges[ad];
+            // Six-meter stalls have at least a meter of side yard. Reserve
+            // Three Ladles for the shelter and rotate cold and warm artwork.
+            constexpr int campaigns[]={4,7,1,6,2,5};
+            ad=campaigns[streetSlot(lot,7.f,std::size(campaigns))];
+            trim=rng.index(3) ? Edges[ad] : mixColor(Edges[ad],0xffe8bf,.32f);
         } else {
             // Walk the menu along the old pier in shop-sized intervals. Even
             // the narrowest neighboring stalls get different trade signs.

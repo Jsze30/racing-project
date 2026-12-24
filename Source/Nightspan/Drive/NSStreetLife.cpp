@@ -10,6 +10,7 @@ struct Seam {
     V3 center;
     float depth,width;
     Mat cloth;
+    float sideDrop=0;
 };
 
 void tailor(Geo g,int sides,std::initializer_list<Seam> cut) {
@@ -17,14 +18,16 @@ void tailor(Geo g,int sides,std::initializer_list<Seam> cut) {
     const Seam* rows=cut.begin();
     for (int i=0;i<sides;++i) {
         V2 d=dir(Tau*i/sides);
-        V2 r{d.x*(1+.32f*d.y*d.y),d.y*(1+.32f*d.x*d.x)};
+        const float fullness=sides<6 ? .32f : .105f;
+        V2 r{d.x*(1+fullness*d.y*d.y),d.y*(1+fullness*d.x*d.x)};
         auto point=[&](int j) {
-            return rows[j].center+V3{rows[j].depth*r.x,rows[j].width*r.y,0};
+            const Seam& s=rows[j];
+            return s.center+V3{s.depth*r.x,s.width*r.y,-s.sideDrop*d.y*d.y};
         };
         for (int j=0;j<count;++j) {
             const Seam& s=rows[j];
             V3 rise=point(std::min(j+1,count-1))-point(std::max(0,j-1));
-            V3 n=cross({-d.y*s.depth,d.x*s.width,0},rise);
+            V3 n=cross({-d.y*s.depth,d.x*s.width,-2*s.sideDrop*d.y*d.x},rise);
             V2 uv{float(i)/sides,float(j)/(count-1)};
             if (j) g.vertex(point(j),n,uv,rows[j-1].cloth);
             if (j+1<count) g.vertex(point(j),n,uv,s.cloth);
@@ -56,10 +59,13 @@ constexpr Mat knit{0x252932,.88f}, visor{0x172e40,.14f,.46f,.08f};
 
 void boot(Geo g,int lod,Mat trim) {
     if (!lod) {
-        tailor(g,8,{{{.054f,0,0},.147f,.063f,sole},{{.054f,0,.033f},.151f,.065f,trim},
-                    {{.054f,0,.044f},.148f,.064f,leather},{{.048f,0,.091f},.142f,.063f,leather},
-                    {{-.007f,0,.139f},.084f,.061f,leather},{{-.008f,0,.19f},.076f,.065f,knit}});
-        g.box({-.084f,0,.167f},{.017f,.028f,.073f},trim);
+        tailor(g,8,{{{.055f,0,0},.142f,.058f,sole},{{.055f,0,.029f},.146f,.061f,leather},
+                    {{.054f,0,.072f},.142f,.061f,leather},{{.013f,0,.102f},.095f,.056f,leather},
+                    {{-.006f,0,.137f},.068f,.052f,leather},{{-.008f,0,.183f},.063f,.054f,knit}});
+        g.quad({-.085f,.014f,.103f},{-.085f,-.014f,.103f},
+               {-.074f,-.014f,.181f},{-.074f,.014f,.181f},trim);
+        g.quad({.102f,-.027f,.106f},{.102f,.027f,.106f},
+               {.066f,.025f,.134f},{.066f,-.025f,.134f},knit);
     } else if (lod==1) {
         tailor(g,5,{{{.051f,0,0},.167f,.068f,sole},{{.05f,0,.083f},.157f,.068f,leather},
                     {{0,0,.174f},.081f,.064f,leather}});
@@ -79,14 +85,15 @@ void shadow(Geo g,V3 foot) {
 
 // The supporting sole travels back exactly as fast as the body advances.
 // The other leg clears the pavement, then reaches forward for heel strike.
-void leg(Geo g,int lod,V3 pelvis,float side,float cycle,float pace,Mat cloth,Mat trim) {
+void leg(Geo g,int lod,V3 pelvis,float side,float cycle,float pace,float stance,Mat cloth,Mat trim) {
     float t=cycle+(side>0 ? .5f : 0.f);
     t-=std::floor(t);
     float swing=sat((t-.54f)/.46f);
     float stride=.3294f-1.22f*t+1.22f*smooth(0,1,swing);
     float lift=std::sin(Pi*swing)*pace;
-    V3 foot{lerp(.055f*side,stride,pace),side*lerp(.135f,.091f,pace),.124f*lift};
-    const Frame shoe=pose(foot,side*.105f,-lift*(.36f-.37f*swing));
+    V3 foot{lerp(-stance*.083f*side,stride,pace),side*lerp(.123f,.091f,pace),.124f*lift};
+    const float turnout=lerp(.19f+.09f*side*stance,.085f,pace);
+    const Frame shoe=pose(foot,side*turnout,-lift*(.36f-.37f*swing));
     boot(g.local(shoe),lod,trim);
     if (lod<2) shadow(g,foot);
     // Solve both links in body space. The knee folds forward even on a short stride.
@@ -96,14 +103,16 @@ void leg(Geo g,int lod,V3 pelvis,float side,float cycle,float pace,Mat cloth,Mat
     const V3 bend=unit(V3{axis.z,0,-axis.x});
     const V3 knee=(hip+ankle)*.5f+bend*std::sqrt(std::max(0.f,.431f*.431f-.25f*len2(axis)));
     if (!lod) {
-        tailor(g,6,{{ankle,.071f,.065f,knit},{lerp(ankle,knee,.28f),.084f,.079f,trim},
-                    {lerp(ankle,knee,.35f),.087f,.081f,cloth},{lerp(ankle,knee,.56f),.089f,.086f,cloth},
-                    {knee,.081f,.074f,cloth},{lerp(knee,hip,.58f),.11f,.09f,cloth},
-                    {hip+Up*.04f,.121f,.099f,cloth}});
-        V3 pocket=lerp(knee,hip,.54f)+V3{0,side*.086f,0};
+        const V3 calf=lerp(ankle,knee,.63f)-V3{.014f,0,0};
+        tailor(g,6,{{ankle,.057f,.052f,knit},{lerp(ankle,knee,.18f),.072f,.068f,trim},
+                    {lerp(ankle,knee,.23f),.074f,.071f,cloth},{lerp(ankle,knee,.31f),.065f,.064f,cloth},
+                    {calf,.084f,.078f,cloth},{knee,.071f,.069f,cloth},
+                    {lerp(knee,hip,.58f),.105f,.094f,cloth},{hip+Up*.04f,.12f,.103f,cloth}});
+        V3 pocket=lerp(knee,hip,.54f)+V3{0,side*.078f,0};
         Geo flap=g.local(pocket,0,heading({hip.z-knee.z,knee.x-hip.x}));
-        flap.box({},{.145f,.034f,.17f},{tint(cloth.color,.83f),.68f});
-        flap.box({0,side*.014f,.057f},{.15f,.035f,.049f},cloth);
+        flap.box({},{.121f,.029f,.146f},{tint(cloth.color,.78f),.68f});
+        flap.quad({.062f*side,.018f*side,.043f},{-.062f*side,.018f*side,.028f},
+                  {-.062f*side,.016f*side,.074f},{.062f*side,.016f*side,.074f},cloth);
     } else if (lod==1) {
         tailor(g,5,{{ankle,.077f,.073f,cloth},{knee,.087f,.078f,cloth},
                     {lerp(knee,hip,.63f),.112f,.092f,cloth},{hip+Up*.05f,.122f,.097f,cloth}});
@@ -111,6 +120,25 @@ void leg(Geo g,int lod,V3 pelvis,float side,float cycle,float pace,Mat cloth,Mat
         tailor(g,4,{{ankle,.084f,.076f,cloth},{knee,.091f,.083f,cloth},
                     {hip+Up*.05f,.135f,.114f,cloth}});
     }
+}
+
+void courierHelmet(Geo g,Mat shell) {
+    // The seal follows the brow and sweeps up to the two visor pivots.
+    tailor(g,12,{{{.024f,0,-.126f},.084f,.073f,knit},{{.024f,0,-.106f},.119f,.094f,shell,-.009f},
+                 {{.022f,0,-.066f},.132f,.108f,leather,-.038f},
+                 {{.017f,0,-.056f},.133f,.11f,visor,-.037f},
+                 {{.008f,0,.039f},.135f,.113f,leather,.004f},
+                 {{.006f,0,.048f},.137f,.114f,shell,.003f},
+                 {{-.009f,0,.098f},.115f,.101f,shell},{{-.016f,0,.137f},.064f,.063f,shell},
+                 {{-.018f,0,.144f},.028f,.026f,shell}});
+    for (float s:{-1.f,1.f}) {
+        g.tube({-.008f,.102f*s,.014f},{-.008f,.117f*s,.014f},.032f,leather,6);
+        g.tube({-.008f,.116f*s,.014f},{-.008f,.12f*s,.014f},.015f,steel(),4);
+        Geo vent=g.local({.147f,.023f*s,-.087f},s*.29f,-.33f);
+        vent.quad({0,-.014f,-.008f},{0,.014f,-.008f},{0,.018f,.008f},{0,-.018f,.008f},knit);
+    }
+    g.quad({-.123f,.037f,.052f},{-.132f,0,.052f},{-.129f,0,.066f},{-.12f,.037f,.066f},tape);
+    g.quad({-.132f,0,.052f},{-.123f,-.037f,.052f},{-.12f,-.037f,.066f},{-.129f,0,.066f},tape);
 }
 
 void head(Geo g,int lod,Mat skin,Mat hair,Mat trim,int style) {
@@ -126,132 +154,205 @@ void head(Geo g,int lod,Mat skin,Mat hair,Mat trim,int style) {
         return;
     }
     if (helmet) {
-        tailor(g,10,{{{.013f,0,-.128f},.094f,.078f,knit},{{.015f,0,-.099f},.127f,.106f,crown},
-                    {{.01f,0,-.048f},.134f,.117f,visor},{{.004f,0,.039f},.135f,.116f,visor},
-                    {{0,0,.065f},.127f,.115f,crown},{{-.018f,0,.125f},.093f,.091f,crown},
-                    {{-.021f,0,.148f},.048f,.049f,crown}});
-        for (float s:{-1.f,1.f})
-            g.tube({-.013f,.104f*s,.025f},{-.013f,.122f*s,.025f},.032f,leather,6);
-        g.box({-.126f,0,.033f},{.012f,.097f,.022f},tape);
+        courierHelmet(g,crown);
         return;
     }
-    tailor(g,10,{{{.055f,0,-.113f},.038f,.041f,skin},{{.019f,0,-.076f},.078f,.068f,skin},
-                {{.007f,0,-.012f},.098f,.084f,skin},{{0,0,.059f},.103f,.083f,hair},
-                {{-.012f,0,.089f},.078f,.067f,hair}});
-    g.ellipsoid({-.051f,0,.003f},{.071f,.089f,.111f},hair,7,4);
-    tailor(g,8,{{{0,0,.036f},.112f,.095f,crown},{{0,0,.066f},.116f,.101f,crown},
-                {{-.012f,0,.118f},.088f,.077f,crown},{{-.021f,0,.137f},.048f,.046f,crown}});
+    tailor(g,10,{{{.062f,0,-.111f},.031f,.032f,skin},{{.029f,0,-.081f},.068f,.059f,skin,-.016f},
+                 {{.008f,0,-.029f},.097f,.081f,skin},{{.004f,0,.017f},.098f,.079f,skin},
+                 {{-.009f,0,.067f},.105f,.081f,hair}});
+    g.ellipsoid({-.053f,0,.007f},{.065f,.089f,.113f},hair,6,3);
+    const float fringe=style==1 ? .01f : .044f;
+    tailor(g,8,{{{0,0,.044f},.106f,.09f,crown,fringe},{{-.003f,0,.073f},.114f,.093f,crown,.019f},
+                {{-.014f,0,.115f},.089f,.073f,crown},{{-.022f,0,.134f},.043f,.04f,crown}});
     if (style==3) g.ellipsoid({-.11f,0,.071f},{.063f,.069f,.075f},hair,6,3);
-    if (style==1) g.ellipsoid({.098f,0,.041f},{.079f,.094f,.012f},leather,6,2);
+    if (style==1) g.ellipsoid({.091f,0,.041f},{.082f,.086f,.01f},crown,8,2);
+    const Mat warm{tint(skin.color,.71f),.63f};
     for (float s:{-1.f,1.f}) {
-        g.ellipsoid({.004f,s*.084f,-.018f},{.018f,.013f,.031f},skin,4,2);
-        g.beam({.106f,s*.015f,.007f},{.091f,s*.056f,.014f},.009f,.011f,hair);
-        g.beam({.105f,s*.018f,-.005f},{.093f,s*.049f,-.003f},.007f,.006f,knit);
+        g.ellipsoid({.004f,s*.077f,-.018f},{.016f,.013f,.03f},skin,5,2);
+        Geo eye=g.local({.096f,.032f*s,-.007f},s*.35f);
+        eye.quad({0,-.021f,.016f},{0,.021f,.016f},{0,.019f,.022f},{0,-.019f,.022f},hair);
+        eye.quad({.002f,-.016f,0},{.002f,.016f,0},{.002f,.012f,.006f},{.002f,-.012f,.006f},knit);
+        eye.tri({-.001f,-.017f,0},{0,0,-.005f},{-.001f,.017f,0},warm);
     }
-    const Mat warm{tint(skin.color,.83f),.63f};
-    g.tri({.104f,0,.012f},{.102f,-.016f,-.042f},{.124f,0,-.033f},skin);
-    g.tri({.104f,0,.012f},{.124f,0,-.033f},{.102f,.016f,-.042f},warm);
-    g.tri({.102f,-.016f,-.042f},{.102f,.016f,-.042f},{.124f,0,-.033f},warm);
-    g.beam({.101f,-.024f,-.064f},{.101f,.024f,-.064f},.006f,.008f,warm);
+    g.tri({.104f,0,.012f},{.098f,-.016f,-.042f},{.123f,0,-.033f},skin);
+    g.tri({.104f,0,.012f},{.123f,0,-.033f},{.098f,.016f,-.042f},warm);
+    g.tri({.098f,-.016f,-.042f},{.098f,.016f,-.042f},{.123f,0,-.033f},warm);
+    g.quad({.095f,-.022f,-.062f},{.101f,0,-.067f},{.102f,0,-.058f},{.096f,-.019f,-.058f},warm);
+    g.quad({.101f,0,-.067f},{.095f,.022f,-.062f},{.096f,.019f,-.058f},{.102f,0,-.058f},warm);
 }
 
-void coat(Geo g,int lod,Mat shell,Mat trim,bool longCoat,bool pack) {
+void jacket(Geo g,float hem,Mat shell,Mat trim,Mat lining,bool workwear) {
+    // Run the storm flap along the actual front of the cut, including
+    // the gathered waist and the dropped point of the shoulder yoke.
+    const std::initializer_list<Seam> cut{
+        {{-.006f,0,hem},.158f,.213f,lining,-.01f},{{0,0,hem+.034f},.153f,.21f,shell,-.012f},
+        {{.004f,0,.104f},.13f,.18f,shell,.009f},{{-.004f,0,.154f},.146f,.185f,shell,.013f},
+        {{.003f,0,.307f},.151f,.201f,shell},{{0,0,.381f},.145f,.214f,workwear ? tape : knit,-.048f},
+        {{0,0,.395f},.142f,.215f,trim,-.048f},{{-.006f,0,.506f},.12f,.208f,trim,.025f},
+        {{-.008f,0,.557f},.09f,.124f,knit,.019f}};
+    tailor(g,8,cut);
+    auto zip=[](const Seam& s) {return s.center+V3{s.depth+.002f,0,0};};
+    constexpr V3 edge{0,.008f,0};
+    for (auto it=cut.begin()+1;it!=cut.end();++it) {
+        const V3 a=zip(it[-1]),b=zip(*it);
+        g.quad(a-edge,a+edge,b+edge,b-edge,leather);
+    }
+    for (float s:{-1.f,1.f}) {
+        Geo welt=g.local({.105f,.124f*s,.085f},.49f*s);
+        welt.quad({0,-.009f+.032f*s,-.061f},{0,.009f+.032f*s,-.061f},
+                  {.001f,.009f-.032f*s,.061f},{.001f,-.009f-.032f*s,.061f},lining);
+    }
+    if (workwear) {
+        // Chipped white square on the co-op's clipped work pass.
+        Geo pass=g.local({.137f,-.066f,.346f},-.245f,.109f);
+        pass.quad({0,-.024f,-.035f},{0,.024f,-.035f},{0,.024f,.035f},{0,-.024f,.035f},leather);
+        pass.quad({.002f,-.016f,-.01f},{.002f,.016f,-.01f},{.002f,.016f,.022f},{.002f,-.016f,.022f},tape);
+        pass.tri({.003f,.005f,.022f},{.003f,.016f,.009f},{.003f,.016f,.022f},leather);
+    }
+    // Raised collar and folded hood. The inner rib reaches the jaw when
+    // the wearer tips their head forward to read a screen.
+    tailor(g,8,{{{-.086f,0,.403f},.091f,.099f,lining},{{-.059f,0,.508f},.142f,.151f,shell,.023f},
+                {{-.023f,0,.581f},.143f,.128f,lining,.021f},{{-.012f,0,.605f},.112f,.105f,knit},
+                {{.026f,0,.659f},.074f,.073f,knit}});
+}
+
+void packStrap(Geo g,float side) {
+    // Continuous webbing bends over the shoulder and around the ribs.
+    V3 a{-.184f,.109f*side,.428f},width{0,.021f,0};
+    auto strap=[&](V3 b,V3 edge) {
+        g.quad(a+width,a-width,b-edge,b+edge,leather);
+        a=b;
+        width=edge;
+    };
+    strap({-.095f,.144f*side,.517f},width);
+    strap({0,.137f*side,.544f},width);
+    strap({.076f,.125f*side,.49f},width);
+    strap({.126f,.115f*side,.366f},{-.006f*side,.02f,0});
+    strap({.112f,.139f*side,.278f},{-.014f*side,.015f,0});
+    strap({.058f,.174f*side,.192f},{-.016f*side,.007f,.01f*side});
+    strap({-.14f,.136f*side,.13f},{0,0,.019f*side});
+}
+
+void coat(Geo g,int lod,Mat shell,Mat trim,bool longCoat,bool pack,bool workwear) {
     const float hem=longCoat ? -.139f : -.063f;
     const Mat lining{tint(shell.color,.68f),.71f};
     if (!lod) {
-        tailor(g,8,{{{-.008f,0,hem},.166f,.22f,lining},{{0,0,hem+.042f},.158f,.211f,shell},
-                    {{0,0,.123f},.128f,.174f,shell},{{.006f,0,.308f},.153f,.205f,shell},
-                    {{0,0,.413f},.147f,.227f,tape},{{0,0,.437f},.142f,.229f,trim},
-                    {{0,0,.505f},.121f,.219f,trim},{{0,0,.56f},.094f,.119f,knit}});
-        g.beam({.16f,0,hem+.024f},{.131f,0,.123f},.014f,.01f,leather);
-        g.beam({.131f,0,.123f},{.164f,0,.308f},.014f,.01f,leather);
-        g.beam({.164f,0,.308f},{.129f,0,.507f},.014f,.01f,leather);
-        g.box({.148f,-.083f,.361f},{.014f,.067f,.079f},leather);
-        g.box({.157f,-.083f,.363f},{.01f,.048f,.049f},tape);
-        // Folded hood, raised at the nape and tucked into the storm collar.
-        tailor(g,8,{{{-.077f,0,.424f},.107f,.12f,lining},{{-.049f,0,.519f},.153f,.16f,shell},
-                    {{-.033f,0,.597f},.145f,.132f,lining},{{-.036f,0,.617f},.113f,.111f,knit}});
+        jacket(g,hem,shell,trim,lining,workwear);
     } else {
         tailor(g,lod==1 ? 6 : 4,{{{0,0,hem},.158f,.213f,shell},{{0,0,.155f},.139f,.183f,shell},
-               {{0,0,.401f},.153f,.235f,tape},
-               {{0,0,.427f},.154f,.241f,trim},{{-.009f,0,.507f},.129f,.222f,knit},
-               {{0,0,.619f},.118f,.112f,knit}});
+               {{0,0,.38f},.148f,.218f,workwear ? tape : knit,-.043f},
+               {{0,0,.397f},.145f,.219f,trim,-.043f},{{-.009f,0,.514f},.126f,.209f,knit,.028f},
+               {{.017f,0,.646f},.098f,.086f,knit}});
     }
     if (!pack) return;
     if (!lod) {
         tailor(g,6,{{{-.184f,0,.079f},.065f,.127f,leather},{{-.207f,0,.135f},.087f,.147f,lining},
                     {{-.207f,0,.361f},.092f,.148f,tape},{{-.207f,0,.389f},.092f,.148f,trim},
                     {{-.184f,0,.478f},.065f,.129f,trim}});
-        for (float side:{-1.f,1.f}) {
-            g.beam({-.184f,side*.109f,.428f},{0,side*.138f,.549f},.045f,.036f,leather);
-            g.beam({0,side*.138f,.549f},{.138f,side*.121f,.346f},.045f,.024f,leather);
-            g.beam({.138f,side*.121f,.346f},{.023f,side*.182f,.157f},.04f,.021f,leather);
-        }
+        for (float side:{-1.f,1.f}) packStrap(g,side);
     } else g.box({-.195f,0,.282f},{.183f,.274f,.383f},lining);
 }
 
+Frame alongArm(V3 start,V3 end) {
+    const V3 z=unit(end-start);
+    const V3 x=unit(cross({0,1,0},z),{1,0,0});
+    return {start,x,cross(z,x),z};
+}
+
 void sleeve(Geo g,int lod,V3 shoulder,V3 elbow,V3 wrist,Mat shell,Mat trim,bool bent) {
-    // A raised hand can double back past the elbow. Give each half of
-    // the sleeve its own axis and let the padded elbow cover the joint.
-    if (bent) {
-        const int n=lod ? 4 : 6;
-        const V3 cuff=lerp(wrist,elbow,.2f);
-        g.cone(elbow,shoulder,.074f,.09f,shell,n,false);
-        g.ellipsoid(shoulder,{.091f,.084f,.084f},trim,n,lod ? 2 : 3);
-        g.ellipsoid(elbow,{.077f,.074f,.076f},shell,n,lod ? 2 : 3);
-        g.cone(elbow,cuff,.075f,.061f,shell,n,false);
-        g.cone(cuff,wrist,.061f,.048f,lod ? knit : tape,n);
-        return;
-    }
-    V3 axis=unit(shoulder-wrist);
-    V3 lateral=unit(cross(axis,V3{1,0,0}),V3{0,1,0});
-    Frame cut{{},cross(lateral,axis),lateral,axis};
-    auto local=[&](V3 p) {return V3{dot(p,cut.x),dot(p,cut.y),dot(p,cut.z)};};
-    Geo arm=g.local(cut);
-    V3 a=local(wrist),b=local(elbow),c=local(shoulder);
+    // The forearm can double back past the upper arm. Turn the cuff
+    // with the wrist and tuck the gathered sleeve into the elbow cap.
     if (!lod) {
-        tailor(arm,6,{{a,.05f,.049f,knit},{lerp(a,b,.17f),.057f,.054f,tape},
-                     {lerp(a,b,.26f),.063f,.059f,shell},{lerp(a,b,.63f),.076f,.071f,shell},
-                     {b,.074f,.071f,shell},{lerp(b,c,.69f),.092f,.085f,trim},
-                     {c,.087f,.08f,trim},{c+Up*.06f,.051f,.046f,trim}});
+        const V3 upper=Up*len(shoulder-elbow),lower=Up*len(elbow-wrist);
+        tailor(g.local(alongArm(elbow,shoulder)),6,{
+            {{0,0,-.058f},.033f,.034f,shell},{{},.071f,.063f,shell},
+            {upper*.52f,.078f,.073f,shell},{upper*.84f,.083f,.078f,trim},
+            {upper+Up*.017f,.074f,.069f,trim},{upper+Up*.061f,.036f,.033f,trim}});
+        tailor(g.local(alongArm(wrist,elbow)),6,{
+            {{},.041f,.036f,knit},{lower*.14f,.046f,.041f,shell},
+            {lower*.21f,.061f,.056f,shell},{lower*.65f,.069f,.064f,shell},
+            {lower,.062f,.058f,shell}});
+    } else if (bent) {
+        constexpr int n=4;
+        const V3 cuff=lerp(wrist,elbow,.2f);
+        g.cone(elbow,shoulder,.068f,.081f,shell,n,false);
+        g.ellipsoid(shoulder,{.082f,.076f,.073f},trim,n,2);
+        g.ellipsoid(elbow,{.071f,.067f,.069f},shell,n,2);
+        g.cone(elbow,cuff,.068f,.056f,shell,n,false);
+        g.cone(cuff,wrist,.056f,.042f,knit,n);
     } else {
-        tailor(arm,lod==1 ? 5 : 4,{{a,.058f,.054f,shell},{b,.078f,.071f,shell},
-               {c,.089f,.081f,trim},{c+Up*.057f,.051f,.049f,trim}});
+        const Frame cut=alongArm(wrist,shoulder);
+        const V3 e=elbow-wrist,b{dot(e,cut.x),dot(e,cut.y),dot(e,cut.z)};
+        const V3 c=Up*len(shoulder-wrist);
+        tailor(g.local(cut),lod==1 ? 5 : 4,{{{},.049f,.044f,shell},{b,.071f,.066f,shell},
+               {c,.082f,.074f,trim},{c+Up*.057f,.043f,.042f,trim}});
     }
 }
 
+void relaxedHand(Geo g,int lod,V3 wrist,V3 palm,float side,Mat skin) {
+    Geo hand=g.local(alongArm(palm,wrist));
+    if (lod) {
+        hand.ellipsoid({},{.043f,.031f,.087f},skin,4,2);
+        return;
+    }
+    tailor(hand,5,{{{0,0,-.038f},.04f,.021f,skin},{{},.045f,.027f,skin},
+                   {{0,0,.079f},.029f,.022f,skin}});
+    // Separate the index finger from the curl of the three outer fingers.
+    hand.cone({.026f,0,-.028f},{.021f,-side*.022f,-.099f},.014f,.009f,skin,4);
+    hand.cone({-.011f,0,-.022f},{-.012f,-side*.028f,-.087f},.025f,.016f,skin,4);
+    hand.ellipsoid({.034f,-side*.019f,.004f},{.016f,.015f,.043f},skin,4,2);
+}
+
+void phoneGrip(Geo device,int lod,Mat skin,float breath) {
+    if (lod<2) {
+        device.box({},{.015f,.076f,.15f},leather);
+        device.quad({-.009f,-.032f,.066f},{-.009f,.032f,.066f},
+                    {-.009f,.032f,-.066f},{-.009f,-.032f,-.066f},lit(0x91dafa,1.16f));
+    }
+    if (lod) {
+        device.ellipsoid({.012f,.046f,-.04f},{.035f,.035f,.084f},skin,4,2);
+        return;
+    }
+    // Hold the case by the right rail. Fingers curl behind the case
+    // and the thumb scrolls on the glass, all in the phone's frame.
+    tailor(device,5,{{{.009f,.064f,-.108f},.028f,.022f,skin},
+                     {{.011f,.054f,-.053f},.033f,.024f,skin},
+                     {{.01f,.05f,.006f},.02f,.016f,skin}});
+    for (int i=0;i<3;++i) {
+        const float z=.001f-.021f*i;
+        device.cone({.023f,.053f,z-.009f},{.017f,-.022f+.004f*i,z},.012f,.009f,skin,4);
+    }
+    device.cone({-.012f,.052f,-.048f},{-.019f,.006f,-.012f+.014f*breath},.016f,.011f,skin,4);
+}
+
 void armAndHand(Geo g,int lod,float side,float swing,float breath,float draw,
-                Mat shell,Mat trim,Mat hand,bool phone,bool smoke) {
-    V3 shoulder{.008f,.201f*side,.462f-.013f*side};
-    V3 elbow{-.052f-.109f*swing,.258f*side,.169f+.027f*swing*swing};
-    V3 wrist{.055f-.226f*swing,.244f*side,-.072f+.042f*swing*swing-.044f*swing};
-    V3 palm=wrist+V3{.025f-.026f*swing,0,-.066f};
+                Mat shell,Mat trim,Mat hand,bool phone,bool smoke,bool tucked) {
+    const V3 shoulder{.009f,.19f*side,.448f-.009f*side};
+    V3 elbow{-.05f-.121f*swing,.238f*side,.151f+.027f*swing*swing};
+    V3 wrist{.066f-.237f*swing,.24f*side,-.09f+.042f*swing*swing-.044f*swing};
+    V3 palm=wrist+V3{.024f-.028f*swing,-.009f*side,-.063f};
     if (phone) {
-        elbow={.111f,.226f,.173f};
-        wrist={.313f,.107f,.267f+breath*.013f};
-        palm=wrist+V3{.05f,-.019f,.042f};
-        if (lod<2) {
-            Geo device=g.local(palm+V3{-.003f,-.039f,.052f},.17f,-.57f);
-            device.box({0,0,0},{.015f,.078f,.155f},leather);
-            device.quad({-.009f,-.032f,.066f},{-.009f,.032f,.066f},
-                        {-.009f,.032f,-.066f},{-.009f,-.032f,-.066f},lit(0x91dafa,1.16f));
-        }
+        const Frame device=pose({.353f,.051f,.368f+breath*.011f},.174f,-.577f);
+        elbow={.105f,.228f,.173f};
+        wrist=device.point({.009f,.064f,-.1f});
+        phoneGrip(g.local(device),lod,hand,breath);
+    } else if (tucked) {
+        elbow={-.103f,.253f*side,.183f};
+        wrist={.088f,.127f*side,.081f};
     } else if (smoke) {
         elbow=lerp(V3{-.011f,.244f,.166f},V3{.216f,.182f,.276f},draw);
         const float angle=lerp(-.62f,1.62f,draw);
         wrist=elbow+V3{.254f*std::cos(angle),-.04f-.058f*draw,.254f*std::sin(angle)};
-        palm=wrist+lerp(V3{.062f,0,-.026f},V3{-.014f,-.04f,.066f},draw);
+        palm=wrist+lerp(V3{.062f,0,-.026f},V3{-.01f,-.032f,.057f},draw);
         if (!lod) {
-            V3 filter=palm+V3{-.016f,-.017f,.03f};
+            V3 filter=palm+lerp(V3{.031f,-.016f,.012f},V3{-.04f,-.038f,.035f},draw);
             V3 tip=filter+V3{.089f,.027f,-.027f};
             g.tube(filter,tip,.005f,{0xd1be99},4,false);
             g.ellipsoid(tip,{.007f,.006f,.006f},lit(0xff6a27,.74f+1.56f*draw),4,2);
         }
     }
-    sleeve(g,lod,shoulder,elbow,wrist,shell,trim,phone || smoke);
-    Geo fingers=g.local(palm,0,heading({-(palm-wrist).z,(palm-wrist).x}));
-    fingers.ellipsoid({},{.046f,.034f,.089f},hand,lod ? 4 : 6,lod ? 2 : 3);
-    if (!lod) fingers.ellipsoid({.031f,-side*.023f,.009f},{.024f,.019f,.043f},hand,4,2);
+    sleeve(g,lod,shoulder,elbow,wrist,shell,trim,phone || smoke || tucked);
+    if (!phone && !tucked) relaxedHand(g,lod,wrist,palm,side,hand);
 }
 
 // The anchor and the entire walking strip belong to one frontage. Selection
@@ -298,8 +399,10 @@ void worker(Geo world,const Shift& site,double time,int lod) {
     const bool smoke=!site.run && !phone && style!=0 && rng.index(3)==0;
     const bool pack=site.run || rng.index(4)==0;
     const bool raincoat=!site.run && style!=0 && rng.index(3)==0;
-    const Mat trim{port && style==0 ? 0xde9237u : shoulders[rng.index(6)],.34f,.07f,.063f};
+    const RGB accent=port && style==0 ? 0xde9237u : shoulders[rng.index(6)];
     const Mat shell{jackets[rng.index(7)],raincoat ? .29f : .49f,.03f,.098f};
+    const bool workwear=port || style==0;
+    const Mat trim{workwear ? accent : mixColor(shell.color,accent,raincoat ? .12f : .42f),.38f,.04f,.063f};
     const Mat cloth{rng.index(2) ? 0x30343eu : 0x363941u,.72f,.01f,.06f};
     const Mat skin{skins[rng.index(5)],.56f,0,.11f};
     const Mat hair{hairColors[rng.index(5)],.62f};
@@ -317,17 +420,21 @@ void worker(Geo world,const Shift& site,double time,int lod) {
     Geo g=world.local(frame);
     const float sway=std::sin(Tau*cycle);
     const float swing=pace*std::cos(Tau*(cycle-.02f));
-    const float shift=lerp(.031f*float(std::sin(clock*.49)),-.029f*sway,pace);
-    const V3 hips{0,shift,.95f-.047f*swing*swing+.004f*breath};
-    Geo chest=g.local(hips,-.11f*swing+.044f*glance,-.039f-.041f*pace-(phone ? .084f : 0),-shift);
-    coat(chest,lod,shell,trim,raincoat,pack);
+    // Load one hip while waiting, then unwind the shoulders into the stride.
+    const float stance=(site.seed&1) ? -1.f : 1.f;
+    const float shift=lerp(.042f*stance+.012f*float(std::sin(clock*.49)),-.029f*sway,pace);
+    const V3 hips{-.016f*(1-pace),shift,.955f-.052f*swing*swing+.003f*breath};
+    const float twist=lerp(-.14f*stance,-.112f*swing,pace)+.044f*glance;
+    Geo chest=g.local(hips,twist,-.039f-.041f*pace-(phone ? .1f : 0),-1.36f*shift);
+    coat(chest,lod,shell,trim,raincoat,pack,workwear);
     for (float s:{-1.f,1.f}) {
-        leg(g,lod,hips,s,cycle,pace,cloth,style==0 ? tape : leather);
-        armAndHand(chest,lod,s,-s*swing+.041f*breath,breath,draw,shell,trim,
-                   style==0 ? leather : skin,phone && s>0,smoke && s>0);
+        const bool tucked=!site.run && s<0 && (phone || smoke || (site.seed&4));
+        leg(g,lod,hips,s,cycle,pace,stance,cloth,style==0 ? tape : leather);
+        armAndHand(chest,lod,s,-s*swing+.041f*breath+.12f*s*stance*(1-pace),breath,draw,shell,trim,
+                   style==0 ? leather : skin,phone && s>0,smoke && s>0,tucked);
     }
-    const float down=phone ? -.47f+.042f*breath : -.035f+.049f*breath;
-    const float look=phone ? .157f : lerp(glance*.287f,.124f,draw);
+    const float down=phone ? -.59f+.042f*breath : lerp(-.035f+.049f*breath,-.036f,draw);
+    const float look=phone ? .157f : lerp(glance*.287f+.105f*stance*(1-pace),.124f,draw);
     head(chest.local({phone ? .096f : .052f,0,.697f},look,down,.035f*glance),lod,skin,hair,trim,style);
 }
 
@@ -472,9 +579,10 @@ void streetLife(Mesh& out,const City& city,V3 focus,double time,int detail) {
             }
         }
     }
-    // Closed cuts use 2 * rows * sides - 4 triangles. Including accessories,
-    // allow 1400 per close figure and 404 per reduced figure, at most
-    // 5224 on High or 1212 on Core. Both cuts share the same animation.
+    // Closed cuts use 2 * rows * sides - 4 triangles. The heaviest close
+    // figure has boots and legs (420), a jacket and pack (325), two
+    // swinging arms (364) and a helmet (284). Allow 1400 close and 404
+    // reduced, at most 5224 on High or 1212 on Core.
     for (int i=0;i<count;++i) {
         const float d2=nearby[i].distance2;
         const int lod=!detail && i<2 && d2<30*30 ? 0 : d2<52*52 ? 1 : 2;
