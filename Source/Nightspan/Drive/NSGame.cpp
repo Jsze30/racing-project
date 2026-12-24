@@ -70,6 +70,8 @@ Spawn safeSpawn(const Game& game, Model model) {
 void show(Game& game, Screen next, int focus = 0) {
     const bool preview = game.screen == Screen::Garage || game.screen == Screen::Photo ||
                          next == Screen::Garage || next == Screen::Photo;
+    if (next == Screen::Drive || next == Screen::Pause) game.pauseSelection = -1;
+    else if (game.screen == Screen::Pause) game.pauseSelection = game.selection;
     game.screen = next;
     game.selection = focus;
     game.resetTime = 0;
@@ -173,7 +175,8 @@ void Game::action(Action command) {
         return;
     }
     if (command == Action::Back || command == Action::Pause) {
-        show(*this, paused() ? Screen::Drive : Screen::Pause);
+        if (pauseSelection >= 0) show(*this, Screen::Pause, pauseSelection);
+        else show(*this, paused() ? Screen::Drive : Screen::Pause);
         return;
     }
     if (command == Action::Hud) {
@@ -186,19 +189,20 @@ void Game::action(Action command) {
         return;
     }
     if (command == Action::Garage) {
-        if (screen == Screen::Garage) show(*this, Screen::Drive);
+        if (screen == Screen::Garage) action(Action::Back);
         else show(*this, Screen::Garage, int(player.model));
         return;
     }
     if (command == Action::Routes || command == Action::Atlas) {
         const auto next = command == Action::Routes ? Screen::Routes : Screen::Atlas;
         const int district = nav.destination >= 0 ? nav.destination : int(zoneAt(player.p.xy()));
-        if (screen == next) show(*this, Screen::Drive);
+        if (screen == next) action(Action::Back);
         else show(*this, next, district);
         return;
     }
     if (command == Action::Photo) {
-        show(*this, screen == Screen::Photo ? Screen::Drive : Screen::Photo);
+        if (screen == Screen::Photo) action(Action::Back);
+        else show(*this, Screen::Photo);
         return;
     }
     if (!paused()) {
