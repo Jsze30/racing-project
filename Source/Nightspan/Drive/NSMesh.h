@@ -19,7 +19,7 @@ struct Mat {
 };
 constexpr Mat lit(RGB color,float power=3){return Mat{color,.35f,.05f,power};}
 constexpr Mat steel(RGB color=0x657181,float rough=.33f){return Mat{color,rough,.77f};}
-constexpr Mat glass(RGB color=0x193042){return Mat{color,.12f,.52f,0,Surface::Glass};}
+constexpr Mat glass(RGB color=0x193042,float metal=.52f){return Mat{color,.12f,metal,0,Surface::Glass};}
 constexpr Mat lacquer(RGB color){return Mat{color,.19f,.58f,0,Surface::Paint};}
 constexpr Mat rubber(RGB color=0x191c21){return Mat{color,.78f,0,0,Surface::Rubber};}
 RGB tint(RGB color,float amount);

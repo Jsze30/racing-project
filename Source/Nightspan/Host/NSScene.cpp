@@ -94,26 +94,26 @@ class StreetReflection {
     }
 
 public:
-    void bind(UProceduralMeshComponent* body, Quality quality) {
-        if (!requested || quality == Quality::Core) {
-            if (paint) paint->SetScalarParameterValue(TEXT("StreetStrength"),0.f);
-            if (glass) glass->SetScalarParameterValue(TEXT("StreetStrength"),0.f);
-            paint = glass = nullptr;
-            enabled = valid = false;
-            return;
-        }
-        if (!camera) create(body->GetOwner());
-        auto material = [body,this](Surface surface) {
+    void bind(UProceduralMeshComponent* body, Quality quality, Model model) {
+        const bool capture = requested && quality == Quality::High;
+        if (capture && !camera) create(body->GetOwner());
+        auto material = [body,this,capture](Surface surface) {
             const int32 slot = int32(surface);
             if (slot >= body->GetNumSections() || body->GetProcMeshSection(slot)->ProcIndexBuffer.IsEmpty())
                 return static_cast<UMaterialInstanceDynamic*>(nullptr);
             auto* instance = Cast<UMaterialInstanceDynamic>(body->GetMaterial(slot));
-            if (!instance) instance = body->CreateDynamicMaterialInstance(slot);
-            if (instance) instance->SetTextureParameterValue(TEXT("StreetReflection"), camera->TextureTarget);
+            if (!instance && (capture || surface == Surface::Paint))
+                instance = body->CreateDynamicMaterialInstance(slot);
+            if (instance) {
+                instance->SetScalarParameterValue(TEXT("StreetStrength"), 0.f);
+                if (capture) instance->SetTextureParameterValue(TEXT("StreetReflection"), camera->TextureTarget);
+            }
             return instance;
         };
         paint = material(Surface::Paint);
         glass = material(Surface::Glass);
+        if (paint) paint->SetScalarParameterValue(TEXT("BaseRoughnessOffset"), spec(model).bike ? 0.f : .11f);
+        if (!capture) paint = glass = nullptr;
         enabled = valid = false;
     }
 
@@ -531,7 +531,7 @@ class StreamedScene final : public Scene {
                 if (wheels[i]) upload->set(wheels[i], fleet.wheels[i]);
             }
         }
-        if (changed || qualityChanged) reflection.bind(body,quality);
+        if (changed || qualityChanged) reflection.bind(body,quality,model);
         body->SetVisibility(exterior);
         cabin->SetVisibility(interior);
         if (exterior || interior) upload->place(interior ? cabin : body, car.body());

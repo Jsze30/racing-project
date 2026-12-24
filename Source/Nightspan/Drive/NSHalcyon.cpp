@@ -8,7 +8,7 @@ constexpr Mat recess = Mat(0x090a11,.68f);
 constexpr Mat satin = steel(0xa4a2b6,.28f);
 constexpr Mat bright = steel(0xd7d7e2,.19f);
 constexpr Mat copper = steel(0xd99361,.29f);
-constexpr Mat visor = glass(0x243a52);
+constexpr Mat visor = glass(0x151f28,0);
 constexpr Mat ceramic = Mat(0x161720,.34f,.26f);
 constexpr float finBack = -2.134f, finFront = -1.476f;
 constexpr float inboard = .626f, outboard = .904f, belt = .448f;

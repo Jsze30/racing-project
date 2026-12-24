@@ -3,6 +3,7 @@
 namespace night {
 namespace {
 
+constexpr float CoastStep = 16.f;
 constexpr float Shelf = 6.f-.26f; // Clear the crown, gutter and slab seams.
 constexpr Mat Paving{0x595c60,.54f,0,0,Surface::Concrete};
 constexpr Mat Basin{0x163441,.16f,.28f,0,Surface::Water};
@@ -96,12 +97,32 @@ void seawall(Geo g,V2 a,V2 b,int detail) {
         if (length>1) riprap(wall,length,detail,rng);
         return;
     }
-    if (detail==2) {
-        band(-.4f,Shelf,Caisson);
-        return;
-    }
+    // Light the wall under the coping every fourth panel. Bake the pool
+    // into the wall so it survives when the lens falls below one pixel.
+    float along=std::abs(b.x-a.x)>std::abs(b.y-a.y) ? mid.x : mid.y;
+    float low=detail==2 ? -.4f : 1.28f,high=detail==2 ? Shelf : Shelf-.35f;
+    if (length>=CoastStep-1 && (int(std::floor(along/CoastStep))&3)==3) {
+        auto point=[&](float x,float z,Mat m) {
+            return wall.vertex({x,0,z},{0,-1,0},{x/5,(z-low)/5},m);
+        };
+        // Spread the same light over the taller distant panel.
+        float x=length*.5f;
+        float z=Shelf-.51f;
+        auto glow=point(x,z,{0xe8ad72,.66f,0,1.3f/(high-low),Surface::Concrete});
+        point(0,high,Caisson);
+        point(0,low,Caisson);
+        point(length,low,Caisson);
+        point(length,high,Caisson);
+        for (int i=1;i<=4;++i) wall.face(glow,glow+i,glow+i%4+1);
+        for (float side : {-1.f,1.f}) {
+            float center=x+side*1.1f;
+            wall.quad({center-.7f,-.025f,z-.13f},{center+.7f,-.025f,z-.13f},
+                      {center+.7f,-.025f,z+.13f},{center-.7f,-.025f,z+.13f},
+                      {0xffbc62,.38f,0,3.2f,Surface::Concrete});
+        }
+    } else band(low,high,Caisson);
+    if (detail==2) return;
     band(-.4f,1.28f,{0x334744,.33f});
-    band(1.28f,Shelf-.35f,Caisson);
     band(Shelf-.35f,Shelf,{0xaca99a,.48f});
     if (length<5) return;
     wall.box({length*.5f,0,Shelf+.065f},{length-.06f,.62f,.16f},Caisson);
@@ -154,7 +175,7 @@ void coast(Geo g,V2 lo,V2 hi,int detail) {
         coast(g,mid,hi,detail);
         coast(g,{lo.x,mid.y},{mid.x,hi.y},detail);
     };
-    if (size>16 || (changes!=2 && size>1)) {
+    if (size>CoastStep || (changes!=2 && size>1)) {
         split();
         return;
     }

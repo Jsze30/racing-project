@@ -15,38 +15,41 @@ void spring(float& value, float& rate, float target, float omega, float dt) {
     rate = (rate - omega * impulse) * decay;
 }
 
-float lotClearance(const City& city, V3 start, V3 ray, float reach) {
+bool slender(const Footprint& object) {
+    return std::max(object.size.x, object.size.y) < .6f;
+}
+
+void sweep(const Footprint& object, V3 start, V3 ray, float& reach, bool lensOnly) {
+    const V3 delta = start - object.base;
+    const float range = reach + probeRadius + .5f * (object.size.x + object.size.y);
+    if (len2(delta.xy()) > range * range) return;
+
+    float enter = 0, exit = reach;
+    auto slab = [&](float origin, float speed, float half) {
+        half += probeRadius;
+        if (std::abs(speed) < 1.e-6f) return std::abs(origin) <= half;
+        float a = (-half - origin) / speed, b = (half - origin) / speed;
+        if (a > b) std::swap(a, b);
+        enter = std::max(enter, a);
+        exit = std::min(exit, b);
+        return enter <= exit;
+    };
+    const V2 axis = dir(object.yaw);
+    if (!slab(delta.z - .5f * object.height, ray.z, .5f * object.height)
+        || !slab(dot(delta.xy(), axis), dot(ray.xy(), axis), .5f * object.size.x)
+        || !slab(cross(axis, delta.xy()), cross(axis, ray.xy()), .5f * object.size.y)) return;
+    if (!lensOnly || exit >= reach) reach = std::max(0.f, enter - contactGap);
+}
+
+void nearbyCells(const City& city, V3 start, auto visit) {
     const int cx = cellCoord(start.x), cy = cellCoord(start.y);
     // Lots belong to their center tile, including the long station frontage.
     for (int y = cy - 1; y <= cy + 1; ++y) {
         for (int x = cx - 1; x <= cx + 1; ++x) {
             auto cell = city.cells.find(cellKey(x, y));
-            if (cell == city.cells.end()) continue;
-            for (int id : cell->second.lots) {
-                const Lot& lot = city.lots[id];
-                const V3 delta = start - lot.base;
-                const float range = reach + probeRadius + .5f * (lot.size.x + lot.size.y);
-                if (len2(delta.xy()) > range * range) continue;
-
-                float enter = 0, exit = reach;
-                auto slab = [&](float origin, float speed, float half) {
-                    half += probeRadius;
-                    if (std::abs(speed) < 1.e-6f) return std::abs(origin) <= half;
-                    float a = (-half - origin) / speed, b = (half - origin) / speed;
-                    if (a > b) std::swap(a, b);
-                    enter = std::max(enter, a);
-                    exit = std::min(exit, b);
-                    return enter <= exit;
-                };
-                const V2 axis = dir(lot.yaw);
-                if (slab(delta.z - .5f * lot.height, ray.z, .5f * lot.height)
-                    && slab(dot(delta.xy(), axis), dot(ray.xy(), axis), .5f * lot.size.x)
-                    && slab(cross(axis, delta.xy()), cross(axis, ray.xy()), .5f * lot.size.y))
-                    reach = std::max(0.f, enter - contactGap);
-            }
+            if (cell != city.cells.end()) visit(cell->second);
         }
     }
-    return reach;
 }
 
 bool blocked(const City& city, V3 p, float baseZ, bool chase, float* railGap) {
@@ -125,8 +128,13 @@ bool blocked(const City& city, V3 p, float baseZ, bool chase, float* railGap) {
 }
 
 float clearLength(const City& city, V3 start, V3 ray, float distance, float baseZ,
-                  bool chase = false, float* railGap = nullptr) {
-    const float end = lotClearance(city, start, ray, distance);
+                  bool chase, float* railGap = nullptr, bool bumper = false) {
+    float end = distance;
+    nearbyCells(city, start, [&](const Cell& cell) {
+        for (int id : cell.lots) sweep(city.lots[id], start, ray, end, false);
+        if (bumper)
+            for (const auto& f : cell.fixtures) sweep(f, start, ray, end, slender(f));
+    });
     auto contact = [&](float at) {
         float gap = probeRadius;
         if (!blocked(city, start + ray * at, baseZ, chase, railGap ? &gap : nullptr)) return false;
@@ -148,6 +156,74 @@ float clearLength(const City& city, V3 start, V3 ray, float distance, float base
         safe = next;
     }
     return end;
+}
+
+// Keep street furniture in the foreground until it approaches the lens itself.
+// Work from the released boom and leave its spring free to extend past a fixture.
+void clearFixtures(Rig& rig, const City& city, const Vehicle& v, V3 pivot) {
+    V3& p = rig.lens.p;
+    const V3 arm = p - pivot;
+    // Allow more room to rise on a wide shot than a close-up.
+    const float lead = clamp(len(arm) - .5f * spec(v.model).length - .5f, 2 * probeRadius, 1.5f);
+    constexpr float margin = probeRadius + contactGap;
+    // Keep the same sidestep through a dolly or orbit, including a pause mid-shot.
+    const V2 motion = rig.cut ? arm.xy() : p.xy() - rig.lag.xy();
+    const V2 side = unit(rig.lagRate.xy(), right(unit(motion, unit(arm.xy()))));
+    rig.lag = p;
+    V2 shift{};
+    float lift = 0;
+    bool nearby = false;
+    nearbyCells(city, pivot, [&](const Cell& cell) {
+        for (const Footprint& f : cell.fixtures) {
+            const V3 delta = p - f.base;
+            const float range = .5f * (f.size.x + f.size.y) + 2 * (lead + margin);
+            if (delta.z < -margin || delta.z >= f.height + margin
+                || len2(delta.xy()) > range * range) continue;
+            nearby = true;
+            if (slender(f) || f.height > 3.f) {
+                // Pass a post perpendicular to the incoming motion.
+                const float radius = .5f * len(f.size) + margin;
+                const float along = std::abs(cross(side, delta.xy()));
+                const float across = dot(side, delta.xy());
+                const float clearance = radius - std::max(0.f, along - radius);
+                if (clearance - std::abs(across) > len(shift)) {
+                    const float target = len2(rig.lagRate) > 0 ? clearance : std::copysign(clearance, across);
+                    shift = side * (target - across);
+                }
+            } else {
+                // Rise over the tallest nearby bench or shelter.
+                const V2 axis = dir(f.yaw);
+                const float gap = std::max(std::abs(dot(axis, delta.xy())) - .5f * f.size.x,
+                                           std::abs(cross(axis, delta.xy())) - .5f * f.size.y);
+                lift = std::max(lift, (f.height + margin - delta.z) * sat(1 - (gap - margin) / lead));
+            }
+        }
+    });
+    rig.lagRate = {shift, 0};
+    if (!nearby) return;
+    if (lift > 0 || len2(shift) > 0) {
+        const V3 candidate = p + V3{shift, lift};
+        const V3 moved = candidate - pivot;
+        const float reach = len(moved);
+        if (clearLength(city, pivot, unit(moved), reach, v.p.z, false) >= reach) {
+            rig.lens.yaw += wrapAngle(heading(moved.xy()) - heading(arm.xy()));
+            rig.lens.pitch = std::atan2(-moved.z, len(moved.xy()));
+            p = candidate;
+        }
+    }
+
+    // A wall can prevent the slide. Each inward step clears at least one slab,
+    // but may land in another, even one visited earlier in the same cell.
+    const V3 ray = unit(p - pivot);
+    float length = len(p - pivot);
+    while (length > 0) {
+        const float before = length;
+        nearbyCells(city, pivot, [&](const Cell& cell) {
+            for (const auto& f : cell.fixtures) sweep(f, pivot, ray, length, true);
+        });
+        if (length == before) break;
+        p = pivot + ray * length;
+    }
 }
 
 void placeBoom(Rig& rig, const Vehicle& v, const City& city, V3 pivot, V3 desired, float dt, bool chase = false) {
@@ -177,6 +253,7 @@ void placeBoom(Rig& rig, const Vehicle& v, const City& city, V3 pivot, V3 desire
     const float release = rig.cut ? 1.f : damp(rig.camLength, 1.01f, std::log(101.f) / .35f, dt);
     rig.camLength = std::min(release, reach > 0 ? limit / reach : 1.f);
     rig.lens.p = pivot + arm * rig.camLength;
+    if (!chase) clearFixtures(rig, city, v, pivot);
 
     const Spec& s = spec(v.model);
     const Frame body = v.body();
@@ -274,7 +351,7 @@ void bumper(Rig& rig, const Vehicle& v, const City& city, bool rear) {
     const Frame body = v.body();
     const V3 start = body.point({0, 0, rear ? lamp[i] : .65f});
     const V3 ray = rear ? -body.x : body.x;
-    const float distance = clearLength(city, start, ray, reach, v.p.z);
+    const float distance = clearLength(city, start, ray, reach, v.p.z, false, nullptr, true);
     const V3 p = start + ray * distance;
     if (rear) rig.lens = {p, v.yaw + Pi, -v.pitch, 0, 65, true};
     else rig.lens = {p, v.yaw + rig.orbit, v.pitch + rig.tilt, 0, 56, true};

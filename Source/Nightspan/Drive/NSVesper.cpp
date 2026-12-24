@@ -128,7 +128,7 @@ void engineCover(Geo g) {
 }
 
 void greenhouse(Geo g) {
-    constexpr Mat screen = glass(0x2a4653);
+    constexpr Mat screen = glass(0x172328,0);
     // Carry the header into the A pillar. The side light widens below the roof rail.
     auto header = [](float v) {
         float t = std::min(v/.72f,1.f);
@@ -168,7 +168,7 @@ void greenhouse(Geo g) {
     panel(carbon,20,1,.648f,.706f,quarter,header);
     panel(graphite,20,1,.706f,.72f,quarter,header);
     panel(recess,20,1,.72f,.739f,quarter,header);
-    panel(glass(0x1d333e),20,9,.739f,.981f,quarter,header);
+    panel(glass(0x111b20,0),20,9,.739f,.981f,quarter,header);
     panel(recess,20,1,.981f,1,quarter,header);
     auto bead = [&](float v) { return header(v)+.025f; };
     auto seal = [&](float v) { return rail(v)+.022f; };

@@ -9,7 +9,7 @@ constexpr Mat bright = steel(0xb9bcb8, .21f);
 constexpr Mat champagne = steel(0xdccbad, .24f);
 constexpr Mat shadow{0x101519, .26f, .37f};
 constexpr Mat trim = steel(0x3e474c);
-constexpr Mat lens = glass(0x394e5b);
+constexpr Mat lens = glass(0x1d252b,0);
 constexpr float rear = -2.418f, nose = 2.34f;
 constexpr float bottom = .146f;
 
@@ -214,7 +214,7 @@ void fastback(Geo g,float side,Mat paint) {
     span(.024f,.09f,2,graphite,.010f,.007f);
     // The heater conductors replace strips of glass, keeping them flush even
     // at grazing angles and leaving a continuous reflection across the pane.
-    constexpr Mat smoked = glass(0x202e38);
+    constexpr Mat smoked = glass(0x13191d,0);
     constexpr Mat heater{0x514945,.19f,.53f,0,Surface::Glass};
     float start = .09f;
     for (int i=1;i<=6;++i) {

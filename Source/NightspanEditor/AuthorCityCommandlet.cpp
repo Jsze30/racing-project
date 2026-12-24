@@ -465,6 +465,12 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
         if (Slot == Surface::Paint) {
             G.Output(MP_CustomData0, G.Offset(G.Scale(Metallic, .1f), .62f));
             G.Output(MP_CustomData1, G.Scale(Roughness, .55f));
+            // Broaden reflections from the base paint independently of the
+            // polished clear coat. Buildings and traffic use the default.
+            auto* BaseOffset = G.Node<UMaterialExpressionScalarParameter>();
+            BaseOffset->ParameterName = TEXT("BaseRoughnessOffset");
+            BaseOffset->DefaultValue = 0.f;
+            Roughness = G.Add(Roughness, BaseOffset);
         }
         // The near-field probe is bound only on the driver's exterior.
         // Its highlight fades at normal incidence, broadening across the flanks.

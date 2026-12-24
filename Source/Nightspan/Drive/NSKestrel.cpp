@@ -489,7 +489,7 @@ V3 sideGlass(float u,float h) {
 }
 
 void canopy(Geo g, Mat paint) {
-    constexpr Mat pane=glass(0x273945);
+    constexpr Mat pane=glass(0x171e23,0);
     skin(g,1,paint,16,16,roof);
     skin(g,-1,Shadow,8,8,[](float u,float v) { return roof(u,v)-Up*.011f; });
     for (bool front : {false,true}) {
