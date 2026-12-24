@@ -85,6 +85,18 @@ void pave(Geo g,const Cell& cell,const PavingRow& a,const PavingRow& b,std::span
     if (!startTip) g.face(nearCenter,endTip ? last : last+2,first+2);
 }
 
+// Use the existing panel corners for damp edges, retaining Geo's choice of
+// diagonal on twisted cuts. A degenerate panel may emit no vertices.
+void dampen(Geo g,size_t first,float a,float b,float c=0,float d=0) {
+    if (g.mesh.vertices.size()!=first+4) return;
+    for (float wet:{a,b,c,d}) {
+        Mat& m=g.mesh.vertices[first++].mat;
+        if (wet<=0) continue;
+        m.color=mixColor(m.color,0x282e30,wet);
+        m.rough=lerp(m.rough,.32f,wet);
+    }
+}
+
 // The 35 cm channel falls 20 mm to the curb. Replace a short section with
 // the grate itself, keeping both the frame and the openings on that slope.
 void channel(Geo g,V3 a,V3 b,V3 lipA,V3 lipB,float length,bool inlet,int detail) {
@@ -95,9 +107,17 @@ void channel(Geo g,V3 a,V3 b,V3 lipA,V3 lipB,float length,bool inlet,int detail)
                {(t-s)*length/2.4f,(z-y)*.35f/2.4f},{s*length/2.4f,y*.35f/2.4f});
     };
     auto run=[&](float s,float t) {
-        if (detail) return band(s,t,0,1,bed);
+        if (detail) {
+            auto first=g.mesh.vertices.size();
+            band(s,t,0,1,bed);
+            return dampen(g,first,0,0,.28f,.28f);
+        }
         band(s,t,0,.09f,{0x363a3c,.57f});
+        // Silt follows the low side of the fall into the grate.
+        auto first=g.mesh.vertices.size();
         band(s,t,.09f,.8f,bed);
+        float start=s>0 ? .6f : .15f,end=t<1 ? .6f : .15f;
+        dampen(g,first,start*.34f,end*.34f,end,start);
         band(s,t,.8f,1,{0x43454a,.32f,.08f});
     };
     if (!inlet || length<.5f) return run(0,1);
@@ -122,10 +142,45 @@ Mat curbstone(Zone zone) {
     }
 }
 
+RGB walkColor(Zone zone) {
+    switch (zone) {
+        case Zone::Crown: return 0x898e94;
+        case Zone::Lantern: return 0x786d66;
+        case Zone::WestQuay: return 0x747d80;
+        case Zone::Breakwater: return 0x6e7776;
+        case Zone::Kiln: return 0x766c60;
+        case Zone::Helix: return 0x838e8e;
+        case Zone::Northline: return 0x797672;
+        case Zone::Highbank: return 0x807f73;
+    }
+    return 0x797977;
+}
+
+// Replace the middle of a level slab with a flush access lid. The two
+// rings share their corners exactly and leave the slab perimeter intact.
+void accessLid(Geo g,std::array<V3,4> slab,V2 origin,Mat concrete) {
+    auto inset=[&](float x,float y) {
+        auto at=[&](float s,float t) {
+            return lerp(lerp(slab[0],slab[1],s),lerp(slab[3],slab[2],s),t);
+        };
+        return std::array{at(.5f-x,.44f-y),at(.5f+x,.44f-y),
+                          at(.5f+x,.44f+y),at(.5f-x,.44f+y)};
+    };
+    const auto frame=inset(.2f,.17f),lid=inset(.18f,.145f);
+    auto uv=[&](V3 p){return (p.xy()-origin)/2.4f;};
+    for (int i=0;i<4;++i) {
+        int j=(i+1)%4;
+        g.panel(slab[i],slab[j],frame[j],frame[i],concrete,
+                uv(slab[i]),uv(slab[j]),uv(frame[j]),uv(frame[i]));
+        g.quad(frame[i],frame[j],lid[j],lid[i],steel(i==2 ? 0x827b70 : 0x393635,.48f));
+    }
+    g.quad(lid[0],lid[1],lid[2],lid[3],{0x595c5b,.49f,.58f,0,Surface::Metal},{.68f,.46f});
+}
+
 // Walk with the street on the left. The lip, eased nose, scored slabs and
 // outer skirt share a section. The back of the walk stays up at curb cuts.
 void curb(Geo g,V3 a,V3 b,V3 outA,V3 outB,V3 backA,V3 backB,float hA,float hB,
-          int detail,bool inlet=false,bool capStart=false,bool capEnd=false) {
+          int detail,bool inlet=false,bool capStart=false,bool capEnd=false,float service=-1) {
     const float length=len(b-a);
     if (length<.001f) return;
     const Zone zone=zoneAt((a.xy()+b.xy())*.5f);
@@ -136,9 +191,9 @@ void curb(Geo g,V3 a,V3 b,V3 outA,V3 outB,V3 backA,V3 backB,float hA,float hB,
     const V3 rearA=hasWalk ? backA+Up*.13f : rimA;
     const V3 rearB=hasWalk ? backB+Up*.13f : rimB;
     constexpr Mat skirt{0x55585a,.7f,0,0,Surface::Concrete};
-    const RGB cement=zone==Zone::Lantern ? 0x918780 : zone==Zone::Crown ? 0xa7aaac : 0x979892;
+    const RGB distant=zone==Zone::Lantern ? 0x918780 : zone==Zone::Crown ? 0xa7aaac : 0x979892;
     if (detail==2) {
-        Mat slab{cement,.62f,0,0,Surface::Concrete};
+        Mat slab{distant,.62f,0,0,Surface::Concrete};
         if (hA==.15f && hB==.15f) return g.quad(a,b,rearB,rearA,slab,{length/2.4f,.9f});
         // Meet the unsplit distant walk at either end of the curb cut.
         auto cut=[](V3 edge,V3 rim,V3 rear) {
@@ -157,7 +212,9 @@ void curb(Geo g,V3 a,V3 b,V3 outA,V3 outB,V3 backA,V3 backB,float hA,float hB,
     const float bevel=detail ? 0.f : .02f;
     const V3 noseA=topA+outA*bevel,noseB=topB+outB*bevel;
     const V3 frontA=topA-Up*bevel,frontB=topB-Up*bevel;
-    g.quad(lipA,lipB,frontB,frontA,{0x82817d,.58f,0,0,Surface::Concrete},{length/2.4f,.06f});
+    const auto faceStart=g.mesh.vertices.size();
+    g.quad(lipA,lipB,frontB,frontA,{0x777773,.58f,0,0,Surface::Concrete},{length/2.4f,.06f});
+    dampen(g,faceStart,.52f,.52f);
     if (!detail) g.quad(frontA,frontB,noseB,noseA,cap,{length/1.2f,.024f});
     g.quad(rearA,rearB,backB-Up*.4f,backA-Up*.4f,skirt,{length/2.4f,.23f});
     auto close=[&](V3 lip,V3 front,V3 nose,V3 rim,V3 rear,bool start) {
@@ -180,31 +237,63 @@ void curb(Geo g,V3 a,V3 b,V3 outA,V3 outB,V3 backA,V3 backB,float hA,float hB,
     V2 origin{std::floor(a.x/2.4f)*2.4f,std::floor(a.y/2.4f)*2.4f};
     auto uv=[&](V3 p){return (p.xy()-origin)/2.4f;};
     const int count=std::max(1,int(std::round(length/2.f)));
-    const float score=std::min(.019f/length,.06f);
     Rng rng{mixBits(unsigned(std::lround(4*(a.x+3200))) ^ (unsigned(std::lround(4*(a.y+2700)))<<15))};
-    auto section=[&](float s,float t,Mat stone,Mat slab) {
+    // Keep the slab sequence identical when the narrow joints drop out.
+    Rng joints{mixBits(rng.seed)};
+    const float contrast=detail ? .55f : 1.f;
+    const RGB cement=mixColor(walkColor(zone),distant,detail ? .22f : 0.f);
+    auto section=[&](float s,float t,Mat stone,Mat slab,float wetA,float wetB,bool lid) {
         V3 p=lerp(rimA,rimB,s),q=lerp(rimA,rimB,t);
         V3 r=lerp(rearA,rearB,t),u=lerp(rearA,rearB,s);
         g.quad(lerp(noseA,noseB,s),lerp(noseA,noseB,t),q,p,stone,
                {(t-s)*length/1.2f,.16f},{s*length/1.2f,0});
-        if (hasWalk) g.panel(p,q,r,u,slab,uv(p),uv(q),uv(r),uv(u));
+        if (!hasWalk) return;
+        if (lid) return accessLid(g,{p,q,r,u},origin,slab);
+        const auto first=g.mesh.vertices.size();
+        g.panel(p,q,r,u,slab,uv(p),uv(q),uv(r),uv(u));
+        dampen(g,first,wetA,wetB);
     };
     for (int i=0;i<count;++i) {
         float s=float(i)/count,t=float(i+1)/count;
         Mat slab{cement,.56f,0,0,Surface::Concrete};
-        if (length>=1.2f) {
-            slab.color=tint(cement,rng.range(.91f,1.07f));
-            slab.rough=rng.range(.43f,.69f);
-        }
         Mat stone=cap;
-        if (zone==Zone::Kiln) stone.color=mixColor(cap.color,0x858079,rng.range(.05f,.67f));
+        const bool lid=service>=s && service<t;
+        float wetA=.12f,wetB=.12f;
+        if (length>=1.2f) {
+            slab.color=tint(cement,1+contrast*rng.range(-.14f,.1f));
+            slab.rough+=contrast*rng.range(-.1f,.12f);
+            stone.color=tint(cap.color,1+contrast*rng.range(-.18f,.05f));
+            if (zone==Zone::Kiln) stone.color=mixColor(stone.color,0x858079,rng.range(.05f,.67f));
+            auto runoff=[&](float x) {
+                float stain=inlet ? .29f*sat(1-std::abs(x-.5f)*length/1.6f) : 0;
+                return contrast*rng.range(.04f,.26f)+stain;
+            };
+            wetA=runoff(s);
+            wetB=runoff(t);
+        }
         if (!detail && length>=1.2f) {
-            constexpr Mat joint{0x414343,.71f};
-            section(s,s+score,joint,joint);
+            const Mat joint{mixColor(0x22282b,cement,joints.range(.08f,.35f)),.65f};
+            const float score=.019f/length;
+            section(s,s+score,joint,joint,0,0,false);
             s+=score;
         }
-        section(s,t,stone,slab);
+        section(s,t,stone,slab,wetA,wetB,lid);
     }
+}
+
+// One candidate per five lamp stations on each side, upstream of a post
+// and clear of the furniture bays halfway between them. Return a fraction
+// in the direction the walk is laid, or -1 outside the owning span.
+float serviceLocation(const Road& road,float a,float b,float side) {
+    constexpr float pitch=24, reserve=19;
+    int gaps=int(std::floor((road.length()-2*reserve)/pitch));
+    float first=.5f*(road.length()-pitch*gaps);
+    int group=int(std::floor(((a+b)*.5f-first)/(5*pitch)));
+    if (group<0 || 5*group+4>gaps) return -1;
+    Rng rng{mixBits(unsigned(road.a)*7919u+unsigned(road.b)*137u+2u*unsigned(group)+unsigned(side>0))};
+    float target=first+(5*group+1+rng.index(3))*pitch-side*4;
+    if (target<a || target>=b) return -1;
+    return side>0 ? (target-a)/(b-a) : (b-target)/(b-a);
 }
 
 void roadCurb(Geo g,const Road& r,const PavingRow& a,const PavingRow& b,float side,
@@ -222,8 +311,11 @@ void roadCurb(Geo g,const Road& r,const PavingRow& a,const PavingRow& b,float si
     bool approach=side<0 ? start>0 && contains(start+6) : end>0 && contains(r.length()-end-6);
     bool midblock=contains(drain) && (garage || (drain>start+16 && drain<r.length()-end-16));
     bool inlet=!detail && (approach || midblock);
-    if (side>0) curb(g,p,q,u,v,backP,backQ,.15f,.15f,detail,inlet,resume,stop);
-    else curb(g,q,p,v,u,backQ,backP,.15f,.15f,detail,inlet,stop,resume);
+    float service=-1;
+    if (!detail && !inlet && !garage && p.z==q.z && b.s-a.s>=5 && dot(u,v)>.99999f)
+        service=serviceLocation(r,a.s,b.s,side);
+    if (side>0) curb(g,p,q,u,v,backP,backQ,.15f,.15f,detail,inlet,resume,stop,service);
+    else curb(g,q,p,v,u,backQ,backP,.15f,.15f,detail,inlet,stop,resume,service);
 }
 
 // The apron, turnout and motorway ramps all peel off to the right of a

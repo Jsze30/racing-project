@@ -251,6 +251,49 @@ void Geo::poster(V3 center, V3 read, int campaign, float width, float height, fl
          {0xffffff, .34f, 0, power, Surface::Campaign}, {.245f, .492f}, topLeft);
 }
 
+// Bend each branch down at the tips. The lighting normal follows the
+// crown across the fold instead of treating it as a pair of flat sheets.
+void Geo::bough(V3 center, V3 across, V3 rise, int image, RGB tone) {
+    const V2 uv{(image%2)*.5f+.004f, (image/2)*.5f+.004f};
+    const float sag = len(across)*.18f;
+    const V3 normal = normalized(cross(rise, across));
+    const V3 tangent = normalized(across);
+    const auto start = static_cast<std::uint32_t>(mesh.vertices.size());
+    for (int i=-1; i<=1; ++i) {
+        const V3 edge = center+across*float(i)-Up*(i*i*sag);
+        V3 n = normal+tangent*(float(i)*.52f);
+        const float u = float(i+1)*.246f;
+        vertex(edge+rise, n+Up*.32f, uv+V2{u,0}, {tone,.58f,0,.29f,Surface::Foliage});
+        vertex(edge-rise, n, uv+V2{u,.492f}, {tint(tone,.8f),.71f,0,.12f,Surface::Foliage});
+    }
+    for (int i=0; i<2; ++i) {
+        const auto a=start+i*2;
+        face(a, a+2, a+3);
+        face(a, a+3, a+1);
+    }
+}
+
+void Geo::leafCluster(V3 center, V3 radius, float wind, RGB tintColor, Rng rng, int detail, bool flowering) {
+    // Sample an ellipsoid rather than a spherical crown to keep branches
+    // behind the curb, even on the narrower streets in Northline.
+    auto scale = [radius](V2 axis) { return V3{axis.x*radius.x,axis.y*radius.y,0}; };
+    const float phase = rng.range(0,Tau);
+    const RGB leaf = mixColor(tintColor,0xffffff,.79f);
+    const int count = detail ? 4 : 8;
+    for (int i=0; i<count; ++i) {
+        const V2 axis=dir(phase+2.4f*i);
+        const bool inner = i<3;
+        const float height = inner ? 0 : rng.range(-.18f,.24f);
+        const float lean = inner ? .11f : rng.range(.16f,.38f);
+        const V3 across = scale(right(axis))*(inner ? 1.1f : rng.range(.54f,.78f));
+        const V3 rise = scale(axis)*lean+Up*(radius.z*(inner ? 1.04f : .75f));
+        const V3 offset = scale(axis)*(inner ? .08f : .53f) + Up*(height*radius.z);
+        const RGB color = tint(leaf,rng.range(.88f,1.17f));
+        const int image = flowering ? 2 : rng.index(2);
+        bough(center+offset,across,rise+V3{.08f*wind,0,0},image,color);
+    }
+}
+
 void Geo::interior(V3 center, V3 read, int room, float width, float height, float power) {
     if (room < 0 || room >= 16 || width <= 0 || height <= 0) return;
     const V3 side = unit(read) * (.5f * width);

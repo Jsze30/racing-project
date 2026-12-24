@@ -31,6 +31,9 @@ void applyQuality(Quality quality) {
     set(TEXT("r.SSR.Quality"), high ? 3 : 1);
     set(TEXT("r.AmbientOcclusionLevels"), high ? 2 : 1);
     set(TEXT("r.BloomQuality"), high ? 4 : 3);
+    set(TEXT("r.MotionBlurQuality"), high ? 3 : 0);
+    set(TEXT("r.VolumetricFog.GridPixelSize"), 12);
+    set(TEXT("r.VolumetricFog.GridSizeZ"), 72);
     set(TEXT("t.MaxFPS"), high ? 60 : 30);
 }
 
@@ -131,11 +134,17 @@ UPostProcessComponent* film(AActor* owner, UCameraComponent* camera) {
     p.bOverride_AmbientOcclusionRadius = true;
     p.AmbientOcclusionRadius = 85;
     p.bOverride_AmbientOcclusionQuality = true;
+    p.bOverride_MotionBlurAmount = true;
+    p.bOverride_MotionBlurMax = true;
+    p.bOverride_MotionBlurTargetFPS = true;
+    p.MotionBlurAmount = 0;
+    p.MotionBlurMax = 1.1f;
+    p.MotionBlurTargetFPS = 60;
     volume->RegisterComponent();
     return volume;
 }
 
-UDirectionalLightComponent* atmosphere(AActor* owner, FVector eye) {
+UDirectionalLightComponent* atmosphere(AActor* owner, FVector eye, UExponentialHeightFogComponent*& fog) {
     // Only the 12 km sky shell lies beyond the capture threshold. Registration
     // queues the initial capture. Keep it fixed even as the camera moves.
     auto* sky = worldComponent<USkyLightComponent>(owner);
@@ -169,9 +178,13 @@ UDirectionalLightComponent* atmosphere(AActor* owner, FVector eye) {
     moon->SetDynamicShadowCascades(2);
     directional(FRotator(-38, 49, 0), .96f, 3950, 12);
 
-    auto* fog = worldComponent<UExponentialHeightFogComponent>(owner);
+    fog = worldComponent<UExponentialHeightFogComponent>(owner);
     fog->SetWorldLocation(FVector::ZeroVector);
     fog->SetVolumetricFog(false);
+    fog->SetVolumetricFogAlbedo(FColor(195,209,230));
+    fog->SetVolumetricFogScatteringDistribution(.28f);
+    fog->SetVolumetricFogExtinctionScale(1.5f);
+    fog->SetVolumetricFogDistance(9800);
     fog->SetStartDistance(4000);
     fog->SetFogCutoffDistance(900000);
     fog->SetFogDensity(.013f);
@@ -190,6 +203,7 @@ T* makeLocal(AActor* owner, bool headlamp = false) {
     light->SetUseInverseSquaredFalloff(true);
     light->SetIntensityUnits(ELightUnits::Lumens);
     light->SetSourceRadius(headlamp ? 4.f : 10.f);
+    light->SetVolumetricScatteringIntensity(headlamp ? .24f : 1.4f);
     if (headlamp) {
         light->SetUseTemperature(true);
         light->SetTemperature(4800);
@@ -302,6 +316,7 @@ public:
 class NightLighting final : public Lighting {
     UProceduralMeshComponent* sky;
     UPostProcessComponent* volume;
+    UExponentialHeightFogComponent* fog = nullptr;
     UDirectionalLightComponent* moon;
     std::array<URectLightComponent*, 2> strips{};
     Quality quality;
@@ -315,6 +330,10 @@ class NightLighting final : public Lighting {
         applyQuality(next);
         const bool high = next == Quality::High;
         moon->SetCastShadows(high);
+        fog->SetVolumetricFog(high);
+        fog->SetFogDensity(high ? .020f : .013f);
+        fog->SetStartDistance(high ? 0.f : 4000.f);
+        fog->SetFogInscatteringColor(high ? FLinearColor(.067f,.064f,.164f) : FLinearColor(.15f,.116f,.29f));
         auto& p = volume->Settings;
         p.ScreenSpaceReflectionQuality = high ? 75 : 35;
         p.ScreenSpaceReflectionMaxRoughness = high ? .68f : .48f;
@@ -346,7 +365,7 @@ class NightLighting final : public Lighting {
 public:
     NightLighting(AActor* owner, UCameraComponent* camera, Quality initial)
         : sky(createSky(owner)), volume(film(owner, camera)),
-          moon(atmosphere(owner, camera->GetComponentLocation())), quality(initial) {
+          moon(atmosphere(owner, camera->GetComponentLocation(), fog)), quality(initial) {
         preset(initial);
         const FVector eye = camera->GetComponentLocation();
         sky->SetWorldLocation(eye);
@@ -371,6 +390,7 @@ public:
 
     void update(const Game& game, const std::vector<Lamp>& lamps, float dt) override {
         if (game.quality != quality) preset(game.quality);
+        volume->Settings.MotionBlurAmount = game.paused() ? 0.f : .16f;
         const Lens lens = game.camera();
         sky->SetWorldLocation(centimeters(lens.p));
         beams(lamps);

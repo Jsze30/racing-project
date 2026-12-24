@@ -625,35 +625,6 @@ void pierStones(Geo g,float half,int detail,Rng rng) {
     }
 }
 
-// A forked, wind-trained crown with sprays breaking the lower silhouette.
-void bough(Geo g,V3 center,float size,RGB leaf,Rng rng,int detail) {
-    float phase=rng.range(0,Tau);
-    int count=detail ? 4 : 9;
-    V3 rim[9];
-    auto tip=g.vertex(center+V3{.21f,0,.83f}*size,Up,{},{tint(leaf,1.25f),.52f,0,.17f});
-    auto base=g.vertex(center-Up*(size*.62f),-Up,{},{tint(leaf,.51f),.81f,0,.07f});
-    for (int i=0;i<count;++i) {
-        V2 ray=dir(phase+Tau*i/count);
-        V3 p=center+V3{ray*rng.range(.82f,1.24f),rng.range(-.21f,.29f)}*size;
-        rim[i]=p;
-        Mat foliage{tint(leaf,rng.range(.74f,1.15f)),.5f,0,.13f};
-        g.vertex(p,{ray,.12f},{},foliage);
-    }
-    for (int i=0;i<count;++i) {
-        int j=(i+1)%count;
-        auto a=base+1+i,b=base+1+j;
-        g.face(tip,a,b);
-        g.face(base,b,a);
-        if (detail) continue;
-        V3 ray{dir(phase+Tau*(i+.5f)/count),0};
-        V3 p=lerp(rim[i],rim[j],rng.range(.22f,.78f));
-        V3 spur=ray*rng.range(.14f,.42f);
-        spur.z=-rng.range(.11f,.46f);
-        auto end=g.vertex(p+spur*size,ray,{},{tint(leaf,rng.range(.84f,1.35f)),.41f,0,.18f});
-        g.face(a,end,b);
-    }
-}
-
 void plantedPier(Geo g,bool flowering,Rng rng,int detail) {
     constexpr Mat bark{0x705039,.72f,0,.12f};
     RGB leaf=flowering ? mixColor(0xb3565e,0xe29384,rng.value()) :
@@ -684,7 +655,9 @@ void plantedPier(Geo g,bool flowering,Rng rng,int detail) {
             g.cone(fork-Up*.08f,bend,.114f,.068f,bark,4,false);
             g.cone(bend-unit(end-bend)*.048f,end,.069f,.028f,bark,4,false);
         }
-        bough(g,end,size*(detail ? 1.28f : 1.f),tint(leaf,.82f+i*.056f),cluster,detail);
+        const float spreadRadius = size*(detail ? 1.24f : 1.06f);
+        g.leafCluster(end,{spreadRadius,spreadRadius,spreadRadius*.84f},.18f,
+                      tint(leaf,.82f+i*.056f),cluster,detail,flowering);
     }
     if (detail) return;
     g.box({0,0,.604f},{5.56f,2.6f,.099f},iron);

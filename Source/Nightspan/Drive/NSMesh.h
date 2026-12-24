@@ -6,7 +6,7 @@ namespace night {
 // Surface ordinals also select landscape and sign textures in the two render paths.
 enum class Surface : std::uint8_t {
     Plain, Asphalt, Concrete, FacadeA, FacadeB, Metal, Marking,
-    Glass, Water, Letters, Paint, Rubber, Spill, Sky, Campaign, Shade, Interior, Count
+    Glass, Water, Letters, Paint, Rubber, Spill, Sky, Campaign, Shade, Interior, Foliage, Count
 };
 using RGB=std::uint32_t;
 struct Mat {
@@ -59,6 +59,9 @@ struct Geo {
     // Local read direction runs from the viewer's left to right. Face normal = cross(Up,read).
     // Campaigns in order: Saltglass, Wakebell, Helix, Three Ladles, Rimehook, Vesper, Fathomfold, Kite.
     void poster(V3 center,V3 read,int campaign,float width,float height,float power=5.f);
+    // Half extents in the plane of a branch. Atlas quadrants 0/1 are green, 2 blossom, 3 fir.
+    void bough(V3 center, V3 across, V3 rise, int image, RGB tone);
+    void leafCluster(V3 center, V3 radius, float wind, RGB tintColor, Rng rng, int detail, bool flowering=false);
     // Office, housing, retail and civic room backdrops, four variants per row.
     void interior(V3 center,V3 read,int room,float width,float height,float power=3.f);
 };

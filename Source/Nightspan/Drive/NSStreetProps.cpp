@@ -253,49 +253,6 @@ void cableBay(Geo g,int detail) {
     for (float x:{-2.08f,1.94f}) bollard(g.local({x,-.36f,0}));
 }
 
-// Curled sprays at the edge catch the lamp light on their wet upper folds.
-void leafSpray(Geo g,V3 root,V2 radial,bool upper,RGB leaf,Rng& rng) {
-    const V3 along{radial*rng.range(.16f,.28f),upper ? rng.range(-.06f,.23f) : rng.range(-.29f,-.08f)};
-    const V3 acrossFold{right(radial)*rng.range(.055f,.105f),rng.range(-.07f,.07f)};
-    const V3 mid=root+along*.46f+Up*.053f;
-    const V3 tip=root+along;
-    const RGB pale=mixColor(leaf,0xd1dfbc,rng.range(.25f,.54f));
-    g.tri(root,tip,mid+acrossFold,{pale,.38f,0,.14f});
-    g.tri(root,mid-acrossFold,tip,{leaf,.52f,0,.085f});
-}
-
-// Stagger the two rings so adjacent boughs have different outlines.
-// Shared normals soften each clump while the exposed tips stay distinct.
-void leafCluster(Geo g,V3 center,V3 radius,float wind,RGB leaf,Rng& rng,int detail) {
-    const int count=detail ? 3 : 5;
-    const float phase=rng.range(0,Tau);
-    const RGB sunlit=mixColor(leaf,0xc9d8ac,.31f);
-    const auto bottom=g.vertex(center-Up*radius.z*.74f,-Up,{},{tint(leaf,.54f),.82f,0,.035f});
-    const auto top=g.vertex(center+V3{wind*.24f,0,radius.z},Up,{},{sunlit,.47f,0,.14f});
-    std::uint32_t low[5],high[5];
-    for (bool upper:{false,true}) {
-        auto& ring=upper ? high : low;
-        for (int i=0;i<count;++i) {
-            const V2 radial=dir(phase+(i+(upper ? .5f : 0.f))*Tau/count);
-            const float extent=rng.range(.73f,1.08f);
-            const float z=upper ? rng.range(.38f,.78f) : rng.range(-.55f,-.13f);
-            const V3 p=center+V3{radius.x*radial.x*extent+wind*z*.2f,
-                                 radius.y*radial.y*extent,radius.z*z};
-            const RGB color=tint(upper ? sunlit : leaf,rng.range(.71f,1.09f));
-            const Mat foliage{color,upper ? .46f : .69f,0,upper ? .13f : .075f};
-            ring[i]=g.vertex(p,{radial,z},{},foliage);
-            if (!detail && i%2==0) leafSpray(g,p,radial,upper,leaf,rng);
-        }
-    }
-    for (int i=0;i<count;++i) {
-        const int j=(i+1)%count;
-        g.face(bottom,low[j],low[i]);
-        g.face(low[i],low[j],high[i]);
-        g.face(high[i],low[j],high[j]);
-        g.face(top,high[i],high[j]);
-    }
-}
-
 void planterBasin(Geo g) {
     // Recessed foot, flared stone sides and a brushed lip sloping down to the soil.
     auto band=[&](V3 a,V3 b,Mat finish) {
@@ -331,7 +288,7 @@ void planter(Geo g,Zone zone,Rng rng,int detail) {
         g.box({0,0,.245f},{2.31f,.93f,.51f},stone);
         const V3 crown=lerp(fork,leader,.66f);
         g.cone({0,0,.44f},crown,.108f,.052f,bark,4,false);
-        leafCluster(g,crown,{1.68f,narrow ? .70f : .94f,1.38f},wind,leaf,rng,detail);
+        g.leafCluster(crown,{1.68f,narrow ? .70f : .94f,1.38f},wind,leaf,Rng{rng.next()},detail);
         return;
     }
     planterBasin(g);
@@ -349,9 +306,9 @@ void planter(Geo g,Zone zone,Rng rng,int detail) {
         g.cone(start,elbow,.057f,.037f,bark,3,false);
         g.cone(elbow-unit(end-elbow)*.04f,end,.039f,.014f,bark,3,false);
         const V3 radius{rng.range(.64f,.87f),rng.range(.36f,narrow ? .37f : .46f),rng.range(.49f,.74f)};
-        leafCluster(g,end,radius,wind,tint(leaf,.91f+t*.28f),rng,detail);
+        g.leafCluster(end,radius,wind,tint(leaf,.91f+t*.28f),Rng{rng.next()},detail);
     }
-    leafCluster(g,leader,{.79f,narrow ? .48f : .57f,.77f},wind,tint(leaf,1.11f),rng,detail);
+    g.leafCluster(leader,{.79f,narrow ? .48f : .57f,.77f},wind,tint(leaf,1.11f),rng,detail);
 }
 
 bool clearWalk(const City& city,const Road& road,V3 center) {

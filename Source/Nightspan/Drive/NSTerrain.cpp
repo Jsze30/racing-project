@@ -303,43 +303,138 @@ void grove(Geo g,const City& city,V3 a,V3 b,V3 c,V3 d,int detail,Rng& rng,int& s
     spare-=cost;
 }
 
-// A sloping fracture plane with a damp, dark foot. Project along the strike
-// of the rock so the grain stays the same size on scree and tall cuts.
-void basaltFace(Geo g,V3 a,V3 b,V3 c,V3 d,RGB stone,float rough) {
-    V3 normal=unit(cross(c-a,d-b),Up);
-    V2 strike=unit((b-a).xy());
-    auto corner=[&](V3 p,float shade) {
-        V2 uv{dot(p.xy(),strike),-p.z};
-        Mat finish{tint(stone,shade),rough,0,0,Surface::Concrete};
-        return g.vertex(p,normal,uv*.53f,finish);
-    };
-    auto start=corner(a,.52f);
-    corner(b,.52f);
-    corner(c,1.f);
-    corner(d,1.f);
-    g.face(start,start+1,start+2);
-    g.face(start,start+2,start+3);
+// Keep the tips, lean and leader fixed when the folded sprays simplify.
+void passFir(Geo g,V3 base,float h,int layers,int detail,Rng& source,float drop=0) {
+    Rng rng{source.next()};
+    float width=h*rng.range(.16f,.226f);
+    RGB needles=mixColor(0x284543,0x4b6759,rng.value());
+    float angle=rng.range(0,Tau);
+    V3 axis{dir(angle)*rng.range(-.065f,.065f)*h,h};
+    float skirt=rng.range(.21f,.32f);
+    V3 root=base-Up*(1.4f+drop);
+    Mat bark{0x544338,.77f,0,0,Surface::Concrete};
+    if (!detail) g.cone(root,base+axis*.69f,h*.018f,0,bark,3,false);
+    else {
+        V3 foot{dir(angle)*(.022f*h),0};
+        g.tri(root-foot,root+foot,base+axis*.62f,bark);
+    }
+    if (detail==2) {
+        for (int i=0;i<2;++i) {
+            V3 span{dir(angle+i*Pi*.5f)*width,0};
+            V3 fork=base+axis*skirt;
+            g.tri(fork-span*.78f,fork+span*.86f-Up*(h*.06f),base+axis,{needles,.8f});
+            V3 middle=base+axis*.54f;
+            g.tri(middle-span*.76f-Up*(h*.09f),middle+span*.68f,base+axis*.84f,
+                  {tint(needles,.81f),.8f});
+        }
+        return;
+    }
+    float twist=rng.range(2.19f,2.68f);
+    for (int i=0;i<layers;++i) {
+        Rng tier{rng.next()};
+        if (detail && i%3==1) continue;
+        float t=(i+tier.range(-.12f,.12f))/layers;
+        float reach=width*(1-.61f*t-.34f*t*t)*tier.range(.88f,1.05f);
+        V3 fork=base+axis*lerp(skirt,1.f,t);
+        // Span a missing tier at middle distance, tapering into a single leader.
+        float remaining=float(layers-i);
+        float overlap=std::min(2.6f,.75f*remaining+.25f);
+        V3 peak=lerp(fork,base+axis,overlap/remaining);
+        auto top=g.vertex(peak,Up,{},{tint(needles,.53f+.38f*t),.83f});
+        std::array<std::uint32_t,4> tips{},elbows{};
+        for (int j=0;j<4;++j) {
+            float yaw=angle+i*twist+j*Pi*.5f+tier.range(-.21f,.21f);
+            V2 arm=dir(yaw);
+            float radius=reach*tier.range(.75f,1.14f);
+            V3 end=fork+V3{arm*radius,-radius*tier.range(.09f,.5f)};
+            RGB fresh=tint(needles,tier.range(.91f,1.16f)+.23f*t);
+            tips[j]=g.vertex(end,{arm,.46f},{},{fresh,.56f});
+            Rng spray{tier.next()};
+            if (detail) continue;
+            V2 side=dir(yaw-Pi*.25f);
+            V3 bend=fork+V3{side*reach*spray.range(.39f,.64f),reach*spray.range(.04f,.27f)};
+            elbows[j]=g.vertex(bend,{side,.82f},{},{tint(fresh,.71f),.73f});
+            V3 fringe=end-V3{arm*radius*spray.range(.12f,.37f)+right(arm)*radius*.29f,
+                             radius*spray.range(.11f,.4f)};
+            auto tail=g.vertex(fringe,{arm,.12f},{},{tint(fresh,.62f),.8f});
+            g.face(elbows[j],tail,tips[j]);
+        }
+        for (int j=0;j<4;++j) {
+            int k=(j+1)%4;
+            if (detail) g.face(top,tips[j],tips[k]);
+            else {
+                g.face(top,elbows[j],elbows[k]);
+                g.face(elbows[j],tips[j],elbows[k]);
+            }
+        }
+    }
 }
 
-// A battered toe flares out beneath a broken ridge. The two shoulders weather
-// independently, leaving a narrow wet facet and a broader mossy shelf.
-void outcrop(Geo g,float width,float depth,float height,Rng& rng) {
-    float split=rng.range(-.48f,.35f)*width;
-    constexpr float toe=-1.24f;
-    V3 a{-width,-depth,toe},b{split,0,toe},c{width,-depth,toe},d{0,-2*depth,toe};
+// Split normals at the joints. The wet foot and recessed faces stay dark
+// even when the pass is outside the shadow distance.
+void outcrop(Geo g,float width,float depth,float height,Rng& source,int detail) {
+    Rng rng{source.next()};
+    RGB stone=mixColor(0x465361,0x877d6e,rng.value());
+    RGB moss=mixColor(stone,0x586849,rng.range(.18f,.58f));
+    auto facet=[&](V3 a,V3 b,V3 c,float shade) {
+        V3 n=unit(cross(b-a,c-a),Up);
+        V3 strike=unit(cross(Up,n),V3{1,0,0});
+        V3 slope=cross(n,strike);
+        RGB color=tint(n.z>.72f ? moss : stone,shade);
+        auto corner=[&](V3 v) {
+            float light=.39f+.68f*smooth(-.25f,height*.75f,v.z);
+            V2 uv{dot(v,strike),dot(v,slope)};
+            return g.vertex(v,n,uv*.53f,{tint(color,light),.33f+.32f*sat(n.z),0,0,Surface::Concrete});
+        };
+        auto start=corner(a);
+        corner(b);
+        corner(c);
+        g.face(start,start+1,start+2);
+    };
+    auto point=[&](V3 v) { return V3{v.x*width,-v.y*depth,v.z*height}; };
+    float toe=-.52f-.25f*height;
+    float split=rng.range(-.33f,.33f);
     float tilt=rng.range(-.31f,.31f);
-    V3 l{-width*rng.range(.55f,.89f),-depth*rng.range(.8f,1.17f),height*(.57f-tilt)};
-    V3 r{width*rng.range(.51f,.86f),-depth*rng.range(.78f,1.12f),height*(.57f+tilt)};
-    V3 m{split*.65f,-depth*rng.range(.13f,.42f),height*rng.range(.63f,1.f)};
-    V3 back{width*rng.range(-.21f,.21f),-depth*rng.range(1.36f,1.81f),height*rng.range(.6f,1.f)};
-    RGB stone=mixColor(0x495461,0x8a8170,rng.value());
-    basaltFace(g,b,a,l,m,stone,rng.range(.34f,.58f));
-    basaltFace(g,c,b,m,r,tint(stone,.74f),.45f);
-    basaltFace(g,a,d,back,l,tint(stone,.82f),.58f);
-    basaltFace(g,d,c,r,back,stone,.51f);
-    RGB moss=mixColor(stone,0x586849,rng.range(.18f,.65f));
-    g.tri(m,l,back,{moss,.66f,0,0,Surface::Concrete});
-    g.tri(r,m,back,{tint(stone,1.12f),.39f,0,0,Surface::Concrete});
+    V3 a{-width,-depth*rng.range(.51f,1.23f),toe},b{width*split,0,toe};
+    V3 c{width,-depth*rng.range(.54f,1.18f),toe},d{0,-2*depth,toe};
+    V3 l=point({rng.range(-.83f,-.51f),rng.range(.54f,.97f),.53f-tilt});
+    V3 r=point({rng.range(.48f,.84f),rng.range(.58f,1.12f),.54f+tilt});
+    V3 peak=point({tilt,rng.range(.67f,1.06f),1});
+    if (detail) {
+        facet(b,a,l,.83f);
+        facet(b,l,peak,1);
+        facet(b,peak,r,.74f);
+        facet(b,r,c,.92f);
+        return;
+    }
+    V3 m=point({split*.72f,rng.range(.06f,.29f),rng.range(.27f,.74f)});
+    V3 back=point({rng.range(-.22f,.22f),rng.range(1.39f,1.76f),rng.range(.31f,.8f)});
+    facet(b,a,l,.81f);
+    facet(b,l,m,.98f);
+    facet(c,b,m,.54f);
+    facet(c,m,r,.82f);
+    facet(a,d,back,.73f);
+    facet(a,back,l,.94f);
+    facet(d,c,r,.84f);
+    facet(d,r,back,.68f);
+    facet(m,l,peak,1.12f);
+    facet(l,back,peak,.86f);
+    facet(back,r,peak,1.03f);
+    facet(r,m,peak,.74f);
+
+    // A sheared-off rib lodges against the lower shoulder of the parent rock.
+    float offset=(tilt>0 ? -1.f : 1.f)*rng.range(.43f,.7f);
+    float size=rng.range(.31f,.54f);
+    V3 u{(offset-size)*width,-depth*.37f,toe},v{offset*width,0,toe};
+    V3 w{(offset+size)*width,-depth*.22f,toe},rear{offset*width,-depth*.94f,toe};
+    V3 lip=point({offset+tilt*.45f,.13f,rng.range(.28f,.52f)});
+    V3 spine=point({offset+tilt*.72f,.62f,rng.range(.47f,.79f)});
+    facet(v,u,lip,.69f);
+    facet(w,v,lip,.87f);
+    facet(lip,u,spine,1.13f);
+    facet(w,lip,spine,.81f);
+    facet(u,rear,spine,.54f);
+    facet(rear,w,spine,.62f);
 }
 
 // Weatherproof isolator, rain hood, recessed vents and the drivers' white corner.
@@ -409,7 +504,7 @@ void bankFace(Geo g,const Road& road,float start,float step,float side,
     g.tri(last[0],last[1],last[2],end);
 }
 
-void rockCourse(Geo g,const Road& road,float start,float end,float rise,Rng& rng) {
+void rockCourse(Geo g,const Road& road,float start,float end,float rise,int detail,Rng& rng) {
     // Step the battered concrete footing down at the ends of each rock cut.
     auto profile=[&](float s) {
         V3 p=road.at(s);
@@ -418,19 +513,21 @@ void rockCourse(Geo g,const Road& road,float start,float end,float rise,Rng& rng
         return std::array<V3,4>{p+out*5.46f-Up*.68f,p+out*5.6f+Up*top,
                                 p+out*6.17f+Up*top,p+out*6.17f-Up*.68f};
     };
-    auto a=profile(start),b=profile(end);
-    g.quad(b[0],a[0],a[1],b[1],{0x797971,.45f,0,0,Surface::Concrete},{5,.55f});
-    g.quad(b[1],a[1],a[2],b[2],{0x959488,.31f,0,0,Surface::Concrete},{5,.19f});
-    g.quad(b[2],a[2],a[3],b[3],Granite);
-    g.quad(a[0],a[3],a[2],a[1],Granite);
-    g.quad(b[0],b[1],b[2],b[3],Granite);
+    if (!detail) {
+        auto a=profile(start),b=profile(end);
+        g.quad(b[0],a[0],a[1],b[1],{0x797971,.45f,0,0,Surface::Concrete},{5,.55f});
+        g.quad(b[1],a[1],a[2],b[2],{0x959488,.31f,0,0,Surface::Concrete},{5,.19f});
+        g.quad(b[2],a[2],a[3],b[3],Granite);
+        g.quad(a[0],a[3],a[2],a[1],Granite);
+        g.quad(b[0],b[1],b[2],b[3],Granite);
+    }
     for (int i=0;i<3;++i) {
         float s=lerp(start,end,(i+rng.range(.3f,.7f))/3);
         V2 direction=unit(road.tangent(s).xy());
         V3 p=road.at(s)-V3{right(direction)*rng.range(6.42f,6.94f),0};
         Geo ledge=g.local(p,heading(direction)+rng.range(-.2f,.2f));
         float width=rng.range(2.12f,3.56f),depth=rng.range(1.25f,2.68f);
-        outcrop(ledge,width,depth,(.7f+rise*.54f)*rng.range(.59f,1.26f),rng);
+        outcrop(ledge,width,depth,(.7f+rise*.54f)*rng.range(.59f,1.26f),rng,detail);
     }
 }
 
@@ -473,6 +570,8 @@ void passSections(const City& city,const Cell& cell,Draw draw) {
 int retainingWalls(Geo g,const City& city,const Cell& cell,int detail,int budget) {
     // Draw all continuous surfaces first. Only discrete objects use the
     // remaining budget, so a long bend cannot truncate a wall at a tile edge.
+    // Credit only the extra faces actually drawn on the pass. Per 14 m section
+    // the two firs add 80/24 and both banks add at most 48/12 (near/mid).
     auto first=g.mesh.indices.size();
     auto left=[&] { return budget-int((g.mesh.indices.size()-first)/3); };
     if (detail<2) passSections(city,cell,[&](const Road& road,int i,float step,unsigned seed) {
@@ -481,8 +580,10 @@ int retainingWalls(Geo g,const City& city,const Cell& cell,int detail,int budget
             auto a=bankProfile(road,i*step,side),b=bankProfile(road,(i+1)*step,side);
             bankFace(g,road,i*step,step,side,a,b);
             float rise=(a[1].z+b[1].z-a[0].z-b[0].z)*.5f-1.1f;
-            if (!detail && side<0 && rise>.3f)
-                rockCourse(g,road,i*step,(i+1)*step,rise,rng);
+            if (side<0 && rise>.3f) {
+                rockCourse(g,road,i*step,(i+1)*step,rise,detail,rng);
+                budget+=detail ? 12 : 24;
+            }
             if (!detail && side>0 && rise>-.35f)
                 spillway(g,road,i*step,(i+1)*step);
         }
@@ -498,10 +599,13 @@ int retainingWalls(Geo g,const City& city,const Cell& cell,int detail,int budget
         float lower=rng.range(4.2f,9.7f);
         if (detail==2) {
             float drop=a[1].z-a[0].z;
-            if (trees && height>11 && left()>=5) fir(g,a[1]-Up*drop,height+drop,2,rng);
+            if (trees && height>11 && left()>=5) passFir(g,a[1],height,7,detail,rng,drop);
             return;
         }
-        if (trees && left()>=(detail ? 5 : 34)) fir(g,a[1],height,detail ? 2 : 0,rng);
+        if (trees && left()>=(detail ? 5 : 34)) {
+            passFir(g,a[1],height,7,detail,rng);
+            budget+=detail ? 16 : 53;
+        }
         if (p.z<22) return;
         Geo shoulder=g.local(p,heading(direction));
         float rise=(a[1].z+b[1].z)*.5f-p.z;
@@ -509,7 +613,8 @@ int retainingWalls(Geo g,const City& city,const Cell& cell,int detail,int budget
             if (i%7==3) {
                 if (!detail && left()>=78) passAccess(shoulder.local({0,-5.22f,0}));
             } else if (trees && left()>=(detail ? 5 : 24)) {
-                fir(g,lerp(a[1],b[1],.32f)-Up*.8f,lower,detail+1,rng);
+                passFir(g,lerp(a[1],b[1],.32f)-Up*.8f,lower,4,detail,rng);
+                budget+=detail ? 8 : 27;
             }
         }
         if (detail || left()<30) return;
@@ -522,8 +627,9 @@ int retainingWalls(Geo g,const City& city,const Cell& cell,int detail,int budget
                 V2 tangent=unit(road.tangent(s).xy());
                 V3 foot=road.at(s)+V3{right(tangent)*rng.range(5.98f,7.35f),0};
                 Geo rock=g.local(foot,heading(tangent)+Pi+rng.range(-.32f,.32f));
-                float width=rng.range(.61f,1.86f),depth=rng.range(.63f,1.37f);
-                outcrop(rock,width,depth,rng.range(.08f,.66f),rng);
+                float width=rng.range(.53f,1.66f),depth=width*rng.range(.54f,.9f);
+                outcrop(rock,width,depth,std::min(.66f,width*rng.range(.27f,.62f)),rng,detail);
+                budget+=8;
             }
         }
     });

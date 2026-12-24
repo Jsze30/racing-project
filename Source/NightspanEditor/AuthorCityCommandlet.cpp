@@ -104,7 +104,8 @@ bool SaveAsset(UObject* Asset) {
 }
 
 UTexture2D* ImportTexture(const FString& Name, TextureCompressionSettings Compression, bool Atlas = false) {
-    const bool Sheet = Atlas || Name == TEXT("Campaigns") || Name == TEXT("Interiors");
+    const bool Foliage = Name == TEXT("Foliage");
+    const bool Sheet = Atlas || Foliage || Name == TEXT("Campaigns") || Name == TEXT("Interiors");
     const FString File = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("SourceArt"),
         Atlas ? TEXT("Type") : TEXT("Surfaces"), Name + (Sheet ? TEXT(".png") : TEXT(".jpg")));
     TArray<uint8> Bytes;
@@ -135,10 +136,10 @@ UTexture2D* ImportTexture(const FString& Name, TextureCompressionSettings Compre
     Texture->MipGenSettings = TMGS_SimpleAverage;
     // Preserve normalized atlas coordinates through the full mip chain.
     if (Sheet) Texture->PowerOfTwoMode = ETexturePowerOfTwoSetting::StretchToPowerOfTwo;
-    if (Atlas) {
+    if (Atlas || Foliage) {
         Texture->NeverStream = true;
         Texture->bDoScaleMipsForAlphaCoverage = true;
-        Texture->AlphaCoverageThresholds = FVector4(InkThreshold, 0, 0, 0);
+        Texture->AlphaCoverageThresholds = Foliage ? FVector4(0, 0, 0, InkThreshold) : FVector4(InkThreshold, 0, 0, 0);
     }
     Texture->PostEditChange();
     return Texture;
@@ -156,8 +157,8 @@ public:
         return CastChecked<T>(Editor::CreateMaterialExpression(Material, T::StaticClass(), 0, 0));
     }
 
-    void Output(EMaterialProperty Property, Expr* Value) {
-        if (!Editor::ConnectMaterialProperty(Value, TEXT(""), Property)) {
+    void Output(EMaterialProperty Property, Expr* Value, const TCHAR* Pin = TEXT("")) {
+        if (!Editor::ConnectMaterialProperty(Value, Pin, Property)) {
             UE_LOG(LogAuthorCity, Error, TEXT("%s could not connect material property %d"),
                    *Material->GetName(), int32(Property));
             Connected = false;
@@ -270,6 +271,7 @@ public:
 
 bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTexture2D*>& Textures) {
     const bool Letters = Slot == Surface::Letters;
+    const bool Foliage = Slot == Surface::Foliage;
     const bool Spill = Slot == Surface::Spill;
     const bool Sky = Slot == Surface::Sky;
     const bool Campaign = Slot == Surface::Campaign;
@@ -279,10 +281,11 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
     Material->PreEditChange(nullptr);
     Editor::DeleteAllMaterialExpressions(Material);
     Material->TwoSided = true;
-    Material->BlendMode = Letters ? BLEND_Masked : Spill ? BLEND_Additive :
+    Material->BlendMode = Letters || Foliage ? BLEND_Masked : Spill ? BLEND_Additive :
                           Shade ? BLEND_Translucent : BLEND_Opaque;
     Material->bIsSky = Sky;
-    Material->SetShadingModel(Unlit ? MSM_Unlit : Slot == Surface::Paint ? MSM_ClearCoat : MSM_DefaultLit);
+    Material->SetShadingModel(Unlit ? MSM_Unlit : Foliage ? MSM_TwoSidedFoliage :
+                              Slot == Surface::Paint ? MSM_ClearCoat : MSM_DefaultLit);
     Material->OpacityMaskClipValue = InkThreshold;
 
     MaterialGraph G(Material);
@@ -311,6 +314,13 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
         Expr* Roughness = G.Channel(Finish);
         Expr* Metallic = G.Channel(Finish, true);
         Expr* Base = Tint;
+        if (Foliage) {
+            auto* Bough = G.Sample(Textures.FindChecked(TEXT("Foliage")), G.UV(0));
+            G.Output(MP_OpacityMask, Bough, TEXT("A"));
+            Base = G.Multiply(Bough, Tint);
+            G.Output(MP_SubsurfaceColor, G.Scale(Base, .65f));
+            Emission = G.Multiply(Base, Intensity);
+        }
         if (Slot == Surface::Interior) {
             Expr* Room = G.Sample(Textures.FindChecked(TEXT("Interiors")), G.UV(0));
             Emission = G.Multiply(Emission, G.Scale(Room, 2.8f));
@@ -420,7 +430,8 @@ int32 UAuthorCityCommandlet::Main(const FString&) {
     }
     if (!Import(TEXT("Letters"), TC_Grayscale, true) ||
         !Import(TEXT("Campaigns"), TC_Default) ||
-        !Import(TEXT("Interiors"), TC_Default)) return 1;
+        !Import(TEXT("Interiors"), TC_Default) ||
+        !Import(TEXT("Foliage"), TC_Default)) return 1;
     FAssetCompilingManager::Get().FinishAllCompilation();
 
     for (const auto& Pair : Textures) {

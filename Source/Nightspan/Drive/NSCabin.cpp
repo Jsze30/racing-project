@@ -24,10 +24,11 @@ Geo along(Geo g,V3 a,V3 b,V3 front=forwardAxis) {
     return g.local(Frame{a,cross(y,z),y,z});
 }
 
-// Ring points progress counterclockwise around local Z. Share the seam and
+// Ring points progress counterclockwise around the section axis. Share the seam and
 // derive normals across sections so the rounded shoulders catch moving light.
 template<class Point,class Finish>
-void ringSurface(Geo g,int sides,int rows,Point point,Finish finish,bool caps=true) {
+void ringSurface(Geo g,int sides,int rows,Point point,Finish finish,bool caps=true,
+                 V3 startAxis=Up,V3 endAxis=Up) {
     auto base=static_cast<std::uint32_t>(g.mesh.vertices.size());
     for (int j=0;j<rows;++j) {
         for (int i=0;i<sides;++i) {
@@ -48,7 +49,7 @@ void ringSurface(Geo g,int sides,int rows,Point point,Finish finish,bool caps=tr
         auto start=static_cast<std::uint32_t>(g.mesh.vertices.size());
         for (int i=0;i<sides;++i) {
             V3 p=point(i,j);
-            g.vertex(p,j==0 ? -Up : Up,p.xy(),finish(i,j));
+            g.vertex(p,j==0 ? -startAxis : endAxis,p.xy(),finish(i,j));
         }
         for (int i=1;i<sides-1;++i)
             g.face(start,start+i+(j==0),start+i+(j!=0));
@@ -296,9 +297,12 @@ void liveInstruments(Geo g,const Spec& s,const Vehicle& v) {
     }
 }
 
+bool yoke(const Spec& s) {
+    return s.model==Model::Vesper || s.model==Model::Halcyon;
+}
+
 Frame columnMount(const Spec& s) {
-    const bool squared=s.model==Model::Vesper || s.model==Model::Halcyon;
-    return pose(s.eye+V3{.472f,0,squared?-.265f:-.276f},0,-.39f);
+    return pose(s.eye+V3{.472f,0,yoke(s)?-.265f:-.276f},0,-.39f);
 }
 
 void column(Geo g,const Spec& s) {
@@ -331,19 +335,22 @@ void thumbwheel(Geo g,V3 p) {
     }
 }
 
+constexpr int rimSegments=56;
+
+V3 steeringRim(bool squared,float angle,float offset=0) {
+    const V2 p=dir(angle);
+    const float k=squared?.46f:0.f;
+    return {0,((squared?.163f:.169f)+offset)*p.x*(1+k*p.y*p.y),
+              ((squared?.144f:.169f)+offset)*p.y*(1+k*p.x*p.x)};
+}
+
 void steering(Geo g,const Spec& s) {
-    const bool squared=s.model==Model::Vesper || s.model==Model::Halcyon;
-    const float halfWidth=squared?.163f:.169f, halfHeight=squared?.144f:.169f;
+    const bool squared=yoke(s);
+    const float halfWidth=steeringRim(squared,0).y, halfHeight=steeringRim(squared,Pi*.5f).z;
     const Mat accent{cabinTrim(s),.43f,.15f,.28f};
-    auto rim=[&](float angle,float offset) {
-        V2 p=dir(angle);
-        float k=squared?.46f:0.f;
-        return V3{0,(halfWidth+offset)*p.x*(1+k*p.y*p.y),
-                    (halfHeight+offset)*p.y*(1+k*p.x*p.x)};
-    };
     auto grip=[&](int i,int j) {
         V2 d=dir(i*Tau/10);
-        return rim((j%56)*Tau/56,.0175f*d.x)-forwardAxis*(.019f*d.y);
+        return steeringRim(squared,(j%rimSegments)*Tau/rimSegments,.0175f*d.x)-forwardAxis*(.019f*d.y);
     };
     const bool touring=s.model==Model::Alba;
     const Mat leather{touring?0x655044u:0x424752u,.47f,.025f,.16f};
@@ -354,13 +361,13 @@ void steering(Geo g,const Spec& s) {
         if (i==4 || i==5) return Mat{0x171b23,.74f,.01f,.11f};
         return wrap?palm:leather;
     };
-    ringSurface(g,10,57,grip,finish,false);
+    ringSurface(g,10,rimSegments+1,grip,finish,false);
     // Narrow saddle stitches lie on the inside shoulder of the rim.
     for (int i=0;i<112;++i) {
         if (!s.electric && (i==27 || i==28)) continue;
         float a=i*Tau/112,b=(i+.59f)*Tau/112;
         auto thread=[&](float t,float r) {
-            return rim(t,r)-forwardAxis*(.020f+.47f*(r+.004f));
+            return steeringRim(squared,t,r)-forwardAxis*(.020f+.47f*(r+.004f));
         };
         g.quad(thread(a,-.010f),thread(a+.012f,-.010f),
                thread(b+.012f,-.005f),thread(b,-.005f),accent);
@@ -584,7 +591,7 @@ void dashSkin(Geo g,const Spec& s,float width,float floorZ) {
 void carInterior(Geo g,const Spec& s) {
     Geo deck=g.local({s.eye.x,0,s.eye.z});
     const bool gt=s.model==Model::Alba;
-    const bool squared=s.model==Model::Vesper || s.model==Model::Halcyon;
+    const bool squared=yoke(s);
     const float sideWidth=gt?.733f:squared?.614f:.698f;
     const float floorZ=gt?-.878f:-.746f;
     windshieldTrim(deck,s,sideWidth);
@@ -730,6 +737,192 @@ void pegs(Geo g,const Spec& s) {
 
 constexpr Mat suit{0x252934,.56f}, armor{0x11151d,.35f,.08f}, welt{0xdcd7c5,.48f};
 
+constexpr Mat gloveHide{0x303139,.43f,0,.16f}, gloveGrip{0x191b22,.69f,0,.12f};
+constexpr Mat gloveEdge{0x515461,.51f,0,.17f}, threadTan{0xc09264,.54f,0,.27f};
+constexpr V3 driverWrist{-.078f,.03f,-.009f};
+
+// Sew along the actual edges of the loft so the thread follows flexion at each joint.
+template<class Point>
+void gloveSeam(Geo g,Point point,int edge,int first,int last) {
+    auto raised=[&](int j,float width) {
+        const V3 p=point(edge,j);
+        const V3 across=unit(point(edge+1,j)-point(edge-1,j));
+        const V3 normal=unit(cross(across,point(edge,j+1)-point(edge,j-1)));
+        return p+normal*.00055f+across*width;
+    };
+    for (int j=first;j<last;++j) {
+        auto strip=[&](float a,float b,float w,float half,Mat m) {
+            auto at=[&](float u,float v) {return lerp(raised(j,v),raised(j+1,v),u);};
+            g.quad(at(a,w-half),at(a,w+half),at(b,w+half),at(b,w-half),m);
+        };
+        strip(0,1,0,.00092f,gloveEdge);
+        strip(.1f,.72f,-.0021f,.00042f,threadTan);
+    }
+}
+
+// Sweep the four fingers around the outer shoulder and behind the rim.
+// The thumb comes up the driver's side, resting just above the switch pod.
+void gloveDigit(Geo g,std::span<const std::array<float,4>> rows,bool thumb) {
+    const int count=int(rows.size()), sides=thumb?12:6;
+    auto center=[&](int j) {
+        const auto& p=rows[j];
+        return V3{p[0],p[1],p[2]};
+    };
+    auto tangent=[&](int j) {
+        return unit(center(std::min(count-1,j+1))-center(std::max(0,j-1)));
+    };
+    auto point=[&](int i,int j) {
+        const V3 axis=tangent(j), out=unit(cross(thumb?rightAxis:Up,axis));
+        const V2 d=dir(i*Tau/sides);
+        return center(j)+rows[j][3]*(out*d.x+cross(axis,out)*(d.y*(thumb?1.f:.91f)));
+    };
+    auto finish=[&](int i,int j) {
+        if (thumb) return i>=4 && i<=7 ? gloveHide : gloveGrip;
+        if ((i>=2 && i<=4) || j==3 || j==6) return gloveGrip;
+        return gloveHide;
+    };
+    ringSurface(g,sides,count,point,finish,true,tangent(0),tangent(count-1));
+    if (thumb) gloveSeam(g,point,7,1,count-2);
+}
+
+void driverGlove(Geo g) {
+    // Right hand, relative to the rim centreline. Broad at the metacarpals,
+    // flattened against the leather, with a lower heel on the little finger side.
+    constexpr V3 centers[]={
+        driverWrist-.014f*forwardAxis,driverWrist,{-.066f,.026f,-.002f},
+        {-.053f,.021f,.003f},{-.038f,.019f,.008f},{-.026f,.022f,.012f},
+        {-.016f,.028f,.014f},{-.007f,.031f,.015f},{.001f,.031f,.015f}};
+    constexpr V2 radii[]={{.023f,.026f},{.029f,.033f},{.030f,.039f},
+        {.031f,.043f},{.029f,.046f},{.025f,.047f},{.019f,.046f},{.014f,.043f},{.009f,.037f}};
+    auto palm=[&](int i,int j) {
+        const V2 d=dir(Tau*i/16);
+        return centers[j]+V3{0,radii[j].x*d.x*(1+.23f*d.y*d.y),
+                             radii[j].y*d.y*(1+.23f*d.x*d.x)};
+    };
+    ringSurface(g,16,int(std::size(centers)),palm,[](int i,int j) {
+        if (i>=6 && i<=12) return gloveGrip;
+        return j==2 || j==6 ? gloveGrip : gloveHide;
+    },true,forwardAxis,forwardAxis);
+    gloveSeam(g,palm,5,1,7);
+
+    constexpr float heights[]={.046f,.023f,.001f,-.019f};
+    constexpr float sizes[]={1.f,1.03f,.96f,.85f};
+    for (int i=0;i<4;++i) {
+        const float z=heights[i], r=.0122f*sizes[i], tip=.018f-.002f*i;
+        const std::array<float,4> finger[]={
+            {-.021f,.031f,z-.004f,r},{-.007f,.032f,z,r*1.07f},{.004f,.031f,z,r},
+            {.014f,.026f,z-.001f,r*.91f},{.023f,.019f,z-.002f,r*.97f},
+            {.029f,.006f,z-.003f,r*.92f},{.029f,-.004f,z-.004f,r*.81f},
+            {.024f,-tip+.004f,z-.005f,r*.84f},{.019f,-tip,z-.005f,r*.64f},
+            {.016f,-tip-.002f,z-.005f,r*.33f}};
+        gloveDigit(g,finger,false);
+    }
+    constexpr std::array<float,4> thumb[]={
+        {-.071f,.021f,-.009f,.018f},{-.060f,.011f,.001f,.022f},
+        {-.051f,.002f,.011f,.023f},{-.044f,-.007f,.021f,.021f},
+        {-.036f,-.014f,.029f,.018f},{-.031f,-.018f,.037f,.0155f},
+        {-.027f,-.020f,.043f,.014f},{-.023f,-.022f,.049f,.0148f},
+        {-.018f,-.023f,.056f,.0135f},{-.013f,-.023f,.061f,.010f},
+        {-.010f,-.022f,.064f,.005f}};
+    gloveDigit(g,thumb,true);
+}
+
+// Bend the flat pattern onto the same polygonal centreline as the wheel.
+// Mirror once, including winding and the inverse-transpose of the bend.
+const Mesh& fittedGlove(bool squared,float side) {
+    static thread_local std::array<Mesh,4> gloves;
+    Mesh& glove=gloves[2*int(squared)+int(side>0)];
+    if (!glove.empty()) return glove;
+    driverGlove({glove});
+    std::array<V3,rimSegments/4+1> rim;
+    for (int i=0;i<=rimSegments/4;++i) rim[i]=steeringRim(squared,i*Tau/rimSegments);
+    for (auto& v:glove.vertices) {
+        const float h=std::abs(v.p.z);
+        int i=1;
+        while (i<rimSegments/4 && rim[i].z<h) ++i;
+        const V3 a=rim[i-1], b=rim[i];
+        const float slope=(b.y-a.y)/(b.z-a.z);
+        v.p.y=side*(a.y+(h-a.z)*slope+v.p.y);
+        v.n=unit(V3{v.n.x,side*v.n.y,v.n.z-v.n.y*(v.p.z<0?-slope:slope)});
+    }
+    if (side<0)
+        for (std::size_t i=0;i<glove.indices.size();i+=3)
+            std::swap(glove.indices[i],glove.indices[i+1]);
+    return glove;
+}
+
+const Mesh& driverSleeve() {
+    static thread_local Mesh sleeve;
+    if (!sleeve.empty()) return sleeve;
+    Geo g{sleeve};
+    // Z runs from the wrist to the elbow. Gather the cloth under a rolled cuff.
+    padded(g,suit,{{.045f,0,.037f,.032f},{.056f,0,.043f,.038f},
+        {.068f,-.002f,.046f,.043f},{.076f,0,.043f,.042f},
+        {.091f,.001f,.05f,.045f},{.106f,0,.048f,.044f},
+        {.178f,0,.058f,.052f},{.244f,0,.056f,.05f},{.277f,0,.046f,.042f}},10,.09f);
+    padded(g,gloveGrip,{{-.019f,0,.023f,.021f},{-.011f,0,.034f,.031f},
+        {-.004f,0,.039f,.034f},{.014f,0,.038f,.034f},
+        {.057f,0,.046f,.041f},{.061f,0,.044f,.039f}},12,.16f);
+    padded(g,gloveHide,{{.002f,0,.038f,.034f},{.005f,0,.041f,.037f},
+        {.031f,0,.045f,.04f},{.034f,0,.042f,.038f}},16,.16f);
+    padded(g,threadTan,{{.045f,0,.0445f,.0398f},{.047f,0,.0449f,.0401f}},12,.16f);
+
+    // West Quay's chipped white square, sewn into the sloping wrist strap.
+    const Mat cotton{0xd5ceba,.55f,0,.23f};
+    auto stitch=[&](float y,float z,float w,float h) {
+        auto p=[](float u,float v) {return V3{.0417f+.154f*(v-.005f),u,v};};
+        g.quad(p(y,z),p(y+w,z),p(y+w,z+h),p(y,z+h),cotton);
+    };
+    stitch(-.009f,.009f,.0027f,.018f);
+    stitch(-.0063f,.009f,.0108f,.0027f);
+    stitch(-.0063f,.0243f,.0153f,.0027f);
+    stitch(.0063f,.0135f,.0027f,.0108f);
+    return sleeve;
+}
+
+// Fold wheel travel into alternating strokes. The middle of each stroke
+// tracks the rim one to one, with a parabolic ease at each handover.
+float steeringStroke(float travel) {
+    constexpr float quarter=1.05f, ease=.53f;
+    const float phase=std::remainder(travel,4*quarter);
+    const float distance=quarter-std::abs(std::abs(phase)-quarter);
+    const float end=std::max(0.f,distance-(quarter-ease));
+    return std::copysign(distance-end*end/(2*ease),phase);
+}
+
+float shuffleAngle(float turn,float side) {
+    // The lowering hand releases first. Stagger subsequent changes of grip
+    // so the hands don't reverse together. Unwinding retraces the same path.
+    const float push=steeringStroke(turn);
+    if (turn*side<=.36f) return push;
+    const float pull=-steeringStroke(turn+side*.22f);
+    return lerp(push,pull,smooth(.36f,1.35f,std::abs(turn)));
+}
+
+V3 elbowPosition(V3 shoulder,V3 wrist,V3 down,float upper,float lower) {
+    const V3 reach=unit(wrist-shoulder);
+    const float d=len(wrist-shoulder);
+    const float axial=(d*d+upper*upper-lower*lower)/(2*d);
+    const V3 bend=unit(down-reach*dot(reach,down));
+    return shoulder+reach*axial+bend*std::sqrt(std::max(0.f,upper*upper-axial*axial));
+}
+
+void driverArms(Geo g,const Spec& s,Frame columnFrame,float turn) {
+    const bool squared=yoke(s);
+    const float wristOffset=steeringRim(squared,0).y+driverWrist.y;
+    for (float side : {-1.f,1.f}) {
+        const float angle=squared?turn:shuffleAngle(turn,side);
+        const Frame grip=columnFrame.compose(pose({},0,0,angle));
+        g.mesh.append(fittedGlove(squared,side),g.local(grip).frame);
+        const V3 wrist=grip.point({driverWrist.x,side*wristOffset,driverWrist.z});
+
+        // Keep the driver's elbows low and tucked between the armrest and console.
+        const V3 shoulder=s.eye+V3{.025f,.165f*side,-.177f};
+        const V3 elbow=elbowPosition(shoulder,wrist,{0,-.16f*side,-1},.29f,.277f);
+        g.mesh.append(driverSleeve(),along(g,wrist,elbow,Up).frame);
+    }
+}
+
 void ridingBoot(Geo g,float side) {
     // Local origin rests against the peg under the ball of the foot.
     padded(g,rubber(),{{.012f,-.016f,.129f,.049f},{.018f,-.016f,.139f,.055f},
@@ -789,12 +982,7 @@ void riderArm(Geo g,const Spec& s,float side,Frame grip,bool cockpit) {
     // Bend outward and down in the plane of the reach while keeping both
     // bones the same length across the two different riding positions.
     constexpr float upper=.313f, lower=.277f;
-    V3 reach=unit(wrist-shoulder);
-    float d=len(wrist-shoulder);
-    float axial=(d*d+upper*upper-lower*lower)/(2*d);
-    V3 down{0,side*.45f,-1};
-    V3 bend=unit(down-reach*dot(reach,down));
-    V3 elbow=shoulder+reach*axial+bend*std::sqrt(std::max(0.f,upper*upper-axial*axial));
+    V3 elbow=elbowPosition(shoulder,wrist,{0,side*.45f,-1},upper,lower);
     if (cockpit) {
         V3 axis=unit(elbow-wrist);
         g.cone(wrist,elbow,.036f,.063f,suit,10,false);
@@ -925,9 +1113,11 @@ void liveCabin(Geo g,const Vehicle& v) {
     } else {
         // The two compact yokes use progressive steer-by-wire travel.
         float turn=v.steerAngle*(s.model==Model::Alba?14.f:12.f);
-        if (s.model==Model::Halcyon || s.model==Model::Vesper)
+        if (yoke(s))
             turn=.56f*std::atan(15.f*v.steerAngle);
-        g.mesh.append(part,g.local(columnMount(s)).local(V3{},0,0,turn).frame);
+        const Frame mount=columnMount(s);
+        g.mesh.append(part,g.local(mount).local(V3{},0,0,turn).frame);
+        driverArms(g,s,mount,turn);
     }
 }
 

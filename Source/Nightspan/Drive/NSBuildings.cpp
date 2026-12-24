@@ -676,6 +676,79 @@ void shopBase(Geo g,V2 size,float recess,Mat finish) {
     roofDeck(g.local({(size.x+recess)*.5f,0,0}),{recess,size.y},ShopTop,Flashing);
 }
 
+void marketEntry(Geo wall,float door,float hand,Mat paint,RGB light,int detail) {
+    cladding(wall,.034f,door,1.32f,-.24f,2.48f,Seal);
+    cladding(wall,.047f,door,1.1f,-.2f,2.33f,paint);
+    cladding(wall,.06f,door,.76f,1.54f,2.12f,lit(light,.79f));
+    cladding(wall,.068f,door,.83f,2.37f,2.46f,lit(light,4.5f));
+    if (detail) return;
+    rainHood(wall,door,1.65f,2.72f,.23f,paint);
+    cladding(wall,.065f,door+hand*.4f,.18f,1.01f,1.07f,Flashing);
+
+    // The fuse box and feed were moved above the 2068 waterline.
+    float meter=door+hand*1.03f;
+    cladding(wall,.031f,meter,.065f,2.57f,ShopTop-.24f,Flashing);
+    cladding(wall,.052f,meter,.43f,2.02f,2.62f,steel(0x9a978a));
+    cladding(wall,.064f,meter,.29f,2.32f,2.51f,Seal);
+}
+
+void marketExhaust(Geo wall,float y,float h,int detail) {
+    // The casing clears the belt course within the 24 cm reveal.
+    constexpr Mat zinc{0x929b9c,.52f,.43f,0,Surface::Metal};
+    if (detail) {
+        cladding(wall,.11f,y,.54f,3.68f,h,zinc);
+        cladding(wall,.11f,y,1.62f,2.73f,3.68f,zinc);
+    } else {
+        projection(wall,y,.54f,.21f,3.68f,h,zinc,false);
+        wall.quad({.08f,y-.27f,h},{.21f,y-.27f,h},{.21f,y+.27f,h},{.08f,y+.27f,h},zinc);
+        projection(wall,y,1.62f,.22f,2.73f,3.68f,zinc);
+    }
+    cladding(wall,detail ? .13f : .229f,y,1.35f,2.86f,3.55f,Seal);
+    if (!detail)
+        for (float z : {3.04f,3.27f})
+            cladding(wall,.238f,y,1.35f,z,z+.065f,zinc);
+}
+
+void marketSide(Geo wall,float width,float side,float h,Mat masonry,std::uint32_t seed,int detail) {
+    Rng rng{mixBits(seed^(side<0 ? 0xaa129u : 0x71c35u))};
+    // Leave both end piers clear. The exhaust can occupy the middle or
+    // rear bay, with the kitchen and delivery entrance sharing the rest.
+    float span=width-2.46f;
+    float bay=span/3;
+    float rear=side*bay;
+    bool rearDuct=rng.index(2);
+    float door=rearDuct ? 0 : rear,window=-rear;
+    if (rng.index(2)) std::swap(door,window);
+    float hand=door>0 ? -1.f : 1.f;
+    RGB light=rng.index(3) ? 0xffc283 : 0xffe1bd;
+    constexpr RGB paint[]={0x954435,0x456061,0x697784,0x674741};
+    Mat stain=masonry;
+    stain.color=mixColor(masonry.color,0x353f42,rng.range(.36f,.72f));
+    cladding(wall,.009f,0,span,Footing,1.78f,stain,{span/3,.82f});
+    cladding(wall,.018f,0,width,1.78f,1.9f,0x386989);
+    marketEntry(wall,door,hand,steel(paint[rng.index(std::size(paint))]),light,detail);
+
+    // Blank one complete apartment bay so the flue never cuts a window.
+    int bays=int(std::round(width/3));
+    float pitch=width/bays;
+    float shaft=side*pitch*((rearDuct ? bays-2 : bays/2)+.5f-bays*.5f);
+    if (detail) cladding(wall,.08f,shaft,pitch,ShopTop,h-.23f,masonry);
+    else projection(wall,shaft,pitch,.08f,ShopTop,h-.23f,masonry,false);
+    float travel=pitch*.5f-.4f;
+    marketExhaust(wall,clamp(rearDuct ? rear : 0,shaft-travel,shaft+travel),h,detail);
+
+    float pane=std::min(bay-.55f,rng.range(2.25f,3.65f));
+    float head=rng.range(3.37f,3.94f);
+    constexpr int rooms[]={6,7,8,9,11};
+    cladding(wall,.028f,window,pane+.24f,1.96f,head+.13f,Seal);
+    int room=rooms[rng.index(std::size(rooms))];
+    wall.interior({.041f,window,(2.08f+head)*.5f},RoomRead,room,pane,
+                  head-2.08f,rng.range(1.72f,2.64f));
+    if (detail) return;
+    cladding(wall,.057f,window+pane*rng.range(-.2f,.2f),.095f,2.08f,head,Seal);
+    cladding(wall,.06f,window,pane,head-.4f,head-.32f,Seal);
+}
+
 void housing(Geo g,const Lot& lot,int detail) {
     bool market=lot.zone==Zone::Lantern;
     bool ridge=lot.zone==Zone::Highbank;
@@ -736,19 +809,17 @@ void housing(Geo g,const Lot& lot,int detail) {
             for (float side : {-1.f,1.f})
                 projection(street,stair+side*.67f,.37f,.43f,z+pitch*.3f,z+pitch*.76f,trim);
     }
-    if (detail>0) return;
     for (float side : {-1.f,1.f}) {
         Geo party=g.local({0,side*size.y*.5f,0},side*Pi*.5f);
+        if (market) marketSide(party,size.x,side,h,masonry,lot.seed,detail);
+        if (detail) continue;
         for (float end : {-1.f,1.f})
             projection(party,end*(size.x*.5f-.63f),1.2f,.16f,.04f,eaves,masonry);
         projection(party,0,size.x,.18f,ShopTop-.24f,ShopTop,trim);
-        if (market) {
-            projection(party,side*size.x*.19f,size.x*.48f,.1f,ShopTop,h,masonry);
-            // The 2068 high water line survives on the old market brick.
-            cladding(party,.18f,0,size.x,1.78f,1.9f,0x386989);
+        if (market)
             cladding(alley,.05f,side*(size.y*.25f+.46f),size.y*.5f-.92f,1.78f,1.9f,0x386989);
-        }
     }
+    if (detail>0) return;
     ledge(attic,upper,.08f,h-.23f,h,Flashing,trim,detail);
     serviceDoor(alley,0,market ? 1.55f : 3.4f,2.86f,steel(0x575c60));
     if (market) {
