@@ -182,7 +182,10 @@ constexpr std::size_t CabinControlCount=5;
 std::array<Mesh,CabinControlCount> cabinControls(Model model,int finish);
 std::array<Frame,CabinControlCount> cabinControlFrames(const Vehicle& v);
 void rider(Geo g,const Spec& s);
-void wheel(Geo g,const Spec& s,bool front,bool left,bool failed=false); // Centered at origin, axle is +Y.
+// Centered at origin, axle is +Y. Split off the stationary rim when requested.
+void wheel(Geo g,const Spec& s,bool front,bool left,bool failed=false,
+           Mesh* fixed=nullptr,std::pair<V2,Mat>* optic=nullptr);
+void rimAfterglow(Mesh& out,const Vehicle& car,const Frame& eye,V2 optic,Mat ribbon);
 void fixedTrim(Geo g,Model model);
 void exhaust(Geo body,const Vehicle& v,double time);
 void movingParts(Geo g,const Vehicle& v,double time); // In body frame.
@@ -199,15 +202,21 @@ void trafficLights(std::vector<Lamp>& lamps,const TrafficCar& car,const Frame& f
 struct FleetMesh {
     Mesh body,cockpit;
     std::array<Mesh,4> wheels;
+    std::array<Mesh,4> rings;
+    std::pair<V2,Mat> rearOptic{}; // Ribbon radius, distance from center plane and finish.
 };
 constexpr int FinishCount=7;
 RGB paintColor(Model model,int finish);
 // If supplied, return the lifted front lid separately and expose its bay.
 FleetMesh vehicleMesh(Model model,int finish=0,Mesh* hood=nullptr);
+Frame wheelCarrier(const Vehicle& vehicle,int wheelIndex);
 Frame wheelFrame(const Vehicle& vehicle,int wheelIndex);
 // Returns the number of cars handed to the renderer for rigid placement this
 // frame. Overflow and distant traffic stay batched in the moving mesh.
 std::size_t movingScene(Tile& out,Mesh& hardware,const City& city,const Vehicle& player,const Traffic& traffic,
                         double time,bool cockpit,int detail,int finish,const Frame& eye={},float horizontalFov=0,
                         std::span<std::pair<const TrafficCar*,Frame>> nearCars={},float wet=1.f);
+Mesh raceMesh(const Mesh& mesh,float spacing);
+Mesh rivalParts(Model model,int finish);
+void rivalLights(Mesh& out,const Vehicle& v);
 } // namespace night

@@ -1,0 +1,186 @@
+#include "NSGame.h"
+
+namespace night {
+namespace {
+
+// A signed road is the direction on the actual city graph. Start, entry and
+// finish stations always use the road's native distance from its A junction.
+void trace(City& city, Zone zone, std::string_view name, std::string_view story,
+           int rating, int laps, float pad, float start, float finish,
+           std::initializer_list<int> itinerary) {
+    auto& c=city.courses[int(zone)];
+    c.name=name;
+    c.story=story;
+    c.zone=zone;
+    c.rating=rating;
+    c.laps=laps;
+    c.circuit=finish<0;
+    c.pad=laneSpawn(city,std::abs(*itinerary.begin()),pad,*itinerary.begin()>0);
+
+    auto& route=c.route;
+    auto add=[&](V3 point,int id,float width) {
+        if (!route.line.empty()) {
+            const float step=len(point-route.line.back());
+            if (step<.01f) return;
+            route.distance+=step;
+        }
+        route.line.push_back(point);
+        route.roads.push_back(id);
+        c.arc.push_back(route.distance);
+        c.width.push_back(width);
+    };
+    std::vector<int> roads(itinerary);
+    if (c.circuit) roads.push_back(roads.front());
+    float begin=start;
+    for (int i=0;i<int(roads.size());++i) {
+        const int id=std::abs(roads[i]);
+        const Road& road=city.roads[id];
+        const float sign=roads[i]>0 ? 1.f : -1.f;
+        const bool last=i+1==int(roads.size());
+        const float end=last ? (c.circuit ? start : finish) : sign>0 ? road.length() : 0.f;
+        const int next=last ? id : std::abs(roads[i+1]);
+        const Road& out=city.roads[next];
+        const float nextSign=last || roads[i+1]>0 ? 1.f : -1.f;
+        const float departure=nextSign>0 ? 0.f : out.length();
+        const V2 a=road.tangent(end).xy()*sign, b=out.tangent(departure).xy()*nextSign;
+        const float angle=last ? 0.f : degrees(std::atan2(cross(a,b),dot(a,b)));
+        // Round sharp junctions inside the drivable return. Leave room for
+        // the inside grid column and the outside car's front overhang.
+        const float width=std::min(road.halfWidth,out.halfWidth);
+        const float radius=std::abs(angle)>12.f ? std::min({1.58f*width,16.f,
+                           .35f*std::abs(end-begin),.35f*out.length()}) : 0.f;
+        const float before=end-sign*radius;
+        const int steps=std::max(1,int(std::ceil(std::abs(before-begin)/2.5f)));
+        for (int n=0;n<=steps;++n) add(road.at(lerp(begin,before,float(n)/steps)),id,road.halfWidth);
+        if (last) break;
+        begin=departure+radius*nextSign;
+        const float join=route.distance;
+        if (radius>0) {
+            const V3 p=road.at(before),q=road.at(end),r=out.at(begin);
+            const int count=std::max(12,int(radius*2.f));
+            for (int j=1;j<=count;++j) {
+                const float t=float(j)/count;
+                const V3 v=lerp(lerp(p,q,t),lerp(q,r,t),t);
+                add(v,t<.5f ? id : next,width);
+            }
+        }
+        const float station=.5f*(join+route.distance);
+        if (radius>0) c.turns.push_back({station,angle,0,next});
+        else if (out.kind==Street::Ramp && road.kind!=Street::Ramp)
+            c.turns.push_back({station,25.f,0,next});
+        if (radius>0 || out.kind==Street::Ramp || road.kind==Street::Ramp)
+            c.checkpoints.push_back(route.distance+24.f);
+    }
+
+    const int count=int(c.arc.size());
+    c.curvature.resize(count);
+    c.pace.resize(count);
+    // Curvature on the 3D alignment controls braking and the arrows for
+    // continuous bends like Highbank, where there is no turn at a node.
+    for (int i=0;i<count;++i) {
+        const float s=c.arc[i];
+        const V2 p=route.line[i].xy();
+        const V2 a=p-c.at(s-4).p.xy(),b=c.at(s+4).p.xy()-p;
+        const float curvature=2.f*cross(a,b)/std::max(.01f,len(a)*len(b)*len(a+b));
+        c.curvature[i]=curvature;
+        c.pace[i]=std::min(77.f,std::sqrt(1.27f*Gravity/std::max(.0001f,std::abs(curvature))));
+    }
+    // A second sweep looks through the stripe into the next lap.
+    for (int lap=0;lap<(c.circuit ? 2 : 1);++lap) {
+        if (c.circuit) c.pace.back()=std::min(c.pace.back(),c.pace.front());
+        for (int i=count-2;i>=0;--i) c.pace[i]=std::min(c.pace[i],
+            std::sqrt(c.pace[i+1]*c.pace[i+1]+2*10.f*(c.arc[i+1]-c.arc[i])));
+    }
+    // Take one direction cue per continuous sweeping bend. Avoid doubling
+    // up the spoken-style turn call where a street turn is already marked.
+    for (int i=1;i<count-1;) {
+        if (std::abs(c.curvature[i])<.0048f) {++i;continue;}
+        const int first=i;
+        int last=i;
+        const float sign=std::copysign(1.f,c.curvature[i]);
+        for (;i<count-1 && c.arc[i]-c.arc[last]<26.f;++i) {
+            if (c.curvature[i]*sign<-.0048f) break;
+            if (c.curvature[i]*sign>.003f) last=i;
+        }
+        const V2 in=c.at(c.arc[first]-4).tangent.xy(),out=c.at(c.arc[last]+4).tangent.xy();
+        const float degreesTurn=degrees(std::atan2(cross(in,out),dot(in,out)));
+        if (std::abs(degreesTurn)<22.f || c.arc[last]-c.arc[first]<20.f) continue;
+        const float s=c.arc[first]+std::min(32.f,.35f*(c.arc[last]-c.arc[first]));
+        if (std::none_of(c.turns.begin(),c.turns.end(),[&](const auto& turn){return std::abs(turn.s-s)<100.f;}))
+            c.turns.push_back({s,degreesTurn,0,route.roads[first]});
+    }
+    std::sort(c.turns.begin(),c.turns.end(),[](const auto& a,const auto& b){return a.s<b.s;});
+    for (auto& turn:c.turns) {
+        turn.speed=c.targetSpeed(turn.s);
+        for (int n=1;n<=12;++n) turn.speed=std::min(turn.speed,c.targetSpeed(turn.s+3.f*n));
+    }
+    std::vector<float> gates;
+    float last=0;
+    auto span=[&](float to) {
+        const float length=to-last;
+        const int splits=std::max(1,int(std::ceil(length/330.f)));
+        for (int n=1;n<splits;++n) {
+            float s=lerp(last,to,float(n)/splits);
+            for (const auto& t:c.turns)
+                if (std::abs(t.s-s)<24.f) s=t.s+27.f;
+            if (s>last+48.f && s<to-48.f && (gates.empty() || s-gates.back()>48.f)) gates.push_back(s);
+        }
+        gates.push_back(to);
+        last=to;
+    };
+    for (float s:c.checkpoints) if (s-last>48.f && s<c.length()-48.f) span(s);
+    span(c.length());
+    c.checkpoints=std::move(gates);
+}
+
+int segmentAt(const Course& course,float s) {
+    const auto& a=course.arc;
+    return std::clamp(int(std::upper_bound(a.begin(),a.end(),s)-a.begin())-1,0,int(a.size())-2);
+}
+
+} // namespace
+
+Hit Course::at(float s) const {
+    Hit result;
+    const int i=segmentAt(*this,s);
+    const auto& line=route.line;
+    const float t=(s-arc[i])/(arc[i+1]-arc[i]);
+    result.segment=i;
+    result.road=route.roads[t<.5f ? i : i+1];
+    result.s=s;
+    result.p=lerp(line[i],line[i+1],t);
+    const int before=std::max(0,i-1),after=std::min(int(line.size())-1,i+2);
+    const V3 tangent=unit(line[i+1]-line[i]);
+    result.tangent=unit(lerp(unit(line[i+1]-line[before]),unit(line[after]-line[i]),sat(t)));
+    if (s<0 || s>length()) result.tangent=tangent;
+    result.halfWidth=lerp(width[i],width[i+1],sat(t));
+    result.distance=0;
+    result.groundZ=result.p.z;
+    return result;
+}
+
+float Course::targetSpeed(float s)const {
+    const int i=segmentAt(*this,s);
+    return lerp(pace[i],pace[i+1],sat((s-arc[i])/(arc[i+1]-arc[i])));
+}
+
+void buildCourses(City& city) {
+    trace(city,Zone::Crown,"Crown Encore","The Saltglass valets run one lap for each tower.",
+          1,2,84,84,-1,{30,-20,-7,-4,5,18});
+    trace(city,Zone::Lantern,"Three Ladles Circuit","Last one back to the quay buys broth for the auction crew.",
+          4,2,86,86,-1,{102,119,135,137,139,-125,-122,-106,-103,-101});
+    trace(city,Zone::WestQuay,"The Last Sailing","Follow Iona Venn's convoy route to the railway refuge.",
+          3,1,96,96,108,{223,224,278,-272,-271,-270,-269,-268,-267,-266,-265,330,-327,-326,-245,242});
+    trace(city,Zone::Breakwater,"Manual Release","The night shift starts at the handwheel stamped 00:29.",
+          1,1,215,140,270,{-251,253,254,282,-269,-268,-267,-266});
+    trace(city,Zone::Kiln,"Rimehook Return","The road belongs to the drivers when the last fish bin comes back.",
+          2,2,96,180,-1,{216,311,-319});
+    trace(city,Zone::Helix,"Double Reading","The gate crew takes the coast. The lab crew takes the tunnel. Race both.",
+          5,1,205,205,-1,{-301,-299,-297,76,78,80,82,-221,261,262,263,233,-188,-186});
+    trace(city,Zone::Northline,"Ticket 814","Race above the route of the 814 people counted on laundry tickets.",
+          2,1,3250,3250,1700,{-396,398,397});
+    trace(city,Zone::Highbank,"Bronze Headlight","Climb for the drivers who lit the bends with a single headlight.",
+          4,1,995,995,335,{256,367,366,355,354,257,258,259});
+}
+
+} // namespace night

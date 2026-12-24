@@ -1,0 +1,76 @@
+#include "NSMesh.h"
+
+namespace night {
+namespace {
+
+// Braking switches the material on the original lens cells, including their
+// bevels and high-mounted strips. Keep only those faces for the moving batch.
+const Mesh& brakeLenses(Model model, const Mesh* neutral = nullptr) {
+    static thread_local std::array<Mesh,ModelCount> lenses;
+    Mesh& lens = lenses[static_cast<std::size_t>(model)];
+    if (!lens.empty()) return lens;
+
+    Mesh fallback, on;
+    Vehicle v{.model = model};
+    if (!neutral) movingParts({fallback},v,0);
+    const Mesh& off = neutral ? *neutral : fallback;
+    v.braking = true;
+    movingParts({on},v,0);
+    if (on.vertices.size() != off.vertices.size() || on.indices != off.indices) return lens;
+
+    std::vector<std::uint32_t> remap(on.vertices.size());
+    for (std::size_t i = 0; i < on.indices.size(); i += 3) {
+        const auto first = on.indices[i];
+        const auto& face = on.vertices[first];
+        // Skip the back and sides of enclosed strips on the Stingray.
+        if (face.n.x >= 0 || face.mat.glow <= off.vertices[first].mat.glow) continue;
+        for (int j = 0; j < 3; ++j) {
+            const auto index = on.indices[i+j];
+            auto& slot = remap[index];
+            if (!slot) {
+                lens.vertices.push_back(on.vertices[index]);
+                // Clear the baked lens without opening seams along its bevels.
+                lens.vertices.back().p.x -= .0015f;
+                slot = static_cast<std::uint32_t>(lens.vertices.size());
+            }
+            lens.indices.push_back(slot-1);
+        }
+    }
+    return lens;
+}
+
+} // namespace
+
+Mesh rivalParts(Model model, int finish) {
+    const Spec& s = spec(model);
+    const Vehicle v{.model = s.model, .rpm = s.idle};
+    Mesh parts;
+    const Geo body{parts};
+    // vehicleMesh already owns fixed trim, the seat, helmet and legs.
+    movingParts(body,v,0);
+    brakeLenses(s.model,&parts); // Prime the cache during the body bake.
+    if (s.bike) {
+        liveCabin(body,v,false);
+        switch (model) {
+        case Model::Kite: kiteSuspension(body,v); break;
+        case Model::Wraith: wraithSuspension(body,v); break;
+        case Model::Marlin: marlinSuspension(body,v); break;
+        case Model::Aster: asterSuspension(body,v); break;
+        case Model::Brontide: brontideSuspension(body,v); break;
+        case Model::GoldWing: goldWingSuspension(body,v); break;
+        default: break;
+        }
+    }
+    if (finish) {
+        const RGB enamel = paintColor(model,finish);
+        for (auto& vertex : parts.vertices)
+            if (vertex.mat.color == s.color) vertex.mat.color = enamel;
+    }
+    return parts;
+}
+
+void rivalLights(Mesh& out, const Vehicle& v) {
+    if (v.braking) out.append(brakeLenses(spec(v.model).model),v.body());
+}
+
+} // namespace night

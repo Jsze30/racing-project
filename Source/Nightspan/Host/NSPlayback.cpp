@@ -398,6 +398,10 @@ public:
         name = scenario.ToLower();
         const TCHAR* args = FCommandLine::Get();
         if (!configureDrive(game, args, pace)) return false;
+        auto number = [args](const TCHAR* key, int32& value) {
+            FString raw;
+            return !FParse::Value(args, key, raw) || FDefaultValueHelper::ParseInt(*raw, value);
+        };
         Spawn spawn = game.city->garage;
         auto lane = [&](V3 point, bool forward) {
             const Hit hit = game.city->sample(point);
@@ -412,6 +416,12 @@ public:
         else if (name == TEXT("tour")) {
             if (!planTour(*game.city, tour, speeds, gates)) return false;
             game.traffic.decisionClock = 7201.f;
+        } else if (name == TEXT("race")) {
+            int32 id=0,skill=2;
+            if (!number(TEXT("-NightRace="),id) || id<0 || id>=int32(game.city->courses.size()) ||
+                !number(TEXT("-NightSkill="),skill) || skill<0 || skill>=int32(Race::levels.size())) return false;
+            spawn=game.city->courses[id].pad;
+            game.race.skill=skill;
         } else if (name == TEXT("launch")) {
             FString value;
             int32 id = -1;
@@ -465,10 +475,6 @@ public:
             else if (camera == TEXT("nose")) game.view = View::Nose;
             else if (camera != TEXT("chase")) return false;
         }
-        auto number = [args](const TCHAR* key, int32& value) {
-            FString raw;
-            return !FParse::Value(args, key, raw) || FDefaultValueHelper::ParseInt(*raw, value);
-        };
         int32 hud = name == TEXT("hero") ? 0 : 1;
         if (!number(TEXT("-NightHUD="), hud) || (hud != 0 && hud != 1) ||
             !number(TEXT("-NightFPS="), fps) || (fps != 30 && fps != 60) ||
@@ -543,6 +549,10 @@ public:
         if (!number(TEXT("-NightFinish="),finish) || finish<0 || finish>=FinishCount) return false;
         game.finishes[int(model)] = finish;
         game.setVehicle(model, spawn);
+        if (name==TEXT("race") && !inputs.IsEmpty()) {
+            game.action(Action::EnterRace);
+            game.action(Action::Confirm);
+        }
         const Vehicle& v = game.player;
         UE_LOG(LogTemp, Display, TEXT("NightDrive %s car=%d road=%d xyz=(%.2f,%.2f,%.2f)m yaw=%.1fdeg frames=%d %s fps=%d warmup=%d dir=%s"),
             *name, int32(v.model)+1, v.road, v.p.x, v.p.y, v.p.z, degrees(v.yaw), count, *timeStatus(game), fps, warmup, *directory);
@@ -615,6 +625,7 @@ public:
                 if (name == TEXT("atlas")) game.action(Action::Atlas);
                 if (name == TEXT("pause")) game.action(Action::Pause);
                 if (name == TEXT("route")) game.action(Action::Routes);
+                if (name == TEXT("race")) game.action(Action::EnterRace);
             }
             if (name == TEXT("garage") && index > 0 && index % fps == 0 && index < ModelCount*fps)
                 game.action(Action::Next);

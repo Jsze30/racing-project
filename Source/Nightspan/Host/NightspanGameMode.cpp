@@ -141,6 +141,15 @@ void buttons(APlayerController& pc, Game& game) {
         game.action(Action::Back);
         return;
     }
+    if (game.race.active && pressed(EKeys::Y)) {
+        game.action(Action::RestartRace);
+        return;
+    }
+    if (game.screen==Screen::Drive && !game.race.active &&
+        (pressed(EKeys::SpaceBar) || pressed(EKeys::Gamepad_FaceButton_Bottom)) && game.nearbyRace()>=0) {
+        game.action(Action::EnterRace);
+        return;
+    }
     if (pressed(EKeys::T) || (game.photoView() && pressed(EKeys::Gamepad_FaceButton_Top))) {
         game.action(Action::Time);
         return;
@@ -402,7 +411,11 @@ struct FNightspanRuntime {
             if (onMap) game.pinAt(overlay.worldAt(pixel),-1,12.f/overlay.mapScale);
         } else if (button->action == Action::Paint && game.screen == Screen::Garage) {
             game.previewFinish = button->index;
-        } else if (game.screen == Screen::Handling &&
+        } else if (button->action==Action::MapJump && button->index>=0 && button->index<int(Jumps.size())) {
+            game.pinAt(Jumps[button->index].marker(),-1,1);
+        } else if (button->action==Action::MapRace && button->index>=0 && button->index<int(game.city->courses.size())) {
+            game.pinAt(game.city->courses[button->index].pad.p.xy(),-1,1);
+        } else if ((game.screen == Screen::Handling || game.screen==Screen::Race) &&
                    (button->action == Action::Left || button->action == Action::Right)) {
             game.select(button->index);
             game.action(button->action);

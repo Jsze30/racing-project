@@ -3,17 +3,6 @@
 namespace night {
 namespace {
 
-Frame wheelMount(const Vehicle& v, const Spec& s, int i) {
-    const Wheel& w = v.wheels[i];
-    const bool front = i < 2;
-    const float x = (front ? .5f : -.5f) * s.wheelbase;
-    const float y = (i % 2 ? .5f : -.5f) * s.track;
-    const float radius = front ? s.frontRadius : s.rearRadius;
-    // The body origin is on the ground. The suspension solver already includes
-    // the effect of the rounded tire section in travel when a bike leans.
-    return pose({x, y, radius + w.travel}, w.steer);
-}
-
 void playerLights(std::vector<Lamp>& lamps, const Vehicle& v, const Frame& body) {
     // Positive-side optical centers, just beyond the bezels. The switched
     // lens surfaces themselves are part of movingParts.
@@ -310,16 +299,28 @@ FleetMesh vehicleMesh(Model model, int finish, Mesh* hood) {
     if (s.bike) rider(body,s);
     cabin({result.cockpit},s);
     for (int i = 0; i < 4; i += s.bike ? 2 : 1)
-        wheel({result.wheels[i]},s,i < 2,i % 2 == 0);
+        wheel({result.wheels[i]},s,i < 2,i % 2 == 0,false,&result.rings[i],
+              i == 2 ? &result.rearOptic : nullptr);
     return result;
 }
 
+Frame wheelCarrier(const Vehicle& v, int i) {
+    const Spec& s = spec(v.model);
+    const Wheel& w = v.wheels[i];
+    const bool front = i < 2;
+    const float x = (front ? .5f : -.5f) * s.wheelbase;
+    const float y = (i % 2 ? .5f : -.5f) * s.track;
+    const float radius = front ? s.frontRadius : s.rearRadius;
+    // The body origin is on the ground. The suspension solver already includes
+    // the effect of the rounded tire section in travel when a bike leans.
+    return v.body().compose(pose({x, y, radius + w.travel}, w.steer));
+}
+
 Frame wheelFrame(const Vehicle& v, int wheelIndex) {
-    const Frame mount = wheelMount(v,spec(v.model),wheelIndex);
     // Positive forward spin carries the top of the tire toward +X, which
     // is negative pitch. Spin around the steered axle, never the chassis.
     const Frame spin = pose({},0,-v.wheels[wheelIndex].spin);
-    return v.body().compose(mount.compose(spin));
+    return wheelCarrier(v,wheelIndex).compose(spin);
 }
 
 std::size_t movingScene(Tile& out, Mesh& hardware, const City& city, const Vehicle& player, const Traffic& traffic,

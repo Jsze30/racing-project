@@ -773,6 +773,7 @@ City makeCity() {
     buildLots(city);
     city.indexLots();
     indexFixtures(city);
+    buildCourses(city);
     return city;
 }
 

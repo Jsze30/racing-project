@@ -4,13 +4,13 @@
 
 namespace night {
 enum class View : std::uint8_t { Chase, Cockpit, Nose };
-enum class Screen : std::uint8_t { Drive, Garage, Routes, Pause, Photo, Atlas, Time, Handling, Phone };
+enum class Screen : std::uint8_t { Drive, Garage, Routes, Pause, Photo, Atlas, Time, Handling, Phone, Race };
 enum class Quality : std::uint8_t { Core, High };
 enum class Action : std::uint8_t {
     Garage, Routes, Pause, Photo, Reverse, Camera, Hud, QualitySwitch,
     Prev, Next, Confirm, Back, Pick1, Pick2, Pick3, Pick4, Pick5, Pick6, Pick7, Pick8, Pick9, Atlas,
     Left, Right, Time, Weather, Select, Teleport, Pin, Level, ZoomIn, ZoomOut, Fit, Repair, Paint, Adjust,
-    SetRoute, ClearRoute, Areas
+    SetRoute, ClearRoute, Areas, EnterRace, StartRace, RestartRace, ExitRace, MapJump, MapRace
 };
 constexpr float GarageWidth=348.f;
 constexpr float garageInset(float width) { return .04f*width; }
@@ -71,7 +71,40 @@ struct Phone {
     std::vector<std::uint8_t> modules;
 };
 constexpr int PhoneRow=8, TrafficRow=9, PauseRows=11;
+struct Race {
+    static constexpr int Field=9;
+    static constexpr std::array<std::string_view,5> levels{"Rookie","Club","Sport","Expert","Elite"};
+    struct Progress {
+        float distance=0; // Cumulative metres. Negative behind the stripe on the grid.
+        int next=0;
+        float finish=0;
+        std::vector<float> splits; // Elapsed time of each completed lap, in seconds.
+    };
+    struct Rival {
+        Vehicle car{},previous{};
+        int finish=0; // Paint option.
+        Progress progress{};
+        float offset=0,speed=0,pace=1,reaction=0;
+    };
+    std::array<Rival,Field-1> rivals{};
+    Progress player{};
+    int course=-1,skill=2,place=Field;
+    Model choice=Model::Kestrel;
+    bool active=false,offCourse=false,wrongWay=false;
+    float elapsed=0,lapStart=0,splitTime=0,missedTime=0;
+    bool finished()const{return player.finish>0;}
+};
 struct Game {
+    Race race{};
+    int nearbyRace()const; // Entry pad under a stopped player, or -1.
+    int mapRace()const; // Pad selected in the atlas, or -1.
+    void startRace();
+    void exitRace();
+    bool raceAction(Action command);
+    void raceStep(float dt);
+    void raceRecover();
+    void raceContacts(V3 from,float dt);
+    Vehicle visibleRival(int index)const;
     Phone phone{};
     std::shared_ptr<const City> city;
     Vehicle player{},previous{};
@@ -197,6 +230,10 @@ struct Canvas {
     void glass(V2 topLeft,V2 extent,float radius,float alpha=.57f);
     void tri(V2 a,V2 b,V2 c,RGB color,float alpha=1);
 };
+void raceMenu(Canvas& canvas,const Game& game);
+void raceHud(Canvas& canvas,const Game& game);
+void raceGeometry(Mesh& out,const Game& game,V3 eye);
+void advanceRivals(Game& game,float dt);
 Canvas drawInterface(const Game& game,float width,float height);
 struct StorySite { Zone zone; V3 p; std::string_view name,story; };
 std::span<const StorySite> stories();

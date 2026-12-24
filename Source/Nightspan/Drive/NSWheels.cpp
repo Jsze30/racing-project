@@ -230,7 +230,8 @@ void shreddedTire(Geo g,float radius,float w,float rim,float side,bool bike,int 
 
 V2 rimLip(Geo g,float rim,float w,float side,const Spec& s,Mat finish,bool failed,bool open) {
     const float angle=side*treadSweep(s.bike);
-    const V2 bead{rim,w*.91f},lip{rim-.003f,w*.94f},flat{rim-(open ? .006f : .010f),w*.94f};
+    // Overlap the rotating tire by more than the 64-sided bead's 0.35 mm sag.
+    const V2 bead{rim+(open ? .0006f : 0.f),w*.91f},lip{rim-.003f,w*.94f},flat{rim-(open ? .006f : .010f),w*.94f};
     const V2 inset{rim-.015f,w*.89f},bed{rim-.019f,w*.76f};
     const Mat chamfer=s.model==Model::P1 ? WheelGunmetal : Machined;
     band(g,bead,lip,failed ? steel(0x89837a,.52f) : chamfer,64,angle);
@@ -794,52 +795,49 @@ void spokedWheel(Geo g,float rim,bool front,Model model,Mat finish) {
     }
 }
 
-// Mill the slots into the annular face itself. The outer and inner contours
-// keep all 64 rim samples so neither seam breaks when the wheel spins.
-void stator(Geo g,V2 outer,V2 inner,float angle,int group,float skew,Mat finish) {
-    const Mat casing=steel(mixColor(Barrel.color,finish.color,.21f),.31f);
-    V3 a=polar(angle,outer.x,outer.y),b=polar(angle,inner.x,inner.y);
-    for (int i=0;i<64;++i) {
-        const float t=angle+Tau*((i+1)%64)/64;
-        const V3 c=polar(t,inner.x,inner.y),d=polar(t,outer.x,outer.y);
-        const int k=i%group;
-        if (k<group/2) {
-            const auto at=[&](float u,float v) {
-                return lerp(lerp(a,d,u),lerp(b,c,u),v);
-            };
-            const float end=.84f-.32f*k/(group/2);
-            const V3 p=at(.25f-skew,.16f),q=at(.31f+skew,end);
-            const V3 r=at(.69f+skew,end),s=at(.75f-skew,.16f);
-            g.quad(a,b,q,p,casing);
-            g.quad(b,c,r,q,Barrel);
-            g.quad(c,d,s,r,casing);
-            g.quad(d,a,p,s,casing);
-            const V3 cut{0,.004f,0};
-            g.quad(p,q,q-cut,p-cut,WheelGunmetal);
-            g.quad(q,r,r-cut,q-cut,finish);
-            g.quad(r,s,s-cut,r-cut,WheelShadow);
-            g.quad(s,p,p-cut,s-cut,WheelShadow);
-            g.quad(p-cut,q-cut,r-cut,s-cut,steel(0x090d12,.55f));
-        } else {
-            // A shallow turned step continues around each blank between slot banks.
-            const float u=float(k-group/2)/(group/2);
-            const float v=float(k+1-group/2)/(group/2);
-            const auto rail=[](V3 high,V3 low,float x) {
-                return lerp(high,low,.28f+.32f*x) + V3{0,.0025f*std::sin(Pi*x),0};
-            };
-            const V3 p=rail(a,b,u),q=rail(d,c,v);
-            g.quad(a,p,q,d,casing);
-            g.quad(p,b,c,q,WheelShadow);
+// Double the angular resolution across the crown, sharing the original
+// 64 samples at both seats so the turned shell stays closed at the seams.
+void ringLens(Geo g,V2 outer,V2 inner,float crest,float angle,Mat light) {
+    constexpr int steps=128;
+    std::array<V3,steps> radialSamples{};
+    for (int i=0;i<steps;++i) radialSamples[i]=radial(angle+Tau*(float(i)/steps));
+    constexpr float fillet=.0025f;
+    const V2 profile[]{outer,{outer.x,crest-fillet},{outer.x-fillet,crest},
+                       {inner.x+fillet,crest},{inner.x,crest-fillet},inner};
+    const V2 normals[]{{1,0},{1,.35f},{.30f,1},{-.30f,1},{-1,.35f},{-1,0}};
+    std::array<std::uint32_t,steps+1> prev{},row{};
+    for (int j=0;j<6;++j) {
+        const int stride=(j==0 || j==5) ? 2 : 1;
+        const V2 p=profile[j],n=unit(normals[j]);
+        for (int i=0;i<=steps;i+=stride) {
+            const V3 out=radialSamples[i%steps];
+            row[i]=g.vertex(out*p.x+V3{0,p.y,0},out*n.x+V3{0,n.y,0},
+                            {float(i)/steps,float(j)/5},light);
         }
-        a=d;
-        b=c;
+        if (j==1) {
+            for (int i=0;i<steps;i+=2) {
+                g.face(prev[i],row[i],row[i+1]);
+                g.face(prev[i],row[i+1],prev[i+2]);
+                g.face(prev[i+2],row[i+1],row[i+2]);
+            }
+        } else if (j==5) {
+            for (int i=0;i<steps;i+=2) {
+                g.face(prev[i],row[i],prev[i+1]);
+                g.face(prev[i+1],row[i],row[i+2]);
+                g.face(prev[i+1],row[i+2],prev[i+2]);
+            }
+        } else if (j) {
+            for (int i=0;i<steps;++i) {
+                g.face(prev[i],row[i],row[i+1]);
+                g.face(prev[i],row[i+1],prev[i+1]);
+            }
+        }
+        prev=row;
     }
 }
 
-// The turning shell runs from the bead to the bore in one section. The two
-// light guides wrap over the edges so they also read at a grazing angle.
-void ringFace(Geo g,const Spec& s,V2 lip,float side,bool front,Mat finish,
-              Mat ribbon,Mat guide,int group,float skew) {
+void ringFace(Geo g,const Spec& s,V2 lip,float width,float side,bool front,Mat finish,
+              Mat ribbon,Mat guide,std::pair<V2,Mat>* optic) {
     const bool bike=s.bike;
     const float radius=front ? s.frontRadius : s.rearRadius;
     const bool brake=bike && (side<0)==front;
@@ -847,46 +845,45 @@ void ringFace(Geo g,const Spec& s,V2 lip,float side,bool front,Mat finish,
     const float rotorEdge=.62f*radius;
     const float bore=bike ? rotorEdge-.050f : radius*(s.model==Model::Parallax ? .575f : .55f);
     const float face=bike ? (front ? .030f : .041f) : lip.y-.009f;
-    const float lightEdge=bike ? rotorEdge+.023f : lip.x-(s.model==Model::Meridian ? .015f : .020f);
+    const float lightEdge=bike ? rotorEdge+.023f : lip.x-(s.model==Model::Meridian ? .023f : .027f);
+    const Mat satin=steel(mixColor(Barrel.color,finish.color,.25f),.38f);
     V2 last=lip;
     const auto to=[&](float r,float y,Mat m) {
         band(g,last,{r,y},m,64,angle);
         last={r,y};
     };
-    // Aster's larger front flange leaves room for an ivory land outside the optic.
-    if (s.model==Model::Aster && front) {
-        to(lip.x-.006f,lip.y,finish);
-        to(lip.x-.009f,lip.y-.001f,Machined);
-    }
-    to(last.x-.002f,lip.y-.002f,WheelShadow);
-    to(lightEdge+.002f,lip.y-.002f,ribbon);
-    to(lightEdge,lip.y-.005f,ribbon);
-    if (bike) {
-        to(lightEdge,lip.y-.010f,WheelGunmetal);
-        to(lightEdge+.002f,lip.y-.012f,finish);
-    }
+    const auto lens=[&](float r,float y,float crest,Mat m) {
+        ringLens(g,last,{r,y},crest,angle,m);
+        last={r,y};
+    };
+    // Carry the light over both shoulders, clear of the sidewall silhouette.
+    if (s.model==Model::Aster && front) to(lip.x-.007f,lip.y,finish);
+    to(last.x-.0015f,lip.y-.001f,WheelShadow);
+    const float crest=width+(bike ? .007f : .005f);
+    if (optic && side>0) *optic={V2{.5f*(last.x+lightEdge),crest},ribbon};
+    lens(lightEdge,lip.y-(bike ? .010f : .002f),crest,ribbon);
     to(lightEdge,face,WheelShadow);
     to(lightEdge-.004f,face-.003f,finish);
 
     if (brake) {
-        // Keep the 6 mm disc centered in the fixed caliper slot. Mount it
-        // only on the innermost 7 mm so the pads and bridge stay clear.
+        // Turn the ceramic disc and guide seat in one section. Keep the
+        // 6 mm disc centered in the caliper with 33 mm of swept track.
         const float y=front ? .059f : .070f;
-        rotor(g,bore+.007f,rotorEdge,y,.006f,32,true);
         to(bore+.008f,face-.003f,Barrel);
-        to(bore+.008f,y-.001f,WheelGunmetal);
-        to(bore+.002f,y-.001f,guide);
-        to(bore,y-.004f,Machined);
+        to(bore+.008f,y-.006f,WheelGunmetal);
+        to(rotorEdge,y-.006f,Barrel);
+        to(rotorEdge,y-.001f,WheelGunmetal);
+        to(rotorEdge-.002f,y,satin);
+        to(bore+.017f,y,steel(0x77736e,.48f));
+        to(bore+.013f,y-.001f,WheelShadow);
+        lens(bore,y-.004f,y+.004f,guide);
     } else {
-        const V2 foot{bore+.020f,face-.006f};
-        stator(g,last,foot,angle,group,side*skew,finish);
-        last=foot;
-        to(bore+.017f,face,finish);
-        to(bore+.014f,face,Machined);
-        to(bore+.012f,face-.004f,WheelShadow);
-        to(bore+.005f,face-.004f,guide);
-        to(bore+.002f,face-.007f,guide);
-        to(bore,face-.009f,finish);
+        // A continuous satin dish separates the two lenses at any wheel speed.
+        to(bore+.024f,face-.006f,satin);
+        const float seat=bike ? face : lip.y;
+        to(bore+.020f,seat,finish);
+        to(bore+(bike ? .014f : .017f),seat-.001f,WheelShadow);
+        lens(bore,seat-.006f,bike ? face+.004f : width+.001f,guide);
     }
     // Annular bearing races. The stationary bike bearing ends 6 mm inside
     // this surface, even when the tire has lost its entire shoulder.
@@ -912,7 +909,9 @@ float failedRadius(const Spec& s,bool front) {
     return radius-std::min(radius*(s.bike ? .14f : .17f),s.bike ? .045f : .074f);
 }
 
-void wheel(Geo g,const Spec& s,bool front,bool left,bool failed) {
+void wheel(Geo g,const Spec& s,bool front,bool left,bool failed,
+           Mesh* fixed,std::pair<V2,Mat>* optic) {
+    if (optic) *optic={};
     const float radius=front ? s.frontRadius : s.rearRadius;
     float width=s.bikeSection(front);
     float rim=.216f;
@@ -920,8 +919,6 @@ void wheel(Geo g,const Spec& s,bool front,bool left,bool failed) {
     // Nominal diameter is measured at the bead seat, below the outer flange.
     const auto flange=[](float inches) { return inches*.0127f+.010f; };
     Mat ribbon,guide;
-    int group=0;
-    float skew=0;
     switch (s.model) {
     case Model::Kestrel:
         width=front ? .1225f : .1525f;
@@ -943,14 +940,12 @@ void wheel(Geo g,const Spec& s,bool front,bool left,bool failed) {
         rim=.279f;
         finish=steel(0x544d65,.24f);
         ribbon=lit(0xff6357,3.5f); guide=lit(0xff9983,2.4f);
-        group=8; skew=.18f;
         break;
     case Model::Kite: break;
     case Model::Wraith:
         rim=front ? .238f : .247f;
         finish=steel(0xb6a389,.29f);
         ribbon=lit(0x12dfff,3.8f); guide=lit(0x60f3ff,2.1f);
-        group=8; skew=.16f;
         break;
     case Model::P1:
         width=front ? .1225f : .1575f;
@@ -982,7 +977,6 @@ void wheel(Geo g,const Spec& s,bool front,bool left,bool failed) {
         rim=flange(front ? 21 : 22);
         finish=steel(0xb3cbda,.23f);
         ribbon=lit(0xd6f7ff,2.8f); guide=lit(0x18dfff,3.2f);
-        group=8; skew=-.04f;
         break;
     case Model::Peregrine:
         width=front ? .133f : .164f;
@@ -999,7 +993,6 @@ void wheel(Geo g,const Spec& s,bool front,bool left,bool failed) {
         rim=flange(front ? 21 : 22);
         finish=steel(0xd8b27b,.24f);
         ribbon=lit(0xffdc95,2.7f); guide=lit(0xffb763,1.9f);
-        group=16; skew=.12f;
         break;
     case Model::Tern:
         width=front ? .126f : .156f;
@@ -1011,19 +1004,16 @@ void wheel(Geo g,const Spec& s,bool front,bool left,bool failed) {
         rim=flange(front ? 21 : 22);
         finish=steel(0x645580,.23f);
         ribbon=lit(0x9a40ff,4.3f); guide=lit(0xc9aaff,2.6f);
-        group=4; skew=-.21f;
         break;
     case Model::Marlin:
         rim=flange(front ? 19 : 20);
         finish=steel(0xcc8050,.24f);
         ribbon=lit(0x2778ff,4.2f); guide=lit(0xffac38,3.2f);
-        group=16; skew=-.20f;
         break;
     case Model::Aster:
         rim=flange(19);
         finish=steel(0xe3e0ce,.23f);
         ribbon=lit(0x3defa1,3.1f); guide=lit(0xc1ffe0,2.2f);
-        group=4; skew=.03f;
         break;
     case Model::Brontide:
         rim=flange(17);
@@ -1039,7 +1029,7 @@ void wheel(Geo g,const Spec& s,bool front,bool left,bool failed) {
         finish=steel(0x9fa6ac,.24f);
         break;
     }
-    const bool open=group!=0;
+    const bool open=ribbon.glow>0;
     const float hand=left ? -1.f : 1.f;
     for (float side : {-1.f,1.f}) {
         Geo face=wheelSide(g,side);
@@ -1047,14 +1037,71 @@ void wheel(Geo g,const Spec& s,bool front,bool left,bool failed) {
             const int phase=(front ? 4 : 0)+(left ? 2 : 0)+(side>0 ? 1 : 0);
             shreddedTire(face,failedRadius(s,front),width,rim,side,s.bike,phase);
         } else tire(face,radius,width,rim,side,s,s.bike || side==hand);
-        const V2 lip=rimLip(face,rim,width,side,s,finish,failed,open);
-        if (open) ringFace(face,s,lip,side,front,finish,ribbon,guide,group,skew);
+        Geo rimFace{open && fixed ? *fixed : g.mesh,face.frame};
+        const V2 lip=rimLip(rimFace,rim,width,side,s,finish,failed,open);
+        if (open) ringFace(rimFace,s,lip,width,side,front,finish,ribbon,guide,optic);
     }
     if (open) return;
     const Geo face=wheelSide(g,s.bike ? 1.f : hand);
     valve(face,rim,width,s.model==Model::P1 ? 0.f : s.model==Model::MissionS ? Pi/5 : .51f);
     if (!s.bike) carFace(face,s.model,radius,rim,width,hand,front,finish);
     else spokedWheel(g,rim,front,s.model,finish);
+}
+
+void rimAfterglow(Mesh& out,const Vehicle& v,const Frame& eye,V2 optic,Mat ribbon) {
+    if (optic.x<=0 || v.parking || v.gear<0 || v.freeMotion() || v.tumbling ||
+        v.overboard || v.waterTime>=0 || v.road<0) return;
+    const float pace=smooth(27.f,56.f,v.speed());
+    if (pace<=0) return;
+    // A broadside camera is already ahead of the rear axle.
+    const float angle=smooth(.30f,.02f,dot(unit((eye.origin-v.p).xy()),dir(v.yaw)));
+    if (angle<=0) return;
+    const Spec& s=spec(v.model);
+    Geo g{out};
+    for (float side : {-1.f,1.f}) {
+        const int i=s.bike || side<0 ? 2 : 3;
+        const Wheel& w=v.wheels[i];
+        if (!w.contact || w.load<=0 || v.damage.failed(i)) continue;
+        const float rolling=smooth(8.f,22.f,w.omega*s.rearRadius);
+        if (rolling<=0) continue;
+
+        const Frame hub=wheelCarrier(v,i);
+        const V3 outward=hub.y*side;
+        const V3 root=hub.point({-.8f*optic.x,side*(optic.y+.001f),-.6f*optic.x});
+        const V3 toEye=eye.origin-root;
+        const float distanceToEye=len(toEye);
+        const V3 view=unit(toEye);
+        const float facing=dot(view,outward);
+        const float nearSide=s.bike ? smooth(-.17f,-.045f,facing) : smooth(-.49f,-.29f,facing);
+        const float visibility=nearSide*angle
+                              *smooth(1.f,2.f,-dot(toEye,eye.x))*smooth(20.f,10.f,distanceToEye);
+        const float energy=.105f*ribbon.glow*pace*rolling*visibility;
+        if (energy<.005f) continue;
+
+        const V2 arm=(hub.origin-v.p).xy();
+        const V3 velocity=v.velocity+V3{right(arm)*v.yawRate,0};
+        const V3 back=-unit(velocity,hub.x);
+        const float reach=(s.bike ? .45f : .85f)*(.62f+.38f*pace);
+        const float halfWidth=clamp(.0028f*distanceToEye,.007f,.014f);
+        // The lens crest clears the tire. Keep the wake outside it in a slide.
+        const V3 path=back-outward*std::min(0.f,dot(back,outward));
+        const V3 widthAxis=unit(cross(view,path));
+        if (len2(widthAxis)<.5f) continue;
+        for (float distance : {0.f,.025f,.05f,.34f*reach,.64f*reach,reach}) {
+            const float u=distance/reach;
+            const V3 center=root+path*distance;
+            const float flare=smooth(0,.05f,distance);
+            const float width=halfWidth*(1.f-.66f*u)*lerp(.28f,1.f,flare);
+            const float strength=energy*(1.f-smooth(.15f,1.f,u))*lerp(.35f,1.f,flare);
+            for (int k=-1;k<=1;++k) {
+                const auto j=g.vertex(center+widthAxis*(k*width),view,{},
+                                      {ribbon.color,.5f,0,k==0 ? strength : 0.f,Surface::Spill});
+                if (distance==0 || k==-1) continue;
+                g.face(j-4,j-1,j);
+                g.face(j-4,j,j-3);
+            }
+        }
+    }
 }
 
 } // namespace night

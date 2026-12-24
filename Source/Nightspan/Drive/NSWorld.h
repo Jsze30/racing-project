@@ -170,7 +170,28 @@ inline int cellCoord(float x){return static_cast<int>(std::floor(x/CellSize));}
 inline int cellKey(int x,int y){return (y+1024)*2048+(x+1024);}
 inline V2 cellCenter(int x,int y){return {(x+0.5f)*CellSize,(y+0.5f)*CellSize};}
 struct Spawn {V3 p{-1160,1110,6};float yaw=0;int road=-1;};
+struct Route {
+    std::vector<int> roads, nodes;
+    std::vector<V3> line;
+    float distance=0;
+};
+struct Course {
+    std::string_view name{},story{};
+    Zone zone=Zone::Crown;
+    int laps=1,rating=1; // Track difficulty from 1 to 5.
+    bool circuit=false;
+    Spawn pad{};
+    Route route; // One lap, start to stripe. roads[i] is the road under line[i].
+    std::vector<float> arc,width,curvature,pace;
+    std::vector<float> checkpoints; // Ordered distances. The last one is the finish.
+    struct Turn {float s,angle,speed; int road;}; // Degrees. Right is positive.
+    std::vector<Turn> turns;
+    float length()const{return route.distance;}
+    Hit at(float s)const; // Travel tangent, metres along the lap. Negative on the starting grid.
+    float targetSpeed(float s)const;
+};
 struct City {
+    std::array<Course,8> courses{};
     std::vector<Road> roads;
     std::vector<Junction> nodes;
     std::vector<Lot> lots;
@@ -268,6 +289,7 @@ void buildYards(City& city);
 void siteTowers(const City& city,Cell& cell);
 void indexFixtures(City& city);
 float junctionSetback(const City& city,const Road& r,int node);
+void buildCourses(City& city);
 City makeCity();
 Light signalAt(const City& city,int node,int road,double seconds,bool leftTurn=false);
 bool hasLeftTurn(const City& city,int node,int road);
@@ -277,11 +299,6 @@ Spawn laneSpawn(const City& city,int road,float s,bool forward=true);
 inline bool atStop(V3 p, V3 target) {
     return std::abs(p.z - target.z) < 1.f && len2(p.xy() - target.xy()) < 12.f * 12.f;
 }
-struct Route {
-    std::vector<int> roads, nodes;
-    std::vector<V3> line;
-    float distance=0;
-};
 Hit routeMatch(const City& city, V3 p, V2 travel, Hit support);
 Route routeTo(const City& city, V3 from, float yaw, V3 to);
 Route routeTo(const City& city, V3 from, float yaw, V3 to, float speed);

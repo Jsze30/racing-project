@@ -255,7 +255,8 @@ class StreamedScene final : public Scene {
     UProceduralMeshComponent* body = nullptr;
     UProceduralMeshComponent* cabin = nullptr;
     std::array<UProceduralMeshComponent*,CabinControlCount> controls{};
-    std::array<UProceduralMeshComponent*,4> wheels{};
+    std::array<UProceduralMeshComponent*,4> wheels{},rings{};
+    std::pair<V2,Mat> rearOptic{};
     UProceduralMeshComponent* moving = nullptr;
     UProceduralMeshComponent* hardware = nullptr;
     Model model = Model::Kestrel;
@@ -278,9 +279,13 @@ class StreamedScene final : public Scene {
         std::array<bool,4> flat{};
         UProceduralMeshComponent* lid = nullptr;
         UProceduralMeshComponent* shell = nullptr;
-        std::array<UProceduralMeshComponent*,4> tires{};
+        std::array<UProceduralMeshComponent*,4> tires{},rings{};
+        std::optional<Model> racer;
+        int paint=0;
+        TFuture<FleetMesh> bake;
     };
-    static constexpr std::size_t PassingLimit = 8;
+    bool onGrid=false,gridReady=true;
+    static constexpr std::size_t PassingLimit = Race::Field-1;
     std::array<TrafficComponents,PassingLimit> passing{};
     std::vector<Lamp> fixtures;
     V3 focus{};
@@ -666,6 +671,108 @@ class StreamedScene final : public Scene {
         }
     }
 
+    void allocateCar(TrafficComponents& slot) {
+        if (slot.shell) return;
+        slot.shell=upload->create(false);
+        for (auto& tire:slot.tires) tire=upload->create(false);
+    }
+
+    void mountRing(UProceduralMeshComponent*& ring,const Mesh& mesh) {
+        if (!ring && !mesh.empty()) ring=upload->create(false);
+        if (ring) upload->set(ring,mesh);
+    }
+
+    // A closed road replaces the eight nearby traffic slots with garage vehicles.
+    // Limit the number of simultaneous model builds and only upload one at a time.
+    // The starting clock waits for this pass just as it waits for the local streets.
+    void updateGrid(const Game& game,bool qualityChanged) {
+        gridReady=true;
+        if (!game.race.active) {
+            if (!onGrid) return;
+            for (auto& slot:passing) {
+                slot.shell->SetVisibility(false);
+                slot.shell->ClearAllMeshSections();
+                for (auto* tire:slot.tires) {
+                    tire->SetVisibility(false);
+                    tire->ClearAllMeshSections();
+                }
+                for (auto* ring:slot.rings) if (ring) {
+                    ring->SetVisibility(false);
+                    ring->ClearAllMeshSections();
+                }
+                slot.racer.reset();
+                slot.bake=TFuture<FleetMesh>();
+                slot.style=-1;
+                slot.shell->SetCastShadow(false);
+            }
+            onGrid=false;
+            return;
+        }
+        if (!onGrid) {
+            updatePassing({},game.seconds);
+            onGrid=true;
+        }
+        const bool high=quality==Quality::High;
+        int busy=0;
+        for (auto& slot:passing) {
+            if (qualityChanged) slot.racer.reset();
+            busy+=slot.bake.IsValid();
+        }
+        bool uploaded=false;
+        for (std::size_t i=0;i<passing.size();++i) {
+            auto& slot=passing[i];
+            const auto& rival=game.race.rivals[i];
+            const Model id=rival.car.model;
+            const int paint=rival.finish;
+            if (slot.racer!=id || slot.paint!=paint) {
+                if (busy>=(high ? 3 : 2)) { gridReady=false; continue; }
+                allocateCar(slot);
+                slot.racer=id;
+                slot.paint=paint;
+                slot.bake=Async(EAsyncExecution::ThreadPool,[id,paint,high] {
+                    FleetMesh result=vehicleMesh(id,paint);
+                    result.cockpit={};
+                    result.body.append(rivalParts(id,paint));
+                    result.body=raceMesh(result.body,high ? .019f : .040f);
+                    for (Mesh& tire:result.wheels)
+                        if (!tire.empty()) tire=raceMesh(tire,high ? .012f : .023f);
+                    return result;
+                });
+                ++busy;
+            }
+            if (slot.bake.IsValid()) {
+                if (uploaded || !slot.bake.IsReady()) { gridReady=false; continue; }
+                const auto& fleet=slot.bake.Get();
+                upload->set(slot.shell,fleet.body);
+                slot.shell->SetCastShadow(high);
+                for (int j=0;j<4;++j) {
+                    upload->set(slot.tires[j],fleet.wheels[j]);
+                    mountRing(slot.rings[j],fleet.rings[j]);
+                }
+                slot.bake=TFuture<FleetMesh>();
+                uploaded=true;
+                --busy;
+            }
+            const Vehicle car=game.visibleRival(int(i));
+            const float range=len2(car.p-game.player.p);
+            const bool show=range<(high ? 1150.f*1150.f : 760.f*760.f);
+            slot.shell->SetVisibility(show);
+            if (show) {
+                upload->place(slot.shell,car.body());
+                if (range<180.f*180.f) rivalLights(motion.mesh,car);
+            }
+            for (int j=0;j<4;++j) {
+                const bool wheelVisible=show && (!spec(id).bike || j%2==0);
+                slot.tires[j]->SetVisibility(wheelVisible);
+                if (wheelVisible) upload->place(slot.tires[j],wheelFrame(car,j));
+                if (auto* ring=slot.rings[j]) {
+                    ring->SetVisibility(wheelVisible);
+                    if (wheelVisible) upload->place(ring,wheelCarrier(car,j));
+                }
+            }
+        }
+    }
+
     void updatePassing(std::span<const std::pair<const TrafficCar*,Frame>> cars, double time) {
         for (auto& slot : passing) {
             if (!slot.id || std::any_of(cars.begin(),cars.end(),[&](const auto& item) {
@@ -685,10 +792,7 @@ class StreamedScene final : public Scene {
                 it = std::find_if(passing.begin(),passing.end(),[](const auto& entry) { return !entry.id; });
                 check(it != passing.end());
                 it->id = car->id;
-                if (!it->shell) {
-                    it->shell = upload->create(false);
-                    for (auto& tire : it->tires) tire = upload->create(false);
-                }
+                allocateCar(*it);
             }
             const bool restyled = it->style != car->style;
             const bool struck = it->revision != car->damage.revision;
@@ -746,6 +850,7 @@ class StreamedScene final : public Scene {
                 moving = upload->create(false);
                 hardware = upload->create(true);
             }
+            rearOptic = fleet.rearOptic;
             undamaged = std::move(fleet.body);
             openBay = {};
             blown = {};
@@ -760,6 +865,7 @@ class StreamedScene final : public Scene {
             for (int i = 0; i < 4; ++i) {
                 if (!wheels[i] && !fleet.wheels[i].empty()) wheels[i] = upload->create(true);
                 if (wheels[i]) upload->set(wheels[i], fleet.wheels[i]);
+                mountRing(rings[i],fleet.rings[i]);
             }
         }
         if (newShape) {
@@ -785,8 +891,9 @@ class StreamedScene final : public Scene {
             for (int i=0; i<4; i+=vehicle.bike ? 2 : 1) {
                 if (blown[i]==car.damage.failed(i)) continue;
                 blown[i]=car.damage.failed(i);
-                Mesh tire;
-                wheel({tire},vehicle,i<2,i%2==0,blown[i]);
+                Mesh tire,ring;
+                wheel({tire},vehicle,i<2,i%2==0,blown[i],&ring);
+                mountRing(rings[i],ring);
                 upload->set(wheels[i],tire);
             }
         }
@@ -814,6 +921,10 @@ class StreamedScene final : public Scene {
             const bool show = exterior && (!spec(model).bike || i % 2 == 0);
             wheels[i]->SetVisibility(show);
             if (show) upload->place(wheels[i], wheelFrame(car,i));
+            if (rings[i]) {
+                rings[i]->SetVisibility(show);
+                if (show) upload->place(rings[i],wheelCarrier(car,i));
+            }
         }
 
         const double sampleTime = game.seconds + (game.paused() ? FixedDt : game.accumulator);
@@ -826,7 +937,7 @@ class StreamedScene final : public Scene {
         const bool viewChanged = (raining || game.photoView()) &&
             (len2(lens.p - lastLens.p) != 0.f || lens.yaw != lastLens.yaw || lens.pitch != lastLens.pitch ||
              lens.roll != lastLens.roll || lens.fov != lastLens.fov);
-        if (!newShape && !qualityChanged && !viewChanged && lastTime == sampleTime
+        if (gridReady && onGrid==game.race.active && !newShape && !qualityChanged && !viewChanged && lastTime == sampleTime
             && game.weather.rain == lastWeather.rain && game.weather.wet == lastWeather.wet && daylight == lastDaylight
             && lastFov == fov && lastExterior == exterior && len2(focus - car.p) == 0.f) return;
         motion.mesh.vertices.clear();
@@ -839,6 +950,9 @@ class StreamedScene final : public Scene {
         const int detail = quality == Quality::High ? 0 : 1;
         const auto placed = movingScene(motion,parts,*city,car,game.traffic,game.seconds,interior,
                                         detail,finish,eye,fov,nearby,game.weather.wet);
+        updateGrid(game,qualityChanged);
+        raceGeometry(motion.mesh,game,eye.origin);
+        if (exterior) rimAfterglow(motion.mesh,car,eye,rearOptic.first,rearOptic.second);
         game.drawTireMarks(motion.mesh,detail);
         if (raining)
             rainfall(motion.mesh,*city,car,eye,game.seconds,detail,game.weather.rain,daylight);
@@ -847,7 +961,7 @@ class StreamedScene final : public Scene {
         if (car.damage.revision && exterior) deform(parts,car,true);
         upload->set(hardware,parts,car.p,body->GetMaterial(int32(Surface::Paint)));
         upload->set(moving,motion.mesh,car.p);
-        updatePassing({nearby.data(),placed},game.seconds);
+        if (!onGrid) updatePassing({nearby.data(),placed},game.seconds);
         lastTime = sampleTime;
         lastLens = lens;
         lastDaylight = daylight;
@@ -941,7 +1055,7 @@ public:
         return fixtures;
     }
 
-    bool ready() const override { return warmed; }
+    bool ready() const override { return warmed && gridReady; }
 };
 
 } // namespace

@@ -46,7 +46,9 @@ void PhoneController::update(Game& game, Controls& input, bool focused) {
     // Send a small speed/gear readout, never positions or account data.
     using Byte = std::uint8_t;
     const auto speed = std::clamp(int(std::round(game.player.mph())),0,999);
-    const Byte mode = !focused ? 3 : pairing ? 0 : !game.paused() ? 1 : game.screen==Screen::Pause ? 2 : 3;
+    const bool resumable=game.screen==Screen::Pause ||
+        (game.screen==Screen::Race && game.race.active && !game.race.finished());
+    const Byte mode = !focused ? 3 : pairing ? 0 : !game.paused() ? 1 : resumable ? 2 : 3;
     const Byte display[]{mode, Byte(std::max(0,game.player.gear)), Byte(speed), Byte(speed>>8), acknowledged};
     Byte sample[8]{};
     std::uint32_t ageMs = 0;
@@ -72,12 +74,11 @@ void PhoneController::update(Game& game, Controls& input, bool focused) {
     if (phase != Phone::Paired) return;
     if (game.paused()) armed = false;
     if (ageMs >= 180) {
-        // Stop applying drive input immediately. A longer outage pauses the
-        // simulation even if the browser has not closed the connection.
-        if (started && ageMs >= 480) stop("Phone signal lost");
+        // Coasting is safer than holding an old pedal. Keep the neutral
+        // latch through packet jitter so the next fresh tilt still works.
         if (started && !game.paused()) {
-            armed = false;
             game.filtered.throttle = game.player.accelDemand = 0;
+            if (ageMs >= 1100) stop("Phone signal lost");
         }
         return;
     }

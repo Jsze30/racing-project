@@ -616,6 +616,7 @@ Spawn Game::waypoint(V2 target, int preferRoad) const {
 }
 
 void Game::recover() {
+    if (race.active) {raceRecover();return;}
     setVehicle(player.model, safeSpawn(*this, player.model));
     needResetRelease = true;
     notify(player.road == city->garage.road ? "West Quay Garage" : "Recovered and repaired");
@@ -713,6 +714,10 @@ void Game::frame(float delta, Controls raw) {
             localSeconds += 24.0 * FixedDt;
             if (localSeconds >= 86400) localSeconds -= 86400;
         }
+        if (race.active) {
+            race.elapsed+=FixedDt;
+            if (race.elapsed<0) continue;
+        }
         if (!raw.reset) {
             resetTime = 0;
             needResetRelease = false;
@@ -734,12 +739,15 @@ void Game::frame(float delta, Controls raw) {
         }
         if (validPose(player)) {
             const V3 from=player.freeMotion() ? previous.body().origin : previous.p;
-            traffic.tick(*city, player, seconds, FixedDt, trafficTarget(*city, player, traffic.density), from);
+            if (race.active) {
+                raceStep(FixedDt);
+                if (race.finished()) return;
+            } else traffic.tick(*city, player, seconds, FixedDt, trafficTarget(*city, player, traffic.density), from);
             if (!previous.freeMotion()) beginFlight(player,previous);
             if (player.freeMotion()) {
                 if (!previous.freeMotion()) breakTireMarks();
                 if (player.restTime>.65f || player.freeTime>(player.tumbling ? 5.5f : 7.f)) {
-                    recoverUpright(*this);
+                    if (race.active) raceRecover(); else recoverUpright(*this);
                     return;
                 }
             } else if (!player.overboard) recordTireMarks();
@@ -775,6 +783,7 @@ void Game::frame(float delta, Controls raw) {
                 filtered={};
             }
             if (player.waterTime>=1.f-1.e-5f || player.heave < -1.55f) {
+                if (race.active) {raceRecover();return;}
                 setVehicle(player.model, findSpawn(*this, lastRoad.p.xy(), lastRoad.road, true));
                 notify("Back on " + city->roads[player.road].name);
                 return;
@@ -782,7 +791,7 @@ void Game::frame(float delta, Controls raw) {
         }
         if (!validPose(player)) {
             ++emergencyResets;
-            recoverUpright(*this);
+            if (race.active) raceRecover(); else recoverUpright(*this);
             return;
         }
         if (player.overboard) {
@@ -793,10 +802,12 @@ void Game::frame(float delta, Controls raw) {
             if (rig.cut) lastLens=rig.lens;
             continue;
         }
-        wrongWayTime = againstTraffic(*city, player) ? wrongWayTime + FixedDt : 0.f;
-        const int destination = nav.destination;
-        nav.update(*city, player, FixedDt);
-        confirmArrival(*this, destination);
+        if (!race.active) {
+            wrongWayTime = againstTraffic(*city, player) ? wrongWayTime + FixedDt : 0.f;
+            const int destination = nav.destination;
+            nav.update(*city, player, FixedDt);
+            confirmArrival(*this, destination);
+        }
         const bool change=cut || (player.tumbling!=previous.tumbling && view!=View::Chase);
         rig.cut = change;
         rig.update(player, *city, filtered, screen, player.tumbling ? View::Chase : view, FixedDt);
@@ -854,6 +865,14 @@ const Jump* Game::mapJump() const {
 void Game::pinAt(V2 world, int preferRoad, float markerRadius) {
     if (!inMap()) return;
     if (preferRoad<0) {
+        for (const Course& c:city->courses) {
+            if (c.pad.road<0 || len2(world-c.pad.p.xy())>markerRadius*markerRadius) continue;
+            mapCursor=world;
+            mapLevels.assign(1,c.pad);
+            selectLevel(0);
+            mapPin.name=c.name;
+            return;
+        }
         for (const Jump& jump:Jumps) {
             if (len2(world-jump.marker())>markerRadius*markerRadius) continue;
             mapCursor=world;
@@ -902,6 +921,10 @@ void Game::pinAt(V2 world, int preferRoad, float markerRadius) {
 }
 
 void Game::select(int index) {
+    if (screen==Screen::Race && index>=0 && index<=(race.finished()?1:2)) {
+        selection=index;
+        return;
+    }
     if (screen == Screen::Garage && index >= 0 && index < ModelCount) {
         if (selection != index) previewFinish = finishes[index];
         selection = index;
@@ -914,7 +937,55 @@ void Game::select(int index) {
     }
 }
 
+bool Game::raceAction(Action command) {
+    const bool back=command==Action::Back || command==Action::Pause;
+    if (screen==Screen::Drive && !race.active && command==Action::EnterRace) {
+        const int event=nearbyRace();
+        if (event>=0) {
+            race.course=event;
+            race.choice=player.model;
+            show(*this,Screen::Race,2);
+        }
+        return true;
+    }
+    if (screen==Screen::Drive && race.active) {
+        if (command==Action::RestartRace) startRace();
+        else if (command==Action::ExitRace) exitRace();
+        else if (back) show(*this,Screen::Race);
+        else if (command==Action::Repair || command==Action::Camera || command==Action::Hud ||
+                 command==Action::QualitySwitch) return false;
+        return true;
+    }
+    if (screen!=Screen::Race) return false;
+    const bool confirm=command==Action::Confirm;
+    const int bottom=race.finished() ? 1 : 2;
+    if (command==Action::Next || command==Action::Prev) {
+        selection=(selection+(command==Action::Next ? 1 : bottom))%(bottom+1);
+    } else if (!race.active) {
+        if (back) {
+            race.course=-1;
+            show(*this,Screen::Drive);
+        } else if (command==Action::StartRace || (confirm && selection==2)) {
+            startRace();
+        } else if (confirm) {
+            selection=2;
+        } else if (command==Action::Left || command==Action::Right) {
+            const int d=command==Action::Right ? 1 : -1;
+            if (selection==0) race.choice=Model((int(race.choice)+ModelCount+d)%ModelCount);
+            if (selection==1) race.skill=std::clamp(race.skill+d,0,int(Race::levels.size())-1);
+        }
+    } else if (command==Action::ExitRace || (confirm && selection==bottom) || (back && race.finished())) {
+        exitRace();
+    } else if (command==Action::RestartRace || (confirm && selection==bottom-1)) {
+        startRace();
+    } else if (back || confirm) {
+        show(*this,Screen::Drive);
+    }
+    return true;
+}
+
 void Game::action(Action command,const Controls* pedals) {
+    if (raceAction(command)) return;
     if (screen==Screen::Pause && selection==TrafficRow &&
         (command==Action::Confirm || command==Action::Left || command==Action::Right)) {
         const int count = int(densities.size());
@@ -1215,13 +1286,7 @@ void Game::action(Action command,const Controls* pedals) {
     }
 }
 
-Vehicle Game::visible() const {
-    if (screen == Screen::Garage && selection != int(player.model)) {
-        Vehicle preview = spawnVehicle(Model(selection), {player.p, player.yaw, player.road});
-        integrateVehicle(preview, {}, *city, FixedDt, weather.wet);
-        return preview;
-    }
-    const float f = sat(float(accumulator / FixedDt));
+static Vehicle interpolateCar(const Vehicle& previous,const Vehicle& player,float f) {
     Vehicle v = player;
     v.p = lerp(previous.p, player.p, f);
     v.yaw = interpolateAngle(previous.yaw, player.yaw, f);
@@ -1239,6 +1304,20 @@ Vehicle Game::visible() const {
         b.steer = lerp(a.steer, b.steer, f);
     }
     return v;
+}
+
+Vehicle Game::visibleRival(int index)const {
+    const Race::Rival& r=race.rivals[index];
+    return interpolateCar(r.previous,r.car,sat(float(accumulator/FixedDt)));
+}
+
+Vehicle Game::visible() const {
+    if (screen == Screen::Garage && selection != int(player.model)) {
+        Vehicle preview = spawnVehicle(Model(selection), {player.p, player.yaw, player.road});
+        integrateVehicle(preview, {}, *city, FixedDt, weather.wet);
+        return preview;
+    }
+    return interpolateCar(previous,player,sat(float(accumulator/FixedDt)));
 }
 
 Lens Game::camera() const {

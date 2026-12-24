@@ -1,4 +1,4 @@
-#include "NSVehicle.h"
+#include "NSGame.h"
 #include <span>
 
 namespace night {
@@ -19,6 +19,14 @@ struct SweepBody {
     V2 bias(V2 f) const { return f * shift + right(f) * lean; }
     V2 center() const { return start.xy() + bias(first); }
     V2 finish() const { return end.xy() + bias(last); }
+
+    // Lean expands the rider's clearance, but torque acts on the chassis.
+    V2 chassisArm(V2 arm) const {
+        if (lean == 0) return arm;
+        const float side = cross(first, arm);
+        const float width = half.y - std::abs(lean);
+        return arm + right(first) * (clamp(side, -width, width) - side);
+    }
 
     void advance(float t) {
         start = lerp(start, end, t);
@@ -290,15 +298,9 @@ static float inverseAt(const SweepBody& body, V2 arm, V2 axis) {
 // Otherwise a hard corner strike can leave the bumper driving through a post.
 static void resolveImpact(SweepBody& a, SweepBody& b, Contact hit, Vehicle& player, bool live, float dt) {
     const V2 n = hit.normal, t = right(n);
-    const V2 armB = (a.start - b.start).xy() + hit.arm;
+    const V2 armB = b.chassisArm((a.start - b.start).xy() + hit.arm);
     const V2 rb = b.invMass > 0 ? armB - b.first * b.offset : V2{};
-    // Lean expands the rider's clearance, not the width of the chassis.
-    // Map the contact back to the motorcycle before computing its torque.
-    if (a.lean != 0) {
-        const float side = cross(a.first, hit.arm);
-        const float width = a.half.y - std::abs(a.lean);
-        hit.arm += right(a.first) * (clamp(side, -width, width) - side);
-    }
+    hit.arm = a.chassisArm(hit.arm);
     const V2 ra = hit.arm - a.first * a.offset;
     const V2 va = a.velocity + right(ra) * a.spin;
     const V2 vb = b.velocity + right(rb) * b.spin;
@@ -481,47 +483,43 @@ static void releaseLane(TrafficCar& car, const SweepBody& body, const City& city
     car.progress = car.arcLength = car.indicator = 0;
 }
 
+static SweepBody vehicleSweep(const Vehicle& v, V3 previous, float previousYaw) {
+    const Spec& s = spec(v.model);
+    const float lean = s.bike ? .5f * s.height * std::sin(v.roll) : 0.f;
+    const float radius = s.bike ? .33f * s.wheelbase : .28f * s.length;
+    SweepBody body{previous, v.p, dir(previousYaw), dir(v.yaw),
+                   {.5f * s.length, .5f * s.width + std::abs(lean)}, s.height, lean,
+                   (s.frontWeight - .5f) * s.wheelbase, 1 / s.mass, 1 / (s.mass * radius * radius),
+                   v.velocity.xy(), v.yawRate};
+    if (v.freeMotion()) {
+        body.end.z+=v.heave;
+        if (v.tumbling) {
+            // Resolve the rotating footprint against scenery from its low
+            // edge. Wheel and roof support are handled by the 3D solver.
+            body.end.z=v.p.z;
+            body.start.z=v.p.z;
+        }
+    }
+    fitShell(body, v.damage, s);
+    if (v.overboard) body.correction=0;
+    return body;
+}
+
 // Both dynamics and lane following have predicted the end of the step. Visit
 // contacts in time order and resweep the remaining motion after each impulse,
 // including cars knocked off their lanes into a second car or a barrier.
 static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
-                          std::span<TrafficCar> cars, const V3* previousCars, std::vector<Breakage>* broken) {
+                          std::span<SweepBody> bodies, std::vector<Breakage>* broken) {
     if (dt <= 0) return;
-    const Spec& s = spec(v.model);
+    if (broken) for (auto& entry : *broken) entry.age = std::min(60.f, entry.age + dt);
     const float integratedZ = v.p.z, pitchRate = v.pitchRate, rollRate = v.rollRate;
     v.impact = approach(v.impact, 0, 5.f * dt);
     v.crashAge = std::min(60.f,v.crashAge+dt);
     v.crashDelta = std::max(0.f, v.crashDelta - 105.f * dt);
     v.scrapeSpeed = std::max(0.f, v.scrapeSpeed - 90.f * dt);
-    const float lean = s.bike ? .5f * s.height * std::sin(v.roll) : 0.f;
-    const float radius = s.bike ? .33f * s.wheelbase : .28f * s.length;
-    std::array<SweepBody, Traffic::Capacity + 1> bodies;
+    const int count = int(bodies.size());
     SweepBody& player = bodies[0];
-    player = {previous, v.p, dir(v.yaw - v.yawRate * dt), dir(v.yaw),
-              {.5f * s.length, .5f * s.width + std::abs(lean)}, s.height, lean,
-              (s.frontWeight - .5f) * s.wheelbase, 1 / s.mass, 1 / (s.mass * radius * radius),
-              v.velocity.xy(), v.yawRate};
-    if (v.freeMotion()) {
-        player.end.z+=v.heave;
-        if (v.tumbling) {
-            // Resolve the rotating footprint against scenery from its low
-            // edge. Wheel and roof support are handled by the 3D solver.
-            player.end.z=v.p.z;
-            player.start.z=v.p.z;
-        }
-    }
-    fitShell(player, v.damage, s);
-    if (v.overboard) player.correction=0;
-    const int count = 1 + int(cars.size());
-    for (int i = 1; i < count; ++i) {
-        TrafficCar& c = cars[i - 1];
-        const float r = .56f * c.halfLength();
-        bodies[i] = {previousCars[i - 1], c.p, dir(c.yaw - c.yawRate * dt), dir(c.yaw),
-                     {c.halfLength(), c.halfWidth()}, c.height(), 0, 0,
-                     1 / c.mass(), 1 / (c.mass() * r * r), c.velocity.xy(), c.yawRate};
-        bodies[i].car = &c;
-        fitTrafficShell(bodies[i], c);
-    }
+    player = vehicleSweep(v, previous, v.yaw - v.yawRate * dt);
 
     float remaining = dt;
     for (int pass = 0; pass < 16; ++pass) {
@@ -530,7 +528,10 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
         for (int i = 0; i < count; ++i) {
             const SweepBody& a = bodies[i];
             if (a.correction <= 0) continue;
-            if (i == 0 || a.touched || cars[i - 1].hold < 0) {
+            // Rival drivers manage their own spacing. Only the player sweeps
+            // against them, while ordinary traffic can also hit one another.
+            if (i != 0 && !a.car) continue;
+            if (i == 0 || a.touched || a.car->hold < 0) {
                 Contact wall;
                 sweepScenery(wall, city, a, broken, i == 0 && v.freeMotion() ? previous.z : 0.f);
                 if (wall.precedes(hit)) {
@@ -584,9 +585,6 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
             b.redirect(-hit.normal * std::min(b.correction, push * b.invMass), remaining);
     }
 
-    for (int i = 1; i < count; ++i)
-        if (bodies[i].touched) releaseLane(cars[i - 1], bodies[i], city, previousCars[i - 1].z, dt);
-
     if (v.overboard) return;
     // Dynamics stores vertical motion as deck motion plus suspension travel.
     // Changing the ground reference after a slide must not launch the body.
@@ -613,14 +611,58 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
 }
 
 void Traffic::resolveContacts(const City& city, Vehicle& player, V3 previous, const V3* previousCars, float dt) {
+    if (dt <= 0) return;
     const std::size_t count = std::min<std::size_t>(cars.size(), Capacity);
-    for (auto& entry : broken) entry.age = std::min(60.f, entry.age + dt);
-    solveContacts(city, player, previous, dt, {cars.data(), count}, previousCars, &broken);
+    std::array<SweepBody, Capacity + 1> bodies;
+    for (std::size_t i = 0; i < count; ++i) {
+        TrafficCar& c = cars[i];
+        const float r = .56f * c.halfLength();
+        auto& body = bodies[i + 1];
+        body = {previousCars[i], c.p, dir(c.yaw - c.yawRate * dt), dir(c.yaw),
+                {c.halfLength(), c.halfWidth()}, c.height(), 0, 0,
+                1 / c.mass(), 1 / (c.mass() * r * r), c.velocity.xy(), c.yawRate};
+        body.car = &c;
+        fitTrafficShell(body, c);
+    }
+    solveContacts(city, player, previous, dt, {bodies.data(), count + 1}, &broken);
+    for (std::size_t i = 0; i < count; ++i)
+        if (bodies[i + 1].touched) releaseLane(cars[i], bodies[i + 1], city, previousCars[i].z, dt);
+}
+
+void Game::raceContacts(V3 from, float dt) {
+    if (dt <= 0) return;
+    std::array<SweepBody, Race::Field> bodies;
+    for (std::size_t i = 0; i < race.rivals.size(); ++i) {
+        const auto& rival = race.rivals[i];
+        bodies[i + 1] = vehicleSweep(rival.car, rival.previous.p, rival.previous.yaw);
+    }
+    solveContacts(*city, player, from, dt, bodies, &traffic.broken);
+    for (std::size_t i = 0; i < race.rivals.size(); ++i) {
+        const auto& body = bodies[i + 1];
+        if (!body.touched) continue;
+        auto& rival = race.rivals[i];
+        Vehicle& car = rival.car;
+        // The driver rebuilds its pose from distance and offset each step.
+        // Carry over the solved displacement so it cannot snap through us.
+        const V2 forward = dir(car.yaw);
+        const V2 shift = body.end.xy() - car.p.xy();
+        rival.progress.distance += dot(forward, shift);
+        rival.offset += cross(forward, shift);
+        // Keep the lateral impulse for steering recovery, but cap the speed
+        // gain from a rear hit so it cannot launch the driver down the course.
+        const V2 delta = body.velocity - car.velocity.xy();
+        rival.speed = std::max(0.f, rival.speed + std::min(3.f, dot(forward, delta)));
+        car.p = body.end;
+        car.yaw = heading(body.last);
+        car.yawRate = body.spin;
+        car.velocity = {body.velocity, car.velocity.z};
+    }
 }
 
 void constrainVehicle(Vehicle& v, const City& city, V3 previous, float dt) {
     // Spawn probes need the same footprint correction without recording damage.
-    solveContacts(city, v, previous, dt, {}, nullptr, nullptr);
+    std::array<SweepBody, 1> bodies;
+    solveContacts(city, v, previous, dt, bodies, nullptr);
 }
 
 } // namespace night

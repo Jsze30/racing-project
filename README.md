@@ -25,6 +25,18 @@ Tap **Space** in a turn to step the rear tires out.
 Hold it through a bend for a longer drift, then ease off the throttle and countersteer to recover.
 Staying on full throttle at full lock for several seconds can spin the car.
 
+## Street races
+
+Stop on a yellow grid and press **Space** to enter.
+You can also click a yellow flag on the atlas, teleport with **Space**, then press **Space** again to open the event.
+Each district has a course with its own rating, route preview and lap count.
+Pick a vehicle and set rival skill from Rookie to Elite.
+Cars race cars and bikes race bikes, with eight rivals and no civilian traffic.
+
+Follow the yellow gates in order.
+Hold **Backspace** to recover, press **Y** to restart, or use **Esc** to resume, restart or leave the race.
+The finish screen shows the placing, individual laps and total time.
+
 ## City atlas
 
 Pick one of eight district waypoints or click anywhere on the map to drop a custom pin.
