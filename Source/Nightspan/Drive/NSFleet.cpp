@@ -193,34 +193,56 @@ void playerLights(std::vector<Lamp>& lamps, const Vehicle& v, const Frame& body)
         lamps.push_back({body.point({stop.x,0,stop.z}),0xfff6e8,9,285,rearward,49});
 }
 
-// A shallow penumbra below the chassis keeps the tires grounded even at night
-// under a large light source. Use the deck plane, independent of suspension.
-void contactPatch(Geo g, float length, float width, bool bike) {
-    constexpr float widths[]{-.5f,-.37f,0,.37f,.5f};
-    constexpr float lengths[]{-.5f,-.37f,-.25f,.25f,.37f,.5f};
+// Fit the player shadow to the road at each axle. A single tangent
+// plane can cut through a changing crown or lift off its far side.
+void contactPatch(Geo g, const City& city, float length, float width, const Vehicle* player = nullptr) {
+    const Spec* s = player ? &spec(player->model) : nullptr;
+    const bool bike = s && s->bike;
     const float outerWidth = width + (bike ? .33f : .63f);
     const float outerLength = length + (bike ? .24f : .45f);
+    const float axleX = s ? .5f*s->wheelbase : .25f*outerLength;
+    const float axleY = s && !bike ? .5f*s->track : .25f*outerWidth;
+    const float lean = bike ? std::sin(player->roll) : 0.f;
+    // Rear and front tread centers follow the rounded sections in suspension.
+    const float offsets[]{.09f*lean,.06f*lean};
+    float heights[2][3]{};
+    if (player) {
+        for (int i=0; i<2; ++i) {
+            for (int j=0; j<3; ++j) {
+                const V3 p = g.frame.point({i ? axleX : -axleX,offsets[i] + (j-1)*axleY,0});
+                const Hit hit = city.sample(p,player->road);
+                if (hit.valid() && std::abs(hit.groundZ-p.z) < 1.f) heights[i][j] = hit.groundZ-p.z;
+            }
+        }
+    }
+    auto axleHeight = [&](int i, float y) {
+        const float t = (y-offsets[i])/axleY;
+        return lerp(heights[i][1],heights[i][t > 0 ? 2 : 0],std::abs(t));
+    };
+    const float a = axleX/outerLength;
+    const float lengths[]{-.5f,-.37f,-a,a,.37f,.5f};
+    constexpr float widths[]{-.5f,-.37f,0,.37f,.5f};
     for (int i=0; i<6; ++i) {
         for (int j=0; j<5; ++j) {
             const float x = lengths[i], y = widths[j];
             const float edge = smooth(.5f,.275f,std::abs(y)) * smooth(.5f,.258f,std::abs(x));
-            const float opacity = edge * (bike ? .74f : .93f);
-            const auto k = g.vertex({x*outerLength,y*outerWidth,.018f},Up,{x+.5f,y+.5f},
-                                    {0x05040c,1,0,opacity,Surface::Shade});
+            float opacity = edge * (bike ? .74f : .93f);
+            V3 p{x*outerLength,y*outerWidth,.018f};
+            if (player) {
+                // Leave the outer fade clear of reflected lamps.
+                if ((i == 2 || i == 3) && j > 0 && j < 4) {
+                    p.y = offsets[i-2] + (j-2)*axleY;
+                    if (bike) opacity = j == 2 ? .84f : .51f;
+                    else opacity = j == 2 ? .93f : .77f;
+                }
+                p.z += lerp(axleHeight(0,p.y),axleHeight(1,p.y),.5f+.5f*p.x/axleX);
+            }
+            const auto k = g.vertex(p,Up,{x+.5f,y+.5f},{0x05040c,1,0,opacity,Surface::Shade});
             if (!i || !j) continue;
             g.face(k-6,k-1,k);
             g.face(k-6,k,k-5);
         }
     }
-}
-
-Frame groundFrame(const City& city, const Vehicle& v) {
-    const Hit hit = city.sample(v.p,v.road);
-    const V2 axis = unit(hit.tangent.xy());
-    const V2 grade = axis*(hit.tangent.z/std::max(.01f,len(hit.tangent.xy())))
-                   - right(axis)*std::tan(hit.bank);
-    const V2 f = dir(v.yaw), r = right(f);
-    return {{v.p.xy(),hit.groundZ},{f,dot(grade,f)},{r,dot(grade,r)},Up};
 }
 
 const Mesh& cachedShell(const TrafficCar& car, int detail) {
@@ -273,7 +295,7 @@ void streetTraffic(Tile& out, const City& city, const Traffic& traffic,
         out.mesh.append(cachedShell(car,level),frame);
         trafficMovingParts({out.mesh,frame},car,time,level);
         if (d2 < 95.f*95.f)
-            contactPatch({out.mesh,frame},car.style == 1 ? 4.8f : 4.1f,1.8f,false);
+            contactPatch({out.mesh,frame},city,car.style == 1 ? 4.8f : 4.1f,1.8f);
         if (d2 >= range*range || std::abs(delta.z) > 4.f + .08f*len(delta.xy())) continue;
         auto candidate = std::pair{d2,&car};
         for (int i = 0; i < count && candidate.second; ++i)
@@ -336,7 +358,7 @@ void movingScene(Tile& out, Mesh& hardware, const City& city, const Vehicle& pla
                  double time, bool cockpit, int detail, int finish, const Frame& eye, float horizontalFov) {
     const Geo body{hardware,player.body()};
     const Spec& s = spec(player.model);
-    contactPatch({out.mesh,groundFrame(city,player)},s.length,s.width,s.bike);
+    contactPatch({out.mesh,pose(player.p,player.yaw)},city,s.length,s.width,&player);
     movingParts(body,player,time);
     if (cockpit) liveCabin(body,player);
     if (player.model == Model::Kite) kiteSuspension(body,player);

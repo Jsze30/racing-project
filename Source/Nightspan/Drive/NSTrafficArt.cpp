@@ -347,8 +347,15 @@ void mirror(Geo g,V3 mount,Mat paint,bool van,bool near) {
     g.beam(mount-V3{0,.029f*side,.015f},mount+V3{-.036f,.111f*side,.023f},.052f,.035f,Trim);
 }
 
-// Bow the tinted panes over a dark seal. A slight sky tint at the header
-// keeps the reflection readable on traffic outside the player's probe.
+// Traffic has no local reflection probe. Pick up sky color toward the
+// header and spread direct lamp highlights over the wet glass.
+Mat trafficGlass(RGB tint,float sky) {
+    Mat pane=glass(mixColor(tint,0x57748c,sky));
+    pane.glow=.065f;
+    pane.rough=.23f;
+    return pane;
+}
+
 void glazing(Geo g,V3 a,V3 b,V3 c,V3 d,RGB tint) {
     const V3 n=unit(cross(b-a,d-a));
     const V3 rise=unit(b-a), acrossPane=unit(d-a);
@@ -361,13 +368,60 @@ void glazing(Geo g,V3 a,V3 b,V3 c,V3 d,RGB tint) {
             V3 p=lerp(left,right,.018f+.964f*v);
             V3 normal=n+rise*(.20f*(u-.5f))+acrossPane*(.32f*(v-.5f));
             float height=(p.z-low)/(high-low);
-            Mat pane=glass(mixColor(tint,0x57748c,.53f*sat(height)));
-            pane.glow=.065f;
+            Mat pane=trafficGlass(tint,.53f*sat(height));
             const float bow=(u==.5f && v==.5f) ? .015f : .003f;
             auto k=g.vertex(p+n*bow,normal,{u,v},pane);
             if (!u || !v) continue;
             g.face(k-4,k-3,k);
             g.face(k-4,k,k-1);
+        }
+    }
+}
+
+// Join the bowed glass to the roof and hood. Split the normals at the
+// painted header and rubber cowl so only the pane carries the reflection.
+void windshield(Geo g,V3 roof,V3 hood,Mat paint) {
+    const V3 lateral{0,1,0}, down=hood-roof;
+    const V3 n=unit(cross(down,lateral));
+    constexpr float wrap=.034f, bow=.018f;
+    for (float s:{-1.f,-.72f,0.f,.72f,1.f}) {
+        const float edge=s*s, corner=edge*edge;
+        const float start=.083f+.038f*corner, end=.94f-.082f*corner;
+        V3 top{roof.x,s*(roof.y-.052f),roof.z}, foot{hood.x,s*(hood.y-.071f),hood.z};
+        V3 column[3];
+        for (int i=0;i<3;++i) {
+            const float u=i*.5f;
+            V3 p=lerp(roof,hood,lerp(start,end,u));
+            const float width=p.y-.066f-(i==1 ? 0.f : .022f*corner);
+            p.y=s*width;
+            column[i]=p+n*(.01f+wrap*(1-edge)+4*bow*u*(1-u));
+            V3 tangent=down*(end-start)+n*(4*bow*(1-2*u));
+            tangent.y*=s;
+            V3 normal=cross(tangent,lateral*width-n*(2*wrap*s));
+            Mat pane=trafficGlass(0x101d2b,(1-u)*(.65f-.19f*edge));
+            g.vertex(column[i],normal,{u,s*.5f+.5f},pane);
+        }
+        V3 header=cross(column[0]-top,lateral);
+        V3 cowl=cross(foot-column[2],lateral);
+        auto k=g.vertex(top,header,{},paint);
+        g.vertex(column[0],header,{},paint);
+        g.vertex(column[2],cowl,{},Trim);
+        g.vertex(foot,cowl,{},Trim);
+        // Seven vertices per column, three glass and two per border.
+        if (s!=-1) {
+            for (auto j:{k-3,k-2,k,k+2}) {
+                g.face(j-7,j-6,j+1);
+                g.face(j-7,j+1,j);
+            }
+        }
+        if (s==1) {
+            V3 mid=lerp(roof,hood,.5f), lip=column[1]+V3{0,.018f,0}+n*.006f;
+            for (float side:{-1.f,1.f}) {
+                flank(g,side,top,column[0],column[1],lip,Trim);
+                flank(g,side,lip,column[1],column[2],foot,Trim);
+                flank(g,side,roof,top,lip,mid,paint);
+                flank(g,side,mid,lip,foot,hood,paint);
+            }
         }
     }
 }
@@ -408,7 +462,8 @@ void greenhouse(Geo g,const TrafficProfile& p,int style,int detail,Mat paint) {
     };
     if (van) across(g,a,c,paint);
     else screen(a,c,0x122333);
-    screen(d,b,0x203748);
+    if (detail) screen(d,b,0x203748);
+    else windshield(g,d,b,paint);
     Mat roof=style==Compact ? lacquer(0x202933) : paint;
     V3 peak{-.12f,e.y+.027f,p.roof};
     if (!detail) {

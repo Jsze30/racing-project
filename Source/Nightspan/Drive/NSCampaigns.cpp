@@ -9,13 +9,15 @@ constexpr Mat Chrome=steel(0xb7bbc4);
 constexpr Mat Enamel{0x201c29,.29f,.26f};
 constexpr RGB Edges[]={0xff389b,0x12e5ff,0xb04eff,0xff4924,0x62a8ff,0x12ffe7,0xff962f,0xff223b};
 
-// Use the same direction of travel on both sides of the street, but start
-// opposite frontages half a rotation apart. No dependence on tile build order.
+// Count in the same direction on both curbs. Crown splits even and odd entries
+// between curbs. Lantern shares the full rotation, starting half a cycle apart.
 int streetSlot(const Lot& lot,float pitch,int count) {
     V2 along=right(dir(lot.yaw));
     bool reverse=(std::abs(along.x)>std::abs(along.y) ? along.x : along.y)<0;
     float station=dot(lot.base.xy(),reverse ? -along : along);
-    int slot=static_cast<int>(std::floor(station/pitch))+(reverse ? count/2 : 0);
+    int slot=lot.zone==Zone::Crown
+        ? 2*static_cast<int>(std::round(station/pitch))+int(reverse)
+        : static_cast<int>(std::floor(station/pitch))+(reverse ? count/2 : 0);
     return (slot%count+count)%count;
 }
 
@@ -437,21 +439,24 @@ void campaignGeometry(Tile& out,const Lot& lot,int detail) {
         span-=1.f;
         high=(lot.height>=26 ? 15.f : lot.height>=15 ? 11.6f : lot.height)-.55f;
         if (pick<54 && high-low>=4.9f) {
-            constexpr int campaigns[]={5,2,6,1,7};
-            ad=campaigns[streetSlot(lot,24.f,std::size(campaigns))];
+            constexpr int campaigns[]={2,6,3,5,1,7,0,4};
+            ad=campaigns[streetSlot(lot,32.f,std::size(campaigns))];
             float ceiling=std::min(lot.height,rng.range(47.f,59.f));
             if (lot.height>=33.f) {
                 crownDisplay(out,g.local({front,0,0}),span,side,ceiling,ad,detail);
                 return;
             }
         } else if (pick<65 && high-low>=4.9f) {
+            constexpr std::string_view signs[]={"DESK","LOBBY","HOTEL","ROOMS"};
             blade=true;
-            copy=rng.index(2) ? "HOTEL" : "ROOMS";
-            trim=pick%2 ? 0xff318c : 0xff9c32;
+            copy=signs[streetSlot(lot,40.f,std::size(signs))];
+            trim=rng.index(2) ? 0xff9c32 : 0xff318c;
         } else {
-            copy=rng.index(2) ? "SALTGLASS HOTEL" : "DRY ROOMS";
-            reverse="HOTEL";
-            trim=0xff9229;
+            constexpr std::string_view signs[]={"LOBBY BAR","SALTGLASS HOTEL","NIGHT DESK","DRY ROOMS"};
+            copy=signs[streetSlot(lot,32.f,std::size(signs))];
+            reverse=copy.substr(copy.rfind(' ')+1);
+            ink=rng.index(2) ? 0xffdfac : 0xffe6cf;
+            trim=reverse=="BAR" ? 0xff7383 : reverse=="DESK" ? 0xb6daff : 0xff9229;
         }
         break;
     }

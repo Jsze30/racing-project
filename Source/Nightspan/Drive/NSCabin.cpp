@@ -678,17 +678,36 @@ Frame handHold(const Spec& s,float side) {
 }
 
 void switchgear(Geo g,const Spec& s,float side) {
-    V3 out=rightAxis*side;
-    g.tube(out*(-.115f),out*.077f,.012f,satin,10,false);
-    g.tube(out*(-.062f),out*.064f,.017f,rubber(),14,false);
+    const V3 out=rightAxis*side;
+    g.tube(-.068f*out,.065f*out,.017f,rubber(),12,false);
     g.tube(out*.064f,out*.076f,.018f,gunmetal,10);
     g.tube(out*.076f,out*.078f,.012f,satin,8);
-    g.tube(out*(-.068f),out*(-.062f),.024f,gunmetal,16);
-    g.tube(out*(-.104f),out*(-.068f),.029f,hide,12);
-    Geo pod=g.local(out*(-.086f),0,-.55f);
-    bezel(pod,{-.032f,0,.003f},.029f,.023f,.013f,side>0?Mat(0xb53629):gunmetal,.003f,8);
-    ink(pod,{-.033f,0,.007f},.014f,.002f,dialInk);
-    g.box({-.009f,-side*.084f,-.028f},{.023f,.021f,.012f},gunmetal);
+    g.cone(-.069f*out,-.062f*out,.025f,.016f,graphite,12,false);
+    Geo housing=along(g,-.106f*out,{});
+    padded(housing,hide,{{0,0,.024f,.024f},{.004f,0,.03f,.029f},
+           {.034f,0,.03f,.029f},{.039f,0,.025f,.025f}},12,.13f);
+
+    // Set the switch faces into a common rubber gaiter under the thumb.
+    Geo pod=g.local(-.086f*out,0,-.55f);
+    bezel(pod,{-.032f,0,0},.033f,.029f,.012f,suede,.002f,8);
+    const Mat mark=s.electric?aqua:dialInk;
+    if (side>0) {
+        Geo rocker=pod.local({-.036f,0,0},0,-.14f);
+        bezel(rocker,{},.027f,.024f,.009f,s.electric?graphite:Mat{0xc53728,.36f},.0025f,12);
+        auto arc=[](int i,float r) {
+            V2 d=dir(.61f+i*(Tau-1.22f)/12);
+            return V3{-.0004f,r*d.y,r*d.x-.0007f};
+        };
+        for (int i=0;i<12;++i)
+            rocker.quad(arc(i,.006f),arc(i+1,.006f),arc(i+1,.0045f),arc(i,.0045f),mark);
+        ink(rocker,{-.0004f,0,.004f},.0017f,.006f,mark);
+    } else {
+        thumbwheel(pod.local(V3{},0,0,Pi*.5f),{-.034f,0,0});
+        for (float h : {-1.f,1.f})
+            pod.tri({-.0324f,.010f*h,-.003f*h},{-.0324f,.010f*h,.003f*h},{-.0324f,.0137f*h,0},mark);
+    }
+    bezel(g.local({-.023f,-.085f*side,-.026f},0,.47f),{},.023f,.013f,.019f,gunmetal,.002f,8);
+
     V3 pivot{.056f,-.102f*side,.003f}, bend{.074f,-.051f*side,0};
     V3 tip{.068f,side*(s.electric?.026f:.059f),-.013f};
     g.beam(-.11f*out,pivot,.019f,.025f,gunmetal);
@@ -698,14 +717,31 @@ void switchgear(Geo g,const Spec& s,float side) {
     g.cone(bend,tip,.009f,.005f,satin,8);
     g.ellipsoid(tip,{.009f,.009f,.009f},satin,8,4);
     if (side>0 && !s.electric) {
-        V3 tank{.052f,-.119f,.022f};
+        const V3 tank{.052f,-.119f,.022f};
         g.beam(pivot,tank,.012f,.009f,gunmetal);
-        g.tube(tank,tank+.029f*Up,.022f,Mat(0xb87538,.24f,.08f,.13f),16,false);
-        g.tube(tank+.029f*Up,tank+.043f*Up,.022f,Mat(0xedd9af,.41f,.03f,.09f),16,false);
-        g.tube(tank+.04f*Up,tank+.051f*Up,.025f,suede,16);
-        g.tube(tank-.005f*Up,tank+.006f*Up,.024f,gunmetal,16);
-        for (float z : {.016f,.032f})
-            g.beam(tank+V3{-.022f,-.008f,z},tank+V3{-.022f,.008f,z},.002f,.002f,suede);
+        // Keep the cup upright despite the downward sweep of the grip.
+        const Frame hand=handHold(s,side);
+        Geo cup=along(g,tank,tank+V3{hand.x.z,hand.y.z,hand.z.z});
+        cup.cone({0,0,-.005f},{0,0,.004f},.015f,.021f,graphite,16);
+        cup.cone({0,0,.004f},{0,0,.028f},.021f,.022f,Mat{0xd29451,.32f,.03f,.17f},16,false);
+        cup.cone({0,0,.028f},{0,0,.040f},.022f,.0225f,Mat{0xefdfbe,.42f,.03f,.13f},16,false);
+        // Wrap both fill marks around the facets of the tapered reservoir.
+        for (float z : {.013f,.032f}) {
+            auto tick=[&](int i,float h) {
+                return V3{dir(Pi+i*Tau/16)*(.0214f+(h-.004f)/24),h};
+            };
+            for (int i=-1;i<1;++i)
+                cup.quad(tick(i,z),tick(i+1,z),tick(i+1,z+.0016f),tick(i,z+.0016f),hide);
+        }
+        // Fluted screw cap with a rolled shoulder and an inset top.
+        auto lid=[](int i,int j) {
+            constexpr float z[]={.039f,.046f,.049f,.048f};
+            constexpr float r[]={.0235f,.025f,.021f,.016f};
+            return V3{dir(Tau*i/24)*(r[j]-(j==1 && i%2?.002f:0.f)),z[j]};
+        };
+        ringSurface(cup,24,4,lid,[](int i,int j) {
+            return j==3 || (j<2 && i%2)?suede:gunmetal;
+        });
     }
 }
 
@@ -747,27 +783,67 @@ void bars(Geo g,const Spec& s) {
     const Frame pivot=headstock(s);
     const Mat finish{s.electric?s.color:0x969d9fu,.3f,.76f,.07f};
     Geo clamp=g.local(pivot);
-    padded(clamp,graphite,{{-.023f,0,.045f,.124f},{.014f,0,.05f,.133f},
-           {.022f,0,.045f,.12f}},16,.41f);
-    clamp.cone({0,0,.021f},{0,0,.026f},.032f,.029f,machined,16);
-    clamp.tube({0,0,.026f},{0,0,.036f},.021f,finish,6);
-    clamp.tube({0,0,.036f},{0,0,.037f},.011f,suede,8);
+    // Mill a waist between the steering stem and each fork boss.
+    auto bridge=[](int i,int j) {
+        constexpr V2 section[]={{0,.042f},{.018f,.040f},{.043f,.033f},{.054f,.032f},
+                                {.085f,.040f},{.103f,.040f},{.12f,.034f},{.132f,.017f}};
+        const auto [y,r]=section[std::abs(j-7)];
+        const V2 profile[]={{r,.016f},{r,-.013f},{r-.006f,-.019f},{.006f-r,-.019f},
+                            {-r,-.013f},{-r,.016f},{.005f-r,.021f},{.01f-r,.022f},
+                            {r-.01f,.022f},{r-.005f,.021f}};
+        return V3{profile[i].x,j<7?-y:y,profile[i].y};
+    };
+    ringSurface(clamp,10,15,bridge,[&](int i,int) {
+        return i==6 || i==9 ? (s.electric?finish:satin) : graphite;
+    },true,rightAxis,rightAxis);
+    clamp.cone({0,0,.021f},{0,0,.026f},.032f,.029f,suede,16);
+    // The stem is open on the Kite and sealed under a titanium cap on the Wraith.
+    if (s.electric) {
+        padded(clamp,finish,{{.025f,0,.026f,.026f},{.031f,0,.022f,.022f},
+                             {.032f,0,.019f,.019f}},16,0);
+        // Opposed holes for a pin spanner.
+        for (float side : {-1.f,1.f}) {
+            const V3 pin{.008f*side,.010f*side,.0323f};
+            clamp.cone(pin-.001f*Up,pin,.004f,.0024f,suede,6);
+        }
+    } else {
+        auto nut=[](int i,int j) {
+            constexpr float z[]={.025f,.025f,.034f,.036f,.036f,.034f,.025f};
+            constexpr float r[]={.010f,.023f,.023f,.019f,.012f,.010f,.010f};
+            const float flat=(j==1 || j==2) && i%2 ? .8660254f : 1.f;
+            return V3{dir(Tau*i/12)*(r[j]*flat),z[j]};
+        };
+        ringSurface(clamp,12,7,nut,[](int,int j){return j>=5 || j==0?suede:machined;},false);
+    }
     for (float side : {-1.f,1.f}) {
         Frame hand=handHold(s,side);
         V3 bolt{s.electric?0.f:.006f,.096f*side,0};
-        clamp.tube(bolt-.108f*Up,bolt+.026f*Up,.03f,finish,12);
+        clamp.tube(bolt-.108f*Up,bolt+.026f*Up,.03f,finish,16);
         clamp.cone(bolt+.026f*Up,bolt+.031f*Up,.025f,.021f,gunmetal,12);
         clamp.tube(bolt+.031f*Up,bolt+.036f*Up,.014f,
                    Mat{s.electric?0x578c92u:0xc19454u,.29f,.73f,.14f},6);
         clamp.tube(bolt+.036f*Up,bolt+.038f*Up,.008f,machined,10);
         clamp.box(bolt+.0383f*Up,{.012f,.002f,.001f},suede,side*.61f);
         clamp.beam(bolt+V3{-.022f,0,.0265f},bolt+V3{-.029f,0,.0265f},.002f,.0015f,hide);
-        V3 block=pivot.origin+V3{0,.095f*side,.006f};
-        V3 riser=hand.point({0,-.151f*side,0});
-        g.cone(block,riser,.021f,.015f,gunmetal,10,false);
-        g.ellipsoid(riser,{.016f,.016f,.016f},gunmetal,8,4);
-        g.tube(riser,hand.point({0,-.101f*side,0}),.015f,gunmetal,10,false);
-        g.tube(block-.096f*Up,hand.point({.04f,-.102f*side,0}),.005f,suede,6,false);
+
+        // Sweep the clip-on outboard of the adjuster and into the grip socket.
+        const V3 block=pivot.point({.012f,.116f*side,-.005f});
+        const V3 riser=hand.point({0,-.151f*side,0});
+        const V3 socket=hand.point({0,-.101f*side,0});
+        const V3 a=lerp(riser,block,.44f),b=lerp(riser,socket,.52f);
+        auto elbow=[&](float t){return lerp(lerp(a,riser,t),lerp(riser,b,t),t);};
+        const V3 path[]={block,a,elbow(.33f),elbow(.67f),b,socket};
+        auto bend=[&](int i,int j) {
+            constexpr float radius[]={.021f,.017f,.016f,.015f,.015f,.015f};
+            const V3 axis=unit(path[std::min(j+1,5)]-path[std::max(j-1,0)]);
+            const V3 y=unit(cross(axis,forwardAxis));
+            const V2 d=dir(Tau*i/10);
+            return path[j]+radius[j]*(d.x*cross(y,axis)+d.y*y);
+        };
+        ringSurface(g,10,6,bend,[&](int,int j){return s.electric && j<4?finish:gunmetal;},
+                    true,unit(riser-block),hand.y*side);
+        g.cone(hand.point({0,-.121f*side,0}),hand.point({0,-.105f*side,0}),.014f,.018f,finish,10,false);
+        g.tube(pivot.point(bolt-.082f*Up),hand.point({.04f,-.102f*side,0}),.005f,suede,6,false);
         switchgear(g.local(hand),s,side);
     }
 }
@@ -1012,17 +1088,71 @@ void riderLeg(Geo g,const Spec& s,V3 hip,float side) {
 }
 
 void gauntlet(Geo g,float side,bool cockpit) {
-    g.ellipsoid({-.02f,0,.022f},{.064f,.056f,.031f},hide,cockpit?9:12,cockpit?4:6);
-    g.ellipsoid({-.001f,0,.045f},{.03f,.051f,.013f},armor,cockpit?8:10,cockpit?3:5);
-    for (int i=0;i<4;++i) {
-        float y=side*(.024f*i-.036f);
-        V3 joint{.028f-i*.001f,y,.016f};
-        g.cone({.003f,y,.034f},joint,.014f,.012f,hide,cockpit?5:7,!cockpit);
-        g.tube(joint,{.024f,y,-.011f},.0115f,hide,cockpit?5:7,!cockpit);
-        g.ellipsoid({.005f,y,.054f},{.011f,.01f,.008f},gunmetal,cockpit?5:8,cockpit?3:4);
+    // Cut the right glove in grip space, then reflect the whole pattern.
+    const auto first=g.mesh.indices.size();
+    g.frame.y*=side;
+    constexpr std::array<float,4> hand[]={
+        {-.086f,.019f,.019f,.026f},{-.066f,.022f,.027f,.034f},
+        {-.052f,.022f,.026f,.040f},{-.042f,.023f,.024f,.044f},
+        {-.031f,.023f,.024f,.048f},{-.018f,.029f,.019f,.049f},
+        {-.006f,.032f,.014f,.046f},{.006f,.031f,.013f,.041f}};
+    auto palm=[&](int i,int j) {
+        V3 p=padPoint(hand[j],Tau*i/12,.32f);
+        return V3{p.z,-p.y,p.x+.10f*p.y};
+    };
+    ringSurface(g,12,int(std::size(hand)),palm,[](int i,int j) {
+        return (i>=3 && i<=9) || j==3 ? gloveGrip : gloveHide;
+    },true,forwardAxis,forwardAxis);
+    if (cockpit) {
+        gloveSeam(g,palm,2,1,5);
+        gloveSeam(g,palm,10,2,5);
     }
-    g.cone({-.042f,-.028f*side,.02f},{-.017f,-.039f*side,-.02f},.021f,.014f,suede,8,!cockpit);
-    g.tube({-.017f,-.039f*side,-.02f},{.011f,-.032f*side,-.02f},.014f,suede,8,!cockpit);
+
+    // Work in the XZ plane around the grip. The pinky closes first and the
+    // thumb comes back under the bar to meet the index finger.
+    Geo across=g.local(Frame{{},forwardAxis,Up,-rightAxis});
+    constexpr V3 fingers[]={{.034f,.0138f,0},{.011f,.014f,-.004f},
+                            {-.011f,.0132f,0},{-.031f,.012f,.010f}};
+    for (auto [y,r,tip] : fingers) {
+        // Move the smaller pads in so each rests on the same grip radius.
+        const float inset=.014f-r;
+        const std::array<float,4> finger[]={
+            {-.012f,.032f,y,r},{.004f,.032f,y,r},{.019f,.024f-inset,y,r*.97f},
+            {.028f-inset,.012f,y,r*.96f},{.030f-inset,-.004f,y,r*.96f},
+            {.024f-inset,-.019f,y,r*.85f},{tip+.006f,-.029f+inset,y,r*.80f},
+            {tip,-.028f+inset,y,r*.43f}};
+        gloveDigit(across,finger,false);
+    }
+    const std::array<float,4> thumb[]={
+        {.005f,-.044f,-.030f,.006f},{-.005f,-.044f,-.031f,.012f},
+        {-.017f,-.045f,-.027f,.014f},{-.028f,-.043f,-.015f,.015f},
+        {-.035f,-.039f,.001f,.018f},{-.042f,-.030f,.013f,.021f},
+        {-.054f,-.019f,.022f,.017f}};
+    gloveDigit(g,thumb,true);
+
+    // A scalloped knuckle shell with a recessed channel above its rubber
+    // skirt. The crest steps back and down toward the little finger.
+    constexpr V3 ridge[]={
+        {-.009f,-.047f,.040f},{-.008f,-.044f,.050f},{-.006f,-.034f,.058f},
+        {-.006f,-.023f,.054f},{-.005f,-.011f,.060f},{-.008f,0,.053f},
+        {-.010f,.011f,.057f},{-.014f,.021f,.049f},{-.017f,.031f,.052f},
+        {-.020f,.040f,.044f},{-.021f,.044f,.035f}};
+    auto shell=[&](int i,int j) {
+        constexpr V2 section[]={{0,0},{.014f,-.003f},{.021f,-.012f},{.017f,-.022f},
+            {-.018f,-.022f},{-.023f,-.015f},{-.022f,-.009f},{-.018f,-.006f},
+            {-.017f,-.003f},{-.012f,-.001f}};
+        const float scale=std::min(1.f,.51f+.28f*std::min(j,10-j));
+        V2 p=section[i]*scale;
+        return ridge[j]+V3{p.x,0,p.y};
+    };
+    ringSurface(g,10,int(std::size(ridge)),shell,[](int i,int j) {
+        if (i>=3 && i<=5) return gloveGrip;
+        if (i==7) return suede;
+        return i==6 || j==0 || j==10 ? gloveEdge : armor;
+    },true,rightAxis,rightAxis);
+    if (side<0)
+        for (auto i=first;i<g.mesh.indices.size();i+=3)
+            std::swap(g.mesh.indices[i],g.mesh.indices[i+1]);
 }
 
 V3 riderShoulders(const Spec& s) {
@@ -1037,11 +1167,38 @@ void riderArm(Geo g,const Spec& s,float side,Frame grip,bool cockpit) {
     constexpr float upper=.313f, lower=.277f;
     V3 elbow=elbowPosition(shoulder,wrist,{0,side*.45f,-1},upper,lower);
     if (cockpit) {
-        V3 axis=unit(elbow-wrist);
-        g.cone(wrist,elbow,.036f,.063f,suit,10,false);
-        g.cone(wrist,wrist+axis*.09f,.038f,.052f,armor,10,false);
-        g.cone(wrist+axis*.09f,wrist+axis*.104f,.052f,.053f,Mat(s.color,.42f),10,false);
-        g.cone(wrist+axis*.104f,wrist+axis*.114f,.053f,.045f,armor,10,false);
+        static thread_local std::array<Mesh,ModelCount> sleeves;
+        Mesh& part=sleeves[static_cast<int>(s.model)];
+        if (part.empty()) {
+            // One continuous loft from the wrist strap through the flared
+            // guard to the gathered sleeve. Echo the rider's back chevron.
+            const Mat stripe{s.color,.45f};
+            const std::pair<std::array<float,4>,Mat> rows[]={
+                {{-.018f,0,.022f,.026f},gloveGrip},{{-.006f,0,.033f,.034f},gloveGrip},
+                {{.006f,0,.035f,.036f},gloveGrip},{{.010f,0,.033f,.034f},gloveGrip},
+                {{.014f,0,.039f,.039f},gloveHide},{{.032f,0,.042f,.041f},gloveHide},
+                {{.036f,0,.038f,.038f},gloveGrip},{{.043f,0,.039f,.039f},gloveGrip},
+                {{.054f,.002f,.045f,.043f},armor},{{.055f,.002f,.045f,.043f},stripe},
+                {{.066f,.003f,.049f,.046f},stripe},{{.067f,.003f,.049f,.046f},armor},
+                {{.071f,.003f,.050f,.047f},armor},{{.072f,.003f,.050f,.047f},welt},
+                {{.075f,.003f,.050f,.047f},welt},{{.076f,.003f,.050f,.047f},armor},
+                {{.098f,.002f,.053f,.051f},armor},{{.105f,0,.048f,.047f},gloveGrip},
+                {{.121f,0,.051f,.048f},suit},{{.129f,-.002f,.047f,.046f},suit},
+                {{.144f,0,.054f,.051f},suit},{{.207f,.004f,.062f,.058f},suit},
+                {{lower,0,.055f,.053f},suit},
+                // Carry the far sleeve past the frame edge at full lock on Wraith.
+                {{lower+upper,0,.068f,.063f},suit}};
+            auto panel=[&](int i,int j) {
+                V3 p=padPoint(rows[j].first,Tau*i/10,.18f);
+                if (p.z>.05f && p.z<.11f) p.z+=.008f*(1-std::abs(p.y)*32);
+                return p;
+            };
+            Geo cuff{part};
+            ringSurface(cuff,10,int(std::size(rows)),panel,[&](int,int j){return rows[j].second;});
+            gloveSeam(cuff,panel,1,4,5);
+            gloveSeam(cuff,panel,9,4,5);
+        }
+        g.mesh.append(part,along(g,wrist,elbow,Up).frame);
         return;
     }
     Geo sleeve=along(g,shoulder,elbow,Up);

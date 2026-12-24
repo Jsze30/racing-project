@@ -15,8 +15,9 @@ bool incoming(const Road& r,int node) {
     return r.b==node || !r.oneWay;
 }
 
-void stopSign(Mesh& mesh,const City& city,const Road& r,int node,int detail) {
-    if (!incoming(r,node)) return;
+constexpr float stopTop=2.83f;
+
+Frame stopPost(const City& city,const Road& r,int node) {
     // One metre before the upstream edge of the bar, just inboard of the lamp line.
     const float distance=junctionSetback(city,r,node)+.4f+1.f;
     const float side=node==r.b ? 1.f : -1.f;
@@ -24,8 +25,13 @@ void stopSign(Mesh& mesh,const City& city,const Road& r,int node,int detail) {
     const V2 forward=unit(r.tangent(station).xy())*side;
     const V3 edge=r.surface(station,side*r.halfWidth);
     const V3 base=edge+V3{right(forward)*(Curb::channel+.65f),Curb::top};
-    Geo post{mesh,pose(base,heading(forward))};
-    constexpr float height=2.5f,top=height+.33f,width=.09f;
+    return pose(base,heading(forward));
+}
+
+void stopSign(Mesh& mesh,const City& city,const Road& r,int node,int detail) {
+    if (!incoming(r,node)) return;
+    Geo post{mesh,stopPost(city,r,node)};
+    constexpr float height=2.5f,top=stopTop,width=.09f;
     if (post.fixture({width,width},top)) return;
     post.box({0,0,(top+footing)*.5f},{width,width,top-footing},poleEnamel);
 
@@ -227,7 +233,78 @@ RGB lampTint(Zone zone) {
     return 0xffdfb7;
 }
 
-void lampPost(Tile& out,Geo g,Zone zone,int detail,float foot) {
+// Suspend one light over the gap between the last lamps on each approach.
+// The old market shares the signposts. Avenues use the signal masts where present.
+void crossingLight(Tile& out,const City& city,int node,int detail,bool stop) {
+    const Junction& j=city.nodes[node];
+    if (j.roads.size()<3) return;
+    for (int id:j.roads) {
+        const Road& road=city.roads[id];
+        if (road.deck!=Deck::Ground || road.kind==Street::Ridge || road.oneWay || id==city.garage.road)
+            return;
+    }
+    int first=-1,last=-1;
+    for (int id:j.roads) {
+        const Road& road=city.roads[id];
+        if (first>=0 && road.halfWidth<=city.roads[first].halfWidth) continue;
+        for (int other:j.roads) {
+            const Road& opposite=city.roads[other];
+            if (road.halfWidth!=opposite.halfWidth ||
+                dot(road.outwardAxis(node),opposite.outwardAxis(node))>-.999f) continue;
+            first=id;
+            last=other;
+            break;
+        }
+    }
+    if (first<0) return;
+    const float eye=stop ? 8.6f : 9.85f;
+    const float lensZ=stop ? 7.25f : 8.15f;
+    const V3 source=j.p+Up*lensZ;
+    const V3 hanger=source+Up*.49f;
+    const RGB tint=lampTint(zoneAt(j.p.xy()));
+    Geo g{out.mesh};
+    for (int id : {first,last}) {
+        const Road& road=city.roads[id];
+        const Frame foot=stop ? stopPost(city,road,node) : farCorner(city,node,road);
+        Geo pole=g.local(foot);
+        const bool existing=stop || j.signal;
+        if (!existing && pole.fixture({.30f,.30f},eye)) continue;
+        if (out.mesh.layout) continue;
+        const float bottom=stop ? stopTop : j.signal ? mainHeight+.20f : footing;
+        const V3 anchor{foot.origin.xy(),j.p.z+eye};
+        const float radius=stop ? .052f : .081f;
+        g.cone(foot.origin+bottom*Up,anchor+Up*.10f,existing ? radius : .14f,radius,
+               poleEnamel,detail ? 5 : 9);
+        if (!detail) {
+            g.tube(anchor-Up*.045f,anchor+Up*.07f,radius+.018f,brassBand,8,false);
+            g.tube(anchor+Up*.07f,anchor+Up*.14f,radius+.008f,poleSteel,8);
+        }
+        const int sections=detail ? 2 : 5;
+        V3 end=hanger;
+        for (int i=1;i<=sections;++i) {
+            const float t=float(i)/sections;
+            const V3 p=lerp(hanger,anchor,t)-Up*(.90f*t*(1-t));
+            g.tube(end,p,.018f,signalBlack,4,false);
+            end=p;
+        }
+    }
+    if (out.mesh.layout) return;
+    Geo lamp=g.local(source,heading(city.roads[first].outwardAxis(node)));
+    lamp.tube({0,0,.18f},{0,0,.52f},.052f,poleSteel,6);
+    lamp.box({0,0,.145f},{.60f,1.32f,.14f},poleEnamel);
+    lamp.box({0,0,.045f},{.51f,1.22f,.065f},lit(tint,5.5f));
+    if (detail) return;
+    lamp.box({0,0,.222f},{.42f,.72f,.075f},poleSteel);
+    for (float y:{-.56f,0.f,.56f}) lamp.box({0,y,.038f},{.55f,.038f,.09f},signalBlack);
+    const float power=stop ? 4100.f : 7400.f;
+    out.lights.push_back({source,tint,stop ? 16.f : 23.f,power,-Up,68,lensZ});
+}
+
+bool pairedMasts(const Road& r) {
+    return r.kind==Street::Express || r.kind==Street::Avenue;
+}
+
+void lampPost(Tile& out,Geo g,Zone zone,int detail,float foot,bool paired) {
     if (g.fixture({.31f,.31f},7.8f)) return;
     const RGB tint=lampTint(zone);
     const Mat light=lit(tint,7);
@@ -263,7 +340,7 @@ void lampPost(Tile& out,Geo g,Zone zone,int detail,float foot) {
     g.quad(cap[0],cap[1],cap[2],cap[3],poleSteel);
     g.box({0,-2.09f,8.026f},{.35f,.92f,.064f},light);
     g.box({0,-2.09f,7.999f},{.37f,.047f,.025f},signalBlack);
-    out.lights.push_back({g.frame.point(source-Up*.04f),tint,21,14000,
+    out.lights.push_back({g.frame.point(source-Up*.04f),tint,21,paired ? 10500.f : 14000.f,
                           g.frame.vector({0,-std::sin(radians(15)), -std::cos(radians(15))}),62,source.z-.04f});
 }
 
@@ -584,7 +661,7 @@ void verge(Tile& out,const City& city,const Road& r,float s,float side,
         if (!detail) ridgeMarker(g);
         return;
     }
-    lampPost(out,g,zone,detail,r.deck==Deck::Ground ? footing : -.08f);
+    lampPost(out,g,zone,detail,r.deck==Deck::Ground ? footing : -.08f,pairedMasts(r));
     if (detail || !walk) return;
 
     // Leave the first view out of the ferry garage open to the bridge.
@@ -615,7 +692,7 @@ void spanFurniture(Tile& out,const City& city,Span span,int detail) {
         if (r.kind==Street::Ramp && (city.nodes[r.a].signal ? r.length()-station : station)<85)
             continue;
         verge(out,city,r,station,side,index,detail);
-        if (r.kind==Street::Express || r.kind==Street::Avenue)
+        if (pairedMasts(r))
             verge(out,city,r,station,-side,index+3,detail);
     }
 }
@@ -629,7 +706,9 @@ void streetFurniture(Tile& out,const City& city,const Cell& cell,int detail) {
     if (garage.road>=0 && cell.x==cellCoord(garage.p.x) && cell.y==cellCoord(garage.p.y))
         garageFascia({out.mesh,pose(garage.p,garage.yaw)},city.roads[garage.road],detail);
     for (int node:cell.junctions) {
-        if (stopRequired(city,node)) {
+        const bool stop=stopRequired(city,node);
+        crossingLight(out,city,node,detail,stop);
+        if (stop) {
             for (int id:city.nodes[node].roads)
                 stopSign(out.mesh,city,city.roads[id],node,detail);
             continue;

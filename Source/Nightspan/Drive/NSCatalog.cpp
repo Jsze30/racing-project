@@ -41,7 +41,7 @@ const Spec& spec(Model model) {
     static constexpr std::array garage{
         drivetrain({
             .model = Model::Kestrel, .name = "Kestrel R",
-            .description = "Mid-engine V8 coupe with rear-wheel drive",
+            .description = "The ferry apprentice's rear-drive V8 coupe",
             .color = 0xEE4326,
             .length = 4.48f, .width = 1.96f, .height = 1.17f, .wheelbase = 2.60f, .track = 1.60f,
             .frontRadius = 0.335f, .rearRadius = 0.350f,
@@ -55,7 +55,7 @@ const Spec& spec(Model model) {
         }, 510, 6100),
         drivetrain({
             .model = Model::Alba, .name = "Alba GT",
-            .description = "Electric fastback with strong lift-off braking",
+            .description = "Saltglass Hotel's electric GT with lift-off braking",
             .color = 0xEDEBE2, .electric = true,
             .length = 4.86f, .width = 1.99f, .height = 1.36f, .wheelbase = 3.02f, .track = 1.67f,
             .frontRadius = 0.360f, .rearRadius = 0.360f,
@@ -69,7 +69,7 @@ const Spec& spec(Model model) {
         }, 850, 5400),
         drivetrain({
             .model = Model::Vesper, .name = "Vesper 12",
-            .description = "V12 hybrid with an active airbrake",
+            .description = "A bonded V12 hybrid with an active airbrake",
             .color = 0x08736F,
             .length = 4.59f, .width = 2.01f, .height = 1.15f, .wheelbase = 2.72f, .track = 1.66f,
             .frontRadius = 0.345f, .rearRadius = 0.365f,
@@ -83,7 +83,7 @@ const Spec& spec(Model model) {
         }, 940, 6500),
         drivetrain({
             .model = Model::Halcyon, .name = "Halcyon",
-            .description = "Electric interceptor with torque vectoring",
+            .description = "Port test car with electric torque vectoring",
             .color = 0x382951, .electric = true,
             .length = 4.76f, .width = 2.04f, .height = 1.19f, .wheelbase = 2.88f, .track = 1.69f,
             .frontRadius = 0.355f, .rearRadius = 0.355f,
@@ -97,7 +97,7 @@ const Spec& spec(Model model) {
         }, 1080, 6100),
         drivetrain({
             .model = Model::Kite, .name = "Kite 900",
-            .description = "Light supersport with a high-revving inline four",
+            .description = "A night courier's high-revving inline four",
             .color = 0xD51D32, .bike = true,
             .length = 2.06f, .width = 0.72f, .height = 1.14f, .wheelbase = 1.42f, .track = 0.f,
             .frontRadius = 0.300f, .rearRadius = 0.320f,
@@ -111,7 +111,7 @@ const Spec& spec(Model model) {
         }, 108, 10400),
         drivetrain({
             .model = Model::Wraith, .name = "Wraith",
-            .description = "Low electric bike with rear-wheel regeneration",
+            .description = "Helix lab bike with rear-wheel regeneration",
             .color = 0xB9A68C, .bike = true, .electric = true,
             .length = 2.27f, .width = 0.79f, .height = 1.08f, .wheelbase = 1.63f, .track = 0.f,
             .frontRadius = 0.310f, .rearRadius = 0.330f,

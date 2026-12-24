@@ -490,10 +490,13 @@ void outletScreen(Geo g) {
 
 void tunnels(Geo g) {
     outletScreen(g);
+    // Matte outlet floors and vanes soften headlight glare through the rear screen.
+    constexpr Mat lining{recess.color,.8f,recess.metal};
     for (bool front : {true,false}) {
         auto wall = [=](float u,float v,float t) { return ductPoint(front,u,v,t); };
         for (float side : {0.f,1.f}) {
-            skin(g,carbon,8,6,[&](float u,float t){return wall(u,side,t);},front==(side>0));
+            const Mat finish = !front && side==0 ? lining : carbon;
+            skin(g,finish,8,6,[&](float u,float t){return wall(u,side,t);},front==(side>0));
             skin(g,recess,8,6,[&](float v,float t){return wall(side,v,t);},front==(side==0));
         }
         // One angled rib on each side of the bridge socket. The front
@@ -515,7 +518,7 @@ void tunnels(Geo g) {
         for (int i=1; i<=3; ++i) {
             float v = i*.224f;
             float start = front ? .316f : .405f;
-            skin(g,steel(0x29343b,.4f),10,3,[&](float u,float t){
+            skin(g,front ? steel(0x29343b,.4f) : lining,10,3,[&](float u,float t){
                 return wall(u,v+.086f*t,start+.37f*t+.039f*u);
             },!front);
             skin(g,titanium,10,1,[&](float u,float t){

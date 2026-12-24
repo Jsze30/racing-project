@@ -189,7 +189,7 @@ UDirectionalLightComponent* atmosphere(AActor* owner, FVector eye, UExponentialH
     auto* moon = directional(FRotator(-14, -156, 0), 3.15f, 9100, 3.2f);
     moon->SetDynamicShadowDistanceMovableLight(6800.f);
     moon->SetDynamicShadowCascades(2);
-    directional(FRotator(-38, 49, 0), .96f, 3950, 12);
+    directional(FRotator(-38, 49, 0), 1.35f, 3950, 12);
 
     fog = worldComponent<UExponentialHeightFogComponent>(owner);
     fog->SetWorldLocation(FVector::ZeroVector);
@@ -457,7 +457,7 @@ public:
                 const V3 aim = bay.point({.2f,0,.72f}) - pos;
                 strips[i]->SetWorldLocationAndRotation(centimeters(pos),centimeters(aim).Rotation());
             }
-            strips[i]->SetIntensity(inspect ? (i ? 2150.f : 3400.f) : 0.f);
+            strips[i]->SetIntensity(inspect ? (i ? 860.f : 1360.f) : 0.f);
         }
 
         const bool high = quality == Quality::High;

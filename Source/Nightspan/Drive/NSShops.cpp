@@ -1027,6 +1027,7 @@ void cornerShop(Geo lotFrame,const Lot& lot,float side,int room,RGB paint,bool c
     const RGB light=shopLight(lot.zone,room);
     const float shade=rng.range(.32f,.49f);
     seen|=1u<<room;
+    unsigned shown=seen;
     front(wall,.03f,0,(sill+head)*.5f,width,head-sill,shadow);
     front(wall,.13f,0,(sill-.4f)*.5f,width,sill+.4f,stone);
     if (detail) {
@@ -1037,11 +1038,21 @@ void cornerShop(Geo lotFrame,const Lot& lot,float side,int room,RGB paint,bool c
         front(wall,shade+.01f,0,head+.25f,width-.12f,.028f,brass);
     }
     for (int i=0;i<bays;++i) {
-        if (i) room=nextShop(lot.zone,rng.next(),seen,room).second;
+        const unsigned seed=i ? rng.next() : 0;
+        if (i) room=nextShop(lot.zone,seed,seen,room).second;
+        // Keep the tenant's fittings. Beyond the corner, show a mix of shop
+        // floors and back rooms, favoring provisions behind the fish counters.
+        int backdrop=room;
+        if (market && i) {
+            const int back=adjoiningRoom(room);
+            if ((room==10 || !(seed&8)) && !(shown & (1u<<back))) backdrop=back;
+            if (shown & (1u<<backdrop)) backdrop=nextShop(lot.zone,seed,shown).second;
+            shown|=1u<<backdrop;
+        }
         const float y=side*((i+.5f)*pitch-half);
         const float w=pitch-rng.range(.28f,.56f);
         const float power=closed ? .62f : (i ? rng.range(.87f,1.72f) : 2.08f);
-        wall.interior({.05f,y,(sill+head)*.5f},read,room,w,head-sill,power);
+        wall.interior({.05f,y,(sill+head)*.5f},read,backdrop,w,head-sill,power);
         const bool blind=closed || rng.index(4)==0;
         if (blind) front(wall,.075f,y,head-.32f,w,.64f,anodized);
         if (detail) continue;
