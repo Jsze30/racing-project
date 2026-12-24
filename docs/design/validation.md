@@ -1,7 +1,9 @@
 # Validate a Nightspan drive
 
-Use the same [Port Sable roads and six vehicles](README.md) for simulation, footage and hands-on review.
+Use the same [Port Sable roads and nine vehicles](README.md) for simulation, footage and hands-on review.
 Treat these limits as provisional until measured.
+The [24 packaged turn checks](playback.md#repeat-the-handling-checks-in-unreal) cover the original six vehicles only.
+Keep earlier measurements with their build and report the three hypercars separately.
 
 ## Record a drive
 
@@ -20,7 +22,7 @@ Stop at the first unexpected deviation and retain the prior 10 seconds of demand
 ## Drive the wet roads
 
 Repeat each short drive three times at 30 and 60 FPS with traffic off unless the maneuver needs it.
-Run the [handling](../research/handling.md) checks in all four cars, then repeat the braking and seam checks on both bikes.
+Run the [handling](../research/handling.md) checks in all seven cars, then repeat the braking and seam checks on both bikes.
 
 - Enter a wet Kiln straight at 80 km/h beside a lane stripe.
   Demand full left for 18 ticks, full right for 18 ticks, then release and brake fully.
@@ -29,13 +31,14 @@ Run the [handling](../research/handling.md) checks in all four cars, then repeat
   Watch for body roll through neutral, front compression under braking and gradual recovery as the driver eases off in a second pass.
 - Descend Highbank at 60 km/h and brake at a fixed roadside marker before a bend.
   Release part of the brake to turn in, then accelerate out without crossing the centerline.
-  Repeat to a full stop on the grade and require less than 0.1 m of drift over five seconds with brakes held.
+  With the controller brake held, require less than 0.1 m of drift over five seconds at a stop on the grade.
+  On keyboard, holding S through a stop should engage reverse and holding W should bring the vehicle back to drive.
 - Cross the high bridge joint at 60 km/h in a steady turn, then repeat with a drop from 60 to 30 FPS at contact.
   Reject a missing road hit, an abrupt horizon jump, a camera crossing the barrier or continued camera bounce after the body settles.
 - Ride the Kite 900 and Wraith through a Helix curve, slow to walking speed, turn tightly and stop.
   On a level bend of 60 m radius with enough grip, compare steady [bike lean](../research/bikes.md) at 20 m/s with the [34° target](dynamics.md).
   Flag errors above 5 degrees for review and require both bikes to settle within 2 degrees of upright within two seconds at rest.
-  Check that the rider follows the lean, keeps hands on the bars and straightens without repeated steering corrections.
+  Check that the rider follows the lean with hands on the bars and boots on the pegs, then straightens without repeated steering corrections.
 
 ## Cross the city
 
@@ -52,7 +55,7 @@ Repeat in the Kite 900 over Highbank, then use the secondary crossing in both di
 - Follow a car at 50 km/h through the tunnel toward a red signal with a seeded queue.
   Compare the visible lamps with [movement permissions](../research/traffic.md) until the queue clears.
   Reject conflicting greens, overlapping cars, new entries on red or a stationary queue after a full unobstructed green.
-- Open [vehicle selection](driving.md) in a clear pullout in sight of moving traffic and cycle through all six vehicles.
+- Open [vehicle selection](driving.md) in a clear pullout in sight of moving traffic and cycle through all nine vehicles.
   Verify that the clock, signals and traffic stay frozen and each selection resumes on the same deck with valid wheel support.
   Repeat with a held throttle during focus loss and pad disconnect, then check for neutral controls on explicit resume.
 
@@ -70,14 +73,14 @@ Review each clip at driving speed before stepping through defects at matching si
 - In Lantern, check that [wet reflections](../research/streets.md) break over patched tar and leave lane edges, gutters and covers visible.
 - At each portal, keep the lead car's brake lamps distinct from running lights and the road visible above its roof.
   Reject exposure flashes, trailing lamp images, vanishing signs and visible jumps in the skyline.
-- Compare rear views of [all six vehicles](../research/vehicles.md) during launch, braking and cornering for wheel clipping, sliding tires and mismatched lamp states.
+- Compare rear views of [all nine vehicles](README.md#garage) during launch, braking and cornering for wheel clipping, sliding tires and mismatched lamp states.
   Check speed and gear at both output sizes and in a narrow window for clipping or overlap.
 
 ## Verify the Mac package
 
 Follow the [release plan](../research/release.md) to cook the startup map, graph and runtime assets from a clean checkout on the M5 Pro.
-Keep locally signed builds on the build Mac and mark clean-machine checks pending until a distributable build exists.
-On each clean Mac, verify the signed and notarized disk image checksum, disconnect, install through Finder and eject before launch.
+The [Mac build](../../README.md#build-for-mac) signs the app locally for the build Mac.
+Clean-machine checks remain pending until a distributable build exists.
 Time launch to the first responsive steering input at West Quay and record the cold lap separately.
 Visit every district, select each vehicle, change a setting, quit and verify the saved choice on relaunch.
 Reject missing materials, roads, vehicles or dependencies on editor files.

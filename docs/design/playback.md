@@ -8,8 +8,11 @@ The host supplies inputs before each game frame, including while running in the 
 -NightDrive=default -NightFrames=0,30,90
 -NightDrive=bridge -NightTime=18:30 -NightFixed=1 -NightFrames=0,60,120
 -NightDrive=hero -NightWeather=AfterRain -NightWeatherFixed=1 -NightPace=180 -NightLeadIn=240 -NightFrames=0,60
--NightDrive=garage -NightFrames=15,45,75,105,135,165,195
--NightDrive=hero -NightVehicle=Vesper -NightFPS=60 -NightLength=480 -NightMovie
+-NightDrive=garage -NightFrames=15,45,75,105,135,165,195,225,255,285
+-NightDrive=hero -NightVehicle=P1 -NightFPS=60 -NightLength=480 -NightMovie
+-NightDrive=highbank -NightVehicle=Porsche -NightFrames=0,60
+-NightDrive=bridge -NightVehicle=SVJ -NightCamera=cockpit -NightFrames=90
+-NightDrive=default -NightKeys=0.M,14.LeftMouseButton,36.LeftMouseButton,50.F -NightPointer=12.550.500,34.400.520 -NightFrames=20,42,60
 -NightDrive=tunnel -NightCamera=cockpit -NightHUD=0 -NightWarmup=360 -NightFrames=90
 ```
 
@@ -24,8 +27,8 @@ The host supplies inputs before each game frame, including while running in the 
 | `crown` or `lantern` | Head east on Crown Approach or Lantern Road. |
 | `highbank` | Follow the pass toward the overlook. |
 | `road` | Select the road by `-NightRoad=271`, lane from the inside by `-NightLane=0`, distance in meters by `-NightStation=140` and direction by `-NightForward=1` or `0`. |
-| `tour` | Drive the 111-checkpoint, 63 km DriveLab itinerary under rendering load, with traffic recruitment off. |
-| `garage` | Preview each vehicle for one second, confirm the last at six seconds, then drive. |
+| `tour` | Drive the 111-checkpoint, 39-mile (63 km) DriveLab itinerary under rendering load, with traffic recruitment off. |
+| `garage` | Preview each vehicle for one second, confirm the ninth at nine seconds, then drive. |
 | `atlas` or `pause` | Hold the selected screen open. |
 | `route` | Open routes, select Breakwater at one second, confirm at two seconds, then drive. |
 
@@ -45,7 +48,8 @@ From the project root, run the [packaged driving check](../../Tools/DriveLab/tur
 python3 Tools/DriveLab/turns.py
 ```
 
-Each vehicle turns from Quay Boulevard onto Terminal Road, then takes a downhill bend on Highbank Pass.
+The script covers the original six vehicles on two turns, from Quay Boulevard onto Terminal Road and downhill on Highbank Pass.
+It has no runs for the P1, Mission S or Aventador SVJ.
 The keyboard runs use 120 Hz key events on High and the analog runs use 30 Hz steering and pedal samples on Core.
 All 24 drives use 1280×720 offscreen Metal rendering with sound off.
 The script obtains the game's input directory from the first replay in each pair and removes its temporary CSV after the second.
@@ -56,7 +60,7 @@ The analog samples enter the simulation after device processing, so this check c
 
 | Switch | Meaning |
 | --- | --- |
-| `-NightVehicle=Kestrel` | Use Kestrel, Alba, Vesper, Halcyon, Kite or Wraith, or garage number 1 through 6. |
+| `-NightVehicle=Kestrel` | Use Kestrel, Alba, Vesper, Halcyon, Kite, Wraith, P1, Porsche (Mission S) or SVJ, or garage number 1 through 9. |
 | `-NightCamera=chase` | Start in chase, cockpit or nose view. |
 | `-NightHUD=0` | Hide instruments, or use 1 to show them. |
 | `-NightTime=18:30` | Set the starting local time in `HH:MM` format, from `00:00` through `23:59`, with two ASCII digits per field. |
@@ -73,7 +77,8 @@ The analog samples enter the simulation after device processing, so this check c
 | `-NightMix -NonRealtimeAudio` | Save the packaged Development game's stereo output as `Mix.wav` beside the captures on drives up to 30 seconds. |
 | `-NightLength=240` | Set the total playback frame count, including all requested frames. |
 | `-NightInput=drive.csv` | Read one analog input row per playback frame from `Saved/Inputs/drive.csv` instead of using scripted controls and menu actions. |
-| `-NightKeys=0.G,8.Three,18.Enter,35.W.90` | Send simulated key events to the game viewport to open the garage, select Vesper, confirm and hold the throttle for 90 frames. |
+| `-NightKeys=0.G,8.Seven,18.SpaceBar,35.W.90` | Open the garage, select the P1, confirm and hold the throttle for 90 frames. |
+| `-NightPointer=12.550.500,34.400.520` | Move the in-game pointer to 55% across and 50% down on frame 12, then 40% across and 52% down on frame 34. |
 
 By default, local time starts at `00:40` and advances 24 seconds per second of driving, wrapping at midnight.
 You can set and freeze local time and weather independently for this run.
@@ -94,6 +99,13 @@ Key events use `frame.UnrealKeyName` with an optional duration at the same rate.
 Taps last one input interval.
 The viewport passes events to the normal player controller, so allow a frame for the result.
 Use either a key sequence or a CSV drive in a single run.
+Key sequences replace scripted menu actions, so include `0.M` to open the atlas.
+Pointer samples use `frame.x.y` in viewport thousandths from the top left (0 to 1000 per axis).
+They use displayed frames even with `-NightKeyHz=120` and leave the system cursor alone.
+Pair them with `LeftMouseButton` in `-NightKeys` to click or hold across samples to drag.
+Use `SpaceBar` to set a route or save a photo, `F` to teleport from the map and `R` to repair while driving.
+Holding `S` through a stop engages reverse, while a CSV brake sample only brakes.
+
 For a stick, trigger or mouse axis, use `start.key.duration.amount` with the key rate equal to the frame rate.
 For example, `-NightKeys=0.Gamepad_RightTriggerAxis.120.40,30.Gamepad_LeftX.25.-35` holds 40% throttle and steers left at 35% for 25 frames.
 Mouse amounts are counts per frame, so `-NightKeys=0.P,12.MouseX.60.10` orbits the photo camera by 600 counts.
@@ -107,7 +119,9 @@ On a sandboxed Mac, put the file under `Inputs` in the app's own `Saved` directo
 Steering ranges from -1 to 1 with positive right, and pedals range from 0 to 1.
 The default length is the CSV row count or the last requested key release or image, including that frame.
 For example, `-NightKeys=0.W.60` needs at least 61 frames at the default key rate because the release happens on frame 60.
-With none specified the drive lasts eight seconds.
+Without a length, inputs or requested frames, most drives last eight seconds.
+Garage playback defaults to eleven seconds and the tour allows up to two hours.
+Pointer samples alone do not extend a run.
 An explicit length may shorten CSV playback.
 
 Captures go to `Saved/Captures/<lowercase-drive-name>/000000.png` and subsequent frame numbers.
@@ -133,7 +147,7 @@ Elapsed wall time includes capture overhead and excludes warmup.
 
 Build the Development app first and install FFmpeg with `libx264` and `ffprobe`.
 Run `./Tools/Build/reel.sh` from the project root.
-It starts a new take, records all six vehicles without instruments or audio and writes the two videos and poster frames to `Site/`.
+It records six shots without instruments or audio and writes the two videos and poster frames to `Site/`.
 The desktop cut runs at 1920 by 1080 and 60 frames per second.
 The portrait cut uses a narrower chase camera for the cars and a center crop for the motorcycles and cockpit at 30 frames per second.
 The capture uses Unreal's `-NoWrite` option to keep the recording resolutions out of the player's settings.

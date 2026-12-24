@@ -284,7 +284,7 @@ static float steerWheels(Vehicle& v, const Spec& s, const Controls& c, V2 veloci
                          const std::array<TirePatch, 4>& patches, float mu, float dt) {
     const float speed = std::abs(velocity.x);
     const float speed2 = speed * speed;
-    const float rate = radians(lerp(180.f, 60.f, sat((speed - 10.f) / 30.f)));
+    const float rate = radians(lerp(310.f, 106.f, sat((speed - 10.f) / 30.f)));
     const float trim = steeringTrim(v, s, velocity, patches);
     constexpr float yawDamping = .16f;
     if (!s.bike) {
@@ -292,7 +292,7 @@ static float steerWheels(Vehicle& v, const Spec& s, const Controls& c, V2 veloci
         // to straighten the car as the driver unwinds, retaining full parking lock.
         const float angle = v.gear < 0
             ? std::atan(s.wheelbase * .30f * Gravity * s.mu / std::max(1.f, len2(velocity)))
-            : std::atan(s.wheelbase * 10.f / std::max(1.f, speed2)) + .055f;
+            : std::atan(s.wheelbase * 11.3f / std::max(1.f, speed2)) + lerp(.068f,.055f,smooth(17.f,35.f,speed));
         const float lock = std::min(radians(34), angle);
         // Steer from the neutral recovery angle toward either lock.
         // Increasing countersteer must never subtract from recovery.
@@ -556,7 +556,7 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
         }
     }
     if (controls.throttle > 0.f) v.parking = false;
-    constexpr float rise[] = {.12f, .20f, .09f, .13f, .10f, .18f, .09f, .11f, .10f};
+    constexpr float rise[] = {.050f, .045f, .042f, .042f, .052f, .050f, .042f, .050f, .044f};
     constexpr float lift[] = {.85f, 2.20f, 1.25f, 1.65f, 1.05f, 1.40f, 1.25f, .95f, 1.05f};
     static_assert(std::size(rise) == ModelCount && std::size(lift) == ModelCount);
     const auto model = static_cast<int>(s.model);
@@ -590,7 +590,8 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
     }
     const float lean = steerWheels(v, s, controls, velocity, patches, mu, dt);
     const float torque = axleTorque(v, s, driveSpeed, dt);
-    const float service = 1.2f * s.mass * Gravity * std::max(v.brakeDemand, governor);
+    // Reserve enough hydraulic force to use the available tire load at speed.
+    const float service = (s.bike ? 1.23f : 1.47f) * s.mass * Gravity * std::max(v.brakeDemand, governor);
     const float coast = s.mass * lift[model] * sat(speed / 2.f) * sat(1.f - v.accelDemand / .15f);
     const float extra = std::max(0.f, coast - service);
     const float yawError = velocity.x * std::tan(v.steerAngle) / s.wheelbase - v.yawRate;

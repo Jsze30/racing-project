@@ -342,7 +342,7 @@ void chase(Rig& rig, const Vehicle& v, const City& city, float dt) {
     const Spec& s = spec(v.model);
     const float target = trackingYaw(rig, v);
     if (rig.cut) rig.followYaw = target;
-    spring(rig.followYaw, rig.yawRate, rig.followYaw + wrapAngle(target - rig.followYaw), 16, dt);
+    spring(rig.followYaw, rig.yawRate, rig.followYaw + wrapAngle(target - rig.followYaw), 23, dt);
     const float yaw = rig.followYaw + rig.orbit;
     const V2 forward = dir(yaw);
     const Hit road = city.sample(v.p, v.road);
@@ -363,11 +363,16 @@ void chase(Rig& rig, const Vehicle& v, const City& city, float dt) {
         spring(rig.lag.z, rig.lagRate.z, grade, 22, dt);
     }
 
-    const float distance = s.bike ? 4.f : 5.6f;
+    // Let the body move in the frame as it takes a set. Moderate the pull
+    // at race speeds so perspective changes never hide a corner apex.
+    const float pace = smooth(3.f, 67.f, std::abs(v.speed()));
+    const float surge = clamp(v.ax/Gravity,-1.f,1.f);
+    const float distance = (s.bike ? 4.f : 5.45f) + .16f*surge;
     // Look over the helmet at crossing paint while keeping the rear tire in frame.
     const float rise = s.bike ? 2.20f : 2.05f;
-    const float roll = s.bike ? clamp(.15f * v.roll, -radians(6), radians(6)) : 0.f;
-    rig.lens = {{}, yaw, std::atan(rig.lag.z) - radians(s.bike ? 13.f : 8.f) + rig.tilt, roll, 58};
+    const float roll = s.bike ? clamp(.15f * v.roll,-radians(6),radians(6))
+                              : clamp(.24f * v.roll,-radians(.85f),radians(.85f));
+    rig.lens = {{}, yaw, std::atan(rig.lag.z) - radians(s.bike ? 13.f : 8.f) + rig.tilt, roll, 55.f + pace*9.f};
     const V3 desired{v.p.xy() - forward * distance, rig.height + rise - distance * rig.lag.z};
     placeBoom(rig, v, city, V3{v.p.xy(), base + s.height * .55f}, desired, dt, true);
 }

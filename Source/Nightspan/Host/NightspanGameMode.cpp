@@ -64,14 +64,14 @@ Controls readControls(APlayerController& pc, V2 look, const Game& game, TConstAr
     const bool shortcut = keyboardShortcut(pc);
     auto held = [&](const FKey& key) {
         if (shortcut && !key.IsGamepadKey()) return false;
-        if (!game.paused() && menuKeys.Contains(key)) return false;
+        if ((!game.paused() || screen==Screen::Photo) && menuKeys.Contains(key)) return false;
         // Before the first transition still due this frame, the key was in the opposite state.
         for (const auto& event : later)
             if (event.Key == key) return event.Event == IE_Released;
         return pc.IsInputKeyDown(key);
     };
     auto axis = [&](const FKey& key) {
-        return !game.paused() && menuKeys.Contains(key) ? 0.f : rawAxis(pc, key);
+        return (!game.paused() || screen==Screen::Photo) && menuKeys.Contains(key) ? 0.f : rawAxis(pc, key);
     };
     Controls input;
     const float steer = stick(axis(EKeys::Gamepad_LeftX), .08f);
@@ -84,8 +84,8 @@ Controls readControls(APlayerController& pc, V2 look, const Game& game, TConstAr
     input.steer = left || rightward ? float(rightward) - float(left) : steer;
     const bool forward = held(EKeys::W) || held(EKeys::Up);
     const bool backward = held(EKeys::S) || held(EKeys::Down);
-    input.directional = forward || backward;
-    input.throttle = forward ? 1.f : power;
+    input.directional = (forward || backward) && brake == 0.f && power == 0.f;
+    input.throttle = brake > 0.f ? 0.f : forward ? 1.f : power;
     input.brake = backward ? 1.f : brake;
     // A resting trigger must not switch the keyboard to instantaneous steering.
     input.analog = !left && !rightward && (game.gamepad || steer != 0 || power > 0 || brake > 0);
@@ -192,7 +192,7 @@ struct FNightspanRuntime {
             return false;
         V2 pixel{game.pointer.x*overlay.width,game.pointer.y*overlay.height};
         if (!isAutomated()) {
-            if (!pc.GetMousePosition(pixel.x,pixel.y)) {
+            if (!pc.GetMousePosition(pixel.x,pixel.y) || pixel.x>=overlay.width || pixel.y>=overlay.height) {
                 pixel = {-1,-1};
                 pointerDown = dragging = false;
             }
@@ -221,7 +221,9 @@ struct FNightspanRuntime {
                 return true;
             }
             const float step = std::min(.06f,dt);
-            const float wheel = onMap ? float(pressed(EKeys::MouseScrollUp))-float(pressed(EKeys::MouseScrollDown)) : 0;
+            const float scroll = rawAxis(pc,EKeys::MouseWheelAxis);
+            const float wheel = !onMap ? 0.f : scroll != 0 ? clamp(scroll,-2.f,2.f) :
+                float(pressed(EKeys::MouseScrollUp))-float(pressed(EKeys::MouseScrollDown));
             const float analog = stick(rawAxis(pc,EKeys::Gamepad_RightTriggerAxis),.08f) -
                                  stick(rawAxis(pc,EKeys::Gamepad_LeftTriggerAxis),.08f);
             float zoom = .34f*wheel + 2.4f*step*analog;
@@ -278,7 +280,7 @@ struct FNightspanRuntime {
 
     void updateMenuKeys(APlayerController& pc, night::Screen before) {
         menuKeys.RemoveAll([&](const FKey& key) {
-            return key.IsAxis1D() ? std::abs(rawAxis(pc, key)) <= .02f :
+            return key.IsAxis1D() ? std::abs(rawAxis(pc,key)) <= (key==EKeys::Gamepad_LeftX ? .08f : .02f) :
                 !pc.IsInputKeyDown(key) || pc.WasInputKeyJustReleased(key);
         });
         if (keyboardShortcut(pc)) {
@@ -295,11 +297,12 @@ struct FNightspanRuntime {
                                 EKeys::A, EKeys::D, EKeys::SpaceBar, EKeys::Gamepad_DPad_Left,
                                 EKeys::Gamepad_FaceButton_Bottom})
             if (pc.WasInputKeyJustPressed(key) && pc.IsInputKeyDown(key)) menuKeys.AddUnique(key);
-        if (before == night::Screen::Photo || before == night::Screen::Time) {
+        if (before == night::Screen::Time || (before == night::Screen::Photo && game.screen != before) ||
+            before == night::Screen::Atlas || before == night::Screen::Routes) {
             for (const FKey& key : {EKeys::W, EKeys::A, EKeys::S, EKeys::D, EKeys::Gamepad_RightShoulder})
                 if (pc.IsInputKeyDown(key)) menuKeys.AddUnique(key);
         }
-        if (before == night::Screen::Photo || before == night::Screen::Time ||
+        if ((before == night::Screen::Photo && game.screen != before) || before == night::Screen::Time ||
             before == night::Screen::Atlas || before == night::Screen::Routes) {
             for (const FKey& key : {EKeys::Gamepad_LeftTriggerAxis,EKeys::Gamepad_RightTriggerAxis,EKeys::Gamepad_LeftX})
                 if (std::abs(rawAxis(pc,key)) > .02f) menuKeys.AddUnique(key);
@@ -597,11 +600,13 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
                     SuspendDrive();
                 }
                 if (Connected && Input.analog) Game.gamepad = true;
-                State.pad = Connected && Game.gamepad;
+                State.pad = Connected && (State.pad || Game.gamepad || rawAxis(*Driver,EKeys::Gamepad_RightTriggerAxis)>.02f ||
+                                            rawAxis(*Driver,EKeys::Gamepad_LeftTriggerAxis)>.02f);
             }
             if (State.neutral && !Game.paused()) {
-                State.neutral = Input.throttle > 0 || Input.brake > 0 ||
-                                Input.steer != 0 || Input.handbrake || Input.reset || Input.lookBack;
+                const auto Physical = readControls(*Driver,{},Game,{});
+                State.neutral = Physical.throttle>0 || Physical.brake>0 || Physical.steer!=0 ||
+                                Input.handbrake || Physical.reset || Physical.lookBack;
                 // A return from another app or a disconnected controller must
                 // never advance the car while its steering and brakes are masked.
                 if (State.neutral) {

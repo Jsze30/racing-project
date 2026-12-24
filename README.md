@@ -3,7 +3,7 @@
 [![Drive through Port Sable in Nightspan](Site/poster.jpg)](https://racing-project-gamma.vercel.app/)
 
 Nightspan is a single-player, open-world driving game for Apple silicon Macs.
-You have the keys to four cars and two motorcycles in [Port Sable, 2096](docs/design/port-sable.md).
+You have the keys to seven cars and two motorcycles in [Port Sable, 2096](docs/design/port-sable.md).
 Explore eight districts and about 72 miles of roads, from Bay Tunnel to the switchbacks of Highbank Pass.
 
 **[Build for Mac](#build-for-mac)** with Unreal Engine 5.9 and Xcode.
@@ -15,10 +15,27 @@ The download is source only.
 
 You start in the Kestrel R at West Quay Garage.
 Hold **W** to accelerate, steer with **A** and **D**, and brake with **S**.
+Keep holding **S** after you stop to reverse, then hold **W** to drive forward again.
 On a controller, use **RT** for power, the **left stick** to steer and **LT** to brake.
 
-Ease left onto Ferry Street and open **City atlas** with **M** or **D-pad right**.
-Select **Highbank** and press **Return** or **A** to follow directions to the old beacon.
+Ease left onto Ferry Street and open the [City atlas](#city-atlas) with **M** or **D-pad right**.
+Select **Highbank** and press **Space** or **A** to follow directions to the old beacon.
+
+## City atlas
+
+Pick one of eight district waypoints or click anywhere on the map to drop a custom pin.
+Pins snap to a clear stretch of road, even if you click a building or the harbor.
+Choose **Set route** to drive there or **Teleport** to arrive at rest.
+
+| Action | Keyboard and mouse | Xbox controller |
+| --- | --- | --- |
+| Browse districts | W / S | D-pad up / down |
+| Zoom out / in | Scroll wheel or A / D | LT / RT |
+| Pan | Drag or use arrow keys | Left stick |
+| Pin the center of the map | E | Y |
+| Fit the city or route | Home | Click right stick |
+| Set route or confirm **Clear route** | Space | A |
+| Teleport to the selection | F | X |
 
 ## Time and weather
 
@@ -32,9 +49,9 @@ In photo mode, press **T** or **Y** to adjust the scene without losing your fram
 | Action | Keyboard | Xbox controller |
 | --- | --- | --- |
 | Switch between Time of day and Weather | Tab | X |
-| Change the hour or choose weather | Left / Right | D-pad left / right |
-| Adjust time in five-minute steps | Down / Up | D-pad down / up |
-| Freeze or resume the selected setting | Return | A |
+| Change the hour or choose weather | A / D or left / right | D-pad left / right |
+| Adjust time in five-minute steps | S / W or down / up | D-pad down / up |
+| Freeze or resume the selected setting | Space | A |
 | Go back | Esc | B |
 
 Weather options are **Clear**, **Cloudy**, **Drizzle**, **Rain** and **After rain**.
@@ -47,15 +64,16 @@ When you leave the menu, Nightspan saves each **Fixed** setting for your next dr
 | Action | Keyboard and mouse | Xbox controller |
 | --- | --- | --- |
 | Accelerate, brake, steer | W, S, A / D or arrows | RT, LT, left stick |
-| Reverse or drive | Release W, stop, hold S and tap R | Release RT, stop, hold LT and tap X |
+| Reverse or drive | Hold S or W through the stop | Release RT, stop, hold LT and tap X |
 | Handbrake | Space | A |
 | Camera, look around, rear view | C, mouse, hold Q | Y, right stick, hold RB |
-| [Garage](#garage) | G or 1 to 6 | D-pad up |
-| City atlas | M or Tab for the route list | D-pad right |
-| Select and confirm | Arrows, Return | D-pad, A |
-| Return to the road after a crash | Hold Backspace for one second | Hold D-pad left for one second |
+| [Garage](#garage) | G or 1 to 9 | D-pad up |
+| [City atlas](#city-atlas) or Routes | M or Tab | D-pad right for atlas |
+| Navigate menus and confirm | WASD or arrows, Space | D-pad, A |
+| Repair in place | R | Pause > Repair vehicle |
+| Recover on the road and repair | Hold Backspace for one second | Hold D-pad left for one second |
 | [Time and weather](#time-and-weather) | T | Pause menu, or Y in photo mode |
-| Photo mode, capture | P, Return | D-pad down, A |
+| Photo mode, capture | P, Space | D-pad down, A |
 | Orbit, adjust distance, change lens | Mouse, W / S, A / D | Right stick, triggers, LB / RB |
 | Show this session's last photo in Finder | F in photo mode | X in photo mode |
 | Toggle instruments, switch graphics | H, F6 | Pause menu |
@@ -64,7 +82,8 @@ When you leave the menu, Nightspan saves each **Fixed** setting for your next dr
 ## Garage
 
 Press **G** or **D-pad up** anywhere on the road.
-Use up and down to pick a vehicle and left and right to preview its seven paint finishes.
+Use **W / S** or D-pad up / down to browse and **A / D** or D-pad left / right to preview seven paint finishes.
+Hold the right mouse button and drag, or use the right stick to look around the vehicle.
 Choose **Drive** to save the color for that vehicle or go back to discard the preview.
 
 | Vehicle | What to try |
@@ -75,6 +94,12 @@ Choose **Drive** to save the color for that vehicle or go back to discard the pr
 | Halcyon | Accelerate through a bend as the electric motors shift torque between the rear wheels. |
 | Kite 900 | Lean into the switchbacks on Highbank Pass. |
 | Wraith | Ride through Bay Tunnel in cockpit view and listen to the electric motor. |
+| McLaren P1 | Watch the rear wing extend at speed and tilt forward under braking. |
+| Porsche Mission S | Ease the rear-drive concept out of a tight Highbank bend. |
+| Lamborghini Aventador SVJ | Launch the all-wheel-drive V12 on a long Kiln straight. |
+
+The P1, Mission S and Aventador SVJ are [unofficial models](docs/design/hypercars.md) with original geometry.
+Mission S dimensions and performance are estimates.
 
 ## Build for Mac
 
@@ -104,12 +129,16 @@ To tune a ride, start with the [vehicle specifications](Source/Nightspan/Drive/N
 
 The simulation advances at 120 Hz, independently of display rate.
 Tire grip, weight transfer, suspension travel, motorcycle lean and collisions all use the same [road network](docs/design/roads.md).
+Crashes can dent panels and scrape paint.
+Hard hits can also affect steering, grip and power.
+
 The first launch selects High on Macs with 24 GB of memory or more and Core on smaller Macs.
 Press F6 to switch and save the preset.
 High caps the frame rate at 60 FPS and Core at 30 FPS.
-Core reduces rendering resolution, lighting detail and reflections while keeping the same city, traffic and handling.
+Core lowers 3D resolution, shadow detail and reflections and disables motion blur.
+Both presets keep the instruments at display resolution and use the same city, traffic and handling.
 
-Run `./Tools/DriveLab/run.sh` with a C++20 compiler for the handling checks and two 63 km simulation drives.
-After a Development build, `python3 Tools/DriveLab/turns.py` repeats the [24 packaged driving checks](docs/design/playback.md#repeat-the-handling-checks-in-unreal).
+Run `./Tools/DriveLab/run.sh` with a C++20 compiler for the handling checks and two 39-mile simulation drives.
+After a Development build, `python3 Tools/DriveLab/turns.py` repeats the [24 packaged driving checks](docs/design/playback.md#repeat-the-handling-checks-in-unreal) for the original six vehicles.
 
 [Research](docs/research/) · [Design](docs/design/) · [Art and audio sources](docs/sources/) · [Mac release notes](docs/research/release.md)

@@ -13,14 +13,17 @@ Use button positions for unfamiliar pads and show the current bindings in Pause.
 | Steer | A / D or left / right | Left stick X |
 | Throttle / service brake | W / S or up / down | Right / left trigger |
 | Handbrake or bike rear brake | Space | Bottom face |
-| Toggle drive and reverse | R | Left face |
+| Reverse / drive | Hold S / W through a stop | Stop, hold left trigger and tap left face |
+| Repair in place | R | Pause > Repair vehicle |
 | Cycle chase, cockpit, nose | C | Top face |
 | Look around | Mouse movement | Right stick |
 | Look back while held | Q | Right shoulder |
-| Choose vehicle | G or 1 through 6 | D-pad up |
-| City atlas or route list | M or Tab | D-pad right for the atlas |
-| Photo mode | P | D-pad down |
-| Reset after holding 1 s | Backspace | D-pad left |
+| Choose vehicle | G or 1 through 9 | D-pad up |
+| City atlas or Routes | M or Tab | D-pad right for the atlas |
+| Time & weather | T | Pause menu or top face in photo mode |
+| Photo mode / capture | P / Space | D-pad down / bottom face |
+| Instruments / graphics preset | H / F6 | Pause menu |
+| Recover and repair after holding 1 s | Backspace | D-pad left |
 | Pause | Escape | Menu or right face |
 
 Combine aliases with OR per direction, subtract left from right and cancel opposing keys.
@@ -29,7 +32,9 @@ Ramp keyboard throttle and brake independently to full in 150 and 75 ms respecti
 Rescale dead zones to full travel once, using 8% axial for steering, 2% per trigger and 12% radial for look.
 Pass triggers independently and shape signed stick input x as `(1-k)x + kx³`, increasing k linearly from 0 to 0.4 over 0 to 30 m/s.
 Bypass keyboard ramps for analog input and leave road wheel limits and [bike balance](../research/bikes.md) to handling.
-Use automatic shifts and accept direction changes only below 0.3 m/s with the throttle released and either the brake or the automatic parking hold engaged.
+On keyboard, hold only the opposite direction for 175 ms below 0.3 m/s to change direction.
+The handbrake blocks this shift.
+On a gamepad, release the throttle and tap X below 0.3 m/s with the brake or parking hold engaged.
 Use the [drivetrain reverse limits](dynamics.md) and keep steering relative to the vehicle in both directions.
 
 ## Views
@@ -68,14 +73,16 @@ Toggle the map, speed and turn prompts together with H or the Instruments option
 ## Choosing and recovering a vehicle
 
 Freeze the shared clock, traffic, signals and driving input in all menus and photo mode, using real time only for UI and camera controls.
-Use arrows or D-pad to move focus, Enter or bottom face to accept and Escape or right face to cancel.
-Show the six [garage names](README.md#garage) in key order with the active vehicle underlined and a thin rectangular focus outline.
-Number keys focus the corresponding row immediately and confirmation swaps vehicles only once.
+Use WASD, arrows or the D-pad to navigate menus, Space or bottom face to accept and Escape or right face to cancel.
+In the [garage](README.md#garage), use W / S to browse nine vehicles and A / D to preview paint.
+Number keys select a row directly.
+Click a paint swatch to preview it, then choose Drive to save the finish.
 Cancel or reselect the current vehicle to restore the exact driving state.
 On a change, place the new vehicle at rest in drive using the current lane pose if safe, otherwise use reset placement.
 Cancel a reset hold on release or entry to a menu.
-Use [traffic's recovery points](mobility.md) every 10 m, then a connected pullout and finally the reserved West Quay garage bay.
-Keep the original vehicle until the [destination checks](performance.md) pass, then commit the swap or reset at a tick boundary and hold brakes until throttle.
+Recovery looks for a clear lane on the current road, then a connecting road on the same deck, with West Quay Garage as the fallback.
+It clears dents, scrapes, wheel damage and power loss.
+Use Repair vehicle to clear the same damage without changing position or speed.
 Flush held menu actions before returning to driving and discard paused time from the simulation accumulator.
 On focus loss or active pad disconnect, pause and require neutral controls before returning to the road.
 
@@ -84,16 +91,23 @@ On focus loss or active pad disconnect, pause and require neutral controls befor
 Save the driving view and orbit the frozen vehicle around its center using mouse or right stick, with pitch from -15° to 80° above horizontal.
 Dolly in and out with W / S or right / left trigger at 4 m/s from 0.5 to 15 m beyond the body surface.
 Narrow or widen vertical field of view with A / D or left / right shoulder at 30°/s between 25° and 80°.
-Reuse camera collision, suppress driving instruments and capture a clean output-resolution PNG with Enter or bottom face in the game's Saved/Screenshots directory.
+Press Space or bottom face to save a clean PNG without instruments in `Saved/Screenshots`.
+Press F or X in photo mode to show this session's last photo in Finder.
 Report write failures in the menu and restore the saved view on cancel without advancing the clock.
 
 ## Finding a road
 
 Frame Crown's twin peaks from the island return, Kiln's cranes across the low span and Highbank's beacon above the north tunnel portals.
 Follow the [high bridge boards](signage.md) eastbound, with a [3 m arrow](../research/streets.md#paint-and-exit-signs) over the Kiln through lanes and another over the Breakwater exit toward Seawall.
-Offer optional drives via Breakwater to Kiln, over Highbank to Northline or through Lantern to West Quay, plus Clear route.
-Route through the chosen district access lanes using A* on [traffic's directed graph](../research/traffic.md), minimizing legal travel time plus 4 s per lane change.
-Use straight-line distance divided by the network's highest speed limit as the heuristic and exclude merges without enough remaining lane length.
+Open the [City atlas](../../README.md#city-atlas) with M for a city overview or Tab to fit the route.
+Browse eight district waypoints with W / S or D-pad up / down.
+Zoom with the wheel, A / D or LT / RT and pan by dragging, using the arrows or moving the left stick.
+Click to pin a road or drop a pin at the center with E or Y.
+Custom pins snap to a clear lane with wheel support and space for the vehicle.
+Space or A sets the route, F or X teleports to the selection, and Escape or B discards the preview.
+Select Clear route and confirm to end guidance.
+
+[Routing](../../Source/Nightspan/Drive/NSRoute.cpp) uses A* over directed roads, accounting for speed limits, approach direction, turns and signals.
 Match by supported deck, heading and continuity from the previous lane, retaining the last match while airborne.
 Show one Phosphor turn arrow, remaining lane distance and the signed district at least six seconds before the last legal lane change, or immediately for nearer turns.
 After a missed turn, recompute from the committed outgoing lane.

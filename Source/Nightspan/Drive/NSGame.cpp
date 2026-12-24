@@ -49,18 +49,23 @@ void sampleControls(Game& game, Controls raw) {
     }
     float steer = clamp(raw.steer, -1, 1);
     if (raw.analog) {
-        input.steer = lerp(steer, steer * steer * steer, .4f * sat(speed / 30));
+        input.steer = lerp(steer, steer * steer * steer, .25f * sat(speed / 30));
     } else {
-        if (input.steer * steer < 0) steer = 0;
-        input.steer = approach(input.steer, steer, FixedDt / (steer == 0 ? .12f : .25f));
+        // Lead with a small initial rack movement, then build to lock. Retain
+        // fine one-tap corrections at highway speeds and unwind immediately.
+        const float fast = smooth(14.f, 44.f, speed);
+        const float rise = lerp(.11f, .185f, fast);
+        const bool changing = input.steer * steer < 0;
+        const float travel = changing ? .0625f : steer == 0 ? .067f : rise;
+        input.steer = approach(input.steer, steer, FixedDt / travel);
     }
     const float gas = sat(raw.throttle), brake = sat(raw.brake);
     if (raw.analog && !raw.directional) {
         input.throttle = gas;
         input.brake = brake;
     } else {
-        input.throttle = approach(input.throttle, gas, FixedDt / (gas > input.throttle ? .15f : .1f));
-        input.brake = approach(input.brake, brake, FixedDt / (brake > input.brake ? .075f : .1f));
+        input.throttle = approach(input.throttle, gas, FixedDt / (gas > input.throttle ? .042f : .033f));
+        input.brake = approach(input.brake, brake, FixedDt / (brake > input.brake ? .016f : .042f));
     }
     input.handbrake = raw.handbrake;
     input.analog = raw.analog;

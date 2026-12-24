@@ -6,7 +6,7 @@ The [player guide](../../README.md) covers the current build, controls and Mac s
 The drive starts on the west quay of Port Sable, a fictional Pacific harbor after the rain.
 A driver should be able to spot a landmark from a bridge, find a way to it without opening a map and discover a better road back.
 There is no race countdown, objective feed or mandatory route.
-The player owns a set of six vehicles from the first minute.
+All seven cars and both motorcycles are available from the start.
 
 ## One city
 
@@ -44,9 +44,10 @@ The network spans 5.8 by 4.65 km with 132 m of elevation change between its lowe
 
 ## Garage
 
-All designs, markings and vehicle names are original.
-Use distinct body proportions, light signatures, weight, steering and drivetrains.
-The driver's view behind each vehicle gets as much attention as the front.
+The first six vehicles are fictional.
+The three [hypercars](hypercars.md) are unofficial models built with original geometry.
+The Mission S dimensions, drivetrain and performance are estimates.
+All dimensions below are in meters.
 
 | Key | Vehicle | Kind | Length / width / height | Wheelbase / track | Character |
 |---|---|---|---|---|---|
@@ -56,6 +57,9 @@ The driver's view behind each vehicle gets as much attention as the front.
 | 4 | Halcyon | Future interceptor | 4.76 / 2.04 / 1.19 | 2.88 / 1.69 | Violet-black, electric torque vectoring, deployable stabilizers |
 | 5 | Kite 900 | Supersport | 2.06 / 0.72 / 1.14 | 1.42 / 0 | Red and cream, inline-four, rider leans with the bike |
 | 6 | Wraith | Future motorcycle | 2.27 / 0.79 / 1.08 | 1.63 / 0 | Warm titanium, electric, enclosed drive rings and cyan optics |
+| 7 | McLaren P1 | Hybrid hypercar | 4.588 / 1.946 / 1.188 | 2.67 / 1.61 | Rear drive, twin-turbo V8 and active rear wing |
+| 8 | Porsche Mission S | Mid-engine concept | 4.65 / 2.04 / 1.185 | 2.75 / 1.674 | Rear drive, high-revving engine and seven gears |
+| 9 | Lamborghini Aventador SVJ | V12 coupe | 4.943 / 2.098 / 1.136 | 2.70 / 1.72 | All-wheel drive with a rear torque bias |
 
 ## How it runs
 
@@ -76,7 +80,7 @@ Keep road collision resident independently of visuals.
 The camera sits low enough to read the rear suspension and high enough to see over a braking car.
 Braking dives the nose, throttle lifts it, and an abrupt reversal rolls the body through neutral before it settles.
 Lateral grip falls off gradually enough for the driver to recover.
-A rider can lean into a corner and straighten out without fighting the bike at a stop.
+A rider leans with the bike, hands on the grips and boots on the pegs.
 The first grip test is a steering reversal across wet lane markings, then a descent into a downhill braking zone.
 
 ## Visual standard
@@ -88,11 +92,13 @@ Keep the scene readable with practical street lamps, lit windows, taxi lamps and
 The brightest lights should have visible sources and reflected color.
 Large cool shapes and warm foreground detail carry the view when signs are off screen.
 Keep HUD elements sparse and crisp, with no gradients, pills, decorative numbering or unnecessary prompts.
+Frosted glass separates the menu buttons from the street scene.
+The [City atlas](../../README.md#city-atlas) shows all eight district waypoints and reveals buildings and lane markings as the driver zooms in.
 
 ## Delivery criteria
 
 Drive the same vehicles through the same road network on both quality levels.
-The first target is 30 FPS on an 8 GB Apple M3, the second 60 FPS on a 48 GB M5 Pro.
+Core targets 30 FPS on an 8 GB Apple M3 and High targets 60 FPS on a 48 GB M5 Pro.
 Protect steering response, tire behavior, brake lamps, road legibility, signals and collision before increasing visual resolution.
 Log measured results with the exact hardware, build, scene and renderer.
 A scenario check in a development tool cannot certify the performance of an Unreal package.
