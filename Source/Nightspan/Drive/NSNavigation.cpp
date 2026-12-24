@@ -200,7 +200,16 @@ void Navigation::update(const City& city, const Vehicle& player, float dt) {
         std::abs(player.p.z - support.groundZ) > 1.f) return;
 
     const V3 target = stop->p;
-    if (atStop({player.p.xy(), support.groundZ}, target)) {
+    // At the same station on divided roads, the far lanes can be more than
+    // 12 m apart. Require the same road and a nearby station on that deck.
+    bool arrived = atStop({player.p.xy(), support.groundZ}, target);
+    if (!arrived && support.halfWidth>6.f && len2(player.p.xy()-target.xy())<26.f*26.f &&
+        std::abs(support.groundZ-target.z)<2.f) {
+        const Hit there = city.sample(target,support.road);
+        arrived = there.road==support.road && there.distance<=there.halfWidth+.5f &&
+                  std::abs(support.s-there.s)<12.f && std::abs(there.groundZ-target.z)<1.f;
+    }
+    if (arrived) {
         *this = {};
         return;
     }

@@ -69,6 +69,7 @@ struct Vehicle {
     V3 p{},velocity{}; // Ground reference at the axle midpoint, in world axes.
     float yaw=0,pitch=0,roll=0,yawRate=0,pitchRate=0,rollRate=0;
     float heave=0,heaveRate=0,steerAngle=0,ax=0,ay=0;
+    float columnAngle=0,columnRate=0; // Filtered rack pose for the driver animation.
     float rpm=0,shiftTime=0,aero=0,skid=0,impact=0,accelDemand=0,brakeDemand=0;
     float crashDelta=0, scrapeSpeed=0; // Recent normal speed lost and tangential rubbing speed, m/s.
     V2 contactPoint{}, contactNormal{}; // Vehicle-local contact for fragments and sparks.

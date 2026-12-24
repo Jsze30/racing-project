@@ -117,6 +117,8 @@ void skylineGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void elevatedTransit(Tile& out,const City& city,const Cell& cell,int detail);
 void signalGeometry(Mesh& out,const City& city,V3 focus,double time);
 void cityMotion(Mesh& out,const City& city,V3 focus,double time,int detail);
+void landmarkMotion(Mesh& out,const City& city,V3 observer,double time,int detail);
+void crossingMotion(Mesh& out,const City& city,V3 observer,double time,int detail);
 void streetLife(Mesh& out,const City& city,V3 focus,double time,int detail);
 void roadMist(Mesh& out,const City& city,const Vehicle& player,double time,int detail,float wet=1.f,const Frame* eye=nullptr);
 void rainfall(Mesh& out,const City& city,const Vehicle& player,const Frame& eye,double time,int detail,

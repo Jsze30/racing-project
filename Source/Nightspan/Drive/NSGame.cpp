@@ -459,6 +459,22 @@ void Game::recover() {
     notify(player.road == city->garage.road ? "West Quay Garage" : "Recovered and repaired");
 }
 
+// Isolate the steering column and the driver's wrists from the rapid
+// corrective inputs used by the tire solver. This state never feeds the rack.
+static void animateColumn(Vehicle& v, float dt) {
+    // Rate-limit a critically damped linkage. A short key tap still shows a
+    // correction, while unwinding from full lock takes several hand strokes.
+    constexpr float frequency = 25.f;
+    constexpr float maxRate = radians(43.f);
+    const float delta = v.columnAngle-v.steerAngle;
+    const float impulse = (v.columnRate+frequency*delta)*dt;
+    const float decay = std::exp(-frequency*dt);
+    const float move = (delta+impulse)*decay-delta;
+    const float step = clamp(move,-maxRate*dt,maxRate*dt);
+    v.columnRate = step==move ? clamp((v.columnRate-frequency*impulse)*decay,-maxRate,maxRate) : step/dt;
+    v.columnAngle += step;
+}
+
 void Game::frame(float delta, Controls raw) {
     if (!std::isfinite(delta) || delta <= 0) return;
     delta = std::min(.125f, delta);
@@ -490,6 +506,7 @@ void Game::frame(float delta, Controls raw) {
         previous = player;
         lastLens = rig.lens;
         integrateVehicle(player, filtered, *city, FixedDt, weather.wet, handling);
+        if (!spec(player.model).bike) animateColumn(player,FixedDt);
         if (validPose(player)) {
             traffic.tick(*city, player, seconds, FixedDt, trafficTarget(*city, player), previous.p);
             recordTireMarks();
@@ -580,11 +597,12 @@ void Game::selectLevel(int level) {
 
 void Game::pinAt(V2 world, int preferRoad) {
     if (!inMap()) return;
+    const bool nudge = movingPin() && !mapLevels.empty() && preferRoad<0 && len2(world-mapCursor)<22.f*22.f;
     mapCursor = chartBounds(world);
     const Spawn nearest = waypoint(mapCursor,preferRoad);
     if (nearest.road<0) return;
     // Keep the driver's chosen level while nudging a pin across stacked decks.
-    const int previousRoad = movingPin() && mapLevels.size()>1 ? mapLevels[mapLevel].road : -1;
+    const Spawn previousPin = nudge ? mapLevels[mapLevel] : Spawn{};
     mapLevels.clear();
     mapLevels.push_back(nearest);
     const auto nearby = city->nearby.find(cellKey(cellCoord(mapCursor.x),cellCoord(mapCursor.y)));
@@ -608,7 +626,10 @@ void Game::pinAt(V2 world, int preferRoad) {
     int selected = 0;
     for (int i=0;i<int(mapLevels.size());++i) {
         if (mapLevels[i].road==nearest.road) selected = i;
-        if (mapLevels[i].road==previousRoad && preferRoad<0) { selected = i; break; }
+        if (nudge && (mapLevels[i].road==previousPin.road || std::abs(mapLevels[i].p.z-previousPin.p.z)<4.f)) {
+            selected = i;
+            break;
+        }
     }
     selectLevel(selected);
 }
@@ -688,7 +709,9 @@ void Game::action(Action command,const Controls* pedals) {
             const Spawn target = movingPin() && !mapLevels.empty() ? mapLevels[mapLevel] :
                                  waypoint(stop->p.xy(), city->sample(stop->p).road);
             if (target.road < 0) return;
-            if (nav.destination == selection) nav = {};
+            // All dropped pins share one selection index. A jump to another pin
+            // should replan the current trip, including a jump to a deck below it.
+            if (nav.destination == selection && (selection != Navigation::Custom || atStop(target.p,nav.pin.p))) nav = {};
             setVehicle(player.model, target);
             show(*this,Screen::Drive);
             const auto& road = city->roads[target.road];
@@ -875,6 +898,7 @@ Vehicle Game::visible() const {
     v.roll = lerp(previous.roll, player.roll, f);
     v.heave = lerp(previous.heave, player.heave, f);
     v.steerAngle = lerp(previous.steerAngle, player.steerAngle, f);
+    v.columnAngle = lerp(previous.columnAngle, player.columnAngle, f);
     v.aero = lerp(previous.aero, player.aero, f);
     for (int i = 0; i < 4; ++i) {
         const Wheel& a = previous.wheels[i];

@@ -156,8 +156,13 @@ void courierHelmet(Geo g,Mat shell) {
 void head(Geo g,int lod,Mat skin,Mat hair,Mat trim,int style) {
     const bool helmet=style==0;
     Mat crown=helmet ? Mat{trim.color,.24f,.32f} : style==1 ? trim : hair;
+    if (lod==2) {
+        tailor(g,4,{{{.026f,0,-.105f},.081f,.076f,helmet ? visor : skin},
+                    {{-.008f,0,.034f},.132f,.109f,crown},{{-.017f,0,.133f},.071f,.068f,crown}});
+        return;
+    }
     if (lod) {
-        tailor(g,lod==1 ? 6 : 4,{{{.04f,0,-.114f},.06f,.064f,helmet ? knit : skin},
+        tailor(g,6,{{{.04f,0,-.114f},.06f,.064f,helmet ? knit : skin},
                {{.006f,0,-.049f},.107f,.088f,helmet ? visor : skin},
                {{0,0,.039f},.117f,.097f,crown},{{-.01f,0,.109f},.089f,.079f,crown},
                {{-.012f,0,.137f},.048f,.046f,crown}});
@@ -250,8 +255,11 @@ void coat(Geo g,int lod,Mat shell,Mat trim,bool longCoat,bool pack,bool workwear
     const Mat lining{tint(shell.color,.68f),.71f};
     if (!lod) {
         jacket(g,hem,shell,trim,lining,workwear);
+    } else if (lod==2) {
+        tailor(g,4,{{{0,0,hem},.16f,.225f,shell},{{0,0,.391f},.164f,.237f,trim},
+                    {{-.009f,0,.51f},.128f,.207f,knit,.025f},{{.017f,0,.646f},.098f,.086f,knit}});
     } else {
-        tailor(g,lod==1 ? 6 : 4,{{{0,0,hem},.158f,.213f,shell},{{0,0,.155f},.139f,.183f,shell},
+        tailor(g,6,{{{0,0,hem},.158f,.213f,shell},{{0,0,.155f},.139f,.183f,shell},
                {{0,0,.38f},.148f,.218f,workwear ? tape : knit,-.043f},
                {{0,0,.397f},.145f,.219f,trim,-.043f},{{-.009f,0,.514f},.126f,.209f,knit,.028f},
                {{.017f,0,.646f},.098f,.086f,knit}});
@@ -271,6 +279,22 @@ Frame alongArm(V3 start,V3 end) {
     return {start,x,cross(z,x),z};
 }
 
+// Fanlight's seat is half a metre above the platform. Rest the thighs on
+// the slats and let the unloaded boot rock through a small arc at the knee.
+void seatedLeg(Geo g,int lod,V3 hips,float side,float rock,Mat cloth) {
+    const V3 hip=hips+V3{0,.091f*side,0};
+    const V3 knee=hip+V3{.408f,.037f*side,-.016f};
+    const V3 ankle=knee+V3{side>0 ? .054f+.033f*rock : -.062f,.023f*side,-.422f};
+    Geo thigh=g.local(alongArm(hip,knee));
+    tailor(thigh,lod ? 4 : 7,{{{0,0,-.062f},.099f,.094f,cloth},{{0,0,.23f},.091f,.084f,cloth},
+                              {{0,0,.454f},.075f,.074f,cloth}});
+    if (lod) g.cone(ankle,knee,.067f,.082f,cloth,5,false);
+    else tailor(g,6,{{ankle,.064f,.058f,knit},{lerp(ankle,knee,.23f),.067f,.066f,cloth},
+                     {lerp(ankle,knee,.62f),.081f,.077f,cloth},{knee+Up*.04f,.08f,.073f,cloth}});
+    const Frame shoe=pose({},side*.12f,-.21f+.067f*rock);
+    boot(g.local({ankle-shoe.z*.104f,shoe.x,shoe.y,shoe.z}),lod,leather);
+}
+
 void sleeve(Geo g,int lod,V3 shoulder,V3 elbow,V3 wrist,Mat shell,Mat trim,bool bent) {
     // The forearm can double back past the upper arm. Turn the cuff
     // with the wrist and tuck the gathered sleeve into the elbow cap.
@@ -284,7 +308,7 @@ void sleeve(Geo g,int lod,V3 shoulder,V3 elbow,V3 wrist,Mat shell,Mat trim,bool 
             {{},.041f,.036f,knit},{lower*.14f,.046f,.041f,shell},
             {lower*.21f,.061f,.056f,shell},{lower*.65f,.069f,.064f,shell},
             {lower,.062f,.058f,shell}});
-    } else if (bent) {
+    } else if (bent && lod==1) {
         constexpr int n=4;
         const V3 cuff=lerp(wrist,elbow,.2f);
         g.cone(elbow,shoulder,.068f,.081f,shell,n,false);
@@ -370,13 +394,134 @@ void armAndHand(Geo g,int lod,float side,float swing,float breath,float draw,
 // The anchor and the entire walking strip belong to one frontage. Selection
 // uses only the anchor so a step or a glance never reorders nearby people.
 struct Shift {
+    enum Task { Idle, Catch, Returns, Linen, Case, Gauge, Ticket, Nap };
     V3 anchor{};
     float yaw=0,run=0;
     unsigned seed=0;
     Zone zone{};
     bool pavement=true;
+    Task action=Idle;
     float distance2=0;
 };
+
+// A full basket goes out of Lantern. Kiln gets the same chipped crates back empty.
+void fishCrate(Geo g,int lod,bool full) {
+    constexpr Mat resin{0x596d72,.73f},rim{0x94a3a1,.59f},paint{0xfff5df,.76f};
+    if (lod) {
+        g.box({0,0,-.078f},{.305f,.54f,.178f},resin);
+        if (lod==1) g.quad({-.15f,-.26f,.012f},{.15f,-.26f,.012f},
+                           {.15f,.26f,.012f},{-.15f,.26f,.012f},full ? rim : knit);
+        return;
+    }
+    g.quad({-.137f,.249f,-.156f},{.137f,.249f,-.156f},
+           {.137f,-.249f,-.156f},{-.137f,-.249f,-.156f},resin);
+    if (!full) g.quad({-.137f,-.249f,-.152f},{.137f,-.249f,-.152f},
+                      {.137f,.249f,-.152f},{-.137f,.249f,-.152f},resin);
+    for (float s:{-1.f,1.f}) {
+        Geo wall=g.local({},s<0 ? Pi : 0);
+        wall.local({.144f,0,-.077f},0,-.09f).box({},{.014f,.508f,.163f},resin);
+        wall.box({0,.253f,-.077f},{.29f,.022f,.162f},resin);
+        wall.box({.15f,0,0},{.026f,.54f,.026f},rim);
+        wall.box({0,.26f,0},{.29f,.028f,.026f},rim);
+        Geo face=wall.local({.153f,0,-.08f},0,-.09f);
+        face.quad({0,-.054f,-.054f},{0,.054f,-.054f},{0,.054f,.054f},{0,-.02f,.054f},paint);
+        face.tri({0,-.054f,-.054f},{0,-.02f,.054f},{0,-.054f,.021f},paint);
+        for (float y:{-.163f,.163f})
+            face.quad({0,y-.055f,0},{0,y+.055f,0},{0,y+.055f,.027f},{0,y-.055f,.027f},knit);
+    }
+    if (!full) return;
+    g.quad({-.141f,-.244f,-.026f},{.141f,-.244f,-.026f},
+           {.141f,.244f,-.026f},{-.141f,.244f,-.026f},{0xbfd7dc,.53f});
+    for (float s:{-1.f,1.f}) {
+        Geo fish=g.local({s*.065f,0,.008f},s*1.49f,-.19f);
+        fish.ellipsoid({},{.177f,.05f,.051f},steel(s<0 ? 0x789cae : 0xb7c8cc,.43f),6,3);
+        fish.tri({-.225f,.058f,0},{-.225f,-.058f,0},{-.122f,0,.018f},rim);
+        fish.ellipsoid({.127f,0,.037f},{.012f,.011f,.009f},knit,4,2);
+    }
+}
+
+void foldedLinen(Geo g,int lod) {
+    constexpr Mat wool{0xc7b8a2,.95f},binding{0x715c73,.87f};
+    if (lod) {
+        g.box({0,0,.052f},{.293f,.443f,.18f},wool);
+        return;
+    }
+    for (int i=0;i<2;++i) {
+        Geo fold=g.local({.012f*i,0,.088f*i},.058f*i);
+        tailor(fold,8,{{{0,0,-.041f},.137f,.208f,wool},{{},.16f,.234f,wool},
+                       {{0,0,.021f},.159f,.231f,binding},{{0,0,.032f},.154f,.228f,wool},
+                       {{0,0,.047f},.134f,.204f,wool}});
+    }
+}
+
+void travelCase(Geo g,int lod) {
+    constexpr Mat hide{0x784431,.67f},brass=steel(0xbd894f,.51f);
+    g.box({0,0,-.249f},{.5f,.189f,.35f},hide);
+    if (lod) {
+        g.box({0,0,-.016f},{.134f,.033f,.131f},leather);
+        return;
+    }
+    g.box({},{.155f,.03f,.028f},leather);
+    for (float s:{-1.f,1.f}) {
+        g.box({s*.071f,0,-.04f},{.017f,.021f,.084f},brass);
+        g.box({s*.168f,0,-.249f},{.036f,.201f,.362f},leather);
+        g.box({s*.168f,.104f,-.143f},{.044f,.012f,.041f},brass);
+    }
+    g.local({-.113f,.106f,-.151f},0,.29f).box({},{.078f,.01f,.126f},{0xead5aa,.87f});
+}
+
+// The hands and the load share a frame. Solve back from each grip so the
+// elbows fold outward as the shoulders settle and the load rises.
+void grip(Geo g,int lod,float side,V3 palm,Mat shell,Mat trim,Mat hand,bool bent) {
+    const V3 shoulder{.009f,.19f*side,.448f-.009f*side};
+    const V3 reach=palm-shoulder,axis=unit(reach);
+    const V3 pole{-.36f,.48f*side,-1};
+    const V3 bend=unit(pole-axis*dot(axis,pole));
+    const V3 elbow=shoulder+reach*.5f+bend*std::sqrt(std::max(0.f,.31f*.31f-.25f*len2(reach)));
+    const V3 wrist=lerp(palm,elbow,.21f);
+    sleeve(g,lod,shoulder,elbow,wrist,shell,trim,bent);
+    if (lod==2) return;
+    Geo fist=g.local(alongArm(palm,wrist));
+    fist.ellipsoid({0,0,.013f},{.047f,.04f,.068f},hand,lod ? 4 : 6,lod ? 2 : 3);
+    if (!lod) fist.ellipsoid({.027f,-.028f*side,.013f},{.019f,.017f,.047f},hand,5,2);
+}
+
+void carry(Geo g,int lod,Shift::Task action,float lift,float swing,float breath,
+           Mat shell,Mat trim,Mat hand) {
+    if (action==Shift::Case) {
+        const V3 palm{.039f+.073f*swing,.36f,-.129f+.012f*breath};
+        travelCase(g.local(palm,0,-.15f*swing),lod);
+        grip(g,lod,1,palm,shell,trim,hand,false);
+        armAndHand(g,lod,-1,swing,breath,0,shell,trim,hand,false,false,false);
+        return;
+    }
+    const bool reading=action==Shift::Gauge || action==Shift::Ticket;
+    const bool linen=action==Shift::Linen || action==Shift::Nap;
+    float width=linen ? .219f : .269f;
+    Frame load=pose({.363f-.032f*lift,0,.151f+.109f*lift+.009f*breath},0,.06f+.031f*lift);
+    if (reading) {
+        width=action==Shift::Gauge ? .098f : .081f;
+        load=pose({.372f-.048f*lift,0,.163f+.254f*lift},-.08f+.053f*breath,.42f+.43f*lift);
+        Geo instrument=g.local(load);
+        if (action==Shift::Gauge) {
+            instrument.box({},{.18f,.194f,.089f},{0xc57538,.57f});
+            if (!lod) {
+                instrument.tube({0,0,.044f},{0,0,.062f},.082f,steel(0xbd894f),10);
+                instrument.tube({0,0,.062f},{0,0,.064f},.068f,{0xe9dbb9},10);
+                instrument.beam({0,0,.066f},{.046f,.027f+.008f*breath,.066f},.007f,.004f,knit);
+            }
+        } else {
+            instrument.box({},{.107f,.177f,.004f},{0xffdda5,.87f});
+            if (!lod) for (float x:{-.034f,.024f})
+                instrument.box({x,0,.003f},{.011f,.154f,.002f},{0x8c4834});
+        }
+    } else if (linen) {
+        if (action==Shift::Nap) load=pose({.23f,0,.229f},0,.32f);
+        foldedLinen(g.local(load),lod);
+    } else fishCrate(g.local(load),lod,action==Shift::Catch);
+    for (float side:{-1.f,1.f})
+        grip(g,lod,side,load.point({-.025f*side,width*side,0}),shell,trim,hand,true);
+}
 
 float walk(Frame& frame,float& cycle,float& pace,double time,float run,float scale,Rng rng) {
     const float speed=rng.range(1.06f,1.38f);
@@ -402,26 +547,35 @@ float walk(Frame& frame,float& cycle,float& pace,double time,float run,float sca
     return -sign*(arrival<1 ? arrival : departure);
 }
 
-void worker(Geo world,const City& city,const Shift& site,double time,int lod) {
+void worker(Geo world,const City& city,const Shift& site,double time,int lod,V3 focus) {
     constexpr RGB jackets[]{0x4a6176,0xc38b46,0x348380,0x353949,0x9b5044,0xb5b0a0,0x406996};
     constexpr RGB shoulders[]{0xd17c35,0x889997,0x914333,0xb7bab2,0x397a85,0x4e5d77};
     constexpr RGB skins[]{0x8c5541,0xce9069,0xe0a981,0x754636,0xb2795c};
     constexpr RGB hairColors[]{0x211b20,0x46312a,0x221e1c,0x806453,0x463844};
     Rng rng{site.seed};
     const bool port=site.zone==Zone::WestQuay || site.zone==Zone::Kiln || site.zone==Zone::Breakwater;
-    const int style=rng.index(port ? 5 : 8)%4;
-    const bool phone=!site.run && rng.index(5)<2;
-    const bool smoke=!site.run && !phone && style!=0 && rng.index(3)==0;
-    const bool pack=site.run ? (style==0 || (site.seed&2)) : rng.index(4)==0;
-    const bool raincoat=!site.run && style!=0 && rng.index(3)==0;
-    const RGB accent=port && style==0 ? 0xde9237u : shoulders[rng.index(6)];
-    const Mat shell{jackets[rng.index(7)],raincoat ? .29f : .49f,.03f,.098f};
-    const bool workwear=port || style==0;
-    const Mat trim{workwear ? accent : mixColor(shell.color,accent,raincoat ? .12f : .42f),.38f,.04f,.063f};
+    const auto action=site.action;
+    const bool busy=action!=Shift::Idle,seated=action==Shift::Nap;
+    const bool reading=action==Shift::Gauge || action==Shift::Ticket;
+    const bool labor=action==Shift::Catch || action==Shift::Returns || action==Shift::Gauge;
+    const bool suitcase=action==Shift::Case;
+    const bool courier=!busy && site.run && site.seed%11==0;
+    const int style=courier ? 0 : labor && (site.seed&16) ? 1 : 1+rng.index(3);
+    const bool phone=!busy && !site.run && rng.index(5)<2;
+    const bool smoke=!busy && !site.run && !phone && rng.index(3)==0;
+    const bool pack=!busy && (courier || rng.index(site.run ? 3 : 5)==0);
+    const bool raincoat=!busy && !site.run && rng.index(3)==0;
+    const RGB accent=labor ? (site.seed&8 ? 0xe0a751u : 0x9ba9a5u) : shoulders[rng.index(6)];
+    const RGB color=action==Shift::Catch ? (site.seed&32 ? 0x276260u : 0x445577u) :
+                    action==Shift::Returns ? (site.seed&32 ? 0x924734u : 0x594742u) :
+                    suitcase && site.zone==Zone::Crown ? 0x353347u : jackets[rng.index(7)];
+    const Mat shell{color,raincoat ? .43f : .82f,0,.072f};
+    const bool workwear=labor || courier || (port && !busy);
+    const Mat trim{workwear ? accent : mixColor(shell.color,accent,raincoat ? .12f : .42f),.73f,0,.042f};
     const Mat cloth{rng.index(2) ? 0x30343eu : 0x363941u,.72f,.01f,.06f};
-    const Mat skin{skins[rng.index(5)],.56f,0,.11f};
-    const Mat hair{hairColors[rng.index(5)],.62f};
-    const float scale=rng.range(.942f,1.072f);
+    const Mat skin{skins[rng.index(5)],.72f,0,.092f};
+    const Mat hair{hairColors[rng.index(5)],.84f};
+    const float scale=seated ? 1.f : rng.range(.942f,1.072f);
     const double clock=time+rng.range(0,57);
     const float breath=float(std::sin(clock*1.43));
     const float glance=float(std::sin(clock*.72)+.38*std::sin(clock*1.71));
@@ -435,9 +589,17 @@ void worker(Geo world,const City& city,const Shift& site,double time,int lod) {
     if (site.pavement) {
         frame.origin.z=city.landHeight(frame.origin.xy());
         road=city.sample(frame.origin);
-        if (road.valid() && road.distance>city.roads[road.road].edgeRadius()+2.45f) road={};
-        if (road.valid()) frame.origin.z=city.tireHeight(frame.origin,road,0);
+        if (road.valid()) {
+            const float paved=city.tireHeight(frame.origin,road,0);
+            // Retain the inexpensive terrain normal only on bare ground
+            // beyond the boot sweep. Wider aprons still get four contacts.
+            if (road.distance>city.roads[road.road].edgeRadius()+2.45f && paved==frame.origin.z) road={};
+            frame.origin.z=paved;
+        }
     }
+    // Focus is the player's axle midpoint. Include the worker's reach
+    // beyond the largest bumper, even at the far end of a walk.
+    if (std::abs(frame.origin.z-focus.z)<2.3f && len2(frame.origin.xy()-focus.xy())<3.5f*3.5f) return;
     frame.x*=scale;
     frame.y*=scale;
     frame.z*=scale;
@@ -474,19 +636,39 @@ void worker(Geo world,const City& city,const Shift& site,double time,int lod) {
     // Load one hip while waiting, then unwind the shoulders into the stride.
     const float stance=(site.seed&1) ? -1.f : 1.f;
     const float shift=lerp(.042f*stance+.012f*float(std::sin(clock*.49)),-.029f*sway,pace);
-    const V3 hips{-.016f*(1-pace),shift,.955f-.052f*swing*swing+.003f*breath};
-    const float twist=lerp(-.14f*stance,-.112f*swing,pace)+.044f*glance;
-    Geo chest=g.local(hips,twist,-.039f-.041f*pace-(phone ? .1f : 0),-1.36f*shift);
-    coat(chest,lod,shell,trim,raincoat,pack,workwear);
+    // Check the gauge while stopped, or hitch a heavy basket higher in
+    // both hands. Give each motion a hold and a slower return.
+    const float beat=float(std::abs(std::remainder(clock,reading ? 10.9 : 8.3)));
+    float lift=(1-smooth(reading ? 1.67f : .36f,reading ? 2.83f : 1.41f,beat))*(1-.76f*pace);
+    float turn=0;
+    if (action==Shift::Gauge && site.run) {
+        // Inspect the dial at each turnaround. At Breakwater sight along
+        // the linkage toward the wheel or the gate as the dial comes down.
+        const float stopped=sat(dot(frame.x.xy(),dir(site.yaw))/scale);
+        lift=stopped*(.6f+.4f*breath);
+        if (site.zone==Zone::Breakwater)
+            turn=std::copysign(stopped*(1-lift),frame.origin.y-site.anchor.y);
+    }
+    const V3 hips=seated ? V3{0,0,.6f} : V3{-.016f*(1-pace),shift,.955f-.052f*swing*swing+.003f*breath};
+    const float twist=busy ? .05f*glance-.045f*swing+.46f*turn : lerp(-.14f*stance,-.112f*swing,pace)+.044f*glance;
+    const float lean=seated ? -.32f-.023f*breath : reading ? -.12f+.045f*lift :
+                     busy && !suitcase ? .014f+.05f*lift : -.039f-.041f*pace-(phone ? .1f : 0);
+    Geo chest=g.local(hips,twist,lean,seated ? .09f : -1.36f*shift-(suitcase ? .069f : 0));
+    coat(chest,lod,shell,trim,raincoat || suitcase,pack,workwear);
+    const Mat hand=courier || labor ? leather : skin;
     for (float s:{-1.f,1.f}) {
         const bool tucked=!site.run && s<0 && (phone || smoke || (site.seed&4));
-        leg(g,lod,hips,s,cycle,pace,stance,pivot,cloth,style==0 ? tape : leather,footing);
-        armAndHand(chest,lod,s,-s*swing+.041f*breath+.12f*s*stance*(1-pace),breath,draw,shell,trim,
-                   style==0 ? leather : skin,phone && s>0,smoke && s>0,tucked);
+        if (seated) seatedLeg(g,lod,hips,s,breath,cloth);
+        else leg(g,lod,hips,s,cycle,pace,stance,pivot,cloth,courier ? tape : leather,footing);
+        if (!busy) armAndHand(chest,lod,s,-s*swing+.041f*breath+.12f*s*stance*(1-pace),breath,draw,
+                              shell,trim,hand,phone && s>0,smoke && s>0,tucked);
     }
-    const float down=phone ? -.59f+.042f*breath : lerp(-.035f+.049f*breath,-.036f,draw);
-    const float look=phone ? .157f : lerp(glance*.287f+.105f*stance*(1-pace),.124f,draw);
-    head(chest.local({phone ? .096f : .052f,0,.697f},look,down,.035f*glance),lod,skin,hair,trim,style);
+    if (busy) carry(chest,lod,action,lift,swing,breath,shell,trim,hand);
+    const float attention=seated || phone ? 1.f : reading ? lift : busy && !suitcase ? lift*.57f : 0;
+    const float down=lerp(-.035f,-.565f,attention)+.042f*breath;
+    const float look=phone ? .157f : lerp(glance*.287f+.105f*stance*(1-pace),.124f,std::max(draw,attention));
+    head(chest.local({.052f+.038f*attention,0,.697f},look+.78f*turn,down,seated ? .23f : .035f*glance),
+         lod,skin,hair,trim,style);
 }
 
 // Match the bays of NSShops. Only the top tread sits under the rain cover
@@ -571,14 +753,14 @@ void frontage(const City& city,const Lot& lot,V3 focus,float range2,auto& submit
     const unsigned seed=mixBits(lot.seed^0x3da27fb1u);
     // Keep one passenger at the ticket window and one on the open concourse.
     if (lot.landmark==Landmark::Ferry) {
-        submit({base.point({18.12f,30.8f,-.26f}),lot.yaw+2.29f,0,seed,lot.zone});
-        submit({base.point({22.6f,17.8f,-.26f}),lot.yaw,20,mixBits(seed),lot.zone});
+        submit({base.point({18.12f,30.8f,-.26f}),lot.yaw+2.29f,0,seed,lot.zone,true,Shift::Ticket});
+        submit({base.point({22.6f,17.8f,-.26f}),lot.yaw,20,mixBits(seed),lot.zone,true,Shift::Case});
         return;
     }
     if (lot.landmark==Landmark::Market) {
         // Pass the gate west of the flood board, leaving the porter at the shutter.
-        submit({base.point({15.7f,8.6f,-.26f}),lot.yaw,14,mixBits(seed),lot.zone});
-        submit({base.point({12.28f,-14.72f,-.26f}),lot.yaw+.66f,0,seed,lot.zone});
+        submit({base.point({15.7f,8.6f,-.26f}),lot.yaw,14,mixBits(seed),lot.zone,true,Shift::Returns});
+        submit({base.point({12.28f,-14.72f,-.26f}),lot.yaw+.66f,0,seed,lot.zone,true,Shift::Catch});
         return;
     }
     if (lot.landmark!=Landmark::None || lot.size.y<6 || lot.zone==Zone::Highbank) return;
@@ -611,7 +793,13 @@ void frontage(const City& city,const Lot& lot,V3 focus,float range2,auto& submit
             submit({strip.point({0,-.62f,0}),lot.yaw+1.26f,0,mixBits(seed+1),lot.zone});
             submit({strip.point({0,.62f,0}),lot.yaw-1.44f,0,mixBits(seed+2),lot.zone});
         } else {
-            submit({strip.origin,lot.yaw+(span ? 0 : rng.range(-1.25f,1.25f)),span,seed,lot.zone});
+            auto task=Shift::Idle;
+            if (span && seed%4==0) {
+                if (market) task=Shift::Catch;
+                if (lot.zone==Zone::Kiln) task=Shift::Returns;
+                if (lot.zone==Zone::Northline || lot.zone==Zone::WestQuay) task=Shift::Case;
+            }
+            submit({strip.origin,lot.yaw+(span ? 0 : rng.range(-1.25f,1.25f)),span,seed,lot.zone,true,task});
         }
     };
     if (stroll || !pair) {
@@ -632,6 +820,58 @@ void frontage(const City& city,const Lot& lot,V3 focus,float range2,auto& submit
     submit({threshold,lot.yaw+rng.range(-.68f,.68f),0,mixBits(seed+3),lot.zone,false});
 }
 
+// These walks fit inside the existing landmark setbacks. Keep them out of
+// the initial yard packing pass so they cannot move a driveway or building.
+void nightShift(const Lot& lot,auto& submit) {
+    const V3 p=lot.base-Up*.26f;
+    auto place=[&](V3 offset,float yaw,float run,Shift::Task action,unsigned index=0) {
+        submit({p+offset,yaw,run,mixBits(lot.seed+index),lot.zone,action!=Shift::Nap,action});
+    };
+    switch (lot.landmark) {
+    case Landmark::Station:
+        // The laundry counter sits against glass. Serve from its open
+        // end, opposite a passenger with a paper claim slip.
+        place({35.39f,14.42f,0},-.79f,0,Shift::Linen);
+        place({36.77f,13.06f,0},2.47f,0,Shift::Ticket,1);
+        place({44,-12,0},0,14,Shift::Case,2);
+        // Third seat in the centre hall, under the fanlight awning.
+        place({34.16f,-12.495f,.26f},0,0,Shift::Nap,3);
+        break;
+    case Landmark::Market:
+        place({-11.8f,-18,0},-Pi*.5f,7,Shift::Catch);
+        break;
+    case Landmark::TwinCrown:
+        place({-15,37,0},Pi*.5f,8,Shift::Case);
+        break;
+    case Landmark::Radar:
+        place({0,-27.5f,0},0,15,Shift::Gauge);
+        break;
+    case Landmark::Laboratory:
+        place({24,33,0},Pi*.5f,10,Shift::Gauge);
+        break;
+    default:
+        // The wash drum at the south end of the Kiln Coast shed.
+        if (lot.zone==Zone::Kiln && lot.seed==0x63935ae5u)
+            place({-22,-26,0},Pi,9,Shift::Returns);
+        break;
+    }
+}
+
+void alleyShift(const City& city,const Lot& lot,auto& submit) {
+    if (lot.use!=Lot::Use::Alley || lot.seed%5) return;
+    // Stand in the service strip of a fitted alley. Use the actual fixture
+    // index to clear the cabinets, parked scooters and reels on either side.
+    const float side=lot.seed&1 ? 1.f : -1.f;
+    const float along=.001f*((lot.seed>>8)%3500)-1.75f;
+    Frame strip=pose(lot.base,lot.yaw);
+    strip.origin=strip.point({along,1.62f*side,0});
+    if (!clearFrontages(city,lot,strip,0)) return;
+    const bool freight=lot.zone==Zone::Kiln || lot.zone==Zone::Breakwater;
+    const auto task=freight ? Shift::Gauge : lot.zone==Zone::Lantern ? Shift::Returns :
+                    lot.zone==Zone::Northline ? Shift::Ticket : Shift::Idle;
+    submit({strip.origin,lot.yaw-side*.79f,0,lot.seed,lot.zone,true,task});
+}
+
 void passengers(const Footprint& stop,auto& submit) {
     // Use the actual shelter footprint recorded by NSStreetProps, so a
     // skipped bay never leaves a queue standing on a bare curb.
@@ -642,7 +882,8 @@ void passengers(const Footprint& stop,auto& submit) {
     const Zone zone=zoneAt(stop.base.xy());
     const Frame bay=pose(stop.base,stop.yaw);
     // Between the bench and the fare reader, then beyond the timetable.
-    submit({bay.point({1.02f,-.08f,0}),stop.yaw-1.94f,0,seed,zone});
+    submit({bay.point({1.02f,-.08f,0}),stop.yaw-1.94f,0,seed,zone,true,
+            seed%3==0 ? Shift::Ticket : Shift::Idle});
     if (seed&2) submit({bay.point({4.24f,.03f,0}),stop.yaw-2.54f,0,mixBits(seed),zone});
 }
 
@@ -695,22 +936,23 @@ void streetLife(Mesh& out,const City& city,V3 focus,double time,int detail) {
             auto cell=city.cells.find(cellKey(x,y));
             if (cell==city.cells.end()) continue;
             for (const Footprint& fixture:cell->second.fixtures) passengers(fixture,submit);
+            if (detail<2) for (const Lot& yard:cell->second.yards)
+                if (len2(yard.base-focus)<(radius+3)*(radius+3)) alleyShift(city,yard,submit);
             for (int id:cell->second.lots) {
                 const Lot& lot=city.lots[id];
                 if (len2(lot.base-focus)>=reach*reach) continue;
+                if (detail<2 && (lot.landmark!=Landmark::None || lot.zone==Zone::Kiln)) nightShift(lot,submit);
                 const float range2=count==limit ? nearby[limit-1].distance2 : radius*radius;
                 frontage(city,lot,focus,range2,submit);
             }
         }
     }
-    // Closed cuts use 2 * rows * sides - 4 triangles. The heaviest close
-    // figure has boots and legs (420), a jacket and pack (325), two
-    // swinging arms (364) and a helmet (284). Allow 1400 close and 404
-    // reduced, at most 5224 on High or 1212 on Core.
+    // The full basket and both grips fit in the same 1400-triangle
+    // allowance as the courier. Keep reduced figures within 404 each.
     for (int i=0;i<count;++i) {
         const float d2=nearby[i].distance2;
-        const int lod=!detail && i<2 && d2<30*30 ? 0 : d2<52*52 ? 1 : 2;
-        worker({out},city,nearby[i],time,lod);
+        const int lod=!detail && i<2 && d2<30*30 ? 0 : detail<2 && d2<52*52 ? 1 : 2;
+        worker({out},city,nearby[i],time,lod,focus);
     }
 }
 

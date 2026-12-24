@@ -1293,7 +1293,7 @@ const Mesh& driverSleeve() {
 // Fold wheel travel into alternating strokes. The middle of each stroke
 // tracks the rim one to one, with a parabolic ease at each handover.
 float steeringStroke(float travel) {
-    constexpr float quarter=1.05f, ease=.53f;
+    constexpr float quarter=1.33f, ease=.39f;
     const float phase=std::remainder(travel,4*quarter);
     const float distance=quarter-std::abs(std::abs(phase)-quarter);
     const float end=std::max(0.f,distance-(quarter-ease));
@@ -1304,9 +1304,9 @@ float shuffleAngle(float turn,float side) {
     // The lowering hand releases first. Stagger subsequent changes of grip
     // so the hands don't reverse together. Unwinding retraces the same path.
     const float push=steeringStroke(turn);
-    if (turn*side<=.36f) return push;
+    if (turn*side<=.95f) return push;
     const float pull=-steeringStroke(turn+side*.22f);
-    return lerp(push,pull,smooth(.36f,1.35f,std::abs(turn)));
+    return lerp(push,pull,smooth(.95f,2.48f,std::abs(turn)));
 }
 
 V3 elbowPosition(V3 shoulder,V3 wrist,V3 down,float upper,float lower) {
@@ -1620,9 +1620,10 @@ void liveCabin(Geo g,const Vehicle& v,bool cockpit) {
             riderArm(g,s,side,turn.compose(handHold(s,side)),cockpit,riderShoulders(s,cockpit)+spine.y*(.198f*side));
     } else {
         // The two compact yokes use progressive steer-by-wire travel.
-        float turn=v.steerAngle*(s.model==Model::Alba?14.f:12.f);
+        // Keep the rim and the glove contacts on one continuous column path.
+        float turn=v.columnAngle*(s.model==Model::Alba?14.f:12.f);
         if (yoke(s))
-            turn=.56f*std::atan(15.f*v.steerAngle);
+            turn=.56f*std::atan(15.f*v.columnAngle);
         const Frame mount=columnMount(s);
         g.mesh.append(part,g.local(mount).local(V3{},0,0,turn).frame);
         driverArms(g,s,mount,turn);

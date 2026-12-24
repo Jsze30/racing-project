@@ -71,15 +71,17 @@ void stopSign(Mesh& mesh,const City& city,const Road& r,int node,int detail) {
 Frame farCorner(const City& city,int node,const Road& r) {
     const Junction& j=city.nodes[node];
     const V2 forward=-r.outwardAxis(node);
-    float width=0;
+    float width=0, farWidth=r.halfWidth;
     for (int id:j.roads) {
         const Road& other=city.roads[id];
-        if (std::abs(dot(forward,other.outwardAxis(node)))<.5f)
-            width=std::max(width,other.halfWidth);
+        const float along=dot(forward,other.outwardAxis(node));
+        if (std::abs(along)<.5f) width=std::max(width,other.halfWidth);
+        // A local approach can open directly onto a divided viaduct.
+        // Keep the post outside the pavement on the far side of the crossing.
+        if (along>.9f) farWidth=other.halfWidth;
     }
-    // The elliptical return on an unequal crossing sweeps farther into the corner.
-    const float inset=2.1f+.10f*std::abs(width-r.halfWidth);
-    const V2 offset=forward*(width+inset)+right(forward)*(r.halfWidth+inset);
+    const float inset=2.1f+.10f*std::abs(width-farWidth);
+    const V2 offset=forward*(width+inset)+right(forward)*(farWidth+inset);
     return pose(j.p+V3{offset,0},heading(forward));
 }
 

@@ -5,6 +5,8 @@ namespace night {
 // Survey points on the road axis, owned by the cell under the crossing.
 // Empty names mark service racks. Keep the ferry clock, the market gables,
 // the view up to Orbit House and the approaches to the bypass open.
+static constexpr V2 OrbitWalk{1200,-540};
+static constexpr float LabLevel=12.6f, LabWidth=2.55f, OrbitRecess=1.45f;
 static constexpr std::pair<V2,std::string_view> Crossings[] = {
     {{-1653,-420},"CREST"},      {{-1194,-420},"EXCHANGE"}, {{-1984,-420},"MINT"},
     {{-2212,-420},""},           {{-1500,-569},"CROWN"},    {{-1500,-265},"BOURSE"},
@@ -18,7 +20,7 @@ static constexpr std::pair<V2,std::string_view> Crossings[] = {
     {{-1500,830},"MACKEREL"},    {{-1857,740},""},          {{-1050,217},"SALT"},
     {{-2100,703},"ROPEWALK"},    {{-1500,1185},""},
 
-    {{1200,-540},"ORBIT"},       {{1285,-420},"DRYDOCK"},   {{1676,-420},"HELIX"},
+    {OrbitWalk,"ORBIT"},         {{1285,-420},"DRYDOCK"},   {{1676,-420},"HELIX"},
     {{2018,-420},""},            {{1833,-180},"CAMPUS"},    {{900,-519},"TIDEWAY"},
     {{1800,-760},"FLINT"},       {{1500,-998},"NORTH BANK"},{{1053,-900},""},
     {{1500,-145},"FOUNDRY"},     {{2100,59},""},
@@ -74,7 +76,8 @@ static void conduit(Geo g,float end,float y,float z,float drop,float radius) {
 
 static void pipeRack(Geo g,float end,Zone zone,int detail) {
     const float run=end-1.55f;
-    const Mat paint=zone==Zone::Kiln ? Mat{0xe5a038,.43f,.32f} : steel(0x906456);
+    const bool quay=zone==Zone::WestQuay;
+    const Mat paint=quay ? lacquer(0x1c3038) : zone==Zone::Kiln ? Mat{0xe5a038,.43f,.32f} : steel(0x906456);
     const int bays=std::max(4,2*int(std::round(run/4)));
     const float pitch=2*run/bays;
     for (float yaw : {0.f,Pi}) {
@@ -83,8 +86,8 @@ static void pipeRack(Geo g,float end,Zone zone,int detail) {
         face.box({0,1.49f,-.32f},{2*run,.23f,.31f},paint);
         face.box({0,1.49f,1.27f},{2*run,.19f,.19f},Web);
         for (float x : {-run+1,run-1}) {
-            face.box({x,1.49f,1.44f},{.45f,.29f,.2f},Joint);
-            face.box({x,1.49f,1.63f},{.31f,.23f,.19f},Warning);
+            if (detail!=2) face.box({x,1.49f,1.44f},{.45f,.29f,.2f},Joint);
+            face.box({x,1.49f,detail==2 ? 1.49f : 1.63f},{.31f,.23f,detail==2 ? .26f : .19f},Warning);
         }
         if (detail==2) continue;
         for (int i=0;i<bays;++i) {
@@ -123,6 +126,20 @@ static void pipeRack(Geo g,float end,Zone zone,int detail) {
         }
     }
     if (detail) return;
+    // Tie the upper chords across the insulated mains. Quay inspection
+    // hatches are hinged outboard, above the cable trays.
+    for (int i=1;i<bays;i+=2) {
+        float x=i*pitch-run;
+        g.box({x,0,1.27f},{.16f,2.98f,.16f},Web);
+        if (!quay) continue;
+        for (float y : {-1.49f,1.49f}) {
+            Geo hatch=g.local({x,y,.47f},y<0 ? Pi : 0);
+            hatch.box({},{1.32f,.23f,1.44f},paint);
+            hatch.box({0,.13f,.11f},{1.09f,.08f,.87f},steel(0xbd894f));
+            hatch.box({0,.18f,.11f},{.93f,.05f,.73f},lit(0xffe7b9,1.55f));
+            for (float dx : {-.24f,.24f}) hatch.box({dx,.22f,.11f},{.05f,.06f,.78f},Web);
+        }
+    }
     for (float y : {-.29f,0.f,.29f})
         g.tube({-run,y,-.48f},{run,y,-.48f},.115f,Joint,6,false);
     for (float y : {-1.04f,1.04f}) conduit(g,run,y,-.31f,.75f,.052f);
@@ -144,25 +161,75 @@ static void ribbon(Geo g,float start,float finish,float y,float z0,float z1,Mat 
     g.quad({start,y,z1},{finish,y,z1},{finish,y,z0},{start,y,z0},m);
 }
 
+// Enclosed vestibules are set into the first bay at each bearing. The
+// recessed window and deep jambs keep the room visible on an oblique pass.
+static void vestibule(Geo g,float pitch,Mat casing,RGB light,std::string_view name,int detail) {
+    bool station=name=="FANLIGHT" || name=="PLATFORM";
+    bool returns=name=="LADLE HALL";
+    float half=pitch*.5f, opening=half*.79f;
+    Mat surround=station ? lacquer(0x425887) : returns ? steel(0x596d72) : casing;
+    Mat window=lit(station ? 0xffd58b : light,.76f);
+    if (detail) {
+        ribbon(g,-half,half,-.04f,.48f,2.53f,surround);
+        ribbon(g,-opening,opening,0,1.15f,2.1f,window);
+        return;
+    }
+    g.box({0,-.14f,.81f},{pitch,.4f,.68f},surround);
+    g.box({0,-.14f,2.32f},{pitch,.4f,.45f},surround);
+    for (float side : {-1.f,1.f})
+        g.box({side*(half+opening)*.5f,-.14f,1.62f},{half-opening,.4f,.98f},surround);
+    ribbon(g,-half,half,-.33f,1.13f,2.11f,window);
+    g.box({0,.043f,1.13f},{pitch,.18f,.072f},Alloy);
+    g.box({0,.09f,2.14f},{pitch,.29f,.09f},Joint);
+    ribbon(g,-opening,opening,.24f,2.11f,2.16f,lit(light,3.6f));
+    if (station) {
+        // Counter grille and the narrow slot for paper tickets.
+        for (int j=-2;j<=2;++j)
+            g.box({opening*.36f*j,-.105f,1.64f},{.036f,.04f,.94f},steel(0xbd894f));
+        g.box({0,.079f,.88f},{.83f,.063f,.2f},steel(0xbd894f));
+        ribbon(g,-.35f,.35f,.114f,.83f,.91f,Joint);
+    } else if (returns) {
+        // Nested return tubs beside the auction hall shutters.
+        g.box({0,-.126f,1.42f},{.76f,.31f,.54f},surround);
+        for (int j=0;j<3;++j)
+            g.box({0,-.126f,1.46f+.115f*j},{.85f,.35f,.046f},Alloy);
+        ribbon(g,-.16f,.16f,.034f,1.51f,1.59f,Joint);
+        ribbon(g,-.31f,-.21f,.035f,1.24f,1.36f,Mat{0xfff5df});
+        ribbon(g,-.21f,-.18f,.035f,1.24f,1.32f,Mat{0xfff5df});
+    } else {
+        g.box({0,-.087f,1.61f},{.07f,.09f,.98f},Web);
+        for (int j=-1;j<=1;++j)
+            ribbon(g,-opening*.76f,opening*.76f,.065f,.78f+j*.114f,.84f+j*.114f,Joint);
+    }
+}
+
 static void gallery(Geo g,float run,float w,int bays,Zone zone,RGB light,Mat casing,
-                    std::uint32_t seed,int detail) {
+                    std::string_view name,std::uint32_t seed,int detail) {
     const bool market=zone==Zone::Lantern;
     const bool lab=zone==Zone::Helix;
+    const bool orbit=name=="ORBIT";
     const float pitch=run*2/bays;
-    const float back=w-.66f;
+    const float back=w-(orbit ? OrbitRecess : .66f);
     Rng rooms{seed};
     for (int i=0;i<bays;++i) {
         float x=i*pitch-run;
         float x1=x+pitch;
-        float glow=rooms.range(1.05f,2.35f);
+        float glow=rooms.range(.65f,1.58f);
         float blind=rooms.range(.12f,.43f);
-        bool service=i%7==2 && bays>7;
-        Mat pane=service ? glass(0x31405a) : lit(light,glow);
-        ribbon(g,x,x1,back,.48f,2.53f,pane);
+        int fromEnd=std::min(i,bays-1-i);
         if (i) g.box({x,w-.31f,1.5f},{.104f,.75f,2.09f},Joint);
+        if (!fromEnd) {
+            vestibule(g.local({x+pitch*.5f,w,0}),pitch,casing,light,name,detail);
+            continue;
+        }
+        // A clear bay lines up with its opposite across the full width.
+        // Keep continuous frosted glazing for the lab's transfer corridor.
+        bool clear=!orbit && bays>=8 && fromEnd==(market ? 1 : 2);
+        if (!clear) ribbon(g,x,x1,back,.48f,2.53f,lit(light,glow));
+        else ribbon(g,x,x1,w-.24f,.48f,1.02f,glass(0x31405a));
         if (detail) continue;
-        ribbon(g,x,x1,back+.02f,.48f,.89f,service ? Web : lit(light,glow*.24f));
-        if (!service) {
+        if (!clear) {
+            ribbon(g,x,x1,back+.02f,.48f,.89f,lit(light,glow*.24f));
             ribbon(g,x,x1,back+.028f,2.53f-blind,2.53f,lit(light,.55f));
             // Linear diffusers face down, visible through the deep window head.
             g.quad({x+.15f,w-.21f,2.49f},{x1-.15f,w-.21f,2.49f},
@@ -171,27 +238,43 @@ static void gallery(Geo g,float run,float w,int bays,Zone zone,RGB light,Mat cas
             if (market || i%3==0)
                 g.box({x+pitch*.52f,w-.39f,1.51f},{market ? .07f : .046f,.066f,2.08f},Web);
         }
-        if (i) {
-            g.box({x,w+.069f,1.5f},{.069f,.04f,2.11f},casing);
-            g.box({x,w+.012f,.55f},{.19f,.18f,.3f},Web);
-        }
+        ribbon(g,x-.034f,x+.034f,w+.089f,.45f,2.55f,casing);
+        g.box({x,w+.012f,.55f},{.19f,.18f,.3f},Web);
     }
     if (!detail) {
         g.box({0,w-.09f,1.05f},{run*2,.075f,.075f},Alloy);
         g.box({0,w-.12f,.69f},{run*2,.058f,.046f},Joint);
         if (market) g.box({0,w-.15f,2.08f},{run*2,.07f,.07f},casing);
     }
-    if (market) return;
+    if (market) {
+        if (!detail) {
+            for (float side : {-1.f,1.f}) {
+                float x=side*(run-pitch);
+                g.beam({x,w+.1f,1.02f},{x-side*pitch,w+.1f,2.62f},.12f,.14f,casing);
+            }
+        }
+        return;
+    }
     // Crown's exposed Warren truss gives way to swept ceramic ribs at the labs.
     for (int i=0;i<bays;i+=2) {
         float x=i*pitch-run;
         float lean=lab ? .76f : 2*pitch;
+        if (lab) x+=pitch-lean*.5f;
         bool flip=lab ? i<bays/2 : (i/2)%2==0;
         float low=x+(flip ? 0 : lean), high=x+(flip ? lean : 0);
         g.beam({low,w+.15f,.31f},{high,w+.15f,2.72f},.22f,lab ? .32f : .21f,casing);
-        if (!detail) {
-            if (lab || !i || !flip) g.box({low,w+.142f,.37f},{.44f,.29f,.26f},Alloy);
-            if (lab || !i || flip) g.box({high,w+.142f,2.71f},{.46f,.29f,.27f},Alloy);
+        if (detail) continue;
+        // Single splice per node, shared by both diagonals of the truss.
+        for (bool top : {false,true}) {
+            if (!lab && i && top!=flip) continue;
+            float at=top ? high : low, z=top ? 2.71f : .37f;
+            g.box({at,w+.142f,z},{.46f,.29f,.27f},Alloy);
+            if (lab) continue;
+            float tip=top ? -.36f : .36f;
+            float left=top ? -.23f : .23f;
+            g.tri({at+left,w+.29f,z},{at-left,w+.29f,z},{at,w+.29f,z+tip},Web);
+            for (float dx : {-.115f,.115f})
+                ribbon(g,at+dx-.03f,at+dx+.03f,w+.298f,z-.03f,z+.03f,Joint);
         }
     }
 }
@@ -247,7 +330,7 @@ static void skywalk(Tile& out,Geo g,float end,Zone zone,std::string_view name,
                     std::uint32_t seed,int detail,bool rooftop,float level) {
     const bool market=zone==Zone::Lantern;
     const bool lab=zone==Zone::Helix;
-    const float w=market ? 1.62f : lab ? 2.55f : 2.17f;
+    const float w=market ? 1.62f : lab ? LabWidth : 2.17f;
     const float run=end-1.55f;
     const RGB line=transitLine(zone);
     const RGB light=lab ? 0xbef7f4 : market ? 0xffbe78 : 0xffdfaf;
@@ -264,7 +347,7 @@ static void skywalk(Tile& out,Geo g,float end,Zone zone,std::string_view name,
             ribbon(face,-run,run,w-.12f,.48f,2.53f,lit(light,1.03f));
             continue;
         }
-        gallery(face,run,w,bays,zone,light,casing,seed,detail);
+        gallery(face,run,w,bays,zone,light,casing,name,seed,detail);
         face.box({0,w+.065f,.31f},{2*run,.21f,.22f},casing);
         face.box({0,w+.081f,-.43f},{2*run,.24f,.16f},Alloy);
         ribbon(face,-run,run,w+.21f,-.42f,-.36f,lit(line,5));
@@ -288,15 +371,38 @@ static void skywalk(Tile& out,Geo g,float end,Zone zone,std::string_view name,
             for (float x : {-run,run}) g.box({x,y,3.56f},{.12f,.14f,1.09f},Web);
             conduit(g,run,y,4.05f,.63f,.045f);
         }
+    } else if (zone==Zone::Northline) {
+        // Shallow glazed monitors over the old platform stairs. Fanlight
+        // retains the long lantern, the outlying spans have paired hoods.
+        const bool hall=name=="FANLIGHT";
+        float half=run*(hall ? .68f : .27f);
+        for (int i=0;i<(hall ? 1 : 2);++i) {
+            Geo roof=g.local({hall ? 0.f : (i ? .54f : -.54f)*run,0,3.05f});
+            roof.box({0,0,.11f},{2*half,2.54f,.22f},Web);
+            roof.box({0,0,.49f},{2*half+.16f,2.76f,.12f},steel(0x425887));
+            for (float side : {-1.f,1.f}) {
+                Geo face=roof.local({},side<0 ? Pi : 0);
+                ribbon(face,-half,half,1.21f,.22f,.43f,lit(light,1.55f));
+                face.box({half-.06f,0,.32f},{.12f,2.52f,.24f},Web);
+                if (!detail) {
+                    int panels=std::max(2,int(std::round(half)));
+                    for (int j=1;j<panels;++j)
+                        face.box({half*(2.f*j/panels-1),1.25f,.33f},{.1f,.13f,.28f},Web);
+                }
+            }
+        }
     } else {
         for (float side : {-1.f,1.f}) {
             Geo vent=g.local({side*run*.64f,0,3.29f});
+            if (detail) {
+                vent.box({0,0,.04f},{3.55f,2.26f,.55f},Web);
+                continue;
+            }
             vent.box({},{3.38f,2.12f,.49f},Web);
             vent.box({0,0,.27f},{3.55f,2.26f,.095f},casing);
-            if (!detail)
-                for (float y : {-1.07f,1.07f})
-                    for (int i=-1;i<=1;++i)
-                        vent.box({0,y,i*.11f},{2.83f,.059f,.046f},Joint);
+            for (float y : {-1.07f,1.07f})
+                for (int i=-1;i<=1;++i)
+                    vent.box({0,y,i*.11f},{2.83f,.059f,.046f},Joint);
         }
     }
     underdeck(out,g,run,w,bays,line,light,detail,level);
@@ -343,30 +449,92 @@ void reserveCrossings(const City& city,std::vector<Footprint>& out) {
     }
 }
 
+// Return the supported half span and its road-level frame. Both the tile
+// and the moving projection must disappear if either frontage is missing.
+static float crossingFrame(const City& city,V2 site,Zone zone,bool rack,Frame& frame) {
+    Hit road=city.sample({site,6});
+    if (!road.valid() || road.distance>.1f || city.roads[road.road].deck!=Deck::Ground) return 0;
+    const V2 axis=right(unit(road.tangent.xy()));
+    float left=landing(city,road.p,-axis,zone,rack);
+    float rightEnd=landing(city,road.p,axis,zone,rack);
+    if (!left || !rightEnd) return 0;
+    frame=pose(road.p+V3{axis*((rightEnd-left)*.5f),0},heading(axis));
+    return (left+rightEnd)*.5f;
+}
+
 void elevatedTransit(Tile& out,const City& city,const Cell& cell,int detail) {
     for (const auto& [site,name] : Crossings) {
         if (cellCoord(site.x)!=cell.x || cellCoord(site.y)!=cell.y) continue;
-        Hit road=city.sample({site,6});
-        if (!road.valid() || road.distance>.1f || city.roads[road.road].deck!=Deck::Ground) continue;
-
         const Zone zone=zoneAt(site);
         const bool rack=name.empty();
-        const V2 axis=right(unit(road.tangent.xy()));
-        float left=landing(city,road.p,-axis,zone,rack);
-        float rightEnd=landing(city,road.p,axis,zone,rack);
-        if (!left || !rightEnd) continue;
+        Frame frame;
+        float end=crossingFrame(city,site,zone,rack,frame);
+        if (!end) continue;
 
         // Crest crosses on the roofs above two large illuminated signs.
         const bool rooftop=name=="CREST";
         float level=rooftop ? 16 : rack ? (zone==Zone::WestQuay ? 9.4f : 9.8f) :
-                    zone==Zone::Helix ? 12.6f : zone==Zone::Crown ? 11.6f :
+                    zone==Zone::Helix ? LabLevel : zone==Zone::Crown ? 11.6f :
                     zone==Zone::Northline ? 11.575f : 12.f;
-        V3 center=road.p+V3{axis*((rightEnd-left)*.5f),level};
-        Geo g{out.mesh,pose(center,heading(axis))};
-        float end=(left+rightEnd)*.5f+(rooftop ? 1.86f : 0);
+        frame.origin.z+=level;
+        Geo g{out.mesh,frame};
+        if (rooftop) end+=1.86f;
         if (rack) pipeRack(g,end,zone,detail);
         else skywalk(out,g,end,zone,name,mixBits(cellKey(cell.x,cell.y)),detail,rooftop,level);
     }
+}
+
+void crossingMotion(Mesh& out,const City& city,V3 observer,double time,int detail) {
+    const float radius=detail ? 64.f : 88.f;
+    if (detail>=2 || len2(observer-V3{OrbitWalk,6+LabLevel})>radius*radius) return;
+    Frame frame;
+    // Leave room for the case ahead of the carrier at the bearing.
+    float run=crossingFrame(city,OrbitWalk,Zone::Helix,false,frame)-2.45f;
+    if (run<=0) return;
+
+    // Transfer one gauge between the two enclosed rooms. The turn and
+    // handoff happen behind a solid end bay, beyond the lit partition.
+    const double leg=2*run/1.22+9;
+    double t=std::remainder(time+leg*.25,2*leg);
+    float distance=float(std::abs(t)*1.22);
+    if (distance>=2*run) return;
+    float side=dot(observer-frame.origin,frame.y)>0 ? 1.f : -1.f;
+    // Only the near frosted screen can show the carrier's silhouette.
+    Geo walk{out,frame};
+    Geo g=walk.local({distance-run,side*(LabWidth-OrbitRecess+.39f),LabLevel+.48f},t<0 ? Pi : 0);
+    constexpr Mat shade{0x12212a,.81f};
+    float cycle=distance/1.22f;
+    bool close=!detail && len2(observer-frame.origin)<52*52;
+    float bob=-.027f*std::cos(2*Tau*cycle);
+    for (float s : {-1.f,1.f}) {
+        float step=cycle+(s>0 ? .5f : 0.f);
+        step-=std::floor(step);
+        float swing=sat((step-.54f)/.46f);
+        V3 foot{.3294f-1.22f*(step-smooth(0,1,swing)),s*.09f,.09f+.12f*std::sin(Pi*swing)};
+        V3 hip{0,s*.09f,.88f+bob};
+        V3 axis=hip-foot;
+        V3 bend=unit(V3{axis.z,0,-axis.x});
+        V3 knee=(hip+foot)*.5f+bend*std::sqrt(std::max(0.f,.43f*.43f-.25f*len2(axis)));
+        g.cone(foot,knee,.065f,.082f,shade,4,false);
+        g.cone(knee,hip,.082f,.11f,shade,4,false);
+        g.box(foot+V3{.051f,0,-.04f},{.25f,.12f,.1f},shade);
+    }
+    Geo coat=g.local({0,0,bob});
+    coat.cone({0,0,.78f},{.033f,0,1.41f},.16f,.208f,shade,6);
+    coat.ellipsoid({.103f,0,1.56f},{.145f,.124f,.19f},shade,close ? 6 : 5,close ? 4 : 3);
+    for (float s : {-1.f,1.f}) {
+        V3 elbow{.069f,s*.21f,1.035f};
+        coat.cone({.041f,s*.156f,1.38f},elbow,.082f,.063f,shade,4,false);
+        coat.cone(elbow,{.418f,s*.174f,1.025f},.065f,.056f,shade,4,false);
+    }
+    // Match the two tapered halves and signal collar on the buoy bench.
+    Geo gauge=coat.local({.391f,0,1.034f});
+    constexpr Mat orange=lit(0xff761b,1.46f);
+    int sides=close ? 8 : 5;
+    gauge.cone({},{0,0,.152f},.13f,.236f,orange,sides);
+    gauge.cone({0,0,.152f},{0,0,.265f},.236f,.128f,orange,sides,false);
+    gauge.tube({0,0,.26f},{0,0,.412f},.082f,Joint,6);
+    if (close) gauge.tube({0,0,.313f},{0,0,.366f},.084f,lit(0xffe8c6,2.4f),6,false);
 }
 
 } // namespace night

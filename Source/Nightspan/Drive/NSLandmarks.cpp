@@ -1,4 +1,4 @@
-#include "NSMesh.h"
+#include "NSGame.h"
 
 namespace night {
 namespace {
@@ -36,6 +36,52 @@ void downlight(Tile& out,Geo g,V3 p,Mat lens,float radius=8) {
 // The ends of truss members seat inside their joints.
 void chord(Geo g,V3 a,V3 b,float width,Mat m,int sides=4) {
     g.tube(a,b,width*.7071f,m,sides,false);
+}
+
+// Removable access plates with paired lifting slots on the flat quay paving.
+void coveredRun(Mesh& mesh,V2 a,V2 b,float width,Mat plate,Mat slot) {
+    Geo run{mesh,pose({a,Shelf},heading(b-a))};
+    float length=len(b-a);
+    auto strip=[&](float x,float end,float y,float half,float z,Mat mat) {
+        run.quad({x,y-half,z},{end,y-half,z},{end,y+half,z},{x,y+half,z},mat);
+    };
+    strip(0,length,0,width*.5f,.008f,iron);
+    int count=int(std::ceil(length/2.4f));
+    float edge=width*.5f-.035f;
+    for (int i=0;i<count;++i) {
+        float low=length*i/count+.022f,high=length*(i+1)/count-.022f;
+        strip(low,high,0,edge,.014f,plate);
+        for (float s : {-1.f,1.f})
+            strip(low+.08f,low+.23f,s*(edge-.07f),.022f,.018f,slot);
+    }
+}
+
+void serviceCovers(Geo g,Zone zone) {
+    constexpr Mat brass=steel(0xbd894f,.39f);
+    for (const StorySite& site:stories()) {
+        if (site.zone!=zone) continue;
+        if (zone==Zone::Breakwater) {
+            coveredRun(g.mesh,site.p.xy()+V2{1.23f,0},g.frame.point({9,1.23f,0}).xy(),.66f,brass,iron);
+            return;
+        }
+        for (float side : {-1.f,1.f}) {
+            // Takeoffs on the rear of the two silver tanks, within the pad.
+            V2 a=site.p.xy()+V2{side*1.59f,-1.54f};
+            Geo valve{g.mesh,pose({a,site.p.z},Pi*.5f)};
+            valve.tube({0,0,.25f},{0,0,1.68f},.107f,trim,8);
+            valve.tube({0,0,1.58f},{.27f,0,1.58f},.11f,trim,8);
+            for (float z : {.38f,1.02f,1.49f})
+                valve.tube({0,0,z-.05f},{0,0,z+.05f},.15f,brass,8);
+            coveredRun(g.mesh,a,g.frame.point({25.4f,-14.6f-side*.51f,0}).xy(),.46f,trim,brass);
+        }
+        return;
+    }
+}
+
+// Ease into the end stops, dwell, then return without a discontinuity at wrap.
+float travel(double time,float period,float stroke) {
+    float rest=(period*.5f-stroke)*.5f;
+    return smooth(rest,rest+stroke,float(std::abs(std::remainder(time+rest,double(period)))));
 }
 
 void railing(Geo g,V3 a,V3 b,int panels,Mat m=nickel) {
@@ -122,6 +168,35 @@ void windows(Geo g,V3 center,float width,float height,int bays,int lod,unsigned 
     }
 }
 
+// Seven switches on the outer face of the east fin, one for each reserve day.
+constexpr V3 reserveBank{0,-30,154};
+
+void reserveRiser(Geo face,int lod) {
+    pane(face,{.25f,0,0},17.6f,28,iron);
+    if (lod==2) return;
+    for (float s : {-1.f,1.f})
+        face.box({.35f,s*8.41f,0},{.54f,.86f,28},nickel);
+    for (int i=-3;i<=3;++i) {
+        float z=i*3.92f;
+        pane(face,{.29f,0,z},15.9f,2.99f,glass(0x152433));
+        for (float s : {-1.f,1.f}) {
+            face.box({.46f,s*6.54f,z},{.52f,2.91f,1.54f},trim);
+            if (!lod) face.box({.59f,s*5.48f,z},{.61f,.68f,1.94f},nickel);
+        }
+    }
+}
+
+void reserveSwitches(Geo face,double time,bool close) {
+    float cycle=float(std::abs(std::remainder(time,26.)));
+    for (int i=0;i<7;++i) {
+        float start=.93f*i+1, shut=smooth(start,start+.73f,cycle);
+        Geo blade=face.local({.76f,-5.48f,(i-3)*3.92f},0,0,-.102f*(1-shut));
+        Mat copper=lit(0xffae54,.09f+1.64f*smooth(.88f,1,shut));
+        if (close) blade.box({0,5.48f,0},{.24f,11.28f,.88f},copper);
+        else pane(blade,{.12f,5.48f,0},11.28f,.88f,copper);
+    }
+}
+
 void crownFin(Geo base,float s,int lod) {
     const float tip=s<0?216:204;
     const float shoulder=tip-28;
@@ -129,6 +204,7 @@ void crownFin(Geo base,float s,int lod) {
     // outward to a knife edge without crossing the inner 12 m setback.
     constexpr V2 plan[]={{18,-6},{18,6},{15,9},{-15,9},{-18,6},{-18,-6},{-15,-9},{15,-9}};
     Geo g=base.local({0,21*s,0});
+    if (s<0) reserveRiser(base.local(reserveBank,-Pi*.5f),lod);
     auto top=[&](V2 p) {return V3{p.x*.72f,p.y,tip-(9-s*p.y)*1.18f};};
     for (int i=0;i<8;++i) {
         V2 a=plan[i], b=plan[(i+1)%8];
@@ -196,6 +272,19 @@ void nightDesk(Geo g,int lod,bool hotel) {
         lettering(g,{1.27f,0,.59f},"SPLITLIGHT",.32f,amber);
         return;
     }
+    // The hotel fitted its brass sill over the old evacuation office shutter.
+    Geo hatch=g.local({.1f,-1.26f,1.22f});
+    constexpr Mat paint{0x37514f,.57f,.17f};
+    hatch.box({},{.1f,1.69f,1.89f},iron);
+    for (int j=0;j<7;++j)
+        hatch.box({.083f,0,-.79f+j*.195f},{.072f,1.52f,.17f},paint);
+    for (float y : {-.8f,.8f})
+        hatch.box({.115f,y,0},{.18f,.086f,1.92f},trim);
+    hatch.box({.17f,0,.37f},{.32f,1.73f,.094f},brass);
+    hatch.box({.101f,0,.62f},{.12f,1.5f,.35f},paint);
+    lettering(hatch,{.17f,0,.62f},"EVAC OFFICE",.195f,ivory);
+    hatch.box({.14f,0,-.54f},{.06f,.73f,.16f},iron);
+    pane(hatch,{.177f,0,-.54f},.59f,.043f,brass);
     Geo cart=g.local({.93f,.49f,0},-.18f);
     cart.box({0,0,.27f},{.83f,1.61f,.13f},brass);
     for (float s : {-1.f,1.f}) {
@@ -269,6 +358,7 @@ void exchange(Tile& out,Geo g,int lod) {
         }
     }
     if (lod==2) return;
+    if (!lod) serviceCovers(g,Zone::Crown);
     g.box({13,0,5.6f},{13,24,.8f},steel(0x9c7448));
     pane(g,{19.52f,0,5.58f},24,.26f,amber);
     lettering(g,{7.06f,0,9},"SPLITLIGHT EXCHANGE",1.42f,ice);
@@ -797,30 +887,44 @@ void terminal(Tile& out,Geo g,int lod) {
 void soundingDish(Geo g,int lod) {
     // Two skins close around a parabolic reflector. The fork pivots just
     // behind the vertex and the feed sits at its focal point.
-    int n=lod==2?12:lod?20:36, rings=lod==2?1:lod?3:6;
-    auto bowl=[&](int j,int i,float back) {
+    int n=lod==2?12:lod?16:24, rings=lod==2?1:lod?2:4;
+    auto bowl=[&](int j,int i) {
         float r=7.f*j/rings;
-        V2 p=dir(Tau*i/n)*r;
-        return V3{r*r/24.f-back,p.x,p.y};
+        V2 p=dir(Tau*(i%n)/n)*r;
+        return V3{r*r/24.f,p.x,p.y};
     };
     constexpr Mat enamel{0xe6edf4,.36f,.22f};
-    for (int i=0;i<n;++i) {
-        for (int j=1;j<=rings;++j) {
-            V3 a=bowl(j,i,0), b=bowl(j,i+1,0), c=bowl(j-1,i+1,0), d=bowl(j-1,i,0);
-            V3 t{-.31f,0,0};
-            if (j==1) {
-                g.tri(a,b,c,enamel);
-                g.tri(c+t,b+t,a+t,trim);
-            } else {
-                g.quad(a,b,c,d,enamel);
-                g.quad(d+t,c+t,b+t,a+t,trim);
-            }
-            if (j==rings) g.quad(b,a,a+t,b+t,nickel);
-            if (!lod && i%2==0) chord(g,d+t,a+t,.14f,nickel);
+    constexpr V3 back{-.31f,0,0};
+    // Share each front/back vertex pair between sectors. The analytic normals
+    // keep the sun reflection continuous as the reflector turns.
+    const auto center=g.vertex({},{1,0,0},{},enamel);
+    g.vertex(back,{-1,0,0},{},trim);
+    for (int j=1;j<=rings;++j) {
+        for (int i=0;i<n;++i) {
+            V3 p=bowl(j,i),normal{1,-p.y/12,-p.z/12};
+            g.vertex(p,normal,{},enamel);
+            g.vertex(p+back,-normal,{},trim);
+        }
+        for (int i=0;i<n;++i) {
+            auto a=center+2*((j-1)*n+i+1),b=i+1==n?a-2*(n-1):a+2;
+            auto c=j==1?center:b-2*n;
+            g.face(a,b,c);
+            g.face(c+1,b+1,a+1);
+            if (j==1) continue;
+            auto d=a-2*n;
+            g.face(a,c,d);
+            g.face(d+1,c+1,a+1);
         }
     }
+    for (int i=0;i<n;++i) {
+        V3 a=bowl(rings,i),b=bowl(rings,i+1);
+        g.quad(b,a,a+back,b+back,nickel);
+        if (!lod && i%3==0) for (int j=1;j<=rings;++j)
+            chord(g,bowl(j-1,i)+back,bowl(j,i)+back,.14f,nickel);
+    }
+    if (lod==2) return;
     for (int i=0;i<4;++i)
-        chord(g,bowl(rings,i*n/4,0),{6,0,0},.15f,iron);
+        chord(g,bowl(rings,i*n/4),{6,0,0},.15f,iron);
     g.tube({5.46f,0,0},{6.39f,0,0},.47f,iron,lod?6:12);
     if (!lod) {
         g.cone({5,0,0},{5.68f,0,0},.72f,.32f,trim);
@@ -856,6 +960,9 @@ void gateRam(Geo g,int lod) {
     pane(g,{.69f,0,7.79f},.62f,.16f,amber);
 }
 
+constexpr V3 towerFoot{-7,-9,0};
+constexpr V3 windingBeam{10.24f,0,14.46f};
+
 void soundingTower(Geo shaft,int n,int lod) {
     constexpr float radius=5.7f;
     if (shaft.mesh.layout) {
@@ -867,21 +974,70 @@ void soundingTower(Geo shaft,int n,int lod) {
     shaft.cone({0,0,29.8f},{0,0,32},3.82f,6.7f,trim,n,false);
     shaft.tube({0,0,32},{0,0,35.6f},6.1f,lod==2?lit(0xc3e0fc,.26f):glass(0x244351),n,false);
     shaft.tube({0,0,35.55f},{0,0,36},7,stone,n);
-    shaft.tube({0,0,36},{0,0,37.4f},2.31f,iron,n);
-    Geo mount=shaft.local({0,0,0},-2.08f);
+    shaft.tube({0,0,36},{0,0,37.4f},2.31f,iron,lod==2?6:n);
+}
+
+void inlandWatch(Geo shaft,double time,int lod) {
+    // Local +X looks inland. The opposing stop looks out past the seawall.
+    Geo mount=shaft.local({},lerp(-.32f,-2.94f,travel(time,42,9)));
     for (float s : {-1.f,1.f}) {
-        chord(mount,{0,1.5f*s,37},{0,2.4f*s,42},.96f,nickel);
-        if (lod<2) mount.tube({0,1.85f*s,42},{0,3*s,42},.81f,trim,n);
+        chord(mount,{0,1.5f*s,37},{0,2.4f*s,42},.96f,nickel,lod==2?3:4);
+        if (lod<2) mount.tube({0,1.85f*s,42},{0,3*s,42},.81f,trim,lod?6:12);
     }
-    mount.tube({0,-2.43f,42},{0,2.43f,42},.63f,iron,n,false);
+    mount.tube({0,-2.43f,42},{0,2.43f,42},.63f,iron,lod==2?4:lod?6:12,false);
     soundingDish(mount.local({.73f,0,42.25f},0,.38f),lod);
+}
+
+void windingFrame(Geo beam,int lod) {
+    // The inspection rail bridges the two ram heads. Leave the gate leaf down.
+    beam.box({},{.48f,15.42f,.86f},iron);
+    for (float s : {-1.f,1.f}) {
+        Geo pier=beam.local({0,6.96f*s,0});
+        if (lod==2) {
+            chord(pier,{0,0,-14.46f},{},.86f,trim,3);
+            continue;
+        }
+        pier.box({0,0,-3.5f},{.4f,.67f,6.8f},trim);
+        pier.box({0,0,-6.7f},{1.12f,1.34f,.29f},iron);
+        chord(pier,{0,0,-2.64f},{0,-2.34f*s,-.22f},.33f,nickel);
+        beam.box({0,0,s*.455f},{1.14f,15.66f,.15f},trim);
+        if (lod) continue;
+        for (float q : {-1.f,1.f}) {
+            pier.box({q*.32f,0,-3.52f},{.15f,.98f,6.71f},iron);
+            for (int j=0;j<4;++j)
+                pier.box({0,0,-1.17f-1.56f*j+q*.15f},{.89f,1.03f,.09f},nickel);
+        }
+        pier.box({.47f,0,-.03f},{.18f,1.2f,1.49f},iron);
+        for (int j=-1;j<=1;++j) pane(pier,{.57f,0,.33f*j},.93f,.135f,0xe6bb61);
+        pier.box({.21f,0,-.88f},{.78f,.8f,.3f},trim);
+        pane(pier,{.61f,0,-.89f},.62f,.16f,ivory);
+    }
+}
+
+void inspectionTrolley(Geo beam,double time,bool close) {
+    constexpr Mat ochre{0xe7a441,.38f,.45f};
+    Geo cart=beam.local({0,lerp(-3.68f,3.68f,travel(time+4,27,10)),0});
+    cart.box({0,0,-.79f},{1.53f,1.91f,.45f},ochre);
+    for (float q : {-1.f,1.f}) {
+        cart.box({q*.67f,0,-.26f},{.16f,1.66f,.83f},ochre);
+        if (close) for (float s : {-1.f,1.f})
+            cart.tube({q*.28f,s*.56f,-.14f},{q*.82f,s*.56f,-.14f},.24f,iron,8);
+    }
+    pane(cart,{.78f,0,-.79f},1.41f,.17f,ivory);
+    for (float s : {-1.f,1.f}) chord(cart,{0,s*.49f,-.95f},{0,s*.49f,-2.39f},.074f,nickel);
+    cart.box({0,0,-2.38f},{.89f,1.24f,.69f},ochre);
+    if (!close) return;
+    cart.tube({.44f,0,-2.38f},{.71f,0,-2.38f},.29f,iron,10);
+    cart.tube({.71f,0,-2.38f},{.74f,0,-2.38f},.21f,blue,10);
+    for (float s : {-1.f,1.f}) pane(cart,{.46f,.46f*s,-2.38f},.13f,.37f,ice);
 }
 
 void soundingGate(Tile& out,Geo g,int lod) {
     constexpr Mat oxide=steel(0x884d3a,.6f);
-    Geo shaft=g.local({-7,-9,0});
+    Geo shaft=g.local(towerFoot);
     int n=lod==2?8:lod?12:24;
     soundingTower(shaft,n,lod);
+    if (!g.mesh.layout) windingFrame(g.local(windingBeam),lod);
     solidBox(g,{8,0,3.26f},{2.24f,17,6.52f},oxide);
     for (float s : {-1.f,1.f}) {
         Geo shed=g.local({8,15.5f*s,0});
@@ -938,6 +1094,7 @@ void soundingGate(Tile& out,Geo g,int lod) {
     }
     g.box({10.24f,0,7.27f},{.8f,13.96f,.72f},iron);
     if (!lod) {
+        serviceCovers(g,Zone::Breakwater);
         g.box({9.03f,0,6.59f},{2.1f,13.62f,.24f},trim);
         railing(g,{8.14f,-6.67f,6.7f},{8.14f,6.67f,6.7f},9);
         for (int j=-2;j<=2;++j) {
@@ -1215,9 +1372,55 @@ void buoyBench(Geo bay,int lod) {
     bay.box({.94f,0,3.54f},{.14f,5.56f,.11f},ice);
 }
 
+// Match the archive below. Looking at the lab from Orbital Road, the blue
+// sea pen is on the left and the rising rust basin pen is on the right.
+constexpr V3 tideGuides{26.74f,-35,17.28f};
+
+void gaugeFrames(Geo pair,int lod) {
+    pair.box({0,0,11.45f},{.99f,5.47f,.54f},trim);
+    for (float side : {-1.f,1.f}) {
+        Geo frame=pair.local({0,side*2,0});
+        for (float s : {-1.f,1.f}) {
+            chord(frame,{0,s*.62f,0},{0,s*.62f,11.46f},.19f,nickel,lod==2?3:4);
+            if (lod) continue;
+            chord(frame,{-.47f,s*.62f,.31f},{-.47f,s*.62f,11.46f},.13f,iron);
+            for (int j=0;j<5;++j) {
+                float z=.51f+2.12f*j;
+                chord(frame,{-.47f,s*.62f,z},{0,s*.62f,z+2.12f},.079f,trim);
+            }
+        }
+        if (lod==2) continue;
+        frame.box({0,0,.24f},{1.48f,1.48f,.5f},iron);
+        frame.tube({-.7f,0,10.86f},{.32f,0,10.86f},.45f,iron,lod?6:12);
+        if (lod) continue;
+        frame.tube({.31f,0,10.86f},{.49f,0,10.86f},.24f,nickel,10);
+        for (int j=1;j<=19;++j)
+            pane(frame,{.15f,side*.62f,.52f+.5f*j},j%2?.19f:.35f,.067f,ice);
+        chord(frame,{-.63f,-.43f,.44f},{-.63f,-.43f,10.88f},.052f,iron);
+    }
+}
+
+void tideWeights(Geo pair,double time,bool close) {
+    float separation=3.35f*travel(time,22,6);
+    for (float side : {-1.f,1.f}) {
+        float z=5.68f-side*separation;
+        Geo frame=pair.local({0,side*2,0});
+        Mat paint=side>0?Mat{0x24689a,.4f,.18f,.38f}:Mat{0xb34f32,.4f,.18f,.38f};
+        chord(frame,{0,.43f,z+1.05f},{0,.43f,10.86f},.074f,iron);
+        frame.box({0,0,z},{1.07f,1.04f,2.21f},paint);
+        frame.box({0,0,z},{1.12f,1.13f,.21f},side>0?ice:ivory);
+        if (!close) continue;
+        for (float s : {-1.f,1.f}) {
+            frame.box({0,0,z+s*.94f},{1.13f,1.28f,.16f},trim);
+            pane(frame,{.54f,0,z+s*.72f},.68f,.076f,iron);
+        }
+    }
+}
+
 void laboratory(Tile& out,Geo g,int lod) {
     constexpr Mat ceramic{0xcbdbdd,.35f,.14f};
     orbit(g,lod);
+    if (!g.mesh.layout) gaugeFrames(g.local(tideGuides),lod);
     for (float s : {-1.f,1.f}) {
         int floors=s>0?6:4;
         float h=4.2f*floors;
@@ -1453,6 +1656,20 @@ void station(Tile& out,Geo g,int lod) {
     }
 }
 
+constexpr V3 relayFoot{0,-5.2f,0}, signalPivot{2.08f,0,16.3f};
+
+void signalArm(Geo pivot,double time,bool close) {
+    constexpr Mat porcelain{0xfff5df,.42f,.1f,.64f};
+    Geo arm=pivot.local({},0,lerp(-1.22f,.36f,travel(time+1,17,3.6f)));
+    arm.box({1.46f,0,0},{2.96f,.24f,.52f},porcelain);
+    arm.box({2.31f,0,0},{.31f,.27f,.56f},iron);
+    arm.box({2.79f,0,.45f},{.3f,.26f,.46f},porcelain);
+    if (!close) return;
+    arm.box({.52f,0,0},{.42f,.28f,.56f},trim);
+    for (float side : {-1.f,1.f})
+        arm.tube({0,.39f*side,0},{0,.49f*side,0},.14f,nickel,8);
+}
+
 void relayTower(Geo g,int lod) {
     int levels=lod==2?3:7;
     auto vertex=[&](int side,int level) {
@@ -1482,7 +1699,16 @@ void relayTower(Geo g,int lod) {
     g.cone({0,0,21.78f},{0,0,22.43f},1.08f,.71f,trim,n,false);
     g.tube({0,0,22.43f},{0,0,23.76f},.69f,lit(0xff3828,6),n,false);
     g.cone({0,0,23.75f},{0,0,24},.82f,.38f,iron,n);
-    if (lod==2) return;
+    Geo pivot=g.local(signalPivot);
+    if (lod==2) {
+        chord(g,vertex(0,2),signalPivot,.37f,nickel,3);
+        return;
+    }
+    for (float side : {-1.f,1.f}) {
+        chord(pivot,{-.77f,1.32f*side,-.31f},{0,.29f*side,0},.23f,nickel);
+        chord(pivot,{-1.08f,1.04f*side,2.49f},{0,.29f*side,0},.16f,trim);
+    }
+    pivot.tube({0,-.42f,0},{0,.42f,0},.35f,iron,lod?6:12);
     for (int i=0;i<4;++i) {
         V3 p{dir(Pi*.5f*i+Pi*.25f)*2.16f,21.8f};
         railing(g,p,rotateZ(p,Pi*.5f),2);
@@ -1511,7 +1737,10 @@ void relayCabinet(Geo g,int lod) {
         Geo panel=g.local({.56f,i*1.07f,1.01f});
         panel.box({},{.091f,1.023f,1.33f},iron);
         pane(panel,{.054f,0,0},.95f,1.24f,sage);
-        for (int j=0;j<7;++j)
+        if (i==0) {
+            pane(panel,{.066f,0,-.39f},.62f,.096f,0xfff5df);
+            pane(panel,{.066f,-.262f,-.127f},.096f,.43f,0xfff5df);
+        } else for (int j=0;j<7;++j)
             panel.box({.068f,0,-.47f+j*.084f},{.079f,.71f,.039f},iron);
         pane(panel,{.066f,0,.33f},.71f,.25f,blue);
         for (int k=0;k<4;++k)
@@ -1530,7 +1759,7 @@ void redwatch(Tile& out,Geo g,int lod) {
     // The uphill shoulder rises toward the roadway. Carry the service bench
     // through the slope and seat the four lattice shoes above it.
     solidBox(g,{-.7f,0,-.62f},{10.42f,20.8f,4.9f},stone);
-    relayTower(g.local({0,-5.2f,0}),lod);
+    relayTower(g.local(relayFoot),lod);
     Geo house=g.local({-1.42f,4.72f,1.83f});
     solidBox(house,{0,0,2.23f},{7.25f,9.25f,4.46f},0x798875);
     if (g.mesh.layout) {
@@ -1614,6 +1843,32 @@ void redwatch(Tile& out,Geo g,int lod) {
 }
 
 } // namespace
+
+void landmarkMotion(Mesh& out,const City& city,V3 observer,double time,int detail) {
+    // NSLots publishes the reserved landmarks first, ahead of ordinary parcels.
+    for (const Lot& lot:city.lots) {
+        if (lot.landmark==Landmark::None) break;
+        float d2=len2(lot.base.xy()-observer.xy());
+        bool close=d2<(detail?96*96:168*168);
+        if (lot.landmark==Landmark::Radar) {
+            if (d2>3100*3100) continue;
+            Geo g{out,pose(lot.base,lot.yaw)};
+            int lod=close && !detail?0:1;
+            if (detail==2 || d2>(detail?360*360:560*560)) lod=2;
+            inlandWatch(g.local(towerFoot),time,lod);
+            if (detail<2 && d2<320*320) inspectionTrolley(g.local(windingBeam),time,close);
+            continue;
+        }
+        if (detail==2 || d2>(detail?680*680:880*880)) continue;
+        Geo g{out,pose(lot.base,lot.yaw)};
+        if (lot.landmark==Landmark::Laboratory && d2<420*420)
+            tideWeights(g.local(tideGuides),time,close);
+        if (lot.landmark==Landmark::Beacon)
+            signalArm(g.local(relayFoot+signalPivot),time,close);
+        if (lot.landmark==Landmark::TwinCrown)
+            reserveSwitches(g.local(reserveBank,-Pi*.5f),time,close);
+    }
+}
 
 void landmarkGeometry(Tile& out,const Lot& lot,int detail) {
     Geo g{out.mesh,pose(lot.base,lot.yaw)};

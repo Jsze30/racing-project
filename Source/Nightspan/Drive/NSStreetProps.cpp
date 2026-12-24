@@ -11,6 +11,7 @@ constexpr Mat inset{0x101a22,.53f};
 constexpr Mat stone{0x939188,.64f,0,0,Surface::Concrete};
 constexpr Mat porcelain=lit(0xffedd2,2.8f);
 constexpr Mat amber=lit(0xffb447,3.7f);
+constexpr Mat floodMark=lit(0x386989,.38f);
 
 void plate(Geo g,V3 center,float width,float height,Mat m,V3 read=across) {
     V3 w=read*(width*.5f),h=Up*(height*.5f);
@@ -31,9 +32,9 @@ void boardingStrip(Geo g) {
             paving(g,{x,y,.015f},.47f,.037f,{0xffdb86,.48f});
     }
     // Slot channel under the downpipe, separate from the street's storm grates.
-    paving(g,{-2.58f,1.36f,.007f},.18f,1.38f,iron);
+    paving(g,{-2.09f,1.33f,.007f},.17f,1.31f,iron);
     for (int i=0;i<10;++i)
-        paving(g,{-2.58f,.77f+i*.116f,.012f},.13f,.055f,inset);
+        paving(g,{-2.09f,.77f+i*.116f,.012f},.13f,.055f,inset);
 }
 
 RGB transitColor(Zone zone) {
@@ -45,14 +46,8 @@ RGB transitColor(Zone zone) {
     }
 }
 
-void timetable(Geo g,Zone zone,int detail) {
-    const Mat ink=lit(transitColor(zone),4.5f);
-    g.box({0,0,1.5f},{.21f,.77f,3.02f},iron);
-    plate(g,{-.111f,0,2.62f},.73f,.66f,ink,approaching);
+void timetable(Geo g) {
     plate(g,{-.111f,0,1.39f},.63f,1.59f,lit(0xf8f0dc,1.6f),approaching);
-    plate(g,{0,-.392f,1.79f},.125f,2.33f,ink);
-    if (detail) return;
-    g.text({-.12f,0,2.62f},approaching,Up,"BUS",.36f,inset);
     g.text({-.12f,0,2.03f},approaching,Up,"NIGHT",.16f,iron);
     plate(g,{-.121f,-.21f,1.39f},.027f,1.05f,{0x973b38},approaching);
     constexpr std::string_view times[]{"00:15","00:35","00:55","01:15","01:35","01:55"};
@@ -61,42 +56,110 @@ void timetable(Geo g,Zone zone,int detail) {
         plate(g,{-.128f,-.21f,z},.075f,.075f,inset,approaching);
         g.text({-.121f,.072f,z},approaching,Up,times[i],.128f,iron);
     }
-    g.box({0,0,.105f},{.28f,.84f,.22f},alloy);
 }
 
-void shelter(Tile& out,Geo g,Zone zone,int campaign,int detail) {
+// The ferry company kept the mechanical indicator on the back of the bus flag.
+// Only the foot crossing has a live lens. The lower socket is blanked off.
+void footFerry(Geo board) {
+    constexpr Mat brass=steel(0xbd894f,.39f);
+    constexpr Mat enamel{0x1c3038,.32f,.24f};
+    constexpr Mat milk=lit(0xffe7b9,1.65f);
+    board.box({.122f,0,1.44f},{.05f,.71f,1.89f},enamel);
+    board.box({.168f,0,2.39f},{.158f,.75f,.048f},brass);
+    board.text({.153f,0,2.17f},-approaching,Up,"SLIP 1",.174f,milk);
+    board.text({.153f,0,.72f},-approaching,Up,"FOOT ONLY",.118f,milk);
+    board.box({.167f,.17f,1.45f},{.044f,.071f,1.08f},brass);
+    for (float z:{1.1f,1.6f}) {
+        board.tube({.18f,.17f,z},{.224f,.17f,z},.124f,brass,10);
+        board.tube({.224f,.17f,z},{.243f,.17f,z},.089f,z>1.4f ? milk : inset,10);
+    }
+    board.beam({.193f,.17f,1.6f},{.193f,-.26f,1.92f},.043f,.093f,milk);
+    board.beam({.193f,.17f,1.1f},{.193f,-.26f,1.1f},.043f,.093f,brass);
+    // Old queue marks lead up to the reader, clear of the tactile strip.
+    for (int i=0;i<4;++i)
+        paving(board,{.48f+.67f*i,.12f,.009f},.076f,.61f,{0xd6ba80,.71f,0,0,Surface::Marking});
+}
+
+// The schedule shares the shelter footprint, keeping parking approaches clear.
+void busFlag(Geo g,Zone zone,bool ferry,int detail) {
+    const Mat ink=lit(transitColor(zone),4.5f);
+    g.box({0,0,1.59f},{.21f,.77f,3.22f},iron);
+    for (float side:{-1.f,1.f}) {
+        plate(g,{side*.111f,0,2.95f},.71f,.42f,ink,-side*approaching);
+        if (!detail) g.text({side*.12f,0,2.95f},-side*approaching,Up,"BUS",.34f,inset);
+    }
+    if (detail) return;
+    plate(g,{0,-.392f,1.5f},.125f,1.78f,ink);
+    g.box({0,0,.105f},{.28f,.84f,.22f},alloy);
+    if (ferry) {
+        timetable(g);
+        footFerry(g);
+    } else timetable(g.local({},Pi));
+}
+
+// Market power was moved above the flood stripe. The left socket is in use,
+// with the supply loop clipped up under the eaves and the spare cover shut.
+void marketPower(Geo g,float run) {
+    constexpr Mat ceramic{0xe7d4ac,.25f};
+    g.box({0,0,2.2f},{.56f,.148f,.33f},iron);
+    g.box({0,-.072f,2.378f},{.62f,.29f,.046f},alloy);
+    for (float x:{-.128f,.128f})
+        g.tube({x,-.064f,2.19f},{x,-.135f,2.19f},.096f,ceramic,8);
+    g.box({-.128f,-.15f,2.19f},{.164f,.033f,.18f},iron);
+    g.tube({.128f,-.132f,2.19f},{.128f,-.216f,2.19f},.076f,iron,7);
+    g.box({run,0,2.29f},{.17f,.165f,.18f},alloy);
+    const V3 cable[]={{.128f,-.19f,2.19f},{.23f,-.205f,2.133f},
+                      {run*.56f,-.156f,2.12f},{run,-.06f,2.29f}};
+    for (int i=1;i<4;++i) {
+        V3 overlap=unit(cable[i]-cable[i-1])*.013f;
+        g.tube(cable[i-1]-overlap,cable[i]+overlap,.024f,rubber(),5,false);
+    }
+}
+
+void shelter(Tile& out,Geo g,Zone zone,int campaign,bool ferry,int detail) {
     if (g.fixture({4.78f,1.36f},2.52f,{0,1.35f,0})) return;
     const RGB color=transitColor(zone);
     const Mat neon=lit(color,7.5f);
     // The end lightbox and rear windbreak bear the cantilevered roof.
-    g.box({-2.29f,1.34f,1.245f},{.18f,1.27f,2.51f},iron);
-    g.poster({-2.387f,1.34f,1.27f},approaching,campaign,1.09f,2.18f,4.3f);
+    Geo end=g.local({-2.29f,1.34f,1.27f});
+    end.box({0,0,-.025f},{detail ? .18f : .064f,1.24f,2.51f},iron);
+    end.poster({detail ? -.097f : -.038f,0,0},approaching,campaign,1.09f,2.18f,4.3f);
     g.box({0,1.985f,1.245f},{4.62f,.106f,2.51f},glass(0x315367));
     g.box({0,1.29f,2.58f},{5.34f,1.6f,.17f},iron);
     plate(g,{0,.48f,2.59f},5.21f,.076f,neon);
     plate(g,{2.68f,1.29f,2.59f},1.53f,.076f,neon,-approaching);
     plate(g,{-2.68f,1.29f,2.59f},1.53f,.076f,neon,approaching);
-    timetable(g.local({3.16f,1.24f,0}),zone,detail);
+    busFlag(g.local({2.14f,1.24f,0}),zone,ferry,detail);
     if (detail) return;
 
     boardingStrip(g);
-    g.poster({-2.193f,1.34f,1.27f},-approaching,campaign,1.09f,2.18f,3.2f);
+    // Deep returns around both poster faces catch the canopy light.
+    end.poster({.038f,0,0},-approaching,campaign,1.09f,2.18f,3.2f);
+    for (float side:{-1.f,1.f}) {
+        end.box({0,side*.591f,-.025f},{.18f,.09f,2.51f},iron);
+        end.box({0,0,side*1.162f},{.18f,1.092f,.143f},alloy);
+    }
     for (float x:{-2.25f,.58f,2.27f}) {
         g.box({x,1.96f,1.24f},{.12f,.17f,2.51f},alloy);
-        g.tube({x,1.925f,2.1f},{x,.76f,2.53f},.051f,alloy,4,false);
+        if (zone==Zone::Lantern)
+            g.box({x,1.96f,7.84f-g.frame.origin.z},{.128f,.18f,.12f},floodMark);
     }
+    g.tube({.58f,1.925f,2.1f},{.58f,.76f,2.53f},.051f,alloy,4,false);
+    if (zone==Zone::Lantern) marketPower(g.local({.98f,1.86f,.115f}),1.08f);
     g.box({0,1.3f,2.69f},{5.18f,1.46f,.062f},alloy);
     g.box({0,.693f,2.465f},{4.96f,.134f,.062f},porcelain);
-    g.tube({-2.58f,1.91f,0},{-2.58f,1.91f,2.5f},.052f,alloy,6,false);
+    g.tube({-2.09f,1.86f,.075f},{-2.09f,1.86f,2.5f},.052f,alloy,6,false);
     // The names are stop locations. The amber strip is a paper fare validator.
     plate(g,{-.82f,1.92f,1.89f},2.58f,.51f,iron);
     g.text({-.82f,1.91f,1.89f},across,Up,zoneName(zone),.375f,porcelain);
     plate(g,{1.44f,1.92f,1.89f},1.44f,.51f,lit(color,1.8f));
-    g.text({1.44f,1.91f,1.89f},across,Up,"NITE",.36f,inset);
+    g.text({1.44f,1.91f,1.89f},across,Up,ferry ? "SLIP 1" : "NITE",.36f,inset);
     for (float x:{-1.69f,.22f})
         g.box({x,1.59f,.225f},{.094f,.39f,.46f},iron);
     for (float y:{1.433f,1.602f,1.771f})
         g.box({-.73f,y,.48f},{2.46f,.15f,.073f},{0xa76a47,.48f});
+    for (float z:{.77f,.93f})
+        g.box({-.73f,1.89f,z},{2.46f,.096f,.134f},{0xa76a47,.48f});
     g.box({1.72f,1.785f,1.07f},{.49f,.32f,.93f},iron);
     plate(g,{1.72f,1.617f,1.33f},.4f,.24f,amber);
     g.text({1.72f,1.608f,1.33f},across,Up,"FARE",.14f,inset);
@@ -496,20 +559,24 @@ void shrubBed(Geo bed,bool lab,Rng& rng,float side,int detail) {
     }
 }
 
+void seatWall(Geo g,Zone zone,float length,int detail) {
+    const Mat timber{zone==Zone::Northline ? 0x986044u : 0xbf875au,.46f};
+    if (detail) {
+        g.box({0,0,.24f},{length,.67f,.48f},timber);
+    } else {
+        g.box({0,0,.18f},{length-.06f,.54f,.36f},stone);
+        g.box({0,0,.38f},{length-.04f,.63f,.04f},iron);
+        for (int i=-1;i<=1;++i)
+            g.box({0,i*.23f,.44f},{length,.214f,.08f},timber);
+        plate(g,{0,-.319f,.38f},length-.32f,.033f,lit(zone==Zone::Helix ? 0xb0eee5 : 0xffcc93,1.3f));
+    }
+}
+
 void gardenSeat(Geo g,Zone zone,Rng rng,bool tree,int detail) {
     // A continuous seat wall with a planted bowl at each end.
     if (g.fixture({8.4f,1.02f},.54f)) return;
     const bool lab=zone==Zone::Helix;
-    const Mat timber{zone==Zone::Northline ? 0x986044u : 0xbf875au,.46f};
-    if (detail) {
-        g.box({0,0,.23f},{3.6f,.64f,.46f},timber);
-    } else {
-        g.box({0,0,.18f},{3.5f,.54f,.36f},stone);
-        g.box({0,0,.38f},{3.52f,.63f,.04f},iron);
-        for (int i=-1;i<=1;++i)
-            g.box({0,i*.23f,.44f},{3.56f,.214f,.08f},timber);
-        plate(g,{0,-.319f,.38f},3.24f,.033f,lit(lab ? 0xb0eee5 : 0xffcc93,1.3f));
-    }
+    seatWall(g,zone,3.56f,detail);
     for (float side:{-1.f,1.f}) {
         Geo bed=g.local({side*3,0,0});
         if (tree && side<0) {
@@ -535,6 +602,13 @@ template<class Emit> void forEachForecourt(Emit court) {
     // Northline, south of Platform Street.
     court({1475,-1130},0,6,7,true);
     court({1522,-1134},0,4,5,false);
+    // Fanlight's outer halls flank the open walk to the paper ticket locker.
+    court({886,-1203},Pi*.5f,4,4,false);
+    court({886,-1313},Pi*.5f,4,4,true);
+    // The transfer court behind the Ferry Street stop, west of the access lane.
+    court({-1466,1112},0,3,3,false);
+    // Look across Orbital Road toward the archive from the south apron.
+    court({1430,-646},0,5,4,true);
 }
 
 void forecourts(Geo world,const Cell& cell,int detail) {
@@ -615,6 +689,29 @@ bool activeFrontage(const City& city,const Frame& curb) {
     return false;
 }
 
+void marketCabinet(Geo g,int detail) {
+    if (g.fixture({1.24f,.74f},2.43f)) return;
+    constexpr Mat casing=steel(0x506061,.52f);
+    if (detail) return g.box({0,0,1.175f},{1.24f,.74f,2.51f},casing);
+    g.box({0,0,.045f},{1.24f,.74f,.25f},stone);
+    g.box({0,.095f,1.27f},{1.15f,.53f,2.24f},casing);
+    g.box({0,0,2.39f},{1.24f,.74f,.08f},iron);
+    marketPower(g.local({-.219f,-.17f,0}),.655f);
+    // Blanking plugs seal the old socket holes below the flood mark.
+    plate(g,{0,-.178f,1.04f},1.02f,1.56f,inset);
+    plate(g,{0,-.186f,1.04f},.975f,1.52f,{0x87928e,.52f,.15f});
+    for (float x:{-.347f,-.15f})
+        g.tube({x,-.18f,1.27f},{x,-.202f,1.27f},.075f,alloy,8);
+    for (int i=0;i<4;++i)
+        plate(g,{0,-.193f,.44f+.073f*i},.79f,.032f,iron);
+    g.box({.362f,-.208f,1.19f},{.055f,.065f,.26f},iron);
+    plate(g,{0,-.194f,1.84f},1.15f,.12f,floodMark);
+    for (float side:{-1.f,1.f})
+        plate(g,{side*.582f,.095f,1.84f},.53f,.12f,floodMark,-side*approaching);
+    plate(g,{-.583f,.095f,2.14f},.43f,.29f,iron,approaching);
+    g.text({-.591f,.095f,2.14f},approaching,Up,"6 FT",.162f,porcelain);
+}
+
 void drinks(Geo g,Zone zone,int detail) {
     if (g.fixture({1.24f,.74f},1.98f)) return;
     const bool tea=zone==Zone::Lantern;
@@ -668,7 +765,7 @@ void recycling(Geo g,Zone zone,int detail) {
 
 // Short plinths can meet the grade without tilting the cabinet or its
 // collision box. Keep the deeper shelters and loose hydrants on level bays.
-void curbside(Geo g,Zone zone,Rng rng,int detail) {
+void curbside(Geo g,const Road& road,Zone zone,Rng rng,int detail) {
     const bool market=zone==Zone::Lantern;
     const bool yard=zone==Zone::Kiln || zone==Zone::Breakwater;
     const int pick=rng.index(12);
@@ -677,23 +774,28 @@ void curbside(Geo g,Zone zone,Rng rng,int detail) {
         if (bed.fixture({2.4f,1.02f},.534f)) return;
         shrubBed(bed,zone==Zone::Helix,rng,1,detail);
     } else if (pick<(market ? 8 : yard ? 4 : 7)) {
-        drinks(g.local({0,1.14f,0}),zone,detail);
+        Geo bay=g.local({0,1.14f,0});
+        // Westbound market stalls draw power here, opposite the tea machines.
+        if (road.name=="Lantern Road" && g.frame.x.x<0) marketCabinet(bay,detail);
+        else drinks(bay,zone,detail);
     } else if (pick<10) {
         recycling(g.local({0,1.14f,0}),zone,detail);
     }
 }
 
-void furnish(Tile& out,const City& city,Geo g,Zone zone,bool stop,bool raised,Rng rng,int detail) {
+void furnish(Tile& out,const City& city,const Road& road,Geo g,Zone zone,bool stop,bool raised,Rng rng,int detail) {
     if (stop) {
         constexpr int localAd[]={0,3,1,4,4,2,6,7};
         int campaign=rng.index(3) ? localAd[static_cast<int>(zone)] : rng.index(8);
-        shelter(out,g,zone,campaign,detail);
+        const bool ferry=road.name=="Ferry Street" ||
+                         (road.name=="Quay Boulevard" && std::abs(g.frame.origin.y-1100)<160);
+        shelter(out,g,zone,campaign,ferry,detail);
         return;
     }
     const bool freight=zone==Zone::Kiln || zone==Zone::Breakwater || zone==Zone::WestQuay;
     const int pick=rng.index(100);
     auto fillGap=[&] {
-        if (raised || activeFrontage(city,g.frame)) curbside(g,zone,rng,detail);
+        if (raised || activeFrontage(city,g.frame)) curbside(g,road,zone,rng,detail);
     };
     if (pick<(freight ? 28 : 8)) {
         if (raised) return fillGap();
@@ -702,7 +804,14 @@ void furnish(Tile& out,const City& city,Geo g,Zone zone,bool stop,bool raised,Rn
         if (freight || zone==Zone::Lantern) return fillGap();
         planter(g.local({0,1.34f,0}),zone,rng,detail);
     } else if (pick<41) {
-        payphone(g.local({0,1.45f,0}),detail);
+        Geo bay=g.local({0,1.45f,0});
+        // Keep both diagonal views of Fanlight's locker open from Station Road.
+        const auto sites=stories();
+        if (road.name=="Station Road" && std::any_of(sites.begin(),sites.end(),[&](const StorySite& site) {
+            return site.zone==Zone::Northline && len2((bay.frame.origin-site.p).xy())<32*32;
+        })) {
+            if (!bay.fixture({2.46f,.67f},.48f)) seatWall(bay,zone,2.46f,detail);
+        } else payphone(bay,detail);
     } else if (pick<52) {
         parcelBank(g.local({0,1.68f,0}),zone,detail);
     } else if (pick>=(raised ? 63 : freight ? 76 : 89)) {
@@ -775,11 +884,11 @@ void sidewalk(Tile& out,const City& city,Span span,int detail) {
             const float rise=std::max(std::abs(before-edge.z),std::abs(after-edge.z));
             if (rise>.32f) continue;
             if (sparse || rise>.004f) {
-                curbside(g,zone,rng,detail);
+                curbside(g,road,zone,rng,detail);
                 continue;
             }
         }
-        furnish(out,city,g,zone,stop,raised,rng,detail);
+        furnish(out,city,road,g,zone,stop,raised,rng,detail);
     }
 }
 

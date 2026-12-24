@@ -436,6 +436,8 @@ std::size_t movingScene(Tile& out, Mesh& hardware, const City& city, const Vehic
     }
     signalGeometry(out.mesh,city,player.p,time);
     cityMotion(out.mesh,city,player.p,time,detail);
+    landmarkMotion(out.mesh,city,player.p,time,detail);
+    crossingMotion(out.mesh,city,player.p,time,detail);
     streetLife(out.mesh,city,player.p,time,detail);
     for (const Breakage& hit : traffic.broken) {
         const float d = len2(hit.source.base - eye.origin);

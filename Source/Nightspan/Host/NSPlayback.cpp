@@ -523,6 +523,9 @@ public:
         if (capture && !IFileManager::Get().MakeDirectory(*directory, true)) return false;
 
         game.hud = hud != 0;
+        int32 finish=0;
+        if (!number(TEXT("-NightFinish="),finish) || finish<0 || finish>=FinishCount) return false;
+        game.finishes[int(model)] = finish;
         game.setVehicle(model, spawn);
         const Vehicle& v = game.player;
         UE_LOG(LogTemp, Display, TEXT("NightDrive %s car=%d road=%d xyz=(%.2f,%.2f,%.2f)m yaw=%.1fdeg frames=%d %s fps=%d warmup=%d dir=%s"),

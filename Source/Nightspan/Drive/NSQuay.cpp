@@ -163,6 +163,54 @@ void inspectionRoof(Tile& out,Geo g,int detail) {
     out.lights.push_back({g.frame.point({4.88f,3.55f,5.35f}),0xffad61,14,6400,unit(V3{.36f,.15f,-1}),63});
 }
 
+// The night shift inherits six key rings. The hooks sit proud of the old
+// tool board so the cut keys cast separate shadows across the enamel.
+void shiftKeys(Geo g) {
+    constexpr Mat nickel{0xe6ce93,.32f,.51f,.38f,Surface::Metal};
+    constexpr Mat ivory{0xf0dfbc,.57f,0,.41f};
+    g.box({0,0,0},{1.72f,.082f,.84f},enamel);
+    sheet(g,{0,-.045f,0},across*1.64f,Up*.76f,Mat{0x27606b,.4f,.18f,.24f});
+    sheet(g,{0,-.051f,.246f},across*1.55f,Up*.18f,ivory);
+    g.text({0,-.057f,.246f},-across,Up,"NIGHT   17 OCT",.145f,enamel);
+    for (int i=0;i<6;++i) {
+        float x=.65f-.26f*i;
+        g.tube({x,-.04f,.084f},{x,-.162f,.084f},.019f,nickel,6);
+        Geo key=g.local({x,-.126f,.048f},0,radians(i%2 ? 7.f : -11.f));
+        key.torus({},along,.055f,.011f,alloy,8,3);
+        key.box({-.041f,0,-.123f},{.102f,.028f,.171f},i==0 ? oxide : ivory);
+        sheet(key,{-.041f,-.017f,-.172f},across*.078f,Up*.029f,i==0 ? ivory : iron);
+        key.box({.039f,-.01f,-.074f},{.068f,.035f,.084f},gasket);
+        sheet(key,{.039f,-.017f,-.183f},across*.03f,Up*.14f,nickel);
+        for (float z:{-.194f,-.234f})
+            sheet(key,{.064f,-.017f,z},across*.022f,Up*.021f,nickel);
+    }
+}
+
+// A split-tail ferry pennant hangs from the lintel, outside the lift posts.
+void pennant(Geo g) {
+    constexpr Mat duck{0x176272,.77f,0,.23f};
+    constexpr Mat thread{0xffecd0,.76f,0,.55f};
+    g.tube({-.57f,0,0},{.57f,0,0},.041f,alloy,8);
+    sheet(g,{0,0,-.46f},across*.72f,Up*.92f,duck);
+    for (float s:{-1.f,1.f}) {
+        float x=s*.36f;
+        g.box({s*.51f,0,.068f},{.064f,.075f,.19f},iron);
+        V3 tip{s*.49f,s*.11f,-1.25f},corner{x,0,-.92f};
+        if (s<0) {
+            g.quad({x,0,0},{s*.46f,0,0},tip,corner,duck);
+            g.tri({0,0,-.92f},corner,tip,duck);
+        } else {
+            g.quad(corner,tip,{s*.46f,0,0},{x,0,0},duck);
+            g.tri({0,0,-.92f},tip,corner,duck);
+        }
+    }
+    sheet(g,{0,-.005f,-.105f},across*.72f,Up*.043f,safety);
+    // The missing corner is the cooperative's offer of a spare seat.
+    g.quad({-.19f,-.006f,-.59f},{.19f,-.006f,-.59f},{.19f,-.006f,-.21f},{-.076f,-.006f,-.21f},thread);
+    g.tri({-.19f,-.006f,-.59f},{-.076f,-.006f,-.21f},{-.19f,-.006f,-.32f},thread);
+    g.text({0,-.007f,-.767f},-across,Up,"814",.257f,thread,.7f);
+}
+
 // A wheel rack, an empty two-post lift and a tool chest. Keep the
 // opening hollow so the near post travels across the bench in the orbit.
 void pitEquipment(Geo g) {
@@ -184,12 +232,11 @@ void pitEquipment(Geo g) {
         float x=1.97f-.185f*i,h=.24f+.028f*i;
         g.tube({x,4.8f,2.18f},{x,4.7f,2.18f},.019f,alloy,6);
         g.box({x,4.736f,2.14f-h*.5f},{.046f,.06f,h},alloy);
-        g.torus({x,4.735f,2.14f},along,.055f,.02f,alloy,8,4);
+        g.torus({x,4.735f,2.14f},along,.055f,.02f,alloy,8,3);
+        for (float s:{-1.f,1.f})
+            sheet(g,{x+s*.038f,4.735f,2.116f-h},-across*.033f,{s*.052f,0,-.1f},alloy);
     }
-    g.box({-.99f,4.51f,1.46f},{1.12f,.13f,.72f},gasket);
-    sheet(g,{-.99f,4.437f,1.46f},across*.97f,Up*.58f,lit(0x36778c,2));
-    for (int i=0;i<5;++i)
-        sheet(g,{-1.1f,4.431f,1.31f+.067f*i},across*(.59f-.067f*i),Up*.02f,ice);
+    shiftKeys(g.local({-.91f,4.75f,1.79f}));
     g.box({0,4.56f,2.5f},{5.85f,.8f,.128f},iron);
     g.box({0,4.29f,2.42f},{5.46f,.11f,.05f},heat);
     g.box({0,4.84f,3.43f},{5.85f,.38f,.18f},iron);
@@ -198,8 +245,14 @@ void pitEquipment(Geo g) {
         float x=s*1.45f;
         g.box({x,2,.09f},{.66f,.82f,.18f},alloy);
         g.box({x,1.83f,1.7f},{.138f,.044f,2.64f},iron);
-        for (float y:{1.f,3.f})
-            g.beam({x,2,.45f},{x*.42f,y,.45f},.15f,.135f,safety);
+        for (float y:{1.f,3.f}) {
+            V3 end{x*.42f,y,.45f};
+            V3 joint=lerp(V3{x,2,.45f},end,.62f);
+            g.beam({x,2,.45f},joint,.17f,.15f,safety);
+            g.beam(joint,end,.121f,.108f,alloy);
+            g.tube(end,end+Up*.11f,.076f,iron,8,false);
+            g.tube(end+Up*.11f,end+Up*.167f,.115f,gasket,8);
+        }
         cable(g,{x,2,2.91f},{s*2.81f,4.72f,3.4f},.57f,.034f,gasket);
     }
     g.box({0,2,3.06f},{3.26f,.33f,.22f},iron);
@@ -212,6 +265,33 @@ void pitEquipment(Geo g) {
             V3 p{-3.04f,.95f+i*.37f,z+.39f};
             g.torus(p,along,.24f,.109f,rubber(),12,6);
             g.torus(p,along,.338f,.014f,Mat{0xc6a15c},12,3);
+        }
+    }
+}
+
+// The wheel runs straighten between the lift posts. Break the rubber film
+// at the steel sill, where the shop floor stands above the concrete apron.
+void liftApproach(Geo g) {
+    constexpr Mat worn{0x726f68,.76f,0,0,Surface::Concrete};
+    g.quad({-2.34f,-.44f,.004f},{2.34f,-.44f,.004f},
+           {2.34f,-.04f,.071f},{-2.34f,-.04f,.071f},iron);
+    for (float side:{-1.f,1.f}) {
+        float x=.81f*side;
+        sheet(g,{x,1.73f,.075f},across*.19f,along*3.43f,steel(0x695e54,.62f));
+        for (int i=0;i<6;++i) {
+            float y=-.39f+.058f*i;
+            sheet(g,{x,y,.016f+(y+.39f)*.1675f},across*.62f,along*.021f,alloy);
+        }
+        float run=side>0 ? 5.93f : 6.91f;
+        auto edge=[&](float t,float s) {
+            float bend=t*t;
+            return V3{x+.51f*bend+s*(.107f-.082f*bend),-.47f-run*t,.01f};
+        };
+        for (int i=0;i<8;++i) {
+            float a=i*.125f,b=a+.125f;
+            g.quad(edge(a,-1),edge(b,-1),edge(b,1),edge(a,1),worn);
+            if (i<5)
+                g.quad(edge(a,1.24f),edge(b,1.24f),edge(b,1.51f),edge(a,1.51f),worn);
         }
     }
 }
@@ -239,6 +319,7 @@ void inspectionBay(Tile& out,Geo g,int detail) {
     for (float x:{-3.64f,3.64f})
         g.box({x,-.164f,2.42f},{.11f,.042f,1.74f},heat);
     if (detail) return;
+    liftApproach(g);
     for (float x:{-3.64f,3.64f}) {
         g.box({x,-.48f,.96f},{.34f,.39f,.13f},safety);
         hazard(g.local({x,-.68f,.56f}),.29f,.18f);
@@ -253,6 +334,7 @@ void inspectionBay(Tile& out,Geo g,int detail) {
         g.box({x,2.62f,3.48f},{.18f,4.39f,.06f},lit(0xffdda3,5));
     }
     g.box({0,-.13f,4.83f},{8.07f,1.25f,.12f},alloy);
+    pennant(g.local({2.11f,.19f,3.37f}));
     out.lights.push_back({g.frame.point({0,-.22f,3.26f}),0xff832e,11,4900});
 }
 
@@ -290,6 +372,44 @@ void propeller(Geo g) {
     }
 }
 
+// The grab line hangs slack between the four bands on the cork float.
+void lifeRing(Geo g) {
+    constexpr Mat canvas{0xe8d6aa,.73f,0,.31f};
+    g.box({0,.4f,.36f},{.074f,.8f,.094f},iron);
+    g.beam({0,.14f,.36f},{0,.79f,.012f},.052f,.052f,iron);
+    g.torus({},along,.426f,.098f,Mat{0xd85428,.62f,0,.32f},24,6);
+    V3 last{};
+    for (int i=0;i<=16;++i) {
+        float angle=Pi*(.25f+i*.125f);
+        const Frame turn=pose({},0,angle);
+        if (i%4==0 && i<16) {
+            Geo strap=g.local(turn);
+            strap.box({.432f,0,0},{.213f,.201f,.133f},canvas);
+            strap.box({.56f,0,0},{.076f,.067f,.103f},oxide);
+        }
+        float slack=std::sin(i*Pi*.25f);
+        V3 p=turn.x*(.567f+.068f*slack*slack)-Up*(.056f*slack*slack);
+        if (i) g.tube(last,p,.016f,canvas,5,false);
+        last=p;
+    }
+}
+
+void benchVise(Geo g) {
+    g.tube({},{0,0,.095f},.139f,iron,10);
+    g.box({0,-.058f,.144f},{.15f,.435f,.116f},iron);
+    for (float y:{.077f,-.15f}) {
+        g.box({0,y,.216f},{.184f,.113f,.17f},iron);
+        g.box({0,y,.302f},{.208f,.124f,.046f},alloy);
+    }
+    g.tube({0,-.27f,.144f},{0,-.35f,.144f},.052f,oxide,8);
+    g.tube({-.18f,-.311f,.077f},{.108f,-.311f,.184f},.016f,alloy,6);
+    // A folded shop rag hangs over the lip, just clear of the top drawer.
+    constexpr Mat rag{0x588388,.86f};
+    sheet(g,{-.75f,-.064f,.006f},across*.32f,{.042f,.48f,0},rag);
+    g.quad({-.931f,-.304f,.006f},{-.87f,-.344f,-.116f},
+           {-.56f,-.329f,-.157f},{-.611f,-.304f,.006f},rag);
+}
+
 void ferryBay(Geo g,int detail) {
     // The old inspection shutter stops just above the stand. Light from
     // the frosted shop partition silhouettes the screw through the opening.
@@ -308,6 +428,8 @@ void ferryBay(Geo g,int detail) {
     sheet(g,{0,2.35f,1.73f},across*5.15f,Up*.055f,enamel);
     for (int i=0;i<4;++i)
         sheet(chest,{0,-.345f,.27f+i*.19f},across*1.34f,Up*.045f,alloy);
+    lifeRing(g.local({.94f,1.56f,1.34f}));
+    benchVise(chest.local({.34f,-.071f,1.011f}));
     // Hose reel on the return wall, above the drawers.
     constexpr Mat hose{0xdd9c48,.62f,0,.33f};
     chest.tube({-.28f,.41f,1.57f},{-.28f,.21f,1.57f},.31f,enamel,12);
