@@ -1,12 +1,11 @@
 """Drive both turns in every vehicle with the packaged Mac Development game."""
 
 import re
-import subprocess
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-GAME = ROOT / "Artifacts/Development/Mac/Nightspan.app/Contents/MacOS/Nightspan"
+from playback import play
+
 QUAY_ROAD = 170
 PASS_ROAD = 259
 
@@ -45,48 +44,23 @@ def analog(road, gas, delay, steer, stick=0.9):
 
 
 def drive(road, car, start, frames, preset, *inputs):
-    args = [
-        GAME,
-        "-unattended",
-        "-NoWrite",
-        "-NoSplash",
-        "-NoScreenMessages",
-        "-NoPause",
-        "-windowed",
-        "-ResX=1280",
-        "-ResY=720",
-        "-RenderOffscreen",
+    log = play(
+        "road",
+        car,
+        preset,
         "-nosound",
-        "-stdout",
-        "-FullStdOutLogOutput",
-        "-NightDrive=road",
         "-NightFPS=30",
         "-NightWarmup=96",
         f"-NightRoad={road}",
-        f"-NightVehicle={car}",
         f"-NightStation={start}",
         f"-NightLength={frames}",
-        f"-Night{preset}",
         *inputs,
-    ]
-    run = subprocess.run(
-        args,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        errors="replace",
-        timeout=120,
-        check=False,
     )
-    log = run.stdout
     final = re.search(
         rf"NightDrive completed={frames}/{frames} .*?xyz=\(([^)]+)\)m speed=([.\d]+)", log
     )
-    error = re.search(
-        r"^.*(?:Fatal error|Error:|Ensure condition failed|Failed to load).*$", log, re.MULTILINE
-    )
-    if run.returncode or error or not final or "emergencyResets=0" not in log:
-        raise RuntimeError(f"{road} {car} {preset} failed\n{error[0] if error else log[-1200:]}")
+    if not final:
+        raise RuntimeError(f"{road} {car} {preset} did not complete {frames} frames")
 
     # Check the exit lane and elevation, allowing different stopping distances
     # and exit speeds for each vehicle. The pass descends as it bends east.
@@ -105,8 +79,6 @@ def drive(road, car, start, frames, preset, *inputs):
 
 
 def main():
-    if not GAME.is_file():
-        raise SystemExit("Build the Mac Development app first with Tools/Build/mac.sh Development")
     for road, cases in ((QUAY_ROAD, QUAY), (PASS_ROAD, HIGHBANK)):
         for car, (start, keys, frames, pad_start, *timing) in cases.items():
             log = drive(road, car, start, frames, "High", "-NightKeyHz=120", f"-NightKeys={keys}")
