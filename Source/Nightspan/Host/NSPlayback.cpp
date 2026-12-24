@@ -1,0 +1,213 @@
+#include "Host/NSPlayback.h"
+
+#if !UE_BUILD_SHIPPING
+#include "HAL/FileManager.h"
+#include "HAL/PlatformTime.h"
+#include "Misc/CommandLine.h"
+#include "Misc/DefaultValueHelper.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#include "UnrealClient.h"
+
+namespace night::host {
+namespace {
+
+bool readInput(const FString& path, TArray<Controls>& inputs) {
+    TArray<FString> lines, fields;
+    if (!FFileHelper::LoadFileToStringArray(lines, *path) || lines.IsEmpty()) return false;
+    inputs.Reserve(lines.Num());
+    for (const FString& line : lines) {
+        Controls c;
+        if (line.ParseIntoArray(fields, TEXT(","), false) != 3 ||
+            !FDefaultValueHelper::ParseFloat(fields[0], c.steer) || !(std::abs(c.steer) <= 1) ||
+            !FDefaultValueHelper::ParseFloat(fields[1], c.throttle) || !(c.throttle >= 0 && c.throttle <= 1) ||
+            !FDefaultValueHelper::ParseFloat(fields[2], c.brake) || !(c.brake >= 0 && c.brake <= 1)) {
+            UE_LOG(LogTemp, Error, TEXT("NightDrive invalid controls on row %d of %s"), inputs.Num()+1, *path);
+            return false;
+        }
+        c.analog = true;
+        inputs.Add(c);
+    }
+    return true;
+}
+
+// Aim ahead on the player's lane. Leave traction, grade, traffic and collisions to Game.
+Controls drive(const Game& game) {
+    const Vehicle& v = game.player;
+    const City& city = *game.city;
+    const Hit hit = city.sample(v.p, v.road);
+    Controls c;
+    if (!hit.valid()) return c;
+    const Road& road = city.roads[hit.road];
+    const float speed = std::max(0.f, v.speed());
+    const float alignment = dot(dir(v.yaw), hit.tangent.xy());
+    const float sign = alignment >= 0 ? 1.f : -1.f;
+    const float reach = 6.f + .65f * speed;
+    const float station = hit.s + sign * reach;
+    const float s = clamp(station, 0, road.length());
+    // Continue the tangent across short junction gaps. Start centered on the garage apron.
+    const bool apron = hit.road == city.garage.road;
+    const V3 aim = road.surface(s, apron ? 0.f : sign * road.laneOffset()) + road.tangent(s) * (station-s);
+    const float curve = 2.f * cross(dir(v.yaw), (aim-v.p).xy()) / (reach*reach);
+    const float gain = spec(v.model).bike ? std::max(3.f, speed*speed / Gravity) : 5.f + .03f*speed*speed;
+    const float target = apron ? 7.f : std::min(road.limit, 25.f);
+    c.analog = true;
+    // A crossing street can briefly be the nearest centerline.
+    if (std::abs(alignment) > .7f) c.steer = clamp(curve * gain, -1, 1);
+    c.throttle = clamp((target-speed) * .16f, 0, .8f);
+    c.brake = sat((speed-target-1.f) * .2f);
+    return c;
+}
+
+class DrivePlayback final : public Playback {
+    FString name, directory, pending;
+    TSet<int32> shots;
+    TArray<Controls> inputs;
+    int32 fps = 30, warmup = 300, count = 0, index = 0;
+    bool movie = false;
+    double started = 0, requested = 0;
+
+public:
+    bool configure(Game& game, const FString& scenario) {
+        name = scenario.ToLower();
+        const TCHAR* args = FCommandLine::Get();
+        Spawn spawn = game.city->garage;
+        auto lane = [&](V3 point, bool forward) {
+            const Hit hit = game.city->sample(point);
+            return laneSpawn(*game.city, hit.road, hit.s, forward);
+        };
+        if (name == TEXT("bridge")) spawn = lane({-1080,1348,18}, false);
+        else if (name == TEXT("hero")) spawn = lane({-410,1348,17}, true);
+        else if (name == TEXT("tunnel")) spawn = lane({-920,0,-15}, true);
+        else if (name == TEXT("crown")) spawn = lane({-1740,-420,6}, false);
+        else if (name == TEXT("lantern")) spawn = lane({-1790,600,6}, false);
+        else if (name == TEXT("highbank")) spawn = lane({-1510,-1462,108}, true);
+        else if (name != TEXT("default") && name != TEXT("westquay") && name != TEXT("garage") &&
+                 name != TEXT("atlas") && name != TEXT("pause") && name != TEXT("route")) return false;
+
+        FString vehicle, camera, list, path;
+        Model model = game.player.model;
+        if (FParse::Value(args, TEXT("-NightVehicle="), vehicle)) {
+            int32 i = 0;
+            for (; i < ModelCount; ++i) {
+                const auto title = spec(Model(i)).name;
+                const FUTF8ToTCHAR converted(title.data(), int32(title.size()));
+                const FString label(converted.Length(), converted.Get());
+                int32 space;
+                if (vehicle == FString::FromInt(i+1) || vehicle == label ||
+                    (label.FindChar(TEXT(' '), space) && vehicle == label.Left(space))) break;
+            }
+            if (i == ModelCount) return false;
+            model = Model(i);
+        }
+        if (FParse::Value(args, TEXT("-NightCamera="), camera)) {
+            if (camera == TEXT("cockpit")) game.view = View::Cockpit;
+            else if (camera == TEXT("nose")) game.view = View::Nose;
+            else if (camera != TEXT("chase")) return false;
+        }
+        auto number = [args](const TCHAR* key, int32& value) {
+            FString raw;
+            return !FParse::Value(args, key, raw) || FDefaultValueHelper::ParseInt(*raw, value);
+        };
+        int32 hud = name == TEXT("hero") ? 0 : 1;
+        if (!number(TEXT("-NightHUD="), hud) || (hud != 0 && hud != 1) ||
+            !number(TEXT("-NightFPS="), fps) || (fps != 30 && fps != 60) ||
+            !number(TEXT("-NightWarmup="), warmup) || warmup < 0) return false;
+        if (FParse::Value(args, TEXT("-NightInput="), path, false) && !readInput(path, inputs)) return false;
+        movie = FParse::Param(args, TEXT("NightMovie"));
+        if (FParse::Value(args, TEXT("-NightFrames="), list, false)) {
+            TArray<FString> frames;
+            list.ParseIntoArray(frames, TEXT(","), false);
+            for (const FString& item : frames) {
+                int32 id;
+                if (!FDefaultValueHelper::ParseInt(*item, id) || id < 0 || id >= MAX_int32) return false;
+                shots.Add(id);
+                count = std::max(count, id+1);
+            }
+        }
+        const int32 required = count;
+        if (!inputs.IsEmpty()) count = inputs.Num();
+        if (!count) count = fps * 8;
+        if (!number(TEXT("-NightLength="), count) || count <= 0 || count < required ||
+            (!inputs.IsEmpty() && count > inputs.Num())) return false;
+        directory = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Captures") / name);
+        if ((movie || !shots.IsEmpty()) && !IFileManager::Get().MakeDirectory(*directory, true)) return false;
+
+        game.hud = hud != 0;
+        game.setVehicle(model, spawn);
+        const Vehicle& v = game.player;
+        UE_LOG(LogTemp, Display, TEXT("NightDrive %s car=%d road=%d xyz=(%.2f,%.2f,%.2f)m yaw=%.1fdeg frames=%d fps=%d warmup=%d dir=%s"),
+            *name, int32(v.model)+1, v.road, v.p.x, v.p.y, v.p.z, degrees(v.yaw), count, fps, warmup, *directory);
+        return true;
+    }
+
+    void frame(Game& game, float& delta, Controls& controls) override {
+        delta = 0;
+        controls = {};
+        if (game.requestQuit) return;
+        if (warmup > 0) {
+            --warmup;
+            return;
+        }
+        const double now = FPlatformTime::Seconds();
+        if (!pending.IsEmpty()) {
+            if (FScreenshotRequest::IsScreenshotRequested() || IFileManager::Get().FileSize(*pending) <= 0) {
+                if (now - requested > 30) {
+                    UE_LOG(LogTemp, Error, TEXT("NightDrive screenshot timed out %s"), *pending);
+                    game.requestQuit = true;
+                }
+                return;
+            }
+            pending.Reset();
+        }
+        if (index == 0) started = now;
+        if (index == count || (index > 0 && index % fps == 0)) {
+            const Vehicle& v = game.player;
+            UE_LOG(LogTemp, Display, TEXT("NightDrive completed=%d/%d sim=%.3fs wall=%.3fs car=%d xyz=(%.2f,%.2f,%.2f)m speed=%.2fkm/h gear=%d"),
+                index, count, game.seconds, now-started, int32(v.model)+1, v.p.x, v.p.y, v.p.z, v.kmh(), v.gear);
+        }
+        if (index == count) {
+            game.requestQuit = true;
+            return;
+        }
+        delta = 1.f / fps;
+        if (!inputs.IsEmpty()) controls = inputs[index];
+        else {
+            if (index == 0) {
+                if (name == TEXT("garage")) game.action(Action::Garage);
+                if (name == TEXT("atlas")) game.action(Action::Atlas);
+                if (name == TEXT("pause")) game.action(Action::Pause);
+                if (name == TEXT("route")) game.action(Action::Routes);
+            }
+            if (name == TEXT("garage") && index > 0 && index % fps == 0 && index < ModelCount*fps)
+                game.action(Action::Next);
+            if (name == TEXT("garage") && index == ModelCount*fps) game.action(Action::Confirm);
+            if (name == TEXT("route") && index == fps) game.action(Action::Next);
+            if (name == TEXT("route") && index == 2*fps) game.action(Action::Confirm);
+            if (!game.paused()) controls = drive(game);
+        }
+        if (movie || shots.Contains(index)) {
+            pending = directory / FString::Printf(TEXT("%06d.png"), index);
+            requested = now;
+            FScreenshotRequest::RequestScreenshot(pending, false, false, false, FIntRect(0,0,0,0), true);
+        }
+        ++index;
+    }
+};
+
+} // namespace
+
+TUniquePtr<Playback> createPlayback(Game& game) {
+    FString scenario;
+    if (!FParse::Value(FCommandLine::Get(), TEXT("-NightDrive="), scenario)) return nullptr;
+    auto playback = MakeUnique<DrivePlayback>();
+    if (!playback->configure(game, scenario)) {
+        UE_LOG(LogTemp, Error, TEXT("Invalid NightDrive options or inaccessible files for %s"), *scenario);
+        game.requestQuit = true;
+    }
+    return playback;
+}
+
+} // namespace night::host
+#endif

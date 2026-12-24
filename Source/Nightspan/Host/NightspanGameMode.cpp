@@ -1,0 +1,279 @@
+#include "Host/NightspanGameMode.h"
+#include "Host/NSPlayback.h"
+#include "Camera/CameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Components/SceneComponent.h"
+#include "Engine/Canvas.h"
+#include "Engine/Font.h"
+#include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
+#include "GameFramework/PlayerController.h"
+#include "GenericPlatform/GenericApplication.h"
+#include "HAL/PlatformMemory.h"
+#include "InputCoreTypes.h"
+#include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/CoreDelegates.h"
+#include "Misc/Parse.h"
+#include "UnrealClient.h"
+
+namespace {
+using namespace night;
+
+Quality graphicsPreset() {
+    const TCHAR* args = FCommandLine::Get();
+    if (FParse::Param(args, TEXT("NightCore"))) return Quality::Core;
+    if (FParse::Param(args, TEXT("NightHigh"))) return Quality::High;
+    bool high = FPlatformMemory::GetConstants().TotalPhysical >= 24ull * 1024 * 1024 * 1024;
+    if (GConfig) GConfig->GetBool(TEXT("Nightspan"), TEXT("High"), high, GGameUserSettingsIni);
+    return high ? Quality::High : Quality::Core;
+}
+
+float stick(float amount, float dead) {
+    return std::copysign(sat((std::abs(amount) - dead) / (1 - dead)), amount);
+}
+
+Controls readControls(APlayerController& pc, float dt, Screen screen) {
+    auto held = [&](const FKey& key) { return pc.IsInputKeyDown(key); };
+    auto axis = [&](const FKey& key) { return pc.GetInputAnalogKeyState(key); };
+    Controls input;
+    const float steer = stick(axis(EKeys::Gamepad_LeftX), .08f);
+    const float power = stick(axis(EKeys::Gamepad_RightTriggerAxis), .02f);
+    const float brake = stick(axis(EKeys::Gamepad_LeftTriggerAxis), .02f);
+    const bool left = held(EKeys::A) || held(EKeys::Left) ||
+                      (screen == Screen::Photo && held(EKeys::Gamepad_LeftShoulder));
+    const bool rightward = held(EKeys::D) || held(EKeys::Right) ||
+                           (screen == Screen::Photo && held(EKeys::Gamepad_RightShoulder));
+    input.steer = left || rightward ? float(rightward) - float(left) : steer;
+    input.throttle = held(EKeys::W) || held(EKeys::Up) ? 1 : power;
+    input.brake = held(EKeys::S) || held(EKeys::Down) ? 1 : brake;
+    input.analog = steer != 0 || power > 0 || brake > 0;
+    input.handbrake = held(EKeys::SpaceBar) || held(EKeys::Gamepad_FaceButton_Bottom);
+    input.lookBack = held(EKeys::Q) || held(EKeys::Gamepad_RightShoulder);
+    input.reset = held(EKeys::BackSpace) || held(EKeys::Gamepad_DPad_Left);
+    V2 look{axis(EKeys::Gamepad_RightX), axis(EKeys::Gamepad_RightY)};
+    look = unit(look) * stick(len(look), .12f);
+    float dx = 0, dy = 0;
+    pc.GetInputMouseDelta(dx, dy);
+    const float degreesPerSecond = .12f / std::max(dt, .001f);
+    input.lookX = clamp(look.x + dx * degreesPerSecond / 150.f, -5, 5);
+    input.lookY = clamp(look.y + dy * degreesPerSecond / 90.f, -5, 5);
+    return input;
+}
+
+void buttons(APlayerController& pc, Game& game) {
+    auto pressed = [&](const FKey& key) { return pc.WasInputKeyJustPressed(key); };
+    if (pressed(EKeys::Escape) || pressed(EKeys::Gamepad_Special_Right) ||
+        pressed(EKeys::Gamepad_FaceButton_Right)) {
+        game.action(Action::Back);
+        return;
+    }
+    if (pressed(EKeys::G)) game.action(Action::Garage);
+    if (pressed(EKeys::M)) game.action(Action::Atlas);
+    if (pressed(EKeys::Tab)) game.action(Action::Routes);
+    if (pressed(EKeys::H)) game.action(Action::Hud);
+    if (pressed(EKeys::P)) game.action(Action::Photo);
+    if (pressed(EKeys::F6)) game.action(Action::QualitySwitch);
+    const FKey numbers[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six };
+    for (int i = 0; i < ModelCount; ++i)
+        if (pressed(numbers[i])) game.action(Action(int(Action::Pick1) + i));
+    if (game.paused()) {
+        if (pressed(EKeys::Up) || pressed(EKeys::Left) ||
+            pressed(EKeys::Gamepad_DPad_Up) || pressed(EKeys::Gamepad_DPad_Left)) game.action(Action::Prev);
+        if (pressed(EKeys::Down) || pressed(EKeys::Right) ||
+            pressed(EKeys::Gamepad_DPad_Down) || pressed(EKeys::Gamepad_DPad_Right)) game.action(Action::Next);
+        if (pressed(EKeys::Enter) || pressed(EKeys::Gamepad_FaceButton_Bottom)) game.action(Action::Confirm);
+    } else {
+        if (pressed(EKeys::Gamepad_DPad_Up)) game.action(Action::Garage);
+        if (pressed(EKeys::Gamepad_DPad_Right)) game.action(Action::Atlas);
+        if (pressed(EKeys::Gamepad_DPad_Down)) game.action(Action::Photo);
+        if (pressed(EKeys::R) || pressed(EKeys::Gamepad_FaceButton_Left)) game.action(Action::Reverse);
+        if (pressed(EKeys::C) || pressed(EKeys::Gamepad_FaceButton_Top)) game.action(Action::Camera);
+    }
+}
+} // namespace
+
+struct FNightspanRuntime {
+    night::Game game{std::make_shared<night::City>(night::makeCity()), graphicsPreset()};
+    TUniquePtr<night::host::Scene> scene;
+    TUniquePtr<night::host::Lighting> lighting;
+    TUniquePtr<night::host::Audio> audio;
+#if !UE_BUILD_SHIPPING
+    TUniquePtr<night::host::Playback> playback = night::host::createPlayback(game);
+#endif
+    std::vector<night::Lamp> lights;
+    bool neutral = false, pad = false, started = false;
+
+    bool isDrivingReplay() const {
+#if !UE_BUILD_SHIPPING
+        return playback.IsValid();
+#else
+        return false;
+#endif
+    }
+};
+
+ANightspanGameMode::ANightspanGameMode() {
+    DefaultPawnClass = ANightspanPawn::StaticClass();
+    HUDClass = ANightspanHUD::StaticClass();
+}
+
+void ANightspanGameMode::HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer) {
+    // The empty engine map has no PlayerStart. Our road graph owns the garage pose.
+    if (!NewPlayer->GetPawn()) {
+        FActorSpawnParameters Params;
+        Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        if (auto* Car = GetWorld()->SpawnActor<ANightspanPawn>(Params)) NewPlayer->Possess(Car);
+    }
+}
+
+ANightspanPawn::ANightspanPawn() {
+    PrimaryActorTick.bCanEverTick = true;
+    PrimaryActorTick.TickGroup = TG_PrePhysics;
+    SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("RoadReference")));
+    Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("DriverLens"));
+    Camera->SetupAttachment(GetRootComponent());
+    Camera->bUsePawnControlRotation = false;
+    Camera->bLockToHmd = false;
+    Camera->SetConstraintAspectRatio(false);
+    Camera->bOverrideAspectRatioAxisConstraint = true;
+    Camera->AspectRatioAxisConstraint = AspectRatio_MaintainXFOV;
+    SetActorEnableCollision(false);
+}
+
+void ANightspanPawn::BeginPlay() {
+    Super::BeginPlay();
+    Runtime = MakeShared<FNightspanRuntime>();
+    DisplayFont = night::host::createFont(this);
+    auto* Driver = Cast<APlayerController>(GetController());
+    if (Driver) {
+        Driver->SetInputMode(FInputModeGameOnly());
+        Driver->bShowMouseCursor = false;
+        Driver->SetViewTarget(this);
+    }
+    UpdateLens(Driver, true);
+    FCoreDelegates::ApplicationWillDeactivateDelegate.AddUObject(this, &ANightspanPawn::SuspendDrive);
+    if (FApp::CanEverRender()) {
+        Runtime->lighting = night::host::createLighting(this, Camera, Runtime->game.quality);
+        Runtime->scene = night::host::createScene(this, Runtime->game);
+    }
+    Runtime->audio = night::host::createAudio(this);
+    const auto& Map = *Runtime->game.city;
+    UE_LOG(LogTemp, Display, TEXT("Nightspan opened Port Sable, %d roads, %.1f km, %d lots, %s"),
+           int32(Map.roads.size()), Map.centerlineMeters / 1000., int32(Map.lots.size()),
+           Runtime->game.quality == night::Quality::High ? TEXT("High") : TEXT("Core"));
+}
+
+void ANightspanPawn::EndPlay(const EEndPlayReason::Type Reason) {
+    FCoreDelegates::ApplicationWillDeactivateDelegate.RemoveAll(this);
+    Runtime.Reset();
+    Super::EndPlay(Reason);
+}
+
+void ANightspanPawn::SuspendDrive() {
+    if (!Runtime || Runtime->isDrivingReplay()) return;
+    if (!Runtime->game.paused()) Runtime->game.action(night::Action::Pause);
+    Runtime->neutral = true;
+}
+
+void ANightspanPawn::UpdateLens(APlayerController* Driver, bool Cut) {
+    const night::Game& Game = Runtime->game;
+    const auto Lens = Game.camera();
+    const auto P = Game.visible().p;
+    SetActorLocation(FVector(P.x, P.y, P.z) * 100.);
+    Camera->SetWorldLocationAndRotation(FVector(Lens.p.x,Lens.p.y,Lens.p.z) * 100.,
+        FRotator(night::degrees(Lens.pitch), night::degrees(Lens.yaw), night::degrees(Lens.roll)));
+    int32 Width = 0, Height = 0;
+    if (Driver) Driver->GetViewportSize(Width, Height);
+    const float Aspect = Width && Height ? float(Width)/Height : 16.f/9.f;
+    const float Ratio = std::max(1.25f, Aspect);
+    Camera->SetAspectRatio(Aspect);
+    Camera->SetFieldOfView(night::degrees(2.f * std::atan(std::tan(night::radians(Lens.fov * .5f)) * Ratio)));
+    if (Cut && Driver && Driver->PlayerCameraManager) Driver->PlayerCameraManager->SetGameCameraCutThisFrame();
+}
+
+void ANightspanPawn::Tick(float DeltaSeconds) {
+    Super::Tick(DeltaSeconds);
+    if (!Runtime) return;
+    auto* Driver = Cast<APlayerController>(GetController());
+    auto& State = *Runtime;
+    auto& Game = State.game;
+    const auto OldCamera = Game.camera();
+    const auto OldQuality = Game.quality;
+    const auto OldScreen = Game.screen;
+    const auto OldView = Game.view;
+    const auto OldCar = Game.player.model;
+    const bool Ready = !State.scene || State.scene->ready();
+    if (Ready) {
+        night::Controls Input;
+        float Step = DeltaSeconds;
+#if !UE_BUILD_SHIPPING
+        if (State.playback) {
+            State.playback->frame(Game, Step, Input);
+        } else
+#endif
+        if (Driver) {
+            buttons(*Driver, Game);
+            Input = readControls(*Driver, Step, Game.screen);
+            if (FSlateApplication::IsInitialized()) {
+                const auto Platform = FSlateApplication::Get().GetPlatformApplication();
+                const bool Connected = Platform && Platform->IsGamepadAttached();
+                if (State.pad && !Connected) SuspendDrive();
+                State.pad = Connected && (State.pad || Input.analog);
+            }
+            if (OldScreen != Game.screen && !Game.paused()) State.neutral = true;
+            if (State.neutral && !Game.paused()) {
+                State.neutral = Input.throttle > 0 || Input.brake > 0 ||
+                                Input.steer != 0 || Input.handbrake || Input.reset;
+                Input = {};
+            }
+        }
+        Game.frame(Step, Input);
+        if (!State.started) {
+            UE_LOG(LogTemp, Display, TEXT("Nightspan ready to drive"));
+            State.started = true;
+        }
+    }
+    if (Game.requestQuit) {
+        FPlatformMisc::RequestExit(false);
+        return;
+    }
+    if (OldQuality != Game.quality && GConfig && !State.isDrivingReplay()) {
+        GConfig->SetBool(TEXT("Nightspan"), TEXT("High"), Game.quality == night::Quality::High, GGameUserSettingsIni);
+        GConfig->Flush(false, GGameUserSettingsIni);
+    }
+    const auto Lens = Game.camera();
+    const bool Cut = OldScreen != Game.screen || OldView != Game.view || OldCar != Game.player.model ||
+                     night::len2(Lens.p - OldCamera.p) > 36.f;
+    UpdateLens(Driver, Cut);
+    if (State.scene) {
+        State.scene->update(Game, DeltaSeconds);
+        State.scene->lamps(State.lights);
+        State.lighting->update(Game, State.lights, DeltaSeconds);
+    }
+    if (State.audio) State.audio->update(Game, DeltaSeconds);
+    if (Game.requestPhoto) {
+        FScreenshotRequest::RequestScreenshot(TEXT("Nightspan"), false, true);
+        Game.requestPhoto = false;
+    }
+}
+
+void ANightspanPawn::DrawInstruments(UCanvas* Target) const {
+    if (!Runtime || !Target || !DisplayFont) return;
+    const float W = Target->SizeX, H = Target->SizeY;
+    if (Runtime->scene && !Runtime->scene->ready()) {
+        night::Canvas Welcome{W,H,{}};
+        Welcome.rect({}, {W,H}, 0x050a11);
+        Welcome.text({.5f*W, .44f*H}, "NIGHTSPAN", .067f*H, 0xf1eddf, night::Align::Center);
+        Welcome.text({.5f*W, .55f*H}, "PORT SABLE     00:40", .022f*H, 0xe9a85a, night::Align::Center);
+        night::host::drawCanvas(Target, Welcome, DisplayFont);
+        return;
+    }
+    night::host::drawCanvas(Target, night::drawInterface(Runtime->game, W, H), DisplayFont);
+}
+
+void ANightspanHUD::DrawHUD() {
+    Super::DrawHUD();
+    if (!PlayerOwner) return;
+    if (auto* Car = Cast<ANightspanPawn>(PlayerOwner->GetPawn())) Car->DrawInstruments(Canvas);
+}

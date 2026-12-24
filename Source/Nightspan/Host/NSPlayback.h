@@ -1,0 +1,15 @@
+#pragma once
+
+#include "Host/NSPresentation.h"
+
+#if !UE_BUILD_SHIPPING
+namespace night::host {
+// Created only for explicitly requested development drives.
+class Playback {
+public:
+    virtual ~Playback() = default;
+    virtual void frame(Game& game, float& delta, Controls& controls) = 0;
+};
+TUniquePtr<Playback> createPlayback(Game& game);
+} // namespace night::host
+#endif

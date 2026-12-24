@@ -1,0 +1,191 @@
+#include "Host/NSUpload.h"
+
+#include "GameFramework/Actor.h"
+#include "Materials/MaterialInterface.h"
+#include "ProceduralMeshComponent.h"
+#include "UObject/StrongObjectPtrTemplates.h"
+#include "UObject/UObjectGlobals.h"
+
+namespace night::host {
+namespace {
+
+constexpr int32 surfaceCount = static_cast<int32>(Surface::Count);
+constexpr double centimetersPerMeter = 100.0;
+
+FVector vector(V3 v) {
+    return FVector(v.x, v.y, v.z);
+}
+
+void writeVertex(FProcMeshVertex& out, const Vertex& v, const FVector& origin) {
+    out.Position = (vector(v.p) - origin) * centimetersPerMeter;
+    out.Normal = vector(v.n);
+    out.UV0 = FVector2D(v.uv.x, v.uv.y);
+    out.UV1 = FVector2D(v.mat.rough, v.mat.metal);
+    out.UV2 = FVector2D(v.mat.glow, 0);
+    out.UV3 = FVector2D::ZeroVector;
+    const RGB rgb = v.mat.color;
+    out.Color = FColor(uint8(rgb >> 16), uint8(rgb >> 8), uint8(rgb), 255);
+    out.Tangent = FProcMeshTangent(FVector::ZeroVector, false);
+}
+
+void accumulateTangent(FProcMeshVertex& a, FProcMeshVertex& b, FProcMeshVertex& c) {
+    const FVector2D uvB = b.UV0 - a.UV0;
+    const FVector2D uvC = c.UV0 - a.UV0;
+    const double det = uvB.X * uvC.Y - uvB.Y * uvC.X;
+    if (FMath::Abs(det) < 1.e-16) return;
+
+    // In source winding the normal points outwards, so mirrored UVs flip tangent Y.
+    const FVector du = ((b.Position - a.Position) * uvC.Y - (c.Position - a.Position) * uvB.Y) / det;
+    a.Tangent.TangentX += du;
+    b.Tangent.TangentX += du;
+    c.Tangent.TangentX += du;
+    a.Tangent.bFlipTangentY = b.Tangent.bFlipTangentY = c.Tangent.bFlipTangentY = det < 0;
+}
+
+void finishTangent(FProcMeshVertex& v) {
+    FVector& x = v.Tangent.TangentX;
+    x -= v.Normal * FVector::DotProduct(v.Normal, x);
+    if (!x.Normalize()) {
+        // Solid-color caps can have a single UV for the entire face.
+        const FVector axis = FMath::Abs(v.Normal.Z) < .9 ? FVector::UpVector : FVector::RightVector;
+        x = FVector::CrossProduct(axis, v.Normal).GetSafeNormal();
+    }
+}
+
+class MeshUpload final : public Upload {
+    AActor* owner;
+    TStrongObjectPtr<UMaterialInterface> materials[surfaceCount];
+    TArray<int32> localIndex;
+    FProcMeshSection staging;
+
+public:
+    explicit MeshUpload(AActor* actor) : owner(actor) {
+        check(IsInGameThread() && owner);
+        for (int32 i = 0; i < surfaceCount; ++i) {
+            const FString path = FString::Printf(TEXT("/Game/Generated/M_NS_%d.M_NS_%d"), i, i);
+            materials[i].Reset(LoadObject<UMaterialInterface>(nullptr, *path));
+            if (!materials[i]) {
+                UE_LOG(LogTemp, Error, TEXT("Missing Nightspan surface material %s"), *path);
+            }
+        }
+    }
+
+    UProceduralMeshComponent* create(bool castShadow) override {
+        check(IsInGameThread());
+        auto* mesh = NewObject<UProceduralMeshComponent>(owner, NAME_None, RF_Transient);
+        mesh->SetMobility(EComponentMobility::Movable);
+        mesh->SetAbsolute(true, true, true);
+        mesh->SetCanEverAffectNavigation(false);
+        mesh->SetGenerateOverlapEvents(false);
+        mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        mesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+        mesh->SetCastShadow(castShadow);
+        mesh->RegisterComponent();
+        return mesh;
+    }
+
+    void set(UProceduralMeshComponent* mesh, const Mesh& data, V3 origin) override {
+        check(IsInGameThread());
+        const FVector base = vector(origin);
+        const FTransform transform(base * centimetersPerMeter);
+        if (data.empty()) {
+            if (mesh->GetNumSections()) mesh->ClearAllMeshSections();
+            mesh->SetWorldTransform(transform);
+            return;
+        }
+
+        const auto& vertices = data.vertices;
+        const auto& indices = data.indices;
+        if (!ensure(vertices.size() <= MAX_int32 && indices.size() <= MAX_int32 && indices.size() % 3 == 0)) return;
+        const int32 vertexCount = static_cast<int32>(vertices.size());
+        const int32 indexCount = static_cast<int32>(indices.size());
+        int32 vertexCounts[surfaceCount]{};
+        int32 indexCounts[surfaceCount]{};
+        localIndex.SetNumUninitialized(vertexCount, EAllowShrinking::No);
+        for (int32 i = 0; i < vertexCount; ++i) {
+            const int32 slot = static_cast<int32>(vertices[i].mat.surface);
+            if (!ensure(slot < surfaceCount)) return;
+            localIndex[i] = vertexCounts[slot]++;
+        }
+        for (int32 i = 0; i < indexCount; i += 3) {
+            const uint32 a = indices[i], b = indices[i + 1], c = indices[i + 2];
+            if (!ensure(a < vertices.size() && b < vertices.size() && c < vertices.size())) return;
+            const Surface surface = vertices[a].mat.surface;
+            if (!ensure(vertices[b].mat.surface == surface && vertices[c].mat.surface == surface)) return;
+            indexCounts[static_cast<int32>(surface)] += 3;
+        }
+
+        // Grow before borrowing section pointers. A resize invalidates all of them.
+        int32 count = mesh->GetNumSections();
+        if (!ensure(count <= surfaceCount)) return;
+        for (int32 i = surfaceCount - 1; i >= count; --i) {
+            if (indexCounts[i]) {
+                mesh->SetProcMeshSection(i, FProcMeshSection{});
+                count = i + 1;
+                break;
+            }
+        }
+
+        // Write large buffers in place. Publish the smallest (often empty) section
+        // through PMC once at the end to refresh aggregate bounds and the render proxy.
+        int32 publish = 0;
+        for (int32 i = 1; i < count; ++i) {
+            if (vertexCounts[i] < vertexCounts[publish]) publish = i;
+        }
+        FProcMeshSection* sections[surfaceCount]{};
+        uint32* nextIndex[surfaceCount]{};
+        for (int32 i = 0; i < count; ++i) {
+            FProcMeshSection& section = i == publish ? staging : *mesh->GetProcMeshSection(i);
+            section.SectionLocalBox.Init();
+            section.bEnableCollision = false;
+            section.bSectionVisible = true;
+            section.ProcVertexBuffer.SetNum(indexCounts[i] ? vertexCounts[i] : 0);
+            section.ProcIndexBuffer.SetNumUninitialized(indexCounts[i]);
+            if (!indexCounts[i]) continue;
+            sections[i] = &section;
+            nextIndex[i] = section.ProcIndexBuffer.GetData();
+        }
+        for (int32 i = 0; i < vertexCount; ++i) {
+            const Vertex& v = vertices[i];
+            auto* section = sections[static_cast<int32>(v.mat.surface)];
+            if (!section) continue;
+            auto& out = section->ProcVertexBuffer[localIndex[i]];
+            writeVertex(out, v, base);
+            section->SectionLocalBox += out.Position;
+        }
+        for (int32 i = 0; i < indexCount; i += 3) {
+            const int32 slot = static_cast<int32>(vertices[indices[i]].mat.surface);
+            const int32 a = localIndex[indices[i]];
+            const int32 b = localIndex[indices[i + 1]];
+            const int32 c = localIndex[indices[i + 2]];
+            auto& buffer = sections[slot]->ProcVertexBuffer;
+            accumulateTangent(buffer[a], buffer[b], buffer[c]);
+            // UE front faces use the opposite winding to Geo::face.
+            uint32*& out = nextIndex[slot];
+            *out++ = a;
+            *out++ = c;
+            *out++ = b;
+        }
+        for (int32 i = 0; i < count; ++i) {
+            if (!sections[i]) continue;
+            for (auto& v : sections[i]->ProcVertexBuffer) finishTangent(v);
+            if (mesh->GetMaterial(i) != materials[i].Get()) mesh->SetMaterial(i, materials[i].Get());
+        }
+        mesh->SetWorldTransform(transform);
+        mesh->SetProcMeshSection(publish, staging);
+    }
+
+    void place(UProceduralMeshComponent* mesh, const Frame& frame) override {
+        check(IsInGameThread());
+        mesh->SetWorldTransform(FTransform(vector(frame.x), vector(frame.y), vector(frame.z),
+                                           vector(frame.origin) * centimetersPerMeter));
+    }
+};
+
+} // namespace
+
+TUniquePtr<Upload> createUpload(AActor* owner) {
+    return MakeUnique<MeshUpload>(owner);
+}
+
+} // namespace night::host

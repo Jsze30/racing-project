@@ -42,3 +42,7 @@ node_modules/
 /Content/Developers/
 /Content/__ExternalActors__/
 /Content/__ExternalObjects__/
+
+/Build/Mac/*.PackageVersionCounter
+/Build/Mac/Resources/*.entitlements
+/Build/Mac/Resources/Info.Template.plist

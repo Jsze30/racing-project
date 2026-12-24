@@ -1,0 +1,410 @@
+#include "Host/NSPresentation.h"
+
+#include "Camera/CameraComponent.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/PostProcessComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Components/SpotLightComponent.h"
+#include "Engine/Scene.h"
+#include "Engine/Texture2D.h"
+#include "GameFramework/Actor.h"
+#include "HAL/IConsoleManager.h"
+#include "ProceduralMeshComponent.h"
+
+namespace night::host {
+
+void applyQuality(Quality quality) {
+    const bool high = quality == Quality::High;
+    auto set = [](const TCHAR* name, int32 value) {
+        if (auto* variable = IConsoleManager::Get().FindConsoleVariable(name))
+            variable->Set(value, ECVF_SetByCode);
+    };
+    set(TEXT("r.AntiAliasingMethod"), high ? 4 : 2);
+    set(TEXT("r.TemporalAA.Upsampling"), 1);
+    set(TEXT("r.ScreenPercentage"), high ? 85 : 75);
+    set(TEXT("r.MaxAnisotropy"), high ? 8 : 4);
+    set(TEXT("r.ShadowQuality"), high ? 4 : 3);
+    set(TEXT("r.Shadow.MaxResolution"), high ? 1024 : 512);
+    set(TEXT("r.SSR.Quality"), high ? 3 : 1);
+    set(TEXT("r.AmbientOcclusionLevels"), high ? 2 : 1);
+    set(TEXT("r.BloomQuality"), high ? 4 : 3);
+    set(TEXT("t.MaxFPS"), high ? 60 : 30);
+}
+
+namespace {
+
+FVector centimeters(V3 p) {
+    return FVector(p.x, p.y, p.z) * 100.0;
+}
+
+template<class T>
+T* worldComponent(AActor* owner) {
+    auto* component = NewObject<T>(owner, NAME_None, RF_Transient);
+    component->SetMobility(EComponentMobility::Movable);
+    component->SetAbsolute(true, true, true);
+    return component;
+}
+
+// Linear weights. Keep sky, cockpit and bright edge signs in the histogram
+// without letting any one of them drive adaptation on a tight turn.
+UTexture2D* roadMeter() {
+    constexpr int width = 64, height = 32;
+    uint8 weights[width * height];
+    for (int y = 0; y < height; ++y) {
+        const float v = (y + .5f) / height;
+        const float row = smooth(.20f, .45f, v) * smooth(.93f, .70f, v);
+        for (int x = 0; x < width; ++x) {
+            const float u = (x + .5f) / width;
+            weights[y * width + x] = uint8(13 + 242 * row * smooth(.5f, .25f, std::abs(u - .5f)));
+        }
+    }
+    auto* texture = UTexture2D::CreateTransient(width, height, PF_G8, NAME_None,
+                                               TConstArrayView64<uint8>(weights, width * height));
+    texture->SRGB = false;
+    texture->UpdateResource();
+    return texture;
+}
+
+UPostProcessComponent* film(AActor* owner, UCameraComponent* camera) {
+    camera->SetPostProcessBlendWeight(0);
+    auto* volume = worldComponent<UPostProcessComponent>(owner);
+    volume->bUnbound = true;
+    volume->Priority = 10;
+    auto& p = volume->Settings;
+    p.bOverride_WhiteTemp = true;
+    p.WhiteTemp = 4300;
+    p.bOverride_AutoExposureMethod = true;
+    p.AutoExposureMethod = AEM_Histogram;
+    p.bOverride_AutoExposureMeterMask = true;
+    p.AutoExposureMeterMask = roadMeter();
+    p.bOverride_AutoExposureBias = true;
+    p.AutoExposureBias = 0;
+    p.bOverride_AutoExposureMinBrightness = true;
+    p.AutoExposureMinBrightness = 2.5f;
+    p.bOverride_AutoExposureMaxBrightness = true;
+    p.AutoExposureMaxBrightness = 3.5f;
+    p.bOverride_AutoExposureSpeedUp = true;
+    p.AutoExposureSpeedUp = 1.5f;
+    p.bOverride_AutoExposureSpeedDown = true;
+    p.AutoExposureSpeedDown = 1;
+    p.bOverride_LocalExposureHighlightContrastScale = true;
+    p.LocalExposureHighlightContrastScale = 1;
+    p.bOverride_LocalExposureShadowContrastScale = true;
+    p.LocalExposureShadowContrastScale = 1;
+
+    p.bOverride_FilmSlope = true;
+    p.FilmSlope = .88f;
+    p.bOverride_FilmToe = true;
+    p.FilmToe = .55f;
+    p.bOverride_FilmShoulder = true;
+    p.FilmShoulder = .26f;
+    p.bOverride_FilmBlackClip = true;
+    p.FilmBlackClip = 0;
+    p.bOverride_FilmWhiteClip = true;
+    p.FilmWhiteClip = .04f;
+    p.bOverride_BloomMethod = true;
+    p.BloomMethod = BM_SOG;
+    p.bOverride_BloomIntensity = true;
+    p.BloomIntensity = .15f;
+    p.bOverride_BloomThreshold = true;
+    p.BloomThreshold = 2;
+    p.bOverride_LensFlareIntensity = true;
+    p.LensFlareIntensity = 0;
+    p.bOverride_VignetteIntensity = true;
+    p.VignetteIntensity = .22f;
+
+    p.bOverride_DynamicGlobalIlluminationMethod = true;
+    p.DynamicGlobalIlluminationMethod = EDynamicGlobalIlluminationMethod::None;
+    p.bOverride_ReflectionMethod = true;
+    p.ReflectionMethod = EReflectionMethod::ScreenSpace;
+    p.bOverride_ScreenSpaceReflectionIntensity = true;
+    p.ScreenSpaceReflectionIntensity = 95;
+    p.bOverride_ScreenSpaceReflectionQuality = true;
+    p.bOverride_ScreenSpaceReflectionMaxRoughness = true;
+    p.bOverride_AmbientOcclusionIntensity = true;
+    p.AmbientOcclusionIntensity = .72f;
+    p.bOverride_AmbientOcclusionRadiusInWS = true;
+    p.AmbientOcclusionRadiusInWS = true;
+    p.bOverride_AmbientOcclusionRadius = true;
+    p.AmbientOcclusionRadius = 85;
+    p.bOverride_AmbientOcclusionQuality = true;
+    volume->RegisterComponent();
+    return volume;
+}
+
+void atmosphere(AActor* owner, FVector eye) {
+    // Only the 12 km sky shell lies beyond the capture threshold. Registration
+    // queues the initial capture. Keep it fixed even as the camera moves.
+    auto* sky = worldComponent<USkyLightComponent>(owner);
+    sky->SetWorldLocation(eye);
+    sky->SourceType = SLS_CapturedScene;
+    sky->bRealTimeCapture = false;
+    sky->bCaptureEmissiveOnly = true;
+    sky->SkyDistanceThreshold = 900000;
+    sky->CubemapResolution = 128;
+    sky->SetLowerHemisphereColor(FLinearColor(.025f, .018f, .017f));
+    sky->SetCastShadows(false);
+    sky->SetIntensity(1.35f);
+    sky->RegisterComponent();
+
+    auto directional = [owner](FRotator rotation, float lux, float kelvin, float angle) {
+        auto* light = worldComponent<UDirectionalLightComponent>(owner);
+        light->SetWorldRotation(rotation);
+        light->SetCastShadows(false);
+        light->SetAtmosphereSunLight(false);
+        light->SetUseTemperature(true);
+        light->SetTemperature(kelvin);
+        light->SetIntensity(lux);
+        light->SetLightSourceAngle(angle);
+        light->RegisterComponent();
+    };
+    // Rays travel away from the crescent at azimuth 24 and elevation 14.
+    directional(FRotator(-14, -156, 0), 4.2f, 7900, 2.6f);
+    directional(FRotator(-38, 49, 0), 1.15f, 3050, 12);
+
+    auto* fog = worldComponent<UExponentialHeightFogComponent>(owner);
+    fog->SetWorldLocation(FVector::ZeroVector);
+    fog->SetVolumetricFog(false);
+    fog->SetStartDistance(4000);
+    fog->SetFogCutoffDistance(900000);
+    // Base-2 extinction over 96,000 cm leaves about 60% contrast at 1 km.
+    fog->SetFogDensity(.008f);
+    fog->SetFogHeightFalloff(.12f);
+    fog->SetFogInscatteringColor(FLinearColor(.205f, .146f, .315f));
+    fog->SetDirectionalInscatteringColor(FLinearColor(.042f, .051f, .09f));
+    fog->SetDirectionalInscatteringExponent(12);
+    fog->RegisterComponent();
+}
+
+template<class T = USpotLightComponent>
+T* makeLocal(AActor* owner, bool headlamp = false) {
+    auto* light = worldComponent<T>(owner);
+    light->SetCastShadows(headlamp);
+    light->SetUseInverseSquaredFalloff(true);
+    light->SetIntensityUnits(ELightUnits::Lumens);
+    light->SetSourceRadius(headlamp ? 4.f : 10.f);
+    if (headlamp) {
+        light->SetUseTemperature(true);
+        light->SetTemperature(4800);
+    }
+    light->SetIntensity(0);
+    light->RegisterComponent();
+    return light;
+}
+
+void aim(UPointLightComponent* light, const Lamp& lamp, bool headlamp = false) {
+    if (auto* spot = Cast<USpotLightComponent>(light)) {
+        const V3 d = lamp.direction;
+        spot->SetWorldLocationAndRotation(centimeters(lamp.p), FVector(d.x, d.y, d.z).Rotation());
+        spot->SetOuterConeAngle(lamp.cone);
+        spot->SetInnerConeAngle(lamp.cone * (headlamp ? .26f : .54f));
+    } else {
+        light->SetWorldLocation(centimeters(lamp.p));
+    }
+    light->SetAttenuationRadius(100 * lamp.radius);
+    if (!headlamp) {
+        const RGB c = lamp.color;
+        light->SetLightFColor(FColor(uint8(c >> 16), uint8(c >> 8), uint8(c)));
+    }
+}
+
+// Reserve hardware lights by use so a dense shopping street can't evict
+// the road pools. Positions survive cell replacement and vector reordering.
+template<int CoreLimit, int Capacity>
+class Fixtures {
+    struct Slot {
+        USpotLightComponent* spot = nullptr;
+        UPointLightComponent* point = nullptr;
+        UPointLightComponent* light = nullptr;
+        V3 position{};
+        float power = 0, fade = 0;
+        bool wanted = false;
+    };
+    struct Candidate {
+        const Lamp* lamp = nullptr;
+        Slot* incumbent = nullptr;
+        float score = 0;
+    };
+    std::array<Slot, Capacity> slots{};
+    std::array<Candidate, Capacity> best{};
+    int limit = Capacity, count = 0;
+
+public:
+    void init(AActor* owner) {
+        for (auto& slot : slots) slot.spot = makeLocal(owner);
+    }
+
+    void begin(bool high) {
+        limit = high ? Capacity : CoreLimit;
+        count = 0;
+        for (auto& slot : slots) slot.wanted = false;
+    }
+
+    void consider(const Lamp& lamp, float score) {
+        if (score <= 0) return;
+        Candidate entry{&lamp, nullptr, score};
+        for (auto& slot : slots) {
+            if (slot.fade > 0 && len2(lamp.p - slot.position) < .001f) {
+                entry.incumbent = &slot;
+                entry.score *= 1.2f;
+                break;
+            }
+        }
+        if (count == limit && entry.score <= best[count - 1].score) return;
+        int i = std::min(count, limit - 1);
+        while (i > 0 && best[i - 1].score < entry.score) {
+            best[i] = best[i - 1];
+            --i;
+        }
+        best[i] = entry;
+        count = std::min(limit, count + 1);
+    }
+
+    void commit(float dt) {
+        if (dt <= 0) return;
+        for (int i = 0; i < count; ++i)
+            if (best[i].incumbent) best[i].incumbent->wanted = true;
+        const float step = dt / .2f;
+        int occupied = 0;
+        for (auto& slot : slots) {
+            if (slot.fade == 0) continue;
+            slot.fade = approach(slot.fade, slot.wanted ? 1.f : 0.f, step);
+            slot.light->SetIntensity(slot.power * smooth(0, 1, slot.fade));
+            if (slot.fade > 0) ++occupied;
+        }
+        for (int i = 0; i < count && occupied < limit; ++i) {
+            if (best[i].incumbent) continue;
+            const Lamp& lamp = *best[i].lamp;
+            for (auto& slot : slots) {
+                if (slot.fade > 0) continue;
+                slot.position = lamp.p;
+                slot.power = lamp.power;
+                slot.fade = sat(step);
+                if (lamp.cone == 0 && !slot.point)
+                    slot.point = makeLocal<UPointLightComponent>(slot.spot->GetOwner());
+                slot.light = lamp.cone == 0 ? slot.point : slot.spot;
+                aim(slot.light, lamp);
+                slot.light->SetIntensity(slot.power * smooth(0, 1, slot.fade));
+                ++occupied;
+                break;
+            }
+        }
+    }
+};
+
+class NightLighting final : public Lighting {
+    UProceduralMeshComponent* sky;
+    UPostProcessComponent* volume;
+    Quality quality;
+    std::array<USpotLightComponent*, 2> heads{};
+    std::array<USpotLightComponent*, 6> moving{};
+    Fixtures<6, 12> roads;
+    Fixtures<2, 6> signs;
+
+    void preset(Quality next) {
+        quality = next;
+        applyQuality(next);
+        const bool high = next == Quality::High;
+        auto& p = volume->Settings;
+        p.ScreenSpaceReflectionQuality = high ? 75 : 35;
+        p.ScreenSpaceReflectionMaxRoughness = high ? .68f : .48f;
+        p.AmbientOcclusionQuality = high ? 75 : 40;
+    }
+
+    void beams(const std::vector<Lamp>& lamps) {
+        if (lamps.size() < heads.size()) {
+            for (auto* head : heads) head->SetIntensity(0);
+            return;
+        }
+        // NSFleet provides the interpolated optics first. Keep both beams'
+        // flux when using a single shadow map, clear of the central grille.
+        if (quality == Quality::Core) {
+            Lamp center = lamps[0];
+            center.direction = unit(lamps[0].direction + lamps[1].direction);
+            center.p = (lamps[0].p + lamps[1].p) * .5f + center.direction * .25f;
+            aim(heads[0], center, true);
+            heads[0]->SetIntensity(lamps[0].power + lamps[1].power);
+            heads[1]->SetIntensity(0);
+        } else {
+            for (std::size_t i = 0; i < heads.size(); ++i) {
+                aim(heads[i], lamps[i], true);
+                heads[i]->SetIntensity(lamps[i].power);
+            }
+        }
+    }
+
+public:
+    NightLighting(AActor* owner, UCameraComponent* camera, Quality initial)
+        : sky(createSky(owner)), volume(film(owner, camera)), quality(initial) {
+        preset(initial);
+        const FVector eye = camera->GetComponentLocation();
+        sky->SetWorldLocation(eye);
+        atmosphere(owner, eye);
+        for (auto& head : heads) head = makeLocal(owner, true);
+        for (auto& light : moving) light = makeLocal(owner);
+        roads.init(owner);
+        signs.init(owner);
+    }
+
+    void update(const Game& game, const std::vector<Lamp>& lamps, float dt) override {
+        if (game.quality != quality) preset(game.quality);
+        const Lens lens = game.camera();
+        sky->SetWorldLocation(centimeters(lens.p));
+        beams(lamps);
+
+        const bool high = quality == Quality::High;
+        roads.begin(high);
+        signs.begin(high);
+        const std::size_t movingLimit = high ? moving.size() : 2;
+        std::size_t used = 0;
+        const V3 view = pose({}, lens.yaw, lens.pitch).x;
+        const V3 driver = game.player.p;
+        const V3 ahead = driver + game.player.velocity * .18f;
+        for (std::size_t i = heads.size(); i < lamps.size(); ++i) {
+            const Lamp& lamp = lamps[i];
+            if (lamp.power <= 0) continue;
+            // Fleet emits brake and reverse spill, then traffic in distance
+            // order with its own range fade. Follow mounts without any lag.
+            if (lamp.direction.z > -.75f && lamp.power < 1000 && lamp.cone > 0) {
+                if (used < movingLimit) {
+                    auto* spot = moving[used++];
+                    aim(spot, lamp);
+                    spot->SetIntensity(lamp.power);
+                }
+                continue;
+            }
+
+            // Score the lit patch, not the lens. A mast just behind the
+            // camera can still put a broad highlight in the driver's lane.
+            const bool road = lamp.radius >= 15;
+            const float height = lamp.radius * (road ? .38f : .45f);
+            const V3 patch = lamp.p + lamp.direction * (height / std::max(.65f, -lamp.direction.z));
+            const V3 relative = patch - driver;
+            const float distance = len(relative.xy());
+            const float grade = .09f * distance;
+            const float deck = 1 - smooth(2.f + grade, 5.f + grade, std::abs(relative.z));
+            if (deck <= 0) continue;
+            const V3 ray = patch - lens.p;
+            const float radius = lamp.radius * .55f;
+            const float area = radius * radius;
+            const float visibility = smooth(-.1f, .65f, (dot(ray, view) + radius) / std::max(1.f, len(ray)));
+            const float footprint = area / (area + len2(patch - ahead));
+            const float score = deck * footprint * (.22f + .78f * visibility) * std::sqrt(lamp.power);
+            if (road) roads.consider(lamp, score);
+            else signs.consider(lamp, score);
+        }
+        while (used < moving.size()) moving[used++]->SetIntensity(0);
+        roads.commit(dt);
+        signs.commit(dt);
+    }
+};
+
+} // namespace
+
+TUniquePtr<Lighting> createLighting(AActor* owner, UCameraComponent* camera, Quality quality) {
+    return MakeUnique<NightLighting>(owner, camera, quality);
+}
+
+} // namespace night::host

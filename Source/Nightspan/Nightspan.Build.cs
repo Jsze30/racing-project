@@ -6,7 +6,8 @@ public class Nightspan : ModuleRules
     {
         PCHUsage = PCHUsageMode.NoPCHs;
         bUseUnity = false;
-        bEnforceIWYU = false;
+        IWYUSupport = IWYUSupport.None;
+        PublicIncludePaths.Add(ModuleDirectory);
         PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "InputCore", "ProceduralMeshComponent" });
         PrivateDependencyModuleNames.AddRange(new[] { "RHI", "RenderCore", "Slate", "SlateCore", "ApplicationCore", "AudioMixer" });
     }

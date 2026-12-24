@@ -1,0 +1,54 @@
+# Development playback
+
+Pass these arguments to a non-Shipping Nightspan game executable.
+Only `-NightDrive=<name>` enables playback.
+The host supplies inputs before each game frame, including while running in the background.
+
+```text
+-NightDrive=default -NightFrames=0,30,90
+-NightDrive=garage -NightFrames=15,45,75,105,135,165,195
+-NightDrive=hero -NightVehicle=Vesper -NightFPS=60 -NightLength=480 -NightMovie
+-NightDrive=tunnel -NightCamera=cockpit -NightHUD=0 -NightWarmup=360 -NightFrames=90
+```
+
+## Drives
+
+| Name | Behavior |
+| --- | --- |
+| `default` or `westquay` | Leave the West Quay garage from rest. |
+| `bridge` | Climb the high bridge eastbound. |
+| `hero` | Drive west toward the skyline on the high bridge with the HUD off. |
+| `tunnel` | Drive east inside Bay Tunnel. |
+| `crown` or `lantern` | Head east on Crown Approach or Lantern Road. |
+| `highbank` | Follow the pass toward the overlook. |
+| `garage` | Preview each vehicle for one second, confirm the last at six seconds, then drive. |
+| `atlas` or `pause` | Hold the selected screen open. |
+| `route` | Open routes, select Breakwater at one second, confirm at two seconds, then drive. |
+
+Road drives use steering and pedals to follow the current lane for short shots.
+They do not navigate turns or stop for signals.
+
+## Options
+
+| Switch | Meaning |
+| --- | --- |
+| `-NightVehicle=Kestrel` | Use Kestrel, Alba, Vesper, Halcyon, Kite or Wraith, or garage number 1 through 6. |
+| `-NightCamera=chase` | Start in chase, cockpit or nose view. |
+| `-NightHUD=0` | Hide instruments, or use 1 to show them. |
+| `-NightWarmup=300` | Wait this many frames after scene readiness with zero simulation delta, including zero to skip. |
+| `-NightFPS=30` | Set the simulation step per rendered frame to 1/30 or 1/60 second using 30 or 60. |
+| `-NightFrames=0,29,59` | Capture selected frames, counting from zero on the first step after warmup. |
+| `-NightMovie` | Save every playback frame as a viewport PNG. |
+| `-NightLength=240` | Set the total playback frame count, including all requested frames. |
+| `-NightInput=/absolute/path.csv` | Replace scripted controls and menu actions with one analog input row per playback frame at the chosen spawn. |
+
+Use headerless CSV with three columns in order, `steer,throttle,brake`.
+Steering ranges from -1 to 1 with positive right, and pedals range from 0 to 1.
+The default length is the CSV row count, otherwise it ends after the highest requested frame or runs for eight seconds if no frames are listed.
+An explicit length may shorten CSV playback.
+
+Captures go to `Saved/Captures/<lowercase-drive-name>/000000.png` and subsequent frame numbers.
+Repeating a drive replaces matching files and leaves other frame numbers untouched.
+Use a rendering viewport for captures and omit both capture switches for telemetry alone.
+The game logs spawn details and completed motion once per playback second and at the end, then quits after the last requested image.
+Elapsed wall time includes capture overhead and excludes warmup.
