@@ -50,6 +50,32 @@ void elevations(Geo g,V2 size,Draw draw) {
     }
 }
 
+// At distance only shallow bands and small plant casings share corner normals.
+// Keep one seam for continuous cladding. Solid light strips need no UV split.
+void wrappedWalls(Geo g,V2 size,float low,float high,Mat finish) {
+    constexpr V2 corners[]={{1,-1},{1,1},{-1,1},{-1,-1}};
+    bool textured=finish.surface!=Surface::Plain;
+    float u=-size.y*.5f;
+    auto edge=[&](V2 corner) {
+        V2 p{corner.x*size.x*.5f,corner.y*size.y*.5f};
+        auto point=[&](float z) {
+            V2 uv=textured ? V2{u,-z}/sheetSize(finish) : V2{};
+            return g.vertex({p,z},{corner,0},uv,finish);
+        };
+        auto bottom=point(low);
+        point(high);
+        return bottom;
+    };
+    auto first=edge(corners[0]),a=first;
+    for (int i=0;i<4;++i) {
+        u+=i%2 ? size.x : size.y;
+        auto b=i==3 && !textured ? first : edge(corners[(i+1)%4]);
+        g.face(a,b,b+1);
+        g.face(a,b+1,a+1);
+        a=b;
+    }
+}
+
 void walls(Geo g,V2 size,float low,float high,Mat finish) {
     elevations(g,size,[&](Geo wall,float width,int) {
         cladding(wall,0,0,width,low,high,finish);
@@ -144,7 +170,8 @@ void windowStoreys(Geo g,V2 size,float low,float high,int floors,Mat finish,
 }
 
 void roofPlant(Geo roof,V2 size,float rise,Mat casing,int detail) {
-    walls(roof,size,0,rise,casing);
+    if (detail==2) wrappedWalls(roof,size,0,rise,casing);
+    else walls(roof,size,0,rise,casing);
     roofDeck(roof,size,rise,Flashing);
     if (detail>0) return;
     Geo face=roof.local({size.x*.5f,0,0});
@@ -552,14 +579,14 @@ void soffit(Geo wall,float width,float depth,float z) {
 // slab line are continuous so even an unoccupied floor catches headlights.
 void curtain(Geo g,V2 size,float low,float high,Mat windows,Mat trim,RGB accent,
              std::uint32_t seed,int detail,const std::array<int,4>& uses,
-             bool podium=false,bool court=false,float cut=0) {
+             bool podium=false,bool openDeck=false,float cut=0) {
     int floors=std::max(1,int(std::round((high-low)/3.45f)));
     float pitch=(high-low)/floors;
     // The upper floors rely on the same occupied tile at all three distances.
     Mat backing=windows;
     if (detail<2) backing.glow*=podium ? .54f : .9f;
-    if (!cut && (!court || detail==2)) roofDeck(g,size,high);
-    if (detail==2 && podium) walls(g,size+V2{.32f,.32f},high-.45f,high-.2f,lit(accent,3.5f));
+    if (!cut && !openDeck) roofDeck(g,size,high);
+    if (detail==2 && podium) wrappedWalls(g,size+V2{.32f,.32f},high-.45f,high-.2f,lit(accent,3.5f));
     elevations(g,size,[&](Geo plane,float width,int side) {
         // Leave opposite corners open for the diagonal lift banks.
         width-=cut;
@@ -688,7 +715,8 @@ void rake(Geo g,V2 size,float low,float high,RGB accent,Mat trim,int detail) {
 void machineFloor(Geo g,V2 size,float low,float high,RGB accent,Mat trim,int detail) {
     float band=high-std::min(.84f,(high-low)*.33f);
     walls(g,size,low,band,trim);
-    walls(g,size,band,high,lit(accent,3.8f));
+    if (detail==2) wrappedWalls(g,size,band,high,lit(accent,3.8f));
+    else walls(g,size,band,high,lit(accent,3.8f));
     roofDeck(g,size,high,Flashing);
     if (detail>0) return;
     elevations(g,size,[&](Geo wall,float width,int) {
@@ -880,7 +908,7 @@ void offices(Geo g,const Lot& lot,int detail) {
     RGB accent=hotel ? 0xffb560 : lights[mass.index(5)];
     const auto& uses=hotel ? HotelRooms : ExchangeRooms;
     if (detail<2) lobby(g,size,stone,accent,lot,detail,uses);
-    curtain(g,size,ShopTop,podium,windows,trim,accent,lot.seed,detail,uses,true,court);
+    curtain(g,size,ShopTop,podium,windows,trim,accent,lot.seed,detail,uses,true,court && detail<2);
     if (court && detail<2) exchangeCourt(g,size,podium,stone,windows,lot.seed);
     if (h==podium) return;
 
@@ -1413,7 +1441,7 @@ void parking(Geo g,const Lot& lot,int detail) {
     Geo street=g.local({size.x*.5f,0,0});
     if (detail==2) {
         walls(g,size,Footing,h-.34f,Mat{0x435264});
-        walls(g,size,h-.34f,h,strip);
+        wrappedWalls(g,size,h-.34f,h,strip);
         roofDeck(g,size,h);
         cladding(street,.15f,stair,2.35f,ShopTop,h-.45f,lit(0xffc981,2));
         return;
@@ -1512,7 +1540,8 @@ void waterfront(Geo g,const Lot& lot,int detail) {
     Mat facing{trim.color,.54f,.04f};
     if (detail<2) lobby(g,size,facing,accent,lot,detail,uses);
     float deck=hotel ? h-3.2f : h-std::min((h-ShopTop)*.3f,2.1f);
-    curtain(g,size,ShopTop,deck,windows,trim,accent,lot.seed,detail,uses,true);
+    // The sawtooth roof fully encloses the flat ceiling of a passenger hall.
+    curtain(g,size,ShopTop,deck,windows,trim,accent,lot.seed,detail,uses,true,!hotel && detail==2);
     if (hotel) {
         V2 upper=size-V2{6,4};
         Geo suites=g.local({-1.5f,0,0});
@@ -1714,32 +1743,72 @@ void workshops(Geo g,const Lot& lot,int detail) {
     if (firing) panel={panel.color,.83f,0,0,Surface::Concrete};
     Mat trim=steel(firing ? 0x482f29 : cold ? 0x596776 : 0x553837);
     Mat roof{cold ? 0x8798a5u : 0x4f575eu,.51f,.77f,0,Surface::Metal};
-    shopBase(g,size,.92f,panel,lot,detail);
-    elevations(g,size,[&](Geo wall,float length,int side) {
-        if (side==0 && detail<2) return; // Cut the gallery into this face below.
-        // The rear has no shop setback. Merge both courses at distance.
-        if (side==2 && detail==2) return cladding(wall,0,0,length,Footing,eaves,panel);
-        if (side==2 && cold && !detail && eaves>8.f) {
-            cladding(wall,0,0,length,ShopTop,5.f,trim);
-            foldedPanels(wall,-length*.5f,length*.5f,5.f,eaves,6.4f,panel,lot.seed,detail);
-        } else cladding(wall,0,0,length,ShopTop,eaves,panel);
-    });
     Geo street=g.local({half,0,0});
     Geo rear=g.local({-half,0,0},Pi);
+    constexpr float apron=.92f;
+    auto sheet=[&](Geo wall,float y,float z) {
+        return wall.vertex({0,y,z},{1,0,0},V2{y,-z}/sheetSize(panel),panel);
+    };
+    if (detail==2) {
+        // The loading apron steps out at shop level. Run the other sheets
+        // straight down to the footing, including the rear gable.
+        cladding(street,apron,0,size.y,Footing,ShopTop,panel);
+        roofDeck(street.local({apron*.5f,0,0}),{apron,size.y},ShopTop,Flashing);
+        for (float sign : {-1.f,1.f}) {
+            Geo side=g.local({0,sign*size.y*.5f,0},sign*Pi*.5f);
+            auto point=[&](float x,float z) { return sheet(side,-sign*x,z); };
+            auto a=point(-half,Footing),b=point(half+apron,Footing);
+            auto c=point(half+apron,ShopTop),d=point(half,ShopTop);
+            auto e=point(half,eaves),f=point(-half,eaves);
+            auto face=[&](auto i,auto j,auto k) {
+                if (sign<0) side.face(i,j,k);
+                else side.face(k,j,i);
+            };
+            face(a,b,c);
+            face(a,c,d);
+            face(a,d,e);
+            face(a,e,f);
+        }
+        // Share eave vertices across both pitches and the wall below them.
+        auto endWall=[&](Geo wall,float base,bool back) {
+            auto foot=sheet(wall,-size.y*.5f,base);
+            auto left=sheet(wall,-size.y*.5f,eaves);
+            for (int i=0;i<spans;++i) {
+                float a=width*(back ? spans-1-i : i)-size.y*.5f;
+                float ridge=a+width*pitch;
+                auto tip=sheet(wall,back ? -ridge : ridge,h);
+                auto right=sheet(wall,back ? -a : a+width,eaves);
+                wall.face(foot,right,left);
+                wall.face(left,right,tip);
+                left=right;
+            }
+            wall.face(foot,sheet(wall,size.y*.5f,base),left);
+        };
+        endWall(street,ShopTop,false);
+        endWall(rear,Footing,true);
+    } else {
+        shopBase(g,size,apron,panel,lot,detail);
+        elevations(g,size,[&](Geo wall,float length,int side) {
+            if (side==0) return; // Cut the gallery into this face below.
+            if (side==2 && cold && !detail && eaves>8.f) {
+                cladding(wall,0,0,length,ShopTop,5.f,trim);
+                foldedPanels(wall,-length*.5f,length*.5f,5.f,eaves,6.4f,panel,lot.seed,detail);
+            } else cladding(wall,0,0,length,ShopTop,eaves,panel);
+        });
+    }
     for (int i=0;i<spans;++i) {
         float a=width*i-size.y*.5f,b=a+width,ridge=a+width*pitch;
         // Continue the wall sheets up to the ridge, including the reversed rear face.
         auto gable=[&](Geo wall,float left,float right,float peak) {
-            auto point=[&](float y,float z) {
-                return wall.vertex({0,y,z},{1,0,0},V2{y,-z}/sheetSize(panel),panel);
-            };
-            auto first=point(left,eaves);
-            auto last=point(right,eaves);
-            auto tip=point(peak,h);
+            auto first=sheet(wall,left,eaves);
+            auto last=sheet(wall,right,eaves);
+            auto tip=sheet(wall,peak,h);
             wall.face(first,last,tip);
         };
-        gable(street,a,b,ridge);
-        gable(rear,-b,-a,-ridge);
+        if (detail<2) {
+            gable(street,a,b,ridge);
+            gable(rear,-b,-a,-ridge);
+        }
         g.quad({-half,a,eaves},{half,a,eaves},{half,ridge,h},{-half,ridge,h},roof,
                V2{size.x,len(V2{ridge-a,rise})}/sheetSize(roof));
         g.quad({-half,ridge,h},{half,ridge,h},{half,b,eaves},{-half,b,eaves},roof,

@@ -236,6 +236,37 @@ void coast(Geo g,V2 lo,V2 hi,int detail) {
     seawall(g,a,b,detail);
 }
 
+// Only the horizontal basin and apron share corners across coastal leaves.
+// Keep wall, rock and lamp vertices independent, even at the same position.
+void shareShore(Mesh& mesh,std::size_t first,std::size_t start) {
+    auto& vertices=mesh.vertices;
+    if (vertices.size()<=first+4) return;
+    std::vector<std::uint32_t> ids(vertices.size()-first);
+    auto count=static_cast<std::uint32_t>(first);
+    for (std::size_t i=first;i<vertices.size();++i) {
+        const Vertex& v=vertices[i];
+        std::uint32_t id=count;
+        if (v.n.z==1 && (v.mat.surface==Surface::Water ||
+                         (v.mat.surface==Surface::Concrete && v.p.z==Shelf))) {
+            // Neighboring leaves are visited together. Bound the search
+            // even if an irregular inlet forces the finest subdivision.
+            const auto recent=count-std::min<std::size_t>(count-first,128);
+            for (auto j=count;j>recent;--j) {
+                const Vertex& other=vertices[j-1];
+                if (v.mat.surface==other.mat.surface && v.mat.color==other.mat.color &&
+                    other.n.z==1 && len2(v.p-other.p)==0 && len2(v.uv-other.uv)==0) {
+                    id=j-1;
+                    break;
+                }
+            }
+        }
+        if (id==count) vertices[count++]=v;
+        ids[i-first]=id;
+    }
+    vertices.resize(count);
+    for (auto& index : std::span{mesh.indices}.subspan(start)) index=ids[index-first];
+}
+
 // The two rows touching the bay crossing store the remaining shelf around
 // each open cut. Inside those cells a missing triangle is an actual opening.
 bool cutRow(int y) { return y==-1 || y==0; }
@@ -801,7 +832,62 @@ bool gradedDistrict(const Cell& cell) {
     return std::abs(center.x)>=896 && std::abs(center.x)<2176 && center.y>=128 && center.y<1024;
 }
 
-void districtPaving(Geo g,V2 lo) {
+// Collapse only along level runs shared by both adjoining strips. Keep every
+// edge sample, the shoulder normals and the 32 m valley color samples.
+template<class Height,class Corner>
+void distantPaving(Geo g,Height height,Corner corner,bool district) {
+    constexpr int N=PavingSteps;
+    bool left[N+1][N+1]{};
+    auto level=[&](int j,int i,int dy,int dx) {
+        // The extra ring contributes to the normals on the strip edges.
+        for (int k : {0,-1,1,-2,2}) {
+            const int y=j+k*dx,x=i+k*dy;
+            const float z=height(y,x);
+            if (!district && z!=Shelf) return false;
+            for (int t : {-1,1,-2,2})
+                if (height(y+t*dy,x+t*dx)!=z) return false;
+        }
+        return true;
+    };
+    for (int j=1;j<N;++j)
+        for (int i=1;i<N;++i)
+            left[j][i]=(district || i%4) && level(j,i,0,1);
+
+    // Where the grade runs across the tile, merge vertically instead.
+    // Never pull the same triangle in two different directions.
+    auto above=[&](int j,int i) {
+        if (!district || j==0 || j==N || i==0 || i==N) return false;
+        for (int y=j-1;y<=j+1;++y)
+            for (int x=i-1;x<=i+1;++x)
+                if (left[y][x]) return false;
+        return level(j,i,1,0);
+    };
+    std::uint32_t ids[N+1][N+1]{};
+    auto point=[&](int j,int i,bool rock) {
+        if (rock) return corner(j,i,true);
+        auto& id=ids[j][i];
+        if (!id) id=corner(j,i,false)+1;
+        return id-1;
+    };
+    for (int j=0;j<=N;++j) {
+        for (int i=0;i<=N;++i) {
+            if (left[j][i]) ids[j][i]=point(j,i-1,false)+1;
+            else if (above(j,i)) ids[j][i]=point(j-1,i,false)+1;
+            if (!j || !i) continue;
+            for (bool lower : {false,true}) {
+                const bool rock=!district && (height(j-1,i-1)>Shelf || height(j,i)>Shelf ||
+                                               (lower ? height(j,i-1) : height(j-1,i))>Shelf);
+                const auto a=point(j-1,i-1,rock),c=point(j,i,rock);
+                const auto b=lower ? point(j,i-1,rock) : point(j-1,i,rock);
+                if (a==b || b==c) continue;
+                if (lower) g.face(a,c,b);
+                else g.face(a,b,c);
+            }
+        }
+    }
+}
+
+void districtPaving(Geo g,V2 lo,int detail) {
     // Include one sample beyond each edge for matching normals across tiles.
     constexpr int N=PavingSteps;
     V3 grid[N+3][N+3];
@@ -819,11 +905,19 @@ void districtPaving(Geo g,V2 lo) {
                 groundQuad(*layout,grid[j][i],grid[j][i+1],grid[j+1][i+1],grid[j+1][i]);
         return;
     }
+    auto corner=[&](int j,int i) {
+        const V3 p=grid[j][i];
+        const V3 dx=grid[j][i+1]-grid[j][i-1],dy=grid[j+1][i]-grid[j-1][i];
+        return g.vertex(p,cross(dx,dy),p.xy()*(1/6.f),Paving);
+    };
+    if (detail==2) {
+        distantPaving(g,[&](int j,int i) { return grid[j+1][i+1].z; },
+                      [&](int j,int i,bool) { return corner(j+1,i+1); },true);
+        return;
+    }
     for (int j=1;j<=N+1;++j) {
         for (int i=1;i<=N+1;++i) {
-            const V3 p=grid[j][i];
-            const V3 dx=grid[j][i+1]-grid[j][i-1],dy=grid[j+1][i]-grid[j-1][i];
-            const auto c=g.vertex(p,cross(dx,dy),p.xy()*(1/6.f),Paving);
+            const auto c=corner(j,i);
             if (j==1 || i==1) continue;
             g.face(c-N-2,c-N-1,c);
             g.face(c-N-2,c,c-1);
@@ -832,7 +926,7 @@ void districtPaving(Geo g,V2 lo) {
 }
 
 void upland(Geo g,const City& city,const Cell& cell,V2 lo,V2 hi,int detail,int spare) {
-    constexpr int N=16;
+    constexpr int N=PavingSteps;
     constexpr float Step=CellSize/N;
     const Road* bore=northBore(city,cell);
     V3 end{};
@@ -894,7 +988,16 @@ void upland(Geo g,const City& city,const Cell& cell,V2 lo,V2 hi,int detail,int s
         }
         return id-1;
     };
-    for (int j=stride;j<=N;j+=stride) {
+    if (detail==2 && !g.mesh.layout && !flat && seam<0) {
+        auto height=[&](int j,int i) {
+            if (j>=0 && j<=N && i>=0 && i<=N) return grid[j][i].z;
+            // Outside the grid only a level shelf can qualify. Erosion
+            // starts well above it, so a terrain sample suffices here.
+            const int y=std::clamp(j,0,N),x=std::clamp(i,0,N);
+            return terrainAt(grid[y][x].xy()+V2{(i-x)*Step,(j-y)*Step})-.26f;
+        };
+        distantPaving(g,height,corner,false);
+    } else for (int j=stride;j<=N;j+=stride) {
         for (int i=stride;i<=last;i+=stride) {
             V3 a=grid[j-stride][i-stride],b=grid[j-stride][i],p=grid[j][i],d=grid[j][i-stride];
             if (i-1==seam) {
@@ -1127,9 +1230,11 @@ void terrainGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
         int spare=retainingWalls(g,city,cell,detail,budget);
         upland(g,city,cell,lo,hi,detail,spare);
     } else if (gradedDistrict(cell)) {
-        districtPaving(g,lo);
+        districtPaving(g,lo,detail);
     } else if (!openCut(g,city,cell,lo,hi) && !g.mesh.layout) {
+        const auto first=g.mesh.vertices.size(),start=g.mesh.indices.size();
         coast(g,lo,hi,detail);
+        if (detail==2) shareShore(g.mesh,first,start);
         berths(g,lo,hi,detail);
         if (detail<2) {
             Rng rng{mixBits(cellKey(cell.x,cell.y)^0x4218du)};

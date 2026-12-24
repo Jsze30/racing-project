@@ -361,24 +361,56 @@ class StreamedScene final : public Scene {
         }
     }
 
+    void publishSkyline(Backdrop& block, bool initial) {
+        block.dirty = false;
+        if (!block.component && !horizon.empty()) block.component = upload->create(false);
+        const Cell& anchor = *block.members.front()->source;
+        if (block.component) upload->set(block.component,horizon,{cellCenter(anchor.x,anchor.y),0});
+        if (initial) {
+            block.sourceBytes = horizon.bytes();
+            skylineReserve += residentBytes(horizon);
+        }
+    }
+
+    void buildCoreBlock(Backdrop& block) {
+        // Keep just this block's tiles until we know their final owners.
+        std::vector<std::pair<const SceneCell*,Mesh>> tiles;
+        tiles.reserve(block.members.size());
+        std::size_t bytes = 0;
+        for (const SceneCell* entry : block.members) {
+            const auto& tile = tiles.emplace_back(entry,buildTile(*city,*entry->source,Distant,entry->broken).mesh);
+            bytes += tile.second.bytes();
+        }
+
+        const auto firstNew = skyline.size();
+        if (bytes > MiB) subdivide(block);
+        const auto publish = [&](Backdrop& group) {
+            horizon.vertices.clear();
+            horizon.indices.clear();
+            for (const auto& [entry,mesh] : tiles) {
+                if (entry->backdrop == &group) horizon.append(mesh);
+            }
+            publishSkyline(group,true);
+        };
+        publish(block);
+        for (auto i = firstNew; i < skyline.size(); ++i) publish(skyline[i]);
+    }
+
     void rebuildSkyline(bool initial = false) {
         const auto fullBlocks = skyline.size();
+        if (initial && quality == Quality::Core) {
+            for (std::size_t i = 0; i < fullBlocks; ++i) buildCoreBlock(skyline[i]);
+            return;
+        }
         for (std::size_t i = 0; i < skyline.size(); ++i) {
             Backdrop& block = skyline[i];
             if (!block.dirty) continue;
-            block.dirty = false;
             collectSkyline(block);
             if (initial && i < fullBlocks && horizon.bytes() > MiB) {
                 subdivide(block);
                 collectSkyline(block);
             }
-            if (!block.component && !horizon.empty()) block.component = upload->create(false);
-            const Cell& anchor = *block.members.front()->source;
-            if (block.component) upload->set(block.component,horizon,{cellCenter(anchor.x,anchor.y),0});
-            if (initial) {
-                block.sourceBytes = horizon.bytes();
-                skylineReserve += residentBytes(horizon);
-            }
+            publishSkyline(block,initial);
         }
     }
 

@@ -18,6 +18,7 @@ struct Road {
     Deck deck=Deck::Ground;
     int lanes=1; // Per direction. One way uses the entire width.
     bool oneWay=false; // One-way paths go from a to b.
+    bool levelShoulder=false; // The right half shares pavement with a level turnout.
     float halfWidth=3.6f, limit=13.89f; // Pavement edge and posted speed in m/s.
     std::vector<V3> path;
     std::vector<float> arc;
@@ -36,6 +37,8 @@ struct Road {
     V3 tangent(float s) const;
     float bank(float s) const; // Positive = surface descends to the right.
     static constexpr float expressWidth=11.12f, forkReach=105.f;
+    static constexpr float flangeWidth=.52f, rampFlangeStart=31.f;
+    float flangeDrop() const { return kind==Street::Ramp ? .05f : deck==Deck::Viaduct ? .025f : 0.f; }
     static constexpr float archStart=1007.f, archEnd=1273.f;
     bool sounding() const {return name=="Sounding Bridge";}
     bool gallery() const {return name=="Crown Gallery";}

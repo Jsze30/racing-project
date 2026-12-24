@@ -476,6 +476,7 @@ static void mountainPass(City& city) {
     constexpr std::string_view ids[] = {"P.W","P.PullIn","P.View","P.PullOut","P.E"};
     for (std::size_t i=0; i<HighbankParts; ++i) {
         Road& road = addRoad(city,"Highbank Pass",Street::Ridge,Deck::Ground,parts[i]);
+        road.levelShoulder = i==1 || i==2;
         city.nodes[road.a].id = ids[i];
         city.nodes[road.b].id = ids[i+1];
     }

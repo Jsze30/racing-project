@@ -244,14 +244,13 @@ void deck(Geo g,const City& city,const Road& road,float a,float b,int detail) {
     const float w=road.halfWidth, d=depth(road,a), endDepth=depth(road,b);
     const bool high=road.deck==Deck::HighBridge, low=road.deck==Deck::LowBridge;
     const bool bridge=high || low;
-    const float lip=high ? 2.65f : low ? 2.f : .52f;
+    const float lip=high ? 2.65f : low ? 2.f : Road::flangeWidth;
     // A shared fork already has pavement above the structural flange.
-    float z=0;
+    const float z=-road.flangeDrop();
     if (road.kind==Street::Ramp) {
-        float nearFork=city.mouth(road.a)==0 ? b : road.length()-a;
-        if (nearFork<31) return;
-        z=-.05f;
-    } else if (road.deck==Deck::Viaduct) z=-.025f;
+        const float nearFork=city.mouth(road.a)==0 ? b : road.length()-a;
+        if (nearFork<Road::rampFlangeStart) return;
+    }
     for (float side:{-1.f,1.f}) {
         auto band=sweep(g,road,a,b,side,w,&city);
         // The diffuser replaces the outer face of the edge girder. Keep its
@@ -282,7 +281,25 @@ void deck(Geo g,const City& city,const Road& road,float a,float b,int detail) {
         return V3{road.at(s).xy()+transverse(road,s,&city).xy()*(side*width),
                   road.surface(s,side*w).z-(low && !detail ? .53f : drop)};
     };
-    g.quad(lower(a,1,d),lower(b,1,endDepth),lower(b,-1,endDepth),lower(a,-1,d),soffit,{(b-a)/3,w*.45f});
+    g.quad(lower(a,1,d),lower(b,1,endDepth),lower(b,-1,endDepth),lower(a,-1,d),
+           soffit,{(b-a)/3,w*.45f},{detail==2 ? a/3 : 0,0});
+}
+
+// The shafts terminate in the ground and crosshead, the shoes in the deck,
+// and the transverse ties inside the two shafts. Keep their four exposed faces.
+void pierMember(Geo at,V3 center,V3 size,Mat finish,int detail,bool tie=false) {
+    if (detail!=2 || at.mesh.layout) return solidBox(at,center,size,finish);
+    const V3 x{size.x*.5f,0,0},y{0,size.y*.5f,0},z{0,0,size.z*.5f};
+    const V3 a=center-x-y,b=center+x-y,c=center+x+y,d=center-x+y;
+    if (tie) {
+        at.quad(a+z,b+z,c+z,d+z,finish);
+        at.quad(d-z,c-z,b-z,a-z,finish);
+    } else {
+        at.quad(a-z,b-z,b+z,a+z,finish);
+        at.quad(c-z,d-z,d+z,c+z,finish);
+    }
+    at.quad(b-z,c-z,c+z,b+z,finish);
+    at.quad(d-z,a-z,a+z,d+z,finish);
 }
 
 // A portal leaves the whole lower street open. Elsewhere keep both legs
@@ -319,7 +336,7 @@ void framePier(Geo g,const City& city,const Road& road,float s,float portal,int 
         // The underside is one straight chord across the two banked edges.
         const float z=lerp(road.surface(s,-road.halfWidth).z,road.surface(s,road.halfWidth).z,
                            .5f+side*.37f)-p.z-drop+.16f;
-        solidBox(at,{0,side*head*.74f,(seat+z)*.5f},{2.2f,1.24f,z-seat},bearing);
+        pierMember(at,{0,side*head*.74f,(seat+z)*.5f},{2.2f,1.24f,z-seat},bearing,detail);
         if (!detail && !g.mesh.layout)
             at.box({0,side*reach*.5f,seat-.14f},{3.32f,reach,.24f},concrete);
     }
@@ -332,7 +349,7 @@ void framePier(Geo g,const City& city,const Road& road,float s,float portal,int 
         floor=std::max(floor,base);
         const float width=portal ? 3.35f : narrow ? 2.1f : spread ? 2.45f : 4.15f;
         const float thick=narrow ? 2.25f : 2.86f;
-        solidBox(at,{0,y,(base+cap)*.5f},{thick,width,cap-base},concrete);
+        pierMember(at,{0,y,(base+cap)*.5f},{thick,width,cap-base},concrete,detail);
         const float plinth=wet ? -p.z : base+1.5f;
         solidBox(at,{0,y,plinth},{thick+.58f,width+.58f,2.25f},soffit);
         if (detail==2 || g.mesh.layout) continue;
@@ -345,7 +362,7 @@ void framePier(Geo g,const City& city,const Road& road,float s,float portal,int 
     }
     if (portal || !spread) return;
     for (float tie=cap-18;tie>floor+8;tie-=22) {
-        solidBox(at,{0,0,tie},{1.9f,2*spread,1.18f},fascia);
+        pierMember(at,{0,0,tie},{1.9f,2*spread,1.18f},fascia,detail,true);
         if (!detail && !g.mesh.layout)
             for (float y:{-spread,spread})
                 at.beam({0,y,tie-3},{0,0,tie},1.32f,.72f,concrete);
@@ -382,7 +399,10 @@ void pier(Geo g,const City& city,const Road& road,float s,int detail) {
         float top=detail==2 ? seat+.4f : cap+.24f;
         const Mat shaft=low ? Mat{0xce8852,.72f,0,.42f,Surface::Concrete} :
                          road.deck==Deck::HighBridge ? towerShadow : concrete;
-        solidBox(at,{0,y,(top+base)*.5f},{1.85f,width,top-base},shaft);
+        const V3 center{0,y,(top+base)*.5f},size{1.85f,width,top-base};
+        // Only the viaduct has a continuous distant soffit covering the shaft.
+        if (road.deck==Deck::Viaduct) pierMember(at,center,size,shaft,detail);
+        else solidBox(at,center,size,shaft);
         if (!detail) {
             float foot=wet ? -p.z : base+.63f;
             solidBox(at,{0,y,foot},{2.32f,width+.6f,1.26f},soffit);
@@ -566,7 +586,8 @@ void freightTruss(Geo g,const Road& r,float s,bool last,int detail) {
             const float x=16.f*i;
             V3 a{x,y,height(x)}, b{x+16,y,height(x+16)}, bottom{x+8,y,detail==2 ? -.25f : .1f};
             if (detail==2) {
-                span.tube(a,b,.47f,oxide,4,false);
+                // The top chord has one straight run on each side of the crest.
+                if (i%2==0) span.tube(a,{x+32,y,height(x+32)},.47f,oxide,4,false);
                 span.tube(a,bottom,.33f,web,4,false);
                 span.tube(bottom,b,.33f,web,4,false);
                 continue;
@@ -1122,6 +1143,29 @@ int nextRow(const Road& r,int first,int last,int detail) {
     return next;
 }
 
+// Beyond the express forks, extend a straight chord through successive
+// rows only while both deck edges and the soffit stay within millimetres.
+int straightRun(const Road& r,int first,int next,int last) {
+    const float a=r.arc[first],b=r.arc[next],w=r.halfWidth;
+    if (a<=Road::forkReach || next==last || b<=a) return next;
+    const V3 left=r.surface(a,-w),rightEdge=r.surface(a,w);
+    const V3 l=r.surface(b,-w),h=r.surface(b,w);
+    const float d=depth(r,a),drop=depth(r,b);
+    constexpr float tolerance=.003f;
+    while (next<last) {
+        const int end=nextRow(r,next,last,2);
+        const float s=r.arc[end],t=(s-a)/(b-a);
+        if (r.length()-s<=Road::forkReach) break;
+        const V3 u=r.surface(s,-w),v=r.surface(s,w);
+        if (len2(u-lerp(left,l,t))>tolerance*tolerance ||
+            len2(v-lerp(rightEdge,h,t))>tolerance*tolerance ||
+            std::abs((v.z-u.z)-(rightEdge.z-left.z))>tolerance ||
+            std::abs(depth(r,s)-lerp(d,drop,t))>tolerance) break;
+        next=end;
+    }
+    return next;
+}
+
 // One two-way amber reflector on the crown between the yellow lines.
 // The white lane-divider studs belong to the pavement builder.
 void medianReflector(Geo g,const Road& r,float s) {
@@ -1132,6 +1176,38 @@ void medianReflector(Geo g,const Road& r,float s) {
         const float x=sign*.071f,y=sign*.094f;
         marker.quad({x,-y,0},{x,y,0},{0,y*.8f,.032f},{0,-y*.8f,.032f},lit(0xffb13d,1.1f));
     }
+}
+
+// Adjacent sweep panels share a row. Weld just that seam, keeping the
+// original triangles, texture phase and hard edges of each rail and girder.
+void joinRows(Mesh& mesh,std::size_t previous,std::size_t first,std::size_t index) {
+    auto& vertices=mesh.vertices;
+    // At most three deck bands and three rail bands per side, plus end caps.
+    std::array<std::uint32_t,64> links;
+    if (first==previous || vertices.size()-first>links.size()) return;
+    auto next=first;
+    for (auto i=first;i<vertices.size();++i) {
+        const Vertex& v=vertices[i];
+        auto j=previous;
+        for (;j<first;++j) {
+            Vertex& u=vertices[j];
+            if (len2(u.p-v.p)>1e-12f || len2(u.uv-v.uv)>1e-7f || dot(u.n,v.n)<.995f) continue;
+            if (u.mat.color!=v.mat.color || u.mat.surface!=v.mat.surface || u.mat.glow!=v.mat.glow ||
+                u.mat.rough!=v.mat.rough || u.mat.metal!=v.mat.metal || u.mat.shelter!=v.mat.shelter) continue;
+            if (u.mat.glow>0) {
+                if (len2(u.n-v.n)>0) continue;
+            } else u.n=unit(u.n+v.n);
+            break;
+        }
+        if (j==first) {
+            j=next++;
+            vertices[j]=v;
+        }
+        links[i-first]=static_cast<std::uint32_t>(j);
+    }
+    vertices.resize(next);
+    for (auto i=index;i<mesh.indices.size();++i)
+        mesh.indices[i]=links[mesh.indices[i]-first];
 }
 
 void buildRun(Tile& out,const City& city,const Road& r,int first,int last,int detail) {
@@ -1147,12 +1223,15 @@ void buildRun(Tile& out,const City& city,const Road& r,int first,int last,int de
         if (r.arc[first]<approachLimit) abutment(g,city,r,first,last,true);
         if (r.length()-r.arc[last]<approachLimit) abutment(g,city,r,first,last,false);
     }
-    if (r.deck==Deck::HighBridge || r.deck==Deck::LowBridge || r.deck==Deck::Viaduct)
-        supports(g,city,r,first,last,detail);
+    const bool elevated=r.deck==Deck::HighBridge || r.deck==Deck::LowBridge || r.deck==Deck::Viaduct;
+    if (elevated) supports(g,city,r,first,last,detail);
     if (!g.mesh.layout && !detail && (r.deck==Deck::HighBridge || r.deck==Deck::LowBridge || r.deck==Deck::Tunnel))
         stations(r.arc[first],r.arc[last],12,6,[&](float s) {medianReflector(g,r,s);});
+    const bool join=detail==2 && !g.mesh.layout && elevated;
+    auto previous=g.mesh.vertices.size();
     for (int i=first;i<last;) {
         int next=nextRow(r,i,last,detail);
+        if (join && r.deck==Deck::Viaduct && r.kind==Street::Express) next=straightRun(r,i,next,last);
         float a=std::max(start,r.arc[i]),b=std::min(end,r.arc[next]);
         i=next;
         if (b<=a) continue;
@@ -1164,11 +1243,16 @@ void buildRun(Tile& out,const City& city,const Road& r,int first,int last,int de
             cutting(g,r,a,b,detail);
             continue;
         }
+        const auto row=g.mesh.vertices.size(),index=g.mesh.indices.size();
         if (!g.mesh.layout) {
             if (lookout) lookoutDeck(g,r,a,b,detail);
             if (r.deck!=Deck::Ground) deck(g,city,r,a,b,detail);
         }
         for (float side:{-1.f,1.f}) rail(g,city,r,a,b,side,detail);
+        if (join) {
+            joinRows(g.mesh,previous,row,index);
+            previous=row;
+        }
     }
 }
 } // namespace

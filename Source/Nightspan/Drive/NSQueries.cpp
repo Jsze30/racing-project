@@ -156,6 +156,7 @@ float Road::laneOffset(int lane) const {
 static float crossSlope(const Road& road, float s, float lateral) {
     const float slope = bankSlope(road, s);
     if (road.oneWay || lateral == 0) return slope;
+    if (road.levelShoulder && lateral>0) return slope;
     // Ramp paths stay level for the first 75 m of shared pavement.
     const float edge = std::min(s, road.length() - s);
     const float approach = road.wide() ? smooth(75, 155, edge) : smooth(10, 25, edge);
@@ -428,6 +429,61 @@ static bool onReturn(const City& city, V3 p, const Hit& hit) {
     return false;
 }
 
+// At a splitter the nearest centerline can be the ramp even over the
+// mainline flange. Follow the two exposed deck bands from NSStructures.
+static bool forkLip(const City& city, V3 p, const Hit& hit, float& height, V2* slope = nullptr) {
+    const Road& road = city.roads[hit.road];
+    if (road.deck != Deck::Viaduct || (road.kind != Street::Ramp && road.kind != Street::Express)) return false;
+    const float end = road.length() - hit.s;
+    if (hit.distance > QueryMargin || std::min(hit.s, end) > Road::forkReach) return false;
+    const int node = hit.s < end ? road.a : road.b;
+    if (node < 0 || city.nodes[node].signal) return false;
+
+    constexpr float lip = Road::flangeWidth;
+    auto band = [&](const Road& arm, int i, float side) {
+        const float a = arm.arc[i], b = arm.arc[i + 1];
+        const V2 u = right(unit(arm.tangent(a).xy())) * side;
+        const V2 v = right(unit(arm.tangent(b).xy())) * side;
+        const V3 first = arm.surface(a, side * arm.halfWidth);
+        const V3 last = arm.surface(b, side * arm.halfWidth);
+        const float start = side * cross(p.xy() - first.xy(), u);
+        const float finish = side * cross(last.xy() - p.xy(), v);
+        if (start < 0 || finish < 0 || start + finish <= 0) return false;
+        const V2 outerA = first.xy() + u * lip, outerB = last.xy() + v * lip;
+        if (side * cross(outerB - outerA, p.xy() - outerA) > 0) return false;
+        const float t = start / (start + finish);
+        const float z = lerp(first.z, last.z, t) - arm.flangeDrop();
+        if (std::abs(p.z - z) > 1.f) return false;
+        height = z;
+        if (slope) *slope = right(lerp(u, v, t)) * (side * (first.z - last.z) / (start + finish));
+        return true;
+    };
+    for (int id : city.nodes[node].roads) {
+        const Road& other = city.roads[id];
+        const Road& ramp = road.kind == Street::Ramp ? road : other;
+        const Road& through = road.kind == Street::Express ? road : other;
+        if (other.deck != Deck::Viaduct || ramp.kind != Street::Ramp || through.kind != Street::Express) continue;
+        const V2 axis = through.outwardAxis(node);
+        if (dot(axis, ramp.outwardAxis(node)) < .9f) continue;
+        // The mainline is straight through the shared fork, as in trimBranch.
+        const V2 delta = p.xy() - city.nodes[node].p.xy();
+        const float run = dot(axis, delta);
+        const float across = (ramp.a == node ? 1.f : -1.f) * cross(axis, delta);
+        if (run < 0 || run > Road::forkReach || across < through.halfWidth) continue;
+        const float s = through.a == node ? run : through.length() - run;
+        const float side = (through.a == node) == (ramp.a == node) ? 1.f : -1.f;
+        if (band(through, segmentAt(through, s), side)) return true;
+        if (&road != &ramp) continue;
+        // The curved flange can cross the adjacent row before its centerline.
+        for (int i : {hit.segment, hit.segment - 1, hit.segment + 1}) {
+            if (i < 0 || i + 1 >= int(ramp.arc.size())) continue;
+            if ((ramp.a == node ? ramp.arc[i + 1] : ramp.length() - ramp.arc[i]) < Road::rampFlangeStart) continue;
+            if (band(ramp, i, std::copysign(1.f, hit.offset))) return true;
+        }
+    }
+    return false;
+}
+
 // Roll over the real channel, curb or dropped crossing without moving the
 // whole chassis when only one tire has reached the sidewalk.
 float City::driveHeight(V3 p, const Hit& hit, V2* slope) const {
@@ -442,6 +498,8 @@ float City::driveHeight(V3 p, const Hit& hit, V2* slope) const {
         }
         return hit.groundZ;
     }
+    float lip;
+    if (forkLip(*this,p,hit,lip,slope)) return lip;
     const float ground=landHeight(p.xy(),slope);
     // Follow the apron smoothly after crossing the back of a sidewalk.
     // Never extend a bridge, tunnel or cliff across the space beneath it.
@@ -464,7 +522,10 @@ float City::tireHeight(V3 p, const Hit& road, float radius) const {
     if (road.distance <= road.halfWidth && road.s > 0.f && road.s < span.length() && !apron(span))
         return ground;
     const bool supported = road.distance<=(bare ? span.halfWidth : span.edgeRadius()) || onReturn(*this,p,road);
-    if (bare && !supported) return landHeight(p.xy());
+    if (bare && !supported) {
+        float lip;
+        return forkLip(*this,p,road,lip) ? lip : landHeight(p.xy());
+    }
     const int cx=cellCoord(p.x), cy=cellCoord(p.y);
     for (int y=cy-1; y<=cy+1; ++y) {
         for (int x=cx-1; x<=cx+1; ++x) {
