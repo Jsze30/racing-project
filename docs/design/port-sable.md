@@ -1,8 +1,9 @@
 # Port Sable, 17 October 2096
 
-The first thing you see at West Quay is a sign for the 00:40 ferry.
-The second is that the loading ramp now ends in a wall.
-There has been no car ferry here for twenty-eight years.
+The departure board at West Quay still reads 00:40.
+At Slip 1, foot passengers can board.
+Follow the ramp to Slip 2 and you reach a concrete wall.
+The last car ferry left twenty-eight years ago.
 
 You have the keys to the West Quay Motor Cooperative until dawn.
 By day the garage maintains ferry equipment, harbor patrol bikes and private cars from across the channel.
@@ -58,13 +59,14 @@ A chipped square on a van, taxi or workshop door still means the same thing.
 | Kiln | Returned fish bins still carry chipped white paint. | Refrigeration trucks share the road with driverless freight carts. |
 | Helix | The public laboratory keeps the two conflicting tide records. | The newer gauges transmit water levels directly to street lamps in Lantern. |
 | Northline | Locker 814 at the former railway refuge still accepts paper tickets. | The laundry counter is staffed all night so late shift workers can collect dry clothes. |
-| Highbank | The service road has a painted chain of white half-squares. | The anniversary lookout has one bronze headlight facing back toward the harbor. |
+| Highbank | A chain of white half-squares runs along the lookout walk. | The anniversary lookout has one bronze headlight facing back toward the harbor. |
 
 ## Roads as an archive
 
-The high bridge carries the name of the unfinished span that saved the market.
-The low span is for freight and sits on the old kiln railway piles.
-The newer underbay tunnel was sold as an all-weather crossing, so its portals sit inland behind enormous paired flood doors.
+The signs say High Bridge.
+Ask a driver who worked the evacuation and you'll hear the old name, Nightspan.
+Freight crews built Low Span on the old kiln railway piles and now share the road with everyone heading east from Breakwater.
+Bay Tunnel was sold as an all-weather crossing, so its portals sit inland behind enormous paired flood doors.
 The ridge switchbacks began as the only all-season road that did not rely on a pump.
 
 On a clear night you can read the age of the city from the steering wheel.

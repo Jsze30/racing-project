@@ -10,9 +10,10 @@ Light the scene with a Movable Sky Light using the matching specified cubemap, w
 Balance the sky alone to 0.02 cd/m² on an upward-facing matte 18% gray card on the open quay.
 Keep the southern horizon near 0.25 cd/m² and the zenith near 0.06 cd/m² before exposure.
 Let the opening reflect across the water and curved roof panels to separate dark vehicles from the deck.
-Use Exponential Height Fog with its base at sea level, a 40 m start distance and inscattering matched to the horizon.
+Use Exponential Height Fog with a 40 m start distance on Core.
+On High, start fog at the camera and enable volumetric scattering.
 Tune density until a black target against the horizon retains 60% of its clear-air contrast at 1 km and roughly 22% at 3 km.
-Keep volumetric fog off and leave gaps of visible sky between the Crown prongs, bridge cables and crane booms.
+Leave gaps of visible sky between the Crown prongs, bridge cables and crane booms.
 White-balance the camera at 4300 K and use the same SDR sRGB output transform in every district.
 Use temperature for white sources and convert the following sRGB swatches to linear RGB once before scaling emission.
 
@@ -85,14 +86,20 @@ Blend the approach fixtures into the strips over the last 30 m to avoid a black 
 | Resource | Core, 8 GB M3 | High, 48 GB M5 Pro |
 | --- | --- | --- |
 | Player shadowed spots, conventional maps | 1 combined, 512 px | Up to 2, 1024 px each |
-| Unshadowed spots for road, signs, traffic | 6, 2, 2 | 12, 6, 6 |
-| Reflections and indirect light | Cooked captures, screen space reflections (SSR) 1, sky fill | SSR 3, software Lumen GI |
-| Near road, side glass | 1024 px, 512 px | 2048 px, 1024 px |
+| Road and sign light slots | 6 road, 4 sign | 12 road, 10 sign |
+| Nearby traffic with light and spray | 1 vehicle | 3 vehicles |
+| Reflections | Screen space reflections (SSR) 1 | SSR 3, vehicle probe and planar reflections on eligible streets |
+| Cockpit rear display | 320×80, up to 15 Hz | 640×160, up to 30 Hz |
+| Moon shadows | Off | On |
+
+Both presets keep dynamic global illumination off.
+The [lighting host](../../Source/Nightspan/Host/NSLighting.cpp) sets the budgets and the [scene](../../Source/Nightspan/Host/NSScene.cpp) schedules captures.
+
+## Tuning and validation
 
 Rank lights by deck, distance to the visible road and projected footprint, retaining incumbents until a challenger scores 20% higher.
 Fade a released light out over 0.2 s before reusing its slot and keep the player allocation independent.
-Build Core sphere captures at major streets and box captures inside straight bores from the matching generated city offline.
-Keep a low-resolution sky cubemap resident for missing captures and use the direct light highlight when an offscreen sign drops out of SSR.
+Use the direct light highlight when an offscreen sign drops out of SSR.
 On Core GPU overruns disable SSR first, then spray and traffic beams, keeping direct sign spill, lane return and brake masks.
 For memory pressure drop distant texture mips and compare a Core cook without mesh distance fields against the shared cook.
 At 50 km/h follow a braking car from Lantern through Northline in cockpit and chase views, then repeat with bloom and SSR off.

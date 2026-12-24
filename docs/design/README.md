@@ -1,5 +1,8 @@
 # Nightspan
 
+These are the design plans for Port Sable.
+The [player guide](../../README.md) covers the current build, controls and Mac setup.
+
 The drive starts on the west quay of Port Sable, a fictional Pacific harbor after the rain.
 A driver should be able to spot a landmark from a bridge, find a way to it without opening a map and discover a better road back.
 There is no race countdown, objective feed or mandatory route.
@@ -34,7 +37,10 @@ A lower span runs to Kiln.
 A twin-direction mountain tunnel takes through traffic across the north side, with a high road over the ridge.
 A secondary channel crossing and a connected outer route keep the network useful after a missed turn.
 Keep traffic moving through real graph junctions, with visible synchronized signals on important intersections.
-Plan for at least 60 km of connected driveable road and verify the built length rather than inferring it from city area.
+The built network has 179 junctions and 312 road segments.
+Its 115.8 km of centerlines count each segment once, including the shared approaches of 20 ramps.
+Excluding the parts of forks that share pavement leaves roughly 114.7 km.
+The network spans 5.8 by 4.65 km with 132 m of elevation change between its lowest and highest points.
 
 ## Garage
 
