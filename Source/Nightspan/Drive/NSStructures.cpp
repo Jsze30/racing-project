@@ -143,6 +143,101 @@ bool trimRail(const City& city,const Road& road,float side,float& a,float& b) {
     return b-a>.015f;
 }
 
+// Both ends of the stanchion are buried in the cast sill and top rail.
+// Local Y faces outboard on either side of the deck.
+void stanchion(Geo post,bool marker,bool anchor) {
+    const float foot=anchor ? .115f : .072f;
+    const V3 a{-foot,.233f,.73f},b{foot,.233f,.73f},c{.0525f,.233f,1.105f},d{-.0525f,.233f,1.105f};
+    const V3 web{0,.094f,0};
+    post.quad(a,b,c,d,bearing);
+    post.quad(b,b+web,c+web,c,guard);
+    post.quad(b+web,a+web,d+web,c+web,bearing);
+    post.quad(a+web,a,d,d+web,guard);
+    if (!marker) return;
+
+    // Two angled lenses catch approaching traffic in either direction.
+    const V3 left{-.056f,.234f,.905f},tip{0,.156f,.905f},rightLens{.056f,.234f,.905f};
+    const V3 rise=Up*.13f;
+    constexpr Mat amber=lit(0xffb24d,1.35f);
+    post.quad(left,tip,tip+rise,left+rise,amber);
+    post.quad(tip,rightLens,rightLens+rise,tip+rise,amber);
+    post.tri(left+rise,tip+rise,rightLens+rise,guard);
+    if (!anchor) return;
+
+    // Removable saddle on the first post beyond each expansion joint.
+    post.box({0,.28f,.764f},{.42f,.21f,.049f},guard);
+    for (float x:{-.16f,.16f})
+        post.box({x,.28f,.795f},{.048f,.048f,.023f},bearing,Pi*.25f);
+}
+
+// Fit reveals to the actual deck chord, including the bank at both ends.
+// The casting rhythm follows road distance, independent of tile boundaries.
+void parapet(Geo g,const City& city,const Road& road,float a,float b,float side,float pitch) {
+    const V3 u=transverse(road,a,&city)*side,v=transverse(road,b,&city)*side;
+    const V3 p=sweepPoint(road,a,u,road.edgeRadius(),side),q=sweepPoint(road,b,v,road.edgeRadius(),side);
+    auto point=[&](float s,float offset,float z) {
+        const float t=(s-a)/(b-a);
+        return lerp(p,q,t)+lerp(u,v,t)*offset+Up*z;
+    };
+    auto face=[&](V3 l,V3 r,V3 hiR,V3 hiL,Mat mat,float s,float length) {
+        V2 repeat{length*.33f,len(hiL-l)*.33f};
+        if (side>0) g.quad(l,r,hiR,hiL,mat,repeat,{s*.33f,0});
+        else g.quad(r,l,hiL,hiR,mat,repeat,{-(s+length)*.33f,0});
+    };
+    const int bay=std::max(1,int(std::ceil(a/pitch)));
+    const bool joint=bay*pitch<b && b-a>.2f;
+    const float center=clamp(bay*pitch,a+.085f,b-.085f);
+    const bool expansion=bay%4==0;
+    const float gap=expansion ? .043f : .015f;
+    auto casting=[&](int index) {
+        Mat finish=concrete;
+        const auto batch=mixBits(road.a*173u+index);
+        finish.color=tint(finish.color,.91f+.012f*(batch&15));
+        return finish;
+    };
+    auto wall=[&](float l,float r,float x,float y,Mat mat) {
+        face(point(l,x,.14f),point(r,y,.14f),point(r,.12f+y,.705f),point(l,.12f+x,.705f),mat,l,r-l);
+    };
+    if (joint) {
+        const float l=center-gap,r=center+gap;
+        const Mat edge=expansion ? guard : fascia;
+        wall(a,l-.021f,0,0,casting(bay));
+        wall(l-.021f,l,0,.024f,edge);
+        wall(l,r,.024f,.024f,gasket);
+        wall(r,r+.021f,.024f,0,edge);
+        wall(r+.021f,b,0,0,casting(bay+1));
+        face(point(l-.021f,0,.14f),point(r+.021f,0,.14f),
+             point(r,.024f,.14f),point(l,.024f,.14f),edge,l,r-l);
+        face(point(l,.144f,.705f),point(r,.144f,.705f),
+             point(r+.021f,.12f,.705f),point(l-.021f,.12f,.705f),bearing,l,r-l);
+        if (expansion && road.wide()) {
+            const V3 axis=q-p;
+            Geo sleeve=g.local(point(center,.28f,1.145f),heading(axis.xy()),std::atan2(axis.z,len(axis.xy())));
+            sleeve.box({},{.34f,.157f,.127f},bearing);
+        }
+    } else wall(a,b,0,0,casting(bay));
+
+    // Recess a splayed drain into the toe beside alternate joints. The
+    // throat drains into the deck, with a dark baffle behind the opening.
+    auto toe=[&](float l,float r) {
+        face(point(l,0,-.12f),point(r,0,-.12f),point(r,0,.14f),point(l,0,.14f),soffit,l,r-l);
+    };
+    if (!joint || bay%2 || b-a<1.45f) return toe(a,b);
+    const float drain=center+(b-center>center-a ? .44f : -.44f);
+    const float l=drain-.24f,r=drain+.24f;
+    toe(a,l);
+    toe(r,b);
+    const V3 lo=point(l,0,.014f),hi=point(r,0,.014f);
+    const V3 backL=point(l+.045f,.16f,.014f),backR=point(r-.045f,.16f,.014f);
+    const V3 rise=Up*.126f;
+    face(point(l,0,-.12f),point(r,0,-.12f),hi,lo,bearing,l,.48f);
+    face(lo,backL,backL+rise,lo+rise,bearing,l,.16f);
+    face(backL,backR,backR+rise,backL+rise,gasket,l,.39f);
+    face(backR,hi,hi+rise,backR+rise,bearing,r,.16f);
+    face(backL+rise,backR+rise,hi+rise,lo+rise,bearing,l,.48f);
+    face(lo,hi,backR,backL,bearing,l,.48f);
+}
+
 void rail(Geo g,const City& city,const Road& road,float a,float b,float side,int detail) {
     const bool ridge=road.deck==Deck::Ground;
     const bool lookout=ridge && road.oneWay;
@@ -153,8 +248,15 @@ void rail(Geo g,const City& city,const Road& road,float a,float b,float side,int
     const float h=ridge ? .38f : .75f;
     const float top=ridge ? .85f : 1.20f;
     const float base=ridge ? -.62f : -.12f;
+    const bool bridge=road.deck==Deck::HighBridge || road.deck==Deck::LowBridge;
+    const float pitch=bridge || road.sounding() || road.kind==Street::Ramp ? 10.f : 12.5f;
     if (!detail) {
         stations(a,b,2.5f,1.25f,[&](float s) {
+            if (!ridge && !g.mesh.layout) {
+                Geo post=g.local(road.surface(s,side*w),heading(road.tangent(s).xy()*side));
+                const bool marker=std::fmod(s,pitch)<2;
+                return stanchion(post,marker,road.wide() && std::fmod(s,4*pitch)<2);
+            }
             Geo post=g.local(road.surface(s,side*w),heading(road.tangent(s).xy()));
             solidBox(post,{0,side*.28f,(top+h-.11f)*.5f},{.105f,.094f,top-h-.11f},bearing);
             if (!g.mesh.layout && std::fmod(s,10.f)<2) {
@@ -181,8 +283,7 @@ void rail(Geo g,const City& city,const Road& road,float a,float b,float side,int
     const bool capStart=a>originalA || (a==junctionSetback(city,road,road.a) && atApproach(road.a));
     const bool capEnd=b<originalB || (b==road.length()-junctionSetback(city,road,road.b) && atApproach(road.b));
     // Close each rising part of the profile against its vertical back face.
-    auto inside=[&](V2 from,V2 to,float back,Mat mat) {
-        band(from,to,mat);
+    auto closeEnds=[&](V2 from,V2 to,float back,Mat mat) {
         auto cap=[&](float s,bool start) {
             const V3 u=transverse(road,s,&city)*side;
             const V3 p=sweepPoint(road,s,u,w,side);
@@ -195,7 +296,10 @@ void rail(Geo g,const City& city,const Road& road,float a,float b,float side,int
         if (capStart) cap(a,true);
         if (capEnd) cap(b,false);
     };
-    const bool bridge=road.deck==Deck::HighBridge || road.deck==Deck::LowBridge;
+    auto inside=[&](V2 from,V2 to,float back,Mat mat) {
+        band(from,to,mat);
+        closeEnds(from,to,back,mat);
+    };
     const Mat guide=bridge ? lit(road.deck==Deck::HighBridge ? channelBlue : kilnAmber,2.3f) : guard;
     const Mat wall=ridge ? fascia : concrete;
     if (detail==2) {
@@ -209,7 +313,12 @@ void rail(Geo g,const City& city,const Road& road,float a,float b,float side,int
         }
         return;
     }
-    if (!detail) {
+    if (!detail && !ridge) {
+        parapet(g,city,road,a,b,side,pitch);
+        closeEnds({0,base},{0,.14f},railWidth,soffit);
+        closeEnds({0,.14f},{.12f,h-.045f},railWidth,wall);
+        inside({.12f,h-.045f},{.16f,h},railWidth,steel(0xb8c0c1,.31f));
+    } else if (!detail) {
         inside({0,base},{0,.14f},railWidth,soffit);
         inside({0,.14f},{.12f,h-.045f},railWidth,wall);
         inside({.12f,h-.045f},{.16f,h},railWidth,concrete);
@@ -975,6 +1084,8 @@ void crossLights(Geo g,const Road& r,float s,float side) {
     }
 }
 
+constexpr Mat bayStripe{0x1699bd,.42f,.13f,.65f};
+
 void lining(Geo g,const Road& r,float a,float b,float side,int detail) {
     const float w=r.halfWidth+walkWidth;
     auto roof=vault(w);
@@ -986,45 +1097,35 @@ void lining(Geo g,const Road& r,float a,float b,float side,int detail) {
     }
     auto band=sweep(g,r,a,b,side,0);
     const Mat tile{0xbac5c2,.31f,.07f,.34f,Surface::Concrete};
-    const Mat stripe=r.kind==Street::Express ? Mat{0xe4a451,.42f,.13f,.57f} : Mat{0x1699bd,.42f,.13f,.65f};
+    const Mat stripe=r.kind==Street::Express ? Mat{0xe4a451,.42f,.13f,.57f} : bayStripe;
     const Mat upper{0x607788,.67f,0,.28f,Surface::Concrete};
     if (detail==2) {
         band({w,-.36f},{w,2.24f},tile);
         band({w,2.24f},roof.front(),upper);
     } else {
         walk(g,r,a,b,side,detail);
-        band({w,walkRise},{w,.42f},bearing);
         band({w,.42f},{w,1.65f},tile);
         band({w,1.65f},{w,1.87f},stripe);
         band({w,1.87f},{w,2.24f},tile);
-        band({w,2.24f},roof.front(),upper);
-        stations(a,b,96,48,[&](float s) {serviceRecess(g,r,s,side,detail);});
-        if (!detail) {
-            stations(a,b,16,16,[&](float s) {wallEquipment(g,r,s,side);});
-            stations(a,b,32,16,[&](float s) {crossLights(g,r,s,side);});
-            for (float z:{.83f,1.24f,2.24f})
-                band({w-.008f,z},{w-.008f,z+.018f},fascia);
-            band({w-.045f,2.27f},{w-.045f,2.37f},bearing);
-            band({w-.052f,2.37f},{w-.052f,2.407f},guard);
-            stations(a,b,1.5f,.75f,[&](float s) {
-                auto joint=sweep(g,r,s-.009f,s+.009f,side,0);
-                joint({w-.012f,.42f},{w-.012f,2.24f},fascia);
-            });
-        }
+        band({w,2.24f},{w,4.78f},upper);
+        // The upper return is recessed behind the extractor banks.
+        band({w,4.78f},{w+.12f,4.82f},guard);
+        band({w+.12f,4.82f},roof.front(),Mat{0x344657,.7f,.07f,.14f,Surface::Concrete});
     }
     const std::size_t step=detail==2 ? 3 : 1;
     for (std::size_t i=step;i<roof.size();i+=step)
         band(roof[i-step],roof[i],i==3 || i==4 ? bearing : Mat{0x495868,.64f,.08f,.22f,Surface::Concrete});
+}
+
+void liningTrim(Geo g,const Road& r,float a,float b,float side,int detail) {
+    const float w=r.halfWidth+walkWidth;
+    auto band=sweep(g,r,a,b,side,0);
+    if (detail!=2) band({w,walkRise},{w,.42f},bearing);
     if (!detail) {
-        stations(a,b,16,8,[&](float s) {
-            Geo rib=g.local(r.at(s),heading(r.tangent(s).xy()));
-            V3 p{0,side*(w-.05f),2.4f};
-            for (V2 v:roof) {
-                V3 q{0,side*v.x,v.y-.045f};
-                rib.beam(p,q,.19f,.18f,fascia);
-                p=q;
-            }
-        });
+        for (float z:{.83f,1.24f,2.24f})
+            band({w-.008f,z},{w-.008f,z+.018f},fascia);
+        band({w-.045f,2.27f},{w-.045f,2.37f},bearing);
+        band({w-.052f,2.37f},{w-.052f,2.407f},guard);
     }
     for (int lane=0;lane<r.lanes;++lane) {
         float y=r.laneOffset(lane);
@@ -1032,21 +1133,51 @@ void lining(Geo g,const Road& r,float a,float b,float side,int detail) {
             band({y+.24f,6.19f},{y-.24f,6.19f},bearing);
             for (float edge:{y+.19f,y-.19f})
                 band({edge+.026f,6.12f},{edge-.026f,6.12f},guard);
-            stations(a,b,8,4,[&](float s) {
-                Geo hook=g.local(r.at(s),heading(r.tangent(s).xy()));
-                hook.tube({0,side*y,6.3f},{0,side*y,7.17f},.064f,bearing,4,false);
-                hook.box({0,side*y,6.22f},{.16f,.5f,.16f},guard);
-            });
         }
         band({y+.127f,6.11f},{y-.127f,6.11f},lit(stripWhite,4.2f));
     }
+}
+
+void liningEquipment(Geo g,const Road& r,float a,float b,float side,int detail) {
+    stations(a,b,96,48,[&](float s) {serviceRecess(g,r,s,side,detail);});
+    if (detail) return;
+    const float w=r.halfWidth+walkWidth;
+    const auto roof=vault(w);
+    stations(a,b,16,16,[&](float s) {wallEquipment(g,r,s,side);});
+    stations(a,b,32,16,[&](float s) {crossLights(g,r,s,side);});
+    stations(a,b,1.5f,.75f,[&](float s) {
+        auto joint=sweep(g,r,s-.009f,s+.009f,side,0);
+        joint({w-.012f,.42f},{w-.012f,2.24f},fascia);
+    });
+    stations(a,b,16,8,[&](float s) {
+        Geo rib=g.local(r.at(s),heading(r.tangent(s).xy()));
+        V3 p{0,side*(w-.05f),2.4f};
+        for (V2 v:roof) {
+            V3 q{0,side*v.x,v.y-.045f};
+            rib.beam(p,q,.19f,.18f,fascia);
+            p=q;
+        }
+    });
+    stations(a,b,8,4,[&](float s) {
+        Geo hook=g.local(r.at(s),heading(r.tangent(s).xy()));
+        for (int lane=0;lane<r.lanes;++lane) {
+            const float y=side*r.laneOffset(lane);
+            hook.tube({0,y,6.3f},{0,y,7.17f},.064f,bearing,4,false);
+            hook.box({0,y,6.22f},{.16f,.5f,.16f},guard);
+        }
+    });
 }
 
 void tunnel(Tile& out,const Road& r,float a,float b,int detail) {
     Geo g{out.mesh};
     if (a==0) portal(out,r,true,detail);
     if (b==r.length()) portal(out,r,false,detail);
-    for (float side:{-1.f,1.f}) lining(g,r,a,b,side,detail);
+    for (float side:{-1.f,1.f}) {
+        if (g.mesh.layout || detail==2) lining(g,r,a,b,side,detail);
+        if (g.mesh.layout) continue;
+        if (detail==2) liningTrim(g,r,a,b,side,detail);
+        else liningEquipment(g,r,a,b,side,detail);
+    }
     if (g.mesh.layout || detail==2) return;
     auto spine=sweep(g,r,a,b,1,0);
     spine({.45f,5.55f},{.45f,5.12f},enamel);
@@ -1064,6 +1195,110 @@ void tunnel(Tile& out,const Road& r,float a,float b,int detail) {
             V3 aim=unit(across*(side*(center-offset))-Up*6);
             out.lights.push_back({light,stripWhite,17,12300,aim,65,6.03f});
         }
+    });
+}
+
+// The cut is cast down from the level quay. Its recessed face leaves room for
+// tie heads and rainwater leaders behind the edge of the maintenance walk.
+constexpr float cutFace=.24f, cutLip=.036f, cutHead=Shelf-.18f, liftHeight=2.15f;
+
+void retainingBay(Geo wall,float height,int bay,int detail) {
+    // Origin on the walk edge at the head of the exposed concrete. +Y is into the wall.
+    if (height<.65f) return;
+    constexpr Mat joint{0x414f54,.83f,0,0,Surface::Concrete};
+    constexpr Mat zinc{0x94a7a8,.41f,.49f,0,Surface::Metal};
+    const bool drain=bay%4==1;
+    const float foot=-height-.03f;
+    auto plate=[&](float x,float y,float z,float width,float rise,Mat mat) {
+        wall.quad({x-width*.5f,y,z},{x+width*.5f,y,z},
+                  {x+width*.5f,y,z+rise},{x-width*.5f,y,z+rise},mat,{width*.35f,rise*.35f});
+    };
+    plate(0,cutFace-.014f,foot,.072f,-foot,joint);
+    if (drain) {
+        wall.tube({0,.143f,foot},{0,.143f,.03f},.084f,zinc,6,false);
+        if (detail) return;
+        for (float z=-.24f;z>foot+.15f;z-=liftHeight)
+            wall.box({0,.15f,z},{.235f,.21f,.067f},bearing);
+        wall.box({0,.15f,foot+.15f},{.38f,.22f,.35f},enamel);
+        for (float z:{.09f,.17f,.25f}) plate(0,.028f,foot+z,.29f,.043f,gasket);
+        return;
+    }
+    // The tie rods follow the lifts of the pour, independent of road grade.
+    for (float z=-.95f;z>foot+.38f;z-=liftHeight) {
+        plate(0,.21f,z-.245f,.52f,.49f,bearing);
+        if (detail) continue;
+        wall.box({0,.184f,z},{.4f,.122f,.37f},zinc);
+        wall.tube({0,.126f,z},{0,.05f,z},.114f,bearing,6);
+    }
+    if (detail || height<1.8f) return;
+    Rng rng{mixBits(static_cast<unsigned>(bay))};
+    if (bay%8==3) {
+        // Inspection cover for the collector behind the wall.
+        const float z=foot+.77f;
+        wall.box({1.43f,.18f,z},{1.29f,.14f,1.18f},gasket);
+        plate(1.43f,.098f,z-.525f,1.16f,1.05f,enamel);
+        for (float dz:{-.37f,.37f}) wall.box({.86f,.088f,z+dz},{.14f,.093f,.16f},zinc);
+        wall.box({1.86f,.078f,z},{.075f,.065f,.31f},guard);
+        for (int i=0;i<4;++i) plate(1.34f,.079f,z+.15f+.066f*i,.56f,.039f,gasket);
+    } else if (rng.value()<.65f) {
+        // Salt and runoff collect along one shoulder of a leaking construction joint.
+        const float x=rng.value()<.5f ? -.31f : .31f;
+        for (int i=0;i<3;++i) {
+            const float edge=x+(i-1)*.13f, drop=rng.range(.16f,.91f)*height;
+            const float half=rng.range(.035f,.064f),y=cutFace-.009f;
+            wall.quad({edge-half*.3f,y,-drop},{edge+half*.3f,y,-drop*.83f},
+                      {edge+half,y,0},{edge-half,y,0},
+                      Mat{i==1 ? 0x616d6bU : 0x747e7aU,.53f,0,0,Surface::Concrete},{.08f,drop*.42f});
+        }
+    }
+}
+
+void retainingWall(Geo g,const Road& r,float a,float b,float side,V3 p,V3 q,V3 rim,int detail) {
+    // Fold the tunnel's tiled splash wall into the coping at the shallow end.
+    // Keep the coping in front of the shelf, which stops 1 m outside the road.
+    const V3 out=unit(rim);
+    const V2 u=side>0 ? V2{a,b} : V2{-b,-a};
+    const V2 base{p.z-walkRise,q.z-walkRise};
+    const V2 toe=base+V2{.62f,.62f};
+    const V2 sill{std::min(6.71f,base.x+2.24f),std::min(6.71f,base.y+2.24f)};
+    const V2 head{std::max(cutHead,sill.x),std::max(cutHead,sill.y)};
+    const V2 face{std::min(cutFace,cutLip+.5f*(head.x-sill.x)),
+                  std::min(cutFace,cutLip+.5f*(head.y-sill.y))};
+    const V2 lip{cutLip,cutLip};
+    V3 left=V3{p.xy(),toe.x}+out*cutLip,rightEdge=V3{q.xy(),toe.y}+out*cutLip;
+    auto course=[&](V2 depth,V2 z,Mat mat) {
+        V3 l=V3{p.xy(),z.x}+out*depth.x,h=V3{q.xy(),z.y}+out*depth.y;
+        if (len2(l-left)>0 || len2(h-rightEdge)>0)
+            g.panel(left,rightEdge,h,l,mat,{u.x*.32f,left.z*.32f},{u.y*.32f,rightEdge.z*.32f},
+                    {u.y*.32f,z.y*.32f},{u.x*.32f,z.x*.32f});
+        left=l;
+        rightEdge=h;
+    };
+    constexpr Mat ceramic{0xb2bfba,.41f,.04f,.12f,Surface::Concrete};
+    course(lip,lerp(toe,sill,(1.65f-.62f)/(2.24f-.62f)),ceramic);
+    course(lip,lerp(toe,sill,(1.87f-.62f)/(2.24f-.62f)),bayStripe);
+    course(lip,sill,ceramic);
+    course(face,sill,guard);
+    // Each lift is level, so a seam dies into the sloping sill on the uphill end.
+    const int lifts=int((cutHead+.057f-std::min(sill.x,sill.y))/liftHeight);
+    for (int i=lifts;i>0;--i) {
+        const float z=cutHead-i*liftHeight;
+        const Mat pour=i%2 ? Mat{0x858e8d,.76f,0,0,Surface::Concrete} : concrete;
+        course(face,{std::max(sill.x,z),std::max(sill.y,z)},pour);
+        course(face,{std::max(sill.x,z+.057f),std::max(sill.y,z+.057f)},soffit);
+    }
+    course(face,head,concrete);
+    course(lip,head,soffit);
+    course(lip,{std::max(head.x,5.78f),std::max(head.y,5.78f)},bearing);
+    course(lip,{6.71f,6.71f},fascia);
+    course({},{6.83f,6.83f},guard);
+    if (std::min(sill.x,sill.y)>=cutHead) return;
+    stations(a,b,8,8,[&](float s) {
+        if (r.length()-s<2) return;
+        const V3 foot=r.at(s);
+        const V3 at=V3{foot.xy(),cutHead}+out*(r.halfWidth+walkWidth);
+        retainingBay(g.local(at,heading(r.tangent(s).xy())+(side<0 ? Pi : 0)),
+                     cutHead-foot.z-2.24f,int(s/8)+(side<0 ? 2 : 0),detail);
     });
 }
 
@@ -1089,8 +1324,18 @@ void cutting(Geo g,const Road& r,float a,float b,int detail) {
                 float height=highP.z-foot.z;
                 Geo pier=g.local(foot,heading(r.tangent(s).xy()));
                 solidBox(pier,{0,-side*.04f,height*.5f},{.26f,.18f,height},fascia);
-                if (!g.mesh.layout && height>1.4f)
+                if (g.mesh.layout) return;
+                if (height>1.4f)
                     pier.box({0,-side*.146f,.93f},{.15f,.06f,.19f},lit(0xffbc59,1.3f));
+                // Return the existing pilaster to the recessed face between the two ledges.
+                const float bottom=2.24f-walkRise-.02f,top=cutHead-foot.z;
+                if (top<=bottom) return;
+                for (float sign:{-1.f,1.f}) {
+                    const float x=sign*.112f;
+                    V3 front{x,side*.045f,bottom},back{x,side*cutFace,bottom};
+                    if (sign!=side) std::swap(front,back);
+                    pier.quad(front,back,back+Up*(top-bottom),front+Up*(top-bottom),soffit);
+                }
             });
         }
         if (g.mesh.layout) {
@@ -1105,13 +1350,14 @@ void cutting(Geo g,const Road& r,float a,float b,int detail) {
             std::swap(p,q);
             std::swap(highP,highQ);
         }
-        g.quad(p,q,highQ,highP,concrete,{(b-a)*.25f,(6.83f-p.z)*.25f});
+        if (detail==2) g.quad(p,q,highQ,highP,concrete,{(b-a)*.25f,(6.83f-p.z)*.25f});
+        else retainingWall(g,r,a,b,side,p,q,rim,detail);
         g.quad(highP,highQ,highQ+rim,highP+rim,guard);
         g.quad(highP+rim,highQ+rim,highQ+rim-Up*1.15f,highP+rim-Up*1.15f,fascia);
         if (detail==2) continue;
         auto band=sweep(g,r,a,b,side,0);
         band({w-.025f,walkRise},{w-.025f,.55f},soffit);
-        band({w-.03f,.55f},{w-.03f,.62f},guard);
+        band({w-.025f,.55f},{w+cutLip,.62f},guard);
     }
 }
 
@@ -1227,6 +1473,21 @@ void buildRun(Tile& out,const City& city,const Road& r,int first,int last,int de
     if (elevated) supports(g,city,r,first,last,detail);
     if (!g.mesh.layout && !detail && (r.deck==Deck::HighBridge || r.deck==Deck::LowBridge || r.deck==Deck::Tunnel))
         stations(r.arc[first],r.arc[last],12,6,[&](float s) {medianReflector(g,r,s);});
+    // Keep adjacent lining rows together so they can share the seam vertices.
+    // The portals, ribs and equipment still use their original station spacing.
+    if (r.deck==Deck::Tunnel && !g.mesh.layout && detail!=2) {
+        for (float side:{-1.f,1.f}) for (auto strip:{lining,liningTrim}) {
+            auto previous=g.mesh.vertices.size();
+            for (int i=first;i<last;) {
+                const int next=nextRow(r,i,last,detail);
+                const auto row=g.mesh.vertices.size(),index=g.mesh.indices.size();
+                strip(g,r,r.arc[i],r.arc[next],side,detail);
+                joinRows(g.mesh,previous,row,index);
+                previous=row;
+                i=next;
+            }
+        }
+    }
     const bool join=detail==2 && !g.mesh.layout && elevated;
     auto previous=g.mesh.vertices.size();
     for (int i=first;i<last;) {

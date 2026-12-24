@@ -467,11 +467,13 @@ Mat valleyFloor(V2 p) {
     return t.y==0 ? first : blend(first,row(origin+V2{0,pitch}),t.y);
 }
 
+// Use the same diagonal as groundQuad so roots track both triangles.
+V3 groveRoot(V3 a,V3 b,V3 c,V3 d,float u,float v) {
+    return a+(b-a)*u+(d-a)*v+(a+c-b-d)*std::min(u,v);
+}
+
 void grove(Geo g,const City& city,V3 a,V3 b,V3 c,V3 d,int detail,Rng& rng,int& spare) {
     float u=rng.range(.12f,.88f),v=rng.range(.12f,.88f);
-    auto root=[&](float x,float y) {
-        return a+(b-a)*x+(d-a)*y+(a+c-b-d)*std::min(x,y);
-    };
     auto clear=[&](V3 p) {
         // Leave the view from the summit turnout down to Crown open.
         if (p.y>-1335 && std::abs(p.x+1280)<140) return false;
@@ -482,7 +484,7 @@ void grove(Geo g,const City& city,V3 a,V3 b,V3 c,V3 d,int detail,Rng& rng,int& s
         }
         return hasClearance(city,p.xy());
     };
-    V3 p=root(u,v);
+    V3 p=groveRoot(a,b,c,d,u,v);
     if (!clear(p)) return;
     float h=rng.range(7,18);
     Rng sapling{rng.next()};
@@ -490,7 +492,7 @@ void grove(Geo g,const City& city,V3 a,V3 b,V3 c,V3 d,int detail,Rng& rng,int& s
     // Grow a second, shorter generation in pockets on the same ground patch.
     int cost=detail ? 5 : 14;
     if (detail==2 || spare<cost || sapling.value()>.76f) return;
-    V3 q=root(1-u,1-v);
+    V3 q=groveRoot(a,b,c,d,1-u,1-v);
     if (len2(q.xy()-p.xy())<6 || !clear(q)) return;
     float lower=h*sapling.range(.44f,.83f);
     fir(g,q,lower,detail+1,sapling);
@@ -1222,30 +1224,150 @@ void garageBase(Geo g,int detail) {
     }
 }
 
-void headlands(Geo g,V2 lo,V2 hi) {
-    auto ridge=[&](V2 a,V2 b,V2 out) {
-        // Two interlocking ridgelines. Fan both around the same corner so
-        // neither the close spur nor the more distant peaks expose a seam.
-        auto peaks=[&](V2 p) {
-            float s=p.x+p.y;
-            float h=149+64*std::sin(s*.005f)+42*std::sin(s*.013f)+18*std::sin(s*.041f);
-            float farHeight=235+74*std::sin(s*.008f)+36*std::sin(s*.023f)+19*std::sin(s*.055f);
-            V2 offset=out;
-            if (out.y) offset.x=std::copysign(smooth(2740,3200,std::abs(p.x)),p.x);
-            else offset.y=-smooth(2240,2700,-p.y);
-            return std::array<V3,3>{{{p,Shelf},{p+offset*422,h},{p+offset*980,farHeight}}};
-        };
-        auto l=peaks(a);
-        for (int i=1;i<=3;++i) {
-            auto r=peaks(lerp(a,b,i/3.f));
-            g.quad(l[0],r[0],r[1],l[1],{0x2c3b42,.9f});
-            g.quad(l[1],r[1],r[2],l[2],{0x475064,.92f});
-            l=r;
+// Linear interpolation leaves a hard break at the crest of each fold.
+float relief(float station,float scale) {
+    float x=station/scale;
+    int i=int(std::floor(x));
+    auto value=[](int k) {
+        return float(mixBits(std::uint32_t(k))>>8)*(1.f/8388608.f)-1;
+    };
+    return lerp(value(i),value(i+1),x-i);
+}
+
+// Station zero is the middle of the north edge. Walk from the east
+// cape (-8600) to the west (+8600), fanning out around both corners.
+// Keep the shelf level through the last cells used by landHeight.
+auto highlandProfile(float s) {
+    float side=std::abs(s)-3200;
+    V2 edge{clamp(-s,-3200,3200),-2700+std::max(0.f,side)};
+    V2 out{std::copysign(smooth(-640,0,side),-s),-smooth(640,0,side)};
+    float cape=smooth(2700,2170,edge.y);
+    float uplands=smooth(-420,-2050,edge.y);
+
+    // Dissect the front range with branching gullies. Carry the same
+    // fracture up through the ledges, narrowing it at the exposed lip.
+    float fold=relief(s+7130,324);
+    float rib=relief(s+387,96);
+    float split=relief(s+1980,37);
+    float shale=relief(s-780,16);
+    float gully=1-std::abs(relief(s+32*fold,76));
+    float cut=gully*gully*gully;
+    float spur=34*fold+26*rib+12*split-14*cut;
+    float front=142+32*uplands+spur+43*relief(s+9100,581)+8*shale;
+    float bench=front*(.46f+.10f*relief(s+74,174)-.08f*cut);
+    float scarp=384-spur+28*relief(s-57,133);
+    float lip=scarp+12+17*(1-rib)+9*cut;
+
+    // A second watershed has its own drainage and a higher, broken
+    // skyline. Let the more distant divide show through its low passes.
+    float divide=s+11370+48*fold;
+    float buttress=relief(divide,142)+.45f*relief(divide,52);
+    float peak=226+65*uplands+70*relief(divide,453)+53*buttress
+              +15*relief(divide,23)-38*std::abs(relief(divide,95));
+    float distant=248+123*uplands+93*relief(s+5900,605)+48*relief(s-530,178)
+                 +31*relief(s-1240,61)+12*relief(s-345,24);
+    auto point=[&](float run,float rise) { return V3{edge+out*run,Shelf+cape*rise}; };
+    return std::array<V3,13>{{
+        point(0,0),point(153+20*fold,0),
+        point(207+20*rib,26+12*fold+9*relief(s+100,51)),
+        point(scarp-48,bench*(.76f+.17f*split)),
+        point(scarp,bench),point(lip,front*(.79f+.065f*split)),
+        point(lip+18+7*shale,front*(.83f+.065f*split)),
+        point(lip+60-19*split,front),
+        point(629+59*fold,61+27*rib),
+        point(790-45*buttress,peak*(.58f+.08f*fold)),
+        point(927-59*buttress,peak),point(1130+41*rib,114+31*fold),
+        point(1560+84*fold,distant)
+    }};
+}
+
+// Short stands follow actual folds in the slope. Leave the rock ribs
+// bare and let the leading firs break the outline in the low saddles.
+void treeLine(Geo g,V3 a,V3 b,V3 c,V3 d,float s,int detail,bool crest) {
+    float cover=relief(s+791,93)+.47f*relief(s-621,36);
+    if (cover<(crest ? .24f : -.04f) || std::abs(s)>8240 ||
+        std::abs(c.z-d.z)>14 || (crest && d.z>175)) return;
+    Rng rng{mixBits(std::uint32_t(s+9000)^(crest ? 0x572f3u : 0x87b3u))};
+    V3 across{unit((c-d).xy()),0};
+    float depth=crest ? .97f : rng.range(.32f,.96f);
+    float stand=rng.range(10,18)+3*cover;
+    int count=2+rng.index(2);
+    for (int i=0;i<count;++i) {
+        float u=(i+rng.range(.12f,.88f))/count;
+        float v=sat(depth+rng.range(-.1f,.1f));
+        V3 root=groveRoot(a,b,c,d,u,v);
+        float h=stand*rng.range(.54f,1.12f);
+        Rng tree{rng.next()};
+        if (!crest && detail<2) {
+            fir(g,root,h,1,tree);
+            continue;
+        }
+        V3 foot=root-Up*2,arm=across*(h*tree.range(.16f,.235f));
+        V3 tip=root+Up*h+arm*tree.range(-.31f,.31f);
+        RGB needles=mixColor(0x1b3032,0x40594f,tree.value());
+        V3 normal=cross(across,Up)+Up*.42f;
+        auto first=g.vertex(foot-arm,normal,{},{tint(needles,.63f),.84f});
+        g.vertex(foot+arm,normal,{},{tint(needles,.81f),.84f});
+        g.vertex(tip,normal,{},{needles,.8f});
+        g.face(first,first+1,first+2);
+    }
+}
+
+void headlands(Geo g,V2 lo,V2 hi,int detail) {
+    auto ridge=[&](float start,float end) {
+        // One extra section on either side gives matching normals at
+        // tile borders, even when the two tiles have different detail.
+        auto prev=highlandProfile(std::max(-8600.f,start-16)),row=highlandProfile(start);
+        float origin=std::floor(start*Grain);
+        int steps=int(std::ceil((end-start)/16));
+        std::uint32_t last=0;
+        for (int i=0;i<=steps;++i) {
+            float s=std::min(start+16*i,end);
+            // The end cells only span 12 m. Use the same 16 m normal
+            // sample as their neighbors, then clip the mesh to the edge.
+            if (steps==1 && i==1) prev=highlandProfile(std::max(-8600.f,s-16));
+            auto next=highlandProfile(std::min(s+16,8600.f));
+            float wet=.5f+.32f*relief(s-317,68)+.18f*relief(s+170,26);
+            float fissure=smooth(-.65f,.65f,relief(s+760,103));
+            RGB firs=mixColor(0x415649,0x1c3237,wet);
+            RGB rock=mixColor(0x908a78,0x495c66,wet);
+            float v=0;
+            auto first=std::uint32_t(g.mesh.vertices.size());
+            for (int j=0;j<int(row.size());++j) {
+                V3 p=row[j];
+                V3 along=next[j]-prev[j];
+                V3 run=j ? p-row[j-1] : row[1]-p;
+                if (j) v+=len(run)*Grain;
+                // Preserve hard faces on the scarps and round the talus.
+                if (j==4 || j==6) run=row[j+1]-p;
+                else if (j==2 || j==3 || j==9) run=row[j+1]-row[j-1];
+                V3 n=unit(cross(along,run),Up);
+                float exposed=smooth(.9f,.47f,n.z);
+                RGB tone=mixColor(firs,rock,exposed);
+                if (j==0) tone=valleyFloor(p.xy()).color;
+                if (j==1) tone=mixColor(firs,0x626548,.66f*fissure);
+                if (j==4 || j==6) tone=tint(tone,1-(.28f+.23f*wet)*(.26f+.74f*fissure));
+                if (j==5 || j==7) tone=mixColor(tone,rock,.38f*fissure);
+                if (j>=8) tone=mixColor(tone,0x61738b,j>=11 ? .62f : .32f);
+                g.vertex(p,n,{s*Grain-origin,v},bedrock(tone,.88f-exposed*(.15f+.24f*wet)));
+                if (i && j) {
+                    g.face(last+j-1,first+j-1,first+j);
+                    g.face(last+j-1,first+j,last+j);
+                }
+            }
+            if (i<steps) {
+                if (s+16>end) next=highlandProfile(end);
+                treeLine(g,row[1],next[1],next[2],row[2],s,detail,false);
+                treeLine(g,row[6],next[6],next[7],row[7],s,detail,true);
+            }
+            last=first;
+            prev=row;
+            row=next;
         }
     };
-    if (lo.y==-2700) ridge({hi.x,lo.y},lo,{0,-1});
-    if (lo.x==-3200) ridge(lo,{lo.x,hi.y},{-1,0});
-    if (hi.x==3200) ridge(hi,{hi.x,lo.y},{1,0});
+    if (lo.y==-2700) ridge(-hi.x,-lo.x);
+    if (lo.x==-3200) ridge(5900+lo.y,5900+hi.y);
+    if (hi.x==3200) ridge(-5900-hi.y,-5900-lo.y);
     if (hi.y==2700) {
         rectangle(g,{lo.x,hi.y},{hi.x,hi.y+2400},0,Basin);
         V2 a{lo.x,hi.y},b=hi;
@@ -1341,7 +1463,7 @@ void terrainGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
     }
     if (cell.x==cellCoord(city.garage.p.x) && cell.y==cellCoord(city.garage.p.y))
         garageBase(g.local(city.garage.p,city.garage.yaw),detail);
-    if (!g.mesh.layout) headlands(g,lo,hi);
+    if (!g.mesh.layout) headlands(g,lo,hi,detail);
 }
 
 } // namespace night

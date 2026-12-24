@@ -139,7 +139,7 @@ void rollerShade(Geo wall,float y,float width,float head,float drop,Mat fabric) 
 }
 
 void glazedWall(Geo wall,float width,float low,float high,int floors,Mat finish,
-                std::uint32_t seed,bool mergeBase) {
+                std::uint32_t seed,bool mergeBase,int transfer=0) {
     // Extend the tile below the sill at distance without sliding the upper windows.
     float bottom=mergeBase ? Footing : low;
     float rows=floors*(high-bottom)/(high-low);
@@ -150,32 +150,46 @@ void glazedWall(Geo wall,float width,float low,float high,int floors,Mat finish,
     // A pair of office panes spans 1/40 of the tile. Keep the mullion spacing
     // close to 1.2 m even on wide podiums and the narrowest roof terraces.
     V2 repeat{std::round(width/(office ? 2.4f : 3.f))/columns,rows/levels};
-    if (!office && !mergeBase && floors>levels) {
-        // Above the first complete apartment sheet, change the tenants on
-        // a floor boundary. Keep the street windows fixed through LOD swaps.
-        float split=low+(high-low)*levels/floors;
-        cladding(wall,0,0,width,low,split,finish,{repeat.x,1},phase+V2{0,repeat.y-1});
+    if (transfer) {
+        // Change the lease and the glass at a slab joint. Anchor both crops
+        // to the roof so merging the shop into the wall never moves a room.
+        float split=low+(high-low)*transfer/floors;
+        float upper=float(floors-transfer)/levels;
+        cladding(wall,0,0,width,bottom,split,finish,{repeat.x,repeat.y-upper},phase+V2{0,upper});
         phase.x+=float(1+rooms.index(columns-1))/columns;
-        repeat.y-=1;
+        repeat.y=upper;
         bottom=split;
+        finish.glow*=rooms.range(.72f,1.31f);
+        finish.rough*=.74f;
+        finish.metal+=office ? .11f : .075f;
+        finish.color=mixColor(finish.color,office ? 0xc3e2f4 : 0x8297a3,office ? .32f : .43f);
     }
     cladding(wall,0,0,width,bottom,high,finish,repeat,phase);
 }
 
 void windowStoreys(Geo g,V2 size,float low,float high,int floors,Mat finish,
-                   std::uint32_t seed,bool mergeBase=false) {
+                   std::uint32_t seed,bool mergeBase=false,int transfer=0) {
     elevations(g,size,[&](Geo wall,float width,int side) {
-        glazedWall(wall,width,low,high,floors,finish,seed+side,mergeBase);
+        // The narrow balcony stacks keep their own glazing from top to bottom.
+        bool stack=transfer && width<12 && floors<=12;
+        Mat panes=finish;
+        if (stack) {
+            panes.color=mixColor(panes.color,0xa9bbc5,.36f);
+            panes.rough*=.78f;
+            panes.metal+=.09f;
+        }
+        glazedWall(wall,width,low,high,floors,panes,seed+side,mergeBase,stack ? 0 : transfer);
     });
 }
 
-void roofPlant(Geo roof,V2 size,float rise,Mat casing,int detail) {
-    if (detail==2) wrappedWalls(roof,size,0,rise,casing);
+void roofPlant(Geo roof,V2 size,float rise,Mat casing,int detail,bool screened=false) {
+    if (detail==2 || (detail && screened)) wrappedWalls(roof,size,0,rise,casing);
     else walls(roof,size,0,rise,casing);
     roofDeck(roof,size,rise,Flashing);
-    if (detail>0) return;
+    if (detail==2 || (detail && !screened)) return;
     Geo face=roof.local({size.x*.5f,0,0});
     cladding(face,.03f,0,size.y*.84f,.24f,rise-.2f,Seal);
+    if (detail) return;
     for (float z=.36f;z<rise-.24f;z+=.24f)
         cladding(face,.07f,0,size.y*.84f,z,z+.075f,Flashing);
     for (float sign : {-1.f,1.f}) {
@@ -585,13 +599,29 @@ void curtain(Geo g,V2 size,float low,float high,Mat windows,Mat trim,RGB accent,
     // The upper floors rely on the same occupied tile at all three distances.
     Mat backing=windows;
     if (detail<2) backing.glow*=podium ? .54f : .9f;
+    int interval=7+int((seed>>12)%4);
+    int transfer=0;
+    if (!podium && floors>=6) {
+        // Start the upper lease at a mechanical floor, or two storeys
+        // below the roof on short shafts without a mechanical floor.
+        transfer=std::min(interval-int(seed%3),floors-2);
+        while (2*transfer+interval<floors) transfer+=interval;
+        backing.metal+=.045f*((seed>>7)%4);
+        backing.rough-=.035f*((seed>>5)%4);
+        backing.color=mixColor(backing.color,trim.color,.16f);
+        if (detail==2 && !cut) {
+            float z=low+pitch*transfer;
+            float band=(transfer+seed%3)%interval==0 ? .78f : .34f;
+            wrappedWalls(g,size+V2{.21f,.21f},z,z+band,steel(mixColor(Seal.color,trim.color,.29f),.46f));
+        }
+    }
     if (!cut && !openDeck) roofDeck(g,size,high);
     if (detail==2 && podium) wrappedWalls(g,size+V2{.32f,.32f},high-.45f,high-.2f,lit(accent,3.5f));
     elevations(g,size,[&](Geo plane,float width,int side) {
         // Leave opposite corners open for the diagonal lift banks.
         width-=cut;
         Geo wall=cut ? plane.local({0,side%2 ? cut*.5f : -cut*.5f,0}) : plane;
-        glazedWall(wall,width,low,high,floors,backing,seed+side,podium && detail==2);
+        glazedWall(wall,width,low,high,floors,backing,seed+side,podium && detail==2,transfer);
         if (detail==2) return;
         Rng rooms{mixBits(seed+side+413)};
         unsigned rhythm=mixBits(seed+side);
@@ -603,7 +633,6 @@ void curtain(Geo g,V2 size,float low,float high,Mat windows,Mat trim,RGB accent,
         int usable=bays-int(riser);
         int first=riser && seed%2==0 ? 1 : 0;
         Mat spandrel{mixColor(0x36434f,trim.color,podium ? .56f : .32f),.46f,.61f,0,Surface::Metal};
-        int interval=7+int((seed>>12)%4);
         int previous=-1;
         for (int i=0;i<floors;++i) {
             float z=low+i*pitch;
@@ -621,6 +650,8 @@ void curtain(Geo g,V2 size,float low,float high,Mat windows,Mat trim,RGB accent,
                 cladding(wall,.075f,0,width,z,z+.34f,spandrel);
                 if (i>0 && (podium || z<32.f)) soffit(wall,width,.075f,z);
                 if (podium) cladding(wall,.075f,0,width,z+.34f,z+.39f,Seal);
+            } else if (transfer && i && (i==transfer || i%4==0)) {
+                cladding(wall,.075f,0,width,z,z+.34f,spandrel);
             }
             int span=std::min(usable,2+rooms.index(3));
             int start=first+rooms.index(usable-span+1);
@@ -692,6 +723,14 @@ void exchangeCourt(Geo g,V2 size,float z,Mat stone,Mat windows,std::uint32_t see
     roofDeck(court,{18,24},.12f,stone);
 }
 
+// Cut the top course from full metal sheets, keeping the seams plumb
+// even on the short returns under the inclined roof.
+void plantScreen(Geo g,V3 a,V3 b,float low,Mat trim) {
+    Mat screen{mixColor(trim.color,0x39444d,.39f),.44f,.54f,0,Surface::Metal};
+    float scale=sheetSize(screen),u=len(b.xy()-a.xy())/scale;
+    g.panel({a.xy(),low},{b.xy(),low},b,a,screen,{0,0},{u,0},{u,(low-b.z)/scale},{0,(low-a.z)/scale});
+}
+
 // A raked mechanical floor with a continuous light along the high parapet.
 void rake(Geo g,V2 size,float low,float high,RGB accent,Mat trim,int detail) {
     float x=size.x*.5f,y=size.y*.5f;
@@ -701,7 +740,7 @@ void rake(Geo g,V2 size,float low,float high,RGB accent,Mat trim,int detail) {
         float left=-width*.5f,right=width*.5f;
         float a=side==0 || side==3 ? heel : high;
         float b=side<2 ? high : heel;
-        wall.quad({0,left,low},{0,right,low},{0,right,b-.46f},{0,left,a-.46f},trim);
+        plantScreen(wall,{0,left,a-.46f},{0,right,b-.46f},low,trim);
         wall.quad({0,left,a-.46f},{0,right,b-.46f},{0,right,b},{0,left,a},lit(accent,6.4f));
         if (detail>0) return;
         for (float y0=left+.8f;y0<right-.3f;y0+=1.6f) {
@@ -830,8 +869,10 @@ void foldedRoof(Geo g,V2 size,float cut,float low,float shoulder,float high,floa
         if (i%3==1) liftBank(wall,width,low,shoulder,trim,accent,hotel,detail);
         bool line=detail<2 || i%3==(size.y>size.x ? 0 : 2);
         V3 lip=Up*(line ? .39f : 0);
-        g.quad({a.xy(),shoulder},{b.xy(),shoulder},b-lip,a-lip,trim);
+        plantScreen(g,a-lip,b-lip,shoulder,trim);
         if (line) g.quad(a-lip,b-lip,b,a,lit(accent,5.4f));
+        if (i%3!=1 && std::min(a.z,b.z)-shoulder>1.75f)
+            cladding(wall,.055f,0,width-.9f,shoulder+.23f,shoulder+1.03f,Seal);
         if (detail>0) continue;
         for (float u=.8f;u<width-.3f;u+=1.45f) {
             float z=lerp(a.z,b.z,u/width);
@@ -960,10 +1001,20 @@ void offices(Geo g,const Lot& lot,int detail) {
 
 void balconyStack(Geo wall,float y,float width,float low,float pitch,int count,
                   Mat trim,int detail) {
+    if (detail && count>=5) {
+        // Retain the two party walls at grazing angles as the rails drop out.
+        for (float side : {-1.f,1.f}) {
+            float end=y+side*width*.5f;
+            V3 a{0,end,low},b{1.08f,end,low},rise=Up*(count*pitch-.06f);
+            if (side>0) std::swap(a,b);
+            wall.quad(a,b,b+rise,a+rise,trim);
+        }
+    }
     for (int floor=0;floor<count;++floor) {
         float sill=low+floor*pitch;
         if (detail==1) {
-            cladding(wall,.28f,y,width,sill,sill+.46f,trim);
+            if (count>=5) cladding(wall,1.06f,y,width,sill,sill+1.01f,glass(0x344854));
+            else cladding(wall,.28f,y,width,sill,sill+.46f,trim);
             continue;
         }
         projection(wall,y,width,1.12f,sill,sill+.17f,Mat{0x9c9587,.72f,0,0,Surface::Concrete});
@@ -1163,6 +1214,33 @@ void cornerStoreys(Geo wall,float width,float pitch,int floors,Mat masonry,Mat t
     }
 }
 
+// The parapet hides the bottom of the fan housing. At distance close
+// the roof at the coping and omit the concealed faces of the well.
+void apartmentRoof(Geo roof,V2 size,float z,float overhead,Mat masonry,float hand,
+                   std::uint32_t seed,int detail) {
+    Rng plant{mixBits(seed^0x824b5au)};
+    float rim=plant.range(.31f,.68f);
+    Mat skirt=steel(mixColor(masonry.color,Flashing.color,plant.range(.32f,.91f)),.51f);
+    float deck=detail ? rim : 0;
+    if (detail) {
+        wrappedWalls(roof,size+V2{.16f,.16f},z-.23f,z+rim,skirt);
+        roofDeck(roof,size+V2{.16f,.16f},z+rim);
+    } else {
+        roofDeck(roof,size,z);
+        V2 inside=size-V2{.34f,.34f};
+        ledge(roof,inside,.25f,z-.23f,z+rim,skirt,Seal,0);
+        elevations(roof,inside,[&](Geo wall,float width,int) {
+            cladding(wall.local({},Pi),0,0,width,z,z+rim,RoofFelt);
+            cladding(wall,.27f,0,width+.5f,z+rim-.095f,z+rim,Zinc);
+        });
+    }
+    // Leave a maintenance path around the plenum, clear of the rear flue.
+    V2 casing{size.x*plant.range(.23f,.42f),std::min(size.y*plant.range(.47f,.7f),7.6f)};
+    V2 offset{(size.x-casing.x)*plant.range(-.32f,.28f),-hand*(size.y-casing.y)*.24f};
+    roofPlant(roof.local({offset,z+deck}),casing,overhead-.24f-deck,
+              steel(mixColor(0x37404b,skirt.color,.36f),.56f),detail,true);
+}
+
 void housing(Geo g,const Lot& lot,int detail) {
     bool market=lot.zone==Zone::Lantern;
     bool ridge=lot.zone==Zone::Highbank;
@@ -1186,19 +1264,48 @@ void housing(Geo g,const Lot& lot,int detail) {
     float eaves=terrace ? h-pitch : h;
     V2 upper=terrace ? size-V2{3,3} : size;
     Geo attic=g.local(terrace ? V3{-1.5f,hand*1.5f,0} : V3{});
-    if (detail<2) shopBase(g,size,1.18f,masonry,lot,detail);
-    windowStoreys(g,size,ShopTop,eaves,floors-int(terrace),rooms,lot.seed,detail==2);
-    roofDeck(g,size,eaves);
-    if (terrace) {
-        windowStoreys(attic,upper,eaves,h,1,rooms,mixBits(lot.seed));
-        roofDeck(attic,upper,h);
+    int storeys=floors-int(terrace);
+    int transfer=0;
+    if (storeys>=4) {
+        // Zinc, brick and salt-stained stone under the same window grid.
+        // Leave at least two complete storeys on either side of the belt.
+        constexpr RGB facing[]={0x9aaaae,0xc5907d,0xd6c4a9,0x778b90,0xb0b4aa};
+        RGB finish=facing[rng.index(std::size(facing))];
+        rooms.color=mixColor(rooms.color,finish,rng.range(.44f,.82f));
+        rooms.rough=rng.range(.31f,.49f);
+        rooms.metal=rng.range(.06f,.18f);
+        if (storeys>=6) transfer=std::min(12,storeys-2-rng.index(std::min(4,storeys-3)));
     }
-    Geo head=attic.local({-upper.x*.21f,-hand*upper.y*.18f,h});
-    if (overhead>0)
-        roofPlant(head,{3.4f,std::min(upper.y*.52f,5.6f)},overhead-.24f,masonry,detail);
+    if (detail<2) shopBase(g,size,1.18f,masonry,lot,detail);
+    windowStoreys(g,size,ShopTop,eaves,storeys,rooms,lot.seed,detail==2,transfer);
+    if (terrace) {
+        roofDeck(g,size,eaves);
+        windowStoreys(attic,upper,eaves,h,1,rooms,mixBits(lot.seed));
+    }
+    if (transfer) {
+        apartmentRoof(attic,upper,h,overhead,masonry,hand,lot.seed,detail);
+        if (detail<2 || storeys>=9) {
+            // Reinforce the change of cladding across both exposed flanks.
+            // The belt slips behind the flue and the existing corner drips.
+            float z=ShopTop+pitch*transfer;
+            Mat belt=steel(mixColor(0x2b3943,trim.color,.32f),.38f);
+            for (float side : {-1.f,1.f}) {
+                Geo wall=g.local({0,side*size.y*.5f,0},side*Pi*.5f);
+                cladding(wall,.095f,0,size.x,z-.22f,z+.18f,belt);
+                if (detail) continue;
+                soffit(wall,size.x,.095f,z-.22f);
+                cladding(wall,.105f,0,size.x,z+.11f,z+.18f,Zinc);
+            }
+        }
+    } else {
+        roofDeck(attic,upper,h);
+        Geo head=attic.local({-upper.x*.21f,-hand*upper.y*.18f,h});
+        if (overhead>0)
+            roofPlant(head,{3.4f,std::min(upper.y*.52f,5.6f)},overhead-.24f,masonry,detail);
+    }
     if (detail==2) return;
 
-    occupiedRooms(g,size,ShopTop,pitch,floors-int(terrace),lot.seed,detail);
+    occupiedRooms(g,size,ShopTop,pitch,storeys,lot.seed,detail);
     if (terrace) occupiedRooms(attic,upper,eaves,pitch,1,mixBits(lot.seed),detail);
     Geo street=g.local({size.x*.5f,0,0});
     Geo alley=g.local({-size.x*.5f,0,0},Pi);
@@ -1216,12 +1323,12 @@ void housing(Geo g,const Lot& lot,int detail) {
     float width=market ? size.y-3.34f : std::min(6.f,size.y*.42f);
     float offset=market ? -hand*1.5f : -hand*(size.y*.5f-width*.5f-.45f);
     if (pitch>=2.3f)
-        balconyStack(street,offset,width,ShopTop+.04f,pitch,floors-int(terrace),trim,detail);
+        balconyStack(street,offset,width,ShopTop+.04f,pitch,storeys,trim,detail);
     if (terrace)
         projection(street,0,size.y-.4f,.11f,eaves,eaves+.87f,glass(0x566171),false);
     if (!market && pitch>=2.3f)
         balconyStack(alley,-hand*(size.y*.5f-3.6f),5.4f,ShopTop,pitch,floors,trim,detail);
-    for (int i=0;i<floors-int(terrace);++i) {
+    for (int i=0;i<storeys;++i) {
         float z=ShopTop+pitch*i;
         Mat pane=(lot.seed+i)%3==1 ? glass() : lit(0xffcf94,2.7f);
         cladding(street,.38f,stair,.86f,z+pitch*.3f,z+pitch*.76f,pane);
@@ -1263,13 +1370,13 @@ void housing(Geo g,const Lot& lot,int detail) {
             if (corner)
                 party.quad({0,y-.6f,cap},{.16f,y-.6f,cap},{.16f,y+.6f,cap},{0,y+.6f,cap},Flashing);
         }
-        if (corner) cornerStoreys(party,size.x,pitch,floors-int(terrace),masonry,trim,lot.seed);
+        if (corner) cornerStoreys(party,size.x,pitch,storeys,masonry,trim,lot.seed);
         projection(party,0,size.x,.18f,ShopTop-.24f,ShopTop,trim);
         if (market)
             cladding(alley,.05f,side*(size.y*.25f+.46f),size.y*.5f-.92f,1.78f,1.9f,0x386989);
     }
     if (detail>0) return;
-    ledge(attic,upper,.08f,h-.23f,h,Flashing,trim,detail);
+    if (!transfer) ledge(attic,upper,.08f,h-.23f,h,Flashing,trim,detail);
     if (market) {
         float y=hand*(size.y*.5f-.62f);
         alley.tube({.28f,y,2.3f},{.28f,y,h+1.52f},.23f,Flashing,8);
