@@ -648,7 +648,53 @@ void poster(Geo g,Zone zone) {
     }
 }
 
-void displayStock(Geo g,int room,RGB light) {
+// Merchandise stands behind the sash. Vary both the grouping and the depth
+// so the spines and labels overlap differently on each approach.
+void shelfStock(Geo g,float z,float span,int room,unsigned seed,float depth=.23f) {
+    const bool books=room==2 || room==4;
+    const int count=books ? 5 : 3;
+    const float pitch=span/count;
+    Rng rng{seed};
+    for (int i=0;i<count;++i) {
+        float y=(i+.5f)*pitch-span*.5f;
+        float x=.074f+depth*(books ? rng.range(1.32f,1.49f) : rng.range(1.18f,1.84f));
+        float h=rng.range(.20f,books ? .32f : .36f);
+        float w=pitch*(books ? .95f : .85f);
+        RGB dye=(i+seed)%3==0 ? 0xb67346 : books ? 0x486069 : (seed&1) ? 0x973d30 : 0x47737c;
+        if (room==7 && depth>.15f) {
+            // Lacquer tea tins with slip lids, kept clear of the sash.
+            const float r=std::min(.094f,w*.45f);
+            const V3 base{x-depth*.5f,y,z};
+            g.tube(base,base+Up*(h-.025f),r,lit(dye,.47f),8,false);
+            g.tube(base+Up*(h-.025f),base+Up*h,r+.004f,brass,8);
+            front(g,base.x+r+.003f,y,z+h*.50f,r*.85f,h*.54f,lit(ivory,.71f));
+            continue;
+        }
+        shopBlock(g,x,y,z,depth,w,h,lit(dye,.56f));
+        front(g,x+.007f,y,z+h*.66f,w*.76f,books ? .035f : .083f,lit(ivory,.74f));
+    }
+}
+
+// Stack the wrapped tea boxes or folios below the open shelf. The stock
+// above sits farther back, clear of the two cabinet standards.
+void displayRack(Geo g,float base,int room,unsigned seed) {
+    const bool tea=room==7;
+    const Mat edging=tea ? brass : anodized;
+    for (float side : {-1.f,1.f})
+        shopBlock(g,.52f,side*.45f,base,.41f,.04f,.825f,edging);
+    transom(g,.11f,.515f,.86f,base+.355f,edging);
+    transom(g,.11f,.52f,.86f,base+.79f,edging);
+    shelfStock(g.local({0,-.058f,0}),base+.39f,tea ? .70f : .45f,room,seed);
+    const float rise=tea ? .134f : .082f;
+    for (int i=0;i<(tea ? 2 : 3);++i) {
+        const float x=.492f-.019f*i,z=base+rise*i;
+        const float y=(seed&1 ? .13f : -.13f)+.012f*i;
+        shopBlock(g,x,y,z,.315f,.48f,rise,i%2 ? anodized : lit(0x763e32,.47f));
+        front(g,x+.006f,y,z+rise*.5f,tea ? .082f : .45f,tea ? rise : .045f,lit(ivory,.61f));
+    }
+}
+
+void displayStock(Geo g,int room,RGB light,unsigned seed) {
     if (room==10 || room==14) {
         // Return bins with Rimehook's chipped corner and recessed grips.
         const bool catchBin=room==10;
@@ -664,12 +710,19 @@ void displayStock(Geo g,int room,RGB light) {
     } else if (room==9) {
         for (int row=0;row<2;++row) {
             const float z=.82f+row*.5f;
-            g.box({.5f,0,z},{.54f,2.31f,.04f},anodized);
+            if (row) {
+                transom(g,.23f,.77f,2.32f,z-.015f,anodized);
+                // The concealed task strip lights the row below the shelf.
+                g.quad({.58f,.98f,z-.056f},{.71f,.98f,z-.056f},
+                       {.71f,-.98f,z-.056f},{.58f,-.98f,z-.056f},lit(light,2.25f));
+            } else {
+                shopBlock(g,.77f,0,.80f,.54f,2.32f,.04f,anodized);
+            }
             for (int i=0;i<7;++i) {
                 const float y=(i-3)*.28f;
-                if (i==row*3+1) continue;
+                if (i==int((seed+row*3)%7)) continue;
                 const float h=i%3==1 ? .22f : .32f;
-                const float x=.56f+.035f*(i%2);
+                const float x=.56f+.035f*((seed+i)%3);
                 shopBlock(g,x,y,z+.02f,.18f,.23f,h,lit(i<3 ? 0x99584a : 0x466773,.5f));
                 front(g,x+.01f,y,z+.12f,.18f,.09f,lit(ivory,.76f));
             }
@@ -690,16 +743,17 @@ void displayStock(Geo g,int room,RGB light) {
             front(bag,.06f,0,1.79f,.09f,.025f,shadow);
         }
     } else if (room==1 || room==12 || room==3 || room==0) {
-        g.box({.53f,-.27f,.96f},{.22f,.075f,.34f},anodized);
+        stile(g,.42f,.64f,-.27f,.075f,.80f,1.08f,anodized);
         g.box({.6f,-.27f,1.31f},{.093f,.84f,.55f},rubber());
         front(g,.653f,-.27f,1.31f,.78f,.48f,lit(0x194556,.81f));
         for (int i=0;i<8;++i) {
             const float h=.08f+.036f*((i*3)%7);
             front(g,.662f,.02f-i*.08f,1.15f+h*.5f,.046f,h,lit(i==4?0xff9968:0x76cecf,1.46f));
         }
+        shopBlock(g,.725f,.65f,.8f,.39f,.54f,.60f,anodized);
         for (int i=0;i<3;++i) {
             const float z=.90f+i*.20f;
-            g.box({.53f,.65f,z},{.39f,.54f,.20f},anodized);
+            if (i) front(g,.731f,.65f,z-.10f,.54f,.013f,shadow);
             front(g,.735f,.65f,z,.36f,.057f,shadow);
             front(g,.742f,.46f,z,.028f,.034f,lit(light,1.55f));
         }
@@ -717,8 +771,12 @@ void displayStock(Geo g,int room,RGB light) {
             g.tube({.52f,y,.97f},{.52f,y,.992f},.14f,lacquer(0x862d24),7,false);
         }
     } else {
-        g.box({.54f,.52f,.98f},{.065f,.06f,.36f},brass);
+        stile(g,.51f,.57f,.52f,.06f,.80f,1.16f,brass);
         g.cone({.54f,.52f,1.15f},{.54f,.52f,1.44f},.24f,.145f,lit(light,2.28f),8);
+        if (room==2 || room==7) {
+            displayRack(g.local({.14f,-.36f,0}),.8f,room,seed);
+            return;
+        }
         for (int i=0;i<4;++i) {
             Geo book=g.local({.54f,-.39f,.845f+.085f*i},i%2 ? -.14f : .03f);
             book.box({0,0,0},{.32f,.49f,.084f},i%2 ? Mat{0x783930} : anodized);
@@ -813,9 +871,51 @@ float displayRail(int room) {
     return room==11 || room==15 ? .67f : -.77f;
 }
 
-void showWindow(Geo g,int room,RGB light,Mat trim,Mat frame) {
+// A recessed wash light behind the head rail. Only the underside of the
+// diffuser is visible at driving height, with a dark reveal around the lens.
+void caseLight(Geo g,float z,RGB light,float run) {
+    const Mat lining{mixColor(0x554f47,light,.32f),.62f,.08f,.47f};
+    g.quad({.06f,1.16f,z},{.83f,1.16f,z},{.83f,-1.16f,z},{.06f,-1.16f,z},lining);
+    const float w=run*.5f;
+    g.quad({.45f,w+.04f,z-.008f},{.665f,w+.04f,z-.008f},
+           {.665f,-w-.04f,z-.008f},{.45f,-w-.04f,z-.008f},shadow);
+    g.quad({.48f,w,z-.059f},{.635f,w,z-.008f},{.635f,-w,z-.008f},{.48f,-w,z-.059f},lit(light,3.8f));
+    for (float side : {-1.f,1.f}) {
+        const float y=side*w;
+        const V3 seam{.48f,y,z-.008f},lip{.48f,y,z-.059f},nose{.635f,y,z-.008f};
+        if (side>0) g.tri(seam,nose,lip,anodized);
+        else g.tri(seam,lip,nose,anodized);
+    }
+}
+
+// The marine sets at Lantern's repair shop are on the bench for tuning.
+// Leave the covers off the parts tray beside the receiver.
+void radioBench(Geo g,unsigned seed) {
+    Geo set=g.local({.55f,-.19f,.8f},seed&1 ? .12f : -.09f);
+    shopBlock(set,.155f,0,0,.31f,.84f,.39f,lit(0x786c53,.38f));
+    front(set,.163f,0,.195f,.795f,.342f,shadow);
+    for (int i=0;i<6;++i)
+        front(set,.17f,-.20f,.065f+i*.051f,.31f,.022f,anodized);
+    front(set,.17f,.175f,.265f,.34f,.105f,lit(0xffba6b,1.84f));
+    front(set,.176f,.135f,.265f,.013f,.10f,shadow);
+    for (float y : {.071f,.272f}) {
+        set.tube({.16f,y,.12f},{.21f,y,.12f},.054f,nickel,8);
+        front(set,.216f,y,.145f,.012f,.04f,shadow);
+    }
+    for (float y : {-.19f,.19f})
+        stile(set,-.032f,.032f,y,.032f,.39f,.49f,anodized);
+    set.box({0,0,.511f},{.064f,.412f,.042f},rubber());
+    shopBlock(g,.76f,.63f,.80f,.44f,.58f,.12f,steel(0x67727a));
+    front(g,.77f,.63f,.86f,.18f,.055f,ivory);
+    g.quad({.35f,.37f,.925f},{.73f,.37f,.925f},{.73f,.89f,.925f},{.35f,.89f,.925f},shadow);
+    for (float y : {.48f,.75f})
+        g.tube({.56f,y,.925f},{.56f,y,1.03f},.084f,brass,8);
+}
+
+void showWindow(Geo g,Zone zone,int room,RGB light,Mat trim,Mat frame,unsigned seed) {
     const bool paneled=room==11 || room==15 || room==2 || room==7;
-    g.box({.54f,0,.32f},{.96f,2.33f,.86f},paneled ? frame : stone);
+    // The plinth meets the jambs and is capped by the display deck.
+    stile(g,.99f,1.02f,0,2.32f,-.11f,.728f,paneled ? frame : stone);
     front(g,1.03f,0,.065f,2.32f,.17f,anodized);
     if (paneled) {
         front(g,1.03f,0,.402f,2.13f,.395f,shadow);
@@ -824,10 +924,26 @@ void showWindow(Geo g,int room,RGB light,Mat trim,Mat frame) {
         for (float y : {-.42f,.42f})
             front(g,1.03f,y,.41f,.015f,.52f,shadow);
     }
-    g.box({.56f,0,.775f},{1.06f,2.36f,.05f},trim);
-    front(g,1.03f,0,.67f,2.30f,.047f,shadow);
-    front(g,1.04f,0,.68f,2.23f,.014f,lit(light,2.7f));
-    displayStock(g,room,light);
+    const Mat deck{mixColor(0x71665a,light,.26f),.55f,.12f,.31f};
+    g.quad({.06f,-1.16f,.80f},{1.04f,-1.16f,.80f},{1.04f,1.16f,.80f},{.06f,1.16f,.80f},deck);
+    // Fold the cap over the plinth, leaving a shaded drip under the nose.
+    g.quad({1.09f,-1.16f,.78f},{1.09f,1.16f,.78f},{1.04f,1.16f,.80f},{1.04f,-1.16f,.80f},trim);
+    front(g,1.09f,0,.754f,2.32f,.052f,trim);
+    for (float y : {-1.16f,1.16f}) {
+        const V3 heel{.99f,y,.728f},nose{1.09f,y,.728f},lip{1.09f,y,.78f},cap{1.04f,y,.80f},end{.99f,y,.80f};
+        if (y>0) {
+            g.quad(heel,end,cap,nose,trim);
+            g.tri(nose,cap,lip,trim);
+        } else {
+            g.quad(heel,nose,cap,end,trim);
+            g.tri(nose,lip,cap,trim);
+        }
+    }
+    g.quad({1.02f,1.16f,.728f},{1.09f,1.16f,.728f},{1.09f,-1.16f,.728f},{1.02f,-1.16f,.728f},shadow);
+    front(g,1.03f,0,.696f,2.32f,.064f,shadow);
+    front(g,1.04f,0,.715f,2.23f,.018f,lit(light,1.65f));
+    if (zone==Zone::Lantern && room==14) radioBench(g,seed);
+    else displayStock(g,room,light,seed);
     const float rail=displayRail(room);
     for (float y : {rail,-rail}) {
         stile(g,.91f,1.005f,y,.046f,.80f,2.85f,trim);
@@ -837,16 +953,17 @@ void showWindow(Geo g,int room,RGB light,Mat trim,Mat frame) {
     // Only the narrow fanlight is reflective. Opaque glass across the
     // whole bay would hide the interior and all of the foreground stock.
     front(g,.97f,0,2.59f,2.31f,.33f,glass(mixColor(0x365469,light,.21f)));
-    transom(g,.895f,1.025f,2.32f,2.39f,trim);
+    transom(g,.83f,1.025f,2.32f,2.39f,trim);
+    caseLight(g,2.355f,light,paneled ? 1.16f : 1.86f);
     front(g,1.033f,0,2.39f,2.30f,.018f,shadow);
-    front(g,1.012f,0,2.72f,2.23f,.024f,lit(light,1.86f));
+    front(g,.99f,0,2.80f,2.32f,.10f,frame);
 }
 
 // The night clerk's rail is visible above the ticket slot. The unstaffed
 // baggage hatch next door has a roller pulled down to the parcel shelf.
 void stationCounter(Geo g,bool laundry) {
     if (laundry) {
-        displayStock(g.local({0,0,.10f}),15,ivory);
+        displayStock(g.local({0,0,.10f}),15,ivory,0);
         front(g,.86f,.76f,1.56f,.47f,.61f,anodized);
         front(g,.87f,.76f,1.64f,.41f,.35f,lit(ivory,1.22f));
         lettering(g,{.88f,.76f,1.70f},"NIGHT",.112f,shadow);
@@ -868,17 +985,20 @@ void stationCounter(Geo g,bool laundry) {
     lettering(g,{.84f,0,.68f},laundry ? "PAPER TICKETS" : "PARCELS",.174f,shadow);
 }
 
-void windowBay(Geo g,Zone zone,RGB light,bool branded,bool campaign,int room,Mat frame,unsigned choice) {
+void windowBay(Geo g,Zone zone,RGB light,bool branded,bool campaign,int room,Mat frame,unsigned choice,unsigned seed) {
     const bool food=room==8 || room==6;
     const Mat rails=zone==Zone::Crown ? brass : nickel;
     g.interior({.07f,0,1.53f},read,room,2.43f,2.62f,2.93f);
-    front(g,.09f,0,2.76f,2.33f,.07f,lit(light,3.35f));
     windowFrame(g,zone,frame,rails);
-    if (zone==Zone::Lantern && choice==0) return iceCounter(g);
-    if (zone==Zone::Northline && (branded || choice==3)) return stationCounter(g,branded);
+    const bool station=zone==Zone::Northline && (branded || choice==3);
+    const bool fish=zone==Zone::Lantern && choice==0;
     const bool collection=room==15 && (branded || zone==Zone::Northline);
-    if (!food && !collection && !campaign && !branded && room!=13)
-        return showWindow(g,room,light,rails,frame);
+    if (!food && !collection && !campaign && !branded && room!=13 && !fish && !station)
+        return showWindow(g,zone,room,light,rails,frame,seed);
+    caseLight(g,2.80f,light,food ? 1.04f : 1.74f);
+    front(g,.83f,0,2.825f,2.32f,.05f,frame);
+    if (fish) return iceCounter(g);
+    if (station) return stationCounter(g,branded);
     transom(g,.675f,.965f,2.32f,2.38f,rails);
     if (food) {
         counter(g,zone,branded,room);
@@ -927,8 +1047,8 @@ void shelves(Geo g,RGB light,RGB tube,unsigned seed) {
     }
     for (int row=0;row<3;++row) {
         float z=.65f+row*.53f;
-        g.box({.40f,0,z},{.56f,2.18f,.065f},anodized);
-        front(g,.69f,0,z,2.11f,.025f,lit(light,4));
+        transom(g,.12f,.68f,2.16f,z,anodized);
+        front(g,.69f,0,z,2.11f,.025f,lit(light,1.84f));
         const bool bottles=row==1 || (row==2 && (seed&1));
         const int count=bottles ? 8 : 6;
         const int gap=stock.index(count+3);
@@ -939,10 +1059,15 @@ void shelves(Geo g,RGB light,RGB tube,unsigned seed) {
             float h=bottles ? .26f : .31f+.055f*((j/2+row)%2);
             float w=pitch*(bottles?.64f:.88f);
             float x=.54f+.04f*(j%2);
-            Mat label=lit((j/3+row)%2 ? tube : ivory,1.48f);
-            shopBlock(g,x,y,z+.0325f,.15f,w,h,lit(row==0?0x913a27:0x293945,.37f));
-            if (bottles) front(g,x,y,z+h+.09f,w*.43f,.114f,shadow);
-            front(g,x+.01f,y,z+.17f,w*.96f,.10f,label);
+            Mat label=lit((j/3+row)%2 ? mixColor(tube,ivory,.28f) : ivory,.91f);
+            const Mat stockFinish=lit(row==0?0x913a27:0x293945,.37f);
+            shopBlock(g,x,y,z+.035f,.15f,w,h,stockFinish);
+            if (bottles) {
+                const float neck=z+h+.035f;
+                shopBlock(g,x-.04f,y,neck,.07f,.07f,.091f,stockFinish);
+                front(g,x-.035f,y,neck+.083f,.074f,.026f,brass);
+            }
+            front(g,x+.006f,y,z+.17f,w*.96f,.10f,label);
         }
     }
     for (float y : {-.75f,.56f}) {
@@ -972,15 +1097,15 @@ void displayCase(Geo g,Zone zone,RGB light,RGB tube,unsigned seed,bool machine,i
     const Mat rails=zone==Zone::Crown ? brass : nickel;
     windowFrame(g,zone,frame,rails);
     if (!machine && room!=9) {
-        showWindow(g,room,light,rails,frame);
+        showWindow(g,zone,room,light,rails,frame,seed);
         return;
     }
     if (machine) {
         kiosk(g,tube,(seed>>12)%8);
     } else {
-        g.box({.53f,0,.17f},{.98f,2.31f,.86f},stone);
+        shopBlock(g,1.02f,0,-.26f,.98f,2.31f,.86f,stone);
         shelves(g,light,tube,seed);
-        g.box({.90f,0,1.49f},{.086f,.047f,1.85f},nickel);
+        stile(g,.857f,.943f,0,.047f,.6f,2.375f,nickel);
     }
     g.box({.51f,0,2.59f},{.96f,2.34f,.43f},anodized);
     front(g,1,0,2.59f,2.21f,.34f,lit(tube,1.46f));
@@ -1006,9 +1131,16 @@ void reveal(Geo g,float w,float depth,RGB light,unsigned seed) {
     front(g,depth+.085f,0,2.95f,w,.042f,anodized);
     g.quad({depth-.04f,half,2.929f},{depth+.085f,half,2.929f},
            {depth+.085f,-half,2.929f},{depth-.04f,-half,2.929f},anodized);
+    // A sloped lens faces the walk. The timber soffit behind it picks up
+    // the lamp color, even when the canopy hides the source from above.
+    const Mat lining{mixColor(0x584a3e,light,.27f),.61f,.07f,.32f};
+    g.quad({.06f,half,2.79f},{depth-.04f,half,2.79f},
+           {depth-.04f,-half,2.79f},{.06f,-half,2.79f},lining);
     const float run=w*(.38f+.12f*((seed>>2)%5));
     const float offset=(w-run)*(seed&1 ? .39f : -.39f);
-    front(g,depth-.028f,offset,2.90f,run,.043f,lit(light,2.9f+.54f*((seed>>10)%5)));
+    const float a=offset-run*.5f,b=offset+run*.5f;
+    g.quad({depth-.037f,b,2.843f},{depth+.038f,b,2.90f},
+           {depth+.038f,a,2.90f},{depth-.037f,a,2.843f},lit(light,2.9f+.42f*((seed>>10)%5)));
 }
 
 // Keep each atlas sample at the same world position across the LOD swap.
@@ -1047,34 +1179,18 @@ void windowBox(Geo g,float sill,unsigned seed) {
     }
 }
 
-// Merchandise stands behind the sash. Vary both the grouping and the depth
-// so the spines and labels overlap differently on each approach.
-void shelfStock(Geo g,float z,float span,int room,unsigned seed,float depth=.23f) {
-    const bool books=room==2 || room==7 || room==4;
-    const int count=books ? 5 : 3;
-    const float pitch=span/count;
-    Rng rng{seed};
-    for (int i=0;i<count;++i) {
-        float y=(i+.5f)*pitch-span*.5f;
-        float x=.074f+depth*rng.range(1.18f,1.84f);
-        float h=rng.range(.22f,books ? .42f : .36f);
-        float w=pitch*(books ? .95f : .85f);
-        RGB dye=(i+seed)%3==0 ? 0xb67346 : books ? 0x486069 : (seed&1) ? 0x973d30 : 0x47737c;
-        shopBlock(g,x,y,z,depth,w,h,lit(dye,.56f));
-        front(g,x+.007f,y,z+h*.66f,w*.76f,books ? .035f : .083f,lit(ivory,.74f));
-    }
-}
-
 void lounge(Geo g,float width,int panes,RGB light,RGB tube,bool freight,unsigned seed,int room,Zone zone) {
     const float pitch=width/panes;
     const float sill=freight ? .97f : .59f+.11f*(seed%4);
     const float w=width*.5f;
     front(g,.70f,0,(sill+.4f)*.5f,width,sill-.4f,anodized);
     const Mat trim=zone==Zone::Crown || zone==Zone::Lantern ? brass : nickel;
+    g.quad({.70f,w,sill-.034f},{.757f,w,sill-.034f},{.757f,-w,sill-.034f},{.70f,-w,sill-.034f},shadow);
     front(g,.71f,0,sill-.074f,width,.079f,shadow);
     front(g,.72f,0,sill-.049f,width-.18f,.022f,lit(freight ? tube : light,1.52f));
-    front(g,.757f,0,sill-.017f,width,.034f,trim);
-    g.quad({.06f,-w,sill},{.757f,-w,sill},{.757f,w,sill},{.06f,w,sill},nickel);
+    g.quad({.757f,-w,sill-.034f},{.757f,w,sill-.034f},{.70f,w,sill},{.70f,-w,sill},trim);
+    g.quad({.06f,-w,sill},{.70f,-w,sill},{.70f,w,sill},{.06f,w,sill},
+           Mat{mixColor(0x756a5d,light,.24f),.52f,.19f,.28f});
     for (int i=0;i<panes;++i) {
         const float y=(i+.5f)*pitch-w;
         const float offset=(seed&32 ? -.27f : .27f)*pitch;
@@ -1674,12 +1790,12 @@ void shopGeometry(Tile& out,const Lot& lot,int detail) {
         Geo window=g.local({0,display,0});
         if (closed && market) marketGate(window,frame);
         else if (closed) rollerDoor(window,3,zone,false);
-        else windowBay(window,zone,light,branded,campaign,room,frame,choice);
+        else windowBay(window,zone,light,branded,campaign,room,frame,choice,style);
         if (wide) {
             Geo bay=g.local({0,other,0});
             if (service && market) marketGate(bay,frame);
             else if (service) rollerDoor(bay,3,zone,false);
-            else displayCase(bay,zone,light,tube,layout,vending,sideRoom,frame);
+            else displayCase(bay,zone,shopLight(zone,sideRoom),tube,layout,vending,sideRoom,frame);
         }
     }
     fascia(g.local({0,signY,signZ}),zone,signWidth,layout>>5,branded,closed,tube,name,paint);

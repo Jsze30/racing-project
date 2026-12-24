@@ -322,18 +322,18 @@ void Geo::interior(V3 center, V3 read, int room, float width, float height, floa
     const bool mirror = (view & 2u) != 0;
     const int row = room / 4 + (view & 1u ? 4 : 0);
     const V2 topLeft{(room % 4) * .25f + (mirror ? .244f : .006f), row * .125f + .003f};
-    quad(center - side + rise, center + side + rise, center + side - rise, center - side - rise,
-         {0xffffff,.39f,.02f,power,Surface::Interior}, {mirror ? -.238f : .238f,.119f}, topLeft);
-
-    if (!plaza || frame.origin.z!=6.f) return;
-    // Linear mean light from each of the two interior atlases, encoded for
-    // vertex tint. Keep the source color tied to the actual room variant.
+    // Carry the room's mean radiance on the pane and pavement. The
+    // material traces its interior in pane space instead of displaying a photo.
     constexpr RGB floorLight[2][16]{
         {0x52321b,0x153336,0x4a2b1d,0x515155,0x4c2e1b,0x1a2b42,0x5e3035,0x673f1f,
          0x562d20,0x47524a,0x486177,0x402a2d,0x1f3163,0x6e4226,0x543d34,0x56707d},
         {0x5c3f30,0x2a1d52,0x393d2c,0x5c4d45,0x834e25,0x253352,0x6f2e19,0x515039,
          0x78442f,0x936e46,0x556a8c,0x683c3f,0x39717e,0x7d4d2d,0x5b3f30,0x396e69}
     };
+    const RGB tintColor=floorLight[view&1u][room];
+    quad(center - side + rise, center + side + rise, center + side - rise, center - side - rise,
+         {tintColor,.28f,.085f,power,Surface::Interior}, {mirror ? -.238f : .238f,.119f}, topLeft);
+    if (!plaza || frame.origin.z!=6.f) return;
     // Only the exposed side bays have this much clear paving. Fade out
     // under the sill and across the stone before reaching the raised walk.
     const V3 outward=unit(cross(Up,read));
@@ -343,7 +343,6 @@ void Geo::interior(V3 center, V3 read, int room, float width, float height, floa
     const V3 edge=frame.point(center+outward*reach);
     const V3 across=frame.vector(side);
     if (terrainAt((edge-across).xy())!=6.f || terrainAt((edge+across).xy())!=6.f) return;
-    const RGB tintColor=floorLight[view&1u][room];
     constexpr float lateral[]{-1.f,-.56f,.56f,1.f};
     for (const auto [distance,amount] : profile) {
         for (float t : lateral) {

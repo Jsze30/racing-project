@@ -1,0 +1,78 @@
+// Architectural lines on the authored grid. Derivatives belong to the
+// continuous coordinates so a floor seam never changes the filter width.
+float2 stride = Housing > .5 ? float2(16,12) : float2(40,40);
+float2 uv = WindowUV * stride;
+float2 pix = clamp(fwidth(uv),.00001,2);
+float2 bay = frac(uv);
+float2 f = abs(bay - .5);
+float2 fade = 1 - smoothstep(.22,.62,pix);
+float2 halfSpan = Housing > .5 ? float2(.25,.407) : float2(.474,.435);
+float midWidth = lerp(.017,.012,Housing);
+float2 inside = saturate((halfSpan - f) / pix + .5);
+float midPost = saturate((f.x - midWidth) / pix.x + .5);
+float xPane = lerp(2*(halfSpan.x-midWidth), inside.x*midPost,fade.x);
+float yPane = lerp(2*halfSpan.y, inside.y, fade.y);
+float aperture = xPane * yPane;
+float nearView = fade.x * fade.y;
+float2 seedUV = floor(uv);
+float3 hash = frac(float3(seedUV.xyx) * float3(.1031,.1030,.0973));
+hash += dot(hash, hash.yzx+33.33);
+float3 seed = frac((hash.xxy+hash.yxx)*hash.zyx);
+float2 eye = -ToEye.xy / max(abs(ToEye.z),.14);
+float2 inset = bay + eye * lerp(float2(.103,.081),float2(.206,.185),Housing);
+float2 insetEdge = halfSpan - abs(inset - .5);
+float reveal = saturate(.5+min(insetEdge.x/pix.x,insetEdge.y/pix.y));
+float cavity = lerp(1.,.28 + .72*reveal,nearView);
+float detail = 1 - smoothstep(.023,.15,max(pix.x,pix.y));
+// The head, sill and shadow return are separate from the glass. A
+// shallow rebate keeps them directional even when the sun moves.
+float upper = halfSpan.y + bay.y - .5;
+float lower = .5 + halfSpan.y - bay.y;
+float slab = (1 - yPane);
+float sill = saturate((.018 - abs(lower + .012))/pix.y+.5) * fade.y;
+float header = 1 - smoothstep(.005,.10,upper);
+float jamb = saturate((.017 - abs(halfSpan.x-f.x+.008))/pix.x+.5) * fade.x;
+float flange = saturate((.006-abs(f.x-midWidth+.008))/pix.x+.5)*fade.x;
+float trim = saturate(sill + (jamb + flange) * yPane);
+float shade = 1 - .56 * header * fade.y;
+
+// Glazing and hard metal profiles have different specular lobes.
+// The glass stays dark at normal incidence and picks up sky at grazing angles.
+float fresnel = pow(1 - saturate(abs(ToEye.z)),4);
+float tintShift = lerp(1.,.87 + .28*seed.x,nearView);
+float3 glass = float3(.030,.066,.091) * (1 + .57 * saturate(-ToEye.y + .22) + .64*fresnel);
+glass *= tintShift * cavity * shade;
+float3 frame = float3(.074,.098,.130) * (.78 + Grain * .68);
+float3 masonry = clamp(Fabric * .97 + .055,.045,.68);
+float3 casing = lerp(frame,masonry,Housing);
+casing *= .76 + .32 * Relief;
+casing = lerp(casing,float3(.205,.237,.264),saturate(trim*.78));
+float3 albedo = lerp(casing, glass, aperture);
+albedo *= 1 - (.33 - .17 * Housing)*slab;
+albedo += float3(.021,.031,.042) * trim;
+WindowFinish = float3(
+    lerp(lerp(.345,.685,Housing) + (Grain-.35)*.26,.123+seed.z*.047*nearView,aperture),
+    lerp(lerp(.45,.036,Housing),.18,aperture),
+    saturate((.78+.22*Porosity)*lerp(1.,shade*cavity,aperture*.54)));
+float2 bevel = float2(-sign(bay.x-.5)*jamb*.24 + sign(bay.x-.5)*flange*.16,
+                       sill*.32 - header*aperture*fade.y*.11);
+float2 slope = FineNormal.xy*lerp(.78,.067,aperture) + bevel;
+WindowNormal = normalize(float3(slope,1.0));
+
+// Occupancy comes from the bay averages baked with the building.
+// Use the integrated light below one pixel. Keep rows and columns
+// independent all the way through the transition to the filtered mip.
+float blindTop = (.12 + .62*seed.y) * step(.45, seed.z);
+float blind = saturate((blindTop - inset.y)/pix.y+.5);
+float slat = saturate((.14-abs(frac(inset.y*16)-.5))/(16*pix.y)+.5);
+float edge = min(min(inset.x,1-inset.x),min(inset.y,1-inset.y));
+float backing = .82 + .24*inset.y;
+float lightShelf = saturate((.018-abs(inset.y-.217))/pix.y+.5) * step(.072,edge);
+float railShade = .45 * saturate((inset.y-(.67 + .09*seed.x))/pix.y+.5);
+float light = lerp(1.,lerp(backing + lightShelf*1.24 - railShade,.39+.28*slat,blind),detail);
+float3 roomTone = lerp(float3(1.32,1.0,.68),float3(.64,1.02,1.32),seed.x);
+float resolved = RoomPower * aperture * cavity * shade * light;
+float3 closeGlow = resolved * roomTone * 1.19;
+float3 average = IntegratedPower * lerp(float3(1,1,1),roomTone,.51*nearView);
+WindowLight = lerp(average,closeGlow,nearView);
+return saturate(albedo);

@@ -42,6 +42,9 @@ PACKS = {
     ),
 }
 MAPS = {"Color": "Color", "Normal": "NormalDX", "Roughness": "Roughness"}
+# Height and cavity data are baked into companion material masks by AuthorCity.
+HEIGHT_SURFACES = {"Concrete", "FacadeA", "FacadeB", "Metal", "Rock"}
+AO_SURFACES = {"Rock", "FacadeA", "Asphalt"}
 MAX_PACK_BYTES = 128 * 1024 * 1024
 MAX_MAP_BYTES = 40_000_000
 
@@ -94,7 +97,12 @@ def prepare(cache: Path) -> None:
     with tempfile.TemporaryDirectory(dir=OUTPUT.parent) as folder:
         for surface, (stem, digest) in PACKS.items():
             with zipfile.ZipFile(verified_pack(cache, stem, digest)) as pack:
-                for suffix, channel in MAPS.items():
+                channels = MAPS.copy()
+                if surface in HEIGHT_SURFACES:
+                    channels["Height"] = "Displacement"
+                if surface in AO_SURFACES:
+                    channels["AO"] = "AmbientOcclusion"
+                for suffix, channel in channels.items():
                     member = pack.getinfo(f"{stem}_{channel}.jpg")
                     if not 0 < member.file_size < MAX_MAP_BYTES:
                         raise ValueError(f"Invalid size for {member.filename}")

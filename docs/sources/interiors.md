@@ -1,10 +1,10 @@
 # Port Sable interiors
 
 The [first room sheet](../../Content/SourceArt/Surfaces/Interiors.png) and [second room sheet](../../Content/SourceArt/Surfaces/InteriorsB.png) were made with OpenAI's built-in image generation tool for this project.
-The tiles form the back walls of selected interiors behind real shelving, window frames and furniture.
-Each row contains four spaces for a particular use, from office floors to the city's late-night services.
-The two sheets use the same layout so a tailor can have different furniture at different addresses.
-The material build packs both into a single texture.
+The sheets supplied the original color references for 32 room palettes.
+The game keeps these colors in the window mesh.
+The [room shader](../../Source/NightspanEditor/Rooms.ush) calculates walls, floors, counters, shelving and pendant lights from the viewing angle and the dimensions of each pane.
+The sheets remain here for provenance and are no longer imported by the material build.
 
 ## First sheet
 

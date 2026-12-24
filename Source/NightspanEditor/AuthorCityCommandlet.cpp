@@ -1,6 +1,7 @@
 #include "AuthorCityCommandlet.h"
 #include "Frost.h"
 #include "HarborClouds.h"
+#include "HarborWater.h"
 
 #include "../Nightspan/Drive/NSMesh.h"
 #include "AssetCompilingManager.h"
@@ -12,11 +13,16 @@
 #include "ImageUtils.h"
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialExpressionAbs.h"
 #include "Materials/MaterialExpressionAdd.h"
+#include "Materials/MaterialExpressionBumpOffset.h"
 #include "Materials/MaterialExpressionCameraVectorWS.h"
 #include "Materials/MaterialExpressionComponentMask.h"
+#include "Materials/MaterialExpressionConstant.h"
+#include "Materials/MaterialExpressionConstant2Vector.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionCustom.h"
+#include "Materials/MaterialExpressionFrac.h"
 #include "Materials/MaterialExpressionFresnel.h"
 #include "Materials/MaterialExpressionLinearInterpolate.h"
 #include "Materials/MaterialExpressionMax.h"
@@ -32,6 +38,7 @@
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #include "Materials/MaterialExpressionTextureSampleParameterCube.h"
+#include "Materials/MaterialExpressionTime.h"
 #include "Materials/MaterialExpressionTransform.h"
 #include "Materials/MaterialExpressionUtils.h"
 #include "Materials/MaterialExpressionVertexColor.h"
@@ -113,10 +120,68 @@ bool SaveAsset(UObject* Asset) {
     return true;
 }
 
-UTexture2D* ImportTexture(const FString& Name, TextureCompressionSettings Compression, bool Atlas = false) {
+// Keep only the amount of light in each bay. The window openings, frames
+// and shade are drawn in the material, independent of source resolution.
+// Reproject the same energy onto the exact grid for the subpixel mips.
+bool FacadeMask(Surface Slot, const FImage& Color, const FImage& Roughness, FImage& Mask) {
+    const bool Housing = Slot == Surface::FacadeA;
+    const int32 Size = Housing ? 1024 : 2048;
+    const int32 Columns = Housing ? 16 : 40, Rows = Housing ? 12 : 40;
+    if (Color.SizeX < Size || Color.SizeX != Color.SizeY ||
+        (Housing && (Roughness.SizeX != Color.SizeX || Roughness.SizeY != Color.SizeY))) {
+        UE_LOG(LogAuthorCity, Error, TEXT("Invalid facade map for %d bays"), Columns);
+        return false;
+    }
+    const auto Pixels = Color.AsBGRA8();
+    const float HalfWidth = Housing ? .25f : .474f;
+    const float HalfHeight = Housing ? .407f : .435f;
+    const float Sash = Housing ? .012f : .017f;
+    const float OpenFraction = 4.f * (HalfWidth - Sash) * HalfHeight;
+    TArray<float> Levels;
+    Levels.SetNumZeroed(Columns * Rows);
+    for (int32 Row = 0; Row < Rows; ++Row) {
+        const int32 Y0 = Row * Color.SizeY / Rows, Y1 = (Row+1) * Color.SizeY / Rows;
+        for (int32 Col = 0; Col < Columns; ++Col) {
+            const int32 X0 = Col * Color.SizeX / Columns, X1 = (Col+1) * Color.SizeX / Columns;
+            double Sum = 0;
+            for (int32 Y = Y0; Y < Y1; ++Y) {
+                for (int32 X = X0; X < X1; ++X) {
+                    const int32 Index = Y * Color.SizeX + X;
+                    const FLinearColor RGB = FLinearColor::FromSRGBColor(Pixels[Index]);
+                    if (Housing) {
+                        const float Pane = FMath::Clamp((.42f - Roughness.RawData[Index] / 255.f) * 3.5f,0.f,1.f);
+                        Sum += Pane * (RGB * 8.f).GetClamped().GetLuminance();
+                    } else {
+                        Sum += 2.1f * RGB.GetLuminance();
+                    }
+                }
+            }
+            Levels[Row * Columns + Col] = FMath::Clamp(
+                float(Sum / ((X1 - X0) * (Y1 - Y0) * OpenFraction)), 0.f, 1.f);
+        }
+    }
+    Mask.Init(Size, Size, ERawImageFormat::G8, EGammaSpace::Linear);
+    auto Values = Mask.AsG8();
+    for (int32 Y = 0; Y < Size; ++Y) {
+        const float V = (Y + .5f) * Rows / Size;
+        const bool Pane = FMath::Abs(FMath::Frac(V) - .5f) < HalfHeight;
+        for (int32 X = 0; X < Size; ++X) {
+            const float U = (X + .5f) * Columns / Size;
+            const float Jamb = FMath::Abs(FMath::Frac(U) - .5f);
+            const bool Open = Pane && Jamb > Sash && Jamb < HalfWidth;
+            const float Light = Levels[int32(V)*Columns + int32(U)];
+            Values[Y * Size + X] = Open ? FColor::QuantizeUNormFloatTo8(Light) : 0;
+        }
+    }
+    return true;
+}
+
+UTexture2D* TextureFromImage(const FString& Name, const FImage& Image, TextureCompressionSettings Compression,
+                             bool Atlas = false, bool Sheet = false);
+
+UTexture2D* ImportTexture(const FString& Name, TextureCompressionSettings Compression, bool Atlas, FImage* Retain) {
     const bool Foliage = Name == TEXT("Foliage");
-    const bool Interiors = Name == TEXT("Interiors");
-    const bool Sheet = Atlas || Foliage || Name == TEXT("Campaigns") || Interiors;
+    const bool Sheet = Atlas || Foliage || Name == TEXT("Campaigns");
     const bool Gray = Compression == TC_Grayscale;
     auto ReadImage = [&](const FString& Stem, FImage& Image) {
         const FString File = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("SourceArt"),
@@ -136,17 +201,15 @@ UTexture2D* ImportTexture(const FString& Name, TextureCompressionSettings Compre
     };
     FImage Image;
     if (!ReadImage(Name, Image)) return nullptr;
-    if (Interiors) {
-        // Stack corresponding sets of rooms so all windows share one sampler and material.
-        FImage Alternate;
-        if (!ReadImage(Name + TEXT("B"), Alternate)) return nullptr;
-        if (Image.SizeX != Alternate.SizeX || Image.SizeY != Alternate.SizeY) {
-            UE_LOG(LogAuthorCity, Error, TEXT("Both interior sheets must have identical dimensions"));
-            return nullptr;
-        }
-        Image.RawData.Append(Alternate.RawData);
-        Image.SizeY += Alternate.SizeY;
-    }
+    UTexture2D* Texture = TextureFromImage(Name, Image, Compression, Atlas, Sheet);
+    if (Retain) *Retain = MoveTemp(Image);
+    return Texture;
+}
+
+UTexture2D* TextureFromImage(const FString& Name, const FImage& Image, TextureCompressionSettings Compression,
+                             bool Atlas, bool Sheet) {
+    const bool Foliage = Name == TEXT("Foliage");
+    const bool Gray = Compression == TC_Grayscale;
     UTexture2D* Texture = OpenAsset<UTexture2D>(TEXT("T_NS_") + Name);
     if (!Texture) return nullptr;
     if (Texture->IsCompiling()) Texture->BlockOnAnyAsyncBuild();
@@ -154,6 +217,10 @@ UTexture2D* ImportTexture(const FString& Name, TextureCompressionSettings Compre
     Texture->Source.Init(Image.SizeX, Image.SizeY, 1, 1, Gray ? TSF_G8 : TSF_BGRA8, Image.RawData.GetData());
     Texture->CompressionSettings = Compression;
     Texture->SRGB = Compression == TC_Default;
+    // Retain the full albedo and normal maps. Broad relief and occlusion
+    // are deliberately coarser to keep the shared-memory preset small.
+    if (Name.EndsWith(TEXT("_Height")) || Name.EndsWith(TEXT("_AO")))
+        Texture->MaxTextureSize = 2048;
     Texture->bFlipGreenChannel = false; // The source normals are already DirectX.
     Texture->AddressX = Sheet ? TA_Clamp : TA_Wrap;
     Texture->AddressY = Sheet ? TA_Clamp : TA_Wrap;
@@ -185,6 +252,31 @@ UTexture2D* CloudTexture() {
     Texture->CompressionSettings = TC_Masks;
     Texture->SRGB = false;
     Texture->AddressX = Texture->AddressY = TA_Wrap;
+    Texture->NeverStream = true;
+    Texture->MipGenSettings = TMGS_SimpleAverage;
+    Texture->PostEditChange();
+    return Texture;
+}
+
+UTexture2D* WaterTexture(const FString& Name) {
+    const bool Flow = Name == TEXT("HarborFlow");
+    UTexture2D* Texture = OpenAsset<UTexture2D>(TEXT("T_NS_") + Name);
+    if (!Texture) return nullptr;
+    if (Texture->IsCompiling()) Texture->BlockOnAnyAsyncBuild();
+    constexpr int32 Size = HarborWaterSize;
+    TArray<FColor> Texels;
+    Texels.Reserve(Size * Size);
+    for (int Y = 0; Y < Size; ++Y)
+        for (int X = 0; X < Size; ++X) Texels.Add(Flow ? harborFlow(X,Y) : harborWave(X,Y));
+
+    Texture->PreEditChange(nullptr);
+    Texture->Source.Init(Size, Size, 1, 1, TSF_BGRA8, reinterpret_cast<const uint8*>(Texels.GetData()));
+    // Preserve the two independent signed velocities through the mip chain.
+    Texture->CompressionSettings = Flow ? TC_VectorDisplacementmap : TC_Normalmap;
+    Texture->SRGB = false;
+    Texture->bFlipGreenChannel = false;
+    Texture->AddressX = Texture->AddressY = Flow ? TA_Clamp : TA_Wrap;
+    Texture->LODGroup = Flow ? TEXTUREGROUP_World : TEXTUREGROUP_WorldNormalMap;
     Texture->NeverStream = true;
     Texture->MipGenSettings = TMGS_SimpleAverage;
     Texture->PostEditChange();
@@ -337,46 +429,149 @@ public:
         return Sky;
     }
 
-    Expr* InteriorUV() {
+    Expr* TangentEye() {
         auto* View = Node<UMaterialExpressionTransform>();
         View->Input.Connect(0, Node<UMaterialExpressionCameraVectorWS>());
         View->TransformSourceType = TRANSFORMSOURCE_World;
         View->TransformType = TRANSFORM_Tangent;
-        auto* Room = Node<UMaterialExpressionCustom>();
-        Room->Description = TEXT("Recessed windows");
-        Room->OutputType = CMOT_Float2;
-        Room->Inputs.SetNum(2);
-        Room->Inputs[0].InputName = TEXT("WindowUV");
-        Room->Inputs[0].Input.Connect(0, UV(0));
-        Room->Inputs[1].InputName = TEXT("ToEye");
-        Room->Inputs[1].Input.Connect(0, View);
-        // Each room occupies one cell of the 4x8 sheet. Follow the ray
-        // through the pane to the first wall, keeping the atlas gutter.
-        Room->Code =
-            TEXT("float2 grid = float2(4.0, 8.0);\n")
-            TEXT("float2 anchor = floor(WindowUV * grid) + 0.5;\n")
-            TEXT("float2 entry = clamp((WindowUV * grid - anchor) / 0.476, -1.0, 1.0);\n")
-            TEXT("float2 ray = -ToEye.xy;\n")
-            TEXT("float slope = max(abs(ToEye.z), 0.0001);\n")
-            TEXT("float2 edge = (1.0 - sign(ray) * entry) / max(abs(ray), 0.0001);\n")
-            TEXT("float depth = min(0.58 / slope, min(edge.x, edge.y));\n")
-            TEXT("float2 hit = (entry + depth * ray) / (1.0 + 0.52 * depth * slope);\n")
-            TEXT("return (anchor + 0.476 * clamp(hit, -1.0, 1.0)) / grid;");
-        return Room;
+        return View;
     }
 
-    Expr* Waves(UTexture2D* Detail) {
-        // Stretch two different frequencies along the harbor and drift them out of phase.
-        auto Layer = [&](float U, float V, float Speed) {
-            auto* Pan = Node<UMaterialExpressionPanner>();
-            Pan->Coordinate.Connect(0, UV(0, U, V));
-            Pan->SpeedY = Speed;
-            Pan->bFractionalPart = true;
-            return Sample(Detail, Pan);
+    UMaterialExpressionCustom* WindowShader(const TCHAR* Source) {
+        auto* Shader = Node<UMaterialExpressionCustom>();
+        Shader->Description = Source;
+        Shader->OutputType = CMOT_Float3;
+        const FString File = FPaths::ProjectDir() / TEXT("Source/NightspanEditor") / Source;
+        if (!FFileHelper::LoadFileToString(Shader->Code, *File)) {
+            UE_LOG(LogAuthorCity, Error, TEXT("Missing window shader %s"), *File);
+            Connected = false;
+        }
+        Shader->Inputs.Reset();
+        ShaderInput(Shader,TEXT("WindowUV"),UV(0));
+        ShaderInput(Shader,TEXT("ToEye"),TangentEye());
+        return Shader;
+    }
+
+    void ShaderInput(UMaterialExpressionCustom* Shader, FName Name, Expr* Value) {
+        auto& Pin = Shader->Inputs.AddDefaulted_GetRef();
+        Pin.InputName = Name;
+        Pin.Input.Connect(0,Value);
+    }
+
+    Expr* Facade(bool Housing, UTexture2D* Schedule, Expr* Fabric, Expr* Grain, Expr* Relief,
+                 Expr* Porosity, Expr* FineNormal, Expr*& Emission, Expr*& Roughness, Expr*& Metallic) {
+        auto* Shader = WindowShader(TEXT("Facade.ush"));
+        auto* Kind = Node<UMaterialExpressionConstant>();
+        Kind->R = Housing ? 1.f : 0.f;
+        ShaderInput(Shader,TEXT("Housing"),Kind);
+        ShaderInput(Shader,TEXT("Fabric"),Fabric);
+        ShaderInput(Shader,TEXT("Grain"),Grain);
+        ShaderInput(Shader,TEXT("FineNormal"),FineNormal);
+        ShaderInput(Shader,TEXT("Relief"),Relief);
+        ShaderInput(Shader,TEXT("Porosity"),Porosity);
+        // Recover an exact room value from the unobstructed left pane,
+        // without relying on derivatives of the quantized coordinates.
+        auto* Centers = Node<UMaterialExpressionCustom>();
+        Centers->Description = TEXT("Left pane");
+        Centers->OutputType = CMOT_Float2;
+        Centers->Inputs.Reset();
+        ShaderInput(Centers,TEXT("Coord"),UV(0));
+        Centers->Code = Housing ?
+            TEXT("return (floor(Coord*float2(16,12))+float2(.37,.5))/float2(16,12);") :
+            TEXT("return (floor(Coord*40)+float2(.27,.5))/40;");
+        auto* Light = Sample(Schedule,Centers);
+        Light->MipValueMode = TMVM_MipLevel;
+        Light->AutomaticViewMipBias = false;
+        Light->ConstMipValue = 0;
+        ShaderInput(Shader,TEXT("RoomPower"),Channel(Light));
+        ShaderInput(Shader,TEXT("IntegratedPower"),Channel(Sample(Schedule,UV(0))));
+        for (const TCHAR* Name : {TEXT("WindowLight"),TEXT("WindowFinish"),TEXT("WindowNormal")}) {
+            auto& Pin = Shader->AdditionalOutputs.AddDefaulted_GetRef();
+            Pin.OutputName = Name;
+            Pin.OutputType = CMOT_Float3;
+        }
+        Shader->RebuildOutputs();
+        auto Components = [&](int32 Index, bool R, bool G, bool B) {
+            auto* Mask = Node<UMaterialExpressionComponentMask>();
+            Mask->Input.Connect(Index,Shader);
+            Mask->R = R;
+            Mask->G = G;
+            Mask->B = B;
+            Mask->A = false;
+            return Mask;
         };
-        Expr* Long = Layer(.045f, .19f, .004f);
-        Expr* Short = Layer(.12f, .41f, -.007f);
-        return Normal(Add(Scale(Long, .65f), Scale(Short, .35f)), .45f);
+        Emission = Multiply(Emission,Components(1,true,true,true));
+        Roughness = Add(Scale(Roughness,.26f),Scale(Components(2,true,false,false),.74f));
+        Metallic = Add(Scale(Metallic,.45f),Scale(Components(2,false,true,false),.55f));
+        Output(MP_AmbientOcclusion,Components(2,false,false,true));
+        Output(MP_Normal,Components(3,true,true,true));
+        return Shader;
+    }
+
+    void Waves(UTexture2D* Detail, UTexture2D* Flow, Expr*& Roughness, Expr*& Metallic) {
+        // Both rectangular and clipped basin faces carry world XY / 12 m.
+        auto* Origin = Node<UMaterialExpressionConstant2Vector>();
+        Origin->R = HarborFlowOrigin.x;
+        Origin->G = HarborFlowOrigin.y;
+        Expr* Chart = Add(Scale(UV(0), 12.f / HarborFlowSpan), Origin);
+        Expr* Field = Sample(Flow, Chart);
+        auto* Current = Node<UMaterialExpressionComponentMask>();
+        Current->Input.Connect(0, Field);
+        Current->R = Current->G = true;
+        Current->B = Current->A = false;
+        Expr* Velocity = Offset(Current, -.5f);
+        auto* Chop = Node<UMaterialExpressionComponentMask>();
+        Chop->Input.Connect(0, Field);
+        Chop->R = Chop->G = Chop->A = false;
+        Chop->B = true;
+
+        auto Drift = [&](float Period, float X, float Y) {
+            auto* Pan = Node<UMaterialExpressionPanner>();
+            Pan->Coordinate.Connect(0, Scale(UV(0), 12.f / Period));
+            Pan->SpeedX = X / Period;
+            Pan->SpeedY = Y / Period;
+            Pan->bFractionalPart = true;
+            return Pan;
+        };
+        // Refract wind crests through the narrows. The shorter ripples
+        // travel more slowly and are carried by the local surface current.
+        constexpr float WindTile = 38.4f, RippleTile = 3.17f, Seconds = 3.f;
+        Expr* Wind = Sample(Detail, Add(Drift(WindTile, 1.93f, .36f), Scale(Velocity, -6.f / WindTile)));
+        Expr* RippleUV = Drift(RippleTile, .48f, -.16f);
+        auto* Clock = Node<UMaterialExpressionTime>();
+        Clock->bOverride_Period = true;
+        Clock->Period = Seconds;
+        auto* Cycle = Node<UMaterialExpressionAdd>();
+        Cycle->A.Connect(0, Scale(Clock, 1.f / Seconds));
+        Cycle->B.Connect(4, Field); // Phase offset from alpha.
+        auto Phase = [&](float Delay) {
+            auto* Wrap = Node<UMaterialExpressionFrac>();
+            Wrap->Input.Connect(0, Offset(Cycle, Delay));
+            return Offset(Wrap, -.5f);
+        };
+        Expr* Displacement = Scale(Velocity, -Seconds / RippleTile);
+        auto Advect = [&](Expr* Age) {
+            return Sample(Detail, Add(RippleUV, Multiply(Displacement, Age)));
+        };
+        // Each sample resets at zero weight, bounding distortion over long drives.
+        Expr* First = Phase(0.f);
+        auto* Fade = Node<UMaterialExpressionAbs>();
+        Fade->Input.Connect(0, Scale(First, 2.f));
+        Expr* Ripples = Blend(Advect(First), Advect(Phase(.5f)), Fade);
+        Expr* WavesNormal = Add(Scale(Wind, .62f), Scale(Ripples, .38f));
+        // Hydrant pools share this slot with smoother UV1 finishes.
+        Expr* Strength = Multiply(Roughness, Offset(Scale(Chop, 2.f), 1.85f));
+        Output(MP_Normal, Normal(WavesNormal, 1.f, Strength));
+        Roughness = Add(Roughness, Scale(Offset(Chop, -.4f), .092f));
+
+        // Water is dielectric. Default Lit supplies Fresnel and the weather-lit
+        // sky and screen reflections, including the rise at grazing angles.
+        auto* Zero = Node<UMaterialExpressionConstant>();
+        Zero->R = 0;
+        Metallic = Zero;
+        auto* Specular = Node<UMaterialExpressionConstant>();
+        Specular->R = .26f; // F0 = .08 * .26, for an index of refraction near 1.34.
+        Output(MP_Specular, Specular);
     }
 
     bool Finish() {
@@ -471,7 +666,7 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
             Emission = G.Multiply(Base, Intensity);
         }
         if (Slot == Surface::Interior) {
-            Expr* Room = G.Sample(Textures.FindChecked(TEXT("Interiors")), G.InteriorUV());
+            Expr* Room = G.WindowShader(TEXT("Rooms.ush"));
             Emission = G.Multiply(Emission, G.Scale(Room, 2.8f));
             Base = G.Multiply(G.Scale(Room, .30f), Tint);
         }
@@ -480,11 +675,39 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
             if (Slot != Tile.Slot) continue;
             const FString Stem(Tile.Stem);
             Expr* Coord = G.UV(0);
+            const bool Facade = Slot==Surface::FacadeA || Slot==Surface::FacadeB;
+            Expr* Height = nullptr;
+            if (UTexture2D* Texture = Textures.FindRef(Stem + TEXT("_Height"))) {
+                Height = G.Channel(G.Sample(Texture,Coord));
+                if (!Facade) {
+                    auto* Offset = G.Node<UMaterialExpressionBumpOffset>();
+                    Offset->Coordinate.Connect(0,Coord);
+                    Offset->Height.Connect(0,Height);
+                    Offset->HeightRatio = Slot==Surface::Rock ? .009f : Slot==Surface::Metal ? .003f : .0025f;
+                    Offset->ReferencePlane = .50f;
+                    Coord = Offset;
+                }
+            }
+            Expr* AO = nullptr;
+            if (UTexture2D* Texture = Textures.FindRef(Stem + TEXT("_AO")))
+                AO = G.Channel(G.Sample(Texture,Coord));
             Expr* Color = G.Sample(Textures.FindChecked(Stem + TEXT("_Color")), Coord);
             Expr* Normal = G.Sample(Textures.FindChecked(Stem + TEXT("_Normal")), Coord);
             UTexture2D* RoughTile = Textures.FindChecked(Stem + TEXT("_Roughness"));
             Expr* Grain = G.Channel(G.Sample(RoughTile, Coord));
+            if (Facade) {
+                check(Height);
+                UTexture2D* Schedule = Textures.FindChecked(Stem + TEXT("_Windows"));
+                Base = G.Multiply(Tint, G.Facade(Slot==Surface::FacadeA, Schedule, Color, Grain,
+                                                Height, AO ? AO : Height, Normal, Emission, Roughness, Metallic));
+                break;
+            }
             Base = G.Saturate(G.Multiply(Tint, G.Offset(G.Scale(Color, Tile.ColorGain), Tile.ColorFloor)));
+            if (AO) {
+                G.Output(MP_AmbientOcclusion, G.Offset(G.Scale(AO,.82f),.18f));
+                Base = G.Multiply(Base, G.Offset(G.Scale(AO,Slot==Surface::Rock ? .45f : .22f),
+                                                  Slot==Surface::Rock ? .55f : .78f));
+            }
             Roughness = G.Add(Roughness, G.Scale(G.Offset(Grain, -Tile.MeanRoughness), Tile.RoughnessGain));
 
             Expr* Relief = nullptr;
@@ -526,19 +749,13 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
                 Roughness = G.Blend(G.Offset(G.Scale(Roughness,.55f), .36f), Roughness, Wet);
                 Base = G.Multiply(Base, Coverage);
                 Emission = G.Multiply(Emission, Coverage);
-            } else if (Slot == Surface::FacadeA) {
-                // The apartment tile has dark glossy panes set into pale rough masonry.
-                Expr* Panes = G.Saturate(G.Scale(G.Offset(Grain, -.42f), -3.5f));
-                Emission = G.Multiply(Emission, G.Multiply(Panes, G.Saturate(G.Scale(Color, 8.f))));
-            } else if (Slot == Surface::FacadeB) {
-                // Keep the occupied office windows in the albedo through the mip chain.
-                Emission = G.Multiply(Emission, G.Scale(Color, 2.1f));
             }
             G.Output(MP_Normal, G.Normal(Normal, Tile.NormalStrength, Relief));
             break;
         }
         if (Slot == Surface::Water) {
-            G.Output(MP_Normal, G.Waves(Textures.FindChecked(TEXT("Asphalt_Normal"))));
+            G.Waves(Textures.FindChecked(TEXT("HarborWaves")), Textures.FindChecked(TEXT("HarborFlow")),
+                    Roughness, Metallic);
         }
         if (Slot == Surface::Paint) {
             G.Output(MP_CustomData0, G.Offset(G.Scale(Metallic, .1f), .62f));
@@ -559,12 +776,14 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
             if (!Environment->Texture) return false;
             Environment->SamplerType = MaterialExpressionUtils::GetSamplerTypeForTexture(Environment->Texture);
             Environment->Coordinates.Connect(0,G.Node<UMaterialExpressionReflectionVectorWS>());
+            Environment->MipValueMode = TMVM_MipLevel;
+            Environment->MipValue.Connect(0,G.Scale(G.Saturate(Roughness),4.25f));
             auto* Strength = G.Node<UMaterialExpressionScalarParameter>();
             Strength->ParameterName = TEXT("StreetStrength");
             Strength->DefaultValue = 0.f;
             auto* Rim = G.Node<UMaterialExpressionFresnel>();
-            Rim->Exponent = 3.1f;
-            Rim->BaseReflectFraction = Slot == Surface::Glass ? .34f : .19f;
+            Rim->Exponent = Slot == Surface::Glass ? 4.65f : 3.25f;
+            Rim->BaseReflectFraction = Slot == Surface::Glass ? .085f : .135f;
             Emission = G.Add(Emission,G.Multiply(Environment,G.Multiply(Rim,Strength)));
         }
         // Glass and lacquer use the individual finish of each vehicle, including its metal flake.
@@ -598,27 +817,48 @@ int32 UAuthorCityCommandlet::Main(const FString&) {
 
     TMap<FString, UTexture2D*> Textures;
     TArray<UObject*> Assets;
-    auto Import = [&](const FString& Name, TextureCompressionSettings Compression, bool Atlas = false) {
-        UTexture2D* Texture = ImportTexture(Name, Compression, Atlas);
+    auto RegisterTexture = [&](const FString& Name, UTexture2D* Texture) {
         if (!Texture) return false;
         Textures.Add(Name, Texture);
         Assets.Add(Texture);
         return true;
     };
+    auto Import = [&](const FString& Name, TextureCompressionSettings Compression, bool Atlas = false,
+                      FImage* Retain = nullptr) {
+        return RegisterTexture(Name, ImportTexture(Name, Compression, Atlas, Retain));
+    };
     for (const TileRecipe& Tile : Tiles) {
         const FString Stem(Tile.Stem);
-        if (!Import(Stem + TEXT("_Color"), TC_Default) ||
+        const bool Apartments = Tile.Slot == Surface::FacadeA;
+        const bool Facade = Apartments || Tile.Slot == Surface::FacadeB;
+        FImage Color, Roughness;
+        if (!Import(Stem + TEXT("_Color"), TC_Default, false, Facade ? &Color : nullptr) ||
             !Import(Stem + TEXT("_Normal"), TC_Normalmap) ||
-            !Import(Stem + TEXT("_Roughness"), TC_Grayscale)) return 1;
+            !Import(Stem + TEXT("_Roughness"), TC_Grayscale, false, Apartments ? &Roughness : nullptr)) return 1;
+        if ((Facade || Tile.Slot==Surface::Rock || Tile.Slot==Surface::Metal || Tile.Slot==Surface::Concrete) &&
+            !Import(Stem + TEXT("_Height"),TC_Grayscale)) return 1;
+        if ((Apartments || Tile.Slot==Surface::Rock || Tile.Slot==Surface::Asphalt) &&
+            !Import(Stem + TEXT("_AO"),TC_Grayscale)) return 1;
+        if (Facade) {
+            FImage Mask;
+            const FString Name = Stem + TEXT("_Windows");
+            if (!FacadeMask(Tile.Slot, Color, Roughness, Mask) ||
+                !RegisterTexture(Name, TextureFromImage(Name, Mask, TC_Grayscale))) return 1;
+        }
     }
     if (!Import(TEXT("Letters"), TC_Grayscale, true) ||
         !Import(TEXT("Campaigns"), TC_Default) ||
-        !Import(TEXT("Interiors"), TC_Default) ||
         !Import(TEXT("Foliage"), TC_Default)) return 1;
     UTexture2D* Clouds = CloudTexture();
     if (!Clouds) return 1;
     Textures.Add(TEXT("Clouds"), Clouds);
     Assets.Add(Clouds);
+    for (const TCHAR* Name : {TEXT("HarborWaves"), TEXT("HarborFlow")}) {
+        UTexture2D* Texture = WaterTexture(Name);
+        if (!Texture) return 1;
+        Textures.Add(Name, Texture);
+        Assets.Add(Texture);
+    }
     FAssetCompilingManager::Get().FinishAllCompilation();
 
     for (const auto& Pair : Textures) {
