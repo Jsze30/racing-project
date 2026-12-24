@@ -181,16 +181,20 @@ void playerLights(std::vector<Lamp>& lamps, const Vehicle& v, const Frame& body)
         const V3 aim = unit(body.vector({1,.016f*side,-.029f}));
         lamps.push_back({body.point({head.x,side*head.y,head.z}),0xfff2de,90,1650,aim,12});
     }
-    const V3 rearward = unit(-body.x - .46f*body.z);
     const V3 stop = stops[index];
     if (v.gear > 0 || v.braking) {
+        // Wash the pavement below the bumper. The visible lenses already
+        // reflect in the road, so soften the spot's second specular image.
+        const V3 rearward = unit(-body.x - .601f*body.z);
+        const float x = stop.x - (s.model == Model::Halcyon ? .07f : s.model == Model::Wraith ? .055f : 0.f);
         const float power = (s.bike ? 82.f : 135.f) * (v.braking ? 1.f : .21f);
-        lamps.push_back({body.point(stop),0xff1a0c,5,power,rearward,58});
-        if (stop.y > 0)
-            lamps.push_back({body.point({stop.x,-stop.y,stop.z}),0xff1a0c,5,power,rearward,58});
+        for (float side : {-1.f,1.f}) {
+            lamps.push_back({body.point({x,side*stop.y,stop.z}),0xff1a0c,5,power,rearward,58,0,.018f});
+            if (stop.y == 0) break;
+        }
     }
     if (v.gear < 0 && !s.bike)
-        lamps.push_back({body.point({stop.x,0,stop.z}),0xfff6e8,9,285,rearward,49});
+        lamps.push_back({body.point({stop.x,0,stop.z}),0xfff6e8,9,285,unit(-body.x-.46f*body.z),49});
 }
 
 // Fit the player shadow to the road at each axle. A single tangent

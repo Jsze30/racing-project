@@ -306,7 +306,7 @@ void Geo::leafCluster(V3 center, V3 radius, float wind, RGB tintColor, Rng rng, 
     }
 }
 
-void Geo::interior(V3 center, V3 read, int room, float width, float height, float power) {
+void Geo::interior(V3 center, V3 read, int room, float width, float height, float power, bool plaza) {
     if (room < 0 || room >= 16 || width <= 0 || height <= 0) return;
     const V3 side = unit(read) * (.5f * width);
     const V3 rise = Up * (.5f * height);
@@ -320,6 +320,38 @@ void Geo::interior(V3 center, V3 read, int room, float width, float height, floa
     const V2 topLeft{(room % 4) * .25f + (mirror ? .244f : .006f), row * .125f + .003f};
     quad(center - side + rise, center + side + rise, center + side - rise, center - side - rise,
          {0xffffff,.39f,.02f,power,Surface::Interior}, {mirror ? -.238f : .238f,.119f}, topLeft);
+
+    if (!plaza || frame.origin.z!=6.f) return;
+    // Linear mean light from each of the two interior atlases, encoded for
+    // vertex tint. Keep the source color tied to the actual room variant.
+    constexpr RGB floorLight[2][16]{
+        {0x52321b,0x153336,0x4a2b1d,0x515155,0x4c2e1b,0x1a2b42,0x5e3035,0x673f1f,
+         0x562d20,0x47524a,0x486177,0x402a2d,0x1f3163,0x6e4226,0x543d34,0x56707d},
+        {0x5c3f30,0x2a1d52,0x393d2c,0x5c4d45,0x834e25,0x253352,0x6f2e19,0x515039,
+         0x78442f,0x936e46,0x556a8c,0x683c3f,0x39717e,0x7d4d2d,0x5b3f30,0x396e69}
+    };
+    // Only the exposed side bays have this much clear paving. Fade out
+    // under the sill and across the stone before reaching the raised walk.
+    const V3 outward=unit(cross(Up,read));
+    center.z=Shelf+.007f-frame.origin.z;
+    constexpr float reach=3.72f;
+    constexpr V2 profile[]{{.10f,0},{.78f,1},{1.52f,.72f},{2.54f,.23f},{reach,0}};
+    const V3 edge=frame.point(center+outward*reach);
+    const V3 across=frame.vector(side);
+    if (terrainAt((edge-across).xy())!=6.f || terrainAt((edge+across).xy())!=6.f) return;
+    const RGB tintColor=floorLight[view&1u][room];
+    constexpr float lateral[]{-1.f,-.56f,.56f,1.f};
+    for (const auto [distance,amount] : profile) {
+        for (float t : lateral) {
+            const float glow=std::abs(t)==1.f ? 0 : power*.23f*amount;
+            const V3 point=center+outward*distance-side*(t*(.94f+.092f*distance));
+            const auto i=vertex(point,Up,{distance,t},{tintColor,.5f,0,glow,Surface::Spill});
+            if (distance==profile[0].x || t==lateral[0]) continue;
+            constexpr auto stride=std::size(lateral);
+            face(i-stride-1,i-1,i);
+            face(i-stride-1,i,i-stride);
+        }
+    }
 }
 
 } // namespace night

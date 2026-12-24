@@ -3,6 +3,8 @@
 #include <span>
 
 namespace night {
+inline constexpr float Shelf = 6.f-.26f; // Quayside paving below the road crown and gutter.
+
 // Surface ordinals also select landscape and sign textures in the two render paths.
 enum class Surface : std::uint8_t {
     Plain, Asphalt, Concrete, FacadeA, FacadeB, Metal, Marking,
@@ -67,7 +69,7 @@ struct Geo {
     void bough(V3 center, V3 across, V3 rise, int image, RGB tone);
     void leafCluster(V3 center, V3 radius, float wind, RGB tintColor, Rng rng, int detail, bool flowering=false);
     // Office, housing, retail and civic room backdrops, four variants per row.
-    void interior(V3 center,V3 read,int room,float width,float height,float power=3.f);
+    void interior(V3 center,V3 read,int room,float width,float height,float power=3.f,bool plaza=false);
 };
 struct Lamp {
     V3 p{};

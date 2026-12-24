@@ -1052,7 +1052,7 @@ void cornerShop(Geo lotFrame,const Lot& lot,float side,int room,RGB paint,bool c
         const float y=side*((i+.5f)*pitch-half);
         const float w=pitch-rng.range(.28f,.56f);
         const float power=closed ? .62f : (i ? rng.range(.87f,1.72f) : 2.08f);
-        wall.interior({.05f,y,(sill+head)*.5f},read,backdrop,w,head-sill,power);
+        wall.interior({.05f,y,(sill+head)*.5f},read,backdrop,w,head-sill,power,!closed);
         const bool blind=closed || rng.index(4)==0;
         if (blind) front(wall,.075f,y,head-.32f,w,.64f,anodized);
         if (detail) continue;

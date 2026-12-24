@@ -4,7 +4,6 @@ namespace night {
 namespace {
 
 constexpr float CoastStep = 16.f;
-constexpr float Shelf = 6.f-.26f; // Clear the crown, gutter and slab seams.
 constexpr Mat Paving{0x595c60,.54f,0,0,Surface::Concrete};
 constexpr Mat Basin{0x163441,.16f,.28f,0,Surface::Water};
 constexpr Mat Granite{0x424a50,.81f};

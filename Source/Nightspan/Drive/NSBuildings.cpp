@@ -139,7 +139,7 @@ void windowDesk(Geo wall,float y,float width,RGB lamp) {
 
 // Keep the shop mounting plane at the lot line. The other walls are recessed
 // for the returns, stone reveals, lights and rain screens.
-void lobby(Geo g,V2 size,Mat stone,RGB accent,std::uint32_t seed,int detail,
+void lobby(Geo g,V2 size,Mat stone,RGB accent,const Lot& lot,int detail,
            const std::array<int,4>& uses) {
     Geo base=g.local({.25f,0,0});
     V2 plan=size+V2{.5f,0};
@@ -150,7 +150,7 @@ void lobby(Geo g,V2 size,Mat stone,RGB accent,std::uint32_t seed,int detail,
                 serviceDoor(wall,-width*.2f,5.4f,3.98f,steel(0x56616c));
             return;
         }
-        Rng bays{mixBits(seed+side)};
+        Rng bays{mixBits(lot.seed+side)};
         int count=int(std::round(width/3));
         float pitch=width/count;
         cladding(wall,0,0,width,Footing,.61f,stone,{width/3,.7f});
@@ -182,7 +182,7 @@ void lobby(Geo g,V2 size,Mat stone,RGB accent,std::uint32_t seed,int detail,
                 previous=(first+j*(1+(i/3+side)%3))%4;
                 float y=center+(j+.5f-suites*.5f)*pane;
                 wall.interior({0,y,2.185f},RoomRead,uses[previous],pane,3.15f,
-                              j==0 ? 3.25f : 2.24f);
+                              j==0 ? 3.25f : 2.24f,lot.streetSides[side==1]);
             }
             if (detail>0) continue;
             cladding(wall,.06f,center,bayWidth-.34f,3.6f,3.69f,lit(lamp,2.9f));
@@ -569,7 +569,7 @@ void offices(Geo g,const Lot& lot,int detail) {
     constexpr RGB lights[]={0x6ce8ff,0xb18aff,0x70cdff,0xff458b,0x98fff5};
     RGB accent=hotel ? 0xffb560 : lights[mass.index(5)];
     const auto& uses=hotel ? HotelRooms : ExchangeRooms;
-    if (detail<2) lobby(g,size,stone,accent,lot.seed,detail,uses);
+    if (detail<2) lobby(g,size,stone,accent,lot,detail,uses);
     curtain(g,size,ShopTop,podium,windows,trim,accent,lot.seed,detail,uses,true,court);
     if (court && detail<2) exchangeCourt(g,size,podium,stone,windows,lot.seed);
     if (h==podium) return;
@@ -854,7 +854,7 @@ void laboratories(Geo g,const Lot& lot,int detail) {
     float step=h-4.2f*topFloors;
     V2 upper=size-V2{6,9};
     Geo penthouse=g.local({-1.5f,hand*3,0});
-    if (detail<2) lobby(g,size,ceramic,0x54d9e8,lot.seed,detail,LabRooms);
+    if (detail<2) lobby(g,size,ceramic,0x54d9e8,lot,detail,LabRooms);
     windowStoreys(g,size,ShopTop,step,floors-topFloors-1,glazing,lot.seed,detail==2);
     roofDeck(g,size,step);
     windowStoreys(penthouse,upper,step,h,topFloors,glazing,mixBits(lot.seed));
@@ -944,7 +944,7 @@ void parking(Geo g,const Lot& lot,int detail) {
         cladding(street,.15f,stair,2.35f,ShopTop,h-.45f,lit(0xffc981,2));
         return;
     }
-    lobby(g,size,concrete,strip.color,lot.seed,detail,QuayRooms);
+    lobby(g,size,concrete,strip.color,lot,detail,QuayRooms);
     Geo core=g.local({size.x*.5f-3.56f,stair,0});
     walls(core,{7.4f,5.6f},ShopTop,h-.48f,blue);
     V2 slab=size+V2{.34f,.34f};
@@ -1034,7 +1034,7 @@ void waterfront(Geo g,const Lot& lot,int detail) {
     Mat trim=steel(hotel ? 0xb89474 : 0x7398b1);
     Mat windows{hotel ? 0xffceacu : 0xd5edffu,.28f,.21f,3.6f,OfficeTile};
     const auto& uses=hotel ? HotelRooms : QuayRooms;
-    if (detail<2) lobby(g,size,trim,accent,lot.seed,detail,uses);
+    if (detail<2) lobby(g,size,trim,accent,lot,detail,uses);
     float deck=hotel ? h-3.2f : h-std::min((h-ShopTop)*.3f,2.1f);
     curtain(g,size,ShopTop,deck,windows,trim,accent,lot.seed,detail,uses,true);
     if (hotel) {
