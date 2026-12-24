@@ -270,9 +270,11 @@ Frame trafficFrame(const City& city, const TrafficCar& car) {
     return pose(car.p,car.yaw,car.pitch,bank);
 }
 
-void streetTraffic(Tile& out, const City& city, const Traffic& traffic,
-                   V3 focus, double time, int detail, const Frame& eye, float horizontalFov) {
-    // Budget a combined road beam and a brake spill for each close car.
+std::size_t streetTraffic(Tile& out, const City& city, const Traffic& traffic,
+                          V3 focus, double time, int detail, const Frame& eye, float horizontalFov,
+                          std::span<std::pair<const TrafficCar*,Frame>> nearCars) {
+    std::size_t placed = 0;
+    // Budget road beams and brake spill for the closest cars.
     constexpr float range = 65;
     std::array<std::pair<float,const TrafficCar*>,3> nearest{};
     const int count = detail == 0 ? 3 : 1;
@@ -292,8 +294,16 @@ void streetTraffic(Tile& out, const City& city, const Traffic& traffic,
         }
         const Frame frame = trafficFrame(city,car);
         const int level = d2 < close*close ? 0 : d2 < 500*500 ? 1 : 2;
-        out.mesh.append(cachedShell(car,level),frame);
-        trafficMovingParts({out.mesh,frame},car,time,level);
+        if (level == 0 && placed < nearCars.size()) {
+            // The renderer keeps rigid transforms for these cars between frames.
+            nearCars[placed++] = {&car,frame};
+        } else {
+            out.mesh.append(cachedShell(car,level),frame);
+            trafficOptics({out.mesh,frame},car,time);
+            if (level == 0)
+                for (const Frame& wheel : trafficWheelFrames(car,frame))
+                    out.mesh.append(trafficWheel(car.style),wheel);
+        }
         if (d2 < 95.f*95.f)
             contactPatch({out.mesh,frame},city,car.style == 1 ? 4.8f : 4.1f,1.8f);
         if (d2 >= range*range || std::abs(delta.z) > 4.f + .08f*len(delta.xy())) continue;
@@ -304,15 +314,10 @@ void streetTraffic(Tile& out, const City& city, const Traffic& traffic,
     }
     for (const auto& [d2,car] : nearest) {
         if (!car) break;
-        const Frame frame = trafficFrame(city,*car);
-        const float nose = car->style == 1 ? 2.45f : 2.10f;
         const float fade = 1 - smooth(43,range,std::sqrt(d2));
-        out.lights.push_back({frame.point({nose,0,.65f}),0xfff2db,36,920*fade,
-                              unit(frame.x-.055f*frame.z),19});
-        if (car->braking)
-            out.lights.push_back({frame.point({-nose,0,.70f}),0xff231b,5,120*fade,
-                                  unit(-frame.x-.53f*frame.z),60});
+        trafficLights(out.lights,*car,trafficFrame(city,*car),fade,detail == 0);
     }
+    return placed;
 }
 
 } // namespace
@@ -354,8 +359,9 @@ Frame wheelFrame(const Vehicle& v, int wheelIndex) {
     return v.body().compose(mount.compose(spin));
 }
 
-void movingScene(Tile& out, Mesh& hardware, const City& city, const Vehicle& player, const Traffic& traffic,
-                 double time, bool cockpit, int detail, int finish, const Frame& eye, float horizontalFov) {
+std::size_t movingScene(Tile& out, Mesh& hardware, const City& city, const Vehicle& player, const Traffic& traffic,
+                        double time, bool cockpit, int detail, int finish, const Frame& eye, float horizontalFov,
+                        std::span<std::pair<const TrafficCar*,Frame>> nearCars) {
     const Geo body{hardware,player.body()};
     const Spec& s = spec(player.model);
     contactPatch({out.mesh,pose(player.p,player.yaw)},city,s.length,s.width,&player);
@@ -375,7 +381,7 @@ void movingScene(Tile& out, Mesh& hardware, const City& city, const Vehicle& pla
     cityMotion(out.mesh,city,player.p,time,detail);
     streetLife(out.mesh,city,player.p,time,detail);
     roadMist(out.mesh,city,player,time,detail);
-    streetTraffic(out,city,traffic,player.p,time,detail,eye,horizontalFov);
+    return streetTraffic(out,city,traffic,player.p,time,detail,eye,horizontalFov,nearCars);
 }
 
 } // namespace night

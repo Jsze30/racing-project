@@ -227,6 +227,17 @@ class StreamedScene final : public Scene {
     int finish = 0;
     Mesh parts;
     Tile motion;
+    // Keep the same primitive across frames so temporal reconstruction sees
+    // the passing car's velocity instead of the player's. Allocate on demand.
+    struct TrafficComponents {
+        int id = 0;
+        bool braking = false;
+        float signal = 0;
+        UProceduralMeshComponent* shell = nullptr;
+        std::array<UProceduralMeshComponent*,4> tires{};
+    };
+    static constexpr std::size_t PassingLimit = 8;
+    std::array<TrafficComponents,PassingLimit> passing{};
     std::vector<Lamp> fixtures;
     V3 focus{};
     double lastTime = -1;
@@ -448,6 +459,50 @@ class StreamedScene final : public Scene {
         }
     }
 
+    void updatePassing(std::span<const std::pair<const TrafficCar*,Frame>> cars, double time) {
+        for (auto& slot : passing) {
+            if (!slot.id || std::any_of(cars.begin(),cars.end(),[&](const auto& item) {
+                return item.first->id == slot.id;
+            })) continue;
+            slot.shell->SetVisibility(false);
+            for (auto* tire : slot.tires) tire->SetVisibility(false);
+            slot.id = 0;
+        }
+        for (const auto& [car,frame] : cars) {
+            auto it = std::find_if(passing.begin(),passing.end(),[&](const auto& entry) {
+                return entry.id == car->id;
+            });
+            const bool fresh = it == passing.end();
+            if (fresh) {
+                it = std::find_if(passing.begin(),passing.end(),[](const auto& entry) { return !entry.id; });
+                check(it != passing.end());
+                it->id = car->id;
+                if (!it->shell) {
+                    it->shell = upload->create(false);
+                    for (auto& tire : it->tires) tire = upload->create(false);
+                }
+                for (auto* tire : it->tires) upload->set(tire,trafficWheel(car->style));
+            }
+            const float signal = trafficSignal(*car,time);
+            if (fresh || it->braking != car->braking || it->signal != signal) {
+                parts.vertices.clear();
+                parts.indices.clear();
+                trafficShell({parts},car->style,car->color,0);
+                trafficOptics({parts},*car,time);
+                upload->set(it->shell,parts);
+                it->braking = car->braking;
+                it->signal = signal;
+            }
+            upload->place(it->shell,frame);
+            const auto axles = trafficWheelFrames(*car,frame);
+            for (std::size_t i = 0; i < axles.size(); ++i) upload->place(it->tires[i],axles[i]);
+            if (fresh) {
+                it->shell->SetVisibility(true);
+                for (auto* tire : it->tires) tire->SetVisibility(true);
+            }
+        }
+    }
+
     void updateVehicle(const Game& game, const Vehicle& car, const Lens& lens, bool qualityChanged, float horizontalFov) {
         const bool interior = game.view == View::Cockpit && game.screen != Screen::Garage
                            && game.screen != Screen::Photo && !lens.hideCar;
@@ -492,12 +547,14 @@ class StreamedScene final : public Scene {
         motion.lights.clear();
         parts.vertices.clear();
         parts.indices.clear();
-        movingScene(motion,parts,*city,car,game.traffic,game.seconds,interior,quality == Quality::High ? 0 : 1,finish,
-                    pose(lens.p,lens.yaw,lens.pitch,lens.roll), fov);
+        std::array<std::pair<const TrafficCar*,Frame>,PassingLimit> nearby{};
+        const auto placed = movingScene(motion,parts,*city,car,game.traffic,game.seconds,interior,
+            quality == Quality::High ? 0 : 1,finish,pose(lens.p,lens.yaw,lens.pitch,lens.roll),fov,nearby);
         // Use the same reflection as the body on active aero and suspension.
         // Traffic and street furniture never inherit the player's environment.
         upload->set(hardware,parts,car.p,body->GetMaterial(int32(Surface::Paint)));
         upload->set(moving,motion.mesh,car.p);
+        updatePassing({nearby.data(),placed},game.seconds);
         lastTime = sampleTime;
         lastFov = fov;
         lastExterior = exterior;

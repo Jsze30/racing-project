@@ -246,9 +246,60 @@ void inspectionBay(Tile& out,Geo g,int detail) {
     out.lights.push_back({g.frame.point({0,-.22f,3.26f}),0xff832e,11,4900});
 }
 
-void shutter(Geo g,int detail) {
-    sheet(g,{0,-.011f,1.88f},across*5.18f,Up*3.76f,iron);
-    sheet(g,{0,-.025f,2.34f},across*4.88f,Up*.61f,lit(0xffb462,2.4f));
+// A foot-ferry screw on its balancing stand. The swept blades turn out of
+// the plane of the hub, with a narrow polished edge along each casting.
+void propeller(Geo g) {
+    constexpr Mat bronze{0xb47139,.43f,.58f,.25f,Surface::Metal};
+    constexpr Mat edge{0xf2c17d,.29f,.63f,.55f};
+    for (float side:{-1.f,1.f}) {
+        g.beam({side*.53f,.32f,-.99f},{0,.32f,0},.12f,.13f,oxide);
+        g.box({side*.53f,.32f,-1.03f},{.24f,.73f,.12f},iron);
+    }
+    g.tube({0,.45f,0},{0,-.22f,0},.157f,bronze,12);
+    g.cone({0,-.22f,0},{0,-.29f,0},.157f,.092f,edge,12,false);
+    g.tube({0,-.29f,0},{0,-.31f,0},.092f,gasket,12);
+    for (int i=0;i<4;++i) {
+        Geo blade=g.local({},0,.3f+i*Pi*.5f);
+        V3 a{.11f,-.09f,.08f},b{.11f,.09f,-.08f};
+        auto section=[&](V3 lead,V3 trail) {
+            blade.quad(a,b,trail,lead,bronze);
+            blade.quad(a,lead,lead+Up*.034f,a+Up*.034f,edge);
+            a=lead;
+            b=trail;
+        };
+        section({.35f,-.14f,.18f},{.35f,.11f,-.14f});
+        section({.55f,-.12f,.29f},{.55f,.12f,-.14f});
+        section({.71f,-.07f,.32f},{.71f,.13f,-.07f});
+        section({.81f,.01f,.26f},{.81f,.12f,.034f});
+        blade.tri(a,b,{.852f,.075f,.16f},edge);
+    }
+}
+
+void ferryBay(Geo g,int detail) {
+    // The old inspection shutter stops just above the stand. Light from
+    // the frosted shop partition silhouettes the screw through the opening.
+    sheet(g,{0,2.38f,1.32f},across*5.15f,Up*1.8f,lit(0xd8864a,.62f));
+    sheet(g,{0,1.18f,.013f},across*5.16f,along*2.37f,steel(0x64584c));
+    if (detail) return;
+    for (int i=-2;i<=2;++i)
+        sheet(g,{i*.94f,2.365f,1.32f},across*.061f,Up*1.81f,enamel);
+    sheet(g,{0,2.35f,1.73f},across*5.15f,Up*.055f,enamel);
+    propeller(g.local({-.42f,.92f,1.10f},radians(32)));
+    Geo chest=g.local({-2.19f,1.22f,.014f},Pi*.5f);
+    chest.box({0,0,.48f},{1.53f,.67f,.96f},Mat{0xba5031,.42f,.23f,.27f});
+    chest.box({0,0,.97f},{1.62f,.74f,.082f},alloy);
+    for (int i=0;i<4;++i)
+        sheet(chest,{0,-.345f,.27f+i*.19f},across*1.34f,Up*.045f,alloy);
+    // Hose reel on the return wall, above the drawers.
+    constexpr Mat hose{0xdd9c48,.62f,0,.33f};
+    chest.tube({-.28f,.41f,1.57f},{-.28f,.21f,1.57f},.31f,enamel,12);
+    chest.torus({-.28f,.19f,1.57f},along,.23f,.054f,hose,12,4);
+    chest.tube({-.05f,.19f,1.57f},{-.05f,.19f,1.12f},.034f,hose,6,false);
+    chest.box({-.05f,.19f,1.15f},{.084f,.077f,.16f},alloy);
+}
+
+void shutter(Geo g,int detail,float lift) {
+    sheet(g,{0,-.011f,(3.76f+lift)*.5f},across*5.18f,Up*(3.76f-lift),iron);
     g.box({0,-.28f,4.02f},{5.74f,.64f,.19f},enamel);
     g.box({0,-.47f,3.91f},{4.85f,.14f,.06f},heat);
     if (detail) return;
@@ -256,27 +307,53 @@ void shutter(Geo g,int detail) {
         g.box({x,-.093f,1.94f},{.145f,.21f,3.88f},alloy);
         g.box({x,-.13f,.51f},{.269f,.31f,1.04f},safety);
     }
-    for (int i=-3;i<=3;++i)
-        g.box({.61f*i,-.053f,2.34f},{.046f,.094f,.68f},gasket);
+    g.box({0,-.085f,lift+.077f},{5.18f,.17f,.15f},gasket);
     for (int i=1;i<26;++i) {
         float z=.14f*i;
-        if (z<2 || z>2.66f)
+        if (z>lift && (lift>0 || z<2 || z>2.66f))
             sheet(g,{0,-.024f,z},across*5.15f,Up*.025f,steel(0x192a36));
     }
-    g.box({0,-.085f,.077f},{5.18f,.17f,.15f},gasket);
-    sheet(g,{-1.45f,-.036f,1.23f},across*.81f,Up*.8f,Mat{0xf4e6cc,.67f,0,.45f,Surface::Marking});
-    g.tri({-1.21f,-.04f,1.63f},{-1.045f,-.04f,1.49f},{-1.045f,-.04f,1.63f},iron);
+}
+
+void closedBay(Geo g,int detail,Mat pane) {
+    shutter(g,detail,0);
+    sheet(g,{0,-.025f,2.34f},across*4.88f,Up*.61f,pane);
+    if (detail) return;
+    sheet(g,{0,-.03f,.315f},across*5.15f,Up*.31f,iron);
+    for (float x:{-1.45f,1.45f})
+        g.box({x,-.061f,.39f},{.42f,.09f,.064f},alloy);
+    for (int i=-3;i<=3;++i)
+        g.box({.61f*i,-.053f,2.34f},{.046f,.094f,.68f},gasket);
+    // The co-op's chipped square is paint on individual shutter slats.
+    constexpr Mat chalk{0xddd2b9,.67f,0,.24f,Surface::Marking};
+    sheet(g,{-1.42f,-.031f,.91f},across*.70f,Up*.114f,chalk);
+    sheet(g,{-1.34f,-.031f,1.47f},across*.54f,Up*.114f,chalk);
+    for (float x:{-1.71f,-1.13f}) {
+        for (float z:{1.05f,1.19f,1.33f})
+            sheet(g,{x,-.031f,z},across*.12f,Up*.114f,chalk);
+    }
 }
 
 void cooperative(Tile& out,Geo g,int detail) {
     inspectionBay(out,g.local({12.49f,14.76f,pad},radians(-52)),detail);
-    g.box({-5.27f,16.2f,2.47f},{22.6f,10.4f,5.09f},enamel);
     g.box({-5.27f,10.91f,4.79f},{22.74f,.25f,.19f},ice);
-    if (detail==2) return;
+    if (detail==2) {
+        g.box({-5.27f,16.2f,2.47f},{22.6f,10.4f,5.09f},enamel);
+        return;
+    }
+    // Keep the 2.4 m recess entirely behind the original shutter line.
+    g.box({-5.27f,17.4f,2.47f},{22.6f,8,5.09f},enamel);
+    g.box({-12.58f,12.2f,2.47f},{7.98f,2.4f,5.09f},enamel);
+    g.box({1.31f,12.2f,2.47f},{9.44f,2.4f,5.09f},enamel);
+    g.box({-6,12.2f,3.61f},{5.18f,2.4f,2.81f},enamel);
     g.box({-5.27f,16.06f,5.08f},{23.06f,11.27f,.2f},iron);
-    for (float x:{-13.f,-6.f,1.f}) shutter(g.local({x,11,pad}),detail);
-    g.box({1.f,10.51f,4.38f},{5.74f,.22f,.60f},enamel);
-    g.text({1.f,10.38f,4.38f},-across,Up,"WEST QUAY",.62f,lit(0xb4f8ff,4),.85f);
+    closedBay(g.local({-13,11,pad}),detail,lit(0x8cb6c5,.38f));
+    closedBay(g.local({1,11,pad}),detail,lit(0xffb462,1.1f));
+    Geo center=g.local({-6,11,pad});
+    shutter(center,detail,2.24f);
+    ferryBay(center,detail);
+    g.box({-6,10.7f,4.38f},{5.74f,.6f,.60f},enamel);
+    g.text({-6,10.38f,4.38f},-across,Up,"WEST QUAY",.52f,lit(0xb4f8ff,2.4f),.85f);
     if (detail) return;
     for (float x:{-16.36f,-9.5f,-2.5f,4.57f}) {
         g.tube({x,10.73f,pad},{x,10.73f,5.09f},.093f,alloy,10,false);
@@ -284,7 +361,7 @@ void cooperative(Tile& out,Geo g,int detail) {
             g.box({x,10.826f,z},{.27f,.386f,.066f},oxide);
     }
     for (int i=0;i<2;++i)
-        cable(g,{-9.5f,10.71f,4.78f},{-2.5f,10.71f,4.78f},.41f+i*.14f,.046f,gasket);
+        cable(g,{-16.36f,10.71f,4.78f},{-9.5f,10.71f,4.78f},.41f+i*.14f,.046f,gasket);
 }
 
 // The screen hangs from a pair of old slipway guide posts. A rear catwalk

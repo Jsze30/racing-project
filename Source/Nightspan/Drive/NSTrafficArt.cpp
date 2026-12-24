@@ -50,10 +50,10 @@ Mesh roadWheel(const TrafficProfile& p,int style,bool near) {
     const int n=near ? 16 : 6;
     const V3 out{0,1,0};
     const float r=p.radius;
-    auto ring=[&](float radius,float offset,Mat mat,float tilt=0.f) {
+    auto ring=[&](int sides,float radius,float offset,Mat mat,float tilt=0.f) {
         auto start=std::uint32_t(mesh.vertices.size());
-        for (int i=0;i<n;++i) {
-            V2 d=dir(Tau*i/n-Pi*.5f);
+        for (int i=0;i<sides;++i) {
+            V2 d=dir(Tau*i/sides-Pi*.5f);
             V3 radial{d.x,0,d.y};
             g.vertex(radial*(radius*r)+offset*out,lerp(out,radial,tilt),d,mat);
         }
@@ -66,27 +66,27 @@ Mesh roadWheel(const TrafficProfile& p,int style,bool near) {
             g.face(a+i,b+i,b+j);
         }
     };
-    auto cap=[&](unsigned a,bool inner=false) {
-        for (int i=2;i<n;++i) {
+    auto cap=[&](unsigned a,int sides,bool inner=false) {
+        for (int i=2;i<sides;++i) {
             if (inner) g.face(a,a+i-1,a+i);
             else g.face(a,a+i,a+i-1);
         }
     };
-    const auto inside=ring(1,-.096f,rubber(),1.16f);
-    const auto tread=ring(1,near ? .075f : .096f,rubber(),near ? 1.f : .83f);
+    const auto inside=ring(n,1,-.096f,rubber(),1.16f);
+    const auto tread=ring(n,1,near ? .075f : .096f,rubber(),near ? 1.f : .83f);
     band(inside,tread);
-    cap(inside,true);
+    cap(inside,n,true);
     if (!near) {
-        cap(tread);
-        cap(ring(.58f,.099f,steel(0x89929b)));
+        cap(tread,n);
+        cap(ring(n,.58f,.099f,steel(0x89929b)),n);
         return mesh;
     }
-    const auto cheek=ring(.904f,.096f,rubber(0x21252b),.14f);
+    const auto cheek=ring(n,.904f,.096f,rubber(0x14181d),.08f);
     band(tread,cheek);
     float rim=style==Van ? .58f : style==Sedan ? .73f : .665f;
-    cap(cheek);
-    const Mat alloy=steel(style==Van ? 0x939da4 : 0xd2d8da,.24f);
-    band(ring(rim,.099f,alloy,.23f),ring(rim-.064f,.103f,alloy));
+    cap(cheek,n);
+    const Mat alloy=steel(style==Van ? 0x959fa6 : 0xc1c9cc,.34f);
+    band(ring(n,rim,.099f,alloy,.32f),ring(n,rim-.072f,.103f,alloy));
 
     int spokes=style==Sedan ? 9 : style==Taxi ? 6 : 5;
     float rake=style==Compact ? .25f : 0.f;
@@ -96,32 +96,13 @@ Mesh roadWheel(const TrafficProfile& p,int style,bool near) {
             V2 d=axis*radius*r+right(axis)*width;
             return V3{d.x,depth,d.y};
         };
-        float width=style==Sedan ? .012f : .023f;
+        float width=style==Sedan ? .016f : style==Compact ? .031f : .024f;
         g.quad(point(.11f,0,-.020f,.111f),point(.11f,0,.020f,.111f),
                point(rim-.040f,rake,width,.104f),point(rim-.040f,rake,-width,.104f),alloy);
     }
-    cap(ring(style==Van ? .28f : .17f,.113f,steel(0x57616b)));
+    // The small center cap needs only every other sector of the rim.
+    cap(ring(n/2,style==Van ? .28f : .17f,.113f,steel(0x48515b)),n/2);
     return mesh;
-}
-
-void rollingWheels(Geo g,int style,const TrafficCar& car) {
-    static const auto wheels=[] {
-        std::array<Mesh,std::size(profiles)> result;
-        for (int i=Compact;i<=Sedan;++i) result[i]=roadWheel(profiles[i],i,true);
-        return result;
-    }();
-    const auto& p=profiles[style];
-    const float halfTrack=p.width-.129f;
-    const Frame roll=pose({},0,float(std::remainder(-car.travelMeters/p.radius,2*std::numbers::pi)));
-    const float turn=std::tan(car.steer);
-    for (float side:{-1.f,1.f}) {
-        const float steer=std::atan(turn/(1-side*halfTrack*turn/(2*p.axle)));
-        const Frame spin=side>0 ? roll : roll.compose(pose({},Pi));
-        for (float x:{-p.axle,p.axle}) {
-            Frame mount=pose({x,side*halfTrack,p.radius},x>0 ? steer : 0);
-            g.mesh.append(wheels[style],g.frame.compose(mount.compose(spin)));
-        }
-    }
 }
 
 // The inner front tire sweeps beneath the floor at full steering lock.
@@ -235,7 +216,37 @@ void runningGear(Geo g,const TrafficProfile& p,int style,int detail,Mat paint) {
     across(g,{end-.08f,y-.18f,.085f},{-end+.08f,y-.18f,.085f},Undertray);
 }
 
-void bumper(Geo g,const TrafficProfile& p,Mat paint,bool rear,bool near) {
+// Recess the radiator behind the bumper. Leave a return on the lower
+// edge to catch overhead light even with the front of the car in shade.
+void intake(Geo g,V3 lip,V3 chin,Mat paint,int style) {
+    const bool upright=style==Van || style==Taxi;
+    const float width=style==Sedan ? .62f : .54f;
+    V3 top{lip.x,width,.526f}, base{chin.x,width-(upright ? .025f : .085f),.365f};
+    V3 upper=top+V3{-.046f,-.021f,-.013f}, lower=base+V3{-.046f,-.021f,.023f};
+    // Share both painted loops and split the normals at the opening.
+    const auto start=std::uint32_t(g.mesh.vertices.size());
+    for (V3 v:{lip,opposite(lip),opposite(chin),chin,top,opposite(top),opposite(base),base})
+        g.vertex(v,{1,0,0},{},paint);
+    for (unsigned i=0;i<4;++i) {
+        auto a=start+i, b=start+(i+1)%4;
+        g.face(a,b,b+4);
+        g.face(a,b+4,a+4);
+    }
+    V3 braceTop=lerp(top,upper,.65f), braceFoot=lerp(base,lower,.35f);
+    braceTop.y*=.58f;
+    braceFoot.y*=.58f;
+    const V3 web{0,upright ? .038f : .028f,0};
+    for (float side:{-1.f,1.f}) {
+        flank(g,side,top,upper,lower,base,Trim);
+        flank(g,side,braceTop,braceFoot,braceFoot+web,braceTop+web,Mat{0x46505a,.48f,.23f});
+    }
+    across(g,top,upper,Trim);
+    across(g,upper,lower,Undertray);
+    across(g,lower,base,Mat{0x35414a,.42f,.25f});
+}
+
+void bumper(Geo g,int style,Mat paint,bool rear,bool near) {
+    const auto& p=profiles[style];
     const float cut=p.length-.16f, y=p.width-.022f;
     const float z=p.belt-.072f;
     const V3 foot{p.length-.061f,p.width-.18f,.215f};
@@ -254,7 +265,8 @@ void bumper(Geo g,const TrafficProfile& p,Mat paint,bool rear,bool near) {
         }
     }
     across(g,crown,lip,paint);
-    across(g,lip,chin,paint);
+    if (near && !rear) intake(g,lip,chin,paint,style);
+    else across(g,lip,chin,paint);
     across(g,chin,foot,Trim);
     // Wrap a side marker around the chamfer, following the bumper taper.
     for (float side:{-1.f,1.f}) {
@@ -268,16 +280,27 @@ void bumper(Geo g,const TrafficProfile& p,Mat paint,bool rear,bool near) {
     if (!near) return;
     across(g,foot,{cut,y,.18f},Undertray);
     float x=p.length+.004f;
-    across(g,{x,rear ? .31f : .54f,.542f},{x,rear ? .28f : .43f,.365f},Trim);
     if (rear) {
+        across(g,{x,.31f,.542f},{x,.28f,.365f},Trim);
         across(g,{x+.003f,.218f,.51f},{x+.003f,.218f,.395f},Mat{0xd8d7c7,.36f});
         auto number=mixBits(paint.color)%100;
         const char plate[]{'P','S',' ',char('0'+number/10),char('0'+number%10)};
         g.text({x+.006f,0,.452f},{0,-1,0},Up,{plate,sizeof plate},.081f,Mat{0x182936});
     } else {
-        float grille=p.width-.24f-p.lampWidth-.045f;
-        across(g,{x,grille,.727f},{x,grille-.06f,.589f},Trim);
-        across(g,{x+.003f,grille-.014f,.71f},{x+.003f,grille-.024f,.695f},steel(0xa9b1b7));
+        const float grille=p.width-.24f-p.lampWidth-.045f;
+        const float h=style==Van ? .774f : .727f;
+        const float taper=style==Compact ? .095f : style==Sedan ? .06f : .017f;
+        across(g,{x,grille,h},{x,grille-taper,.589f},Undertray);
+        const Mat rib{0x65727d,.39f,.44f};
+        if (style==Taxi || style==Van) {
+            across(g,{x+.004f,grille-.014f,.677f},{x+.004f,grille-.014f,.651f},rib);
+            across(g,{x+.005f,.016f,h},{x+.005f,.016f,.589f},Trim);
+        } else {
+            for (float side:{-1.f,1.f}) {
+                V3 peak{x+.005f,0,style==Compact ? .665f : .694f}, tip{x+.003f,grille-.030f,.712f};
+                flank(g,side,peak,peak-Up*.02f,tip-Up*.02f,tip,rib);
+            }
+        }
     }
 }
 
@@ -352,7 +375,7 @@ void mirror(Geo g,V3 mount,Mat paint,bool van,bool near) {
 Mat trafficGlass(RGB tint,float sky) {
     Mat pane=glass(mixColor(tint,0x57748c,sky));
     pane.glow=.065f;
-    pane.rough=.23f;
+    pane.rough=.33f;
     return pane;
 }
 
@@ -379,11 +402,11 @@ void glazing(Geo g,V3 a,V3 b,V3 c,V3 d,RGB tint) {
 }
 
 // Join the bowed glass to the roof and hood. Split the normals at the
-// painted header and rubber cowl so only the pane carries the reflection.
+// rubber header and cowl so only the pane carries the reflection.
 void windshield(Geo g,V3 roof,V3 hood,Mat paint) {
     const V3 lateral{0,1,0}, down=hood-roof;
     const V3 n=unit(cross(down,lateral));
-    constexpr float wrap=.034f, bow=.018f;
+    constexpr float wrap=.034f, bow=.030f;
     for (float s:{-1.f,-.72f,0.f,.72f,1.f}) {
         const float edge=s*s, corner=edge*edge;
         const float start=.083f+.038f*corner, end=.94f-.082f*corner;
@@ -398,13 +421,13 @@ void windshield(Geo g,V3 roof,V3 hood,Mat paint) {
             V3 tangent=down*(end-start)+n*(4*bow*(1-2*u));
             tangent.y*=s;
             V3 normal=cross(tangent,lateral*width-n*(2*wrap*s));
-            Mat pane=trafficGlass(0x101d2b,(1-u)*(.65f-.19f*edge));
+            Mat pane=trafficGlass(0x0c1620,(1-u)*(.53f-.26f*edge));
             g.vertex(column[i],normal,{u,s*.5f+.5f},pane);
         }
         V3 header=cross(column[0]-top,lateral);
         V3 cowl=cross(foot-column[2],lateral);
-        auto k=g.vertex(top,header,{},paint);
-        g.vertex(column[0],header,{},paint);
+        auto k=g.vertex(top,header,{},Trim);
+        g.vertex(column[0],header,{},Trim);
         g.vertex(column[2],cowl,{},Trim);
         g.vertex(foot,cowl,{},Trim);
         // Seven vertices per column, three glass and two per border.
@@ -457,7 +480,7 @@ void greenhouse(Geo g,const TrafficProfile& p,int style,int detail,Mat paint) {
         V3 inset=unit(cross(end-start,V3{0,1,0}))*.005f;
         inset.y=-.057f;
         V3 foot=lerp(start,end,.042f)+inset, head=lerp(start,end,.963f)+inset;
-        if (detail) across(g,foot,head,glass(tint));
+        if (detail) across(g,foot,head,trafficGlass(tint,0));
         else glazing(g,opposite(foot),opposite(head),head,foot,tint);
     };
     if (van) across(g,a,c,paint);
@@ -507,7 +530,7 @@ void greenhouse(Geo g,const TrafficProfile& p,int style,int detail,Mat paint) {
             mirror(g,mount,van ? Trim : paint,van,!detail);
         }
         if (detail) {
-            flank(g,side,bottom,top,corner,leading,glass());
+            flank(g,side,bottom,top,corner,leading,trafficGlass(glass().color,0));
             continue;
         }
         auto pane=[&](V3 l,V3 h,V3 r,V3 s,RGB tint) {
@@ -574,7 +597,7 @@ void fascia(Geo g,const TrafficProfile& p,int style) {
         }
     } else if (style==Sedan) {
         across(tail,{x,.246f,.681f},{x,.246f,.661f},steel(0xb3bbc0));
-        for (float h:{.624f,.662f}) across(g,{x,.203f,h},{x,.198f,h-.012f},steel());
+        across(g,{x,.244f,.641f},{x,.232f,.626f},steel());
         for (float side:{-1.f,1.f}) {
             Geo exhaust=tail.local({0,side*.537f,0});
             across(exhaust,{x-.011f,.108f,.318f},{x-.046f,.097f,.247f},steel(0xa9b4be));
@@ -638,8 +661,8 @@ void trafficShell(Geo g,int style,RGB color,int detail) {
     if (detail>=2) distantBody(g,p,paint);
     else {
         runningGear(g,p,style,detail,paint);
-        bumper(g,p,paint,false,!detail);
-        bumper(g.local(V3{},Pi),p,paint,true,!detail);
+        bumper(g,style,paint,false,!detail);
+        bumper(g.local(V3{},Pi),style,paint,true,!detail);
         optics(g,style,false,nullptr,false);
         optics(g.local(V3{},Pi),style,true,nullptr,false);
     }
@@ -650,11 +673,41 @@ void trafficShell(Geo g,int style,RGB color,int detail) {
     }
 }
 
-void trafficMovingParts(Geo g,const TrafficCar& car,double time,int detail) {
+const Mesh& trafficWheel(int style) {
+    static const auto wheels=[] {
+        std::array<Mesh,std::size(profiles)> result;
+        for (int i=Compact;i<=Sedan;++i) result[i]=roadWheel(profiles[i],i,true);
+        return result;
+    }();
+    return wheels[std::clamp(style,Compact,Sedan)];
+}
+
+std::array<Frame,4> trafficWheelFrames(const TrafficCar& car,const Frame& body) {
+    std::array<Frame,4> frames;
+    int i=0;
+    const auto& p=profiles[std::clamp(car.style,Compact,Sedan)];
+    const float halfTrack=p.width-.129f;
+    const Frame roll=pose({},0,float(std::remainder(-car.travelMeters/p.radius,2*std::numbers::pi)));
+    const float turn=std::tan(car.steer);
+    for (float side:{-1.f,1.f}) {
+        const float steer=std::atan(turn/(1-side*halfTrack*turn/(2*p.axle)));
+        const Frame spin=side>0 ? roll : roll.compose(pose({},Pi));
+        for (float x:{-p.axle,p.axle}) {
+            const Frame mount=pose({x,side*halfTrack,p.radius},x>0 ? steer : 0);
+            frames[i++]=body.compose(mount.compose(spin));
+        }
+    }
+    return frames;
+}
+
+float trafficSignal(const TrafficCar& car,double time) {
+    return std::fmod(time,2./3.)<1./3. ? car.indicator : 0.f;
+}
+
+void trafficOptics(Geo g,const TrafficCar& car,double time) {
     const int style=std::clamp(car.style,Compact,Sedan);
-    if (!detail) rollingWheels(g,style,car);
     const auto& p=profiles[style];
-    const bool flash=std::fmod(time,2./3.)<1./3.;
+    const bool flash=trafficSignal(car,time)!=0;
     optics(g,style,false,&car,flash);
     optics(g.local(V3{},Pi),style,true,&car,flash);
     if (car.braking) {
@@ -663,5 +716,22 @@ void trafficMovingParts(Geo g,const TrafficCar& car,double time,int detail) {
         V3 half=unit(top-base)*.025f;
         across(g,center-half,center+half,lit(0xff251e,6));
     }
+}
+
+void trafficLights(std::vector<Lamp>& lamps,const TrafficCar& car,const Frame& frame,float fade,bool paired) {
+    const auto& p=profiles[std::clamp(car.style,Compact,Sedan)];
+    const float nose=p.length+.05f;
+    const float offset=p.width-.24f-.5f*p.lampWidth;
+    // Full specular from one point at the grille obliterates the center line
+    // on wet asphalt. Split the same flux across the actual running lights.
+    for (int i=0;i<(paired ? 2 : 1);++i) {
+        const float side=paired ? (i ? 1.f : -1.f) : 0.f;
+        const V3 source=frame.point({nose,side*offset,p.lampCenter(false)+p.rake*.5f});
+        lamps.push_back({source,0xfff2db,36,(paired ? 460.f : 920.f)*fade,
+                         unit(frame.x-.055f*frame.z),19,0,.22f});
+    }
+    if (car.braking)
+        lamps.push_back({frame.point({-nose,0,p.lampCenter(true)}),0xff231b,5,120*fade,
+                         unit(-frame.x-.53f*frame.z),60});
 }
 } // namespace night

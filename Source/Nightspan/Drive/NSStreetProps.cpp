@@ -323,6 +323,90 @@ void planter(Geo g,Zone zone,Rng rng,int detail) {
     g.leafCluster(leader,{.79f,narrow ? .48f : .57f,.77f},wind,tint(leaf,1.11f),rng,detail);
 }
 
+void gardenSeat(Geo g,Zone zone,Rng rng,bool tree,int detail) {
+    // A continuous seat wall with a planted bowl at each end.
+    if (g.fixture({8.4f,1.02f},.54f)) return;
+    const bool lab=zone==Zone::Helix;
+    const Mat timber{zone==Zone::Northline ? 0x986044u : 0xbf875au,.46f};
+    if (detail) {
+        g.box({0,0,.23f},{3.6f,.64f,.46f},timber);
+    } else {
+        g.box({0,0,.18f},{3.5f,.54f,.36f},stone);
+        g.box({0,0,.38f},{3.52f,.63f,.04f},iron);
+        for (int i=-1;i<=1;++i)
+            g.box({0,i*.23f,.44f},{3.56f,.214f,.08f},timber);
+        plate(g,{0,-.319f,.38f},3.24f,.033f,lit(lab ? 0xb0eee5 : 0xffcc93,1.3f));
+    }
+    for (float side:{-1.f,1.f}) {
+        Geo bed=g.local({side*3,0,0});
+        if (tree && side<0) {
+            planter(bed,zone,Rng{rng.next()},detail);
+            continue;
+        }
+        const RGB leaf=lab ? 0x528d83 : 0x809450;
+        if (detail) {
+            bed.box({0,0,.26f},{2.4f,1,.52f},stone);
+            bed.leafCluster({0,0,.88f},{1.04f,.4f,.42f},0,leaf,Rng{rng.next()},detail,lab);
+            continue;
+        }
+        planterBasin(bed);
+        for (float x:{-.46f,.46f}) {
+            const float h=rng.range(.29f,.51f);
+            bed.leafCluster({x,0,.48f+h},{.61f,.39f,h},side*.2f,leaf,
+                            Rng{rng.next()},1,lab && x>0);
+        }
+    }
+}
+
+void forecourts(Geo world,const Cell& cell,int detail) {
+    // Surveyed on the lower paving, outside the curb returns and shop aprons.
+    // +X follows the seat. Stagger opposing benches on the wider courts.
+    auto court=[&](V2 p,float yaw,int bays,int rows,bool tree) {
+        if (cellCoord(p.x)!=cell.x || cellCoord(p.y)!=cell.y) return;
+        Geo g=world.local({p,terrainAt(p)-.26f+.012f},yaw);
+        const Zone zone=zoneAt(p);
+        Rng rng{mixBits(unsigned(p.x+3200)+8192u*unsigned(p.y+2700))};
+        const float length=4.f*bays,depth=2.4f*rows;
+        if (bays>=6) {
+            gardenSeat(g.local({-length*.25f,-depth*.18f,0},Pi),zone,Rng{rng.next()},tree,detail);
+            gardenSeat(g.local({length*.25f,depth*.18f,0}),zone,Rng{rng.next()},false,detail);
+        } else gardenSeat(g,zone,Rng{rng.next()},tree,detail);
+        if (g.mesh.layout) return;
+
+        const RGB granite=zone==Zone::Crown ? 0xa49c91 : zone==Zone::Helix ? 0x8fa3a7 : 0xa78b76;
+        if (detail) return paving(g,{},length+.28f,depth,{granite,.51f,0,0,Surface::Concrete});
+        // Broad cross bands and split courses, with the darker court showing in the joints.
+        constexpr Mat basalt{0x44515d,.31f,0,0,Surface::Concrete};
+        for (float side:{-1.f,1.f})
+            paving(g,{0,side*(depth*.5f-.16f),0},length+.28f,.32f,basalt);
+        const float pitch=(depth-.64f)/rows;
+        for (int i=0;i<=bays;++i) {
+            float x=4.f*i-length*.5f;
+            paving(g,{x,0,0},.28f,depth-.64f,basalt);
+            if (i==bays) break;
+            for (int j=0;j<rows;++j) {
+                float y=(j+.5f-rows*.5f)*pitch;
+                Mat slab{tint(granite,rng.range(.86f,1.09f)),rng.range(.35f,.59f),0,0,Surface::Concrete};
+                paving(g,{x+2,y,0},3.68f,pitch-.035f,slab);
+            }
+        }
+    };
+    // Crest Road and Crown Approach. Keep the west hotel entrance clear.
+    court({-1712,-440},-Pi*.5f,3,4,true);
+    court({-1713,-401},Pi*.5f,3,4,false);
+    court({-1679,-441},-Pi*.5f,4,6,true);
+    court({-1677,-397},0,7,7,true);
+    // Foundry Avenue. Keep the tree west of the view to Orbit House.
+    court({1456,-443},Pi,10,7,true);
+    court({1483,-453},Pi*.5f,5,4,false);
+    court({1480,-395},Pi*.5f,6,7,false);
+    court({1514,-444},-Pi*.5f,5,2,false);
+    court({1514,-398},-Pi*.5f,4,2,false);
+    // Northline, south of Platform Street.
+    court({1475,-1130},0,6,7,true);
+    court({1522,-1134},0,4,5,false);
+}
+
 bool clearWalk(const City& city,const Road& road,V3 center) {
     // Include the entire bay, not just its origin, in the apron exclusion.
     if (center.x>=-1194 && center.x<=-991 && center.y>=1098 && center.y<=1204) return false;
@@ -424,6 +508,7 @@ void sidewalk(Tile& out,const City& city,Span span,int detail) {
 
 void streetProps(Tile& out,const City& city,const Cell& cell,int detail) {
     if (detail>=2) return;
+    forecourts({out.mesh},cell,detail);
     for (Span span:cell.spans) sidewalk(out,city,span,detail);
 }
 

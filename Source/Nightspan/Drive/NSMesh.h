@@ -76,6 +76,7 @@ struct Lamp {
     V3 direction{0,0,-1};
     float cone=0; // Outer half angle in degrees, zero for point light.
     float mastHeight=0; // Height above the lane for road lighting, zero for other lights.
+    float specular=1;
 };
 struct Tile {
     Mesh mesh;
@@ -116,7 +117,11 @@ void wheel(Geo g,const Spec& s,bool front,bool left); // Centered at origin, axl
 void fixedTrim(Geo g,Model model);
 void movingParts(Geo g,const Vehicle& v,double time); // In body frame.
 void trafficShell(Geo g,int style,RGB color,int detail); // Includes fixed wheels at distance.
-void trafficMovingParts(Geo g,const TrafficCar& car,double time,int detail);
+const Mesh& trafficWheel(int style);
+std::array<Frame,4> trafficWheelFrames(const TrafficCar& car,const Frame& body);
+float trafficSignal(const TrafficCar& car,double time);
+void trafficOptics(Geo g,const TrafficCar& car,double time);
+void trafficLights(std::vector<Lamp>& lamps,const TrafficCar& car,const Frame& frame,float fade,bool paired);
 
 struct FleetMesh {
     Mesh body,cockpit;
@@ -126,6 +131,9 @@ constexpr int FinishCount=7;
 RGB paintColor(Model model,int finish);
 FleetMesh vehicleMesh(Model model,int finish=0);
 Frame wheelFrame(const Vehicle& vehicle,int wheelIndex);
-void movingScene(Tile& out,Mesh& hardware,const City& city,const Vehicle& player,const Traffic& traffic,
-                 double time,bool cockpit,int detail,int finish,const Frame& eye={},float horizontalFov=0);
+// Returns the number of cars handed to the renderer for rigid placement this
+// frame. Overflow and distant traffic stay batched in the moving mesh.
+std::size_t movingScene(Tile& out,Mesh& hardware,const City& city,const Vehicle& player,const Traffic& traffic,
+                        double time,bool cockpit,int detail,int finish,const Frame& eye={},float horizontalFov=0,
+                        std::span<std::pair<const TrafficCar*,Frame>> nearCars={});
 } // namespace night

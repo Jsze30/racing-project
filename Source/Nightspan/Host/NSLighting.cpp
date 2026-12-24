@@ -362,7 +362,9 @@ class NightLighting final : public Lighting {
     std::array<URectLightComponent*, 2> strips{};
     Quality quality;
     std::array<USpotLightComponent*, 2> heads{};
-    std::array<USpotLightComponent*, 6> moving{};
+    // Allow for two tail lamps and a reverse lamp without evicting the
+    // nearest cars' beams when the player changes gear or steps on the brake.
+    std::array<USpotLightComponent*, 3 + 3*3> moving{};
     Fixtures<6, 12> roads;
     Fixtures<4, 10> signs;
 
@@ -463,7 +465,7 @@ public:
         const bool high = quality == Quality::High;
         roads.begin(high);
         signs.begin(high);
-        const std::size_t movingLimit = high ? moving.size() : 2;
+        const std::size_t movingLimit = high ? moving.size() : 3 + 2;
         std::size_t used = 0;
         // The fleet supplies player optics first, then brake lights and
         // traffic in range order. These lamps follow their mounts every tick.
@@ -472,6 +474,7 @@ public:
             if (lamp.power <= 0) continue;
             auto* spot = moving[used++];
             aim(spot, lamp);
+            spot->SetSpecularScale(lamp.specular);
             spot->SetIntensity(lamp.power);
         }
         while (used < moving.size()) moving[used++]->SetIntensity(0);
