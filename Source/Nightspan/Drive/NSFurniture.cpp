@@ -379,13 +379,34 @@ Mat guidePanel(Geo g,float width,float height,bool local,int detail) {
 }
 
 // A bypass node can contain both an off-ramp and a merge for opposite traffic.
-std::string_view exitHere(const City& city,int node,V2 forward) {
+const Junction* exitHere(const City& city,int node,V2 forward) {
     for (int id:city.nodes[node].roads) {
         const Road& ramp=city.roads[id];
         if (ramp.kind==Street::Ramp && ramp.a==node && dot(forward,ramp.outwardAxis(node))>.8f)
-            return zoneName(zoneAt(city.nodes[ramp.b].p.xy()));
+            return &city.nodes[ramp.b];
     }
-    return {};
+    return nullptr;
+}
+
+bool freightExit(const Junction& j) {
+    return j.id=="FR" || j.id=="FL";
+}
+
+bool foundryExit(const Junction& j) {
+    return j.id=="NR" || j.id=="NL";
+}
+
+std::string_view exitName(const Junction& j) {
+    // Freight lies on the Kiln boundary. Distinguish it from the coast terminus.
+    if (freightExit(j)) return "Freight";
+    return zoneName(zoneAt(j.p.xy()));
+}
+
+std::string_view terminalName(const Junction& j) {
+    const Zone zone=zoneAt(j.p.xy());
+    if (zone==Zone::Northline) return "Station";
+    if (zone==Zone::Kiln) return "Kiln Coast";
+    return zoneName(zone);
 }
 
 std::string_view nextExit(const City& city,int node,V2 forward) {
@@ -393,15 +414,15 @@ std::string_view nextExit(const City& city,int node,V2 forward) {
         int next=-1;
         for (int id:city.nodes[node].roads) {
             const Road& r=city.roads[id];
-            if (r.kind!=Street::Express || dot(forward,r.outwardAxis(node))<.8f) continue;
+            if (!r.wide() || dot(forward,r.outwardAxis(node))<.8f) continue;
             next=r.a==node ? r.b : r.a;
+            if (r.kind==Street::Avenue) return terminalName(city.nodes[next]);
             forward=-r.outwardAxis(next);
             break;
         }
         if (next<0) break;
         node=next;
-        const auto label=exitHere(city,node,forward);
-        if (!label.empty()) return label;
+        if (const auto* exit=exitHere(city,node,forward)) return exitName(*exit);
     }
     return {};
 }
@@ -419,18 +440,17 @@ void guideMast(Geo g,const Road& r,float end,float z,int detail) {
     g.box({.42f,inset,(.29f+foot)*.5f},{2.4f*radius,2.4f*radius,.29f-foot},poleSteel);
 }
 
-void bypassSigns(Geo g,const City& city,const Road& r,int node,int detail) {
-    const V2 forward=-r.outwardAxis(node);
-    const auto branch=exitHere(city,node,forward);
-    if (branch.empty()) return;
-    const auto through=nextExit(city,node,forward);
-    if (through.empty()) return;
+void highwaySigns(Geo g,const Road& r,std::string_view innerName,std::string_view outerName,
+                  bool terminal,int detail) {
+    if (innerName.empty() || outerName.empty()) return;
     const float inner=r.laneOffset(),outer=r.laneOffset(r.lanes-1);
-    const float leftWidth=highwayWidth(through),rightWidth=highwayWidth(branch);
+    const float leftWidth=highwayWidth(innerName),rightWidth=highwayWidth(outerName);
     // Move the joint toward the shorter name without moving either lane arrow.
     const float split=.5f*(inner+outer)+clamp(.25f*(leftWidth-rightWidth),-.9f,.9f);
     const float left=split-.04f-leftWidth*.5f,rightEdge=split+.04f+rightWidth*.5f;
-    constexpr float z=7.18f;
+    // The terminal bends and northbound Freight approach put the support
+    // on the low side of the bank. Keep five metres under the inner panel.
+    const float z=terminal || r.name=="Kiln Expressway" ? 7.5f : 7.18f;
     guideMast(g,r,left-.4f*leftWidth,z,detail);
     if (g.mesh.layout) return;
     auto panel=[&](std::string_view label,float center,float width,float lane,V2 direction) {
@@ -439,8 +459,22 @@ void bypassSigns(Geo g,const City& city,const Road& r,int node,int detail) {
         face.text({-.027f,0,.86f},readAcross,Up,label,highwayType,ink,letterAspect);
         guideArrow(face,{-.025f,lane-center,-.62f},direction,1.70f,ink);
     };
-    panel(through,left,leftWidth,inner,{0,1});
-    panel(branch,rightEdge,rightWidth,outer,unit(V2{.75f,1}));
+    panel(innerName,left,leftWidth,inner,terminal ? V2{-1,0} : V2{0,1});
+    panel(outerName,rightEdge,rightWidth,outer,terminal ? V2{1,0} : unit(V2{.75f,1}));
+}
+
+void advanceBoard(Geo g,const Road& r,std::string_view destination,std::string_view notice,int detail) {
+    const float center=r.laneDivider(),width=std::max(highwayWidth(destination),highwayWidth(notice));
+    constexpr float z=7.5f,step=highwayHeight*.25f;
+    guideMast(g,r,center-width*.45f,z,detail);
+    if (g.mesh.layout) return;
+    auto row=[&](std::string_view label,float level,bool local) {
+        Geo face=g.local({0,center,level});
+        const Mat ink=guidePanel(face,width,2*step-.1f,local,detail);
+        face.text({-.027f,0,0},readAcross,Up,label,highwayType,ink,letterAspect);
+    };
+    row(destination,z+step,false);
+    row(notice,z-step,true);
 }
 
 // Select destinations from the actual outgoing street and its direction.
@@ -448,6 +482,11 @@ void bypassSigns(Geo g,const City& city,const Road& r,int node,int detail) {
 std::string_view streetDestination(const City& city,const Road& from,const Road& to,int node) {
     const V2 d=to.outwardAxis(node);
     const V2 p=city.nodes[node].p.xy();
+    if (to.name=="Transbay Expressway") return "Transbay Expy";
+    if (to.name=="Kiln Expressway") return "Kiln Expy";
+    if (city.nodes[node].signal && to.name=="Gantry Road") return d.x<0 ? "Station" : "Foundry";
+    if (city.nodes[node].signal && to.name=="Kiln Coast Road") return d.x<0 ? "Port Road" : zoneName(Zone::Helix);
+    if (from.kind==Street::Ramp && to.name=="Freight Street") return d.x<0 ? "Foundry" : "Flint St";
     if (to.kind==Street::Ramp && from.kind!=Street::Ramp)
         return nextExit(city,to.b,-to.outwardAxis(to.b));
     if (to.kind==Street::Ridge && from.kind!=Street::Ridge)
@@ -471,6 +510,8 @@ std::string_view streetDestination(const City& city,const Road& from,const Road&
         if (d.y<0) return zoneName(p.y>900 ? Zone::Lantern : Zone::Crown);
     }
     if (to.name=="Foundry Avenue") {
+        // Both southbound Foundry and the eastbound ramp lead to Helix.
+        if (foundryExit(city.nodes[node])) return d.y<0 ? "Station" : "Platform St";
         if (d.y<0 && p.y>=1275) return "Port Road";
         if (d.y>0 && p.y<1275) return zoneName(p.y<0 ? Zone::Helix : Zone::Kiln);
         if (d.y<0) return zoneName(p.y>180 ? Zone::Helix : Zone::Northline);
@@ -508,7 +549,7 @@ void approachSign(Geo g,const City& city,const Road& r,int node,int detail) {
         if (name.empty() || name==primary.second) continue;
         const bool priority=name=="High Bridge" || name=="Port Road" || name=="Seawall" ||
                             name=="Ferry Terminal" || name==zoneName(Zone::Highbank) || to.kind==Street::Ridge;
-        const int rank=name=="Garage" || name=="Overlook" ? 6 : priority ? 5 :
+        const int rank=to.wide() || name=="Garage" || name=="Overlook" ? 6 : priority ? 5 :
                        to.kind==Street::Ramp ? 4 : to.name!=r.name ? 3 : 1;
         if (rank<=runnerUp) continue;
         secondary={&to,name};
@@ -519,7 +560,7 @@ void approachSign(Geo g,const City& city,const Road& r,int node,int detail) {
         }
     }
     if (!primary.first) return;
-    const bool pair=secondary.first && best>=5;
+    const bool pair=secondary.first && (best>=5 || freightExit(city.nodes[node]) || foundryExit(city.nodes[node]));
     // The top row leaves the cockpit sooner. Give paired boards larger type.
     const float type=pair ? .99f : .88f;
     const auto count=std::max(primary.second.size(),pair ? secondary.second.size() : 0);
@@ -621,6 +662,8 @@ void ridgeMarker(Geo g) {
 
 bool signedApproach(const City& city,const Road& r,int node) {
     if (!incoming(r,node) || r.length()<55) return false;
+    // The last lane choices are already signed upstream on the viaduct.
+    if (r.kind==Street::Avenue && r.wide()) return false;
     const Junction& j=city.nodes[node];
     // Both ends of Signal Hill meet ordinary, unsignalized streets.
     if (!r.oneWay && r.kind!=Street::Ridge)
@@ -644,11 +687,53 @@ float advanceDistance(const City& city,const Road& r,int node) {
     return std::min(65.f,.36f*r.length());
 }
 
+// Reserve the same stations for the lamps and the streamed sign geometry.
+void signSites(const City& city,const Road& r,int node,auto visit) {
+    if (!signedApproach(city,r,node)) return;
+    if (r.kind!=Street::Express) {
+        visit(advanceDistance(city,r,node),5.5f,[&](Geo at,int detail) {
+            approachSign(at,city,r,node,detail);
+        });
+        return;
+    }
+    const V2 forward=-r.outwardAxis(node);
+    for (int id:city.nodes[node].roads) {
+        const Road& approach=city.roads[id];
+        if (approach.kind!=Street::Avenue || !approach.wide()) continue;
+        // Measure back from the signal, including the short at-grade approach.
+        const int end=approach.a==node ? approach.b : approach.a;
+        visit(600-approach.length(),5.5f,[&](Geo at,int detail) {
+            advanceBoard(at,r,terminalName(city.nodes[end]),"Signals 600 m",detail);
+        });
+        visit(200-approach.length(),5.5f,[&](Geo at,int detail) {
+            std::string_view left,rightTurn;
+            for (int arm:city.nodes[end].roads) {
+                const Road& to=city.roads[arm];
+                if (&to==&approach || (to.oneWay && to.a!=end)) continue;
+                const V2 arrow=turnArrow(to,end,forward);
+                (arrow.x<0 ? left : rightTurn)=streetDestination(city,approach,to,end);
+            }
+            highwaySigns(at,r,left,rightTurn,true,detail);
+        });
+        return;
+    }
+    const auto* exit=exitHere(city,node,forward);
+    if (exit && (freightExit(*exit) || foundryExit(*exit))) {
+        visit(400,5.5f,[&](Geo at,int detail) {
+            advanceBoard(at,r,freightExit(*exit) ? "Freight St" : "Foundry Ave","Exit 400 m",detail);
+        });
+    }
+    auto split=[&](Geo at,int detail) {
+        if (exit) highwaySigns(at,r,nextExit(city,node,forward),exitName(*exit),false,detail);
+    };
+    visit(advanceDistance(city,r,node),5.5f,split);
+    visit(32,3.f,split);
+}
+
 void spanSigns(Geo g,const City& city,const Road& r,float a,float b,int detail) {
     for (int node:{r.a,r.b}) {
-        if (!signedApproach(city,r,node)) continue;
-        const bool forward=node==r.b;
-        auto place=[&](float distance) {
+        signSites(city,r,node,[&](float distance,float,auto draw) {
+            const bool forward=node==r.b;
             const float s=forward ? r.length()-distance : distance;
             if (s<a || s>=b) return;
             const float side=forward ? 1.f : -1.f;
@@ -657,11 +742,8 @@ void spanSigns(Geo g,const City& city,const Road& r,float a,float b,int detail) 
             Geo at=g.local(origin,heading(r.tangent(s).xy()*side));
             V3 foot=at.frame.point({0,r.halfWidth+.55f,0});
             if (!clearSite(city,r,foot,8,1.f)) return;
-            if (r.kind==Street::Express) bypassSigns(at,city,r,node,detail);
-            else approachSign(at,city,r,node,detail);
-        };
-        place(advanceDistance(city,r,node));
-        if (r.kind==Street::Express) place(32);
+            draw(at,detail);
+        });
     }
 }
 
@@ -675,8 +757,11 @@ void verge(Tile& out,const City& city,const Road& r,float s,float side,
     base+=V3{right(forward)*setback,0};
     const int node=side>0 ? r.b : r.a;
     const float distance=side>0 ? r.length()-s : s;
-    if (signedApproach(city,r,node) && (std::abs(distance-advanceDistance(city,r,node))<5.5f ||
-        (r.kind==Street::Express && std::abs(distance-32)<3))) return;
+    bool reserved=false;
+    signSites(city,r,node,[&](float station,float margin,auto) {
+        if (std::abs(distance-station)<margin) reserved=true;
+    });
+    if (reserved) return;
     if (r.deck==Deck::HighBridge && std::abs(std::abs(base.x+750)-150)<7) return;
     if (!clearSite(city,r,base,8.3f,2.4f)) return;
 

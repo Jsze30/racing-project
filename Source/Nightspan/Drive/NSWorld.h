@@ -35,6 +35,8 @@ struct Road {
     V3 at(float s) const;
     V3 tangent(float s) const;
     float bank(float s) const; // Positive = surface descends to the right.
+    static constexpr float expressWidth=11.12f;
+    bool wide() const { return kind==Street::Express || (kind==Street::Avenue && halfWidth==expressWidth); }
     float laneOffset(int lane=0) const; // Nonnegative for forward travel, inner lane first.
     float laneDivider() const { return .5f*(laneOffset(0)+laneOffset(1)); }
     V2 outwardAxis(int node) const { return unit((node==a ? tangent(0) : -tangent(length())).xy()); }
@@ -116,7 +118,7 @@ struct City {
     // A period of zero is solid. All distances are measured in metres.
     template<class Emit>
     void stripes(const Road& road,float station,bool clipped,Emit emit) const {
-        const bool express=road.kind==Street::Express;
+        const bool express=road.wide();
         const bool ramp=road.kind==Street::Ramp;
         const bool garageApron=apron(road);
         const bool turnout=road.oneWay && road.deck==Deck::Ground;

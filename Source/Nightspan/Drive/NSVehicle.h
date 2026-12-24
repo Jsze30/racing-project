@@ -54,6 +54,7 @@ struct Vehicle {
     float yaw=0,pitch=0,roll=0,yawRate=0,pitchRate=0,rollRate=0;
     float heave=0,heaveRate=0,steerAngle=0,ax=0,ay=0;
     float rpm=0,shiftTime=0,aero=0,skid=0,impact=0,accelDemand=0,brakeDemand=0;
+    float crashDelta=0, scrapeSpeed=0; // Recent normal speed lost and tangential rubbing speed, m/s.
     float regeneration=0; // Fraction of rated energy recovery delivered by the tires.
     int gear=1,road=-1; // -1 denotes reverse.
     bool parking=true,braking=false;

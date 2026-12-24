@@ -306,10 +306,18 @@ void fir(Geo g,V3 base,float h,int detail,Rng& source,int passLayers=0,float dro
     V3 axis{dir(angle)*rng.range(-.065f,.065f)*h,h};
     float skirt=passLayers ? rng.range(.21f,.32f) : rng.range(.18f,.31f);
     V3 root=base-axis*((1.4f+drop)/h),leader=base+axis;
+    float trunkRadius=h*(detail ? .016f : .018f);
+    if (g.mesh.layout) {
+        // Follow the lean and taper at bumper height. Only the lower stem is solid.
+        V3 contact=base+axis*(.6f/h);
+        float diameter=2*trunkRadius*(leader.z-contact.z)/(leader.z-root.z);
+        g.fixture({diameter,diameter},base.z-root.z+std::min(2.4f,h*skirt),{contact.xy(),root.z});
+        if (!passLayers) return;
+    }
     Mat bark{0x403733,.77f,0,0,Surface::Concrete};
-    if (!detail) g.cone(root,leader,h*.018f,0,bark,3,false);
+    if (!detail) g.cone(root,leader,trunkRadius,0,bark,3,false);
     else {
-        V3 foot{dir(angle)*(.016f*h),0};
+        V3 foot{dir(angle)*trunkRadius,0};
         g.tri(root-foot,root+foot,leader,bark);
         foot={right(foot.xy()),0};
         g.tri(root-foot,root+foot,leader,bark);
@@ -536,7 +544,6 @@ void bankFace(Geo g,const Road& road,float start,float step,float side,
         const auto& l=side<0 ? b : a;
         const auto& r=side<0 ? a : b;
         for (int i : {0,1}) groundQuad(*g.mesh.layout,l[i],r[i],r[i+1],l[i+1]);
-        return;
     }
     // Meet adjacent cuts at the same grain, slope and moisture, even when
     // the section on the other side of a cell boundary changes detail.
@@ -591,7 +598,6 @@ void rockCourse(Geo g,const Road& road,float start,float end,float rise,int deta
         if (g.mesh.layout) {
             V3 u=(a[1]+a[2])*.5f,v=(b[1]+b[2])*.5f;
             retainingFace(g,{u.xy(),a[0].z},{v.xy(),b[0].z},v,u,len((a[2]-a[1]).xy()));
-            return;
         }
         g.quad(b[0],a[0],a[1],b[1],{0x797971,.45f,0,0,Surface::Concrete},{5,.55f});
         g.quad(b[1],a[1],a[2],b[2],{0x959488,.31f,0,0,Surface::Concrete},{5,.19f});
@@ -645,7 +651,12 @@ void passSections(const City& city,const Cell& cell,Draw draw) {
     }
 }
 
-int retainingWalls(Geo g,const City& city,const Cell& cell,int detail,int budget) {
+int retainingWalls(Geo out,const City& city,const Cell& cell,int detail,int budget) {
+    // Pass trees and nearby saplings depend on the exact number of faces left.
+    // During layout, build just the pass in a temporary mesh to share that count.
+    Mesh pass;
+    pass.layout=out.mesh.layout;
+    Geo g=pass.layout ? Geo{pass} : out;
     // Draw all continuous surfaces first. Only discrete objects use the
     // remaining budget, so a long bend cannot truncate a wall at a tile edge.
     // Credit only the extra faces actually drawn on the pass. Per 14 m section
@@ -662,11 +673,10 @@ int retainingWalls(Geo g,const City& city,const Cell& cell,int detail,int budget
                 rockCourse(g,road,i*step,(i+1)*step,rise,detail,rng);
                 budget+=detail ? 12 : 24;
             }
-            if (!g.mesh.layout && !detail && side>0 && rise>-.35f)
+            if (!detail && side>0 && rise>-.35f)
                 spillway(g,road,i*step,(i+1)*step);
         }
     });
-    if (g.mesh.layout) return 0;
     passSections(city,cell,[&](const Road& road,int i,float step,unsigned seed) {
         float mid=(i+.5f)*step;
         V3 p=road.at(mid);
@@ -849,12 +859,11 @@ void upland(Geo g,const City& city,const Cell& cell,V2 lo,V2 hi,int detail,int s
         }
     }
     const int stride=flat && seam<0 ? 4 : 1;
-    if (flat && g.mesh.layout) return;
-    if (g.mesh.layout) g.mesh.layout->ground.reserve(g.mesh.layout->ground.size()+2*N*N);
     if (flat && woodland(lo)==0 && woodland({hi.x,lo.y})==0) {
-        rectangle(g,lo,hi,Shelf,Paving);
+        if (!g.mesh.layout) rectangle(g,lo,hi,Shelf,Paving);
         return;
     }
+    if (!flat && g.mesh.layout) g.mesh.layout->ground.reserve(g.mesh.layout->ground.size()+2*N*N);
 
     auto sample=[&](V2 p) {
         float z=terrainAt(p)-.26f;
@@ -901,7 +910,6 @@ void upland(Geo g,const City& city,const Cell& cell,V2 lo,V2 hi,int detail,int s
             }
         }
     }
-    if (g.mesh.layout) return;
     Rng seed{mixBits(cellKey(cell.x,cell.y)^0x97b31u)};
     for (int j=1;j<=N;++j) {
         for (int i=1;i<=last;++i) {

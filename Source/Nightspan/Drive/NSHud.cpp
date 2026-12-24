@@ -1080,7 +1080,7 @@ Chart atlasChart(Canvas& c,const Game& game,V2 origin,V2 size,const Route* route
     const float overview = fit();
     c.mapCenter = game.mapMoved ? game.mapCenter : (hi+lo)*.5f;
     c.mapZoom = game.mapZoom;
-    if (!game.mapMoved && game.screen == Screen::Routes && route) {
+    if (!game.mapMoved && !game.movingPin() && game.screen == Screen::Routes && route) {
         lo = hi = game.player.p.xy();
         for (V3 point : route->line) include(point.xy());
         const V2 target = game.mapGoal()->p.xy();
@@ -1272,9 +1272,12 @@ void atlasMap(Canvas& c,const Game& game,const Chart& map,const Route* route,con
     }
     if (map.contains(player,15)) playerMark(c,player,dir(game.player.yaw),1.17f);
 
-    // The mouse and the keyboard / gamepad reticle use the same projection.
-    const V2 center = map.origin+map.size*.5f;
-    if (game.mapMoved || game.gamepad) {
+    // The crosshair follows the input, the amber marker shows the safe landing.
+    const V2 center = map.project(game.mapCursor);
+    if (game.movingPin() && map.contains(center,13)) {
+        const V2 landing = map.project(game.mapPin.p.xy());
+        if (len2(landing-center)>22*22)
+            map.segment(c,center+unit(landing-center)*12,landing-unit(landing-center)*9,1.7f,Amber);
         for (const V2 axis : {V2{1,0},V2{0,1},V2{-1,0},V2{0,-1}}) {
             c.line(center+axis*5,center+axis*11,4,Ink,.85f);
             c.line(center+axis*5,center+axis*11,2,Paper,.94f);
@@ -1328,12 +1331,12 @@ void atlas(Canvas& c,const Game& game,bool stacked) {
     square(44,Action::ZoomIn,"+",38);
     square(88,Action::Fit,"Fit",53);
     const float available = size.x+16-141-110;
-    std::string_view help = pad ? "Stick  Pan     LT / RT  Zoom     Y  Pin" :
+    std::string_view help = pad ? "Stick  Move pin     LT / RT  Zoom     Y  Center" :
                                  "Drag  Pan     Scroll  Zoom     Click  Pin";
     if (available < textWidth(help,16)+22)
-        help = pad ? "Stick  Pan    Y  Pin" : "Drag to pan    Click to pin";
+        help = pad ? "Stick  Move pin" : "Drag to pan    Click to pin";
     c.text(bar+V2{141+available*.5f,10},help,std::min(16.f,(available-12)/textWidth(help,1)),Silver,Align::Center);
-    menuAction(c,bar+V2{size.x+16-110,0},{110,38},Action::Back,"Back",pad ? "B" : "Esc");
+    menuAction(c,bar+V2{size.x+16-110,0},{110,38},Action::Back,game.movingPin() ? "Areas" : "Back",pad ? "B" : "Esc");
     c.text(p,game.screen == Screen::Routes ? "Routes" : "City atlas",33,Paper);
     c.text(p+V2{stacked ? area.x : width,12},"PORT SABLE",15,SeaGlass,Align::Right);
     for (int i=0; i<=int(destinations().size()); ++i) {
@@ -1351,10 +1354,13 @@ void atlas(Canvas& c,const Game& game,bool stacked) {
         if (route && !route->line.empty()) c.text(notes+V2{notesWidth,30},distanceLabel(route->distance),17,Amber,Align::Right);
     }
     const V2 buttons{notes.x,p.y+area.y-39};
-    const std::string_view move = pad ? "D-pad  District" : "W / S  District";
-    const std::string_view zoom = pad ? "Y  Pin" : "A / D  Zoom";
-    c.text(buttons-V2{0,32},move,15,Silver);
-    c.text(buttons+V2{notesWidth,-32},zoom,15,Silver,Align::Right);
+    const bool pin = game.movingPin();
+    const std::string_view move = pin ? (pad ? "D-pad  Move pin" : "WASD  Move pin") :
+                                        (pad ? "D-pad  District" : "W / S  District");
+    const std::string_view control = pin ? (pad ? "Y  Center" : "+ / -  Zoom") :
+                                           (pad ? "Right  Map" : "D  Map");
+    c.text(buttons-V2{0,32},move,15,pin ? SeaGlass : Silver);
+    c.text(buttons+V2{notesWidth,-32},control,15,pin ? Silver : SeaGlass,Align::Right);
     const float split = notesWidth*.53f;
     menuAction(c,buttons,{stop ? split : notesWidth,39},Action::Confirm,stop ? "Set route" : "Clear route",pad ? "A" : "Space");
     if (stop) menuAction(c,buttons+V2{split+7,0},{notesWidth-split-7,39},Action::Teleport,"Teleport",pad ? "X" : "F");

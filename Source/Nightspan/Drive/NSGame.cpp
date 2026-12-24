@@ -56,7 +56,10 @@ void sampleControls(Game& game, Controls raw) {
         const float fast = smooth(14.f, 44.f, speed);
         const float rise = lerp(.11f, .185f, fast);
         const bool changing = input.steer * steer < 0;
-        const float travel = changing ? .0625f : steer == 0 ? .067f : rise;
+        // Discard outstanding demand in the old direction on an actual
+        // reversal. The physical rack still has to travel through center.
+        if (changing) input.steer = 0.f;
+        const float travel = steer == 0 ? .050f : rise;
         input.steer = approach(input.steer, steer, FixedDt * (.01f * game.handling.steering) / travel);
     }
     const float gas = sat(raw.throttle), brake = sat(raw.brake);
@@ -75,6 +78,9 @@ void sampleControls(Game& game, Controls raw) {
     input.reset = raw.reset;
     input.directional = raw.directional;
 }
+
+constexpr float spawnClearRadius = 7.f;
+constexpr float recoveryRange = 200.f;
 
 bool safeGap(const Spawn& spawn, const Traffic& traffic, const Spec& candidate) {
     const float radius = .5f * candidate.length + 3.4f;
@@ -101,10 +107,9 @@ Spawn safeSpawn(const Game& game, Model model) {
     const Road& road = city.roads[here.road];
     const bool forward = road.oneWay || dot(dir(v.yaw), here.tangent.xy()) >= 0;
     const Spec& candidate = spec(model);
-    constexpr float range = 200.f;
     const float clearance = 17.f + .5f * candidate.length;
     const float margin = std::min(road.length() * .5f, clearance);
-    for (float d = 0; d <= range; d += 10.f) {
+    for (float d = 0; d <= recoveryRange; d += 10.f) {
         for (float s : {here.s + d, here.s - d}) {
             const Spawn spawn = laneSpawn(city, here.road, clamp(s, margin, road.length() - margin), forward);
             if (supportedSpawn(city, spawn, game.traffic, candidate)) return spawn;
@@ -114,7 +119,7 @@ Spawn safeSpawn(const Game& game, Model model) {
 
     // Continue the lane through either end, measuring distance along the road.
     Spawn best = city.garage;
-    float nearest = range;
+    float nearest = recoveryRange;
     const auto& route = game.nav.route.roads;
     for (int node : {road.a, road.b}) {
         const float distance = node == road.a ? here.s : road.length() - here.s;
@@ -291,7 +296,7 @@ void Game::setVehicle(Model model, Spawn spawn) {
     player = spawnVehicle(model, spawn);
     lastRoad = spawn;
     accumulator = 0;
-    traffic.clearAt(spawn.p, 7);
+    traffic.clearAt(spawn.p, spawnClearRadius);
     filtered = {};
     directionHold = 0;
     resetTime = 0;
@@ -305,17 +310,24 @@ void Game::setVehicle(Model model, Spawn spawn) {
     if (nav.destination >= 0) nav.choose(nav.destination, *city, player);
 }
 
-Spawn Game::waypoint(V2 target, int preferRoad) const {
+static Spawn findSpawn(const Game& game, V2 target, int preferRoad, bool recovery) {
+    const auto& city = game.city;
+    const Vehicle& player = game.player;
     if (!std::isfinite(len2(target))) return city->garage;
     const Spec& vehicle = spec(player.model);
     constexpr float localRadius = 16.f;
     Spawn best;
     float nearest = localRadius;
     const auto safe = [&](const Spawn& spawn) {
-        if (!supportedSpawn(*city, spawn, traffic, vehicle)) return false;
+        if (!supportedSpawn(*city, spawn, game.traffic, vehicle)) return false;
+        // Don't let setVehicle clear passing traffic during a recovery.
+        if (recovery) {
+            for (const TrafficCar& car : game.traffic.cars)
+                if (len2(car.p - spawn.p) <= spawnClearRadius * spawnClearRadius) return false;
+        }
         // Run the same parked step as setVehicle, then reject any wall or rail correction.
         Vehicle probe = spawnVehicle(player.model, spawn);
-        integrateVehicle(probe, {}, *city, FixedDt, weather.wet);
+        integrateVehicle(probe, {}, *city, FixedDt, game.weather.wet);
         if (!validPose(probe)) return false;
         for (int i = 0; i < 4; i += vehicle.bike ? 2 : 1)
             if (!probe.wheels[i].contact) return false;
@@ -362,7 +374,7 @@ Spawn Game::waypoint(V2 target, int preferRoad) const {
         }
     };
 
-    const auto searchRoad = [&](int id) {
+    const auto searchRoad = [&](int id, float direction = 0.f) {
         const Road& road = city->roads[id];
         const bool apron = city->apron(road);
         const auto setback = [&](int node) {
@@ -398,15 +410,30 @@ Spawn Game::waypoint(V2 target, int preferRoad) const {
             }
             for (int lane = 0; lane < road.lanes; ++lane) {
                 const float offset = road.laneOffset(lane);
-                searchLane(id, lo, hi, offset, 1);
-                if (!road.oneWay) searchLane(id, lo, hi, -offset, -1);
+                if (direction >= 0) searchLane(id, lo, hi, offset, 1);
+                if (direction <= 0 && !road.oneWay) searchLane(id, lo, hi, -offset, -1);
             }
         }
     };
 
+    const int count = int(city->roads.size());
+    if (recovery) {
+        if (preferRoad < 0 || preferRoad >= count) return city->garage;
+        // A blocked lane can sit directly above a tunnel or under a bypass.
+        const Road& road = city->roads[preferRoad];
+        const Hit here = city->sample(game.lastRoad.p, preferRoad);
+        const bool forward = road.oneWay || dot(dir(game.lastRoad.yaw), here.tangent.xy()) >= 0;
+        nearest = recoveryRange;
+        searchRoad(preferRoad, forward ? 1.f : -1.f);
+        if (best.road >= 0) return best;
+        if (!road.oneWay) searchRoad(preferRoad, forward ? -1.f : 1.f);
+        if (best.road >= 0) return best;
+        for (int id = 0; id < count; ++id)
+            if (id != preferRoad && city->roads[id].deck == road.deck) searchRoad(id);
+        return best.road >= 0 ? best : city->garage;
+    }
     // Honor the authored deck inside the arrival radius. Otherwise compare
     // horizontal distance alone, with road order breaking ties at crossings.
-    const int count = int(city->roads.size());
     if (preferRoad >= 0 && preferRoad < count) {
         searchRoad(preferRoad);
         if (best.road == preferRoad && atStop(best.p, {target, best.p.z})) return best;
@@ -419,6 +446,10 @@ Spawn Game::waypoint(V2 target, int preferRoad) const {
         if (best.road >= 0) return best;
     }
     return city->garage;
+}
+
+Spawn Game::waypoint(V2 target, int preferRoad) const {
+    return findSpawn(*this, target, preferRoad, false);
 }
 
 void Game::recover() {
@@ -475,8 +506,7 @@ void Game::frame(float delta, Controls raw) {
             }
             const bool lost = !onRoad && player.heave < -.38f && waterAt(player.p.xy());
             if (lost || player.heave < -1.55f) {
-                const Spawn safe = waypoint(lastRoad.p.xy(), lastRoad.road);
-                setVehicle(player.model, safe.road >= 0 ? safe : city->garage);
+                setVehicle(player.model, findSpawn(*this, lastRoad.p.xy(), lastRoad.road, true));
                 notify("Back on " + city->roads[player.road].name);
                 return;
             }
@@ -522,12 +552,14 @@ void Game::zoomMap(float factor,V2 anchor) {
 
 void Game::pinAt(V2 world) {
     if (!inMap()) return;
-    const Spawn spot = waypoint(world);
+    mapCursor = {clamp(world.x, -3000.f, 3000.f), clamp(world.y, -2600.f, 2400.f)};
+    const Spawn spot = waypoint(mapCursor);
     if (spot.road < 0) return;
     const Road& road = city->roads[spot.road];
     mapPin = {road.kind == Street::Ramp || road.name.empty() ? std::string_view("Waypoint") :
               std::string_view(road.name), spot.p};
     selection = Navigation::Custom;
+    mapMoved = true;
 }
 
 void Game::select(int index) {
@@ -569,6 +601,15 @@ void Game::action(Action command,const Controls* pedals) {
         return;
     }
     if (inMap()) {
+        if (command == Action::Right && !movingPin()) {
+            const auto* stop = mapGoal();
+            pinAt(stop ? stop->p.xy() : player.p.xy());
+            return;
+        }
+        if (command == Action::Back && movingPin()) {
+            select(int(zoneAt(mapPin.p.xy())));
+            return;
+        }
         if (command == Action::Fit) {
             mapZoom = 1;
             mapMoved = false;
@@ -579,10 +620,11 @@ void Game::action(Action command,const Controls* pedals) {
             return;
         }
         if (command == Action::ZoomIn || command == Action::ZoomOut) {
-            zoomMap(command == Action::ZoomIn ? 1.6f : .625f, mapCenter);
+            zoomMap(command == Action::ZoomIn ? 1.6f : .625f, movingPin() ? mapCursor : mapCenter);
             return;
         }
         if (command == Action::Teleport) {
+            if (!mapGoal()) pinAt(mapCenter);
             const auto* stop = mapGoal();
             if (!stop) return;
             const Spawn target = waypoint(stop->p.xy(), city->sample(stop->p).road);
@@ -679,13 +721,16 @@ void Game::action(Action command,const Controls* pedals) {
     if (command == Action::Routes || command == Action::Atlas) {
         const auto next = command == Action::Routes ? Screen::Routes : Screen::Atlas;
         const int district = nav.destination >= 0 ? nav.destination : int(zoneAt(player.p.xy()));
-        if (screen == next) action(Action::Back);
+        if (screen == next) action(Action::Pause);
         else {
             show(*this, next, district);
             mapZoom = 1;
             mapMoved = false;
             mapCenter = player.p.xy();
-            if (district == Navigation::Custom) mapPin = nav.pin;
+            if (district == Navigation::Custom) {
+                mapPin = nav.pin;
+                mapCursor = mapPin.p.xy();
+            }
         }
         return;
     }

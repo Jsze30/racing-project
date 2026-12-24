@@ -140,7 +140,7 @@ float Road::laneOffset(int lane) const {
     lane = std::clamp(lane, 0, count - 1);
     const float fraction = (lane + 0.5f) / count;
     if (oneWay) return (2 * fraction - 1) * halfWidth;
-    if (count == 2 && kind == Street::Express)
+    if (count == 2 && wide())
         return 1.f + 0.8f + (lane + 0.5f) * 3.66f;
     if (count == 2 && kind == Street::Avenue)
         return 1.6f + (lane == 0 ? 3.05f / 2 : 3.05f + 3.35f / 2);
@@ -152,7 +152,7 @@ static float crossSlope(const Road& road, float s, float lateral) {
     if (road.oneWay || lateral == 0) return slope;
     // Ramp paths stay level for the first 75 m of shared pavement.
     const float edge = std::min(s, road.length() - s);
-    const float approach = road.kind == Street::Express ? smooth(75, 155, edge) : smooth(10, 25, edge);
+    const float approach = road.wide() ? smooth(75, 155, edge) : smooth(10, 25, edge);
     const float crown = 0.02f * approach * (1 - std::abs(slope) / MaxBankSlope);
     return slope + std::copysign(crown, lateral);
 }
@@ -404,7 +404,7 @@ float City::tireHeight(V3 p, const Hit& road, float radius) const {
         road.distance<=span.halfWidth+Road::walkWidth) return road.p.z+Road::walkRise;
     if (span.deck!=Deck::Ground || span.kind==Street::Ridge || span.oneWay)
         return road.distance<=span.halfWidth ? ground : landHeight(p.xy());
-    if (road.distance>12.2f) return landHeight(p.xy());
+    if (road.distance>std::max(12.2f,span.edgeRadius()+1.85f)) return landHeight(p.xy());
     // The distance circle beyond a T arm and the untrimmed garage apron
     // can cover the opposite sidewalk. Let the curb decide support there.
     if (road.distance <= road.halfWidth && road.s > 0.f && road.s < span.length() && !apron(span))

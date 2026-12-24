@@ -328,6 +328,12 @@ void fins(Geo wall,float width,int bays,float low,float high,Mat trim,
     }
 }
 
+// Fold a shadow lip back to the face of the glass below each projecting slab.
+void soffit(Geo wall,float width,float depth,float z) {
+    float a=width*.5f;
+    wall.quad({0,a,z},{depth,a,z},{depth,-a,z},{0,-a,z},Seal);
+}
+
 // Structural mullions sit in front of the tenant lights. The panels at each
 // slab line are continuous so even an unoccupied floor catches headlights.
 void curtain(Geo g,V2 size,float low,float high,Mat windows,Mat trim,RGB accent,
@@ -335,10 +341,9 @@ void curtain(Geo g,V2 size,float low,float high,Mat windows,Mat trim,RGB accent,
              bool podium=false,bool court=false,float cut=0) {
     int floors=std::max(1,int(std::round((high-low)/3.45f)));
     float pitch=(high-low)/floors;
-    // Let the occupied suites carry the light on close facades. Keep the
-    // original filtered tile at skyline distance, where the rooms drop out.
+    // The upper floors rely on the same occupied tile at all three distances.
     Mat backing=windows;
-    if (detail<2) backing.glow*=podium ? .54f : .82f;
+    if (detail<2) backing.glow*=podium ? .54f : .9f;
     if (!cut && (!court || detail==2)) roofDeck(g,size,high);
     if (detail==2 && podium) walls(g,size+V2{.32f,.32f},high-.45f,high-.2f,lit(accent,3.5f));
     elevations(g,size,[&](Geo plane,float width,int side) {
@@ -352,37 +357,44 @@ void curtain(Geo g,V2 size,float low,float high,Mat windows,Mat trim,RGB accent,
         bool suites=podium && floors>1 && (rhythm&8);
         int bays=std::max(3,int(std::round(width/2.4f)));
         float bay=width/bays;
-        Mat spandrel=Flashing;
-        if (podium) {
-            spandrel.color=mixColor(Flashing.color,trim.color,.52f);
-            spandrel.surface=Surface::Metal;
-            spandrel.rough=.46f;
-        }
+        // Keep the end bay clear for the riser on square corners.
+        bool riser=!podium && !cut;
+        int usable=bays-int(riser);
+        int first=riser && seed%2==0 ? 1 : 0;
+        Mat spandrel{mixColor(0x36434f,trim.color,podium ? .56f : .32f),.46f,.61f,0,Surface::Metal};
+        int interval=7+int((seed>>12)%4);
         for (int i=0;i<floors;++i) {
             float z=low+i*pitch;
-            int service=i+int(seed%3);
-            bool plant=i>0 && service<floors && service%8==0;
-            if (detail==0 || plant) {
-                cladding(wall,.075f,0,width,z,z+(plant ? .78f : .34f),plant ? trim : spandrel);
-                if (podium && !plant && detail==0)
-                    cladding(wall,.075f,0,width,z+.34f,z+.39f,Seal);
-                if (plant || (podium && (!suites || i==0))) {
-                    float run=plant ? width : width*(.33f+.15f*((rhythm+i)%4));
-                    float center=(width-run)*((rhythm+i)&1 ? .5f : -.5f);
-                    cladding(wall,.092f,center,run,z+.16f,z+.25f,lit(plant ? accent : 0xffd49b,3.4f));
+            bool plant=i>0 && i+1<floors && (i+seed%3)%interval==0;
+            if (plant) {
+                // Set the intake back between two metal blades.
+                cladding(wall,.052f,0,width,z,z+.78f,Seal);
+                cladding(wall,.104f,0,width,z+.55f,z+.78f,trim);
+                if (!detail) {
+                    soffit(wall,width,.104f,z+.55f);
+                    cladding(wall,.092f,0,width,z,z+.14f,spandrel);
+                    cladding(wall,.076f,0,width,z+.31f,z+.37f,Flashing);
                 }
+            } else if (!detail) {
+                cladding(wall,.075f,0,width,z,z+.34f,spandrel);
+                if (i>0 && (podium || z<32.f)) soffit(wall,width,.075f,z);
+                if (podium) cladding(wall,.075f,0,width,z+.34f,z+.39f,Seal);
             }
-            int span=std::min(bays,2+rooms.index(3));
-            int start=rooms.index(bays-span+1);
+            int span=std::min(usable,2+rooms.index(3));
+            int start=first+rooms.index(usable-span+1);
             float y=bay*(start+(span-bays)*.5f);
             if (!podium && rooms.index(3)==0) continue;
             Mat room=windows;
             room.color=rooms.index(4) ? windows.color : 0xffd39c;
             room.glow=rooms.range(3.2f,5.6f);
             int interior=rooms.index(8);
-            if (detail==1 && !podium && i%4!=1) continue;
-            if (podium || z<29.f || (detail==0 && interior<3)) {
-                float sill=z+pitch*(plant ? .25f : .15f),head=std::min(z+pitch*.88f,high-.4f);
+            // Stagger late shifts by elevation, keeping tenants and their
+            // lights in place when the fine framing drops away.
+            bool streetLevel=podium || z<22.f;
+            if (!streetLevel && (i+rhythm)%5!=0) continue;
+            float sill=z+std::max(pitch*.15f,plant ? .82f : 0.f);
+            float head=std::min(z+pitch*.88f,high-.4f);
+            if (streetLevel || interior<3) {
                 float height=head-sill;
                 bool single=span==2 && bay-.22f>=height*.72f;
                 int panes=single || height<1.92f ? 1 : 2;
@@ -391,7 +403,7 @@ void curtain(Geo g,V2 size,float low,float high,Mat windows,Mat trim,RGB accent,
                 float opening=std::min(bay*panes-.22f,height*1.86f);
                 wall.interior({.032f,center,(sill+head)*.5f},RoomRead,uses[interior%4],
                               opening,height,room.glow*.68f);
-                if (suites && detail==0 && side!=2 && bays>=8) {
+                if (suites && side!=2 && bays>=8) {
                     // Leave a dark bay between the main lobby and the quieter end suite.
                     float end=(center>0 ? -1 : 1)*(width*.5f-bay);
                     wall.interior({.032f,end,(sill+head)*.5f},RoomRead,uses[(interior+1)%4],
@@ -402,18 +414,21 @@ void curtain(Geo g,V2 size,float low,float high,Mat windows,Mat trim,RGB accent,
                     sash(wall,center,opening,sill,head,trim,mixBits(rhythm+i));
                 continue;
             }
-            rentedBay(wall,.032f,y,bay*span-.22f,z+pitch*(plant ? .25f : .15f),
-                      z+pitch*.88f,room,interior);
+            room.glow*=.64f;
+            rentedBay(wall,.032f,y,bay*span-.22f,sill,head,room,interior);
         }
         if (detail==0) fins(wall,width,bays,low,high-(cut ? 0 : .38f),trim,rhythm,podium);
         if (cut) return;
-        if (!podium) {
+        if (riser) {
             float y=(width*.5f-.53f)*(seed%2 ? 1 : -1);
-            cladding(wall,.165f,y,.98f,low,high-.38f,trim);
-            cladding(wall,.19f,y,.17f,low+(high-low)*.29f,high-.38f,lit(accent,6.2f));
+            // The inboard edge of the boxed riser casts a narrow shadow.
+            float edge=y+(y>0 ? -.34f : .34f);
+            cladding(wall,.165f,y,.98f,low,high-.38f,Seal);
+            if (detail) cladding(wall,.19f,edge,.3f,low,high-.38f,trim);
+            else projection(wall,edge,.3f,.19f,low,high-.38f,trim,false);
         }
         float inset=suites ? bay : 0;
-        cladding(wall,.31f,0,width-2*inset,high-.32f,high-.19f,lit(accent,podium ? 6.f : 4.5f));
+        cladding(wall,.31f,0,width-2*inset,high-.32f,high-.19f,lit(accent,podium ? 3.5f : 2.1f));
     });
     if (detail<2 && !cut) ledge(g,size,.29f,high-.38f,high,trim,Seal,detail);
 }
@@ -590,8 +605,7 @@ void terraceRooms(Geo g,V2 size,int floors,Mat windows,Mat trim,std::uint32_t se
     roofDeck(g,size,top);
     Geo wall=g.local({size.x*.5f,0,0});
     cladding(wall,.25f,0,size.y,top-.23f,top-.12f,lit(0xffdcad,3.6f));
-    if (detail==1) return;
-    ledge(g,size,.21f,top-.34f,top,trim,Seal,detail);
+    if (!detail) ledge(g,size,.21f,top-.34f,top,trim,Seal,detail);
     int bays=std::max(2,int(std::round(size.y/4.25f)));
     float bay=size.y/bays;
     for (int i=0;i<floors;++i) {
@@ -599,9 +613,11 @@ void terraceRooms(Geo g,V2 size,int floors,Mat windows,Mat trim,std::uint32_t se
         int slot=(seed+i)%bays;
         float y=bay*(slot+.5f)-size.y*.5f;
         wall.interior({.035f,y,sill+1.3f},RoomRead,uses[(seed/7+i)%4],bay-.24f,2.6f,2.5f);
+        if (detail) continue;
         cladding(wall,.075f,0,size.y,sill-.47f,sill,trim);
         cladding(wall,.09f,0,size.y,sill+2.12f,sill+2.2f,Flashing);
     }
+    if (detail) return;
     for (int i=1;i<bays;++i)
         cladding(wall,.14f,bay*i-size.y*.5f,.15f,0,top-.34f,trim);
 }
@@ -1019,19 +1035,52 @@ void laboratories(Geo g,const Lot& lot,int detail) {
     machineFloor(stack,{upper.x*.42f,5.4f},0,2.72f,0x54d9e8,ceramic,detail);
     if (detail==2) return;
 
+    // Group the lab benches between ceramic transfer floors. The intermediate
+    // slab edges sit in shadow behind a folded metal skin.
+    int group=3+int(lot.seed%3);
+    Mat skirt{mixColor(0x31495a,ceramic.color,.27f),.38f,.48f,0,Surface::Metal};
+    Mat underside=steel(0x394953);
     for (int i=1;i<=floors;++i) {
         bool top=i>floors-topFloors;
         float z=i==1 ? ShopTop+.98f : 4.2f*i;
         Geo slab=top ? penthouse : g;
         V2 floorSize=top ? upper : size;
         // The first soffit sits clear of the shop canopy flashing.
-        ledge(slab,floorSize,.42f,z-(i==1 ? .91f : .98f),z,ceramic,steel(0x89bcb7),detail);
-        elevations(slab,floorSize,[&](Geo wall,float width,int) {
-            if (i==1 || top)
-                cladding(wall,.45f,0,width,z-.84f,z-.71f,lit(0x54d9e8,4.3f));
-            if (detail==0 && (i==floors-topFloors || i==floors))
-                for (float y=3-width*.5f;y<width*.5f;y+=6)
-                    projection(wall,y,.13f,.18f,top ? step : ShopTop+.98f,z-.98f,Flashing,false);
+        bool belt=i>=floors-topFloors || (i-1)%group==0;
+        ledge(slab,floorSize,.42f,z-(i==1 ? .91f : .98f),z,belt ? ceramic : skirt,underside,detail);
+        elevations(slab,floorSize,[&](Geo wall,float width,int side) {
+            if (i==1 || top) {
+                bool marker=top || side==0;
+                cladding(wall,.45f,0,width,z-.84f,z-.71f,marker ? lit(0x54d9e8,2.65f) : Seal);
+            }
+            if (i<floors-topFloors) return;
+            int bays=int(std::round(width/2.4f));
+            float bay=width/bays;
+            // Carry the paired survey rooms up one service bay on each return.
+            // Align the jambs with the existing pane grid and clear the riser.
+            bool survey=!top && side%2 && group<floors-topFloors;
+            int start=0;
+            if (survey) {
+                Rng rooms{mixBits(lot.seed+side)};
+                start=1+rooms.index(bays-3);
+                float y=bay*(start+1)-width*.5f;
+                for (int floor=group;floor<floors-topFloors;floor+=group) {
+                    float sill=4.2f*floor+.32f;
+                    int room=LabRooms[rooms.index(4)];
+                    wall.interior({.032f,y,sill+1.29f},RoomRead,room,
+                                  2*bay-.22f,2.58f,rooms.range(1.45f,2.5f));
+                }
+            }
+            // Start above the street stations to leave their sashes clear.
+            float low=top ? step : floors>3 ? 8.4f : ShopTop+.98f;
+            for (int j=1;j<bays;++j) {
+                bool jamb=survey && (j==start || j==start+2);
+                if (!jamb && (detail || j%3!=1)) continue;
+                float y=bay*j-width*.5f;
+                if (detail) cladding(wall,.23f,y,.24f,low,z-.98f,ceramic);
+                else projection(wall,y,jamb ? .24f : .13f,jamb ? .23f : .18f,
+                                low,z-.98f,jamb ? ceramic : Flashing,false);
+            }
         });
     }
     // A pair of lit tide-record stations, opposite the opaque riser. The

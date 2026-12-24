@@ -141,7 +141,8 @@ static void forEachExit(const City& city,int node,int road,int lane,auto visit) 
         if (alignment<-.85f || ((r.kind==Street::Express || out.kind==Street::Express) && alignment<=0)) continue;
         if (city.nodes[node].roads.size()>2) {
             if (turn<0 && lane!=0) continue;
-            if ((turn>0 || out.kind==Street::Ramp) && lane!=r.lanes-1) continue;
+            const bool fork=r.kind==Street::Express && out.kind==Street::Ramp;
+            if ((turn>0 || fork) && lane!=r.lanes-1) continue;
         }
         visit(i,turn,alignment);
     }
@@ -234,6 +235,13 @@ static void advance(const City& city,TrafficCar& c,float travel,Rng& rng) {
     planMovement(city,c,rng);
 }
 
+static constexpr float standstillGap=2.f;
+
+// Brake at 2 m/s² to leave the usual following gap before the bar.
+static float stoppingSpeedSquared(float bumperGap) {
+    return 4*std::max(0.f,bumperGap-standstillGap);
+}
+
 static float cruiseSpeed(const City& city,const TrafficCar& c) {
     const Road& r=city.roads[c.road];
     float limit=r.limit*(.9f+.1f*(mixBits(c.id)%101)/100.f);
@@ -249,8 +257,18 @@ static float cruiseSpeed(const City& city,const TrafficCar& c) {
         prev=tangent;
     }
     if (entry<horizon && c.next>=0) {
-        float exit=city.roads[c.next].limit;
-        target=std::min(target,exit*exit+4*std::max(0.f,entry));
+        const Road& out=city.roads[c.next];
+        target=std::min(target,out.limit*out.limit+4*std::max(0.f,entry));
+        if (r.kind==Street::Express && out.kind==Street::Avenue && out.wide()) {
+            // Both lanes turn at the far signal. Keep enough braking room
+            // through the straight connector until the turn is planned.
+            const int seam=destination(r,c.forward), node=destination(out,out.a==seam);
+            if (city.nodes[node].signal) {
+                const float approach=out.length()-setback(city,seam,out)-setback(city,node,out);
+                const float gap=entry+(1-c.progress)*c.arcLength+approach-c.halfLength();
+                target=std::min(target,stoppingSpeedSquared(gap));
+            }
+        }
         for (int i=0;i<=10;++i) {
             float t=lerp(c.progress,1.f,i*.1f);
             V3 f=derivative(c,t);
@@ -509,7 +527,7 @@ static void drive(const City& city,TrafficCar& c,const std::vector<TrafficCar>& 
     }
     if (entry<std::max(25.f,c.speed*3)) c.indicator=float(turnDirection(city,c));
     float v=c.speed, ratio=v/c.desired;
-    float desiredGap=2+std::max(0.f,1.5f*v+v*(v-leaderSpeed)/std::sqrt(12.f));
+    float desiredGap=standstillGap+std::max(0.f,1.5f*v+v*(v-leaderSpeed)/std::sqrt(12.f));
     float pressure=desiredGap/std::max(.1f,gap);
     float accel=clamp(1.5f*(1-ratio*ratio*ratio*ratio-pressure*pressure),-4,1.5f);
     float next=std::max(0.f,v+accel*dt);
@@ -622,7 +640,7 @@ static bool spawnCar(Traffic& traffic,const City& city,const Vehicle& player,
     planMovement(city,c,rng);
     if (c.next<0) return false;
     c.desired=cruiseSpeed(city,c);
-    c.speed=std::min(c.desired,std::sqrt(4*std::max(0.f,toEntry(city,c)-c.halfLength()-2)));
+    c.speed=std::min(c.desired,std::sqrt(stoppingSpeedSquared(toEntry(city,c)-c.halfLength())));
     for (const TrafficCar& other:traffic.cars) {
         if (len2(other.p-c.p)<9*9) return false;
         if (!sameApproach(c,other)) continue;

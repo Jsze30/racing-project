@@ -120,36 +120,79 @@ RGB sprayColor(bool braking) {
     return braking ? 0xffb2aa : 0xb8d7f5;
 }
 
-void spray(Geo g, const City& city, const Vehicle& v, double time, int count, float wet) {
+void tireSmoke(Geo g, V3 contact, V3 trail, V3 across, V3 outward, double time, int count, int i, float heat) {
+    // A short wake follows the patch without storing particles between
+    // frames. Keep the front wisps low as they pass the cockpit.
+    const float height = i < 2 ? .23f : .48f;
+    for (int j = 0; j < count; ++j) {
+        const float age = cycle(time*2.6 + float(j)/count + .37f*i);
+        const float curl = std::sin(5*age + j*2.4f + i);
+        const float lift = .065f + height*age*(1.25f-.25f*age);
+        const V3 drift = outward*(.06f+.54f*age) + across*(.21f*age*curl);
+        const V3 center = contact + trail*age + drift + Up*lift;
+        // Cross the wisps so the plume has depth from the side and behind.
+        const V3 width = across*(.19f+.43f*age) + trail*((j%2 ? 1.f : -1.f)*(.09f+.08f*age));
+        const V3 rise = Up*lift + trail*(.09f+.06f*age) + across*(.12f*curl);
+        const float fade = smooth(0,.15f,age)*smooth(1,.29f,age);
+        wisp(g,center,width,rise,0xd5d9df,heat*fade*(.72f/count));
+    }
+}
+
+void tireMist(Geo g, const City& city, const Vehicle& v, double time, int count, float wet) {
+    if (v.parking) return;
     const float speed = v.speed();
-    if (wet <= 0 || v.parking || speed <= 6) return;
     const Spec& s = spec(v.model);
     const V2 forward = dir(v.yaw), lateral = right(forward);
     const float force = smooth(6,28,speed);
-    for (int i = 2; i < (s.bike ? 3 : 4); ++i) {
-        if (!v.wheels[i].contact) continue;
-        const float side = i == 2 ? -1.f : 1.f;
-        const float offset = s.bike ? .09f*std::sin(v.roll) : .5f*side*s.track;
-        const V2 arm = lateral*offset - forward*(.5f*s.wheelbase);
+    for (int i = 0; i < 4; i += s.bike ? 2 : 1) {
+        const Wheel& w = v.wheels[i];
+        if (!w.contact) continue;
+        const bool front = i < 2;
+        const bool spray = !front && wet > 0 && force > 0;
+        // Require both breakaway and appreciable sliding speed. High road
+        // speed alone can produce several m/s of slip under normal power.
+        const float scrub = std::max(std::abs(w.slip)/s.slipRatio,
+                                     std::abs(w.slide)/(front ? s.frontSlip : s.rearSlip));
+        float heat = smooth(1.9f,3.8f,scrub);
+        if (!spray && !heat) continue;
+        const float side = s.bike ? 0.f : (i%2 ? 1.f : -1.f);
+        const float offset = s.bike ? (front ? .06f : .09f)*std::sin(v.roll) : .5f*side*s.track;
+        const V2 arm = lateral*offset + forward*((front ? .5f : -.5f)*s.wheelbase);
         const Hit hit = city.sample(v.p + V3{arm,0},v.road);
-        const float exposure = exposureToRain(city,hit);
-        if (!exposure) continue;
+        if (!hit.valid() || hit.distance > hit.halfWidth) continue;
+        const float moisture = wet*city.rainExposure(city.roads[hit.road],hit.s);
 
         // Follow the contact plane through banking and braking. The wake
         // trails the axle's actual velocity, including yaw and lateral slip.
         const V2 grade = contactGrade(hit);
         auto onRoad = [&](V2 p) { return V3{p,dot(grade,p)}; };
-        const V3 back = onRoad(-unit(v.velocity.xy()+right(arm)*v.yawRate,forward));
+        const V2 velocity = v.velocity.xy()+right(arm)*v.yawRate;
         const V3 across = onRoad(lateral);
         const V3 contact{v.p.xy()+arm,hit.groundZ};
+        heat *= smooth(.48f,0,moisture);
+        if (heat > 0 && w.load > 0 && std::abs(hit.groundZ-v.p.z) < 1.f) {
+            const V2 axis = dir(v.yaw+w.steer);
+            const float tread = w.omega*(front ? s.frontRadius : s.rearRadius);
+            const float sliding = len(velocity-axis*tread);
+            const float load = sat(w.load*(s.bike ? 2.f : 4.f)/(s.mass*Gravity));
+            heat *= smooth(4,16,sliding)*load*(2.f-load);
+            if (heat > .012f) {
+                // Spinning tread carries smoke rearward even at a standstill.
+                const V2 wake = -velocity*.19f - axis*clamp(.085f*tread,-1.6f,1.6f);
+                const V3 trail = onRoad(wake*(3.8f/std::max(3.8f,len(wake))));
+                const V3 span = onRoad(right(unit(-wake,forward)));
+                tireSmoke(g,contact,trail,span,across*side,time,count,i,heat);
+            }
+        }
+        if (!spray || !moisture) continue;
+        const V3 back = onRoad(-unit(velocity,forward));
         const float reach = std::min(3.3f,.14f*speed);
-        const float spread = s.bike ? 0.f : side;
-        const float energy = wet * exposure * force * (.56f/count);
+        const float energy = moisture * force * (.56f/count);
         for (int j = 0; j < count; ++j) {
             const float age = cycle(time*5 + float(j)/count + .37f*i);
             const float curl = std::sin(5*age + j*2.4f + i);
             const float run = .15f + age*reach;
-            const float drift = spread*(.07f+.16f*run) + .12f*age*curl;
+            const float drift = side*(.07f+.16f*run) + .12f*age*curl;
             const float lift = .04f + (.10f+.12f*force)*age*(1.6f-age);
             const V3 center = contact + back*run + across*drift + Up*lift;
             const float width = (s.bike ? .10f : .15f) + .31f*age;
@@ -365,12 +408,12 @@ void trafficSpray(Mesh& out, const City& city, const TrafficCar& car, const Fram
 }
 
 void roadMist(Mesh& out, const City& city, const Vehicle& player, double time, int detail, float wet) {
-    if (std::size_t(player.road) >= city.roads.size() ||
-        city.roads[player.road].deck == Deck::Tunnel) return;
-    // 24 triangles per wisp, at most (2 tires + 6 drains) * 8 on High,
-    // or (2 tires + 2 drains) * 4 on Core.
-    spray({out},city,player,time,detail == 0 ? 8 : 4,wet);
-    curbSteam({out},city,player.p,time,detail == 0);
+    if (std::size_t(player.road) >= city.roads.size()) return;
+    // 24 triangles per wisp, up to four smoking tires, two spray fans
+    // and six drains on High or two on Core. Tunnel pavement stays dry.
+    tireMist({out},city,player,time,detail == 0 ? 8 : 4,wet);
+    if (city.roads[player.road].deck != Deck::Tunnel)
+        curbSteam({out},city,player.p,time,detail == 0);
 }
 
 } // namespace night

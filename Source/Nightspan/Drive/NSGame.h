@@ -58,7 +58,8 @@ struct Game {
     Handling handling{};
     Navigation nav{};
     Destination mapPin{"Waypoint",{}};
-    V2 mapCenter{}, pointer{-1,-1}; // World meters and normalized viewport coordinates.
+    V2 mapCenter{}, mapCursor{}; // World meters. The cursor moves freely between drivable lanes.
+    V2 pointer{-1,-1}; // Normalized viewport coordinates.
     float mapZoom=1, directionHold=0;
     bool mapMoved=false;
     void panMap(V2 world);
@@ -90,6 +91,7 @@ struct Game {
     void recover();
     Spawn waypoint(V2 target, int preferRoad=-1) const;
     bool inMap() const {return screen==Screen::Atlas || screen==Screen::Routes;}
+    bool movingPin() const { return inMap() && selection == Navigation::Custom; }
     const Destination* mapGoal() const;
     void select(int index);
     void pinAt(V2 world);

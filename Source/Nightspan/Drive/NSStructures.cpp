@@ -82,6 +82,13 @@ void stations(float a,float b,float spacing,float first,Draw draw) {
     for (; first+i*spacing<b; ++i) draw(first+i*spacing);
 }
 
+// A full-width approach continues the pavement but trades the rail for a walk.
+bool continuesAtGrade(const Road& road,const Road& other,int node) {
+    return road.kind==Street::Express && other.kind==Street::Avenue && other.wide() &&
+           other.deck==Deck::Ground && !other.oneWay && (other.a==node || other.b==node) &&
+           dot(road.outwardAxis(node),other.outwardAxis(node))<-.999f;
+}
+
 // The candidate may sit above a second road or inside the shared fork.
 // Use the span index rather than relying on junction names or ramp direction.
 float clearance(const City& city,const Road& road,V3 p,bool below) {
@@ -91,7 +98,10 @@ float clearance(const City& city,const Road& road,V3 p,bool below) {
     for (Span span:it->second) {
         const Road& other=city.roads[span.road];
         if (&other==&road) continue;
-        if (!below && other.kind==road.kind && !road.oneWay) continue;
+        if (!below && !road.oneWay) {
+            if (other.kind==road.kind || continuesAtGrade(road,other,road.a) ||
+                continuesAtGrade(road,other,road.b)) continue;
+        }
         V3 a=other.path[span.segment], d=other.path[span.segment+1]-a;
         float t=sat(dot((p-a).xy(),d.xy())/std::max(.001f,len2(d.xy())));
         V3 delta=p-(a+d*t);
@@ -159,6 +169,29 @@ void rail(Geo g,const City& city,const Road& road,float a,float b,float side,int
         return;
     }
     auto band=sweep(g,road,a,b,side,w,&city);
+    auto atApproach=[&](int node) {
+        if (road.kind!=Street::Express) return false;
+        for (int id:city.nodes[node].roads)
+            if (continuesAtGrade(road,city.roads[id],node)) return true;
+        return false;
+    };
+    const bool capStart=a==0 && atApproach(road.a);
+    const bool capEnd=b==road.length() && atApproach(road.b);
+    // Close each rising part of the profile against its vertical back face.
+    auto inside=[&](V2 from,V2 to,float back,Mat mat) {
+        band(from,to,mat);
+        auto cap=[&](float s) {
+            const V3 u=transverse(road,s,&city)*side;
+            const V3 p=sweepPoint(road,s,u,w,side);
+            auto point=[&](V2 v) {return p+u*v.x+Up*v.y;};
+            const V3 low=point(from),high=point(to);
+            const V3 outerLow=point({back,from.y}),outerHigh=point({back,to.y});
+            if ((side>0)==(s==0)) g.quad(low,high,outerHigh,outerLow,mat);
+            else g.quad(high,low,outerLow,outerHigh,mat);
+        };
+        if (capStart) cap(a);
+        if (capEnd) cap(b);
+    };
     const bool bridge=road.deck==Deck::HighBridge || road.deck==Deck::LowBridge;
     const Mat guide=bridge ? lit(road.deck==Deck::HighBridge ? channelBlue : kilnAmber,2.3f) : guard;
     const Mat wall=ridge ? fascia : concrete;
@@ -168,26 +201,26 @@ void rail(Geo g,const City& city,const Road& road,float a,float b,float side,int
             band({.21f,top-.11f},{.21f,top},guide);
             band({railWidth,top},{railWidth,-.1f},fascia);
         } else if (!ridge || lookout) {
-            band({0,-.1f},{0,h},wall);
+            inside({0,-.1f},{0,h},railWidth,wall);
             band({railWidth,h},{railWidth,-.1f},fascia);
         }
         return;
     }
     if (!detail) {
-        band({0,base},{0,.14f},soffit);
-        band({0,.14f},{.12f,h-.045f},wall);
-        band({.12f,h-.045f},{.16f,h},concrete);
-    } else band({0,base},{.16f,h},wall);
+        inside({0,base},{0,.14f},railWidth,soffit);
+        inside({0,.14f},{.12f,h-.045f},railWidth,wall);
+        inside({.12f,h-.045f},{.16f,h},railWidth,concrete);
+    } else inside({0,base},{.16f,h},railWidth,wall);
     band({.16f,h},{railWidth,h},concrete);
     band({railWidth,h},{railWidth,base},fascia);
     if (detail) {
         if (bridge) band({.21f,h},{.21f,top-.11f},bearing);
-        band({.21f,top-.11f},{.21f,top},guide);
+        inside({.21f,top-.11f},{.21f,top},.35f,guide);
         band({.35f,top},{.35f,top-.11f},guard);
         return;
     }
-    band({.21f,top-.11f},{.21f,top-.025f},guide);
-    band({.21f,top-.025f},{.24f,top},steel(0xcad5d9));
+    inside({.21f,top-.11f},{.21f,top-.025f},.35f,guide);
+    inside({.21f,top-.025f},{.24f,top},.35f,steel(0xcad5d9));
     band({.24f,top},{.35f,top},guard);
     band({.35f,top},{.35f,top-.11f},guard);
     band({.35f,top-.11f},{.21f,top-.11f},bearing);

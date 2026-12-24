@@ -107,8 +107,8 @@ Controls readControls(APlayerController& pc, V2 look, const Game& game, TConstAr
     input.steer = left || rightward ? float(rightward) - float(left) : steer;
     const bool forward = held(EKeys::W) || held(EKeys::Up);
     const bool backward = held(EKeys::S) || held(EKeys::Down);
-    input.directional = (forward || backward) && brake == 0.f && power == 0.f;
-    input.throttle = brake > 0.f ? 0.f : forward ? 1.f : power;
+    input.directional = (forward || backward) && brake == 0.f;
+    input.throttle = brake > 0.f ? 0.f : forward ? 1.f : backward ? 0.f : power;
     input.brake = backward ? 1.f : brake;
     // A resting trigger must not switch the keyboard to instantaneous steering.
     input.analog = !left && !rightward && (game.gamepad || steer != 0 || power > 0 || brake > 0);
@@ -152,10 +152,12 @@ void buttons(APlayerController& pc, Game& game) {
     if (game.paused()) {
         const bool menu = game.screen != Screen::Photo;
         const bool map = game.inMap();
-        if ((menu && pressed(EKeys::W)) || (!map && pressed(EKeys::Up)) || pressed(EKeys::Gamepad_DPad_Up))
-            game.action(Action::Prev);
-        if ((menu && pressed(EKeys::S)) || (!map && pressed(EKeys::Down)) || pressed(EKeys::Gamepad_DPad_Down))
-            game.action(Action::Next);
+        if (!game.movingPin()) {
+            if ((menu && pressed(EKeys::W)) || pressed(EKeys::Up) || pressed(EKeys::Gamepad_DPad_Up))
+                game.action(Action::Prev);
+            if ((menu && pressed(EKeys::S)) || pressed(EKeys::Down) || pressed(EKeys::Gamepad_DPad_Down))
+                game.action(Action::Next);
+        }
         if (!map && ((menu && pressed(EKeys::A)) || pressed(EKeys::Left) || pressed(EKeys::Gamepad_DPad_Left)))
             game.action(Action::Left);
         if (!map && ((menu && pressed(EKeys::D)) || pressed(EKeys::Right) || pressed(EKeys::Gamepad_DPad_Right)))
@@ -184,6 +186,7 @@ struct FNightspanRuntime {
     night::V2 pendingMouse{}, pressedAt{}, lastPointer{};
     TOptional<night::V2> pointerStart, pointerEnd;
     bool pointerDown = false, dragging = false, rightDrag = false;
+    bool enteringMap = false;
     uint64 inputStart = 0;
     TArray<FInputKeyEventArgs, TInlineAllocator<12>> transitions;
     TArray<FKey, TInlineAllocator<4>> keyPresses;
@@ -256,19 +259,41 @@ struct FNightspanRuntime {
             const float analog = stick(rawAxis(pc,EKeys::Gamepad_RightTriggerAxis),.08f) -
                                  stick(rawAxis(pc,EKeys::Gamepad_LeftTriggerAxis),.08f);
             float zoom = (onMap ? .34f*wheel : 0.f) + 2.4f*step*analog;
-            if (pressed(EKeys::D) || pressed(EKeys::Equals) || pressed(EKeys::Gamepad_DPad_Right)) zoom += .63f;
-            if (pressed(EKeys::A) || pressed(EKeys::Hyphen) || pressed(EKeys::Gamepad_DPad_Left)) zoom -= .63f;
+            if (pressed(EKeys::Equals)) zoom += .63f;
+            if (pressed(EKeys::Hyphen)) zoom -= .63f;
             if (zoom != 0) {
-                const V2 anchor = onMap && wheel ? overlay.worldAt(pixel) : overlay.mapCenter;
+                const V2 anchor = onMap && wheel ? overlay.worldAt(pixel) :
+                                  game.movingPin() ? game.mapCursor : overlay.mapCenter;
                 game.zoomMap(std::exp2(zoom),anchor);
             }
-            V2 pan{rawAxis(pc,EKeys::Gamepad_LeftX),-rawAxis(pc,EKeys::Gamepad_LeftY)};
-            pan = unit(pan)*stick(len(pan),.16f);
-            pan += V2{float(held(EKeys::Right))-float(held(EKeys::Left)),
-                      float(held(EKeys::Down))-float(held(EKeys::Up))};
-            if (len2(pan)>.0001f) {
-                const float rate = step*std::min(overlay.mapSize.x,overlay.mapSize.y)*.88f/overlay.mapScale;
-                game.panMap(game.mapCenter+pan*rate);
+            if (!game.movingPin() && (pressed(EKeys::D) || pressed(EKeys::Right) ||
+                                      pressed(EKeys::Gamepad_DPad_Right))) {
+                game.action(Action::Right);
+                enteringMap = true;
+                return true;
+            }
+            if (!held(EKeys::D) && !held(EKeys::Right) && !held(EKeys::Gamepad_DPad_Right))
+                enteringMap = false;
+            V2 movement{rawAxis(pc,EKeys::Gamepad_LeftX),-rawAxis(pc,EKeys::Gamepad_LeftY)};
+            movement = unit(movement)*stick(len(movement),.16f);
+            if (game.movingPin()) {
+                const auto direction = [&](const FKey& key,const FKey& arrow,const FKey& pad) {
+                    return float(held(key) || held(arrow) || held(pad) || pressed(key) || pressed(arrow) || pressed(pad));
+                };
+                const float right = enteringMap ? 0 : direction(EKeys::D,EKeys::Right,EKeys::Gamepad_DPad_Right);
+                movement += V2{right-direction(EKeys::A,EKeys::Left,EKeys::Gamepad_DPad_Left),
+                               direction(EKeys::S,EKeys::Down,EKeys::Gamepad_DPad_Down)-
+                               direction(EKeys::W,EKeys::Up,EKeys::Gamepad_DPad_Up)};
+            }
+            if (len2(movement)>.0001f) {
+                if (!game.movingPin()) game.action(Action::Right);
+                const float rate = step*std::min(overlay.mapSize.x,overlay.mapSize.y)*.56f/overlay.mapScale;
+                game.pinAt(game.mapCursor+movement*(rate/std::max(1.f,len(movement))));
+                // Keep the cursor inside the frame. Snapping to the nearest safe
+                // lane affects the destination only, never the next keypress.
+                const V2 bounds = overlay.mapSize*(.39f/overlay.mapScale);
+                const V2 delta = game.mapCursor-game.mapCenter;
+                game.panMap(game.mapCursor-V2{clamp(delta.x,-bounds.x,bounds.x),clamp(delta.y,-bounds.y,bounds.y)});
             }
         }
         if (pixel.x<0 || pixel.y<0) {
@@ -302,6 +327,7 @@ struct FNightspanRuntime {
             lastPointer = pixel;
         } else if (dragging && map && overlay.overMap(pressedAt)) {
             game.panMap(overlay.mapCenter+(lastPointer-pixel)/overlay.mapScale);
+            game.pinAt(game.mapCenter);
             lastPointer = pixel;
         }
         if (!pc.WasInputKeyJustReleased(dragButton)) {

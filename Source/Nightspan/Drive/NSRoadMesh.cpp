@@ -135,7 +135,7 @@ void laneFinish(Geo g,const Road& road,unsigned seed,std::uint32_t nearRow,std::
         column(center+tireOffset,.91f);
     }
     column(road.laneOffset(road.lanes-1)+1.35f,0);
-    if (road.kind==Street::Express) column(road.halfWidth-.46f,0,.24f);
+    if (road.wide()) column(road.halfWidth-.46f,0,.24f);
     column(road.halfWidth,0,.77f);
 }
 
@@ -345,6 +345,9 @@ void curb(Geo g,const City& city,V3 a,V3 b,V3 outA,V3 outB,V3 backA,V3 backB,flo
             const V3 u{rearA.xy()+runA*t,lerp(rearA.z,zA,fall)};
             const V3 v{rearB.xy()+runB*t,lerp(rearB.z,zB,fall)};
             g.quad(p,q,v,u,finish,{length/2.4f,.77f*(t-last)},{0,.77f*last});
+            // End the sloping apron along exactly the same contour as its top.
+            if (capStart && len2(runA)>0) g.quad(p,u,u-Up*.55f,p-Up*.55f,skirt);
+            if (capEnd && len2(runB)>0) g.quad(v,q,q-Up*.55f,v-Up*.55f,skirt);
             p=u;
             q=v;
             last=t;
@@ -358,6 +361,8 @@ void curb(Geo g,const City& city,V3 a,V3 b,V3 outA,V3 outB,V3 backA,V3 backB,flo
     }
     if (detail==2) {
         Mat slab{distant,.62f,0,0,Surface::Concrete};
+        if (capStart) g.quad(a,rearA,rearA-Up*.55f,a-Up*.55f,skirt);
+        if (capEnd) g.quad(rearB,b,b-Up*.55f,rearB-Up*.55f,skirt);
         if (hA==Curb::rise && hB==Curb::rise) return g.quad(a,b,rearB,rearA,slab,{length/2.4f,.9f});
         // Meet the unsplit distant walk at either end of the curb cut.
         auto cut=[](V3 edge,V3 rim,V3 rear) {
@@ -826,9 +831,10 @@ void approachPaint(Geo g,const City& city,const Road& r,const PavingRow& a,
     float sign=forward ? 1.f : -1.f;
     float bar=forward ? r.length()-distance : distance;
     if (j.signal || r.kind!=Street::Avenue) {
-        float inner=r.oneWay ? 0.f : r.lanes>1 ? .2f : .04f;
+        float inner=r.wide() ? 1.8f/r.halfWidth : r.oneWay ? 0.f : r.lanes>1 ? .2f : .04f;
+        float outer=r.wide() ? (r.halfWidth-2.f)/r.halfWidth : .96f;
         float lo=forward ? bar-.4f : bar;
-        stripe(g,a,b,lo,lo+.4f,forward ? inner : -.96f,forward ? .96f : -inner,whiteLine);
+        stripe(g,a,b,lo,lo+.4f,forward ? inner : -outer,forward ? outer : -inner,whiteLine);
         if (r.oneWay) stripe(g,a,b,lo,lo+.4f,-.96f,0,whiteLine);
     }
     Rng rng{mixBits(unsigned(node)*137u+unsigned(forward ? r.a : r.b))};
@@ -1029,6 +1035,10 @@ void intersection(Geo g,const City& city,const Cell& cell,int node,int detail) {
     const bool refine=crowned || landing;
     auto triangle=[&](V3 o,V3 p,V3 q) {
         if (cross((p-o).xy(),(q-o).xy())<.000001f) return;
+        if (g.mesh.layout) {
+            g.mesh.layout->ground.push_back({o,p,q});
+            return;
+        }
         auto i=len2(o-j.p)==0 ? center : point(o);
         auto first=point(p);
         g.face(i,first,point(q));
@@ -1038,8 +1048,8 @@ void intersection(Geo g,const City& city,const Cell& cell,int node,int detail) {
     // On ramp landings bring the inner row through the crossing so that the
     // grade at the cut doesn't extend all the way to the junction center.
     const float innerScale=landing ? .75f : 1-crownInset/distance;
-    auto wedge=[&](V3 p,V3 q) {
-        if (g.mesh.layout) return;
+    auto wedge=[&](V3 p,V3 q,bool ridgeReturn=false) {
+        if (g.mesh.layout && !ridgeReturn) return;
         if (!refine) return triangle(j.p,p,q);
         auto inner=[&](V3 v) {
             V3 t=lerp(j.p,v,innerScale);
@@ -1057,6 +1067,10 @@ void intersection(Geo g,const City& city,const Cell& cell,int node,int detail) {
         auto a=row(r),b=row(next);
         wedge(a.left,a.center);
         wedge(a.center,a.rightEdge);
+        // Beyond a ridge's narrow shoulder both tires and chassis sample
+        // the terrain. Include only the asphalt up to the shared curb.
+        const bool ridgeReturn=r.deck==Deck::Ground && next.deck==Deck::Ground &&
+            (r.kind==Street::Ridge || next.kind==Street::Ridge);
         auto walk=[](const Road& road) {return std::max(.94f,road.edgeRadius()-road.halfWidth);};
         // Physics follows the near curb even when the index skips the paint pass.
         const int curveDetail = g.mesh.layout ? 0 : detail;
@@ -1070,7 +1084,7 @@ void intersection(Geo g,const City& city,const Cell& cell,int node,int detail) {
                 };
                 fit(p,backP);
                 fit(q,backQ);
-                wedge(p,q);
+                wedge(p,q,ridgeReturn);
                 curb(g,city,q,p,outQ,outP,backQ,backP,hQ,hP,detail);
             });
     }
@@ -1294,6 +1308,11 @@ void paveSection(Geo g,const City& city,const Cell& cell,Span span,int detail,
         }
         bool stop=(garage || receiving) && hi==r.arc[i+1] && i+2<int(r.arc.size()) && r.arc[i+2]>limit;
         bool resume=lo==0 && side>0 && city.garage.road>=0 && r.a==city.roads[city.garage.road].b;
+        // At an expressway seam the ground-level walk ends at the first rail.
+        if (r.wide()) {
+            if (hi==r.length() && city.nodes[r.b].roads.size()==2) stop=true;
+            if (lo==0 && city.nodes[r.a].roads.size()==2) resume=true;
+        }
         roadCurb(g,city,r,a,b,side,start,end,detail,garage,stop,resume);
     }
 }

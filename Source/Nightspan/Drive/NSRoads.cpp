@@ -1,6 +1,7 @@
 #include "NSWorld.h"
 #include <cassert>
 #include <initializer_list>
+#include <span>
 
 namespace night {
 
@@ -82,7 +83,7 @@ static auto tangentVertex(std::vector<V3>& path, V3 p) {
     return path.end();
 }
 
-static double horizontalLength(const std::vector<V3>& path) {
+static double horizontalLength(std::span<const V3> path) {
     double total = 0;
     for (std::size_t i=1; i<path.size(); ++i) total += len(path[i].xy()-path[i-1].xy());
     return total;
@@ -224,7 +225,7 @@ static Road& addRoad(City& city, std::string_view name, Street kind, Deck deck, 
             road.limit = 50/3.6f;
             break;
         case Street::Express:
-            road.halfWidth = 11.12f;
+            road.halfWidth = Road::expressWidth;
             road.lanes = 2;
             road.limit = 90/3.6f;
             break;
@@ -241,10 +242,10 @@ static Road& addRoad(City& city, std::string_view name, Street kind, Deck deck, 
     return road;
 }
 
-static void street(City& city, V2 a, V2 b, std::string_view name, Street kind=Street::Local) {
+static Road& street(City& city, V2 a, V2 b, std::string_view name, Street kind=Street::Local) {
     std::vector<V3> path{{a,6}};
     straightTo(path,{b,6});
-    addRoad(city,name,kind,Deck::Ground,std::move(path));
+    return addRoad(city,name,kind,Deck::Ground,std::move(path));
 }
 
 static void greenWave(Junction& node, float distance) {
@@ -376,27 +377,30 @@ static void innerHarbor(City& city) {
     shore({{786,-180},{786,180},{900,180}},71);
 }
 
-// Retain the main stretch under its original ID for long runs. Append
-// the shorter connector after the primary street network is complete.
-static void splitStreet(City& city, std::string_view name, V3 p) {
+// Keep the longer run under its original ID. Curves sample more densely
+// than straights, so compare stations rather than vertex counts.
+static Junction& splitStreet(City& city, V3 p) {
+    int node = roadNode(city,p);
     for (Road& road : city.roads) {
-        if (road.name!=name) continue;
         auto cut = tangentVertex(road.path,p);
-        if (cut==road.path.end()) continue;
+        if (cut==road.path.end() || cut+1==road.path.end()) continue;
         std::vector<V3> connector;
-        if (cut-road.path.begin() < road.path.end()-cut-1) {
+        if (horizontalLength({road.path.begin(),cut+1}) < horizontalLength({cut,road.path.end()})) {
             connector.assign(road.path.begin(),cut+1);
             road.path.erase(road.path.begin(),cut);
-            road.a = roadNode(city,p);
+            road.a = node;
         } else {
             connector.assign(cut,road.path.end());
             road.path.erase(cut+1,road.path.end());
-            road.b = roadNode(city,p);
+            road.b = node;
         }
+        // Appending may relocate the host road and its name.
+        std::string name = road.name;
         addRoad(city,name,road.kind,road.deck,std::move(connector));
-        return;
+        return city.nodes[node];
     }
     assert(false && "Street junction must be on its host tangent");
+    return city.nodes[node];
 }
 
 // Old rail and service rights of way survive outside the later survey grid.
@@ -422,12 +426,12 @@ static void serviceRoads(City& city) {
     bend("Ballast Loop",{{2100,1020},{2250,1020},{2395,1200},{2395,1440},
                           {2100,1760},{1890,1760},{1745,1700},{1500,1700}},115);
 
-    splitStreet(city,"Outer Quay Road",{-2900,390,6});
-    splitStreet(city,"Ballast Loop",{1980,1760,6});
-    splitStreet(city,rowName(0,-900),{430,-900,6});
-    splitStreet(city,"Kiln Coast Road",{2900,85,6});
-    splitStreet(city,"Winch Road",{-1790,1700,6});
-    splitStreet(city,feederName(1),{2740,-420,6});
+    splitStreet(city,{-2900,390,6});
+    splitStreet(city,{1980,1760,6});
+    splitStreet(city,{430,-900,6});
+    splitStreet(city,{2900,85,6});
+    splitStreet(city,{-1790,1700,6});
+    splitStreet(city,{2740,-420,6});
 
     bend("Capstan Road",{{-2900,390},{-2770,390},{-2570,180},{-2420,180}},90);
     bend("Millrace Way",{{1800,1020},{1800,1130},{1980,1270},{1980,1760}},96);
@@ -553,7 +557,8 @@ static void bypass(City& city) {
 
 // Opposite exits and entries share a mainline node. Keep each full ramp ID on its
 // directional edge, even where the junction itself is named for a bridge abutment.
-static void diamond(City& city, std::string_view id, V2 center, V2 axis) {
+static void diamond(City& city, std::string_view id, V2 center, V2 axis,
+                    float (*elevation)(float) = [](float s) { return 16-10*smooth(75,350,s); }) {
     for (float side : {1,-1}) {
         V2 along = axis*side, across = right(along);
         V2 terminal = center+across*75;
@@ -573,12 +578,92 @@ static void diamond(City& city, std::string_view id, V2 center, V2 axis) {
                 float outer = (1 + 0.8f + 1.5f*3.66f)*smooth(0,48,s);
                 float offset = lerp(outer,75.f,smooth(0,350,s));
                 V2 point = lerp(fork,center,s/350)+across*offset;
-                path.emplace_back(point,16-10*smooth(75,350,s));
+                path.emplace_back(point,elevation(s));
             }
             if (!exit) std::reverse(path.begin(),path.end());
             addRoad(city,arm+(exit ? "off" : "on"),Street::Ramp,Deck::Viaduct,std::move(path));
         }
     }
+}
+
+static void foundryDiamond(City& city) {
+    splitStreet(city,{1150,-1450,16}).id = "NRoff";
+    splitStreet(city,{1850,-1450,16}).id = "NLoff";
+    splitStreet(city,{1500,-1375,6});
+    splitStreet(city,{1500,-1525,6});
+    diamond(city,"N",{1500,-1450},{1,0});
+}
+
+// Keep turns and signals on the surface streets and carry both lanes
+// at full width across each straight seam with the viaduct.
+static void expressApproach(City& city, std::string_view name, V2 a, V2 b) {
+    street(city,a,b,name,Street::Avenue).halfWidth = Road::expressWidth;
+}
+
+static void transbayExpressway(City& city) {
+    constexpr std::string_view name = "Transbay Expressway";
+    constexpr V2 west{-2410,-420}, east{2430,-420};
+    greenWave(splitStreet(city,{west,6}),265);
+    greenWave(splitStreet(city,{east,6}),-95);
+
+    auto path = fillets({{-2410,-496},{-2410,-818},{-2010,-818}},240);
+    auto extend = [&](const std::vector<V3>& next) {
+        path.insert(path.end(),next.begin()+1,next.end());
+    };
+    extend(fillets({{-2010,-818},{-1190,-818},{-670,-360},{-310,-360},{95,-600},
+                    {390,-600},{1010,-305},{1435,-305},{1935,-800},{2177,-800}},500));
+    extend(fillets({{2177,-800},{2430,-800},{2430,-484}},240));
+    float length = float(horizontalLength(path));
+    liftPath(path,[length](float s) {
+        float u = std::min(s,length-s);
+        return 17*smooth(0,520,u) + 15*smooth(1150,1740,u)
+             - 12*smooth(1820,2490,u) + 8*smooth(2540,length/2,u);
+    });
+    expressApproach(city,name,west,path.front().xy());
+    expressApproach(city,name,path.back().xy(),east);
+    addRoad(city,name,Street::Express,Deck::Viaduct,std::move(path));
+}
+
+// Fraction of the climb on a constant grade with parabolic vertical curves
+// at both ends. The eased sections each contribute half their run.
+static float gradeFraction(float s, float run, float ease) {
+    s = clamp(s,0,run);
+    float effective = run-ease;
+    if (s < ease) return s*s/(2*ease)/effective;
+    if (s > effective) return (effective-(run-s)*(run-s)/(2*ease))/effective;
+    return (s-ease/2)/effective;
+}
+
+static void kilnExpressway(City& city) {
+    constexpr std::string_view name = "Kiln Expressway";
+    constexpr V2 station{1030,-1800}, coast{2340,2200};
+    constexpr V2 northFork{1640,-170}, southFork{1640,530};
+    greenWave(splitStreet(city,{station,6}),0);
+    greenWave(splitStreet(city,{coast,6}),0);
+    splitStreet(city,{1565,180,6});
+    splitStreet(city,{1715,180,6});
+
+    auto north = fillets({{1030,-1748},{1030,-1340},{1640,-920},northFork},360);
+    auto south = fillets({southFork,{1640,845},{1920,1170},{1920,1500},{2340,1910},{2340,2148}},360,22);
+    liftPath(north,[length=float(horizontalLength(north))](float s) {
+        return 22*gradeFraction(s,330,55) + 10*smooth(360,980,s)
+             - 16*gradeFraction(s-length+340,340,64);
+    });
+    liftPath(south,[length=float(horizontalLength(south))](float s) {
+        return 9*smooth(100,745,s) - 25*gradeFraction(s-length+457,457,60);
+    });
+    north.back().z = 22;
+    south.back().z = 6;
+    expressApproach(city,name,station,north.front().xy());
+    expressApproach(city,name,south.back().xy(),coast);
+    addRoad(city,name,Street::Express,Deck::Viaduct,std::move(north));
+    Road& freight = addRoad(city,name,Street::Express,Deck::Viaduct,fillets({northFork,southFork},360,22));
+    city.nodes[freight.a].id = "FRoff";
+    city.nodes[freight.b].id = "FLoff";
+    addRoad(city,name,Street::Express,Deck::Viaduct,std::move(south));
+    diamond(city,"F",{1640,180},{0,1},[](float s) {
+        return 6+16*gradeFraction(350-s,275,50);
+    });
 }
 
 void buildRoads(City& city) {
@@ -597,6 +682,9 @@ void buildRoads(City& city) {
     diamond(city,"E",{2600,-420},{0,1});
     innerHarbor(city);
     serviceRoads(city);
+    foundryDiamond(city);
+    transbayExpressway(city);
+    kilnExpressway(city);
 }
 
 } // namespace night

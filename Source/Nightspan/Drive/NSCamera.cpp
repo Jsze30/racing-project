@@ -335,12 +335,22 @@ void lookAround(Rig& rig, const Controls& input, float dt, bool chaseView) {
 
 void chase(Rig& rig, const Vehicle& v, const City& city, float dt, bool rear) {
     const Spec& s = spec(v.model);
-    // Keep the boom on the body heading. Only the small look into a bend
-    // is sprung, so a change of grip cannot swing the tail across the frame.
-    const float lead = clamp(.035f * v.yawRate, -radians(1.25f), radians(1.25f));
-    if (rig.cut) rig.followYaw = lead;
-    spring(rig.followYaw, rig.yawRate, lead, 30, dt);
-    const float yaw = v.yaw + (rear ? Pi : rig.followYaw + rig.orbit);
+    // Let the nose turn in frame before the horizon follows. The camera
+    // trails the path of the rear axle, not the instantaneous steering angle.
+    const V2 body = dir(v.yaw);
+    const V2 axleVelocity = v.velocity.xy() - right(body) * (v.yawRate * s.wheelbase * s.frontWeight);
+    const float path = std::atan2(cross(body,axleVelocity), std::max(1.f,dot(body,axleVelocity)));
+    const float tracking = v.yaw + clamp(path,-.22f,.22f) * smooth(2.f,9.f,v.speed());
+    if (rig.cut || rear) {
+        rig.followYaw = v.yaw;
+        rig.yawRate = 0;
+    } else {
+        const float turn = wrapAngle(tracking - rig.followYaw);
+        const float follow = lerp(8.f, 16.f, smooth(radians(12), radians(42), std::abs(turn)));
+        spring(rig.followYaw, rig.yawRate, rig.followYaw + turn, follow, dt);
+        rig.followYaw = wrapAngle(rig.followYaw);
+    }
+    const float yaw = rear ? v.yaw + Pi : rig.followYaw + rig.orbit;
     const V2 forward = dir(yaw);
     V2 slope;
     city.driveHeight(v.p, city.sample(v.p, v.road), &slope);
@@ -367,10 +377,12 @@ void chase(Rig& rig, const Vehicle& v, const City& city, float dt, bool rear) {
     const float rise = rear ? 2.4f : (s.bike ? 2.20f : 2.05f);
     const float pitch = rear ? -radians(s.bike ? 14.f : 11.f)
                              : -radians(s.bike ? 13.f : 8.f) + rig.tilt;
-    const float roll = s.bike ? clamp(.15f * v.roll,-radians(6),radians(6))
-                              : clamp(.24f * v.roll,-radians(.85f),radians(.85f));
-    rig.lens = {{}, yaw, std::atan(rig.lag.z) + pitch, rear ? 0.f : roll, rear ? 60.f : 55.f + rig.lag.y * 9.f};
-    const V3 desired{v.p.xy() - forward * distance, rig.height + rise - distance * rig.lag.z};
+    rig.lens = {{}, yaw, std::atan(rig.lag.z) + pitch, 0, rear ? 60.f : 55.f + rig.lag.y * 9.f};
+    // Place the rear axle on the optical centerline through a turn. A
+    // manual orbit or a rear view stays centered on the whole vehicle.
+    const float anchor = rear ? 0.f : .5f * s.wheelbase * (1.f - smooth(0.f,.4f,std::abs(rig.orbit)));
+    const V2 eye = v.p.xy() - body * anchor - forward * (distance - anchor);
+    const V3 desired{eye, rig.height + rise - distance * rig.lag.z};
     placeBoom(rig, v, city, V3{v.p.xy(), base + s.height * .55f}, desired, dt, true);
 }
 
