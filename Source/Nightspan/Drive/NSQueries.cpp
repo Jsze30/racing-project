@@ -202,6 +202,8 @@ void City::indexLots() {
     for (auto& entry : cells) entry.second.lots.clear();
     for (int i = 0; i < static_cast<int>(lots.size()); ++i)
         owner(*this, lots[i].base).lots.push_back(i);
+    // Test secondary sites against the complete street frontage only once.
+    for (auto& entry : cells) siteTowers(*this,entry.second);
 }
 
 // A ramp and its crossing avenue share one paved landing, even when the

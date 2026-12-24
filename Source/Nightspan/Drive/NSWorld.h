@@ -71,6 +71,7 @@ struct Cell {
     int x=0,y=0;
     std::vector<Span> spans; // Midpoint ownership, each span appears once.
     std::vector<int> junctions,lots;
+    std::vector<Lot> towers; // Skyline sites outside the street frontage.
     std::vector<Curb> curbs;
     std::vector<Footprint> fixtures; // Street hardware, independent of streamed visual detail.
 };
@@ -132,6 +133,7 @@ float terrainAt(V2 p);
 Zone zoneAt(V2 p);
 void buildRoads(City& city);
 void buildLots(City& city);
+void siteTowers(const City& city,Cell& cell);
 void indexFixtures(City& city);
 float junctionSetback(const City& city,const Road& r,int node);
 City makeCity();

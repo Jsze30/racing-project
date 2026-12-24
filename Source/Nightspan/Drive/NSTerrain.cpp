@@ -250,12 +250,14 @@ bool hasClearance(const City& city,V2 p) {
                 if (road.kind==Street::Ridge && len2(p-road.path[span.segment].xy())<27*27)
                     return false;
             }
-            for (int id : near->second.lots) {
-                const Lot& lot=city.lots[id];
+            auto inside=[&](const Lot& lot,float margin) {
                 V2 delta=rotate(p-lot.base.xy(),-lot.yaw);
-                if (std::abs(delta.x)<lot.size.x*.5f+4 && std::abs(delta.y)<lot.size.y*.5f+4)
-                    return false;
-            }
+                return std::abs(delta.x)<lot.size.x*.5f+margin && std::abs(delta.y)<lot.size.y*.5f+margin;
+            };
+            for (int id : near->second.lots)
+                if (inside(city.lots[id],4)) return false;
+            for (const Lot& lot : near->second.towers)
+                if (inside(lot,7)) return false;
         }
     }
     return true;
@@ -325,6 +327,40 @@ void fir(Geo g,V3 base,float h,int detail,Rng& source,int passLayers=0,float dro
     }
 }
 
+// Beyond the Northline yards the valley floor is a belt of wet ground
+// and second-growth firs. Continue around the coast road into both passes.
+float woodland(V2 p) {
+    return std::max(smooth(-1190,-1580,p.y),
+                    smooth(2820,3000,std::abs(p.x))*smooth(-480,-690,p.y));
+}
+
+Mat valleySample(V2 p) {
+    const float weight=woodland(p);
+    if (weight==0) return Paving;
+    const float moss=.5f+.28f*std::sin(p.x*.043f+p.y*.051f)+.22f*std::sin(p.y*.087f-p.x*.018f);
+    Mat mat=Paving;
+    mat.rough=lerp(Paving.rough,.84f+.08f*moss,weight);
+    mat.color=mixColor(Paving.color,mixColor(0x253336,0x566143,moss),weight);
+    return mat;
+}
+
+// Sample the same 32 m color field on the 8 m slope grid. Otherwise
+// neighboring cells can meet at the same height with a visible color seam.
+Mat valleyFloor(V2 p) {
+    constexpr float pitch=CellSize/4;
+    const V2 origin{std::floor(p.x/pitch)*pitch,std::floor(p.y/pitch)*pitch};
+    const V2 t=(p-origin)/pitch;
+    auto blend=[](Mat a,Mat b,float f) {
+        return Mat{mixColor(a.color,b.color,f),lerp(a.rough,b.rough,f),0,0,Surface::Concrete};
+    };
+    auto row=[&](V2 a) {
+        Mat left=valleySample(a);
+        return t.x==0 ? left : blend(left,valleySample(a+V2{pitch,0}),t.x);
+    };
+    Mat first=row(origin);
+    return t.y==0 ? first : blend(first,row(origin+V2{0,pitch}),t.y);
+}
+
 void grove(Geo g,const City& city,V3 a,V3 b,V3 c,V3 d,int detail,Rng& rng,int& spare) {
     float u=rng.range(.12f,.88f),v=rng.range(.12f,.88f);
     auto root=[&](float x,float y) {
@@ -332,13 +368,19 @@ void grove(Geo g,const City& city,V3 a,V3 b,V3 c,V3 d,int detail,Rng& rng,int& s
     };
     auto clear=[&](V3 p) {
         // Leave the view from the summit turnout down to Crown open.
-        return p.z>=8 && !(p.y>-1335 && std::abs(p.x+1280)<140) && hasClearance(city,p.xy());
+        if (p.y>-1335 && std::abs(p.x+1280)<140) return false;
+        if (p.z<8) {
+            if (p.z!=Shelf) return false;
+            float pocket=.48f+.27f*std::sin(p.x*.098f+p.y*.042f)+.24f*std::sin(p.y*.087f-p.x*.069f);
+            if (pocket*woodland(p.xy())<.37f) return false;
+        }
+        return hasClearance(city,p.xy());
     };
     V3 p=root(u,v);
     if (!clear(p)) return;
     float h=rng.range(7,18);
     Rng sapling{rng.next()};
-    if (detail<2 || h>13) fir(g,p,h,detail,rng);
+    if (detail<2 || h>(p.z==Shelf ? 15.f : 13.f)) fir(g,p,h,detail,rng);
     // Grow a second, shorter generation in pockets on the same ground patch.
     int cost=detail ? 5 : 14;
     if (detail==2 || spare<cost || sapling.value()>.76f) return;
@@ -682,8 +724,9 @@ Mat hillside(V3 p,V3 normal) {
     float seep=.5f+.27f*std::sin(p.x*.18f+p.y*.27f)+.23f*std::sin(p.y*.08f-p.x*.13f);
     RGB moss=mixColor(0x394e47,0x74735b,seep);
     RGB shale=mixColor(0x586674,0x918e80,seep);
-    RGB color=mixColor(Paving.color,mixColor(moss,shale,rock),rise);
-    return bedrock(color,lerp(Paving.rough,.4f+.32f*seep-.12f*rock,rise));
+    const Mat soil=valleyFloor(p.xy());
+    RGB color=mixColor(soil.color,mixColor(moss,shale,rock),rise);
+    return bedrock(color,lerp(soil.rough,.4f+.32f*seep-.12f*rock,rise));
 }
 
 void upland(Geo g,const City& city,const Cell& cell,V2 lo,V2 hi,int detail,int spare) {
@@ -718,7 +761,8 @@ void upland(Geo g,const City& city,const Cell& cell,V2 lo,V2 hi,int detail,int s
             if (z!=Shelf) flat=false;
         }
     }
-    if (flat) {
+    const int stride=flat && seam<0 ? 4 : 1;
+    if (flat && woodland(lo)==0 && woodland({hi.x,lo.y})==0) {
         rectangle(g,lo,hi,Shelf,Paving);
         return;
     }
@@ -743,13 +787,13 @@ void upland(Geo g,const City& city,const Cell& cell,V2 lo,V2 hi,int detail,int s
             V3 normal=unit(cross(dx,dy),Up);
             // Fifty repeats per cell keep the sloping ground in phase across tiles.
             V2 uv=(p.xy()-lo)*(rock ? 50/CellSize : .25f);
-            id=g.vertex(p,normal,uv,rock ? hillside(p,normal) : Paving)+1;
+            id=g.vertex(p,normal,uv,rock ? hillside(p,normal) : valleyFloor(p.xy()))+1;
         }
         return id-1;
     };
-    for (int j=1;j<=N;++j) {
-        for (int i=1;i<=last;++i) {
-            V3 a=grid[j-1][i-1],b=grid[j-1][i],p=grid[j][i],d=grid[j][i-1];
+    for (int j=stride;j<=N;j+=stride) {
+        for (int i=stride;i<=last;i+=stride) {
+            V3 a=grid[j-stride][i-stride],b=grid[j-stride][i],p=grid[j][i],d=grid[j][i-stride];
             if (i-1==seam) {
                 if (west) portalFace(g,a,d,b,p,end,bore->halfWidth+1,true);
                 else portalFace(g,b,p,a,d,end,bore->halfWidth+1,false);
@@ -757,9 +801,9 @@ void upland(Geo g,const City& city,const Cell& cell,V2 lo,V2 hi,int detail,int s
             }
             for (bool lower : {false,true}) {
                 bool rock=a.z>Shelf || p.z>Shelf || (lower ? d.z : b.z)>Shelf;
-                auto tl=corner(j-1,i-1,rock),br=corner(j,i,rock);
-                if (lower) g.face(tl,br,corner(j,i-1,rock));
-                else g.face(tl,corner(j-1,i,rock),br);
+                auto tl=corner(j-stride,i-stride,rock),br=corner(j,i,rock);
+                if (lower) g.face(tl,br,corner(j,i-stride,rock));
+                else g.face(tl,corner(j-stride,i,rock),br);
             }
         }
     }

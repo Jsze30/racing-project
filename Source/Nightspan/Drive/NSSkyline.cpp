@@ -522,6 +522,12 @@ void skylineGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
         if (vacant(city,lot.base.xy(),lot.size*.5f)) peakTower(g.local(lot.base),lot,detail);
     }
 
+    for (const Lot& lot : cell.towers)
+        backTower(g.local(lot.base,lot.yaw),lot,detail);
+}
+
+void siteTowers(const City& city,Cell& cell) {
+    cell.towers.clear();
     // Vary the block subdivision, keeping each site's full rotated envelope
     // inside its own plot. Placement is independent of tile generation order.
     Rng block{mixBits(cellKey(cell.x,cell.y)^0xdc35fea1u)};
@@ -555,8 +561,7 @@ void skylineGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
         } else if (fromPeak.y<0) yaw+=Pi;
         float scale=zone==Zone::Highbank ? .52f : 1;
         float h=scale*rng.range(42.f+28*core,127.f+175*core)*(n==1 ? 1.12f : .87f);
-        Lot lot{{{p,6},size,yaw,h},zone,Landmark::None,rng.next()};
-        backTower(g.local(lot.base,lot.yaw),lot,detail);
+        cell.towers.push_back({{{p,6},size,yaw,h},zone,Landmark::None,rng.next()});
     }
 }
 
