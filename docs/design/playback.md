@@ -21,6 +21,7 @@ The host supplies inputs before each game frame, including while running in the 
 | `tunnel` | Drive east inside Bay Tunnel. |
 | `crown` or `lantern` | Head east on Crown Approach or Lantern Road. |
 | `highbank` | Follow the pass toward the overlook. |
+| `road` | Select the road by `-NightRoad=271`, distance in meters by `-NightStation=140` and direction by `-NightForward=1` or `0`. |
 | `garage` | Preview each vehicle for one second, confirm the last at six seconds, then drive. |
 | `atlas` or `pause` | Hold the selected screen open. |
 | `route` | Open routes, select Breakwater at one second, confirm at two seconds, then drive. |
@@ -37,6 +38,7 @@ They do not navigate turns or stop for signals.
 | `-NightHUD=0` | Hide instruments, or use 1 to show them. |
 | `-NightWarmup=300` | Wait this many frames after scene readiness with zero simulation delta, including zero to skip. |
 | `-NightFPS=30` | Set the simulation step per rendered frame to 1/30 or 1/60 second using 30 or 60. |
+| `-NightLeadIn=120` | Drive for 120 frames after the stationary warmup, before measuring or capturing anything. |
 | `-NightFrames=0,29,59` | Capture selected frames, counting from zero on the first step after warmup. |
 | `-NightMovie` | Save every playback frame as a viewport PNG. |
 | `-NightLength=240` | Set the total playback frame count, including all requested frames. |
@@ -50,5 +52,7 @@ An explicit length may shorten CSV playback.
 Captures go to `Saved/Captures/<lowercase-drive-name>/000000.png` and subsequent frame numbers.
 Repeating a drive replaces matching files and leaves other frame numbers untouched.
 Use a rendering viewport for captures and omit both capture switches for telemetry alone.
+Without captures, the final render line reports wall-clock frame intervals, including the time to wait for the frame cap.
+The late count measures frames exceeding the active preset's budget by at least a quarter.
 The game logs spawn details and completed motion once per playback second and at the end, then quits after the last requested image.
 Elapsed wall time includes capture overhead and excludes warmup.

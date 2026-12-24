@@ -251,4 +251,13 @@ void Geo::poster(V3 center, V3 read, int campaign, float width, float height, fl
          {0xffffff, .34f, 0, power, Surface::Campaign}, {.245f, .492f}, topLeft);
 }
 
+void Geo::interior(V3 center, V3 read, int room, float width, float height, float power) {
+    if (room < 0 || room >= 16 || width <= 0 || height <= 0) return;
+    const V3 side = unit(read) * (.5f * width);
+    const V3 rise = Up * (.5f * height);
+    const V2 topLeft{(room % 4) * .25f + .006f, (room / 4) * .25f + .006f};
+    quad(center - side + rise, center + side + rise, center + side - rise, center - side - rise,
+         {0xffffff,.39f,.02f,power,Surface::Interior}, {.238f,.238f}, topLeft);
+}
+
 } // namespace night

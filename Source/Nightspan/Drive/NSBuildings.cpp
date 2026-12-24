@@ -10,6 +10,11 @@ constexpr Mat Flashing=steel(0x73818a);
 constexpr Mat Seal{0x20252a,.8f};
 constexpr Surface OfficeTile=Surface::FacadeB;     // Facade011, 40 rows of occupied offices.
 constexpr Surface ApartmentTile=Surface::FacadeA;  // Facade021A, 16 bays by 12 floors.
+constexpr V3 RoomRead{0,-1,0};
+constexpr std::array<int,4> ExchangeRooms{0,1,3,2};
+constexpr std::array<int,4> HotelRooms{13,2,4,7};
+constexpr std::array<int,4> QuayRooms{14,3,9,8};
+constexpr std::array<int,4> LabRooms{12,1,0,3};
 
 // A wall frame has its origin at the middle of its foot, with +X outside.
 void cladding(Geo wall,float x,float y,float width,float low,float high,Mat finish,
@@ -113,8 +118,7 @@ void serviceDoor(Geo wall,float y,float width,float height,Mat finish) {
         cladding(wall,.058f,y,width-.2f,z,z+.035f,Seal);
 }
 
-// Fully occupied stretches of the office tile, in pixel coordinates. These
-// have different blinds, desks and partitions and never cross a floor seam.
+// Upper floors use uninterrupted stretches of the office tile, in pixels.
 void rentedBay(Geo wall,float x,float y,float width,float sill,float head,Mat glassFinish,int room) {
     constexpr V2 origins[]={{411,2},{520,79},{247,155},{97,411},{60,667},{349,770},{836,923},{439,1000}};
     V2 origin=origins[room%std::size(origins)];
@@ -122,9 +126,21 @@ void rentedBay(Geo wall,float x,float y,float width,float sill,float head,Mat gl
     cladding(wall,x,y,width,sill,head,glassFinish,V2{span,22}/1024,origin/1024);
 }
 
+// Thin display ledge with a tilted terminal and a pool of task light.
+void windowDesk(Geo wall,float y,float width,RGB lamp) {
+    projection(wall,y,width,.21f,.67f,1.05f,steel(0x465160));
+    cladding(wall,.22f,y,width-.12f,.96f,.99f,lit(lamp,1.6f));
+    float center=y+width*.19f;
+    cladding(wall,.074f,center,.083f,1.05f,1.29f,Seal);
+    Geo monitor=wall.local({.09f,center,1.39f},0,.18f);
+    monitor.box({},{.054f,.6f,.35f},Seal);
+    cladding(monitor,.031f,0,.52f,-.14f,.14f,lit(0x78b3c1,.52f));
+}
+
 // Keep the shop mounting plane at the lot line. The other walls are recessed
 // for the returns, stone reveals, lights and rain screens.
-void lobby(Geo g,V2 size,Mat stone,RGB accent,std::uint32_t seed,int detail) {
+void lobby(Geo g,V2 size,Mat stone,RGB accent,std::uint32_t seed,int detail,
+           const std::array<int,4>& uses) {
     Geo base=g.local({.25f,0,0});
     V2 plan=size+V2{.5f,0};
     elevations(base,plan,[&](Geo wall,float width,int side) {
@@ -140,28 +156,50 @@ void lobby(Geo g,V2 size,Mat stone,RGB accent,std::uint32_t seed,int detail) {
         cladding(wall,0,0,width,Footing,.61f,stone,{width/3,.7f});
         cladding(wall,0,0,width,3.76f,ShopTop,steel(0x526176));
         cladding(wall,.04f,0,width-.32f,4.12f,4.24f,lit(accent,5));
+        bool desk=false;
+        int previous=-1;
         for (int i=0;i<count;i+=3) {
-            float bayWidth=std::min(count-i,3)*pitch;
+            int span=std::min(count-i,3);
+            float bayWidth=span*pitch;
             float center=(i*pitch-width*.5f)+bayWidth*.5f;
+            // The center pressure plate hides the seam between suites.
+            if (detail==0 && span>1) {
+                projection(wall,center,.14f,.19f,.66f,4.28f,Flashing,false);
+                if (span==3)
+                    for (float hand : {-1.f,1.f})
+                        cladding(wall,.15f,center+hand*bayWidth*.25f,.074f,.66f,4.28f,Seal);
+            }
             if (bays.index(5)==0) {
                 cladding(wall,0,center,bayWidth,.61f,3.76f,glass(0x273f55));
                 continue;
             }
-            Mat interior{bays.index(3) ? 0xffdbafu : 0xbadbffu,.24f,.14f,3.6f,OfficeTile};
-            rentedBay(wall,0,center,bayWidth,.61f,3.76f,interior,bays.index(8));
-            if (detail==0)
-                cladding(wall,.06f,center,bayWidth-.34f,3.6f,3.69f,lit(0xffe2bc,2.9f));
+            RGB lamp=bays.index(3) ? 0xffdbaf : 0xbadbff;
+            int first=bays.index(4);
+            if (first==previous) first=(first+1)%4;
+            int suites=std::min(span,2);
+            float pane=bayWidth/suites;
+            for (int j=0;j<suites;++j) {
+                previous=(first+j*(1+(i/3+side)%3))%4;
+                float y=center+(j+.5f-suites*.5f)*pane;
+                wall.interior({0,y,2.185f},RoomRead,uses[previous],pane,3.15f,
+                              j==0 ? 3.25f : 2.24f);
+            }
+            if (detail>0) continue;
+            cladding(wall,.06f,center,bayWidth-.34f,3.6f,3.69f,lit(lamp,2.9f));
+            if (!desk && i>0 && i+span<count) {
+                windowDesk(wall,center+pane*.24f,pane*.35f,lamp);
+                desk=true;
+            }
         }
         if (detail>0) return;
         projection(wall,0,width,.32f,.48f,.66f,Flashing);
         projection(wall,0,width,.38f,4.28f,4.54f,stone);
         cladding(wall,.095f,0,width,2.92f,3.03f,Seal);
-        for (int i=0;i<=count;++i) {
-            float y=(width-.36f)*(float(i)/count-.5f);
-            if (i%3==0 || i==count)
-                projection(wall,y,.34f,.3f,.66f,4.28f,stone,false);
-            else cladding(wall,.12f,y,.095f,.66f,4.28f,Flashing);
+        for (int i=0;i<count;i+=3) {
+            float y=i==0 ? .18f-width*.5f : i*pitch-width*.5f;
+            projection(wall,y,.34f,.3f,.66f,4.28f,stone,false);
         }
+        projection(wall,width*.5f-.18f,.34f,.3f,.66f,4.28f,stone,false);
         if (bays.index(3)==0) {
             float y=(side==1 ? -1 : 1)*(width-.36f)*(.5f-1.5f/count);
             projection(wall,y,1.65f,.23f,.69f,3.97f,Seal);
@@ -172,13 +210,69 @@ void lobby(Geo g,V2 size,Mat stone,RGB accent,std::uint32_t seed,int detail) {
     g.quad({x,-y,ShopTop},{x+.5f,-y,ShopTop},{x+.5f,y,ShopTop},{x,y,ShopTop},Flashing);
 }
 
+// Folded sheet, with the drip edge below the pitched top. Keep the leading
+// edge inside the half meter reveal, behind the campaign cabinets.
+void rainHood(Geo wall,float y,float width,float z,float depth,Mat trim) {
+    float a=y-width*.5f,b=y+width*.5f;
+    V3 root{0,a,z},lip{depth,a,z-.12f},heel{depth,a,z-.205f};
+    V3 run{0,b-a,0};
+    wall.quad(root,lip,lip+run,root+run,trim);
+    wall.quad(root,root+run,heel+run,heel,Seal);
+    wall.tri(root,heel,lip,trim);
+    wall.tri(root+run,lip+run,heel+run,trim);
+    cladding(wall,depth,y,width,heel.z,lip.z,Flashing);
+}
+
+void sash(Geo wall,float y,float width,float sill,float head,Mat trim,unsigned pattern) {
+    float hand=pattern&1 ? 1.f : -1.f;
+    float stile=y+width*hand*.19f;
+    projection(wall,stile,.078f,.167f,sill,head,trim,false);
+    float transom=lerp(sill,head,.77f);
+    cladding(wall,.143f,y,width,transom-.035f,transom+.035f,Seal);
+    // Partially lowered blinds in the narrow pane, behind the sash.
+    for (int i=0;i<2+int((pattern>>1)&1);++i) {
+        float z=transom-.13f-i*.123f;
+        cladding(wall,.058f,y+hand*width*.345f,width*.31f,z,z+.072f,trim);
+    }
+    rainHood(wall,y,width+.14f,head,.36f+.035f*((pattern>>2)%4),trim);
+}
+
+// Tapered pressure caps catch the light on alternate returns. Offset the
+// structural rhythm without adding a partial pier at either corner.
+void fins(Geo wall,float width,int bays,float low,float high,Mat trim,
+          std::uint32_t seed,bool podium) {
+    int interval=podium ? 3 : 4;
+    int phase=seed%interval;
+    float hand=seed&8 ? 1.f : -1.f;
+    float depth=.23f+.056f*((seed>>5)%4);
+    for (int i=1;i<bays;++i) {
+        float y=width*(float(i)/bays-.5f);
+        if ((i+phase)%interval || i+phase>=bays) {
+            cladding(wall,.12f,y,.1f,low,high,Flashing);
+            continue;
+        }
+        float half=podium ? .26f : .15f;
+        V3 a{0,y-half,low},b{depth,y+hand*half*.58f,low},c{0,y+half,low};
+        V3 rise=Up*(high-low);
+        wall.quad(a,b,b+rise,a+rise,Flashing);
+        wall.quad(b,c,c+rise,b+rise,trim);
+        wall.tri(a,c,b,Seal);
+        wall.tri(a+rise,b+rise,c+rise,trim);
+    }
+}
+
 // Structural mullions sit in front of the tenant lights. The panels at each
 // slab line are continuous so even an unoccupied floor catches headlights.
 void curtain(Geo g,V2 size,float low,float high,Mat windows,Mat trim,RGB accent,
-             std::uint32_t seed,int detail,bool podium=false,bool court=false) {
+             std::uint32_t seed,int detail,const std::array<int,4>& uses,
+             bool podium=false,bool court=false) {
     int floors=std::max(1,int(std::round((high-low)/3.45f)));
     float pitch=(high-low)/floors;
-    windowStoreys(g,size,low,high,floors,windows,seed,podium && detail==2);
+    // Let the occupied suites carry the light on close facades. Keep the
+    // original filtered tile at skyline distance, where the rooms drop out.
+    Mat backing=windows;
+    if (detail<2) backing.glow*=podium ? .54f : .82f;
+    windowStoreys(g,size,low,high,floors,backing,seed,podium && detail==2);
     if (!court || detail==2) roofDeck(g,size,high);
     if (detail==2) {
         if (podium) walls(g,size+V2{.32f,.32f},high-.45f,high-.2f,lit(accent,3.5f));
@@ -186,37 +280,49 @@ void curtain(Geo g,V2 size,float low,float high,Mat windows,Mat trim,RGB accent,
     }
     elevations(g,size,[&](Geo wall,float width,int side) {
         Rng rooms{mixBits(seed+side+413)};
+        unsigned rhythm=mixBits(seed+side);
         int bays=std::max(3,int(std::round(width/2.4f)));
         float bay=width/bays;
         for (int i=0;i<floors;++i) {
             float z=low+i*pitch;
-            bool plant=i>0 && i%8==0;
+            int service=i+int(seed%3);
+            bool plant=i>0 && service<floors && service%8==0;
             if (detail==0 || plant) {
                 cladding(wall,.075f,0,width,z,z+(plant ? .78f : .34f),plant ? trim : Flashing);
-                if (plant || podium)
-                    cladding(wall,.092f,0,width,z+.16f,z+.25f,lit(plant ? accent : 0xffd49b,3.4f));
+                if (plant || podium) {
+                    float run=plant ? width : width*(.33f+.15f*((rhythm+i)%4));
+                    float center=(width-run)*((rhythm+i)&1 ? .5f : -.5f);
+                    cladding(wall,.092f,center,run,z+.16f,z+.25f,lit(plant ? accent : 0xffd49b,3.4f));
+                }
             }
             int span=std::min(bays,2+rooms.index(3));
-            float y=bay*(rooms.index(bays-span+1)+(span-bays)*.5f);
+            int start=rooms.index(bays-span+1);
+            float y=bay*(start+(span-bays)*.5f);
             if (!podium && rooms.index(3)==0) continue;
             Mat room=windows;
             room.color=rooms.index(4) ? windows.color : 0xffd39c;
             room.glow=rooms.range(3.2f,5.6f);
             int interior=rooms.index(8);
             if (detail==1 && !podium && i%4!=1) continue;
+            if (podium || z<29.f) {
+                float sill=z+pitch*.15f,head=std::min(z+pitch*.88f,high-.4f);
+                float height=head-sill;
+                bool single=span==2 && bay-.22f>=height*.72f;
+                int panes=single || height<1.92f ? 1 : 2;
+                int offset=(rhythm+i)%(span-panes+1);
+                float center=bay*(start+offset+(panes-bays)*.5f);
+                float opening=std::min(bay*panes-.22f,height*1.86f);
+                wall.interior({.032f,center,(sill+head)*.5f},RoomRead,uses[interior%4],
+                              opening,height,room.glow*.68f);
+                if (detail==0 && ((podium && i<3 && side!=2) ||
+                                  (!podium && i<2 && side==0 && low==15.f)))
+                    sash(wall,center,opening,sill,head,trim,mixBits(rhythm+i));
+                continue;
+            }
             rentedBay(wall,.032f,y,bay*span-.22f,z+pitch*(plant ? .25f : .15f),
                       z+pitch*.88f,room,interior);
-            if (detail==0 && (podium || plant))
-                cladding(wall,.054f,y,bay*span-.29f,z+pitch*.81f,z+pitch*.84f,lit(room.color,2.8f));
         }
-        if (detail==0) {
-            for (int i=1;i<bays;++i) {
-                float y=i*bay-width*.5f;
-                if (i%(podium ? 3 : 4)==0)
-                    projection(wall,y,podium ? .41f : .24f,.25f,low,high-.38f,trim,false);
-                else cladding(wall,.12f,y,.1f,low,high-.38f,Flashing);
-            }
-        }
+        if (detail==0) fins(wall,width,bays,low,high-.38f,trim,rhythm,podium);
         if (!podium) {
             float y=(width*.5f-.53f)*(seed%2 ? 1 : -1);
             cladding(wall,.165f,y,.98f,low,high-.38f,trim);
@@ -316,6 +422,31 @@ void crownRoof(Geo g,V2 size,float low,float high,int profile,RGB accent,Mat tri
     }
 }
 
+// This landing sits on the podium, below the lowest tower campaign bracket.
+// The dry rooms have glazed guards. Exchange floors have backup plant.
+void serviceDeck(Geo street,float width,float hand,Mat trim,bool hotel,int detail) {
+    float span=std::min(12.f,width*.62f);
+    float y=hand*(width-span)*.32f;
+    Mat guard=hotel ? glass(0x425364) : steel(0x4b5863);
+    if (detail==1) {
+        cladding(street,2,y,span,0,.18f,trim);
+        cladding(street,1.94f,y,span,.18f,1.22f,guard);
+        return;
+    }
+    projection(street,y,span,2,0,.18f,trim,false);
+    roofDeck(street.local({1,y,0}),{2,span},.18f,RoofFelt);
+    projection(street,y,span,1.94f,.18f,1.14f,guard,false);
+    projection(street,y,span,1.98f,1.14f,1.22f,Flashing);
+    for (float side : {-1.f,1.f})
+        cladding(street,1.97f,y+side*span*.24f,.085f,.18f,1.14f,trim);
+    cladding(street,2.01f,y,span*.85f,.065f,.13f,lit(hotel ? 0xffc489 : 0x9bdcff,3));
+    if (hotel) return;
+    float unitY=y+hand*span*.24f;
+    street.box({.86f,unitY,.83f},{.92f,2.4f,1.3f},Flashing);
+    for (int i=0;i<4;++i)
+        cladding(street,1.34f,unitY,2.14f,1.14f+i*.084f,1.19f+i*.084f,Seal);
+}
+
 void offices(Geo g,const Lot& lot,int detail) {
     V2 size=lot.size-V2{1,1};
     float h=lot.height;
@@ -328,14 +459,17 @@ void offices(Geo g,const Lot& lot,int detail) {
     Mat windows{hotel ? 0xffdec4u : 0xc7e3ffu,.26f,.28f,3.5f,OfficeTile};
     constexpr RGB lights[]={0x6ce8ff,0xb18aff,0x70cdff,0xff458b,0x98fff5};
     RGB accent=hotel ? 0xffb560 : lights[mass.index(5)];
-    if (detail<2) lobby(g,size,stone,accent,lot.seed,detail);
-    curtain(g,size,ShopTop,podium,windows,trim,accent,lot.seed,detail,true,court);
+    const auto& uses=hotel ? HotelRooms : ExchangeRooms;
+    if (detail<2) lobby(g,size,stone,accent,lot.seed,detail,uses);
+    curtain(g,size,ShopTop,podium,windows,trim,accent,lot.seed,detail,uses,true,court);
     if (court && detail<2) exchangeCourt(g,size,podium,stone,windows,lot.seed);
     if (h==podium) return;
 
     float hand=mass.index(2) ? 1.f : -1.f;
     V2 shaft=court ? V2{24,48} : size-V2{10,6+3.f*mass.index(2)};
     V2 shift=court ? V2{-10,0} : V2{-1.5f,hand*(size.y-shaft.y)*.25f};
+    if (detail<2 && !court && (hotel || lot.seed%3))
+        serviceDeck(g.local({shift.x+shaft.x*.5f,shift.y,podium}),shaft.y,hand,trim,hotel,detail);
     int profile=h<30 ? 2 : mass.index(4);
     float rise=h-podium;
     float crown=std::min(rise*.36f,profile==2 ? 4.2f : rise*mass.range(.13f,.23f));
@@ -345,12 +479,12 @@ void offices(Geo g,const Lot& lot,int detail) {
         // The hotel stacks retreat toward one corner. The radio tower steps
         // back on all sides, keeping its aerial over the structural core.
         step=lerp(podium,shoulder,profile==2 ? .61f : .76f);
-        curtain(g.local({shift,0}),shaft,podium,step,windows,trim,accent,lot.seed+19,detail);
+        curtain(g.local({shift,0}),shaft,podium,step,windows,trim,accent,lot.seed+19,detail,uses);
         if (profile==2) shift+=V2{-shaft.x*.07f,shaft.y*.14f*hand};
         shaft={shaft.x*.76f,shaft.y*(profile==2 ? .6f : .7f)};
     }
     Geo tower=g.local({shift,0});
-    curtain(tower,shaft,step,shoulder,windows,trim,accent,mixBits(lot.seed),detail);
+    curtain(tower,shaft,step,shoulder,windows,trim,accent,mixBits(lot.seed),detail,uses);
     crownRoof(tower.local(V3{},hand>0 ? 0 : Pi),shaft,shoulder,h,profile,accent,trim,detail);
 }
 
@@ -386,14 +520,19 @@ void occupiedRooms(Geo g,V2 size,float low,float pitch,int floors,std::uint32_t 
             float y=width*((rng.index(bays)+.5f)/bays-.5f);
             float z=low+pitch*i;
             float sill=z+.17f*pitch,head=z+rng.range(.56f,.87f)*pitch;
-            RGB tintColor=rng.index(5) ? 0xffd29c : 0xdaebff;
-            Mat light=lit(tintColor,rng.range(1.45f,3.1f));
-            cladding(wall,.03f,y,1.54f,sill,head,light);
+            int room=4+rng.index(4);
+            float pane=clamp(1.54f,.74f*(head-sill),1.82f*(head-sill));
+            wall.interior({.03f,y,(sill+head)*.5f},RoomRead,room,pane,head-sill,
+                          rng.range(1.65f,3.1f));
             if (detail>0) continue;
-            cladding(wall,.054f,y,.085f,sill,head,Seal);
-            cladding(wall,.053f,y,1.6f,head,head+.08f,Flashing);
-            if (rng.index(2))
-                cladding(wall,.051f,y+.43f,.64f,sill,head,lit(light.color,light.glow*.41f));
+            if (side%2==0 && i<3 && std::abs(y)<width*.5f-2.8f) {
+                sash(wall,y,pane,sill,head,Flashing,rng.next());
+            } else {
+                cladding(wall,.074f,y,.085f,sill,head,Seal);
+                cladding(wall,.053f,y,pane+.06f,head,head+.08f,Flashing);
+                if (rng.index(2))
+                    cladding(wall,.051f,y+pane*.35f,pane*.3f,sill,head,Mat{0x827467});
+            }
         }
     });
 }
@@ -505,7 +644,7 @@ void laboratories(Geo g,const Lot& lot,int detail) {
     float step=h-4.2f*topFloors;
     V2 upper=size-V2{6,9};
     Geo penthouse=g.local({-1.5f,hand*3,0});
-    if (detail<2) lobby(g,size,ceramic,0x54d9e8,lot.seed,detail);
+    if (detail<2) lobby(g,size,ceramic,0x54d9e8,lot.seed,detail,LabRooms);
     windowStoreys(g,size,ShopTop,step,floors-topFloors-1,glazing,lot.seed,detail==2);
     roofDeck(g,size,step);
     windowStoreys(penthouse,upper,step,h,topFloors,glazing,mixBits(lot.seed));
@@ -529,6 +668,18 @@ void laboratories(Geo g,const Lot& lot,int detail) {
                     projection(wall,y,.13f,.18f,top ? step : ShopTop+.98f,z-.98f,Flashing,false);
         });
     }
+    // A pair of lit tide-record stations, opposite the opaque riser. The
+    // first storey has less headroom between the retail and lab slabs.
+    elevations(g,size,[&](Geo wall,float width,int side) {
+        if (side==2) return;
+        float center=side==0 ? -hand*width*.23f : (side==1 ? -1.f : 1.f)*width*.29f;
+        int panes=side==0 ? 2 : 1;
+        for (int j=0;j<panes;++j) {
+            float y=center+(j-(panes-1)*.5f)*2.96f;
+            wall.interior({.032f,y,6.6f},RoomRead,LabRooms[(side+j+lot.seed)%4],2.74f,1.58f,2.85f);
+            if (detail==0) sash(wall,y,2.74f,5.81f,7.39f,ceramic,mixBits(lot.seed+side+j));
+        }
+    });
     Geo street=g.local({size.x*.5f,0,0});
     projection(street,hand*(size.y*.5f-4.6f),5.8f,.31f,ShopTop+.98f,step-.98f,ceramic,false);
     projection(street,0,7.6f,.46f,8.06f,8.38f,steel(0x89bcb7));
@@ -581,7 +732,7 @@ void parking(Geo g,const Lot& lot,int detail) {
         cladding(street,.15f,stair,2.35f,ShopTop,h-.45f,lit(0xffc981,2));
         return;
     }
-    lobby(g,size,concrete,strip.color,lot.seed,detail);
+    lobby(g,size,concrete,strip.color,lot.seed,detail,QuayRooms);
     Geo core=g.local({size.x*.5f-3.56f,stair,0});
     walls(core,{7.4f,5.6f},ShopTop,h-.48f,blue);
     V2 slab=size+V2{.34f,.34f};
@@ -658,13 +809,14 @@ void waterfront(Geo g,const Lot& lot,int detail) {
     RGB accent=hotel ? 0xffab66 : 0x56ddff;
     Mat trim=steel(hotel ? 0xb89474 : 0x7398b1);
     Mat windows{hotel ? 0xffceacu : 0xd5edffu,.28f,.21f,3.6f,OfficeTile};
-    if (detail<2) lobby(g,size,trim,accent,lot.seed,detail);
+    const auto& uses=hotel ? HotelRooms : QuayRooms;
+    if (detail<2) lobby(g,size,trim,accent,lot.seed,detail,uses);
     float deck=hotel ? h-3.2f : h-std::min((h-ShopTop)*.3f,2.1f);
-    curtain(g,size,ShopTop,deck,windows,trim,accent,lot.seed,detail,true);
+    curtain(g,size,ShopTop,deck,windows,trim,accent,lot.seed,detail,uses,true);
     if (hotel) {
         V2 upper=size-V2{6,4};
         Geo suites=g.local({-1.5f,0,0});
-        curtain(suites,upper,deck,h,windows,trim,accent,mixBits(lot.seed),detail);
+        curtain(suites,upper,deck,h,windows,trim,accent,mixBits(lot.seed),detail,uses);
         if (detail>0) return;
         Geo rail=g.local({size.x*.5f-.38f,0,0});
         cladding(rail,0,0,size.y-.8f,deck,deck+.92f,glass(0x63859b));

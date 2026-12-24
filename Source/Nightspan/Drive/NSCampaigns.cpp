@@ -7,6 +7,7 @@ constexpr V3 Read{0,-1,0};
 constexpr Mat Housing=steel(0x384152);
 constexpr Mat Chrome=steel(0xb7bbc4);
 constexpr Mat Enamel{0x201c29,.29f,.26f};
+constexpr RGB Edges[]={0xff389b,0x12e5ff,0xb04eff,0xff4924,0x62a8ff,0x12ffe7,0xff962f,0xff223b};
 
 // Local +X faces the viewer. The face of a cabinet sits at x = 0.
 void strip(Geo g,float x,float y,float z,float w,float h,Mat m) {
@@ -30,49 +31,184 @@ void bracket(Geo wall,V3 end,int detail) {
     wall.box({end.x-.13f,end.y,end.z},{.105f,.185f,.21f},Chrome);
 }
 
-// Double-sided theater blades. The lamps are individual sockets at street distance.
+// A narrow return on the folded billboards.
 void verticalType(Geo sign,std::string_view copy,float w,float h,RGB ink,RGB trim,int detail) {
     float spacing=(h-.36f)/float(copy.size());
     float size=std::min(spacing*1.12f,w*1.26f);
     for (std::size_t i=0;i<copy.size();++i) {
         float z=spacing*((float(copy.size())-1)*.5f-float(i));
-        sign.text({.075f,0,z},Read,Up,copy.substr(i,1),size,lit(ink,8.6f),.75f);
+        sign.text({.075f,0,z},Read,Up,copy.substr(i,1),size,lit(ink,4.f),.69f);
     }
     for (float side : {-1.f,1.f}) {
         float y=side*(w*.5f-.095f);
         strip(sign,.025f,y,0,.051f,h-.14f,lit(trim,7.2f));
         if (detail) continue;
         sign.box({.018f,y-side*.066f,0},{.054f,.035f,h-.05f},Chrome);
-        int bulbs=std::min(16,int(h/.31f));
-        for (int i=0;i<bulbs;++i) {
-            float z=(h-.18f)*((i+.5f)/bulbs-.5f);
-            strip(sign,.055f,y,z,.084f,.085f,lit(0xffd694,i%9==4 ? .5f : 9.f));
+    }
+}
+
+// Raised trade marks above the short, horizontal names on the market lanterns.
+void tradeMark(Geo face,bool fish,Mat ink,Mat paper,int detail) {
+    if (fish) {
+        face.quad({0,-.88f,0},{0,-.15f,-.34f},{0,.42f,0},{0,-.15f,.34f},ink);
+        face.tri({0,.32f,0},{0,.78f,-.32f},{0,.78f,.32f},ink);
+        strip(face,.02f,-.47f,.058f,.11f,.11f,paper);
+        if (!detail) {
+            face.tri({.009f,-.18f,.29f},{.009f,.19f,.12f},{.009f,.26f,.5f},ink);
+            for (int i=0;i<3;++i)
+                strip(face,.018f,-.16f+.13f*i,.04f,.046f,.32f-i*.06f,paper);
+        }
+    } else {
+        face.quad({0,-.31f,-.38f},{0,.31f,-.38f},{0,.71f,.08f},{0,-.71f,.08f},ink);
+        strip(face,.012f,0,-.44f,.52f,.062f,ink);
+        for (int i=-1;i<=1;++i) {
+            float y=i*.26f;
+            face.quad({0,y,.17f},{0,y+.09f,.17f},{0,y+.17f,.48f},{0,y+.08f,.48f},ink);
+            if (!detail)
+                face.quad({0,y+.08f,.48f},{0,y+.17f,.48f},{0,y+.1f,.69f},{0,y+.01f,.69f},ink);
         }
     }
 }
 
-void bladeSign(Geo wall,float height,std::string_view copy,RGB ink,RGB trim,
-               float reach,int detail) {
-    const float w=2.04f;
-    Geo blade=wall.local({reach+w*.5f,0,0},Pi*.5f);
-    if (detail<2) {
-        blade.box({},{.34f,w,height},Enamel);
-        for (float s : {-1.f,1.f}) {
-            bracket(wall,{reach+.07f,0,s*height*.37f},detail);
+bool roundSign(std::string_view copy) {
+    return copy=="FISH" || copy=="TEA" || copy=="SOUP";
+}
+
+void lanternDisc(Geo blade,float w,float h,std::string_view copy,RGB trim,int detail) {
+    const bool fish=copy=="FISH";
+    const Mat paper=fish ? lit(0xffdfa1,2.25f) : lit(copy=="TEA" ? 0x136058 : 0xa31321,1.85f);
+    const Mat ink=fish ? Mat{0x501726} : lit(0xffda84,5.6f);
+    const int count=detail==0 ? 24 : detail==1 ? 8 : 6;
+    auto rim=[&](int i) {
+        V2 v=dir(Tau*(i%count)/count);
+        return V3{0,v.x*w*.5f,v.y*h*.5f};
+    };
+    for (int i=0;i<count;++i) {
+        V3 a=rim(i),b=rim(i+1),d{.155f,0,0};
+        if (detail<2) blade.quad(a-d,b-d,b+d,a+d,lacquer(0x98302c));
+        for (float s : {1.f,-1.f}) {
+            V3 p=d*s;
+            if (s<0) std::swap(a,b);
+            blade.tri(p,p+a,p+b,paper);
             if (!detail) {
-                blade.box({0,0,s*(height*.5f-.034f)},{.4f,w+.09f,.09f},Chrome);
-                blade.box({0,s*(w*.5f-.014f),0},{.38f,.05f,height-.14f},Housing);
+                p.x+=s*.021f;
+                blade.quad(p+a*.885f,p+a,p+b,p+b*.885f,Enamel);
+                p.x+=s*.016f;
+                blade.quad(p+a*.91f,p+a*.96f,p+b*.96f,p+b*.91f,
+                           i==5 ? Housing : lit(trim,6.6f));
             }
         }
     }
+    if (detail==2) return;
     for (float yaw : {0.f,Pi}) {
-        Geo face=blade.local({std::cos(yaw)*.17f,0,0},yaw);
-        if (detail==2) {
-            strip(face,0,std::cos(yaw)*reach*.5f,0,w+reach,height,Enamel);
-            strip(face,.04f,0,0,w*.35f,height*.84f,lit(ink,2.1f));
-        } else verticalType(face,copy,w,height,ink,trim,detail);
+        Geo face=blade.local({},yaw);
+        face.text({.195f,0,-h*.15f},Read,Up,copy,.86f,ink,.53f);
+        tradeMark(face.local({.19f,0,h*.131f}),fish,ink,paper,detail);
+        if (!detail) {
+            strip(face,.2f,0,-h*.287f,.61f,.032f,ink);
+            strip(face,.2f,0,-h*.314f,.33f,.023f,ink);
+        }
     }
-    strip(wall,reach+w+.018f,0,0,.16f,height-.25f,lit(trim,6.5f));
+}
+
+// Individual porcelain letter pans on a common steel spine. The alternating
+// overhang keeps the light and shadow between pans legible from the street.
+void stackedLetters(Geo blade,float w,float h,std::string_view copy,RGB ink,RGB trim,int detail) {
+    float pitch=h/copy.size();
+    blade.box({0,w*.36f,0},{.22f,.22f,h},Housing);
+    for (std::size_t i=0;i<copy.size();++i) {
+        float z=(.5f*(copy.size()-1)-i)*pitch;
+        float offset=i%2 ? -.047f : .047f;
+        Geo pan=blade.local({0,offset*w,z});
+        Mat glaze=lit(trim,i%2 ? .54f : .85f);
+        if (!detail) {
+            pan.box({},{.346f,w*.9f,pitch*.92f},lacquer(0x5d2333));
+            pan.box({0,0,-pitch*.445f},{.38f,w*.91f,.049f},Chrome);
+        }
+        strip(pan.local({0,-w*.45f,0},-Pi*.5f),.004f,0,0,.31f,pitch*.8f,lit(trim,3.7f));
+        for (float yaw : {0.f,Pi}) {
+            Geo face=pan.local({},yaw);
+            strip(face,.18f,0,0,w*.85f,pitch*.86f,glaze);
+            float size=std::min(pitch*1.04f,w*1.05f);
+            auto letter=copy.substr(i,1);
+            if (!detail) {
+                face.text({.204f,.021f,-.052f},Read,Up,letter,size,Enamel,.82f);
+                face.text({.24f,0,-.026f},Read,Up,letter,size,Chrome,.82f);
+            }
+            face.text({.279f,0,0},Read,Up,letter,size,lit(ink,5.f),.82f);
+        }
+    }
+}
+
+// Flared aluminum head and a narrower toe. Each bent neon run has a gap
+// for the electrode boots and one short return to the transformer.
+void taperedBlade(Geo blade,float w,float h,std::string_view copy,RGB ink,RGB trim,int detail) {
+    const float b=w*.33f,t=w*.5f;
+    for (float s : {-1.f,1.f}) {
+        Geo face=blade.local({s*.15f,0,0},s>0 ? 0 : Pi);
+        face.quad({0,-b,-h*.5f},{0,b,-h*.5f},{0,t,h*.5f},{0,-t,h*.5f},lit(trim,.19f));
+        face.quad({0,t,h*.5f},{0,b,-h*.5f},{-.3f,b,-h*.5f},{-.3f,t,h*.5f},Chrome);
+        float end=s>0 ? t : b;
+        float zEnd=h*.5f*s;
+        blade.quad({-.15f,-s*end,zEnd},{.15f,-s*end,zEnd},{.15f,s*end,zEnd},{-.15f,s*end,zEnd},Housing);
+        if (!detail) blade.box({0,0,zEnd},{.37f,end*2+.08f,.11f},Housing);
+        float pitch=(h-.36f)/copy.size();
+        for (std::size_t i=0;i<copy.size();++i) {
+            float z=(.5f*(copy.size()-1)-i)*pitch;
+            float size=std::min(pitch*1.12f,w*1.1f);
+            float aspect=std::min(.78f,1.34f*(lerp(b,t,z/h+.5f)-.12f)/size);
+            auto letter=copy.substr(i,1);
+            if (!detail) face.text({.027f,.028f,-.045f+z},Read,Up,letter,size,Enamel,aspect);
+            face.text({.067f,0,z},Read,Up,letter,size,lit(ink,5.9f),aspect);
+        }
+        for (float edge : {-1.f,1.f}) {
+            auto point=[&](float u) { return V3{.039f,edge*(lerp(b,t,u)-.094f),h*(u-.5f)}; };
+            V3 dy{0,.034f,0};
+            float joint=edge>0 ? .29f : .72f;
+            for (int i=0;i<2;++i) {
+                V3 a=point(i ? joint+.014f : .027f),c=point(i ? .973f : joint-.014f);
+                face.quad(a-dy,a+dy,c+dy,c-dy,lit(trim,6.8f));
+                if (!detail) {
+                    face.beam(a-V3{.027f,0,0},c-V3{.027f,0,0},.049f,.11f,Housing);
+                    face.box(i ? a : c,{.1f,.107f,.07f},Chrome);
+                }
+            }
+        }
+    }
+}
+
+void bladeSign(Geo wall,float h,std::string_view copy,RGB ink,RGB trim,float reach,int ad,int detail) {
+    bool disc=roundSign(copy);
+    bool stack=copy=="WASH" || copy=="OPEN" || copy=="BAR" || copy=="PARK" || copy=="RICE";
+    float w=ad>=0 ? h*.5f+.08f : disc ? 2.45f : stack ? 1.52f : 2.03f;
+    Geo blade=wall.local({reach+w*.5f,0,0},Pi*.5f);
+    if (detail<2) {
+        for (float s : {-1.f,1.f})
+            bracket(wall,{reach+w*(disc ? .22f : stack ? .14f : .18f),0,s*h*(disc ? .29f : .36f)},detail);
+    } else {
+        for (float yaw : {0.f,Pi})
+            strip(wall.local({reach*.5f,0,0},yaw+Pi*.5f),0,0,0,reach+.13f,.21f,Housing);
+    }
+    if (ad>=0) {
+        if (detail<2) blade.box({},{.266f,w,h},Enamel);
+        for (float yaw : {0.f,Pi}) {
+            Geo face=blade.local({},yaw);
+            face.poster({.15f,0,0},Read,ad,w-.16f,h-.16f,5.1f);
+            if (detail<2)
+                for (float s : {-1.f,1.f})
+                    strip(face,.155f,0,s*(h*.5f-.04f),w,.042f,lit(trim,6.f));
+        }
+        strip(wall,reach+w+.012f,0,0,.14f,h-.19f,lit(trim,4.8f));
+    } else if (disc) lanternDisc(blade,w,h,copy,trim,detail);
+    else if (detail==2) {
+        for (float yaw : {0.f,Pi}) {
+            Geo face=blade.local({},yaw);
+            strip(face,.16f,0,0,w,h,lit(trim,stack ? .72f : .2f));
+            strip(face,.2f,0,0,w*.33f,h*.84f,lit(ink,2.1f));
+        }
+        strip(wall,reach+w,0,0,.22f,h,lit(trim,3.f));
+    } else if (stack) stackedLetters(blade,w,h,copy,ink,trim,detail);
+    else taperedBlade(blade,w,h,copy,ink,trim,detail);
 }
 
 // The canted face spans two pairs of cantilevers. Leave the screen opening clear
@@ -138,10 +274,10 @@ void channelSign(Geo face,std::string_view copy,float w,float h,RGB ink,RGB trim
     } else channels(face,copy,w,h*.87f,ink,trim,detail);
 }
 
-// Fold a luminous return around the street edge of selected displays. A short
-// trade name reads on the reverse approach without repeating the whole image.
-void returnFace(Geo wall,V3 edge,float side,float depth,float h,int ad,RGB color,int detail) {
-    constexpr std::string_view words[]={"HOTEL","FERRY","HELIX","BROTH","ICE","VESPER","WASH","KITE"};
+// The short trade name faces the reverse approach. The last pair of brackets
+// can share a support with the open deck on the parking structures.
+void returnFace(Geo wall,V3 edge,float side,float depth,float h,std::string_view word,
+                RGB color,int detail,bool parking) {
     float run=depth*.57f;
     float w=std::hypot(depth,run);
     Frame fold=pose(edge-V3{depth,side*run,0}*.5f,-side*std::atan2(depth,run));
@@ -155,10 +291,13 @@ void returnFace(Geo wall,V3 edge,float side,float depth,float h,int ad,RGB color
         wing.box({-.093f,0,0},{.17f,w-.15f,h-.02f},Housing);
         for (float s : {-1.f,1.f}) {
             wing.box({0,0,s*(h*.5f-.055f)},{.09f,w,.11f},Chrome);
-            bracket(wall,fold.point({-.11f,-side*(w*.5f-.19f),h*.34f*s}),0);
+            V3 end=fold.point({-.11f,-side*(w*.5f-.19f),h*.34f*s});
+            if (parking) wall.beam({.065f,edge.y,end.z},end,.135f,.16f,Housing);
+            else bracket(wall,end,0);
         }
     }
-    verticalType(wing,words[ad],w,h,0xffe6cf,color,detail);
+    if (h>w*1.53f) verticalType(wing,word,w,h,0xffe6cf,color,detail);
+    else channels(wing,word,w,h*.84f,0xffe6cf,color,detail);
 }
 
 Frame displayFrame(float span,float width,float depth,float gap,float side) {
@@ -173,6 +312,74 @@ void deckRail(Geo street,float y,float height,int detail) {
     if (detail==1) strip(street,.11f,y,(height+5.f)*.5f,.2f,height-5.24f,Housing);
 }
 
+// Crown's folded displays sit on the front lip of the podium. The two rear
+// columns stand behind the rooftop gallery and the projecting screens clear
+// its roof. Both approaches see the full artwork, never the back of a print.
+void crownDisplay(Geo street,float span,float side,float height,int ad,int detail) {
+    constexpr std::string_view lines[]={"DRY ROOMS","SLIP 1","TIDAL LAB","HOT BROTH","FLAKE ICE",
+                                        "VESPER 12","ALL NIGHT","KITE 900"};
+    constexpr float base=19.6f,back=5.91f;
+    const float w=height*.5f;
+    const float depth=std::min(5.42f,w*.84f);
+    const float run=std::sqrt(w*w-depth*depth);
+    const float center=side*(span*.5f-run-1.4f);
+    Geo g=street.local({-back,center,base});
+    const Mat line=lit(Edges[ad],6.7f);
+    const float apron=w*.19f;
+    const float top=height+apron;
+    for (float s : {-1.f,1.f}) {
+        Geo wing=g.local({depth*.5f,s*(.5f+run*.5f),0},s*std::atan2(depth,run));
+        wing.poster({0,0,apron+height*.5f},Read,ad,w,height,5.8f);
+        strip(wing,.018f,0,top-.065f,w,.13f,line);
+        float y=s*(run+.36f);
+        if (detail==2) {
+            strip(g,0,y,(15.f-base+apron)*.5f,.52f,base-15.f+apron,Housing);
+            continue;
+        }
+        strip(wing,0,0,apron*.5f,w,apron,Enamel);
+        wing.text({.061f,0,apron*.51f},Read,Up,lines[ad],apron*.85f,lit(0xffe4c2,4.2f),.59f);
+        strip(wing,.025f,s*(w*.5f-.055f),top*.5f,.11f,top-.26f,line);
+        if (detail==1) {
+            strip(wing.local({-.34f,0,0},Pi),0,0,top*.5f,w,top,Housing);
+            strip(wing.local({-.17f,s*w*.5f,0},s*Pi*.5f),0,0,top*.5f,.34f,top,Chrome);
+            wing.quad({0,-w*.5f,0},{-.34f,-w*.5f,0},{-.34f,w*.5f,0},{0,w*.5f,0},Housing);
+            g.box({0,y,(15.f-base)*.5f},{.5f,.52f,base-15.f},Housing);
+            continue;
+        }
+
+        // The service rails and the light trough underneath are seen from a car.
+        wing.box({-.19f,0,top*.5f},{.34f,w,top},Housing);
+        for (float end : {-1.f,1.f}) {
+            wing.box({-.12f,end*(w*.5f-.052f),top*.5f},{.278f,.123f,top+.1f},Chrome);
+            wing.box({-.16f,0,end>0 ? top : .025f},{.47f,w+.1f,.099f},Enamel);
+        }
+        wing.box({-.18f,0,-.06f},{.18f,w*.9f,.076f},line);
+        wing.box({-.26f,0,top+.18f},{.21f,w*.97f,.26f},Housing);
+        for (int i=-3;i<=3;++i) {
+            float at=i*w*.129f;
+            strip(wing,-.145f,at,top+.18f,w*.117f,.1f,i==2 ? Chrome : line);
+        }
+        g.box({0,y,(14.94f-base)*.5f},{.49f,.54f,base-14.94f},Housing);
+        g.box({0,y,15.17f-base},{.86f,.96f,.4f},Chrome);
+        g.beam({0,y,-3.8f},{0,s*.48f,0},.29f,.28f,Chrome);
+        g.beam({0,y,0},{depth-.28f,s*.47f,top*.44f},.29f,.29f,Housing);
+    }
+    if (!detail) g.box({0,0,0},{.36f,2*run+.84f,.34f},Housing);
+    // A triple stepped fin closes the arris between the two faces.
+    if (detail) {
+        strip(g,depth,0,top*.5f,1.02f,top,Housing);
+        if (detail==1) strip(g,depth+.03f,0,top*.52f,.23f,top*.92f,line);
+        return;
+    }
+    g.box({depth-.23f,0,top*.5f},{.54f,1.03f,top},Enamel);
+    for (int i=-1;i<=1;++i) {
+        float rise=top*(i==0 ? 1.053f : .94f);
+        float projection=i==0 ? .42f : .23f;
+        g.box({depth+projection*.5f,i*.323f,rise*.5f},{projection,.28f,rise},Chrome);
+        strip(g,depth+projection+.02f,i*.323f,rise*.5f,.164f,rise-.36f,line);
+    }
+}
+
 } // namespace
 
 void campaignGeometry(Tile& out,const Lot& lot,int detail) {
@@ -182,54 +389,62 @@ void campaignGeometry(Tile& out,const Lot& lot,int detail) {
     float side=rng.index(3) ? -1.f : 1.f;
     float front=lot.size.x*.5f,span=lot.size.y;
     float low=6.05f,high=lot.height-.45f,gap=.99f;
-    bool tower=false,blade=false,parking=false;
+    bool blade=false,parking=false;
+    Geo g{out.mesh,pose(lot.base,lot.yaw)};
     RGB ink=0xffdfac,trim=0xff387b;
     int ad=-1;
-    std::string_view copy;
+    std::string_view copy,reverse;
     switch (lot.zone) {
     case Zone::Crown: {
         if (pick>=81 || lot.height<14) return;
-        bool court=lot.size.x>=54 && span>=72 && lot.height>=30;
-        tower=lot.height>=44 && pick<24 && span>=30;
-        if (tower) {
-            // The court face is at X=2. Reserve the common lower shaft of
-            // all Crown profiles, below the first possible hotel setback.
-            front=court ? 2.f : front-7.f;
-            span=court ? 48.f : span-14.5f;
-            high=15.f+.61f*(lot.height-15.f-4.2f)-.55f;
-            low=rng.range(16.6f,std::min(high-11.f,32.f));
-        } else {
-            front-=.5f;
-            span-=1.f;
-            high=(lot.height>=26 ? 15.f : lot.height>=15 ? 11.6f : lot.height)-.55f;
-        }
-        if (pick<43 && high-low>=4.9f) {
+        front-=.5f;
+        span-=1.f;
+        high=(lot.height>=26 ? 15.f : lot.height>=15 ? 11.6f : lot.height)-.55f;
+        if (pick<54 && high-low>=4.9f) {
             constexpr int campaigns[]={0,5,2,0,1,7};
             ad=campaigns[rng.index(6)];
+            if (lot.height>=33.f) {
+                float height=std::min({(lot.height-20.5f)*.85f,span*.96f,rng.range(17.2f,22.4f)});
+                crownDisplay(g.local({front,0,0}),span,side,height,ad,detail);
+                return;
+            }
         } else if (pick<65 && high-low>=4.9f) {
             blade=true;
             copy=rng.index(2) ? "HOTEL" : "ROOMS";
             trim=pick%2 ? 0xff318c : 0xff9c32;
         } else {
             copy=rng.index(2) ? "SALTGLASS HOTEL" : "DRY ROOMS";
+            reverse="HOTEL";
             trim=0xff9229;
         }
         break;
     }
-    case Zone::Lantern:
+    case Zone::Lantern: {
         if (pick>=66) return;
         front-=1.18f;
         span-=.48f;
-        high-=1.8f;
-        gap=1.61f;
-        if (pick<13) ad=rng.index(3) ? 3 : 7;
-        else {
-            constexpr std::string_view signs[]={"DINER","BROTH","CINEMA","MARKET","FISH","TEA"};
-            copy=signs[rng.index(6)];
-            blade=true;
-            trim=pick%3 ? 0xff3028 : 0xff197f;
+        low=5.14f;
+        high=std::min(high-1.8f,14.2f);
+        blade=true;
+        gap=1.87f;
+        if (pick<13) {
+            ad=rng.index(3) ? 3 : 7;
+            trim=Edges[ad];
+        } else {
+            // Walk the menu along the old pier in shop-sized intervals. Even
+            // the narrowest neighboring stalls get different trade signs.
+            constexpr std::string_view signs[]={
+                "FISH","OPEN","DINER","TEA","RICE","BROTH","SOUP","MARKET","BAR","CINEMA","ICE"};
+            float station=dot(lot.base.xy(),right(dir(lot.yaw)));
+            int slot=static_cast<int>(std::floor(station/7.f))+1024;
+            copy=signs[slot%std::size(signs)];
+            if (roundSign(copy)) gap=1.61f;
+            trim=copy=="TEA" ? 0x58ffba : copy=="ICE" ? 0x21dffc :
+                 copy=="BAR" || copy=="CINEMA" ? 0xff2682 : pick%3 ? 0xff3223 : 0xff841f;
+            ink=copy=="ICE" ? 0x8bffeb : copy=="CINEMA" ? 0xff89be : 0xffd781;
         }
         break;
+    }
     case Zone::WestQuay: {
         if (pick>=79) return;
         front-=.5f;
@@ -238,6 +453,7 @@ void campaignGeometry(Tile& out,const Lot& lot,int detail) {
         unsigned use=mixBits(lot.seed^0x92837fu)%5;
         parking=use<2 || lot.size.y>=60;
         bool hotel=!parking && use!=2;
+        reverse=parking ? "PARK" : hotel ? "ROOMS" : "FERRY";
         if (!parking) high=(hotel ? lot.height-3.2f : lot.height-2.1f)-.15f;
         trim=0x19deff;
         ink=0xc2f4ff;
@@ -251,6 +467,7 @@ void campaignGeometry(Tile& out,const Lot& lot,int detail) {
     case Zone::Kiln:
     case Zone::Breakwater: {
         bool cold=lot.zone==Zone::Kiln;
+        reverse=cold ? "ICE" : "NET";
         if (pick>=(cold ? 59 : 31)) return;
         front-=.92f;
         span-=1.26f;
@@ -264,6 +481,7 @@ void campaignGeometry(Tile& out,const Lot& lot,int detail) {
     }
     case Zone::Helix:
         if (pick>=58) return;
+        reverse="LAB";
         front-=.5f;
         span-=1.f;
         high=lot.height-8.8f;
@@ -278,6 +496,7 @@ void campaignGeometry(Tile& out,const Lot& lot,int detail) {
     case Zone::Northline:
     case Zone::Highbank:
         if (pick>=(lot.zone==Zone::Northline ? 53 : 12)) return;
+        reverse="WASH";
         front-=1.18f;
         span-=.48f;
         high=lot.height-5.25f;
@@ -293,26 +512,29 @@ void campaignGeometry(Tile& out,const Lot& lot,int detail) {
     }
     if (high-low<1.8f) return;
     float limit=copy.size()>10 ? 4.25f : 3.1f;
-    if (ad>=0) limit=tower ? 20.f : 9.8f;
-    if (blade) limit=1.67f*copy.size();
+    if (blade) limit=1.54f*copy.size();
+    if (ad>=0) limit=blade ? 4.25f : 9.8f;
+    if (roundSign(copy)) limit=3.58f;
     float h=std::min(high-low,limit*rng.range(.82f,1.f));
-    float z=low+h*.5f+rng.range(0.f,high-low-h)*(tower ? .13f : .78f);
-    Geo g{out.mesh,pose(lot.base,lot.yaw)};
+    float z=low+h*.5f+rng.range(0.f,high-low-h)*(lot.zone==Zone::Lantern ? .45f : .78f);
     Geo street=g.local({front,0,0});
     Geo wall=street.local({0,0,z});
     if (blade) {
-        float y=side*(span*.5f-1.36f);
+        float y=side*(span*.5f-(lot.zone==Zone::Lantern ? .12f : .68f));
         if (parking) deckRail(street,y,lot.height,detail);
-        bladeSign(wall.local({0,y,0}),h,copy,ink,trim,gap,detail);
+        bladeSign(wall.local({0,y,0}),h,copy,ink,trim,gap,ad,detail);
         if (!detail && rng.index(4)==0) wallWash(out,wall,{gap+.2f,y+.26f,-h*.32f},1,trim);
         return;
     }
 
-    constexpr RGB edges[]={0xff389b,0x12e5ff,0xb04eff,0xff4924,0x62a8ff,0x12ffe7,0xff962f,0xff223b};
     bool screen=ad>=0;
-    if (screen) trim=edges[ad];
+    if (screen) {
+        constexpr std::string_view words[]={"HOTEL","FERRY","HELIX","BROTH","ICE","VESPER","WASH","KITE"};
+        reverse=words[ad];
+        trim=Edges[ad];
+    }
     float width=screen ? (h-.28f)*.5f+.28f : std::min({span-1.6f,8.5f,h*(copy.size()*.53f+.36f)});
-    float reach=tower ? 6.2f : lot.size.x*.5f-front+2.94f;
+    float reach=lot.size.x*.5f-front+2.94f;
     float depth=std::min(reach-gap,width*.82f);
     Frame frame=displayFrame(span,width,depth,gap,side);
     Geo face=wall.local(frame);
@@ -327,15 +549,14 @@ void campaignGeometry(Tile& out,const Lot& lot,int detail) {
         Geo end=wall.local({gap*.5f,edge.y,0},side*Pi*.5f);
         strip(end,0,0,0,gap,h,Housing);
     }
+    returnFace(wall,frame.point({0,-side*width*.5f,0}),side,depth,h,reverse,trim,detail,parking);
     if (!screen) {
         channelSign(face,copy,width,h,ink,trim,detail);
         return;
     }
     face.poster({},Read,ad,width-.28f,h-.28f,ad==4 || ad==6 ? 4.5f : 5.6f);
-    if (!parking && span>=12 && rng.index(2))
-        returnFace(wall,frame.point({0,-side*width*.5f,0}),side,depth,h,ad,trim,detail);
     if (detail==2) strip(face,0,0,-h*.5f+.07f,width,.14f,lit(trim,6.2f));
-    if (!detail && !tower && rng.index(2))
+    if (!detail && rng.index(2))
         wallWash(out,wall,frame.point({-.17f,-side*width*.37f,-h*.51f}),-side,trim);
 }
 } // namespace night

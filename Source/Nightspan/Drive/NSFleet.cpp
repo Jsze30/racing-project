@@ -323,6 +323,8 @@ void movingScene(Tile& out, const City& city, const Vehicle& player, const Traff
     playerLights(out.lights,player,body.frame);
     signalGeometry(out.mesh,city,player.p,time);
     cityMotion(out.mesh,city,player.p,time,detail);
+    streetLife(out.mesh,city,player.p,time,detail);
+    roadMist(out.mesh,city,player,time,detail);
     streetTraffic(out,city,traffic,player.p,time,detail);
 }
 

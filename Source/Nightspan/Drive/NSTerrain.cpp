@@ -219,57 +219,243 @@ bool hasClearance(const City& city,V2 p) {
     return true;
 }
 
-// Bench the steep outer slopes below the pass. Each end independently
-// feathers into the hillside, including where the wall crosses a tile edge.
-void retainingWalls(Geo g,const City& city,const Cell& cell,int detail) {
-    for (Span span : cell.spans) {
-        const Road& r=city.roads[span.road];
-        if (r.kind!=Street::Ridge || r.path[span.segment].z<40) continue;
-        for (float side : {-1.f,1.f}) {
-            auto profile=[&](int index) {
-                V3 center=r.path[index];
-                V2 normal=right(unit(r.tangent(r.arc[index]).xy()))*side;
-                V2 outer=center.xy()+normal*22;
-                float toe=terrainAt(outer)-.8f;
-                float top=lerp(toe,center.z-.58f,smooth(2,4,center.z-toe));
-                return std::array<V3,3>{{{outer,toe},{outer,top},{center.xy()+normal*10,center.z-.58f}}};
-            };
-            auto a=profile(span.segment),b=profile(span.segment+1);
-            if (a[0].z==a[1].z && b[0].z==b[1].z) continue;
-            if (side>0) std::swap(a,b);
-            g.quad(a[0],b[0],b[1],a[1],Caisson,{1.5f,1});
-            g.quad(a[1],b[1],b[2],a[2],Granite);
-            if (detail==0 && a[1].z-a[0].z>2)
-                g.beam(a[0],a[1],.28f,.34f,Caisson);
-        }
-    }
-}
-
 void fir(Geo g,V3 base,float h,int detail,Rng& rng) {
-    float width=h*rng.range(.14f,.24f);
-    Mat needles{mixColor(0x162e2b,0x345046,rng.value()),.89f};
+    float width=h*rng.range(.15f,.235f);
+    RGB needles=mixColor(0x203b3c,0x496354,rng.value());
+    float angle=rng.range(0,Tau);
+    V3 axis{dir(angle)*rng.range(-.065f,.065f)*h,h};
     if (detail==2) {
-        g.cone(base-Up*1.5f,base+Up*h,width,0,needles,5,false);
+        // Crossed, overlapping sprays keep a broken skyline at five faces per tree.
+        for (int i=0;i<5;++i) {
+            float t=i*.145f;
+            V3 arm{dir(angle+i*2.4f)*(width*(1-.8f*t)),0};
+            V3 root=base+axis*t-Up*(i ? 0.f : 1.5f);
+            g.tri(root-arm,root+arm+Up*(h*.08f),base+axis*(.42f+t),{needles,.85f});
+        }
         return;
     }
-    g.tube(base-Up,base+Up*(h*.44f),h*.016f,{0x423a30,.89f},5,false);
-    for (int layer=0;layer<3;++layer) {
-        float f=layer*.32f;
-        V3 a=base+Up*(h*(.16f+f*.58f));
-        V3 b=base+Up*(h*(.68f+f*.5f));
-        Geo crown=g.local(a,layer*.83f);
-        crown.cone({},b-a,width*(1-.72f*f),0,{tint(needles.color,.84f+.32f*f),.84f},detail ? 5 : 8,false);
+    g.cone(base-Up*1.4f,base+axis*.55f,h*.016f,detail ? 0.f : h*.007f,{0x504339,.81f},3,false);
+    // Alternate trailing branch tips with high, recessed crotches. Turn each
+    // whorl independently so the gaps show the darker needles underneath.
+    int layers=detail ? 3 : 4;
+    for (int layer=0;layer<layers;++layer) {
+        float t=float(layer)/(layers-1);
+        V3 root=base+axis*(.14f+.49f*t),peak=base+axis*(.58f+.42f*t);
+        Mat mat{tint(needles,.67f+.49f*t),.83f};
+        auto tip=g.vertex(peak,Up,{},mat);
+        for (int j=0;j<7;++j) {
+            V2 arm=dir(angle+layer*2.4f+j*Tau/7+rng.range(-.14f,.14f));
+            float radius=(j%2 ? .57f : 1.f)*width*(1-.6f*t)*rng.range(.81f,1.23f);
+            float drop=h*((j%2 ? .124f : 0.f)+rng.range(-.056f,.063f));
+            V3 p=root+V3{arm*radius,drop};
+            auto v=g.vertex(p,{arm,.39f},{},Mat{tint(mat.color,j%2 ? .62f : 1.13f),.84f});
+            if (j) g.face(tip,v-1,v);
+        }
+        g.face(tip,tip+7,tip+1);
     }
 }
 
-void grove(Geo g,const City& city,V3 a,V3 b,V3 c,V3 d,int detail,Rng& rng) {
+void grove(Geo g,const City& city,V3 a,V3 b,V3 c,V3 d,int detail,Rng& rng,int& spare) {
     float u=rng.range(.12f,.88f),v=rng.range(.12f,.88f);
-    V3 p=a+(b-a)*u+(d-a)*v+(a+c-b-d)*std::min(u,v);
-    if (p.z<8 || std::abs(b.z-d.z)>11 || !hasClearance(city,p.xy())) return;
-    // Leave the view from the summit turnout down to Crown open.
-    if (p.y>-1335 && std::abs(p.x+1280)<140) return;
+    auto root=[&](float x,float y) {
+        return a+(b-a)*x+(d-a)*y+(a+c-b-d)*std::min(x,y);
+    };
+    auto clear=[&](V3 p) {
+        // Leave the view from the summit turnout down to Crown open.
+        return p.z>=8 && !(p.y>-1335 && std::abs(p.x+1280)<140) && hasClearance(city,p.xy());
+    };
+    V3 p=root(u,v);
+    if (!clear(p)) return;
     float h=rng.range(7,18);
+    Rng sapling{rng.next()};
     if (detail<2 || h>13) fir(g,p,h,detail,rng);
+    // Grow a second, shorter generation in pockets on the same ground patch.
+    int cost=detail ? 5 : 24;
+    if (detail==2 || spare<cost || sapling.value()>.76f) return;
+    V3 q=root(1-u,1-v);
+    if (len2(q.xy()-p.xy())<6 || !clear(q)) return;
+    float lower=h*sapling.range(.44f,.83f);
+    fir(g,q,lower,detail+1,sapling);
+    spare-=cost;
+}
+
+// A split slab of basalt. The back and underside are buried in the cut.
+void outcrop(Geo g,float width,float depth,float height,Rng& rng) {
+    float split=rng.range(-.52f,.35f)*width;
+    V3 a{-width,-depth,-.84f},b{split,0,-.84f},c{width,-depth,-.84f};
+    V3 l{-.82f*width,-depth,height*.71f},m{split+width*.19f,-.18f*depth,height};
+    V3 r{width*.74f,-.73f*depth,height*rng.range(.35f,.96f)};
+    V3 back{0,-depth*2,height*.59f};
+    Mat face{mixColor(0x444953,0x807d70,rng.value()),rng.range(.32f,.66f),0,0,Surface::Concrete};
+    g.quad(b,a,l,m,face,{width*.43f,.7f});
+    g.quad(c,b,m,r,{tint(face.color,.67f),.5f,0,0,Surface::Concrete},{width*.46f,.83f});
+    Mat crown{mixColor(0x3a4841,0x68705b,rng.value()),.58f,0,0,Surface::Concrete};
+    g.tri(m,l,back,crown);
+    g.tri(r,m,back,crown);
+    g.tri(a,back,l,face);
+    g.tri(c,r,back,face);
+    g.tri(a,c,back,Granite);
+}
+
+// Weatherproof isolator, rain hood, recessed vents and the drivers' white corner.
+void passAccess(Geo g) {
+    g.box({0,0,-.19f},{2.1f,1.31f,.8f},Caisson);
+    g.box({0,0,.98f},{1.44f,.79f,1.57f},steel(0x435256,.48f));
+    g.box({0,.07f,1.8f},{1.65f,1.08f,.095f},steel(0x96998a));
+    g.box({-.28f,-.12f,2.43f},{.085f,.085f,1.21f},steel(0x59676a));
+    g.box({-.28f,-.12f,2.93f},{.14f,.14f,.24f},{0xf2a249,.41f,.12f,.24f});
+    auto paint=[&](float x,float z,float w,float h,Mat mat) {
+        g.quad({x+w,.401f,z},{x,.401f,z},{x,.401f,z+h},{x+w,.401f,z+h},mat);
+    };
+    paint(-.02f,.24f,.032f,1.46f,0x1b2529);
+    for (int i=0;i<5;++i) paint(.14f,.39f+i*.082f,.43f,.044f,0x192326);
+    paint(-.58f,1.08f,.09f,.45f,0xe6dfc8);
+    paint(-.49f,1.44f,.36f,.09f,0xe6dfc8);
+    paint(.15f,1.37f,.41f,.16f,0xe6a342);
+}
+
+// Both sides are sampled in world space, including at the shared graph nodes.
+// The left bank backs onto the ridge. Keep the harbor side below the rail.
+std::array<V3,3> bankProfile(const Road& road,float s,float side) {
+    V3 p=road.at(s);
+    V2 out=right(unit(road.tangent(s).xy()))*side;
+    float wave=.5f+.3f*std::sin(p.x*.071f+p.y*.053f)+.2f*std::sin(p.y*.19f-p.x*.24f);
+    float gap=smooth(12,28,p.z);
+    if (side>0) gap*=smooth(85,112,std::abs(p.x+1280)+std::abs(p.y+1330));
+    else gap*=smooth(15,34,std::abs(p.x+1280)+std::abs(p.y+1330));
+    float crest=side<0 ? 1.3f+4.9f*wave : .72f+wave*.71f;
+    float run=side<0 ? 8.2f+wave*4 : 6.2f+wave*2.1f;
+    V2 back=p.xy()+out*(side<0 ? 17.f : 12.f);
+    return {{p+V3{out*5.7f,-1.1f},p+V3{out*run,crest*gap-1},
+             {back,std::min(p.z,terrainAt(back))-3.5f}}};
+}
+
+void bankFace(Geo g,std::array<V3,3> a,std::array<V3,3> b,float side,Rng& rng) {
+    if (a[1].z<a[0].z+.35f && b[1].z<b[0].z+.35f) return;
+    if (side>0) std::swap(a,b);
+    RGB rock=mixColor(0x4b504f,0x656963,rng.value());
+    g.quad(b[0],a[0],a[1],b[1],{rock,.48f,0,0,Surface::Concrete},{5.3f,2.1f});
+    g.quad(b[1],a[1],a[2],b[2],{0x414d42,.71f,0,0,Surface::Concrete},{4,2});
+    // A neighbor may already have switched to the distant terrain alone.
+    g.tri(a[0],a[2],a[1],Granite);
+    g.tri(b[0],b[1],b[2],Granite);
+}
+
+void rockCourse(Geo g,const Road& road,float start,float end,float rise,Rng& rng) {
+    // Step the battered concrete footing down at the ends of each rock cut.
+    auto profile=[&](float s) {
+        V3 p=road.at(s);
+        V3 out{-right(unit(road.tangent(s).xy())),0};
+        float top=rise>2.1f ? .86f : .48f;
+        return std::array<V3,4>{p+out*5.46f-Up*.68f,p+out*5.6f+Up*top,
+                                p+out*6.17f+Up*top,p+out*6.17f-Up*.68f};
+    };
+    auto a=profile(start),b=profile(end);
+    g.quad(b[0],a[0],a[1],b[1],{0x797971,.45f,0,0,Surface::Concrete},{5,.55f});
+    g.quad(b[1],a[1],a[2],b[2],{0x959488,.31f,0,0,Surface::Concrete},{5,.19f});
+    g.quad(b[2],a[2],a[3],b[3],Granite);
+    g.quad(a[0],a[3],a[2],a[1],Granite);
+    g.quad(b[0],b[1],b[2],b[3],Granite);
+    for (int i=0;i<3;++i) {
+        float s=lerp(start,end,(i+rng.range(.3f,.7f))/3);
+        V2 direction=unit(road.tangent(s).xy());
+        V3 p=road.at(s)-V3{right(direction)*rng.range(6.42f,6.94f),0};
+        Geo ledge=g.local(p,heading(direction)+rng.range(-.2f,.2f));
+        float width=rng.range(2.12f,3.56f),depth=rng.range(1.25f,2.68f);
+        outcrop(ledge,width,depth,(.7f+rise*.54f)*rng.range(.59f,1.26f),rng);
+    }
+}
+
+void spillway(Geo g,const Road& road,float start,float end) {
+    auto channel=[&](float s) {
+        V3 p=road.at(s),out{right(unit(road.tangent(s).xy())),0};
+        return std::array<V3,6>{p+out*4.42f-Up*.54f,p+out*4.54f-Up*.02f,
+                                p+out*4.8f-Up*.17f,p+out*5.13f-Up*.17f,
+                                p+out*5.36f-Up*.02f,p+out*5.54f-Up*.54f};
+    };
+    auto a=channel(start),b=channel(end);
+    for (int j=0;j<5;++j) {
+        Mat m=j==2 ? Mat{0x39464a,.14f,.23f} : Caisson;
+        g.quad(a[j],b[j],b[j+1],a[j+1],m,{4,.15f});
+    }
+    g.tri(a[0],a[1],a[2],Granite);
+    g.quad(a[0],a[2],a[3],a[5],Granite);
+    g.tri(a[3],a[4],a[5],Granite);
+    g.tri(b[2],b[1],b[0],Granite);
+    g.quad(b[5],b[3],b[2],b[0],Granite);
+    g.tri(b[5],b[4],b[3],Granite);
+}
+
+// Each section belongs to the road span containing its middle station. Use
+// the same arc samples for both cells, even where the road tessellation changes.
+template<class Draw>
+void passSections(const City& city,const Cell& cell,Draw draw) {
+    for (Span span : cell.spans) {
+        const Road& road=city.roads[span.road];
+        if (road.kind!=Street::Ridge || road.path[span.segment].z<10) continue;
+        int count=std::max(1,int(road.length()/14.f));
+        float step=road.length()/count;
+        int i=int((road.arc[span.segment]+road.arc[span.segment+1])*.5f/step);
+        float mid=(i+.5f)*step;
+        if (mid<road.arc[span.segment] || mid>=road.arc[span.segment+1]) continue;
+        draw(road,i,step,mixBits(unsigned(i)+unsigned(span.road)*0x31a79u));
+    }
+}
+
+int retainingWalls(Geo g,const City& city,const Cell& cell,int detail,int budget) {
+    // Draw all continuous surfaces first. Only discrete objects use the
+    // remaining budget, so a long bend cannot truncate a wall at a tile edge.
+    auto first=g.mesh.indices.size();
+    auto left=[&] { return budget-int((g.mesh.indices.size()-first)/3); };
+    if (detail<2) passSections(city,cell,[&](const Road& road,int i,float step,unsigned seed) {
+        Rng rng{seed};
+        for (float side : {-1.f,1.f}) {
+            auto a=bankProfile(road,i*step,side),b=bankProfile(road,(i+1)*step,side);
+            bankFace(g,a,b,side,rng);
+            float rise=(a[1].z+b[1].z-a[0].z-b[0].z)*.5f-1.1f;
+            if (!detail && side<0 && rise>.3f)
+                rockCourse(g,road,i*step,(i+1)*step,rise,rng);
+            if (!detail && side>0 && rise>-.35f)
+                spillway(g,road,i*step,(i+1)*step);
+        }
+    });
+    passSections(city,cell,[&](const Road& road,int i,float step,unsigned seed) {
+        float mid=(i+.5f)*step;
+        V3 p=road.at(mid);
+        V2 direction=unit(road.tangent(mid).xy());
+        Rng rng{seed^0x47dd37u};
+        auto a=bankProfile(road,i*step,-1),b=bankProfile(road,(i+1)*step,-1);
+        bool trees=a[1].z>a[0].z+1.85f && rng.value()<.84f;
+        float height=rng.range(5.5f,15.5f);
+        if (detail==2) {
+            float drop=a[1].z-a[0].z;
+            if (trees && height>11 && left()>=5) fir(g,a[1]-Up*drop,height+drop,2,rng);
+            return;
+        }
+        float lower=rng.range(4.2f,9.7f);
+        if (trees && left()>=(detail ? 5 : 34)) fir(g,a[1],height,detail ? 2 : 0,rng);
+        if (p.z<22) return;
+        Geo shoulder=g.local(p,heading(direction));
+        float rise=(a[1].z+b[1].z)*.5f-p.z;
+        if (rise>.3f) {
+            if (i%7==3) {
+                if (!detail && left()>=78) passAccess(shoulder.local({0,-5.22f,0}));
+            } else if (trees && left()>=(detail ? 5 : 24)) {
+                fir(g,lerp(a[1],b[1],.32f)-Up*.8f,lower,detail+1,rng);
+            }
+        }
+        if (detail || left()<27) return;
+        auto c=bankProfile(road,i*step,1),d=bankProfile(road,(i+1)*step,1);
+        if (c[1].z>c[0].z+.46f && d[1].z>d[0].z+.46f) {
+            for (int j=-1;j<=1;++j) {
+                float offset=rng.range(5.8f,7.6f);
+                Geo rock=shoulder.local({j*3.7f,offset,0},Pi+rng.range(-.32f,.32f));
+                float width=rng.range(.67f,2.3f),depth=rng.range(.7f,1.5f);
+                outcrop(rock,width,depth,rng.range(.08f,.66f),rng);
+            }
+        }
+    });
+    return left();
 }
 
 const Road* northBore(const City& city,const Cell& cell) {
@@ -306,7 +492,27 @@ void portalFace(Geo g,V3 lowA,V3 lowB,V3 highA,V3 highB,V3 end,float width,bool 
     }
 }
 
-void upland(Geo g,const City& city,const Cell& cell,V2 lo,V2 hi,int detail) {
+// Shallow runnels on the exposed fill. The top of the bench, level lots,
+// tunnel lining and the low approaches keep the authored terrain height.
+float erosion(const City& city,V2 p,float z) {
+    if (z<26 || std::abs(p.y+1450)<85) return 0;
+    float fold=std::sin(p.x*.112f+p.y*.089f+1.72f*std::sin(p.y*.047f));
+    if (fold<.28f || !hasClearance(city,p)) return 0;
+    float groove=smooth(.28f,.98f,fold)*smooth(26,65,z);
+    return groove*(1.36f+.75f*std::sin(p.x*.061f-p.y*.134f));
+}
+
+Mat hillside(V3 p,V3 normal) {
+    float rise=smooth(6,19,p.z);
+    float rock=smooth(.98f,.67f,normal.z);
+    float seep=.5f+.27f*std::sin(p.x*.18f+p.y*.27f)+.23f*std::sin(p.y*.08f-p.x*.13f);
+    RGB moss=mixColor(0x304441,0x62604e,seep);
+    RGB shale=mixColor(0x3d444e,0x797671,seep);
+    RGB color=mixColor(Paving.color,mixColor(moss,shale,rock),rise);
+    return {color,lerp(Paving.rough,.4f+.32f*seep-.12f*rock,rise),0,0,Surface::Concrete};
+}
+
+void upland(Geo g,const City& city,const Cell& cell,V2 lo,V2 hi,int detail,int spare) {
     constexpr int N=16;
     constexpr float Step=CellSize/N;
     const Road* bore=northBore(city,cell);
@@ -320,6 +526,7 @@ void upland(Geo g,const City& city,const Cell& cell,V2 lo,V2 hi,int detail) {
             seam=int(std::round((end.x-lo.x)/Step));
     }
     V3 grid[N+1][N+2];
+    float ground[N+1][N+2];
     int last=N+(seam>=0);
     bool flat=true;
     for (int j=0;j<=N;++j) {
@@ -332,7 +539,8 @@ void upland(Geo g,const City& city,const Cell& cell,V2 lo,V2 hi,int detail) {
             V2 probe=p;
             if (lip && std::abs(y-end.y)<75) probe.x+=(i==seam ? -.01f : .01f);
             float z=terrainAt(probe)-.26f;
-            grid[j][i]={p,z};
+            ground[j][i]=z;
+            grid[j][i]={p,z-erosion(city,p,z)};
             if (z!=Shelf) flat=false;
         }
     }
@@ -341,16 +549,23 @@ void upland(Geo g,const City& city,const Cell& cell,V2 lo,V2 hi,int detail) {
         return;
     }
 
+    auto sample=[&](V2 p) {
+        float z=terrainAt(p)-.26f;
+        return V3{p,z-erosion(city,p,z)};
+    };
     std::uint32_t ids[N+1][N+2];
     for (int j=0;j<=N;++j) {
         for (int i=0;i<=last;++i) {
             V3 p=grid[j][i];
-            V3 dx=grid[j][i==last || i==seam ? i : i+1]-grid[j][i==0 || i==seam+1 ? i : i-1];
-            V3 dy=grid[std::min(j+1,N)][i]-grid[std::max(j-1,0)][i];
+            // Sample through the next cell for a common slope at both edges.
+            // Keep the discontinuous tunnel lip one-sided.
+            V3 east=i==last ? sample(p.xy()+V2{Step,0}) : grid[j][i+1];
+            V3 westward=i==0 ? sample(p.xy()-V2{Step,0}) : grid[j][i-1];
+            V3 dx=(i==seam ? p : east)-(seam>=0 && i==seam+1 ? p : westward);
+            V3 dy=(j==N ? sample(p.xy()+V2{0,Step}) : grid[j+1][i])
+                 -(j==0 ? sample(p.xy()-V2{0,Step}) : grid[j-1][i]);
             V3 normal=unit(cross(dx,dy),Up);
-            RGB color=mixColor(Paving.color,0x34493e,smooth(6,18,p.z));
-            color=mixColor(color,Granite.color,smooth(.94f,.55f,normal.z));
-            ids[j][i]=g.vertex(p,normal,p.xy()/6,{color,.78f,0,0,Surface::Concrete});
+            ids[j][i]=g.vertex(p,normal,(p.xy()-lo)/4,hillside(p,normal));
             if (!i || !j) continue;
             V3 a=grid[j-1][i-1],b=grid[j-1][i],d=grid[j][i-1];
             if (i-1==seam) {
@@ -368,7 +583,8 @@ void upland(Geo g,const City& city,const Cell& cell,V2 lo,V2 hi,int detail) {
             if (i-1==seam) continue;
             V3 a=grid[j-1][i-1],b=grid[j-1][i],p=grid[j][i],d=grid[j][i-1];
             Rng rng{seed.next()};
-            if (rng.value()<.17f) grove(g,city,a,b,p,d,detail,rng);
+            if (rng.value()<.17f && std::abs(ground[j-1][i]-ground[j][i-1])<=11)
+                grove(g,city,a,b,p,d,detail,rng,spare);
         }
     }
 }
@@ -467,17 +683,24 @@ void garageBase(Geo g,int detail) {
 
 void headlands(Geo g,V2 lo,V2 hi) {
     auto ridge=[&](V2 a,V2 b,V2 out) {
-        auto summit=[&](V2 p) {
+        // Two interlocking ridgelines. Fan both around the same corner so
+        // neither the close spur nor the more distant peaks expose a seam.
+        auto peaks=[&](V2 p) {
             float s=p.x+p.y;
-            float h=190+84*std::sin(s*.005f)+55*std::sin(s*.013f)+29*std::sin(s*.041f);
+            float h=149+64*std::sin(s*.005f)+42*std::sin(s*.013f)+18*std::sin(s*.041f);
+            float farHeight=235+74*std::sin(s*.008f)+36*std::sin(s*.023f)+19*std::sin(s*.055f);
             V2 offset=out;
-            if (p.y==-2700 && std::abs(p.x)==3200)
-                offset={std::copysign(1.f,p.x),-1};
-            return V3{p+offset*470,h};
+            if (out.y) offset.x=std::copysign(smooth(2740,3200,std::abs(p.x)),p.x);
+            else offset.y=-smooth(2240,2700,-p.y);
+            return std::array<V3,3>{{{p,Shelf},{p+offset*422,h},{p+offset*980,farHeight}}};
         };
-        V3 l=summit(a),r=summit(b);
-        g.quad({a,Shelf},{b,Shelf},r,l,{0x283842,.93f});
-        g.quad(l,r,r+V3{r.xy()-b,-75},l+V3{l.xy()-a,-75},{0x1c3038,.87f});
+        auto l=peaks(a);
+        for (int i=1;i<=3;++i) {
+            auto r=peaks(lerp(a,b,i/3.f));
+            g.quad(l[0],r[0],r[1],l[1],{0x2c3b42,.9f});
+            g.quad(l[1],r[1],r[2],l[2],{0x475064,.92f});
+            l=r;
+        }
     };
     if (lo.y==-2700) ridge({hi.x,lo.y},lo,{0,-1});
     if (lo.x==-3200) ridge(lo,{lo.x,hi.y},{-1,0});
@@ -500,8 +723,11 @@ void terrainGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
     V2 hi{(cell.x+1)*CellSize,std::min(2700.f,(cell.y+1)*CellSize)};
     if (lo.x>=3200 || hi.x<=-3200 || hi.y<=lo.y) return;
     if (lo.y<-896 || (lo.y<-340 && (lo.x<-2800 || hi.x>2800))) {
-        upland(g,city,cell,lo,hi,detail);
-        retainingWalls(g,city,cell,detail);
+        int budget=detail==0 ? 1800 : detail==1 ? 220 : 20;
+        if (lo.y==-2700) budget-=8;
+        if (lo.x==-3200 || hi.x==3200) budget-=8;
+        int spare=retainingWalls(g,city,cell,detail,budget);
+        upland(g,city,cell,lo,hi,detail,spare);
     } else if (!openCut(g,city,cell,lo,hi)) {
         coast(g,lo,hi,detail);
         berths(g,lo,hi,detail);

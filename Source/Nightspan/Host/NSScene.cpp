@@ -7,23 +7,11 @@ namespace night::host {
 namespace {
 
 constexpr std::size_t MiB = 1024 * 1024;
-constexpr int Unloaded = 3;
+constexpr int Distant = 2;
 
 float distanceToCell(V2 offset) {
     return len(V2{std::max(0.f, std::abs(offset.x) - CellSize * .5f),
                   std::max(0.f, std::abs(offset.y) - CellSize * .5f)});
-}
-
-bool skyline(const City& city, const Cell& cell) {
-    for (int id : cell.lots) {
-        const Lot& lot = city.lots[id];
-        if (lot.landmark != Landmark::None || lot.height >= 72.f) return true;
-    }
-    for (Span span : cell.spans) {
-        const Deck deck = city.roads[span.road].deck;
-        if (deck == Deck::HighBridge || deck == Deck::LowBridge) return true;
-    }
-    return false;
 }
 
 std::size_t residentBytes(const Mesh& mesh) {
@@ -32,14 +20,24 @@ std::size_t residentBytes(const Mesh& mesh) {
          + mesh.indices.size() * sizeof(std::uint32_t) * 3 + 8192;
 }
 
+struct SceneCell;
+
+// Share a draw per material across a 512 m square of distant scenery.
+// Small blocks let each close cell replace its own outline without z-fighting.
+struct Backdrop {
+    std::vector<SceneCell*> members;
+    UProceduralMeshComponent* component = nullptr;
+    bool dirty = true;
+};
+
 struct SceneCell {
     const Cell* source;
-    bool horizon;
-    int band = Unloaded, wanted = Unloaded, shown = Unloaded;
+    Backdrop* backdrop;
+    int band = Distant, wanted = Distant, shown = Distant;
     float distance = 0, priority = 0;
     bool warm = false;
     // Replace estimates with the measured cost of each deterministic mesh as it arrives.
-    std::array<std::size_t,4> bytes{20 * MiB, 2 * MiB, MiB / 8, 0};
+    std::array<std::size_t,3> bytes{20 * MiB, 2 * MiB, 0};
     UProceduralMeshComponent* component = nullptr;
     std::vector<Lamp> lights{};
 };
@@ -53,6 +51,9 @@ struct TileJob {
 class StreamedScene final : public Scene {
     TUniquePtr<Upload> upload;
     std::shared_ptr<const City> city;
+    std::unordered_map<int,Backdrop> skyline;
+    std::size_t skylineReserve = 0;
+    Mesh horizon;
     std::vector<SceneCell> cells;
     std::vector<SceneCell*> visible;
     std::vector<SceneCell*> retiring;
@@ -74,6 +75,25 @@ class StreamedScene final : public Scene {
     double lastTime = -1;
     bool lastExterior = false;
 
+    void rebuildSkyline(bool initial = false) {
+        for (auto& pair : skyline) {
+            Backdrop& block = pair.second;
+            if (!block.dirty) continue;
+            block.dirty = false;
+            horizon.vertices.clear();
+            horizon.indices.clear();
+            for (const SceneCell* entry : block.members) {
+                if (entry->shown != Distant) continue;
+                Tile tile = buildTile(*city,*entry->source,Distant);
+                horizon.append(tile.mesh);
+            }
+            if (!block.component && !horizon.empty()) block.component = upload->create(false);
+            const Cell& anchor = *block.members.front()->source;
+            if (block.component) upload->set(block.component,horizon,{cellCenter(anchor.x,anchor.y),0});
+            if (initial) skylineReserve += residentBytes(horizon);
+        }
+    }
+
     void plan(const Vehicle& car, const Lens& lens) {
         const bool high = quality == Quality::High;
         const V2 driver = car.p.xy(), eye = lens.p.xy();
@@ -83,8 +103,7 @@ class StreamedScene final : public Scene {
         look = dir(lens.yaw);
         travel = len2(car.velocity.xy()) > 1.f ? unit(car.velocity.xy())
                                               : dir(car.yaw) * (car.gear < 0 ? -1.f : 1.f);
-        const std::array<float,3> radius = high ? std::array{192.f,640.f,1536.f}
-                                                : std::array{128.f,384.f,896.f};
+        const std::array<float,2> radius = high ? std::array{192.f,640.f} : std::array{128.f,384.f};
         visible.clear();
         retiring.clear();
         for (SceneCell& entry : cells) {
@@ -98,16 +117,15 @@ class StreamedScene final : public Scene {
             entry.warm = (std::abs(cell.x - x) <= 1 && std::abs(cell.y - y) <= 1)
                       || (facing > .55f && entry.distance < 2 * CellSize);
             int band = 0;
-            while (band < Unloaded && entry.distance > radius[band] + (entry.band <= band ? 32.f : 0.f))
+            while (band < Distant && entry.distance > radius[band] + (entry.band <= band ? 32.f : 0.f))
                 ++band;
             entry.band = band;
-            entry.wanted = Unloaded;
-            if (band == Unloaded && !entry.horizon) {
-                if (entry.shown != Unloaded) retiring.push_back(&entry);
+            entry.wanted = Distant;
+            if (band == Distant) {
+                if (entry.shown != Distant) retiring.push_back(&entry);
                 continue;
             }
             entry.priority = (entry.distance + 64.f) * (1.f - .32f * ahead - .28f * facing);
-            if (entry.horizon) entry.priority = std::min(entry.priority, 400.f - 180.f * facing);
             if (entry.warm) entry.priority -= 512.f;
             if (cell.x == x && cell.y == y) entry.priority = -1024.f;
             visible.push_back(&entry);
@@ -117,8 +135,9 @@ class StreamedScene final : public Scene {
             return cellKey(a->source->x,a->source->y) < cellKey(b->source->x,b->source->y);
         });
 
-        // Reserve continuous coverage before spending the remainder on close facades.
-        std::size_t freeBytes = (high ? 1440 : 560) * MiB;
+        // Reserve the entire skyline, even while some blocks are replaced by close cells.
+        const std::size_t budget = (high ? 1440 : 560) * MiB;
+        std::size_t freeBytes = budget - std::min(budget, skylineReserve);
         auto promote = [&](SceneCell& entry, int detail) {
             if (entry.wanted <= detail) return;
             const auto available = freeBytes + entry.bytes[entry.wanted];
@@ -129,14 +148,13 @@ class StreamedScene final : public Scene {
         for (SceneCell* entry : visible)
             if (entry->warm) promote(*entry, 1);
         if (!visible.empty() && visible.front()->distance == 0.f) promote(*visible.front(), 0);
-        for (SceneCell* entry : visible) promote(*entry, 2);
         for (SceneCell* entry : visible)
             if (entry->distance <= 256.f) promote(*entry, 1);
         for (SceneCell* entry : visible)
             if (entry->band == 0) promote(*entry, 0);
         for (SceneCell* entry : visible) {
             if (entry->band == 1) promote(*entry, 1);
-            if (entry->wanted == Unloaded && entry->shown != Unloaded) retiring.push_back(entry);
+            if (entry->wanted == Distant && entry->shown != Distant) retiring.push_back(entry);
         }
     }
 
@@ -149,6 +167,7 @@ class StreamedScene final : public Scene {
             upload->set(entry.component, tile.mesh, origin);
         }
         entry.lights = tile.lights;
+        if (entry.shown == Distant) entry.backdrop->dirty = true;
         resident -= entry.bytes[entry.shown];
         entry.shown = entry.wanted;
         resident += entry.bytes[entry.shown];
@@ -163,7 +182,7 @@ class StreamedScene final : public Scene {
         std::size_t used = 0;
         auto fits = [&](const SceneCell& entry) {
             const auto incoming = entry.bytes[entry.wanted], outgoing = entry.bytes[entry.shown];
-            return incoming < outgoing || resident - outgoing + incoming <= memoryLimit;
+            return incoming < outgoing || skylineReserve + resident - outgoing + incoming <= memoryLimit;
         };
 
         for (auto it = jobs.begin(); it != jobs.end();) {
@@ -193,8 +212,10 @@ class StreamedScene final : public Scene {
             entry.component = nullptr;
             entry.lights.clear();
             resident -= entry.bytes[entry.shown];
-            entry.shown = Unloaded;
+            entry.shown = Distant;
+            entry.backdrop->dirty = true;
         }
+        rebuildSkyline();
 
         // Source vertices cost roughly a quarter of their uploaded size. Allow
         // twice that for vector growth and builder scratch, including ready jobs.
@@ -203,7 +224,7 @@ class StreamedScene final : public Scene {
         for (const TileJob& job : jobs) reserved += job.target->bytes[job.detail] / 2;
         for (SceneCell* entry : visible) {
             if (jobs.size() >= maxJobs) break;
-            if (entry->wanted == Unloaded || entry->wanted == entry->shown || !fits(*entry)) continue;
+            if (entry->wanted == Distant || entry->wanted == entry->shown || !fits(*entry)) continue;
             const auto scratch = entry->bytes[entry->wanted] / 2;
             if (!jobs.empty() && reserved + scratch > scratchLimit) continue;
             if (std::any_of(jobs.begin(), jobs.end(), [entry](const TileJob& job) {
@@ -218,7 +239,7 @@ class StreamedScene final : public Scene {
         }
         if (!warmed) {
             warmed = std::all_of(visible.begin(), visible.end(), [](const SceneCell* entry) {
-                return !entry->warm || entry->shown <= std::min(2, entry->wanted);
+                return !entry->warm || entry->shown <= entry->wanted;
             });
         }
     }
@@ -269,8 +290,13 @@ public:
     StreamedScene(AActor* owner, const Game& game)
         : upload(createUpload(owner)), city(game.city), quality(game.quality) {
         cells.reserve(city->cells.size());
-        for (const auto& pair : city->cells)
-            cells.push_back({&pair.second,skyline(*city,pair.second)});
+        for (const auto& pair : city->cells) {
+            const Cell& cell = pair.second;
+            Backdrop& block = skyline[cellKey(int(std::floor(cell.x*.25f)),int(std::floor(cell.y*.25f)))];
+            cells.push_back({&cell,&block});
+            block.members.push_back(&cells.back());
+        }
+        rebuildSkyline(true);
         jobs.reserve(4);
         update(game,0.f);
     }

@@ -37,16 +37,38 @@ void railing(Geo g,V3 a,V3 b,int panels,Mat m=nickel) {
     }
 }
 
-void doors(Geo base,V3 p,int lod,Mat frame=nickel) {
+// The room sits just clear of the shell. Returns and sills project toward
+// the pavement so the view through the opening narrows on a drive-by.
+void roomBay(Geo base,V3 p,float w,float h,int room,int lod,Mat frame,float power=2.7f) {
+    Geo g=base.local(p);
+    g.interior({},-read,room,w,h,power);
+    if (lod) return;
+    V3 y=read*(w*.5f), z=Up*(h*.5f), lip{.32f,0,0};
+    g.quad(-y-z,-y+z,lip-y+z,lip-y-z,frame);
+    g.quad(y-z,lip+y-z,lip+y+z,y+z,frame);
+    g.quad(-y-z,lip-y-z,lip+y-z,y-z,frame);
+    g.quad(-y+z,y+z,lip+y+z,lip-y+z,frame);
+    pane(g,lip-z,w+.14f,.13f,frame);
+    pane(g,lip+z,w+.14f,.13f,frame);
+    for (float s : {-1.f,1.f}) pane(g,lip+y*s,.14f,h,frame);
+    pane(g,lip+z*.61f,w,.068f,frame);
+}
+
+void doors(Geo base,V3 p,int lod,Mat frame=nickel,int room=-1) {
     Geo g=base.local(p);
     g.box({0,0,1.6f},{.21f,4.4f,3.2f},frame);
-    pane(g,{.12f,0,1.59f},4.12f,2.94f,blue);
+    if (room>=0) g.interior({.12f,0,1.59f},-read,room,4.12f,2.94f,2.36f);
+    else pane(g,{.12f,0,1.59f},4.12f,2.94f,blue);
     if (lod) return;
     for (int i=-1;i<=1;++i)
         g.box({.14f,i*1.1f,1.6f},{.08f,.07f,3},frame);
     for (float s : {-1.f,1.f}) {
-        pane(g,{.15f,s*.56f,2.22f},1,.54f,lit(0xf2c99b,.52f));
+        if (room<0) pane(g,{.15f,s*.56f,2.22f},1,.54f,lit(0xf2c99b,.52f));
         g.box({.19f,s*.14f,1.2f},{.09f,.04f,.68f},nickel);
+    }
+    if (room>=0) {
+        pane(g,{.186f,0,1.48f},4.1f,.083f,lit(0xe6efe9,.68f));
+        g.box({.17f,0,.18f},{.12f,4.16f,.26f},frame);
     }
     g.box({.16f,0,3.09f},{.18f,3.95f,.055f},ivory);
 }
@@ -139,6 +161,40 @@ void crownFin(Geo base,float s,int lod) {
     }
 }
 
+void nightDesk(Geo g,int lod,bool hotel) {
+    constexpr Mat brass=steel(0xb58953);
+    roomBay(g,{.04f,0,2.66f},7.65f,4.34f,hotel?13:0,lod,brass,3.18f);
+    g.box({.56f,0,4.73f},{1.46f,7.92f,1.07f},steel(0x31313a));
+    lettering(g,{1.31f,0,4.71f},hotel?"DRY ROOMS":"NIGHT DESK",.77f);
+    if (lod) return;
+    for (float s : {-1.f,1.f}) {
+        g.box({.32f,2.2f*s,2.29f},{.16f,.094f,4.03f},brass);
+        g.box({.71f,s*3.64f,2.26f},{.29f,.29f,3.96f},iron);
+        pane(g,{.87f,s*3.64f,2.46f},.1f,3.22f,amber);
+        g.box({.6f,2.83f*s,.56f},{.92f,1.3f,1.12f},stone);
+        g.box({.61f,2.83f*s,1.13f},{1.05f,1.39f,.1f},brass);
+    }
+    if (!hotel) {
+        g.box({.69f,0,.55f},{1.12f,3.87f,1.1f},steel(0x5c4440));
+        g.box({.72f,0,1.15f},{1.23f,4.1f,.12f},nickel);
+        g.box({.82f,.95f,1.47f},{.13f,.67f,.52f},iron);
+        pane(g,{.9f,.95f,1.47f},.54f,.4f,ice);
+        lettering(g,{1.27f,0,.59f},"SPLITLIGHT",.32f,amber);
+        return;
+    }
+    Geo cart=g.local({.93f,.49f,0},-.18f);
+    cart.box({0,0,.27f},{.83f,1.61f,.13f},brass);
+    for (float s : {-1.f,1.f}) {
+        for (float x : {-.32f,.32f})
+            cart.tube({x-.04f,.62f*s,.12f},{x+.04f,.62f*s,.12f},.13f,rubber(),10);
+        chord(cart,{0,.72f*s,.27f},{0,.72f*s,1.63f},.052f,brass,8);
+        chord(cart,{0,.72f*s,1.63f},{0,.47f*s,1.92f},.052f,brass,8);
+        cart.box({0,.31f*s,.63f},{.57f,.53f,.6f},s>0?0x894839:0x233447);
+        cart.box({0,.31f*s,.94f},{.09f,.23f,.06f},brass);
+    }
+    chord(cart,{0,-.48f,1.92f},{0,.48f,1.92f},.052f,brass,8);
+}
+
 void exchange(Tile& out,Geo g,int lod) {
     // The street opens onto the 24 x 18 m court between the two cores.
     for (float s : {-1.f,1.f}) {
@@ -162,7 +218,20 @@ void exchange(Tile& out,Geo g,int lod) {
             wing.box({26,y,7.45f},{1,1,14.9f},nickel);
         shutter(wing.local({-25.5f,0,0},Pi),6,4.5f,lod);
         if (!lod) lettering(wing.local({-25.5f,0,0},Pi),{.24f,0,2.8f},"LINEN ONLY",.47f);
-        doors(wing,{25.5f,-4.5f*s,0},lod);
+        doors(wing,{25.5f,-4.5f*s,0},lod,nickel,s>0?7:2);
+        nightDesk(wing.local({25.5f,4.5f*s,0}),lod,s>0);
+        for (float y : {-4.5f,4.5f}) for (float z : {8.25f,12.75f}) {
+            Geo bay=wing.local({25.5f,y,z});
+            for (float q : {-1.f,1.f})
+                roomBay(bay,{.04f,1.94f*q,0},3.72f,3.18f,z>10?(q>0?0:1):(q>0?7:3),lod,trim,1.66f);
+        }
+        if (!lod) {
+            downlight(out,wing,{26.54f,4.5f*s,4.08f},amber,6);
+            for (float y : {-9.f,0.f,9.f}) {
+                wing.box({26,y,.54f},{1.34f,1.34f,1.08f},stone);
+                pane(wing,{26.52f,y,7.61f},.13f,12.94f,amber);
+            }
+        }
     }
     g.box({-9.25f,0,7.5f},{32.5f,24,15},glass(0x344750));
     for (float z : {71.f,154.f}) {
@@ -180,7 +249,7 @@ void exchange(Tile& out,Geo g,int lod) {
     pane(g,{19.52f,0,5.58f},24,.26f,amber);
     lettering(g,{7.06f,0,9},"SPLITLIGHT EXCHANGE",1.42f,ice);
     for (float y : {-9.f,0.f,9.f}) {
-        doors(g,{7,y,0},lod);
+        doors(g,{7,y,0},lod,nickel,y==0?13:7);
         chord(g,{7,y,12},{19,y,5.9f},.16f,nickel);
         if (!lod) {
             downlight(out,g,{17,y,5.12f},amber);
@@ -218,6 +287,31 @@ void marketGate(Geo g,int lod) {
     g.box({.8f,0,9.9f},{.49f,8,1.87f},steel(0xcd9e57));
     pane(g,{1.06f,0,9.9f},7.8f,1.65f,0x511b1a);
     lettering(g,{1.1f,0,9.9f},"LADLE HALL",1.04f);
+}
+
+void fishStall(Geo face,int lod) {
+    constexpr Mat red=lacquer(0xad3932);
+    roomBay(face,{.05f,0,1.89f},5.12f,3.21f,10,lod,trim);
+    face.box({.75f,0,.49f},{1.31f,5.4f,.98f},steel(0x505b61));
+    face.box({.83f,0,1.01f},{1.47f,5.51f,.13f},nickel);
+    face.box({.48f,0,3.53f},{1.04f,5.73f,.62f},red);
+    lettering(face,{1.02f,0,3.53f},"RIMEHOOK ICE",.48f);
+    if (lod) return;
+    for (int j=-2;j<=2;++j) {
+        Geo tray=face.local({.79f,1.02f*j,1.24f},0,-.17f);
+        tray.box({},{1.18f,.98f,.24f},trim);
+        tray.box({0,0,.12f},{1.09f,.91f,.052f},lit(0xc7e2ee,.53f));
+        for (int k=-1;k<=1;++k) {
+            Geo catchFish=tray.local({.05f*k,k*.258f,.2f},.065f*(j+k));
+            catchFish.ellipsoid({},{.32f,.092f,.076f},(k+j)%2?nickel:steel(0x789cae),8,4);
+            catchFish.tri({-.45f,.107f,0},{-.45f,-.107f,0},{-.22f,0,.034f},trim);
+            catchFish.ellipsoid({.21f,0,.059f},{.024f,.024f,.019f},rubber(),5,3);
+        }
+    }
+    for (float s : {-1.f,1.f}) {
+        face.box({.61f,s*2.62f,2.12f},{.14f,.14f,2.31f},nickel);
+        face.box({.6f,s*1.33f,3.18f},{.14f,2.28f,.09f},ice);
+    }
 }
 
 void market(Tile& out,Geo g,int lod) {
@@ -263,20 +357,29 @@ void market(Tile& out,Geo g,int lod) {
             if (!lod) railing(face,{.71f,-5.6f,z-1.14f},{.71f,5.6f,z-1.14f},10,red);
         }
         if (!i) {
-            doors(face,{0,0,0},lod,red);
+            doors(face,{0,0,0},lod,red,9);
+            for (float s : {-1.f,1.f})
+                roomBay(face,{.04f,4.03f*s,2.01f},3.29f,3.48f,s>0?8:10,lod,red);
+            lettering(face,{.06f,0,4.24f},"Counter open till 03:00",.51f);
             continue;
         }
         face.box({1.45f,0,4.35f},{3.3f,11.77f,.24f},tile);
         face.box({3,0,4.13f},{.2f,11.8f,.46f},red);
         pane(face,{.03f,0,1.98f},10.9f,3.94f,0x301d1b);
-        if (i<0) shutter(face,8,3.44f,lod);
+        if (i<0) {
+            fishStall(face.local({0,1.59f,0}),lod);
+            shutter(face.local({.03f,-3.07f,0}),2.33f,3.44f,lod);
+            if (!lod) downlight(out,face,{1.66f,1.59f,4.12f},ice,6);
+        }
         else {
-            face.box({.13f,0,2.03f},{.17f,8.6f,1.86f},lit(0xe49551,.68f));
+            for (float s : {-1.f,1.f})
+                roomBay(face,{.06f,s*2.16f,2.11f},4.21f,2.86f,s>0?8:6,lod,red);
             face.box({1.33f,0,.56f},{.89f,8.6f,1.12f},0x955539);
             face.box({1.33f,0,1.14f},{1.08f,8.92f,.11f},lacquer(0xe0af75));
             lettering(face,{3.12f,0,4.14f},"Three Ladles",.44f);
             if (!lod) {
-                lettering(face,{.24f,0,2.44f},"Fish broth  $6",.33f,iron);
+                face.box({.51f,0,2.45f},{.22f,3.27f,.63f},iron);
+                lettering(face,{.64f,0,2.44f},"Fish broth  $6",.33f);
                 // An ivory tube ladle on a lacquer blade facing the market bend.
                 Geo blade=face.local({1.61f,5.31f,6.84f},Pi*.5f);
                 blade.box({0,0,0},{.24f,2.04f,3.56f},red);
@@ -288,12 +391,26 @@ void market(Tile& out,Geo g,int lod) {
                 for (int j=-3;j<=3;++j) {
                     face.tube({2.48f,j*1.14f,0},{2.48f,j*1.14f,.69f},.08f,iron,8);
                     face.tube({2.48f,j*1.14f,.69f},{2.48f,j*1.14f,.79f},.31f,red,12);
+                    if (j==-2 || j==1 || j==2) {
+                        V3 bowlBase{1.31f,j*1.14f,1.19f};
+                        face.cone(bowlBase,bowlBase+Up*.16f,.079f,.18f,ivory,10);
+                        face.tube(bowlBase+Up*.16f,bowlBase+Up*.166f,.157f,0x9d4a23,10);
+                        for (float d : {-.017f,.017f})
+                            chord(face,bowlBase+V3{-.085f,d,.17f},bowlBase+V3{.26f,d,.17f},.013f,iron);
+                    }
                 }
                 downlight(out,face,{1,0,3.97f},ivory);
             }
         }
         for (float s : {-1.f,1.f}) {
             face.box({1.06f,5*s,1.97f},{2.3f,.6f,3.94f},red);
+            pane(face,{2.22f,5*s,1.84f},.6f,.12f,lit(0x386989,.81f));
+            if (!lod) {
+                face.box({2.28f,5*s,2.37f},{.18f,.39f,.41f},trim);
+                face.tube({2.36f,5*s,2.37f},{2.45f,5*s,2.37f},.128f,iron,8);
+                face.box({2.37f,5*s,2.52f},{.23f,.32f,.048f},nickel);
+                chord(face,{2.22f,5*s,2.55f},{2.22f,5*s,4.28f},.045f,trim);
+            }
             if (!lod) for (int j=0;j<8;++j)
                 face.box({.16f+.27f*j,4.66f*s,1.97f},{.08f,.12f,3.8f},0x722721);
         }
@@ -312,7 +429,144 @@ void market(Tile& out,Geo g,int lod) {
 // structural columns, leaving the two ends of the concourse glazed.
 float roofHeight(int i) { return 9+9.f*(16-i)/16+(i%2?3.56f:0.f); }
 
-void terminal(Tile& out,Geo g,int lod) {
+// The old car deck's repeater is on the west end, square to the garage.
+// Its amber bars match the smaller clock still attached to the sealed ramp.
+void sailingBoard(Geo end,int lod) {
+    constexpr Mat phosphor=lit(0xffb456,4.4f), enamel=steel(0x244454);
+    Geo board=end.local({.44f,-7.84f,5.61f});
+    board.box({},{.55f,15.58f,5.72f},enamel);
+    pane(board,{.29f,0,0},15.16f,5.32f,rubber(0x12191f));
+    if (lod==2) {
+        lettering(board,{.34f,0,-.4f},"00:40",4.6f,phosphor);
+        return;
+    }
+    if (!lod) board.box({.36f,0,2.82f},{1.14f,15.71f,.19f},nickel);
+    lettering(board,{.34f,0,1.98f},"SLIP 2   LAST SAILING",.96f,ivory);
+    for (float s : {-1.f,1.f})
+        pane(board,{.33f,6.48f*s,1.97f},1.23f,.085f,amber);
+    for (int i=0;i<4;++i) {
+        float y=5.42f-i*3.17f-(i>=2?1.33f:0);
+        Geo digit=board.local({.33f,y,-.53f});
+        if (!lod) {
+            pane(digit,{},3,3.87f,steel(0x1c252a,.54f));
+            pane(digit,{.01f,0,0},2.86f,3.75f,glass(0x101317));
+        }
+        // The third numeral is a four. Unlit segments retain their dark lenses.
+        for (int j=-1;j<=1;++j) {
+            bool on=(j==0)==(i==2);
+            pane(digit,{.04f,0,j*1.55f},1.91f,.34f,on?phosphor:iron);
+        }
+        for (float side : {-1.f,1.f}) for (float row : {-1.f,1.f}) {
+            bool on=i!=2 || side<0 || row>0;
+            pane(digit,{.04f,1.06f*side,row*.78f},.36f,1.28f,on?phosphor:iron);
+        }
+    }
+    for (float s : {-1.f,1.f}) {
+        pane(board,{.37f,0,-.53f+s*.68f},.42f,.43f,phosphor);
+        if (lod) continue;
+        board.box({.28f,s*7.65f,0},{.26f,.14f,5.54f},nickel);
+        for (int j=-2;j<=2;++j)
+            board.tube({.38f,s*7.65f,1.21f*j},{.44f,s*7.65f,1.21f*j},.055f,iron,6);
+    }
+}
+
+void waitingSeats(Geo g,int count,Mat seat) {
+    float w=count*.69f;
+    g.box({0,0,.34f},{.17f,w,.13f},iron);
+    for (float s : {-1.f,1.f}) {
+        float y=s*(w*.5f-.39f);
+        g.box({0,y,.17f},{.42f,.1f,.34f},trim);
+        g.box({0,y,.04f},{.61f,.22f,.08f},iron);
+    }
+    for (int i=0;i<count;++i) {
+        float y=.69f*(i-.5f*(count-1));
+        g.box({0,y,.45f},{.53f,.64f,.1f},seat);
+        g.beam({-.21f,y,.44f},{-.34f,y,1.07f},.61f,.093f,seat);
+        g.local({-.221f,y,.77f},0,.204f).box({},{.024f,.29f,.046f},iron);
+    }
+}
+
+void arrivals(Tile& out,Geo end,int lod) {
+    sailingBoard(end,lod);
+    if (lod==2) return;
+    Geo hall=end.local({0,7.84f,0});
+    hall.box({.43f,0,5.36f},{.63f,15.48f,2.24f},steel(0x22475c));
+    lettering(hall,{.77f,0,5.4f},"ARRIVALS",1.96f,ice);
+    hall.box({1.48f,0,4.08f},{3.12f,15.62f,.32f},iron);
+    pane(hall,{3.06f,0,4.08f},15.38f,.104f,teal);
+    doors(hall,{0,0,0},lod,nickel,13);
+    for (float s : {-1.f,1.f}) {
+        roomBay(hall,{.05f,4.96f*s,1.95f},5.02f,2.81f,s>0?9:2,lod,trim);
+        if (lod) continue;
+        chord(hall,{0,6.96f*s,7.47f},{2.91f,6.96f*s,4.21f},.13f,nickel);
+        hall.box({1.67f,4.24f*s,3.86f},{2.43f,.13f,.08f},ivory);
+        waitingSeats(hall.local({1.18f,5.1f*s,0}),4,steel(0x457488));
+    }
+    if (lod) return;
+    downlight(out,hall,{2.26f,0,3.85f},ivory);
+    hall.box({.32f,0,3.6f},{.71f,7.5f,.64f},iron);
+    lettering(hall,{.69f,0,3.63f},"SLIP 1   FOOT PASSENGERS",.47f);
+    constexpr int offices[]={14,3,0,1};
+    for (int i=0;i<4;++i) {
+        float y=-13.72f+i*3.92f;
+        roomBay(end,{.05f,y,1.37f},3.54f,2.27f,offices[i],lod,trim,1.72f);
+    }
+}
+
+void ticketWindow(Geo booth) {
+    constexpr Mat marine=steel(0x396478);
+    booth.box({0,0,1.54f},{1.38f,3.78f,3.08f},marine);
+    roomBay(booth,{.71f,0,1.61f},3.28f,1.8f,3,0,iron);
+    booth.box({1,0,1.09f},{.88f,3.85f,.11f},nickel);
+    pane(booth,{.71f,0,2.81f},3.56f,.49f,iron);
+    lettering(booth,{.73f,0,2.81f},"SLIP 1",.47f,ice);
+    booth.box({.84f,0,.55f},{.43f,3.62f,1},marine);
+    lettering(booth,{1.07f,0,.74f},"Foot passengers",.33f,ivory);
+    booth.box({1.03f,0,2.44f},{.12f,3.44f,.065f},ivory);
+    for (float s : {-1.f,1.f}) {
+        booth.box({1.01f,.75f*s,1.81f},{.11f,.07f,1.34f},trim);
+        booth.box({1.18f,s*1.14f,1.34f},{.19f,.36f,.41f},iron);
+        pane(booth,{1.28f,s*1.14f,1.39f},.29f,.18f,teal);
+        pane(booth,{1.28f,s*1.14f,1.21f},.26f,.037f,rubber());
+        railing(booth,{1.53f,1.43f*s,0},{5.51f,1.43f*s,0},3);
+        Geo reader=booth.local({5.56f,1.43f*s,0});
+        reader.box({0,0,.54f},{.32f,.32f,1.08f},marine);
+        reader.box({0,0,.11f},{.44f,.44f,.22f},iron);
+        reader.box({0,0,1.17f},{.42f,.37f,.26f},nickel);
+        pane(reader,{.22f,0,1.17f},.32f,.19f,iron);
+        lettering(reader,{.23f,0,1.17f},"TAP",.125f,teal);
+        reader.box({0,0,1.31f},{.37f,.32f,.032f},teal);
+    }
+}
+
+void lifeRing(Geo g) {
+    g.box({0,0,0},{.21f,1.26f,1.57f},steel(0x2c495b));
+    g.box({.11f,0,.78f},{.53f,1.41f,.13f},trim);
+    g.box({.28f,0,.69f},{.14f,1.14f,.067f},ivory);
+    g.torus({.25f,0,.02f},{1,0,0},.43f,.112f,lit(0xf65830,.79f),24,7);
+    for (int i=0;i<4;++i) {
+        V2 r=dir((i+.5f)*Pi*.5f);
+        V3 p{.25f,r.x*.43f,.02f+r.y*.43f},band{0,-r.y*.084f,r.x*.084f};
+        g.tube(p-band,p+band,.12f,ivory,8,false);
+        chord(g,p,{.08f,p.y,p.z},.063f,nickel);
+    }
+    lettering(g,{.12f,0,-.64f},"WAKEBELL",.146f,ice);
+}
+
+void passengerPier(Geo g,float height) {
+    for (float z : {1.37f,3.87f,height-1.4f}) {
+        g.tube({0,0,z-.054f},{0,0,z+.054f},.49f,iron,10,false);
+        g.tube({.4f,0,z-.071f},{.4f,0,z+.071f},.161f,nickel,8,false);
+    }
+    for (float s : {-1.f,1.f}) {
+        Geo lantern=g.local({0,.42f*s,2.63f},s*Pi*.5f);
+        lantern.box({},{.19f,.37f,2.05f},iron);
+        pane(lantern,{.11f,0,0},.18f,1.83f,lit(0x82deff,3.7f));
+        for (float z : {-.72f,.72f}) pane(lantern,{.12f,0,z},.21f,.053f,nickel);
+    }
+}
+
+void terminalRoof(Geo g,int lod) {
     constexpr Mat marine=steel(0x567f92), shell=steel(0xb4c2c7,.42f);
     g.box({-2,0,4.32f},{32,95,8.64f},blue);
     for (int j=0;j<16;++j) {
@@ -347,6 +601,7 @@ void terminal(Tile& out,Geo g,int lod) {
                 if (!lod) {
                     g.tube(foot,foot+Up*1.3f,.55f,stone,10);
                     g.tube(foot+V3{.4f,0,0},foot+V3{.4f,0,h-.22f},.13f,trim,8,false);
+                    if (x>0 && y!=-12) passengerPier(g.local(foot),h);
                 }
             }
             if (lod) continue;
@@ -363,16 +618,26 @@ void terminal(Tile& out,Geo g,int lod) {
         if (!lod) for (int i=1;i<5;++i)
             chord(g,lerp(a,d,i/5.f),lerp(b,c,i/5.f),.095f,nickel);
     }
+}
+
+void terminalEnds(Tile& out,Geo g,int lod) {
     for (float s : {-1.f,1.f}) {
         Geo end=g.local({-2,47.5f*s,0},s*Pi*.5f);
         float h=roofHeight(s>0?16:0)-.34f;
         pane(end,{0,0,(8.64f+h)*.5f},32,h-8.64f,blue);
         pane(end,{.05f,0,6.85f},31,1.44f,lit(0xffcd94,.57f));
+        if (s>0) arrivals(out,end,lod);
         if (lod==2) continue;
-        for (int i=-4;i<=4;++i) end.box({.13f,3.92f*i,h*.5f},{.34f,.31f,h},shell);
+        for (int i=-4;i<=4;++i) {
+            float sill=(s>0 && i>0 && i<4)?4.2f:0;
+            end.box({.13f,3.92f*i,(h+sill)*.5f},{.34f,.31f,h-sill},steel(0xb4c2c7,.42f));
+        }
         if (s<0) lettering(end,{.34f,0,12.35f},"WAKEBELL",2.45f,ice);
     }
-    g.box({17.32f,-9,4.94f},{6.65f,6,9.88f},marine);
+}
+
+void concourse(Tile& out,Geo g,int lod) {
+    constexpr Mat marine=steel(0x567f92);
     if (lod==2) {
         for (float s : {-1.f,1.f}) {
             Geo face=g.local({s>0?14.f:-18.f,0,0},s>0?0:Pi);
@@ -384,43 +649,80 @@ void terminal(Tile& out,Geo g,int lod) {
         float y=12*i+6.f;
         for (float x : {14.f,-18.f}) {
             Geo face=g.local({x,y,0},x>0?0:Pi);
-            pane(face,{.03f,0,6.5f},11.82f,2.8f,lit(0xffdbaf,.51f));
+            if (x<0) pane(face,{.03f,0,6.5f},11.82f,2.8f,lit(0xffdbaf,.51f));
             pane(face,{.04f,0,4.53f},11.97f,.97f,marine);
             for (int j=-2;j<2;++j) {
                 float offset=3.f*j+.16f;
-                if (!lod) face.box({.12f,offset,4.32f},{.24f,.16f,8.64f},nickel);
-                else pane(face,{.06f,offset,4.32f},.21f,8.64f,nickel);
+                float bottom=x>0 && j==0?4.f:0.f;
+                if (x>0) {
+                    constexpr int gallery[]={3,2,7,0,13,3,1,14};
+                    int room=gallery[(4*(i+4)+j+2+(i+4)/2)%8];
+                    face.interior({.03f,offset+1.45f,6.5f},-read,room,2.82f,2.8f,room==1?1.21f:2.18f);
+                }
+                if (!lod) face.box({.12f,offset,(bottom+8.64f)*.5f},{.24f,.16f,8.64f-bottom},nickel);
+                else pane(face,{.06f,offset,(bottom+8.64f)*.5f},.21f,8.64f-bottom,nickel);
             }
         }
-        if (!lod) {
-            if (i!=-1) doors(g,{14,y,0},lod);
-            if (i%2==0) downlight(out,g,{17,y,4.17f},ivory);
+        if (i==-1) continue;
+        Geo bay=g.local({14,y,0});
+        // Service end to arrivals, with the two ticket windows opening
+        // directly on the queue lanes beside the waiting rooms.
+        constexpr int rooms[][3]={{1,14,3},{14,3,3},{3,1,0},{},{2,7,13},{7,13,2},{13,2,3},{2,9,7}};
+        const auto& row=rooms[i+4];
+        if (i==-4 || i==0 || i==1 || i==3) doors(bay,{},lod,nickel,row[1]);
+        else roomBay(bay,{.04f,0,1.96f},5.27f,3.27f,row[1],lod,marine);
+        if (lod) continue;
+        for (float s : {-1.f,1.f}) {
+            if (s>0 && (i==2 || i==-3)) continue;
+            roomBay(bay,{.04f,s*4.54f,1.99f},2.52f,2.86f,row[s>0?2:0],lod,trim,s>0?2.25f:1.5f);
+        }
+        if (i==1 || i==3 || i==-2) waitingSeats(bay.local({1.37f,-4.44f,0}),3,marine);
+        if (i%2==0 || i==3) downlight(out,g,{17,y,4.2f},ivory);
+        bay.box({2.1f,0,4.23f},{.16f,9.9f,.09f},i<0?ice:ivory);
+        if (i==0 || i==3) {
+            bay.box({3.32f,0,3.69f},{.26f,8.76f,1.13f},iron);
+            lettering(bay,{3.47f,0,3.69f},i?"ARRIVALS":"SLIP 1",.86f,ice);
         }
     }
+}
+
+void terminal(Tile& out,Geo g,int lod) {
+    constexpr Mat marine=steel(0x567f92);
+    terminalRoof(g,lod);
+    terminalEnds(out,g,lod);
+    concourse(out,g,lod);
+    g.box({17.32f,-9,4.94f},{6.65f,6,9.88f},marine);
+    if (lod==2) return;
     g.box({16,0,4.56f},{5,94,.61f},marine);
     pane(g,{18.54f,19,4.51f},43,.085f,ivory);
     g.box({18.76f,18,6.35f},{.78f,29,3.1f},steel(0x305065));
-    lettering(g,{19.2f,18,6.35f},"Wakebell Ferries",2.05f,ice);
+    lettering(g,{19.2f,16,6.35f},"Wakebell Ferries",2.23f,lit(0xa4e4ff,3.1f));
     pane(g,{20.68f,-9,8.08f},5.7f,3.3f,blue);
     lettering(g,{20.72f,-9,5.21f},"SLIP 2",1.1f);
-    doors(g,{20.65f,-9,0},lod);
+    pane(g,{20.68f,-9,2.22f},5.33f,4.44f,stone);
     if (lod) return;
+    for (float y : {-30.f,30.f}) ticketWindow(g.local({14.72f,y+3.6f,0}));
+    for (float y : {-36.f,36.f}) lifeRing(g.local({19.1f,y,2.48f}));
+    for (float y : {-42.f,-30.f,-18.f,6.f,18.f,30.f,42.f}) {
+        for (float s : {-1.f,1.f}) {
+            float support=y+3.5f*s;
+            g.box({16.17f,support,4.14f},{4.46f,.15f,.27f},trim);
+            chord(g,{14,support,3.31f},{15.71f,support,4.13f},.107f,nickel);
+        }
+    }
+    // The passenger canopy carries on past the closed vehicle bay.
+    g.box({18.47f,-29.3f,4.53f},{.19f,34,.71f},iron);
+    pane(g,{18.59f,-29.3f,4.51f},33.8f,.091f,teal);
+    for (float y : {4.f,32.f})
+        g.box({18.65f,y,6.32f},{.49f,.21f,3.93f},trim);
+    for (float z : {4.93f,7.79f}) pane(g,{19.17f,18,z},28.46f,.065f,teal);
+    for (int i=-2;i<=2;++i)
+        pane(g,{20.71f,-9.f+i,8.08f},.08f,3.32f,trim);
+    for (int i=0;i<6;++i) pane(g,{20.71f,-9,.37f+i*.69f},5.33f,.035f,iron);
     Geo bell=g.local({19.23f,30,6.41f});
     bell.cone({0,0,-.62f},{0,0,.56f},.87f,.48f,ice,12);
     bell.tube({0,0,-.76f},{0,0,-.57f},1.06f,ice,12);
     bell.ellipsoid({0,0,-.82f},{.24f,.24f,.24f},nickel,10,6);
-    for (float y : {-30.f,30.f}) {
-        Geo booth=g.local({14.72f,y+3.6f,0});
-        booth.box({0,0,1.54f},{1.38f,3.78f,3.08f},marine);
-        pane(booth,{.71f,0,1.79f},3.56f,1.13f,lit(0xffce91,.64f));
-        booth.box({.9f,0,1.21f},{.61f,3.85f,.11f},nickel);
-        // Both queues serve the foot ferry. The stopped clock belongs to the car ramp.
-        pane(booth,{.71f,0,2.72f},3.56f,.59f,iron);
-        lettering(booth,{.73f,0,2.72f},"SLIP 1",.53f,ice);
-        lettering(booth,{.73f,0,1.79f},"Foot passengers",.35f,iron);
-        for (float x : {2.3f,4.65f})
-            railing(booth,{x,-6,0},{x,0,0},4);
-    }
 }
 
 void soundingDish(Geo g,int lod) {
@@ -457,6 +759,33 @@ void soundingDish(Geo g,int lod) {
     }
 }
 
+void gateRam(Geo g,int lod) {
+    constexpr Mat rod=steel(0xbec7c5,.18f), barrel=steel(0x955340);
+    g.box({0,0,.57f},{2.41f,1.89f,1.14f},stone);
+    g.box({0,0,1.21f},{2.51f,1.94f,.2f},iron);
+    g.tube({0,0,1.3f},{0,0,4.14f},.57f,barrel,lod?8:16,false);
+    g.tube({0,0,4.14f},{0,0,7.21f},.31f,rod,lod?8:16,false);
+    g.box({0,0,7.24f},{1.21f,1.51f,.84f},iron);
+    if (lod) return;
+    for (float z : {1.42f,3.93f,4.15f}) {
+        g.tube({0,0,z-.11f},{0,0,z+.11f},.71f,trim,16);
+        for (int j=0;j<10;++j) {
+            V2 v=dir(Tau*j/10)*.635f;
+            g.tube({v,z+.11f},{v,z+.17f},.048f,iron,6);
+        }
+    }
+    for (float y : {-.84f,.84f}) {
+        g.box({0,y,4.54f},{.53f,.12f,6.49f},trim);
+        for (int j=0;j<=23;++j)
+            pane(g,{.28f,y,1.56f+j*.25f},.12f,j%4?.04f:.12f,j%4?iron:ivory);
+        chord(g,{.25f,y,1.29f},{.25f,y,3.46f},.091f,iron,8);
+        chord(g,{.25f,y,3.46f},{.25f,0,3.46f},.091f,iron,8);
+    }
+    g.tube({.55f,0,7.24f},{.75f,0,7.24f},.35f,nickel,12);
+    g.box({.49f,0,7.79f},{.38f,.81f,.27f},iron);
+    pane(g,{.69f,0,7.79f},.62f,.16f,amber);
+}
+
 void soundingGate(Tile& out,Geo g,int lod) {
     constexpr Mat oxide=steel(0x884d3a,.6f);
     Geo shaft=g.local({-7,-9,0});
@@ -485,7 +814,28 @@ void soundingGate(Tile& out,Geo g,int lod) {
         lettering(shed,{7.2f,0,6.49f},s<0?"SHED 6":"Winchwick Marine",1.22f);
         Geo side=shed.local({0,s*7.5f,0},s*Pi*.5f);
         lettering(side,{.07f,0,h*.54f},s<0?"06":"07",4.25f,0xd5cfbb);
+        for (float q : {-1.f,1.f})
+            roomBay(side,{.06f,4.71f*q,3.28f},3.72f,2.61f,q<0?14:1,lod,iron,2.26f);
         if (lod) continue;
+        for (float q : {-1.f,1.f}) {
+            Geo jamb=shed.local({7.15f,5.93f*q,0});
+            jamb.box({.28f,0,.85f},{1.06f,1.51f,1.7f},stone);
+            jamb.box({.31f,0,2.41f},{.75f,1.22f,1.52f},iron);
+            pane(jamb,{.7f,0,2.48f},1.05f,1.23f,trim);
+            for (int j=0;j<5;++j) pane(jamb,{.72f,0,2.12f+j*.097f},.67f,.043f,iron);
+            pane(jamb,{.73f,.27f,2.86f},.23f,.12f,amber);
+            chord(jamb,{.23f,0,3.12f},{.23f,0,5.46f},.085f,iron,8);
+            jamb.box({.62f,0,5.42f},{1.63f,.31f,.33f},trim);
+            pane(jamb,{.82f,0,1.23f},1.51f,.28f,0x464b47);
+        }
+        for (float z : {5.44f,5.72f})
+            shed.box({8.42f,0,z},{.48f,12.84f,.081f},nickel);
+        shed.box({8.42f,0,5.58f},{.09f,12.75f,.23f},iron);
+        Geo hoist=shed.local({8.42f,3.23f*s,5.31f});
+        hoist.box({},{.79f,1.34f,.44f},steel(0xb4803e));
+        for (float y : {-.33f,.33f}) chord(hoist,{0,y,0},{0,y,-1.19f},.052f,iron);
+        hoist.tube({-.27f,0,-1.23f},{.27f,0,-1.23f},.36f,trim,12);
+        hoist.torus({0,0,-1.72f},{1,0,0},.21f,.061f,nickel,12,5);
         for (int j=0;j<15;++j)
             shed.box({0,-7.f+j,h-.52f},{14.5f,.12f,1.34f},steel(0x633828));
         for (float y : {-5.f,5.f}) {
@@ -497,6 +847,18 @@ void soundingGate(Tile& out,Geo g,int lod) {
             shed.box({.83f,j*1.33f,h+.48f},{9,.068f,.1f},nickel);
     }
     if (lod==2) return;
+    for (float s : {-1.f,1.f}) gateRam(g.local({10.24f,6.96f*s,0}),lod);
+    g.box({10.24f,0,7.27f},{.8f,13.96f,.72f},iron);
+    if (!lod) {
+        g.box({9.03f,0,6.59f},{2.1f,13.62f,.24f},trim);
+        railing(g,{8.14f,-6.67f,6.7f},{8.14f,6.67f,6.7f},9);
+        for (int j=-2;j<=2;++j) {
+            g.box({10.46f,2.25f*j,7.16f},{.46f,1.17f,.28f},ice);
+            for (float s : {-1.f,1.f})
+                chord(g,{9.37f,2.25f*j,.31f},{9.37f,2.25f*j+s*1.11f,2.49f},.13f,trim);
+        }
+        downlight(out,g,{10.29f,0,6.81f},ice,9);
+    }
     g.box({9.53f,0,3.68f},{.3f,13.7f,2.13f},iron);
     lettering(g,{9.72f,0,3.68f},"SOUNDING GATE",1.21f);
     for (int i=-3;i<=3;++i)
@@ -604,6 +966,31 @@ void crane(Geo g,int index,int lod) {
     lettering(g.local({0,0,0},Pi*.5f),{9.48f,0,deck-1.32f},"RIMEHOOK",.97f,iron);
 }
 
+void coldDock(Geo g,int lod) {
+    constexpr Mat yellow=steel(0xd5a133), hose=rubber(0x2e4450);
+    for (float s : {-1.f,1.f}) {
+        g.box({.42f,3.55f*s,2.57f},{.71f,.42f,5.13f},hose);
+        pane(g,{.79f,3.55f*s,2.24f},.18f,2.6f,yellow);
+    }
+    g.box({.39f,0,5.31f},{.74f,7.62f,.44f},hose);
+    if (lod) return;
+    for (float s : {-1.f,1.f}) {
+        Geo socket=g.local({.13f,s*4.07f,1.7f});
+        socket.box({},{.47f,.54f,1.16f},trim);
+        pane(socket,{.25f,0,.31f},.36f,.13f,teal);
+        socket.tube({.23f,0,-.1f},{.47f,0,-.1f},.19f,yellow,10);
+        socket.tube({.47f,0,-.1f},{.61f,0,-.1f},.12f,hose,8);
+        auto cable=[&](int i) {
+            float t=i*.1f;
+            return V3{.63f-.49f*t,.31f*s*t,-.1f-4.52f*t*(1-t)-.14f*t};
+        };
+        for (int j=0;j<10;++j) chord(socket,cable(j),cable(j+1),.068f,hose,7);
+        socket.box({.091f,s*.31f,-.24f},{.18f,.11f,.32f},iron);
+        for (int j=0;j<6;++j)
+            pane(g,{.8f,s*3.55f,1.17f+j*.4f},.2f,.16f,hose);
+    }
+}
+
 void lift(Tile& out,Geo g,int lod) {
     for (float y : {-18.f,10.f}) {
         g.box({0,y,.13f},{77,.46f,.26f},iron);
@@ -618,10 +1005,33 @@ void lift(Tile& out,Geo g,int lod) {
     lettering(store,{8.26f,0,9.96f},"Rimehook Ice",1.5f);
     for (float y : {-5.f,5.f}) {
         shutter(store.local({8,y,0}),6,5,lod);
-        if (!lod) downlight(out,store,{8.68f,y,5.55f},amber);
+        coldDock(store.local({8,y,0}),lod);
+        if (!lod) {
+            store.box({8.38f,y,5.85f},{1.16f,7.89f,.21f},iron);
+            downlight(out,store,{8.68f,y,5.68f},amber);
+        }
+    }
+    Geo iceHouse=store.local({0,-11.5f,0},-Pi*.5f);
+    lettering(iceHouse,{.26f,0,9.97f},"FLAKE ICE",1.66f,ice);
+    for (float s : {-1.f,1.f}) {
+        roomBay(iceHouse,{.05f,3.63f*s,3.23f},6.74f,3.68f,s>0?10:14,lod,iron);
+        if (lod) continue;
+        iceHouse.box({.35f,3.63f*s,1.18f},{.92f,7.04f,.46f},stone);
+        iceHouse.box({.31f,3.63f*s,5.25f},{1.2f,7.04f,.34f},trim);
+        pane(iceHouse,{.93f,3.63f*s,5.25f},6.48f,.072f,ice);
+        for (int j=-1;j<=1;++j)
+            iceHouse.box({.36f,3.63f*s+j*1.69f,3.23f},{.13f,.086f,3.72f},trim);
     }
     if (!lod) {
         lettering(store,{8.22f,5,2.47f},"EMPTY BINS - BAY 4",.43f);
+        lettering(store,{8.22f,-5,2.47f},"ICE DISPATCH",.46f);
+        for (float z : {6.63f,7.43f}) {
+            store.tube({8.45f,-11,z},{8.45f,11,z},.22f,nickel,12);
+            for (int j=-5;j<=5;++j) {
+                store.box({8.16f,2.f*j,z},{.52f,.12f,.61f},iron);
+                store.tube({8.45f,2.f*j-.05f,z},{8.45f,2.f*j+.05f,z},.28f,iron,10);
+            }
+        }
         for (float y=-11;y<=11;++y)
             store.box({0,y,7.28f},{16.14f,.072f,3.13f},trim);
     }
@@ -673,6 +1083,35 @@ void orbit(Geo g,int lod) {
     }
 }
 
+void buoyBench(Geo bay,int lod) {
+    constexpr Mat casing=steel(0x86a5af), floatPaint=lacquer(0xd28835);
+    roomBay(bay,{.06f,0,2.71f},5.52f,2.93f,12,lod,trim);
+    bay.box({.76f,0,.69f},{1.52f,5.71f,1.38f},iron);
+    bay.box({.78f,0,1.4f},{1.61f,5.94f,.13f},casing);
+    if (lod) return;
+    for (int i=-1;i<=1;++i) {
+        float y=i*1.69f;
+        Geo cradle=bay.local({.87f,y,1.46f});
+        for (float s : {-1.f,1.f})
+            cradle.box({0,.36f*s,.18f},{.92f,.12f,.36f},casing);
+        if (i!=0) {
+            cradle.cone({0,0,.04f},{0,0,.36f},.23f,.48f,floatPaint,14);
+            cradle.cone({0,0,.36f},{0,0,.56f},.48f,.26f,floatPaint,14);
+            cradle.tube({0,0,.53f},{0,0,.93f},.16f,iron,12);
+            cradle.tube({0,0,.68f},{0,0,.79f},.17f,ice,12,false);
+            chord(cradle,{0,0,.92f},{0,0,1.51f},.047f,nickel,6);
+        }
+        pane(bay,{1.54f,y,.78f},1.49f,.93f,casing);
+        pane(bay,{1.56f,y,1.09f},.59f,.072f,iron);
+        pane(bay,{1.56f,y+.52f,.51f},.13f,.09f,i?teal:amber);
+    }
+    for (float s : {-1.f,1.f})
+        bay.box({.47f,2.76f*s,2.81f},{.21f,.11f,2.79f},casing);
+    bay.box({.58f,0,3.92f},{1.18f,5.94f,.66f},iron);
+    lettering(bay,{1.19f,0,3.92f},"BASIN GAUGES",.47f,teal);
+    bay.box({.94f,0,3.54f},{.14f,5.56f,.11f},ice);
+}
+
 void laboratory(Tile& out,Geo g,int lod) {
     constexpr Mat ceramic{0xcbdbdd,.35f,.14f};
     orbit(g,lod);
@@ -695,7 +1134,14 @@ void laboratory(Tile& out,Geo g,int lod) {
             for (int j=0;j<4;++j) {
                 Geo wall=wing.local(j%2?V3{0,j==1?16.f:-16.f,z+2.73f}:V3{j? -29.f:29.f,0,z+2.73f},j*Pi*.5f);
                 int bays=j%2?18:10;
-                windows(wall,{.04f,0,0},bays*3.f,1.94f,bays,lod,123*i+j,ice);
+                if (j==0 && i<=1) {
+                    constexpr int rooms[]={1,12,3,7,0,1,7,3,12,0};
+                    for (int k=0;k<bays;++k) {
+                        if (i==0 && k>=2 && k<=7) continue;
+                        int room=rooms[(k+3*i+(s>0?4:0))%10];
+                        wall.interior({.06f,3.f*k-13.5f,0},-read,room,2.84f,2.59f,room==1?1.65f:2.28f);
+                    }
+                } else windows(wall,{.04f,0,0},bays*3.f,1.94f,bays,lod,123*i+j,ice);
                 if (!lod) {
                     for (int k=0;k<=bays;++k)
                         wall.box({.12f,3.f*(k-bays/2),0},{.28f,.13f,2.93f},nickel);
@@ -708,21 +1154,63 @@ void laboratory(Tile& out,Geo g,int lod) {
         wing.box({30,0,2.74f},{2.4f,13,5.48f},lacquer(0x89bcb7));
         wing.box({31,0,5.43f},{4.72f,17,.55f},iron);
         wing.box({32,0,5.13f},{2.62f,16,.12f},teal);
-        doors(wing,{31.2f,0,0},lod);
+        doors(wing,{31.2f,0,0},lod,nickel,s>0?7:12);
+        roomBay(wing,{31.24f,4.31f,1.87f},3.44f,2.97f,s>0?0:1,lod,trim);
+        if (s<0) buoyBench(wing.local({29,9.59f,0}),lod);
+        else roomBay(wing,{31.24f,-4.31f,1.87f},3.44f,2.97f,3,lod,trim);
         lettering(wing,{31.24f,0,4.23f},s>0?"ORBIT HOUSE":"Sable Tidal Lab",1.06f,iron);
         if (!lod) {
             downlight(out,wing,{32.72f,0,4.98f},ice);
+            for (float q : {-1.f,1.f}) {
+                wing.box({31.7f,6.28f*q,2.54f},{1.13f,.33f,5.08f},trim);
+                pane(wing,{32.28f,6.28f*q,2.89f},.12f,3.96f,teal);
+                wing.box({32.71f,6.28f*q,4.88f},{2.07f,.32f,.33f},iron);
+            }
+            for (int i=0;i<5;++i)
+                wing.box({-17,-10.f+i*5,h+3.21f},{2.6f,.35f,2.41f},iron);
+            if (s>0) continue;
             wing.box({31.4f,-4.56f,1.21f},{.52f,2.63f,2.42f},trim);
             pane(wing,{31.68f,-4.56f,1.14f},2.38f,.52f,iron);
             lettering(wing,{31.69f,-4.56f,1.88f},"Buoy returns",.29f);
             lettering(wing,{31.69f,-4.56f,.43f},"Seal tray before scan",.17f);
-            for (int i=0;i<5;++i)
-                wing.box({-17,-10.f+i*5,h+3.21f},{2.6f,.35f,2.41f},iron);
+            wing.box({32.03f,-4.56f,.86f},{.89f,2.37f,.12f},nickel);
+            for (float q : {-1.f,1.f}) {
+                wing.box({32.04f,-4.56f+1.16f*q,.98f},{.85f,.081f,.21f},iron);
+                wing.box({31.71f,-4.56f+1.13f*q,1.51f},{.1f,.14f,.082f},teal);
+            }
         }
     }
 }
 
 constexpr Mat cobalt=steel(0x425887);
+void laundry(Geo g,int lod) {
+    constexpr Mat enamel=steel(0x887698), lilac=lit(0xecd3ff,2.46f);
+    roomBay(g,{.05f,0,1.82f},6.25f,3.31f,15,lod,enamel);
+    g.box({.49f,0,3.58f},{1.21f,6.71f,.71f},enamel);
+    lettering(g,{1.12f,0,3.57f},"Fathomfold Laundry",.52f,lilac);
+    g.box({.86f,1.14f,.54f},{1.27f,4,.98f},iron);
+    g.box({.91f,1.14f,1.08f},{1.38f,4.21f,.12f},nickel);
+    if (lod) return;
+    lettering(g,{1.52f,1.14f,.68f},"ALL NIGHT",.44f,lilac);
+    lettering(g,{1.52f,1.14f,.29f},"Collect with shift card",.21f);
+    for (int i=0;i<2;++i) {
+        Geo dryer=g.local({.87f,-1.47f-i*1.12f,.76f});
+        dryer.box({},{1.02f,1.09f,1.52f},enamel);
+        dryer.tube({.5f,0,-.1f},{.57f,0,-.1f},.42f,nickel,16);
+        dryer.tube({.57f,0,-.1f},{.6f,0,-.1f},.34f,glass(0x142336),16);
+        dryer.torus({.61f,0,-.1f},{1,0,0},.37f,.026f,iron,16,6);
+        pane(dryer,{.53f,0,.53f},.94f,.29f,iron);
+        lettering(dryer,{.55f,-.17f,.53f},i?"READY":"14 MIN",.139f,i?teal:amber);
+        dryer.tube({.52f,.29f,.53f},{.58f,.29f,.53f},.092f,nickel,8);
+    }
+    for (int i=0;i<3;++i)
+        g.box({.95f,1.83f,1.21f+.132f*i},{.56f,.81f,.121f},i%2?0x787d94:0xbfafbc,.08f*i);
+    g.box({1.03f,.43f,1.35f},{.58f,.84f,.41f},trim);
+    pane(g,{1.33f,.43f,1.34f},.62f,.093f,rubber());
+    pane(g,{1.34f,.43f,1.28f},.38f,.17f,ivory);
+    lettering(g,{1.35f,.43f,1.28f},"BAG 18",.082f,iron);
+}
+
 void trainHall(Geo hall,int bay,int lod) {
     // Keep the same three lit fanlights as the barrel roof simplifies.
     int n=lod?12:24;
@@ -772,8 +1260,24 @@ void trainHall(Geo hall,int bay,int lod) {
                 chord(face,{.78f,y,7.32f},{4.02f,y+s*2.4f,4.65f},.15f,trim);
         }
     }
-    for (float y : {-12.15f,-4.05f,4.05f,12.15f})
-        doors(face,{0,y,0},lod,cobalt);
+    for (float y : {-4.05f,4.05f}) {
+        doors(face,{0,y,0},lod,cobalt,y>0?13:7);
+        if (lod) continue;
+        face.box({1.23f,y,3.61f},{.31f,5.27f,.81f},cobalt);
+        lettering(face,{1.41f,y,3.59f},y>0?"Platforms":"Way out",.62f);
+        for (float s : {-1.f,1.f})
+            chord(face,{1.23f,y+2.03f*s,3.97f},{1.23f,y+2.03f*s,4.2f},.056f,iron);
+    }
+    if (bay==1) laundry(face.local({0,12.15f,0}),lod);
+    else roomBay(face,{.04f,12.15f,1.97f},6.2f,3.39f,bay==0?9:8,lod,cobalt);
+    roomBay(face,{.04f,-12.15f,1.97f},6.2f,3.39f,bay==1?2:bay==0?3:11,lod,cobalt);
+    if (lod) return;
+    waitingSeats(face.local({1.16f,-12.15f,0}),6,cobalt);
+    for (float y : {-16.2f,-8.1f,0.f,8.1f,16.2f}) {
+        face.box({.67f,y,.53f},{1.43f,1.19f,1.06f},stone);
+        face.box({1.29f,y,2.78f},{.19f,.26f,1.93f},iron);
+        pane(face,{1.41f,y,2.78f},.13f,1.67f,ivory);
+    }
 }
 
 void station(Tile& out,Geo g,int lod) {
@@ -802,12 +1306,19 @@ void station(Tile& out,Geo g,int lod) {
         }
         if (lod) continue;
         for (float y : {-12.15f,4.05f}) downlight(out,face,{3.4f,y,4.04f},ivory);
+        if (i!=1) {
+            Geo board=face.local({.19f,18.77f,2.01f});
+            board.box({},{.46f,3.41f,3.97f},cobalt);
+            board.poster({.25f,0,0},-read,i?1:6,2.61f,3.76f,2.54f);
+            continue;
+        }
         Geo lockers=face.local({1.01f,18.77f,0});
         lockers.box({0,0,1.33f},{1.81f,3.49f,2.66f},iron);
-        lettering(lockers,{.93f,0,2.42f},"Fathomfold Laundry",.277f,lit(0xd7bce5));
+        lettering(lockers,{.93f,0,2.42f},"Drop before last train",.24f,lit(0xd7bce5));
         for (int j=-2;j<=2;++j) for (int k=0;k<3;++k) {
             lockers.box({.93f,j*.66f,.44f+k*.69f},{.11f,.62f,.65f},j==0?0xb69dcf:0x787d94);
             pane(lockers,{1,j*.66f,.56f+k*.69f},.38f,.063f,iron);
+            pane(lockers,{1,j*.66f-.21f,.37f+k*.69f},.071f,.042f,(k+j)%3?nickel:amber);
         }
     }
 }
@@ -857,6 +1368,32 @@ void relayTower(Geo g,int lod) {
         g.torus({0,0,z},Up,.7f,.038f,iron,16,4);
 }
 
+void relayCabinet(Geo g,int lod) {
+    constexpr Mat sage=steel(0x61756b);
+    g.box({0,0,.13f},{1.27f,3.56f,.26f},stone);
+    g.box({0,0,1.19f},{1.08f,3.37f,1.86f},sage);
+    g.box({0,0,2.21f},{1.29f,3.59f,.18f},trim);
+    lettering(g,{.59f,0,1.81f},"RIDGE RELAY",.31f);
+    if (lod) return;
+    for (int i=-1;i<=1;++i) {
+        Geo panel=g.local({.56f,i*1.07f,1.01f});
+        panel.box({},{.091f,1.023f,1.33f},iron);
+        pane(panel,{.054f,0,0},.95f,1.24f,sage);
+        for (int j=0;j<7;++j)
+            panel.box({.068f,0,-.47f+j*.084f},{.079f,.71f,.039f},iron);
+        pane(panel,{.066f,0,.33f},.71f,.25f,blue);
+        for (int k=0;k<4;++k)
+            pane(panel,{.084f,.23f-k*.15f,.33f},.064f,.11f,i==1 && k>0?iron:amber);
+        panel.box({.106f,-.41f,.12f},{.092f,.039f,.33f},nickel);
+    }
+    for (float y : {-.46f,0.f,.46f}) {
+        V3 elbow{-.78f,y,1.53f};
+        chord(g,{-.46f,y,1.53f},elbow,.086f,iron,8);
+        chord(g,elbow,{-.78f,y,0},.086f,iron,8);
+    }
+    g.box({.6f,0,2.09f},{.08f,2.98f,.065f},ivory);
+}
+
 void redwatch(Tile& out,Geo g,int lod) {
     // The uphill shoulder rises toward the roadway. Carry the service bench
     // through the slope and seat the four lattice shoes above it.
@@ -884,8 +1421,12 @@ void redwatch(Tile& out,Geo g,int lod) {
     }
     house.tri({3.625f,-4.62f,4.46f},{3.625f,4.62f,4.46f},{3.625f,0,6.27f},0x516360);
     house.tri({-3.625f,4.62f,4.46f},{-3.625f,-4.62f,4.46f},{-3.625f,0,6.27f},0x516360);
-    pane(house,{3.65f,1.98f,2.43f},2.43f,1.47f,ivory);
-    if (lod==2) return;
+    if (lod==2) {
+        pane(house,{3.65f,1.98f,2.43f},2.43f,1.47f,ivory);
+        return;
+    }
+    house.interior({3.65f,1.98f,2.43f},-read,14,2.43f,1.47f,3.32f);
+    relayCabinet(g.local({3.61f,-5.2f,1.83f}),lod);
     house.box({3.69f,-1.78f,1.64f},{.26f,1.74f,3.28f},iron);
     pane(house,{3.85f,-1.78f,1.55f},1.48f,3.01f,steel(0x475b60));
     house.box({4.13f,-1.78f,3.58f},{1.92f,3.17f,.18f},trim);
@@ -895,10 +1436,35 @@ void redwatch(Tile& out,Geo g,int lod) {
         house.box({3.69f,1.98f+.61f*i,2.43f},{.13f,.07f,1.64f},iron);
     if (lod) return;
     downlight(out,house,{4.76f,-1.78f,3.42f},ivory,5);
+    house.box({3.83f,1.98f,1.6f},{.53f,2.74f,.13f},trim);
+    house.box({3.91f,-2.29f,1.24f},{.15f,.09f,.42f},nickel);
+    for (float y : {-3.18f,-.38f}) {
+        chord(house,{3.65f,y,2.66f},{4.78f,y,3.54f},.093f,iron);
+        house.box({3.67f,y,2.78f},{.14f,.15f,.49f},trim);
+    }
+    for (int j=0;j<7;++j)
+        pane(house,{3.636f,0,.19f+j*.19f},9.2f,.014f,steel(0x4c595b));
+    for (float x : {3.19f,4.25f}) {
+        railing(g,{x,-9.86f,1.83f},{x,-7.36f,1.83f},2,trim);
+        railing(g,{x,5.21f,1.83f},{x,9.86f,1.83f},3,trim);
+    }
+    for (float y : {-9.86f,-7.36f,5.21f,9.86f}) {
+        g.box({4.25f,y,2.94f},{.19f,.19f,.21f},iron);
+        pane(g,{4.36f,y,2.94f},.16f,.103f,ivory);
+    }
     for (float z : {1.66f,2.67f,3.18f})
         house.box({3.69f,1.98f,z},{.15f,2.56f,.08f},iron);
-    for (int i=0;i<2;++i)
-        house.box({6.24f+.41f*i,-1.78f,-.36f-.16f*i},{.46f,2.36f,.4f},stone);
+    for (int i=0;i<3;++i) {
+        float x=6.13f+.39f*i, z=-.16f*(i+1);
+        house.box({x,-1.78f,z-.33f},{.392f,2.36f,.66f},stone);
+        house.box({x+.16f,-1.78f,z},{.074f,2.37f,.032f},steel(0xb7adb6));
+    }
+    for (float s : {-1.f,1.f}) {
+        V3 a{5.76f,-1.78f+s*1.11f,0}, b{6.98f,a.y,-.48f};
+        chord(house,a,a+Up,.068f,trim);
+        chord(house,b,b+Up,.068f,trim);
+        chord(house,a+Up,b+Up,.074f,nickel);
+    }
     for (int i=-4;i<=4;++i) {
         g.box({4.54f,2.19f*i,.85f},{.09f,.052f,1.9f},iron);
         g.box({4.56f,2.19f*i+.53f,1.54f},{.08f,.21f,.14f},rubber());

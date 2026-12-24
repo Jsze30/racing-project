@@ -64,9 +64,37 @@ class DrivePlayback final : public Playback {
     FString name, directory, pending;
     TSet<int32> shots;
     TArray<Controls> inputs;
+    TArray<float> frameTimes;
     int32 fps = 30, warmup = 300, count = 0, index = 0;
+    int32 leadIn = 0;
     bool movie = false;
-    double started = 0, requested = 0;
+    double started = 0, requested = 0, lastFrame = 0;
+    float peakSpeed = 0, peakRoll = 0, peakPitch = 0;
+
+    void sample(const Game& game, double now) {
+        const Vehicle& v = game.player;
+        if (!index) {
+            started = now;
+        } else {
+            if (!movie && shots.IsEmpty()) frameTimes.Add(float(1000*(now-lastFrame)));
+            peakSpeed = std::max(peakSpeed,v.kmh());
+            peakRoll = std::max(peakRoll,std::abs(degrees(v.roll)));
+            peakPitch = std::max(peakPitch,std::abs(degrees(v.pitch)));
+        }
+        lastFrame = now;
+        if (index != count) return;
+        UE_LOG(LogTemp, Display, TEXT("NightDrive peaks speed=%.2fkm/h roll=%.2fdeg pitch=%.2fdeg"),
+               peakSpeed,peakRoll,peakPitch);
+        if (frameTimes.IsEmpty()) return;
+        frameTimes.Sort();
+        const int32 n = frameTimes.Num();
+        const float budget = 1000.f / (game.quality == Quality::High ? 60 : 30);
+        int32 late = 0;
+        for (float ms : frameTimes) late += ms > 1.25f*budget;
+        UE_LOG(LogTemp, Display, TEXT("NightDrive render frames=%d fps=%.2f median=%.2fms p95=%.2fms p99=%.2fms max=%.2fms late=%d"),
+               n,n/(now-started),frameTimes[n/2],frameTimes[int64(n)*95/100],
+               frameTimes[int64(n)*99/100],frameTimes.Last(),int32(late));
+    }
 
 public:
     bool configure(Game& game, const FString& scenario) {
@@ -83,7 +111,19 @@ public:
         else if (name == TEXT("crown")) spawn = lane({-1740,-420,6}, false);
         else if (name == TEXT("lantern")) spawn = lane({-1790,600,6}, false);
         else if (name == TEXT("highbank")) spawn = lane({-1510,-1462,108}, true);
-        else if (name != TEXT("default") && name != TEXT("westquay") && name != TEXT("garage") &&
+        else if (name == TEXT("road")) {
+            int32 id = -1, forward = 1;
+            float station = 0;
+            FString value;
+            if (!FParse::Value(args, TEXT("-NightRoad="), value) ||
+                !FDefaultValueHelper::ParseInt(*value,id) || id < 0 || id >= int32(game.city->roads.size())) return false;
+            if (FParse::Value(args, TEXT("-NightStation="), value) &&
+                (!FDefaultValueHelper::ParseFloat(*value,station) ||
+                 !(station >= 0 && station <= game.city->roads[id].length()))) return false;
+            if (FParse::Value(args, TEXT("-NightForward="), value) &&
+                (!FDefaultValueHelper::ParseInt(*value,forward) || (forward != 0 && forward != 1))) return false;
+            spawn = laneSpawn(*game.city,id,station,forward != 0);
+        } else if (name != TEXT("default") && name != TEXT("westquay") && name != TEXT("garage") &&
                  name != TEXT("atlas") && name != TEXT("pause") && name != TEXT("route")) return false;
 
         FString vehicle, camera, list, path;
@@ -113,7 +153,8 @@ public:
         int32 hud = name == TEXT("hero") ? 0 : 1;
         if (!number(TEXT("-NightHUD="), hud) || (hud != 0 && hud != 1) ||
             !number(TEXT("-NightFPS="), fps) || (fps != 30 && fps != 60) ||
-            !number(TEXT("-NightWarmup="), warmup) || warmup < 0) return false;
+            !number(TEXT("-NightWarmup="), warmup) || warmup < 0 ||
+            !number(TEXT("-NightLeadIn="), leadIn) || leadIn < 0) return false;
         if (FParse::Value(args, TEXT("-NightInput="), path, false) && !readInput(path, inputs)) return false;
         movie = FParse::Param(args, TEXT("NightMovie"));
         if (FParse::Value(args, TEXT("-NightFrames="), list, false)) {
@@ -150,6 +191,12 @@ public:
             --warmup;
             return;
         }
+        if (leadIn > 0) {
+            --leadIn;
+            delta = 1.f / fps;
+            controls = drive(game);
+            return;
+        }
         const double now = FPlatformTime::Seconds();
         if (!pending.IsEmpty()) {
             if (FScreenshotRequest::IsScreenshotRequested() || IFileManager::Get().FileSize(*pending) <= 0) {
@@ -161,7 +208,7 @@ public:
             }
             pending.Reset();
         }
-        if (index == 0) started = now;
+        sample(game,now);
         if (index == count || (index > 0 && index % fps == 0)) {
             const Vehicle& v = game.player;
             UE_LOG(LogTemp, Display, TEXT("NightDrive completed=%d/%d sim=%.3fs wall=%.3fs car=%d xyz=(%.2f,%.2f,%.2f)m speed=%.2fkm/h gear=%d"),

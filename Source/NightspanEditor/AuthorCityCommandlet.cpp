@@ -99,7 +99,7 @@ bool SaveAsset(UObject* Asset) {
 }
 
 UTexture2D* ImportTexture(const FString& Name, TextureCompressionSettings Compression, bool Atlas = false) {
-    const bool Sheet = Atlas || Name == TEXT("Campaigns");
+    const bool Sheet = Atlas || Name == TEXT("Campaigns") || Name == TEXT("Interiors");
     const FString File = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("SourceArt"),
         Atlas ? TEXT("Type") : TEXT("Surfaces"), Name + (Sheet ? TEXT(".png") : TEXT(".jpg")));
     TArray<uint8> Bytes;
@@ -130,6 +130,7 @@ UTexture2D* ImportTexture(const FString& Name, TextureCompressionSettings Compre
     // Preserve normalized atlas coordinates through the full mip chain.
     if (Sheet) Texture->PowerOfTwoMode = ETexturePowerOfTwoSetting::StretchToPowerOfTwo;
     if (Atlas) {
+        Texture->NeverStream = true;
         Texture->bDoScaleMipsForAlphaCoverage = true;
         Texture->AlphaCoverageThresholds = FVector4(InkThreshold, 0, 0, 0);
     }
@@ -284,7 +285,10 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
     Tint->ConstExponent = 2.2f;
     Expr* Intensity = G.Channel(G.UV(2));
     if (Letters) {
-        G.Output(MP_OpacityMask, G.Channel(G.Sample(Textures.FindChecked(TEXT("Letters")), G.UV(0))));
+        auto* Mask = G.Sample(Textures.FindChecked(TEXT("Letters")), G.UV(0));
+        Mask->MipValueMode = TMVM_MipBias;
+        Mask->ConstMipValue = -1;
+        G.Output(MP_OpacityMask, G.Channel(Mask));
         // Painted labels and license plates have no lamp of their own.
         Intensity = G.AtLeast(G.Scale(Intensity, 2.4f), 1.1f);
     } else if (Slot == Surface::Plain) {
@@ -301,6 +305,11 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
         Expr* Roughness = G.Channel(Finish);
         Expr* Metallic = G.Channel(Finish, true);
         Expr* Base = Tint;
+        if (Slot == Surface::Interior) {
+            Expr* Room = G.Sample(Textures.FindChecked(TEXT("Interiors")), G.UV(0));
+            Emission = G.Multiply(Emission, G.Scale(Room, 2.8f));
+            Base = G.Multiply(G.Scale(Room, .30f), Tint);
+        }
 
         for (const TileRecipe& Tile : Tiles) {
             if (Slot != Tile.Slot) continue;
@@ -387,7 +396,8 @@ int32 UAuthorCityCommandlet::Main(const FString&) {
             !Import(Stem + TEXT("_Roughness"), TC_Grayscale)) return 1;
     }
     if (!Import(TEXT("Letters"), TC_Grayscale, true) ||
-        !Import(TEXT("Campaigns"), TC_Default)) return 1;
+        !Import(TEXT("Campaigns"), TC_Default) ||
+        !Import(TEXT("Interiors"), TC_Default)) return 1;
     FAssetCompilingManager::Get().FinishAllCompilation();
 
     for (int32 Index = 0; Index < static_cast<int32>(Surface::Count); ++Index) {

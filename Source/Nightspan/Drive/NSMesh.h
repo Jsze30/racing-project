@@ -6,7 +6,7 @@ namespace night {
 // Surface ordinals also select landscape and sign textures in the two render paths.
 enum class Surface : std::uint8_t {
     Plain, Asphalt, Concrete, FacadeA, FacadeB, Metal, Marking,
-    Glass, Water, Letters, Paint, Rubber, Spill, Sky, Campaign, Shade, Count
+    Glass, Water, Letters, Paint, Rubber, Spill, Sky, Campaign, Shade, Interior, Count
 };
 using RGB=std::uint32_t;
 struct Mat {
@@ -59,6 +59,8 @@ struct Geo {
     // Local read direction runs from the viewer's left to right. Face normal = cross(Up,read).
     // Campaigns in order: Saltglass, Wakebell, Helix, Three Ladles, Rimehook, Vesper, Fathomfold, Kite.
     void poster(V3 center,V3 read,int campaign,float width,float height,float power=5.f);
+    // Office, housing, retail and civic room backdrops, four variants per row.
+    void interior(V3 center,V3 read,int room,float width,float height,float power=3.f);
 };
 struct Lamp {
     V3 p{};
@@ -87,6 +89,8 @@ void skylineGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void elevatedTransit(Tile& out,const City& city,const Cell& cell,int detail);
 void signalGeometry(Mesh& out,const City& city,V3 focus,double time);
 void cityMotion(Mesh& out,const City& city,V3 focus,double time,int detail);
+void streetLife(Mesh& out,const City& city,V3 focus,double time,int detail);
+void roadMist(Mesh& out,const City& city,const Vehicle& player,double time,int detail);
 
 // Vehicle-local +X forward, +Y right. Wheel center X = +/- wheelbase/2 at rest.
 // Body geometry is built once per model. Glass may be omitted for an open cockpit view.

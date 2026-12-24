@@ -15,7 +15,35 @@ if [[ ! -x "$editor" || ! -x "$batch/Mac/Build.sh" ]]; then
     exit 1
 fi
 
+prepare_icon() {
+    local source="Content/SourceArt/Identity/Nightspan.png"
+    local assets="Build/Mac/Resources/Assets.xcassets" size scale raster filename separator=""
+    local icons="$assets/AppIcon.appiconset"
+    if [[ -s "$icons/Contents.json" && "$icons/Contents.json" -nt "$source" &&
+          "$icons/Contents.json" -nt "$0" ]]; then
+        return
+    fi
+    mkdir -p "$icons"
+    printf '%s\n' '{"info":{"author":"xcode","version":1}}' > "$assets/Contents.json"
+    {
+        printf '{"images":['
+        for size in 16 32 128 256 512; do
+            for scale in 1 2; do
+                raster=$((size * scale))
+                filename="Nightspan-${size}@${scale}x.png"
+                sips -z "$raster" "$raster" "$source" --out "$icons/$filename" >/dev/null
+                printf '%s{"idiom":"mac","size":"%sx%s","scale":"%sx","filename":"%s"}' \
+                    "$separator" "$size" "$size" "$scale" "$filename"
+                separator=","
+            done
+        done
+        printf '],"info":{"author":"xcode","version":1}}\n'
+    } > "$icons/Contents.json.tmp"
+    mv "$icons/Contents.json.tmp" "$icons/Contents.json"
+}
+
 build_target() {
+    prepare_icon
     "$batch/Mac/Build.sh" "$1" Mac "$2" -Project="$project" -WaitMutex \
         -MaxParallelActions=2 -NoUBA -NoUBALocal -NoHotReloadFromIDE
 }
@@ -23,7 +51,7 @@ build_target() {
 author_materials() {
     "$editor" "$project" -run=AuthorCity -AllowCommandletRendering -RenderOffscreen \
         -unattended -nosplash -NoP4 -NoSound -NoLiveCoding -stdout "$shader_options"
-    for i in {0..15}; do
+    for i in {0..16}; do
         test -s "Content/Generated/M_NS_$i.uasset"
     done
 }
@@ -38,6 +66,7 @@ package_game() {
 }
 
 case "$mode" in
+    Icon) prepare_icon ;;
     Editor) build_target NightspanEditor Development ;;
     Materials) author_materials ;;
     Play)
@@ -51,7 +80,7 @@ case "$mode" in
         package_game "$mode"
         ;;
     *)
-        echo "Usage: Tools/Build/mac.sh [Editor|Materials|Play|Development|Shipping]" >&2
+        echo "Usage: Tools/Build/mac.sh [Icon|Editor|Materials|Play|Development|Shipping]" >&2
         exit 2
         ;;
 esac
