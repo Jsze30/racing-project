@@ -13,17 +13,19 @@ body {
 }
 
 main {
-  --edge: clamp(1.25rem, 5vmin, 4rem);
+  --edge: clamp(1rem, 4.5vmin, 4rem);
+  --left: max(var(--edge), env(safe-area-inset-left));
   position: relative;
   isolation: isolate;
   box-sizing: border-box;
   min-height: 100vh;
   min-height: 100dvh;
   display: grid;
-  justify-items: center;
-  align-content: start;
-  padding: calc(15vh + env(safe-area-inset-top)) max(6vw, env(safe-area-inset-right))
-           calc(5rem + env(safe-area-inset-bottom)) max(6vw, env(safe-area-inset-left));
+  justify-items: start;
+  align-content: end;
+  gap: clamp(.625rem, 1.6vmin, 1.25rem);
+  padding: env(safe-area-inset-top) max(var(--edge), env(safe-area-inset-right))
+           calc(var(--edge) + env(safe-area-inset-bottom)) var(--left);
 }
 
 picture, video {
@@ -38,55 +40,66 @@ picture img, video {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  opacity: .88;
+  /* Leave road beside the car on narrow landscapes and below it on ultrawides. */
+  object-position: 39% 76%;
 }
 
-video:not(.ready), picture:has(+ video.ready) {
-  visibility: hidden;
+video {
+  opacity: 0;
+}
+
+video.ready {
+  opacity: 1;
+  transition: opacity .2s;
+}
+
+h1, a {
+  box-sizing: border-box;
+  max-width: 100%;
+  background: rgb(8 15 24 / 56%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  backdrop-filter: blur(22px) saturate(150%);
+  border: 1px solid rgb(227 242 255 / 24%);
+  box-shadow: inset 0 1px rgb(255 255 255 / 13%),
+              inset 0 -1px rgb(0 0 0 / 22%),
+              0 6px 20px rgb(0 5 14 / 22%);
 }
 
 h1 {
-  width: min(100%, 66vw, 115vh, 84rem);
   margin: 0;
-  filter: drop-shadow(0 2px 12px rgb(0 0 0 / 55%));
+  width: clamp(11rem, 34vw - var(--left), 40rem);
+  padding: clamp(.75rem, 2vmin, 1.625rem) clamp(.875rem, 2.7vmin, 2.25rem);
+  border-radius: clamp(.875rem, 2.25vmin, 1.625rem);
 }
 
-svg {
+h1 svg {
   display: block;
   width: 100%;
 }
 
-a, button {
-  box-sizing: border-box;
-  border: 0;
-  border-radius: 2px;
-  font: inherit;
-  letter-spacing: .055em;
-  cursor: pointer;
-  text-decoration: none;
-  transition: color .18s, background-color .18s;
-}
-
 a {
-  margin-top: clamp(1.5rem, 4.5vmin, 3rem);
-  padding: 1rem 2.25rem;
-  color: #090e13;
-  background: #faf7ee;
-  box-shadow: 0 2px 16px rgb(0 0 0 / 20%);
-}
-
-button {
-  position: absolute;
-  right: max(var(--edge), env(safe-area-inset-right));
-  bottom: calc(var(--edge) + env(safe-area-inset-bottom));
-  min-width: 7rem;
+  display: flex;
+  align-items: center;
+  gap: .6em;
   min-height: 2.75rem;
-  background: rgb(9 14 19 / 78%);
-  color: inherit;
-  font-size: .9375rem;
+  padding: .8em 1.2em;
+  border-radius: clamp(.75rem, 1.65vmin, 1rem);
+  border-color: rgb(178 241 249 / 50%);
+  background: rgb(15 44 53 / 72%);
+  color: #f2feff;
+  font-size: clamp(.9375rem, 2vmin, 1.25rem);
+  letter-spacing: .025em;
+  text-decoration: none;
+  transition: border-color .16s, background-color .16s;
 }
 
-a:focus-visible, button:focus-visible {
+a svg {
+  width: 1.2em;
+  flex: none;
+  color: #a1f5fd;
+}
+
+a:focus-visible {
   outline: 3px solid white;
   outline-offset: 4px;
   box-shadow: 0 0 0 9px #090e13;
@@ -94,23 +107,45 @@ a:focus-visible, button:focus-visible {
 
 @media (hover: hover) {
   a:hover {
-    background: #f6bc78;
+    border-color: #a1f5fd;
+    background: rgb(23 79 89 / 84%);
+  }
+}
+
+a:active {
+  background: rgb(5 27 34 / 88%);
+}
+
+@media (orientation: landscape) and (max-width: 35rem) {
+  picture img, video {
+    object-position: 20% 76%;
   }
 
-  button:hover {
-    color: #090e13;
-    background: #faf7ee;
+  h1 {
+    width: 10rem;
+  }
+
+  a {
+    padding-inline: .8em;
   }
 }
 
 @media (orientation: portrait) {
+  picture img, video {
+    object-position: center bottom;
+  }
+
   h1 {
-    width: 100%;
+    width: min(78vw, 50vh, 32rem);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  a, button {
+  video {
+    display: none;
+  }
+
+  a {
     transition: none;
   }
 }

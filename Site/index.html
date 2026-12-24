@@ -16,8 +16,8 @@
       <source media="(orientation: portrait)" srcset="poster-mobile.jpg?v=9533db5">
       <img src="poster.jpg?v=9533db5" alt="" fetchpriority="high">
     </picture>
-    <video id="drive" muted playsinline loop
-           disablepictureinpicture aria-hidden="true"></video>
+    <video autoplay muted playsinline loop disablepictureinpicture
+           disableremoteplayback aria-hidden="true"></video>
     <h1>
       <svg viewBox="0 0 1007 80" role="img" aria-label="Nightspan" fill="currentColor">
         <g transform="matrix(1 0 -.18 1 14.5 0)">
@@ -33,56 +33,58 @@
         </g>
       </svg>
     </h1>
-    <a href="https://github.com/Jsze30/racing-project/archive/refs/heads/main.zip">Download source</a>
-    <button type="button" aria-controls="drive" hidden>Play video</button>
+    <a href="https://github.com/Jsze30/racing-project/archive/refs/heads/main.zip">
+      <!-- Phosphor Download Simple Bold, MIT License
+      Copyright (c) 2023 Phosphor Icons
+
+      Permission is hereby granted, free of charge, to any person obtaining a copy
+      of this software and associated documentation files (the "Software"), to deal
+      in the Software without restriction, including without limitation the rights
+      to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+      copies of the Software, and to permit persons to whom the Software is
+      furnished to do so, subject to the following conditions:
+
+      The above copyright notice and this permission notice shall be included in all
+      copies or substantial portions of the Software.
+
+      THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+      IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+      FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+      AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+      LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+      OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+      SOFTWARE.
+      -->
+      <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true">
+        <path d="M228,144v64a12,12,0,0,1-12,12H40a12,12,0,0,1-12-12V144a12,12,0,0,1,24,0v52H204V144a12,12,0,0,1,24,0Zm-108.49,8.49a12,12,0,0,0,17,0l40-40a12,12,0,0,0-17-17L140,115V32a12,12,0,0,0-24,0v83L96.49,95.51a12,12,0,0,0-17,17Z"/>
+      </svg>
+      Download source
+    </a>
   </main>
   <script>
     const drive = document.querySelector('video');
-    const control = document.querySelector('button');
     const motion = matchMedia('(prefers-reduced-motion: reduce)');
     const portrait = matchMedia('(orientation: portrait)');
-    const movie = () => portrait.matches ? 'drive-mobile.mp4?v=9533db5' : 'drive.mp4?v=9533db5';
-
-    function updateControl() {
-      control.hidden = Boolean(drive.error);
-      const action = drive.paused ? 'Play' : 'Pause';
-      control.textContent = action + ' video';
-    }
-
-    function play() {
-      if (!drive.hasAttribute('src')) drive.src = movie();
-      drive.play().catch(updateControl);
-    }
+    const showPoster = () => drive.classList.remove('ready');
 
     function syncMotion() {
+      showPoster();
       if (motion.matches) {
-        // Restore the poster and defer downloading video until Play.
         drive.removeAttribute('src');
         drive.load();
-      } else {
-        play();
+        return;
       }
-      updateControl();
+
+      const time = drive.currentTime;
+      drive.src = portrait.matches ? 'drive-mobile.mp4?v=9533db5' : 'drive.mp4?v=9533db5';
+      drive.currentTime = time;
     }
 
-    drive.addEventListener('play', updateControl);
-    drive.addEventListener('pause', updateControl);
-    drive.addEventListener('loadeddata', () => drive.classList.add('ready'));
-    drive.addEventListener('emptied', () => drive.classList.remove('ready'));
-    drive.addEventListener('error', updateControl);
-    control.addEventListener('click', () => {
-      if (drive.paused) play();
-      else drive.pause();
-    });
+    drive.addEventListener('playing', () => drive.classList.add('ready'));
+    drive.addEventListener('pause', showPoster);
+    drive.addEventListener('error', showPoster);
     motion.addEventListener('change', syncMotion);
-    portrait.addEventListener('change', () => {
-      if (!drive.hasAttribute('src')) return;
-      const resume = !drive.paused;
-      const time = drive.currentTime;
-      drive.src = movie();
-      drive.currentTime = time;
-      if (resume) play();
-    });
+    portrait.addEventListener('change', syncMotion);
     syncMotion();
   </script>
 </body>
