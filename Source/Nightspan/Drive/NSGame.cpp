@@ -8,11 +8,10 @@ float interpolateAngle(float a, float b, float t) {
 }
 
 bool validPose(const Vehicle& v) {
-    // Wheel-only suspension cannot support an inverted chassis. Do not
-    // pass a diverging pose into traffic queries or camera interpolation.
+    // Never pass a nonfinite pose into the spatial index or camera.
     return std::isfinite(len2(v.p)) && std::isfinite(len2(v.velocity)) &&
-           std::isfinite(v.yaw) && std::abs(v.pitch) < Pi && std::abs(v.roll) < Pi &&
-           std::isfinite(v.heave) && v.heave >= -2.f;
+           std::isfinite(v.yaw) && std::isfinite(v.pitch) && std::isfinite(v.roll) &&
+           std::isfinite(v.heave) && v.heave >= -2.f && v.heave < 100.f;
 }
 
 void changeDirection(Game& game) {
@@ -43,7 +42,10 @@ void sampleControls(Game& game, Controls raw) {
     }
     // Space can arrive on the same tick that the driver releases W or S.
     const bool releasingKey = input.directional && raw.throttle == 0 && raw.brake == 0;
-    if ((raw.directional || releasingKey) && (raw.brake > 0 || raw.handbrake)) {
+    const bool drift=raw.handbrake && !spec(player.model).bike && player.gear>0 && player.speed()>3.f &&
+                     (std::abs(raw.steer)>.05f || std::abs(player.yawRate)>.25f ||
+                      std::abs(cross(dir(player.yaw),player.velocity.xy()))>1.f);
+    if ((raw.directional || releasingKey) && (raw.brake>0 || (raw.handbrake && !drift))) {
         raw.throttle = input.throttle = 0;
         player.accelDemand = 0;
     }
@@ -237,6 +239,7 @@ int trafficTarget(const City& city, const Vehicle& player, Traffic::Density dens
 
 void Game::setTraffic(Density preset) {
     if (preset==traffic.density) return;
+    if (traffic.density==Density::Off && traffic.cars.empty()) traffic.populateNearby=true;
     traffic.density=preset;
     traffic.decisionClock=0;
     // Let the next driving tick apply Off. Browsing past it in Pause is reversible.
@@ -371,6 +374,10 @@ void Game::notify(std::string text) {
 
 void Game::setVehicle(Model model, Spawn spawn) {
     breakTireMarks();
+    if (len2(player.p-spawn.p)>150.f*150.f || std::abs(player.p.z-spawn.p.z)>18.f) {
+        traffic.populateNearby=true;
+        traffic.decisionClock=0;
+    }
     player = spawnVehicle(model, spawn);
     lastRoad = spawn;
     accumulator = 0;
@@ -574,6 +581,21 @@ static void recoverUpright(Game& game) {
         // Bound coordinates before the spatial index converts them to integers.
         if (!(len2(origin.p) < 1.e8f) || !std::isfinite(origin.yaw)) continue;
         const Hit here = city.sample(origin.p, origin.road);
+        // Keep an overturned vehicle on its landing apron, even when a
+        // viaduct directly overhead is the closest mapped road in plan.
+        if (!here.valid() || here.distance>here.halfWidth || std::abs(here.groundZ-origin.p.z)>1.f) {
+            const float floor=city.driveHeight(origin.p,here);
+            if (std::abs(floor-origin.p.z)<.35f && here.valid()) {
+                const Spawn local{{origin.p.xy(),floor},origin.yaw,here.road};
+                Vehicle probe=spawnVehicle(game.player.model,local);
+                integrateVehicle(probe,{},city,FixedDt,game.weather.wet);
+                constrainVehicle(probe,city,local.p,FixedDt);
+                bool stable=len2(probe.p-local.p)<.0001f;
+                for (int w=0;w<4;w+=spec(probe.model).bike ? 2 : 1) stable&=probe.wheels[w].contact;
+                for (const auto& car:game.traffic.cars) stable&=len2(local.p-car.p)>spawnClearRadius*spawnClearRadius;
+                if (stable) {spawn=local;break;}
+            }
+        }
         if (!here.valid() || here.distance > city.roads[here.road].edgeRadius() ||
             std::abs(here.groundZ - origin.p.z) > 1.f) continue;
         game.lastRoad = {origin.p, origin.yaw, here.road};
@@ -583,7 +605,10 @@ static void recoverUpright(Game& game) {
     if (spawn.road < 0) spawn = city.garage;
     game.setVehicle(game.player.model, spawn);
     game.previous.damage = game.player.damage = damage;
-    game.notify(spawn.road == city.garage.road ? "West Quay Garage" : "Back on " + city.roads[spawn.road].name);
+    if (std::abs(city.sample(spawn.p,spawn.road).groundZ-spawn.p.z)>1.f) {
+        game.lastRoad=saved;
+        game.notify("Wheels down");
+    } else game.notify(spawn.road == city.garage.road ? "West Quay Garage" : "Back on " + city.roads[spawn.road].name);
 }
 
 Spawn Game::waypoint(V2 target, int preferRoad) const {
@@ -618,6 +643,8 @@ static void animateColumn(Vehicle& v, float dt) {
 // useful reference. Carry the body's existing velocity through free fall,
 // then shed momentum against the water for one full second before recovery.
 static void enterWater(Vehicle& v) {
+    v.freeTime=-1;
+    v.tumbling=false;
     v.overboard=true;
     v.p.z+=v.heave;
     v.velocity.z+=v.heaveRate;
@@ -701,12 +728,21 @@ void Game::frame(float delta, Controls raw) {
             advanceOverboard(player,FixedDt);
         } else {
             sampleControls(*this, raw);
-            integrateVehicle(player, filtered, *city, FixedDt, weather.wet, handling);
+            if (player.freeMotion()) advanceFlight(player,*city,filtered,FixedDt);
+            else integrateVehicle(player, filtered, *city, FixedDt, weather.wet, handling);
             if (!spec(player.model).bike) animateColumn(player,FixedDt);
         }
         if (validPose(player)) {
-            traffic.tick(*city, player, seconds, FixedDt, trafficTarget(*city, player, traffic.density), previous.p);
-            if (!player.overboard) recordTireMarks();
+            const V3 from=player.freeMotion() ? previous.body().origin : previous.p;
+            traffic.tick(*city, player, seconds, FixedDt, trafficTarget(*city, player, traffic.density), from);
+            if (!previous.freeMotion()) beginFlight(player,previous);
+            if (player.freeMotion()) {
+                if (!previous.freeMotion()) breakTireMarks();
+                if (player.restTime>.65f || player.freeTime>(player.tumbling ? 5.5f : 7.f)) {
+                    recoverUpright(*this);
+                    return;
+                }
+            } else if (!player.overboard) recordTireMarks();
             const auto& now = player.damage;
             const auto& before = previous.damage;
             if (before.heat<.7f && now.heat>=.7f) {
@@ -725,7 +761,7 @@ void Game::frame(float delta, Controls raw) {
             const Hit here = city->sample(player.p, player.road);
             const bool onRoad = here.valid() && here.distance <= here.halfWidth &&
                                 std::abs(here.groundZ - player.p.z) < 1.f;
-            if (!player.overboard && onRoad && (here.road != lastRoad.road || len2(player.p - lastRoad.p) > 100.f)) {
+            if (!player.overboard && !player.freeMotion() && onRoad && (here.road != lastRoad.road || len2(player.p - lastRoad.p) > 100.f)) {
                 const Road& road = city->roads[here.road];
                 const float margin = std::min(14.f, road.length() * .45f);
                 const bool forward = road.oneWay || dot(dir(player.yaw), here.tangent.xy()) >= 0;
@@ -761,9 +797,10 @@ void Game::frame(float delta, Controls raw) {
         const int destination = nav.destination;
         nav.update(*city, player, FixedDt);
         confirmArrival(*this, destination);
-        rig.cut = cut;
-        rig.update(player, *city, filtered, screen, view, FixedDt);
-        if (cut) lastLens = rig.lens;
+        const bool change=cut || (player.tumbling!=previous.tumbling && view!=View::Chase);
+        rig.cut = change;
+        rig.update(player, *city, filtered, screen, player.tumbling ? View::Chase : view, FixedDt);
+        if (change) lastLens = rig.lens;
     }
     restoreScenery(delta);
 }
@@ -807,8 +844,26 @@ void Game::selectLevel(int level) {
     mapMoved = true;
 }
 
-void Game::pinAt(V2 world, int preferRoad) {
+const Jump* Game::mapJump() const {
+    if (movingPin())
+        for (const auto& jump:Jumps)
+            if (mapPin.name==jump.name) return &jump;
+    return nullptr;
+}
+
+void Game::pinAt(V2 world, int preferRoad, float markerRadius) {
     if (!inMap()) return;
+    if (preferRoad<0) {
+        for (const Jump& jump:Jumps) {
+            if (len2(world-jump.marker())>markerRadius*markerRadius) continue;
+            mapCursor=world;
+            const Spawn turn=waypoint(jump.entrance,jump.road);
+            mapLevels.assign(1,turn);
+            selectLevel(0);
+            mapPin.name=jump.name;
+            return;
+        }
+    }
     const bool nudge = movingPin() && !mapLevels.empty() && preferRoad<0 && len2(world-mapCursor)<22.f*22.f;
     mapCursor = chartBounds(world);
     const Spawn nearest = waypoint(mapCursor,preferRoad);
@@ -824,7 +879,7 @@ void Game::pinAt(V2 world, int preferRoad) {
             const V3 a = road.path[span.segment], delta = road.path[span.segment+1]-a;
             const float u = sat(dot(mapCursor-a.xy(),delta.xy())/std::max(.0001f,len2(delta.xy())));
             const V3 foot = a+delta*u;
-            const float reach = road.halfWidth+3.f;
+            const float reach = std::max(road.halfWidth+3.f,16.f);
             if (len2(foot.xy()-mapCursor)>reach*reach) continue;
             // At-grade arms, seams and merges share one button entry.
             if (std::any_of(mapLevels.begin(),mapLevels.end(),[&](const Spawn& s) {
@@ -969,6 +1024,16 @@ void Game::action(Action command,const Controls* pedals) {
             if (!mapGoal()) pinAt(mapCenter);
             const auto* stop = mapGoal();
             if (!stop) return;
+            if (const Jump* jump=mapJump()) {
+                const V3 start=jump->start();
+                const Spawn fallback=mapLevels.front();
+                if (nav.destination==Navigation::Custom && atStop(fallback.p,nav.pin.p)) nav={};
+                setVehicle(player.model,{start,heading(jump->direction),city->sample(start).road});
+                lastRoad=fallback;
+                show(*this,Screen::Drive);
+                notify(std::string(jump->name)+"    Full throttle straight ahead");
+                return;
+            }
             const Spawn target = movingPin() && !mapLevels.empty() ? mapLevels[mapLevel] :
                                  waypoint(stop->p.xy(), city->sample(stop->p).road);
             if (target.road < 0) return;
@@ -1160,8 +1225,8 @@ Vehicle Game::visible() const {
     Vehicle v = player;
     v.p = lerp(previous.p, player.p, f);
     v.yaw = interpolateAngle(previous.yaw, player.yaw, f);
-    v.pitch = lerp(previous.pitch, player.pitch, f);
-    v.roll = lerp(previous.roll, player.roll, f);
+    v.pitch = interpolateAngle(previous.pitch, player.pitch, f);
+    v.roll = interpolateAngle(previous.roll, player.roll, f);
     v.heave = lerp(previous.heave, player.heave, f);
     v.steerAngle = lerp(previous.steerAngle, player.steerAngle, f);
     v.columnAngle = lerp(previous.columnAngle, player.columnAngle, f);

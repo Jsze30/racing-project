@@ -66,6 +66,62 @@ struct Footprint {
     float yaw=0, height=0; // Local +X points out onto the street.
     Fixture fixture=Fixture::Solid;
 };
+// Port maintenance launches share one profile for rendering, tire contact and the atlas.
+// Distance runs from the level toe to the lip. The lead is a parabolic grade transition.
+struct Jump {
+    std::string_view name;
+    V3 toe;
+    V2 direction;
+    float length, width, lead, grade;
+    V2 entrance; // GPS ends at the street turn, even when a flyover spans the ramp.
+    int road;
+    float runup=34.f;
+    bool compact() const {return length<20.f;}
+    V3 start() const {return at(compact() ? -runup : -100.f);}
+    V2 marker() const {return at(.5f*length).xy();}
+    bool over(V2 point) const {
+        const V2 delta=point-toe.xy();
+        const float s=dot(delta,direction);
+        return s>=0 && s<=length && std::abs(cross(direction,delta))<=.5f*width;
+    }
+    float rise(float s) const {
+        s = clamp(s,0.f,length);
+        return grade * (s < lead ? .5f*s*s/lead : s-.5f*lead);
+    }
+    V3 at(float s,float offset=0) const {
+        return toe+V3{direction*s+right(direction)*offset,rise(s)};
+    }
+};
+inline constexpr std::array<Jump,27> Jumps{{
+    {"Ballast Cut",{-837.75f,701,5.74f},{0,-1},32,5.2f,12,.14f,{-898.475f,904.000f},162},
+    {"Millrace Transfer",{2033,1366,5.74f},{-1,0},38,5.5f,16,.128f,{2396.525f,1328.000f},311},
+    {"Station Freight",{1552,-1359,5.74f},{-1,0},36,5.2f,16,.135f,{2341.525f,-1335.000f},306},
+    {"Sterling Vault",{-2139,-660,5.74f},{-1,0},14,4.4f,8,.12f,{-2076.000f,-661.525f},23,29.f},
+    {"Glass Matinee",{-1097,-142,5.74f},{0.065f,0.997885264f},14,4.4f,8,.12f,{-1101.525f,-204.000f},29,29.f},
+    {"Tide Ledger",{-839,-670.5f,5.74f},{1,0},14,4.4f,8,.12f,{-898.475f,-646.500f},14},
+    {"Lost Pier",{-816,233.69357f,5.74f},{0.5f,0.866025404f},14,4.4f,8,.12f,{-871.000f,186.325f},297},
+    {"Cinder Crates",{-2343.5061f,234.09184f,5.74f},{0.258819045f,0.965925826f},14,4.4f,8,.12f,{-2382.000f,181.525f},303},
+    {"Night Catch",{-2826,464,5.74f},{1,0},14,4.4f,8,.12f,{-2893.675f,488.000f},229},
+    {"Ferry Wake",{-913.5f,1180,5.74f},{-0.148340453f,0.988936353f},14,4.4f,8,.12f,{-901.525f,1076.000f},249},
+    {"Empty Bins",{-1580,1099,5.74f},{-1,0},14,4.4f,8,.12f,{-1476.000f,1098.475f},247},
+    {"Gate Watch",{-1697.5f,2103,5.74f},{0.707106781f,0.707106781f},14,4.4f,8,.12f,{-1781.864f,2057.382f},356},
+    {"Gauge Run",{-232,1093,5.74f},{1,0},14,4.4f,8,.12f,{-298.475f,1117.000f},251},
+    {"Pile Driver",{382,1373,5.74f},{0,-1},14,4.4f,8,.12f,{301.525f,1453.000f},252},
+    {"Inland Echo",{-167,1492,5.74f},{0.6f,0.8f},14,4.4f,8,.12f,{-298.475f,1444.000f},251},
+    {"Clay Slip",{851,842,5.74f},{-0.7071067812f,0.7071067812f},14,4.4f,8,.12f,{898.475f,769.000f},205},
+    {"Rivet Press",{2465,470,5.74f},{1,0},14,4.4f,8,.12f,{2400.199f,493.776f},309},
+    {"Gate Freight",{1996,1825,5.74f},{0,1},14,4.4f,8,.12f,{2020.000f,1758.475f},311},
+    {"Twin Pens",{845,-661.525f,5.74f},{-1,0},14,4.4f,8,.12f,{924.000f,-661.525f},54},
+    {"Flint Relay",{1798.475f,-125,5.74f},{0,1},14,4.4f,8,.12f,{1798.475f,-204.000f},70},
+    {"Pressure Lock",{1158,-17.5f,5.74f},{1,0},14,4.4f,8,.12f,{901.525f,6.500f},230},
+    {"Ticket Punch",{957,-1438,5.74f},{1,0},14,4.4f,8,.12f,{901.525f,-1414.000f},242},
+    {"Sleeper Spur",{847.02314f,-1828.16829f,5.74f},{-0.882947593f,-0.469471563f},14,4.4f,8,.12f,{924.000f,-1801.525f},337},
+    {"Night Edition",{1562,-1714.5f,5.74f},{1,0},14,4.4f,8,.12f,{1506.325f,-1690.500f},244},
+    {"Mint Signal",{-2302,-1220,5.74f},{0,-1},14,4.4f,8,.12f,{-2098.475f,-876.000f},12},
+    {"Bronze Beam",{-1655,-1112,5.74f},{-1,0},14,4.4f,8,.12f,{-1496.875f,-876.000f},7},
+    {"Fir Bend",{-2670,-1680,5.74f},{1,0},14,4.4f,8,.12f,{-2098.475f,-876.000f},12}
+}};
+
 struct Breakage {
     Footprint source;
     V2 direction{}; // horizontal unit of motion
@@ -105,7 +161,7 @@ struct Cell {
     std::vector<Lot> yards; // Open spaces between buildings, indexed after street fixtures.
     std::vector<Curb> curbs;
     std::vector<std::array<V3,3>> ground; // Driveable relief triangles. The flat quay needs no storage.
-    std::vector<std::array<V3,3>> promenades; // Clipped, level interiors of closed city blocks.
+    std::vector<std::array<V3,3>> promenades; // Clipped footprints of closed city blocks.
     bool onPromenade(V2 point) const;
     std::vector<Footprint> fixtures; // Street hardware, independent of streamed visual detail.
 };
@@ -165,6 +221,41 @@ struct City {
     void indexRoads();
     void indexLots();
 };
+
+// Follow the district grid only where its raised edge changes grade. Both
+// the mesh and the contact plane use fractions of the original curb panel.
+template<class Emit>
+inline void apronSections(const City& city,V3 a,V3 b,V2 runA,V2 runB,Emit emit) {
+    const V2 u=a.xy()+runA,v=b.xy()+runB;
+    float z=city.landHeight(u);
+    const float end=city.landHeight(v);
+    V3 start=a;
+    float from=0;
+    if (len2(runA-runB)==0 && (u.x==v.x || u.y==v.y)) {
+        constexpr int steps=16; // Row-major triangle pairs in districtPaving.
+        constexpr float step=CellSize/steps;
+        const bool row=u.y==v.y;
+        const float p=row ? u.x : u.y,q=row ? v.x : v.y;
+        const float stride=p<q ? step : -step;
+        for (float cut=(std::floor(p/stride)+1)*stride; (cut-q)*stride<0; cut+=stride) {
+            const V2 point=row ? V2{cut,u.y} : V2{u.x,cut};
+            auto owner=city.cells.find(cellKey(cellCoord(point.x),cellCoord(point.y)));
+            if (owner==city.cells.end() || owner->second.ground.size()!=2*steps*steps ||
+                !owner->second.onPromenade(point)) continue;
+            const float t=(cut-p)/(q-p),height=city.landHeight(point);
+            // Compare against the next grid line, or the end of a short panel.
+            const float next=std::min(1.f,(cut+stride-p)/(q-p));
+            const float nextZ=next==1 ? end : city.landHeight(lerp(u,v,next));
+            if (std::abs(height-lerp(z,nextZ,(t-from)/(next-from)))<=.00001f) continue;
+            const V3 mid=lerp(a,b,t);
+            emit(start,mid,z,height,from,t);
+            start=mid;
+            z=height;
+            from=t;
+        }
+    }
+    emit(start,b,z,end,from,1.f);
+}
 
 // Pure map functions. The road author defines the coastline and base terrain.
 bool waterAt(V2 p);

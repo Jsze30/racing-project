@@ -566,7 +566,7 @@ static float curbPanel(V2 point,V3 a,V3 b,V3 c,V3 d,V2* slope) {
 }
 
 // The curb index splits a driveway at each wing and rim. The apron behind
-// it spans the entire parent panel, with one terrain sample at either end.
+// it follows the parent panel, split only at the same grade breaks as the mesh.
 static float rearApron(const City& city,V2 point,const std::vector<Curb>& curbs,
                        const Curb& curb,V2* slope) {
     const Curb* first=&curb;
@@ -575,9 +575,17 @@ static float rearApron(const City& city,V2 point,const std::vector<Curb>& curbs,
         while (first!=&curbs.front() && first[-1].driveway && len2(first[-1].b-first->a)==0) --first;
         while (last!=&curbs.back() && last[1].driveway && len2(last->b-last[1].a)==0) ++last;
     }
-    const V3 a=first->backA+Up*Curb::top,b=last->backB+Up*Curb::top;
     const V2 runA=first->runA,runB=last->runB;
-    const float zA=city.landHeight(a.xy()+runA),zB=city.landHeight(b.xy()+runB);
+    V3 a,b;
+    float zA=0,zB=0;
+    apronSections(city,first->backA+Up*Curb::top,last->backB+Up*Curb::top,runA,runB,
+                  [&](V3 start,V3 end,float startZ,float endZ,float from,float) {
+        if (from>0 && cross(runA,point-start.xy())>0) return;
+        a=start;
+        b=end;
+        zA=startZ;
+        zB=endZ;
+    });
     V3 p=a,q=b,u,v;
     for (float t:{.15f,.33f,.67f,.85f,1.f}) {
         const float fall=smooth(0,1,t);
@@ -675,7 +683,26 @@ static bool curbSupport(const City& city,V3 p,const Hit& hit,float radius,float&
     return false;
 }
 
+
+// The upper limit prevents a vehicle on a bridge from riding the launch below it.
+// Reaching over the end with a front tire is allowed, approaching the solid back is not.
+static bool launchHeight(V3 p,float& z,V2* slope=nullptr) {
+    if (p.z<4.7f || p.z>10.9f) return false;
+    for (const Jump& jump : Jumps) {
+        const V2 delta=p.xy()-jump.toe.xy();
+        if (std::abs(delta.x)>41 || std::abs(delta.y)>41 || !jump.over(p.xy())) continue;
+        const float s=dot(delta,jump.direction);
+        z=jump.toe.z+jump.rise(s);
+        if (p.z<z-.95f) continue;
+        if (slope) *slope=jump.direction*(jump.grade*sat(s/jump.lead));
+        return true;
+    }
+    return false;
+}
+
 float City::driveHeight(V3 p, const Hit& hit, V2* slope) const {
+    float launch;
+    if (launchHeight(p,launch,slope)) return launch;
     if (!hit.valid() || std::abs(p.z-hit.groundZ)>1.f) return landHeight(p.xy(),slope);
     const Road& road=roads[hit.road];
     float height;
@@ -702,6 +729,8 @@ float City::driveHeight(V3 p, const Hit& hit, V2* slope) const {
 }
 
 float City::tireHeight(V3 p, const Hit& road, float radius) const {
+    float launch;
+    if (launchHeight(p,launch)) return launch;
     const float ground = road.groundZ;
     if (!road.valid() || std::abs(p.z-ground)>1.f) return landHeight(p.xy());
     const Road& span = roads[road.road];

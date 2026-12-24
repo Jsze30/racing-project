@@ -395,11 +395,41 @@ void drivewayWalk(Geo g,V3 p,V3 q,V3 r,V3 u,float h,float k,V2 origin,Mat slab,
     strip(a,b,r,u,x,y,rear,rear);
 }
 
+// Use the existing apron folds for the utility course, concrete and drain.
+// Cut a flush slot only where opposite edges translate exactly. Splitting
+// a twisted quad would choose a different diagonal from the tire surface.
+void apronFinish(Geo g,V3 p,V3 q,V3 v,V3 u,Mat mat,float& depth,V2 span,bool last,bool drain,int detail) {
+    const bool slot=drain && last;
+    const bool utility=depth==0;
+    if (utility) {
+        mat.color=mixColor(mat.color,0x46423e,detail ? .27f : .58f);
+        mat.rough=.74f;
+    } else if (slot) {
+        mat={detail ? 0x66696au : 0x575b5bu,.42f,.38f,0,Surface::Metal};
+    }
+    // Project split sections onto the original panel so their UVs meet
+    // even when the new fold changes the length of one sloping edge.
+    const bool split=span.y>0;
+    const float width=len(u-p);
+    V2 offset{span.x,depth/2.4f};
+    depth+=split ? len((u-p).xy()) : width;
+    if (!detail && (slot || (utility && !drain)) && width>.15f && len2((q-p)-(v-u))==0) {
+        const float cut=(slot ? .042f : .024f)/width;
+        const V3 a=lerp(p,u,cut),b=lerp(q,v,cut);
+        g.quad(p,q,b,a,slot ? Mat{0x202526,.41f} : Mat{0x383937,.75f});
+        p=a;
+        q=b;
+        offset.y+=width*cut/2.4f;
+    }
+    g.panel(p,q,v,u,mat,offset,{split ? span.y : len(q-p)/2.4f,offset.y},
+            {split ? span.y : len(v-u)/2.4f,depth/2.4f},{span.x,depth/2.4f});
+}
+
 // Walk with the street on the left. The lip, eased nose, scored slabs and
 // outer slope share a section. The back of the walk stays up at curb cuts.
 void curb(Geo g,const City& city,V3 a,V3 b,V3 outA,V3 outB,V3 backA,V3 backB,float hA,float hB,
           int detail,bool inlet=false,bool approach=false,bool capStart=false,bool capEnd=false,float service=-1,
-          std::span<const V3> cuts={}) {
+          std::span<const V3> cuts={},bool midblock=false) {
     const float length=len(b-a);
     if (length<.001f) return;
     const V2 runA=walkRun(city,a,backA),runB=walkRun(city,b,backB);
@@ -425,27 +455,33 @@ void curb(Geo g,const City& city,V3 a,V3 b,V3 outA,V3 outB,V3 backA,V3 backB,flo
     const V3 rearB=hasWalk ? backB+Up*Curb::top : rimB;
     constexpr Mat skirt{0x55585a,.7f,0,0,Surface::Concrete};
     const RGB distant=zone==Zone::Lantern ? 0x918780 : zone==Zone::Crown ? 0xa7aaac : 0x979892;
+    const bool finishWalk=midblock && len2(runA)>0 && len2(runB)>0;
     if (len2(runA)+len2(runB)>0) {
-        const float zA=city.landHeight(rearA.xy()+runA),zB=city.landHeight(rearB.xy()+runB);
         const Mat finish{mixColor(distant,skirt.color,.42f),.68f,0,0,Surface::Concrete};
-        V3 p=rearA,q=rearB;
-        float last=0;
-        auto band=[&](float t) {
-            const float fall=smooth(0,1,t);
-            const V3 u{rearA.xy()+runA*t,lerp(rearA.z,zA,fall)};
-            const V3 v{rearB.xy()+runB*t,lerp(rearB.z,zB,fall)};
-            g.quad(p,q,v,u,finish,{length/2.4f,.77f*(t-last)},{0,.77f*last});
-            // End the sloping apron along exactly the same contour as its top.
-            if (capStart && len2(runA)>0) g.quad(p,u,u-Up*.55f,p-Up*.55f,skirt);
-            if (capEnd && len2(runB)>0) g.quad(v,q,q-Up*.55f,v-Up*.55f,skirt);
-            p=u;
-            q=v;
-            last=t;
-        };
-        if (!detail) band(.15f);
-        if (detail<2) {band(.33f);band(.67f);}
-        if (!detail) band(.85f);
-        band(1);
+        apronSections(city,rearA,rearB,runA,runB,[&](V3 start,V3 end,float zA,float zB,float from,float to) {
+            V3 p=start,q=end;
+            const V2 span=from==0 && to==1 ? V2{} : V2{from,to}*(length/2.4f);
+            // A drop over 10% across a standard 1.85 m run needs a toe drain.
+            const bool drain=std::min(start.z-zA,end.z-zB)>.19f;
+            float last=0,depth=0;
+            auto band=[&](float t) {
+                const float fall=smooth(0,1,t);
+                const V3 u{start.xy()+runA*t,lerp(start.z,zA,fall)};
+                const V3 v{end.xy()+runB*t,lerp(end.z,zB,fall)};
+                if (finishWalk) apronFinish(g,p,q,v,u,finish,depth,span,t==1,drain,detail);
+                else g.quad(p,q,v,u,finish,{(to-from)*length/2.4f,.77f*(t-last)},{span.x,.77f*last});
+                // A grid break is internal to the apron. Only cap real ends.
+                if (capStart && from==0 && len2(runA)>0) g.quad(p,u,u-Up*.55f,p-Up*.55f,skirt);
+                if (capEnd && to==1 && len2(runB)>0) g.quad(v,q,q-Up*.55f,v-Up*.55f,skirt);
+                p=u;
+                q=v;
+                last=t;
+            };
+            if (!detail) band(.15f);
+            if (detail<2) {band(.33f);band(.67f);}
+            if (!detail) band(.85f);
+            band(1);
+        });
     } else if (detail<2) {
         g.quad(rearA,rearB,backB-Up*.4f,backA-Up*.4f,skirt,{length/2.4f,.23f});
     }
@@ -489,8 +525,13 @@ void curb(Geo g,const City& city,V3 a,V3 b,V3 outA,V3 outB,V3 backA,V3 backB,flo
     auto drop=[&](float x,float h){return Up*(h-lerp(hA,hB,x));};
     if (!detail) curbSections(knots,0,1,[&](float x,float y,float h,float k) {
         const V3 start=drop(x,h),end=drop(y,k);
+        Mat bevelFinish=cap;
+        if (finishWalk) {
+            bevelFinish.color=mixColor(cap.color,0xcac6ba,.36f);
+            bevelFinish.rough=.4f;
+        }
         g.quad(lerp(frontA,frontB,x)+start,lerp(frontA,frontB,y)+end,lerp(noseA,noseB,y)+end,
-               lerp(noseA,noseB,x)+start,cap,{(y-x)*length/1.2f,.024f},{x*length/1.2f,0});
+               lerp(noseA,noseB,x)+start,bevelFinish,{(y-x)*length/1.2f,.024f},{x*length/1.2f,0});
     });
     auto close=[&](V3 lip,V3 front,V3 nose,V3 rim,V3 rear,bool start) {
         auto fill=[&](V3 p,V3 q) {
@@ -509,8 +550,7 @@ void curb(Geo g,const City& city,V3 a,V3 b,V3 outA,V3 outB,V3 backA,V3 backB,flo
 
     // Keep the scores in the surface, including where a span crosses a cell.
     // World projection gives a 2.4 m concrete repeat through curved returns.
-    V2 origin{std::floor(a.x/2.4f)*2.4f,std::floor(a.y/2.4f)*2.4f};
-    auto uv=[&](V3 p){return (p.xy()-origin)/2.4f;};
+    const V2 origin{std::floor(a.x/2.4f)*2.4f,std::floor(a.y/2.4f)*2.4f};
     const int count=slabCount(length);
     Rng rng{mixBits(unsigned(std::lround(4*(a.x+3200))) ^ (unsigned(std::lround(4*(a.y+2700)))<<15))};
     // Keep the slab sequence identical when the narrow joints drop out.
@@ -533,20 +573,23 @@ void curb(Geo g,const City& city,V3 a,V3 b,V3 outA,V3 outB,V3 backA,V3 backB,flo
     };
     const float contrast=detail ? .55f : 1.f;
     const RGB cement=mixColor(walkColor(zone),distant,detail ? .22f : 0.f);
-    auto section=[&](float s,float t,Mat stone,Mat slab,float wetA,float wetB,bool lid) {
+    auto section=[&](float s,float t,Mat stone,Mat slab,float wetA,float wetB,bool lid,V2 base) {
+        auto uv=[&](V3 p){return (p.xy()-base)/2.4f;};
         curbSections(knots,s,t,[&](float x,float y,float h,float k) {
             const V3 start=drop(x,h),end=drop(y,k);
             const V3 p=lerp(rimA,rimB,x)+start,q=lerp(rimA,rimB,y)+end;
             const V3 r=lerp(rearA,rearB,y),u=lerp(rearA,rearB,x);
+            const auto block=g.mesh.vertices.size();
             g.quad(lerp(noseA,noseB,x)+start,lerp(noseA,noseB,y)+end,q,p,stone,
                    {(y-x)*length/1.2f,.16f},{x*length/1.2f,0});
+            if (finishWalk && !detail) dampen(g,block,0,0,.12f+.46f*wetB,.12f+.46f*wetA);
             if (!hasWalk) return;
             if (lid && x<=(s+t)*.5f && (s+t)*.5f<y)
                 return accessLid(g,{p,q,r,u},{lerp(rimA,rimB,s),lerp(rimA,rimB,t),
-                                               lerp(rearA,rearB,t),lerp(rearA,rearB,s)},origin,slab);
+                                               lerp(rearA,rearB,t),lerp(rearA,rearB,s)},base,slab);
             if (!cuts.empty()) {
                 const float wetX=lerp(wetA,wetB,(x-s)/(t-s)),wetY=lerp(wetA,wetB,(y-s)/(t-s));
-                return drivewayWalk(g,p,q,r,u,h,k,origin,slab,wetX,wetY,detail);
+                return drivewayWalk(g,p,q,r,u,h,k,base,slab,wetX,wetY,detail);
             }
             const auto first=g.mesh.vertices.size();
             g.panel(p,q,r,u,slab,uv(p),uv(q),uv(r),uv(u));
@@ -575,10 +618,23 @@ void curb(Geo g,const City& city,V3 a,V3 b,V3 outA,V3 outB,V3 backA,V3 backB,flo
         if (!detail && length>=1.2f) {
             const Mat joint{mixColor(0x22282b,cement,joints.range(.08f,.35f)),.65f};
             const float score=slabScore/length;
-            section(s,s+score,joint,joint,0,0,false);
+            // Water darkens the sealant between adjoining pours first.
+            const float seam=finishWalk ? std::max(wetA,wetB) : 0.f;
+            section(s,s+score,joint,joint,seam,seam,false,origin);
             s+=score;
         }
-        section(s,t,stone,slab,wetA,wetB,lid);
+        // Independent pours break up the aggregate at the saw cuts. Use
+        // the same 2.4 m texture scale and phase at both visible details.
+        V2 base=origin;
+        if (finishWalk && length>=1.2f) {
+            Rng pour{mixBits(rng.seed)};
+            base+=V2{pour.value(),pour.value()}*2.4f;
+            const float wear=pour.range(.04f,.29f);
+            stone.color=mixColor(stone.color,0xbcb8aa,wear);
+            stone.rough-=wear*.48f;
+            slab.color=mixColor(slab.color,0xada99f,wear*.55f);
+        }
+        section(s,t,stone,slab,wetA,wetB,lid,base);
     }
 }
 
@@ -670,10 +726,18 @@ void roadCurb(Geo g,const City& city,const Road& r,const PavingRow& a,const Pavi
     const auto [inlet,approach,service]=detail ? std::tuple{false,false,-1.f} :
                                                curbHardware(r,a,b,side,start,end,garage);
     const auto cuts=drivewayCuts(r,a.s,b.s,side,detail==2 && !g.mesh.layout);
+    // Clear the entire panel at driveways, painted approaches and launches.
+    const bool midblock=detail<2 && !garage && cityStreet(r) && cuts.empty() &&
+        a.s>=start+wearSetback && b.s<=r.length()-end-wearSetback &&
+        std::none_of(Jumps.begin(),Jumps.end(),[&](const Jump& jump) {
+            const V2 delta=(p.xy()+q.xy())*.5f-jump.toe.xy();
+            const float reach=190.f+4.f+.5f*len(q-p);
+            return len2(delta-jump.direction*clamp(dot(delta,jump.direction),0,jump.length))<=reach*reach;
+        });
     if (side>0) curb(g,city,p,q,u,v,backP,backQ,Curb::rise,Curb::rise,detail,
-                     inlet,approach,resume,stop,service,cuts);
+                     inlet,approach,resume,stop,service,cuts,midblock);
     else curb(g,city,q,p,v,u,backQ,backP,Curb::rise,Curb::rise,detail,
-              inlet,approach,stop,resume,service,cuts);
+              inlet,approach,stop,resume,service,cuts,midblock);
 }
 
 // The apron, turnout and motorway ramps all peel off to the right of a

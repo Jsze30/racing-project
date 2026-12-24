@@ -20,30 +20,26 @@ void groundPatch(Geo g,const City& city,V2 center,V2 size,Mat finish,float repea
     const V2 extent{std::abs(x.x)*half.x+std::abs(y.x)*half.y,
                     std::abs(x.y)*half.x+std::abs(y.y)*half.y};
     const V2 lo=origin-extent,hi=origin+extent;
-    // Yard placements inside a closed block sit behind the outer edge
-    // of its apron. Retain the finish height and phase on the raised base.
-    if (const auto owner=city.cells.find(cellKey(cellCoord(origin.x),cellCoord(origin.y)));
-        owner!=city.cells.end() && owner->second.onPromenade(origin)) {
-        level(6.f);
-        return;
-    }
+    const auto owner=city.cells.find(cellKey(cellCoord(origin.x),cellCoord(origin.y)));
+    const bool raised=owner!=city.cells.end() && owner->second.onPromenade(origin);
     // Reclaimed land has no relief mesh. Most small marks stay in one such cell.
-    if (cellCoord(lo.x)==cellCoord(hi.x) && cellCoord(lo.y)==cellCoord(hi.y)) {
-        const auto it=city.cells.find(cellKey(cellCoord(lo.x),cellCoord(lo.y)));
-        if (it!=city.cells.end() && it->second.ground.empty()) {
-            level(Shelf);
-            return;
-        }
+    if (owner!=city.cells.end() && owner->second.ground.empty() &&
+        cellCoord(lo.x)==cellCoord(hi.x) && cellCoord(lo.y)==cellCoord(hi.y)) {
+        level(raised ? 6.f : Shelf);
+        return;
     }
 
     // Check every node under the bounds. Four equal corners can hide a crest.
     constexpr float step=8.f;
     const int left=int(std::floor(lo.x/step)),rightEdge=int(std::ceil(hi.x/step));
     const int bottom=int(std::floor(lo.y/step)),top=int(std::ceil(hi.y/step));
+    // A yard sits entirely behind its apron, but a grid corner may lie
+    // beyond it. Lift the whole patch without changing the terrain slopes.
+    if (raised) g.frame.origin.z+=6.f-Shelf;
     auto node=[&](int i,int j) {
         const V2 p{i*step,j*step};
-        // A dry yard can have a grid corner beyond the edge of the quay.
-        return V3{local(p-origin),std::max(Shelf,city.landHeight(p))};
+        const float z=raised ? Shelf+districtRise(p) : std::max(Shelf,city.landHeight(p));
+        return V3{local(p-origin),z};
     };
     const float base=node(left,bottom).z;
     bool flat=true;

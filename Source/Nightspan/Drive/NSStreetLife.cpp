@@ -279,20 +279,28 @@ Frame alongArm(V3 start,V3 end) {
     return {start,x,cross(z,x),z};
 }
 
-// Fanlight's seat is half a metre above the platform. Rest the thighs on
-// the slats and let the unloaded boot rock through a small arc at the knee.
+// Plant one sole on the paving. Rock the other boot on the toe as
+// the knee bends, independent of the height of the slats.
 void seatedLeg(Geo g,int lod,V3 hips,float side,float rock,Mat cloth) {
     const V3 hip=hips+V3{0,.091f*side,0};
     const V3 knee=hip+V3{.408f,.037f*side,-.016f};
-    const V3 ankle=knee+V3{side>0 ? .054f+.033f*rock : -.062f,.023f*side,-.422f};
+    const Frame floor=pose({knee.x+(side>0 ? .054f : 0.f),.151f*side,0},side*.12f);
+    Frame shoe=floor;
+    if (side>0) {
+        const V3 toe{lod==1 ? .218f : .197f,0,0};
+        const V3 contact=shoe.point(toe);
+        shoe=shoe.compose(pose({},0,-.21f+.067f*rock));
+        shoe.origin+=contact-shoe.point(toe);
+    }
+    const V3 ankle=shoe.point({0,0,.104f});
     Geo thigh=g.local(alongArm(hip,knee));
     tailor(thigh,lod ? 4 : 7,{{{0,0,-.062f},.099f,.094f,cloth},{{0,0,.23f},.091f,.084f,cloth},
                               {{0,0,.454f},.075f,.074f,cloth}});
     if (lod) g.cone(ankle,knee,.067f,.082f,cloth,5,false);
     else tailor(g,6,{{ankle,.064f,.058f,knit},{lerp(ankle,knee,.23f),.067f,.066f,cloth},
                      {lerp(ankle,knee,.62f),.081f,.077f,cloth},{knee+Up*.04f,.08f,.073f,cloth}});
-    const Frame shoe=pose({},side*.12f,-.21f+.067f*rock);
-    boot(g.local({ankle-shoe.z*.104f,shoe.x,shoe.y,shoe.z}),lod,leather);
+    boot(g.local(shoe),lod,leather);
+    if (lod<2) shadow(g.local(floor),shoe.origin.z);
 }
 
 void sleeve(Geo g,int lod,V3 shoulder,V3 elbow,V3 wrist,Mat shell,Mat trim,bool bent) {
@@ -402,6 +410,7 @@ struct Shift {
     bool pavement=true;
     Task action=Idle;
     float finish=0,counterSide=0;
+    float seatHeight=action==Nap ? .5f : 0.f;
     float distance2=0;
 };
 
@@ -556,7 +565,7 @@ void worker(Geo world,const City& city,const Shift& site,double time,int lod,V3 
     Rng rng{site.seed};
     const bool port=site.zone==Zone::WestQuay || site.zone==Zone::Kiln || site.zone==Zone::Breakwater;
     const auto action=site.action;
-    const bool busy=action!=Shift::Idle,seated=action==Shift::Nap;
+    const bool busy=action!=Shift::Idle,seated=site.seatHeight>0,asleep=action==Shift::Nap;
     const bool reading=action==Shift::Gauge || action==Shift::Ticket;
     const bool labor=action==Shift::Catch || action==Shift::Returns || action==Shift::Gauge;
     const bool suitcase=action==Shift::Case;
@@ -586,9 +595,12 @@ void worker(Geo world,const City& city,const Shift& site,double time,int lod,V3 
     const float pivot=site.run>0 ? walk(frame,cycle,pace,time,site.run,scale,rng) : 0;
     // Query at the current station, including the rise since the strip's
     // midpoint. A doorway or the inspection lift has its own level floor.
+    // Finished yards follow the ground beneath the worker, independently
+    // of the equipment anchor. Only street paving needs a road query.
+    const bool onGround=site.pavement || site.finish>0;
+    if (onGround) frame.origin.z=city.landHeight(frame.origin.xy());
     Hit road;
     if (site.pavement) {
-        frame.origin.z=city.landHeight(frame.origin.xy());
         road=city.sample(frame.origin);
         if (road.valid()) {
             const float paved=city.tireHeight(frame.origin,road,0);
@@ -601,6 +613,7 @@ void worker(Geo world,const City& city,const Shift& site,double time,int lod,V3 
     // Focus is the player's axle midpoint. Include the worker's reach
     // beyond the largest bumper, even at the far end of a walk.
     if (std::abs(frame.origin.z-focus.z)<2.3f && len2(frame.origin.xy()-focus.xy())<3.5f*3.5f) return;
+    const float ground=frame.origin.z;
     frame.origin.z+=site.finish;
     frame.x*=scale;
     frame.y*=scale;
@@ -608,13 +621,7 @@ void worker(Geo world,const City& city,const Shift& site,double time,int lod,V3 
     // Fit each planted boot and its shadow to the paving, keeping the
     // torso upright. The ankle then drives the existing two-link leg.
     auto footing=[&](V2 foot,float yaw) {
-        // The forward boot on the hatch side can straddle the 3 mm
-        // landing lip. Fit the same heel and toe span as on the street.
-        if (foot.x>0 && foot.y*site.counterSide<0) {
-            const float slope=.003f/(.28f*scale);
-            return pose({foot,.09f*slope},yaw,std::atan(slope));
-        }
-        if (!site.pavement) return pose({foot,0},yaw);
+        if (!onGround) return pose({foot,0},yaw);
         const V2 forward=dir(yaw),across=right(forward);
         const V2 center=foot+forward*.05f;
         V2 slope;
@@ -631,11 +638,18 @@ void worker(Geo world,const City& city,const Shift& site,double time,int lod,V3 
             z=.5f*std::max(heel+toe,left+rightEdge);
         } else {
             V2 grade;
-            z=(city.landHeight(frame.point({center,0}).xy(),&grade)-frame.origin.z)/scale;
+            z=(city.landHeight(frame.point({center,0}).xy(),&grade)-ground)/scale;
             const V2 local{dot(grade,frame.x.xy())/scale,dot(grade,frame.y.xy())/scale};
             slope={dot(local,forward),dot(local,across)};
         }
         z-=.05f*slope.x;
+        // The forward boot on the hatch side straddles a 3 mm landing
+        // lip. Add that rise to the grade while keeping the heel planted.
+        if (foot.x>0 && foot.y*site.counterSide<0) {
+            const float rise=.003f/(.28f*scale);
+            z+=.09f*rise;
+            slope.x+=rise;
+        }
         return pose({foot,z},yaw,std::atan(slope.x),-std::atan(slope.y));
     };
     Geo g=world.local(frame);
@@ -648,7 +662,9 @@ void worker(Geo world,const City& city,const Shift& site,double time,int lod,V3 
     // both hands. Give each motion a hold and a slower return.
     const float beat=float(std::abs(std::remainder(clock,reading ? 10.9 : 8.3)));
     float lift=(1-smooth(reading ? 1.67f : .36f,reading ? 2.83f : 1.41f,beat))*(1-.76f*pace);
-    float turn=0;
+    // As the ticket or gauge comes down, turn towards the standing passenger.
+    const float glanceUp=seated && reading ? 1-lift : 0;
+    float turn=-.39f*stance*glanceUp;
     if (action==Shift::Gauge && site.run) {
         // Inspect the dial at each turnaround. At Breakwater sight along
         // the linkage toward the wheel or the gate as the dial comes down.
@@ -657,9 +673,10 @@ void worker(Geo world,const City& city,const Shift& site,double time,int lod,V3 
         if (site.zone==Zone::Breakwater)
             turn=std::copysign(stopped*(1-lift),frame.origin.y-site.anchor.y);
     }
-    const V3 hips=seated ? V3{0,0,.6f} : V3{-.016f*(1-pace),shift,.955f-.052f*swing*swing+.003f*breath};
+    const V3 hips=seated ? V3{0,0,site.seatHeight+.1f} :
+                  V3{-.016f*(1-pace),shift,.955f-.052f*swing*swing+.003f*breath};
     const float twist=busy ? .05f*glance-.045f*swing+.46f*turn : lerp(-.14f*stance,-.112f*swing,pace)+.044f*glance;
-    const float lean=seated ? -.32f-.023f*breath : reading ? -.12f+.045f*lift :
+    const float lean=asleep ? -.32f-.023f*breath : reading ? -.12f+.045f*lift :
                      busy && !suitcase ? .014f+.05f*lift : -.039f-.041f*pace-(phone ? .1f : 0);
     Geo chest=g.local(hips,twist,lean,seated ? .09f : -1.36f*shift-(suitcase ? .069f : 0));
     coat(chest,lod,shell,trim,raincoat || suitcase,pack,workwear);
@@ -671,11 +688,11 @@ void worker(Geo world,const City& city,const Shift& site,double time,int lod,V3 
         if (!busy) armAndHand(chest,lod,s,-s*swing+.041f*breath+.12f*s*stance*(1-pace),breath,draw,
                               shell,trim,hand,phone && s>0,smoke && s>0,tucked);
     }
-    if (busy) carry(chest,lod,action,lift,swing,breath,shell,trim,hand);
-    const float attention=seated || phone ? 1.f : reading ? lift : busy && !suitcase ? lift*.57f : 0;
-    const float down=lerp(-.035f,-.565f,attention)+.042f*breath;
+    if (busy) carry(chest,lod,action,lift+.28f*glanceUp,swing,breath,shell,trim,hand);
+    const float attention=asleep || phone ? 1.f : reading ? lift : busy && !suitcase ? lift*.57f : 0;
+    const float down=lerp(-.035f,-.565f,attention)+.042f*breath+.33f*glanceUp;
     const float look=phone ? .157f : lerp(glance*.287f+.105f*stance*(1-pace),.124f,std::max(draw,attention));
-    head(chest.local({.052f+.038f*attention,0,.697f},look+.78f*turn,down,seated ? .23f : .035f*glance),
+    head(chest.local({.052f+.038f*attention,0,.697f},look+.78f*turn,down,asleep ? .23f : .035f*glance),
          lod,skin,hair,trim,style);
 }
 
@@ -893,7 +910,7 @@ void yardShift(const Cell& cell,const Footprint& fixture,V3 focus,float radius,a
         const bool port=zone==Zone::WestQuay || zone==Zone::Kiln;
         if (yard.seed%(power || (port && cabinet) ? 2 : 3)) return;
         const unsigned seed=mixBits(yard.seed);
-        // The yard owns the level pad even if its equipment crosses a
+        // The yard owns the finished pad even if its equipment crosses a
         // cell edge. Keep the placement anchor independent of the finish.
         const bool raised=cell.onPromenade(yard.base.xy());
         const float finish=raised ? (locker ? .012f : counter ? .009f : .006f) : 0.f;
@@ -930,15 +947,63 @@ void yardShift(const Cell& cell,const Footprint& fixture,V3 focus,float radius,a
     }
 }
 
-void passengers(const Footprint& stop,auto& submit) {
+unsigned stopSeed(V3 p) {
+    return mixBits(unsigned(std::lround((p.x+4000)*16)) ^ (unsigned(std::lround((p.y+4000)*16))<<16));
+}
+
+// The garden seats sit on the finished forecourt slabs, including those
+// raised with the block. Work inside the reserved strip between planters.
+void forecourt(const Footprint& seat,auto& submit) {
+    const Zone zone=zoneAt(seat.base.xy());
+    const unsigned seed=stopSeed(seat.base);
+    // Leave the station approaches to the passengers in Fanlight Hall.
+    if (zone==Zone::Northline && seat.base.z<6) return;
+    if (seed%5==0 || (zone==Zone::Crown && !(seed&1))) return;
+    const Frame bay=pose(seat.base,seat.yaw);
+    const float side=seed&1 ? 1.f : -1.f; // Opposite the loaded hip in worker.
+    const bool lab=zone==Zone::Helix;
+    if (seed%3==2 || (zone==Zone::Crown && seed%5==4)) {
+        // Pacing along the seat wall, turning out towards the court.
+        submit({bay.point({0,-1.48f,0}),seat.yaw-Pi*.5f,6,seed,zone,false,
+                lab ? Shift::Gauge : Shift::Case});
+        return;
+    }
+    // Turn in to compare a reading, or check a ticket with a companion.
+    const float facing=seat.yaw-Pi*.5f;
+    submit({bay.point({-.46f*side,-.18f,0}),facing+.28f*side,0,seed,zone,false,
+            lab ? Shift::Gauge : Shift::Ticket,0,0,.48f});
+    if (seed%3==1)
+        submit({bay.point({.55f*side,-1.43f,0}),facing+Pi+.72f*side,0,mixBits(seed),zone,false,
+                lab ? Shift::Ticket : zone==Zone::Northline ? Shift::Linen : Shift::Case});
+}
+
+// Only after packing, use the ground beside the market power cabinets.
+// Keep the east end of Lantern Road clear for the Ballast Cut approach.
+void marketShift(const Footprint& fixture,auto& submit) {
+    if (fixture.base.x>=-1050 || zoneAt(fixture.base.xy())!=Zone::Lantern) return;
+    const unsigned seed=stopSeed(fixture.base);
+    if (seed%5==0) return;
+    const Frame bay=pose(fixture.base,fixture.yaw);
+    submit({bay.point({1.48f,-.09f,0}),fixture.yaw-Pi+.49f,0,seed,Zone::Lantern,true,Shift::Gauge});
+}
+
+void passengers(const Footprint& stop,auto& submit,const City* city=nullptr) {
     // Use the actual shelter footprint recorded by NSStreetProps, so a
     // skipped bay never leaves a queue standing on a bare curb.
     if (stop.size.x!=4.78f || stop.size.y!=1.36f || stop.height!=2.52f) return;
-    const unsigned seed=mixBits(unsigned(std::lround((stop.base.x+4000)*16)) ^
-                                (unsigned(std::lround((stop.base.y+4000)*16))<<16));
-    if (seed%5==0) return;
+    const unsigned seed=stopSeed(stop.base);
     const Zone zone=zoneAt(stop.base.xy());
     const Frame bay=pose(stop.base,stop.yaw);
+    if (seed%5==0) {
+        // Beyond the garage, queue at the open end of the east Slip 1
+        // shelter. Leave the boarding strip and validator free.
+        if (!city || stop.base.x<-990 || zone!=Zone::WestQuay) return;
+        const Hit hit=city->sample(stop.base);
+        if (!hit.valid() || city->roads[hit.road].name!="Ferry Street") return;
+        submit({bay.point({3.28f,-.12f,0}),stop.yaw+2.94f,0,seed,zone,true,Shift::Ticket});
+        submit({bay.point({4.69f,.08f,0}),stop.yaw-2.61f,0,mixBits(seed),zone,true,Shift::Case});
+        return;
+    }
     // Between the bench and the fare reader, then beyond the timetable.
     submit({bay.point({1.02f,-.08f,0}),stop.yaw-1.94f,0,seed,zone,true,
             seed%3==0 ? Shift::Ticket : Shift::Idle});
@@ -994,8 +1059,13 @@ void streetLife(Mesh& out,const City& city,V3 focus,double time,int detail) {
             auto cell=city.cells.find(cellKey(x,y));
             if (cell==city.cells.end()) continue;
             for (const Footprint& fixture:cell->second.fixtures) {
-                passengers(fixture,submit);
-                if (detail<2) yardShift(cell->second,fixture,focus,radius,submit);
+                passengers(fixture,submit,detail<2 ? &city : nullptr);
+                if (detail>=2) continue;
+                if (fixture.size.x==8.4f && fixture.size.y==1.02f && fixture.height==.54f)
+                    forecourt(fixture,submit);
+                else if (fixture.size.x==1.24f && fixture.size.y==.74f && fixture.height==2.43f)
+                    marketShift(fixture,submit);
+                else yardShift(cell->second,fixture,focus,radius,submit);
             }
             for (int id:cell->second.lots) {
                 const Lot& lot=city.lots[id];

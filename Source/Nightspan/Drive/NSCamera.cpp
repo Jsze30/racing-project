@@ -286,6 +286,7 @@ void clearFixtures(Rig& rig, const City& city, const Vehicle& v, V3 pivot, bool 
 }
 
 void placeBoom(Rig& rig, const Vehicle& v, const City& city, V3 pivot, V3 desired, float dt, bool chase = false) {
+    const V2 origin = pivot.xy();
     V3 arm = desired - pivot;
     const float run = len(arm.xy());
     // The seat can lie under an awning. Start the sweep on the street side
@@ -335,7 +336,7 @@ void placeBoom(Rig& rig, const Vehicle& v, const City& city, V3 pivot, V3 desire
     rig.camLength = std::min(release, reach > 0 ? limit / reach : 1.f);
     rig.lens.p = pivot + arm * rig.camLength;
     clearFixtures(rig, city, v, pivot, chase, dt);
-    const V2 shift = pivot.xy() - v.p.xy();
+    const V2 shift = pivot.xy() - origin;
     if (chase && len2(shift) > 0) {
         const V3 offset = rig.lens.p - pivot;
         const float distance = len(offset.xy());
@@ -351,6 +352,12 @@ void placeBoom(Rig& rig, const Vehicle& v, const City& city, V3 pivot, V3 desire
     rig.lens.hideCar = std::abs(dot(relative, body.x)) < .5f * s.length + probeRadius
                     && std::abs(dot(relative, body.y)) < .5f * s.width + probeRadius
                     && dot(relative, body.z) < roof + probeRadius;
+    // An inverted chassis can put a clear lens metres below its local floor.
+    if (chase && rig.zoom > 0 && rig.lens.hideCar) {
+        float floor = 0;
+        for (const Wheel& wheel : v.wheels) floor = std::min(floor, wheel.travel);
+        rig.lens.hideCar = dot(relative, body.z) >= floor - probeRadius;
+    }
 }
 
 void lookAround(Rig& rig, const Controls& input, float dt, bool chaseView) {
@@ -402,17 +409,30 @@ float rearOrbit(const City& city, const Vehicle& v, V2 body, float distance, flo
 
 void chase(Rig& rig, const Vehicle& v, const City& city, float dt, bool rear) {
     const Spec& s = spec(v.model);
+    // Chase and inspection use separate rigs. Ease the extra framing back
+    // out over the landing, even when contact returns for only a few ticks.
+    const bool flying = v.freeMotion() || v.tumbling;
+    const float zoom = flying ? 1.f : 0.f;
+    rig.zoom = rig.cut ? zoom : approach(rig.zoom, zoom, dt * (flying ? 5.f : 3.f));
+    const float air = smooth(0, 1, rig.zoom);
     // Let the nose turn in frame before the horizon follows. The camera
     // trails the path of the rear axle, not the instantaneous steering angle.
     const V2 body = dir(v.yaw);
     const V2 axleVelocity = v.velocity.xy() - right(body) * (v.yawRate * s.wheelbase * s.frontWeight);
     const float path = std::atan2(cross(body,axleVelocity), std::max(1.f,dot(body,axleVelocity)));
     const float tracking = v.yaw + clamp(path,-.22f,.22f) * smooth(2.f,9.f,v.speed());
-    if (rig.cut || rear) {
+    if (rig.cut || (rear && !v.tumbling)) {
         rig.followYaw = v.yaw;
         rig.yawRate = 0;
     } else {
-        const float turn = wrapAngle(tracking - rig.followYaw);
+        // Let the vehicle roll through vertical without chasing a yaw reversal.
+        // Follow the slide until it slows or bounces back toward the lens.
+        float turn = wrapAngle(tracking - rig.followYaw);
+        if (v.tumbling) {
+            const V2 travel = v.velocity.xy();
+            const float along = dot(travel, dir(rig.followYaw));
+            turn = clamp(wrapAngle(heading(travel) - rig.followYaw), -.32f, .32f) * smooth(2, 9, along);
+        }
         const float follow = lerp(8.f, 16.f, smooth(radians(12), radians(42), std::abs(turn)));
         spring(rig.followYaw, rig.yawRate, rig.followYaw + turn, follow, dt);
         rig.followYaw = wrapAngle(rig.followYaw);
@@ -422,31 +442,35 @@ void chase(Rig& rig, const Vehicle& v, const City& city, float dt, bool rear) {
     // the road stays visible over a full-length cargo box in both directions.
     const float axle = s.bike ? 0.f : .5f * (s.wheelbase - clamp(s.wheelbase, 2.60f, 3.02f));
     const float roof = std::max(0.f, s.height - 1.36f);
-    const float distance = (rear ? (s.bike ? 4.5f : 6.f) : (s.bike ? 4.f : 5.45f)) + axle + 2.8f * roof;
+    const float distance = (rear ? (s.bike ? 4.5f : 6.f) : (s.bike ? 4.f : 5.45f)) + axle + 2.8f * roof
+                         + .15f * s.length * air;
     // Keep rear clearance separate from the driver's manual orbit. The boom
     // uses lag.x for elevation and leaves the matching damping slot free.
     float& clearance = rig.lagRate.x;
     if (rear) {
-        const float turn = rearOrbit(city, v, body, distance, clearance);
+        const float turn = rearOrbit(city, v, dir(rig.followYaw), distance, clearance);
         if (rig.cut || std::abs(turn - clearance) < .0001f) clearance = turn;
         else clearance = approach(clearance, damp(clearance, turn, 24.f, dt), radians(150) * dt);
     }
-    const float yaw = rear ? v.yaw + Pi + clearance : rig.followYaw + rig.orbit;
+    const float yaw = rear ? rig.followYaw + Pi + clearance : rig.followYaw + rig.orbit;
     const V2 forward = dir(yaw);
     V2 slope;
     city.driveHeight(v.p, city.sample(v.p, v.road), &slope);
-    const float grade = dot(slope, forward);
+    const float grade = flying ? 0.f : dot(slope, forward);
     const bool grounded = std::any_of(v.wheels.begin(), v.wheels.end(),
                                      [](const Wheel& wheel) { return wheel.contact; });
-    const float base = v.p.z + (grounded ? 0.f : v.heave);
+    const float middle = .5f * (s.bike ? s.eye.z + .31f : s.height);
+    const V3 center = flying || air > 0 ? v.body().point({0, 0, middle}) : v.p;
+    const float base = flying ? center.z - middle : v.p.z + (grounded ? 0.f : v.heave);
     if (rig.cut) {
         rig.height = base;
         rig.lag.z = grade;
     } else {
         // Follow constant grades at road speed without accumulating vertical lag.
-        rig.height += dot(slope, v.velocity.xy()) * dt;
+        const float climb = flying ? v.velocity.z + v.heaveRate : dot(slope, v.velocity.xy());
+        rig.height += climb * dt;
         spring(rig.height, rig.heightRate, base, 22, dt);
-        spring(rig.lag.z, rig.lagRate.z, grade, 22, dt);
+        spring(rig.lag.z, rig.lagRate.z, grade, flying ? 12.f : 22.f, dt);
     }
 
     // Keep perspective fixed through pedal and gear changes. Ease the field
@@ -460,10 +484,28 @@ void chase(Rig& rig, const Vehicle& v, const City& city, float dt, bool rear) {
     rig.lens = {{}, yaw, std::atan(rig.lag.z) + pitch, 0, rear ? 60.f : 55.f + rig.lag.y * 9.f};
     // Place the rear axle on the optical centerline through a turn. A
     // manual orbit or a rear view stays centered on the whole vehicle.
-    const float anchor = rear ? 0.f : .5f * s.wheelbase * (1.f - smooth(0.f,.4f,std::abs(rig.orbit)));
-    const V2 eye = v.p.xy() - body * anchor - forward * (distance - anchor);
-    const V3 desired{eye, rig.height + rise - distance * rig.lag.z};
-    placeBoom(rig, v, city, V3{v.p.xy(), base + s.height * .55f}, desired, dt, true);
+    const float anchor = rear ? 0.f : .5f * s.wheelbase * (1.f - smooth(0.f,.4f,std::abs(rig.orbit))) * (1.f - air);
+    const V2 focus = lerp(v.p.xy(), center.xy(), air);
+    const V2 eye = focus - body * anchor - forward * (distance - anchor);
+    V3 desired{eye, rig.height + rise - distance * rig.lag.z};
+    float pivot = base + s.height * .55f;
+    if (air > 0) {
+        // Keep both ends of the probe above the deck even as a roof goes
+        // below the quay. The optical target remains free to pass below it.
+        const float floor = v.p.z + probeRadius + contactGap;
+        pivot = std::max(floor, lerp(pivot, center.z, air));
+        desired.z = std::max(floor, desired.z);
+    }
+    placeBoom(rig, v, city, V3{focus, pivot}, desired, dt, true);
+    if (air > 0) {
+        // Frame the midpoint 55.5% down the image from the swept lens.
+        // A collapsed or vertical boom cannot give a reliable aim vector.
+        const V3 delta = center - rig.lens.p;
+        const float depth = dot(delta.xy(), dir(rig.lens.yaw));
+        const float offset = std::atan(.11f * std::tan(.5f * radians(rig.lens.fov)));
+        const float aim = std::atan2(delta.z, std::max(probeRadius, depth)) + offset + (rear ? 0.f : rig.tilt);
+        rig.lens.pitch = std::max(-radians(88), lerp(rig.lens.pitch, aim, air * smooth(probeRadius, 1.f, depth)));
+    }
 }
 
 void cockpit(Rig& rig, const Vehicle& v, float dt) {

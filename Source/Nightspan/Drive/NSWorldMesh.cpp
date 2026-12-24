@@ -16,20 +16,34 @@ static void yards(Tile& tile,const City& city,const Cell& cell,int detail) {
     }
 }
 
-// Keep the whole block on the quay shelf. A road with no street curb
-// (e.g. a cutting or an elevated ramp landing) can still cross a loop.
+// Only the quay shelf and the district paving grid can support a walk.
+// A cutting or an elevated ramp landing can cross a loop without a curb.
 static bool clearBlock(const City& city,const Cell& cell,V2 lo,V2 hi,std::span<const V2> outline) {
-    for (const auto& [a,b,c]:cell.ground) {
-        if (a.z==Shelf && b.z==Shelf && c.z==Shelf) continue;
-        if (std::max({a.x,b.x,c.x})>=lo.x && std::min({a.x,b.x,c.x})<=hi.x &&
-            std::max({a.y,b.y,c.y})>=lo.y && std::min({a.y,b.y,c.y})<=hi.y) return false;
+    auto overlaps=[&](const std::array<V3,3>& face) {
+        const auto& [a,b,c]=face;
+        return std::max({a.x,b.x,c.x})>=lo.x && std::min({a.x,b.x,c.x})<=hi.x &&
+               std::max({a.y,b.y,c.y})>=lo.y && std::min({a.y,b.y,c.y})<=hi.y;
+    };
+    if (std::any_of(cell.promenades.begin(),cell.promenades.end(),overlaps)) return false;
+    float maxRise=0;
+    constexpr int steps=int(CellSize/8.f);
+    for (const auto& face:cell.ground) {
+        if (!overlaps(face)) continue;
+        for (V3 p:face) {
+            if (p.z==Shelf) continue;
+            // Upland can have the same triangle count, but not this profile.
+            if (cell.ground.size()!=2*steps*steps || p.z!=Shelf+districtRise(p.xy())) return false;
+            maxRise=std::max(maxRise,p.z-Shelf);
+        }
     }
     auto bucket=city.nearby.find(cellKey(cell.x,cell.y));
     if (bucket==city.nearby.end()) return true;
     for (Span span:bucket->second) {
         const Road& road=city.roads[span.road];
         const V3 a=road.path[span.segment],b=road.path[span.segment+1];
-        if (road.deck!=Deck::Cutting && (std::min(a.z,b.z)>10 || std::max(a.z,b.z)<2)) continue;
+        // Keep four metres above the highest possible finish in this cell.
+        if (road.deck!=Deck::Ground && road.deck!=Deck::Cutting &&
+            (std::min(a.z,b.z)>10.f+maxRise || std::max(a.z,b.z)<2.f)) continue;
         V2 normal=right(unit((b-a).xy()));
         const float dx=std::abs(normal.x)*road.halfWidth+1,dy=std::abs(normal.y)*road.halfWidth+1;
         if (std::max(a.x,b.x)+dx<lo.x || std::min(a.x,b.x)-dx>hi.x ||
@@ -90,11 +104,13 @@ static size_t fanOrigin(std::span<const V2> polygon) {
 // Keep the exact near-mesh toe, dropping only redundant points on straights.
 static void fillBlock(City& city,std::span<const V2> chain) {
     if (chain.size()<3) return;
+    // The physical grid interpolates the authored rise between 8 m samples.
+    auto supported=[&](V2 p) {return std::abs(city.landHeight(p)-Shelf-districtRise(p))<.035f;};
     std::vector<V2> outline;
     V2 lo=chain.front(),hi=lo;
     for (size_t i=0;i<chain.size();++i) {
         const V2 p=chain[i],a=chain[(i+chain.size()-1)%chain.size()],b=chain[(i+1)%chain.size()];
-        if (waterAt((p+b)*.5f) || city.landHeight(p)!=Shelf) return;
+        if (waterAt((p+b)*.5f) || !supported(p)) return;
         if (cross(p-a,b-p)==0 && dot(p-a,b-p)>0) continue;
         lo={std::min(lo.x,p.x),std::min(lo.y,p.y)};
         hi={std::max(hi.x,p.x),std::max(hi.y,p.y)};
@@ -103,7 +119,7 @@ static void fillBlock(City& city,std::span<const V2> chain) {
     // Require a single positive turn around an interior point. This excludes
     // the exterior boundary and folded returns without rounding a corner.
     const V2 center=(lo+hi)*.5f;
-    if (outline.size()<3 || city.landHeight(center)!=Shelf) return;
+    if (outline.size()<3 || !supported(center)) return;
     int crossings=0;
     V2 prev=outline.back();
     for (V2 p:outline) {
@@ -115,9 +131,32 @@ static void fillBlock(City& city,std::span<const V2> chain) {
     auto outside=[&](V2 p,float reach) {
         return p.x+reach<lo.x || p.y+reach<lo.y || p.x-reach>hi.x || p.y-reach>hi.y;
     };
-    if (!outside(city.garage.p.xy(),80.f)) return;
-    for (const Lot& lot:city.lots)
-        if (lot.landmark==Landmark::Ferry && !outside(lot.base.xy(),len(lot.size)*.5f)) return;
+    // The terminal faces the garage across Ferry Street. Keep the whole
+    // block beyond the outer edge of the merge, opposite the freight yard.
+    if (!outside(city.garage.p.xy(),80.f)) {
+        if (city.garage.road<0) return;
+        const Road& apron=city.roads[city.garage.road];
+        const V2 side=right(dir(city.garage.yaw));
+        float limit=dot(city.garage.p.xy(),side);
+        for (V3 p:apron.path) limit=std::min(limit,dot(p.xy(),side));
+        for (V2 p:outline) if (dot(p,side)>=limit-apron.edgeRadius()) return;
+    }
+    // The concourse must contain the entire terminal footprint at the
+    // datum of its ticket windows, gate readers and waiting seats.
+    constexpr float finish=6.f;
+    for (const Lot& lot:city.lots) {
+        if (lot.landmark!=Landmark::Ferry || outside(lot.base.xy(),len(lot.size)*.5f)) continue;
+        if (lot.base.z!=finish) return;
+        const V2 front=dir(lot.yaw);
+        const V2 x=front*(lot.size.x*.5f),y=right(front)*(lot.size.y*.5f);
+        V2 a=outline.back();
+        for (V2 b:outline) {
+            const V2 normal=right(b-a);
+            const float reach=std::abs(dot(normal,x))+std::abs(dot(normal,y));
+            if (dot(normal,lot.base.xy()-a)<=reach) return;
+            a=b;
+        }
+    }
 
     // Publish only after the last cell passes. An unsupported piece
     // leaves the original apron and ground intact around the whole loop.
@@ -136,9 +175,9 @@ static void fillBlock(City& city,std::span<const V2> chain) {
             if (n<3) continue;
             const size_t root=fanOrigin(polygon);
             if (root==n) return;
-            // Match the 6 m shop datum. The 1.849 m apron bridges the
-            // 30 mm avenue and 69 mm local crossfalls to the rear walk.
-            auto vertex=[&](size_t i){return V3{polygon[(root+i)%n],6.f};};
+            // Store only the footprint at the shop datum. Terrain supplies
+            // the local grade for both the raised surface and tire contact.
+            auto vertex=[&](size_t i){return V3{polygon[(root+i)%n],finish};};
             for (size_t j=1;j+1<n;++j)
                 faces.push_back({&cell,{vertex(0),vertex(j),vertex(j+1)}});
         }
@@ -151,11 +190,14 @@ static void indexPromenades(City& city) {
     // a short opening. A duplicate departure is not a safe continuation.
     std::map<std::pair<float,float>,const Curb*> starts;
     for (const auto& [key,cell]:city.cells) for (const Curb& c:cell.curbs) {
-        auto level=[](V3 back,V2 run) {
-            const float z=back.z+Curb::top;
-            return z>=5.969f && z<=6.131f && std::abs(len(run)-1.849f)<.001f;
+        auto fullWalk=[](V3 back,V2 run) {
+            if (std::abs(len(run)-1.849f)>=.001f) return false;
+            // Allow 2 mm for the road chord on the graded avenue crossfall.
+            const float rise=districtRise(back.xy()+run);
+            const float z=back.z+Curb::top-rise;
+            return z>=(rise>0 ? 5.968f : 5.969f) && z<=6.131f;
         };
-        if (!level(c.backA,c.runA) || !level(c.backB,c.runB)) continue;
+        if (!fullWalk(c.backA,c.runA) || !fullWalk(c.backB,c.runB)) continue;
         const V2 p=c.backA.xy()+c.runA;
         // A driveway knot can round onto the end of the previous span.
         if (len2(p-(c.backB.xy()+c.runB))==0) continue;
@@ -224,16 +266,18 @@ void indexFixtures(City& city) {
         }
     }
     indexPromenades(city);
-    // Reserve the garden footprints before filling the block, then raise
-    // the seats by exactly the amount of new paving underneath them.
+    // Garden seats already include the original grade. Add only the lift
+    // at each seat, which may be across a cell boundary from its court.
     for (auto [cell,slot]:seats) {
         V3& p=cell->fixtures[slot].base;
-        p.z+=city.landHeight(p.xy())-Shelf;
+        const auto owner=city.cells.find(cellKey(cellCoord(p.x),cellCoord(p.y)));
+        if (owner!=city.cells.end() && owner->second.onPromenade(p.xy())) p.z+=6.f-Shelf;
     }
     for (auto& [key, cell] : city.cells) {
         Tile plan;
         plan.mesh.layout = &cell;
         yards(plan,city,cell,0);
+        ridgeWalkGeometry(plan,city,cell,0);
     }
 }
 
@@ -245,8 +289,12 @@ Tile buildTile(const City& city, const Cell& cell, int detail, std::span<const B
     structureGeometry(result, city, cell, detail);
     spanGeometry(result, city, cell, detail);
     quayGeometry(result, city, cell, detail);
+    launchGeometry(result, city, cell, detail);
+    slipGeometry(result, city, cell, detail);
+    freightGeometry(result, city, cell, detail);
     streetProps(result, city, cell, detail);
     yards(result,city,cell,detail);
+    ridgeWalkGeometry(result,city,cell,detail);
     skylineGeometry(result, city, cell, detail);
     elevatedTransit(result, city, cell, detail);
     streetFurniture(result, city, cell, detail);
@@ -254,7 +302,7 @@ Tile buildTile(const City& city, const Cell& cell, int detail, std::span<const B
         const Lot& lot = city.lots[id];
         if (lot.landmark == Landmark::None) {
             const auto start=result.mesh.vertices.size();
-            buildingGeometry(result, lot, detail);
+            buildingGeometry(result, city, lot, detail);
             shopGeometry(result, city, lot, detail);
             // The ground-floor windows cast a soft pool onto the paving.
             // Follow each apron down to its actual foot rather than

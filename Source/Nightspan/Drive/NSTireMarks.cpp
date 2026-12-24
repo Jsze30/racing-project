@@ -12,7 +12,8 @@ float rubberTransfer(const Vehicle& v,const Spec& s,int i,bool handbrake) {
     // acceleration at the same slip ratio and from ordinary pedal travel.
     const float brake=handbrake && !front ? 1.f : v.brakeDemand;
     const float stop=.52f*smooth(.55f,.92f,brake)*smooth(.37f,.81f,slip);
-    const float drag=smooth(.88f,1.78f,std::max(slide,slip));
+    const float frontScrub=front && !s.bike ? 1.f-.20f*v.accelDemand*smooth(.12f,.33f,std::abs(w.slide)) : 1.f;
+    const float drag=std::max(frontScrub*smooth(.88f,1.78f,slide),smooth(.88f,1.78f,slip));
     const float weight=(front ? s.frontWeight : 1-s.frontWeight)*(s.bike ? 1.f : .5f);
     const float load=w.load/(s.mass*Gravity*weight);
     return std::max(stop,drag)*smooth(.02f,.44f,load)*(.46f+.21f*std::min(1.6f,load));

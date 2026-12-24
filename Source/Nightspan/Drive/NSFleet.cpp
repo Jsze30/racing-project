@@ -113,13 +113,48 @@ const Mesh& cachedShell(const TrafficCar& car, int detail) {
     return mesh;
 }
 
+// Subpixel strips can miss every sample on a distant car. Spread the
+// existing bumper lenses in their own plane and soften peak radiance.
+// Keep the center stop lamp on the rear glass and leave road beams alone.
+void streetOptics(Mesh& mesh, const TrafficCar& car, const Frame& frame, double time, float d2, int detail) {
+    const float start = detail ? 90.f : 160.f;
+    if (d2 <= start*start) {
+        trafficOptics({mesh,frame},car,time);
+        return;
+    }
+    const float fill = smooth(start,detail ? 350.f : 510.f,std::sqrt(d2));
+    const float radiance = 1.f/(1.f+fill);
+    const auto& s = car.chassis();
+    const auto first = mesh.vertices.size();
+    trafficOptics({mesh},car,time);
+    for (auto& v : std::span(mesh.vertices).subspan(first)) {
+        V3 p = v.p;
+        if (std::abs(p.x) > .5f*s.length) {
+            const V3 socket = p.x > 0 ? s.head : s.stop;
+            // Leave room for the indicator and the top of the bumper.
+            const float side = p.y > 0 ? 1.f : -1.f;
+            p.y += side*fill*clamp(.8f*(std::abs(p.y)-socket.y),-.14f,.02f);
+            p.z += fill*clamp(3.f*(p.z-socket.z),-.15f,.02f);
+            v.mat.glow *= radiance;
+        }
+        v.p = frame.point(p);
+        v.n = frame.vector(v.n);
+    }
+}
+
 std::size_t streetTraffic(Tile& out, const City& city, const Traffic& traffic,
-                          V3 focus, double time, int detail, const Frame& eye, float horizontalFov,
+                          const Vehicle& player, double time, int detail, const Frame& eye, float horizontalFov,
                           std::span<std::pair<const TrafficCar*,Frame>> nearCars,float wet) {
+    const V3 focus = player.p;
     std::size_t placed = 0;
     // Budget road beams and brake spill for the closest cars.
     constexpr float range = 65;
-    // One extra distance fades the last wake before cars swap rank.
+    // Search beyond the pool so challengers enter the fade smoothly.
+    constexpr float blendRange = 30.f;
+    constexpr float searchRange = range + blendRange;
+    auto eligible = [](V3 delta) {
+        return len2(delta) < searchRange*searchRange && std::abs(delta.z) <= 4.f + .08f*len(delta.xy());
+    };
     std::array<std::pair<float,const TrafficCar*>,4> nearest{};
     const int count = detail == 0 ? 3 : 1;
     // Keep the rolling wheels on both presets while their spokes resolve.
@@ -179,7 +214,7 @@ std::size_t streetTraffic(Tile& out, const City& city, const Traffic& traffic,
                     out.mesh.append(lid,car.damage.hood(car.chassis()));
             } else {
                 out.mesh.append(cachedShell(car,level),frame);
-                trafficOptics({out.mesh,frame},car,time);
+                streetOptics(out.mesh,car,frame,time,d2,detail);
             }
             if (level == 0) {
                 int mount=0;
@@ -189,19 +224,42 @@ std::size_t streetTraffic(Tile& out, const City& city, const Traffic& traffic,
         }
         if (d2 < 95.f*95.f)
             contactPatch({out.mesh,frame},city,car.style == 1 ? 4.8f : 4.1f,1.8f);
-        if (d2 >= range*range || std::abs(delta.z) > 4.f + .08f*len(delta.xy())) continue;
+        if (!eligible(delta)) continue;
         auto candidate = std::pair{d2,&car};
         for (int i = 0; i <= count && candidate.second; ++i)
             if (!nearest[i].second || candidate.first < nearest[i].first)
                 std::swap(nearest[i],candidate);
     }
-    const float far = nearest[count].second ? std::min(33.f,std::sqrt(nearest[count].first)) : 33.f;
+    const auto& [outside2,outside] = nearest[count];
+    const float cutoff = outside ? std::sqrt(outside2) : searchRange;
+    const float far = std::min(33.f,cutoff);
     for (int i = 0; i < count; ++i) {
         const auto& [d2,car] = nearest[i];
-        if (!car) break;
+        if (!car || d2 >= range*range) break;
         const float distance = std::sqrt(d2);
         const Frame frame = trafficFrame(city,*car);
-        trafficLights(out.lights,*car,frame,1-smooth(43,range,distance),detail == 0);
+        // Estimate time to a rank swap from the difference in squared
+        // distances. Only the contender that fills the last slot matters.
+        // Stationary queues retain their lights, even on a distance tie.
+        float power = 1-smooth(43,range,distance);
+        if (cutoff-distance < blendRange) {
+            const float rate = dot(car->p-focus,car->velocity-player.velocity);
+            std::array<float,3> margins{1,1,1};
+            for (const TrafficCar& other : traffic.cars) {
+                const V3 delta = other.p-focus;
+                if (&other == car || !eligible(delta)) continue;
+                constexpr float blendSeconds = .14f;
+                const float lead = len2(delta)-d2;
+                const float change = 2*blendSeconds*std::abs(dot(delta,other.velocity-player.velocity)-rate);
+                // Limit the fade to the search margin, including at high speed.
+                const float width = std::min(change,blendRange*(len(delta)+distance));
+                float weight = width > .01f ? sat(lead/width) : float(lead >= 0);
+                for (int j = 0; j < count; ++j)
+                    if (weight < margins[j]) std::swap(weight,margins[j]);
+            }
+            power *= smooth(0,1,margins[count-1]);
+        }
+        trafficLights(out.lights,*car,frame,power,detail == 0);
         const float fade = smooth(3.8f,5.8f,distance)*smooth(far,far-8,distance)
                          * smooth(4.f,2.f,std::abs(car->p.z-focus.z));
         trafficSpray(out.mesh,city,*car,frame,eye.origin,fade,wet);
@@ -286,7 +344,8 @@ std::size_t movingScene(Tile& out, Mesh& hardware, const City& city, const Vehic
             if (vertex.mat.color == s.color) vertex.mat.color = color;
     }
     playerLights(out.lights,player,body.frame);
-    if (player.exhaustPulse>0 && !s.electric) {
+    if (player.exhaustPulse>0 && !s.electric && s.model!=Model::GoldWing && s.model!=Model::Kite &&
+        s.model!=Model::Gannet && s.model!=Model::Tern) {
         exhaust(body,player,time);
         const V3 tail=body.frame.point(s.outlet>0 ? V3{s.tailpipe.x-.24f,0,s.tailpipe.z+.04f} :
                                        s.bike ? V3{-.89f,.24f,.49f} : V3{-s.length*.5f-.27f,0,.31f});
@@ -311,7 +370,7 @@ std::size_t movingScene(Tile& out, Mesh& hardware, const City& city, const Vehic
         if (hit.source.fixture == Fixture::Hydrant) brokenHydrant({out.mesh}, hit, lod);
     }
     roadMist(out.mesh,city,player,time,detail,wet,cockpit ? nullptr : &eye);
-    return streetTraffic(out,city,traffic,player.p,time,detail,eye,horizontalFov,nearCars,wet);
+    return streetTraffic(out,city,traffic,player,time,detail,eye,horizontalFov,nearCars,wet);
 }
 
 } // namespace night

@@ -136,6 +136,7 @@ struct Vehicle {
     V3 p{},velocity{}; // Ground reference at the axle midpoint, in world axes.
     float yaw=0,pitch=0,roll=0,yawRate=0,pitchRate=0,rollRate=0;
     float heave=0,heaveRate=0,steerAngle=0,ax=0,ay=0;
+    float driftTime=0; // Seconds of sustained handbrake, power and steering into a slide.
     float columnAngle=0,columnRate=0; // Filtered rack pose for the driver animation.
     float rpm=0,shiftTime=0,aero=0,skid=0,impact=0,accelDemand=0,brakeDemand=0;
     float crashDelta=0, scrapeSpeed=0; // Recent normal speed lost and tangential rubbing speed, m/s.
@@ -159,8 +160,15 @@ struct Vehicle {
     float kmh()const{return len(velocity.xy())*3.6f;}
     float mph()const{return len(velocity.xy())*(3600.f/MetersPerMile);}
     V2 travelHeading()const{return speed()>3.f ? unit(velocity.xy()) : dir(yaw);}
+    // The ground datum stays on the selected deck while the body moves freely above it.
+    float freeTime=-1,restTime=0;
+    bool tumbling=false;
+    V3 angularMomentum{};
+    bool freeMotion() const {return freeTime>=0;}
     Frame body()const{return pose(p+Up*heave,yaw,pitch,roll);}
 };
+void beginFlight(Vehicle& v,const Vehicle& previous);
+void advanceFlight(Vehicle& v,const City& city,const Controls& controls,float dt);
 Vehicle spawnVehicle(Model model,const Spawn& where);
 void integrateVehicle(Vehicle& v,const Controls& controls,const City& city,float dt,float wet=1.f,const Handling& handling={});
 void constrainVehicle(Vehicle& v,const City& city,V3 previous,float dt);
@@ -201,6 +209,7 @@ struct Traffic {
     enum class Density : std::uint8_t { Off, Light, Moderate, Busy };
     Density density=Density::Moderate;
     float decisionClock=0;
+    bool populateNearby=false; // Permit nearby arrivals only across a camera cut.
     void tick(const City& city,Vehicle& player,double time,float dt,int limit,V3 previousPlayer);
     void clearAt(V3 p,float radius);
 };

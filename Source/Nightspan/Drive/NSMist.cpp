@@ -365,7 +365,8 @@ void tireMist(Geo g, const City& city, const Vehicle& v, double time, int count,
         // speed alone can produce several m/s of slip under normal power.
         const float scrub = std::max(std::abs(w.slip)/s.slipRatio,
                                      std::abs(w.slide)/(front ? s.frontSlip : s.rearSlip));
-        float heat = smooth(1.9f,3.8f,scrub);
+        const float rearSlip=!front && !s.bike ? smooth(.12f,.32f,std::abs(w.slide))*v.accelDemand : 0.f;
+        float heat = smooth(1.9f-.55f*rearSlip,3.8f-.48f*rearSlip,scrub);
         if (!spray && !heat) continue;
         const float side = s.bike ? 0.f : (i%2 ? 1.f : -1.f);
         const float offset = s.bike ? s.bikeSection(front)*std::sin(v.roll) : .5f*side*s.track;

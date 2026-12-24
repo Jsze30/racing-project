@@ -399,7 +399,7 @@ struct FNightspanRuntime {
         const Canvas::Button* button = overlay.buttonAt(pixel);
         if (button != overlay.buttonAt(pressedAt)) return true;
         if (!button) {
-            if (onMap) game.pinAt(overlay.worldAt(pixel));
+            if (onMap) game.pinAt(overlay.worldAt(pixel),-1,12.f/overlay.mapScale);
         } else if (button->action == Action::Paint && game.screen == Screen::Garage) {
             game.previewFinish = button->index;
         } else if (game.screen == Screen::Handling &&

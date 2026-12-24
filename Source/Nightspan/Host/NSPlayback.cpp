@@ -412,6 +412,14 @@ public:
         else if (name == TEXT("tour")) {
             if (!planTour(*game.city, tour, speeds, gates)) return false;
             game.traffic.decisionClock = 7201.f;
+        } else if (name == TEXT("launch")) {
+            FString value;
+            int32 id = -1;
+            if (!FParse::Value(args, TEXT("-NightLaunch="), value) ||
+                !FDefaultValueHelper::ParseInt(*value,id) || id < 0 || id >= int32(Jumps.size())) return false;
+            const Jump& jump = Jumps[id];
+            const V3 p = jump.start();
+            spawn = {p,heading(jump.direction),game.city->sample(p).road};
         } else if (name == TEXT("road")) {
             int32 id = -1, forward = 1;
             float roadStart = 0;

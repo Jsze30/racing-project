@@ -513,22 +513,46 @@ void dockHatch(Geo g,bool freezer,bool branded) {
     lettering(g,{1.02f,0,1.30f},freezer?"FLAKE ICE":"Hoist bookings",.085f,shadow);
 }
 
-void rollerDoor(Geo g,float width,Zone zone,bool branded) {
+// A wing can be several bays uphill from the public entrance. Span both
+// edges of its footprint so a crest between the jambs clears the hardware.
+std::pair<float,float> shopGrade(Geo g,const City& city,float back,float face,float width) {
+    const int spans=std::max(2,int(std::ceil(width/.5f)));
+    float low=std::numeric_limits<float>::max(),high=-low;
+    for (int i=0;i<=spans;++i) {
+        const float y=width*(float(i)/spans-.5f);
+        for (float x : {back,face}) {
+            const V3 p=g.frame.point({x,y,0});
+            const float z=city.landHeight(p.xy())-p.z;
+            low=std::min(low,z);
+            high=std::max(high,z);
+            // A corner can reach onto the apron beyond the block footprint.
+            if (i==0 || i==spans) high=std::max(high,city.driveHeight(p,city.sample(p))-p.z);
+        }
+    }
+    return {low,high};
+}
+
+void rollerDoor(Geo g,float width,Zone zone,bool branded,const City* city=nullptr) {
     const bool freezer=zone==Zone::Kiln;
     const float w=width-.64f;
-    g.box({.32f,0,1.38f},{.54f,width-.54f,2.94f},shadow);
+    const auto [low,crest]=city ? shopGrade(g,*city,.595f,.795f,w) : std::pair{0.f,0.f};
+    const float high=std::max(0.f,crest);
+    // Extend only the backing and jambs downhill. Keep the lintel and
+    // glazing fixed while fitting all fifteen folds above the bottom rail.
+    const float drop=crest-low>.001f ? std::max(0.f,-low-.06f) : 0.f;
+    g.box({.32f,0,1.38f-drop*.5f},{.54f,width-.54f,2.94f+drop},shadow);
     front(g,.60f,0,1.42f,w,2.76f,Mat{freezer ? 0x42494au : 0x363e43u,.52f,.53f,.08f,Surface::Metal});
     for (int i=1;i<16;++i) {
-        float z=.17f*i;
+        const float z=.17f*i+high*((16-i)/15.f);
         // The folded seam casts a narrow shadow below its galvanized edge.
         front(g,.61f,0,z,w,.025f,shadow);
         g.quad({.615f,-w*.5f,z+.012f},{.615f,w*.5f,z+.012f},
                {.60f,w*.5f,z+.038f},{.60f,-w*.5f,z+.038f},steel(0x737b7d,.48f));
     }
-    g.box({.695f,0,.11f},{.2f,w,.13f},anodized);
+    g.box({.695f,0,.11f+high},{.2f,w,.13f},anodized);
     for (float side : {-1.f,1.f}) {
         float y=side*(w*.5f+.06f);
-        g.box({.58f,y,1.38f},{.44f,.13f,2.94f},steel(0x636765));
+        g.box({.58f,y,1.38f-drop*.5f},{.44f,.13f,2.94f+drop},steel(0x636765));
         front(g,.81f,y,1.45f,.055f,2.77f,shadow);
         if (width<4) continue;
         g.box({.89f,y,.44f},{.32f,.24f,.9f},rubber());
@@ -1280,11 +1304,14 @@ void lounge(Geo g,float width,int panes,RGB light,RGB tube,bool freight,unsigned
     }
 }
 
-void serviceBay(Geo g,float w,RGB tube,RGB light,unsigned seed,bool freight) {
+void serviceBay(Geo g,float w,RGB tube,RGB light,unsigned seed,bool freight,const City* city=nullptr) {
+    const auto [low,crest]=city ? shopGrade(g,*city,.10f,.115f,w) : std::pair{0.f,0.f};
+    const float high=std::max(0.f,crest);
+    const float drop=low<-.27f ? -low-.22f : 0.f;
     const float top=freight ? 2.34f : (seed&1) ? 1.98f : 1.61f;
-    front(g,.10f,0,1.33f,w,3.26f,Mat{seed&4 ? 0x61727au : 0x675954u,.61f,.52f,.22f,Surface::Metal});
+    front(g,.10f,0,1.33f-drop*.5f,w,3.26f+drop,Mat{seed&4 ? 0x61727au : 0x675954u,.61f,.52f,.22f,Surface::Metal});
     for (float z=.22f;z<top;z+=.25f)
-        front(g,.115f,0,z,w,.037f,shadow);
+        front(g,.115f,0,z+high*(1-z/top),w,.037f,shadow);
     const int panes=std::max(1,int(w/1.34f));
     for (int i=0;i<panes;++i) {
         float y=w*((i+.5f)/panes-.5f);
@@ -1294,17 +1321,18 @@ void serviceBay(Geo g,float w,RGB tube,RGB light,unsigned seed,bool freight) {
     }
     for (float side : {-1.f,1.f}) {
         float y=side*(w*.5f-.08f);
-        g.box({.24f,y,1.35f},{.4f,.18f,3.2f},anodized);
+        g.box({.24f,y,1.35f-drop*.5f},{.4f,.18f,3.2f+drop},anodized);
         if (freight) {
             for (float z : {.36f,.58f,.80f})
-                front(g,.45f,y,z,.16f,.10f,lit(tube,.72f));
+                front(g,.45f,y,z+high,.16f,.10f,lit(tube,.72f));
         } else {
             front(g,.45f,y,1.91f,.05f,1.38f,lit(light,1.65f));
         }
     }
     if (freight) {
-        front(g,.13f,0,1.35f,1.49f,.52f,shadow);
-        lettering(g,{.145f,0,1.35f},seed&2 ? "IN" : "OUT",.43f,lit(ivory,1.4f));
+        const float sign=std::max(1.35f,high+.36f);
+        front(g,.13f,0,sign,1.49f,.52f,shadow);
+        lettering(g,{.145f,0,sign},seed&2 ? "IN" : "OUT",.43f,lit(ivory,1.4f));
     } else {
         front(g,.14f,0,top,w-.36f,.064f,nickel);
         front(g,.15f,0,1.46f,.072f,2.92f,anodized);
@@ -1420,7 +1448,7 @@ std::string_view wingSign(Zone zone,unsigned seed,bool loading,bool hatch) {
     return seed&1 ? "PROVISIONS" : "SUNDRIES";
 }
 
-void wingBay(Geo g,float width,Zone zone,unsigned seed,int kind,unsigned& seen,
+void wingBay(Geo g,const City& city,float width,Zone zone,unsigned seed,int kind,unsigned& seen,
              bool loading,bool hatch,bool branded,int detail) {
     float w=width-.38f;
     const bool shutter=!hatch && (kind==Shutter || (loading && kind==Service));
@@ -1459,7 +1487,7 @@ void wingBay(Geo g,float width,Zone zone,unsigned seed,int kind,unsigned& seen,
     }
     g.box({depth*.5f,0,mid},{depth,w+.25f,signHeight},anodized);
     if (shutter) {
-        serviceBay(g,w,tube,light,seed,loading);
+        serviceBay(g,w,tube,light,seed,loading,&city);
         front(g,depth+.01f,0,3.08f,w*.39f,.08f,lit(light,2.4f));
         return;
     }
@@ -1617,14 +1645,21 @@ void marketHatch(Tile& out,const City& city,Geo g,float width,float head,int roo
         out.lights.push_back({g.frame.point({1.38f,0,2.67f}),light,4.8f,570.f,
                               g.frame.vector(unit(V3{-.19f,0,-1})),49.f});
 
-    const bool raised=city.landHeight(g.frame.point({.72f,0,0}).xy())>=g.frame.origin.z;
+    const V2 foot=g.frame.point({.72f,0,0}).xy();
     if (fish) {
         // The chipped returns rack stands on a salt-proof kerb. Close its
         // ends here because the wider corner bays have no flanking jambs.
-        const float lip=raised ? .01f : -.23f;
-        shopBlock(g,1.26f,0,-.40f,1.13f,2.40f,lip+.40f,stone);
+        const auto cell=city.cells.find(cellKey(cellCoord(foot.x),cellCoord(foot.y)));
+        const auto [low,crest]=shopGrade(g,city,.13f,1.26f,2.40f);
+        const float high=std::max(0.f,crest);
+        constexpr float lowLip=-.23f;
+        const bool raised=crest>lowLip || (cell!=city.cells.end() && cell->second.onPromenade(foot));
+        const float lip=raised ? .01f+high : lowLip;
+        const float base=std::min(-.40f,low-.04f);
+        shopBlock(g,1.26f,0,base,1.13f,2.40f,lip-base,stone);
         for (float side : {-1.f,1.f})
-            stile(g,.35f,1.26f,side*1.18f,.04f,lip,.775f,anodized);
+            stile(g,.35f,1.26f,side*1.18f,.04f,lip,.775f+high,anodized);
+        g.frame.origin.z+=high;
         iceCounter(g.local({.24f,0,-.14f}),raised);
         // Clip the lot ticket to the rim of the drained tray.
         front(g,1.352f,.73f,.93f,.54f,.24f,signPaper(light));
@@ -1632,7 +1667,7 @@ void marketHatch(Tile& out,const City& city,Geo g,float width,float head,int roo
         lettering(g,{1.362f,.73f,.93f},catchTags[boat],.16f,shadow);
         return;
     }
-    if (!raised) shopBlock(g,1.18f,0,-.4f,1.05f,2.28f,.40f,anodized);
+    if (city.landHeight(foot)<g.frame.origin.z) shopBlock(g,1.18f,0,-.4f,1.05f,2.28f,.40f,anodized);
     stile(g,.13f,1.23f,0,2.32f,0,.73f,lacquer(dye));
     for (float y : {-.76f,-.38f,0.f,.38f,.76f}) front(g,1.237f,y,.365f,.021f,.73f,shadow);
     shopBlock(g,1.31f,0,.73f,.97f,2.40f,.07f,nickel);
@@ -1772,11 +1807,2140 @@ void cornerShop(Tile& out,const City& city,const Lot& lot,float side,int room,RG
     front(wall,shade+.01f,-side*width*.16f,head+.045f,width*.56f,.046f,lit(light,closed?.32f:2.65f));
 }
 
+// The Net Lane end of the auction has a leaping bonito on the old hoist.
+// Lay the same catch on its flank in the sloped ice drawers. Only the hoist
+// needs a second visible flank, a bright lateral line and a brass eye.
+void lanternBonito(Geo g,float length,bool sign,bool near,RGB back) {
+    const Mat dorsal{back,.26f,.38f,sign ? .98f : .32f};
+    const Mat silver{0xbedde1,.24f,.49f,sign ? 1.36f : .54f};
+    const Mat belly=lit(0xfff0ce,sign ? 2.2f : .66f);
+    const Mat fin=sign ? lit(0xff582d,3.22f) : steel(0x526773);
+    auto p=[&](float x,float y,float z){return V3{x,y,z}*length;};
+    // A narrow wrist, a high shoulder just behind the gills and a blunt jaw.
+    constexpr float station[]={-.34f,-.13f,.12f,.29f,.42f,.50f};
+    constexpr float girth[]={.17f,.66f,1,.87f,.50f,0};
+    constexpr float spine[]={.03f,.012f,0,0,-.007f,-.016f};
+    auto point=[&](int i,float x,float z) {
+        return p(x*girth[i],station[i],spine[i]+z*girth[i]);
+    };
+    for (float s : {1.f,-1.f}) {
+        if (!sign && s<0) break;
+        auto plate=[&](V3 a,V3 b,V3 c,Mat m) {
+            if (s<0) std::swap(a,b);
+            g.tri(a,b,c,m);
+        };
+        auto band=[&](float x,float top,float w,float bottom,Mat m) {
+            for (int i=0;i<5;++i) {
+                V3 a=point(i,x*s,top), b=point(i,w*s,bottom);
+                V3 c=point(i+1,w*s,bottom), d=point(i+1,x*s,top);
+                if (i==4) plate(a,b,c,m);
+                else if (s>0) g.quad(a,b,c,d,m);
+                else g.quad(b,a,d,c,m);
+            }
+        };
+        if (sign) {
+            band(0,.148f,.069f,.064f,dorsal);
+            band(.069f,.064f,.079f,.044f,lit(0x50ffed,4.1f));
+            band(.079f,.044f,.084f,-.021f,silver);
+        } else band(0,.148f,.084f,-.021f,dorsal);
+        band(.084f,-.021f,.054f,-.095f,silver);
+        band(.054f,-.095f,0,-.135f,belly);
+        // Lift the tips off the ice. Close the cut at the root of the tail.
+        const float curl=sign ? 0.f : .034f;
+        const V3 fork=p(curl*.5f,-.395f,.03f);
+        const V3 wrist=point(0,.084f*s,-.021f);
+        if (sign) {
+            V3 edge=point(0,.079f*s,.044f);
+            plate(point(0,0,.148f),edge,point(0,.069f*s,.064f),dorsal);
+            plate(point(0,0,.148f),wrist,edge,silver);
+        }
+        plate(point(0,0,.148f),point(0,0,-.135f),wrist,silver);
+        plate(wrist,point(0,0,-.135f),point(0,.054f*s,-.095f),silver);
+        plate(point(0,0,.148f),p(curl,-.5f,.217f),fork,fin);
+        plate(fork,p(curl,-.48f,-.146f),point(0,0,-.135f),fin);
+        plate(point(0,0,-.135f),point(0,0,.148f),fork,fin);
+        plate(p(0,.17f,.106f),p(curl,-.031f,.225f),p(0,-.058f,.10f),fin);
+        plate(p(.067f*s,.21f,.012f),p(.102f*s,-.048f,-.068f),p(.065f*s,.156f,-.066f),dorsal);
+        const V3 eye=p(.038f*s,.366f,.021f);
+        if (sign) {
+            g.tube(eye,eye+p(.029f*s,0,0),length*.034f,lit(0xffb429,3.4f),near ? 10 : 5);
+            if (!near) continue;
+            g.tube(eye+p(.029f*s,0,0),eye+p(.034f*s,0,0),length*.021f,shadow,9);
+            g.tube(eye+p(.034f*s,.006f,.006f),eye+p(.036f*s,.006f,.006f),length*.007f,belly,6);
+            for (float y : {.237f,.27f}) {
+                V3 joint=p(.079f*s,y-.028f,-.014f);
+                g.beam(p(.046f*s,y,.081f),joint,.028f,.032f,brass);
+                g.beam(joint,p(.043f*s,y,-.084f),.028f,.032f,brass);
+            }
+            g.beam(p(.046f*s,.405f,-.04f),p(.003f*s,.498f,-.017f),.024f,.025f,shadow);
+        } else g.tube(eye,eye+p(.028f,0,0),length*.018f,shadow,5);
+    }
+}
+
+void lanternHoist(Geo g,int detail) {
+    // Stand off from the balcony. The foot bolts to the exposed brick course
+    // between the sign cabinet and the first floor, clear of the canvas.
+    const Mat red=lacquer(0xa52e22);
+    Geo jib=g.local({0,2.85f,0});
+    jib.box({.17f,0,4.36f},{.41f,.32f,.52f},anodized);
+    jib.box({.209f,0,5.42f},{.18f,.18f,2.34f},red);
+    jib.box({1.80f,0,6.43f},{3.18f,.16f,.13f},red);
+    jib.beam({.21f,0,5.69f},{1.09f,0,6.43f},.09f,.09f,brass);
+    if (!detail) {
+        for (float s : {-1.f,1.f})
+            jib.box({1.89f,s*.082f,6.43f},{2.84f,.018f,.037f},lit(0xff7324,2.6f));
+        jib.tube({3.17f,-.108f,6.43f},{3.17f,.108f,6.43f},.142f,brass,10);
+    }
+    for (float x : {1.27f,2.70f})
+        jib.tube({x,0,6.43f},{x,0,5.13f+(x-2.09f)*.29f},.024f,anodized,4,false);
+    lanternBonito(jib.local({2.09f,0,5.13f},-Pi*.5f,0,-.28f),3.13f,true,!detail,0x107d94);
+}
+
+void lanternFloat(Geo g,RGB color,int detail) {
+    // Lacquer collars pinch a luminous, ribbed glass float under its hook.
+    const Mat lamp=lit(color,2.65f);
+    g.box({-.43f,0,.63f},{1.f,.058f,.072f},anodized);
+    g.tube({0,0,.38f},{0,0,.63f},.022f,brass,4,false);
+    if (detail) return g.tube({0,0,-.34f},{0,0,.39f},.232f,lamp,6);
+    for (float s : {-1.f,1.f}) {
+        g.cone({0,0,s*.23f},{0,0,s*.35f},.25f,.14f,lamp,8,false);
+        g.tube({0,0,s*.344f},{0,0,s*.405f},.145f,anodized,8);
+        g.tube({0,0,s*.217f},{0,0,s*.237f},.258f,brass,8,false);
+    }
+    g.tube({0,0,-.23f},{0,0,.23f},.25f,lamp,8,false);
+    g.tube({0,0,-.041f},{0,0,.041f},.256f,lit(ivory,3.5f),8,false);
+}
+
+void lanternIce(Geo g,unsigned seed,std::string_view species,bool whole) {
+    // Two insulated totes under the bed, one pulled forward for collection.
+    const Mat frost=lit(0x97c2d1,.78f);
+    transom(g,.13f,1.09f,2.30f,.13f,nickel);
+    transom(g,.13f,1.13f,2.30f,.68f,nickel);
+    for (float s : {-1.f,1.f}) {
+        stile(g,.12f,1.08f,s*1.102f,.068f,.01f,.68f,anodized);
+        float x=(seed&1)==(s>0) ? 1.10f : .88f;
+        shopBlock(g,x,s*.53f,.165f,.68f,.956f,.39f,lit(0x596d72,.54f));
+        shopBlock(g,x+.021f,s*.53f,.555f,.72f,1.f,.054f,nickel);
+        front(g,x+.009f,s*.53f,.46f,.37f,.063f,shadow);
+        mark(g,{x+.009f,s*.53f,.30f},.218f,Zone::Kiln,lit(0xfff5df,1.16f));
+        shopBlock(g,.42f,s*.542f,.715f,.24f,1.06f,.35f,anodized);
+    }
+    Geo tray=g.local({1.12f,0,.715f},0,-.44f);
+    shopBlock(tray,0,0,0,.98f,2.28f,.115f,nickel);
+    shopBlock(tray,-.046f,0,.115f,.88f,2.18f,.087f,frost);
+    shopBlock(tray,0,0,.115f,.046f,2.28f,.131f,anodized);
+    front(tray,.008f,0,.13f,2.19f,.036f,lit(0x78f4fa,3.4f));
+    const bool large=seed&2;
+    const int count=whole ? 1 : large ? 2 : 3;
+    Rng rng{seed};
+    for (int i=0;i<count;++i) {
+        float y=(i-.5f*(count-1))*2.1f/count;
+        const float size=whole ? 1.61f : large ? .91f : .63f;
+        for (int j=0;j<(whole ? 1 : 2);++j) {
+            float x=whole ? -.46f : -.282f-.387f*j;
+            Geo laid=tray.local({x,y,.202f},rng.range(-.08f,.08f),Pi*.5f,
+                                (seed+i)&1 ? Pi : 0.f);
+            lanternBonito(laid,size*rng.range(.88f,1.f),false,true,
+                          species=="COD" ? 0x3c717c : species=="BREAM" ? 0x995550 : 0x4d5a78);
+        }
+    }
+    // Crushed ice pushed up against the rim and the stamped lot ticket.
+    for (int i=0;i<6;++i) {
+        float y=rng.range(-1.f,1.f);
+        tray.box({i%2 ? -.867f : -.098f,y,.21f},{.073f,.084f,rng.range(.043f,.086f)},lit(0xe2f7ff,1.58f),y);
+    }
+    const float tab=seed&8 ? -.72f : .72f;
+    front(tray,.014f,tab,.122f,.50f,.20f,signPaper(ivory));
+    lettering(tray,{.021f,tab,.122f},species,.148f,shadow);
+}
+
+void lanternWeighmaster(Geo g) {
+    shopBlock(g,1.10f,0,.01f,.54f,2.31f,.91f,lacquer(0x25454b));
+    shopBlock(g,1.19f,0,.92f,.63f,2.32f,.083f,nickel);
+    front(g,1.11f,0,.82f,2.24f,.045f,brass);
+    // A spring balance hangs from the lintel, with the pointer under load.
+    Geo scale=g.local({.73f,-.505f,2.08f});
+    scale.tube({0,0,-.38f},{0,0,.78f},.024f,brass,5,false);
+    scale.tube({-.10f,0,0},{.075f,0,0},.304f,lacquer(0xa22923),16);
+    scale.tube({.075f,0,0},{.098f,0,0},.272f,lit(ivory,1.51f),16);
+    for (int i=-6;i<=6;++i) {
+        Geo dial=scale.local({.106f,0,0},0,0,i*.364f);
+        front(dial,0,0,.21f,.018f,i%3 ? .048f : .081f,shadow);
+    }
+    scale.beam({.121f,-.041f,-.051f},{.121f,.15f,.169f},.021f,.026f,0xb32018);
+    scale.tube({.098f,0,0},{.15f,0,0},.037f,brass,8);
+    for (float side : {-1.f,1.f})
+        scale.tube({0,0,-.36f},{0,side*.44f,-.86f},.013f,nickel,4,false);
+    scale.cone({0,0,-.946f},{0,0,-.846f},.32f,.45f,nickel,12);
+    lanternBonito(scale.local({0,0,-.846f},0,Pi*.5f),.753f,false,true,0x327895);
+
+    // Under the enamel shade the clerk leans across a carbon ticket book.
+    Geo desk=g.local({0,.438f,0});
+    desk.tube({.76f,0,2.86f},{.76f,0,2.53f},.023f,anodized,5,false);
+    desk.cone({.76f,0,2.35f},{.76f,0,2.56f},.33f,.081f,lacquer(0xb52c20),10);
+    desk.tube({.76f,0,2.32f},{.76f,0,2.35f},.31f,lit(ivory,5.f),10);
+    const Mat coat=lit(0x276260,.31f),bib=lit(0xe0a751,.62f),skin=lit(0xb2795c,.39f);
+    desk.box({.823f,0,1.022f},{.378f,.488f,.038f},signPaper(ivory));
+    for (int i=-2;i<=2;++i)
+        desk.quad({.728f,i*.072f,1.045f},{.97f,i*.072f,1.045f},
+                  {.97f,i*.072f+.009f,1.045f},{.728f,i*.072f+.009f,1.045f},anodized);
+    shopBlock(desk,.51f,0,.01f,.39f,.37f,.93f,shadow);
+    desk.cone({.27f,0,.91f},{.388f,0,1.41f},.162f,.208f,coat,8);
+    desk.quad({.469f,-.175f,.989f},{.469f,.175f,.989f},{.598f,.125f,1.362f},{.598f,-.125f,1.362f},bib);
+    for (float s : {-1.f,1.f}) {
+        desk.beam({.584f,s*.10f,1.32f},{.42f,s*.122f,1.466f},.047f,.038f,bib);
+        V3 elbow{.542f,s*.268f,1.126f}, wrist{.746f,s*.146f,1.088f};
+        desk.cone({.379f,s*.168f,1.38f},elbow,.095f,.075f,coat,7);
+        desk.cone(elbow,wrist,.079f,.056f,coat,7);
+        desk.ellipsoid(wrist+V3{.033f,-s*.038f,0},{.078f,.063f,.049f},bib,6,3);
+    }
+    desk.tube({.82f,-.052f,1.044f},{.751f,-.131f,1.221f},.012f,0xa42624,5);
+    desk.tube({.421f,0,1.38f},{.483f,0,1.525f},.077f,skin,7,false);
+    Geo head=desk.local({.512f,0,1.565f},-.13f,-.62f);
+    head.ellipsoid({},{.112f,.095f,.131f},skin,8,5);
+    head.ellipsoid({-.026f,0,.061f},{.124f,.105f,.092f},shadow,8,4);
+    head.ellipsoid({.082f,0,.044f},{.132f,.112f,.016f},coat,8,3);
+    head.cone({.091f,0,-.027f},{.126f,0,-.036f},.024f,.014f,skin,5);
+    for (float s : {-1.f,1.f})
+        front(head,.106f,s*.031f,.003f,.026f,.008f,shadow);
+}
+
+bool lanternAuction(Tile& out,const City& city,const Lot& lot,int detail) {
+    // Inland windows on Lantern Road, directly opposite the old pier.
+    // Leave the sewing blade, the closed returns shop and the alleys alone.
+    if (lot.base.x<-1754 || lot.base.x>-1664) return false;
+    const V2 facing=dir(lot.yaw);
+    const V2 face=lot.base.xy()+facing*(.5f*lot.size.x);
+    if (facing.y>-.99f || face.y<606 || face.y>609 ||
+        (face.x>-1684 && face.x<-1675) || mixBits(lot.seed^0x93ca1u)%6==0) return false;
+    const bool auction=face.x>-1675, ice=face.x>-1695 && !auction;
+    const bool rice=face.x<-1695 && face.x>-1706;
+    const bool broth=face.x<-1706 && face.x>-1718;
+    const bool kitchen=rice || broth;
+    const float half=.5f*lot.size.y;
+    const unsigned layout=mixBits(lot.seed^0xe09a37u);
+    const float side=layout&1 ? -1.f : 1.f;
+    // Keep the pedestrian system's original door and three-metre bay grid.
+    const float shift=half==6 ? ((layout&256) ? 1.5f : -1.5f) : 0;
+    const float door=shift+(half==3 ? -side*1.5f : (layout&8) ? -side*3 : 0);
+    const float counterY=side*(half-1.5f);
+    const RGB red=finish(Zone::Lantern);
+    const RGB paint=auction ? 0x174457 : ice ? 0x206764 : kitchen ? 0x822e22 :
+                    half>3 ? 0x243449 : side<0 ? 0x315c64 : 0x74262a;
+    const RGB tube=kitchen ? 0xffba62 : ice ? 0x65f2ff : ivory;
+    const RGB light=shopLight(Zone::Lantern,10);
+    Geo g{out.mesh,pose({face,lot.base.z},lot.yaw)};
+    if (detail>=2) {
+        front(g,.24f,0,3.59f,2*half-2,.72f,lit(mixColor(paint,tube,.55f),.96f));
+        front(g,.23f,door,1.63f,2.3f,2.36f,lit(light,1.02f));
+        return true;
+    }
+
+    if (auction) {
+        lanternHoist(g,detail);
+        cornerShop(out,city,lot,1,10,paint,false,(1u<<10)|(1u<<9),detail);
+    }
+    canopy(g,half,Zone::Lantern,light,tube,false,paint,lot.seed,detail);
+    const float lanternY=half-.53f;
+    lanternFloat(g.local({1.93f,side*lanternY,2.84f}),kitchen ? ivory : 0xff4325,detail);
+    if (auction || half==6)
+        lanternFloat(g.local({1.93f,-side*lanternY,2.94f}),auction ? 0xff4325 : 0xffa533,detail);
+    const float span=std::min(6.f,2*half-2.f);
+    if (detail) {
+        shopBlock(g,1.06f,0,-.38f,1.04f,2*half,4.33f,anodized);
+        front(g,1.08f,0,3.59f,span,.72f,lit(mixColor(paint,tube,.55f),.96f));
+        front(g,1.076f,0,1.84f,2*half,.12f,tidePaint);
+    } else {
+        const std::string_view name=auction ? "FISH AUCTION" : ice ? "FLAKE ICE" :
+            rice ? "BREAM & RICE" : broth ? "FISH BROTH" : half==6 ? "DAY BOATS" :
+            side<0 ? "HAKE" : "SABLE COD";
+        fascia(g.local({0,0,3.59f}),Zone::Lantern,span,0,false,false,ice || rice,tube,name,paint);
+        Geo entry=g.local({0,door,0});
+        entrance(entry,Zone::Lantern,false,light,false,tube,10,lacquer(red));
+        // The old market apron is a step below the six-metre datum.
+        shopBlock(entry,1.46f,0,-.42f,.25f,2.37f,.37f,stone);
+    }
+    for (float y=1.5f-half;y<half;y+=3.f) {
+        Geo bay=g.local({0,y,0});
+        const bool stall=y==counterY;
+        const bool gate=y!=door && !stall && (ice || (half==6 && y<-3));
+        const bool food=kitchen && !stall && !gate && y!=door;
+        const int room=food ? (rice ? 6 : 8) : 10;
+        if (detail) {
+            if (gate) continue;
+            bay.interior({1.09f,0,1.51f},read,y==door ? 9 : room,2.32f,2.58f,2.46f);
+            if (y!=door) front(bay,1.10f,0,.54f,2.32f,1.25f,stall ? lit(0x84b2ba,.62f) : anodized);
+            continue;
+        }
+        if (y==door) continue;
+        shopBlock(bay,1.094f,0,-.42f,1.08f,2.704f,.43f,stone);
+        if (gate) marketGate(bay,lacquer(red));
+        else if (food) windowBay(bay,Zone::Lantern,light,false,false,room,lacquer(red),1,lot.seed);
+        else {
+            windowFrame(bay,Zone::Lantern,lacquer(red),nickel);
+            bay.interior({.07f,0,1.53f},read,10,2.32f,2.62f,2.86f);
+            if (auction && !stall) lanternWeighmaster(bay);
+            else {
+                const unsigned catchSeed=mixBits(lot.seed+unsigned(y+half));
+                const bool cod=half==3 ? side>0 : (catchSeed&4)!=0;
+                lanternIce(bay,catchSeed,rice ? "BREAM" : cod ? "COD" : "HAKE",!stall);
+            }
+        }
+    }
+    return true;
+}
+
+// A blade twists along its raised midrib. The two faces pick up different
+// amounts of the grow light, even when seen end-on along Orbital Road.
+void helixFronds(Geo g,float height,float spread,unsigned seed,int count) {
+    Rng rng{seed};
+    for (int i=0;i<count;++i) {
+        float hand=i%2 ? -1.f : 1.f;
+        float h=height*(i ? rng.range(.38f,.94f) : 1.f);
+        float bend=spread*hand*(i ? rng.range(.46f,.92f) : .16f);
+        float depth=rng.range(-.36f,.36f)*spread;
+        float width=spread*rng.range(.13f,.24f);
+        Geo leaf=g.local({0,bend*.12f,0},rng.range(-.54f,.54f));
+        V3 knee{depth,bend*.32f,h*.42f},tip{depth*.63f,bend*.87f,h};
+        V3 edge{width*.45f,width,h*.06f*hand};
+        V3 rib=knee+V3{width*.84f,0,0};
+        Mat green=lit(i%3 ? 0x40c98b : 0xafdc62,.58f);
+        Mat teal=lit(i%3 ? 0x138b75 : 0x59b36a,.46f);
+        leaf.tri({},knee+edge,rib,green);
+        leaf.tri({},rib,knee-edge,teal);
+        if (height<4) {
+            leaf.tri(rib,knee+edge,tip,green);
+            leaf.tri(knee-edge,rib,tip,teal);
+            continue;
+        }
+        V3 curl{depth*.25f,bend*.94f,h*.76f};
+        V3 fold=curl+V3{width*.53f,0,0};
+        V3 lip{-.3f*width,.81f*width,-.032f*h*hand};
+        leaf.quad(rib,knee+edge,curl+lip,fold,green);
+        leaf.quad(knee-edge,rib,fold,curl-lip,teal);
+        leaf.tri(fold,curl+lip,tip,green);
+        leaf.tri(curl-lip,fold,tip,teal);
+    }
+}
+
+// The sea pen is on the viewer's left, as on the archive across the road.
+// The second pair of vessels at Orbital Rise houses the kelp collection.
+void helixVessel(Geo g,float side,bool gauge,int detail) {
+    float top=gauge ? 10.8f : (side>0 ? 12.6f : 8.7f);
+    float level=gauge ? (side>0 ? 4.08f : 7.46f) : top*.58f;
+    Mat lamp=lit(gauge && side<0 ? 0xff9253 : 0x65fff1,3.6f);
+    Mat water=lit(gauge ? 0x107daa : 0x127c71,.77f);
+    if (detail==2) {
+        g.tube({0,0,0},{0,0,top},1.1f,water,6,false);
+        g.tube({0,0,level-.11f},{0,0,level+.11f},1.17f,lamp,6,false);
+        return;
+    }
+    int n=detail ? 8 : 16;
+    g.cone({0,0,-.18f},{0,0,.71f},1.19f,1.05f,anodized,n);
+    g.cone({0,0,top},{0,0,top+.65f},1.16f,.47f,nickel,n);
+    // Reflective bent-glass cheeks and an illuminated rear half-shell.
+    // Keep the sight glass open over the counterweight guides.
+    for (int i=n/4;i<3*n/4;++i) {
+        V3 a{dir(Tau*i/n)*1.04f,.69f},b{dir(Tau*(i+1)/n)*1.04f,.69f};
+        V3 rise=Up*(top-.69f);
+        g.quad(b,a,a+rise,b+rise,water);
+        g.quad(a,b,b+rise,a+rise,glass(0x1c8491));
+    }
+    for (float hand : {-1.f,1.f}) {
+        Geo cheek=g.local({},hand*Pi*.5f);
+        V3 a{.89f,-.54f*hand,.69f},b{1.04f,0,.69f},rise=Up*(top-.69f);
+        if (hand<0) std::swap(a,b);
+        cheek.quad(a,b,b+rise,a+rise,glass(0x46d4db));
+        cheek.quad(b,a,a+rise,b+rise,water);
+        if (detail) continue;
+        cheek.tube({.89f,-.54f*hand,.69f},{.89f,-.54f*hand,top},.049f,nickel,5,false);
+        front(cheek,.944f,-.54f*hand,top*.48f,.046f,top*.62f,lit(0x96ffff,1.76f));
+        cheek.tube({.88f,.51f*hand,.69f},{.88f,.51f*hand,top},.055f,lit(0x7ffff8,2.4f),5,false);
+    }
+    for (float z : {.74f,level,top-.08f}) {
+        if (!detail) {
+            g.cone({0,0,z-.14f},{0,0,z-.06f},1.02f,1.17f,anodized,n,false);
+            g.cone({0,0,z+.06f},{0,0,z+.14f},1.17f,1.02f,nickel,n,false);
+        }
+        g.tube({0,0,z-.06f},{0,0,z+.06f},detail ? 1.06f : 1.17f,lamp,n,false);
+    }
+    // Tie the tanks back into the laboratory at the transfer floor.
+    if (!detail) {
+        g.box({-1.16f,0,5.23f},{.74f,1.36f,.38f},anodized);
+        g.tube({0,0,5.16f},{0,0,5.3f},1.05f,nickel,n,false);
+    }
+    if (!gauge) {
+        helixFronds(g.local({0,0,.71f}),top-1.14f,.87f,side>0 ? 183u : 226u,detail ? 4 : 10);
+        if (detail) return;
+        for (float z : {top*.29f,top*.79f})
+            g.tube({0,0,z},{0,0,z+.081f},1.065f,nickel,n,false);
+        return;
+    }
+    for (float hand : {-1.f,1.f})
+        g.tube({0,hand*.55f,.71f},{0,hand*.55f,top},.065f,nickel,detail?3:6,false);
+    g.tube({0,0,level-.85f},{0,0,level+.85f},.61f,
+           lit(side>0 ? 0x357dcc : 0xc45431,.79f),n);
+    g.tube({0,0,level+.85f},{0,0,top},.043f,brass,5,false);
+    if (detail) return;
+    for (float z : {level-.78f,level+.66f})
+        g.tube({0,0,z},{0,0,z+.12f},.64f,nickel,n,false);
+    stile(g,.58f,.80f,side*.79f,.32f,.67f,top,shadow);
+    for (int i=0;i<38;++i)
+        front(g,.81f,side*.79f,1.f+.25f*i,i%4 ? .14f : .29f,i%4 ? .031f : .072f,lit(ivory,1.6f));
+    shopBlock(g,.665f,0,level+.17f,.25f,1.05f,.38f,shadow);
+    lettering(g,{.677f,0,level+.36f},side>0 ? "SEA" : "BASIN",.31f,lit(ivory,2.4f));
+}
+
+// Specimens sit between the reflective transom and the real sill. Vary
+// the growing height and bench spacing with the use of each room.
+void helixBench(Geo bay,float width,bool farm,bool supply,unsigned seed,int detail) {
+    float w=width-.33f;
+    float sill=supply ? .78f : .4f;
+    float head=width<=3.f ? 2.41f : farm ? 3.56f : 2.98f;
+    Mat light=lit(farm ? 0x7cefc5 : 0x60d9ed,2.3f);
+    bay.interior({.056f,0,(sill+head)*.5f},read,supply?1:12,w,head-sill,farm?1.52f:2.23f);
+    if (detail) {
+        front(bay,1.12f,0,sill*.5f,w,sill,stone);
+        front(bay,1.13f,0,head-.07f,w,.14f,light);
+        front(bay,1.12f,0,head+.19f,w,.38f,glass());
+        if (!supply) {
+            for (float s : {-1.f,1.f})
+                front(bay,.65f,s*w*.22f,(head+sill)*.5f-.08f,.55f,head-sill-.16f,lit(farm?0x36af73:0x2cabb9,.85f));
+        }
+        return;
+    }
+    shopBlock(bay,1.14f,0,-.18f,1.13f,w,sill+.18f,stone);
+    front(bay,1.15f,0,sill-.089f,w,.11f,nickel);
+    for (float s : {-1.f,1.f})
+        stile(bay,.01f,1.16f,s*(w*.5f+.065f),.13f,-.16f,head+.44f,anodized);
+    front(bay,1.06f,0,head+.18f,w,.36f,glass(0x297581));
+    transom(bay,.97f,1.17f,w,head,nickel);
+    bay.box({.58f,0,head+.4f},{1.18f,w,.08f},anodized);
+    if (farm && width>3.f) transom(bay,.27f,.91f,w,head-.035f,anodized);
+    front(bay,1.18f,0,head-.02f,w*.89f,.044f,light);
+    const int count=std::max(2,int(w/(supply ? 1.4f : 1.66f)));
+    Rng rng{seed};
+    for (int i=0;i<count;++i) {
+        float pitch=w/count;
+        float y=(i+.5f)*pitch-w*.5f;
+        Geo pot=bay.local({.59f,y,sill});
+        if (supply) {
+            bool flask=(seed+i)%3==0;
+            float h=flask ? .66f : rng.range(.64f,1.12f);
+            float r=flask ? .34f : rng.range(.13f,.23f);
+            float neck=flask ? .088f : r*.69f;
+            float top=h+(flask ? .52f : .26f);
+            Mat vial=glass(flask ? 0x84dbe4 : 0x489697);
+            pot.tube({},{0,0,.24f},r,lit((i+seed)%2 ? 0xd79145 : 0x32d4bd,.84f),8,false);
+            pot.cone({0,0,.24f},{0,0,h},r,neck,vial,8,false);
+            pot.tube({0,0,h},{0,0,top},neck,vial,8,false);
+            pot.tube({0,0,top},{0,0,top+.10f},neck+.018f,brass,6);
+            continue;
+        }
+        if (i && i%2==0) stile(bay,1.06f,1.15f,y-pitch*.5f,.053f,sill,head,nickel);
+        float h=rng.range(1.12f,head-sill-.39f);
+        float r=std::min(.45f,pitch*.32f);
+        pot.cone({},{0,0,.26f},r*.84f,r,anodized,8);
+        pot.tube({0,0,.19f},{0,0,.25f},r+.01f,light,8,false);
+        if (farm && i%2 && width>3.f) {
+            pot.tube({0,0,.26f},{0,0,head-sill},.22f,glass(0x297c75),8,false);
+            for (int k=0;k<5;++k) {
+                float z=.39f+k*.57f;
+                pot.tube({0,0,z},{0,0,z+.15f},.235f,lit(0x9de569,1.13f),8,false);
+            }
+        } else if (farm || (i+seed)%2) {
+            helixFronds(pot.local({0,0,.26f}),h,r*1.28f,rng.next(),6);
+        } else {
+            pot.tube({0,0,.26f},{0,0,h},r*.79f,glass(0x2ab8cc),8,false);
+            pot.cone({0,0,h},{0,0,h+.12f},r*.84f,r*.6f,nickel,8);
+            pot.tube({0,0,h-.12f},{0,0,h-.04f},r*.81f,light,8,false);
+            for (int k=0;k<6;++k)
+                front(pot,r*.8f+.006f,0,.4f+k*.13f,k%3 ? .08f : .19f,.018f,lit(ivory,1.f));
+        }
+    }
+}
+
+bool helixGallery(Tile& out,const City& city,const Lot& lot,int detail) {
+    // Only the two blocks around the archive and the broad frontages on
+    // the approach to Gauge. Keep the cross streets and branded leases.
+    if (lot.use!=Lot::Use::Building || lot.size.y<27 || lot.base.x<1200 || lot.base.x>2100) return false;
+    Frame face=pose(lot.base,lot.yaw);
+    face.origin+=face.x*(lot.size.x*.5f);
+    float x=face.origin.x;
+    if (std::abs(face.x.y)<.99f || std::abs(face.origin.y+660)>20 ||
+        (x>=1800 && (lot.size.y<42 || face.x.y>0))) return false;
+    if (mixBits(lot.seed^0x9d505u)%25==0 || mixBits(lot.seed^0x93ca1u)%6==0) return false;
+
+    // Keep the three-metre grid shared with the walkers and the door step.
+    unsigned layout=mixBits(lot.seed^0xe09a37u);
+    float extra=(lot.size.y-9)*.5f;
+    int spare=int(extra*2/3),reserve=spare/3;
+    float shift=3.f*(reserve+(layout>>8)%(spare-2*reserve+1))-extra;
+    float hand=(layout&1) ? 1.f : -1.f;
+    float door=shift+((layout&8) ? 3*hand : 0.f);
+    Geo g=Geo{out.mesh,face}.local({0,door,0});
+    bool gauge=x>1320 && x<1400;
+    bool house=x>2000;
+    bool tall=gauge || house;
+    if (tall && (std::abs(door)+6.12f>lot.size.y*.5f || layout%5==0)) return false;
+    bool farm=house || (!gauge && (x<1260 || (x>1500 && x<1650 && face.x.y>0)));
+    bool supply=!tall && !farm && (face.x.y<0 || x>1710);
+    RGB glow=farm ? 0x76edbc : 0x68e6f5;
+    if (tall)
+        for (float side : {-1.f,1.f})
+            helixVessel(g.local({1.35f,side*4.65f,0}),side,gauge,detail);
+    if (detail==2) {
+        front(g,.24f,0,3.56f,5.8f,.72f,lit(glow,.94f));
+        front(g,.23f,0,1.63f,2.3f,2.36f,lit(0xbde5ef,1.f));
+        return true;
+    }
+    if (lot.streetSides[0] || lot.streetSides[1]) campusCorner(g,city,lot,door,1.48f,detail);
+    if (!detail) entrance(g,Zone::Helix,false,0xbde5ef,false,glow,12,anodized);
+    else {
+        g.interior({.19f,0,1.46f},read,1,2.18f,2.18f,1.92f);
+        front(g,.25f,0,1.46f,.078f,2.18f,anodized);
+        front(g,.20f,0,2.68f,2.18f,.12f,lit(0xbde5ef,3));
+    }
+    g.box({.88f,0,3.45f},{1.78f,6.42f,1.2f},anodized);
+    front(g,1.78f,0,3.51f,6.28f,.89f,supply ? lit(0xbde5ef,1.2f) : shadow);
+    if (!detail) {
+        std::string_view title=gauge ? "LANTERN FEED" : house ? "KELP HOUSE" :
+            farm ? (x<1260 ? "ALGAL BANK" : x<1560 ? "NURSERY" : "SEA GRASS") :
+            supply ? (x<1400 ? "LAB GLASS" : x<1650 ? "LAB SUPPLY" : x<1700 ? "REAGENTS" :
+                      x<1800 ? "VIALS" : "FIELD LAB") :
+            x<1400 ? "SPECIMENS" : "SAMPLE RETURN";
+        signText(g,{1.798f,0,3.51f},title,5.91f,.78f,supply ? shadow : lit(glow,3.55f));
+        if (tall) {
+            for (float side : {-1.f,1.f}) {
+                Geo jamb=g.local({0,side*2.29f,0});
+                shopBlock(jamb,1.055f,0,-.15f,1.04f,1.9f,.56f,stone);
+                front(jamb,.19f,0,1.63f,1.9f,2.44f,glass(0x287384));
+                for (int i=-2;i<=2;++i)
+                    stile(jamb,.18f,.89f,i*.38f,.061f,.41f,2.85f,nickel);
+                front(jamb,1.068f,0,.29f,1.74f,.048f,lit(glow,2.38f));
+            }
+        }
+        if (gauge) {
+            // Both sensor leads disappear into the warm market lamp test bar.
+            for (float side : {-1.f,1.f}) {
+                g.tube({1.56f,side*3.84f,3.01f},{1.56f,side*3.2f,3.01f},.085f,brass,8,false);
+                front(g,1.79f,side*2.2f,2.98f,2.f,.059f,lit(side>0?0x65fff1:0xff9253,2.8f));
+            }
+            for (int j=-1;j<=1;++j) {
+                g.box({1.78f,.85f*j,2.98f},{.31f,.77f,.21f},nickel);
+                g.box({1.82f,.85f*j,2.92f},{.29f,.63f,.13f},lit(0xffbc79,3.7f));
+            }
+        } else front(g,1.79f,0,2.96f,5.86f,.053f,lit(ivory,2.2f));
+    } else front(g,1.798f,0,3.51f,5.8f,.72f,lit(glow,.94f));
+
+    unsigned seen=(1u<<12)|(1u<<1);
+    for (float side : {-1.f,1.f}) {
+        if (!tall) {
+            Geo window=g.local({0,side*3.f,0});
+            if (layout%5==0 && side==((layout&8) ? -hand : hand)) {
+                if (detail) front(window,.62f,0,1.42f,2.46f,2.84f,anodized);
+                else rollerDoor(window,3,Zone::Helix,false);
+            } else helixBench(window,3.f,farm,supply,lot.seed+(side>0),detail);
+        }
+        float start=tall ? 6.12f : 4.54f;
+        float span=lot.size.y*.5f-side*door-start-.67f;
+        if (span<3.f) continue;
+        int bays=std::max(1,int(std::round(span/7.f)));
+        float pitch=span/bays;
+        for (int i=0;i<bays;++i) {
+            Geo room=g.local({0,side*(start+(i+.5f)*pitch),0});
+            unsigned seed=mixBits(lot.seed+2*i+(side>0));
+            if ((i+(side>0)+(lot.seed&1))%2)
+                wingBay(room,city,pitch,Zone::Helix,seed,Lounge,seen,false,false,false,detail);
+            else helixBench(room,pitch,farm,supply,seed,detail);
+        }
+    }
+    return true;
+}
+
+// Crown Approach, between the Crest skywalk and the Saltglass entrance.
+constexpr Mat boxesWine=lacquer(0x48132c);
+constexpr Mat boxesPearl=lit(ivory,4.8f);
+constexpr Mat boxesRuby=lit(0xff3159,5.2f);
+
+// The letters face both traffic streams. The spine runs through the stepped
+// cap and ties back to the recessed office wall, half a metre behind the shop.
+void boxesBlade(Geo g,std::string_view word,float pitch,Mat neon,int detail) {
+    const float rise=pitch*word.size(),reach=2.32f*pitch;
+    const float mid=rise*.5f;
+    for (float z : {.32f*pitch,rise-.32f*pitch})
+        g.box({(reach-.56f)*.5f,0,z},{reach+.56f,.21f,.21f},brass);
+    Geo blade=g.local({reach,0,0});
+    blade.box({0,0,mid},{pitch*1.32f,.42f,rise+.21f},boxesWine);
+    for (float side : {-1.f,1.f}) {
+        Geo panel=blade.local({0,.217f*side,0},side*Pi*.5f);
+        for (unsigned i=0;i<word.size();++i)
+            lettering(panel,{.009f,0,rise-(i+.5f)*pitch},word.substr(i,1),pitch*1.06f,boxesPearl);
+        front(panel,.008f,side*pitch*.57f,mid,.065f,rise,neon);
+        if (!detail) front(panel,.008f,-side*pitch*.57f,mid,.05f,rise,brass);
+    }
+    front(blade,pitch*.66f+.012f,0,mid,.23f,rise,neon);
+    if (detail) {
+        blade.box({0,0,rise+.26f*pitch},{pitch,.45f,.54f*pitch},neon);
+        return;
+    }
+    for (int i=0;i<3;++i)
+        blade.box({0,0,rise+pitch*(.12f+.23f*i)},{pitch*(1.45f-.48f*i),.5f,.23f*pitch},i==1 ? neon : brass);
+}
+
+// The broad cabinet folds back at both ends. Close each facet back to
+// the wall so the roof from a skywalk and the lit soffit from a car agree.
+void boxesMarquee(Geo g,int detail) {
+    constexpr V2 edge[]={{1.32f,-9.55f},{5.12f,-4.58f},{5.12f,4.58f},{1.32f,9.55f}};
+    for (int i=0;i<3;++i) {
+        V2 a=edge[i],b=edge[i+1];
+        float w=len(b-a);
+        Geo face=g.local({(a+b)*.5f,0},heading(b-a)-Pi*.5f);
+        front(face,0,0,4.14f,w,1.8f,boxesWine);
+        g.quad({-.54f,a.y,5.04f},{a,5.04f},{b,5.04f},{-.54f,b.y,5.04f},anodized);
+        g.quad({-.02f,b.y,3.24f},{b,3.24f},{a,3.24f},{-.02f,a.y,3.24f},brass);
+        signText(face,{.035f,0,4.14f},"SEVEN NIGHTS",w-.48f,1.14f,boxesPearl);
+        for (float z : {3.36f,4.92f}) {
+            front(face,.014f,0,z,w,.095f,boxesRuby);
+            if (detail) continue;
+            float line=z<4 ? 3.51f : 4.77f;
+            face.box({.025f,0,line},{.105f,w,.115f},brass);
+            int count=int(w/.24f);
+            for (int j=0;j<count;++j)
+                front(face,.085f,((j+.5f)/count-.5f)*w,line,.085f,.085f,boxesPearl);
+        }
+        if (!detail) for (float t : {.22f,.51f,.8f}) {
+            V2 p=lerp(a,b,t);
+            g.quad({.98f,p.y+.056f,3.23f},{p.x-.22f,p.y+.056f,3.23f},
+                   {p.x-.22f,p.y-.056f,3.23f},{.98f,p.y-.056f,3.23f},boxesPearl);
+        }
+    }
+    for (float s : {-1.f,1.f}) {
+        Geo end=g.local({.39f,s*9.55f,0},s*Pi*.5f);
+        front(end,0,0,4.14f,1.86f,1.80f,boxesWine);
+        for (float z : {3.36f,4.92f}) front(end,.01f,0,z,1.86f,.095f,boxesRuby);
+    }
+    boxesBlade(g.local({0,0,5.11f}),"CINEMA",1.34f,boxesRuby,detail);
+    // A pair of seven-reed fanlights flares out behind the blade.
+    for (float s : {-1.f,1.f}) for (int i=0;i<7;++i) {
+        float y=s*(.48f+i*.92f),top=12.9f-i*1.04f,x=1.33f-i*.14f;
+        if (detail) {
+            stile(g,-.54f,x,y,.6f,5.04f,top,i%2 ? boxesRuby : brass);
+            continue;
+        }
+        shopBlock(g,x,y,5.04f,x+.54f,.87f,top-5.04f,boxesWine);
+        front(g,x+.012f,y,(top+5.04f)*.5f,.42f,top-5.04f,brass);
+        front(g,x+.022f,y,(top+5.04f)*.5f,.125f,top-5.38f,i%2 ? boxesRuby : boxesPearl);
+        g.beam({x+.025f,y,top-.16f},{x+.025f,y+s*.38f,top-.60f},.075f,.20f,brass);
+    }
+}
+
+void boxesTickets(Geo g,int detail) {
+    shopBlock(g,1.14f,0,-.15f,1.13f,2.34f,1.19f,boxesWine);
+    shopBlock(g,1.31f,0,1.04f,1.30f,2.53f,.10f,brass);
+    shopBlock(g,1.24f,0,2.18f,1.23f,2.54f,.59f,boxesWine);
+    lettering(g,{1.26f,0,2.48f},"TICKETS",.41f,boxesPearl);
+    g.interior({.08f,0,1.66f},read,3,2.31f,1.04f,2.2f);
+    for (float s : {-1.f,1.f})
+        stile(g,.06f,1.14f,s*1.105f,.13f,1.14f,2.18f,brass);
+    if (detail) return;
+    transom(g,.1f,1.18f,2.1f,2.12f,boxesPearl);
+    for (int i=-4;i<=4;++i) front(g,1.16f,i*.23f,.51f,.031f,.85f,brass);
+    for (float s : {-1.f,1.f}) {
+        stile(g,.9f,1.03f,s*.56f,.045f,1.14f,2.18f,brass);
+        shopBlock(g,.92f,s*.78f,1.14f,.32f,.33f,.21f,shadow);
+        front(g,.93f,s*.78f,1.27f,.28f,.09f,boxesRuby);
+    }
+    // Brass pass-through tray and the last pair of stubs under the glass.
+    shopBlock(g,1.28f,0,1.14f,.42f,.78f,.032f,shadow);
+    for (float y : {-.13f,.13f}) g.box({1.14f,y,1.178f},{.12f,.21f,.012f},ivory);
+}
+
+// Gathered velvet at the outer jambs. The folds open toward the tables.
+void boxesSalon(Geo g,float width,RGB lamp,unsigned seed,int detail) {
+    // Only the deep apron opposite the hotel has room for the full spill.
+    const bool plaza=!detail && g.frame.x.y>.99f;
+    const int panes=width>6.f ? 2 : 1;
+    for (int i=0;i<panes;++i)
+        g.interior({.06f,((i+.5f)/panes-.5f)*width,1.68f},read,i ? 7 : 4,width/panes,2.56f,2.15f,plaza);
+    if (detail) {
+        front(g,.76f,0,.3f,width,.85f,boxesWine);
+        front(g,.81f,0,2.75f,width,.13f,lit(lamp,2.8f));
+        return;
+    }
+    reveal(g,width,.95f,lamp,seed);
+    // Use the lounge banquette with individual table lamps beside the curtain.
+    lounge(g,width,panes,lamp,lamp,false,(seed&0x7fff)|(2u<<15),4,Zone::Crown);
+    for (float s : {-1.f,1.f}) {
+        Geo end=g.local({0,s*width*.5f,0});
+        for (int i=0;i<6;++i) {
+            auto fold=[&](int j,float h,float spread) {
+                return V3{j%2 ? .95f : .86f,-s*(.015f+j*spread),h};
+            };
+            int a=s>0 ? i+1 : i,b=s>0 ? i : i+1;
+            end.quad(fold(a,.40f,.098f),fold(b,.40f,.098f),fold(b,2.92f,.156f),fold(a,2.92f,.156f),
+                     i%2 ? boxesWine : lit(0xae2043,.46f));
+        }
+        front(end,.963f,-s*.36f,1.25f,.70f,.063f,brass);
+    }
+}
+
+void boxesCinema(Geo g,unsigned seed,int detail) {
+    if (detail>=2) {
+        g.box({2.31f,0,4.14f},{5.62f,10,1.8f},lit(0xc94356,1.25f));
+        g.box({3.11f,0,9.5f},{1.77f,.42f,9.f},lit(0xff614c,1.8f));
+        return;
+    }
+    boxesMarquee(g,detail);
+    if (detail) {
+        front(g,1.14f,0,1.41f,2.34f,2.82f,boxesWine);
+        front(g,1.16f,0,1.65f,2.14f,.98f,lit(ivory,1.2f));
+    } else boxesTickets(g,detail);
+    g.box({.59f,0,3.005f},{1.2f,19.1f,.47f},boxesWine);
+    front(g,1.21f,0,3.06f,18.96f,.085f,boxesPearl);
+    for (float s : {-1.f,1.f}) {
+        Geo door=g.local({0,s*2.96f,0});
+        if (!detail) entrance(door,Zone::Crown,false,ivory,false,ivory,4,brass);
+        else door.interior({.19f,0,1.46f},read,7,2.18f,2.18f,1.92f);
+        boxesSalon(g.local({0,7.05f*s,0}),4.6f,ivory,seed,detail);
+        shopBlock(g,1.23f,s*4.47f,-.15f,1.22f,.44f,3.39f,brass);
+        front(g,1.25f,s*4.47f,1.65f,.16f,2.54f,boxesRuby);
+        shopBlock(g,1.02f,s*1.46f,-.15f,1.f,.3f,2.93f,brass);
+        for (int i=0;i<3;++i) {
+            float y=s*(9.9f+i*.59f),h=7.34f-i*1.28f,x=1.26f-.31f*i;
+            if (detail) {
+                front(g,x,y,h*.5f,.38f,h,i==1 ? boxesPearl : boxesRuby);
+                continue;
+            }
+            shopBlock(g,x,y,-.15f,x+.54f,.57f,h+.15f,boxesWine);
+            front(g,x+.015f,y,h*.5f,.32f,h-.46f,brass);
+            front(g,x+.026f,y,h*.5f,.11f,h-.78f,i==1 ? boxesPearl : boxesRuby);
+        }
+        if (detail) continue;
+        // Carpet runners finish at the first tread. Sag the ropes clear of both leaves.
+        door.quad({1.34f,-1.1f,.012f},{2.36f,-1.1f,.012f},{2.36f,1.1f,.012f},
+                  {1.34f,1.1f,.012f},rubber(0x811732));
+        for (float y : {-1.22f,1.22f}) {
+            for (float x : {1.45f,2.26f}) {
+                door.cone({x,y,-.05f},{x,y,.09f},.135f,.049f,brass,8,false);
+                door.tube({x,y,.08f},{x,y,.94f},.034f,brass,6,false);
+                door.cone({x,y,.91f},{x,y,1.01f},.064f,.044f,brass,6);
+            }
+            for (float x : {1.45f,2.26f})
+                door.tube({x,y,.91f},{1.855f,y,.77f},.036f,boxesWine,5,false);
+        }
+    }
+}
+
+// Each fluted ray folds back into its neighbor. The dark returns and the
+// lit leading edges trade places as the driver passes the supper club.
+void boxesShell(Geo g,Mat neon,int detail) {
+    auto rim=[](int i) {
+        float angle=i*Pi/18.f;
+        return V3{i%2 ? .88f : .27f,3.82f*std::cos(angle),2.73f*std::sin(angle)};
+    };
+    for (int i=0;i<18;++i) {
+        V3 a=rim(i),b=rim(i+1);
+        g.tri({},a,b,i%2 ? brass : boxesWine);
+        g.quad(a,{-.59f,a.y,a.z},{-.59f,b.y,b.z},b,brass);
+        if (i%2 && !detail) g.beam({},a,.053f,.063f,neon);
+    }
+}
+
+void boxesClub(Geo g,float width,std::string_view name,std::string_view blade,RGB color,
+               float offset,unsigned seed,int detail) {
+    const float half=width*.5f;
+    const bool tickets=name=="BOX OFFICE";
+    const bool jazz=blade=="JAZZ";
+    const bool supper=name=="TIDE SUPPER CLUB";
+    const bool swim=name=="NIGHT SWIM";
+    const Mat neon=lit(color,4.6f);
+    const Mat enamel=jazz || tickets ? boxesWine : lacquer(mixColor(0x151321,color,.16f));
+    const float reach=jazz ? 3.22f : 1.49f+.29f*(seed%4);
+    if (detail>=2) {
+        front(g,.24f,0,3.64f,width-.36f,.56f,lit(color,1.1f));
+        front(g,.22f,offset,1.48f,2.32f,2.48f,lit(ivory,1.25f));
+        return;
+    }
+    Geo door=g.local({0,offset,0});
+    if (detail) door.interior({.19f,0,1.46f},read,7,2.18f,2.18f,1.92f);
+    else entrance(door,Zone::Crown,false,ivory,false,color,4,enamel);
+    g.box({.54f,0,2.92f},{1.11f,width,.28f},enamel);
+    g.box({reach*.5f,0,3.16f},{reach,width,.28f},brass);
+    const float span=std::min(width-3.16f,5.2f+.52f*name.size());
+    g.box({(reach-.1f)*.5f,0,3.88f},{reach-.1f,span,1.2f},enamel);
+    signText(g,{reach-.074f,0,3.88f},name,span-.5f,1.01f,neon);
+    front(g,reach+.012f,0,3.16f,width,.087f,neon);
+    if (supper) boxesShell(g.local({.04f,0,4.47f}),neon,detail);
+    if (swim) {
+        // A brass porthole carried above the outer bay, readable from both approaches.
+        Geo port=g.local({1.51f,half-1.25f,5.55f});
+        port.box({-1.01f,0,0},{2.08f,.18f,.21f},brass);
+        int sides=detail ? 10 : 20;
+        port.tube({0,-.15f,0},{0,.15f,0},1.18f,neon,sides);
+        for (float s : {-1.f,1.f}) {
+            Geo face=port.local({0,s*.16f,0},s*Pi*.5f);
+            for (int i=0;i<sides;++i) {
+                V2 a=dir(Tau*i/sides)*1.035f,b=dir(Tau*(i+1)/sides)*1.035f;
+                face.tri({},{0,a.x,a.y},{0,b.x,b.y},enamel);
+            }
+            lettering(face,{.015f,0,0},"BAR",.79f,boxesPearl);
+        }
+    } else if (!blade.empty()) {
+        boxesBlade(g.local({0,-half+.49f,3.34f}),blade,jazz ? 1.19f : .88f,neon,detail);
+    }
+    for (float s : {-1.f,1.f}) {
+        float w=half-s*offset-2.36f;
+        Geo wing=g.local({0,offset+s*(1.81f+w*.5f),0});
+        if (tickets) {
+            if (s>0) boxesTickets(wing,detail);
+            else if (!detail) rollerDoor(wing,w,Zone::Crown,false);
+            else front(wing,.6f,0,1.4f,w-.64f,2.8f,anodized);
+        } else boxesSalon(wing,w,shopLight(Zone::Crown,seed&1 ? 4 : 7),seed+(s>0),detail);
+        for (float y : {offset+s*1.54f,s*(half-.21f)}) {
+            if (detail) {
+                front(g,1.12f,y,1.5f,.23f,3.f,neon);
+                continue;
+            }
+            shopBlock(g,1.12f,y,-.18f,1.11f,.38f,3.20f,enamel);
+            front(g,1.14f,y,1.58f,.095f,2.57f,neon);
+        }
+        if (supper || swim) {
+            int bands=swim ? 3 : 2;
+            for (int i=0;i<bands;++i) {
+                float l=(half-span*.5f)*(.97f-.24f*i);
+                float z=3.53f+i*.32f;
+                g.box({.62f,s*(span+l)*.5f,z},{1.3f,l,.23f},enamel);
+                front(g,1.29f,s*(span+l)*.5f,z,l,.081f,neon);
+            }
+        }
+        const int count=jazz ? 6 : (tickets || blade=="LIVE") ? 1 : (swim || supper) ? 0 : 3;
+        for (int i=0;i<count;++i) {
+            float t=float(i)/count;
+            float y=s*(span*.5f+.24f+t*(half-span*.5f-1.06f));
+            float h=jazz ? 3.91f-2.68f*t : count==1 ? 1.42f : .5f+1.47f*t;
+            float x=reach-.28f-.62f*t;
+            if (detail) {
+                front(g,x,y,3.30f+h*.5f,.23f,h,neon);
+                continue;
+            }
+            shopBlock(g,x,y,3.30f,x+.54f,.37f,h,enamel);
+            front(g,x+.015f,y,3.30f+h*.5f,.11f,h-.14f,i%2 ? boxesPearl : neon);
+        }
+        if (!detail) {
+            Geo end=g.local({reach*.5f,s*half,3.16f},s*Pi*.5f);
+            front(end,.015f,0,0,reach,.087f,neon);
+            for (int i=1;i<=4;++i) {
+                float y=half*i*.19f;
+                g.quad({1.13f,s*y+.065f,3.01f},{reach-.1f,s*y+.065f,3.01f},
+                       {reach-.1f,s*y-.065f,3.01f},{1.13f,s*y-.065f,3.01f},boxesPearl);
+            }
+        }
+    }
+}
+
+bool boxesFrontage(Tile& out,const City&,const Lot& lot,int detail) {
+    if (lot.base.x<-1642 || lot.base.x>-1520 || lot.base.y<-480 || lot.base.y>-370) return false;
+    Frame wall=pose(lot.base,lot.yaw).compose(pose({lot.size.x*.5f,0,0},0));
+    const float x=wall.origin.x,y=wall.origin.y;
+    Geo g{out.mesh,wall};
+    // The low line of fifteen-metre shops ends just before the hotel.
+    if (wall.x.y<-.99f && y>-408 && y<-406 && x>-1600 && x<-1550 && lot.size.y==15) {
+        if (x<-1586) boxesClub(g,13.8f,"CLOSING BELL","LIVE",0xff597e,-1.36f,lot.seed,detail);
+        else if (x<-1570) boxesClub(g,13.8f,"BOX OFFICE","",ivory,0,lot.seed,detail);
+        else boxesClub(g,13.8f,"NIGHT SWIM","",0x71edee,1.55f,lot.seed,detail);
+        return true;
+    }
+    if (wall.x.y<.99f || y<-438 || y>-434) return false;
+    if (lot.size.y==21 && x<-1620)
+        boxesClub(g,19.8f,"VELVET CURRENT","JAZZ",0xff5781,1.31f,lot.seed,detail);
+    else if (lot.size.y==24 && x>-1585 && x<-1560)
+        boxesCinema(g,lot.seed,detail);
+    else if (lot.size.y==39 && x>-1550) {
+        boxesClub(g.local({0,8.9f,0}),20,"TIDE SUPPER CLUB","",0xffbd64,-1.95f,lot.seed,detail);
+        boxesClub(g.local({0,-10.1f,0}),17.6f,"LOW NOTE","BAR",0xcf95ff,2.08f,lot.seed,detail);
+    } else return false;
+    return true;
+}
+
+// Seawall's runners are parked in their split casings for overhaul. The
+// raised leading edge sweeps back into a much deeper, cupped copper vane.
+void breakwaterRunner(Geo g,float r,float phase,int detail) {
+    const int n=detail ? 12 : 32;
+    auto rim=[&](float a,float radius,float x) {
+        V2 p=dir(a)*(r*radius);
+        return V3{x,p.x,p.y};
+    };
+    constexpr Mat copper{0xde8448,.32f,.52f,.31f};
+    constexpr Mat edge{0xffbc70,.32f,.51f,.58f};
+    constexpr Mat liner=lit(0x7fe5df,1.65f);
+    // The cool inspection light sits behind the blades, inside the bell mouth.
+    for (int i=0;i<n;++i) {
+        float a=Tau*i/n,b=i+1==n ? 0.f : Tau*(i+1)/n;
+        auto band=[&](float outer,float nose,float inner,float back,Mat m) {
+            g.quad(rim(a,outer,nose),rim(b,outer,nose),rim(b,inner,back),rim(a,inner,back),m);
+        };
+        band(.86f,.96f,.81f,.08f,liner);
+        if (detail) continue;
+        band(1,.91f,.86f,.96f,anodized);
+        band(1,.02f,1,.91f,steel(0x374346));
+        band(.97f,.932f,.95f,.939f,nickel);
+        if (i%4==0) {
+            V3 bolt=rim(a,.911f,.925f);
+            g.tube(bolt,bolt+V3{.068f,0,0},.051f,brass,6);
+        }
+    }
+    for (int i=0;i<6;++i) {
+        const float a=phase+i*Tau/6;
+        V3 root=rim(a+.12f,.165f,.64f),heel=rim(a+.92f,.165f,.32f);
+        V3 leading=rim(a+.05f,.51f,.87f),trailing=rim(a+.74f,.51f,.32f);
+        V3 tip=rim(a-.36f,.765f,.69f),end=rim(a+.17f,.787f,.38f);
+        g.quad(root,leading,trailing,heel,copper);
+        if (detail) {
+            g.quad(leading,tip,end,trailing,edge);
+            continue;
+        }
+        V3 lip=rim(a-.17f,.70f,.8f),back=rim(a+.42f,.746f,.33f);
+        g.quad(leading,lip,back,trailing,copper);
+        g.quad(lip,tip,end,back,edge);
+        V3 drop{.11f,0,0};
+        g.quad(root-drop,leading-drop,leading,root,edge);
+        g.quad(leading-drop,lip-drop,lip,leading,edge);
+        g.quad(lip-drop,tip-drop,tip,lip,brass);
+        g.quad(tip-drop,end-drop,end,tip,copper);
+    }
+    g.cone({.05f,0,0},{.97f,0,0},.265f*r,.19f*r,brass,detail ? 6 : 12);
+    if (!detail) {
+        g.tube({.96f,0,0},{1.03f,0,0},.148f*r,shadow,12);
+        g.cone({1.02f,0,0},{1.12f,0,0},.105f*r,.079f*r,nickel,6);
+    }
+}
+
+void breakwaterHall(Geo g,float width,bool pair,int detail) {
+    const float radius=pair ? 2.45f : 3.14f;
+    const float head=radius*2+.67f;
+    const float post=width*.5f-.36f;
+    const Mat enamel=steel(0x255055,.49f);
+    if (detail>=2) {
+        front(g,.24f,0,head*.5f,width,head,shadow);
+        front(g,.26f,0,head+.4f,width-.5f,.52f,lit(pair ? ivory : 0xe47a45,.92f));
+        return;
+    }
+    shopBlock(g,.08f,0,-.09f,1.01f,width-.19f,head+.09f,shadow);
+    for (int i=0;i<(pair ? 2 : 1);++i) {
+        float y=pair ? (i ? -2.57f : 2.57f) : 0;
+        shopBlock(g,1.04f,y,-.08f,1.04f,radius*1.43f,.62f,stone);
+        breakwaterRunner(g.local({0,y,radius+.37f}),radius,i*.44f+.12f,detail);
+    }
+    for (float side : {-1.f,1.f}) {
+        float y=post*side;
+        shopBlock(g,1.01f,y,-.07f,1.02f,.38f,head+.07f,enamel);
+        if (detail) continue;
+        front(g,1.02f,y,head*.48f,.15f,head*.93f,nickel);
+        shopBlock(g,1.13f,y,-.08f,1.14f,.63f,1.07f,stone);
+        g.beam({.85f,y,head-1.55f},{.85f,y-1.44f*side,head},.23f,.23f,enamel);
+        front(g,1.14f,y,.73f,.46f,.11f,lit(ivory,.9f));
+    }
+    g.box({.16f,0,head+.47f},{2.2f,width-.13f,.94f},pair ? enamel : steel(0xb24b26));
+    if (pair) {
+        if (!detail) mark(g,{1.28f,4.29f,head+.47f},.78f,Zone::Breakwater,lit(ivory,2));
+        lettering(g,{1.28f,0,head+.47f},"WINCHWICK",.82f,lit(ivory,2.45f));
+    }
+    if (detail) return;
+    for (float z : {head+.04f,head+.90f})
+        g.box({1.31f,0,z},{.14f,width,.08f},nickel);
+    for (float side : {-1.f,1.f})
+        front(g,1.275f,side*post,head+.46f,.12f,.6f,lit(0xff7340,3.6f));
+    if (pair) return;
+    // The traveling lift is parked off the shaft centerline.
+    g.box({1.44f,1.35f,head+.42f},{.42f,1.69f,.85f},anodized);
+    for (float y : {.93f,1.77f}) {
+        g.tube({1.47f,y,head-1.38f},{1.47f,y,head},.035f,nickel,5,false);
+        front(g,1.66f,y,head+.42f,.46f,.10f,lit(ivory,3));
+    }
+    g.box({1.47f,1.35f,head-1.47f},{.36f,1.12f,.29f},brass);
+    g.tube({1.46f,1.35f,head-1.56f},{1.46f,1.35f,head-1.9f},.073f,anodized,7);
+    g.tube({1.47f,.83f,head-1.89f},{1.47f,1.87f,head-1.89f},.082f,nickel,8);
+}
+
+// At the handwheel end of the row a pair of exposed rams still pins the
+// shutter. The interlock and its last rejected release share a single hood.
+void breakwaterShutter(Geo g,float width,bool locked,unsigned seed,int detail) {
+    const float w=width-(locked ? 1.65f : 1.f);
+    const float head=locked ? 4.35f : 3.29f+.23f*(seed%4);
+    const Mat curtain{locked ? 0xbc4023u : tint(0xc3502d,.72f+.10f*(seed%5)),.51f,.28f,.12f,Surface::Metal};
+    const bool open=!locked && seed%3==2;
+    const float lift=open ? 1.49f : 0;
+    front(g,.16f,0,(head+lift)*.5f,w,head-lift,curtain);
+    if (detail>=2) return;
+    if (detail) front(g,.17f,0,head+.14f,width-.18f,.31f,anodized);
+    else g.box({.4f,0,head+.14f},{.84f,width-.18f,.31f},anodized);
+    const int panes=int(w/1.15f);
+    if (open) {
+        g.interior({.05f,0,lift*.5f},read,14,w,lift,2.28f);
+        shopBlock(g,.81f,0,-.04f,.81f,w,.68f,steel(0x435962));
+        if (!detail) {
+            transom(g,.04f,.86f,w,.67f,nickel);
+            shelfStock(g.local({0,w*.26f,0}),.705f,1.25f,14,seed);
+            front(g,.82f,0,.47f,w-.25f,.047f,lit(ivory,1.3f));
+        }
+    } else if (!locked) {
+        float z=1.76f+.12f*((seed>>4)%4);
+        float pitch=(w-.54f)/panes;
+        for (int i=0;i<panes;++i) {
+            const float y=(i+.5f-panes*.5f)*pitch;
+            if (!detail) front(g,.215f,y,z,pitch-.1f,.49f,shadow);
+            front(g,.23f,y,z,pitch-.19f,.35f,lit(seed&2 ? 0xffcb89 : 0xa7dedf,1.33f));
+        }
+    }
+    if (!detail) {
+        for (float z=lift+.24f;z<head-.05f;z+=locked ? .53f : .24f) {
+            front(g,.171f,0,z,w,.033f,shadow);
+            g.quad({.20f,-w*.5f,z+.012f},{.20f,w*.5f,z+.012f},
+                   {.16f,w*.5f,z+.052f},{.16f,-w*.5f,z+.052f},brass);
+        }
+        g.box({.23f,0,lift+.055f},{.24f,w,.19f},rubber());
+    }
+    for (float side : {-1.f,1.f}) {
+        float y=side*(w*.5f+(locked ? .34f : .12f));
+        if (detail) {
+            front(g,.18f,y,head*.5f,locked ? .69f : .27f,head,anodized);
+            continue;
+        }
+        shopBlock(g,.62f,y,-.06f,.64f,locked ? .69f : .27f,head+.06f,anodized);
+        shopBlock(g,.86f,y,-.06f,.88f,locked ? .81f : .53f,1.01f,rubber());
+        for (float z : {.55f,.77f}) front(g,.87f,y,z,.43f,.096f,lit(0xffc36e,.88f));
+        if (!locked) continue;
+        g.tube({.77f,y,.94f},{.77f,y,2.72f},.12f,nickel,8,false);
+        g.tube({.77f,y,2.66f},{.77f,y,head},.215f,brass,10);
+        for (float z : {2.7f,head-.11f})
+            g.tube({.77f,y,z},{.77f,y,z+.10f},.25f,anodized,10);
+    }
+    if (!locked) return;
+    g.box({.42f,0,1.22f},{.46f,w+.48f,.42f},anodized);
+    front(g,.67f,0,1.22f,w-.22f,.096f,lit(0xff4c23,1.3f));
+    g.box({.54f,0,3.76f},{.85f,3.46f,1.28f},shadow);
+    for (float sign : {-1.f,1.f}) {
+        float x=1.02f+sign*.006f;
+        g.beam({x,.67f,3.76f-sign*.39f},{x,1.45f,3.76f+sign*.39f},.13f,.14f,lit(0xff381b,4.4f));
+    }
+    lettering(g,{.985f,-.50f,3.88f},"00:29",.55f,lit(ivory,1.94f));
+    if (!detail) {
+        lettering(g,{.985f,-.5f,3.38f},"RELEASE",.22f,brass);
+        g.box({.59f,0,4.43f},{1.23f,3.64f,.1f},nickel);
+    }
+}
+
+void breakwaterManifold(Geo g,float width,unsigned seed,float mainZ,int detail) {
+    int count=std::clamp(int(width/1.82f),2,4);
+    float pitch=(width-.67f)/count;
+    const Mat pipe=steel(seed&1 ? 0x487879 : 0xac6339,.46f);
+    front(g,.013f,0,1.77f,width-.26f,3.14f,shadow);
+    if (detail) {
+        front(g,.064f,0,.25f,width-.24f,.52f,stone);
+        front(g,.064f,0,3.39f,width-.24f,.25f,anodized);
+    } else {
+        shopBlock(g,.83f,0,-.08f,.84f,width-.24f,.59f,stone);
+        g.box({.39f,0,3.39f},{.8f,width-.24f,.25f},anodized);
+        for (float y : {-.32f*width,.32f*width}) {
+            g.tube({.35f,y,3.49f},{.35f,y,mainZ},.115f,pipe,7,false);
+            g.box({.35f,y,3.62f},{.31f,.31f,.12f},brass);
+        }
+    }
+    for (int i=0;i<count;++i) {
+        const float y=(i+.5f-count*.5f)*pitch;
+        const float z=1.56f+.32f*((seed>>i)&1);
+        if (detail) {
+            front(g,.042f,y,1.89f,.39f,2.81f,pipe);
+            front(g,.055f,y,z,.65f,.36f,brass);
+            continue;
+        }
+        g.tube({.41f,y,.50f},{.41f,y,3.32f},.185f,pipe,8,false);
+        for (float h : {z-.32f,z+.24f})
+            g.box({.39f,y,h+.04f},{.46f,.48f,.08f},nickel);
+        g.cone({.41f,y,z},{.78f,y,z},.29f,.205f,brass,8);
+        front(g,.79f,y,z,.25f,.25f,shadow);
+        const bool shut=(seed+i)%3==0;
+        g.box({.825f,y,z},shut ? V3{.095f,.56f,.08f} : V3{.095f,.08f,.56f},
+              shut ? lacquer(0xe44c22) : nickel);
+        front(g,.80f,y,3.39f,.32f,.075f,lit(shut ? 0xff632f : 0x80e6d4,2.1f));
+    }
+}
+
+// One empty peg amongst the wet gear. Rescue jackets hang below the
+// dispatch window beside a sealed, quick-release equipment hatch.
+void breakwaterWatch(Geo g,float width,unsigned seed,int detail) {
+    const float hand=seed&1 ? 1.f : -1.f;
+    const float hatch=hand*(width*.5f-1.12f);
+    const float span=width-2.42f;
+    shopBlock(g,.21f,0,-.08f,.22f,width-.25f,3.46f,anodized);
+    g.box({.36f,hatch,1.53f},{.38f,1.65f,2.44f},shadow);
+    front(g,.57f,hatch,1.53f,1.51f,2.3f,steel(0xb44827));
+    front(g,.58f,hatch,2.18f,1.13f,.42f,lit(ivory,1.34f));
+    if (!detail) {
+        front(g,.59f,hatch,2.18f,1.01f,.28f,glass());
+        g.box({.615f,hatch,1.26f},{.14f,1.26f,.096f},nickel);
+        for (float y : {hatch-.7f,hatch+.7f})
+            for (float z : {.72f,1.93f}) g.box({.59f,y,z},{.15f,.16f,.19f},brass);
+    }
+    if (span<1) return;
+    Geo bay=g.local({0,-hand*1.04f,0});
+    bay.interior({.23f,0,2.76f},read,seed&2 ? 14 : 3,span,.91f,2.25f);
+    front(bay,.28f,0,2.75f,.1f,.91f,anodized);
+    front(bay,.25f,0,1.25f,span,1.93f,steel(0x273737,.61f));
+    if (detail) return;
+    transom(bay,.19f,.78f,span,2.27f,nickel);
+    transom(bay,.19f,.78f,span,.28f,nickel);
+    bay.tube({.42f,-span*.5f,2.13f},{.42f,span*.5f,2.13f},.043f,nickel,6,false);
+    for (float side : {-1.f,1.f})
+        stile(bay,.2f,.74f,side*span*.5f,.082f,.28f,2.27f,anodized);
+    const int hooks=std::clamp(int(span/.78f),1,6);
+    front(bay,.26f,0,.75f,span,.056f,nickel);
+    for (int i=0;i<hooks;++i) {
+        float y=(i+.5f-hooks*.5f)*(span-.32f)/hooks;
+        bay.box({.42f,y,2},{.058f,.062f,.3f},brass);
+        if (i==int(seed%hooks)) continue;
+        Mat shell=lit((seed+i)%3 ? 0xe86524 : 0xe4af39,.46f);
+        front(bay,.44f,y,1.72f,.44f,.32f,shell);
+        for (float s : {-1.f,1.f}) {
+            float panel=y+s*.142f;
+            shopBlock(bay,.59f,panel,.99f,.24f,.24f,.84f,shell);
+            front(bay,.60f,panel,1.66f,.14f,.19f,lit(ivory,1.16f));
+        }
+        bay.box({.47f,y,1.19f},{.26f,.55f,.078f},rubber());
+    }
+}
+
+bool breakwaterWorks(Tile& out,const City& city,const Lot& lot,int detail) {
+    // Only the seaward sheds west of Breakwater Avenue, ending at the bend.
+    if (lot.base.y>=990 || lot.base.x>=0 || lot.base.x<-280 || lot.size.y<18 ||
+        dir(lot.yaw).y<.86f) return false;
+    Frame wall=pose(lot.base,lot.yaw);
+    wall.origin+=wall.x*(lot.size.x*.5f);
+    wall.origin.z=city.landHeight(wall.origin.xy());
+    Geo g{out.mesh,wall};
+    const bool pair=lot.seed==0x6e3b0fa2u;
+    const bool hall=pair || lot.seed==0xf224dd1fu;
+    const bool locked=lot.seed==0xb711fdd4u;
+    // Match the three-metre entrance grid used by the shift walkers.
+    const unsigned layout=mixBits(lot.seed^0xe09a37u);
+    const int spare=int((lot.size.y-9)/3),reserve=spare/3;
+    const float door=3.f*(reserve+(layout>>8)%(spare-2*reserve+1))-(lot.size.y-9)*.5f+
+                     (layout&1 ? 3.f : -3.f);
+    const float hand=door>0 ? -1.f : 1.f;
+    const float half=lot.size.y*.5f-.72f;
+    const float longBay=half+std::abs(door)-1.5f;
+    const float shortBay=half-std::abs(door)-1.5f;
+    const float machinery=hall ? (pair ? 11.48f : 8.28f) :
+                          longBay-(locked ? 7.5f : 5.45f+.25f*(layout%3));
+    const float roller=longBay-machinery;
+    Geo intake=g.local({0,hand*(half-machinery*.5f),0});
+    if (hall) breakwaterHall(intake,machinery,pair,detail);
+    breakwaterShutter(g.local({0,door+hand*(1.5f+roller*.5f),0}),roller,locked,lot.seed,detail);
+    Geo entry=g.local({0,door,0});
+    constexpr RGB light=0xbde5ef;
+    if (detail>=2) {
+        front(entry,.22f,0,1.48f,2.18f,2.18f,lit(light,1.02f));
+        return true;
+    }
+    Geo side=g.local({0,-hand*(half-shortBay*.5f),0});
+    const float mainZ=locked ? 4.81f : 4.43f;
+    if (!hall) breakwaterManifold(intake,machinery,lot.seed,mainZ,detail);
+    if (shortBay>4 && !pair && (hall || (layout&4)))
+        breakwaterManifold(side,shortBay,layout,mainZ,detail);
+    else breakwaterWatch(side,shortBay,layout,detail);
+
+    if (detail) {
+        shopBlock(entry,.17f,0,-.08f,.18f,2.68f,2.93f,anodized);
+        entry.interior({.19f,0,1.46f},read,3,2.18f,2.18f,1.92f);
+    } else entrance(entry,lot.zone,false,light,false,0xff7352,14,nickel);
+    entry.box({.59f,0,2.96f},{1.22f,2.94f,.22f},anodized);
+    front(entry,1.21f,0,2.95f,1.93f,.073f,lit(light,3.6f));
+    if (!detail) {
+        const float end=hand*(half-(hall ? machinery : 0)-.26f);
+        const float start=-hand*(half-.26f);
+        g.tube({.35f,start,mainZ},{.35f,end,mainZ},.153f,brass,8,false);
+        for (float y : {start,door,end}) {
+            g.box({.23f,y,mainZ},{.5f,.25f,.46f},anodized);
+            g.box({.45f,y,mainZ},{.18f,.17f,.39f},nickel);
+        }
+    }
+    return true;
+}
+
+constexpr Mat glazeClay{0x38282a,.79f,0,.14f,Surface::Concrete};
+constexpr Mat glazeAmber=lit(0xffa43e,3.7f);
+
+void glazeRack(Geo g,float width,unsigned seed,int detail) {
+    const float run=width-.24f;
+    const RGB slip=seed&1 ? 0x35736c : 0x9f512b;
+    if (detail) {
+        shopBlock(g,.61f,0,-.04f,.59f,width,2.4f,glazeClay);
+        front(g,.64f,0,1.62f,run,.49f,lit(slip,.56f));
+        return;
+    }
+    shopBlock(g,.87f,0,-.06f,.82f,width,.25f,stone);
+    for (float side:{-1.f,1.f})
+        stile(g,.12f,.83f,side*(width-.11f)*.5f,.11f,.19f,2.46f,anodized);
+    for (int row=0;row<3;++row) {
+        const float z=.225f+row*.72f;
+        transom(g,.12f,.83f,run+.03f,z,anodized);
+        const int count=int(run/.64f);
+        const float step=run/count;
+        for (int i=0;i<count;++i) {
+            const unsigned batch=mixBits(seed+row*11+i);
+            if (row>0 && batch%5==0) continue;
+            const float y=step*(i+.5f-count*.5f);
+            const RGB color=row==1 ? slip : row==0 ? 0x873322 : 0xc2693b;
+            const Mat tile{tint(color,.76f+.09f*(batch%6)),.21f,.09f,.31f};
+            const float x=.67f+.025f*((batch>>5)%5);
+            const float height=.49f+.044f*((batch>>9)%4);
+            shopBlock(g,x,y,z+.035f,.49f,step-.04f,height,tile);
+            front(g,x+.008f,y,z+height-.02f,step-.065f,.036f,lit(ivory,.63f));
+        }
+    }
+    transom(g,.12f,.83f,width,2.43f,nickel);
+    front(g,.84f,0,2.43f,run*.83f,.05f,glazeAmber);
+}
+
+// Slots in the refractory door show the heat between two cast runners.
+void glazeFirebox(Geo g,int detail) {
+    shopBlock(g,.53f,0,-.05f,.49f,3.89f,2.54f,glazeClay);
+    front(g,.55f,0,1.39f,3.56f,1.94f,shadow);
+    front(g,.57f,0,1.52f,3.19f,.49f,lit(0xff6123,2.4f));
+    if (detail) return;
+    for (int i=-4;i<=4;++i) stile(g,.54f,.66f,i*.36f,.106f,1.19f,1.84f,anodized);
+    for (float z:{1.21f,1.81f}) transom(g,.52f,.72f,3.49f,z,brass);
+    for (float side:{-1.f,1.f}) {
+        const float y=side*.78f;
+        shopBlock(g,1.16f,y,-.046f,.79f,.31f,.21f,anodized);
+        shopBlock(g,1.16f,y,.164f,.79f,.14f,.13f,nickel);
+        shopBlock(g,.72f,side*1.84f,.59f,.21f,.18f,1.54f,anodized);
+        front(g,.735f,side*1.84f,.83f,.17f,.18f,glazeAmber);
+    }
+}
+
+// The large fanlight uses the same mould as the firing bays. A folded
+// face on each voussoir catches the sun from either end of Port Road.
+void glazeArch(Geo g,bool showroom,unsigned seed,int detail) {
+    const float spring=showroom ? 3.94f : 2.56f;
+    const float bore=showroom ? 4.f : 2.14f;
+    const float rim=showroom ? 7.38f : 3.06f;
+    const float depth=showroom ? 1.32f : 1.02f;
+    const float rise=showroom ? .92f : seed&4 ? .73f : .61f;
+    const int count=showroom ? (detail>=2 ? 8 : detail ? 12 : 28) : (detail ? 6 : 12);
+    const Mat heat=lit(0xff842e,showroom ? 2.7f : 1.87f);
+    const Mat glaze{seed&1 ? 0x235855u : 0x333e4bu,.17f,.13f,.25f};
+    const float band=rim-bore;
+
+    front(g,.07f,0,(spring-.06f)*.5f,bore*2,spring+.06f,glazeClay);
+    for (float side:{-1.f,1.f}) {
+        const float y=side*(rim+bore)*.5f;
+        if (detail) {
+            front(g,depth,y,spring*.5f,band,spring,glaze);
+            continue;
+        }
+        stile(g,0,depth,y,band,-.07f,spring,glazeClay);
+        front(g,depth+.012f,y,spring*.53f,band*.81f,spring*.94f,glaze);
+        const int ribs=showroom ? 5 : 2;
+        for (int i=0;i<ribs;++i) {
+            const float pitch=band/ribs;
+            const float offset=side*(bore+pitch*(i+.5f));
+            stile(g,depth,depth+.15f,offset,pitch*.54f,.23f,spring-.18f,
+                  i%2 ? glaze : Mat{0xb45230,.33f,.09f,.28f});
+        }
+        shopBlock(g,depth+.19f,y,-.05f,.24f,band,.31f,stone);
+        shopBlock(g,depth+.19f,y,spring-.2f,.24f,band,.2f,brass);
+    }
+    for (int i=0;i<count;++i) {
+        const V2 a=dir(Pi*i/count),b=dir(Pi*(i+1)/count);
+        auto p=[&](V2 v,float r,float x) {return V3{x,v.x*r,spring+v.y*r*rise};};
+        auto course=[&](float inner,float x,float outer,float face,Mat finish) {
+            g.quad(p(a,inner,x),p(a,outer,face),p(b,outer,face),p(b,inner,x),finish);
+        };
+        const RGB brick=i%3==0 ? 0xba6137 : i%3==1 ? 0x8a3925 : 0xaf452b;
+        const Mat fired{brick,.32f,.07f,.38f};
+        g.tri({.07f,0,spring},p(a,bore,.07f),p(b,bore,.07f),i%2 ? glazeClay : lit(0x75311e,.73f));
+        if (detail>=2) {
+            course(bore,depth,rim,depth,fired);
+            continue;
+        }
+        if (!detail || showroom) {
+            course(bore,.07f,bore,depth,glazeClay);
+            course(rim,depth,rim,showroom ? -1.29f : 0.f,glazeClay);
+        }
+        if (detail) {
+            course(bore,depth,bore+band*.21f,depth,heat);
+            course(bore+band*.21f,depth,rim,depth,fired);
+            continue;
+        }
+        course(bore*.69f,.085f,bore*.83f,.085f,i%4 ? heat : brass);
+        course(bore,depth,bore+.12f,depth,heat);
+        const float inner=bore+.12f,outer=rim-.12f;
+        const V2 fold=lerp(a,b,.38f);
+        const float crest=depth+(showroom ? .41f+.38f*a.y : .24f);
+        g.quad(p(a,inner,depth),p(a,outer,depth),p(fold,outer,crest),p(fold,inner,crest),fired);
+        g.quad(p(fold,inner,crest),p(fold,outer,crest),p(b,outer,depth),p(b,inner,depth),
+               i%4==1 ? glaze : Mat{tint(brick,.68f),.18f,.12f,.37f});
+        g.tri(p(a,outer,depth),p(b,outer,depth),p(fold,outer,crest),glazeClay);
+        g.tri(p(a,inner,depth),p(fold,inner,crest),p(b,inner,depth),fired);
+        course(outer,depth,rim,depth,brass);
+        if (showroom) {
+            course(bore*.27f,.07f,bore*.62f,.46f,i%2 ? brass : glaze);
+            course(bore*.62f,.46f,bore*.65f,.07f,glazeClay);
+        }
+    }
+    if (detail>=2) return;
+    if (showroom) {
+        for (float side:{-1.f,1.f}) glazeRack(g.local({0,side*2.7f,0}),2.35f,seed,detail);
+    } else if (seed&8) glazeFirebox(g,detail);
+    else glazeRack(g,3.94f,seed,detail);
+}
+
+// The old insulated truck bodies still serve as cold rooms. Keep the
+// split seals, locking bars and chipped passenger mark on their doors.
+void glazeColdRoom(Geo g,unsigned seed,int detail) {
+    constexpr Mat enamel{0x45727a,.34f,.21f,.21f};
+    shopBlock(g,.74f,0,-.04f,.72f,3.26f,3.05f,anodized);
+    front(g,.76f,0,1.48f,3.05f,2.86f,shadow);
+    for (float side:{-1.f,1.f}) {
+        const float y=side*.75f;
+        front(g,.78f,y,1.49f,1.45f,2.76f,enamel);
+        if (detail) continue;
+        const float rod=side*.30f;
+        stile(g,.78f,.92f,rod,.066f,.11f,2.86f,nickel);
+        for (float z:{.32f,1.11f,2.55f}) {
+            shopBlock(g,.97f,rod,z,.19f,.20f,.088f,anodized);
+            shopBlock(g,.89f,side*1.35f,z,.11f,.46f,.11f,nickel);
+        }
+        shopBlock(g,.97f,side*.56f,1.08f,.07f,.5f,.065f,nickel);
+        for (float z:{.24f,.49f}) front(g,.80f,y,z,.54f,.065f,lit(ivory,.71f));
+    }
+    mark(g,{.81f,seed&1 ? .84f : -.84f,1.89f},.83f,Zone::Kiln,lit(0xfff5df,.84f));
+}
+
+void glazePallets(Geo g,float width,unsigned seed,int detail) {
+    const Mat timber{0xb88451,.73f,0,.18f};
+    const int stacks=std::min(5,int(width/1.26f));
+    for (int i=0;i<stacks;++i) {
+        Geo stack=g.local({0,(i+.5f-stacks*.5f)*1.26f,0});
+        const int bins=2+int((seed>>(i*3))%5);
+        const float height=.18f+.32f*bins;
+        const Mat tub=lit(i%2 ? 0x487380 : 0x789996,.48f);
+        if (detail) {
+            front(stack,1.13f,0,height*.5f,1.12f,height,tub);
+            continue;
+        }
+        for (float y:{-.5f,0.f,.5f}) shopBlock(stack,1.17f,y,-.03f,1.05f,.13f,.16f,timber);
+        shopBlock(stack,1.19f,0,.13f,1.09f,1.16f,.05f,timber);
+        stile(stack,.14f,1.12f,0,1.08f,.18f,height,tub);
+        for (int j=0;j<bins;++j) {
+            const float z=height-j*.32f;
+            stile(stack,.12f,1.16f,0,1.14f,z-.051f,z,nickel);
+            front(stack,1.13f,0,z-.14f,.31f,.07f,shadow);
+        }
+        Geo rim=stack.local({.64f,0,height});
+        for (int j=0;j<4;++j) {
+            Geo edge=rim.local({},j*Pi*.5f);
+            const float x=j%2 ? .57f : .52f,y=j%2 ? .52f : .57f;
+            edge.quad({x,-y,0},{x,y,0},{x-.08f,y-.08f,-.05f},{x-.08f,.08f-y,-.05f},nickel);
+        }
+        rim.quad({-.44f,-.49f,-.05f},{.44f,-.49f,-.05f},{.44f,.49f,-.05f},{-.44f,.49f,-.05f},shadow);
+        mark(stack,{1.14f,-.33f,height-.18f},.22f,Zone::Kiln,lit(ivory,.77f));
+    }
+}
+
+void glazeLoading(Geo g,float width,unsigned seed,bool returns,bool cooler,int detail) {
+    const Mat paint=returns ? steel(0x365560) : glazeClay;
+    const float span=width-.2f;
+    front(g,.03f,0,1.55f,span,3.2f,paint);
+    if (detail) front(g,1.32f,0,3.28f,span,.42f,paint);
+    else {
+        for (float side:{-1.f,1.f})
+            stile(g,.02f,.93f,side*(span-.17f)*.5f,.17f,-.06f,3.09f,anodized);
+        g.box({.66f,0,3.28f},{1.32f,span,.42f},paint);
+    }
+    front(g,1.34f,0,3.22f,span*.51f,.083f,glazeAmber);
+    if (cooler) {
+        glazeColdRoom(g,seed,detail);
+    } else if (returns) {
+        g.interior({.055f,0,1.58f},read,10,span-.38f,2.85f,1.61f);
+        if (!detail) {
+            for (int i=-1;i<=1;++i) stile(g,.02f,.11f,i*span*.24f,.085f,-.04f,3.07f,nickel);
+            transom(g,.08f,.21f,span-.37f,2.38f,anodized);
+            front(g,.23f,0,2.89f,span-.42f,.082f,lit(0xb2e3e8,2.3f));
+        }
+        glazePallets(g,span-.44f,seed,detail);
+    } else if (detail) {
+        front(g,.60f,0,1.43f,span-.64f,2.78f,anodized);
+        front(g,.63f,0,2.13f,3.74f,.37f,lit(0x98d4e7,1.25f));
+    } else rollerDoor(g,std::min(span-.36f,6.f),Zone::Kiln,false);
+    if (detail) return;
+    for (float side:{-1.f,1.f}) {
+        const float y=side*(span*.5f-.10f);
+        g.box({1.02f,y,2.8f},{.22f,.22f,.49f},shadow);
+        g.box({1.15f,y,2.9f},{.08f,.15f,.16f},glazeAmber);
+        front(g,1.14f,y,2.69f,.13f,.13f,seed&4 ? lit(0x8dddbe,2.2f) : rubber());
+    }
+}
+
+void glazeEntry(Geo g,bool cold,std::string_view name,float w,int detail) {
+    const RGB light=cold ? 0xafdae2 : 0xffc27d;
+    if (!detail) entrance(g,Zone::Kiln,false,light,false,ivory,cold ? 3 : 14,cold ? anodized : brass);
+    else g.interior({.19f,0,1.46f},read,adjoiningRoom(cold ? 3 : 14),2.18f,2.18f,1.92f);
+    if (detail) front(g,1.22f,0,3.33f,w,.96f,glazeClay);
+    else g.box({.61f,0,3.33f},{1.22f,w,.96f},cold ? anodized : glazeClay);
+    if (!detail) front(g,1.24f,0,3.33f,w-.07f,.87f,shadow);
+    if (!detail && !name.empty()) signText(g,{1.26f,0,3.33f},name,w-.21f,.72f,lit(cold ? 0xc5edef : ivory,2.94f));
+    else front(g,1.26f,0,3.33f,w-.34f,.09f,glazeAmber);
+}
+
+bool glazePortRoad(Tile& out,const City& city,const Lot& lot,int detail) {
+    // The first two blocks from Cold Store Way, leaving the original
+    // flue, rail gauge and booking hatch together on the middle shed.
+    if (lot.base.x<910 || lot.base.x>1470 || lot.seed==0x99a8f4ceu) return false;
+    if (lot.size.y!=15 && lot.size.y<23) return false;
+    Frame frame=pose(lot.base,lot.yaw).compose(pose({lot.size.x*.5f,0,0},0));
+    if (std::abs(frame.x.y)<.99f || std::abs(frame.origin.y-1020)>18) return false;
+    frame.origin.z=city.landHeight(frame.point({.85f,0,0}).xy());
+    Geo g{out.mesh,frame};
+    const unsigned seed=lot.seed;
+    const bool cold=lot.base.x>1300;
+    const bool showroom=seed==0x66f62575u && lot.size.y>=30;
+    const float width=lot.size.y-1.4f;
+    const float door=lot.size.y==15 ? (seed&0x400 ? -5.2f : 5.2f) : 0.f;
+    if (detail>=2) {
+        front(g,.22f,door,1.61f,2.34f,2.42f,lit(cold ? 0xafdae2 : ivory,1.05f));
+        if (showroom) glazeArch(g,true,seed,detail);
+        else front(g,.24f,0,3.32f,std::min(width*.55f,12.f),.29f,glazeAmber);
+        return true;
+    }
+    if (door!=0) {
+        const float side=door<0 ? 1.f : -1.f;
+        const std::string_view name=cold ? (seed%7==5 ? "PACK" : seed%7==0 ? "RETURNS" : "") :
+                                         (seed%7==3 ? "TILE" : seed%7==2 ? "GLAZE" : "");
+        glazeEntry(g.local({0,door,0}),cold,name,3.06f,detail);
+        Geo bay=g.local({0,-side*.34f,0});
+        Geo rack=g.local({0,side*4.97f,0});
+        if (cold) {
+            glazeLoading(bay,6.36f,seed,seed%7==4,false,detail);
+            if (seed&0x800) glazeColdRoom(rack,seed,detail);
+            else glazePallets(rack,3.38f,seed,detail);
+        } else {
+            glazeArch(bay,false,seed,detail);
+            glazeRack(rack,3.32f,seed+1,detail);
+        }
+        return true;
+    }
+    const float half=showroom ? 7.72f : 3.9f;
+    if (showroom) glazeArch(g,true,seed,detail);
+    const std::string_view name=showroom ? "BLACK CLAY" : cold ? (seed&2 ? "RIMEHOOK" : "PALLET RETURN") :
+                                lot.base.x<1000 ? "TILE WORKS" : "FIRING HALL";
+    glazeEntry(g,cold,name,6.92f,detail);
+    if (!showroom) {
+        for (float side:{-1.f,1.f}) {
+            Geo window=g.local({0,side*2.46f,0});
+            window.interior({.06f,0,1.49f},read,cold ? 3 : 14,1.93f,2.71f,1.42f);
+            shopBlock(window,.79f,0,-.07f,.76f,1.96f,.79f,anodized);
+            if (detail) continue;
+            stile(window,.05f,1.05f,side*.97f,.12f,-.07f,2.86f,nickel);
+            front(window,.84f,0,.64f,1.94f,.044f,glazeAmber);
+            transom(window,.09f,.82f,1.96f,2.56f,anodized);
+        }
+    }
+    const float run=width*.5f-half;
+    const int bays=int(run/6.38f);
+    const float pitch=run/bays;
+    for (float side:{-1.f,1.f}) {
+        for (int i=0;i<bays;++i) {
+            Geo bay=g.local({0,side*(half+pitch*(i+.5f)),0});
+            const unsigned batch=mixBits(seed+2*i+(side>0));
+            const bool returns=cold || (lot.base.x<1000 && side>0);
+            if (!returns && (i+int(side>0))%3!=2) glazeArch(bay,false,batch,detail);
+            else glazeLoading(bay,pitch,batch,returns && i%3==0,returns && i%3==1 && side>0,detail);
+        }
+    }
+    return true;
+}
+
+// The folded edge of the claim check grows from a hand-sized print into
+// the two eaves over Station Road. Each bend has a deep and a shallow face.
+void paperEaves(Geo g,bool hall,int detail) {
+    constexpr V3 folds[]={{.43f,-12.6f,.18f},{2.16f,-10.f,1.03f},{.58f,-8.3f,2.5f},
+        {2.62f,-6.1f,4.8f},{.75f,-4.9f,2.14f},{1.96f,-1.1f,.27f},{.48f,1.6f,.03f},
+        {2.14f,4.8f,1.22f},{.64f,6.3f,2.77f},{2.55f,9.7f,3.52f},{.39f,12.6f,.35f}};
+    const float scale=hall ? 1.f : .47f;
+    const Mat edge=lit(hall ? 0xffd694 : 0x73cdff,3.6f);
+    auto point=[&](V3 p,float h) {
+        const float rise=hall ? p.z : 3.75f-.264f*std::abs(p.y);
+        return V3{p.x,p.y,4.34f+scale*(rise+h)};
+    };
+    if (detail>=2) {
+        // Carry only the silhouette and broad changes of colour.
+        V3 a=point(folds[0],1.94f);
+        for (int i:{3,6,9,10}) {
+            const V3 b=point(folds[i],1.94f);
+            g.quad({.8f,a.y,3.96f},{.8f,b.y,3.96f},b,a,lit(i%2 ? 0x729ce8 : 0x253f9e,.81f));
+            a=b;
+        }
+        return;
+    }
+    for (std::size_t i=1;i<std::size(folds);++i) {
+        const V3 a=folds[i-1],b=folds[i];
+        const bool out=b.x>a.x;
+        const Mat paper=out ? Mat{0xffedce,.36f,.36f,.85f} : Mat{0x799de4,.32f,.48f,.47f};
+        const Mat blue=out ? Mat{0x2554d4,.28f,.43f,.72f} : Mat{0x142f82,.31f,.57f,.35f};
+        // A continuous folded return carries the lamps. The crown is
+        // pitched back, exposing its underside on the uphill approach.
+        const V3 lip{.36f,0,0};
+        const V3 u=point(a,0),v=point(b,0),s=point(a,.66f)+lip,t=point(b,.66f)+lip;
+        const V3 c=point(a,1.94f),d=point(b,1.94f);
+        g.quad(u,v,t,s,blue);
+        g.quad(s,t,d,c,paper);
+        const V3 back{-.12f,0,0};
+        // Accordion pleats radiate from two pin joints above the entrance.
+        // The archive has a lower, single fan under the platform landing.
+        const V3 pin{.59f,hall ? (i<=5 ? -7.5f : 6.8f) : 0.f,4.24f};
+        const Mat pleat=out ? blue : lit(0x172d60,.39f);
+        if (hall && i==6) {
+            g.quad({.54f,u.y,4.24f},{.54f,v.y,4.24f},v+back,u+back,pleat);
+        } else {
+            g.tri(pin,v+back,u+back,pleat);
+            if (i==1 || (hall && i==7))
+                g.tri({.54f,u.y,4.24f},pin,u+back,anodized);
+            if (i+1==std::size(folds) || (hall && i==5))
+                g.tri(pin,{.54f,v.y,4.24f},v+back,anodized);
+            if (!detail && out) {
+                const V3 rib=v+back+V3{.02f,0,0};
+                g.tri(pin+V3{.02f,0,0},rib,rib+(u-v)*.022f,edge);
+            }
+        }
+        g.quad(u+back,v+back,v,u,edge);
+        if (detail) continue;
+        const V3 line=(s-c)*.078f+V3{.012f,0,0};
+        g.quad(c+line,d+line,d+V3{.012f,0,0},c+V3{.012f,0,0},edge);
+        const V3 lower=(s-u)*.14f+V3{.012f,0,0};
+        g.quad(u+V3{.012f,0,0},v+V3{.012f,0,0},v+lower,u+lower,edge);
+        if (i==1) {
+            g.quad(u,s,s+back,u+back,nickel);
+            g.quad(s,c,c+back,s+back,nickel);
+        }
+        if (i+1==std::size(folds)) {
+            g.quad(v+back,t+back,t,v,nickel);
+            g.quad(t+back,d+back,d,t,nickel);
+        }
+        g.quad(c,d,d+back,c+back,nickel);
+        g.quad(s+back,t+back,v+back,u+back,anodized);
+        g.quad(c+back,d+back,t+back,s+back,blue);
+        // Keep the dark perforations tight against the sloping sheet.
+        const V3 seam=s+(c-s)*.74f+V3{.012f,0,0};
+        const int cuts=int(len(t-s)/.36f);
+        for (int j=0;j<cuts;++j) {
+            V3 p=seam+(t-s)*((j+.16f)/cuts);
+            V3 q=p+(t-s)*(.56f/cuts);
+            const V3 cut=(c-s)*.057f;
+            g.quad(p,q,q+cut,p+cut,blue);
+        }
+    }
+}
+
+// Double-sided station lettering, set across the direction of travel.
+void paperBlade(Geo g,bool hall,RGB ink,int detail) {
+    const float w=hall ? 2.14f : 1.36f;
+    const float h=hall ? 6.36f : 2.86f;
+    const float x=.93f+w*.5f,z=3.38f+h*.5f;
+    for (float end:{-1.f,1.f}) {
+        if (detail) {
+            const V3 a{.27f,0,z+end*h*.406f},b=a+V3{.78f,0,0};
+            g.quad(a,b,b+Up*.11f,a+Up*.11f,nickel);
+            g.quad(b,a,a+Up*.11f,b+Up*.11f,nickel);
+        } else g.box({.58f,0,z+end*h*.406f},{1.08f,.12f,.105f},nickel);
+    }
+    if (!detail) g.box({x,0,z},{w,.22f,h},steel(0x172550));
+    else front(g,x+w*.5f,0,z,.22f,h,anodized);
+    front(g,x+w*.5f+.01f,0,z,.16f,h-.09f,lit(ink,3.7f));
+    for (float side:{-1.f,1.f}) {
+        Geo face=g.local({x,.116f*side,z},side*Pi*.5f);
+        front(face,0,0,0,w-.1f,h-.12f,lit(0x193fac,.73f));
+        front(face,.009f,0,h*.392f,w-.1f,h*.14f,lit(ink,1.8f));
+        const std::string_view name=hall ? "HALL" : "INK";
+        const float pitch=h*.73f/name.size();
+        for (std::size_t i=0;i<name.size();++i)
+            lettering(face,{.015f,0,h*.294f-(i+.5f)*pitch},name.substr(i,1),pitch*1.24f,lit(ivory,4.6f));
+        if (!detail)
+            for (int i=-3;i<=3;++i)
+                front(face,.016f,w*.123f*i,h*.32f,w*.055f,.055f,shadow);
+    }
+}
+
+// Two offset sets of punched paper vanes are pinned through a common hub.
+// The nearer set is shorter so the folded backs show between the leaves.
+void paperWheel(Geo g,unsigned seed) {
+    g.box({.5f,0,.49f},{.76f,1.37f,.18f},steel(0x203261));
+    g.box({.37f,0,.98f},{.12f,.085f,.84f},brass);
+    g.tube({.32f,0,1.42f},{.95f,0,1.42f},.078f,brass,8);
+    const int leaves=5+seed%3;
+    for (int layer=0;layer<2;++layer) {
+        const float r=layer ? .62f : .92f;
+        for (int i=0;i<leaves;++i) {
+            const float angle=(i+.46f*layer)*2*Pi/leaves+.29f*(seed%8);
+            Geo leaf=g.local({layer ? .75f : .46f,0,1.42f},0,0,angle);
+            const Mat ink=lit((i+layer)%3 ? (layer ? 0xff814a : 0xffedc1) : 0x428aff,1.31f);
+            const V3 a{0,0,.014f},b{0,-.16f*r,.78f*r},c{.146f,.09f*r,r},d{0,.31f*r,.71f*r};
+            leaf.tri(a,c,b,ink);
+            leaf.tri(a,d,c,lit(mixColor(ink.color,0x29479e,.5f),.82f));
+            leaf.tri(a,b,c,brass);
+            leaf.tri(a,c,d,nickel);
+            const V3 p=b*.83f,q=p+(c-b)*.78f;
+            const V3 lift{.009f,0,0};
+            leaf.quad(p+lift,q+lift,q*1.047f+lift,p*1.047f+lift,shadow);
+        }
+    }
+}
+
+// A platen, the ink train and a flywheel against the amber room beyond.
+void paperPress(Geo g,RGB enamel) {
+    shopBlock(g,.86f,0,.4f,.64f,1.94f,.43f,anodized);
+    shopBlock(g,.74f,-.26f,.83f,.42f,1.16f,.76f,lacquer(enamel));
+    shopBlock(g,.88f,-.65f,1.19f,.72f,1.33f,.094f,nickel);
+    shopBlock(g,.84f,-.97f,1.284f,.56f,.62f,.095f,lit(ivory,.84f));
+    for (float y:{-.81f,-.14f})
+        g.box({.55f,y,1.66f},{.3f,.11f,.8f},steel(enamel));
+    for (float z:{1.65f,1.92f})
+        g.tube({.57f,-.78f,z},{.57f,-.17f,z},.115f,z>1.8f ? brass : rubber(),8,false);
+    const V3 hub{.852f,.42f,1.46f};
+    g.tube(hub-V3{.53f,0,0},hub+V3{.125f,0,0},.095f,brass,8);
+    g.beam({.43f,.42f,.81f},{.43f,.42f,1.46f},.18f,.18f,anodized);
+    for (int i=0;i<12;++i) {
+        const V3 p=hub+V3{0,dir(i*Pi/6).x,dir(i*Pi/6).y}*.53f;
+        const V3 q=hub+V3{0,dir((i+1)*Pi/6).x,dir((i+1)*Pi/6).y}*.53f;
+        g.beam(p,q,.071f,.09f,brass);
+        if (!(i%2)) g.beam(hub,p,.048f,.047f,steel(enamel));
+    }
+}
+
+// Wet proofs hang from the drying bar. A torn diagonal, a solid
+// spot colour and the cut line are registered separately on each sheet.
+void paperProofs(Geo g,float width,unsigned seed,RGB ink) {
+    const int count=(width>4.3f ? 2 : 1)+int(seed%2);
+    const float pitch=(width-.18f)/count;
+    g.box({.53f,0,2.31f},{.05f,width,.052f},brass);
+    for (int i=0;i<count;++i) {
+        Geo sheet=g.local({.53f,(i+.5f-count*.5f)*pitch,2.31f},0,((seed+i)%3-1.f)*.089f);
+        const float w=std::min(.58f,pitch*.399f),h=1.12f+.11f*((seed+i)%4);
+        const Mat color=lit((i+seed)%2 ? ink : 0xf76635,1.12f);
+        const Mat blue=lit(0x2243af,.76f);
+        sheet.box({0,0,-h*.5f-.054f},{.021f,w*2,h},lit(ivory,.91f));
+        for (float side:{-1.f,1.f})
+            sheet.box({0,side*w*.76f,-.058f},{.066f,.043f,.16f},anodized);
+        const float top=-.18f,bottom=-h+.06f;
+        const float mid=(top+bottom)*.5f;
+        switch ((seed+i)%3) {
+        case 0:
+            sheet.tri({.02f,-w*.82f,bottom},{.02f,w*.82f,bottom},{.02f,w*.82f,top},color);
+            sheet.tri({.02f,-w*.82f,bottom+.18f},{.02f,w*.51f,top},{.02f,-w*.82f,top},blue);
+            break;
+        case 1:
+            for (int j=-1;j<=1;++j)
+                front(sheet,.02f,j*w*.54f,mid+j*.11f,w*.46f,(top-bottom)*.64f,j ? blue : color);
+            break;
+        default:
+            sheet.quad({.02f,0,bottom},{.02f,w*.81f,mid},{.02f,0,top},{.02f,-w*.81f,mid},blue);
+            front(sheet,.028f,0,mid,w*.54f,(top-bottom)*.28f,color);
+        }
+        front(sheet,.036f,w*.39f,bottom+.06f,w*.64f,.052f,shadow);
+    }
+}
+
+bool paperQuarter(Tile& out,const City& city,const Lot& lot,int detail) {
+    // East side of Station Road opposite the refuge, turning the corner
+    // onto both sides of Platform Street up to the public crossing.
+    const Frame face=pose(lot.base,lot.yaw).compose(pose({lot.size.x*.5f,0,0},0));
+    const V3 p=face.origin;
+    const bool station=face.x.x<-.99f && std::abs(p.x-914)<2 && p.y>-1375 && p.y<-1190;
+    const bool platform=std::abs(face.x.y)>.99f && std::abs(p.y+1150)<16 && p.x>940 && p.x<1100;
+    if ((!station && !platform) || lot.size.y<15 || lot.streetSides[0] || lot.streetSides[1]) return false;
+    // Reserve the existing laundry leases, shuttered shops and every wall
+    // claimed by Northline's upper-storey campaign signs.
+    if (mixBits(lot.seed^0x9d505u)%5==0 || mixBits(lot.seed^0x93ca1u)%6==0 ||
+        Rng{mixBits(lot.seed^0x28d17fbu)}.index(100)<53) return false;
+
+    const bool hall=lot.seed==0x207738b9u;
+    const bool archive=lot.seed==0x3fd9484eu;
+    const bool publicRoom=hall || archive;
+    const bool press=station ? p.y<-1320 && p.y>-1350 : p.x<(face.x.y>0 ? 1000 : 1040);
+    const bool blade=hall || (press && (station || (face.x.y>0 && p.x>965)));
+    const std::string_view name=hall ? "PAPER HALL" : archive ? "CITY ARCHIVE" :
+        station ? (press ? "PRINT ROOM" : p.y<-1350 ? "CUT PAPER" : "BOOK ARTS") :
+        face.x.y<0 ? (press ? "TYPE FOUNDRY" : "FOLIO") : p.x<965 ? "EDITIONS" : "INK WORKS";
+    const RGB ink=hall ? 0xffac59 : archive ? 0x81ccff : press ? 0xff7c49 : 0x719eff;
+    const RGB paint=publicRoom ? 0x142b68 : press ? 0x432327 : 0x263760;
+    const Mat metal=steel(paint,.38f);
+    // Use the same three-metre door grid as the street walkers.
+    const unsigned layout=mixBits(lot.seed^0xe09a37u);
+    const int spare=int((lot.size.y-9)/3),reserve=spare/3;
+    const int slot=1+reserve+int((layout>>8)%(spare-2*reserve+1))+
+                   ((layout&8) ? ((layout&1) ? 1 : -1) : 0);
+    const float half=lot.size.y*.5f;
+    const float door=(slot+.5f)*3-half;
+    Frame base=face;
+    base.origin.z=city.landHeight(face.point({1.3f,door,0}).xy());
+    Geo g{out.mesh,base};
+    const float span=lot.size.y-.64f;
+    const float top=publicRoom ? 4.32f : 3.97f;
+    const float signY=publicRoom ? 0 : door*.69f;
+    const float signW=publicRoom ? 9.7f : 6.52f;
+    if (publicRoom) paperEaves(g,hall,detail);
+    if (detail>=2) {
+        front(g,1.06f,signY,(3+top)*.5f,signW,.74f,lit(ink,1.f));
+        front(g,.24f,door,1.46f,2.32f,2.39f,lit(ivory,.96f));
+        return true;
+    }
+
+    // A deep lintel hides track lights and separates the apartments from
+    // the workshop. Only the cut-paper gatehouse carries a full height fin.
+    if (detail) {
+        stile(g,0,1.08f,0,span,2.85f,top,metal);
+    } else {
+        shopBlock(g,1.08f,0,2.97f,1.08f,span,top-2.97f,metal);
+        g.box({.68f,0,2.91f},{1.34f,span,.12f},anodized);
+    }
+    front(g,detail ? 1.09f : 1.36f,0,2.91f,span-.22f,.051f,lit(ink,3.1f));
+    front(g,1.09f,signY,(3+top)*.5f,signW,top-3.11f,lit(paint,.46f));
+    lettering(g,{1.105f,signY,(3+top)*.5f},name,publicRoom ? 1.12f : .78f,lit(ivory,4.2f));
+    if (blade) {
+        Geo mount=g.local({0,.98f-half,0});
+        stile(mount,.02f,.38f,0,.24f,top,hall ? 9.61f : 6.12f,metal);
+        paperBlade(mount,hall,ink,detail);
+    }
+
+    Geo entry=g.local({0,door,0});
+    front(g,.018f,0,1.24f,span,3.24f,shadow);
+    if (!detail) {
+        entrance(entry,lot.zone,false,ivory,false,ink,7,metal);
+    } else {
+        entry.interior({.19f,0,1.46f},read,2,2.18f,2.18f,1.92f);
+        front(entry,.25f,0,1.46f,.078f,2.18f,nickel);
+        front(entry,.20f,0,2.68f,2.18f,.12f,lit(ivory,3));
+    }
+    for (float side:{-1.f,1.f}) {
+        const float length=span*.5f-side*door-1.5f;
+        const int bays=std::max(1,int(std::round(length/(publicRoom ? 4.65f : 5.35f))));
+        const float pitch=length/bays;
+        const float w=pitch-.32f;
+        for (int i=0;i<bays;++i) {
+            const float y=door+side*(1.5f+(i+.5f)*pitch);
+            Geo bay=g.local({0,y,0});
+            if (layout%5==0 && i==0 && side==((layout&1) ? 1.f : -1.f)) {
+                if (!detail) rollerDoor(bay,pitch,lot.zone,false);
+                else front(bay,.60f,0,1.42f,w,2.76f,anodized);
+                continue;
+            }
+            const unsigned seed=mixBits(lot.seed+2*i+(side>0));
+            const bool mainBay=i==0 && side==(door>0 ? -1.f : 1.f);
+            const bool exhibit=hall ? (i+(side>0))%2==0 : !press && mainBay;
+            const RGB light=exhibit ? 0x427bff : ivory;
+            if (exhibit) front(bay,.07f,0,1.61f,w,2.45f,lit(0x112d84,.92f));
+            else bay.interior({.07f,0,1.61f},read,press ? 14 : 2,w,2.45f,1.67f);
+            if (detail) {
+                front(bay,1.02f,0,.19f,w,.48f,stone);
+                front(bay,1.02f,0,2.63f,w,.086f,lit(light,2.3f));
+                if (exhibit) {
+                    bay.quad({.51f,0,.61f},{.51f,.82f,1.43f},{.51f,0,2.25f},{.51f,-.82f,1.43f},lit(ivory,.89f));
+                    front(bay,.48f,0,.58f,.073f,.37f,brass);
+                }
+                continue;
+            }
+            reveal(bay,w,1.02f,light,seed);
+            front(bay,1.03f,0,.32f,w,.038f,lit(ink,1.65f));
+            if (exhibit) paperWheel(bay,seed);
+            else if (press && mainBay) paperPress(bay,ink);
+            else if ((i==1 && side<0) || (!press && !i && !hall) || (archive && i==2 && side>0)) {
+                displayRack(bay.local({.3f,0,0}),.4f,2,seed);
+                if (w>3.24f)
+                    for (float hand:{-1.f,1.f})
+                        shelfStock(bay.local({.31f,hand*w*.31f,0}),.4f,.74f,2,seed+(hand>0));
+            } else if (archive && i==2) {
+                paperPress(bay,0x3562c7);
+            } else paperProofs(bay,w,seed,ink);
+        }
+    }
+    return true;
+}
+
+// A gilt-edged albacore built from rolled boat plates. The paired cradles
+// carry the belly clear of the auction canopy, even seen along Ferry Street.
+void netloftTuna(Geo g,int detail) {
+    constexpr Mat back=lit(0x166c8f,.68f), stripe=lit(0x64edff,3.2f);
+    constexpr Mat belly{0xb9d4cf,.32f,.58f,.64f};
+    for (float y : {-1.34f,1.28f}) {
+        g.box({0,y,-.77f},{.15f,.12f,.86f},brass);
+        if (!detail) g.beam({-.71f,y,-1.13f},{0,y,-.41f},.069f,.084f,anodized);
+    }
+    constexpr float stations[]={-2.29f,-1.32f,.12f,1.39f,2.45f,3.17f};
+    constexpr float radii[]={.115f,.39f,.71f,.76f,.48f,.065f};
+    auto shell=[](float y,float r,int k) {
+        V2 v=dir(Pi*.25f*(k%8));
+        return V3{.64f*r*v.x,y,r*v.y};
+    };
+    for (int i=0;i<5;++i) {
+        for (int k=0;k<8;++k) {
+            auto a=shell(stations[i],radii[i],k), b=shell(stations[i+1],radii[i+1],k);
+            auto c=shell(stations[i+1],radii[i+1],k+1), d=shell(stations[i],radii[i],k+1);
+            g.quad(a,b,c,d,k<4 ? back : belly);
+            if (k==0) {
+                const V3 lift{.012f,0,0};
+                g.quad(a+lift,b+lift,b+(c-b)*.23f+lift,a+(d-a)*.23f+lift,stripe);
+            }
+        }
+    }
+    for (int k=0;k<8;++k) {
+        g.tri({0,stations[0],0},shell(stations[0],radii[0],k),shell(stations[0],radii[0],k+1),back);
+        g.tri({0,stations[5],0},shell(stations[5],radii[5],k+1),shell(stations[5],radii[5],k),belly);
+    }
+    // Fold both sides of the tail onto a narrow leading edge.
+    auto fin=[&](V3 a,V3 b,V3 c,Mat m) {
+        if (cross(b-a,c-a).x<0) std::swap(a,b);
+        V3 mid=(a+b+c)/3.f;
+        for (float s : {-1.f,1.f}) {
+            V3 peak=mid+V3{.09f*s,0,0};
+            V3 l=s>0 ? a : b,r=s>0 ? b : a;
+            g.tri(l,r,peak,m);
+            g.tri(r,c,peak,m);
+            g.tri(c,l,peak,m);
+        }
+    };
+    for (float s : {-1.f,1.f}) {
+        fin({0,-2.54f,0},{0,-2.02f,0},{0,-3.28f,s*.99f},back);
+        g.beam({0,-2.08f,0},{0,-3.28f,s*.99f},.057f,.048f,stripe);
+    }
+    fin({0,-.38f,.63f},{0,1.04f,.65f},{0,-.31f,1.25f},brass);
+    fin({.43f,-.80f,-.47f},{.47f,1.21f,-.13f},{.46f,1.14f,.06f},back);
+    g.tube({0,2.46f,.14f},{.35f,2.46f,.14f},.146f,lit(ivory,3.4f),10);
+    if (detail) return;
+    g.tube({.35f,2.46f,.14f},{.37f,2.46f,.14f},.076f,shadow,8);
+    g.beam({.39f,1.87f,.38f},{.45f,1.73f,-.04f},.046f,.052f,brass);
+    g.beam({.45f,1.73f,-.04f},{.32f,1.94f,-.45f},.046f,.052f,brass);
+    for (int i=0;i<4;++i) {
+        float y=-1.95f+.32f*i,z=.17f+.09f*i;
+        fin({0,y,z},{0,y+.24f,z},{0,y-.075f,z+.17f},brass);
+    }
+}
+
+// A salvaged line hauler crowns the loft. Two canted legs carry the axle
+// back into the canopy and the two stays run to its outer corners.
+void netloftSheave(Geo g,int detail) {
+    constexpr Mat rim=lit(0xe7a655,1.72f);
+    for (float s : {-1.f,1.f}) {
+        g.beam({0,s*1.6f,-1.23f},{0,0,0},.16f,.21f,anodized);
+        g.beam({.06f,0,.92f},{.06f,s*4.07f,-1.23f},.059f,.065f,nickel);
+    }
+    g.tube({-.15f,0,0},{.29f,0,0},.20f,brass,8);
+    if (detail) {
+        for (int i=0;i<16;++i) {
+            V2 a=dir(Tau*i/16),b=dir(Tau*(i+1)/16);
+            g.quad({.17f,a.x*.86f,a.y*.86f},{.17f,a.x*1.05f,a.y*1.05f},
+                   {.17f,b.x*1.05f,b.y*1.05f},{.17f,b.x*.86f,b.y*.86f},rim);
+            if (i%2) continue;
+            V2 d=right(a)*.046f;
+            g.quad({.14f,-d.x,-d.y},{.14f,a.x-d.x,a.y-d.y},
+                   {.14f,a.x+d.x,a.y+d.y},{.14f,d.x,d.y},brass);
+        }
+        return;
+    }
+    g.torus({.12f,0,0},{1,0,0},.96f,.098f,rim,20,4);
+    for (int i=0;i<8;++i) {
+        V2 v=dir(Tau*i/8)*.96f;
+        g.beam({.12f,0,0},{.12f,v.x,v.y},.088f,.105f,brass);
+    }
+}
+
+// Each crew leaves a tally slip at the scales. The dispatch copies carry
+// the same chipped mark as the insulated totes on the inland run.
+void netloftScales(Geo g,bool dispatch,Mat hull) {
+    shopBlock(g,1.02f,0,0,.97f,2.31f,.95f,hull);
+    shopBlock(g,1.12f,0,.95f,1.07f,2.32f,.083f,nickel);
+    shopBlock(g,.89f,.29f,1.033f,.57f,.98f,.18f,anodized);
+    shopBlock(g,.99f,.29f,1.213f,.73f,1.13f,.072f,brass);
+    shopBlock(g,.38f,.29f,1.03f,.09f,.08f,.87f,nickel);
+    shopBlock(g,.48f,.29f,1.82f,.22f,.81f,.34f,shadow);
+    lettering(g,{.49f,.29f,1.99f},dispatch ? "24 KG" : "16 KG",.20f,lit(0x87ebe3,2.f));
+    for (int j=0;j<3;++j) {
+        Geo docket=g.local({.57f,-.69f,1.033f+.06f*j},.05f-.098f*j);
+        shopBlock(docket,.21f,0,0,.42f,.48f,.06f,j==1 ? brass : lit(ivory,.8f));
+    }
+    if (dispatch) {
+        front(g,1.035f,0,.62f,1.95f,.42f,lit(ivory,.98f));
+        mark(g,{1.049f,.71f,.62f},.32f,Zone::Kiln,shadow);
+        lettering(g,{1.049f,-.195f,.62f},"LANTERN",.255f,shadow);
+    }
+    caseLight(g,2.80f,ivory,1.63f);
+}
+
+// The net rides between two flanged cheeks. Keep the axle ends and the
+// ivory lashings visible to drivers looking along the row of sheds.
+void netloftDrum(Geo g,float span,unsigned seed) {
+    const float r=.32f+.035f*(seed%4),h=.82f;
+    const Mat net=lit(seed&4 ? 0x31837f : 0x34617b,.51f);
+    g.tube({.69f,-span,h},{.69f,span,h},r,net,12,false);
+    for (float s : {-1.f,1.f}) {
+        float y=s*span;
+        g.tube({.69f,y,h},{.69f,y+s*.08f,h},.54f,steel(0xc27543),12);
+        g.tube({.69f,y+s*.05f,h},{.69f,y+s*.32f,h},.118f,nickel,8);
+        y+=s*.20f;
+        shopBlock(g,1.20f,y,0,1.01f,.24f,.14f,anodized);
+        for (float x : {.27f,1.12f}) g.beam({x,y,.10f},{.69f,y,h},.11f,.13f,brass);
+        for (float t : {.18f,.80f})
+            g.tube({.69f,y*t-.047f,h},{.69f,y*t+.047f,h},r+.019f,lit(ivory,.78f),12,false);
+    }
+    // Diamond mesh on the unfurled skirt behind the drum.
+    for (float s : {-1.f,1.f})
+        for (int i=-5;i<=5;++i) {
+            const float y=span*.159f*i;
+            V3 a{.55f,y,1.f},b{.23f,y+s*span*.20f,2.53f},edge{0,.019f,0};
+            g.quad(a-edge,a+edge,b+edge,b-edge,net);
+        }
+    g.tube({.23f,-span,2.54f},{.23f,span,2.54f},.04f,nickel,6);
+    for (float s : {-1.f,1.f}) shopBlock(g,.29f,s*span,2.46f,.26f,.10f,.15f,anodized);
+}
+
+void netloftFloatLine(Geo g,float width,unsigned seed) {
+    const float sag=.38f+.09f*(seed%4);
+    auto knot=[&](int j) {
+        float t=j*.25f-1.f;
+        return V3{.92f,t*width*.5f,2.91f-sag*(1-t*t)};
+    };
+    for (int i=1;i<=8;++i) {
+        V3 a=knot(i-1),b=knot(i);
+        g.tube(a,b,.024f,brass,4,false);
+        if (i==8 || i==2+int(seed%5)) continue;
+        const Mat cork=lit((i+seed)%3 ? 0xf27735 : ivory,.85f);
+        const V3 neck=b-Up*.14f;
+        g.cone(neck,b,.119f,.047f,cork,6,false);
+        g.cone(neck-Up*.16f,neck,.063f,.119f,cork,6);
+    }
+}
+
+// Nested tapered fish boxes on a slatted pallet. The unpainted handle and
+// chipped white square survive on the crates sent back from Lantern.
+void netloftCreels(Geo g,int count,bool cold) {
+    for (float y : {-.41f,.41f}) shopBlock(g,1.04f,y,0,.86f,.16f,.12f,anodized);
+    shopBlock(g,1.08f,0,.12f,.94f,1.29f,.065f,0x895639);
+    for (int j=0;j<count;++j) {
+        float z=.185f+j*.24f;
+        Mat tub=lit(cold ? (j&1 ? 0x809ba1 : 0xafc4bd) : (j&1 ? 0x457579 : 0x28616c),.52f);
+        for (float s : {-1.f,1.f}) {
+            V3 a{.61f+s*.34f,-s*.51f,z},b{.61f+s*.34f,s*.51f,z};
+            V3 c{.61f+s*.41f,s*.58f,z+.32f},d{.61f+s*.41f,-s*.58f,z+.32f};
+            g.quad(a,b,c,d,tub);
+            g.quad(b,{.61f-s*.34f,s*.51f,z},{.61f-s*.41f,s*.58f,z+.32f},c,tub);
+        }
+        shopBlock(g,1.05f,0,z+.29f,.88f,1.22f,.059f,cold ? nickel : brass);
+        Geo label=g.local({.96f,0,z},0,-.215f);
+        front(label,0,0,.22f,.29f,.063f,shadow);
+        mark(label,{0,.37f,.19f},.16f,Zone::Kiln,lit(0xfff5df,.92f));
+    }
+    const float top=.185f+(count-1)*.24f+.349f;
+    g.quad({.22f,-.55f,top+.004f},{1.f,-.55f,top+.004f},{1.f,.55f,top+.004f},{.22f,.55f,top+.004f},shadow);
+}
+
+void netloftOilskins(Geo g,unsigned seed) {
+    g.tube({.45f,-1.34f,2.35f},{.45f,1.34f,2.35f},.034f,nickel,6);
+    for (float s : {-1.f,1.f}) shopBlock(g,.51f,s*1.34f,2.28f,.49f,.093f,.14f,brass);
+    for (int i=-1;i<=1;++i) {
+        if (i==1 && (seed&8)) break;
+        const float y=.83f*i;
+        const Mat coat=lit(i==0 ? 0xb84f27 : 0xd59a35,.59f);
+        Geo hook=g.local({.45f,y,0});
+        hook.tube({0,0,2.35f},{0,0,2.10f},.023f,nickel,4,false);
+        hook.cone({0,0,1.04f},{0,0,2.11f},.28f,.19f,coat,6);
+        hook.tube({0,0,1.31f},{0,0,1.4f},.274f,nickel,6,false);
+        for (float s : {-1.f,1.f})
+            hook.beam({0,s*.11f,2.04f},{.05f,s*.32f,1.36f},.144f,.17f,coat);
+    }
+}
+
+void netloftShutter(Geo g,float width,bool cold,unsigned seed,int detail) {
+    const float w=width-.24f;
+    const float top=3.39f+.12f*(seed%4);
+    const Mat tube=lit(cold ? 0x48dbff : ivory,2.f);
+    if (detail) {
+        front(g,1.25f,0,3.04f,w,.18f,tube);
+        front(g,.60f,0,1.60f,w,3.74f,anodized);
+        return;
+    }
+    g.box({.625f,0,3.04f},{1.25f,w,.18f},anodized);
+    front(g,1.26f,0,3.045f,w-.14f,.056f,tube);
+    shopBlock(g,1.08f,0,-.36f,1.08f,w-.30f,.36f,stone);
+    rollerDoor(g,w-.22f,cold ? Zone::Kiln : Zone::WestQuay,false);
+    for (float side : {-1.f,1.f})
+        stile(g,.012f,.96f,side*(w*.5f-.074f),.148f,-.34f,2.95f,anodized);
+    if (!cold) return;
+    shopBlock(g,.86f,0,3.13f,.86f,w-.25f,top-2.98f,steel(0x849698));
+    front(g,.88f,0,top-.06f,3.4f,.29f,shadow);
+    for (int j=0;j<4;++j) front(g,.90f,0,top-.15f+j*.062f,3.4f,.021f,nickel);
+    for (float s : {-1.f,1.f}) {
+        float y=s*1.92f;
+        g.tube({.86f,y,top-.06f},{.94f,y,top-.06f},.185f,shadow,10);
+        for (int i=0;i<3;++i) {
+            V2 v=dir(Tau*i/3)*.15f,r=right(v)*.4f;
+            V3 hub{.949f,y,top-.06f};
+            g.tri(hub,hub+V3{0,v.x,v.y},hub+V3{0,v.x+r.x,v.y+r.y},nickel);
+        }
+        g.tube({.93f,y,top-.06f},{1.f,y,top-.06f},.053f,anodized,6);
+    }
+}
+
+void netloftBay(Geo g,float width,bool drum,bool gear,unsigned seed,int detail) {
+    const float w=width-.24f;
+    const Mat timber{seed&4 ? 0x794d38u : 0x955e3eu,.64f,.05f,.32f};
+    constexpr float lip=1.68f;
+    const float top=3.31f+.12f*(seed%4);
+    g.interior({.042f,0,1.64f},read,drum ? 14 : 10,w-.30f,2.64f,drum ? 1.76f : 2.23f);
+    if (detail) {
+        front(g,lip,0,3.04f,w,.18f,lit(0xe0ac68,.89f));
+        front(g,1.23f,0,.21f,w,1.06f,stone);
+        return;
+    }
+    // The old hull boards have been refitted as deep eaves over each bay.
+    g.box({lip*.5f,0,3.04f},{lip,w,.18f},anodized);
+    front(g,lip+.012f,0,3.045f,w-.14f,.056f,lit(0xe0ac68,2.f));
+    for (float side : {-1.f,1.f})
+        stile(g,.012f,.96f,side*(w*.5f-.074f),.148f,-.34f,2.95f,timber);
+    shopBlock(g,1.23f,0,-.36f,1.23f,w-.296f,.36f,stone);
+    front(g,.061f,0,.18f,w-.30f,.36f,timber);
+    front(g,.078f,0,2.61f,w-.30f,.42f,lit(0x2a4349,.41f));
+    front(g,.095f,0,2.72f,w*.74f,.084f,lit(ivory,3.4f));
+    const float hand=seed&1 ? 1.f : -1.f;
+    const float reach=w*.5f-.23f;
+    for (float side : {-1.f,1.f}) {
+        float y=side*reach;
+        g.beam({.38f,y,3.09f},{.03f,y,top+.38f},.11f,.10f,timber);
+        g.beam({.04f,y,top+.37f},{lip-.10f,y,3.09f},.038f,.05f,nickel);
+        shopBlock(g,1.01f,side*(w*.5f-.074f),-.36f,1.01f,.196f,.91f,anodized);
+        front(g,1.025f,side*(w*.5f-.074f),.41f,.19f,.065f,brass);
+    }
+    for (int i=0;i<3;++i)
+        front(g,.10f,0,.44f+.137f*i,w-.31f,.127f,i==1 ? timber : steel(0x497074));
+    if (drum) {
+        netloftDrum(g.local({0,-hand*.89f,0}),std::min(1.58f,reach-1.17f),seed);
+        netloftFloatLine(g,w-.13f,seed);
+    } else if (gear) netloftOilskins(g.local({0,-hand*1.02f,0}),seed);
+    else {
+        iceCounter(g.local({0,-hand*1.15f,0}));
+        netloftFloatLine(g,w-.13f,seed);
+    }
+    netloftCreels(g.local({0,hand*(reach-.78f),0}),3+int((seed>>4)%4),!gear);
+    if (w>8.f) netloftCreels(g.local({0,hand*(reach-2.14f),0}),2+int(seed%2),!gear);
+}
+
+// The old northlight sheds stand back from Ferry Street. The auction is
+// square to approaching cars at the turn, beyond the passenger terminal.
+bool netloftShops(Tile& out,const City&,const Lot& lot,int detail) {
+    if (lot.size.y<27 || lot.height>10.81f) return false;
+    const V2 face=dir(lot.yaw);
+    const V2 p=lot.base.xy()+face*(lot.size.x*.5f);
+    const bool auction=face.x<-.99f && std::abs(p.x+892)<1 && std::abs(p.y-1070)<1;
+    const bool ferry=p.x>-1490 && p.x<-1240 && std::abs(p.y-1100)<16 && std::abs(face.y)>.99f && lot.height<8;
+    const bool terminal=p.x>-1460 && p.x<-1260 && std::abs(p.y-1028)<1 && face.y<-.99f &&
+                        (lot.height<8 || mixBits(lot.seed^0x92837fu)%5==2);
+    if (!auction && !ferry && !terminal) return false;
+    const bool loft=ferry && lot.size.y>=45;
+    const bool cold=terminal || (ferry && p.x>-1300 && face.y<0);
+    const bool gear=ferry && !loft && !cold && (p.x<-1440 || face.y<0);
+    const std::string_view name=auction ? "FISH AUCTION" :
+        terminal ? (p.x<-1350 ? "RIMEHOOK" : "FLAKE ICE") :
+        loft ? "NET LOFT" : cold ? "DISPATCH" : p.x<-1440 ? "CHANDLERY" :
+        gear ? "WET GEAR" : "RIGGING";
+    Geo g{out.mesh,pose({p,lot.base.z},lot.yaw)};
+    constexpr Mat blue=lit(0x55dfff,3.35f);
+    const Mat ink=auction || gear ? lit(ivory,3.2f) : blue;
+    if (detail>=2) {
+        front(g,1.72f,0,3.54f,6.2f,.65f,lit(0x68bbd2,1.1f));
+        front(g,.34f,0,1.54f,2.25f,2.26f,lit(ivory,1.2f));
+        return true;
+    }
+
+    const unsigned seed=mixBits(lot.seed^0x1a9703u);
+    const float hand=(seed&1) ? -1.f : 1.f;
+    const float wing=(lot.size.y-10.2f)*.5f;
+    const bool split=wing>12.f;
+    const float pitch=split ? wing*.5f : wing;
+    for (float side : {-1.f,1.f}) {
+        Geo bay=g.local({0,side*(4.5f+pitch*.5f),0});
+        const bool shutter=side==hand;
+        if (shutter) netloftShutter(bay,pitch,cold || auction,seed,detail);
+        else netloftBay(bay,pitch,!cold && !auction,gear,seed,detail);
+        if (!split) continue;
+        Geo edge=g.local({0,side*(4.5f+pitch*1.5f),0});
+        const unsigned key=mixBits(seed+(shutter ? 1 : 2));
+        if (shutter!=cold) netloftBay(edge,pitch,false,true,key,detail);
+        else if (detail) front(edge,.13f,0,1.52f,pitch-.3f,3.46f,anodized);
+        else {
+            shopBlock(edge,.56f,0,-.36f,.56f,pitch-.21f,.46f,stone);
+            serviceBay(edge,pitch-.28f,0x89c3d7,ivory,key,false);
+            shopBlock(edge,.68f,0,2.94f,.68f,pitch-.22f,.32f,anodized);
+        }
+    }
+
+    // The long keel is bolted to the returns. Warm lamps sit under its lip.
+    const float lip=auction || loft ? 2.06f : 1.78f;
+    const Mat hull=lit(gear ? 0x683c2a : cold ? 0x254864 : 0x163944,.48f);
+    g.box({lip*.5f,0,2.96f},{lip,9.f,.22f},anodized);
+    g.box({lip-.22f,0,3.56f},{.36f,8.8f,1.02f},hull);
+    signText(g,{lip-.025f,0,3.57f},name,7.74f,.88f,ink);
+    front(g,lip+.013f,0,2.96f,8.65f,.083f,blue);
+    if (auction) netloftTuna(g.local({lip-.21f,0,5.16f}),detail);
+    if (loft) netloftSheave(g.local({lip-.22f,0,5.28f}),detail);
+    for (float s : {-1.f,1.f}) {
+        if (detail) {
+            front(g,1.12f,4.37f*s,1.25f,.26f,3.2f,hull);
+            continue;
+        }
+        g.beam({.01f,4.21f*s,4.54f},{lip-.15f,4.21f*s,3.01f},.097f,.116f,brass);
+        stile(g,.01f,1.12f,4.37f*s,.26f,-.36f,2.85f,hull);
+        g.box({lip-.22f,0,3.56f+s*.486f},{.4f,8.84f,.052f},brass);
+        g.box({lip-.51f,s*2.68f,2.83f},{.18f,2.48f,.062f},lit(ivory,3.8f));
+    }
+    // Keep both locker posters in their existing leases.
+    const bool campaign=mixBits(lot.seed^0x518c09u)%8==0;
+    const int room=cold || auction ? 10 : 14;
+    const RGB light=shopLight(Zone::WestQuay,room);
+    if (!detail) {
+        for (float s : {-1.f,1.f})
+            shopBlock(g,1.15f,3*s,-.36f,1.15f,2.8f,.36f,stone);
+        entrance(g,Zone::WestQuay,false,light,false,blue.color,3,anodized);
+        if (campaign) windowBay(g.local({0,hand*3,0}),Zone::WestQuay,light,false,true,3,anodized,0,seed);
+        else serviceBay(g.local({0,hand*3,0}),2.64f,blue.color,ivory,seed,false);
+    } else {
+        g.interior({.19f,0,1.46f},read,0,2.18f,2.18f,1.92f);
+        if (campaign) g.interior({.07f,hand*3,1.53f},read,3,2.43f,2.62f,2.93f);
+        else front(g,.13f,hand*3,1.30f,2.64f,3.12f,anodized);
+    }
+    Geo desk=g.local({0,-hand*3,0});
+    desk.interior({.07f,0,1.53f},read,room,2.43f,2.62f,2.93f);
+    if (detail) return true;
+    windowFrame(desk,Zone::WestQuay,anodized,nickel);
+    if (cold || auction) netloftScales(desk,cold,hull);
+    else {
+        shopBlock(desk,1.04f,0,0,1.f,2.32f,.80f,hull);
+        radioBench(desk,seed);
+    }
+    return true;
+}
+
 } // namespace
 
 void shopGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
     if (out.mesh.layout || lot.landmark!=Landmark::None || lot.size.y<6) return;
     const Zone zone=lot.zone;
+    if (lot.zone==Zone::Lantern && lanternAuction(out,city,lot,detail)) return;
+    if (lot.zone==Zone::Helix && helixGallery(out,city,lot,detail)) return;
+    if (lot.zone==Zone::Crown && boxesFrontage(out,city,lot,detail)) return;
+    if (lot.zone==Zone::Breakwater && breakwaterWorks(out,city,lot,detail)) return;
+    if (lot.zone==Zone::Kiln && glazePortRoad(out,city,lot,detail)) return;
+    if (lot.zone==Zone::Northline && paperQuarter(out,city,lot,detail)) return;
+    if (lot.zone==Zone::WestQuay && netloftShops(out,city,lot,detail)) return;
     const bool loading=zone==Zone::Kiln || zone==Zone::Breakwater;
     const bool market=zone==Zone::Lantern;
     const bool wide=lot.size.y>=9;
@@ -1901,7 +4065,7 @@ void shopGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
                 else firingArch(bay,w);
                 continue;
             }
-            wingBay(bay,pitch,zone,wingSeed,kind,seen,loading,hatch,branded,detail);
+            wingBay(bay,city,pitch,zone,wingSeed,kind,seen,loading,hatch,branded,detail);
         }
     }
 
@@ -1964,16 +4128,16 @@ void shopGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
                     (style&128) ? anodized : steel(mixColor(paint,0xbcc2bd,.32f),.44f);
     entrance(g.local({0,door,0}),zone,branded,light,closed,tube,room,frame);
     if (loading) {
-        rollerDoor(g.local({0,display,0}),wide?6.f:3.f,zone,branded);
+        rollerDoor(g.local({0,display,0}),wide?6.f:3.f,zone,branded,&city);
     } else {
         Geo window=g.local({0,display,0});
         if (closed && market) marketGate(window,frame);
-        else if (closed) rollerDoor(window,3,zone,false);
+        else if (closed) rollerDoor(window,3,zone,false,&city);
         else windowBay(window,zone,light,branded,campaign,room,frame,choice,style);
         if (wide) {
             Geo bay=g.local({0,other,0});
             if (service && market) marketGate(bay,frame);
-            else if (service) rollerDoor(bay,3,zone,false);
+            else if (service) rollerDoor(bay,3,zone,false,&city);
             else displayCase(bay,zone,shopLight(zone,sideRoom),tube,layout,vending,sideRoom,frame);
         }
     }

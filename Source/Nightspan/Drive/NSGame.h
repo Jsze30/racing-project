@@ -144,7 +144,8 @@ struct Game {
     bool movingPin() const { return inMap() && selection == Navigation::Custom; }
     const Destination* mapGoal() const;
     void select(int index);
-    void pinAt(V2 world, int preferRoad=-1);
+    void pinAt(V2 world, int preferRoad=-1, float markerRadius=10.f);
+    const Jump* mapJump() const;
     void selectLevel(int level);
     void setVehicle(Model model,Spawn spawn);
     void notify(std::string text);
@@ -153,7 +154,7 @@ struct Game {
     Lens camera() const;
     bool paused()const{return screen!=Screen::Drive;}
     bool photoView()const{return screen==Screen::Photo || (screen==Screen::Time && timeInPhoto);}
-    bool cockpitView()const{return view==View::Cockpit && !player.overboard && !filtered.lookBack && screen!=Screen::Garage && !photoView();}
+    bool cockpitView()const{return view==View::Cockpit && !player.overboard && !player.tumbling && !filtered.lookBack && screen!=Screen::Garage && !photoView();}
     bool previewing()const{return screen==Screen::Photo || screen==Screen::Garage;}
 };
 

@@ -200,28 +200,53 @@ void roofPlant(Geo roof,V2 size,float rise,Mat casing,int detail,bool screened=f
     }
 }
 
-void serviceDoor(Geo wall,float y,float width,float height,Mat finish) {
-    float half=width*.5f;
+constexpr float SideMount=.05f; // Stand clear of the workshop flank trim.
+
+void serviceDoor(Geo wall,float y,float width,float height,Mat finish,const City* yard=nullptr) {
+    float half=width*.5f,edge=half-.11f;
+    // The curtain closes level on the uphill side. Fold the zinc toe down
+    // to both ends of the apron and keep the skirt bedded in the footing.
+    float base=0,back=0;
+    V3 left{.24f,y-edge,.015f},right{.24f,y+edge,.015f};
+    if (yard) {
+        auto ground=[&](V3 p) { return yard->landHeight(wall.frame.point(p).xy()); };
+        float a=ground(left),b=ground(right);
+        const float datum=wall.frame.origin.z;
+        // Preserve the loading dock above the bare, level quay.
+        if (a!=Shelf || b!=Shelf || datum!=6.f) {
+            base=std::max({a,b,ground((left+right)*.5f)})-datum;
+            left.z+=a-datum;
+            right.z+=b-datum;
+            // Below the trim, return the guides and buffers to the wall itself.
+            back=SideMount;
+        }
+    }
     // The slats and guide rails already break up the enamel. Keep the
     // galvanized fastener map on the sill, off the moving curtain.
     finish={finish.color,.49f,.05f};
-    cladding(wall,.035f,y,width,.16f,height,finish);
-    float edge=half-.11f;
-    wall.quad({.035f,y-edge,.16f},{.24f,y-edge,.015f},{.24f,y+edge,.015f},
-              {.035f,y+edge,.16f},Zinc,V2{.25f,edge*2}/sheetSize(Zinc));
-    cladding(wall,.24f,y,edge*2,Footing,.015f,Zinc);
-    for (float side : {-1.f,1.f}) {
-        projection(wall,y+side*half,.22f,.24f,Footing,height,Seal,false);
-        float pad=y+side*(half+.36f);
-        projection(wall,pad,.32f,.28f,.22f,.95f,rubber());
-        cladding(wall,.29f,pad,.27f,.77f,.89f,0xe2a43e);
+    cladding(wall,.035f,y,width,base+.16f,height,finish);
+    wall.quad({.035f,y-edge,base+.16f},left,right,
+              {.035f,y+edge,base+.16f},Zinc,V2{.25f,edge*2}/sheetSize(Zinc));
+    if (left.z==right.z) cladding(wall,.24f,y,edge*2,Footing,left.z,Zinc);
+    else {
+        float scale=sheetSize(Zinc);
+        wall.panel({.24f,left.y,Footing},{.24f,right.y,Footing},right,left,Zinc,
+                   V2{left.y,-Footing}/scale,V2{right.y,-Footing}/scale,
+                   V2{right.y,-right.z}/scale,V2{left.y,-left.z}/scale);
     }
-    projection(wall,y,width+.3f,.43f,height,height+.23f,Flashing);
+    Geo mount=back ? wall.local({-back,0,0}) : wall;
+    for (float side : {-1.f,1.f}) {
+        projection(mount,y+side*half,.22f,.24f+back,Footing,height,Seal,false);
+        float pad=y+side*(half+.36f);
+        projection(mount,pad,.32f,.28f+back,base+.22f,base+.95f,rubber());
+        cladding(wall,.29f,pad,.27f,base+.77f,base+.89f,0xe2a43e);
+    }
+    projection(mount,y,width+.3f,.43f+back,height,height+.23f,Flashing);
     cladding(wall,.45f,y,width*.36f,height+.07f,height+.16f,lit(0xffdbab,3));
     int vision=height>=4.f ? 3 : 5;
     float slatHeight=1.8f/vision;
-    for (int slat=1;slat*slatHeight+.035f<height;++slat) {
-        float z=slat*slatHeight;
+    for (int slat=1;base+slat*slatHeight+.035f<height;++slat) {
+        float z=base+slat*slatHeight;
         if (width>3 && slat==vision) {
             // The vision slat sits inside the guides, clear of the dock bumpers.
             cladding(wall,.058f,y,width-.6f,z,z+.28f,Seal);
@@ -304,7 +329,7 @@ void foldedPanels(Geo wall,float a,float b,float low,float high,float spacing,
 // Divide only the exposed runs. The door guides overlap the cut edges and
 // the dock buffers have half a metre of clear wall on each side.
 void serviceWall(Geo wall,float width,Mat finish,const Lot& lot,int detail,
-                 int doors,float center,float opening,float head,Mat shutter) {
+                 int doors,float center,float opening,float head,Mat shutter,const City* yard=nullptr) {
     const bool kiln=lot.zone==Zone::Kiln;
     const bool inspection=lot.zone==Zone::WestQuay && lot.seed==0x7e36c26du;
     if (detail && lot.zone!=Zone::WestQuay && !kiln && doors==1) {
@@ -341,7 +366,7 @@ void serviceWall(Geo wall,float width,Mat finish,const Lot& lot,int detail,
         float y=center+(i+.5f-doors*.5f)*7.2f;
         run(start,y-opening*.5f);
         cladding(wall,0,y,opening,head,ShopTop,finish);
-        if (!detail) serviceDoor(wall.local({-.14f,0,0}),y,opening,head,shutter);
+        if (!detail) serviceDoor(wall.local({-.14f,0,0}),y,opening,head,shutter,yard);
         else cladding(wall,0,y,opening,Footing,head,shutter);
         start=y+opening*.5f;
     }
@@ -2087,7 +2112,7 @@ void worksWindow(Geo wall,float y,float head,bool cold,unsigned seed,int detail)
     rainHood(wall,y,width+.24f,head+.19f,.54f,Flashing);
 }
 
-void workshops(Geo g,const Lot& lot,int detail) {
+void workshops(Geo g,const City& city,const Lot& lot,int detail) {
     bool cold=lot.zone==Zone::Kiln;
     Rng rng{mixBits(lot.seed^0x6732a9u)};
     V2 size=lot.size-V2{1.84f,1.26f};
@@ -2258,6 +2283,7 @@ void workshops(Geo g,const Lot& lot,int detail) {
     else projection(street,0,size.y,.48f,rail-.17f,rail,lintel);
     worksGallery(street,size.y,rail,eaves,panel,trim,cold,lot.seed,detail);
     // Cold stores split deliveries between the rear apron and both flanks.
+    const City* yard=cold ? &city : nullptr;
     bool sideLoading=cold && size.x>=18;
     int docks=std::min(sideLoading ? 2 : 4,int(size.y/9));
     if (detail) {
@@ -2265,7 +2291,7 @@ void workshops(Geo g,const Lot& lot,int detail) {
         cladding(rear,0,0,size.y,Footing,ShopTop,panel);
         for (int j=0;j<docks;++j)
             cladding(rear,.08f,(j+.5f-docks*.5f)*7.2f,4.3f,Footing,4.1f,trim);
-    } else serviceWall(rear,size.y,panel,lot,detail,docks,0,4.3f,4.1f,trim);
+    } else serviceWall(rear,size.y,panel,lot,detail,docks,0,4.3f,4.1f,trim,yard);
     float gallerySill=std::max(6.7f,eaves*.53f);
     float galleryHead=gallerySill+(firing ? 2.24f : 1.74f);
     if (cold && eaves>10.f) {
@@ -2319,9 +2345,9 @@ void workshops(Geo g,const Lot& lot,int detail) {
             const float first=start+(size.x>=18 && (flank&1) ? 6.f : 0.f);
             const float head=std::min(sill-.37f,cold ? 4.2f : 3.5f);
             for (float y=first-half;y+2.8f<half;y+=18) {
-                if (detail==0) serviceDoor(side.local({.05f,0,0}),y,4.1f,head,trim);
+                if (detail==0) serviceDoor(side.local({SideMount,0,0}),y,4.1f,head,trim,yard);
                 else {
-                    cladding(side,.09f,y,4.36f,-.18f,head,trim);
+                    cladding(side,.09f,y,4.36f,cold && lot.base.z>6.f ? Footing : -.18f,head,trim);
                     cladding(side,.12f,y,1.48f,head+.07f,head+.16f,lit(0xffdbab,3));
                 }
                 if (!corner) break;
@@ -2362,7 +2388,7 @@ void workshops(Geo g,const Lot& lot,int detail) {
 
 } // namespace
 
-void buildingGeometry(Tile& out,const Lot& lot,int detail) {
+void buildingGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
     if (out.mesh.layout || lot.landmark!=Landmark::None) return;
     Geo g{out.mesh,pose(lot.base,lot.yaw)};
     switch (lot.zone) {
@@ -2372,7 +2398,7 @@ void buildingGeometry(Tile& out,const Lot& lot,int detail) {
     case Zone::Highbank: housing(g,lot,detail); break;
     case Zone::WestQuay: waterfront(g,lot,detail); break;
     case Zone::Breakwater:
-    case Zone::Kiln: workshops(g,lot,detail); break;
+    case Zone::Kiln: workshops(g,city,lot,detail); break;
     case Zone::Helix: laboratories(g,lot,detail); break;
     }
 }

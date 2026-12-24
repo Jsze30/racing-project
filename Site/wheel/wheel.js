@@ -67,8 +67,8 @@ const PAIRED = 0, DRIVING = 1, MENU = 3;
 /** @param {number} value */
 const clamp = value => Math.max(-1, Math.min(1, value));
 
-async function enableMotion() {
-  const sensor = window.DeviceMotionEvent || window.DeviceOrientationEvent;
+async function enableMotion(preferOrientation = false) {
+  const sensor = preferOrientation && window.DeviceOrientationEvent || window.DeviceMotionEvent || window.DeviceOrientationEvent;
   if (!sensor) return false;
   try {
     if ("requestPermission" in sensor && typeof sensor.requestPermission === "function" &&
@@ -189,11 +189,14 @@ function controller(writer, signal, close, motion) {
     pointer: /** @type {number | null} */ (null),
     pressure: 0,
     origin: 0,
+    target: 0,
     /** @param {number} value */
     setPressure(value) {
       if (this.pressure === value) return;
       this.pressure = value;
       this.button.style.setProperty("--pressure", String(value));
+      const output = this.button.querySelector("output");
+      if (output) output.textContent = Math.round(value * 100) + "%";
       this.button.classList.toggle("held", value > 0);
     },
   }));
@@ -217,6 +220,9 @@ function controller(writer, signal, close, motion) {
   let lastSample = -Infinity;
   let lastMotion = -Infinity;
   let lastBind = -Infinity;
+  let lastReading = -Infinity;
+  let sensorTimer = 0;
+  let retrying = false;
   let orientationSide = 0;
   let motionSide = 0;
   let angle = 0;
@@ -278,6 +284,10 @@ function controller(writer, signal, close, motion) {
     const age = now - lastSample;
     const hasTilt = age < staleAfter;
     if (hasTilt !== slide.hidden) slide.hidden = hasTilt;
+    if (!hasTilt && !retrying) {
+      const label = now - lastReading < 300 ? "Hold upright" : motion ? "Restore tilt" : "Enable tilt";
+      if (slide.textContent !== label) slide.textContent = label;
+    }
     // Brief gaps between sensor events should not snap the wheel straight.
     const steer = drag ? drag.value : tilt * Math.max(0, Math.min(1, (400 - age) / 225));
     needle.style.left = (50 + 50 * steer) + "%";
@@ -314,11 +324,12 @@ function controller(writer, signal, close, motion) {
     const elapsed = now - lastTick;
     if (state !== -1 && (elapsed > 180 || now - lastReply > 180)) pause(true);
     lastTick = now;
-    if (motion && driving && !document.hidden && now - lastSample > 500 && now - lastBind > 1500) bindSensors();
+    if (motion && driving && !document.hidden && now - lastReading > 500 && now - lastBind > 1800) bindSensors(true);
     for (const pedal of pedals) {
       if (pedal.pointer !== null) {
-        const ramp = pedal === gas ? 115 : 72;
-        pedal.setPressure(Math.min(1, pedal.pressure + elapsed / ramp));
+        const ramp = pedal === gas ? 92 : 58;
+        const change = clamp((pedal.target - pedal.pressure) * ramp / Math.max(1, elapsed));
+        pedal.setPressure(Math.max(0, Math.min(1, pedal.pressure + change * elapsed / ramp)));
       }
     }
     send();
@@ -395,7 +406,10 @@ function controller(writer, signal, close, motion) {
     const g = event.accelerationIncludingGravity;
     if (!g || g.x === null || g.y === null || !Number.isFinite(g.x) || !Number.isFinite(g.y) || document.hidden) return;
     const now = performance.now();
-    if (now - event.timeStamp > 180 || Math.hypot(g.x, g.y) < 1.4) return;
+    // Use arrival time for both feeds. A browser can report a sensor
+    // timestamp from a different clock than performance.now().
+    lastReading = now;
+    if (Math.hypot(g.x, g.y) < 1.4) return;
     motionSide ||= side(g.x, g.y, now);
     if (!motionSide) return;
     lastMotion = now;
@@ -407,7 +421,7 @@ function controller(writer, signal, close, motion) {
     if (document.hidden || event.beta === null || event.gamma === null ||
         !Number.isFinite(event.beta) || !Number.isFinite(event.gamma)) return;
     const now = performance.now();
-    if (now - event.timeStamp > 180) return;
+    lastReading = now;
     const beta = event.beta * Math.PI / 180;
     const x = -Math.cos(beta) * Math.sin(event.gamma * Math.PI / 180);
     const y = Math.sin(beta);
@@ -416,13 +430,37 @@ function controller(writer, signal, close, motion) {
     if (orientationSide && now - lastMotion > 80) steerFromGravity(x * orientationSide, y * orientationSide, now);
   }
 
-  function bindSensors() {
+  function bindSensors(restart = false) {
     lastBind = performance.now();
+    clearTimeout(sensorTimer);
     window.removeEventListener("devicemotion", onMotion);
     window.removeEventListener("deviceorientation", onOrientation);
-    window.addEventListener("devicemotion", onMotion, { signal });
-    window.addEventListener("deviceorientation", onOrientation, { signal });
+    function listen() {
+      if (signal.aborted) return;
+      window.addEventListener("devicemotion", onMotion, { signal });
+      window.addEventListener("deviceorientation", onOrientation, { signal });
+    }
+    // Give the browser a separate task to retire a stalled subscription.
+    if (restart) sensorTimer = setTimeout(listen, 50);
+    else listen();
   }
+
+  async function restoreTilt() {
+    if (retrying || slide.hidden || signal.aborted) return;
+    retrying = true;
+    slide.textContent = "Checking…";
+    const granted = await enableMotion(true);
+    if (signal.aborted) return;
+    motion = granted || motion;
+    if (motion) bindSensors(true);
+    retrying = false;
+  }
+
+  slide.addEventListener("pointerdown", event => event.stopPropagation(), { signal });
+  slide.addEventListener("pointerup", () => { void restoreTilt(); }, { signal });
+  slide.addEventListener("click", event => {
+    if (!event.detail) void restoreTilt();
+  }, { signal });
 
   // Match the current landscape face when a browser that cannot lock
   // rotates to portrait. Never reset the pedals or steering on resize.
@@ -442,6 +480,17 @@ function controller(writer, signal, close, motion) {
   function horizontal(event) {
     if (!portrait.matches) return event.clientX;
     return reverseLayout ? innerHeight - event.clientY : event.clientY;
+  }
+
+  // A phone cannot reliably measure thumb force. The long axis of each
+  // pedal gives repeatable travel, independent of landscape orientation.
+  /** @param {PointerEvent} event @param {HTMLButtonElement} button */
+  function travel(event, button) {
+    if (button === handbrake.button) return 1;
+    const r = button.getBoundingClientRect();
+    const position = !portrait.matches ? (r.bottom - event.clientY) / r.height
+      : reverseLayout ? (r.right - event.clientX) / r.width : (event.clientX - r.left) / r.width;
+    return Math.min(1, Math.max(.04, (position - .04) / .68));
   }
 
   /** @param {PointerEvent} event @param {number} [origin] */
@@ -465,6 +514,7 @@ function controller(writer, signal, close, motion) {
     // The thumb may already have been down for minutes when tilt stops.
     const pedal = pedals.find(p => p.pointer === event.pointerId);
     if (pedal) {
+      pedal.target = travel(event, pedal.button);
       if (performance.now() - lastSample < staleAfter) pedal.origin = horizontal(event);
       else if (!drag) beginDrag(event, pedal.origin);
     }
@@ -491,7 +541,9 @@ function controller(writer, signal, close, motion) {
       event.preventDefault();
       pedal.button.setPointerCapture(event.pointerId);
       pedal.pointer = event.pointerId;
-      pedal.setPressure(pedal === handbrake ? 1 : .16);
+      pedal.target = travel(event, pedal.button);
+      pedal.setPressure(pedal === handbrake ? 1 : Math.min(.23, pedal.target));
+      if (motion && performance.now() - lastReading > 500 && performance.now() - lastBind > 700) bindSensors(true);
       pedal.origin = horizontal(event);
       if (!slide.hidden && !drag) beginDrag(event, pedal.origin);
       send();
@@ -539,7 +591,7 @@ function controller(writer, signal, close, motion) {
     suspended = false;
     lastSample = lastMotion = -Infinity;
     tilt = 0;
-    if (motion) bindSensors();
+    if (motion) bindSensors(true);
     send();
   }
   document.addEventListener("visibilitychange", () => {
@@ -548,12 +600,17 @@ function controller(writer, signal, close, motion) {
   }, { signal });
   window.addEventListener("blur", suspend, { signal });
   window.addEventListener("focus", resume, { signal });
+  window.addEventListener("pageshow", () => {
+    resume();
+    if (motion && !document.hidden) bindSensors(true);
+  }, { signal });
   window.addEventListener("pagehide", event => {
     suspend();
     if (!event.persisted) request(DISCONNECT);
   }, { signal });
   signal.addEventListener("abort", () => {
     clearTimeout(timer);
+    clearTimeout(sensorTimer);
     neutral();
     try { screen.orientation?.unlock?.(); } catch {}
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});

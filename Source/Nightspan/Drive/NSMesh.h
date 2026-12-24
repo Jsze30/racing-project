@@ -99,7 +99,7 @@ void structureGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void spanGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void streetFurniture(Tile& out,const City& city,const Cell& cell,int detail);
 void terrainGeometry(Tile& out,const City& city,const Cell& cell,int detail);
-void buildingGeometry(Tile& out,const Lot& lot,int detail);
+void buildingGeometry(Tile& out,const City& city,const Lot& lot,int detail);
 // Local planar coordinates, fitted to the same triangles used for wheel contact.
 void groundPatch(Geo g,const City& city,V2 center,V2 size,Mat finish,float repeat=3.f,float lift=.006f);
 void reserveWalks(const City& city,std::vector<Footprint>& out);
@@ -113,6 +113,10 @@ void shopGeometry(Tile& out,const City& city,const Lot& lot,int detail);
 void landmarkGeometry(Tile& out,const Lot& lot,int detail);
 void campaignGeometry(Tile& out,const Lot& lot,int detail);
 void quayGeometry(Tile& out,const City& city,const Cell& cell,int detail);
+void ridgeWalkGeometry(Tile& out,const City& city,const Cell& cell,int detail);
+void launchGeometry(Tile& out,const City& city,const Cell& cell,int detail);
+void slipGeometry(Tile& out,const City& city,const Cell& cell,int detail);
+void freightGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 // Returns the number of forecourt fixtures at the start of this placement pass.
 std::size_t streetProps(Tile& out,const City& city,const Cell& cell,int detail);
 void skylineGeometry(Tile& out,const City& city,const Cell& cell,int detail);

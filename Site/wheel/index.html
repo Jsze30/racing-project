@@ -9,8 +9,8 @@
   <title>Nightspan Wheel</title>
   <link rel="icon" href="/icon.png">
   <link rel="stylesheet" href="/type.css">
-  <link rel="stylesheet" href="/wheel/style.css">
-  <script type="module" src="/wheel/wheel.js"></script>
+  <link rel="stylesheet" href="/wheel/style.css?v=travel">
+  <script type="module" src="/wheel/wheel.js?v=travel"></script>
 </head>
 <body>
   <main>
@@ -37,8 +37,14 @@
 
     <section id="wheel" aria-label="Driving controls" hidden>
       <div class="brakes">
-        <button id="brake" class="pedal" disabled>
-          Brake
+        <button id="brake" class="pedal analog" aria-label="Brake, hold for reverse" disabled>
+          <span class="plate">
+            <span class="treads" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="stamp">Brake</span>
+            <span class="treads" aria-hidden="true"><i></i><i></i><i></i></span>
+          </span>
+          <span class="meter" aria-hidden="true"></span>
+          <output aria-hidden="true">0%</output>
           <small>Hold for reverse</small>
         </button>
         <button id="handbrake" class="pedal" disabled hidden>Handbrake</button>
@@ -61,12 +67,20 @@
               </svg>
               <div id="needle"></div>
             </div>
-            <small id="slide" hidden>Slide to steer</small>
+            <button type="button" id="slide" hidden>Restore tilt</button>
           </div>
         </div>
         <button id="repair" disabled>Repair</button>
       </div>
-      <button id="gas" class="pedal" disabled>Gas</button>
+      <button id="gas" class="pedal analog" aria-label="Gas" disabled>
+        <span class="plate">
+            <span class="treads" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+            <span class="stamp">Gas</span>
+            <span class="treads" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+          </span>
+          <span class="meter" aria-hidden="true"></span>
+          <output aria-hidden="true">0%</output>
+      </button>
     </section>
   </main>
 </body>

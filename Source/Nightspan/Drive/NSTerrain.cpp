@@ -1,4 +1,5 @@
 #include "NSMesh.h"
+#include <map>
 
 namespace night {
 namespace {
@@ -920,6 +921,8 @@ Mat hillside(V3 p,V3 normal) {
     return bedrock(color,lerp(soil.rough,.4f+.32f*seep-.12f*rock,rise));
 }
 
+constexpr Mat Flags{0x777876,.63f,0,0,Surface::Concrete};
+constexpr float WalkRise=.26f;
 constexpr float PavingStep=8.f;
 constexpr int PavingSteps=int(CellSize/PavingStep);
 
@@ -931,10 +934,23 @@ bool gradedDistrict(const Cell& cell) {
 // Collapse only along level runs shared by both adjoining strips. Keep every
 // edge sample, the shoulder normals and the 32 m valley color samples.
 template<class Height,class Corner>
-void distantPaving(Geo g,Height height,Corner corner,bool district) {
+void distantPaving(Geo g,Height height,Corner corner,bool district,const Cell* walks=nullptr) {
     constexpr int N=PavingSteps;
     bool left[N+1][N+1]{};
+    // Keep the full one-ring at a change of finish. A collapsed fan must
+    // never reach across the toe, even on a perfectly level stretch.
+    bool raised[N+1][N+1]{};
+    if (walks) {
+        for (int j=0;j<=N;++j)
+            for (int i=0;i<=N;++i)
+                raised[j][i]=walks->onPromenade({walks->x*CellSize+i*PavingStep,walks->y*CellSize+j*PavingStep});
+    }
     auto level=[&](int j,int i,int dy,int dx) {
+        if (walks) {
+            for (int y=j-1;y<=j+1;++y)
+                for (int x=i-1;x<=i+1;++x)
+                    if (raised[y][x]!=raised[j][i]) return false;
+        }
         // The extra ring contributes to the normals on the strip edges.
         for (int k : {0,-1,1,-2,2}) {
             const int y=j+k*dx,x=i+k*dy;
@@ -983,7 +999,7 @@ void distantPaving(Geo g,Height height,Corner corner,bool district) {
     }
 }
 
-void districtPaving(Geo g,V2 lo,int detail) {
+void districtPaving(Geo g,V2 lo,int detail,const Cell* walks=nullptr) {
     // Include one sample beyond each edge for matching normals across tiles.
     constexpr int N=PavingSteps;
     V3 grid[N+3][N+3];
@@ -1008,7 +1024,7 @@ void districtPaving(Geo g,V2 lo,int detail) {
     };
     if (detail==2) {
         distantPaving(g,[&](int j,int i) { return grid[j+1][i+1].z; },
-                      [&](int j,int i,bool) { return corner(j+1,i+1); },true);
+                      [&](int j,int i,bool) { return corner(j+1,i+1); },true,walks);
         return;
     }
     for (int j=1;j<=N+1;++j) {
@@ -1018,6 +1034,166 @@ void districtPaving(Geo g,V2 lo,int detail) {
             g.face(c-N-2,c-N-1,c);
             g.face(c-N-2,c,c-1);
         }
+    }
+}
+
+// Keep intersections in double through all three cuts. Rounding a long
+// silhouette edge twice can move a shared grid corner by several ULPs.
+void clipWalk(std::vector<std::pair<double,double>>& polygon,
+              std::vector<std::pair<double,double>>& scratch,V2 a,V2 b,V2 c) {
+    auto clip=[&](V2 origin,V2 end) {
+        if (polygon.size()<3) return;
+        scratch.clear();
+        const V2 edge=end-origin;
+        auto side=[&](auto p) { return edge.x*(p.second-origin.y)-edge.y*(p.first-origin.x); };
+        auto p=polygon.back();
+        double u=side(p);
+        for (auto q:polygon) {
+            const double v=side(q);
+            if (u*v<0) {
+                const double t=u/(u-v);
+                scratch.emplace_back(p.first+t*(q.first-p.first),p.second+t*(q.second-p.second));
+            }
+            if (v>=0) scratch.push_back(q);
+            p=q;
+            u=v;
+        }
+        polygon.swap(scratch);
+    };
+    clip(a,b);
+    clip(b,c);
+    clip(c,a);
+}
+
+void gradedPaving(Geo g,const Cell& cell,V2 lo,int detail,V2 phase,std::span<const std::vector<V2>> blocks) {
+    Mesh ground;
+    districtPaving({ground},lo,detail,&cell);
+    std::vector<std::uint32_t> base(ground.vertices.size());
+    auto original=[&](std::uint32_t i) {
+        if (!base[i]) {
+            g.mesh.vertices.push_back(ground.vertices[i]);
+            base[i]=std::uint32_t(g.mesh.vertices.size());
+        }
+        return base[i]-1;
+    };
+    // A triangle whose corners all belong to one convex piece needs no
+    // clipping. Share its lifted corners with the cut faces along the rim.
+    std::vector<size_t> owner(ground.vertices.size());
+    std::vector<std::uint32_t> raised(ground.vertices.size());
+    for (size_t i=0;i<ground.vertices.size();++i) {
+        const V2 p=ground.vertices[i].p.xy();
+        for (size_t j=0;j<blocks.size();++j) {
+            V2 a=blocks[j].back();
+            bool inside=true;
+            for (V2 b:blocks[j]) {
+                if (cross(b-a,p-a)<0) { inside=false; break; }
+                a=b;
+            }
+            if (inside) { owner[i]=j+1; break; }
+        }
+    }
+    auto lift=[&](std::uint32_t i) {
+        if (!raised[i]) {
+            const Vertex& v=ground.vertices[i];
+            raised[i]=g.vertex(v.p+Up*WalkRise,v.n,v.p.xy()/2.4f-phase,Flags)+1;
+        }
+        return raised[i]-1;
+    };
+    std::map<std::pair<float,float>,std::uint32_t> lifted;
+    std::vector<std::pair<double,double>> cut,scratch;
+    auto point=[&](size_t i) { return V2{float(cut[i].first),float(cut[i].second)}; };
+    for (size_t i=0;i<ground.indices.size();i+=3) {
+        const auto ia=ground.indices[i],ib=ground.indices[i+1],ic=ground.indices[i+2];
+        const Vertex& a=ground.vertices[ia];
+        const Vertex& b=ground.vertices[ib];
+        const Vertex& c=ground.vertices[ic];
+        const V3 ab=b.p-a.p,ac=c.p-a.p;
+        const float area=cross(ab.xy(),ac.xy());
+        if (area<=0) continue;
+        if (owner[ia] && owner[ia]==owner[ib] && owner[ia]==owner[ic]) {
+            const auto x=lift(ia),y=lift(ib),z=lift(ic);
+            g.face(x,y,z);
+            continue;
+        }
+        auto vertex=[&](V2 p) {
+            if (!len2(p-a.p.xy())) return lift(ia);
+            if (!len2(p-b.p.xy())) return lift(ib);
+            if (!len2(p-c.p.xy())) return lift(ic);
+            auto [entry,added]=lifted.try_emplace({p.x,p.y},0);
+            if (added) {
+                const V2 delta=p-a.p.xy();
+                const float u=cross(delta,ac.xy())/area,v=cross(ab.xy(),delta)/area;
+                const V3 q{p,a.p.z+u*ab.z+v*ac.z+WalkRise};
+                const V3 n=a.n+(b.n-a.n)*u+(c.n-a.n)*v;
+                entry->second=g.vertex(q,n,p/2.4f-phase,Flags);
+            }
+            return entry->second;
+        };
+        double covered=0;
+        for (const auto& block:blocks) {
+            cut.clear();
+            for (V2 p:block) cut.emplace_back(p.x,p.y);
+            clipWalk(cut,scratch,a.p.xy(),b.p.xy(),c.p.xy());
+            for (size_t j=2;j<cut.size();++j) {
+                const float part=cross(point(j-1)-point(0),point(j)-point(0));
+                if (part<=0) continue;
+                covered+=part;
+                const auto x=vertex(point(0)),y=vertex(point(j-1)),z=vertex(point(j));
+                g.face(x,y,z);
+            }
+        }
+        // The shelf continues under the apron at partial boundary faces.
+        if (covered<area) {
+            const auto x=original(ia),y=original(ib),z=original(ic);
+            g.face(x,y,z);
+        }
+    }
+}
+
+void levelWalk(Geo g,V2 phase,V2 a,V2 b,V2 c) {
+    const auto first=std::uint32_t(g.mesh.vertices.size());
+    for (V2 p:{a,b,c}) g.vertex({p,6.f},Up,p/2.4f-phase,Flags);
+    g.face(first,first+1,first+2);
+}
+
+void districtSurface(Geo g,const Cell& cell,V2 lo,int detail,V2 phase) {
+    // Rejoin adjacent fan triangles while the outline stays convex. Clipping
+    // their internal spokes separately would split every grid row many times.
+    std::vector<std::vector<V2>> blocks;
+    for (const auto& [a,b,c]:cell.promenades) {
+        if (!blocks.empty()) {
+            auto& p=blocks.back();
+            const V2 last=p.back();
+            if (len2(a.xy()-p.front())==0 && len2(b.xy()-last)==0 &&
+                cross(last-p[p.size()-2],c.xy()-last)>=0 && cross(p[1]-p.front(),c.xy()-p.front())>=0) {
+                p.push_back(c.xy());
+                continue;
+            }
+        }
+        blocks.push_back({a.xy(),b.xy(),c.xy()});
+    }
+
+    // Level blocks can share a cell with a hillside. Preserve their
+    // original fans if the entire footprint still rests on the shelf.
+    auto sloped=[&](const std::vector<V2>& block) {
+        V2 low=block.front(),high=low;
+        for (V2 p:block) {
+            low={std::min(low.x,p.x),std::min(low.y,p.y)};
+            high={std::max(high.x,p.x),std::max(high.y,p.y)};
+        }
+        for (const auto& [a,b,c]:cell.ground) {
+            if (a.z==Shelf && b.z==Shelf && c.z==Shelf) continue;
+            if (std::max({a.x,b.x,c.x})>=low.x && std::min({a.x,b.x,c.x})<=high.x &&
+                std::max({a.y,b.y,c.y})>=low.y && std::min({a.y,b.y,c.y})<=high.y) return true;
+        }
+        return false;
+    };
+    const auto flat=std::stable_partition(blocks.begin(),blocks.end(),sloped);
+    if (flat==blocks.begin()) districtPaving(g,lo,detail);
+    else gradedPaving(g,cell,lo,detail,phase,{blocks.begin(),flat});
+    for (auto it=flat;it!=blocks.end();++it) {
+        const auto& p=*it;
+        for (size_t i=2;i<p.size();++i) levelWalk(g,phase,p[0],p[i-1],p[i]);
     }
 }
 
@@ -1381,7 +1557,7 @@ void headlands(Geo g,V2 lo,V2 hi,int detail) {
 } // namespace
 
 bool Cell::onPromenade(V2 point) const {
-    // Test against the same clipped triangles that appear in this tile.
+    // Test only the compact footprint, independent of render detail.
     // Allow for rounding where a driveway knot splits the walk edge.
     const auto inside = [](V2 a,V2 b,V2 q) {
         const V2 e = b-a;
@@ -1402,7 +1578,8 @@ float City::landHeight(V2 point,V2* slope) const {
     const int x=cellCoord(point.x),y=cellCoord(point.y);
     const auto owner=cells.find(cellKey(x,y));
     if (owner==cells.end()) return absent;
-    if (owner->second.onPromenade(point)) return 6.f;
+    const bool raised=owner->second.onPromenade(point);
+    if (raised && !gradedDistrict(owner->second)) return 6.f;
     float height=cutRow(y) && !owner->second.ground.empty() ? absent : Shelf;
     auto sample=[&](const Cell& cell) {
         std::span ground{cell.ground};
@@ -1434,6 +1611,7 @@ float City::landHeight(V2 point,V2* slope) const {
         }
     };
     sample(owner->second);
+    if (raised) return height+WalkRise;
 
     // A pass section belongs to its middle span, up to 4 m from the
     // section midpoint. Its far toe reaches 17 m beyond the 7 m half span.
@@ -1455,6 +1633,10 @@ void terrainGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
     V2 lo{cell.x*CellSize,std::max(-2700.f,cell.y*CellSize)};
     V2 hi{(cell.x+1)*CellSize,std::min(2700.f,(cell.y+1)*CellSize)};
     if (lo.x>=3200 || hi.x<=-3200 || hi.y<=lo.y) return;
+    // Use one world projection across cell edges, with a local integer
+    // offset to keep the half-precision texture coordinates small.
+    const V2 phase{std::floor(lo.x/2.4f),std::floor(lo.y/2.4f)};
+    const bool graded=gradedDistrict(cell) && !g.mesh.layout && !cell.promenades.empty();
     if (lo.y<-896 || (lo.y<-340 && (lo.x<-2800 || hi.x>2800))) {
         int budget=detail==0 ? 1800 : detail==1 ? 220 : 20;
         if (lo.y==-2700) budget-=8;
@@ -1462,7 +1644,8 @@ void terrainGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
         int spare=retainingWalls(g,city,cell,detail,budget);
         upland(g,city,cell,lo,hi,detail,spare);
     } else if (gradedDistrict(cell)) {
-        districtPaving(g,lo,detail);
+        if (graded) districtSurface(g,cell,lo,detail,phase);
+        else districtPaving(g,lo,detail);
     } else if (!openCut(g,city,cell,lo,hi) && !g.mesh.layout) {
         const auto first=g.mesh.vertices.size(),start=g.mesh.indices.size();
         coast(g,lo,hi,detail);
@@ -1480,15 +1663,8 @@ void terrainGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
     if (cell.x==cellCoord(city.garage.p.x) && cell.y==cellCoord(city.garage.p.y))
         garageBase(g.local(city.garage.p,city.garage.yaw),detail);
     if (!g.mesh.layout) {
-        // Use one world projection on all blocks, so the pattern runs through
-        // cell boundaries and continues behind open alleys and shop windows.
-        constexpr Mat flags{0x777876,.63f,0,0,Surface::Concrete};
-        // Keep half-precision UVs small without changing the paving phase.
-        const V2 phase{std::floor(lo.x/2.4f),std::floor(lo.y/2.4f)};
-        for (const auto& face : cell.promenades) {
-            const auto first = std::uint32_t(out.mesh.vertices.size());
-            for (V3 p : face) g.vertex(p,Up,p.xy()/2.4f-phase,flags);
-            g.face(first,first+1,first+2);
+        if (!graded) {
+            for (const auto& [a,b,c]:cell.promenades) levelWalk(g,phase,a.xy(),b.xy(),c.xy());
         }
         headlands(g,lo,hi,detail);
     }

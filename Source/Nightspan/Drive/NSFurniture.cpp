@@ -101,7 +101,10 @@ Frame farCorner(const City& city,int node,const Road& r,bool elevated) {
     return pose(j.p+V3{offset,0},heading(forward));
 }
 
-constexpr float aspectSpacing=.39f;
+constexpr float aspectSpacing=.44f;
+constexpr float lensRadius=.18f;
+constexpr float hoodRadius=.21f;
+constexpr float arrowWidth=.64f;
 constexpr float mainHeight=5.95f;
 constexpr float repeatHeight=3.05f;
 constexpr float repeatGap=.91f;
@@ -124,22 +127,29 @@ void signalLayout(const City& city,int node,Mount mount,Head head) {
         Frame far=farCorner(city,node,r,elevated);
         const bool left=hasLeftTurn(city,node,id);
         const float outer=r.laneOffset(r.lanes-1);
-        const float center=elevated && left ? outer : .5f*(r.laneOffset()+outer);
-        const float reach=dot(far.origin-j.p,far.y)-center;
+        const float aim=elevated && left ? outer : .5f*(r.laneOffset()+outer);
+        // A divided approach can narrow to a local street beyond the bar.
+        const float post=dot(far.origin-j.p,far.y);
+        float center=std::min(aim,post-.45f);
         const float gap=std::max(1.05f,center-r.laneOffset());
-        mount(far,reach+(left ? gap : 0));
-
         Frame nearPost=far;
         nearPost.origin-=far.x*(2*dot(far.origin-j.p,far.x));
         bool shared=false;
         for (int other:j.roads) {
             const Road& arm=city.roads[other];
-            if (incoming(arm,node) && dot(-arm.outwardAxis(node),far.y.xy())>.9f) {
+            if (!incoming(arm,node)) continue;
+            const V2 axis=arm.outwardAxis(node);
+            // A centered ramp can meet a two-way street head-on. Keep the
+            // arrow on its own half of the crossing, clear of the opposing mast.
+            if (r.oneWay && left && dot(axis,far.x.xy())>.9f)
+                center=std::max(center,arm.laneOffset());
+            if (!shared && dot(-axis,far.y.xy())>.9f) {
                 nearPost.origin=farCorner(city,node,arm,elevated).origin;
                 shared=true;
-                break;
             }
         }
+        const float reach=post-center;
+        mount(far,reach+(left ? gap : 0));
         if (!shared) mount(nearPost,0.f);
         const Frame main=far.compose(pose({-.35f,-reach,mainHeight},0));
         // Stack the repeaters over the narrow ledge. A 45 degree turn keeps
@@ -185,25 +195,26 @@ void lens(Geo g,float x,float z,float radius,Mat m) {
 
 void housing(Geo g,int detail,bool left,float visorDepth) {
     if (g.mesh.layout) return;
-    const float width=left ? .72f : .46f;
-    g.box({.15f,0,0},{.30f,width,1.23f},signalBlack);
+    const float width=left ? .78f : .54f;
+    g.box({.15f,0,0},{.30f,width,1.36f},signalBlack);
     if (detail) return;
-    g.box({.067f,0,0},{.042f,width+.14f,1.40f},poleEnamel);
+    g.box({.067f,0,0},{.042f,width+.14f,1.46f},poleEnamel);
     for (float z:{-aspectSpacing,0.f,aspectSpacing}) {
         if (left) {
             // Wide arrow windows with a shallow hood clear the low cockpit view.
-            g.quad({-.005f,-.32f,z-.175f},{-.005f,-.32f,z+.175f},
-                   {-.005f,.32f,z+.175f},{-.005f,.32f,z-.175f},glass(0x101720));
-            g.box({-.25f*visorDepth,0,z+.19f},{.5f*visorDepth,.68f,.018f},signalBlack);
+            g.quad({-.005f,-.35f,z-.20f},{-.005f,-.35f,z+.20f},
+                   {-.005f,.35f,z+.20f},{-.005f,.35f,z-.20f},glass(0x101720));
+            g.box({-.25f*visorDepth,0,z+hoodRadius},{.5f*visorDepth,.74f,.018f},signalBlack);
             continue;
         }
-        lens(g,-.005f,z,.168f,glass(0x101720));
+        lens(g,-.005f,z,lensRadius+.012f,glass(0x101720));
         // Rolled visor, longest at its crown and open underneath.
-        V3 back{0,.18f,z},front{-.05f,.18f,z};
+        constexpr float lip=.023f;
+        V3 back{0,hoodRadius,z},front{-lip,hoodRadius,z};
         for (int i=1;i<=8;++i) {
             float a=Pi*i/8;
-            V3 b{0,.18f*std::cos(a),z+.18f*std::sin(a)};
-            V3 f=b-V3{lerp(.05f,visorDepth,std::sin(a)),0,0};
+            V3 b{0,hoodRadius*std::cos(a),z+hoodRadius*std::sin(a)};
+            V3 f=b-V3{lerp(lip,visorDepth,std::sin(a)),0,0};
             g.quad(back,b,f,front,signalBlack);
             back=b;
             front=f;
@@ -220,15 +231,19 @@ void guideArrow(Geo g,V3 center,V2 direction,float size,Mat ink,float breadth=1.
     g.tri(neck-side*.38f,center+axis*.5f,neck+side*.38f,ink);
 }
 
-void liveAspect(Geo g,Light state,bool left) {
+void liveAspect(Geo g,Light state,bool left,float transmission) {
     auto show=[&](float z,Mat ink) {
-        if (left) guideArrow(g,{-.014f,0,z},{-1,0},.58f,ink,.73f);
-        else lens(g,-.014f,z,.15f,ink);
+        if (transmission<1) {
+            ink.color=mixColor(0x101720,ink.color,transmission);
+            ink.glow*=transmission;
+        }
+        if (left) guideArrow(g,{-.014f,0,z},{-1,0},arrowWidth,ink,.76f);
+        else lens(g,-.014f,z,lensRadius,ink);
     };
     switch (state) {
-        case Light::Red:   show( aspectSpacing,lit(0xff2313,12)); break;
-        case Light::Amber: show(0,lit(0xffac10,9)); break;
-        case Light::Green: show(-aspectSpacing,lit(0x18ff98,8)); break;
+        case Light::Red:   show( aspectSpacing,lit(0xff1018,9)); break;
+        case Light::Amber: show(0,lit(0xffad08,6.5f)); break;
+        case Light::Green: show(-aspectSpacing,lit(0x0aff74,6)); break;
         case Light::Uncontrolled: break;
     }
 }
@@ -1080,8 +1095,8 @@ void streetFurniture(Tile& out,const City& city,const Cell& cell,int detail) {
             [&](Frame post,float reach){signalSupport({out.mesh,post},reach,detail,elevated);},
             [&](int,Frame main,Frame repeater,bool left){
                 // The close, steep sightline at the stop bar needs shorter visors.
-                housing({out.mesh,main},detail,left,.20f);
-                housing({out.mesh,repeater},detail,left,.08f);
+                housing({out.mesh,main},detail,left,.14f);
+                housing({out.mesh,repeater},detail,left,.05f);
                 if ((left || elevated) && !out.mesh.layout) {
                     const float span=elevated ? deckBracket : repeatGap;
                     Geo{out.mesh,repeater}.box({.32f,span*.5f,0},{.10f,span,.13f},poleEnamel);
@@ -1096,9 +1111,14 @@ void signalGeometry(Mesh& out,const City& city,V3 focus,double time) {
         const float reach=j.p.z>30.f ? 285.f : 170.f;
         if (!j.signal || len2(j.p-focus)>reach*reach) continue;
         signalLayout(city,node,[](Frame,float){},[&](int id,Frame main,Frame repeater,bool left) {
+            // Directional optics keep crossing traffic's green out of the driver's sightline.
+            // Use the overhead aim for both faces, including the angled curb repeater.
+            const V2 sight=unit((main.origin-focus).xy());
+            const float transmission=smooth(.80f,.90f,dot(sight,main.x.xy()));
+            if (transmission==0) return;
             const Light state=signalAt(city,node,id,time,left);
-            liveAspect({out,main},state,left);
-            liveAspect({out,repeater},state,left);
+            liveAspect({out,main},state,left,transmission);
+            liveAspect({out,repeater},state,left,transmission);
         });
     }
 }

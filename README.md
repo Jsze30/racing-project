@@ -21,6 +21,10 @@ On a controller, use **RT** for power, the **left stick** to steer and **LT** to
 Ease left onto Ferry Street and open the [City atlas](#city-atlas) with **M** or **D-pad right**.
 Select **Highbank**, press **F** or **A** to set a pin, then close the map to follow directions to the old beacon.
 
+Tap **Space** in a turn to step the rear tires out.
+Hold it through a bend for a longer drift, then ease off the throttle and countersteer to recover.
+Staying on full throttle at full lock for several seconds can spin the car.
+
 ## City atlas
 
 Pick one of eight district waypoints or click anywhere on the map to drop a custom pin.
@@ -28,6 +32,8 @@ Pins snap to a clear stretch of road, even if you click a building or the harbor
 **F** sets the pin and highlights the route without closing the map.
 Press **Esc** to return to driving or **X** to clear the route.
 **Space** teleports you to the selection at rest.
+Choose any of the 27 jump markers to line up for a launch.
+Hold the throttle straight through the ramp and the landing, or set directions to the street entrance with **F**.
 Where roads overlap, check the road name and elevation and press **L** to cycle through the available levels.
 
 | Action | Keyboard and mouse | Xbox controller |
@@ -54,7 +60,10 @@ The page loads from the Nightspan site and sends steering and pedal input direct
 The controller opens in landscape and starts driving automatically.
 Hold the phone sideways and tilt to steer, or slide along a pedal if motion is unavailable.
 Level landscape stays straight ahead even if the browser rotates during a sharp turn.
-Press the right side for power or hold the left side to brake and reverse.
+Touch low on a pedal for light pressure and slide up to apply more.
+Press the right pedal for power or hold the left pedal to brake and reverse.
+Hold the handbrake below the left pedal to drift.
+If tilt drops out, tap **Restore tilt** or steer by sliding sideways on the pedal.
 Tap **Repair** to fix the vehicle while driving, just like **Q** on the Mac.
 A brief interruption pauses the car and returning restores control while the link is active.
 If you choose **Pause**, tap **Resume** or resume on the Mac.

@@ -206,9 +206,30 @@ static void joinBarrier(Contact& hit, const City& city, const SweepBody& body, c
 }
 
 static void sweepScenery(Contact& hit, const City& city, const SweepBody& body,
-                         const std::vector<Breakage>* broken) {
+                         const std::vector<Breakage>* broken, float flightZ = 0) {
     const int cx = cellCoord(body.start.x), cy = cellCoord(body.start.y);
     const float reach = len(body.half) + len(body.finish() - body.center()) + std::abs(body.lean) + std::abs(body.shift);
+    // The deck is accessible from the low end. Sweep the driver against
+    // the vertical back and only the portion of a side above the sill.
+    if (body.start.z<10.5f && body.start.z>4.f) for (const Jump& j:Jumps) {
+        const V2 delta=body.start.xy()-j.toe.xy();
+        if (len2(delta)>(j.length+reach)*(j.length+reach)) continue;
+        const float station=dot(delta,j.direction);
+        if (j.over(body.start.xy()) && std::max(body.start.z,flightZ)>=j.toe.z+j.rise(station)-.18f) continue;
+        // The axle leaves first. While the airborne shell clears the edge,
+        // suspension compression can put its origin below the rising deck.
+        if (flightZ>j.toe.z) {
+            const float side=cross(j.direction,delta);
+            if (station>j.length && dot(j.direction,body.velocity)>0) continue;
+            if (std::abs(side)>.5f*j.width && side*cross(j.direction,body.velocity)>0) continue;
+        }
+        const float threshold=std::max(.18f,body.start.z-j.toe.z+.18f);
+        const float start=threshold<.5f*j.grade*j.lead ? std::sqrt(2*threshold*j.lead/j.grade)
+                                                     : threshold/j.grade+.5f*j.lead;
+        if (start>=j.length) continue;
+        const V3 center=j.toe+V3{j.direction*(.5f*(start+j.length)),0};
+        sweepSolid(hit,body,{center,center,j.direction,j.direction,{.5f*(j.length-start),.5f*j.width},j.rise(j.length)});
+    }
     // Lots belong to their center cell and fixtures to their road span.
     // Include overhangs from adjacent cells, but reject other decks.
     auto sweep = [&](const Footprint& bounds) {
@@ -480,6 +501,15 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
               {.5f * s.length, .5f * s.width + std::abs(lean)}, s.height, lean,
               (s.frontWeight - .5f) * s.wheelbase, 1 / s.mass, 1 / (s.mass * radius * radius),
               v.velocity.xy(), v.yawRate};
+    if (v.freeMotion()) {
+        player.end.z+=v.heave;
+        if (v.tumbling) {
+            // Resolve the rotating footprint against scenery from its low
+            // edge. Wheel and roof support are handled by the 3D solver.
+            player.end.z=v.p.z;
+            player.start.z=v.p.z;
+        }
+    }
     fitShell(player, v.damage, s);
     if (v.overboard) player.correction=0;
     const int count = 1 + int(cars.size());
@@ -502,7 +532,7 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
             if (a.correction <= 0) continue;
             if (i == 0 || a.touched || cars[i - 1].hold < 0) {
                 Contact wall;
-                sweepScenery(wall, city, a, broken);
+                sweepScenery(wall, city, a, broken, i == 0 && v.freeMotion() ? previous.z : 0.f);
                 if (wall.precedes(hit)) {
                     hit = wall;
                     first = i;
@@ -568,6 +598,10 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
         v.pitchRate = clamp(v.pitchRate, pitchRate - 1.1f, pitchRate + 1.1f);
         v.rollRate = clamp(v.rollRate, rollRate - 1.25f, rollRate + 1.25f);
         v.velocity = {player.velocity, v.velocity.z};
+    }
+    if (v.freeMotion()) {
+        v.p.z=integratedZ;
+        return;
     }
     followRoad(v.p, v.road, city);
     const float groundSpeed = (v.p.z - previous.z) / dt;

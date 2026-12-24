@@ -106,8 +106,140 @@ void serviceLine(Geo g,const City& city,Zone zone,float roof,bool freight,int de
     }
 }
 
+// Only the wider returns can open for collection. Keep the whole alley
+// outside the launch approaches, including its half diagonal.
+bool openHatch(const Lot& lot,float run) {
+    if (run<1.32f) return false;
+    const unsigned shift=mixBits(lot.seed);
+    const bool active=(lot.zone==Zone::Lantern && shift%3==0)
+        || (lot.zone==Zone::WestQuay && shift%4==0)
+        || (lot.zone==Zone::Kiln && shift%5==0)
+        || (lot.zone==Zone::Northline && lot.base.x<800 && shift%4!=0);
+    if (!active) return false;
+    for (const Jump& jump:Jumps) {
+        const V2 d=lot.base.xy()-jump.toe.xy();
+        if (len2(d-jump.direction*clamp(dot(d,jump.direction),0.f,jump.length))<197.f*197.f) return false;
+    }
+    return true;
+}
+
+void facePanel(Geo face,float x,float y,float z,float w,float height,Mat m) {
+    float l=y-w*.5f,r=y+w*.5f,b=z-height*.5f,t=z+height*.5f;
+    face.quad({x,l,b},{x,r,b},{x,r,t},{x,l,t},m,{w/1.6f,height/1.6f});
+}
+
+// Open on the end as well as the lane so drivers see into the rack on
+// approach. Every hanging piece is rigged inside the original 48 cm return.
+void collectionHatch(Geo wall,const Lot& lot,float run,float rise,float end,Mat finish,int detail) {
+    const float half=run*.5f;
+    const bool market=lot.zone==Zone::Lantern,tiles=lot.zone==Zone::Kiln;
+    const Mat light=lit(tiles ? 0xff9452 : market ? 0xffcb80 : 0xd1e7ea,2.35f);
+    if (detail) {
+        // Beyond the approach, bake the stock down to its broad color shapes.
+        wall.box({-.008f,0,rise*.5f-.04f},{.464f,run,rise+.08f},finish);
+        facePanel(wall,.228f,0,1.57f,run-.14f,1.5f,recess);
+        facePanel(wall.local({0,end*half,0},end*Pi*.5f),.005f,0,1.57f,.34f,1.5f,recess);
+        facePanel(wall,.233f,0,2.29f,run-.14f,.06f,light);
+        if (market) facePanel(wall,.233f,0,1.84f,run,.12f,0x386989);
+    } else {
+        wall.box({-.004f,0,.37f},{.472f,run,.90f},finish);
+        wall.box({0,0,(rise+2.32f)*.5f},{.48f,run,rise-2.32f},finish);
+        wall.box({-.205f,0,1.57f},{.07f,run,1.50f},recess);
+        wall.box({.031f,-end*(half-.035f),1.57f},{.402f,.07f,1.50f},castIron);
+        wall.box({.197f,end*(half-.035f),1.57f},{.07f,.07f,1.50f},castIron);
+        wall.box({-.075f,0,2.29f},{.11f,run-.14f,.06f},light);
+        if (market) {
+            facePanel(wall,-.165f,0,1.84f,run-.14f,.12f,0x386989);
+            for (float sign:{-1.f,1.f}) facePanel(wall,.237f,sign*(half-.035f),1.84f,.07f,.12f,0x386989);
+        }
+        facePanel(wall,.237f,0,.78f,run,.067f,zinc);
+        facePanel(wall,.237f,0,.24f,run-.18f,.055f,castIron);
+    }
+
+    Rng stock{lot.seed};
+    if (tiles) {
+        // Kiln's black roof tiles dry on edge between the tray rails.
+        const Mat clay{0x423c40,.25f,.16f},terracotta{0xa0593a,.79f};
+        for (int row=0;row<2;++row) {
+            const float shelf=.82f+row*.65f;
+            const float start=-half+.16f;
+            const int count=stock.index(3)+3;
+            if (detail) {
+                facePanel(wall,.233f,0,shelf+.045f,run-.14f,.09f,terracotta);
+                facePanel(wall,.233f,start+.07f*count,shelf+.31f,.14f*count,.44f,clay);
+                continue;
+            }
+            wall.box({.035f,0,shelf+.045f},{.39f,run-.14f,.09f},terracotta);
+            for (int i=0;i<count;++i) {
+                Geo tile=wall.local({.035f,start+.14f*i,shelf+.09f},0,0,.22f);
+                tile.box({0,0,.21f},{.33f,.055f,.43f},clay);
+                facePanel(tile,.17f,0,.40f,.055f,.04f,terracotta);
+            }
+            facePanel(wall,.235f,half-.22f,shelf+.045f,.18f,.068f,light);
+        }
+    } else if (market) {
+        // Two bellied jars and a shorter dipping bowl, open at the lip.
+        for (int i=-1;i<=1;++i) {
+            const float h=i ? stock.range(.34f,.62f) : .17f;
+            const Mat glaze=i ? Mat{stock.index(2) ? 0xb5633du : 0x52848au,.25f} : Mat{0xe8cfa0,.38f};
+            const float y=i*run*.29f;
+            if (detail) {
+                facePanel(wall,.233f,y,.82f+h*.5f,.30f,h,glaze);
+                continue;
+            }
+            Geo jar=wall.local({.034f,y,.82f});
+            const float lip=i ? .092f : .166f;
+            jar.cone({},{0,0,h*.65f},.103f,.17f,glaze,8,false);
+            jar.cone({0,0,h*.65f},{0,0,h},.17f,lip,glaze,8,false);
+            jar.cone({0,0,h},{0,0,h+.025f},lip,lip+.012f,glaze,8,false);
+            auto rim=[&](int k) {return V3{dir((k%8)*Tau/8)*(lip+.012f),h+.025f};};
+            for (int k=0;k<8;++k) jar.tri({0,0,h-.085f},rim(k),rim(k+1),recess);
+        }
+    } else if (lot.zone==Zone::WestQuay) {
+        // Marker floats hang by their eyes, reflective collars at different heights.
+        for (int i=-1;i<=1;++i) {
+            const float y=i*run*.28f,z=stock.range(1.15f,1.59f);
+            const Mat body=i ? Mat{0xe25530,.53f} : Mat{0xd4aa42,.46f};
+            if (detail) {
+                facePanel(wall,.233f,y,(z+2.26f)*.5f,.025f,2.26f-z,zinc);
+                facePanel(wall,.238f,y,z,.27f,.51f,body);
+                continue;
+            }
+            Geo buoy=wall.local({.035f,y,z});
+            buoy.tube({0,0,.265f},{0,0,2.32f-z},.016f,zinc,3,false);
+            buoy.cone({0,0,-.29f},{0,0,-.09f},0,.16f,body,7,false);
+            buoy.tube({0,0,-.09f},{0,0,.01f},.16f,0xe7dec9,7,false);
+            buoy.cone({0,0,.01f},{0,0,.21f},.16f,.103f,body,7,false);
+            buoy.cone({0,0,.21f},{0,0,.30f},.103f,.018f,castIron,7,false);
+        }
+    } else {
+        // The print shops west of the station hang pairs of wet proofs by
+        // the unprinted margin. The bottom edge curls towards the passage.
+        const Mat paper{0xe9d9b1,.85f},ink{stock.index(2) ? 0xb54732u : 0x286883u,.82f};
+        const float span=half-.035f;
+        for (float sign:{-1.f,1.f}) {
+            if (detail) {
+                facePanel(wall,.233f,sign*span*.5f,2.13f,span,.026f,zinc);
+                facePanel(wall,.233f,sign*span*.5f,1.76f,.44f,.72f,paper);
+                facePanel(wall,.238f,sign*span*.5f,1.78f,.26f,.30f,ink);
+                continue;
+            }
+            wall.tube({.19f,0,2.09f},{.19f,sign*span,2.15f},.014f,zinc,3,false);
+            Geo sheet=wall.local({.19f,sign*span*.5f,2.09f},0,0,-sign*std::atan(.06f/span));
+            for (float edge:{-.22f,.22f}) {
+                sheet.quad({0,-edge,-.59f},{0,edge,-.59f},{0,edge,0},{0,-edge,0},paper);
+                sheet.quad({0,-edge,-.59f},{.035f,-edge,-.70f},{.035f,edge,-.70f},{0,edge,-.59f},paper);
+            }
+            sheet.box({0,0,.014f},{.032f,.062f,.09f},castIron);
+            sheet.tri({.005f,-.17f,-.51f},{.005f,.17f,-.51f},{.005f,.10f,-.13f},ink);
+            facePanel(sheet,.006f,0,-.54f,.34f,.022f,castIron);
+            facePanel(sheet,.006f,-.10f,-.11f,.14f,.035f,ink);
+        }
+    }
+}
+
 // +X faces the passage. The cabinet and the taller return share a rain hood.
-void serviceCabinet(Geo g,const City& city,Zone zone,float wing,float width,float h,Mat enamel,
+void serviceCabinet(Geo g,const City& city,const Lot& lot,float wing,float width,float h,Mat enamel,
                     bool lockers,Mat lamp,bool freight,int detail) {
     const float half=width*.5f,run=std::abs(wing),end=wing>0 ? 1.f : -1.f;
     const float roof=freight ? 3.58f : lockers ? 3.26f : 3.14f;
@@ -119,10 +251,15 @@ void serviceCabinet(Geo g,const City& city,Zone zone,float wing,float width,floa
         g.box({0,wing*.5f,roof*.5f-.06f},{.54f,width+run,roof+.12f},enamel);
         return;
     }
+    const Zone zone=lot.zone;
     const bool market=zone==Zone::Lantern;
     const Mat finish=freight ? zinc : Mat{market ? 0x955c46u : zone==Zone::Northline ? 0xb09979u : 0x899397u,
                                      .82f,0,0,Surface::Concrete};
-    wall.box({0,0,rise*.5f-.04f},{.48f,run,rise+.08f},finish);
+    const bool open=openHatch(lot,run);
+    // Leave a centimetre for the lamp on the exposed end.
+    const float inset=open ? .012f : 0.f;
+    if (open) collectionHatch(wall.local({0,-end*inset*.5f,0}),lot,run-inset,rise,end,finish,detail);
+    else wall.box({0,0,rise*.5f-.04f},{.48f,run,rise+.08f},finish);
     g.box({-.16f,0,(roof+h)*.5f},{.15f,width,roof-h},finish);
     g.box({.14f,wing*.5f,roof+.064f},{.94f,width+run+.26f,.13f},castIron);
     serviceLine(wall,city,zone,rise+.12f,freight,detail);
@@ -130,22 +267,22 @@ void serviceCabinet(Geo g,const City& city,Zone zone,float wing,float width,floa
     g.box({0,0,(h+bottom-.07f)*.5f},{.54f,width,h-.07f-bottom},enamel);
     if (!detail) g.box({0,0,.008f},{.50f,width-.04f,.14f},castIron);
     g.box({0,0,h-.04f},{.62f,width,.08f},castIron);
-    auto facePanel=[](Geo face,float x,float y,float z,float w,float height,Mat m) {
-        float l=y-w*.5f,r=y+w*.5f,b=z-height*.5f,t=z+height*.5f;
-        face.quad({x,l,b},{x,r,b},{x,r,t},{x,l,t},m,{w/1.6f,height/1.6f});
-    };
     auto panel=[&](float x,float y,float z,float w,float height,Mat m) {
         facePanel(g,x,y,z,w,height,m);
     };
     const float opening=run-.19f;
     Geo inside=g.local({0,-end*half,0},-end*Pi*.5f);
-    facePanel(wall,.244f,0,1.21f,opening,2.14f,recess);
-    facePanel(wall,.25f,0,1.21f,opening-.07f,2.06f,enamel);
-    Geo outside=wall.local({0,end*run*.5f,0},end*Pi*.5f);
+    if (!open) {
+        facePanel(wall,.244f,0,1.21f,opening,2.14f,recess);
+        facePanel(wall,.25f,0,1.21f,opening-.07f,2.06f,enamel);
+    }
+    Geo outside=wall.local({0,end*(run*.5f-inset),0},end*Pi*.5f);
     if (market) {
         // Continue the six-foot flood line around the corner of the intake.
-        facePanel(wall,.259f,0,1.84f,run,.12f,0x386989);
-        facePanel(outside,.005f,0,1.84f,.48f,.12f,0x386989);
+        if (!open) {
+            facePanel(wall,.259f,0,1.84f,run,.12f,0x386989);
+            facePanel(outside,.005f,0,1.84f,.48f,.12f,0x386989);
+        }
         if (lockers) {
             panel(.285f,0,1.84f,width,.12f,0x386989);
             facePanel(inside,.005f,0,1.84f,.54f,.12f,0x386989);
@@ -153,7 +290,8 @@ void serviceCabinet(Geo g,const City& city,Zone zone,float wing,float width,floa
     }
     // The extractor spans the shutter and the adjacent locker above head height.
     const float vent=roof-2.76f;
-    facePanel(wall,.245f,0,rise-.24f-vent*.5f,opening,vent,recess);
+    const float ventFace=open && detail ? .229f : .245f;
+    facePanel(wall,ventFace,0,rise-.24f-vent*.5f,opening,vent,recess);
     facePanel(g,-.08f,0,2.52f+vent*.5f,width-.18f,vent,recess);
     if (!detail) {
         const int vanes=freight ? 5 : 3;
@@ -162,20 +300,23 @@ void serviceCabinet(Geo g,const City& city,Zone zone,float wing,float width,floa
             facePanel(wall,.255f,0,z+rise-roof,opening,.084f,castIron);
             facePanel(g,-.07f,0,z,width-.18f,.084f,castIron);
         }
-        facePanel(wall,.256f,0,.32f,opening-.07f,.28f,castIron);
-        facePanel(wall,.256f,0,2.06f,opening-.13f,.22f,recess);
-        for (float z:{2.01f,2.08f,2.15f}) facePanel(wall,.262f,0,z,opening-.13f,.03f,zinc);
-        if (freight) {
-            // The co-op mark survives on the cold stores and ferry workshops.
-            if (zone!=Zone::Breakwater) {
-                constexpr Mat chalk{0xddd2b9,.67f,0,0,Surface::Marking};
-                facePanel(wall,.259f,0,1.28f,.32f,.055f,chalk);
-                facePanel(wall,.259f,.035f,1.55f,.25f,.055f,chalk);
-                for (float y:{-.132f,.132f}) facePanel(wall,.259f,y,1.415f,.055f,.215f,chalk);
-            }
+        if (!open) {
+            facePanel(wall,.256f,0,.32f,opening-.07f,.28f,castIron);
+            facePanel(wall,.256f,0,2.06f,opening-.13f,.22f,recess);
+            for (float z:{2.01f,2.08f,2.15f}) facePanel(wall,.262f,0,z,opening-.13f,.03f,zinc);
+        }
+        // Keep the co-op stencil on the sill when the hatch is open.
+        if (freight && zone!=Zone::Breakwater) {
+            constexpr Mat chalk{0xddd2b9,.67f,0,0,Surface::Marking};
+            const float x=open ? .237f : .259f;
+            facePanel(wall,x,0,open ? .375f : 1.28f,.32f,.055f,chalk);
+            facePanel(wall,x,.035f,open ? .645f : 1.55f,.25f,.055f,chalk);
+            for (float y:{-.132f,.132f}) facePanel(wall,x,y,open ? .51f : 1.415f,.055f,.215f,chalk);
+        }
+        if (!open && freight) {
             for (int i=0;i<7;++i) facePanel(wall,.254f,0,.54f+i*.21f,opening-.07f,.019f,castIron);
             wall.box({.272f,0,.61f},{.05f,opening*.52f,.05f},zinc);
-        } else {
+        } else if (!open) {
             wall.box({.275f,end*(opening*.5f-.12f),1.08f},{.061f,.04f,.32f},zinc);
             wall.box({.268f,0,2.35f},{.072f,.28f,.12f},castIron);
         }
@@ -190,7 +331,7 @@ void serviceCabinet(Geo g,const City& city,Zone zone,float wing,float width,floa
         facePanel(face,.008f,0,z,.308f,.07f,lamp);
     };
     endLight(inside,market && lockers ? 1.56f : h-.315f);
-    endLight(outside,2.17f);
+    endLight(outside,open ? 2.46f : 2.17f);
     if (detail) return;
     panel(.273f,0,h*.5f-.065f,width-.10f,h-.36f,recess);
     for (float side:{-1.f,1.f}) {
@@ -324,7 +465,7 @@ void alleyGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
     const float wing=swap ? extra : -extra;
     if (!out.mesh.layout && detail<2)
         alleyPaving(g,city,lot.size,bay+V2{wing*.5f,0},width+extra,freight,rng,detail);
-    serviceCabinet(atGrade(g,city,bay,-side*Pi*.5f),city,lot.zone,wing*side,width,height,
+    serviceCabinet(atGrade(g,city,bay,-side*Pi*.5f),city,lot,wing*side,width,height,
                    enamel,lockers,lamp,freight,detail);
     const float span=rng.range(1.42f,2.64f);
     const float offset=pipe ? -side : (rng.index(2) ? side : -side);
