@@ -1,24 +1,38 @@
 # Rebuilding city materials from source
 
-Pin UE 5.9 and build a project-specific [C++ commandlet](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/UCommandlet) in an Editor module on the 48 GB Mac.
-Keep seeds, surface recipes and original generators in Git, then rebuild textures, materials, meshes and a startup map under `/Game/Generated` in a clean build workspace.
-This avoids hand-made binary templates and gives direct access to texture source pixels, at the cost of compiling an Editor target.
+[The Mac build script](../../Tools/Build/mac.sh) builds the editor target, runs the [AuthorCity commandlet](../../Source/NightspanEditor/AuthorCityCommandlet.cpp) and then cooks and packages Nightspan.
+The runtime builds Port Sable from the C++ road network, lots and vehicle geometry.
+The public checkout contains the generators and source art.
+The commandlet regenerates textures and materials under `/Game/Generated` before cooking.
 
-## Two unattended processes
+## Building on Mac
 
-Use the Mac editor executable for `$EDITOR_BIN` and an absolute project file for `$UPROJECT`.
-These are proposed invocations for a future `UAuthorCityCommandlet`, unverified on hardware.
+Use the [tested toolchain](release.md) and run this from the project root for a local Development app.
 
 ```sh
-"$EDITOR_BIN" "$UPROJECT" -run=AuthorCity -unattended -nop4 -AllowCommandletRendering -stdout &&
-"$EDITOR_BIN" "$UPROJECT" -run=cook -targetplatform=Mac -map=/Game/Generated/City -unattended -nop4 -stdout
+./Tools/Build/mac.sh Development
 ```
 
-**The first process needs Metal.**
+For the local release build, use `Shipping` in place of `Development`, followed by `./Tools/Build/mac.sh Dmg`.
+The commandlet requires Metal even when rendering offscreen.
 Epic's [RecompileMaterial](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Editor/MaterialEditor/UMaterialEditingLibrary/RecompileMaterial) applies graph edits but cannot compile shaders with `-nullrhi` or without `-AllowCommandletRendering`.
 Return nonzero from `Main` on failed creation, connection, compilation or save so the [Mac cook](https://dev.epicgames.com/documentation/en-us/unreal-engine/cooking-content-in-unreal-engine) only sees complete packages.
 
-## Author in dependency order
+## Inputs to the cook
+
+The seven [surface sets](../sources/surfaces.md) each supply color, normal and grayscale roughness maps.
+The commandlet also loads the [letter mask](../sources/type.md), [advertising art](../sources/campaigns.md), [interiors](../sources/interiors.md) and [foliage](../sources/foliage.md).
+It checks texture compilation and builds one material per surface plus the low-beam light function.
+The runtime sets paint colors on vehicle geometry and uses the same finish on deployed aero parts.
+
+[DefaultEngine.ini](../../Config/DefaultEngine.ini) starts `/Engine/Maps/Entry` with Nightspan's game mode.
+[DefaultGame.ini](../../Config/DefaultGame.ini) cooks that map and the generated assets, and stages the audio and type directories.
+The game constructs streamed meshes as the driver moves through the city.
+
+## Other authoring approaches considered
+
+These notes describe a static mesh and procedural texture workflow considered during design.
+The current build instead uses the input assets and runtime geometry described above.
 
 - Generate seamless 1K road and 512 px facade tiles from periodic noise and original masks, sampling across wrapped edges when deriving tangent normals from height.
   Use `CreatePackage` and `NewObject<UTexture2D>` with `RF_Public | RF_Standalone` for one persistent texture per package.
@@ -43,19 +57,8 @@ Return nonzero from `Main` on failed creation, connection, compilation or save s
   Set [UMaterialInstanceConstantFactoryNew::InitialParent](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Editor/UnrealEd/UMaterialInstanceConstantFactory-) before creating variants with `CreateAsset`.
   Check `GetTextureParameterNames` before `SetMaterialInstanceTextureParameterValue` because the setter skips name validation, then call `UpdateMaterialInstance`.
 
-## Keep assets reachable
 
-Match [static mesh](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/UStaticMesh) material slots to polygon groups, assign instances with `SetMaterial` and call `BuildFromMeshDescriptions` with [`bCommitMeshDescription=true`](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/UStaticMesh/FBuildMeshDescriptionsParams).
-Register manually created assets once with [FAssetRegistryModule::AssetCreated](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/AssetRegistry/FAssetRegistryModule), mark all changed packages dirty and [finish compilation](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/FAssetCompilingManager).
-Convert each package name to a filename with [FPackageName::LongPackageNameToFilename](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/CoreUObject/FPackageName) and `GetAssetPackageExtension()`, then check [UPackage::SavePackage](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/CoreUObject/UPackage/SavePackage).
-Create the startup world with [UWorld::CreateWorld](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/UWorld), place the generated actors and call [UEditorLoadingAndSavingUtils::SaveMap](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Editor/UnrealEd/UEditorLoadingAndSavingUtils) with `/Game/Generated/City`.
+## Source assets
 
-Set [GameDefaultMap](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/EngineSettings/UGameMapsSettings) to `/Game/Generated/City.City`.
-Keep [hard references](https://dev.epicgames.com/documentation/en-us/unreal-engine/referencing-assets-in-unreal-engine) local to each streamed cell, from component to mesh to material instance to parent and textures.
-For paint variants selected by runtime strings, add only `/Game/Generated/Paint` to [DirectoriesToAlwaysCook](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Developer/DeveloperToolSettings/UProjectPackagingSettings) and load by object path such as `/Game/Generated/Paint/MI_Red.MI_Red`.
-
-## Alternatives and rights
-
-UE 5.8's experimental [Python API](https://dev.epicgames.com/documentation/en-us/unreal-engine/python-api/class/MaterialEditingLibrary) supports `create_material_expression`, `connect_material_expressions`, `connect_material_property` and `recompile_material` via [`-run=pythonscript -script=...`](https://dev.epicgames.com/documentation/en-us/unreal-engine/scripting-the-unreal-editor-using-python) for quick graph iteration.
-Borrow only the factory and parent assignment pattern from this [MIT example](https://github.com/mamoniem/UnrealEditorPythonScripts/blob/44f8934ec33d66a9f326025abc6b67cbe2d78653/Materials/CreateInstancesOfSelectedMaterial.py) ([license](https://github.com/mamoniem/UnrealEditorPythonScripts/blob/44f8934ec33d66a9f326025abc6b67cbe2d78653/LICENSE)), replacing editor selection with seeded recipes.
-Write all project code, graphs and pixels from scratch, keep Epic code and tools out of the public checkout and ship only cooked game content and permitted runtime binaries under the [Unreal EULA](https://www.unrealengine.com/eula/unreal).
+Keep engine files and generated packages out of the public checkout.
+Use the [source records](../sources/) for the provenance of each asset family.

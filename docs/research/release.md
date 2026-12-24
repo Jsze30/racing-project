@@ -7,7 +7,7 @@ Keep those builds on the build Mac and leave [Gatekeeper](https://developer.appl
 ## Build from a clean checkout
 
 - Use the 48 GB Mac to build and cook, since [Epic](https://dev.epicgames.com/documentation/en-us/unreal-engine/macos-development-requirements-for-unreal-engine) lists 16 GB minimum and 32 GB recommended for development.
-- For [UE 5.9](https://dev.epicgames.com/documentation/en-us/unreal-engine/unreal-engine-5-9-release-notes), pin the exact [Launcher](https://dev.epicgames.com/documentation/en-us/unreal-engine/install-unreal-engine) patch and full [Xcode 26.1.1](https://developer.apple.com/support/xcode/) on macOS 15.6 through 26.x.
+- The local development build used the [Launcher](https://dev.epicgames.com/documentation/en-us/unreal-engine/install-unreal-engine) build of [UE 5.9.0](https://dev.epicgames.com/documentation/en-us/unreal-engine/unreal-engine-5-9-release-notes), changelist 61469031, and [Xcode](https://developer.apple.com/support/xcode/) 27.3 (27C47) on macOS 26.7.3.
   Open Xcode once, accept its license, select it for command-line tools and install the [Metal Toolchain](https://developer.apple.com/documentation/xcode/downloading-and-installing-additional-xcode-components).
 - Build the project’s Editor target, set the Game Default Map and cook the city, vehicle selections and dynamically loaded assets for Mac.
   Verify every native dependency includes arm64.

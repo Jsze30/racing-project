@@ -37,8 +37,8 @@ If memory is tight, compare a dedicated core cook without distance fields agains
   Epic's 4 ms High budget is a console target.
 - [5.7 added inline tracing on Mac SM6](https://dev.epicgames.com/documentation/en-us/unreal-engine/unreal-engine-5-7-release-notes?application_version=5.7) and [5.8 added path tracing](https://dev.epicgames.com/documentation/en-us/unreal-engine/unreal-engine-5-8-release-notes?application_version=5.8) with a macOS 26.4+ driver caveat.
   Keep experimental hardware Lumen and MegaLights out of both presets and evaluate beta Nanite with [virtual shadows](https://dev.epicgames.com/documentation/en-us/unreal-engine/virtual-shadow-maps-in-unreal-engine) in a separate build because moving headlights invalidate cached shadows.
-- Pin [5.9's recommended Xcode 26.1.1](https://dev.epicgames.com/documentation/en-us/unreal-engine/unreal-engine-5-9-release-notes?application_version=5.9) on [Sequoia 15.6 through Tahoe 26.x](https://developer.apple.com/xcode/system-requirements).
-  Epic flags Xcode 26.4 as incompatible in its Mac guide.
+- The packaged build used Xcode 27.3 and the Metal toolchain on macOS 26.7.3.
+  See [Mac release notes](release.md) for the exact engine and build environment.
 
 ## Acceptance and reuse
 

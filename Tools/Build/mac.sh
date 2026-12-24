@@ -60,6 +60,17 @@ author_materials() {
     done
 }
 
+verify_app() {
+    local app=$1 binary
+    codesign --verify --deep --strict "$app"
+    binary=$(plutil -extract CFBundleExecutable raw -o - "$app/Contents/Info.plist")
+    if [[ -z "$binary" || "$binary" == */* || ! -x "$app/Contents/MacOS/$binary" ]]; then
+        echo "Missing game executable in $app." >&2
+        return 1
+    fi
+    lipo -verify_arch arm64 "$app/Contents/MacOS/$binary"
+}
+
 package_game() (
     build_target Nightspan "$1"
     # UAT merges into an existing archive and leaves removed plugins behind.
@@ -73,11 +84,17 @@ package_game() (
         -cook -stage -pak -iostore -compressed -package -archive -nodebuginfo \
         -archivedirectory="$archive" -utf8output -UbtArgs="-MaxParallelActions=2" \
         -AdditionalCookerOptions="$shader_options"
-    codesign --verify --deep --strict "$archive/Mac/Nightspan.app"
+    # Unreal qualifies Shipping bundles and their executable with the target.
+    # Normalize the outer Finder name only, preserving the signed contents.
+    local built="$archive/Mac/Nightspan.app"
+    if [[ -d "$archive/Mac/Nightspan-Mac-$1.app" ]]; then
+        built="$archive/Mac/Nightspan-Mac-$1.app"
+    fi
+    verify_app "$built"
     if [[ -d "$output/Nightspan.app" ]]; then
         mv "$output/Nightspan.app" "$archive/previous.app"
     fi
-    if ! mv "$archive/Mac/Nightspan.app" "$output/"; then
+    if ! mv "$built" "$output/Nightspan.app"; then
         if [[ -d "$archive/previous.app" ]]; then
             mv "$archive/previous.app" "$output/Nightspan.app"
         fi
@@ -89,12 +106,11 @@ package_game() (
 disk_image() (
     local app="$PWD/Artifacts/Shipping/Mac/Nightspan.app"
     local output="$PWD/Artifacts/Nightspan-Mac.dmg" temporary
-    if [[ ! -x "$app/Contents/MacOS/Nightspan" ]]; then
+    if [[ ! -d "$app" ]]; then
         echo "Build Shipping before creating the disk image." >&2
         exit 1
     fi
-    codesign --verify --deep --strict "$app"
-    lipo -verify_arch arm64 "$app/Contents/MacOS/Nightspan"
+    verify_app "$app"
     temporary=$(mktemp -d "$PWD/Artifacts/.image.XXXXXX")
     trap 'rm -rf -- "$temporary"' EXIT
     mkdir "$temporary/volume"
