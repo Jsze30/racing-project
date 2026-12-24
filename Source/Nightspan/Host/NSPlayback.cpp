@@ -2,6 +2,12 @@
 
 #if !UE_BUILD_SHIPPING
 #include "Drive/NSTour.h"
+#include "CoreGlobals.h"
+#include "DynamicRHI.h"
+#include "HAL/PlatformAtomics.h"
+#include "Misc/App.h"
+#include "RHICommandList.h"
+#include "RenderTimer.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
@@ -54,7 +60,7 @@ bool readInput(const FString& path, TArray<Controls>& inputs) {
 }
 
 // Aim ahead on the player's lane. Leave traction, grade, traffic and collisions to Game.
-Controls drive(const Game& game) {
+Controls drive(const Game& game, int laneIndex) {
     const Vehicle& v = game.player;
     const City& city = *game.city;
     const Hit hit = city.sample(v.p, v.road);
@@ -69,7 +75,7 @@ Controls drive(const Game& game) {
     const float s = clamp(station, 0, road.length());
     // Continue the tangent across short junction gaps. Start centered on the garage apron.
     const bool apron = hit.road == city.garage.road;
-    const V3 aim = road.surface(s, apron ? 0.f : sign * road.laneOffset()) + road.tangent(s) * (station-s);
+    const V3 aim = road.surface(s, apron ? 0.f : sign * road.laneOffset(laneIndex)) + road.tangent(s) * (station-s);
     const float curve = 2.f * cross(dir(v.yaw), (aim-v.p).xy()) / (reach*reach);
     const float gain = spec(v.model).bike ? std::max(3.f, speed*speed / Gravity) : 5.f + .03f*speed*speed;
     const float target = apron ? 7.f : std::min(road.limit, 25.f);
@@ -119,6 +125,14 @@ class DrivePlayback final : public Playback {
     TMultiMap<int32, TPair<FKey, float>> keys;
     TArray<Controls> inputs;
     TArray<float> frameTimes;
+    struct Interval {
+        uint64 engineFrame, lastGC;
+        double wall;
+        V3 p;
+        int32 completed, road, gate;
+        float ms, cap, overshoot, gtLast, gtWaitLast, rhiLatest, gpuLatest;
+    };
+    Interval worst[10]{};
     Route tour;
     std::vector<int> gates;
     std::vector<float> speeds;
@@ -127,6 +141,7 @@ class DrivePlayback final : public Playback {
     int32 fps = 30, warmup = 300, count = 0, index = 0;
     int32 keyHz = 0;
     int32 leadIn = 0;
+    int32 laneIndex = 0;
     bool movie = false;
     double started = 0, requested = 0, lastFrame = 0;
     float peakSpeed = 0, peakRoll = 0, peakPitch = 0;
@@ -243,12 +258,34 @@ class DrivePlayback final : public Playback {
         }
     }
 
+    void recordInterval(const Vehicle& v, double now) {
+        const float ms = float(1000*(now-lastFrame));
+        const int32 previous = frameTimes.Add(ms);
+        constexpr int32 limit = UE_ARRAY_COUNT(worst);
+        if (previous >= limit && ms <= worst[limit-1].ms) return;
+        int32 i = std::min(previous, limit-1);
+        while (i > 0 && ms > worst[i-1].ms) {
+            worst[i] = worst[i-1];
+            --i;
+        }
+        // These counters describe the latest available work and may come from different frames.
+        const uint32 gpu = RHIGetGPUFrameCycles();
+        const int32 rhi = IsRunningRHIInSeparateThread()
+            ? FPlatformAtomics::AtomicRead(reinterpret_cast<const volatile int32*>(&GRHIThreadTime)) : 0;
+        const double idle = FApp::GetIdleTime();
+        worst[i] = {GFrameCounter, GLastGCFrame, now-started, v.p, index, v.road, int32(checkpoint),
+                    ms, float(1000*idle), idle > 0 ? float(1000*FApp::GetIdleTimeOvershoot()) : 0.f,
+                    FPlatformTime::ToMilliseconds(GGameThreadTime), FPlatformTime::ToMilliseconds(GGameThreadWaitTime),
+                    rhi > 0 ? FPlatformTime::ToMilliseconds(uint32(rhi)) : -1.f,
+                    gpu ? FPlatformTime::ToMilliseconds(gpu) : -1.f};
+    }
+
     void sample(const Game& game, double now) {
         const Vehicle& v = game.player;
         if (!index) {
             started = now;
         } else {
-            if (!movie && shots.IsEmpty()) frameTimes.Add(float(1000*(now-lastFrame)));
+            if (!movie && shots.IsEmpty()) recordInterval(v, now);
             peakSpeed = std::max(peakSpeed,v.kmh());
             peakRoll = std::max(peakRoll,std::abs(degrees(v.roll)));
             peakPitch = std::max(peakPitch,std::abs(degrees(v.pitch)));
@@ -266,6 +303,12 @@ class DrivePlayback final : public Playback {
         UE_LOG(LogTemp, Display, TEXT("NightDrive render frames=%d fps=%.2f median=%.2fms p95=%.2fms p99=%.2fms max=%.2fms late=%d"),
                n,n/(now-started),frameTimes[n/2],frameTimes[int64(n)*95/100],
                frameTimes[int64(n)*99/100],frameTimes.Last(),int32(late));
+        for (const Interval& t : worst) {
+            if (!t.completed) break;
+            UE_LOG(LogTemp, Display, TEXT("NightDrive interval end=%d ue=%llu wall=%.6fs ms=%.3f gate=%d road=%d xyz=(%.2f,%.2f,%.2f)m capMs=%.3f overMs=%.3f gtLastMs=%.3f gtWaitLastMs=%.3f rhiLatestMs=%.3f gpuLatestMs=%.3f lastGC=%llu"),
+                   t.completed, t.engineFrame, t.wall, t.ms, t.gate, t.road, t.p.x, t.p.y, t.p.z,
+                   t.cap, t.overshoot, t.gtLast, t.gtWaitLast, t.rhiLatest, t.gpuLatest, t.lastGC);
+        }
     }
 
 public:
@@ -292,7 +335,7 @@ public:
             if (!planTour(*game.city, tour, speeds, gates)) return false;
             game.traffic.decisionClock = 7201.f;
         } else if (name == TEXT("road")) {
-            int32 id = -1, forward = 1, laneIndex = 0;
+            int32 id = -1, forward = 1;
             float roadStart = 0;
             FString value;
             if (!FParse::Value(args, TEXT("-NightRoad="), value) ||
@@ -411,7 +454,7 @@ public:
         if (leadIn > 0) {
             --leadIn;
             delta = 1.f / fps;
-            controls = tour.line.empty() ? drive(game) : followTour(game);
+            controls = tour.line.empty() ? drive(game, laneIndex) : followTour(game);
             return;
         }
         const double now = FPlatformTime::Seconds();
@@ -468,7 +511,7 @@ public:
             if (name == TEXT("garage") && index == ModelCount*fps) game.action(Action::Confirm);
             if (name == TEXT("route") && index == fps) game.action(Action::Next);
             if (name == TEXT("route") && index == 2*fps) game.action(Action::Confirm);
-            if (!game.paused()) controls = drive(game);
+            if (!game.paused()) controls = drive(game, laneIndex);
         }
         if (movie || shots.Contains(index)) {
             pending = directory / FString::Printf(TEXT("%06d.png"), index);

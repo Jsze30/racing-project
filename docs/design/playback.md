@@ -83,6 +83,11 @@ For an audio check, use `-NightMix -NonRealtimeAudio` with audio enabled.
 The mixer advances by the simulation step at either frame rate and writes complete stereo buffers, so the file can differ from the drive by one audio buffer.
 Measure frame pacing separately without `-NightMix`, which synchronizes the audio and game threads.
 Without captures, the final render line reports wall-clock frame intervals, including the time to wait for the frame cap.
-The late count measures frames exceeding the active preset's budget by at least a quarter.
+The late count measures intervals more than 25% over the active preset's frame budget.
+The ten longest intervals include the road, tour gate, world position and engine frame number.
+For an interval ending at `end=N`, capture frame `N-1` with the same drive settings to see the location.
+The thread and GPU timers are the latest available samples and can refer to different frames.
+Times of `-1` indicate unavailable readings.
+Use the samples to find a location to investigate, without adding overlapping times together.
 The game logs spawn details and completed motion once per playback second and at the end, then quits after the last requested image.
 Elapsed wall time includes capture overhead and excludes warmup.

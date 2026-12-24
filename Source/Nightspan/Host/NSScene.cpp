@@ -10,6 +10,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "ProceduralMeshComponent.h"
+#include <optional>
 
 namespace night::host {
 namespace {
@@ -203,6 +204,8 @@ class StreamedScene final : public Scene {
     std::shared_ptr<const City> city;
     std::vector<Backdrop> skyline;
     std::size_t skylineReserve = 0;
+    std::vector<std::optional<Mesh>> silhouettes;
+    std::size_t silhouetteBytes = 0;
     Mesh horizon;
     StreetReflection reflection;
     RearCamera rear;
@@ -246,13 +249,39 @@ class StreamedScene final : public Scene {
     bool lastExterior = false;
     float lastFov = 0;
 
+    void resetSilhouettes() {
+        skylineReserve -= silhouetteBytes;
+        silhouetteBytes = 0;
+        if (quality == Quality::High) {
+            silhouettes.resize(cells.size());
+            silhouetteBytes = silhouettes.capacity() * sizeof(silhouettes.front());
+            skylineReserve += silhouetteBytes;
+        } else {
+            decltype(silhouettes){}.swap(silhouettes);
+        }
+    }
+
     void collectSkyline(const Backdrop& block) {
         horizon.vertices.clear();
         horizon.indices.clear();
         for (const SceneCell* entry : block.members) {
             if (entry->shown != Distant) continue;
-            Tile tile = buildTile(*city,*entry->source,Distant);
-            horizon.append(tile.mesh);
+            if (quality == Quality::Core) {
+                horizon.append(buildTile(*city,*entry->source,Distant).mesh);
+                continue;
+            }
+            // Reuse startup work, including empty tiles. After a preset change
+            // only populate cells needed by a dirty block.
+            auto& cached = silhouettes[entry - cells.data()];
+            if (!cached) {
+                const Tile tile = buildTile(*city,*entry->source,Distant);
+                const Mesh& mesh = cached.emplace(tile.mesh);
+                const auto bytes = mesh.vertices.capacity() * sizeof(Vertex)
+                                 + mesh.indices.capacity() * sizeof(std::uint32_t);
+                silhouetteBytes += bytes;
+                skylineReserve += bytes;
+            }
+            horizon.append(*cached);
         }
     }
 
@@ -581,6 +610,7 @@ public:
             cells.push_back({&cell,block});
             block->members.push_back(&cells.back());
         }
+        resetSilhouettes();
         rebuildSkyline(true);
         jobs.reserve(4);
         update(game,0.f,0.f);
@@ -591,6 +621,7 @@ public:
         const Lens lens = game.camera();
         const bool qualityChanged = quality != game.quality;
         quality = game.quality;
+        if (qualityChanged) resetSilhouettes();
         elapsed += dt;
         if (qualityChanged || elapsed >= .1f || current != cellKey(cellCoord(car.p.x),cellCoord(car.p.y))
             || dot(car.velocity.xy(), travel) < -1.f || dot(dir(lens.yaw), look) < .9f)
