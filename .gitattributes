@@ -1,0 +1,3 @@
+# Preserve verbatim notices, including upstream indentation and line endings.
+Content/Notices/** -text -whitespace linguist-generated=true
+docs/sources/phone/*.txt -text -whitespace
