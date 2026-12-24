@@ -211,6 +211,11 @@ function controller(writer, signal, close, motion) {
   let driving = false;
   let lastReply = performance.now();
   let lastSequence = -1;
+  let neutralUntil = 0;
+  let focusTimer = 0;
+  // Telemetry travels in the opposite direction from the pedals. A late
+  // speedometer update must never issue a pause/resume pair to the Mac.
+  const telemetryGap = 800;
   let lastTick = lastReply;
   let nextTick = lastTick;
   let timer = 0;
@@ -277,7 +282,7 @@ function controller(writer, signal, close, motion) {
   function send() {
     if (signal.aborted) return;
     const now = performance.now();
-    if (driving && (document.hidden || now - lastReply > 180 || now - lastTick > 180)) {
+    if (driving && document.hidden) {
       pause(true);
       return;
     }
@@ -299,13 +304,14 @@ function controller(writer, signal, close, motion) {
     }
     const packet = new DataView(new ArrayBuffer(8));
     packet.setUint16(0, sequence++, true);
-    if (driving) {
+    const transmitting = driving && now >= neutralUntil && now - lastReply < telemetryGap;
+    if (transmitting) {
       packet.setInt16(2, Math.round(steer * 32767), true);
       packet.setUint8(4, Math.round(gas.pressure * 255));
       packet.setUint8(5, Math.round(brake.pressure * 255));
     }
     // The high bit is held input. Repair and pause keep their own acknowledgement.
-    const drift = driving && pairing?.canDrift && handbrake.pressure > 0;
+    const drift = transmitting && pairing?.canDrift && handbrake.pressure > 0;
     packet.setUint8(6, command | (drift ? 0x80 : 0));
     packet.setUint8(7, commandId);
     writing = true;
@@ -322,7 +328,9 @@ function controller(writer, signal, close, motion) {
     const now = performance.now();
     if (now - lastReply > 3000) return close();
     const elapsed = now - lastTick;
-    if (state !== -1 && (elapsed > 180 || now - lastReply > 180)) pause(true);
+    // If the browser itself stopped scheduling input, re-arm older Mac
+    // builds with a short neutral interval. A held thumb stays captured.
+    if (driving && elapsed > 170) neutralUntil = now + 65;
     lastTick = now;
     if (motion && driving && !document.hidden && now - lastReading > 500 && now - lastBind > 1800) bindSensors(true);
     for (const pedal of pedals) {
@@ -347,7 +355,6 @@ function controller(writer, signal, close, motion) {
       lastSequence = sequence;
     }
     const now = performance.now();
-    if (state !== -1 && (now - lastReply > 180 || now - lastTick > 180)) pause(true);
     lastReply = now;
     const previous = state;
     state = reply.getUint8(0);
@@ -399,6 +406,12 @@ function controller(writer, signal, close, motion) {
     const target = Math.sign(degrees) * Math.min(1, travel * (.68 + .32 * travel));
     if (dt > staleAfter) tilt = target;
     else tilt += (target - tilt) * (1 - Math.exp(-dt / 34));
+    // iOS can delay timer tasks while tracking a finger. Fresh motion
+    // events can carry the heartbeat too, without starting a second loop.
+    if (driving && now - lastTick > 32) {
+      clearTimeout(timer);
+      tick();
+    }
   }
 
   /** @param {DeviceMotionEvent} event */
@@ -598,8 +611,18 @@ function controller(writer, signal, close, motion) {
     if (document.hidden) suspend();
     else resume();
   }, { signal });
-  window.addEventListener("blur", suspend, { signal });
-  window.addEventListener("focus", resume, { signal });
+  window.addEventListener("blur", () => {
+    // Browser chrome can transfer focus momentarily during a long press.
+    // Actual tab suspension is still handled immediately by visibilitychange.
+    clearTimeout(focusTimer);
+    focusTimer = setTimeout(() => {
+      if (!document.hasFocus()) suspend();
+    }, 250);
+  }, { signal });
+  window.addEventListener("focus", () => {
+    clearTimeout(focusTimer);
+    resume();
+  }, { signal });
   window.addEventListener("pageshow", () => {
     resume();
     if (motion && !document.hidden) bindSensors(true);
@@ -611,6 +634,7 @@ function controller(writer, signal, close, motion) {
   signal.addEventListener("abort", () => {
     clearTimeout(timer);
     clearTimeout(sensorTimer);
+    clearTimeout(focusTimer);
     neutral();
     try { screen.orientation?.unlock?.(); } catch {}
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
