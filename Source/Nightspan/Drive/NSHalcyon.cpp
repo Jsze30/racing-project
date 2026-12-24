@@ -3,11 +3,12 @@
 namespace night {
 namespace {
 
-constexpr Mat graphite = steel(0x292735,.42f);
+constexpr Mat graphite = steel(0x383643,.39f);
 constexpr Mat recess = Mat(0x090a11,.68f);
-constexpr Mat satin = steel(0x878498,.28f);
-constexpr Mat copper = steel(0xc38458,.29f);
-constexpr Mat visor = glass(0x182538);
+constexpr Mat satin = steel(0xa4a2b6,.28f);
+constexpr Mat bright = steel(0xd7d7e2,.19f);
+constexpr Mat copper = steel(0xd99361,.29f);
+constexpr Mat visor = glass(0x243a52);
 constexpr Mat ceramic = Mat(0x161720,.34f,.26f);
 constexpr float finBack = -2.134f, finFront = -1.476f;
 constexpr float inboard = .626f, outboard = .904f, belt = .448f;
@@ -59,7 +60,7 @@ float profile(float x, const V2 (&keys)[N]) {
 }
 
 float rail(float x) {
-    constexpr V2 keys[] = {{stern,.826f},{finBack,.844f},{finFront,.844f},
+    constexpr V2 keys[] = {{stern,.838f},{-2.303f,.852f},{finBack,.844f},{finFront,.844f},
         {-1.01f,.841f},{-.28f,.795f},{.48f,.791f},{.93f,.838f},
         {1.42f,.894f},{1.68f,.872f},{1.94f,.782f},{2.29f,.677f},{nose,.632f}};
     return profile(x,keys);
@@ -93,7 +94,8 @@ V3 deckPoint(float x,float y) {
                     - .110f*smooth(1.60f,nose,x);
     // Carry the high fender inward over the full width of the steered tire.
     const float crown = smooth(.87f,1.22f,x)*smooth(2.20f,1.70f,x)*smooth(.25f,.522f,y);
-    return {sweep(x,y),y,rail(x)-lerp(dip,.014f,crown) + .018f*(1-t*t)};
+    const float wake = .022f*smooth(finBack,-2.31f,x)*(1-t*t);
+    return {sweep(x,y),y,rail(x)-lerp(dip,.014f,crown) + .018f*(1-t*t)+wake};
 }
 
 V3 railPoint(float x,float t) {
@@ -135,38 +137,50 @@ V3 canopyPoint(float x,float v) {
 
 void canopy(Geo g,Mat paint) {
     auto section = [&](float a,float b,int rows,Mat roof,Mat side) {
-        auto strip = [&](float lo,float hi,int cols,Mat m,float inset) {
+        // Split the normals at each bevel. The glass returns to the gasket
+        // at the ends of each pane, including the swept front corners.
+        auto strip = [&](float lo,float hi,int cols,Mat m,V3 start={},V3 finish={}) {
             skin(g,rows,cols,m,[&](float u,float v) {
                 const float x = lerp(a,b,u), w = lerp(lo,hi,v);
-                V3 p = canopyPoint(x,w);
-                const float depth = inset*smooth(a,a+.014f,x)*smooth(b,b-.014f,x);
-                if (lo>=.75f) p.y -= depth*smooth(lo,lo+.025f,w)*smooth(hi,hi-.025f,w);
-                else p.z -= depth*smooth(hi,hi-.024f,w);
-                return p;
+                const auto paneDepth = [&](float back,float front) {
+                    return smooth(back,back+.040f,x)*smooth(front,front-.040f,x);
+                };
+                const float seal = lo>=.75f
+                    ? (paneDepth(-.568f,.385f)+paneDepth(.426f,1.157f))*smooth(1.157f,.94f,x)
+                    : (paneDepth(-1.405f,-.68f)+paneDepth(-.568f,.203f)+paneDepth(.253f,1.157f));
+                return canopyPoint(x,w)+lerp(start,finish,v)*seal;
             });
         };
-        strip(0,.720f,12,roof,roof.surface==Surface::Glass ? .004f : 0);
-        strip(.720f,.750f,2,ceramic,0);
-        strip(.750f,.771f,1,graphite,0);
-        strip(.771f,.975f,6,side,side.surface==Surface::Glass ? .008f : 0);
-        strip(.975f,1,1,ceramic,0);
+        const V3 pane{0,side.surface==Surface::Glass ? -.008f : 0.f,0};
+        const V3 crown=Up*(roof.surface==Surface::Glass ? -.004f : 0.f);
+        strip(0,.695f,12,roof,{},crown);
+        strip(.695f,.710f,1,ceramic,crown,{});
+        strip(.710f,.740f,1,paint);
+        strip(.740f,.750f,1,bright);
+        strip(.750f,.767f,1,graphite);
+        strip(.767f,.779f,1,ceramic,{},pane);
+        strip(.779f,.957f,5,side,pane,pane);
+        strip(.957f,.970f,1,recess,pane,{});
+        strip(.970f,.983f,1,satin);
+        strip(.983f,1,1,ceramic);
     };
     section(finFront,-1.405f,4,ceramic,paint);
     section(-1.405f,-.68f,19,visor,paint);
-    section(-.68f,-.568f,4,ceramic,graphite);
-    section(-.568f,.203f,17,ceramic,visor);
+    section(-.68f,-.568f,4,paint,graphite);
+    section(-.568f,.203f,17,glass(0x141b2a),visor);
     section(.203f,.253f,2,graphite,visor);
-    section(.253f,1.157f,23,visor,visor);
+    section(.253f,.385f,4,visor,visor);
+    section(.385f,.426f,2,visor,graphite);
+    section(.426f,1.157f,18,visor,visor);
     section(1.157f,1.22f,3,ceramic,ceramic);
 }
 
 // Recess the intake grates in the removable cover between the two fins.
 void motorDeck(Geo g,Mat paint) {
-    auto patch = [&](float a,float b,float y0,float y1,int rows,int cols,Mat m,
-                     float d0=0,float d1=0,float d2=0,float d3=0) {
+    auto patch = [&](float a,float b,float y0,float y1,int rows,int cols,Mat m,float depth=0) {
         skin(g,rows,cols,m,[&](float u,float v) {
             V3 p=deckPoint(lerp(a,b,u),lerp(y0,y1,v));
-            p.z -= lerp(d0,d1,u)+lerp(d2,d3,v);
+            p.z -= depth;
             return p;
         });
     };
@@ -182,13 +196,28 @@ void motorDeck(Geo g,Mat paint) {
             return deckPoint(x+(back ? .020f : -.020f)*t,y)-Up*(.013f*t);
         });
     }
-    patch(-2.10f,-1.63f,.129f,.142f,12,1,graphite,0,0,0,.013f);
-    patch(-2.10f,-1.63f,.498f,.511f,12,1,graphite,0,0,.013f,0);
-    patch(-2.10f,-1.63f,.142f,.498f,1,10,recess,.013f,.013f);
+    for (bool outer : {false,true}) {
+        skin(g,12,1,satin,[&](float u,float v) {
+            const float t=outer ? 1-v : v;
+            const float x=lerp(-2.12f+.020f*t,-1.61f-.020f*t,u);
+            return deckPoint(x,outer ? .511f-.013f*t : .129f+.013f*t)-Up*(.013f*t);
+        });
+    }
+    patch(-2.10f,-1.63f,.142f,.498f,1,10,recess,.013f);
     for (int i=0;i<8;++i) {
         const float x=-2.093f+.0575f*i;
-        patch(x,x+.008f,.142f,.498f,1,10,steel(0x5a5367),.013f,.001f);
-        patch(x+.008f,x+.048f,.142f,.498f,1,10,ceramic,.001f,.013f);
+        // Fold each blade beneath the rim at its ends, with a bright
+        // machined shoulder facing the chase camera.
+        auto blade = [&](float start,float end,float low,float high,Mat m) {
+            skin(g,1,10,m,[&](float u,float v) {
+                const float y=lerp(.142f,.498f,v);
+                const float lift=smooth(0,.18f,v)*smooth(1,.82f,v)*lerp(low,high,u);
+                return deckPoint(x+lerp(start,end,u),y)+Up*(lift-.013f);
+            });
+        };
+        blade(0,.008f,0,.014f,graphite);
+        blade(.008f,.014f,.014f,.015f,i==0 ? copper : satin);
+        blade(.014f,.049f,.015f,0,ceramic);
     }
 }
 
@@ -208,7 +237,9 @@ void upperShell(Geo g,Mat paint) {
         });
     };
     shoulder(stern,finBack,6);
-    shoulder(finFront,nose,85);
+    shoulder(finFront,-.8325f,14);
+    shoulder(-.8255f,.8455f,37);
+    shoulder(.8525f,nose,34);
 }
 
 // A short rolled edge catches a continuous highlight above the flat door.
@@ -233,6 +264,11 @@ void flankPanel(Geo g,float left,float right,int rows,Mat paint) {
 void doorGap(Geo g,float x,Mat paint) {
     constexpr float offsets[] = {-.0035f,-.0015f,.0015f,.0035f};
     for (int i=0;i<3;++i) {
+        skin(g,1,10,i==1 ? recess : paint,[&](float u,float v) {
+            const float d = lerp(offsets[i],offsets[i+1],u);
+            const float cut = .004f*sat((.0035f-std::abs(d))/.002f);
+            return railPoint(x+d,v)-Up*(cut*smooth(0,.1f,v));
+        });
         skin(g,1,12,i==1 ? recess : paint,[&](float u,float v) {
             const float d = lerp(offsets[i],offsets[i+1],u);
             const float cut = .004f*sat((.0035f-std::abs(d))/.002f);
@@ -242,6 +278,71 @@ void doorGap(Geo g,float x,Mat paint) {
             return p;
         });
     }
+}
+
+void doorPull(Geo g) {
+    // Follow the door crown with a low-profile capacitive release. Fold
+    // the lower edge under the finger ledge, back into the painted skin.
+    auto point = [&](float u,float v,float height) {
+        const float x=lerp(-.736f,-.522f,u)+.019f*v;
+        const float taper=smooth(0,.17f,u)*smooth(1,.83f,u);
+        V3 p=flank(x,belt,.558f+(.040f+.047f*taper)*(v-.5f));
+        p.y+=lerp(-.0015f,height,taper);
+        return p;
+    };
+    auto bevel = [&](float a,float h0,float b,float h1,Mat m) {
+        skin(g,12,1,m,[&](float u,float v) {
+            return point(u,lerp(a,b,v),lerp(h0,h1,v));
+        });
+    };
+    bevel(0,-.0015f,.15f,.005f,graphite);
+    bevel(.15f,.005f,.31f,.008f,bright);
+    bevel(.31f,.008f,.57f,.008f,satin);
+    bevel(.57f,.008f,.71f,.002f,ceramic);
+    bevel(.71f,.002f,.88f,.002f,recess);
+    bevel(.88f,.002f,1,-.0015f,graphite);
+}
+
+// Rear-facing cameras sit on swept pylons above the doors. Their outer
+// faces remain inside the fenders even at the widest point of the housing.
+void wingCamera(Geo g,Mat paint) {
+    auto mount = [&](float u,float v,float w) {
+        V3 foot=railPoint(lerp(.529f,.673f,u),lerp(.562f,.727f,v));
+        V3 top{lerp(.506f,.592f,u),lerp(.904f,.939f,v),.911f};
+        return lerp(foot-Up*.002f,top,w);
+    };
+    for (float s : {0.f,1.f}) {
+        skin(g,5,1,s==0 ? graphite : satin,[&](float u,float v) {
+            return mount(u,s,v);
+        },s==1);
+        skin(g,3,1,graphite,[&](float u,float v) {
+            return mount(s,u,v);
+        },s==0);
+    }
+    auto pod = [&](float x,float y,float z,float span,float height) {
+        return std::array<V3,6>{{{x,y-span,z},{x,y-.71f*span,z-height},
+            {x,y+.81f*span,z-height},{x,y+span,z},{x,y+.57f*span,z+height},
+            {x,y-.63f*span,z+height}}};
+    };
+    auto rim=pod(.447f,.949f,.923f,.051f,.021f);
+    g.quad(rim[0],rim[5],rim[4],rim[3],ceramic);
+    g.quad(rim[0],rim[3],rim[2],rim[1],ceramic);
+    auto band = [&](const auto& next,Mat top,Mat bottom) {
+        for (int i=0;i<6;++i) {
+            const int j=(i+1)%6;
+            g.quad(rim[i],rim[j],next[j],next[i],i>=3 ? top : bottom);
+        }
+        rim=next;
+    };
+    band(pod(.454f,.949f,.923f,.057f,.026f),bright,graphite);
+    band(pod(.533f,.938f,.925f,.069f,.030f),paint,ceramic);
+    band(pod(.633f,.907f,.923f,.048f,.022f),paint,graphite);
+    band(pod(.681f,.890f,.917f,.018f,.009f),satin,ceramic);
+    g.quad(rim[0],rim[1],rim[2],rim[3],graphite);
+    g.quad(rim[0],rim[3],rim[4],rim[5],satin);
+    g.cone({.447f,.964f,.923f},{.440f,.964f,.923f},.019f,.016f,satin,16,false);
+    g.cone({.440f,.964f,.923f},{.438f,.964f,.923f},.016f,.012f,graphite,16,false);
+    g.cone({.438f,.964f,.923f},{.435f,.964f,.923f},.012f,0,glass(0x416381),16,false);
 }
 
 V3 floorEdge(float x,float v) {
@@ -265,7 +366,8 @@ void skirt(Geo g,float a,float b,int rows,Mat paint,bool outlet=false) {
     if (!outlet) ribbon(.067f,.625f,6,graphite);
     ribbon(.625f,.74f,2,paint);
     ribbon(.74f,.865f,2,paint);
-    ribbon(.865f,1,2,ceramic);
+    ribbon(.865f,.891f,1,satin);
+    ribbon(.891f,1,2,ceramic);
 }
 
 // The ellipse starts at the top of a straight-sided opening. It is wide
@@ -301,10 +403,6 @@ void wheelOpening(Geo g,float axle,float radius,bool front,Mat paint) {
         skin(g,14,1,recess,[&](float u,float v) {
             V3 p = floorEdge(x,u);
             p.y = lerp(p.y,tub,v);
-        // The outer lip stays flush with the fairing, while the inside of
-        // the rear liner steps below the tray at the forward hinge.
-        if (!front) p.z -= .010f*smooth(.970f,.904f,p.y)*smooth(-1.38f,finFront,p.x)
-                          *smooth(.74f,.80f,p.z);
             return p;
         },x<axle);
     }
@@ -361,11 +459,35 @@ void spat(Geo g,float axle,float radius,Mat paint) {
         p.z += .007f*v+.006f;
         p.y += .0017f;
         return p;
-    });
+    },true);
     for (float u : {.14f,.86f}) {
         const V3 p=edge(u,.17f);
         g.tube(p,p+V3{0,.002f,0},.009f,graphite,12);
         g.tube(p+V3{0,.002f,0},p+V3{0,.003f,0},.004f,satin,6);
+    }
+}
+
+// The diffuser is the trailing part of the floor. Its throat begins clear
+// of the rear wheel liners and rises into the lower edge of the bumper.
+float floorHeight(float x,float y) {
+    return .124f+.089f*smooth(-1.884f,stern,x)*smooth(.826f,.480f,y);
+}
+
+void diffuser(Geo g) {
+    for (float y : {.134f,.414f,.649f}) {
+        auto edge = [&](float u,float v,float w) {
+            const float x=lerp(stern+.008f+.036f*v,-1.92f,u);
+            const float spread=(.040f+.06f*y)*(1-u);
+            const float lateral=y+spread+lerp(.014f,.005f,v)*w;
+            const float top=floorHeight(x,lateral)+.002f;
+            return V3{sweep(x,lateral),lateral,lerp(top,.118f,v)};
+        };
+        for (float side : {0.f,1.f}) {
+            skin(g,10,1,graphite,[&](float u,float v){return edge(u,v,side);},side==0);
+        }
+        skin(g,10,1,ceramic,[&](float u,float v){return edge(u,1,v);},true);
+        skin(g,1,1,satin,[&](float u,float v){return edge(0,u,v);},true);
+        skin(g,1,1,graphite,[&](float u,float v){return edge(1,u,v);});
     }
 }
 
@@ -380,6 +502,8 @@ void lowerShell(Geo g,const Spec& s,Mat paint) {
     doorGap(g,-.829f,paint);
     flankPanel(g,-.8255f,.8455f,38,paint);
     doorGap(g,.849f,paint);
+    doorPull(g);
+    wingCamera(g,paint);
     flankPanel(g,.8525f,axle-f,6,paint);
     flankPanel(g,axle+f,nose,18,paint);
     skirt(g,stern,-axle-r,16,paint);
@@ -391,7 +515,7 @@ void lowerShell(Geo g,const Spec& s,Mat paint) {
         skin(g,rows,12,ceramic,[&](float u,float v) {
             float x=lerp(a,b,u);
             float y=(limit>0 ? limit : floorEdge(x,1).y)*v;
-            return V3{sweep(x,y),y,.124f};
+            return V3{sweep(x,y),y,floorHeight(x,y)};
         },true);
     };
     tray(stern,-axle-r,12,0);
@@ -399,6 +523,7 @@ void lowerShell(Geo g,const Spec& s,Mat paint) {
     tray(-axle+r,axle-f,24,0);
     tray(axle-f,axle+f,1,.490f);
     tray(axle+f,nose,12,0);
+    diffuser(g);
 
     // Coolant supply and return inside the deeply undercut battery sill.
     for (float h : {.321f,.357f}) {
@@ -407,7 +532,10 @@ void lowerShell(Geo g,const Spec& s,Mat paint) {
             V3 p = floorEdge(lerp(-.89f,.87f,i/20.f),(belt-h)/.324f);
             p.y += .011f;
             if (i) g.tube(last,p,.008f,copper,8,false);
-            if (i%5==0) g.tube(p-V3{.016f,0,0},p+V3{.016f,0,0},.012f,ceramic,8);
+            if (i%5==0) {
+                g.tube(p-V3{.016f,0,0},p+V3{.016f,0,0},.012f,ceramic,8);
+                g.box(p-V3{0,.013f,0},{.019f,.025f,.025f},graphite);
+            }
             last=p;
         }
     }
@@ -432,6 +560,29 @@ void endPanel(Geo g,float x,float a,float b,float lo,float hi,Mat m) {
     },x<0);
 }
 
+// A folded skid plate wraps around the outer duct. Cut a shadow line
+// between its polished edge and the painted bumper above it.
+void valance(Geo g,float x,Mat paint) {
+    const bool rear=x<0;
+    auto point = [&](float u,float t,float inset) {
+        const float z=lerp(.124f,ductLow,t);
+        const float y=fasciaWidth(x,z)*u;
+        const float h=lerp(floorHeight(x,y),ductLow,t);
+        const float depth=inset*smooth(.948f,.715f,y)*(rear ? .52f : -1.f);
+        return endPoint(x,y,h)+V3{depth,0,0};
+    };
+    auto fold = [&](float a,float b,float depthA,float depthB,Mat m) {
+        skin(g,32,1,m,[&](float u,float v) {
+            return lerp(point(u,a,depthA),point(u,b,depthB),v);
+        },rear);
+    };
+    fold(0,.24f,0,0,ceramic);
+    fold(.24f,.32f,0,.005f,satin);
+    fold(.32f,.41f,.005f,.032f,graphite);
+    fold(.41f,.86f,.032f,.009f,paint);
+    fold(.86f,1,.009f,0,paint);
+}
+
 void endRoll(Geo g,float x,Mat paint) {
     const float z = x>0 ? brow : tailLip;
     auto strip = [&](auto point,float a,float b,int rows) {
@@ -439,11 +590,28 @@ void endRoll(Geo g,float x,Mat paint) {
             return lerp(endPoint(x,lerp(a,b,u),z),point(u),v);
         },x<0);
     };
-    strip([&](float u){return deckPoint(x,inboard*u);},0,inboard,16);
+    if (x<0) {
+        // Roll the deck edge back over a shallow, flat wordmark recess.
+        auto lip = [&](float u,float v) {
+            const float y=inboard*u;
+            const float top=deckPoint(x,y).z;
+            const float span=smooth(.45f,.32f,y);
+            const float h=lerp(z,top,v);
+            const float depth=.005f*span*smooth(z,z+.008f,h)*smooth(top,top-.009f,h);
+            return V3{x+depth,y,h};
+        };
+        constexpr float crease[] = {0,.11f,.88f,1};
+        for (int i=0;i<3;++i) {
+            skin(g,16,1,i==0 ? graphite : paint,[&](float u,float v) {
+                return lip(u,lerp(crease[i],crease[i+1],v));
+            },true);
+        }
+    } else {
+        strip([&](float u){return deckPoint(x,inboard*u);},0,inboard,16);
+    }
     strip([&](float u){return railPoint(x,u);},inboard,outboard,10);
     strip([&](float u){return flank(x,belt,.36f*u);},outboard,fasciaWidth(x,z),8);
-    endPanel(g,x,0,-1,.124f,.168f,ceramic);
-    endPanel(g,x,0,-1,.168f,ductLow,paint);
+    valance(g,x,paint);
 }
 
 // Lined rectangular turning duct, open both at the nose and just ahead of
@@ -478,29 +646,36 @@ void airCurtain(Geo g) {
     }
 }
 
-// The diagonal cells have a solid dark backing. Only the two side ducts
-// actually pass air through the nose.
+// Folded facets form the sealed battery shield. Only the two side ducts
+// pass air through the nose.
 void lattice(Geo g) {
-    constexpr float end = .596f;
-    auto panel = [&](float y,float z,float lift) {
-        const float depth = .026f*smooth(end,.56f,y)*smooth(ductLow,.266f,z)*smooth(ductHigh,.405f,z);
-        return endPoint(nose,y,z)+V3{lift-depth,0,0};
+    auto panel = [](float u,float v,float t) {
+        const float y=u*lerp(.596f,.560f,t);
+        const float z=lerp(ductLow+.019f*t,ductHigh-.019f*t,v);
+        return endPoint(nose,y,z)-V3{.028f*t,0,0};
     };
-    skin(g,24,10,recess,[&](float u,float v) {
-        return panel(end*u,lerp(ductLow,ductHigh,v),0);
-    });
+    auto rim = [&](float start,float end,Mat m) {
+        for (float side : {0.f,1.f}) {
+            skin(g,20,1,m,[&](float u,float v) {
+                return panel(u,side,lerp(start,end,v));
+            },side==1);
+        }
+        skin(g,5,1,m,[&](float u,float v) {
+            return panel(1,u,lerp(start,end,v));
+        });
+    };
+    rim(0,.19f,satin);
+    rim(.19f,1,graphite);
     for (int row=0;row<5;++row) {
-        for (int i=0;i<10;++i) {
-            const float y=.029f+i*.055f+.0275f*(row%2), z=.277f+row*.029f;
-            const V3 p=panel(y,z,.004f);
-            for (float sign : {-1.f,1.f}) {
-                const V3 a=p+V3{0,sign*.026f,0};
-                const V3 b=p+V3{0,0,.014f};
-                const V3 c=b+V3{.003f,0,-.004f};
-                const V3 d=a+V3{.003f,0,-.004f};
-                if (sign>0) g.quad(a,b,c,d,steel(0x53505f));
-                else g.quad(d,c,b,a,graphite);
-            }
+        for (int i=0;i<20;++i) {
+            const float u=i*.05f,v=row*.2f;
+            const V3 a=panel(u,v,1),b=panel(u+.05f,v,1);
+            const V3 c=panel(u+.05f,v+.2f,1),d=panel(u,v+.2f,1);
+            const V3 peak=panel(u+.025f,v+(i%2 ? .078f : .122f),1)+V3{.011f,0,0};
+            g.tri(a,b,peak,recess);
+            g.tri(b,c,peak,ceramic);
+            g.tri(c,d,peak,steel(0x515361));
+            g.tri(d,a,peak,graphite);
         }
     }
 }
@@ -526,30 +701,68 @@ void aperture(Geo g,float x,float yMax,float lo,float hi,auto depth) {
     },x<0);
 }
 
-void headlamps(Geo g) {
-    constexpr Mat white = lit(0xe4f4ff,5);
-    aperture(g,nose,.892f,belt,brow,[](float y){return sweep(nose,y)-.105f;});
+void projector(Geo g) {
     constexpr V3 center{2.328f,.562f,.495f};
-    const V3 axis{1,0,0};
-    g.cone(center-axis*.041f,center,.044f,.038f,graphite,24);
-    g.torus(center,axis,.033f,.004f,satin,24,6);
-    g.cone(center,center+axis*.007f,.029f,.024f,lit(0xf0f8ff,10),24);
-    auto drl = [](float u,float v) {
+    constexpr V3 axis{1,0,0};
+    g.cone(center-axis*.041f,center,.044f,.039f,graphite,24,false);
+    g.cone(center,center+axis*.004f,.039f,.034f,bright,24,false);
+    g.cone(center+axis*.004f,center-axis*.012f,.034f,.026f,ceramic,24,false);
+    g.cone(center-axis*.012f,center+axis*.001f,.026f,.021f,lit(0x729dc8,3),24,false);
+    g.cone(center+axis*.001f,center+axis*.007f,.021f,0,lit(0xf0f8ff,10),24,false);
+    // Inboard beam-shaping cells are each recessed in their own reflector.
+    for (int i=0;i<5;++i) {
+        const float y=.480f-i*.056f;
+        const float halfHeight=.023f-.0027f*i;
+        auto corner = [&](float side,float h,float inset) {
+            return V3{2.353f-.007f*i-inset*.015f,y+side*(.025f-.007f*inset),
+                      .495f+h*halfHeight*(1-.46f*inset)};
+        };
+        for (float s : {-1.f,1.f}) {
+            skin(g,1,1,satin,[&](float u,float v){return corner(2*u-1,s,v);},s>0);
+            skin(g,1,1,graphite,[&](float u,float v){return corner(s,2*u-1,v);},s<0);
+            skin(g,1,1,ceramic,[&](float u,float v) {
+                V3 p=corner(2*u-1,s,0);
+                p.x=lerp(p.x,2.294f,v);
+                return p;
+            },s<0);
+            skin(g,1,1,ceramic,[&](float u,float v) {
+                V3 p=corner(s,2*u-1,0);
+                p.x=lerp(p.x,2.294f,v);
+                return p;
+            },s>0);
+        }
+        skin(g,1,1,lit(0xb7dbff,2.4f),[&](float u,float v){return corner(2*u-1,2*v-1,1);});
+    }
+}
+
+void headlamps(Geo g) {
+    aperture(g,nose,.892f,belt,brow,[](float y){return sweep(nose,y)-.105f;});
+    projector(g);
+    auto drl = [](float u,float offset,float setback) {
         const float y=lerp(.089f,.865f,u);
         const float h=.552f-.044f*smooth(.67f,1.f,u);
-        return endPoint(nose,y,h+(.007f-.014f*v)*smooth(-.055f,.035f,u))
-               -V3{.018f,0,0};
+        return endPoint(nose,y,h+offset*smooth(-.055f,.035f,u))-V3{setback,0,0};
     };
-    skin(g,32,1,white,drl,true);
-    for (float v : {0.f,1.f}) {
-        skin(g,32,1,satin,[&](float u,float t){
-            return drl(u,v)-V3{.022f*t,0,0};
-        },v==1);
+    auto line = [&](float a,float depthA,float b,float depthB,Mat m) {
+        skin(g,32,1,m,[&](float u,float v) {
+            return drl(u,lerp(a,b,v),lerp(depthA,depthB,v));
+        });
+    };
+    line(-.012f,.105f,-.012f,.026f,graphite);
+    line(-.012f,.026f,-.005f,.018f,lit(0x85bcf2,2.4f));
+    line(-.005f,.018f,.005f,.018f,lit(0xe4f4ff,6.5f));
+    line(.005f,.018f,.010f,.024f,bright);
+    line(.010f,.024f,.010f,.105f,ceramic);
+    for (float u : {0.f,1.f}) {
+        skin(g,1,1,graphite,[&](float t,float v) {
+            return drl(u,lerp(-.012f,.010f,v),lerp(.018f,.105f,t));
+        },u==0);
     }
-    for (float u : {.12f,.53f,.93f}) {
-        const V3 p=drl(u,.5f);
-        g.beam(p-V3{.100f,0,0},p-V3{.012f,0,0},.018f,.013f,graphite);
-    }
+    // A paired stereo camera sits on the center bridge under the brow.
+    g.box({2.338f,.039f,.511f},{.088f,.078f,.088f},ceramic);
+    g.cone({2.382f,.038f,.510f},{2.389f,.038f,.510f},.025f,.020f,satin,12,false);
+    g.cone({2.389f,.038f,.510f},{2.384f,.038f,.510f},.020f,.015f,graphite,12,false);
+    g.cone({2.384f,.038f,.510f},{2.388f,.038f,.510f},.015f,0,glass(0x364865),12,false);
 }
 
 void nosePanel(Geo g,Mat paint) {
@@ -582,77 +795,99 @@ void motorOutlet(Geo g,Mat paint) {
     };
     ring(-2.134f,1.055f,-2.290f,1,graphite);
     ring(-2.290f,1,-2.316f,.94f,paint);
-    ring(-2.316f,.94f,-2.318f,.90f,satin);
-    ring(-2.318f,.90f,-2.250f,.77f,ceramic);
+    ring(-2.316f,.94f,-2.321f,.917f,bright);
+    ring(-2.321f,.917f,-2.318f,.88f,satin);
+    ring(-2.318f,.88f,-2.250f,.77f,ceramic);
     ring(-2.250f,.77f,-2.243f,.73f,copper);
     ring(-2.243f,.73f,-2.146f,.67f,graphite);
     ring(-2.146f,.67f,-2.137f,.61f,recess);
     for (int i=0;i<12;++i) {
-        const float y=.175f+.029f*i;
-        g.beam({-2.158f,y,.367f},{-2.158f,y,.57f},.007f,.011f,steel(0x49444e));
+        const float y=.177f+.029f*i;
+        g.beam({-2.158f,y,.349f},{-2.158f,y,.597f},.007f,.011f,steel(0x49444e));
     }
     for (int i=0;i<6;++i) {
         const float z=.390f+i*.034f;
-        const float inset = i==0 || i==5 ? .031f : 0.f;
-        const V3 a{-2.216f,.145f+inset,z}, b{-2.216f,.530f-inset,z};
-        const V3 chord{.047f,0,.016f};
+        const float inset = i==0 || i==5 ? .026f : 0.f;
+        const V3 a{-2.218f,.130f+inset,z}, b{-2.218f,.540f-inset,z};
+        const V3 chord{.057f,0,.014f},edge{-.005f,0,-.004f};
         g.quad(a,a+chord,b+chord,b,graphite);
-        g.quad(a,b,b-Up*.006f,a-Up*.006f,steel(0x74707a));
-        g.quad(a-Up*.006f,b-Up*.006f,b+chord,a+chord,ceramic);
+        g.quad(a,b,b+edge,a+edge,i==5 ? copper : satin);
+        g.quad(a+edge,b+edge,b+chord,a+chord,ceramic);
+    }
+}
+
+void coolantBridge(Geo g,Mat paint) {
+    // Leave the center clear for the PA 067 carrier and the high brake lamp.
+    // The raised shoulder continues the upper line of the outboard optics.
+    auto point = [](float t,float x,float h) {
+        return V3{x+.068f*t*t,lerp(.192f,.639f,t),h+.013f*smooth(.2f,.95f,t)};
+    };
+    auto railFace = [&](float a,float z0,float b,float z1,Mat m) {
+        skin(g,12,1,m,[&](float u,float v) {
+            return point(u,lerp(a,b,v),lerp(z0,z1,v));
+        },true);
+    };
+    railFace(-2.147f,.732f,-2.292f,.732f,ceramic);
+    railFace(-2.292f,.732f,-2.303f,.743f,graphite);
+    railFace(-2.303f,.743f,-2.307f,.752f,bright);
+    railFace(-2.307f,.752f,-2.295f,.769f,paint);
+    railFace(-2.295f,.769f,-2.147f,.769f,graphite);
+    railFace(-2.147f,.650f,-2.295f,.650f,ceramic);
+    railFace(-2.295f,.650f,-2.304f,.662f,graphite);
+    railFace(-2.304f,.662f,-2.297f,.670f,satin);
+    railFace(-2.297f,.670f,-2.147f,.670f,ceramic);
+    for (float u : {0.f,1.f}) {
+        const float x=point(u,-2.295f,0).x;
+        const V3 p=point(u,-2.295f,.711f);
+        g.box({(x-2.134f)*.5f,p.y,p.z},{-2.134f-x,.012f,.116f},graphite);
     }
     // A loop with crimped ends returns coolant over each motor.
     for (int i=0;i<2;++i) {
-        const float h=.689f+i*.031f;
-        V3 previous{-2.135f,.124f,h};
+        const float h=.688f+i*.026f;
+        V3 previous{-2.135f,.225f,h};
         for (int k=0;k<=16;++k) {
             const float t=k/16.f;
-            V3 p{-2.149f-.085f*std::sin(Pi*t),.124f+.422f*t,h};
+            V3 p{-2.149f-.085f*std::sin(Pi*t),.225f+.365f*t,h+.013f*smooth(.2f,.95f,t)};
             g.tube(previous,p,.009f,copper,8,false);
             previous=p;
         }
-        g.tube(previous,{-2.134f,.546f,h},.009f,copper,8,false);
-        for (float y : {.124f,.546f}) {
-            g.tube({-2.136f,y,h},{-2.168f,y,h},.014f,graphite,8);
+        g.tube(previous,{-2.134f,.590f,h+.013f},.009f,copper,8,false);
+        for (V3 p : {V3{-2.134f,.225f,h},V3{-2.134f,.590f,h+.013f}}) {
+            g.tube(p,p-V3{.033f,0,0},.012f,satin,8);
         }
     }
-    for (float y : {.145f,.45f,.586f}) {
-        const V3 a{stern+.006f,y,.118f}, b{stern+.006f,y,.226f};
-        const V3 c{-1.945f,y,.118f}, w{0,.009f,0};
-        g.tri(a,c,b,graphite);
-        g.tri(a+w,b+w,c+w,graphite);
-        g.quad(a,b,b+w,a+w,ceramic);
-        g.quad(a,a+w,c+w,c,ceramic);
-    }
+    g.box({-2.230f,.407f,.707f},{.036f,.026f,.090f},ceramic);
+    g.box({-2.249f,.407f,.707f},{.004f,.012f,.062f},satin);
 }
 
 void tailOptics(Geo g) {
     constexpr float lens = -2.245f;
     constexpr Mat running = lit(0xff2316,3);
-    constexpr Mat lensRed{0x5b1019,.17f,.34f};
-    constexpr Mat lensClear{0x555466,.15f,.48f};
-    // Mitered light pipes are one continuous bracket, with a dark red return.
+    constexpr Mat lensRed{0x70101c,.17f,.34f};
+    constexpr Mat lensClear{0x797686,.15f,.48f};
+    // The guide in movingParts wraps over this continuous bracket. Keep its
+    // backing behind the prism, even on the two exposed end caps.
     auto bracket = [&](int index,float offset,float x) {
         const float y = index==0 || index==3 ? .702f : .844f+offset;
         const float z = index<2 ? .758f+offset : .464f-offset;
         return V3{x,y,z};
     };
-    for (int i=0;i<3;++i) {
-        auto strip = [&](float a,float x,float b,float y,Mat m) {
-            g.quad(bracket(i,a,x),bracket(i,b,y),bracket(i+1,b,y),bracket(i+1,a,x),m);
-        };
-        strip(-.018f,-2.210f,-.011f,lens,lensRed);
-        strip(-.011f,lens,.011f,lens,running);
-        strip(.011f,lens,.018f,-2.210f,lensRed);
-    }
-    for (int i : {0,3}) {
-        const V3 a=bracket(i,-.011f,lens), b=bracket(i,.011f,lens);
-        const V3 back{.035f,0,0};
-        if (i==3) g.quad(a,b,b+back,a+back,lensRed);
-        else g.quad(b,a,a+back,b+back,lensRed);
+    constexpr V2 section[] = {{-.024f,-2.214f},{-.019f,-2.230f},{-.016f,-2.232f},
+                              {-.011f,lens+.002f},{.011f,lens+.002f},{.018f,-2.214f}};
+    constexpr Mat surface[] = {graphite,satin,lensRed,running,lensRed};
+    for (int i=0;i<4;++i) {
+        const V3 cap=bracket(i,0,-2.214f);
+        for (int j=0;j<5;++j) {
+            const V2 a=section[j],b=section[j+1];
+            const V3 p=bracket(i,a.x,a.y),q=bracket(i,b.x,b.y);
+            if (i<3) g.quad(p,q,bracket(i+1,b.x,b.y),bracket(i+1,a.x,a.y),surface[j]);
+            if (i==0) g.tri(q,p,cap,lensRed);
+            if (i==3) g.tri(p,q,cap,lensRed);
+        }
     }
     auto socket = [&](float y,float lo,float hi,float width,Mat material) {
         const V3 a{lens,y-.5f*width,lo},b{lens,y+.5f*width,lo};
-        const V3 h=Up*(hi-lo),d{.033f,0,0};
+        const V3 h=Up*(hi-lo),d{.031f,0,0};
         g.quad(a,a+h,b+h,b,material);
         g.quad(a,b,b+d,a+d,graphite);
         g.quad(b+h,a+h,a+h+d,b+h+d,graphite);
@@ -661,6 +896,42 @@ void tailOptics(Geo g) {
     };
     socket(.778f,.515f,.707f,.040f,lensRed);
     socket(.670f,.515f,.601f,.026f,lensClear);
+    // Scalloped reflector pockets sit between the two switched lenses,
+    // behind both the brake cores and the face of the reverse optic.
+    for (int i=0;i<7;++i) {
+        const float z=.507f+.029f*i;
+        const V3 a{-2.214f,.697f,z},b{-2.214f,.746f,z+.009f};
+        const V3 tip{-.021f,0,.007f};
+        g.quad(a,a+tip,b+tip,b,steel(0x8a4151,.21f));
+        g.quad(a+tip,a+Up*.021f,b+Up*.021f,b+tip,lensRed);
+    }
+}
+
+void extractor(Geo g,Mat paint) {
+    // Separate the wake behind each rear spat from the motor outlets.
+    // The fins follow the sweep of the bumper before turning into the duct.
+    auto point = [](float u,float v,float depth) {
+        const float y=lerp(.640f,.863f,u);
+        const float z=lerp(.274f,.423f,v)+.009f*u;
+        return V3{lerp(-2.285f+.069f*u*u,-2.134f,depth),y,z};
+    };
+    for (float side : {0.f,1.f}) {
+        skin(g,6,1,graphite,[&](float u,float v) {
+            return point(u,side,v);
+        },side==0);
+        skin(g,1,1,paint,[&](float u,float v) {
+            return point(side,u,v);
+        },side==1);
+    }
+    for (int i=0;i<4;++i) {
+        const float t=.14f+.227f*i;
+        skin(g,6,1,graphite,[&](float u,float v) {
+            return point(u,t+.086f*v,v);
+        },true);
+        skin(g,6,1,i==0 ? Mat{0xb8212c,.21f,.35f,.42f} : satin,[&](float u,float v) {
+            return point(u,t-(i==0 ? .111f : .039f)*v,.015f*v);
+        });
+    }
 }
 
 void rearPanel(Geo g,Mat paint) {
@@ -675,11 +946,9 @@ void rearPanel(Geo g,Mat paint) {
         const V3 a=base[i],b=base[(i+1)%4],d{.080f,0,0};
         g.quad(b,a,a+d,b+d,graphite);
     }
-    for (int i=0;i<5;++i) {
-        const float h=.290f+i*.024f;
-        g.beam({-2.198f,.654f,h},{-2.198f,.834f,h+.012f},.130f,.009f,graphite);
-    }
+    extractor(g,paint);
     motorOutlet(g,paint);
+    coolantBridge(g,paint);
     tailOptics(g);
 }
 
@@ -719,6 +988,8 @@ void halcyon(Geo g,const Spec& s) {
     }
     for (std::size_t i=0;i<half.indices.size();i+=3)
         g.face(start+half.indices[i],start+half.indices[i+2],start+half.indices[i+1]);
+    g.text({stern+.002f,0,.821f},{0,1,0},Up,"H A L C Y O N",.057f,
+           Mat{0xdad9e1,.28f,.64f,.32f},.79f);
 }
 
 } // namespace night

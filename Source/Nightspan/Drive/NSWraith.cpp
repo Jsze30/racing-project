@@ -138,6 +138,43 @@ void skin(Geo g,std::span<const WraithSection> rings,std::span<const V2> profile
     }
 }
 
+void tailVents(Geo g,float side,std::span<const WraithSection> panels) {
+    // Follow the crown through the wheel arch. Keep each vent on its
+    // own spar so daylight still passes through the center of the tail.
+    std::vector<WraithSection> recess,rim;
+    for(const auto& r : panels) {
+        if(r.x<-.993f || r.x>-.614f) continue;
+        const float flare=smooth(-.993f,-.906f,r.x)*smooth(-.614f,-.740f,r.x);
+        const float y=lerp(r.inner,r.outer,.31f);
+        const float width=.006f+.021f*flare;
+        const float top=r.top+.002f+.003f*flare;
+        recess.push_back({r.x,y-width,y+width,r.top-.015f,top});
+        rim.push_back({r.x,y+width-.004f,y+width+.001f,r.top-.009f,top+.0015f});
+    }
+    skin(g,recess,chamfer,joint,side);
+    rim.front().x+=.006f;
+    rim.back().x-=.006f;
+    skin(g,rim,chamfer,machined,side);
+    auto section=[&](float x) {
+        auto next=std::lower_bound(recess.begin(),recess.end(),x,
+            [](const WraithSection& r,float station){return r.x<station;});
+        const auto& a=*(next-1);
+        const float t=(x-a.x)/(next->x-a.x);
+        return WraithSection{x,lerp(a.inner,next->inner,t)+.002f,lerp(a.outer,next->outer,t)-.005f,
+                             lerp(a.bottom,next->bottom,t),lerp(a.top,next->top,t)};
+    };
+    for(int i=0;i<9;++i) {
+        const auto a=section(-.924f+.028f*i);
+        const auto b=section(a.x+.024f);
+        const WraithSection vane[]{
+            {a.x,a.inner,a.outer,a.top+.002f,a.top+.006f},
+            {a.x+.004f,a.inner,a.outer,a.top-.002f,a.top+.008f},
+            {b.x,b.inner,b.outer,b.top-.004f,b.top+.001f}
+        };
+        skin(g,vane,chamfer,i==0 ? bronze : wraithGraphite,side);
+    }
+}
+
 void spar(Geo g,float side,Mat titanium) {
     // A single cut line runs from each taillight up over the rear tread,
     // through the knee scallop and out to the cantilevered headlamp brow.
@@ -184,18 +221,20 @@ void spar(Geo g,float side,Mat titanium) {
         first=false;
     }
     skin(g,panel,sparProfile,titanium,side,first,true);
+    tailVents(g,side,panels);
 
     // The light guide sits on a dark reveal spanning both panel joints.
     std::vector<WraithSection> reveal,guide;
     for(const WraithSection& p : panels) {
         const float z=lerp(p.bottom,p.top,.54f);
         const float h=.003f+.009f*smooth(-1.047f,-.85f,p.x)*smooth(.916f,.75f,p.x);
-        reveal.push_back({p.x,p.outer-.007f,p.outer+.002f,z-h,z+h});
+        const bool end=p.x==panels.front().x || p.x==panels.back().x;
+        reveal.push_back({p.x,p.outer-.007f,p.outer+(end ? -.002f : .002f),z-h,z+h});
         const float r=.001f+.003f*smooth(-.614f,-.25f,p.x)*smooth(.9f,.7f,p.x);
         if(p.x>=-.614f && p.x<=.9f)
             guide.push_back({p.x,p.outer+.001f,p.outer+.0035f,z-r,z+r});
     }
-    skin(g,reveal,chamfer,joint,side);
+    skin(g,reveal,chamfer,joint,side,false,false);
     skin(g,guide,chamfer,cyan,side);
 }
 
@@ -314,21 +353,45 @@ void charger(Geo g) {
     }
     const V3 axis=unit(V3{-.062f,0,.173f});
     const V3 head{.587f,0,.802f};
-    g.tube(head-.035f*axis,head+.154f*axis,.052f,wraithGraphite,24);
+    g.tube(head-.035f*axis,head+.164f*axis,.052f,wraithGraphite,24);
     g.tube(head+.125f*axis,head+.139f*axis,.056f,bronze,24);
     g.tube(head-.019f*axis,head+.010f*axis,.058f,machined,24);
 }
 
-void pivotBearing(Geo g,V3 center,float side,float radius) {
+// Turn the lip back into the bearing bore. The recess and the hex drive
+// share a single rim so no stacked disc faces flash under a moving light.
+void pivotBearing(Geo g,V3 center,float side,float radius,float depth=.048f) {
     const V3 axis{0,side,0};
-    auto pin=[&](float a,float b,float r,Mat m,int facets=24) {
-        g.tube(center+axis*a,center+axis*b,r*radius,m,facets);
+    const int sides=radius>.029f ? 24 : 12;
+    const float relief=std::min(.011f,radius*.34f);
+    g.tube(center-depth*axis,center,radius,wraithGraphite,sides);
+    V2 prev{radius,0};
+    auto bevel=[&](float r,float h,Mat mat) {
+        const V2 next{r*radius,h*relief};
+        const V2 n=unit(right(prev-next));
+        for(int j=0;j<=sides;++j) {
+            const V2 d=dir(j==sides ? 0 : Tau*j/sides);
+            const V3 radial{d.x,0,-side*d.y};
+            const V3 normal=radial*n.x+axis*n.y;
+            const float u=float(j)/sides;
+            const auto k=g.vertex(center+radial*prev.x+axis*prev.y,normal,{u,0},mat);
+            g.vertex(center+radial*next.x+axis*next.y,normal,{u,1},mat);
+            if(j) {
+                g.face(k-2,k,k+1);
+                g.face(k-2,k+1,k-1);
+            }
+        }
+        prev=next;
     };
-    pin(-.048f,0,1,wraithGraphite);
-    pin(0,.005f,.83f,machined);
-    pin(.005f,.007f,.68f,joint);
-    pin(.007f,.010f,.53f,bronze);
-    pin(.010f,.011f,.27f,joint,6);
+    bevel(.91f,.46f,machined);
+    bevel(.82f,.46f,wraithGraphite);
+    bevel(.74f,.82f,bronze);
+    bevel(.61f,.82f,machined);
+    bevel(.57f,.16f,joint);
+    bevel(.33f,.16f,joint);
+    const V3 hub=center+axis*prev.y;
+    g.cone(center-.001f*axis,hub+.52f*relief*axis,.43f*radius,.37f*radius,bronze,6);
+    g.tube(hub+.40f*relief*axis,hub+.61f*relief*axis,.20f*radius,joint,6);
 }
 
 void brace(Geo g,V3 base,V3 tip,float radius) {
@@ -379,6 +442,113 @@ void socket(Geo g,float faceX,V2 a,V2 b,float width,Mat lens) {
     for(int j=1;j<7;++j) lamp.tri(prev[0],prev[j],prev[j+1],lens);
 }
 
+// The exterior sees the back of the instrument pod. Its two stays land
+// on the spars, leaving the air channel above the headlamp open.
+void instrumentPod(Geo g,Mat titanium) {
+    Geo pod=g.local({.674f,0,1.050f},0,-.394f);
+    constexpr WraithSection casework[]{
+        {0,-.115f,.115f,-.049f,.027f},
+        {.005f,-.123f,.123f,-.056f,.031f},
+        {.022f,-.126f,.126f,-.057f,.031f},
+        {.045f,-.117f,.117f,-.053f,.027f},
+        {.076f,-.092f,.092f,-.046f,.020f},
+        {.098f,-.067f,.067f,-.038f,.014f},
+        {.103f,-.061f,.061f,-.035f,.010f}
+    };
+    skin(pod,casework,oval,wraithGraphite);
+    constexpr WraithSection screen[]{
+        {-.005f,-.106f,.106f,-.041f,.019f},
+        {-.003f,-.109f,.109f,-.044f,.022f},
+        {.002f,-.111f,.111f,-.045f,.023f}
+    };
+    skin(pod,screen,chamfer,glass(0x112c31),1,true,false);
+    constexpr WraithSection hood[]{
+        {-.008f,-.108f,.108f,.021f,.025f},
+        {-.004f,-.116f,.116f,.020f,.029f},
+        {.006f,-.123f,.123f,.017f,.034f},
+        {.023f,-.124f,.124f,.012f,.035f},
+        {.056f,-.105f,.105f,.009f,.030f},
+        {.086f,-.071f,.071f,.008f,.021f},
+        {.097f,-.054f,.054f,.006f,.014f}
+    };
+    skin(pod,hood,chamfer,titanium);
+    socket(pod,.111f,{-.038f,-.013f},{.038f,-.013f},.020f,glass(0x0b222e));
+    for(float side : {-1.f,1.f}) {
+        const V3 lens{.111f,.024f*side,-.013f};
+        pod.tube(lens-V3{.002f,0,0},lens+V3{.002f,0,0},.008f,bronze,14);
+        pod.tube(lens+V3{.001f,0,0},lens+V3{.003f,0,0},.005f,glass(0x276080),12);
+        constexpr WraithSection stay[]{
+            {.600f,.089f,.114f,.905f,.929f},
+            {.620f,.079f,.124f,.898f,.980f},
+            {.653f,.073f,.123f,.905f,1.018f},
+            {.686f,.069f,.118f,.918f,1.022f},
+            {.731f,.065f,.105f,.892f,.983f},
+            {.770f,.060f,.093f,.881f,.925f},
+            {.788f,.056f,.084f,.871f,.900f}
+        };
+        skin(g,stay,chamfer,carbon,side);
+        const V3 anchor{.657f,side*.126f,.980f};
+        pivotBearing(g,anchor,side,.024f,.028f);
+        const V3 toe{.758f,side*.094f,.891f};
+        const V3 axis=unit(anchor-toe);
+        g.cone(anchor-.011f*axis,toe,.010f,.016f,machined,12,false);
+        g.cone(toe-.027f*axis,toe+.027f*axis,.023f,.019f,bronze,12);
+        g.tube(toe+.019f*axis,toe+.025f*axis,.0205f,joint,12,false);
+        const V3 gland{.529f,side*.145f,.937f};
+        const V3 cable=unit(V3{.01f,side*.138f,.142f});
+        g.tube(gland-.022f*cable,gland+.011f*cable,.016f,wraithGraphite,12);
+        g.cone(gland+.009f*cable,gland+.018f*cable,.014f,.009f,bronze,12);
+    }
+}
+
+// The controls and fingers are part of the rider. Sweep the guard below
+// the lever tips, then fold its outer end back to the bar-end weight.
+void handGuard(Geo g,float side,Mat titanium) {
+    const V3 hinge{.516f,side*.173f,1.030f};
+    const V3 root{.597f,side*.212f,1.012f};
+    const V3 end{.431f,side*.389f,1.016f};
+    g.cone(hinge,root,.018f,.012f,machined,12,false);
+    pivotBearing(g,hinge+V3{0,side*.016f,0},side,.024f,.032f);
+    pivotBearing(g,end,side,.020f,.011f);
+    constexpr WraithSection returnArm[]{
+        {.431f,.379f,.391f,1.005f,1.028f},
+        {.459f,.377f,.392f,1.001f,1.022f},
+        {.505f,.375f,.387f,.993f,1.015f},
+        {.526f,.373f,.383f,.994f,1.010f},
+        {.542f,.373f,.379f,.996f,1.007f}
+    };
+    skin(g,returnArm,chamfer,wraithGraphite,side,false,false);
+    const Geo wing=g.local(Frame{{},{0,side,0},{-side,0,0},Up});
+    constexpr WraithSection blade[]{
+        {.198f,.592f,.602f,1.005f,1.017f},
+        {.210f,.582f,.619f,.992f,1.027f},
+        {.232f,.579f,.626f,.979f,1.033f},
+        {.262f,.576f,.625f,.976f,1.034f},
+        {.295f,.568f,.612f,.977f,1.032f},
+        {.339f,.552f,.588f,.981f,1.025f},
+        {.367f,.533f,.567f,.985f,1.019f},
+        {.381f,.524f,.553f,.989f,1.014f},
+        {.389f,.522f,.540f,.994f,1.010f}
+    };
+    skin(wing,blade,sparProfile,titanium,-side);
+    constexpr WraithSection lip[]{
+        {.212f,.593f,.610f,.991f,1.000f},
+        {.234f,.581f,.609f,.975f,.991f},
+        {.263f,.575f,.604f,.968f,.986f},
+        {.296f,.567f,.594f,.968f,.986f},
+        {.337f,.551f,.574f,.976f,.990f},
+        {.370f,.531f,.552f,.981f,.995f},
+        {.384f,.521f,.541f,.987f,1.001f}
+    };
+    skin(wing,lip,chamfer,wraithGraphite,-side);
+    Geo inset=g.local({.626f,side*.259f,1.006f},side*.16f);
+    socket(inset,.006f,{-.027f,0},{.027f,0},.012f,glass(0x193944));
+    for(int i=-1;i<=1;++i) {
+        const float y=i*.016f;
+        inset.box({.006f,y,0},{.002f,.012f,.008f},cyan);
+    }
+}
+
 void optics(Geo g) {
     // Only the brake cassette spans the gap between the two trailing edges.
     constexpr WraithSection cassette[]{
@@ -401,6 +571,51 @@ void optics(Geo g) {
     for(float side : {-1.f,1.f}) {
         socket(g,.935f,{side*.084f,.747f},{side*.106f,.827f},.019f,glass(0x237182));
         socket(g,-1.065f,{side*.101f,.740f},{side*.101f,.850f},.021f,lit(0xff2416,3));
+    }
+}
+
+void coolantRail(Geo g,float side) {
+    // The header follows the tops of the cooling plates. The short feed
+    // bends down inboard of the front brace, behind the lower fairing.
+    constexpr WraithSection header[]{
+        {-.092f,.118f,.146f,.458f,.481f},
+        {-.068f,.110f,.158f,.448f,.492f},
+        {.074f,.108f,.166f,.459f,.505f},
+        {.240f,.102f,.164f,.471f,.516f},
+        {.287f,.098f,.159f,.470f,.513f},
+        {.312f,.093f,.141f,.478f,.500f}
+    };
+    skin(g,header,chamfer,wraithGraphite,side);
+    const V3 pipe[]{
+        {-.082f,side*.126f,.474f},{-.044f,side*.159f,.478f},
+        {.073f,side*.164f,.487f},{.245f,side*.162f,.500f},
+        {.278f,side*.158f,.499f},{.304f,side*.152f,.485f},
+        {.316f,side*.151f,.455f},{.323f,side*.149f,.367f},
+        {.338f,side*.138f,.293f},{.347f,side*.122f,.254f}
+    };
+    // Share the section at each bend, with local Y kept across the bike.
+    constexpr int facets=12;
+    for(std::size_t i=0;i<std::size(pipe);++i) {
+        const V3 p=pipe[i];
+        const V3 before=i ? unit(p-pipe[i-1]) : V3{};
+        const V3 after=i+1<std::size(pipe) ? unit(pipe[i+1]-p) : V3{};
+        const V3 axis=unit(before+after);
+        const V3 z=unit(cross(axis,V3{0,1,0}));
+        const V3 y=cross(z,axis);
+        for(int j=0;j<=facets;++j) {
+            const V2 d=dir(j==facets ? 0 : Tau*j/facets);
+            const V3 n=y*d.x+z*d.y;
+            const auto k=g.vertex(p+n*.009f,n,{float(i),float(j)/facets},bronze);
+            if(i && j) {
+                g.face(k-facets-2,k-facets-1,k);
+                g.face(k-facets-2,k,k-1);
+            }
+        }
+    }
+    for(int i : {1,3,6}) {
+        const V3 p=pipe[i],axis=unit(pipe[i+1]-pipe[i-1]);
+        g.tube(p-.011f*axis,p+.011f*axis,.014f,joint,12);
+        g.tube(p-.006f*axis,p+.006f*axis,.015f,machined,12);
     }
 }
 
@@ -450,9 +665,12 @@ void wraith(Geo g,const Spec& s) {
     battery(g);
     charger(g);
     saddle(g);
+    instrumentPod(g,titanium);
     for(float side : {-1.f,1.f}) {
         spar(g,side,titanium);
         frameLinks(g,side,titanium);
+        coolantRail(g,side);
+        handGuard(g,side,titanium);
     }
     optics(g);
 }

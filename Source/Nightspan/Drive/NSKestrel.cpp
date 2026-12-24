@@ -4,7 +4,9 @@ namespace night {
 namespace {
 
 constexpr Mat Shadow{0x080b10, .84f};
-constexpr Mat Carbon{0x1a2028, .34f, .29f};
+constexpr Mat Carbon{0x252d35, .31f, .32f};
+constexpr Mat Satin{0x919ca4, .27f, .68f, .055f};
+constexpr Mat Nickel{0xe7e3d9, .19f, .73f, .19f};
 constexpr Mat Gunmetal = steel(0x48505b);
 constexpr Mat Seal = rubber(0x111419);
 constexpr float Tail = -2.32f, Nose = 2.16f, Sill = .145f;
@@ -65,10 +67,16 @@ V3 flank(float x, float z) {
 V3 deck(float x, float t) {
     float h = shoulder(x), mid = crown(x);
     float bulge = smooth(.325f,.868f,t);
-    float roll = smooth(.765f,.92f,t)-smooth(.92f,1,t);
+    float turn=sat((t-.92f)/.08f);
+    float roll = smooth(.765f,.92f,t)*std::sqrt(std::max(0.f,1-turn*turn));
     float relief = smooth(.7f,1.2f,std::abs(x))*smooth(2.21f,1.66f,std::abs(x));
-    return {sweep(x,t), (width(x)-.014f)*t,
-            lerp(mid,h,bulge)+(.023f+.017f*relief)*roll-.026f*t*t*(1-bulge)};
+    float kick = .021f*smooth(-2.125f,Tail,x)*smooth(.99f,.63f,t);
+    float ridge = smooth(.95f,1.36f,x)*smooth(2.15f,1.70f,x);
+    float channel = smooth(.33f,.55f,t)*smooth(.73f,.55f,t);
+    float bevel=(.023f*smooth(-2.15f,Tail,x)-.029f*smooth(1.97f,Nose,x))*smooth(1,.81f,t);
+    return {sweep(x,t)+bevel, (width(x)-.014f)*t,
+            lerp(mid,h,bulge)+(.023f+.017f*relief)*roll-.026f*t*t*(1-bulge)
+            +kick+.022f*ridge*channel};
 }
 
 // Author the right half once. UVs accumulate distance in meters along each rail.
@@ -226,7 +234,9 @@ void doors(Geo g,const Spec& s,float rear,float front) {
         };
         int count = i%2 ? 24 : 8;
         join(g,1,paint,count,mouth,panel);
-        join(g,-1,paint,count,mouth,cove);
+        auto rim = [&](float t) {return lerp(mouth(t),cove(t),.65f);};
+        join(g,-1,paint,count,mouth,rim);
+        join(g,-1,Gunmetal,count,rim,cove);
         join(g,-1,Carbon,count,cove,throat);
     }
     skin(g,-1,Shadow,8,12,[&](float u,float v) {
@@ -235,10 +245,15 @@ void doors(Geo g,const Spec& s,float rear,float front) {
     });
     for (int j=0;j<3;++j) {
         float h=.37f+.16f*j;
-        skin(g,-1,Gunmetal,10,2,[&](float u,float v) {
-            auto p = intake(u,h);
-            return p+V3{-.023f*v,-.016f-.078f*v,.025f*v};
-        });
+        auto lip = [&](float u){return intake(u,h)-V3{.008f,.018f,0};};
+        auto ridge = [&](float u){return lip(u)+V3{0,.002f,.006f};};
+        auto foot = [&](float u){
+            auto p=intake(u,h);
+            return lerp(p,V3{-.855f+.28f*(p.x-rear),.668f,p.z+.045f},.45f);
+        };
+        join(g,-1,Satin,10,lip,ridge);
+        join(g,-1,Carbon,10,ridge,foot);
+        join(g,1,Gunmetal,10,lip,foot);
     }
     V3 grip=sidePoint(-.23f,.858f);
     g.ellipsoid(grip,{.085f,.008f,.013f},Seal,14,6);
@@ -270,7 +285,21 @@ void lowerBody(Geo g,const Spec& s) {
             p.z = .108f;
             return p;
         };
-        join(g,1,Carbon,24,rim,edge);
+        if (limits.x<0 && limits.y>0) {
+            // Turn up the ends of the rocker at the mouths of the wheel wells.
+            auto crestLine = [&](float u) {
+                float lift=.012f+.068f*smooth(.30f,0,u)+.035f*smooth(.80f,1,u);
+                return flank(lerp(limits.x,limits.y,u),Sill+lift);
+            };
+            auto crease = [&](float u){return lerp(crestLine(u),edge(u),.72f)+V3{0,.007f,0};};
+            join(g,1,Carbon,24,crestLine,crease);
+            join(g,1,Gunmetal,24,crease,edge);
+            for (float end : {0.f,1.f}) {
+                V3 a=rim(end), b=crestLine(end), c=crease(end), d=edge(end);
+                if (end==0) g.quad(a,b,c,d,Carbon);
+                else g.quad(a,d,c,b,Carbon);
+            }
+        } else join(g,1,Carbon,24,rim,edge);
         join(g,1,Carbon,24,edge,bottom);
         join(g,1,Shadow,24,bottom,floor);
         if (limits.x==Tail) {
@@ -302,34 +331,139 @@ V3 screenBase(bool front,float t) {
     return coaming((front ? CabinFront : CabinBack)+bow,t);
 }
 
+// Both openings are cut out of the deck. Parameter u runs forward in the
+// duct. The slats face away from the cabin on each end of the car.
+template<class SurfaceFn>
+void extractor(Geo g, Mat paint, bool front, SurfaceFn mouth) {
+    const int across = front ? 6 : 15, along = front ? 10 : 24;
+    auto throat = [&](float u,float v) {
+        auto p=mouth(lerp(.014f,.986f,u),lerp(front ? .047f : 0.f,front ? .953f : .978f,v));
+        return p-Up*(front ? .038f : .059f);
+    };
+    for (int i=0;i<4;++i) {
+        if (!front && i==0) continue;
+        auto rim = [&](float t) { V2 p=perimeter(i,t); return mouth(p.x,p.y); };
+        auto inner = [&](float t) { V2 p=perimeter(i,t); return throat(p.x,p.y); };
+        auto chamfer = [&](float t) {
+            auto p=lerp(rim(t),inner(t),.32f);
+            p.z=rim(t).z-.003f;
+            return p;
+        };
+        int count=i%2 ? across : along;
+        join(g,1,paint,count,rim,chamfer);
+        join(g,1,Carbon,count,chamfer,inner);
+    }
+    skin(g,1,Shadow,along,across,throat);
+    int count=front ? 3 : 7;
+    for (int i=0;i<count;++i) {
+        auto blade = [&](float u,float v) {
+            float bow=front ? .035f*v : .13f*v*v;
+            float t=(i+.07f+.78f*(front ? 1-u : u)+bow)/count;
+            float rise=front ? .006f : .034f-.024f*v*v;
+            return mouth(t,lerp(front ? .052f : .032f,.952f,v))
+                   +Up*lerp(rise,front ? -.020f : -.028f,u*u);
+        };
+        auto lip = [&](float v) { return blade(0,v); };
+        float sign=front ? -1.f : 1.f;
+        auto bevel = [&](float v) { return lip(v)+V3{-.003f*sign,0,-.004f}; };
+        auto hem = [&](float v) { return bevel(v)+V3{.006f*sign,0,-.010f}; };
+        skin(g,sign,Carbon,3,across,blade);
+        join(g,sign,Satin,across,lip,bevel);
+        join(g,sign,Gunmetal,across,bevel,hem);
+        for (float end : {0.f,1.f}) {
+            auto side = [&](float u) { return blade(u,end); };
+            auto foot = [&](float u) {
+                auto p=side(u);
+                p.z=throat((i+(front ? 1-u : u))/count,end).z;
+                return p;
+            };
+            join(g,end==0 ? -sign : sign,Carbon,3,side,foot);
+        }
+    }
+    if (front) return;
+    // An arched central rib carries the inner ends of both banks of slats.
+    auto rib = [&](float u,float v) {
+        float lift=.046f-.011f*std::pow(2*u-1,8.f);
+        return mouth(lerp(.006f,.991f,u),.032f*v)+Up*(lift-.009f*v*v);
+    };
+    skin(g,1,Carbon,along,3,rib);
+    join(g,1,Gunmetal,along,[&](float u){return rib(u,1);},
+                             [&](float u){return throat(u,.032f);});
+    for (float end : {0.f,1.f})
+        join(g,end==0 ? 1 : -1,Carbon,3,[&](float v){return rib(end,v);},
+                                       [&](float v){return throat(end,.032f*v);});
+}
+
+V3 fascia(float x,float t,float z) {
+    return {sweep(x,t),flank(x,z).y*t,z};
+}
+
+void brow(Geo g,Mat paint,bool front,int n,float from,float to) {
+    float x=front ? Nose : Tail;
+    float z=front ? .429f : .738f;
+    skin(g,front ? 1 : -1,paint,n,8,[&](float t,float v) {
+        float u=lerp(from,to,t);
+        V3 p=fascia(x,u,z), q=deck(x,u);
+        float bend=lerp(front ? -.006f : .004f,-.017f,smooth(.90f,1,u));
+        V3 control={p.x,flank(x,q.z-.017f).y*u,q.z+bend};
+        V3 point=lerp(lerp(p,control,v),lerp(control,q,v),v);
+        point.y=lerp(point.y,flank(x,point.z).y*u,smooth(.93f,1,u));
+        return point;
+    });
+}
+
+void hoodPanel(Geo g,Mat paint,bool front) {
+    float start=front ? CabinFront : CabinBack;
+    float end=front ? Nose : Tail;
+    float part=Waist/(width(start)-.014f);
+    int sign=front ? 1 : -1;
+    auto panel = [&](float u,float v) {
+        float bow=(front ? .178f : -.106f)*sat(1-v*v);
+        float x=lerp(start+bow,end,u);
+        float t=v*lerp(Waist/(width(start+bow)-.014f),part,u);
+        return deck(x,t);
+    };
+    auto edge = [&](float u) { return front ? .710f+.132f*u : .590f+.156f*u; };
+    float a=front ? .210f : .046f, b=front ? .495f : .841f;
+    float left=front ? .34f : 0.f, right=front ? .72f : 1.f;
+    auto band = [&](float lo,float hi,int n,bool opening,bool seam) {
+        // Carry each transverse strip around the rolled nose and tail with
+        // the identical boundary samples. Otherwise the curved seams open up.
+        auto strip = [&](int m,Mat mat,auto span) {
+            skin(g,sign,mat,n,m,[&](float u,float v) {
+                float x=lerp(lo,hi,u);
+                return panel(x,span(x,v));
+            });
+            if (hi==1) brow(g,paint,front,m,part*span(1,0),part*span(1,1));
+        };
+        Mat finish=seam ? Seal : paint;
+        if (front) strip(5,finish,[&](float x,float v){return left*v*edge(x);});
+        if (!opening) strip(front ? 6 : 15,finish,[&](float x,float v){return lerp(left,right,v)*edge(x);});
+        if (front) strip(4,finish,[&](float x,float v){return lerp(right,1.f,v)*edge(x);});
+        strip(1,front && hi<=.899f ? Seal : paint,[&](float x,float v){return edge(x)+.005f*v;});
+        strip(6,paint,[&](float x,float v){return lerp(edge(x)+.005f,1.f,v);});
+        strip(8,paint,[&](float,float v){return lerp(1.f,1.f/part,v);});
+    };
+    band(0,a,front ? 7 : 2,false,false);
+    band(a,b,front ? 10 : 24,true,false);
+    if (front) {
+        band(b,.895f,13,false,false);
+        band(.895f,.899f,1,false,true);
+        band(.899f,1,4,false,false);
+    } else band(b,1,6,false,false);
+    extractor(g,paint,front,[&](float u,float v) {
+        float x=lerp(a,b,front ? u : 1-u);
+        return panel(x,lerp(left,right,v)*edge(x));
+    });
+}
+
 void upperBody(Geo g, Mat paint) {
     skin(g,1,paint,52,9,[](float u,float v) {
         float x = lerp(CabinBack,CabinFront,u);
         return deck(x,lerp(Waist/(width(x)-.014f),1.f,v));
     });
-    for (bool front : {false,true}) {
-        float end = front ? Nose : Tail;
-        float start = front ? CabinFront : CabinBack;
-        auto hood = [&](float u,float v) {
-            float x = lerp(start,end,u);
-            float part = Waist/(width(start)-.014f);
-            float bow = (front ? .178f : -.106f)*sat(1-v*v/(part*part));
-            x += bow*(1-u);
-            float t = lerp(v*Waist/((width(start+bow)-.014f)*part),v,u);
-            return deck(x,t);
-        };
-        // One boundary rail at the corner of the windscreen.
-        float part=Waist/(width(start)-.014f);
-        skin(g,front ? 1 : -1,paint,32,17,[&](float u,float v) { return hood(u,v*part); });
-        skin(g,front ? 1 : -1,paint,32,8,[&](float u,float v) { return hood(u,lerp(part,1.f,v)); });
-        if (!front) continue;
-        skin(g,1,Seal,32,1,[&](float u,float v) {
-            return hood(.893f*u,.569f+.109f*u+.0035f*v)+Up*.0012f;
-        });
-        skin(g,1,Seal,1,18,[&](float u,float v) {
-            return hood(.893f+.0025f*u,.681f*v)+Up*.0012f;
-        });
-    }
+    hoodPanel(g,paint,false);
+    hoodPanel(g,paint,true);
 }
 
 V3 roof(float u,float t) {
@@ -409,7 +543,7 @@ void canopy(Geo g, Mat paint) {
     });
 }
 
-void engineBay(Geo g,Mat paint) {
+void buttress(Geo g,Mat paint) {
     // The rails are closed on all four sides, with daylight beneath the span.
     auto bridge = [](float u,float v) {
         float a=Tau*v;
@@ -421,11 +555,9 @@ void engineBay(Geo g,Mat paint) {
         float dz=(.029f+.038f*u+.009f*lift)*std::sin(a)-.36f*dy;
         return V3{x,y+dy,z+dz};
     };
-    skin(g,-1,Carbon,32,18,bridge);
-    skin(g,-1,paint,32,4,[&](float u,float v) {
-        auto p=bridge(u,.051f+.127f*v);
-        return p+V3{0,.0015f,.0015f};
-    });
+    // Share the crown edge with the exposed carbon return.
+    skin(g,-1,paint,32,6,[&](float u,float v) {return bridge(u,v/3);});
+    skin(g,-1,Carbon,32,12,[&](float u,float v) {return bridge(u,(1+2*v)/3);});
     for (float end : {0.f,1.f}) {
         V3 hub = (bridge(end,0)+bridge(end,.5f))*.5f;
         for (int i=0;i<18;++i) {
@@ -434,39 +566,6 @@ void engineBay(Geo g,Mat paint) {
             g.tri(hub,a,b,Carbon);
         }
     }
-    auto tray = [](float u,float v) {
-        float x=lerp(-2.075f,-.958f,u);
-        return deck(x,v*(.521f-.063f*u)/(width(x)-.014f))+Up*.006f;
-    };
-    skin(g,1,Shadow,22,10,tray);
-    for (int i=0;i<8;++i) {
-        float start = .016f+.121f*i;
-        auto fin = [&](float u,float v) {
-            return tray(start+.094f*u+.021f*v*v,.015f+.966f*v)
-                   +Up*(.006f+.044f*(1-u)*(.95f-.47f*v*v));
-        };
-        skin(g,1,Carbon,3,12,fin);
-        auto lip = [&](float t) { return fin(0,t); };
-        auto fold = [&](float t) { return lip(t)+V3{.002f,0,-.006f}; };
-        join(g,1,Gunmetal,12,lip,fold);
-    }
-    skin(g,1,Carbon,24,2,[&](float u,float v) {
-        return tray(u,.019f*v)+Up*(.058f-.006f*v-.056f*std::pow(2*u-1,8.f));
-    });
-}
-
-V3 fascia(float x,float t,float z) {
-    return {sweep(x,t),flank(x,z).y*t,z};
-}
-
-void brow(Geo g,Mat paint,bool front) {
-    float x=front ? Nose : Tail;
-    float z=front ? .429f : .738f;
-    skin(g,front ? 1 : -1,paint,32,6,[&](float u,float v) {
-        V3 p=fascia(x,u,z), q=deck(x,u);
-        V3 control={q.x,flank(x,q.z-.017f).y*u,q.z-.013f};
-        return lerp(lerp(p,control,v),lerp(control,q,v),v);
-    });
 }
 
 // A cut through the fascia, with a rolled painted edge, a full return and
@@ -497,24 +596,94 @@ void recess(Geo g, Mat paint, float x, float low,float high,float depth,
     }
 }
 
-void grille(Geo g,float x,float span,float low,float high,float pitch) {
-    for (int sign : {-1,1}) {
-        for (float y=-.24f;y<span+.24f;y+=pitch) {
-            auto line = [&](float t) { return y+sign*t*(high-low)*.76f; };
-            float a=-y/(line(1)-y), b=(span-y)/(line(1)-y);
-            if (a>b) std::swap(a,b);
-            a=sat(a); b=sat(b);
-            if (b-a<.01f) continue;
-            auto bar = [&](float t,float offset) {
-                return V3{x+.0011f*sign,line(t)+offset,lerp(low,high,t)};
+// A pressed mesh. Each cell owns half of the web to its neighbours.
+// The chamfer catches light along the lower edge of each punched hole.
+void honeycomb(Geo g,bool front) {
+    constexpr float root3=.8660254f;
+    constexpr std::array corners{V2{root3,.5f},V2{0,1},V2{-root3,.5f},
+                                 V2{-root3,-.5f},V2{0,-1},V2{root3,-.5f}};
+    float radius=front ? .018f : .022f;
+    float pitch=2*root3*radius;
+    for (int row=0;row<(front ? 3 : 5);++row) {
+        float z=(front ? .203f : .363f)+row*1.5f*radius;
+        float first=front ? (row%2 ? 0.f : .5f)*pitch : .185f+(row%2 ? 1.f : .5f)*pitch;
+        float bound=front ? .502f-.030f*row : .557f;
+        for (float y=first;y+pitch*.5f<bound;y+=pitch) {
+            auto corner = [&](int k,float scale,float setback) {
+                auto yz=V2{y,z}+corners[k]*(radius*scale);
+                float x=front ? sweep(Nose,yz.x/.864f)-.085f-setback : -2.209f+setback;
+                return V3{x,yz.x,yz.y};
             };
-            if (x>0) g.quad(bar(a,0),bar(a,.003f),bar(b,.003f),bar(b,0),Gunmetal);
-            else g.quad(bar(a,0),bar(b,0),bar(b,.003f),bar(a,.003f),Gunmetal);
+            for (int i=0;i<6;++i) {
+                if (y==0 && i>=1 && i<=3) continue;
+                int j=(i+1)%6;
+                Mat web=i==4 ? Satin : steel(0x65707b,.40f);
+                auto a=corner(i,1,0), b=corner(j,1,0);
+                auto c=corner(j,.85f,.0025f), d=corner(i,.85f,.0025f);
+                if (front) g.quad(a,b,c,d,web);
+                else g.quad(a,d,c,b,web);
+                if (i!=3 && i!=4) continue;
+                auto l=corner(i,.85f,front ? .033f : .020f);
+                auto r=corner(j,.85f,front ? .033f : .020f);
+                if (front) g.quad(d,c,r,l,Carbon);
+                else g.quad(d,l,r,c,Carbon);
+            }
         }
     }
 }
 
+// The same folded wing is cast into the tail and stamped into the bonnet.
+void crest(Geo g,bool front) {
+    auto p=[&](float y,float z,float height) {
+        if (!front) return V3{-2.278f-height,y,.624f+z};
+        float x=2.006f-.70f*z;
+        return deck(x,.62f*y/(width(x)-.014f))+Up*(.001f+.42f*height);
+    };
+    auto a=p(.004f,0,.015f), b=p(.004f,.041f,.016f), c=p(.126f,.077f,.004f);
+    auto d=p(.075f,.024f,.005f), e=p(.012f,.030f,.022f);
+    auto foot=[&](V3 v) {
+        if (!front) return V3{-2.274f,v.y,v.z};
+        v.z=deck(v.x,v.y/(width(v.x)-.014f)).z-.002f;
+        return v;
+    };
+    auto facet=[&](V3 l,V3 r,Mat finish) {
+        if (front) std::swap(l,r);
+        g.tri(l,r,e,finish);
+        g.quad(l,foot(l),foot(r),r,Gunmetal);
+    };
+    facet(a,b,Satin);
+    facet(b,c,Nickel);
+    facet(c,d,steel(0xb9c4cc,.21f));
+    facet(d,a,Nickel);
+}
+
+void lampCarrier(Geo g) {
+    // Smoked metal plinth, set behind the independently switched lenses.
+    auto surface=[](float y,float z) {
+        return V3{-2.278f+.013f*smooth(.12f,.35f,y)+.010f*smooth(.73f,.86f,y),y,z};
+    };
+    auto lower=[&](float u){return surface(.863f*u,.605f+.009f*smooth(.35f,0,u));};
+    auto upper=[&](float u){return surface(.863f*u,.712f+.009f*smooth(.10f,.60f,u));};
+    join(g,-1,{0x232a34,.205f,.48f},24,lower,upper);
+    auto floor=[&](float u){return lower(u)+V3{.033f,0,-.011f};};
+    auto cap=[&](float u){return upper(u)+V3{.033f,0,.008f};};
+    auto lip=[&](float u){return lower(u)-V3{.002f,0,.004f};};
+    join(g,1,Satin,24,lower,lip);
+    join(g,1,Gunmetal,24,lip,floor);
+    join(g,-1,Carbon,24,upper,cap);
+    g.quad(lip(1),upper(1),cap(1),floor(1),Carbon);
+    for (int i=0;i<3;++i) {
+        float z=.637f+.021f*i;
+        V3 a=surface(.134f+.019f*i,z), b=surface(.296f+.018f*i,z+.008f);
+        auto ridge=V3{-.011f,0,.005f};
+        g.quad(a,a+ridge,b+ridge,b,steel(0x707c87,.25f));
+        g.quad(a+ridge,a+.011f*Up,b+.011f*Up,b+ridge,Gunmetal);
+    }
+    crest(g,false);
+}
+
 void rearLamps(Geo g) {
+    lampCarrier(g);
     auto strip = [&](V2 a,V2 b,float height,Mat lens) {
         V2 dir2=unit(b-a), normal=right(dir2);
         auto point = [&](float u,float v,float w,float x) {
@@ -539,16 +708,7 @@ void rearLamps(Geo g) {
     strip({.455f,.634f},{.860f,.634f},.032f,{0x6b0d12,.18f,.44f});
     strip({.306f,.634f},{.401f,.634f},.026f,steel(0x68707a,.17f));
     strip({.382f,.658f},{.453f,.694f},.017f,red);
-    strip({.401f,.667f},{.454f,.667f},.010f,red);
-    strip({.454f,.667f},{.747f,.667f},.009f,red);
-    for (int i=0;i<10;++i) {
-        float y=.473f+i*.0405f;
-        g.quad({-2.291f,y,.686f},{-2.291f,y,.704f},{-2.291f,y+.007f,.704f},
-               {-2.291f,y+.002f,.686f},lit(0xff5c31,3));
-    }
-    // The center emblem folds around a narrow shadow gap.
-    g.tri({-2.296f,.004f,.628f},{-2.292f,.004f,.672f},{-2.284f,.117f,.703f},steel(0xb1b7bb));
-    g.tri({-2.296f,.004f,.628f},{-2.284f,.117f,.703f},{-2.278f,.073f,.654f},Gunmetal);
+    strip({.436f,.667f},{.747f,.667f},.009f,red);
 }
 
 void exhaust(Geo g) {
@@ -560,11 +720,33 @@ void exhaust(Geo g) {
         join(g,-1,mat,32,[&](float u){return ring(u,r0,x0);},
                          [&](float u){return ring(u,r1,x1);});
     };
-    shell(.096f,-2.235f,.088f,-2.269f,steel(0x59565a));
-    shell(.088f,-2.269f,.080f,-2.269f,steel(0x989491));
-    shell(.080f,-2.269f,.078f,-2.222f,Shadow);
-    shell(.068f,-2.217f,.065f,-2.297f,steel(0x91867c));
-    shell(.065f,-2.297f,.062f,-2.300f,steel(0xe1d9d2));
+    // A deep rolled shield surrounds a separate thin-wall titanium outlet.
+    shell(.095f,-2.178f,.095f,-2.241f,Carbon);
+    shell(.095f,-2.241f,.090f,-2.267f,steel(0x81776f));
+    shell(.090f,-2.267f,.086f,-2.273f,Nickel);
+    shell(.086f,-2.273f,.084f,-2.272f,Satin);
+    shell(.081f,-2.270f,.079f,-2.269f,Satin);
+    // Alternate recessed cooling slots with bridges on the annular shield.
+    for (int i=0;i<32;++i) {
+        float u=i/32.f, v=(i+1)/32.f;
+        V3 a=ring(u,.084f,-2.272f), b=ring(v,.084f,-2.272f);
+        V3 c=ring(v,.081f,-2.270f), d=ring(u,.081f,-2.270f);
+        if (i%2==0) {
+            g.quad(a,d,c,b,Satin);
+            continue;
+        }
+        V3 inset{.006f,0,0};
+        g.quad(a+inset,d+inset,c+inset,b+inset,Shadow);
+        g.quad(a,a+inset,b+inset,b,Gunmetal);
+        g.quad(d,c,c+inset,d+inset,Gunmetal);
+        g.quad(a,d,d+inset,a+inset,Gunmetal);
+        g.quad(b,b+inset,c+inset,c,Gunmetal);
+    }
+    shell(.079f,-2.269f,.078f,-2.222f,Shadow);
+    shell(.078f,-2.222f,.068f,-2.217f,Carbon);
+    shell(.068f,-2.217f,.067f,-2.258f,steel(0x514d60));
+    shell(.067f,-2.258f,.065f,-2.292f,steel(0xa28972));
+    shell(.065f,-2.292f,.062f,-2.300f,Nickel);
     shell(.062f,-2.300f,.056f,-2.296f,steel(0xb8a698));
     shell(.056f,-2.296f,.052f,-2.266f,steel(0x453a38));
     shell(.052f,-2.266f,.048f,-2.238f,Shadow);
@@ -582,7 +764,9 @@ void diffuser(Geo g,Mat paint) {
     skin(g,-1,Carbon,16,9,ramp);
     auto lip = [&](float t) { return ramp(t,1); };
     auto top = [&](float t) { return fascia(Tail,t*.914f,.322f); };
-    join(g,-1,Carbon,16,lip,top);
+    auto fold = [&](float u) { return lerp(lip(u),top(u),.35f)+V3{.002f,0,0}; };
+    join(g,-1,Gunmetal,16,lip,fold);
+    join(g,-1,Carbon,16,fold,top);
     for (float k : {.322f,.99f}) {
         auto vane = [&](float u,float v,float d) {
             auto p=ramp(k,u);
@@ -593,7 +777,7 @@ void diffuser(Geo g,Mat paint) {
         };
         for (float d : {-.006f,.006f})
             skin(g,d>0 ? -1 : 1,Carbon,10,1,[&](float u,float v) { return vane(u,v,d); });
-        skin(g,1,Gunmetal,1,1,[&](float u,float v) { return vane(1,v,.012f*u-.006f); });
+        skin(g,1,Satin,1,1,[&](float u,float v) { return vane(1,v,.012f*u-.006f); });
         skin(g,1,Gunmetal,10,1,[&](float u,float v) { return vane(u,1,.012f*v-.006f); });
     }
     skin(g,-1,paint,6,8,[&](float u,float v) {
@@ -604,7 +788,6 @@ void diffuser(Geo g,Mat paint) {
 }
 
 void stern(Geo g,Mat paint) {
-    brow(g,paint,false);
     recess(g,paint,Tail,.583f,.738f,.075f,.954f,.966f);
     skin(g,-1,paint,30,4,[](float u,float v) {
         auto p=fascia(Tail,u,lerp(.537f,.583f,v));
@@ -612,51 +795,127 @@ void stern(Geo g,Mat paint) {
         return p;
     });
     recess(g,paint,Tail,.322f,.537f,.128f,.914f,.956f);
-    grille(g,-2.218f,.813f,.335f,.524f,.032f);
+    honeycomb(g,false);
     rearLamps(g);
     exhaust(g);
     diffuser(g,paint);
 }
 
 void headlamp(Geo g) {
-    auto light = [](float u,float v) {
-        float t=.604f+.328f*u;
-        float z=.392f+.011f*u+.021f*(v-.5f)*(1-.57f*u);
-        return fascia(Nose,t,z)-V3{.023f,0,0};
+    // Keep the reflector bowls normal to the swept corner of the nose.
+    auto lens=[](float u,float v,float depth) {
+        float t=.493f+.437f*u+(.047f-.068f*u)*(1-v);
+        float z=lerp(.354f+.020f*u,.415f+.003f*u,v);
+        return fascia(Nose,t,z)-V3{depth,0,0};
     };
-    skin(g,1,lit(0xfff8ec,8),16,2,light);
-    for (int i=0;i<3;++i) {
-        auto optic=light(.12f+.202f*i,0)-V3{.012f,0,.014f};
-        g.ellipsoid(optic,{.014f,.024f,.009f},steel(0xb4c8d6,.17f),10,5);
-        g.ellipsoid(optic+V3{.007f,0,0},{.011f,.016f,.007f},lit(0xd8eaff,5),10,5);
+    auto back=[&](float u,float v){return lens(u,v,.065f);};
+    skin(g,1,{0x131f2b,.17f,.42f},20,3,back);
+    for (int i=0;i<4;++i) {
+        auto rim = [&](float t,float inset,float depth) {
+            auto p=perimeter(i,t);
+            return lens(lerp(inset*.19f,1-inset*.19f,p.x),lerp(inset,1-inset,p.y),depth);
+        };
+        auto socket=[&](float t){return rim(t,0,.084f);};
+        auto edge=[&](float t){return rim(t,0,.019f);};
+        auto fold=[&](float t){return rim(t,.052f,.015f);};
+        auto bowl=[&](float t){return rim(t,.102f,.065f);};
+        int count=i%2 ? 3 : 20;
+        join(g,1,Carbon,count,socket,edge);
+        join(g,1,Satin,count,edge,fold);
+        join(g,1,steel(0x384452,.19f),count,fold,bowl);
     }
-    auto under = [&](float u) { return light(u,0); };
-    auto rim = [&](float u) { return under(u)+V3{-.022f,0,-.005f}; };
-    join(g,-1,Gunmetal,16,under,rim);
+    // Three independent projectors. The glass swells out of an inset bezel.
+    for (int i=0;i<3;++i) {
+        auto ring=[&](float angle,float radius,float depth) {
+            V2 xy=dir(angle*Tau)*radius;
+            return lens(.145f+.215f*i+.089f*xy.x,.342f+.214f*xy.y,depth);
+        };
+        auto step=[&](float r0,float d0,float r1,float d1,Mat m) {
+            join(g,1,m,12,[&](float t){return ring(t,r0,d0);},
+                          [&](float t){return ring(t,r1,d1);});
+        };
+        step(1,.065f,.98f,.029f,Gunmetal);
+        step(.98f,.029f,.81f,.025f,Nickel);
+        step(.81f,.025f,.71f,.033f,steel(0x314963,.14f));
+        step(.71f,.033f,.53f,.026f,lit(0x93c7fa,3));
+        V3 center=ring(0,0,.023f);
+        for (int j=0;j<12;++j)
+            g.tri(center,ring(j/12.f,.53f,.026f),ring((j+1)/12.f,.53f,.026f),lit(0xddeeff,7));
+    }
+    auto guide=[&](float u,float v) {
+        float y=.038f+.908f*u;
+        return lens(y,.627f+.199f*v+.036f*u,.021f-.004f*std::sin(Pi*v));
+    };
+    skin(g,1,lit(0xfff8ec,8),20,3,guide);
+    for (int i=0;i<4;++i) {
+        auto face=[&](float t){auto p=perimeter(i,t); return guide(p.x,p.y);};
+        auto base=[&](float t){return face(t)-V3{.044f,0,0};};
+        join(g,-1,steel(0x92b2c7,.16f),i%2 ? 3 : 20,face,base);
+    }
+    for (int i=0;i<5;++i) {
+        float u=.702f+.046f*i;
+        auto a=lens(u,.212f,.063f), b=lens(u+.025f,.542f,.063f);
+        V3 depth{.032f,0,0};
+        g.quad(a,a+depth,b+depth,b,Gunmetal);
+        g.quad(a+depth,a+depth+V3{0,.005f,0},b+depth+V3{0,.005f,0},b+depth,Satin);
+    }
+}
+
+// The thin split intake runs into the inner ends of the lamp castings.
+void noseVanes(Geo g) {
+    for (int i=0;i<2;++i) {
+        auto tip=[&](float u) {
+            float z=.373f+.021f*i+.006f*u*u;
+            float t=u*(.540f-.047f*(z-.354f)/.061f);
+            return fascia(Nose,t,z)-V3{.023f+.017f*u*u,0,0};
+        };
+        auto ridge=[&](float u){return tip(u)+V3{-.002f,0,.004f};};
+        auto back=[&](float u){return tip(u)+V3{-.059f,0,.009f};};
+        join(g,1,steel(0x69747e,.25f),14,tip,ridge);
+        join(g,1,Carbon,14,ridge,back);
+        join(g,-1,Carbon,14,tip,back);
+    }
+}
+
+void brakeDuct(Geo g,Mat paint) {
+    auto pillar = [](float u,float v) {
+        auto p=fascia(Nose,.604f+.069f*u-.096f*v,lerp(.167f,.286f,v));
+        p.x-=.012f+.014f*std::sin(Pi*u);
+        return p;
+    };
+    skin(g,1,paint,6,10,pillar);
+    for (float side : {0.f,1.f}) {
+        auto face = [&](float t){return pillar(side,t);};
+        auto back = [&](float t){return face(t)-V3{.110f,0,0};};
+        join(g,side==0 ? 1 : -1,Carbon,10,face,back);
+    }
+    for (int i=0;i<2;++i) {
+        auto wing = [&](float u) {
+            float z=.204f+.036f*i+.012f*u*u;
+            float inner=.673f-.096f*(z-.167f)/.119f;
+            return fascia(Nose,lerp(inner,.922f,u),z)-V3{.038f,0,0};
+        };
+        auto arris=[&](float u){return wing(u)+V3{.003f,0,.006f};};
+        auto back=[&](float u){return wing(u)+V3{-.052f,0,.022f};};
+        join(g,1,Satin,12,wing,arris);
+        join(g,1,Carbon,12,arris,back);
+        join(g,-1,Gunmetal,12,wing,back);
+    }
 }
 
 void nose(Geo g,Mat paint) {
-    brow(g,paint,true);
     recess(g,paint,Nose,.347f,.429f,.080f,.947f,.962f);
+    noseVanes(g);
     headlamp(g);
+    crest(g,true);
     skin(g,1,paint,24,4,[](float u,float v) {
         auto p=fascia(Nose,u,lerp(.286f,.347f,v));
         p.x-=.009f*std::sin(Pi*v)*(1-u);
         return p;
     });
     recess(g,paint,Nose,.167f,.286f,.112f,.903f,.959f);
-    grille(g,Nose-.092f,.49f,.179f,.276f,.027f);
-    skin(g,1,paint,6,10,[](float u,float v) {
-        auto p=fascia(Nose,.604f+.069f*u-.096f*v,lerp(.167f,.286f,v));
-        p.x-=.024f*std::sin(Pi*u);
-        return p;
-    });
-    for (int i=0;i<2;++i) {
-        skin(g,1,Carbon,12,2,[&](float u,float v) {
-            auto p=fascia(Nose,.650f+.264f*u-.033f*i,.205f+.036f*i+.012f*v);
-            return p-V3{.039f+.023f*v,0,0};
-        });
-    }
+    honeycomb(g,true);
+    brakeDuct(g,paint);
     auto top=[](float t) {return fascia(Nose,t,.167f);};
     auto edge=[](float t) {
         auto p=fascia(Nose,t,.141f);
@@ -665,7 +924,9 @@ void nose(Geo g,Mat paint) {
     auto bottom=[&](float t) {return edge(t)-Up*.034f;};
     auto tray=[](float t) {return V3{1.738f,.911f*t,.108f};};
     join(g,-1,paint,28,top,edge);
-    join(g,-1,Carbon,28,edge,bottom);
+    auto bevel=[&](float t){return edge(t)-V3{.002f,0,.005f};};
+    join(g,-1,Gunmetal,28,edge,bevel);
+    join(g,-1,Carbon,28,bevel,bottom);
     join(g,-1,Shadow,28,bottom,tray);
     g.quad(edge(1),bottom(1),tray(1),tray(1)+Up*.034f,Carbon);
 }
@@ -696,7 +957,7 @@ void kestrel(Geo g,const Spec& s) {
     lowerBody(body,s);
     upperBody(body,paint);
     canopy(body,paint);
-    engineBay(body,paint);
+    buttress(body,paint);
     stern(body,paint);
     nose(body,paint);
     mirror(body,paint);
