@@ -1,4 +1,5 @@
 #include "Host/NSUpload.h"
+#include "Host/NSBackdrop.h"
 #include "Async/Async.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/SceneCaptureComponentCube.h"
@@ -32,7 +33,7 @@ float distanceToCell(V2 offset) {
 
 std::size_t residentBytes(const Mesh& mesh) {
     // The procedural component keeps its own vertices alongside the render buffers.
-    return mesh.vertices.size() * (sizeof(FProcMeshVertex) + 64)
+    return mesh.vertices.size() * (sizeof(FProcMeshVertex) + 80)
          + mesh.indices.size() * sizeof(std::uint32_t) * 3 + 8192;
 }
 
@@ -45,7 +46,7 @@ struct SceneCell;
 // Batch distant scenery into 512 m blocks, or 256 m in dense areas.
 struct Backdrop {
     std::vector<SceneCell*> members;
-    UProceduralMeshComponent* component = nullptr;
+    UNightspanBackdropComponent* component = nullptr;
     std::size_t sourceBytes = 0;
     bool dirty = true;
 };
@@ -394,12 +395,15 @@ class StreamedScene final : public Scene {
 
     void publishSkyline(Backdrop& block, bool initial) {
         block.dirty = false;
-        if (!block.component && !horizon.empty()) block.component = upload->create(false);
+        if (!block.component && !horizon.empty()) block.component = upload->createBackdrop();
         const Cell& anchor = *block.members.front()->source;
         if (block.component) upload->set(block.component,horizon,{cellCenter(anchor.x,anchor.y),0});
         if (initial) {
             block.sourceBytes = horizon.bytes();
-            skylineReserve += residentBytes(horizon);
+            // The packed backdrop retains the original vertex stream and
+            // a GPU-only 36-byte stream. Leave room for 32-bit index blocks.
+            skylineReserve += horizon.bytes() + horizon.vertices.size()*36 +
+                              horizon.indices.size()*sizeof(uint32) + 8192;
         }
     }
 

@@ -1,4 +1,5 @@
 #include "Host/NSUpload.h"
+#include "Host/NSBackdrop.h"
 
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -16,6 +17,8 @@ constexpr double centimetersPerMeter = 100.0;
 FVector vector(V3 v) {
     return FVector(v.x, v.y, v.z);
 }
+
+} // namespace
 
 void writeVertex(FProcMeshVertex& out, const Vertex& v, const FVector& origin) {
     out.Position = (vector(v.p) - origin) * centimetersPerMeter;
@@ -53,6 +56,7 @@ void finishTangent(FProcMeshVertex& v) {
     }
 }
 
+namespace {
 class MeshUpload final : public Upload {
     AActor* owner;
     TStrongObjectPtr<UMaterialInterface> materials[surfaceCount];
@@ -90,9 +94,10 @@ public:
         roadWetness = wetness;
     }
 
-    UProceduralMeshComponent* create(bool castShadow) override {
+    template <class Component>
+    Component* createMesh(bool castShadow) {
         check(IsInGameThread());
-        auto* mesh = NewObject<UProceduralMeshComponent>(owner, NAME_None, RF_Transient);
+        auto* mesh = NewObject<Component>(owner, NAME_None, RF_Transient);
         mesh->SetMobility(EComponentMobility::Movable);
         mesh->SetAbsolute(true, true, true);
         mesh->SetCanEverAffectNavigation(false);
@@ -102,6 +107,20 @@ public:
         mesh->SetCastShadow(castShadow);
         mesh->RegisterComponent();
         return mesh;
+    }
+
+    UProceduralMeshComponent* create(bool castShadow) override {
+        return createMesh<UProceduralMeshComponent>(castShadow);
+    }
+
+    UNightspanBackdropComponent* createBackdrop() override {
+        return createMesh<UNightspanBackdropComponent>(false);
+    }
+
+    void set(UNightspanBackdropComponent* mesh, const Mesh& data, V3 origin) override {
+        UMaterialInterface* surfaces[surfaceCount];
+        for (int32 i = 0; i < surfaceCount; ++i) surfaces[i] = materials[i].Get();
+        mesh->Replace(data,origin,surfaces);
     }
 
     void set(UProceduralMeshComponent* mesh, const Mesh& data, V3 origin, UMaterialInterface* paint) override {
