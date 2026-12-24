@@ -1,0 +1,91 @@
+#pragma once
+#include "NSMath.h"
+#include <unordered_map>
+
+namespace night {
+enum class Zone : std::uint8_t { Crown, Lantern, WestQuay, Breakwater, Kiln, Helix, Northline, Highbank };
+inline constexpr std::array<std::string_view,8> ZoneNames{"Crown","Lantern","West Quay","Breakwater","Kiln","Helix","Northline","Highbank"};
+inline std::string_view zoneName(Zone z){return ZoneNames[static_cast<std::size_t>(z)];}
+enum class Street : std::uint8_t { Local, Avenue, Express, Ramp, Ridge };
+enum class Deck : std::uint8_t { Ground, Viaduct, HighBridge, LowBridge, Tunnel, Cutting };
+enum class Landmark : std::uint8_t { None, TwinCrown, Market, Ferry, Radar, Crane, Laboratory, Station, Beacon };
+enum class Light : std::uint8_t { Uncontrolled, Red, Amber, Green };
+
+struct Road {
+    std::string name;
+    int a=-1,b=-1;
+    Street kind=Street::Local;
+    Deck deck=Deck::Ground;
+    int lanes=1; // Per direction. One way uses the entire width.
+    bool oneWay=false; // One-way paths go from a to b.
+    float halfWidth=3.6f, limit=13.89f; // Pavement edge and posted speed in m/s.
+    std::vector<V3> path;
+    std::vector<float> arc;
+    float length() const{return arc.empty()?0:arc.back();}
+    V3 at(float s) const;
+    V3 tangent(float s) const;
+    float bank(float s) const; // Positive = surface descends to the right.
+    float laneOffset(int lane=0) const; // Nonnegative for forward travel, inner lane first.
+    V3 surface(float s,float lateral) const;
+};
+struct Junction {
+    V3 p{};
+    std::vector<int> roads;
+    bool signal=false;
+    float phase=0;
+    std::string id;
+};
+struct Lot {
+    V3 base{}; // Footprint center at ground level.
+    V2 size{}; // X depth and Y frontage in local space, meters.
+    float yaw=0, height=0; // Local +X points out onto the street.
+    Zone zone=Zone::Crown;
+    Landmark landmark=Landmark::None;
+    std::uint32_t seed=1;
+};
+struct Hit {
+    int road=-1, segment=-1;
+    V3 p{}, tangent{1,0,0}; // Closest center point and forward unit vector.
+    float s=0, offset=0, distance=1e9f, halfWidth=0, groundZ=6, bank=0;
+    bool valid()const{return road>=0;}
+};
+struct Span {int road=-1,segment=-1;};
+struct Cell {
+    int x=0,y=0;
+    std::vector<Span> spans; // Midpoint ownership, each span appears once.
+    std::vector<int> junctions,lots;
+};
+constexpr float CellSize=128.f;
+inline int cellCoord(float x){return static_cast<int>(std::floor(x/CellSize));}
+inline int cellKey(int x,int y){return (y+1024)*2048+(x+1024);}
+inline V2 cellCenter(int x,int y){return {(x+0.5f)*CellSize,(y+0.5f)*CellSize};}
+struct Spawn {V3 p{-1160,1110,6};float yaw=0;int road=-1;};
+struct City {
+    std::vector<Road> roads;
+    std::vector<Junction> nodes;
+    std::vector<Lot> lots;
+    std::unordered_map<int,Cell> cells;
+    std::unordered_map<int,std::vector<Span>> nearby;
+    Spawn garage{};
+    double centerlineMeters=0;
+    Hit sample(V3 p,int preferred=-1) const;
+    void indexRoads();
+    void indexLots();
+};
+
+// Pure map functions. The road author defines the coastline and base terrain.
+bool waterAt(V2 p);
+float terrainAt(V2 p);
+Zone zoneAt(V2 p);
+void buildRoads(City& city);
+void buildLots(City& city);
+City makeCity();
+Light signalAt(const City& city,int node,int road,double seconds);
+Spawn laneSpawn(const City& city,int road,float s,bool forward=true);
+struct Route {
+    std::vector<int> roads, nodes;
+    std::vector<V3> line;
+    float distance=0;
+};
+Route routeTo(const City& city, V3 from, float yaw, V3 to);
+} // namespace night

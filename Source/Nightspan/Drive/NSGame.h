@@ -1,0 +1,86 @@
+#pragma once
+#include "NSMesh.h"
+#include <memory>
+
+namespace night {
+enum class View : std::uint8_t { Chase, Cockpit, Nose };
+enum class Screen : std::uint8_t { Drive, Garage, Routes, Pause, Photo, Atlas };
+enum class Quality : std::uint8_t { Core, High };
+enum class Action : std::uint8_t {
+    Garage, Routes, Pause, Photo, Reverse, Camera, Hud, QualitySwitch,
+    Prev, Next, Confirm, Back, Pick1, Pick2, Pick3, Pick4, Pick5, Pick6, Atlas
+};
+struct Lens {
+    V3 p{};
+    float yaw=0,pitch=0,roll=0,fov=58; // Vertical FOV in degrees, rotation in radians.
+    bool hideCar=false;
+};
+struct Rig {
+    Lens lens{};
+    float followYaw=0,yawRate=0,height=0,heightRate=0,camLength=0,orbit=0,tilt=0,zoom=0,lookTimer=0;
+    V3 lag{},lagRate{};
+    bool cut=true;
+    void update(const Vehicle& v,const City& city,const Controls& controls,Screen screen,View view,float dt);
+};
+struct Destination {std::string_view name; V3 p;};
+const std::array<Destination,8>& destinations();
+struct Navigation {
+    Route route;
+    int destination=-1;
+    float remaining=0,turnDistance=0,turnAngle=0,cooldown=0;
+    std::string nextStreet;
+    std::size_t cursor=0;
+    void choose(int index,const City& city,const Vehicle& player);
+    void update(const City& city,const Vehicle& player,float dt);
+};
+struct Game {
+    std::shared_ptr<const City> city;
+    Vehicle player{},previous{};
+    Traffic traffic{};
+    Controls filtered{};
+    Navigation nav{};
+    Rig rig{};
+    Lens lastLens{};
+    Screen screen=Screen::Drive;
+    View view=View::Chase;
+    Quality quality=Quality::High;
+    double seconds=0,accumulator=0;
+    float resetTime=0,uiTime=0,noticeTime=0;
+    int selection=0;
+    bool hud=true,needResetRelease=false,requestPhoto=false,requestQuit=false;
+    std::string notice;
+    explicit Game(std::shared_ptr<const City> map,Quality preset=Quality::High);
+    void frame(float delta,Controls raw);
+    void action(Action command);
+    void recover();
+    void setVehicle(Model model,Spawn spawn);
+    void notify(std::string text);
+    Vehicle visible() const;
+    Lens camera() const;
+    bool paused()const{return screen!=Screen::Drive;}
+};
+
+// Commands use pixels from the top-left; all colors are sRGB 0xRRGGBB.
+enum class Glyph : std::uint8_t { Text, Line, Rect, Triangle };
+enum class Align : std::uint8_t { Left, Center, Right };
+struct Draw {
+    Glyph kind=Glyph::Text;
+    V2 a{},b{},c{};
+    RGB color=0xffffff;
+    float alpha=1, size=1;
+    std::string text;
+    Align align=Align::Left;
+};
+struct Canvas {
+    float width=0,height=0;
+    std::vector<Draw> items;
+    void text(V2 p,std::string_view s,float height,RGB color=0xffffff,Align anchor=Align::Left,float alpha=1);
+    void line(V2 a,V2 b,float thickness,RGB color,float alpha=1);
+    void rect(V2 topLeft,V2 extent,RGB color,float alpha=1);
+    void tri(V2 a,V2 b,V2 c,RGB color,float alpha=1);
+};
+Canvas drawInterface(const Game& game,float width,float height);
+struct StorySite { Zone zone; V3 p; std::string_view name,story; };
+std::span<const StorySite> stories();
+void storyGeometry(Tile& out,const City& city,const Cell& cell,int detail);
+} // namespace night

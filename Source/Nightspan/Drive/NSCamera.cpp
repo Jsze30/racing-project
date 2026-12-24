@@ -1,0 +1,309 @@
+#include "NSGame.h"
+
+namespace night {
+namespace {
+
+constexpr float probeRadius = .15f;
+constexpr float contactGap = .03f;
+
+// Exact critically damped step for a constant target, including the incoming velocity.
+void spring(float& value, float& rate, float target, float omega, float dt) {
+    const float error = value - target;
+    const float impulse = (rate + omega * error) * dt;
+    const float decay = std::exp(-omega * dt);
+    value = target + (error + impulse) * decay;
+    rate = (rate - omega * impulse) * decay;
+}
+
+float lotClearance(const City& city, V3 start, V3 ray, float reach) {
+    const int cx = cellCoord(start.x), cy = cellCoord(start.y);
+    // Lots belong to their center tile, including the long station frontage.
+    for (int y = cy - 1; y <= cy + 1; ++y) {
+        for (int x = cx - 1; x <= cx + 1; ++x) {
+            auto cell = city.cells.find(cellKey(x, y));
+            if (cell == city.cells.end()) continue;
+            for (int id : cell->second.lots) {
+                const Lot& lot = city.lots[id];
+                const V3 delta = start - lot.base;
+                const float range = reach + probeRadius + .5f * (lot.size.x + lot.size.y);
+                if (len2(delta.xy()) > range * range) continue;
+
+                float enter = 0, exit = reach;
+                auto slab = [&](float origin, float speed, float half) {
+                    half += probeRadius;
+                    if (std::abs(speed) < 1.e-6f) return std::abs(origin) <= half;
+                    float a = (-half - origin) / speed, b = (half - origin) / speed;
+                    if (a > b) std::swap(a, b);
+                    enter = std::max(enter, a);
+                    exit = std::min(exit, b);
+                    return enter <= exit;
+                };
+                const V2 axis = dir(lot.yaw);
+                if (slab(delta.z - .5f * lot.height, ray.z, .5f * lot.height)
+                    && slab(dot(delta.xy(), axis), dot(ray.xy(), axis), .5f * lot.size.x)
+                    && slab(cross(axis, delta.xy()), cross(axis, ray.xy()), .5f * lot.size.y))
+                    reach = std::max(0.f, enter - contactGap);
+            }
+        }
+    }
+    return reach;
+}
+
+bool blocked(const City& city, V3 p, float baseZ) {
+    // Test the layer occupied by the car even when orbiting up into the roof
+    // or passing under a street that is closer to the lens than the tunnel.
+    bool onRoad = false, touchesRail = false, insideLane = false;
+    auto bucket = city.nearby.find(cellKey(cellCoord(p.x), cellCoord(p.y)));
+    if (bucket != city.nearby.end()) {
+        for (Span span : bucket->second) {
+            const Road& road = city.roads[span.road];
+            const int i = span.segment;
+            const V3 a = road.path[i], d = road.path[i + 1] - a;
+            const float run2 = len2(d.xy());
+            if (run2 < 1.e-6f) continue;
+            const V2 offset = p.xy() - a.xy();
+            const float along = dot(offset, d.xy());
+            const bool bore = road.deck == Deck::Tunnel;
+            const float overrun = std::max(-along, along - run2);
+            const float margin = bore ? 1.2f : .2f;
+            if (overrun > 0 && overrun * overrun > margin * margin * run2) continue;
+            const float lateral = cross(d.xy(), offset) / std::sqrt(run2);
+            const float edge = std::abs(lateral) - road.halfWidth;
+            if (edge > 1.5f) continue;
+            const float t = sat(along / run2);
+            const float z = a.z + d.z * t;
+            const float above = p.z - z;
+            const bool elevated = road.deck == Deck::HighBridge || road.deck == Deck::LowBridge
+                               || road.deck == Deck::Viaduct;
+            if (std::abs(z - baseZ) > 2.f) {
+                // Upper deck soffits can enter a high photo orbit.
+                if (elevated && edge <= .5f && above >= -2.4f - probeRadius && above <= probeRadius)
+                    return true;
+                continue;
+            }
+
+            if (bore || road.deck == Deck::Cutting) {
+                if (bore && above >= 5.12f - probeRadius) return true;
+                if (edge >= .72f - probeRadius && (bore || p.z <= 6.83f + probeRadius)) return true;
+                if (edge >= -probeRadius && above <= .17f + probeRadius) return true;
+                onRoad = true;
+            } else {
+                const bool ridge = road.kind == Street::Ridge;
+                // Where a ramp shares pavement with the expressway, the
+                // painted edge is inside a second lane and the rail is cut back.
+                insideLane |= edge < -probeRadius;
+                if ((ridge || elevated) && edge >= -probeRadius && edge <= .45f + probeRadius) {
+                    const float s = lerp(road.arc[i], road.arc[i + 1], t);
+                    const float h = p.z - road.surface(s, lateral).z;
+                    touchesRail |= h <= (ridge ? .85f : 1.2f) + probeRadius && h >= -.5f;
+                }
+                onRoad |= edge <= 0;
+            }
+            if (edge <= probeRadius && above < .8f) {
+                const float s = lerp(road.arc[i], road.arc[i + 1], t);
+                if (p.z <= road.surface(s, lateral).z + probeRadius) return true;
+            }
+        }
+    }
+    return (touchesRail && !insideLane)
+        || (!onRoad && p.z <= std::max(0.f, terrainAt(p.xy())) + probeRadius);
+}
+
+float clearLength(const City& city, V3 start, V3 ray, float distance, float baseZ) {
+    const float end = lotClearance(city, start, ray, distance);
+    // Overlapping probes catch thin rail walls. Refine only the first contact.
+    float safe = 0;
+    while (safe < end) {
+        float next = std::min(end, safe + 1.8f * probeRadius);
+        if (blocked(city, start + ray * next, baseZ)) {
+            for (int i = 0; i < 7; ++i) {
+                const float mid = .5f * (safe + next);
+                if (blocked(city, start + ray * mid, baseZ)) next = mid;
+                else safe = mid;
+            }
+            return std::max(0.f, safe - contactGap);
+        }
+        safe = next;
+    }
+    return end;
+}
+
+void placeBoom(Rig& rig, const Vehicle& v, const City& city, V3 pivot, V3 desired, float dt) {
+    const V3 arm = desired - pivot;
+    const float reach = len(arm);
+    const float limit = clearLength(city, pivot, unit(arm), reach, v.p.z);
+    // Store the clear fraction so unobstructed dolly and suspension changes
+    // remain immediate. A fully collapsed arm reaches its stop in 350 ms.
+    const float release = rig.cut ? 1.f : damp(rig.camLength, 1.01f, std::log(101.f) / .35f, dt);
+    rig.camLength = std::min(release, reach > 0 ? limit / reach : 1.f);
+    rig.lens.p = pivot + arm * rig.camLength;
+
+    const Spec& s = spec(v.model);
+    const Frame body = v.body();
+    const V3 relative = rig.lens.p - body.origin;
+    const float roof = s.bike ? s.eye.z + .16f : s.height;
+    rig.lens.hideCar = std::abs(dot(relative, body.x)) < .5f * s.length + probeRadius
+                    && std::abs(dot(relative, body.y)) < .5f * s.width + probeRadius
+                    && dot(relative, body.z) < roof + probeRadius;
+}
+
+void lookAround(Rig& rig, const Controls& input, float dt) {
+    if (input.lookX != 0 || input.lookY != 0) {
+        rig.lookTimer = 0;
+        rig.orbit = clamp(rig.orbit + radians(150) * input.lookX * dt, -radians(100), radians(100));
+        rig.tilt = clamp(rig.tilt + radians(90) * input.lookY * dt, -radians(35), radians(35));
+        return;
+    }
+    // Evaluate the remaining portion of the same smoothstep at any tick rate.
+    const float before = smooth(.9f, .6f, rig.lookTimer);
+    rig.lookTimer = std::min(.9f, rig.lookTimer + dt);
+    const float fraction = before > 0 ? smooth(.9f, .6f, rig.lookTimer) / before : 0;
+    rig.orbit *= fraction;
+    rig.tilt *= fraction;
+}
+
+float trackingYaw(Rig& rig, const Vehicle& v) {
+    const float speed = len(v.velocity.xy());
+    const float slip = wrapAngle(heading(v.velocity.xy()) - v.yaw);
+    // Keep the last stable travel angle separately from smoothed camera yaw.
+    // Latch it above 60 degrees until the body realigns or the car slows.
+    float& stable = rig.lagRate.x;
+    float& holding = rig.lagRate.y;
+    if (v.gear < 0 || speed <= 3.f || std::abs(slip) < radians(30)) holding = 0;
+    else if (std::abs(slip) > radians(60)) holding = 1;
+    if (!holding || rig.cut) stable = speed > 3.f ? v.yaw + slip : v.yaw;
+    if (holding) return stable;
+    const float blend = v.gear < 0 ? 0.f : smooth(3.f, 18.f, v.speed());
+    return v.yaw + clamp(slip, -radians(18), radians(18)) * blend;
+}
+
+void chase(Rig& rig, const Vehicle& v, const City& city, float dt) {
+    const Spec& s = spec(v.model);
+    const float target = trackingYaw(rig, v);
+    if (rig.cut) rig.followYaw = target;
+    spring(rig.followYaw, rig.yawRate, rig.followYaw + wrapAngle(target - rig.followYaw), 16, dt);
+    const float yaw = rig.followYaw + rig.orbit;
+    const V2 forward = dir(yaw);
+    const Hit road = city.sample(v.p, v.road);
+    const V2 along = unit(road.tangent.xy());
+    const V2 slope = along * (road.tangent.z / std::max(.01f, len(road.tangent.xy())))
+                   - right(along) * std::tan(road.bank);
+    const float grade = dot(slope, forward);
+    const bool grounded = std::any_of(v.wheels.begin(), v.wheels.end(),
+                                     [](const Wheel& wheel) { return wheel.contact; });
+    const float base = v.p.z + (grounded ? 0.f : v.heave);
+    if (rig.cut) {
+        rig.height = base;
+        rig.lag.z = grade;
+    } else {
+        // Follow constant grades at road speed without accumulating vertical lag.
+        rig.height += dot(slope, v.velocity.xy()) * dt;
+        spring(rig.height, rig.heightRate, base, 22, dt);
+        spring(rig.lag.z, rig.lagRate.z, grade, 22, dt);
+    }
+
+    const float distance = s.bike ? 4.f : 5.6f;
+    const float rise = s.bike ? 1.85f : 2.05f;
+    const float roll = s.bike ? clamp(.15f * v.roll, -radians(6), radians(6)) : 0.f;
+    rig.lens = {{}, yaw, std::atan(rig.lag.z) - radians(8) + rig.tilt, roll, 58};
+    const V3 desired{v.p.xy() - forward * distance, rig.height + rise - distance * rig.lag.z};
+    placeBoom(rig, v, city, V3{v.p.xy(), base + s.height * .55f}, desired, dt);
+}
+
+void cockpit(Rig& rig, const Vehicle& v, float dt) {
+    const Spec& s = spec(v.model);
+    const float forward = .03f * sat(-v.ax / Gravity);
+    const float outward = -.02f * clamp(v.ay / Gravity, -1, 1);
+    rig.lag.x = damp(rig.lag.x, forward, 30, dt);
+    rig.lag.y = damp(rig.lag.y, outward, 30, dt);
+    const V3 eye = v.body().point(s.eye + V3{rig.lag.xy(), 0});
+    const float pitch = v.pitch - radians(s.bike ? 10.f : 5.f);
+    const float roll = s.bike ? clamp(.35f * v.roll, -radians(15), radians(15)) : v.roll;
+    rig.lens = {eye, v.yaw + rig.orbit, pitch + rig.tilt, roll, 62};
+}
+
+void bumper(Rig& rig, const Vehicle& v, const City& city, bool rear) {
+    // Account for the offset of the axle midpoint and the Vesper's splitter.
+    constexpr std::array<float, ModelCount> nose{2.16f, 2.34f, 2.38f, 2.40f, 1.01f, 1.125f};
+    constexpr std::array<float, ModelCount> lamp{.695f, .80f, .61f, .61f, .93f, .79f};
+    const Spec& s = spec(v.model);
+    const int i = static_cast<int>(s.model);
+    const float reach = rear ? .5f * s.length + .15f : nose[i] + .1f;
+    const Frame body = v.body();
+    const V3 start = body.point({0, 0, rear ? lamp[i] : .65f});
+    const V3 ray = rear ? -body.x : body.x;
+    const float distance = clearLength(city, start, ray, reach, v.p.z);
+    const V3 p = start + ray * distance;
+    if (rear) rig.lens = {p, v.yaw + Pi, -v.pitch, 0, 65, true};
+    else rig.lens = {p, v.yaw + rig.orbit, v.pitch + rig.tilt, 0, 56, true};
+}
+
+void showcase(Rig& rig, const Vehicle& v, const City& city, const Controls& input, bool photo, float dt) {
+    const Spec& s = spec(v.model);
+    if (rig.cut) {
+        rig.orbit = radians(photo ? 32.f : 142.f);
+        rig.tilt = radians(photo ? 12.f : 8.f);
+        rig.zoom = s.bike ? 3.8f : 6.f;
+        rig.lens.fov = photo ? 45.f : 39.f;
+    }
+    const float turn = photo ? 150.f * input.lookX : 8.f + 70.f * input.lookX;
+    rig.orbit = wrapAngle(rig.orbit + radians(turn) * dt);
+    rig.tilt = clamp(rig.tilt + radians(90) * input.lookY * dt,
+                     radians(photo ? -15.f : 4.f), radians(photo ? 80.f : 25.f));
+    const float yaw = v.yaw + rig.orbit;
+    const V3 axis = -pose({}, yaw, -rig.tilt).x;
+    const float height = s.bike ? s.eye.z + .16f : s.height;
+    const Frame body = v.body();
+    const V3 pivot = body.point({0, 0, height * .5f});
+    float distance = s.bike ? 4.1f : s.length * 1.72f;
+    if (photo) {
+        // Intersect the orbit ray with the oriented body envelope before dollying.
+        const float surface = .5f / std::max({std::abs(dot(axis, body.x)) / s.length,
+                                               std::abs(dot(axis, body.y)) / s.width,
+                                               std::abs(dot(axis, body.z)) / height});
+        rig.zoom = clamp(rig.zoom + 4.f * (input.brake - input.throttle) * dt,
+                         surface + .5f, surface + 15.f);
+        distance = rig.zoom;
+        rig.lens.fov = clamp(rig.lens.fov + 30.f * input.steer * dt, 25.f, 80.f);
+    }
+    V3 desired = pivot + axis * distance;
+    if (photo && desired.z < v.p.z + 2.f) {
+        // Slide a low shot along the pavement before sweeping the boom.
+        // Retraction alone would pull the camera through the bumper.
+        const Hit h = city.sample({desired.xy(), v.p.z}, v.road);
+        // Do not lift the lens onto the hill above a tunnel or drop it
+        // through the edge of a span. The sweep still clips the wall itself.
+        const bool sameDeck = h.valid() && std::abs(h.groundZ - v.p.z) < 1.8f;
+        const float floor = sameDeck ? h.groundZ : v.p.z;
+        desired.z = std::max(desired.z, floor + probeRadius + contactGap);
+    }
+    // Reserve space on the left for the garage list.
+    rig.lens.yaw = yaw - (photo ? 0.f : radians(10));
+    rig.lens.pitch = std::atan2(pivot.z - desired.z, len((desired - pivot).xy()));
+    rig.lens.roll = 0;
+    placeBoom(rig, v, city, pivot, desired, dt);
+}
+
+} // namespace
+
+void Rig::update(const Vehicle& v, const City& city, const Controls& controls, Screen screen, View view, float dt) {
+    dt = clamp(dt, 0.f, .05f);
+    if (cut) {
+        yawRate = heightRate = orbit = tilt = lookTimer = 0;
+        lag = lagRate = {};
+    }
+    if (screen == Screen::Garage || screen == Screen::Photo) {
+        showcase(*this, v, city, controls, screen == Screen::Photo, dt);
+    } else if (screen == Screen::Drive || cut) {
+        lookAround(*this, controls, dt);
+        switch (view) {
+            case View::Chase: chase(*this, v, city, dt); break;
+            case View::Cockpit: cockpit(*this, v, dt); break;
+            case View::Nose: bumper(*this, v, city, false); break;
+        }
+        if (controls.lookBack) bumper(*this, v, city, true);
+    }
+    cut = false;
+}
+
+} // namespace night

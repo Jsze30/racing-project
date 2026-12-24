@@ -1,0 +1,17 @@
+{
+  "FileVersion": 3,
+  "EngineAssociation": "5.9",
+  "Category": "Games",
+  "Description": "Free driving in Port Sable after midnight.",
+  "Modules": [
+    { "Name": "Nightspan", "Type": "Runtime", "LoadingPhase": "Default" },
+    { "Name": "NightspanEditor", "Type": "Editor", "LoadingPhase": "Default" }
+  ],
+  "Plugins": [
+    { "Name": "ProceduralMeshComponent", "Enabled": true },
+    { "Name": "ModelingToolsEditorMode", "Enabled": false },
+    { "Name": "OpenImageDenoise", "Enabled": false },
+    { "Name": "PythonScriptPlugin", "Enabled": false }
+  ],
+  "TargetPlatforms": ["Mac"]
+}

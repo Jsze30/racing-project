@@ -1,0 +1,107 @@
+#pragma once
+#include "NSVehicle.h"
+#include <span>
+
+namespace night {
+// Surface ordinals also select landscape and sign textures in the two render paths.
+enum class Surface : std::uint8_t {
+    Plain, Asphalt, Concrete, FacadeA, FacadeB, Metal, Marking,
+    Glass, Water, Letters, Paint, Rubber, Spill, Sky, Count
+};
+using RGB=std::uint32_t;
+struct Mat {
+    RGB color=0xffffff;
+    float rough=0.6f, metal=0.f, glow=0.f;
+    Surface surface=Surface::Plain;
+    constexpr Mat()=default;
+    constexpr Mat(RGB c,float r=.6f,float m=0,float e=0,Surface s=Surface::Plain)
+        :color(c),rough(r),metal(m),glow(e),surface(s){}
+};
+constexpr Mat lit(RGB color,float power=3){return Mat{color,.35f,.05f,power};}
+constexpr Mat steel(RGB color=0x657181,float rough=.33f){return Mat{color,rough,.77f};}
+constexpr Mat glass(RGB color=0x193042){return Mat{color,.12f,.52f,0,Surface::Glass};}
+constexpr Mat lacquer(RGB color){return Mat{color,.19f,.58f,0,Surface::Paint};}
+constexpr Mat rubber(RGB color=0x191c21){return Mat{color,.78f,0,0,Surface::Rubber};}
+RGB tint(RGB color,float amount);
+RGB mixColor(RGB a,RGB b,float t);
+
+struct Vertex {V3 p,n; V2 uv; Mat mat;};
+struct Mesh {
+    std::vector<Vertex> vertices;
+    std::vector<std::uint32_t> indices;
+    bool empty() const{return indices.empty();}
+    std::size_t bytes() const{return vertices.size()*sizeof(Vertex)+indices.size()*sizeof(std::uint32_t);}
+    void append(const Mesh& src,const Frame& frame={});
+};
+
+// Builder transforms positions and normals using its local basis. Boxes take full extents.
+// Give quad corners in perimeter order, with cross(b-a,c-a) toward the visible side.
+// The material repeats once in the supplied UV rectangle. Normals use the same winding.
+struct Geo {
+    Mesh& mesh;
+    Frame frame{};
+    Geo local(Frame f) const{return {mesh,frame.compose(f)};}
+    Geo local(V3 origin,float yaw=0,float pitch=0,float roll=0) const{return local(pose(origin,yaw,pitch,roll));}
+    std::uint32_t vertex(V3 p,V3 n,V2 uv,Mat m);
+    void face(std::uint32_t a,std::uint32_t b,std::uint32_t c);
+    void tri(V3 a,V3 b,V3 c,Mat m);
+    void quad(V3 a,V3 b,V3 c,V3 d,Mat m,V2 repeat={1,1},V2 offset={});
+    void panel(V3 a,V3 b,V3 c,V3 d,Mat m,V2 uvA,V2 uvB,V2 uvC,V2 uvD);
+    void box(V3 center,V3 size,Mat m,float yaw=0);
+    void beam(V3 a,V3 b,float width,float height,Mat m);
+    void tube(V3 a,V3 b,float radius,Mat m,int sides=10,bool caps=true);
+    void cone(V3 a,V3 b,float r0,float r1,Mat m,int sides=12,bool caps=true);
+    void ellipsoid(V3 center,V3 radii,Mat m,int sides=16,int rings=8);
+    void torus(V3 center,V3 axis,float major,float minor,Mat m,int sides=32,int rings=8);
+    // Text centered at center, along normalized horizontal read direction and up axis.
+    // Character ink lives in a 16x8 grid of 64x96 px cells in ASCII order (UV origin top left).
+    void text(V3 center,V3 read,V3 up,std::string_view value,float height,Mat m,float aspect=.58f);
+};
+struct Lamp {
+    V3 p{};
+    RGB color=0xffffff;
+    float radius=10,power=1200; // m and lumens
+    V3 direction{0,0,-1};
+    float cone=0; // Outer half angle in degrees, zero for point light.
+};
+struct Tile {
+    Mesh mesh;
+    std::vector<Lamp> lights;
+};
+// Detail 0 is close, 1 is mid-distance, 2 is silhouette. All geometry here is world-space.
+Tile buildTile(const City& city,const Cell& cell,int detail);
+void roadGeometry(Tile& out,const City& city,const Cell& cell,int detail);
+void structureGeometry(Tile& out,const City& city,const Cell& cell,int detail);
+void streetFurniture(Tile& out,const City& city,const Cell& cell,int detail);
+void terrainGeometry(Tile& out,const City& city,const Cell& cell,int detail);
+void buildingGeometry(Tile& out,const Lot& lot,int detail);
+void shopGeometry(Tile& out,const Lot& lot,int detail);
+void landmarkGeometry(Tile& out,const Lot& lot,int detail);
+void signalGeometry(Mesh& out,const City& city,V3 focus,double time);
+void cityMotion(Mesh& out,const City& city,V3 focus,double time,int detail);
+
+// Vehicle-local +X forward, +Y right. Wheel center X = +/- wheelbase/2 at rest.
+// Body geometry is built once per model. Glass may be omitted for an open cockpit view.
+void kestrel(Geo g,const Spec& s);
+void alba(Geo g,const Spec& s);
+void vesper(Geo g,const Spec& s);
+void halcyon(Geo g,const Spec& s);
+void kite(Geo g,const Spec& s);
+void kiteSuspension(Geo g,const Vehicle& v); // Kite fork, chain and swingarm in body coordinates.
+void wraith(Geo g,const Spec& s);
+void cabin(Geo g,const Spec& s);
+void rider(Geo g,const Spec& s);
+void wheel(Geo g,const Spec& s,bool front,bool left); // Centered at origin, axle is +Y.
+void movingParts(Geo g,const Vehicle& v,double time); // In body frame.
+void trafficShell(Geo g,int style,RGB color,int detail); // Static body, wheels and inactive lamps.
+void trafficLights(Geo g,const TrafficCar& car,double time);
+
+struct FleetMesh {
+    Mesh body,cockpit;
+    std::array<Mesh,4> wheels;
+};
+FleetMesh vehicleMesh(Model model);
+Frame wheelFrame(const Vehicle& vehicle,int wheelIndex);
+void movingScene(Tile& out,const City& city,const Vehicle& player,const Traffic& traffic,
+                 double time,bool cockpit,int detail);
+} // namespace night

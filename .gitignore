@@ -35,3 +35,10 @@ node_modules/
 /dist/
 /out/
 /Artifacts/
+
+/Content/Generated/
+/Content/SourceArt/*.tmp
+/Content/Collections/
+/Content/Developers/
+/Content/__ExternalActors__/
+/Content/__ExternalObjects__/
