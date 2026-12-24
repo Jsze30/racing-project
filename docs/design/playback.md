@@ -34,6 +34,22 @@ Use `-NightLength=7200 -NightFPS=60` to time just the first two minutes.
 It shares the route and steering logic with DriveLab and samples the controls once per displayed frame.
 The standalone lab samples at every physics tick and also checks individual wheel loads and gate crossings.
 
+## Repeat the handling checks in Unreal
+
+Build the [Development app](../../README.md#build-for-mac) first.
+From the project root, run the [packaged driving check](../../Tools/DriveLab/turns.py) with Python 3.
+
+```sh
+python3 Tools/DriveLab/turns.py
+```
+
+Each vehicle turns from Quay Boulevard onto Terminal Road, then takes a downhill bend on Highbank Pass.
+The keyboard runs use 120 Hz key events on High and the analog runs use 30 Hz steering and pedal samples on Core.
+All 24 drives use 1280×720 offscreen Metal rendering with sound off.
+The script obtains the game's input directory from the first replay in each pair and removes its temporary CSV after the second.
+It checks for a clean exit, all expected frames, zero emergency resets and a moving vehicle in the correct exit lane at the expected elevation.
+The analog samples enter the simulation after device processing, so this check cannot detect a controller mapping problem.
+
 ## Options
 
 | Switch | Meaning |

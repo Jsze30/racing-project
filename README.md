@@ -75,6 +75,13 @@ The packaged game runs without Xcode or the Unreal Editor.
 The tested Shipping app occupied 417 MB and its disk image was 237 MB.
 The clean project folder after the Shipping build occupied 3.25 GB, excluding Unreal, Xcode and external caches.
 
+## Editing Port Sable
+
+The Unreal Editor opens on the empty Entry level.
+Press Play after building to see the city.
+The game constructs the [road network](Source/Nightspan/Drive/NSRoads.cpp) and [building lots](Source/Nightspan/Drive/NSLots.cpp) at startup, then [streams the scenery](Source/Nightspan/Host/NSScene.cpp) around the vehicle.
+To tune a ride, start with the [vehicle specifications](Source/Nightspan/Drive/NSCatalog.cpp) and [suspension and tire model](Source/Nightspan/Drive/NSDynamics.cpp).
+
 ## Driving and performance
 
 The simulation advances at 120 Hz, independently of display rate.
@@ -87,6 +94,6 @@ It lowers the rendering resolution, shortens the distance at which the most deta
 The 8 GB Mac still needs a hardware test.
 
 Run `./Tools/DriveLab/run.sh` with a C++20 compiler for the handling checks and two 63 km simulation drives.
-Use [development playback](docs/design/playback.md) to reproduce routes in the packaged game.
+After a Development build, `python3 Tools/DriveLab/turns.py` repeats the [24 packaged driving checks](docs/design/playback.md#repeat-the-handling-checks-in-unreal).
 
 [Research](docs/research/) · [Design](docs/design/) · [Art and audio sources](docs/sources/) · [Mac release notes](docs/research/release.md)
