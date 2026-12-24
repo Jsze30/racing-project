@@ -16,12 +16,27 @@
 #include "Misc/Paths.h"
 #include "UnrealClient.h"
 
+#if UE_BUILD_DEVELOPMENT && UE_GAME
+#include "Audio.h"
+#include "AudioDevice.h"
+#include "AudioMixerDevice.h"
+#include "AudioMixerPlatformNonRealtime.h"
+#include "AudioThread.h"
+#include "ISubmixBufferListener.h"
+#include "SampleBuffer.h"
+#endif
+
 namespace night::host {
 namespace {
 
 bool readInput(const FString& path, TArray<Controls>& inputs) {
     TArray<FString> lines, fields;
-    if (!FFileHelper::LoadFileToStringArray(lines, *path) || lines.IsEmpty()) return false;
+    const FString file = FPaths::IsRelative(path) ? FPaths::ProjectSavedDir() / TEXT("Inputs") / path : path;
+    if (!FFileHelper::LoadFileToStringArray(lines, *file) || lines.IsEmpty()) {
+        UE_LOG(LogTemp, Error, TEXT("NightDrive cannot read controls from %s. Place the CSV under %s/Inputs."),
+               *file, *FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()));
+        return false;
+    }
     inputs.Reserve(lines.Num());
     for (const FString& line : lines) {
         Controls c;
@@ -66,6 +81,38 @@ Controls drive(const Game& game) {
     return c;
 }
 
+#if UE_BUILD_DEVELOPMENT && UE_GAME
+// One stereo buffer per drive. Audio advances only on completed simulation frames.
+struct DriveMix final : ISubmixBufferListener {
+    static constexpr int32 seconds = 30;
+    const int32 rate;
+    TArray<float> samples;
+
+    explicit DriveMix(int32 sampleRate) : rate(sampleRate) { samples.Reserve(2 * rate * seconds); }
+
+    bool IsRenderingAudio() const override { return true; }
+    const FString& GetListenerName() const override {
+        static const FString label = TEXT("NightMix");
+        return label;
+    }
+
+    void OnNewSubmixBuffer(const USoundSubmix*, float* data, int32 size, int32 channels,
+                           int32 sampleRate, double) override {
+        if (channels != 2 || sampleRate != rate) return;
+        const int32 n = FMath::Min(size, 2 * rate * seconds - samples.Num());
+        if (n > 0) samples.Append(data, n - n % 2);
+    }
+
+    bool save(const FString& path) const {
+        if (samples.IsEmpty()) return false;
+        const ::Audio::TSampleBuffer<int16> pcm(samples.GetData(), samples.Num(), 2, rate);
+        TArray<uint8> wav;
+        SerializeWaveFile(wav, reinterpret_cast<const uint8*>(pcm.GetData()), pcm.GetNumSamples() * sizeof(int16), 2, rate);
+        return FFileHelper::SaveArrayToFile(wav, *path);
+    }
+};
+#endif
+
 class DrivePlayback final : public Playback {
     FString name, directory, pending;
     TSet<int32> shots;
@@ -83,6 +130,30 @@ class DrivePlayback final : public Playback {
     bool movie = false;
     double started = 0, requested = 0, lastFrame = 0;
     float peakSpeed = 0, peakRoll = 0, peakPitch = 0;
+
+#if UE_BUILD_DEVELOPMENT && UE_GAME
+    FAudioDeviceHandle mixDevice;
+    ::Audio::FMixerPlatformNonRealtime* mixRenderer = nullptr;
+    TSharedPtr<DriveMix, ESPMode::ThreadSafe> mix;
+
+    void finishMix() {
+        if (!mix) return;
+        mixDevice->UnregisterSubmixBufferListener(mix.ToSharedRef(), mixDevice->GetMainSubmixObject());
+        // Unregistration is queued. Drain the last update before reading samples on the game thread.
+        FAudioCommandFence fence;
+        fence.BeginFence();
+        fence.Wait();
+        mixRenderer->SetRenderOnRequestOnly(false);
+        const FString path = directory / TEXT("Mix.wav");
+        if (mix->save(path)) {
+            UE_LOG(LogTemp, Display, TEXT("NightMix saved %d stereo frames at %d Hz to %s"),
+                   mix->samples.Num() / 2, mix->rate, *path);
+        } else {
+            UE_LOG(LogTemp, Error, TEXT("NightMix empty or unable to write %s"), *path);
+        }
+        mix.Reset();
+    }
+#endif
 
     Controls followTour(Game& game) {
         const Vehicle& v = game.player;
@@ -178,6 +249,9 @@ class DrivePlayback final : public Playback {
     }
 
 public:
+#if UE_BUILD_DEVELOPMENT && UE_GAME
+    ~DrivePlayback() override { finishMix(); }
+#endif
     bool usePlayerInput() const override { return !keys.IsEmpty() && warmup == 0 && leadIn == 0; }
 
     bool configure(Game& game, const FString& scenario) {
@@ -266,8 +340,12 @@ public:
         const int32 required = count;
         if (!inputs.IsEmpty()) count = inputs.Num();
         if (!count) count = fps * (tour.line.empty() ? 8 : 7200);
-        if (!number(TEXT("-NightLength="), count) || count <= 0 || count < required ||
+        if (!number(TEXT("-NightLength="), count) || count <= 0 ||
             (!inputs.IsEmpty() && count > inputs.Num()) || count > MAX_int32/(keyHz/fps)) return false;
+        if (count < required) {
+            UE_LOG(LogTemp, Error, TEXT("NightLength must be at least %d to include the final key release or requested frame"), required);
+            return false;
+        }
         directory = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Captures") / name);
         FString take;
         if (FParse::Value(args, TEXT("-NightTake="), take)) {
@@ -276,7 +354,23 @@ public:
                 if (!FChar::IsAlnum(ch) && ch != TEXT('-') && ch != TEXT('_')) return false;
             directory /= take;
         }
-        if ((movie || !shots.IsEmpty()) && !IFileManager::Get().MakeDirectory(*directory, true)) return false;
+        bool capture = movie || !shots.IsEmpty();
+#if UE_BUILD_DEVELOPMENT && UE_GAME
+        if (FParse::Param(args, TEXT("NightMix"))) {
+            if (GEngine) mixDevice = GEngine->GetMainAudioDevice();
+            if (!FParse::Param(args, TEXT("NonRealtimeAudio")) || count > DriveMix::seconds * fps ||
+                !mixDevice || !mixDevice->IsNonRealtime() || mixDevice->GetSampleRate() <= 0) {
+                UE_LOG(LogTemp, Error, TEXT("NightMix requires -NonRealtimeAudio and a drive of at most 30 seconds"));
+                return false;
+            }
+            auto* device = static_cast<::Audio::FMixerDevice*>(mixDevice.GetAudioDevice());
+            auto* platform = device->GetAudioMixerPlatform();
+            if (!platform || !platform->IsNonRealtime()) return false;
+            mixRenderer = static_cast<::Audio::FMixerPlatformNonRealtime*>(platform);
+            capture = true;
+        }
+#endif
+        if (capture && !IFileManager::Get().MakeDirectory(*directory, true)) return false;
 
         game.hud = hud != 0;
         game.setVehicle(model, spawn);
@@ -311,6 +405,20 @@ public:
             }
             pending.Reset();
         }
+#if UE_BUILD_DEVELOPMENT && UE_GAME
+        if (!index && mixRenderer) {
+            mixRenderer->SetRenderOnRequestOnly(true);
+            mix = MakeShared<DriveMix, ESPMode::ThreadSafe>(int32(mixDevice->GetSampleRate()));
+            mixDevice->RegisterSubmixBufferListener(mix.ToSharedRef(), mixDevice->GetMainSubmixObject());
+        } else if (mix) {
+            // The mixer's automatic step is fixed at device startup. Render the
+            // previous frame at the drive's rate, skipping screenshot waits.
+            FAudioCommandFence fence;
+            fence.BeginFence();
+            fence.Wait();
+            mixRenderer->RenderAudio(1.0 / fps);
+        }
+#endif
         if (!tour.line.empty() && index < count) controls = followTour(game);
         sample(game,now);
         if (index == count || (index > 0 && index % fps == 0)) {
@@ -319,6 +427,9 @@ public:
                 index, count, game.seconds, now-started, int32(v.model)+1, v.p.x, v.p.y, v.p.z, v.kmh(), v.gear);
         }
         if (index == count) {
+#if UE_BUILD_DEVELOPMENT && UE_GAME
+            finishMix();
+#endif
             game.requestQuit = true;
             return;
         }

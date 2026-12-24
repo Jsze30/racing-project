@@ -47,8 +47,9 @@ The standalone lab samples at every physics tick and also checks individual whee
 | `-NightFrames=0,29,59` | Capture selected frames, counting from zero on the first step after warmup. |
 | `-NightMovie` | Save every playback frame as a viewport PNG. |
 | `-NightTake=westbound` | Put captures inside a named subfolder using up to 64 letters, digits, dashes or underscores. |
+| `-NightMix -NonRealtimeAudio` | Save the packaged Development game's stereo output as `Mix.wav` beside the captures on drives up to 30 seconds. |
 | `-NightLength=240` | Set the total playback frame count, including all requested frames. |
-| `-NightInput=/absolute/path.csv` | Replace scripted controls and menu actions with one analog input row per playback frame at the chosen spawn. |
+| `-NightInput=drive.csv` | Read one analog input row per playback frame from `Saved/Inputs/drive.csv` instead of using scripted controls and menu actions. |
 | `-NightKeys=0.G,8.Three,18.Enter,35.W.90` | Send simulated key events to the game viewport to open the garage, select Vesper, confirm and hold the throttle for 90 frames. |
 
 Use `-NightKeyHz=120` to specify key positions and durations in physics ticks when comparing the same drive across frame rates.
@@ -62,14 +63,20 @@ Use either a key sequence or a CSV drive in a single run.
 Simulated input cannot verify OS focus changes or a physical keyboard or controller.
 
 Use headerless CSV with three columns in order, `steer,throttle,brake`.
+An absolute path also works when the packaged app can read it.
+On a sandboxed Mac, put the file under `Inputs` in the app's own `Saved` directory alongside `Captures`.
 Steering ranges from -1 to 1 with positive right, and pedals range from 0 to 1.
 The default length is the CSV row count or the last requested key release or image, including that frame.
+For example, `-NightKeys=0.W.60` needs at least 61 frames at the default key rate because the release happens on frame 60.
 With none specified the drive lasts eight seconds.
 An explicit length may shorten CSV playback.
 
 Captures go to `Saved/Captures/<lowercase-drive-name>/000000.png` and subsequent frame numbers.
 Repeating a drive replaces matching files and leaves other frame numbers untouched.
 Use a rendering viewport for captures and omit both capture switches for telemetry alone.
+For an audio check, use `-NightMix -NonRealtimeAudio` with audio enabled.
+The mixer advances by the simulation step at either frame rate and writes complete stereo buffers, so the file can differ from the drive by one audio buffer.
+Measure frame pacing separately without `-NightMix`, which synchronizes the audio and game threads.
 Without captures, the final render line reports wall-clock frame intervals, including the time to wait for the frame cap.
 The late count measures frames exceeding the active preset's budget by at least a quarter.
 The game logs spawn details and completed motion once per playback second and at the end, then quits after the last requested image.

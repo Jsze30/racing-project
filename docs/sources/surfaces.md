@@ -18,7 +18,7 @@ The road material adds wetness at runtime, so Asphalt 025 C serves only as a ref
 
 ## Reproduction
 
-Run `python3 Tools/Build/prepare_surfaces.py` from the repository root to restore all 18 maps.
+Run `python3 Tools/Build/prepare_surfaces.py` from the repository root to restore all 21 maps.
 Pass `--cache DIRECTORY` to use a folder containing the original archive names or short names such as `Asphalt025A.zip`.
 The [script](../../Tools/Build/prepare_surfaces.py) downloads missing packs and verifies each pinned ZIP SHA-256 value before replacing any textures.
 The reference ZIP has SHA-256 `5a21213be4892b152c544ac20d2ee376fd6d332257ab4572920a459b9c4042e0` and is excluded from the build.
