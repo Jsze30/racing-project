@@ -250,18 +250,124 @@ void skycar(Geo world, Frame route, V3 focus, int detail, RGB color) {
     }
 }
 
-void wake(Geo g, float length, double time) {
-    float swell=std::sin(phase(time,3.8));
-    for (float side : {-1.f,1.f}) {
-        V3 a{-length*.43f,side*3.4f,.075f}, b{-length*.81f,side*(5.4f+swell*.25f),.06f};
-        V3 c{-length*1.35f,side*8.7f,.04f};
-        V3 width{0,.68f,0};
-        g.quad(a+width*.3f,b+width,b-width,a-width*.3f,Mat(0x8ca3ae,.48f));
-        g.tri(b-width,b+width,c,Mat(0x566f7f,.46f));
+// Both sides meet the raked stem at the waterline, independent of deck roll.
+void bowWash(Geo g, float bow, float side, float drive, float fade, double time, int drops) {
+    const float pulse=std::sin(phase(time,1.37)+side*1.4f);
+    const float lift=drive*(.47f+.09f*pulse);
+    auto point=[&](float aft,float beam,float height) {
+        return V3{bow-aft,side*beam,height-.12f*(1-fade)};
+    };
+    const V3 stem=point(1.65f,.28f,.065f);
+    const V3 root=point(4.6f,1.82f,.055f);
+    const V3 crest=point(4.6f,2.32f+.59f*drive,.08f+lift);
+    const V3 foot=point(4.6f,2.38f+1.07f*drive,.029f);
+    const V3 lip=point(6.9f,3.55f+.93f*drive,.06f+lift*.47f);
+    const V3 edge=point(6.95f,3.6f+1.42f*drive,.032f);
+    const V3 end=point(8.5f+6*drive,3.57f+1.76f*drive,.024f);
+    auto facet=[&](V3 a,V3 b,V3 c,Mat m) {
+        if (side>0) g.tri(a,b,c,m);
+        else g.tri(a,c,b,m);
+    };
+    const Mat foam{0xc2d8d6,.49f}, face{0x70959f,.21f};
+    facet(stem,crest,root,foam);
+    facet(root,crest,lip,foam);
+    facet(root,lip,end,Mat{0x92b1b7,.4f});
+    facet(stem,foot,crest,face);
+    facet(crest,foot,edge,face);
+    facet(crest,edge,lip,face);
+    facet(lip,edge,end,face);
+
+    // Spray peels off the moving lip and falls back under gravity.
+    Rng rng{side>0 ? 0x41c7u : 0x9e23u};
+    for (int i=0;i<drops;++i) {
+        const float fraction=rng.value();
+        const V3 source=lerp(crest,lip,fraction);
+        const float rise=drive*rng.range(1.15f,2.45f);
+        const float life=(rise+std::sqrt(rise*rise+2*Gravity*source.z))/Gravity;
+        const double cycle=time/rng.range(.68f,.89f)+i/double(drops);
+        const float age=static_cast<float>(cycle-std::floor(cycle))*life;
+        const V3 velocity{-drive*rng.range(2.8f,5.3f),side*drive*rng.range(2.1f,3.3f),rise};
+        const V3 p=source+velocity*age-Up*(.5f*Gravity*age*age);
+        const float size=smooth(0,.055f,age)*smooth(0,.105f,p.z);
+        const V3 tail=(velocity-Up*(Gravity*age))*(.022f*size);
+        const V3 radius=Up*(drive*size*rng.range(.021f,.048f));
+        facet(p-tail+radius,p-tail-radius,p+tail,foam);
     }
 }
 
-void ferry(Geo world, V3 focus, Frame route, double time, int detail, float length, RGB stripe) {
+// Trace the stern at earlier points on the crossing so the wake bends through turns.
+void wake(Geo world, Frame route, V3 center, V2 radii, double sailing, double period,
+          float length, double time, int detail, float distance) {
+    const float range=detail==0 ? 270.f : 175.f;
+    const float proximity=smooth(range,range*.62f,distance);
+    const float swell=std::sin(phase(time,3.8));
+    const float stern=-length*.5f;
+    Geo level=world.local(route);
+    const double lifetime=length*.85/5;
+    double age=lifetime;
+    float drive=0;
+    Frame middle{}, tip{};
+    if (proximity>0) {
+        const V2 arm=(route.origin-center).xy();
+        const float speed=len(V2{-radii.x*arm.y/radii.y,radii.y*arm.x/radii.x})*Tau/float(period);
+        drive=proximity*sat(speed/8.f);
+        age=length*.85/std::max(5.f,speed);
+        middle=circuit(center,radii,sailing-age*.365,period,0);
+        tip=circuit(center,radii,sailing-age,period,0);
+    }
+    for (float side : {-1.f,1.f}) {
+        const V3 a{-length*.43f,side*3.4f,.075f}, b{-length*.81f,side*(5.4f+swell*.25f),.06f};
+        const V3 c{-length*1.35f,side*8.7f,.04f};
+        const V3 width{0,.68f,0};
+        if (proximity==0) {
+            level.quad(a+width*.3f,b+width,b-width,a-width*.3f,Mat(0x8ca3ae,.48f));
+            level.tri(b-width,b+width,c,Mat(0x566f7f,.46f));
+            continue;
+        }
+        const V3 start=lerp(route.point(a),route.point({stern+.35f,side*3.34f,.095f}),proximity);
+        const V3 peak=lerp(route.point(b),middle.point({stern,side*(4.6f+drive+.26f*swell),.06f}),proximity);
+        const V3 end=lerp(route.point(c),tip.point({stern,side*(6.3f+3*drive),.028f}),proximity);
+        const V3 beam=lerp(route.y,middle.y,proximity)*(.68f+.57f*drive);
+        const V3 roll=peak+Up*(drive*(.16f+.045f*side*swell));
+        for (float flank : {-1.f,1.f}) {
+            const V3 outer=start+route.vector(width)*(flank*(.3f+.41f*drive));
+            const V3 shoulder=peak+beam*flank;
+            const bool outside=flank==side;
+            const Mat m{mixColor(0x8ca3ae,outside ? 0x57818e : 0xabc5c8,proximity),
+                        lerp(.48f,outside ? .18f : .45f,proximity)};
+            if (flank>0) {
+                world.quad(start,outer,shoulder,roll,m);
+                world.tri(roll,shoulder,end,Mat{0x566f7f,.46f});
+            } else {
+                world.quad(outer,start,roll,shoulder,m);
+                world.tri(shoulder,roll,end,Mat{0x566f7f,.46f});
+            }
+        }
+        const bool fine=distance<range*.64f;
+        bowWash(level,-stern,side,drive,proximity,time,fine ? (detail==0 ? 6 : 3) : 0);
+        if (!fine) continue;
+
+        // Detached foam and small slick facets travel aft and taper away.
+        const int count=detail==0 ? 7 : 4;
+        for (int i=0;i<count;++i) {
+            const double cycle=time/lifetime+i/double(count)+side*.13;
+            const float u=static_cast<float>((cycle-std::floor(cycle))*lifetime/age);
+            if (u>=1) continue;
+            const V3 p=lerp(lerp(start,peak,u),lerp(peak,end,u),u);
+            const float scale=drive*4*u*(1-u);
+            const V3 across=lerp(route.y,tip.y,u);
+            const V3 patch{p.xy()+across.xy()*(side*(i%2 ? 1.82f : -1.61f)),.032f};
+            const V3 along=lerp(route.x,tip.x,u)*(scale*(.55f+.28f*(i%3)));
+            const V3 shard=across*(.21f*scale)-Up*(.055f*scale);
+            world.tri(patch-along,patch-shard,patch+along,
+                      i%3 ? Mat{0x9db7ba,.43f} : Mat{0x5a8492,.12f});
+        }
+    }
+}
+
+void ferry(Geo world, V3 focus, V3 center, V2 radii, double sailing, double period,
+           double time, int detail, float length, RGB stripe) {
+    Frame route=circuit(center,radii,sailing,period,0);
     float distance=len(route.origin-focus);
     if (distance>3100) return;
     bool close=detail<2 && distance<(detail==0 ? 560 : 360);
@@ -292,7 +398,8 @@ void ferry(Geo world, V3 focus, Frame route, double time, int detail, float leng
         for (float side : {-1.f,1.f})
             g.box({-3.7f,side*3.81f,2.36f},{length-6.7f,.16f,.22f},rubber());
     }
-    if (distance<900 && detail<2) wake(level,length,time);
+    if (distance<900 && detail<2)
+        wake(world,route,center,radii,sailing,period,length,time,detail,distance);
 }
 
 void buoy(Geo world, V3 focus, V2 p, float side, double time) {
@@ -325,9 +432,9 @@ void cityMotion(Mesh& out, const City&, V3 focus, double time, int detail) {
         skycar(world,circuit({-548,531,104},{107,634},time+offset,89,.36f),focus,detail,0xff633e);
 
     // Keep each service clear of the bridge piers and the island shoreline.
-    ferry(world,focus,circuit({-580,1090,0},{126,84},time+34,132,0),time,detail,28,0x245463);
-    ferry(world,focus,circuit({0,75,0},{550,355},time+95,427,0),time+1,detail,38,0x923a2d);
-    ferry(world,focus,circuit({110,2200,0},{825,242},time+301,650,0),time+2,detail,46,0x233c56);
+    ferry(world,focus,{-580,1090,0},{126,84},time+34,132,time,detail,28,0x245463);
+    ferry(world,focus,{0,75,0},{550,355},time+95,427,time+1,detail,38,0x923a2d);
+    ferry(world,focus,{110,2200,0},{825,242},time+301,650,time+2,detail,46,0x233c56);
     for (float side : {-1.f,1.f}) {
         buoy(world,focus,{-580+136*side,1210},side,time);
         buoy(world,focus,{-580+136*side,1620},side,time+1.5);

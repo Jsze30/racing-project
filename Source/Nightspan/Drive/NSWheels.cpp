@@ -9,10 +9,11 @@ constexpr Mat WheelShadow = steel(0x15181e,.48f);
 constexpr Mat Machined = steel(0xc5cbd0,.23f);
 constexpr Mat WheelGunmetal = steel(0x535a64,.31f);
 constexpr Mat Bronze = steel(0xb08051,.32f);
-constexpr Mat Iron = steel(0x989791,.44f);
-constexpr Mat Tread{0x23262a,.72f,0,0,Surface::Rubber};
-constexpr Mat Sidewall{0x191c21,.72f,0,0,Surface::Rubber};
-constexpr Mat Channel = rubber(0x0e1013);
+constexpr Mat Iron = steel(0xa7a59e,.36f);
+constexpr Mat Tread{0x23262a,.80f,0,0,Surface::Rubber};
+constexpr Mat Sidewall{0x202328,.64f,0,0,Surface::Rubber};
+constexpr Mat Channel{0x0e1013,.84f,0,0,Surface::Rubber};
+constexpr Mat Raised{0x303236,.58f,0,0,Surface::Rubber};
 
 // Both halves meet the same angular samples at the barrel centerline.
 float treadSweep(bool bike) { return (bike ? 1.5f : 1.f)*Tau/64; }
@@ -99,53 +100,71 @@ void shoulder(Geo g,float radius,float width,float side,bool bike) {
     }
 }
 
-void tire(Geo g,float radius,float width,float rim,float side,const Spec& s) {
+// Mold short groups of ribs into the exposed sidewall. Keep all four edges
+// of each sector intact so the surrounding bands share the same seams.
+void moldRibs(Geo g,V2 outer,V2 inner,float width,float angle,int count) {
+    V3 a=polar(angle,outer.x,outer.y),b=polar(angle,inner.x,inner.y);
+    for (int i=0;i<64;++i) {
+        const float t=angle+Tau*((i+1)%64)/64;
+        const V3 c=polar(t,inner.x,inner.y),d=polar(t,outer.x,outer.y);
+        if (i%16<count) {
+            const auto crest=[&](float u,float v) {
+                V3 p=lerp(lerp(a,d,u),lerp(b,c,u),v);
+                p.y=width;
+                return p;
+            };
+            const V3 p=crest(.33f,.10f),q=crest(.48f,.90f);
+            const V3 r=crest(.66f,.90f),s=crest(.51f,.10f);
+            g.quad(a,b,q,p,Sidewall);
+            g.quad(b,c,r,q,Sidewall);
+            g.quad(c,d,s,r,Sidewall);
+            g.quad(d,a,p,s,Sidewall);
+            g.quad(p,q,r,s,Raised);
+        } else g.quad(a,b,c,d,Sidewall);
+        a=d;
+        b=c;
+    }
+}
+
+void tire(Geo g,float radius,float width,float rim,float side,const Spec& s,bool exposed) {
     const bool bike=s.bike;
     if (!bike) {
         const V2 center{radius-.006f,0},slot{radius-.006f,.004f};
         const V2 crown{radius,.007f},edge{radius-.001f,width*.45f};
         const V2 in{radius-.007f,width*.47f},out{radius-.007f,width*.52f};
         band(g,center,slot,Channel);
-        band(g,slot,crown,Sidewall);
+        band(g,slot,crown,Channel);
         band(g,crown,edge,Tread);
-        band(g,edge,in,Sidewall);
+        band(g,edge,in,Channel);
         band(g,in,out,Channel);
-        band(g,out,{radius-.003f,width*.54f},Sidewall);
+        band(g,out,{radius-.003f,width*.54f},Channel);
     }
     shoulder(g,radius,width,side,bike);
     const float angle=side*treadSweep(bike);
     const V2 shoulderEnd=bike ? V2{radius-width*(1-std::cos(radians(75))),width*std::sin(radians(75))}
                               : V2{radius-.026f,width*.97f};
-    const bool ribbed=s.model==Model::P1 || s.model==Model::MissionS || s.model==Model::SVJ;
-    const V2 wall{lerp(shoulderEnd.x,rim,.32f),ribbed ? width-.0006f : width};
+    const bool sport=s.model==Model::P1 || s.model==Model::MissionS || s.model==Model::SVJ;
+    const float height=shoulderEnd.x-rim;
+    const V2 wall{lerp(shoulderEnd.x,rim,.32f),sport ? width-.0006f : width};
+    const V2 belt{rim+height*(sport ? .40f : .48f),width-(sport ? .0012f : .001f)};
     const V2 bead{rim,width*.91f};
     band(g,shoulderEnd,wall,Sidewall,64,angle);
-    if (ribbed) {
-        // Molded shoulder rib and rim protector. Scale the reveal to the
-        // available sidewall so it still reads on the shorter SVJ rears.
-        const float height=shoulderEnd.x-rim;
-        const float rib=s.model==Model::MissionS ? .012f : s.model==Model::SVJ ? .020f : .016f;
-        const V2 belt{rim+height*.40f,wall.y-.0006f};
+    if (exposed || sport) {
+        const int count=bike ? 2 : s.model==Model::MissionS ? 4 : sport ? 5 : 3;
+        moldRibs(g,wall,belt,width,angle,count);
+    } else band(g,wall,belt,Sidewall,64,angle);
+    if (sport) {
         const V2 seam{belt.x-.002f,width-.002f};
         const V2 guard{rim+height*.17f,width-.003f};
-        band(g,wall,belt,rubber(0x202328),64,angle);
         band(g,belt,seam,Channel,64,angle);
         band(g,seam,guard,Sidewall,64,angle);
-        band(g,guard,{rim+.004f,width-.003f},rubber(0x26292d),64,angle);
+        band(g,guard,{rim+.004f,width-.003f},Raised,64,angle);
         band(g,{rim+.004f,width-.003f},bead,Channel,64,angle);
-        // Low relief ribs sit in short groups between smooth sidewall panels.
-        for (int i=0;i<4;++i) {
-            for (int j=0;j<5;++j) {
-                const float a=i*Pi*.5f+j*rib*1.8f;
-                band(g,{wall.x-.001f,width},{belt.x+.001f,wall.y},rubber(0x292c30),1,a,rib);
-            }
-        }
-        return;
+    } else {
+        const V2 ridge{belt.x-.002f,width};
+        band(g,belt,ridge,Raised,64,angle);
+        band(g,ridge,bead,Sidewall,64,angle);
     }
-    const V2 ridge{lerp(shoulderEnd.x,rim,.48f),width-.001f};
-    band(g,wall,ridge,Sidewall,64,angle);
-    band(g,ridge,{ridge.x-.002f,width},rubber(0x323439),64,angle);
-    band(g,{ridge.x-.002f,width},bead,Sidewall,64,angle);
 }
 
 // A narrow belt still carries the load. The shoulder is gone, leaving the
@@ -153,10 +172,11 @@ void tire(Geo g,float radius,float width,float rim,float side,const Spec& s) {
 void shreddedTire(Geo g,float radius,float w,float rim,float side,bool bike,int phase) {
     const float height=radius-rim;
     const float start=side*treadSweep(bike);
-    const Mat ply=rubber(0x454343);
+    const Mat ply=rubber(0x413d39);
+    const Mat fabric{0x857766,.81f,0,0,Surface::Rubber};
     const Mat cord{0x998d77,.76f};
-    const Mat surfaces[]={Tread,Sidewall,ply,Channel,Barrel,Channel,ply,Sidewall};
-    std::array<V3,9> prev{};
+    const Mat surfaces[]={Tread,Sidewall,ply,Channel,Barrel,Channel,fabric,ply,Sidewall};
+    std::array<V3,10> prev{};
     for (int i=0;i<=64;++i) {
         const int k=i%64;
         const float a=start+Tau*(float(k)/64);
@@ -171,14 +191,23 @@ void shreddedTire(Geo g,float radius,float w,float rim,float side,bool bike,int 
         const float flap=sat(.48f*wave+rng.range(-.18f,.46f));
         const float torn=rim+lerp(.004f,height-.002f,flap);
         const float fold=.08f*flap;
-        const std::array<V3,9> row{
+        // The fabric shows at the torn inner edge of each flap. Pinch
+        // this strip out completely between flaps where only stubs remain.
+        const float fabricWidth=flap>.32f ? .055f*flap : 0.f;
+        const std::array<V3,10> row{
             at(radius,0),at(radius-.001f,.22f),at(belt,edge),
             at(belt-.005f,edge-.03f),at(rim+.002f,edge-.05f),
-            at(rim+.002f,.76f),at(torn,.79f+fold),at(torn,.91f+fold),at(rim,.91f)
+            at(rim+.002f,.76f),at(torn,.79f+fold),
+            at(torn,.79f+fold+fabricWidth),at(torn,.91f+fold),at(rim,.91f)
         };
         if (i) {
-            for (std::size_t j=0;j<std::size(surfaces);++j)
-                g.quad(prev[j],prev[j+1],row[j+1],row[j],surfaces[j]);
+            for (std::size_t j=0;j<std::size(surfaces);++j) {
+                if (j==6) {
+                    // Either end of the fabric may taper to a point.
+                    if (prev[j].y!=prev[j+1].y) g.tri(prev[j],prev[j+1],row[j+1],fabric);
+                    if (row[j].y!=row[j+1].y) g.tri(prev[j],row[j+1],row[j],fabric);
+                } else g.quad(prev[j],prev[j+1],row[j+1],row[j],surfaces[j]);
+            }
         }
         if (flap>.58f && k%2==0) {
             for (float offset : {.82f,.88f}) {
@@ -198,7 +227,8 @@ void rimLip(Geo g,float rim,float w,float side,const Spec& s,Mat finish,bool fai
     const float angle=side*treadSweep(s.bike);
     const V2 bead{rim,w*.91f},lip{rim-.003f,w*.94f},flat{rim-.010f,w*.94f};
     const V2 inset{rim-.015f,w*.89f},bed{rim-.019f,w*.76f};
-    band(g,bead,lip,s.model==Model::P1 ? WheelGunmetal : Machined,64,angle);
+    const Mat chamfer=s.model==Model::P1 ? WheelGunmetal : Machined;
+    band(g,bead,lip,failed ? steel(0x89837a,.52f) : chamfer,64,angle);
     if (failed) {
         // Cut the abrasion into the face itself so it cannot flicker over the finish.
         V3 lastLip{},lastCut{},lastFlat{};
@@ -208,7 +238,7 @@ void rimLip(Geo g,float rim,float w,float side,const Spec& s,Mat finish,bool fai
             const V3 outer=polar(a,lip.x,lip.y),inner=polar(a,flat.x,flat.y);
             const V3 cut=lerp(outer,inner,.09f+.81f*wear);
             if (i) {
-                g.quad(lastLip,lastCut,cut,outer,wear>.65f ? steel(0xb2afa9,.57f) : WheelGunmetal);
+                g.quad(lastLip,lastCut,cut,outer,wear>.65f ? steel(0xc6bdb1,.49f) : steel(0x6a6663,.61f));
                 g.quad(lastCut,lastFlat,inner,cut,finish);
             }
             lastLip=outer;
@@ -230,30 +260,57 @@ void valve(Geo g,float rim,float w,float a) {
 
 // Each sector is pierced all the way through. The two adjacent sectors
 // alternate drill radii so their cooling passages cover separate wear tracks.
-void rotor(Geo g,float inner,float outer,float y,float thickness,int sectors,Mat track=Iron) {
-    const V3 depth{0,thickness,0};
-    const float step=Tau/sectors;
+void rotor(Geo g,float inner,float outer,float y,float thickness,int sectors,bool ceramic=false) {
+    const Mat track=ceramic ? steel(0x77736e,.48f) : Iron;
+    const Mat margin=ceramic ? steel(0x494542,.56f) : steel(0x74685d,.47f);
+    const V3 axis{0,1,0};
+    const V3 depth=axis*thickness;
     const float mid=(inner+outer)*.5f;
+    // Match the pad depths in the fixed calipers, leaving the inner
+    // margin unswept and both drill rows fully inside the friction track.
+    const float root=outer-(thickness>.01f ? .048f : .033f),lip=outer-.003f;
+    const int steps=2*sectors;
+    const auto direction=[&](int k) { return radial(Tau*(float(k%steps)/steps)); };
     for (int i=0;i<sectors;++i) {
-        const float a=i*step,b=a+.5f*step,c=((i+1)%sectors)*step;
-        const V3 boundary[]={
-            polar(a,inner,y),polar(b,inner,y),polar(c,inner,y),polar(c,mid,y),
-            polar(c,outer,y),polar(b,outer,y),polar(a,outer,y),polar(a,mid,y)
-        };
-        const V3 center=polar(b,lerp(inner,outer,i%2 ? .69f : .31f),y);
-        const auto drill=[&](int k) {
-            const float angle=(k-3)*Pi*.25f;
-            return center+(radial(b+Pi*.5f)*std::cos(angle)+radial(b)*std::sin(angle))*.004f;
-        };
+        const V3 a=direction(2*i),b=direction(2*i+1),c=direction(2*i+2);
+        const V3 rays[]={a,b,c,c,c,b,a,a};
+        const float frontR[]={root,root,root,mid,lip,lip,lip,mid};
+        const float backR[]={inner,inner,inner,mid,outer,outer,outer,mid};
+        const V3 center=axis*y+b*lerp(root,lip,i%2 ? .69f : .31f);
+        const V3 tangent=cross(b,axis);
+        // Share both planar rings and smooth the bore, retaining a hard
+        // break where the drill meets the swept face.
+        std::array<std::uint32_t,8> front{},back{},entry{},exit{},nearWall{},farWall{};
         for (int k=0;k<8;++k) {
-            const V3 p=boundary[k],q=boundary[(k+1)%8],u=drill(k),v=drill((k+1)%8);
-            g.quad(p,q,v,u,track);
-            g.quad(q-depth,p-depth,u-depth,v-depth,track);
-            g.quad(u,v,v-depth,u-depth,WheelShadow);
+            const V2 d=dir((k-3)*Pi*.25f);
+            const V3 drill=tangent*d.x+b*d.y;
+            const V3 q=center+drill*.004f;
+            const auto vertex=[&](V3 pos,V3 normal,Mat mat) {
+                return g.vertex(pos,normal,{pos.x,pos.z},mat);
+            };
+            front[k]=vertex(axis*y+rays[k]*frontR[k],axis,track);
+            back[k]=vertex(axis*(y-thickness)+rays[k]*backR[k],-axis,track);
+            entry[k]=vertex(q,axis,track);
+            exit[k]=vertex(q-depth,-axis,track);
+            nearWall[k]=vertex(q,-drill,WheelShadow);
+            farWall[k]=vertex(q-depth,-drill,WheelShadow);
+        }
+        for (int k=0;k<8;++k) {
+            const int n=(k+1)%8;
+            g.face(front[k],front[n],entry[n]);
+            g.face(front[k],entry[n],entry[k]);
+            g.face(back[n],back[k],exit[k]);
+            g.face(back[n],exit[k],exit[n]);
+            g.face(nearWall[k],nearWall[n],farWall[n]);
+            g.face(nearWall[k],farWall[n],farWall[k]);
         }
     }
-    band(g,{outer,y-thickness},{outer,y},Machined,2*sectors);
-    band(g,{inner,y},{inner,y-thickness},Barrel,2*sectors);
+    // The pad stops short of the tempered margins. Join the unswept
+    // edges directly to the friction ring without a second skin.
+    band(g,{outer,y-thickness},{outer,y-.0007f},margin,steps);
+    band(g,{outer,y-.0007f},{lip,y},ceramic ? WheelGunmetal : Machined,steps);
+    band(g,{root,y},{inner,y},margin,steps);
+    band(g,{inner,y},{inner,y-thickness},Barrel,steps);
 }
 
 void boltCircle(Geo g,float r,float y,int count,float size,Mat finish,float phase=0) {
@@ -400,11 +457,7 @@ void carFace(Geo g,Model model,float radius,float rim,float width,float hand,boo
     const float outer=radius*.56f;
     const float inner=outer-.060f;
     const bool ceramic=model==Model::P1 || model==Model::MissionS || model==Model::SVJ;
-    rotor(g,inner,outer,disc,.024f,36,ceramic ? steel(0x625e59,.55f) : Iron);
-    if (ceramic) {
-        band(g,{outer,disc},{outer-.003f,disc+.0008f},WheelGunmetal,72);
-        band(g,{inner+.004f,disc+.0008f},{inner,disc},Barrel,72);
-    }
+    rotor(g,inner,outer,disc,.024f,36,ceramic);
     annulus(g,.067f,inner+.001f,disc-.002f,.018f,WheelGunmetal,Barrel);
     boltCircle(g,inner-.013f,disc-.002f,10,.005f,Bronze);
     carHub(g,model,hub,finish);
@@ -646,7 +699,7 @@ void wheel(Geo g,const Spec& s,bool front,bool left,bool failed) {
         if (failed) {
             const int phase=(front ? 4 : 0)+(left ? 2 : 0)+(side>0 ? 1 : 0);
             shreddedTire(face,failedRadius(s,front),width,rim,side,s.bike,phase);
-        } else tire(face,radius,width,rim,side,s);
+        } else tire(face,radius,width,rim,side,s,s.bike || side==hand);
         rimLip(face,rim,width,side,s,finish,failed);
     }
     const Geo face=wheelSide(g,s.bike ? 1.f : hand);

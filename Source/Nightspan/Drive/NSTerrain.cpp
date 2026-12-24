@@ -327,6 +327,27 @@ bool hasClearance(const City& city,V2 p) {
     return true;
 }
 
+// The stem of the fir cutout sits at bottom center. Narrow the tips
+// without cropping the needles along either edge of the atlas quadrant.
+void firFan(Geo g,V3 fork,V3 across,V3 peak,V3 tip,RGB color) {
+    g.panel(peak-tip,peak+tip,fork+across,fork-across,{color,.67f,0,.18f,Surface::Foliage},
+            {.504f,.504f},{.996f,.504f},{.996f,.996f},{.504f,.996f});
+}
+
+// Looking uphill, the woody spine is visible below the lowest sprays.
+// A smaller shoot turns out of the plane of the hanging branch.
+void firLimb(Geo g,V3 joint,V3 limb,V3 spread,RGB color,Mat bark) {
+    float radius=len(limb);
+    V3 collar=Up*(radius*.033f)+spread*.028f;
+    g.tri(joint-collar,joint+collar,joint+limb*.56f,bark);
+    V3 fork=joint+limb*.12f;
+    firFan(g,fork,spread*.87f,joint+limb,spread*.63f,color);
+    V3 shoot=joint+limb*.32f;
+    V3 wing{spread.xy()*.29f,-std::copysign(radius*.185f,spread.z)};
+    V3 tip=joint+limb*.92f+V3{spread.xy()*.61f,radius*.12f};
+    firFan(g,shoot,wing,tip,wing*.53f,tint(color,1.12f));
+}
+
 // Keep the trunk on one axis through the crest, even when the distant
 // mesh drops the road bank and the root must reach the hillside below.
 void fir(Geo g,V3 base,float h,int detail,Rng& source,int passLayers=0,float drop=0) {
@@ -346,7 +367,18 @@ void fir(Geo g,V3 base,float h,int detail,Rng& source,int passLayers=0,float dro
         if (!passLayers) return;
     }
     Mat bark{0x403733,.77f,0,0,Surface::Concrete};
-    if (!detail) g.cone(root,leader,trunkRadius,0,bark,3,false);
+    if (!detail && passLayers) {
+        // Pass placement counts faces. The top two whorls save eight,
+        // split evenly between the stem here and the two lowest whorls.
+        bark.color=mixColor(0x3b3532,0x605043,shade);
+        g.cone(root,leader,trunkRadius,0,bark,5,false);
+        for (int i=0;i<2;++i) {
+            V3 knot=base+axis*(skirt*(.51f+.29f*i+.09f*shade));
+            V3 stub{dir(angle+2.38f*i)*(1.65f+shade+.53f*i),shade-.71f*i};
+            V3 collar=Up*(trunkRadius*.21f);
+            g.tri(knot-collar,knot+collar,knot+stub*trunkRadius,bark);
+        }
+    } else if (!detail) g.cone(root,leader,trunkRadius,0,bark,3,false);
     else {
         V3 foot{dir(angle)*trunkRadius,0};
         g.tri(root-foot,root+foot,leader,bark);
@@ -375,15 +407,13 @@ void fir(Geo g,V3 base,float h,int detail,Rng& source,int passLayers=0,float dro
         float reach=width*(1-.61f*t-.34f*t*t)*tier.range(.86f,1.09f);
         V3 fork=base+axis*lerp(skirt,1.f,t);
         V2 arm=dir(angle+i*twist+tier.range(-.24f,.24f));
-        // Taper each pair of branches toward the leader. The bottom
-        // center of the fir cutout is the stem, as on the folded sprays.
+        // Taper each pair of branches toward the leader.
         float span=std::min(2.4f/layers,1-t);
         V3 peak=fork+axis*((1-skirt)*span);
         V3 across{arm*reach,reach*tier.range(-.22f,.22f)};
         V3 tip{across.xy()*(1-.96f*span/(1-t)),0};
         RGB fresh=tint(tone,tier.range(.79f,1.02f)+.19f*t);
-        g.panel(peak-tip,peak+tip,fork+across,fork-across,{fresh,.67f,0,.18f,Surface::Foliage},
-                {.504f,.504f},{.996f,.504f},{.996f,.996f},{.504f,.996f});
+        firFan(g,fork,across,peak,tip,fresh);
         // Older limbs hang under their own weight. Short new growth
         // turns upward. Keep the same main branches at middle distance.
         if (detail || i==layers-1 || (!passLayers && i%3)) continue;
@@ -394,7 +424,11 @@ void fir(Geo g,V3 base,float h,int detail,Rng& source,int passLayers=0,float dro
             V3 limb{out*radius,radius*(tier.range(-.39f,-.17f)+.55f*t)};
             V3 spread{right(out)*(.53f*radius),side*tier.range(.25f,.39f)*radius};
             V3 joint=fork+axis*(tier.range(.47f,.77f)/layers);
-            g.bough(joint+limb*.46f,spread,limb*.54f,3,tint(fresh,tier.range(.81f,1.13f)));
+            RGB color=tint(fresh,tier.range(.81f,1.13f));
+            if (passLayers && i<2) firLimb(g,joint,limb,spread,color,bark);
+            else if (passLayers && i>=layers-3)
+                firFan(g,joint,spread*.84f,joint+limb*.85f+Up*(radius*.38f),spread*.48f,color);
+            else g.bough(joint+limb*.46f,spread,limb*.54f,3,color);
         }
     }
 }
@@ -465,24 +499,39 @@ void grove(Geo g,const City& city,V3 a,V3 b,V3 c,V3 d,int detail,Rng& rng,int& s
 
 // Tilt the grain up both flanks of a slab. Switch to an end projection only
 // where it would stretch too far, using the same planes at both distances.
-void outcrop(Geo g,float width,float depth,float height,Rng& source,int detail) {
+void outcrop(Geo g,float width,float depth,float height,Rng& source,int detail,float shelter=0) {
     Rng rng{source.next()};
     RGB stone=mixColor(0x778999,0xb3a694,rng.value());
     RGB moss=mixColor(stone,0x6d8262,rng.range(.25f,.67f));
     V2 phase=V2{dot(g.frame.origin.xy(),g.frame.x.xy()),g.frame.origin.z}*.375f;
     phase-=V2{std::floor(phase.x),std::floor(phase.y)};
-    auto facet=[&](V3 a,V3 b,V3 c,float shade) {
+    // Follow the same wet runs as the cut behind the stone. Recessed
+    // shelves hold moisture longer than the exposed ends of the bed.
+    V3 origin=g.frame.origin;
+    float seep=detail ? 0 : .5f+.5f*std::sin(origin.x*.24f+origin.y*.17f);
+    float grain=.375f;
+    V2 bedding{1,0};
+    auto facet=[&](V3 a,V3 b,V3 c,float shade,float recess=0.f) {
         V3 n=unit(cross(b-a,c-a),Up);
         V3 slope{0,-std::copysign(.5f,n.y),.866f};
         bool flank=.866f*std::abs(n.y)+.5f*n.z>.46f;
-        RGB color=mixColor(stone,moss,smooth(.52f,.92f,n.z));
+        float ledge=smooth(.08f,.8f,n.z);
+        RGB color=detail ? mixColor(stone,moss,smooth(.52f,.92f,n.z)) : stone;
         auto corner=[&](V3 v) {
             float dry=smooth(-.36f,height*.78f,v.z);
             float light=(.54f+.54f*dry)*lerp(1.f,shade,.59f);
             V2 uv=flank ? V2{v.x,dot(v,slope)} : (std::abs(n.x)>std::abs(n.z) ? V2{v.y,v.z} : v.xy());
             V3 radial=unit(v-V3{0,-depth,height*.24f});
-            return g.vertex(v,n+radial*.43f,phase+uv*.375f,
-                            bedrock(tint(color,light),.28f+.15f*dry+.21f*sat(n.z)));
+            float rough=.28f+.15f*dry+.21f*sat(n.z);
+            RGB tone=color;
+            if (!detail) {
+                if (flank) uv={dot(bedding,uv),cross(bedding,uv)};
+                float wet=seep*sat(.36f+.3f*shelter+.48f*recess-.32f*v.y/depth-.24f*dry);
+                tone=mixColor(stone,moss,ledge*(.24f+.76f*wet)+.24f*wet);
+                light*=1.f-.23f*wet;
+                rough+=.08f-.19f*wet+.07f*ledge;
+            }
+            return g.vertex(v,n+radial*.43f,phase+uv*grain,bedrock(tint(tone,light),rough));
         };
         auto start=corner(a);
         corner(b);
@@ -507,32 +556,74 @@ void outcrop(Geo g,float width,float depth,float height,Rng& source,int detail) 
     }
     V3 m=point({split*.72f,rng.range(.06f,.29f),rng.range(.27f,.74f)});
     V3 back=point({rng.range(-.22f,.22f),rng.range(1.39f,1.76f),rng.range(.31f,.8f)});
-    facet(b,a,l,.81f);
-    facet(b,l,m,.98f);
-    facet(c,b,m,.54f);
-    facet(c,m,r,.82f);
+    grain=rng.range(.33f,.49f);
+    bedding=unit(V2{r.x-l.x,.866f*(r.z-l.z)});
     facet(a,d,back,.73f);
     facet(a,back,l,.94f);
     facet(d,c,r,.84f);
     facet(d,r,back,.68f);
-    facet(m,l,peak,1.12f);
     facet(l,back,peak,.86f);
     facet(back,r,peak,1.03f);
-    facet(r,m,peak,.74f);
 
-    // A sheared-off rib lodges against the lower shoulder of the parent rock.
-    float offset=(tilt>0 ? -1.f : 1.f)*rng.range(.43f,.7f);
-    float size=rng.range(.31f,.54f);
-    V3 u{(offset-size)*width,-depth*.37f,toe},v{offset*width,0,toe};
-    V3 w{(offset+size)*width,-depth*.22f,toe},rear{offset*width,-depth*.94f,toe};
-    V3 lip=point({offset+tilt*.45f,.13f,rng.range(.28f,.52f)});
-    V3 spine=point({offset+tilt*.72f,.62f,rng.range(.47f,.79f)});
-    facet(v,u,lip,.69f);
-    facet(w,v,lip,.87f);
-    facet(lip,u,spine,1.13f);
-    facet(w,lip,spine,.81f);
-    facet(u,rear,spine,.54f);
-    facet(rear,w,spine,.62f);
+    facet(b,a,l,.81f);
+    if (height<2.f) {
+        // Low stones have already shed the thin layers.
+        facet(b,l,m,.98f);
+        facet(c,b,m,.54f);
+        facet(c,m,r,.82f);
+        facet(m,l,peak,1.12f);
+        facet(r,m,peak,.74f);
+        return;
+    }
+
+    // The joint pinches out at the shoulders. Rain eats into the soft
+    // bed beneath a harder lip, sometimes shearing away one end of it.
+    float cut=depth*rng.range(.08f,.18f);
+    float opening=cut*rng.range(.26f,.78f);
+    float level=lerp(l.z,r.z,(m.x-l.x)/(r.x-l.x));
+    m.z=lerp(level,m.z,.53f);
+    auto edge=[&](V3 end) {
+        float reach=rng.range(.16f,.64f);
+        V3 low=lerp(m,end,reach);
+        low.y+=depth*rng.range(.01f,.09f);
+        low.z+=height*rng.range(-.074f,.038f);
+        float gap=opening*rng.range(.41f,1.07f);
+        // Leave room below the sloping crest even on a steeply tilted slab.
+        float crest=lerp(end.z,peak.z,sat((low.x-end.x)/(peak.x-end.x)));
+        low.z=std::min(low.z,crest-gap-.065f*height);
+        V3 joint=low+V3{0,-cut*rng.range(.68f,1.4f),gap*.36f};
+        V3 lip=low+V3{0,cut*rng.range(-.6f,.28f),gap};
+        return std::array<V3,3>{low,joint,lip};
+    };
+    auto u=edge(l),v=edge(r);
+    facet(b,l,u[0],.91f);
+    facet(b,u[0],v[0],.74f);
+    facet(c,b,v[0],.62f);
+    facet(c,v[0],r,.88f);
+    for (int k : {0,1}) {
+        float shade=k ? .61f : .92f;
+        facet(u[k],l,u[k+1],shade,.74f);
+        facet(v[k],u[k],u[k+1],shade*.78f,1);
+        facet(v[k],u[k+1],v[k+1],shade,.82f);
+        facet(r,v[k],v[k+1],shade*.9f,.55f);
+    }
+    // A second, thinner parting steps back along one end of the cap.
+    bool left=u[2].z<v[2].z;
+    V3 flake=lerp(left ? u[2] : v[2],peak,rng.range(.09f,.26f));
+    flake.y-=cut*rng.range(.3f,.83f);
+    if (left) {
+        facet(u[2],l,flake,1.14f);
+        facet(v[2],u[2],flake,.78f,.63f);
+        facet(flake,l,peak,.96f);
+        facet(v[2],flake,peak,1.08f);
+        facet(r,v[2],peak,.87f);
+    } else {
+        facet(u[2],l,peak,1.09f);
+        facet(v[2],u[2],flake,.83f,.68f);
+        facet(r,v[2],flake,1.13f);
+        facet(flake,u[2],peak,.94f);
+        facet(r,flake,peak,1.06f);
+    }
 }
 
 // Weatherproof isolator, rain hood, recessed vents and the drivers' white corner.
@@ -644,10 +735,11 @@ void rockCourse(Geo g,const Road& road,float start,float end,float rise,int deta
     for (int i=0;i<3;++i) {
         float s=lerp(start,end,(i+rng.range(.3f,.7f))/3);
         V2 direction=unit(road.tangent(s).xy());
-        V3 p=road.at(s)-V3{right(direction)*rng.range(6.42f,6.94f),0};
+        float shelter=rng.value();
+        V3 p=road.at(s)-V3{right(direction)*lerp(6.42f,6.94f,shelter),0};
         Geo ledge=g.local(p,heading(direction)+rng.range(-.2f,.2f));
         float width=rng.range(2.12f,3.56f),depth=rng.range(1.25f,2.68f);
-        outcrop(ledge,width,depth,(.7f+rise*.54f)*rng.range(.59f,1.26f),rng,detail);
+        outcrop(ledge,width,depth,(.7f+rise*.54f)*rng.range(.59f,1.26f),rng,detail,shelter);
     }
 }
 
@@ -706,8 +798,10 @@ int retainingWalls(Geo out,const City& city,const Cell& cell,int detail,int budg
             bankFace(g,road,i*step,step,side,a,b);
             float rise=(a[1].z+b[1].z-a[0].z-b[0].z)*.5f-1.1f;
             if (side<0 && rise>.3f) {
+                // Keep the original 40-face near charge regardless of exposed beds.
+                auto before=g.mesh.indices.size();
                 rockCourse(g,road,i*step,(i+1)*step,rise,detail,rng);
-                budget+=detail ? 12 : 24;
+                budget+=int((g.mesh.indices.size()-before)/3)-(detail ? 0 : 40);
             }
             if (!detail && side>0 && rise>-.35f)
                 spillway(g,road,i*step,(i+1)*step);
@@ -754,7 +848,7 @@ int retainingWalls(Geo out,const City& city,const Cell& cell,int detail,int budg
                 Geo rock=g.local(foot,heading(tangent)+Pi+rng.range(-.32f,.32f));
                 float width=rng.range(.53f,1.66f),depth=width*rng.range(.54f,.9f);
                 outcrop(rock,width,depth,std::min(.66f,width*rng.range(.27f,.62f)),rng,detail);
-                budget+=8;
+                budget+=2; // Charge the same ten faces per loose stone to preserve placements.
             }
         }
     });

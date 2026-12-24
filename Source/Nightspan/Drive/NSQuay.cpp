@@ -863,6 +863,126 @@ void marshallingYard(Geo g,int detail) {
     }
 }
 
+// The tide leaves a dull fringe above the weed and a polished strip at its foot.
+// Tie the ends of each strip to the next caisson.
+void tideStain(Geo wall,float width,float tide,Rng rng) {
+    constexpr Mat film{0x243a37,.16f,0,0,Surface::Concrete};
+    constexpr Mat weed{0x30433a,.36f,0,0,Surface::Concrete};
+    constexpr Mat salt{0x626963,.61f,0,0,Surface::Concrete};
+    constexpr Mat slick{0x293e38,.15f,0,0,Surface::Concrete};
+    for (int i=0;i<=12;++i) {
+        float x=width*i/12;
+        float wash=rng.range(.12f,.38f);
+        float fringe=tide-rng.range(.04f,.47f);
+        float crest=tide+rng.range(.01f,.21f);
+        if (i==0 || i==12) {
+            wash=.21f;
+            fringe=tide-.24f;
+            crest=tide+.07f;
+        }
+        auto sample=[&](float z,Mat m) {
+            return wall.vertex({x,-.008f,z},-along,{x*.32f,z*.32f},m);
+        };
+        auto base=sample(-.04f,film);
+        sample(wash,film);
+        sample(fringe,weed);
+        sample(crest,salt);
+        if (!i) continue;
+        for (int j=0;j<3;++j) {
+            auto k=base+j;
+            wall.face(k-4,k,k+1);
+            wall.face(k-4,k+1,k-3);
+        }
+    }
+    for (int i=0;i<5;++i) {
+        float x=i*width/5+rng.range(.07f,width/5-.45f);
+        float wet=rng.range(.48f,tide-.16f);
+        for (float w:{rng.range(.063f,.25f),.042f}) {
+            float low=rng.range(.09f,.25f);
+            wall.quad({x,-.014f,low},{x+w*.61f,-.014f,low+.09f},
+                      {x+w,-.014f,wet},{x-.016f,-.014f,wet+.032f},slick);
+            wet*=.79f;
+            x+=w+.053f;
+        }
+    }
+}
+
+void berthDrain(Geo g,Rng rng) {
+    // The grille sits under a projecting lintel. Runoff darkens the concrete
+    // all the way to the basin, with a narrower iron stain under each jamb.
+    constexpr Mat rust{0x705645,.49f,0,0,Surface::Concrete};
+    for (int i=-2;i<=2;++i) {
+        float x=i*.15f;
+        float depth=i==0 ? 2.48f : rng.range(.29f,1.22f);
+        float half=rng.range(.018f,.059f);
+        Mat runoff{tint(0x626b65,rng.range(.92f,1.09f)),.23f,0,0,Surface::Concrete};
+        if (!i) runoff={0x404e48,.19f,0,0,Surface::Concrete};
+        g.quad({x-half,-.018f,-depth},{x+half*.39f,-.018f,-depth+.048f},
+               {x+half,-.018f,0},{x-.071f,-.018f,0},runoff,{.08f,depth*.5f});
+    }
+    sheet(g,{0,-.035f,.18f},across*.84f,Up*.36f,gasket);
+    for (float s:{-1.f,1.f}) {
+        float x=s*.36f;
+        g.tri({x,-.023f,rng.range(-.84f,-.32f)},{x+.043f,-.023f,0},{x-.041f,-.023f,0},rust);
+        g.box({s*.4f,-.064f,.18f},{.065f,.14f,.37f},iron);
+    }
+    for (int i=-2;i<=2;++i)
+        sheet(g,{i*.135f,-.082f,.18f},across*.032f,Up*.36f,steel(0x596464,.45f));
+    g.box({0,-.079f,.375f},{.99f,.18f,.09f},cast);
+    g.box({0,-.053f,.008f},{.87f,.13f,.045f},steel(0x785a44,.51f));
+}
+
+void berthFender(Geo g,Rng rng) {
+    // Keep the wear grooves between the original steel straps.
+    constexpr Mat worn{0x3f4849,.41f,0,0,Surface::Rubber};
+    for (float s:{-1.f,1.f}) {
+        sheet(g,{s*.179f,-.435f,3.22f},across*.042f,Up*3.01f,gasket);
+        for (float z:{1.65f,4.8f})
+            g.tube({s*.217f,-.489f,z},{s*.217f,-.522f,z},.046f,alloy,6);
+    }
+    for (int i=0;i<3;++i) {
+        float x=(i-1)*.081f;
+        float z=rng.range(2.66f,3.3f);
+        g.tri({x-.035f,-.437f,z-.71f},{x+.028f,-.437f,z-.39f},
+              {x+.017f,-.437f,z+rng.range(.44f,1.31f)},worn);
+    }
+    constexpr Mat wet{0x1b2b2c,.23f,0,0,Surface::Rubber};
+    float line=rng.range(1.f,1.21f);
+    g.quad({-.275f,-.436f,.1f},{.275f,-.436f,.1f},{.275f,-.436f,line},{-.275f,-.436f,line+.055f},wet);
+}
+
+constexpr V2 ferryBerth{-766,1090};
+
+// Use the actual submerged edges emitted by terrainGeometry. This keeps
+// the face trim and fenders on the same course as the clipped shoreline.
+void ferryWall(Mesh& mesh) {
+    const auto end=mesh.indices.size();
+    for (std::size_t i=0;i<end;i+=3) {
+        const Vertex& first=mesh.vertices[mesh.indices[i]];
+        if (first.p.z>=0 || first.n.x<.99f) continue;
+        V3 a=first.p,b=mesh.vertices[mesh.indices[i+1]].p,c=mesh.vertices[mesh.indices[i+2]].p;
+        if (b.z!=a.z || c.z<=0 || b.y-a.y<5) continue;
+        float width=len(b-a);
+        Geo wall{mesh,pose({a.xy(),0},heading((b-a).xy()))};
+        Rng rng{mixBits(unsigned(std::lround(a.y*10)))};
+        tideStain(wall,width,c.z,Rng{rng.next()});
+        berthFender(wall.local({width*.5f,0,0}),Rng{rng.next()});
+        // The formwork left a shallow bevel and a shadow below each lift.
+        for (float z:{2.46f,3.93f}) {
+            wall.quad({0,0,z-.043f},{width,0,z-.043f},{width,-.028f,z},{0,-.028f,z},
+                      {0x545b59,.71f});
+            wall.quad({0,-.028f,z},{width,-.028f,z},{width,0,z+.025f},{0,0,z+.025f},
+                      {0x898c83,.59f});
+        }
+        sheet(wall,{.039f,-.005f,3.33f},across*.065f,Up*4.12f,{0x444b49,.69f});
+        // Keep the outfalls clear of the gangway and its floating landing.
+        float outlet=width*.23f;
+        Geo drain=wall.local({outlet,0,2.46f});
+        if (std::abs(drain.frame.origin.y-ferryBerth.y)>4 && int(a.y/16)%2==0)
+            berthDrain(drain,Rng{rng.next()});
+    }
+}
+
 // Tidemark follows the filled-in piers. Leave a clear walk between each
 // court and the raised sidewalk, and keep the working seawall unobstructed.
 bool clearCourt(const City& city,const Frame& court,float half) {
@@ -1112,6 +1232,8 @@ void tidemark(Tile& out,const City& city,const Cell& cell,int detail) {
 } // namespace
 
 void quayGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
+    if (!detail && !out.mesh.layout && cell.x==cellCoord(ferryBerth.x) && cell.y==cellCoord(ferryBerth.y))
+        ferryWall(out.mesh);
     tidemark(out,city,cell,detail);
     if (city.garage.road<0 || cell.y!=cellCoord(city.garage.p.y)) return;
     Geo g{out.mesh,pose(city.garage.p,city.garage.yaw)};

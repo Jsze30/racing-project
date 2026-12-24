@@ -1038,6 +1038,48 @@ Frame barTurn(const Spec& s,float angle) {
                 .compose(pose(-pivot.origin,0));
 }
 
+// Cockpit glass is opaque. Keep the cut edge close to the cluster and
+// sweep the ends down to the two fairing stays, clear of the road ahead.
+void bikeScreen(Geo nose,const Spec& s) {
+    const float width=s.electric?.155f:.163f;
+    auto pane=[&](float t,float v) {
+        const float r=t*t;
+        const V3 foot{.043f-.035f*r,.140f*t,-.018f-.051f*r*r};
+        const float crown=s.electric?.043f-.072f*r*r*r*r:.047f-.076f*r*r*r;
+        const V3 rim{-.006f-.044f*r,width*t,crown};
+        return lerp(foot,rim,v)+forwardAxis*(.012f*v*(1-v));
+    };
+    const Mat seal=rubber(0x171e26);
+    skin(nose,seal,32,1,[&](float u,float v) {
+        return pane(2*u-1,.2f*v);
+    },true);
+    skin(nose,glass(s.electric?0x25444b:0x344859,.25f),28,4,[&](float u,float v) {
+        return pane(1.75f*u-.875f,.2f+.8f*v);
+    },true);
+    // The polished bevel catches light along the exposed thickness.
+    auto bevel=[](float v) {return V3{.003f*v,0,.002f*v*(2-v)};};
+    skin(nose,glass(s.electric?0x709698:0x849eaf,.36f),32,2,[&](float u,float v) {
+        return pane(2*u-1,1)+bevel(v);
+    },true);
+    for (float side : {-1.f,1.f}) {
+        skin(nose,seal,2,4,[&](float u,float v) {
+            return pane(side*(.875f+.125f*u),.2f+.8f*v);
+        },side>0);
+        skin(nose,seal,5,2,[&](float v,float w) {
+            return pane(side,v)+bevel(w);
+        },side<0);
+        // Seat the washer on the curved clamping strip at a shared vertex.
+        const float t=.9375f*side;
+        const V3 p=pane(t,.6f);
+        const V3 across=pane(t+.0625f,.6f)-pane(t-.0625f,.6f);
+        const V3 rise=pane(t,.8f)-pane(t,.4f);
+        const V3 n=unit(cross(rise,across));
+        nose.cone(p-.002f*n,p+.002f*n,.008f,.007f,gunmetal,12);
+        padded(along(nose,p,p+n,Up),machined,{{.0015f,0,.005f,.005f},
+               {.004f,0,.005f,.005f},{.0047f,0,.004f,.004f}},6,0);
+    }
+}
+
 void bikeInterior(Geo g,const Spec& s) {
     const Frame mount=clusterMount(s);
     bikeCluster(g.local(mount),s);
@@ -1048,6 +1090,7 @@ void bikeInterior(Geo g,const Spec& s) {
            {-.103f,.021f,.124f,.181f},{-.068f,.008f,.094f,.148f}},24,.32f);
     padded(nose,gunmetal,{{-.071f,.008f,.091f,.147f},{-.058f,0,.088f,.145f},
            {-.039f,0,.072f,.128f},{.009f,-.016f,.061f,.091f}},24,.33f);
+    bikeScreen(nose,s);
     g.tube(pivot.origin-.199f*pivot.z,pivot.origin,.066f,suede,20);
     for (float side : {-1.f,1.f}) {
         V3 base{0,.064f*side,-.074f};

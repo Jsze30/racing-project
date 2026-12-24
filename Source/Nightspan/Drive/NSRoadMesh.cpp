@@ -16,6 +16,11 @@ constexpr float reflectorPhase=5.f;
 constexpr float tireOffset=.79f;
 constexpr float wearSetback=18.f;
 
+bool cityStreet(const Road& road) {
+    return road.deck==Deck::Ground && !road.wide() &&
+        (road.kind==Street::Local || road.kind==Street::Avenue);
+}
+
 // Keep UVs small enough for half precision in a streamed tile. CellSize is an
 // integer number of repeats, so the projection continues across every cut.
 V2 asphaltUV(const Cell& cell,V3 p) {
@@ -90,10 +95,25 @@ void laneFinish(Geo g,const Road& road,unsigned seed,std::uint32_t nearRow,std::
         return reach*lerp(wear(i),wear(i+1),smooth(0,1,x-i));
     };
     float nearWear=wearAt(nearStation),farWear=wearAt(farStation);
-    auto finish=[](float wear,float polish,float grit) {
+    // Salt dries pale along the seawall. In the freight yards the tires
+    // push clay to the verge. Sample the shared row, even at district edges.
+    auto residue=[&](std::uint32_t edge) -> RGB {
+        if (cityStreet(road)) {
+            switch (zoneAt(vertices[edge].p.xy())) {
+                case Zone::WestQuay:
+                case Zone::Breakwater: return 0xbcb9ac;
+                case Zone::Kiln: return 0x92715d;
+                case Zone::Lantern: return 0x8b7d6d;
+                default: break;
+            }
+        }
+        return 0x786e63;
+    };
+    const RGB nearDust=residue(u),farDust=residue(r);
+    auto finish=[](float wear,float polish,float grit,RGB dust) {
         Mat mat=pavement;
         mat.color=tint(mat.color,1-.105f*polish*wear);
-        if (grit) mat.color=mixColor(mat.color,0x786e63,grit*wear);
+        if (grit) mat.color=mixColor(mat.color,dust,grit*wear);
         mat.rough+=(.105f*grit-.062f*polish)*wear;
         return mat;
     };
@@ -102,7 +122,7 @@ void laneFinish(Geo g,const Road& road,unsigned seed,std::uint32_t nearRow,std::
     auto prevNear=p,prevFar=q,prevDiagonal=p;
     auto column=[&](float offset,float polish,float grit=0.f) {
         const float t=offset/road.halfWidth;
-        Mat a=finish(nearWear,polish,grit),b=finish(farWear,polish,grit);
+        Mat a=finish(nearWear,polish,grit,nearDust),b=finish(farWear,polish,grit,farDust);
         auto nextNear=sample(p,u,t,a);
         auto nextFar=sample(q,r,t,b);
         if (parallel) {
@@ -134,7 +154,7 @@ void laneFinish(Geo g,const Road& road,unsigned seed,std::uint32_t nearRow,std::
         column(center,-.16f);
         column(center+tireOffset,.91f);
     }
-    column(road.laneOffset(road.lanes-1)+1.35f,0);
+    column(road.laneOffset(road.lanes-1)+1.35f,0,cityStreet(road) ? .17f : 0.f);
     if (road.wide()) column(road.halfWidth-.46f,0,.24f);
     column(road.halfWidth,0,.77f);
 }
@@ -1121,10 +1141,40 @@ void intersection(Geo g,const City& city,const Cell& cell,int node,int detail) {
     }
 }
 
+constexpr int lidSides=22;
+constexpr float seatRadius=.438f,seatLift=.003f;
+
+// Repeated drain work leaves hand-packed asphalt outside the iron seat.
+// Stitch directly to the tar ring in its own frame, with street-space UVs.
+void lidPatch(Geo g,float clearance,Rng rng) {
+    const Zone zone=zoneAt(g.frame.origin.xy());
+    const bool drains=zone==Zone::Lantern || zone==Zone::WestQuay;
+    if (rng.value()>(drains ? .75f : .125f)) return;
+    const V2 origin=cellCenter(cellCoord(g.frame.origin.x),cellCoord(g.frame.origin.y));
+    Mat packed=pavement;
+    packed.color=tint(pavement.color,rng.range(.66f,.81f));
+    packed.rough=.48f;
+    auto sample=[&](V3 p,Mat m) {
+        return g.vertex(p,Up,(g.frame.point(p).xy()-origin)*.25f,m);
+    };
+    const auto first=static_cast<std::uint32_t>(g.mesh.vertices.size());
+    const float radius=std::min(clearance-.08f,rng.range(.59f,.73f));
+    for (int i=0;i<lidSides;++i) {
+        V2 radial=dir(Tau*i/lidSides);
+        Mat worn=packed;
+        worn.color=mixColor(packed.color,pavement.color,rng.range(.35f,.84f));
+        sample({radial*seatRadius,seatLift},packed);
+        sample({radial*(radius+rng.range(-.055f,.075f)),.004f},worn);
+        const auto here=first+2*i,next=first+2*((i+1)%lidSides);
+        g.face(here,here+1,next+1);
+        g.face(here,next+1,next);
+    }
+}
+
 // Cast cover with a saw-cut tar surround, oxidized seat, polished rim and
 // two lifting slots. Each ring replaces the previous surface at its edge.
 void manhole(Geo g,int detail,Rng& rng) {
-    const int sides=detail ? 10 : 22;
+    const int sides=detail ? 10 : lidSides;
     Mat iron{mixColor(0x636463,0x825f4b,rng.value()),.44f,.56f,0,Surface::Metal};
     constexpr Mat lid{0x53585a,.51f,.62f,0,Surface::Metal};
     constexpr Mat tar{0x272a2c,.43f};
@@ -1140,11 +1190,11 @@ void manhole(Geo g,int detail,Rng& rng) {
             g.panel(p,q,r,u,m,uv(p),uv(q),uv(r),uv(u));
         };
         if (!detail) {
-            course(.438f,.387f,.003f,.004f,tar);
+            course(seatRadius,.387f,seatLift,.004f,tar);
             course(.387f,.342f,.004f,.007f,iron);
             course(.342f,.325f,.007f,.006f,steel(0x9c968b,.4f));
             course(.325f,.309f,.006f,.005f,tar);
-        } else course(.438f,.309f,.004f,.005f,iron);
+        } else course(seatRadius,.309f,.004f,.005f,iron);
         V3 p=point(a,.309f,.005f),q=point(b,.309f,.005f);
         auto first=g.vertex(p,Up,uv(p),lid);
         g.face(hub,first,g.vertex(q,Up,uv(q),lid));
@@ -1195,10 +1245,13 @@ void sealedCrack(Geo g,const Road& road,const PavingRow& a,const PavingRow& b,
 // A utility trench with saw overruns and a flush, slightly rougher infill.
 // The seal and asphalt meet edge to edge, sharing the road's texture phase.
 void serviceCut(Geo g,const Road& road,const PavingRow& a,const PavingRow& b,float lane,Rng& rng) {
+    const bool street=cityStreet(road);
+    const bool freight=street && zoneAt((a.center.xy()+b.center.xy())*.5f)==Zone::Kiln;
     const bool across=rng.index(2);
     const float mid=lerp(a.s,b.s,rng.range(.43f,.57f));
     const bool patch=!across && rng.index(3)==0;
-    const float offset=across || patch ? lane : lane+(rng.index(2) ? .62f : -.62f);
+    const float track=freight ? tireOffset : .62f;
+    const float offset=across || patch ? lane : lane+(rng.index(2) ? track : -track);
     const float run=across ? rng.range(.76f,1.15f) : (b.s-a.s)*rng.range(.19f,patch ? .31f : .36f);
     const float half=patch ? rng.range(.89f,1.14f) : rng.range(.16f,.33f);
     const float joint=rng.range(.033f,.058f);
@@ -1218,11 +1271,35 @@ void serviceCut(Geo g,const Road& road,const PavingRow& a,const PavingRow& b,flo
     Mat fill=pavement;
     fill.color=tint(fill.color,rng.range(.76f,.94f));
     fill.rough=rng.range(.43f,.52f);
-    band(-run,run,-half,half,fill);
+    // Truck wheels work one edge of the reinstatement loose. Keep the
+    // opposite saw cut intact and share every chip between fill and seal.
+    const bool worn=street && saw.value()<(freight ? .75f : .2f);
+    if (worn) {
+        const int steps=std::clamp(int(2*run/.43f),4,9);
+        V2 base=point(-run,-half),edge=point(-run,half),lip=point(-run-joint,half+joint);
+        for (int i=1;i<=steps;++i) {
+            const bool last=i==steps;
+            const float t=last ? 1.f : (i+saw.range(-.28f,.28f))/steps;
+            auto along=[&](float y) {return last ? point(run,y) : lerp(point(-run,y),point(run,y),t);};
+            const float y=last ? half : half-saw.range(-.016f,.085f);
+            V2 nextBase=along(-half),nextEdge=along(y);
+            V2 nextLip=last ? point(run+joint,half+joint) : along(y+joint*saw.range(.48f,1.2f));
+            Mat tie=seal;
+            tie.color=mixColor(seal.color,fill.color,saw.range(.05f,.68f));
+            imprint(g,a,b,road.halfWidth,{base,nextBase,nextEdge,edge},fill);
+            imprint(g,a,b,road.halfWidth,{edge,nextEdge,nextLip,lip},tie);
+            base=nextBase;
+            edge=nextEdge;
+            lip=nextLip;
+        }
+    } else {
+        band(-run,run,-half,half,fill);
+    }
     band(-run-joint,-run,-half,half,seal);
     band(run,run+joint,-half,half,seal);
     band(-run-rng.range(.07f,.16f),run+joint,-half-joint,-half,seal);
-    band(-run-joint,run+rng.range(.07f,.16f),half,half+joint,seal);
+    const float tail=rng.range(.07f,.16f);
+    if (!worn) band(-run-joint,run+tail,half,half+joint,seal);
     if (patch || rng.index(3)) return;
     // A faded surveyor's chalk tee beside one corner of the cut.
     const Mat chalk{0xa99c78,.58f,0,0,Surface::Marking};
@@ -1287,7 +1364,13 @@ void repairs(Geo g,const Road& road,Span span,const PavingRow& a,const PavingRow
     V3 forward=unit(b.center-a.center);
     V3 up=unit(cross(forward,(b.at(side)-b.center)*side));
     Geo local=g.local(Frame{p,forward,cross(up,forward),up});
-    manhole(local.local(V3{},rng.range(0,Pi)),detail,rng);
+    Geo lid=local.local(V3{},rng.range(0,Pi));
+    if (!detail && !garage && cityStreet(road) && !a.shelter && !b.shelter &&
+        len2((a.at(side)-a.center)-(b.at(side)-b.center))<1e-8f) {
+        const float stripe=road.kind==Street::Avenue ? .22f+Road::stripeHalfWidth : 0.f;
+        lidPatch(lid,road.halfWidth-offset-stripe,rng);
+    }
+    manhole(lid,detail,rng);
 }
 
 // Stay flush with the trimmed asphalt. A raised walk on this bend would
