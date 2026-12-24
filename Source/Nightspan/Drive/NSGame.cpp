@@ -256,7 +256,7 @@ void Game::frame(float delta, Controls raw) {
     }
 }
 
-void Game::action(Action command) {
+void Game::action(Action command,const Controls* pedals) {
     const int pick = int(command) - int(Action::Pick1);
     if (pick >= 0 && pick < ModelCount && (screen == Screen::Drive || screen == Screen::Garage)) {
         if (screen != Screen::Garage) show(*this, Screen::Garage, pick);
@@ -313,12 +313,18 @@ void Game::action(Action command) {
             view = View((int(view) + 1) % 3);
             rig.cut = true;
         } else if (command == Action::Reverse) {
-            if (len(player.velocity.xy()) < .3f && (player.parking || filtered.brake > .1f) &&
-                filtered.throttle < .01f) {
+            // The pedal dead zones have already been applied. At a stop the
+            // driver can press the brake and change direction in one frame.
+            const Controls& demand = pedals ? *pedals : filtered;
+            if (len(player.velocity.xy()) < .3f && (player.parking || demand.brake > 0) &&
+                demand.throttle == 0) {
+                // Never carry a keyboard release ramp across a gear reversal.
+                filtered.throttle = 0;
+                player.accelDemand = 0;
                 player.gear = player.gear < 0 ? 1 : -1;
                 player.shiftTime = 0;
                 notify(player.gear < 0 ? "Reverse" : "Drive");
-            } else if (filtered.throttle >= .01f && filtered.brake > .1f) {
+            } else if (demand.throttle > 0 && demand.brake > 0) {
                 notify("Release the throttle and keep braking to shift");
             } else {
                 notify("Stop and hold the brake to shift");

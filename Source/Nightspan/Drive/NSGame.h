@@ -55,7 +55,7 @@ struct Game {
     int previewFinish=0;
     explicit Game(std::shared_ptr<const City> map,Quality preset=Quality::High);
     void frame(float delta,Controls raw);
-    void action(Action command);
+    void action(Action command,const Controls* pedals=nullptr);
     void recover();
     void setVehicle(Model model,Spawn spawn);
     void notify(std::string text);

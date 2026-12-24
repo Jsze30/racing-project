@@ -120,7 +120,6 @@ void buttons(APlayerController& pc, Game& game) {
         if (pressed(EKeys::Gamepad_DPad_Up)) game.action(Action::Garage);
         if (pressed(EKeys::Gamepad_DPad_Right)) game.action(Action::Atlas);
         if (pressed(EKeys::Gamepad_DPad_Down)) game.action(Action::Photo);
-        if (pressed(EKeys::R) || pressed(EKeys::Gamepad_FaceButton_Left)) game.action(Action::Reverse);
         if (pressed(EKeys::C) || pressed(EKeys::Gamepad_FaceButton_Top)) game.action(Action::Camera);
     }
 }
@@ -440,6 +439,9 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
                 Input = {};
             } else if (!Game.paused() && OldScreen == Game.screen) {
                 Step = State.advanceToLastKey(*Driver, Look, Step, PreviousInput, Events);
+                if ((!keyboardShortcut(*Driver) && Driver->WasInputKeyJustPressed(EKeys::R)) ||
+                    Driver->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Left))
+                    Game.action(night::Action::Reverse, &Input);
             }
         }
         Game.frame(Step, Input);
