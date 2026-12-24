@@ -254,7 +254,7 @@ static float cruiseSpeed(const City& city,const TrafficCar& c) {
     return std::sqrt(std::max(1.f,target));
 }
 
-static bool stopRequired(const City& city,int node) {
+bool stopRequired(const City& city,int node) {
     const Junction& j=city.nodes[node];
     if (j.signal || j.roads.size()<3) return false;
     for (int i:j.roads) if (pullout(city,i) || priority(city.roads[i])>0) return false;

@@ -15,6 +15,50 @@ bool incoming(const Road& r,int node) {
     return r.b==node || !r.oneWay;
 }
 
+void stopSign(Mesh& mesh,const City& city,const Road& r,int node,int detail) {
+    if (!incoming(r,node)) return;
+    // One metre before the upstream edge of the bar, just inboard of the lamp line.
+    const float distance=junctionSetback(city,r,node)+.4f+1.f;
+    const float side=node==r.b ? 1.f : -1.f;
+    const float station=side>0 ? r.length()-distance : distance;
+    const V2 forward=unit(r.tangent(station).xy())*side;
+    const V3 edge=r.surface(station,side*r.halfWidth);
+    const V3 base=edge+V3{right(forward)*(Curb::channel+.65f),Curb::top};
+    Geo post{mesh,pose(base,heading(forward))};
+    constexpr float height=2.5f,top=height+.33f,width=.09f;
+    if (post.fixture({width,width},top)) return;
+    post.box({0,0,(top+footing)*.5f},{width,width,top-footing},poleEnamel);
+
+    // The flush white rim shares the field's perimeter. Leave the steel back unlit.
+    constexpr V3 back{.014f,0,0};
+    Geo plate=post.local({-.5f*width-back.x,0,height});
+    constexpr Mat red=lit(0xe51817,.55f),white=lit(0xfffdf5,.9f);
+    constexpr float corner=.41421356f; // tan(pi/8)
+    constexpr V3 rim[]={{0,-corner,1},{0,corner,1},{0,1,corner},{0,1,-corner},
+                        {0,corner,-1},{0,-corner,-1},{0,-1,-corner},{0,-1,corner}};
+    constexpr float radius=.4f;
+    const float field=detail ? radius : radius-.032f;
+    auto cap=[&](V3 center,float size,V3 normal,Mat finish) {
+        const auto first=plate.vertex(center+rim[0]*size,normal,{},finish);
+        for (int i=1;i<8;++i) {
+            const V3 p=rim[normal.x<0 ? i : 8-i]*size;
+            const auto v=plate.vertex(center+p,normal,{},finish);
+            if (i>1) plate.face(first,v-1,v);
+        }
+    };
+    cap({},field,{-1,0,0},red);
+    cap(back,radius,{1,0,0},poleSteel);
+    if (detail) return;
+    for (int i=0;i<8;++i) {
+        const V3 a=rim[i],b=rim[(i+1)%8];
+        plate.quad(a*radius,b*radius,b*field,a*field,white);
+        plate.quad(a*radius,back+a*radius,back+b*radius,b*radius,poleSteel);
+    }
+    for (float z:{-.255f,.255f})
+        plate.tube({-.006f,0,z},{back.x+width+.008f,0,z},.016f,poleSteel,6);
+    plate.text({-.006f,0,-.015f},readAcross,Up,"STOP",.32f,lit(white.color,1.45f),.5f);
+}
+
 // The right-hand corner across the junction supports the cantilever. The
 // crossing approach can use the same post for its lower, near-side repeater.
 Frame farCorner(const City& city,int node,const Road& r) {
@@ -585,6 +629,11 @@ void streetFurniture(Tile& out,const City& city,const Cell& cell,int detail) {
     if (garage.road>=0 && cell.x==cellCoord(garage.p.x) && cell.y==cellCoord(garage.p.y))
         garageFascia({out.mesh,pose(garage.p,garage.yaw)},city.roads[garage.road],detail);
     for (int node:cell.junctions) {
+        if (stopRequired(city,node)) {
+            for (int id:city.nodes[node].roads)
+                stopSign(out.mesh,city,city.roads[id],node,detail);
+            continue;
+        }
         if (!city.nodes[node].signal) continue;
         signalLayout(city,node,
             [&](Frame post,float reach){signalSupport({out.mesh,post},reach,detail);},

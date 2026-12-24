@@ -137,6 +137,7 @@ float junctionSetback(const City& city,const Road& r,int node);
 City makeCity();
 Light signalAt(const City& city,int node,int road,double seconds,bool leftTurn=false);
 bool hasLeftTurn(const City& city,int node,int road);
+bool stopRequired(const City& city,int node);
 Spawn laneSpawn(const City& city,int road,float s,bool forward=true);
 struct Route {
     std::vector<int> roads, nodes;
