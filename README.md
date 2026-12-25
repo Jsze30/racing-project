@@ -49,8 +49,8 @@ Press **Esc** to return to your event.
 The camera shows the grid before the countdown, and **Space** skips to the lights.
 Accelerate on the last tone and drive through the gates in order.
 The next gate glows yellow, points the way on its beam and lights up mint as you pass.
-Arrows on the road mark your line and turn red where you need to brake.
-The top of the screen shows the next turn and how far away it is, and a yellow marker shows the distance to the next gate.
+Mint arrows on the road mark your line.
+The top left corner shows the next turn or the next gate and how far away it is.
 The translucent course map turns with your vehicle and shows the way to the next gate in yellow, the gates behind you in mint and all eight rivals.
 Hold **Backspace** to recover, press **Y** to restart, or use **Esc** to resume, restart or leave the race.
 Crossing the line slows the moment down with your place and time, then opens the results with everyone's times.

@@ -76,7 +76,7 @@ With brakes held constrain wheel spin to zero within brake torque capacity so a 
 
 ## Steering and assists
 
-At 100 the acceleration, braking and steering settings add nothing to the tires, brakes and engine described here.
+At 100 the settings give the car described here 1.40 times the drive, about twice the braking and about 1.8 times the cornering grip, so it stays easy to place at its real weight.
 Scale car steering input by a center wheel angle of `atan(L × 10/max(speed²,1)) + 0.055` radians capped at 34°, then derive inner and outer angles from turn radius and half track.
 Above town speed step the requested yaw rate at most `0.036 (1500/m)^0.7 (1 + 3(0.47−F))` rad/s beyond the one the tires already carry, so heavy cars answer later than light mid-engine ones.
 Limit center wheel motion to 180°/s below 10 m/s, falling linearly to 60°/s at 40 m/s.

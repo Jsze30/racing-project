@@ -50,7 +50,9 @@ void sampleControls(Game& game, Controls raw) {
         player.accelDemand = 0;
     }
     float steer = clamp(raw.steer, -1, 1);
-    if (raw.analog) {
+    if (raw.tilt) {
+        input.steer = tiltSteer(spec(player.model), game.handling, speed, game.weather.wet, steer);
+    } else if (raw.analog) {
         input.steer = lerp(steer, steer * steer * steer, .25f * sat(speed / 30));
     } else {
         // Lead with a small initial rack movement, then build to lock. Retain
@@ -69,8 +71,8 @@ void sampleControls(Game& game, Controls raw) {
         input.throttle = gas;
         input.brake = brake;
     } else {
-        input.throttle = approach(input.throttle, gas, FixedDt * game.handling.gain(Handling::AccelerationRow) / (gas > input.throttle ? .15f : .08f));
-        input.brake = approach(input.brake, brake, FixedDt * game.handling.gain(Handling::BrakingRow) / (brake > input.brake ? .10f : .08f));
+        input.throttle = approach(input.throttle, gas, FixedDt * game.handling.gain(Handling::AccelerationRow) / (gas > input.throttle ? .06f : .04f));
+        input.brake = approach(input.brake, brake, FixedDt * game.handling.gain(Handling::BrakingRow) / (brake > input.brake ? .03f : .05f));
     }
     input.handbrake = raw.handbrake;
     input.analog = raw.analog;

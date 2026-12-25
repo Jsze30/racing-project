@@ -44,7 +44,7 @@ FString paintKey(int index) {
     return FString::Printf(TEXT("Finish%d"), index + 1);
 }
 
-constexpr int32 HandlingScale = 3;
+constexpr int32 HandlingScale = 4;
 
 void loadPreferences(Game& game) {
     int32 version=0;
@@ -55,10 +55,10 @@ void loadPreferences(Game& game) {
                                 raw, GGameUserSettingsIni) || raw.Len()>3) continue;
         const int value = FCString::Atoi(*raw);
         if (value<0 || raw!=FString::FromInt(value)) continue;
-        // Scale 2 put 100 on an assisted car, so its driving sliders start over at the real one.
+        // Scale 3 put 100 on the bare car, so its driving sliders start over at the tuned one.
         if (version<2 && i<=Handling::CrashRow && value<=400)
             game.handling.at(i)=Handling::fromOldScale(i,value);
-        else if ((version==HandlingScale || (version==2 && i>Handling::SteeringRow)) && value<=Handling::Max && value%Handling::Step==0)
+        else if ((version==HandlingScale || version==2 || (version==3 && i>Handling::SteeringRow)) && value<=Handling::Max && value%Handling::Step==0)
             game.handling.at(i)=value;
     }
     int32 traffic=0;

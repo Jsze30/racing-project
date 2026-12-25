@@ -29,7 +29,9 @@ Use button positions for unfamiliar pads and show the current bindings in Pause.
 
 Combine aliases with OR per direction, subtract left from right and cancel opposing keys.
 Slew keyboard steering from center to lock in 41 ms in town, rising to 170 ms at highway speed, and return through center before applying opposite lock.
-Ramp keyboard throttle and brake independently to full in 150 and 100 ms respectively and release each in 80 ms.
+Ramp keyboard throttle and brake independently to full in 43 and 19 ms respectively and release them in 29 and 31 ms.
+Turn a phone's tilt into a turn rate that stays about the same at any speed, near 8°/s at 10° and 22°/s at 20°, up to what the tires hold.
+Past 25° of tilt, wind on to full lock for corners and U-turns.
 Rescale dead zones to full travel once, using 8% axial for steering, 2% per trigger and 12% radial for look.
 Pass triggers independently and shape signed stick input x as `(1-k)x + kx³`, increasing k linearly from 0 to 0.4 over 0 to 30 m/s.
 Bypass keyboard ramps for analog input and leave road wheel limits and [bike balance](../research/bikes.md) to handling.

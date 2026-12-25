@@ -298,9 +298,6 @@ std::string raceTime(float seconds);
 V2 raceMap(Canvas& canvas,const Game& game,V2 bottomLeft);
 void raceHud(Canvas& canvas,const Game& game);
 void raceGeometry(Mesh& out,const Game& game,V3 eye);
-// Highest speed in m/s for the player's car at from, from+step ... to that still
-// makes every corner ahead. Stations are metres along the player's current lap.
-std::vector<float> racePace(const Game& game,const Course& course,float from,float to,float step);
 void advanceRivals(Game& game,float dt);
 Canvas drawInterface(const Game& game,float width,float height);
 struct StorySite { Zone zone; V3 p; std::string_view name,story; };

@@ -419,7 +419,7 @@ static float steerWheels(Vehicle& v, const Spec& s, const Controls& c, V2 veloci
         // Releasing a key unwinds the front wheels to center. Only reverse
         // the rack when the driver countersteers or the rear is sliding out.
         const float onCenter = c.steer > 0 ? std::max(0.f, follow) : std::min(0.f, follow);
-        const float directed = onCenter * smooth(0.f, .06f, std::abs(c.steer));
+        const float directed = onCenter * smooth(0.f, .02f, std::abs(c.steer));
         float target = lerp(directed, follow, drift);
         if (slide > 0.f) {
             // Steer relative to the front contact's path. Feed in opposite
@@ -670,7 +670,7 @@ static float riderAcceleration(const Vehicle& v, const Spec& s, float target, fl
     const float speed = std::abs(v.speed());
     // Mass and spinning wheels resist the tip into a bend. At town speed the
     // bike still falls in as fast as the rider asks.
-    const float heft = std::pow(260.f / s.mass, .6f) * lerp(.80f, .58f, smooth(20.f, 60.f, speed));
+    const float heft = std::pow(260.f / s.mass, .6f) * lerp(1.f, .85f, smooth(20.f, 60.f, speed));
     const float quick = streetBite(speed, steering) * lerp(1.f, heft, smooth(10.f, 28.f, speed));
     const float maxRate = radians(s.model == Model::Kite ? 112.f : 102.f) * std::sqrt(steering) * quick;
     const float desired = clamp(7.f * quick * (target - v.roll), -maxRate, maxRate);
@@ -949,8 +949,8 @@ static float steeringGrip(const Spec& s, float rack, float speed) {
 }
 
 static float brakingGain(const Spec& s, float pedal, float speed) {
-    // Centered braking is the tires alone. Higher settings add road-speed
-    // assistance, with progressively more stopping force on the highway.
+    // Centered braking includes road-speed assistance. Higher settings add
+    // progressively more stopping force on the highway.
     return pedal + sat(pedal - 1.f) * smooth(1.f, 12.f, speed) *
         (.62f + .92f * smooth(18.f, 62.f, speed)) * (s.bike ? .42f : 1.f);
 }
@@ -992,6 +992,23 @@ float driveLimit(const Spec& s, const Handling& handling, float speed, float wet
     const float driven = std::min(1.f, 1.f - s.frontWeight + s.driveFront + .8f * s.cg / s.wheelbase);
     return handling.gain(Handling::AccelerationRow) * std::min(thrust, (s.bike ? .92f : .95f * TreadGrip * DriveGrip) * driven * roadGrip(s, handling, speed, wet))
         - .61f * speed * speed * s.drag / s.mass;
+}
+
+// The same tilt swings the nose round at about the same rate at any speed. A
+// share of the grip instead would twitch in town and go numb on the highway.
+float tiltSteer(const Spec& s, const Handling& handling, float speed, float wet, float turned) {
+    // The phone page sends travel*(.6+.4*travel), with travel 1 at 45 degrees.
+    const float travel = (std::sqrt(.36f + 1.6f * std::abs(turned)) - .6f) / .8f;
+    const float v = std::max(4.5f, speed);
+    const float pace = lerp(.85f, 1.f, smooth(7.f, 16.f, v)) * std::sqrt(std::min(1.f, 30.f / v));
+    const float yaw = 1.2f * pace * std::pow(travel, 1.33f);
+    const float lock = std::tan(radians(lerp(42.f, 34.f, smooth(8.f, 22.f, v)))) / s.wheelbase;
+    const float share = std::min(1.f, yaw / std::min(v * lock, cornerLimit(s, handling, v, wet) / v));
+    // Undo the quick first part of the car's own steering.
+    const float rack = s.bike ? share : (1.62f - std::sqrt(2.6244f - 2.48f * share)) / 1.24f;
+    const float parking = std::atan(yaw / v * s.wheelbase) / radians(42.f);
+    // Past 25 degrees it also winds on toward full lock, for corners and U-turns.
+    return std::copysign(lerp(lerp(std::min(1.f, parking), rack, smooth(3.f, 7.f, speed)), 1.f, smooth(.55f, 1.f, travel)), turned);
 }
 
 void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, float dt,

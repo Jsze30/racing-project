@@ -54,13 +54,13 @@ struct Handling {
         int Handling::*value;
         float low, normal, high;
     };
-    // 100 is the real car, on nothing but its own tires, brakes and engine.
-    // Above it the car gains grip it could not have. The lower end keeps
-    // basic maneuverability even at zero. Damage and stability assistance can be switched off.
+    // 100 is the tuned road car, as heavy as the real one with more tire, brake
+    // and engine to throw it around. The lower end keeps basic maneuverability
+    // even at zero. Damage and stability assistance can be switched off.
     static constexpr std::array<Range,Count> ranges{{
-        {"Acceleration", "Acceleration", &Handling::acceleration, .5f, 1.f, 2.40f},
-        {"Braking", "Braking", &Handling::braking, .50f, 1.f, 4.f},
-        {"Steering", "Steering", &Handling::steering, .20f, 1.f, 4.f},
+        {"Acceleration", "Acceleration", &Handling::acceleration, .5f, 1.40f, 2.40f},
+        {"Braking", "Braking", &Handling::braking, .50f, 1.60f, 4.f},
+        {"Steering", "Steering", &Handling::steering, .20f, 1.60f, 4.f},
         {"Crash damage", "CrashDamage", &Handling::crash, 0.f, 1.f, 4.f},
         {"Tire grip", "TireGrip", &Handling::grip, .72f, 1.f, 1.28f},
         {"Stability assist", "Stability", &Handling::stability, 0.f, 1.f, 2.f},
@@ -87,6 +87,7 @@ struct Controls {
     bool handbrake=false,analog=false,lookBack=false,reset=false;
     float lookX=0,lookY=0; // Signed normalized camera demand.
     bool directional=false; // Keyboard pedals select direction after stopping.
+    bool tilt=false; // Steer is how far a phone is turned, not a share of the car's lock.
 };
 struct Wheel {
     float spin=0,omega=0,travel=0,load=0,slip=0,slide=0,steer=0;
@@ -183,6 +184,7 @@ constexpr float WetGrip=.80f; // Share of dry grip left on soaked asphalt.
 float cornerLimit(const Spec& s,const Handling& handling,float speed,float wet);
 float brakeLimit(const Spec& s,const Handling& handling,float speed,float wet);
 float driveLimit(const Spec& s,const Handling& handling,float speed,float wet);
+float tiltSteer(const Spec& s,const Handling& handling,float speed,float wet,float turned);
 void integrateVehicle(Vehicle& v,const Controls& controls,const City& city,float dt,float wet=1.f,const Handling& handling={});
 void constrainVehicle(Vehicle& v,const City& city,V3 previous,float dt);
 struct TrafficCar {

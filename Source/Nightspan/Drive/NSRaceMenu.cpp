@@ -593,7 +593,6 @@ V2 raceMap(Canvas& c,const Game& game,V2 bottomLeft) {
     car={clamp(car.x,low.x+4,high.x-4),clamp(car.y,low.y+4,high.y-4)};
     contacts(c,track,race,car,low,high);
     if (next<length && !race.finished()) {
-        // The same mark as on the gate itself.
         const V2 p=track.project(course.at(next).p.xy()),axis{.007f,.007f};
         c.line(p-axis,p+axis,15,Ink);
         c.line(p-axis,p+axis,10,Yellow);

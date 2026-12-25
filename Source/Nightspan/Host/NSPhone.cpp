@@ -77,7 +77,7 @@ void PhoneController::update(Game& game, Controls& input, bool focused) {
         if (input.steer) return;
         const auto steer = std::int16_t(sample[2] | (sample[3]<<8));
         input.steer = clamp(float(steer)/32767.f,-1.f,1.f)*weight;
-        input.analog = true;
+        input.analog = input.tilt = true;
     };
     if (ageMs >= 180) {
         // Coasting is safer than holding an old pedal. Keep the neutral

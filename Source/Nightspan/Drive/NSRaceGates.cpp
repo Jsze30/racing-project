@@ -6,7 +6,7 @@ namespace {
 constexpr Mat graphite{0x101923,.52f,.14f};
 constexpr Mat yellow=lit(0xffc315,1.15f);
 constexpr Mat pearl=lit(0xfff9e7,.86f);
-constexpr RGB way=0xffc315,mint=0x2fe6bd,braking=0xff2a1c; // Follow, full speed, brake now.
+constexpr RGB way=0xffc315,mint=0x2fe6bd; // Ahead, and the line to drive or a gate that is done.
 constexpr Mat enamel{0xffc51b,.54f,0,.57f,Surface::Marking};
 constexpr float inkLift=.026f;
 
@@ -289,8 +289,8 @@ void Lane::place(const City& city,const Course& course) {
             const V3 arm{right(facing)*(side*reach),0};
             V3 foot{};
             int best=0;
-            for (int tries=0;tries<48 && best<2;++tries) {
-                const float away=out.halfWidth+1.1f+.8f*float(tries%4),aside=in.halfWidth+.9f+.8f*float(tries/4);
+            for (int tries=0;tries<120 && best<2;++tries) {
+                const float away=out.halfWidth+1.1f+.8f*float(tries%10),aside=in.halfWidth+.9f+.8f*float(tries/10);
                 V3 stand{centre+facing*away-right(facing)*(side*aside),in.p.z};
                 const Hit hit=city.sample(stand,turn.road);
                 if (hit.valid() && std::abs(hit.groundZ-stand.z)<4.f) stand.z=hit.groundZ;
@@ -335,17 +335,14 @@ const Lane& laneFor(const City& city,const Course& course) {
     return lane;
 }
 
-// Paint the way on the asphalt. The color compares the car's speed now with
-// what each place allows, so the first red chevron is the braking point.
+// Paint the way on the asphalt.
 void drivingLine(Geo g,const Game& game,const Course& course,const Lane& lane,float progress,bool again,float age,V3 eye) {
     constexpr float Spacing=5.f;
     const float speed=len(game.player.velocity.xy());
     const float nose=progress+spec(game.player.model).nose;
     const float end=std::min(nose+std::max(300.f,6.f*speed),course.length()*(again ? 2.f : 1.f)-Spacing);
     const float first=std::max(1.f,std::ceil((nose+2.f)/Spacing))*Spacing;
-    const auto pace=racePace(game,course,first,end,Spacing);
-    for (std::size_t i=0;i<pace.size();++i) {
-        const float s=first+float(i)*Spacing;
+    for (float s=first;s<=end;s+=Spacing) {
         const auto spot=[&](float x,float y,float lift) {
             const float metres=s+x;
             const Lane::Point p=lane.at(metres<=course.length() ? metres : metres-course.length());
@@ -354,24 +351,15 @@ void drivingLine(Geo g,const Game& game,const Course& course,const Lane& lane,fl
         const float distance=len(spot(0,0,0)-eye);
         // A crossed gate sends its light down the road ahead of the car.
         const float wave=smooth(1.f,.4f,age)*smooth(50,10,std::abs(s-nose-15.f-190.f*age));
-        const float use=speed/std::max(1.f,pace[i]);
-        const RGB color=use<.94f ? mixColor(mint,way,smooth(.885f,.90f,use)) : mixColor(way,braking,smooth(.98f,1.01f,use));
-        // Quiet at full speed. To lift or brake, the chevrons grow and two
-        // edges join them. Far away the gaps close, so nothing can flicker.
-        const float alert=smooth(.87f,.92f,use);
+        // Far away the gaps close, so nothing can flicker.
         const float merge=smooth(80,200,distance),grow=smooth(-1.f,8.f,s-nose);
-        const float half=lerp(lerp(.95f,1.05f,alert),1.15f,merge)*grow*(1+.4f*wave),rail=.15f*alert*grow;
-        const float stroke=lerp(lerp(1.8f,2.2f,alert),Spacing,merge)*grow,run=lerp(2.7f,1.6f,merge)*grow,wing=half-rail;
+        const float wing=lerp(.95f,1.15f,merge)*grow*(1+.4f*wave);
+        const float stroke=lerp(1.8f,Spacing,merge)*grow,run=lerp(2.7f,1.6f,merge)*grow;
         const float lift=inkLift+.0005f*distance;
-        const float power=lerp(.6f,.85f,alert)+lerp(.9f,1.3f,alert)*game.daylight();
-        const Mat ink{mixColor(color,mint,wave),.5f,0,power*smooth(0,.25f,grow)+3.f*wave,Surface::Marking};
+        const Mat ink{mint,.5f,0,(.6f+.9f*game.daylight())*smooth(0,.25f,grow)+3.f*wave,Surface::Marking};
         const V3 tip=spot(0,0,lift),heel=spot(-stroke,0,lift);
         g.quad(spot(-run-stroke,-wing,lift),spot(-run,-wing,lift),tip,heel,ink);
         g.quad(heel,tip,spot(-run,wing,lift),spot(-run-stroke,wing,lift),ink);
-        if (rail>.01f) for (float side:{-1.f,1.f}) {
-            const float low=side<0 ? -half : wing,high=low+rail;
-            g.quad(spot(-run,low,lift),spot(Spacing-run,low,lift),spot(Spacing-run,high,lift),spot(-run,high,lift),ink);
-        }
     }
 }
 
@@ -438,14 +426,14 @@ void gate(Geo g,const Game& game,const Hit& mark,const Portal& portal,V3 eye,boo
     // The crossing sends a wave from the road up the columns to the middle of the beam.
     const auto light=[&](float along) {
         const float wave=passed ? smooth(.3f,0,std::abs(age-.04f-.42f*along)) : 0.f;
-        const float power=state==Gate::Next ? lerp(1.05f,1.8f,smooth(40,220,distance)) : state==Gate::Ahead ? .25f : .4f;
+        const float power=state==Gate::Next ? lerp(1.2f,2.4f,smooth(40,220,distance)) : state==Gate::Ahead ? .25f : .4f;
         return lamp(game,passed ? mixColor(mint,0xd8fff4,.7f*wave) : finish ? 0xfff9e7 : way,power+4.f*flash+7.f*wave*flash);
     };
 
     constexpr Mat shell{0x18212c,.42f,.6f},armour{0x3a4756,.38f,.7f};
     Geo frame=g.local(portal.frame);
     const float half=portal.half(),depth=stripe ? .95f : .72f,height=portal.height();
-    const float top=Portal::clear+height,bar=std::min(2*half,.17f+.0017f*distance);
+    const float top=Portal::clear+height,bar=.19f+(state==Gate::Next ? .0032f : .0017f)*std::min(distance,300.f);
     // One light rail along each inside edge, with a dark channel between them.
     constexpr float rail=.2f;
     const std::array<float,2> rails{-.5f*depth+.06f,.5f*depth-.06f};
@@ -513,10 +501,11 @@ void gate(Geo g,const Game& game,const Hit& mark,const Portal& portal,V3 eye,boo
 
 // Light above the next gate, over the roofs. It stays a few pixels wide far
 // away and is gone once the gate itself is in plain sight.
-void column(Geo g,V3 foot,V3 eye,bool finish,float flash) {
+void column(Geo g,const Game& game,V3 foot,V3 eye,bool finish,float flash) {
     const float distance=len((foot-eye).xy());
     const float strength=flash>0 ? 4.f*flash : smooth(90,260,distance);
     if (strength<=0) return;
+    const float power=1.6f*strength*(1+4.f*game.daylight());
     const V3 side{right(unit((foot-eye).xy()))*(.35f+.0032f*distance),0};
     const RGB color=flash>0 ? mint : finish ? 0xfff9e7 : way;
     constexpr std::array<float,5> across{-1.f,-.35f,0,.35f,1.f},weight{0,.55f,1.f,.55f,0};
@@ -525,7 +514,7 @@ void column(Geo g,V3 foot,V3 eye,bool finish,float flash) {
     for (V2 row:rows) {
         const int start=int(g.mesh.vertices.size());
         for (int i=0;i<5;++i)
-            g.vertex(foot+Up*row.x+side*across[i],Up,{},{color,.5f,0,1.6f*strength*row.y*weight[i],Surface::Spill});
+            g.vertex(foot+Up*row.x+side*across[i],Up,{},{color,.5f,0,power*row.y*weight[i],Surface::Spill});
         if (previous>=0) for (int i=0;i<4;++i) {
             g.face(previous+i,previous+i+1,start+i+1);
             g.face(previous+i,start+i+1,start+i);
@@ -545,49 +534,6 @@ void gate(Geo g,const Game& game,const Course& course,const Lane& lane,int numbe
 }
 
 } // namespace
-
-std::vector<float> racePace(const Game& game,const Course& course,float from,float to,float step) {
-    constexpr float Top=125.f,Reach=650.f,Reaction=.3f; // Reach stops the car from top speed.
-    std::vector<float> result;
-    if (!game.city || course.arc.size()<2 || step<=0) return result;
-    const Lane& lane=laneFor(*game.city,course);
-    const Spec& car=spec(game.player.model);
-    const float wet=game.weather.wet;
-    const int count=int(lane.points.size())-1;
-    const bool again=int(game.race.player.splits.size())+1<course.laps;
-
-    // Walk back over the lane's own points, so the limits stand still while the car moves.
-    const int first=std::max(0,int(from/lane.step));
-    const int last=std::max(first+1,std::min(count*(again ? 2 : 1),int((to+Reach)/lane.step)));
-    thread_local std::vector<float> limits;
-    limits.resize(last-first+1);
-    float speed=Top;
-    for (int i=last;i>=first;--i) {
-        const Lane::Point& p=lane.points[i<count ? i : (i-count)%count];
-        if (i<last) {
-            const float grade=(lane.points[i%count+1].p.z-p.p.z)/lane.step;
-            const float slowing=std::max(.3f*Gravity,.8f*brakeLimit(car,game.handling,speed,wet)+Gravity*grade);
-            speed=std::min(Top,std::sqrt(speed*speed+2*slowing*lane.step));
-        }
-        const float bend=std::min(.155f,std::abs(p.bend)); // Drivers round off the tightest corners.
-        for (int n=0;n<3 && speed*speed*bend>.85f*cornerLimit(car,game.handling,speed,wet);++n)
-            speed=std::sqrt(.85f*cornerLimit(car,game.handling,speed,wet)/bend);
-        limits[i-first]=speed;
-    }
-    const auto limit=[&](float s) {
-        const float x=clamp(s/lane.step-float(first),0.f,float(limits.size()-1)-.001f);
-        const int i=int(x);
-        return lerp(limits[i],limits[i+1],x-float(i));
-    };
-    for (int n=0;from+float(n)*step<=to+.01f;++n) {
-        const float s=from+float(n)*step;
-        float pace=limit(s);
-        // Leave time to react before the brakes have to bite.
-        for (int i=0;i<3;++i) pace=std::min(pace,limit(s+Reaction*pace));
-        result.push_back(pace);
-    }
-    return result;
-}
 
 void raceGeometry(Mesh& out,const Game& game,V3 eye) {
     if (!game.city) return;
@@ -622,14 +568,14 @@ void raceGeometry(Mesh& out,const Game& game,V3 eye) {
     if (passed>0) {
         const float flash=smooth(1.1f,.1f,age);
         const float at=course.checkpoints[(passed-1)%count];
-        if (flash>0) column(g,course.at(at).p,eye,false,flash);
+        if (flash>0) column(g,game,course.at(at).p,eye,false,flash);
     }
     if (race.finished()) return;
     const float progress=player.distance-float(lap)*course.length();
     if (passed==0 && progress<14.f) gate(g,game,course,lane,0,eye,Gate::Next);
     for (int i=1;i<=2 && passed+i<=last;++i)
         gate(g,game,course,lane,passed+i,eye,i==1 ? Gate::Next : Gate::Ahead);
-    column(g,course.at(course.checkpoints[next%count]).p,eye,passed+1==last,0);
+    column(g,game,course.at(course.checkpoints[next%count]).p,eye,passed+1==last,0);
 
     const bool again=lap+1<course.laps;
     drivingLine(g,game,course,lane,progress,again,age,eye);
