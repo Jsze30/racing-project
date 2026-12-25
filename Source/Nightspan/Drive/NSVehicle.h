@@ -58,8 +58,8 @@ struct Handling {
     // and engine to throw it around. The lower end keeps basic maneuverability
     // even at zero. Damage and stability assistance can be switched off.
     static constexpr std::array<Range,Count> ranges{{
-        {"Acceleration", "Acceleration", &Handling::acceleration, .5f, 1.40f, 2.40f},
-        {"Braking", "Braking", &Handling::braking, .50f, 1.60f, 4.f},
+        {"Acceleration", "Acceleration", &Handling::acceleration, .5f, 2.f, 3.2f},
+        {"Braking", "Braking", &Handling::braking, .50f, 2.5f, 5.f},
         {"Steering", "Steering", &Handling::steering, .20f, 1.60f, 4.f},
         {"Crash damage", "CrashDamage", &Handling::crash, 0.f, 1.f, 4.f},
         {"Tire grip", "TireGrip", &Handling::grip, .72f, 1.f, 1.28f},
@@ -72,13 +72,6 @@ struct Handling {
         const auto& r=ranges[i];
         const float t=clamp(at(i)*.01f,0.f,2.f);
         return t<=1 ? lerp(r.low,r.normal,t) : lerp(r.normal,r.high,t-1);
-    }
-    static int fromOldScale(int i,int old) {
-        const auto& r=ranges[i];
-        const float gain=clamp(old*.01f,r.low,r.high);
-        const float t=gain<r.normal ? (gain-r.low)/(r.normal-r.low)
-                                     : 1+(gain-r.normal)/(r.high-r.normal);
-        return int(std::round(t*(Default/Step)))*Step;
     }
     bool operator==(const Handling&) const = default;
 };
@@ -173,10 +166,9 @@ struct Vehicle {
 void beginFlight(Vehicle& v,const Vehicle& previous);
 void advanceFlight(Vehicle& v,const City& city,const Controls& controls,float dt);
 Vehicle spawnVehicle(Model model,const Spawn& where);
-// Extra bite in street corners once the steering setting passes the real car,
-// easing off toward highway speed.
-inline float streetBite(float speed,float rack=1.f) {
-    return lerp(1.f,lerp(1.45f,1.10f,smooth(12.f,30.f,speed)),sat((rack-1.f)/.6f));
+// Extra bite in corners once the steering setting passes the real car.
+inline float streetBite(float rack) {
+    return lerp(1.f,1.45f,sat((rack-1.f)/.6f));
 }
 constexpr float WetGrip=.80f; // Share of dry grip left on soaked asphalt.
 // What the vehicle can do on level open road in m/s²: held in a corner, on the

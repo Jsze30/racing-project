@@ -44,7 +44,7 @@ FString paintKey(int index) {
     return FString::Printf(TEXT("Finish%d"), index + 1);
 }
 
-constexpr int32 HandlingScale = 4;
+constexpr int32 HandlingScale = 5;
 
 void loadPreferences(Game& game) {
     int32 version=0;
@@ -55,10 +55,8 @@ void loadPreferences(Game& game) {
                                 raw, GGameUserSettingsIni) || raw.Len()>3) continue;
         const int value = FCString::Atoi(*raw);
         if (value<0 || raw!=FString::FromInt(value)) continue;
-        // Scale 3 put 100 on the bare car, so its driving sliders start over at the tuned one.
-        if (version<2 && i<=Handling::CrashRow && value<=400)
-            game.handling.at(i)=Handling::fromOldScale(i,value);
-        else if ((version==HandlingScale || version==2 || (version==3 && i>Handling::SteeringRow)) && value<=Handling::Max && value%Handling::Step==0)
+        // Older scales put 100 on a milder car, so their driving sliders start over at the tuned one.
+        if ((version==HandlingScale || i>Handling::SteeringRow) && value<=Handling::Max && value%Handling::Step==0)
             game.handling.at(i)=value;
     }
     int32 traffic=0;
@@ -230,7 +228,7 @@ struct FNightspanRuntime {
     bool pointerDown = false, dragging = false, rightDrag = false;
     bool tuningChanged = false;
     bool updateNotice = false;
-    bool enteringMap = false, closingIn = false;
+    bool enteringMap = false, pinDrag = false;
     float pinHeld = 0; // Seconds the keys have been moving the pin.
     night::V2 idlePointer{-2,-2}; // Where the mouse rested when the keys took over.
     uint64 inputStart = 0;
@@ -339,20 +337,19 @@ struct FNightspanRuntime {
                 const V2 anchor = onMap && wheel ? overlay.worldAt(pixel) :
                                   game.movingPin() ? game.mapCursor : overlay.mapCenter;
                 game.zoomMap(std::exp2(zoom),anchor);
-                closingIn = false;
             }
             if (!game.movingPin() && (pressed(EKeys::D) || pressed(EKeys::Right) ||
                                       pressed(EKeys::Gamepad_DPad_Right))) {
                 game.action(Action::Right);
-                enteringMap = closingIn = true;
+                enteringMap = true;
                 return true;
             }
             if (!held(EKeys::D) && !held(EKeys::Right) && !held(EKeys::Gamepad_DPad_Right))
                 enteringMap = false;
             V2 movement{rawAxis(pc,EKeys::Gamepad_LeftX),-rawAxis(pc,EKeys::Gamepad_LeftY)}, keys{};
-            // A light push creeps along one street, a full one crosses a district.
+            // A light push creeps along one street, a full one crosses the city.
             const float push = stick(len(movement),.16f);
-            movement = unit(movement)*(push*push*.62f);
+            movement = unit(movement)*(push*lerp(.3f,.9f,push));
             if (game.movingPin()) {
                 const auto direction = [&](const FKey& key,const FKey& arrow,const FKey& pad) {
                     return float(held(key) || held(arrow) || held(pad) || pressed(key) || pressed(arrow) || pressed(pad));
@@ -362,17 +359,14 @@ struct FNightspanRuntime {
                         direction(EKeys::S,EKeys::Down,EKeys::Gamepad_DPad_Down)-
                         direction(EKeys::W,EKeys::Up,EKeys::Gamepad_DPad_Up)};
             }
-            // A tap moves the pin by a lane or two. Holding the key gathers speed.
+            // The pin sets off at once. A tap still places it, and holding the key crosses the city.
             pinHeld = len2(keys)>0 ? pinHeld+step : 0;
             if (pinHeld>0) {
-                movement += unit(keys)*(lerp(.05f,.62f,smooth(.1f,.9f,pinHeld))+.5f*smooth(1.5f,3.f,pinHeld));
+                movement += unit(keys)*lerp(.22f,.9f,smooth(.06f,.35f,pinHeld));
                 idlePointer = pixel;
             }
             if (len2(movement)>.0000001f) {
-                if (!game.movingPin()) {
-                    game.action(Action::Right);
-                    closingIn = true;
-                }
+                if (!game.movingPin()) game.action(Action::Right);
                 const V2 cursor = game.mapCursor+movement*(step*std::min(overlay.mapSize.x,overlay.mapSize.y)/overlay.mapScale);
                 const auto* event = overlay.buttonAt(overlay.pixelAt(cursor));
                 if (event && (event->action==Action::MapRace || event->action==Action::MapJump)) {
@@ -380,10 +374,7 @@ struct FNightspanRuntime {
                     game.mapCursor = cursor;
                 } else game.pinAt(cursor,-1,true);
             }
-            // The overview is too coarse to steer a pin, so come closer once it starts to move.
-            closingIn &= game.movingPin() && game.mapZoom<5;
-            if (closingIn) game.zoomMap(std::min(std::exp2(6*step),5/game.mapZoom),game.mapCursor);
-            if (closingIn || len2(movement)>.0000001f) {
+            if (len2(movement)>.0000001f) {
                 // Keep the cursor inside the frame. Snapping to the nearest safe
                 // lane affects the destination only, never the next keypress.
                 const V2 bounds = overlay.mapSize*(.39f/overlay.mapScale);
@@ -400,6 +391,7 @@ struct FNightspanRuntime {
             rightDrag = !pressed(EKeys::LeftMouseButton);
             dragging = false;
             pressedAt = lastPointer = pointerStart.Get(pixel);
+            pinDrag = map && game.movingPin() && !rightDrag && len2(pressedAt-overlay.pixelAt(game.mapCursor))<18*18;
         }
         if (!pointerDown) return false;
         const FKey& dragButton = rightDrag ? EKeys::RightMouseButton : EKeys::LeftMouseButton;
@@ -434,6 +426,8 @@ struct FNightspanRuntime {
             rig.tilt = clamp(rig.tilt + travel.y*(radians(90)/overlay.height),radians(4),radians(60));
             rig.lookTimer = -1;
             lastPointer = pixel;
+        } else if (dragging && pinDrag) {
+            if (onMap) game.pinAt(overlay.worldAt(pixel),-1,true);
         } else if (dragging && map && overlay.overMap(pressedAt)) {
             game.panMap(overlay.mapCenter+(lastPointer-pixel)/overlay.mapScale);
             lastPointer = pixel;

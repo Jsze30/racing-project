@@ -76,7 +76,10 @@ With brakes held constrain wheel spin to zero within brake torque capacity so a 
 
 ## Steering and assists
 
-At 100 the settings give the car described here 1.40 times the drive, about twice the braking and about 1.8 times the cornering grip, so it stays easy to place at its real weight.
+At 100 the settings give the car described here twice the drive, about three times the braking and 2.3 times the cornering grip, so it answers at once and stays easy to place at its real weight.
+Pick these for fun rather than realism, by driving the same courses with a simulated person on on/off keys and with one tilting a phone.
+Below 30 m/s shorten the car's yaw radius of gyration toward 0.21 × length at 8 m/s, so the nose turns in at once in town.
+Above 10 m/s halve the rear tires' peak slip angle and double the steering's yaw damping by 30 m/s, so a full key does not swing the nose far past the bend.
 Scale car steering input by a center wheel angle of `atan(L × 10/max(speed²,1)) + 0.055` radians capped at 34°, then derive inner and outer angles from turn radius and half track.
 Above town speed step the requested yaw rate at most `0.036 (1500/m)^0.7 (1 + 3(0.47−F))` rad/s beyond the one the tires already carry, so heavy cars answer later than light mid-engine ones.
 Limit center wheel motion to 180°/s below 10 m/s, falling linearly to 60°/s at 40 m/s.

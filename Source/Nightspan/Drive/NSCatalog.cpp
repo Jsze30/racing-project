@@ -25,7 +25,7 @@ static constexpr Spec drivetrain(Spec car) {
         topGear = ratio;
     }
     const float wheelRate = car.driveFront / car.frontRadius + (1.f - car.driveFront) / car.rearRadius;
-    car.maxSpeed = car.redline * Tau / (60.f * topGear * car.finalDrive * wheelRate);
+    if (car.maxSpeed <= 0.f) car.maxSpeed = car.redline * Tau / (60.f * topGear * car.finalDrive * wheelRate);
 
     return car;
 }
@@ -147,7 +147,7 @@ const Spec& spec(Model model) {
             .mu = 1.25f, .slipRatio = 0.095f, .frontSlip = 0.103f, .rearSlip = 0.112f,
             // The raised wing adds 0.061 m² of drag and 0.245 m² of downforce at speed.
             .drag = 0.883f, .downforce = 0.775f,
-            .driveFront = 0.f, .finalDrive = 3.308f, .redline = 8500, .idle = 1100,
+            .driveFront = 0.f, .finalDrive = 3.308f, .redline = 8500, .idle = 1100, .maxSpeed = 250.f * MetersPerMile / 3600.f,
             .ratios = {3.981f, 2.613f, 1.905f, 1.479f, 1.161f, 0.906f, 0.686f},
             .torque = {450, 750, 900, 900, 757},
             .eye = {-0.055f, -0.340f, 0.998f},

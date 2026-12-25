@@ -73,7 +73,7 @@ Press **Y** to restart or **Esc** to pause and leave.
 Pick one of eight district waypoints or click anywhere on the map to drop a custom pin.
 Point at the map first to see the street and the exact lane a click will pick.
 Pins snap to a clear stretch of road, even if you click a building or the harbor.
-With the keys, tap for small steps or hold to move faster, and the map zooms in by itself.
+Tap a key for a small step, hold it to cross the city, or drag the pin with the mouse.
 **F** sets the pin and highlights the route without closing the map.
 Press **Esc** to return to driving or **X** to clear the route.
 **Space** teleports you to the selection at rest.
@@ -86,13 +86,13 @@ Where roads overlap, check the road name and elevation and press **L** to cycle 
 | Action | Keyboard and mouse | Xbox controller |
 | --- | --- | --- |
 | Browse districts | W / S | D-pad up / down |
-| Move the pin | D then WASD, or click | Left stick or D-pad right then D-pad |
+| Move the pin | D then WASD, click or drag the pin | Left stick or D-pad right then D-pad |
 | Return to districts | Tab | Click left stick |
 | Change road level at a crossing | L | RB |
 | Zoom out / in | Scroll wheel or minus / plus | LT / RT |
 | Pan | Drag | Left stick |
 | Pin the center of the map | E | Y |
-| Fit the city or route | Home | Click right stick |
+| Fit the city | Home | Click right stick |
 | Set pin | F | A |
 | Clear route | X | LB |
 | Close map | Esc | B |

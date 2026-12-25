@@ -278,7 +278,7 @@ static void timeOfDay(const Map& city) {
     require(!g.timeFixed && g.localSeconds == 2400 && g.minuteOfDay() == 40,
             "Expected a running clock at 00:40");
     choose(g, 0);
-    for (int i = 0; i < 60; ++i) drive(g, {.throttle = 1}, 2);
+    for (int i = 0; i < 60; ++i) drive(g, {.throttle = .7f}, 2);
     require(std::abs(g.localSeconds - 2424) < 1e-5, "Clock did not advance at 24x");
 
     const double time = g.seconds;

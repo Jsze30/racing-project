@@ -28,10 +28,11 @@ Use button positions for unfamiliar pads and show the current bindings in Pause.
 | Pause | Escape | Menu or right face |
 
 Combine aliases with OR per direction, subtract left from right and cancel opposing keys.
-Slew keyboard steering from center to lock in 41 ms in town, rising to 170 ms at highway speed, and return through center before applying opposite lock.
-Ramp keyboard throttle and brake independently to full in 43 and 19 ms respectively and release them in 29 and 31 ms.
-Turn a phone's tilt into a turn rate that stays about the same at any speed, near 8°/s at 10° and 22°/s at 20°, up to what the tires hold.
-Past 25° of tilt, wind on to full lock for corners and U-turns.
+Slew keyboard steering from center to lock in 26 ms in town, rising to 88 ms at highway speed.
+Let go of it in 20 ms in town and 100 ms on the highway, and return through center before applying opposite lock.
+Ramp keyboard throttle and brake independently to full in 30 and 12 ms respectively and release both in 20 ms.
+Turn a phone's tilt into a turn rate that stays about the same at any speed, near 11°/s at 10° and 28°/s at 20°, up to what the tires hold.
+Past 30° of tilt, wind on to full lock for corners and U-turns.
 Rescale dead zones to full travel once, using 8% axial for steering, 2% per trigger and 12% radial for look.
 Pass triggers independently and shape signed stick input x as `(1-k)x + kx³`, increasing k linearly from 0 to 0.4 over 0 to 30 m/s.
 Bypass keyboard ramps for analog input and leave road wheel limits and [bike balance](../research/bikes.md) to handling.
@@ -44,6 +45,7 @@ Use the [drivetrain reverse limits](dynamics.md) and keep steering relative to t
 
 Advance the shared [camera](../research/experience.md) at 120 Hz and interpolate its pose with the chassis without additional engine lag.
 In chase, measure from the axle midpoint projected onto the road at static ride height, following chassis translation in the air.
+Let the car run up to 0.5 m ahead of the chase lens under power and come as much closer on the brakes, too slowly to follow a gear change.
 Place the car lens 5.6 m behind and 2.05 m above that point, pitched down 8° relative to road grade.
 For motorcycles use 4.0 m behind, 2.20 m above and 13° down to see over the helmet.
 Use a 58° vertical field of view at 16:9.
@@ -106,11 +108,12 @@ Report write failures in the menu and restore the saved view on cancel without a
 
 Frame Crown's twin peaks from the island return, Kiln's cranes across the low span and Highbank's beacon above the north tunnel portals.
 Follow the [high bridge boards](signage.md) eastbound, with a [3 m arrow](../research/streets.md#paint-and-exit-signs) over the Kiln through lanes and another over the Breakwater exit toward Seawall.
-Open the [City atlas](../../README.md#city-atlas) with M for a city overview or Tab to fit the route.
+Open the [City atlas](../../README.md#city-atlas) with M or Tab, always on the whole city.
 Browse eight district waypoints with W / S or D-pad up / down.
-Press D to zoom in and move the pin with WASD, or use the left stick.
-A tap moves it by a lane or two, and holding a key gathers speed.
-Drag to pan without moving the pin.
+Press D to move the pin with WASD, use the left stick or drag the pin with the mouse.
+The pin moves freely from the first moment, and a dot marks the lane it will use.
+Drag anywhere else to pan.
+Zoom changes only when the driver asks for it.
 Zoom with the wheel, minus and plus, or LT and RT.
 Point at the map to preview the lane and street a click will pin, or drop a pin at the center with E or Y.
 Custom pins snap to a clear lane with wheel support and space for the vehicle.

@@ -450,6 +450,12 @@ void chase(Rig& rig, const Vehicle& v, const City& city, float dt, bool rear) {
     const float orbit = rig.orbit - rig.side * reveal * radians(148.f + drift);
     float distance = (rear ? (s.bike ? 4.5f : 6.f) : (s.bike ? 4.f : 5.45f) + (s.bike ? .7f : .95f) * reveal)
                    + axle + 2.8f * roof + .15f * s.length * air;
+    // The car runs ahead of the lens under power and comes back to it on the
+    // brakes. The spring is too slow to follow a gear change.
+    const float pull = rear || flying ? 0.f : .5f * clamp(v.ax / (2.f * Gravity), -1.f, 1.f) * (1.f - reveal);
+    if (rig.cut) rig.pull = rig.pullRate = 0.f;
+    else spring(rig.pull, rig.pullRate, pull, 6.f, dt);
+    distance += rig.pull;
     if (reveal > 0) {
         // Stay over the pavement beside the vehicle.
         const Hit here = city.sample(v.p, v.road);
@@ -487,8 +493,8 @@ void chase(Rig& rig, const Vehicle& v, const City& city, float dt, bool rear) {
         spring(rig.lag.z, rig.lagRate.z, grade, flying ? 12.f : 22.f, dt);
     }
 
-    // Keep perspective fixed through pedal and gear changes. Ease the field
-    // of view with ground speed, including abrupt changes during contact.
+    // Ease the field of view with ground speed, including abrupt changes
+    // during contact.
     const float pace = smooth(3.f, 67.f, len(v.velocity.xy()));
     if (rig.cut) rig.lag.y = pace;
     spring(rig.lag.y, rig.lagRate.y, pace, 12, dt);

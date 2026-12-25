@@ -1324,7 +1324,7 @@ const Route& preview(const Game& game, V3 target) {
     return route;
 }
 
-Chart atlasChart(Canvas& c,const Game& game,V2 origin,V2 size,const Route* route) {
+Chart atlasChart(Canvas& c,const Game& game,V2 origin,V2 size) {
     V2 lo = game.player.p.xy(), hi = lo;
     auto include = [&](V2 p) {
         lo = {std::min(lo.x,p.x),std::min(lo.y,p.y)};
@@ -1332,21 +1332,9 @@ Chart atlasChart(Canvas& c,const Game& game,V2 origin,V2 size,const Route* route
     };
     for (const Road& road : game.city->roads)
         for (V3 point : road.path) include(point.xy());
-    const auto fit = [&]() {
-        return std::min((size.x-60)/std::max(1.f,hi.x-lo.x),(size.y-64)/std::max(1.f,hi.y-lo.y));
-    };
-    const float overview = fit();
+    const float overview = std::min((size.x-60)/std::max(1.f,hi.x-lo.x),(size.y-64)/std::max(1.f,hi.y-lo.y));
     c.mapCenter = game.mapMoved ? game.mapCenter : (hi+lo)*.5f;
     c.mapZoom = game.mapZoom;
-    if (!game.mapMoved && !game.movingPin() && game.screen == Screen::Routes && route) {
-        lo = hi = game.player.p.xy();
-        for (V3 point : route->line) include(point.xy());
-        const V2 target = game.mapGoal()->p.xy();
-        include(target-V2{560,420});
-        include(target+V2{560,420});
-        c.mapZoom = std::max(1.f,fit()/overview);
-        c.mapCenter = (hi+lo)*.5f;
-    }
     c.mapOrigin = origin;
     c.mapSize = size;
     c.mapScale = overview*c.mapZoom;
@@ -1383,25 +1371,27 @@ const Spawn& laneUnder(const Game& game, V2 world) {
     return lane;
 }
 
-// An open ring leaves the street inside it in view. A leader ties it to a cursor
-// that rests beside the road, and the tag keeps its place while the pin moves.
-void atlasPin(Canvas& c, const Chart& map, V2 cursor, V2 at, std::string_view name, RGB color) {
-    if (len2(cursor-at)>12*12) {
-        const V2 end = at+unit(cursor-at)*10;
-        map.segment(c,cursor,end,3.5f,Ink);
-        map.segment(c,cursor,end,1.5f,color);
+// An open ring moves freely with the cursor and leaves the street inside it in
+// view. A leader ties it to the dot on the lane it will use.
+void atlasPin(Canvas& c, const Chart& map, V2 cursor, V2 lane, std::string_view name, RGB color) {
+    if (len2(cursor-lane)>12*12) {
+        const V2 edge = cursor+unit(lane-cursor)*10;
+        map.segment(c,edge,lane,3.5f,Ink);
+        map.segment(c,edge,lane,1.5f,color);
     }
-    if (!map.contains(at,0)) return;
+    if (map.contains(lane,4)) {
+        c.rect(lane-V2{4,4},{8,8},Ink,1,4);
+        c.rect(lane-V2{2.5f,2.5f},{5,5},color,1,2.5f);
+    }
+    if (!map.contains(cursor,0)) return;
     constexpr int sides = 24;
     for (float weight : {5.f,2.25f})
         for (int i=0; i<sides; ++i)
-            c.line(at+dir(Tau*i/sides)*9,at+dir(Tau*(i+1)/sides)*9,weight,weight>3 ? Ink : color);
-    c.rect(at-V2{3,3},{6,6},Ink,1,3);
-    c.rect(at-V2{2,2},{4,4},color,1,2);
+            c.line(cursor+dir(Tau*i/sides)*9,cursor+dir(Tau*(i+1)/sides)*9,weight,weight>3 ? Ink : color);
     if (name.empty()) return;
     const float half = textWidth(name,17,Typeface::Emphasis)*.5f+8;
-    const float y = at.y-map.origin.y<46 ? at.y+16 : at.y-41;
-    const float x = clamp(at.x,map.origin.x+half+4,map.origin.x+map.size.x-half-4);
+    const float y = cursor.y-map.origin.y<46 ? cursor.y+16 : cursor.y-41;
+    const float x = clamp(cursor.x,map.origin.x+half+4,map.origin.x+map.size.x-half-4);
     c.rect({x-half,y},{2*half,25},Ink,.92f,5);
     c.text({x,y+4},name,17,color,Align::Center,1,Typeface::Emphasis);
 }
@@ -1504,7 +1494,7 @@ std::string_view atlasNames(Canvas& c, const Chart& map, const Game& game, const
     for (const auto& event : events)
         placed.emplace_back(event.p+event.size*.5f,event.size*.5f);
     if (game.movingPin() && !game.mapJump() && game.mapRace()<0)
-        placed.emplace_back(map.project(game.mapPin.p.xy()),V2{12,12});
+        placed.emplace_back(map.project(game.mapCursor),V2{12,12});
     auto clear = [&](V2 center, V2 half, bool allowRoute = false) {
         if (!map.contains(center-half,4) || !map.contains(center+half,4)) return false;
         if (center.y+half.y > map.origin.y+map.size.y-38 && center.x-half.x < map.origin.x+200) return false;
@@ -1708,8 +1698,6 @@ std::string_view atlasMap(Canvas& c,const Game& game,const Chart& map,const Rout
     }
 
     const bool freePin = game.movingPin() && !launch && race<0;
-    // Keep WASD travel continuous while the marker locks onto the exact
-    // drivable lane selected for navigation and teleporting.
     const auto* pinned = freePin ? stop : nullptr;
     if (freePin) stop=nullptr;
     const bool distant = stop && launch && len2(map.project(launch->marker())-map.project(stop->p.xy()))>24*24;
@@ -1734,7 +1722,8 @@ std::string_view atlasMap(Canvas& c,const Game& game,const Chart& map,const Rout
     atlasSymbols(c,game,events,selected);
     if (map.contains(player,15)) c.playerMark(player,dir(game.player.yaw),1.17f);
     // Show exactly where a click would land before it is made.
-    const bool aiming = c.overMap(c.pointer) && !c.buttonAt(c.pointer);
+    const bool aiming = c.overMap(c.pointer) && !c.buttonAt(c.pointer)
+                     && !(pinned && len2(c.pointer-map.project(game.mapCursor))<18*18);
     if (pinned) atlasPin(c,map,map.project(game.mapCursor),map.project(pinned->p.xy()),
                          aiming ? std::string_view{} : pinned->name,Amber);
     if (aiming) {
@@ -1788,7 +1777,7 @@ void atlas(Canvas& c,const Game& game,bool stacked) {
     const float notesWidth = stacked ? area.x-gap : width;
     const V2 origin = p+(stacked ? V2{8,58} : V2{gap,8});
     const V2 size = area-(stacked ? V2{16,478} : V2{gap+8,69});
-    const Chart map = atlasChart(c,game,origin,size,route);
+    const Chart map = atlasChart(c,game,origin,size);
     const auto* active = game.nav.goal();
     const bool chosen = active && stop && game.nav.destination==game.selection &&
                         len2(active->p-stop->p)<1.f;

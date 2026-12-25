@@ -98,7 +98,7 @@ struct Lane {
     static constexpr float Step=2.f;
     struct Point {
         V3 p,side; // On the pavement, and one metre to the right along it.
-        float bend,halfWidth;
+        float bend;
     };
     // A lit sign, pointing the way the course goes. A straight arrow is up.
     struct Board {
@@ -119,7 +119,7 @@ struct Lane {
         const float t=x-float(i);
         const Point& a=points[i];
         const Point& b=points[i+1];
-        return {lerp(a.p,b.p,t),lerp(a.side,b.side,t),lerp(a.bend,b.bend,t),lerp(a.halfWidth,b.halfWidth,t)};
+        return {lerp(a.p,b.p,t),lerp(a.side,b.side,t),lerp(a.bend,b.bend,t)};
     }
     void build(const City& city,const Course& course);
     void place(const City& city,const Course& course);
@@ -194,7 +194,7 @@ void Lane::build(const City& city,const Course& course) {
         const Hit hit=city.sample(at,axes[i].road);
         V2 grade{};
         if (hit.valid() && std::abs(hit.groundZ-at.z)<2.f) at.z=pavement.height(city,at,hit,grade);
-        points[i]={at,{p.side,dot(grade,p.side)},bend(i,2,1),axes[i].halfWidth};
+        points[i]={at,{p.side,dot(grade,p.side)},bend(i,2,1)};
     }
     place(city,course);
 }

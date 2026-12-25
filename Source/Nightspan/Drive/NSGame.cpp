@@ -56,14 +56,14 @@ void sampleControls(Game& game, Controls raw) {
         input.steer = lerp(steer, steer * steer * steer, .25f * sat(speed / 30));
     } else {
         // Lead with a small initial rack movement, then build to lock. Retain
-        // fine one-tap corrections at highway speeds and unwind immediately.
+        // fine one-tap corrections at highway speeds and ease back out of them.
         const float fast = smooth(14.f, 44.f, speed);
-        const float rise = lerp(.041f, .17f, fast);
+        const float rise = lerp(.041f, .14f, fast);
         const bool changing = input.steer * steer < 0;
         // Discard outstanding demand in the old direction on an actual
         // reversal. The physical rack still has to travel through center.
         if (changing) input.steer = 0.f;
-        const float travel = steer == 0 ? lerp(.032f, .09f, fast) : rise;
+        const float travel = steer == 0 ? lerp(.032f, .16f, fast) : rise;
         input.steer = approach(input.steer, steer, FixedDt * game.handling.gain(Handling::SteeringRow) / travel);
     }
     const float gas = sat(raw.throttle), brake = sat(raw.brake);

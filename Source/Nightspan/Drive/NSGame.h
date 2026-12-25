@@ -34,6 +34,7 @@ struct Rig {
     // Beyond that the shot drifts by the second.
     float reveal=0,side=1;
     V3 lag{},lagRate{};
+    float pull=0,pullRate=0; // How far the car has run ahead of the lens under power, or back toward it on the brakes.
     V2 boomEnd{},postShift{};
     bool cut=true;
     std::vector<V3> fallen{}; // Bases of broken fixtures, which no longer block the lens.
