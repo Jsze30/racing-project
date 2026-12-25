@@ -1,4 +1,6 @@
+#include "NSSpeedway.h"
 #include "NSMesh.h"
+#include "NSSkyport.h"
 
 namespace night {
 namespace {
@@ -276,6 +278,8 @@ RGB lampTint(Zone zone) {
         case Zone::Helix: return 0xfff2df;
         case Zone::Northline: return 0xffdfb7;
         case Zone::Breakwater: return 0xffefd6;
+        case Zone::Skyport:
+        case Zone::Speedway: return 0xe9f1ff;
     }
     return 0xffdfb7;
 }
@@ -480,7 +484,32 @@ bool foundryExit(const Junction& j) {
     return j.id=="NR" || j.id=="NL";
 }
 
+// The streets of the Skyport and the Speedway are signed by what they serve.
+std::string_view islandName(const City& city,const Road& to,int node) {
+    const V3 p=city.nodes[node].p;
+    if (to.name=="Halyard Bridge" || to.name=="Lodestar Bridge") return p.y<CityEdge ? "Skyport" : "City";
+    if (to.name=="Gantline Bridge") return p.y<speedway::Low.y ? "Speedway" : "City";
+    if (to.name=="Fairlead Causeway") return p.x<speedway::Low.x ? "Speedway" : "Skyport";
+    if (to.name=="Grandstand Road") return "Grandstands";
+    if (to.name=="Bowsprit Tunnel" || to.name=="Paddock Road") return "Paddock";
+    if (to.name=="Departures" || to.name=="Arrivals" || to.name=="Perimeter Road") return to.name;
+    if (to.name=="Departures Flyover") return "Departures";
+    if (to.name=="City Flyover") return "City";
+    if (to.name=="Airfield Road") return "Airfield";
+    if (to.name=="Garage Row") return "Parking";
+    if (to.name=="Skyport Loop") return p.z<10 ? "Departures" : "Parking";
+    if (to.name=="West Concourse" || to.name=="East Concourse")
+        return to.outwardAxis(node).y>0 ? "Arrivals" : p.y>skyport::placed(4000) ? "City" : "Airfield";
+    return {};
+}
+
 std::string_view exitName(const City& city,const Road& ramp) {
+    const V2 landing=city.nodes[ramp.b].p.xy();
+    if (landing.y>CityEdge) {
+        if (ramp.name=="Departures Flyover") return "Departures";
+        // The first concourse on the way in leads to the terminal, the far one round to the runways.
+        return ramp.outwardAxis(ramp.a).x*(landing.x-100)<0 ? "Arrivals" : "Airfield";
+    }
     if (ramp.name=="Sterling Descent") return "Sterling St";
     if (ramp.name=="Highbank Cut") return ramp.name;
     if (ramp.name=="Outer Quay Descent") return "Outer Quay";
@@ -576,6 +605,7 @@ bool terrace(const Road& r) {
 std::string_view streetDestination(const City& city,const Road& from,const Road& to,int node) {
     const V2 d=to.outwardAxis(node);
     const V2 p=city.nodes[node].p.xy();
+    if (const auto name=islandName(city,to,node); !name.empty()) return name;
     if (to.name=="Exchange Rise" || to.name=="Venn Viaduct") return to.name;
     if (to.name=="Sterling Street" && from.name=="Shore Street") return "Sterling St";
     if ((from.name=="Sterling Descent" || from.name=="Sterling Street") && to.name=="Shore Street")
@@ -904,6 +934,13 @@ void signSites(const City& city,const Road& r,int node,auto visit) {
     visit(32,3.f,split);
 }
 
+// Lowered kerbs stay clear of posts.
+bool atOpening(const Road& r,float s,float side,float margin) {
+    return std::any_of(r.driveways.begin(),r.driveways.end(),[=](const auto& gap) {
+        return gap.side==side && std::abs(s-gap.s)<gap.width*.5f+margin;
+    });
+}
+
 void spanSigns(Geo g,const City& city,const Road& r,float a,float b,int detail) {
     for (int node:{r.a,r.b}) {
         signSites(city,r,node,[&](float distance,float,auto draw) {
@@ -911,6 +948,7 @@ void spanSigns(Geo g,const City& city,const Road& r,float a,float b,int detail) 
             const float s=forward ? r.length()-distance : distance;
             if (s<a || s>=b) return;
             const float side=forward ? 1.f : -1.f;
+            if (r.at(s).y>CityEdge && atOpening(r,s,side,1)) return;
             V3 origin=r.at(s);
             origin.z=r.surface(s,side*r.halfWidth).z;
             Geo at=g.local(origin,heading(r.tangent(s).xy()*side));
@@ -923,6 +961,7 @@ void spanSigns(Geo g,const City& city,const Road& r,float a,float b,int detail) 
 
 void verge(Tile& out,const City& city,const Road& r,float s,float side,
            int index,int detail) {
+    if (atOpening(r,s,side,5)) return;
     const bool ridge=r.kind==Street::Ridge;
     const bool walk=r.deck==Deck::Ground && !ridge;
     const float setback=walk ? walkSetback : .53f;
@@ -936,7 +975,7 @@ void verge(Tile& out,const City& city,const Road& r,float s,float side,
         if (std::abs(distance-station)<margin) reserved=true;
     });
     if (reserved) return;
-    if (r.deck==Deck::HighBridge && std::abs(std::abs(base.x+750)-150)<7) return;
+    if (r.deck==Deck::HighBridge && std::abs(std::abs(fromCrest(base))-150)<7) return;
     if (!clearSite(city,r,base,8.3f,2.4f)) return;
 
     Geo g{out.mesh,pose(base,heading(forward))};

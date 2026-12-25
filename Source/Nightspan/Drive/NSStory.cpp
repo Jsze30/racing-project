@@ -1,4 +1,6 @@
 #include "NSGame.h"
+#include "NSSkyport.h"
+#include "NSSpeedway.h"
 
 namespace night {
 namespace {
@@ -20,7 +22,11 @@ constexpr StorySite sites[] = {
     {Zone::Northline,{891,-1258,6},"Locker 814",
      "The night clerk counted arrivals on the backs of laundry tickets. The last one hangs by the paper slot on Station Road. You can still read 814."},
     {Zone::Highbank,{-1281.57f,-1316,108.12f},"One light left on",
-     "At each blind bend a driver lit the next wall with one headlight. Follow the white half-squares to the bronze lamp looking back at West Quay."}
+     "At each blind bend a driver lit the next wall with one headlight. Follow the white half-squares to the bronze lamp looking back at West Quay."},
+    {Zone::Skyport,skyport::placed(100,3508.6f,6),"Steer for the lamps",
+     "The tower went dark with the city. The night crew stood nine truck lamps beside Runway 2, and the small boats steered for them. Four still face the bay."},
+    {Zone::Speedway,{speedway::Start.x+40,speedway::SouthRoad+13.5f,6},"The first lap",
+     "The island was filled for a freight yard that never came. The crane crews raced their yard tugs around the survey pegs instead. The winner's tire still stands on Grandstand Road."}
 };
 
 constexpr Mat enamel{0x1c3038,.32f,.24f};
@@ -343,6 +349,59 @@ void refugeLocker(Tile& out,Geo g,int lod) {
     tallySlip(g.local({.545f,-.78f,1.64f},0,0,.057f));
 }
 
+void fieldLamps(Tile& out,Geo g,int lod) {
+    // Four lamps off the fuel trucks, on the frame the night crew welded for them. They look across the runways.
+    g.box({-1.1f,0,.02f},{1.1f,4.4f,.5f},saltStone);
+    inlay(g,{-.545f,0,.13f},2.9f,.2f,enamel);
+    imprint(g,{-.535f,0,.14f},"NIGHT CREW  17 OCT 2068",.13f);
+    for (float side : {-1.f,1.f}) {
+        g.beam({-1.1f,1.9f*side,.2f},{-1.1f,1.9f*side,2.25f},.12f,.12f,casting);
+        g.beam({-.7f,1.9f*side,.25f},{-1.1f,1.9f*side,1.4f},.08f,.08f,casting);
+    }
+    for (float z : {1.45f,2.25f}) g.tube({-1.1f,-2.05f,z},{-1.1f,2.05f,z},.055f,casting,lod ? 5 : 8);
+    const int n=lod ? 9 : 18;
+    for (int i=0;i<4;++i) {
+        Geo lamp=g.local({-1.1f,(i-1.5f)*1.02f,1.86f},Pi+.05f*(i-1.5f));
+        lamp.cone({-.26f,0,0},{.16f,0,0},.16f,.4f,i==2 ? oldBrass : casting,n);
+        lamp.tube({.16f,0,0},{.24f,0,0},.41f,oldBrass,n);
+        lamp.tube({.24f,0,0},{.27f,0,0},.36f,lit(0xffe9c4,2.8f),n);
+        if (!lod) for (int k=-3;k<=3;++k) {
+            const float y=.1f*k;
+            inlay(lamp,{.274f,y,0},.014f,2*std::sqrt(.34f*.34f-y*y),milkGlass);
+        }
+    }
+    seatMark(g,{-1.04f,-1.53f,1.18f},.3f);
+    if (!lod) out.lights.push_back({g.frame.point({-1.7f,0,1.86f}),0xffe5bd,14,1250,-g.frame.x,30});
+}
+
+void tugTire(Tile& out,Geo g,int lod) {
+    // One wheel off a yard tug, cast in at the tread, with the pegs of the first lap behind it.
+    g.box({0,0,.1f},{1.5f,3.4f,.7f},saltStone);
+    inlay(g,{.755f,0,.2f},2.7f,.34f,enamel);
+    imprint(g,{.765f,0,.21f},"FIRST LAP  2071",.19f);
+    Geo tire=g.local({0,0,1.42f},0,-.12f);
+    const int sides=lod ? 14 : 30;
+    tire.torus({},streetward,.76f,.25f,rubber(0x1b1d21),sides,lod ? 5 : 9);
+    tire.tube({-.17f,0,0},{.17f,0,0},.56f,oldBrass,sides);
+    tire.tube({.17f,0,0},{.23f,0,0},.24f,casting,lod ? 8 : 16);
+    for (float side : {-1.f,1.f}) {
+        g.tube({-.35f,1.35f*side,.4f},{-.35f,1.35f*side,1.9f},.045f,casting,lod ? 5 : 8);
+        g.tube({-.35f,1.35f*side,1.55f},{-.35f,1.35f*side,1.9f},.055f,milkGlass,lod ? 5 : 8);
+    }
+    if (lod) return;
+    for (int i=0;i<24;++i) {
+        // Chevron lugs around the tread.
+        const V2 a=dir(Tau*i/24)*.985f,b=dir(Tau*(i+.35f)/24)*.985f;
+        for (float side : {-1.f,1.f}) tire.beam({.02f*side,a.x,a.y},{.19f*side,b.x,b.y},.05f,.05f,rubber(0x22252a));
+    }
+    for (int i=0;i<8;++i) {
+        const V2 p=dir(Tau*i/8)*.38f;
+        tire.tube({.17f,p.x,p.y},{.21f,p.x,p.y},.045f,casting,6);
+    }
+    seatMark(g,{.76f,1.42f,.2f},.24f);
+    out.lights.push_back({g.frame.point({1.6f,0,.35f}),0xffe0ab,7,700,unit(V3{g.frame.point({0,0,1.5f})-g.frame.point({1.6f,0,.35f})}),40});
+}
+
 void bronzeLamp(Tile& out,Geo g,const City& city,int lod) {
     // The base is beyond the guardrail. The paint is on the raised lookout walk.
     constexpr Mat bronze=steel(0xaa7445,.36f);
@@ -397,6 +456,8 @@ void storyGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
         case Zone::Kiln: returnBay(out,g.local({},-south),detail); break;
         case Zone::Helix: archive(out,g.local({},south),detail); break;
         case Zone::Northline: refugeLocker(out,g,detail); break;
+        case Zone::Skyport: fieldLamps(out,g.local({},south),detail); break;
+        case Zone::Speedway: tugTire(out,g.local({},-south),detail); break;
         case Zone::Highbank: bronzeLamp(out,g.local({},-south),city,detail); break;
         }
     }

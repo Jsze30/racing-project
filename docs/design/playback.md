@@ -27,14 +27,14 @@ The host supplies inputs before each game frame, including while running in the 
 | `crown` or `lantern` | Head east on Crown Approach or Lantern Road. |
 | `highbank` | Follow the pass toward the overlook. |
 | `road` | Select the road by `-NightRoad=271`, lane from the inside by `-NightLane=0`, distance in meters by `-NightStation=140` and direction by `-NightForward=1` or `0`. |
-| `tour` | Drive the 111-checkpoint, 39-mile (63 km) DriveLab itinerary under rendering load, with traffic recruitment off. |
+| `tour` | Drive the 164-checkpoint, 51-mile (81 km) DriveLab itinerary under rendering load, with traffic recruitment off. |
 | `garage` | Preview each vehicle for one second, confirm the ninth at nine seconds, then drive. |
 | `atlas` or `pause` | Hold the selected screen open. |
 | `route` | Open routes, select Breakwater at one second, confirm at two seconds, then drive. |
 
 Road drives use steering and pedals to follow the current lane for short shots.
 They do not navigate turns or stop for signals.
-The tour follows a planned lane through all eight districts and stops at the ferry.
+The tour follows a planned lane through all ten districts and stops at the ferry.
 Use `-NightLength=7200 -NightFPS=60` to time just the first two minutes.
 It shares the route and steering logic with DriveLab and samples the controls once per displayed frame.
 The standalone lab samples at every physics tick and also checks individual wheel loads and gate crossings.

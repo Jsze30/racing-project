@@ -42,7 +42,7 @@ float Game::TireTrail::height(const City& streets,V3 point,const Hit& hit,V2& gr
     // several cm. Reuse the road builder's unpainted triangles for this
     // span, including the split at the crown and the trimmed merge edge.
     const Road& road=streets.roads[hit.road];
-    if (road.kind!=Street::Express && !streets.branch(road)) return streets.driveHeight(point,hit,&grade);
+    if (road.kind==Street::Track || (road.kind!=Street::Express && !streets.branch(road))) return streets.driveHeight(point,hit,&grade);
 
     if (span.road!=hit.road || span.segment!=hit.segment) {
         span={hit.road,hit.segment};
@@ -106,18 +106,19 @@ void Game::recordTireMarks() {
         }
         const Hit hit=city->sample(point,previous.road);
         const float width=s.bike ? section*.74f : (i<2 ? .116f : .139f);
-        if (!hit.valid() || hit.distance+width>hit.halfWidth || std::abs(hit.groundZ-point.z)>=1.f) {
+        const bool road=hit.valid() && hit.distance+width<=hit.halfWidth && std::abs(hit.groundZ-point.z)<1.f;
+        if (!road && point.y<=CityEdge) {
             trail.pressure=0;
             continue;
         }
         V2 grade;
-        const float ground=trail.height(*city,point,hit,grade);
+        const float ground=road ? trail.height(*city,point,hit,grade) : city->driveHeight(point,hit,&grade);
         const V2 across=right(unit(step))*width;
         // Clear the 8 mm lane paint. Translucent shade keeps road grain,
         // wet reflections and overlapping front/rear passes visible.
         const V3 center{point.xy(),ground+.014f};
         const V3 span{across,dot(grade,across)};
-        const float wet=weather.wet*city->rainExposure(city->roads[hit.road],hit.s);
+        const float wet=weather.wet*(road ? city->rainExposure(city->roads[hit.road],hit.s) : city->garageCover(point)>0 ? 0.f : 1.f);
         bool start=!trail.pressure;
         auto& samples=trail.samples;
         constexpr int capacity=TireTrail::Capacity;

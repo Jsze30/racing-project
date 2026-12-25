@@ -25,7 +25,7 @@ void contact(Geo g,const City& city,V2 half,Mat finish) {
         if (std::abs(x)==1 || std::abs(y)==1) m.glow=0;
         V3 p{x*half.x,y*half.y,0};
         const V3 world=g.frame.point(p);
-        p.z=(city.landHeight(world.xy())+.018f-world.z)/g.frame.z.z;
+        p.z=(city.tireHeight(world,{},0)+.018f-world.z)/g.frame.z.z;
         const auto k=g.vertex(p,Up,{x*.5f+.5f,y*.5f+.5f},m);
         if (x==-1 || y==-1) continue;
         g.face(k-5,k-1,k);
@@ -142,6 +142,8 @@ void workDoors(Geo g,const TrafficCar& car,bool coOp) {
     }
 }
 
+} // namespace
+
 void parkedCar(Geo g,const City& city,const TrafficCar& car,int detail,bool coOp) {
     const V2 half{car.halfLength(),car.halfWidth()};
     if (g.fixture(half*2,car.height())) return;
@@ -169,13 +171,11 @@ void parkedCar(Geo g,const City& city,const TrafficCar& car,int detail,bool coOp
         // Unlit side markers and taxi signs. Seat each tire on the actual terrain face.
         if (v.mat.surface==Surface::Plain) v.mat.glow=0;
         if (std::abs(dot(v.p-g.frame.origin,g.frame.z))<.001f)
-            v.p.z=city.landHeight(v.p.xy())+.006f;
+            v.p.z=city.tireHeight(v.p,{},0)+.006f;
     }
     if (!detail && (car.style==1 || car.style==2)) workDoors(g,car,coOp);
     if (!detail) contact(g,city,half+V2{.28f,.24f},{0x05040c,1,0,.88f,Surface::Shade});
 }
-
-} // namespace
 
 void parkingGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
     Geo court{out.mesh,pose(lot.base,lot.yaw)};

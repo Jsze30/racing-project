@@ -1,4 +1,6 @@
-#include "NSWorld.h"
+#include "NSRoads.h"
+#include "NSSkyport.h"
+#include "NSSpeedway.h"
 #include <cassert>
 #include <initializer_list>
 #include <span>
@@ -13,6 +15,22 @@ static constexpr V2 Harbor[] = {
 };
 static constexpr V2 Island[] = {
     {-395,930}, {300,890}, {410,1070}, {410,1710}, {220,1810}, {-395,1810}
+};
+// Drawn before the site moved toward the city. Reclaimed in one campaign, then trimmed by the weather. The bridges land at both northern corners.
+static constexpr V2 Airfield[] = {
+    {-1905,3040}, {-1550,3040}, {-1430,3056}, {-1130,3074}, {-620,3080}, {-560,3052}, {-300,3050}, {-250,3084},
+    {420,3088}, {980,3076}, {1360,3060}, {1540,3040}, {1905,3040}, {2005,3080}, {2040,3175}, {2040,4240},
+    {2026,4420}, {1985,4560}, {1900,4650}, {1770,4680}, {1180,4676}, {1130,4650}, {760,4646}, {700,4672},
+    {-240,4680}, {-900,4664}, {-1420,4676}, {-1740,4680}, {-1850,4640}, {-1912,4540}, {-1926,4400},
+    {-1960,4290}, {-2022,4200}, {-2040,4090}, {-2040,3175}, {-2005,3080}
+};
+
+// The Speedway's island is younger and was filled to a plan: long quays, cut corners and one bight on the seaward side.
+// Points are metres from the start line.
+static constexpr V2 Raceground[] = {
+    {-1070,-844}, {-450,-844}, {-390,-828}, {70,-828}, {130,-844}, {590,-842}, {770,-800}, {900,-680},
+    {954,-520}, {962,-300}, {956,-40}, {910,150}, {810,290}, {660,400}, {470,456}, {70,464},
+    {-130,452}, {-410,464}, {-750,460}, {-930,430}, {-1040,370}, {-1130,350}, {-1150,300}, {-1150,-770}
 };
 
 template<std::size_t N>
@@ -33,13 +51,24 @@ static bool onIsland(V2 p) {
     return p.y >= 890 && p.y <= 1810 && p.x >= -395 && p.x <= 410 && insideShore(p, Island);
 }
 
+static bool onSkyport(V2 p) {
+    using namespace skyport;
+    return p.y >= Low.y && p.y <= High.y && p.x >= Low.x && p.x <= High.x && insideShore({p.x,p.y+SkyportShift}, Airfield);
+}
+
+static bool onSpeedway(V2 p) {
+    using namespace speedway;
+    return p.y >= Low.y && p.y <= High.y && p.x >= Low.x && p.x <= High.x && insideShore(p-Start, Raceground);
+}
+
 bool waterAt(V2 p) {
-    if (p.y < -700 || p.y > 2700 || p.x < -2220 || p.x > 2400) return false;
-    if (p.y == 2700) return true;
+    if (p.y >= CityEdge) return !onSkyport(p) && !onSpeedway(p);
+    if (p.y < -700 || p.x < -2220 || p.x > 2400) return false;
     return insideShore(p, Harbor) && !onIsland(p);
 }
 
 Zone zoneAt(V2 p) {
+    if (p.y > CityEdge) return p.x > speedway::Low.x-60 ? Zone::Speedway : Zone::Skyport; // The Lodestar Bridge belongs to the Skyport.
     if (onIsland(p)) return Zone::Breakwater;
     if (p.y < -1100) return p.x < -400 ? Zone::Highbank : Zone::Northline;
     if (p.y < 180) return p.x < 0 ? Zone::Crown : Zone::Helix;
@@ -55,7 +84,7 @@ static void straightTo(std::vector<V3>& path, V3 end) {
 }
 
 // Use the exact tangent points at both ends so consecutive straights share the arc's heading.
-static std::vector<V3> fillets(std::initializer_list<V2> points, float radius, float z=6) {
+std::vector<V3> fillets(std::initializer_list<V2> points, float radius, float z) {
     std::vector<V3> path{{*points.begin(),z}};
     for (auto p=points.begin()+1; p+1<points.end(); ++p) {
         V2 in = unit(*p-p[-1]), out = unit(p[1]-*p);
@@ -74,7 +103,7 @@ static std::vector<V3> fillets(std::initializer_list<V2> points, float radius, f
 }
 
 // Authored junctions and grade breaks lie on axis-aligned tangents.
-static auto tangentVertex(std::vector<V3>& path, V3 p) {
+std::vector<V3>::iterator tangentVertex(std::vector<V3>& path, V3 p) {
     for (auto b=path.begin()+1; b!=path.end(); ++b) {
         V3 u = b[-1]-p, v = *b-p;
         if (len2(v)==0) return b;
@@ -83,19 +112,10 @@ static auto tangentVertex(std::vector<V3>& path, V3 p) {
     return path.end();
 }
 
-static double horizontalLength(std::span<const V3> path) {
+double horizontalLength(std::span<const V3> path) {
     double total = 0;
     for (std::size_t i=1; i<path.size(); ++i) total += len(path[i].xy()-path[i-1].xy());
     return total;
-}
-
-template<class Profile>
-static void liftPath(std::vector<V3>& path, Profile rise) {
-    double s = 0;
-    for (std::size_t i=1; i<path.size(); ++i) {
-        s += len(path[i].xy()-path[i-1].xy());
-        path[i].z += rise(float(s));
-    }
 }
 
 // Share the graded lines between pavement and earthworks. The two turnout
@@ -196,7 +216,7 @@ float terrainAt(V2 p) {
 }
 
 // Only authored endpoints can join roads. Overlapping interiors never create a junction.
-static int roadNode(City& city, V3 point) {
+int roadNode(City& city, V3 point) {
     for (int i=0; i<int(city.nodes.size()); ++i) {
         if (len2(city.nodes[i].p-point) == 0) return i;
     }
@@ -206,7 +226,7 @@ static int roadNode(City& city, V3 point) {
     return int(city.nodes.size())-1;
 }
 
-static Road& addRoad(City& city, std::string_view name, Street kind, Deck deck, std::vector<V3> path) {
+Road& addRoad(City& city, std::string_view name, Street kind, Deck deck, std::vector<V3> path) {
     Road& road = city.roads.emplace_back();
     road.name = name;
     road.a = roadNode(city,path.front());
@@ -238,17 +258,23 @@ static Road& addRoad(City& city, std::string_view name, Street kind, Deck deck, 
             road.halfWidth = 3.5f;
             road.limit = 60/3.6f;
             break;
+        case Street::Track:
+            road.halfWidth = 6;
+            road.oneWay = true;
+            road.lanes = 2;
+            road.limit = 160/3.6f;
+            break;
     }
     return road;
 }
 
-static Road& street(City& city, V2 a, V2 b, std::string_view name, Street kind=Street::Local) {
+Road& street(City& city, V2 a, V2 b, std::string_view name, Street kind) {
     std::vector<V3> path{{a,6}};
     straightTo(path,{b,6});
     return addRoad(city,name,kind,Deck::Ground,std::move(path));
 }
 
-static void greenWave(Junction& node, float distance) {
+void greenWave(Junction& node, float distance) {
     node.signal = true;
     node.phase = distance/15;
 }
@@ -379,7 +405,7 @@ static void innerHarbor(City& city) {
 
 // Keep the longer run under its original ID unless the start must retain it.
 // Compare stations since curves sample more densely than straights.
-static Junction& splitStreet(City& city, V3 p, bool keepStart=false) {
+Junction& splitStreet(City& city, V3 p, bool keepStart) {
     int node = roadNode(city,p);
     for (Road& road : city.roads) {
         auto cut = tangentVertex(road.path,p);
@@ -558,8 +584,7 @@ static void bypass(City& city) {
 
 // Opposite exits and entries share a mainline node. Keep each full ramp ID on its
 // directional edge, even where the junction itself is named for a bridge abutment.
-static void diamond(City& city, std::string_view id, V2 center, V2 axis,
-                    float (*elevation)(float) = [](float s) { return 16-10*smooth(75,350,s); }) {
+void diamond(City& city, std::string_view id, V2 center, V2 axis, float (*elevation)(float)) {
     for (float side : {1,-1}) {
         V2 along = axis*side, across = right(along);
         V2 terminal = center+across*75;
@@ -597,7 +622,7 @@ static void foundryDiamond(City& city) {
 
 // Keep turns and signals on the surface streets and carry both lanes
 // at full width across each straight seam with the viaduct.
-static void expressApproach(City& city, std::string_view name, V2 a, V2 b) {
+void expressApproach(City& city, std::string_view name, V2 a, V2 b) {
     street(city,a,b,name,Street::Avenue).halfWidth = Road::expressWidth;
 }
 
@@ -627,7 +652,7 @@ static void transbayExpressway(City& city) {
 
 // Fraction of the climb on a constant grade with parabolic vertical curves
 // at both ends. The eased sections each contribute half their run.
-static float gradeFraction(float s, float run, float ease) {
+float gradeFraction(float s, float run, float ease) {
     s = clamp(s,0,run);
     float effective = run-ease;
     if (s < ease) return s*s/(2*ease)/effective;
@@ -705,7 +730,7 @@ static V3 highbankLanding(V2 point) {
 
 // Paired reverse curves shift a ramp clear of the mainline and restore its
 // heading before the first bend. Build from the fork even for entering ramps.
-static std::vector<V3> rampFork(V3 fork, V2 along, float shift, int steps) {
+std::vector<V3> rampFork(V3 fork, V2 along, float shift, int steps) {
     constexpr float radius = 185;
     const V2 across = right(along)*std::copysign(1.f,shift);
     const float width = std::abs(shift);
@@ -1183,6 +1208,8 @@ void buildRoads(City& city) {
     repeaterRise(city);
     nightClerk(city);
     glazeLift(city);
+    skyportRoads(city);
+    speedwayRoads(city);
 }
 
 } // namespace night

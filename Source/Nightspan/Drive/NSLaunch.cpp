@@ -376,7 +376,7 @@ void launchGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
         const Mat lens=lit(quay ? 0x5be8ffu : kiln ? 0xffac3fu : depot ? 0x88ffd2u : 0xaeeeffu,2.9f);
         const Frame base{j.toe,{j.direction,0},{right(j.direction),0},Up};
         if (j.compact()) {
-            const RGB colors[]{0xe4a141,0x38bfae,0x56a8e2,0xfb7848,0xf38c48,0x4ad5cc,0xbcb0ef,0xf8bc62};
+            const RGB colors[]{0xe4a141,0x38bfae,0x56a8e2,0xfb7848,0xf38c48,0x4ad5cc,0xbcb0ef,0xf8bc62,0x56a8e2};
             const RGB color=colors[int(zoneAt(j.toe.xy()))];
             kicker(g.local(base),j,detail,{color,.48f,.37f,.05f,Surface::Metal},lit(color,1.82f),tread);
             continue;

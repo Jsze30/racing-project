@@ -1,4 +1,5 @@
 #include "NSGame.h"
+#include "NSSpeedway.h"
 
 namespace night {
 namespace {
@@ -18,7 +19,7 @@ void trace(City& city, Zone zone, std::string_view name, std::string_view story,
     c.pad=laneSpawn(city,std::abs(*itinerary.begin()),pad,*itinerary.begin()>0);
 
     auto& route=c.route;
-    auto add=[&](V3 point,int id,float width) {
+    auto add=[&](V3 point,int id,float width,float bank=0) {
         if (!route.line.empty()) {
             const float step=len(point-route.line.back());
             if (step<.01f) return;
@@ -28,6 +29,7 @@ void trace(City& city, Zone zone, std::string_view name, std::string_view story,
         route.roads.push_back(id);
         c.arc.push_back(route.distance);
         c.width.push_back(width);
+        c.bank.push_back(bank);
     };
     std::vector<int> roads(itinerary);
     if (c.circuit) roads.push_back(roads.front());
@@ -51,7 +53,10 @@ void trace(City& city, Zone zone, std::string_view name, std::string_view story,
                            .35f*std::abs(end-begin),.35f*out.length()}) : 0.f;
         const float before=end-sign*radius;
         const int steps=std::max(1,int(std::ceil(std::abs(before-begin)/2.5f)));
-        for (int n=0;n<=steps;++n) add(road.at(lerp(begin,before,float(n)/steps)),id,road.halfWidth);
+        for (int n=0;n<=steps;++n) {
+            const float s=lerp(begin,before,float(n)/steps);
+            add(road.at(s),id,road.halfWidth,sign*road.bank(s));
+        }
         if (last) break;
         begin=departure+radius*nextSign;
         const float join=route.distance;
@@ -87,7 +92,8 @@ void trace(City& city, Zone zone, std::string_view name, std::string_view story,
         const V2 a=p-c.at(s-4).p.xy(),b=c.at(s+4).p.xy()-p;
         const float curvature=2.f*cross(a,b)/std::max(.01f,len(a)*len(b)*len(a+b));
         c.curvature[i]=curvature;
-        c.pace[i]=std::min(77.f,std::sqrt(1.27f*Gravity/std::max(.0001f,std::abs(curvature))));
+        const float slope=std::copysign(std::tan(c.bank[i]),c.bank[i]*curvature);
+        c.pace[i]=std::min(120.f,std::sqrt(bankedCorner(1.27f,slope)/std::max(.0001f,std::abs(curvature))));
     }
     // A second sweep looks through the stripe into the next lap.
     for (int lap=0;lap<(c.circuit ? 2 : 1);++lap) {
@@ -97,14 +103,15 @@ void trace(City& city, Zone zone, std::string_view name, std::string_view story,
     }
     // Take one direction cue per continuous sweeping bend. Avoid doubling
     // up the spoken-style turn call where a street turn is already marked.
+    const float bend=c.closed() ? .003f : .0048f;
     for (int i=1;i<count-1;) {
-        if (std::abs(c.curvature[i])<.0048f) {++i;continue;}
+        if (std::abs(c.curvature[i])<bend) {++i;continue;}
         const int first=i;
         int last=i;
         const float sign=std::copysign(1.f,c.curvature[i]);
         for (;i<count-1 && c.arc[i]-c.arc[last]<26.f;++i) {
-            if (c.curvature[i]*sign<-.0048f) break;
-            if (c.curvature[i]*sign>.003f) last=i;
+            if (c.curvature[i]*sign<-bend) break;
+            if (c.curvature[i]*sign>.6f*bend) last=i;
         }
         const V2 in=c.at(c.arc[first]-4).tangent.xy(),out=c.at(c.arc[last]+4).tangent.xy();
         float degreesTurn=degrees(std::atan2(cross(in,out),dot(in,out)));
@@ -134,8 +141,20 @@ void trace(City& city, Zone zone, std::string_view name, std::string_view story,
         gates.push_back(to);
         last=to;
     };
-    for (float s:c.checkpoints) if (s-last>48.f && s<c.length()-48.f) span(s);
-    span(c.length());
+    if (c.closed()) {
+        // A few seconds between gates on the banking, and as close as on a street in the infield.
+        float time=0;
+        for (float s=0;s<c.length()-330.f;s+=10.f) {
+            time+=10.f/c.targetSpeed(s);
+            if (time<8.f || s-last<240.f || std::any_of(c.turns.begin(),c.turns.end(),[&](const auto& t){return std::abs(t.s-s)<27.f;})) continue;
+            gates.push_back(last=s);
+            time=0;
+        }
+        gates.push_back(c.length());
+    } else {
+        for (float s:c.checkpoints) if (s-last>48.f && s<c.length()-48.f) span(s);
+        span(c.length());
+    }
     c.checkpoints=std::move(gates);
 }
 
@@ -146,7 +165,15 @@ int segmentAt(const Course& course,float s) {
 
 } // namespace
 
+bool Course::closed() const {return zone==Zone::Speedway;}
+
 Hit Course::at(float s) const {
+    if (s<0 && closed()) {
+        // The grid stands on the last metres of the lap, which can bend.
+        Hit grid=at(s+length());
+        grid.s=s;
+        return grid;
+    }
     Hit result;
     const int i=segmentAt(*this,s);
     const auto& line=route.line;
@@ -160,6 +187,7 @@ Hit Course::at(float s) const {
     result.tangent=unit(lerp(unit(line[i+1]-line[before]),unit(line[after]-line[i]),sat(t)));
     if (s<0 || s>length()) result.tangent=tangent;
     result.halfWidth=lerp(width[i],width[i+1],sat(t));
+    result.bank=lerp(bank[i],bank[i+1],sat(t));
     result.distance=0;
     result.groundZ=result.p.z;
     return result;
@@ -212,6 +240,15 @@ void buildCourses(City& city) {
           4,1,4020,4020,1300,{353,-371,-360,364,357,356,-316,-322,185,377});
     trace(city,Zone::Helix,"Seven Dry Days","Helix crews race to the Exchange and back to check Crown's seven days of backup power.",
           5,1,2630,2630,-1,{-351,-350,-194,309,-210,-208,-200,-197,-189,-186,-301,-299,-298,39,-29,-26,391});
+
+    // The oval's three roads follow each other from the pit entry. The infield circuit replaces the middle one.
+    const auto named=[&](std::string_view name) {return int(std::ranges::find(city.roads,name,&Road::name)-city.roads.begin());};
+    const int stretch=named("Sable Speedway"),infield=named("Infield Circuit");
+    const float line=-speedway::PitIn;
+    trace(city,Zone::Speedway,"Left at the Lights","The dock pilots settled one argument here in seven laps, and nobody lifted first.",
+          4,7,line,line,-1,{stretch,stretch+1,stretch+2});
+    trace(city,Zone::Speedway,"Paddock Keys","The last crew back to the paddock locks up for everyone.",
+          3,3,line-40,line,-1,{stretch,infield,stretch+2});
 }
 
 } // namespace night

@@ -2392,6 +2392,8 @@ void buildingGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
     if (out.mesh.layout || lot.landmark!=Landmark::None) return;
     Geo g{out.mesh,pose(lot.base,lot.yaw)};
     switch (lot.zone) {
+    case Zone::Skyport:
+    case Zone::Speedway:
     case Zone::Crown: offices(g,lot,detail); break;
     case Zone::Lantern:
     case Zone::Northline:

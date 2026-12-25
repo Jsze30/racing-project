@@ -48,11 +48,11 @@ static V3 outward(const Road& r,int node) {
     return r.a==node ? r.tangent(0) : -r.tangent(r.length());
 }
 
-// Reserve the garage apron and Highbank's one-way lookout for the player.
-// Both taper into a through lane before the junction center.
+// Reserve the garage apron, Highbank's one-way lookout and the race track for the player.
+// The first two taper into a through lane before the junction center.
 static bool pullout(const City& city,int road) {
     const Road& r=city.roads[road];
-    return road==city.garage.road || (r.kind==Street::Local && r.oneWay);
+    return road==city.garage.road || r.kind==Street::Track || (r.kind==Street::Local && r.oneWay);
 }
 
 static int priority(const Road& r) {

@@ -430,10 +430,13 @@ class NightLighting final : public Lighting {
         // The elevated roads pass above the two bores. Select the occupied
         // deck, keeping the actual sun visible through either tunnel mouth.
         const Vehicle car = game.visible();
-        const float bore = smooth(0,30,game.city->tunnelDepth(car.p,car.road));
+        // Under a garage deck the eye settles between the daylit openings and the lamps.
+        const float cover = game.city->garageCover(car.p);
+        const float shade = 1.f - .7f*smooth(0,7,cover);
+        const float bore = cover > 0 ? 0.f : smooth(0,30,game.city->tunnelDepth(car.p,car.road));
         const float day = game.daylight() * (1.f-bore);
-        const float bright = day * lerp(.38f,1.f,fullDay);
-        const float direct = smooth(-.02f,.085f,height) * (1.f-bore);
+        const float bright = day * shade * lerp(.38f,1.f,fullDay);
+        const float direct = smooth(-.02f,.085f,height) * (1.f-bore) * shade;
         const float warm = 1.f-smooth(.02f,.40f,height);
         const bool sunlight = height > -.02f;
         const bool high = quality == Quality::High;
@@ -463,7 +466,7 @@ class NightLighting final : public Lighting {
         const float clearDensity = lerp(high ? .0145f : .0115f, .0088f,day);
         fog->SetFogDensity(clearDensity + .0016f*twilight*(1.f-bore) + .024f*rain);
         fog->SetFogHeightFalloff(lerp(.17f,.12f,rain));
-        fog->SetFogInscatteringColor(lerp(nightFog, haze*(1.f-.58f*storm), day));
+        fog->SetFogInscatteringColor(lerp(nightFog, haze*(shade*(1.f-.58f*storm)), day));
         fog->SetDirectionalInscatteringColor(lerp(FLinearColor(.042f,.051f,.09f),
             FLinearColor(1.65f,.88f,.47f),direct*(1.f-storm)));
 
@@ -473,7 +476,7 @@ class NightLighting final : public Lighting {
         p.AutoExposureMinBrightness = 1.7f + .97f*shift;
         p.AutoExposureMaxBrightness = 2.8f + shift;
         p.BloomIntensity = lerp(.49f,.29f,day);
-        return day;
+        return day * shade;
     }
 
     void beams(std::span<const Lamp> lamps, float intensity) {

@@ -113,6 +113,7 @@ void reserveCrossings(const City& city,std::vector<Footprint>& out);
 void yardGeometry(Tile& out,const City& city,const Lot& lot,int detail);
 void loadingGeometry(Tile& out,const City& city,const Lot& lot,int detail);
 void parkingGeometry(Tile& out,const City& city,const Lot& lot,int detail);
+void parkedCar(Geo g,const City& city,const TrafficCar& car,int detail,bool coOp=false); // Solid, tires on the paving or deck below.
 void courtGeometry(Tile& out,const City& city,const Lot& lot,int detail);
 void alleyGeometry(Tile& out,const City& city,const Lot& lot,int detail);
 void shopGeometry(Tile& out,const City& city,const Lot& lot,int detail);
@@ -128,10 +129,24 @@ void slipGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void freightGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 // Returns the number of forecourt fixtures at the start of this placement pass.
 std::size_t streetProps(Tile& out,const City& city,const Cell& cell,int detail);
+Mat airfieldTurf(V2 p); // Ground color of the Skyport's grass.
+float patchy(V2 p,float scale); // Smooth value noise in 0..1, for weathering.
+constexpr float TurfGrain=1/2.f; // Texture repeats per metre. A cell holds a whole number.
+void airfieldGeometry(Tile& out,const City& city,const Cell& cell,int detail);
+// The Skyport. Fixtures added while mesh.layout is set become its solids.
+void speedwayGeometry(Tile& out,const Cell& cell,int detail);
+void skyportBuildings(Tile& out,const City& city,const Cell& cell,int detail);
+void airsideGeometry(Tile& out,const City& city,const Cell& cell,int detail);
+void traveller(Geo g,unsigned seed,bool outline,bool luggage=false); // A standing figure, plain for behind glass and far walks.
+void apronPiece(Geo g,Fixture kind,int variant,int detail);
+void parkedAircraft(Tile& out,const City& city,const Cell& cell,int detail);
+void garageGeometry(Tile& out,const City& city,const Cell& cell,int detail);
+void arenaGeometry(Tile& out,const City& city,const Cell& cell,int detail); // What rises around the Speedway.
 void skylineGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void elevatedTransit(Tile& out,const City& city,const Cell& cell,int detail);
 void signalGeometry(Mesh& out,const City& city,V3 focus,double time);
 void cityMotion(Mesh& out,const City& city,V3 focus,double time,int detail);
+void arenaMotion(Mesh& out,V3 observer,double time,int detail,float daylight);
 void landmarkMotion(Mesh& out,const City& city,V3 observer,double time,int detail);
 void crossingMotion(Mesh& out,const City& city,V3 observer,double time,int detail);
 void streetLife(Mesh& out,const City& city,V3 focus,double time,int detail);

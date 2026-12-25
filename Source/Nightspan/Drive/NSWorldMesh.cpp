@@ -14,6 +14,16 @@ void yardGeometry(Tile& tile,const City& city,const Lot& lot,int detail) {
     }
 }
 
+static void skyportTile(Tile& tile,const City& city,const Cell& cell,int detail) {
+    if ((cell.y+1)*CellSize<=CityEdge) return;
+    airfieldGeometry(tile,city,cell,detail);
+    skyportBuildings(tile,city,cell,detail);
+    parkedAircraft(tile,city,cell,detail);
+    garageGeometry(tile,city,cell,detail);
+    speedwayGeometry(tile,cell,detail);
+    arenaGeometry(tile,city,cell,detail);
+}
+
 static void yards(Tile& tile,const City& city,const Cell& cell,int detail) {
     for (const Lot& lot : cell.yards) yardGeometry(tile,city,lot,detail);
 }
@@ -226,6 +236,7 @@ static void indexPromenades(City& city) {
 
 void indexFixtures(City& city) {
     for (Road& road:city.roads) road.driveways.clear();
+    skyportKerbs(city); // Known before any lamp is placed.
     std::vector<std::pair<Cell*,std::size_t>> seats;
     // Reuse the generators so collision and artwork share the same road
     // stations, side, signs, clearance tests and deterministic variants.
@@ -245,6 +256,7 @@ void indexFixtures(City& city) {
         ferryJumpGeometry(plan,city,cell,0);
         quayGeometry(plan, city, cell, 0);
         skylineGeometry(plan, city, cell, 0);
+        skyportTile(plan, city, cell, 0);
         for (int id : cell.lots) {
             const Lot& lot = city.lots[id];
             if (lot.landmark != Landmark::None) landmarkGeometry(plan, lot, 0);
@@ -314,6 +326,7 @@ Tile buildTile(const City& city, const Cell& cell, int detail, std::span<const B
     yards(result,city,cell,detail);
     ridgeWalkGeometry(result,city,cell,detail);
     skylineGeometry(result, city, cell, detail);
+    skyportTile(result, city, cell, detail);
     elevatedTransit(result, city, cell, detail);
     streetFurniture(result, city, cell, detail);
     for (const int id : cell.lots) {

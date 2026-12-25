@@ -120,6 +120,8 @@ static Lot streetLot(V2 p,std::uint32_t seed,float previousHeight,float blockRis
         return lowest+n*step;
     };
     switch (lot.zone) {
+    case Zone::Skyport:
+    case Zone::Speedway:
     case Zone::Crown: {
         lot.size=!infill && shape.index(7)==0 ? V2{54,72} : V2{bays(8,15),bays(7,17)};
         float distance=len(p-exchangeSite);
@@ -555,7 +557,7 @@ static bool yardGrade(const City& city,const Lot& lot,V2 front,bool perimeter=fa
     float relief=lot.use==Lot::Use::Infill ? .28f : .5f;
     for (int i=0;i<=nx;++i) for (int j=0;j<=ny;++j) {
         V2 p=lot.base.xy()+front*(lot.size.x*i/nx-half.x)+right(front)*(lot.size.y*j/ny-half.y);
-        if (p.y>2690) return false;
+        if (p.y>CityEdge-10) return false;
         if (beyondYardGrid(p)) {
             // Follow the start of the woodland blend on the valley floor.
             if (!perimeter || p.y< -1190 || (std::abs(p.x)>2820 && p.y< -480)) return false;

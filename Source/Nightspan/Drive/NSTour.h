@@ -4,13 +4,18 @@
 // Shared by the standalone driving lab and opt-in Unreal development playback.
 namespace night {
 // Pin the junctions so a change in route costs cannot silently skip a crossing.
-// Enter the island from the high bridge and leave over the low span. Return
+// Cross the bay to the Skyport first, over departures, down the loop and back
+// along arrivals. Enter the island from the high bridge and leave over the low span. Return
 // west through Northline, climb the pass, cross the bay both ways, then take
-// the coasts and westbound spans back to the ferry.
+// the coasts, with a lap around the Speedway, and the westbound spans back to the ferry.
 inline constexpr std::string_view Tour[] = {
     "S(-1088,1100)", "S(-900,1100)", "S(-900,1020)", "S(-1050,1020)", "S(-1200,1020)",
-    "S(-1350,1020)", "S(-1500,1020)", "S(-1500,1100)", "QL", "QR", "B.HW", "B.HC",
-    "B.HE", "IR", "S(0,1700)", "S(0,1000)", "IL", "IR", "B.LW", "B.LE", "KR", "KL",
+    "S(-1350,1020)", "S(-1500,1020)", "S(-1500,1100)", "QL", "QR", "S(-1500,1700)", "S(-2340,2200)",
+    "S(-2340,2252)", "S(-2340,2432)", "S(-2340,3032)", "S(-1330,3496)", "S(-460,3619)", "S(660,3619)",
+    "S(660,3396)", "S(615,3326)", "S(615,3136)", "SEL", "SER", "S(1000,3651)", "S(-800,3651)", "SWR",
+    "S(-450,3496)", "S(650,3496)", "S(1350,3496)", "S(1530,3496)", "S(2340,3032)", "S(2340,2432)",
+    "S(2340,2252)", "S(2340,2200)", "S(1500,1700)", "KR", "KL", "B.LE", "B.LW", "B.HE",
+    "B.HC", "B.HW", "QL", "QR", "B.HW", "B.HC", "B.HE", "IR", "S(0,1700)", "S(0,1000)", "IL", "IR", "B.LW", "B.LE", "KR", "KL",
     "S(1500,1020)", "S(1500,740)", "S(1500,460)", "S(1500,180)", "M.E", "S(1500,-180)",
     "S(1500,-420)", "S(1500,-660)", "S(1500,-900)", "S(1500,-1150)", "NR", "NL",
     "S(1500,-1800)", "S(1030,-1800)",
@@ -23,10 +28,12 @@ inline constexpr std::string_view Tour[] = {
     "S(-1900,-420)", "S(-2100,-420)", "S(-2100,-180)", "S(-2100,180)", "S(-2100,320)",
     "S(-2100,460)", "S(-1950,460)", "S(-1800,460)", "S(-1650,460)", "S(-1500,460)",
     "S(-1500,320)", "S(-1500,180)", "M.W", "M.PW", "M.PE", "M.E", "S(1500,180)",
-    "S(1500,460)", "S(1500,740)", "S(1500,1020)", "KL", "KR", "S(1500,1700)", "S(2340,2200)", "S(2900,85)", "P.E",
+    "S(1500,460)", "S(1500,740)", "S(1500,1020)", "KL", "KR", "S(1500,1700)", "S(2340,2200)",
+    "S(2650,2200)", "S(2616,2433)", "S(2490,2722)", "S(2490,2816)", "S(2490,3680)", "S(2490,3226)", "S(2490,2816)",
+    "S(2490,2722)", "S(2616,2433)", "S(2650,2200)", "S(2900,85)", "P.E",
     "S(2740,-420)", "EL", "ER", "ELoff", "KLoff", "B.LE", "B.LW", "B.HE", "B.HC", "B.HW", "QRoff",
     "WLoff", "WL", "WR", "P.W", "S(-2900,390)", "S(-2900,1610)", "S(-2900,1940)",
-    "S(-1500,1700)", "QR", "QL", "S(-1500,1100)",
+    "S(-2340,2200)", "S(-1500,1700)", "QR", "QL", "S(-1500,1100)",
     "S(-1088,1100)", "S(-900,1100)"
 };
 

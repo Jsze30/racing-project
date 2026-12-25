@@ -4,7 +4,7 @@
 
 Nightspan is a single-player, open-world driving game for Apple silicon Macs.
 You have the keys to 16 cars and six motorcycles in [Port Sable, 2096](docs/design/port-sable.md).
-Explore eight districts and about 145 miles of roads, from Bay Tunnel to Beacon Line, 673 feet above the harbor.
+Explore ten districts and about 168 miles of roads, from Bay Tunnel to Beacon Line, 673 feet above the harbor.
 
 **[Download for Mac](https://github.com/Jsze30/racing-project/releases/latest/download/Nightspan-Mac.dmg)** · Apple silicon · macOS 14 or later.
 Open the disk image and drag Nightspan into Applications.
@@ -34,8 +34,9 @@ Straighten the wheel or countersteer to catch the slide, then let go to pull awa
 
 Stop on a yellow grid and press **Space** to enter.
 You can also click a yellow flag on the atlas, teleport with **Space**, then press **Space** again to open the event.
-The 20 routes range from a market sprint in Lantern to a 16 km run from Crown to Kiln, and nine of them use the expressway.
+The 22 routes range from a market sprint in Lantern to a 16 km run from Crown to Kiln, and nine of them use the expressway.
 Twelve races finish across town, five loop back to the start once and three run for two laps.
+The other two run at [Sable Speedway](#skyport-and-sable-speedway), seven laps of the oval or three of the infield circuit, with no traffic.
 Check the route and its difficulty before picking your vehicle and setting rival skill from Rookie to Elite.
 You face eight cars or eight motorcycles to match your vehicle.
 They drive the vehicles closest to yours in pace on that route, each with its own power, grip and brakes.
@@ -68,9 +69,20 @@ In **Chase**, catch your rival and make contact before the clock runs out.
 Watch the arrow and distance for your rival's position, even when they're off the mini-map.
 Press **Y** to restart or **Esc** to pause and leave.
 
+## Skyport and Sable Speedway
+
+Two islands lie across the water south of the city, joined to it and to each other by bridges.
+
+Skyport is the airport, with departures stacked above arrivals, hangars, planes and airships that come and go, and two garages you can drive up to the roof.
+Turn north over a lowered kerb to reach its three runways.
+Two of them stay empty for you and join in banked loops at both ends.
+
+Sable Speedway has a 3.8 km oval, banked 24 degrees in the turns, around a 3.5 km circuit with a hairpin, esses and a chicane.
+City traffic never drives on the track, so you can practice there any time.
+
 ## City atlas
 
-Pick one of eight district waypoints or click anywhere on the map to drop a custom pin.
+Pick one of ten district waypoints or click anywhere on the map to drop a custom pin.
 Point at the map first to see the street and the exact lane a click will pick.
 Pins snap to a clear stretch of road, even if you click a building or the harbor.
 Tap a key for a small step, hold it to cross the city, or drag the pin with the mouse.
@@ -247,7 +259,7 @@ Both drop to 10 FPS while another app is in front.
 Core lowers 3D resolution, shadow detail, reflections and the quality of the speed-dependent motion blur.
 Both presets keep the instruments at display resolution and use the same city, traffic and handling.
 
-Run `./Tools/DriveLab/run.sh` with a C++20 compiler for the handling checks and two 39-mile simulation drives.
+Run `./Tools/DriveLab/run.sh` with a C++20 compiler for the handling checks and two 55-mile simulation drives.
 After a Development build, `python3 Tools/DriveLab/turns.py` repeats the [24 packaged driving checks](docs/design/playback.md#repeat-the-handling-checks-in-unreal) for the original six vehicles.
 
 [Research](docs/research/) · [Design](docs/design/) · [Art and audio sources](docs/sources/) · [Mac release notes](docs/research/release.md)

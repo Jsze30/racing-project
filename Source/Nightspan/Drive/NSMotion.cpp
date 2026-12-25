@@ -109,82 +109,6 @@ void commuter(Geo world, V3 focus, double time, int detail) {
     lens(train,{0,0,-1.72f},.46f,lit(0xff402c,.45f+6*flash(time,2.4)));
 }
 
-// The broadside is canted down toward the quays. Carry the same light bands
-// around the tapered ends so there's still a signature when seen bow-on.
-Mesh envelope(bool vesper, bool ribbed) {
-    Mesh mesh;
-    Geo g{mesh};
-    const Mat pearl{0xc7d7de,.38f,.34f,.18f}, keel=steel(0x24344a);
-    const Mat ink=lit(vesper ? 0x321632 : 0x072944,.42f);
-    const Mat piping=lit(vesper ? 0xff486c : 0x2ceacf,3.7f);
-    const Mat cloth=lit(vesper ? 0x942242 : 0x126a82,.58f);
-    constexpr V2 stations[]={{-78,0},{-72,.29f},{-56,.69f},{-40,1},
-                             {40,1},{57,.89f},{70,.63f},{77,.32f},{79,0}};
-    constexpr V2 hoop[]={{0,-23},{12,-21},{18,-16},{20,-13},{20.5f,-11.5f},
-                         {23,9},{22.6f,10.4f},{18,17},{10,21},{0,22}};
-    const Mat panels[]={keel,cloth,pearl,piping,ink,piping,cloth,pearl,pearl};
-    static_assert(std::size(hoop)==std::size(panels)+1);
-    for (float side : {-1.f,1.f}) {
-        auto point=[side](V2 station,V2 rib) {
-            return V3{station.x,side*rib.x*station.y,rib.y*station.y};
-        };
-        for (std::size_t i=1;i<std::size(stations);++i) {
-            for (std::size_t j=0;j<std::size(panels);++j) {
-                V2 a=hoop[j], b=hoop[j+1];
-                if (side<0) std::swap(a,b);
-                V3 p=point(stations[i-1],a), q=point(stations[i-1],b);
-                V3 r=point(stations[i],b), s=point(stations[i],a);
-                if (i==1) g.tri(p,r,s,panels[j]);
-                else if (i+1==std::size(stations)) g.tri(p,q,r,panels[j]);
-                else g.quad(p,q,r,s,panels[j]);
-            }
-        }
-        if (ribbed) {
-            for (int i=-4;i<=4;++i) {
-                V2 station{9.6f*i,1.008f};
-                V3 w{.38f*side,0,0};
-                for (int j : {0,1,7,8}) {
-                    V3 a=point(station,hoop[j]), b=point(station,hoop[j+1]);
-                    g.quad(a-w,b-w,b+w,a+w,steel());
-                }
-            }
-            g.box({10,side*5,-29},{26,.55f,.4f},lit(0xffcb87,1.7f));
-        }
-        V3 rise=unit(V3{0,side*2.5f,20.5f});
-        g.text({0,side*22,-1.25f},{side,0,0},rise,vesper ? "VESPER" : "HELIX",
-               19.8f,lit(vesper ? 0xffedcc : 0xdcffff,5.4f),vesper ? .65f : .75f);
-
-        // Bifurcated tail with illuminated tips and swept stabilizers.
-        Geo fin=g.local({-59,0,0},0,side*Pi*.5f);
-        shell(fin,{section(3,-13,14,2,2),section(32,14*side-6,14*side+6,.8f,.8f)},cloth,keel);
-        fin.box({32,0,14*side},{1,1.7f,12},piping);
-        Geo foil=g.local({-59,side*14,0},side*1.94f);
-        shell(foil,{section(-4,-2,2,10,10),section(16,-.4f,.9f,4,4,-1)},keel,cloth);
-        lens(foil,{16,0,.2f},.88f,runningLight(side));
-        Geo pod=g.local({-28,side*14,-19});
-        shell(pod,{section(-11,-2,2,2,2),section(8,-1.6f,2,1.7f,2,3)},keel,pearl);
-        pod.box({-11,0,0},{.4f,3.6f,2.9f},piping);
-    }
-    shell(g,{section(-12,-25,-21,4,6,-5),section(-4,-29,-21,6,6),
-             section(24,-29,-21,6,6),section(36,-24,-21,2,3)},keel,pearl);
-    windows(g,6,-4,24,-27.5f,3.7f,9,0xffc274);
-    return mesh;
-}
-
-void airship(Geo world, Frame route, V3 focus, double time, int detail, bool vesper) {
-    // Only the seams and cabin fittings drop out at distance.
-    static const Mesh west=envelope(true,false), westNear=envelope(true,true);
-    static const Mesh south=envelope(false,false), southNear=envelope(false,true);
-    float range=detail==0 ? 1180 : detail==1 ? 880 : 600;
-    bool close=len2(route.origin-focus)<range*range;
-    Geo g=world.local(route);
-    g.mesh.append(vesper ? (close ? westNear : west) : (close ? southNear : south),g.frame);
-    float pulse=flash(time,2.1);
-    lens(g,{-73,0,32.6f},1.25f,lit(0xff3021,.65f+8*pulse));
-    lens(g,{9,0,-29},1.1f,lit(0xff4628,.7f+7*pulse));
-    lens(g,{79,0,0},.86f,lit(0xfff0cf,3));
-}
-
 void courier(Geo world, Frame route, V3 focus, double time, int detail) {
     Geo g=world.local(route);
     Mat ceramic=steel(0xb6c3c5), graphite=steel(0x2d3d4b);
@@ -417,8 +341,6 @@ void buoy(Geo world, V3 focus, V2 p, float side, double time) {
 void cityMotion(Mesh& out, const City&, V3 focus, double time, int detail) {
     Geo world{out};
     commuter(world,focus,time,detail);
-    airship(world,circuit({-565,1050,164},{102,595},time-10,380,.04f),focus,time,detail,true);
-    airship(world,circuit({0,-84,162},{533,387},time+82,287,.04f),focus,time+.9,detail,false);
     courier(world,circuit({-567,619,67},{108,550},time+6,138,.27f),focus,time,detail);
     courier(world,circuit({461,192,91},{126,555},time+89,157,.27f),focus,time+1,detail);
 

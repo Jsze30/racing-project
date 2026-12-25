@@ -51,7 +51,12 @@ void sampleControls(Game& game, Controls raw) {
     }
     float steer = clamp(raw.steer, -1, 1);
     if (raw.tilt) {
-        input.steer = tiltSteer(spec(player.model), game.handling, speed, game.weather.wet, steer);
+        float inward = 0;
+        if (player.p.y > CityEdge) {
+            const Hit road = game.city->sample(player.p, player.road);
+            inward = std::tan(road.bank) * dot(dir(player.yaw), road.tangent.xy()) * std::copysign(1.f, steer);
+        }
+        input.steer = tiltSteer(spec(player.model), game.handling, speed, game.weather.wet, steer, inward);
     } else if (raw.analog) {
         input.steer = lerp(steer, steer * steer * steer, .25f * sat(speed / 30));
     } else {
@@ -243,6 +248,14 @@ int trafficTarget(const City& city, const Vehicle& player, Traffic::Density dens
 void Game::raceContacts(V3 from,float dt) {
     const Density setting=race.density();
     traffic.tick(*city,player,seconds,dt,trafficTarget(*city,player,setting),from,&race);
+}
+
+void Game::flyPlanes(float dt) {
+    std::array<V3,Race::Field> cars{player.p};
+    std::size_t count=1;
+    if (race.active) for (std::size_t i=0;i<race.opponents();++i) cars[count++]=race.rivals[i].car.p;
+    airfield.tick(std::span(cars).first(count),dt);
+    airfield.solids(player.p,traffic.movers);
 }
 
 void Game::setTraffic(Density preset) {
@@ -753,6 +766,7 @@ void Game::frame(float delta, Controls raw) {
         accumulator -= FixedDt;
         seconds += FixedDt;
         weather.tick(FixedDt);
+        flyPlanes(FixedDt);
         if (!timeFixed) {
             localSeconds += 24.0 * FixedDt;
             if (localSeconds >= 86400) localSeconds -= 86400;
@@ -805,7 +819,7 @@ void Game::frame(float delta, Controls raw) {
             if (race.active) raceStep(FixedDt);
             else traffic.tick(*city, player, seconds, FixedDt, trafficTarget(*city, player, traffic.density), from);
             if (racing && race.finished()) rig.side = openSide(*this);
-            if (!previous.freeMotion()) beginFlight(player,previous);
+            if (!previous.freeMotion()) beginFlight(player,previous,*city);
             if (player.freeMotion()) {
                 if (!previous.freeMotion()) breakTireMarks();
                 if (player.restTime>.65f || player.freeTime>(player.tumbling ? 5.5f : 7.f)) {
@@ -891,7 +905,7 @@ const Destination* Game::mapGoal() const {
 
 static V2 chartBounds(V2 position) {
     // Match the terrain and road index, including the outer Carriage climb.
-    return {clamp(position.x,-3200.f,3200.f),clamp(position.y,-2700.f,2700.f)};
+    return {clamp(position.x,MapLow.x,MapHigh.x),clamp(position.y,MapLow.y,MapHigh.y)};
 }
 
 void Game::panMap(V2 world) {
@@ -1029,6 +1043,7 @@ bool Game::raceAction(Action command) {
         if (event>=0) {
             race.mode=Race::Mode::Circuit;
             race.course=event;
+            race.closed=city->courses[event].closed();
             race.choice=player.model;
             show(*this,Screen::Race,race.startRow());
         }
@@ -1082,7 +1097,7 @@ bool Game::raceAction(Action command) {
             if (row==0) race.choice=Model((int(race.choice)+ModelCount+d)%ModelCount);
             if (row==1) race.skill=std::clamp(race.skill+d,0,int(Race::levels.size())-1);
             if (row==2 && race.tag()) race.duration=std::clamp(race.duration+d,0,int(Race::minutes.size())-1);
-            if (selection==race.startRow()-1) {
+            if (selection==race.startRow()-1 && (race.tag() || !race.closed)) {
                 const int count=int(densities.size());
                 race.density()=Density((int(race.density())+d+count)%count);
             }
@@ -1480,6 +1495,7 @@ float Game::panelEdge(float width) const {
 }
 
 Lens Game::camera() const {
+    if (tripod) return *tripod;
     if (photoView() || screen == Screen::Garage || setup()) return previewRig.lens;
     if (gridView()) return gridShot(*this);
     Lens lens = rig.lens;

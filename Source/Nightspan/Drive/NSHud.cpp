@@ -1,4 +1,6 @@
 #include "NSGame.h"
+#include "NSSkyport.h"
+#include "NSSpeedway.h"
 
 namespace night {
 
@@ -213,7 +215,12 @@ void harbor(Canvas& c, const Chart& map) {
         auto banks = [](float y, std::vector<float>& row) {
             row.clear();
             bool wet = false;
-            for (float x=-3200; x<=3200; x+=32) {
+            // South of the city the sea runs past both sides of the chart.
+            if (waterAt({MapLow.x,y})) {
+                row.push_back(MapLow.x);
+                wet = true;
+            }
+            for (float x=MapLow.x+32; x<=MapHigh.x; x+=32) {
                 if (waterAt({x,y}) == wet) continue;
                 float lo = x-32, hi = x;
                 for (int i=0; i<16; ++i) {
@@ -224,9 +231,10 @@ void harbor(Canvas& c, const Chart& map) {
                 row.push_back((lo+hi)*.5f);
                 wet = !wet;
             }
+            if (wet) row.push_back(MapHigh.x);
         };
         constexpr float step = 10;
-        for (float y=-2700; y<2700; y+=step) {
+        for (float y=MapLow.y; y<MapHigh.y; y+=step) {
             banks(y+step*.25f,top);
             banks(y+step*.75f,bottom);
             if (top.size() != bottom.size()) bottom = top;
@@ -258,12 +266,8 @@ void harbor(Canvas& c, const Chart& map) {
             previous.swap(bottom);
         }
         for (const auto& strip : strips) {
-            walls.emplace_back(strip[0],strip[3]);
-            walls.emplace_back(strip[1],strip[2]);
-        }
-        if (!previous.empty()) {
-            walls.emplace_back(V2{-3200,2700},V2{previous.front(),2700});
-            walls.emplace_back(V2{previous.back(),2700},V2{3200,2700});
+            if (strip[0].x!=MapLow.x) walls.emplace_back(strip[0],strip[3]);
+            if (strip[1].x!=MapHigh.x) walls.emplace_back(strip[1],strip[2]);
         }
         return std::pair{std::move(strips),std::move(walls)};
     }();
@@ -280,11 +284,14 @@ void harbor(Canvas& c, const Chart& map) {
         map.fill(c,{map.project(s[0]),map.project(s[1]),map.project(s[2]),map.project(s[3])},basin);
     }
     // The outer harbor continues past the southern edge of the street grid.
-    if (map.center.y+radius>2700) {
-        const V2 a{map.center.x-radius,2700}, b{map.center.x+radius,2700};
-        const V2 depth{0,map.center.y+radius-2700};
-        map.fill(c,{map.project(a),map.project(b),map.project(b+depth),map.project(a+depth)},basin);
-    }
+    auto sea = [&](V2 a, V2 b) {
+        if (a.x<b.x && a.y<b.y)
+            map.fill(c,{map.project(a),map.project({b.x,a.y}),map.project(b),map.project({a.x,b.y})},basin);
+    };
+    const V2 reach{radius,radius}, lo = map.center-reach, hi = map.center+reach;
+    sea({lo.x,std::max(lo.y,MapHigh.y)},hi);
+    sea({lo.x,std::max(lo.y,CityEdge)},{MapLow.x,std::min(hi.y,MapHigh.y)});
+    sea({MapHigh.x,std::max(lo.y,CityEdge)},{hi.x,std::min(hi.y,MapHigh.y)});
     // Lay down the whole quay before tracing its edge. Adjacent water
     // strips must not paint over the hairline at a return in the wall.
     auto shoreline = [&](float weight, RGB color) {
@@ -303,6 +310,65 @@ void harbor(Canvas& c, const Chart& map) {
     const float quayWidth = std::min(18.f,scale*8);
     if (quayWidth>edgeWidth+.5f) shoreline(quayWidth,0x21505a);
     shoreline(edgeWidth,0x548d96);
+}
+
+// The Skyport's paving, drawn from its site plan.
+void airfield(Canvas& c, const Chart& map) {
+    using namespace skyport;
+    const float radius = .5f*len(map.size)/len(map.east);
+    if (map.center.y+radius<Low.y) return;
+    constexpr RGB apron = 0x2b3d4a, taxiway = 0x34495a, runway = 0x4a6072, paint = 0xa9bac6;
+    auto box = [&](V2 a, V2 b, RGB color) {
+        map.fill(c,{map.project(a),map.project({b.x,a.y}),map.project(b),map.project({a.x,b.y})},color);
+    };
+    box({-1700,ApronLane-22},{1640,ApronLane+22},apron);
+    box({Terminal.center.x-530,Terminal.center.y+Terminal.half.y},{Terminal.center.x+530,ApronLane-22},apron);
+    box({Hangars.front().center.x-90,Hangars[0].center.y+Hangars[0].half.y},{Hangars.back().center.x+95,ApronLane-22},apron);
+    box({-1752,Taxiway-15},{1752,Taxiway+15},taxiway);
+    box({-1000,NorthLane-12},{1100,NorthLane+12},taxiway);
+    for (float x : InfieldLinks) box({x-20,Runways[0].a.y},{x+20,Runways[1].a.y},taxiway);
+    for (float x : NorthLinks) box({x-14,Runways[1].a.y},{x+14,NorthLane},taxiway);
+    for (float x : ApronLinks) box({x-16,ApronLane},{x+16,Taxiway},taxiway);
+    for (float x : RunwayLinks) box({x-16,Taxiway},{x+16,Runways[2].a.y},taxiway);
+    for (V2 quarter : {V2{1,1},V2{1,-1},V2{-1,1},V2{-1,-1}}) {
+        constexpr int steps = 14;
+        const float step = Loop::length()/steps;
+        for (int i=0; i<steps; ++i)
+            map.fill(c,{map.project(Loop::point(i*step,-Loop::half,quarter)),
+                        map.project(Loop::point((i+1)*step,-Loop::half,quarter)),
+                        map.project(Loop::point((i+1)*step,Loop::half,quarter)),
+                        map.project(Loop::point(i*step,Loop::half,quarter))},runway);
+    }
+    for (const Runway& r : Runways) {
+        const V2 half{0,.5f*Runway::width};
+        box(r.a-half,r.b+half,runway);
+        map.segment(c,map.project(r.a+V2{60,0}),map.project(r.b-V2{60,0}),clamp(len(map.east)*2.4f,.6f,2),paint);
+    }
+}
+
+// The Speedway's yards and start line, drawn from its site plan. The track itself comes with the streets.
+void raceway(Canvas& c, const Chart& map) {
+    using namespace speedway;
+    const float radius = .5f*len(map.size)/len(map.east);
+    if (map.center.y+radius<Low.y || map.center.x+radius<Low.x) return;
+    constexpr RGB yard = 0x2b3d4a, stand = 0x3d5264;
+    auto box = [&](Site site, RGB color) {
+        const V2 a = site.center-site.half, b = site.center+site.half;
+        map.fill(c,{map.project(a),map.project({b.x,a.y}),map.project(b),map.project({a.x,b.y})},color);
+    };
+    box(Paddock,yard);
+    for (const Site& site : Parking) box(site,yard);
+    for (const Band& band : {MainStand,TurnOneStand,TurnFourStand,BackStand,PitBuilding}) {
+        constexpr int steps = 12;
+        auto corner = [&](int i, float u) {return map.project(trackside(lerp(band.s.from,band.s.to,float(i)/steps),u).xy());};
+        for (int i=0; i<steps; ++i)
+            map.fill(c,{corner(i,band.u.from),corner(i+1,band.u.from),corner(i+1,band.u.to),corner(i,band.u.to)},stand);
+    }
+}
+void startLine(Canvas& c, const Chart& map) {
+    const float half = std::max(speedway::Oval::halfWidth,5/len(map.east));
+    map.segment(c,map.project(speedway::Start-V2{0,half}),map.project(speedway::Start+V2{0,half}),
+                clamp(len(map.east)*4,1.5f,5),Paper);
 }
 
 // Lot and span ownership is by center. Include neighboring cells for
@@ -528,7 +594,7 @@ void streets(Canvas& c, const Chart& map, const City& city, bool local) {
     }
     first.push_back(lines.items.size());
     auto width = [&](const Road& r) {
-        if (local) return r.wide() ? 6.f : r.kind==Street::Avenue ? 4.4f : r.kind==Street::Local ? 2.3f : 3.1f;
+        if (local) return r.wide() ? 6.f : r.kind==Street::Avenue || r.kind==Street::Track ? 4.4f : r.kind==Street::Local ? 2.3f : 3.1f;
         const float minimum = r.wide() ? 3.8f : r.kind==Street::Avenue ? 2.3f :
                               r.kind==Street::Local ? 1.25f : 1.85f;
         return std::max(minimum,2*r.halfWidth*scale);
@@ -605,7 +671,7 @@ void streets(Canvas& c, const Chart& map, const City& city, bool local) {
         for (auto i : surface) {
             const Road& r = city.roads[owner[i]];
             if ((r.kind==Street::Avenue)!=avenue) continue;
-            const RGB color = avenue ? 0xa2b6c0 : r.kind==Street::Ridge ? 0x849eac : 0x698392;
+            const RGB color = avenue ? 0xa2b6c0 : r.kind==Street::Track ? 0xc6d4db : r.kind==Street::Ridge ? 0x849eac : 0x698392;
             ribbon(i,width(r),mixColor(color,avenue ? 0x5a7381 : 0x465e6d,close));
         }
     }
@@ -759,8 +825,11 @@ V2 miniMap(Canvas& c, const Game& game, V2 bottomLeft) {
     // Keep the ground tone stable over bright concrete and headlamps.
     c.rect(map.origin-V2{3,3},size+V2{6,6},0x0b1721,.84f,10);
     harbor(c, map);
+    airfield(c, map);
+    raceway(c, map);
     blocks(c, map, *game.city);
     streets(c, map, *game.city, true);
+    startLine(c, map);
 
     const V2 car = map.project(v.p.xy());
     const Navigation& nav = game.nav;
@@ -788,7 +857,9 @@ V2 miniMap(Canvas& c, const Game& game, V2 bottomLeft) {
     const Hit here = routeMatch(city, v.p, v.travelHeading(), city.sample(v.p,v.road));
     if (here.valid()) {
         const Road& road = city.roads[here.road];
-        if (road.kind != Street::Ramp && !road.name.empty()) address = road.name;
+        // Out on the airfield the nearest street can be a quarter of a mile away.
+        const bool beside = std::abs(here.offset) < road.halfWidth+30;
+        if (beside && road.kind != Street::Ramp && !road.name.empty()) address = road.name;
     }
     const V2 label = bottomLeft-V2{0,25};
     c.line(label+V2{36,3},label+V2{36,15},1,Silver,.36f);
@@ -1583,7 +1654,17 @@ std::string_view atlasNames(Canvas& c, const Chart& map, const Game& game, const
                 }
             } else if (index==Navigation::Custom) {
                 if (!place(outer)) return;
-            } else if (!place(options,true)) return;
+            } else {
+                // Icons can crowd the marker, so the chosen name moves up or down past them.
+                bool found = place(options,true);
+                for (float reach=1.25f; !found && reach<=3.5f; reach+=.25f) {
+                    const float r = reach*y;
+                    const V2 rows[]{{0,r},{0,-r},{x*.35f,r},{-x*.35f,r},{x*.35f,-r},{-x*.35f,-r},
+                                    {x*.7f,r},{-x*.7f,r},{x*.7f,-r},{-x*.7f,-r},{x,r},{-x,r},{x,-r},{-x,-r}};
+                    found = place(rows,true);
+                }
+                if (!found) return;
+            }
         }
         placed.emplace_back(center,half);
         // Pin mode leaves pavement clickable between events. Areas restores district buttons.
@@ -1665,9 +1746,12 @@ std::string_view atlasMap(Canvas& c,const Game& game,const Chart& map,const Rout
     c.rect(map.origin-V2{8,8},map.size+V2{16,16},0x809fb8,.29f,16);
     c.rect(map.origin-V2{7,7},map.size+V2{14,14},0x081521,.95f,15);
     harbor(c,map);
+    airfield(c,map);
+    raceway(c,map);
     blocks(c,map,*game.city,false);
     const auto streetStart = c.items.size();
     streets(c,map,*game.city,false);
+    startLine(c,map);
     const auto overlayStart = c.items.size();
     if (route) {
         const float weight = clamp(4+map.east.x,4,10);
@@ -1770,13 +1854,14 @@ void atlas(Canvas& c,const Game& game,bool stacked) {
             break;
         }
     }
+    constexpr float pitch = 36;
     const float width = stacked ? 265 : 286;
     const float gap = width+28;
-    const V2 list = p+V2{0,stacked ? area.y-340 : 58};
-    const V2 notes = list+(stacked ? V2{gap,0} : V2{0,357});
+    const V2 list = p+V2{0,stacked ? area.y-pitch*(destinations().size()+1) : 58};
+    const V2 notes = list+(stacked ? V2{gap,0} : V2{0,15+pitch*(destinations().size()+1)});
     const float notesWidth = stacked ? area.x-gap : width;
     const V2 origin = p+(stacked ? V2{8,58} : V2{gap,8});
-    const V2 size = area-(stacked ? V2{16,478} : V2{gap+8,69});
+    const V2 size = area-(stacked ? V2{16,136+pitch*(destinations().size()+1)} : V2{gap+8,69});
     const Chart map = atlasChart(c,game,origin,size);
     const auto* active = game.nav.goal();
     const bool chosen = active && stop && game.nav.destination==game.selection &&
@@ -1810,10 +1895,10 @@ void atlas(Canvas& c,const Game& game,bool stacked) {
         const bool selected = i==game.selection;
         const auto name = destinations()[i].name;
         const auto distance = selected && route && !route->line.empty() ? distanceLabel(route->distance) : "";
-        menuRow(c,list+V2{0,float(i)*38},{width,33},name,selected,distance,game.nav.destination==i,i);
+        menuRow(c,list+V2{0,float(i)*pitch},{width,33},name,selected,distance,game.nav.destination==i,i);
     }
     if (active)
-        menuRow(c,list+V2{0,float(districts)*38},{width,33},"Clear route",game.selection==districts,
+        menuRow(c,list+V2{0,float(districts)*pitch},{width,33},"Clear route",game.selection==districts,
                 pad ? "LB" : "X",false,districts,Action::ClearRoute);
     if (story) {
         c.text(notes,story->name,21,SeaGlass,Align::Left,1,Typeface::Emphasis);

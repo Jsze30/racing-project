@@ -1069,7 +1069,7 @@ void curbside(Geo g,const Road& road,Zone zone,Rng rng,int detail) {
 
 void furnish(Tile& out,const City& city,const Road& road,Geo g,Zone zone,bool stop,bool raised,Rng rng,int detail) {
     if (stop) {
-        constexpr int localAd[]={0,3,1,4,4,2,6,7};
+        constexpr int localAd[]={0,3,1,4,4,2,6,7,1};
         int campaign=rng.index(3) ? localAd[static_cast<int>(zone)] : rng.index(8);
         const bool ferry=road.name=="Ferry Street" ||
                          (road.name=="Quay Boulevard" && std::abs(g.frame.origin.y-1100)<160);
@@ -1255,6 +1255,7 @@ void brokenStreetProp(Geo g,const City& city,const Breakage& hit,int detail) {
             case Fixture::Recycling: recycling(body,zone,detail); break;
             case Fixture::ServiceCabinet: serviceCabinet(body,zone,f.variant); break;
             case Fixture::Bollard: bollard(body); break;
+            case Fixture::Cone: case Fixture::Dolly: case Fixture::Unit: apronPiece(body,f.fixture,f.variant,detail); break;
             default:
                 if (yardPiece(body,city,hit,detail)) break;
                 if (f.fixture==Fixture::Barrier) loadingRail(body,zone==Zone::Kiln);

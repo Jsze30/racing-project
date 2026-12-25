@@ -62,6 +62,7 @@ void nearbyCells(const City& city, V3 start, auto visit) {
 bool blocked(const City& city, V3 p, float baseZ, bool chase, float* railGap) {
     // Test the layer occupied by the car even when orbiting up into the roof
     // or passing under a street that is closer to the lens than the tunnel.
+    if (city.garageSlab(p, probeRadius)) return true;
     bool onRoad = false, insideLane = false;
     float railTop = -std::numeric_limits<float>::infinity();
     auto bucket = city.nearby.find(cellKey(cellCoord(p.x), cellCoord(p.y)));

@@ -14,6 +14,7 @@ constexpr Mat cable{0xa7c9de,.39f,.32f};
 constexpr RGB channelBlue=0x38deff;
 constexpr RGB kilnAmber=0xff8a37;
 constexpr RGB stripWhite=0xffe1bc;
+constexpr RGB skywayViolet=0x9a6bff;
 constexpr Mat cobalt{0x164ebf,.4f,.16f,1.22f};
 constexpr Mat gasket=rubber(0x171e29);
 constexpr float railWidth=.45f;
@@ -128,6 +129,14 @@ bool trimRail(const City& city,const Road& road,float side,float& a,float& b) {
             else if (y> -2140) a=lerp(a,b,(-2140-x)/(y-x));
             else return false;
         }
+    }
+    // An open kerb along a deck has no rail. It is longer than any one row.
+    for (const auto& gap:road.driveways) {
+        if (road.deck==Deck::Ground || gap.side!=side) continue;
+        const float from=gap.s-gap.width*.5f,to=gap.s+gap.width*.5f;
+        if (a>=from && b<=to) return false;
+        if (a<from) b=std::min(b,from);
+        else a=std::max(a,to);
     }
     if (road.kind==Street::Express && std::min(a,road.length()-b)>Road::forkReach) return true;
     if (road.deck==Deck::Ground && road.oneWay) return true;
@@ -353,6 +362,9 @@ void rail(Geo g,const City& city,const Road& road,float a,float b,float side,int
     band({.35f,top-.11f},{.21f,top-.11f},bearing);
 }
 
+// The Skyport's decks and their bridges carry a lit edge, blue on the expressway and violet on departures.
+bool skyway(const Road& r) {return std::max(r.path.front().y,r.path.back().y)>=CityEdge;}
+
 float depth(const Road& r,float s) {
     if (r.deck==Deck::HighBridge) return 2.4f;
     if (r.deck==Deck::LowBridge) return 1.3f;
@@ -367,7 +379,8 @@ float depth(const Road& r,float s) {
 void deck(Geo g,const City& city,const Road& road,float a,float b,int detail) {
     const float w=road.halfWidth, d=depth(road,a), endDepth=depth(road,b);
     const bool high=road.deck==Deck::HighBridge, low=road.deck==Deck::LowBridge;
-    const bool bridge=high || low;
+    const bool bridge=high || low, glows=bridge || skyway(road);
+    const RGB light=low ? kilnAmber : road.kind==Street::Express ? channelBlue : skywayViolet;
     const float lip=high ? 2.65f : low ? 2.f : Road::flangeWidth;
     // A shared fork already has pavement above the structural flange.
     const float z=-road.flangeDrop();
@@ -380,12 +393,12 @@ void deck(Geo g,const City& city,const Road& road,float a,float b,int detail) {
         // The diffuser replaces the outer face of the edge girder. Keep its
         // endpoints identical across tiles, including the bank at the crest.
         band({0,z},{lip,z},fascia);
-        if (bridge) band({lip,z},{lip,-.37f},lit(high ? channelBlue : kilnAmber,5.4f));
+        if (glows) band({lip,z},{lip,-.37f},lit(light,5.4f));
         if (detail==2) {
-            band({lip,bridge ? -.37f : z},{bridge ? lip : -.32f*w,-d},high ? towerShadow : fascia,d-endDepth);
+            band({lip,glows ? -.37f : z},{bridge ? lip : -.32f*w,-d},high ? towerShadow : fascia,d-endDepth);
             continue;
         }
-        if (!bridge) band({lip,z},{lip,-.37f},concrete);
+        if (!glows) band({lip,z},{lip,-.37f},concrete);
         band({lip,-.37f},{lip-.18f,-.53f},bearing);
         float outer=low && !detail ? -.65f : -.15f*w;
         band({lip-.18f,-.53f},{outer,-.53f},soffit);
@@ -405,8 +418,10 @@ void deck(Geo g,const City& city,const Road& road,float a,float b,int detail) {
         return V3{road.at(s).xy()+transverse(road,s,&city).xy()*(side*width),
                   road.surface(s,side*w).z-(low && !detail ? .53f : drop)};
     };
+    Mat ceiling=soffit;
+    if (road.name=="Departures") ceiling.glow=.9f; // Arrivals drive below it, by the light of the strips.
     g.quad(lower(a,1,d),lower(b,1,endDepth),lower(b,-1,endDepth),lower(a,-1,d),
-           soffit,{(b-a)/3,w*.45f},{detail==2 ? a/3 : 0,0});
+           ceiling,{(b-a)/3,w*.45f},{detail==2 ? a/3 : 0,0});
 }
 
 // The shafts terminate in the ground and crosshead, the shoes in the deck,
@@ -501,7 +516,7 @@ void pier(Geo g,const City& city,const Road& road,float s,int detail) {
     float base=(wet ? -1.5f : terrainAt(p.xy())-.5f)-p.z;
     float seat=-depth(road,s)-.18f;
     if (seat-base<2.25f || clearance(city,road,p,true)<(ramp ? 2.f : 4.f)) return;
-    if (road.deck==Deck::Viaduct && seat-base>24)
+    if (road.deck!=Deck::LowBridge && seat-base>24)
         return framePier(g,city,road,s,0,detail);
     Geo at=g.local(p,heading(road.tangent(s).xy()));
     float span=ramp ? 2.32f : 7.65f;
@@ -539,6 +554,71 @@ void pier(Geo g,const City& city,const Road& road,float s,int detail) {
                 at.box({x,y,(top+base)*.5f},{.022f,width*.35f,top-base},fascia);
         }
     }
+}
+
+// Where a flyover runs along above a road, stand a portal over both walks.
+void straddle(Geo g,const City& city,const Road& road,float s,int detail) {
+    const V3 across{right(unit(road.tangent(s).xy())),0};
+    for (float reach=17;reach<=25;reach+=2) {
+        if (clearance(city,road,road.at(s)+across*reach,true)<3.25f ||
+            clearance(city,road,road.at(s)-across*reach,true)<3.25f) continue;
+        return framePier(g,city,road,s,reach,detail);
+    }
+}
+
+// Departures ride above arrivals. One blade stands in the median and one behind the far walk,
+// so the crosshead reaches over the terminal's lanes and leaves the kerb open.
+void kerbBent(Geo g,const Road& road,float s,int detail) {
+    constexpr float outer=-14.7f,reach=10.4f,tip=-15.9f;
+    const V3 p=road.at(s);
+    Geo at=g.local(p,heading(road.tangent(s).xy()));
+    const float seat=-depth(road,s),cap=seat-.95f,ground=Shelf-p.z,lane=6-p.z;
+    if (at.mesh.layout) {
+        at.fixture({2.3f,reach-tip},seat-cap,{0,(reach+tip)*.5f,cap});
+        at.fixture({5.2f,1.5f},.82f,{0,0,lane-.1f});
+        for (float y:{0.f,outer}) at.fixture({2.1f,1.1f},cap-ground,{0,y,ground});
+        return;
+    }
+    // Both ends of the crosshead thin out toward the edge of the deck.
+    for (float side:{-1.f,1.f}) {
+        const V3 x{1.15f*side,0,0};
+        auto face=[&](V3 a,V3 b,V3 c,V3 d,Mat m) {side>0 ? at.quad(a,b,c,d,m) : at.quad(b,a,d,c,m);};
+        face({x.x,outer-.6f,cap},{x.x,1.2f,cap},{x.x,1.2f,seat},{x.x,outer-.6f,seat},concrete);
+        face({x.x,1.2f,cap},{x.x,reach,seat-.34f},{x.x,reach,seat},{x.x,1.2f,seat},concrete);
+        face({x.x,tip,seat-.34f},{x.x,outer-.6f,cap},{x.x,outer-.6f,seat},{x.x,tip,seat},concrete);
+    }
+    auto under=[&](float a,float za,float b,float zb,Mat m) {
+        at.quad({-1.15f,a,za},{-1.15f,b,zb},{1.15f,b,zb},{1.15f,a,za},m);
+    };
+    under(tip,seat-.34f,outer-.6f,cap,fascia);
+    under(outer-.6f,cap,1.2f,cap,fascia);
+    under(1.2f,cap,reach,seat-.34f,fascia);
+    at.quad({-1.15f,reach,seat-.34f},{-1.15f,reach,seat},{1.15f,reach,seat},{1.15f,reach,seat-.34f},lit(skywayViolet,3));
+    for (float y:{0.f,outer}) {
+        pierMember(at,{0,y,(ground+cap)*.5f},{2.1f,1.1f,cap-ground},concrete,detail);
+        if (detail==2) continue;
+        for (float x:{-1.06f,1.06f}) at.box({x,y,(lane+1.2f+cap)*.5f},{.03f,.16f,cap-lane-1.2f},lit(skywayViolet,3.2f));
+    }
+    if (detail==2) return;
+    at.box({0,0,lane+.31f},{5.2f,1.5f,.82f},concrete);
+    at.box({0,0,lane+.74f},{5.3f,1.6f,.06f},guard);
+    for (float side:{-1.f,1.f}) {
+        at.box({side*2.62f,0,lane+.36f},{.04f,1.1f,.42f},lit(0xffb24d,2.2f));
+        if (!detail) at.box({side*2.3f,0,lane+1.02f},{.09f,.34f,.5f},lit(0xffb24d,1.6f));
+    }
+}
+
+// Daylight for the lanes below departures, set flush between the bents.
+void kerbLights(Tile& out,const Road& road,float a,float b,int detail) {
+    if (out.mesh.layout || detail==2) return;
+    stations(a,b,20,10,[&](float s) {
+        Geo at=Geo{out.mesh}.local(road.at(s)-Up*depth(road,s),heading(road.tangent(s).xy()));
+        for (float y:{-5.2f,5.2f}) {
+            at.box({0,y,-.05f},{7.4f,.42f,.12f},bearing);
+            at.quad({-3.6f,y-.15f,-.115f},{-3.6f,y+.15f,-.115f},{3.6f,y+.15f,-.115f},{3.6f,y-.15f,-.115f},lit(0xe9f1ff,6));
+            if (!detail) out.lights.push_back({at.frame.point({0,y,-.2f}),0xe9f1ff,17,7200,{0,0,-1},70,5.6f});
+        }
+    });
 }
 
 // Split legs lean together above traffic, then splay again at the beacon crowns.
@@ -744,11 +824,11 @@ void freightTruss(Geo g,const Road& r,float s,bool last,int detail) {
 void supports(Geo g,const City& city,const Road& r,int first,int last,int detail) {
     const float a=r.arc[first], b=r.arc[last];
     if (r.deck==Deck::HighBridge) {
-        // The two authored halves run westwards, with exact vertices at each tower.
+        // Every span has exact vertices at its towers. The Skyport's two start from a pier on the shore.
         for (int i=first;i<last;++i)
-            if (r.path[i].x==-600 || r.path[i].x==-900) pylon(g,r,r.arc[i],detail);
-        stations(a,b,40,20,[&](float s) {
-            if (std::abs(r.at(s).x+750)>316) pier(g,city,r,s,detail);
+            if (std::abs(fromCrest(r.path[i]))==150) pylon(g,r,r.arc[i],detail);
+        stations(a,b,40,skyway(r) ? 0 : 20,[&](float s) {
+            if (std::abs(fromCrest(r.at(s)))>316) pier(g,city,r,s,detail);
         });
     } else if (r.gallery()) {
         // Straddle Transbay and both North Bank crossings. These are arc
@@ -769,10 +849,15 @@ void supports(Geo g,const City& city,const Road& r,int first,int last,int detail
             if (s!=1007 && s!=1159 && s!=1197 && s!=1995 && s!=2185)
                 pier(g,city,r,s,detail);
         });
+    } else if (r.name=="Departures") {
+        stations(a,b,40,0,[&](float s) {kerbBent(g,r,s,detail);});
+        if (b==r.length()) kerbBent(g,r,b,detail);
     } else if (r.kind==Street::Ramp) {
         const bool exit=city.mouth(r.a)==0;
         stations(a,b,32,16,[&](float s) {
-            if ((exit ? s : r.length()-s)>88) pier(g,city,r,s,detail);
+            if ((exit ? s : r.length()-s)<=88) return;
+            pier(g,city,r,s,detail);
+            if (skyway(r) && clearance(city,r,r.at(s),true)<2) straddle(g,city,r,s,detail);
         });
     } else {
         float pitch=r.deck==Deck::LowBridge ? 32 : 38;
@@ -798,7 +883,7 @@ void supports(Geo g,const City& city,const Road& r,int first,int last,int detail
             }
         }
     }
-    if (r.deck!=Deck::HighBridge && r.deck!=Deck::LowBridge) return;
+    if ((r.deck!=Deck::HighBridge && r.deck!=Deck::LowBridge) || skyway(r)) return;
     auto endShelf=[&](float s) {
         V3 p=r.at(s);
         Geo seat=g.local(p,heading(r.tangent(s).xy()));
@@ -1505,6 +1590,7 @@ void buildRun(Tile& out,const City& city,const Road& r,int first,int last,int de
     Geo g{out.mesh};
     const bool ridge=r.kind==Street::Ridge;
     const bool lookout=r.deck==Deck::Ground && r.oneWay;
+    if (r.kind==Street::Track) return;
     if (r.deck==Deck::Ground && !ridge && !lookout) return;
     if (ridge && detail==2) return;
     const bool cut=ridge || r.deck==Deck::Viaduct;
@@ -1516,6 +1602,7 @@ void buildRun(Tile& out,const City& city,const Road& r,int first,int last,int de
     }
     const bool elevated=r.deck==Deck::HighBridge || r.deck==Deck::LowBridge || r.deck==Deck::Viaduct;
     if (elevated) supports(g,city,r,first,last,detail);
+    if (r.name=="Departures") kerbLights(out,r,r.arc[first],r.arc[last],detail);
     if (!g.mesh.layout && !detail && (r.deck==Deck::HighBridge || r.deck==Deck::LowBridge || r.deck==Deck::Tunnel))
         stations(r.arc[first],r.arc[last],12,6,[&](float s) {medianReflector(g,r,s);});
     // Keep adjacent lining rows together so they can share the seam vertices.

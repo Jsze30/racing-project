@@ -1,3 +1,5 @@
+#include "NSSkyport.h"
+#include "NSSpeedway.h"
 #include "NSWorld.h"
 #include <span>
 
@@ -46,6 +48,7 @@ float City::rainExposure(const Road& road, float s) const {
 }
 
 float City::tunnelDepth(V3 p, int road) const {
+    if (const float cover = garageCover(p)) return std::min(cover, 9.f); // Open sides keep a garage bright and lively.
     if (std::size_t(road) >= roads.size() || roads[road].deck != Deck::Tunnel) return 0.f;
     // A different road passes above each bore.
     const Hit hit = sample(p, road);
@@ -128,6 +131,10 @@ V3 Road::tangent(float s) const {
 static constexpr float MaxBankSlope = 0.04f;
 
 static float bankSlope(const Road& road, float s) {
+    if (!road.camber.empty()) {
+        const int i = segmentAt(road, s);
+        return lerp(road.camber[i], road.camber[i + 1], fractionAt(road, i, s));
+    }
     if (road.kind != Street::Express || s <= 0 || s >= road.length()) return 0;
     // The change in heading over 80 m eases the bank into each 500 m bend.
     const float reach = std::min({40.f, s, road.length() - s});
@@ -247,9 +254,11 @@ void City::indexRoads() {
     cells.clear();
     nearby.clear();
     centerlineMeters = 0;
-    for (int y = cellCoord(-2700); y <= cellCoord(2700); ++y)
-        for (int x = cellCoord(-3200); x <= cellCoord(3200); ++x)
+    for (int y = cellCoord(MapLow.y); y < cellCoord(MapHigh.y); ++y) {
+        const float east = y < cellCoord(CityEdge) ? CityEast : MapHigh.x;
+        for (int x = cellCoord(MapLow.x); x <= cellCoord(east); ++x)
             cityCell(*this, x, y);
+    }
 
     for (int i = 0; i < static_cast<int>(nodes.size()); ++i) {
         nodes[i].roads.clear();
@@ -452,6 +461,14 @@ Hit City::sample(V3 p, int preferred) const {
         const int node = hit.s < fromEnd ? road.a : road.b;
         if (node >= 0 && std::min(hit.s, fromEnd) < QueryMargin && nodes[node].roads.size() > 2)
             fitLanding(*this, node, p.xy(), hit);
+        if (road.kind == Street::Track) {
+            // The oval, its pit lane and the infield circuit share one finished surface where they overlap.
+            V2 grade;
+            hit.groundZ = landHeight(p.xy(), &grade);
+            const V2 forward = unit(hit.tangent.xy());
+            hit.tangent = unit(V3{forward, dot(forward, grade)});
+            hit.bank = std::atan(-cross(forward, grade));
+        }
     }
     return hit;
 }
@@ -688,6 +705,17 @@ static bool curbSupport(const City& city,V3 p,const Hit& hit,float radius,float&
 // A wheel may reach past the lip. A vehicle on a road underneath may not
 // climb into a crossing simply because its XY projection overlaps the deck.
 static bool launchHeight(const City& city,V3 p,float& z,V2* slope=nullptr) {
+    if (p.y>CityEdge) {
+        using namespace skyport;
+        // The raised forecourt between the departures road and the glass.
+        if (p.y>=Departures.y+Departures.halfWidth && p.y<=Terminal.center.y && std::abs(p.z-Departures.z)<1 &&
+            std::abs(p.x-Terminal.center.x)<=Terminal.half.x) {
+            z=Departures.z;
+            if (slope) *slope={};
+            return true;
+        }
+        return city.garageHeight(p,z,slope);
+    }
     if (p.z<4.6f || p.z>29.f) return false;
     for (const Jump& jump : Jumps) {
         const V2 delta=p.xy()-jump.toe.xy();

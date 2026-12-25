@@ -287,6 +287,7 @@ int rainCover(const City& city, V3 eye, std::span<Span> roofs) {
 }
 
 bool sheltered(const City& city, std::span<const Span> roofs, V3 p, float margin, float rise) {
+    if (city.garageCover(p) > 0) return true;
     if (city.garage.road >= 0 && len2((p-city.garage.p).xy()) < 21*21) {
         // The inspection shed and the shorter canopy behind the launch bay.
         const V2 apron = rotate((p-city.garage.p).xy(),-city.garage.yaw);
@@ -374,13 +375,17 @@ void tireMist(Geo g, const City& city, const Vehicle& v, double time, int count,
         const float side = s.bike ? 0.f : (i%2 ? 1.f : -1.f);
         const float offset = s.bike ? s.bikeSection(front)*std::sin(v.roll) : .5f*side*s.track;
         const V2 arm = lateral*offset + forward*((front ? .5f : -.5f)*s.wheelbase);
-        const Hit hit = city.sample(v.p + V3{arm,0},v.road);
-        if (!hit.valid() || hit.distance > hit.halfWidth) continue;
-        const float moisture = wet*city.rainExposure(city.roads[hit.road],hit.s);
+        const V3 patch = v.p + V3{arm,0};
+        Hit hit = city.sample(patch,v.road);
+        const bool paved = hit.valid() && hit.distance <= hit.halfWidth && std::abs(hit.groundZ-patch.z) < 1.f;
+        // Runways, aprons and garage decks carry smoke and spray without a road.
+        if (!paved && (patch.y <= CityEdge || waterAt(patch.xy()))) continue;
+        V2 grade = contactGrade(hit);
+        if (!paved) hit.groundZ = city.driveHeight(patch,hit,&grade);
+        const float moisture = wet*(paved ? city.rainExposure(city.roads[hit.road],hit.s) : city.garageCover(patch) > 0 ? 0.f : 1.f);
 
         // Follow the contact plane through banking and braking. The wake
         // trails the axle's actual velocity, including yaw and lateral slip.
-        const V2 grade = contactGrade(hit);
         auto onRoad = [&](V2 p) { return V3{p,dot(grade,p)}; };
         const V2 velocity = v.velocity.xy()+right(arm)*v.yawRate;
         const V3 across = onRoad(lateral);

@@ -1,11 +1,13 @@
 #include "NSGame.h"
+#include "NSSkyport.h"
+#include "NSSpeedway.h"
 #include <iterator>
 
 namespace night {
 
-const std::array<Destination,8>& destinations() {
+const std::array<Destination,ZoneNames.size()>& destinations() {
     // Arrival stations are inside road spans so either approach can reach them.
-    static const std::array<Destination,8> stops{{
+    static const std::array<Destination,ZoneNames.size()> stops{{
         {zoneName(Zone::Crown),      {-1410, -420,   6}}, // Exchange plaza
         {zoneName(Zone::Lantern),    {-1684,  600,   6}}, // Market stalls
         {zoneName(Zone::WestQuay),   {-1002, 1100,   6}}, // Ferry forecourt
@@ -14,6 +16,8 @@ const std::array<Destination,8>& destinations() {
         {zoneName(Zone::Helix),      { 1420, -660,   6}}, // Orbital Road
         {zoneName(Zone::Northline),  {  900,-1258,   6}}, // Station entrance
         {zoneName(Zone::Highbank),   {-1284,-1330, 108}}, // Beacon beside the turnout
+        {zoneName(Zone::Skyport),    skyport::placed(100,3520,6)}, // Airfield Road, opposite the empty runways
+        {zoneName(Zone::Speedway),   {speedway::Start.x,speedway::SouthRoad,6}}, // Grandstand Road, behind the main stand
     }};
     return stops;
 }

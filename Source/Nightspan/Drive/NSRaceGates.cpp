@@ -1,4 +1,5 @@
 #include "NSGame.h"
+#include "NSSpeedway.h"
 
 namespace night {
 namespace {
@@ -218,6 +219,11 @@ bool paved(const City& city,V3 p) {
     return hit.valid() && hit.distance<hit.halfWidth && std::abs(hit.groundZ-p.z)<1.5f;
 }
 
+// Kerbs and run-off beside the infield circuit belong to its drivers as well.
+bool drivable(const City& city,const Road& road,V3 p) {
+    return paved(city,p) || (road.kind==Street::Track && road.halfWidth<speedway::Oval::halfWidth && speedway::grip(p.xy())==1.f);
+}
+
 // Lamps and masts reach over the road, so a beam cannot share their place.
 bool roomForBeam(const City& city,V3 centre,V2 ahead,float halfWidth) {
     for (int x=-1;x<=1;++x) for (int y=-1;y<=1;++y) {
@@ -238,7 +244,8 @@ Portal portalAt(const City& city,const Hit& mark,bool stripe) {
     const float travel=dot(mark.tangent,hit.tangent)<0 ? -1.f : 1.f;
     // On a street the columns stand on the kerb, elsewhere behind the barrier.
     // The big arch of Sounding Bridge fills that place, so there they use the shoulder.
-    const bool kerb=road.deck==Deck::Ground && road.kind!=Street::Ridge;
+    const bool track=road.kind==Street::Track,oval=track && road.halfWidth==speedway::Oval::halfWidth;
+    const bool kerb=road.deck==Deck::Ground && road.kind!=Street::Ridge && !track;
     const bool arch=road.sounding() && hit.s>Road::archStart-6 && hit.s<Road::archEnd+6;
     const std::array<float,3> beyond=arch ? std::array{-.4f,-.4f,-.4f} : kerb ? std::array{.55f,.7f,.85f} : std::array{.85f,1.05f,1.25f};
     Portal result;
@@ -254,8 +261,9 @@ Portal portalAt(const City& city,const Hit& mark,bool stripe) {
             bool stands=false;
             const V3 edge=road.surface(s,sign*travel*road.halfWidth);
             // Where another road still shares the pavement, span that as well.
-            float shared=0;
-            while (shared<30 && paved(city,edge+V3{side*(sign*(shared+.4f)),0})) shared+=.5f;
+            // On the oval, stand behind the outer wall and inside the apron.
+            float shared=!oval ? 0 : sign*travel>0 ? speedway::OuterWall+speedway::WallDepth-road.halfWidth : speedway::Apron-road.halfWidth;
+            while (shared<30 && drivable(city,road,edge+V3{side*(sign*(shared+.4f)),0})) shared+=.5f;
             for (float out:beyond) {
                 feet[i]=edge+V3{side*(sign*(shared+out)),0};
                 (i ? result.right : result.left)=sign*(road.halfWidth+shared+out);
@@ -294,7 +302,7 @@ void Lane::place(const City& city,const Course& course) {
                 V3 stand{centre+facing*away-right(facing)*(side*aside),in.p.z};
                 const Hit hit=city.sample(stand,turn.road);
                 if (hit.valid() && std::abs(hit.groundZ-stand.z)<4.f) stand.z=hit.groundZ;
-                const int fit=paved(city,stand) || !standsClear(city,stand,.35f) ? 0 :
+                const int fit=drivable(city,city.roads[turn.road],stand) || !standsClear(city,stand,.35f) ? 0 :
                     standsClear(city,stand+arm*.5f,.3f) && standsClear(city,stand+arm,.3f) ? 2 : 1;
                 if (fit>best || tries==0) {best=fit;foot=stand;}
             }
@@ -320,7 +328,8 @@ void Lane::place(const City& city,const Course& course) {
                 const Hit axis=course.at(s);
                 const Hit hit=city.sample(axis.p,axis.road);
                 const float across=dot(hit.tangent,axis.tangent)<0 ? -1.f : 1.f;
-                const V3 foot=city.roads[hit.road].surface(hit.s,-side*across*(hit.halfWidth-.14f));
+                const float edge=hit.halfWidth==speedway::Oval::halfWidth ? speedway::OuterWall+.1f : hit.halfWidth-.14f;
+                const V3 foot=city.roads[hit.road].surface(hit.s,-side*across*edge);
                 if (city.sample(foot).road!=hit.road) continue; // Another road runs there.
                 if (std::any_of(course.checkpoints.begin(),course.checkpoints.end(),[&](float gate) {return std::abs(gate-s)<4;})) continue;
                 boards.push_back({foot,unit(course.at(std::max(0.f,s-45.f)).tangent.xy()),s,turn.s,turn.angle,0,i,count});
@@ -412,6 +421,26 @@ void turnBoard(Geo g,const Game& game,const Lane::Board& board,V3 eye) {
 
 enum class Gate { Ahead, Next, Passed };
 
+// The line of a gate on the road.
+void gateLine(Geo g,const Road& road,const Hit& mark,const Hit& hit,bool stripe,bool finish,bool passed,float flash) {
+    const float travel=dot(mark.tangent,hit.tangent)<0 ? -1.f : 1.f,edge=std::min(mark.halfWidth,road.halfWidth);
+    const Mat paint=passed ? Mat{mint,.54f,0,.4f+5.f*flash,Surface::Marking} : enamel;
+    for (float side:{-1.f,1.f}) {
+        const float offset=side*travel*edge,start=offset<0 ? 1.f : 0.f,end=1-start;
+        const auto point=[&](float x,float fraction) {return road.surface(hit.s+x,offset*fraction)+Up*inkLift;};
+        const auto line=[&](float a,float b) {g.quad(point(a,start),point(b,start),point(b,end),point(a,end),paint);};
+        if (stripe) {
+            // Even columns keep the checks alternating across the crown.
+            const int columns=2*int(std::round(edge/1.08f));
+            const V3 p=point(-.56f,start);
+            checks(g,p,(point(.56f,start)-p)*.5f,(point(-.56f,end)-p)/float(columns),
+                   2,columns,finish && !passed ? pearl : paint);
+            line(-.85f,-.68f);
+            line(.68f,.85f);
+        } else line(-.2f,.2f);
+    }
+}
+
 // A frame to drive through, lit along its inside edge. Its screen shows the
 // next turn, and the beam of the lap line and the finish is checked.
 // Age counts the seconds since the player crossed it.
@@ -423,6 +452,9 @@ void gate(Geo g,const Game& game,const Hit& mark,const Portal& portal,V3 eye,boo
     if (!hit.valid()) return;
     const bool passed=state==Gate::Passed,stripe=portal.stripe;
     const float flash=passed ? smooth(stripe ? 1.5f : 1.1f,.12f,age)*(stripe ? 1.3f : 1.f) : 0.f;
+    const Road& road=city.roads[hit.road];
+    if (distance<200.f) gateLine(g,road,mark,hit,stripe,finish,passed,flash);
+    if (stripe && road.kind==Street::Track && !game.race.tag()) return; // The start gantry of the arena stands there.
     // The crossing sends a wave from the road up the columns to the middle of the beam.
     const auto light=[&](float along) {
         const float wave=passed ? smooth(.3f,0,std::abs(age-.04f-.42f*along)) : 0.f;
@@ -438,11 +470,12 @@ void gate(Geo g,const Game& game,const Hit& mark,const Portal& portal,V3 eye,boo
     constexpr float rail=.2f;
     const std::array<float,2> rails{-.5f*depth+.06f,.5f*depth-.06f};
     const int pieces=distance<200 ? 6 : 2,spans=distance<200 ? 10 : 4;
+    const float sink=road.kind==Street::Track ? 3.f : .8f; // The ground falls away behind the banking.
     for (float side:{-1.f,1.f}) {
         const float y=side<0 ? portal.left : portal.right,inner=y-side*half;
         Geo post=frame.local({0,y,0});
         if (besideLens(post,eye,half)) continue;
-        post.box({0,0,.5f*top-.4f},{depth,2*half,top+.8f},shell);
+        post.box({0,0,.5f*(top-sink)},{depth,2*half,top+sink},shell);
         post.box({0,0,.2f},{depth+.4f,2*half+.3f,1.3f},armour);
         post.box({0,side*.12f,3.2f},{depth+.1f,half,2.6f},armour);
         // Brackets carry the beam. They stay above the traffic, by the kerb.
@@ -476,26 +509,6 @@ void gate(Geo g,const Game& game,const Hit& mark,const Portal& portal,V3 eye,boo
             arrow(frame,{-.5f*depth-.08f,middle+1.45f*float(i),Portal::clear+.76f},lean(turn),size,
                   passed ? light(1) : lamp(game,way,sweep));
         }
-    }
-
-    // The same line on the road.
-    if (distance>200.f) return;
-    const Road& road=city.roads[hit.road];
-    const float travel=dot(mark.tangent,hit.tangent)<0 ? -1.f : 1.f,edge=std::min(mark.halfWidth,road.halfWidth);
-    const Mat paint=passed ? Mat{mint,.54f,0,.4f+5.f*flash,Surface::Marking} : enamel;
-    for (float side:{-1.f,1.f}) {
-        const float offset=side*travel*edge,start=offset<0 ? 1.f : 0.f,end=1-start;
-        const auto point=[&](float x,float fraction) {return road.surface(hit.s+x,offset*fraction)+Up*inkLift;};
-        const auto line=[&](float a,float b) {g.quad(point(a,start),point(b,start),point(b,end),point(a,end),paint);};
-        if (stripe) {
-            // Even columns keep the checks alternating across the crown.
-            const int columns=2*int(std::round(edge/1.08f));
-            const V3 p=point(-.56f,start);
-            checks(g,p,(point(.56f,start)-p)*.5f,(point(-.56f,end)-p)/float(columns),
-                   2,columns,finish && !passed ? pearl : paint);
-            line(-.85f,-.68f);
-            line(.68f,.85f);
-        } else line(-.2f,.2f);
     }
 }
 

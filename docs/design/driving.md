@@ -109,7 +109,7 @@ Report write failures in the menu and restore the saved view on cancel without a
 Frame Crown's twin peaks from the island return, Kiln's cranes across the low span and Highbank's beacon above the north tunnel portals.
 Follow the [high bridge boards](signage.md) eastbound, with a [3 m arrow](../research/streets.md#paint-and-exit-signs) over the Kiln through lanes and another over the Breakwater exit toward Seawall.
 Open the [City atlas](../../README.md#city-atlas) with M or Tab, always on the whole city.
-Browse eight district waypoints with W / S or D-pad up / down.
+Browse ten district waypoints with W / S or D-pad up / down.
 Press D to move the pin with WASD, use the left stick or drag the pin with the mouse.
 The pin moves freely from the first moment, and a dot marks the lane it will use.
 Drag anywhere else to pan.

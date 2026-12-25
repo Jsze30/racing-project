@@ -3,10 +3,10 @@
 #include <unordered_map>
 
 namespace night {
-enum class Zone : std::uint8_t { Crown, Lantern, WestQuay, Breakwater, Kiln, Helix, Northline, Highbank };
-inline constexpr std::array<std::string_view,8> ZoneNames{"Crown","Lantern","West Quay","Breakwater","Kiln","Helix","Northline","Highbank"};
+enum class Zone : std::uint8_t { Crown, Lantern, WestQuay, Breakwater, Kiln, Helix, Northline, Highbank, Skyport, Speedway };
+inline constexpr std::array<std::string_view,10> ZoneNames{"Crown","Lantern","West Quay","Breakwater","Kiln","Helix","Northline","Highbank","Skyport","Speedway"};
 inline std::string_view zoneName(Zone z){return ZoneNames[static_cast<std::size_t>(z)];}
-enum class Street : std::uint8_t { Local, Avenue, Express, Ramp, Ridge };
+enum class Street : std::uint8_t { Local, Avenue, Express, Ramp, Ridge, Track }; // Tracks are closed to traffic.
 enum class Deck : std::uint8_t { Ground, Viaduct, HighBridge, LowBridge, Tunnel, Cutting };
 enum class Landmark : std::uint8_t { None, TwinCrown, Market, Ferry, Radar, Crane, Laboratory, Station, Beacon };
 enum class Light : std::uint8_t { Uncontrolled, Red, Amber, Green };
@@ -18,10 +18,11 @@ struct Road {
     Deck deck=Deck::Ground;
     int lanes=1; // Per direction. One way uses the entire width.
     bool oneWay=false; // One-way paths go from a to b.
-    bool levelShoulder=false; // The right half shares pavement with a level turnout.
+    bool levelShoulder=false; // The right half shares pavement with a level turnout or kerb.
     float halfWidth=3.6f, limit=13.89f; // Pavement edge and posted speed in m/s.
     std::vector<V3> path;
     std::vector<float> arc;
+    std::vector<float> camber; // Cross slope at each path point of a track, positive down to the right.
     struct Driveway {float s, side, width;};
     std::vector<Driveway> driveways;
     float length() const{return arc.empty()?0:arc.back();}
@@ -33,7 +34,7 @@ struct Road {
             (path.front().z>path.back().z ? s : length()-s)>=cutSetback());
     }
     float edgeRadius() const {
-        return halfWidth + (deck == Deck::Ground && kind != Street::Ridge ? 2.15f : 0.f);
+        return halfWidth + (deck == Deck::Ground && kind != Street::Ridge && kind != Street::Track ? 2.15f : 0.f);
     }
     V3 at(float s) const;
     V3 tangent(float s) const;
@@ -61,7 +62,8 @@ struct Junction {
 };
 enum class Fixture : std::uint8_t {
     Solid, Streetlamp, Hydrant, StopSign, Meter, CycleStand, Payphone, Cabinet, Drinks, Recycling,
-    ServiceCabinet, Bollard, Barrier, Bench, Counter, Charger, Bin, Reel, Scooter
+    ServiceCabinet, Bollard, Barrier, Bench, Counter, Charger, Bin, Reel, Scooter,
+    Cone, Dolly, Unit
 };
 // What each fixture takes to knock loose, and how far it goes. Same order as Fixture.
 struct Breakaway {
@@ -69,7 +71,7 @@ struct Breakaway {
     int detail;           // Coarsest tile detail that draws it.
     float carry=0,top=0;  // Share of the closing speed taken up, and its cap in m/s.
 };
-inline constexpr std::array<Breakaway,19> Breakaways{{
+inline constexpr std::array<Breakaway,22> Breakaways{{
     {0,0,0},               // Solid
     {75,1.7f,2},           // Streetlamp
     {46,1.1f,0},           // Hydrant
@@ -88,7 +90,10 @@ inline constexpr std::array<Breakaway,19> Breakaways{{
     {120,1.7f,1,.42f,6.f}, // Charger
     {22,.6f,1,.62f,7.5f},  // Bin
     {48,.8f,1,.58f,8.f},   // Reel
-    {15,.4f,1,.66f,7.f}    // Scooter
+    {15,.4f,1,.66f,7.f},   // Scooter
+    {4,.1f,1,.80f,11.f},   // Cone
+    {340,1.4f,1,.36f,6.f}, // Dolly, a baggage cart
+    {210,1.2f,1,.42f,6.f}  // Unit, an air cargo container
 }};
 constexpr const Breakaway& breakaway(Fixture kind) {return Breakaways[std::size_t(kind)];}
 struct Footprint {
@@ -206,6 +211,14 @@ struct Cell {
     std::vector<Footprint> fixtures; // Street hardware, independent of streamed visual detail.
 };
 constexpr float CellSize=128.f;
+// The surveyed chart, on whole cells. South of the city's own edge lies the outer bay with the Skyport and the Speedway.
+// The bay reaches further east than the city, whose own cells end at CityEast.
+inline constexpr V2 MapLow{-3200,-2700},MapHigh{4736,4480};
+inline constexpr float CityEdge=2432, CityEast=3200; // The city's south shore is clear of its last tower and jump.
+inline constexpr float SkyportShift=384; // How far the whole Skyport has moved toward the city from its drawn plan.
+// Metres along a cable-stayed span from the middle of its two pylons, which stand 150 m to either side.
+inline constexpr float SkyportCrest=CityEdge+300;
+inline float fromCrest(V3 p) {return p.y>=CityEdge ? p.y-SkyportCrest : p.x+750;}
 inline int cellCoord(float x){return static_cast<int>(std::floor(x/CellSize));}
 inline int cellKey(int x,int y){return (y+1024)*2048+(x+1024);}
 inline V2 cellCenter(int x,int y){return {(x+0.5f)*CellSize,(y+0.5f)*CellSize};}
@@ -222,11 +235,12 @@ struct Course {
     bool circuit=false;
     Spawn pad{};
     Route route; // One lap, start to stripe. roads[i] is the road under line[i].
-    std::vector<float> arc,width,curvature,pace;
+    std::vector<float> arc,width,bank,curvature,pace; // The bank follows the travel, as in Hit.
     std::vector<float> checkpoints; // Ordered distances. The last one is the finish.
     struct Turn {float s,angle,speed; int road;}; // Degrees. Right is positive.
     std::vector<Turn> turns;
     float length()const{return route.distance;}
+    bool closed()const; // A race track of its own, wide and without street traffic.
     Hit at(float s)const; // Travel tangent, metres along the lap. Negative on the starting grid.
     float targetSpeed(float s)const;
 };
@@ -251,6 +265,7 @@ struct City {
     // A period of zero is solid. All distances are measured in metres.
     template<class Emit>
     void stripes(const Road& road,float station,bool clipped,Emit emit) const {
+        if (road.kind==Street::Track) return; // The Speedway has its own markings.
         const bool express=road.wide();
         const bool ramp=road.kind==Street::Ramp;
         const bool garageApron=apron(road);
@@ -281,6 +296,9 @@ struct City {
     // Chassis reference surface. Individual tires also follow the curbs and raised walks.
     float driveHeight(V3 p,const Hit& road,V2* slope=nullptr) const;
     bool transferHeight(V3 p,float& z,V2* slope=nullptr) const;
+    bool garageHeight(V3 p,float& z,V2* slope=nullptr) const; // Decks and ramps of the Skyport garages.
+    float garageCover(V3 p) const; // Metres in from the open edge under a garage deck, zero in the open.
+    bool garageSlab(V3 p,float margin) const; // Inside a garage deck, or closer to it than the margin.
     float tireHeight(V3 p,const Hit& road,float radius) const;
     void indexRoads();
     void indexLots();
@@ -369,6 +387,9 @@ float terrainAt(V2 p);
 float districtRise(V2 p);
 Zone zoneAt(V2 p);
 void buildRoads(City& city);
+void skyportRoads(City& city);
+void speedwayRoads(City& city);
+void skyportKerbs(City& city);
 void buildLots(City& city);
 void buildYards(City& city);
 void siteTowers(const City& city,Cell& cell);

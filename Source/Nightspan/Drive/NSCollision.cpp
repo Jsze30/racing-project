@@ -199,10 +199,21 @@ static void joinBarrier(Contact& hit, const City& city, const SweepBody& body, c
                 if (&next == &rail || next.fixture != Fixture::Solid ||
                     height < next.base.z || height > next.base.z + next.height) continue;
                 const float extent = .5f * std::max(next.size.x, next.size.y);
-                if (std::abs(.5f * std::min(next.size.x, next.size.y) - halfWidth) > .003f ||
-                    len2(next.base.xy() - joint - axis * extent) > .003f * .003f) continue;
+                if (std::abs(.5f * std::min(next.size.x, next.size.y) - halfWidth) > .003f) continue;
                 const V2 f = dir(next.yaw);
-                if (std::abs(cross(axis, next.size.x > next.size.y ? f : right(f))) > .0005f) continue;
+                V2 run = next.size.x > next.size.y ? f : right(f);
+                if (dot(run, axis) < 0) run = -run;
+                if (std::abs(cross(axis, run)) > .0005f || len2(next.base.xy() - joint - axis * extent) > .003f * .003f) {
+                    // On a curved wall the sections meet at a slight angle. The end of the next one is
+                    // covered, so only its face can be struck.
+                    if (dot(run, axis) < .96f || std::abs(dot(hit.normal, axis)) < .7f ||
+                        len2(next.base.xy() - run * extent - joint) > .06f * .06f) continue;
+                    Contact face;
+                    sweepSolid(face, body, {rail.base + V3{axis * extent, 0}, rail.base + V3{axis * extent, 0},
+                                            axis, axis, {halfLength + extent, halfWidth}, rail.height});
+                    hit = face;
+                    return;
+                }
                 const V3 base = rail.base + V3{axis * extent, 0};
                 Contact joined;
                 sweepSolid(joined, body, {base, base, axis, axis, {halfLength + extent, halfWidth}, rail.height});
@@ -528,6 +539,8 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
     SweepBody& player = bodies[0];
     player = vehicleSweep(v, previous, v.yaw - v.yawRate * dt);
 
+    V2 slope;
+    bool sloped = false;
     float remaining = dt;
     for (int pass = 0; pass < 16; ++pass) {
         Contact hit;
@@ -552,7 +565,7 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
                 if (b.correction <= 0) continue;
                 const V3 d = a.start - b.start;
                 const V3 move = (a.end - b.end) - d;
-                const float range = 6.f + len(move);
+                const float range = 6.f + len(move) + (b.invMass > 0 ? 0.f : len(b.half));
                 if (len2(d) > range * range) continue;
                 Contact pair;
                 sweepSolid(pair, a, b);
@@ -570,9 +583,9 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
         SweepBody wall;
         SweepBody& a = bodies[first];
         SweepBody& b = second < 0 ? wall : bodies[second];
-        // Body zero is the player. A wall, prop or civilian never wins a chase,
+        // Body zero is the player. A wall, plane, prop or civilian never wins a chase,
         // and neither does a touch before the hunter may go.
-        if (first==0 && second>0 && !b.car && grid && grid->tag() && !grid->finished() && grid->clock()>0)
+        if (first==0 && second>0 && !b.car && b.invMass>0 && grid && grid->tag() && !grid->finished() && grid->clock()>0)
             grid->tagged=true;
         // A breakaway base resists the initial strike, then lets go. Resolve
         // against its free mass and continue sweeping the rest of the step.
@@ -588,6 +601,12 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
                 a.redirect({}, remaining);
                 continue;
             }
+        }
+        if (first == 0) {
+            // Bumpers follow the ground, so on a bank the blow lands higher or lower than the axles.
+            if (!sloped && !v.freeMotion() && v.p.y > CityEdge) city.driveHeight(v.p, city.sample(v.p, v.road), &slope);
+            sloped = true;
+            hit.height += dot(slope, hit.arm);
         }
         resolveImpact(a, b, hit, v, broken != nullptr, dt);
         const float push = (hit.depth + .002f) / (a.invMass + b.invMass);
@@ -606,6 +625,8 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
         // Limit the total suspension impulse even if trapped between two cars.
         v.pitchRate = clamp(v.pitchRate, pitchRate - 1.1f, pitchRate + 1.1f);
         v.rollRate = clamp(v.rollRate, rollRate - 1.25f, rollRate + 1.25f);
+        // Barriers stand square to the road. A car climbing a bank stops along it instead of hopping on upward.
+        v.heaveRate += dot(slope, player.velocity - v.velocity.xy());
         v.velocity = {player.velocity, v.velocity.z};
     }
     if (v.freeMotion()) {
@@ -625,7 +646,8 @@ void Traffic::resolveContacts(const City& city, Vehicle& player, V3 previous, co
     if (dt <= 0) return;
     const std::size_t count = std::min<std::size_t>(cars.size(), Capacity);
     const std::size_t opponents = grid ? grid->opponents() : 0;
-    std::array<SweepBody, Capacity + Race::Field> bodies;
+    constexpr std::size_t MoverLimit = 32;
+    std::array<SweepBody, Capacity + Race::Field + MoverLimit> bodies;
     for (std::size_t i = 0; i < count; ++i) {
         TrafficCar& c = cars[i];
         const float r = .56f * c.halfLength();
@@ -636,12 +658,20 @@ void Traffic::resolveContacts(const City& city, Vehicle& player, V3 previous, co
         body.car = &c;
         fitTrafficShell(body, c);
     }
-    // Rivals go last, so each one is only ever the struck body of a pair.
+    // Rivals and aircraft go last, so each one is only ever the struck body of a pair.
     for (std::size_t i = 0; i < opponents; ++i) {
         const auto& rival = grid->rivals[i];
         bodies[count + 1 + i] = vehicleSweep(rival.car, rival.previous.p, rival.previous.yaw);
     }
-    solveContacts(city, player, previous, dt, std::span(bodies).first(count + 1 + opponents), &broken, grid);
+    std::size_t total = count + 1 + opponents;
+    for (const auto& [part, velocity] : movers) {
+        if (total == bodies.size()) break;
+        const V2 f = dir(part.yaw);
+        SweepBody& body = bodies[total++];
+        body = {part.base - velocity * dt, part.base, f, f, part.size * .5f, part.height};
+        body.velocity = velocity.xy();
+    }
+    solveContacts(city, player, previous, dt, std::span(bodies).first(total), &broken, grid);
     for (std::size_t i = 0; i < count; ++i)
         if (bodies[i + 1].touched) releaseLane(cars[i], bodies[i + 1], city, previousCars[i].z, dt);
     for (std::size_t i = 0; i < opponents; ++i) {

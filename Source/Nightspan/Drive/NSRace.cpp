@@ -5,7 +5,7 @@ namespace {
 
 Spawn gridPoint(const City& city,const Course& course,float station,float offset) {
     const Hit axis=course.at(station);
-    V3 p=axis.p+V3{right(unit(axis.tangent.xy()))*offset,0};
+    V3 p=axis.p+V3{right(unit(axis.tangent.xy()))*offset,-std::tan(axis.bank)*offset};
     const Hit surface=city.sample(p,axis.road);
     if (surface.valid() && std::abs(surface.groundZ-p.z)<2.f) p.z=surface.groundZ;
     return {p,heading(axis.tangent.xy()),axis.road};
@@ -18,8 +18,9 @@ float lapSeconds(const Course& course,const Spec& s,const Handling& handling,flo
     std::vector<float> speed(count,s.maxSpeed>0 ? s.maxSpeed : 125.f);
     for (int i=count-1;i>=0;--i) {
         const float bend=std::abs(course.curvature[i]);
+        const float slope=std::copysign(std::tan(course.bank[i]),course.bank[i]*course.curvature[i]);
         for (int n=0;n<3;++n)
-            speed[i]=std::min(speed[i],std::sqrt(cornerLimit(s,handling,speed[i],wet)/std::max(.0001f,bend)));
+            speed[i]=std::min(speed[i],std::sqrt(cornerLimit(s,handling,speed[i],wet,slope)/std::max(.0001f,bend)));
         if (i+1<count) speed[i]=std::min(speed[i],
             std::sqrt(speed[i+1]*speed[i+1]+2*brakeLimit(s,handling,speed[i+1],wet)*(course.arc[i+1]-course.arc[i])));
     }
@@ -184,16 +185,40 @@ float projectDriver(const Course& c,V3 p,float low,float high,float& separation)
     return result;
 }
 
-bool crossed(const Hit& gate,V3 from,V3 to,float& fraction) {
+bool crossed(const Hit& gate,V3 from,V3 to,float margin,float& fraction) {
     const V2 forward=unit(gate.tangent.xy());
     const float a=dot((from-gate.p).xy(),forward),b=dot((to-gate.p).xy(),forward);
     if (a>0 || b<=0) return false;
     fraction=-a/(b-a);
     const V3 delta=lerp(from,to,fraction)-gate.p;
-    return std::abs(cross(forward,delta.xy()))<gate.halfWidth+.8f && std::abs(delta.z)<3.f;
+    const float aside=cross(forward,delta.xy());
+    return std::abs(aside)<gate.halfWidth+margin && std::abs(delta.z+std::tan(gate.bank)*aside)<3.f;
 }
 
+// Columns of the starting grid, metres to either side of the middle.
+float gridColumn(const Course& course) {return course.closed() ? 3.5f : 1.46f;}
+
 } // namespace
+
+// Air dragged along by a car ahead lets the next one through more easily. It holds for every driver
+// alike, so a pass on a fast straight starts in the wake of the car in front. Street races go without it.
+float slipstream(const Game& game,const Vehicle& car) {
+    const float speed2=len2(car.velocity.xy());
+    if (!game.race.closed || speed2<15.f*15.f) return 0;
+    const V2 along=unit(car.velocity.xy());
+    float calm=0;
+    const auto follow=[&](const Vehicle& lead) {
+        if (&lead==&car) return;
+        const V3 gap=lead.p-car.p;
+        const float clear=dot(gap.xy(),along)-.5f*(spec(lead.model).length+spec(car.model).length);
+        if (clear<-1.f || clear>80.f || std::abs(gap.z)>3.f || dot(lead.velocity.xy(),along)<15.f) return;
+        calm=std::max(calm,smooth(1.7f+.02f*clear,.5f,std::abs(cross(along,gap.xy())))*std::exp(-std::max(0.f,clear)/30.f));
+    };
+    follow(game.player);
+    for (std::size_t i=0;i<game.race.opponents();++i) follow(game.race.rivals[i].car);
+    const Spec& s=spec(car.model);
+    return .36f*calm*.61f*speed2*s.drag/s.mass;
+}
 
 int Game::nearbyRace() const {
     if (race.active || player.freeMotion() || player.overboard || len2(player.velocity.xy())>3.f*3.f) return -1;
@@ -267,6 +292,7 @@ void Game::startRace(bool intro) {
     next.traffic=race.traffic;
     next.chaseTraffic=race.chaseTraffic;
     next.course=race.course;
+    next.closed=!race.tag() && city->courses[race.course].closed();
     next.choice=race.choice;
     next.active=true;
     next.elapsed=next.ready()-(intro ? Race::Intro : 0.f);
@@ -305,7 +331,7 @@ void Game::startRace(bool intro) {
     const Course& c=city->courses[id];
     race.line=gridPoint(*city,c,0,0);
     race.player.distance=-44.f;
-    setVehicle(model,gridPoint(*city,c,race.player.distance,0));
+    setVehicle(model,gridPoint(*city,c,race.player.distance,c.closed() ? -gridColumn(c) : 0.f));
     // Every car keeps its own performance, so line up the ones closest to the
     // player's pace on this course.
     const float mine=lapSeconds(c,spec(model),handling,weather.wet);
@@ -322,7 +348,7 @@ void Game::startRace(bool intro) {
         auto& r=race.rivals[i];
         const Model other=entries[(id*3+i)%entries.size()].second;
         r.finish=(id+i*3+1)%FinishCount;
-        r.offset=i%2 ? 1.46f : -1.46f;
+        r.offset=i%2 ? gridColumn(c) : -gridColumn(c);
         r.progress.distance=-4.f-9.5f*(i/2)-2.f*(i%2);
         r.pace=pace[race.skill]*(.94f+.0085f*((id+i*5)%8));
         r.reaction=.08f+.10f*(4-race.skill)+.014f*((i*3+id)%8);
@@ -396,7 +422,9 @@ void Game::raceRecover() {
         s-=8;
     }
     progress.distance=lapStart+s;
-    setVehicle(player.model,gridPoint(*city,course,s,0));
+    // On a race track wait at the bottom of the banking, out of the way of the pack.
+    const Hit axis=course.at(s);
+    setVehicle(player.model,gridPoint(*city,course,s,course.closed() && s>0 ? std::copysign(axis.halfWidth-2.f,axis.bank) : 0.f));
     race.missedTime=0;
     race.wrongWay=race.offCourse=false;
     needResetRelease=true;
@@ -408,6 +436,7 @@ void Game::raceStep(float dt) {
     const float length=c.length();
     auto& driver=race.player;
     race.splitTime=std::max(0.f,race.splitTime-dt);
+    if (!player.freeMotion() && !player.overboard) player.velocity+=V3{unit(player.velocity.xy())*(slipstream(*this,player)*dt),0};
     for (auto& r:race.rivals) r.previous=r.car;
     advanceRivals(*this,dt);
     raceContacts(previous.freeMotion() ? previous.body().origin : previous.p,dt);
@@ -427,7 +456,8 @@ void Game::raceStep(float dt) {
     const float last=driver.next>0 ? c.checkpoints[driver.next-1] : 0;
     const Hit gate=c.at(next);
     float fraction=0;
-    const bool pass=!player.overboard && !player.tumbling && crossed(gate,previous.p,player.p,fraction);
+    // The apron and the run-off count as well on a race track.
+    const bool pass=!player.overboard && !player.tumbling && crossed(gate,previous.p,player.p,race.closed ? 5.f : .8f,fraction);
     if (pass) {
         const float clock=driver.passed=race.elapsed-(1-fraction)*dt;
         if (++driver.next==int(c.checkpoints.size())) {

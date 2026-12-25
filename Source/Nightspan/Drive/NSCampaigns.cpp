@@ -433,6 +433,8 @@ void campaignGeometry(Tile& out,const Lot& lot,int detail) {
     int ad=-1;
     std::string_view copy,reverse;
     switch (lot.zone) {
+    case Zone::Skyport:
+    case Zone::Speedway:
     case Zone::Crown: {
         if (pick>=81 || lot.height<14) return;
         front-=.5f;

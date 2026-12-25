@@ -279,11 +279,18 @@ void tumble(Vehicle& v,const City& city,const Spec& s,float dt) {
 
 } // namespace
 
-void beginFlight(Vehicle& v,const Vehicle& previous) {
+void beginFlight(Vehicle& v,const Vehicle& previous,const City& city) {
     if (v.overboard || v.freeMotion()) return;
     const Spec& s=spec(v.model);
+    // Lean counts from the road, which can be banked steeply itself.
+    float bank=0;
+    if (std::abs(v.roll)>.2f && v.p.y>CityEdge) {
+        V2 slope;
+        city.driveHeight(v.p,city.sample(v.p,v.road),&slope);
+        bank=-std::atan(dot(slope,right(dir(v.yaw))));
+    }
     const bool tipped=std::abs(v.pitch)>radians(s.bike ? 48.f : 32.f) ||
-                      std::abs(v.roll)>radians(s.bike ? 68.f : 31.f);
+                      std::abs(v.roll-bank)>radians(s.bike ? 68.f : 31.f);
     if (tipped) {
         startTumble(v);
         return;

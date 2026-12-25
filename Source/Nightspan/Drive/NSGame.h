@@ -1,5 +1,6 @@
 #pragma once
-#include "NSMesh.h"
+#include "NSAircraft.h"
+#include <optional>
 #include <memory>
 
 namespace night {
@@ -45,9 +46,9 @@ struct Rig {
     void followFall(const Vehicle& v,bool begin,bool switchView,float dt);
 };
 struct Destination {std::string_view name; V3 p;};
-const std::array<Destination,8>& destinations();
+const std::array<Destination,ZoneNames.size()>& destinations();
 struct Navigation {
-    static constexpr int Custom=9; // Slots 0-7 are districts, 8 clears the active route.
+    static constexpr int Custom=int(ZoneNames.size())+1; // After the districts and the row that clears the active route.
     Destination pin{"Waypoint",{}};
     const Destination* goal() const;
     Route route;
@@ -88,8 +89,9 @@ struct Race {
     static constexpr std::array<int,3> minutes{1,5,10};
     int duration=0;
     Traffic::Density traffic=Traffic::Density::Off, chaseTraffic=Traffic::Density::Off;
+    bool closed=false; // The course is a race track of its own, which street traffic cannot enter.
     Traffic::Density& density() {return tag() ? chaseTraffic : traffic;}
-    Traffic::Density density() const {return tag() ? chaseTraffic : traffic;}
+    Traffic::Density density() const {return tag() ? chaseTraffic : closed ? Traffic::Density::Off : traffic;}
     float limit()const{return 60.f*minutes[duration];}
     Spawn origin{}; // Where a chase was called, and where leaving it returns to.
     Spawn line{};   // Start line, on the road's centre.
@@ -128,7 +130,7 @@ struct Race {
     bool intro()const{return active && elapsed<ready();}
     float clock()const{return std::max(0.f,elapsed-headStart());}
     float over=0; // Seconds since the player finished. The world runs on behind the results.
-    int startRow()const{return tag()?5:3;}
+    int startRow()const{return tag()?5:closed?2:3;}
     int settingsRow()const{return active ? 1 : startRow()+1;}
     int lastRow()const{return active ? (finished()?1:3) : settingsRow();}
 };
@@ -173,6 +175,8 @@ struct Game {
     void drawTireMarks(Mesh& out,int detail) const;
     Spawn lastRoad{};
     Traffic traffic{};
+    Airfield airfield{};
+    void flyPlanes(float dt);
     using Density = Traffic::Density;
     static constexpr std::array<std::string_view,4> densities{"Off","Light","Moderate","Busy"};
     float aspect=16.f/9.f;
@@ -192,6 +196,7 @@ struct Game {
     void zoomMap(float factor,V2 anchor);
     Rig rig{},previewRig{};
     Lens lastLens{};
+    std::optional<Lens> tripod{}; // Fixed development view, away from the car.
     Screen screen=Screen::Drive;
     View view=View::Chase,lastView=View::Chase; // The chosen view, and the one the lens was last placed for.
     Quality quality=Quality::High;
@@ -207,6 +212,7 @@ struct Game {
     Screen beforePhone=Screen::Drive;
     int phoneSelection=0, eventSelection=-1, eventParent=-1;
     bool settingsRow(int row)const {
+        if (row==TrafficRow && eventSelection>=0 && race.closed && !race.tag()) return false;
         if (eventSelection<0) return row!=UpdateRow || updateAvailable;
         return row==0 || row==3 || row==4 || row==5 ||
                row==7 || row==PhoneRow || row==TrafficRow;
@@ -300,6 +306,7 @@ V2 raceMap(Canvas& canvas,const Game& game,V2 bottomLeft);
 void raceHud(Canvas& canvas,const Game& game);
 void raceGeometry(Mesh& out,const Game& game,V3 eye);
 void advanceRivals(Game& game,float dt);
+float slipstream(const Game& game,const Vehicle& car); // Acceleration gained in the wake of the cars ahead, m/s².
 Canvas drawInterface(const Game& game,float width,float height);
 struct StorySite { Zone zone; V3 p; std::string_view name,story; };
 std::span<const StorySite> stories();

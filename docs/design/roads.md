@@ -4,8 +4,9 @@ Use the [city coordinates](README.md#one-city) in meters and one graph for [stre
 
 ## Land and water
 
-Clip the world to X [-3200,3200] and Y [-2700,2700], with water at Z 0 and ordinary streets at Z 6.
-Close the following [harbor polygon](../research/geography.md) along the south edge and subtract the island from the water.
+Clip the city to X [-3200,3200] and Y [-2700,2432], with water at Z 0 and ordinary streets at Z 6.
+South of it lies the outer bay with the Skyport, whose site plan is in `NSSkyport.h`.
+Cut the following [harbor polygon](../research/geography.md) at the city's south edge and subtract the island from the water.
 ```text
 (-2220,2700) (-1400,2400) (-800,2080) (-760,900) (-840,650)
 (-700,390) (-680,-290) (-400,-700) (430,-700) (730,-390)
@@ -23,9 +24,10 @@ Use the road ID to label structures over water and split surface district labels
 | Northline | -400 to 3200 | -2700 to -1100 |
 | Crown | -3200 to 0 | -1100 to 180 |
 | Lantern | -3200 to 0 | 180 to 900 |
-| West Quay | -3200 to 0 | 900 to 2700 |
+| West Quay | -3200 to 0 | 900 to 2432 |
 | Helix | 0 to 3200 | -1100 to 180 |
-| Kiln | 0 to 3200 | 180 to 2700 |
+| Kiln | 0 to 3200 | 180 to 2432 |
+| Skyport | Everything south of the city | 2432 to 4480 |
 
 Start with a flat reclaimed shelf, vertical quay walls and a bed at Z -10, sloping to -18 south of Y 900 over 300 m.
 For the ridge take the greater of shelf height and `6 + 78 × clamp(1 - ((X+750)/1260)² - ((Y+1550)/540)²,0,1)`.

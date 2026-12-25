@@ -236,6 +236,7 @@ class DrivePlayback final : public Playback {
     int32 fps = 30, warmup = 300, count = 0, index = 0;
     int32 keyHz = 0;
     TMap<int32,V2> cursor;
+    TArray<Lens> tripods;
     int32 leadIn = 0;
     int32 laneIndex = 0;
     int32 pace = 0;
@@ -518,6 +519,26 @@ public:
                 cursor.Add(frameNumber,V2{x*.001f,y*.001f});
             }
         }
+        // Let the airfield and the airships run on before the first frame, in seconds.
+        int32 skip = 0;
+        if (!number(TEXT("-NightSkip="), skip) || skip < 0) return false;
+        for (int32 i = 0; i < skip*20; ++i) game.airfield.tick({},.05f);
+        game.seconds += skip;
+        // Stand at fixed views in turn, metres and degrees. Each holds for three seconds and saves its last frame.
+        if (FParse::Value(args,TEXT("-NightEyes="),list,false)) {
+            TArray<FString> views, fields;
+            list.ParseIntoArray(views,TEXT(";"),false);
+            for (const auto& view : views) {
+                float v[6]{0,0,0,0,0,58};
+                const int32 n = view.ParseIntoArray(fields,TEXT(","),false);
+                if (n < 5 || n > 6) return false;
+                for (int32 i = 0; i < n; ++i)
+                    if (!FDefaultValueHelper::ParseFloat(fields[i],v[i])) return false;
+                tripods.Add({{v[0],v[1],v[2]},radians(v[3]),radians(v[4]),0,v[5]});
+                shots.Add(tripods.Num()*3*fps - 1);
+            }
+            count = tripods.Num()*3*fps;
+        }
         keyHz = fps;
         if (!number(TEXT("-NightKeyHz="),keyHz) || (keyHz != fps && keyHz != 120)) return false;
         if (FParse::Value(args, TEXT("-NightKeys="), list, false) && (!inputs.IsEmpty() || !readKeys(list))) return false;
@@ -627,6 +648,13 @@ public:
 #endif
         if (!tour.line.empty() && index < count) controls = followTour(game);
         sample(game,now);
+        if (index < count && index % (3*fps) == 0 && index/(3*fps) < tripods.Num()) {
+            // Park the car ahead of the lens, where the street lights are ranked.
+            const Lens& eye = tripods[index/(3*fps)];
+            const V2 ahead = eye.p.xy() + dir(eye.yaw)*24.f;
+            game.setVehicle(game.player.model,{{ahead,game.city->landHeight(ahead)},eye.yaw,-1});
+            game.tripod = eye;
+        }
         if (index == count || (index > 0 && index % fps == 0)) {
             const Vehicle& v = game.player;
             const auto& weather = game.weather;
@@ -659,7 +687,7 @@ public:
             if (name == TEXT("garage") && index == ModelCount*fps) game.action(Action::Confirm);
             if (name == TEXT("route") && index == fps) game.action(Action::Next);
             if (name == TEXT("route") && index == 2*fps) game.action(Action::Confirm);
-            if (!game.paused()) controls = drive(game, laneIndex, pace);
+            if (tripods.IsEmpty() && !game.paused()) controls = drive(game, laneIndex, pace);
         }
         if (movie || shots.Contains(index)) {
             pending = directory / FString::Printf(TEXT("%06d.png"), index);

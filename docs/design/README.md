@@ -93,7 +93,7 @@ The brightest lights should have visible sources and reflected color.
 Large cool shapes and warm foreground detail carry the view when signs are off screen.
 Keep HUD elements sparse and crisp, with no gradients, pills, decorative numbering or unnecessary prompts.
 Frosted glass separates the menu buttons from the street scene.
-The [City atlas](../../README.md#city-atlas) shows all eight district waypoints and reveals buildings and lane markings as the driver zooms in.
+The [City atlas](../../README.md#city-atlas) shows all ten district waypoints and reveals buildings and lane markings as the driver zooms in.
 
 ## Delivery criteria
 

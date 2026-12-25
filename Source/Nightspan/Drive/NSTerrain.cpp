@@ -1,10 +1,13 @@
 #include "NSMesh.h"
+#include "NSSkyport.h"
+#include "NSSpeedway.h"
 #include <map>
 
 namespace night {
 namespace {
 
 constexpr float CoastStep = 16.f;
+constexpr float Bank=7; // Reach of the Skyport's rubble slope beyond the edge of the turf.
 constexpr Mat Paving{0x595c60,.54f,0,0,Surface::Concrete};
 constexpr Mat Basin{0x163441,.16f,.28f,0,Surface::Water};
 constexpr Mat Granite{0x424a50,.81f};
@@ -37,6 +40,9 @@ void retainingFace(Geo g,V3 a,V3 b,V3 c,V3 d,float thickness) {
     }
 }
 
+// Grass covers the Skyport, and the city's last row of cells along the sound.
+constexpr float Green=CityEdge-CellSize;
+
 void rectangle(Geo g,V2 a,V2 b,float z,Mat m) {
     if (a.x>=b.x || a.y>=b.y) return;
     if (g.mesh.layout) {
@@ -45,6 +51,21 @@ void rectangle(Geo g,V2 a,V2 b,float z,Mat m) {
         return;
     }
     float scale=m.surface==Surface::Water ? 1/12.f : 1/6.f;
+    if (m.surface!=Surface::Water && a.y>=Green) {
+        // Turf changes color over tens of metres.
+        const int n=std::max(1,int((b.x-a.x)/32));
+        const V2 origin{2*std::floor(a.x*.5f),2*std::floor(a.y*.5f)};
+        const auto first=std::uint32_t(g.mesh.vertices.size());
+        for (int j=0;j<=n;++j) for (int i=0;i<=n;++i) {
+            const V2 p{lerp(a.x,b.x,float(i)/n),lerp(a.y,b.y,float(j)/n)};
+            g.vertex({p,z},Up,(p-origin)*TurfGrain,airfieldTurf(p));
+            if (!i || !j) continue;
+            const std::uint32_t c=first+j*(n+1)+i;
+            g.face(c-n-2,c-n-1,c);
+            g.face(c-n-2,c,c-1);
+        }
+        return;
+    }
     g.quad({a,z},{b.x,a.y,z},{b,z},{a.x,b.y,z},m,(b-a)*scale,a*scale);
 }
 
@@ -90,6 +111,23 @@ void riprap(Geo g,float length,int detail,Rng& rng) {
     }
 }
 
+void outcrop(Geo g,float width,float depth,float height,Rng& source,int detail,float shelter=0);
+
+// Armour stone on the bank around the reclaimed island: blocks bedded in courses down to the tide.
+void armourStone(Geo g,float length,int detail,Rng& rng) {
+    if (detail==2) return;
+    const float pitch=detail ? 4.6f : 2.7f;
+    const int count=std::max(1,int(length/pitch));
+    for (int row=0;row<(detail ? 2 : 3);++row) {
+        const float t=(row+.5f)/(detail ? 2 : 3);
+        for (int i=0;i<count;++i) {
+            const float width=pitch*rng.range(.42f,.66f),depth=width*rng.range(.6f,.95f);
+            const V3 foot{length*(i+rng.range(.2f,.8f))/count,-Bank*t-depth,lerp(Shelf-.35f,-.5f,t)-.2f};
+            outcrop(g.local(foot,Pi+rng.range(-.5f,.5f)),width,depth,width*rng.range(.5f,.85f),rng,detail);
+        }
+    }
+}
+
 void mooringPost(Geo g) {
     g.box({0,0,.055f},{.72f,.54f,.11f},steel(0x333c42));
     g.cone({0,0,.11f},{0,0,.55f},.2f,.15f,steel(0xd5973d),8,false);
@@ -108,6 +146,7 @@ void seawall(Geo g,V2 a,V2 b,int detail) {
         wall.quad({0,0,low},{length,0,low},{length,0,high},{0,0,high},m,
                   {length/5,(high-low)/5});
     };
+    const bool reclaimed=mid.y>CityEdge;
     if (rock) {
         // Project across the coast so the tile does not restart at each tide sample.
         V2 axis=std::abs(b.x-a.x)>std::abs(b.y-a.y) ? V2{.36f,0} : V2{0,.36f};
@@ -123,7 +162,20 @@ void seawall(Geo g,V2 a,V2 b,int detail) {
         auto l=edge(a,0),r=edge(b,length);
         wall.face(l,r,r+1);
         wall.face(l,r+1,l+1);
-        if (length>1) riprap(wall,length,detail,rng);
+        if (reclaimed) {
+            // The rubble slope stands in front of the wall, which closes the wedge at each corner.
+            const V3 out=unit(V3{0,-Shelf,Bank});
+            auto toe=[&](V2 p,float x) {
+                const float u=dot(p,axis)-offset;
+                const auto low=wall.vertex({x,-Bank,-.8f},out,{u,-Bank*.36f},bedrock(0x3f4b49,.24f));
+                wall.vertex({x,0,Shelf},out,{u,0},bedrock(0x868a82,.62f));
+                return low;
+            };
+            const auto a0=toe(a,0),b0=toe(b,length);
+            wall.face(a0,b0,b0+1);
+            wall.face(a0,b0+1,a0+1);
+            armourStone(wall,length,detail,rng);
+        } else if (length>1) riprap(wall,length,detail,rng);
         return;
     }
     // Light the wall under the coping every fourth panel. Bake the pool
@@ -174,9 +226,12 @@ void shorePolygon(Geo g,V2* points,int count,bool wet) {
     count=n;
     float h=wet ? 0 : Shelf;
     float scale=wet ? 1/12.f : 1/6.f;
+    const bool turf=!wet && points[0].y+points[1].y+points[2].y>3*Green;
+    const V2 origin{2*std::floor(points[0].x*.5f),2*std::floor(points[0].y*.5f)};
     std::uint32_t base=static_cast<std::uint32_t>(g.mesh.vertices.size());
     for (int i=0;i<count;++i)
-        g.vertex({points[i],h},Up,points[i]*scale,wet ? Basin : Paving);
+        turf ? g.vertex({points[i],h},Up,(points[i]-origin)*TurfGrain,airfieldTurf(points[i]))
+             : g.vertex({points[i],h},Up,points[i]*scale,wet ? Basin : Paving);
     for (int i=2;i<count;++i)
         if (cross(points[i-1]-points[0],points[i]-points[0])>1e-5f)
             g.face(base,base+i-1,base+i);
@@ -189,6 +244,11 @@ void coast(Geo g,V2 lo,V2 hi,int detail) {
     V2 mid=(lo+hi)*.5f;
     int changes=0;
     bool uniform=waterAt(mid)==wet[0];
+    if (mid.y>CityEdge && hi.y-lo.y==CellSize) {
+        // The Skyport's shore has bights narrower than a cell.
+        for (float y=lo.y;y<=hi.y;y+=CoastStep)
+            for (float x=lo.x;x<=hi.x;x+=CoastStep) if (waterAt({x,y})!=wet[0]) uniform=false;
+    }
     for (int i=0;i<4;++i) {
         changes+=wet[i]!=wet[(i+1)%4];
         if (waterAt((p[i]+p[(i+1)%4])*.5f)!=wet[0]) uniform=false;
@@ -272,8 +332,8 @@ void shareShore(Mesh& mesh,std::size_t first,std::size_t start) {
 // each open cut. Inside those cells a missing triangle is an actual opening.
 bool cutRow(int y) { return y==-1 || y==0; }
 
-bool openCut(Geo g,const City& city,const Cell& cell,V2 lo,V2 hi) {
-    if (!cutRow(cell.y)) return false;
+bool openCut(Geo g,const City& city,const Cell& cell,V2 lo,V2 hi,int detail) {
+    if (!cutRow(cell.y) && lo.y<CityEdge) return false;
     auto bucket=city.nearby.find(cellKey(cell.x,cell.y));
     if (bucket==city.nearby.end()) return false;
     for (Span span : bucket->second) {
@@ -284,11 +344,14 @@ bool openCut(Geo g,const City& city,const Cell& cell,V2 lo,V2 hi) {
         float start=std::max(lo.x,descending ? road.at(18).x : road.path.front().x);
         float end=std::min(hi.x,descending ? road.path.back().x : road.at(road.length()-18).x);
         if (start>=end) continue;
-        float width=road.halfWidth+1;
-        rectangle(g,lo,{start,hi.y},Shelf,Paving);
+        const float north=road.path.front().y-road.halfWidth-1,south=road.path.front().y+road.halfWidth+1;
+        if (north>=hi.y || south<=lo.y) continue;
+        // The Speedway's ramp starts close to its shore.
+        if (lo.y>=CityEdge && !g.mesh.layout) coast(g,lo,{start,hi.y},detail);
+        else rectangle(g,lo,{start,hi.y},Shelf,Paving);
         rectangle(g,{end,lo.y},hi,Shelf,Paving);
-        rectangle(g,{start,lo.y},{end,-width},Shelf,Paving);
-        rectangle(g,{start,width},{end,hi.y},Shelf,Paving);
+        rectangle(g,{start,lo.y},{end,std::max(lo.y,north)},Shelf,Paving);
+        rectangle(g,{start,std::min(hi.y,south)},{end,hi.y},Shelf,Paving);
         return true;
     }
     return false;
@@ -502,7 +565,7 @@ void grove(Geo g,const City& city,V3 a,V3 b,V3 c,V3 d,int detail,Rng& rng,int& s
 
 // Tilt the grain up both flanks of a slab. Switch to an end projection only
 // where it would stretch too far, using the same planes at both distances.
-void outcrop(Geo g,float width,float depth,float height,Rng& source,int detail,float shelter=0) {
+void outcrop(Geo g,float width,float depth,float height,Rng& source,int detail,float shelter) {
     Rng rng{source.next()};
     RGB stone=mixColor(0x778999,0xb3a694,rng.value());
     RGB moss=mixColor(stone,0x6d8262,rng.range(.25f,.67f));
@@ -1414,10 +1477,10 @@ float relief(float station,float scale) {
 // cape (-8600) to the west (+8600), fanning out around both corners.
 // Keep the shelf level through the last cells used by landHeight.
 auto highlandProfile(float s) {
-    float side=std::abs(s)-3200;
-    V2 edge{clamp(-s,-3200,3200),-2700+std::max(0.f,side)};
+    float side=std::abs(s)-CityEast;
+    V2 edge{clamp(-s,MapLow.x,CityEast),MapLow.y+std::max(0.f,side)};
     V2 out{std::copysign(smooth(-640,0,side),-s),-smooth(640,0,side)};
-    float cape=smooth(2700,2170,edge.y);
+    float cape=smooth(CityEdge,CityEdge-530,edge.y);
     float uplands=smooth(-420,-2050,edge.y);
 
     // Dissect the front range with branching gullies. Carry the same
@@ -1541,16 +1604,59 @@ void headlands(Geo g,V2 lo,V2 hi,int detail) {
             row=next;
         }
     };
-    if (lo.y==-2700) ridge(-hi.x,-lo.x);
-    if (lo.x==-3200) ridge(5900+lo.y,5900+hi.y);
-    if (hi.x==3200) ridge(-5900-hi.y,-5900-lo.y);
-    if (hi.y==2700) {
-        rectangle(g,{lo.x,hi.y},{hi.x,hi.y+2400},0,Basin);
-        V2 a{lo.x,hi.y},b=hi;
-        if (waterAt(a) && waterAt(b)) return;
-        if (waterAt(a)) a=tideLine(b,a);
-        if (waterAt(b)) b=tideLine(a,b);
-        g.quad({b,0},{a,0},{a,Shelf},{b,Shelf},Granite);
+    if (lo.y==MapLow.y) ridge(-hi.x,-lo.x);
+    const float south=std::min(hi.y,CityEdge);
+    if (lo.x==MapLow.x && lo.y<south) ridge(5900+lo.y,5900+south);
+    if (hi.x==CityEast && lo.y<south) ridge(-5900-south,-5900-lo.y);
+
+    // Open sea out to the horizon, past the flat ends of both capes. The
+    // corner cells fill the corners of the sheet.
+    constexpr float horizon=16000,cape=4700,panel=2000;
+    auto sheet=[&](V2 a,V2 b) {
+        for (float y=a.y;y<b.y;y+=panel) for (float x=a.x;x<b.x;x+=panel) {
+            const V2 p{x,y},q{std::min(b.x,x+panel),std::min(b.y,y+panel)};
+            const V2 phase{std::floor(p.x/12),std::floor(p.y/12)};
+            g.quad({p,0},{q.x,p.y,0},{q,0},{p.x,q.y,0},Basin,(q-p)/12,p/12-phase);
+        }
+    };
+    const bool bottom=hi.y==MapHigh.y;
+    if (bottom) sheet({lo.x,hi.y},{hi.x,horizon});
+    for (float side : {-1.f,1.f}) {
+        const float shore=side<0 ? MapLow.x : CityEast,edge=side<0 ? MapLow.x : MapHigh.x;
+        auto beside=[&](float from,float top,float base) {
+            if (side<0) sheet({-horizon,top},{-from,base});
+            else sheet({from,top},{horizon,base});
+        };
+        if ((side<0 ? lo.x : hi.x)==shore) {
+            if (lo.y<south) beside(cape,lo.y,south);
+            if (lo.y<CityEdge && hi.y>=CityEdge) {
+                const V2 a{shore,CityEdge},b{shore+side*1650,CityEdge};
+                seawall(g,side<0 ? a : b,side<0 ? b : a,2);
+            }
+        }
+        if ((side<0 ? lo.x : hi.x)==edge && hi.y>CityEdge) beside(std::abs(edge),std::max(lo.y,CityEdge),bottom ? horizon : hi.y);
+    }
+}
+
+// Clumps of firs break up the Speedway's open grass. They stay low inside the oval, so the stands see over them.
+void copses(Geo g,const City& city,V2 lo,int detail) {
+    using namespace speedway;
+    Rng rng{mixBits(cellKey(cellCoord(lo.x+1),cellCoord(lo.y+1))^0x51feu)};
+    auto within=[](V2 p,V2 center,V2 half) {return std::abs(p.x-center.x)<half.x && std::abs(p.y-center.y)<half.y;};
+    for (int i=0;i<160;++i) {
+        const V2 p=lo+V2{rng.value(),rng.value()}*CellSize;
+        Rng tree{rng.next()};
+        const float u=nearest(p).offset;
+        const bool inside=u<0;
+        const float h=inside ? tree.range(4,8) : tree.range(7,16);
+        if (patchy(p,38)<(inside ? .66f : .58f) || (u>-90 && u<80) || (detail==2 && h<6) || waterAt(p)) continue;
+        if (inside) {
+            if (len(p-Hologram)<140 || within(p,from(80,-235),{250,45}) ||
+                within(p,Paddock.center,Paddock.half+V2{60,45}) || std::abs(p.y-TunnelRoad)<25) continue;
+            const auto& rows=shoulders();
+            if (std::any_of(rows.begin(),rows.end(),[&](const Shoulder& row) {return len2(row.p.xy()-p)<34*34;})) continue;
+        }
+        if (grip(p)==TurfGrip && hasClearance(city,p)) fir(g,{p,city.landHeight(p)},h,detail,tree);
     }
 }
 
@@ -1580,6 +1686,17 @@ float City::landHeight(V2 point,V2* slope) const {
     if (owner==cells.end()) return absent;
     const bool raised=owner->second.onPromenade(point);
     if (raised && !gradedDistrict(owner->second)) return 6.f;
+    if (point.y>CityEdge) {
+        if (speedway::cut(point)) return absent;
+        const auto rise=point.x>speedway::Low.x ? speedway::rise : skyport::rise;
+        const float lift=rise(point);
+        if (lift>0 && slope) {
+            constexpr float e=.4f;
+            auto fall=[&](V2 d) {return (rise(point+d*e)-rise(point-d*e))/(2*e);};
+            *slope={fall({1,0}),fall({0,1})};
+        }
+        return Shelf+lift;
+    }
     float height=cutRow(y) && !owner->second.ground.empty() ? absent : Shelf;
     auto sample=[&](const Cell& cell) {
         std::span ground{cell.ground};
@@ -1630,23 +1747,25 @@ float City::landHeight(V2 point,V2* slope) const {
 
 void terrainGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
     Geo g{out.mesh};
-    V2 lo{cell.x*CellSize,std::max(-2700.f,cell.y*CellSize)};
-    V2 hi{(cell.x+1)*CellSize,std::min(2700.f,(cell.y+1)*CellSize)};
-    if (lo.x>=3200 || hi.x<=-3200 || hi.y<=lo.y) return;
+    // East of the city the highlands run down to the sea, so those cells start at its edge.
+    const bool beyond=cell.x*CellSize>=CityEast;
+    V2 lo{cell.x*CellSize,std::max(beyond ? CityEdge : MapLow.y,cell.y*CellSize)};
+    V2 hi{(cell.x+1)*CellSize,std::min(MapHigh.y,(cell.y+1)*CellSize)};
+    if (lo.x>=MapHigh.x || hi.x<=MapLow.x || hi.y<=lo.y) return;
     // Use one world projection across cell edges, with a local integer
     // offset to keep the half-precision texture coordinates small.
     const V2 phase{std::floor(lo.x/2.4f),std::floor(lo.y/2.4f)};
     const bool graded=gradedDistrict(cell) && !g.mesh.layout && !cell.promenades.empty();
     if (lo.y<-896 || (lo.y<-340 && (lo.x<-2800 || hi.x>2800))) {
         int budget=detail==0 ? 1800 : detail==1 ? 220 : 20;
-        if (lo.y==-2700) budget-=8;
-        if (lo.x==-3200 || hi.x==3200) budget-=8;
+        if (lo.y==MapLow.y) budget-=8;
+        if (lo.x==MapLow.x || hi.x==CityEast) budget-=8;
         int spare=retainingWalls(g,city,cell,detail,budget);
         upland(g,city,cell,lo,hi,detail,spare);
     } else if (gradedDistrict(cell)) {
         if (graded) districtSurface(g,cell,lo,detail,phase);
         else districtPaving(g,lo,detail);
-    } else if (!openCut(g,city,cell,lo,hi) && !g.mesh.layout) {
+    } else if (!openCut(g,city,cell,lo,hi,detail) && !g.mesh.layout) {
         const auto first=g.mesh.vertices.size(),start=g.mesh.indices.size();
         coast(g,lo,hi,detail);
         if (detail==2) shareShore(g.mesh,first,start);
@@ -1660,6 +1779,7 @@ void terrainGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
             }
         }
     }
+    if (zoneAt(cellCenter(cell.x,cell.y))==Zone::Speedway) copses(g,city,lo,detail);
     if (cell.x==cellCoord(city.garage.p.x) && cell.y==cellCoord(city.garage.p.y))
         garageBase(g.local(city.garage.p,city.garage.yaw),detail);
     if (!g.mesh.layout) {

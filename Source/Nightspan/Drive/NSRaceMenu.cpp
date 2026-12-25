@@ -376,7 +376,7 @@ void setup(Canvas& c,const Game& game,V2 p,float width) {
         const int minutes=Race::minutes[race.duration];
         row("Time limit",std::to_string(minutes)+(minutes==1 ? " minute" : " minutes"));
     }
-    row("Traffic",Game::densities[int(race.density())]);
+    if (tag || !race.closed) row("Traffic",Game::densities[int(race.density())]);
     p.y+=14;
     c.text(p,game.gamepad ? "D-pad   Move / adjust" : "W / S   Move       A / D   Adjust",15,Silver);
     c.text(p+V2{width,0},game.gamepad ? "B   Back" : "Esc   Back",15,Silver,Align::Right);

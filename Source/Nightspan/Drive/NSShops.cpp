@@ -62,6 +62,8 @@ std::string_view tenant(Zone zone) {
     case Zone::Kiln: return "Rimehook Ice";
     case Zone::Highbank:
     case Zone::Northline: return "Fathomfold Laundry";
+    case Zone::Skyport: return "Wakebell Air";
+    case Zone::Speedway: return "Rimehook Ice";
     }
     return {};
 }
@@ -76,12 +78,16 @@ RGB finish(Zone zone) {
     case Zone::Helix: return 0x386965;
     case Zone::Northline: return 0x425887;
     case Zone::Highbank: return 0x564e62;
+    case Zone::Skyport: return 0x37566d;
+    case Zone::Speedway: return 0x5a3a3a;
     }
     return 0x343539;
 }
 
 RGB markColor(Zone zone) {
     switch (zone) {
+    case Zone::Skyport:
+    case Zone::Speedway:
     case Zone::WestQuay: return 0x9ed8ec;
     case Zone::Crown:
     case Zone::Kiln: return 0xdce8ef;
@@ -126,6 +132,8 @@ void mark(Geo g,V3 center,float size,Zone zone,Mat ink) {
             stroke(V2{-.16f,-.13f}+dir(Pi+i*Pi/6)*.25f,
                    V2{-.16f,-.13f}+dir(Pi+(i+1)*Pi/6)*.25f,.085f);
         break;
+    case Zone::Skyport:
+    case Zone::Speedway:
     case Zone::WestQuay:
         for (float side : {-1.f,1.f}) {
             auto v=[&](float u,float h) {return V2{side*u,h};};
@@ -166,6 +174,8 @@ RGB tubeColor(Zone zone,int room,unsigned seed) {
         case 11: return 0xe0ceff;
         default: return 0xffb259;
         }
+    case Zone::Skyport:
+    case Zone::Speedway:
     case Zone::WestQuay: return seed%3 ? 0x48dbff : 0xff5888;
     case Zone::Kiln: return 0xffac38;
     case Zone::Breakwater: return 0xff7352;
@@ -194,10 +204,12 @@ std::pair<std::string_view,int> trade(Zone zone,unsigned seed,bool branded) {
         {{"LOCKERS",15},{"Ticket office",3},{"Night train",4},{"BAG DROP",15},
          {"BIKE REPAIR",14},{"Station cafe",8},{"Uniforms",11},{"LATE SHOP",9}},
         {{"Upper Steps Bakery",6},{"DRY CLEAN",15},{"Tea house",7},{"Tailor",11},
-         {"RIDGE CAFE",8},{"Market",9},{"WASH HOUSE",15},{"ROOMS",4}}
+         {"RIDGE CAFE",8},{"Market",9},{"WASH HOUSE",15},{"ROOMS",4}},
+        {{"Departures Bar",4},{"TICKETS",0},{"Baggage",15},{"Gate coffee",6},
+         {"Bay Books",2},{"NOODLES",8},{"Crew room",5},{"LATE SHOP",9}}
     };
     if (branded) {
-        constexpr int rooms[]={13,8,3,14,10,8,15,15};
+        constexpr int rooms[]={13,8,3,14,10,8,15,15,3};
         return {tenant(zone),rooms[static_cast<int>(zone)]};
     }
     return shops[static_cast<int>(zone)][seed%8];

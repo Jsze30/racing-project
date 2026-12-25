@@ -107,7 +107,9 @@ void laneFinish(Geo g,const Road& road,unsigned seed,std::uint32_t nearRow,std::
         if (cityStreet(road)) {
             switch (zoneAt(vertices[edge].p.xy())) {
                 case Zone::WestQuay:
-                case Zone::Breakwater: return 0xbcb9ac;
+                case Zone::Breakwater:
+                case Zone::Skyport:
+                case Zone::Speedway: return 0xbcb9ac;
                 case Zone::Kiln: return 0x92715d;
                 case Zone::Lantern: return 0x8b7d6d;
                 default: break;
@@ -323,6 +325,8 @@ RGB walkColor(Zone zone) {
         case Zone::Helix: return 0x838e8e;
         case Zone::Northline: return 0x797672;
         case Zone::Highbank: return 0x807f73;
+        case Zone::Skyport:
+        case Zone::Speedway: return 0x8b9092;
     }
     return 0x797977;
 }
@@ -1684,6 +1688,7 @@ void paveSection(Geo g,const City& city,const Cell& cell,Span span,int detail,
 
 template<class Emit>
 void spanGeometry(const City& city,const Road& r,int segment,bool layout,Emit emit,const PavingRow* previous=nullptr) {
+    if (r.kind==Street::Track) return; // Paved by speedwayGeometry.
     float start=junctionSetback(city,r,r.a),end=junctionSetback(city,r,r.b);
     float lo=std::max(start,r.arc[segment]),hi=std::min(r.length()-end,r.arc[segment+1]);
     if (hi<=lo) return;

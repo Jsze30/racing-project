@@ -64,3 +64,10 @@ At a crossing, press F9 (Fn-F9 on some Macs) or enter [`Shot`](https://dev.epicg
 Follow the save notification or check the game's `Saved/Screenshots/Mac/` folder.
 Open the new image and verify the checkpoint, HUD state and actual viewport dimensions against the [drive checklist](validation.md#review-the-drive-on-screen).
 Use only the game viewport and leave desktop recording off.
+
+## Stand at fixed views
+
+Pass `-NightDrive=default "-NightEyes=x,y,z,yaw,pitch,fov;..."` to a Development build for pictures from any point of the map.
+Coordinates are world metres, angles are degrees and the field of view is optional.
+Each view moves the parked car 24 m ahead of the lens so streaming and lights follow, holds for three seconds and saves its last frame.
+Add `-NightSkip=seconds` to let the Skyport's planes and airships run on before the first view, for example to meet a landing.

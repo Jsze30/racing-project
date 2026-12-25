@@ -163,20 +163,35 @@ struct Vehicle {
     bool freeMotion() const {return freeTime>=0;}
     Frame body()const{return pose(p+Up*heave,yaw,pitch,roll);}
 };
-void beginFlight(Vehicle& v,const Vehicle& previous);
+void beginFlight(Vehicle& v,const Vehicle& previous,const City& city);
 void advanceFlight(Vehicle& v,const City& city,const Controls& controls,float dt);
 Vehicle spawnVehicle(Model model,const Spawn& where);
 // Extra bite in corners once the steering setting passes the real car.
 inline float streetBite(float rack) {
     return lerp(1.f,1.45f,sat((rack-1.f)/.6f));
 }
+constexpr float LoadFade=-.16f; // Exponent of a tire's friction over its share of the weight.
+// Acceleration in m/s² that a grip of so many g on the level holds in a turn whose road falls toward the
+// inside by this slope. The bank carries a part of the turn, and the turn presses the tires into the road.
+// Downforce adds its own grip, in m/s², but unlike weight it does not pull the car down the bank.
+inline float bankedGrip(float grip,float slope,float downforce=0) {
+    return ((grip+slope)*Gravity+downforce*std::hypot(1.f,slope))/std::max(.25f,1.f-grip*slope);
+}
+// The same for a turn driven at the limit, where tires that carry twice the weight no longer grip twice as hard.
+inline float bankedCorner(float grip,float slope,float downforce=0) {
+    if (slope==0) return grip*Gravity+downforce;
+    const float load=(1+slope*bankedGrip(grip,slope,downforce)/Gravity)/std::hypot(1.f,slope);
+    const float fade=std::pow(std::max(.3f,load),LoadFade);
+    return bankedGrip(grip*fade,slope,downforce*fade);
+}
 constexpr float WetGrip=.80f; // Share of dry grip left on soaked asphalt.
 // What the vehicle can do on level open road in m/s²: held in a corner, on the
-// brakes with drag, and at full throttle after drag.
-float cornerLimit(const Spec& s,const Handling& handling,float speed,float wet);
+// brakes with drag, and at full throttle after drag. A corner can also be banked,
+// with the slope falling toward its inside.
+float cornerLimit(const Spec& s,const Handling& handling,float speed,float wet,float slope=0);
 float brakeLimit(const Spec& s,const Handling& handling,float speed,float wet);
 float driveLimit(const Spec& s,const Handling& handling,float speed,float wet);
-float tiltSteer(const Spec& s,const Handling& handling,float speed,float wet,float turned);
+float tiltSteer(const Spec& s,const Handling& handling,float speed,float wet,float turned,float slope=0);
 void integrateVehicle(Vehicle& v,const Controls& controls,const City& city,float dt,float wet=1.f,const Handling& handling={});
 void constrainVehicle(Vehicle& v,const City& city,V3 previous,float dt);
 struct TrafficCar {
@@ -212,6 +227,7 @@ struct Traffic {
     void resolveContacts(const City& city,Vehicle& player,V3 previous,const V3* previousCars,float dt,Race* grid=nullptr);
     std::vector<TrafficCar> cars;
     std::vector<Breakage> broken;
+    std::vector<std::pair<Footprint,V3>> movers; // Solid parts of aircraft beside the player and their velocities.
     std::uint32_t seed=21977;
     int nextId=1;
     enum class Density : std::uint8_t { Off, Light, Moderate, Busy };

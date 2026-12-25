@@ -232,6 +232,9 @@ class DriveAudio final : public Audio {
     Track pulse, flux, reduction, belt, regeneration, shift, blip, overrun, bypass;
     Track tap, chassis, crunch, wreck, glassBreak, post, jet, fire, scrape, flat, blowout;
     Track tires, skid, harbor, rain, wind, suspension;
+    // The loudest aircraft in earshot. Its roar reuses the spray recording an octave down over the low rumble.
+    Track roar, thunder;
+    int loudest = -1;
     double lastBreak=-1;
     int lastFlatCount=0;
     float lastCrashAge=1.f, lastPulse=0.f;
@@ -535,6 +538,36 @@ class DriveAudio final : public Audio {
         }
     }
 
+    void updateAircraft(const Game& game, float dt, float outside, float cutoff) {
+        const V3 listener = game.camera().p;
+        const auto level = [&](const Airfield::Flight& flight) {
+            const float distance = len(flight.p - listener);
+            constexpr float loudness[]{1.f, 1.5f, .45f, 1.15f};
+            return loudness[int(flight.craft)] * (.06f + flight.power * flight.power) *
+                   (170.f / std::max(170.f, distance)) * (1.f - smooth(1500.f, 2800.f, distance)) *
+                   smooth(0.f, .02f, flight.power);
+        };
+        const auto& flights = game.airfield.flights;
+        int next = 0;
+        for (int i = 1; i < int(flights.size()); ++i)
+            if (level(flights[i]) > level(flights[next]) * (next == loudest ? 1.5f : i == loudest ? .67f : 1.f)) next = i;
+        if (next != loudest && loudest >= 0) {
+            // Let the last one die away before the voices move.
+            const bool quiet = roar.release(master, dt), still = thunder.release(master, dt);
+            if (!quiet || !still) return;
+        }
+        loudest = next;
+        const auto& flight = flights[next];
+        const float distance = len(flight.p - listener), gain = level(flight);
+        const float closing = dot(game.player.velocity - flight.velocity, unit(flight.p - listener));
+        const float doppler = clamp(343.f / (343.f - closing), .75f, 1.35f);
+        // Air swallows the hiss first, which leaves a distant take off as a low growl.
+        const float air = std::min(cutoff, lerp(7000.f, 420.f, std::sqrt(sat(distance / 1800.f))));
+        for (Track* track : {&roar, &thunder}) track->place(flight.p, flight.yaw, flight.pitch);
+        roar.loop(.36f * gain * outside, .52f * doppler * lerp(.8f, 1.f, flight.power), master, dt, air);
+        thunder.loop(.42f * gain * outside, .60f * doppler, master, dt, std::min(air, 1200.f));
+    }
+
 public:
     explicit DriveAudio(AActor* owner) {
         UWorld* world = IsValid(owner) ? owner->GetWorld() : nullptr;
@@ -591,6 +624,8 @@ public:
         rain.load(owner, TEXT("Rain.wav"), false);
         wind.load(owner, TEXT("Wind.wav"), false);
         suspension.load(owner, TEXT("Suspension.wav"));
+        roar.bind(owner, jet.samples(), true, 0);
+        thunder.bind(owner, rumble.samples(), true, 0);
         trafficPCM = Track::read(TEXT("Traffic.wav"));
         const int32 stride = trafficPCM.Num() / TrafficVoices / sizeof(int16) * sizeof(int16);
         for (int i = 0; i < TrafficVoices; ++i) traffic[i].bind(owner, trafficPCM, true, i * stride);
@@ -659,6 +694,7 @@ public:
         const float outside = 1.f - .5f * cabin;
         const float cutoff = lerp(18000.f, 4000.f, cabin);
         updateTraffic(game, dt, outside * duck, cutoff, changed);
+        updateAircraft(game, dt, outside, cutoff);
         const float speed = len(v.velocity.xy());
         impacts(game, dt, speed, cutoff, changed);
         drivetrain(v, s, dt, duck, changed);
