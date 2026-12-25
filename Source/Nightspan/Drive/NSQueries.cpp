@@ -166,16 +166,18 @@ static float crownApproach(const Road& road, float s) {
     const float edge = std::min(s, fromEnd);
     // Ramp paths stay level for the first 75 m of shared pavement.
     if (road.wide()) return smooth(75, 155, edge);
+    float crown = smooth(10, 25, edge);
     if (road.deck == Deck::Viaduct && road.kind == Street::Avenue && !road.path.empty()) {
         // Leave street-level landings on the adjoining street profile.
         // Above them, keep the mouth flat and spread the outer lane's
         // rise over 40 m to keep a fast bike loaded across the crest.
+        // A short deck takes both ends' shape, or it breaks halfway.
         const float mouth = road.halfWidth + MouthInset;
         const float full = mouth + 40;
-        if (edge < full && (s < fromEnd ? road.path.front() : road.path.back()).z > 6)
-            return smooth(mouth, full, edge);
+        if (road.path.front().z > 6) crown = std::min(crown, smooth(mouth, full, s));
+        if (road.path.back().z > 6) crown = std::min(crown, smooth(mouth, full, fromEnd));
     }
-    return smooth(10, 25, edge);
+    return crown;
 }
 
 static float crossSlope(const Road& road, float s, float lateral) {

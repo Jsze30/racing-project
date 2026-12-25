@@ -203,7 +203,8 @@ struct TrafficCar {
     bool forward=true,braking=false;
     V3 p{},velocity{};
     double travelMeters=0; // Longitudinal travel, continuous across connectors and stops.
-    struct { V3 p{}; float yaw=0,pitch=0,steer=0; double travelMeters=0; } previous{}; // Before the last step.
+    V3 stance{}; // Pitch, roll and height of the body on its springs, only out of the lane.
+    struct { V3 p{},stance{}; float yaw=0,pitch=0,steer=0; double travelMeters=0; } previous{}; // Before the last step.
     std::uint32_t color=0;
     int style=0;
     // Connector traversal is owned by the traffic simulation.
@@ -213,6 +214,7 @@ struct TrafficCar {
     float yawRate=0;
     Damage damage{};
     float unseen=0;
+    float yield=0; // Seconds left of giving way at the next junction.
     const Spec& chassis()const;
     bool flatAtMount(int mount) const {
         // The chassis model lays out each side rear first, left before right.
@@ -224,6 +226,7 @@ struct TrafficCar {
     float height()const;
     float mass()const;
 };
+V3 trafficStance(const City& city,const TrafficCar& car);
 Frame trafficFrame(const City& city,const TrafficCar& car);
 struct Race;
 struct Traffic {

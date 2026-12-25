@@ -67,6 +67,27 @@ void stopSign(Geo post,float foot,int detail) {
     plate.text({-.006f,0,-.015f},readAcross,Up,"STOP",.32f,lit(white.color,1.45f),.5f);
 }
 
+// Halfway between a deck's .45 m parapet and its fascia.
+constexpr float ledge=(.45f+Road::walkWidth)*.5f;
+
+// Every arm shares the mouth of the widest one. A rounded curb between narrow
+// arms then swings back past a post set by their edges. Hold it on the walk.
+V3 behindCurb(const City& city,int node,V3 p) {
+    const Junction& j=city.nodes[node];
+    const float cut=city.mouth(node);
+    for (int first:j.roads) for (int second:j.roads) {
+        const Road& a=city.roads[first];
+        const Road& b=city.roads[second];
+        const V2 x=a.outwardAxis(node),y=b.outwardAxis(node),delta=(p-j.p).xy();
+        const V2 radius{cut-b.halfWidth-ledge,cut-a.halfWidth-ledge};
+        if (std::min(radius.x,radius.y)<=0 || cross(x,y)<.9f || dot(delta,x)<=0 || dot(delta,y)<=0) continue;
+        const V2 back{cut-dot(delta,x),cut-dot(delta,y)};
+        const float outside=len(V2{back.x/radius.x,back.y/radius.y});
+        if (outside>1.001f) p=j.p+V3{x*(cut-back.x/outside)+y*(cut-back.y/outside),0};
+    }
+    return p;
+}
+
 // The right-hand corner across the junction supports the cantilever. The
 // crossing approach can use the same post for its lower, near-side repeater.
 Frame farCorner(const City& city,int node,const Road& r,bool elevated) {
@@ -88,18 +109,17 @@ Frame farCorner(const City& city,int node,const Road& r,bool elevated) {
         if (elevated && dot(right(forward),axis)>.9f) turnRight=true;
     }
     if (elevated) {
-        // Midpoint of the quarter-circle return, halfway between the .45 m
-        // parapet and the fascia. A missing arm leaves the straight back of a T.
-        constexpr float ledge=(.45f+Road::walkWidth)*.5f;
+        // Midpoint of the quarter-circle return. A missing arm leaves the
+        // straight back of a T.
         const float cut=city.mouth(node);
         auto corner=[&](float edge) {return cut-(cut-edge-ledge)*std::sqrt(.5f);};
         const float x=through ? corner(width) : width+ledge;
         const float y=turnRight ? corner(farWidth) : farWidth+ledge;
-        return pose(j.p+V3{forward*x+right(forward)*y,0},heading(forward));
+        return pose(behindCurb(city,node,j.p+V3{forward*x+right(forward)*y,0}),heading(forward));
     }
     const float inset=2.1f+.10f*std::abs(width-farWidth);
     const V2 offset=forward*(width+inset)+right(forward)*(farWidth+inset);
-    return pose(j.p+V3{offset,0},heading(forward));
+    return pose(behindCurb(city,node,j.p+V3{offset,0}),heading(forward));
 }
 
 constexpr float aspectSpacing=.44f;
@@ -134,7 +154,7 @@ void signalLayout(const City& city,int node,Mount mount,Head head) {
         float center=std::min(aim,post-.45f);
         const float gap=std::max(1.05f,center-r.laneOffset());
         Frame nearPost=far;
-        nearPost.origin-=far.x*(2*dot(far.origin-j.p,far.x));
+        nearPost.origin=behindCurb(city,node,far.origin-far.x*(2*dot(far.origin-j.p,far.x)));
         bool shared=false;
         for (int other:j.roads) {
             const Road& arm=city.roads[other];

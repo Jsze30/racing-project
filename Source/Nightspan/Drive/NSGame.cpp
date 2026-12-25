@@ -1576,6 +1576,7 @@ Traffic Game::visibleTraffic() const {
     for (TrafficCar& car:shown.cars) {
         const auto& before=car.previous;
         car.p=lerp(before.p,car.p,f);
+        car.stance=lerp(before.stance,car.stance,f);
         car.yaw=interpolateAngle(before.yaw,car.yaw,f);
         car.pitch=lerp(before.pitch,car.pitch,f);
         car.steer=lerp(before.steer,car.steer,f);

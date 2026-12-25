@@ -12,15 +12,27 @@ struct Racer {
 };
 using Racers=std::span<const Racer>;
 
-Frame trafficFrame(const City& city,const TrafficCar& car) {
-    if (car.road<0 || std::size_t(car.road)>=city.roads.size()) return pose(car.p,car.yaw,car.pitch);
-    const float bank=car.node<0 ? city.roads[car.road].bank(car.s)*signOfTravel(car) : 0.f;
-    const Frame lane=pose(car.p,car.yaw,car.pitch,bank);
-    const float fit=car.hold<0 ? 1.f : smooth(.01f,.035f,std::max(std::abs(car.pitch),std::abs(bank)));
-    if (fit==0) return lane;
+static float setback(const City& city,int node,const Road& r);
+
+// Pitch, roll and height that set the wheels on the ground. An even lane needs no samples.
+V3 trafficStance(const City& city,const TrafficCar& car) {
+    float bank=city.roads[car.road].bank(car.s)*signOfTravel(car);
+    if (car.node>=0 && car.progress>0) {
+        // The connector eases one road's bank into the next.
+        const Road& out=city.roads[car.next];
+        const float entry=setback(city,car.node,out);
+        const float exit=out.a==car.node ? out.bank(entry) : -out.bank(out.length()-entry);
+        bank=lerp(bank,exit,car.progress);
+    }
+    const V3 level{car.pitch,bank,0};
+    // A car on its way back stands like the others by the time it reaches its lane.
+    const float loose=car.hold>=0 ? 0.f : car.desired>0 ? smooth(1.f,.6f,car.progress) : 1.f;
+    const float fit=lerp(smooth(.01f,.035f,std::max(std::abs(car.pitch),std::abs(bank))),1.f,loose);
+    if (fit==0) return level;
 
     // A skid can leave one side on the sidewalk. Fit the rendered shell and
     // its wheel mounts together without moving the collision sweep off the road.
+    const Frame lane=pose(car.p,car.yaw,car.pitch,bank);
     const Spec& s=car.chassis();
     float rise=0,fore=0,across=0;
     for (int i=0;i<4;++i) {
@@ -30,14 +42,20 @@ Frame trafficFrame(const City& city,const TrafficCar& car) {
         const Hit hit=city.sample(contact,car.road);
         const float radius=car.flatAtMount(i) ? failedRadius(s,front) : (front ? s.frontRadius : s.rearRadius);
         const float z=city.tireHeight(contact,hit,radius)-car.p.z;
-        if (std::abs(z)>.6f) return lane; // A lower deck cannot support this wheel.
+        if (std::abs(z)>.6f) return level; // A lower deck cannot support this wheel.
         rise+=.25f*z;
         fore+=x*z;
         across-=y*z;
     }
     const float pitch=std::asin(clamp(fore/s.wheelbase,-1.f,1.f));
     const float roll=std::asin(clamp(across/(s.track*std::cos(pitch)),-1.f,1.f));
-    return pose(car.p+Up*(fit*rise),car.yaw,lerp(car.pitch,pitch,fit),lerp(bank,roll,fit));
+    return lerp(level,{pitch,roll,rise},fit);
+}
+
+Frame trafficFrame(const City& city,const TrafficCar& car) {
+    if (car.road<0 || std::size_t(car.road)>=city.roads.size()) return pose(car.p,car.yaw,car.pitch);
+    const V3 stance=car.hold<0 ? car.stance : trafficStance(city,car);
+    return pose(car.p+Up*stance.z,car.yaw,stance.x,stance.y);
 }
 
 static int destination(const Road& r,bool forward) { return forward ? r.b : r.a; }
@@ -345,6 +363,8 @@ static void advance(const City& city,TrafficCar& c,float travel,Rng& rng,double 
     if (c.progress<1) {
         V3 f=unit(derivative(c,c.progress));
         c.p=curve(c,c.progress);
+        // A curve between two grades passes over a crest and through a dip.
+        c.p.z=city.driveHeight(c.p,city.sample(c.p,c.road));
         c.yaw=heading(f.xy());
         c.pitch=std::atan2(f.z,len(f.xy()));
         c.velocity=f*c.speed;
@@ -487,6 +507,10 @@ static bool playerCrossing(const City& city,int node,const TrafficCar& c,const V
     float entry=len(c.p-c.start);
     float horizon=lookahead+std::min(c.speed/6,entry/std::max(1.f,c.speed));
     V2 along=dir(c.yaw), facing=dir(player.yaw);
+    // Whoever overtakes or comes the other way stays out of a lane that runs
+    // straight on. Only a ramp ends in a lane that may already be taken.
+    if (city.roads[c.road].kind!=Street::Ramp && turnDirection(city,c)==0 &&
+        std::abs(dot(along,facing))>.94f) return false;
     if (!city.nodes[node].signal && city.nodes[node].roads.size()>2 &&
         dot(along,facing)<-.7f && dot(along,player.velocity.xy())<0 && turnDirection(city,c)<0) {
         // On an unprotected left, look until our rear clears the opposing lane.
@@ -570,24 +594,30 @@ static bool overlapsLane(const TrafficCar& c,V2 along,float offset,V2 axis,float
     return std::abs(offset)<c.halfWidth()+projectedExtent(right(along),axis,length,width)+clearance;
 }
 
+// From nose at entry to tail clear of the exit, accelerating at 1.5 m/s².
+static float clearingTime(const TrafficCar& c) {
+    const float run=c.arcLength+2*c.halfLength();
+    return 2*run/(c.speed+std::sqrt(c.speed*c.speed+3*run));
+}
+
+static bool racersClear(const City& city,const TrafficCar& c,int node,Racers racers) {
+    // They can sweep up on a car already too close to stop before its turn.
+    if (len(c.p-c.start)<c.speed*c.speed/16) return true;
+    // A race arrives too fast to brake for a car still crossing. Leave the
+    // same two seconds after the whole movement has finished.
+    const float lookahead=racers.size()>1 ? 2+clearingTime(c) : 2.f;
+    for (const Racer& racer:racers) if (playerCrossing(city,node,c,*racer.car,lookahead)) return false;
+    return true;
+}
+
 // Check physical obstructions and existing reservations independently of
 // priority. Only drivers with a clear path and receiving gap can compete.
 static bool movementClear(const City& city,const TrafficCar& c,int node,
                           const std::vector<TrafficCar>& cars,Racers racers) {
+    if (!racersClear(city,c,node,racers)) return false;
     const bool controlled=city.nodes[node].signal || stopRequired(city,node);
     const V2 along=unit((c.end-c.c2).xy());
-    // From nose at entry to tail clear of the exit, accelerating at 1.5 m/s².
-    const float run=c.arcLength+2*c.halfLength();
-    const float clearing=2*run/(c.speed+std::sqrt(c.speed*c.speed+3*run));
-    const float horizon=controlled ? clearing : std::min(2.f,c.arcLength/std::max(1.f,c.speed));
-    // A race arrives too fast to brake for a car still crossing. Leave the
-    // same two seconds after the whole movement has finished.
-    const bool racing=racers.size()>1;
-    const float lookahead=racing ? 2+clearing : 2.f;
-    // The field can sweep up on a car already too close to stop at the bar.
-    const bool committed=racing && len(c.p-c.start)-c.halfLength()<c.speed*c.speed/8;
-    if (!committed)
-        for (const Racer& racer:racers) if (playerCrossing(city,node,c,*racer.car,lookahead)) return false;
+    const float horizon=controlled ? clearingTime(c) : std::min(2.f,c.arcLength/std::max(1.f,c.speed));
     const int lane=controlled ? exitLane(city,c) : -1;
     float required=2*c.halfLength()+standstillGap;
     float room=1e6f;
@@ -721,15 +751,27 @@ static void drive(const City& city,TrafficCar& c,const std::vector<TrafficCar>& 
         }
     }
     float barGap=entry-c.halfLength();
+    float braking=limits.braking;
     bool holdBrake=false;
-    if (c.node<0 && barGap<.25f*c.speed*c.speed+3*c.speed+12) {
-        int node=destination(r,c.forward);
+    int node=destination(r,c.forward);
+    // Nothing crosses where a road only runs on as the next one.
+    const bool seam=c.next>=0 && city.nodes[node].roads.size()==2;
+    if (c.progress==0 && !seam && barGap<.25f*c.speed*c.speed+3*c.speed+12) {
+        // A driver released once goes. One who braked too late waits there.
+        const bool over=c.node>=0;
         const bool stop=stopRequired(city,node);
         const bool atBar=barGap<2.6f;
-        if (stop && atBar && (c.speed==0 || c.hold>0)) c.hold+=dt;
-        if (!canEnter(city,c,cars,racers,barGap,time)) {
-            follow(barGap,0);
-            holdBrake=atBar && c.speed<.24f && (stop || city.nodes[node].signal);
+        if (!over && stop && atBar && (c.speed==0 || c.hold>0)) c.hold+=dt;
+        // The forecast of a weaving racer changes from step to step. Keep giving
+        // way until the junction has looked clear for a moment.
+        if (over ? c.braking && !racersClear(city,c,node,racers) : !canEnter(city,c,cars,racers,barGap,time)) c.yield=.6f;
+        else c.yield-=dt;
+        if (c.yield>0) {
+            follow(barGap,0,true);
+            // The answer can change late. Brake up to twice as hard for it, and
+            // rather stand with the nose over the bar than stop dead.
+            braking*=clamp(c.speed*c.speed/std::max(.1f,2*barGap*braking),1.f,2.f);
+            holdBrake=atBar && c.speed<.24f && (over || stop || city.nodes[node].signal);
         }
     }
     if (entry<std::max(25.f,c.speed*3) && c.next>=0) {
@@ -743,7 +785,7 @@ static void drive(const City& city,TrafficCar& c,const std::vector<TrafficCar>& 
     float v=c.speed, ratio=limits.pace>0 ? v/(c.desired*limits.pace) : 0.f;
     float desiredGap=standstillGap+std::max(0.f,1.5f*v+v*(v-leaderSpeed)/std::sqrt(3.f*limits.braking));
     float pressure=desiredGap/std::max(.1f,gap);
-    float accel=clamp(1.5f*(1-ratio*ratio*ratio*ratio-pressure*pressure),-limits.braking,limits.acceleration);
+    float accel=clamp(1.5f*(1-ratio*ratio*ratio*ratio-pressure*pressure),-braking,limits.acceleration);
     // Following pressure fades to zero as the bumper approaches the gap.
     // Finish braking and stay still until the movement is released.
     if (holdBrake) accel=v>0 ? std::min(accel,-.5f) : 0.f;
@@ -752,7 +794,7 @@ static void drive(const City& city,TrafficCar& c,const std::vector<TrafficCar>& 
     float travel=.5f*(v+next)*dt;
     if (travel>freeSpace) {travel=std::max(0.f,freeSpace);next=0;}
     c.speed=next;
-    c.braking=accel<-.35f || next<.25f;
+    c.braking=accel<(c.braking ? -.1f : -.35f) || next<.25f;
     float previous=c.yaw, pitch=c.pitch;
     advance(city,c,travel,rng,time,cars);
     const float turn=wrapAngle(c.yaw-previous);
@@ -1371,7 +1413,7 @@ void Traffic::tick(const City& city,Vehicle& player,double time,float dt,int lim
     int count=std::min(Capacity,int(cars.size()));
     for (int i=0;i<count;++i) {
         TrafficCar& c=cars[i];
-        c.previous={c.p,c.yaw,c.pitch,c.steer,c.travelMeters};
+        c.previous={c.p,c.stance,c.yaw,c.pitch,c.steer,c.travelMeters};
         DriveLimits limits;
         if (c.damage.revision) {
             const Spec& chassis=c.chassis();
@@ -1391,6 +1433,13 @@ void Traffic::tick(const City& city,Vehicle& player,double time,float dt,int lim
     for (int i=0;i<count;++i) {
         TrafficCar& c=cars[i];
         c.travelMeters+=dot(c.p-c.previous.p,pose({},c.yaw,c.pitch).x);
+        if (c.hold<0) {
+            // The body glides along its own plane and settles on the ground below it through its springs.
+            // Neither a curb nor the first knock out of the lane can jolt it.
+            const V3 up=pose({},c.yaw,c.stance.x,c.stance.y).z;
+            c.stance.z-=dot(c.p-c.previous.p,up)/up.z;
+            c.stance=lerp(c.stance,trafficStance(city,c),1-std::exp(-12*dt));
+        }
         if (c.hold<0 && c.progress>=1) {
             if (c.desired<0) {
                 c.speed=0;

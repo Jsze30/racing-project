@@ -490,6 +490,7 @@ static void releaseLane(TrafficCar& car, const SweepBody& body, const City& city
     // out of a pileup finish that maneuver while the contact is gentle.
     const bool resting=car.hold<0 && hitSpeed<.3f;
     if (resting && car.arcLength>0) return;
+    if (car.hold>=0) car.stance=car.previous.stance=trafficStance(city,car);
     car.p = body.end;
     followRoad(car.p, car.road, city);
     car.yaw = heading(body.last);
