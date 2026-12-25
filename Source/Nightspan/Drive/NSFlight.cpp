@@ -15,10 +15,6 @@ V3 applyInertia(const Frame& b,V3 scale,V3 world) {
     return b.vector({dot(b.x,world)*scale.x,dot(b.y,world)*scale.y,dot(b.z,world)*scale.z});
 }
 
-V3 spinOf(const Vehicle& v) {
-    return Up*v.yawRate-V3{right(dir(v.yaw)),0}*v.pitchRate-v.body().x*v.rollRate;
-}
-
 V3 cg(const Spec& s) {
     return {(s.frontWeight-.5f)*s.wheelbase,0,s.cg};
 }
@@ -40,33 +36,6 @@ void startTumble(Vehicle& v) {
     omega*=std::min(1.f,10.f/std::max(.01f,len(omega)));
     v.angularMomentum=applyInertia(b,radiiSquared(spec(v.model)),omega);
     releaseWheels(v);
-}
-
-void turnBody(Frame& b,V3 delta) {
-    const float a=len(delta);
-    if (a<1.e-7f) return;
-    const V3 axis=delta/a;
-    const float sn=std::sin(a),cs=std::cos(a);
-    const auto turn=[&](V3 x) { return x*cs+axis*((1-cs)*dot(x,axis))+cross(axis,x)*sn; };
-    b.x=unit(turn(b.x));
-    b.z=unit(cross(b.x,turn(b.y)));
-    b.y=cross(b.z,b.x);
-}
-
-void storeAxes(Vehicle& v,const Frame& b,V3 omega) {
-    float yaw=heading(b.x.xy());
-    float pitch=std::atan2(b.x.z,len(b.x.xy()));
-    float roll=std::atan2(dot(b.z.xy(),right(dir(yaw))),dot(b.y.xy(),right(dir(yaw))));
-    // The equivalent set keeps yaw continuous during an end-over-end roll.
-    if (std::abs(wrapAngle(yaw-v.yaw))>.5f*Pi) {
-        yaw=wrapAngle(yaw+Pi);
-        pitch=wrapAngle(Pi-pitch);
-        roll=wrapAngle(roll+Pi);
-    }
-    v.yaw=yaw; v.pitch=pitch; v.roll=roll;
-    v.yawRate=omega.z;
-    v.pitchRate=-dot(omega.xy(),right(dir(yaw)));
-    v.rollRate=-dot(omega,b.x);
 }
 
 void takeLoad(Vehicle& v,const Spec& s,float closing) {
@@ -278,6 +247,37 @@ void tumble(Vehicle& v,const City& city,const Spec& s,float dt) {
 }
 
 } // namespace
+
+V3 spinOf(const Vehicle& v) {
+    return Up*v.yawRate-V3{right(dir(v.yaw)),0}*v.pitchRate-v.body().x*v.rollRate;
+}
+
+void turnBody(Frame& b,V3 delta) {
+    const float a=len(delta);
+    if (a<1.e-7f) return;
+    const V3 axis=delta/a;
+    const float sn=std::sin(a),cs=std::cos(a);
+    const auto turn=[&](V3 x) { return x*cs+axis*((1-cs)*dot(x,axis))+cross(axis,x)*sn; };
+    b.x=unit(turn(b.x));
+    b.z=unit(cross(b.x,turn(b.y)));
+    b.y=cross(b.z,b.x);
+}
+
+void storeAxes(Vehicle& v,const Frame& b,V3 omega) {
+    float yaw=heading(b.x.xy());
+    float pitch=std::atan2(b.x.z,len(b.x.xy()));
+    float roll=std::atan2(dot(b.z.xy(),right(dir(yaw))),dot(b.y.xy(),right(dir(yaw))));
+    // The equivalent set keeps yaw continuous during an end-over-end roll.
+    if (std::abs(wrapAngle(yaw-v.yaw))>.5f*Pi) {
+        yaw=wrapAngle(yaw+Pi);
+        pitch=wrapAngle(Pi-pitch);
+        roll=wrapAngle(roll+Pi);
+    }
+    v.yaw=yaw; v.pitch=pitch; v.roll=roll;
+    v.yawRate=omega.z;
+    v.pitchRate=-dot(omega.xy(),right(dir(yaw)));
+    v.rollRate=-dot(omega,b.x);
+}
 
 void beginFlight(Vehicle& v,const Vehicle& previous,const City& city) {
     if (v.overboard || v.freeMotion()) return;

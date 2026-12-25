@@ -15,6 +15,7 @@ struct SweepBody {
     bool touched = false;
     float shift = 0;
     TrafficCar* car = nullptr;
+    enum class Driver : std::uint8_t { None, Computer, Friend } driver = Driver::None; // Set in a room only.
 
     V2 bias(V2 f) const { return f * shift + right(f) * lean; }
     V2 center() const { return start.xy() + bias(first); }
@@ -368,7 +369,7 @@ static void resolveImpact(SweepBody& a, SweepBody& b, Contact hit, Vehicle& play
     b.velocity -= impulse * b.invMass;
     a.spin = spinA;
     b.spin = spinB;
-    if (a.car) return;
+    if (a.car || a.driver != SweepBody::Driver::None) return;
 
     player.p = a.start;
     player.yaw = heading(a.first);
@@ -550,8 +551,9 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
             if (a.correction <= 0) continue;
             // Rival drivers manage their own spacing. The player and ordinary
             // traffic sweep against them, and traffic can also hit one another.
-            if (i != 0 && !a.car) continue;
-            if (i == 0 || a.touched || a.car->hold < 0) {
+            // In a room a friend can bump them as well.
+            if (i != 0 && !a.car && a.driver == SweepBody::Driver::None) continue;
+            if (i == 0 || (a.car && (a.touched || a.car->hold < 0))) {
                 Contact wall;
                 sweepScenery(wall, city, a, broken, i == 0 && v.freeMotion() ? previous.z : 0.f);
                 if (wall.precedes(hit)) {
@@ -562,7 +564,7 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
             }
             for (int j = i + 1; j < count; ++j) {
                 const SweepBody& b = bodies[j];
-                if (b.correction <= 0) continue;
+                if (b.correction <= 0 || (i != 0 && !a.car && (a.driver == b.driver || b.invMass <= 0))) continue;
                 const V3 d = a.start - b.start;
                 const V3 move = (a.end - b.end) - d;
                 const float range = 6.f + len(move) + (b.invMass > 0 ? 0.f : len(b.half));
@@ -584,8 +586,8 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
         SweepBody& a = bodies[first];
         SweepBody& b = second < 0 ? wall : bodies[second];
         // Body zero is the player. A wall, plane, prop or civilian never wins a chase,
-        // and neither does a touch before the hunter may go.
-        if (first==0 && second>0 && !b.car && b.invMass>0 && grid && grid->tag() && !grid->finished() && grid->clock()>0)
+        // and neither does a touch before the hunter may go. A room's host decides its own.
+        if (first==0 && second>0 && !b.car && b.invMass>0 && grid && grid->tag() && !grid->event && !grid->finished() && grid->clock()>0)
             grid->tagged=true;
         // A breakaway base resists the initial strike, then lets go. Resolve
         // against its free mass and continue sweeping the rest of the step.
@@ -661,7 +663,14 @@ void Traffic::resolveContacts(const City& city, Vehicle& player, V3 previous, co
     // Rivals and aircraft go last, so each one is only ever the struck body of a pair.
     for (std::size_t i = 0; i < opponents; ++i) {
         const auto& rival = grid->rivals[i];
-        bodies[count + 1 + i] = vehicleSweep(rival.car, rival.previous.p, rival.previous.yaw);
+        auto& body = bodies[count + 1 + i];
+        if (!rival.here || !rival.solid) {
+            body.correction = 0; // Nobody to run into.
+            continue;
+        }
+        body = vehicleSweep(rival.car, rival.previous.p, rival.previous.yaw);
+        if (grid->company && rival.driver != Race::Rival::Driver::Host)
+            body.driver = rival.remote() ? SweepBody::Driver::Friend : SweepBody::Driver::Computer;
     }
     std::size_t total = count + 1 + opponents;
     for (const auto& [part, velocity] : movers) {
@@ -679,6 +688,13 @@ void Traffic::resolveContacts(const City& city, Vehicle& player, V3 previous, co
         if (!body.touched) continue;
         auto& rival = grid->rivals[i];
         Vehicle& car = rival.car;
+        if (rival.remote()) {
+            // That Mac solves its own half. Expect the same answer until it arrives.
+            rival.touched = true;
+            rival.shove += body.velocity - car.velocity.xy();
+            rival.swing += body.spin - car.yawRate;
+            continue;
+        }
         // The driver rebuilds its pose from distance and offset each step.
         // Carry over the solved displacement so it cannot snap through us.
         const V2 forward = dir(car.yaw);

@@ -1,6 +1,8 @@
 //! A single local controller. The game owns the listener only while pairing or paired.
 //! The QR fragment never reaches the site hosting the controller. All control packets
 //! go directly between the phone and the Mac in a pinned WebTransport session.
+mod room;
+
 use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr},
     sync::{Arc, Mutex},

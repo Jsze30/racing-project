@@ -232,6 +232,7 @@ Airfield::Airfield(bool busy) {
 }
 
 void Airfield::tick(std::span<const V3> cars,float dt) {
+    time+=dt;
     clock+=dt;
     const bool decide=clock>=.1f;
     if (decide) clock=0;
@@ -367,6 +368,32 @@ void Airfield::tick(std::span<const V3> cars,float dt) {
         const float power=f.stage==Stage::Parked ? 0 : f.stage==Stage::Away && f.s<c.lift+3200 ? 1
                         : f.climbing ? 1 : up ? (f.s>c.touch-6500 ? .4f : .55f) : f.stage==Stage::Push ? .08f : .2f;
         f.power=damp(f.power,power,.7f,dt);
+    }
+}
+
+void Airfield::follow(Airfield host,std::span<const V3> cars,float age) {
+    for (std::size_t i=0;i<flights.size();++i) {
+        Flight& f=host.flights[i];
+        const Circuit& c=circuits()[i];
+        f.craft=flights[i].craft;
+        f.livery=flights[i].livery;
+        f.s=clamp(f.s,0,c.end);
+        f.speed=clamp(f.speed,0,Cruise);
+        f.p={c.at(f.s).p,clamp(f.p.z,Shelf,Shelf+2*Ceiling)};
+    }
+    host.clock=1; // Look out for cars first.
+    do {
+        const float step=clamp(age,FixedDt,.05f);
+        host.tick(cars,step);
+        age-=step;
+    } while (age>0);
+    if (std::abs(time-host.time)>.25) time=host.time;
+    // Small steps would show. Only follow a real change.
+    for (std::size_t i=0;i<flights.size();++i) {
+        const Flight& f=host.flights[i];
+        Flight& mine=flights[i];
+        if (mine.stage!=f.stage || mine.climbing!=f.climbing || std::abs(mine.s-f.s)>.3f+.05f*f.speed ||
+            std::abs(mine.p.z-f.p.z)>1.f || std::abs(mine.wait-f.wait)>.5f) mine=f;
     }
 }
 

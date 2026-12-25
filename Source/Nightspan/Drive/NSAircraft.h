@@ -42,9 +42,12 @@ struct Airfield {
     };
     std::vector<Flight> flights;
     float clock=0;
+    double time=0; // Seconds it has run, which also place the airships.
     explicit Airfield(bool busy=true); // Otherwise every flight still waits at its stand.
     // Cars are the ones that must never be run over.
     void tick(std::span<const V3> cars,float dt);
+    // Keep to the airfield of a room's host, as it was this many seconds ago.
+    void follow(Airfield host,std::span<const V3> cars,float age);
     // World solids and their velocities near a point.
     void solids(V3 near,std::vector<std::pair<Footprint,V3>>& out) const;
 };

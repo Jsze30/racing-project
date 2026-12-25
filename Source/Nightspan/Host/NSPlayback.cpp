@@ -598,6 +598,11 @@ public:
             game.action(Action::EnterRace);
             game.action(Action::Confirm);
         }
+        FString code;
+        if (FParse::Value(args,TEXT("-NightRoom="),code)) {
+            if (code==TEXT("Host")) game.hostRoom();
+            else if (!game.joinRoom(TCHAR_TO_UTF8(*code))) return false;
+        }
         const Vehicle& v = game.player;
         UE_LOG(LogTemp, Display, TEXT("NightDrive %s car=%d road=%d xyz=(%.2f,%.2f,%.2f)m yaw=%.1fdeg frames=%d %s fps=%d warmup=%d dir=%s"),
             *name, int32(v.model)+1, v.road, v.p.x, v.p.y, v.p.z, degrees(v.yaw), count, *timeStatus(game), fps, warmup, *directory);
@@ -605,6 +610,8 @@ public:
     }
 
     void frame(Game& game, float& delta, Controls& controls, uint64 inputStart) override {
+        // A room's clock is real time.
+        const float step = game.room.phase==Room::Alone ? 1.f / fps : delta;
         delta = 0;
         controls = {};
         if (game.requestQuit) return;
@@ -662,6 +669,17 @@ public:
             UE_LOG(LogTemp, Display, TEXT("NightDrive completed=%d/%d sim=%.3fs wall=%.3fs car=%d xyz=(%.2f,%.2f,%.2f)m speed=%.2fkm/h gear=%d %s weather=%s weatherFixed=%d cloud=%.3f rain=%.3f wet=%.3f phase=%.3fs%s"),
                 index, count, game.seconds, now-started, int32(v.model)+1, v.p.x, v.p.y, v.p.z, v.kmh(), v.gear, *timeStatus(game),
                 weatherTokens[weather.preset()], int32(weather.fixed), weather.cloud, weather.rain, weather.wet, weather.phase, *paceStatus);
+            const Room& room = game.room;
+            if (room.phase != Room::Alone) {
+                UE_LOG(LogTemp, Display, TEXT("NightRoom phase=%d code=%s self=%d members=%d direct=%d clock=%.3f event=%d mode=%d elapsed=%.3f place=%d"),
+                    int32(room.phase), *FString::ConstructFromPtrSize(room.code.data(), room.coded() ? Room::CodeLength : 0), room.self,
+                    room.members, room.direct, room.clock, int32(game.race.event), int32(game.race.mode), game.race.elapsed, game.race.place);
+                for (int slot = 0; slot < game.race.company; ++slot) {
+                    const auto& rival = game.race.rivals[slot];
+                    if (rival.person()) UE_LOG(LogTemp, Display, TEXT("NightRoom friend=%d ping=%d xyz=(%.2f,%.2f,%.2f)m speed=%.2fkm/h progress=%.1f"),
+                        room.seat(slot), int32(room.ping[room.seat(slot)]), rival.car.p.x, rival.car.p.y, rival.car.p.z, rival.car.kmh(), rival.progress.distance);
+                }
+            }
         }
         if (index == count) {
 #if UE_BUILD_DEVELOPMENT && UE_GAME
@@ -670,7 +688,7 @@ public:
             game.requestQuit = true;
             return;
         }
-        delta = 1.f / fps;
+        delta = step;
         if (const V2* point = cursor.Find(index)) game.pointer = *point;
         if (!keys.IsEmpty()) dispatchKeys(game, inputStart);
         else if (!inputs.IsEmpty()) controls = inputs[index];

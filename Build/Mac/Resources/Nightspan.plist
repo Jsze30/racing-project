@@ -5,7 +5,7 @@
     <key>CFBundleDisplayName</key>
     <string>Nightspan</string>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>Connect to the phone you pair for steering, braking and accelerating on this Wi-Fi network.</string>
+    <string>Connect to your phone as a controller and to friends who play on this Wi-Fi network.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
 </dict>

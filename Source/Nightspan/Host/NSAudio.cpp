@@ -481,7 +481,8 @@ class DriveAudio final : public Audio {
         for (const TrafficCar& car : game.traffic.cars)
             consider({car.id, car.p, car.velocity, car.yaw, car.pitch, car.speed}, 80.f, 1.f);
         const Race& event = game.race;
-        for (int i = 0; event.active && i < int(event.opponents()); ++i) {
+        for (int i = 0; i < int(event.opponents()); ++i) {
+            if (!event.rivals[i].here) continue;
             const Vehicle& car = event.rivals[i].car;
             consider({-1 - i, car.p, car.velocity, car.yaw, car.pitch, 0.f, 0.f, &car}, 140.f, .25f);
         }
@@ -523,7 +524,9 @@ class DriveAudio final : public Audio {
             float air = cutoff;
             if (car.rival) {
                 const Spec& s = spec(car.rival->model);
-                const float rpm = event.tag() ? car.rival->rpm : courseRevs(*car.rival, gears[index]);
+                // A friend's engine speed is the real one.
+                const bool real = event.tag() || event.rivals[-1 - car.id].person();
+                const float rpm = real ? car.rival->rpm : courseRevs(*car.rival, gears[index]);
                 const float revs = rpm / s.redline;
                 const float effort = .2f * car.rival->accelDemand + .3f * revs;
                 // Leave room for Doppler below the engine's pitch ceiling of two.

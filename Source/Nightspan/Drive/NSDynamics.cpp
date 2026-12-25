@@ -368,9 +368,9 @@ static float crossFall(const Vehicle& v, const Spec& s, const std::array<TirePat
 }
 
 // Turn that a full key or tilt asks for on a bank, given what holds on the level and there. Tires pressed into
-// a steep bank would take several times as much, which nobody could steer with.
-static float bankedLock(float level, float banked, float slope) {
-    return std::min(banked, level * (1.f + 1.35f * std::max(0.f, slope)));
+// a steep bank would take several times as much, which nobody could steer with. Flat out it takes more to stay on it.
+static float bankedLock(float level, float banked, float slope, float speed) {
+    return std::min(banked, level * (1.f + lerp(1.35f, 4.f, smooth(85.f, 115.f, speed)) * std::max(0.f, slope)));
 }
 
 // Direct bar steering at walking speed, countersteering as the rider
@@ -427,7 +427,7 @@ static float steerWheels(Vehicle& v, const Spec& s, const Controls& c, V2 veloci
         // Ask for a curvature the tires can actually sustain. Follow the front
         // contact's direction as the car turns, trimming lock as yaw builds.
         const float inward = std::copysign(fall, c.steer * fall);
-        const float grip = bankedLock(mu * Gravity, bankedGrip(mu, inward), inward);
+        const float grip = bankedLock(mu * Gravity, bankedGrip(mu, inward), inward, speed);
         const float turn = std::min(std::tan(lock) / s.wheelbase, .94f * grip / std::max(1.f, speed2));
         const float demand = c.steer * (1.f + .62f * (1.f - std::abs(c.steer)));
         // Feed the turn in at speed, so the nose settles into a bend instead
@@ -496,7 +496,7 @@ static float steerWheels(Vehicle& v, const Spec& s, const Controls& c, V2 veloci
     float hold = std::min(leanLimit, .9f * mu);
     if (fall != 0.f) {
         const float inward = std::copysign(fall, c.steer * fall);
-        hold = bankedLock(hold, bankedGrip(hold, inward) / Gravity, inward);
+        hold = bankedLock(hold, bankedGrip(hold, inward) / Gravity, inward, speed);
     }
     float lean = lerp(directLean, std::atan(demand * hold), riding);
     if (slide > 0.f) {
@@ -1049,7 +1049,7 @@ float tiltSteer(const Spec& s, const Handling& handling, float speed, float wet,
     const float pace = lerp(.8f, 1.f, smooth(7.f, 16.f, v)) * std::pow(std::min(1.f, 30.f / v), .1f);
     const float yaw = 1.45f * pace * std::pow(travel, 1.25f);
     const float lock = std::tan(radians(lerp(42.f, 34.f, smooth(8.f, 22.f, v)))) / s.wheelbase;
-    const float corner = bankedLock(cornerLimit(s, handling, v, wet), cornerLimit(s, handling, v, wet, slope), slope);
+    const float corner = bankedLock(cornerLimit(s, handling, v, wet), cornerLimit(s, handling, v, wet, slope), slope, v);
     const float share = std::min(1.f, yaw / std::min(v * lock, corner / v));
     // Undo the quick first part of the car's own steering.
     const float rack = s.bike ? share : (1.62f - std::sqrt(2.6244f - 2.48f * share)) / 1.24f;

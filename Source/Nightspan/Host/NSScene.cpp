@@ -701,9 +701,11 @@ class StreamedScene final : public Scene {
     // A closed road replaces the eight nearby traffic slots with garage vehicles.
     // Limit the number of simultaneous model builds and only upload one at a time.
     // The starting clock waits for this pass just as it waits for the local streets.
+    // Friends keep their slots between events, and nobody waits for a car they change on the way.
     void updateGrid(const Game& game,V3 eye,bool qualityChanged) {
         gridReady=true;
-        if (!game.race.active) {
+        const bool waits=game.race.active && (!game.race.event || game.race.elapsed<0);
+        if (!game.race.opponents()) {
             if (!onGrid) return;
             for (auto& slot:passing) {
                 if (!slot.shell) continue;
@@ -735,14 +737,33 @@ class StreamedScene final : public Scene {
             if (qualityChanged) slot.racer.reset();
             busy+=slot.bake.IsValid();
         }
+        const auto hide=[](TrafficComponents& slot) {
+            if (!slot.shell) return;
+            slot.shell->SetVisibility(false);
+            for (auto* tire:slot.tires) tire->SetVisibility(false);
+            for (auto* ring:slot.rings) if (ring) ring->SetVisibility(false);
+        };
         bool uploaded=false;
-        for (std::size_t i=0;i<game.race.opponents();++i) {
+        for (std::size_t i=0;i<passing.size();++i) {
             auto& slot=passing[i];
+            if (i>=game.race.opponents() || !game.race.rivals[i].here) {
+                hide(slot);
+                if (slot.bake.IsValid() && slot.bake.IsReady()) {
+                    slot.bake=TFuture<FleetMesh>();
+                    slot.racer.reset();
+                    --busy;
+                }
+                continue;
+            }
             const auto& rival=game.race.rivals[i];
             const Model id=rival.car.model;
             const int paint=rival.finish;
             if (slot.racer!=id || slot.paint!=paint) {
-                if (busy>=(high ? 3 : 2)) { gridReady=false; continue; }
+                if (busy>=(high ? 3 : 2) || (slot.bake.IsValid() && !slot.bake.IsReady())) {
+                    if (rival.person()) hide(slot);
+                    gridReady=!waits;
+                    continue;
+                }
                 allocateCar(slot);
                 slot.racer=id;
                 slot.paint=paint;
@@ -758,7 +779,11 @@ class StreamedScene final : public Scene {
                 ++busy;
             }
             if (slot.bake.IsValid()) {
-                if (uploaded || !slot.bake.IsReady()) { gridReady=false; continue; }
+                if (uploaded || !slot.bake.IsReady()) {
+                    if (rival.person()) hide(slot);
+                    gridReady=!waits;
+                    continue;
+                }
                 const auto& fleet=slot.bake.Get();
                 upload->set(slot.shell,fleet.body);
                 slot.shell->SetCastShadow(high);
@@ -802,7 +827,7 @@ class StreamedScene final : public Scene {
             const auto* flight=i<flights ? &game.airfield.flights[i] : nullptr;
             const int hull=int(i-flights);
             const double late=game.accumulator-FixedDt;
-            const Frame frame=flight ? flight->frame(late) : blimpFrame(hull,game.seconds+late);
+            const Frame frame=flight ? flight->frame(late) : blimpFrame(hull,game.airfield.time+late);
             const float range=len(frame.origin-eye)*(quality==Quality::High ? 1.f : 1.5f);
             // A tenth of slack on the way out keeps a plane near a boundary from flickering between levels.
             const auto level=[&](float near,float far) { return range<near ? 0 : range<far ? 1 : 2; };
@@ -830,7 +855,7 @@ class StreamedScene final : public Scene {
                 plane.next=-1;
                 uploaded=true;
             }
-            if (plane.detail<0 || (plane.next==0 && plane.detail>0)) planesReady=false;
+            if (plane.detail<0 || (plane.next==0 && plane.detail>0 && !game.room.together())) planesReady=false; // Friends drive on meanwhile.
             if (plane.detail<0) continue;
             std::size_t part=0;
             upload->place(plane.parts[part++],frame);
@@ -1008,7 +1033,7 @@ class StreamedScene final : public Scene {
         const bool viewChanged = (raining || game.photoView()) &&
             (len2(lens.p - lastLens.p) != 0.f || lens.yaw != lastLens.yaw || lens.pitch != lastLens.pitch ||
              lens.roll != lastLens.roll || lens.fov != lastLens.fov);
-        if (gridReady && planesReady && onGrid==game.race.active && !newShape && !qualityChanged && !viewChanged && lastTime == sampleTime
+        if (gridReady && planesReady && onGrid==(game.race.opponents()>0) && !newShape && !qualityChanged && !viewChanged && lastTime == sampleTime
             && game.weather.rain == lastWeather.rain && game.weather.wet == lastWeather.wet && daylight == lastDaylight
             && lastFov == fov && lastExterior == exterior && len2(focus - car.p) == 0.f) return;
         motion.mesh.vertices.clear();
@@ -1021,7 +1046,7 @@ class StreamedScene final : public Scene {
         const int detail = quality == Quality::High ? 0 : 1;
         // On a race grid all rigid slots belong to competitors. Keep every
         // civilian in the moving mesh, including traffic close to the camera.
-        const auto slots=std::span(nearby).first(game.race.active ? 0 : nearby.size());
+        const auto slots=std::span(nearby).first(game.race.opponents() ? 0 : nearby.size());
         const auto placed = movingScene(motion,parts,*city,car,game.traffic,game.seconds,interior,
                                         detail,finish,eye,fov,slots,game.weather.wet,daylight);
         updateGrid(game,eye.origin,qualityChanged);

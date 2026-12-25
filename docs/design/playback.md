@@ -76,6 +76,7 @@ The analog samples enter the simulation after device processing, so this check c
 | `-NightTake=westbound` | Put captures inside a named subfolder using up to 64 letters, digits, dashes or underscores. |
 | `-NightMix -NonRealtimeAudio` | Save the packaged Development game's stereo output as `Mix.wav` beside the captures on drives up to 30 seconds. |
 | `-NightLength=240` | Set the total playback frame count, including all requested frames. |
+| `-NightRoom=Host` | Open a [room](../../README.md#play-together) and log its code, or enter a room with `-NightRoom=` and the code, running in real time instead of fixed steps. |
 | `-NightInput=drive.csv` | Read one analog input row per playback frame from `Saved/Inputs/drive.csv` instead of using scripted controls and menu actions. |
 | `-NightKeys=0.G,8.Seven,18.SpaceBar,35.W.90` | Open the garage, select the P1, confirm and hold the throttle for 90 frames. |
 | `-NightPointer=12.550.500,34.400.520` | Move the in-game pointer to 55% across and 50% down on frame 12, then 40% across and 52% down on frame 34. |

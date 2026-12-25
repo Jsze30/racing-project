@@ -1,6 +1,70 @@
 #include "NSGame.h"
 
 namespace night {
+namespace {
+
+// Use the map jump's parked step to reject missing tire contact
+// and any push from a wall, rail or other solid.
+bool parks(const City& city,Model model,const Spawn& spawn,float wet) {
+    Vehicle probe=spawnVehicle(model,spawn);
+    integrateVehicle(probe,{},city,FixedDt,wet);
+    for (int i=0;i<4;i+=spec(model).bike ? 2 : 1)
+        if (!probe.wheels[i].contact) return false;
+    constrainVehicle(probe,city,spawn.p,FixedDt);
+    return probe.road==spawn.road && std::abs(probe.p.z-spawn.p.z)<.35f &&
+           len2(probe.p.xy()-spawn.p.xy())<1.e-6f;
+}
+
+} // namespace
+
+// With more than one hunter the rest wait in rows behind the first two cars,
+// back along the street and round the corner if need be.
+std::vector<Spawn> Game::chasePack(const std::array<Spawn,2>& front,V3 line,std::span<const Model> models) const {
+    std::vector<Spawn> pack(front.begin(),front.end());
+    const std::size_t total=pack.size()+models.size();
+    const auto add=[&](const Spawn& spawn) {
+        if (pack.size()==total) return;
+        const Model model=models[pack.size()-front.size()];
+        for (const Spawn& other:pack) {
+            const V2 gap=rotate((spawn.p-other.p).xy(),-other.yaw);
+            const float along=std::abs(std::cos(spawn.yaw-other.yaw)),reach=.5f*spec(model).length;
+            if (std::abs(gap.x)<3.6f+lerp(1.3f,reach,along) && std::abs(gap.y)<1.6f+lerp(reach,1.3f,along) &&
+                std::abs(spawn.p.z-other.p.z)<3.f) return;
+        }
+        if (parks(*city,model,spawn,weather.wet)) pack.push_back(spawn);
+    };
+    struct Leg {int road; float s,travel,covered;};
+    std::vector<Leg> legs;
+    const Hit here=city->sample(front[0].p,front[0].road);
+    if (here.valid()) legs.push_back({here.road,here.s,dot(here.tangent.xy(),dir(front[0].yaw))>0 ? -1.f : 1.f,0});
+    for (std::size_t n=0;n<legs.size() && n<24 && pack.size()<total;++n) {
+        const Leg leg=legs[n];
+        const Road& road=city->roads[leg.road];
+        const float lo=junctionSetback(*city,road,road.a)+4.f,hi=road.length()-junctionSetback(*city,road,road.b)-4.f;
+        const float end=leg.travel>0 ? road.length() : 0.f;
+        for (float d=0;d<std::abs(end-leg.s) && pack.size()<total;d+=2.f) {
+            const float s=leg.s+leg.travel*d;
+            if (s<lo || s>hi) continue;
+            const V2 tangent=unit(road.tangent(s).xy());
+            const float facing=dot(tangent,(line-road.at(s)).xy())<0 ? -1.f : 1.f;
+            for (float side:{1.f,-1.f}) for (int lane=0;lane<road.lanes;++lane)
+                if (side>0 || !road.oneWay)
+                    add({road.surface(s,side*facing*road.laneOffset(lane)),heading(tangent*facing),leg.road});
+        }
+        const int node=leg.travel>0 ? road.b : road.a;
+        const float covered=leg.covered+std::abs(end-leg.s);
+        if (node<0 || covered>200.f) continue;
+        for (int arm:city->nodes[node].roads) {
+            if (arm==city->garage.road || std::any_of(legs.begin(),legs.end(),[&](const Leg& old) {return old.road==arm;})) continue;
+            const float start=city->roads[arm].a==node ? 0.f : city->roads[arm].length();
+            legs.push_back({arm,start,start>0 ? -1.f : 1.f,covered});
+        }
+    }
+    // Nowhere left behind them: any clear lane will do.
+    for (float reach=40.f;pack.size()<total && reach<2000.f;reach+=20.f) add(waypoint(line.xy()+dir(reach)*reach));
+    while (pack.size()<total) pack.push_back(city->garage);
+    return pack;
+}
 
 // Line both cars up side by side on the nearest straight, facing the way the
 // player was. The player takes the first place.
@@ -11,17 +75,7 @@ std::array<Spawn,2> Game::chaseGrid() const {
     const Spec& vehicle=spec(model);
     const float setback=vehicle.nose+.8f;
 
-    // Use the map jump's parked step to reject missing tire contact
-    // and any push from a wall, rail or other solid.
-    const auto clear=[&](const Spawn& spawn) {
-        Vehicle probe=spawnVehicle(model,spawn);
-        integrateVehicle(probe,{},*city,FixedDt,weather.wet);
-        for (int i=0;i<4;i+=vehicle.bike ? 2 : 1)
-            if (!probe.wheels[i].contact) return false;
-        constrainVehicle(probe,*city,spawn.p,FixedDt);
-        return probe.road==spawn.road && std::abs(probe.p.z-spawn.p.z)<.35f &&
-               len2(probe.p.xy()-spawn.p.xy())<1.e-6f;
-    };
+    const auto clear=[&](const Spawn& spawn) {return parks(*city,model,spawn,weather.wet);};
 
     struct Place {float score; int road; float s,travel;};
     std::vector<Place> places;

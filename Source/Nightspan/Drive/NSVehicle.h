@@ -163,6 +163,9 @@ struct Vehicle {
     bool freeMotion() const {return freeTime>=0;}
     Frame body()const{return pose(p+Up*heave,yaw,pitch,roll);}
 };
+V3 spinOf(const Vehicle& v); // Angular velocity in world axes.
+void turnBody(Frame& b,V3 delta); // Rotate by a small vector of radians in world axes.
+void storeAxes(Vehicle& v,const Frame& b,V3 omega);
 void beginFlight(Vehicle& v,const Vehicle& previous,const City& city);
 void advanceFlight(Vehicle& v,const City& city,const Controls& controls,float dt);
 Vehicle spawnVehicle(Model model,const Spawn& where);

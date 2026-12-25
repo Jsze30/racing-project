@@ -1,6 +1,7 @@
 #include "Host/NightspanGameMode.h"
 #include "Host/NSPlayback.h"
 #include "Host/NSPhone.h"
+#include "Host/NSRoomBridge.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/SceneComponent.h"
@@ -12,6 +13,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerInput.h"
 #include "GenericPlatform/GenericApplication.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformMemory.h"
@@ -142,6 +144,30 @@ void buttons(APlayerController& pc, Game& game) {
         game.action(Action::Back);
         return;
     }
+    const FKey numbers[] = {EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,
+                            EKeys::Six,EKeys::Seven,EKeys::Eight,EKeys::Nine};
+    static_assert(UE_ARRAY_COUNT(numbers)==GarageShortcuts);
+    if (game.screen==Screen::Room) {
+        if (shortcut && pc.WasInputKeyJustPressed(EKeys::C)) game.action(Action::CopyCode);
+        if (shortcut && pc.WasInputKeyJustPressed(EKeys::V)) game.action(Action::PasteCode);
+        if (game.codeEntry) {
+            // Every key belongs to the code, so none of the shortcuts below apply.
+            for (const char c : Room::Alphabet)
+                if (pressed(c<='9' ? numbers[c-'1'] : FKey(FName(FString::Chr(c))))) game.typeCode({&c,1});
+            if (pressed(EKeys::BackSpace) || pressed(EKeys::Gamepad_FaceButton_Left)) game.action(Action::EraseCode);
+            if (pressed(EKeys::Enter)) game.action(Action::JoinRoom);
+            else if (pressed(EKeys::SpaceBar) || pressed(EKeys::Gamepad_FaceButton_Bottom)) game.action(Action::Confirm);
+            else if (pressed(EKeys::Up) || pressed(EKeys::Gamepad_DPad_Up)) game.action(Action::Prev);
+            else if (pressed(EKeys::Down) || pressed(EKeys::Gamepad_DPad_Down)) game.action(Action::Next);
+            else if (pressed(EKeys::Left) || pressed(EKeys::Gamepad_DPad_Left)) game.action(Action::Left);
+            else if (pressed(EKeys::Right) || pressed(EKeys::Gamepad_DPad_Right)) game.action(Action::Right);
+            return;
+        }
+    }
+    if (pressed(EKeys::N)) {
+        game.action(Action::PlayTogether);
+        return;
+    }
     if (pressed(EKeys::P)) {
         game.action(Action::PairPhone);
         return;
@@ -179,9 +205,6 @@ void buttons(APlayerController& pc, Game& game) {
     if (pressed(EKeys::H)) game.action(Action::Hud);
     if (pressed(EKeys::O)) game.action(Action::Photo);
     if (pressed(EKeys::F6)) game.action(Action::QualitySwitch);
-    const FKey numbers[] = {EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,
-                            EKeys::Six,EKeys::Seven,EKeys::Eight,EKeys::Nine};
-    static_assert(UE_ARRAY_COUNT(numbers)==GarageShortcuts);
     for (int i = 0; i < GarageShortcuts; ++i) {
         if (!pressed(numbers[i])) continue;
         if (game.inMap() && i<int(destinations().size())) game.select(i);
@@ -218,6 +241,7 @@ struct FNightspanRuntime {
     TUniquePtr<night::host::Audio> audio;
     TSharedPtr<ISceneViewExtension> upscaler = night::host::createUpscaler();
     night::host::PhoneController phone;
+    night::host::RoomBridge room;
 #if !UE_BUILD_SHIPPING
     TUniquePtr<night::host::Playback> playback = night::host::createPlayback(game);
 #endif
@@ -229,6 +253,8 @@ struct FNightspanRuntime {
     bool pointerDown = false, dragging = false, rightDrag = false;
     bool tuningChanged = false;
     bool updateNotice = false;
+    std::optional<night::Action> stickMove; // A stick held to one side of the code's letters, and when it moves on.
+    float stickWait = 0;
     bool enteringMap = false, pinDrag = false;
     float pinHeld = 0; // Seconds the keys have been moving the pin.
     night::V2 idlePointer{-2,-2}; // Where the mouse rested when the keys took over.
@@ -278,6 +304,18 @@ struct FNightspanRuntime {
         const bool shortcut = keyboardShortcut(pc);
         const auto held = [&](const FKey& key) {return !shortcut && pc.IsInputKeyDown(key);};
         const auto pressed = [&](const FKey& key) {return (!shortcut || key.IsGamepadKey()) && pc.WasInputKeyJustPressed(key);};
+        if (game.codeEntry) {
+            const V2 push{rawAxis(pc,EKeys::Gamepad_LeftX),-rawAxis(pc,EKeys::Gamepad_LeftY)};
+            std::optional<Action> move;
+            if (len2(push)>.5f*.5f) move = std::abs(push.x)>std::abs(push.y) ?
+                (push.x>0 ? Action::Right : Action::Left) : push.y>0 ? Action::Next : Action::Prev;
+            stickWait -= dt;
+            if (move && (move!=stickMove || stickWait<=0)) {
+                stickWait = move==stickMove ? .13f : .38f;
+                game.action(*move);
+            }
+            stickMove = move;
+        }
         const float scroll = rawAxis(pc,EKeys::MouseWheelAxis);
         const float wheel = scroll != 0 ? clamp(scroll,-2.f,2.f) :
             float(pressed(EKeys::MouseScrollUp))-float(pressed(EKeys::MouseScrollDown));
@@ -456,7 +494,7 @@ struct FNightspanRuntime {
             game.action(button->action);
         } else if (button->action == Action::Select) {
             game.select(button->index);
-            if (game.screen == Screen::Pause || (game.screen == Screen::Handling && button->index >= Handling::Count))
+            if (game.screen == Screen::Pause || game.screen == Screen::Room || (game.screen == Screen::Handling && button->index >= Handling::Count))
                 game.action(Action::Confirm);
         } else {
             game.action(button->action);
@@ -572,12 +610,16 @@ struct FNightspanRuntime {
         const float duration = FMath::Min(delta,.125f);
         const float tapEnd = keyPresses.IsEmpty() ? 0.f : FMath::Min(duration,night::FixedDt);
         float applied = 0;
+        const double clock = game.room.clock;
+        const auto advance = [&](float until, const night::Controls& controls) {
+            // The room's clock is for the end of the whole frame.
+            game.room.clock = clock-(duration-until);
+            game.frame(until-applied, controls);
+            applied = until;
+        };
         auto applyTap = [&](float until, TConstArrayView<FInputKeyEventArgs> later) {
             const float end = FMath::Min(until,tapEnd);
-            if (end > applied) {
-                game.frame(end-applied, readControls(driver, look, game, menuKeys, later, keyPresses));
-                applied = end;
-            }
+            if (end > applied) advance(end, readControls(driver, look, game, menuKeys, later, keyPresses));
         };
         for (int32 i=0; i<events.Num(); ++i) {
             const auto& key = events[i];
@@ -588,10 +630,10 @@ struct FNightspanRuntime {
             const float until = FMath::Min(duration, float(elapsed));
             applyTap(until, events.RightChop(i));
             if (until <= applied) continue;
-            game.frame(until-applied, readControls(driver, look, game, menuKeys, events.RightChop(i)));
-            applied = until;
+            advance(until, readControls(driver, look, game, menuKeys, events.RightChop(i)));
         }
         applyTap(duration, {});
+        game.room.clock = clock;
         return duration-applied;
     }
 
@@ -859,6 +901,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     const auto OldFinishes = Game.finishes;
     float AudioDelta = DeltaSeconds;
     const bool Ready = !State.scene || State.scene->ready();
+    State.room.receive(Game);
     if (Ready) {
         const uint64 PreviousInput = State.inputStart;
         State.inputStart = FPlatformTime::Cycles64();
@@ -926,7 +969,11 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
             UE_LOG(LogTemp, Display, TEXT("Nightspan ready to drive"));
             State.started = true;
         }
+    } else if (Game.room.together()) {
+        // Friends don't wait while the streets around a new place load.
+        Game.frame(DeltaSeconds, {});
     }
+    State.room.send(Game);
     State.pointerStart.Reset();
     State.pointerEnd.Reset();
     State.keyPresses.Reset();
@@ -938,6 +985,15 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     if (Game.requestQuit) {
         FPlatformMisc::RequestExit(false);
         return;
+    }
+    if (std::exchange(Game.requestCopy,false) && Game.room.coded()) {
+        FPlatformApplicationMisc::ClipboardCopy(*FString::ConstructFromPtrSize(Game.room.code.data(), Game.room.code.size()));
+        Game.notify("Code copied");
+    }
+    if (std::exchange(Game.requestPaste,false)) {
+        FString Text;
+        FPlatformApplicationMisc::ClipboardPaste(Text);
+        Game.pasteCode(TCHAR_TO_UTF8(*Text.Left(64)));
     }
     if (Game.requestUpdate) {
         FPlatformProcess::LaunchURL(*(Releases + TEXT("/latest/download/Nightspan-Mac.dmg")), nullptr, nullptr);

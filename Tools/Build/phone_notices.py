@@ -3,9 +3,9 @@
 
 Run after the locked Mac build, with the same Cargo, rustc and default features.
 Supply --output DIR to publish a fresh directory, or omit it for an audit.
-The supplements directory holds the three reviewed UTF-8 documents below and
+The supplements directory holds the reviewed UTF-8 documents below and
 SHA256SUMS in shasum -a 256 format, with plain filenames. One document may
-contain multiple notices. Both wtransport crates share one upstream revision.
+contain multiple notices, and crates of one project can share a document.
 Review the selected packages, header exceptions and pins on dependency updates.
 """
 
@@ -25,16 +25,37 @@ from pathlib import Path
 MANIFEST = Path("Source/Phone/Cargo.toml")
 TARGET = "aarch64-apple-darwin"
 REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
-LOCK_HASH = "bcdcd43b3f6a7158aeb46d41473e40386ee785d942323033d89aa54c73c3474e"
-INVENTORY_HASH = "d44a1646cd5570b1cb7ef463146db281f6dbfe5db4835b32e08d8d2054bb97c4"
+LOCK_HASH = "93d24efef4bf6c4446ef8587768d485b41fd8c52a2b40fd7c8c86d68948b54c4"
+INVENTORY_HASH = "bb311bb409a8ce56cb022b013ea82bc7fd0a797c3ecfd710c75bf6593b0203f0"
 RUST_COMMIT = "58cf8f9c35b355199727627d07ae34a4e2846d67"
 RUST_DOCS_HASH = "086590fb484d41b2bdc89294ddd06a9be920422ac469c48368293dea166cc90a"
 WTRANSPORT = ("wtransport-0.7.2.txt", "d022a6ad5f6260cb526e06d8ca42d09516ce6440")
+IROH = ("iroh-1.7.0.txt", "21eba9a79aacee3542db5ca2e820c8414e36f26f")
 EXTERNAL = {
     "wtransport-0.7.2": WTRANSPORT,
     "wtransport-proto-0.7.2": WTRANSPORT,
     "httlib-huffman-0.3.4": ("httlib-huffman-0.3.4.txt", "b7e958aa0f7e0a9a10d8b31f1a782863e85542f8"),
     "asn1-rs-impl-0.2.0": ("asn1-rs-impl-0.2.0.txt", "a20e5f7319c896737ad0f2557037817b91ad854f"),
+    "acto-0.8.2": ("acto-0.8.2.txt", "bfe9c1411ac70998521b4eac52dae96b78c485e5"),
+    "enum-assoc-1.5.0": ("enum-assoc-1.5.0.txt", "495d2f25a34ae94f866e91a5538871915d97e82c"),
+    "iroh-base-1.7.0": IROH,
+    "iroh-dns-1.7.0": IROH,
+    "iroh-mdns-address-lookup-0.6.1": (
+        "iroh-mdns-address-lookup-0.6.1.txt",
+        "0f5f547cc65514e4537d4e66f776319ea8e30a2e",
+    ),
+    "iroh-metrics-derive-1.0.1": (
+        "iroh-metrics-derive-1.0.1.txt",
+        "a9afb7cd49bb3804fffefec61647993851f9b8c8",
+    ),
+    "n0-error-macros-1.0.3": ("n0-error-macros-1.0.3.txt", "43c4be4c27ad4601b722ad2b97dc85b768756ac9"),
+    "netwatch-0.20.3": ("netwatch-0.20.3.txt", "900a2e64d244f21bbf0dfd610506d511fae5a45a"),
+    "block2-0.6.2": ("objc2.txt", "b4167b582b2f75f9a1be75495c41b765344fd03c"),
+    "dispatch2-0.3.1": ("objc2.txt", "8852b424193ca41602281b3d7540d7c8ed51e49a"),
+    "objc2-0.6.5": ("objc2.txt", "d7d2fa23ceaa5e6096c923b081040e5d81b3b9df"),
+    "objc2-core-foundation-0.3.2": ("objc2.txt", "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b"),
+    "objc2-encode-4.1.0": ("objc2.txt", "8d214f5477365ffcbcbb7de058c86ed9a518efb7"),
+    "objc2-system-configuration-0.3.2": ("objc2.txt", "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b"),
 }
 NOTICE = re.compile(
     r"(?:LICEN[CS]E|COPYING|COPYRIGHT|NOTICES?|UNLICENSE|THIRD_PARTY)(?:[._-].*)?", re.IGNORECASE
@@ -94,7 +115,7 @@ def packages():
             require(pkg["source"] == REGISTRY and label not in result, f"Ambiguous source for {label}")
             require(pkg["license"], f"Missing license declaration for {label}")
             result[label] = (pkg, checksums[name, version])
-    require(result.keys() == selected and len(selected) == 120, "Review changed Mac dependency tree")
+    require(result.keys() == selected and len(selected) == 282, "Review changed Mac dependency tree")
     return [result[label] for label in sorted(result)]
 
 

@@ -22,6 +22,7 @@ Use button positions for unfamiliar pads and show the current bindings in Pause.
 | City atlas or Routes | M or Tab | D-pad right for the atlas |
 | Time & weather | T | Pause menu or top face in photo mode |
 | Phone pairing | P | Pause menu |
+| Play together | N | Pause menu |
 | Photo mode / capture | O / Space | D-pad down / bottom face |
 | Instruments / graphics preset | H / F6 | Pause menu |
 | Recover and repair after holding 1 s | Backspace | D-pad left |
@@ -82,6 +83,7 @@ Toggle the map, speed and turn prompts together with H or the Instruments option
 ## Choosing and recovering a vehicle
 
 Freeze the shared clock, traffic, signals and driving input in all menus and photo mode, using real time only for UI and camera controls.
+In a room with friends the city keeps moving behind every menu, because it belongs to everyone.
 Use WASD, arrows or the D-pad to navigate menus, Space or bottom face to accept and Escape or right face to cancel.
 In the [garage](../../README.md#garage), use W / S to browse the vehicles and A / D to preview paint.
 Number keys select a row directly.
@@ -94,6 +96,16 @@ It clears dents, scrapes, wheel damage and power loss.
 Use Repair vehicle to clear the same damage without changing position or speed.
 Flush held menu actions before returning to driving and discard paused time from the simulation accumulator.
 On focus loss or active pad disconnect, pause and require neutral controls before returning to the road.
+
+## Friends
+
+Friends fill the same slots as race rivals, so they share their models, engine voices, map marks and results.
+Give each seat in the room one color and one name, Player 1 to Player 8, and use them in every list, tag and mark.
+Float the name above the roof and no lower than the point where the road ahead vanishes, fading it out from 80 to 170 m.
+Dim the mark of a friend with a menu open.
+The [room screen](../../Source/Nightspan/Drive/NSRaceMenu.cpp) shows a connection as Weak above 200 ms and as Reconnecting while nothing arrives.
+Leave out of its codes the characters that are easily misread, both on the keyboard and in the controller's grid.
+The [Mac bridge](../../Source/Nightspan/Host/NSRoomBridge.cpp) only moves messages, and the game checks everything a friend sends.
 
 ## Photo mode
 

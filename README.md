@@ -2,7 +2,7 @@
 
 [![Drive through Port Sable in Nightspan](Site/poster.jpg)](https://racing-project-gamma.vercel.app/)
 
-Nightspan is a single-player, open-world driving game for Apple silicon Macs.
+Nightspan is an open-world driving game for Apple silicon Macs, to play alone or [with up to seven friends](#play-together).
 You have the keys to 16 cars and six motorcycles in [Port Sable, 2096](docs/design/port-sable.md).
 Explore ten districts and about 168 miles of roads, from Bay Tunnel to Beacon Line, 673 feet above the harbor.
 
@@ -79,6 +79,29 @@ Two of them stay empty for you and join in banked loops at both ends.
 
 Sable Speedway has a 3.8 km oval, banked 24 degrees in the turns, around a 3.5 km circuit with a hairpin, esses and a chicane.
 City traffic never drives on the track, so you can practice there any time.
+
+## Play together
+
+Each of you plays on your own Mac with the same version of Nightspan.
+
+To open a room, press **N** on the road and choose **Host a game**.
+You get a code with six characters.
+Send it to up to seven friends.
+**Copy code** or **Command C** copies it.
+
+To join, press **N**, choose **Join a friend**, type or paste the code and choose **Join**.
+**Play together** is also in the pause menu, and a controller can pick the characters on the screen.
+If macOS asks about devices on your local network, choose **Allow**.
+
+You all share one city, with the same time, weather and planes.
+There is no street traffic in a room yet.
+Everyone has their own color on the road, the mini-map and the atlas.
+A dimmed mark means that this friend has a menu open.
+The city doesn't stop when you open a menu.
+Anyone can start a race or Chase, and it starts for everybody.
+In Chase, one of you runs and the others hunt.
+You see each other as Player 1 to Player 8, and Nightspan never sends your name or the name of your Mac.
+The room closes when its host leaves.
 
 ## City atlas
 
@@ -159,6 +182,7 @@ When you leave the menu, Nightspan saves each **Fixed** setting for your next dr
 | Handbrake or drift | Space | A |
 | Enter a street race at a yellow flag | Space | A |
 | [Chase](#chase) | J | Pause menu |
+| [Play together](#play-together) | N | Pause menu |
 | Restart race or chase | Y | Pause menu |
 | Camera, look around, rear view | C, mouse, hold R | Y, right stick, hold RB |
 | [Garage](#garage) | G or 1 to 9 | D-pad up |
@@ -213,7 +237,7 @@ Mission S dimensions and performance are estimates.
 ## Build for Mac
 
 Install [Unreal Engine 5.9](https://www.unrealengine.com/download), full Xcode and [stable Rust with Cargo](https://rustup.rs/).
-The Mac build compiles the phone controller library from the locked dependencies in [Source/Phone](Source/Phone).
+The Mac build compiles the library for phones and friends from the locked dependencies in [Source/Phone](Source/Phone).
 Open Xcode once to finish setup, select it under Settings > Locations > Command Line Tools and install the [Metal Toolchain](https://developer.apple.com/documentation/xcode/downloading-and-installing-additional-xcode-components).
 
 Unzip the [Mac source](https://github.com/Jsze30/racing-project/archive/refs/heads/main.zip) and open Terminal in `racing-project-main`, the folder containing `Nightspan.uproject`.
@@ -259,7 +283,7 @@ Both drop to 10 FPS while another app is in front.
 Core lowers 3D resolution, shadow detail, reflections and the quality of the speed-dependent motion blur.
 Both presets keep the instruments at display resolution and use the same city, traffic and handling.
 
-Run `./Tools/DriveLab/run.sh` with a C++20 compiler for the handling checks and two 55-mile simulation drives.
+Run `./Tools/DriveLab/run.sh` with a C++20 compiler for the handling checks and two 39-mile simulation drives.
 After a Development build, `python3 Tools/DriveLab/turns.py` repeats the [24 packaged driving checks](docs/design/playback.md#repeat-the-handling-checks-in-unreal) for the original six vehicles.
 
 [Research](docs/research/) · [Design](docs/design/) · [Art and audio sources](docs/sources/) · [Mac release notes](docs/research/release.md)
