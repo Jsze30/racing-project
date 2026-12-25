@@ -1070,10 +1070,16 @@ void trafficShell(Geo g,int style,RGB color,int detail,Mesh* hood) {
 void trafficBody(Mesh& shell,Mesh& lid,const TrafficCar& car,int detail) {
     // Work in chassis space so a crease crosses the loose panel without
     // moving another car that shares this paint and style.
-    trafficShell({shell},car.style,car.color,detail,car.damage.detached() ? &lid : nullptr);
-    if (!car.damage.revision) return;
-    deform(shell,car.chassis(),car.damage);
-    if (!lid.empty()) deform(lid,car.chassis(),car.damage);
+    trafficShell({shell},car.style,car.color,std::max(0,detail-1),car.damage.detached() ? &lid : nullptr);
+    if (car.damage.revision) {
+        deform(shell,car.chassis(),car.damage);
+        if (!lid.empty()) deform(lid,car.chassis(),car.damage);
+    }
+    if (detail!=1) return;
+    TrafficCar ahead=car;
+    ahead.steer=0; // The wheels stay like this until the next build, so a turn must not stick.
+    const auto axles=trafficWheelFrames(ahead,{});
+    for (int i=0;i<4;++i) shell.append(trafficWheel(car.style,car.flatAtMount(i)),axles[i]);
 }
 
 // Subpixel strips can miss every sample on a distant car. Spread the

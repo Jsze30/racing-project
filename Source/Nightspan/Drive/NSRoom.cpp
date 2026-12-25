@@ -31,7 +31,8 @@ constexpr double StateInterval=1./30, WorldInterval=.5;
 constexpr double GridTime=5;        // From the start message to GO without the opening shots, enough to load the grid.
 constexpr double TagGrace=.8;       // A tag made in time may arrive this much after the limit.
 constexpr double Solid=.5, Shown=1.5; // Seconds of silence before a car can't be hit, then vanishes.
-constexpr float Trust=.3f, Fade=.15f; // Predict this far in full, then coast to a stop.
+constexpr float Trust=.9f, Fade=.25f; // Predict this far in full, then coast to a stop.
+constexpr float Push=.3f, Ease=.2f; // Nobody brakes or turns the same way for much longer than this.
 constexpr float MapLimit=8000, SpeedLimit=160, OffCourse=Race::OffCourse;
 
 // Every Mac that can run the game is little endian.
@@ -193,7 +194,7 @@ V2 heldUp(const Vehicle& v,V3 place,V2 before,double seconds) {
 }
 
 // Carry a car on along its bend, up and down the road, or through the air. A negative step takes it back.
-void carry(const City& city,Feed& f,int& on,float dt) {
+void carry(const City& city,Feed& f,int& on,float dt,float push=1) {
     if (f.loose) {
         f.p+=f.velocity*dt-Up*(.5f*Gravity*dt*dt);
         f.velocity.z-=Gravity*dt;
@@ -201,6 +202,8 @@ void carry(const City& city,Feed& f,int& on,float dt) {
             const float under=city.driveHeight(f.p,city.sample(f.p,on))-f.p.z;
             if (under>0 && under<1.5f) {
                 f.p.z+=under;
+                f.drift.z-=under+f.velocity.z*dt;
+                f.driftRate.z+=std::max(f.velocity.z,-3.f);
                 f.velocity.z=0;
             }
         }
@@ -209,8 +212,8 @@ void carry(const City& city,Feed& f,int& on,float dt) {
         const float speed=len(before);
         V2 after=before;
         if (speed>.05f) {
-            const float turn=clamp(f.across/std::max(speed,4.f),-2.5f,2.5f)*dt;
-            after=rotate(before*(std::max(0.f,speed+f.along*dt)/speed),turn);
+            const float turn=clamp(f.across*push/std::max(speed,4.f),-2.5f,2.5f)*dt;
+            after=rotate(before*(std::max(0.f,speed+f.along*push*dt)/speed),turn);
         }
         f.velocity={after,f.velocity.z};
         f.p+=V3{(before+after)*.5f,f.velocity.z}*dt;
@@ -220,15 +223,20 @@ void carry(const City& city,Feed& f,int& on,float dt) {
         // Anything steeper than a ramp is the edge of another surface.
         if (std::abs(step)<.05f+.4f*len(after)*std::abs(dt)) {
             f.p.z=ground;
-            f.velocity.z=clamp(dot(slope,after),-.6f*speed,.6f*speed);
+            // The body follows a kerb or a change of grade as softly as on its own springs.
+            const float climb=clamp(dot(slope,after),-.6f*speed,.6f*speed);
+            f.drift.z-=step-(climb-f.velocity.z)*dt;
+            f.driftRate.z-=climb-f.velocity.z;
+            f.velocity.z=climb;
             if (hit.valid() && std::abs(hit.groundZ-ground)<1.f) on=hit.road;
         } else if (step<0) f.velocity.z-=Gravity*dt;
     }
-    turnBody(f.axes,f.spin*dt);
+    turnBody(f.axes,f.spin*(push*dt));
 }
 
 // The longer the silence, the less a guess is worth.
 float trust(float age) {return age<Trust ? 1.f : std::exp((Trust-age)/Fade);}
+float pushing(float age) {return age<Push ? 1.f : std::exp((Push-age)/Ease);}
 
 Frame bodyAxes(const Vehicle& v) {
     Frame f=v.body();
@@ -236,9 +244,12 @@ Frame bodyAxes(const Vehicle& v) {
     return f;
 }
 
+// The turn from one frame to another, as an axis times its angle.
 V3 between(const Frame& from,const Frame& to) {
     const V3 turn=(cross(from.x,to.x)+cross(from.y,to.y)+cross(from.z,to.z))*.5f;
-    return dot(from.x,to.x)+dot(from.y,to.y)+dot(from.z,to.z)>1.6f ? turn : V3{};
+    const float sine=len(turn),cosine=.5f*(dot(from.x,to.x)+dot(from.y,to.y)+dot(from.z,to.z)-1);
+    if (sine>1.e-3f) return turn*(std::atan2(sine,cosine)/sine);
+    return cosine>0 ? turn : V3{0,0,Pi};
 }
 
 V3 bodyOrigin(const Feed& f) {return f.loose ? f.p : f.p+Up*f.heave;}
@@ -290,7 +301,7 @@ bool overlaps(const Vehicle& a,const Vehicle& b,float margin) {
 void hear(const City& city,Race::Rival& r,const CarState& c,double stamp,double now) {
     Feed& f=r.feed;
     const bool cut=!r.here || f.time<0 || c.cuts!=f.cuts || r.car.model!=Model(c.model);
-    const V3 shown=r.car.body().origin,shownVelocity=f.velocity+f.driftRate;
+    const V3 shown=r.car.body().origin,shownVelocity=f.velocity+f.driftRate,shownSpin=f.spin+f.twistRate;
     const Frame shownAxes=bodyAxes(r.car);
     if (r.car.model!=Model(c.model)) r.car=spawnVehicle(Model(c.model),{c.p,c.yaw,c.road});
 
@@ -298,6 +309,10 @@ void hear(const City& city,Race::Rival& r,const CarState& c,double stamp,double 
     const V2 change=c.velocity.xy()-f.heard;
     for (auto& push:f.pushes)
         if (push.until>stamp && dot(change,push.velocity)>.35f*len2(push.velocity)) push.until=push.time;
+
+    // Faster than tires can do it, so the friend has hit something. Show that as hard as it was.
+    const float since=float(std::max(0.,stamp-f.time));
+    const bool crash=len(change)>45.f*since+1.5f;
 
     r.finish=c.paint;
     f.time=stamp;
@@ -345,7 +360,7 @@ void hear(const City& city,Race::Rival& r,const CarState& c,double stamp,double 
     while (at<now) {
         const float step=float(std::min(stride,now-at)),age=float(at-stamp);
         if (age>Trust+8*Fade) break;
-        carry(city,f,car.road,step*trust(age));
+        carry(city,f,car.road,step*trust(age),pushing(age));
         for (const auto& push:f.pushes) if (push.time>at && push.time<=at+step) knock(push);
         at+=step;
     }
@@ -354,8 +369,8 @@ void hear(const City& city,Race::Rival& r,const CarState& c,double stamp,double 
     r.progress.distance=c.distance+len(f.velocity.xy())*float(std::min(.3,now-stamp));
 
     f.drift=shown-bodyOrigin(f);
-    if (cut || len2(f.drift)>12.f*12.f) {
-        f.drift=f.driftRate=f.twist={};
+    if (cut || len2(f.drift)>40.f*40.f) {
+        f.drift=f.driftRate=f.twist=f.twistRate={};
         car.rpm=f.rpm;
         car.steerAngle=f.steer;
         for (int i=0;i<4;++i) car.wheels[i].travel=f.travel[i];
@@ -365,8 +380,9 @@ void hear(const City& city,Race::Rival& r,const CarState& c,double stamp,double 
         r.here=true;
         return;
     }
-    f.driftRate=shownVelocity-f.velocity;
+    f.driftRate=crash ? V3{} : shownVelocity-f.velocity;
     f.twist=between(f.axes,shownAxes);
+    f.twistRate=crash ? V3{} : shownSpin-f.spin;
 }
 
 // One fixed step of a car driven on another Mac.
@@ -396,14 +412,17 @@ void follow(const Game& game,Race::Rival& r) {
     }
     if (f.time<0) return; // On the grid, not heard from yet.
     const float age=float(now-f.time);
-    carry(*game.city,f,r.car.road,FixedDt*trust(age));
-    // A critically damped spring has no kink, however often a new state moves its target.
-    constexpr float stiff=24.f;
-    const float decay=std::exp(-stiff*FixedDt);
-    const V3 impulse=(f.driftRate+f.drift*stiff)*FixedDt;
-    f.drift=(f.drift+impulse)*decay;
-    f.driftRate=(f.driftRate-impulse*stiff)*decay;
-    f.twist*=std::exp(-18.f*FixedDt);
+    carry(*game.city,f,r.car.road,FixedDt*trust(age),pushing(age));
+    // Close what is left of a gap no harder than a car can move by itself.
+    const auto settle=[](V3& gap,V3& rate,float hardest) {
+        const float size=len(gap),closing=std::min(12.f*size,std::sqrt(1.2f*hardest*size));
+        V3 pull=(gap*(-closing/std::max(1.e-6f,size))-rate)*48.f;
+        pull*=std::min(1.f,hardest/std::max(1.e-6f,len(pull)));
+        rate+=pull*FixedDt;
+        gap+=rate*FixedDt;
+    };
+    settle(f.drift,f.driftRate,30.f);
+    settle(f.twist,f.twistRate,15.f);
     dress(r,FixedDt);
     r.speed=len(f.velocity.xy());
     if (r.progress.distance>OffCourse) r.progress.distance+=r.speed*FixedDt*trust(age);

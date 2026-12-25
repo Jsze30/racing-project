@@ -3,6 +3,7 @@
 namespace night {
 
 float TrafficCar::mass() const { return style==1 ? 1700.f : 1300.f; }
+float TrafficCar::gyration() const { return .56f*halfLength(); }
 static float signOfTravel(const TrafficCar& c) { return c.forward ? 1.f : -1.f; }
 
 // The player first, then every rival during a race.
@@ -1189,7 +1190,7 @@ static bool recoveryPath(const City& city,TrafficCar& c,const Traffic& traffic,c
         auto it=city.cells.find(cellKey(x,y));
         if (it==city.cells.end()) continue;
         for (int id:it->second.lots)
-            if (city.lots[id].landmark==Landmark::None && !clear(city.lots[id])) return false;
+            if (city.lots[id].landmark==Landmark::None && !clear(city.lots[id].solid(c.p.z))) return false;
         for (const auto& box:it->second.fixtures) if (!clear(box)) return false;
     }
     c.arcLength=distance;
@@ -1353,16 +1354,29 @@ static void rejoin(const City& city,TrafficCar& c,const std::vector<TrafficCar>&
     c.steer=std::atan(sign*wheelbase*curvature);
 }
 
-// A negative hold releases the lane controller. Tire scrub slows translation
-// and spin independently. Both are swept against traffic and scenery below.
+// A negative hold releases the lane controller. Both axles still stand on their tires, which grip against
+// the way they slip. That slows the slide and the spin together, and a rolling car follows its nose.
 static void skid(const City& city,TrafficCar& c,const Traffic& traffic,
                  Racers racers,float dt,const DriveLimits& limits) {
     c.steer=damp(c.steer,0,3,dt);
-    c.yawRate=approach(damp(c.yawRate,0,1.2f,dt),0,1.6f*dt);
+    const V2 f=dir(c.yaw);
+    const V2 speed{dot(c.velocity.xy(),f),dot(c.velocity.xy(),right(f))};
+    const float grip=limits.scrub*dt,arm=.5f*c.chassis().wheelbase,radius=c.gyration();
+    V2 slowed{};
+    float turned=0;
+    bool still=true;
+    for (float x:{arm,-arm}) {
+        // Braked wheels slip an eighth of the way they roll and lock at a walking pace.
+        const V2 slip{speed.x/clamp(std::abs(speed.x),1.f,8.f),speed.y+c.yawRate*x};
+        const V2 pull=slip*(.5f*std::min(1.f,grip/std::max(.001f,len(slip))));
+        slowed+=pull;
+        turned+=x*pull.y/(radius*radius);
+        still&=len(slip)<=grip;
+    }
+    c.velocity=still ? V3{} : V3{c.velocity.xy()-f*slowed.x-right(f)*slowed.y,0};
+    c.yawRate=still ? 0 : c.yawRate-turned;
+    c.speed=len(c.velocity);
     c.yaw=wrapAngle(c.yaw+c.yawRate*dt);
-    const float speed=len(c.velocity.xy());
-    c.speed=std::max(0.f,speed-limits.scrub*dt);
-    c.velocity*=c.speed/std::max(.001f,speed);
     c.p+=c.velocity*dt;
     Hit hit=city.sample(c.p,c.road);
     if (!hit.valid()) return;
@@ -1371,10 +1385,7 @@ static void skid(const City& city,TrafficCar& c,const Traffic& traffic,
     c.p.z=ground;
     c.road=hit.road;
     c.s=hit.s;
-    if (c.speed>.1f || c.yawRate!=0 || pullout(city,c.road)) return;
-    c.speed=0;
-    c.velocity={};
-    if (limits.pace==0) return;
+    if (!still || pullout(city,c.road) || limits.pace==0) return;
     c.hold+=dt;
     if (c.hold<0) return;
     c.hold=-.35f;

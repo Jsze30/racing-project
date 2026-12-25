@@ -645,7 +645,12 @@ void blades(Geo g,const City& city,const Cell& cell) {
     const auto it=plan().cells.find(cellKey(cell.x,cell.y));
     const bool raceground=zoneAt(cellCenter(cell.x,cell.y))==Zone::Speedway;
     auto covered=[&](V2 p) {
-        if (raceground) return speedway::grip(p)!=speedway::TurfGrip;
+        if (raceground) {
+            // None on the lakes, nor on the 45 metres behind them, which no car sees from close by.
+            const Hit h=speedway::nearest(p);
+            const float wide=speedway::lakeWidth(h.s);
+            return (wide>0 && h.offset<speedway::LakeBank && h.offset>speedway::LakeBank-wide-45) || speedway::grip(p)!=speedway::TurfGrip;
+        }
         if (it!=plan().cells.end()) for (int id:it->second) {
             const Patch& patch=plan().patches[id];
             if (patch.finish==Finish::Paint) continue;

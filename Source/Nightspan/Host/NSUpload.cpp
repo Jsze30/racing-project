@@ -1,5 +1,4 @@
 #include "Host/NSUpload.h"
-#include "Host/NSBackdrop.h"
 
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -113,14 +112,14 @@ public:
         return createMesh<UProceduralMeshComponent>(castShadow);
     }
 
-    UNightspanBackdropComponent* createBackdrop() override {
-        return createMesh<UNightspanBackdropComponent>(false);
+    UNightspanBackdropComponent* createBackdrop(bool castShadow) override {
+        return createMesh<UNightspanBackdropComponent>(castShadow);
     }
 
-    void set(UNightspanBackdropComponent* mesh, const Mesh& data, V3 origin) override {
+    void set(UNightspanBackdropComponent* mesh, const PackedMesh& data) override {
         UMaterialInterface* surfaces[surfaceCount];
         for (int32 i = 0; i < surfaceCount; ++i) surfaces[i] = materials[i].Get();
-        mesh->Replace(data,origin,surfaces);
+        mesh->Replace(data,surfaces);
     }
 
     void set(UProceduralMeshComponent* mesh, const Mesh& data, V3 origin, UMaterialInterface* paint) override {
@@ -215,7 +214,7 @@ public:
         mesh->SetProcMeshSection(publish, staging);
     }
 
-    void place(UProceduralMeshComponent* mesh, const Frame& frame, bool fresh) override {
+    void place(UMeshComponent* mesh, const Frame& frame, bool fresh) override {
         check(IsInGameThread());
         // Unreal remembers where a hidden part was. Without a clean start it returns with a smear from there.
         const bool jump = fresh || !mesh->GetSceneProxy();

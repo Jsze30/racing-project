@@ -766,32 +766,43 @@ void pursuitMarker(Canvas& c,const Chart& map,V2 car,V2 at,RGB color,float alpha
     } else inside(p);
 }
 
-void jumpArrows(Canvas& c,V2 at,V2 forward) {
-    const V2 wing = right(forward)*3.6f;
-    for (V2 side : {wing,-wing}) {
-        c.line(at+forward*4,at+side,1.8f,Cyan);
-        c.line(at+forward*.15f,at-forward*3.85f+side,1.8f,Cyan);
-    }
+constexpr RGB JumpOrange = 0xff7a45;
+
+void jumpShape(Canvas& c,V2 at,V2 forward,float rim,RGB color) {
+    const V2 side=right(forward)*(7.25f+rim), neck=at-forward*(1.5f-.3f*rim), foot=at-forward*(7+rim);
+    c.tri(at+forward*(9.5f+1.8f*rim),neck+side,neck-side,color);
+    quad(c,neck-side,neck+side,foot+side,foot-side,color);
+}
+
+// A ramp from above: drive in over the bar and take off at the tip.
+void jumpMark(Canvas& c,V2 at,V2 forward) {
+    jumpShape(c,at,forward,2,Ink);
+    jumpShape(c,at,forward,0,JumpOrange);
+    const V2 gap=at-forward*2.5f, side=right(forward)*7.25f;
+    c.line(gap-side,gap+side,2,Ink);
 }
 
 void miniMapPads(Canvas& c, const Chart& map, const Game& game, V2 car) {
+    std::array<V2,Jumps.size()> marks;
+    for (std::size_t i=0; i<marks.size(); ++i) {
+        const Jump& jump=Jumps[i];
+        const V2 at=map.project(jump.marker()), delta=at-car;
+        // Close to a ramp its mark waits just clear of the car's arrow instead of hiding under it.
+        marks[i]=len2(delta)<22*22 ? car+unit(delta,{0,-1})*22 : at;
+        if (map.contains(at,9)) jumpMark(c,marks[i],unit(map.project(jump.marker()+jump.direction*10)-at));
+    }
     // The Breakwater pad and district are only 20 m apart. Offset the
     // flag when necessary, leaving its leader on the actual entry lane.
     const auto* goal = game.nav.goal();
     auto clear = [&](V2 p) {
         if (!map.contains(p,9) || len2(p-car)<21*21) return false;
+        for (V2 mark : marks)
+            if (len2(p-mark)<17*17) return false;
         if (goal) return len2(p-map.project(goal->p.xy()))>21*21;
         for (const Destination& district : destinations())
             if (len2(p-map.project(district.p.xy()))<17*17) return false;
         return true;
     };
-    for (const Jump& jump : Jumps) {
-        const V2 at=map.project(jump.marker());
-        if (!clear(at)) continue;
-        const V2 forward=unit(map.project(jump.marker()+jump.direction*10)-at);
-        c.rect(at-V2{7,7},{14,14},Ink,.93f,4);
-        jumpArrows(c,at,forward);
-    }
     constexpr V2 offsets[]{{0,0},{23,0},{-23,0},{0,-23},{0,23}};
     for (const auto& course : game.city->courses) {
         const V2 anchor = map.project(course.pad.p.xy());
@@ -1527,7 +1538,7 @@ std::vector<Canvas::Button> atlasLaunches(Canvas& c,const Chart& map,const Game&
             if (!found) return;
             if (len2(at-anchor)>13*13) {
                 map.segment(c,anchor,at,3,Ink);
-                map.segment(c,anchor,at,1.25f,action==Action::MapRace ? AtlasYellow : Cyan);
+                map.segment(c,anchor,at,1.25f,action==Action::MapRace ? AtlasYellow : JumpOrange);
             }
         }
         events.push_back({at-half,half*2,action,index});
@@ -1547,26 +1558,23 @@ void atlasSymbols(Canvas& c,const Game& game,std::span<const Canvas::Button> eve
         const bool hover = event.contains(c.pointer);
         const bool routed = game.nav.destination==Navigation::Custom && atlasEventName(game,event)==game.nav.pin.name;
         const V2 at = event.p+event.size*.5f;
-        const RGB color = flag ? AtlasYellow : Cyan;
         // Preserve the full click target independently of the small directional glyph.
         c.buttons.push_back(event);
-        const float half = flag ? 12.f : 7.f;
-        const V2 inset{half,half};
-        const float radius = flag ? 6.f : 4.f;
-        if (hover || &event==selected || routed) {
-            const V2 stroke{2,2};
-            c.rect(at-inset-stroke,(inset+stroke)*2,hover && &event!=selected ? Paper : Amber,1,radius+2);
-        }
-        c.rect(at-inset,inset*2,Ink,.95f,radius);
+        const bool ring = hover || &event==selected || routed;
+        const RGB stroke = hover && &event!=selected ? Paper : Amber;
         if (flag) {
+            if (ring) c.rect(at-V2{14,14},{28,28},stroke,1,8);
+            c.rect(at-V2{12,12},{24,24},Ink,.95f,6);
             // An extended staff and a yellow hem keep the checks legible at overview scale.
-            c.rect(at-V2{8,9},{2,18},color);
-            c.rect(at-V2{6,9},{14,11},color);
+            c.rect(at-V2{8,9},{2,18},AtlasYellow);
+            c.rect(at-V2{6,9},{14,11},AtlasYellow);
             for (int y=0; y<3; ++y)
                 for (int x=y%2; x<4; x+=2)
                     c.rect(at+V2{3.f*x-5,3.f*y-8},{3,3},Ink);
         } else {
-            jumpArrows(c,at,Jumps[event.index].direction);
+            const V2 forward = Jumps[event.index].direction;
+            if (ring) jumpShape(c,at,forward,4,stroke);
+            jumpMark(c,at,forward);
         }
     }
 }
@@ -1958,7 +1966,7 @@ void atlas(Canvas& c,const Game& game,bool stacked) {
         } else {
             const auto face = event ? Typeface::Emphasis : Typeface::Label;
             c.text(notes,stop->name,std::min(21.f,notesWidth/textWidth(stop->name,1,face)),
-                   game.mapRace()>=0 ? AtlasYellow : SeaGlass,Align::Left,1,face);
+                   game.mapRace()>=0 ? AtlasYellow : event ? JumpOrange : SeaGlass,Align::Left,1,face);
             const std::string height = whole(stop->p.z/MetersPerFoot)+" ft";
             c.text(notes+V2{0,30},std::string(district)+"   /   "+height,17,Silver);
         }

@@ -194,6 +194,7 @@ constexpr float WetGrip=.80f; // Share of dry grip left on soaked asphalt.
 float cornerLimit(const Spec& s,const Handling& handling,float speed,float wet,float slope=0);
 float brakeLimit(const Spec& s,const Handling& handling,float speed,float wet);
 float driveLimit(const Spec& s,const Handling& handling,float speed,float wet);
+float tiltTravel(float turned);
 float tiltSteer(const Spec& s,const Handling& handling,float speed,float wet,float turned,float slope=0);
 void integrateVehicle(Vehicle& v,const Controls& controls,const City& city,float dt,float wet=1.f,const Handling& handling={});
 void constrainVehicle(Vehicle& v,const City& city,V3 previous,float dt);
@@ -225,6 +226,7 @@ struct TrafficCar {
     float halfWidth()const;
     float height()const;
     float mass()const;
+    float gyration()const; // Radius of its yaw inertia.
 };
 V3 trafficStance(const City& city,const TrafficCar& car);
 Frame trafficFrame(const City& city,const TrafficCar& car);

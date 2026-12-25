@@ -403,12 +403,12 @@ static float riderLean(const Spec& s, float steering, float fast) {
 }
 
 static float steerWheels(Vehicle& v, const Spec& s, const Controls& c, V2 velocity,
-                         const std::array<TirePatch, 4>& patches, float mu, float steering, float slide, float dt) {
+                         const std::array<TirePatch, 4>& patches, float mu, float steering, float slide, float hook, float dt) {
     const float speed = std::abs(velocity.x);
     const float speed2 = speed * speed;
     // Even at minimum sensitivity the wheel has to move fast enough to catch the tail.
     const float angle = std::atan2(-velocity.y, std::max(2.f, speed));
-    const float drift = std::max(slide, smooth(.055f, .19f, std::abs(angle)));
+    const float drift = std::max(slide, smooth(.055f, .19f, std::abs(angle))) * (1.f - hook);
     const float authority = lerp(steering, std::max(1.f, steering), drift);
     const float rate = authority * radians(lerp(310.f, 106.f, sat((speed - 10.f) / 30.f)));
     const float trim = steeringTrim(v, s, velocity, patches);
@@ -448,17 +448,10 @@ static float steerWheels(Vehicle& v, const Spec& s, const Controls& c, V2 veloci
         const float onCenter = c.steer > 0 ? std::max(0.f, follow) : std::min(0.f, follow);
         const float directed = onCenter * smooth(0.f, .02f, std::abs(c.steer));
         float target = lerp(directed, follow, drift);
-        if (slide > 0.f) {
-            // Steer relative to the front contact's path. Feed in opposite
-            // lock as the tail comes round. A longer hold brings it further.
-            const float limit = lerp(26.f, 34.f, v.accelDemand)
-                              + 18.f * smooth(.5f, 2.f, v.driftTime) * smooth(4.f, 11.f, speed);
-            const float request = demand * radians(limit);
-            const float unwind = clamp(4.f * (request - angle), -1.05f, 1.05f);
-            const float correction = .13f * (unwind + .72f * yaw - v.yawRate);
-            target = lerp(target, trim + demand * .50f * s.frontSlip + correction, slide);
-        }
-        const float steer = lerp(c.steer * parking, clamp(target, -lock, lock), smooth(3.f, 7.f, velocity.x));
+        // In a drift the front wheels point down the road and pull into the bend, more with the key and less against it.
+        const float turned = lerp(lock, radians(52.f), slide);
+        if (slide > 0.f) target = lerp(target, trim + s.frontSlip * (.3f * smooth(.05f, .4f, std::abs(angle)) * std::copysign(1.f, angle) + .35f * c.steer), slide);
+        const float steer = lerp(c.steer * parking, clamp(target, -turned, turned), smooth(3.f, 7.f, velocity.x));
         v.steerAngle = approach(v.steerAngle, steer, rate * dt);
         const float tangent = std::tan(v.steerAngle);
         const float offset = .5f * s.track * tangent / s.wheelbase;
@@ -500,9 +493,9 @@ static float steerWheels(Vehicle& v, const Spec& s, const Controls& c, V2 veloci
     }
     float lean = lerp(directLean, std::atan(demand * hold), riding);
     if (slide > 0.f) {
-        // Leave the rider room to pick the bike up when the rear hooks up.
-        const float bank = std::min({leanLimit, .85f, .62f * mu});
-        lean = lerp(lean, std::atan(demand * bank), slide);
+        // Lean into the bend that the sliding bike really takes. Once the tail has come far round there is no holding it.
+        const float bank = std::atan(clamp((velocity.x * v.ay - velocity.y * v.ax) / (Gravity * std::max(3.f, len(velocity))), -.85f, .85f));
+        lean = lerp(lean, lerp(bank, std::copysign(1.4f, -velocity.y), smooth(1.f, 1.15f, std::abs(angle))), slide);
     }
     const float target = approach(v.roll, lean, radians(s.model == Model::Kite ? 9.f : 7.f));
     const float lead = .74f * entry * (target - v.roll);
@@ -524,15 +517,7 @@ static float steerWheels(Vehicle& v, const Spec& s, const Controls& c, V2 veloci
     const float direct = std::atan(c.steer * s.wheelbase * curvature)
                        + .13f * (directYaw - v.yawRate) * smooth(1.f,4.f,velocity.x);
     float steer = lerp(clamp(direct,-lock,lock), clamp(counter,-radians(12),radians(12)), riding);
-    if (slide > 0.f) {
-        // Measure the tail against the road course. Steer relative to the
-        // front contact so opposite lock catches the slide as the rider lifts.
-        const float request = c.handbrake ? demand * radians(lerp(14.f, 19.f, v.accelDemand) + 12.f * smooth(.3f, 1.4f, v.driftTime)) : 0.f;
-        const float correction = clamp(4.f * (request - angle), -.85f, .85f);
-        const float bend = Gravity * std::tan(v.roll) / speed;
-        const float bars = trim + damping * (bend + correction - v.yawRate);
-        steer = lerp(steer, clamp(bars, -lock, lock), slide);
-    }
+    if (slide > 0.f) steer = lerp(steer, clamp(trim, -radians(52.f), radians(52.f)), slide);
     // A heavily loaded front tire can return more yaw correction than
     // requested in one tick. Limit the feedback without changing full lock.
     const float radius = bikeYawRadius(s);
@@ -755,9 +740,28 @@ static void supportLaunch(Vehicle& v, const Spec& s, float dt) {
     }
 }
 
+// How fast the tail of a drifting car swings out, in rad/s, by how far the nose already points off the path. It steps out
+// at once and then flares steadily. Past about 75 degrees nothing holds it any more, and the car spins right round.
+static float flare(float angle, bool bike) {
+    if (bike) return lerp(1.15f, .70f, smooth(.2f, .6f, angle));
+    return lerp(lerp(1.5f, .95f, smooth(.2f, .9f, angle)), 3.4f, smooth(1.2f, 1.7f, angle));
+}
+
+// The key into the turn swings the tail out, the opposite one brings it back and none leaves it where it is.
+static float swingRate(const Controls& c, float tail, float yawRate, bool bike) {
+    const float hang = std::abs(tail), key = std::abs(c.steer);
+    float rate = c.steer * (c.steer * tail < 0.f ? 2.4f : flare(hang, bike));
+    if (c.analog) {
+        // A stick or a phone sets the angle itself. Only close to full does it let go.
+        const float held = clamp(4.f * ((bike ? .8f : 1.05f) * c.steer - tail), -2.4f, 2.4f);
+        rate = lerp(held, rate, smooth(.85f, .97f, key));
+    }
+    return lerp(rate, std::copysign(flare(hang, bike), yawRate), smooth(1.2f, 1.4f, hang));
+}
+
 static void advanceBody(Vehicle& v, const Spec& s, const City& city, V2 forward, V2 localSpeed,
                         V3 force, V3 moment, float lean, bool hold, const Controls& controls,
-                        float steering, float stability, float slide, float dt) {
+                        float steering, float stability, float slide, float hook, float bend, float dt) {
     const float rx = s.bike ? .31f : .38f * s.width;
     const float ry = s.bike ? .35f * s.wheelbase : .26f * s.length;
     // Below highway speed a lighter nose answers the wheel sooner.
@@ -774,23 +778,27 @@ static void advanceBody(Vehicle& v, const Spec& s, const City& city, V2 forward,
     const float previousYawRate = v.yawRate;
     v.yawRate += dt * moment.z / inertia.z;
 
-    // Let the tail rotate under the handbrake. As rear grip returns, catch
-    // excessive sideslip progressively without steering the car on a normal arc.
+    // Catch excessive sideslip progressively without steering the car on a normal arc.
     // The middle of a car always points a little out of a tight corner. Only
     // what the rear axle does beyond that is a slide.
-    const float swing = s.bike ? 0.f : (1.f - slide) * s.frontWeight * s.wheelbase * v.yawRate;
+    const float swing = s.bike ? 0.f : s.frontWeight * s.wheelbase * v.yawRate;
     const float slip = std::atan2(localSpeed.y - swing, std::max(2.f, std::abs(localSpeed.x)));
-    const bool handbrake = controls.handbrake;
-    const float normal = smooth(handbrake ? .23f : .06f, handbrake ? .64f : .30f, std::abs(slip));
-    const float loose=v.driftTime*.5f;
-    const float catchSlide = lerp(normal, smooth(.50f+.2f*loose,.80f+.2f*loose,std::abs(slip)),slide);
+    const float catchSlide = smooth(.06f, .30f, std::abs(slip)) * (1.f - std::max(slide, hook));
     // When still steering into a slide, let the tires take up the turn
     // on release instead of winding the nose back out of the bend.
     const float recovering = s.bike || v.brakeDemand > 0.f ? 0.f :
-        smooth(.10f, .20f, -controls.steer * slip) * smooth(6.f, 11.f, localSpeed.x) * (1.f - slide);
+        smooth(.10f, .20f, -controls.steer * slip) * smooth(6.f, 11.f, localSpeed.x);
     const float alignment = lerp(2.5f * slip, .92f * slip, recovering);
-    if (v.wheels[0].contact && v.wheels[2].contact && localSpeed.x > 2.f)
+    const bool planted = v.wheels[0].contact && v.wheels[2].contact;
+    if (planted && localSpeed.x > 2.f)
         v.yawRate = damp(v.yawRate, alignment, 7.f * catchSlide * stability, dt);
+    if (planted && slide + hook > 0.f) {
+        // The weight of the car shows in how long its tail takes to start and to stop swinging.
+        const float quick = s.bike ? 9.f : 12.f * std::pow(1500.f / s.mass, .4f);
+        const float tail = std::atan2(-localSpeed.y, localSpeed.x);
+        const float drifting = previousYawRate + clamp(14.f * (bend + swingRate(controls, tail, previousYawRate, s.bike) - previousYawRate), -quick, quick) * dt;
+        v.yawRate = lerp(lerp(v.yawRate, drifting, slide), damp(previousYawRate, bend, 9.f, dt), hook);
+    }
 
     // A grounded rider can unwind a turn without crossing through center.
     // Under braking, allow the tires to turn only as far as the rider asks.
@@ -1040,11 +1048,15 @@ float driveLimit(const Spec& s, const Handling& handling, float speed, float wet
         - .61f * speed * speed * s.drag / s.mass;
 }
 
+// How far the phone is turned, 1 at 45 degrees. Its page sends travel*(.6+.4*travel).
+float tiltTravel(float turned) {
+    return std::copysign((std::sqrt(.36f + 1.6f * std::abs(turned)) - .6f) / .8f, turned);
+}
+
 // The same tilt swings the nose round at about the same rate at any speed. A
 // share of the grip instead would twitch in town and go numb on the highway.
 float tiltSteer(const Spec& s, const Handling& handling, float speed, float wet, float turned, float slope) {
-    // The phone page sends travel*(.6+.4*travel), with travel 1 at 45 degrees.
-    const float travel = (std::sqrt(.36f + 1.6f * std::abs(turned)) - .6f) / .8f;
+    const float travel = std::abs(tiltTravel(turned));
     const float v = std::max(4.5f, speed);
     const float pace = lerp(.8f, 1.f, smooth(7.f, 16.f, v)) * std::pow(std::min(1.f, 30.f / v), .1f);
     const float yaw = 1.45f * pace * std::pow(travel, 1.25f);
@@ -1142,35 +1154,23 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
         patches[i].grip *= steering;
         totalLoad += load;
     }
-    // A tap lasts until both locked wheels start rolling again. Use the
-    // measured axle slip so a tire picking up grip ends the slide early.
-    float slide = 0.f, bite = 0.f;
-    // Follow the slide itself, so a car that comes fully sideways stays loose.
+    // Space lets the tail go. Once it hangs out, the engine spins the locked rear tires up again.
     const float slidingSpeed = len(velocity);
-    if (!s.bike && v.gear > 0 && velocity.x > 0.f && slidingSpeed > 3.f) {
-        const float locked = smooth(.16f, .40f, -std::max(v.wheels[2].slip, v.wheels[3].slip));
-        const float releaseGrip = locked * (1.f - smooth(0.f, .10f, controls.brake));
-        slide = smooth(3.f, 6.f, slidingSpeed) *
-            (controls.handbrake ? 1.f : releaseGrip * smooth(.05f, .4f, std::abs(controls.steer)));
-        if (slide > 0.f) bite = smooth(.07f, .36f, std::abs(std::atan2(velocity.y, velocity.x)));
-    }
-    // Centering the wheel or countersteering catches the slide. Turning in
-    // for as long as Space is held keeps bringing the tail round.
-    const float pushed=smooth(.6f,.94f,std::abs(controls.steer));
-    const bool committed=controls.handbrake && slidingSpeed>3.f && controls.steer*velocity.y<-.65f;
-    if (s.bike) {
-        // Build rear slip only above walking speed. Let the fork unwind
-        // before restoring full rear cornering force on release.
-        const bool drifting = controls.handbrake && v.gear > 0 && velocity.x > 4.4f &&
-                              controls.brake == 0.f && (std::abs(controls.steer) > .05f || v.driftTime > 0.f);
-        v.driftTime = drifting ? std::min(2.f, v.driftTime + dt) : std::max(0.f, std::min(.16f, v.driftTime) - .22f * dt);
-        slide = smooth(4.4f, 11.f, velocity.x) * smooth(0.f, .16f, v.driftTime);
+    const float tail = std::atan2(-velocity.y, velocity.x);
+    float slide = 0.f, power = 0.f, hook = 0.f;
+    const bool moving = v.gear > 0 && slidingSpeed > 3.f;
+    if (controls.handbrake && moving) {
+        slide = s.bike ? smooth(4.4f, 11.f, slidingSpeed) : smooth(3.f, 6.f, slidingSpeed);
+        power = slide * smooth(.10f, .30f, std::abs(tail)) * smooth(.1f, .6f, v.accelDemand);
+        if (std::abs(tail) > .1f) v.driftTime = .6f;
     } else {
-        v.driftTime=committed ? std::min(2.f,v.driftTime+dt*pushed) : std::max(0.f,v.driftTime-5.f*dt);
+        // On release the tires bite, and for a moment the path swings round to where the nose points.
+        v.driftTime = moving ? std::max(0.f, v.driftTime - dt) : 0.f;
+        hook = smooth(0.f, .15f, v.driftTime);
     }
     // Downforce lets the driver ask for more as speed builds.
     if (!s.bike) mu *= 1.f + .61f * speed * speed * s.downforce / (s.mass * Gravity);
-    const float lean = steerWheels(v, s, controls, velocity, patches, mu * steering, rackGain, slide, dt);
+    const float lean = steerWheels(v, s, controls, velocity, patches, mu * steering, rackGain, slide, hook, dt);
     const float unload = smooth(4.f, 10.f, v.crashSpeed) * (1.f-smooth(.17f,.47f,v.crashAge));
     const float torque = (1.f-unload) * acceleration * axleTorque(v, s, driveSpeed, dt);
     const bool firing = !s.electric && v.gear > 0 && v.damage.heat < .5f && v.crashAge > .4f;
@@ -1222,14 +1222,9 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
         float brake = service * w.load / std::max(1.f, totalLoad) + extra * share;
         if (v.damage.failed(i)) brake += w.load * (s.bike ? .07f : .16f);
         if (slide > 0.f) {
-            // Keep the fronts available for steering. On release, feed
-            // the rear axle back into power as the tail steps out.
+            // Keep the fronts available for steering.
             if (front) drive *= 1.f - .79f * slide;
             else if (s.bike && !rearBrake) patch.grip *= lerp(1.f, .75f, slide);
-            else if (!rearBrake) {
-                patch.grip *= lerp(1.f, lerp(.06f, .83f, bite), slide);
-                drive = lerp(drive, torque * share * bite, slide);
-            }
         }
         float stretch = aspect;
         if (rearBrake) {
@@ -1246,8 +1241,17 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
         const V2 atPatch = velocity + right(patch.arm.xy()) * v.yawRate;
         const V2 rolling{dot(atPatch, axis), cross(axis, atPatch)};
         const float reserve = front || s.bike || rearBrake ? 0.f : corner;
-        const V2 tire = wheelForce(w, s, patch, i, rolling, drive, brake, rearBrake,
-                                   stretch, reserve, slide, rearBrake ? 0.f : rotor * share, play, dt);
+        const float spun = w.omega;
+        V2 tire = wheelForce(w, s, patch, i, rolling, drive, brake, rearBrake,
+                             stretch, reserve, slide, rearBrake ? 0.f : rotor * share, play, dt);
+        if (rearBrake && power > 0.f) {
+            // Spinning faster than the road, a tire no longer drags the car back along its slide. It pushes across the path
+            // toward the inside of the bend, and the harder the further the tail hangs out.
+            const float pushed = power * slidingSpeed / std::max(.35f, std::cos(tail));
+            tire = lerp(tire, unit(V2{pushed, 0.f} - rolling) * (.95f * std::sin(std::abs(tail)) * patch.grip), power);
+            w.omega = approach(spun, pushed / patch.radius, 700.f * dt);
+            w.slip = (patch.radius * w.omega - rolling.x) / std::max(1.f, std::abs(rolling.x));
+        }
         w.spin = wrapAngle(w.spin + w.omega * dt);
         const V3 along = unit(V3{axis, -dot(patch.normal.xy(), axis) / patch.normal.z});
         const V3 traction = along * tire.x + cross(patch.normal, along) * tire.y;
@@ -1303,9 +1307,19 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
             break;
         }
     }
+    // How fast the path itself turns. A drifting car keeps its angle to that.
+    float bend = cross(velocity, force.xy()) / (s.mass * std::max(9.f, len2(velocity)));
+    if (hook > 0.f) {
+        const float turn = std::min(1.75f * slidingSpeed, 60.f) * sat(std::abs(tail) / .2f) * smooth(-.5f, .2f, std::cos(tail));
+        const float across = std::copysign(1.f, tail);
+        const float lunge = std::max(0.f, turn - across * bend * slidingSpeed) * hook * smooth(.1f, .6f, v.accelDemand)
+                          * sat(totalLoad / (s.mass * Gravity));
+        force += V3{right(course) * (across * lunge * s.mass), 0};
+        bend = (s.bike ? std::tan(v.roll) : controls.steer * .9f * mu * steering) * Gravity / std::max(8.f, slidingSpeed);
+    }
     const float rider = s.bike ? steering+engagement*std::max(0.f,rackGain-steering) : steering;
     advanceBody(v, s, city, forward, velocity, force, moment, lean, hold, controls, rider,
-                handling.gain(Handling::StabilityRow), slide, dt);
+                handling.gain(Handling::StabilityRow), slide, hook, bend, dt);
 }
 
 } // namespace night

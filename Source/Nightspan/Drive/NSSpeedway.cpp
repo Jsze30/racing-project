@@ -158,6 +158,14 @@ float infield(V2 p) {
     return Paving+Hill::height*(1-smooth(Hill::top,Hill::foot,len(p-Hill::center)));
 }
 
+float lakeWidth(float s) {
+    for (const Lake& lake:Lakes) {
+        const float t=(s-lake.s.from)/(lake.s.to-lake.s.from);
+        if (t>0 && t<1) return lake.width*std::pow(4*t*(1-t),.6f); // A crescent.
+    }
+    return 0;
+}
+
 float rise(V2 p) {
     if (p.x<Low.x || p.x>High.x || p.y<Low.y || p.y>High.y) return 0;
     const Hit h=nearest(p);

@@ -3,25 +3,37 @@
 #include "CoreMinimal.h"
 #include "Components/MeshComponent.h"
 #include "Drive/NSMesh.h"
+#include <span>
 #include "NSBackdrop.generated.h"
 
-// A background block changes only when the local street meshes replace
-// part of its silhouette. Keep the source compact for render-state rebuilds.
+namespace night::host {
+// Finished vertex and index buffers. Pictures still being drawn share them with the component.
+struct MeshBuffers;
+using PackedMesh = TSharedPtr<MeshBuffers, ESPMode::ThreadSafe>;
+// Meant for a worker thread. Empty without a triangle. A component can hide each part on its own.
+PackedMesh pack(std::span<const Mesh> parts, V3 origin = {});
+std::size_t residentBytes(const PackedMesh& mesh);
+} // namespace night::host
+
+// Shows a rigid mesh: a block of the skyline, a street tile or a part of a plane.
+// The game thread hands over finished buffers and never touches a vertex.
 UCLASS(Transient)
 class NIGHTSPAN_API UNightspanBackdropComponent final : public UMeshComponent
 {
     GENERATED_BODY()
 
 public:
-    void Replace(const night::Mesh& data, night::V3 origin, TConstArrayView<UMaterialInterface*> materials);
-    int32 GetNumMaterials() const override { return SurfaceSlots.Num(); }
+    void Replace(const night::host::PackedMesh& mesh, TConstArrayView<UMaterialInterface*> materials);
+    // One bit per part.
+    void Hide(uint32 parts);
+    int32 GetNumMaterials() const override { return OverrideMaterials.Num(); }
     FBoxSphereBounds CalcBounds(const FTransform& transform) const override;
     FPrimitiveSceneProxy* CreateSceneProxy() override;
-    void GetResourceSizeEx(FResourceSizeEx& size) override;
 
 private:
-    night::Mesh Geometry;
-    TArray<int32> SurfaceSlots;
-    FVector OriginMeters = FVector::ZeroVector;
+    void Refresh();
+
+    night::host::PackedMesh Packed;
+    uint32 Hidden = 0;
     FBoxSphereBounds LocalBounds{ForceInit};
 };

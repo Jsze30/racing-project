@@ -215,7 +215,8 @@ void rimAfterglow(Mesh& out,const Vehicle& car,const Frame& eye,V2 optic,Mat rib
 void fixedTrim(Geo g,Model model);
 void exhaust(Geo body,const Vehicle& v,double time);
 void movingParts(Geo g,const Vehicle& v,double time); // In body frame.
-void trafficBody(Mesh& shell,Mesh& lid,const TrafficCar& car,int detail); // In body frame, without the lit lamps.
+// In body frame, without the lit lamps. Detail 0 leaves out the wheels, 1 is the same car with them, 2 and 3 are plainer.
+void trafficBody(Mesh& shell,Mesh& lid,const TrafficCar& car,int detail);
 void trafficLamps(Mesh& out,const TrafficCar& car,double time,float spread); // In body frame. Spread runs from 0 near to 1 far away.
 void trafficShell(Geo g,int style,RGB color,int detail,Mesh* hood=nullptr); // Includes fixed wheels at distance.
 const Mesh& trafficWheel(int style,bool failed=false);

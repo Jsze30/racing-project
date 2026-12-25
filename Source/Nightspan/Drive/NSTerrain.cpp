@@ -1657,7 +1657,15 @@ void copses(Geo g,const City& city,V2 lo,int detail) {
             const auto& rows=shoulders();
             if (std::any_of(rows.begin(),rows.end(),[&](const Shoulder& row) {return len2(row.p.xy()-p)<34*34;})) continue;
         }
-        if (grip(p)==TurfGrip && hasClearance(city,p)) fir(g,{p,city.landHeight(p)},h,detail,tree);
+        if (grip(p)!=TurfGrip || !hasClearance(city,p)) continue;
+        const V3 foot{p,city.landHeight(p)};
+        const auto first=g.mesh.vertices.size();
+        fir(g,foot,h,detail,tree);
+        // Lamps in the grass light the ones inside the oval from below.
+        if (inside) for (Vertex& v:std::span{g.mesh.vertices}.subspan(first)) {
+            v.mat.color=mixColor(v.mat.color,0x4fb8a8,.3f);
+            v.mat.glow=lerp(1.1f,.12f,sat((v.p.z-foot.z)/h))*(v.mat.surface==Surface::Foliage ? 1.f : .28f);
+        }
     }
 }
 

@@ -182,6 +182,15 @@ struct Lot : Footprint {
     std::array<bool,2> streetSides{}; // Cross street visible from the -Y and +Y walls.
     enum class Use : std::uint8_t { Building, Loading, Parking, Court, Alley, Infill };
     Use use=Use::Building;
+    // What a car at this height runs into. Shop windows stand a metre out from the wall at street level.
+    Footprint solid(float z) const {
+        Footprint box=*this;
+        if (z<base.z+4) {
+            box.size.x+=1;
+            box.base+=V3{dir(yaw)*.5f,0};
+        }
+        return box;
+    }
 };
 struct Hit {
     int road=-1, segment=-1;

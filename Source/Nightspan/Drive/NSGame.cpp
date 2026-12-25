@@ -57,7 +57,9 @@ void sampleControls(Game& game, Controls raw) {
             const Hit road = game.city->sample(player.p, player.road);
             inward = std::tan(road.bank) * dot(dir(player.yaw), road.tangent.xy()) * std::copysign(1.f, steer);
         }
-        input.steer = tiltSteer(spec(player.model), game.handling, speed, game.weather.wet, steer, inward);
+        // With Space the tilt sets how far the tail hangs out, the same at any speed.
+        input.steer = raw.handbrake ? tiltTravel(steer)
+                                    : tiltSteer(spec(player.model), game.handling, speed, game.weather.wet, steer, inward);
     } else if (raw.analog) {
         input.steer = lerp(steer, steer * steer * steer, .25f * sat(speed / 30));
     } else {

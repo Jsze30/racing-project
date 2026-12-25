@@ -27,8 +27,9 @@ Ease left onto Ferry Street and open the [City atlas](#city-atlas) with **M** or
 Select **Highbank**, press **F** or **A** to set a pin, then close the map to follow directions to the old beacon.
 
 Tap **Space** in a turn to step the rear tires out.
-Hold it to keep the rear tires locked and bring the tail further around, on cars and motorcycles.
-Straighten the wheel or countersteer to catch the slide, then let go to pull away.
+Hold both and the tail swings out further and further, on cars and motorcycles, until you spin.
+Straighten the wheel to hold the drift, or countersteer to catch it.
+Let go of **Space** with **W** held and you shoot off where the nose points.
 
 ## Street races
 
@@ -112,6 +113,7 @@ Tap a key for a small step, hold it to cross the city, or drag the pin with the 
 **F** sets the pin and highlights the route without closing the map.
 Press **Esc** to return to driving or **X** to clear the route.
 **Space** teleports you to the selection at rest.
+Orange wedges mark the jumps, here and on the mini-map, and point the way you drive them.
 Choose one of 30 jumps to line up on its approach, or press **F** for directions to the entrance.
 Hold the throttle straight through the launch.
 Eight approaches have amber strips that accelerate your vehicle.

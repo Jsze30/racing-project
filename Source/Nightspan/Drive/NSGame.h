@@ -90,7 +90,7 @@ struct Room {
     enum Phase : std::uint8_t { Starting, Open, Joining, Joined, NotFound, Full, Outdated, Lost, NoNetwork, Failed, Alone };
     static constexpr int Seats=8, CodeLength=6;
     static constexpr std::uint8_t Everyone=255;
-    static constexpr std::uint32_t Version=2; // Raise whenever a message, a road or a course changes. Only equal versions meet.
+    static constexpr std::uint32_t Version=3; // Raise whenever a message, a road or a course changes. Only equal versions meet.
     static constexpr std::string_view Alphabet="346789ACDEFGHJKMNPQRTUVWXY"; // Codes leave out what is easily misread.
     static constexpr std::uint16_t Silent=65535; // The ping of a friend who has stopped answering.
     // One per seat, clear of the yellow, coral and cyan the instruments already use.
@@ -212,7 +212,7 @@ struct Race {
             bool handbrake=false;
             std::array<float,4> travel{};
             // What is left of the last correction, faded out instead of jumping.
-            V3 drift{},driftRate{},twist{};
+            V3 drift{},driftRate{},twist{},twistRate{};
             // Contacts solved here that the other Mac's states may not show yet.
             struct Push { double time=-1,until=-1; V2 velocity{}; float spin=0; };
             std::array<Push,16> pushes{};

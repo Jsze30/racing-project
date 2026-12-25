@@ -3,6 +3,20 @@
 
 namespace night {
 
+// Normal points into the first body. Initial penetration takes priority over
+// later impacts. A pair with no contact leaves time at one.
+struct Contact {
+    float time = 1, depth = 0;
+    V2 normal{}, arm{};
+    float span = 0, height = .42f;
+    bool rail = false;
+    const Footprint* prop = nullptr;
+
+    bool precedes(const Contact& other) const {
+        return time < other.time || (time == other.time && depth > other.depth);
+    }
+};
+
 // One unconsumed portion of a fixed step. Positions refer to the axle midpoint,
 // velocity to the mass center. A stationary footprint has zero inverse mass.
 struct SweepBody {
@@ -16,6 +30,8 @@ struct SweepBody {
     float shift = 0;
     TrafficCar* car = nullptr;
     enum class Driver : std::uint8_t { None, Computer, Friend } driver = Driver::None; // Set in a room only.
+    Contact wall{}; // The scenery ahead, known until the body moves or turns aside.
+    bool swept = false;
 
     V2 bias(V2 f) const { return f * shift + right(f) * lean; }
     V2 center() const { return start.xy() + bias(first); }
@@ -30,22 +46,16 @@ struct SweepBody {
     }
 
     void advance(float t) {
+        if (t > 0) swept = false;
         start = lerp(start, end, t);
         first = unit(lerp(first, last, t), last);
     }
 
     void redirect(V2 separation, float seconds) {
         touched = true;
-        correction -= len(separation);
+        swept = false;
+        correction = std::max(0.f, correction - len(separation));
         start += V3{separation, 0};
-        // A deep overlap can exhaust the separation budget. Keep the safe
-        // pose until the next step instead of advancing through the obstacle.
-        if (correction < .0001f) {
-            correction = 0;
-            last = first;
-            end = start;
-            return;
-        }
         last = rotate(first, spin * seconds);
         const V2 move = velocity * seconds + (first - last) * offset;
         end = {start.xy() + move, end.z};
@@ -95,20 +105,6 @@ static void foldShell(SweepBody& body, const Damage& damage, const Spec& s) {
     fitShell(body, damage, s);
     body.start += V3{body.first * (shift - body.shift) * 2.f, 0};
 }
-
-// Normal points into the first body. Initial penetration takes priority over
-// later impacts. A pair with no contact leaves time at one.
-struct Contact {
-    float time = 1, depth = 0;
-    V2 normal{}, arm{};
-    float span = 0, height = .42f;
-    bool rail = false;
-    const Footprint* prop = nullptr;
-
-    bool precedes(const Contact& other) const {
-        return time < other.time || (time == other.time && depth > other.depth);
-    }
-};
 
 static float projectedRadius(V2 half, V2 forward, V2 axis) {
     return half.x * std::abs(dot(forward, axis)) + half.y * std::abs(cross(forward, axis));
@@ -253,18 +249,17 @@ static void sweepScenery(Contact& hit, const City& city, const SweepBody& body,
     }
     // Lots belong to their center cell and fixtures to their road span.
     // Include overhangs from adjacent cells, but reject other decks.
-    auto sweep = [&](const Footprint& bounds, float front = 0) {
+    auto sweep = [&](const Footprint& bounds) {
         if (bounds.base.z >= body.start.z + body.height || bounds.base.z + bounds.height <= body.start.z) return;
-        const V2 extent = (bounds.size + V2{front, 0}) * .5f;
-        const float range = extent.x + extent.y + front + reach;
+        const V2 extent = bounds.size * .5f;
+        const float range = extent.x + extent.y + reach;
         if (len2(bounds.base.xy() - body.start.xy()) > range * range) return;
         const bool breakable = bounds.fixture != Fixture::Solid;
         if (breakable && broken && std::any_of(broken->begin(), broken->end(),
             [&](const Breakage& entry) { return entry.matches(bounds.base); })) return;
         const V2 f = dir(bounds.yaw);
         Contact surface;
-        const V3 center = bounds.base + V3{f * (.5f * front), 0};
-        sweepSolid(surface, body, {center, center, f, f, extent, bounds.height});
+        sweepSolid(surface, body, {bounds.base, bounds.base, f, f, extent, bounds.height});
         if (!surface.precedes(hit)) return;
         const float width = std::min(extent.x, extent.y), length = std::max(extent.x, extent.y);
         if (!breakable && length > 1.f && width < 1.f)
@@ -279,8 +274,7 @@ static void sweepScenery(Contact& hit, const City& city, const SweepBody& body,
             if (it == city.cells.end()) continue;
             for (int id : it->second.lots) {
                 const Lot& lot = city.lots[id];
-                // Shop windows stand a metre out from the wall at street level.
-                if (lot.landmark == Landmark::None) sweep(lot, body.start.z < lot.base.z + 4.f ? 1.f : 0.f);
+                if (lot.landmark == Landmark::None) sweep(lot.solid(body.start.z));
             }
             for (const auto& fixture : it->second.fixtures) sweep(fixture);
         }
@@ -308,6 +302,11 @@ static float inverseAt(const SweepBody& body, V2 arm, V2 axis) {
     return body.invMass + lever * lever * body.invYaw;
 }
 
+// Velocity of the first surface against the second. The arms run from the mass centers to the contact.
+static V2 surfaceSpeed(const SweepBody& a, const SweepBody& b, V2 ra, V2 rb) {
+    return a.velocity + right(ra) * a.spin - b.velocity - right(rb) * b.spin;
+}
+
 // Solve one accumulated normal and friction impulse. Re-evaluate point speed
 // after each change, including the steering recovery limit on collision spin.
 // Otherwise a hard corner strike can leave the bumper driving through a post.
@@ -317,9 +316,8 @@ static void resolveImpact(SweepBody& a, SweepBody& b, Contact hit, Vehicle& play
     const V2 rb = b.invMass > 0 ? armB - b.first * b.offset : V2{};
     hit.arm = a.chassisArm(hit.arm);
     const V2 ra = hit.arm - a.first * a.offset;
-    const V2 va = a.velocity + right(ra) * a.spin;
-    const V2 vb = b.velocity + right(rb) * b.spin;
-    const float closing = -dot(va - vb, n), slide = dot(va - vb, t);
+    V2 speed = surfaceSpeed(a, b, ra, rb);
+    const float closing = -dot(speed, n), slide = dot(speed, t);
     if (closing <= 0) return;
 
     // Crush absorbs a larger fraction of the energy at higher closing speeds.
@@ -341,7 +339,6 @@ static void resolveImpact(SweepBody& a, SweepBody& b, Contact hit, Vehicle& play
         return a.velocity - b.velocity + impulse * (a.invMass + b.invMass)
              + right(ra) * spinA - right(rb) * spinB;
     };
-    V2 speed = va - vb;
     for (int i = 0; i < 20; ++i) {
         const float oldN = jn, oldT = jt;
         jn = std::max(0.f, jn + normalMass * (rebound - dot(speed, n)));
@@ -521,7 +518,7 @@ static SweepBody vehicleSweep(const Vehicle& v, V3 previous, float previousYaw) 
         }
     }
     fitShell(body, v.damage, s);
-    if (v.overboard) body.correction=0;
+    if (v.overboard) body.correction=-1;
     return body;
 }
 
@@ -541,38 +538,57 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
     SweepBody& player = bodies[0];
     player = vehicleSweep(v, previous, v.yaw - v.yawRate * dt);
 
+    // How far to push two bodies apart now. Jammed street cars part gently and only once a step:
+    // pushed all the way in turn, a full row between two rails would rattle.
+    const auto parting = [](const SweepBody& a, const SweepBody& b, float depth) {
+        const bool jammed = (a.car || b.car) && b.invMass > 0;
+        const bool done = jammed ? a.touched && b.touched : a.correction == 0 && (b.invMass == 0 || b.correction == 0);
+        if (depth > 0 && done) return 0.f;
+        return .002f + (jammed ? std::min(depth, .002f + .2f * depth) : depth);
+    };
+    // After that an overlap only counts while they press on, so it neither uses up the passes
+    // of the others nor holds anyone still.
+    const auto open = [&](const SweepBody& a, const SweepBody& b, const Contact& hit) {
+        if (parting(a, b, hit.depth) > 0) return true;
+        const V2 rb = b.invMass > 0 ? (a.start - b.start).xy() + hit.arm - b.first * b.offset : V2{};
+        return dot(surfaceSpeed(a, b, hit.arm - a.first * a.offset, rb), hit.normal) < -.01f;
+    };
+
     V2 slope;
     bool sloped = false;
     float remaining = dt;
-    for (int pass = 0; pass < 16; ++pass) {
+    for (int pass = 0; pass < 32; ++pass) {
         Contact hit;
         int first = -1, second = -1;
         for (int i = 0; i < count; ++i) {
-            const SweepBody& a = bodies[i];
-            if (a.correction <= 0) continue;
+            SweepBody& a = bodies[i];
+            if (a.correction < 0) continue;
             // Rival drivers manage their own spacing. The player and ordinary
             // traffic sweep against them, and traffic can also hit one another.
             // In a room a friend can bump them as well.
             if (i != 0 && !a.car && a.driver == SweepBody::Driver::None) continue;
             if (i == 0 || (a.car && (a.touched || a.car->hold < 0))) {
-                Contact wall;
-                sweepScenery(wall, city, a, broken, i == 0 && v.freeMotion() ? previous.z : 0.f);
-                if (wall.precedes(hit)) {
-                    hit = wall;
+                if (!a.swept) {
+                    a.wall = {};
+                    sweepScenery(a.wall, city, a, broken, i == 0 && v.freeMotion() ? previous.z : 0.f);
+                    a.swept = true;
+                }
+                if (a.wall.precedes(hit) && open(a, {}, a.wall)) {
+                    hit = a.wall;
                     first = i;
                     second = -1;
                 }
             }
             for (int j = i + 1; j < count; ++j) {
                 const SweepBody& b = bodies[j];
-                if (b.correction <= 0 || (i != 0 && !a.car && (a.driver == b.driver || b.invMass <= 0))) continue;
+                if (b.correction < 0 || (i != 0 && !a.car && (a.driver == b.driver || b.invMass <= 0))) continue;
                 const V3 d = a.start - b.start;
                 const V3 move = (a.end - b.end) - d;
                 const float range = 6.f + len(move) + (b.invMass > 0 ? 0.f : len(b.half));
                 if (len2(d) > range * range) continue;
                 Contact pair;
                 sweepSolid(pair, a, b);
-                if (pair.precedes(hit)) {
+                if (pair.precedes(hit) && open(a, b, pair)) {
                     hit = pair;
                     first = i;
                     second = j;
@@ -601,6 +617,7 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
                 wall.invMass = 1.f / piece.mass;
                 resolveImpact(a, wall, hit, v, true, dt);
                 broken->push_back({*hit.prop, unit(wall.velocity, -hit.normal), closing, 0});
+                for (auto& body : bodies) body.swept = false;
                 a.redirect({}, remaining);
                 continue;
             }
@@ -612,7 +629,7 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
             hit.height += dot(slope, hit.arm);
         }
         resolveImpact(a, b, hit, v, broken != nullptr, dt);
-        const float push = (hit.depth + .002f) / (a.invMass + b.invMass);
+        const float push = parting(a, b, hit.depth) / (a.invMass + b.invMass);
         a.redirect(hit.normal * std::min(a.correction, push * a.invMass), remaining);
         if (second >= 0)
             b.redirect(-hit.normal * std::min(b.correction, push * b.invMass), remaining);
@@ -653,7 +670,7 @@ void Traffic::resolveContacts(const City& city, Vehicle& player, V3 previous, fl
     std::array<SweepBody, Capacity + Race::Field + MoverLimit> bodies;
     for (std::size_t i = 0; i < count; ++i) {
         TrafficCar& c = cars[i];
-        const float r = .56f * c.halfLength();
+        const float r = c.gyration();
         auto& body = bodies[i + 1];
         body = {c.previous.p, c.p, dir(c.yaw - c.yawRate * dt), dir(c.yaw),
                 {c.halfLength(), c.halfWidth()}, c.height(), 0, 0,
@@ -666,7 +683,7 @@ void Traffic::resolveContacts(const City& city, Vehicle& player, V3 previous, fl
         const auto& rival = grid->rivals[i];
         auto& body = bodies[count + 1 + i];
         if (!rival.here || !rival.solid) {
-            body.correction = 0; // Nobody to run into.
+            body.correction = -1; // Nobody to run into.
             continue;
         }
         body = vehicleSweep(rival.car, rival.previous.p, rival.previous.yaw);

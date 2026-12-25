@@ -940,6 +940,168 @@ void floodlight(Tile& out,const Cell& cell,int detail) {
     }
 }
 
+// Lines of light on the ground. The twin of the wall's light runs along the apron, more of them draw the infield circuit,
+// the banks of the lakes and the rings of the plaza. Paving breaks them, and only the ones around the lakes stand up a little.
+struct Edge {V3 p; V2 side;}; // The side points to the right of the way the line runs.
+struct Rail {std::vector<Edge> at; std::vector<Mat> lamp; float height=0;};
+constexpr float ApronLight=-15;
+bool apronLit(int panel) { // Whether grass begins right behind the apron.
+    static const std::vector<char> lit=[] {
+        std::vector<char> out;
+        for (int i=0;i<FencePanels;++i)
+            out.push_back(speedway::grip(speedway::trackside(speedway::lap()*float(i)/FencePanels,ApronLight-1).xy())==speedway::TurfGrip);
+        return out;
+    }();
+    return lit[std::size_t((panel%FencePanels+FencePanels)%FencePanels)];
+}
+Edge apronEdge(float s,float u) {return {speedway::trackside(s,u),right(speedway::oval(s).tangent.xy())};}
+const std::vector<Rail>& rails() {
+    static const std::vector<Rail> made=[] {
+        std::vector<Rail> out;
+        const auto begin=[&](float height=0) {out.push_back({{},{},height});};
+        const auto add=[&](Edge e,Mat lamp) {out.back().at.push_back(e); out.back().lamp.push_back(lamp);};
+        const float pitch=speedway::lap()/FencePanels;
+        begin();
+        for (int i=0;i<=FencePanels;++i) {
+            if (apronLit(i)) add(apronEdge(pitch*float(i),ApronLight),wallLight(pitch*(float(i)+.5f)));
+            else if (!out.back().at.empty()) begin();
+        }
+        for (const auto& lake:speedway::Lakes) for (bool far:{false,true}) {
+            begin(.12f);
+            for (float s=lake.s.from;s<=lake.s.to;s+=6) add(apronEdge(s,speedway::LakeBank-(far ? speedway::lakeWidth(s) : 0.f)),ice);
+        }
+        for (std::size_t w:{0u,1u}) {
+            begin();
+            const float sign=w ? 1.f : -1.f;
+            for (const auto& row:speedway::shoulders()) {
+                const float x=speedway::CircuitHalfWidth+std::max(row.kerb[w],row.runoff[w])+row.gravel[w]+.1f;
+                const V2 p=row.p.xy()+row.side*(sign*x);
+                if (speedway::grip(p+row.side*sign)==speedway::TurfGrip)
+                    add({{p,speedway::infield(p)},row.side},std::abs(row.bend)>1/130.f ? lit(0xff3f55,2.3f) : lit(0x9fe8ff,1.9f));
+                else if (!out.back().at.empty()) begin();
+            }
+        }
+        for (float r:{27.f,41.f,55.f,68.2f}) {
+            begin();
+            for (int i=0;i<=48;++i) {const V2 d=dir(Tau*float(i)/48); add({{speedway::Hologram+d*r,speedway::Paving},d*-1.f},ice);}
+        }
+        return out;
+    }();
+    return made;
+}
+
+void groundLines(Tile& out,const Cell& cell,int detail) {
+    if (out.mesh.fixturesOnly()) return;
+    Geo g{out.mesh};
+    const float half=detail==0 ? .18f : detail==1 ? .28f : 1.f,raise=detail==0 ? .03f : detail==1 ? .05f : .14f;
+    const std::size_t step=detail ? 2 : 1;
+    for (const Rail& rail:rails()) {
+        if (rail.at.size()<2) continue;
+        const std::size_t last=rail.at.size()-1;
+        const bool closed=len2(rail.at.front().p-rail.at.back().p)<.01f;
+        for (std::size_t i=0;i<last;i+=step) {
+            // Pairs stay together, as the farther details draw them in one piece.
+            if (!owns(cell,rail.at[std::min(i/2*2+1,last)].p.xy())) continue;
+            const std::size_t j=std::min(i+step,last);
+            const Edge &a=rail.at[i],&b=rail.at[j];
+            const Mat lamp=rail.lamp[i];
+            const float top=raise+rail.height;
+            const auto at=[](const Edge& e,float u,float z) {return e.p+V3{e.side*u,z};};
+            g.quad(at(a,-half,top),at(b,-half,top),at(b,half,top),at(a,half,top),lamp);
+            if (rail.height>0) {
+                g.quad(at(a,-half,-.1f),at(b,-half,-.1f),at(b,-half,top),at(a,-half,top),lamp);
+                g.quad(at(b,half,-.1f),at(a,half,-.1f),at(a,half,top),at(b,half,top),lamp);
+            }
+            if (detail==2) continue;
+            // The glow on the ground fades out to both sides and at the ends.
+            const auto first=std::uint32_t(out.mesh.vertices.size());
+            for (std::size_t k:{i,j}) for (float u:{-3.f,0.f,3.f})
+                g.vertex(at(rail.at[k],u,raise+.02f),Up,{},{lamp.color,.5f,0,u==0 && (closed || (k>0 && k<last)) ? .45f : 0.f,Surface::Spill});
+            for (std::uint32_t k=first;k<first+2;++k) {
+                g.face(k,k+3,k+4);
+                g.face(k,k+4,k+1);
+            }
+        }
+    }
+}
+
+// Blossom trees behind the lakes, lit from the ground. Nothing gets that far from the paving in a race, so they are only drawn.
+void blossom(Geo g,unsigned seed,int detail) {
+    Rng rng{seed};
+    const float h=rng.range(6.f,8.f),turn=rng.range(0,Tau);
+    const V3 lean{dir(rng.range(0,Tau))*.35f,h*.60f};
+    pool(g,7.5f,0xff4fa0,.55f,detail==2 ? 6 : detail ? 9 : 16);
+    constexpr Mat bark{0x5b4038,.8f,0,.12f};
+    g.cone({0,0,-.1f},lean,.24f,.13f,bark,detail==2 ? 3 : detail ? 4 : 7,false);
+    const auto first=g.mesh.vertices.size();
+    if (detail==2) g.leafCluster(Up*(h*.70f),{3.3f,3.3f,.30f*h},0,0,Rng{rng.next()},detail,true);
+    else for (int i=0,crowns=detail ? 3 : 6;i<crowns;++i) { // The last one crowns the ring of the others.
+        const bool top=i+1==crowns;
+        const V3 at{top ? lean.xy() : lean.xy()+dir(turn+2.4f*float(i))*rng.range(1.5f,2.1f),h*(top ? .82f : rng.range(.56f,.70f))};
+        const float size=top ? 2.1f : rng.range(1.7f,2.3f);
+        g.leafCluster(at,{size,size,.78f*size},0,0,Rng{rng.next()},detail,true);
+        if (!detail) g.cone(lean-Up*.3f,at,.11f,.04f,bark,4,false);
+    }
+    // The light comes from below, and the color of the crown survives the dark.
+    const RGB pink=mixColor(0xff86bd,0xffd2e8,rng.value());
+    for (Vertex& v:std::span{g.mesh.vertices}.subspan(first)) if (v.mat.surface==Surface::Foliage) {
+        v.mat.color=pink;
+        v.mat.glow=lerp(1.2f,.4f,sat((v.p.z-g.frame.origin.z)/h*1.8f-.8f));
+    }
+}
+
+// Arches of light from bank to bank, about 70 m apart. They grow towards the middle of a lake, and the water closes them to rings.
+struct Arch {V3 foot,over; float height,s;}; // The foot on the near bank, the way to the far one, and the station.
+const std::vector<Arch>& arches() {
+    static const std::vector<Arch> made=[] {
+        std::vector<Arch> out;
+        for (const auto& lake:speedway::Lakes) for (int i=1,parts=int((lake.s.to-lake.s.from)/70);i<parts;++i) {
+            const float s=lerp(lake.s.from,lake.s.to,float(i)/float(parts)),wide=speedway::lakeWidth(s);
+            const V3 a=speedway::trackside(s,speedway::LakeBank+.7f),b=speedway::trackside(s,speedway::LakeBank-wide-.7f);
+            out.push_back({a,b-a,.42f*wide,s});
+        }
+        return out;
+    }();
+    return made;
+}
+// One long face of an arch between two edges of its beam, each given across the arch and towards its middle.
+void archFace(Geo g,const Arch& arch,int parts,V2 from,V2 to,Mat m) {
+    const auto point=[&](float t) {return arch.foot+arch.over*(.5f-.5f*std::cos(Pi*t))+Up*(arch.height*std::sin(Pi*t));};
+    const V3 side=unit(cross(arch.over,Up));
+    for (int k=0;k<=parts;++k) {
+        const float t=float(k)/float(parts);
+        const V3 run=point(t+.01f)-point(t-.01f),in=unit(cross(run,side)),across=side*(to.x-from.x)+in*(to.y-from.y);
+        const auto c=g.vertex(point(t)+side*from.x+in*from.y,cross(run,across),{},m);
+        g.vertex(point(t)+side*to.x+in*to.y,cross(run,across),{},m);
+        if (!k) continue;
+        g.face(c-2,c,c+1);
+        g.face(c-2,c+1,c-1);
+    }
+}
+// Both sides of the beam carry a line of light.
+void archLight(Geo g,const Arch& arch,int parts,float off,float half,Mat lamp) {
+    archFace(g,arch,parts,{off,half},{off,-half},lamp);
+    archFace(g,arch,parts,{-off,-half},{-off,half},lamp);
+}
+
+void lakeside(Tile& out,const Cell& cell,int detail) {
+    if (out.mesh.fixturesOnly()) return;
+    Geo g{out.mesh};
+    unsigned seed=0;
+    for (const auto& lake:speedway::Lakes) for (float s=lake.s.from+40;s<lake.s.to-30;s+=20) {
+        const V3 p=speedway::trackside(s,speedway::LakeBank-speedway::lakeWidth(s)-7.5f);
+        seed=mixBits(seed+7300u);
+        if (owns(cell,p.xy())) blossom(g.local(p),seed,detail);
+    }
+    const int parts=detail==0 ? 28 : detail==1 ? 14 : 8;
+    const float w=detail==2 ? .42f : .26f,h=detail==2 ? .5f : .4f;
+    for (const Arch& arch:arches()) if (owns(cell,(arch.foot+arch.over*.5f).xy())) {
+        const V2 corners[]{{-w,h},{w,h},{w,-h},{-w,-h}};
+        for (int i=0;i<4;++i) archFace(g,arch,parts,corners[i],corners[(i+1)%4],shellWhite);
+        archLight(g,arch,parts,w+.02f,.42f*h,ice);
+    }
+}
+
 // Video walls in the infield. Offsets like the masts, then width, height and the bottom edge.
 struct Wall {float s,u,width,height,foot;};
 constexpr std::array<Wall,5> Walls{{
@@ -1630,6 +1792,16 @@ void wallRunners(Geo g,V3 observer,double time) {
             const Bay part=k ? head : wallBay(s-9,s);
             face(g,part,-.05f,-.145f-r,-.05f,-.145f+r,lit(m.color,k ? 10.f : 5.f));
         }
+        const int panel=int(s/lap*FencePanels);
+        if (!apronLit(panel-2) || !apronLit(panel-1) || !apronLit(panel) || !apronLit(panel+2)) continue;
+        const Edge back=apronEdge(s-9,ApronLight),front=apronEdge(s+7,ApronLight);
+        const auto at=[&](const Edge& e,float u) {return e.p+V3{e.side*(u*1.2f*r),d2>400.f*400.f ? .16f : .06f};};
+        g.quad(at(back,-1),at(front,-1),at(front,1),at(back,1),lit(m.color,8));
+    }
+    // Every third runner lights the arches on its way past them.
+    for (const Arch& arch:arches()) {
+        const float d2=len2(arch.foot-observer),flash=std::exp(-float(std::fmod(time*75+lap-arch.s,double(3*gap)))*.022f);
+        if (d2<900.f*900.f && flash>.06f) archLight(g,arch,d2<250.f*250.f ? 28 : 16,.30f,.2f+.12f*flash,lit(0x9fe8ff,4.4f+12*flash));
     }
 }
 
@@ -1741,6 +1913,8 @@ void arenaGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
     pits(out,cell,detail);
     catchFence(out,cell,detail);
     floodlight(out,cell,detail);
+    groundLines(out,cell,detail);
+    lakeside(out,cell,detail);
     paddock(out,cell,detail);
     plaza(out,cell,detail);
     if (owns(cell,speedway::Tower.center)) raceControl(out,detail);
@@ -1787,6 +1961,9 @@ void arenaMotion(Mesh& out,V3 observer,double time,int detail,float daylight) {
             board.words(std::to_string(team.number),.44f,z,.078f,lit(0xffffff,2.6f));
         }
     }
+    // Letters take no daylight, so the name on the grass needs more light of its own by day.
+    const V2 name=speedway::from(80,-235);
+    if (daylight>.05f) g.text({name,speedway::infield(name)+.2f},{1,0,0},{0,-1,0},"SABLE SPEEDWAY",36,lit(0xe8e7de,12*daylight),.66f);
     ribbon(g,observer,time);
     crowdMotion(g,observer,time,detail);
     wallRunners(g,observer,time);

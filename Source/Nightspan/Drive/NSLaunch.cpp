@@ -77,14 +77,15 @@ void runwayMarks(Geo g,const City& city,const Cell& cell,const Jump& j) {
     // Stay just outside the painted edge of the two freight lanes.
     const float line=j.compact() ? edge : half-.07f;
     constexpr float dash=4,pitch=12;
-    for (float b=powered ? start-8 : finish;b-dash>=-j.runup;b-=pitch) {
+    const float from=-std::min(j.runup,260.f); // Long enough to line up, however far away the street is.
+    for (float b=powered ? start-8 : finish;b-dash>=from;b-=pitch) {
         if (!open(b-dash,b)) continue;
         for (float side:{-1.f,1.f}) bar(b-dash,b,side*line,.20f,cyan);
     }
     if (!j.compact()) return; // Freight lanes already carry arrows and stencils.
     // Three bright heads open the run-up, answering the amber three at its end.
-    for (float s:{0.f,13.f,26.f}) arrow(s-j.runup,1.35f,cyan);
-    for (float s=powered ? -102.f : -42.f;s>42-j.runup;s-=60) arrow(s,.8f,white);
+    for (float s:{0.f,13.f,26.f}) arrow(from+s,1.35f,cyan);
+    for (float s=powered ? -102.f : -42.f;s>from+42;s-=60) arrow(s,.8f,white);
 }
 
 // Short service ramps use a pair of recessed tread chevrons and a closed

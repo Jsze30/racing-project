@@ -1,6 +1,7 @@
 #include "Host/NSUpload.h"
 #include "Host/NSBackdrop.h"
 #include "Async/Async.h"
+#include "Async/ParallelFor.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/SceneCaptureComponentCube.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -31,24 +32,14 @@ float distanceToCell(V2 offset) {
                   std::max(0.f, std::abs(offset.y) - CellSize * .5f)});
 }
 
-std::size_t residentBytes(const Mesh& mesh) {
-    // The procedural component keeps its own vertices alongside the render buffers.
-    return mesh.vertices.size() * (sizeof(FProcMeshVertex) + 80)
-         + mesh.indices.size() * sizeof(std::uint32_t) * 3 + 8192;
-}
-
-std::size_t cachedBytes(const Mesh& mesh) {
-    return mesh.vertices.capacity() * sizeof(Vertex) + mesh.indices.capacity() * sizeof(std::uint32_t);
-}
-
 struct SceneCell;
 
 // Batch distant scenery into 512 m blocks, or 256 m in dense areas.
 struct Backdrop {
-    std::vector<SceneCell*> members;
+    std::vector<SceneCell*> members; // Each is a part of the mesh, hidden while its cell is shown closer up.
     UNightspanBackdropComponent* component = nullptr;
-    std::size_t sourceBytes = 0;
-    bool dirty = true;
+    bool stale = false; // A fixture in its silhouettes broke or was restored.
+    TFuture<PackedMesh> bake;
 };
 
 struct SceneCell {
@@ -58,9 +49,9 @@ struct SceneCell {
     float distance = 0, priority = 0;
     bool warm = false;
     // Replace estimates with the measured cost of each deterministic mesh as it arrives.
-    std::array<std::size_t,3> bytes{20 * MiB, 2 * MiB, 0};
+    std::array<std::size_t,3> bytes{4 * MiB, MiB / 2, 0};
     std::size_t shownBytes = 0;
-    UProceduralMeshComponent* component = nullptr;
+    UNightspanBackdropComponent* component = nullptr;
     std::vector<Lamp> lights{};
     std::vector<Breakage> broken{}, pending{};
     // Each detail only advances for the fixtures it draws.
@@ -71,10 +62,14 @@ struct SceneCell {
 };
 
 struct TileJob {
+    struct Result {
+        PackedMesh mesh;
+        std::vector<Lamp> lights;
+    };
     SceneCell* target;
     int detail;
     std::uint64_t revision;
-    TFuture<Tile> result;
+    TFuture<Result> result;
 };
 
 // Capture nearby illuminated facades, outside the chase camera's frustum too.
@@ -231,9 +226,6 @@ class StreamedScene final : public Scene {
     std::shared_ptr<const City> city;
     std::vector<Backdrop> skyline;
     std::size_t skylineReserve = 0;
-    std::vector<std::optional<Mesh>> silhouettes;
-    std::size_t silhouetteBytes = 0;
-    Mesh horizon;
     StreetReflection reflection;
     RearCamera rear;
     double lastSeconds = 0, lastLocalSeconds = 0;
@@ -241,7 +233,7 @@ class StreamedScene final : public Scene {
     std::vector<SceneCell> cells;
     std::vector<SceneCell*> visible;
     std::vector<SceneCell*> retiring;
-    std::vector<UProceduralMeshComponent*> idle;
+    std::vector<UNightspanBackdropComponent*> idle;
     std::vector<TileJob> jobs;
     std::vector<std::pair<const Footprint*,SceneCell*>> fixtureOwners;
     std::vector<Breakage> lastHits;
@@ -297,10 +289,10 @@ class StreamedScene final : public Scene {
     // One set of rigid parts per flight and airship. The next detail level bakes while the last one stays up.
     struct PlaneComponents {
         int detail=-1,next=-1;
-        TFuture<Aircraft> bake;
+        TFuture<std::pair<Aircraft,std::vector<PackedMesh>>> bake;
         std::vector<Aircraft::Leg> legs;
         std::vector<Aircraft::Fan> fans;
-        std::vector<UProceduralMeshComponent*> parts; // Hull, legs, fans.
+        std::vector<UNightspanBackdropComponent*> parts; // Hull, legs, fans.
     };
     std::vector<PlaneComponents> planes;
     bool planesReady=true;
@@ -311,33 +303,11 @@ class StreamedScene final : public Scene {
     float lastDaylight = -1.f;
     bool lastExterior = false;
 
-    void resetSilhouettes() {
-        skylineReserve -= silhouetteBytes;
-        silhouetteBytes = 0;
-        if (quality == Quality::High) {
-            silhouettes.resize(cells.size());
-            silhouetteBytes = silhouettes.capacity() * sizeof(silhouettes.front());
-            skylineReserve += silhouetteBytes;
-        } else {
-            decltype(silhouettes){}.swap(silhouettes);
-        }
-    }
-
-    void discardSilhouette(const SceneCell& entry) {
-        if (silhouettes.empty()) return;
-        auto& cached = silhouettes[&entry - cells.data()];
-        if (!cached) return;
-        const auto bytes = cachedBytes(*cached);
-        silhouetteBytes -= bytes;
-        skylineReserve -= bytes;
-        cached.reset();
-    }
-
-    std::size_t recordHits(std::span<const Breakage> hits) {
+    void recordHits(std::span<const Breakage> hits) {
         const auto same = [](const Breakage& a, const Breakage& b) {
             return fixtureKey(a.source) == fixtureKey(b.source);
         };
-        if (std::equal(hits.begin(),hits.end(),lastHits.begin(),lastHits.end(),same)) return 0;
+        if (std::equal(hits.begin(),hits.end(),lastHits.begin(),lastHits.end(),same)) return;
         lastHits.assign(hits.begin(),hits.end());
         for (const Breakage& hit : hits) {
             const auto key = fixtureKey(hit.source);
@@ -347,7 +317,6 @@ class StreamedScene final : public Scene {
                 owner->second->pending.push_back(hit);
         }
 
-        std::size_t uploads = 0;
         for (SceneCell& entry : cells) {
             auto& next = entry.pending;
             if (next.empty() && entry.broken.empty()) continue;
@@ -374,108 +343,83 @@ class StreamedScene final : public Scene {
             next.clear();
             if (reach < 1) continue;
             entry.revision[1] = entry.revision[0];
-            if (reach < Distant) continue;
-            discardSilhouette(entry);
-            if (entry.shown == Distant && !entry.backdrop->dirty) {
-                entry.backdrop->dirty = true;
-                uploads += entry.backdrop->sourceBytes;
+            if (reach == Distant) entry.backdrop->stale = true;
+        }
+    }
+
+    // At startup all silhouettes are present. Split only dense blocks, so that
+    // most of what they hold is in view when they are drawn.
+    void buildSkyline() {
+        struct Quarter {
+            std::vector<SceneCell*> members;
+            std::vector<Mesh> tiles;
+            PackedMesh mesh;
+        };
+        const auto blocks = skyline.size();
+        std::vector<std::array<Quarter,4>> built(blocks);
+        ParallelFor(int32(blocks),[&](int32 index) {
+            std::vector<Mesh> tiles;
+            std::size_t bytes = 0;
+            for (const SceneCell* entry : skyline[index].members)
+                bytes += tiles.emplace_back(buildTile(*city,*entry->source,Distant,entry->broken).mesh).bytes();
+            for (std::size_t i = 0; i < tiles.size(); ++i) {
+                SceneCell* entry = skyline[index].members[i];
+                const Cell& cell = *entry->source;
+                Quarter& group = built[index][bytes > MiB ? (cell.x & 2) + ((cell.y & 2) >> 1) : 0];
+                group.members.push_back(entry);
+                group.tiles.push_back(std::move(tiles[i]));
+            }
+            for (Quarter& group : built[index]) {
+                if (group.members.empty()) continue;
+                const Cell& anchor = *group.members.front()->source;
+                group.mesh = pack(group.tiles,{cellCenter(anchor.x,anchor.y),0});
+                group.tiles = {};
+            }
+        });
+        for (std::size_t i = 0; i < blocks; ++i) {
+            skyline[i].members.clear();
+            for (Quarter& group : built[i]) {
+                if (group.members.empty()) continue;
+                Backdrop& block = skyline[i].members.empty() ? skyline[i] : skyline.emplace_back();
+                block.members = std::move(group.members);
+                for (SceneCell* entry : block.members) entry->backdrop = &block;
+                block.stale = false;
+                skylineReserve += residentBytes(group.mesh);
+                publishSkyline(block,group.mesh);
+            }
+        }
+    }
+
+    void publishSkyline(Backdrop& block, const PackedMesh& mesh) {
+        if (!block.component && mesh) block.component = upload->createBackdrop(false);
+        if (block.component) upload->set(block.component,mesh);
+        coverSkyline(block);
+    }
+
+    // Replace silhouettes in the same frame as their close meshes to avoid double geometry or holes.
+    void coverSkyline(const Backdrop& block) {
+        uint32 covered = 0;
+        for (std::size_t i = 0; i < block.members.size(); ++i)
+            if (block.members[i]->shown != Distant) covered |= 1u << i;
+        if (block.component) block.component->Hide(covered);
+    }
+
+    void repairSkyline() {
+        for (Backdrop& block : skyline) {
+            if (block.bake.IsValid() && block.bake.IsReady()) {
+                publishSkyline(block,block.bake.Consume());
                 rear.invalidate();
             }
-        }
-        return uploads;
-    }
-
-    void collectSkyline(const Backdrop& block) {
-        horizon.vertices.clear();
-        horizon.indices.clear();
-        for (const SceneCell* entry : block.members) {
-            if (entry->shown != Distant) continue;
-            if (quality == Quality::Core) {
-                horizon.append(buildTile(*city,*entry->source,Distant,entry->broken).mesh);
-                continue;
-            }
-            // Reuse startup work, including empty tiles. After a preset change
-            // only populate cells needed by a dirty block.
-            auto& cached = silhouettes[entry - cells.data()];
-            if (!cached) {
-                const Tile tile = buildTile(*city,*entry->source,Distant,entry->broken);
-                const Mesh& mesh = cached.emplace(tile.mesh);
-                const auto bytes = cachedBytes(mesh);
-                silhouetteBytes += bytes;
-                skylineReserve += bytes;
-            }
-            horizon.append(*cached);
-        }
-    }
-
-    // At startup all silhouettes are present. Split only blocks that
-    // would take over half of a Core frame's streaming budget.
-    void subdivide(Backdrop& block) {
-        Backdrop* quadrants[4]{};
-        auto members = std::move(block.members);
-        block.members.clear();
-        for (auto* entry : members) {
-            const Cell& cell = *entry->source;
-            Backdrop*& group = quadrants[(cell.x & 2) + ((cell.y & 2) >> 1)];
-            if (!group) group = block.members.empty() ? &block : &skyline.emplace_back();
-            entry->backdrop = group;
-            group->members.push_back(entry);
-        }
-    }
-
-    void publishSkyline(Backdrop& block, bool initial) {
-        block.dirty = false;
-        if (!block.component && !horizon.empty()) block.component = upload->createBackdrop();
-        const Cell& anchor = *block.members.front()->source;
-        if (block.component) upload->set(block.component,horizon,{cellCenter(anchor.x,anchor.y),0});
-        if (initial) {
-            block.sourceBytes = horizon.bytes();
-            // The packed backdrop retains the original vertex stream and
-            // a GPU-only 36-byte stream. Leave room for 32-bit index blocks.
-            skylineReserve += horizon.bytes() + horizon.vertices.size()*36 +
-                              horizon.indices.size()*sizeof(uint32) + 8192;
-        }
-    }
-
-    void buildCoreBlock(Backdrop& block) {
-        // Keep just this block's tiles until we know their final owners.
-        std::vector<std::pair<const SceneCell*,Mesh>> tiles;
-        tiles.reserve(block.members.size());
-        std::size_t bytes = 0;
-        for (const SceneCell* entry : block.members) {
-            const auto& tile = tiles.emplace_back(entry,buildTile(*city,*entry->source,Distant,entry->broken).mesh);
-            bytes += tile.second.bytes();
-        }
-
-        const auto firstNew = skyline.size();
-        if (bytes > MiB) subdivide(block);
-        const auto publish = [&](Backdrop& group) {
-            horizon.vertices.clear();
-            horizon.indices.clear();
-            for (const auto& [entry,mesh] : tiles) {
-                if (entry->backdrop == &group) horizon.append(mesh);
-            }
-            publishSkyline(group,true);
-        };
-        publish(block);
-        for (auto i = firstNew; i < skyline.size(); ++i) publish(skyline[i]);
-    }
-
-    void rebuildSkyline(bool initial = false) {
-        const auto fullBlocks = skyline.size();
-        if (initial && quality == Quality::Core) {
-            for (std::size_t i = 0; i < fullBlocks; ++i) buildCoreBlock(skyline[i]);
-            return;
-        }
-        for (std::size_t i = 0; i < skyline.size(); ++i) {
-            Backdrop& block = skyline[i];
-            if (!block.dirty) continue;
-            collectSkyline(block);
-            if (initial && i < fullBlocks && horizon.bytes() > MiB) {
-                subdivide(block);
-                collectSkyline(block);
-            }
-            publishSkyline(block,initial);
+            if (!block.stale || block.bake.IsValid()) continue;
+            block.stale = false;
+            std::vector<std::pair<const Cell*,std::vector<Breakage>>> members;
+            for (const SceneCell* entry : block.members) members.emplace_back(entry->source,entry->broken);
+            block.bake = Async(EAsyncExecution::ThreadPool,[map = city, members = std::move(members)] {
+                std::vector<Mesh> tiles;
+                for (const auto& [cell,broken] : members) tiles.push_back(buildTile(*map,*cell,Distant,broken).mesh);
+                const Cell& anchor = *members.front().first;
+                return pack(tiles,{cellCenter(anchor.x,anchor.y),0});
+            });
         }
     }
 
@@ -554,23 +498,20 @@ class StreamedScene final : public Scene {
         }
     }
 
-    void publish(SceneCell& entry, const Tile& tile) {
-        const V3 origin{cellCenter(entry.source->x,entry.source->y), 0};
+    void publish(SceneCell& entry, const TileJob::Result& tile) {
         const bool shadows = entry.wanted == 0;
-        if (!entry.component && !tile.mesh.empty()) {
-            if (idle.empty()) entry.component = upload->create(shadows);
+        if (!entry.component && tile.mesh) {
+            if (idle.empty()) entry.component = upload->createBackdrop(shadows);
             else {
                 entry.component = idle.back();
                 idle.pop_back();
-                entry.component->SetVisibility(true);
             }
         }
         if (entry.component) {
             entry.component->SetCastShadow(shadows);
-            upload->set(entry.component, tile.mesh, origin);
+            upload->set(entry.component,tile.mesh);
         }
         entry.lights = tile.lights;
-        if (entry.shown == Distant) entry.backdrop->dirty = true;
         if (entry.publishedRevision != entry.revision[0]) {
             rear.invalidate();
             reflection.invalidate();
@@ -580,6 +521,7 @@ class StreamedScene final : public Scene {
         entry.shown = entry.wanted;
         entry.shownBytes = entry.bytes[entry.shown];
         resident += entry.shownBytes;
+        coverSkyline(*entry.backdrop);
     }
 
     void stream(const Vehicle& car, const Lens& lens, std::span<const Breakage> hits) {
@@ -588,7 +530,8 @@ class StreamedScene final : public Scene {
         const std::size_t byteLimit = (high ? 4 : 2) * MiB;
         const std::size_t memoryLimit = (high ? 1536 : 600) * MiB;
         const std::size_t maxJobs = high ? 4 : 2;
-        std::size_t used = recordHits(hits);
+        std::size_t used = 0;
+        recordHits(hits);
         auto fits = [&](const SceneCell& entry) {
             const auto incoming = entry.bytes[entry.wanted], outgoing = entry.shownBytes;
             return incoming < outgoing || skylineReserve + resident - outgoing + incoming <= memoryLimit;
@@ -611,7 +554,7 @@ class StreamedScene final : public Scene {
                 it = jobs.erase(it);
                 continue;
             }
-            const Tile& tile = it->result.Get();
+            const TileJob::Result& tile = it->result.Get();
             const auto bytes = residentBytes(tile.mesh);
             if (!warmed && entry.bytes[it->detail] != bytes) replan = true;
             entry.bytes[it->detail] = bytes;
@@ -620,31 +563,23 @@ class StreamedScene final : public Scene {
                 // Leave worker slots free for cheaper replacements after a preset change.
                 replan = true;
             } else if (requested) {
-                // Replace the silhouette in the same frame to avoid double
-                // geometry or holes. Charge each changed block only once.
-                const auto cost = tile.mesh.bytes() + (entry.shown == Distant && !entry.backdrop->dirty
-                                  ? entry.backdrop->sourceBytes : 0);
-                if (used && (used + cost > byteLimit || FPlatformTime::Seconds() >= deadline))
+                if (used && (used + bytes > byteLimit || FPlatformTime::Seconds() >= deadline))
                     break;
                 publish(entry, tile);
-                used += cost;
+                used += bytes;
             }
             it = jobs.erase(it);
         }
         // Reconcile measured sizes before deciding what is still missing,
         // even with simulation time stopped on the loading screen.
         if (replan) plan(car,lens);
-        while (!retiring.empty() && ((!warmed && !used) || FPlatformTime::Seconds() < deadline)) {
+        while (!retiring.empty() && (!warmed || FPlatformTime::Seconds() < deadline)) {
             SceneCell& entry = *retiring.back();
-            const auto cost = entry.backdrop->dirty ? 0 : entry.backdrop->sourceBytes;
-            if (used && used + cost > byteLimit) break;
-            used += cost;
             retiring.pop_back();
             if (entry.component) {
-                // Release the CPU arrays immediately and reuse the registered
+                // Release the buffers immediately and reuse the registered
                 // component instead of keeping a whole mesh until the next GC.
-                entry.component->SetVisibility(false);
-                entry.component->ClearAllMeshSections();
+                upload->set(entry.component,nullptr);
                 idle.push_back(entry.component);
                 entry.component = nullptr;
             }
@@ -656,26 +591,26 @@ class StreamedScene final : public Scene {
             resident -= entry.shownBytes;
             entry.shownBytes = 0;
             entry.shown = Distant;
-            entry.backdrop->dirty = true;
+            coverSkyline(*entry.backdrop);
         }
-        rebuildSkyline();
+        repairSkyline();
         if (!warmed) {
             warmed = std::all_of(visible.begin(), visible.end(), [](const SceneCell* entry) {
                 return !entry->warm || (entry->shown <= entry->wanted && !entry->needsRefresh());
             });
         }
 
-        // Source vertices cost roughly a quarter of their uploaded size. Allow
-        // twice that for vector growth and builder scratch, including ready jobs.
+        // A job holds each vertex as the city built it, with room for growth, and
+        // converted, about eight times the finished size. Include ready jobs.
         const std::size_t scratchLimit = (high ? 192 : 64) * MiB;
         std::size_t reserved = 0;
-        for (const TileJob& job : jobs) reserved += job.target->bytes[job.detail] / 2;
+        for (const TileJob& job : jobs) reserved += job.target->bytes[job.detail] * 8;
         // Repairs also need priority when the last impact disappears.
         for (bool refresh : {true,false}) {
             for (SceneCell* entry : visible) {
                 if (jobs.size() >= maxJobs) break;
                 if (entry->needsRefresh() != refresh || !needed(*entry) || !fits(*entry)) continue;
-                const auto scratch = entry->bytes[entry->wanted] / 2;
+                const auto scratch = entry->bytes[entry->wanted] * 8;
                 if (!jobs.empty() && reserved + scratch > scratchLimit) continue;
                 if (std::any_of(jobs.begin(), jobs.end(), [entry](const TileJob& job) {
                     return job.target == entry;
@@ -686,7 +621,8 @@ class StreamedScene final : public Scene {
                 // only this cell's exclusions before another impact or repair.
                 TileJob job{entry, detail, entry->revision[detail], Async(EAsyncExecution::ThreadPool,
                     [map = city, source = entry->source, detail, broken = entry->broken] {
-                        return buildTile(*map,*source,detail,broken);
+                        Tile tile = buildTile(*map,*source,detail,broken);
+                        return TileJob::Result{pack({&tile.mesh,1},{cellCenter(source->x,source->y),0}),std::move(tile.lights)};
                     })};
                 jobs.insert(refresh ? jobs.begin() : jobs.end(),std::move(job));
             }
@@ -828,18 +764,17 @@ class StreamedScene final : public Scene {
             if (wanted!=plane.detail && plane.next<0) {
                 plane.next=wanted;
                 plane.bake=Async(EAsyncExecution::ThreadPool,[plan=flight ? *flight : Airfield::Flight{},airship=!flight,hull,wanted] {
-                    return airship ? blimp(hull,wanted) : aircraft(plan.craft,plan.livery,wanted);
+                    Aircraft fresh=airship ? blimp(hull,wanted) : aircraft(plan.craft,plan.livery,wanted);
+                    std::vector<PackedMesh> meshes{pack({&fresh.body,1})};
+                    for (auto& leg : fresh.legs) { meshes.push_back(pack({&leg.mesh,1})); leg.mesh={}; }
+                    for (auto& fan : fresh.fans) { meshes.push_back(pack({&fan.mesh,1})); fan.mesh={}; }
+                    return std::pair{std::move(fresh),std::move(meshes)};
                 });
             }
             if (plane.next>=0 && !uploaded && plane.bake.IsReady()) {
-                Aircraft fresh=plane.bake.Get();
-                plane.bake=TFuture<Aircraft>();
-                const std::size_t count=1+fresh.legs.size()+fresh.fans.size();
-                while (plane.parts.size()<count) plane.parts.push_back(upload->create(true));
-                std::size_t part=0;
-                upload->set(plane.parts[part++],fresh.body);
-                for (auto& leg : fresh.legs) { upload->set(plane.parts[part++],leg.mesh); leg.mesh={}; }
-                for (auto& fan : fresh.fans) { upload->set(plane.parts[part++],fan.mesh); fan.mesh={}; }
+                auto [fresh,meshes]=plane.bake.Consume();
+                while (plane.parts.size()<meshes.size()) plane.parts.push_back(upload->createBackdrop(true));
+                for (std::size_t part=0;part<meshes.size();++part) upload->set(plane.parts[part],meshes[part]);
                 for (auto* component : plane.parts) component->SetCastShadow(plane.next<2);
                 plane.legs=std::move(fresh.legs);
                 plane.fans=std::move(fresh.fans);
@@ -883,9 +818,12 @@ class StreamedScene final : public Scene {
                 allocateCar(*it);
             }
             const float range = len(car->p-driver);
-            // Keep the rolling wheels on both presets while their spokes resolve. A tenth
-            // of slack on the way out keeps a car near a boundary from changing back and forth.
-            const auto level = [&](float slack) { return range < slack*(high ? 46.f : 21.f) ? 0 : range < slack*500.f ? 1 : 2; };
+            // Keep the rolling wheels on both presets while their spokes resolve, and the same car until its
+            // trim gets finer than a pixel: plainer any sooner pops, any later flickers. A tenth of slack
+            // on the way out keeps a car near a boundary from changing back and forth.
+            const auto level = [&](float slack) {
+                return range < slack*(high ? 46.f : 21.f) ? 0 : range < slack*(high ? 130.f : 85.f) ? 1 : range < slack*500.f ? 2 : 3;
+            };
             const int detail = fresh ? level(1) : std::clamp(it->detail,level(1.1f),level(1));
             const bool rolling = detail == 0;
             const bool struck = it->revision != car->damage.revision;
@@ -1087,10 +1025,9 @@ public:
         std::sort(fixtureOwners.begin(),fixtureOwners.end(),[](const auto& a, const auto& b) {
             return fixtureKey(*a.first) < fixtureKey(*b.first);
         });
-        resetSilhouettes();
         recordHits(game.traffic.broken);
         upload->setRoadWetness(game.weather.wet);
-        rebuildSkyline(true);
+        buildSkyline();
         jobs.reserve(4);
         update(game,0.f);
     }
@@ -1101,7 +1038,6 @@ public:
         const bool qualityChanged = quality != game.quality;
         quality = game.quality;
         upload->setRoadWetness(game.weather.wet);
-        if (qualityChanged) resetSilhouettes();
         // Half a cell in one frame is well beyond normal driving, even at
         // the simulation's 125 ms cap. Garage and photo orbits move only the eye.
         const bool relocated = current != -1 && len2(car.p.xy() - focus.xy()) > .25f * CellSize * CellSize;

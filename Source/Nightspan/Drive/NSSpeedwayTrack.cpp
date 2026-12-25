@@ -37,7 +37,7 @@ struct Track {
 
     std::uint32_t put(V3 p,V3 n,Mat m) {
         const float scale=m.surface==Surface::Asphalt ? .25f : m.surface==Surface::Marking ? 1/3.2f :
-                          m.surface==Surface::Rock ? TurfGrain : 1/6.4f;
+                          m.surface==Surface::Rock ? TurfGrain : m.surface==Surface::Water ? 3/32.f : 1/6.4f;
         return g.vertex(p,n,(p.xy()-cellCenter(cell.x,cell.y))*scale,m);
     }
 
@@ -132,13 +132,13 @@ Mat racingSurface(float s,float u,const Section& here) {
 }
 
 // Consecutive rows of the lap that belong to this cell, as a first and a last station. Cells own whole blocks
-// of 16 metres at every detail, so tiles of different detail meet without a gap.
-void ownRows(const Track& t,int split,auto draw) {
+// of 16 metres at every detail, so tiles of different detail meet without a gap. The ground at offset u decides who owns one.
+void ownRows(const Track& t,int split,float u,auto draw) {
     const int blocks=int(std::lround(lap()/16));
     const float block=lap()/float(blocks);
     int start=-1;
     for (int i=0;i<=blocks;++i) {
-        const bool mine=i<blocks && t.owns(oval((float(i)+.5f)*block).p.xy());
+        const bool mine=i<blocks && t.owns(Section((float(i)+.5f)*block).point(u).xy());
         if (mine && start<0) start=i;
         if (mine || start<0) continue;
         draw(start*split,i*split,block/float(split));
@@ -150,7 +150,7 @@ void raceway(Track& t) {
     constexpr float fine[]{-Apron,-12.2f,Inner,-8.4f,-6.8f,-5,-3,-1,1,3,5,6.8f,8.4f,OuterWall+.05f};
     constexpr float middle[]{-Apron,Inner,-7,-4,0,4,7,OuterWall+.05f},coarse[]{-Apron,Inner,-3,4,OuterWall+.05f};
     const std::span<const float> across=t.detail==0 ? std::span<const float>(fine) : t.detail==1 ? middle : std::span<const float>(coarse);
-    ownRows(t,t.detail==0 ? 4 : t.detail==1 ? 2 : 1,[&](int first,int last,float pitch) {
+    ownRows(t,t.detail==0 ? 4 : t.detail==1 ? 2 : 1,0,[&](int first,int last,float pitch) {
         auto loft=[&](std::size_t columns,auto vertex) {
             const auto base=std::uint32_t(t.g.mesh.vertices.size());
             for (int i=first;i<=last;++i) {
@@ -351,10 +351,12 @@ void pits(Track& t) {
     }
 }
 
-// Turf on the level infield and its hill, a little below the paving.
+// Turf on the level infield and its hill, a little below the paving. It is mown in bands that run around with the lap,
+// and in straight ones across the middle. The floodlights still show on the outer bands.
 void turf(Track& t) {
-    const V2 origin{t.cell.x*CellSize,t.cell.y*CellSize},middle=cellCenter(t.cell.x,t.cell.y);
-    const bool hilly=len(middle-Hill::center)<Hill::foot+90;
+    constexpr float band=11,lane=16,middle=12*band; // Metres beyond the apron.
+    const V2 origin{t.cell.x*CellSize,t.cell.y*CellSize};
+    const bool hilly=len(cellCenter(t.cell.x,t.cell.y)-Hill::center)<Hill::foot+90;
     const int steps=hilly ? (t.detail==2 ? 8 : 16) : t.detail==2 ? 4 : 8;
     const float pitch=CellSize/float(steps),sunk=t.detail==2 ? -.10f : t.detail ? -.05f : -.02f;
     constexpr float reach=-5; // Tucked under the banking.
@@ -362,18 +364,36 @@ void turf(Track& t) {
     auto at=[&](int i,int j) {return origin+V2{float(i),float(j)}*pitch;};
     for (int j=0;j<=steps;++j) for (int i=0;i<=steps;++i) offset[std::size_t(j*(steps+1)+i)]=nearest(at(i,j)).offset;
     const float north=TunnelRoad-TunnelHalf,south=TunnelRoad+TunnelHalf;
-    auto finish=[](V2 p) {return airfieldTurf(p);};
     for (int j=0;j<steps;++j) for (int i=0;i<steps;++i) {
         const float u[]{offset[std::size_t(j*(steps+1)+i)],offset[std::size_t(j*(steps+1)+i+1)],
                         offset[std::size_t((j+1)*(steps+1)+i)],offset[std::size_t((j+1)*(steps+1)+i+1)]};
-        const float near=*std::max_element(u,u+4);
-        if (*std::min_element(u,u+4)>=reach) continue;
+        const float near=*std::max_element(u,u+4),far=*std::min_element(u,u+4);
+        if (far>=reach) continue;
         const V2 a=at(i,j),b=at(i+1,j+1);
+        // Metres beyond the apron, taken between the corners. Neighbors cut their common edge at the same points.
+        auto depth=[&](V2 p) {
+            const V2 f=(p-a)/pitch;
+            return -Apron-lerp(lerp(u[0],u[1],f.x),lerp(u[2],u[3],f.x),f.y);
+        };
+        auto mow=[&](bool light,auto... keep) {
+            const auto whole=t.outline;
+            (t.cut(keep),...);
+            t.fill(sunk,[&](V2 p) {
+                Mat mat=airfieldTurf(p);
+                mat.color=tint(mixColor(mat.color,0x3d5c35,.5f),light ? 1.15f : .8f);
+                mat.glow=(light ? 1.f : .5f)*(.2f+.35f*std::exp(-std::max(0.f,depth(p))/34));
+                return mat;
+            });
+            t.outline=whole;
+        };
         auto piece=[&](auto... keep) {
             t.outline={a,{b.x,a.y},b,{a.x,b.y}};
             if (near>reach) t.cut([](V2 p) {return reach-nearest(p).offset;});
             (t.cut(keep),...);
-            t.fill(sunk,finish);
+            for (float d=band*std::floor((-Apron-near)/band);d<std::min(middle,-Apron-far);d+=band)
+                mow(int(std::lround(d/band))%2==0,[=](V2 p) {return depth(p)-d;},[=](V2 p) {return d+band-depth(p);});
+            if (-Apron-far>middle) for (float x=a.x;x<b.x;x+=lane)
+                mow(int(std::lround(x/lane))%2==0,[=](V2 p) {return depth(p)-middle;},[=](V2 p) {return p.x-x;},[=](V2 p) {return x+lane-p.x;});
         };
         // Leave the tunnel road's trench open.
         if (b.y<=north || a.y>=south || a.x>=TunnelEnd || b.x<=Portals.to) piece();
@@ -384,6 +404,26 @@ void turf(Track& t) {
             piece([=](V2 p) {return p.y-north;},[=](V2 p) {return south-p.y;},[=](V2 p) {return Portals.to-p.x;});
         }
     }
+}
+
+// Dark water between two rims of pale stone.
+void lakes(Track& t) {
+    constexpr Mat water{0x0d2432,.07f,.3f,0,Surface::Water},stone{0xa3a8a4,.5f,0,0,Surface::Concrete};
+    constexpr float rim=1.5f;
+    ownRows(t,t.detail==2 ? 1 : 2,LakeBank-20,[&](int first,int last,float pitch) {
+        for (int i=first;i<last;++i) {
+            const Section a(float(i)*pitch),b(float(i+1)*pitch);
+            const float wide=lakeWidth(a.at.s),next=lakeWidth(b.at.s);
+            if (wide+next<=0) continue;
+            auto strip=[&](float a0,float a1,float b0,float b1,float raise,Mat mat) {
+                t.outline={a.point(a0).xy(),b.point(b0).xy(),b.point(b1).xy(),a.point(a1).xy()};
+                t.fill(raise,[&](V2) {return mat;});
+            };
+            strip(LakeBank,LakeBank-wide,LakeBank,LakeBank-next,t.lift(.004f),water);
+            strip(LakeBank+rim,LakeBank,LakeBank+rim,LakeBank,t.lift(.006f),stone);
+            strip(LakeBank-wide,LakeBank-wide-rim,LakeBank-next,LakeBank-next-rim,t.lift(.006f),stone);
+        }
+    });
 }
 
 // Paved yards on both sides of the oval.
@@ -639,6 +679,7 @@ void speedwayGeometry(Tile& out,const Cell& cell,int detail) {
     besideTheRoad(out,t);
     if (t.g.mesh.fixturesOnly()) return;
     turf(t);
+    lakes(t);
     yards(t);
     raceway(t);
     pits(t);

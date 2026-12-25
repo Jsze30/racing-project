@@ -126,6 +126,8 @@ void recoverRival(Game& game,Race::Rival& r,float dt) {
     // stopped street vehicle. Never pass a moving competitor or a gate.
     const Hit here=course.at(now);
     const V2 forward=unit(here.tangent.xy());
+    // The left lane of a street with traffic belongs to those who come the other way.
+    const auto open=[&](float at) {return game.traffic.cars.empty() || city.roads[course.at(at).road].oneWay;};
     float obstruction=0;
     for (const auto& traffic:game.traffic.cars) {
         const V3 d=traffic.p-here.p;
@@ -135,7 +137,7 @@ void recoverRival(Game& game,Race::Rival& r,float dt) {
         obstruction=std::max(obstruction,x+traffic.halfLength()+.5f*spec(r.car.model).length+1.5f);
     }
     if (obstruction>0 && now>0) {
-        float gap=std::min(26.f,course.checkpoints[r.progress.next]-now-2.f);
+        float gap=std::min(120.f,course.checkpoints[r.progress.next]-now-2.f); // Past the whole queue.
         const auto stopBefore=[&](const Race::Progress& other) {
             const float lead=other.distance-r.progress.distance;
             if (lead>0) gap=std::min(gap,lead-5.f);
@@ -150,18 +152,18 @@ void recoverRival(Game& game,Race::Rival& r,float dt) {
             if (pinned && len2(course.at(at).p-game.player.p)<9.f*9.f) continue;
             const float lane=std::max(0.f,std::min(1.8f,course.at(at).halfWidth-.5f*spec(r.car.model).width-.35f));
             for (float offset:{lane,-lane,0.f})
-                if (place(gridPoint(city,course,at,offset),offset,start+at)) return;
+                if ((offset>=0 || open(at)) && place(gridPoint(city,course,at,offset),offset,start+at)) return;
         }
     }
     // On open pavement try a different lane before backing up.
-    for (int i=0;i<9;++i) {
+    for (int i=0;i<21;++i) {
         const float at=now-6.f*i;
         if (at<-44.f) break;
         const Hit axis=course.at(at);
         const float lane=std::max(0.f,std::min(2.25f,axis.halfWidth-.5f*spec(r.car.model).width-.35f));
         const float first=r.offset>0 ? -lane : lane;
         for (float offset:{first,-first,0.f}) {
-            if (i==0 && std::abs(offset-r.offset)<1.f) continue;
+            if ((i==0 && std::abs(offset-r.offset)<1.f) || (offset<0 && !open(at))) continue;
             if (place(gridPoint(city,course,at,offset),offset,start+at)) return;
         }
     }
