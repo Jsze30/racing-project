@@ -853,11 +853,9 @@ static bool receding(V3 delta,V3 relative,V2 forward,bool initial=false) {
 }
 
 // Keep arrivals off the course around the grid until the field has left.
-static bool nearGrid(const City& city,const Race& race,V3 p) {
+static bool nearGrid(const Race& race,V3 p) {
     constexpr float launchTime=5.f,reach=220.f;
-    if (race.elapsed>=launchTime) return false;
-    const V3 start=race.tag() ? race.origin.p : city.courses[race.course].at(0).p;
-    return len2(p-start)<reach*reach;
+    return race.elapsed<race.launch()+launchTime && len2(p-race.line.p)<reach*reach;
 }
 
 // Leave a rival three seconds of closing distance plus a fixed margin.
@@ -882,7 +880,7 @@ static bool prepareSpawn(const Traffic& traffic,Traffic::Density density,const C
                (radius>=approachStart || longitudinal<=forwardCone*radius) &&
                (radius>=405 || longitudinal>=-.5f*radius);
     };
-    if (!place() || (grid && nearGrid(city,*grid,c.p))) return false;
+    if (!place() || (grid && nearGrid(*grid,c.p))) return false;
     const int lane=c.lane;
     static constexpr std::uint32_t paints[]{
         0xdeddd6,0x2b3741,0x953735,0x949994,0x223c57,0x274846,0xb4aca2,0x494749,0xebe8de

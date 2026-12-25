@@ -3,7 +3,7 @@
 namespace night {
 
 void groundPatch(Geo g,const City& city,V2 center,V2 size,Mat finish,float repeat,float lift) {
-    if (g.mesh.layout || size.x<=0 || size.y<=0 || repeat<=0) return;
+    if (g.mesh.fixturesOnly() || size.x<=0 || size.y<=0 || repeat<=0) return;
 
     // Keep the patch axes for the grain, but measure height from the terrain.
     const V2 origin=g.frame.point({center,0}).xy();

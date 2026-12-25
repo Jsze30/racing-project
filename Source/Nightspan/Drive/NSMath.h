@@ -85,6 +85,13 @@ inline Frame pose(V3 p,float yaw,float pitch=0,float roll=0) {
     V3 u=cross(f,r);
     return {p,f,r*std::cos(roll)-u*std::sin(roll),u*std::cos(roll)+r*std::sin(roll)};
 }
+// Whether p lies within reach of a body of the given length, width and height.
+inline bool covers(const Frame& body,V3 size,V3 p,float reach) {
+    const V3 gap=p-body.origin;
+    const float up=dot(gap,body.z);
+    return std::abs(dot(gap,body.x))<.5f*size.x+reach && std::abs(dot(gap,body.y))<.5f*size.y+reach &&
+           up>-reach && up<size.z+reach;
+}
 constexpr std::uint32_t mixBits(std::uint32_t n){
     n ^= n>>16; n *= 0x7feb352du; n ^= n>>15; n *= 0x846ca68bu; return n^(n>>16);
 }

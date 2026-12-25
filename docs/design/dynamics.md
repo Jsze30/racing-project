@@ -84,7 +84,7 @@ Apply lift only to driven axles and replace up to the listed lift amount of serv
 Limit each wheel's longitudinal demand to `sqrt(max(0,(μ Fz)²−Fy²))` using previous lateral force, reserving a further 8% on leaned bikes.
 Above 2 m/s cut individual brake or drive gain by 0.12 per step beyond peak braking or driving slip respectively and restore 0.025 per step below 80% of peak.
 Reduce regeneration with ABS and illuminate brake lamps for any brake input or delivered regeneration above 1.3 m/s² equivalent deceleration.
-On handbrake input cut rear drive and request rear brake torque of 1.4 × static rear load × rear radius, bypassing rear ABS and the longitudinal demand cap only on cars.
+On handbrake input cut rear drive and request rear brake torque of 1.4 × static rear load × rear radius, bypassing rear ABS and the longitudinal demand cap.
 For Halcyon shift up to 15% of rear axle drive torque to the outside wheel in proportion to yaw rate deficit reaching 0.3 rad/s, respecting both tire limits.
 
 ## Assisted rider

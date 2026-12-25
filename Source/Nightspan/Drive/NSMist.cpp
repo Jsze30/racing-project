@@ -330,25 +330,26 @@ RGB sprayColor(bool braking) {
 }
 
 void tireSmoke(Geo g, const Frame* eye, V3 contact, V3 trail, V3 across, V3 outward,
-               double time, int count, int i, float heat) {
+               double time, int count, int i, float energy) {
     // A short wake follows the patch without storing particles between
     // frames. Keep the front wisps low as they pass the cockpit.
-    const float height = i < 2 ? .23f : .48f;
+    const bool rear = i >= 2;
+    const float height = rear ? .62f : .23f;
     for (int j = 0; j < count; ++j) {
         const float age = cycle(time*2.6 + float(j)/count + .37f*i);
         const float curl = std::sin(5*age + j*2.4f + i);
         const float lift = .065f + height*age*(1.25f-.25f*age);
         const V3 drift = outward*(.06f+.54f*age) + across*(.21f*age*curl);
         const V3 center = contact + trail*age + drift + Up*lift;
-        const V3 width = across*(.19f+.43f*age);
+        const V3 width = across*(.19f+(rear ? .62f : .43f)*age);
         const V3 stretch = trail*(.12f+.09f*age) + cross(Up,across)*.11f;
         const V3 rise = Up*lift + across*(.12f*curl);
         const float fade = smooth(0,.15f,age)*smooth(1,.29f,age);
-        vapor(g,eye,center,width,stretch,rise,0xd5d9df,heat*fade*(.72f/count));
+        vapor(g,eye,center,width,stretch,rise,0xd5d9df,energy*fade*((rear ? 1.f : .3f)/count));
     }
 }
 
-void tireMist(Geo g, const City& city, const Vehicle& v, double time, int count, float wet, const Frame* eye) {
+void tireMist(Geo g, const City& city, const Vehicle& v, double time, int count, float wet, const Frame* eye, float daylight) {
     if (v.parking) return;
     const float proximity = eye ? smooth(60*60,40*40,len2(v.p-eye->origin)) : 1.f;
     if (!proximity) return;
@@ -396,7 +397,8 @@ void tireMist(Geo g, const City& city, const Vehicle& v, double time, int count,
                 const V2 wake = -velocity*.19f - axis*clamp(.085f*tread,-1.6f,1.6f);
                 const V3 trail = onRoad(wake*(3.8f/std::max(3.8f,len(wake))));
                 const V3 span = onRoad(right(unit(-wake,forward)));
-                tireSmoke(g,eye,contact,trail,span,across*side,time,count,i,heat*proximity);
+                // Smoke has to catch the sun or the street lamps to show against the road.
+                tireSmoke(g,eye,contact,trail,span,across*side,time,count,i,heat*proximity*lerp(8.f,36.f,daylight));
             }
         }
         if (!spray || !moisture) continue;
@@ -740,7 +742,7 @@ void trafficWreck(Geo g, const TrafficCar& car, const Frame& body, const Frame& 
     engineSmoke(g,car.chassis(),car.damage,body,car.velocity,eye,time+phase,detail == 0,true);
 }
 
-void roadMist(Mesh& out, const City& city, const Vehicle& player, double time, int detail, float wet, const Frame* eye) {
+void roadMist(Mesh& out, const City& city, const Vehicle& player, double time, int detail, float wet, const Frame* eye, float daylight) {
     if (player.waterTime >= 0) {
         harborSplash({out},player,eye,detail == 0);
         return;
@@ -753,7 +755,7 @@ void roadMist(Mesh& out, const City& city, const Vehicle& player, double time, i
     if (std::size_t(player.road) >= city.roads.size()) return;
     // 24 triangles per wisp, up to four smoking tires, two spray fans
     // and six drains on High or two on Core. Tunnel pavement stays dry.
-    tireMist({out},city,player,time,detail == 0 ? 8 : 4,wet,eye);
+    tireMist({out},city,player,time,detail == 0 ? 8 : 4,wet,eye,daylight);
     if (city.roads[player.road].deck != Deck::Tunnel)
         curbSteam({out},city,player.p,time,detail == 0);
 }

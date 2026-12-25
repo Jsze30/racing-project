@@ -171,7 +171,7 @@ void shelter(Tile& out,Geo g,Zone zone,int campaign,bool ferry,int detail) {
 }
 
 void bollard(Geo g) {
-    if (g.fixture({.19f,.19f},.88f)) return;
+    if (g.fixture({.19f,.19f},.88f,{},Fixture::Bollard)) return;
     g.cone({0,0,-.01f},{0,0,.71f},.101f,.075f,iron,6,false);
     g.tube({0,0,.71f},{0,0,.815f},.075f,lit(0xffd488,1.45f),6,false);
     g.cone({0,0,.815f},{0,0,.88f},.075f,.042f,alloy,6);
@@ -351,7 +351,7 @@ void hydrantDrops(Geo g,V2 travel,float age,int detail) {
 }
 
 void meter(Geo g) {
-    if (g.fixture({.34f,.29f},1.77f)) return;
+    if (g.fixture({.34f,.29f},1.77f,{},Fixture::Meter)) return;
     g.box({0,0,.55f},{.16f,.17f,1.12f},iron);
     g.box({0,0,1.33f},{.43f,.34f,.82f},alloy);
     plate(g,{0,-.179f,1.36f},.36f,.65f,inset);
@@ -365,22 +365,30 @@ void meter(Geo g) {
     g.box({0,-.024f,1.762f},{.49f,.47f,.062f},iron);
 }
 
-void cycleStands(Geo g) {
-    if (g.fixture({2.36f,.83f},.81f)) return;
-    for (float x:{-1.13f,0.f,1.13f}) {
-        for (float side:{-1.f,1.f}) {
-            V3 foot{x,side*.375f,0},elbow=foot+Up*.65f;
-            g.tube(foot-Up*.01f,elbow,.036f,alloy,5,false);
-            g.tube(elbow-Up*.014f,{x,side*.245f,.791f},.036f,alloy,5);
-            g.tube(foot-Up*.01f,foot+Up*.093f,.063f,iron,5);
-        }
-        g.tube({x,-.26f,.78f},{x,.26f,.78f},.036f,alloy,5,false);
-        g.tube({x,-.37f,.32f},{x,.37f,.32f},.024f,iron,4,false);
+constexpr float hoopPitch=1.13f;
+
+void cycleHoop(Geo g,int detail) {
+    if (detail) {
+        for (float side:{-1.f,1.f}) g.tube({0,side*.375f,0},{0,side*.32f,.79f},.036f,alloy,3,false);
+        return g.tube({0,-.32f,.78f},{0,.32f,.78f},.036f,alloy,3,false);
     }
+    for (float side:{-1.f,1.f}) {
+        V3 foot{0,side*.375f,0},elbow=foot+Up*.65f;
+        g.tube(foot-Up*.01f,elbow,.036f,alloy,5,false);
+        g.tube(elbow-Up*.014f,{0,side*.245f,.791f},.036f,alloy,5);
+        g.tube(foot-Up*.01f,foot+Up*.093f,.063f,iron,5);
+    }
+    g.tube({0,-.26f,.78f},{0,.26f,.78f},.036f,alloy,5,false);
+    g.tube({0,-.37f,.32f},{0,.37f,.32f},.024f,iron,4,false);
+}
+
+void cycleStands(Geo g) {
+    if (g.fixture({2.36f,.83f},.81f,{},Fixture::CycleStand)) return;
+    for (int i=-1;i<=1;++i) cycleHoop(g.local({i*hoopPitch,0,0}),0);
 }
 
 void payphone(Geo g,int detail) {
-    if (g.fixture({.86f,.78f},2.16f)) return;
+    if (g.fixture({.86f,.78f},2.16f,{},Fixture::Payphone)) return;
     constexpr Mat lacquered{0xa3382c,.29f,.34f};
     g.box({0,.28f,1.044f},{.82f,.19f,2.11f},lacquered);
     g.box({0,-.016f,2.165f},{.94f,.87f,.18f},lacquered);
@@ -694,7 +702,7 @@ bool activeFrontage(const City& city,const Frame& curb) {
 }
 
 void marketCabinet(Geo g,int detail) {
-    if (g.fixture({1.24f,.74f},2.43f)) return;
+    if (g.fixture({1.24f,.74f},2.43f,{},Fixture::Cabinet)) return;
     constexpr Mat casing=steel(0x506061,.52f);
     if (detail) return g.box({0,0,1.175f},{1.24f,.74f,2.51f},casing);
     g.box({0,0,.045f},{1.24f,.74f,.25f},stone);
@@ -716,8 +724,10 @@ void marketCabinet(Geo g,int detail) {
     g.text({-.591f,.095f,2.14f},approaching,Up,"6 FT",.162f,porcelain);
 }
 
+constexpr RGB labels[]{0xd65c36,0x328297,0x63833e,0xf3b533};
+
 void drinks(Geo g,Zone zone,int detail) {
-    if (g.fixture({1.24f,.74f},1.98f)) return;
+    if (g.fixture({1.24f,.74f},1.98f,{},Fixture::Drinks)) return;
     const bool tea=zone==Zone::Lantern;
     const Mat enamel=lacquer(tea ? 0xb63326 : 0x176578);
     const Mat header=lit(tea ? 0xffce74 : transitColor(zone),2.6f);
@@ -730,7 +740,6 @@ void drinks(Geo g,Zone zone,int detail) {
     if (detail) return;
     g.text({0,-.37f,1.78f},across,Up,tea ? "ICED TEA" : "DRINKS",.21f,inset);
     g.text({-.614f,0,1.78f},approaching,Up,tea ? "TEA" : "ICE",.25f,inset);
-    constexpr RGB labels[]{0xd65c36,0x328297,0x63833e,0xf3b533};
     for (int row=0;row<3;++row) {
         const float z=.94f+row*.257f;
         plate(g,{-.146f,-.371f,z-.108f},.82f,.038f,iron);
@@ -749,7 +758,7 @@ void drinks(Geo g,Zone zone,int detail) {
 }
 
 void recycling(Geo g,Zone zone,int detail) {
-    if (g.fixture({1.18f,.64f},1.13f)) return;
+    if (g.fixture({1.18f,.64f},1.13f,{},Fixture::Recycling)) return;
     g.box({0,0,.02f},{1.18f,.64f,.2f},iron);
     g.box({0,0,.59f},{1.14f,.61f,.96f},steel(0x536268));
     g.box({0,0,1.085f},{1.18f,.64f,.09f},alloy);
@@ -765,6 +774,277 @@ void recycling(Geo g,Zone zone,int detail) {
         g.box({x,-.34f,.957f},{.438f,.079f,.03f},alloy);
         for (int i=0;i<3;++i) plate(g,{x,-.32f,.24f+i*.067f},.36f,.025f,iron);
     }
+}
+
+// Loose furniture rests on the walk, gutter and grade that carry the wheels.
+float groundAt(const City& city,V3 near) {
+    return clamp(city.tireHeight(near,city.sample(near),0),near.z-.6f,near.z+.6f);
+}
+
+// Clear distance ahead of a front of the given half width.
+float clearAhead(const City& city,V3 from,V2 way,float wide,float reach) {
+    float clear=reach;
+    auto block=[&](const Footprint& f) {
+        if (f.fixture!=Fixture::Solid || f.height<.7f ||
+            f.base.z>from.z+1.5f || f.base.z+f.height<from.z+.5f) return;
+        const V2 delta=from.xy()-f.base.xy(),axis=dir(f.yaw);
+        if (len(delta)>len(f.size)*.5f+reach+wide) return;
+        const V2 d{dot(way,axis),cross(axis,way)};
+        for (float side:{-1.f,0.f,1.f}) {
+            const V2 at=delta+right(way)*(side*wide),p{dot(at,axis),cross(axis,at)};
+            float enter=0,leave=clear;
+            auto slab=[&](float x,float step,float edge) {
+                if (std::abs(step)<1.e-5f) {
+                    if (std::abs(x)>edge) leave=-1;
+                    return;
+                }
+                const float middle=-x/step,span=edge/std::abs(step);
+                enter=std::max(enter,middle-span);
+                leave=std::min(leave,middle+span);
+            };
+            slab(p.x,d.x,f.size.x*.5f);
+            slab(p.y,d.y,f.size.y*.5f);
+            if (enter<leave && enter>0) clear=enter;
+        }
+    };
+    const V2 mid=from.xy()+way*(reach*.5f);
+    const float span=reach*.5f+24.f;
+    for (int y=cellCoord(mid.y-span);y<=cellCoord(mid.y+span);++y)
+        for (int x=cellCoord(mid.x-span);x<=cellCoord(mid.x+span);++x) {
+            const auto it=city.cells.find(cellKey(x,y));
+            if (it==city.cells.end()) continue;
+            for (int id:it->second.lots)
+                if (city.lots[id].landmark==Landmark::None) block(city.lots[id]);
+            for (const Footprint& f:it->second.fixtures) block(f);
+        }
+    return clear;
+}
+
+// How a prop comes off its anchors. Every pose follows from the hit and its
+// age alone, so a pause or a replay cannot move it.
+struct Toss {
+    V3 base{};              // World anchor.
+    V2 way{};               // World slide direction.
+    float face=0;           // World heading of the side it lands on.
+    float half=0,wide=0,height=0; // Half depth and width facing that side, and standing height.
+    float force=0,launch=0,run=0,rest=0,fall=0,spin=0;
+    bool rolls=false,wheel=false; // Right over its own top, or away on its rim.
+
+    float slide(float age) const {
+        if (run<=0) return 0;
+        const float t=sat(age*launch/(2*run));
+        return run*t*(2-t);
+    }
+    float tilt(float age) const {
+        if (wheel) return slide(age)/half;
+        if (rolls) {
+            const float t=sat(age/fall);
+            return rest*t*(2-t);
+        }
+        const float t=sat(age/fall),bounce=sat((age-fall)/.26f);
+        return rest*(t*t-.22f*force*bounce*(1-bounce));
+    }
+    V2 center(float age) const {
+        if (wheel) return base.xy()+way*slide(age);
+        const float a=tilt(age),quarter=Pi*.5f;
+        const float over=a<quarter ? half*(1-std::cos(a))+height*.5f*std::sin(a)
+                                   : (half+height*.5f)*(a/quarter);
+        return base.xy()+way*slide(age)+dir(face)*over;
+    }
+    float hop(float age) const {
+        float up=.3f+1.9f*force;
+        for (int i=0;i<2;++i) {
+            const float flight=2*up/Gravity;
+            if (age<flight) return age*(up-.5f*Gravity*age);
+            age-=flight;
+            up*=.36f;
+        }
+        return 0;
+    }
+};
+
+Toss toss(const City& city,const Breakage& hit,V3 base,V2 size,float height) {
+    const Fixture kind=hit.source.fixture;
+    const Breakaway& heft=breakaway(kind);
+    Toss out;
+    out.base=base;
+    out.way=hit.direction;
+    const V2 travel=rotate(hit.direction,-hit.source.yaw);
+    // A thin rail or bench can only go over its long side.
+    const bool along=size.x<.35f*size.y ||
+                     (size.y>=.35f*size.x && std::abs(travel.x)*size.y>=std::abs(travel.y)*size.x);
+    out.face=hit.source.yaw+(along ? (travel.x<0 ? Pi : 0.f) : std::copysign(Pi*.5f,travel.y));
+    out.half=.5f*(along ? size.x : size.y);
+    out.wide=.5f*(along ? size.y : size.x);
+    out.height=height;
+    out.force=sat(hit.speed/30.f);
+    out.launch=std::min(heft.top,heft.carry*hit.speed);
+    out.fall=lerp(.85f,.44f,out.force);
+    out.rest=Pi*.5f;
+    Rng rng{mixBits(unsigned(std::lround(base.x*31+base.y*17+250000)))};
+    out.spin=(rng.index(2) ? 1.f : -1.f)*rng.range(.25f,.8f)*out.force;
+    // Sliding metal on wet stone sheds about 5.5 m/s each second.
+    const float free=out.launch*out.launch/11.f;
+    out.wheel=kind==Fixture::Reel && along;
+    if (out.wheel) out.way=dir(out.face);
+    // Roofs and signs overhang the contact box by up to 10 cm.
+    const float reach=out.half+(out.wheel ? 0.f : height)+.1f,wide=out.wide+.1f;
+    out.run=clamp(clearAhead(city,base,out.way,std::max(out.half+.1f,wide),free+reach)-reach,0.f,free);
+    if (out.wheel) {
+        out.spin=0;
+        out.rest=std::max(.1f,out.run/out.half);
+        return out;
+    }
+    const float room=clearAhead(city,base+V3{out.way*out.run,0},dir(out.face),wide,reach+wide)-out.half-.1f;
+    if (room<height+wide) out.spin=0;
+    if (room<height) out.rest=std::asin(clamp(room/height,.12f,1.f)); // Leans on the wall.
+    const float turnover=2*out.half+height; // Rolling right over uses up this much of the run.
+    if ((kind==Fixture::Recycling || kind==Fixture::Bin) && room>=height && hit.speed>14.f && out.run>turnover &&
+        clearAhead(city,base,dir(out.face),wide,out.run+turnover+height)>=out.run+turnover+height) {
+        out.rolls=true;
+        out.rest=Pi*1.5f;
+        out.fall=1.15f;
+        out.run-=turnover;
+    }
+    return out;
+}
+
+// Draw upright at the origin, then set the finished mesh down on its lowest point.
+template<class Draw> void tumble(Geo g,const City& city,Toss t,float yaw,float age,Draw draw) {
+    const auto first=g.mesh.vertices.size();
+    draw(Geo{g.mesh});
+    if (!t.wheel && !t.rolls) {
+        // An awning or a thick head lands first. Find the edge it lies on, across the middle.
+        float slope=0;
+        for (int pass=0;pass<3;++pass) {
+            V2 low{-9,0},high{-9,t.height};
+            for (const auto& v:std::span(g.mesh.vertices).subspan(first)) {
+                const float z=std::max(0.f,v.p.z),out=dot(v.p.xy(),dir(t.face-yaw));
+                V2& edge=z<t.height*.5f ? low : high;
+                if (out-slope*z>edge.x-slope*edge.y) edge={out,z};
+            }
+            slope=(high.x-low.x)/(high.y-low.y);
+        }
+        t.rest=std::min(t.rest,Pi*.5f-std::atan(slope));
+    }
+    const float angle=t.tilt(age),settled=sat(angle/t.rest);
+    const V2 at=t.center(age);
+    // Fit the walk under the footprint, then keep every probe clear of the curb.
+    const float reach=std::max(.2f,t.half*std::abs(std::cos(angle))+t.height*.5f*std::abs(std::sin(angle)));
+    const V2 along=dir(t.face+t.spin*settled)*reach,aside=right(dir(t.face+t.spin*settled))*t.wide;
+    float probes[3][3],level=0,dx=0,dy=0;
+    for (int i=-1;i<=1;++i) for (int j=-1;j<=1;++j) {
+        const float z=groundAt(city,{at+along*float(i)+aside*float(j),t.base.z});
+        probes[i+1][j+1]=z;
+        level+=z/9;
+        dx+=i*z/6;
+        dy+=j*z/6;
+    }
+    float ridge=0;
+    for (int i=-1;i<=1;++i) for (int j=-1;j<=1;++j)
+        ridge=std::max(ridge,probes[i+1][j+1]-level-i*dx-j*dy);
+    level+=ridge;
+    const V2 grade=along*(dx/len2(along))+aside*(dy/len2(aside));
+    Frame walk;
+    walk.z=unit(V3{grade*-settled,1});
+    walk.x=unit(V3{1,0,0}-walk.z*walk.z.x);
+    walk.y=cross(walk.z,walk.x);
+    const Frame turn=walk.compose(pose({},t.spin*settled)).compose(pose({},t.face,-angle)).compose(pose({},yaw-t.face));
+    const V3 origin=V3{at,t.base.z+t.height*.5f}-turn.z*(t.height*.5f);
+    // The supply is cut. The panels flutter out in the first few frames.
+    const float power=age<.16f ? (std::sin(95*age)>-.2f ? 1.f : .2f) : 0.f;
+    float lift=-1.e6f;
+    for (auto& v:std::span(g.mesh.vertices).subspan(first)) {
+        v.p.z=std::max(0.f,v.p.z); // The plinth skirt stays below the paving.
+        v.p=origin+turn.vector(v.p);
+        v.n=turn.vector(v.n);
+        if (v.mat.glow>.5f) v.mat.glow*=power;
+        lift=std::max(lift,level+dot(grade,v.p.xy()-at)-v.p.z);
+    }
+    const float raise=lift*sat(age/.1f)+t.hop(age);
+    for (auto& v:std::span(g.mesh.vertices).subspan(first)) v.p.z+=raise;
+}
+
+// Contents burst out on the first knock, or spill as the casing lands.
+template<class Draw> void spill(Geo g,const City& city,const Toss& t,float age,int count,unsigned seed,float radius,Draw draw) {
+    Rng rng{mixBits(seed+unsigned(std::lround(t.base.x*31+t.base.y*17+250000)))};
+    for (int i=0;i<count;++i) {
+        const float born=i%2 ? t.fall : .03f,high=i%2 ? .3f : .5f*t.height;
+        const V2 out=dir(rng.range(0,Tau))*rng.range(.35f,1.9f)+t.way*(t.launch*rng.range(.2f,.62f));
+        const float up=rng.range(.5f,2.4f),twist=rng.range(-9,9),yaw=rng.range(0,Tau),shade=rng.value();
+        const float time=age-born;
+        if (time<0) continue;
+        const float flight=(up+std::sqrt(up*up+2*Gravity*high))/Gravity;
+        const float air=std::min(time,flight);
+        // Skitter on at 45 percent of the flight speed, then stop.
+        const float roll=sat((time-flight)/.8f),far=.45f*.8f*roll*(1-.5f*roll);
+        const V2 p=t.center(born)+out*(air+far);
+        const float z=std::max(0.f,high+air*(up-.5f*Gravity*air));
+        const float travel=len(out)*(air+far);
+        const V3 foot{p,groundAt(city,{p,t.base.z})+radius+z};
+        draw(Geo{g.mesh,pose(foot,heading(out)+yaw*.12f,twist*(flight-air))},i,shade,travel/radius);
+    }
+}
+
+void can(Geo g,RGB label,float roll) {
+    Geo body=g.local({},0,-roll);
+    body.tube({0,-.056f,0},{0,.056f,0},.033f,{label,.32f,.25f},7,false);
+    body.tube({0,-.061f,0},{0,.061f,0},.027f,alloy,5);
+}
+
+void sparks(Geo g,V3 from,V2 travel,float age) {
+    if (age>=.32f) return;
+    Rng rng{517};
+    for (int i=0;i<14;++i) {
+        const V3 v{travel*2.f+dir(rng.range(0,Tau))*rng.range(1,4.5f),rng.range(1,4)};
+        const float life=rng.range(.11f,.32f);
+        if (age>=life) continue;
+        const V3 tip=from+v*age-Up*(.5f*Gravity*age*age);
+        g.beam(tip-(v-Up*(Gravity*age))*.026f,tip,.015f,.015f,
+               lit(i%3 ? 0xffac47 : 0xfff4bd,12*(1-age/life)));
+    }
+}
+
+// The bolted plate stays behind, reaching down to the low side of a cut.
+void anchorPlate(Geo base,V2 size,int detail) {
+    constexpr float foot=Curb::entrance-Curb::rise;
+    base.box({0,0,(foot+.01f)*.5f},{size.x,size.y,.01f-foot},iron);
+    if (detail) return;
+    for (float x:{-.42f,.42f}) for (float y:{-.40f,.40f})
+        base.tube({x*size.x,y*size.y,.004f},{x*size.x,y*size.y,.034f},.019f,alloy,5);
+}
+
+// A sheared post leaves its root in the paving.
+void stub(Geo base,V2 at) {
+    base.tube({at,Curb::entrance-Curb::rise},{at,.022f},.06f,iron,5);
+}
+
+// Yard equipment gets its paint and stock from the seed of the whole yard.
+// Replay that yard with everything else left out, then bring the piece home.
+bool yardPiece(Geo g,const City& city,const Breakage& hit,int detail) {
+    const Footprint& f=hit.source;
+    Tile piece;
+    piece.mesh.broken={&hit,1};
+    piece.mesh.loose=true;
+    const int cx=cellCoord(f.base.x),cy=cellCoord(f.base.y);
+    for (int y=cy-1;y<=cy+1;++y) for (int x=cx-1;x<=cx+1;++x) {
+        const auto cell=city.cells.find(cellKey(x,y));
+        if (cell==city.cells.end()) continue;
+        for (const Lot& yard:cell->second.yards) {
+            const V2 p=rotate(f.base.xy()-yard.base.xy(),-yard.yaw);
+            if (std::abs(p.x)>yard.size.x*.5f || std::abs(p.y)>yard.size.y*.5f) continue;
+            yardGeometry(piece,city,yard,detail);
+            if (piece.mesh.empty()) continue;
+            const Frame home=pose({},-f.yaw);
+            for (auto& v:piece.mesh.vertices) {
+                v.p=home.vector(v.p-f.base);
+                v.n=home.vector(v.n);
+            }
+            g.mesh.append(piece.mesh);
+            return true;
+        }
+    }
+    return false;
 }
 
 // Short plinths can meet the grade without tilting the cabinet or its
@@ -814,7 +1094,7 @@ void furnish(Tile& out,const City& city,const Road& road,Geo g,Zone zone,bool st
         if (road.name=="Station Road" && std::any_of(sites.begin(),sites.end(),[&](const StorySite& site) {
             return site.zone==Zone::Northline && len2((bay.frame.origin-site.p).xy())<32*32;
         })) {
-            if (!bay.fixture({2.46f,.67f},.48f)) seatWall(bay,zone,2.46f,detail);
+            if (!bay.fixture({2.46f,.67f},.48f,{},Fixture::Bench)) seatWall(bay,zone,2.46f,detail);
         } else payphone(bay,detail);
     } else if (pick<52) {
         parcelBank(g.local({0,1.68f,0}),zone,detail);
@@ -946,6 +1226,103 @@ void brokenHydrant(Geo g,const Breakage& hit,int detail) {
     Geo outlet=base.local(V3{0,0,.096f});
     hydrantJet(outlet,travel,hit.age,detail);
     hydrantDrops(outlet,travel,hit.age,detail);
+}
+
+void brokenStreetProp(Geo g,const City& city,const Breakage& hit,int detail) {
+    const Footprint& f=hit.source;
+    const float age=std::max(0.f,hit.age);
+    Geo base=g.local(f.base,f.yaw);
+    const Zone zone=zoneAt(f.base.xy());
+    const V2 travel=rotate(hit.direction,-f.yaw);
+    if (f.fixture==Fixture::CycleStand) {
+        // The bumper reaches each hoop in turn.
+        for (int i=-1;i<=1;++i) {
+            const float wait=hoopPitch*(1+i*(travel.x<0 ? -1.f : 1.f))*std::abs(travel.x)/std::max(2.f,hit.speed);
+            const Toss t=toss(city,hit,base.frame.point({i*hoopPitch,0,0}),{.13f,.83f},f.height);
+            tumble(g,city,t,f.yaw,std::max(0.f,age-wait),[&](Geo hoop) { cycleHoop(hoop,detail); });
+            if (!detail) for (float side:{-1.f,1.f}) stub(base,{i*hoopPitch,side*.375f});
+        }
+        return;
+    }
+
+    const Toss t=toss(city,hit,f.base,f.size,f.height);
+    tumble(g,city,t,f.yaw,age,[&](Geo body) {
+        switch (f.fixture) {
+            case Fixture::Meter: meter(body); break;
+            case Fixture::Payphone: payphone(body,detail); break;
+            case Fixture::Cabinet: marketCabinet(body,detail); break;
+            case Fixture::Drinks: drinks(body,zone,detail); break;
+            case Fixture::Recycling: recycling(body,zone,detail); break;
+            case Fixture::ServiceCabinet: serviceCabinet(body,zone,f.variant); break;
+            case Fixture::Bollard: bollard(body); break;
+            default:
+                if (yardPiece(body,city,hit,detail)) break;
+                if (f.fixture==Fixture::Barrier) loadingRail(body,zone==Zone::Kiln);
+                else seatWall(body,zone,f.size.x,detail);
+        }
+    });
+    if (f.fixture==Fixture::Barrier) {
+        for (float side:{-1.f,1.f}) stub(base,{side*(f.size.x*.5f-.06f),0});
+    } else if (f.fixture!=Fixture::Bin && f.fixture!=Fixture::Reel && f.fixture!=Fixture::Scooter) {
+        anchorPlate(base,f.fixture==Fixture::Meter ? V2{.27f,.27f} : f.size*.86f,detail);
+    }
+    if (detail) return;
+
+    auto coin=[](Geo piece,int,float,float) { piece.tube({0,0,-.002f},{0,0,.002f},.015f,steel(0xc99a52),6); };
+    auto shard=[](Geo piece,int i,float shade,float) {
+        const float a=.03f+.06f*shade;
+        piece.tri({-a,-.02f,0},{a,0,0},{-.02f,a*.7f,0},glass(i%2 ? 0xbadade : 0x70969e));
+    };
+    auto tin=[](Geo piece,int i,float,float roll) { can(piece,labels[i%4],roll); };
+    auto ceramic=[](Geo piece,int,float shade,float) {
+        piece.box({},{.05f+.05f*shade,.05f,.04f},{0xe7d4ac,.25f});
+    };
+    switch (f.fixture) {
+        case Fixture::Meter:
+            base.box({0,0,.035f},{.14f,.15f,.05f},iron);
+            spill(g,city,t,age,12,11,.004f,coin);
+            break;
+        case Fixture::Payphone:
+            spill(g,city,t,age,8,23,.004f,coin);
+            spill(g,city,t,age,16,29,.008f,shard);
+            break;
+        case Fixture::Cabinet: case Fixture::ServiceCabinet:
+            sparks(base,{0,-.1f,.35f},travel,age);
+            spill(g,city,t,age,9,37,.02f,ceramic);
+            break;
+        case Fixture::Drinks:
+            sparks(base,{0,-.1f,.25f},travel,age);
+            spill(g,city,t,age,16,41,.033f,tin);
+            if (zone!=Zone::Lantern) spill(g,city,t,age,18,43,.02f,[](Geo piece,int,float shade,float) {
+                const float edge=.034f+.02f*shade;
+                piece.box({},{edge,edge*.9f,.04f},{0xd3eff8,.11f,.06f});
+            });
+            break;
+        case Fixture::Counter:
+            sparks(base,{0,0,.3f},travel,age);
+            spill(g,city,t,age,14,59,.033f,tin);
+            spill(g,city,t,age,12,61,.02f,ceramic);
+            break;
+        case Fixture::Charger:
+            sparks(base,{0,0,.25f},travel,age);
+            spill(g,city,t,age,12,67,.008f,shard);
+            break;
+        case Fixture::Bench:
+            spill(g,city,t,age,8,71,.02f,[](Geo piece,int,float shade,float) {
+                piece.box({},{.12f+.16f*shade,.05f,.03f},{0xb98256,.6f});
+            });
+            break;
+        case Fixture::Bollard:
+            spill(g,city,t,age,6,73,.008f,shard);
+            break;
+        case Fixture::Recycling: case Fixture::Bin:
+            spill(g,city,t,age,12,47,.033f,tin);
+            spill(g,city,t,age,8,53,.03f,[](Geo piece,int i,float shade,float) {
+                piece.ellipsoid({},{.045f+.03f*shade,.04f,.03f},{i%2 ? 0xdcd6c4u : 0xa98d68u,.86f},5,3);
+            });
+            break;
+        default: break;
+    }
 }
 
 void reserveForecourts(const City& city,std::vector<Footprint>& out) {

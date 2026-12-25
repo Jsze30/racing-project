@@ -136,7 +136,7 @@ bool blocked(const City& city, V3 p, float baseZ, bool chase, float* railGap) {
     return gap <= 0;
 }
 
-float clearLength(const City& city, V3 start, V3 ray, float distance, float baseZ,
+float clearLength(const Rig& rig, const City& city, V3 start, V3 ray, float distance, float baseZ,
                   bool chase, float* railGap = nullptr, bool bumper = false) {
     float end = distance;
     nearbyCells(city, start, [&](const Cell& cell) {
@@ -147,7 +147,7 @@ float clearLength(const City& city, V3 start, V3 ray, float distance, float base
             sweep(lot, start, ray, end, false, chase ? shopDepth : 0.f);
         }
         for (const auto& f : cell.fixtures)
-            if (bumper || wall(f, chase)) sweep(f, start, ray, end, slender(f));
+            if ((bumper || wall(f, chase)) && !rig.fell(f)) sweep(f, start, ray, end, slender(f));
     });
     auto contact = [&](float at) {
         float gap = probeRadius;
@@ -217,6 +217,7 @@ void clearFixtures(Rig& rig, const City& city, const Vehicle& v, V3 pivot, bool 
     bool nearby = false;
     nearbyCells(city, pivot, [&](const Cell& cell) {
         for (const Footprint& f : cell.fixtures) {
+            if (rig.fell(f)) continue;
             const V3 delta = p - f.base;
             if (chase) {
                 if (!slender(f) || f.height <= 3.f || delta.z < -probeRadius ||
@@ -260,7 +261,7 @@ void clearFixtures(Rig& rig, const City& city, const Vehicle& v, V3 pivot, bool 
         const V3 candidate = p + V3{shift, lift};
         const V3 moved = candidate - pivot;
         const float reach = len(moved);
-        if (clearLength(city, pivot, unit(moved), reach, v.p.z, chase) >= reach) {
+        if (clearLength(rig, city, pivot, unit(moved), reach, v.p.z, chase) >= reach) {
             rig.lens.yaw += wrapAngle(heading(moved.xy()) - heading(arm.xy()));
             // Preserve the player's requested tilt when looking around.
             rig.lens.pitch += std::atan2(arm.z,len(arm.xy())) - std::atan2(moved.z,len(moved.xy()));
@@ -278,7 +279,8 @@ void clearFixtures(Rig& rig, const City& city, const Vehicle& v, V3 pivot, bool 
     while (length > 0) {
         const float before = length;
         nearbyCells(city, pivot, [&](const Cell& cell) {
-            for (const auto& f : cell.fixtures) sweep(f, pivot, ray, length, true);
+            for (const auto& f : cell.fixtures)
+                if (!rig.fell(f)) sweep(f, pivot, ray, length, true);
         });
         if (length == before) break;
         p = pivot + ray * length;
@@ -311,7 +313,7 @@ void placeBoom(Rig& rig, const Vehicle& v, const City& city, V3 pivot, V3 desire
     });
     const float reach = len(arm);
     float railGap = probeRadius;
-    float limit = clearLength(city, pivot, unit(arm), reach, v.p.z, chase, chase ? &railGap : nullptr);
+    float limit = clearLength(rig, city, pivot, unit(arm), reach, v.p.z, chase, chase ? &railGap : nullptr);
     if (chase && (limit < reach || rig.lag.x > 0)) {
         // Clear low rails by their height. For a wall, trade lost horizontal
         // reach for elevation, easing toward a top-down view at full contact.
@@ -328,7 +330,7 @@ void placeBoom(Rig& rig, const Vehicle& v, const City& city, V3 pivot, V3 desire
             arm = V3{unit(arm.xy()) * std::cos(angle + elevation), std::sin(angle + elevation)} * reach;
         }
         // Check the actual path against everything, including overhead decks.
-        limit = clearLength(city, pivot, unit(arm), reach, v.p.z, true);
+        limit = clearLength(rig, city, pivot, unit(arm), reach, v.p.z, true);
     }
     // Store the clear fraction so unobstructed dolly and suspension changes
     // remain immediate. A fully collapsed arm reaches its stop in 350 ms.
@@ -380,7 +382,7 @@ void lookAround(Rig& rig, const Controls& input, float dt, bool chaseView) {
 
 // At parking speeds a post can stay between the lens and the vehicle.
 // Some supports (including the ferry piers) only index their low plinth.
-float rearOrbit(const City& city, const Vehicle& v, V2 body, float distance, float previous) {
+float rearOrbit(const Rig& rig, const City& city, const Vehicle& v, V2 body, float distance, float previous) {
     const float speed = len(v.velocity.xy());
     if (speed >= 6.f) return 0;
     const Spec& s = spec(v.model);
@@ -388,7 +390,7 @@ float rearOrbit(const City& city, const Vehicle& v, V2 body, float distance, flo
     nearbyCells(city, v.p, [&](const Cell& cell) {
         for (const Footprint& f : cell.fixtures) {
             const V3 d = f.base - v.p;
-            if (f.height < 1.2f || d.z > s.height || d.z + f.height < .5f) continue;
+            if (f.height < 1.2f || d.z > s.height || d.z + f.height < .5f || rig.fell(f)) continue;
             const float width = std::max(f.size.x, f.size.y);
             if (width > 1.5f || width > f.height) continue;
             const float along = dot(body, d.xy());
@@ -442,17 +444,29 @@ void chase(Rig& rig, const Vehicle& v, const City& city, float dt, bool rear) {
     // the road stays visible over a full-length cargo box in both directions.
     const float axle = s.bike ? 0.f : .5f * (s.wheelbase - clamp(s.wheelbase, 2.60f, 3.02f));
     const float roof = std::max(0.f, s.height - 1.36f);
-    const float distance = (rear ? (s.bike ? 4.5f : 6.f) : (s.bike ? 4.f : 5.45f)) + axle + 2.8f * roof
-                         + .15f * s.length * air;
+    // Swing around to the front three quarters, then keep drifting slowly.
+    const float reveal = rear ? 0.f : std::min(1.f, rig.reveal) * (1.f - air);
+    const float drift = 11.f * (1 - std::cos(.2f * std::max(0.f, rig.reveal - 1)));
+    const float orbit = rig.orbit - rig.side * reveal * radians(148.f + drift);
+    float distance = (rear ? (s.bike ? 4.5f : 6.f) : (s.bike ? 4.f : 5.45f) + (s.bike ? .7f : .95f) * reveal)
+                   + axle + 2.8f * roof + .15f * s.length * air;
+    if (reveal > 0) {
+        // Stay over the pavement beside the vehicle.
+        const Hit here = city.sample(v.p, v.road);
+        const float offset = dot(here.tangent.xy(), body) < 0 ? -here.offset : here.offset;
+        const float room = here.halfWidth - rig.side * offset - probeRadius - contactGap;
+        const float across = std::max(.01f, std::abs(std::sin(orbit)));
+        distance = lerp(distance, clamp(room / across, .5f * s.length + 1.6f, distance), reveal);
+    }
     // Keep rear clearance separate from the driver's manual orbit. The boom
     // uses lag.x for elevation and leaves the matching damping slot free.
     float& clearance = rig.lagRate.x;
     if (rear) {
-        const float turn = rearOrbit(city, v, dir(rig.followYaw), distance, clearance);
+        const float turn = rearOrbit(rig, city, v, dir(rig.followYaw), distance, clearance);
         if (rig.cut || std::abs(turn - clearance) < .0001f) clearance = turn;
         else clearance = approach(clearance, damp(clearance, turn, 24.f, dt), radians(150) * dt);
     }
-    const float yaw = rear ? rig.followYaw + Pi + clearance : rig.followYaw + rig.orbit;
+    const float yaw = rear ? rig.followYaw + Pi + clearance : rig.followYaw + orbit;
     const V2 forward = dir(yaw);
     V2 slope;
     city.driveHeight(v.p, city.sample(v.p, v.road), &slope);
@@ -478,13 +492,14 @@ void chase(Rig& rig, const Vehicle& v, const City& city, float dt, bool rear) {
     const float pace = smooth(3.f, 67.f, len(v.velocity.xy()));
     if (rig.cut) rig.lag.y = pace;
     spring(rig.lag.y, rig.lagRate.y, pace, 12, dt);
-    const float rise = (rear ? 2.4f : (s.bike ? 2.20f : 2.05f)) + 1.9f * roof;
-    const float down = rear ? (s.bike ? 14.f : 11.f) : (s.bike ? 13.f : 8.f);
-    const float pitch = -radians(down + 4.f * roof) + (rear ? 0.f : rig.tilt);
-    rig.lens = {{}, yaw, std::atan(rig.lag.z) + pitch, 0, rear ? 60.f : 55.f + rig.lag.y * 9.f};
+    const float rise = lerp((rear ? 2.4f : (s.bike ? 2.20f : 2.05f)) + 1.9f * roof, .8f * s.height, reveal);
+    const float down = lerp((rear ? (s.bike ? 14.f : 11.f) : (s.bike ? 13.f : 8.f)) + 4.f * roof, 1.f, reveal);
+    const float pitch = -radians(down) + (rear ? 0.f : rig.tilt);
+    rig.lens = {{}, yaw, std::atan(rig.lag.z) + pitch, 0,
+                rear ? 60.f : lerp(55.f + rig.lag.y * 9.f, 40.f, reveal)};
     // Place the rear axle on the optical centerline through a turn. A
     // manual orbit or a rear view stays centered on the whole vehicle.
-    const float anchor = rear ? 0.f : .5f * s.wheelbase * (1.f - smooth(0.f,.4f,std::abs(rig.orbit))) * (1.f - air);
+    const float anchor = rear ? 0.f : .5f * s.wheelbase * (1.f - smooth(0.f,.4f,std::abs(orbit))) * (1.f - air);
     const V2 focus = lerp(v.p.xy(), center.xy(), air);
     const V2 eye = focus - body * anchor - forward * (distance - anchor);
     V3 desired{eye, rig.height + rise - distance * rig.lag.z};
@@ -526,7 +541,7 @@ void bumper(Rig& rig, const Vehicle& v, const City& city) {
     const Frame body = v.body();
     const V3 start = body.point({0, 0, .65f});
     const float reach = spec(v.model).nose + .1f;
-    const float distance = clearLength(city, start, body.x, reach, v.p.z, false, nullptr, true);
+    const float distance = clearLength(rig, city, start, body.x, reach, v.p.z, false, nullptr, true);
     rig.lens = {start + body.x * distance, v.yaw + rig.orbit, v.pitch + rig.tilt, 0, 56, true};
 }
 
@@ -562,7 +577,7 @@ void frameGarage(Rig& rig, const Vehicle& v, const City& city) {
     for (int i = 0; i < count; ++i) {
         if (obscured[i]) continue;
         const V3 ray = -pose({}, v.yaw + i * step, -rig.tilt).x;
-        obscured[i] = clearLength(city, pivot, ray, garageReach, v.p.z, false) < garageReach;
+        obscured[i] = clearLength(rig, city, pivot, ray, garageReach, v.p.z, false) < garageReach;
     }
     if (std::find(obscured.begin(), obscured.end(), true) == obscured.end()) return;
 
@@ -582,7 +597,7 @@ void frameGarage(Rig& rig, const Vehicle& v, const City& city) {
         for (int i = 0; i < count; ++i) {
             const float yaw = i * step;
             const V3 ray = -pose({}, v.yaw + yaw, -rig.tilt).x;
-            float reach = clearLength(city, pivot, ray, garageReach, v.p.z, false);
+            float reach = clearLength(rig, city, pivot, ray, garageReach, v.p.z, false);
             nearbyCells(city, v.p, [&](const Cell& cell) {
                 for (const auto& f : cell.fixtures)
                     if (!wall(f)) sweep(f, pivot, ray, reach, false);

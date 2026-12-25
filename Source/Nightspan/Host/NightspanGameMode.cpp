@@ -16,12 +16,14 @@
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformMemory.h"
 #include "HAL/PlatformTime.h"
+#include "Http.h"
 #include "InputCoreTypes.h"
 #include "InputKeyEventArgs.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/EngineVersion.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "UnrealClient.h"
@@ -108,7 +110,7 @@ Controls readControls(APlayerController& pc, V2 look, const Game& game, TConstAr
     const float brake = stick(axis(EKeys::Gamepad_LeftTriggerAxis), .02f);
     input.lookX = look.x;
     input.lookY = look.y;
-    if (screen == Screen::Garage) {
+    if (screen == Screen::Garage || game.setup()) {
         // W and S browse cars. Only the triggers should move the camera.
         input.throttle = power;
         input.brake = brake;
@@ -153,10 +155,16 @@ void buttons(APlayerController& pc, Game& game) {
         game.action(Action::RestartRace);
         return;
     }
-    if (game.screen==Screen::Drive && !game.race.active &&
-        (pressed(EKeys::SpaceBar) || pressed(EKeys::Gamepad_FaceButton_Bottom)) && game.nearbyRace()>=0) {
-        game.action(Action::EnterRace);
-        return;
+    if (game.screen==Screen::Drive && (pressed(EKeys::SpaceBar) || pressed(EKeys::Gamepad_FaceButton_Bottom))) {
+        // Skip the shots before the countdown and after the finish.
+        if (game.race.intro() || game.race.finished()) {
+            game.action(Action::Confirm);
+            return;
+        }
+        if (game.nearbyRace()>=0) {
+            game.action(Action::EnterRace);
+            return;
+        }
     }
     if (pressed(EKeys::T) || (game.photoView() && pressed(EKeys::Gamepad_FaceButton_Top))) {
         game.action(Action::Time);
@@ -220,6 +228,7 @@ struct FNightspanRuntime {
     TOptional<night::V2> pointerStart, pointerEnd;
     bool pointerDown = false, dragging = false, rightDrag = false;
     bool tuningChanged = false;
+    bool updateNotice = false;
     bool enteringMap = false;
     uint64 inputStart = 0;
     TArray<FInputKeyEventArgs, TInlineAllocator<12>> transitions;
@@ -259,7 +268,7 @@ struct FNightspanRuntime {
             if (pixel.x>=overlay.width || pixel.y>=overlay.height) pixel = {-1,-1};
             game.pointer = {pixel.x/overlay.width,pixel.y/overlay.height};
         }
-        const bool garage = game.screen == Screen::Garage;
+        const bool garage = game.screen == Screen::Garage || game.setup();
         const bool map = game.inMap() && overlay.mapScale>0;
         const bool onMap = map && overlay.overMap(pixel);
         const bool shortcut = keyboardShortcut(pc);
@@ -490,7 +499,7 @@ struct FNightspanRuntime {
         }
         // Stick deflection is a rate. Mouse counts are a distance, shared
         // across the exact ticks due and retained until at least one runs.
-        if (game.screen != Screen::Garage || (isDrivingReplay() && pc.IsInputKeyDown(EKeys::RightMouseButton)))
+        if ((game.screen != Screen::Garage && !game.setup()) || (isDrivingReplay() && pc.IsInputKeyDown(EKeys::RightMouseButton)))
             pendingMouse += V2{rawAxis(pc, EKeys::MouseX), rawAxis(pc, EKeys::MouseY)};
         const double elapsed = game.accumulator + std::min(delta, .125f);
         const float interval = game.paused() ? std::min(delta, .05f) :
@@ -509,7 +518,7 @@ struct FNightspanRuntime {
         // A complete click or drag can arrive between two controller ticks.
         if (game.paused() && event.Viewport && !event.IsSimulatedInput() &&
             (event.Key == EKeys::LeftMouseButton ||
-             (game.screen == night::Screen::Garage && event.Key == EKeys::RightMouseButton))) {
+             ((game.screen == night::Screen::Garage || game.setup()) && event.Key == EKeys::RightMouseButton))) {
             FIntPoint point;
             event.Viewport->GetMousePos(point);
             const night::V2 pixel{float(point.X),float(point.Y)};
@@ -629,6 +638,34 @@ struct FNightspanRuntime {
     }
 };
 
+static const FString Releases = TEXT("https://github.com/Jsze30/racing-project/releases");
+
+static void checkForUpdate(const TSharedRef<FNightspanRuntime>& runtime) {
+    // Being offline is normal. Keep the engine's own warnings about it out of the log.
+    UE_SET_LOG_VERBOSITY(LogHttp, Error);
+    const auto request = FHttpModule::Get().CreateRequest();
+    request->SetVerb(TEXT("GET"));
+    request->SetURL(Releases + TEXT("/latest"));
+    request->SetHeader(TEXT("User-Agent"), TEXT("Nightspan"));
+    // macOS would otherwise return GitHub's year-long visitor cookie and add the system languages.
+    request->SetHeader(TEXT("Cookie"), TEXT(""));
+    request->SetHeader(TEXT("Accept-Language"), TEXT("en"));
+    request->SetTimeout(10.f);
+    request->OnProcessRequestComplete().BindSPLambda(runtime,
+        [&state = runtime.Get()](FHttpRequestPtr, FHttpResponsePtr response, bool succeeded) {
+            FString tag, current;
+            FEngineVersion latest, installed;
+            if (succeeded && response && EHttpResponseCodes::IsOk(response->GetResponseCode()) &&
+                response->GetEffectiveURL().Split(Releases + TEXT("/tag/v"), nullptr, &tag) &&
+                GConfig->GetString(TEXT("/Script/EngineSettings.GeneralProjectSettings"), TEXT("ProjectVersion"),
+                                   current, GGameIni) &&
+                FEngineVersion::Parse(tag, latest) && FEngineVersion::Parse(current, installed) &&
+                FEngineVersion::GetNewest(latest, installed, nullptr) == EVersionComparison::First)
+                state.game.updateAvailable = state.updateNotice = true;
+        });
+    request->ProcessRequest();
+}
+
 ANightspanGameMode::ANightspanGameMode() {
     DefaultPawnClass = ANightspanPawn::StaticClass();
     HUDClass = ANightspanHUD::StaticClass();
@@ -661,6 +698,7 @@ void ANightspanPawn::BeginPlay() {
     Super::BeginPlay();
     Runtime = MakeShared<FNightspanRuntime>();
     if (GConfig && !Runtime->isDrivingReplay()) {
+        checkForUpdate(Runtime.ToSharedRef());
         if (!Runtime->isAutomated()) {
             loadPreferences(Runtime->game);
         }
@@ -766,9 +804,8 @@ void ANightspanPawn::UpdateLens(APlayerController* Driver, bool Cut) {
     const float Aspect = Width && Height ? float(Width)/Height : 16.f/9.f;
     float Ratio = std::max(1.25f, Aspect);
     GarageOffsetX = 0;
-    if (Game.screen == night::Screen::Garage) {
-        const float Units = 720.f * std::max(1.f,Aspect);
-        const float RightEdge = night::garageInset(Units) + night::GarageWidth;
+    const float Units = 720.f * std::max(1.f,Aspect);
+    if (const float RightEdge = Game.panelEdge(Units); RightEdge > 0) {
         GarageOffsetX = -RightEdge / Units;
         // Allow the widest neutral orbit plus twelve units on either side.
         Ratio = std::max(Ratio,.95f*Units/(Units-RightEdge-24.f));
@@ -796,7 +833,8 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     const auto OldScreen = Game.screen;
     const auto OldTime = Game.localSeconds;
     const auto OldWeather = Game.weather.phase;
-    const auto OldView = Game.view;
+    const auto OldView = Game.shownView(), OldLensView = Game.lastView;
+    const bool OldGridView = Game.gridView();
     const bool WasLookingBack = Game.filtered.lookBack;
     const auto OldCar = Game.player.model;
     const auto OldFinishes = Game.finishes;
@@ -827,7 +865,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
         if (Driver && PlayerInput && AcceptInput) {
             if (!State.menuInput(*Driver,Step)) buttons(*Driver, Game);
             State.updateMenuKeys(*Driver, OldScreen);
-            const auto Look = State.readLook(*Driver, Step, OldScreen != Game.screen || OldView != Game.view);
+            const auto Look = State.readLook(*Driver, Step, OldScreen != Game.screen || OldView != Game.shownView());
             Input = readControls(*Driver, Look, Game, State.menuKeys);
             if (FSlateApplication::IsInitialized()) {
                 const auto Platform = FSlateApplication::Get().GetPlatformApplication();
@@ -861,6 +899,10 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
         }
         State.phone.update(Game, Input, PlayerInput && AcceptInput && !State.neutral);
         Game.frame(Step, Input);
+        if (State.updateNotice && !Game.paused() && Game.noticeTime <= 0) {
+            Game.notify("Update available");
+            State.updateNotice = false;
+        }
         if (!State.started) {
             UE_LOG(LogTemp, Display, TEXT("Nightspan ready to drive"));
             State.started = true;
@@ -877,6 +919,10 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     if (Game.requestQuit) {
         FPlatformMisc::RequestExit(false);
         return;
+    }
+    if (Game.requestUpdate) {
+        FPlatformProcess::LaunchURL(*(Releases + TEXT("/latest/download/Nightspan-Mac.dmg")), nullptr, nullptr);
+        Game.requestUpdate = false;
     }
     if (OldScreen != Game.screen) {
         State.pointerDown = State.dragging = false;
@@ -912,7 +958,8 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
         GConfig->Flush(false, GGameUserSettingsIni);
     }
     const auto Lens = Game.camera();
-    const bool Cut = !Ready || OldScreen != Game.screen || OldView != Game.view || OldCar != Game.player.model ||
+    const bool Cut = !Ready || (OldScreen != Game.screen && !Game.results()) || OldLensView != Game.lastView ||
+                     OldGridView != Game.gridView() || OldCar != Game.player.model ||
                      WasLookingBack != Game.filtered.lookBack ||
                      (OldScreen == night::Screen::Time && (OldTime != Game.localSeconds || OldWeather != Game.weather.phase)) ||
                      std::abs(night::wrapAngle(Lens.yaw - OldCamera.yaw)) > night::Pi * .5f ||

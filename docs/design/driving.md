@@ -28,7 +28,7 @@ Use button positions for unfamiliar pads and show the current bindings in Pause.
 | Pause | Escape | Menu or right face |
 
 Combine aliases with OR per direction, subtract left from right and cancel opposing keys.
-Slew keyboard steering from center to lock in 250 ms and back in 120 ms, returning through center before applying opposite lock.
+Slew keyboard steering from center to lock in 65 ms in town, rising to 150 ms at highway speed, and return through center before applying opposite lock.
 Ramp keyboard throttle and brake independently to full in 150 and 75 ms respectively and release each in 100 ms.
 Rescale dead zones to full travel once, using 8% axial for steering, 2% per trigger and 12% radial for look.
 Pass triggers independently and shape signed stick input x as `(1-k)x + kx³`, increasing k linearly from 0 to 0.4 over 0 to 30 m/s.
@@ -61,6 +61,10 @@ Apply mouse displacement at 0.12° per count or stick velocity up to 150°/s yaw
 After 0.6 s idle, recenter over 0.3 s, canceling on fresh input.
 While looking back, cut to a rearward, unmirrored lens just beyond the tail at lamp height with 65° vertical coverage.
 Keep the selected view updating underneath, restore it on release and clear temporal history on each cut.
+Open a race or Chase with a 1.8 s shot back along the start line, then swing from the front of the vehicle to chase over 2 s before the countdown.
+At the finish, run time at 30% for 0.35 s and ease back to normal by 1.25 s while the vehicle rolls to a stop.
+Swing to the front three quarters on the side with more open pavement and bring in the results 2.8 s after the line.
+Hide any vehicle that reaches the lens.
 
 ## Instruments
 

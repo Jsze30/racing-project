@@ -98,13 +98,7 @@ void gatePost(Geo post,float side,Mat lens,bool stripe,bool finish) {
         chevron(post,{-.101f,y,z},Up*.28f,{0,.36f,0},lens);
 }
 
-void gate(Geo g,const City& city,const Course& course,int number,V3 eye,bool primary) {
-    // Gate zero is the grid. Each full group ends at the lap stripe.
-    const int count=int(course.checkpoints.size());
-    const bool stripe=number%count==0;
-    const bool finish=number==course.laps*count;
-    const float metres=number==0 ? 0.f : course.checkpoints[(number-1)%count];
-    const Hit mark=course.at(metres);
+void gate(Geo g,const City& city,const Hit& mark,V3 eye,bool stripe,bool finish,bool primary) {
     const float distance2=len2(mark.p-eye);
     if (distance2>310.f*310.f) return;
     // Course metres can run backwards along a road or begin mid-span.
@@ -144,6 +138,13 @@ void gate(Geo g,const City& city,const Course& course,int number,V3 eye,bool pri
     }
 }
 
+void gate(Geo g,const City& city,const Course& course,int number,V3 eye,bool primary) {
+    // Gate zero is the grid. Each full group ends at the lap stripe.
+    const int count=int(course.checkpoints.size());
+    const float metres=number==0 ? 0.f : course.checkpoints[(number-1)%count];
+    gate(g,city,course.at(metres),eye,number%count==0,number==course.laps*count,primary);
+}
+
 // Face the incoming pack from the outside of the turn. Keep the centre of
 // the road and the view over the cars open, including at elevated forks.
 void turnBoard(Geo g,const City& city,const Course& course,const Course::Turn& turn,V3 eye) {
@@ -173,6 +174,12 @@ void raceGeometry(Mesh& out,const Game& game,V3 eye) {
     Geo g{out};
     if (!race.active) {
         for (const Course& course:city.courses) entryPad(g,city,course.pad,eye);
+        return;
+    }
+    if (race.tag()) {
+        Hit mark=city.sample(race.line.p,race.line.road);
+        if (dot(mark.tangent.xy(),dir(race.line.yaw))<0) mark.tangent=-mark.tangent;
+        gate(g,city,mark,eye,true,false,true);
         return;
     }
     if (race.course<0 || race.course>=int(city.courses.size())) return;

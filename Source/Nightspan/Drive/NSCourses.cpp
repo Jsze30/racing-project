@@ -194,6 +194,18 @@ void buildCourses(City& city) {
           3,2,150,150,-1,{49,51,53,-384,383,-237,-69,-61,-58,-50});
     trace(city,Zone::Helix,"Slow Cooling","The Anneal Street glass crew makes the lab's tide tubes and races while each batch cools.",
           3,2,400,400,-1,{-315,-239,-317,-238,-333,-383,384,62,71,321});
+    trace(city,Zone::WestQuay,"Eleven Minutes","Cross High Bridge the way Iona Venn did, before the ferry board reads 00:40.",
+          4,1,512,512,620,{-229,318,-302,-44,-37,36,226,332,227,290,-274,277,278,-272,-271,281,255,-252});
+    trace(city,Zone::Crown,"Brass Letters","Iona Venn's name is set in brass on the climb off the waterfront.",
+          5,1,400,400,-1,{-312,393,394,395,10,374,400,-372,109,-304,-318});
+    trace(city,Zone::Kiln,"Black Clay","The brick crews ran wet clay up from the channel. The last cart home swept the kiln.",
+          4,1,720,720,-1,{-338,-342,-345,348,340,193,201,-194,309,212,311,313});
+    trace(city,Zone::Northline,"Dry Room Key","The night clerk sends one spare key across the bay before the Crown hotel fills.",
+          4,1,120,120,90,{326,327,244,306,307,-51,52,60,62,237,-335,-336,-334,-226,-25,-23,24,-34,-32});
+    trace(city,Zone::Kiln,"Over the Blue Band","Cross high above the flood line, then bring the catch in by the market's upper lane.",
+          4,1,4020,4020,1300,{353,-371,-360,364,357,356,-316,-322,185,377});
+    trace(city,Zone::Helix,"Seven Dry Days","Helix crews race to the Exchange and back to check Crown's seven days of backup power.",
+          5,1,2630,2630,-1,{-351,-350,-194,309,-210,-208,-200,-197,-189,-186,-301,-299,-298,39,-29,-26,391});
 }
 
 } // namespace night

@@ -15,7 +15,7 @@ public class Nightspan : ModuleRules
             PublicFrameworks.AddRange(new[] { "Security", "CoreFoundation", "SystemConfiguration" });
         }
         PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "InputCore", "ProceduralMeshComponent" });
-        PrivateDependencyModuleNames.AddRange(new[] { "RHI", "RenderCore", "Slate", "SlateCore", "ApplicationCore", "AudioMixer" });
+        PrivateDependencyModuleNames.AddRange(new[] { "RHI", "RenderCore", "Slate", "SlateCore", "ApplicationCore", "AudioMixer", "HTTP" });
         if (Target.Configuration == UnrealTargetConfiguration.Development && Target.Type == TargetType.Game)
             PrivateDependencyModuleNames.AddRange(new[] { "SignalProcessing", "NonRealtimeAudioRenderer" });
     }

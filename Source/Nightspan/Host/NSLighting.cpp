@@ -526,7 +526,9 @@ public:
     void backdrop(const Canvas& canvas) override {
         if (!frost) return;
         static const FName names[]{TEXT("Frost0"),TEXT("Frost1"),TEXT("Frost2"),TEXT("Frost3")};
-        FLinearColor radii = FLinearColor::Transparent;
+        // The faintest resting pane, the race map, still gets its full blur.
+        constexpr float resting = .29f;
+        FLinearColor radii = FLinearColor::Transparent, strength = FLinearColor::Transparent;
         int32 count = 0;
         for (const auto& item : canvas.items) {
             if (item.kind != Glyph::Glass) continue;
@@ -534,6 +536,7 @@ public:
                                       item.b.x / canvas.width,item.b.y / canvas.height);
             frost->SetVectorParameterValue(names[count],bounds);
             radii.Component(count) = item.size / std::min(canvas.width,canvas.height);
+            strength.Component(count) = sat(item.alpha / resting);
             if (++count == int32(UE_ARRAY_COUNT(names))) break;
         }
         volume->Settings.WeightedBlendables.Array[frostSlot].Weight = count ? 1.f : 0.f;
@@ -541,6 +544,7 @@ public:
         for (; count < int32(UE_ARRAY_COUNT(names)); ++count)
             frost->SetVectorParameterValue(names[count],FLinearColor::Transparent);
         frost->SetVectorParameterValue(TEXT("FrostRadii"),radii);
+        frost->SetVectorParameterValue(TEXT("FrostStrength"),strength);
     }
 
     void update(const Game& game, std::span<const Lamp> vehicles,
@@ -552,7 +556,7 @@ public:
         const float rush = smooth(10.f, game.cockpitView() ? 39.f : 34.f, speed);
         const float express = smooth(38.f,69.f,speed);
         const float shutter = game.cockpitView() ? .35f+.07f*express : .52f+.13f*express;
-        volume->Settings.MotionBlurAmount = game.paused() ? 0.f : rush * shutter;
+        volume->Settings.MotionBlurAmount = game.frozen() ? 0.f : rush * shutter;
         const Lens lens = game.camera();
         if (mirror) {
             const bool visible = game.weather.wet > .04f && lens.p.z > 6.08f && game.player.p.z < 10.f;
@@ -560,15 +564,16 @@ public:
         }
         const float day = daylight(game,lens.p);
         beams(vehicles,lerp(1.12f,.08f,day * (1.f - .65f * game.weather.rain)));
-        const bool inspect = game.screen == Screen::Garage;
+        // The start and finish shots borrow the garage lights at half strength.
+        const float inspect = game.screen == Screen::Garage || game.setup() ? 1.f : .5f * sat(game.rig.reveal);
         for (int i = 0; i < 2; ++i) {
-            if (inspect) {
+            if (inspect > 0) {
                 const Frame bay = game.visible().body();
                 const V3 pos = bay.point({.2f, i ? 3.35f : -3.35f, i ? 2.9f : 3.9f});
                 const V3 aim = bay.point({.2f,0,.72f}) - pos;
                 strips[i]->SetWorldLocationAndRotation(centimeters(pos),centimeters(aim).Rotation());
             }
-            strips[i]->SetIntensity(inspect ? (i ? 860.f : 1360.f) : 0.f);
+            strips[i]->SetIntensity(inspect * (i ? 860.f : 1360.f));
         }
 
         const bool high = quality == Quality::High;

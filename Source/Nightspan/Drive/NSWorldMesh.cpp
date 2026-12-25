@@ -3,17 +3,19 @@
 
 namespace night {
 
-static void yards(Tile& tile,const City& city,const Cell& cell,int detail) {
-    for (const Lot& lot : cell.yards) {
-        switch (lot.use) {
-            case Lot::Use::Loading: loadingGeometry(tile,city,lot,detail); break;
-            case Lot::Use::Parking: parkingGeometry(tile,city,lot,detail); break;
-            case Lot::Use::Court: courtGeometry(tile,city,lot,detail); break;
-            case Lot::Use::Alley: alleyGeometry(tile,city,lot,detail); break;
-            case Lot::Use::Building:
-            case Lot::Use::Infill: break; // Infill uses the existing building index.
-        }
+void yardGeometry(Tile& tile,const City& city,const Lot& lot,int detail) {
+    switch (lot.use) {
+        case Lot::Use::Loading: loadingGeometry(tile,city,lot,detail); break;
+        case Lot::Use::Parking: parkingGeometry(tile,city,lot,detail); break;
+        case Lot::Use::Court: courtGeometry(tile,city,lot,detail); break;
+        case Lot::Use::Alley: alleyGeometry(tile,city,lot,detail); break;
+        case Lot::Use::Building:
+        case Lot::Use::Infill: break; // Infill uses the existing building index.
     }
+}
+
+static void yards(Tile& tile,const City& city,const Cell& cell,int detail) {
+    for (const Lot& lot : cell.yards) yardGeometry(tile,city,lot,detail);
 }
 
 // Only the quay shelf and the district paving grid can support a walk.

@@ -7,6 +7,16 @@ std::string raceTime(float seconds) {
     return std::to_string(ticks/6000)+":"+two(ticks/100%60)+"."+two(ticks%100);
 }
 
+// The headline of the finish banner and of the results.
+std::string raceResult(const Race& race) {
+    if (!race.tag()) {
+        constexpr std::string_view endings[]{"th","st","nd","rd"};
+        return std::to_string(race.place)+std::string(endings[race.place<4 ? race.place : 0]);
+    }
+    if (race.mode==Race::Mode::Chase) return race.tagged ? "Rival tagged" : "Rival escaped";
+    return race.tagged ? "You were tagged" : "You escaped";
+}
+
 namespace {
 constexpr RGB RaceInk=0x0d1219, RaceWhite=0xf8fbff, RaceSilver=0xccd4de, RaceYellow=0xffdc58;
 constexpr RGB RaceMint=0x8cf4ec, RaceRed=0xff856e;
@@ -73,14 +83,14 @@ constexpr float StandingsWidth=264;
 void standings(Canvas& c,const Game& game,V2 at,int lap,int laps) {
     const Race& race=game.race;
     // Only four panes can be frosted. Open this one for a split instead of adding another.
-    const float open=race.player.splits.empty() ? 0.f :
+    const float open=race.player.splits.empty() || race.finished() ? 0.f :
         smooth(0,.3f,race.splitTime)*(1-smooth(2.55f,2.8f,race.splitTime));
     c.glass(at,{StandingsWidth,PaneHeight+36*open},18,.76f);
     const V2 edge=at+V2{StandingsWidth-Margin,0};
 
     figures(c,at+V2{61,67},std::to_string(race.place),92,RaceYellow);
     label(c,at+V2{63,67},"/"+std::to_string(Race::Field),28,RaceSilver,Align::Left,1,Typeface::Emphasis);
-    figures(c,edge+V2{0,43},raceTime(race.elapsed),46,RaceWhite);
+    figures(c,edge+V2{0,43},raceTime(race.finished() ? race.player.finish : race.elapsed),46,RaceWhite);
     if (race.elapsed<0) {
         label(c,edge+V2{0,68},game.gamepad ? "Menu   Race" : "Esc   Race menu",18,RaceSilver,Align::Right);
     } else {
@@ -130,25 +140,65 @@ void raceArrow(Canvas& c,V2 centre,float angle,float size,RGB color) {
     }
 }
 
-void raceCountdown(Canvas& c,float elapsed,float top) {
-    if (elapsed>=.9f) return;
-    const bool go=elapsed>=0;
-    const int count=int(std::ceil(-elapsed));
-    const float beat=go ? elapsed : float(count)+elapsed;
+// Large type set straight on the world, with an ink edge that holds on any scene.
+void poster(Canvas& c,V2 at,std::string_view text,float size,RGB color,Align align,float alpha,
+            Typeface face=Typeface::Display) {
+    const float edge=std::max(1.5f,size*.018f);
+    // The copies overlap, so a linear fade would show a dark slab before the letters.
+    const float ink=alpha*alpha*alpha*alpha;
+    for (int i=0;i<8;++i) c.text(at+dir(Tau*i/8)*edge,text,size,RaceInk,align,ink,face);
+    c.text(at,text,size,color,align,alpha,face);
+}
+
+float easeOut(float t) {
+    const float rest=1-sat(t);
+    return 1-rest*rest*rest;
+}
+
+float fitWidth(std::string_view text,float size,float width) {
+    return std::min(size,width/std::max(1.f,1.06f*advance(text,1,Typeface::Display)));
+}
+
+// Counts the last whole seconds before the player may go.
+void raceCountdown(Canvas& c,const Race& race,float top) {
+    const float t=race.elapsed-race.launch();
+    if (t<-std::max(3.f,race.launch()) || t>=.9f) return;
+    const bool go=t>=0;
+    const int count=int(std::ceil(-t));
+    const float beat=go ? t : float(count)+t;
     const float leave=go ? smooth(.55f,.9f,beat) : smooth(.84f,1,beat);
     const float alpha=smooth(-.06f,.08f,beat)*(1-leave);
-    const float settle=1-sat(beat/.32f);
     // Glide at a fixed size. Scaling the type would rasterize new glyphs every frame.
-    const V2 at{c.width*.5f,top+60+28*settle*settle*settle-14*leave};
-    const std::string text=go ? "GO" : std::to_string(count);
-    for (int i=0;i<8;++i)
-        c.text(at+dir(Tau*i/8)*3,text,168,RaceInk,Align::Center,alpha,Typeface::Emphasis);
-    c.text(at,text,168,go ? RaceMint : RaceWhite,Align::Center,alpha,Typeface::Emphasis);
+    const V2 at{c.width*.5f,top+60+28*(1-easeOut(beat/.32f))-14*leave};
+    poster(c,at,go ? "GO" : std::to_string(count),168,go ? RaceMint : RaceWhite,Align::Center,alpha,Typeface::Emphasis);
+}
+
+// The event's name over the grid, clear of the HUD that follows it.
+void raceTitle(Canvas& c,std::string_view name,V2 inset,float t) {
+    constexpr float in=.3f, out=Race::Intro-.9f;
+    if (t<in || t>out+.35f) return;
+    const float leave=smooth(out,out+.35f,t);
+    const float size=fitWidth(name,84,c.width-2*inset.x);
+    const V2 at{inset.x-48*(1-easeOut((t-in)/.6f))+20*leave,c.height-inset.y-size*1.05f};
+    poster(c,at,name,size,RaceWhite,Align::Left,smooth(in,in+.35f,t)*(1-leave));
+}
+
+void finishBanner(Canvas& c,const Race& race) {
+    const float t=race.over, leave=smooth(Race::Results-.45f,Race::Results-.1f,t);
+    if (leave>=1) return;
+    const std::string result=raceResult(race);
+    const float size=race.tag() ? fitWidth(result,120,c.width*.86f) : 200;
+    const float top=c.height*.12f-18*leave;
+    const auto rise=[&](float start){return 34*(1-easeOut((t-start)/.5f));};
+    poster(c,{c.width*.5f,top+rise(.05f)},result,size,race.won() ? RaceYellow : RaceWhite,Align::Center,
+           smooth(.05f,.3f,t)*(1-leave));
+    if (!race.tag())
+        poster(c,{c.width*.5f,top+size*.92f+rise(.2f)},raceTime(race.player.finish),52,RaceWhite,Align::Center,
+               smooth(.2f,.45f,t)*(1-leave));
 }
 
 void chaseHud(Canvas& c,const Game& game,V2 inset) {
     const Race& race=game.race;
-    if (race.ending()) return;
     const bool chase=race.mode==Race::Mode::Chase;
     const RGB accent=chase ? RaceYellow : RaceRed;
     const V3 gap=race.rivals[0].car.p-game.player.p;
@@ -160,15 +210,16 @@ void chaseHud(Canvas& c,const Game& game,V2 inset) {
     label(c,inset+V2{width-Margin,69},chase ? "1v1 Chase" : "1v1 Escape",18,accent,
           Align::Right,1,Typeface::Emphasis);
 
-    const float remaining=race.limit()-clamp(race.elapsed,0,race.limit());
+    // While the player runs alone, the clock counts down the hunter instead.
+    const bool alone=!chase && race.elapsed<race.headStart() && !race.finished();
+    const float remaining=alone ? race.headStart()-std::max(0.f,race.elapsed) : std::max(0.f,race.limit()-race.clock());
     const V2 clock{c.width-inset.x-clockWidth,inset.y};
     c.glass(clock,{clockWidth,PaneHeight},18,.76f);
     const std::string time=raceTime(std::ceil(remaining));
     const V2 edge=clock+V2{clockWidth-Margin,0};
     figures(c,edge+V2{0,45},std::string_view(time).substr(0,time.size()-3),56,
-            remaining<=10 ? RaceRed : RaceWhite);
-    label(c,edge+V2{0,69},"Time left",18,RaceSilver,Align::Right);
-    raceCountdown(c,race.elapsed,inset.y);
+            alone ? RaceYellow : remaining<=10 ? RaceRed : RaceWhite);
+    label(c,edge+V2{0,69},alone ? "Rival starts in" : "Time left",18,RaceSilver,Align::Right);
 }
 
 float brakeDistance(const Game& game,const Course& course,float station,float speed,float target) {
@@ -200,7 +251,7 @@ void raceGuidance(Canvas& c,const Game& game,const Course& course,V2 at,int lap)
     const float station=race.player.distance-(lap-1)*course.length();
     const bool finalLap=lap==course.laps;
     const int gate=std::max(0,race.player.next);
-    const bool stripe=gate+1>=int(course.checkpoints.size());
+    const bool stripe=race.finished() || gate+1>=int(course.checkpoints.size());
     const float gateDistance=(stripe ? course.length() : course.checkpoints[gate])-station;
     const std::string gateName=stripe ? (finalLap ? "Finish" : "Lap line") : "Checkpoint "+std::to_string(gate+1);
     const auto& turns=course.turns;
@@ -247,25 +298,35 @@ void raceGuidance(Canvas& c,const Game& game,const Course& course,V2 at,int lap)
 }
 }
 
+// Runs after the map and speedometer, so one pass fades the whole HUD.
 void raceHud(Canvas& c,const Game& game) {
     if (game.screen!=Screen::Drive || !game.city) return;
     const Race& race=game.race;
     const V2 inset{c.width*.05f,c.height*.05f};
-    if (race.active && race.tag()) {
-        chaseHud(c,game,inset);
-        return;
-    }
     const int index=race.active ? race.course : game.nearbyRace();
-    if (index<0 || index>=int(game.city->courses.size())) return;
-    const Course& course=game.city->courses[index];
+    const bool listed=index>=0 && index<int(game.city->courses.size());
     if (!race.active) {
-        raceEntry(c,course,inset,game.gamepad);
+        if (listed) raceEntry(c,game.city->courses[index],inset,game.gamepad);
         return;
     }
+    if (!race.tag() && !listed) return;
+    const Course* course=race.tag() ? nullptr : &game.city->courses[index];
 
-    const int lap=std::min(course.laps,int(race.player.splits.size())+1);
-    standings(c,game,{c.width-inset.x-StandingsWidth,inset.y},lap,course.laps);
-    raceGuidance(c,game,course,inset,lap);
-    raceCountdown(c,race.elapsed,inset.y);
+    const float fade=smooth(race.ready()-.5f,race.ready(),race.elapsed)*(race.finished() ? 1-smooth(0,.33f,race.over) : 1.f);
+    if (fade<=0) c.items.clear();
+    else {
+        if (course) {
+            const int lap=std::min(course->laps,int(race.player.splits.size())+1);
+            standings(c,game,{c.width-inset.x-StandingsWidth,inset.y},lap,course->laps);
+            raceGuidance(c,game,*course,inset,lap);
+        } else chaseHud(c,game,inset);
+        for (Draw& item:c.items) item.alpha*=fade;
+    }
+    if (race.finished()) finishBanner(c,race);
+    else if (race.intro()) {
+        const float t=race.elapsed-race.ready()+Race::Intro;
+        raceTitle(c,course ? std::string_view(course->name) : race.mode==Race::Mode::Chase ? "Chase" : "Escape",inset,t);
+        c.rect({},{c.width,c.height},0x000000,1-smooth(0,.25f,t));
+    } else raceCountdown(c,race,inset.y);
 }
 } // namespace night

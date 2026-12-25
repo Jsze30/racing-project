@@ -936,6 +936,7 @@ void drive(Canvas& c, const Game& game) {
     }
     const bool event = game.race.active || (game.screen==Screen::Drive && game.nearbyRace()>=0);
     if (event) raceHud(c,game);
+    if (game.race.intro() || game.race.finished()) return;
     if (instruments && !event) {
         if (game.wrongWayTime >= .75f || inbound) {
             const auto title = inbound ? (game.gamepad ? "D-pad up  Garage" : "G  Garage") : "Wrong way";
@@ -949,7 +950,7 @@ void drive(Canvas& c, const Game& game) {
     }
     const bool holding = game.resetTime > 0 && !game.needResetRelease;
     const float fromBay = len(game.player.p - garage.p);
-    const bool firstDrive = instruments && inBay && !inbound && fromBay < 5 && game.noticeTime <= 0;
+    const bool firstDrive = instruments && !event && inBay && !inbound && fromBay < 5 && game.noticeTime <= 0;
     if (!holding && !firstDrive && (game.noticeTime <= 0 || game.notice.empty())) return;
     std::string_view controls = game.player.gear < 0
         ? (game.gamepad ? "Stop, hold LT and tap X to drive forward" : "Hold W to brake and drive forward")
@@ -1143,12 +1144,14 @@ void phoneMenu(Canvas& c, const Game& game) {
 
 void pauseMenu(Canvas& c, const Game& game) {
     constexpr std::string_view options[]{"Resume", "Garage", "City atlas", "Graphics", "Instruments",
-                                         "Time & weather", "Repair vehicle", "Handling", "Phone controller", "Traffic", "Chase", "Quit"};
+                                         "Time & weather", "Repair vehicle", "Handling", "Phone controller", "Traffic", "Chase", "Update available", "Quit"};
     static_assert(std::size(options)==PauseRows);
-    constexpr float inset = 20, header = 50, row = 40, groupGap = 10;
+    const int lastGroup = game.settingsRow(UpdateRow) ? UpdateRow : PauseRows-1;
+    constexpr float inset = 20, header = 50, groupGap = 10;
+    const float row = lastGroup==UpdateRow ? 37 : 40; // The extra row keeps the panel's height.
     const bool event = game.eventSelection>=0;
     float rows = 0;
-    for (int i=0; i<PauseRows; ++i) if (game.settingsRow(i)) rows += row + ((i==3 || i==PauseRows-1) ? groupGap : 0.f);
+    for (int i=0; i<PauseRows; ++i) if (game.settingsRow(i)) rows += row + ((i==3 || i==lastGroup) ? groupGap : 0.f);
     const float footer = header + rows + 32;
     const V2 size{std::min(c.width-32,event ? 434.f : 808.f), 2*inset+footer+38};
     const V2 origin = (V2{c.width,c.height}-size)*.5f;
@@ -1164,7 +1167,7 @@ void pauseMenu(Canvas& c, const Game& game) {
     float y = p.y+header;
     for (int i = 0; i < int(std::size(options)); ++i) {
         if (!game.settingsRow(i)) continue;
-        if (i == 3 || i == PauseRows-1) y += groupGap;
+        if (i == 3 || i == lastGroup) y += groupGap;
         std::string_view value;
         if (i == 3) value = game.quality == Quality::Core ? "Core   30 FPS" : "High   60 FPS";
         if (i == 4) value = game.hud ? "On" : "Off";

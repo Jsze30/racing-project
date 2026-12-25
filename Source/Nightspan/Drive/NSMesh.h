@@ -34,6 +34,8 @@ struct Mesh {
     // Set only during the one-time walk through the street placement rules.
     Cell* layout=nullptr;
     std::span<const Breakage> broken{}; // Per-cell exclusions during tile construction only.
+    bool loose=false; // Draw the broken fixtures alone, leaving out everything around them.
+    bool fixturesOnly() const{return layout || loose;}
     bool empty() const{return indices.empty();}
     std::size_t bytes() const{return vertices.size()*sizeof(Vertex)+indices.size()*sizeof(std::uint32_t);}
     void append(const Mesh& src);
@@ -48,7 +50,7 @@ struct Geo {
     Frame frame{};
     Geo local(Frame f) const{return {mesh,frame.compose(f)};}
     Geo local(V3 origin,float yaw=0,float pitch=0,float roll=0) const{return local(pose(origin,yaw,pitch,roll));}
-    bool fixture(V2 size, float height, V3 base={}, Fixture kind=Fixture::Solid) const;
+    bool fixture(V2 size, float height, V3 base={}, Fixture kind=Fixture::Solid, int variant=0) const;
     std::uint32_t vertex(V3 p,V3 n,V2 uv,Mat m);
     void face(std::uint32_t a,std::uint32_t b,std::uint32_t c);
     void tri(V3 a,V3 b,V3 c,Mat m);
@@ -92,6 +94,10 @@ struct Tile {
 Tile buildTile(const City& city,const Cell& cell,int detail,std::span<const Breakage> broken={});
 void brokenHydrant(Geo g,const Breakage& hit,int detail);
 void brokenLamp(Geo g,const Breakage& hit,int detail);
+void brokenStopSign(Geo g,const Breakage& hit,int detail);
+void brokenStreetProp(Geo g,const City& city,const Breakage& hit,int detail);
+void serviceCabinet(Geo g,Zone zone,bool refit);
+void loadingRail(Geo g,bool freight);
 void roadGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 bool acceptsDriveway(const City& city,const Road& road,float s,float side,float width);
 void structureGeometry(Tile& out,const City& city,const Cell& cell,int detail);
@@ -104,6 +110,7 @@ void groundPatch(Geo g,const City& city,V2 center,V2 size,Mat finish,float repea
 void reserveWalks(const City& city,std::vector<Footprint>& out);
 void reserveForecourts(const City& city,std::vector<Footprint>& out);
 void reserveCrossings(const City& city,std::vector<Footprint>& out);
+void yardGeometry(Tile& out,const City& city,const Lot& lot,int detail);
 void loadingGeometry(Tile& out,const City& city,const Lot& lot,int detail);
 void parkingGeometry(Tile& out,const City& city,const Lot& lot,int detail);
 void courtGeometry(Tile& out,const City& city,const Lot& lot,int detail);
@@ -128,7 +135,8 @@ void cityMotion(Mesh& out,const City& city,V3 focus,double time,int detail);
 void landmarkMotion(Mesh& out,const City& city,V3 observer,double time,int detail);
 void crossingMotion(Mesh& out,const City& city,V3 observer,double time,int detail);
 void streetLife(Mesh& out,const City& city,V3 focus,double time,int detail);
-void roadMist(Mesh& out,const City& city,const Vehicle& player,double time,int detail,float wet=1.f,const Frame* eye=nullptr);
+void roadMist(Mesh& out,const City& city,const Vehicle& player,double time,int detail,float wet=1.f,const Frame* eye=nullptr,
+              float daylight=0.f);
 void rainfall(Mesh& out,const City& city,const Vehicle& player,const Frame& eye,double time,int detail,
               float rain,float daylight);
 
@@ -217,7 +225,7 @@ Frame wheelFrame(const Vehicle& vehicle,int wheelIndex);
 // frame. Overflow and distant traffic stay batched in the moving mesh.
 std::size_t movingScene(Tile& out,Mesh& hardware,const City& city,const Vehicle& player,const Traffic& traffic,
                         double time,bool cockpit,int detail,int finish,const Frame& eye={},float horizontalFov=0,
-                        std::span<std::pair<const TrafficCar*,Frame>> nearCars={},float wet=1.f);
+                        std::span<std::pair<const TrafficCar*,Frame>> nearCars={},float wet=1.f,float daylight=0.f);
 Mesh raceMesh(const Mesh& mesh,float spacing);
 Mesh rivalParts(Model model,int finish);
 void rivalLights(Mesh& out,const Vehicle& v);

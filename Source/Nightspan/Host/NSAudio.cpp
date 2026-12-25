@@ -251,6 +251,7 @@ class DriveAudio final : public Audio {
     std::array<int, TrafficVoices> assigned{}, gears{};
     double raceStart = std::numeric_limits<double>::lowest();
     int countdown = 0;
+    bool released = false, ended = false; // Send-off and finish tones of the running event.
     V3 lastPlayer{};
 
     void acoustics(float depth) {
@@ -608,13 +609,13 @@ public:
         // Both clocks advance together, so only a new start moves their difference.
         const Race& event = game.race;
         const double start = game.seconds - event.elapsed;
-        const bool started = event.active && !game.paused() && start > raceStart + .5 * FixedDt;
+        const bool started = event.active && !game.frozen() && start > raceStart + .5 * FixedDt;
         const bool changed = started || model != v.model;
-        if (paused && game.paused() && master == 0.f && !changed) return;
+        if (paused && game.frozen() && master == 0.f && !changed) return;
         const City& city = *game.city;
         const float depth = city.tunnelDepth(v.p, v.road);
         acoustics(depth);
-        if (changed || (!paused && game.paused())) {
+        if (changed || (!paused && game.frozen())) {
             for (Track* track : {&tap,&chassis,&crunch,&wreck,&post,&glassBreak,&blowout,
                                  &suspension,&shift,&blip,&overrun,&bypass,&grid,&go})
                 track->silenceHit();
@@ -623,22 +624,36 @@ public:
             suspensionDelay = 0.f;
         }
         model = v.model;
-        paused = game.paused();
+        paused = game.frozen();
         master = approach(master, paused ? 0.f : 1.f, dt / (paused ? .08f : .15f));
         if (event.active && !paused) {
             raceStart = start;
-            if (started) countdown = 4;
+            const float left = event.launch() - event.elapsed;
+            const int first = event.launch() > 0.f ? int(Race::HeadStart) : 3;
+            if (started) {
+                countdown = first + 1;
+                released = ended = false;
+            }
             // Match the numeral on screen. The fade in from the menu must not
             // soften the first cue, and half strength is the recorded pitch.
-            const int beat = event.elapsed < 0.f ? int(std::ceil(-event.elapsed)) : 0;
+            const int beat = left > 0.f ? int(std::ceil(left)) : 0;
             if (beat < countdown) {
                 if (beat) grid.hit(.5f, .85f);
-                else if (event.elapsed < .5f) go.hit(.5f, 1.f);
+                else if (left > -.5f) go.hit(.5f, 1.f);
                 countdown = beat;
             }
+            // A lower tone sends off the opponent in a chase, and closes any event.
+            const float leave = event.headStart() - event.launch();
+            if (event.tag() && !released && event.elapsed >= leave) {
+                go.hit(.3f, .6f);
+                released = true;
+            }
+            if (event.finished() && !ended) go.hit(.45f, event.won() ? 1.25f : .7f);
+            ended = event.finished();
         }
         // Hold the engines back under the countdown, then open up off the line.
-        const float duck = event.active ? lerp(.7f, 1.f, smooth(.25f, .9f, event.elapsed)) : 1.f;
+        const float duck = event.active ? lerp(.7f, 1.f, smooth(.25f, .9f, event.elapsed - event.launch())) *
+                                          lerp(1.f, .4f, smooth(Race::Leave, Race::Results, event.over)) : 1.f;
         const bool enclosed = !s.bike && game.cockpitView();
         cabin = approach(cabin, enclosed ? 1.f : 0.f, dt / .18f);
         const float outside = 1.f - .5f * cabin;

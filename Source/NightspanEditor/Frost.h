@@ -24,14 +24,14 @@ inline bool BuildFrost(UMaterial* Material) {
     Blur->OutputType = CMOT_Float3;
     Blur->Inputs[0].InputName = TEXT("FrostSource");
     Blur->Inputs[0].Input.Connect(0, Scene);
-    for (const TCHAR* Name : {TEXT("Frost0"), TEXT("Frost1"), TEXT("Frost2"), TEXT("Frost3"), TEXT("FrostRadii")}) {
+    for (const TCHAR* Name : {TEXT("Frost0"), TEXT("Frost1"), TEXT("Frost2"), TEXT("Frost3"), TEXT("FrostRadii"), TEXT("FrostStrength")}) {
         auto* Parameter = CastChecked<UMaterialExpressionVectorParameter>(
             Editor::CreateMaterialExpression(Material, UMaterialExpressionVectorParameter::StaticClass()));
         Parameter->ParameterName = Name;
         Parameter->DefaultValue = FLinearColor::Transparent;
         FCustomInput& Input = Blur->Inputs.AddDefaulted_GetRef();
         Input.InputName = Name;
-        Input.Input.Connect(5, Parameter); // RGBA, including panel height or the fourth radius.
+        Input.Input.Connect(5, Parameter); // RGBA, including panel height or the fourth pane.
     }
 
     Blur->Code = TEXT(R"hlsl(
@@ -40,7 +40,7 @@ float2 sizePx = PostProcessOutput_ViewportSize.xy;
 float2 pixel = GetPixelPosition(Parameters);
 float shortSide = min(sizePx.x, sizePx.y);
 float4 panels[4] = {Frost0, Frost1, Frost2, Frost3};
-float edge = 1.0;
+float edge = 1.0, strength = 0.0;
 [unroll] for (int i = 0; i < 4; ++i)
 {
     float4 panel = panels[i];
@@ -48,9 +48,9 @@ float edge = 1.0;
     float radius = clamp(FrostRadii[i] * shortSide, 0.0, min(extent.x, extent.y));
     float2 q = abs(pixel - panel.xy * sizePx - extent) - extent + radius;
     float sd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
-    edge = min(edge, sd);
+    if (sd < edge) { edge = sd; strength = FrostStrength[i]; }
 }
-[branch] if (edge >= 0.0) return FrostSource.rgb;
+[branch] if (edge >= 0.0 || strength <= 0.0) return FrostSource.rgb;
 
 // Fetch uses input texels and clamps to the active view inside the scene texture.
 float2 inputPx = GetSceneTextureViewSize(FrostSource.ID).xy;
@@ -67,7 +67,7 @@ float3 sum = 0.0;
     sum += FrostSource.Fetch(offset).rgb + FrostSource.Fetch(-offset).rgb;
     axis = -0.36237489 * axis + 0.93203242 * float2(-axis.y, axis.x);
 }
-return lerp(FrostSource.rgb, sum / 16.0, saturate(-edge));
+return lerp(FrostSource.rgb, sum / 16.0, strength * saturate(-edge));
 #else
 return FrostSource.rgb;
 #endif

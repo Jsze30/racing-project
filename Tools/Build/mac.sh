@@ -92,6 +92,11 @@ package_game() (
     if [[ -d "$archive/Mac/Nightspan-Mac-$1.app" ]]; then
         built="$archive/Mac/Nightspan-Mac-$1.app"
     fi
+    if [[ "$1" == Shipping ]]; then
+        # Debug and local symbols name this Mac's folders. Leave them out of the download.
+        strip -Sx "$built/Contents/MacOS/"* 2>/dev/null
+        codesign --force --sign - --preserve-metadata=identifier,entitlements,flags "$built"
+    fi
     verify_app "$built"
     if [[ -d "$output/Nightspan.app" ]]; then
         mv "$output/Nightspan.app" "$archive/previous.app"

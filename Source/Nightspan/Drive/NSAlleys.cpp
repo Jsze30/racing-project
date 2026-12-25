@@ -359,7 +359,7 @@ void serviceCabinet(Geo g,const City& city,const Lot& lot,float wing,float width
 void serviceLoop(Geo g,const City& city,float span,bool pipe,int detail) {
     const float radius=pipe ? .085f : .051f;
     const float h=pipe ? .69f : .89f;
-    if (g.fixture({span+2*radius,2*radius},h+radius) || detail==2) return;
+    if (g.fixture({span+2*radius,2*radius},h+radius,{},pipe ? Fixture::Solid : Fixture::Barrier) || detail==2) return;
     const Mat finish=pipe ? zinc : Mat{0xd79c40,.46f,.36f,0,Surface::Metal};
     const int sides=detail ? 4 : 6;
     for (float end:{-.5f,.5f}) {
@@ -381,7 +381,7 @@ void serviceLoop(Geo g,const City& city,float span,bool pipe,int detail) {
 }
 
 void collectionBin(Geo g,RGB color,int detail) {
-    if (g.fixture({.67f,.54f},1.04f) || detail==2) return;
+    if (g.fixture({.67f,.54f},1.04f,{},Fixture::Bin) || detail==2) return;
     const Mat body{color,.62f};
     if (detail) {
         g.box({0,0,.50f},{.67f,.54f,1.08f},body);
@@ -401,7 +401,7 @@ void collectionBin(Geo g,RGB color,int detail) {
 }
 
 void cableReel(Geo g,const City& city,int detail) {
-    if (g.fixture({.84f,.54f},.84f) || detail==2) return;
+    if (g.fixture({.84f,.54f},.84f,{},Fixture::Reel) || detail==2) return;
     const Mat timber{0xb18456,.77f};
     if (detail) {
         g.tube({0,-.27f,.42f},{0,.27f,.42f},.42f,timber,8);
@@ -417,10 +417,8 @@ void cableReel(Geo g,const City& city,int detail) {
 }
 
 void kickScooter(Geo g,const City& city,Mat paint,int detail) {
+    if (g.fixture({1.10f,.16f},1.13f,{},Fixture::Scooter) || detail==2) return;
     Geo front=atGrade(g,city,{.43f,0});
-    const bool layout=g.fixture({1.10f,.16f},.20f);
-    atGrade(g,city,{.365f,0}).fixture({.17f,.086f},1.13f);
-    if (layout || detail==2) return;
     const float dz=front.frame.origin.z-g.frame.origin.z;
     const float rear=city.landHeight(g.frame.point({-.43f,0,0}).xy())-g.frame.origin.z;
     g.beam({-.43f,0,rear+.106f},{.43f,0,dz+.106f},.16f,.067f,castIron);
@@ -463,7 +461,7 @@ void alleyGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
     const float extra=std::min(freight ? 1.96f : lockers ? 1.58f : 1.22f,
                                lot.size.x*.5f-std::abs(bay.x)-width*.5f-.32f);
     const float wing=swap ? extra : -extra;
-    if (!out.mesh.layout && detail<2)
+    if (!out.mesh.fixturesOnly() && detail<2)
         alleyPaving(g,city,lot.size,bay+V2{wing*.5f,0},width+extra,freight,rng,detail);
     serviceCabinet(atGrade(g,city,bay,-side*Pi*.5f),city,lot,wing*side,width,height,
                    enamel,lockers,lamp,freight,detail);

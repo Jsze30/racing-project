@@ -11,6 +11,7 @@ Open the disk image and drag Nightspan into Applications.
 The game is locally signed and has not been notarized by Apple.
 If macOS blocks the first launch, use [Apple’s guidance](https://support.apple.com/en-us/102445) only if you trust the download.
 See the [release notes](https://github.com/Jsze30/racing-project/releases/latest) for the file checksum and player license.
+When a newer version is out, the game tells you once and adds **Update available** to the pause menu, which downloads it.
 To change the game yourself, [build from source](#build-for-mac).
 
 [Watch gameplay](https://racing-project-gamma.vercel.app/) · [First drive](#first-drive) · [Time and weather](#time-and-weather) · [Controls](#controls)
@@ -26,15 +27,15 @@ Ease left onto Ferry Street and open the [City atlas](#city-atlas) with **M** or
 Select **Highbank**, press **F** or **A** to set a pin, then close the map to follow directions to the old beacon.
 
 Tap **Space** in a turn to step the rear tires out.
-Hold it through a bend for a longer drift, then ease off the throttle and countersteer to recover.
-Staying on full throttle at full lock for several seconds can spin the car.
+Hold it to keep the rear tires locked and bring the tail further around, on cars and motorcycles.
+Straighten the wheel or countersteer to catch the slide, then let go to pull away.
 
 ## Street races
 
 Stop on a yellow grid and press **Space** to enter.
 You can also click a yellow flag on the atlas, teleport with **Space**, then press **Space** again to open the event.
-The 14 routes range from a market sprint in Lantern to a 16 km run from Crown to Kiln.
-Nine races finish across town, two loop back to the start once and three run for two laps.
+The 20 routes range from a market sprint in Lantern to a 16 km run from Crown to Kiln, and nine of them use the expressway.
+Twelve races finish across town, five loop back to the start once and three run for two laps.
 Check the route and its difficulty before picking your vehicle and setting rival skill from Rookie to Elite.
 You face eight cars or eight motorcycles to match your vehicle.
 The field uses your vehicle's power and gearing, with skill affecting reaction time, cornering and when a driver pulls out to pass.
@@ -44,10 +45,12 @@ Races, Chase and free drive keep separate traffic levels.
 Open **Settings** before the start or from the pause menu to adjust handling, graphics, instruments, time, weather and traffic or connect a phone.
 Press **Esc** to return to your event.
 
+The camera shows the grid before the countdown, and **Space** skips to the lights.
 Accelerate on the last tone and follow the yellow gates in order.
 The translucent course map turns with your vehicle and shows the next section in yellow and all eight rivals.
 Hold **Backspace** to recover, press **Y** to restart, or use **Esc** to resume, restart or leave the race.
-The finish screen shows your place, lap times and total time.
+Crossing the line slows the moment down with your place and time, then opens the results with everyone's times.
+Press **Space** to go straight to the results.
 
 ## Chase
 
@@ -55,8 +58,9 @@ Press **J** on the road or choose **Chase** in the pause menu.
 Use **W / S** to pick a row, **A / D** to change it and **Space** to confirm.
 Choose a vehicle, skill level, traffic level and a limit of 1, 5 or 10 minutes.
 Your opponent drives the same model in a different finish, with matching acceleration and grip settings.
+You both start on the same line, and whoever is being chased leaves five seconds earlier.
+In **Escape**, you go first and keep clear until the timer reaches zero.
 In **Chase**, catch your rival and make contact before the clock runs out.
-In **Escape**, keep clear until the timer reaches zero.
 Watch the arrow and distance for your rival's position, even when they're off the mini-map.
 Press **Y** to restart or **Esc** to pause and leave.
 
@@ -220,7 +224,9 @@ Tire grip, weight transfer, suspension travel, motorcycle lean and collisions al
 Crashes can dent panels and scrape paint on both your vehicle and traffic.
 Hard hits can break tires, dislodge a hood or start a fire.
 Damage affects steering, grip and power until you repair with Q.
-Damaged traffic, hydrants and streetlights recover once you leave them out of view.
+Stop signs, benches, meters, drinks and ice machines and most other street props break loose when you hit them.
+Trees, street-name signs, traffic signals and walls stay put.
+Damaged traffic and broken props recover once you leave them out of view.
 Choose **Traffic** in the pause menu to switch between Off, Light, Moderate and Busy.
 Under **Handling**, set acceleration, braking, steering, crash damage, tire grip, stability assist and body roll from 0 to 200.
 All seven start at 100.

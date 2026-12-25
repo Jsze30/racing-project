@@ -137,7 +137,7 @@ struct Vehicle {
     V3 p{},velocity{}; // Ground reference at the axle midpoint, in world axes.
     float yaw=0,pitch=0,roll=0,yawRate=0,pitchRate=0,rollRate=0;
     float heave=0,heaveRate=0,steerAngle=0,ax=0,ay=0;
-    float driftTime=0; // Seconds of sustained handbrake, power and steering into a slide.
+    float driftTime=0; // Seconds of holding the handbrake and steering into a slide.
     float columnAngle=0,columnRate=0; // Filtered rack pose for the driver animation.
     float rpm=0,shiftTime=0,aero=0,skid=0,impact=0,accelDemand=0,brakeDemand=0;
     float crashDelta=0, scrapeSpeed=0; // Recent normal speed lost and tangential rubbing speed, m/s.
@@ -171,6 +171,8 @@ struct Vehicle {
 void beginFlight(Vehicle& v,const Vehicle& previous);
 void advanceFlight(Vehicle& v,const City& city,const Controls& controls,float dt);
 Vehicle spawnVehicle(Model model,const Spawn& where);
+// Extra steering response in street corners, easing off toward highway speed.
+inline float streetBite(float speed) { return lerp(1.45f,1.10f,smooth(12.f,30.f,speed)); }
 void integrateVehicle(Vehicle& v,const Controls& controls,const City& city,float dt,float wet=1.f,const Handling& handling={});
 void constrainVehicle(Vehicle& v,const City& city,V3 previous,float dt);
 struct TrafficCar {

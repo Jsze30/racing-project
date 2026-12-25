@@ -16,7 +16,9 @@ bool incoming(const Road& r,int node) {
     return r.b==node || !r.oneWay;
 }
 
-constexpr float stopTop=2.83f;
+constexpr float stopTop=2.83f,stopWidth=.09f;
+constexpr float stopEye=8.6f; // Wire height of a light hung between two signposts.
+constexpr float mastCap=.14f;
 
 Frame stopPost(const City& city,const Road& r,int node) {
     // One metre before the upstream edge of the bar, just inboard of the lamp line.
@@ -29,12 +31,9 @@ Frame stopPost(const City& city,const Road& r,int node) {
     return pose(base,heading(forward));
 }
 
-void stopSign(Mesh& mesh,const City& city,const Road& r,int node,int detail) {
-    if (!incoming(r,node)) return;
-    Geo post{mesh,stopPost(city,r,node)};
-    constexpr float height=2.5f,top=stopTop,width=.09f;
-    if (post.fixture({width,width},top)) return;
-    post.box({0,0,(top+footing)*.5f},{width,width,top-footing},poleEnamel);
+void stopSign(Geo post,float foot,int detail) {
+    constexpr float height=2.5f,top=stopTop,width=stopWidth;
+    post.box({0,0,(top+foot)*.5f},{width,width,top-foot},poleEnamel);
 
     // The flush white rim shares the field's perimeter. Leave the steel back unlit.
     constexpr V3 back{.014f,0,0};
@@ -320,15 +319,14 @@ void lampHead(Geo g,V2 half,Mat finish,Mat lens,int detail) {
     panel(w,split,end,inset,lens);
 }
 
-// Suspend one light over the gap between the last lamps on each approach.
-// The old market shares the signposts. Avenues use the signal masts where present.
-void crossingLight(Tile& out,const City& city,int node,int detail,bool stop) {
+// The two opposite approaches whose posts carry a suspended light, or -1.
+std::array<int,2> crossingRoads(const City& city,int node) {
     const Junction& j=city.nodes[node];
-    if (j.roads.size()<3) return;
+    if (j.roads.size()<3) return {-1,-1};
     for (int id:j.roads) {
         const Road& road=city.roads[id];
         if (road.deck!=Deck::Ground || road.kind==Street::Ridge || road.oneWay || id==city.garage.road)
-            return;
+            return {-1,-1};
     }
     int first=-1,last=-1;
     for (int id:j.roads) {
@@ -343,14 +341,36 @@ void crossingLight(Tile& out,const City& city,int node,int detail,bool stop) {
             break;
         }
     }
-    if (first<0) return;
-    const float eye=stop ? 8.6f : 9.85f;
+    return {first,last};
+}
+
+void crossingMast(Geo g,float bottom,float eye,float base,float radius,int detail) {
+    g.cone({0,0,bottom},{0,0,eye+.10f},base,radius,poleEnamel,detail ? 5 : 9);
+    if (detail) return;
+    g.tube({0,0,eye-.045f},{0,0,eye+.07f},radius+.018f,brassBand,8,false);
+    g.tube({0,0,eye+.07f},{0,0,eye+mastCap},radius+.008f,poleSteel,8);
+}
+
+// Suspend one light over the gap between the last lamps on each approach.
+// The old market shares the signposts. Avenues use the signal masts where present.
+void crossingLight(Tile& out,const City& city,int node,int detail,bool stop) {
+    const Junction& j=city.nodes[node];
+    const auto ends=crossingRoads(city,node);
+    if (ends[0]<0) return;
+    const float eye=stop ? stopEye : 9.85f;
     const float lensZ=stop ? 7.25f : 8.15f;
     const V3 source=j.p+Up*lensZ;
     const V3 hanger=source+Up*.49f;
     const RGB tint=lampTint(zoneAt(j.p.xy()));
     Geo g{out.mesh};
-    for (int id : {first,last}) {
+    // The wire needs both signposts. The other mast stands without it.
+    auto fallen=[&](int id) {
+        return stop && !out.mesh.layout &&
+               g.local(stopPost(city,city.roads[id],node)).fixture({},0,{},Fixture::StopSign);
+    };
+    const bool slack=fallen(ends[0]) || fallen(ends[1]);
+    for (int id : ends) {
+        if (fallen(id)) continue;
         const Road& road=city.roads[id];
         const Frame foot=stop ? stopPost(city,road,node) : farCorner(city,node,road,false);
         Geo pole=g.local(foot);
@@ -360,12 +380,8 @@ void crossingLight(Tile& out,const City& city,int node,int detail,bool stop) {
         const float bottom=stop ? stopTop : j.signal ? mainHeight+.20f : footing;
         const V3 anchor{foot.origin.xy(),j.p.z+eye};
         const float radius=stop ? .052f : .081f;
-        g.cone(foot.origin+bottom*Up,anchor+Up*.10f,existing ? radius : .14f,radius,
-               poleEnamel,detail ? 5 : 9);
-        if (!detail) {
-            g.tube(anchor-Up*.045f,anchor+Up*.07f,radius+.018f,brassBand,8,false);
-            g.tube(anchor+Up*.07f,anchor+Up*.14f,radius+.008f,poleSteel,8);
-        }
+        crossingMast(g.local(foot.origin),bottom,anchor.z-foot.origin.z,existing ? radius : .14f,radius,detail);
+        if (slack) continue;
         const int sections=detail ? 2 : 5;
         V3 end=hanger;
         for (int i=1;i<=sections;++i) {
@@ -375,8 +391,8 @@ void crossingLight(Tile& out,const City& city,int node,int detail,bool stop) {
             end=p;
         }
     }
-    if (out.mesh.layout) return;
-    Geo lamp=g.local(source,heading(city.roads[first].outwardAxis(node)));
+    if (out.mesh.layout || slack) return;
+    Geo lamp=g.local(source,heading(city.roads[ends[0]].outwardAxis(node)));
     lamp.tube({0,0,.18f},{0,0,.52f},.052f,poleSteel,6);
     lampHead(lamp,{.30f,.66f},poleEnamel,lit(tint,5.5f),detail);
     if (detail) return;
@@ -787,45 +803,6 @@ void garageFascia(Geo g,const Road& garage,int detail) {
     }
 }
 
-void serviceCabinet(Geo g,Zone zone,bool refit) {
-    if (g.fixture({.98f,.52f},1.43f)) return;
-    const Mat paint=zone==Zone::Kiln ? Mat{0x86735a,.48f,.28f} : Mat{0x667c7f,.4f,.33f};
-    g.box({0,0,(.28f+footing)*.5f},{.98f,.52f,.28f-footing},{0x707477,.72f,0,0,Surface::Concrete});
-    g.box({0,0,.83f},{.89f,.44f,1.15f},paint);
-    g.box({0,0,1.405f},{.96f,.51f,.054f},poleSteel);
-    g.box({0,-.23f,.83f},{.82f,.025f,1.025f},signalBlack);
-    g.box({0,-.244f,.83f},{.79f,.022f,.996f},refit ? poleEnamel : paint);
-    g.box({.31f,-.27f,.88f},{.034f,.04f,.142f},poleSteel);
-    g.quad({-.32f,-.26f,1.11f},{-.06f,-.26f,1.11f},{-.06f,-.26f,1.21f},{-.32f,-.26f,1.21f},brassBand);
-    for (int i=0;i<5;++i)
-        g.box({0,-.26f,.47f+.045f*i},{.57f,.036f,.018f},signalBlack);
-
-    // Crews can spot a feeder from either direction. Replacement doors came with inverse plates.
-    for (float yaw:{0.f,Pi}) {
-        Geo end=g.local({},yaw);
-        end.quad({-.45f,-.175f,.755f},{-.45f,-.175f,1.245f},
-                 {-.45f,.175f,1.245f},{-.45f,.175f,.755f},refit ? brassBand : signalBlack);
-        const Mat bolt=refit ? signalBlack : brassBand;
-        constexpr V3 left{-.455f,-.12f,.97f},right{-.455f,.12f,1.03f};
-        constexpr V3 heel{-.455f,-.018f,.97f},neck{-.455f,.015f,1.03f};
-        end.quad(left,{-.455f,0,1.19f},{-.455f,.11f,1.19f},neck,bolt);
-        end.quad(left,neck,right,heel,bolt);
-        end.tri(heel,right,{-.455f,-.08f,.81f},bolt);
-    }
-}
-
-void loadingRail(Geo g,bool freight) {
-    if (g.fixture({3.19f,.14f},.97f)) return;
-    const Mat paint=freight ? Mat{0xdba33b,.40f,.26f} : poleSteel;
-    for (float x:{-1.53f,1.53f}) {
-        g.tube({x,0,footing},{x,0,.97f},.068f,paint,7);
-        g.tube({x,0,.69f},{x,0,.82f},.072f,signalBlack,7,false);
-        g.tube({x,0,.85f},{x,0,.94f},.072f,lit(0xffe9bb,.56f),7,false);
-    }
-    g.tube({-1.53f,0,.96f},{1.53f,0,.96f},.052f,paint,6,false);
-    g.tube({-1.53f,0,.52f},{1.53f,0,.52f},.035f,paint,5,false);
-}
-
 void ridgeMarker(Geo g) {
     if (g.fixture({.14f,.14f},1.17f)) return;
     g.cone({0,0,footing},{0,0,1.17f},.073f,.054f,{0xe1ddd3,.46f},5);
@@ -1008,6 +985,45 @@ void spanFurniture(Tile& out,const City& city,Span span,int detail) {
 
 } // namespace
 
+void serviceCabinet(Geo g,Zone zone,bool refit) {
+    if (g.fixture({.98f,.52f},1.43f,{},Fixture::ServiceCabinet,refit)) return;
+    const Mat paint=zone==Zone::Kiln ? Mat{0x86735a,.48f,.28f} : Mat{0x667c7f,.4f,.33f};
+    g.box({0,0,(.28f+footing)*.5f},{.98f,.52f,.28f-footing},{0x707477,.72f,0,0,Surface::Concrete});
+    g.box({0,0,.83f},{.89f,.44f,1.15f},paint);
+    g.box({0,0,1.405f},{.96f,.51f,.054f},poleSteel);
+    g.box({0,-.23f,.83f},{.82f,.025f,1.025f},signalBlack);
+    g.box({0,-.244f,.83f},{.79f,.022f,.996f},refit ? poleEnamel : paint);
+    g.box({.31f,-.27f,.88f},{.034f,.04f,.142f},poleSteel);
+    g.quad({-.32f,-.26f,1.11f},{-.06f,-.26f,1.11f},{-.06f,-.26f,1.21f},{-.32f,-.26f,1.21f},brassBand);
+    for (int i=0;i<5;++i)
+        g.box({0,-.26f,.47f+.045f*i},{.57f,.036f,.018f},signalBlack);
+
+    // Crews can spot a feeder from either direction. Replacement doors came with inverse plates.
+    for (float yaw:{0.f,Pi}) {
+        Geo end=g.local({},yaw);
+        end.quad({-.45f,-.175f,.755f},{-.45f,-.175f,1.245f},
+                 {-.45f,.175f,1.245f},{-.45f,.175f,.755f},refit ? brassBand : signalBlack);
+        const Mat bolt=refit ? signalBlack : brassBand;
+        constexpr V3 left{-.455f,-.12f,.97f},right{-.455f,.12f,1.03f};
+        constexpr V3 heel{-.455f,-.018f,.97f},neck{-.455f,.015f,1.03f};
+        end.quad(left,{-.455f,0,1.19f},{-.455f,.11f,1.19f},neck,bolt);
+        end.quad(left,neck,right,heel,bolt);
+        end.tri(heel,right,{-.455f,-.08f,.81f},bolt);
+    }
+}
+
+void loadingRail(Geo g,bool freight) {
+    if (g.fixture({3.19f,.14f},.97f,{},Fixture::Barrier)) return;
+    const Mat paint=freight ? Mat{0xdba33b,.40f,.26f} : poleSteel;
+    for (float x:{-1.53f,1.53f}) {
+        g.tube({x,0,footing},{x,0,.97f},.068f,paint,7);
+        g.tube({x,0,.69f},{x,0,.82f},.072f,signalBlack,7,false);
+        g.tube({x,0,.85f},{x,0,.94f},.072f,lit(0xffe9bb,.56f),7,false);
+    }
+    g.tube({-1.53f,0,.96f},{1.53f,0,.96f},.052f,paint,6,false);
+    g.tube({-1.53f,0,.52f},{1.53f,0,.52f},.035f,paint,5,false);
+}
+
 void brokenLamp(Geo g,const Breakage& hit,int detail) {
     Geo site=g.local(hit.source.base,hit.source.yaw);
     constexpr float cut=Curb::top+.055f,reach=8.10f-cut;
@@ -1075,6 +1091,50 @@ void brokenLamp(Geo g,const Breakage& hit,int detail) {
     }
 }
 
+void brokenStopSign(Geo g,const Breakage& hit,int detail) {
+    Geo site=g.local(hit.source.base,hit.source.yaw);
+    constexpr float cut=.055f,heel=cut+stopWidth*.5f;
+    site.box({0,0,(cut+footing)*.5f},{stopWidth,stopWidth,cut-footing},poleEnamel);
+
+    // Walk, curb and crossing ramp share one plan at every stop. Local -Y is the road.
+    // Straight ahead, some junctions have a far walk and others open road. Split that step.
+    auto pavement=[](V2 p) {
+        const float curb=p.y<-.65f && p.y>-7.4f ? 1.f : 0.f;
+        const float ramp=std::min((p.x-1.7f-.8f*std::max(0.f,p.y))/1.6f,p.x>5.9f ? .5f : 1.f);
+        const float back=(p.y-1.4f)/1.3f*smooth(3,2,p.x);
+        return -Curb::top*sat(std::max({curb,ramp,back}));
+    };
+    // The footing pins the heel. Turn the panel flat, then rest it on the highest ground below.
+    const float yaw=wrapAngle(heading(hit.direction)-hit.source.yaw);
+    const V2 travel=dir(yaw);
+    const float turn=travel.x<0 ? Pi : 0.f;
+    const float height=hit.source.height;
+    const bool mast=height>stopTop+.01f;
+    float rest=Pi;
+    for (float s=.3f;s<height;s+=.2f) {
+        const float half=mast && s>stopTop ? .072f : turn>0 && s>2.f ? .07f : stopWidth*.5f;
+        const float wide=std::abs(s-2.5f)<.4f ? .39f : 0.f;
+        for (float side:{-wide,0.f,wide})
+            rest=std::min(rest,Pi*.5f+std::asin((heel-pavement(travel*s+right(travel)*side)-half)/s));
+    }
+
+    // The bumper drives the post down, up to a tip speed of 60 m/s.
+    const float rate=std::sqrt(1.5f*Gravity/height);
+    const float omega=clamp(hit.speed/.5f,1.5f,60.f/height);
+    const float contact=std::asinh(rest*rate/omega)/rate;
+    const float elapsed=hit.age-contact;
+    const float rebound=.035f*height*std::sqrt(omega*omega+3*Gravity/height);
+    const float t=clamp(elapsed,0,2*rebound/Gravity);
+    const float angle=elapsed<0 ? omega*std::sinh(rate*hit.age)/rate :
+                      rest-t*(rebound-.5f*Gravity*t)/height;
+    const float twist=turn+wrapAngle(-yaw-turn)*(1-smooth(.1f,.95f,hit.age/contact));
+    Frame pole=pose({0,0,lerp(cut,heel,std::sin(angle))},yaw,-angle).compose(pose({},twist));
+    pole.origin-=pole.z*cut;
+    Geo post=site.local(pole);
+    stopSign(post,cut,detail);
+    if (mast) crossingMast(post,stopTop,height-mastCap,.052f,.052f,detail);
+}
+
 void streetFurniture(Tile& out,const City& city,const Cell& cell,int detail) {
     for (Span span:cell.spans) spanFurniture(out,city,span,detail);
     if (detail>1) return;
@@ -1085,8 +1145,16 @@ void streetFurniture(Tile& out,const City& city,const Cell& cell,int detail) {
         const bool stop=stopRequired(city,node);
         crossingLight(out,city,node,detail,stop);
         if (stop) {
-            for (int id:city.nodes[node].roads)
-                stopSign(out.mesh,city,city.roads[id],node,detail);
+            const auto ends=crossingRoads(city,node);
+            for (int id:city.nodes[node].roads) {
+                const Road& road=city.roads[id];
+                if (!incoming(road,node)) continue;
+                Geo post{out.mesh,stopPost(city,road,node)};
+                // A post that carries the light falls with its mast.
+                const float top=id==ends[0] || id==ends[1] ?
+                    city.nodes[node].p.z+stopEye+mastCap-post.frame.origin.z : stopTop;
+                if (!post.fixture({stopWidth,stopWidth},top,{},Fixture::StopSign)) stopSign(post,footing,detail);
+            }
             continue;
         }
         if (!city.nodes[node].signal) continue;

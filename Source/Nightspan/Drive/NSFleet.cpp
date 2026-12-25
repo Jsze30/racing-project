@@ -144,6 +144,11 @@ std::size_t streetTraffic(Tile& out, const City& city, const Traffic& traffic,
     auto eligible = [](V3 delta) {
         return len2(delta) < searchRange*searchRange && std::abs(delta.z) <= 4.f + .08f*len(delta.xy());
     };
+    // A car that reaches the lens would fill the picture from the inside.
+    auto atLens = [&](const TrafficCar& car) {
+        return len2(car.p-eye.origin) < 36.f && covers(trafficFrame(city,car),
+            {2*car.halfLength(),2*car.halfWidth(),car.height()},eye.origin,.4f);
+    };
     std::array<std::pair<float,const TrafficCar*>,4> nearest{};
     const int count = detail == 0 ? 3 : 1;
     // Keep the rolling wheels on both presets while their spokes resolve.
@@ -154,7 +159,7 @@ std::size_t streetTraffic(Tile& out, const City& city, const Traffic& traffic,
     if (!nearCars.empty()) {
         for (const TrafficCar& car : traffic.cars) {
             const float d2 = len2(car.p-focus);
-            if (d2 >= close*close) continue;
+            if (d2 >= close*close || atLens(car)) continue;
             if (selected == nearCars.size()) {
                 auto distance2 = [&](std::size_t i) { return len2(nearCars[i].first->p-focus); };
                 std::size_t drop = 0;
@@ -180,6 +185,7 @@ std::size_t streetTraffic(Tile& out, const City& city, const Traffic& traffic,
             const float depth = dot(ray,eye.x);
             if (depth < -4.f || std::abs(dot(ray,eye.y)) > depth*tangent + margin) continue;
         }
+        if (atLens(car)) continue;
         const Frame frame = trafficFrame(city,car);
         const int level = d2 < close*close ? 0 : d2 < 500*500 ? 1 : 2;
         if (car.damage.heat>0 && d2<80.f*80.f) {
@@ -325,7 +331,7 @@ Frame wheelFrame(const Vehicle& v, int wheelIndex) {
 
 std::size_t movingScene(Tile& out, Mesh& hardware, const City& city, const Vehicle& player, const Traffic& traffic,
                         double time, bool cockpit, int detail, int finish, const Frame& eye, float horizontalFov,
-                        std::span<std::pair<const TrafficCar*,Frame>> nearCars,float wet) {
+                        std::span<std::pair<const TrafficCar*,Frame>> nearCars,float wet,float daylight) {
     const Geo body{hardware,player.body()};
     const Spec& s = spec(player.model);
     contactPatch({out.mesh,pose(player.p,player.yaw)},city,s.length,s.width,&player);
@@ -367,10 +373,14 @@ std::size_t movingScene(Tile& out, Mesh& hardware, const City& city, const Vehic
         const float d = len2(hit.source.base - eye.origin);
         if (d > 160.f * 160.f) continue;
         const int lod = detail || d > 55.f * 55.f;
-        if (hit.source.fixture == Fixture::Streetlamp) brokenLamp({out.mesh}, hit, lod);
-        if (hit.source.fixture == Fixture::Hydrant) brokenHydrant({out.mesh}, hit, lod);
+        switch (hit.source.fixture) {
+            case Fixture::Streetlamp: brokenLamp({out.mesh}, hit, lod); break;
+            case Fixture::Hydrant: brokenHydrant({out.mesh}, hit, lod); break;
+            case Fixture::StopSign: brokenStopSign({out.mesh}, hit, lod); break;
+            default: brokenStreetProp({out.mesh}, city, hit, lod);
+        }
     }
-    roadMist(out.mesh,city,player,time,detail,wet,cockpit ? nullptr : &eye);
+    roadMist(out.mesh,city,player,time,detail,wet,cockpit ? nullptr : &eye,daylight);
     return streetTraffic(out,city,traffic,player,time,detail,eye,horizontalFov,nearCars,wet);
 }
 

@@ -241,17 +241,18 @@ static void sweepScenery(Contact& hit, const City& city, const SweepBody& body,
     }
     // Lots belong to their center cell and fixtures to their road span.
     // Include overhangs from adjacent cells, but reject other decks.
-    auto sweep = [&](const Footprint& bounds) {
+    auto sweep = [&](const Footprint& bounds, float front = 0) {
         if (bounds.base.z >= body.start.z + body.height || bounds.base.z + bounds.height <= body.start.z) return;
-        const V2 extent = bounds.size * .5f;
-        const float range = extent.x + extent.y + reach;
+        const V2 extent = (bounds.size + V2{front, 0}) * .5f;
+        const float range = extent.x + extent.y + front + reach;
         if (len2(bounds.base.xy() - body.start.xy()) > range * range) return;
         const bool breakable = bounds.fixture != Fixture::Solid;
         if (breakable && broken && std::any_of(broken->begin(), broken->end(),
             [&](const Breakage& entry) { return entry.matches(bounds.base); })) return;
         const V2 f = dir(bounds.yaw);
         Contact surface;
-        sweepSolid(surface, body, {bounds.base, bounds.base, f, f, extent, bounds.height});
+        const V3 center = bounds.base + V3{f * (.5f * front), 0};
+        sweepSolid(surface, body, {center, center, f, f, extent, bounds.height});
         if (!surface.precedes(hit)) return;
         const float width = std::min(extent.x, extent.y), length = std::max(extent.x, extent.y);
         if (!breakable && length > 1.f && width < 1.f)
@@ -266,7 +267,8 @@ static void sweepScenery(Contact& hit, const City& city, const SweepBody& body,
             if (it == city.cells.end()) continue;
             for (int id : it->second.lots) {
                 const Lot& lot = city.lots[id];
-                if (lot.landmark == Landmark::None) sweep(lot);
+                // Shop windows stand a metre out from the wall at street level.
+                if (lot.landmark == Landmark::None) sweep(lot, body.start.z < lot.base.z + 4.f ? 1.f : 0.f);
             }
             for (const auto& fixture : it->second.fixtures) sweep(fixture);
         }
@@ -568,18 +570,19 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
         SweepBody wall;
         SweepBody& a = bodies[first];
         SweepBody& b = second < 0 ? wall : bodies[second];
-        // Body zero is the player. A wall, prop or civilian never wins a chase.
-        if (first==0 && second>0 && !b.car && grid && grid->tag() && !grid->timedOut)
+        // Body zero is the player. A wall, prop or civilian never wins a chase,
+        // and neither does a touch before the hunter may go.
+        if (first==0 && second>0 && !b.car && grid && grid->tag() && !grid->finished() && grid->clock()>0)
             grid->tagged=true;
         // A breakaway base resists the initial strike, then lets go. Resolve
         // against its free mass and continue sweeping the rest of the step.
         if (broken && hit.prop) {
             const V2 pointSpeed = a.velocity + right(hit.arm - a.first * a.offset) * a.spin;
             const float closing = -dot(pointSpeed, hit.normal);
-            const bool lamp = hit.prop->fixture == Fixture::Streetlamp;
-            if (closing >= (lamp ? 1.7f : 1.1f)) {
+            const Breakaway& piece = breakaway(hit.prop->fixture);
+            if (closing >= piece.hold) {
                 wall.start = wall.end = hit.prop->base;
-                wall.invMass = 1.f / (lamp ? 75.f : 46.f);
+                wall.invMass = 1.f / piece.mass;
                 resolveImpact(a, wall, hit, v, true, dt);
                 broken->push_back({*hit.prop, unit(wall.velocity, -hit.normal), closing, 0});
                 a.redirect({}, remaining);

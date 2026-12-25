@@ -59,12 +59,44 @@ struct Junction {
     float phase=0;
     std::string id;
 };
-enum class Fixture : std::uint8_t { Solid, Streetlamp, Hydrant };
+enum class Fixture : std::uint8_t {
+    Solid, Streetlamp, Hydrant, StopSign, Meter, CycleStand, Payphone, Cabinet, Drinks, Recycling,
+    ServiceCabinet, Bollard, Barrier, Bench, Counter, Charger, Bin, Reel, Scooter
+};
+// What each fixture takes to knock loose, and how far it goes. Same order as Fixture.
+struct Breakaway {
+    float mass,hold;      // kg of the free piece, and the m/s its base resists.
+    int detail;           // Coarsest tile detail that draws it.
+    float carry=0,top=0;  // Share of the closing speed taken up, and its cap in m/s.
+};
+inline constexpr std::array<Breakaway,19> Breakaways{{
+    {0,0,0},               // Solid
+    {75,1.7f,2},           // Streetlamp
+    {46,1.1f,0},           // Hydrant
+    {46,1.1f,1},           // StopSign
+    {60,1.1f,0,.50f,7.f},  // Meter
+    {45,1.1f,0,.42f,6.f},  // CycleStand
+    {130,1.7f,1,.42f,6.f}, // Payphone
+    {160,2.4f,1,.34f,5.f}, // Cabinet
+    {280,2.4f,1,.34f,5.f}, // Drinks
+    {70,1.1f,1,.55f,7.5f}, // Recycling
+    {150,2.f,0,.36f,5.5f}, // ServiceCabinet
+    {24,1.1f,0,.55f,8.f},  // Bollard
+    {38,1.4f,1,.50f,7.f},  // Barrier
+    {95,1.4f,1,.42f,5.5f}, // Bench
+    {420,3.f,2,.28f,4.f},  // Counter
+    {120,1.7f,1,.42f,6.f}, // Charger
+    {22,.6f,1,.62f,7.5f},  // Bin
+    {48,.8f,1,.58f,8.f},   // Reel
+    {15,.4f,1,.66f,7.f}    // Scooter
+}};
+constexpr const Breakaway& breakaway(Fixture kind) {return Breakaways[std::size_t(kind)];}
 struct Footprint {
     V3 base{}; // Footprint center at ground level.
     V2 size{}; // X depth and Y frontage in local space, meters.
     float yaw=0, height=0; // Local +X points out onto the street.
     Fixture fixture=Fixture::Solid;
+    std::uint8_t variant=0; // Finish picked at placement, so the broken piece matches.
 };
 inline constexpr float Shelf = 6.f-.26f; // Quayside paving below the road crown and gutter.
 struct City;

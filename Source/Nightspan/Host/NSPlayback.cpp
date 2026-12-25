@@ -130,8 +130,28 @@ bool readInput(const FString& path, TArray<Controls>& inputs) {
     return true;
 }
 
+// Follow the course to the finish, braking for each turn.
+Controls lap(const Game& game, int32 pace) {
+    const Vehicle& v = game.player;
+    const Course& course = game.city->courses[game.race.course];
+    const float speed = std::max(0.f, v.speed()), reach = 6.f + .45f * speed;
+    const float s = game.race.player.distance - float(game.race.player.splits.size()) * course.length();
+    float target = pace ? pace / 3.6f : 50.f;
+    for (const auto& turn : course.turns)
+        if (turn.s > s - 3 && turn.s < s + 160)
+            target = std::min(target, std::sqrt(.8f*turn.speed*turn.speed + 14.f*std::max(0.f, turn.s-s-6)));
+    Controls c;
+    c.analog = true;
+    const float error = wrapAngle(heading((course.at(s+reach).p - v.p).xy()) - v.yaw);
+    c.steer = clamp(2.4f*error - .08f*v.yawRate, -1, 1);
+    c.throttle = clamp((target-speed) * .35f, 0, 1);
+    c.brake = sat((speed-target-1.f) * .25f);
+    return c;
+}
+
 // Aim ahead on the player's lane. Leave traction, grade, traffic and collisions to Game.
 Controls drive(const Game& game, int laneIndex, int32 pace) {
+    if (game.race.active && !game.race.tag()) return lap(game, pace);
     const Vehicle& v = game.player;
     const City& city = *game.city;
     const Hit hit = city.sample(v.p, v.road);
@@ -553,7 +573,7 @@ public:
         if (!number(TEXT("-NightFinish="),finish) || finish<0 || finish>=FinishCount) return false;
         game.finishes[int(model)] = finish;
         game.setVehicle(model, spawn);
-        if (name==TEXT("race") && !inputs.IsEmpty()) {
+        if (name==TEXT("race") && (!inputs.IsEmpty() || leadIn > 0)) {
             game.action(Action::EnterRace);
             game.action(Action::Confirm);
         }
@@ -572,9 +592,12 @@ public:
             return;
         }
         if (leadIn > 0) {
-            --leadIn;
             delta = 1.f / fps;
-            controls = tour.line.empty() ? drive(game, laneIndex, pace) : followTour(game);
+            const auto lead = [&] { return tour.line.empty() ? drive(game, laneIndex, pace) : followTour(game); };
+            // Draw a tenth of a long approach, and all of its last two seconds.
+            for (int32 i = 1; i < 10 && leadIn > 2*fps; ++i, --leadIn) game.frame(delta, lead());
+            --leadIn;
+            controls = lead();
             return;
         }
         const double now = FPlatformTime::Seconds();

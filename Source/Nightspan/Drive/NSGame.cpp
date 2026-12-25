@@ -56,7 +56,7 @@ void sampleControls(Game& game, Controls raw) {
         // Lead with a small initial rack movement, then build to lock. Retain
         // fine one-tap corrections at highway speeds and unwind immediately.
         const float fast = smooth(14.f, 44.f, speed);
-        const float rise = lerp(.11f, .185f, fast);
+        const float rise = lerp(.065f, .15f, fast);
         const bool changing = input.steer * steer < 0;
         // Discard outstanding demand in the old direction on an actual
         // reversal. The physical rack still has to travel through center.
@@ -153,6 +153,7 @@ void show(Game& game, Screen next, int focus = 0) {
         game.noticeTime = 0;
         game.requestPhoto = false;
     }
+    const bool inspecting = game.setup();
     if (next == Screen::Drive || next == Screen::Pause) game.pauseSelection = -1;
     else if (game.screen == Screen::Pause) game.pauseSelection = game.selection;
     game.screen = next;
@@ -167,9 +168,9 @@ void show(Game& game, Screen next, int focus = 0) {
     game.filtered.lookBack = rearView;
     // Preserve the fraction of the last physics step that was on screen.
     // Menu time never enters the simulation accumulator.
-    if (game.previewing()) {
+    if (game.previewing() && !(inspecting && game.setup())) {
         game.previewRig = {};
-        game.previewRig.update(game.visible(), *game.city, {}, next, game.view, 0);
+        game.previewRig.update(game.visible(), *game.city, {}, game.setup() ? Screen::Garage : next, game.view, 0);
     }
     if (next == Screen::Photo) {
         game.notify(game.gamepad ? "Right stick  Orbit    Triggers  Distance    LB / RB  Lens    Y  Time    A  Save    B  Back"
@@ -251,6 +252,8 @@ void Game::setTraffic(Density preset) {
 }
 
 void Game::restoreScenery(float dt) {
+    rig.fallen.clear();
+    for (const Breakage& hit:traffic.broken) rig.fallen.push_back(hit.source.base);
     auto& cars=traffic.cars;
     int excess=int(cars.size())-trafficTarget(*city,player,race.active ? race.density() : traffic.density);
     if (traffic.broken.empty() && excess<=0 &&
@@ -302,10 +305,23 @@ void Game::restoreScenery(float dt) {
     }
     std::erase_if(traffic.broken,[&](Breakage& hit){
         const V3 base=hit.source.base;
-        const bool pole=hit.source.fixture==Fixture::Streetlamp;
+        const Footprint& prop=hit.source;
+        const bool tossed=breakaway(prop.fixture).top>0;
+        const bool sign=prop.fixture==Fixture::StopSign && prop.height>3.f;
+        const bool pole=sign || prop.fixture==Fixture::Streetlamp;
         const float height=pole ? 8.2f : 2.8f;
-        const bool seen=visibleAt(base+Up*(height*.5f),height*.5f+.45f) ||
-                        visibleAt(base+V3{hit.direction*(pole ? 4.4f : 1.6f),.4f},pole ? 5.2f : 2.4f);
+        // A tossed prop and everything it spilled fit the wide sphere ahead.
+        bool seen=visibleAt(base+Up*(height*.5f),height*.5f+.45f) ||
+                  visibleAt(base+V3{hit.direction*(tossed ? 4.5f : pole ? 4.4f : 1.6f),.4f},
+                            tossed ? 6.5f : pole ? 5.2f : 2.4f);
+        if (sign && !seen) {
+            // The wires and the light over the junction come back with the post.
+            const auto& nodes=city->nodes;
+            const V3 light=std::min_element(nodes.begin(),nodes.end(),[&](const Junction& a,const Junction& b) {
+                return len2(a.p-base)<len2(b.p-base);
+            })->p+Up*7.5f;
+            seen=visibleAt(light,len((light-base).xy())+.5f);
+        }
         hit.unseen=seen ? 0.f : hit.unseen+dt;
         if (hit.unseen<.14f || hit.age<.4f || len2(base-player.p)<4.f*4.f) return false;
         return std::none_of(cars.begin(),cars.end(),[&](const TrafficCar& car){
@@ -700,13 +716,33 @@ static void advanceOverboard(Vehicle& v,float dt) {
     }
 }
 
+// The side of the player with more open pavement for a low camera, away from
+// any rival beside them.
+static float openSide(const Game& game) {
+    const Vehicle& v = game.player;
+    const V2 forward = dir(v.yaw);
+    const Hit here = game.city->sample(v.p, v.road);
+    float room = dot(here.tangent.xy(), forward) < 0 ? here.offset : -here.offset;
+    for (std::size_t i = 0; i < game.race.opponents(); ++i) {
+        const V3 gap = game.race.rivals[i].car.p - v.p;
+        if (len2(gap) < 18.f * 18.f) room -= std::copysign(6.f, cross(forward, gap.xy()));
+    }
+    return room < 0 ? -1.f : 1.f;
+}
+
 void Game::frame(float delta, Controls raw) {
     if (!std::isfinite(delta) || delta <= 0) return;
     delta = std::min(.125f, delta);
     uiTime += delta;
     noticeTime = std::max(0.f, noticeTime - delta);
-    if (paused()) {
-        if (previewing()) previewRig.update(visible(), *city, raw, screen, view, delta);
+    if (race.finished() && !frozen()) {
+        race.over += delta;
+        if (!paused() && race.over >= Race::Results) show(*this, Screen::Race);
+        // Hold the moment at the line, then let the world catch up.
+        delta *= lerp(.3f, 1.f, smooth(.35f, 1.25f, race.over));
+    }
+    if (frozen()) {
+        if (previewing()) previewRig.update(visible(), *city, raw, setup() ? Screen::Garage : screen, view, delta);
         return;
     }
     if (!raw.directional) directionHold = 0;
@@ -720,11 +756,25 @@ void Game::frame(float delta, Controls raw) {
             if (localSeconds >= 86400) localSeconds -= 86400;
         }
         if (race.active) {
-            if (!race.ending()) race.elapsed+=FixedDt;
-            else raw={};
-            if (race.elapsed<0) {
-                // Let street traffic approach the grid during the countdown.
-                if (race.density()!=Density::Off) raceContacts(player.p,FixedDt);
+            const bool intro=race.intro();
+            if (gridView()) rig.side=openSide(*this);
+            race.elapsed+=FixedDt;
+            if (race.finished()) raw=rollOut(player);
+            else if (race.elapsed<race.launch()) {
+                // Let street traffic approach the grid during the countdown,
+                // and the rival leave first when the player hunts.
+                previous=player;
+                if (race.elapsed>=0) raceStep(FixedDt);
+                else if (race.density()!=Density::Off) raceContacts(player.p,FixedDt);
+                Controls look;
+                if (!intro) {look.lookX=raw.lookX; look.lookY=raw.lookY;}
+                rig.reveal=1-smooth(Race::Intro-Race::Swing,Race::Intro,race.elapsed-race.ready()+Race::Intro);
+                rig.cut=rig.cut || (intro && !race.intro() && view!=View::Chase);
+                const bool cut=rig.cut;
+                lastLens=rig.lens;
+                lastView=shownView();
+                rig.update(player,*city,look,Screen::Drive,lastView,FixedDt);
+                if (cut) lastLens=rig.lens;
                 continue;
             }
         }
@@ -749,10 +799,10 @@ void Game::frame(float delta, Controls raw) {
         }
         if (validPose(player)) {
             const V3 from=player.freeMotion() ? previous.body().origin : previous.p;
-            if (race.active) {
-                raceStep(FixedDt);
-                if (race.finished()) return;
-            } else traffic.tick(*city, player, seconds, FixedDt, trafficTarget(*city, player, traffic.density), from);
+            const bool racing = race.active && !race.finished();
+            if (race.active) raceStep(FixedDt);
+            else traffic.tick(*city, player, seconds, FixedDt, trafficTarget(*city, player, traffic.density), from);
+            if (racing && race.finished()) rig.side = openSide(*this);
             if (!previous.freeMotion()) beginFlight(player,previous);
             if (player.freeMotion()) {
                 if (!previous.freeMotion()) breakTireMarks();
@@ -763,7 +813,9 @@ void Game::frame(float delta, Controls raw) {
             } else if (!player.overboard) recordTireMarks();
             const auto& now = player.damage;
             const auto& before = previous.damage;
-            if (before.heat<.7f && now.heat>=.7f) {
+            if (race.finished()) {
+                // Leave the results clear of repair prompts.
+            } else if (before.heat<.7f && now.heat>=.7f) {
                 notify(gamepad ? "Vehicle fire    Repair in pause menu" : "Vehicle fire    Q  Repair");
             } else if (before.revision != now.revision) {
                 bool failed=false;
@@ -818,9 +870,12 @@ void Game::frame(float delta, Controls raw) {
             nav.update(*city, player, FixedDt);
             confirmArrival(*this, destination);
         }
-        const bool change=cut || (player.tumbling!=previous.tumbling && view!=View::Chase);
+        const View shown=shownView();
+        const bool change=cut || shown!=lastView;
+        lastView=shown;
+        rig.reveal = smooth(Race::Leave, Race::Results, race.over) + std::max(0.f, race.over - Race::Results);
         rig.cut = change;
-        rig.update(player, *city, filtered, screen, player.tumbling ? View::Chase : view, FixedDt);
+        rig.update(player, *city, filtered, Screen::Drive, shown, FixedDt);
         if (change) lastLens = rig.lens;
     }
     restoreScenery(delta);
@@ -967,7 +1022,7 @@ bool Game::raceAction(Action command) {
         const Hit here=city->sample(player.p,player.road);
         const bool grounded=here.valid() && !player.freeMotion() && !player.overboard;
         race.origin=grounded ? Spawn{player.p,player.yaw,here.road} : lastRoad;
-        race.mode=Race::Mode::Chase;
+        race.mode=Race::Mode::Escape;
         race.course=-1;
         race.choice=player.model;
         show(*this,Screen::Race,race.startRow());
@@ -983,8 +1038,21 @@ bool Game::raceAction(Action command) {
         }
         return true;
     }
-    if (screen==Screen::Drive && race.active) {
+    if (screen==Screen::Drive && race.finished()) {
+        // Go straight to the results, but not with a key pressed at the line.
+        if (race.over<=Race::Leave) return true;
         if (command==Action::RestartRace) startRace();
+        else if (back || command==Action::Confirm) {
+            race.over=Race::Results;
+            rig.cut=true;
+        }
+        return true;
+    }
+    if (screen==Screen::Drive && race.active) {
+        if (race.intro() && command==Action::Confirm) {
+            race.elapsed=race.ready();
+            rig.cut=true;
+        } else if (command==Action::RestartRace) startRace();
         else if (command==Action::ExitRace) exitRace();
         else if (back) show(*this,Screen::Race);
         else if (command==Action::Repair || command==Action::Camera || command==Action::Hud ||
@@ -994,6 +1062,7 @@ bool Game::raceAction(Action command) {
     if (screen!=Screen::Race) return false;
     const bool confirm=command==Action::Confirm;
     const int bottom=race.lastRow();
+    if (race.finished() && confirm && race.over<Race::Results+.4f) return true;
     if (!race.finished() && (command==Action::Settings || (confirm && selection==race.settingsRow()))) {
         eventSelection=selection;
         eventParent=pauseSelection;
@@ -1007,7 +1076,7 @@ bool Game::raceAction(Action command) {
             if (pauseSelection==ChaseRow) show(*this,Screen::Pause,ChaseRow);
             else show(*this,Screen::Drive);
         } else if (command==Action::StartRace || (confirm && selection==race.startRow())) {
-            startRace();
+            startRace(true);
         } else if (confirm) {
             selection=race.startRow();
         } else if (command==Action::Left || command==Action::Right) {
@@ -1337,6 +1406,7 @@ void Game::action(Action command,const Controls* pedals) {
             case 7: show(*this, Screen::Handling); break;
             case PhoneRow: action(Action::PairPhone); break;
             case ChaseRow: action(Action::EnterChase); break;
+            case UpdateRow: requestUpdate = true; break;
             case PauseRows-1: requestQuit = true; break;
         }
     } else if (screen == Screen::Garage) {
@@ -1379,16 +1449,43 @@ Vehicle Game::visibleRival(int index)const {
 }
 
 Vehicle Game::visible() const {
-    if (screen == Screen::Garage && selection != int(player.model)) {
-        Vehicle preview = spawnVehicle(Model(selection), {player.p, player.yaw, player.road});
+    const Model shown = screen == Screen::Garage ? Model(selection) : setup() ? race.choice : player.model;
+    if (shown != player.model) {
+        Vehicle preview = spawnVehicle(shown, {player.p, player.yaw, player.road});
         integrateVehicle(preview, {}, *city, FixedDt, weather.wet);
         return preview;
     }
     return interpolateCar(previous,player,sat(float(accumulator/FixedDt)));
 }
 
+// Look back along the grid from just past the line, drifting in.
+static Lens gridShot(const Game& game) {
+    const Race& race = game.race;
+    const V2 forward = dir(race.line.yaw);
+    const float t = sat((race.elapsed + game.accumulator - race.ready() + Race::Intro) / (Race::Intro - Race::Swing));
+    // Two cars share one side of the road.
+    const float middle = race.tag() ? cross(forward, ((game.player.p + race.rivals[0].car.p) * .5f - race.line.p).xy()) : 0;
+    const auto over = [&](float ahead, float side, float height) {
+        const V3 p = race.line.p + V3{forward * ahead + right(forward) * (middle + side), 0};
+        const Hit ground = game.city->sample(p, race.line.road);
+        const float z = ground.valid() && std::abs(ground.groundZ - p.z) < 2.f ? ground.groundZ : p.z;
+        return V3{p.xy(), z + height};
+    };
+    // Rise until the whole field shows behind the front row.
+    const V3 eye = over(lerp(8.4f, 6.6f, t), lerp(-2.7f, -1.5f, t), lerp(.62f, race.tag() ? .92f : 1.7f, t));
+    const V3 view = over(-4.f, lerp(-.2f, .5f, t), .78f) - eye;
+    return {eye, heading(view.xy()), std::atan2(view.z, len(view.xy())), 0, lerp(37.f, 34.f, t)};
+}
+
+float Game::panelEdge(float width) const {
+    if (screen == Screen::Garage) return garageInset(width) + GarageWidth;
+    if (setup()) return garageInset(width) + RaceWidth;
+    return smooth(Race::Results - .5f, Race::Results + .5f, race.over) * (garageInset(width) + RaceWidth);
+}
+
 Lens Game::camera() const {
-    if (photoView() || screen == Screen::Garage) return previewRig.lens;
+    if (photoView() || screen == Screen::Garage || setup()) return previewRig.lens;
+    if (gridView()) return gridShot(*this);
     Lens lens = rig.lens;
     const float f = sat(float(accumulator / FixedDt));
     lens.p = lerp(lastLens.p, lens.p, f);

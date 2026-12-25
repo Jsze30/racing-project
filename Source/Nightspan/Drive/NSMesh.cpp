@@ -84,13 +84,14 @@ void Mesh::append(const Mesh& src, const Frame& frame) {
     for (std::size_t i = 0; i < indexCount; ++i) indices.push_back(base + src.indices[i]);
 }
 
-bool Geo::fixture(V2 size, float height, V3 base, Fixture kind) const {
+bool Geo::fixture(V2 size, float height, V3 base, Fixture kind, int variant) const {
     if (!mesh.layout) {
-        if (kind == Fixture::Solid || mesh.broken.empty()) return false;
+        if (!mesh.loose && (kind == Fixture::Solid || mesh.broken.empty())) return false;
         const V3 p = frame.point(base);
-        return std::any_of(mesh.broken.begin(), mesh.broken.end(), [&](const auto& entry) { return entry.matches(p); });
+        return std::any_of(mesh.broken.begin(), mesh.broken.end(), [&](const auto& entry) { return entry.matches(p); }) != mesh.loose;
     }
-    mesh.layout->fixtures.push_back({frame.point(base), size, heading(frame.x.xy()), height, kind});
+    mesh.layout->fixtures.push_back({frame.point(base), size, heading(frame.x.xy()), height, kind,
+                                     static_cast<std::uint8_t>(variant)});
     return true;
 }
 

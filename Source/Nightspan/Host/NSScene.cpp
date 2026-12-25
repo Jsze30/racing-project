@@ -63,7 +63,7 @@ struct SceneCell {
     UProceduralMeshComponent* component = nullptr;
     std::vector<Lamp> lights{};
     std::vector<Breakage> broken{}, pending{};
-    // Detail zero tracks every change. Detail one only advances for lamps.
+    // Each detail only advances for the fixtures it draws.
     std::array<std::uint64_t,Distant> revision{};
     std::uint64_t publishedRevision = 0;
 
@@ -339,20 +339,26 @@ class StreamedScene final : public Scene {
             std::sort(next.begin(),next.end(),[](const Breakage& a, const Breakage& b) {
                 return fixtureKey(a.source) < fixtureKey(b.source);
             });
-            const auto [oldHit,newHit] = std::mismatch(entry.broken.begin(),entry.broken.end(),
-                                                       next.begin(),next.end(),same);
-            const bool changed = oldHit != entry.broken.end() || newHit != next.end();
-            // Lamps sort before hydrants. Only lamps exist beyond detail zero.
-            const bool lampsChanged =
-                (oldHit != entry.broken.end() && oldHit->source.fixture == Fixture::Streetlamp) ||
-                (newHit != next.end() && newHit->source.fixture == Fixture::Streetlamp);
-            if (changed) {
+            // Find the coarsest detail that shows any fixture broken or restored.
+            int reach = -1;
+            for (auto was = entry.broken.begin(), now = next.begin(); was != entry.broken.end() || now != next.end();) {
+                if (was != entry.broken.end() && now != next.end() && same(*was,*now)) {
+                    ++was;
+                    ++now;
+                    continue;
+                }
+                const bool restored = now == next.end() ||
+                    (was != entry.broken.end() && fixtureKey(was->source) < fixtureKey(now->source));
+                reach = std::max(reach,breakaway((restored ? was++ : now++)->source.fixture).detail);
+            }
+            if (reach >= 0) {
                 ++entry.revision[0];
                 entry.broken.swap(next);
             }
             next.clear();
-            if (!lampsChanged) continue;
+            if (reach < 1) continue;
             entry.revision[1] = entry.revision[0];
+            if (reach < Distant) continue;
             discardSilhouette(entry);
             if (entry.shown == Distant && !entry.backdrop->dirty) {
                 entry.backdrop->dirty = true;
@@ -685,7 +691,7 @@ class StreamedScene final : public Scene {
     // A closed road replaces the eight nearby traffic slots with garage vehicles.
     // Limit the number of simultaneous model builds and only upload one at a time.
     // The starting clock waits for this pass just as it waits for the local streets.
-    void updateGrid(const Game& game,bool qualityChanged) {
+    void updateGrid(const Game& game,V3 eye,bool qualityChanged) {
         gridReady=true;
         if (!game.race.active) {
             if (!onGrid) return;
@@ -756,7 +762,9 @@ class StreamedScene final : public Scene {
             }
             const Vehicle car=game.visibleRival(int(i));
             const float range=len2(car.p-game.player.p);
-            const bool show=range<(high ? 1150.f*1150.f : 760.f*760.f);
+            const Spec& shape=spec(id);
+            const V3 size{shape.length,shape.width,shape.bike ? shape.eye.z+.16f : shape.height};
+            const bool show=range<(high ? 1150.f*1150.f : 760.f*760.f) && !covers(car.body(),size,eye,.4f);
             slot.shell->SetVisibility(show);
             if (show) {
                 upload->place(slot.shell,car.body());
@@ -928,10 +936,10 @@ class StreamedScene final : public Scene {
             }
         }
 
-        const double sampleTime = game.seconds + (game.paused() ? FixedDt : game.accumulator);
+        const double sampleTime = game.seconds + (game.frozen() ? FixedDt : game.accumulator);
         // A paused camera can orbit freely. The cockpit sees traffic in both
         // directions, and a second reflected view can see past the frame.
-        const float fov = game.paused() || interior || quality == Quality::High ? 0.f : horizontalFov;
+        const float fov = game.frozen() || interior || quality == Quality::High ? 0.f : horizontalFov;
         // Photo framing and rain streaks can change while the simulation is frozen.
         const bool raining = game.weather.rain > .001f;
         const float daylight = game.daylight();
@@ -953,8 +961,8 @@ class StreamedScene final : public Scene {
         // civilian in the moving mesh, including traffic close to the camera.
         const auto slots=std::span(nearby).first(game.race.active ? 0 : nearby.size());
         const auto placed = movingScene(motion,parts,*city,car,game.traffic,game.seconds,interior,
-                                        detail,finish,eye,fov,slots,game.weather.wet);
-        updateGrid(game,qualityChanged);
+                                        detail,finish,eye,fov,slots,game.weather.wet,daylight);
+        updateGrid(game,eye.origin,qualityChanged);
         raceGeometry(motion.mesh,game,eye.origin);
         if (exterior) rimAfterglow(motion.mesh,car,eye,rearOptic.first,rearOptic.second);
         game.drawTireMarks(motion.mesh,detail);

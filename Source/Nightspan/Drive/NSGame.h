@@ -12,7 +12,7 @@ enum class Action : std::uint8_t {
     Left, Right, Time, Weather, Select, Teleport, Pin, Level, ZoomIn, ZoomOut, Fit, Repair, Paint, Adjust,
     SetRoute, ClearRoute, Areas, EnterRace, StartRace, RestartRace, ExitRace, MapJump, MapRace, EnterChase, Settings, PairPhone
 };
-constexpr float GarageWidth=348.f;
+constexpr float GarageWidth=348.f, RaceWidth=400.f;
 constexpr float garageInset(float width) { return .04f*width; }
 constexpr int GarageShortcuts = int(Action::Pick9) - int(Action::Pick1) + 1;
 struct Lens {
@@ -30,9 +30,16 @@ inline Lens mirrorLens(const Vehicle& car) {
 struct Rig {
     Lens lens{};
     float followYaw=0,yawRate=0,height=0,heightRate=0,camLength=0,orbit=0,tilt=0,zoom=0,lookTimer=0;
+    // 0 follows behind the vehicle, 1 shows its front from the given side.
+    // Beyond that the shot drifts by the second.
+    float reveal=0,side=1;
     V3 lag{},lagRate{};
     V2 boomEnd{},postShift{};
     bool cut=true;
+    std::vector<V3> fallen{}; // Bases of broken fixtures, which no longer block the lens.
+    bool fell(const Footprint& f) const {
+        return f.fixture!=Fixture::Solid && std::any_of(fallen.begin(),fallen.end(),[&](V3 p) { return len2(f.base-p)<.0025f; });
+    }
     void update(const Vehicle& v,const City& city,const Controls& controls,Screen screen,View view,float dt);
     void followFall(const Vehicle& v,bool begin,bool switchView,float dt);
 };
@@ -70,7 +77,7 @@ struct Phone {
     int side=0;
     std::vector<std::uint8_t> modules;
 };
-constexpr int PhoneRow=8, TrafficRow=9, ChaseRow=10, PauseRows=12;
+constexpr int PhoneRow=8, TrafficRow=9, ChaseRow=10, UpdateRow=11, PauseRows=13;
 struct Race {
     static constexpr int Field=9;
     enum class Mode { Circuit, Chase, Escape };
@@ -83,9 +90,9 @@ struct Race {
     Traffic::Density& density() {return tag() ? chaseTraffic : traffic;}
     Traffic::Density density() const {return tag() ? chaseTraffic : traffic;}
     float limit()const{return 60.f*minutes[duration];}
-    Spawn origin{};
+    Spawn origin{}; // Where a chase was called, and where leaving it returns to.
+    Spawn line{};   // Start line, on the road's centre.
     bool tagged=false,timedOut=false;
-    float resultDelay=0;
     bool ending()const{return tagged||timedOut;}
     bool won()const{return tag() ? (mode==Mode::Chase ? tagged : timedOut) : place==1;}
     Route pursuit{};
@@ -110,6 +117,15 @@ struct Race {
     bool active=false,offCourse=false,wrongWay=false;
     float elapsed=0,lapStart=0,splitTime=0,missedTime=0;
     bool finished()const{return player.finish>0;}
+    // Both cars start on the same line. The runner leaves first, and the
+    // clock only starts once the hunter may go.
+    static constexpr float HeadStart=5,Intro=3.8f,Swing=2.f,Leave=.55f,Results=2.8f;
+    float headStart()const{return tag() ? HeadStart : 0.f;}
+    float launch()const{return mode==Mode::Chase ? HeadStart : 0.f;} // When the player may go.
+    float ready()const{return launch()>0 ? -1.f : -3.f;} // The countdown follows the intro.
+    bool intro()const{return active && elapsed<ready();}
+    float clock()const{return std::max(0.f,elapsed-headStart());}
+    float over=0; // Seconds since the player finished. The world runs on behind the results.
     int startRow()const{return tag()?5:3;}
     int settingsRow()const{return active ? 1 : startRow()+1;}
     int lastRow()const{return active ? (finished()?1:3) : settingsRow();}
@@ -118,11 +134,12 @@ struct Game {
     Race race{};
     int nearbyRace()const; // Entry pad under a stopped player, or -1.
     int mapRace()const; // Pad selected in the atlas, or -1.
-    void startRace();
+    void startRace(bool intro=false);
     void advanceChase(float dt);
     void chaseStep(float dt);
     void chaseRecover();
-    Spawn chaseStart()const;
+    std::array<Spawn,2> chaseGrid()const;
+    Controls rollOut(const Vehicle& car)const;
     void exitRace();
     bool raceAction(Action command);
     void raceStep(float dt);
@@ -174,7 +191,7 @@ struct Game {
     Rig rig{},previewRig{};
     Lens lastLens{};
     Screen screen=Screen::Drive;
-    View view=View::Chase;
+    View view=View::Chase,lastView=View::Chase; // The chosen view, and the one the lens was last placed for.
     Quality quality=Quality::High;
     double seconds=0,accumulator=0;
     // Port Sable's civil clock can be edited without moving traffic or rewinding the simulation.
@@ -188,12 +205,14 @@ struct Game {
     Screen beforePhone=Screen::Drive;
     int phoneSelection=0, eventSelection=-1, eventParent=-1;
     bool settingsRow(int row)const {
-        return eventSelection<0 || row==0 || row==3 || row==4 || row==5 ||
+        if (eventSelection<0) return row!=UpdateRow || updateAvailable;
+        return row==0 || row==3 || row==4 || row==5 ||
                row==7 || row==PhoneRow || row==TrafficRow;
     }
     Density& trafficSetting() {return eventSelection<0 ? traffic.density : race.density();}
     Density trafficSetting()const {return eventSelection<0 ? traffic.density : race.density();}
     bool hud=true,needResetRelease=false,requestPhoto=false,requestQuit=false;
+    bool updateAvailable=false,requestUpdate=false;
     bool gamepad=false;
     std::string notice;
     std::array<int,ModelCount> finishes{};
@@ -214,13 +233,21 @@ struct Game {
     void selectLevel(int level);
     void setVehicle(Model model,Spawn spawn);
     void notify(std::string text);
-    int finish()const{return screen==Screen::Garage ? previewFinish : finishes[int(player.model)];}
+    int finish()const{return screen==Screen::Garage ? previewFinish : finishes[int(setup() ? race.choice : player.model)];}
     Vehicle visible() const;
     Lens camera() const;
     bool paused()const{return screen!=Screen::Drive;}
+    // The world runs on behind the results. Every other menu holds it still.
+    bool results()const{return screen==Screen::Race && race.finished();}
+    bool frozen()const{return paused() && !results();}
+    bool setup()const{return !race.active && (screen==Screen::Race || eventSelection>=0);}
+    float panelEdge(float width)const; // Canvas width taken by the menu beside the vehicle.
+    bool gridView()const{return race.intro() && race.elapsed<race.ready()-Race::Swing;} // Opening shot of the start line.
+    // The driver's view is only shown between the start and the finish.
+    View shownView()const{return player.tumbling || race.intro() || race.over>Race::Leave ? View::Chase : view;}
     bool photoView()const{return screen==Screen::Photo || (screen==Screen::Time && timeInPhoto);}
-    bool cockpitView()const{return view==View::Cockpit && !player.overboard && !player.tumbling && !filtered.lookBack && screen!=Screen::Garage && !photoView();}
-    bool previewing()const{return screen==Screen::Photo || screen==Screen::Garage;}
+    bool cockpitView()const{return lastView==View::Cockpit && !player.overboard && !filtered.lookBack && screen!=Screen::Garage && !photoView() && !setup();}
+    bool previewing()const{return screen==Screen::Photo || screen==Screen::Garage || setup();}
 };
 
 // Commands use pixels from the top-left; all colors are sRGB 0xRRGGBB.

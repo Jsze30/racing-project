@@ -37,7 +37,7 @@ void footing(Geo g,const City& city,V2 size,float top,Mat finish,int detail) {
 // Keep the hinge, back and raised seat inside the old bench footprint.
 void theatreSeats(Geo g,const City& city,Mat fabric,Mat light,Rng rng,int detail) {
     constexpr V2 size{.60f,2.46f};
-    if (g.fixture(size,.91f) || detail>=2) return;
+    if (g.fixture(size,.91f,{},Fixture::Bench) || detail>=2) return;
     if (detail) {
         shell(g,size,.45f,fabric);
         facePanel(g,{-.18f,0,.68f},2.42f,.46f,fabric);
@@ -62,7 +62,7 @@ void theatreSeats(Geo g,const City& city,Mat fabric,Mat light,Rng rng,int detail
 
 void seat(Geo g,const City& city,Mat timber,Mat light,int detail) {
     constexpr V2 size{.60f,2.46f};
-    if (g.fixture(size,.47f) || detail>=2) return;
+    if (g.fixture(size,.47f,{},Fixture::Bench) || detail>=2) return;
     if (detail) return footing(g,city,size,.47f,timber,detail);
     footing(g,city,{.53f,2.38f},.35f,stone,detail);
     g.box({0,0,.37f},{.49f,2.31f,.04f},frameMetal);
@@ -373,7 +373,7 @@ void fishTrays(Geo g,Mat enamel,Rng rng) {
 
 void counter(Geo g,const City& city,const Lot& lot,Mat enamel,Mat light,Rng rng,bool theatre,int detail) {
     constexpr V2 size{1.56f,2.78f};
-    if (g.fixture(size,2.48f)) return;
+    if (g.fixture(size,2.48f,{},Fixture::Counter)) return;
     // Keep the roof line and recess at distance. Only the near mesh needs
     // a deep, open service hatch and a complete interior.
     if (detail) {
@@ -501,7 +501,7 @@ void courtGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
     else if (bench) seat(other,city,timber,light,detail);
     else shrubBed(other,city,enamel,rng,flowers,lot.zone==Zone::Kiln,detail);
 
-    if (out.mesh.layout || detail>=2) return;
+    if (out.mesh.fixturesOnly() || detail>=2) return;
     // A single field runs from the street around both aprons. Keep the
     // cross path clear and carry the contrasting paving into the middle LOD.
     const RGB paving=lab ? 0x98acad : market ? 0xbb9780 : freight ? 0x918d81 : quay ? 0xa7a7a0 : 0xb9b09f;

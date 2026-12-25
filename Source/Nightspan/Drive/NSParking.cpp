@@ -83,7 +83,7 @@ void chargeRoof(Geo g,float pitch,bool crown,int detail) {
 }
 
 void chargePoint(Geo g,const City& city,int detail,float shelteredWidth,bool crown) {
-    if (g.fixture({.34f,.50f},shelteredWidth>0 ? 2.76f : 1.72f) || detail>=2) return;
+    if (g.fixture({.34f,.50f},shelteredWidth>0 ? 2.76f : 1.72f,{},shelteredWidth>0 ? Fixture::Solid : Fixture::Charger) || detail>=2) return;
     if (shelteredWidth>0) chargeRoof(g,shelteredWidth,crown,detail);
     g.box({0,0,.86f},{.34f,.50f,1.72f},steel(0xbac9ca,.44f));
     if (detail) return;
@@ -109,7 +109,7 @@ void chargePoint(Geo g,const City& city,int detail,float shelteredWidth,bool cro
                           {.18f,.36f,.36f},{.21f,.24f,.37f},{.22f,.14f,.87f}};
     for (std::size_t i=1;i<std::size(cable);++i)
         g.tube(cable[i-1],cable[i],.019f,rubber(),5,false);
-    contact(g.local({.60f,0,0}),city,{.82f,.66f},{0x278676,.5f,0,.38f,Surface::Spill});
+    if (!g.mesh.loose) contact(g.local({.60f,0,0}),city,{.82f,.66f},{0x278676,.5f,0,.38f,Surface::Spill});
 }
 
 // The same chipped white corner as the free-seat sign on Port Road.
@@ -191,7 +191,7 @@ void parkingGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
     const int ev=rng.index(100)<(helix ? 68 : industrial ? 12 : 38) ? rng.index(bays) : -1;
     const int busy=rng.index(100);
     int remaining=busy<8 ? 0 : busy<55 ? 1 : busy<90 ? 2 : 3;
-    const bool render=!out.mesh.layout;
+    const bool render=!out.mesh.fixturesOnly();
     const Mat stripe=industrial ? Safety : BayWhite;
     auto mark=[&](V2 p,V2 size,Mat m) {groundPatch(court,city,p,size,m,2,.012f);};
     if (render && detail<2) {
