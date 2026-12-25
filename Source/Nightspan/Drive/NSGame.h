@@ -102,6 +102,7 @@ struct Race {
         float distance=0; // Cumulative metres. Negative behind the stripe on the grid.
         int next=0;
         float finish=0;
+        float passed=-60; // Race clock when the player crossed the last gate.
         std::vector<float> splits; // Elapsed time of each completed lap, in seconds.
     };
     struct Rival {
@@ -228,7 +229,8 @@ struct Game {
     bool movingPin() const { return inMap() && selection == Navigation::Custom; }
     const Destination* mapGoal() const;
     void select(int index);
-    void pinAt(V2 world, int preferRoad=-1, float markerRadius=10.f);
+    void pinAt(V2 world, int preferRoad=-1, bool nudge=false);
+    void pinEvent(Action kind, int index); // A race pad or a ramp, by its icon.
     const Jump* mapJump() const;
     void selectLevel(int level);
     void setVehicle(Model model,Spawn spawn);
@@ -279,6 +281,7 @@ struct Canvas {
     V2 pointer{-1,-1},mapOrigin{},mapSize{},mapCenter{};
     float mapScale=0,mapZoom=1;
     V2 worldAt(V2 pixel) const {return mapCenter+(pixel-mapOrigin-mapSize*.5f)/mapScale;}
+    V2 pixelAt(V2 world) const {return mapOrigin+mapSize*.5f+(world-mapCenter)*mapScale;}
     bool overMap(V2 pixel) const;
     const Button* buttonAt(V2 pixel) const;
     void button(V2 p,V2 size,Action command,int index=-1,bool selected=false);
@@ -295,6 +298,9 @@ std::string raceTime(float seconds);
 V2 raceMap(Canvas& canvas,const Game& game,V2 bottomLeft);
 void raceHud(Canvas& canvas,const Game& game);
 void raceGeometry(Mesh& out,const Game& game,V3 eye);
+// Highest speed in m/s for the player's car at from, from+step ... to that still
+// makes every corner ahead. Stations are metres along the player's current lap.
+std::vector<float> racePace(const Game& game,const Course& course,float from,float to,float step);
 void advanceRivals(Game& game,float dt);
 Canvas drawInterface(const Game& game,float width,float height);
 struct StorySite { Zone zone; V3 p; std::string_view name,story; };

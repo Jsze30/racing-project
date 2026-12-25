@@ -56,12 +56,12 @@ void sampleControls(Game& game, Controls raw) {
         // Lead with a small initial rack movement, then build to lock. Retain
         // fine one-tap corrections at highway speeds and unwind immediately.
         const float fast = smooth(14.f, 44.f, speed);
-        const float rise = lerp(.065f, .15f, fast);
+        const float rise = lerp(.041f, .17f, fast);
         const bool changing = input.steer * steer < 0;
         // Discard outstanding demand in the old direction on an actual
         // reversal. The physical rack still has to travel through center.
         if (changing) input.steer = 0.f;
-        const float travel = steer == 0 ? .050f : rise;
+        const float travel = steer == 0 ? lerp(.032f, .09f, fast) : rise;
         input.steer = approach(input.steer, steer, FixedDt * game.handling.gain(Handling::SteeringRow) / travel);
     }
     const float gas = sat(raw.throttle), brake = sat(raw.brake);
@@ -69,8 +69,8 @@ void sampleControls(Game& game, Controls raw) {
         input.throttle = gas;
         input.brake = brake;
     } else {
-        input.throttle = approach(input.throttle, gas, FixedDt * game.handling.gain(Handling::AccelerationRow) / (gas > input.throttle ? .042f : .033f));
-        input.brake = approach(input.brake, brake, FixedDt * game.handling.gain(Handling::BrakingRow) / (brake > input.brake ? .016f : .042f));
+        input.throttle = approach(input.throttle, gas, FixedDt * game.handling.gain(Handling::AccelerationRow) / (gas > input.throttle ? .15f : .08f));
+        input.brake = approach(input.brake, brake, FixedDt * game.handling.gain(Handling::BrakingRow) / (brake > input.brake ? .10f : .08f));
     }
     input.handbrake = raw.handbrake;
     input.analog = raw.analog;
@@ -927,33 +927,25 @@ const Jump* Game::mapJump() const {
     return nullptr;
 }
 
-void Game::pinAt(V2 world, int preferRoad, float markerRadius) {
+void Game::pinEvent(Action kind, int index) {
     if (!inMap()) return;
-    if (preferRoad<0) {
-        for (const Course& c:city->courses) {
-            if (c.pad.road<0 || len2(world-c.pad.p.xy())>markerRadius*markerRadius) continue;
-            mapCursor=world;
-            mapLevels.assign(1,c.pad);
-            selectLevel(0);
-            mapPin.name=c.name;
-            return;
-        }
-        for (const Jump& jump:Jumps) {
-            if (len2(world-jump.marker())>markerRadius*markerRadius) continue;
-            mapCursor=world;
-            const Spawn turn=waypoint(jump.entrance,jump.road);
-            mapLevels.assign(1,turn);
-            selectLevel(0);
-            mapPin.name=jump.name;
-            return;
-        }
-    }
-    const bool nudge = movingPin() && !mapLevels.empty() && preferRoad<0 && len2(world-mapCursor)<22.f*22.f;
+    const bool pad = kind==Action::MapRace;
+    const Spawn spot = pad ? city->courses[index].pad : waypoint(Jumps[index].entrance,Jumps[index].road);
+    if (spot.road<0) return;
+    mapLevels.assign(1,spot);
+    selectLevel(0);
+    mapPin.name = pad ? city->courses[index].name : Jumps[index].name;
+    mapCursor = pad ? spot.p.xy() : Jumps[index].marker();
+}
+
+void Game::pinAt(V2 world, int preferRoad, bool nudge) {
+    if (!inMap()) return;
+    // Keep the driver's chosen level while nudging a pin across stacked decks.
+    const bool sameLevel = nudge && movingPin() && !mapLevels.empty() && len2(world-mapCursor)<22.f*22.f;
     mapCursor = chartBounds(world);
     const Spawn nearest = waypoint(mapCursor,preferRoad);
     if (nearest.road<0) return;
-    // Keep the driver's chosen level while nudging a pin across stacked decks.
-    const Spawn previousPin = nudge ? mapLevels[mapLevel] : Spawn{};
+    const Spawn previousPin = sameLevel ? mapLevels[mapLevel] : Spawn{};
     mapLevels.clear();
     mapLevels.push_back(nearest);
     const auto nearby = city->nearby.find(cellKey(cellCoord(mapCursor.x),cellCoord(mapCursor.y)));
@@ -977,12 +969,14 @@ void Game::pinAt(V2 world, int preferRoad, float markerRadius) {
     int selected = 0;
     for (int i=0;i<int(mapLevels.size());++i) {
         if (mapLevels[i].road==nearest.road) selected = i;
-        if (nudge && (mapLevels[i].road==previousPin.road || std::abs(mapLevels[i].p.z-previousPin.p.z)<4.f)) {
+        if (sameLevel && (mapLevels[i].road==previousPin.road || std::abs(mapLevels[i].p.z-previousPin.p.z)<4.f)) {
             selected = i;
             break;
         }
     }
     selectLevel(selected);
+    // A nudged cursor travels freely, so small steps add up to the next lane.
+    if (!nudge) mapCursor = mapPin.p.xy();
 }
 
 void Game::select(int index) {

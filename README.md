@@ -38,7 +38,8 @@ The 20 routes range from a market sprint in Lantern to a 16 km run from Crown to
 Twelve races finish across town, five loop back to the start once and three run for two laps.
 Check the route and its difficulty before picking your vehicle and setting rival skill from Rookie to Elite.
 You face eight cars or eight motorcycles to match your vehicle.
-The field uses your vehicle's power and gearing, with skill affecting reaction time, cornering and when a driver pulls out to pass.
+They drive the vehicles closest to yours in pace on that route, each with its own power, grip and brakes.
+Skill decides how well they drive and never adds speed.
 Blocked rivals look for a clear place to rejoin without skipping a checkpoint.
 Choose **Off**, **Light**, **Moderate** or **Busy** for street traffic.
 Races, Chase and free drive keep separate traffic levels.
@@ -46,8 +47,11 @@ Open **Settings** before the start or from the pause menu to adjust handling, gr
 Press **Esc** to return to your event.
 
 The camera shows the grid before the countdown, and **Space** skips to the lights.
-Accelerate on the last tone and follow the yellow gates in order.
-The translucent course map turns with your vehicle and shows the next section in yellow and all eight rivals.
+Accelerate on the last tone and drive through the gates in order.
+The next gate glows yellow, points the way on its beam and lights up mint as you pass.
+Arrows on the road mark your line and turn red where you need to brake.
+The top of the screen shows the next turn and how far away it is, and a yellow marker shows the distance to the next gate.
+The translucent course map turns with your vehicle and shows the way to the next gate in yellow, the gates behind you in mint and all eight rivals.
 Hold **Backspace** to recover, press **Y** to restart, or use **Esc** to resume, restart or leave the race.
 Crossing the line slows the moment down with your place and time, then opens the results with everyone's times.
 Press **Space** to go straight to the results.
@@ -67,7 +71,9 @@ Press **Y** to restart or **Esc** to pause and leave.
 ## City atlas
 
 Pick one of eight district waypoints or click anywhere on the map to drop a custom pin.
+Point at the map first to see the street and the exact lane a click will pick.
 Pins snap to a clear stretch of road, even if you click a building or the harbor.
+With the keys, tap for small steps or hold to move faster, and the map zooms in by itself.
 **F** sets the pin and highlights the route without closing the map.
 Press **Esc** to return to driving or **X** to clear the route.
 **Space** teleports you to the selection at rest.

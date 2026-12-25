@@ -948,7 +948,8 @@ void drive(Canvas& c, const Game& game) {
             guidance(c, game.nav, inset);
         }
     }
-    const bool holding = game.resetTime > 0 && !game.needResetRelease;
+    // A course shows the reset beside its other calls.
+    const bool holding = game.resetTime > 0 && !game.needResetRelease && (!game.race.active || game.race.tag());
     const float fromBay = len(game.player.p - garage.p);
     const bool firstDrive = instruments && !event && inBay && !inbound && fromBay < 5 && game.noticeTime <= 0;
     if (!holding && !firstDrive && (game.noticeTime <= 0 || game.notice.empty())) return;
@@ -1369,6 +1370,42 @@ bool crossesCaption(const Draw& item, V2 center, V2 half) {
 
 constexpr RGB AtlasYellow = 0xffdb55;
 
+// The lane a click would pick. The search only runs again once the pointer or the view moves.
+const Spawn& laneUnder(const Game& game, V2 world) {
+    static thread_local std::weak_ptr<const City> owner;
+    static thread_local V2 from;
+    static thread_local Spawn lane;
+    if (owner.lock() != game.city || len2(from-world)>0) {
+        owner = game.city;
+        from = world;
+        lane = game.waypoint(world);
+    }
+    return lane;
+}
+
+// An open ring leaves the street inside it in view. A leader ties it to a cursor
+// that rests beside the road, and the tag keeps its place while the pin moves.
+void atlasPin(Canvas& c, const Chart& map, V2 cursor, V2 at, std::string_view name, RGB color) {
+    if (len2(cursor-at)>12*12) {
+        const V2 end = at+unit(cursor-at)*10;
+        map.segment(c,cursor,end,3.5f,Ink);
+        map.segment(c,cursor,end,1.5f,color);
+    }
+    if (!map.contains(at,0)) return;
+    constexpr int sides = 24;
+    for (float weight : {5.f,2.25f})
+        for (int i=0; i<sides; ++i)
+            c.line(at+dir(Tau*i/sides)*9,at+dir(Tau*(i+1)/sides)*9,weight,weight>3 ? Ink : color);
+    c.rect(at-V2{3,3},{6,6},Ink,1,3);
+    c.rect(at-V2{2,2},{4,4},color,1,2);
+    if (name.empty()) return;
+    const float half = textWidth(name,17,Typeface::Emphasis)*.5f+8;
+    const float y = at.y-map.origin.y<46 ? at.y+16 : at.y-41;
+    const float x = clamp(at.x,map.origin.x+half+4,map.origin.x+map.size.x-half-4);
+    c.rect({x-half,y},{2*half,25},Ink,.92f,5);
+    c.text({x,y+4},name,17,color,Align::Center,1,Typeface::Emphasis);
+}
+
 std::string_view atlasEventName(const Game& game,const Canvas::Button& event) {
     return event.action==Action::MapRace ? game.city->courses[event.index].name : Jumps[event.index].name;
 }
@@ -1673,7 +1710,7 @@ std::string_view atlasMap(Canvas& c,const Game& game,const Chart& map,const Rout
     const bool freePin = game.movingPin() && !launch && race<0;
     // Keep WASD travel continuous while the marker locks onto the exact
     // drivable lane selected for navigation and teleporting.
-    const V2 center=map.project(freePin && stop ? stop->p.xy() : game.mapCursor);
+    const auto* pinned = freePin ? stop : nullptr;
     if (freePin) stop=nullptr;
     const bool distant = stop && launch && len2(map.project(launch->marker())-map.project(stop->p.xy()))>24*24;
     if (stop && (!selected || distant)) {
@@ -1696,11 +1733,16 @@ std::string_view atlasMap(Canvas& c,const Game& game,const Chart& map,const Rout
                                      streetStart,overlayStart,markerStart);
     atlasSymbols(c,game,events,selected);
     if (map.contains(player,15)) c.playerMark(player,dir(game.player.yaw),1.17f);
-    if (freePin && map.contains(center,11)) {
-        c.rect(center-V2{10,10},{20,20},Ink,.83f,10);
-        c.rect(center-V2{8,8},{16,16},Cyan,1,8);
-        c.rect(center-V2{6,6},{12,12},Ink,.95f,6);
-        c.rect(center-V2{2,2},{4,4},Paper,1,2);
+    // Show exactly where a click would land before it is made.
+    const bool aiming = c.overMap(c.pointer) && !c.buttonAt(c.pointer);
+    if (pinned) atlasPin(c,map,map.project(game.mapCursor),map.project(pinned->p.xy()),
+                         aiming ? std::string_view{} : pinned->name,Amber);
+    if (aiming) {
+        const Spawn& lane = laneUnder(game,c.worldAt(c.pointer));
+        if (lane.road>=0) {
+            const std::string& street = game.city->roads[lane.road].name;
+            atlasPin(c,map,c.pointer,map.project(lane.p.xy()),street.empty() ? "Waypoint" : std::string_view(street),Paper);
+        }
     }
 
     constexpr float feet[]{10,20,50,100,200,500,1000,2000,2640,5280};

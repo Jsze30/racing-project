@@ -53,19 +53,17 @@ struct Distance {std::string value; std::string_view unit;};
 // Coarse steps can be read at speed, where single feet only flicker.
 Distance raceDistance(float metres) {
     if (metres<MetersPerMile*.2f) {
-        const float feet=std::max(0.f,metres)/MetersPerFoot, step=feet<100 ? 5.f : 10.f;
+        const float feet=std::max(0.f,metres)/MetersPerFoot, step=feet<200 ? 10.f : 50.f;
         return {std::to_string(int(std::round(feet/step)*step)),"ft"};
     }
     const int tenths=int(std::round(metres*10/MetersPerMile));
     return {std::to_string(tenths/10)+"."+std::to_string(tenths%10),"mi"};
 }
 
-void distanceLabel(Canvas& c,V2 base,float metres,float size,float unitSize,RGB color,
-                   std::string_view suffix={}) {
+void distanceLabel(Canvas& c,V2 base,float metres,float size,float unitSize,RGB color,RGB unitColor=RaceSilver) {
     const auto [value,unit]=raceDistance(metres);
-    const std::string tail=std::string(unit)+std::string(suffix);
-    label(c,base,tail,unitSize,RaceSilver,Align::Right);
-    figures(c,base-V2{advance(tail,unitSize,Typeface::Label)+.12f*size,0},value,size,color);
+    label(c,base,unit,unitSize,unitColor,Align::Right);
+    figures(c,base-V2{advance(unit,unitSize,Typeface::Label)+.12f*size,0},value,size,color);
 }
 
 void raceEntry(Canvas& c,const Course& course,V2 at,bool pad) {
@@ -106,38 +104,40 @@ void standings(Canvas& c,const Game& game,V2 at,int lap,int laps) {
 }
 
 // Phosphor ArrowUp Bold, rotated into the screen-space bearing.
-void straightArrow(Canvas& c,V2 centre,V2 forward,float size,RGB color) {
+void straightArrow(Canvas& c,V2 centre,V2 forward,float size,RGB color,float weight=.1f) {
     const V2 shaft=forward*(88*size/256);
     const V2 tip=centre+shaft;
-    c.line(centre-shaft,tip,size*.1f,color);
-    c.line(tip,tip+(right(forward)-forward)*(72*size/256),size*.1f,color);
-    c.line(tip,tip-(right(forward)+forward)*(72*size/256),size*.1f,color);
+    c.line(centre-shaft,tip,size*weight,color);
+    c.line(tip,tip+(right(forward)-forward)*(72*size/256),size*weight,color);
+    c.line(tip,tip-(right(forward)+forward)*(72*size/256),size*weight,color);
 }
 
-// Phosphor Bold arrow geometry, mirrored about the centre for left turns.
-void raceArrow(Canvas& c,V2 centre,float angle,float size,RGB color) {
-    const auto point=[&](V2 p) {
-        if (angle<0) p.x=256-p.x;
-        return centre+(p-V2{128,128})*(size/256);
-    };
-    const auto stroke=[&](V2 a,V2 b) {c.line(point(a),point(b),size*.1f,color);};
-    if (angle==0) {
-        straightArrow(c,centre,{0,-1},size,color);
-    } else if (std::abs(angle)<50) {
-        stroke({64,192},{192,64});
-        stroke({88,64},{192,64});
-        stroke({192,64},{192,168});
-    } else {
-        V2 previous{32,200};
-        for (int i=1;i<=8;++i) {
-            const V2 next=V2{128,200}+dir(Pi+Pi*i/16)*96;
-            stroke(previous,next);
-            previous=next;
-        }
-        stroke({128,104},{224,104});
-        stroke({176,56},{224,104});
-        stroke({224,104},{176,152});
+// The road as seen from above: in at the bottom, out at the angle of the turn.
+// A fast bend is drawn as a wide curve, a junction as a tight one.
+void raceArrow(Canvas& c,V2 centre,float angle,float speed,float size,RGB color) {
+    const float turn=radians(clamp(std::abs(angle),40.f,180.f)), side=angle<0 ? -1.f : 1.f;
+    const float radius=std::max(lerp(.1f,.42f,smooth(12,40,speed)),.23f*smooth(radians(110),Pi,turn));
+    constexpr int Steps=12;
+    std::array<V2,Steps+5> path;
+    path[0]={0,.36f};
+    for (int i=0;i<=Steps;++i) {
+        const float a=turn*i/Steps;
+        path[i+1]={side*radius*(1-std::cos(a)),-radius*std::sin(a)};
     }
+    const V2 out{side*std::sin(turn),-std::cos(turn)}, tip=path[Steps+1]+out*.36f;
+    path[Steps+2]=tip;
+    path[Steps+3]=tip+(right(out)-out)*.25f;
+    path[Steps+4]=tip-(right(out)+out)*.25f;
+    V2 low=path[0],high=low;
+    for (V2 p:path) {
+        low={std::min(low.x,p.x),std::min(low.y,p.y)};
+        high={std::max(high.x,p.x),std::max(high.y,p.y)};
+    }
+    const V2 extent=high-low;
+    const float scale=.84f*size/std::max(extent.x,extent.y);
+    for (V2& p:path) p=centre+(p-(low+high)*.5f)*scale;
+    for (int i=0;i<=Steps+1;++i) c.line(path[i],path[i+1],size*.12f,color);
+    for (int i:{3,4}) c.line(path[Steps+2],path[Steps+i],size*.12f,color);
 }
 
 // Large type set straight on the world, with an ink edge that holds on any scene.
@@ -222,79 +222,196 @@ void chaseHud(Canvas& c,const Game& game,V2 inset) {
     label(c,edge+V2{0,69},alone ? "Rival starts in" : "Time left",18,RaceSilver,Align::Right);
 }
 
-float brakeDistance(const Game& game,const Course& course,float station,float speed,float target) {
-    const Spec& car=spec(game.player.model);
-    const float grip=car.mu*game.handling.gain(Handling::GripRow)*lerp(1.f,.86f,game.weather.wet);
-    const float brakes=(car.bike ? 1.23f : 1.47f)*game.handling.gain(Handling::BrakingRow);
-    const float grade=course.at(station).tangent.z;
-    const float decel=Gravity*std::max(.3f,.8f*std::min(grip,brakes)+grade);
-    // Reserve time for the driver to react and release the brakes before turn-in.
-    return 10+.55f*speed+std::max(0.f,speed*speed-target*target)/(2*decel);
-}
+// The next thing to steer for. A bend without a call of its own only counts when it needs the brakes.
+struct Cue {
+    float distance=0,angle=0,speed=0;
+    float then=0,thenSpeed=0; // Quick second turn, or zero.
+    bool due=false,brake=false;
+};
 
-void raceGuidance(Canvas& c,const Game& game,const Course& course,V2 at,int lap) {
-    const Race& race=game.race;
-    constexpr float width=276;
-    c.glass(at,{width,PaneHeight},18,.76f);
-    const V2 edge=at+V2{width-Margin,0};
-    const bool holding=game.resetTime>0 && !game.needResetRelease;
-    if (race.wrongWay || race.offCourse || holding) {
-        const auto warning=race.wrongWay ? "Wrong way" : race.offCourse ? "Off course" : "Reset vehicle";
-        label(c,at+V2{Margin,40},warning,32,RaceRed,Align::Left,1,Typeface::Display);
-        label(c,at+V2{Margin,65},game.gamepad ? "Hold D-pad left to reset" : "Hold Backspace to reset",18,RaceWhite);
-        if (holding) c.rect(at+V2{Margin,74},{(width-2*Margin)*sat(game.resetTime),3},RaceYellow);
-        return;
+Cue nextTurn(const Game& game,const Course& course,float station,bool finalLap,bool braking) {
+    constexpr float Notice=5.5f,Step=8;
+    const auto& turns=course.turns;
+    const float speed=std::max(0.f,game.player.speed()), notice=std::max(180.f,Notice*speed);
+    const auto pace=racePace(game,course,station,station+notice+280,Step);
+    Cue cue;
+    if (pace.empty()) return cue;
+    // Hold the call a little below the limit, so it cannot flicker there.
+    cue.brake=speed>pace[0]-(braking ? 1.f : 0.f);
+
+    const auto turn=std::find_if(turns.begin(),turns.end(),[&](const auto& t) {return t.s>=station;});
+    const bool again=turn==turns.end() && !finalLap && !turns.empty();
+    if (turn!=turns.end() || again) {
+        const auto& next=again ? turns.front() : *turn;
+        cue.distance=next.s+(again ? course.length() : 0.f)-station;
+        cue.angle=next.angle;
+        cue.speed=next.speed;
+        cue.due=cue.distance<=notice;
+        const auto after=(again ? turns.begin() : turn)+1;
+        if (after!=turns.end() && after->s-next.s<=200) {
+            cue.then=after->angle;
+            cue.thenSpeed=after->speed;
+        }
     }
 
-    // Splits advance only at a validated stripe. Keep the negative grid offset
-    // and preview the first corner across the stripe on non-final laps.
+    // A long bend keeps its own call until the road straightens, unless the next one is due.
+    float inside=0;
+    if (turn!=turns.begin()) {
+        const V2 here=course.at(station-4).tangent.xy(),ahead=course.at(station+20).tangent.xy();
+        const float bend=degrees(std::atan2(cross(here,ahead),dot(here,ahead)));
+        if (std::abs(bend)>=4 && bend*(turn-1)->angle>0) inside=(turn-1)->angle;
+    }
+
+    const auto limit=std::find_if(pace.begin(),pace.end(),[&](float v) {return speed>v;});
+    if ((limit-pace.begin())*Step<=notice) {
+        auto slowest=limit;
+        while (slowest+1!=pace.end() && slowest[1]<=slowest[0]) ++slowest;
+        const float bend=float(slowest-pace.begin())*Step;
+        if (cue.angle==0 || bend+70<cue.distance) {
+            const auto at=[&](float s) {return course.at(finalLap ? std::min(s,course.length()) : std::fmod(s,course.length())).tangent.xy();};
+            const V2 in=at(std::max(0.f,station+bend-30)),out=at(std::max(0.f,station+bend)+50);
+            const float angle=degrees(std::atan2(cross(in,out),dot(in,out)));
+            cue={bend,angle*inside>0 ? inside : angle,*slowest,0,0,true,cue.brake};
+        } else cue.due=true;
+    }
+    if (!cue.due && inside!=0) cue={0,inside,(turn-1)->speed,0,0,true,false};
+    return cue;
+}
+
+constexpr float CueHeight=104;
+
+void turnCue(Canvas& c,const Cue& cue,V2 inset,float shown,float brake) {
+    if (shown<=0) return;
+    const float width=cue.then!=0 ? 330.f : 274.f;
+    // Narrow screens leave less room beside the standings.
+    const V2 at{std::min((c.width-width)*.5f,c.width-inset.x-StandingsWidth-12-width),inset.y};
+    const std::size_t first=c.items.size();
+    c.glass(at,{width,CueHeight},18,.76f);
+    c.rect(at,{width,CueHeight},RaceRed,brake,18);
+    const RGB ink=mixColor(RaceWhite,RaceInk,brake), quiet=mixColor(RaceSilver,RaceInk,brake);
+    raceArrow(c,at+V2{60,CueHeight*.5f},cue.angle,cue.speed,88,mixColor(RaceYellow,RaceInk,brake));
+    const V2 edge=at+V2{274-Margin,0};
+    if (brake>.5f) {
+        label(c,edge+V2{0,51},"Brake",44,ink,Align::Right,1,Typeface::Display);
+        if (cue.distance<3) label(c,edge+V2{0,84},"Now",28,ink,Align::Right,1,Typeface::Emphasis);
+        else distanceLabel(c,edge+V2{0,84},cue.distance,30,20,ink,quiet);
+    } else if (cue.distance<3) label(c,edge+V2{0,71},"Now",54,ink,Align::Right,1,Typeface::Emphasis);
+    else distanceLabel(c,edge+V2{0,73},cue.distance,62,24,ink,quiet);
+    if (cue.then!=0) raceArrow(c,at+V2{274+18,CueHeight*.5f},cue.then,cue.thenSpeed,40,quiet);
+    for (std::size_t i=first;i<c.items.size();++i) c.items[i].alpha*=shown;
+}
+
+void raceWarning(Canvas& c,const Game& game,float top) {
+    const Race& race=game.race;
+    constexpr float width=274;
+    const V2 at{(c.width-width)*.5f,top};
+    c.glass(at,{width,CueHeight},18,.76f);
+    const float middle=c.width*.5f;
+    label(c,{middle,top+50},race.wrongWay ? "Wrong way" : race.offCourse ? "Off course" : "Reset vehicle",
+          38,RaceRed,Align::Center,1,Typeface::Display);
+    label(c,{middle,top+80},game.gamepad ? "Hold D-pad left to reset" : "Hold Backspace to reset",19,RaceWhite,Align::Center);
+    if (game.resetTime>0 && !game.needResetRelease)
+        c.rect({at.x+Margin,top+91},{(width-2*Margin)*sat(game.resetTime),3},RaceYellow);
+}
+
+void gateMark(Canvas& c,V2 at,float size,RGB color,float alpha=1) {
+    // A line as wide as it is long is a square on its corner.
+    const V2 axis{.007f,.007f};
+    c.line(at-axis,at+axis,size+8,RaceInk,alpha);
+    c.line(at-axis,at+axis,size,color,alpha);
+}
+
+// Sits on the gate itself, seen through everything. Out of view it slides
+// along the free middle of the screen and points the way. Returns its place on the screen.
+V2 gateMarker(Canvas& c,const Game& game,const Hit& gate,float distance,bool stripe,V2 inset,float alpha) {
+    const Lens lens=game.camera();
+    const Frame eye=pose(lens.p,lens.yaw,lens.pitch,lens.roll);
+    const V3 gap=gate.p+Up*7.f-lens.p;
+    const float depth=dot(gap,eye.x);
+    const V2 offset{dot(gap,eye.y),-dot(gap,eye.z)};
+    const float focal=.5f*c.width/(std::tan(radians(lens.fov*.5f))*std::max(1.25f,c.width/c.height));
+
+    // The standings and the turn are above this area, the map and the gauge below.
+    const V2 low{inset.x+46,inset.y+CueHeight+42},high{c.width-inset.x-46,c.height-inset.y-268};
+    const V2 middle=(low+high)*.5f,half=(high-low)*.5f;
+    V2 at=V2{c.width,c.height}*.5f+offset*(focal/std::max(depth,.1f))-V2{0,50};
+    // A gate close ahead rises above the area. It keeps its mark there instead of pointing at the sky.
+    if (depth>.1f) at.y=std::max(at.y,low.y);
+    const V2 way=depth>.1f ? at-middle : offset;
+    const float over=std::max(std::abs(way.x)/half.x,std::abs(way.y)/half.y);
+    const bool away=depth<=.1f || over>1;
+    if (away) at=middle+way/std::max(over,.001f);
+    // Overhead or in plain sight, the gate speaks for itself.
+    if (depth>.1f && std::abs(way.x)<half.x) alpha*=smooth(22,50,std::max(distance,len(gap)));
+    if (alpha<=0) return at;
+
+    const std::size_t first=c.items.size();
+    if (away) {
+        const V2 forward=unit(way,{0,1});
+        straightArrow(c,at,forward,44,RaceInk,.24f);
+        straightArrow(c,at,forward,44,RaceYellow,.13f);
+    } else if (stripe) {
+        constexpr float cell=6;
+        const V2 corner=at-V2{11,17};
+        c.rect(corner-V2{5,2},{4*cell+7,3*cell+4},RaceInk);
+        c.rect(corner-V2{5,2},{7,36},RaceInk);
+        c.rect(corner-V2{3,0},{3,32},RaceWhite);
+        for (int i=0;i<12;++i)
+            if ((i/4+i%4)%2==0) c.rect(corner+V2{i%4*cell,i/4*cell},{cell,cell},RaceWhite);
+    } else gateMark(c,at,18,RaceYellow);
+    const auto [value,unit]=raceDistance(distance);
+    poster(c,at+V2{0,20},value+" "+std::string(unit),28,RaceWhite,Align::Center,1,Typeface::Emphasis);
+    for (std::size_t i=first;i<c.items.size();++i) c.items[i].alpha*=alpha;
+    return at;
+}
+
+// Eases the guidance between frames. Only the picture depends on it.
+struct Guide {
+    float elapsed=0,shown=0,brake=0,marker=0;
+    V2 mark{}; // The marker's last place, where a passed gate answers.
+    bool braking=false;
+    Cue cue;
+};
+
+void raceGuidance(Canvas& c,const Game& game,const Course& course,V2 inset,int lap) {
+    static Guide guide;
+    const Race& race=game.race;
+    const float dt=race.elapsed-guide.elapsed;
+    if (dt<0 || dt>.25f) guide={};
+    guide.elapsed=race.elapsed;
+    // Straight fades that end. A pane that lingers near zero still blurs the view behind it.
+    const float step=clamp(dt,0.f,.25f)*5;
+
+    // Splits advance only at a validated stripe. Keep the negative grid offset.
     const float station=race.player.distance-(lap-1)*course.length();
     const bool finalLap=lap==course.laps;
     const int gate=std::max(0,race.player.next);
     const bool stripe=race.finished() || gate+1>=int(course.checkpoints.size());
-    const float gateDistance=(stripe ? course.length() : course.checkpoints[gate])-station;
-    const std::string gateName=stripe ? (finalLap ? "Finish" : "Lap line") : "Checkpoint "+std::to_string(gate+1);
-    const auto& turns=course.turns;
-    auto turn=std::find_if(turns.begin(),turns.end(),[&](const Course::Turn& t) {return t.s>=station;});
-    const auto previous=turn==turns.begin() ? turns.end() : turn-1;
-    float offset=0;
-    if (turn==turns.end() && !finalLap) {
-        turn=turns.begin();
-        offset=course.length();
+    const float target=stripe ? course.length() : course.checkpoints[gate];
+    const float passed=race.elapsed-race.player.passed;
+    if (passed<.55f) gateMark(c,guide.mark,lerp(20.f,40.f,easeOut(passed/.55f)),RaceMint,1-smooth(.15f,.55f,passed));
+    guide.marker=passed<.4f ? 0.f : approach(guide.marker,1.f,step);
+    if (!race.finished()) {
+        const V2 at=gateMarker(c,game,course.at(target),target-station,stripe,inset,guide.marker);
+        if (passed>=.55f) guide.mark=at;
     }
-    const float speed=std::max(0.f,game.player.speed());
-    const float distance=turn==turns.end() ? 0 : turn->s+offset-station;
-    const float braking=turn==turns.end() ? 0 : brakeDistance(game,course,station,speed,turn->speed);
-    const bool corner=turn!=turns.end() && distance<=std::max({175.f,5.f*speed,braking+2.f*speed});
-    const bool brake=corner && race.elapsed>=0 && speed>turn->speed+1.5f && distance<=braking;
-    float angle=corner ? turn->angle : 0.f;
-    // A sweeping bend's cue lies inside the curve. Hold its arrow until the
-    // road straightens, unless the next instruction is already due.
-    if (!corner && previous!=turns.end()) {
-        const V2 here=course.at(station-4).tangent.xy();
-        const V2 ahead=course.at(station+20).tangent.xy();
-        const float bend=degrees(std::atan2(cross(here,ahead),dot(here,ahead)));
-        if (std::abs(bend)>=4 && bend*previous->angle>0) angle=previous->angle;
+
+    if (race.wrongWay || race.offCourse || (game.resetTime>0 && !game.needResetRelease)) {
+        guide.shown=0;
+        raceWarning(c,game,inset.y);
+        return;
     }
-    const RGB accent=brake ? RaceRed : RaceYellow;
-    raceArrow(c,at+V2{43,33},angle,54,accent);
-    const float cueDistance=corner ? distance : angle!=0 ? 0.f : gateDistance;
-    if (cueDistance<3) label(c,edge+V2{0,43},"Now",38,RaceWhite,Align::Right,1,Typeface::Emphasis);
-    else distanceLabel(c,edge+V2{0,43},cueDistance,46,20,RaceWhite);
-    if (corner && !brake && turn+1!=turns.end() && (turn+1)->s-turn->s<=200) {
-        label(c,at+V2{78,43},"Then",18,RaceSilver);
-        raceArrow(c,at+V2{132,36},(turn+1)->angle,25,RaceSilver);
-    } else {
-        const auto action=brake ? "Brake" : angle<0 ? "Left" : angle>0 ? "Right" : "Ahead";
-        label(c,at+V2{78,43},action,24,accent,Align::Left,1,Typeface::Emphasis);
+    // The countdown has this place until it has faded.
+    const Cue cue=race.elapsed<.9f || race.finished() ? Cue{} : nextTurn(game,course,station,finalLap,guide.braking);
+    guide.braking=cue.brake;
+    if (cue.due) {
+        // The next turn must not inherit the brake call of the last one.
+        if (cue.distance>guide.cue.distance+30) guide.brake=0;
+        guide.cue=cue;
     }
-    label(c,at+V2{Margin,69},gateName,18,RaceSilver);
-    if (angle!=0) {
-        distanceLabel(c,edge+V2{0,69},gateDistance,20,18,RaceSilver);
-    } else if (!stripe) {
-        const float remaining=course.laps*course.length()-race.player.distance;
-        distanceLabel(c,edge+V2{0,69},remaining,20,18,RaceSilver," left");
-    }
+    guide.brake=approach(guide.brake,cue.due && cue.brake ? 1.f : 0.f,1.6f*step);
+    guide.shown=approach(guide.shown,cue.due ? 1.f : 0.f,step);
+    turnCue(c,guide.cue,inset,guide.shown,guide.brake);
 }
 }
 

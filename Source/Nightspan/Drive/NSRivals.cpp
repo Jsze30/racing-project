@@ -228,35 +228,31 @@ float solitude(const Game& game,const Course& course,const Race::Rival& rival,co
 
 // Share of the vehicle's real limit that this driver can use.
 float nerve(const Race::Rival& rival) {
-    return clamp(1.02f-.535f*(1.5f-rival.pace),.3f,1.f);
+    return std::min({.28f+.58f*rival.pace,.91f+.06f*rival.pace,1.f});
 }
 
-// Sustained cornering measured from the player's own vehicles.
-float cornering(const Spec& s) {
-    return s.mu*Gravity*(s.model==Model::GoldWing ? .96f : s.bike ? 1.5f : 1.38f);
-}
-
-// The chosen vehicle and its handling settings set the floor, so the field
-// keeps up through the bends as well as on the straights.
-float cornerGrip(const Game& game,const Spec& s) {
-    const float rack=game.handling.gain(Handling::SteeringRow),tires=std::max(1.f,game.handling.gain(Handling::GripRow));
-    const float base=std::max(cornering(s),cornering(spec(game.race.choice)));
-    if (s.bike) return base*(1.f+std::max(0.f,rack-1.6f)/6.f)*std::pow(tires,.2f);
-    return std::max(base,std::min(25.f,base*std::max(1.f,std::min(2.f,rack)/1.6f)*std::pow(tires,.75f)));
-}
-
-// Square of the speed that carries a bend. Cars bite harder at city speeds.
-float cornerSpeed2(const Spec& s,float grip,float bend) {
-    const float base=grip/std::max(.0001f,bend);
-    float speed2=base;
-    if (!s.bike) for (int i=0;i<2;++i) speed2=base*streetBite(std::sqrt(speed2));
-    return speed2;
-}
-
-float brakeGrip(const Game& game,const Spec& s) {
-    const float base=.92f*Gravity*std::max(s.mu,spec(game.race.choice).mu);
-    return std::max(base,std::min(14.f,base*game.handling.gain(Handling::GripRow)));
-}
+// What this car can do by its own numbers.
+struct Grip {
+    static constexpr float Interval=8.f;
+    std::array<float,13> corner{};
+    float stop=0;
+    Grip(const Game& game,const Spec& s,float speed) {
+        for (std::size_t i=0;i<corner.size();++i) corner[i]=cornerLimit(s,game.handling,float(i)*Interval,game.weather.wet);
+        stop=brakeLimit(s,game.handling,.6f*speed,game.weather.wet);
+    }
+    float turning(float speed) const {
+        const float at=clamp(speed/Interval,0.f,float(corner.size()-1)-.001f);
+        const int i=int(at);
+        return lerp(corner[i],corner[i+1],at-float(i));
+    }
+    // Square of the speed that carries a bend.
+    float carry(float bend,float share) const {
+        const float radius=share/std::max(.0001f,bend);
+        float speed2=turning(20.f)*radius;
+        for (int i=0;i<2;++i) speed2=turning(std::sqrt(speed2))*radius;
+        return speed2;
+    }
+};
 
 // Where a street car will be over the next few seconds, from the junction arc
 // or lane it is really following rather than from its heading alone.
@@ -475,28 +471,6 @@ V2 axleChord(const City& city,const Course& course,const Groove& groove,float s,
     return at(s+reach)-at(s-reach);
 }
 
-// Match the field to the chosen vehicle's straight-line performance. The
-// drivers still have their own chassis, racing line, reaction and braking.
-float driveAcceleration(const Game& game,float speed,float skill) {
-    const Spec& s=spec(game.race.choice);
-    const float rate=s.finalDrive*lerp(1.f/s.rearRadius,1.f/s.frontRadius,s.driveFront);
-    float thrust=0;
-    for (float ratio:s.ratios) {
-        if (!ratio) break;
-        const float rpm=std::max(s.idle,speed*rate*ratio*(60.f/Tau));
-        if (rpm>=s.redline) continue;
-        const float torque=engineTorque(s,rpm)*(1.f-smooth(.967f*s.redline,s.redline,rpm));
-        thrust=std::max(thrust,torque*ratio*rate*.93f);
-    }
-    const float pressure=.61f*speed*speed;
-    const float grip=s.mu*game.handling.gain(Handling::GripRow)*lerp(1.f,.86f,game.weather.wet);
-    const float driven=s.bike ? .78f : std::min(1.f,1.f-s.frontWeight+.09f+s.driveFront);
-    const float traction=grip*driven*(Gravity*s.mass+pressure*s.downforce);
-    const float pedal=lerp(lerp(.48f,1.f,skill),1.f,smooth(12.f,36.f,speed));
-    const float force=pedal*game.handling.gain(Handling::AccelerationRow)*std::min(thrust,traction);
-    return (force-pressure*s.drag)/s.mass;
-}
-
 // Predict the usable lane and following speed before moving anyone. A car
 // already alongside owns its strip of road until both bumpers have cleared.
 Step plan(const Game& game,const Course& course,const Groove& groove,const Race::Rival& rival,
@@ -510,8 +484,12 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Race:
     const float lineHere=groove.offset(distance),runHere=groove.run(distance);
     const auto shift=[&](float gap) {return line*(groove.offset(distance+gap)-lineHere);};
     // Look far enough ahead to brake for every bend within stopping range.
-    const float grip=cornerGrip(game,s)*skill*skill,slowing=brakeGrip(game,s)*skill;
-    float limit2=spec(game.race.choice).maxSpeed;
+    // Racing leaves a little in hand. The hardest stop is kept for traffic.
+    const Grip grip(game,s,v);
+    const float share=.98f*skill,slowing=std::min(12.f,.97f*grip.stop)*skill;
+    const float hardest=std::min(15.f,.94f*grip.stop),firm=.87f*hardest;
+    const float dodge=.6f*grip.turning(v);
+    float limit2=s.maxSpeed;
     limit2*=limit2;
     int cellHere;
     groove.cell(distance,cellHere);
@@ -521,12 +499,12 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Race:
         const float bent=std::abs(lerp(point.turn,point.bend,line));
         const float run=std::max(0.f,groove.run(std::max(0.f,distance)+float(i)*groove.step)-std::max(0.f,runHere)-.1f*v);
         if (run>horizon) break;
-        limit2=std::min(limit2,cornerSpeed2(s,grip,bent)+2.f*slowing*run);
+        limit2=std::min(limit2,grip.carry(bent,share)+2.f*slowing*run);
         if (!course.circuit && cellHere+i>=int(groove.points.size())) break;
     }
     const float cruise=std::sqrt(limit2);
     float target=finished ? std::min(cruise,18.f) : cruise;
-    float brake=14.f;
+    float brake=.93f*hardest;
     if (finished && !course.circuit) {
         // All sprint finishes have at least 270 m remaining on the final road.
         // Leave the center clear and stop short of the next intersection.
@@ -605,7 +583,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Race:
             if (!finished) side=rival.offset-lateral;
         }
         const float lead=std::max(0.f,otherSpeed);
-        const float stopping=std::max(0.f,v*v-lead*lead)/26.f;
+        const float stopping=std::max(0.f,v*v-lead*lead)/(2.f*firm);
         if (!hazards.empty() && gap>0 && margin<std::max(12.f,4.f*dv))
             blocks.push_back({lateral-space,lateral+space,std::max(0.f,margin)/std::max(1.f,dv),false});
         // Follow a car that has to move over ahead of a narrow street.
@@ -613,9 +591,9 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Race:
         if (gap<=0 || margin>std::max(12.f,.4f*v+std::max(stopping,2.f*dv))) return;
         if (separation<space-.08f) {
             const float free=std::max(0.f,margin);
-            const float safe=std::sqrt(lead*lead+2.f*13.f*free);
+            const float safe=std::sqrt(lead*lead+2.f*firm*free);
             target=std::min({target,safe,std::max(0.f,lead+1.8f*(free-.16f*v))});
-            if (v>safe) brake=std::max(brake,15.f);
+            if (v>safe) brake=std::max(brake,hardest);
             const float contact=.5f*(s.width+width);
             if (separation<lerp(contact,space,lerp(.35f,.8f,bend))) clearance=std::min(clearance,free+lead*dt);
             else target=std::max(target,std::min(cruise,3.5f));
@@ -650,7 +628,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Race:
         const float shoulder=std::min(playerAxis.halfWidth,axis.halfWidth)-.5f*s.track;
         const float available=shoulder+std::abs(lateral)-contact;
         if (!s.bike && len2(player.velocity)<4.f && bend<.1f && available>=.07f &&
-            gap>=-7.f && gap<std::max(24.f,v*v/24.f+12.f) && contact+.56f>limit+std::abs(lateral)) {
+            gap>=-7.f && gap<std::max(24.f,v*v/(1.6f*hardest)+12.f) && contact+.56f>limit+std::abs(lateral)) {
             const float space=contact+std::min(.14f,available);
             const bool goRight=lateral-space < -shoulder ||
                 (lateral+space<=shoulder && rival.offset>lateral);
@@ -659,7 +637,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Race:
             low=std::min(low,-shoulder);
             high=std::max(high,shoulder);
             tight=shoulder;
-            target=std::min(target,std::sqrt(144.f+24.f*std::max(0.f,gap-7.f)));
+            target=std::min(target,std::sqrt(144.f+1.6f*hardest*std::max(0.f,gap-7.f)));
         } else {
             consider(gap,lateral,dot(forward,player.velocity.xy()),along*shape.length+sideways*shape.width,width,true);
         }
@@ -775,17 +753,22 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Race:
                 goal=under ? std::max(roadLow,std::min(goal,block.low)) : std::min(roadHigh,std::max(goal,block.high));
                 if (under ? goal<=block.low+.06f : goal>=block.high-.06f) continue;
             }
-            const float room2=2.f*11.f*free*(car.along<-1.f ? std::max(4.f,v)/(std::max(4.f,v)-car.along) : 1.f);
+            const float room2=1.47f*hardest*free*(car.along<-1.f ? std::max(4.f,v)/(std::max(4.f,v)-car.along) : 1.f);
             const float safe=std::sqrt(lead*lead+room2);
             target=std::min({target,safe,std::max(open && v<4.f ? .8f : 0.f,lead+1.8f*(free-.16f*v))});
-            if (v>safe) brake=std::max(brake,15.f);
+            if (v>safe) brake=std::max(brake,hardest);
             boxed|=free<3.f;
             if (std::abs(.5f*(block.low+block.high)-rival.offset)<.5f*s.width+car.width+.08f)
                 bumper=std::min(bumper,free+.4f+lead*dt);
         }
     }
 
-    const float accel=driveAcceleration(game,v,skill)-Gravity*axis.tangent.z;
+    // Tires busy cornering have less left to pull with.
+    const auto& spot=groove.points[groove.index(cellHere)];
+    const float used=std::min(.98f,v*v*std::abs(lerp(spot.turn,spot.bend,line))/grip.turning(v));
+    const float accel=std::min(lerp(lerp(.48f,1.f,skill),1.f,smooth(12.f,36.f,v))*
+                                   driveLimit(s,game.handling,v,game.weather.wet),
+                               grip.turning(v)*std::sqrt(1.f-used*used))-Gravity*axis.tangent.z;
     const V2 chord=axleChord(*game.city,course,groove,distance,rival.offset,line,.5f*s.wheelbase);
     float lateralSpeed=cross(unit(chord),rival.car.velocity.xy());
 
@@ -831,12 +814,13 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Race:
             const auto survey=[&](float weight) {
                 for (int i=cells;i>=0;--i) {
                     const auto& point=groove.points[groove.index(cellHere+i)];
-                    corner[i]=cornerSpeed2(s,grip,std::abs(lerp(point.turn,point.bend,weight)));
+                    corner[i]=grip.carry(std::abs(lerp(point.turn,point.bend,weight)),share);
                     if (i<cells) corner[i]=std::min(corner[i],corner[i+1]+2.f*slowing*groove.step);
                 }
             };
             const float within=groove.cell(distance,cellHere)-std::max(0.f,-distance/groove.step);
             const bool past=!course.circuit && distance>=course.length();
+            const float gentle=.53f*hardest;
             struct Outcome {float cost;bool clean;float blocked;};
 
             const auto drive=[&](float place,float weight,float drift,float ease,bool hurry,int wait=0,float floor=0,int inch=99,Step* keep=nullptr) {
@@ -906,16 +890,16 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Race:
                     if (pace<.6f) stopped=std::min(stopped,float(k)*Forecast::Beat);
                     if (k<wait) next=std::min(target>v ? 1e3f : std::max(target,pace-brake*Forecast::Beat),pace+std::max(0.f,accel)*Forecast::Beat);
                     else if (ease==Go) next=pace+std::max(0.f,accel)*Forecast::Beat;
-                    else if (ease<0 && k<inch) next=std::min(pace+2.f*Forecast::Beat,std::max(Crawl,pace-8.f*Forecast::Beat));
-                    else if (ease!=0) next=std::max(std::min(pace,floor),pace-(ease<0 ? 8.f : ease)*Forecast::Beat);
+                    else if (ease<0 && k<inch) next=std::min(pace+2.f*Forecast::Beat,std::max(Crawl,pace-gentle*Forecast::Beat));
+                    else if (ease!=0) next=std::max(std::min(pace,floor),pace-(ease<0 ? gentle : ease)*Forecast::Beat);
                     else if (target<pace) next=std::max(target,pace-brake*Forecast::Beat);
                     else next=std::min(target>v+1.f || target>=cruise-.5f ? 1e3f : target,pace+std::max(0.f,accel)*Forecast::Beat);
-                    next=std::min(next,std::max(held,pace-14.f*Forecast::Beat));
+                    next=std::min(next,std::max(held,pace-.93f*hardest*Forecast::Beat));
                     const float most=std::min(hurry ? swerve : lerp(3.6f,4.8f,weight),
                                               std::max(.32f*pace*sat(pace/20.f),hurry ? std::min(2.4f,.35f*pace) : 0.f));
                     const auto& road=verge[std::min(cells,i+1)];
                     const float want=clamp(lerp(3.2f,4.6f,weight)*(clamp(aim,road[0],road[1])-y),-most,most);
-                    u=approach(u,want,(hurry ? 2.2f*swerve : lerp(6.5f,9.f,weight))*Forecast::Beat);
+                    u=approach(u,want,std::min(dodge,hurry ? 2.2f*swerve : lerp(6.5f,9.f,weight))*Forecast::Beat);
                     const float metres=.5f*(pace+next)*Forecast::Beat/std::max(.3f,1.f-a.turn*y);
                     const float line1=weight>0 ? groove.offset(distance+x+metres) : line0;
                     y+=u*Forecast::Beat+weight*(line1-line0);
@@ -933,8 +917,8 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Race:
             survey(line);
             // Carry on while braking a moment from now would still be enough.
             const Outcome intended=drive(goal,line,lateralSpeed,0,evading,0,0,99,&decision);
-            if (!intended.clean && !drive(goal,line,lateralSpeed,13.f,evading,3,intended.blocked-2.f).clean &&
-                !drive(goal,line,lateralSpeed,13.f,evading,3).clean) {
+            if (!intended.clean && !drive(goal,line,lateralSpeed,firm,evading,3,intended.blocked-2.f).clean &&
+                !drive(goal,line,lateralSpeed,firm,evading,3).clean) {
                 const int i=groove.index(cellHere);
                 const float pull=line*(groove.points[groove.index(i+1)].offset-groove.points[i].offset)/groove.step*v;
                 const float inner=std::max(groove.points[i].low-std::max(.25f,kerb),std::min(left,rival.offset));
@@ -947,7 +931,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Race:
                     // Carry on, pull clear, creep, drop in behind whoever is in the way, or stop.
                     struct Pedal {float ease;bool follow;int inch=99;};
                     float blocked=0;
-                    for (const auto [pedal,follow,inch]:{Pedal{0,false},Pedal{Go,false},Pedal{-1.f,false},Pedal{-1.f,false,3},Pedal{8.f,true},Pedal{15.f,true},Pedal{8.f,false},Pedal{15.f,false}}) {
+                    for (const auto [pedal,follow,inch]:{Pedal{0,false},Pedal{Go,false},Pedal{-1.f,false},Pedal{-1.f,false,3},Pedal{gentle,true},Pedal{hardest,true},Pedal{gentle,false},Pedal{hardest,false}}) {
                         if (pedal==Go ? v<8.f || target>v+1.f : pedal<0 && v>8.f) continue;
                         if (follow && (blocked<4.f || blocked>v)) continue;
                         const float floor=follow ? blocked-2.f : 0.f;
@@ -968,8 +952,8 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Race:
                 evading=true;
                 if (ease==Go) target=std::max(target,cruise);
                 else if (ease<0) {
-                    target=std::min(target,std::max(Crawl,v-8.f*dt));
-                    brake=std::max(brake,8.f);
+                    target=std::min(target,std::max(Crawl,v-gentle*dt));
+                    brake=std::max(brake,gentle);
                 } else if (ease>0) {
                     target=std::min(target,std::max(std::min(v,slowest),v-ease*dt));
                     brake=std::max(brake,ease);
@@ -984,7 +968,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Race:
     const float creep=v<4.f && (clearance<1.5f || boxed) ? .7f : 0.f;
     const float sideways=std::min(evading ? swerve : lerp(3.6f,4.8f,kept),std::max({creep,.32f*speed*sat(speed/20.f),evading ? std::min(2.4f,.35f*speed) : 0.f}));
     const float desired=clamp(lerp(3.2f,4.6f,kept)*(goal-rival.offset),-sideways,sideways);
-    const float rate=approach(lateralSpeed,desired,(evading ? 2.2f*swerve : lerp(6.5f,9.f,kept))*dt);
+    const float rate=approach(lateralSpeed,desired,std::min(dodge,evading ? 2.2f*swerve : lerp(6.5f,9.f,kept))*dt);
     // A closing gap can cancel a lane change. Limit that step without
     // snapping sideways if another driver has already entered our lane.
     const float next=rival.offset+clamp(rate,-sideways,sideways)*dt;

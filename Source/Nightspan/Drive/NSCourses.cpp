@@ -66,8 +66,12 @@ void trace(City& city, Zone zone, std::string_view name, std::string_view story,
         }
         const float station=.5f*(join+route.distance);
         if (radius>0) c.turns.push_back({station,angle,0,next});
-        else if (out.kind==Street::Ramp && road.kind!=Street::Ramp)
-            c.turns.push_back({station,25.f,0,next});
+        else if (out.kind==Street::Ramp && road.kind!=Street::Ramp) {
+            // Most ramps leave to the right, but one from a street can also bend left.
+            const V3 ahead=out.at(clamp(departure+100.f*nextSign,0.f,out.length()));
+            const float side=cross(a,(ahead-road.at(end)).xy());
+            c.turns.push_back({station,std::copysign(25.f,side),0,next});
+        }
         if (radius>0 || out.kind==Street::Ramp || road.kind==Street::Ramp)
             c.checkpoints.push_back(route.distance+24.f);
     }
@@ -103,7 +107,9 @@ void trace(City& city, Zone zone, std::string_view name, std::string_view story,
             if (c.curvature[i]*sign>.003f) last=i;
         }
         const V2 in=c.at(c.arc[first]-4).tangent.xy(),out=c.at(c.arc[last]+4).tangent.xy();
-        const float degreesTurn=degrees(std::atan2(cross(in,out),dot(in,out)));
+        float degreesTurn=degrees(std::atan2(cross(in,out),dot(in,out)));
+        // A loop past 180 degrees still turns the way it bends.
+        if (std::abs(degreesTurn)>90.f && degreesTurn*sign<0) degreesTurn+=360.f*sign;
         if (std::abs(degreesTurn)<22.f || c.arc[last]-c.arc[first]<20.f) continue;
         const float s=c.arc[first]+std::min(32.f,.35f*(c.arc[last]-c.arc[first]));
         if (std::none_of(c.turns.begin(),c.turns.end(),[&](const auto& turn){return std::abs(turn.s-s)<100.f;}))

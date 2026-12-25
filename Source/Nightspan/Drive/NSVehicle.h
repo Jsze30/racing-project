@@ -54,12 +54,13 @@ struct Handling {
         int Handling::*value;
         float low, normal, high;
     };
-    // 100 is the tuned road car. The lower end keeps basic maneuverability
-    // even at zero. Damage and stability assistance can be switched off.
+    // 100 is the real car, on nothing but its own tires, brakes and engine.
+    // Above it the car gains grip it could not have. The lower end keeps
+    // basic maneuverability even at zero. Damage and stability assistance can be switched off.
     static constexpr std::array<Range,Count> ranges{{
-        {"Acceleration", "Acceleration", &Handling::acceleration, .5f, 1.40f, 2.40f},
-        {"Braking", "Braking", &Handling::braking, .50f, 1.60f, 4.f},
-        {"Steering", "Steering", &Handling::steering, .20f, 1.60f, 4.f},
+        {"Acceleration", "Acceleration", &Handling::acceleration, .5f, 1.f, 2.40f},
+        {"Braking", "Braking", &Handling::braking, .50f, 1.f, 4.f},
+        {"Steering", "Steering", &Handling::steering, .20f, 1.f, 4.f},
         {"Crash damage", "CrashDamage", &Handling::crash, 0.f, 1.f, 4.f},
         {"Tire grip", "TireGrip", &Handling::grip, .72f, 1.f, 1.28f},
         {"Stability assist", "Stability", &Handling::stability, 0.f, 1.f, 2.f},
@@ -171,8 +172,17 @@ struct Vehicle {
 void beginFlight(Vehicle& v,const Vehicle& previous);
 void advanceFlight(Vehicle& v,const City& city,const Controls& controls,float dt);
 Vehicle spawnVehicle(Model model,const Spawn& where);
-// Extra steering response in street corners, easing off toward highway speed.
-inline float streetBite(float speed) { return lerp(1.45f,1.10f,smooth(12.f,30.f,speed)); }
+// Extra bite in street corners once the steering setting passes the real car,
+// easing off toward highway speed.
+inline float streetBite(float speed,float rack=1.f) {
+    return lerp(1.f,lerp(1.45f,1.10f,smooth(12.f,30.f,speed)),sat((rack-1.f)/.6f));
+}
+constexpr float WetGrip=.80f; // Share of dry grip left on soaked asphalt.
+// What the vehicle can do on level open road in m/s²: held in a corner, on the
+// brakes with drag, and at full throttle after drag.
+float cornerLimit(const Spec& s,const Handling& handling,float speed,float wet);
+float brakeLimit(const Spec& s,const Handling& handling,float speed,float wet);
+float driveLimit(const Spec& s,const Handling& handling,float speed,float wet);
 void integrateVehicle(Vehicle& v,const Controls& controls,const City& city,float dt,float wet=1.f,const Handling& handling={});
 void constrainVehicle(Vehicle& v,const City& city,V3 previous,float dt);
 struct TrafficCar {

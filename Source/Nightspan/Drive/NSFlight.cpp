@@ -74,7 +74,7 @@ void takeLoad(Vehicle& v,const Spec& s,float closing) {
     v.tumbling=false;
     v.angularMomentum={};
     v.restTime=0;
-    v.heaveRate=-std::min(s.bike ? 1.0f : 1.5f,closing*.21f);
+    v.heaveRate=-std::min(s.bike ? 1.6f : 2.4f,closing*.50f);
     v.impact=std::max(v.impact,smooth(3,15,closing)*.26f);
     for (int i=0;i<4;i+=s.bike ? 2 : 1) {
         Wheel& w=v.wheels[i];

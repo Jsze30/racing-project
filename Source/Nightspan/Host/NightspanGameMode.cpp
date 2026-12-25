@@ -44,7 +44,7 @@ FString paintKey(int index) {
     return FString::Printf(TEXT("Finish%d"), index + 1);
 }
 
-constexpr int32 HandlingScale = 2;
+constexpr int32 HandlingScale = 3;
 
 void loadPreferences(Game& game) {
     int32 version=0;
@@ -55,9 +55,10 @@ void loadPreferences(Game& game) {
                                 raw, GGameUserSettingsIni) || raw.Len()>3) continue;
         const int value = FCString::Atoi(*raw);
         if (value<0 || raw!=FString::FromInt(value)) continue;
-        if (version<HandlingScale && i<=Handling::CrashRow && value<=400)
+        // Scale 2 put 100 on an assisted car, so its driving sliders start over at the real one.
+        if (version<2 && i<=Handling::CrashRow && value<=400)
             game.handling.at(i)=Handling::fromOldScale(i,value);
-        else if (version==HandlingScale && value<=Handling::Max && value%Handling::Step==0)
+        else if ((version==HandlingScale || (version==2 && i>Handling::SteeringRow)) && value<=Handling::Max && value%Handling::Step==0)
             game.handling.at(i)=value;
     }
     int32 traffic=0;
@@ -229,7 +230,9 @@ struct FNightspanRuntime {
     bool pointerDown = false, dragging = false, rightDrag = false;
     bool tuningChanged = false;
     bool updateNotice = false;
-    bool enteringMap = false;
+    bool enteringMap = false, closingIn = false;
+    float pinHeld = 0; // Seconds the keys have been moving the pin.
+    night::V2 idlePointer{-2,-2}; // Where the mouse rested when the keys took over.
     uint64 inputStart = 0;
     TArray<FInputKeyEventArgs, TInlineAllocator<12>> transitions;
     TArray<FKey, TInlineAllocator<4>> keyPresses;
@@ -267,6 +270,8 @@ struct FNightspanRuntime {
             if (pointerEnd) pixel = *pointerEnd;
             if (pixel.x>=overlay.width || pixel.y>=overlay.height) pixel = {-1,-1};
             game.pointer = {pixel.x/overlay.width,pixel.y/overlay.height};
+            if (len2(pixel-idlePointer)<4) game.pointer = {-1,-1};
+            else idlePointer = {-2,-2};
         }
         const bool garage = game.screen == Screen::Garage || game.setup();
         const bool map = game.inMap() && overlay.mapScale>0;
@@ -334,30 +339,51 @@ struct FNightspanRuntime {
                 const V2 anchor = onMap && wheel ? overlay.worldAt(pixel) :
                                   game.movingPin() ? game.mapCursor : overlay.mapCenter;
                 game.zoomMap(std::exp2(zoom),anchor);
+                closingIn = false;
             }
             if (!game.movingPin() && (pressed(EKeys::D) || pressed(EKeys::Right) ||
                                       pressed(EKeys::Gamepad_DPad_Right))) {
                 game.action(Action::Right);
-                enteringMap = true;
+                enteringMap = closingIn = true;
                 return true;
             }
             if (!held(EKeys::D) && !held(EKeys::Right) && !held(EKeys::Gamepad_DPad_Right))
                 enteringMap = false;
-            V2 movement{rawAxis(pc,EKeys::Gamepad_LeftX),-rawAxis(pc,EKeys::Gamepad_LeftY)};
-            movement = unit(movement)*stick(len(movement),.16f);
+            V2 movement{rawAxis(pc,EKeys::Gamepad_LeftX),-rawAxis(pc,EKeys::Gamepad_LeftY)}, keys{};
+            // A light push creeps along one street, a full one crosses a district.
+            const float push = stick(len(movement),.16f);
+            movement = unit(movement)*(push*push*.62f);
             if (game.movingPin()) {
                 const auto direction = [&](const FKey& key,const FKey& arrow,const FKey& pad) {
                     return float(held(key) || held(arrow) || held(pad) || pressed(key) || pressed(arrow) || pressed(pad));
                 };
                 const float right = enteringMap ? 0 : direction(EKeys::D,EKeys::Right,EKeys::Gamepad_DPad_Right);
-                movement += V2{right-direction(EKeys::A,EKeys::Left,EKeys::Gamepad_DPad_Left),
-                               direction(EKeys::S,EKeys::Down,EKeys::Gamepad_DPad_Down)-
-                               direction(EKeys::W,EKeys::Up,EKeys::Gamepad_DPad_Up)};
+                keys = {right-direction(EKeys::A,EKeys::Left,EKeys::Gamepad_DPad_Left),
+                        direction(EKeys::S,EKeys::Down,EKeys::Gamepad_DPad_Down)-
+                        direction(EKeys::W,EKeys::Up,EKeys::Gamepad_DPad_Up)};
             }
-            if (len2(movement)>.0001f) {
-                if (!game.movingPin()) game.action(Action::Right);
-                const float rate = step*std::min(overlay.mapSize.x,overlay.mapSize.y)*.56f/overlay.mapScale;
-                game.pinAt(game.mapCursor+movement*(rate/std::max(1.f,len(movement))),-1,10.f/overlay.mapScale);
+            // A tap moves the pin by a lane or two. Holding the key gathers speed.
+            pinHeld = len2(keys)>0 ? pinHeld+step : 0;
+            if (pinHeld>0) {
+                movement += unit(keys)*(lerp(.05f,.62f,smooth(.1f,.9f,pinHeld))+.5f*smooth(1.5f,3.f,pinHeld));
+                idlePointer = pixel;
+            }
+            if (len2(movement)>.0000001f) {
+                if (!game.movingPin()) {
+                    game.action(Action::Right);
+                    closingIn = true;
+                }
+                const V2 cursor = game.mapCursor+movement*(step*std::min(overlay.mapSize.x,overlay.mapSize.y)/overlay.mapScale);
+                const auto* event = overlay.buttonAt(overlay.pixelAt(cursor));
+                if (event && (event->action==Action::MapRace || event->action==Action::MapJump)) {
+                    game.pinEvent(event->action,event->index);
+                    game.mapCursor = cursor;
+                } else game.pinAt(cursor,-1,true);
+            }
+            // The overview is too coarse to steer a pin, so come closer once it starts to move.
+            closingIn &= game.movingPin() && game.mapZoom<5;
+            if (closingIn) game.zoomMap(std::min(std::exp2(6*step),5/game.mapZoom),game.mapCursor);
+            if (closingIn || len2(movement)>.0000001f) {
                 // Keep the cursor inside the frame. Snapping to the nearest safe
                 // lane affects the destination only, never the next keypress.
                 const V2 bounds = overlay.mapSize*(.39f/overlay.mapScale);
@@ -410,7 +436,6 @@ struct FNightspanRuntime {
             lastPointer = pixel;
         } else if (dragging && map && overlay.overMap(pressedAt)) {
             game.panMap(overlay.mapCenter+(lastPointer-pixel)/overlay.mapScale);
-            game.pinAt(game.mapCenter,-1,10.f/overlay.mapScale);
             lastPointer = pixel;
         }
         if (!pc.WasInputKeyJustReleased(dragButton)) {
@@ -425,13 +450,11 @@ struct FNightspanRuntime {
         const Canvas::Button* button = overlay.buttonAt(pixel);
         if (button != overlay.buttonAt(pressedAt)) return true;
         if (!button) {
-            if (onMap) game.pinAt(overlay.worldAt(pixel),-1,12.f/overlay.mapScale);
+            if (onMap) game.pinAt(overlay.worldAt(pixel));
         } else if (button->action == Action::Paint && game.screen == Screen::Garage) {
             game.previewFinish = button->index;
-        } else if (button->action==Action::MapJump && button->index>=0 && button->index<int(Jumps.size())) {
-            game.pinAt(Jumps[button->index].marker(),-1,1);
-        } else if (button->action==Action::MapRace && button->index>=0 && button->index<int(game.city->courses.size())) {
-            game.pinAt(game.city->courses[button->index].pad.p.xy(),-1,1);
+        } else if (button->action==Action::MapJump || button->action==Action::MapRace) {
+            game.pinEvent(button->action,button->index);
         } else if ((game.screen == Screen::Handling || game.screen==Screen::Race) &&
                    (button->action == Action::Left || button->action == Action::Right)) {
             game.select(button->index);

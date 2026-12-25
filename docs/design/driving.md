@@ -28,8 +28,8 @@ Use button positions for unfamiliar pads and show the current bindings in Pause.
 | Pause | Escape | Menu or right face |
 
 Combine aliases with OR per direction, subtract left from right and cancel opposing keys.
-Slew keyboard steering from center to lock in 65 ms in town, rising to 150 ms at highway speed, and return through center before applying opposite lock.
-Ramp keyboard throttle and brake independently to full in 150 and 75 ms respectively and release each in 100 ms.
+Slew keyboard steering from center to lock in 41 ms in town, rising to 170 ms at highway speed, and return through center before applying opposite lock.
+Ramp keyboard throttle and brake independently to full in 150 and 100 ms respectively and release each in 80 ms.
 Rescale dead zones to full travel once, using 8% axial for steering, 2% per trigger and 12% radial for look.
 Pass triggers independently and shape signed stick input x as `(1-k)x + kx³`, increasing k linearly from 0 to 0.4 over 0 to 30 m/s.
 Bypass keyboard ramps for analog input and leave road wheel limits and [bike balance](../research/bikes.md) to handling.
@@ -106,9 +106,11 @@ Frame Crown's twin peaks from the island return, Kiln's cranes across the low sp
 Follow the [high bridge boards](signage.md) eastbound, with a [3 m arrow](../research/streets.md#paint-and-exit-signs) over the Kiln through lanes and another over the Breakwater exit toward Seawall.
 Open the [City atlas](../../README.md#city-atlas) with M for a city overview or Tab to fit the route.
 Browse eight district waypoints with W / S or D-pad up / down.
-Press D to move the pin with WASD, or pan by dragging or moving the left stick.
+Press D to zoom in and move the pin with WASD, or use the left stick.
+A tap moves it by a lane or two, and holding a key gathers speed.
+Drag to pan without moving the pin.
 Zoom with the wheel, minus and plus, or LT and RT.
-Click to pin a road or drop a pin at the center with E or Y.
+Point at the map to preview the lane and street a click will pin, or drop a pin at the center with E or Y.
 Custom pins snap to a clear lane with wheel support and space for the vehicle.
 F or A sets the route, Space or gamepad X teleports to the selection, and Escape or B closes the map.
 Press X on the keyboard or LB on the gamepad to end guidance.

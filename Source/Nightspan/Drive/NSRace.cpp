@@ -11,6 +11,27 @@ Spawn gridPoint(const City& city,const Course& course,float station,float offset
     return {p,heading(axis.tangent.xy()),axis.road};
 }
 
+// Time a car needs for one flying lap, held back only by its own tires, brakes
+// and engine.
+float lapSeconds(const Course& course,const Spec& s,const Handling& handling,float wet) {
+    const int count=int(course.arc.size());
+    std::vector<float> speed(count,s.maxSpeed>0 ? s.maxSpeed : 125.f);
+    for (int i=count-1;i>=0;--i) {
+        const float bend=std::abs(course.curvature[i]);
+        for (int n=0;n<3;++n)
+            speed[i]=std::min(speed[i],std::sqrt(cornerLimit(s,handling,speed[i],wet)/std::max(.0001f,bend)));
+        if (i+1<count) speed[i]=std::min(speed[i],
+            std::sqrt(speed[i+1]*speed[i+1]+2*brakeLimit(s,handling,speed[i+1],wet)*(course.arc[i+1]-course.arc[i])));
+    }
+    float seconds=0;
+    for (int i=1;i<count;++i) {
+        const float step=course.arc[i]-course.arc[i-1];
+        speed[i]=std::min(speed[i],std::sqrt(speed[i-1]*speed[i-1]+2*std::max(0.f,driveLimit(s,handling,speed[i-1],wet))*step));
+        seconds+=2*step/(speed[i-1]+speed[i]);
+    }
+    return seconds;
+}
+
 // A stopped rival may be wedged between traffic and a rail. Rejoin on the
 // same deck, leaving space for vehicles that will arrive during the launch.
 bool clearForRival(const Game& game,const Race::Rival& rival,const Spawn& spawn) {
@@ -285,17 +306,22 @@ void Game::startRace(bool intro) {
     race.line=gridPoint(*city,c,0,0);
     race.player.distance=-44.f;
     setVehicle(model,gridPoint(*city,c,race.player.distance,0));
-    std::vector<Model> entries;
-    for (int j=1;j<=ModelCount;++j) {
+    // Every car keeps its own performance, so line up the ones closest to the
+    // player's pace on this course.
+    const float mine=lapSeconds(c,spec(model),handling,weather.wet);
+    std::vector<std::pair<float,Model>> entries;
+    for (int j=1;j<ModelCount;++j) {
         const auto other=Model((j+int(model))%ModelCount);
-        if (spec(other).bike==spec(model).bike) entries.push_back(other);
+        if (spec(other).bike==spec(model).bike)
+            entries.push_back({std::abs(lapSeconds(c,spec(other),handling,weather.wet)-mine),other});
     }
+    std::sort(entries.begin(),entries.end());
+    entries.resize(std::min(entries.size(),race.rivals.size()));
     constexpr std::array<float,5> pace{.51f,.75f,.99f,1.22f,1.50f};
     for (int i=0;i<int(race.rivals.size());++i) {
         auto& r=race.rivals[i];
-        const Model other=entries[(id*3+i)%entries.size()];
+        const Model other=entries[(id*3+i)%entries.size()].second;
         r.finish=(id+i*3+1)%FinishCount;
-        if (other==model && r.finish==finish()) r.finish=(r.finish+1)%FinishCount;
         r.offset=i%2 ? 1.46f : -1.46f;
         r.progress.distance=-4.f-9.5f*(i/2)-2.f*(i%2);
         r.pace=pace[race.skill]*(.94f+.0085f*((id+i*5)%8));
@@ -325,7 +351,8 @@ void Game::exitRace() {
 
 void Game::chaseRecover() {
     const Spawn local=waypoint(player.p.xy(),player.road);
-    setVehicle(player.model,local.road>=0 ? local : lastRoad);
+    // A viaduct overhead can be closer in plan than the street below it.
+    setVehicle(player.model,local.road>=0 && std::abs(local.p.z-player.p.z)<8 ? local : lastRoad);
     race.reroute=0;
     needResetRelease=true;
 }
@@ -402,8 +429,8 @@ void Game::raceStep(float dt) {
     float fraction=0;
     const bool pass=!player.overboard && !player.tumbling && crossed(gate,previous.p,player.p,fraction);
     if (pass) {
+        const float clock=driver.passed=race.elapsed-(1-fraction)*dt;
         if (++driver.next==int(c.checkpoints.size())) {
-            const float clock=race.elapsed-(1-fraction)*dt;
             completeLap(driver,c,clock);
             race.lapStart=clock;
             race.splitTime=2.8f;

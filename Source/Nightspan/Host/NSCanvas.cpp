@@ -158,9 +158,11 @@ void drawShape(FBatchedElements& batch, FHitProxyId hit, const Draw& item) {
         const float radius = .5f * std::max(1.f, item.size);
         const V2 inner = right(axis) * (radius - .5f), outer = right(axis) * (radius + .5f);
         const V2 a = item.a - axis * radius, b = item.b + axis * radius;
+        // The first triangle needs the lowest vertex, or the engine draws part of this line over later shapes.
+        const int32 edge0 = vertex(a - outer, 0), edge1 = vertex(b - outer, 0);
         const int32 a0 = vertex(a - inner), b0 = vertex(b - inner);
         const int32 a1 = vertex(a + inner), b1 = vertex(b + inner);
-        quad(vertex(a - outer, 0), vertex(b - outer, 0), b0, a0);
+        quad(edge0, edge1, b0, a0);
         if (radius > .5f) quad(a0, b0, b1, a1);
         quad(a1, b1, vertex(b + outer, 0), vertex(a + outer, 0));
     }

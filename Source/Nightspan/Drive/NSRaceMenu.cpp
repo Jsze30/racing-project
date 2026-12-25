@@ -134,12 +134,6 @@ struct Track {
             c.line(at-r*.01f,at+r*.01f,cell,Paper);
         }
     }
-    void gate(Canvas& c,float s)const {
-        const Hit hit=at(s);
-        const V2 p=project(hit.p.xy()),r=right(orient(unit(hit.tangent.xy())));
-        for (auto [weight,color]:{std::pair{5.f,Ink},std::pair{2.5f,Paper}})
-            for (float sign:{-1.f,1.f}) c.line(p+r*(5*sign),p+r*(8*sign),weight,color);
-    }
 };
 
 void preview(Canvas& c,const City& city,const Course& course,V2 p,V2 size) {
@@ -573,35 +567,37 @@ V2 raceMap(Canvas& c,const Game& game,V2 bottomLeft) {
     c.glass(origin,size,20,.29f);
 
     track.stroke(c,0,length,8,Ink);
-    constexpr RGB Road=0xd1dfe7;
+    constexpr RGB Road=0x8296a2;
     track.stroke(c,0,length,4,Road);
     if (!course.circuit) {
         const Hit start=course.at(0);
         const V2 p=track.project(start.p.xy()),stripe=right(track.orient(unit(start.tangent.xy())))*4;
         c.line(p-stripe,p+stripe,4,Road);
     }
-    // Light the road through the next gate and far enough to read its exit.
     const int lap=std::min(course.laps-1,int(race.player.splits.size()));
     const float here=std::min(length,race.player.distance-lap*length);
     const float next=course.checkpoints[race.player.next];
-    const bool finalLap=lap+1==course.laps;
-    float ahead=std::max(next+16/track.scale,here+60/track.scale);
-    if (finalLap) ahead=std::min(ahead,length);
-    track.stroke(c,here,ahead,8,Ink);
-    track.stroke(c,here,ahead,4.5f,Yellow);
+    track.stroke(c,here,next,9,Ink);
+    track.stroke(c,here,next,5.5f,Yellow);
     track.stripe(c,length,3);
-    if (next<length && !race.finished()) track.gate(c,next);
-    if (ahead<length || !finalLap) {
-        const Hit tip=track.at(ahead);
-        const V2 at=track.project(tip.p.xy()),axis=track.orient(unit(tip.tangent.xy()));
-        chevron(c,at,axis,5,6,Ink);
-        chevron(c,at,axis,5,2.8f,Yellow);
+    for (int i=0;i+1<int(course.checkpoints.size());++i) {
+        const bool passed=i<race.player.next || race.finished();
+        const float radius=passed ? 3.f : 2.f;
+        const V2 p=track.project(course.at(course.checkpoints[i]).p.xy())-V2{radius,radius};
+        c.rect(p-V2{1.5f,1.5f},{2*radius+3,2*radius+3},Ink,1,radius+1.5f);
+        c.rect(p,{2*radius,2*radius},passed ? Cyan : Paper,1,radius);
     }
 
     const V2 rim{8,8},low=origin+rim,high=origin+size-rim;
     V2 car=track.project(driver.p.xy());
     car={clamp(car.x,low.x+4,high.x-4),clamp(car.y,low.y+4,high.y-4)};
     contacts(c,track,race,car,low,high);
+    if (next<length && !race.finished()) {
+        // The same mark as on the gate itself.
+        const V2 p=track.project(course.at(next).p.xy()),axis{.007f,.007f};
+        c.line(p-axis,p+axis,15,Ink);
+        c.line(p-axis,p+axis,10,Yellow);
+    } else track.stripe(c,length,3);
     c.playerMark(car,{0,-1},1.06f);
     return size;
 }
