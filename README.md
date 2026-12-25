@@ -6,8 +6,12 @@ Nightspan is a single-player, open-world driving game for Apple silicon Macs.
 You have the keys to 16 cars and six motorcycles in [Port Sable, 2096](docs/design/port-sable.md).
 Explore eight districts and about 145 miles of roads, from Bay Tunnel to Beacon Line, 673 feet above the harbor.
 
-**[Build for Mac](#build-for-mac)** with Unreal Engine 5.9 and Xcode.
-The download is source only.
+**[Download for Mac](https://github.com/Jsze30/racing-project/releases/latest/download/Nightspan-Mac.dmg)** · Apple silicon · macOS 14 or later.
+Open the disk image and drag Nightspan into Applications.
+The game is locally signed and has not been notarized by Apple.
+If macOS blocks the first launch, use [Apple’s guidance](https://support.apple.com/en-us/102445) only if you trust the download.
+See the [release notes](https://github.com/Jsze30/racing-project/releases/latest) for the file checksum and player license.
+To change the game yourself, [build from source](#build-for-mac).
 
 [Watch gameplay](https://racing-project-gamma.vercel.app/) · [First drive](#first-drive) · [Time and weather](#time-and-weather) · [Controls](#controls)
 

@@ -1,8 +1,9 @@
 # Mac release plan
 
-**Until Developer ID is available, publish source and build instructions only.**
-Contributors can compile locally with Xcode’s [Sign to Run Locally](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements) where supported.
-Keep those builds on the build Mac and leave [Gatekeeper](https://developer.apple.com/macos/distribution/) and quarantine intact.
+The current free release uses Xcode’s [Sign to Run Locally](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements).
+It is not notarized.
+Publish the verified Shipping DMG with its checksum, player license and [first-launch guidance](https://support.apple.com/en-us/102445).
+Keep the asset name `Nightspan-Mac.dmg` stable for the landing page and leave Gatekeeper and quarantine intact.
 
 ## Build from a clean checkout
 
@@ -15,7 +16,7 @@ Keep those builds on the build Mac and leave [Gatekeeper](https://developer.appl
   Enabling **For Distribution** creates an Xcode archive that still needs export and signing.
   Retain matching debug symbols privately.
 
-## Ship one disk image
+## Switch to Developer ID distribution
 
 - Use an [Apple Developer Program team](https://developer.apple.com/help/account/certificates/create-developer-id-certificates) and keep signing keys outside Git and Vercel.
   Export for Developer ID distribution, signing nested code first and the app last with Developer ID Application, Hardened Runtime and secure timestamps.
