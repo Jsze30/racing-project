@@ -389,7 +389,7 @@ function controller(writer, signal, close, motion) {
   /** @param {number} x @param {number} y @param {number} now */
   function steerFromGravity(x, y, now) {
     lastGravity = now;
-    // Full lock is 32 degrees, so a wheel held upside down is the other
+    // Full lock is 45 degrees, so a wheel held upside down is the other
     // landscape end. Turn both streams over together.
     if (x > -.85 * Math.hypot(x, y)) uprightAt = now;
     else if (now - uprightAt > 700) {
@@ -409,8 +409,8 @@ function controller(writer, signal, close, motion) {
     lastSample = now;
     angle = radians;
     const degrees = angle * 180 / Math.PI;
-    const travel = Math.max(0, Math.abs(degrees) - 1.6) / (32 - 1.6);
-    const target = Math.sign(degrees) * Math.min(1, travel * (.68 + .32 * travel));
+    const travel = Math.max(0, Math.abs(degrees) - 1.6) / (45 - 1.6);
+    const target = Math.sign(degrees) * Math.min(1, travel * (.6 + .4 * travel));
     if (dt > staleAfter) tilt = target;
     else tilt += (target - tilt) * (1 - Math.exp(-dt / 34));
     heartbeat();
