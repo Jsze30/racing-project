@@ -365,16 +365,7 @@ void rail(Geo g,const City& city,const Road& road,float a,float b,float side,int
 // The Skyport's decks and their bridges carry a lit edge, blue on the expressway and violet on departures.
 bool skyway(const Road& r) {return std::max(r.path.front().y,r.path.back().y)>=CityEdge;}
 
-float depth(const Road& r,float s) {
-    if (r.deck==Deck::HighBridge) return 2.4f;
-    if (r.deck==Deck::LowBridge) return 1.3f;
-    if (r.kind==Street::Avenue) return 1.65f;
-    // Grow a deeper box on the upper runs. The Sounding flight paths
-    // require a shallow soffit even at the highest part of the crossing.
-    const float lift=smooth(35,65,r.at(s).z);
-    if (r.kind==Street::Ramp) return .95f+1.35f*lift;
-    return 1.65f+(r.sounding() ? .8f : 1.25f)*lift;
-}
+float depth(const Road& r,float s) {return r.girder(r.at(s).z);}
 
 void deck(Geo g,const City& city,const Road& road,float a,float b,int detail) {
     const float w=road.halfWidth, d=depth(road,a), endDepth=depth(road,b);

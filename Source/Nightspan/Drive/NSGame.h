@@ -39,6 +39,8 @@ struct Rig {
     V3 lag{},lagRate{};
     float pull=0,pullRate=0; // How far the car has run ahead of the lens under power, or back toward it on the brakes.
     V2 boomEnd{},postShift{};
+    float shock=0,rise=0; // Seconds left after a hard hit, while the car can still spin, slide or roll back, and the speed of the lift in them.
+    std::array<float,5> beside{},slip{},slipRate{}; // Lens beside the car a step ago, and what is left of a jump since: position, yaw and pitch.
     bool cut=true;
     std::vector<V3> fallen{}; // Bases of broken fixtures, which no longer block the lens.
     bool fell(const Footprint& f) const {
@@ -311,6 +313,7 @@ struct Game {
     float aspect=16.f/9.f;
     void setTraffic(Density preset);
     void restoreScenery(float dt);
+    Sight sight()const;
     Controls filtered{};
     Handling handling{};
     Navigation nav{};

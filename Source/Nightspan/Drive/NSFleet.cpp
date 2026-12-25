@@ -108,7 +108,10 @@ std::size_t streetTraffic(Tile& out, const City& city, const Traffic& traffic,
         if (atLens(car) || placed == cars.size()) continue;
         const V3 delta = car.p-focus;
         const float d2 = len2(delta);
-        const Frame frame = trafficFrame(city,car);
+        const float scale = Traffic::scale(std::sqrt(d2));
+        if (scale < .01f) continue;
+        Frame frame = trafficFrame(city,car);
+        for (V3* axis : {&frame.x,&frame.y,&frame.z}) *axis *= scale;
         cars[placed++] = {&car,frame};
         if (car.damage.heat>0 && d2<80.f*80.f) {
             trafficWreck({out.mesh},car,frame,eye,time,detail);

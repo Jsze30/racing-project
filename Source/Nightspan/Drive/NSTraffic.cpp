@@ -877,7 +877,6 @@ static bool candidate(const City& city,const Hit& root,const Vehicle& player,Tra
 // check needs over 615 m. Start beyond the 500 m shell transition and
 // leave room for tail lamps to recede beyond the recruitment band.
 static constexpr float initialRadius=450.f;
-static constexpr float approachStart=540.f;
 static constexpr float spawnRadius=660.f;
 static constexpr float retireRadius=840.f;
 static constexpr float forwardCone=.35f;
@@ -908,18 +907,24 @@ static bool nearRival(const TrafficCar& c,const Vehicle& rival) {
     return distance<60+3*std::max(0.f,closing);
 }
 
+// Nobody should watch a car come or go.
+static bool watched(const Traffic& traffic,const Vehicle& player,V3 p) {
+    return len2(p-player.p)<Traffic::Horizon*Traffic::Horizon && traffic.sight.sees(p+Up*.85f,3.f);
+}
+
 static bool prepareSpawn(const Traffic& traffic,Traffic::Density density,const City& city,Racers racers,const Race* grid,
                          TrafficCar& c,bool initial,Rng& rng,double time) {
     const Vehicle& player=*racers[0].car;
     V3 d;
     auto place=[&] {
         lanePose(city.roads[c.road],c);
+        if (watched(traffic,player,c.p)) return false;
         d=c.p-player.p;
         float radius=len(d);
         float longitudinal=dot(dir(player.yaw),d.xy());
         if (initial) return radius>=20 && (radius>=100 || longitudinal>=.8f*radius);
         return radius>=(density==Traffic::Density::Busy ? busyRadius : 240.f) && radius<=spawnRadius &&
-               (radius>=approachStart || longitudinal<=forwardCone*radius) &&
+               (radius>=Traffic::Horizon || longitudinal<=forwardCone*radius) &&
                (radius>=405 || longitudinal>=-.5f*radius);
     };
     if (!place() || (grid && nearGrid(*grid,c.p))) return false;
@@ -973,7 +978,8 @@ static void refreshApproaches(Traffic& traffic,Traffic::Density density,const Ve
     std::erase_if(traffic.cars,[&](const TrafficCar& car) {
         if (!initial && density==Traffic::Density::Busy && len2(car.p-player.p)<busyRadius*busyRadius)
             return false;
-        return car.node<0 && car.hold>=0 && receding(car.p-player.p,car.velocity-player.velocity,forward,initial);
+        return car.node<0 && car.hold>=0 && receding(car.p-player.p,car.velocity-player.velocity,forward,initial) &&
+               !watched(traffic,player,car.p);
     });
 }
 
@@ -1043,7 +1049,7 @@ static void populate(Traffic& traffic,Traffic::Density density,const City& city,
                 recruit(rng.range(100,230),false,true);
         }
         for (int i=0;i<5*target && int(traffic.cars.size())<target;++i) {
-            float distance=busy ? rng.range(120.f,approachStart) : rng.range(230.f,initialRadius);
+            float distance=busy ? rng.range(120.f,Traffic::Horizon) : rng.range(230.f,initialRadius);
             recruit(distance,false,rng.value()<.5f);
         }
         refreshApproaches(traffic,density,player,true);
@@ -1081,7 +1087,7 @@ static void populate(Traffic& traffic,Traffic::Density density,const City& city,
     const float branchStart=busy ? busyRadius : 240.f;
     for (int i=0;i<12;++i) {
         bool through=prioritize && i>=first && i<first+6;
-        float distance=rng.range(through ? approachStart : branchStart,spawnRadius);
+        float distance=rng.range(through ? Traffic::Horizon : branchStart,spawnRadius);
         if (recruit(distance,through,through ? approaching : rng.value()<.5f)) return;
     }
     // On a bend, the same radial distance may be farther along the road.
@@ -1403,8 +1409,8 @@ void Traffic::tick(const City& city,Vehicle& player,double time,float dt,int lim
     const Racers racers=std::span(field).first(entries);
     decisionClock-=dt;
     if (decisionClock<=0) {
-        const bool fresh=populateNearby || (time<=FixedDt && nextId==1 && cars.empty());
-        populate(*this,level,city,racers,grid,limit,fresh,rng,time);
+        if (populateNearby) sight={};
+        populate(*this,level,city,racers,grid,limit,populateNearby || cars.empty(),rng,time);
         populateNearby=false;
         // At speed, check again after about 20 m of travel.
         decisionClock=std::min(level==Density::Busy ? .2f : .5f,

@@ -145,6 +145,17 @@ static float bankSlope(const Road& road, float s) {
     return std::copysign(MaxBankSlope * amount, turn);
 }
 
+float Road::girder(float z) const {
+    if (deck==Deck::HighBridge) return 2.4f;
+    if (deck==Deck::LowBridge) return 1.3f;
+    if (kind==Street::Avenue) return 1.65f;
+    // Grow a deeper box on the upper runs. The Sounding flight paths
+    // require a shallow soffit even at the highest part of the crossing.
+    const float lift=smooth(35,65,z);
+    if (kind==Street::Ramp) return .95f+1.35f*lift;
+    return 1.65f+(sounding() ? .8f : 1.25f)*lift;
+}
+
 float Road::bank(float s) const {
     return std::atan(bankSlope(*this, s));
 }

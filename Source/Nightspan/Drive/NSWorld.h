@@ -41,6 +41,7 @@ struct Road {
     float bank(float s) const; // Positive = surface descends to the right.
     static constexpr float expressWidth=11.12f, forkReach=105.f;
     static constexpr float flangeWidth=.52f, rampFlangeStart=31.f;
+    float girder(float z) const; // Depth of the box under a deck whose surface is at this height.
     float flangeDrop() const { return kind==Street::Ramp ? .05f : deck==Deck::Viaduct ? .025f : 0.f; }
     static constexpr float archStart=1007.f, archEnd=1273.f;
     bool sounding() const {return name=="Sounding Bridge";}
@@ -209,6 +210,7 @@ struct Cell {
     std::vector<std::array<V3,3>> promenades; // Clipped footprints of closed city blocks.
     bool onPromenade(V2 point) const;
     std::vector<Footprint> fixtures; // Street hardware, independent of streamed visual detail.
+    std::vector<Footprint> roofs; // Canopies over open ground, in nobody's way but the camera's.
 };
 constexpr float CellSize=128.f;
 // The surveyed chart, on whole cells. South of the city's own edge lies the outer bay with the Skyport and the Speedway.

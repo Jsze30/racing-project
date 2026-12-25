@@ -234,10 +234,32 @@ void Game::flyPlanes(float dt) {
 
 void Game::setTraffic(Density preset) {
     if (preset==traffic.density) return;
-    if (traffic.density==Density::Off && traffic.cars.empty()) traffic.populateNearby=true;
     traffic.density=preset;
     traffic.decisionClock=0;
     // Let the next driving tick apply Off. Browsing past it in Pause is reversible.
+}
+
+bool Sight::sees(V3 center,float radius) const {
+    for (const Window& w:{lens,mirror}) {
+        const V3 ray=center-w.eye.origin;
+        const float depth=dot(ray,w.eye.x);
+        if (depth>=-radius && depth<=w.range+radius &&
+            std::abs(dot(ray,w.eye.y))<depth*w.wide+radius*std::sqrt(1+w.wide*w.wide) &&
+            std::abs(dot(ray,w.eye.z))<depth*w.tall+radius*std::sqrt(1+w.tall*w.tall)) return true;
+    }
+    return false;
+}
+
+Sight Game::sight() const {
+    const Lens lens=camera();
+    const float y=std::tan(.5f*radians(lens.fov));
+    Sight shown{{pose(lens.p,lens.yaw,lens.pitch,lens.roll),y*aspect,y,1.e6f}};
+    if (cockpitView() && !spec(player.model).bike) {
+        const Lens rear=mirrorLens(visible());
+        const float x=std::tan(.5f*radians(MirrorFov));
+        shown.mirror={pose(rear.p,rear.yaw,rear.pitch,rear.roll),x,x/MirrorAspect,quality==Quality::High ? 220.f : 130.f};
+    }
+    return shown;
 }
 
 void Game::restoreScenery(float dt) {
@@ -250,25 +272,7 @@ void Game::restoreScenery(float dt) {
 
     // A whole object has to clear both live views. Leave a small time
     // margin for the mirror's lower refresh rate and rapid camera pans.
-    const Lens lens=camera();
-    const Frame eye=pose(lens.p,lens.yaw,lens.pitch,lens.roll);
-    const float y=std::tan(.5f*radians(lens.fov));
-    const bool mirrored=cockpitView() && !spec(player.model).bike;
-    const Lens rear=mirrored ? mirrorLens(visible()) : Lens{};
-    const Frame mirror=pose(rear.p,rear.yaw,rear.pitch,rear.roll);
-    const float rearX=std::tan(.5f*radians(MirrorFov));
-    const float range=quality==Quality::High ? 220.f : 130.f;
-    const auto visibleAt=[&](V3 center,float radius) {
-        const auto inside=[&](const Frame& viewFrame,float wide,float tall,float farPlane) {
-            const V3 ray=center-viewFrame.origin;
-            const float depth=dot(ray,viewFrame.x);
-            return depth>=-radius && depth<=farPlane+radius &&
-                   std::abs(dot(ray,viewFrame.y))<depth*wide+radius*std::sqrt(1+wide*wide) &&
-                   std::abs(dot(ray,viewFrame.z))<depth*tall+radius*std::sqrt(1+tall*tall);
-        };
-        return inside(eye,y*aspect,y,1.e6f) ||
-               (mirrored && inside(mirror,rearX,rearX/MirrorAspect,range));
-    };
+    const Sight shown=sight();
     // Do the separation checks before compacting the traffic array, so
     // no damaged vehicle is tested against an already moved neighbour.
     for (TrafficCar& car:cars) {
@@ -277,7 +281,7 @@ void Game::restoreScenery(float dt) {
             continue;
         }
         const bool loose=car.damage.detached() && car.damage.hoodAge<Damage::panelLife;
-        const bool seen=visibleAt(car.p+Up*.85f,3.f) || (loose && visibleAt(car.damage.hoodCenter,1.2f));
+        const bool seen=shown.sees(car.p+Up*.85f,3.f) || (loose && shown.sees(car.damage.hoodCenter,1.2f));
         car.unseen=seen ? 0.f : std::min(1.f,car.unseen+dt);
         if (car.unseen<.14f || !car.damage.revision || car.damage.quiet<=.16f ||
             len2(car.p-player.p)<=6.f*6.f) continue;
@@ -300,8 +304,8 @@ void Game::restoreScenery(float dt) {
         const bool pole=sign || prop.fixture==Fixture::Streetlamp;
         const float height=pole ? 8.2f : 2.8f;
         // A tossed prop and everything it spilled fit the wide sphere ahead.
-        bool seen=visibleAt(base+Up*(height*.5f),height*.5f+.45f) ||
-                  visibleAt(base+V3{hit.direction*(tossed ? 4.5f : pole ? 4.4f : 1.6f),.4f},
+        bool seen=shown.sees(base+Up*(height*.5f),height*.5f+.45f) ||
+                  shown.sees(base+V3{hit.direction*(tossed ? 4.5f : pole ? 4.4f : 1.6f),.4f},
                             tossed ? 6.5f : pole ? 5.2f : 2.4f);
         if (sign && !seen) {
             // The wires and the light over the junction come back with the post.
@@ -309,7 +313,7 @@ void Game::restoreScenery(float dt) {
             const V3 light=std::min_element(nodes.begin(),nodes.end(),[&](const Junction& a,const Junction& b) {
                 return len2(a.p-base)<len2(b.p-base);
             })->p+Up*7.5f;
-            seen=visibleAt(light,len((light-base).xy())+.5f);
+            seen=shown.sees(light,len((light-base).xy())+.5f);
         }
         hit.unseen=seen ? 0.f : hit.unseen+dt;
         if (hit.unseen<.14f || hit.age<.4f || len2(base-player.p)<4.f*4.f) return false;
@@ -759,6 +763,7 @@ void Game::advance(float delta, Controls raw) {
         raw.brake = .3f;
     }
     if (!raw.directional) directionHold = 0;
+    traffic.sight = sight();
     accumulator += delta;
     while (accumulator >= FixedDt) {
         accumulator -= FixedDt;
@@ -1159,10 +1164,7 @@ void Game::action(Action command,const Controls* pedals) {
         const int count = int(densities.size());
         const Density level=Density((int(trafficSetting())+(command==Action::Left ? count-1 : 1))%count);
         if (eventSelection>=0) {
-            if (race.active) {
-                traffic.decisionClock=0;
-                if (race.density()==Density::Off && traffic.cars.empty()) traffic.populateNearby=true;
-            }
+            if (race.active) traffic.decisionClock=0;
             race.density()=level;
         } else setTraffic(level);
         return;

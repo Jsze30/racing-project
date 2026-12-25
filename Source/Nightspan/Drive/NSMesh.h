@@ -51,6 +51,7 @@ struct Geo {
     Geo local(Frame f) const{return {mesh,frame.compose(f)};}
     Geo local(V3 origin,float yaw=0,float pitch=0,float roll=0) const{return local(pose(origin,yaw,pitch,roll));}
     bool fixture(V2 size, float height, V3 base={}, Fixture kind=Fixture::Solid, int variant=0) const;
+    void roof(V3 center,V3 size) const; // Tells the camera about a canopy. Draws nothing.
     std::uint32_t vertex(V3 p,V3 n,V2 uv,Mat m);
     void face(std::uint32_t a,std::uint32_t b,std::uint32_t c);
     void tri(V3 a,V3 b,V3 c,Mat m);

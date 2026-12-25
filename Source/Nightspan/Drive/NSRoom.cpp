@@ -920,7 +920,6 @@ void depart(Game& game) {
         if (game.timeFixed) game.localSeconds=room.own.local;
         if (game.weather.fixed) game.weather.seek(room.own.phase);
     }
-    game.traffic.populateNearby=true;
     game.traffic.decisionClock=0;
     refocus(game);
 }

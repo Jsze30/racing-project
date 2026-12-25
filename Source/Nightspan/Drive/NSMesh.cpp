@@ -95,6 +95,10 @@ bool Geo::fixture(V2 size, float height, V3 base, Fixture kind, int variant) con
     return true;
 }
 
+void Geo::roof(V3 center, V3 size) const {
+    if (mesh.layout) mesh.layout->roofs.push_back({frame.point(center - Up * (size.z * .5f)), size.xy(), heading(frame.x.xy()), size.z});
+}
+
 std::uint32_t Geo::vertex(V3 p, V3 n, V2 uv, Mat m) {
     const auto index = static_cast<std::uint32_t>(mesh.vertices.size());
     mesh.vertices.push_back({frame.point(p), normalized(frame.vector(n)), uv, m});

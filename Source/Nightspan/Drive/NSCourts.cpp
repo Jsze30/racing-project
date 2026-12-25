@@ -239,6 +239,7 @@ void prints(Geo g,Rng rng,int detail) {
 
 void parcels(Geo g,const City& city,Mat enamel,Mat light,Rng rng,bool laundry,bool exhibition,int detail) {
     constexpr V2 size{.88f,2.68f};
+    g.roof({1.f,0,2.41f},{1.14f,3.12f,.24f});
     if (g.fixture(size,2.22f)) return;
     // A rising canopy drains behind the bank. Its braces land on the
     // locker stiles, keeping the approach clear for passengers with bags.

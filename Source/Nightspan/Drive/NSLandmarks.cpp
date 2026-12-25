@@ -845,6 +845,8 @@ void terminal(Tile& out,Geo g,int lod) {
         concourse(out,g,lod);
     }
     solidBox(g,{17.32f,-9,4.94f},{6.65f,6,9.88f},marine);
+    g.roof({16,0,4.56f},{5,94,.61f});
+    g.roof({18.76f,18,6.35f},{.78f,29,3.1f});
     if (!lod) for (float y : {-30.f,30.f}) ticketWindow(g.local({14.72f,y+3.6f,0}));
     if (g.mesh.layout) {
         for (float y : {-18.f,18.f,42.f}) waitingSeats(g.local({15.37f,y-4.44f,0}),3,marine);

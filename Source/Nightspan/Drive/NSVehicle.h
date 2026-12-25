@@ -229,8 +229,20 @@ struct TrafficCar {
 V3 trafficStance(const City& city,const TrafficCar& car);
 Frame trafficFrame(const City& city,const TrafficCar& car);
 struct Race;
+// What the last picture showed, through the lens and in a cockpit's mirror. Before the first one that is nothing.
+struct Sight {
+    struct Window {
+        Frame eye{};
+        float wide=0,tall=0,range=-1.e6f;
+    } lens{},mirror{};
+    bool sees(V3 center,float radius) const;
+};
 struct Traffic {
     static constexpr int Capacity=64;
+    // Street cars come and go beyond the horizon and grow out of it. Any nearer, only where nobody looks.
+    static constexpr float Horizon=540.f;
+    static float scale(float distance) {return smooth(Horizon,Horizon-100,distance);}
+    Sight sight{};
     void resolveContacts(const City& city,Vehicle& player,V3 previous,float dt,Race* grid=nullptr);
     std::vector<TrafficCar> cars;
     std::vector<Breakage> broken;
@@ -240,7 +252,7 @@ struct Traffic {
     enum class Density : std::uint8_t { Off, Light, Moderate, Busy };
     Density density=Density::Moderate;
     float decisionClock=0;
-    bool populateNearby=false; // Permit nearby arrivals only across a camera cut.
+    bool populateNearby=false; // A camera cut shows a new street, so cars may stand anywhere in it.
     void tick(const City& city,Vehicle& player,double time,float dt,int limit,V3 previousPlayer,Race* grid=nullptr);
     void clearAt(V3 p,float radius);
 };
