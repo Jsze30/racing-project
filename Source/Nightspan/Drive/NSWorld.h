@@ -106,6 +106,18 @@ struct Footprint {
 };
 inline constexpr float Shelf = 6.f-.26f; // Quayside paving below the road crown and gutter.
 struct City;
+// Where a ramp leads: a deck along its direction. Lengths in meters from the lip.
+struct Landing {
+    float from=0,length=0; // Near edge of the deck and how long its flat part is. No deck when the length is zero.
+    float width=0,z=0;     // z is the deck's height in the world, or that of the road or bridge a ramp without a deck leads to.
+    float ease=0;          // Slope that meets the flight in front of the flat part, rising toward the lip.
+    float down=0;          // Slope to the ground behind it. Zero when it joins a road or the next ramp.
+    float foot=Shelf;      // Height at the end of that slope, for one that ends on a raised street.
+    int style=0;           // How it is drawn and what holds it up.
+    static constexpr float slab=.9f; // Thickness of the deck.
+    static constexpr float runout=260,lane=10; // Open ground straight on behind the slope.
+    float end() const {return from+ease+length+down;}
+};
 // Port maintenance launches share one profile for rendering, tire contact and the atlas.
 // Distance runs from the level toe to the lip. The lead is a parabolic grade transition.
 struct Jump {
@@ -118,14 +130,41 @@ struct Jump {
     float runup=34.f;
     static constexpr float powerStart=-50.f,powerEnd=-3.f;
     float boost=0.f; // Target forward speed on the powered part of the approach, m/s.
+    Landing landing{};
+    // The landing, by meters from the toe. The slope in front mirrors the ramp's own lead.
+    bool deck(float s,float& z,float& slope) const {
+        const float left=length+landing.from+landing.ease-s,past=-left-landing.length;
+        if (landing.length<=0 || left>landing.ease || past>landing.down) return false;
+        z=landing.z;
+        slope=0;
+        if (left>0) {
+            slope=-grade*left/landing.ease;
+            z-=.5f*slope*left;
+        } else if (past>0) {
+            // A short crest, then one long curve that is level again at the ground.
+            constexpr float crest=.15f;
+            const float t=past/landing.down,drop=landing.z-landing.foot,left2=(1-t)*(1-t)/(1-crest);
+            z-=drop*(t<crest ? t*t/crest : 1-left2);
+            slope=-2*drop/landing.down*(t<crest ? t/crest : (1-t)/(1-crest));
+        }
+        return true;
+    }
+    // Decks beside or beyond the ramp: the service bridges and the landing.
     bool extension(const City& city,float s,float& lo,float& hi,float& z,float& slope) const;
-    bool compact() const {return length<20.f;}
     V3 start() const {return {at(-runup).xy(),Shelf};}
     V2 marker() const {return at(.5f*length).xy();}
     bool over(V2 point) const {
         const V2 delta=point-toe.xy();
         const float s=dot(delta,direction);
         return s>=0 && s<=length && std::abs(cross(direction,delta))<=.5f*width;
+    }
+    // The room for the run-up, the flight, the landing and driving on. Nothing may stand there.
+    bool needs(V2 point,float margin=0) const {
+        if (landing.length<=0) return false;
+        const V2 delta=point-toe.xy();
+        const float s=dot(delta,direction),foot=length+landing.end();
+        return s>-runup-margin && s<foot+Landing::runout+margin &&
+            std::abs(cross(direction,delta))<.5f*(s<length ? width : s<foot ? landing.width : Landing::lane)+margin;
     }
     float rise(float s) const {
         s = clamp(s,0.f,length);
@@ -136,37 +175,69 @@ struct Jump {
     }
 };
 inline constexpr std::array<Jump,30> Jumps{{
-    {"Ballast Cut",{-837.75f,701,5.74f},{0,-1},32,5.2f,12,.14f,{-898.475f,904.000f},162,165.f},
-    {"Millrace Transfer",{2033,1366,5.74f},{-1,0},38,5.5f,16,.128f,{2396.525f,1328.000f},311,288.f},
-    {"Station Freight",{1552,-1359,5.74f},{-1,0},36,5.2f,16,.135f,{2341.525f,-1335.000f},306,275.f},
-    {"Sterling Vault",{-2312.12549f,-997.80408f,5.74f},{0.0279890299f,-0.9996082187f},14,5.5f,8,.12f,{-2330.000f,-426.325f},226,500.f},
-    {"Glass Matinee",{-1193.33044f,-1020.04791f,5.74f},{0.9992403984f,0.0389703773f},14,5.5f,8,.12f,{-1496.875f,-876.000f},7,435.f},
-    {"Tide Ledger",{-559.09680f,-1006.79785f,5.74f},{0.9997580647f,-0.0219946764f},14,5.5f,8,.12f,{-898.475f,-876.000f},1,400.f},
-    {"Lost Pier",{-2498,671,5.74f},{0,1},14,5.5f,8,.12f,{-2612.16f,226.48f},318,424.f,77.f},
-    {"Cinder Crates",{-2610,700,5.74f},{0,1},14,5.5f,8,.12f,{-2648.024f,264.136f},318,427.f},
-    {"Night Catch",{-3083.42876f,793.11829f,5.74f},{-0.2419218956f,0.9702957263f},14,5.5f,8,.12f,{-2906.325f,363},312,400.f},
-    {"Ferry Wake",{-1396.81062f,1974.19908f,5.74f},{-0.5591929035f,0.8290375726f},14,5.5f,8,.12f,{-901.525f,1076},249,1040.f},
-    {"Empty Bins",{-2958.02402f,2077.84313f,5.74f},{0.0174524064f,0.9998476952f},14,5.5f,8,.12f,{-2906.325f,1001},229,1030.f},
-    {"Gate Watch",{-1824,2304,5.74f},{1,0},14,5.5f,8,.12f,{-2868.471f,2158.198f},356,1003.f,88.f},
-    {"Gauge Run",{-133,945,5.74f},{1,0},14,5.5f,8,.12f,{-298.475f,1024},251,232.f},
-    {"Pile Driver",{382,1470,5.74f},{0,-1},14,5.5f,8,.12f,{301.525f,1668},252,224.f},
-    {"Inland Echo",{-385,1376,5.74f},{0,1},14,5.5f,8,.12f,{-301.525f,1154},251,222.f},
-    {"Clay Slip",{700.65f,1261,5.74f},{-0.0139621803f,0.999902524f},14,5.5f,8,.12f,{898.475f,797},205,400.f,74.f},
-    {"Rivet Press",{2698,800,5.74f},{0,-1},14,5.5f,8,.12f,{2720,2193.675f},240,1350.f,98.f},
-    {"Gate Freight",{2495,2297,5.74f},{1,0},14,5.5f,8,.12f,{1830,2075},338,725.f},
-    {"Twin Pens",{746,-116,5.74f},{0,1},14,6.f,8,.135f,{710,-490},299,305.f,75.f},
-    {"Flint Relay",{3071,130,5.74f},{0,1},14,5.5f,8,.12f,{2860,-413.675f},239,520.f},
-    {"Pressure Lock",{3159,-180,5.74f},{0,-1},14,5.5f,8,.12f,{2906.325f,760},240,870.f},
-    {"Ticket Punch",{1823,-1459,5.74f},{1,0},14,5.5f,8,.12f,{1506.325f,-1435},327,300.f},
-    {"Sleeper Spur",{560.4503f,-1667.299f,5.74f},{-0.79863551f,-0.6018150232f},14,5.5f,8,.12f,{898.475f,-1486},242,330.f},
-    {"Night Edition",{1954.8038f,-1304.9803f,5.74f},{-0.9975640503f,0.0697564737f},14,5.5f,8,.12f,{2338.475f,-1382},306,330.f},
-    {"Mint Signal",{-2434.00000f,-1015.00000f,5.74f},{0.0000000000f,-1.0000000000f},14,5.5f,8,.12f,{-2447.000f,-426.325f},332,500.f,80.f},
-    {"Bronze Beam",{-1521.39624f,-1106.16223f,5.74f},{-0.9084904194f,-0.4179055989f},14,5.5f,8,.12f,{-1298.475f,-876.000f},5,400.f},
-    {"Fir Bend",{-2720.37695f,-1094.67554f,5.74f},{-0.0324828476f,-0.9994723201f},14,5.5f,8,.12f,{-2648.000f,-426.325f},227,615.f},
-    {"Tidemark Gap",{-238,-67.65f,17.14f},{1,0},108,13,104,.14f,{-733.175f,-61.15f},297,488.f,65.f},
-    {"Lantern Rise",{-2710,1929.5f,5.74f},{1,0},62,6,28,.166f,{-2900,1929.5f},357,174.f,52.f},
-    {"Last Ferry",{-800,1098.475f,17},{-1,0},36,6,16,.14f,{-301.525f,1086.475f},251,470.f}
+    {"Ballast Cut",{-852.5f,910,5.74f},{0,-1},40,8,40,.34f,{-898.475f,1003},162,90.f,50.f,
+        {.from=100,.length=110,.width=13,.z=14,.down=80,.style=24}},
+    {"Millrace Transfer",{2140,1368.8f,5.74f},{-1,0},40,8,40,.34f,{2396.525f,1328},311,100.f,50.f,
+        {.from=100,.length=110,.width=13.4f,.z=14,.down=80,.style=23}},
+    {"Station Freight",{1710,-1359,5.74f},{-1,0},40,8,40,.34f,{2341.525f,-1335},306,125.f,50.f,
+        {.from=100,.length=110,.width=18,.z=14,.down=80,.style=22}},
+    {"Sterling Vault",{-2418.1f,-70,5.74f},{0.0214f,-0.99977f},36,8,36,.34f,{-2420,92},302,130.f,50.f,
+        {.from=100,.length=110,.width=22,.z=14,.down=94.2f,.foot=6.14f,.style=3}},
+    {"Glass Matinee",{-1150,-1012.6f,5.74f},{0.9992403984f,0.0389703773f},36,8,36,.34f,{-1300,-900},0,130.f,50.f,
+        {.from=100,.length=110,.width=22,.z=14,.down=80,.style=4}},
+    {"Tide Ledger",{-620.1f,-1005.4f,5.74f},{0.9997580647f,-0.0219946764f},36,8,36,.34f,{-898.475f,-876.000f},1,130.f,50.f,
+        {.from=100,.length=110,.width=22,.z=14,.down=80,.style=5}},
+    {"Lost Pier",{-2497.2f,421,5.74f},{-0.0348994967f,0.9993908270f},36,8,36,.34f,{-2498.5f,180},318,130.f,50.f,
+        {.from=100,.length=110,.width=22,.z=14,.down=80,.style=6}},
+    {"Cinder Crates",{-2626,450,5.74f},{0,1},36,8,36,.34f,{-2671.9f,287},318,130.f,50.f,
+        {.from=100,.length=110,.width=22,.z=14,.down=80,.style=7}},
+    {"Night Catch",{-3022.4f,540.3f,5.74f},{-0.2419218956f,0.9702957263f},44,8,44,.42f,{-2906.325f,400},229,130.f,54.f,
+        {.from=115,.length=120,.width=22,.z=20,.down=95,.style=8}},
+    {"Ferry Wake",{-983,1360.7f,5.74f},{-0.5591929035f,0.8290375726f},36,8,36,.34f,{-901.525f,1100},249,130.f,50.f,
+        {.from=100,.length=110,.width=22,.z=14,.down=80,.style=9}},
+    {"Empty Bins",{-2974.1f,1158,5.74f},{0.0174524064f,0.9998476952f},44,8,44,.42f,{-2906.325f,1028},229,130.f,54.f,
+        {.from=115,.length=120,.width=22,.z=20,.down=95,.style=1}},
+    {"Gate Watch",{-2570,2310,5.74f},{1,0},44,8,44,.42f,{-2694,2200},356,130.f,54.f,
+        {.from=115,.length=120,.width=22,.z=20,.down=95,.style=2}},
+    {"Gauge Run",{233.744f,948.206f,5.74f},{.994158f,.107937f},40,8,40,.34f,{4.57f,1020},253,190.f,50.f,
+        {.from=100,.length=260,.width=20,.z=14,.down=85,.style=10}},
+    {"Pile Driver",{352,1606,5.74f},{0,-1},44,9,44,.42f,{301.525f,1668},252,120.f,54.f,
+        {.from=112,.length=160,.width=20,.z=22.24f,.down=90,.style=11}},
+    {"Inland Echo",{-376.5f,1209,5.74f},{0,1},44,9,44,.42f,{-301.525f,1113},251,96.f,54.f,
+        {.from=112,.length=160,.width=20,.z=22.24f,.down=90,.style=15}},
+    {"Clay Slip",{1352.5f,1422.7f,5.74f},{-.99504f,-.0995f},40,8,40,.34f,{1495.43f,1437},236,110.f,50.f,
+        {.from=100,.length=110,.width=20,.z=14,.down=80,.style=20}},
+    {"Rivet Press",{2706,1990,5.74f},{-.173648f,-.984808f},44,9,44,.42f,{2723,2195.43f},240,100.f,54.f,
+        {.from=112,.length=150,.width=20,.z=20,.down=80,.style=16}},
+    {"Gate Freight",{2516,2304,5.74f},{1,0},44,9,44,.42f,{2344.57f,2304},414,150.f,54.f,
+        {.from=112,.length=150,.width=20,.z=20,.down=80,.style=12}},
+    {"Twin Pens",{746,-185,5.74f},{0,1},40,8,40,.34f,{781.4f,-380},299,160.f,50.f,
+        {.from=100,.length=110,.width=20,.z=14,.down=80,.style=13}},
+    {"Flint Relay",{3069,-240,5.74f},{0,1},44,9,44,.42f,{2906.325f,-390},315,130.f,54.f,
+        {.from=112,.length=150,.width=18,.z=20,.down=80,.style=17}},
+    {"Pressure Lock",{3183,36,5.74f},{0,-1},44,9,44,.42f,{2906.325f,155},240,130.f,54.f,
+        {.from=112,.length=150,.width=20,.z=20,.down=80,.style=18}},
+    {"Ticket Punch",{770,-1920,5.74f},{-1,0},40,8,40,.34f,{900.6f,-1912},323,90.f,50.f,
+        {.from=100,.length=110,.width=20,.z=14,.down=80,.style=21}},
+    {"Sleeper Spur",{806,-1565,5.74f},{-.258819f,-.965926f},40,8,40,.34f,{898.475f,-1457},242,90.f,50.f,
+        {.from=100,.length=110,.width=20,.z=14,.down=80,.style=19}},
+    {"Night Edition",{2165,-1359,5.74f},{-1,0},40,8,40,.34f,{2338.475f,-1374},306,160.f,50.f,
+        {.from=100,.length=110,.width=18,.z=14,.down=80,.style=14}},
+    {"Mint Signal",{-2428,-655,5.74f},{0,-1},44,8,44,.42f,{-2428,-426.325f},332,130.f,54.f,
+        {.from=115,.length=120,.width=22,.z=20,.down=95,.style=0}},
+    {"Bronze Beam",{-1205.8f,-967.1f,5.74f},{-0.9335804265f,-0.3583679495f},36,8,36,.34f,{-1090,-893},0,130.f,50.f,
+        {.from=100,.length=110,.width=22,.z=14,.down=80,.style=30}},
+    {"Fir Bend",{-2704.8f,-614.9f,5.74f},{-0.0324828476f,-0.9994723201f},44,8,44,.42f,{-2701,-426.325f},228,130.f,54.f,
+        {.from=115,.length=120,.width=22,.z=20,.down=95,.style=31}},
+    {"Tidemark Gap",{-238,-67.65f,17.14f},{1,0},108,13,104,.14f,{-733.175f,-61.15f},297,488.f,65.f,{.width=23,.z=15.7f}},
+    {"Lantern Rise",{-2710,1929.5f,5.74f},{1,0},62,10,28,.166f,{-2900,1929.5f},357,174.f,52.f,{.width=13,.z=15}},
+    {"Last Ferry",{-800,1098.475f,17},{-1,0},36,7.36f,16,.14f,{-301.525f,1086.475f},251,470.f,0.f,{.width=6,.z=6}}
 }};
+
+inline bool launchRoom(V2 point,float margin) {
+    for (const Jump& jump:Jumps) if (jump.needs(point,margin)) return true;
+    return false;
+}
 
 struct Breakage {
     Footprint source;
@@ -180,7 +251,7 @@ struct Lot : Footprint {
     Landmark landmark=Landmark::None;
     std::uint32_t seed=1;
     std::array<bool,2> streetSides{}; // Cross street visible from the -Y and +Y walls.
-    enum class Use : std::uint8_t { Building, Loading, Parking, Court, Alley, Infill };
+    enum class Use : std::uint8_t { Building, Loading, Parking, Court, Alley, Infill, Green, Works }; // Green is planted: woods, parks and gardens. Works are port and industry.
     Use use=Use::Building;
     // What a car at this height runs into. Shop windows stand a metre out from the wall at street level.
     Footprint solid(float z) const {
@@ -326,6 +397,11 @@ inline bool Jump::extension(const City& city,float s,float& lo,float& hi,float& 
         z=Shelf+grade*(.5f*up*up/a+straight+crest*(1-.5f*crest/c));
         slope=grade*(up/a-crest/c);
     };
+    if (deck(s,z,slope)) {
+        hi=.5f*landing.width;
+        lo=-hi;
+        return true;
+    }
     if (this==&Jumps[27]) {
         if (s>=-492 && s<=0) {
             approach(s+492,22,123,112,.06f);
@@ -394,6 +470,7 @@ inline void apronSections(const City& city,V3 a,V3 b,V2 runA,V2 runB,Emit emit) 
 
 // Pure map functions. The road author defines the coastline and base terrain.
 bool waterAt(V2 p);
+float waterLevel(V2 p); // Of the lake at that point, or else of the bay.
 float terrainAt(V2 p);
 float districtRise(V2 p);
 Zone zoneAt(V2 p);
@@ -403,6 +480,19 @@ void speedwayRoads(City& city);
 void skyportKerbs(City& city);
 void buildLots(City& city);
 void buildYards(City& city);
+void buildBlocks(City& city,const std::vector<std::vector<V2>>& outlines); // Inner lanes, houses and squares.
+// The open land outside the closed blocks, filled last around everything that stands, drives or is looked at.
+struct OpenLand {
+    City& city;
+    class YardIndex& index;
+    float reach;
+    void keep(const Footprint& box) const; // Leave this ground to a lane or to something drawn elsewhere.
+    bool place(Lot lot,float gap) const;   // Buildings join the lots, everything else the yards.
+};
+void fillOpenLand(City& city);
+void westsideLots(const OpenLand& land);
+void eastsideLots(const OpenLand& land);
+void settle(const OpenLand& land,V2 lo,V2 hi); // Homes, courts and planting for a stretch of land, by district.
 void siteTowers(const City& city,Cell& cell);
 void indexFixtures(City& city);
 float junctionSetback(const City& city,const Road& r,int node);

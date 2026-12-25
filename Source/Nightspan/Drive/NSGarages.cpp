@@ -168,7 +168,10 @@ void ringSolids(Geo g) {
     for (int k=0;k<=Roof;++k) {
         const float base=k*Storey;
         for (int i=0;i<Arcs && k<Roof;++i) for (float r:{Inner-Half,Outer+Half}) {
-            barrier(g,ring(arc(i),r,base+lift(i)),ring(arc(i+1),r,base+lift(i+1)));
+            const V3 from=ring(arc(i),r,base+lift(i)),to=ring(arc(i+1),r,base+lift(i+1));
+            barrier(g,from,to);
+            // Only the lens can pass over the outer wall. Outside stand the blades.
+            if (r>Outer) g.local((from+to)*.5f,heading((to-from).xy())).roof({0,0,.5f*(Guard+Storey-Slab)},{len(to-from),2*Half,Storey-Slab-Guard});
             if (k==0 && lift(i)>.3f) barrier(g,ring(arc(i),r,0),ring(arc(i+1),r,0),lift(i));
         }
         for (int i=0;i<LandingArcs;++i)

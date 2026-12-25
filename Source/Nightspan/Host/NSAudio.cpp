@@ -667,7 +667,7 @@ public:
         if (event.active && !paused) {
             raceStart = start;
             const float left = event.launch() - event.elapsed;
-            const int first = event.launch() > 0.f ? int(Race::HeadStart) : 3;
+            const int first = std::max(3, int(event.launch()));
             if (started) {
                 countdown = first + 1;
                 released = ended = false;

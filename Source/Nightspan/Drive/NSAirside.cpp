@@ -36,8 +36,10 @@ template<class Point> void loft(Geo g,int sides,int stations,bool closed,Point p
     }
 }
 
+} // namespace
+
 // A soft pool of light on the paving. It adds to whatever is there, wet or dry.
-void pool(Geo g,float radius,RGB color,float power,int sides) {
+void lightPool(Geo g,float radius,RGB color,float power,int sides) {
     const Mat core{color,.5f,0,power,Surface::Spill},rim{color,.5f,0,0,Surface::Spill};
     const auto c=g.vertex({0,0,.03f},Up,{},core);
     for (int i=0;i<=sides;++i) {
@@ -51,6 +53,8 @@ void pool(Geo g,float radius,RGB color,float power,int sides) {
         g.face(v,v+3,v+2);
     }
 }
+
+namespace {
 
 void beacon(Geo g,V3 p,float radius,Mat m,int detail) {
     if (detail) g.box(p,{2*radius,2*radius,2*radius},m);
@@ -526,7 +530,7 @@ void mooringMast(Tile& out,V2 p,int detail) {
             g.tube(f+Up*.5f,f+Up*.58f,.7f,cyan,12,false);
         }
     }
-    pool(g,30,0xcfe4ff,.22f,detail==0 ? 24 : 12);
+    lightPool(g,30,0xcfe4ff,.22f,detail==0 ? 24 : 12);
 }
 
 // High mast flood. Eight luminaires on a ring that winches down the pole.
@@ -548,7 +552,7 @@ void floodMast(Tile& out,V2 p,float height,int detail) {
         g.box({.42f,0,1.4f},{.25f,.4f,.9f},dark);
         g.tube({0,0,.9f},{0,0,1.5f},.44f,hazard,12,false);
     }
-    pool(g,34,0xcfe2ff,.30f,detail==0 ? 28 : detail==1 ? 16 : 10);
+    lightPool(g,34,0xcfe2ff,.30f,detail==0 ? 28 : detail==1 ? 16 : 10);
     if (detail<2) for (float s:{-1.f,1.f})
         out.lights.push_back({g.frame.point({s*1.7f,0,height-.9f}),0xe4f0ff,60,90000,unit(V3{s*.34f,.28f,-1}),58,height-1});
 }

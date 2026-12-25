@@ -240,7 +240,18 @@ void Navigation::choose(int index, const City& city, const Vehicle& player) {
 
 void Navigation::update(const City& city, const Vehicle& player, float dt) {
     const Destination* stop = goal();
-    if (!stop || !hasContact(player)) return;
+    if (!stop) return;
+    const auto arrive = [&] {
+        const Destination there = pin;
+        *this = {};
+        pin = there;
+    };
+    // A friend can stand anywhere, on a road or not.
+    if (stop->seat >= 0 && len2(player.p.xy()-stop->p.xy()) < 20.f*20.f && std::abs(player.p.z-stop->p.z) < 2.f) {
+        arrive();
+        return;
+    }
+    if (!hasContact(player)) return;
     const Hit support = city.sample(player.p, player.road);
     if (!support.valid() || support.distance > support.halfWidth + .5f ||
         std::abs(player.p.z - support.groundZ) > 1.f) return;
@@ -256,7 +267,7 @@ void Navigation::update(const City& city, const Vehicle& player, float dt) {
                   std::abs(support.s-there.s)<12.f && std::abs(there.groundZ-target.z)<1.f;
     }
     if (arrived) {
-        *this = {};
+        arrive();
         return;
     }
 
@@ -267,7 +278,12 @@ void Navigation::update(const City& city, const Vehicle& player, float dt) {
     }
     Hit here = routeMatch(city, player.p, travel, support);
     std::ptrdiff_t start = 0;
-    if (!route.roads.empty()) {
+    // A friend drives on. Plan again between the turns, and less often from far away.
+    age += dt;
+    const float speed = len(player.velocity.xy());
+    const bool moved = stop->seat >= 0 && !route.roads.empty() && len2(route.line.back()-target) > 15.f*15.f &&
+                       age > .5f+1.5f*smooth(180,800,remaining) && (speed < 3.f || turnDistance > 4*speed);
+    if (!route.roads.empty() && !moved) {
         const float station = city.sample(route.line.back(), route.roads.back()).s;
         std::size_t leg = currentLeg(city, *this, station, start);
         if (here.road != route.roads[leg])
@@ -287,7 +303,7 @@ void Navigation::update(const City& city, const Vehicle& player, float dt) {
             } else if (exitReady(city, route, here, player)) {
                 // Consume the retry even if the planner keeps the detour.
                 cooldown = 0;
-                Route direct = routeTo(city, player.p, heading(travel), target, len(player.velocity.xy()));
+                Route direct = routeTo(city, player.p, heading(travel), target, speed);
                 if (direct.roads.size() == 2 && direct.roads.front() == here.road &&
                     direct.roads.back() == route.roads.back()) {
                     route = std::move(direct);
@@ -307,9 +323,12 @@ void Navigation::update(const City& city, const Vehicle& player, float dt) {
             actual.length() - here.s < junctionSetback(city, actual, actual.b)) return;
     }
 
-    Route replacement = routeTo(city, player.p, heading(travel), target, len(player.velocity.xy()));
+    age = 0;
+    // The turn that is already announced stays possible at the speed the driver will have braked to.
+    const float pace = moved ? std::min(speed, std::sqrt(89.f+10.f*std::max(0.f, turnDistance-25.f))-5.f) : speed;
+    Route replacement = routeTo(city, player.p, heading(travel), target, pace);
     if (replacement.roads.empty() || replacement.line.size() < 2) {
-        cooldown = -1.f;
+        if (!moved) cooldown = -1.f;
         return;
     }
     route = std::move(replacement);

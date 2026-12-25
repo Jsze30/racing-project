@@ -710,7 +710,10 @@ void terminalRoof(Geo g,int lod) {
         if (g.mesh.layout) {
             for (float x : {-19.5f,18.5f}) {
                 if (j==0 || j==15) g.fixture({.52f,.52f},h,{x,y+6*(j==0?.13f:.87f),0});
-                if (j && j%2==0) g.fixture({1.1f,1.1f},1.3f,{x,y,0});
+                if (j && j%2==0) {
+                    g.fixture({1.1f,1.1f},1.3f,{x,y,0});
+                    g.fixture({.6f,.6f},h,{x,y,0});
+                }
             }
             continue;
         }
@@ -845,12 +848,17 @@ void terminal(Tile& out,Geo g,int lod) {
         concourse(out,g,lod);
     }
     solidBox(g,{17.32f,-9,4.94f},{6.65f,6,9.88f},marine);
-    g.roof({16,0,4.56f},{5,94,.61f});
+    g.roof({16,0,4.43f},{5,94,.86f}); // With its brackets and lamps.
     g.roof({18.76f,18,6.35f},{.78f,29,3.1f});
+    for (float y : {6.f,42.f}) g.roof({17.32f,y,3.69f},{.26f,8.76f,1.13f});
+    g.roof({14.2f,0,2},{.4f,94,4}); // Frames, sills and door lamps.
     if (!lod) for (float y : {-30.f,30.f}) ticketWindow(g.local({14.72f,y+3.6f,0}));
     if (g.mesh.layout) {
         for (float y : {-18.f,18.f,42.f}) waitingSeats(g.local({15.37f,y-4.44f,0}),3,marine);
-        Geo hall=g.local({-2,47.5f,0},Pi*.5f).local({0,7.84f,0});
+        Geo end=g.local({-2,47.5f,0},Pi*.5f),hall=end.local({0,7.84f,0});
+        end.roof({.41f,0,5.61f},{.82f,31.4f,5.72f}); // Sailing board and signs.
+        end.roof({.2f,0,1.4f},{.4f,31.4f,2.8f});
+        hall.roof({1.48f,0,4.08f},{3.12f,15.62f,.32f});
         for (float s : {-1.f,1.f}) waitingSeats(hall.local({1.18f,5.1f*s,0}),4,marine);
         return;
     }
@@ -1871,6 +1879,8 @@ void landmarkMotion(Mesh& out,const City& city,V3 observer,double time,int detai
             reserveSwitches(g.local(reserveBank,-Pi*.5f),time,close);
     }
 }
+
+void quayCrane(Geo g,int index,int detail) {crane(g,index,detail);}
 
 void landmarkGeometry(Tile& out,const Lot& lot,int detail) {
     Geo g{out.mesh,pose(lot.base,lot.yaw)};

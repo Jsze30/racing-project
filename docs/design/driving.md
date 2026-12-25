@@ -54,7 +54,8 @@ Preserve vertical coverage on wider screens and widen vertically on narrow scree
 Keep the rear tires in frame and the roof below the horizon, with a clear view of the next stop line on approach.
 Blend body yaw toward travel yaw from 3 to 18 m/s forward speed, limiting the shortest signed difference to ±18° and using body yaw in reverse.
 Apply critically damped springs `a = ω²(target - value) - 2ωv` to height and unwrapped yaw with ω of 22 and 16 rad/s respectively.
-Above 3 m/s, hold the last stable travel heading through spins exceeding 60° of sideslip until slip drops below 30° or the vehicle slows.
+In a drift look along the path and up to 19° into the bend, through a full spin too, and swing behind the car at no more than about 180°/s when it drives off another way.
+Keep the rear axle in the middle of the picture, and move on to the middle of the car as it turns from 45° to 135° away from the view.
 Follow 15% of bike lean up to 6° in chase and 35% up to 15° in cockpit.
 Near a lamp post, ease the chase camera to one side and keep that side through an orbit.
 Sweep a 0.15 m sphere from the vehicle center at seat height to the desired lens, ignoring the player and retracting immediately to 0.03 m before contact.

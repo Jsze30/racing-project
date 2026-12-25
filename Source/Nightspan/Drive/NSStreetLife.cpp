@@ -977,6 +977,18 @@ void forecourt(const Footprint& seat,auto& submit) {
                 lab ? Shift::Ticket : zone==Zone::Northline ? Shift::Linen : Shift::Case});
 }
 
+// People stroll along both sides of the ways through the blocks.
+void passersby(const Lot& lane,auto& submit) {
+    if (lane.use!=Lot::Use::Alley || lane.size.y<6 || lane.size.x<14) return;
+    const Frame way=pose(lane.base,lane.yaw);
+    for (float side:{-1.f,1.f}) {
+        const unsigned seed=mixBits(lane.seed+(side>0));
+        if (seed%4==0) continue;
+        const auto task=seed%7==1 ? Shift::Case : lane.zone==Zone::Kiln && seed%7==2 ? Shift::Returns : Shift::Idle;
+        submit({way.point({0,side*(lane.size.y*.5f-.85f),0}),lane.yaw+Pi*.5f,std::min(24.f,lane.size.x-4),seed,lane.zone,false,task,.008f});
+    }
+}
+
 // Only after packing, use the ground beside the market power cabinets.
 // Keep the east end of Lantern Road clear for the Ballast Cut approach.
 void marketShift(const Footprint& fixture,auto& submit) {
@@ -1067,6 +1079,7 @@ void streetLife(Mesh& out,const City& city,V3 focus,double time,int detail) {
                     marketShift(fixture,submit);
                 else yardShift(cell->second,fixture,focus,radius,submit);
             }
+            for (const Lot& yard:cell->second.yards) passersby(yard,submit);
             for (int id:cell->second.lots) {
                 const Lot& lot=city.lots[id];
                 if (len2(lot.base-focus)>=reach*reach) continue;

@@ -52,18 +52,18 @@ static bool lotsConflict(const Lot& a,V2 front,const Lot& b) {
     return parcelsOverlap(b.base.xy()-a.base.xy(),front,a.size,dir(b.yaw),b.size,gap);
 }
 
-static bool dryFootprint(const Lot& lot,V2 front) {
+static bool dryFootprint(const Lot& lot,V2 front,V2 edge={3200,2700}) {
     V2 center=lot.base.xy();
     if (waterAt(center) || zoneAt(center)!=lot.zone) return false;
     // Check the complete perimeter with a dry strip wide enough to catch
     // re-entrant quay corners even between successive samples.
     V2 side=right(front);
     V2 x=front*(lot.size.x*.5f+3), y=side*(lot.size.y*.5f+3);
-    auto dryEdge=[](V2 middle,V2 half) {
+    auto dryEdge=[edge](V2 middle,V2 half) {
         int steps=static_cast<int>(std::ceil(len(half)/2));
         for (int i=0;i<=steps;++i) {
             V2 p=middle+half*(2.f*i/steps-1);
-            if (std::abs(p.x)>3200 || std::abs(p.y)>2700 || waterAt(p)) return false;
+            if (std::abs(p.x)>edge.x || std::abs(p.y)>edge.y || waterAt(p)) return false;
         }
         return true;
     };
@@ -189,13 +189,20 @@ static float spanSearchRadius(const City& city) {
 static constexpr float infillTop=12.f, roofGap=4.f;
 
 static float clearanceTop(const Lot& lot) {
-    return lot.base.z+std::max(lot.height,infillTop)+roofGap;
+    return lot.base.z+(lot.use==Lot::Use::Works ? lot.height : std::max(lot.height,infillTop))+roofGap;
 }
 
 static bool clearOfStreet(const City& city,const Cell& cell,const Lot& lot,V2 front,const Road* entrance=nullptr) {
+    const float size=len(lot.size);
     for (Span span : cell.spans) {
         const Road& road=city.roads[span.road];
         if (&road==entrance) continue;
+        // Trees grow on the hill above a tunnel.
+        if (road.deck==Deck::Tunnel && lot.use==Lot::Use::Green && lot.base.z>road.path[span.segment].z+20) continue;
+        // Most spans of a cell are out of reach of any test below.
+        const V2 from=road.path[span.segment].xy(),to=road.path[span.segment+1].xy();
+        const float reach=streetReserve(road)*std::sqrt(2.f)+.5f*(road.arc[span.segment+1]-road.arc[span.segment]+size)+1;
+        if (len2((from+to)*.5f-lot.base.xy())>reach*reach) continue;
         if (road.deck==Deck::Viaduct && lot.landmark==Landmark::None) {
             // Bound the entire banked span, including portal beams and braces.
             const float low=std::min(road.path[span.segment].z,road.path[span.segment+1].z);
@@ -429,16 +436,21 @@ static void placeLots(City& city,const auto& reserved) {
     std::sort(city.lots.begin(),city.lots.end(),[&](const Lot& a,const Lot& b){ return key(a)<key(b); });
 }
 
+// The walls and lamps of a deep tunnel are in nobody's way on the ground.
+static bool sunken(const Footprint& fixture) {
+    return fixture.base.z+fixture.height<terrainAt(fixture.base.xy())-4;
+}
+
 // Street hardware is indexed by its generator's cell, sometimes a long way
 // from the object. Bucket the actual extents once for the five packing passes.
 class YardIndex {
     struct Reservation {
         V2 center,front,size;
-        float gap,bottom;
+        float gap,bottom,top;
         bool buildingsOnly;
     };
     static constexpr float shopProjection=3.2f;
-    static constexpr int pitch=16, columns=6400/pitch, rows=5408/pitch;
+    static constexpr int pitch=16, columns=6528/pitch, rows=5408/pitch; // The last cells reach past the city's edge.
     std::vector<std::vector<int>> buckets{columns*rows};
     std::vector<Reservation> occupied;
 
@@ -462,23 +474,41 @@ public:
         // Expand the candidate in its own axes, including a millimetre
         // for rounding near a shared edge at world scale.
         gap+=.001f;
-        occupied.push_back({center,front,box.size,gap,box.base.z,buildingsOnly});
+        occupied.push_back({center,front,box.size,gap,box.base.z,box.base.z+box.height,buildingsOnly});
         visit(center,front,box.size,gap*std::sqrt(2.f),[&](int bucket) {
             buckets[bucket].push_back(id);
             return false;
         });
     }
 
-    bool blocked(V2 center,V2 front,V2 size,float top,bool building=false) const {
+    // New planting may close in around a tree or a post that already stands, and grow over the
+    // lining of a tunnel twelve metres and more below its roots.
+    bool blocked(V2 center,V2 front,V2 size,float top,bool building=false,bool planting=false) const {
         return visit(center,front,size,0,[&](int bucket) {
             for (int id:buckets[bucket]) {
                 const auto& item=occupied[id];
                 if (item.bottom>top || (item.buildingsOnly && !building)) continue;
+                if (planting && (std::max(item.size.x,item.size.y)<1.3f || item.top<top-30)) continue;
                 V2 padded=size+V2{2*item.gap,2*item.gap};
                 if (parcelsOverlap(item.center-center,front,padded,item.front,item.size,0)) return true;
             }
             return false;
         });
+    }
+
+    // Every reservation that may touch a site, grown by its own clearance.
+    void each(V2 center,V2 front,V2 size,auto visitItem) const {
+        std::vector<int> near;
+        visit(center,front,size,0,[&](int bucket) {
+            near.insert(near.end(),buckets[bucket].begin(),buckets[bucket].end());
+            return false;
+        });
+        std::sort(near.begin(),near.end());
+        near.erase(std::unique(near.begin(),near.end()),near.end());
+        for (int id:near) {
+            const auto& item=occupied[id];
+            visitItem(item.center,item.front,item.size+V2{2*item.gap,2*item.gap},item.bottom,item.buildingsOnly);
+        }
     }
 
     void building(const Lot& lot) {
@@ -495,6 +525,17 @@ public:
         std::vector<Footprint> courts;
         reserveForecourts(city,courts);
         for (const Footprint& box:courts) add(box,shopProjection);
+        // The way in from the street, the run-up with its ramp, the flight with the landing, and the ground to drive on.
+        for (const Jump& jump:Jumps) {
+            if (jump.landing.length<=0) continue;
+            const float foot=jump.length+jump.landing.end();
+            const auto keep=[&](V2 a,V2 b,float width) {add({{(a+b)*.5f,Shelf},{len(b-a),width},heading(b-a)},shopProjection);};
+            const auto along=[&](float s) {return jump.at(s).xy();};
+            keep(jump.entrance,along(-jump.runup),10);
+            keep(along(-jump.runup),along(jump.length),jump.width);
+            keep(along(jump.length),along(foot),jump.landing.width);
+            keep(along(foot),along(foot+Landing::runout),Landing::lane);
+        }
     }
 
     void reserveYards(const City& city) {
@@ -504,7 +545,7 @@ public:
         for (const Lot& lot:city.lots) building(lot);
         for (const auto& [key,cell]:city.cells) {
             for (const Lot& tower:cell.towers) add(tower,1.35f);
-            for (const Footprint& fixture:cell.fixtures) add(fixture,.85f);
+            for (const Footprint& fixture:cell.fixtures) if (!sunken(fixture)) add(fixture,.85f);
         }
         std::vector<Footprint> reserved;
         reserveWalks(city,reserved);
@@ -516,6 +557,22 @@ public:
         for (const Footprint& box:reserved) add(box,.12f);
         for (const StorySite& site:stories()) add({site.p,{22,22}},.12f);
         add({city.garage.p,{160,145}},.12f);
+    }
+
+    void reservePeaks(const City& city) {
+        Tile plan;
+        Cell peaks;
+        plan.mesh.layout=&peaks;
+        for (const auto& [key,cell]:city.cells) {
+            // With no background towers in this cell the skyline generator
+            // yields only the named peaks. Allow for their inset ground floors,
+            // projecting upper works and eight-metre service apron.
+            peaks.x=cell.x;
+            peaks.y=cell.y;
+            peaks.fixtures.clear();
+            skylineGeometry(plan,city,peaks,0);
+            for (const Footprint& f:peaks.fixtures) add(f,24,true);
+        }
     }
 };
 
@@ -596,7 +653,7 @@ static bool yardAllowed(Lot::Use use,V2 p,Zone zone,std::uint32_t group) {
         return (zone==Zone::Kiln || zone==Zone::Breakwater || zone==Zone::WestQuay) && group%7!=4;
     case Lot::Use::Parking: return zone!=Zone::Lantern && group%4!=2;
     case Lot::Use::Court: case Lot::Use::Alley: return true;
-    case Lot::Use::Building: return false;
+    case Lot::Use::Building: case Lot::Use::Green: case Lot::Use::Works: return false;
     }
     return false;
 }
@@ -684,9 +741,7 @@ static bool placeWing(City& city,YardIndex& index,float reach,const Lot& mouth,L
 
 static void innerLots(City& city,YardIndex& index,float reach) {
     std::vector<const Lot*> mouths;
-    Tile plan;
-    Cell peaks;
-    plan.mesh.layout=&peaks;
+    index.reservePeaks(city);
     for (const auto& [key,cell]:city.cells) {
         for (const Lot& yard:cell.yards) {
             if (yard.use!=Lot::Use::Alley && yard.use!=Lot::Use::Court) continue;
@@ -697,14 +752,6 @@ static void innerLots(City& city,YardIndex& index,float reach) {
             V2 center=yard.base.xy()-dir(yard.yaw)*(.5f*(yard.size.x+run));
             index.add({{center,yard.base.z},{run,alleyWidth},yard.yaw},0,true);
         }
-        // With no background towers in this cell the skyline generator
-        // yields only the named peaks. Allow for their inset ground floors,
-        // projecting upper works and eight-metre service apron.
-        peaks.x=cell.x;
-        peaks.y=cell.y;
-        peaks.fixtures.clear();
-        skylineGeometry(plan,city,peaks,0);
-        for (const Footprint& f:peaks.fixtures) index.add(f,24,true);
     }
     auto order=[](const Lot* lot) {
         return std::tuple{lot->use!=Lot::Use::Alley,lot->base.y,lot->base.x};
@@ -829,5 +876,685 @@ void buildYards(City& city) {
         pack(Lot::Use::Alley,{13,alleyWidth},4,perimeter);
     }
     innerLots(city,index,reach);
+}
+
+// The ground inside one closed block, in whole metres along its streets. It only
+// proposes sites. Each of them still passes the exact checks used above.
+class BlockGrid {
+public:
+    enum Layer { Shut, Kept, Low, Wall, Layers, Out=Layers };
+    struct Box { int x0,y0,x1,y1; };
+    V2 origin,axis{1,0};
+    int w=0,h=0;
+
+    explicit BlockGrid(std::span<const V2> outline) {
+        float longest=0;
+        V2 a=outline.back(),lo{1e9f,1e9f},hi{-1e9f,-1e9f};
+        for (V2 b:outline) {
+            if (len2(b-a)>longest) {
+                longest=len2(b-a);
+                axis=unit(b-a);
+            }
+            a=b;
+        }
+        if (std::abs(axis.x)<std::abs(axis.y)) axis={axis.y,-axis.x};
+        if (axis.x<0) axis=-axis;
+        std::vector<V2> shape;
+        for (V2 p:outline) {
+            const V2 q=shape.emplace_back(local(p));
+            lo={std::min(lo.x,q.x),std::min(lo.y,q.y)};
+            hi={std::max(hi.x,q.x),std::max(hi.y,q.y)};
+        }
+        origin=world(lo);
+        w=int(std::ceil(hi.x-lo.x));
+        h=int(std::ceil(hi.y-lo.y));
+        cells.assign(std::size_t(w*h),1<<Shut|1<<Out);
+        std::vector<float> cuts;
+        for (int y=0;y<h;++y) {
+            cuts.clear();
+            const float row=lo.y+y+.5f;
+            V2 p=shape.back();
+            for (V2 q:shape) {
+                if ((p.y<=row)!=(q.y<=row)) cuts.push_back(p.x+(q.x-p.x)*(row-p.y)/(q.y-p.y)-lo.x);
+                p=q;
+            }
+            std::sort(cuts.begin(),cuts.end());
+            for (std::size_t i=1;i<cuts.size();i+=2)
+                for (int x=int(std::ceil(cuts[i-1]));x<int(cuts[i]);++x) cells[std::size_t(y*w+x)]=0;
+        }
+    }
+
+    V2 world(V2 p) const { return origin+axis*p.x+right(axis)*p.y; }
+    V2 local(V2 p) const { return {dot(p-origin,axis),cross(axis,p-origin)}; }
+    bool has(int x,int y,Layer layer) const { return cells[std::size_t(y*w+x)]>>layer&1; }
+    bool outside(int x,int y) const { return x<0 || y<0 || x>=w || y>=h || has(x,y,Out); }
+
+    // Cover every cell that a convex shape in grid coordinates touches.
+    void mark(Layer layer,std::span<const V2> shape) {
+        float top=1e9f,bottom=-1e9f;
+        for (V2 p:shape) {
+            top=std::min(top,p.y);
+            bottom=std::max(bottom,p.y);
+        }
+        for (int y=std::max(0,int(std::floor(top)));y<std::min(float(h),bottom);++y) {
+            float left=1e9f,rightmost=-1e9f;
+            V2 a=shape.back();
+            for (V2 b:shape) {
+                const V2 p=a.y<b.y ? a : b,q=a.y<b.y ? b : a;
+                a=b;
+                if (q.y<y || p.y>y+1) continue;
+                for (float v:{float(y),y+1.f}) {
+                    const float t=q.y>p.y ? sat((v-p.y)/(q.y-p.y)) : v>y ? 1.f : 0.f;
+                    left=std::min(left,lerp(p.x,q.x,t));
+                    rightmost=std::max(rightmost,lerp(p.x,q.x,t));
+                }
+            }
+            for (int x=std::max(0,int(std::floor(left)));x<std::min(float(w),rightmost);++x)
+                cells[std::size_t(y*w+x)]|=std::uint8_t(1<<layer);
+        }
+    }
+
+    void mark(Layer layer,V2 center,V2 front,V2 size) {
+        const V2 p=local(center),f{dot(front,axis),cross(axis,front)};
+        const V2 x=f*(size.x*.5f),y=right(f)*(size.y*.5f);
+        const std::array shape{p-x-y,p+x-y,p+x+y,p-x+y};
+        mark(layer,shape);
+    }
+
+    void total() {
+        for (int layer=0;layer<Layers;++layer) {
+            auto& sum=sums[std::size_t(layer)];
+            sum.assign(std::size_t((w+1)*(h+1)),0);
+            for (int y=0;y<h;++y) {
+                int row=0;
+                for (int x=0;x<w;++x) {
+                    row+=has(x,y,Layer(layer));
+                    sum[std::size_t((y+1)*(w+1)+x+1)]=sum[std::size_t(y*(w+1)+x+1)]+row;
+                }
+            }
+        }
+    }
+
+    bool clear(Layer layer,Box b) const {
+        const int x0=std::max(b.x0,0),y0=std::max(b.y0,0),x1=std::min(b.x1,w),y1=std::min(b.y1,h);
+        // Beyond the block there is only the street, so nothing solid but no site either.
+        if (layer!=Wall && (x0!=b.x0 || y0!=b.y0 || x1!=b.x1 || y1!=b.y1)) return false;
+        if (x0>=x1 || y0>=y1) return true;
+        const auto& sum=sums[std::size_t(layer)];
+        const auto at=[&](int x,int y) { return sum[std::size_t(y*(w+1)+x)]; };
+        return at(x1,y1)-at(x0,y1)-at(x1,y0)+at(x0,y0)==0;
+    }
+
+private:
+    std::vector<std::uint8_t> cells;
+    std::array<std::vector<int>,Layers> sums;
+};
+
+// How a district builds behind its streets: metres from wall to wall across a lane,
+// the usual depth of a row, and the space between two neighbours.
+struct InnerFabric { int lane,depth,gap; };
+static constexpr InnerFabric innerFabric(Zone zone) {
+    switch (zone) {
+    case Zone::Lantern: return {10,21,2};
+    case Zone::WestQuay: return {13,27,2};
+    case Zone::Kiln: case Zone::Breakwater: return {16,33,6};
+    case Zone::Helix: return {18,30,13};
+    default: return {13,30,2};
+    }
+}
+
+class BlockPlan {
+    using Box=BlockGrid::Box;
+    // A lane follows the grid. `upright` runs along its second axis.
+    struct Lane { bool upright; int at,from,to; };
+    static constexpr int smallest=12, passage=4, drive=7, corner=11, alley=8;
+
+    City& city;
+    YardIndex& index;
+    BlockGrid grid;
+    const float reach;
+    Zone zone;
+    InnerFabric fabric;
+    Rng rng;
+    float rise;
+    const Road* bore=nullptr; // Passes far below the block.
+    std::vector<Lane> lanes;
+    std::vector<Box> corridors,sites,places;
+    std::vector<V2> furniture; // On the pavements around the block.
+
+    static bool meet(Box a,Box b) { return a.x0<b.x1 && b.x0<a.x1 && a.y0<b.y1 && b.y0<a.y1; }
+    static Box grow(Box b,int m) { return {b.x0-m,b.y0-m,b.x1+m,b.y1+m}; }
+    // From a line along the grid, a..b metres along it and near..far metres to one side.
+    static Box plot(bool upright,int line,int sign,int a,int b,int near,int far) {
+        const int lo=line+(sign>0 ? near : -far),hi=line+(sign>0 ? far : -near);
+        return upright ? Box{lo,a,hi,b} : Box{a,lo,b,hi};
+    }
+
+    void survey() {
+        const V2 size{float(grid.w),float(grid.h)},middle=grid.world(size*.5f);
+        index.each(middle,grid.axis,size,[&](V2 center,V2 front,V2 taken,float bottom,bool buildingsOnly) {
+            grid.mark(bottom>terrainAt(center)+infillTop+roofGap ? BlockGrid::Low :
+                      buildingsOnly ? BlockGrid::Kept : BlockGrid::Shut,center,front,taken);
+        });
+        const float search=.5f*len(size)+reach;
+        for (int cy=cellCoord(middle.y-search);cy<=cellCoord(middle.y+search);++cy)
+            for (int cx=cellCoord(middle.x-search);cx<=cellCoord(middle.x+search);++cx) {
+                const auto cell=city.cells.find(cellKey(cx,cy));
+                if (cell==city.cells.end()) continue;
+                for (Span span:cell->second.spans) street(span);
+                for (int id:cell->second.lots) {
+                    const Lot& lot=city.lots[id];
+                    // Shop windows stand a metre out from the wall.
+                    if (lot.landmark==Landmark::None)
+                        grid.mark(BlockGrid::Wall,lot.base.xy()+dir(lot.yaw)*.5f,dir(lot.yaw),lot.size+V2{1,0});
+                }
+                for (const Footprint& f:cell->second.fixtures) {
+                    if (f.base.z>=terrainAt(f.base.xy())+2.5f || sunken(f)) continue;
+                    if (f.fixture==Fixture::Solid) grid.mark(BlockGrid::Wall,f.base.xy(),dir(f.yaw),f.size);
+                    const V2 p=grid.local(f.base.xy());
+                    if (p.x>-9 && p.y>-9 && p.x<grid.w+9 && p.y<grid.h+9 && grid.outside(int(std::floor(p.x)),int(std::floor(p.y))))
+                        furniture.push_back(p);
+                }
+                for (const Lot& yard:cell->second.yards) {
+                    // Alleys and courts keep four metres free along the middle.
+                    const V2 front=dir(yard.yaw),side=right(front);
+                    if (yard.use!=Lot::Use::Alley && yard.use!=Lot::Use::Court) {
+                        grid.mark(BlockGrid::Wall,yard.base.xy(),front,yard.size);
+                        continue;
+                    }
+                    const float strip=.5f*yard.size.y-2;
+                    for (float sign:{-1.f,1.f})
+                        grid.mark(BlockGrid::Wall,yard.base.xy()+side*(sign*(2+strip*.5f)),front,{yard.size.x,strip});
+                }
+            }
+        grid.total();
+    }
+
+    void street(Span span) {
+        const Road& road=city.roads[span.road];
+        const V3 from=road.path[span.segment],to=road.path[span.segment+1];
+        const float c=streetReserve(road),ground=terrainAt(((from+to)*.5f).xy());
+        // Twelve metres hold the road, its lining and enough soil to build on.
+        if (road.deck==Deck::Tunnel && std::max(from.z,to.z)+12<ground) {
+            bore=&road;
+            return;
+        }
+        const bool high=road.deck==Deck::Viaduct && std::min(from.z,to.z)-6>=ground+infillTop+roofGap;
+        const auto layer=high ? BlockGrid::Low : BlockGrid::Shut;
+        V2 a=grid.local(from.xy()),b=grid.local(to.xy());
+        if (b.x<a.x) std::swap(a,b);
+        // The reach of cutsLot is square in the axes of the lot.
+        const float up=b.y<a.y ? -c : c;
+        const std::array band{a+V2{-c,up},a+V2{-c,-up},a+V2{c,-up},b+V2{c,-up},b+V2{c,up},b+V2{-c,up}};
+        grid.mark(layer,band);
+        grid.mark(layer,((from+to)*.5f).xy(),unit((to-from).xy(),V2{1,0}),{len((to-from).xy())+2*c+.25f,2*c+.25f});
+    }
+
+    // Whether lamps, benches or stops stand on the pavement in front of a lane.
+    bool obstructed(bool upright,int at,int end,bool last) const {
+        return std::any_of(furniture.begin(),furniture.end(),[&](V2 p) {
+            const float ahead=((upright ? p.y : p.x)-end)*(last ? 1.f : -1.f);
+            return std::abs((upright ? p.x : p.y)-at-.5f)<4.6f && ahead>-1 && ahead<9;
+        });
+    }
+
+    // Lay the lanes that open the most land, best first. Line them up with the ways in
+    // from the street where that costs little, and cut long rows with cross lanes.
+    void layLanes() {
+        // Two metres are fine enough to choose them. The rows measure the land again.
+        const int w=grid.w/2,h=grid.h/2,half=fabric.lane/2,depth=fabric.depth;
+        std::vector<std::uint8_t> land(std::size_t(w*h));
+        std::array<std::vector<std::uint8_t>,2> passable;
+        for (auto& p:passable) p.resize(land.size());
+        for (int y=0;y<h;++y) for (int x=0;x<w;++x) {
+            const Box spot{2*x,2*y,2*x+2,2*y+2};
+            const auto i=std::size_t(y*w+x);
+            land[i]=grid.clear(BlockGrid::Shut,spot) && grid.clear(BlockGrid::Kept,spot);
+            if (grid.outside(2*x,2*y)) continue;
+            passable[0][i]=grid.clear(BlockGrid::Wall,plot(false,2*y,1,2*x,2*x+2,-3,drive-3));
+            passable[1][i]=grid.clear(BlockGrid::Wall,plot(true,2*x,1,2*y,2*y+2,-3,drive-3));
+        }
+        std::array<std::vector<std::uint8_t>,4> room;
+        for (auto& r:room) r.resize(land.size());
+        unsigned entered=0;
+        // A strip too thin for one more row behind this one is wasted ground.
+        const auto served=[&](int free) {
+            if (free<smallest+passage) return 0.f;
+            const int spare=free-passage-depth;
+            return spare<=0 ? float(free-passage) : depth-(spare<smallest+passage ? .5f*spare : 0.f);
+        };
+        for (int round=0;round<10;++round) {
+            measure(land,room,w,h);
+            const bool crossed=std::any_of(lanes.begin(),lanes.end(),[&](const Lane& l) { return l.upright!=lanes[0].upright; });
+            const float least=round && !crossed ? -1e9f : 20.f*depth;
+            float best=least;
+            Lane pick{};
+            unsigned sides=0;
+            for (bool upright:{false,true}) {
+                if (round && !crossed && upright==lanes[0].upright && best>least) continue;
+                const int across=2*(upright ? w : h),along=2*(upright ? h : w);
+                const auto cell=[&](int p,int a) { return std::size_t(upright ? a/2*w+p/2 : p/2*w+a/2); };
+                const auto out=[&](int p,int a) { return upright ? grid.outside(p,a) : grid.outside(a,p); };
+                const auto open=[&](int p,int a) { return a<along && passable[upright][cell(p,a)]; };
+                for (int p=(half+3)/2*2;p<across-half-2;p+=2) {
+                    for (int a=0;a<along;) {
+                        if (!open(p,a)) {
+                            a+=2;
+                            continue;
+                        }
+                        const int start=a;
+                        int first=-1,last=-1;
+                        float gain=0;
+                        for (;open(p,a);a+=2) {
+                            const float both=served(room[upright ? 0 : 2][cell(p-half,a)])+served(room[upright ? 1 : 3][cell(p+half+1,a)]);
+                            if (both<=0) continue;
+                            if (first<0) first=a;
+                            last=a+2;
+                            gain+=2*both;
+                        }
+                        const int stop=a;
+                        int from=first<0 ? stop : first,to=last<0 ? start : last;
+                        unsigned ends=0;
+                        for (int end:{0,1}) {
+                            int b=end ? stop : start-1;
+                            const unsigned side=1u<<(2*upright+end);
+                            const float value=(entered&side ? 14.f : 40.f)*depth;
+                            if (out(p,b)) {
+                                ends|=side;
+                                gain+=obstructed(upright,p,b,end) ? .2f*value : value;
+                                (end ? to : from)=end ? stop : start;
+                                continue;
+                            }
+                            // An alley or a court is a narrow way in.
+                            while (!out(p,b) && grid.clear(BlockGrid::Wall,plot(upright,p,1,b,b+1,-2,2))) b+=end ? 1 : -1;
+                            if (!out(p,b)) continue;
+                            gain+=.5f*value;
+                            (end ? to : from)=end ? stop : start;
+                        }
+                        bool apart=true,joined=false;
+                        for (const Lane& other:lanes) {
+                            if (other.upright==upright) {
+                                if (std::abs(other.at-p)<fabric.lane+smallest+2 && other.from<to && from<other.to) apart=false;
+                                continue;
+                            }
+                            if (other.at<start || other.at>=stop || p<other.from || p>=other.to) continue;
+                            joined=true;
+                            from=std::min(from,std::max(start,other.at-half));
+                            to=std::max(to,std::min(stop,other.at+half));
+                            int nearest=std::min(p-other.from,other.to-p);
+                            for (const Lane& third:lanes)
+                                if (third.upright==upright && other.at>=third.from && other.at<third.to) nearest=std::min(nearest,std::abs(third.at-p));
+                            gain+=(nearest>=2*depth ? 14.f : nearest>=depth ? 5.f : -12.f)*depth;
+                        }
+                        gain-=.25f*fabric.lane*(to-from);
+                        if (!apart || to-from<24 || gain<=best || (round && !crossed && !joined && upright!=lanes[0].upright)) continue;
+                        best=gain;
+                        pick={upright,p,from,to};
+                        sides=ends;
+                    }
+                }
+            }
+            if (best<=least) break;
+            entered|=sides;
+            lanes.push_back(pick);
+            corridors.push_back(plot(pick.upright,pick.at,1,pick.from,pick.to,-half,fabric.lane-half));
+            for (int a=pick.from/2*2;a<std::min(pick.to,2*(pick.upright ? h : w));a+=2) for (int sign:{-1,1}) {
+                const int p=(pick.at+sign*half+(sign>0))/2;
+                const int free=room[std::size_t(2*!pick.upright+(sign>0))][std::size_t(pick.upright ? a/2*w+p : p*w+a/2)];
+                const int row=free<smallest+passage ? 0 : free-passage-depth<smallest+passage ? free : depth+passage;
+                const Box taken=plot(pick.upright,pick.at,sign,a,a+2,-1,half+row);
+                for (int y=std::max(0,taken.y0/2);y<std::min(h,(taken.y1+1)/2);++y)
+                    for (int x=std::max(0,taken.x0/2);x<std::min(w,(taken.x1+1)/2);++x) land[std::size_t(y*w+x)]=0;
+            }
+        }
+    }
+
+    // Free metres to the left of, right of, above and below each cell edge.
+    static void measure(const std::vector<std::uint8_t>& land,std::array<std::vector<std::uint8_t>,4>& room,int w,int h) {
+        const auto next=[](bool open,int run) { return std::uint8_t(open ? std::min(run+2,200) : 0); };
+        for (int y=0;y<h;++y) {
+            const auto row=std::size_t(y*w);
+            room[0][row]=0;
+            for (int x=1;x<w;++x) room[0][row+x]=next(land[row+x-1],room[0][row+x-1]);
+            int run=0;
+            for (int x=w-1;x>=0;--x) room[1][row+x]=std::uint8_t(run=next(land[row+x],run));
+            for (int x=0;x<w;++x) room[2][row+x]=y ? next(land[row-w+x],room[2][row-w+x]) : std::uint8_t(0);
+        }
+        for (int y=h-1;y>=0;--y) {
+            const auto row=std::size_t(y*w);
+            for (int x=0;x<w;++x) room[3][row+x]=next(land[row+x],y+1<h ? room[3][row+w+x] : 0);
+        }
+    }
+
+    // Shut layers hold for the walls. The passage around them only has to miss solid things.
+    bool vacant(Box box,Box around,bool building) const {
+        if (!grid.clear(BlockGrid::Shut,box) || (building && !grid.clear(BlockGrid::Kept,box)) ||
+            !grid.clear(BlockGrid::Wall,around)) return false;
+        const int apart=building ? std::max(0,fabric.gap-passage-2) : 0;
+        for (Box site:sites) if (meet(site,grow(around,apart))) return false;
+        return std::none_of(corridors.begin(),corridors.end(),[&](Box lane) { return meet(lane,box); });
+    }
+
+    // The exact rules of the street frontages and yards, in world space.
+    bool raise(Lot lot,Box box) {
+        const V2 p=lot.base.xy(),front=dir(lot.yaw);
+        const bool building=lot.use==Lot::Use::Infill;
+        lot.base.z=terrainAt(p);
+        if (!dryFootprint(lot,front) || !preservesViews(lot,front,city.garage.p.xy())) return false;
+        if (building) {
+            frameExchange(lot,front);
+            if (lot.height<7 || !levelSite(lot,front)) return false;
+        } else {
+            float low=lot.base.z,high=low;
+            for (int i=-2;i<=2;++i) for (int j=-2;j<=2;++j) {
+                const float z=terrainAt(p+front*(lot.size.x*.25f*i)+right(front)*(lot.size.y*.25f*j));
+                low=std::min(low,z);
+                high=std::max(high,z);
+            }
+            // The paving follows the slope, so only keep it as gentle as in the older yards.
+            if (high-low>std::min(1.2f,.045f*std::max(lot.size.x,lot.size.y))) return false;
+        }
+        const float steps=building ? 2.2f : 0.f;
+        if (index.blocked(p+front*(steps*.5f),front,lot.size+V2{steps,0},clearanceTop(lot),building) ||
+            !yardClearOfStreets(city,lot,front,reach,bore)) return false;
+        Cell& owner=city.cells.at(cellKey(cellCoord(p.x),cellCoord(p.y)));
+        if (building) addInfill(city,owner,index,lot);
+        else {
+            lot.base.z+=Shelf-6;
+            owner.yards.push_back(lot);
+            index.add(lot,1.5f);
+        }
+        sites.push_back(box);
+        return true;
+    }
+
+    static std::uint32_t siteSeed(V2 p,Lot::Use use) {
+        return mixBits(mixBits(std::uint32_t(std::lround(p.x*10)))^std::uint32_t(std::lround(p.y*10))^std::uint32_t(use));
+    }
+
+    // Face the building towards the line that the box was plotted from.
+    Lot site(Box box,bool upright,int sign,Lot::Use use) const {
+        Lot lot;
+        const V2 size{float(box.x1-box.x0),float(box.y1-box.y0)};
+        const V2 p=grid.world(V2{box.x0+size.x*.5f,box.y0+size.y*.5f});
+        lot.base={p,terrainAt(p)};
+        lot.size=upright ? size : V2{size.y,size.x};
+        lot.yaw=heading((upright ? grid.axis : right(grid.axis))*float(-sign));
+        lot.zone=zoneAt(p);
+        lot.seed=siteSeed(p,use);
+        lot.use=use;
+        return lot;
+    }
+
+    bool house(Box box,Box around,bool upright,int sign,float previous) {
+        if (!vacant(box,around,true)) return false;
+        Lot lot=site(box,upright,sign,Lot::Use::Infill);
+        lot.height=streetLot(lot.base.xy(),lot.seed,previous,rise,false).height;
+        if (!grid.clear(BlockGrid::Low,box)) lot.height=infillHeight(lot);
+        const float roof=lot.zone==Zone::Lantern ? 12+3*float(lot.seed%5) : 26+2*float(lot.seed%18);
+        const float storey=lot.zone==Zone::Lantern ? 3.3f : lot.zone==Zone::WestQuay ? 3.6f : 3.9f;
+        if (lot.height>roof) lot.height-=storey*std::ceil((lot.height-roof)/storey);
+        return raise(lot,box);
+    }
+
+    // Straight fronts along a line, with as much depth as the ground behind them allows.
+    // Along a street, step back as far as its reserve demands and close up to the neighbours.
+    void packRow(bool upright,int line,int sign,int from,int to,bool street=false) {
+        float previous=0;
+        const int beside=street ? 2 : passage;
+        int end=-100;
+        for (int a=from,count=0;a+smallest<=to;) {
+            int back=0;
+            const auto least=[&] { return plot(upright,line,sign,a,a+smallest,back,back+smallest); };
+            while (street && back<14 && !grid.clear(BlockGrid::Shut,least())) ++back;
+            if (!grid.clear(BlockGrid::Shut,least())) {
+                ++a;
+                continue;
+            }
+            const Box spot=least();
+            const V2 p=grid.world({(spot.x0+spot.x1)*.5f,(spot.y0+spot.y1)*.5f});
+            const Lot model=streetLot(p,siteSeed(p,Lot::Use::Building),previous,rise,false);
+            const int usual=clamp(model.size.x,smallest,45),widest=clamp(model.size.y,smallest,36);
+            bool built=false;
+            for (int front=widest;front>=smallest && !built;front-=3) {
+                if (a+front>to) continue;
+                const auto body=[&](int depth) { return plot(upright,line,sign,a,a+front,back,back+depth); };
+                const auto around=[&](int depth) {
+                    return plot(upright,line,sign,std::max(a-beside,std::min(a,end+1)),a+front+beside,street ? 0 : -2,back+depth+passage);
+                };
+                int depth=45;
+                while (depth>=smallest && !vacant(body(depth),around(depth),true)) depth-=3;
+                if (depth<smallest) continue;
+                // Leave the rest to another row only if one fits.
+                if (street || depth-usual>=smallest+passage) depth=std::min(depth,usual);
+                built=house(body(depth),around(depth),upright,sign,previous);
+                if (!built) continue;
+                previous=city.lots.back().height;
+                end=a+front;
+                a=end+fabric.gap;
+                if (!street && fabric.gap<passage && ++count%2==0) a=end+alley;
+            }
+            if (!built) ++a;
+        }
+    }
+
+    bool place(Box box,bool upright,int sign) {
+        const bool cars=zone!=Zone::Lantern && rng.index(100)<(zone==Zone::Kiln ? 60 : 30);
+        if (!raise(site(box,upright,sign,cars ? Lot::Use::Parking : Lot::Use::Court),box)) return false;
+        places.push_back(box);
+        return true;
+    }
+
+    // One open place for every three hectares, the largest that fits where two lanes cross.
+    void openPlaces() {
+        const int area=grid.w*grid.h;
+        const float target=1.2f*clamp(area*.045f,480.f,1800.f);
+        struct Corner { Box box; int size; bool upright; int sign; };
+        std::vector<Corner> corners;
+        for (const Lane& a:lanes) for (const Lane& b:lanes) {
+            if (!a.upright || b.upright || a.at<b.from || a.at>=b.to || b.at<a.from || b.at>=a.to) continue;
+            for (int sx:{-1,1}) for (int sy:{-1,1})
+                for (int dx=16;dx<=64;dx+=4) for (int dy=16;dy<=64;dy+=4) {
+                    if (dx*dy>target || std::max(dx,dy)>2*std::min(dx,dy) || std::min(dx,dy)>48) continue;
+                    const int x=a.at+sx*(fabric.lane/2+1),y=b.at+sy*(fabric.lane/2+1);
+                    const Box box{sx>0 ? x : x-dx,sy>0 ? y : y-dy,sx>0 ? x+dx : x,sy>0 ? y+dy : y};
+                    if (vacant(box,grow(box,2),false)) corners.push_back({box,dx*dy,dx>=dy,dx>=dy ? sx : sy});
+                }
+        }
+        std::stable_sort(corners.begin(),corners.end(),[](const Corner& a,const Corner& b) { return a.size>b.size; });
+        std::size_t wanted=std::size_t(std::max(1,area/30000));
+        for (const Corner& c:corners) {
+            if (places.size()==wanted) break;
+            if (std::none_of(places.begin(),places.end(),[&](Box p) { return meet(grow(p,50),c.box); })) place(c.box,c.upright,c.sign);
+        }
+    }
+
+    // Where a rule keeps buildings out, a square takes the ground.
+    void fillPlaces() {
+        static constexpr std::array<V2,6> sizes{{{48,36},{36,28},{28,20},{20,20},{20,16},{16,16}}};
+        for (V2 size:sizes) for (bool upright:{false,true}) {
+            const int dx=int(upright ? size.x : size.y),dy=int(upright ? size.y : size.x);
+            for (int y=2;y+dy<=grid.h;y+=4) for (int x=2;x+dx<=grid.w;x+=4) {
+                const Box box{x,y,x+dx,y+dy};
+                if (vacant(box,grow(box,2),false)) place(box,upright,1);
+            }
+        }
+    }
+
+    // Whatever is still wide open takes a building that a car can drive around.
+    void closeGaps() {
+        static constexpr std::array<V2,7> sizes{{{36,30},{30,24},{24,24},{24,18},{18,18},{18,12},{12,12}}};
+        for (V2 size:sizes) {
+            if (size.y>fabric.depth) continue;
+            for (int y=2;y+smallest<=grid.h;y+=3) for (int x=2;x+smallest<=grid.w;x+=3) {
+                if (!grid.clear(BlockGrid::Shut,{x,y,x+smallest,y+smallest})) continue;
+                int widest=0,pick=-1;
+                Box found{};
+                for (int side=0;side<4;++side) {
+                    const bool upright=side<2;
+                    const int sign=side%2 ? 1 : -1,dx=int(upright ? size.x : size.y),dy=int(upright ? size.y : size.x);
+                    const Box box{x,y,x+dx,y+dy};
+                    if (!vacant(box,grow(box,passage),true)) continue;
+                    // Look out over the widest free ground.
+                    const int face=upright ? (sign>0 ? x : x+dx) : (sign>0 ? y : y+dy);
+                    int view=6;
+                    while (view<=30 && vacantAhead(plot(upright,face,-sign,upright ? y : x,upright ? y+dy : x+dx,0,view))) view+=6;
+                    if (view>widest) {
+                        widest=view;
+                        pick=side;
+                        found=box;
+                    }
+                }
+                if (pick>=0 && widest>6) house(found,grow(found,passage),pick<2,pick%2 ? 1 : -1,0);
+            }
+        }
+    }
+
+    // The small yards of the streets line the lanes as well: truck bays, parked cars, counters
+    // and gardens, and alleys in the passages between the houses.
+    void furnish() {
+        struct Kind { Lot::Use use; int depth,width,apart; };
+        static constexpr std::array<Kind,4> kinds{{{Lot::Use::Loading,16,12,30},{Lot::Use::Parking,12,15,40},
+                                                    {Lot::Use::Court,7,11,20},{Lot::Use::Alley,13,5,8}}};
+        for (const Kind& kind:kinds) for (const Lane& lane:lanes) for (int sign:{-1,1}) {
+            const int line=lane.at+(sign>0 ? fabric.lane-fabric.lane/2 : -fabric.lane/2);
+            for (int a=lane.from;a+kind.width<=lane.to;++a) {
+                const Box box=plot(lane.upright,line,sign,a,a+kind.width,1,1+kind.depth);
+                if (!vacant(box,box,false)) continue;
+                Lot yard=site(box,lane.upright,sign,kind.use);
+                if (kind.use==Lot::Use::Alley) yard.size.y=alleyWidth;
+                if (yardAllowed(kind.use,yard.base.xy(),yard.zone,yard.seed) && raise(yard,box)) a+=kind.width+kind.apart;
+            }
+        }
+    }
+
+    // The free middle of every lane is an alley of its own. Where two lanes meet, the one that
+    // runs on goes first, and the older one at a crossing.
+    void pave() {
+        const auto through=[](const Lane& lane,const Lane& over) { return lane.from<=over.at-3 && lane.to>=over.at+drive-3; };
+        for (const Lane& lane:lanes) {
+            for (int a=lane.from,b=a;b<=lane.to;++b) {
+                const bool crossed=std::any_of(lanes.begin(),lanes.end(),[&](const Lane& over) {
+                    if (over.upright==lane.upright || b<over.at-3 || b>=over.at+drive-3 ||
+                        over.from>=lane.at+drive-3 || over.to<=lane.at-3) return false;
+                    const bool first=through(over,lane);
+                    return first==through(lane,over) ? &over<&lane : first;
+                });
+                if (b<lane.to && !crossed) continue;
+                // The far side of a junction is no lane yet.
+                const int run=b-a,parts=run>fabric.lane/2 ? (run+31)/32 : 0;
+                for (int k=0;k<parts;++k) {
+                    const Lot way=site(plot(lane.upright,lane.at,1,a+run*k/parts,a+run*(k+1)/parts,-3,drive-3),!lane.upright,1,Lot::Use::Alley);
+                    Cell& owner=city.cells.at(cellKey(cellCoord(way.base.x),cellCoord(way.base.y)));
+                    owner.yards.push_back(way);
+                    owner.yards.back().base.z+=Shelf-6;
+                }
+                a=b+1;
+            }
+        }
+    }
+
+    bool vacantAhead(Box box) const {
+        if (!grid.clear(BlockGrid::Wall,box)) return false;
+        return std::none_of(sites.begin(),sites.end(),[&](Box site) { return meet(site,box); });
+    }
+
+public:
+    BlockPlan(City& c,YardIndex& i,std::span<const V2> outline,float r)
+        : city(c),index(i),grid(outline),reach(r),
+          zone(zoneAt(grid.world(V2{float(grid.w),float(grid.h)}*.5f))),fabric(innerFabric(zone)),
+          rng{siteSeed(grid.origin,Lot::Use::Building)},rise(rng.range(.22f,1.18f)) {}
+
+    void build() {
+        if (grid.origin.y>CityEdge) return; // The Skyport's own loops.
+        survey();
+        layLanes();
+        for (bool upright:{false,true}) for (int sign:{-1,1}) {
+            const int across=upright ? grid.w : grid.h,along=upright ? grid.h : grid.w;
+            packRow(upright,sign>0 ? 0 : across,sign,corner,along-corner,true);
+        }
+        openPlaces();
+        for (std::size_t i=0;i<lanes.size();++i) {
+            const Lane lane=lanes[i];
+            packRow(lane.upright,lane.at-fabric.lane/2,-1,lane.from,lane.to);
+            packRow(lane.upright,lane.at+fabric.lane-fabric.lane/2,1,lane.from,lane.to);
+        }
+        closeGaps();
+        fillPlaces();
+        furnish();
+        pave();
+    }
+};
+
+void buildBlocks(City& city,const std::vector<std::vector<V2>>& outlines) {
+    YardIndex index(city);
+    index.reserveYards(city);
+    index.reservePeaks(city);
+    for (const auto& [key,cell]:city.cells)
+        for (const Lot& yard:cell.yards) index.add(yard,1.5f);
+    const float reach=spanSearchRadius(city)+.2f;
+    for (const auto& outline:outlines) BlockPlan(city,index,outline,reach).build();
+}
+
+// One slab carries a whole works site.
+static bool flatSite(const City& city,const Lot& lot,V2 front) {
+    const V2 half=lot.size*.5f;
+    const int nx=int(std::ceil(half.x/3)),ny=int(std::ceil(half.y/3));
+    for (int i=0;i<=nx;++i) for (int j=0;j<=ny;++j) {
+        const V2 p=lot.base.xy()+front*(lot.size.x*i/nx-half.x)+right(front)*(lot.size.y*j/ny-half.y);
+        if (std::abs(city.landHeight(p)-Shelf)>.05f) return false;
+    }
+    return true;
+}
+
+void OpenLand::keep(const Footprint& box) const { index.add(box,0); }
+
+bool OpenLand::place(Lot lot,float gap) const {
+    const V2 p=lot.base.xy(),front=dir(lot.yaw),half=lot.size*.5f;
+    const auto owner=city.cells.find(cellKey(cellCoord(p.x),cellCoord(p.y)));
+    if (owner==city.cells.end()) return false;
+    const bool building=lot.use==Lot::Use::Building || lot.use==Lot::Use::Infill,green=lot.use==Lot::Use::Green;
+    if (green) lot.height=14;
+    lot.zone=zoneAt(p);
+    lot.base.z=building ? terrainAt(p) : city.landHeight(p);
+    if (building) {
+        const float height=lot.height;
+        frameExchange(lot,front);
+        if (lot.height<std::min(height,7.f)) return false;
+    }
+    if (index.blocked(p,front,lot.size+V2{2*gap,2*gap},clearanceTop(lot),building,green)) return false;
+    // Every protected sight line runs from a deck, well above a parked truck.
+    const bool low=lot.use==Lot::Use::Works && lot.height<=5;
+    if (!yardClearOfStreets(city,lot,front,reach) || (!low && !preservesViews(lot,front,city.garage.p.xy()))) return false;
+    // Open land runs on to the foot of the hills, past the last street.
+    if (!dryFootprint(lot,front,{3327,2815}) || (!green && !levelSite(lot,front))) return false;
+    if (lot.use==Lot::Use::Works && !flatSite(city,lot,front)) return false;
+    // Closed blocks are laid out on their own. Test the edges as well as the corners.
+    for (int i=-1;i<=1;++i) for (int j=-1;j<=1;++j) {
+        const V2 q=p+front*(half.x*i)+right(front)*(half.y*j);
+        const auto cell=city.cells.find(cellKey(cellCoord(q.x),cellCoord(q.y)));
+        if (cell==city.cells.end() || cell->second.onPromenade(q)) return false;
+    }
+    if (building) addInfill(city,owner->second,index,lot);
+    else {
+        index.add(lot,1.5f);
+        owner->second.yards.push_back(lot);
+    }
+    return true;
+}
+
+void fillOpenLand(City& city) {
+    YardIndex index(city);
+    index.reserveYards(city);
+    for (const auto& [key,cell]:city.cells) for (const Lot& yard:cell.yards) index.add(yard,1.5f);
+    // A jump needs its run-up, the flight and the braking distance beyond.
+    constexpr float margin=12,landing=330;
+    for (const Jump& jump:Jumps) {
+        const float length=jump.runup+margin+landing;
+        index.add({{jump.toe.xy()+jump.direction*(landing-length*.5f),Shelf},{length,jump.width+9},heading(jump.direction)},0);
+    }
+    const OpenLand land{city,index,spanSearchRadius(city)+.2f};
+    westsideLots(land);
+    eastsideLots(land);
 }
 } // namespace night

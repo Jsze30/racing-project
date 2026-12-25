@@ -638,10 +638,7 @@ void insetLights(Geo g,const Cell& cell,int detail) {
     row(NorthLane+.5f,-990,1090,pitch,lit(0x3dff9a,3));
 }
 
-// Mown grass close to the driver. The turf's own color carries the distance.
 void blades(Geo g,const City& city,const Cell& cell) {
-    Rng rng{mixBits(cellKey(cell.x,cell.y)^0x6b1d5u)};
-    const V2 lo{cell.x*CellSize,cell.y*CellSize};
     const auto it=plan().cells.find(cellKey(cell.x,cell.y));
     const bool raceground=zoneAt(cellCenter(cell.x,cell.y))==Zone::Speedway;
     auto covered=[&](V2 p) {
@@ -671,16 +668,25 @@ void blades(Geo g,const City& city,const Cell& cell) {
         return road.distance<road.halfWidth+.5f && road.groundZ<Shelf+1;
     };
     // The Speedway's infield is all grass, so it gets by with fewer tufts.
-    const int tufts=raceground ? 900 : 5200;
+    grass(g,cell,raceground ? 900 : 5200,[&](V2 p,float& z) {
+        z=(raceground ? city.landHeight(p) : Shelf+rise(p))-.01f;
+        return !covered(p);
+    });
+}
+} // namespace
+
+void grass(Geo g,const Cell& cell,int tufts,const std::function<bool(V2,float&)>& grows) {
+    Rng rng{mixBits(cellKey(cell.x,cell.y)^0x6b1d5u)};
+    const V2 lo{cell.x*CellSize,cell.y*CellSize};
     for (int i=0;i<tufts;++i) {
         const V2 p=lo+V2{rng.value(),rng.value()}*CellSize;
         const float thick=patchy(p,19);
         const float size=rng.range(.05f,.11f)*(.8f+thick);
         const float turn=rng.range(0,Tau);
-        if (thick<.22f || covered(p)) continue;
+        float z;
+        if (thick<.22f || !grows(p,z)) continue;
         const Mat turf=airfieldTurf(p);
         const Mat blade{tint(turf.color,rng.range(1.1f,1.55f)),.7f};
-        const float z=(raceground ? city.landHeight(p) : Shelf+rise(p))-.01f;
         if (z<Shelf-1) continue;
         for (int k=0;k<3;++k) {
             const V2 d=dir(turn+k*2.1f);
@@ -694,7 +700,6 @@ void blades(Geo g,const City& city,const Cell& cell) {
         }
     }
 }
-} // namespace
 
 float patchy(V2 p,float scale) {
     p=p/scale;

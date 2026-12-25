@@ -13,8 +13,10 @@ enum class Action : std::uint8_t {
     Prev, Next, Confirm, Back, Pick1, Pick2, Pick3, Pick4, Pick5, Pick6, Pick7, Pick8, Pick9, Atlas,
     Left, Right, Time, Weather, Select, Teleport, Pin, Level, ZoomIn, ZoomOut, Fit, Repair, Paint, Adjust,
     SetRoute, ClearRoute, Areas, EnterRace, StartRace, RestartRace, ExitRace, MapJump, MapRace, EnterChase, Settings, PairPhone,
-    PlayTogether, HostRoom, EnterCode, EraseCode, PasteCode, JoinRoom, CopyCode, LeaveRoom
+    PlayTogether, HostRoom, EnterCode, EraseCode, PasteCode, JoinRoom, CopyCode, LeaveRoom, FriendArrows, MapFriend, JoinEvent
 };
+// The icons of the city atlas: a course, a ramp or a friend by its index.
+constexpr bool mapEvent(Action kind) {return kind==Action::MapRace || kind==Action::MapJump || kind==Action::MapFriend;}
 constexpr float GarageWidth=348.f, RaceWidth=400.f;
 constexpr float garageInset(float width) { return .04f*width; }
 constexpr int GarageShortcuts = int(Action::Pick9) - int(Action::Pick1) + 1;
@@ -40,7 +42,7 @@ struct Rig {
     float pull=0,pullRate=0; // How far the car has run ahead of the lens under power, or back toward it on the brakes.
     V2 boomEnd{},postShift{};
     float shock=0,rise=0; // Seconds left after a hard hit, while the car can still spin, slide or roll back, and the speed of the lift in them.
-    std::array<float,5> beside{},slip{},slipRate{}; // Lens beside the car a step ago, and what is left of a jump since: position, yaw and pitch.
+    std::array<float,5> beside{},pace{},slip{},slipRate{}; // Where the boom held the lens beside the car a step ago (position, yaw, height, pitch), its pace without jumps, and what a jump left over.
     bool cut=true;
     std::vector<V3> fallen{}; // Bases of broken fixtures, which no longer block the lens.
     bool fell(const Footprint& f) const {
@@ -49,7 +51,7 @@ struct Rig {
     void update(const Vehicle& v,const City& city,const Controls& controls,Screen screen,View view,float dt);
     void followFall(const Vehicle& v,bool begin,bool switchView,float dt);
 };
-struct Destination {std::string_view name; V3 p;};
+struct Destination {std::string_view name; V3 p; int seat=-1; /* Of the friend it stays with. */};
 const std::array<Destination,ZoneNames.size()>& destinations();
 struct Navigation {
     static constexpr int Custom=int(ZoneNames.size())+1; // After the districts and the row that clears the active route.
@@ -58,6 +60,7 @@ struct Navigation {
     Route route;
     int destination=-1;
     float remaining=0,turnDistance=0,turnAngle=0,cooldown=0;
+    float age=0; // Seconds since the route was planned.
     std::string nextStreet;
     std::size_t cursor=0;
     void choose(int index,const City& city,const Vehicle& player);
@@ -90,12 +93,15 @@ struct Room {
     enum Phase : std::uint8_t { Starting, Open, Joining, Joined, NotFound, Full, Outdated, Lost, NoNetwork, Failed, Alone };
     static constexpr int Seats=8, CodeLength=6;
     static constexpr std::uint8_t Everyone=255;
-    static constexpr std::uint32_t Version=3; // Raise whenever a message, a road or a course changes. Only equal versions meet.
+    static constexpr std::uint32_t Version=4; // Raise whenever a message, a road or a course changes. Only equal versions meet.
     static constexpr std::string_view Alphabet="346789ACDEFGHJKMNPQRTUVWXY"; // Codes leave out what is easily misread.
     static constexpr std::uint16_t Silent=65535; // The ping of a friend who has stopped answering.
     // One per seat, clear of the yellow, coral and cyan the instruments already use.
     static constexpr std::array<RGB,Seats> colors{0x5a9cff,0xff6fb5,0x5fd96a,0xb48cff,0xff9a3c,0xcdea4e,0x3bcbe0,0xff5450};
-    static std::string name(int seat) {return "Player "+std::to_string(seat+1);}
+    static const std::string& name(int seat) {
+        static const std::array<std::string,Seats> names{"Player 1","Player 2","Player 3","Player 4","Player 5","Player 6","Player 7","Player 8"};
+        return names[seat];
+    }
     Phase phase=Alone;
     int session=0; // Changes with every host, join and leave, so the Mac side knows to reconnect.
     double clock=0; // Seconds, the same on every Mac.
@@ -125,14 +131,27 @@ struct Room {
     struct Event {
         std::uint8_t id=0; // Zero before the first one.
         bool tag=false,over=true;
-        int runner=-1;
+        int runner=-1,lead=0; // The lead is the racer whose Mac drives the computers.
         double go=0;
         float limit=0;
         std::uint8_t racing=0,driving=0; // Seats still in it, and those not yet across the line.
+        bool left=false; // By the player, who needs no second invitation.
     } event{};
     Plan plan{}; // Of that event, for another go.
     std::optional<Plan> wish{}; // A guest's request, held by the host until nobody is mid-race.
     int wishSeat=-1,entered=-1; // The session this game has taken its seat in.
+    // An event that a friend wants to start. It begins once everyone has joined, or with those who have when the time is up.
+    struct Call {
+        std::uint8_t id=0,joined=0; // Of the coming event, zero without one, and a bit per seat.
+        int by=0; // Seat.
+        double until=0;
+        Plan plan{};
+    } call{};
+    std::uint8_t issued=0; // The host's last event number.
+    std::vector<std::uint8_t> lineup{}; // The host's last start message, for whoever joins later.
+    // The last state of each friend, also while a computer has their place here.
+    struct Seen {double time=-1,away=-1; V3 p{}; std::uint8_t model=0,paint=0;};
+    std::array<Seen,Seats> seen{};
     double time=0; // The shared clock at the last fixed step.
     double sent=0,shared=0,started=0,moved=0; // When the car state, the world, an event and a parked car last went out.
     V2 sentVelocity{};
@@ -144,6 +163,7 @@ struct Room {
 // Below the characters of a code and the key that takes the last one back.
 constexpr int CodeColumns=9, CodeJoin=27, CodePaste=28;
 constexpr int PhoneRow=8, TrafficRow=9, ChaseRow=10, TogetherRow=11, UpdateRow=12, PauseRows=14;
+struct Ground; // What the computer driver in a Chase knows of the land around, see NSChase.
 struct Race {
     static constexpr int Field=9;
     enum class Mode { Circuit, Chase, Escape };
@@ -171,7 +191,10 @@ struct Race {
     bool ending()const{return tagged||timedOut;}
     bool won()const{return tag() ? (mode==Mode::Chase ? tagged : timedOut) : place==1;}
     Route pursuit{};
+    std::shared_ptr<Ground> ground{};
     float reroute=0,stalled=0;
+    Spawn headway{}; // Where the opponent in a Chase last got on.
+    int repeats=0; // How often in a row it was put back without getting away.
     static constexpr std::array<std::string_view,5> levels{"Rookie","Club","Sport","Expert","Elite"};
     struct Progress {
         float distance=0; // Cumulative metres. Negative behind the stripe on the grid.
@@ -186,7 +209,8 @@ struct Race {
         int finish=0; // Paint option.
         Progress progress{};
         float offset=0,speed=0,pace=1,reaction=0,blocked=0;
-        // A computer driver on this Mac, one the host drives, or a friend.
+        float reset=OffCourse; // The distance at which the last reset put it.
+        // A computer driver on this Mac, one that another Mac drives, or a friend.
         enum class Driver : std::uint8_t { Computer, Host, Friend };
         Driver driver=Driver::Computer;
         bool here=true,solid=true; // Drawn, and able to be hit.
@@ -230,20 +254,22 @@ struct Race {
     // Both cars start on the same line. The runner leaves first, and the
     // clock only starts once the hunter may go.
     static constexpr float HeadStart=5,Intro=3.8f,Swing=2.f,Leave=.55f,Results=2.8f;
-    float headStart()const{return tag() ? HeadStart : 0.f;}
-    float launch()const{return mode==Mode::Chase ? HeadStart : 0.f;} // When the player may go.
+    float headStart()const; // Depends on the level against the computer.
+    float launch()const{return mode==Mode::Chase ? headStart() : 0.f;} // When the player may go.
     float ready()const{return launch()>0 && !event ? -1.f : -3.f;} // The countdown follows the intro, at one moment for all friends.
     bool intro()const{return active && elapsed<ready();}
     float clock()const{return std::max(0.f,elapsed-headStart());}
     float over=0; // Seconds since the player finished. The world runs on behind the results.
     int field()const{return 1+int(std::count_if(rivals.begin(),rivals.end(),[](const Rival& r) {return r.placed();}));}
     // A room has no street traffic, and a Chase in one no computer driver.
-    enum class Setup : std::uint8_t { Role, Vehicle, Skill, Limit, Traffic };
+    enum class Setup : std::uint8_t { Role, Vehicle, Color, Skill, Limit, Traffic };
     std::vector<Setup> setupRows()const{
-        if (company) return tag() ? std::vector{Setup::Role,Setup::Vehicle,Setup::Limit} : std::vector{Setup::Vehicle,Setup::Skill};
-        if (closed && !tag()) return {Setup::Vehicle,Setup::Skill};
-        return tag() ? std::vector{Setup::Role,Setup::Vehicle,Setup::Skill,Setup::Limit,Setup::Traffic}
-                     : std::vector{Setup::Vehicle,Setup::Skill,Setup::Traffic};
+        std::vector rows{Setup::Vehicle,Setup::Color};
+        if (tag()) rows.insert(rows.begin(),Setup::Role);
+        if (!company || !tag()) rows.push_back(Setup::Skill);
+        if (tag()) rows.push_back(Setup::Limit);
+        if (!company && (tag() || !closed)) rows.push_back(Setup::Traffic);
+        return rows;
     }
     int startRow()const{return int(setupRows().size());}
     int settingsRow()const{return active ? 1 : startRow()+1;}
@@ -253,11 +279,21 @@ struct Game {
     Race race{};
     int nearbyRace()const; // Entry pad under a stopped player, or -1.
     int mapRace()const; // Pad selected in the atlas, or -1.
+    int mapFriend()const {return movingPin() ? mapPin.seat : -1;}
     // Friends. The menu calls these and startRace, and reads room.phase and room.code.
     Room room{};
     void hostRoom();
     bool joinRoom(std::string_view code); // False if it can't be a code.
     void leaveRoom();
+    const Vehicle* friendCar(int seat)const; // Null for the player and for a seat nobody drives in.
+    bool friendRacing(int seat)const {return !room.event.over && ((room.event.racing>>seat)&1);}
+    // What friends are about to start or already in, as long as the player can still join.
+    struct Invitation {int seat=0; const Room::Plan* plan=nullptr; float wait=0; bool joined=false,running=false;};
+    std::optional<Invitation> invitation()const;
+    bool eventOpen(int seat)const; // Whether this seat can join the event that is running.
+    void joinEvent();
+    void followFriends();
+    bool friendArrows=true; // Point to every friend while driving, not only name the cars close by.
     std::optional<std::string> codeEntry{}; // The code being typed, while there is one.
     bool requestCopy=false,requestPaste=false;
     void typeCode(std::string_view text); // Adds what belongs in a code.
@@ -267,6 +303,7 @@ struct Game {
     void startRace(bool intro=false); // In a room, starts it for everyone.
     void restartRace();
     void lineUp(Race next,const Spawn& box={});
+    std::vector<Model> opponents(const Course& course,Model mine)const; // The closest in pace first.
     void advanceChase(float dt);
     void chaseStep(float dt);
     void chaseRecover();
@@ -381,7 +418,7 @@ struct Game {
     const Destination* mapGoal() const;
     void select(int index);
     void pinAt(V2 world, int preferRoad=-1, bool nudge=false);
-    void pinEvent(Action kind, int index); // A race pad or a ramp, by its icon.
+    void pinEvent(Action kind, int index); // By its icon.
     const Jump* mapJump() const;
     void selectLevel(int level);
     void setVehicle(Model model,Spawn spawn);
@@ -448,12 +485,18 @@ struct Canvas {
 void raceMenu(Canvas& canvas,const Game& game);
 void roomMenu(Canvas& canvas,const Game& game);
 void menuNotice(Canvas& canvas,const Game& game,V2 origin,V2 size); // Below a panel.
-void friendTags(Canvas& canvas,const Game& game);
+float invitationWidth(const Game& game); // Zero when there is nothing to show.
+void invitation(Canvas& canvas,const Game& game,V2 topLeft,float height,float alpha=.68f);
+void friendTags(Canvas& canvas,const Game& game); // Clear of every pane already on the canvas.
 std::string raceTime(float seconds);
 V2 raceMap(Canvas& canvas,const Game& game,V2 bottomLeft);
 void raceHud(Canvas& canvas,const Game& game);
 void raceGeometry(Mesh& out,const Game& game,V3 eye);
 void advanceRivals(Game& game,float dt);
+V2 rivalRoom(const Course& course,bool bike,float distance);
+bool adrift(const City& city,const Vehicle& v); // Whether a car has left the quay, or gone so far into a lake that it floats.
+void enterWater(Vehicle& v);
+void advanceOverboard(Vehicle& v,float dt);
 float slipstream(const Game& game,const Vehicle& car); // Acceleration gained in the wake of the cars ahead, m/s².
 Canvas drawInterface(const Game& game,float width,float height);
 struct StorySite { Zone zone; V3 p; std::string_view name,story; };

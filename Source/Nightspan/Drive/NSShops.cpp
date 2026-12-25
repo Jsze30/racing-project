@@ -3944,7 +3944,7 @@ bool netloftShops(Tile& out,const City&,const Lot& lot,int detail) {
 } // namespace
 
 void shopGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
-    if (out.mesh.layout || lot.landmark!=Landmark::None || lot.size.y<6) return;
+    if (out.mesh.layout || lot.landmark!=Landmark::None || lot.use==Lot::Use::Infill || lot.size.y<6) return;
     const Zone zone=lot.zone;
     if (lot.zone==Zone::Lantern && lanternAuction(out,city,lot,detail)) return;
     if (lot.zone==Zone::Helix && helixGallery(out,city,lot,detail)) return;

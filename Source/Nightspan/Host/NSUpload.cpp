@@ -1,8 +1,10 @@
 #include "Host/NSUpload.h"
 
 #include "GameFramework/Actor.h"
+#include "LocalVertexFactory.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "PSOPrecache.h"
 #include "ProceduralMeshComponent.h"
 #include "UObject/StrongObjectPtrTemplates.h"
 #include "UObject/UObjectGlobals.h"
@@ -66,12 +68,22 @@ class MeshUpload final : public Upload {
 public:
     explicit MeshUpload(AActor* actor) : owner(actor) {
         check(IsInGameThread() && owner);
+        // On a new Mac every shader is built before its first use. Unreal prepares
+        // those of its own meshes. Ask for ours, or their first sight stops the picture.
+        FPSOPrecacheParams use;
+        use.SetMobility(EComponentMobility::Movable);
+        use.bStaticLighting = false;
+        use.bAffectDynamicIndirectLighting = false;
+        const FVertexFactoryType* factory = &FLocalVertexFactory::StaticType;
+        TArray<FMaterialPSOPrecacheRequestID> requests;
         for (int32 i = 0; i < surfaceCount; ++i) {
             const FString path = FString::Printf(TEXT("/Game/Generated/M_NS_%d.M_NS_%d"), i, i);
             materials[i].Reset(LoadObject<UMaterialInterface>(nullptr, *path));
             if (!materials[i]) {
                 UE_LOG(LogTemp, Error, TEXT("Missing Nightspan surface material %s"), *path);
+                continue;
             }
+            materials[i]->PrecachePSOs(MakeArrayView(&factory, 1), use, EPSOPrecachePriority::High, requests);
         }
     }
 

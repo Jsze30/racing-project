@@ -306,40 +306,110 @@ void raceGuidance(Canvas& c,const Game& game,const Course& course,V2 at,int lap)
 }
 }
 
-// A name above each friend's car, lifted clear of the road that runs on behind it.
+// A name for each friend and an arrow to them: down onto their car, or from the edge of the view toward it.
 void friendTags(Canvas& c,const Game& game) {
-    if (!game.race.company || game.race.finished()) return;
+    // The countdown has the view to itself. The names come as it goes.
+    const float fade=game.race.active ? smooth(.9f,1.2f,game.race.elapsed-game.race.launch()) : 1.f;
+    if (!game.race.company || game.race.finished() || fade<=0) return;
+    constexpr auto face=Typeface::Emphasis;
+    constexpr float size=17, row=19, nib=9, gap=12;
     const Lens lens=game.camera();
     const Frame eye=pose(lens.p,lens.yaw,lens.pitch,lens.roll);
     // The host widens the view the same way on narrow windows.
     const float aspect=c.width/c.height, scale=.5f*c.width/(std::tan(.5f*radians(lens.fov))*std::max(1.25f,aspect));
     const V2 middle{.5f*c.width,.5f*c.height};
-    const auto project=[&](V3 ray) {
-        const float depth=std::max(.01f,dot(ray,eye.x));
-        return middle+V2{dot(ray,eye.y),-dot(ray,eye.z)}*(scale/depth);
+    // One width for every distance, so a name stays put while the figures change.
+    const V2 half{.5f*advance("Player 8   888 ft",size,face),.5f*row}, stem=half+V2{nib+4,nib+4}, around=stem+V2{nib,nib};
+
+    // How far from the middle a name can go: to the margins and every pane.
+    // Panes fill the corners. One that comes close to the middle closes that side for its whole width.
+    const float side=.9f*middle.x-around.x, full=.9f*middle.y-around.y;
+    float above=full, open=full;
+    std::vector<V2> corners;
+    for (const Draw& item:c.items) if (item.kind==Glyph::Glass) {
+        const V2 centre=item.a+item.b*.5f-middle, reach=item.b*.5f+around+V2{gap,gap};
+        const V2 corner{std::copysign(std::abs(centre.x)-reach.x,centre.x),std::copysign(std::abs(centre.y)-reach.y,centre.y)};
+        if (std::abs(centre.x)-reach.x>40) corners.push_back(corner);
+        else if (centre.y<0) above=std::min(above,-corner.y);
+        else open=std::min(open,corner.y);
+    }
+    // Notices come and go at the bottom, so the names there glide out of the way.
+    static float raised=0, before=0;
+    const float ease=1-std::exp(-10*clamp(game.uiTime-before,0.f,.1f));
+    before=game.uiTime;
+    raised=lerp(raised,full-open,ease);
+    const float below=full-raised;
+    const auto limit=[&](V2 d) {
+        const auto until=[](float distance,float speed) {return speed>0 ? distance/speed : 1.e9f;};
+        float t=std::min({until(side,std::abs(d.x)),until(above,-d.y),until(below,d.y)});
+        for (V2 corner:corners) if (d.x*corner.x>0 && d.y*corner.y>0) t=std::min(t,std::max(corner.x/d.x,corner.y/d.y));
+        return t;
     };
-    struct Tag {float distance; V2 at; int seat;};
-    std::vector<Tag> tags;
+    const auto held=[&](V2 at) {return at*std::min(1.f,limit(at));};
+
+    struct Tag {float distance=std::numeric_limits<float>::infinity(),alpha=1; V2 at,aim;};
+    std::array<Tag,Room::Seats> tags;
     for (int i=0;i<game.race.company;++i) {
         if (!game.race.rivals[i].person()) continue;
         const Vehicle car=game.visibleRival(i);
         const Spec& shape=spec(car.model);
         const V3 ray=car.body().point({0,0,(shape.bike ? shape.eye.z+.16f : shape.height)+.25f})-eye.origin;
-        const float distance=len(ray);
-        if (dot(ray,eye.x)<2.f || distance>170.f) continue;
-        const V2 away=unit(ray.xy());
-        const float grade=std::tan(clamp(car.pitch,-.5f,.5f))*dot(dir(car.yaw),away);
-        V2 at=project(ray);
-        at.y=std::min(at.y,project({away,grade}).y)-4;
-        tags.push_back({distance,at,game.room.seat(i)});
+        const float depth=dot(ray,eye.x), distance=len(car.p-game.player.p);
+        if (!game.friendArrows && (depth<2.f || distance>170.f)) continue;
+        // Behind the view the arrow goes on round the edge, down to the middle for a car straight behind.
+        const V2 aim=V2{dot(ray,eye.y),-dot(ray,eye.z)-std::min(0.f,depth)}*(scale/std::max(.01f,depth));
+        const V2 rest=aim-V2{0,stem.y+nib}, at=held(rest);
+        // Without its arrow a name leaves the view with the car.
+        tags[game.room.seat(i)]={distance,fade*(game.friendArrows ? 1.f : smooth(170.f,80.f,distance)*smooth(1.f,1.2f,limit(rest))),
+                                 at,aim};
     }
-    std::sort(tags.begin(),tags.end(),[](const Tag& a,const Tag& b) {return a.distance<b.distance;});
-    constexpr float size=17;
-    for (std::size_t i=0;i<tags.size();++i) {
-        for (std::size_t j=0;j<i;++j)
-            if (std::abs(tags[i].at.x-tags[j].at.x)<72 && std::abs(tags[i].at.y-tags[j].at.y)<size+2) tags[i].at.y=tags[j].at.y-size-2;
-        poster(c,tags[i].at-V2{0,size},Room::name(tags[i].seat),size,Room::colors[tags[i].seat],Align::Center,
-               smooth(170.f,80.f,tags[i].distance),Typeface::Emphasis);
+
+    // Names that would cross step up, or down where a pane is above, the nearest friend's last. They glide, so nothing jumps.
+    static std::array<int,Room::Seats> order{0,1,2,3,4,5,6,7};
+    static std::array<V2,Room::Seats> shift{}; // How far the arrow is in front of the name, and how far the name has stepped.
+    for (int i=1;i<Room::Seats;++i)
+        for (int j=i;j>0 && tags[order[j]].distance<.85f*tags[order[j-1]].distance;--j) std::swap(order[j],order[j-1]);
+    struct Place {V2 at; float top,bottom;};
+    std::vector<Place> taken;
+    for (const int seat:order) {
+        const Tag& tag=tags[seat];
+        if (!std::isfinite(tag.distance)) continue;
+        // The arrow is on the side of the name that faces the friend, or in front of a name that made room.
+        const V2 toward=unit(tag.aim-tag.at,{0,1});
+        const V2 facing=toward*std::min(stem.x/std::max(.001f,std::abs(toward.x)),stem.y/std::max(.001f,std::abs(toward.y)));
+        Place place{tag.at,std::min(-half.y,facing.y-nib),std::max(half.y,facing.y+nib)};
+        bool moved=false,up=true;
+        for (std::size_t i=0;i<taken.size();++i) {
+            const Place& other=taken[i];
+            const float y=place.at.y-other.at.y;
+            if (std::abs(place.at.x-other.at.x)>=2*around.x || y+place.bottom<other.top+.5f || y+place.top>other.bottom-.5f) continue;
+            place={{tag.at.x,other.at.y+(up ? other.top-half.y : other.bottom+half.y)},-half.y,half.y};
+            if (up && limit(place.at)<1) {
+                place.at=tag.at;
+                up=false;
+            }
+            moved=true;
+            i=std::size_t(-1);
+        }
+        taken.push_back(place);
+        shift[seat]=lerp(shift[seat],V2{moved ? 1.f : 0.f,place.at.y-tag.at.y},ease);
+        const V2 name=held(tag.at+V2{0,shift[seat].y}), text=middle+name-V2{0,.54f*size};
+        const RGB color=Room::colors[seat];
+        if (!game.friendArrows) {
+            poster(c,text,Room::name(seat),size,color,Align::Center,tag.alpha,face);
+            continue;
+        }
+        const Distance far=raceDistance(tag.distance);
+        poster(c,text-V2{half.x,0},Room::name(seat)+"   "+far.value+" "+std::string(far.unit),size,color,Align::Left,tag.alpha,face);
+        const V2 centre=lerp(tag.at+facing,name-V2{stem.x,0},shift[seat].x);
+        const V2 way=unit(lerp(toward,unit(tag.aim-centre,toward),shift[seat].x),toward), wing=night::right(way)*7, p=middle+centre;
+        const std::array<V2,4> head{p+way*nib,p-way*7+wing,p-way*3.5f,p-way*7-wing};
+        // Lines give the edges the feather that triangles lack.
+        for (const auto [edge,ink]:{std::pair{5.f,RaceInk},std::pair{1.5f,color}}) {
+            c.tri(head[0],head[1],head[2],ink,tag.alpha);
+            c.tri(head[0],head[2],head[3],ink,tag.alpha);
+            for (int k=0;k<4;++k) c.line(head[k],head[(k+1)%4],edge,ink,tag.alpha);
+        }
     }
 }
 

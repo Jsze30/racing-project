@@ -249,31 +249,41 @@ Portal portalAt(const City& city,const Hit& mark,bool stripe) {
     const bool arch=road.sounding() && hit.s>Road::archStart-6 && hit.s<Road::archEnd+6;
     const std::array<float,3> beyond=arch ? std::array{-.4f,-.4f,-.4f} : kerb ? std::array{.55f,.7f,.85f} : std::array{.85f,1.05f,1.25f};
     Portal result;
-    result.stripe=stripe;
+    float best=-1;
     for (float shift:{0.f,1.f,-1.f,1.6f,-1.6f,2.2f,-2.2f,3.f,-3.f,4.f,-4.f}) {
         const float s=clamp(hit.s+shift,0,road.length());
         const V3 centre=road.at(s);
         const V2 side=right(unit(road.tangent(s).xy()))*travel;
+        Portal portal;
+        portal.stripe=stripe;
         std::array<V3,2> feet;
-        bool clear=roomForBeam(city,centre,unit(road.tangent(s).xy()),road.halfWidth);
+        bool clear=true;
         for (int i=0;i<2;++i) {
             const float sign=i ? 1.f : -1.f;
             bool stands=false;
             const V3 edge=road.surface(s,sign*travel*road.halfWidth);
+            const auto at=[&](float out) {return edge+V3{side*(sign*out),0};};
             // Where another road still shares the pavement, span that as well.
             // On the oval, stand behind the outer wall and inside the apron.
             float shared=!oval ? 0 : sign*travel>0 ? speedway::OuterWall+speedway::WallDepth-road.halfWidth : speedway::Apron-road.halfWidth;
-            while (shared<30 && drivable(city,road,edge+V3{side*(sign*(shared+.4f)),0})) shared+=.5f;
+            while (shared<30 && drivable(city,road,at(shared+.4f))) shared+=.5f;
+            // Over a narrow street the frame spans the free ground on both sides, too.
+            if (kerb) while (road.halfWidth+shared<8.f && standsClear(city,at(shared+1.2f),.6f) &&
+                             std::abs(city.landHeight(at(shared+1.2f).xy())-edge.z)<.4f) shared+=.5f;
             for (float out:beyond) {
-                feet[i]=edge+V3{side*(sign*(shared+out)),0};
-                (i ? result.right : result.left)=sign*(road.halfWidth+shared+out);
+                feet[i]=at(shared+out);
+                (i ? portal.right : portal.left)=sign*(road.halfWidth+shared+out);
                 if ((stands=standsClear(city,feet[i],stripe ? .7f : .6f))) break;
             }
             clear&=stands;
         }
+        const float width=portal.right-portal.left;
+        clear&=roomForBeam(city,centre,unit(road.tangent(s).xy()),.5f*width);
         const V3 y=unit(feet[1]-feet[0]),x=unit(cross(y,Up));
-        result.frame={centre,x,y,cross(x,y)};
-        if (clear) break;
+        portal.frame={centre,x,y,cross(x,y)};
+        const float worth=clear ? width : 0.f;
+        if (worth>best+.4f) {best=worth;result=portal;}
+        if (clear && road.halfWidth>=8.f) break;
     }
     return result;
 }

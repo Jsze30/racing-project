@@ -1,4 +1,5 @@
 #include "Host/NSPresentation.h"
+#include "Drive/NSSpeedway.h"
 
 #include "Camera/CameraComponent.h"
 #include "Components/DirectionalLightComponent.h"
@@ -392,6 +393,7 @@ class NightLighting final : public Lighting {
     std::array<USpotLightComponent*, 3 + 3*3> moving{};
     Fixtures<6, 12> roads;
     Fixtures<4, 10> signs;
+    int pictures = 0;
 
     void preset(Quality next) {
         quality = next;
@@ -556,7 +558,7 @@ public:
             strength.Component(count) = sat(item.alpha / resting);
             if (++count == int32(UE_ARRAY_COUNT(names))) break;
         }
-        volume->Settings.WeightedBlendables.Array[frostSlot].Weight = count ? 1.f : 0.f;
+        volume->Settings.WeightedBlendables.Array[frostSlot].Weight = count || pictures <= 2 ? 1.f : 0.f;
         if (!count) return;
         for (; count < int32(UE_ARRAY_COUNT(names)); ++count)
             frost->SetVectorParameterValue(names[count],FLinearColor::Transparent);
@@ -575,14 +577,21 @@ public:
         const float shutter = game.cockpitView() ? .35f+.07f*express : .52f+.13f*express;
         volume->Settings.MotionBlurAmount = game.frozen() ? 0.f : rush * shutter;
         const Lens lens = game.camera();
+        // The loading screen hides the first two pictures. Light what is seldom seen there,
+        // so that its shaders are not first built in the middle of a drive.
+        const bool rehearsal = ++pictures <= 2;
         if (mirror) {
-            const bool visible = game.weather.wet > .04f && lens.p.z > 6.08f && game.player.p.z < 10.f;
+            const bool visible = rehearsal || (game.weather.wet > .04f && lens.p.z > 6.08f && game.player.p.z < 10.f);
             if (mirror->IsVisible() != visible) mirror->SetVisibility(visible);
         }
+        // The fill has no lamp in the sky, so it leaves no highlight where a lake would mirror one.
+        const FVector down = fill->GetForwardVector();
+        const V2 glint = lens.p.xy() + V2{float(down.X),float(down.Y)} * ((lens.p.z - speedway::Paving) / float(down.Z));
+        fill->SetSpecularScale(.22f * smooth(.02f,0,speedway::lakeDepth(glint)));
         const float day = daylight(game,lens.p);
         beams(vehicles,lerp(1.12f,.08f,day * (1.f - .65f * game.weather.rain)));
         // The start and finish shots borrow the garage lights at half strength.
-        const float inspect = game.screen == Screen::Garage || game.setup() ? 1.f : .5f * sat(game.rig.reveal);
+        const float inspect = rehearsal || game.screen == Screen::Garage || game.setup() ? 1.f : .5f * sat(game.rig.reveal);
         for (int i = 0; i < 2; ++i) {
             if (inspect > 0) {
                 const Frame bay = game.visible().body();

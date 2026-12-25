@@ -7,7 +7,9 @@ constexpr Mat BayWhite{0xd9d9c9,.51f,0,.03f,Surface::Marking};
 constexpr Mat Safety{0xe9b248,.54f,0,.03f,Surface::Marking};
 constexpr Mat Charge{0x47c7b5,.46f,0,.08f,Surface::Marking};
 
-Geo onGrade(Geo court,const City& city,V2 p,float yaw=0) {
+} // namespace
+
+Geo onGrade(Geo court,const City& city,V2 p,float yaw) {
     Geo g=court.local({p,0},yaw);
     V2 slope;
     g.frame.origin.z=city.landHeight(g.frame.origin.xy(),&slope);
@@ -16,6 +18,8 @@ Geo onGrade(Geo court,const City& city,V2 p,float yaw=0) {
     g.frame.z=unit(cross(g.frame.x,g.frame.y));
     return g;
 }
+
+namespace {
 
 // A soft contact patch follows the paving, including changes of slope under a car.
 void contact(Geo g,const City& city,V2 half,Mat finish) {
@@ -33,6 +37,8 @@ void contact(Geo g,const City& city,V2 half,Mat finish) {
     }
 }
 
+} // namespace
+
 void wheelStop(Geo g,int detail,bool industrial) {
     if (g.fixture({.20f,1.86f},.11f) || detail>=2) return;
     const Mat finish=industrial ? rubber(0x282b2e) : Mat{0x989789,.68f,0,0,Surface::Concrete};
@@ -49,6 +55,8 @@ void wheelStop(Geo g,int detail,bool industrial) {
         g.quad(edge,edge+width,edge+width+rise,edge+rise,Safety);
     }
 }
+
+namespace {
 
 // A single folded roof drains back to the charger mast. The cantilever
 // leaves both door swings and the full transfer strip beside a wide bay free.
@@ -82,6 +90,8 @@ void chargeRoof(Geo g,float pitch,bool crown,int detail) {
               {4.005f,half-.1f,.028f},{4.005f,-half+.1f,.028f},crown ? web : Charge);
 }
 
+} // namespace
+
 void chargePoint(Geo g,const City& city,int detail,float shelteredWidth,bool crown) {
     if (g.fixture({.34f,.50f},shelteredWidth>0 ? 2.76f : 1.72f,{},shelteredWidth>0 ? Fixture::Solid : Fixture::Charger) || detail>=2) return;
     if (shelteredWidth>0) chargeRoof(g,shelteredWidth,crown,detail);
@@ -111,6 +121,8 @@ void chargePoint(Geo g,const City& city,int detail,float shelteredWidth,bool cro
         g.tube(cable[i-1],cable[i],.019f,rubber(),5,false);
     if (!g.mesh.loose) contact(g.local({.60f,0,0}),city,{.82f,.66f},{0x278676,.5f,0,.38f,Surface::Spill});
 }
+
+namespace {
 
 // The same chipped white corner as the free-seat sign on Port Road.
 void workDoors(Geo g,const TrafficCar& car,bool coOp) {
@@ -178,6 +190,7 @@ void parkedCar(Geo g,const City& city,const TrafficCar& car,int detail,bool coOp
 }
 
 void parkingGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
+    if (std::min(lot.size.x,lot.size.y)>=PlaceSize) return placeGeometry(out,city,lot,detail);
     Geo court{out.mesh,pose(lot.base,lot.yaw)};
     const auto key=[](float m) {return std::uint32_t(std::lround(m*4));};
     Rng rng{mixBits(lot.seed^key(lot.base.x)*73856093u^key(lot.base.y)*19349663u)};

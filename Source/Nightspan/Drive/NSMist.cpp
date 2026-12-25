@@ -1,4 +1,5 @@
 #include "NSMesh.h"
+#include "NSSpeedway.h"
 
 namespace night {
 namespace {
@@ -354,10 +355,12 @@ void tireMist(Geo g, const City& city, const Vehicle& v, double time, int count,
     if (v.parking) return;
     const float proximity = eye ? smooth(60*60,40*40,len2(v.p-eye->origin)) : 1.f;
     if (!proximity) return;
-    const float speed = v.speed();
+    const float speed = len(v.velocity.xy());
     const Spec& s = spec(v.model);
     const V2 forward = dir(v.yaw), lateral = right(forward);
     const float force = smooth(6,28,speed);
+    const bool wading = speedway::lakeDepth(v.p.xy()) > 0;
+    if (wading) wet = 1;
     for (int i = 0; i < 4; i += s.bike ? 2 : 1) {
         const Wheel& w = v.wheels[i];
         if (!w.contact) continue;
@@ -382,6 +385,7 @@ void tireMist(Geo g, const City& city, const Vehicle& v, double time, int count,
         if (!paved && (patch.y <= CityEdge || waterAt(patch.xy()))) continue;
         V2 grade = contactGrade(hit);
         if (!paved) hit.groundZ = city.driveHeight(patch,hit,&grade);
+        if (wading) { hit.groundZ = speedway::Paving; grade = {}; } // Off the water, not off the bed.
         const float moisture = wet*(paved ? city.rainExposure(city.roads[hit.road],hit.s) : city.garageCover(patch) > 0 ? 0.f : 1.f);
 
         // Follow the contact plane through banking and braking. The wake
@@ -637,6 +641,22 @@ void curbSteam(Geo g, const City& city, V3 focus, double time, bool high) {
 }
 
 } // namespace
+
+// Steam from a tall mouth. It leaves lit from below, leans with the harbor breeze and thins out.
+void steamColumn(Geo g, V3 mouth, V3 eye, double time, float radius, float rise, int count, float energy, float daylight) {
+    const V2 view = (mouth-eye).xy();
+    energy *= smooth(2600,1900,len(view))*lerp(1.f,9.f,daylight);
+    if (energy < .001f) return;
+    const V3 across{right(unit(view)),0};
+    for (int j = 0; j < count; ++j) {
+        const float age = cycle(time/34 + double(j)/count);
+        const float curl = std::sin(2.4f*j + 5*age);
+        const V3 drift{(.12f+.10f*curl)*rise*age,-.62f*rise*age*age,rise*age*(1.35f-.35f*age)};
+        const float width = radius*(.8f+.12f*curl) + .30f*rise*age;
+        const RGB color = mixColor(mixColor(0xffa765,0x93a4cf,smooth(0,.4f,age)),0xf2f4f6,daylight);
+        wisp(g,mouth+drift,across*width,Up*(width*.92f),color,energy*smooth(0,.08f,age)*smooth(1,.3f,age)*lerp(1.f,.42f,age));
+    }
+}
 
 void rainfall(Mesh& out, const City& city, const Vehicle& player, const Frame& eye,
               double time, int detail, float rain, float daylight) {

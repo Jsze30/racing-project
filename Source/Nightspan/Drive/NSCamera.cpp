@@ -114,8 +114,10 @@ bool blocked(const City& city, V3 p, float baseZ, bool chase, float* railGap, fl
             if (std::abs(z - baseZ) > 2.f) {
                 // Upper deck soffits can enter a high photo orbit. The girder starts
                 // well inside its thin edge, so a car can stand beside a low ramp.
+                if (!elevated || edge > Road::flangeWidth + probeRadius || above < -4.f || above > 1.f) continue;
                 const float girder = lerp(.53f, road.girder(z), sat((-edge / road.halfWidth - .15f) / .17f));
-                if (elevated && edge <= .5f && above >= -girder - probeRadius && above <= probeRadius) {
+                const float rim = road.surface(lerp(road.arc[i], road.arc[i + 1], t), std::copysign(road.halfWidth, lateral)).z;
+                if (p.z >= rim - girder - probeRadius && p.z <= std::max(z, rim) + probeRadius) {
                     if (railGap && z > baseZ) *railGap = overhead;
                     return true;
                 }
@@ -153,7 +155,7 @@ bool blocked(const City& city, V3 p, float baseZ, bool chase, float* railGap, fl
             }
         }
     }
-    if (!onRoad && p.z <= std::max(0.f, city.landHeight(p.xy())) + probeRadius) return true;
+    if (!onRoad && p.z <= std::max(waterLevel(p.xy()), city.landHeight(p.xy())) + probeRadius) return true;
     if (insideLane) return false;
     // Catch a grazing approach before the coarse samples step over the corner.
     // Only the first chase sweep uses this extra margin to find the rail face.
@@ -173,8 +175,8 @@ float clearLength(const Rig& rig, const City& city, V3 start, V3 ray, float dist
         const float before = end;
         sweep(object, start, ray, end, lensOnly, front);
         if (railGap && end < before)
-            *railGap = object.base.z > start.z ? overhead : !lowWall(object) ? probeRadius
-                     : start.z + ray.z * (end + contactGap) - object.base.z - object.height - probeRadius;
+            *railGap = lowWall(object) ? start.z + ray.z * (end + contactGap) - object.base.z - object.height - probeRadius
+                     : object.base.z > start.z ? overhead : probeRadius;
     };
     nearbyCells(city, start, [&](const Cell& cell) {
         for (int id : cell.lots) {
@@ -187,7 +189,11 @@ float clearLength(const Rig& rig, const City& city, V3 start, V3 ray, float dist
             const bool hides = chase && (lowWall(f) || (f.base.z > start.z && std::min(f.size.x, f.size.y) > .6f));
             if ((bumper || hides || wall(f, chase)) && !rig.fell(f)) solid(f, slender(f));
         }
-        if (chase || bumper) for (const auto& f : cell.roofs) solid(f, false);
+        if (chase || bumper) for (const auto& f : cell.roofs) {
+            float here = .001f;
+            sweep(f, start, ray, here, false);
+            if (here > 0) solid(f, false); // A car thrown up into a canopy is not hidden by it.
+        }
     });
     // A rider can lean on a tunnel wall past the line the lens keeps to. Let the boom run as close.
     const Hit seat = chase ? city.sample({start.xy(), baseZ}) : Hit{};
@@ -340,25 +346,54 @@ void clearFixtures(Rig& rig, const City& city, const Vehicle& v, V3 pivot, bool 
 
 constexpr float swing = radians(230); // The fastest the lens may turn around a car that was hit.
 
-// Turn a jump of the boom after a crash into a short glide, as long as the car stays in sight.
-void glide(Rig& rig, const Vehicle& v, const City& city, V3 pivot, float reach, float dt) {
+// After a crash the lens may only pick up speed so fast. What a jump of the boom
+// leaves over runs out as a glide, as far as the car stays in sight.
+void glide(Rig& rig, const Vehicle& v, const City& city, V3 seat, float dt) {
     Lens& lens = rig.lens;
     const V3 p = lens.p - v.p;
-    const std::array<float, 5> now{p.x, p.y, p.z, lens.yaw, lens.pitch};
-    const V3 jump = V3{rig.beside[0], rig.beside[1], rig.beside[2]} - p;
-    if (rig.cut) rig.slip = rig.slipRate = {};
-    else if (rig.shock > 0 && len(jump) > 1.1f * swing * reach * dt)
-        for (int i = 0; i < 5; ++i) rig.slip[i] += i == 3 ? wrapAngle(rig.beside[i] - now[i]) : rig.beside[i] - now[i];
+    const std::array<float, 5> now{p.x, p.y, lens.yaw, p.z, lens.pitch};
+    std::array<float, 5> step{};
+    for (int i = 0; i < 5; ++i) step[i] = i == 2 ? wrapAngle(now[i] - rig.beside[i]) : now[i] - rig.beside[i];
     rig.beside = now;
-    if (rig.slip == std::array<float, 5>{}) return;
-    for (int i = 0; i < 5; ++i) spring(rig.slip[i], rig.slipRate[i], 0, 14, dt);
-    const V3 slip{rig.slip[0], rig.slip[1], rig.slip[2]}, ray = lens.p + slip - pivot;
-    if (len2(slip) < 1.e-6f || clearLength(rig, city, pivot, unit(ray), len(ray), v.p.z, false, nullptr, true) < len(ray)) {
+    if (rig.cut) {
+        rig.pace = rig.slip = rig.slipRate = {};
+        return;
+    }
+    // Position and aim share one glide, so the car keeps its place in the picture.
+    const float change = std::hypot(step[0] - rig.pace[0], step[1] - rig.pace[1], step[3] - rig.pace[3]);
+    const float most = 290.f * dt * dt;
+    float left = 0;
+    for (int i = 0; i < 5; ++i) {
+        rig.pace[i] = change > most ? lerp(rig.pace[i], step[i], most / change) : step[i];
+        if (rig.shock > 0) rig.slip[i] += rig.pace[i] - step[i];
+        spring(rig.slip[i], rig.slipRate[i], 0, 14, dt);
+        left += std::abs(rig.slip[i]) + std::abs(rig.slipRate[i]);
+    }
+    if (left < .001f) {
         rig.slip = rig.slipRate = {};
         return;
     }
-    lens.p += slip;
-    lens.yaw += rig.slip[3];
+    auto clear = [&](float side, float climb) {
+        const V3 ray = lens.p - seat + V3{rig.slip[0] * side, rig.slip[1] * side, rig.slip[3] * climb};
+        return clearLength(rig, city, seat, unit(ray), len(ray), v.p.z, false, nullptr, true) >= len(ray);
+    };
+    if (!clear(1, 1)) {
+        // Stop at a wall or below a canopy, then go on along it.
+        float side = 0, climb = 0;
+        for (const bool both : {true, false})
+            for (float more = .5f; more > .03f; more *= .5f) {
+                const float x = std::min(1.f, side + more), z = both ? climb + more : climb;
+                if (!clear(x, z)) continue;
+                side = x;
+                climb = z;
+            }
+        for (int i = 0; i < 5; ++i) {
+            rig.slip[i] *= i < 3 ? side : climb;
+            rig.slipRate[i] *= i < 3 ? side : climb;
+        }
+    }
+    lens.p += V3{rig.slip[0], rig.slip[1], rig.slip[3]};
+    lens.yaw += rig.slip[2];
     lens.pitch += rig.slip[4];
 }
 
@@ -395,15 +430,21 @@ void placeBoom(Rig& rig, const Vehicle& v, const City& city, V3 pivot, V3 desire
     };
     float railGap = probeRadius;
     float limit = clearLength(rig, city, pivot, unit(arm), reach, v.p.z, chase, chase ? &railGap : nullptr);
+    // Look along the next moments of the swing around a car that was hit.
+    const int looks = chase && rig.shock > 0 ? 4 : 0;
+    const V3 way{v.velocity.xy() * .05f, 0};
+    const float go = looks ? clearLength(rig, city, pivot, unit(way), len(way) * looks, v.p.z, false, nullptr, true) : 0;
+    auto ahead = [&](int look, float* gap = nullptr) {
+        const V3 seat = pivot + unit(way) * std::min(go, len(way) * look);
+        const V3 next{rotate(arm.xy(), rig.yawRate * .05f * look), arm.z};
+        return clearLength(rig, city, seat, unit(next), reach, v.p.z, true, gap);
+    };
+    // Rise before a corner swings between the lens and the car.
     float soon = 0;
-    if (chase && rig.shock > 0) {
-        // Rise before a corner swings between the lens and a car that was hit.
-        constexpr float lead = .2f;
-        const V3 way{v.velocity.xy() * lead, 0};
-        const float go = clearLength(rig, city, pivot, unit(way), len(way), v.p.z, false, nullptr, true);
+    for (int look = 1; look <= looks; ++look) {
         float gap = probeRadius;
-        const V3 next = V3{rotate(arm.xy(), rig.yawRate * lead), arm.z};
-        soon = climb(clearLength(rig, city, pivot + unit(way) * go, unit(next), reach, v.p.z, true, &gap), gap);
+        const float length = ahead(look, &gap);
+        soon = std::max(soon, climb(length, gap));
     }
     if (chase && (limit < reach || rig.lag.x > 0 || soon > 0)) {
         // Clear low rails by their height. For a wall, trade lost horizontal
@@ -411,7 +452,10 @@ void placeBoom(Rig& rig, const Vehicle& v, const City& city, V3 pivot, V3 desire
         const float required = climb(limit, railGap);
         float& elevation = rig.lag.x;
         if (rig.shock > 0) spring(elevation, rig.rise, soon, 14, dt);
-        else elevation = damp(elevation, 0, 12, dt);
+        else {
+            elevation = damp(elevation, 0, 12, dt);
+            rig.rise = 0;
+        }
         if (elevation <= required) {
             elevation = required;
             rig.rise = 0;
@@ -424,9 +468,12 @@ void placeBoom(Rig& rig, const Vehicle& v, const City& city, V3 pivot, V3 desire
         // Check the actual path against everything, including overhead decks.
         limit = clearLength(rig, city, pivot, unit(arm), reach, v.p.z, true);
     }
+    // Come closer in time to pass a column on the car's side, but keep the whole car in the picture.
+    float room = 1.01f;
+    for (int look = 1; look <= looks; ++look) room = std::min(room, std::max(.7f, ahead(look) / reach));
     // Store the clear fraction so unobstructed dolly and suspension changes
     // remain immediate. A fully collapsed arm reaches its stop in 350 ms.
-    const float release = rig.cut ? 1.f : damp(rig.camLength, 1.01f, std::log(101.f) / .35f, dt);
+    const float release = rig.cut ? 1.f : damp(rig.camLength, room, std::log(101.f) / .35f, dt);
     rig.camLength = std::min(release, reach > 0 ? limit / reach : 1.f);
     rig.lens.p = pivot + arm * rig.camLength;
     clearFixtures(rig, city, v, pivot, chase, dt);
@@ -438,8 +485,8 @@ void placeBoom(Rig& rig, const Vehicle& v, const City& city, V3 pivot, V3 desire
         rig.lens.pitch += std::atan2(offset.z, distance) - std::atan2(offset.z, along);
     }
     if (chase) {
+        glide(rig, v, city, {origin, pivot.z}, dt);
         rig.lens.pitch = std::max(rig.lens.pitch, -radians(88));
-        glide(rig, v, city, pivot, reach, dt);
     }
 
     const Spec& s = spec(v.model);
@@ -477,14 +524,14 @@ void lookAround(Rig& rig, const Controls& input, float dt, bool chaseView) {
 
 // At parking speeds a post can stay between the lens and the vehicle.
 // Some supports (including the ferry piers) only index their low plinth.
-float rearOrbit(const Rig& rig, const City& city, const Vehicle& v, V2 body, float distance, float previous) {
+float rearOrbit(const Rig& rig, const City& city, const Vehicle& v, V2 from, V2 body, float distance, float previous) {
     const float speed = len(v.velocity.xy());
     if (speed >= 6.f) return 0;
     const Spec& s = spec(v.model);
     float turn = 0;
     nearbyCells(city, v.p, [&](const Cell& cell) {
         for (const Footprint& f : cell.fixtures) {
-            const V3 d = f.base - v.p;
+            const V3 d = f.base - V3{from, v.p.z};
             if (f.height < 1.2f || d.z > s.height || d.z + f.height < .5f || rig.fell(f)) continue;
             const float width = std::max(f.size.x, f.size.y);
             if (width > 1.5f || width > f.height) continue;
@@ -506,7 +553,6 @@ float rearOrbit(const Rig& rig, const City& city, const Vehicle& v, V2 body, flo
 
 void chase(Rig& rig, const Vehicle& v, const City& city, float dt, bool rear) {
     const Spec& s = spec(v.model);
-    rig.shock = v.crashAge <= dt && v.crashSpeed > 3.f ? 5.f : std::max(0.f, rig.shock - dt);
     // Chase and inspection use separate rigs. Ease the extra framing back
     // out over the landing, even when contact returns for only a few ticks.
     const bool flying = v.freeMotion() || v.tumbling;
@@ -526,6 +572,14 @@ void chase(Rig& rig, const Vehicle& v, const City& city, float dt, bool rear) {
         // Let the vehicle roll through vertical without chasing a yaw reversal.
         // Follow the slide until it slows or bounces back toward the lens.
         float turn = wrapAngle(tracking - rig.followYaw);
+        if (v.driftTime > 0) {
+            // In a drift the nose points far away from the road ahead. Look where the car goes, and a little into the bend.
+            // A car that spun round drives off the other way. Come round behind it calmly.
+            const float tail = v.tail();
+            const float ahead = v.yaw - tail + .25f * std::sin(tail) * (1.f + std::cos(tail));
+            turn = clamp(lerp(turn, wrapAngle(ahead - rig.followYaw),
+                              smooth(0.f,.3f,v.driftTime) * smooth(2.f,9.f,len(v.velocity.xy()))), -.5f, .5f);
+        }
         if (v.tumbling) {
             const V2 travel = v.velocity.xy();
             const float along = dot(travel, dir(rig.followYaw));
@@ -568,9 +622,15 @@ void chase(Rig& rig, const Vehicle& v, const City& city, float dt, bool rear) {
     // Keep rear clearance separate from the driver's manual orbit. The boom
     // uses lag.x for elevation and leaves the matching damping slot free.
     float& clearance = rig.lagRate.x;
+    // Place the rear axle on the optical centerline through a turn. A
+    // manual orbit, a rear view or a spin stays centered on the whole vehicle.
+    auto anchor = [&] {
+        return rear ? 0.f : .5f * s.wheelbase * (1.f - smooth(0.f,.4f,std::abs(orbit + clearance))) * (1.f - air)
+                          * smooth(-.7f,.7f,std::cos(v.yaw - rig.followYaw));
+    };
     if (rear || rig.shock > 0 || clearance != 0) {
-        const float turn = rear || rig.shock > 0
-            ? rearOrbit(rig, city, v, dir(rig.followYaw + (rear ? 0.f : orbit + Pi)), distance, clearance) : 0.f;
+        const float ahead = anchor(), turn = rear || rig.shock > 0
+            ? rearOrbit(rig, city, v, v.p.xy() - body * ahead, dir(rig.followYaw + (rear ? 0.f : orbit + Pi)), distance - ahead, clearance) : 0.f;
         if (rig.cut || std::abs(turn - clearance) < .0001f) clearance = turn;
         else clearance = approach(clearance, damp(clearance, turn, 24.f, dt), radians(150) * dt);
     }
@@ -605,11 +665,8 @@ void chase(Rig& rig, const Vehicle& v, const City& city, float dt, bool rear) {
     const float pitch = -radians(down) + (rear ? 0.f : rig.tilt);
     rig.lens = {{}, yaw, std::atan(rig.lag.z) + pitch, 0,
                 rear ? 60.f : lerp(55.f + rig.lag.y * 9.f, 40.f, reveal)};
-    // Place the rear axle on the optical centerline through a turn. A
-    // manual orbit or a rear view stays centered on the whole vehicle.
-    const float anchor = rear ? 0.f : .5f * s.wheelbase * (1.f - smooth(0.f,.4f,std::abs(orbit + clearance))) * (1.f - air);
     const V2 focus = lerp(v.p.xy(), center.xy(), air);
-    const V2 eye = focus - body * anchor - forward * (distance - anchor);
+    const V2 eye = focus - body * anchor() - forward * (distance - anchor());
     V3 desired{eye, rig.height + rise - distance * rig.lag.z};
     float pivot = base + s.height * .55f;
     if (air > 0) {
@@ -880,13 +937,16 @@ void showcase(Rig& rig, const Vehicle& v, const City& city, const Controls& inpu
 void Rig::followFall(const Vehicle& v,bool begin,bool switchView,float dt) {
     // Clear the 31 cm coping and the fender bands projecting 49 cm out
     // from the wall, including the full lens probe on oblique crossings.
-    auto openWater=[](V2 p) {
+    // A lake has no wall around it.
+    const float level=v.splashOrigin.z;
+    auto openWater=[level](V2 p) {
         constexpr float margin=.49f+probeRadius+contactGap;
+        if (level>0) return true;
         return waterAt(p) && waterAt(p+V2{margin,margin}) && waterAt(p+V2{margin,-margin})
             && waterAt(p+V2{-margin,margin}) && waterAt(p-V2{margin,margin});
     };
     const Spec& s=spec(v.model);
-    const float focus=std::max(.14f,v.p.z+s.height*.45f);
+    const float focus=std::max(level+.14f,v.p.z+s.height*.45f);
     cut=begin && (switchView || lens.hideCar);
     if (begin) {
         const V2 velocity=v.velocity.xy();
@@ -930,13 +990,13 @@ void Rig::followFall(const Vehicle& v,bool begin,bool switchView,float dt) {
     // Trade horizontal reach for height, then ease down only when the
     // whole probe clears the edge. Retain room to frame a full roof.
     const float lift=2.5f*crane;
-    const float floor=std::max(3.35f,s.length+.6f-len(lag.xy())*camLength-lift);
+    const float floor=level+std::max(3.35f,s.length+.6f-len(lag.xy())*camLength-lift);
     const bool clear=openWater(at);
     const float goal=clear ? std::max(floor,v.p.z+2.5f) : lag.z;
     spring(height,heightRate,goal,6.f,dt);
     // A grazing path can meet a second face of the quay.
     constexpr float lip=Shelf+.145f+probeRadius+contactGap;
-    lens.p={at,std::max(clear ? 0.f : lip,height+lift*smooth(0,.45f,lookTimer))};
+    lens.p={at,std::max(clear ? level : lip,height+lift*smooth(0,.45f,lookTimer))};
     lens.pitch=std::max(-radians(88.f),std::atan2(focus-lens.p.z,len(arm))+tilt*smooth(.26f,0,lookTimer));
     lens.yaw=followYaw;
     lens.fov=damp(lens.fov,59.f,3.f,dt);
@@ -944,8 +1004,9 @@ void Rig::followFall(const Vehicle& v,bool begin,bool switchView,float dt) {
 
 void Rig::update(const Vehicle& v, const City& city, const Controls& controls, Screen screen, View view, float dt) {
     dt = clamp(dt, 0.f, .05f);
+    shock = v.crashAge <= dt && v.crashSpeed > 3.f ? 5.f : std::max(0.f, shock - dt);
     if (cut) {
-        yawRate = heightRate = orbit = tilt = lookTimer = 0;
+        yawRate = heightRate = orbit = tilt = lookTimer = rise = 0;
         lag = lagRate = {};
         postShift = {};
     }

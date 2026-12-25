@@ -65,6 +65,7 @@ void loadPreferences(Game& game) {
     if (GConfig->GetInt(TEXT("Nightspan"), TEXT("Traffic"), traffic, GGameUserSettingsIni) &&
         traffic>=0 && traffic<int(Game::densities.size()))
         game.setTraffic(Game::Density(traffic));
+    GConfig->GetBool(TEXT("Nightspan"), TEXT("FriendArrows"), game.friendArrows, GGameUserSettingsIni);
 }
 
 float stick(float amount, float dead) {
@@ -164,6 +165,10 @@ void buttons(APlayerController& pc, Game& game) {
             return;
         }
     }
+    if (pressed(EKeys::Enter) || pressed(EKeys::Gamepad_Special_Left)) {
+        game.action(Action::JoinEvent);
+        return;
+    }
     if (pressed(EKeys::N)) {
         game.action(Action::PlayTogether);
         return;
@@ -204,6 +209,7 @@ void buttons(APlayerController& pc, Game& game) {
     if (pressed(EKeys::Tab)) game.action(Action::Routes);
     if (pressed(EKeys::H)) game.action(Action::Hud);
     if (pressed(EKeys::O)) game.action(Action::Photo);
+    if (pressed(EKeys::F)) game.action(Action::FriendArrows);
     if (pressed(EKeys::F6)) game.action(Action::QualitySwitch);
     for (int i = 0; i < GarageShortcuts; ++i) {
         if (!pressed(numbers[i])) continue;
@@ -408,7 +414,7 @@ struct FNightspanRuntime {
                 if (!game.movingPin()) game.action(Action::Right);
                 const V2 cursor = game.mapCursor+movement*(step*std::min(overlay.mapSize.x,overlay.mapSize.y)/overlay.mapScale);
                 const auto* event = overlay.buttonAt(overlay.pixelAt(cursor));
-                if (event && (event->action==Action::MapRace || event->action==Action::MapJump)) {
+                if (event && mapEvent(event->action)) {
                     game.pinEvent(event->action,event->index);
                     game.mapCursor = cursor;
                 } else game.pinAt(cursor,-1,true);
@@ -484,10 +490,12 @@ struct FNightspanRuntime {
         if (button != overlay.buttonAt(pressedAt)) return true;
         if (!button) {
             if (onMap) game.pinAt(overlay.worldAt(pixel));
-        } else if (button->action == Action::Paint && game.screen == Screen::Garage) {
-            game.previewFinish = button->index;
-        } else if (button->action==Action::MapJump || button->action==Action::MapRace) {
+        } else if (button->action == Action::Paint) {
+            (game.screen == Screen::Garage ? game.previewFinish : game.finishes[int(game.race.choice)]) = button->index;
+        } else if (mapEvent(button->action)) {
             game.pinEvent(button->action,button->index);
+            // An arrow at the edge leads to a friend outside the map.
+            if (!overlay.overMap(overlay.pixelAt(game.mapPin.p.xy()))) game.panMap(game.mapPin.p.xy());
         } else if ((game.screen == Screen::Handling || game.screen==Screen::Race) &&
                    (button->action == Action::Left || button->action == Action::Right)) {
             game.select(button->index);
@@ -891,6 +899,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     const auto OldQuality = Game.quality;
     const auto OldHandling = Game.handling;
     const auto OldTraffic = Game.traffic.density;
+    const bool OldArrows = Game.friendArrows;
     const auto OldScreen = Game.screen;
     const auto OldTime = Game.localSeconds;
     const auto OldWeather = Game.weather.phase;
@@ -1008,7 +1017,8 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     if (OldHandling!=Game.handling && !State.isAutomated()) State.tuningChanged=true;
     const bool saveTuning=State.tuningChanged && (!State.pointerDown || OldScreen!=Game.screen);
     const bool volumeChanged=OldTraffic!=Game.traffic.density && !State.isAutomated();
-    if ((OldQuality != Game.quality || OldFinishes != Game.finishes || clockSet || saveTuning || volumeChanged) &&
+    const bool arrowsChanged=OldArrows!=Game.friendArrows && !State.isAutomated();
+    if ((OldQuality != Game.quality || OldFinishes != Game.finishes || clockSet || saveTuning || volumeChanged || arrowsChanged) &&
         GConfig && !State.isDrivingReplay()) {
         if (saveTuning) {
             GConfig->SetInt(TEXT("Nightspan"),TEXT("HandlingScale"),HandlingScale,GGameUserSettingsIni);
@@ -1019,6 +1029,8 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
         }
         if (volumeChanged)
             GConfig->SetInt(TEXT("Nightspan"),TEXT("Traffic"),int(Game.traffic.density),GGameUserSettingsIni);
+        if (arrowsChanged)
+            GConfig->SetBool(TEXT("Nightspan"),TEXT("FriendArrows"),Game.friendArrows,GGameUserSettingsIni);
         if (clockSet) {
             GConfig->SetInt(TEXT("Nightspan"), TEXT("FixedMinute"),
                             Game.timeFixed ? Game.minuteOfDay() : -1, GGameUserSettingsIni);

@@ -27,9 +27,9 @@ void freightGeometry(Tile& out,const City&,const Cell& cell,int detail) {
     const Jump& jump=Jumps[kiln ? 1 : 2];
     const V2 west=jump.direction,across=right(west),toe=jump.toe.xy();
     const V2 entry=kiln ? V2{2387.65f,1304} : V2{2332.65f,toe.y};
-    const V2 landing{kiln ? 1972.65f : 1487.65f,toe.y};
+    const V2 landing=jump.at(jump.length+jump.landing.end()).xy();
     const V2 exit=kiln ? V2{1512.35f,toe.y} : V2{907.35f,-1409.53f};
-    const float half=.5f*jump.width,edge=half-.26f;
+    constexpr float half=2.75f,edge=half-.26f;
     const Mat bed{kiln ? 0x94877bu : 0x858e98u,.52f,0,0,Surface::Asphalt};
     const Mat stripe=kiln ? Mat{0xe7a446,.51f,0,.055f,Surface::Marking} : binWhite;
     const Mat signal=kiln ? binWhite : Mat{0x6ec3c6,.49f,0,.055f,Surface::Marking};
@@ -61,7 +61,7 @@ void freightGeometry(Tile& out,const City&,const Cell& cell,int detail) {
             if (detail) continue;
             const float wheel=side*.88f;
             pave(wheel-.17f,wheel+.17f,Shelf+.008f,{tint(bed.color,.84f),.43f,0,0,Surface::Asphalt});
-            if (run<10 || (b.x<toe.x+70 && a.x>landing.x-75)) continue;
+            if (run<10 || a.x>landing.x-75) continue;
             // Cart alignment ticks, paired like sleepers at the rail depot.
             auto tick=[&](float t) {
                 const float inner=side*(edge-.57f),outer=side*(edge-.12f);
@@ -80,9 +80,9 @@ void freightGeometry(Tile& out,const City&,const Cell& cell,int detail) {
     };
 
     if (kiln) {
-        // Opposing tangent arcs from Ballast Loop, meeting at (2295,1335).
-        constexpr float radius=(55.f*55+31*31)/62;
-        const float angle=std::atan2(55.f,radius-31);
+        // Opposing tangent arcs from Ballast Loop to the start of the run-up.
+        const float shift=.5f*(toe.y-1304),radius=.5f*(55*55/shift+shift);
+        const float angle=std::atan2(55.f,radius-shift);
         const V2 begin{2350,1304},end{2240,toe.y};
         straight(entry,begin);
         V2 last=begin,axis=across;
@@ -95,10 +95,10 @@ void freightGeometry(Tile& out,const City&,const Cell& cell,int detail) {
             last=p;
             axis=next;
         }
-        straight(end,toe);
         straight(landing,exit);
     } else {
-        straight(entry,toe);
+        // The press hall stands across the lane, and its slope ends where the lane goes on.
+        straight(entry,Jumps[23].start().xy());
         // Ease onto the 1:5 diagonal to Station Road. Keep the final cut
         // parallel to the sidewalk, so the high corner never rides the walk.
         V2 last{1200,toe.y};
@@ -131,26 +131,13 @@ void freightGeometry(Tile& out,const City&,const Cell& cell,int detail) {
         freightStroke(paint,{.3f,-1.16f,0},{2.6f,-.06f,0},{2.6f,.06f,0},{.3f,1.16f,0},stripe);
     };
 
-    word(entry+west*7,kiln ? "KILN" : "DEPOT");
-    arrow(entry+west*16);
-    if (!kiln) for (float x:{2160.f,1990.f,1820.f}) arrow({x,toe.y});
-    arrow(toe-west*130);
-    word(toe-west*82,kiln ? "BINS" : "RAIL");
-    // Tighter pairs on approach, long parallel touchdown bars on the far
-    // apron. Leave an open wheel path and keep all paint off the jump.
-    for (float distance:{65.f,45.f,29.f,17.f,9.f,4.f}) {
-        const V2 p=toe-west*distance;
-        if (!owns(p)) continue;
-        for (float side:{-1.f,1.f}) {
-            bar(mark(p),0,side*1.96f,2.4f,.39f,signal,-side*.64f);
-            if (!detail) bar(mark(p),-1.32f,side*1.96f,2.4f,.14f,signal,-side*.64f);
-        }
+    if (kiln) {
+        word(entry+west*7,"KILN");
+        arrow(entry+west*16);
     }
-    for (V2 p:{toe-west*.98f,landing+west*1.1f}) {
-        if (!owns(p)) continue;
-        for (int i=-3;i<=3;++i)
-            bar(mark(p),0,i*.61f,1.5f,.35f,i%2 ? stripe : signal);
-    }
+    // Long parallel bars behind the foot of the deck leave an open wheel path.
+    if (const V2 p=landing+west*1.1f; owns(p))
+        for (int i=-3;i<=3;++i) bar(mark(p),0,i*.61f,1.5f,.35f,i%2 ? stripe : signal);
     for (float distance:{9.f,24.f,39.f,54.f,69.f}) {
         const V2 p=landing+west*distance;
         if (!owns(p)) continue;
@@ -161,9 +148,8 @@ void freightGeometry(Tile& out,const City&,const Cell& cell,int detail) {
     }
     word(landing+west*91,kiln ? "FOUNDRY" : "STATION");
     arrow(landing+west*102);
-    // Give fast arrivals an advance warning before the depot bend or the
-    // last 250 m to Foundry Avenue, then repeat it at the street approach.
-    word(landing+west*210,"SLOW");
+    // Give fast arrivals an advance warning, then repeat it at the street approach.
+    word(landing+west*150,"SLOW");
     const V2 outbound=kiln ? west : unit(V2{-1,-.2f});
     word(exit-outbound*65,"SLOW",outbound);
     for (float distance:{145.f,98.f,60.f,32.f,14.f}) {
@@ -171,23 +157,6 @@ void freightGeometry(Tile& out,const City&,const Cell& cell,int detail) {
         if (!owns(p)) continue;
         for (float side:{-1.f,1.f})
             bar(mark(p,outbound),0,side*1.12f,.35f,1.12f,stripe);
-    }
-    if (!detail) {
-        // Chipped cooperative square on the bin return, locker number
-        // between the paired load lines on the station approach.
-        const V2 p=toe-west*92;
-        if (owns(p)) {
-            Geo paint=mark(p);
-            if (kiln) {
-                for (float side:{-1.f,1.f}) bar(paint,0,side*.78f,2.8f,.16f,binWhite);
-                bar(paint,1.32f,0,.16f,1.4f,binWhite);
-                bar(paint,-1.32f,-.24f,.16f,.92f,binWhite);
-                bar(paint,-1.32f,.55f,.16f,.3f,binWhite);
-            } else {
-                word(p,"814");
-                for (float side:{-1.f,1.f}) bar(paint,0,side*1.14f,3.4f,.13f,signal);
-            }
-        }
     }
     const V2 hold=exit-outbound*4;
     if (owns(hold)) for (int i=-3;i<=3;++i)

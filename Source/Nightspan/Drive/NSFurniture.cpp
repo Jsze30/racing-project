@@ -272,6 +272,7 @@ void liveAspect(Geo g,Light state,bool left,float transmission) {
 // Test only indexed neighbors. A closest-centerline query can miss the
 // expressway above a street or the other edge of a shared ramp throat.
 bool clearSite(const City& city,const Road& owner,V3 base,float height,float margin) {
+    if (launchRoom(base.xy(),margin)) return false;
     auto bucket=city.nearby.find(cellKey(cellCoord(base.x),cellCoord(base.y)));
     if (bucket==city.nearby.end()) return true;
     for (Span span:bucket->second) {
@@ -1043,6 +1044,15 @@ void spanFurniture(Tile& out,const City& city,Span span,int detail) {
 }
 
 } // namespace
+
+// A street lamp on open ground. Its light is painted, since only the nearest lamps are real and the streets need those.
+void quayLamp(Geo g,int detail) {
+    g.frame.origin.z-=Curb::top;
+    if (g.fixture({.31f,.31f},7.8f,{},Fixture::Streetlamp)) return;
+    const Zone zone=zoneAt(g.frame.origin.xy());
+    lampPost(g,zone,detail,footing,lit(lampTint(zone),7));
+    lightPool(g.local({0,-2.1f,Curb::top}),9.5f,lampTint(zone),.34f,detail ? 8 : 14);
+}
 
 void serviceCabinet(Geo g,Zone zone,bool refit) {
     if (g.fixture({.98f,.52f},1.43f,{},Fixture::ServiceCabinet,refit)) return;

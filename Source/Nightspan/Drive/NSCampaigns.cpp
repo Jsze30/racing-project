@@ -421,7 +421,7 @@ void crownDisplay(Tile& out,Geo street,float span,float side,float ceiling,int a
 } // namespace
 
 void campaignGeometry(Tile& out,const Lot& lot,int detail) {
-    if (lot.landmark!=Landmark::None || lot.height<8) return;
+    if (lot.landmark!=Landmark::None || lot.use==Lot::Use::Infill || lot.height<8) return;
     Rng rng{mixBits(lot.seed^0x28d17fbu)};
     int pick=rng.index(100);
     float side=rng.index(3) ? -1.f : 1.f;

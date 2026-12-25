@@ -1,5 +1,6 @@
 #pragma once
 #include "NSVehicle.h"
+#include <functional>
 #include <span>
 
 namespace night {
@@ -115,7 +116,22 @@ void yardGeometry(Tile& out,const City& city,const Lot& lot,int detail);
 void loadingGeometry(Tile& out,const City& city,const Lot& lot,int detail);
 void parkingGeometry(Tile& out,const City& city,const Lot& lot,int detail);
 void parkedCar(Geo g,const City& city,const TrafficCar& car,int detail,bool coOp=false); // Solid, tires on the paving or deck below.
+void freightBox(Geo g,float visibleSide,RGB color,bool cold,int detail); // A closed 20 ft container, solid.
+void collectionBin(Geo g,RGB color,int detail);
+void cableReel(Geo g,const City& city,int detail);
+void bollard(Geo g);
+void drinks(Geo g,Zone zone,int detail);
+void recycling(Geo g,Zone zone,int detail);
 void courtGeometry(Tile& out,const City& city,const Lot& lot,int detail);
+void placeGeometry(Tile& out,const City& city,const Lot& lot,int detail); // Courts and car parks of 16 m and more.
+constexpr float PlaceSize=16;
+Geo onGrade(Geo g,const City& city,V2 p,float yaw=0); // A frame on the land, tilted with its slope.
+void wheelStop(Geo g,int detail,bool industrial);
+void chargePoint(Geo g,const City& city,int detail,float shelteredWidth,bool crown);
+void seat(Geo g,const City& city,Mat timber,Mat light,int detail);
+void counter(Geo g,const City& city,const Lot& lot,Mat enamel,Mat light,Rng rng,bool theatre,int detail);
+void facePanel(Geo g,V3 p,float width,float height,Mat finish); // Centered at p, seen from +X.
+void lightPool(Geo g,float radius,RGB color,float power,int sides); // Light on the paving, without a lamp.
 void alleyGeometry(Tile& out,const City& city,const Lot& lot,int detail);
 void shopGeometry(Tile& out,const City& city,const Lot& lot,int detail);
 void landmarkGeometry(Tile& out,const Lot& lot,int detail);
@@ -123,14 +139,37 @@ void campaignGeometry(Tile& out,const Lot& lot,int detail);
 void quayGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void ridgeWalkGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void launchGeometry(Tile& out,const City& city,const Cell& cell,int detail);
+struct DeckPaint {Mat road,shell,soffit,trim,glow;}; // The finish of a ramp's landing deck.
+DeckPaint westPaint(const Jump& j,DeckPaint paint);
+bool westCarries(const Jump& j); // Whether the place itself holds up the flat part of its deck.
+void westLanding(Geo g,const City& city,const Cell& cell,const Jump& j,int detail); // The place around a western deck. X runs from the toe.
 void transferGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void riseGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void ferryJumpGeometry(Tile& out,const City& city,const Cell& cell,int detail);
-void slipGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void freightGeometry(Tile& out,const City& city,const Cell& cell,int detail);
+void westsideGeometry(Tile& out,const City& city,const Cell& cell,int detail);
+void westsideMotion(Mesh& out,V3 observer,double time,int detail); // The turning wheel, the coaster train and the carousel.
+void quayLamp(Geo g,int detail); // The arm reaches out along -Y.
+void gardenBench(Geo g,Zone zone,Rng rng,int detail); // 8.4 m along X, planted at both ends. The street's people come and wait here.
+// A fir on open ground. The pass asks for its own number of whorls and a root down to the hillside.
+void fir(Geo g,V3 base,float h,int detail,Rng& source,int passLayers=0,float drop=0);
+void broadleaf(Geo g,float h,Rng rng,int detail,RGB leaf,bool flowering=false); // A park tree, rooted at the origin.
+void greenGeometry(Tile& out,const City& city,const Lot& lot,int detail);
+void worksGeometry(Tile& out,const City& city,const Lot& lot,int detail);
+void eastsideMotion(Mesh& out,const City& city,V3 observer,double time,int detail,float daylight); // Steam and the yard cranes at work.
+void steamColumn(Geo g,V3 mouth,V3 eye,double time,float radius,float rise,int count,float energy,float daylight);
+// The place under a ramp's eastern deck. X runs from the toe. Returns how far it holds the deck up.
+float eastLanding(Geo g,const City& city,const Cell& cell,const Jump& j,int detail);
+struct Rib {float x,low,high,top;}; // Half breadths at the waterline and at the rail, and the height of the rail.
+// Plates between ribs from stern to bow, with a transom and a deck. The same lines serve a liner and a dinghy.
+void hull(Geo g,std::span<const Rib> ribs,float keel,Mat paint,Mat deck);
+void quayCrane(Geo g,int index,int detail); // As on the Kiln Lift. The boom reaches 45 m along +Y, raised for index 0.
 // Returns the number of forecourt fixtures at the start of this placement pass.
 std::size_t streetProps(Tile& out,const City& city,const Cell& cell,int detail);
 Mat airfieldTurf(V2 p); // Ground color of the Skyport's grass.
+// Mown grass close to the driver. The turf's own color carries the distance. `grows` tells
+// whether there is grass at a point, and the height it stands at.
+void grass(Geo g,const Cell& cell,int tufts,const std::function<bool(V2,float&)>& grows);
 float patchy(V2 p,float scale); // Smooth value noise in 0..1, for weathering.
 constexpr float TurfGrain=1/2.f; // Texture repeats per metre. A cell holds a whole number.
 void airfieldGeometry(Tile& out,const City& city,const Cell& cell,int detail);

@@ -14,6 +14,14 @@ Geo atGrade(Geo g,const City& city,V2 p,float yaw=0) {
     return {g.mesh,pose(world,heading(g.frame.x.xy())+yaw)};
 }
 
+void hatch(Geo g,const City& city,V2 p) {
+    groundPatch(g,city,p,{.86f,.68f},recess,1.f,.009f);
+    for (float end:{-1.f,1.f}) {
+        groundPatch(g,city,p+V2{end*.205f,0},{.39f,.62f},castIron,.86f,.011f);
+        groundPatch(g,city,p+V2{end*.13f,0},{.04f,.14f},recess,1.f,.014f);
+    }
+}
+
 void alleyPaving(Geo g,const City& city,V2 size,V2 bay,float width,bool freight,Rng rng,int detail) {
     const RGB color=freight ? 0x888887 : 0x828a94;
     groundPatch(g,city,{},size,{color,.54f,0,0,Surface::Asphalt},5.f);
@@ -32,12 +40,8 @@ void alleyPaving(Geo g,const City& city,V2 size,V2 bay,float width,bool freight,
     groundPatch(g,city,{grate,drain},{1.12f,.33f},recess,1.f,.011f);
     for (int bar=-4;bar<=4;++bar)
         groundPatch(g,city,{grate+bar*.12f,drain},{.051f,.32f},zinc,1.f,.014f);
-    const V2 hatch{rng.range(-2.8f,2.7f),rng.range(-.14f,.14f)};
-    groundPatch(g,city,hatch,{.86f,.68f},recess,1.f,.009f);
-    for (float end:{-1.f,1.f}) {
-        groundPatch(g,city,hatch+V2{end*.205f,0},{.39f,.62f},castIron,.86f,.011f);
-        groundPatch(g,city,hatch+V2{end*.13f,0},{.04f,.14f},recess,1.f,.014f);
-    }
+    const float along=rng.range(-2.8f,2.7f);
+    hatch(g,city,{along,rng.range(-.14f,.14f)});
 
     const Mat paint{freight ? 0xe2a847u : 0xbdc5c0u,.59f,0,0,Surface::Marking};
     for (float end:{-1.f,1.f}) {
@@ -246,6 +250,7 @@ void serviceCabinet(Geo g,const City& city,const Lot& lot,float wing,float width
     Geo wall=atGrade(g,city,{0,end*(half+run*.5f)});
     const float rise=roof+g.frame.origin.z-wall.frame.origin.z;
     g.fixture({.54f,width},h);
+    g.roof({.14f,wing*.5f,roof+.064f},{.94f,width+run+.26f,.13f});
     if (wall.fixture({.48f,run},rise)) return;
     if (detail==2) {
         g.box({0,wing*.5f,roof*.5f-.06f},{.54f,width+run,roof+.12f},enamel);
@@ -380,6 +385,8 @@ void serviceLoop(Geo g,const City& city,float span,bool pipe,int detail) {
     }
 }
 
+} // namespace
+
 void collectionBin(Geo g,RGB color,int detail) {
     if (g.fixture({.67f,.54f},1.04f,{},Fixture::Bin) || detail==2) return;
     const Mat body{color,.62f};
@@ -416,6 +423,8 @@ void cableReel(Geo g,const City& city,int detail) {
     }
 }
 
+namespace {
+
 void kickScooter(Geo g,const City& city,Mat paint,int detail) {
     if (g.fixture({1.10f,.16f},1.13f,{},Fixture::Scooter) || detail==2) return;
     Geo front=atGrade(g,city,{.43f,0});
@@ -437,9 +446,176 @@ void kickScooter(Geo g,const City& city,Mat paint,int detail) {
     front.box({-.121f,0,1.036f},{.093f,.115f,.10f},castIron);
 }
 
+void cellsAround(const City& city,V2 at,auto visit) {
+    const int cx=cellCoord(at.x),cy=cellCoord(at.y);
+    for (int y=cy-1;y<=cy+1;++y) for (int x=cx-1;x<=cx+1;++x)
+        if (const auto cell=city.cells.find(cellKey(x,y)); cell!=city.cells.end()) visit(cell->second);
+}
+
+bool onLane(const City& city,V2 p) {
+    bool found=false;
+    cellsAround(city,p,[&](const Cell& cell) {
+        for (const Lot& way:cell.yards) {
+            if (way.use!=Lot::Use::Alley || way.size.y<6) continue;
+            const V2 delta=p-way.base.xy(),front=dir(way.yaw);
+            found|=std::abs(dot(front,delta))<way.size.x*.5f && std::abs(cross(front,delta))<way.size.y*.5f;
+        }
+    });
+    return found;
+}
+
+// What a cable over a lane may meet, and whether it can hang from there.
+struct Anchor { const Footprint* body; bool holds; };
+std::vector<Anchor> anchors(const City& city,V3 at) {
+    std::vector<Anchor> found;
+    const auto add=[&](const Footprint& f,bool holds) {
+        const float top=f.base.z+f.height;
+        if (f.base.z>at.z+7 || top<at.z+5 || len2((f.base-at).xy())>65*65) return;
+        found.push_back({&f,holds && f.base.z<at.z+5 && top>at.z+8 && std::min(f.size.x,f.size.y)>2});
+    };
+    cellsAround(city,at.xy(),[&](const Cell& cell) {
+        for (int id:cell.lots) add(city.lots[id],city.lots[id].landmark==Landmark::None);
+        for (const Footprint& f:cell.fixtures) if (f.fixture==Fixture::Solid) add(f,true);
+    });
+    return found;
+}
+
+// Metres to the first house wall or road pillar in a direction, or none if it holds no cable.
+float wallAhead(std::span<const Anchor> around,V2 from,V2 along) {
+    float nearest=20;
+    bool holds=false;
+    for (const Anchor& a:around) {
+        const Footprint& f=*a.body;
+        const V2 delta=f.base.xy()-from,front=dir(f.yaw);
+        V2 reach{dot(front,along),cross(front,along)},center{dot(front,delta),cross(front,delta)},half=f.size*.5f;
+        if (std::abs(reach.y)>std::abs(reach.x)) {
+            reach={reach.y,reach.x};
+            center={center.y,center.x};
+            half={half.y,half.x};
+        }
+        // The face that looks at the lane.
+        const float turn=std::abs(reach.x),off=std::abs(cross(along,delta));
+        const float wall=(center.x*(reach.x<0 ? -1.f : 1.f)-half.x)/turn;
+        if (wall<2 || wall>=nearest || off>half.y*turn+half.x*std::abs(reach.y)+.5f) continue;
+        nearest=wall;
+        // A slim pillar may stand at any angle, a wall has to run along the lane.
+        holds=a.holds && (turn>.9992f || half.x+half.y<4) && off<std::max(half.y-1,.4f*half.y);
+    }
+    return holds ? nearest : 0;
+}
+
+// How a district paves and lights the ways through its blocks.
+struct LaneLook {
+    RGB bed,edge,glow;
+    float apart; // Metres from light to light.
+    V3 size;
+    bool lanterns=false,rails=false;
+};
+LaneLook laneLook(Zone zone) {
+    switch (zone) {
+    case Zone::Lantern: return {0x86796f,0xa99e8d,0xff9152,2.6f,{.52f,.52f,.62f},true};
+    case Zone::Helix: return {0x7f8b91,0xc3cfcf,0x86e6ee,4.2f,{.10f,2.4f,.10f}};
+    case Zone::Kiln: case Zone::Breakwater: case Zone::WestQuay: return {0x7e7b75,0x9a958a,0xffb45c,3.4f,{.22f,.46f,.14f},false,true};
+    default: return {0x767c87,0xb3b6bd,0xffd9a6,4.2f,{.09f,2.2f,.09f}};
+    }
+}
+
+// Light on the paving: a place along or across the way, each with its share.
+void glowOn(Geo g,const City& city,std::span<const V2> along,std::span<const V2> across,RGB color) {
+    const auto row=static_cast<std::uint32_t>(across.size());
+    for (const V2& a:along) for (const V2& b:across) {
+        const V2 p{a.x,b.x};
+        const float z=city.landHeight(g.frame.point({p,0}).xy())-g.frame.origin.z+.03f;
+        const auto i=g.vertex({p,z},Up,{},{color,.5f,0,a.y*b.y,Surface::Spill});
+        if (&a==&along.front() || &b==&across.front()) continue;
+        g.face(i-row-1,i-1,i);
+        g.face(i-row-1,i,i-row);
+    }
+}
+
+// Lights on a cable from wall to wall, with their glow on the paving below.
+void lightsAcross(Geo g,const City& city,float left,float end,const LaneLook& look,Rng& rng,int detail) {
+    // Reach a little into the walls, above vans and shop awnings.
+    const float length=left+end;
+    const auto rope=[&](float t) { return V3{0,lerp(-left-.3f,end+.3f,t),6.9f-.12f*length*t*(1-t)}; };
+    const int parts=detail ? 2 : 6;
+    for (int i=0;i<parts;++i) g.tube(rope(float(i)/float(parts)),rope(float(i+1)/float(parts)),.02f,recess,3,false);
+    constexpr RGB paper[]{0xff7d45,0xffb35a,0xff5a4a};
+    const int lights=std::max(2,int(std::lround(length/look.apart))-1);
+    for (int i=1;i<=lights;++i) {
+        const V3 p=rope(float(i)/float(lights+1))-Up*(look.size.z*.5f+.1f);
+        const Mat light=lit(look.lanterns ? paper[rng.index(3)] : look.glow,1.15f);
+        if (look.lanterns && !detail) g.ellipsoid(p,look.size*.5f,light,9,6);
+        else g.box(p,look.size,light);
+        if (!detail) g.box(p+Up*(look.size.z*.5f+.04f),{.12f,.12f,.1f},castIron);
+    }
+    constexpr V2 along[]{{-4.2f,0},{-2,.55f},{0,1},{2,.55f},{4.2f,0}};
+    const float from=.3f-left,to=end-.3f;
+    glowOn(g,city,along,std::array{V2{from,0},V2{lerp(from,to,.24f),.2f},V2{lerp(from,to,.76f),.2f},V2{to,0}},look.glow);
+}
+
+// The way between the houses of a block, flush with the ground beside it. Lines of light
+// in its borders and lights on cables from wall to wall lead a driver through.
+void laneGeometry(Tile& out,const City& city,const Lot& lane,int detail) {
+    if (out.mesh.fixturesOnly()) return;
+    const LaneLook look=laneLook(lane.zone);
+    Geo g{out.mesh,pose(lane.base,lane.yaw)};
+    Rng rng{lane.seed},bulbs{mixBits(lane.seed)};
+    const V2 half=lane.size*.5f;
+    groundPatch(g,city,{},lane.size,{look.bed,.5f,0,0,Surface::Asphalt},5.f,.008f);
+    // An end that meets no other lane gets a border, and its light fades out beyond.
+    const std::array free{!onLane(city,g.frame.point({-half.x-1,0,0}).xy()),!onLane(city,g.frame.point({half.x+1,0,0}).xy())};
+    const int bays=std::clamp(int(std::lround(lane.size.x/8)),1,4);
+    std::array<V2,7> rows;
+    int count=0;
+    if (free[0]) rows[count++]={-half.x-1,0};
+    for (int i=0;i<=bays;++i) rows[count++]={(float(i)/float(bays)-.5f)*lane.size.x,1};
+    if (free[1]) rows[count++]={half.x+1,0};
+    constexpr V2 across[]{{-4.3f,0},{-3.3f,.22f},{-1.7f,.03f},{1.7f,.03f},{3.3f,.22f},{4.3f,0}};
+    glowOn(g,city,std::span(rows).first(count),across,look.glow);
+    if (detail==2) return;
+    const Mat stone{look.edge,.58f,0,0,Surface::Concrete},line=lit(look.glow,1.8f);
+    const float thick=detail ? .12f : .07f; // Still seen from the roads above.
+    for (float side:{-1.f,1.f}) {
+        const float edge=side*(half.y-.16f);
+        groundPatch(g,city,{0,edge},{lane.size.x,.32f},stone,2.4f,.012f);
+        if (look.lanterns || look.rails) for (int i=0;i<bays;++i)
+            groundPatch(g,city,{((float(i)+.5f+.25f*side)/float(bays)-.5f)*lane.size.x,edge},{2.2f,thick},line,1.f,.016f);
+        else groundPatch(g,city,{0,edge},{lane.size.x,thick},line,1.f,.016f);
+        // The harbour railway once ran through the freight districts.
+        if (look.rails) groundPatch(g,city,{0,side*.75f},{lane.size.x,.08f},zinc,1.4f,.012f);
+    }
+    if (!look.rails) groundPatch(g,city,{},{lane.size.x,.24f},castIron,1.4f,.012f);
+    for (int end:{0,1}) if (free[end])
+        groundPatch(g,city,{(end ? 1.f : -1.f)*(half.x-.25f),0},{.5f,lane.size.y},stone,2.4f,.014f);
+    if (!detail) {
+        for (int i=rng.index(3);i>=0;--i) {
+            const V2 size{rng.range(1.4f,5.2f),rng.range(.8f,2.1f)};
+            const float x=rng.range(-1,1)*(half.x-size.x*.5f),y=(rng.index(2) ? 1.f : -1.f)*rng.range(1.9f,half.y-1.4f);
+            groundPatch(g,city,{x,y},size,{tint(look.bed,rng.range(.72f,1.16f)),.47f,0,0,Surface::Asphalt},5.f,.0095f);
+        }
+        const float along=rng.range(-1,1)*(half.x-1);
+        hatch(g,city,{along,rng.index(2) ? 1.6f : -1.6f});
+    }
+
+    const auto around=anchors(city,lane.base);
+    const int spans=lane.size.x>20 ? 2 : 1;
+    for (int n=0;n<spans;++n) for (float shift:{0.f,2.5f,-2.5f,5.f,-5.f,7.5f,-7.5f}) {
+        const float at=((float(n)+.5f)/float(spans)-.5f)*lane.size.x+shift;
+        if (std::abs(at)>half.x) continue;
+        const Geo c=atGrade(g,city,{at,0});
+        const V2 from=c.frame.origin.xy(),beside=c.frame.y.xy();
+        const float left=wallAhead(around,from,-beside),end=wallAhead(around,from,beside);
+        if (!left || !end || left+end>32) continue;
+        lightsAcross(c,city,left,end,look,bulbs,detail);
+        break;
+    }
+}
+
 } // namespace
 
 void alleyGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
+    if (lot.size.y>6) return laneGeometry(out,city,lot,detail);
     Geo g{out.mesh,pose(lot.base,lot.yaw)};
     const auto key=[](float v){return mixBits(static_cast<unsigned>(std::lround(v*10)));};
     Rng rng{lot.seed^key(lot.base.x)^mixBits(key(lot.base.y))};

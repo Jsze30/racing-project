@@ -166,11 +166,20 @@ float lakeWidth(float s) {
     return 0;
 }
 
+static float lakeDepth(const Hit& h) {
+    const float ashore=std::min(LakeBank-h.offset,h.offset-LakeBank+lakeWidth(h.s)); // Metres from the nearer bank.
+    return 1.6f*smooth(0,12,ashore);
+}
+
+float lakeDepth(V2 p) {
+    return p.x<Low.x || p.x>High.x || p.y<Low.y || p.y>High.y ? 0 : lakeDepth(nearest(p));
+}
+
 float rise(V2 p) {
     if (p.x<Low.x || p.x>High.x || p.y<Low.y || p.y>High.y) return 0;
     const Hit h=nearest(p);
     const float bank=std::tan(-h.bank),u=h.offset,outer=Oval::halfWidth;
-    if (u<-outer) return infield(p)-Shelf;
+    if (u<-outer) return infield(p)-lakeDepth(h)-Shelf;
     const float edge=Paving-Shelf+2*outer*bank;
     if (u<=outer+.8f) return Paving-Shelf+(std::min(u,outer)+outer)*bank;
     return std::max(0.f,edge-.55f*(u-outer-.8f)); // A mown bank behind the wall.

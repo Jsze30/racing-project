@@ -284,6 +284,10 @@ static bool throughFirst(const City& city,const TrafficCar& c,int node,double ti
     return false;
 }
 
+// Seconds at a bar without a light. After that the others let a driver in, and one who wants to turn left
+// goes another way if there is one.
+static constexpr float patience=8.f;
+
 static void planMovement(const City& city,TrafficCar& c,Rng& rng,double time,
                          const std::vector<TrafficCar>& cars,bool spawning=false) {
     const Road& r=city.roads[c.road];
@@ -294,7 +298,7 @@ static void planMovement(const City& city,TrafficCar& c,Rng& rng,double time,
     int through=-1;
     forEachExit(city,node,c.road,c.lane,[&](int i,int turn,float alignment) {
         if (turn==0 && alignment>.8f) through=i;
-        const float weight=alignment>.8f && city.roads[i].kind==r.kind ? 5.f : 1.f;
+        const float weight=turn<0 && c.hold>patience ? 1e-6f : alignment>.8f && city.roads[i].kind==r.kind ? 5.f : 1.f;
         total+=weight;
         if (rng.value()*total<weight) c.next=i;
     });
@@ -575,10 +579,12 @@ static bool hasPriority(const City& city,const TrafficCar& c,const TrafficCar& o
     bool committed=gap<c.speed*c.speed/6;
     bool rivalCommitted=theirs<braking;
     if (committed!=rivalCommitted) return committed;
-    if (other.hold!=c.hold) return c.hold>other.hold;
+    int rank=priority(city.roads[c.road]), rival=priority(city.roads[other.road]);
+    // Whoever stopped first at a stop sign goes first. Elsewhere only a long wait counts, longer still against a bigger road.
+    if (other.hold!=c.hold && (stopRequired(city,node) || std::max(c.hold,other.hold)>patience*(1+std::abs(rank-rival))))
+        return c.hold>other.hold;
     float eta=gap/std::max(1.f,c.speed), rivalEta=theirs/std::max(1.f,other.speed);
     if (committed && eta!=rivalEta) return eta<rivalEta;
-    int rank=priority(city.roads[c.road]), rival=priority(city.roads[other.road]);
     if (rank!=rival) return rank>rival;
     bool left=turnDirection(city,c)<0, rivalLeft=turnDirection(city,other)<0;
     if (left!=rivalLeft) return rivalLeft;
@@ -613,8 +619,9 @@ static bool racersClear(const City& city,const TrafficCar& c,int node,Racers rac
 
 // Check physical obstructions and existing reservations independently of
 // priority. Only drivers with a clear path and receiving gap can compete.
+// A driver whose turn is next also counts while the last cars still clear the junction.
 static bool movementClear(const City& city,const TrafficCar& c,int node,
-                          const std::vector<TrafficCar>& cars,Racers racers) {
+                          const std::vector<TrafficCar>& cars,Racers racers,bool next=false) {
     if (!racersClear(city,c,node,racers)) return false;
     const bool controlled=city.nodes[node].signal || stopRequired(city,node);
     const V2 along=unit((c.end-c.c2).xy());
@@ -660,7 +667,7 @@ static bool movementClear(const City& city,const TrafficCar& c,int node,
             }
             continue;
         }
-        if (other.node==node && conflict(city,c,other)) return false;
+        if (other.node==node && !(next && other.speed>1) && conflict(city,c,other)) return false;
     }
     return room>=required;
 }
@@ -674,7 +681,7 @@ static bool canEnter(const City& city,const TrafficCar& c,const std::vector<Traf
             (other.speed==0 && other.damage.heat>=.82f) ||
             destination(city.roads[other.road],other.forward)!=node) continue;
         if (!hasPriority(city,c,other,node,gap,time) && conflict(city,c,other) &&
-            movementClear(city,other,node,cars,racers)) return false;
+            movementClear(city,other,node,cars,racers,other.hold>patience)) return false;
     }
     return true;
 }
@@ -760,9 +767,11 @@ static void drive(const City& city,TrafficCar& c,const std::vector<TrafficCar>& 
     if (c.progress==0 && !seam && barGap<.25f*c.speed*c.speed+3*c.speed+12) {
         // A driver released once goes. One who braked too late waits there.
         const bool over=c.node>=0;
-        const bool stop=stopRequired(city,node);
         const bool atBar=barGap<2.6f;
-        if (!over && stop && atBar && (c.speed==0 || c.hold>0)) c.hold+=dt;
+        if (!over && !city.nodes[node].signal && atBar && (c.speed==0 || c.hold>0)) {
+            c.hold+=dt;
+            if (c.hold>patience && turnDirection(city,c)<0) planMovement(city,c,rng,time,cars);
+        }
         // The forecast of a weaving racer changes from step to step. Keep giving
         // way until the junction has looked clear for a moment.
         if (over ? c.braking && !racersClear(city,c,node,racers) : !canEnter(city,c,cars,racers,barGap,time)) c.yield=.6f;
@@ -772,7 +781,7 @@ static void drive(const City& city,TrafficCar& c,const std::vector<TrafficCar>& 
             // The answer can change late. Brake up to twice as hard for it, and
             // rather stand with the nose over the bar than stop dead.
             braking*=clamp(c.speed*c.speed/std::max(.1f,2*barGap*braking),1.f,2.f);
-            holdBrake=atBar && c.speed<.24f && (over || stop || city.nodes[node].signal);
+            holdBrake=atBar && c.speed<.24f;
         }
     }
     if (entry<std::max(25.f,c.speed*3) && c.next>=0) {

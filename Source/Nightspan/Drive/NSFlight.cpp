@@ -54,6 +54,43 @@ void takeLoad(Vehicle& v,const Spec& s,float closing) {
     }
 }
 
+// The lip trims a run onto its deck. A fast car leaves flatter, a slightly slow one higher, and one that
+// still cannot reach the deck passes below it. A crooked run lands between the walls, nose along the flight,
+// also where a road or a bridge takes the car and nothing trims its height.
+void aimFlight(Vehicle& v,const Spec& s,const Jump& jump,float& vertical) {
+    const Landing& to=jump.landing;
+    const V2 delta=v.p.xy()-jump.toe.xy();
+    const float station=dot(delta,jump.direction),offset=cross(jump.direction,delta),lip=v.p.z+v.heave;
+    const float forward=dot(v.velocity.xy(),jump.direction),across=cross(jump.direction,v.velocity.xy());
+    const float edge=jump.length+to.from-station;
+    if (forward<8 || (to.length>0 && edge<=0)) return;
+    const float drag=.6125f*s.drag/s.mass;
+    const auto time=[&](float distance) {return distance*(1+.5f*drag*distance)/forward;};
+    const auto toward=[&](float distance,float z) {
+        const float t=time(distance);
+        return (z-lip)/t+.5f*Gravity*t;
+    };
+    float z,slope,t=(vertical+std::sqrt(std::max(0.f,vertical*vertical+2*Gravity*(lip-to.z))))/Gravity;
+    if (jump.deck(jump.length+to.from,z,slope)) {
+        const float low=toward(edge,z+.6f),high=toward(edge+to.ease+std::min(.5f*to.length,55.f),to.z);
+        if (vertical>=low) vertical=std::max(low,std::min(vertical,high));
+        else if (low<1.3f*vertical+1) vertical=low;
+        else {
+            vertical=std::min(vertical,toward(edge,to.z-Landing::slab-s.height-1));
+            return;
+        }
+        for (float run=edge;run<edge+to.end()-to.from;run+=2) {
+            t=time(run);
+            if (jump.deck(station+run,z,slope) && lip+vertical*t-.5f*Gravity*t*t<=z) break;
+        }
+    }
+    const float room=.5f*(to.width-s.width)-1.6f;
+    const float drift=(clamp(offset+across*t,-room,room)-offset)/t;
+    v.velocity+=V3{right(jump.direction)*(drift-across),0};
+    const float turn=wrapAngle(heading(v.velocity.xy())-v.yaw);
+    if (std::abs(turn)<.5f) v.yawRate=turn*.52f/(1-std::exp(-.52f*t)); // The spin fades in flight.
+}
+
 void sail(Vehicle& v,const City& city,const Spec& s,float dt) {
     const float vertical=v.velocity.z+v.heaveRate;
     const float speed=len(v.velocity.xy());
@@ -295,23 +332,40 @@ void beginFlight(Vehicle& v,const Vehicle& previous,const City& city) {
         startTumble(v);
         return;
     }
-    if (previous.p.z<5.2f || previous.p.z>26.f) return;
-    for (const Jump& jump:Jumps) {
-        if (!jump.over(previous.p.xy()) || jump.over(v.p.xy())) continue;
-        const float last=dot(previous.p.xy()-jump.toe.xy(),jump.direction);
-        if (jump.rise(last)<.25f || std::abs(previous.p.z-jump.at(last).z)>.22f) continue;
-        const float forward=dot(v.velocity.xy(),jump.direction);
-        const float slope=jump.grade*sat(last/jump.lead);
-        const float actual=v.heaveRate+v.velocity.z;
-        const float vertical=lerp(actual,forward*slope,.84f);
+    if (previous.p.z<5.2f || previous.p.z>60.f) return;
+    const auto leave=[&](float datum,float vertical) {
         v.freeTime=v.restTime=0;
-        v.heave+=v.p.z-jump.toe.z;
-        v.p.z=jump.toe.z;
+        v.heave+=v.p.z-datum;
+        v.p.z=datum;
         v.velocity.z=0;
         v.heaveRate=vertical;
         v.pitchRate=clamp(v.pitchRate,-.12f,.12f);
         v.rollRate=clamp(v.rollRate,-.25f,.25f);
         releaseWheels(v);
+    };
+    for (const Jump& jump:Jumps) {
+        const float actual=v.heaveRate+v.velocity.z;
+        const float last=dot(previous.p.xy()-jump.toe.xy(),jump.direction);
+        float z,slope;
+        // Over the crest behind a deck, or off its open end. Both are a fall to the ground, not a way out of the world.
+        if (jump.deck(last,z,slope) && std::abs(previous.p.z-z)<.22f &&
+            std::abs(cross(jump.direction,previous.p.xy()-jump.toe.xy()))<=.5f*jump.landing.width) {
+            const float ground=city.landHeight(v.p.xy());
+            if (jump.deck(dot(v.p.xy()-jump.toe.xy(),jump.direction),z,slope)) {
+                if (v.heave>.3f) leave(v.p.z,actual);
+            } else if (ground>0 && v.p.z-ground>=1) leave(ground,actual);
+            return;
+        }
+        if (!jump.over(previous.p.xy()) || jump.over(v.p.xy())) continue;
+        if (jump.rise(last)<.25f || std::abs(previous.p.z-jump.at(last).z)>.22f) continue;
+        const float forward=dot(v.velocity.xy(),jump.direction);
+        slope=jump.grade*sat(last/jump.lead);
+        float vertical=lerp(actual,forward*slope,.84f);
+        leave(jump.toe.z,vertical);
+        if (dot(v.p.xy()-jump.toe.xy(),jump.direction)>jump.length) {
+            aimFlight(v,s,jump,vertical);
+            v.heaveRate=vertical;
+        }
         return;
     }
 }

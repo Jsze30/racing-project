@@ -52,14 +52,15 @@ void elevations(Geo g,V2 size,Draw draw) {
 
 // At distance only shallow bands and small plant casings share corner normals.
 // Keep one seam for continuous cladding. Solid light strips need no UV split.
-void wrappedWalls(Geo g,V2 size,float low,float high,Mat finish) {
+void wrappedWalls(Geo g,V2 size,float low,float high,Mat finish,V2 tile={}) {
+    if (!tile.x) tile=V2{1,1}*sheetSize(finish);
     constexpr V2 corners[]={{1,-1},{1,1},{-1,1},{-1,-1}};
     bool textured=finish.surface!=Surface::Plain;
     float u=-size.y*.5f;
     auto edge=[&](V2 corner) {
         V2 p{corner.x*size.x*.5f,corner.y*size.y*.5f};
         auto point=[&](float z) {
-            V2 uv=textured ? V2{u,-z}/sheetSize(finish) : V2{};
+            V2 uv=textured ? V2{u/tile.x,-z/tile.y} : V2{};
             return g.vertex({p,z},{corner,0},uv,finish);
         };
         auto bottom=point(low);
@@ -2386,11 +2387,964 @@ void workshops(Geo g,const City& city,const Lot& lot,int detail) {
     }
 }
 
+// Buildings of the second and third rows. They are seen past the street
+// fronts, from the lane beside them and above all from the elevated roads.
+// Every district draws from one kit: wings on a closed ground floor, then
+// whatever stands on their roofs.
+enum class Top : std::uint8_t {Flat,Gable,Saw,Vault};
+struct Wing {
+    V2 at,size;
+    float low,high;
+    Top top=Top::Flat;
+    bool hall=false;   // One tall room behind sheet or brick, no storeys.
+    V2 spot{},clear{}; // Middle and size of the open part of a flat roof.
+};
+struct Kit {
+    Mat wall,trim,deck,rooms;
+    RGB accent;
+    float storey;
+    std::string_view name{};
+};
+constexpr RGB DoorLight=0xffb56b;
+constexpr float Rim=.78f; // Parapet above the roof deck.
+
+Kit infillKit(Zone zone,Rng& rng) {
+    auto any=[&](const auto& list) {return list[rng.index(int(std::size(list)))];};
+    auto stone=[&](RGB color) {return Mat{tint(color,rng.range(.8f,1.12f)),.86f,0,0,Surface::Concrete};};
+    auto flats=[&](RGB facing,float glow) {
+        return Mat{mixColor(mixColor(0xffe0af,0xd0d2cf,rng.value()),facing,rng.range(.3f,.74f)),rng.range(.31f,.49f),.1f,glow,ApartmentTile};
+    };
+    constexpr RGB felt[]={0x383f49,0x4a4f55,0x2f3a3d,0x55504b};
+    switch (zone) {
+    case Zone::Lantern: {
+        constexpr RGB clay[]={0xa56351,0x894837,0xa0775e,0x5f7f76,0xb18a71,0x8d6a86},paint[]={0x8d312b,0xa64332,0x425a56,0x2f5a6b},
+                      light[]={0xff5238,0xff841f,0xffb13d,0xff2682,0x58ffba};
+        return {stone(any(clay)),lacquer(any(paint)),stone(0x6b5148),flats(any(clay),1.35f),any(light),3.1f};
+    }
+    case Zone::WestQuay: {
+        constexpr RGB render[]={0xb9c0bd,0xc8b79a,0x7f9aa3,0xa9b8c4},light[]={0x19deff,0x19deff,0xffb560,0x7fe9ff};
+        return {stone(any(render)),{0x7f969c,.6f},stone(any(felt)),flats(any(render),1.35f),any(light),3.3f};
+    }
+    case Zone::Breakwater: {
+        constexpr RGB sheet[]={0x71868d,0x8e5a43,0x4c6d79,0x7d8068},light[]={0xff7534,0xffc36a,0x19deff};
+        return {{tint(any(sheet),rng.range(.8f,1.1f)),.56f,.28f,0,Surface::Metal},{0x59656b,.62f,.12f},Zinc,flats(any(sheet),1.35f),any(light),3.4f};
+    }
+    case Zone::Kiln: {
+        constexpr RGB brick[]={0x94523d,0x7a4738,0xa27357,0x6d5a55},light[]={0xff8a3c,0xff8a3c,0x3997ff,0xffc36a};
+        return {stone(any(brick)),{0x4b4f52,.64f,.12f},stone(0x57504e),flats(any(brick),1.35f),any(light),3.6f};
+    }
+    case Zone::Helix: {
+        constexpr RGB light[]={0x62ffea,0x9855ff,0x58ffba,0x6ce8ff};
+        return {stone(0xc3cdd0),{0xdbe6e8,.38f,.12f},stone(0x8c979b),{mixColor(0x8ff0e0,0xe0f3ed,rng.value()),rng.range(.3f,.42f),.16f,3.f,OfficeTile},any(light),3.9f};
+    }
+    case Zone::Northline: {
+        constexpr RGB render[]={0xb48f6c,0x8f98a8,0x7a82a4,0xa2796f},light[]={0xac53ff,0x7a7dff,0xbb97ff,0x5fb0ff,0xff6bc5};
+        constexpr RGB paint[]={0x5c6478,0x6a5f6e,0x4f6a70};
+        return {stone(any(render)),{any(paint),.6f},stone(any(felt)),flats(any(render),1.3f),any(light),3.1f};
+    }
+    case Zone::Highbank: {
+        constexpr RGB render[]={0xd8d2c4,0xb9ab95,0xe0ddd3,0x9aa08c},light[]={0xffc483,0xffdca8,0xffb560};
+        return {stone(any(render)),{0x6b4d38,.62f},stone(0x9b9184),flats(0xf0dfc4,1.2f),any(light),3.2f};
+    }
+    default: {
+        constexpr RGB metal[]={0xcead83,0xaab6c1,0x576984},light[]={0x6ce8ff,0xb18aff,0x70cdff,0xff458b,0x98fff5,0xffb560};
+        const RGB trim=any(metal);
+        return {stone(rng.index(2) ? 0x858990 : 0x5c6975),steel(trim,.31f),stone(any(felt)),
+                {trim==0xcead83 ? mixColor(0xffcf9e,0xffede0,rng.value()) : mixColor(0x9acafa,0xe0f3ed,rng.value()),rng.range(.34f,.47f),.19f,rng.range(2.6f,3.4f),OfficeTile},
+                trim==0xcead83 ? 0xffb560 : any(light),3.7f};
+    }
+    }
+}
+
+// A flat border between two rectangles: copings, kerbs and the light that
+// fades from a glowing edge across the deck beside it.
+void border(Geo g,V2 outer,V2 inner,float z,Mat rim,Mat heart) {
+    constexpr V2 corners[]={{-.5f,-.5f},{.5f,-.5f},{.5f,.5f},{-.5f,.5f}};
+    const auto a=std::uint32_t(g.mesh.vertices.size());
+    for (V2 c:corners) for (bool in:{false,true}) {
+        const V2 s=in ? inner : outer,p{c.x*s.x,c.y*s.y};
+        g.vertex({p,z},Up,p/3.f,in ? heart : rim);
+    }
+    for (std::uint32_t i=0;i<8;i+=2) {
+        g.face(a+i,a+(i+2)%8,a+(i+3)%8);
+        g.face(a+i,a+(i+3)%8,a+i+1);
+    }
+}
+
+Mat glow(RGB color,float power) {return {color,.5f,0,power,Surface::Spill};}
+
+void disc(Geo g,V3 middle,float radius,int sides,Mat finish) {
+    const auto hub=g.vertex(middle,Up,{},finish);
+    for (int i=0;i<sides;++i) {
+        g.vertex(middle+V3{dir(Tau*i/sides)*radius,0},Up,{},finish);
+        g.face(hub,hub+1+i,hub+1+(i+1)%sides);
+    }
+}
+
+// Half a pool of light, out from the foot of a wall or down from a lamp on it.
+void lightFan(Geo g,V3 from,V3 out,float reach,RGB color,float power) {
+    const bool wall=out.z<0;
+    const V3 normal=wall ? V3{1,0,0} : Up;
+    const auto hub=g.vertex(from,normal,{},glow(color,power));
+    for (int i=0;i<5;++i) {
+        // On a wall the light falls in a soft cone, on the ground it spreads to both sides.
+        const V2 d=dir((i-2)*Pi*(wall ? .19f : .25f))*reach;
+        g.vertex(from+out*(d.x*.45f)+V3{0,d.y*.5f,0},normal,{},glow(color,wall && i%4==0 ? 0 : power*.36f));
+        g.vertex(from+out*d.x+V3{0,d.y,0},normal,{},glow(color,0));
+        if (!i) continue;
+        // Split the outer cells towards the middle on both sides, so the pool stays even.
+        const auto v=hub+2*std::uint32_t(i)-1,fold=i<3 ? v+3 : v+2;
+        g.face(hub,v,v+2);
+        g.face(v,v+1,fold);
+        g.face(i<3 ? v : v+1,v+3,v+2);
+    }
+}
+
+void footlight(Geo wall,float x,float y,float reach,float z,RGB color,float power) {
+    lightFan(wall,{x,y,z},{1,0,0},reach,color,power);
+}
+
+// Light that fades up or down a wall from a glowing line.
+void lightBand(Geo wall,float x,float width,float from,float to,RGB color,float power) {
+    const auto a=std::uint32_t(wall.mesh.vertices.size());
+    for (V2 row:{V2{0,1},V2{.3f,.34f},V2{1,0}})
+        for (float side:{-.5f,.5f}) wall.vertex({x,side*width,lerp(from,to,row.x)},{1,0,0},{},glow(color,power*row.y));
+    for (std::uint32_t i=a;i<a+4;i+=2) {
+        wall.face(i,i+1,i+3);
+        wall.face(i,i+3,i+2);
+    }
+}
+
+void gable(Geo g,V2 size,float eaves,float ridge,Mat tiles,Mat ends) {
+    const float x=size.x*.5f,y=size.y*.5f,fall=(ridge-eaves)*.3f/x;
+    for (float side:{-1.f,1.f}) {
+        const V3 low{side*(x+.3f),-side*(y+.3f),eaves-fall},high{0,-side*(y+.3f),ridge},run{0,side*(2*y+.6f),0};
+        g.quad(low,low+run,high+run,high,tiles,V2{size.y,len(high-low)}/sheetSize(tiles));
+        g.tri({side*x,side*y,eaves},{-side*x,side*y,eaves},{0,side*y,ridge},ends);
+    }
+}
+
+// Glass faces +X, away from the slope.
+void sawRoof(Geo g,V2 size,float eaves,float ridge,int teeth,Mat tiles,Mat ends,Mat panes,std::uint32_t seed) {
+    const float y=size.y*.5f,pitch=size.x/teeth;
+    for (int i=0;i<teeth;++i) {
+        const float a=-size.x*.5f+i*pitch,b=a+pitch;
+        g.quad({a,-y,eaves},{b,-y,ridge},{b,y,ridge},{a,y,eaves},tiles,V2{pitch,size.y}/sheetSize(tiles));
+        glazedWall(g.local({b,0,0}),size.y,eaves,ridge,1,panes,seed+i,false);
+        g.tri({a,-y,eaves},{b,-y,eaves},{b,-y,ridge},ends);
+        g.tri({b,y,eaves},{a,y,eaves},{b,y,ridge},ends);
+    }
+}
+
+void vault(Geo g,V2 size,float eaves,float rise,int sides,Mat skin,Mat ends,bool closed=true) {
+    const auto a=std::uint32_t(g.mesh.vertices.size());
+    auto arc=[&](int i) {return dir(Pi*i/sides);};
+    for (int i=0;i<=sides;++i) for (float end:{-.5f,.5f}) {
+        const V2 d=arc(i);
+        g.vertex({d.x*size.x*.5f,end*size.y,eaves+d.y*rise},{d.x*rise,0,d.y*size.x*.5f},V2{end*size.y,i*size.x*1.4f/sides}/3.f,skin);
+        if (i && end>0) {const auto v=a+2*std::uint32_t(i-1); g.face(v,v+1,v+3); g.face(v,v+3,v+2);}
+    }
+    if (closed) for (float end:{-.5f,.5f}) {
+        const auto hub=g.vertex({0,end*size.y,eaves},{0,end,0},{},ends);
+        for (int i=0;i<=sides;++i) {
+            const V2 d=arc(i);
+            g.vertex({d.x*size.x*.5f,end*size.y,eaves+d.y*rise},{0,end,0},V2{d.x*size.x*.5f,d.y*rise}/3.f,ends);
+            if (i) end>0 ? g.face(hub,hub+i,hub+i+1) : g.face(hub,hub+i+1,hub+i);
+        }
+    }
+}
+
+enum class Item : std::uint8_t {Hut,Tank,Chillers,Ducts,Solar,Garden,Terrace,Helipad,Pool,Skylight,Greenhouse,Washing,Board,Letters,Mast,Dish,Silo,Crates};
+
+std::string_view infillName(Zone zone,unsigned pick) {
+    auto any=[&](const auto& list) {return list[pick%std::size(list)];};
+    constexpr std::string_view crown[]={"HOTEL","ROOMS","DESK","SALTGLASS","CAPITAL","LOBBY","ATRIUM","STUDIO","CLUB","SUITES"},
+        lantern[]={"BATHS","TEA","NOODLES","ROOMS","KARAOKE","BROTH","DANCE","RICE","TAILOR","HERBS","ARCADE","BARBER","PAWN"},
+        quay[]={"HOTEL","FERRY","QUAY","ROOMS","WAKEBELL","HARBOR","OYSTERS","SAILS","CHARTS","PIER"},docks[]={"NETS","ICE","CARGO","FISH","DOCK","ROPE","SALT","DIESEL"},
+        kiln[]={"KILN","GLASS","WORKS","COLD","RIMEHOOK","FORGE","TILES","BOLTS","FOUNDRY","PAINT"},lab[]={"HELIX","LAB","TIDAL","BIO","OPTICS","CRYO","CLINIC","PHOTON"},
+        line[]={"WASH","ROOMS","HOMES","FATHOMFOLD","LAUNDRY","DELI","GYM","BAKERY","REPAIR","KIOSK"},bank[]={"VILLA","GALLERY","SPA","ATELIER","CELLAR"};
+    switch (zone) {
+    case Zone::Lantern: return any(lantern);
+    case Zone::WestQuay: return any(quay);
+    case Zone::Breakwater: return any(docks);
+    case Zone::Kiln: return any(kiln);
+    case Zone::Helix: return any(lab);
+    case Zone::Northline: return any(line);
+    case Zone::Highbank: return any(bank);
+    default: return any(crown);
+    }
+}
+
+// One piece of roof furniture in the middle of its own patch s, at most room high.
+void roofItem(Geo roof,Item item,V2 s,float room,const Kit& kit,Rng rng,int detail) {
+    const bool near=!detail;
+    switch (item) {
+    case Item::Hut: {
+        const V2 size{std::min(2.9f,s.x-.6f),std::min(3.5f,s.y-.6f)};
+        const float h=std::min(2.5f,room);
+        roofPlant(roof,size,h,kit.wall,1+detail);
+        if (!near) return;
+        Geo door=roof.local({size.x*.5f,0,0});
+        cladding(door,.03f,0,1,.06f,h-.42f,kit.trim);
+        cladding(door,.14f,0,.7f,h-.34f,h-.22f,lit(DoorLight,5));
+        footlight(door,.05f,0,3.2f,.03f,DoorLight,1.1f);
+        lightFan(door,{.06f,0,h-.3f},-Up,2,DoorLight,.8f);
+        return;
+    }
+    case Item::Tank: {
+        const float r=std::min({1.5f,s.x*.4f,s.y*.4f}),h=std::min(room-.7f,2.9f);
+        const Mat skin=rng.index(2) ? Mat{0x7d6247,.8f} : steel(mixColor(kit.trim.color,0x9fb0b8,.6f),.42f);
+        if (h<1) return;
+        wrappedWalls(roof,{r*1.3f,r*1.3f},0,.7f,Seal);
+        roof.tube({0,0,.7f},{0,0,h},r,skin,near ? 9 : 5,false);
+        roof.cone({0,0,h},{0,0,h+.7f},r*1.08f,0,skin,near ? 9 : 5,false);
+        return;
+    }
+    case Item::Chillers: {
+        const int count=std::clamp(int(s.y/2.7f),1,3);
+        const float h=std::min(1.7f,room),w=std::min(2.1f,s.x-.6f);
+        if (!near) {roofPlant(roof,{w,count*2.5f-.4f},h,Zinc,2); return;}
+        for (int i=0;i<count;++i) {
+            Geo unit=roof.local({0,(i+.5f-count*.5f)*2.5f,0});
+            roofPlant(unit,{w,2.1f},h,Zinc,1);
+            disc(unit,{0,0,h+.03f},.84f,8,Seal);
+            cladding(unit,w*.5f+.03f,0,1.7f,.3f,h-.3f,Seal);
+        }
+        return;
+    }
+    case Item::Ducts: {
+        const float h=std::min(1.f,room),w=std::min(.95f,s.x*.3f);
+        roofPlant(roof.local({-s.x*.18f,0,.25f}),{w,s.y-.8f},h-.25f,Zinc,2);
+        if (!near) return;
+        roofPlant(roof.local({s.x*.14f,-s.y*.2f,.25f}),{s.x*.5f,w},h-.25f,Zinc,2);
+        for (float y:{.02f,.3f}) {
+            const V3 foot{s.x*.26f,s.y*y,0};
+            roof.tube(foot,foot+Up*std::min(1.4f,room),.3f,Flashing,6,false);
+            disc(roof,foot+Up*std::min(1.4f,room),.42f,6,Seal);
+        }
+        return;
+    }
+    case Item::Solar: {
+        const int rows=std::clamp(int(s.y/1.75f),1,7),step=near ? 1 : 2;
+        const float x=s.x*.5f-.5f;
+        for (int i=0;i<rows;i+=step) {
+            const float y=(i+.5f-rows*.5f)*1.75f,d=.68f*step;
+            roof.quad({-x,y-d,.25f},{x,y-d,.25f},{x,y+d,.95f},{-x,y+d,.95f},glass(0x1d3f86,.7f));
+            if (!near) continue;
+            roof.quad({-x,y-d-.05f,.25f},{x,y-d-.05f,.25f},{x,y-d+.06f,.32f},{-x,y-d+.06f,.32f},Flashing);
+            roof.quad({x,y+d,0},{-x,y+d,0},{-x,y+d,.95f},{x,y+d,.95f},Seal);
+        }
+        return;
+    }
+    case Item::Garden: {
+        const V2 bed=s-V2{1,1};
+        roofDeck(roof,bed,.42f,{0x3d6a35,.95f,0,0,Surface::Concrete});
+        const int plants=near ? std::clamp(int(bed.x*bed.y/5),2,7) : 2;
+        for (int i=0;i<plants;++i) {
+            const V3 p{bed.x*rng.range(-.36f,.36f),bed.y*((i+.5f)/plants-.5f),.42f};
+            const float h=std::min(room*.45f,rng.range(.55f,1.25f));
+            const RGB tone=tint(rng.index(4) ? 0x86b46a : 0xff9fc4,rng.range(.8f,1.15f));
+            const float turn=rng.range(0,Pi);
+            for (float a:{0.f,Pi*.5f}) if (near || a==0) roof.bough(p+Up*h,{dir(turn+a)*h*1.1f,0},Up*h,rng.index(2),tone);
+        }
+        if (!near) return;
+        wrappedWalls(roof,bed+V2{.3f,.3f},0,.52f,Mat{tint(kit.wall.color,.9f),.8f});
+        border(roof,bed+V2{.3f,.3f},bed,.52f,kit.trim,kit.trim);
+        return;
+    }
+    case Item::Terrace: {
+        const V2 deck=s-V2{.8f,.8f};
+        roofDeck(roof,deck,.12f,{0x8a6243,.7f,0,0,Surface::Concrete});
+        const int strings=near ? 2 : 1,bulbs=near ? 5 : 3;
+        for (int k=0;k<strings;++k) {
+            const float x=deck.x*(strings==1 ? 0 : k ? .42f : -.42f),z=std::min(2.6f,room);
+            for (int i=0;i<bulbs;++i) {
+                const float t=(i+.5f)/bulbs,y=deck.y*(t-.5f),sag=(1-(2*t-1)*(2*t-1))*.35f;
+                cladding(roof.local({x,y,z-sag},k ? 0 : Pi),0,0,.24f,-.12f,.12f,lit(i%3==1 ? kit.accent : 0xffd9a0,5));
+            }
+            if (!near) continue;
+            for (float y:{-.5f,.5f}) roof.tube({x,y*deck.y,0},{x,y*deck.y,z},.05f,Seal,3,false);
+        }
+        if (!near) return;
+        border(roof,deck*.72f,V2{},.15f,glow(0xffc98a,0),glow(0xffc98a,.5f));
+        for (float y:{-.24f,.24f}) {
+            const V3 p{0,deck.y*y,0};
+            disc(roof,p+Up*.8f,.55f,6,{0xcfc6b8,.6f});
+            roof.tube(p,p+Up*.78f,.07f,Seal,3,false);
+            if (y<0 && room>2.6f) roof.cone(p+Up*2.1f,p+Up*2.6f,1.3f,0,{mixColor(kit.accent,0xe8dcc8,.55f),.8f},7,false);
+        }
+        return;
+    }
+    case Item::Helipad: {
+        const float r=std::min(s.x,s.y)*.47f,z=std::min(.7f,room);
+        const Mat line=lit(0xffe27a,2.4f);
+        roof.cone({0,0,0},{0,0,z},r*.86f,r,kit.trim,near ? 10 : 8,false);
+        disc(roof,{0,0,z},r,near ? 10 : 8,{0x2b333c,.8f});
+        const int sides=near ? 14 : 8;
+        const auto a=std::uint32_t(roof.mesh.vertices.size());
+        for (int i=0;i<=sides;++i) for (float k:{.78f,.7f}) roof.vertex({dir(Tau*i/sides)*r*k,z+.03f},Up,{},line);
+        for (std::uint32_t i=a;i<a+2*std::uint32_t(sides);i+=2) {roof.face(i,i+2,i+3); roof.face(i,i+3,i+1);}
+        if (!near) return;
+        roof.text({0,0,z+.03f},{0,-1,0},{-1,0,0},"H",r*.95f,line);
+        for (int i=0;i<8;++i) {
+            Geo lamp=roof.local({dir(Tau*i/8)*(r-.12f),z},Tau*i/8);
+            cladding(lamp,0,0,.26f,0,.24f,lit(i%2 ? 0x55ffb0 : 0xff4a3c,6));
+        }
+        return;
+    }
+    case Item::Pool: {
+        const V2 water{std::min(s.x-2.4f,5.f),s.y-2.6f};
+        const Mat tiles{0xc9d6d6,.5f};
+        roofDeck(roof,water,.4f,{0x2fd9ee,.08f,.1f,.95f});
+        border(roof,water+V2{.9f,.9f},water,.46f,tiles,tiles);
+        if (!near) return;
+        wrappedWalls(roof,water+V2{.9f,.9f},0,.46f,tiles);
+        border(roof,water+V2{.9f,.9f},water+V2{3.6f,3.6f},.04f,glow(0x2fd9ee,.5f),glow(0x2fd9ee,0));
+        for (int i=0;i<3;++i) {
+            Geo bed=roof.local({-s.x*.5f+.75f,(i-1)*std::min(2.2f,s.y*.28f),0});
+            bed.quad({-.6f,-.34f,.75f},{.1f,-.34f,.34f},{.1f,.34f,.34f},{-.6f,.34f,.75f},{0xf0e8da,.8f});
+            bed.quad({.1f,-.34f,.34f},{1,-.34f,.34f},{1,.34f,.34f},{.1f,.34f,.34f},{0xf0e8da,.8f});
+            if (i!=1 && room>2.5f) bed.cone({0,.9f,2},{0,.9f,2.5f},1.15f,0,{mixColor(kit.accent,0xf0e8da,.5f),.8f},6,false);
+        }
+        return;
+    }
+    case Item::Skylight: {
+        const V2 half{std::min(s.x*.5f-.7f,2.6f),s.y*.5f-.8f};
+        const float top=std::min(room,.45f+half.x*.55f);
+        const RGB tone=mixColor(0xffb060,kit.accent,rng.index(3) ? .1f : .7f);
+        wrappedWalls(roof,half*2,0,.45f,Seal);
+        const int panes=near ? std::clamp(int(half.y*1.4f),2,6) : 1;
+        for (float side:{-1.f,1.f}) {
+            // Panes of uneven brightness in dark bars.
+            const V3 low{side*half.x,-side*half.y,.45f},high{0,-side*half.y,top},run{0,side*2*half.y,0};
+            roof.quad(low,low+run,high+run,high,Seal);
+            roof.tri({side*half.x,side*half.y,.45f},{-side*half.x,side*half.y,.45f},{0,side*half.y,top},lit(tone,.5f));
+            const V3 lift=unit(V3{side*(top-.45f),0,half.x})*.03f,rise=high-low;
+            for (int i=0;i<panes;++i) {
+                const V3 p=low+run*((i+.07f)/panes)+rise*.05f+lift,q=low+run*((i+.93f)/panes)+rise*.05f+lift;
+                roof.quad(p,q,q+rise*.9f,p+rise*.9f,lit(tone,near ? rng.range(.25f,1.5f) : .8f));
+            }
+        }
+        if (near) border(roof,half*2,half*2+V2{4,4},.03f,glow(tone,.9f),glow(tone,0));
+        return;
+    }
+    case Item::Greenhouse: {
+        const V2 size{std::min(s.x-1.f,5.4f),s.y-1.2f};
+        // Grow lights in every other bay behind dark glass.
+        const RGB tone=rng.index(2) ? 0xff5fc8 : 0x59ff9c;
+        const float rise=std::min(room-.6f,size.x*.42f);
+        const Mat pane{0x20403a,.14f,.3f};
+        wrappedWalls(roof,size,0,.6f,kit.wall);
+        vault(roof,size,.6f,rise,near ? 7 : 4,pane,lit(tone,.16f));
+        const int bays=near ? 4 : 1;
+        for (int i=0;i<bays;++i) vault(roof.local({0,((i+.5f)/bays-.5f)*size.y,0}),{size.x+.06f,size.y*.45f/bays},.61f,rise+.03f,near ? 7 : 4,lit(tone,.28f),{},false);
+        if (near) border(roof,size,size+V2{4,4},.03f,glow(tone,.5f),glow(tone,0));
+        return;
+    }
+    case Item::Washing: {
+        const float z=std::min(2.1f,room),y=s.y*.5f-.6f;
+        constexpr RGB cloth[]={0xe9e2d6,0xd9544a,0x4d8fb8,0xe8b84d,0xf2f2ee,0x5a9d7c,0x9a6bb0};
+        const int lines=near ? std::clamp(int(s.x/1.7f),1,2) : 1,sheets=near ? std::clamp(int(2*y/1.15f),2,6) : 3;
+        for (int k=0;k<lines;++k) {
+            const float x=(k+.5f-lines*.5f)*1.5f,pitch=2*y/sheets;
+            for (int i=0;i<sheets;++i) {
+                if (near && rng.index(6)==0) continue;
+                const float w=pitch*rng.range(.6f,.9f),drop=rng.range(.6f,1.35f),at=-y+(i+.5f)*pitch,blow=rng.range(-.25f,.25f);
+                roof.quad({x+blow,at-w*.5f,z-drop},{x+blow,at+w*.5f,z-drop},{x,at+w*.5f,z},{x,at-w*.5f,z},{cloth[rng.index(int(std::size(cloth)))],.9f});
+            }
+            if (near) cladding(roof,x,0,2*y,z,z+.03f,Seal);
+        }
+        if (!near) return;
+        for (float side:{-1.f,1.f}) {
+            roof.tube({0,side*y,0},{0,side*y,z+.1f},.05f,Flashing,3,false);
+            roof.quad({-.9f,side*y,z},{.9f,side*y,z},{.9f,side*y,z+.09f},{-.9f,side*y,z+.09f},Flashing);
+        }
+        return;
+    }
+    case Item::Board: {
+        const float h=std::min({room-.9f,s.y-.8f,6.4f}),z=.9f+h*.5f;
+        const int ad=rng.index(8);
+        if (h<2.4f) return;
+        constexpr RGB edges[]={0x6ce8ff,0x19deff,0x62ffea,0xff841f,0x3997ff,0xff458b,0xac53ff,0xffb13d};
+        for (int i=0;i<2;++i) for (float side:{0.f,Pi}) roof.local({},side).poster({.16f,(i-.5f)*h*.5f,z},RoomRead,(ad+i*3)%8,h*.5f-.08f,h,4.6f);
+        if (!near) return;
+        wrappedWalls(roof,{.26f,h+.3f},.75f,z+h*.5f+.15f,Seal);
+        for (float side:{0.f,Pi}) {
+            Geo face=roof.local({},side);
+            for (float edge:{-1.f,1.f}) cladding(face,.18f,0,h+.3f,z+edge*(h*.5f+.08f)-.06f,z+edge*(h*.5f+.08f)+.06f,lit(edges[ad],5));
+            footlight(face,.2f,0,h*.7f,.04f,edges[ad],.6f);
+            roof.tube({0,(side ? .36f : -.36f)*h,0},{0,(side ? .36f : -.36f)*h,.8f},.1f,Flashing,4,false);
+        }
+        return;
+    }
+    case Item::Letters: {
+        const std::string_view word=kit.name;
+        const float h=std::min({room-.7f,2.6f,(s.y-.6f)/(word.size()*.62f)}),width=h*word.size()*.62f;
+        if (h<.7f) return;
+        roof.text({0,0,.6f+h*.5f},RoomRead,Up,word,h,lit(kit.accent,5),.62f);
+        cladding(roof,-.06f,0,width+.5f,.45f,.75f+h,Seal);
+        if (!near) return;
+        for (float y:{-.42f,.42f}) roof.tube({-.16f,y*width,0},{-.16f,y*width,.6f+h},.06f,Flashing,3,false);
+        footlight(roof.local({},Pi),.1f,0,std::min(width*.7f,4.5f),.04f,kit.accent,.6f);
+        return;
+    }
+    case Item::Mast: {
+        const float h=std::min(room,7.f);
+        roof.cone({},{0,0,h-.3f},.22f,.06f,Flashing,near ? 5 : 3,false);
+        roof.tube({0,0,h-.3f},{0,0,h},.13f,lit(0xff374b,12),near ? 5 : 4,false);
+        if (!near) return;
+        for (float t:{.5f,.66f,.8f}) roof.quad({-.06f,-1.1f+t,h*t},{-.06f,1.1f-t,h*t},{-.06f,1.1f-t,h*t+.07f},{-.06f,-1.1f+t,h*t+.07f},Flashing);
+        roofPlant(roof.local({.9f,0,0}),{.7f,1.3f},std::min(1.2f,room),Zinc,2);
+        return;
+    }
+    case Item::Silo: {
+        const float r=std::min(s.x,s.y)*.4f,h=std::min(room-r*.6f,rng.range(5.f,8.5f));
+        const int sides=near ? 10 : 6;
+        const Mat skin=steel(mixColor(kit.trim.color,0xa9b4b4,.7f),.45f);
+        roof.tube({},{0,0,h},r,skin,sides,false);
+        roof.cone({0,0,h},{0,0,h+r*.55f},r,0,skin,sides,false);
+        if (!near) return;
+        roof.tube({0,0,h*.72f},{0,0,h*.72f+.5f},r+.04f,lit(kit.accent,1.8f),sides,false);
+        cladding(roof,r+.12f,0,.55f,0,h+.4f,Seal);
+        return;
+    }
+    case Item::Crates: {
+        constexpr RGB paint[]={0xb5492f,0x2f6d8c,0xd09a35,0x4f7f5c,0x8a9298};
+        const float length=std::min(6.1f,s.y-.3f);
+        for (int i=0;i<(near ? 3 : 2);++i) {
+            const float z=i==2 ? 2.6f : 0;
+            if (z+2.6f>room || (i==1 && s.x<5.2f)) continue;
+            roofPlant(roof.local({(i==1 ? -.5f : i==2 ? .1f : .5f)*std::min(s.x-2.5f,2.8f)*(s.x<5.2f ? 0 : 1),rng.range(-.2f,.2f),z}),{2.44f,length},2.55f,
+                      {paint[rng.index(5)],.5f,.3f,0,Surface::Metal},2);
+        }
+        return;
+    }
+    case Item::Dish:
+        if (!near) return;
+        for (int i=0;i<2;++i) {
+            const V3 p{0,(i-.5f)*std::min(2.6f,s.y*.5f),0},aim=unit(V3{dir(rng.range(-.6f,.6f)),.55f});
+            const float r=std::min(rng.range(.6f,1.1f),room*.4f);
+            roof.tube(p,p+Up*(r*1.1f),.07f,Flashing,3,false);
+            roof.cone(p+Up*(r*1.1f),p+Up*(r*1.1f)+aim*(r*.42f),.12f,r,{0xd5dade,.5f},8,false);
+        }
+        return;
+    }
+}
+
+// Leave the widest strip of a roof beside the next wing open.
+void openBeside(Wing& low,V2 at,V2 size) {
+    const V2 h=low.size*.5f,o=at-low.at,q=size*.5f;
+    const float gaps[]={h.x-o.x-q.x,h.x+o.x-q.x,h.y-o.y-q.y,h.y+o.y-q.y};
+    const int i=int(std::max_element(std::begin(gaps),std::end(gaps))-gaps);
+    const float middle=(i%2 ? -1.f : 1.f)*((i<2 ? h.x : h.y)-gaps[i]*.5f);
+    low.clear=i<2 ? V2{gaps[i],low.size.y} : V2{low.size.x,gaps[i]};
+    low.spot=low.at+(i<2 ? V2{middle,0} : V2{0,middle});
+}
+
+std::vector<Wing> infillWings(Zone zone,V2 size,float foot,float top,float storey,Rng& rng) {
+    enum Mass {Tiers,Corner,Twin,Steps,Ring,Row,Shed};
+    auto any=[&](std::initializer_list<Mass> list) {return list.begin()[rng.index(int(list.size()))];};
+    const float rise=top-foot,narrow=std::min(size.x,size.y);
+    const float hand=rng.index(2) ? 1.f : -1.f,back=rng.index(4) ? -1.f : 1.f;
+    Mass mass=Tiers;
+    switch (zone) {
+    case Zone::Lantern: mass=Row; break;
+    case Zone::Breakwater:
+    case Zone::Kiln: mass=rise>16 ? any({Shed,Shed,Twin,Corner}) : Shed; break;
+    case Zone::WestQuay: mass=rise<8 ? any({Shed,Shed,Corner}) : any({Steps,Steps,Corner,Twin,Ring}); break;
+    case Zone::Northline: mass=any({Corner,Corner,Twin,Ring,Tiers}); break;
+    case Zone::Highbank: mass=any({Steps,Corner,Tiers}); break;
+    case Zone::Helix: mass=any({Corner,Steps,Twin,Ring,Tiers}); break;
+    default: mass=any({Tiers,Tiers,Corner,Twin,Steps,Ring}); break;
+    }
+    if (mass==Ring && narrow<20) mass=Corner;
+    if (mass==Twin && std::max(size.x,size.y)<17) mass=Corner;
+    if (mass==Corner && narrow<11) mass=Tiers;
+    std::vector<Wing> wings;
+    auto court=[&](V2 at,V2 clear) {wings.push_back({at,{},foot,foot,Top::Flat,false,at,clear});};
+    auto whole=[](Wing w) {w.spot=w.at; w.clear=w.size; return w;};
+    switch (mass) {
+    case Tiers: {
+        const int count=rise>17 ? 3 : rise>7 ? 2 : 1;
+        Wing w{{},size,foot,top};
+        for (int i=0;i<count;++i) {
+            if (i==count-1) {w.high=top; wings.push_back(whole(w)); break;}
+            w.high=lerp(foot,top,i ? rng.range(.72f,.84f) : rng.range(.3f,.5f));
+            const V2 next{w.size.x*rng.range(.6f,.82f),w.size.y*rng.range(.6f,.82f)};
+            const V2 at=w.at+V2{back*(w.size.x-next.x)*.5f,(i ? -hand : hand)*(w.size.y-next.y)*rng.range(.1f,.5f)};
+            openBeside(w,at,next);
+            wings.push_back(w);
+            w={at,next,w.high,top};
+        }
+        break;
+    }
+    case Corner: {
+        const V2 arm{clamp(size.x*rng.range(.4f,.52f),5,15),clamp(size.y*rng.range(.36f,.5f),5,15)};
+        const float low=lerp(foot,top,rng.range(.4f,.72f));
+        wings.push_back(whole({{back*(size.x-arm.x)*.5f,0},{arm.x,size.y},foot,top}));
+        wings.push_back(whole({{-back*arm.x*.5f,hand*(size.y-arm.y)*.5f},{size.x-arm.x,arm.y},foot,low}));
+        court({-back*arm.x*.5f,-hand*arm.y*.5f},size-arm);
+        break;
+    }
+    case Twin: {
+        const bool along=size.y>=size.x;
+        const float run=along ? size.y : size.x,gap=clamp(run*.18f,3,8),width=(run-gap)*.5f,shift=hand*(run-width)*.5f;
+        const float low=lerp(foot,top,rng.range(.5f,.86f)),link=lerp(foot,low,.5f);
+        const V2 slab=along ? V2{size.x,width} : V2{width,size.y},step=along ? V2{0,shift} : V2{shift,0};
+        wings.push_back(whole({step,slab,foot,top}));
+        wings.push_back(whole({-step,slab,foot,low}));
+        if (low-link>storey+1) wings.push_back({{},along ? V2{size.x*.22f,gap} : V2{gap,size.y*.22f},link,link+storey+.8f});
+        court({},along ? V2{size.x,gap} : V2{gap,size.y});
+        break;
+    }
+    case Steps: {
+        const int count=std::clamp(int(rise/(storey*1.8f)),2,4);
+        const bool deep=size.x>size.y*1.2f || rng.index(2);
+        Wing w{{},size,foot,top};
+        for (int i=0;i<count;++i) {
+            w.high=lerp(foot,top,float(i+1)/count);
+            if (i==count-1) {wings.push_back(whole(w)); break;}
+            const float cut=(deep ? size.x : size.y)*.62f/count;
+            const V2 next=w.size-(deep ? V2{cut,0} : V2{0,cut}),at=w.at+(deep ? V2{back*cut*.5f,0} : V2{0,hand*cut*.5f});
+            openBeside(w,at,next);
+            wings.push_back(w);
+            w={at,next,w.high,top};
+        }
+        break;
+    }
+    case Ring: {
+        const float t=clamp(narrow*.28f,5.4f,9);
+        const V2 well=size-V2{2*t,2*t};
+        wings.push_back(whole({{-(size.x-t)*.5f,0},{t,size.y},foot,top}));
+        wings.push_back(whole({{(size.x-t)*.5f,0},{t,size.y},foot,lerp(foot,top,rng.range(.3f,.5f))}));
+        for (float side:{-1.f,1.f}) wings.push_back(whole({{0,side*(size.y-t)*.5f},{well.x,t},foot,lerp(foot,top,side==hand ? .84f : .62f)}));
+        court({},well);
+        break;
+    }
+    case Row: {
+        const int files=size.x>18 ? 2 : 1,count=std::clamp(int(std::lround(size.y/(files==2 ? 8.5f : 6.6f))),1,4);
+        const float depth=files==2 ? (size.x-3.2f)*.5f : size.x,width=size.y/count;
+        const int tallest=rng.index(files*count);
+        for (int i=0;i<files*count;++i) {
+            const float high=lerp(foot,top,i==tallest ? 1 : rng.range(.42f,.9f)),inset=rng.range(0,1.1f);
+            Wing w{{files==2 ? (i<count ? .5f : -.5f)*(size.x-depth) : 0,(i%count+.5f-count*.5f)*width},{depth-inset,width-.1f},foot,high};
+            if (rng.index(5)<2) w.top=Top::Gable;
+            wings.push_back(whole(w));
+        }
+        if (files==2) court({},{3.2f,size.y});
+        break;
+    }
+    case Shed: {
+        const float block=rise>7 || size.y>17 ? clamp(size.y*(rise>16 ? .44f : rng.range(.24f,.34f)),5,15) : 0;
+        const float high=std::min(top-.5f,foot+rng.range(4.4f,8.4f));
+        Wing hall{{0,-hand*block*.5f},{size.x,size.y-block},foot,high};
+        hall.top=zone==Zone::WestQuay ? any({Tiers,Corner})==Tiers ? Top::Vault : Top::Saw : rng.index(5)<2 ? Top::Gable : rng.index(3) ? Top::Saw : Top::Vault;
+        hall.hall=true;
+        wings.push_back(hall);
+        if (block>0) {
+            const float depth=size.x*(size.x>16 ? rng.range(.55f,1.f) : 1);
+            wings.push_back(whole({{back*(size.x-depth)*.5f,hand*(size.y-block)*.5f},{depth,block},foot,std::max(top,high)}));
+            if (size.x-depth>3) court({-back*depth*.5f,hand*(size.y-block)*.5f},{size.x-depth,block});
+        }
+        break;
+    }
+    }
+    return wings;
+}
+
+const std::array<int,4>& infillRooms(Zone zone) {
+    static constexpr std::array<int,4> homes{4,6,2,7},stalls{8,4,6,11},works{14,3,14,0};
+    switch (zone) {
+    case Zone::Lantern: return stalls;
+    case Zone::WestQuay: return HotelRooms;
+    case Zone::Breakwater:
+    case Zone::Kiln: return works;
+    case Zone::Helix: return LabRooms;
+    case Zone::Northline:
+    case Zone::Highbank: return homes;
+    default: return ExchangeRooms;
+    }
+}
+
+// Letters one above the other on a blade that both ends of the lane can read.
+void bladeSign(Geo wall,float y,float high,std::string_view word,const Kit& kit) {
+    const float length=word.size()*1.12f+.4f;
+    Geo blade=wall.local({.56f,y,high-length});
+    wrappedWalls(blade,{1.02f,.24f},0,length,Seal);
+    cladding(blade,.53f,0,.12f,0,length,lit(kit.accent,5));
+    for (int i=0;i<int(word.size());++i) for (float side:{-1.f,1.f})
+        blade.text({0,side*.14f,length-.76f-i*1.12f},{side,0,0},Up,word.substr(i,1),1,lit(kit.accent,5),.62f);
+}
+
+void infillWing(Geo g,const Wing& w,Zone zone,const Kit& kit,std::uint32_t seed,bool edge,bool summit,int detail) {
+    Geo at=g.local({w.at,0});
+    Rng rng{mixBits(seed)};
+    const bool office=kit.rooms.surface==OfficeTile,turn=w.size.x>w.size.y;
+    const V2 across=turn ? V2{w.size.y,w.size.x} : w.size;
+    const float pitch=w.top==Top::Saw ? std::min(2.6f,(w.high-w.low)*.42f) : std::min(across.x*(w.top==Top::Gable ? .3f : .26f),(w.high-w.low)*.5f);
+    const float eaves=w.high-(w.top==Top::Flat ? Rim : pitch);
+    const int floors=std::max(1,int(std::lround((eaves-w.low)/kit.storey)));
+    const float step=(eaves-w.low)/floors;
+    Mat rooms=kit.rooms;
+    if (w.hall) {
+        if (detail==2) wrappedWalls(at,w.size,w.low,eaves,kit.wall);
+        else {
+            walls(at,w.size,w.low,eaves,kit.wall);
+            const Mat strip{mixColor(kit.accent,0xffe2b0,.6f),.34f,.1f,3.f,OfficeTile};
+            elevations(at,w.size,[&](Geo wall,float width,int side) {
+                glazedWall(wall.local({.05f,0,0}),width-1.4f,eaves-1.7f,eaves-.5f,1,strip,seed+side,false);
+            });
+        }
+    } else if (detail==2) {
+        if (!office) rooms.glow*=1.4f;
+        wrappedWalls(at,w.size,w.low,eaves,rooms,office ? V2{96,40*step} : V2{48,12*step});
+    } else windowStoreys(at,w.size,w.low,detail && w.top==Top::Flat ? w.high : eaves,floors,rooms,seed);
+    if (w.top==Top::Flat) {
+        // The parapet closes to a plain edge in the distance.
+        roofDeck(at,w.size,detail==1 ? w.high : eaves,kit.deck);
+        const V2 rim=w.size+V2{.18f,.18f};
+        if (!detail) wrappedWalls(at,rim,eaves-.2f,w.high,kit.trim);
+        if (edge) wrappedWalls(at,rim+V2{.08f,.08f},w.high-(detail ? .26f : .17f),w.high+(detail ? .04f : 0),lit(kit.accent,4.8f));
+        if (!detail) {
+            border(at,rim,w.size-V2{.3f,.3f},w.high,kit.trim,kit.trim);
+            if (edge && std::min(w.size.x,w.size.y)>4) border(at,w.size,w.size-V2{3.6f,3.6f},eaves+.03f,glow(kit.accent,.8f),glow(kit.accent,0));
+        }
+    } else {
+        Geo roof=turn ? at.local({},Pi*.5f) : at;
+        const Mat tiles=zone==Zone::Lantern || zone==Zone::Highbank ? Mat{tint(0x8a4a3a,rng.range(.7f,1.2f)),.8f,0,0,Surface::Concrete} : Mat{tint(0x8c989b,rng.range(.7f,1.1f)),.5f,.4f,0,Surface::Metal};
+        if (w.top==Top::Gable) gable(roof,across,eaves,w.high,tiles,kit.wall);
+        else if (w.top==Top::Vault) vault(roof,across,eaves,pitch,detail ? 6-2*detail : 9,tiles,kit.wall);
+        if (w.hall && w.top!=Top::Saw) {
+            // A glazed lantern along the ridge vents the hall and glows at night.
+            const V2 lantern{across.x*.13f+.5f,across.y*.72f};
+            const RGB tone=mixColor(kit.accent,0xffc98a,.5f);
+            wrappedWalls(roof,lantern,w.high-.5f,w.high+.45f,lit(tone,detail ? 1.7f : 1.3f));
+            roofDeck(roof,lantern+V2{.5f,.5f},w.high+.46f,tiles);
+            // Roof lights in the bays of both slopes.
+            const int bays=detail ? 0 : std::clamp(int(across.y/5.2f),2,5);
+            const V2 a=dir(Pi*2/9),b=dir(Pi/3),half{across.x*.5f,pitch};
+            const V2 low=w.top==Top::Vault ? V2{a.x*half.x,a.y*half.y} : half.x*V2{.78f,0}+V2{0,.22f*half.y},high=w.top==Top::Vault ? V2{b.x*half.x,b.y*half.y} : V2{half.x*.36f,.64f*half.y};
+            for (int i=0;i<bays;++i) for (float side:{-1.f,1.f}) {
+                const float y=((i+.5f)/bays-.5f)*across.y*.9f,power=rng.range(.12f,1.1f);
+                roof.quad({side*low.x,y-side*.7f,eaves+low.y+.06f},{side*low.x,y+side*.7f,eaves+low.y+.06f},{side*high.x,y+side*.7f,eaves+high.y+.06f},{side*high.x,y-side*.7f,eaves+high.y+.06f},lit(tone,power));
+            }
+        }
+        if (w.top==Top::Saw) {
+            // Teeth run along the longer side with their glass to one end.
+            Geo teeth=turn ? at : at.local({},Pi*.5f);
+            sawRoof(teeth,{across.y,across.x},eaves,w.high,detail==2 ? 1 : std::clamp(int(across.y/6.2f),1,5),tiles,kit.wall,
+                    {mixColor(kit.accent,0xffc98a,.75f),.3f,.1f,rng.index(4) ? 4.2f : .8f,OfficeTile},seed);
+        }
+    }
+    if (detail==2 || w.hall) return;
+    const int every=floors>7 ? 2 : 1;
+    const unsigned style=rng.next();
+    const bool works=zone==Zone::Kiln || zone==Zone::Breakwater;
+    if (summit && !works && zone!=Zone::Highbank && eaves-w.low>9 && (style>>14)%3==0) elevations(at,w.size,[&](Geo wall,float width,int side) {
+        // One tall screen on the side of the building.
+        const float h=std::min({(eaves-w.low)*.72f,width*1.1f,13.f}),y=width*(style&64 ? .2f : -.2f),z=eaves-1.2f;
+        if (side!=int(style>>16)%4) return;
+        wall.poster({.4f,y,z-h*.5f},RoomRead,int(style>>18)%8,h*.5f,h,3.2f);
+        if (!detail) projection(wall,y,h*.5f+.24f,.37f,z-h-.12f,z+.12f,Seal,false);
+    });
+    if (detail) return;
+    if (office && style%2) {
+        elevations(at,w.size,[&](Geo wall,float width,int) {
+            const int bays=std::max(2,int(std::lround(width/4.8f)));
+            for (int i=0;i<=bays;++i) {
+                const float y=width*(float(i)/bays-.5f)*.998f;
+                wall.quad({0,y,w.low},{.32f,y,w.low},{.32f,y,eaves},{0,y,eaves},kit.trim);
+            }
+        });
+    } else for (int i=every;i<floors;i+=every)
+        wrappedWalls(at,w.size+V2{.16f,.16f},w.low+i*step-.14f,w.low+i*step+.14f,office ? kit.trim : kit.wall);
+    const auto& uses=infillRooms(zone);
+    const bool uplit=summit && !office && (style>>11)%5<2;
+
+    elevations(at,w.size,[&](Geo wall,float width,int side) {
+        if (uplit) lightBand(wall,.1f,width,w.low,std::min(eaves,w.low+8.f),style&4096 ? kit.accent : 0xffb870,.3f);
+        if (summit && side==int(style>>5)%4) {
+            // The stair shows through a tall strip of glass.
+            const float y=width*(style&16 ? .32f : -.32f),half=std::min(.7f,width*.1f);
+            cladding(wall,.2f,y,2*half,w.low+.2f,eaves-.5f,lit(mixColor(kit.accent,0xffd9a8,.5f),.55f));
+            for (float end:{-half,half}) wall.quad({0,y+end,w.low},{.34f,y+end,w.low},{.34f,y+end,eaves-.4f},{0,y+end,eaves-.4f},kit.trim);
+            for (int i=1;i<2*floors;i+=2) cladding(wall,.23f,y,2*half,w.low+i*step*.5f-.09f,w.low+i*step*.5f+.09f,Seal);
+        }
+        if (summit && !works && zone!=Zone::Highbank && side==int(style>>7)%4 && (style>>9)%3==0) {
+            if (eaves-w.low>kit.name.size()*1.12f+1) bladeSign(wall,width*(style&1024 ? .5f : -.5f)*.94f,eaves-.3f,kit.name,kit);
+        }
+        const int bays=std::max(1,int(std::round(width/(office ? 2.4f : 3.f)))),span=office ? 2 : 1;
+        const float bay=width/bays;
+        if (bays<span+1) return;
+        const int open=std::clamp(int(bays*floors/8),2,6);
+        for (int i=0;i<open;++i) {
+            // Each room keeps to its own column so that no two overlap.
+            const int c=(i*(bays-span+1)+rng.index(bays-span+1))/open,f=rng.index(floors);
+            if (rng.index(4)==0) continue;
+            wall.interior({.045f,(c+span*.5f)*bay-width*.5f,w.low+(f+.5f)*step},RoomRead,uses[rng.index(4)],bay*span-.22f,step*.72f,rng.range(1.2f,2.6f));
+        }
+        // Access galleries, balconies and the machines that hang between them.
+        const bool homes=zone==Zone::Northline || zone==Zone::WestQuay || zone==Zone::Highbank;
+        if (homes && side==(style>>3)%4 && step>=2.4f) for (int i=0;i<floors;i+=every) {
+            const float z=w.low+i*step+.06f,half=width*.5f-.3f;
+            wall.quad({0,-half,z},{.92f,-half,z},{.92f,half,z},{0,half,z},kit.wall);
+            cladding(wall,.92f,0,2*half,z-.2f,z+.05f,kit.wall);
+            for (float rail:{.5f,.98f}) cladding(wall,.91f,0,2*half,z+rail,z+rail+.06f,kit.trim);
+        }
+        if (zone==Zone::Lantern && w.high-w.low>4) for (int i=0;i<2;++i) {
+            const float y=width*rng.range(-.4f,.4f),z=w.low+(rng.index(floors)+.12f)*step;
+            projection(wall,y,.95f,.42f,z,z+.62f,Zinc,false);
+            wall.quad({0,y-.475f,z+.62f},{.42f,y-.475f,z+.62f},{.42f,y+.475f,z+.62f},{0,y+.475f,z+.62f},Zinc);
+        }
+    });
+}
+
+// A pipe along both sides and the rear, bent round the corners.
+void pipeRun(Geo g,V2 size,float z,Mat finish) {
+    constexpr V2 stops[]={{1,1},{-1,1},{-1,-1},{1,-1}};
+    const auto a=std::uint32_t(g.mesh.vertices.size());
+    for (V2 at:stops) for (int i=0;i<5;++i) {
+        const V2 p=dir(Tau*i/4)*.07f,out{std::min(at.x,0.f),at.y};
+        g.vertex({at.x*size.x*.5f+out.x*p.x,at.y*size.y*.5f+out.y*p.x,z+p.y},unit(V3{out*p.x,p.y}),{},finish);
+    }
+    for (std::uint32_t k=0;k<15;k+=5) for (std::uint32_t v=a+k;v<a+k+4;++v) {
+        g.face(v,v+5,v+6);
+        g.face(v,v+6,v+1);
+    }
+    for (std::uint32_t i=1;i<3;++i) {
+        g.face(a,a+i,a+i+1);
+        g.face(a+15,a+16+i,a+15+i);
+    }
+}
+
+// Doors, gates and hatches at about six metres, a lamp over each of them.
+void infillGround(Geo g,const City& city,const Lot& lot,float high,const Kit& kit,Rng rng,int detail) {
+    const V2 size=lot.size-V2{.2f,.2f};
+    const float ground=Shelf+.007f-lot.base.z,shelf=std::min(3.85f,high-.2f);
+    const bool works=lot.zone==Zone::Kiln || lot.zone==Zone::Breakwater;
+    const Mat shade{tint(kit.wall.color,.5f),.8f},frame{tint(kit.wall.color,.78f),.86f,0,0,Surface::Concrete},leaf{works ? mixColor(kit.trim.color,kit.accent,.22f) : kit.trim.color,.56f,.15f};
+    const auto& uses=infillRooms(lot.zone);
+    // Light on the street side ends where the raised walk begins.
+    auto pool=[&](const Geo& wall,float x,float y,float reach,RGB color,float power) {
+        const V2 out=wall.frame.x.xy();
+        const V3 foot=wall.frame.point({x,y,0});
+        const Hit road=dot(out,g.frame.x.xy())>.9f ? city.sample(foot) : Hit{};
+        float clear=reach;
+        if (road.valid() && std::abs(road.groundZ-foot.z)<1.5f) {
+            const float toward=dot(out,(road.p-foot).xy())/road.distance;
+            if (toward>.1f) clear=clamp((road.distance-city.roads[road.road].edgeRadius())/toward,.8f,reach);
+        }
+        lightFan(wall,{x,y,ground},{clear/reach,0,0},reach,color,power);
+    };
+    if (detail==2) return;
+    if (detail) wrappedWalls(g,size,Footing,high,kit.wall);
+    else walls(g,size,Footing,high,kit.wall);
+    elevations(g,size,[&](Geo flank,float width,int side) {
+        // The parcel reaches a metre further at street level.
+        Geo wall=side ? flank : flank.local({.98f,0,0});
+        if (side==0) {
+            cladding(wall,0,0,width,Footing,shelf,kit.wall);
+            flank.quad({0,-width*.5f,shelf},{.98f,-width*.5f,shelf},{.98f,width*.5f,shelf},{0,width*.5f,shelf},kit.trim);
+            if (!detail) for (float y:{-.5f,.5f}) flank.quad({0,y*width,Footing},{.98f,y*width,Footing},{.98f,y*width,shelf},{0,y*width,shelf},kit.wall);
+        }
+        const int bays=std::max(1,int(width/6.2f));
+        for (int i=0;i<bays;++i) {
+            const float bay=width/bays,y=(i+.5f-bays*.5f)*bay;
+            const int pick=rng.index(12),room=uses[rng.index(4)],ad=rng.index(8);
+            Rng own{rng.next()}; // For what only the near building shows.
+            const RGB lamp=rng.index(3) ? DoorLight : mixColor(kit.accent,0xffe2b8,.35f);
+            const bool gate=pick<(works ? 6 : side==2 ? 5 : 2),window=!gate && pick<(side==0 ? 9 : 7);
+            if (side && bays>1 && pick>9) {
+                // A blind bay: bills on the wall, or a grille over the plant room.
+                if (detail) continue;
+                if (!works && pick==11) {
+                    for (float k:{-.5f,.5f}) wall.poster({.05f,y+k*1.36f,2.05f},RoomRead,(ad+(k>0 ? 3 : 0))%8,1.3f,2.5f,1.5f);
+                    continue;
+                }
+                cladding(wall,.06f,y,2.6f,1.5f,2.9f,shade);
+                for (int k=0;k<4;++k) cladding(wall,.1f,y,2.4f,1.62f+k*.32f,1.76f+k*.32f,kit.trim);
+                wall.tube({.16f,y+1.75f,0},{.16f,y+1.75f,high},.09f,leaf,4,false);
+                continue;
+            }
+            const float w=gate ? std::min(bay-1,works ? 4.2f : 3.4f) : window ? std::min(bay-1.1f,side==0 ? 4.8f : 2.8f) : 1.2f;
+            const float head=gate ? std::min(3.05f,shelf-.8f) : window ? std::min(3.05f,shelf-.6f) : 2.25f,sill=window ? side==0 ? .55f : 1.15f : .04f;
+            const bool open=gate && rng.index(3)==0;
+            if (detail) {
+                if (window) cladding(wall,.05f,y,w,sill,head,lit(mixColor(lamp,0x8a5a34,.45f),1.1f));
+                else if (gate) cladding(wall,.05f,y,w,sill,head,open ? lit(mixColor(lamp,0x8a5a34,.45f),1.1f) : leaf);
+                continue;
+            }
+            cladding(wall,.05f,y,w+.36f,window ? sill-.16f : Footing,head+.18f,shade);
+            if (i) cladding(wall,.06f,y-bay*.5f,.5f,Footing,side ? high-.3f : shelf,frame);
+
+            if (window || open) {
+                wall.interior({.09f,y,(sill+head)*.5f},RoomRead,open ? 14 : room,w,head-sill,2.3f);
+                const int panes=open ? 1 : std::max(1,int(w/1.5f));
+                for (int k=1;k<panes;++k) cladding(wall,.12f,y+w*(float(k)/panes-.5f),.08f,sill,head,shade);
+                if (window) wall.quad({.05f,y-w*.5f-.2f,sill-.05f},{.3f,y-w*.5f-.2f,sill-.05f},{.3f,y+w*.5f+.2f,sill-.05f},{.05f,y+w*.5f+.2f,sill-.05f},kit.trim);
+                pool(wall,.1f,y,window ? 3.f : 5.f,DoorLight,open ? 1.2f : .6f);
+            } else {
+                cladding(wall,.09f,y,w,sill,head,leaf);
+                if (gate) for (int k=1;k<4;++k) cladding(wall,.11f,y,w-.1f,head*k*.25f-.03f,head*k*.25f+.03f,shade);
+                else cladding(wall,.11f,y,.34f,1.4f,1.9f,lit(DoorLight,.3f));
+            }
+            if (gate) {
+                // The number of the bay, lit beside the gate.
+                const int number=i+side*3+1;
+                const char digits[]={char('0'+number/10),char('0'+number%10)};
+                if (bay-w>2.6f) wall.text({.08f,y+w*.5f+.8f,2.2f},RoomRead,Up,{works ? digits : digits+1,works ? 2u : 1u},works ? .8f : 1.15f,lit(kit.accent,2.2f),.62f);
+            } else if (!window && side && own.index(2)) bladeSign(wall,y,head+2.1f,kit.name.substr(0,1),kit);
+            if (window) {
+                if (side || works) continue;
+                // An awning over the front windows, lit from below.
+                const float a=y-w*.5f-.15f,b=y+w*.5f+.15f;
+                const Mat cloth{tint(mixColor(kit.accent,kit.wall.color,.5f),.62f),.9f,0,.05f};
+                wall.quad({.02f,a,head+.52f},{1.1f,a,head+.08f},{1.1f,b,head+.08f},{.02f,b,head+.52f},cloth);
+                cladding(wall,1.1f,y,b-a,head-.16f,head+.08f,cloth);
+                cladding(wall,.13f,y,w*.8f,head+.2f,head+.28f,lit(lamp,4));
+                continue;
+            }
+
+            if (!gate) {
+                // A canopy over the door, its lamp shows underneath.
+                const float a=y-w*.5f-.3f,b=y+w*.5f+.3f;
+                wall.quad({0,a,head+.5f},{.6f,a,head+.42f},{.6f,b,head+.42f},{0,b,head+.5f},shade);
+                cladding(wall,.6f,y,b-a,head+.31f,head+.42f,kit.trim);
+            }
+            cladding(wall,.16f,y,std::min(w*.6f,1.6f),head+.2f,head+.31f,lit(lamp,5.5f));
+            if (!open) pool(wall,.1f,y,gate ? 4.2f : 3.2f,lamp,1);
+            lightFan(wall,{.14f,y,head+.24f},-Up,gate ? 3.6f : 2.6f,lamp,.5f);
+        }
+        if (detail) return;
+        cladding(wall,.07f,0,width,Footing,.42f,frame);
+    });
+    if (detail) return;
+    for (int k=0;k<(works ? 2 : 1);++k) pipeRun(g.local({.315f,0,0}),size+V2{.97f,.34f},shelf-.35f+k*.17f,k ? kit.trim : leaf);
+    if (high>shelf+.4f) wrappedWalls(g,size+V2{.14f,.14f},high-.3f,high+.06f,kit.trim);
+    if (rng.index(5)<3) {
+        // The name stands on the ledge over the front.
+        Geo front=g.local({size.x*.5f+.72f,size.y*rng.range(-.2f,.2f),0});
+        const float h=std::min(.95f,size.y*.8f/(kit.name.size()*.62f));
+        front.text({0,0,shelf+.12f+h*.5f},RoomRead,Up,kit.name,h,lit(kit.accent,5),.62f);
+        pool(front,.3f,0,4.2f,kit.accent,1.1f);
+    }
+    if (rng.index(5)<2) {
+        // A line of light around the ledge runs down the walls.
+        const Geo ledge=g.local({.49f,0,0});
+        wrappedWalls(ledge,size+V2{1.22f,.24f},shelf-.13f,shelf-.02f,lit(kit.accent,4.6f));
+        elevations(ledge,size+V2{1.14f,.16f},[&](Geo wall,float width,int) {
+            lightBand(wall,0,width,shelf-.1f,shelf-2.9f,kit.accent,.8f);
+        });
+    }
+}
+
+// Set the furniture out in files along the longer side of the open roof.
+void infillRoof(Geo g,const Wing& w,const Lot& lot,const Kit& kit,bool summit,Rng rng,int& spare,int detail) {
+    struct Stock {Item summit[6],terrace[5];};
+    const Stock stock=[&]() -> Stock {
+        using enum Item;
+        switch (lot.zone) {
+        case Zone::Lantern: return {{Hut,Washing,Tank,Dish,Terrace,Washing},{Washing,Terrace,Garden,Tank,Hut}};
+        case Zone::WestQuay: return {{Hut,Pool,Chillers,Terrace,Tank,Ducts},{Pool,Terrace,Garden,Skylight,Terrace}};
+        case Zone::Breakwater: return {{Tank,Hut,Mast,Chillers,Ducts,Dish},{Crates,Tank,Crates,Silo,Skylight}};
+        case Zone::Kiln: return {{Tank,Ducts,Hut,Chillers,Mast,Tank},{Skylight,Silo,Chillers,Ducts,Silo}};
+        case Zone::Helix: return {{Greenhouse,Hut,Dish,Solar,Chillers,Mast},{Skylight,Garden,Solar,Terrace,Garden}};
+        case Zone::Northline: return {{Hut,Solar,Washing,Dish,Tank,Garden},{Garden,Washing,Solar,Terrace,Garden}};
+        case Zone::Highbank: return {{Terrace,Solar,Garden,Hut,Garden,Terrace},{Pool,Garden,Terrace,Garden,Pool}};
+        default: return {{Hut,Chillers,Ducts,Board,Mast,Skylight},{Garden,Terrace,Skylight,Solar,Board}};
+        }
+    }();
+    constexpr float reach[]={4.4f,3.8f,6.2f,6.4f,8.4f,7.f,7.f,11.f,9.f,7.f,8.f,6.4f,7.2f,0,3,3.6f,5.4f,6.6f};
+    const bool turn=w.clear.x>w.clear.y;
+    const float z=w.high-(w.high>w.low ? Rim : 0),room=lot.height-z-.1f;
+    Geo roof=g.local({w.spot,z},turn ? Pi*.5f : 0);
+    const V2 s=(turn ? V2{w.clear.y,w.clear.x} : w.clear)-V2{.8f,.8f};
+    float from=-s.y*.5f;
+    auto place=[&](Item item,V2 at,V2 patch) {
+        const Rng own{rng.next()};
+        if (spare-->0) roofItem(roof.local({at,0}),item,patch,room,kit,own,detail);
+    };
+    const float hand=rng.index(2) ? 1.f : -1.f;
+    if (summit && rng.index(3)==0 && room>2 && lot.zone!=Zone::Highbank)
+        roofItem(roof.local({hand*(s.x*.5f+.2f),0,0},hand<0 ? Pi : 0),Item::Letters,{1,s.y},room,kit,Rng{rng.next()},detail);
+    if (summit && s.x>9.4f && lot.height>24 && kit.rooms.surface==OfficeTile && rng.index(2)) {
+        place(Item::Helipad,{0,from+s.x*.5f},{s.x,s.x});
+        from+=s.x+.4f;
+    }
+    const int files=s.x>10.5f ? 2 : 1;
+    for (int file=0;file<files;++file) {
+        const float width=s.x/files,x=(file+.5f-files*.5f)*width;
+        unsigned next=rng.next();
+        for (float y=from;y<s.y*.5f-2.6f;++next) {
+            const Item item=summit ? stock.summit[next%6] : stock.terrace[next%5];
+            float run=std::min(reach[std::size_t(item)],s.y*.5f-y);
+            if (s.y*.5f-y-run<2.6f) run=s.y*.5f-y;
+            if (rng.index(7)) place(item,{x,y+run*.5f},{width-.4f,std::min(run,12.f)-.4f});
+            y+=run;
+        }
+    }
+}
+
+void infill(Geo g,const City& city,const Lot& lot,int detail) {
+    Rng rng{mixBits(lot.seed^0x6b1f35u)};
+    Kit kit=infillKit(lot.zone,rng);
+    // Counted off along the streets, so neighbours never share a name.
+    const unsigned place=unsigned(6000+int(std::floor(lot.base.x/12))+3*int(std::floor(lot.base.y/12)));
+    kit.name=infillName(lot.zone,place);
+    const bool rows=lot.zone==Zone::Lantern;
+    const float foot=std::min(4.3f,lot.height*.52f);
+    // Room for whatever stands on the highest roof.
+    const bool stack=lot.zone==Zone::Kiln && lot.height>10 && rng.index(4);
+    const float top=lot.height-(lot.height<9.5f ? .3f : clamp(lot.height*(stack ? .26f : .13f),2.3f,stack ? 9 : 5.4f));
+    const std::vector<Wing> wings=infillWings(lot.zone,lot.size-V2{2.1f,1.3f},foot,top,kit.storey,rng);
+    infillGround(g,city,lot,foot,kit,Rng{rng.next()},detail);
+    if (detail<2) roofDeck(g,lot.size-V2{.2f,.2f},foot,kit.deck);
+    const bool edges=rng.index(5)<3;
+    const unsigned seed=rng.next();
+    int spare=detail ? 3 : 99; // Pieces of roof furniture still to draw.
+    if (stack) {
+        const V2 corner=lot.size*.5f-V2{1.9f,1.5f};
+        const V3 base{(rng.index(2) ? 1.f : -1.f)*corner.x,(rng.index(2) ? 1.f : -1.f)*corner.y,detail==2 ? foot : 0};
+        const float run=lot.height-base.z,r=clamp(lot.height*.05f,.8f,1.5f);
+        const int sides=detail ? 6-detail : 10;
+        g.cone(base,base+Up*run,r,r*.68f,{0x8a4b38,.88f,0,0,Surface::Concrete},sides,false);
+        for (int i=detail ? 1 : 0;i<(detail==2 ? 0 : 2);++i) {
+            const float t=i ? .97f : .8f;
+            g.tube(base+Up*(run*t-.3f),base+Up*(run*t),r*lerp(1.f,.68f,t)+.06f,i ? lit(0xff4a34,4) : lit(kit.accent,3.4f),sides,false);
+        }
+    }
+
+    // From afar only the two largest wings stand out.
+    std::array<int,2> big{-1,-1};
+    auto volume=[&](int i) {const Wing& w=wings[i]; return w.size.x*w.size.y*(w.high-w.low);};
+    for (int i=0;i<int(wings.size());++i) {
+        if (big[0]<0 || volume(i)>volume(big[0])) big={i,big[0]};
+        else if (big[1]<0 || volume(i)>volume(big[1])) big[1]=i;
+    }
+    for (int i=0;i<int(wings.size());++i) {
+        Wing w=wings[i];
+        const bool summit=w.high>=top-.01f;
+        Rng own{mixBits(seed+unsigned(i)*0x9e37u)};
+        Kit look=kit;
+        if (rows) {
+            look=infillKit(lot.zone,own);
+            look.name=infillName(lot.zone,place+unsigned(i));
+        }
+        if (w.high>w.low && (detail<2 || i==big[0] || i==big[1])) {
+            if (detail==2) w.low=std::min(w.low,w.low==foot ? Footing : w.low);
+            infillWing(g,w,lot.zone,look,mixBits(seed+unsigned(i)),(edges && (summit || own.index(3)==0)) && (detail<2 || summit),summit,detail);
+        }
+        if (detail==2 || w.top!=Top::Flat || w.clear.x<2.8f || w.clear.y<2.8f) continue;
+        infillRoof(g,w,lot,look,summit,own,spare,detail);
+    }
+}
+
 } // namespace
 
 void buildingGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
     if (out.mesh.layout || lot.landmark!=Landmark::None) return;
     Geo g{out.mesh,pose(lot.base,lot.yaw)};
+    if (lot.use==Lot::Use::Infill) {infill(g,city,lot,detail); return;}
     switch (lot.zone) {
     case Zone::Skyport:
     case Zone::Speedway:

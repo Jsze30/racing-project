@@ -6,6 +6,7 @@
 //! keeps them until the other has them. After an outage a friend connects again, takes
 //! its old seat and both sides carry on from the first letter that is missing.
 use std::{
+    any::Any,
     collections::VecDeque,
     sync::{Arc, Mutex, MutexGuard, mpsc as blocking},
     thread,
@@ -18,8 +19,8 @@ use iroh::{
     Endpoint, EndpointId, NetReportConfig, RelayMode, SecretKey, Watcher,
     address_lookup::{PkarrPublisher, PkarrResolver},
     endpoint::{
-        Connection, ConnectionError, Incoming, QuicTransportConfig, RecvStream, SendStream, VarInt,
-        presets,
+        Connection, ConnectionError, Controller, ControllerFactory, Incoming, QuicTransportConfig,
+        RecvStream, SendStream, VarInt, presets,
     },
 };
 use iroh_mdns_address_lookup::MdnsAddressLookup;
@@ -57,6 +58,8 @@ const STALL: Duration = Duration::from_secs(3);
 const SILENCE: Duration = Duration::from_secs(2);
 const BEAT: Duration = Duration::from_millis(500);
 const CLOSE_TIMEOUT: Duration = Duration::from_millis(300);
+// About a minute of beats.
+const CLOCK_SAMPLES: usize = 128;
 
 // What one player may send. A game sends about 30 datagrams a second.
 const DATAGRAMS_PER_SECOND: u32 = 120;
@@ -110,8 +113,8 @@ pub struct RoomStatus {
 /// The host's clock as seen from this Mac.
 struct Clock {
     start: Instant,
-    /// Round trip and offset of recent exchanges.
-    samples: VecDeque<(f64, f64)>,
+    /// When recent exchanges started, and how long each way seemed to take by both clocks.
+    samples: VecDeque<(f64, f64, f64)>,
     offset: f64,
     polled: f64,
 }
@@ -121,31 +124,40 @@ impl Clock {
         self.start.elapsed().as_secs_f64()
     }
 
+    /// The quickest trip to the host and back. They need not belong to the same exchange,
+    /// so a delay in one direction hardly shows. Two clocks drift apart a little.
+    fn quickest(&self) -> (f64, f64) {
+        let now = self.local();
+        let least = f64::INFINITY;
+        self.samples.iter().fold((least, least), |(to, from), s| {
+            let drift = (now - s.0) * 5e-5;
+            (to.min(s.1 + drift), from.min(s.2 + drift))
+        })
+    }
+
     fn best(&self) -> f64 {
-        let quickest = self.samples.iter().min_by(|a, b| a.0.total_cmp(&b.0));
-        quickest.map_or(0.0, |s| s.1)
+        let (to, from) = self.quickest();
+        if self.samples.is_empty() {
+            0.0
+        } else {
+            (to - from) / 2.0
+        }
     }
 
     fn sample(&mut self, sent: f64, host: f64) {
         let now = self.local();
-        let trip = now - sent;
-        if trip < 0.0 {
+        if now < sent {
             return;
         }
-        let offset = host - (sent + now) / 2.0;
-        // An offset is off by at most half its round trip. Two that cannot both be right
-        // mean that one of the clocks stood still while its Mac slept.
-        if self
-            .samples
-            .iter()
-            .any(|s| (s.1 - offset).abs() > (s.0 + trip) / 2.0 + 0.001)
-        {
-            self.samples.clear();
-        }
-        if self.samples.len() == 16 {
+        if self.samples.len() == CLOCK_SAMPLES {
             self.samples.pop_front();
         }
-        self.samples.push_back((trip, offset));
+        self.samples.push_back((sent, host - sent, now - host));
+        // A round trip below zero means that one of the clocks stood still while its Mac slept.
+        let (to, from) = self.quickest();
+        if to + from < -0.001 {
+            self.samples.drain(..self.samples.len() - 1);
+        }
     }
 
     /// Never runs backwards: corrections always stay slower than time itself.
@@ -174,6 +186,35 @@ impl Pace {
 
     fn charge(&mut self, cost: Duration) {
         self.0 = self.0.max(Instant::now()) + cost;
+    }
+}
+
+/// Sends on after losses and silence. Each loss on a bad Wi-Fi would otherwise shrink what
+/// may be under way, until the states of a race wait for seconds. The game sends little and
+/// at a steady rate, and an old state is worth nothing.
+#[derive(Clone, Debug)]
+struct Steady;
+
+impl Controller for Steady {
+    fn on_congestion_event(&mut self, _: Instant, _: Instant, _: bool, _: bool, _: u64, _: u64) {}
+    fn on_mtu_update(&mut self, _: u16) {}
+    fn window(&self) -> u64 {
+        256 * 1024
+    }
+    fn initial_window(&self) -> u64 {
+        self.window()
+    }
+    fn clone_box(&self) -> Box<dyn Controller> {
+        Box::new(self.clone())
+    }
+    fn into_any(self: Box<Self>) -> Box<dyn Any> {
+        self
+    }
+}
+
+impl ControllerFactory for Steady {
+    fn build(self: Arc<Self>, _: Instant, _: u16) -> Box<dyn Controller> {
+        Box::new(Steady)
     }
 }
 
@@ -511,6 +552,7 @@ async fn bind(host: Option<SecretKey>) -> Option<Endpoint> {
         .send_window(256 * 1024)
         .datagram_receive_buffer_size(Some(64 * 1024))
         .datagram_send_buffer_size(8 * 1024)
+        .congestion_controller_factory(Arc::new(Steady))
         .build();
     let mut report = NetReportConfig::default();
     report.captive_portal_check = false;
@@ -857,7 +899,8 @@ async fn join(shared: &Shared, host: EndpointId, greeting: Greeting) -> Phase {
                 if joining && beat > deadline {
                     return Phase::Failed;
                 }
-                beat += if joining { BEAT / 10 } else { BEAT };
+                let settled = state.clock.samples.len() >= CLOCK_SAMPLES / 4;
+                beat += if settled { BEAT } else { BEAT / 10 };
                 let now = state.clock.local().to_le_bytes();
                 let me = state.me as usize;
                 let link = state.links[0].as_mut().unwrap();

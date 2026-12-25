@@ -38,11 +38,12 @@ You can also click a yellow flag on the atlas, teleport with **Space**, then pre
 The 22 routes range from a market sprint in Lantern to a 16 km run from Crown to Kiln, and nine of them use the expressway.
 Twelve races finish across town, five loop back to the start once and three run for two laps.
 The other two run at [Sable Speedway](#skyport-and-sable-speedway), seven laps of the oval or three of the infield circuit, with no traffic.
-Check the route and its difficulty before picking your vehicle and setting rival skill from Rookie to Elite.
+Check the route and its difficulty, then compare the top speed, acceleration, braking and cornering of each vehicle and pick its color.
+Set rival skill from Rookie to Elite.
 You face eight cars or eight motorcycles to match your vehicle.
 They drive the vehicles closest to yours in pace on that route, each with its own power, grip and brakes.
 Skill decides how well they drive and never adds speed.
-Blocked rivals look for a clear place to rejoin without skipping a checkpoint.
+They use the oncoming lane to get past you or a slow car, and get themselves back on the road after a crash without skipping a checkpoint.
 Choose **Off**, **Light**, **Moderate** or **Busy** for street traffic.
 Races, Chase and free drive keep separate traffic levels.
 Open **Settings** before the start or from the pause menu to adjust handling, graphics, instruments, time, weather and traffic or connect a phone.
@@ -51,6 +52,7 @@ Press **Esc** to return to your event.
 The camera shows the grid before the countdown, and **Space** skips to the lights.
 Accelerate on the last tone and drive through the gates in order.
 The next gate glows yellow, points the way on its beam and lights up mint as you pass.
+On a narrow street, passing right beside a gate counts too.
 Mint arrows on the road mark your line.
 The top left corner shows the next turn or the next gate and how far away it is.
 The translucent course map turns with your vehicle and shows the way to the next gate in yellow, the gates behind you in mint and all eight rivals.
@@ -63,8 +65,10 @@ Press **Space** to go straight to the results.
 Press **J** on the road or choose **Chase** in the pause menu.
 Use **W / S** to pick a row, **A / D** to change it and **Space** to confirm.
 Choose a vehicle, skill level, traffic level and a limit of 1, 5 or 10 minutes.
-Your opponent drives the same model in a different finish, with matching acceleration and grip settings.
-You both start on the same line, and whoever is being chased leaves five seconds earlier.
+Your opponent drives the same model in a different finish.
+On Expert and Elite, one who hunts you has the quicker car, so you have to drive better.
+Opponents cut across open ground, use the oncoming lane and drive on within seconds of a crash.
+You both start on the same line, and whoever is being chased leaves one or two seconds earlier, depending on the level.
 In **Escape**, you go first and keep clear until the timer reaches zero.
 In **Chase**, catch your rival and make contact before the clock runs out.
 Watch the arrow and distance for your rival's position, even when they're off the mini-map.
@@ -97,9 +101,15 @@ If macOS asks about devices on your local network, choose **Allow**.
 You all share one city, with the same time, weather and planes.
 There is no street traffic in a room yet.
 Everyone has their own color on the road, the mini-map and the atlas.
+An arrow in that color leads to each friend wherever they are and shows how far away they are.
+Press **F** to turn the arrows off or on.
 A dimmed mark means that this friend has a menu open.
+Choose a friend on the atlas or under **Play together**, then press **F** for directions that follow them or **Space** to teleport right behind them.
 The city doesn't stop when you open a menu.
-Anyone can start a race or Chase, and it starts for everybody.
+Anyone can start a race or Chase.
+Everyone else sees its name on the screen and presses **Enter** to join.
+It starts as soon as you are all in, or after ten seconds with those who are.
+You can also join later, a race from the grid and a Chase as one more hunter from where you are.
 In Chase, one of you runs and the others hunt.
 You see each other as Player 1 to Player 8, and Nightspan never sends your name or the name of your Mac.
 The room closes when its host leaves.
@@ -116,7 +126,7 @@ Press **Esc** to return to driving or **X** to clear the route.
 Orange wedges mark the jumps, here and on the mini-map, and point the way you drive them.
 Choose one of 30 jumps to line up on its approach, or press **F** for directions to the entrance.
 Hold the throttle straight through the launch.
-Eight approaches have amber strips that accelerate your vehicle.
+Most approaches have amber strips that accelerate your vehicle onto a deck high above the streets, and a slope at its end takes you back down.
 Try **Tidemark Gap** for a long crossing, **Lantern Rise** to merge right onto a higher road, or **Last Ferry** to land on Ferry Street.
 Where roads overlap, check the road name and elevation and press **L** to cycle through the available levels.
 
@@ -185,6 +195,8 @@ When you leave the menu, Nightspan saves each **Fixed** setting for your next dr
 | Enter a street race at a yellow flag | Space | A |
 | [Chase](#chase) | J | Pause menu |
 | [Play together](#play-together) | N | Pause menu |
+| Join a friend's race or chase | Enter | View |
+| Show arrows to your friends | F | Play together menu |
 | Restart race or chase | Y | Pause menu |
 | Camera, look around, rear view | C, mouse, hold R | Y, right stick, hold RB |
 | [Garage](#garage) | G or 1 to 9 | D-pad up |

@@ -528,7 +528,6 @@ static SweepBody vehicleSweep(const Vehicle& v, V3 previous, float previousYaw) 
 static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
                           std::span<SweepBody> bodies, std::vector<Breakage>* broken, Race* grid=nullptr) {
     if (dt <= 0) return;
-    if (broken) for (auto& entry : *broken) entry.age = std::min(60.f, entry.age + dt);
     const float integratedZ = v.p.z, pitchRate = v.pitchRate, rollRate = v.rollRate;
     v.impact = approach(v.impact, 0, 5.f * dt);
     v.crashAge = std::min(60.f,v.crashAge+dt);
@@ -664,6 +663,7 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
 
 void Traffic::resolveContacts(const City& city, Vehicle& player, V3 previous, float dt, Race* grid) {
     if (dt <= 0) return;
+    for (auto& entry : broken) entry.age = std::min(60.f, entry.age + dt);
     const std::size_t count = std::min<std::size_t>(cars.size(), Capacity);
     const std::size_t opponents = grid ? grid->opponents() : 0;
     constexpr std::size_t MoverLimit = 32;
@@ -715,10 +715,17 @@ void Traffic::resolveContacts(const City& city, Vehicle& player, V3 previous, fl
         }
         // The driver rebuilds its pose from distance and offset each step.
         // Carry over the solved displacement so it cannot snap through us.
+        // Both follow the course, even when a hit has turned the car across it.
         const V2 forward = dir(car.yaw);
         const V2 shift = body.end.xy() - car.p.xy();
-        rival.progress.distance += dot(forward, shift);
-        rival.offset += cross(forward, shift);
+        V2 along = forward;
+        if (!grid->tag()) {
+            const Course& course = city.courses[grid->course];
+            const float s = rival.progress.distance;
+            along = unit(course.at(course.circuit && s >= course.length() ? std::fmod(s, course.length()) : s).tangent.xy());
+        }
+        rival.progress.distance += dot(along, shift);
+        rival.offset += cross(along, shift);
         // Keep the lateral impulse for steering recovery, but cap the speed
         // gain from a rear hit so it cannot launch the driver down the course.
         const V2 delta = body.velocity - car.velocity.xy();
@@ -733,10 +740,10 @@ void Traffic::resolveContacts(const City& city, Vehicle& player, V3 previous, fl
     }
 }
 
-void constrainVehicle(Vehicle& v, const City& city, V3 previous, float dt) {
+void constrainVehicle(Vehicle& v, const City& city, V3 previous, float dt, std::vector<Breakage>* broken) {
     // Spawn probes need the same footprint correction without recording damage.
     std::array<SweepBody, 1> bodies;
-    solveContacts(city, v, previous, dt, bodies, nullptr);
+    solveContacts(city, v, previous, dt, bodies, broken);
 }
 
 } // namespace night

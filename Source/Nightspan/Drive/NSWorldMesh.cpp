@@ -9,6 +9,8 @@ void yardGeometry(Tile& tile,const City& city,const Lot& lot,int detail) {
         case Lot::Use::Parking: parkingGeometry(tile,city,lot,detail); break;
         case Lot::Use::Court: courtGeometry(tile,city,lot,detail); break;
         case Lot::Use::Alley: alleyGeometry(tile,city,lot,detail); break;
+        case Lot::Use::Green: greenGeometry(tile,city,lot,detail); break;
+        case Lot::Use::Works: worksGeometry(tile,city,lot,detail); break;
         case Lot::Use::Building:
         case Lot::Use::Infill: break; // Infill uses the existing building index.
     }
@@ -114,7 +116,7 @@ static size_t fanOrigin(std::span<const V2> polygon) {
 
 // A closed chain of full-width walks bounds the buildable side of the street.
 // Keep the exact near-mesh toe, dropping only redundant points on straights.
-static void fillBlock(City& city,std::span<const V2> chain) {
+static void fillBlock(City& city,std::span<const V2> chain,std::vector<std::vector<V2>>& blocks) {
     if (chain.size()<3) return;
     // The physical grid interpolates the authored rise between 8 m samples.
     auto supported=[&](V2 p) {return std::abs(city.landHeight(p)-Shelf-districtRise(p))<.035f;};
@@ -195,9 +197,12 @@ static void fillBlock(City& city,std::span<const V2> chain) {
         }
     }
     for (const auto& [cell,face]:faces) cell->promenades.push_back(face);
+    blocks.push_back(std::move(outline));
 }
 
-static void indexPromenades(City& city) {
+// Returns the outline of every closed block.
+static std::vector<std::vector<V2>> indexPromenades(City& city) {
+    std::vector<std::vector<V2>> blocks;
     // Match shared toes exactly. Never span an unpaired end, even across
     // a short opening. A duplicate departure is not a safe continuation.
     std::map<std::pair<float,float>,const Curb*> starts;
@@ -226,12 +231,13 @@ static void indexPromenades(City& city) {
             auto next=starts.find({p.x,p.y});
             if (next==starts.end()) break;
             if (next->first==start) {
-                fillBlock(city,chain);
+                fillBlock(city,chain,blocks);
                 break;
             }
             c=std::exchange(next->second,nullptr);
         }
     }
+    return blocks;
 }
 
 void indexFixtures(City& city) {
@@ -255,6 +261,7 @@ void indexFixtures(City& city) {
         transferGeometry(plan,city,cell,0);
         riseGeometry(plan,city,cell,0);
         ferryJumpGeometry(plan,city,cell,0);
+        launchGeometry(plan,city,cell,0);
         quayGeometry(plan, city, cell, 0);
         skylineGeometry(plan, city, cell, 0);
         skyportTile(plan, city, cell, 0);
@@ -262,6 +269,7 @@ void indexFixtures(City& city) {
             const Lot& lot = city.lots[id];
             if (lot.landmark != Landmark::None) landmarkGeometry(plan, lot, 0);
         }
+        storyGeometry(plan, city, cell, 0);
         streetFurniture(plan, city, cell, 0);
         const auto first=cell.fixtures.size();
         const auto count=streetProps(plan,city,cell,0);
@@ -293,7 +301,7 @@ void indexFixtures(City& city) {
             cell.curbs=std::move(rebuilt.curbs);
         }
     }
-    indexPromenades(city);
+    buildBlocks(city,indexPromenades(city));
     // Garden seats already include the original grade. Add only the lift
     // at each seat, which may be across a cell boundary from its court.
     for (auto [cell,slot]:seats) {
@@ -301,11 +309,13 @@ void indexFixtures(City& city) {
         const auto owner=city.cells.find(cellKey(cellCoord(p.x),cellCoord(p.y)));
         if (owner!=city.cells.end() && owner->second.onPromenade(p.xy())) p.z+=6.f-Shelf;
     }
+    fillOpenLand(city);
     for (auto& [key, cell] : city.cells) {
         Tile plan;
         plan.mesh.layout = &cell;
         yards(plan,city,cell,0);
         ridgeWalkGeometry(plan,city,cell,0);
+        westsideGeometry(plan,city,cell,0);
     }
 }
 
@@ -321,8 +331,8 @@ Tile buildTile(const City& city, const Cell& cell, int detail, std::span<const B
     transferGeometry(result,city,cell,detail);
     riseGeometry(result,city,cell,detail);
     ferryJumpGeometry(result,city,cell,detail);
-    slipGeometry(result, city, cell, detail);
     freightGeometry(result, city, cell, detail);
+    westsideGeometry(result, city, cell, detail);
     streetProps(result, city, cell, detail);
     yards(result,city,cell,detail);
     ridgeWalkGeometry(result,city,cell,detail);

@@ -93,6 +93,11 @@ Limit each wheel's longitudinal demand to `sqrt(max(0,(μ Fz)²−Fy²))` using 
 Above 2 m/s cut individual brake or drive gain by 0.12 per step beyond peak braking or driving slip respectively and restore 0.025 per step below 80% of peak.
 Reduce regeneration with ABS and illuminate brake lamps for any brake input or delivered regeneration above 1.3 m/s² equivalent deceleration.
 On handbrake input cut rear drive and request rear brake torque of 1.4 × static rear load × rear radius, bypassing rear ABS and the longitudinal demand cap.
+With the tail more than 6° out and power on, spin the locked rear tires faster than the road instead, so they push across the path with `1.5 sin²(tail)` of their grip and stop dragging.
+While the handbrake is held, let steering into the turn swing the tail out at 1.6 rad/s, slowing to 0.95 at 50°, hold the angle without steering and bring it back at up to 2.5 rad/s against it.
+Past about 75° nothing holds a car any more and it spins right round, while a motorcycle goes down past about 60°.
+Let a stick or a tilted phone set the angle itself, 1.05 rad at full travel for cars and 0.8 for motorcycles, and flare out only past 85%.
+On release turn the path toward the nose at up to `min(2.4 × speed, 52)` m/s² until the tires have bitten.
 For Halcyon shift up to 15% of rear axle drive torque to the outside wheel in proportion to yaw rate deficit reaching 0.3 rad/s, respecting both tire limits.
 
 ## Assisted rider

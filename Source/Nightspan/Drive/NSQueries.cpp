@@ -729,7 +729,7 @@ static bool launchHeight(const City& city,V3 p,float& z,V2* slope=nullptr) {
         }
         return city.garageHeight(p,z,slope);
     }
-    if (p.z<4.6f || p.z>29.f) return false;
+    if (p.z<4.6f || p.z>60.f) return false;
     for (const Jump& jump : Jumps) {
         const V2 delta=p.xy()-jump.toe.xy();
         const float lateral=std::abs(cross(jump.direction,delta));
@@ -745,13 +745,14 @@ static bool launchHeight(const City& city,V3 p,float& z,V2* slope=nullptr) {
 }
 
 bool City::transferHeight(V3 p,float& z,V2* slope) const {
-    for (const Jump& jump:std::span(Jumps).last<3>()) {
+    for (const Jump& jump:Jumps) {
         const V2 delta=p.xy()-jump.toe.xy();
         const float lateral=cross(jump.direction,delta);
-        if (std::abs(lateral)>12.f) continue;
+        if (std::abs(lateral)>std::max(12.f,.5f*jump.landing.width)) continue;
         float lo,hi,grade;
         if (!jump.extension(*this,dot(delta,jump.direction),lo,hi,z,grade) ||
             lateral<lo || lateral>hi || std::abs(z-p.z)>1.f) continue;
+        if (jump.landing.down>0 && landHeight(p.xy())>z) continue; // The foot dips under a raised pavement.
         if (slope) *slope=jump.direction*grade;
         return true;
     }

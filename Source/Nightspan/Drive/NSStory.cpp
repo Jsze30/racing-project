@@ -145,14 +145,15 @@ void carSlip(Tile& out,Geo g,int lod) {
     constexpr Mat marine=steel(0x456677);
     constexpr Mat digits=lit(0xffca76,2.15f);
     // The abandoned incline stops at a concrete plug below the old slip lettering.
-    g.box({-.32f,0,1.35f},{.64f,5.32f,3.4f},saltStone);
+    solidBox(g,{-.32f,0,1.35f},{.64f,5.32f,3.4f},saltStone);
     g.quad({0,-2.52f,.47f},{3.6f,-2.52f,.02f},{3.6f,2.52f,.02f},{0,2.52f,.47f},casting);
     g.box({1.8f,0,-.17f},{3.6f,5.06f,.36f},saltStone);
     for (float s : {-1.f,1.f}) {
-        g.box({.1f,s*2.64f,1.99f},{.49f,.35f,4.64f},marine);
+        solidBox(g,{.1f,s*2.64f,1.99f},{.49f,.35f,4.64f},marine);
         g.beam({0,s*2.56f,.29f},{3.6f,s*2.56f,-.16f},.17f,.62f,marine);
+        g.fixture({3.6f,.17f},1.09f,{1.8f,s*2.56f,0}); // The rail.
     }
-    g.box({0,0,3.66f},{.48f,5.27f,1.26f},enamel);
+    solidBox(g,{0,0,3.66f},{.48f,5.27f,1.26f},enamel);
     imprint(g,{.26f,.8f,3.67f},"00:40",1.09f,digits);
     imprint(g,{.26f,-1.68f,3.67f},"SLIP 2",.4f);
     hood(out,g,{.24f,0,4.34f},5.65f,lod);

@@ -9,10 +9,14 @@ constexpr Mat stone{0xb7afa0,.64f,0,0,Surface::Concrete};
 constexpr Mat soil{0x3d3128,.94f,0,0,Surface::Rock};
 constexpr Mat recess{0x14191d,.72f};
 
+} // namespace
+
 void facePanel(Geo g,V3 p,float width,float height,Mat finish) {
     const V3 w{0,width*.5f,0},h=Up*(height*.5f);
     g.quad(p-w-h,p+w-h,p+w+h,p-w+h,finish,{width,height});
 }
+
+namespace {
 
 // The shell is open at grade. Use the same wall faces for foundations and
 // distant kiosks, capping only those that aren't covered by a separate roof.
@@ -60,6 +64,8 @@ void theatreSeats(Geo g,const City& city,Mat fabric,Mat light,Rng rng,int detail
     }
 }
 
+} // namespace
+
 void seat(Geo g,const City& city,Mat timber,Mat light,int detail) {
     constexpr V2 size{.60f,2.46f};
     if (g.fixture(size,.47f,{},Fixture::Bench) || detail>=2) return;
@@ -70,6 +76,8 @@ void seat(Geo g,const City& city,Mat timber,Mat light,int detail) {
     for (int i=-1;i<=1;++i)
         g.box({.204f*i,0,.43f},{.192f,size.y,.08f},timber);
 }
+
+namespace {
 
 void shrubBed(Geo g,const City& city,Mat finish,Rng rng,bool flowers,bool kiln,int detail) {
     constexpr V2 size{.94f,2.34f};
@@ -372,6 +380,8 @@ void fishTrays(Geo g,Mat enamel,Rng rng) {
     }
 }
 
+} // namespace
+
 void counter(Geo g,const City& city,const Lot& lot,Mat enamel,Mat light,Rng rng,bool theatre,int detail) {
     constexpr V2 size{1.56f,2.78f};
     if (g.fixture(size,2.48f,{},Fixture::Counter)) return;
@@ -453,9 +463,8 @@ void counter(Geo g,const City& city,const Lot& lot,Mat enamel,Mat light,Rng rng,
     g.cone({.77f,.28f,1.06f},{.77f,.28f,1.31f},.064f,.087f,stone,6);
 }
 
-} // namespace
-
 void courtGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
+    if (std::min(lot.size.x,lot.size.y)>=PlaceSize) return placeGeometry(out,city,lot,detail);
     Geo court{out.mesh,pose(lot.base,lot.yaw)};
     const auto key=[](float v) { return std::uint32_t(std::lround(v*4)); };
     Rng rng{mixBits(lot.seed ^ key(lot.base.x)*73856093u ^ key(lot.base.y)*19349663u)};

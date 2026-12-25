@@ -70,11 +70,12 @@ struct Hill {static constexpr V2 center=from(280,-460); static constexpr float h
 float infield(V2 p); // World level of the ground inside the oval.
 
 // Mirror lakes follow the turns, 30 m inside the apron. The tunnel road comes up between the last two.
-// They are only drawn: a hand of water, level with the grass that carries the wheels.
+// The water stands level with the grass, over a bed that falls away softly from both banks.
 struct Lake {Reach s; float width;};
 inline constexpr std::array<Lake,3> Lakes{{{{730,1440},40},{{2240,2860},40},{{2905,3325},32}}};
 inline constexpr float LakeBank=-46; // Offset of the bank toward the track.
 float lakeWidth(float s);            // From that bank to the far one, zero where there is no lake.
+float lakeDepth(V2 p);               // From the water down to the bed, zero ashore.
 
 // The circuit with what lies beside it. Index 0 is the driver's left, 1 the right. Widths start at the paving's edge:
 // kerb, then paved run-off, which begins under the kerb, then gravel.

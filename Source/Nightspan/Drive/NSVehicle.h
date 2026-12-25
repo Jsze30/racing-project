@@ -40,6 +40,7 @@ struct Spec {
     V3 panelCenter{}, panelHalf{}; // Optional dimensions for a separately modeled front lid.
 };
 const Spec& spec(Model model);
+Spec geared(Spec s,float reach); // The same car with this many times its top speed.
 float failedRadius(const Spec& s,bool front);
 float engineTorque(const Spec& s,float rpm);
 struct Handling {
@@ -48,6 +49,7 @@ struct Handling {
                          GripRow=4, StabilityRow=5, RollRow=6, Count=7;
     int acceleration=Default, braking=Default, steering=Default, crash=Default;
     int grip=Default, stability=Default, roll=Default;
+    float reach=1.f; // Top speed over the car's own. Only a Chase opponent of the upper levels has more.
 
     struct Range {
         std::string_view label, key;
@@ -132,13 +134,13 @@ struct Vehicle {
     V3 p{},velocity{}; // Ground reference at the axle midpoint, in world axes.
     float yaw=0,pitch=0,roll=0,yawRate=0,pitchRate=0,rollRate=0;
     float heave=0,heaveRate=0,steerAngle=0,ax=0,ay=0;
-    float driftTime=0; // Seconds of holding the handbrake and steering into a slide.
+    float driftTime=0; // The car drifts while this is above 0: from Space letting the tail go until the tires have bitten again. At most .6.
     float columnAngle=0,columnRate=0; // Filtered rack pose for the driver animation.
     float rpm=0,shiftTime=0,aero=0,skid=0,impact=0,accelDemand=0,brakeDemand=0;
     float crashDelta=0, scrapeSpeed=0; // Recent normal speed lost and tangential rubbing speed, m/s.
     V2 contactPoint{}, contactNormal{}; // Vehicle-local contact for fragments and sparks.
     float crashAge=1, crashSpeed=0, crashSlide=0;
-    // Impact with harbor water starts the one-second immersion. The surface is z=0.
+    // Impact with the water starts the one-second immersion. The surface is at splashOrigin.z.
     bool overboard=false;
     float waterTime=-1;
     V3 splashOrigin{}, entryVelocity{};
@@ -156,6 +158,8 @@ struct Vehicle {
     float kmh()const{return len(velocity.xy())*3.6f;}
     float mph()const{return len(velocity.xy())*(3600.f/MetersPerMile);}
     V2 travelHeading()const{return speed()>3.f ? unit(velocity.xy()) : dir(yaw);}
+    // How far the tail hangs out, in radians. Positive when the nose points to the right of the path.
+    float tail()const{const V2 nose=dir(yaw),path=velocity.xy(); return std::atan2(cross(path,nose),dot(path,nose));}
     // The ground datum stays on the selected deck while the body moves freely above it.
     float freeTime=-1,restTime=0;
     bool tumbling=false;
@@ -197,7 +201,7 @@ float driveLimit(const Spec& s,const Handling& handling,float speed,float wet);
 float tiltTravel(float turned);
 float tiltSteer(const Spec& s,const Handling& handling,float speed,float wet,float turned,float slope=0);
 void integrateVehicle(Vehicle& v,const Controls& controls,const City& city,float dt,float wet=1.f,const Handling& handling={});
-void constrainVehicle(Vehicle& v,const City& city,V3 previous,float dt);
+void constrainVehicle(Vehicle& v,const City& city,V3 previous,float dt,std::vector<Breakage>* broken=nullptr); // Everything stands firm without a list.
 struct TrafficCar {
     int id=0,road=-1,lane=0,next=-1;
     float s=0,speed=0,desired=0,yaw=0,pitch=0,steer=0,indicator=0,hold=0;

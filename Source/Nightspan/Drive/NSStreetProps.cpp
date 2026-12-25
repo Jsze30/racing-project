@@ -170,12 +170,16 @@ void shelter(Tile& out,Geo g,Zone zone,int campaign,bool ferry,int detail) {
                           6.5f,1250,g.frame.vector({0,-.28f,-.96f}),72});
 }
 
+} // namespace
+
 void bollard(Geo g) {
     if (g.fixture({.19f,.19f},.88f,{},Fixture::Bollard)) return;
     g.cone({0,0,-.01f},{0,0,.71f},.101f,.075f,iron,6,false);
     g.tube({0,0,.71f},{0,0,.815f},.075f,lit(0xffd488,1.45f),6,false);
     g.cone({0,0,.815f},{0,0,.88f},.075f,.042f,alloy,6);
 }
+
+namespace {
 
 void hydrant(Geo g) {
     if (g.fixture({.45f,.36f},.96f,{},Fixture::Hydrant)) return;
@@ -726,6 +730,8 @@ void marketCabinet(Geo g,int detail) {
 
 constexpr RGB labels[]{0xd65c36,0x328297,0x63833e,0xf3b533};
 
+} // namespace
+
 void drinks(Geo g,Zone zone,int detail) {
     if (g.fixture({1.24f,.74f},1.98f,{},Fixture::Drinks)) return;
     const bool tea=zone==Zone::Lantern;
@@ -775,6 +781,8 @@ void recycling(Geo g,Zone zone,int detail) {
         for (int i=0;i<3;++i) plate(g,{x,-.32f,.24f+i*.067f},.36f,.025f,iron);
     }
 }
+
+namespace {
 
 // Loose furniture rests on the walk, gutter and grade that carry the wheels.
 float groundAt(const City& city,V3 near) {
@@ -1174,7 +1182,7 @@ void sidewalk(Tile& out,const City& city,Span span,int detail) {
         const V3 edge=road.surface(s,lateral)+Up*Curb::top;
         Geo g{out.mesh,pose(edge,heading(road.tangent(s).xy()*side))};
         V3 base=g.frame.point({0,1.35f,0});
-        if (!clearWalk(city,road,base)) continue;
+        if (!clearWalk(city,road,base) || launchRoom(base.xy(),4)) continue;
         const Zone zone=zoneAt(base.xy());
         if (zone==Zone::Highbank) continue;
         const auto firstVertex=g.mesh.vertices.size();
@@ -1324,6 +1332,11 @@ void brokenStreetProp(Geo g,const City& city,const Breakage& hit,int detail) {
             break;
         default: break;
     }
+}
+
+void gardenBench(Geo g,Zone zone,Rng rng,int detail) {
+    const bool tree=rng.index(2)==0;
+    gardenSeat(g,zone,rng,tree,detail);
 }
 
 void reserveForecourts(const City& city,std::vector<Footprint>& out) {

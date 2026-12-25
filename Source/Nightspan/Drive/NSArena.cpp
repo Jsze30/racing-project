@@ -475,17 +475,6 @@ void stands(Tile& out,const Cell& cell,int detail) {
     }
 }
 
-// A soft pool of light on the paving. It adds to whatever is there, wet or dry.
-void pool(Geo g,float radius,RGB color,float power,int sides) {
-    const Mat core{color,.5f,0,power,Surface::Spill},rim{color,.5f,0,0,Surface::Spill};
-    const auto c=g.vertex({0,0,.03f},Up,{},core);
-    for (int i=0;i<=sides;++i) {
-        const V2 d=dir(Tau*float(i)/float(sides));
-        g.vertex({d*radius,.03f},Up,{},rim);
-        if (i) g.face(c,c+std::uint32_t(i),c+std::uint32_t(i)+1);
-    }
-}
-
 // Garage cars share the player's own models, thinned out for the back of a pit box.
 constexpr std::array<std::pair<Model,int>,4> ShowCars{{{Model::Vesper,1},{Model::SVJ,2},{Model::P1,3},{Model::Kestrel,0}}};
 const Mesh& showCar(std::size_t i) {
@@ -1030,7 +1019,7 @@ void blossom(Geo g,unsigned seed,int detail) {
     Rng rng{seed};
     const float h=rng.range(6.f,8.f),turn=rng.range(0,Tau);
     const V3 lean{dir(rng.range(0,Tau))*.35f,h*.60f};
-    pool(g,7.5f,0xff4fa0,.55f,detail==2 ? 6 : detail ? 9 : 16);
+    lightPool(g,7.5f,0xff4fa0,.55f,detail==2 ? 6 : detail ? 9 : 16);
     constexpr Mat bark{0x5b4038,.8f,0,.12f};
     g.cone({0,0,-.1f},lean,.24f,.13f,bark,detail==2 ? 3 : detail ? 4 : 7,false);
     const auto first=g.mesh.vertices.size();
@@ -1313,7 +1302,7 @@ void lotLamp(Tile& out,V3 foot,float yaw,int detail) {
         g.box({0,s*2.1f,11.05f},{.4f,1.3f,.12f},dark);
         g.quad({.16f,s*2.1f-.55f,10.98f},{-.16f,s*2.1f-.55f,10.98f},{-.16f,s*2.1f+.55f,10.98f},{.16f,s*2.1f+.55f,10.98f},lit(0xeaf3ff,6));
     }
-    pool(g,15,0xcfe2ff,.16f,detail ? 10 : 20);
+    lightPool(g,15,0xcfe2ff,.16f,detail ? 10 : 20);
     if (detail<2) out.lights.push_back({foot+Up*10.6f,0xe4eeff,26,9000,-Up,66,10.6f});
 }
 

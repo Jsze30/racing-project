@@ -67,6 +67,8 @@ bool waterAt(V2 p) {
     return insideShore(p, Harbor) && !onIsland(p);
 }
 
+float waterLevel(V2 p) {return speedway::lakeDepth(p)>0 ? speedway::Paving : 0;}
+
 Zone zoneAt(V2 p) {
     if (p.y > CityEdge) return p.x > speedway::Low.x-60 ? Zone::Speedway : Zone::Skyport; // The Lodestar Bridge belongs to the Skyport.
     if (onIsland(p)) return Zone::Breakwater;

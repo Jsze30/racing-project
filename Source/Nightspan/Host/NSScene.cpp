@@ -200,10 +200,10 @@ public:
     void invalidate() { next = 0; }
 
     void update(UProceduralMeshComponent* cabin,std::span<UProceduralMeshComponent* const> controls,
-                const Vehicle& car,Quality quality,double time,bool rebind) {
+                const Vehicle& car,Quality quality,double time,bool rebind,bool rehearse) {
         const Spec& s = spec(car.model);
         const int32 slot = int32(Surface::Display);
-        if (s.bike || !cabin->IsVisible() || slot >= cabin->GetNumSections()
+        if (s.bike || (!cabin->IsVisible() && !rehearse) || slot >= cabin->GetNumSections()
             || cabin->GetProcMeshSection(slot)->ProcIndexBuffer.IsEmpty()) {
             active = false;
             return;
@@ -242,7 +242,9 @@ class StreamedScene final : public Scene {
     int current = -1;
     float elapsed = 0;
     V2 travel{}, look{};
+    V2 refuge{}; // Where a car that sinks comes back onto the road.
     bool warmed = false;
+    int rehearsed = 0;
 
     UProceduralMeshComponent* body = nullptr;
     UProceduralMeshComponent* cabin = nullptr;
@@ -439,7 +441,7 @@ class StreamedScene final : public Scene {
             const Cell& cell = *entry.source;
             const V2 center = cellCenter(cell.x,cell.y);
             const V2 delta = center - driver;
-            entry.distance = std::min(distanceToCell(delta), distanceToCell(center - eye));
+            entry.distance = std::min({distanceToCell(delta), distanceToCell(center - eye), distanceToCell(center - refuge)});
             const V2 direction = unit(delta);
             const float ahead = std::max(0.f, dot(direction, travel));
             const float facing = std::max(0.f, dot(direction, look));
@@ -984,6 +986,9 @@ class StreamedScene final : public Scene {
         const Traffic traffic = game.visibleTraffic();
         const auto placed = movingScene(motion,parts,*city,car,traffic,game.seconds,interior,
                                         detail,finish,eye,cars,game.weather.wet,daylight);
+        for (std::size_t i=0;i<game.race.opponents();++i)
+            if (game.race.rivals[i].here && game.race.rivals[i].car.waterTime>=0)
+                roadMist(motion.mesh,*city,game.visibleRival(int(i)),game.seconds,detail,0,&eye); // Its splash.
         updateGrid(game,eye.origin,qualityChanged);
         updatePlanes(game,eye.origin);
         raceGeometry(motion.mesh,game,eye.origin);
@@ -1042,6 +1047,7 @@ public:
         // the simulation's 125 ms cap. Garage and photo orbits move only the eye.
         const bool relocated = current != -1 && len2(car.p.xy() - focus.xy()) > .25f * CellSize * CellSize;
         if (relocated) warmed = false;
+        refuge = (car.overboard ? game.lastRoad.p : car.p).xy();
         elapsed += dt;
         if (relocated || qualityChanged || elapsed >= .1f || current != cellKey(cellCoord(car.p.x),cellCoord(car.p.y))
             || dot(car.velocity.xy(), travel) < -1.f || dot(dir(lens.yaw), look) < .9f)
@@ -1063,9 +1069,11 @@ public:
         lastLocalSeconds = game.localSeconds;
         lastWeather = game.weather;
         // Deferred captures see this frame's lighting, which is set after the scene update.
-        if (warmed) rear.update(cabin,controls,car,quality,game.seconds,newCabin || qualityChanged);
+        if (warmed) rear.update(cabin,controls,car,quality,game.seconds,newCabin || qualityChanged,!ready());
         reflection.update(visible,car.p,warmed && body->IsVisible() && quality == Quality::High,dt);
         focus = car.p;
+        // The captures only start with the finished city. Draw them behind the loading screen too.
+        rehearsed = warmed && gridReady && planesReady ? std::min(rehearsed + 1,3) : 0;
     }
 
     std::span<const Lamp> vehicleLights() const override { return motion.lights; }
@@ -1088,7 +1096,7 @@ public:
         return fixtures;
     }
 
-    bool ready() const override { return warmed && gridReady && planesReady; }
+    bool ready() const override { return rehearsed == 3; }
 };
 
 } // namespace

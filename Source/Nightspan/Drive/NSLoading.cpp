@@ -57,6 +57,8 @@ void intake(Geo g) {
     for (float z:{-.16f,0.f,.16f}) facing(g,.03f,0,z,.66f,.026f,frameSteel);
 }
 
+} // namespace
+
 void freightBox(Geo g,float visibleSide,RGB color,bool cold,int detail) {
     constexpr V2 size{6.06f,2.44f};
     if (g.fixture(size,2.59f)) return;
@@ -108,6 +110,8 @@ void freightBox(Geo g,float visibleSide,RGB color,bool cold,int detail) {
         facing(cooler,.008f,0,.44f,.32f,.09f,caution);
     }
 }
+
+namespace {
 
 void powerPack(Geo g,float streetEnd,RGB color,int detail) {
     constexpr V2 size{1.62f,3.28f};

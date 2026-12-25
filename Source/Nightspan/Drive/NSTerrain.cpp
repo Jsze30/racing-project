@@ -358,6 +358,7 @@ bool openCut(Geo g,const City& city,const Cell& cell,V2 lo,V2 hi,int detail) {
 }
 
 bool hasClearance(const City& city,V2 p) {
+    if (launchRoom(p,3)) return false;
     int x=cellCoord(p.x),y=cellCoord(p.y);
     auto bucket=city.nearby.find(cellKey(x,y));
     if (bucket!=city.nearby.end()) {
@@ -412,9 +413,11 @@ void firLimb(Geo g,V3 joint,V3 limb,V3 spread,RGB color,Mat bark) {
     firFan(g,shoot,wing,tip,wing*.53f,tint(color,1.12f));
 }
 
+} // namespace
+
 // Keep the trunk on one axis through the crest, even when the distant
 // mesh drops the road bank and the root must reach the hillside below.
-void fir(Geo g,V3 base,float h,int detail,Rng& source,int passLayers=0,float drop=0) {
+void fir(Geo g,V3 base,float h,int detail,Rng& source,int passLayers,float drop) {
     Rng rng{source.next()};
     float width=h*rng.range(.16f,.226f);
     float shade=rng.value();
@@ -496,6 +499,8 @@ void fir(Geo g,V3 base,float h,int detail,Rng& source,int passLayers=0,float dro
         }
     }
 }
+
+namespace {
 
 // Beyond the Northline yards the valley floor is a belt of wet ground
 // and second-growth firs. Continue around the coast road into both passes.
@@ -1699,7 +1704,7 @@ float City::landHeight(V2 point,V2* slope) const {
         if (speedway::cut(point)) return absent;
         const auto rise=point.x>speedway::Low.x ? speedway::rise : skyport::rise;
         const float lift=rise(point);
-        if (lift>0 && slope) {
+        if (lift!=0 && slope) {
             constexpr float e=.4f;
             auto fall=[&](V2 d) {return (rise(point+d*e)-rise(point-d*e))/(2*e);};
             *slope={fall({1,0}),fall({0,1})};
