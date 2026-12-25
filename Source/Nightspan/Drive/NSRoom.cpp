@@ -984,6 +984,7 @@ void end(Game& game,Outcome outcome,float time) {
     Room::Event& event=game.room.event;
     event.over=true;
     event.driving=0;
+    if (outcome==Outcome::Abandoned) event.racing=0; // Nobody stays for the result.
     if (!race.event || race.event!=event.id || race.finished()) return;
     if (outcome==Outcome::Abandoned) {
         dismiss(game,"Chase over, a driver left");
