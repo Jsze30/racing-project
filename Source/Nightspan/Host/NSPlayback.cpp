@@ -454,7 +454,7 @@ public:
         } else if (name == TEXT("race")) {
             int32 id=0,skill=2;
             if (!number(TEXT("-NightRace="),id) || id<0 || id>=int32(game.city->courses.size()) ||
-                !number(TEXT("-NightSkill="),skill) || skill<Race::Ghost || skill>=int32(Race::levels.size())) return false;
+                !number(TEXT("-NightSkill="),skill) || skill<Race::Off || skill>=int32(Race::levels.size())) return false;
             spawn=game.city->courses[id].pad;
             game.race.skill=skill;
             if (FString folder; FParse::Value(args,TEXT("-NightRecords="),folder)) game.records.open(TCHAR_TO_UTF8(*folder));

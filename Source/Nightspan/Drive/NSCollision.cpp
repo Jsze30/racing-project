@@ -344,6 +344,7 @@ void takeKnock(Vehicle& v, const Knock& knock) {
     hit.normal = knock.normal;
     hit.arm = knock.arm;
     feel(v, dir(v.yaw), hit, knock.velocity, dot(knock.velocity, knock.normal), knock.closing, knock.slide, true, FixedDt);
+    v.pushing = .25f;
     v.velocity += V3{knock.velocity, 0};
     v.yawRate += knock.spin;
 }
@@ -660,6 +661,7 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
             if (!sloped && !v.freeMotion() && v.p.y > CityEdge) city.driveHeight(v.p, city.sample(v.p, v.road), &slope);
             sloped = true;
             hit.height += dot(slope, hit.arm);
+            if (second > 0 && b.invMass > 0) v.pushing = .25f; // Not a bin or a sign on its own.
         }
         resolveImpact(a, b, hit, v, broken != nullptr, dt);
         const float push = parting(a, b, hit.depth) / (a.invMass + b.invMass);

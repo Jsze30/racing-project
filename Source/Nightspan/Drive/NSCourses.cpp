@@ -16,6 +16,7 @@ void trace(City& city, Zone zone, std::string_view name, std::string_view story,
     c.rating=rating;
     c.laps=laps;
     c.circuit=finish<0;
+    c.itinerary=itinerary;
     c.pad=laneSpawn(city,std::abs(*itinerary.begin()),pad,*itinerary.begin()>0);
 
     auto& route=c.route;

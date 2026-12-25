@@ -10,7 +10,7 @@ namespace {
 using Share=Room::Street;
 using Density=Traffic::Density;
 
-constexpr double CarsInterval=1./15, ViewInterval=.1, WreckInterval=1./30, DentsInterval=.2;
+constexpr double CarsInterval=1./15, HitInterval=1./60, ViewInterval=.1, WreckInterval=1./30, DentsInterval=.2;
 constexpr float Reach=620.f;      // Cars grow out of the distance at 540 m.
 constexpr std::size_t Budget=760; // Bytes in one message, for 11 KB a second at most.
 constexpr double Lap=655.36;      // As in NSTraffic.cpp.
@@ -216,7 +216,13 @@ void sendCars(Game& game,int seat) {
     Traffic& traffic=game.traffic;
     Share& to=room.street[seat];
     const float dt=float(room.time-to.sent);
-    if (dt<CarsInterval-.004) return;
+    // A car that was hit can't wait, or it drives on over there and has to slide back.
+    const bool hit=std::any_of(traffic.cars.begin(),traffic.cars.end(),[&](const TrafficCar& c) {
+        return c.hold<0 && c.link.driver!=seat && std::any_of(to.told.begin(),to.told.end(),[&](const Share::Told& told) {
+            return told.id==c.id && (told.next!=-2 || len2(c.velocity-told.velocity)>3.f*3.f);
+        });
+    });
+    if (dt<(hit ? HitInterval : CarsInterval)-.004) return;
     to.sent=room.time;
     const V3 place=to.car.p;
     Writer out(Kind::Traffic);
@@ -347,13 +353,16 @@ void hearStreet(Game& game,int seat,Reader& in) {
     }
     if (stamp<=from.heard) return;
     from.heard=stamp;
-    if (round!=from.round) {
+    const bool emptied=round!=from.round;
+    if (emptied) {
         from.round=round;
         from.told.clear();
     }
     const Sight::Window lens=readWindow(in),mirror=readWindow(in);
     if (!in.good) return;
     from.sight={lens,mirror};
+    if (emptied) for (const Traffic::Guest& g:traffic.guests)
+        if (g.car==&from.car && g.course) traffic.clearJam(*g.course,game.player,*g.car);
     while (in.good && !in.bytes.empty()) {
         TrafficCar c=read(in,*game.city);
         const double struck=stamp-in.unpack<std::uint8_t>(100);
@@ -426,7 +435,9 @@ void Game::fillStreets() {
         car.yaw=last.yaw;
         car.road=city->sample(p,car.road).road;
         const Density density=densityFor(*this,seat);
-        traffic.guests.push_back({&car,street.sight,density,trafficTarget(*city,car,density),std::exchange(street.fresh,false)});
+        const bool racing=((room.event.racing>>seat)&1) && !room.event.tag;
+        traffic.guests.push_back({&car,street.sight,density,trafficTarget(*city,car,density),std::exchange(street.fresh,false),
+                                  racing ? &city->courses[room.plan.course] : nullptr});
     }
 }
 

@@ -4,7 +4,7 @@ Use body coordinates in meters from the [axle midpoint](integration.md#consisten
 Mirror positive Y across the centerline unless marked single.
 The body owns all running lamps, the car headlights, surrounds and unlit brake and reverse lenses.
 Use red running lights at glow 3 and smoked lenses for the switched segments.
-The moving mesh adds the illuminated faces at glow 12 under braking and white faces in reverse.
+The moving mesh lights the same faces at glow 2.4 after dark and 16 under braking, and adds white faces in reverse.
 Keep the lens plane clear of surrounding bodywork.
 Each segment below runs between two face centers at constant X with full width measured perpendicular to its centerline in YZ.
 

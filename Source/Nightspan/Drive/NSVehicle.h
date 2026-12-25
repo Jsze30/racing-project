@@ -38,9 +38,9 @@ struct Spec {
     float outlet=0;
     std::string_view registration{};
     V3 panelCenter{}, panelHalf{}; // Optional dimensions for a separately modeled front lid.
+    std::uint32_t company=0; // As in Handling.
 };
 const Spec& spec(Model model);
-Spec geared(Spec s,float reach,float power=1.f); // The same car with this many times its top speed and engine.
 float failedRadius(const Spec& s,bool front);
 float engineTorque(const Spec& s,float rpm);
 struct Handling {
@@ -49,8 +49,7 @@ struct Handling {
                          GripRow=4, StabilityRow=5, RollRow=6, Count=7;
     int acceleration=Default, braking=Default, steering=Default, crash=Default;
     int grip=Default, stability=Default, roll=Default;
-    float reach=1.f; // Top speed over the car's own. More for a Chase opponent of the upper levels and among friends.
-    float power=1.f; // The same for the engine, only among friends.
+    std::uint32_t company=0; // Among friends, one bit for each model they drive. Every car then has the best abilities of them all.
 
     struct Range {
         std::string_view label, key;
@@ -60,7 +59,6 @@ struct Handling {
     // 100 is the tuned road car, as heavy as the real one with more tire, brake
     // and engine to throw it around. The lower end keeps basic maneuverability
     // even at zero. Damage and stability assistance can be switched off.
-    // Past 200 the line runs on, for a car among friends' quicker ones.
     static constexpr std::array<Range,Count> ranges{{
         {"Acceleration", "Acceleration", &Handling::acceleration, .5f, 2.f, 3.2f},
         {"Braking", "Braking", &Handling::braking, .50f, 2.5f, 5.f},
@@ -74,7 +72,7 @@ struct Handling {
     int at(int i) const { return this->*ranges[i].value; }
     float gain(int i) const {
         const auto& r=ranges[i];
-        const float t=std::max(at(i)*.01f,0.f);
+        const float t=clamp(at(i)*.01f,0.f,2.f);
         return t<=1 ? lerp(r.low,r.normal,t) : lerp(r.normal,r.high,t-1);
     }
     bool operator==(const Handling&) const = default;
@@ -140,6 +138,7 @@ struct Vehicle {
     float nitro=0,burn=0; // Charge left in the bottle, and how hard it burns now. Both from 0 to 1.
     bool spent=false; // The bottle ran dry while the button was held.
     float clean=0; // Seconds since this car last touched anything.
+    float pushing=0; // Above 0 while the car leans on another one, and a moment longer.
     struct Earning { float drift=0,wake=0,air=0; } earning{}; // Nitro on its way into the bottle, and seconds in the air.
     float columnAngle=0,columnRate=0; // Filtered rack pose for the driver animation.
     float rpm=0,shiftTime=0,aero=0,skid=0,impact=0,accelDemand=0,brakeDemand=0;
@@ -218,10 +217,12 @@ constexpr float WetGrip=.80f; // Share of dry grip left on soaked asphalt.
 // brakes with drag, and at full throttle after drag. A corner can also be banked,
 // with the slope falling toward its inside.
 float cornerLimit(const Spec& s,const Handling& handling,float speed,float wet,float slope=0);
+float leanLimit(const Spec& s,const Handling& handling,float speed,float wet,float slope=0); // The same, but as far as a rider really leans.
 float brakeLimit(const Spec& s,const Handling& handling,float speed,float wet);
 float driveLimit(const Spec& s,const Handling& handling,float speed,float wet);
 float tiltTravel(float turned);
 float tiltSteer(const Spec& s,const Handling& handling,float speed,float wet,float turned,float slope=0);
+Spec tuned(const Spec& own,const Handling& handling); // The car as it drives with these settings.
 void integrateVehicle(Vehicle& v,const Controls& controls,const City& city,float dt,float wet=1.f,const Handling& handling={});
 void constrainVehicle(Vehicle& v,const City& city,V3 previous,float dt,std::vector<Breakage>* broken=nullptr); // Everything stands firm without a list.
 struct TrafficCar {
@@ -302,6 +303,7 @@ struct Traffic {
         Density density=Density::Off;
         int limit=0;
         bool fresh=false; // As populateNearby.
+        const Course* course=nullptr; // Of the race they drive.
     };
     std::vector<Guest> guests{};
     int seat=0; // This Mac's place in the room. Zero drives the street.
@@ -315,6 +317,8 @@ struct Traffic {
     void hear(const City& city,TrafficCar state,double stamp); // A car as it was on the Mac that drives it.
     void own(); // Back to driving everything here.
     void clearAt(V3 p,float radius);
+    // For a racer who resets: street cars that stand on the course within 60 m go, unless somebody else sees them or is close.
+    void clearJam(const Course& course,const Vehicle& player,const Vehicle& racer);
 };
 bool makeRepairRoom(Vehicle& v, const Vehicle& previous, const City& city, const Traffic& traffic, bool& syncPose);
 } // namespace night

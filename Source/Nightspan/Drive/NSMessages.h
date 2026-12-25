@@ -19,7 +19,8 @@ enum class Kind : std::uint8_t {
     Traffic,// Unreliable: street cars from the host, and from a guest what they see and the cars they ran into.
     Call,   // Host: an event somebody wants to start, and who has joined.
     Join,   // Guest to host: in the event that was called, or in the one that is running.
-    Dents   // As Traffic, for a car with its damage, which has to arrive.
+    Dents,  // As Traffic, for a car with its damage, which has to arrive.
+    Name    // To whoever is new, and to everyone when it changes: what the sender wants to be called.
 };
 
 constexpr float MapLimit=8000, SpeedLimit=160;

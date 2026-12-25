@@ -46,6 +46,7 @@ End public guidance outside fenced flood gates, labs and freight yards and put `
 Keep white mixed-case names on deep green `#103F37` for through routes and charcoal on ivory for local turns.
 Use at most two destinations per face, align each overhead arrow with its lane center and point roadside arrows along the actual turn.
 Reserve the [5 m vertical clearance](../research/city.md#first-playable-dimensions) under every gantry and place supports outside shoulders and pedestrian paths.
+Print the front only and leave the back bare aluminium with its extrusions and uprights.
 
 ## Size the warning for the smaller screen
 

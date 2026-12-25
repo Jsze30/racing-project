@@ -74,6 +74,7 @@ std::array<Spawn,2> Game::chaseGrid() const {
     const Model model=race.choice;
     const Spec& vehicle=spec(model);
     const float setback=vehicle.nose+.8f;
+    constexpr float Open=400;
 
     const auto clear=[&](const Spawn& spawn) {return parks(*city,model,spawn,weather.wet);};
 
@@ -101,6 +102,8 @@ std::array<Spawn,2> Game::chaseGrid() const {
                     const float at=s+travel*ahead;
                     score+=at<0 || at>road.length() ? 9.f : 45*(1-dot(axis,unit(road.tangent(at).xy())));
                 }
+                // Nobody gets away who has to turn off before the cars are apart.
+                score+=2*(Open-straightOn(*city,id,s,travel>0,Open));
                 places.push_back({score,id,s,travel});
             }
         }

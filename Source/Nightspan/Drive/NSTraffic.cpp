@@ -317,9 +317,13 @@ static void connect(const City& city,TrafficCar& c) {
 static constexpr float patience=8.f;
 
 // A narrow street lets one car out every few seconds at best. More than a few on their way would fill it from end to end.
-static bool crowded(const City& city,int road,bool forward,const std::vector<TrafficCar>& cars) {
+// With one lane each way nobody gets past where two meet. So on the course of a race everyone goes the way the race does,
+// nobody turns into a ramp of it that is one lane wide, and in a Chase, which can go anywhere, nobody turns into a narrow street.
+static bool crowded(const City& city,int road,bool forward,const std::vector<TrafficCar>& cars,const Course* race) {
     const Road& r=city.roads[road];
+    if (race && r.lanes==1 && std::ranges::count(race->itinerary,forward && !r.oneWay ? -road : road)) return true;
     if (!r.narrow()) return false;
+    if (race && race->itinerary.empty()) return true;
     int coming=0;
     for (const TrafficCar& c:cars)
         coming+=c.node<0 && c.road==road ? c.forward==forward
@@ -328,7 +332,7 @@ static bool crowded(const City& city,int road,bool forward,const std::vector<Tra
 }
 
 static void planMovement(const City& city,TrafficCar& c,Rng& rng,double time,
-                         const std::vector<TrafficCar>& cars,bool spawning=false) {
+                         const std::vector<TrafficCar>& cars,const Course* race=nullptr,bool spawning=false) {
     const Road& r=city.roads[c.road];
     const int node=destination(r,c.forward);
     c.next=-1;
@@ -337,7 +341,7 @@ static void planMovement(const City& city,TrafficCar& c,Rng& rng,double time,
     int through=-1;
     forEachExit(city,node,c.road,c.lane,[&](int i,int turn,float alignment) {
         if (turn==0 && alignment>.8f) through=i;
-        const float weight=(turn<0 && c.hold>patience) || crowded(city,i,city.roads[i].a==node,cars) ? 1e-6f
+        const float weight=(turn<0 && c.hold>patience) || crowded(city,i,city.roads[i].a==node,cars,race) ? 1e-6f
                                                           : alignment>.8f && city.roads[i].kind==r.kind ? 5.f : 1.f;
         total+=weight;
         if (rng.value()*total<weight) c.next=i;
@@ -728,7 +732,7 @@ static bool canEnter(const City& city,const TrafficCar& c,const std::vector<Traf
 
 static void drive(const City& city,TrafficCar& c,const std::vector<TrafficCar>& cars,
                   Racers racers,double time,float dt,Rng& rng,
-                  const DriveLimits& limits) {
+                  const DriveLimits& limits,const Course* race=nullptr) {
     const Road& r=city.roads[c.road];
     float entry=c.progress==0 ? toEntry(city,c) : 0;
     int period=entry<100 || len2(c.p-racers[0].car->p)<120*120 ? 6 : 24;
@@ -810,7 +814,7 @@ static void drive(const City& city,TrafficCar& c,const std::vector<TrafficCar>& 
         const bool atBar=barGap<2.6f;
         if (!over && !city.nodes[node].signal && atBar && (c.speed==0 || c.hold>0)) {
             c.hold+=dt;
-            if (c.hold>patience && turnDirection(city,c)<0) planMovement(city,c,rng,time,cars);
+            if (c.hold>patience && turnDirection(city,c)<0) planMovement(city,c,rng,time,cars,race);
         }
         // The forecast of a weaving racer changes from step to step. Keep giving
         // way until the junction has looked clear for a moment.
@@ -846,7 +850,7 @@ static void drive(const City& city,TrafficCar& c,const std::vector<TrafficCar>& 
     c.speed=next;
     c.braking=accel<(c.braking ? -.1f : -.35f) || next<.25f;
     c.pull=(next-v)/dt;
-    if (roll(city,c,travel,accel,dt)) planMovement(city,c,rng,time,cars);
+    if (roll(city,c,travel,accel,dt)) planMovement(city,c,rng,time,cars,race);
 }
 
 // The garage is a closed apron beside the through lanes. Follow its merge
@@ -959,7 +963,7 @@ static bool watched(Racers racers,V3 p) {
 }
 
 static bool prepareSpawn(const Traffic& traffic,Traffic::Density density,const City& city,Racers racers,const Race* grid,
-                         TrafficCar& c,bool initial,Rng& rng,double time) {
+                         const Course* race,TrafficCar& c,bool initial,Rng& rng,double time) {
     const Vehicle& player=*racers[0].car;
     V3 d;
     auto place=[&] {
@@ -976,13 +980,13 @@ static bool prepareSpawn(const Traffic& traffic,Traffic::Density density,const C
                (radius>=Traffic::Horizon || longitudinal<=forwardCone*radius) &&
                (radius>=405 || longitudinal>=-.5f*radius);
     };
-    if (!place() || (grid && nearGrid(*grid,c.p)) || crowded(city,c.road,c.forward,traffic.cars)) return false;
+    if (!place() || (grid && nearGrid(*grid,c.p)) || crowded(city,c.road,c.forward,traffic.cars,race)) return false;
     const int lane=c.lane;
     c.id=traffic.nextId;
     static constexpr int styles[]{0,0,0,1,2,3,3,3};
     c.style=styles[rng.index(8)];
     c.color=c.style==2 ? TrafficCar::paints.back() : TrafficCar::paints[rng.index(int(TrafficCar::paints.size())-1)];
-    planMovement(city,c,rng,time,traffic.cars,true);
+    planMovement(city,c,rng,time,traffic.cars,race,true);
     if (c.next<0 || (c.lane!=lane && !place())) return false;
     c.desired=cruiseSpeed(city,c);
     c.speed=std::min(c.desired,std::sqrt(stoppingSpeedSquared(toEntry(city,c)-c.halfLength())));
@@ -1038,7 +1042,7 @@ static void refreshApproaches(Traffic& traffic,Traffic::Density density,Racers r
 }
 
 static void populate(Traffic& traffic,Traffic::Density density,const City& city,Racers racers,const Race* grid,
-                     int limit,bool initial,Rng& rng,double time) {
+                     const Course* race,int limit,bool initial,Rng& rng,double time) {
     const Vehicle& player=*racers[0].car;
     const Hit& support=racers[0].road;
     if (!support.valid() || support.distance>support.halfWidth+12) return;
@@ -1072,7 +1076,7 @@ static void populate(Traffic& traffic,Traffic::Density density,const City& city,
         } else if (cars.size()>=Traffic::Crowd) return false;
         TrafficCar c;
         if (!candidate(city,root,player,c,distance,through,approaching,rng) ||
-            !prepareSpawn(traffic,density,city,racers,grid,c,initial,rng,time)) return false;
+            !prepareSpawn(traffic,density,city,racers,grid,race,c,initial,rng,time)) return false;
         if (replace) *replace=c;
         else cars.push_back(c);
         if (++traffic.nextId>65535) traffic.nextId=1; // Friends are told in 16 bits.
@@ -1458,6 +1462,19 @@ void Traffic::clearAt(V3 p,float radius) {
     std::erase_if(cars,[&](const TrafficCar& c){return len2(c.p-p)<=radius*radius;});
 }
 
+void Traffic::clearJam(const Course& course,const Vehicle& player,const Vehicle& racer) {
+    const auto minds=[&](const Vehicle& person,const Sight& eye,V3 p) {
+        const Racer other{&person,{},&eye};
+        return &person!=&racer && (len2(p-person.p)<18*18 || watched(Racers(&other,1),p));
+    };
+    std::erase_if(cars,[&](const TrafficCar& c) {
+        return len2(c.velocity)<2*2 && len2(c.p-racer.p)<60*60 &&
+               std::ranges::any_of(course.route.line,[&](V3 p) {return len2(c.p-p)<7*7;}) &&
+               !minds(player,sight,c.p) &&
+               std::ranges::none_of(guests,[&](const Guest& g) {return minds(*g.car,g.sight,c.p);});
+    });
+}
+
 static constexpr double Lap=655.36; // Metres travelled start over after this many on the way to another Mac.
 static constexpr double Forgotten=2.5; // Seconds until a guest drops a car that the host no longer mentions.
 
@@ -1679,6 +1696,9 @@ void Traffic::tick(const City& city,Vehicle& player,double time,float dt,int lim
     if (dt<=0) return;
     // A race has its own setting. Free roam keeps the driver's preference.
     const Density level=grid && grid->active ? grid->density() : density;
+    static const Course anywhere{}; // Of a Chase.
+    const Course* race=!grid || !grid->active ? nullptr : grid->tag() ? &anywhere : &city.courses[grid->course];
+    for (const Guest& g:guests) if (g.course) race=g.course;
     const bool filled=level!=Density::Off && limit>0;
     if ((!filled && std::none_of(guests.begin(),guests.end(),[](const Guest& g) {return g.limit>0;})) || city.roads.empty()) {
         cars.clear();
@@ -1723,7 +1743,7 @@ void Traffic::tick(const City& city,Vehicle& player,double time,float dt,int lim
         const Sight blind{};
         if (nearby && !i) field[0].sight=&blind;
         std::swap(field[0],field[i]);
-        populate(*this,levels[i],city,racers,grid && grid->active ? grid : nullptr,caps[i],nearby || cars.empty(),rng,time);
+        populate(*this,levels[i],city,racers,grid && grid->active ? grid : nullptr,race,caps[i],nearby || cars.empty(),rng,time);
         std::swap(field[0],field[i]);
         field[0].sight=&sight;
     }
@@ -1748,8 +1768,8 @@ void Traffic::tick(const City& city,Vehicle& player,double time,float dt,int lim
         if (c.hold<0 && c.arcLength>0) rejoin(city,c,cars,racers,dt,limits);
         else if (c.hold<0) skid(city,c,*this,racers,dt,limits);
         else {
-            if (c.arcLength<=0) planMovement(city,c,rng,time,cars);
-            drive(city,c,cars,racers,time,dt,rng,limits);
+            if (c.arcLength<=0) planMovement(city,c,rng,time,cars,race);
+            drive(city,c,cars,racers,time,dt,rng,limits,race);
         }
     }
     resolveContacts(city,player,previousPlayer,dt,grid);
@@ -1767,7 +1787,7 @@ void Traffic::tick(const City& city,Vehicle& player,double time,float dt,int lim
                 continue;
             }
             c.indicator=c.hold=c.desired=0;
-            planMovement(city,c,rng,time,cars);
+            planMovement(city,c,rng,time,cars,race);
         }
     }
     seed=rng.seed;

@@ -258,7 +258,7 @@ function controller(writer, signal, close, motion, startRequested) {
   handbrake.button.hidden = !pairing?.canDrift;
   nitro.button.hidden = !pairing?.latest;
   let state = -1;
-  // Bits of the newest games: a race is over, there is a next race, a room, a friend to join, charge in the bottle and the next level.
+  // Bits of the newest games: a race is over, there is a next race or, on the way, no repair, a room, a friend to join, charge in the bottle and the next level.
   let more = 0;
   let view = wheel.className = "drive";
   let viewSince = 0;
@@ -327,6 +327,7 @@ function controller(writer, signal, close, motion, startRequested) {
     for (const { button } of pedals) button.disabled = !driving;
     // A repair must never interrupt a held pedal or block Pause.
     repair.disabled = !pairing?.canRepair || !driving || command !== NONE;
+    repair.hidden = !!(more & 2);
     repair.textContent = !pairing?.canRepair ? "Q on Mac to repair" : command === REPAIR ? "Repairing…" : "Repair";
     action.disabled = busy || state === ELSEWHERE;
     action.classList.toggle("resume", !driving && !action.disabled && state !== MENU);

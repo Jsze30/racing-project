@@ -9,8 +9,7 @@ Sound nitro(); // A steady jet, seamless as a loop.
 Sound gust();  // Air pushed aside by a car close by, seamless as a loop.
 Sound ahead(); // At a gate, before the best run.
 Sound behind();
-Sound gained(); // A place.
-Sound lost();
 Sound finalLap();
+Sound launch(); // GO.
 Sound triumph(); // A win or a new best.
 } // namespace night::host::synth

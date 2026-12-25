@@ -71,6 +71,7 @@ Keep a faint diffuse footprint in the road mesh for distant signs and crossfade 
 Use the wet surface's specular response for the moving highlight and keep the footprint free of mirrored text.
 Drive the player's 4800 K low beams from the interpolated lamp mounts with a combined 24,000 cd peak and 90 m range.
 Aim the bright region below the horizon and limit light above the cutoff so a crest or braking car interrupts the beam.
+Bike lamps sit twice as high as those of a car, so give them 8,000 cd each in an 18° cone instead of 12° and aim them lower. Let the cutoff lean with the bike.
 Use the [driver-eye return model](../research/streets.md#headlamp-return) for markings and [low boards](signage.md), including in chase view.
 Bind running and brake masks to the same [vehicle state](../research/vehicles.md) at every distance and start with a 4:1 brake-to-running luminance ratio.
 Keep signal lenses tied to the [junction clock](../research/traffic.md#junctions-and-signals) and leave dark backing visible around the active aspect.

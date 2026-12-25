@@ -21,6 +21,8 @@ public:
     virtual void set(UNightspanBackdropComponent* mesh, const PackedMesh& data) = 0;
     virtual void set(UProceduralMeshComponent* mesh, const Mesh& data, V3 origin = {},
                      UMaterialInterface* paint = nullptr) = 0;
+    // Lets a part of a car fade: 0 is solid, 1 is gone. Thin parts have holes, so change over before the first one shows.
+    virtual void fade(UProceduralMeshComponent* mesh, bool thin, float gone) = 0;
     // A fresh part stands for something else than in the last picture.
     virtual void place(UMeshComponent* mesh, const Frame& transform, bool fresh = false) = 0;
 };

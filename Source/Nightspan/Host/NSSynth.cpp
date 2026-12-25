@@ -86,8 +86,16 @@ Sound gust() {
 }
 Sound ahead() { return finish(notes(.62f, {{0, A5, .8f, .10f}, {.085f, D6, 1, .17f}}), .5f); }
 Sound behind() { return finish(notes(.62f, {{0, D5, .8f, .10f}, {.085f, A4, 1, .17f}}), .5f); }
-Sound gained() { return finish(notes(.34f, {{0, D6, 1, .075f}}), .5f); }
-Sound lost() { return finish(notes(.34f, {{0, A4, 1, .085f}}), .5f); }
+// The beeps of the countdown are plain tones at 988 Hz. This is the same tone an octave up, and longer.
+Sound launch() {
+    constexpr float seconds = .5f;
+    Wave tone(std::size_t(seconds * Rate));
+    for (std::size_t i = 0; i < tone.size(); ++i) {
+        const float t = float(i) / Rate;
+        tone[i] = std::sin(Turn * 1976.f * t) * std::min({1.f, t / .01f, (seconds - t) / .12f});
+    }
+    return finish(tone, .37f);
+}
 Sound finalLap() { return finish(notes(1.1f, {{0, A5, 1, .16f}, {.16f, A5, 1, .16f}, {.32f, D6, 1, .32f}}), .5f); }
 Sound triumph() {
     return finish(notes(2.6f, {{0, D5, .7f, .22f}, {.11f, Fs5, .7f, .22f}, {.22f, A5, .8f, .24f},

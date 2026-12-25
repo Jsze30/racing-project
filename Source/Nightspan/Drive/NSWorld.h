@@ -318,6 +318,7 @@ struct Course {
     bool circuit=false;
     Spawn pad{};
     Route route; // One lap, start to stripe. roads[i] is the road under line[i].
+    std::vector<int> itinerary; // The roads in order. A negative one is driven from its B junction.
     std::vector<float> arc,width,bank,curvature,pace; // The bank follows the travel, as in Hit.
     std::vector<float> checkpoints; // Ordered distances. The last one is the finish.
     struct Turn {float s,angle,speed; int road;}; // Degrees. Right is positive.
@@ -509,5 +510,6 @@ inline bool atStop(V3 p, V3 target) {
 }
 Hit routeMatch(const City& city, V3 p, V2 travel, Hit support);
 Route routeTo(const City& city, V3 from, float yaw, V3 to);
+void appendRouteSpan(Route& route, const Road& road, float begin, float end);
 Route routeTo(const City& city, V3 from, float yaw, V3 to, float speed);
 } // namespace night

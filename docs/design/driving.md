@@ -12,7 +12,7 @@ Use button positions for unfamiliar pads and show the current bindings in Pause.
 |---|---|---|
 | Steer | A / D or left / right | Left stick X |
 | Throttle / service brake | W / S or up / down | Right / left trigger |
-| Handbrake or bike rear brake | Space | Bottom face |
+| Handbrake or bike rear brake | Shift | Bottom face |
 | Reverse / drive | Hold S / W through a stop | Stop, hold left trigger and tap left face |
 | Repair in place | Q | Pause > Repair vehicle |
 | Cycle chase, cockpit, nose | C | Top face |
@@ -70,6 +70,9 @@ Keep the selected view updating underneath, restore it on release and clear temp
 Open a race or Chase with a 1.8 s shot back along the start line, then swing from the front of the vehicle to chase over 2 s before the countdown.
 At the finish, run time at 30% for 0.35 s and ease back to normal by 1.25 s while the vehicle rolls to a stop.
 Swing to the front three quarters on the side with more open pavement and bring in the results 2.8 s after the line.
+Set type on the world only on a solid slanted plate: yellow for a win, dark for a loss, white for an announcement and mint for GO.
+The result sweeps in on such a band, which then narrows into the head of the results.
+In chase, fade a car behind the player from 2 m to 1 m off the lens, down to 45% and in all its parts alike.
 Hide any vehicle that reaches the lens.
 
 ## Instruments
@@ -95,13 +98,18 @@ Cancel a reset hold on release or entry to a menu.
 Recovery looks for a clear lane on the current road, then a connecting road on the same deck, with West Quay Garage as the fallback.
 It clears dents, scrapes, wheel damage and power loss.
 Use Repair vehicle to clear the same damage without changing position or speed.
+In a race or Chase set up without Repair, neither clears anything.
 Flush held menu actions before returning to driving and discard paused time from the simulation accumulator.
 On focus loss or active pad disconnect, pause and require neutral controls before returning to the road.
 
 ## Friends
 
 Friends fill the same slots as race rivals, so they share their models, engine voices, map marks and results.
-Give each seat in the room one color and one name, Player 1 to Player 8, and use them in every list, tag and mark.
+Give each seat in the room one color and one name, and use them in every list, tag and mark.
+`Room::name` has the name a friend typed, or Player 1 to Player 8.
+Keep only characters that all three typefaces have, at most twelve, and cut a name again when it arrives from another Mac.
+Say that somebody has joined only once their name is there.
+The phone page gets `Room::plain`, never a name.
 Float the name above the roof and no lower than the point where the road ahead vanishes, fading it out from 80 to 170 m.
 Dim the mark of a friend with a menu open.
 The [room screen](../../Source/Nightspan/Drive/NSRaceMenu.cpp) shows a connection as Weak above 200 ms and as Reconnecting while nothing arrives.

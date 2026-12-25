@@ -241,7 +241,7 @@ class DriveAudio final : public Audio {
     // The loudest aircraft in earshot. Its roar reuses the spray recording an octave down over the low rumble.
     Track roar, thunder;
     Track nitro, gust; // The burning bottle, and the air of a car that passes close by.
-    Track ahead, behind, gained, lost, finalLap, triumph;
+    Track ahead, behind, finalLap, launch, triumph;
     float flow = 0.f, surge = 0.f; // The jet as it is heard, and the slower part that takes the edge off its start.
     std::array<int, Moment::Count> toned{}; // How many of each moment have had their tone.
     int called = 0; // The friend's call that has had one.
@@ -338,8 +338,6 @@ class DriveAudio final : public Audio {
         else if (crossed) go.hit(.45f,.7f);
         else if (fresh(Moment::Split)) (game.moments[Moment::Split].value<0 ? ahead : behind).hit(.5f,1.f);
         if (fresh(Moment::FinalLap)) finalLap.hit(.5f,1.f);
-        else if (fresh(Moment::Pass)) gained.hit(.5f,.9f);
-        else if (fresh(Moment::Passed)) lost.hit(.5f,.9f);
         for (int i=0;i<Moment::Count;++i) toned[i]=game.moments[i].count;
         const auto call=game.invitation();
         const int id=call && !call->joined ? game.room.call.id : 0;
@@ -689,9 +687,8 @@ public:
         gust.make(owner, synth::gust(), true);
         ahead.make(owner, synth::ahead());
         behind.make(owner, synth::behind());
-        gained.make(owner, synth::gained());
-        lost.make(owner, synth::lost());
         finalLap.make(owner, synth::finalLap());
+        launch.make(owner, synth::launch());
         triumph.make(owner, synth::triumph());
         trafficPCM = Track::read(TEXT("Traffic.wav"));
         const int32 stride = trafficPCM.Num() / TrafficVoices / sizeof(int16) * sizeof(int16);
@@ -720,7 +717,7 @@ public:
         if (changed || (!paused && game.frozen())) {
             for (Track* track : {&tap,&chassis,&crunch,&wreck,&post,&glassBreak,&blowout,
                                  &suspension,&shift,&blip,&overrun,&bypass,&grid,&go,
-                                 &ahead,&behind,&gained,&lost,&finalLap,&triumph})
+                                 &ahead,&behind,&finalLap,&launch,&triumph})
                 track->silenceHit();
             shifting = false;
             moving = false;
@@ -741,14 +738,10 @@ public:
             }
             // Match the numeral on screen. The fade in from the menu must not
             // soften the first cue, and half strength is the recorded pitch.
-            // The last three climb to it by half steps.
             const int beat = left > 0.f ? int(std::ceil(left)) : 0;
             if (beat < countdown) {
-                if (beat) {
-                    const float deep = .5f + .23f * (std::min(beat, 3) - 1);
-                    grid.hit(deep, .85f * std::sqrt(.5f / deep));
-                }
-                else if (left > -.5f) go.hit(.5f, 1.f);
+                if (beat) grid.hit(.5f, .85f);
+                else if (left > -.5f) launch.hit(.5f, .85f);
                 countdown = beat;
             }
             // A lower tone sends off every opponent in a chase, and closes any event.

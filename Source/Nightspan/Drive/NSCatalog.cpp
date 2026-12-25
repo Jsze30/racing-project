@@ -119,7 +119,7 @@ const Spec& spec(Model model) {
             .eye = {0.115f, 0.f, 1.285f},
             .rise = 0.052f, .lift = 1.05f, .nose = 1.01f, .bumpers = {},
             .caliper = 0xbc8646, .head = {0.909f, 0.114f, 0.798f}, .stop = {-1.069f, 0.051f, 0.902f}
-        }, 108, 10400),
+        }, 190, 10400),
         drivetrain({
             .model = Model::Wraith, .name = "Wraith",
             .description = "Helix lab bike with rear-wheel regeneration",
@@ -135,7 +135,7 @@ const Spec& spec(Model model) {
             .eye = {0.045f, 0.f, 1.305f},
             .rise = 0.05f, .lift = 1.4f, .nose = 1.125f, .bumpers = {},
             .caliper = 0x686c73, .head = {0.96f, 0.026f, 0.783f}, .stop = {-1.095f, 0.f, 0.773f}
-        }, 250, 5600),
+        }, 440, 5600),
         drivetrain({
             .model = Model::P1, .name = "McLaren P1",
             .description = "Twin-turbo V8 hybrid",
@@ -339,7 +339,7 @@ const Spec& spec(Model model) {
             .rise = 0.038f, .lift = 1.54f, .nose = 1.125f, .bumpers = {},
             .caliper = 0xF08921, .head = {0.91f, 0.052f, 0.863f}, .stop = {-1.067f, 0.062f, 0.786f},
             .plate = {-1.101f, 0.f, 0.674f}, .registration = "W 68"
-        }, 286, 6990),
+        }, 480, 6990),
         drivetrain({
             .model = Model::Aster, .name = "Aster VX",
             .description = "Helix's narrow electric race bike",
@@ -356,7 +356,7 @@ const Spec& spec(Model model) {
             .rise = 0.043f, .lift = 1.65f, .nose = 1.13f, .bumpers = {},
             .caliper = 0x21CAB2, .head = {0.975f, 0.091f, 0.793f}, .stop = {-1.067f, 0.06f, 0.842f},
             .plate = {-1.086f, 0.f, 0.651f}, .registration = "H 41"
-        }, 298, 7200),
+        }, 500, 7200),
         drivetrain({
             .model = Model::Brontide, .name = "Brontide R12",
             .description = "Crown ascent champion with a 1200 cc twin",
@@ -373,7 +373,7 @@ const Spec& spec(Model model) {
             .rise = 0.049f, .lift = 1.25f, .nose = 1.076f, .bumpers = {},
             .caliper = 0xDF9F25, .head = {0.847f, 0.083f, 0.869f}, .stop = {-1.056f, 0.063f, 0.811f},
             .plate = {-1.068f, 0.f, 0.707f}, .tailpipe = {-0.873f, 0.182f, 0.424f}, .outlet = 0.043f, .registration = "H 12"
-        }, 161, 8270),
+        }, 280, 8270),
         // Both DCTs have cruising overdrives. Match effective drag to the road
         // speed target in sixth at unity drive gain. Mass includes a 78 kg driver.
         Spec{
@@ -407,7 +407,7 @@ const Spec& spec(Model model) {
             .drag = 1.f, .downforce = 0.f,
             .driveFront = 0.f, .finalDrive = 1.795f * 2.615f, .redline = 6000, .idle = 750, .maxSpeed = 180.f / 3.6f,
             .ratios = {2.166f, 1.695f, 1.304f, 1.038f, 0.820f, 0.666f, 0.522f},
-            .torque = {100, 144, 163, 170, 148.4f},
+            .torque = {190, 274, 310, 323, 282},
             .eye = {-0.078f, 0.f, 1.398f},
             .rise = 0.073f, .lift = 0.75f, .nose = 1.170f, .bumpers = {0.1375f, -0.1375f, 0.065f, 0.215f},
             .caliper = 0x898B8E, .head = {0.949f, 0.178f, 0.878f}, .stop = {-1.404f, 0.215f, 0.977f},

@@ -247,10 +247,12 @@ T* makeLocal(AActor* owner, bool headlamp = false, bool mast = false) {
     return light;
 }
 
-void aim(UPointLightComponent* light, const Lamp& lamp, bool headlamp = false) {
+void aim(UPointLightComponent* light, const Lamp& lamp, bool headlamp = false, float roll = 0) {
     if (auto* spot = Cast<USpotLightComponent>(light)) {
         const V3 d = lamp.direction;
-        spot->SetWorldLocationAndRotation(centimeters(lamp.p), FVector(d.x, d.y, d.z).Rotation());
+        FRotator facing = FVector(d.x, d.y, d.z).Rotation();
+        facing.Roll = FMath::RadiansToDegrees(roll);
+        spot->SetWorldLocationAndRotation(centimeters(lamp.p), facing);
         spot->SetOuterConeAngle(lamp.cone);
         spot->SetInnerConeAngle(lamp.cone * (headlamp ? .32f : .54f));
     } else {
@@ -481,7 +483,8 @@ class NightLighting final : public Lighting {
         return day * shade;
     }
 
-    void beams(std::span<const Lamp> lamps, float intensity) {
+    // The cutoff leans with a bike.
+    void beams(std::span<const Lamp> lamps, float intensity, float roll) {
         if (lamps.size() < heads.size()) {
             for (auto* head : heads) head->SetIntensity(0);
             return;
@@ -492,12 +495,12 @@ class NightLighting final : public Lighting {
             Lamp center = lamps[0];
             center.direction = unit(lamps[0].direction + lamps[1].direction);
             center.p = (lamps[0].p + lamps[1].p) * .5f + center.direction * .25f;
-            aim(heads[0], center, true);
+            aim(heads[0], center, true, roll);
             heads[0]->SetIntensity(intensity * (lamps[0].power + lamps[1].power));
             heads[1]->SetIntensity(0);
         } else {
             for (std::size_t i = 0; i < heads.size(); ++i) {
-                aim(heads[i], lamps[i], true);
+                aim(heads[i], lamps[i], true, roll);
                 heads[i]->SetIntensity(intensity * lamps[i].power);
             }
         }
@@ -592,7 +595,7 @@ public:
         const V2 glint = lens.p.xy() + V2{float(down.X),float(down.Y)} * ((lens.p.z - speedway::Paving) / float(down.Z));
         fill->SetSpecularScale(.22f * smooth(.02f,0,speedway::lakeDepth(glint)));
         const float day = daylight(game,lens.p);
-        beams(vehicles,lerp(1.12f,.08f,day * (1.f - .65f * game.weather.rain)));
+        beams(vehicles,lerp(1.12f,.08f,day * (1.f - .65f * game.weather.rain)),game.visible().roll);
         // The start and finish shots borrow the garage lights at half strength.
         const float inspect = rehearsal || game.screen == Screen::Garage || game.setup() ? 1.f : .5f * sat(game.rig.reveal);
         for (int i = 0; i < 2; ++i) {

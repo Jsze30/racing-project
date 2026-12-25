@@ -174,7 +174,7 @@ struct Chart {
     }
 
     // Clip both ends, including through roads with both endpoints off the map.
-    void segment(Canvas& c, V2 a, V2 b, float weight, RGB color) const {
+    void segment(Canvas& c, V2 a, V2 b, float weight, RGB color, float alpha = 1) const {
         const V2 d = b-a;
         float lo = 0, hi = 1;
         auto clip = [&](float start, float step, float extent) {
@@ -187,7 +187,7 @@ struct Chart {
         };
         const V2 start = a-origin;
         if (clip(start.x,d.x,size.x) && clip(start.y,d.y,size.y))
-            c.line(a+d*lo, a+d*hi, weight, color);
+            c.line(a+d*lo, a+d*hi, weight, color, alpha);
     }
 
     // Keep junctions and reduce each centerline to subpixel chord error.
@@ -833,18 +833,18 @@ void friendMark(Canvas& c,const Game& game,int seat,const Sighting& mark) {
 
 constexpr RGB JumpOrange = 0xff7a45;
 
-void jumpShape(Canvas& c,V2 at,V2 forward,float rim,RGB color) {
-    const V2 side=right(forward)*(7.25f+rim), neck=at-forward*(1.5f-.3f*rim), foot=at-forward*(7+rim);
-    c.tri(at+forward*(9.5f+1.8f*rim),neck+side,neck-side,color);
+void jumpShape(Canvas& c,V2 at,V2 forward,float size,float rim,RGB color) {
+    const V2 side=right(forward)*(7.25f*size+rim), neck=at-forward*(1.5f*size-.3f*rim), foot=at-forward*(7*size+rim);
+    c.tri(at+forward*(9.5f*size+1.8f*rim),neck+side,neck-side,color);
     quad(c,neck-side,neck+side,foot+side,foot-side,color);
 }
 
 // A ramp from above: drive in over the bar and take off at the tip.
-void jumpMark(Canvas& c,V2 at,V2 forward) {
-    jumpShape(c,at,forward,2,Ink);
-    jumpShape(c,at,forward,0,JumpOrange);
-    const V2 gap=at-forward*2.5f, side=right(forward)*7.25f;
-    c.line(gap-side,gap+side,2,Ink);
+void jumpMark(Canvas& c,V2 at,V2 forward,float size=1,RGB edge=Ink) {
+    jumpShape(c,at,forward,size,2,edge);
+    jumpShape(c,at,forward,size,0,JumpOrange);
+    const V2 gap=at-forward*(2.5f*size), side=right(forward)*(7.25f*size);
+    c.line(gap-side,gap+side,2*size,Ink);
 }
 
 void miniMapPads(Canvas& c, const Chart& map, const Game& game, V2 car) {
@@ -853,9 +853,14 @@ void miniMapPads(Canvas& c, const Chart& map, const Game& game, V2 car) {
         const Jump& jump=Jumps[i];
         const V2 at=map.project(jump.marker()), delta=at-car;
         // Close to a ramp its mark waits just clear of the car's arrow instead of hiding under it.
-        marks[i]=len2(delta)<22*22 ? car+unit(delta,{0,-1})*22 : at;
-        if (map.contains(at,9)) jumpMark(c,marks[i],unit(map.project(jump.marker()+jump.direction*10)-at));
+        marks[i]=len2(delta)<28*28 ? car+unit(delta,{0,-1})*28 : at;
+        if (!map.contains(at,9)) continue;
+        constexpr float size=1.3f;
+        const V2 forward=unit(map.project(jump.marker()+jump.direction*10)-at);
+        jumpShape(c,marks[i],forward,size,4,Ink);
+        jumpMark(c,marks[i],forward,size,Paper);
     }
+    if (game.race.active) return; // In a Chase a ramp is a way out, a race is not.
     // The Breakwater pad and district are only 20 m apart. Offset the
     // flag when necessary, leaving its leader on the actual entry lane.
     const auto* goal = game.nav.goal();
@@ -916,6 +921,7 @@ V2 miniMap(Canvas& c, const Game& game, V2 bottomLeft) {
     const V2 car = map.project(v.p.xy());
     const Navigation& nav = game.nav;
     if (game.race.active) {
+        miniMapPads(c,map,game,car);
         if (!game.race.event) {
             const RGB color=game.race.mode==Race::Mode::Chase ? MiniMapYellow : 0xff8064;
             for (int i=0;i<game.race.pack;++i) {
@@ -1403,7 +1409,7 @@ void pauseMenu(Canvas& c, const Game& game) {
 
     if (event) return;
     constexpr std::string_view bindings[][3]{
-        {"Drive / brake","W / S","RT / LT"}, {"Steer","A / D","Left stick"}, {"Handbrake","Space","A"}, {"Nitro","Hold Shift","Hold LB"},
+        {"Drive / brake","W / S","RT / LT"}, {"Steer","A / D","Left stick"}, {"Handbrake","Shift","A"}, {"Nitro","Hold Space","Hold LB"},
         {"Reverse","Brake and keep holding S","Stop, hold LT + tap X"}, {"Camera","C","Y"},
         {"Look around","Mouse","Right stick"}, {"Rear view","Hold R","Hold RB"},
         {"Photo / capture","O / Space","D-pad down / A"}, {"Garage","G or 1-9","D-pad up"},
@@ -1601,7 +1607,7 @@ void atlasPin(Canvas& c, const Chart& map, V2 cursor, V2 lane, std::string_view 
 }
 
 std::string_view atlasEventName(const Game& game,const Canvas::Button& event) {
-    if (event.action==Action::MapFriend) return Room::name(event.index);
+    if (event.action==Action::MapFriend) return game.room.name(event.index);
     return event.action==Action::MapRace ? game.city->courses[event.index].name : Jumps[event.index].name;
 }
 
@@ -1643,8 +1649,9 @@ std::vector<Canvas::Button> atlasLaunches(Canvas& c,const Chart& map,const Game&
             }
             if (!found) return;
             if (len2(at-anchor)>13*13) {
+                const bool flag = action==Action::MapRace;
                 map.segment(c,anchor,at,3,Ink);
-                map.segment(c,anchor,at,1.25f,action==Action::MapRace ? AtlasYellow : JumpOrange);
+                map.segment(c,anchor,at,1.25f,flag ? AtlasYellow : JumpOrange,flag ? 1.f : .55f);
             }
         }
         events.push_back({at-half,half*2,action,index});
@@ -1662,7 +1669,8 @@ void atlasSymbols(Canvas& c,const Game& game,std::span<const Canvas::Button> eve
     for (const auto& event : events) {
         const bool flag = event.action==Action::MapRace;
         const bool hover = event.contains(c.pointer);
-        const bool routed = game.nav.destination==Navigation::Custom && atlasEventName(game,event)==game.nav.pin.name;
+        const bool routed = game.nav.destination==Navigation::Custom &&
+            (event.action==Action::MapFriend ? event.index==game.nav.pin.seat : game.nav.pin.seat<0 && atlasEventName(game,event)==game.nav.pin.name);
         const V2 at = event.p+event.size*.5f;
         // Preserve the full click target independently of the small directional glyph.
         c.buttons.push_back(event);
@@ -1685,9 +1693,11 @@ void atlasSymbols(Canvas& c,const Game& game,std::span<const Canvas::Button> eve
             for (int i=0; won>=0 && i<int(Race::levels.size()); ++i)
                 c.rect(at+V2{2.8f*i-5,4},{2,5},i<=won ? AtlasYellow : 0x4b5662);
         } else {
-            const V2 forward = Jumps[event.index].direction;
-            if (ring) jumpShape(c,at,forward,4,stroke);
-            jumpMark(c,at,forward);
+            const V2 forward = Jumps[event.index].direction, side = right(forward)*4;
+            if (ring) {
+                jumpShape(c,at,forward,1,4,stroke);
+                jumpMark(c,at,forward);
+            } else c.tri(at+forward*6,at-forward*4+side,at-forward*4-side,JumpOrange,.55f);
         }
     }
 }
@@ -2091,7 +2101,7 @@ void atlas(Canvas& c,const Game& game,bool stacked) {
     constexpr float pitch = 36;
     const float width = stacked ? 265 : 286;
     const float gap = width+28;
-    const V2 list = p+V2{0,stacked ? area.y-pitch*(destinations().size()+1) : 58};
+    const V2 list = p+V2{0,stacked ? area.y-pitch*(destinations().size()+1) : 109}; // Below the two buttons.
     const V2 notes = list+(stacked ? V2{gap,0} : V2{0,15+pitch*(destinations().size()+1)});
     const float notesWidth = stacked ? area.x-gap : width;
     const V2 origin = p+(stacked ? V2{8,58} : V2{gap,8});
@@ -2181,23 +2191,24 @@ void atlas(Canvas& c,const Game& game,bool stacked) {
             c.text(notes+V2{notesWidth,y},distanceLabel(route->distance),17,Amber,Align::Right);
         }
     }
-    const V2 buttons{notes.x,p.y+area.y-39};
+    const V2 buttons = stacked ? V2{notes.x,p.y+area.y-39} : p+V2{0,58};
+    const V2 hints{notes.x,stacked ? buttons.y-32 : p.y+area.y-20};
     const bool pin = game.movingPin();
     const std::string_view move = pin ? (pad ? "D-pad  Move pin" : "WASD  Move pin") :
                                         (pad ? "D-pad  District" : "W / S  District");
     const std::string_view control = pin ? (pad ? "LS  Areas" : "Tab  Areas") :
                                            (pad ? "Right  Map" : "D  Map");
     const float shortcut = stacked ? 19.f : 15.f;
-    c.text(buttons-V2{0,32},move,shortcut,pin ? SeaGlass : Silver);
-    c.text(buttons+V2{notesWidth,-32},control,shortcut,pin ? Silver : SeaGlass,Align::Right);
-    const float split = notesWidth*(event ? .51f : .45f);
+    c.text(hints,move,shortcut,pin ? SeaGlass : Silver);
+    c.text(hints+V2{notesWidth,0},control,shortcut,pin ? Silver : SeaGlass,Align::Right);
+    const float split = notesWidth*(event ? .47f : .53f);
     if (!stop) return;
-    menuAction(c,buttons,{split,39},Action::SetRoute,
-               event ? "Directions" : chosen ? "Pin set" : "Set pin",pad ? "A" : "F",keyHeight);
     const auto first = c.items.size();
-    menuAction(c,buttons+V2{split+7,0},{notesWidth-split-7,39},Action::Teleport,
+    menuAction(c,buttons,{split,39},Action::Teleport,
                game.mapRace()>=0 ? "Race" : event && mate<0 ? "Travel" : "Teleport",pad ? "X" : "Space",keyHeight);
     if (racing) for (auto i=first; i<c.items.size(); ++i) c.items[i].alpha *= .45f;
+    menuAction(c,buttons+V2{split+7,0},{notesWidth-split-7,39},Action::SetRoute,
+               event ? "Directions" : chosen ? "Pin set" : "Set pin",pad ? "A" : "F",keyHeight);
 }
 } // namespace
 

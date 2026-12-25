@@ -4,6 +4,7 @@
 #include "LocalVertexFactory.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/PackageName.h"
 #include "PSOPrecache.h"
 #include "ProceduralMeshComponent.h"
 #include "UObject/StrongObjectPtrTemplates.h"
@@ -61,6 +62,7 @@ namespace {
 class MeshUpload final : public Upload {
     AActor* owner;
     TStrongObjectPtr<UMaterialInterface> materials[surfaceCount];
+    TStrongObjectPtr<UMaterialInterface> thins[surfaceCount]; // Of the surfaces on cars.
     float roadWetness = -1.f;
     TArray<int32> localIndex;
     FProcMeshSection staging;
@@ -84,6 +86,10 @@ public:
                 continue;
             }
             materials[i]->PrecachePSOs(MakeArrayView(&factory, 1), use, EPSOPrecachePriority::High, requests);
+            const FString thin = FString::Printf(TEXT("/Game/Generated/M_NS_Thin_%d"), i);
+            if (!FPackageName::DoesPackageExist(thin)) continue;
+            thins[i].Reset(LoadObject<UMaterialInterface>(nullptr, *thin));
+            if (thins[i]) thins[i]->PrecachePSOs(MakeArrayView(&factory, 1), use, EPSOPrecachePriority::High, requests);
         }
     }
 
@@ -224,6 +230,15 @@ public:
         }
         mesh->SetWorldTransform(transform);
         mesh->SetProcMeshSection(publish, staging);
+    }
+
+    void fade(UProceduralMeshComponent* mesh, bool thin, float gone) override {
+        for (int32 i = 0; i < mesh->GetNumSections(); ++i) {
+            if (!thins[i]) continue;
+            auto* material = (thin ? thins : materials)[i].Get();
+            if (mesh->GetMaterial(i) != material) mesh->SetMaterial(i, material);
+        }
+        mesh->SetCustomPrimitiveDataFloat(0, gone);
     }
 
     void place(UMeshComponent* mesh, const Frame& frame, bool fresh) override {

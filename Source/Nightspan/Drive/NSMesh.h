@@ -256,7 +256,7 @@ void exhaust(Geo body,const Vehicle& v,double time);
 void nitroJet(Tile& out,const Vehicle& v,const Frame& eye,double time);
 // One soft puff with its three half axes, turned to the eye if there is one.
 void vapor(Geo g,const Frame* eye,V3 center,V3 span,V3 trail,V3 lift,RGB color,float energy,Surface surface=Surface::Spill);
-void movingParts(Geo g,const Vehicle& v,double time); // In body frame.
+void movingParts(Geo g,const Vehicle& v,bool dark); // In body frame. The tail lamps glow after dark.
 // In body frame, without the lit lamps. Detail 0 leaves out the wheels, 1 is the same car with them, 2 and 3 are plainer.
 void trafficBody(Mesh& shell,Mesh& lid,const TrafficCar& car,int detail);
 void trafficLamps(Mesh& out,const TrafficCar& car,double time,float spread); // In body frame. Spread runs from 0 near to 1 far away.
@@ -288,5 +288,5 @@ std::size_t movingScene(Tile& out,Mesh& hardware,const City& city,const Vehicle&
                         std::span<std::pair<const TrafficCar*,Frame>> cars,float wet=1.f,float daylight=0.f);
 Mesh raceMesh(const Mesh& mesh,float spacing);
 Mesh rivalParts(Model model,int finish);
-const Mesh& rivalBrakes(Model model); // Lit lenses, in body frame.
+const Mesh& rivalLamps(Model model,bool braking); // Tail lenses, in body frame: dim for the night or bright.
 } // namespace night

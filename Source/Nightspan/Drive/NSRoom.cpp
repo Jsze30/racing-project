@@ -453,6 +453,8 @@ void writePlan(Writer& out,const Room::Plan& plan) {
     out.put(plan.traffic);
     out.put(plan.runner);
     out.put(std::uint8_t(plan.intro));
+    out.put(std::uint8_t(plan.repair));
+    out.put(plan.head);
     out.put(plan.origin);
 }
 
@@ -466,8 +468,11 @@ Room::Plan readPlan(Reader& in,const City& city) {
     plan.traffic=std::uint8_t(in.below(int(Game::densities.size())));
     plan.runner=in.get<std::int8_t>();
     plan.intro=in.below(2)!=0;
+    plan.repair=in.below(2)!=0;
+    plan.head=in.get<std::uint8_t>();
     plan.origin=in.spawn(city);
     if (plan.runner<-1 || plan.runner>=Room::Seats) in.good=false;
+    if (plan.mode && !std::ranges::count(Race::Heads,plan.head)) in.good=false;
     if (Mode(plan.mode)==Mode::Circuit &&
         (plan.course>=city.courses.size() || city.courses[plan.course].checkpoints.empty())) in.good=false;
     // The start has to be somewhere a car can stand.
@@ -631,6 +636,7 @@ void enter(Game& game,const Lineup& line) {
     if (late ? line.late!=room.self : !((line.people>>room.self)&1)) {
         if (!late || old.event!=line.id) return;
         // The one who joins takes over from the computer in their place.
+        game.race.even.company|=1u<<int(old.choice) | 1u<<line.model[line.late];
         auto& r=game.race.rivals[room.slot(line.late)];
         if (r.driver==Driver::Friend) return;
         r={.driver=Driver::Friend,.here=false,.solid=false};
@@ -647,6 +653,8 @@ void enter(Game& game,const Lineup& line) {
     next.course=tag ? -1 : line.plan.course;
     next.duration=line.plan.duration;
     next.skill=line.plan.skill;
+    next.repair=line.plan.repair;
+    if (tag) next.head=line.plan.head==next.usualHead() ? 0.f : line.plan.head;
     next.density()=Traffic::Density(line.plan.traffic);
     next.origin=line.plan.origin;
     next.choice=Model(line.model[room.self]);
@@ -655,7 +663,8 @@ void enter(Game& game,const Lineup& line) {
     // A Chase goes anywhere, so the first city course stands for all of it.
     const Course& course=game.city->courses[tag ? 0 : next.course];
     next.pacer=quickest(course,cars,next.rules,game.weather.wet);
-    next.even=evenly(course,next.choice,next.pacer,next.rules,game.weather.wet);
+    next.even=next.rules;
+    for (Model car:cars) next.even.company|=1u<<int(car);
     next.elapsed=float(room.time-line.go);
     if (!late) next.elapsed=std::min(-FixedDt,next.elapsed);
     next.grid.back()=line.grid[room.self];
@@ -686,7 +695,7 @@ void enter(Game& game,const Lineup& line) {
         for (int seat=0;seat<Room::Seats && !mate;++seat)
             if (seat!=line.plan.runner && ((room.event.racing>>seat)&1)) mate=game.friendCar(seat);
         if (mate && len2(mate->p-game.player.p)>300.f*300.f) box=placeBehind(game,*mate);
-        else if (next.elapsed<Race::HeadStart) box=game.waypoint(game.player.p.xy(),game.player.road);
+        else if (next.elapsed<next.headStart()) box=game.waypoint(game.player.p.xy(),game.player.road);
     }
     game.lineUp(std::move(next),box);
     if (late && !tag) closeUp(game);
@@ -887,7 +896,7 @@ void judge(Game& game,int seat,float time) {
     const Room& room=game.room;
     const Room::Event& event=room.event;
     if (!event.tag || event.over || seat==event.runner || !((event.racing>>seat)&1)) return;
-    const float elapsed=float(room.time-event.go)-Race::HeadStart;
+    const float elapsed=float(room.time-event.go)-room.plan.head;
     if (time<=0 || time>event.limit || time>elapsed+.1f || time<elapsed-10.f) return;
     const auto place=[&](int who) {return who==room.self ? game.player.p : room.seen[who].p;};
     if (len2(place(seat)-place(event.runner))>70.f*70.f) return;
@@ -928,6 +937,8 @@ Room::Plan planned(const Game& game) {
     plan.course=std::uint8_t(std::max(0,race.course));
     plan.duration=std::uint8_t(std::min(race.duration,Race::Endless-1));
     plan.skill=std::int8_t(race.skill);
+    plan.repair=race.repair;
+    plan.head=std::uint8_t(race.headStart());
     plan.model=std::uint8_t(race.choice);
     plan.traffic=std::uint8_t(race.density());
     plan.origin=race.origin;
@@ -1039,6 +1050,12 @@ void start(Game& game) {
     line.plan=plan;
     enter(game,line);
     post(game,Room::Everyone,line);
+}
+
+void sendName(Room& room,std::uint8_t to) {
+    Writer out(Kind::Name);
+    for (const char byte:room.mine.value_or("")) out.put(byte);
+    post(room,to,true,std::move(out));
 }
 
 // Everyone hears of a call, of who has joined it, and when it is off.
@@ -1223,6 +1240,14 @@ void hearMessage(Game& game,const Room::Message& message) {
         if (in.done() && event==room.event.id) withdraw(game,seat);
         break;
     }
+    case Kind::Name: {
+        // Nobody has joined, for the others, before they have a name.
+        const bool fresh=room.names[seat].empty();
+        room.names[seat]=Room::legible({reinterpret_cast<const char*>(in.bytes.data()),in.bytes.size()});
+        if (room.names[seat].empty()) room.names[seat]=Room::plain(seat);
+        if (fresh) game.notify(room.name(seat)+" joined");
+        break;
+    }
     default: break;
     }
 }
@@ -1242,6 +1267,7 @@ void arrive(Game& game) {
     room.entered=room.session;
     room.own={room.guest(),game.timeFixed,game.weather.fixed,game.localSeconds,game.weather.phase};
     room.known=bit(room.self);
+    room.names={};
     room.event={};
     room.call={};
     room.seen={};
@@ -1341,7 +1367,7 @@ void referee(Game& game) {
     if (event.tag && !event.over) {
         const std::uint8_t runner=std::uint8_t(1u<<event.runner);
         if (!(event.racing&runner) || event.racing==runner) verdict(game,Outcome::Abandoned,0);
-        else if (room.time-event.go-Race::HeadStart>=event.limit+TagGrace) verdict(game,Outcome::TimedOut,event.limit);
+        else if (room.time-event.go-room.plan.head>=event.limit+TagGrace) verdict(game,Outcome::TimedOut,event.limit);
     }
     answered(game);
     if (room.wish && !room.member(room.wishSeat)) room.wish.reset();
@@ -1361,6 +1387,30 @@ void settle(V3& gap,V3& rate,float hardest) {
         rate.*axis+=clamp((std::copysign(closing,-(gap.*axis))-rate.*axis)*48.f,-hardest,hardest)*FixedDt;
         gap.*axis+=rate.*axis*FixedDt;
     }
+}
+
+std::string Room::legible(std::string_view text,bool typing) {
+    // Of the letters past ASCII, up to U+017F, one of the fonts lacks these.
+    constexpr std::array missing{0xad,0x114,0x115,0x12c,0x12d,0x132,0x133,0x138,0x13f,0x140,0x149,0x14e,0x14f,0x17f};
+    std::string name;
+    int letters=0;
+    for (std::size_t i=0,bytes;i<text.size() && letters<NameLength;i+=bytes) {
+        const auto at=[&](std::size_t k) {return k<text.size() ? int(static_cast<unsigned char>(text[k])) : 0;};
+        const bool two=(at(i)&0xe0)==0xc0 && (at(i+1)&0xc0)==0x80;
+        const int letter=two ? (at(i)&0x1f)<<6 | (at(i+1)&0x3f) : at(i);
+        bytes=two ? 2 : 1;
+        if (two ? letter<=0xa0 || letter>0x17f || std::ranges::find(missing,letter)!=missing.end() : letter<' ' || letter>'~') continue;
+        if (letter==' ' && name.empty()) continue;
+        name.append(text,i,bytes);
+        ++letters;
+    }
+    while (!typing && !name.empty() && name.back()==' ') name.pop_back();
+    return name;
+}
+
+void Game::rename(std::string_view name) {
+    room.mine=Room::legible(name);
+    if (room.together()) sendName(room,Room::Everyone);
 }
 
 void Game::hostRoom() {
@@ -1416,17 +1466,18 @@ bool Game::roomBegin(float delta) {
             room.seen[seat]={};
             if (r.driver==Race::Rival::Driver::Friend) r.feed={};
             room.street[seat]={};
+            room.names[seat].clear();
+            sendName(room,std::uint8_t(seat));
             if (!room.guest()) {
                 sendWorld(*this,std::uint8_t(seat));
                 roomBreaks(std::uint8_t(seat),true);
                 if (room.call.id) sendCall(*this,std::uint8_t(seat));
                 if (!share(*this) && room.event.racing && !room.event.over) post(*this,std::uint8_t(seat),running(*this));
             }
-            notify(Room::name(seat)+" joined");
         } else {
             withdraw(*this,seat);
             if (r.driver==Race::Rival::Driver::Friend) r.here=r.solid=false;
-            if (seat!=0) notify(Room::name(seat)+" left");
+            if (seat!=0) notify(room.name(seat)+" left");
         }
     }
     // Only the newest states of each friend matter. Events are never skipped here.
@@ -1505,7 +1556,7 @@ bool Game::eventOpen(int seat) const {
     const Room::Event& event=room.event;
     if (!event.id || event.over || !event.racing || ((event.racing>>seat)&1)) return false;
     // A race is open until the first one is home, a Chase while there is time left to catch anybody.
-    return event.tag ? room.time<event.go+Race::HeadStart+event.limit-15 : event.driving==event.racing;
+    return event.tag ? room.time<event.go+room.plan.head+event.limit-15 : event.driving==event.racing;
 }
 
 std::optional<Game::Invitation> Game::invitation() const {

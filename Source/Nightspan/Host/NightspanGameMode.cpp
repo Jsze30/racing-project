@@ -68,6 +68,8 @@ void loadPreferences(Game& game) {
         traffic>=0 && traffic<int(Game::densities.size()))
         game.setTraffic(Game::Density(traffic));
     GConfig->GetBool(TEXT("Nightspan"), TEXT("FriendArrows"), game.friendArrows, GGameUserSettingsIni);
+    if (FString name; GConfig->GetString(TEXT("Nightspan"), TEXT("Name"), name, GGameUserSettingsIni))
+        game.room.mine = Room::legible(TCHAR_TO_UTF8(*name));
 }
 
 float stick(float amount, float dead) {
@@ -133,8 +135,8 @@ Controls readControls(APlayerController& pc, V2 look, const Game& game, TConstAr
     input.brake = backward ? 1.f : brake;
     // A resting trigger must not switch the keyboard to instantaneous steering.
     input.analog = !left && !rightward && (game.gamepad || steer != 0 || power > 0 || brake > 0);
-    input.handbrake = held(EKeys::SpaceBar) || held(EKeys::Gamepad_FaceButton_Bottom);
-    input.nitro = held(EKeys::LeftShift) || held(EKeys::RightShift) || held(EKeys::Gamepad_LeftShoulder);
+    input.handbrake = held(EKeys::LeftShift) || held(EKeys::RightShift) || held(EKeys::Gamepad_FaceButton_Bottom);
+    input.nitro = held(EKeys::SpaceBar) || held(EKeys::Gamepad_LeftShoulder);
     input.lookBack = held(EKeys::R) || held(EKeys::Gamepad_RightShoulder);
     input.reset = held(EKeys::BackSpace) || held(EKeys::Gamepad_DPad_Left);
     return input;
@@ -154,6 +156,13 @@ void buttons(APlayerController& pc, Game& game) {
     if (game.screen==Screen::Room) {
         if (shortcut && pc.WasInputKeyJustPressed(EKeys::C)) game.action(Action::CopyCode);
         if (shortcut && pc.WasInputKeyJustPressed(EKeys::V)) game.action(Action::PasteCode);
+        if (game.nameEntry) {
+            // The letters come with typed(). Their keys must not be shortcuts as well.
+            if (pressed(EKeys::Enter) || pressed(EKeys::Gamepad_FaceButton_Bottom)) game.action(Action::Confirm);
+            else if (pressed(EKeys::Up) || pressed(EKeys::Gamepad_DPad_Up)) game.action(Action::Prev);
+            else if (pressed(EKeys::Down) || pressed(EKeys::Gamepad_DPad_Down)) game.action(Action::Next);
+            return;
+        }
         if (game.codeEntry) {
             // Every key belongs to the code, so none of the shortcuts below apply.
             for (const char c : Room::Alphabet)
@@ -286,6 +295,8 @@ struct FNightspanRuntime {
     std::optional<night::Action> stickMove; // A stick held to one side of the code's letters, and when it moves on.
     float stickWait = 0;
     bool enteringMap = false, pinDrag = false;
+    double lastClick = 0; // On the map. A second one right after it teleports there.
+    night::V2 clickedAt{};
     float pinHeld = 0; // Seconds the keys have been moving the pin.
     night::V2 idlePointer{-2,-2}; // Where the mouse rested when the keys took over.
     uint64 inputStart = 0;
@@ -512,6 +523,16 @@ struct FNightspanRuntime {
         }
         const Canvas::Button* button = overlay.buttonAt(pixel);
         if (button != overlay.buttonAt(pressedAt)) return true;
+        if (onMap && (!button || mapEvent(button->action))) {
+            const double now = FPlatformTime::Seconds();
+            const bool twice = now-lastClick<.35 && len2(pixel-clickedAt)<8*8;
+            lastClick = now;
+            clickedAt = pixel;
+            if (twice && game.mapGoal()) {
+                game.action(Action::Teleport);
+                return true;
+            }
+        }
         if (!button) {
             if (onMap) game.pinAt(overlay.worldAt(pixel));
         } else if (button->action == Action::Paint) {
@@ -543,7 +564,8 @@ struct FNightspanRuntime {
             // A shortcut's letter can outlast Command. Keep it consumed
             // through release, just like the buttons used to leave a menu.
             for (const auto& key : {EKeys::W, EKeys::A, EKeys::S, EKeys::D, EKeys::R, EKeys::Up, EKeys::Down,
-                                    EKeys::Left, EKeys::Right, EKeys::BackSpace, EKeys::SpaceBar})
+                                    EKeys::Left, EKeys::Right, EKeys::BackSpace, EKeys::SpaceBar,
+                                    EKeys::LeftShift, EKeys::RightShift})
                 if (pc.IsInputKeyDown(key)) menuKeys.AddUnique(key);
         }
         if (before == night::Screen::Drive) return;
@@ -551,7 +573,7 @@ struct FNightspanRuntime {
             for (const FKey& key : {EKeys::Gamepad_LeftTriggerAxis,EKeys::Gamepad_RightTriggerAxis})
                 if (std::abs(rawAxis(pc,key)) > .02f) menuKeys.AddUnique(key);
         }
-        // A confirm press must not pull the handbrake. Suppress only the
+        // A confirm press must not pull the handbrake or light the nitro. Suppress only the
         // controls used by the menu, so held driving inputs keep working.
         for (const FKey& key : {EKeys::Up, EKeys::Down, EKeys::Left, EKeys::Right, EKeys::W, EKeys::S,
                                 EKeys::A, EKeys::D, EKeys::SpaceBar, EKeys::Gamepad_DPad_Left,
@@ -622,13 +644,19 @@ struct FNightspanRuntime {
         const FKey& k = event.Key;
         if (k == EKeys::A || k == EKeys::Left || k == EKeys::D || k == EKeys::Right ||
             k == EKeys::W || k == EKeys::Up || k == EKeys::S || k == EKeys::Down ||
-            k == EKeys::R || k == EKeys::SpaceBar || k == EKeys::Gamepad_FaceButton_Bottom) {
+            k == EKeys::R || k == EKeys::LeftShift || k == EKeys::RightShift || k == EKeys::SpaceBar ||
+            k == EKeys::Gamepad_FaceButton_Bottom) {
             // Mac timestamps keys at dispatch, just before simulation. Sample
             // their current state immediately, retaining taps within the batch.
             if (liveMac && !event.IsSimulatedInput() && !k.IsGamepadKey()) {
                 if (event.Event == IE_Pressed) keyPresses.AddUnique(k);
             } else transitions.Add(event);
         }
+    }
+
+    void typed(TCHAR letter) {
+        const TCHAR text[]{letter,0};
+        if (acceptsInput()) game.typeName(TCHAR_TO_UTF8(text));
     }
 
     // Preserve steering and pedal taps shorter than a display frame. The normal
@@ -729,6 +757,11 @@ struct FNightspanRuntime {
         }
     }
 };
+
+bool UNightspanViewport::InputChar(FViewport* InViewport, int32 ControllerId, TCHAR Character) {
+    Typed.ExecuteIfBound(Character);
+    return Super::InputChar(InViewport, ControllerId, Character);
+}
 
 static const FString Releases = TEXT("https://github.com/Jsze30/racing-project/releases");
 
@@ -834,6 +867,7 @@ void ANightspanPawn::BeginPlay() {
     if (auto* Viewport = GetWorld()->GetGameViewport()) {
         Viewport->OnBeginDraw().AddSP(Runtime.ToSharedRef(), &FNightspanRuntime::beforeDraw, Viewport);
         Viewport->OnInputKey().AddSP(Runtime.ToSharedRef(), &FNightspanRuntime::keyChanged);
+        if (auto* Letters = Cast<UNightspanViewport>(Viewport)) Letters->Typed.BindSP(Runtime.ToSharedRef(), &FNightspanRuntime::typed);
 #if PLATFORM_MAC && !WITH_EDITOR
         if (!Runtime->isAutomated()) {
             Runtime->liveMac = true;
@@ -927,6 +961,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     const auto OldHandling = Game.handling;
     const auto OldTraffic = Game.traffic.density;
     const bool OldArrows = Game.friendArrows;
+    const auto OldName = Game.room.mine;
     const auto OldScreen = Game.screen;
     const auto OldTime = Game.localSeconds;
     const auto OldWeather = Game.weather.phase;
@@ -1030,7 +1065,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     if (std::exchange(Game.requestPaste,false)) {
         FString Text;
         FPlatformApplicationMisc::ClipboardPaste(Text);
-        Game.pasteCode(TCHAR_TO_UTF8(*Text.Left(64)));
+        Game.paste(TCHAR_TO_UTF8(*Text.Left(64)));
     }
     if (Game.requestUpdate) {
         FPlatformProcess::LaunchURL(*(Releases + TEXT("/latest/download/Nightspan-Mac.dmg")), nullptr, nullptr);
@@ -1046,7 +1081,8 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     const bool saveTuning=State.tuningChanged && (!State.pointerDown || OldScreen!=Game.screen);
     const bool volumeChanged=OldTraffic!=Game.traffic.density && !State.isAutomated();
     const bool arrowsChanged=OldArrows!=Game.friendArrows && !State.isAutomated();
-    if ((OldQuality != Game.quality || OldFinishes != Game.finishes || clockSet || saveTuning || volumeChanged || arrowsChanged) &&
+    const bool nameChanged=OldName!=Game.room.mine && !State.isAutomated();
+    if ((OldQuality != Game.quality || OldFinishes != Game.finishes || clockSet || saveTuning || volumeChanged || arrowsChanged || nameChanged) &&
         GConfig && !State.isDrivingReplay()) {
         if (saveTuning) {
             GConfig->SetInt(TEXT("Nightspan"),TEXT("HandlingScale"),HandlingScale,GGameUserSettingsIni);
@@ -1059,6 +1095,8 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
             GConfig->SetInt(TEXT("Nightspan"),TEXT("Traffic"),int(Game.traffic.density),GGameUserSettingsIni);
         if (arrowsChanged)
             GConfig->SetBool(TEXT("Nightspan"),TEXT("FriendArrows"),Game.friendArrows,GGameUserSettingsIni);
+        if (nameChanged)
+            GConfig->SetString(TEXT("Nightspan"),TEXT("Name"),UTF8_TO_TCHAR(Game.room.mine->c_str()),GGameUserSettingsIni);
         if (clockSet) {
             GConfig->SetInt(TEXT("Nightspan"), TEXT("FixedMinute"),
                             Game.timeFixed ? Game.minuteOfDay() : -1, GGameUserSettingsIni);

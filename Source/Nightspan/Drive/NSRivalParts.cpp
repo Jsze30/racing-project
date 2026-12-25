@@ -3,19 +3,20 @@
 namespace night {
 namespace {
 
-// Braking switches the material on the original lens cells, including their
-// bevels and high-mounted strips. Keep only those faces for the moving batch.
-const Mesh& brakeLenses(Model model, const Mesh* neutral = nullptr) {
-    static thread_local std::array<Mesh,ModelCount> lenses;
-    Mesh& lens = lenses[static_cast<std::size_t>(model)];
-    if (!lens.empty()) return lens;
+// Night and braking switch the material on the original lens cells, including their
+// bevels and high-mounted strips. Keep only those faces for the moving batch, dim and bright.
+const std::array<Mesh,2>& tailLenses(Model model, const Mesh* neutral = nullptr) {
+    static thread_local std::array<std::array<Mesh,2>,ModelCount> lenses;
+    auto& lens = lenses[static_cast<std::size_t>(model)];
+    if (!lens[1].empty()) return lens;
 
-    Mesh fallback, on;
+    Mesh fallback, dim, on;
     Vehicle v{.model = model};
-    if (!neutral) movingParts({fallback},v,0);
+    if (!neutral) movingParts({fallback},v,false);
     const Mesh& off = neutral ? *neutral : fallback;
+    movingParts({dim},v,true);
     v.braking = true;
-    movingParts({on},v,0);
+    movingParts({on},v,true);
     if (on.vertices.size() != off.vertices.size() || on.indices != off.indices) return lens;
 
     std::vector<std::uint32_t> remap(on.vertices.size());
@@ -28,12 +29,13 @@ const Mesh& brakeLenses(Model model, const Mesh* neutral = nullptr) {
             const auto index = on.indices[i+j];
             auto& slot = remap[index];
             if (!slot) {
-                lens.vertices.push_back(on.vertices[index]);
+                lens[0].vertices.push_back(dim.vertices[index]);
+                lens[1].vertices.push_back(on.vertices[index]);
                 // Clear the baked lens without opening seams along its bevels.
-                lens.vertices.back().p.x -= .0015f;
-                slot = static_cast<std::uint32_t>(lens.vertices.size());
+                for (Mesh& mesh : lens) mesh.vertices.back().p.x -= .0015f;
+                slot = static_cast<std::uint32_t>(lens[1].vertices.size());
             }
-            lens.indices.push_back(slot-1);
+            for (Mesh& mesh : lens) mesh.indices.push_back(slot-1);
         }
     }
     return lens;
@@ -47,8 +49,8 @@ Mesh rivalParts(Model model, int finish) {
     Mesh parts;
     const Geo body{parts};
     // vehicleMesh already owns fixed trim, the seat, helmet and legs.
-    movingParts(body,v,0);
-    brakeLenses(s.model,&parts); // Prime the cache during the body bake.
+    movingParts(body,v,false);
+    tailLenses(s.model,&parts); // Prime the cache during the body bake.
     if (s.bike) {
         liveCabin(body,v,false);
         switch (model) {
@@ -69,6 +71,6 @@ Mesh rivalParts(Model model, int finish) {
     return parts;
 }
 
-const Mesh& rivalBrakes(Model model) { return brakeLenses(spec(model).model); }
+const Mesh& rivalLamps(Model model, bool braking) { return tailLenses(spec(model).model)[braking]; }
 
 } // namespace night

@@ -60,7 +60,7 @@ void sampleControls(Game& game, Controls raw) {
         }
         // With Space the tilt sets how far the tail hangs out, the same at any speed.
         input.steer = raw.handbrake ? tiltTravel(steer)
-                                    : tiltSteer(spec(player.model), game.tuning(), speed, game.weather.wet, steer, inward);
+                                    : tiltSteer(tuned(spec(player.model), game.tuning()), game.tuning(), speed, game.weather.wet, steer, inward);
     } else if (raw.analog) {
         input.steer = lerp(steer, steer * steer * steer, .25f * sat(speed / 30));
     } else {
@@ -130,7 +130,8 @@ Spawn safeSpawn(const Game& game, Model model) {
     const City& city = *game.city;
     const Vehicle& v = game.player;
     const Hit here = city.sample(v.p, v.road);
-    if (!here.valid() || here.road == city.garage.road) return city.garage;
+    if (!here.valid()) return game.waypoint(v.p.xy(), game.lastRoad.road);
+    if (here.road == city.garage.road) return city.garage;
     const Road& road = city.roads[here.road];
     const bool forward = road.oneWay || dot(dir(v.yaw), here.tangent.xy()) >= 0;
     const Spec& candidate = spec(model);
@@ -145,7 +146,7 @@ Spawn safeSpawn(const Game& game, Model model) {
     }
 
     // Continue the lane through either end, measuring distance along the road.
-    Spawn best = city.garage;
+    Spawn best;
     float nearest = recoveryRange;
     const auto& route = game.nav.route.roads;
     for (int node : {road.a, road.b}) {
@@ -170,7 +171,7 @@ Spawn safeSpawn(const Game& game, Model model) {
             }
         }
     }
-    return best;
+    return best.road >= 0 ? best : game.waypoint(v.p.xy(), here.road);
 }
 
 void show(Game& game, Screen next, int focus = 0) {
@@ -446,7 +447,7 @@ void Game::setVehicle(Model model, Spawn spawn) {
     const float charge = player.nitro;
     player = spawnVehicle(model, spawn);
     player.nitro = charge;
-    lastRoad = spawn;
+    if (spawn.road >= 0) lastRoad = spawn;
     accumulator = 0;
     traffic.clearAt(spawn.p, spawnClearRadius);
     ++room.cuts;
@@ -639,13 +640,19 @@ static Spawn findSpawn(const Game& game, V2 target, int preferRoad, bool recover
     return city->garage;
 }
 
-// Off the road there is no lane to look for, only the spot itself: every wheel down, no wall and no traffic in the way.
-static bool standsSafely(const Game& game, const Spawn& spawn) {
-    Vehicle probe=spawnVehicle(game.player.model,spawn);
+// Every wheel down and no wall in the way.
+static bool fits(const Game& game, Model model, const Spawn& spawn) {
+    Vehicle probe=spawnVehicle(model,spawn);
     integrateVehicle(probe,{},*game.city,FixedDt,game.weather.wet);
     constrainVehicle(probe,*game.city,spawn.p,FixedDt);
     bool stable=len2(probe.p-spawn.p)<.0001f;
-    for (int w=0;w<4;w+=spec(probe.model).bike ? 2 : 1) stable&=probe.wheels[w].contact;
+    for (int w=0;w<4;w+=spec(model).bike ? 2 : 1) stable&=probe.wheels[w].contact;
+    return stable;
+}
+
+// Off the road there is no lane to look for, only the spot itself, with no traffic in the way.
+static bool standsSafely(const Game& game, const Spawn& spawn) {
+    bool stable=fits(game,game.player.model,spawn);
     for (const auto& car:game.traffic.cars) stable&=len2(spawn.p-car.p)>spawnClearRadius*spawnClearRadius;
     return stable;
 }
@@ -702,6 +709,7 @@ void Game::followFriends() {
         if (pin->seat < 0) continue;
         if (const Vehicle* car = friendCar(pin->seat)) {
             pin->p = car->p;
+            pin->name = room.name(pin->seat);
             continue;
         }
         pin->seat = -1;
@@ -964,9 +972,11 @@ void Game::advance(float delta, Controls raw) {
             if (!player.freeMotion() && !player.overboard) player.velocity += V3{unit(player.velocity.xy())*(slipstream(*this,player)*FixedDt),0};
             if (race.active) {
                 raceStep(FixedDt);
-                // In an event a crash costs everyone only the time it takes. The rest is for the eye.
-                player.damage.wheel={};
-                player.damage.powerLoss=player.damage.heat=0;
+                // In an event a crash costs everyone only the time it takes. The rest is for the eye, unless nobody may repair.
+                if (race.repair) {
+                    player.damage.wheel={};
+                    player.damage.powerLoss=player.damage.heat=0;
+                }
             } else if (room.together()) raceContacts(from,FixedDt);
             else traffic.tick(*city, player, seconds, FixedDt, trafficTarget(*city, player, traffic.density), from);
             if (racing && race.finished()) rig.side = openSide(*this);
@@ -981,16 +991,17 @@ void Game::advance(float delta, Controls raw) {
             if (!race.finished()) earnNitro(*this,player,previous,FixedDt);
             const auto& now = player.damage;
             const auto& before = previous.damage;
+            const auto warn = [&](std::string what) { notify(what+(race.active ? "" : gamepad ? "    Repair in pause menu" : "    Q  Repair")); };
             if (race.finished()) {
                 // Leave the results clear of repair prompts.
             } else if (before.heat<.7f && now.heat>=.7f) {
-                notify(gamepad ? "Vehicle fire    Repair in pause menu" : "Vehicle fire    Q  Repair");
+                warn("Vehicle fire");
             } else if (before.revision != now.revision) {
                 bool failed=false;
                 for (int i=0; i<4; ++i) failed |= now.failed(i) && !before.failed(i);
-                if (failed) notify(gamepad ? "Blown tire    Repair in pause menu" : "Blown tire    Q  Repair");
+                if (failed) warn("Blown tire");
                 else if (before.powerLoss<.30f && now.powerLoss>=.30f)
-                    notify(gamepad ? "Power loss    Repair in pause menu" : "Power loss    Q  Repair");
+                    warn("Power loss");
             }
         }
         if (validPose(player)) {
@@ -1084,13 +1095,13 @@ void Game::selectLevel(int level) {
     mapLevel = level;
     const Spawn& spot = mapLevels[level];
     const Road& road = city->roads[spot.road];
-    mapPin = {road.name.empty() ? std::string_view("Waypoint") : std::string_view(road.name),spot.p};
+    mapPin = {road.name.empty() ? "Waypoint" : road.name,spot.p};
     selection = Navigation::Custom;
     mapMoved = true;
 }
 
 const Jump* Game::mapJump() const {
-    if (movingPin())
+    if (movingPin() && mapFriend()<0)
         for (const auto& jump:Jumps)
             if (mapPin.name==jump.name) return &jump;
     return nullptr;
@@ -1102,7 +1113,7 @@ void Game::pinEvent(Action kind, int index) {
         const Vehicle* car = friendCar(index);
         if (!car) return;
         mapLevels.clear();
-        mapPin = {Room::name(index),car->p,index};
+        mapPin = {room.name(index),car->p,index};
         mapCursor = car->p.xy();
         selection = Navigation::Custom;
         mapMoved = true;
@@ -1161,7 +1172,10 @@ void Game::pinAt(V2 world, int preferRoad, bool nudge) {
 void Game::select(int index) {
     if (screen==Screen::Room && index>=0) {
         const int rows=codeEntry ? CodePaste+1 : int(roomRows().size());
-        if (index<rows || (!codeEntry && index<rows+Room::Seats && friendCar(index-rows))) selection=index;
+        if (index>=rows && (codeEntry || (index!=nameRow() && !friendCar(index-rows)))) return;
+        // A click anywhere else is done with the name.
+        if (nameEntry) rename(*std::exchange(nameEntry,{}));
+        selection=index;
         return;
     }
     if (screen==Screen::Race && index>=0 && index<=race.lastRow()) {
@@ -1220,7 +1234,8 @@ bool Game::raceAction(Action command) {
     }
     if (screen==Screen::Drive && race.finished()) {
         // Go straight to the results, but not with a key pressed at the line. The next one counts there at once.
-        if (race.over<=.3f) return true;
+        // Confirm is nitro as well, which many still press for a moment.
+        if (race.over<=(command==Action::Confirm ? 1.f : .3f)) return true;
         if (!raceEnd(*this,command) && (back || command==Action::Confirm)) {
             race.over=Race::Results+.4f;
             rig.cut=true;
@@ -1235,7 +1250,7 @@ bool Game::raceAction(Action command) {
         } else if (command==Action::RestartRace) restartRace();
         else if (command==Action::ExitRace) exitRace();
         else if (back) show(*this,Screen::Race);
-        else if (command==Action::Repair || command==Action::Camera || command==Action::Hud || command==Action::FriendArrows ||
+        else if ((command==Action::Repair && race.repair) || command==Action::Camera || command==Action::Hud || command==Action::FriendArrows ||
                  command==Action::QualitySwitch || command==Action::Reverse) return false;
         return true;
     }
@@ -1275,7 +1290,18 @@ bool Game::raceAction(Action command) {
                 break;
             }
             case Race::Setup::Skill: race.skill=std::clamp(race.skill+d,race.lowest(),int(Race::levels.size())-1); break;
+            case Race::Setup::Ghost: race.ghost.on=!race.ghost.on; break;
+            case Race::Setup::Repair: race.repair=!race.repair; break;
             case Race::Setup::Limit: race.duration=std::clamp(race.duration+d,0,Race::Endless-(race.company>0)); break;
+            case Race::Setup::Head: {
+                const auto heads=race.heads();
+                auto at=heads.find(race.headStart());
+                if (d>0) ++at;
+                if (at==(d>0 ? heads.end() : heads.begin())) break;
+                if (d<0) --at;
+                race.head=*at==race.usualHead() ? 0.f : *at;
+                break;
+            }
             case Race::Setup::Traffic: {
                 const int count=int(densities.size());
                 race.density()=Density((int(race.density())+d+count)%count);
@@ -1320,7 +1346,7 @@ void Game::action(Action command,const Controls* pedals) {
         return;
     }
     if (command==Action::JoinEvent) {
-        if (codeEntry) return;
+        if (codeEntry || nameEntry) return;
         joinEvent();
         if (screen==Screen::Room) show(*this,Screen::Drive);
         return;
@@ -1335,6 +1361,11 @@ void Game::action(Action command,const Controls* pedals) {
         // A failure has been read by now.
         if (!room.together() && !room.opening()) leaveRoom();
         show(*this,Screen::Room);
+        nameEntry.reset();
+        if (!room.mine && !room.opening()) {
+            nameEntry.emplace();
+            selection=nameRow();
+        }
         return;
     }
     if (screen==Screen::Pause && selection==TrafficRow &&
@@ -1638,7 +1669,10 @@ void Game::action(Action command,const Controls* pedals) {
         finishes[selection] = previewFinish;
         if (model != player.model) {
             noticeTime = 0;
-            setVehicle(model, safeSpawn(*this,model));
+            // It takes the place of the old one wherever it fits.
+            const Hit here = city->sample(player.p, player.road);
+            const Spawn place{{player.p.xy(), city->driveHeight(player.p, here)}, player.yaw, here.road};
+            setVehicle(model, !player.freeMotion() && !player.overboard && fits(*this, model, place) ? place : safeSpawn(*this, model));
         }
         show(*this, Screen::Drive);
     } else if (inMap()) {
@@ -1686,7 +1720,17 @@ void Game::typeCode(std::string_view text) {
     if (codeEntry->size()==Room::CodeLength) selection=CodeJoin;
 }
 
-void Game::pasteCode(std::string_view text) {
+void Game::typeName(std::string_view text) {
+    if (!nameEntry) return;
+    if (text!="\b") nameEntry=Room::legible(*nameEntry+std::string(text),true);
+    else if (!nameEntry->empty()) {
+        while ((nameEntry->back()&0xc0)==0x80) nameEntry->pop_back(); // The second half of a letter past ASCII.
+        nameEntry->pop_back();
+    }
+}
+
+void Game::paste(std::string_view text) {
+    typeName(text);
     if (!codeEntry) return;
     std::string code;
     for (const char c:text.substr(0,64)) if (!std::isspace(static_cast<unsigned char>(c)) && c!='-') code+=c;
@@ -1728,17 +1772,33 @@ void Game::roomAction(Action command) {
         }
         return;
     }
+    if (nameEntry) {
+        if (command==Action::PasteCode) requestPaste=true;
+        const bool leave=command==Action::Next || command==Action::Prev;
+        if (!back && !leave && command!=Action::Confirm) return;
+        // Esc keeps the name there was. Without one, nobody is asked twice.
+        rename(back ? room.mine.value_or("") : *nameEntry);
+        nameEntry.reset();
+        if (!leave) {
+            if (!room.together()) selection=0;
+            return;
+        }
+    }
     const auto rows=roomRows();
     const int count=int(rows.size());
-    // From top to bottom. A friend's row follows the buttons in number, and leads to them on the map.
+    // From top to bottom. The rows of the player and their friends follow the buttons in number. A friend's leads to them on the map.
     std::vector<int> order;
-    for (int seat=0;seat<Room::Seats;++seat) if (friendCar(seat)) order.push_back(count+seat);
+    for (int seat=0;seat<Room::Seats;++seat) if (friendCar(seat) || (seat==room.self && !room.opening())) order.push_back(count+seat);
     for (int i=0;i<count;++i) order.push_back(i);
     const int places=int(order.size());
     int place=int(std::find(order.begin(),order.end(),selection)-order.begin());
     if (place==places) place=places-count;
     selection=order[place];
     const bool sideways=command==Action::Left || command==Action::Right;
+    if (command==Action::Confirm && selection==nameRow()) {
+        nameEntry=room.mine.value_or("");
+        return;
+    }
     if (command==Action::Confirm && selection>=count) {
         const int seat=selection-count;
         show(*this,Screen::Drive);

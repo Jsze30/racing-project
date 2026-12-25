@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/GameViewportClient.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/HUD.h"
 #include "GameFramework/Pawn.h"
@@ -18,6 +19,17 @@ class NIGHTSPAN_API ANightspanGameMode final : public AGameModeBase
 public:
     ANightspanGameMode();
     virtual void HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer) override;
+};
+
+// The engine tells of keys, but keeps the letters they make to itself.
+UCLASS()
+class NIGHTSPAN_API UNightspanViewport final : public UGameViewportClient
+{
+    GENERATED_BODY()
+
+public:
+    TDelegate<void(TCHAR)> Typed;
+    virtual bool InputChar(FViewport* InViewport, int32 ControllerId, TCHAR Character) override;
 };
 
 UCLASS()

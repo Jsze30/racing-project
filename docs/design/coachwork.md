@@ -91,7 +91,7 @@ Anchor rider hands to grips, boots to pegs and hips to the saddle through lean, 
 Use [paint guidance](../research/vehicles.md#night-detail-and-cost) with 0.35 base roughness, 0.10 clear coat roughness and 0.72 tire roughness.
 Keep flake noise off the coat normal, fade it below pixel scale and use one smooth normal on the lower tier.
 Recess reflectors 20 mm behind lenses and mask white beams, red running and brake lights, amber indicators and applicable white reverse lamps independently.
-Drive brake segments from the simulation's braking signal including regeneration, keeping them separate from the running pattern.
+Drive brake segments from the simulation's braking signal: dim after dark, bright under braking and unlit by day, separate from the running pattern.
 At distance remove cabin stitching, tread relief and fasteners before simplifying wheel shoulders, lamp outlines or open ducts.
 Sweep a strip light over both flanks to find pinched highlights and inspect the underside from chase height over a crest.
 At 25 m behind each vehicle in a wet tunnel, the brake pattern must remain distinct from the running lights and their reflections.

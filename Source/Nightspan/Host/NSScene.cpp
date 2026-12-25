@@ -33,6 +33,15 @@ float distanceToCell(V2 offset) {
                   std::max(0.f, std::abs(offset.y) - CellSize * .5f)});
 }
 
+// How far the lens is from a body of the given length, width and height.
+float apart(const Frame& body, V3 size, V3 lens) {
+    const V3 gap = lens - body.origin;
+    const float up = dot(gap,body.z);
+    return len(V3{std::max(0.f, std::abs(dot(gap,body.x)) - size.x * .5f),
+                  std::max(0.f, std::abs(dot(gap,body.y)) - size.y * .5f),
+                  std::max({0.f, -up, up - size.z})});
+}
+
 struct SceneCell;
 
 // Batch distant scenery into 512 m blocks, or 256 m in dense areas.
@@ -274,6 +283,7 @@ class StreamedScene final : public Scene {
         float signal = 0, spread = 0;
         uint32 revision = 0;
         std::array<bool,4> flat{};
+        bool thin = false;
         UProceduralMeshComponent* lid = nullptr;
         UProceduralMeshComponent* shell = nullptr;
         UProceduralMeshComponent* lamps = nullptr;
@@ -290,7 +300,8 @@ class StreamedScene final : public Scene {
         }
     };
     bool onGrid=false,gridReady=true;
-    std::array<TrafficComponents,Race::Field-1> grid{};
+    bool chasing=false; // The camera follows the player from behind.
+    std::array<TrafficComponents,Race::Field> grid{}; // The last place belongs to the ghost of the best run.
     TStrongObjectPtr<UMaterialInstanceDynamic> ghostPaint;
     std::array<TrafficComponents,Traffic::Capacity> passing{};
     // One set of rigid parts per flight and airship. The next detail level bakes while the last one stays up.
@@ -695,9 +706,8 @@ class StreamedScene final : public Scene {
         bool uploaded=false;
         for (std::size_t i=0;i<grid.size();++i) {
             auto& slot=grid[i];
-            // Alone against the clock, the first place belongs to the ghost of the best run.
-            const bool ghost=i==0 && !game.race.ghost.path.empty();
-            if (!ghost && (i>=game.race.opponents() || !game.race.rivals[i].here)) {
+            const bool ghost=i==game.race.rivals.size();
+            if (ghost ? game.race.ghost.path.empty() : i>=game.race.opponents() || !game.race.rivals[i].here) {
                 slot.hide();
                 if (slot.bake.IsValid() && slot.bake.IsReady()) {
                     slot.bake=TFuture<FleetMesh>();
@@ -706,12 +716,12 @@ class StreamedScene final : public Scene {
                 }
                 continue;
             }
-            const auto& rival=game.race.rivals[i];
-            const Model id=ghost ? game.race.ghost.car.model : rival.car.model;
-            const int paint=ghost ? -1 : rival.finish;
+            const bool person=!ghost && game.race.rivals[i].person();
+            const Model id=ghost ? game.race.ghost.car.model : game.race.rivals[i].car.model;
+            const int paint=ghost ? -1 : game.race.rivals[i].finish;
             if (slot.racer!=id || slot.paint!=paint) {
                 if (busy>=limit || (slot.bake.IsValid() && !slot.bake.IsReady())) {
-                    if (rival.person()) slot.hide();
+                    if (person) slot.hide();
                     gridReady=!waits;
                     continue;
                 }
@@ -736,7 +746,7 @@ class StreamedScene final : public Scene {
             }
             if (slot.bake.IsValid()) {
                 if ((uploaded && FPlatformTime::Seconds()>=deadline) || !slot.bake.IsReady()) {
-                    if (rival.person()) slot.hide();
+                    if (person) slot.hide();
                     gridReady=!waits;
                     continue;
                 }
@@ -747,7 +757,7 @@ class StreamedScene final : public Scene {
                 }
                 auto* const coat=ghost ? ghostPaint.Get() : nullptr;
                 upload->set(slot.shell,fleet.body,{},coat);
-                upload->set(slot.lamps,ghost ? Mesh{} : rivalBrakes(id));
+                upload->set(slot.lamps,ghost ? Mesh{} : rivalLamps(id,slot.braking=false));
                 slot.shell->SetCastShadow(high && !ghost);
                 for (int j=0;j<4;++j) {
                     upload->set(slot.tires[j],fleet.wheels[j],{},coat);
@@ -766,9 +776,13 @@ class StreamedScene final : public Scene {
             const bool show=strength>0 && range<(high ? 1150.f*1150.f : 760.f*760.f) && !covers(car.body(),size,eye,.4f);
             slot.shell->SetVisibility(show);
             if (show) upload->place(slot.shell,car.body());
-            const bool braking=show && !ghost && car.braking && range<180.f*180.f;
-            slot.lamps->SetVisibility(braking);
-            if (braking) upload->place(slot.lamps,car.body());
+            if (!ghost) fadeClose(slot,car.body(),size,eye);
+            const bool lamps=show && !ghost && (car.braking || game.daylight()<.5f) && range<180.f*180.f;
+            slot.lamps->SetVisibility(lamps);
+            if (lamps) {
+                if (slot.braking!=car.braking) upload->set(slot.lamps,rivalLamps(id,slot.braking=car.braking));
+                upload->place(slot.lamps,car.body());
+            }
             for (int j=0;j<4;++j) {
                 const bool wheelVisible=show && (!spec(id).bike || j%2==0);
                 slot.tires[j]->SetVisibility(wheelVisible);
@@ -779,6 +793,19 @@ class StreamedScene final : public Scene {
                 }
             }
         }
+    }
+
+    // The chase camera rides above whoever follows closely. That car turns to glass until it drops back,
+    // but never so far that nobody seems to be there.
+    void fadeClose(TrafficComponents& slot, const Frame& frame, V3 size, V3 lens) {
+        const float gap = chasing ? apart(frame,size,lens) : 1e9f;
+        const bool was = slot.thin;
+        slot.thin = gap < (was ? 4.f : 3.f);
+        if (!was && !slot.thin) return;
+        const float gone = slot.thin ? 1.f - smooth(.4f,.7f,gap) * lerp(.45f,1.f,smooth(1.f,2.f,gap)) : 0.f;
+        for (auto* part : {slot.shell,slot.lamps,slot.lid}) if (part) upload->fade(part,slot.thin,gone);
+        for (auto* tire : slot.tires) upload->fade(tire,slot.thin,gone);
+        for (auto* ring : slot.rings) if (ring) upload->fade(ring,slot.thin,gone);
     }
 
     void updatePlanes(const Game& game, V3 eye) {
@@ -833,7 +860,7 @@ class StreamedScene final : public Scene {
     }
 
     // Each street car owns its parts for as long as it is drawn, near or far, in a race as well.
-    void updatePassing(std::span<const std::pair<const TrafficCar*,Frame>> cars, V3 driver, double time) {
+    void updatePassing(std::span<const std::pair<const TrafficCar*,Frame>> cars, V3 driver, V3 eye, double time) {
         const bool high = quality == Quality::High;
         for (auto& slot : passing) {
             if (!slot.id || std::any_of(cars.begin(),cars.end(),[&](const auto& item) {
@@ -904,6 +931,7 @@ class StreamedScene final : public Scene {
                 upload->place(part,frame,fresh);
                 part->SetVisibility(true);
             }
+            fadeClose(*it,frame,{2*car->halfLength(),2*car->halfWidth(),car->height()},eye);
         }
     }
 
@@ -1023,6 +1051,7 @@ class StreamedScene final : public Scene {
         for (std::size_t i=0;i<game.race.opponents();++i)
             if (game.race.rivals[i].here && game.race.rivals[i].car.waterTime>=0)
                 roadMist(motion.mesh,*city,game.visibleRival(int(i)),game.seconds,detail,0,&eye); // Its splash.
+        chasing=game.lastView==View::Chase && !game.photoView();
         updateGrid(game,eye.origin,qualityChanged);
         for (std::size_t i=0;i<game.race.opponents();++i)
             if (game.race.rivals[i].here) nitroJet(motion,game.visibleRival(int(i)),eye,game.seconds);
@@ -1038,7 +1067,7 @@ class StreamedScene final : public Scene {
         upload->set(hardware,parts,car.p,body->GetMaterial(int32(Surface::Paint)));
         // Almost everything in here stands still, so its origin does too.
         upload->set(moving,motion.mesh);
-        updatePassing({cars.data(),placed},car.p,game.seconds);
+        updatePassing({cars.data(),placed},car.p,eye.origin,game.seconds);
         lastTime = sampleTime;
         lastLens = lens;
         lastDaylight = daylight;

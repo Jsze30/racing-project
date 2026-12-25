@@ -89,6 +89,10 @@ Use original unbadged compact and estate bodies with shared paint variants and a
 Start the compact at 4.1 × 1.8 × 1.5 m and 1,300 kg and the estate at 4.8 × 1.9 × 1.55 m and 1,700 kg.
 Target 12 cars on Highbank, 18 on bypasses and 24 in town, blending demand across 200 m at transitions and allowing queues to drain naturally.
 Let three cars at a time head down a narrow two-way street, and one more per 400 m, because its junction clears one only every few seconds.
+On the course of a race, let cars turn into such a street only the way the race goes, because nobody gets past where two meet.
+In a Chase, which can go anywhere, let no car turn in.
+Keep cars off a one-lane ramp of the course too, because a racer behind a queue there has no way past.
+When a racer resets, take out the cars that stand on the course within 60 m unless somebody else in the room sees them or is within 18 m of them.
 Prioritize reachable approaches and queues, spawning at most one car per 0.5 s in unseen gaps 180-450 m along the road with confirmed support and safe following distance.
 Reject candidates within 100 m straight-line distance, inside junctions or within 4 s of a predicted player encounter, including wrong-way approaches.
 Match the leader's speed up to the local speed cap and apply the lane-change gap checks before insertion.

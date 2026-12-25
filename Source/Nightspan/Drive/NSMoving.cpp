@@ -204,16 +204,15 @@ void rearTrim(Geo g, Model model) {
     }
 }
 
-void activeLamps(Geo g, const Vehicle& v) {
-    const Mat brake = v.braking ? lit(0xff2714, 16) : Mat{0x891122,.16f,.37f,.08f};
+void activeLamps(Geo g, const Vehicle& v, bool dark) {
+    const Mat brake = v.braking ? lit(0xff2714, 16) : dark ? lit(0xff2012, 2.4f) : Mat{0x891122,.16f,.37f,.08f};
     constexpr Mat reverse = lit(0xfff6e8, 6);
     constexpr Mat head = lit(0xfff6ea, 10);
     const auto pair = [&](float x, V2 a, V2 b, float width, Mat m) {
         optic(g, x, a, b, width, m);
         optic(g, x, {-a.x, a.y}, {-b.x, b.y}, width, m);
     };
-    // Regeneration and pedal braking share the same signal. Dark seams
-    // separate the individual reflector cells even at full brightness.
+    // Dark seams separate the individual reflector cells even at full brightness.
     const auto stops = [&](float x, V2 a, V2 b, float width, int count) {
         const V2 gap = .003f*unit(b-a);
         for (int i = 0; i < count; ++i)
@@ -739,12 +738,12 @@ void nitroJet(Tile& out, const Vehicle& v, const Frame& eye, double time) {
     out.lights.push_back({body.frame.point({-.5f*s.length-.35f,0,.40f}),0x6fa8ff,4.5f,900*heat});
 }
 
-void movingParts(Geo g, const Vehicle& v, double) {
+void movingParts(Geo g, const Vehicle& v, bool dark) {
     const Spec& s = spec(v.model);
     if (s.model == Model::Vesper) airbrake(g, s, sat(v.aero));
     if (s.model == Model::Halcyon) stabilizers(g, s, sat(v.aero));
     if (s.model == Model::P1) p1Wing(g, sat(v.aero));
-    activeLamps(g, v);
+    activeLamps(g, v, dark);
     uprights(g, v, s);
 }
 

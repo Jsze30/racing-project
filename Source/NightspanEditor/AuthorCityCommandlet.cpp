@@ -37,6 +37,7 @@
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionSceneColor.h"
 #include "Materials/MaterialExpressionSaturate.h"
+#include "Materials/MaterialExpressionShadowReplace.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTextureObject.h"
 #include "Materials/MaterialExpressionTextureSample.h"
@@ -48,6 +49,7 @@
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionVertexColor.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "Misc/App.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
@@ -86,6 +88,12 @@ constexpr TileRecipe Tiles[] = {
 };
 
 constexpr float InkThreshold = .36f;
+
+// The surfaces of a car. Each has a thin copy for a car that fades close to the camera.
+constexpr bool OnCars(Surface Slot) {
+    return Slot == Surface::Plain || Slot == Surface::Glass || Slot == Surface::Letters ||
+           Slot == Surface::Paint || Slot == Surface::Rubber;
+}
 
 template<class T>
 T* OpenAsset(const FString& Name) {
@@ -306,6 +314,29 @@ public:
                    *Material->GetName(), int32(Property));
             Connected = false;
         }
+    }
+
+    // 1 where a car is still there while it fades. The holes move with every picture, so they read as glass.
+    // All parts of a car get the same share from the scene. Its shadow stays whole.
+    Expr* Solid() {
+        auto* Gone = Node<UMaterialExpressionScalarParameter>();
+        Gone->ParameterName = TEXT("Gone");
+        Gone->DefaultValue = 0.f;
+        Gone->bUseCustomPrimitiveData = true;
+        Gone->PrimitiveDataIndex = 0;
+        auto* Holes = Node<UMaterialExpressionCustom>();
+        Holes->Description = TEXT("Holes of a fading car");
+        Holes->OutputType = CMOT_Float1;
+        Holes->Inputs.SetNum(1);
+        Holes->Inputs[0].InputName = TEXT("Gone");
+        Holes->Inputs[0].Input.Connect(0, Gone);
+        Holes->Code = TEXT("return InterleavedGradientNoise(Parameters.SvPosition.xy, View.StateFrameIndexMod8) < Gone ? 0.0 : 1.0;");
+        auto* Whole = Node<UMaterialExpressionConstant>();
+        Whole->R = 1.f;
+        auto* Pass = Node<UMaterialExpressionShadowReplace>();
+        Pass->Default.Connect(0, Holes);
+        Pass->Shadow.Connect(0, Whole);
+        return Pass;
     }
 
     Expr* UV(int32 Index, float U = 1, float V = 1) {
@@ -686,7 +717,7 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
         auto* Mask = G.Sample(Textures.FindChecked(TEXT("Letters")), G.UV(0));
         Mask->MipValueMode = TMVM_MipBias;
         Mask->ConstMipValue = -1;
-        G.Output(MP_OpacityMask, G.Channel(Mask));
+        G.Output(MP_OpacityMask, G.Multiply(G.Channel(Mask), G.Solid()));
         // Painted labels and license plates have no lamp of their own.
         Intensity = G.AtLeast(G.Scale(Intensity, 2.4f), 1.1f);
     } else if (Slot == Surface::Plain) {
@@ -694,6 +725,7 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
     } else if (Slot == Surface::FacadeA || Slot == Surface::FacadeB || Display) {
         Intensity = G.Scale(Intensity, 2.2f);
     }
+    if (OnCars(Slot) && !Letters) G.Output(MP_OpacityMask, G.Solid()); // Only its thin copy uses it.
     Expr* LampColor = Tint;
     if (Slot == Surface::FacadeB) {
         // Office glazing tints reflected daylight more than room light.
@@ -941,6 +973,15 @@ int32 UAuthorCityCommandlet::Main(const FString&) {
         UMaterial* Material = OpenAsset<UMaterial>(FString::Printf(TEXT("M_NS_%d"), Index));
         if (!Material || !BuildMaterial(Material, static_cast<Surface>(Index), Textures)) return 1;
         Assets.Add(Material);
+        if (!OnCars(static_cast<Surface>(Index))) continue;
+        auto* Thin = OpenAsset<UMaterialInstanceConstant>(FString::Printf(TEXT("M_NS_Thin_%d"), Index));
+        if (!Thin) return 1;
+        Thin->PreEditChange(nullptr);
+        Thin->SetParentEditorOnly(Material);
+        Thin->BasePropertyOverrides.bOverride_BlendMode = true;
+        Thin->BasePropertyOverrides.BlendMode = BLEND_Masked;
+        Thin->PostEditChange();
+        Assets.Add(Thin);
     }
 
     UMaterial* Beam = OpenAsset<UMaterial>(TEXT("M_NS_LowBeam"));

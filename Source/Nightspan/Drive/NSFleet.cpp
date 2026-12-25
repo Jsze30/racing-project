@@ -9,9 +9,10 @@ void playerLights(std::vector<Lamp>& lamps, const Vehicle& v, const Frame& body)
     const Spec& s = spec(v.model);
     for (float side : {-1.f,1.f}) {
         const V3 head = s.head;
-        // Each 12 degree cone covers 0.137 sr, about 12,000 cd per lamp.
-        const V3 aim = unit(body.vector({1,.016f*side,-.029f}));
-        lamps.push_back({body.point({head.x,side*head.y,head.z}),0xfff2de,90,1650*v.damage.transmission({head.x,side*head.y}),aim,12});
+        // Each 12 degree cone covers 0.137 sr, about 12,000 cd per lamp. The lamps of a bike sit twice as high and
+        // side by side. Their wider cones, aimed lower, light the road as brightly from 6 m on: 0.308 sr, 8,000 cd.
+        const V3 aim = unit(body.vector(s.bike ? V3{1,.02f*side,-.039f} : V3{1,.016f*side,-.029f}));
+        lamps.push_back({body.point({head.x,side*head.y,head.z}),0xfff2de,90,(s.bike ? 2500 : 1650)*v.damage.transmission({head.x,side*head.y}),aim,s.bike ? 18.f : 12.f});
     }
     const V3 stop = s.stop;
     if (v.gear > 0 || v.braking) {
@@ -251,7 +252,7 @@ std::size_t movingScene(Tile& out, Mesh& hardware, const City& city, const Vehic
     const Geo body{hardware,player.body()};
     const Spec& s = spec(player.model);
     contactPatch({out.mesh,pose(player.p,player.yaw)},city,s.length,s.width,&player);
-    movingParts(body,player,time);
+    movingParts(body,player,daylight<.5f);
     if (cockpit || s.bike) liveCabin(body,player,cockpit);
     if (player.model == Model::Kite) kiteSuspension(body,player);
     if (player.model == Model::Wraith) wraithSuspension(body,player);

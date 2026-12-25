@@ -42,6 +42,13 @@ void RoomBridge::receive(Game& game) {
     }
     if (!link) return;
 
+    // First the messages, then who is here: nobody's first words may come from a seat that is still empty.
+    constexpr std::uint32_t largest = 16384;
+    buffer.resize(largest);
+    std::uint8_t from = 0;
+    while (const auto size = nightspan_room_receive(link,&from,buffer.data(),largest))
+        room.inbox.push_back({from,false,{buffer.begin(),buffer.begin()+size}});
+
     RoomStatus status{};
     nightspan_room_poll(link,&status);
     room.phase = Room::Phase(std::min<std::uint8_t>(status.phase,Room::Failed));
@@ -51,12 +58,6 @@ void RoomBridge::receive(Game& game) {
     room.direct = status.direct;
     std::copy(std::begin(status.ping),std::end(status.ping),room.ping.begin());
     std::copy(std::begin(status.code),std::end(status.code),room.code.begin());
-
-    constexpr std::uint32_t largest = 16384;
-    buffer.resize(largest);
-    std::uint8_t from = 0;
-    while (const auto size = nightspan_room_receive(link,&from,buffer.data(),largest))
-        room.inbox.push_back({from,false,{buffer.begin(),buffer.begin()+size}});
     if (!room.together() && !room.opening()) close();
 }
 

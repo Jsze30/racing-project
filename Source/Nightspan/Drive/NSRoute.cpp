@@ -94,7 +94,7 @@ static float firstExitSeconds(const City& city, int node, const Road& in, const 
     return changeSeconds;
 }
 
-static void appendRouteSpan(Route& route, const Road& road, float begin, float end) {
+void appendRouteSpan(Route& route, const Road& road, float begin, float end) {
     if (begin < end) {
         auto it = std::upper_bound(road.arc.begin(), road.arc.end(), begin);
         for (; it != road.arc.end() && *it < end; ++it)

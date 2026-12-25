@@ -21,7 +21,7 @@ enum class Action : std::uint8_t {
 };
 // The icons of the city atlas: a course, a ramp or a friend by its index.
 constexpr bool mapEvent(Action kind) {return kind==Action::MapRace || kind==Action::MapJump || kind==Action::MapFriend;}
-constexpr float GarageWidth=348.f, RaceWidth=400.f;
+constexpr float GarageWidth=348.f, RaceWidth=400.f, ResultHead=112.f;
 constexpr float garageInset(float width) { return .04f*width; }
 constexpr int GarageShortcuts = int(Action::Pick9) - int(Action::Pick1) + 1;
 struct Lens {
@@ -60,7 +60,7 @@ struct Rig {
     void update(const Vehicle& v,const City& city,const Controls& controls,Screen screen,View view,float dt);
     void followFall(const Vehicle& v,bool begin,bool switchView,float dt);
 };
-struct Destination {std::string_view name; V3 p; int seat=-1; /* Of the friend it stays with. */};
+struct Destination {std::string name; V3 p; int seat=-1; /* Of the friend it stays with. */};
 const std::array<Destination,ZoneNames.size()>& destinations();
 struct Navigation {
     static constexpr int Custom=int(ZoneNames.size())+1; // After the districts and the row that clears the active route.
@@ -100,18 +100,26 @@ struct Phone {
 // before each frame, and sends then clears outbox after it.
 struct Room {
     enum Phase : std::uint8_t { Starting, Open, Joining, Joined, NotFound, Full, Outdated, Lost, NoNetwork, Failed, Alone };
-    static constexpr int Seats=8, CodeLength=6;
+    static constexpr int Seats=8, CodeLength=6, NameLength=12;
     static constexpr bool StreetCars=true; // False keeps the streets empty while friends are here.
     static constexpr std::uint8_t Everyone=255;
-    static constexpr std::uint32_t Version=6; // Raise whenever a message, a road or a course changes. Only equal versions meet.
+    static constexpr std::uint32_t Version=7; // Raise whenever a message, a road or a course changes. Only equal versions meet.
     static constexpr std::string_view Alphabet="346789ACDEFGHJKMNPQRTUVWXY"; // Codes leave out what is easily misread.
     static constexpr std::uint16_t Silent=65535; // The ping of a friend who has stopped answering.
     // One per seat, clear of the yellow, coral and cyan the instruments already use.
     static constexpr std::array<RGB,Seats> colors{0x5a9cff,0xff6fb5,0x5fd96a,0xb48cff,0xff9a3c,0xcdea4e,0x3bcbe0,0xff5450};
-    static const std::string& name(int seat) {
+    // Whoever gave no name, and everyone where names don't belong, such as the phone.
+    static const std::string& plain(int seat) {
         static const std::array<std::string,Seats> names{"Player 1","Player 2","Player 3","Player 4","Player 5","Player 6","Player 7","Player 8"};
         return names[seat];
     }
+    std::optional<std::string> mine{}; // The player's own name, kept in the settings. None before the first time they were asked.
+    std::array<std::string,Seats> names{}; // What friends call themselves, empty until they have told.
+    const std::string& name(int seat) const {
+        const std::string& given=seat==self && mine ? *mine : names[seat];
+        return given.empty() ? plain(seat) : given;
+    }
+    static std::string legible(std::string_view text,bool typing=false); // What every font here has of it, in the length of a name.
     Phase phase=Alone;
     int session=0; // Changes with every host, join and leave, so the Mac side knows to reconnect.
     double clock=0; // Seconds, the same on every Mac.
@@ -133,9 +141,10 @@ struct Room {
     // The rest belongs to the game. What a race or Chase starts from.
     struct Plan {
         std::uint8_t mode=0,course=0,duration=0,model=0,traffic=0;
+        std::uint8_t head=0; // Head start of a Chase in seconds.
         std::int8_t skill=0;
         std::int8_t runner=-1; // Seat that everyone else hunts.
-        bool intro=true;
+        bool intro=true,repair=true;
         Spawn origin{};
     };
     // The event the host started last, kept even by a Mac that has left it.
@@ -243,10 +252,10 @@ struct Race {
     std::uint8_t event=0;
     double go=0; // Shared time of GO.
     Handling rules{}; // The host's, used by everyone during the event.
-    Handling even{}; // The same for the player's own car, raised to the pace of the quickest one among friends.
+    Handling even{}; // The same with the best abilities of all friends' cars.
     int foe=0; // Rival the Chase instruments point at.
     std::array<std::uint8_t,Field> grid{0,1,2,3,4,5,6,7,8}; // Starting place of each rival, then the player's.
-    static constexpr std::array<int,3> minutes{1,5,10};
+    static constexpr std::array<int,4> minutes{1,3,5,10};
     int duration=0;
     static constexpr int Endless=int(minutes.size()); // No time limit, alone against the computer.
     bool endless()const{return tag() && !company && !event && duration==Endless;}
@@ -256,7 +265,7 @@ struct Race {
     bool closed=false; // The course is a race track of its own, which street traffic cannot enter.
     Traffic::Density& density() {return tag() ? chaseTraffic : traffic;}
     Traffic::Density density() const {return tag() ? chaseTraffic : closed ? Traffic::Density::Off : traffic;}
-    float limit()const{return !endless() ? 60.f*minutes[std::min(duration,Endless-1)] : mode==Mode::Chase ? 60+Reward*float(caught) : 1.e6f;}
+    float limit()const{return !endless() ? 60.f*minutes[std::min(duration,Endless-1)] : mode==Mode::Chase ? 120+Reward*float(caught) : 1.e6f;}
     Spawn origin{}; // Where it was called, and where leaving it returns to.
     Spawn line{};   // Start line, on the road's centre.
     bool tagged=false,timedOut=false;
@@ -265,16 +274,19 @@ struct Race {
     bool won()const{return endless() ? record : tag() ? (mode==Mode::Chase ? tagged : timedOut) : solo() ? record : place==1;}
     std::shared_ptr<Ground> ground{};
     static constexpr std::array<std::string_view,5> levels{"Rookie","Club","Sport","Expert","Elite"};
-    static constexpr int Off=-1,Ghost=-2; // Off leaves only people on the grid. Ghost adds the own best run to it.
-    int lowest()const{return tag() ? 0 : company ? Off : Ghost;}
+    static constexpr int Off=-1; // Leaves only people on the grid.
+    int lowest()const{return tag() ? 0 : Off;}
     static constexpr float Perfect=1.5f; // The pace of a driver who uses all that the car has.
     // How long the opponent from this place on the grid takes, as a share of the best that the player's own car can do.
-    // The quickest one starts in front, so they are met one after the other. Getting past them all costs some seconds,
-    // however long the course is. Those come on top.
-    static float par(int skill,int place,float best) {
-        constexpr std::array<float,5> quickest{1.27f,1.19f,1.11f,1.055f,1.02f},crowd{20.f,5.f,4.f,4.f,5.f};
+    // The quickest one starts in front, so they are met one after the other. Drivers lose their time in bends, so what
+    // counts is how much of the best time the bends of the course take. Beginners need some seconds to get past them all.
+    static float par(int skill,int place,float best,float bends) {
+        constexpr std::array<float,5> always{1.2f,1.07f,1.02f,1.02f,1.01f},bent{.53f,.46f,.4f,.22f,.15f},crowd{8.f,4.f};
         const auto level=std::size_t(std::max(0,skill));
-        return quickest[level]+(skill>0 ? .02f : .04f)*float(place)/float(Field-2)+crowd[level]/std::max(90.f,best);
+        float quickest=always[level]+bent[level]*bends+crowd[level]/best;
+        quickest=std::max(quickest,1.08f-.01f*float(level)); // Without any bend each level is still quicker than the one below.
+        if (level==4) quickest=std::min(quickest,1.02f+5.f/std::max(90.f,best)); // The best lose a few seconds, however long the course is.
+        return quickest+(skill>0 ? .02f : .04f)*float(place)/float(Field-2);
     }
     struct Progress {
         float distance=0; // Cumulative metres. Negative behind the stripe on the grid.
@@ -340,12 +352,14 @@ struct Race {
     float best=0; // What the player has to beat here, or zero without an earlier result.
     bool record=false; // This result did.
     struct {
+        bool on=true; // Chosen in the setup.
         Records::Path path; // Of the best run, empty without one or with anybody else on the course.
         Vehicle car{},previous{};
     } ghost{};
     std::uint8_t cuts=0; // Those of the player when the last pose was noted.
     Traffic::Density quietest=Traffic::Density::Busy; // Traffic turned down on the way counts for the whole run.
     int course=-1,skill=2,place=Field;
+    bool repair=true; // Damage only shows and can be mended. Otherwise it counts to the end.
     Model choice=Model::Kestrel;
     bool active=false,offCourse=false;
     Model pacer=Model::Kestrel; // The quickest car of all friends in an event.
@@ -357,8 +371,14 @@ struct Race {
     Race fresh()const; // Same settings, no event.
     // Both cars start on the same line. The runner leaves first, and the
     // clock only starts once the hunter may go.
-    static constexpr float HeadStart=5,Intro=3.8f,Swing=2.f,Leave=.55f,Results=2.8f;
-    float headStart()const; // Depends on the level against the computer.
+    static constexpr float Intro=3.8f,Swing=2.f,Leave=.55f,Results=2.8f;
+    static constexpr std::array<std::uint8_t,4> Heads{3,5,10,15};
+    float head=0; // Seconds the runner leaves earlier, as chosen. Zero for the usual.
+    float usualHead()const; // Depends on the level against the computer.
+    std::set<float> heads()const {std::set<float> all(Heads.begin(),Heads.end()); all.insert(usualHead()); return all;} // To choose from.
+    float headStart()const{return !tag() ? 0.f : waited+(head>0 ? head : usualHead());}
+    static constexpr float Grace=3; // Seconds a hunter of the computer waits at most for a player who still stands on the line. Caught within as many more is no result.
+    float waited=0; // How long it did.
     float launch()const{return mode==Mode::Chase ? headStart() : 0.f;} // When the player may go.
     bool again=false; // Another go at the same event, with a shorter wait. Friends keep the full count.
     float beat()const{return again && launch()<=0 ? .6f : 1.f;} // Seconds for each count. A head start is always in real ones.
@@ -369,17 +389,19 @@ struct Race {
     float still=0; // Seconds of it in which the player of an endless escape only stood there.
     float lasted()const{return std::max(0.f,clock()-still);}
     static constexpr float Reach=200,Patience=10; // In an endless chase, metres to a runner and seconds beyond them until it has got away.
-    float slipping=0; // Seconds out of reach. They run back while the player gains on the runner from less than twice as far. Below zero, one has just got away.
+    float slipping=0; // Seconds out of reach. They run back while the player gains on the runner from less than three times as far. Below zero, one has just got away.
     int called=0; // The place the instruments show. It follows once another one has held for a moment.
     float holding=0;
     float over=0; // Seconds since the player finished. The world runs on behind the results.
     int field()const{return 1+int(std::count_if(rivals.begin(),rivals.end(),[](const Rival& r) {return r.placed();}));}
     // A Chase in a room has no computer driver.
-    enum class Setup : std::uint8_t { Role, Course, Vehicle, Color, Skill, Limit, Traffic };
+    enum class Setup : std::uint8_t { Role, Course, Vehicle, Color, Skill, Ghost, Limit, Head, Repair, Traffic };
     std::vector<Setup> setupRows()const{
         std::vector rows{tag() ? Setup::Role : Setup::Course,Setup::Vehicle,Setup::Color};
         if (!company || !tag()) rows.push_back(Setup::Skill);
-        if (tag()) rows.push_back(Setup::Limit);
+        if (!company && !tag()) rows.push_back(Setup::Ghost);
+        if (tag()) rows.insert(rows.end(),{Setup::Limit,Setup::Head});
+        rows.push_back(Setup::Repair);
         if ((tag() || !closed) && (!company || Room::StreetCars)) rows.push_back(Setup::Traffic);
         return rows;
     }
@@ -420,6 +442,7 @@ struct Game {
     void hostRoom();
     bool joinRoom(std::string_view code); // False if it can't be a code.
     void leaveRoom();
+    void rename(std::string_view name); // Tells friends too.
     const Vehicle* friendCar(int seat)const; // Null for the player and for a seat nobody drives in.
     bool friendRacing(int seat)const {return !room.event.over && ((room.event.racing>>seat)&1);}
     // What friends are about to start or already in, as long as the player can still join.
@@ -430,9 +453,12 @@ struct Game {
     void followFriends();
     bool friendArrows=true; // Point to every friend while driving, not only name the cars close by.
     std::optional<std::string> codeEntry{}; // The code being typed, while there is one.
+    std::optional<std::string> nameEntry{}; // The player's name while it is being typed.
+    int nameRow()const {return int(roomRows().size())+room.self;} // Among the rows of friends, which follow the buttons.
     bool requestCopy=false,requestPaste=false;
     void typeCode(std::string_view text); // Adds what belongs in a code.
-    void pasteCode(std::string_view text);
+    void typeName(std::string_view text); // A backspace takes the last letter back.
+    void paste(std::string_view text);
     std::vector<Action> roomRows()const; // What the buttons of the Play together screen do now.
     void roomAction(Action command);
     void startRace(bool intro=false); // In a room, starts it for everyone.
@@ -643,8 +669,6 @@ void invitation(Canvas& canvas,const Game& game,V2 topLeft,float height,float al
 void friendTags(Canvas& canvas,const Game& game); // Clear of every pane already on the canvas.
 std::string raceTime(float seconds);
 Model quickest(const Course& course,std::span<const Model> field,const Handling& rules,float wet);
-// The rules for one car, with power, brakes, grip and top speed raised to the pace of another.
-Handling evenly(const Course& course,Model car,Model pacer,const Handling& rules,float wet);
 std::string raceSplit(float seconds); // With its sign.
 V2 raceMap(Canvas& canvas,const Game& game,V2 bottomLeft);
 void raceHud(Canvas& canvas,const Game& game);
@@ -656,6 +680,7 @@ int trafficTarget(const City& city,const Vehicle& player,Traffic::Density densit
 void rank(Race& race); // Finds out the place of the player.
 bool chaseLane(Game& game,Race::Rival& r,V3 middle,int reach,const std::function<float(const Spawn&)>& cost,const std::function<bool(const Spawn&)>& fits={});
 V2 rivalRoom(const Course& course,bool bike,float distance);
+float straightOn(const City& city,int road,float s,bool along,float most,Spawn* end=nullptr); // Metres before everybody has to turn off, up to this many. Also the lane there.
 // Seconds from this place on the grid to the finish, for a driver of this pace alone on the road.
 float raceSeconds(const Course& course,const Spec& s,const Handling& handling,float wet,float pace=Race::Perfect,float grid=0,
                   decltype(&cornerLimit) corner=cornerLimit);

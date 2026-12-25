@@ -26,10 +26,10 @@ On a controller, use **RT** for power, the **left stick** to steer and **LT** to
 Ease left onto Ferry Street and open the [City atlas](#city-atlas) with **M** or **D-pad right**.
 Select **Highbank**, press **F** or **A** to set a pin, then close the map to follow directions to the old beacon.
 
-Tap **Space** in a turn to step the rear tires out.
+Tap **Shift** in a turn to step the rear tires out.
 Hold both and the tail swings out further and further, on cars and motorcycles, until you spin.
 Straighten the wheel to hold the drift, or countersteer to catch it.
-Let go of **Space** with **W** held and you shoot off where the nose points.
+Let go of **Shift** with **W** held and you shoot off where the nose points.
 
 ## Street races
 
@@ -39,18 +39,21 @@ The 22 routes range from a market sprint in Lantern to a 16 km run from Crown to
 Twelve races finish across town, five loop back to the start once and three run for two laps.
 The other two run at [Sable Speedway](#skyport-and-sable-speedway), seven laps of the oval or three of the infield circuit, with no traffic.
 Check the route and its difficulty, then compare the top speed, acceleration, braking and cornering of each vehicle and pick its color.
-Set rival skill from Rookie to Elite.
-Choose **Your ghost** instead to chase your own best run, or **Off** to drive alone against the clock.
+Set rival skill from Rookie to Elite, or **Off** to drive alone against the clock.
+With **Your ghost** on, a see-through car drives your best run on that course with the same vehicle and traffic.
 Nightspan keeps your best time on each course for every vehicle and traffic level, and each gate shows how far ahead of it or behind it you are.
 You face eight cars or eight motorcycles to match your vehicle.
 They drive the vehicles closest to yours in pace on that route, each with its own power, grip and brakes.
 Skill decides how well they drive and never adds speed.
-On most routes the best of them takes about 45% longer than a perfect run in your own car on Rookie, and about 6% longer on Elite.
+On most routes the best of them takes about 45% longer than a perfect run in your own car on Rookie, and about 5% longer on Elite.
+The fewer bends a route has, the less time they lose.
+With street traffic they take another 4 to 7%.
 They earn [nitro](#nitro) by the same rules as you.
 Rookies burn it at once, the best save it for a straight.
 They use the oncoming lane to get past you or a slow car, and get themselves back on the road after a crash without skipping a checkpoint.
 A check marks each skill level you have won on a course, and the bars under its flag on the atlas fill up with them.
 Choose **Off**, **Light**, **Moderate** or **Busy** for street traffic.
+On roads with a single lane each way, street cars only drive the way the race goes, and they stay off its one-lane ramps.
 Races, Chase and free drive keep separate traffic levels.
 Open **Settings** before the start or from the pause menu to adjust handling, graphics, instruments, time, weather and traffic or connect a phone.
 Press **Esc** to return to your event.
@@ -63,6 +66,7 @@ Mint arrows on the road mark your line.
 The top left corner shows the next turn or the next gate and how far away it is.
 The translucent course map turns with your vehicle and shows the way to the next gate in yellow, the gates behind you in mint and all eight rivals.
 Hold **Backspace** to recover, press **Y** to restart, or use **Esc** to resume, restart or leave the race.
+Recovering also clears the street cars that stand in your way.
 Crossing the line slows the moment down with your place and time, then opens the results with everyone's gap to you.
 Press **Space** to go straight to the results and once more to race again.
 Another go at the same race has a faster countdown.
@@ -72,11 +76,13 @@ After a win you can move up to the next skill level right there.
 
 Press **J** on the road or choose **Chase** in the pause menu.
 Use **W / S** to pick a row, **A / D** to change it and **Space** to confirm.
-Choose a vehicle, skill level, traffic level and a limit of 1, 5 or 10 minutes, or Endless.
+Choose a vehicle, skill level, traffic level, head start and a limit of 1, 3, 5 or 10 minutes, or Endless.
 Your opponent drives the same model in a different finish.
-On Expert and Elite, one who hunts you has the quicker car, so you have to drive better.
+On Elite, one who hunts you has a little more pull and grip, but the same top speed.
 Opponents cut across open ground, use the oncoming lane and drive on within seconds of a crash.
-You both start on the same line, and whoever is being chased leaves up to three seconds earlier, depending on the level.
+You both start on the same line, and whoever is being chased leaves first.
+The head start is 3 seconds in **Chase**, half a second in **Escape** and 5 seconds among friends, unless you choose another one of up to 15 seconds.
+Each head start has its own best result.
 In **Escape**, you go first and keep clear until the timer reaches zero.
 In **Chase**, catch your rival and make contact before the clock runs out.
 In an endless **Escape** another hunter joins every 45 seconds, each better than the last, and the time you stay on the move is your score.
@@ -122,8 +128,10 @@ Everyone else sees its name on the screen and presses **Enter** to join.
 It starts as soon as you are all in, or after ten seconds with those who are.
 You can also join later, a race right behind your friend and a Chase as one more hunter.
 In Chase, one of you runs and the others hunt.
-You see each other as Player 1 to Player 8, and Nightspan never sends your name or the name of your Mac.
-In a race with friends every car is raised toward the pace of the quickest one, so nearly any of them can win.
+Type a name of up to twelve characters at the top of **Play together**, or in your own line of the list once the room is open.
+Without one, you are Player 1 to Player 8.
+Only the friends in your room see it, and Nightspan never sends the name of your Mac.
+In a race with friends every car gets the best push, grip, brakes and top speed of all your cars, so any of them can win.
 The quicker you were last time, the further back you start in the next race.
 The room closes when its host leaves, and a race that is running goes on against the computers.
 
@@ -156,7 +164,7 @@ Where roads overlap, check the road name and elevation and press **L** to cycle 
 | Set pin | F | A |
 | Clear route | X | LB |
 | Close map | Esc | B |
-| Teleport to the selection | Space | X |
+| Teleport to the selection | Space or double-click | X |
 
 ## Phone controller
 
@@ -168,9 +176,8 @@ The page loads from the Nightspan site and sends steering and pedal input direct
 The controller opens in landscape and starts driving automatically.
 Hold the phone sideways and tilt to steer, or slide along a pedal if motion is unavailable.
 Level landscape stays straight ahead even if the browser rotates during a sharp turn.
-Hold anywhere on the right pedal for full power or on the left pedal to brake and reverse.
-Hold the handbrake below the left pedal to drift.
-Slide your thumb from the gas down onto the bottle for nitro, and back up to save the rest.
+The right thumb holds **Gas**.
+The left thumb holds **Brake**, also for reverse, and slides up to **Handbrake** or **Nitro** without lifting.
 If sensor readings stop, the controller retries automatically.
 You can still steer by sliding sideways on a held pedal or across the steering scale.
 Tap **Repair** to fix the vehicle while driving, just like **Q** on the Mac.
@@ -181,7 +188,7 @@ After a break in the Wi-Fi, a call or a reload the same phone gets back in witho
 
 ## Nitro
 
-Hold **Shift** for a strong push and a little more top speed.
+Hold **Space** for a strong push and a little more top speed.
 A full bottle burns for about four seconds.
 Drifts, near misses, the slipstream of a car ahead, clean landings and a perfect start fill it.
 In a Chase, holding out right in front of a hunter fills it too.
@@ -216,8 +223,8 @@ When you leave the menu, Nightspan saves each **Fixed** setting for your next dr
 | --- | --- | --- |
 | Accelerate, brake, steer | W, S, A / D or arrows | RT, LT, left stick |
 | Reverse or drive | Hold S or W through the stop | Release RT, stop, hold LT and tap X |
-| Handbrake or drift | Space | A |
-| [Nitro](#nitro) | Hold Shift | Hold LB |
+| Handbrake or drift | Shift | A |
+| [Nitro](#nitro) | Hold Space | Hold LB |
 | Enter a street race at a yellow flag | Space | A |
 | [Race](#street-races) | K | Pause menu |
 | [Chase](#chase) | J | Pause menu |
@@ -308,6 +315,8 @@ Crashes can dent panels and scrape paint on both your vehicle and traffic.
 Hard hits can break tires, dislodge a hood or start a fire.
 Damage affects steering, grip and power until you repair with Q.
 In a race or Chase it only shows, so a crash costs you no more than the time it takes.
+Turn **Repair** off in the setup, and damage counts there until the end, even after a reset.
+Among friends, whoever starts the event decides for everyone.
 Stop signs, benches, meters, drinks and ice machines and most other street props break loose when you hit them.
 Trees, street-name signs, traffic signals and walls stay put.
 Damaged traffic and broken props recover once you leave them out of view.

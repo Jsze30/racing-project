@@ -48,6 +48,7 @@ Multiply by throttle, both ratios and 0.93 efficiency, slew to demand over the l
 Upshift at 96% of limit in 75 ms (45 ms on Kite), keeping 70% of the torque through two clutches or none on SVJ and the sport bikes, holding the new gear for at least 0.35 s.
 Downshift below 48% of limit or above 70% throttle if the lower gear yields at least 10% more wheel torque and stays below 90% of limit.
 Require the rpm guard on every downshift and hold gear during ABS intervention or driven wheelspin.
+While a car leans on another one, shift by rpm alone and bring every driven wheel exactly to its slip peak instead of letting it spin on the spot.
 Use the [direction interlock](driving.md#controls) below 0.5 m/s with brake held and throttle released, limiting reverse to 5 m/s for cars and walking assist to 1.5 m/s for bikes.
 
 ## Contact, pitch and roll
@@ -87,11 +88,13 @@ Multiply available wheel torque by front share for the front axle and its comple
 Split service demand `1.2 mg × brake` by measured front and rear normal loads, then by wheel load within each axle, skipping unloaded wheels.
 Blend lift-off linearly to zero by 15% throttle and below 2 m/s, and fade it out in proportion to brake pressure so the first touch of the pedal still slows the car.
 Give car tires 1.08 times their dry μ along the tread, and another 1.11 under drive.
+Give motorcycle tires 2.3 times their μ under drive, so that they get away before any car.
 Let the driven tires chirp up to 1 m/s, then hold them at peak slip until 9 m/s with torque to spare for the engine's own inertia.
 Apply lift only to driven axles and replace up to the listed lift amount of service braking there with regeneration on electric and hybrid drives.
 Limit each wheel's longitudinal demand to `sqrt(max(0,(μ Fz)²−Fy²))` using previous lateral force, reserving a further 8% on leaned bikes.
 Above 2 m/s cut individual brake or drive gain by 0.12 per step beyond peak braking or driving slip respectively and restore 0.025 per step below 80% of peak.
-Reduce regeneration with ABS and illuminate brake lamps for any brake input or delivered regeneration above 1.3 m/s² equivalent deceleration.
+Reduce regeneration with ABS.
+Light the brake lamps for the brake or the handbrake only, never for lifting off.
 On handbrake input cut rear drive and request rear brake torque of 1.4 × static rear load × rear radius, bypassing rear ABS and the longitudinal demand cap.
 With the tail more than 6° out and power on, spin the locked rear tires faster than the road instead, so they push across the path with `1.5 sin²(tail)` of their grip and stop dragging.
 While the handbrake is held, let steering into the turn swing the tail out at 1.6 rad/s, slowing to 0.95 at 50°, hold the angle without steering and bring it back at up to 2.5 rad/s against it.

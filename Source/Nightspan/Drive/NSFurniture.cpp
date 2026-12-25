@@ -9,6 +9,7 @@ constexpr Mat poleEnamel{0x364751,.33f,.44f};
 constexpr Mat brassBand{0xd69c53,.36f,.52f};
 constexpr Mat signalBlack{0x182027,.46f,.18f};
 constexpr Mat poleSteel = steel(0x95a4aa,.39f);
+constexpr Mat bareAluminium = steel(0xaab3b5,.54f);
 constexpr V3 readAcross{0,1,0};
 // Reach below the recessed terrain even where a crown fades out near a crossing.
 constexpr float footing=-.38f;
@@ -473,8 +474,13 @@ float highwayWidth(std::string_view label) {
 Mat guidePanel(Geo g,float width,float height,bool local,int detail) {
     const Mat field=local ? lit(0xffefce,.52f) : lit(0x103f37,.43f);
     const Mat ink=local ? signalBlack : lit(0xf5fff5,1.65f);
-    g.box({.06f,0,0},{.12f,width,height},field);
+    // Printed on the front only. The back is bare extrusions, clamped to two uprights.
+    const V3 side{0,.5f*width,0},rise=Up*(.5f*height);
+    g.quad(-side-rise,rise-side,side+rise,side-rise,field);
+    g.box({.065f,0,0},{.11f,width,height},bareAluminium);
     if (!detail) {
+        const int seams=int(height/.35f);
+        for (int i=1;i<seams;++i) g.box({.125f,0,height*(float(i)/seams-.5f)},{.016f,width,.022f},poleSteel);
         for (float sign:{-1.f,1.f}) {
             const float edge=sign*(width*.5f-.085f);
             g.box({-.01f,edge,0},{.024f,.035f,height-.14f},ink);

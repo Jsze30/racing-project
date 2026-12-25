@@ -265,9 +265,10 @@ void Records::save() {
 }
 
 // What a Chase is measured by.
-static std::string_view score(const Race& race) {
+static std::string score(const Race& race) {
     const bool chase=race.mode==Race::Mode::Chase;
-    return race.endless() ? (chase ? Caught : Lasted) : chase ? Catch : Escape;
+    const std::string name{race.endless() ? (chase ? Caught : Lasted) : chase ? Catch : Escape};
+    return race.head>0 && race.head!=race.usualHead() ? name+" "+std::to_string(int(race.head)) : name; // Another head start counts on its own.
 }
 
 float Game::chaseBest() const {return records.score(score(race),race.skill);}
@@ -280,7 +281,7 @@ void Game::raceMark() {
     if (race.tag()) race.best=chaseBest();
     else if (const auto* run=records.best(city->courses[race.course],race.choice,race.quietest)) {
         race.best=run->time;
-        if (race.skill!=Race::Ghost) return;
+        if (!race.ghost.on) return;
         auto& ghost=race.ghost;
         ghost.path=records.ghost(city->courses[race.course],race.choice,race.quietest);
         ghost.car=ghost.previous=player;
@@ -341,7 +342,7 @@ void Game::raceRecord() {
     const float time=race.player.finish;
     if (race.tag()) {
         const bool chase=race.mode==Race::Mode::Chase,least=chase && !race.endless();
-        if (chase && !race.tagged && !race.caught) return;
+        if (chase ? !race.tagged && !race.caught : time<Race::Grace) return;
         const float value=chase && race.endless() ? float(race.caught) : time;
         race.record=better(value,race.best,least);
         records.scored(score(race),race.skill,value,least);

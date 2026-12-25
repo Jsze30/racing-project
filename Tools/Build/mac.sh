@@ -61,6 +61,9 @@ author_materials() {
     for i in {0..18}; do
         test -s "Content/Generated/M_NS_$i.uasset"
     done
+    for i in 0 7 9 10 11; do
+        test -s "Content/Generated/M_NS_Thin_$i.uasset"
+    done
 }
 
 verify_app() {

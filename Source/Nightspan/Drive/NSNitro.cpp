@@ -111,7 +111,7 @@ void earnNitro(Game& game,Vehicle& car,const Vehicle& before,float dt) {
     }
     const float speed=len(car.velocity.xy()),hang=std::abs(car.tail());
 
-    // A drift counts from Space letting the tail go until the tires bite. A touch or a spin costs all of it.
+    // A drift counts from the handbrake letting the tail go until the tires bite. A touch or a spin costs all of it.
     if (car.driftTime>0) {
         if (touched || hang>1.4f) owed.drift=-1;
         else if (owed.drift>=0 && hang>.25f && hang<1.2f)

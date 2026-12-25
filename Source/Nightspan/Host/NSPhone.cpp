@@ -58,7 +58,7 @@ void PhoneController::update(Game& game, Controls& input, bool focused) {
     if (over) {
         more |= race.event && game.room.together() ? 5 : 1;
         for (const Action row : race.resultRows()) more |= row==Action::NextRace ? 2 : row==Action::NextLevel ? (race.skill+1)<<5 : 0;
-    }
+    } else if (race.active && !race.repair) more |= 2; // No button for it.
     // A friend's race or Chase, from any screen of the game.
     const auto call = game.invitation();
     const bool joinable = focused && !pairing && call && !call->joined;

@@ -769,7 +769,8 @@ float City::driveHeight(V3 p, const Hit& hit, V2* slope) const {
         (hit.distance>road.halfWidth || hit.s==0 || hit.s==road.length() || apron(road)) &&
         curbSupport(*this,p,hit,0,height,slope)) return height;
     const float edge=hit.distance-road.edgeRadius();
-    if (edge<=0 || (road.maintenanceWalk(hit.s) && edge<=Road::walkWidth) || onReturn(*this,p,hit)) {
+    // Where two roads meet on a bridge, rounding leaves a gap of a tenth of a millimetre.
+    if (edge<=.001f || (road.maintenanceWalk(hit.s) && edge<=Road::walkWidth) || onReturn(*this,p,hit)) {
         if (slope) {
             const V2 along=unit(hit.tangent.xy());
             *slope=along*(hit.tangent.z/std::max(.01f,len(hit.tangent.xy())))
