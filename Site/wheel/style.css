@@ -6,7 +6,7 @@
   --mint: #8cf4ec;
   --amber: #ffca7d;
   --gap: clamp(10px, 4vmin, 30px);
-  --edge: clamp(12px, 5vmin, 42px);
+  --edge: clamp(10px, 3vmin, 32px);
 }
 
 * {
@@ -49,8 +49,8 @@ main::before {
 }
 
 main:has(#wheel:not([hidden]))::before {
-  filter: blur(12px);
-  opacity: .2;
+  filter: blur(14px);
+  opacity: .5;
 }
 
 #welcome {
@@ -80,10 +80,12 @@ svg { display: block; width: 100%; }
 
 button {
   appearance: none;
-  border: 1px solid rgb(230 245 255 / 24%);
-  border-radius: 15px;
-  background: rgb(36 48 60 / 82%);
-  box-shadow: inset 0 1px 1px rgb(255 255 255 / 13%), 0 5px 14px rgb(0 0 0 / 18%);
+  border: 0;
+  border-radius: 18px;
+  background: rgb(214 232 255 / 15%);
+  -webkit-backdrop-filter: blur(24px) saturate(1.3);
+  backdrop-filter: blur(24px) saturate(1.3);
+  box-shadow: 0 8px 26px rgb(0 0 0 / 28%);
   color: inherit;
   font: inherit;
   font-size: clamp(16px, 4.5vmin, 22px);
@@ -95,7 +97,7 @@ button {
 }
 
 button:focus-visible { outline: 3px solid white; outline-offset: 3px; }
-button:enabled:active { background-color: #425463; }
+button:enabled:active { background-color: rgb(214 232 255 / 34%); }
 button:disabled { opacity: .53; }
 
 #start, #join, #action.resume {
@@ -115,94 +117,65 @@ button:disabled { opacity: .53; }
   width: min(100%, 80rem);
   height: min(100%, 40rem);
   display: grid;
-  grid-template-columns: 1fr minmax(142px, 32%) 1fr;
+  grid-template-columns: 1fr minmax(142px, 27%) 1fr;
   grid-template-rows: minmax(0, 1fr);
   gap: var(--gap);
 }
 
-.pedal,
-.pedal:enabled:active {
-  --accent: var(--mint);
-  position: relative;
-  display: block;
-  background: none;
-  border: 0;
-  padding: 0;
-  box-shadow: none;
-  perspective: 680px;
-}
-
 .pedals {
   display: grid;
-  grid-template-rows: minmax(0, 1fr) 28%;
-  row-gap: var(--gap);
+  grid-template: 30% minmax(0, 1fr) / repeat(2, minmax(0, 1fr));
+  gap: var(--gap);
   min-width: 0;
 }
 
-.pedals:has([hidden]) { grid-template-rows: 1fr; }
+/* Older games have no nitro or no handbrake. */
+#brake, #handbrake:has(+ [hidden]) { grid-column: 1 / -1; }
+.pedals:has(#handbrake[hidden]) { grid-template-rows: minmax(0, 1fr); }
+
+.pedal,
+.pedal:enabled:active {
+  --reach: calc(var(--gap) / -2 - .5px);
+  position: relative;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: .15em;
+  padding: 0;
+  border-radius: 28px;
+  background: rgb(214 232 255 / 15%);
+  font-size: clamp(26px, 10vmin, 48px);
+}
+
+.pedal svg { width: 2.3em; color: var(--accent); }
+
+/* A thumb beside a button means the nearest one, up to the edge of the screen. */
+.pedal::before {
+  content: "";
+  position: absolute;
+  inset: var(--reach);
+}
+
+#gas { --accent: var(--mint); }
+#gas::before { inset: -50vmax -50vmax -50vmax var(--reach); }
 #brake { --accent: #ff9e91; }
+#brake::before { inset: var(--reach) var(--reach) -50vmax -50vmax; }
+.pedals:has(#handbrake[hidden]) #brake::before { top: -50vmax; }
 #handbrake { --accent: var(--amber); }
+#handbrake::before { inset: -50vmax var(--reach) var(--reach) -50vmax; }
 #nitro { --accent: #8fc6ff; }
+#nitro::before { inset: -50vmax var(--reach) var(--reach); }
+#handbrake, #nitro { font-size: clamp(14px, 4.6vmin, 25px); }
 
-.pedal > * { pointer-events: none; }
+.pedal.held { background: color-mix(in srgb, var(--accent) 56%, transparent); }
 
-.pedal img {
-  position: absolute;
-  object-fit: contain;
-  transform-origin: center bottom;
-  transition: transform 80ms ease-out;
-  filter: drop-shadow(0 8px 6px #000a);
-}
-
-.pedal.held img,
-#gas:has(+ #nitro.held) img { transform: rotateX(15deg) translateY(4px); }
-
-#brake img { inset: 0 5% auto; width: 90%; height: 85%; object-position: center 74%; }
-#gas img { inset: 0 5% auto; width: 90%; height: 92%; }
-
-#handbrake img {
-  inset: 0 4% auto;
-  width: 92%;
-  height: 84%;
-  transform-origin: 16% 60%;
-  transform: rotate(0deg);
-  transition: transform .12s ease-out;
-}
-
-#handbrake.held img {
-  transform: rotate(-13deg);
-  filter: drop-shadow(0 2px 8px #fbaf5666);
-}
-
-#nitro img {
-  inset: 0 7% auto;
-  width: 86%;
-  height: 78%;
-  transition: transform 80ms ease-out, opacity .2s;
-}
-
-#nitro.held img {
-  transform: translateY(3px) scale(.97);
-  filter: drop-shadow(0 2px 10px #6db4ff99);
-}
-
-#nitro.empty img { opacity: .4; }
-
-.pedal .caption {
-  position: absolute;
-  inset: auto 0 0;
-  color: #e1e8ed;
-  font-size: clamp(12px, 3.8vmin, 19px);
-  line-height: 1.1;
-}
-
-.pedal.held .caption,
-#gas:has(+ #nitro.held) .caption { color: var(--accent); }
+.pedal.held svg { color: white; }
+#nitro.empty:not(.held) { opacity: .5; }
 
 /* What the thumbs need now: the pedals, the keys of a menu or what comes after a race. */
 #wheel:not(.menu) :is(.arrows, #select),
 #wheel:not(.after) > .after,
-#wheel:not(.drive) .pedals,
+#wheel:not(.drive) :is(.pedals, #gas),
 #wheel.after .dash { display: none; }
 
 #wheel.menu :is(.instruments, #repair) { visibility: hidden; }
@@ -230,6 +203,7 @@ button:disabled { opacity: .53; }
 #down svg { transform: rotate(180deg); }
 
 #select { font-size: clamp(22px, 7.5vmin, 38px); }
+#select, #wheel #again { border-radius: 28px; }
 
 #wheel > .after {
   grid-column: 1 / -1;
@@ -278,6 +252,7 @@ button:disabled { opacity: .53; }
 }
 
 .instruments {
+  container-type: inline-size;
   width: min(100%, 20rem);
   display: grid;
   gap: clamp(0px, 4dvmin - 8px, 22px);
@@ -290,7 +265,7 @@ button:disabled { opacity: .53; }
   align-items: center;
   justify-content: center;
   gap: .14em;
-  font-size: min(11dvmax, 25dvmin, 7.5rem);
+  font-size: min(25dvmin, 7.5rem, 41cqw);
   font-variant-numeric: tabular-nums;
   line-height: .94;
 }
@@ -313,8 +288,6 @@ button:disabled { opacity: .53; }
   font-size: 1.95em;
   letter-spacing: 0;
   color: var(--mint);
-  border: 1px solid currentColor;
-  border-radius: .21em;
 }
 
 #steering {
@@ -373,10 +346,9 @@ button:disabled { opacity: .53; }
 @media (max-height: 300px), (max-width: 300px) {
   :root { --edge: 8px; --gap: 8px; }
   .instruments { gap: 0; }
-  .speed { font-size: min(10dvmax, 19dvmin); }
+  .speed { font-size: min(19dvmin, 41cqw); }
   #steering { height: 34px; gap: 2px; }
   .scale svg { height: 12px; }
   #slide { min-height: 36px; height: 36px; font-size: 13px; }
   #steering:has(#slide:not([hidden])) { height: 52px; }
-  .pedal .caption { font-size: 11px; }
 }

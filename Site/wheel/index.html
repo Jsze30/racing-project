@@ -9,8 +9,8 @@
   <title>Nightspan Wheel</title>
   <link rel="icon" href="/icon.png">
   <link rel="stylesheet" href="/type.css">
-  <link rel="stylesheet" href="/wheel/style.css?v=join1">
-  <script type="module" src="/wheel/wheel.js?v=join1"></script>
+  <link rel="stylesheet" href="/wheel/style.css?v=glass2">
+  <script type="module" src="/wheel/wheel.js?v=glass2"></script>
 </head>
 <body>
   <main>
@@ -37,13 +37,17 @@
 
     <section id="wheel" class="drive" aria-label="Driving controls" hidden>
       <div class="pedals">
-        <button id="brake" class="pedal" aria-label="Brake, hold for reverse" disabled>
-          <img src="/wheel/brake.webp" alt="" draggable="false">
-          <span class="caption">Brake / Reverse</span>
-        </button>
         <button id="handbrake" class="pedal" hidden disabled>
-          <img src="/wheel/lever.webp" alt="" draggable="false">
-          <span class="caption">Handbrake</span>
+          <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M128,20A108,108,0,1,0,236,128,108.12,108.12,0,0,0,128,20Zm0,192a84,84,0,1,1,84-84A84.09,84.09,0,0,1,128,212Zm8-136H104A12,12,0,0,0,92,88v80a12,12,0,0,0,24,0V156h20a40,40,0,0,0,0-80Zm0,56H116V100h20a16,16,0,0,1,0,32Z"/></svg>
+          Handbrake
+        </button>
+        <button id="nitro" class="pedal" hidden disabled>
+          <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M143.38,17.85a8,8,0,0,0-12.63,3.41l-22,60.41L84.59,58.26a8,8,0,0,0-11.93.89C51,87.53,40,116.08,40,144a88,88,0,0,0,176,0C216,84.55,165.21,36,143.38,17.85Zm40.51,135.49a57.6,57.6,0,0,1-46.56,46.55A7.65,7.65,0,0,1,136,200a8,8,0,0,1-1.32-15.89c16.57-2.79,30.63-16.85,33.44-33.45a8,8,0,0,1,15.78,2.68Z"/></svg>
+          Nitro
+        </button>
+        <button id="brake" class="pedal" aria-label="Brake, hold for reverse" disabled>
+          <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M216,104v48a88,88,0,0,1-176,0V64a16,16,0,0,1,32,0v56a8,8,0,0,0,16,0V32a16,16,0,0,1,32,0v80a8,8,0,0,0,16,0V48a16,16,0,0,1,32,0v80.67A48.08,48.08,0,0,0,128,176a8,8,0,0,0,16,0,32,32,0,0,1,32-32,8,8,0,0,0,8-8V104a16,16,0,0,1,32,0Z"/></svg>
+          Brake
         </button>
       </div>
       <div class="arrows">
@@ -76,16 +80,10 @@
         </div>
         <button id="repair" disabled>Repair</button>
       </div>
-      <div class="pedals">
-        <button id="gas" class="pedal" disabled>
-          <img src="/wheel/accelerator.webp" alt="" draggable="false">
-          <span class="caption">Gas</span>
-        </button>
-        <button id="nitro" class="pedal" hidden disabled>
-          <img src="/wheel/bottle.webp" alt="" draggable="false">
-          <span class="caption">Nitro</span>
-        </button>
-      </div>
+      <button id="gas" class="pedal" disabled>
+        <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M221.87,90.86a4,4,0,0,0-6.17-.62l-75.42,75.42A8,8,0,0,1,129,154.35l92.7-92.69a8,8,0,0,0-11.32-11.32L197,63.73A112.05,112.05,0,0,0,22.34,189.25,16.09,16.09,0,0,0,37.46,200H218.53a16,16,0,0,0,15.11-10.71,112.28,112.28,0,0,0-11.77-98.43ZM57.44,166.41a8,8,0,0,1-6.25,9.43,7.89,7.89,0,0,1-1.6.16,8,8,0,0,1-7.83-6.41A88.06,88.06,0,0,1,143.59,65.38a8,8,0,0,1-2.82,15.75,72.07,72.07,0,0,0-83.33,85.28Z"/></svg>
+        Gas
+      </button>
       <button id="select">Select</button>
       <div class="after">
         <div>

@@ -407,7 +407,7 @@ function controller(writer, signal, close, motion, startRequested) {
     const transmitting = driving && now >= neutralUntil;
     if (driving) packet.setInt16(2, Math.round(steer * 32767), true);
     if (transmitting) {
-      // One thumb does both, so nitro always comes with the gas.
+      // Nitro alone is full gas as well.
       packet.setUint8(4, gas.pointer === null && nitro.pointer === null ? 0 : 255);
       packet.setUint8(5, brake.pointer === null ? 0 : 255);
     }
@@ -647,27 +647,22 @@ function controller(writer, signal, close, motion, startRequested) {
     return reverseLayout ? innerHeight - event.clientY : event.clientY;
   }
 
-  // Down the pedals, in the direction of the thumb.
-  /** @param {number} x @param {number} y */
-  function vertical(x, y) {
-    if (!portrait.matches) return y;
-    return reverseLayout ? x : innerWidth - x;
-  }
-
-  // The thumb slides from the gas onto the nitro and back without lifting.
-  // Between the two it keeps the pedal it came from.
+  // The left thumb slides between brake, handbrake and nitro without lifting.
+  // Between two of them it keeps the one it came from, and while it steers as well.
   /** @param {PointerEvent} event @param {typeof gas} from */
   function slideFoot(event, from) {
-    const to = from === gas ? nitro : gas;
-    if (to.button.hidden || to.pointer !== null) return;
-    const rect = to.button.getBoundingClientRect();
-    const near = vertical(rect.left, rect.top), far = vertical(rect.right, rect.bottom);
-    const thumb = vertical(event.clientX, event.clientY);
-    if (to === nitro ? thumb < Math.min(near, far) : thumb > Math.max(near, far)) return;
+    if (from === gas || drag?.pointer === event.pointerId) return from;
+    const to = pedals.find(({ button, pointer }) => {
+      const rect = button.getBoundingClientRect();
+      return button !== gas.button && pointer === null && event.clientX > rect.left && event.clientX < rect.right &&
+        event.clientY > rect.top && event.clientY < rect.bottom;
+    });
+    if (!to) return from;
     hold(from, null);
     hold(to, event.pointerId);
     to.origin = from.origin;
     send();
+    return to;
   }
 
   /** @param {PointerEvent} event @param {number} [origin] */
@@ -689,9 +684,9 @@ function controller(writer, signal, close, motion, startRequested) {
   /** @param {PointerEvent} event */
   function move(event) {
     // The thumb may already have been down for minutes when tilt stops.
-    const pedal = pedals.find(p => p.pointer === event.pointerId);
-    if (pedal === gas || pedal === nitro) slideFoot(event, pedal);
-    if (pedal) {
+    const held = pedals.find(p => p.pointer === event.pointerId);
+    if (held) {
+      const pedal = slideFoot(event, held);
       if (performance.now() - lastSample < fadedAfter) pedal.origin = horizontal(event);
       else if (!drag && Math.abs(horizontal(event) - pedal.origin) > 4) beginDrag(event, pedal.origin);
     }
