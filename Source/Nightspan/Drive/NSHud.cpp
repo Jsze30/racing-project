@@ -1352,7 +1352,7 @@ void phoneMenu(Canvas& c, const Game& game) {
 
 void pauseMenu(Canvas& c, const Game& game) {
     constexpr std::string_view options[]{"Resume", "Garage", "City atlas", "Graphics", "Instruments",
-                                         "Time & weather", "Repair vehicle", "Handling", "Phone controller", "Traffic", "Race", "Chase", "Play together", "Update available", "Quit"};
+                                         "Time & weather", "Repair vehicle", "Handling", "Phone controller", "Transmitter", "Traffic", "Race", "Chase", "Play together", "Update available", "Quit"};
     static_assert(std::size(options)==PauseRows);
     const int lastGroup = game.settingsRow(UpdateRow) ? UpdateRow : PauseRows-1;
     constexpr float inset = 20, header = 50, groupGap = 10;
@@ -1468,6 +1468,55 @@ void handlingMenu(Canvas& c, const Game& game) {
     menuRow(c, p+V2{split+gap,530}, {width-split-gap,46}, "Back", game.selection == Handling::Count+1,
             game.gamepad ? "B" : "Esc", false, Handling::Count+1);
     if (game.room.together()) menuNotice(c,game,origin,HandlingSize);
+}
+
+constexpr V2 TransmitterSize{542,520};
+
+void transmitterMenu(Canvas& c, const Game& game) {
+    constexpr float width = TransmitterSize.x-44, row = 44, gap = 7, split = 280;
+    const Transmitter& radio = game.transmitter;
+    const V2 origin = (V2{c.width,c.height}-TransmitterSize)*.5f;
+    const V2 p = origin+V2{22,22};
+    c.glass(origin, TransmitterSize, 22, .64f);
+    c.text(p+V2{0,3}, radio.name, std::min(32.f,width/std::max(1.f,textWidth(radio.name,1,Typeface::Display))), Paper,
+           Align::Left, 1, Typeface::Display);
+    // Everything it sends, as it moves.
+    const int switches = int(radio.now.size())-radio.axes, columns = std::max(1,(switches+1)/2);
+    const float pitch = std::min(28.f,(width-15.f*columns-20)/std::max(1,radio.axes));
+    for (int i=0; i<radio.axes; ++i) {
+        const V2 at = p+V2{6+pitch*i,60};
+        c.rect(at-V2{2,0}, {4,40}, Paper, .22f, 2);
+        c.rect(at+V2{-6,34-40*radio.now[i]}, {12,12}, Paper, 1, 6);
+    }
+    for (int i=0; i<switches; ++i)
+        c.rect(p+V2{width-15.f*(columns-i%columns)+5,66.f+18*(i/columns)}, {10,10}, radio.now[radio.axes+i]>.5f ? Cyan : Paper,
+               radio.now[radio.axes+i]>.5f ? 1.f : .22f, 3);
+    for (int i=0; i<Transmitter::Count; ++i) {
+        const bool learning = radio.learning==i, focus = radio.learning<0 ? game.selection==i : learning;
+        const int input = radio.layout[i].index;
+        const std::string value = learning ? i==Transmitter::Steering ? "Full right, full left, let go" :
+                i==Transmitter::Gas || i==Transmitter::Brake ? "All the way, then back" : "Flip a switch" :
+            input<0 ? "None" : (input<radio.axes ? "Axis " : "Switch ")+std::to_string(input<radio.axes ? input+1 : input-radio.axes+1);
+        const V2 at = p+V2{0,118+row*i};
+        menuRow(c, at, {width,row}, Transmitter::names[i], focus, value, false, i);
+        if (learning || input<0) continue;
+        constexpr float from = 170, span = 200;
+        const float amount = radio.amount(i), zero = i==Transmitter::Steering ? span*.5f : 0;
+        const float to = zero+amount*(span-zero);
+        const RGB ink = focus ? Ink : Paper;
+        const V2 track = at+V2{from,row*.5f-2};
+        c.rect(track, {span,4}, ink, .22f, 2);
+        if (amount!=0) c.rect(track+V2{std::min(zero,to),0}, {std::abs(to-zero),4}, focus ? Ink : Cyan, 1, 2);
+        c.rect(track+V2{to-6,-4}, {12,12}, ink, 1, 6);
+    }
+    const V2 foot = p+V2{0,TransmitterSize.y-90};
+    const bool busy = radio.learning>=0;
+    menuRow(c, foot, {split,46}, busy ? "Skip" : "Set up", !busy && game.selection==Transmitter::Count,
+            busy || game.selection==Transmitter::Count ? "Space" : "", false, Transmitter::Count,
+            busy ? Action::Confirm : Action::Select);
+    menuRow(c, foot+V2{split+gap,0}, {width-split-gap,46}, busy ? "Cancel" : "Back", !busy && game.selection==Transmitter::Count+1,
+            "Esc", false, Transmitter::Count+1, busy ? Action::Back : Action::Select);
+    if (game.room.together()) menuNotice(c,game,origin,TransmitterSize);
 }
 
 void timeMenu(Canvas& c, const Game& game) {
@@ -2253,6 +2302,7 @@ Canvas drawInterface(const Game& game, float width, float height) {
         case Screen::Pause: pauseMenu(c,game); break;
         case Screen::Phone: phoneMenu(c,game); break;
         case Screen::Handling: handlingMenu(c,game); break;
+        case Screen::Transmitter: transmitterMenu(c,game); break;
         case Screen::Time: timeMenu(c,game); break;
         case Screen::Garage: garage(c,game); break;
         case Screen::Race: raceMenu(c,game); break;

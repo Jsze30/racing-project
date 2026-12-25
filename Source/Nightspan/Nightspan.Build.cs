@@ -12,7 +12,7 @@ public class Nightspan : ModuleRules
         {
             PublicAdditionalLibraries.Add(System.IO.Path.Combine(
                 Target.ProjectFile!.Directory.FullName, "Intermediate", "Phone", "release", "libnightspan_phone.a"));
-            PublicFrameworks.AddRange(new[] { "Security", "CoreFoundation", "SystemConfiguration", "MetalFX" });
+            PublicFrameworks.AddRange(new[] { "Security", "CoreFoundation", "SystemConfiguration", "MetalFX", "IOKit", "GameController" });
             // The upscaler records into the command buffer Unreal is filling.
             PrivateIncludePathModuleNames.Add("MetalRHI");
             PrivateIncludePaths.Add(System.IO.Path.Combine(EngineDirectory, "Source/Runtime/Apple/MetalRHI/Private"));

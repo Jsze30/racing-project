@@ -2,6 +2,7 @@
 #include "Host/NSPlayback.h"
 #include "Host/NSPhone.h"
 #include "Host/NSRoomBridge.h"
+#include "Host/NSJoystick.h"
 #include "Async/Async.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
@@ -279,6 +280,7 @@ struct FNightspanRuntime {
     TUniquePtr<night::host::Audio> audio;
     TSharedPtr<ISceneViewExtension> upscaler = night::host::createUpscaler();
     night::host::PhoneController phone;
+    night::host::TransmitterReader transmitter;
     night::host::RoomBridge room;
 #if !UE_BUILD_SHIPPING
     TUniquePtr<night::host::Playback> playback = night::host::createPlayback(game);
@@ -547,7 +549,7 @@ struct FNightspanRuntime {
             game.action(button->action);
         } else if (button->action == Action::Select) {
             game.select(button->index);
-            if (game.screen == Screen::Pause || game.screen == Screen::Room || (game.screen == Screen::Handling && button->index >= Handling::Count))
+            if (game.screen == Screen::Pause || game.screen == Screen::Room || game.screen == Screen::Transmitter || (game.screen == Screen::Handling && button->index >= Handling::Count))
                 game.action(Action::Confirm);
         } else {
             game.action(button->action);
@@ -1032,6 +1034,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
             }
         }
         State.phone.update(Game, Input, PlayerInput && AcceptInput && !State.neutral);
+        if (!State.isAutomated()) State.transmitter.update(Game, Input, PlayerInput && AcceptInput && !State.neutral, DeltaSeconds);
         Game.frame(Step, Input);
         if (State.updateNotice && !Game.paused() && Game.noticeTime <= 0) {
             Game.notify("Update available");

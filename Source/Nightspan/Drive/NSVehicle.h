@@ -83,6 +83,7 @@ struct Controls {
     float lookX=0,lookY=0; // Signed normalized camera demand.
     bool directional=false; // Keyboard pedals select direction after stopping.
     bool tilt=false; // Steer is how far a phone is turned, not a share of the car's lock.
+    bool stick=false; // Steer is the plain way of a transmitter's stick.
 };
 struct Wheel {
     float spin=0,omega=0,travel=0,load=0,slip=0,slide=0,steer=0;
@@ -221,6 +222,7 @@ float leanLimit(const Spec& s,const Handling& handling,float speed,float wet,flo
 float brakeLimit(const Spec& s,const Handling& handling,float speed,float wet);
 float driveLimit(const Spec& s,const Handling& handling,float speed,float wet);
 float tiltTravel(float turned);
+float stickSteer(const Spec& s,float speed,float pushed);
 float tiltSteer(const Spec& s,const Handling& handling,float speed,float wet,float turned,float slope=0);
 Spec tuned(const Spec& own,const Handling& handling); // The car as it drives with these settings.
 void integrateVehicle(Vehicle& v,const Controls& controls,const City& city,float dt,float wet=1.f,const Handling& handling={});

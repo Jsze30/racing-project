@@ -61,6 +61,8 @@ void sampleControls(Game& game, Controls raw) {
         // With Space the tilt sets how far the tail hangs out, the same at any speed.
         input.steer = raw.handbrake ? tiltTravel(steer)
                                     : tiltSteer(tuned(spec(player.model), game.tuning()), game.tuning(), speed, game.weather.wet, steer, inward);
+    } else if (raw.stick) {
+        input.steer = raw.handbrake ? steer : stickSteer(spec(player.model), speed, steer);
     } else if (raw.analog) {
         input.steer = lerp(steer, steer * steer * steer, .25f * sat(speed / 30));
     } else {
@@ -1189,7 +1191,9 @@ void Game::select(int index) {
         selection = index;
         if (const Destination* stop = mapGoal(); stop && mapMoved) panMap(stop->p.xy());
     } else if ((screen == Screen::Pause && index >= 0 && index < PauseRows && settingsRow(index)) ||
-               (screen == Screen::Handling && index >= 0 && index < Handling::Count+2)) {
+               (screen == Screen::Handling && index >= 0 && index < Handling::Count+2) ||
+               (screen == Screen::Transmitter && index >= 0 && index < Transmitter::Count+2)) {
+        if (transmitter.learning >= 0) transmitter.cancel();
         selection = index;
     }
 }
@@ -1391,6 +1395,20 @@ void Game::action(Action command,const Controls* pedals) {
             handling = {};
         } else if (command == Action::Back || command == Action::Pause || command == Action::Confirm) {
             show(*this, Screen::Pause, 7);
+        }
+        return;
+    }
+    if (screen == Screen::Transmitter) {
+        const bool back = command == Action::Back || command == Action::Pause, confirm = command == Action::Confirm;
+        if (transmitter.learning >= 0) {
+            if (back) transmitter.cancel();
+            else if (confirm) transmitter.skip();
+        } else if (command == Action::Prev || command == Action::Next) {
+            select(std::clamp(selection + (command == Action::Next ? 1 : -1), 0, Transmitter::Count+1));
+        } else if (confirm && selection <= Transmitter::Count) {
+            transmitter.learn(selection % Transmitter::Count, selection == Transmitter::Count);
+        } else if (back || confirm) {
+            show(*this, Screen::Pause, settingsRow(TransmitterRow) ? TransmitterRow : 0);
         }
         return;
     }
@@ -1658,6 +1676,7 @@ void Game::action(Action command,const Controls* pedals) {
             case 6: action(Action::Repair); break;
             case 7: show(*this, Screen::Handling); break;
             case PhoneRow: action(Action::PairPhone); break;
+            case TransmitterRow: show(*this, Screen::Transmitter); break;
             case RaceRow: action(Action::EnterRace); break;
             case ChaseRow: action(Action::EnterChase); break;
             case TogetherRow: action(Action::PlayTogether); break;

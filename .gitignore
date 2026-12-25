@@ -45,5 +45,6 @@ node_modules/
 
 /Build/Mac/*.PackageVersionCounter
 /Build/Mac/Resources/*.entitlements
+!/Build/Mac/Resources/Nightspan.entitlements
 /Build/Mac/Resources/Info.Template.plist
 /Build/Mac/Resources/Assets.xcassets/

@@ -186,6 +186,28 @@ In a menu the phone shows arrows, **Select** and **Back**, and after a race it o
 When a friend starts a race or Chase, it shows **Join**.
 After a break in the Wi-Fi, a call or a reload the same phone gets back in without a new code.
 
+## RC transmitter
+
+Drive with the sticks of an EdgeTX radio, such as a RadioMaster or a Jumper.
+Without a cable, open **ExpressLRS** on the radio, start **BLE Joystick** and connect **ExpressLRS Joystick** or **ELRS Joystick** under Bluetooth in System Settings.
+Hold **RTN** to leave that page with the joystick still running.
+With a cable, choose **USB Joystick (HID)** on the radio.
+Nightspan recognizes it while the game runs.
+
+| Stick | Action |
+| --- | --- |
+| Right stick sideways | Steer |
+| Left stick up | Gas |
+| Right stick back | Brake, also for reverse |
+| Left stick sideways | Handbrake on the left, nitro on the right |
+| Channel 9, channel 10 | Recover, camera |
+
+If the left stick springs back to its middle, it is the gas upward and the brake downward.
+After a pause, bring the gas stick back to its start once before it drives.
+To use other sticks and switches, choose **Transmitter** in the pause menu and then **Set up**, or a single row.
+Each radio keeps its own setup.
+When the signal stops, the car coasts and the game pauses.
+
 ## Nitro
 
 Hold **Space** for a strong push and a little more top speed.

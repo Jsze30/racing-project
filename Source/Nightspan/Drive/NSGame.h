@@ -9,7 +9,7 @@
 
 namespace night {
 enum class View : std::uint8_t { Chase, Cockpit, Nose };
-enum class Screen : std::uint8_t { Drive, Garage, Routes, Pause, Photo, Atlas, Time, Handling, Phone, Race, Room };
+enum class Screen : std::uint8_t { Drive, Garage, Routes, Pause, Photo, Atlas, Time, Handling, Phone, Race, Room, Transmitter };
 enum class Quality : std::uint8_t { Core, High };
 enum class Action : std::uint8_t {
     Garage, Routes, Pause, Photo, Reverse, Camera, Hud, QualitySwitch,
@@ -94,6 +94,43 @@ struct Phone {
     static constexpr int MaxSide=65;
     int side=0;
     std::vector<std::uint8_t> modules;
+};
+struct Game;
+// A radio control transmitter, plugged in or paired as a joystick. The Mac side fills in name, axes and now before each
+// frame. What each stick and switch is for is guessed from the usual layout until the driver shows it.
+struct Transmitter {
+    enum Use : std::uint8_t { Steering, Gas, Brake, Handbrake, Nitro, Reset, Camera, Count };
+    static constexpr std::array<std::string_view,Count> names{"Steering","Gas","Brake","Handbrake","Nitro","Recover","Camera"};
+    struct Input {
+        int index=-1; // Into now, or none.
+        float rest=0, full=1, left=0; // Where it lies untouched, all the way and, for the steering, all the way left.
+        bool operator==(const Input&) const = default;
+        bool valid(bool both) const;
+    };
+    using Layout=std::array<Input,Count>;
+    std::string name; // Empty while there is none.
+    int axes=0; // The first ones of now, the others are switches.
+    std::vector<float> now; // 0 to 1 over the range of each.
+    Layout layout{};
+    int learning=-1; // The use being shown.
+    // An axis from the report. One pushed past its end comes round as a huge number.
+    static float scaled(long value,long low,long high,int bits);
+    // The layout every radio has from the factory. False for any other joystick.
+    bool guess(std::span<const int> usages);
+    float amount(int use) const; // 0 to 1, the steering from -1.
+    void learn(int use,bool everything);
+    void skip();
+    void cancel();
+    void listen(float dt);
+    void drive(Game& game,Controls& input,bool focused,float silence);
+    void lost(Game& game,Controls& input);
+private:
+    bool everything=false,active=false,switched=false,told=false;
+    std::array<bool,2> live{}; // The pedals, once they were seen at rest.
+    Layout before{};
+    std::vector<float> from,low,high;
+    float anchor=0,settled=0;
+    int moving=-1,side=0;
 };
 // Friends in the same city. Status codes shared with the Mac's room transport.
 // The Mac side sets phase, clock, self, members, direct, ping, code and inbox
@@ -205,7 +242,7 @@ struct Room {
 };
 // Below the characters of a code and the key that takes the last one back.
 constexpr int CodeColumns=9, CodeJoin=27, CodePaste=28;
-constexpr int PhoneRow=8, TrafficRow=9, RaceRow=10, ChaseRow=11, TogetherRow=12, UpdateRow=13, PauseRows=15;
+constexpr int PhoneRow=8, TransmitterRow=9, TrafficRow=10, RaceRow=11, ChaseRow=12, TogetherRow=13, UpdateRow=14, PauseRows=16;
 inline constexpr RGB GhostColor=0x9d8bff; // The player's best run, on the road and on the map.
 // The player's own results in races and Chase, kept on this Mac. NSRecords.cpp.
 struct Records {
@@ -492,6 +529,7 @@ struct Game {
     Vehicle visibleRival(int index)const;
     Traffic visibleTraffic()const;
     Phone phone{};
+    Transmitter transmitter{};
     std::shared_ptr<const City> city;
     Vehicle player{},previous{};
     struct TireTrail {
@@ -558,6 +596,7 @@ struct Game {
         if (row==TrafficRow && eventSelection>=0 && race.closed && !race.tag()) return false;
         if (((row==TrafficRow && eventSelection<0) || row==5) && room.guest()) return false; // The host's.
         if (row==TrafficRow && room.together() && !Room::StreetCars) return false;
+        if (row==TransmitterRow) return !transmitter.name.empty();
         if (eventSelection<0) return row!=UpdateRow || updateAvailable;
         return row==0 || row==3 || row==4 || row==5 ||
                row==7 || row==PhoneRow || row==TrafficRow;

@@ -1109,6 +1109,18 @@ float tiltTravel(float turned) {
     return std::copysign((std::sqrt(.36f + 1.6f * std::abs(turned)) - .6f) / .8f, turned);
 }
 
+// Undo the quick first part of the car's own steering.
+static float plainRack(const Spec& s, float share) {
+    return s.bike ? share : (1.62f - std::sqrt(2.6244f - 2.48f * share)) / 1.24f;
+}
+
+// A transmitter's stick has a short way and a precise one. All of it is the turn the car can take, evenly in town and
+// finer around the middle the faster it goes.
+float stickSteer(const Spec& s, float speed, float pushed) {
+    const float way = std::abs(pushed);
+    return std::copysign(plainRack(s, lerp(way, way * way * way, .4f * smooth(8.f, 32.f, speed))), pushed);
+}
+
 // The same tilt swings the nose round at about the same rate at any speed. A
 // share of the grip instead would twitch in town and go numb on the highway.
 float tiltSteer(const Spec& s, const Handling& handling, float speed, float wet, float turned, float slope) {
@@ -1119,8 +1131,7 @@ float tiltSteer(const Spec& s, const Handling& handling, float speed, float wet,
     const float lock = std::tan(radians(lerp(42.f, 34.f, smooth(8.f, 22.f, v)))) / s.wheelbase;
     const float corner = bankedLock(cornerLimit(s, handling, v, wet), cornerLimit(s, handling, v, wet, slope), slope, v);
     const float share = std::min(1.f, yaw / std::min(v * lock, corner / v));
-    // Undo the quick first part of the car's own steering.
-    const float rack = s.bike ? share : (1.62f - std::sqrt(2.6244f - 2.48f * share)) / 1.24f;
+    const float rack = plainRack(s, share);
     const float parking = std::atan(yaw / v * s.wheelbase) / radians(42.f);
     // Past 30 degrees it also winds on toward full lock, for corners and U-turns.
     return std::copysign(lerp(lerp(std::min(1.f, parking), rack, smooth(3.f, 7.f, speed)), 1.f, smooth(.65f, 1.f, travel)), turned);

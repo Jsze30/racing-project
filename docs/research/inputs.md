@@ -36,6 +36,21 @@ Each key below uses the [`EKeys::` prefix](https://dev.epicgames.com/documentati
   Restore `SetInputMode_GameOnly` and re-add driving with [`bIgnoreAllPressedKeysUntilRelease`](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Plugins/EnhancedInput/FModifyContextOptions) so accepting cannot apply the handbrake.
   After input resumes, sample each bound analog axis with [`GetInputAnalogKeyState`](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/APlayerController) and ignore held pedals or steering until neutral.
 
+## RC transmitters
+
+- [EdgeTX over USB](https://github.com/EdgeTX/edgetx/blob/main/radio/src/usb_joystick.cpp) is a game pad with 8 axes from 0 to 2047 on X, Y, Z, Rx, Ry, Rz, slider and dial and 24 buttons, in the order of its channels, sent after every run of its mixer.
+  Its [descriptor](https://github.com/EdgeTX/edgetx/blob/main/radio/src/targets/common/arm/stm32/usbd_desc.c) says 0x1209, 0x4F54 and the radio's name with "Joystick".
+- [ExpressLRS over Bluetooth](https://github.com/ExpressLRS/ExpressLRS/blob/master/src/lib/BLE/devBLE.cpp) is "ELRS Joystick", in version 3 "ExpressLRS Joystick", with 8 axes from 0 to 32767 and 8 buttons.
+  Channels 1 to 8 arrive on X, Y, Ry, Rz, Z, Rx and two sliders with the same usage, so identify an axis by its place in the report.
+  In version 3 they are X, Y, Rx, Ry, Z and Rz, since [its library](https://github.com/lemmingDev/ESP32-BLE-Gamepad/blob/v0.5.2/BleGamepad.h) takes them in another order.
+  Extended limits run past the declared range and wrap around.
+- The [Bluetooth of the radio itself](https://github.com/EdgeTX/edgetx/blob/main/radio/src/bluetooth.cpp) links a trainer and is no joystick.
+- Apple's GameController leaves plain joysticks out, so read them with IOHID.
+  macOS asks for Input Monitoring only where a device [is marked](https://github.com/apple-oss-distributions/IOHIDFamily/blob/main/IOHIDFamily/IOHIDDevice.cpp) as a keyboard, mouse or trackpad, but [already when it is looked at closely](https://github.com/apple-oss-distributions/IOHIDFamily/blob/main/IOHIDLib/IOHIDDeviceClass.m).
+  Read the mark from the registry first.
+  The App Sandbox lets nothing be read without `com.apple.security.device.hid`, which covers cable and Bluetooth and asks the player nothing.
+- A virtual joystick for tests [needs an entitlement](https://github.com/apple-oss-distributions/IOHIDFamily/blob/main/IOHIDFamily/IOHIDResourceUserClient.cpp) from Apple, even for an administrator.
+
 ## Rebinding and prompts
 
 - Enable [`bEnableUserSettings`](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Plugins/EnhancedInput/UEnhancedInputDeveloperSettings) and register the driving context once with [`UEnhancedInputUserSettings::RegisterInputMappingContext`](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Plugins/EnhancedInput/UEnhancedInputUserSettings) so bindings stay editable while paused.

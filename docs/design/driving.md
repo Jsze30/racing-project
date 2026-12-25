@@ -34,6 +34,11 @@ Let go of it in 20 ms in town and 100 ms on the highway, and return through cent
 Ramp keyboard throttle and brake independently to full in 30 and 12 ms respectively and release both in 20 ms.
 Turn a phone's tilt into a turn rate that stays about the same at any speed, near 11°/s at 10° and 28°/s at 20°, up to what the tires hold.
 Past 30° of tilt, wind on to full lock for corners and U-turns.
+Turn the way of a transmitter's stick into a share of the turn the car can take, evenly in town, with a cubic part of 0.4 from 32 m/s up, and nothing to ramp or smooth it.
+Leave 0.6% around its middle and 1.5% at its ends for a stick that never stops at the very same place.
+Keep its gas off after every pause until the stick was back at its start, because a throttle stick stays where it was left.
+Read it from the kernel once per frame just before the simulation, and only where the registry marks no keyboard, mouse or trackpad, so macOS has nothing to ask.
+Drop its demands after 0.2 s without a report and pause after 1 s, if it is one that repeats its reports.
 Rescale dead zones to full travel once, using 8% axial for steering, 2% per trigger and 12% radial for look.
 Pass triggers independently and shape signed stick input x as `(1-k)x + kx³`, increasing k linearly from 0 to 0.4 over 0 to 30 m/s.
 Bypass keyboard ramps for analog input and leave road wheel limits and [bike balance](../research/bikes.md) to handling.
