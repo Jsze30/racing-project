@@ -155,9 +155,10 @@ float engineTorque(const Spec& s, float rpm) {
     return lerp(s.torque[lo], s.torque[lo + 1], index - lo);
 }
 
-Spec geared(Spec s, float reach) {
+Spec geared(Spec s, float reach, float power) {
     s.maxSpeed *= reach;
     s.finalDrive /= reach;
+    for (float& torque : s.torque) torque *= power;
     return s;
 }
 
@@ -1082,7 +1083,7 @@ float tiltSteer(const Spec& s, const Handling& handling, float speed, float wet,
 void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, float dt,
                       float wet, const Handling& handling) {
     if (dt <= 0.f) return;
-    const Spec s = geared(spec(v.model), handling.reach);
+    const Spec s = geared(spec(v.model), handling.reach, handling.power);
     v.crashScale = handling.gain(Handling::CrashRow);
     if (v.damage.revision)
         v.damage.advance(s,v.body(),v.velocity+Up*v.heaveRate,city,dt,v.road,v.yawRate);
@@ -1323,6 +1324,9 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
             break;
         }
     }
+    // Nitro pushes the chassis, not the tires, so it also helps where grip or gearing runs out.
+    const bool lit = controls.nitro && controls.brake < .1f && v.gear > 0;
+    force.x += s.mass * burnNitro(v, s, lit, dt, totalLoad > .3f * s.mass * Gravity);
     // A drifting car turns along with its path and swings its tail on top of that, quicker in the wet.
     const float bend = cross(velocity, force.xy()) / (s.mass * std::max(9.f, len2(velocity)));
     float turning = bend + swingRate(controls, tail, v.yawRate, s.bike) * lerp(1.f, 1.15f, wet);

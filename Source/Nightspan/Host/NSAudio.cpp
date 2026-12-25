@@ -1,4 +1,5 @@
 #include "Host/NSPresentation.h"
+#include "Host/NSSynth.h"
 
 #include "Audio.h"
 #include "AudioDevice.h"
@@ -81,6 +82,11 @@ public:
         storage = read(file);
         const TConstArrayView<uint8> samples = storage;
         bind(owner, samples.RightChop(firstSample * sizeof(int16)), false, 0, reverberate);
+    }
+
+    void make(AActor* owner, const synth::Sound& sound, bool spatial = false) {
+        storage = TArray<uint8>(reinterpret_cast<const uint8*>(sound.data()), int32(sound.size() * sizeof(int16)));
+        bind(owner, storage, spatial, 0);
     }
 
     void bind(AActor* owner, TConstArrayView<uint8> sample, bool spatial, int32 offset, bool reverberate = false) {
@@ -234,6 +240,11 @@ class DriveAudio final : public Audio {
     Track tires, skid, harbor, rain, wind, suspension;
     // The loudest aircraft in earshot. Its roar reuses the spray recording an octave down over the low rumble.
     Track roar, thunder;
+    Track nitro, gust; // The burning bottle, and the air of a car that passes close by.
+    Track ahead, behind, gained, lost, finalLap, triumph;
+    float flow = 0.f, surge = 0.f; // The jet as it is heard, and the slower part that takes the edge off its start.
+    std::array<int, Moment::Count> toned{}; // How many of each moment have had their tone.
+    int called = 0; // The friend's call that has had one.
     int loudest = -1;
     double lastBreak=-1;
     int lastFlatCount=0;
@@ -254,7 +265,8 @@ class DriveAudio final : public Audio {
     std::array<int, TrafficVoices> assigned{}, gears{};
     double raceStart = std::numeric_limits<double>::lowest();
     int countdown = 0;
-    bool released = false, ended = false; // Send-off and finish tones of the running event.
+    int released = 0, caught = 0; // Opponents sent off and caught in a chase.
+    bool ended = false; // Finish tone of the running event.
     V3 lastPlayer{};
 
     void acoustics(float depth) {
@@ -319,11 +331,27 @@ class DriveAudio final : public Audio {
         jet.loop(.29f*spray,1.f,level,dt,cutoff);
     }
 
-    void drivetrain(const Vehicle& v, const Spec& s, float dt, float duck, bool changed) {
+    // Tones for what has happened on the road since the last picture. The engine stays in front of them.
+    void moments(const Game& game, bool crossed) {
+        const auto fresh=[&](Moment::Kind kind) {return game.moments[kind].count>toned[kind];};
+        if (crossed && game.triumph()) triumph.hit(.5f,1.1f);
+        else if (crossed) go.hit(.45f,.7f);
+        else if (fresh(Moment::Split)) (game.moments[Moment::Split].value<0 ? ahead : behind).hit(.5f,1.f);
+        if (fresh(Moment::FinalLap)) finalLap.hit(.5f,1.f);
+        else if (fresh(Moment::Pass)) gained.hit(.5f,.9f);
+        else if (fresh(Moment::Passed)) lost.hit(.5f,.9f);
+        for (int i=0;i<Moment::Count;++i) toned[i]=game.moments[i].count;
+        const auto call=game.invitation();
+        const int id=call && !call->joined ? game.room.call.id : 0;
+        if (id && id!=called) ahead.hit(.5f,1.f);
+        called=id;
+    }
+
+    void drivetrain(const Vehicle& v, const Spec& s, float gas, float dt, float duck, bool changed) {
         const float rpm=sat((v.rpm-s.idle)/(s.redline-s.idle));
         // The driver's foot stays down at the limiter. Track sustained
         // engine load, leaving the combustion texture intact through a cut.
-        const float load=sat(v.accelDemand)*(v.shifting() ? .45f : 1.f);
+        const float load=sat(gas)*(v.shifting() ? .45f : 1.f);
         const float motor=master*duck*(1.f-.14f*cabin);
         const float muffler=lerp(18000.f,3600.f,cabin);
         const bool svj=v.model==Model::SVJ, monarch=v.model==Model::Monarch;
@@ -468,6 +496,21 @@ class DriveAudio final : public Audio {
         // Other vehicles retain velocity but no previous pose. Match the lens interpolation time.
         const float lag = clamp(FixedDt - float(game.accumulator), 0.f, FixedDt);
         std::array<Passing, TrafficVoices> nearest{};
+        // The faster and closer a body goes by, whichever way, the harder its air hits.
+        const V2 forward = dir(v.yaw);
+        const Spec& own = spec(v.model);
+        float blast = 0.f;
+        const auto brush = [&](V3 p, V3 velocity, float length, float width) {
+            const V3 gap = p - v.p;
+            if (len2(gap) > 20.f * 20.f || std::abs(gap.z) > 3.f) return;
+            const float along = dot(gap.xy(), forward), aside = cross(forward, gap.xy());
+            const float rate = len((v.velocity - velocity).xy());
+            const float force = smooth(10.f, 55.f, rate) * smooth(3.4f, .4f, std::abs(aside) - .5f * (width + own.width)) *
+                                smooth(std::max(4.f, .08f * rate), 0.f, std::abs(along) - .5f * (length + own.length));
+            if (force <= blast) return;
+            blast = force;
+            gust.place(listener + V3{right(forward) * std::copysign(4.f, aside) + forward * clamp(along, -4.f, 4.f), 0}, 0, 0);
+        };
         const auto consider = [&](Passing car, float range, float priority) {
             car.p -= car.velocity * lag;
             const float d2 = len2(car.p - listener);
@@ -478,14 +521,18 @@ class DriveAudio final : public Audio {
             for (int i = 0; i < limit && car.id; ++i)
                 if (!nearest[i].id || car.rank < nearest[i].rank) std::swap(nearest[i], car);
         };
-        for (const TrafficCar& car : game.traffic.cars)
+        for (const TrafficCar& car : game.traffic.cars) {
             consider({car.id, car.p, car.velocity, car.yaw, car.pitch, car.speed}, 80.f, 1.f);
+            brush(car.p, car.velocity, 2 * car.halfLength(), 2 * car.halfWidth());
+        }
         const Race& event = game.race;
         for (int i = 0; i < int(event.opponents()); ++i) {
             if (!event.rivals[i].here) continue;
             const Vehicle& car = event.rivals[i].car;
             consider({-1 - i, car.p, car.velocity, car.yaw, car.pitch, 0.f, 0.f, &car}, 140.f, .25f);
+            brush(car.p, car.velocity, spec(car.model).length, spec(car.model).width);
         }
+        gust.loop(cut ? 0.f : .62f * blast * outside, .85f + .3f * blast, master, dt, cutoff);
 
         // Only IDs survive the frame. Count fading voices against the cap.
         int occupied = TrafficVoices - std::count(assigned.begin(), assigned.end(), 0);
@@ -515,7 +562,11 @@ class DriveAudio final : public Audio {
                 gears[index] = 0;
             }
             const int index = int(slot - assigned.begin());
-            const float distance = len(car.p - listener);
+            // The lens hangs behind the car. Hear whoever is alongside from the driver's seat, fully to one side.
+            const V3 seat = car.p - v.p;
+            const float beside = smooth(14.f, 4.f, len(seat));
+            const V3 from = lerp(car.p - listener, seat, beside);
+            const float distance = len(from);
             // Use physical velocities so a camera cut never produces a fly-by.
             const float closing = dot(v.velocity - car.velocity, unit(car.p - listener));
             const float doppler = clamp(343.f / (343.f - closing), .85f, 1.2f);
@@ -526,17 +577,22 @@ class DriveAudio final : public Audio {
                 const Spec& s = spec(car.rival->model);
                 // A friend's engine speed is the real one.
                 const bool real = event.tag() || event.rivals[-1 - car.id].person();
-                const float rpm = real ? car.rival->rpm : courseRevs(*car.rival, gears[index]);
+                float rpm = real ? car.rival->rpm : courseRevs(*car.rival, gears[index]);
+                // On the grid everyone plays with the pedal, more and more toward GO.
+                if (!real && event.elapsed < 0.f && !s.electric)
+                    rpm += lerp(.18f, .52f, sat(1.f + event.elapsed / 3.f)) * s.redline *
+                           std::pow(std::max(0.f, std::sin((3.1f + .41f * index) * event.elapsed + 1.7f * index)), 2.f);
                 const float revs = rpm / s.redline;
                 const float effort = .2f * car.rival->accelDemand + .3f * revs;
                 // Leave room for Doppler below the engine's pitch ceiling of two.
                 rate = s.electric ? .55f + 1.05f * revs : clamp(rpm / anchor, .52f, 1.66f);
                 gain = (s.electric ? 1.4f * effort * smooth(0.f, .05f, revs) : rpm > 0.f ? .5f + effort : 0.f) *
-                       .42f * (6.f / std::max(6.f, distance)) * sat((140.f - distance) / 40.f);
+                       .42f * (6.f / std::max(6.f, distance)) * sat((140.f - distance) / 40.f) *
+                       (1.f + .35f * beside) * (1.f + .5f * car.rival->burn);
                 air = std::min(cutoff, lerp(18000.f, 5000.f, sat(distance / 140.f)));
             }
             Track& voice = traffic[index];
-            voice.place(car.p, car.yaw, car.pitch);
+            voice.place(listener + from, car.yaw, car.pitch);
             voice.loop(gain * outside, rate * doppler, master, dt, air);
         }
     }
@@ -629,6 +685,14 @@ public:
         suspension.load(owner, TEXT("Suspension.wav"));
         roar.bind(owner, jet.samples(), true, 0);
         thunder.bind(owner, rumble.samples(), true, 0);
+        nitro.make(owner, synth::nitro());
+        gust.make(owner, synth::gust(), true);
+        ahead.make(owner, synth::ahead());
+        behind.make(owner, synth::behind());
+        gained.make(owner, synth::gained());
+        lost.make(owner, synth::lost());
+        finalLap.make(owner, synth::finalLap());
+        triumph.make(owner, synth::triumph());
         trafficPCM = Track::read(TEXT("Traffic.wav"));
         const int32 stride = trafficPCM.Num() / TrafficVoices / sizeof(int16) * sizeof(int16);
         for (int i = 0; i < TrafficVoices; ++i) traffic[i].bind(owner, trafficPCM, true, i * stride);
@@ -655,7 +719,8 @@ public:
         acoustics(depth);
         if (changed || (!paused && game.frozen())) {
             for (Track* track : {&tap,&chassis,&crunch,&wreck,&post,&glassBreak,&blowout,
-                                 &suspension,&shift,&blip,&overrun,&bypass,&grid,&go})
+                                 &suspension,&shift,&blip,&overrun,&bypass,&grid,&go,
+                                 &ahead,&behind,&gained,&lost,&finalLap,&triumph})
                 track->silenceHit();
             shifting = false;
             moving = false;
@@ -664,31 +729,38 @@ public:
         model = v.model;
         paused = game.frozen();
         master = approach(master, paused ? 0.f : 1.f, dt / (paused ? .08f : .15f));
+        bool crossed = false;
         if (event.active && !paused) {
             raceStart = start;
-            const float left = event.launch() - event.elapsed;
+            const float left = (event.launch() - event.elapsed) / event.beat();
             const int first = std::max(3, int(event.launch()));
             if (started) {
                 countdown = first + 1;
-                released = ended = false;
+                released = caught = 0;
+                ended = false;
             }
             // Match the numeral on screen. The fade in from the menu must not
             // soften the first cue, and half strength is the recorded pitch.
+            // The last three climb to it by half steps.
             const int beat = left > 0.f ? int(std::ceil(left)) : 0;
             if (beat < countdown) {
-                if (beat) grid.hit(.5f, .85f);
+                if (beat) {
+                    const float deep = .5f + .23f * (std::min(beat, 3) - 1);
+                    grid.hit(deep, .85f * std::sqrt(.5f / deep));
+                }
                 else if (left > -.5f) go.hit(.5f, 1.f);
                 countdown = beat;
             }
-            // A lower tone sends off the opponent in a chase, and closes any event.
+            // A lower tone sends off every opponent in a chase, and closes any event.
             const float leave = event.headStart() - event.launch();
-            if (event.tag() && !released && event.elapsed >= leave) {
-                go.hit(.3f, .6f);
-                released = true;
-            }
-            if (event.finished() && !ended) go.hit(.45f, event.won() ? 1.25f : .7f);
-            ended = event.finished();
+            const int out = event.tag() && event.elapsed >= leave ? event.mode == Race::Mode::Escape ? event.pack : 1 : 0;
+            if (out > released) go.hit(.3f, .6f);
+            if (event.caught > caught) go.hit(.45f, 1.25f);
+            released = out;
+            caught = event.caught;
+            crossed = event.finished() && !std::exchange(ended, event.finished());
         }
+        if (!paused) moments(game, crossed);
         // Hold the engines back under the countdown, then open up off the line.
         const float duck = event.active ? lerp(.7f, 1.f, smooth(.25f, .9f, event.elapsed - event.launch())) *
                                           lerp(1.f, .4f, smooth(Race::Leave, Race::Results, event.over)) : 1.f;
@@ -700,7 +772,12 @@ public:
         updateAircraft(game, dt, outside, cutoff);
         const float speed = len(v.velocity.xy());
         impacts(game, dt, speed, cutoff, changed);
-        drivetrain(v, s, dt, duck, changed);
+        // Out of gear before GO the revs alone tell what the foot does.
+        const bool waiting = event.active && event.elapsed < event.launch();
+        drivetrain(v, s, waiting ? (v.rpm - s.idle) / (.6f * s.redline) : v.accelDemand, dt, duck, changed);
+        flow = damp(flow, paused ? 0.f : v.burn, v.burn > flow ? 16.f : 8.f, dt);
+        surge = damp(surge, flow, 4.f, dt);
+        nitro.loop(.58f * flow * (1.35f - .35f * surge), .90f + .14f * flow, master * outside, dt, cutoff);
 
         float weight = 0.f, scrub = 0.f, compression = 0.f;
         for (std::size_t i = 0; i < v.wheels.size(); ++i) {
@@ -745,7 +822,7 @@ public:
         const Deck deck = std::size_t(v.road) < city.roads.size() ? city.roads[v.road].deck : Deck::Ground;
         const bool bridge = deck == Deck::HighBridge || deck == Deck::LowBridge;
         const float exposure = bridge ? 1.4f : lerp(1.f, .25f, interior);
-        const float rush = lerp(.115f,.13f,fast) * smooth(5.f,45.f,speed) * outside * (s.bike ? 1.58f : 1.f);
+        const float rush = lerp(.115f,.38f,fast) * smooth(5.f,45.f,speed) * outside * (s.bike ? 1.58f : 1.f);
         wind.loop(rush * (bridge ? 1.41f : 1.f), .84f + .32f * pace + .20f * fast, master, dt, cutoff);
         const float rainfall = rainExposure * std::sqrt(game.weather.rain);
         rain.loop(.14f * rainfall * outside, 1.f, master, dt, cutoff);

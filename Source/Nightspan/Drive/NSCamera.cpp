@@ -551,6 +551,55 @@ float rearOrbit(const Rig& rig, const City& city, const Vehicle& v, V2 from, V2 
     return clamp(turn, -radians(22), radians(22)) * smooth(6.f, 4.f, speed);
 }
 
+// Speed opens the view, and nitro opens it further. Before GO it draws in, so the launch can open it.
+float opening(Rig& rig, const Vehicle& v, float dt) {
+    const float speed = len(v.velocity.xy());
+    const float pace = smooth(3.f, 67.f, speed) + .45f * smooth(40.f, 95.f, speed) - .5f * rig.brace;
+    if (rig.cut) rig.lag.y = pace;
+    spring(rig.lag.y, rig.lagRate.y, pace, 12, dt);
+    return 9.f * rig.lag.y + 6.5f * rig.rush;
+}
+
+// What the ride does to the lens on top of where the boom holds it. It only moves and never turns, so the horizon stays calm.
+void shake(Rig& rig, const Vehicle& v, const City& city, View view, float dt) {
+    const bool aloft = v.freeMotion() || std::none_of(v.wheels.begin(), v.wheels.end(),
+                                                      [](const Wheel& wheel) { return wheel.contact; });
+    if (rig.cut) {
+        rig.jolt = rig.joltRate = {};
+        rig.fall = rig.rattle = 0;
+    }
+    if (aloft) rig.fall = -v.velocity.z - v.heaveRate;
+    else {
+        if (rig.fall > 1.5f) rig.joltRate.z -= .75f * std::min(rig.fall, 9.f);
+        rig.fall = 0;
+    }
+    rig.rattle = damp(rig.rattle, 0, 6, dt);
+    if (v.crashAge <= dt && v.crashSpeed > 3.f) {
+        // One crash strikes many times. Only a harder blow than the last counts again.
+        const float fresh = std::min(1.f, v.crashSpeed / 18.f) - rig.rattle;
+        if (fresh > 0) {
+            rig.joltRate -= V3{rotate(v.contactNormal, v.yaw), 0} * (4.f * fresh);
+            rig.rattle += fresh;
+        }
+    }
+    spring(rig.jolt.x, rig.joltRate.x, 0, 14, dt);
+    spring(rig.jolt.y, rig.joltRate.y, 0, 14, dt);
+    spring(rig.jolt.z, rig.joltRate.z, 0, 14, dt);
+
+    const float speed = len(v.velocity.xy());
+    const float size = (aloft ? 0.f : (.011f + .009f * rig.rush) * smooth(54.f, 92.f, speed)) + .030f * rig.rattle;
+    rig.tremble = std::fmod(rig.tremble + dt, 10.f);
+    const auto wave = [&](float hertz, float phase) { return size * std::sin(Tau * hertz * rig.tremble + phase); };
+    V3 shift = rig.jolt + V3{right(dir(rig.lens.yaw)) * (.5f * wave(11.3f, 0) + .3f * wave(17.9f, 1)), 0}
+             + Up * (.6f * wave(13.7f, 2) + .4f * wave(20.9f, 3));
+    // The driver's head sits closer to everything it sees.
+    shift = shift * (view == View::Chase ? 1.f : view == View::Nose ? .6f : .25f);
+    // Small shakes stay within the room the lens always keeps.
+    if (const float far = len(shift); far > contactGap)
+        shift = shift * (clearLength(rig, city, rig.lens.p, shift * (1 / far), far, v.p.z, false, nullptr, true) / far);
+    rig.lens.shift = shift;
+}
+
 void chase(Rig& rig, const Vehicle& v, const City& city, float dt, bool rear) {
     const Spec& s = spec(v.model);
     // Chase and inspection use separate rigs. Ease the extra framing back
@@ -610,7 +659,7 @@ void chase(Rig& rig, const Vehicle& v, const City& city, float dt, bool rear) {
     const float pull = rear || flying ? 0.f : .5f * clamp(v.ax / (2.f * Gravity), -.7f, 1.f) * (1.f - reveal);
     if (rig.cut) rig.pull = rig.pullRate = 0.f;
     else spring(rig.pull, rig.pullRate, pull, 6.f, dt);
-    distance += rig.pull;
+    distance += rig.pull + (rear ? 0.f : (.35f * rig.rush - .3f * rig.brace) * (1.f - reveal));
     if (reveal > 0) {
         // Stay over the pavement beside the vehicle.
         const Hit here = city.sample(v.p, v.road);
@@ -655,16 +704,13 @@ void chase(Rig& rig, const Vehicle& v, const City& city, float dt, bool rear) {
         spring(rig.lag.z, rig.lagRate.z, grade, flying ? 12.f : 22.f, dt);
     }
 
-    // Ease the field of view with ground speed, including abrupt changes
-    // during contact.
-    const float pace = smooth(3.f, 67.f, len(v.velocity.xy()));
-    if (rig.cut) rig.lag.y = pace;
-    spring(rig.lag.y, rig.lagRate.y, pace, 12, dt);
+    // Eased, including abrupt changes during contact.
+    const float open = opening(rig, v, dt);
     const float rise = lerp((rear ? 2.4f : (s.bike ? 2.20f : 2.05f)) + 1.9f * roof, .8f * s.height, reveal);
     const float down = lerp((rear ? (s.bike ? 14.f : 11.f) : (s.bike ? 13.f : 8.f)) + 4.f * roof, 1.f, reveal);
     const float pitch = -radians(down) + (rear ? 0.f : rig.tilt);
     rig.lens = {{}, yaw, std::atan(rig.lag.z) + pitch, 0,
-                rear ? 60.f : lerp(55.f + rig.lag.y * 9.f, 40.f, reveal)};
+                rear ? 60.f : lerp(55.f + open, 40.f, reveal)};
     const V2 focus = lerp(v.p.xy(), center.xy(), air);
     const V2 eye = focus - body * anchor() - forward * (distance - anchor());
     V3 desired{eye, rig.height + rise - distance * rig.lag.z};
@@ -699,15 +745,15 @@ void cockpit(Rig& rig, const Vehicle& v, float dt) {
     const float down = s.bike ? radians(10) : std::max(radians(5), std::atan2(s.eye.z, 13.25f));
     const float pitch = v.pitch - down;
     const float roll = s.bike ? clamp(.35f * v.roll, -radians(15), radians(15)) : v.roll;
-    rig.lens = {eye, v.yaw + rig.orbit, pitch + rig.tilt, roll, 62};
+    rig.lens = {eye, v.yaw + rig.orbit, pitch + rig.tilt, roll, 62.f + 4.f * rig.rush};
 }
 
-void bumper(Rig& rig, const Vehicle& v, const City& city) {
+void bumper(Rig& rig, const Vehicle& v, const City& city, float dt) {
     const Frame body = v.body();
     const V3 start = body.point({0, 0, .65f});
     const float reach = spec(v.model).nose + .1f;
     const float distance = clearLength(rig, city, start, body.x, reach, v.p.z, false, nullptr, true);
-    rig.lens = {start + body.x * distance, v.yaw + rig.orbit, v.pitch + rig.tilt, 0, 56, true};
+    rig.lens = {start + body.x * distance, v.yaw + rig.orbit, v.pitch + rig.tilt, 0, 56.f + opening(rig, v, dt), true};
 }
 
 constexpr float garageRate = radians(8);
@@ -1010,13 +1056,15 @@ void Rig::update(const Vehicle& v, const City& city, const Controls& controls, S
         lag = lagRate = {};
         postShift = {};
     }
+    spring(rush, rushRate, v.burn, v.burn > rush ? 8.f : 4.f, dt);
     if (screen == Screen::Garage || screen == Screen::Photo) {
         showcase(*this, v, city, controls, screen == Screen::Photo, dt);
     } else if (screen == Screen::Drive || cut) {
         if (!controls.lookBack) lookAround(*this, controls, dt, view == View::Chase);
         if (controls.lookBack || view == View::Chase) chase(*this, v, city, dt, controls.lookBack);
         else if (view == View::Cockpit) cockpit(*this, v, dt);
-        else bumper(*this, v, city);
+        else bumper(*this, v, city, dt);
+        shake(*this, v, city, controls.lookBack ? View::Chase : view, dt);
     }
     cut = false;
 }

@@ -26,10 +26,13 @@ struct SweepBody {
     float invMass = 0, invYaw = 0;
     V2 velocity{};
     float spin = 0, correction = .10f;
-    bool touched = false;
+    bool touched = false, out = false; // Out has been caught already.
     float shift = 0;
     TrafficCar* car = nullptr;
     enum class Driver : std::uint8_t { None, Computer, Friend } driver = Driver::None; // Set in a room only.
+    bool ours = true; // Driven on this Mac.
+    bool struck = false; // Run into by the player.
+    Knock knock{}; // What that gave it.
     Contact wall{}; // The scenery ahead, known until the body moves or turns aside.
     bool swept = false;
 
@@ -307,6 +310,44 @@ static V2 surfaceSpeed(const SweepBody& a, const SweepBody& b, V2 ra, V2 rb) {
     return a.velocity + right(ra) * a.spin - b.velocity - right(rb) * b.spin;
 }
 
+// Everything a blow does to a driver's car besides moving it. Delta is the part of the change along the normal.
+static void feel(Vehicle& v, V2 f, const Contact& hit, V2 change, float delta, float closing, float slide, bool live, float dt) {
+    const V2 n = hit.normal;
+    if (live) {
+        v.crashDelta = std::max(v.crashDelta, delta);
+        if (!hit.prop) {
+            const float pressure = smooth(.05f, .65f, delta / (Gravity * dt));
+            v.scrapeSpeed = std::max(v.scrapeSpeed, std::min(42.f, std::abs(slide)) * pressure);
+        }
+        // Keep the largest hit long enough to animate its debris. Sliding
+        // refreshes the local contact without restarting the burst each tick.
+        const bool impact = delta > .45f && (v.crashAge > .60f || delta > v.crashSpeed);
+        if (impact || (!hit.prop && std::abs(slide)>2.f && delta>.015f)) {
+            v.contactPoint = {dot(f,hit.arm),cross(f,hit.arm)};
+            v.contactNormal = {dot(f,n),cross(f,n)};
+        }
+        if (impact) {
+            v.crashAge = 0;
+            v.crashSpeed = delta;
+            v.crashSlide = slide;
+        }
+        v.strike(hit.arm, n, closing, delta, slide, hit.span);
+    }
+    v.impact = std::max(v.impact, smooth(.5f, 6.f, closing));
+    if (closing > 1.f) v.parking = false;
+    v.clean = 0;
+    loadSuspension(v, spec(v.model), hit, change);
+}
+
+void takeKnock(Vehicle& v, const Knock& knock) {
+    Contact hit;
+    hit.normal = knock.normal;
+    hit.arm = knock.arm;
+    feel(v, dir(v.yaw), hit, knock.velocity, dot(knock.velocity, knock.normal), knock.closing, knock.slide, true, FixedDt);
+    v.velocity += V3{knock.velocity, 0};
+    v.yawRate += knock.spin;
+}
+
 // Solve one accumulated normal and friction impulse. Re-evaluate point speed
 // after each change, including the steering recovery limit on collision spin.
 // Otherwise a hard corner strike can leave the bumper driving through a post.
@@ -359,43 +400,22 @@ static void resolveImpact(SweepBody& a, SweepBody& b, Contact hit, Vehicle& play
                               closing, jn * body.invMass, slide, hit.span, player.crashScale);
             if (car.damage.revision != revision) foldShell(body, car.damage, chassis);
         };
-        if (a.car) strike(a, hit.arm, n);
-        if (b.car) strike(b, armB, -n);
+        if (a.car && a.ours) strike(a, hit.arm, n);
+        if (b.car && b.ours) strike(b, armB, -n);
     }
+    const bool driver = !a.car && a.driver == SweepBody::Driver::None;
+    if (driver && closing > 1.f) b.knock.add({-impulse * b.invMass, armB, -n, spinB - b.spin, closing, slide}); // Not leaning.
     a.velocity += impulse * a.invMass;
     b.velocity -= impulse * b.invMass;
     a.spin = spinA;
     b.spin = spinB;
-    if (a.car || a.driver != SweepBody::Driver::None) return;
+    if (!driver) return;
 
     player.p = a.start;
     player.yaw = heading(a.first);
-    if (live) {
-        const float delta = jn * a.invMass;
-        player.crashDelta = std::max(player.crashDelta, delta);
-        if (!hit.prop) {
-            const float pressure = smooth(.05f, .65f, delta / (Gravity * dt));
-            player.scrapeSpeed = std::max(player.scrapeSpeed, std::min(42.f, std::abs(slide)) * pressure);
-        }
-        // Keep the largest hit long enough to animate its debris. Sliding
-        // refreshes the local contact without restarting the burst each tick.
-        const bool impact = delta > .45f && (player.crashAge > .60f || delta > player.crashSpeed);
-        if (impact || (!hit.prop && std::abs(slide)>2.f && delta>.015f)) {
-            player.contactPoint = {dot(a.first,hit.arm),cross(a.first,hit.arm)};
-            player.contactNormal = {dot(a.first,n),cross(a.first,n)};
-        }
-        if (impact) {
-            player.crashAge = 0;
-            player.crashSpeed = delta;
-            player.crashSlide = slide;
-        }
-        const auto revision = player.damage.revision;
-        player.strike(hit.arm, n, closing, delta, slide, hit.span);
-        if (player.damage.revision != revision) foldShell(a, player.damage, spec(player.model));
-    }
-    player.impact = std::max(player.impact, smooth(.5f, 6.f, closing));
-    if (closing > 1.f) player.parking = false;
-    loadSuspension(player, spec(player.model), hit, impulse * a.invMass);
+    const auto revision = player.damage.revision;
+    feel(player, a.first, hit, impulse * a.invMass, jn * a.invMass, closing, slide, live, dt);
+    if (player.damage.revision != revision) foldShell(a, player.damage, spec(player.model));
 }
 
 static void followRoad(V3& position, int& road, const City& city) {
@@ -526,7 +546,8 @@ static SweepBody vehicleSweep(const Vehicle& v, V3 previous, float previousYaw) 
 // contacts in time order and resweep the remaining motion after each impulse,
 // including cars knocked off their lanes into a second car or a barrier.
 static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
-                          std::span<SweepBody> bodies, std::vector<Breakage>* broken, Race* grid=nullptr) {
+                          std::span<SweepBody> bodies, std::vector<Breakage>* broken, Race* grid=nullptr,
+                          bool guest=false) {
     if (dt <= 0) return;
     const float integratedZ = v.p.z, pitchRate = v.pitchRate, rollRate = v.rollRate;
     v.impact = approach(v.impact, 0, 5.f * dt);
@@ -553,6 +574,15 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
         return dot(surfaceSpeed(a, b, hit.arm - a.first * a.offset, rb), hit.normal) < -.01f;
     };
 
+    // Every crash with a street car is solved once, by the Mac whose player caused it. A friend's own Mac
+    // finds out whether they hit one, and what a car they hit runs into next.
+    const auto elsewhere = [&](const SweepBody& a, const SweepBody& b) {
+        if (!a.car && !b.car) return false;
+        if (!a.ours && !b.ours) return true;
+        if (a.car && b.car) return !guest && !(a.ours && b.ours);
+        return a.car && (b.driver == SweepBody::Driver::Friend || (!guest && !b.ours && b.invMass > 0));
+    };
+
     V2 slope;
     bool sloped = false;
     float remaining = dt;
@@ -566,7 +596,7 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
             // traffic sweep against them, and traffic can also hit one another.
             // In a room a friend can bump them as well.
             if (i != 0 && !a.car && a.driver == SweepBody::Driver::None) continue;
-            if (i == 0 || (a.car && (a.touched || a.car->hold < 0))) {
+            if (i == 0 || (a.car && a.ours && (a.touched || a.car->hold < 0))) {
                 if (!a.swept) {
                     a.wall = {};
                     sweepScenery(a.wall, city, a, broken, i == 0 && v.freeMotion() ? previous.z : 0.f);
@@ -580,7 +610,8 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
             }
             for (int j = i + 1; j < count; ++j) {
                 const SweepBody& b = bodies[j];
-                if (b.correction < 0 || (i != 0 && !a.car && (a.driver == b.driver || b.invMass <= 0))) continue;
+                if (b.correction < 0 || (i != 0 && !a.car && (a.driver == b.driver || b.driver == SweepBody::Driver::None))) continue;
+                if (elsewhere(a, b)) continue;
                 const V3 d = a.start - b.start;
                 const V3 move = (a.end - b.end) - d;
                 const float range = 6.f + len(move) + (b.invMass > 0 ? 0.f : len(b.half));
@@ -601,9 +632,12 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
         SweepBody wall;
         SweepBody& a = bodies[first];
         SweepBody& b = second < 0 ? wall : bodies[second];
+        if (first == 0) b.struck = true;
+        if (first == 0 ? b.car != nullptr : guest && a.car && second >= 0 && (b.car || b.ours))
+            a.struck = b.struck = a.ours = b.ours = true;
         // Body zero is the player. A wall, plane, prop or civilian never wins a chase,
         // and neither does a touch before the hunter may go. A room's host decides its own.
-        if (first==0 && second>0 && !b.car && b.invMass>0 && grid && grid->tag() && !grid->event && !grid->finished() && grid->clock()>0)
+        if (first==0 && second>0 && !b.car && b.invMass>0 && grid && grid->tag() && !grid->event && !grid->finished() && grid->clock()>0 && !b.out)
             grid->tagged=true;
         // A breakaway base resists the initial strike, then lets go. Resolve
         // against its free mass and continue sweeping the rest of the step.
@@ -664,10 +698,10 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
 void Traffic::resolveContacts(const City& city, Vehicle& player, V3 previous, float dt, Race* grid) {
     if (dt <= 0) return;
     for (auto& entry : broken) entry.age = std::min(60.f, entry.age + dt);
-    const std::size_t count = std::min<std::size_t>(cars.size(), Capacity);
+    const std::size_t count = std::min<std::size_t>(cars.size(), Crowd);
     const std::size_t opponents = grid ? grid->opponents() : 0;
     constexpr std::size_t MoverLimit = 32;
-    std::array<SweepBody, Capacity + Race::Field + MoverLimit> bodies;
+    std::vector<SweepBody> bodies(1 + count + opponents + MoverLimit);
     for (std::size_t i = 0; i < count; ++i) {
         TrafficCar& c = cars[i];
         const float r = c.gyration();
@@ -676,6 +710,7 @@ void Traffic::resolveContacts(const City& city, Vehicle& player, V3 previous, fl
                 {c.halfLength(), c.halfWidth()}, c.height(), 0, 0,
                 1 / c.mass(), 1 / (c.mass() * r * r), c.velocity.xy(), c.yawRate};
         body.car = &c;
+        body.ours = c.link.driver == seat;
         fitTrafficShell(body, c);
     }
     // Rivals and aircraft go last, so each one is only ever the struck body of a pair.
@@ -687,6 +722,8 @@ void Traffic::resolveContacts(const City& city, Vehicle& player, V3 previous, fl
             continue;
         }
         body = vehicleSweep(rival.car, rival.previous.p, rival.previous.yaw);
+        body.ours = !rival.remote();
+        body.out = rival.progress.finish > 0;
         if (grid->company && rival.driver != Race::Rival::Driver::Host)
             body.driver = rival.remote() ? SweepBody::Driver::Friend : SweepBody::Driver::Computer;
     }
@@ -696,11 +733,21 @@ void Traffic::resolveContacts(const City& city, Vehicle& player, V3 previous, fl
         const V2 f = dir(part.yaw);
         SweepBody& body = bodies[total++];
         body = {part.base - velocity * dt, part.base, f, f, part.size * .5f, part.height};
+        body.ours = false;
         body.velocity = velocity.xy();
     }
-    solveContacts(city, player, previous, dt, std::span(bodies).first(total), &broken, grid);
-    for (std::size_t i = 0; i < count; ++i)
-        if (bodies[i + 1].touched) releaseLane(cars[i], bodies[i + 1], city, cars[i].previous.p.z, dt);
+    solveContacts(city, player, previous, dt, std::span(bodies).first(total), &broken, grid, seat > 0);
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto& body = bodies[i + 1];
+        if (!body.touched || !body.ours) continue;
+        auto& link = cars[i].link;
+        const double struck = body.struck ? clock : link.struck, heard = link.time;
+        link = {};
+        link.driver = seat;
+        link.struck = struck;
+        link.time = heard;
+        releaseLane(cars[i], body, city, cars[i].previous.p.z, dt);
+    }
     for (std::size_t i = 0; i < opponents; ++i) {
         const auto& body = bodies[count + 1 + i];
         if (!body.touched) continue;
@@ -710,7 +757,8 @@ void Traffic::resolveContacts(const City& city, Vehicle& player, V3 previous, fl
             // That Mac solves its own half. Expect the same answer until it arrives.
             rival.touched = true;
             rival.shove += body.velocity - car.velocity.xy();
-            rival.swing += body.spin - car.yawRate;
+            if (body.struck) rival.swing += body.spin - car.yawRate; // Between two others that is too much of a guess.
+            rival.knock = body.knock;
             continue;
         }
         // The driver rebuilds its pose from distance and offset each step.
@@ -730,13 +778,14 @@ void Traffic::resolveContacts(const City& city, Vehicle& player, V3 previous, fl
         // gain from a rear hit so it cannot launch the driver down the course.
         const V2 delta = body.velocity - car.velocity.xy();
         const float before=rival.speed;
-        rival.speed = std::max(0.f, before + std::min(3.f, dot(forward, delta)));
+        rival.speed = std::max(0.f, before + std::min(Race::Rival::Shoved, dot(forward, delta)));
         if (before-rival.speed>9.f && rival.speed<1.5f)
             rival.blocked=std::max(rival.blocked,1.75f);
         car.p = body.end;
         car.yaw = heading(body.last);
         car.yawRate = body.spin;
         car.velocity = {body.velocity, car.velocity.z};
+        car.clean = 0;
     }
 }
 

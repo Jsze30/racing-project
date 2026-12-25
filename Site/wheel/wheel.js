@@ -16,12 +16,28 @@ const gear = element("gear");
 const steering = element("steering");
 const needle = element("needle");
 const slide = element("slide");
+const again = element("again");
+const level = element("level");
+const nextRace = element("next");
+const join = element("join");
+
+// Survives a reload of this tab. Some browsers refuse storage.
+/** @param {string} key @param {string} [value] */
+function remember(key, value) {
+  try {
+    if (value !== undefined) sessionStorage.setItem(key, value);
+    return sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
 
 function pairingFromFragment() {
-  const fragment = location.hash;
-  if (fragment) history.replaceState(null, "", location.pathname);
+  const known = remember("code");
+  const fragment = location.hash || known || "";
+  if (location.hash) history.replaceState(null, "", location.pathname);
   if (location.origin !== "https://racing-project-gamma.vercel.app" || !/^\/wheel\/?$/.test(location.pathname)) return null;
-  const match = /^#(\d{1,3}(?:\.\d{1,3}){3}):([1-9]\d{0,4})\/([\w-]{21}[AQgw])\/([\w-]{42}[AEIMQUYcgkosw048])(?:\/([23]))?$/.exec(fragment);
+  const match = /^#(\d{1,3}(?:\.\d{1,3}){3}):([1-9]\d{0,4})\/([\w-]{21}[AQgw])\/([\w-]{42}[AEIMQUYcgkosw048])(?:\/([234]))?$/.exec(fragment);
   if (!match) return null;
 
   const [, address, port, token, pin, version] = match;
@@ -33,7 +49,19 @@ function pairingFromFragment() {
 
   const bytes = atob(pin.replace(/-/g, "+").replace(/_/g, "/") + "=");
   const value = Uint8Array.from(bytes, c => c.charCodeAt(0));
-  return { url: `https://${address}:${port}/drive/${token}`, value, canRepair: !!version, canDrift: version === "3" };
+  // What the game on this Mac understands. Older ones refuse anything newer.
+  const latest = version === "4";
+  let url = `https://${address}:${port}/drive/${token}`;
+  const back = latest && fragment === known;
+  if (latest) {
+    // The code works once. This secret lets the same tab back in after an interruption.
+    const own = back && remember("own") ||
+      btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16)))).replace(/\+/g, "-").replace(/\//g, "_").slice(0, 22);
+    remember("code", fragment);
+    remember("own", own);
+    url += "/" + own;
+  }
+  return { url, value, back, canRepair: !!version, canDrift: version >= "3", latest };
 }
 
 const pairing = pairingFromFragment();
@@ -62,8 +90,11 @@ if (!pairing) {
   start.addEventListener("click", connect);
 }
 
-const NONE = 0, DRIVE = 1, PAUSE = 2, DISCONNECT = 3, REPAIR = 4;
-const PAIRED = 0, DRIVING = 1, MENU = 3;
+const NONE = 0, DRIVE = 1, PAUSE = 2, DISCONNECT = 3, REPAIR = 4,
+  UP = 5, DOWN = 6, LEFT = 7, RIGHT = 8, SELECT = 9, BACK = 10, AGAIN = 11, LEVEL = 12, NEXT = 13, EXIT = 14, JOIN = 15;
+// Elsewhere only the Mac itself helps. Newer games take the keys of their menus.
+const PAIRED = 0, DRIVING = 1, PAUSED = 2, ELSEWHERE = 3, MENU = 4;
+const levels = ["Rookie", "Club", "Sport", "Expert", "Elite"];
 /** @param {number} value */
 const clamp = value => Math.max(-1, Math.min(1, value));
 
@@ -109,12 +140,44 @@ async function connect() {
     return;
   }
 
+  // The newest game takes the same phone back after a break in the Wi-Fi, a call or a reload.
+  let paired = pairing.back, resume = true, lost = performance.now();
+  for (;;) {
+    const ended = await session(motion, resume, paired ? 4000 : 10000);
+    if (ended) {
+      paired = true;
+      resume = ended.resume;
+      lost = performance.now();
+    }
+    if (!paired || !pairing.latest || performance.now() - lost > 20000) break;
+    showStart("", true);
+    start.disabled = true;
+    start.textContent = "Connecting…";
+    await new Promise(done => setTimeout(done, 300));
+    if (document.hidden) {
+      await new Promise(done => document.addEventListener("visibilitychange", done, { once: true }));
+      lost = performance.now();
+    }
+  }
+  try { screen.orientation?.unlock?.(); } catch {}
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  if (paired) showStart("Disconnected. " + scanAgain, pairing.latest);
+  else showStart("Join your Mac’s Wi-Fi and allow local network access in Settings. You can still drive on your Mac.", true);
+}
+
+/**
+ * One connection from beginning to end. Null when it never came about.
+ * @param {boolean} motion @param {boolean} resume Drive on as soon as the game can. @param {number} patience
+ */
+async function session(motion, resume, patience) {
+  if (!pairing) return null;
   const events = new AbortController();
   const { signal } = events;
   /** @type {WebTransport | undefined} */
   let transport;
   let timeout = 0;
-  let paired = false;
+  /** @type {ReturnType<typeof controller> | undefined} */
+  let controls;
   /** @type {WakeLockSentinel | undefined} */
   let wakeLock;
 
@@ -122,10 +185,9 @@ async function connect() {
     if (signal.aborted) return;
     events.abort();
     clearTimeout(timeout);
+    clearInterval(awake);
     wakeLock?.release().catch(() => {});
     transport?.close();
-    if (paired) showStart("Disconnected. " + scanAgain, false);
-    else showStart("Join your Mac’s Wi-Fi and allow local network access in Settings. You can still drive on your Mac.", true);
   }
 
   async function keepAwake() {
@@ -137,6 +199,8 @@ async function connect() {
       // Power saving can disable the screen lock.
     }
   }
+  // The phone can take the lock away at any time. Ask again during long drives.
+  const awake = setInterval(keepAwake, 10000);
 
   try {
     transport = new WebTransport(pairing.url, {
@@ -145,18 +209,17 @@ async function connect() {
       serverCertificateHashes: [{ algorithm: "sha-256", value: pairing.value }],
     });
     transport.closed.then(close, close);
-    timeout = setTimeout(close, 10000);
+    timeout = setTimeout(close, patience);
     await transport.ready;
-    if (signal.aborted || document.hidden) return close();
+    if (signal.aborted || document.hidden) return null;
     clearTimeout(timeout);
-    paired = true;
     /** @type {WebTransportDatagramDuplexStream & {createWritable?: () => WritableStream<Uint8Array>}} */
     const datagrams = transport.datagrams;
     datagrams.incomingMaxAge = 160;
     datagrams.outgoingMaxAge = 80;
     const reader = datagrams.readable.getReader();
     const writer = (datagrams.createWritable?.() ?? datagrams.writable).getWriter();
-    const controls = controller(writer, signal, close, motion);
+    controls = controller(writer, signal, close, motion, resume);
 
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden) keepAwake();
@@ -166,7 +229,7 @@ async function connect() {
     while (!signal.aborted) {
       const { value, done } = await reader.read();
       if (done) break;
-      if (!signal.aborted && (value.byteLength === 7 || value.byteLength === 5) && value[0] <= MENU && value[1] <= 9) {
+      if (!signal.aborted && [5, 7, 8].includes(value.byteLength) && value[0] <= MENU && value[1] <= 9) {
         controls.receive(new DataView(value.buffer, value.byteOffset, value.byteLength));
       }
     }
@@ -175,6 +238,7 @@ async function connect() {
   } finally {
     close();
   }
+  return controls ? { resume: controls.resumes() } : null;
 }
 
 /**
@@ -182,21 +246,31 @@ async function connect() {
  * @param {AbortSignal} signal
  * @param {() => void} close
  * @param {boolean} motion
+ * @param {boolean} startRequested
  */
-function controller(writer, signal, close, motion) {
-  const pedals = ["gas", "brake", "handbrake"].map(id => ({
+function controller(writer, signal, close, motion, startRequested) {
+  const pedals = ["gas", "brake", "handbrake", "nitro"].map(id => ({
     button: /** @type {HTMLButtonElement} */ (element(id)),
     pointer: /** @type {number | null} */ (null),
     origin: 0,
   }));
-  const [gas, brake, handbrake] = pedals;
+  const [gas, brake, handbrake, nitro] = pedals;
   handbrake.button.hidden = !pairing?.canDrift;
+  nitro.button.hidden = !pairing?.latest;
   let state = -1;
-  let startRequested = true;
+  // Bits of the newest games: a race is over, there is a next race, a room, a friend to join, charge in the bottle and the next level.
+  let more = 0;
+  let view = wheel.className = "drive";
+  let viewSince = 0;
+  /** @type {number[]} */
+  const taps = [];
+  let heldKey = NONE;
+  let repeatAt = 0;
   let suspended = document.hidden;
   let sequence = 0;
   let command = NONE;
-  let commandId = 0;
+  // The game skips the number it saw last, also from before a reload.
+  let commandId = crypto.getRandomValues(new Uint8Array(1))[0];
   let driving = false;
   let connectedAt = performance.now();
   let lastReply = connectedAt;
@@ -230,29 +304,59 @@ function controller(writer, signal, close, motion) {
   let drag = null;
 
   function updateControls() {
+    const busy = command === DRIVE || command === PAUSE || command === DISCONNECT;
+    // Keep the pedals in place while a pause or a start is on its way.
+    if (!busy && !startRequested) {
+      const next = more & 1 ? "after" : pairing?.latest && (state === PAUSED || state === MENU) ? "menu" : "drive";
+      if (next !== view) {
+        wheel.className = view = next;
+        viewSince = performance.now();
+        taps.length = 0;
+        heldKey = NONE;
+      }
+    }
+    // After a race, joining takes the place of the restart, which a thumb may be about to touch.
+    if (join.hidden === !!(more & 8)) {
+      join.hidden = !join.hidden;
+      viewSince = performance.now();
+    }
+    again.textContent = !join.hidden ? "Join" : more & 4 ? "Restart for everyone" : "Restart";
+    level.hidden = !(more >> 5);
+    level.textContent = "Move up to " + levels[more >> 5];
+    nextRace.hidden = !(more & 2);
     for (const { button } of pedals) button.disabled = !driving;
     // A repair must never interrupt a held pedal or block Pause.
     repair.disabled = !pairing?.canRepair || !driving || command !== NONE;
     repair.textContent = !pairing?.canRepair ? "Q on Mac to repair" : command === REPAIR ? "Repairing…" : "Repair";
-    action.disabled = (command !== NONE && command !== REPAIR) || state === MENU;
-    action.classList.toggle("resume", !driving && !action.disabled);
-    action.textContent = state === MENU ? "Use your Mac"
+    action.disabled = busy || state === ELSEWHERE;
+    action.classList.toggle("resume", !driving && !action.disabled && state !== MENU);
+    action.textContent = state === ELSEWHERE ? "Use your Mac"
       : command === DRIVE ? "Starting…"
       : command === PAUSE ? "Pausing…"
-      : driving ? "Pause" : state === PAIRED ? "Drive" : "Resume";
+      : driving ? "Pause" : state === MENU ? "Back" : state === PAIRED ? "Drive" : "Resume";
+  }
+
+  // A key of a menu or a button after a race. Quick taps wait for their turn.
+  /** @param {number} key */
+  function press(key) {
+    if (command === NONE) request(key);
+    else taps.push(key);
   }
 
   function neutral() {
     drag = null;
-    for (const pedal of pedals) {
-      pedal.pointer = null;
-      pedal.button.classList.remove("held");
-    }
+    for (const pedal of pedals) hold(pedal, null);
+  }
+
+  /** @param {typeof gas} pedal @param {number | null} pointer */
+  function hold(pedal, pointer) {
+    pedal.pointer = pointer;
+    pedal.button.classList.toggle("held", pointer !== null);
   }
 
   /** @param {number} next */
   function request(next) {
-    if (next !== REPAIR) {
+    if (next !== REPAIR && next !== JOIN) {
       driving = false;
       neutral();
     }
@@ -303,12 +407,14 @@ function controller(writer, signal, close, motion) {
     const transmitting = driving && now >= neutralUntil;
     if (driving) packet.setInt16(2, Math.round(steer * 32767), true);
     if (transmitting) {
-      packet.setUint8(4, gas.pointer === null ? 0 : 255);
+      // One thumb does both, so nitro always comes with the gas.
+      packet.setUint8(4, gas.pointer === null && nitro.pointer === null ? 0 : 255);
       packet.setUint8(5, brake.pointer === null ? 0 : 255);
     }
-    // The high bit is held input. Repair and pause keep their own acknowledgement.
+    // The high bits are held input. Repair and pause keep their own acknowledgement.
     const drift = transmitting && pairing?.canDrift && handbrake.pointer !== null;
-    packet.setUint8(6, command | (drift ? 0x80 : 0));
+    const boost = transmitting && pairing?.latest && nitro.pointer !== null;
+    packet.setUint8(6, command | (drift ? 0x80 : 0) | (boost ? 0x40 : 0));
     packet.setUint8(7, commandId);
     writing = true;
     writer.write(new Uint8Array(packet.buffer)).then(() => {
@@ -332,6 +438,10 @@ function controller(writer, signal, close, motion) {
         now - lastBind > (now - Math.max(connectedAt, lastSample) < 1800 ? retryAfter : 1200)) {
       bindSensors(true);
     }
+    if (heldKey && now > repeatAt && command === NONE) {
+      repeatAt = now + 110;
+      press(heldKey);
+    }
     send();
     const period = driving || command || state === -1 ? 1000 / 60 : 50;
     nextTick = Math.max(nextTick + period, now + period / 2);
@@ -340,18 +450,23 @@ function controller(writer, signal, close, motion) {
 
   /** @param {DataView} reply */
   function receive(reply) {
-    if (reply.byteLength === 7) {
-      const sequence = reply.getUint16(5, true);
+    if (reply.byteLength > 5) {
+      const sequence = reply.getUint16(reply.byteLength - 2, true);
       const step = (sequence - lastSequence) & 0xffff;
       if (lastSequence >= 0 && (!step || step >= 0x8000)) return;
       lastSequence = sequence;
     }
     const now = performance.now();
-    lastReply = now;
     const previous = state;
     state = reply.getUint8(0);
+    // The Mac pauses when the phone falls silent. Nobody asked for that, so drive on.
+    if (driving && state === PAUSED && now - lastReply > 1000) startRequested = true;
+    lastReply = now;
     gear.textContent = String(reply.getUint8(1) || "R");
     mph.textContent = String(reply.getUint16(2, true));
+    const before = more;
+    if (pairing?.latest) more = reply.getUint8(5);
+    nitro.button.classList.toggle("empty", !(more & 0x10));
     if (previous === -1) {
       welcome.hidden = true;
       wheel.hidden = false;
@@ -359,22 +474,25 @@ function controller(writer, signal, close, motion) {
 
     const acknowledged = command !== NONE && reply.getUint8(4) === commandId;
     if (acknowledged) {
-      if (command !== REPAIR) driving = command === DRIVE && state === DRIVING && !suspended;
+      if (command !== REPAIR && command !== JOIN) driving = command === DRIVE && state === DRIVING && !suspended;
       command = NONE;
     }
+    // Whoever picks up the phone in a menu wants to use the menu.
+    if (state === MENU) startRequested = false;
     // A Mac-side resume is authoritative. For brief interruptions, wait
     // for a fresh reply and the pause acknowledgement before resuming.
     if (state !== DRIVING || suspended || document.hidden) driving = false;
     else if (command === NONE && previous !== DRIVING) driving = true;
     if (!driving) neutral();
-    if (startRequested && command === NONE && !suspended && !document.hidden && state !== MENU) {
+    if (startRequested && command === NONE && !suspended && !document.hidden && state !== ELSEWHERE) {
       startRequested = false;
       if (state !== DRIVING) return request(DRIVE);
       driving = true;
     }
-    if (acknowledged || state !== previous) {
+    if (acknowledged || state !== previous || more !== before) {
       updateControls();
-      send();
+      if (command === NONE && taps.length) request(/** @type {number} */ (taps.shift()));
+      else send();
     }
   }
 
@@ -529,6 +647,29 @@ function controller(writer, signal, close, motion) {
     return reverseLayout ? innerHeight - event.clientY : event.clientY;
   }
 
+  // Down the pedals, in the direction of the thumb.
+  /** @param {number} x @param {number} y */
+  function vertical(x, y) {
+    if (!portrait.matches) return y;
+    return reverseLayout ? x : innerWidth - x;
+  }
+
+  // The thumb slides from the gas onto the nitro and back without lifting.
+  // Between the two it keeps the pedal it came from.
+  /** @param {PointerEvent} event @param {typeof gas} from */
+  function slideFoot(event, from) {
+    const to = from === gas ? nitro : gas;
+    if (to.button.hidden || to.pointer !== null) return;
+    const rect = to.button.getBoundingClientRect();
+    const near = vertical(rect.left, rect.top), far = vertical(rect.right, rect.bottom);
+    const thumb = vertical(event.clientX, event.clientY);
+    if (to === nitro ? thumb < Math.min(near, far) : thumb > Math.max(near, far)) return;
+    hold(from, null);
+    hold(to, event.pointerId);
+    to.origin = from.origin;
+    send();
+  }
+
   /** @param {PointerEvent} event @param {number} [origin] */
   function beginDrag(event, origin) {
     const onPedal = origin !== undefined;
@@ -549,6 +690,7 @@ function controller(writer, signal, close, motion) {
   function move(event) {
     // The thumb may already have been down for minutes when tilt stops.
     const pedal = pedals.find(p => p.pointer === event.pointerId);
+    if (pedal === gas || pedal === nitro) slideFoot(event, pedal);
     if (pedal) {
       if (performance.now() - lastSample < fadedAfter) pedal.origin = horizontal(event);
       else if (!drag && Math.abs(horizontal(event) - pedal.origin) > 4) beginDrag(event, pedal.origin);
@@ -564,10 +706,7 @@ function controller(writer, signal, close, motion) {
     const steeringTouch = drag?.pointer === event.pointerId;
     if (!pedal && !steeringTouch) return;
     if (steeringTouch) drag = null;
-    if (pedal) {
-      pedal.pointer = null;
-      pedal.button.classList.remove("held");
-    }
+    if (pedal) hold(pedal, null);
     send();
   }
 
@@ -576,8 +715,7 @@ function controller(writer, signal, close, motion) {
       if (!driving || event.button !== 0 || pedal.pointer !== null) return;
       event.preventDefault();
       pedal.button.setPointerCapture(event.pointerId);
-      pedal.pointer = event.pointerId;
-      pedal.button.classList.add("held");
+      hold(pedal, event.pointerId);
       if (motion && performance.now() - Math.max(lastSample, lastReading) > retryAfter && performance.now() - lastBind > retryAfter) bindSensors(true);
       pedal.origin = horizontal(event);
       send();
@@ -623,8 +761,28 @@ function controller(writer, signal, close, motion) {
   action.addEventListener("click", () => {
     resume();
     if (driving) pause();
-    else if (command === NONE && state !== MENU && !document.hidden) request(DRIVE);
+    else if (state === MENU) press(BACK);
+    else if (command === NONE && state !== ELSEWHERE && !document.hidden) request(DRIVE);
   }, { signal });
+  for (const [id, key] of /** @type {[string, number][]} */ ([["up", UP], ["down", DOWN], ["left", LEFT], ["right", RIGHT],
+      ["select", SELECT], ["again", AGAIN], ["level", LEVEL], ["next", NEXT], ["exit", EXIT], ["join", JOIN]])) {
+    const button = element(id);
+    const choose = () => press(key === AGAIN && !join.hidden ? JOIN : key);
+    button.addEventListener("pointerdown", event => {
+      // A thumb still busy with the pedals must not choose what appears under it.
+      if (event.button !== 0 || performance.now() - viewSince < 350) return;
+      event.preventDefault();
+      choose();
+      if (key > RIGHT) return;
+      heldKey = key;
+      repeatAt = performance.now() + 380;
+    }, { signal });
+    button.addEventListener("click", event => {
+      if (!event.detail) choose();
+    }, { signal });
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"])
+      button.addEventListener(type, () => { heldKey = NONE; }, { signal });
+  }
   function suspend() {
     suspended = true;
     pause(true);
@@ -666,11 +824,9 @@ function controller(writer, signal, close, motion) {
     clearTimeout(timer);
     clearTimeout(focusTimer);
     neutral();
-    try { screen.orientation?.unlock?.(); } catch {}
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   });
 
-  // Confirm the local link with neutral input and command ID zero before Drive.
+  // Confirm the local link with neutral input before Drive.
   tick();
-  return { receive };
+  return { receive, resumes: () => driving || startRequested || command === DRIVE };
 }

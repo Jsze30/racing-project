@@ -574,8 +574,11 @@ public:
         const float speed = len(game.player.velocity.xy());
         const float rush = smooth(10.f, game.cockpitView() ? 39.f : 34.f, speed);
         const float express = smooth(38.f,69.f,speed);
-        const float shutter = game.cockpitView() ? .35f+.07f*express : .52f+.13f*express;
+        const float nitro = game.rig.rush;
+        const float shutter = game.cockpitView() ? .35f+.10f*express+.10f*nitro : .60f+.26f*express+.19f*nitro;
         volume->Settings.MotionBlurAmount = game.frozen() ? 0.f : rush * shutter;
+        // How far a streak may reach, in percent of the picture.
+        volume->Settings.MotionBlurMax = 3.5f + (game.cockpitView() ? 1.f : 3.f) * std::max(express, nitro);
         const Lens lens = game.camera();
         // The loading screen hides the first two pictures. Light what is seldom seen there,
         // so that its shaders are not first built in the middle of a drive.

@@ -1,0 +1,16 @@
+#pragma once
+#include <cstdint>
+#include <vector>
+
+// Sounds made in code instead of from a recording. Mono at 48 kHz.
+namespace night::host::synth {
+using Sound = std::vector<std::int16_t>;
+Sound nitro(); // A steady jet, seamless as a loop.
+Sound gust();  // Air pushed aside by a car close by, seamless as a loop.
+Sound ahead(); // At a gate, before the best run.
+Sound behind();
+Sound gained(); // A place.
+Sound lost();
+Sound finalLap();
+Sound triumph(); // A win or a new best.
+} // namespace night::host::synth

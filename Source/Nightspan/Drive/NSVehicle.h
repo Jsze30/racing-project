@@ -40,7 +40,7 @@ struct Spec {
     V3 panelCenter{}, panelHalf{}; // Optional dimensions for a separately modeled front lid.
 };
 const Spec& spec(Model model);
-Spec geared(Spec s,float reach); // The same car with this many times its top speed.
+Spec geared(Spec s,float reach,float power=1.f); // The same car with this many times its top speed and engine.
 float failedRadius(const Spec& s,bool front);
 float engineTorque(const Spec& s,float rpm);
 struct Handling {
@@ -49,7 +49,8 @@ struct Handling {
                          GripRow=4, StabilityRow=5, RollRow=6, Count=7;
     int acceleration=Default, braking=Default, steering=Default, crash=Default;
     int grip=Default, stability=Default, roll=Default;
-    float reach=1.f; // Top speed over the car's own. Only a Chase opponent of the upper levels has more.
+    float reach=1.f; // Top speed over the car's own. More for a Chase opponent of the upper levels and among friends.
+    float power=1.f; // The same for the engine, only among friends.
 
     struct Range {
         std::string_view label, key;
@@ -59,6 +60,7 @@ struct Handling {
     // 100 is the tuned road car, as heavy as the real one with more tire, brake
     // and engine to throw it around. The lower end keeps basic maneuverability
     // even at zero. Damage and stability assistance can be switched off.
+    // Past 200 the line runs on, for a car among friends' quicker ones.
     static constexpr std::array<Range,Count> ranges{{
         {"Acceleration", "Acceleration", &Handling::acceleration, .5f, 2.f, 3.2f},
         {"Braking", "Braking", &Handling::braking, .50f, 2.5f, 5.f},
@@ -72,14 +74,14 @@ struct Handling {
     int at(int i) const { return this->*ranges[i].value; }
     float gain(int i) const {
         const auto& r=ranges[i];
-        const float t=clamp(at(i)*.01f,0.f,2.f);
+        const float t=std::max(at(i)*.01f,0.f);
         return t<=1 ? lerp(r.low,r.normal,t) : lerp(r.normal,r.high,t-1);
     }
     bool operator==(const Handling&) const = default;
 };
 struct Controls {
     float steer=0,throttle=0,brake=0;
-    bool handbrake=false,analog=false,lookBack=false,reset=false;
+    bool handbrake=false,nitro=false,analog=false,lookBack=false,reset=false;
     float lookX=0,lookY=0; // Signed normalized camera demand.
     bool directional=false; // Keyboard pedals select direction after stopping.
     bool tilt=false; // Steer is how far a phone is turned, not a share of the car's lock.
@@ -135,6 +137,10 @@ struct Vehicle {
     float yaw=0,pitch=0,roll=0,yawRate=0,pitchRate=0,rollRate=0;
     float heave=0,heaveRate=0,steerAngle=0,ax=0,ay=0;
     float driftTime=0; // The car drifts while this is above 0: from Space letting the tail go until the tires have bitten again. At most .6.
+    float nitro=0,burn=0; // Charge left in the bottle, and how hard it burns now. Both from 0 to 1.
+    bool spent=false; // The bottle ran dry while the button was held.
+    float clean=0; // Seconds since this car last touched anything.
+    struct Earning { float drift=0,wake=0,air=0; } earning{}; // Nitro on its way into the bottle, and seconds in the air.
     float columnAngle=0,columnRate=0; // Filtered rack pose for the driver animation.
     float rpm=0,shiftTime=0,aero=0,skid=0,impact=0,accelDemand=0,brakeDemand=0;
     float crashDelta=0, scrapeSpeed=0; // Recent normal speed lost and tangential rubbing speed, m/s.
@@ -167,6 +173,19 @@ struct Vehicle {
     bool freeMotion() const {return freeTime>=0;}
     Frame body()const{return pose(p+Up*heave,yaw,pitch,roll);}
 };
+// What a hit by another car does to one: its change in velocity and spin, and how it landed.
+struct Knock {
+    V2 velocity{},arm{},normal{}; // World axes. The arm from the axle midpoint, the unit normal into the car.
+    float spin=0,closing=0,slide=0;
+    // One more right after it. The harder one says how they landed.
+    void add(const Knock& next) {
+        Knock sum=len2(next.velocity)>len2(velocity) ? next : *this;
+        sum.velocity=velocity+next.velocity;
+        sum.spin=spin+next.spin;
+        *this=sum;
+    }
+};
+void takeKnock(Vehicle& v,const Knock& knock); // One that was solved elsewhere.
 V3 spinOf(const Vehicle& v); // Angular velocity in world axes.
 void turnBody(Frame& b,V3 delta); // Rotate by a small vector of radians in world axes.
 void storeAxes(Vehicle& v,const Frame& b,V3 omega);
@@ -177,6 +196,9 @@ Vehicle spawnVehicle(Model model,const Spawn& where);
 inline float streetBite(float rack) {
     return lerp(1.f,1.45f,sat((rack-1.f)/.6f));
 }
+constexpr float NitroSeconds=4.f; // How long a full bottle lasts.
+float burnNitro(Vehicle& v,const Spec& s,bool held,float dt,bool grounded=true); // One step of the button. Returns the push it gives now.
+float nitroPush(const Vehicle& v,const Spec& s); // Of the flame that burns, along the car.
 constexpr float LoadFade=-.16f; // Exponent of a tire's friction over its share of the weight.
 // Acceleration in m/s² that a grip of so many g on the level holds in a turn whose road falls toward the
 // inside by this slope. The bank carries a part of the turn, and the turn presses the tires into the road.
@@ -220,6 +242,20 @@ struct TrafficCar {
     Damage damage{};
     float unseen=0;
     float yield=0; // Seconds left of giving way at the next junction.
+    float pull=0; // Acceleration along the lane, m/s².
+    // In a room one Mac drives each car: the host, or whoever ran into it, until it has come to rest.
+    struct Link {
+        int driver=0;     // That Mac's seat.
+        double time=-1;   // Stamp of the newest state from there.
+        double struck=-1; // When its driver's own car last hit this one.
+        bool backing=false; // Out of its lane, but no longer sliding: on the way back.
+        int then=-1;      // The exit after the next one.
+        // What is left of the last correction: metres ahead along the lane, and off the pose.
+        V3 ahead{},aheadRate{},drift{},driftRate{},twist{},twistRate{};
+    } link{};
+    static constexpr std::array<std::uint32_t,10> paints{ // The last one is for cabs.
+        0xdeddd6,0x2b3741,0x953735,0x949994,0x223c57,0x274846,0xb4aca2,0x494749,0xebe8de,0xf5b32e
+    };
     const Spec& chassis()const;
     bool flatAtMount(int mount) const {
         // The chassis model lays out each side rear first, left before right.
@@ -244,10 +280,12 @@ struct Sight {
     bool sees(V3 center,float radius) const;
 };
 struct Traffic {
-    static constexpr int Capacity=64;
+    static constexpr int Capacity=64; // Around one person.
+    static constexpr int Crowd=4*Capacity; // Around everyone in a room.
     // Street cars come and go beyond the horizon and grow out of it. Any nearer, only where nobody looks.
     static constexpr float Horizon=540.f;
     static float scale(float distance) {return smooth(Horizon,Horizon-100,distance);}
+    static bool around(const Vehicle& person,V3 p) {return len2(p-person.p)<=840.f*840.f;} // Farther away they are taken out.
     Sight sight{};
     void resolveContacts(const City& city,Vehicle& player,V3 previous,float dt,Race* grid=nullptr);
     std::vector<TrafficCar> cars;
@@ -257,9 +295,25 @@ struct Traffic {
     int nextId=1;
     enum class Density : std::uint8_t { Off, Light, Moderate, Busy };
     Density density=Density::Moderate;
+    // Friends whose streets this Mac fills as well, while it hosts a room.
+    struct Guest {
+        const Vehicle* car=nullptr;
+        Sight sight{};
+        Density density=Density::Off;
+        int limit=0;
+        bool fresh=false; // As populateNearby.
+    };
+    std::vector<Guest> guests{};
+    int seat=0; // This Mac's place in the room. Zero drives the street.
+    double clock=0; // The room's.
+    int turn=0; // Whose street is next to get a car.
     float decisionClock=0;
     bool populateNearby=false; // A camera cut shows a new street, so cars may stand anywhere in it.
     void tick(const City& city,Vehicle& player,double time,float dt,int limit,V3 previousPlayer,Race* grid=nullptr);
+    // The same for a guest, who only drives the cars they ran into.
+    void follow(const City& city,Vehicle& player,double time,float dt,V3 previousPlayer,Race* grid);
+    void hear(const City& city,TrafficCar state,double stamp); // A car as it was on the Mac that drives it.
+    void own(); // Back to driving everything here.
     void clearAt(V3 p,float radius);
 };
 bool makeRepairRoom(Vehicle& v, const Vehicle& previous, const City& city, const Traffic& traffic, bool& syncPose);

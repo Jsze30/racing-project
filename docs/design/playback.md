@@ -77,7 +77,7 @@ The analog samples enter the simulation after device processing, so this check c
 | `-NightMix -NonRealtimeAudio` | Save the packaged Development game's stereo output as `Mix.wav` beside the captures on drives up to 30 seconds. |
 | `-NightLength=240` | Set the total playback frame count, including all requested frames. |
 | `-NightRoom=Host` | Open a [room](../../README.md#play-together) and log its code, or enter a room with `-NightRoom=` and the code, running in real time instead of fixed steps. |
-| `-NightInput=drive.csv` | Read one analog input row per playback frame from `Saved/Inputs/drive.csv` instead of using scripted controls and menu actions. |
+| `-NightInput=drive.csv` | Read one input row per playback frame from `Saved/Inputs/drive.csv` instead of using scripted controls and menu actions. |
 | `-NightKeys=0.G,8.Seven,18.SpaceBar,35.W.90` | Open the garage, select the P1, confirm and hold the throttle for 90 frames. |
 | `-NightPointer=12.550.500,34.400.520` | Move the in-game pointer to 55% across and 50% down on frame 12, then 40% across and 52% down on frame 34. |
 
@@ -99,13 +99,13 @@ Capture frame numbers and run length stay in displayed frames.
 Key events use `frame.UnrealKeyName` with an optional duration at the same rate.
 Taps last one input interval.
 The viewport passes events to the normal player controller, so allow a frame for the result.
-Use either a key sequence or a CSV drive in a single run.
+With both a CSV drive and a key sequence, keys take over after the last row.
 Key sequences replace scripted menu actions, so include `0.M` to open the atlas.
 Pointer samples use `frame.x.y` in viewport thousandths from the top left (0 to 1000 per axis).
 They use displayed frames even with `-NightKeyHz=120` and leave the system cursor alone.
 Pair them with `LeftMouseButton` in `-NightKeys` to click or hold across samples to drag.
 Use `SpaceBar` to set a route or save a photo, `F` to teleport from the map and `Q` to repair while driving.
-Holding `S` through a stop engages reverse, while a CSV brake sample only brakes.
+Holding `S` through a stop engages reverse, while a CSV brake sample only brakes unless its row is marked `keyboard`.
 
 For a stick, trigger or mouse axis, use `start.key.duration.amount` with the key rate equal to the frame rate.
 For example, `-NightKeys=0.Gamepad_RightTriggerAxis.120.40,30.Gamepad_LeftX.25.-35` holds 40% throttle and steers left at 35% for 25 frames.
@@ -114,7 +114,9 @@ Mouse counts range from -8192 to 8192 and pad percentages range from -100 to 100
 Each continuous stroke lasts up to one minute.
 Simulated input cannot verify OS focus changes or a physical keyboard or controller.
 
-Use headerless CSV with three columns in order, `steer,throttle,brake`.
+Use headerless CSV with the columns `steer,throttle,brake,handbrake,nitro,keyboard,reset` in this order.
+The last four are 0 or 1 and may be left out.
+A 1 in `keyboard` treats the row as held keys instead of an analog pad.
 An absolute path also works when the packaged app can read it.
 On a sandboxed Mac, put the file under `Inputs` in the app's own `Saved` directory alongside `Captures`.
 Steering ranges from -1 to 1 with positive right, and pedals range from 0 to 1.

@@ -78,7 +78,7 @@ void sideRail(Geo g,V3 a,V3 b,float side,int detail) {
 void spanPanel(Geo g,V3 a,V3 b,int detail) {
     const bool approach=a.x<0;
     const bool guarded=approach && a.x>=-crossing.runup;
-    const bool banked=guarded && b.x<=-420;
+    const bool banked=guarded && b.x<=-410;
     if (guarded)
         for (float side:{-1.f,1.f}) sideRail(g,a,b,side,detail);
     if (g.mesh.layout) {
@@ -110,7 +110,7 @@ void spanPanel(Geo g,V3 a,V3 b,int detail) {
     }
 
     // Fold the web back under the edge. In the eastern ferry opening
-    // even the lowest part of this box is above z14 at x -430.
+    // even the lowest part of this box is above z11 at x -430.
     // At the toe keep the full shoe width until the two shoulders close.
     const V3 nearFoot{a.x,a.x==0 ? a.y : a.y-.55f,a.z-depth};
     const V3 farFoot{b.x,b.y-.55f,b.z-depth};
@@ -249,21 +249,20 @@ void ferryJumpGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
             spanPanel(g,a,deckEdge(city,next),detail);
         }
     };
-    run(-490,-470,10);
-    run(-470,-450,2);
-    run(-450,-420,10);
-    run(-420,-365,10);
-    run(-365,-345,2);
-    run(-345,-50,10);
+    run(-490,-430,5);
+    run(-430,-410,10);
+    run(-410,-365,9);
+    run(-365,-235,5);
+    run(-235,-50,10);
     run(-50,0,10);
     run(0,crossing.length,12);
 
-    if (owns(-421)) {
-        const V3 end=deckEdge(city,-420);
+    if (owns(-411)) {
+        const V3 end=deckEdge(city,-410);
         // Seat under the deck web. The front bumper reaches the abutment
         // while the vehicle centre is still several metres down the grade.
         const float seat=end.z-depth;
-        solidBox(g,{-421,0,(seat+Shelf)*.5f},{2,2*end.y-.04f,seat-Shelf},caisson);
+        solidBox(g,{-411,0,(seat+Shelf)*.5f},{2,2*end.y-.04f,seat-Shelf},caisson);
     }
     for (float s:{-380.f,-310.f,-265.f,-220.f,-175.f,-130.f,-60.f,-20.f,25.f})
         if (owns(s)) ferryPier(g,deckEdge(city,s),detail);

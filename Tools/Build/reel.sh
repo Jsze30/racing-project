@@ -51,7 +51,8 @@ record() {
         -NightDrive=road "-NightVehicle=$car" "-NightCamera=$camera" "-NightLeadIn=$lead" "-NightLength=$count" \
         "$@" >"$log" 2>&1
     if ! grep -Fq "NightDrive completed=$count/$count " "$log" ||
-       ! grep -q "emergencyResets=0" "$log" || grep -Eq 'Fatal error|: Error:|Ensure condition failed' "$log"; then
+       ! grep -q "emergencyResets=0" "$log" ||
+       sed "/LogExit: Preparing to exit/q" "$log" | grep -E 'Fatal error|: Error:|Ensure condition failed'; then
         echo "Playback failed, see $log" >&2
         exit 1
     fi
@@ -91,17 +92,17 @@ shot hero 3 chase 352 102 -NightRoad=370 -NightStation=1068 -NightForward=1 -Nig
     -NightTime=18:42 -NightWeather=Clear
 shot lantern 2 chase 640 96 -NightRoad=222 -NightStation=22 -NightForward=0 -NightLane=0 -NightPace=350 \
     -NightTime=06:10 -NightWeather=AfterRain -NightFinish=1
-shot lanternlink 5 chase 508 106 -NightRoad=356 -NightStation=1365 -NightForward=1 -NightLane=0 -NightPace=135 \
+shot lanternlink 5 chase 482 106 -NightRoad=406 -NightStation=605 -NightForward=1 -NightLane=0 -NightPace=135 \
     -NightTime=19:15 -NightWeather=Clear
-shot sounding 6 chase 690 90 -NightRoad=371 -NightStation=536 -NightForward=1 -NightLane=0 -NightPace=280 \
+shot sounding 6 chase 614 90 -NightRoad=371 -NightStation=536 -NightForward=1 -NightLane=0 -NightPace=280 \
     -NightTime=16:48 -NightWeather=Cloudy -NightFinish=2
-shot helm 8 cockpit 268 102 -NightRoad=297 -NightStation=255 -NightForward=0 -NightLane=1 -NightPace=110 \
+shot helm 8 cockpit 250 102 -NightRoad=297 -NightStation=255 -NightForward=0 -NightLane=0 -NightPace=110 \
     -NightTime=15:45 -NightWeather=Drizzle
-shot monsoon 9 chase 636 100 -NightRoad=229 -NightStation=732 -NightForward=0 -NightLane=0 -NightPace=287 \
+shot monsoon 9 chase 588 100 -NightRoad=229 -NightStation=772 -NightForward=0 -NightLane=0 -NightPace=287 \
     -NightTime=23:40 -NightWeather=Rain
-shot kiln 7 chase 568 108 -NightRoad=345 -NightStation=530 -NightForward=1 -NightLane=0 -NightPace=276 \
-    -NightTime=18:08 -NightWeather=Clear
-shot portal 4 chase 406 108 -NightRoad=262 -NightStation=1876 -NightForward=1 -NightLane=0 -NightPace=350 \
+shot kiln 7 chase 532 108 -NightRoad=345 -NightStation=490 -NightForward=1 -NightLane=0 -NightPace=276 \
+    -NightTime=18:08 -NightWeather=Clear -NightTraffic=1
+shot portal 4 chase 308 108 -NightRoad=262 -NightStation=1916 -NightForward=1 -NightLane=0 -NightPace=350 \
     -NightTime=12:55 -NightWeather=Cloudy
 
 for suffix in "" -mobile; do

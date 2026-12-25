@@ -11,6 +11,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "Misc/QueuedThreadPool.h"
 #include "ProceduralMeshComponent.h"
 #include <optional>
 #include <tuple>
@@ -222,6 +223,8 @@ public:
 };
 
 class StreamedScene final : public Scene {
+    // A game has only four of the engine's workers, and every picture needs them. What the scene builds gets its own.
+    TUniquePtr<FQueuedThreadPool> builders{FQueuedThreadPool::Allocate()};
     TUniquePtr<Upload> upload;
     std::shared_ptr<const City> city;
     std::vector<Backdrop> skyline;
@@ -243,6 +246,7 @@ class StreamedScene final : public Scene {
     float elapsed = 0;
     V2 travel{}, look{};
     V2 refuge{}; // Where a car that sinks comes back onto the road.
+    std::optional<V2> line; // Where a restart leads back to during a race or Chase.
     bool warmed = false;
     int rehearsed = 0;
 
@@ -287,6 +291,7 @@ class StreamedScene final : public Scene {
     };
     bool onGrid=false,gridReady=true;
     std::array<TrafficComponents,Race::Field-1> grid{};
+    TStrongObjectPtr<UMaterialInstanceDynamic> ghostPaint;
     std::array<TrafficComponents,Traffic::Capacity> passing{};
     // One set of rigid parts per flight and airship. The next detail level bakes while the last one stays up.
     struct PlaneComponents {
@@ -398,6 +403,16 @@ class StreamedScene final : public Scene {
         coverSkyline(block);
     }
 
+    template<class Work> auto build(Work work) {
+        return AsyncPool(*builders,[work = std::move(work)] {
+            // Such a thread has no memory cache of its own, and without one it is much slower.
+            FMemory::SetupTLSCachesOnCurrentThread();
+            auto result = work();
+            FMemory::ClearAndDisableTLSCachesOnCurrentThread();
+            return result;
+        });
+    }
+
     // Replace silhouettes in the same frame as their close meshes to avoid double geometry or holes.
     void coverSkyline(const Backdrop& block) {
         uint32 covered = 0;
@@ -416,7 +431,7 @@ class StreamedScene final : public Scene {
             block.stale = false;
             std::vector<std::pair<const Cell*,std::vector<Breakage>>> members;
             for (const SceneCell* entry : block.members) members.emplace_back(entry->source,entry->broken);
-            block.bake = Async(EAsyncExecution::ThreadPool,[map = city, members = std::move(members)] {
+            block.bake = build([map = city, members = std::move(members)] {
                 std::vector<Mesh> tiles;
                 for (const auto& [cell,broken] : members) tiles.push_back(buildTile(*map,*cell,Distant,broken).mesh);
                 const Cell& anchor = *members.front().first;
@@ -450,6 +465,8 @@ class StreamedScene final : public Scene {
             int band = 0;
             while (band < Distant && entry.distance > radius[band] + (warmed && entry.band <= band ? 32.f : 0.f))
                 ++band;
+            // Keep the streets of the start, so that a restart needs no loading screen.
+            if (line && distanceToCell(center - *line) < 2 * CellSize) band = std::min(band,entry.shown);
             entry.band = band;
             entry.wanted = Distant;
             if (band == Distant) {
@@ -528,10 +545,11 @@ class StreamedScene final : public Scene {
 
     void stream(const Vehicle& car, const Lens& lens, std::span<const Breakage> hits) {
         const bool high = quality == Quality::High;
-        const double deadline = FPlatformTime::Seconds() + (high ? .00075 : .001);
-        const std::size_t byteLimit = (high ? 4 : 2) * MiB;
+        // Nobody drives behind the loading screen, so a picture may take longer there.
+        const double deadline = FPlatformTime::Seconds() + (!warmed ? .012 : high ? .00075 : .001);
+        const std::size_t byteLimit = (high ? 4 : 2) * (warmed ? 1 : 8) * MiB;
         const std::size_t memoryLimit = (high ? 1536 : 600) * MiB;
-        const std::size_t maxJobs = high ? 4 : 2;
+        const std::size_t maxJobs = (high ? 4 : 2) * (warmed ? 1 : 3);
         std::size_t used = 0;
         recordHits(hits);
         auto fits = [&](const SceneCell& entry) {
@@ -619,9 +637,9 @@ class StreamedScene final : public Scene {
                 })) continue;
                 const int detail = entry->wanted;
                 reserved += scratch;
-                // Workers can outlive the scene. Keep the map alive and snapshot
-                // only this cell's exclusions before another impact or repair.
-                TileJob job{entry, detail, entry->revision[detail], Async(EAsyncExecution::ThreadPool,
+                // A builder can still be busy when the scene goes. Keep the map alive and
+                // snapshot only this cell's exclusions before another impact or repair.
+                TileJob job{entry, detail, entry->revision[detail], build(
                     [map = city, source = entry->source, detail, broken = entry->broken] {
                         Tile tile = buildTile(*map,*source,detail,broken);
                         return TileJob::Result{pack({&tile.mesh,1},{cellCenter(source->x,source->y),0}),std::move(tile.lights)};
@@ -644,12 +662,12 @@ class StreamedScene final : public Scene {
     }
 
     // Garage vehicles on the grid of a race and friends on the road.
-    // Limit the number of simultaneous model builds and only upload one at a time.
+    // On the road, limit the number of simultaneous model builds and only upload one at a time.
     // The starting clock waits for this pass just as it waits for the local streets.
-    // Friends keep their slots between events, and nobody waits for a car they change on the way.
+    // Friends keep their slots between events, and nobody waits for a car they change on the way or for one that joins an endless Chase.
     void updateGrid(const Game& game,V3 eye,bool qualityChanged) {
         gridReady=true;
-        const bool waits=game.race.active && (!game.race.event || game.race.elapsed<0);
+        const bool waits=game.race.active && (!(game.race.event || game.race.endless()) || game.race.elapsed<0);
         if (!game.race.opponents()) {
             if (!onGrid) return;
             for (auto& slot:grid) {
@@ -672,10 +690,14 @@ class StreamedScene final : public Scene {
             if (qualityChanged) slot.racer.reset();
             busy+=slot.bake.IsValid();
         }
+        const int limit=waits ? int(grid.size()) : high ? 3 : 2;
+        const double deadline=FPlatformTime::Seconds()+(waits ? .012 : 0.);
         bool uploaded=false;
         for (std::size_t i=0;i<grid.size();++i) {
             auto& slot=grid[i];
-            if (i>=game.race.opponents() || !game.race.rivals[i].here) {
+            // Alone against the clock, the first place belongs to the ghost of the best run.
+            const bool ghost=i==0 && !game.race.ghost.path.empty();
+            if (!ghost && (i>=game.race.opponents() || !game.race.rivals[i].here)) {
                 slot.hide();
                 if (slot.bake.IsValid() && slot.bake.IsReady()) {
                     slot.bake=TFuture<FleetMesh>();
@@ -685,10 +707,10 @@ class StreamedScene final : public Scene {
                 continue;
             }
             const auto& rival=game.race.rivals[i];
-            const Model id=rival.car.model;
-            const int paint=rival.finish;
+            const Model id=ghost ? game.race.ghost.car.model : rival.car.model;
+            const int paint=ghost ? -1 : rival.finish;
             if (slot.racer!=id || slot.paint!=paint) {
-                if (busy>=(high ? 3 : 2) || (slot.bake.IsValid() && !slot.bake.IsReady())) {
+                if (busy>=limit || (slot.bake.IsValid() && !slot.bake.IsReady())) {
                     if (rival.person()) slot.hide();
                     gridReady=!waits;
                     continue;
@@ -696,43 +718,55 @@ class StreamedScene final : public Scene {
                 allocateCar(slot);
                 slot.racer=id;
                 slot.paint=paint;
-                slot.bake=Async(EAsyncExecution::ThreadPool,[id,paint,high] {
-                    FleetMesh result=vehicleMesh(id,paint);
+                slot.bake=build([id,paint,high] {
+                    FleetMesh result=vehicleMesh(id,std::max(0,paint));
                     result.cockpit={};
-                    result.body.append(rivalParts(id,paint));
+                    result.body.append(rivalParts(id,std::max(0,paint)));
                     result.body=raceMesh(result.body,high ? .019f : .040f);
                     for (Mesh& tire:result.wheels)
                         if (!tire.empty()) tire=raceMesh(tire,high ? .012f : .023f);
+                    if (paint<0) {
+                        result.rings={};
+                        for (Mesh* part:{&result.body,&result.wheels[0],&result.wheels[1],&result.wheels[2],&result.wheels[3]})
+                            for (auto& vertex:part->vertices) vertex.mat.surface=Surface::Paint;
+                    }
                     return result;
                 });
                 ++busy;
             }
             if (slot.bake.IsValid()) {
-                if (uploaded || !slot.bake.IsReady()) {
+                if ((uploaded && FPlatformTime::Seconds()>=deadline) || !slot.bake.IsReady()) {
                     if (rival.person()) slot.hide();
                     gridReady=!waits;
                     continue;
                 }
                 const auto& fleet=slot.bake.Get();
-                upload->set(slot.shell,fleet.body);
-                upload->set(slot.lamps,rivalBrakes(id));
-                slot.shell->SetCastShadow(high);
+                if (ghost && !ghostPaint) if (auto* flat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Generated/M_NS_Ghost.M_NS_Ghost"))) {
+                    ghostPaint.Reset(UMaterialInstanceDynamic::Create(flat,slot.shell));
+                    ghostPaint->SetVectorParameterValue(TEXT("GhostColor"),FLinearColor::FromSRGBColor(FColor(0xff000000|GhostColor))*1.8f);
+                }
+                auto* const coat=ghost ? ghostPaint.Get() : nullptr;
+                upload->set(slot.shell,fleet.body,{},coat);
+                upload->set(slot.lamps,ghost ? Mesh{} : rivalBrakes(id));
+                slot.shell->SetCastShadow(high && !ghost);
                 for (int j=0;j<4;++j) {
-                    upload->set(slot.tires[j],fleet.wheels[j]);
+                    upload->set(slot.tires[j],fleet.wheels[j],{},coat);
                     mountRing(slot.rings[j],fleet.rings[j]);
                 }
                 slot.bake=TFuture<FleetMesh>();
                 uploaded=true;
                 --busy;
             }
-            const Vehicle car=game.visibleRival(int(i));
+            const Vehicle car=ghost ? game.visibleGhost() : game.visibleRival(int(i));
+            const float strength=!ghost ? 1.f : ghostPaint ? game.ghostStrength(car) : 0.f;
+            if (ghost && ghostPaint) ghostPaint->SetScalarParameterValue(TEXT("GhostStrength"),.5f*strength);
             const float range=len2(car.p-game.player.p);
             const Spec& shape=spec(id);
             const V3 size{shape.length,shape.width,shape.bike ? shape.eye.z+.16f : shape.height};
-            const bool show=range<(high ? 1150.f*1150.f : 760.f*760.f) && !covers(car.body(),size,eye,.4f);
+            const bool show=strength>0 && range<(high ? 1150.f*1150.f : 760.f*760.f) && !covers(car.body(),size,eye,.4f);
             slot.shell->SetVisibility(show);
             if (show) upload->place(slot.shell,car.body());
-            const bool braking=show && car.braking && range<180.f*180.f;
+            const bool braking=show && !ghost && car.braking && range<180.f*180.f;
             slot.lamps->SetVisibility(braking);
             if (braking) upload->place(slot.lamps,car.body());
             for (int j=0;j<4;++j) {
@@ -765,7 +799,7 @@ class StreamedScene final : public Scene {
             if (plane.detail>=0 && wanted>plane.detail) wanted=std::max(plane.detail,level(flight ? 290.f : 380.f,1220.f));
             if (wanted!=plane.detail && plane.next<0) {
                 plane.next=wanted;
-                plane.bake=Async(EAsyncExecution::ThreadPool,[plan=flight ? *flight : Airfield::Flight{},airship=!flight,hull,wanted] {
+                plane.bake=build([plan=flight ? *flight : Airfield::Flight{},airship=!flight,hull,wanted] {
                     Aircraft fresh=airship ? blimp(hull,wanted) : aircraft(plan.craft,plan.livery,wanted);
                     std::vector<PackedMesh> meshes{pack({&fresh.body,1})};
                     for (auto& leg : fresh.legs) { meshes.push_back(pack({&leg.mesh,1})); leg.mesh={}; }
@@ -990,6 +1024,8 @@ class StreamedScene final : public Scene {
             if (game.race.rivals[i].here && game.race.rivals[i].car.waterTime>=0)
                 roadMist(motion.mesh,*city,game.visibleRival(int(i)),game.seconds,detail,0,&eye); // Its splash.
         updateGrid(game,eye.origin,qualityChanged);
+        for (std::size_t i=0;i<game.race.opponents();++i)
+            if (game.race.rivals[i].here) nitroJet(motion,game.visibleRival(int(i)),eye,game.seconds);
         updatePlanes(game,eye.origin);
         raceGeometry(motion.mesh,game,eye.origin);
         if (exterior) rimAfterglow(motion.mesh,car,eye,rearOptic.first,rearOptic.second);
@@ -1012,6 +1048,7 @@ class StreamedScene final : public Scene {
 public:
     StreamedScene(AActor* owner, const Game& game)
         : upload(createUpload(owner)), city(game.city), quality(game.quality) {
+        verify(builders->Create(FMath::Clamp(FPlatformMisc::NumberOfCores()-4,2,12),0,TPri_SlightlyBelowNormal,TEXT("NightspanBuilders")));
         // At most one backdrop per cell. Neither vector can reallocate once
         // the cells and their owners have taken pointers into one another.
         cells.reserve(city->cells.size());
@@ -1033,7 +1070,7 @@ public:
         recordHits(game.traffic.broken);
         upload->setRoadWetness(game.weather.wet);
         buildSkyline();
-        jobs.reserve(4);
+        jobs.reserve(12);
         update(game,0.f);
     }
 
@@ -1048,6 +1085,7 @@ public:
         const bool relocated = current != -1 && len2(car.p.xy() - focus.xy()) > .25f * CellSize * CellSize;
         if (relocated) warmed = false;
         refuge = (car.overboard ? game.lastRoad.p : car.p).xy();
+        line = game.race.active ? std::optional(game.race.line.p.xy()) : std::nullopt;
         elapsed += dt;
         if (relocated || qualityChanged || elapsed >= .1f || current != cellKey(cellCoord(car.p.x),cellCoord(car.p.y))
             || dot(car.velocity.xy(), travel) < -1.f || dot(dir(lens.yaw), look) < .9f)

@@ -104,10 +104,21 @@ std::size_t streetTraffic(Tile& out, const City& city, const Traffic& traffic,
     };
     std::array<std::pair<float,const TrafficCar*>,4> nearest{};
     const int count = detail == 0 ? 3 : 1;
+    // With friends there can be more than are drawn. The farthest stay out.
+    float reach = 1e12f;
+    if (traffic.cars.size() > cars.size()) {
+        std::vector<float> ranges;
+        ranges.reserve(traffic.cars.size());
+        for (const TrafficCar& car : traffic.cars) ranges.push_back(len2(car.p-focus));
+        const auto first = ranges.begin()+std::ptrdiff_t(cars.size());
+        std::nth_element(ranges.begin(),first,ranges.end());
+        reach = *first;
+    }
     for (const TrafficCar& car : traffic.cars) {
         if (atLens(car) || placed == cars.size()) continue;
         const V3 delta = car.p-focus;
         const float d2 = len2(delta);
+        if (d2 >= reach) continue;
         const float scale = Traffic::scale(std::sqrt(d2));
         if (scale < .01f) continue;
         Frame frame = trafficFrame(city,car);
@@ -261,8 +272,9 @@ std::size_t movingScene(Tile& out, Mesh& hardware, const City& city, const Vehic
         exhaust(body,player,time);
         const V3 tail=body.frame.point(s.outlet>0 ? V3{s.tailpipe.x-.24f,0,s.tailpipe.z+.04f} :
                                        s.bike ? V3{-.89f,.24f,.49f} : V3{-s.length*.5f-.27f,0,.31f});
-        out.lights.push_back({tail,0xff7228,2.6f,464*player.exhaustPulse});
+        out.lights.push_back({tail,0xff7228,2.6f,464*player.exhaustPulse*(1-player.burn)});
     }
+    if (!cockpit) nitroJet(out,player,eye,time);
     const float fire = smooth(.7f,.95f,player.damage.heat);
     if (fire>0) {
         const V3 flame=body.frame.point({.32f*s.length*player.damage.heatEnd,0,.95f*s.height});

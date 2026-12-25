@@ -1398,7 +1398,7 @@ void fill(const OpenLand& land,const Area& area) {
         for (float y=area.lo.y+size.y*.5f;y<=area.hi.y-size.y*.5f;y+=step) {
             for (float x=area.lo.x+size.x*.5f;x<=area.hi.x-size.x*.5f;x+=step) {
                 // Each kind keeps to its own patches, so the same things stand together.
-                if (int(mixBits(unsigned(cellCoord(x*1.4f)*73856093)^unsigned(cellCoord(y*1.4f)*19349663)^unsigned(k*7919))%100)>=kind.share) continue;
+                if (int(mixBits(unsigned(cellCoord(x*1.4f))*73856093u^unsigned(cellCoord(y*1.4f))*19349663u^unsigned(k*7919))%100)>=kind.share) continue;
                 if (site(land,kind.works,{x,y},kind.size,kind.height,area.yaw,lane)) x+=size.x+lane+1.5f-step;
             }
         }

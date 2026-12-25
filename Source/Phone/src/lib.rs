@@ -13,10 +13,11 @@ use std::{
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use qrcodegen::{QrCode, QrCodeEcc};
 use tokio::{sync::oneshot, time::timeout};
-use wtransport::{Connection, Endpoint, Identity, ServerConfig};
+use wtransport::{Connection, Endpoint, Identity, ServerConfig, endpoint::endpoint_side::Server};
 
 const ORIGIN: &str = "https://racing-project-gamma.vercel.app";
 const MAX_SIDE: usize = 65;
+const LAST_COMMAND: u8 = 15;
 const PAIR_WINDOW: Duration = Duration::from_secs(120);
 const INPUT_TIMEOUT: Duration = Duration::from_secs(4);
 const NEGOTIATION_TIMEOUT: Duration = Duration::from_secs(8);
@@ -39,7 +40,7 @@ struct State {
     code: Option<QrCode>,
     received: Option<Instant>,
     input: [u8; 8],
-    display: [u8; 5],
+    display: [u8; 6],
 }
 
 type Shared = Arc<Mutex<State>>;
@@ -70,17 +71,17 @@ fn local_address() -> Option<Ipv4Addr> {
 async fn exchange(link: Connection, shared: &Shared) {
     let mut last_sequence = None;
     let mut last_reply = None;
-    let mut last_display = [0; 5];
+    let mut last_display = [0; 6];
     let mut deadline = tokio::time::Instant::now() + INPUT_TIMEOUT;
     while let Ok(Ok(message)) = tokio::time::timeout_at(deadline, link.receive_datagram()).await {
         let Ok(packet): Result<[u8; 8], _> = message[..].try_into() else {
             continue;
         };
         let seq = u16::from_le_bytes([packet[0], packet[1]]);
-        // The high bit carries continuous handbrake input independently of commands.
-        let command = packet[6] & 0x7f;
+        // The two high bits carry held handbrake and nitro independently of commands.
+        let command = packet[6] & 0x3f;
         if last_sequence.is_some_and(|last| (seq.wrapping_sub(last) as i16) <= 0)
-            || command > 4
+            || command > LAST_COMMAND
             || (command != 0 && packet[7] == 0)
         {
             continue;
@@ -100,9 +101,9 @@ async fn exchange(link: Connection, shared: &Shared) {
         {
             // Echo the input sequence. Older datagrams can arrive after a
             // resume acknowledgement, especially on a congested local link.
-            let mut reply = [0; 7];
-            reply[..5].copy_from_slice(&display);
-            reply[5..].copy_from_slice(&packet[..2]);
+            let mut reply = [0; 8];
+            reply[..6].copy_from_slice(&display);
+            reply[6..].copy_from_slice(&packet[..2]);
             if link.send_datagram(reply).is_err() {
                 break;
             }
@@ -113,7 +114,30 @@ async fn exchange(link: Connection, shared: &Shared) {
 }
 
 // Bound negotiation time separately from the lifetime of a valid connection.
-// The browser must present both the intended web origin and the one-use secret.
+// The browser must present both the intended web origin and the secret path.
+// The code's own path works once: the first phone adds a secret to it, and from
+// then on only that whole path lets the same phone back in.
+async fn admit(server: &Endpoint<Server>, host: &str, path: &str, used: bool) -> (Connection, String) {
+    loop {
+        let incoming = server.accept().await;
+        if !matches!(incoming.remote_address().ip(), IpAddr::V4(v) if v.is_private() || v.is_link_local()) {
+            incoming.refuse();
+            continue;
+        }
+        let Ok(Ok(request)) = timeout(NEGOTIATION_TIMEOUT, incoming).await else { continue };
+        let known = match request.path().strip_prefix(path) {
+            Some(own) => if used { own.is_empty() } else { own.len() == 23 && own.starts_with('/') },
+            None => false,
+        };
+        if request.origin() != Some(ORIGIN) || !known || request.authority() != host {
+            request.forbidden().await;
+            continue;
+        }
+        let path = request.path().to_owned();
+        if let Ok(session) = request.accept().await { return (session, path); }
+    }
+}
+
 async fn serve(shared: &Shared) -> Result<Phase, Box<dyn std::error::Error>> {
     let Some(ip) = local_address() else {
         return Ok(Phase::NoNetwork);
@@ -135,9 +159,9 @@ async fn serve(shared: &Shared) -> Result<Phase, Box<dyn std::error::Error>> {
         .build();
     let server = Endpoint::server(config)?;
     let host = server.local_addr()?.to_string();
-    // Only advertise the in-drive repair button to clients with a game
-    // that understands the new command. The fragment stays on the phone.
-    let url = format!("{ORIGIN}/wheel/#{host}/{token}/{pin}/3");
+    // The last number tells the page what this game understands. The fragment
+    // stays on the phone.
+    let url = format!("{ORIGIN}/wheel/#{host}/{token}/{pin}/4");
     let code = QrCode::encode_text(&url, QrCodeEcc::Medium).map_err(|_| "QR overflow")?;
     if code.size() as usize > MAX_SIDE {
         return Ok(Phase::Failed);
@@ -147,32 +171,31 @@ async fn serve(shared: &Shared) -> Result<Phase, Box<dyn std::error::Error>> {
         state.code = Some(code);
         state.phase = Phase::Pairing;
     }
-    let resource = format!("/drive/{token}");
-    let connection = timeout(PAIR_WINDOW, async {
-        loop {
-            let incoming = server.accept().await;
-            if !matches!(incoming.remote_address().ip(), IpAddr::V4(v) if v.is_private() || v.is_link_local()) {
-                incoming.refuse();
-                continue;
-            }
-            let Ok(Ok(request)) = timeout(NEGOTIATION_TIMEOUT, incoming).await else { continue };
-            if request.origin() != Some(ORIGIN) || request.path() != resource || request.authority() != host {
-                request.forbidden().await;
-                continue;
-            }
-            if let Ok(session) = request.accept().await { break session; }
-        }
-    }).await;
-    let Ok(link) = connection else {
+    let code = format!("/drive/{token}");
+    let first = admit(&server, &host, &code, false);
+    let Ok((mut link, path)) = timeout(PAIR_WINDOW, first).await else {
         return Ok(Phase::Expired);
     };
-    {
-        let mut state = shared.lock().unwrap();
-        state.code = None;
-        state.phase = Phase::Paired;
+    // Wi-Fi drops out, calls come in and phones reload pages. Keep the door
+    // open for this phone until the game closes it.
+    loop {
+        {
+            let mut state = shared.lock().unwrap();
+            state.code = None;
+            state.input = [0; 8];
+            state.received = None;
+            state.phase = Phase::Paired;
+        }
+        let next = admit(&server, &host, &path, true);
+        tokio::pin!(next);
+        link = tokio::select! {
+            (again, _) = &mut next => again,
+            _ = exchange(link, shared) => {
+                shared.lock().unwrap().phase = Phase::Disconnected;
+                next.await.0
+            }
+        };
     }
-    exchange(link, shared).await;
-    Ok(Phase::Disconnected)
 }
 
 #[unsafe(no_mangle)]
@@ -183,7 +206,7 @@ pub extern "C" fn nightspan_phone_open() -> *mut Phone {
         code: None,
         input: [0; 8],
         received: None,
-        display: [0; 5],
+        display: [0; 6],
     }));
     let channel = shared.clone();
     let worker = thread::Builder::new()
@@ -220,7 +243,7 @@ pub extern "C" fn nightspan_phone_open() -> *mut Phone {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nightspan_phone_poll(
     phone: &Phone,
-    display: &[u8; 5],
+    display: &[u8; 6],
     input: &mut [u8; 8],
     age_ms: &mut u32,
 ) -> u8 {

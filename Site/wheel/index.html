@@ -9,8 +9,8 @@
   <title>Nightspan Wheel</title>
   <link rel="icon" href="/icon.png">
   <link rel="stylesheet" href="/type.css">
-  <link rel="stylesheet" href="/wheel/style.css?v=hold2">
-  <script type="module" src="/wheel/wheel.js?v=hold2"></script>
+  <link rel="stylesheet" href="/wheel/style.css?v=join1">
+  <script type="module" src="/wheel/wheel.js?v=join1"></script>
 </head>
 <body>
   <main>
@@ -35,8 +35,8 @@
       <noscript>Enable JavaScript to connect.</noscript>
     </section>
 
-    <section id="wheel" aria-label="Driving controls" hidden>
-      <div class="brakes">
+    <section id="wheel" class="drive" aria-label="Driving controls" hidden>
+      <div class="pedals">
         <button id="brake" class="pedal" aria-label="Brake, hold for reverse" disabled>
           <img src="/wheel/brake.webp" alt="" draggable="false">
           <span class="caption">Brake / Reverse</span>
@@ -45,6 +45,12 @@
           <img src="/wheel/lever.webp" alt="" draggable="false">
           <span class="caption">Handbrake</span>
         </button>
+      </div>
+      <div class="arrows">
+        <button id="up" aria-label="Up"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path id="caret" d="M216.49,168.49a12,12,0,0,1-17,0L128,97,56.49,168.49a12,12,0,0,1-17-17l80-80a12,12,0,0,1,17,0l80,80A12,12,0,0,1,216.49,168.49Z"/></svg></button>
+        <button id="left" aria-label="Left"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><use href="#caret"/></svg></button>
+        <button id="right" aria-label="Right"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><use href="#caret"/></svg></button>
+        <button id="down" aria-label="Down"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><use href="#caret"/></svg></button>
       </div>
       <div class="dash">
         <button id="action" disabled>Pause</button>
@@ -56,6 +62,7 @@
               MPH
             </div>
           </div>
+          <button id="join" hidden>Join</button>
           <div id="steering" aria-label="Steering">
             <div class="scale" aria-hidden="true">
               <svg viewBox="0 0 200 20" preserveAspectRatio="none">
@@ -69,10 +76,25 @@
         </div>
         <button id="repair" disabled>Repair</button>
       </div>
-      <button id="gas" class="pedal" disabled>
-        <img src="/wheel/accelerator.webp" alt="" draggable="false">
-        <span class="caption">Gas</span>
-      </button>
+      <div class="pedals">
+        <button id="gas" class="pedal" disabled>
+          <img src="/wheel/accelerator.webp" alt="" draggable="false">
+          <span class="caption">Gas</span>
+        </button>
+        <button id="nitro" class="pedal" hidden disabled>
+          <img src="/wheel/bottle.webp" alt="" draggable="false">
+          <span class="caption">Nitro</span>
+        </button>
+      </div>
+      <button id="select">Select</button>
+      <div class="after">
+        <div>
+          <button id="level"></button>
+          <button id="next">Next race</button>
+          <button id="exit">Exit</button>
+        </div>
+        <button id="again"></button>
+      </div>
     </section>
   </main>
 </body>

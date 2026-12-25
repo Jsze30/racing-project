@@ -72,6 +72,7 @@ void hood(Tile& out,Geo g,V3 mount,float width,int lod) {
 
 void reserveTanks(Tile& out,Geo g,int lod) {
     constexpr Mat silver=steel(0xaab6c1,.36f);
+    g.fixture({2.9f,5.9f},5.5f,{.1f,0,0});
     g.box({0,0,-.04f},{3.4f,6.9f,.66f},saltStone);
     for (float side : {-1.f,1.f}) {
         Geo tank=g.local({0,side*1.59f,.29f});
@@ -106,6 +107,7 @@ void reserveTanks(Tile& out,Geo g,int lod) {
 void floodBoard(Tile& out,Geo g,int lod) {
     constexpr Mat tideBlue{0x386989,.36f,.16f,.38f};
     constexpr Mat frame=steel(0x8c3d31,.44f);
+    g.fixture({.4f,7.8f},3.f);
     g.box({0,0,-.177f},{2.1f,8.6f,.366f},saltStone);
     for (int i=-1;i<=1;++i) {
         Geo leaf=g.local({0,i*2.56f,0});
@@ -189,7 +191,7 @@ void carSlip(Tile& out,Geo g,int lod) {
 void releaseGear(Tile& out,Geo g,int lod) {
     constexpr Mat red=steel(0xbc512f,.37f);
     g.box({0,0,-.02f},{2.48f,5.4f,.65f},saltStone);
-    g.box({-.36f,0,1.68f},{.65f,4.84f,2.86f},casting);
+    solidBox(g,{-.36f,0,1.68f},{.65f,4.84f,2.86f},casting);
     hood(out,g,{0,0,3.14f},4.93f,lod);
     inlay(g,{-.02f,-1.03f,1.75f},2.42f,2.05f,oldBrass);
     imprint(g,{0,-1.03f,1.89f},"00:29",.71f,enamel);
@@ -233,6 +235,7 @@ void fishTub(Geo g,int lod) {
 void returnBay(Tile& out,Geo g,int lod) {
     // A retired insulated van door hangs by its original hinges on the return rack.
     constexpr Mat zinc=steel(0x94a3a1,.43f);
+    g.fixture({1.2f,5.3f},3.3f);
     g.box({0,0,-.11f},{2.8f,5.63f,.5f},saltStone);
     for (float s : {-1.f,1.f}) g.box({-.56f,2.54f*s,1.68f},{.19f,.2f,3.24f},steel(0xd5a133));
     g.box({-.55f,0,3.13f},{.29f,5.25f,.32f},casting);
@@ -290,6 +293,7 @@ void archive(Tile& out,Geo g,int lod) {
         g.box({0,y,.35f},{.41f,.56f,1.4f},casting);
         g.box({0,y,-.08f},{1.23f,.99f,.56f},saltStone);
     }
+    g.fixture({.71f,5.9f},3.6f); // Down to the ground, so nothing slips under it.
     g.box({0,0,2.14f},{.71f,5.9f,2.91f},celadon);
     inlay(g,{.36f,0,2.14f},5.67f,2.71f,enamel);
     hood(out,g,{.35f,0,3.64f},6,lod);
@@ -333,7 +337,7 @@ void tallySlip(Geo g) {
 void refugeLocker(Tile& out,Geo g,int lod) {
     constexpr Mat blueDoor=steel(0x425887,.44f);
     g.box({0,0,-.08f},{1.36f,3.11f,.54f},saltStone);
-    g.box({0,0,1.62f},{.99f,2.83f,2.86f},casting);
+    solidBox(g,{0,0,1.62f},{.99f,2.83f,2.86f},casting);
     g.box({.52f,.6f,1.62f},{.12f,1.48f,2.72f},blueDoor);
     hood(out,g,{.47f,0,3.11f},3.01f,lod);
     imprint(g,{.59f,.6f,2.26f},"814",.72f);
@@ -352,6 +356,7 @@ void refugeLocker(Tile& out,Geo g,int lod) {
 
 void fieldLamps(Tile& out,Geo g,int lod) {
     // Four lamps off the fuel trucks, on the frame the night crew welded for them. They look across the runways.
+    g.fixture({.5f,4.1f},2.3f,{-1.1f,0,0});
     g.box({-1.1f,0,.02f},{1.1f,4.4f,.5f},saltStone);
     inlay(g,{-.545f,0,.13f},2.9f,.2f,enamel);
     imprint(g,{-.535f,0,.14f},"NIGHT CREW  17 OCT 2068",.13f);
@@ -377,7 +382,8 @@ void fieldLamps(Tile& out,Geo g,int lod) {
 
 void tugTire(Tile& out,Geo g,int lod) {
     // One wheel off a yard tug, cast in at the tread, with the pegs of the first lap behind it.
-    g.box({0,0,.1f},{1.5f,3.4f,.7f},saltStone);
+    g.fixture({.5f,2},2.4f);
+    solidBox(g,{0,0,.1f},{1.5f,3.4f,.7f},saltStone);
     inlay(g,{.755f,0,.2f},2.7f,.34f,enamel);
     imprint(g,{.765f,0,.21f},"FIRST LAP  2071",.19f);
     Geo tire=g.local({0,0,1.42f},0,-.12f);
@@ -406,6 +412,7 @@ void tugTire(Tile& out,Geo g,int lod) {
 void bronzeLamp(Tile& out,Geo g,const City& city,int lod) {
     // The base is beyond the guardrail. The paint is on the raised lookout walk.
     constexpr Mat bronze=steel(0xaa7445,.36f);
+    g.fixture({1.48f,2.65f},3.3f);
     g.box({0,0,.02f},{1.48f,2.65f,2.08f},saltStone);
     g.box({0,0,1.39f},{1.26f,2.43f,.71f},bronze);
     inlay(g,{.64f,0,1.39f},2.35f,.63f,enamel);

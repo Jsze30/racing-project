@@ -46,6 +46,7 @@ struct Road {
     static constexpr float archStart=1007.f, archEnd=1273.f;
     bool sounding() const {return name=="Sounding Bridge";}
     bool gallery() const {return name=="Crown Gallery";}
+    bool narrow() const { return !oneWay && halfWidth<3.4f; } // Two lanes and nothing beside them.
     bool wide() const { return kind==Street::Express || (kind==Street::Avenue && halfWidth==expressWidth); }
     float laneOffset(int lane=0) const; // Nonnegative for forward travel, inner lane first.
     float laneDivider() const { return .5f*(laneOffset(0)+laneOffset(1)); }
@@ -231,7 +232,7 @@ inline constexpr std::array<Jump,30> Jumps{{
         {.from=115,.length=120,.width=22,.z=20,.down=95,.style=31}},
     {"Tidemark Gap",{-238,-67.65f,17.14f},{1,0},108,13,104,.14f,{-733.175f,-61.15f},297,488.f,65.f,{.width=23,.z=15.7f}},
     {"Lantern Rise",{-2710,1929.5f,5.74f},{1,0},62,10,28,.166f,{-2900,1929.5f},357,174.f,52.f,{.width=13,.z=15}},
-    {"Last Ferry",{-800,1098.475f,17},{-1,0},36,7.36f,16,.14f,{-301.525f,1086.475f},251,470.f,0.f,{.width=6,.z=6}}
+    {"Last Ferry",{-800,1099.475f,17},{-1,0},36,7.36f,16,.08f,{-301.525f,1086.475f},251,470.f,0.f,{.width=6,.z=6}}
 }};
 
 inline bool launchRoom(V2 point,float margin) {
@@ -369,7 +370,7 @@ struct City {
             if (turnout && side<0) continue;
             const float edge=side*(road.halfWidth-inset);
             const bool transfer=side<0 && road.name=="Outer Quay Rise" &&
-                station>590.254f && station<760.342f;
+                station>490.202f && station<760.342f;
             if (transfer || (fork && (express || side>0))) emit(edge,false,.91f,3.65f);
             else emit(edge,ramp && side<0,0.f,0.f);
         }
@@ -425,7 +426,7 @@ inline bool Jump::extension(const City& city,float s,float& lo,float& hi,float& 
         return true;
     }
     if (this==&Jumps[29] && s>=-490 && s<=0) {
-        approach(s+470,20,85,20,(17.f-Shelf)/105.f);
+        approach(s+485,55,65,130,(17.f-Shelf)/157.5f);
         hi=4;
         lo=-hi;
         return true;

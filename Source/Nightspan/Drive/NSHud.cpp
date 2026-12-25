@@ -780,7 +780,7 @@ void remainingRoute(Canvas& c, const Chart& map, const Navigation& nav) {
         c.line(c.items[i].a,c.items[i].b,4,Amber);
 }
 
-constexpr V2 MiniMapSize{246,154}, GaugeSize{198,90};
+constexpr V2 MiniMapSize{246,154}, GaugeSize{198,102};
 
 constexpr RGB MiniMapYellow = 0xffda38;
 
@@ -918,12 +918,16 @@ V2 miniMap(Canvas& c, const Game& game, V2 bottomLeft) {
     if (game.race.active) {
         if (!game.race.event) {
             const RGB color=game.race.mode==Race::Mode::Chase ? MiniMapYellow : 0xff8064;
-            const Sighting foe(map,car,map.project(game.race.rivals[game.race.foe].car.p.xy()));
-            if (foe.beyond) foe.arrow(c,color);
-            else {
-                const V2 p=car+foe.way*std::max(17.f,len(foe.at-car));
-                c.rect(p-V2{7,7},{14,14},Ink,1,7);
-                c.rect(p-V2{5,5},{10,10},color,1,5);
+            for (int i=0;i<game.race.pack;++i) {
+                const auto& rival=game.race.rivals[i];
+                if (!rival.here || rival.progress.finish>0) continue;
+                const Sighting foe(map,car,map.project(rival.car.p.xy()));
+                if (foe.beyond) foe.arrow(c,color);
+                else {
+                    const V2 p=car+foe.way*std::max(17.f,len(foe.at-car));
+                    c.rect(p-V2{7,7},{14,14},Ink,1,7);
+                    c.rect(p-V2{5,5},{10,10},color,1,5);
+                }
             }
         }
     } else if (const auto* destination = nav.goal()) {
@@ -996,7 +1000,29 @@ void revCounter(Canvas& c, V2 origin, float revs, float limit) {
     c.line(point(revs,-5),point(revs,5),2.5f,Paper);
 }
 
-void speedometer(Canvas& c, const Vehicle& v, V2 bottomRight) {
+// The nitro bottle. What is still being earned lies past the charge, paler until it is safe, and flashes once it is.
+void nitroBar(Canvas& c, const Game& game, V2 at) {
+    constexpr V2 size{166,5};
+    constexpr RGB Blue = 0x6fa8ff;
+    const Vehicle& v = game.player;
+    const Moment* won = nullptr;
+    for (int kind = Moment::NearMiss; kind <= Moment::Start; ++kind)
+        if (const Moment& m = game.moments[kind]; !won || m.time > won->time) won = &m;
+    const float age = float(std::min(60.,game.seconds-won->time));
+    const auto part = [&](float from, float to, RGB color, float alpha) {
+        from = sat(from); to = sat(to);
+        if (to > from) c.rect(at+V2{size.x*from,0},{size.x*(to-from),size.y},color,alpha);
+    };
+    part(0,1,0x46575f,1);
+    part(v.nitro,v.nitro+std::max(0.f,v.earning.drift)+v.earning.wake,Blue,.42f);
+    part(0,v.nitro,v.burn > 0 ? 0xd6e8ff : Blue,1);
+    part(v.nitro-won->value,v.nitro,Paper,1.f-smooth(.15f,.6f,age));
+    constexpr std::string_view words[]{"Near miss","Slipstream","Drift","Air","Perfect start"};
+    if (age < 1.2f) c.text(at+V2{size.x,-size.y-124},words[won-game.moments.data()],25,Paper,Align::Right,1.f-smooth(.9f,1.2f,age),Typeface::Display);
+}
+
+void speedometer(Canvas& c, const Game& game, V2 bottomRight) {
+    const Vehicle& v = game.player;
     const Spec& model = spec(v.model);
     const V2 origin = bottomRight-GaugeSize;
     c.glass(origin,GaugeSize,21,.68f);
@@ -1022,6 +1048,7 @@ void speedometer(Canvas& c, const Vehicle& v, V2 bottomRight) {
         speed /= 10;
     }
     c.text(origin+V2{120,65},"mph",17,Silver,Align::Center,1,Typeface::Emphasis);
+    nitroBar(c,game,origin+V2{16,88});
 }
 
 void guidance(Canvas& c, const Navigation& nav, V2 at) {
@@ -1095,7 +1122,7 @@ void drive(Canvas& c, const Game& game) {
     V2 mapSize{};
     if (instruments) {
         mapSize = miniMap(c, game, {inset.x,c.height-inset.y});
-        speedometer(c, game.player, {c.width-inset.x,c.height-inset.y});
+        speedometer(c, game, {c.width-inset.x,c.height-inset.y});
     }
     const bool event = game.race.active || (game.screen==Screen::Drive && game.nearbyRace()>=0);
     if (event) raceHud(c,game);
@@ -1121,7 +1148,7 @@ void drive(Canvas& c, const Game& game) {
     };
     // A race that friends are in stays on offer for a while, and in the Play together menu after that.
     const auto call = game.invitation();
-    const bool calling = call && (!call->running || (!game.room.event.left && game.room.time < game.room.event.go+30));
+    const bool calling = call && (!call->running || (!game.room.event.left && game.room.time < std::max(game.room.event.go,game.room.started)+30));
     const V2 offer = bottom(invitationWidth(game));
     if (calling) invitation(c,game,offer,48);
     // A course shows the reset beside its other calls.
@@ -1205,7 +1232,8 @@ void garage(Canvas& c, const Game& game) {
     constexpr int rows=std::min(ModelCount,8);
     constexpr float width=GarageWidth-44, step=41;
     constexpr V2 size{GarageWidth,652};
-    const V2 origin{garageInset(c.width),(c.height-size.y)*.5f};
+    const float below=game.room.together() ? 40 : 0; // With room for the notice.
+    const V2 origin{garageInset(c.width),(c.height-size.y-below)*.5f};
     const V2 p=origin+V2{22,20};
     c.glass(origin,size,23,.68f);
     const int selected=std::clamp(game.selection,0,ModelCount-1);
@@ -1249,6 +1277,7 @@ void garage(Canvas& c, const Game& game) {
     c.text(info+V2{0,137},game.gamepad ? "Right stick   Orbit" : "Drag to orbit",15,Silver);
     c.text(info+V2{width,137},game.gamepad ? "LT / RT   Zoom" : "Scroll to zoom",15,Silver,Align::Right);
     menuFooter(c,game,info+V2{0,174},width,"Drive");
+    if (game.room.together()) menuNotice(c,game,origin,size);
 }
 
 void phoneMenu(Canvas& c, const Game& game) {
@@ -1317,14 +1346,14 @@ void phoneMenu(Canvas& c, const Game& game) {
 
 void pauseMenu(Canvas& c, const Game& game) {
     constexpr std::string_view options[]{"Resume", "Garage", "City atlas", "Graphics", "Instruments",
-                                         "Time & weather", "Repair vehicle", "Handling", "Phone controller", "Traffic", "Chase", "Play together", "Update available", "Quit"};
+                                         "Time & weather", "Repair vehicle", "Handling", "Phone controller", "Traffic", "Race", "Chase", "Play together", "Update available", "Quit"};
     static_assert(std::size(options)==PauseRows);
     const int lastGroup = game.settingsRow(UpdateRow) ? UpdateRow : PauseRows-1;
     constexpr float inset = 20, header = 50, groupGap = 10;
     const bool event = game.eventSelection>=0;
     int shown = 0;
     for (int i=0; i<PauseRows; ++i) shown += game.settingsRow(i);
-    const float row = std::min(40.f,480.f/shown); // Every row more keeps the panel's height.
+    const float row = std::min(40.f,440.f/shown); // Every row more keeps the panel's height, with room for a notice below.
     float rows = 0;
     for (int i=0; i<PauseRows; ++i) if (game.settingsRow(i)) rows += row + ((i==3 || i==lastGroup) ? groupGap : 0.f);
     const float footer = header + rows + 32;
@@ -1359,6 +1388,7 @@ void pauseMenu(Canvas& c, const Game& game) {
                   depth>.09f ? "Crushed" : depth>.012f ? "Dented" : d.revision ? "Scuffed" : "Intact";
         }
         if (i == 7) value = "Sensitivity";
+        if (i == RaceRow && !game.gamepad) value = "K";
         if (i == ChaseRow && !game.gamepad) value = "J";
         if (i == TogetherRow) value = game.room.together() ? std::string_view(players) :
                                       game.room.opening() ? "Connecting" : game.gamepad ? "" : "N";
@@ -1373,7 +1403,7 @@ void pauseMenu(Canvas& c, const Game& game) {
 
     if (event) return;
     constexpr std::string_view bindings[][3]{
-        {"Drive / brake","W / S","RT / LT"}, {"Steer","A / D","Left stick"}, {"Handbrake","Space","A"},
+        {"Drive / brake","W / S","RT / LT"}, {"Steer","A / D","Left stick"}, {"Handbrake","Space","A"}, {"Nitro","Hold Shift","Hold LB"},
         {"Reverse","Brake and keep holding S","Stop, hold LT + tap X"}, {"Camera","C","Y"},
         {"Look around","Mouse","Right stick"}, {"Rear view","Hold R","Hold RB"},
         {"Photo / capture","O / Space","D-pad down / A"}, {"Garage","G or 1-9","D-pad up"},
@@ -1384,7 +1414,7 @@ void pauseMenu(Canvas& c, const Game& game) {
     const float step = (footer+19-header-row*.5f-2*groupGap)/(std::size(bindings)-1);
     y = p.y+header+row*.5f;
     for (int i = 0; i < int(std::size(bindings)); ++i) {
-        if (i == 4 || i == 8) y += groupGap;
+        if (i == 5 || i == 9) y += groupGap;
         const auto& [action,key,pad] = bindings[i];
         const auto input = game.gamepad ? pad : key;
         const float height = std::clamp((edge-controls-14)/(textWidth(action,1)+textWidth(input,1)),14.f,17.f);
@@ -1431,6 +1461,7 @@ void handlingMenu(Canvas& c, const Game& game) {
             game.selection == Handling::Count ? (game.gamepad ? "A" : "Space") : "", false, Handling::Count);
     menuRow(c, p+V2{split+gap,530}, {width-split-gap,46}, "Back", game.selection == Handling::Count+1,
             game.gamepad ? "B" : "Esc", false, Handling::Count+1);
+    if (game.room.together()) menuNotice(c,game,origin,HandlingSize);
 }
 
 void timeMenu(Canvas& c, const Game& game) {
@@ -1439,7 +1470,7 @@ void timeMenu(Canvas& c, const Game& game) {
     const bool pad = game.gamepad;
     constexpr float width = 396, inset = 22;
     constexpr V2 size{width+2*inset,246+2*inset};
-    const V2 origin{std::min(c.width*.05f,48.f),c.height-size.y-36};
+    const V2 origin{std::min(c.width*.05f,48.f),c.height-size.y-(game.room.together() ? 50 : 36)}; // With room for the notice.
     c.glass(origin, size, 21, .68f);
     const V2 p = origin+V2{inset,inset};
     c.text(p, weather ? "Weather" : "Time of day", 36, Paper, Align::Left, 1, Typeface::Display);
@@ -1473,6 +1504,7 @@ void timeMenu(Canvas& c, const Game& game) {
         adjust(width-step, Action::Prev, "+5 min", pad ? "D-pad up" : "W");
     }
     menuFooter(c, game, p+V2{0,208}, width, fixed ? "Resume" : "Freeze");
+    if (game.room.together()) menuNotice(c,game,origin,size);
 }
 
 // Menu previews must not disturb an existing route until the driver confirms.
@@ -1648,6 +1680,10 @@ void atlasSymbols(Canvas& c,const Game& game,std::span<const Canvas::Button> eve
             for (int y=0; y<3; ++y)
                 for (int x=y%2; x<4; x+=2)
                     c.rect(at+V2{3.f*x-5,3.f*y-8},{3,3},Ink);
+            // The levels won there fill up below the flag.
+            const int won = game.records.beaten(game.city->courses[event.index]);
+            for (int i=0; won>=0 && i<int(Race::levels.size()); ++i)
+                c.rect(at+V2{2.8f*i-5,4},{2,5},i<=won ? AtlasYellow : 0x4b5662);
         } else {
             const V2 forward = Jumps[event.index].direction;
             if (ring) jumpShape(c,at,forward,4,stroke);
@@ -2136,8 +2172,9 @@ void atlas(Canvas& c,const Game& game,bool stacked) {
             const auto face = event ? Typeface::Emphasis : Typeface::Label;
             c.text(notes,stop->name,std::min(21.f,notesWidth/textWidth(stop->name,1,face)),
                    mate>=0 ? Room::colors[mate] : game.mapRace()>=0 ? AtlasYellow : event ? JumpOrange : SeaGlass,Align::Left,1,face);
-            const std::string height = whole(stop->p.z/MetersPerFoot)+" ft";
-            c.text(notes+V2{0,30},racing ? "In a race" : std::string(district)+"   /   "+height,17,Silver);
+            const int course = game.mapRace(), won = course>=0 ? game.records.beaten(game.city->courses[course]) : -1;
+            const std::string detail = won>=0 ? std::string(Race::levels[won])+" won" : whole(stop->p.z/MetersPerFoot)+" ft";
+            c.text(notes+V2{0,30},racing ? "In a race" : std::string(district)+"   /   "+detail,17,Silver);
         }
         if (route && !route->line.empty()) {
             const float y = levels ? 0.f : 30.f;
@@ -2159,7 +2196,7 @@ void atlas(Canvas& c,const Game& game,bool stacked) {
                event ? "Directions" : chosen ? "Pin set" : "Set pin",pad ? "A" : "F",keyHeight);
     const auto first = c.items.size();
     menuAction(c,buttons+V2{split+7,0},{notesWidth-split-7,39},Action::Teleport,
-               event && mate<0 ? "Travel" : "Teleport",pad ? "X" : "Space",keyHeight);
+               game.mapRace()>=0 ? "Race" : event && mate<0 ? "Travel" : "Teleport",pad ? "X" : "Space",keyHeight);
     if (racing) for (auto i=first; i<c.items.size(); ++i) c.items[i].alpha *= .45f;
 }
 } // namespace
@@ -2167,15 +2204,17 @@ void atlas(Canvas& c,const Game& game,bool stacked) {
 void menuNotice(Canvas& c, const Game& game, V2 origin, V2 size) {
     // A tall panel leaves less room than this needs, but nothing stands in its own margin.
     const float top = std::min(origin.y+size.y+6,c.height-40);
-    if (game.noticeTime <= 0 || game.notice.empty()) {
+    const bool news = game.noticeTime > 0 && !game.notice.empty();
+    if (!news && (!game.room.waiting || game.invitation())) {
         invitation(c,game,{origin.x+(size.x-invitationWidth(game))*.5f,top},34,.9f);
         return;
     }
-    const float noticeSize = std::clamp((size.x-36)/textWidth(game.notice,1),14.f,17.f);
-    const float noticeWidth = textWidth(game.notice,noticeSize)+36;
+    const std::string_view text = news ? std::string_view(game.notice) : Room::Held;
+    const float noticeSize = std::clamp((size.x-36)/textWidth(text,1),14.f,17.f);
+    const float noticeWidth = textWidth(text,noticeSize)+36;
     const V2 at{origin.x+size.x*.5f,top};
     c.glass(at-V2{noticeWidth*.5f,0}, {noticeWidth,34}, 11, .68f);
-    c.text(at+V2{0,17-noticeSize*.54f}, game.notice, noticeSize, Amber, Align::Center, 1, Typeface::Emphasis);
+    c.text(at+V2{0,17-noticeSize*.54f}, text, noticeSize, Amber, Align::Center, 1, Typeface::Emphasis);
 }
 
 Canvas drawInterface(const Game& game, float width, float height) {

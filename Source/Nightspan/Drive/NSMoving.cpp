@@ -568,8 +568,62 @@ void fixedTrim(Geo g, Model model) {
     rearTrim(g, model);
 }
 
+// Inner lip centers and half openings from the matching coachwork.
+template<class Jet>
+static void tailpipes(Geo body, const Spec& s, const Jet& jet) {
+    switch (s.model) {
+    case Model::Kestrel:
+        for (float side : {-1.f,1.f})
+            jet(body.local({-2.296f,side*.679f,.425f}),{.073f,.056f},{side*.017f,0},.84f,side*1.7f);
+        break;
+    case Model::Vesper:
+        jet(body.local({-2.198f,0,.566f}),{.157f,.092f},{},.95f,3.f);
+        break;
+    case Model::Kite: {
+        Geo can = body.local({-.263f,.178f,.226f},-.101f,-.395f);
+        jet(can.local({-.388f,0,0}),{.034f,.034f},{},.49f,1.f);
+        break;
+    }
+    case Model::P1:
+        jet(body.local({-2.253f,0,.537f}),{.144f,.056f},{},1.f,2.f);
+        break;
+    case Model::MissionS:
+        for (float side : {-1.f,1.f}) {
+            for (float z : {.232f,.37f}) {
+                const float x = -2.173f-.398f*(z-.232f);
+                jet(body.local({x,side*.527f,z}),{.052f,.052f},{0,-.398f*.052f},.64f,side*1.6f+17*z);
+            }
+        }
+        break;
+    case Model::SVJ:
+        for (float side : {-1.f,1.f})
+            jet(body.local({-2.372f,side*.31f,.476f}),{.065f,.065f},{0,-.118f*.065f},.9f,side*2.f);
+        break;
+    case Model::Stingray:
+        // The socket is halfway between the two tips on each side.
+        for (float side : {-1.f,1.f}) {
+            for (float offset : {-.058f,.058f}) {
+                const V3 lip{s.tailpipe.x,side*(s.tailpipe.y+offset),s.tailpipe.z};
+                jet(body.local(lip),{s.outlet,s.outlet},{},.64f,side*1.9f+17*offset);
+            }
+        }
+        break;
+    case Model::Alba:
+    case Model::Halcyon:
+    case Model::Wraith:
+        break;
+    default:
+        if (s.outlet>0) for (float side : {-1.f,1.f}) {
+            const V3 lip{s.tailpipe.x,side*s.tailpipe.y,s.tailpipe.z};
+            jet(body.local(lip),{s.outlet,s.outlet},{},s.bike?.47f:.79f,side*1.9f);
+            if (s.tailpipe.y==0) break;
+        }
+        break;
+    }
+}
+
 void exhaust(Geo body, const Vehicle& v, double time) {
-    const float pulse = sat(v.exhaustPulse);
+    const float pulse = sat(v.exhaustPulse) * (1.f - v.burn); // The nitro swallows the bangs.
     const Spec& s = spec(v.model);
     if (pulse <= 0 || s.electric) return;
 
@@ -651,56 +705,38 @@ void exhaust(Geo body, const Vehicle& v, double time) {
         }
     };
 
-    // Inner lip centers and half openings from the matching coachwork.
-    switch (v.model) {
-    case Model::Kestrel:
-        for (float side : {-1.f,1.f})
-            jet(body.local({-2.296f,side*.679f,.425f}),{.073f,.056f},{side*.017f,0},.84f,side*1.7f);
-        break;
-    case Model::Vesper:
-        jet(body.local({-2.198f,0,.566f}),{.157f,.092f},{},.95f,3.f);
-        break;
-    case Model::Kite: {
-        Geo can = body.local({-.263f,.178f,.226f},-.101f,-.395f);
-        jet(can.local({-.388f,0,0}),{.034f,.034f},{},.49f,1.f);
-        break;
+    tailpipes(body,s,jet);
+}
+
+// Nitro burns as one steady stream, blue around a white core with standing waves in it. It breathes a little and
+// never breaks. An electric car has no pipes, so its two jets sit low at the tail.
+void nitroJet(Tile& out, const Vehicle& v, const Frame& eye, double time) {
+    if (v.burn <= 0 || v.overboard || len2(v.p-eye.origin) > 400.f*400.f) return;
+    const Spec& s = spec(v.model);
+    const Geo body{out.mesh,v.body()};
+    const float heat = smooth(0,1,v.burn);
+    const float breath = 1.f + .03f*std::sin(float(std::fmod(time*23.,double(Tau)))) + .02f*std::sin(float(std::fmod(time*41.,double(Tau))));
+    bool piped = false;
+    const auto jet = [&](Geo pipe, V2 bore, V2, float, float) {
+        piped = true;
+        // A flat outlet still makes a nearly round jet. It thins and cools from white to blue on the way.
+        const float width = std::sqrt(bore.x*bore.y), reach = heat*breath*(.85f + 7.f*width);
+        const V2 half{lerp(width,bore.x,.4f),lerp(width,bore.y,.4f)};
+        const Frame& f = pipe.frame;
+        const auto puff = [&](float at, float length, float wide, RGB color, float energy) {
+            vapor({out.mesh},&eye,f.origin-f.x*(at*reach),f.y*(wide*half.x),f.x*(length*reach),f.z*(wide*half.y),color,energy*heat);
+        };
+        puff(.42f,.58f,2.5f,0x2457ff,11.f);
+        constexpr RGB cooling[]{0xf2f9ff,0xd9edff,0xa6d2ff,0x6fb0ff,0x4686ff};
+        for (int k = 0; k < 5; ++k) puff(.08f+.16f*k,.21f,1.30f-.15f*k,cooling[k],32.f-5.5f*k);
+        for (const float wave : {.24f,.40f,.56f}) puff(wave,.05f,1.30f-.75f*wave,0xe6f4ff,11.f);
+        puff(.01f,.05f,1.7f,0x8cc4ff,8.f);
+    };
+    if (!s.electric) tailpipes(body,s,jet);
+    if (!piped) for (float side : {-1.f,1.f}) {
+        jet(body.local({s.bike ? -.40f*s.length : .03f-.5f*s.length,s.bike ? side*.10f : side*.27f*s.width,s.bike ? .42f : .30f}),{.05f,.05f},{},0,0);
     }
-    case Model::P1:
-        jet(body.local({-2.253f,0,.537f}),{.144f,.056f},{},1.f,2.f);
-        break;
-    case Model::MissionS:
-        for (float side : {-1.f,1.f}) {
-            for (float z : {.232f,.37f}) {
-                const float x = -2.173f-.398f*(z-.232f);
-                jet(body.local({x,side*.527f,z}),{.052f,.052f},{0,-.398f*.052f},.64f,side*1.6f+17*z);
-            }
-        }
-        break;
-    case Model::SVJ:
-        for (float side : {-1.f,1.f})
-            jet(body.local({-2.372f,side*.31f,.476f}),{.065f,.065f},{0,-.118f*.065f},.9f,side*2.f);
-        break;
-    case Model::Stingray:
-        // The socket is halfway between the two tips on each side.
-        for (float side : {-1.f,1.f}) {
-            for (float offset : {-.058f,.058f}) {
-                const V3 lip{s.tailpipe.x,side*(s.tailpipe.y+offset),s.tailpipe.z};
-                jet(body.local(lip),{s.outlet,s.outlet},{},.64f,side*1.9f+17*offset);
-            }
-        }
-        break;
-    case Model::Alba:
-    case Model::Halcyon:
-    case Model::Wraith:
-        break;
-    default:
-        if (s.outlet>0) for (float side : {-1.f,1.f}) {
-            const V3 lip{s.tailpipe.x,side*s.tailpipe.y,s.tailpipe.z};
-            jet(body.local(lip),{s.outlet,s.outlet},{},s.bike?.47f:.79f,side*1.9f);
-            if (s.tailpipe.y==0) break;
-        }
-        break;
-    }
+    out.lights.push_back({body.frame.point({-.5f*s.length-.35f,0,.40f}),0x6fa8ff,4.5f,900*heat});
 }
 
 void movingParts(Geo g, const Vehicle& v, double) {

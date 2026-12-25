@@ -1,0 +1,162 @@
+#include "NSGame.h"
+
+// Nitro: how it is earned and how it burns. The same rules for everybody, people and computers.
+namespace night {
+namespace {
+
+constexpr float Push=10.f;                     // Along the chassis, m/s². It pulls at full strength up to the top
+constexpr float Reach=1.20f;                   // speed and is gone at this many times that.
+constexpr float Quick=15.f;                    // Slower than this nothing is worth a reward, m/s.
+constexpr float DriftPay=.36f, WakePay=.30f;   // Bottles a second.
+constexpr float AirPay=.20f, FreePay=.022f;
+constexpr float WakeShare=.25f;                // The slipstream pays in portions this large.
+constexpr float MissRoom=1.f;                  // Metres between the bodies that still count as a near miss.
+constexpr float StartRoom=.13f;                // Seconds around GO that count as a perfect start.
+
+void pay(Game& game,Vehicle& car,Moment::Kind kind,float amount,float side=0) {
+    car.nitro=std::min(1.f,car.nitro+amount);
+    if (&car==&game.player) game.moment(kind,amount,side);
+}
+
+// How calm the air is behind the others, or behind this one alone, from 0 to 1.
+float wake(const Game& game,const Vehicle& car,const Vehicle* only=nullptr) {
+    if (len2(car.velocity.xy())<Quick*Quick) return 0;
+    const V2 along=unit(car.velocity.xy());
+    const float half=.5f*spec(car.model).length;
+    float calm=0;
+    const auto follow=[&](V3 p,V3 velocity,float halfLength) {
+        const V3 gap=p-car.p;
+        const float clear=dot(gap.xy(),along)-halfLength-half;
+        if (clear<-1.f || clear>80.f || std::abs(gap.z)>3.f || dot(velocity.xy(),along)<Quick) return;
+        calm=std::max(calm,smooth(1.7f+.02f*clear,.5f,std::abs(cross(along,gap.xy())))*std::exp(-std::max(0.f,clear)/30.f));
+    };
+    const auto driver=[&](const Vehicle& lead) {if (&lead!=&car) follow(lead.p,lead.velocity,.5f*spec(lead.model).length);};
+    if (only) { driver(*only); return calm; }
+    driver(game.player);
+    for (std::size_t i=0;i<game.race.opponents();++i) if (game.race.rivals[i].here) driver(game.race.rivals[i].car);
+    for (const TrafficCar& lead:game.traffic.cars) follow(lead.p,lead.velocity,lead.halfLength());
+    return calm;
+}
+
+// Everyone this car has just got past without much room. Seen along the way the two move against each
+// other, so overtaking, oncoming and crossing cars all count, once the whole car is behind.
+void nearMisses(Game& game,Vehicle& car,const Vehicle& before) {
+    const V2 path=unit(car.velocity.xy());
+    const Spec& s=spec(car.model);
+    const auto reach=[](V2 way,float yaw,float halfLength,float halfWidth) {
+        const V2 nose=dir(yaw);
+        return V2{halfLength*std::abs(dot(nose,way))+halfWidth*std::abs(cross(nose,way)),
+                  halfLength*std::abs(cross(nose,way))+halfWidth*std::abs(dot(nose,way))};
+    };
+    const auto pass=[&](V3 was,V3 p,V3 velocity,float yaw,float halfLength,float halfWidth,float slowest) {
+        const V3 gap=p-car.p;
+        if (len2(gap.xy())>12.f*12.f || std::abs(gap.z)>2.5f) return;
+        const V2 closing=(car.velocity-velocity).xy();
+        const float pace=len(closing);
+        if (pace<slowest || dot(closing,path)<.5f*pace) return;
+        const V2 way=closing/pace;
+        const V2 size=reach(way,yaw,halfLength,halfWidth)+reach(way,car.yaw,.5f*s.length,.5f*s.width);
+        if (dot(gap.xy(),way)>=-size.x || dot((was-before.p).xy(),way)<-size.x) return;
+        const float side=cross(way,gap.xy()),room=std::max(0.f,std::abs(side)-size.y);
+        if (room<MissRoom) pay(game,car,Moment::NearMiss,lerp(.20f,.10f,room/MissRoom)*lerp(1.f,1.5f,smooth(20.f,60.f,pace)),
+                               std::copysign(1.f,side));
+    };
+    const auto driver=[&](const Vehicle& other,const Vehicle& was) {
+        if (&other!=&car) pass(was.p,other.p,other.velocity,other.yaw,.5f*spec(other.model).length,.5f*spec(other.model).width,2.5f);
+    };
+    driver(game.player,game.previous);
+    for (std::size_t i=0;i<game.race.opponents();++i) if (const auto& r=game.race.rivals[i]; r.here) driver(r.car,r.previous);
+    for (const TrafficCar& other:game.traffic.cars)
+        pass(other.previous.p,other.p,other.velocity,other.yaw,other.halfLength(),other.halfWidth(),8.f);
+}
+
+} // namespace
+
+// Air dragged along by a car ahead lets the next one through more easily. It holds for every driver
+// alike, so a pass on a fast straight starts in the wake of the car in front.
+float slipstream(const Game& game,const Vehicle& car) {
+    const Spec& s=spec(car.model);
+    return .36f*wake(game,car)*.61f*len2(car.velocity.xy())*s.drag/s.mass;
+}
+
+// The flame is one stream for as long as the button is held, over crests and jumps too, where it costs nothing.
+// Once the bottle is dry it stays off until there is enough for another long one, or the button is pressed again.
+float burnNitro(Vehicle& v,const Spec& s,bool held,float dt,bool grounded) {
+    v.spent=held && v.nitro<.35f && (v.spent || (v.burn==0 && v.nitro<.05f));
+    const bool lit=held && !v.spent;
+    v.burn=approach(v.burn,lit ? 1.f : 0.f,dt/(lit ? .12f : .30f));
+    if (!grounded) return 0;
+    v.nitro=std::max(0.f,v.nitro-v.burn*dt/NitroSeconds);
+    if (v.nitro==0) v.spent=held;
+    return nitroPush(v,s);
+}
+
+float nitroPush(const Vehicle& v,const Spec& s) {
+    const float top=s.maxSpeed>0 ? s.maxSpeed : 105.f;
+    return Push*v.burn*smooth(Reach*top,top,v.speed());
+}
+
+float startNitro(float late) {
+    return std::abs(late)<StartRoom ? lerp(.40f,.20f,std::abs(late)/StartRoom) : 0.f;
+}
+
+void earnNitro(Game& game,Vehicle& car,const Vehicle& before,float dt) {
+    auto& owed=car.earning;
+    const bool touched=car.clean==0;
+    car.clean=std::min(60.f,car.clean+dt);
+    if (!game.race.active) car.nitro=std::min(1.f,car.nitro+FreePay*dt);
+    if (car.overboard || car.tumbling) {
+        owed={};
+        return;
+    }
+    const float speed=len(car.velocity.xy()),hang=std::abs(car.tail());
+
+    // A drift counts from Space letting the tail go until the tires bite. A touch or a spin costs all of it.
+    if (car.driftTime>0) {
+        if (touched || hang>1.4f) owed.drift=-1;
+        else if (owed.drift>=0 && hang>.25f && hang<1.2f)
+            owed.drift=std::min(1.f,owed.drift+dt*DriftPay*lerp(.6f,1.3f,smooth(.25f,.9f,hang))*smooth(.6f*Quick,1.4f*Quick,speed));
+    } else {
+        if (owed.drift>.03f) pay(game,car,Moment::Drift,owed.drift);
+        owed.drift=0;
+    }
+
+    float calm=wake(game,car);
+    // In a Chase, holding out right in front of a hunter pays as much as the slipstream pays the hunter.
+    const Race& race=game.race;
+    const bool escape=race.mode==Race::Mode::Escape,hunted=race.active && race.tag() && &car==(escape ? &game.player : &race.rivals[race.foe].car);
+    const auto behind=[&](const Vehicle& hunter) {calm=std::max(calm,wake(game,hunter,&car));};
+    if (hunted && !escape) behind(game.player);
+    else if (hunted) for (std::size_t i=0;i<race.opponents();++i) if (race.rivals[i].here) behind(race.rivals[i].car);
+    if (touched) owed.wake=0;
+    else if (calm>.3f) owed.wake+=dt*calm*WakePay*smooth(1.5f*Quick,5*Quick,speed);
+    if (owed.wake>=WakeShare || calm<=.3f) {
+        if (owed.wake>.03f) pay(game,car,hunted ? Moment::NearMiss : Moment::Slipstream,owed.wake);
+        owed.wake=0;
+    }
+
+    // Down again on the wheels, straight and without hitting anything.
+    if (std::none_of(car.wheels.begin(),car.wheels.end(),[](const Wheel& w) {return w.contact;})) owed.air+=dt;
+    else {
+        if (owed.air>.35f && !touched && hang<.3f) pay(game,car,Moment::Air,std::min(.4f,AirPay*owed.air));
+        owed.air=0;
+    }
+
+    if (speed>Quick && car.clean>.5f) nearMisses(game,car,before);
+}
+
+// Press the gas just as the lights go green, after having let go of it.
+void Game::watchStart(float gas,float dt) {
+    auto& start=race.start;
+    const float late=race.elapsed-race.launch();
+    if (late>StartRoom) return;
+    const bool down=gas>.5f;
+    if (down && !start.down) start.at=start.rest>.4f ? late : -1.e3f;
+    start.rest=down ? 0.f : start.rest+dt;
+    start.down=down;
+    if (!down || late<0) return;
+    if (const float won=startNitro(start.at); won>0) pay(*this,player,Moment::Start,won);
+    start.at=-1.e3f;
+}
+
+} // namespace night

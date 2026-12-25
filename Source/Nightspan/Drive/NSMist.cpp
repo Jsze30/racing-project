@@ -27,10 +27,12 @@ void wisp(Geo g, V3 center, V3 across, V3 rise, RGB tintColor, float glow, Surfa
     }
 }
 
+} // namespace
+
 // Project the three radii of a puff onto one eye-facing ellipse. A long
 // wake seen end-on still has a cross section, even directly above a wheel.
 void vapor(Geo g, const Frame* eye, V3 center, V3 span, V3 trail, V3 lift,
-           RGB color, float energy, Surface surface=Surface::Spill) {
+           RGB color, float energy, Surface surface) {
     if (!eye) {
         wisp(g,center,span,lift+trail,color,energy,surface);
         return;
@@ -54,6 +56,8 @@ void vapor(Geo g, const Frame* eye, V3 center, V3 span, V3 trail, V3 lift,
     energy *= smooth(.3f+.5f*radius,.85f+1.6f*radius,depth);
     wisp(g,center,-lateral*width-upright*shear,upright*height,color,energy,surface);
 }
+
+namespace {
 
 float cycle(double turns) {
     return float(turns - std::floor(turns));

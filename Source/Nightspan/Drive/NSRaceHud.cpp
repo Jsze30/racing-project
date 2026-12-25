@@ -7,13 +7,24 @@ std::string raceTime(float seconds) {
     return std::to_string(ticks/6000)+":"+two(ticks/100%60)+"."+two(ticks%100);
 }
 
+// How far behind another time, or ahead of it.
+std::string raceSplit(float seconds) {
+    const float gap=std::abs(seconds);
+    const std::string text=raceTime(gap);
+    return (seconds<0 ? "-" : "+")+text.substr(gap<59.995f ? gap<9.995f ? 3 : 2 : 0);
+}
+
+std::string ordinal(int place) {
+    constexpr std::string_view endings[]{"th","st","nd","rd"};
+    return std::to_string(place)+std::string(endings[place<4 ? place : 0]);
+}
+
 // The headline of the finish banner and of the results.
 std::string raceResult(const Game& game) {
     const Race& race=game.race;
-    if (!race.tag()) {
-        constexpr std::string_view endings[]{"th","st","nd","rd"};
-        return std::to_string(race.place)+std::string(endings[race.place<4 ? race.place : 0]);
-    }
+    if (race.solo()) return raceTime(race.player.finish);
+    if (!race.tag()) return ordinal(race.place);
+    if (race.endless()) return race.mode==Race::Mode::Chase ? std::to_string(race.caught)+" caught" : raceTime(race.player.finish);
     if (race.mode==Race::Mode::Chase)
         return (race.event ? Room::name(game.room.seat(race.foe)) : "Rival")+(race.tagged ? " tagged" : " escaped");
     return race.tagged ? "You were tagged" : "You escaped";
@@ -79,31 +90,93 @@ void raceEntry(Canvas& c,const Course& course,V2 at,bool pad) {
           Align::Right,1,Typeface::Emphasis);
 }
 
-constexpr float StandingsWidth=264;
+float easeOut(float t) {
+    const float rest=1-sat(t);
+    return 1-rest*rest*rest;
+}
 
-void standings(Canvas& c,const Game& game,V2 at,int lap,int laps) {
+constexpr float StandingsWidth=264, ClockWidth=184;
+
+RGB splitColor(float seconds) {return seconds<=0 ? RaceMint : RaceRed;}
+
+float standingsWidth(const Race& race) {return race.solo() ? ClockWidth : StandingsWidth;}
+
+// The seconds between the player and whoever is nearest to taking or losing a place, ahead of them or behind.
+struct Gap {float seconds=std::numeric_limits<float>::infinity(); bool ahead=false;};
+
+Gap raceGap(const Game& game) {
     const Race& race=game.race;
-    // Only four panes can be frosted. Open this one for a split instead of adding another.
-    const float open=race.player.splits.empty() || race.finished() ? 0.f :
-        smooth(0,.3f,race.splitTime)*(1-smooth(2.55f,2.8f,race.splitTime));
-    c.glass(at,{StandingsWidth,PaneHeight+36*open},18,.76f);
-    const V2 edge=at+V2{StandingsWidth-Margin,0};
+    Gap gap;
+    for (const auto& r:race.rivals) {
+        if (!r.racing() || r.progress.finish>0) continue;
+        const float lead=race.player.distance-r.progress.distance;
+        if ((race.place==1)!=(lead>=0)) continue;
+        const float seconds=std::abs(lead)/std::max(15.f,game.player.speed());
+        if (seconds<gap.seconds) gap={seconds,lead>=0};
+    }
+    return gap;
+}
 
-    figures(c,at+V2{61,67},std::to_string(race.place),92,RaceYellow);
-    label(c,at+V2{63,67},"/"+std::to_string(race.field()),28,RaceSilver,Align::Left,1,Typeface::Emphasis);
-    figures(c,edge+V2{0,43},raceTime(race.finished() ? race.player.finish : race.elapsed),46,RaceWhite);
+// A gap of less than ten seconds, without its minutes.
+std::string shortTime(float time,int decimals) {
+    const std::string text=raceTime(time);
+    return text.substr(text.size()-4,2+decimals);
+}
+
+void standings(Canvas& c,const Game& game,const Course& course,V2 at,int lap) {
+    const Race& race=game.race;
+    const int laps=course.laps;
+    // Only four panes can be frosted. Open this one for a split instead of adding another.
+    const float open=race.finished() ? 0.f :
+        smooth(0,.3f,race.splitTime)*(1-smooth(.9f*Race::Split,Race::Split,race.splitTime));
+    const float width=standingsWidth(race);
+    c.glass(at,{width,PaneHeight+36*open},18,.76f);
+    const V2 edge=at+V2{width-Margin,0};
+
+    if (!race.solo()) {
+        // A new place rolls in the way it went, and wears for a moment what it means.
+        const Moment& won=game.moments[Moment::Pass],&lost=game.moments[Moment::Passed];
+        const bool gained=won.time>lost.time;
+        const float since=race.finished() ? 9.f : float(game.seconds-std::max(won.time,lost.time));
+        const float roll=1-easeOut(since/.35f);
+        figures(c,at+V2{61,67+(gained ? 16 : -16)*roll},std::to_string(race.finished() || !race.called ? race.place : race.called),92,
+                mixColor(gained ? RaceMint : RaceRed,RaceYellow,smooth(.7f,1.3f,since)),1-roll);
+        label(c,at+V2{63,67},"/"+std::to_string(race.field()),28,RaceSilver,Align::Left,1,Typeface::Emphasis);
+    }
+    // On the last few hundred metres of a close race the gap is all that counts.
+    const float left=course.length()*laps-race.player.distance;
+    const Gap gap=raceGap(game);
+    const float close=race.finished() || left>450 ? 0.f : smooth(1.5f,1.1f,gap.seconds)*smooth(450,400,left);
+    // A single lap needs no count, so the clock takes the middle while nothing stands below it.
+    const float down=laps>1 ? 0.f : 15*smooth(0,.3f,race.elapsed)*(1-close);
+    figures(c,edge+V2{0,43+down},raceTime(race.finished() ? race.player.finish : race.elapsed),46,RaceWhite);
     if (race.elapsed<0) {
         label(c,edge+V2{0,68},game.gamepad ? "Menu   Race" : "Esc   Race menu",18,RaceSilver,Align::Right);
     } else {
-        const float left=figures(c,edge+V2{0,68},std::to_string(lap)+"/"+std::to_string(laps),22,RaceWhite);
-        label(c,{left-7,at.y+68},"Lap",18,RaceSilver,Align::Right);
+        const RGB tone=gap.ahead ? RaceMint : RaceRed;
+        if (close>0) {
+            label(c,edge+V2{0,68},gap.ahead ? "ahead" : "behind",18,tone,Align::Right,close);
+            figures(c,edge+V2{-5-advance(gap.ahead ? "ahead" : "behind",18,Typeface::Label),68},shortTime(gap.seconds,1),22,tone,close);
+        }
+        if (close<1 && laps>1) {
+            const float edgeOfLap=figures(c,edge+V2{0,68},std::to_string(lap)+"/"+std::to_string(laps),22,RaceWhite,1-close);
+            label(c,{edgeOfLap-7,at.y+68},"Lap",18,RaceSilver,Align::Right,1-close);
+        }
     }
 
     const float alpha=smooth(.6f,1,open);
     if (alpha<=0) return;
-    label(c,at+V2{Margin,103},"Lap "+std::to_string(race.player.splits.size()),20,RaceMint,
-          Align::Left,alpha,Typeface::Emphasis);
-    figures(c,edge+V2{0,103},raceTime(race.player.splits.back()),28,RaceMint,alpha);
+    const auto& split=game.moments[Moment::Split];
+    const bool compared=split.time>game.seconds-Race::Split, lapped=race.player.next==0;
+    if (compared) figures(c,edge+V2{0,103},raceSplit(split.value),28,splitColor(split.value),alpha);
+    if (!lapped || race.player.splits.empty()) return;
+    const std::string time=raceTime(race.player.splits.back());
+    if (compared) label(c,at+V2{Margin,103},time,20,RaceWhite,Align::Left,alpha,Typeface::Emphasis);
+    else {
+        label(c,at+V2{Margin,103},"Lap "+std::to_string(race.player.splits.size()),20,RaceMint,
+              Align::Left,alpha,Typeface::Emphasis);
+        figures(c,edge+V2{0,103},time,28,RaceMint,alpha);
+    }
 }
 
 // Phosphor ArrowUp Bold, rotated into the screen-space bearing.
@@ -153,18 +226,13 @@ void poster(Canvas& c,V2 at,std::string_view text,float size,RGB color,Align ali
     c.text(at,text,size,color,align,alpha,face);
 }
 
-float easeOut(float t) {
-    const float rest=1-sat(t);
-    return 1-rest*rest*rest;
-}
-
 float fitWidth(std::string_view text,float size,float width) {
     return std::min(size,width/std::max(1.f,1.06f*advance(text,1,Typeface::Display)));
 }
 
-// Counts the last whole seconds before the player may go.
+// Counts down to the moment the player may go.
 void raceCountdown(Canvas& c,const Race& race,float top) {
-    const float t=race.elapsed-race.launch();
+    const float after=race.elapsed-race.launch(), t=after<0 ? after/race.beat() : after;
     if (t<-std::max(3.f,race.launch()) || t>=.9f) return;
     const bool go=t>=0;
     const int count=int(std::ceil(-t));
@@ -174,6 +242,13 @@ void raceCountdown(Canvas& c,const Race& race,float top) {
     // Glide at a fixed size. Scaling the type would rasterize new glyphs every frame.
     const V2 at{c.width*.5f,top+60+28*(1-easeOut(beat/.32f))-14*leave};
     poster(c,at,go ? "GO" : std::to_string(count),168,go ? RaceMint : RaceWhite,Align::Center,alpha,Typeface::Emphasis);
+}
+
+// Called once over the road, where the countdown stood.
+void raceCall(Canvas& c,std::string_view text,float t,float top) {
+    if (t<0 || t>2.2f) return;
+    const float leave=smooth(1.8f,2.2f,t);
+    poster(c,{c.width*.5f,top+60+28*(1-easeOut(t/.32f))-14*leave},text,84,RaceWhite,Align::Center,smooth(0,.12f,t)*(1-leave));
 }
 
 // The event's name over the grid, clear of the HUD that follows it.
@@ -186,19 +261,40 @@ void raceTitle(Canvas& c,std::string_view name,V2 inset,float t) {
     poster(c,at,name,size,RaceWhite,Align::Left,smooth(in,in+.35f,t)*(1-leave));
 }
 
+constexpr float CloseFinish=.5f; // Seconds. A gap below that says more than the race time.
+
+// The gap to the next driver across the line for a winner, else to the one just ahead. Infinite until there is one.
+float finishGap(const Race& race) {
+    float gap=std::numeric_limits<float>::infinity();
+    for (const auto& r:race.rivals) {
+        const float behind=r.progress.finish-race.player.finish;
+        if (r.progress.finish>0 && (behind>=0)==(race.place==1)) gap=std::min(gap,std::abs(behind));
+    }
+    return gap;
+}
+
 void finishBanner(Canvas& c,const Game& game) {
     const Race& race=game.race;
     const float t=race.over, leave=smooth(Race::Results-.45f,Race::Results-.1f,t);
     if (leave>=1) return;
     const std::string result=raceResult(game);
-    const float size=race.tag() ? fitWidth(result,120,c.width*.86f) : 200;
+    const float size=race.tag() ? fitWidth(result,120,c.width*.86f) : race.solo() ? 160 : 200;
     const float top=c.height*.12f-18*leave;
     const auto rise=[&](float start){return 34*(1-easeOut((t-start)/.5f));};
     poster(c,{c.width*.5f,top+rise(.05f)},result,size,race.won() ? RaceYellow : RaceWhite,Align::Center,
            smooth(.05f,.3f,t)*(1-leave));
-    if (!race.tag())
-        poster(c,{c.width*.5f,top+size*.92f+rise(.2f)},raceTime(race.player.finish),52,RaceWhite,Align::Center,
-               smooth(.2f,.45f,t)*(1-leave));
+    if (race.tag() || (race.solo() && race.best<=0)) return;
+    const float gap=finishGap(race),since=race.elapsed-race.player.finish,best=race.player.finish-race.best;
+    const bool close=gap<CloseFinish;
+    // The winner's gap is only known once the next one is home. Wait for it as long as it can still be close.
+    const float settled=close || race.place>1 ? 1.f : smooth(CloseFinish,CloseFinish+.05f,since+raceGap(game).seconds);
+    if (settled<=0) return;
+    const std::string line=race.solo() ? raceSplit(best) : !close ? raceTime(race.player.finish) :
+        race.place==1 ? "Won by "+shortTime(gap,2) : shortTime(gap,2)+" behind "+ordinal(race.place-1);
+    // The world runs slower than the banner, so count a gap in the world's time from the moment it is known.
+    const float shown=std::min(t-.2f,close && race.place==1 ? 2*(since-gap) : t);
+    poster(c,{c.width*.5f,top+size*.92f+34*(1-easeOut(shown/.5f))},line,52,race.solo() ? splitColor(best) : RaceWhite,Align::Center,
+           smooth(0,.25f,shown)*settled*(1-leave));
 }
 
 void chaseHud(Canvas& c,const Game& game,V2 inset) {
@@ -212,19 +308,27 @@ void chaseHud(Canvas& c,const Game& game,V2 inset) {
     straightArrow(c,inset+V2{44,42},{local.y,-local.x},60,accent);
     distanceLabel(c,inset+V2{width-Margin,45},len(gap),56,22,RaceWhite);
     const std::string mode=chase ? "Chase" : "Escape";
-    label(c,inset+V2{width-Margin,69},race.event ? mode+" "+Room::name(game.room.seat(race.foe)) : "1v1 "+mode,18,accent,
-          Align::Right,1,Typeface::Emphasis);
+    label(c,inset+V2{width-Margin,69},race.event ? mode+" "+Room::name(game.room.seat(race.foe)) : !race.endless() ? "1v1 "+mode : race.slipping<0 ? "Rival escaped" :
+              chase ? std::to_string(race.caught)+" caught" : std::to_string(race.pack)+(race.pack>1 ? " hunters" : " hunter"),18,
+          chase && race.endless() && race.best>0 && float(race.caught)>race.best ? RaceMint : accent,Align::Right,1,Typeface::Emphasis);
 
     // While the player runs alone, the clock counts down the hunter instead.
     const bool alone=!chase && race.elapsed<race.headStart() && !race.finished();
-    const float remaining=alone ? race.headStart()-std::max(0.f,race.elapsed) : std::max(0.f,race.limit()-race.clock());
+    const bool lasting=!chase && !alone && race.endless(); // Counts up.
+    const bool idle=lasting && !race.ending() && len2(game.player.velocity.xy())<Race::Idle*Race::Idle;
+    const float remaining=alone ? race.headStart()-std::max(0.f,race.elapsed) : lasting ? race.lasted() : std::max(0.f,race.limit()-race.clock());
     const V2 clock{c.width-inset.x-clockWidth,inset.y};
     c.glass(clock,{clockWidth,PaneHeight},18,.76f);
-    const std::string time=raceTime(std::ceil(remaining));
+    const std::string time=raceTime(lasting ? std::floor(remaining) : std::ceil(remaining));
     const V2 edge=clock+V2{clockWidth-Margin,0};
     figures(c,edge+V2{0,45},std::string_view(time).substr(0,time.size()-3),56,
-            alone ? RaceYellow : remaining<=10 ? RaceRed : RaceWhite);
-    label(c,edge+V2{0,69},alone ? (race.event ? "Hunt starts in" : "Rival starts in") : "Time left",18,RaceSilver,Align::Right);
+            alone ? RaceYellow : lasting ? (race.best>0 && remaining>race.best ? RaceMint : RaceWhite) : remaining<=10 ? RaceRed : RaceWhite);
+    // For two seconds, what the last catch was worth.
+    const bool gained=!race.finished() && std::any_of(race.rivals.begin(),race.rivals.end(),[&](const Race::Rival& r) {
+        return race.endless() && r.progress.finish>0 && race.clock()<r.progress.finish+2;
+    });
+    label(c,edge+V2{0,69},alone ? (race.event ? "Hunt starts in" : "Rival starts in") : idle ? "Keep moving" : lasting ? "Time" : gained ? "+"+std::to_string(int(Race::Reward))+" s" : "Time left",18,
+          gained ? RaceMint : RaceSilver,Align::Right);
 }
 
 // The next turn to steer for, or nothing while the road just goes on.
@@ -235,6 +339,7 @@ struct Cue {
 
 Cue nextTurn(const Game& game,const Course& course,float station,bool finalLap,const Cue& shown) {
     const auto& turns=course.turns;
+    const float reach=std::max(180.f,5.5f*game.player.speed());
     const auto turn=std::find_if(turns.begin(),turns.end(),[&](const auto& t) {return t.s>=station;});
     const bool again=turn==turns.end() && !finalLap && !turns.empty();
     if (turn!=turns.end() || again) {
@@ -242,11 +347,11 @@ Cue nextTurn(const Game& game,const Course& course,float station,bool finalLap,c
         const float distance=next.s+(again ? course.length() : 0.f)-station;
         // Slowing down for a turn must not take its call away again.
         const bool same=std::abs(shown.distance-distance)<30;
-        if (distance<=std::max(180.f,5.5f*game.player.speed())+(same ? 100.f : 0.f))
+        if (distance<=reach+(same ? 100.f : 0.f))
             return {distance,next.angle,next.speed,true};
     }
-    // A long bend keeps its call until the road straightens, unless the next one is due.
-    if (turn!=turns.begin()) {
+    // A long bend keeps its call until the road straightens, unless the next one or the finish is due.
+    if (turn!=turns.begin() && !(finalLap && course.length()-station<=reach)) {
         const auto& last=*(turn-1);
         const V2 here=course.at(station-4).tangent.xy(),ahead=course.at(station+20).tangent.xy();
         const float bend=degrees(std::atan2(cross(here,ahead),dot(here,ahead)));
@@ -334,9 +439,12 @@ void friendTags(Canvas& c,const Game& game) {
         else open=std::min(open,corner.y);
     }
     // Notices come and go at the bottom, so the names there glide out of the way.
+    // After a jump or a break they start at their places.
     static float raised=0, before=0;
-    const float ease=1-std::exp(-10*clamp(game.uiTime-before,0.f,.1f));
-    before=game.uiTime;
+    static std::uint8_t cuts=0;
+    const float since=game.uiTime-std::exchange(before,game.uiTime);
+    const bool anew=std::exchange(cuts,game.room.cuts)!=game.room.cuts || since>.1f;
+    const float ease=anew ? 1.f : 1-std::exp(-10*std::max(0.f,since));
     raised=lerp(raised,full-open,ease);
     const float below=full-raised;
     const auto limit=[&](V2 d) {
@@ -434,9 +542,9 @@ void raceHud(Canvas& c,const Game& game) {
             const int lap=std::min(course->laps,int(race.player.splits.size())+1);
             // The cockpit mirror hangs right of the middle. Keep both panes to its left.
             const bool mirror=game.shownView()==View::Cockpit && !spec(game.player.model).bike;
-            const float side=mirror ? inset.x+CueWidth+12 : c.width-inset.x-StandingsWidth;
+            const float side=mirror ? inset.x+CueWidth+12 : c.width-inset.x-standingsWidth(race);
             raceGuidance(c,game,*course,inset,lap);
-            standings(c,game,{side,inset.y},lap,course->laps);
+            standings(c,game,*course,{side,inset.y},lap);
         } else chaseHud(c,game,inset);
         for (Draw& item:c.items) item.alpha*=fade;
     }
@@ -445,6 +553,11 @@ void raceHud(Canvas& c,const Game& game) {
         const float t=race.elapsed-race.ready()+Race::Intro;
         raceTitle(c,course ? std::string_view(course->name) : race.mode==Race::Mode::Chase ? "Chase" : "Escape",inset,t);
         c.rect({},{c.width,c.height},0x000000,1-smooth(0,.25f,t));
-    } else raceCountdown(c,race,inset.y);
+    } else {
+        raceCountdown(c,race,inset.y);
+        // Between the two panes, or below them where they stand closer together.
+        const bool room=game.shownView()!=View::Cockpit && c.width>2*(inset.x+StandingsWidth)+300;
+        raceCall(c,"Final lap",float(game.seconds-game.moments[Moment::FinalLap].time),inset.y+(room ? 0 : 48));
+    }
 }
 } // namespace night

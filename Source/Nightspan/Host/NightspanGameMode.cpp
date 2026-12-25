@@ -2,6 +2,7 @@
 #include "Host/NSPlayback.h"
 #include "Host/NSPhone.h"
 #include "Host/NSRoomBridge.h"
+#include "Async/Async.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/SceneComponent.h"
@@ -25,6 +26,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/DelayedAutoRegister.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
@@ -132,6 +134,7 @@ Controls readControls(APlayerController& pc, V2 look, const Game& game, TConstAr
     // A resting trigger must not switch the keyboard to instantaneous steering.
     input.analog = !left && !rightward && (game.gamepad || steer != 0 || power > 0 || brake > 0);
     input.handbrake = held(EKeys::SpaceBar) || held(EKeys::Gamepad_FaceButton_Bottom);
+    input.nitro = held(EKeys::LeftShift) || held(EKeys::RightShift) || held(EKeys::Gamepad_LeftShoulder);
     input.lookBack = held(EKeys::R) || held(EKeys::Gamepad_RightShoulder);
     input.reset = held(EKeys::BackSpace) || held(EKeys::Gamepad_DPad_Left);
     return input;
@@ -179,6 +182,10 @@ void buttons(APlayerController& pc, Game& game) {
     }
     if (game.screen==Screen::Drive && !game.race.active && pressed(EKeys::J)) {
         game.action(Action::EnterChase);
+        return;
+    }
+    if (game.screen==Screen::Drive && !game.race.active && pressed(EKeys::K)) {
+        game.action(Action::EnterRace);
         return;
     }
     if (game.race.active && pressed(EKeys::Y)) {
@@ -238,10 +245,26 @@ void buttons(APlayerController& pc, Game& game) {
         if (pressed(EKeys::C) || pressed(EKeys::Gamepad_FaceButton_Top)) game.action(Action::Camera);
     }
 }
+
+std::shared_ptr<City> layOutCity() { return std::make_shared<City>(makeCity()); }
+
+TFuture<std::shared_ptr<City>> earlyCity;
+#if !WITH_EDITOR
+// The layout takes over a second, so the game starts it while the engine is still opening.
+FDelayedAutoRegisterHelper earlyStart(EDelayedRegisterRunPhase::TaskGraphSystemReady, [] {
+    earlyCity = Async(EAsyncExecution::Thread, [] {
+        // Such a thread has no memory cache of its own, and without one it takes half as long again.
+        FMemory::SetupTLSCachesOnCurrentThread();
+        auto city = layOutCity();
+        FMemory::ClearAndDisableTLSCachesOnCurrentThread();
+        return city;
+    });
+});
+#endif
 } // namespace
 
 struct FNightspanRuntime {
-    night::Game game{std::make_shared<night::City>(night::makeCity()), graphicsPreset()};
+    night::Game game{earlyCity.IsValid() ? earlyCity.Consume() : layOutCity(), graphicsPreset()};
     TUniquePtr<night::host::Scene> scene;
     TUniquePtr<night::host::Lighting> lighting;
     TUniquePtr<night::host::Audio> audio;
@@ -254,6 +277,7 @@ struct FNightspanRuntime {
     FIntPoint viewport = FIntPoint::ZeroValue;
     night::Quality appliedQuality = game.quality;
     bool neutral = false, pad = false, started = false, heldLook = false;
+    float loading = 0; // Seconds behind the loading screen.
     night::V2 pendingMouse{}, pressedAt{}, lastPointer{};
     TOptional<night::V2> pointerStart, pointerEnd;
     bool pointerDown = false, dragging = false, rightDrag = false;
@@ -787,6 +811,9 @@ void ANightspanPawn::BeginPlay() {
             if (GConfig->GetInt(TEXT("Nightspan"), *paintKey(i), finish, GGameUserSettingsIni) &&
                 finish >= 0 && finish < night::FinishCount) Runtime->game.finishes[i] = finish;
         }
+        if (!Runtime->isAutomated())
+            Runtime->game.records.open(TCHAR_TO_UTF8(*IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(
+                *(FPaths::ProjectSavedDir() / TEXT("Records")))));
     }
     DisplayFont = night::host::createFont(this);
     auto* Driver = Cast<APlayerController>(GetController());
@@ -910,6 +937,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     const auto OldFinishes = Game.finishes;
     float AudioDelta = DeltaSeconds;
     const bool Ready = !State.scene || State.scene->ready();
+    State.loading = Ready ? 0.f : State.loading + DeltaSeconds;
     State.room.receive(Game);
     if (Ready) {
         const uint64 PreviousInput = State.inputStart;
@@ -1066,12 +1094,15 @@ void ANightspanPawn::DrawInstruments(UCanvas* Target) const {
     if (Runtime->scene && !Runtime->scene->ready()) {
         night::Canvas Welcome{W,H,{}};
         Welcome.rect({}, {W,H}, 0x050a11);
-        const auto district = night::zoneName(night::zoneAt(Runtime->game.player.p.xy()));
-        Welcome.text({.5f*W, .44f*H}, Runtime->started ? district : std::string_view("NIGHTSPAN"),
-                     .067f*H, 0xf1eddf, night::Align::Center);
-        const int minute = Runtime->game.minuteOfDay();
-        const FString location = FString::Printf(TEXT("PORT SABLE     %02d:%02d"), minute / 60, minute % 60);
-        Welcome.text({.5f*W, .55f*H}, TCHAR_TO_UTF8(*location), .022f*H, 0xe9a85a, night::Align::Center);
+        // A short wait is a cut to black. Words would only flash up.
+        if (!Runtime->started || Runtime->loading > .4f) {
+            const auto district = night::zoneName(night::zoneAt(Runtime->game.player.p.xy()));
+            Welcome.text({.5f*W, .44f*H}, Runtime->started ? district : std::string_view("NIGHTSPAN"),
+                         .067f*H, 0xf1eddf, night::Align::Center);
+            const int minute = Runtime->game.minuteOfDay();
+            const FString location = FString::Printf(TEXT("PORT SABLE     %02d:%02d"), minute / 60, minute % 60);
+            Welcome.text({.5f*W, .55f*H}, TCHAR_TO_UTF8(*location), .022f*H, 0xe9a85a, night::Align::Center);
+        }
         night::host::drawCanvas(Target, Welcome, DisplayFont);
         return;
     }

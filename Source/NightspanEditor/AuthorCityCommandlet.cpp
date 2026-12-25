@@ -23,6 +23,7 @@
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionDesaturation.h"
 #include "Materials/MaterialExpressionCustom.h"
+#include "Materials/MaterialExpressionEyeAdaptationInverse.h"
 #include "Materials/MaterialExpressionFrac.h"
 #include "Materials/MaterialExpressionFresnel.h"
 #include "Materials/MaterialExpressionLinearInterpolate.h"
@@ -30,9 +31,11 @@
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionNormalize.h"
 #include "Materials/MaterialExpressionPanner.h"
+#include "Materials/MaterialExpressionPixelDepth.h"
 #include "Materials/MaterialExpressionPower.h"
 #include "Materials/MaterialExpressionReflectionVectorWS.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
+#include "Materials/MaterialExpressionSceneColor.h"
 #include "Materials/MaterialExpressionSaturate.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTextureObject.h"
@@ -42,6 +45,7 @@
 #include "Materials/MaterialExpressionTime.h"
 #include "Materials/MaterialExpressionTransform.h"
 #include "Materials/MaterialExpressionUtils.h"
+#include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionVertexColor.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
 #include "Misc/App.h"
@@ -430,6 +434,23 @@ public:
         return Sky;
     }
 
+    // The same picture at another size, turned by a 3-4-5 triangle.
+    Expr* Turned(float Factor) {
+        auto* Turn = Node<UMaterialExpressionCustom>();
+        Turn->Description = TEXT("Turned");
+        Turn->OutputType = CMOT_Float2;
+        Turn->Inputs.Reset();
+        ShaderInput(Turn,TEXT("Coord"),UV(0));
+        Turn->Code = FString::Printf(TEXT("return %f*float2(dot(Coord,float2(.8,-.6)),dot(Coord,float2(.6,.8)));"),Factor);
+        return Turn;
+    }
+
+    // 0 up close, 1 beyond the far distance. Both in meters.
+    Expr* Afar(float From, float To) {
+        const float Span = .01f / (To-From);
+        return Saturate(Offset(Scale(Node<UMaterialExpressionPixelDepth>(),Span),-From/(To-From)));
+    }
+
     Expr* TangentEye() {
         auto* View = Node<UMaterialExpressionTransform>();
         View->Input.Connect(0, Node<UMaterialExpressionCameraVectorWS>());
@@ -613,6 +634,30 @@ bool BuildLowBeam(UMaterial* Material) {
     return G.Finish();
 }
 
+// The ghost of the best run. Every layer of the car paints the same color over the scene as it was without
+// the car, so it stays one flat shape however many parts overlap. It looks the same in any light.
+bool BuildGhost(UMaterial* Material) {
+    Material->PreEditChange(nullptr);
+    Editor::DeleteAllMaterialExpressions(Material);
+    Material->TwoSided = true;
+    Material->BlendMode = BLEND_Translucent;
+    Material->SetShadingModel(MSM_Unlit);
+    Material->bUseTranslucencyVertexFog = false;
+    MaterialGraph G(Material);
+    auto* Color = G.Node<UMaterialExpressionVectorParameter>();
+    Color->ParameterName = TEXT("GhostColor");
+    Color->DefaultValue = FLinearColor::White;
+    auto* Strength = G.Node<UMaterialExpressionScalarParameter>();
+    Strength->ParameterName = TEXT("GhostStrength");
+    Strength->DefaultValue = 0.f;
+    auto* Whole = G.Node<UMaterialExpressionConstant>();
+    Whole->R = 1.f;
+    G.Output(MP_Opacity, Whole);
+    Expr* Seen = G.Multiply(Color, G.Node<UMaterialExpressionEyeAdaptationInverse>());
+    G.Output(MP_EmissiveColor, G.Blend(G.Node<UMaterialExpressionSceneColor>(), Seen, Strength));
+    return G.Finish();
+}
+
 bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTexture2D*>& Textures) {
     const bool Letters = Slot == Surface::Letters;
     const bool Foliage = Slot == Surface::Foliage;
@@ -700,13 +745,21 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
                     Coord = Offset;
                 }
             }
+            // From afar a hillside of 3 m tiles turns into a net. Blend them into a 26 m
+            // cut that still meets itself at every 128 m cell boundary.
+            const bool Ground = Slot==Surface::Rock || Slot==Surface::Concrete;
+            Expr* Broad = Ground ? G.Turned(Slot==Surface::Rock ? 1.f/10 : 5.f/32) : nullptr;
+            Expr* Distance = Ground ? G.Afar(20,90) : nullptr;
+            auto Read = [&](UTexture2D* Texture) -> Expr* {
+                Expr* Near = G.Sample(Texture,Coord);
+                return Ground ? G.Blend(Near,G.Sample(Texture,Broad),Distance) : Near;
+            };
             Expr* AO = nullptr;
-            if (UTexture2D* Texture = Textures.FindRef(Stem + TEXT("_AO")))
-                AO = G.Channel(G.Sample(Texture,Coord));
-            Expr* Color = G.Sample(Textures.FindChecked(Stem + TEXT("_Color")), Coord);
-            Expr* Normal = G.Sample(Textures.FindChecked(Stem + TEXT("_Normal")), Coord);
+            if (UTexture2D* Texture = Textures.FindRef(Stem + TEXT("_AO"))) AO = G.Channel(Read(Texture));
+            Expr* Color = Read(Textures.FindChecked(Stem + TEXT("_Color")));
+            Expr* Normal = Read(Textures.FindChecked(Stem + TEXT("_Normal")));
             UTexture2D* RoughTile = Textures.FindChecked(Stem + TEXT("_Roughness"));
-            Expr* Grain = G.Channel(G.Sample(RoughTile, Coord));
+            Expr* Grain = G.Channel(Read(RoughTile));
             if (Facade) {
                 check(Height);
                 UTexture2D* Schedule = Textures.FindChecked(Stem + TEXT("_Windows"));
@@ -896,6 +949,9 @@ int32 UAuthorCityCommandlet::Main(const FString&) {
     UMaterial* Frost = OpenAsset<UMaterial>(TEXT("M_NS_Frost"));
     if (!Frost || !BuildFrost(Frost)) return 1;
     Assets.Add(Frost);
+    UMaterial* Ghost = OpenAsset<UMaterial>(TEXT("M_NS_Ghost"));
+    if (!Ghost || !BuildGhost(Ghost)) return 1;
+    Assets.Add(Ghost);
 
     // Only persist a complete, compiled set. Texture packages precede their consumers.
     FAssetCompilingManager::Get().FinishAllCompilation();

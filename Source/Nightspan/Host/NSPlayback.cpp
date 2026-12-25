@@ -117,14 +117,24 @@ bool readInput(const FString& path, TArray<Controls>& inputs) {
     inputs.Reserve(lines.Num());
     for (const FString& line : lines) {
         Controls c;
-        if (line.ParseIntoArray(fields, TEXT(","), false) != 3 ||
-            !FDefaultValueHelper::ParseFloat(fields[0], c.steer) || !(std::abs(c.steer) <= 1) ||
-            !FDefaultValueHelper::ParseFloat(fields[1], c.throttle) || !(c.throttle >= 0 && c.throttle <= 1) ||
-            !FDefaultValueHelper::ParseFloat(fields[2], c.brake) || !(c.brake >= 0 && c.brake <= 1)) {
+        bool keyboard = false;
+        const int32 n = line.ParseIntoArray(fields, TEXT(","), false);
+        // Handbrake, nitro, keyboard and reset may follow, each 0 or 1.
+        bool valid = n >= 3 && n <= 7 &&
+            FDefaultValueHelper::ParseFloat(fields[0], c.steer) && std::abs(c.steer) <= 1 &&
+            FDefaultValueHelper::ParseFloat(fields[1], c.throttle) && c.throttle >= 0 && c.throttle <= 1 &&
+            FDefaultValueHelper::ParseFloat(fields[2], c.brake) && c.brake >= 0 && c.brake <= 1;
+        bool* const held[] = {&c.handbrake, &c.nitro, &keyboard, &c.reset};
+        for (int32 i = 3; valid && i < n; ++i) {
+            *held[i-3] = fields[i] == TEXT("1");
+            valid = *held[i-3] || fields[i] == TEXT("0");
+        }
+        if (!valid) {
             UE_LOG(LogTemp, Error, TEXT("NightDrive invalid controls on row %d of %s"), inputs.Num()+1, *path);
             return false;
         }
-        c.analog = true;
+        c.directional = keyboard && (c.throttle > 0 || c.brake > 0);
+        c.analog = !keyboard;
         inputs.Add(c);
     }
     return true;
@@ -413,7 +423,7 @@ public:
 #if UE_BUILD_DEVELOPMENT && UE_GAME
     ~DrivePlayback() override { finishMix(); }
 #endif
-    bool usePlayerInput() const override { return !keys.IsEmpty() && warmup == 0 && leadIn == 0; }
+    bool usePlayerInput() const override { return !keys.IsEmpty() && warmup == 0 && leadIn == 0 && index >= inputs.Num(); }
 
     bool configure(Game& game, const FString& scenario) {
         name = scenario.ToLower();
@@ -444,9 +454,10 @@ public:
         } else if (name == TEXT("race")) {
             int32 id=0,skill=2;
             if (!number(TEXT("-NightRace="),id) || id<0 || id>=int32(game.city->courses.size()) ||
-                !number(TEXT("-NightSkill="),skill) || skill<0 || skill>=int32(Race::levels.size())) return false;
+                !number(TEXT("-NightSkill="),skill) || skill<Race::Ghost || skill>=int32(Race::levels.size())) return false;
             spawn=game.city->courses[id].pad;
             game.race.skill=skill;
+            if (FString folder; FParse::Value(args,TEXT("-NightRecords="),folder)) game.records.open(TCHAR_TO_UTF8(*folder));
         } else if (name == TEXT("launch")) {
             FString value;
             int32 id = -1;
@@ -541,7 +552,7 @@ public:
         }
         keyHz = fps;
         if (!number(TEXT("-NightKeyHz="),keyHz) || (keyHz != fps && keyHz != 120)) return false;
-        if (FParse::Value(args, TEXT("-NightKeys="), list, false) && (!inputs.IsEmpty() || !readKeys(list))) return false;
+        if (FParse::Value(args, TEXT("-NightKeys="), list, false) && !readKeys(list)) return false;
         if (!tour.line.empty() && (!inputs.IsEmpty() || !keys.IsEmpty())) return false;
         movie = FParse::Param(args, TEXT("NightMovie"));
         if (FParse::Value(args, TEXT("-NightFrames="), list, false)) {
@@ -555,10 +566,10 @@ public:
             }
         }
         const int32 required = count;
-        if (!inputs.IsEmpty()) count = inputs.Num();
+        if (!inputs.IsEmpty()) count = keys.IsEmpty() ? inputs.Num() : std::max(count, inputs.Num());
         if (!count) count = fps * (!tour.line.empty() ? 7200 : name == TEXT("garage") ? ModelCount + 2 : 8);
         if (!number(TEXT("-NightLength="), count) || count <= 0 ||
-            (!inputs.IsEmpty() && count > inputs.Num()) || count > MAX_int32/(keyHz/fps)) return false;
+            (!inputs.IsEmpty() && keys.IsEmpty() && count > inputs.Num()) || count > MAX_int32/(keyHz/fps)) return false;
         if (count < required) {
             UE_LOG(LogTemp, Error, TEXT("NightLength must be at least %d to include the final key release or requested frame"), required);
             return false;
@@ -690,8 +701,8 @@ public:
         }
         delta = step;
         if (const V2* point = cursor.Find(index)) game.pointer = *point;
-        if (!keys.IsEmpty()) dispatchKeys(game, inputStart);
-        else if (!inputs.IsEmpty()) controls = inputs[index];
+        if (index < inputs.Num()) controls = inputs[index];
+        else if (!keys.IsEmpty()) dispatchKeys(game, inputStart);
         else if (tour.line.empty()) {
             if (index == 0) {
                 if (name == TEXT("garage")) game.action(Action::Garage);

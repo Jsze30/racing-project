@@ -6,7 +6,7 @@ struct PhoneLink;
 class PhoneController {
     PhoneLink* link=nullptr;
     std::uint8_t acknowledged=0;
-    bool armed=false,started=false;
+    bool armed=false,started=false,away=false,pulled=false;
     void close();
 public:
     PhoneController() = default;

@@ -3,7 +3,7 @@
 namespace night {
 namespace {
 constexpr auto& lantern=Jumps[28];
-constexpr float landing=94,merge=400,endRise=570;
+constexpr float landing=94,merge=300,endRise=570;
 constexpr Mat riseAsphalt{0x9da3af,.39f,0,0,Surface::Asphalt};
 constexpr Mat riseConcrete{0x93999b,.72f,0,0,Surface::Concrete};
 constexpr Mat riseSoffit{0x505d68,.8f,0,0,Surface::Concrete};
@@ -109,7 +109,7 @@ void risePaint(Geo g,V3 a,V3 b,V3 c,V3 d,float s,int detail) {
     };
     if (s<560) stripe(a+V3{0,.58f,0},b+V3{0,.58f,0},riseAmber);
     if (s<merge) stripe(d-V3{0,1.16f,0},c-V3{0,1.16f,0},riseWhite);
-    if (!detail && s>=368 && s<merge) {
+    if (!detail && s>=merge-32 && s<merge) {
         const V3 mark=d+lift;
         const V3 run=(c-d)*.43f;
         const V3 slant=run+V3{0,.42f,0},bar{.38f,0,.38f*run.z/run.x};
@@ -169,7 +169,7 @@ void riseGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
         s=next;
     }
     if (g.mesh.layout || detail==2) return;
-    for (V2 mark:{V2{414,.65f},V2{448,3.1f},V2{486,4.88f}}) {
+    for (V2 mark:{V2{316,.35f},V2{366,.35f},V2{414,.65f},V2{448,3.1f},V2{486,4.88f}}) {
         float lo,hi,z,slope;
         if (owns(mark.x) && lantern.extension(city,mark.x,lo,hi,z,slope))
             riseArrows(g,{lantern.toe.xy()+mark,z},slope);

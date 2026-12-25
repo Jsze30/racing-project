@@ -253,6 +253,9 @@ void wheel(Geo g,const Spec& s,bool front,bool left,bool failed=false,
 void rimAfterglow(Mesh& out,const Vehicle& car,const Frame& eye,V2 optic,Mat ribbon);
 void fixedTrim(Geo g,Model model);
 void exhaust(Geo body,const Vehicle& v,double time);
+void nitroJet(Tile& out,const Vehicle& v,const Frame& eye,double time);
+// One soft puff with its three half axes, turned to the eye if there is one.
+void vapor(Geo g,const Frame* eye,V3 center,V3 span,V3 trail,V3 lift,RGB color,float energy,Surface surface=Surface::Spill);
 void movingParts(Geo g,const Vehicle& v,double time); // In body frame.
 // In body frame, without the lit lamps. Detail 0 leaves out the wheels, 1 is the same car with them, 2 and 3 are plainer.
 void trafficBody(Mesh& shell,Mesh& lid,const TrafficCar& car,int detail);

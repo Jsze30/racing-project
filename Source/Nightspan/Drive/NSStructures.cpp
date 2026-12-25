@@ -124,8 +124,8 @@ bool trimRail(const City& city,const Road& road,float side,float& a,float& b) {
     // Clip before the post, wall and fixture passes, including distant chords.
     if (side<0 && road.name=="Outer Quay Rise") {
         const float x=road.at(a).x,y=road.at(b).x;
-        if (x< -2140 && y> -2310) {
-            if (x< -2310) b=lerp(a,b,(-2310-x)/(y-x));
+        if (x< -2140 && y> -2410) {
+            if (x< -2410) b=lerp(a,b,(-2410-x)/(y-x));
             else if (y> -2140) a=lerp(a,b,(-2140-x)/(y-x));
             else return false;
         }
@@ -315,7 +315,7 @@ void rail(Geo g,const City& city,const Road& road,float a,float b,float side,int
         if (capStart) cap(a,true);
         if (capEnd) {
             // Reflective terminal facing anyone coming back down the merge.
-            if (side<0 && road.name=="Outer Quay Rise" && std::abs(road.at(b).x+2310)<.01f)
+            if (side<0 && road.name=="Outer Quay Rise" && std::abs(road.at(b).x+2410)<.01f)
                 mat=from.y>=.14f ? lit(0xffb24d,1.35f) : bearing;
             cap(b,false);
         }

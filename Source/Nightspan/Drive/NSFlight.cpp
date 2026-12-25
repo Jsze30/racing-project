@@ -380,6 +380,7 @@ void advanceFlight(Vehicle& v,const City& city,const Controls& controls,float dt
     v.accelDemand=v.tumbling ? 0 : controls.throttle;
     v.exhaustPulse=approach(v.exhaustPulse,0,dt*3.f);
     v.driftTime=0;
+    burnNitro(v,s,controls.nitro && !v.tumbling,dt,false);
     v.rpm=damp(v.rpm,lerp(s.idle,s.redline*.96f,v.accelDemand),2.5f,dt);
     for (int i=0;i<4;i+=s.bike ? 2 : 1) {
         Wheel& w=v.wheels[i];

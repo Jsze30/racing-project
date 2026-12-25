@@ -62,6 +62,7 @@ Before crossing, atomically reserve all conflicting areas and an outgoing gap of
 Release each area after the rear clears it, retaining physical obstructions across phase changes and replacing crashed cars' future claims with their actual footprints.
 Project the player's swept footprint 2 s ahead using velocity and yaw rate even against a red light, withholding conflicting grants without constraining player inputs.
 Alternate queued approaches at zipper merges, yield from side streets to priority roads and resolve all-way stops by first stopped tick then stable ID.
+In a race, hold a car at the junction while a racer comes at it in the lane it wants, or is stuck in the narrow street beyond.
 Discard unentered claims when the car stops short for another hazard or its permission expires, then arbitrate again next tick.
 
 ## Contact and recovery
@@ -87,6 +88,7 @@ Give both presets 32 slots, reserving eight for cars still visible behind the pl
 Use original unbadged compact and estate bodies with shared paint variants and a roof lamp variant for taxis.
 Start the compact at 4.1 × 1.8 × 1.5 m and 1,300 kg and the estate at 4.8 × 1.9 × 1.55 m and 1,700 kg.
 Target 12 cars on Highbank, 18 on bypasses and 24 in town, blending demand across 200 m at transitions and allowing queues to drain naturally.
+Let three cars at a time head down a narrow two-way street, and one more per 400 m, because its junction clears one only every few seconds.
 Prioritize reachable approaches and queues, spawning at most one car per 0.5 s in unseen gaps 180-450 m along the road with confirmed support and safe following distance.
 Reject candidates within 100 m straight-line distance, inside junctions or within 4 s of a predicted player encounter, including wrong-way approaches.
 Match the leader's speed up to the local speed cap and apply the lane-change gap checks before insertion.
