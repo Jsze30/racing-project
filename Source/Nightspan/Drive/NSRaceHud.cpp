@@ -332,8 +332,8 @@ V2 gateMarker(Canvas& c,const Game& game,const Hit& gate,float distance,bool str
     const V2 offset{dot(gap,eye.y),-dot(gap,eye.z)};
     const float focal=.5f*c.width/(std::tan(radians(lens.fov*.5f))*std::max(1.25f,c.width/c.height));
 
-    // The standings and the turn are above this area, the map and the gauge below.
-    const V2 low{inset.x+46,inset.y+CueHeight+42},high{c.width-inset.x-46,c.height-inset.y-268};
+    // The panes are above this area. The car, the map and the gauge are below.
+    const V2 low{inset.x+46,inset.y+CueHeight+42},high{c.width-inset.x-46,c.height*.5f};
     const V2 middle=(low+high)*.5f,half=(high-low)*.5f;
     V2 at=V2{c.width,c.height}*.5f+offset*(focal/std::max(depth,.1f))-V2{0,50};
     // A gate close ahead rises above the area. It keeps its mark there instead of pointing at the sky.
@@ -343,7 +343,8 @@ V2 gateMarker(Canvas& c,const Game& game,const Hit& gate,float distance,bool str
     const bool away=depth<=.1f || over>1;
     if (away) at=middle+way/std::max(over,.001f);
     // Overhead or in plain sight, the gate speaks for itself.
-    if (depth>.1f && std::abs(way.x)<half.x) alpha*=smooth(22,50,std::max(distance,len(gap)));
+    const float nearest=std::max(distance,len(gap));
+    alpha*=depth>.1f && std::abs(way.x)<half.x ? smooth(22,50,nearest) : smooth(18,34,nearest);
     if (alpha<=0) return at;
 
     const std::size_t first=c.items.size();
@@ -438,7 +439,7 @@ void raceHud(Canvas& c,const Game& game) {
             // The mirror hangs at the same place in every cabin. Keep both panes to its left.
             const bool mirror=game.shownView()==View::Cockpit && !spec(game.player.model).bike;
             const float side=mirror ? inset.x : c.width-inset.x-StandingsWidth;
-            const V2 room=mirror ? V2{side+StandingsWidth+12,c.width*.5f+86} : V2{inset.x,side-12};
+            const V2 room=mirror ? V2{side+StandingsWidth+12,c.width*.5f+78} : V2{inset.x,side-12};
             standings(c,game,{side,inset.y},lap,course->laps);
             raceGuidance(c,game,*course,inset,room,lap);
         } else chaseHud(c,game,inset);
