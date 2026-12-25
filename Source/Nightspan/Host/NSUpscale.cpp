@@ -172,7 +172,8 @@ public:
             [scaler encodeToCommandBuffer:buffer];
             // Unreal's buffers don't keep what they use alive.
             id<MTLFXTemporalScaler> used = scaler;
-            [buffer addCompletedHandler:^(id<MTLCommandBuffer>) { (void)used; }];
+            id<MTLComputePipelineState> step = prepare;
+            [buffer addCompletedHandler:^(id<MTLCommandBuffer>) { (void)used; (void)step; }];
         }
     }
 };
