@@ -717,8 +717,8 @@ static void checkForUpdate(const TSharedRef<FNightspanRuntime>& runtime) {
             FEngineVersion latest, installed;
             if (succeeded && response && EHttpResponseCodes::IsOk(response->GetResponseCode()) &&
                 response->GetEffectiveURL().Split(Releases + TEXT("/tag/v"), nullptr, &tag) &&
-                GConfig->GetString(TEXT("/Script/EngineSettings.GeneralProjectSettings"), TEXT("ProjectVersion"),
-                                   current, GGameIni) &&
+                GConfig->GetString(TEXT("/Script/MacRuntimeSettings.MacRuntimeSettings"), TEXT("VersionInfo"),
+                                   current, GEngineIni) &&
                 FEngineVersion::Parse(tag, latest) && FEngineVersion::Parse(current, installed) &&
                 FEngineVersion::GetNewest(latest, installed, nullptr) == EVersionComparison::First)
                 state.game.updateAvailable = state.updateNotice = true;

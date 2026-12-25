@@ -1026,11 +1026,11 @@ void drive(Canvas& c, const Game& game) {
     if (event) raceHud(c,game);
     if (game.race.intro() || game.race.finished()) return;
     if (instruments && !event) {
-        if (game.wrongWayTime >= .75f || inbound) {
-            const auto title = inbound ? (game.gamepad ? "D-pad up  Garage" : "G  Garage") : "Wrong way";
+        if (inbound) {
+            const auto title = game.gamepad ? "D-pad up  Garage" : "G  Garage";
             const auto prompt = game.gamepad ? "Hold D-pad left to reset" : "Hold Backspace to reset";
             c.glass(inset,{std::max(222.f,textWidth(prompt,18)+28),71},18);
-            c.text(inset+V2{14,9},title,24,inbound ? Amber : 0xff8064);
+            c.text(inset+V2{14,9},title,24,Amber);
             c.text(inset+V2{14,39},prompt,18,Paper);
         } else {
             guidance(c, game.nav, inset);

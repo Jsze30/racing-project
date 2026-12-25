@@ -82,7 +82,7 @@ void recoverRival(Game& game,Race::Rival& r,float dt) {
     const float speed=tag ? len(r.car.velocity.xy()) : r.speed;
     if (speed>3.f) {r.blocked=0;return;}
     // Give the driver time to steer around a queue or reverse out first.
-    if (speed<1.5f) r.blocked+=dt;
+    if (speed<(tag ? 1.5f : .4f)) r.blocked+=dt; // Creeping toward a gap in a jam is still progress.
     else r.blocked=std::max(0.f,r.blocked-dt);
     const float delay=tag ? 5.f : 3.f;
     if (r.blocked<delay) return;
@@ -493,7 +493,7 @@ void Game::raceRecover() {
     const Hit axis=course.at(s);
     setVehicle(player.model,gridPoint(*city,course,s,course.closed() && s>0 ? std::copysign(axis.halfWidth-2.f,axis.bank) : 0.f));
     race.missedTime=0;
-    race.wrongWay=race.offCourse=false;
+    race.offCourse=false;
     needResetRelease=true;
 }
 
@@ -543,7 +543,7 @@ void Game::raceStep(float dt) {
         }
         driver.distance=lapStart+next;
         race.missedTime=0;
-        race.wrongWay=race.offCourse=false;
+        race.offCourse=false;
     } else {
         float distance;
         const float station=projectDriver(c,player.p,std::min(last,driver.distance-lapStart)-45.f,next+25.f,distance);
@@ -551,7 +551,6 @@ void Game::raceStep(float dt) {
         const bool missed=distance>axis.halfWidth+4.f || station>next+5.f;
         race.missedTime=missed ? race.missedTime+dt : 0.f;
         race.offCourse=race.missedTime>.35f;
-        race.wrongWay=dot(axis.tangent.xy(),player.velocity.xy())<-3.f;
         if (!missed) driver.distance=lapStart+std::min(station,next-.001f);
     }
     rank(race);

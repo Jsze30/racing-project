@@ -261,7 +261,7 @@ constexpr float CueWidth=216;
 void raceWarning(Canvas& c,const Game& game,V2 at) {
     const Race& race=game.race;
     const float middle=at.x+.5f*CueWidth;
-    label(c,{middle,at.y+40},race.wrongWay ? "Wrong way" : race.offCourse ? "Off course" : "Reset vehicle",
+    label(c,{middle,at.y+40},race.offCourse ? "Off course" : "Reset vehicle",
           32,RaceRed,Align::Center,1,Typeface::Display);
     label(c,{middle,at.y+64},game.gamepad ? "Hold D-pad left to reset" : "Hold Backspace to reset",18,RaceWhite,Align::Center);
     if (game.resetTime>0 && !game.needResetRelease)
@@ -286,7 +286,7 @@ void raceGuidance(Canvas& c,const Game& game,const Course& course,V2 at,int lap)
     static Cue cue;
     const Race& race=game.race;
     c.glass(at,{CueWidth,PaneHeight},18,.76f);
-    if (race.wrongWay || race.offCourse || (game.resetTime>0 && !game.needResetRelease)) return raceWarning(c,game,at);
+    if (race.offCourse || (game.resetTime>0 && !game.needResetRelease)) return raceWarning(c,game,at);
 
     // Splits advance only at a validated stripe. Keep the negative grid offset.
     const float station=race.player.distance-(lap-1)*course.length();

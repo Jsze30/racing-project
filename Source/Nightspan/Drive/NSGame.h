@@ -221,7 +221,7 @@ struct Race {
     Progress player{};
     int course=-1,skill=2,place=Field;
     Model choice=Model::Kestrel;
-    bool active=false,offCourse=false,wrongWay=false;
+    bool active=false,offCourse=false;
     float elapsed=0,lapStart=0,splitTime=0,missedTime=0;
     bool finished()const{return player.finish>0;}
     Race fresh()const; // Same settings, no event.
@@ -335,7 +335,7 @@ struct Game {
     Weather weather{};
     float solarHeight() const {return -.85f*std::cos(float((localSeconds/86400.)*Tau));}
     float daylight() const {return smooth(-.20f,.16f,solarHeight());}
-    float resetTime=0,wrongWayTime=0,uiTime=0,noticeTime=0;
+    float resetTime=0,uiTime=0,noticeTime=0;
     int selection=0,pauseSelection=-1,emergencyResets=0;
     Screen beforePhone=Screen::Drive;
     int phoneSelection=0, eventSelection=-1, eventParent=-1;
