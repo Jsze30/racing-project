@@ -390,7 +390,7 @@ function controller(writer, signal, close, motion) {
   /** @param {number} x @param {number} y @param {number} now */
   function steerFromGravity(x, y, now) {
     lastGravity = now;
-    // Full lock is 30 degrees, so a wheel held upside down is the other
+    // Full lock is 45 degrees, so a wheel held upside down is the other
     // landscape end. Turn both streams over together.
     if (x > -.85 * Math.hypot(x, y)) uprightAt = now;
     else if (now - uprightAt > 700) {
@@ -410,10 +410,8 @@ function controller(writer, signal, close, motion) {
     lastSample = now;
     angle = radians;
     const degrees = angle * 180 / Math.PI;
-    // Calm around the middle, fully turned at 30 degrees.
-    const reach = Math.min(1, Math.max(0, Math.abs(degrees) - 1.6) / (30 - 1.6));
-    const travel = reach * (.65 + .35 * reach * reach);
-    const target = Math.sign(degrees) * travel * (.6 + .4 * travel);
+    const travel = Math.max(0, Math.abs(degrees) - 1.6) / (45 - 1.6);
+    const target = Math.sign(degrees) * Math.min(1, travel * (.6 + .4 * travel));
     // Follow a deliberate turn at once and only calm the tremble of a still hand.
     const quickness = steady ? (1 + 50 * Math.abs(target - tilt)) / 22 : 1 / 34;
     if (dt > staleAfter) tilt = target;
