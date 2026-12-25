@@ -225,6 +225,7 @@ function controller(writer, signal, close, motion) {
   const fadedAfter = 900;
   const retryAfter = 340;
   let tilt = 0;
+  let steady = false;
   /** @type {{pointer: number, pedal: boolean, start: number, range: number, value: number} | null} */
   let drag = null;
 
@@ -411,15 +412,17 @@ function controller(writer, signal, close, motion) {
     const degrees = angle * 180 / Math.PI;
     const travel = Math.max(0, Math.abs(degrees) - 1.6) / (45 - 1.6);
     const target = Math.sign(degrees) * Math.min(1, travel * (.6 + .4 * travel));
+    // Follow a deliberate turn at once and only calm the tremble of a still hand.
+    const quickness = steady ? (1 + 50 * Math.abs(target - tilt)) / 22 : 1 / 34;
     if (dt > staleAfter) tilt = target;
-    else tilt += (target - tilt) * (1 - Math.exp(-dt / 34));
+    else tilt += (target - tilt) * (1 - Math.exp(-dt * quickness));
     heartbeat();
   }
 
-  // iOS can delay timer tasks while tracking a finger. Motion and touch
-  // events can carry the heartbeat too, without starting a second loop.
+  // Send each reading as it arrives. iOS can also delay timer tasks while
+  // tracking a finger, so the timer only fills in when these events stop.
   function heartbeat() {
-    if (driving && performance.now() - lastTick > 32) {
+    if (driving && performance.now() - lastTick > 10) {
       clearTimeout(timer);
       tick();
     }
@@ -436,7 +439,7 @@ function controller(writer, signal, close, motion) {
         Math.hypot(g.x, g.y) < 1.4) {
       // Some events carry only a rotation rate. It is a change in angle,
       // so integrate only across short gaps with a known landscape reference.
-      const rate = event.rotationRate?.alpha;
+      const rate = event.rotationRate?.gamma;
       if (g && Number.isFinite(g.x) && Number.isFinite(g.y)) lastReading = now;
       if (rate != null && Number.isFinite(rate) && now - lastGravity < 1800 && now - lastGravity > 25) {
         const delta = Math.abs(rate) > .75 ? rate * dt * Math.PI / 180000 : 0;
@@ -445,10 +448,15 @@ function controller(writer, signal, close, motion) {
       return;
     }
     lastReading = now;
-    motionSide ||= side(g.x, g.y, now);
+    // With a gyro the phone also reports the push of the hands. Take it out,
+    // because it bends the reading by several degrees in a quick twist.
+    const push = event.rotationRate?.gamma != null ? event.acceleration : null;
+    steady = push?.x != null;
+    const x = g.x - (push?.x ?? 0), y = g.y - (push?.y ?? 0);
+    motionSide ||= side(x, y, now);
     if (!motionSide) return;
     lastMotion = now;
-    steerFromGravity(g.x * motionSide, g.y * motionSide, now);
+    steerFromGravity(x * motionSide, y * motionSide, now);
   }
 
   /** @param {DeviceOrientationEvent} event */
@@ -462,7 +470,9 @@ function controller(writer, signal, close, motion) {
     const y = Math.sin(beta);
     if (Math.hypot(x, y) < .14) return;
     orientationSide ||= side(x, y, now);
-    if (orientationSide && now - lastMotion > 80) steerFromGravity(x * orientationSide, y * orientationSide, now);
+    if (!orientationSide || now - lastMotion <= 80) return;
+    steady = true;
+    steerFromGravity(x * orientationSide, y * orientationSide, now);
   }
 
   function bindSensors(restart = false) {
