@@ -280,11 +280,12 @@ Cue nextTurn(const Game& game,const Course& course,float station,bool finalLap,b
 
 constexpr float CueHeight=104;
 
-void turnCue(Canvas& c,const Cue& cue,V2 inset,float shown,float brake) {
+// Room holds the left and right limit beside the standings.
+void turnCue(Canvas& c,const Cue& cue,V2 room,float top,float shown,float brake) {
     if (shown<=0) return;
-    const float width=cue.then!=0 ? 330.f : 274.f;
-    // Narrow screens leave less room beside the standings.
-    const V2 at{std::min((c.width-width)*.5f,c.width-inset.x-StandingsWidth-12-width),inset.y};
+    const bool then=cue.then!=0 && room.y-room.x>=330;
+    const float width=then ? 330.f : 274.f;
+    const V2 at{std::min((c.width-width)*.5f,room.y-width),top};
     const std::size_t first=c.items.size();
     c.glass(at,{width,CueHeight},18,.76f);
     c.rect(at,{width,CueHeight},RaceRed,brake,18);
@@ -297,16 +298,16 @@ void turnCue(Canvas& c,const Cue& cue,V2 inset,float shown,float brake) {
         else distanceLabel(c,edge+V2{0,84},cue.distance,30,20,ink,quiet);
     } else if (cue.distance<3) label(c,edge+V2{0,71},"Now",54,ink,Align::Right,1,Typeface::Emphasis);
     else distanceLabel(c,edge+V2{0,73},cue.distance,62,24,ink,quiet);
-    if (cue.then!=0) raceArrow(c,at+V2{274+18,CueHeight*.5f},cue.then,cue.thenSpeed,40,quiet);
+    if (then) raceArrow(c,at+V2{274+18,CueHeight*.5f},cue.then,cue.thenSpeed,40,quiet);
     for (std::size_t i=first;i<c.items.size();++i) c.items[i].alpha*=shown;
 }
 
-void raceWarning(Canvas& c,const Game& game,float top) {
+void raceWarning(Canvas& c,const Game& game,V2 room,float top) {
     const Race& race=game.race;
     constexpr float width=274;
-    const V2 at{(c.width-width)*.5f,top};
+    const V2 at{std::min((c.width-width)*.5f,room.y-width),top};
     c.glass(at,{width,CueHeight},18,.76f);
-    const float middle=c.width*.5f;
+    const float middle=at.x+.5f*width;
     label(c,{middle,top+50},race.wrongWay ? "Wrong way" : race.offCourse ? "Off course" : "Reset vehicle",
           38,RaceRed,Align::Center,1,Typeface::Display);
     label(c,{middle,top+80},game.gamepad ? "Hold D-pad left to reset" : "Hold Backspace to reset",19,RaceWhite,Align::Center);
@@ -373,7 +374,7 @@ struct Guide {
     Cue cue;
 };
 
-void raceGuidance(Canvas& c,const Game& game,const Course& course,V2 inset,int lap) {
+void raceGuidance(Canvas& c,const Game& game,const Course& course,V2 inset,V2 room,int lap) {
     static Guide guide;
     const Race& race=game.race;
     const float dt=race.elapsed-guide.elapsed;
@@ -398,7 +399,7 @@ void raceGuidance(Canvas& c,const Game& game,const Course& course,V2 inset,int l
 
     if (race.wrongWay || race.offCourse || (game.resetTime>0 && !game.needResetRelease)) {
         guide.shown=0;
-        raceWarning(c,game,inset.y);
+        raceWarning(c,game,room,inset.y);
         return;
     }
     // The countdown has this place until it has faded.
@@ -411,7 +412,7 @@ void raceGuidance(Canvas& c,const Game& game,const Course& course,V2 inset,int l
     }
     guide.brake=approach(guide.brake,cue.due && cue.brake ? 1.f : 0.f,1.6f*step);
     guide.shown=approach(guide.shown,cue.due ? 1.f : 0.f,step);
-    turnCue(c,guide.cue,inset,guide.shown,guide.brake);
+    turnCue(c,guide.cue,room,inset.y,guide.shown,guide.brake);
 }
 }
 
@@ -434,8 +435,12 @@ void raceHud(Canvas& c,const Game& game) {
     else {
         if (course) {
             const int lap=std::min(course->laps,int(race.player.splits.size())+1);
-            standings(c,game,{c.width-inset.x-StandingsWidth,inset.y},lap,course->laps);
-            raceGuidance(c,game,*course,inset,lap);
+            // The mirror hangs at the same place in every cabin. Keep both panes to its left.
+            const bool mirror=game.shownView()==View::Cockpit && !spec(game.player.model).bike;
+            const float side=mirror ? inset.x : c.width-inset.x-StandingsWidth;
+            const V2 room=mirror ? V2{side+StandingsWidth+12,c.width*.5f+86} : V2{inset.x,side-12};
+            standings(c,game,{side,inset.y},lap,course->laps);
+            raceGuidance(c,game,*course,inset,room,lap);
         } else chaseHud(c,game,inset);
         for (Draw& item:c.items) item.alpha*=fade;
     }

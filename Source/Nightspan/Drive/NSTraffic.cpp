@@ -854,7 +854,7 @@ static bool receding(V3 delta,V3 relative,V2 forward,bool initial=false) {
 
 // Keep arrivals off the course around the grid until the field has left.
 static bool nearGrid(const Race& race,V3 p) {
-    constexpr float launchTime=5.f,reach=220.f;
+    constexpr float launchTime=6.f,reach=360.f;
     return race.elapsed<race.launch()+launchTime && len2(p-race.line.p)<reach*reach;
 }
 
