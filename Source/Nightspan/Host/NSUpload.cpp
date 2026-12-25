@@ -215,10 +215,13 @@ public:
         mesh->SetProcMeshSection(publish, staging);
     }
 
-    void place(UProceduralMeshComponent* mesh, const Frame& frame) override {
+    void place(UProceduralMeshComponent* mesh, const Frame& frame, bool fresh) override {
         check(IsInGameThread());
+        // Unreal remembers where a hidden part was. Without a clean start it returns with a smear from there.
+        const bool jump = fresh || !mesh->GetSceneProxy();
         mesh->SetWorldTransform(FTransform(vector(frame.x), vector(frame.y), vector(frame.z),
-                                           vector(frame.origin) * centimetersPerMeter));
+                                           vector(frame.origin) * centimetersPerMeter),
+                                false, nullptr, jump ? ETeleportType::TeleportPhysics : ETeleportType::None);
     }
 };
 

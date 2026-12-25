@@ -18,7 +18,7 @@ namespace night::host {
 class Scene {
 public:
     virtual ~Scene() = default;
-    virtual void update(const Game& game, float dt, float horizontalFov) = 0;
+    virtual void update(const Game& game, float dt) = 0;
     virtual std::span<const Lamp> vehicleLights() const = 0;
     virtual std::span<const Lamp> streetLights() = 0;
     virtual bool ready() const = 0;

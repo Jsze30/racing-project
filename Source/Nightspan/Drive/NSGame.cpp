@@ -1570,6 +1570,20 @@ Vehicle Game::visibleRival(int index)const {
     return interpolateCar(r.previous,r.car,sat(float(accumulator/FixedDt)));
 }
 
+Traffic Game::visibleTraffic() const {
+    Traffic shown=traffic;
+    const float f=sat(float(accumulator/FixedDt));
+    for (TrafficCar& car:shown.cars) {
+        const auto& before=car.previous;
+        car.p=lerp(before.p,car.p,f);
+        car.yaw=interpolateAngle(before.yaw,car.yaw,f);
+        car.pitch=lerp(before.pitch,car.pitch,f);
+        car.steer=lerp(before.steer,car.steer,f);
+        car.travelMeters=lerp(before.travelMeters,car.travelMeters,f);
+    }
+    return shown;
+}
+
 Vehicle Game::visible() const {
     const Model shown = screen == Screen::Garage ? Model(selection) : setup() ? race.choice : player.model;
     if (shown != player.model) {

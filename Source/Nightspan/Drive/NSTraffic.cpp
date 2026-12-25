@@ -1343,7 +1343,7 @@ void Traffic::tick(const City& city,Vehicle& player,double time,float dt,int lim
     const Density level=grid ? grid->density() : density;
     if (level==Density::Off || limit<=0 || city.roads.empty()) {
         cars.clear();
-        resolveContacts(city,player,previousPlayer,nullptr,dt,grid);
+        resolveContacts(city,player,previousPlayer,dt,grid);
         return;
     }
     limit=std::min(limit,Capacity);
@@ -1368,11 +1368,10 @@ void Traffic::tick(const City& city,Vehicle& player,double time,float dt,int lim
         decisionClock=std::min(level==Density::Busy ? .2f : .5f,
                                20.f/clamp(player.speed(),1.f,80.f));
     }
-    std::array<V3,Capacity> previous;
     int count=std::min(Capacity,int(cars.size()));
     for (int i=0;i<count;++i) {
         TrafficCar& c=cars[i];
-        previous[i]=c.p;
+        c.previous={c.p,c.yaw,c.pitch,c.steer,c.travelMeters};
         DriveLimits limits;
         if (c.damage.revision) {
             const Spec& chassis=c.chassis();
@@ -1386,12 +1385,12 @@ void Traffic::tick(const City& city,Vehicle& player,double time,float dt,int lim
             drive(city,c,cars,racers,time,dt,rng,limits);
         }
     }
-    resolveContacts(city,player,previousPlayer,previous.data(),dt,grid);
+    resolveContacts(city,player,previousPlayer,dt,grid);
     // A side impact can move a stopped car without turning its wheels.
     // Hand off only after the sweep. A fresh impact cancels the connector.
     for (int i=0;i<count;++i) {
         TrafficCar& c=cars[i];
-        c.travelMeters+=dot(c.p-previous[i],pose({},c.yaw,c.pitch).x);
+        c.travelMeters+=dot(c.p-c.previous.p,pose({},c.yaw,c.pitch).x);
         if (c.hold<0 && c.progress>=1) {
             if (c.desired<0) {
                 c.speed=0;

@@ -214,7 +214,8 @@ void rimAfterglow(Mesh& out,const Vehicle& car,const Frame& eye,V2 optic,Mat rib
 void fixedTrim(Geo g,Model model);
 void exhaust(Geo body,const Vehicle& v,double time);
 void movingParts(Geo g,const Vehicle& v,double time); // In body frame.
-void trafficBody(Mesh& shell,Mesh& lid,const TrafficCar& car,double time,int detail);
+void trafficBody(Mesh& shell,Mesh& lid,const TrafficCar& car,int detail); // In body frame, without the lit lamps.
+void trafficLamps(Mesh& out,const TrafficCar& car,double time,float spread); // In body frame. Spread runs from 0 near to 1 far away.
 void trafficShell(Geo g,int style,RGB color,int detail,Mesh* hood=nullptr); // Includes fixed wheels at distance.
 const Mesh& trafficWheel(int style,bool failed=false);
 void trafficWreck(Geo g,const TrafficCar& car,const Frame& body,const Frame& eye,double time,int detail);
@@ -236,12 +237,12 @@ RGB paintColor(Model model,int finish);
 FleetMesh vehicleMesh(Model model,int finish=0,Mesh* hood=nullptr);
 Frame wheelCarrier(const Vehicle& vehicle,int wheelIndex);
 Frame wheelFrame(const Vehicle& vehicle,int wheelIndex);
-// Returns the number of cars handed to the renderer for rigid placement this
-// frame. Overflow and distant traffic stay batched in the moving mesh.
+// Returns the number of street cars to draw this frame. The renderer keeps parts for each,
+// and only their shade, smoke, spray and light are added here.
 std::size_t movingScene(Tile& out,Mesh& hardware,const City& city,const Vehicle& player,const Traffic& traffic,
-                        double time,bool cockpit,int detail,int finish,const Frame& eye={},float horizontalFov=0,
-                        std::span<std::pair<const TrafficCar*,Frame>> nearCars={},float wet=1.f,float daylight=0.f);
+                        double time,bool cockpit,int detail,int finish,const Frame& eye,
+                        std::span<std::pair<const TrafficCar*,Frame>> cars,float wet=1.f,float daylight=0.f);
 Mesh raceMesh(const Mesh& mesh,float spacing);
 Mesh rivalParts(Model model,int finish);
-void rivalLights(Mesh& out,const Vehicle& v);
+const Mesh& rivalBrakes(Model model); // Lit lenses, in body frame.
 } // namespace night

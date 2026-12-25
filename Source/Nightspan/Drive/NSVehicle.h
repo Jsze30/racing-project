@@ -203,6 +203,7 @@ struct TrafficCar {
     bool forward=true,braking=false;
     V3 p{},velocity{};
     double travelMeters=0; // Longitudinal travel, continuous across connectors and stops.
+    struct { V3 p{}; float yaw=0,pitch=0,steer=0; double travelMeters=0; } previous{}; // Before the last step.
     std::uint32_t color=0;
     int style=0;
     // Connector traversal is owned by the traffic simulation.
@@ -227,7 +228,7 @@ Frame trafficFrame(const City& city,const TrafficCar& car);
 struct Race;
 struct Traffic {
     static constexpr int Capacity=64;
-    void resolveContacts(const City& city,Vehicle& player,V3 previous,const V3* previousCars,float dt,Race* grid=nullptr);
+    void resolveContacts(const City& city,Vehicle& player,V3 previous,float dt,Race* grid=nullptr);
     std::vector<TrafficCar> cars;
     std::vector<Breakage> broken;
     std::vector<std::pair<Footprint,V3>> movers; // Solid parts of aircraft beside the player and their velocities.

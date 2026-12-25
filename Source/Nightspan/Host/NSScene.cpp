@@ -267,26 +267,33 @@ class StreamedScene final : public Scene {
     uint32 damageRevision = 0;
     Mesh parts;
     Tile motion;
-    // Keep the same primitive across frames so temporal reconstruction sees
-    // the passing car's velocity instead of the player's. Allocate on demand.
+    // Keep the same primitives across frames so temporal reconstruction sees
+    // the passing car's velocity. Allocate on demand.
     struct TrafficComponents {
         int id = 0;
-        int style = -1;
-        RGB color = 0;
+        int detail = 0;
         bool braking = false;
-        float signal = 0;
+        float signal = 0, spread = 0;
         uint32 revision = 0;
         std::array<bool,4> flat{};
         UProceduralMeshComponent* lid = nullptr;
         UProceduralMeshComponent* shell = nullptr;
+        UProceduralMeshComponent* lamps = nullptr;
         std::array<UProceduralMeshComponent*,4> tires{},rings{};
         std::optional<Model> racer;
         int paint=0;
         TFuture<FleetMesh> bake;
+
+        void hide() {
+            if (!shell) return;
+            for (auto* part : {shell,lamps,lid}) if (part) part->SetVisibility(false);
+            for (auto* tire : tires) tire->SetVisibility(false);
+            for (auto* ring : rings) if (ring) ring->SetVisibility(false);
+        }
     };
     bool onGrid=false,gridReady=true;
-    static constexpr std::size_t PassingLimit = Race::Field-1;
-    std::array<TrafficComponents,PassingLimit> passing{};
+    std::array<TrafficComponents,Race::Field-1> grid{};
+    std::array<TrafficComponents,Traffic::Capacity> passing{};
     // One set of rigid parts per flight and airship. The next detail level bakes while the last one stays up.
     struct PlaneComponents {
         int detail=-1,next=-1;
@@ -303,7 +310,6 @@ class StreamedScene final : public Scene {
     Lens lastLens{};
     float lastDaylight = -1.f;
     bool lastExterior = false;
-    float lastFov = 0;
 
     void resetSilhouettes() {
         skylineReserve -= silhouetteBytes;
@@ -690,6 +696,7 @@ class StreamedScene final : public Scene {
     void allocateCar(TrafficComponents& slot) {
         if (slot.shell) return;
         slot.shell=upload->create(false);
+        slot.lamps=upload->create(false);
         for (auto& tire:slot.tires) tire=upload->create(false);
     }
 
@@ -698,7 +705,7 @@ class StreamedScene final : public Scene {
         if (ring) upload->set(ring,mesh);
     }
 
-    // A closed road replaces the eight nearby traffic slots with garage vehicles.
+    // Garage vehicles on the grid of a race and friends on the road.
     // Limit the number of simultaneous model builds and only upload one at a time.
     // The starting clock waits for this pass just as it waits for the local streets.
     // Friends keep their slots between events, and nobody waits for a car they change on the way.
@@ -707,47 +714,31 @@ class StreamedScene final : public Scene {
         const bool waits=game.race.active && (!game.race.event || game.race.elapsed<0);
         if (!game.race.opponents()) {
             if (!onGrid) return;
-            for (auto& slot:passing) {
+            for (auto& slot:grid) {
                 if (!slot.shell) continue;
-                slot.shell->SetVisibility(false);
+                slot.hide();
                 slot.shell->ClearAllMeshSections();
-                for (auto* tire:slot.tires) {
-                    tire->SetVisibility(false);
-                    tire->ClearAllMeshSections();
-                }
-                for (auto* ring:slot.rings) if (ring) {
-                    ring->SetVisibility(false);
-                    ring->ClearAllMeshSections();
-                }
+                slot.lamps->ClearAllMeshSections();
+                for (auto* tire:slot.tires) tire->ClearAllMeshSections();
+                for (auto* ring:slot.rings) if (ring) ring->ClearAllMeshSections();
                 slot.racer.reset();
                 slot.bake=TFuture<FleetMesh>();
-                slot.style=-1;
-                slot.shell->SetCastShadow(false);
             }
             onGrid=false;
             return;
         }
-        if (!onGrid) {
-            updatePassing({},game.seconds);
-            onGrid=true;
-        }
+        onGrid=true;
         const bool high=quality==Quality::High;
         int busy=0;
-        for (auto& slot:passing) {
+        for (auto& slot:grid) {
             if (qualityChanged) slot.racer.reset();
             busy+=slot.bake.IsValid();
         }
-        const auto hide=[](TrafficComponents& slot) {
-            if (!slot.shell) return;
-            slot.shell->SetVisibility(false);
-            for (auto* tire:slot.tires) tire->SetVisibility(false);
-            for (auto* ring:slot.rings) if (ring) ring->SetVisibility(false);
-        };
         bool uploaded=false;
-        for (std::size_t i=0;i<passing.size();++i) {
-            auto& slot=passing[i];
+        for (std::size_t i=0;i<grid.size();++i) {
+            auto& slot=grid[i];
             if (i>=game.race.opponents() || !game.race.rivals[i].here) {
-                hide(slot);
+                slot.hide();
                 if (slot.bake.IsValid() && slot.bake.IsReady()) {
                     slot.bake=TFuture<FleetMesh>();
                     slot.racer.reset();
@@ -760,7 +751,7 @@ class StreamedScene final : public Scene {
             const int paint=rival.finish;
             if (slot.racer!=id || slot.paint!=paint) {
                 if (busy>=(high ? 3 : 2) || (slot.bake.IsValid() && !slot.bake.IsReady())) {
-                    if (rival.person()) hide(slot);
+                    if (rival.person()) slot.hide();
                     gridReady=!waits;
                     continue;
                 }
@@ -780,12 +771,13 @@ class StreamedScene final : public Scene {
             }
             if (slot.bake.IsValid()) {
                 if (uploaded || !slot.bake.IsReady()) {
-                    if (rival.person()) hide(slot);
+                    if (rival.person()) slot.hide();
                     gridReady=!waits;
                     continue;
                 }
                 const auto& fleet=slot.bake.Get();
                 upload->set(slot.shell,fleet.body);
+                upload->set(slot.lamps,rivalBrakes(id));
                 slot.shell->SetCastShadow(high);
                 for (int j=0;j<4;++j) {
                     upload->set(slot.tires[j],fleet.wheels[j]);
@@ -801,10 +793,10 @@ class StreamedScene final : public Scene {
             const V3 size{shape.length,shape.width,shape.bike ? shape.eye.z+.16f : shape.height};
             const bool show=range<(high ? 1150.f*1150.f : 760.f*760.f) && !covers(car.body(),size,eye,.4f);
             slot.shell->SetVisibility(show);
-            if (show) {
-                upload->place(slot.shell,car.body());
-                if (range<180.f*180.f) rivalLights(motion.mesh,car);
-            }
+            if (show) upload->place(slot.shell,car.body());
+            const bool braking=show && car.braking && range<180.f*180.f;
+            slot.lamps->SetVisibility(braking);
+            if (braking) upload->place(slot.lamps,car.body());
             for (int j=0;j<4;++j) {
                 const bool wheelVisible=show && (!spec(id).bike || j%2==0);
                 slot.tires[j]->SetVisibility(wheelVisible);
@@ -869,14 +861,14 @@ class StreamedScene final : public Scene {
         }
     }
 
-    void updatePassing(std::span<const std::pair<const TrafficCar*,Frame>> cars, double time) {
+    // Each street car owns its parts for as long as it is drawn, near or far, in a race as well.
+    void updatePassing(std::span<const std::pair<const TrafficCar*,Frame>> cars, V3 driver, double time) {
+        const bool high = quality == Quality::High;
         for (auto& slot : passing) {
             if (!slot.id || std::any_of(cars.begin(),cars.end(),[&](const auto& item) {
                 return item.first->id == slot.id;
             })) continue;
-            slot.shell->SetVisibility(false);
-            if (slot.lid) slot.lid->SetVisibility(false);
-            for (auto* tire : slot.tires) tire->SetVisibility(false);
+            slot.hide();
             slot.id = 0;
         }
         for (const auto& [car,frame] : cars) {
@@ -890,48 +882,58 @@ class StreamedScene final : public Scene {
                 it->id = car->id;
                 allocateCar(*it);
             }
-            const bool restyled = it->style != car->style;
+            const float range = len(car->p-driver);
+            // Keep the rolling wheels on both presets while their spokes resolve. A tenth
+            // of slack on the way out keeps a car near a boundary from changing back and forth.
+            const auto level = [&](float slack) { return range < slack*(high ? 46.f : 21.f) ? 0 : range < slack*500.f ? 1 : 2; };
+            const int detail = fresh ? level(1) : std::clamp(it->detail,level(1.1f),level(1));
+            const bool rolling = detail == 0;
             const bool struck = it->revision != car->damage.revision;
-            if (restyled || struck || fresh) {
-                for (int i=0; i<4; ++i) {
-                    const bool flat=car->flatAtMount(i);
-                    if (restyled || it->flat[i]!=flat) upload->set(it->tires[i],trafficWheel(car->style,flat));
-                    it->flat[i]=flat;
-                }
-            }
-            const float signal = trafficSignal(*car,time);
-            if (fresh || restyled || struck || it->color != car->color || it->braking != car->braking || it->signal != signal) {
+            if (fresh || struck || it->detail != detail) {
                 parts.vertices.clear();
                 parts.indices.clear();
                 Mesh lid;
-                trafficBody(parts,lid,*car,time,0);
+                trafficBody(parts,lid,*car,detail);
                 if (!lid.empty() && (fresh || !it->lid || !it->lid->IsVisible())) {
                     if (!it->lid) it->lid=upload->create(false);
                     upload->set(it->lid,lid);
                 }
-                it->revision=car->damage.revision;
                 upload->set(it->shell,parts);
-                it->style = car->style;
-                it->color = car->color;
-                it->braking = car->braking;
-                it->signal = signal;
             }
+            const float signal = trafficSignal(*car,time);
+            const float spread = std::round(16*smooth(high ? 160.f : 90.f,high ? 510.f : 350.f,range))/16;
+            if (fresh || struck || it->braking != car->braking || it->signal != signal || it->spread != spread) {
+                Mesh lamps;
+                trafficLamps(lamps,*car,time,spread);
+                upload->set(it->lamps,lamps);
+            }
+            const auto axles = trafficWheelFrames(*car,frame);
+            for (int i=0; i<4; ++i) {
+                const bool flat = car->flatAtMount(i);
+                if (rolling && (fresh || it->detail != detail || it->flat[i] != flat))
+                    upload->set(it->tires[i],trafficWheel(car->style,flat));
+                it->flat[i] = flat;
+                if (rolling) upload->place(it->tires[i],axles[i],fresh);
+                it->tires[i]->SetVisibility(rolling);
+            }
+            it->detail = detail;
+            it->revision = car->damage.revision;
+            it->braking = car->braking;
+            it->signal = signal;
+            it->spread = spread;
             if (it->lid) {
                 const bool showLid=car->damage.detached() && car->damage.hoodAge<Damage::panelLife;
                 it->lid->SetVisibility(showLid);
-                if (showLid) upload->place(it->lid,car->damage.hood(car->chassis()));
+                if (showLid) upload->place(it->lid,car->damage.hood(car->chassis()),fresh);
             }
-            upload->place(it->shell,frame);
-            const auto axles = trafficWheelFrames(*car,frame);
-            for (std::size_t i = 0; i < axles.size(); ++i) upload->place(it->tires[i],axles[i]);
-            if (fresh) {
-                it->shell->SetVisibility(true);
-                for (auto* tire : it->tires) tire->SetVisibility(true);
+            for (auto* part : {it->shell,it->lamps}) {
+                upload->place(part,frame,fresh);
+                part->SetVisibility(true);
             }
         }
     }
 
-    void updateVehicle(const Game& game, const Vehicle& car, const Lens& lens, bool qualityChanged, float horizontalFov) {
+    void updateVehicle(const Game& game, const Vehicle& car, const Lens& lens, bool qualityChanged) {
         const bool interior = game.cockpitView() && !lens.hideCar;
         const bool exterior = !interior && !lens.hideCar;
         const bool changed = !body || car.model != model || game.finish() != finish;
@@ -1024,9 +1026,6 @@ class StreamedScene final : public Scene {
         }
 
         const double sampleTime = game.seconds + (game.frozen() ? FixedDt : game.accumulator);
-        // A paused camera can orbit freely. The cockpit sees traffic in both
-        // directions, and a second reflected view can see past the frame.
-        const float fov = game.frozen() || interior || quality == Quality::High ? 0.f : horizontalFov;
         // Photo framing and rain streaks can change while the simulation is frozen.
         const bool raining = game.weather.rain > .001f;
         const float daylight = game.daylight();
@@ -1035,20 +1034,18 @@ class StreamedScene final : public Scene {
              lens.roll != lastLens.roll || lens.fov != lastLens.fov);
         if (gridReady && planesReady && onGrid==(game.race.opponents()>0) && !newShape && !qualityChanged && !viewChanged && lastTime == sampleTime
             && game.weather.rain == lastWeather.rain && game.weather.wet == lastWeather.wet && daylight == lastDaylight
-            && lastFov == fov && lastExterior == exterior && len2(focus - car.p) == 0.f) return;
+            && lastExterior == exterior && len2(focus - car.p) == 0.f) return;
         motion.mesh.vertices.clear();
         motion.mesh.indices.clear();
         motion.lights.clear();
         parts.vertices.clear();
         parts.indices.clear();
-        std::array<std::pair<const TrafficCar*,Frame>,PassingLimit> nearby{};
+        std::array<std::pair<const TrafficCar*,Frame>,Traffic::Capacity> cars{};
         const Frame eye = pose(lens.p,lens.yaw,lens.pitch,lens.roll);
         const int detail = quality == Quality::High ? 0 : 1;
-        // On a race grid all rigid slots belong to competitors. Keep every
-        // civilian in the moving mesh, including traffic close to the camera.
-        const auto slots=std::span(nearby).first(game.race.opponents() ? 0 : nearby.size());
-        const auto placed = movingScene(motion,parts,*city,car,game.traffic,game.seconds,interior,
-                                        detail,finish,eye,fov,slots,game.weather.wet,daylight);
+        const Traffic traffic = game.visibleTraffic();
+        const auto placed = movingScene(motion,parts,*city,car,traffic,game.seconds,interior,
+                                        detail,finish,eye,cars,game.weather.wet,daylight);
         updateGrid(game,eye.origin,qualityChanged);
         updatePlanes(game,eye.origin);
         raceGeometry(motion.mesh,game,eye.origin);
@@ -1060,12 +1057,12 @@ class StreamedScene final : public Scene {
         // Traffic and street furniture never inherit the player's environment.
         if (car.damage.revision && exterior) deform(parts,car,true);
         upload->set(hardware,parts,car.p,body->GetMaterial(int32(Surface::Paint)));
-        upload->set(moving,motion.mesh,car.p);
-        if (!onGrid) updatePassing({nearby.data(),placed},game.seconds);
+        // Almost everything in here stands still, so its origin does too.
+        upload->set(moving,motion.mesh);
+        updatePassing({cars.data(),placed},car.p,game.seconds);
         lastTime = sampleTime;
         lastLens = lens;
         lastDaylight = daylight;
-        lastFov = fov;
         lastExterior = exterior;
     }
 
@@ -1095,10 +1092,10 @@ public:
         upload->setRoadWetness(game.weather.wet);
         rebuildSkyline(true);
         jobs.reserve(4);
-        update(game,0.f,0.f);
+        update(game,0.f);
     }
 
-    void update(const Game& game, float dt, float horizontalFov) override {
+    void update(const Game& game, float dt) override {
         const Vehicle car = game.visible();
         const Lens lens = game.camera();
         const bool qualityChanged = quality != game.quality;
@@ -1115,7 +1112,7 @@ public:
             plan(car,lens);
         stream(car,lens,game.traffic.broken);
         const bool newCabin = !cabin || model != car.model || game.finish() != finish;
-        updateVehicle(game,car,lens,qualityChanged,horizontalFov);
+        updateVehicle(game,car,lens,qualityChanged);
         // Ignore normal clock progression, including midnight, even if the frame was long.
         const double advance = game.timeFixed ? 0. : (game.seconds - lastSeconds) * 24.;
         const bool clockEdited = std::abs(std::remainder(game.localSeconds - lastLocalSeconds - advance,86400.)) > 1.e-5;

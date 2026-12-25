@@ -277,6 +277,7 @@ struct Game {
     void raceRecover();
     void raceContacts(V3 from,float dt);
     Vehicle visibleRival(int index)const;
+    Traffic visibleTraffic()const;
     Phone phone{};
     std::shared_ptr<const City> city;
     Vehicle player{},previous{};

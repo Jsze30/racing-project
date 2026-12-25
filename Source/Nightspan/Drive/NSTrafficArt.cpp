@@ -1067,14 +1067,31 @@ void trafficShell(Geo g,int style,RGB color,int detail,Mesh* hood) {
     }
 }
 
-void trafficBody(Mesh& shell,Mesh& lid,const TrafficCar& car,double time,int detail) {
-    // Work in chassis space so a crease crosses the optics and the loose
-    // panel without moving another car that shares this paint and style.
+void trafficBody(Mesh& shell,Mesh& lid,const TrafficCar& car,int detail) {
+    // Work in chassis space so a crease crosses the loose panel without
+    // moving another car that shares this paint and style.
     trafficShell({shell},car.style,car.color,detail,car.damage.detached() ? &lid : nullptr);
-    trafficOptics({shell},car,time);
     if (!car.damage.revision) return;
     deform(shell,car.chassis(),car.damage);
     if (!lid.empty()) deform(lid,car.chassis(),car.damage);
+}
+
+// Subpixel strips can miss every sample on a distant car. Spread the
+// bumper lenses in their own plane and soften peak radiance.
+// Keep the center stop lamp on the rear glass and leave road beams alone.
+void trafficLamps(Mesh& out,const TrafficCar& car,double time,float spread) {
+    trafficOptics({out},car,time);
+    const Spec& s=car.chassis();
+    for (auto& v:out.vertices) {
+        if (std::abs(v.p.x)<=.5f*s.length) continue;
+        const V3 socket=v.p.x>0 ? s.head : s.stop;
+        // Leave room for the indicator and the top of the bumper.
+        const float side=v.p.y>0 ? 1.f : -1.f;
+        v.p.y+=side*spread*clamp(.8f*(std::abs(v.p.y)-socket.y),-.14f,.02f);
+        v.p.z+=spread*clamp(3.f*(v.p.z-socket.z),-.15f,.02f);
+        v.mat.glow/=1.f+spread;
+    }
+    if (car.damage.revision) deform(out,s,car.damage);
 }
 
 const Mesh& trafficWheel(int style,bool failed) {

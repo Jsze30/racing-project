@@ -644,7 +644,7 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
     v.velocity.z = groundSpeed;
 }
 
-void Traffic::resolveContacts(const City& city, Vehicle& player, V3 previous, const V3* previousCars, float dt, Race* grid) {
+void Traffic::resolveContacts(const City& city, Vehicle& player, V3 previous, float dt, Race* grid) {
     if (dt <= 0) return;
     const std::size_t count = std::min<std::size_t>(cars.size(), Capacity);
     const std::size_t opponents = grid ? grid->opponents() : 0;
@@ -654,7 +654,7 @@ void Traffic::resolveContacts(const City& city, Vehicle& player, V3 previous, co
         TrafficCar& c = cars[i];
         const float r = .56f * c.halfLength();
         auto& body = bodies[i + 1];
-        body = {previousCars[i], c.p, dir(c.yaw - c.yawRate * dt), dir(c.yaw),
+        body = {c.previous.p, c.p, dir(c.yaw - c.yawRate * dt), dir(c.yaw),
                 {c.halfLength(), c.halfWidth()}, c.height(), 0, 0,
                 1 / c.mass(), 1 / (c.mass() * r * r), c.velocity.xy(), c.yawRate};
         body.car = &c;
@@ -682,7 +682,7 @@ void Traffic::resolveContacts(const City& city, Vehicle& player, V3 previous, co
     }
     solveContacts(city, player, previous, dt, std::span(bodies).first(total), &broken, grid);
     for (std::size_t i = 0; i < count; ++i)
-        if (bodies[i + 1].touched) releaseLane(cars[i], bodies[i + 1], city, previousCars[i].z, dt);
+        if (bodies[i + 1].touched) releaseLane(cars[i], bodies[i + 1], city, cars[i].previous.p.z, dt);
     for (std::size_t i = 0; i < opponents; ++i) {
         const auto& body = bodies[count + 1 + i];
         if (!body.touched) continue;

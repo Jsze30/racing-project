@@ -21,7 +21,8 @@ public:
     virtual void set(UNightspanBackdropComponent* mesh, const Mesh& data, V3 origin) = 0;
     virtual void set(UProceduralMeshComponent* mesh, const Mesh& data, V3 origin = {},
                      UMaterialInterface* paint = nullptr) = 0;
-    virtual void place(UProceduralMeshComponent* mesh, const Frame& transform) = 0;
+    // A fresh part stands for something else than in the last picture.
+    virtual void place(UProceduralMeshComponent* mesh, const Frame& transform, bool fresh = false) = 0;
 };
 TUniquePtr<Upload> createUpload(AActor* owner);
 } // namespace night::host

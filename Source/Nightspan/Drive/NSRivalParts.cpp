@@ -69,8 +69,6 @@ Mesh rivalParts(Model model, int finish) {
     return parts;
 }
 
-void rivalLights(Mesh& out, const Vehicle& v) {
-    if (v.braking) out.append(brakeLenses(spec(v.model).model),v.body());
-}
+const Mesh& rivalBrakes(Model model) { return brakeLenses(spec(model).model); }
 
 } // namespace night
