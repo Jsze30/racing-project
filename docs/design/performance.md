@@ -77,7 +77,7 @@ Treat these [Metal presets](../research/rendering.md) and limits as unverified t
 
 | Metric | Core, 8 GB M3 | High, 48 GB M5 Pro |
 | --- | ---: | ---: |
-| Internal to output | 960×540 to 1280×720 | 1632×918 to 1920×1080 |
+| Internal to output | 960×540 to 1280×720 | 2048×1152 to native, at most 3840×2160 |
 | Frame rate and p95 interval | 30 FPS, 33.33 ms | 60 FPS, 16.67 ms |
 | p95 game thread including traffic and uploads | 12 ms | 7 ms |
 | p95 traffic CPU within game thread | 1.67 ms | 0.83 ms |

@@ -26,23 +26,23 @@ void applyQuality(Quality quality, FIntPoint viewport) {
         if (auto* variable = IConsoleManager::Get().FindConsoleVariable(name))
             variable->Set(value, ECVF_SetByCode);
     };
-    set(TEXT("r.AntiAliasingMethod"), high ? 4 : 2);
     set(TEXT("r.TemporalAA.Upsampling"), 1);
-    // The top preset keeps four history samples per pixel, which a Retina display can't show.
-    set(TEXT("r.TSR.History.ScreenPercentage"), 100);
-    set(TEXT("r.TSR.History.UpdateQuality"), 2);
-    set(TEXT("r.TSR.RejectionAntiAliasingQuality"), 1);
     // Shade signs and vehicle lamps in one pass instead of one pass each.
     set(TEXT("r.UseClusteredDeferredShading_ToBeRemoved"), 1);
     // Leave the instruments at native Retina resolution. Bound the 3D
     // image and temporal history separately on large or external displays.
     const double pixels = double(viewport.X) * viewport.Y;
-    const double history = high ? 2560. * 1440 : 1280. * 720;
+    const double history = high ? 3840. * 2160 : 1280. * 720;
     const double render = high ? 2048. * 1152 : 960. * 540;
     const int32 output = FMath::Clamp(FMath::RoundToInt(100 * std::sqrt(history / pixels)), 1, 100);
     const int32 primary = FMath::Clamp(FMath::RoundToInt(10000 * std::sqrt(render / pixels) / output), 50, 100);
     set(TEXT("r.SecondaryScreenPercentage.GameViewport"), output);
     set(TEXT("r.ScreenPercentage"), primary);
+    // On High the 3D image gives up some sharpness before the game gives up its frame rate.
+    set(TEXT("r.DynamicRes.OperationMode"), high ? 2 : 0);
+    set(TEXT("r.DynamicRes.MinScreenPercentage"), 50);
+    set(TEXT("r.DynamicRes.MaxScreenPercentage"), primary);
+    set(TEXT("r.DynamicRes.FrameTimeBudget"), 15);
     UE_LOG(LogTemp, Display, TEXT("Nightspan viewport=%dx%d render=%d%% output=%d%%"),
            viewport.X,viewport.Y,primary,output);
     set(TEXT("r.MaxAnisotropy"), high ? 16 : 4);

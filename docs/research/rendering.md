@@ -9,8 +9,8 @@ Both targets below are unmeasured.
 | Setting | Core (M3, 8 GB) | High (M5 Pro, 48 GB) |
 | --- | --- | --- |
 | Target | 30 fps, 33.33 ms | 60 fps, 16.67 ms |
-| Output and `r.ScreenPercentage` | 1280x720 at 75% (960x540) | 1920x1080 at 75% (1440x810) |
-| Upscaling | TAAU, `r.AntiAliasingMethod=2`, `r.TemporalAA.Upsampling=1` | TSR, `r.AntiAliasingMethod=4` |
+| 3D image to output | 960x540 to 1280x720 | 2048x1152 to native, at most 3840x2160, and down to half of each side under load |
+| Upscaling | MetalFX temporal scaler, TAAU as the fallback | The same |
 | `r.DynamicGlobalIlluminationMethod` / `sg.GlobalIlluminationQuality` | 0 / 0, skylight and authored fill | 1 / 2, software Lumen |
 | `r.ReflectionMethod` / `sg.ReflectionQuality` / `r.SSR.Quality` | 2 / 1 / 1 | 2 / 1 / 3 |
 | `sg.ShadowQuality` / `sg.TextureQuality` | 1 / 1 | 2 / 2 |
@@ -49,4 +49,5 @@ If the game thread dominates, reduce distant traffic update rates while preservi
 Tune [r.Streaming.PoolSize](https://dev.epicgames.com/documentation/en-us/unreal-engine/texture-streaming-configuration-in-unreal-engine) from measured demand because it covers only part of unified memory.
 
 Use UE through a separate install and publish only original settings, materials, lighting and captures under the project's terms, respecting [Epic's EULA §§4-5](https://www.unrealengine.com/eula/unreal).
-Apple's [MetalFX headers](https://github.com/apple/metal-cpp/tree/8cdde68ae36a636c84cbb48ebcbc8f3b60251ea0/MetalFX) are [Apache-2.0](https://github.com/apple/metal-cpp/blob/8cdde68ae36a636c84cbb48ebcbc8f3b60251ea0/LICENSE.txt) API bindings only, so defer custom upscaler integration and vendor nothing.
+Apple's [MetalFX headers](https://github.com/apple/metal-cpp/tree/8cdde68ae36a636c84cbb48ebcbc8f3b60251ea0/MetalFX) are [Apache-2.0](https://github.com/apple/metal-cpp/blob/8cdde68ae36a636c84cbb48ebcbc8f3b60251ea0/LICENSE.txt) API bindings only, so vendor nothing.
+`Host/NSUpscale.cpp` calls the MetalFX framework that is part of macOS.

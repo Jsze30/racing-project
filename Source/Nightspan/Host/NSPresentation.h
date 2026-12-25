@@ -11,6 +11,7 @@ class UFont;
 class UTextureCube;
 class UWorld;
 class UObject;
+class ISceneViewExtension;
 
 namespace night::host {
 // Owner and its registered components live through destruction of each presenter.
@@ -43,4 +44,5 @@ UFont* createFont(UObject* outer);
 void drawCanvas(UCanvas* target,const Canvas& canvas,UFont* font);
 void applyQuality(Quality quality,FIntPoint viewport);
 void capFrames(Quality quality,bool foreground);
+TSharedPtr<ISceneViewExtension> createUpscaler();
 } // namespace night::host

@@ -216,6 +216,7 @@ struct FNightspanRuntime {
     TUniquePtr<night::host::Scene> scene;
     TUniquePtr<night::host::Lighting> lighting;
     TUniquePtr<night::host::Audio> audio;
+    TSharedPtr<ISceneViewExtension> upscaler = night::host::createUpscaler();
     night::host::PhoneController phone;
 #if !UE_BUILD_SHIPPING
     TUniquePtr<night::host::Playback> playback = night::host::createPlayback(game);
