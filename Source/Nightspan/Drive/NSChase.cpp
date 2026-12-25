@@ -104,7 +104,7 @@ void Ground::read(const City& city) {
             else if (road.deck==Deck::Cutting ? above<0 : above>0 && above-road.girder(on.z)<2.2f) spot.z=Absent;
         });
     }
-    // The same footprints that stop a bumper, without the light things that break.
+    // The same footprints that stop a bumper, without the light things that break right away.
     const auto stand=[&](const Footprint& box) {
         const V2 f=dir(box.yaw),half=box.size*.5f;
         cover(box.base.xy(),{std::abs(f.x)*half.x+std::abs(f.y)*half.y+Far,std::abs(f.y)*half.x+std::abs(f.x)*half.y+Far},[&](Spot& spot,V2 p) {
@@ -115,7 +115,7 @@ void Ground::read(const City& city) {
     };
     for (int j=y-1;j<=y+1;++j) for (int i=x-1;i<=x+1;++i) if (const auto cell=city.cells.find(cellKey(i,j)); cell!=city.cells.end()) {
         for (const int id:cell->second.lots) if (const Lot& lot=city.lots[std::size_t(id)]; lot.landmark==Landmark::None) stand(lot.solid(lot.base.z));
-        for (const Footprint& fixture:cell->second.fixtures) if (fixture.fixture==Fixture::Solid) stand(fixture);
+        for (const Footprint& fixture:cell->second.fixtures) if (fixture.fixture==Fixture::Solid || breakaway(fixture.fixture).mass>=100) stand(fixture);
     }
     for (const Jump& jump:Jumps) stand({{jump.at(.5f*jump.length).xy(),jump.toe.z},{jump.length,jump.width},heading(jump.direction),jump.rise(jump.length)});
     // Water, drops, steps and steep banks.
@@ -1155,13 +1155,15 @@ bool blockedBehind(const City& city,const Traffic& traffic,const Vehicle& car,fl
     });
 }
 
-// What sets the levels apart is steady, never chance: how much of the driving they master (below zero a
-// runner brakes for every bend like a careful driver in town), how many seconds the runner leaves earlier
-// and, for the best hunter, a little more pull and grip than the player's car has, but never a higher top speed.
-struct Rank { float craft,start,pull=1,grip=1; };
+// What sets the levels apart is steady, never chance: how much of the driving they master (below zero they
+// brake for every bend like a careful driver in town), how many seconds the runner leaves earlier
+// and, for the two best hunters, a little more pull and grip than the player's car has, but never a higher top speed.
+// The more a vehicle pulls compared to what it holds in a bend, the more whoever follows gains at every corner.
+// So the levels feel the same in every vehicle, wild is what they master on a sport bike.
+struct Rank { float craft,wild,start,pull=1,grip=1; };
 constexpr std::array<std::array<Rank,5>,2> Ranks{{
-    {{{-.22f,3},{.32f,3},{.42f,3},{.55f,3},{.7f,3}}},               // Fleeing.
-    {{{.1f,.5f},{.7f,.5f},{.85f,.5f},{1,.5f},{1,.5f,1.05f,1.08f}}}, // Hunting.
+    {{{-.2f,-.1f,1.5f},{-.1f,0,1.5f},{.4f,.5f,1.5f},{.75f,.77f,1.5f},{1,.88f,1.5f}}},              // Fleeing.
+    {{{-.2f,-.3f,.5f},{.1f,0,.5f},{.6f,.5f,.5f},{1,.92f,.5f,1.02f,1.03f},{1,.92f,.5f,1.05f,1.08f}}}, // Hunting.
 }};
 
 // In an endless Chase everyone who comes later is half a level better than the last one, past the best level in a better car.
@@ -1171,9 +1173,10 @@ Rank ranked(const Race& race,bool hunting,int before) {
     const std::size_t low=std::min(std::size_t(level),table.size()-2);
     const float t=std::min(level,top)-float(low),past=std::max(0.f,level-top),more=1+.03f*past;
     const Rank &a=table[low],&b=table[low+1];
-    return {std::min(1.f,lerp(a.craft,b.craft,t)+.1f*past),0,lerp(a.pull,b.pull,t)*more,lerp(a.grip,b.grip,t)*more};
+    return {std::min(1.f,lerp(a.craft,b.craft,t)+.1f*past),std::min(1.f,lerp(a.wild,b.wild,t)+.1f*past),0,lerp(a.pull,b.pull,t)*more,lerp(a.grip,b.grip,t)*more};
 }
 
+constexpr float Cruise=.96f; // Share of its top speed that a runner uses. On a long straight the player comes closer, however little it brakes for bends.
 constexpr float Dive=.9f; // Seconds before the touch from which a hunter keeps its foot down.
 
 // One of the car's settings, raised until its effect is this many times as strong.
@@ -1192,7 +1195,7 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
     const bool hunting=race.mode==Race::Mode::Escape;
     const Rank rank=ranked(race,hunting,hunting ? int(&rival-race.rivals.data()) : race.caught);
     const Spec& s=spec(car.model);
-    const float skill=rank.craft;
+    const float skill=lerp(rank.craft,rank.wild,sat(driveLimit(s,game.handling,50,wet)/cornerLimit(s,game.handling,20,wet)-.5f));
     const float speed=std::max(0.f,car.speed());
     const V2 forward=dir(car.yaw);
     const V3 gap=player.p-car.p;
@@ -1361,14 +1364,14 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
             off|=distance<look && leaves(i-1);
             distance+=step;
             last=line[i];
-            // A hunter plans anew all the time. Its line ends at a guess of where the player will be, and has a tiny kink
-            // where it joins the last one. Neither is a bend to brake for, so the faster it goes, the wider it looks.
+            // A new plan has a tiny kink where it joins the last one, and a hunter's ends at a guess of where the player
+            // will be. Neither is a bend to brake for, so the faster it goes, the wider it looks.
             if (i+1>=int(line.size())-(hunting && !parked)) break;
             const float hold=leaves(i) ? ground.hold(line[i].xy(),soft) : 1.f;
             // Up to somebody who waits, go no faster than the gaps allow.
             const Ground::Spot* spot=parked && leaves(i) ? ground.at(line[i].xy()) : nullptr;
             const float careful=spot ? 2+2*spot->room : 1e3f;
-            bends[count++]={distance,std::min(careful*careful,hold*limits.carry(1.f/std::max(.0001f,std::abs(bendAt(line,i,hunting ? .25f*speed : 0.f))))),hold};
+            bends[count++]={distance,std::min(careful*careful,hold*limits.carry(1.f/std::max(.0001f,std::abs(bendAt(line,i,.25f*speed))))),hold};
             if (count==int(bends.size())) break;
         }
         // Work back from the furthest bend. Tires already busy cornering have less left to brake with.
@@ -1381,6 +1384,7 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
         }
     }
 
+    if (!hunting) limit=std::min(limit,Cruise*Cruise*s.maxSpeed*s.maxSpeed);
     // Nothing is planned beyond the end of the line, so never arrive there flat out.
     if (!hunting && !line.empty() && distance<preview) limit=std::min(limit,limits.carry(15.f)+2*limits.braking*distance);
 

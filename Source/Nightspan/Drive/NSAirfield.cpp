@@ -64,10 +64,10 @@ float rubber(V2 p) {
         if (across>runwayHalf) continue;
         const float d=std::min(p.x-r.a.x,r.b.x-p.x);
         const float along=smooth(60,330,d)*smooth(1250,520,d);
-        const float gear=std::exp(-(across-4.6f)*(across-4.6f)/26.f);
-        dark=std::max(dark,(r.planes ? .74f : .42f)*along*gear*(.7f+.3f*patchy(p,61)));
+        const float gear=std::exp(-(across-4.6f)*(across-4.6f)/30.f);
+        dark=std::max(dark,(r.planes ? .92f : .72f)*along*gear*(.7f+.3f*patchy(p,61)));
         // Cars keep a pale groove along the rest of the empty pair.
-        if (!r.planes) dark=std::max(dark,.10f*gear);
+        if (!r.planes) dark=std::max(dark,.24f*gear);
     }
     return dark;
 }
@@ -245,7 +245,7 @@ Plan layout() {
     for (const Runway& r:Runways) {
         for (std::size_t i=0;i+1<std::size(bands);++i) {
             const bool edge=i==0 || i+2==std::size(bands);
-            plan.box({r.a.x,r.a.y+bands[i]},{r.b.x,r.a.y+bands[i+1]},edge ? shoulder : asphalt,2,Pavement,paveLift);
+            plan.box({r.a.x,r.a.y+bands[i]},{r.b.x,r.a.y+bands[i+1]},edge ? shoulder : concrete,2,edge ? Pavement : Slab,paveLift);
         }
         for (float side:{-1.f,1.f}) {
             const float y=r.a.y+side*37.5f;
@@ -464,11 +464,10 @@ Mat weathered(V2 p,const Patch& patch) {
     if (patch.finish==Finish::Paint) return mat;
     const float broad=patchy(p,93)-.5f,fine=patchy(p+V2{311,97},23)-.5f;
     mat.color=tint(mat.color,1+.13f*broad+.09f*fine);
-    if (patch.finish==Finish::Pavement) {
-        const float worn=rubber(p);
-        mat.color=mixColor(mat.color,0x34373d,worn);
-        mat.rough+=.1f*worn;
-    } else {
+    const float worn=rubber(p);
+    mat.color=mixColor(mat.color,0x34373d,worn);
+    mat.rough+=.1f*worn;
+    if (patch.finish==Finish::Slab) {
         // Fuel and hydraulic stains collect where the aircraft stop.
         mat.color=mixColor(mat.color,0x4d4b48,.42f*smooth(.58f,.93f,patchy(p,17)));
     }
@@ -517,11 +516,11 @@ void paving(Geo g,const Cell& cell,int detail) {
         if (detail || patch.finish!=Finish::Slab || patch.outline.size()!=4) continue;
         // Sealed joints between the 6.4 m pours. The world grid carries them across cells.
         constexpr float bay=6.4f;
-        const Mat seal{0x3c4043,.5f,0,0,Surface::Marking};
+        const Mat seal{0x33373a,.6f,0,0,Surface::Concrete};
         for (float x=std::ceil(lo.x/bay)*bay;x<hi.x;x+=bay)
-            g.quad({x-.035f,lo.y,z+.002f},{x+.035f,lo.y,z+.002f},{x+.035f,hi.y,z+.002f},{x-.035f,hi.y,z+.002f},seal);
+            g.quad({x-.028f,lo.y,z+.002f},{x+.028f,lo.y,z+.002f},{x+.028f,hi.y,z+.002f},{x-.028f,hi.y,z+.002f},seal);
         for (float y=std::ceil(lo.y/bay)*bay;y<hi.y;y+=bay)
-            g.quad({lo.x,y-.035f,z+.002f},{hi.x,y-.035f,z+.002f},{hi.x,y+.035f,z+.002f},{lo.x,y+.035f,z+.002f},seal);
+            g.quad({lo.x,y-.028f,z+.002f},{hi.x,y-.028f,z+.002f},{hi.x,y+.028f,z+.002f},{lo.x,y+.028f,z+.002f},seal);
     }
 }
 

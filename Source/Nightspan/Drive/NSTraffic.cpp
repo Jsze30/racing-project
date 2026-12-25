@@ -1109,6 +1109,9 @@ static bool prepareSpawn(const Traffic& traffic,Traffic::Density density,const C
     c.speed=std::min(c.desired,std::sqrt(stoppingSpeedSquared(toEntry(city,c)-c.halfLength())));
     for (const TrafficCar& other:traffic.cars) {
         if (len2(other.p-c.p)<9*9) return false;
+        // Two side by side would close a race's course. Whoever joins it leaves room to weave through.
+        if (race && c.road==other.road && c.forward==other.forward && c.lane!=other.lane && std::abs(c.s-other.s)<45 &&
+            std::ranges::count(race->itinerary,c.forward ? c.road : -c.road)) return false;
         if (!sameApproach(c,other)) continue;
         float ahead=(other.s-c.s)*signOfTravel(c);
         // Don't spend the fleet on a growing queue behind a stopped player.
@@ -1720,8 +1723,8 @@ void Traffic::clearJam(const Course& course,const Vehicle& player,const Vehicle&
         return &person!=&racer && (len2(p-person.p)<18*18 || watched(Racers(&other,1),p));
     };
     std::erase_if(cars,[&](const TrafficCar& c) {
-        return len2(c.velocity)<2*2 && len2(c.p-racer.p)<60*60 &&
-               std::ranges::any_of(course.route.line,[&](V3 p) {return len2(c.p-p)<7*7;}) &&
+        return len2(c.velocity)<5*5 && len2(c.p-racer.p)<60*60 &&
+               std::ranges::any_of(course.route.line,[&](V3 p) {return len2(c.p-p)<10*10;}) &&
                !minds(player,sight,c.p) &&
                std::ranges::none_of(guests,[&](const Guest& g) {return minds(*g.car,g.sight,c.p);});
     });

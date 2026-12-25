@@ -206,21 +206,15 @@ static void joinBarrier(Contact& hit, const City& city, const Course* fenced, co
                 if (&next == &rail || next.fixture != Fixture::Solid ||
                     height < next.base.z || height > next.base.z + next.height) continue;
                 const float extent = .5f * std::max(next.size.x, next.size.y);
-                const float depth = .5f * std::min(next.size.x, next.size.y);
-                const bool even = std::abs(depth - halfWidth) <= .003f;
-                if (!even && !fenced) continue;
+                if (std::abs(.5f * std::min(next.size.x, next.size.y) - halfWidth) > .003f) continue;
                 const V2 f = dir(next.yaw);
                 V2 run = next.size.x > next.size.y ? f : right(f);
                 if (dot(run, axis) < 0) run = -run;
-                if (!even || std::abs(cross(axis, run)) > .0005f || len2(next.base.xy() - joint - axis * extent) > .003f * .003f) {
+                if (std::abs(cross(axis, run)) > .0005f || len2(next.base.xy() - joint - axis * extent) > .003f * .003f) {
                     // On a curved wall the sections meet at a slight angle. The end of the next one is
-                    // covered, so only its face can be struck. A barricade meets rails of any depth face to face.
-                    const float side = dot(right(axis), center - joint) > 0 ? 1.f : -1.f;
-                    const V2 gap = next.base.xy() - run * extent - joint;
-                    const V2 step = gap + (right(run) * depth - right(axis) * halfWidth) * side;
-                    const bool hollow = fenced && dot(right(axis), run) * side > 0; // The sections lean toward the car.
-                    if (dot(run, axis) < (hollow ? .5f : .96f) || std::abs(dot(hit.normal, axis)) < (hollow ? .5f : .7f) ||
-                        std::min(even ? len2(gap) : 1.f, fenced ? len2(step) : 1.f) > .06f * .06f) continue;
+                    // covered, so only its face can be struck.
+                    if (dot(run, axis) < .96f || std::abs(dot(hit.normal, axis)) < .7f ||
+                        len2(next.base.xy() - run * extent - joint) > .06f * .06f) continue;
                     Contact face;
                     sweepSolid(face, body, {rail.base + V3{axis * extent, 0}, rail.base + V3{axis * extent, 0},
                                             axis, axis, {halfLength + extent, halfWidth}, rail.height});
@@ -234,6 +228,39 @@ static void joinBarrier(Contact& hit, const City& city, const Course* fenced, co
                 return;
             }
         }
+    }
+}
+
+// Along the barricades of a race one wall follows another. Where the end of the next one stands out
+// by less than a hand, a car slides on along its face.
+static void passLedge(Contact& hit, const City& city, const Course& course, const SweepBody& body, const Footprint& wall) {
+    V2 out = dir(wall.yaw), across = right(out), half = wall.size * .5f;
+    if (std::abs(dot(across, hit.normal)) > std::abs(dot(out, hit.normal))) {
+        std::swap(out, across);
+        std::swap(half.x, half.y);
+    }
+    if (dot(out, hit.normal) < 0) out = -out;
+    const V2 struck = lerp(body.start, body.end, hit.time).xy() + hit.arm - wall.base.xy();
+    if (dot(across, struck) < 0) across = -across;
+    if (half.y - dot(across, struck) > .2f) return;
+    const V2 before = wall.base.xy() + out * (half.x + .4f) + across * half.y;
+    const auto leads = [&](const Footprint& next) {
+        const V2 f = dir(next.yaw), d = before - next.base.xy();
+        return next.fixture == Fixture::Solid && std::abs(dot(f, d)) < .5f * next.size.x + .15f && std::abs(cross(f, d)) < .5f * next.size.y + .15f &&
+               next.base.z < body.start.z + body.height && next.base.z + next.height > body.start.z && len2(next.base.xy() - wall.base.xy()) > .01f;
+    };
+    const int cx = cellCoord(before.x), cy = cellCoord(before.y);
+    for (int y = cy - 1; y <= cy + 1; ++y) for (int x = cx - 1; x <= cx + 1; ++x) {
+        const auto cell = city.cells.find(cellKey(x, y));
+        const auto pieces = standing(city, &course, cellKey(x, y));
+        if (std::ranges::none_of(pieces, [&](const auto& some) { return std::ranges::any_of(some, leads); }) &&
+            (cell == city.cells.end() || std::ranges::none_of(cell->second.lots, [&](int id) {
+                return city.lots[id].landmark == Landmark::None && leads(city.lots[id].solid(body.start.z)); }))) continue;
+        const V3 base = wall.base + V3{out, 0};
+        Contact face;
+        sweepSolid(face, body, {base, base, out, out, {half.x + 1, half.y}, wall.height});
+        hit = face;
+        return;
     }
 }
 
@@ -280,6 +307,7 @@ static void sweepScenery(Contact& hit, const City& city, const Course* fenced, c
         const float width = std::min(extent.x, extent.y), length = std::max(extent.x, extent.y);
         if (!breakable && length > .3f && width < 1.f)
             joinBarrier(surface, city, fenced, body, bounds, extent.x > extent.y ? f : right(f), length, width);
+        if (!breakable && fenced && surface.time < 1) passLedge(surface, city, *fenced, body, bounds);
         surface.rail = !breakable && bounds.height < 1.65f && width < .4f;
         if (breakable) surface.prop = &bounds;
         if (surface.precedes(hit)) hit = surface;

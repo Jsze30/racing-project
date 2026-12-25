@@ -95,6 +95,19 @@ Keep HUD elements sparse and crisp, with no gradients, pills, decorative numberi
 Frosted glass separates the menu buttons from the street scene.
 The [City atlas](../../README.md#city-atlas) shows all ten district waypoints and reveals buildings and lane markings as the driver zooms in.
 
+### Plants, hills and ground
+
+Every plant is a [picture of real leaves or needles](../sources/foliage.md) on bent sheets that let sunlight through and sway with the wind.
+A leaf keeps its natural size on a small tree and on a large one, and a crown gets darker towards its middle.
+A fir is whole pictures of a tree crossed at the trunk, with limbs of its own around them within 192 m.
+Sheets that cross are lit from the same side, or the plant looks like an open book.
+Leaves let part of the pictures through at their edge, so plants end softly at any distance, and a sheet seen from its edge fades out.
+Grass and bushes grow in patches on the slopes, along the pass, on empty lots and at the foot of trees, with bare soil between them.
+A boulder is a block with worn edges, and moss covers what faces up.
+Hills carry ridges and gullies, rock where they are steep, grass where they are not, and firs up to an uneven line below the crest.
+Haze takes the contrast and then the color of whatever is far away.
+Never move the ground, a trunk or a wall under the wheels for the sake of the picture.
+
 ## Delivery criteria
 
 Drive the same vehicles through the same road network on both quality levels.

@@ -868,7 +868,7 @@ void generatorCart(Geo g,int detail) {
 // Vans share the bodies of the city's traffic, in Skyport colours.
 void van(Geo g,int detail) {
     if (g.fixture({4.8f,1.9f},2.1f) || g.mesh.fixturesOnly()) return;
-    trafficShell(g,1,0xe4e6e0,std::max(1,detail));
+    trafficShell(g,{.id=15,.color=0xe4e6e0,.style=1},std::max(1,detail));
     g.box({.1f,0,2.13f},{.5f,1.1f,.1f},dark);
     for (float s:{-1.f,1.f}) g.box({.1f,s*.4f,2.24f},{.24f,.24f,.14f},amber);
 }

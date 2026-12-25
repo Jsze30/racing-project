@@ -1137,7 +1137,10 @@ void brokenStreetProp(Geo g,const City& city,const Breakage& hit,int detail) {
             case Fixture::Drinks: drinks(body,zone,detail); break;
             case Fixture::Recycling: recycling(body,zone,detail); break;
             case Fixture::ServiceCabinet: serviceCabinet(body,zone,f.variant); break;
-            case Fixture::Bollard: bollard(body); break;
+            case Fixture::Bollard:
+                if (f.variant) ridgeStone(body,f.variant==1 ? -1.f : 1.f,detail);
+                else bollard(body);
+                break;
             case Fixture::Cone: case Fixture::Dolly: case Fixture::Unit: apronPiece(body,f.fixture,f.variant,detail); break;
             default:
                 if (yardPiece(body,city,hit,detail)) break;

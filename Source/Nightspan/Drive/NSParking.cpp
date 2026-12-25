@@ -1,4 +1,4 @@
-#include "NSMesh.h"
+#include "NSStreetBody.h"
 
 namespace night {
 namespace {
@@ -124,33 +124,14 @@ void chargePoint(Geo g,const City& city,int detail,float shelteredWidth,bool cro
 
 namespace {
 
-// The same chipped white corner as the free-seat sign on Port Road.
-void workDoors(Geo g,const TrafficCar& car,bool coOp) {
-    const Mat seal=rubber(0x202a32);
-    const Mat handle=steel(0x9fa9ae,.4f);
-    auto seatMark=[](Geo door,V3 p,V3 r,V3 u) {
-        door.quad(p-r-u,p+r-u,p+r+u,p-r*.43f+u,BayWhite);
-        door.tri(p-r-u,p-r*.43f+u,p-r+u*.39f,BayWhite);
-    };
-    const float y=car.halfWidth()-.017f;
+// The same chipped white corner as the free-seat sign on Port Road, on both front doors.
+void seatMark(Geo g,const TrafficCar& car) {
+    const float x=streetBodies()[std::size_t(car.body())].posts[1]+.30f, y=car.halfWidth()-.004f;
     for (float side:{-1.f,1.f}) {
-        Geo panel=g.local({0,side*y,0},side*Pi*.5f);
-        const float split=side*(car.style==1 ? -.335f : .135f);
-        panel.quad({0,split,.2f},{0,split+.014f,.2f},{0,split+.014f,.78f},{0,split,.78f},seal);
-        const float x=split-side*.15f;
-        panel.quad({0,x-.08f,.745f},{0,x+.08f,.745f},{0,x+.08f,.777f},{0,x-.08f,.777f},handle);
-        if (coOp) seatMark(panel,{0,split-side*.315f,.54f},{0,.15f,0},Up*.15f);
-    }
-    if (car.style!=1) return;
-    // Follow the van's inclined back doors without covering the bumper lamps.
-    auto rear=[](float yPos,float t) {return V3{-2.217f+.07f*t,yPos,1.02f+.99f*t};};
-    if (coOp) seatMark(g,rear(.39f,.55f),{0,-.19f,0},rear(0,.19f)-rear(0,0));
-    g.quad(rear(-.012f,0),rear(-.012f,1),rear(.012f,1),rear(.012f,0),seal);
-    for (float side:{-1.f,1.f}) {
-        const float mount=side*.66f;
-        for (float z:{.15f,.81f})
-            g.quad(rear(mount-.07f,z),rear(mount-.07f,z+.055f),
-                   rear(mount+.07f,z+.055f),rear(mount+.07f,z),handle);
+        Geo door=g.local({x,side*y,.56f},side*Pi*.5f);
+        const V3 r{0,.13f,0}, u=Up*.13f;
+        door.quad(-r-u,r-u,r+u,-r*.43f+u,BayWhite);
+        door.tri(-r-u,-r*.43f+u,-r+u*.39f,BayWhite);
     }
 }
 
@@ -172,20 +153,18 @@ void parkedCar(Geo g,const City& city,const TrafficCar& car,int detail,bool coOp
         g.quad({-roof.xy(),roof.z},{roof.x,-roof.y,roof.z},roof,{-roof.x,roof.y,roof.z},paint);
         return;
     }
+    // Where it stands decides which body and plate it has.
+    TrafficCar own=car;
+    own.id=1+int(mixBits(std::uint32_t(int(std::floor(4*g.frame.origin.x)))*73856093u^std::uint32_t(int(std::floor(4*g.frame.origin.y)))*19349663u)%99991u);
     const auto start=g.mesh.vertices.size();
-    trafficShell(g,car.style,car.color,detail+1);
-    const auto lenses=g.mesh.vertices.size();
-    if (!detail) trafficOptics(g,car,0);
-    // Keep the same lens shapes as moving traffic, with passive reflectors only.
-    for (auto& v:std::span(g.mesh.vertices).subspan(lenses))
-        v.mat=steel(dot(v.p-g.frame.origin,g.frame.x)>0 ? 0xacbec5 : 0xaa1920,.24f);
+    trafficShell(g,own,detail ? 3 : 1);
     for (auto& v:std::span(g.mesh.vertices).subspan(start)) {
         // Unlit side markers and taxi signs. Seat each tire on the actual terrain face.
         if (v.mat.surface==Surface::Plain) v.mat.glow=0;
         if (std::abs(dot(v.p-g.frame.origin,g.frame.z))<.001f)
             v.p.z=city.tireHeight(v.p,{},0)+.006f;
     }
-    if (!detail && (car.style==1 || car.style==2)) workDoors(g,car,coOp);
+    if (!detail && coOp && (car.style==1 || car.style==2)) seatMark(g,own);
     if (!detail) contact(g,city,half+V2{.28f,.24f},{0x05040c,1,0,.88f,Surface::Shade});
 }
 

@@ -63,6 +63,7 @@ struct SceneCell {
     std::size_t shownBytes = 0;
     UNightspanBackdropComponent* component = nullptr;
     std::vector<Lamp> lights{};
+    std::shared_ptr<const LitTile> lit;
     std::vector<Breakage> broken{}, pending{};
     // Each detail only advances for the fixtures it draws.
     std::array<std::uint64_t,Distant> revision{};
@@ -75,6 +76,7 @@ struct TileJob {
     struct Result {
         PackedMesh mesh;
         std::vector<Lamp> lights;
+        std::shared_ptr<const LitTile> lit;
     };
     SceneCell* target;
     int detail;
@@ -88,6 +90,7 @@ class StreetReflection {
     USceneCaptureComponentCube* camera = nullptr;
     UMaterialInstanceDynamic* paint = nullptr;
     UMaterialInstanceDynamic* glass = nullptr;
+    std::array<UMaterialInstanceDynamic*,2> others{}; // Paint and windows of all other cars.
     V3 center{};
     float age = 0;
     bool valid = false;
@@ -119,19 +122,29 @@ class StreetReflection {
         camera->RegisterComponent();
     }
 
+    void mirror(bool active) {
+        for (auto* coat : {paint,others[0]}) if (coat) coat->SetScalarParameterValue(TEXT("StreetStrength"),active ? .27f : 0.f);
+        for (auto* pane : {glass,others[1]}) if (pane) pane->SetScalarParameterValue(TEXT("StreetStrength"),active ? .46f : 0.f);
+    }
+
 public:
+    explicit StreetReflection(Upload& upload) : others{upload.shared(Surface::Paint),upload.shared(Surface::Pane)} {}
     void invalidate() { valid = false; }
 
     void bind(UProceduralMeshComponent* body, Quality quality, Model model) {
         const bool capture = requested && quality == Quality::High;
-        if (capture && !camera) create(body->GetOwner());
+        if (capture && !camera) {
+            create(body->GetOwner());
+            for (auto* other : others) if (other) other->SetTextureParameterValue(TEXT("StreetReflection"), camera->TextureTarget);
+        }
         auto material = [body,this,capture](Surface surface) {
             const int32 slot = int32(surface);
             if (slot >= body->GetNumSections() || body->GetProcMeshSection(slot)->ProcIndexBuffer.IsEmpty())
                 return static_cast<UMaterialInstanceDynamic*>(nullptr);
-            auto* instance = Cast<UMaterialInstanceDynamic>(body->GetMaterial(slot));
+            auto* worn = Cast<UMaterialInstanceDynamic>(body->GetMaterial(slot));
+            auto* instance = worn && worn->GetOuter() == body ? worn : nullptr;
             if (!instance && (capture || surface == Surface::Paint))
-                instance = body->CreateDynamicMaterialInstance(slot);
+                instance = body->CreateDynamicMaterialInstance(slot,worn ? worn->Parent.Get() : nullptr);
             if (instance) {
                 instance->SetScalarParameterValue(TEXT("StreetStrength"), 0.f);
                 if (capture) instance->SetTextureParameterValue(TEXT("StreetReflection"), camera->TextureTarget);
@@ -142,14 +155,14 @@ public:
         glass = material(Surface::Glass);
         if (paint) paint->SetScalarParameterValue(TEXT("BaseRoughnessOffset"), spec(model).bike ? 0.f : .11f);
         if (!capture) paint = glass = nullptr;
+        mirror(false);
         enabled = valid = false;
     }
 
     void update(const std::vector<SceneCell*>& visible, V3 p, bool active, float dt) {
         if (!camera || (!paint && !glass)) return;
         if (enabled != active) {
-            if (paint) paint->SetScalarParameterValue(TEXT("StreetStrength"),active ? .27f : 0.f);
-            if (glass) glass->SetScalarParameterValue(TEXT("StreetStrength"),active ? .46f : 0.f);
+            mirror(active);
             enabled = active;
         }
         if (!active) return;
@@ -289,7 +302,7 @@ class StreamedScene final : public Scene {
         std::array<UProceduralMeshComponent*,Damage::Parts> parts{};
         std::array<bool,Damage::Parts> made{};
     };
-    struct Wreck { Mesh shell,bare; LooseParts off; }; // A car after its last hit.
+    struct Wreck { Mesh shell,bare; LooseParts off; int detail=0; }; // A car after its last hit.
     Pieces shed; // Of the player.
     TFuture<Wreck> wreck;
     uint32 bentRevision = 0;
@@ -311,7 +324,7 @@ class StreamedScene final : public Scene {
         std::optional<Model> racer;
         int paint=0;
         TFuture<Racer> bake;
-        TFuture<Wreck> wreck; // The body after its last hit.
+        TFuture<Wreck> wreck; // The body after its last hit, or from another distance.
         uint32 bent = 0; // Which hit the body shows, or will once that is done. The lamps of a racer.
 
         void hide() {
@@ -568,6 +581,7 @@ class StreamedScene final : public Scene {
             upload->set(entry.component,tile.mesh);
         }
         entry.lights = tile.lights;
+        entry.lit = tile.lit;
         if (entry.publishedRevision != entry.revision[0]) {
             rear.invalidate();
             reflection.invalidate();
@@ -641,6 +655,7 @@ class StreamedScene final : public Scene {
                 entry.component = nullptr;
             }
             entry.lights.clear();
+            entry.lit.reset();
             if (entry.needsRefresh()) {
                 rear.invalidate();
                 reflection.invalidate();
@@ -679,7 +694,8 @@ class StreamedScene final : public Scene {
                 TileJob job{entry, detail, entry->revision[detail], build(
                     [map = city, source = entry->source, detail, broken = entry->broken] {
                         Tile tile = buildTile(*map,*source,detail,broken);
-                        return TileJob::Result{pack({&tile.mesh,1},{cellCenter(source->x,source->y),0}),std::move(tile.lights)};
+                        auto lit = litTile(tile.mesh,tile.lights,source->x,source->y);
+                        return TileJob::Result{pack({&tile.mesh,1},{cellCenter(source->x,source->y),0}),std::move(tile.lights),std::move(lit)};
                     })};
                 jobs.insert(refresh ? jobs.begin() : jobs.end(),std::move(job));
             }
@@ -1024,6 +1040,7 @@ class StreamedScene final : public Scene {
             slot.hide();
             slot.id = 0;
         }
+        bool uploaded = false;
         for (const auto& [car,frame] : cars) {
             auto it = std::find_if(passing.begin(),passing.end(),[&](const auto& entry) {
                 return entry.id == car->id;
@@ -1043,33 +1060,37 @@ class StreamedScene final : public Scene {
                 return range < slack*(high ? 46.f : 21.f) ? 0 : range < slack*(high ? 130.f : 85.f) ? 1 : range < slack*500.f ? 2 : 3;
             };
             const int detail = fresh ? level(1) : std::clamp(it->detail,level(1.1f),level(1));
-            const bool rolling = detail == 0;
             const bool struck = it->revision != car->damage.revision;
-            if (fresh || it->detail != detail) {
-                parts.vertices.clear();
-                parts.indices.clear();
-                LooseParts off;
-                trafficBody(parts,off,*car,detail);
-                if (fresh) it->shed.made={};
-                shedPieces(it->shed,off,car->damage);
-                upload->set(it->shell,parts);
+            const auto dress = [&](const Wreck& made) {
+                upload->set(it->shell,made.shell);
+                it->shell->SetCastShadow(high && made.detail < 2); // Shadows end at 100 m.
+                shedPieces(it->shed,made.off,car->damage);
+                it->detail = made.detail;
+            };
+            const auto make = [](const TrafficCar& like,int level) {
+                Wreck result;
+                result.detail = level;
+                trafficBody(result.shell,result.off,like,level);
+                return result;
+            };
+            if (fresh) {
+                it->shed.made={};
                 it->wreck = TFuture<Wreck>();
                 it->bent = car->damage.revision;
+                dress(make(*car,detail));
             }
-            // A hit bends the body on a builder, so that a pileup never costs a frame.
-            if (it->wreck.IsValid() && it->wreck.IsReady()) {
-                upload->set(it->shell,it->wreck.Get().shell);
-                shedPieces(it->shed,it->wreck.Get().off,car->damage);
+            // Another distance or a hit makes the body anew on a builder, so that neither busy traffic nor a pileup
+            // costs a frame. Until that is done the car stays as it is. One at a time goes up to the graphics card.
+            if (!uploaded && it->wreck.IsValid() && it->wreck.IsReady()) {
+                dress(it->wreck.Get());
                 it->wreck = TFuture<Wreck>();
+                uploaded = true;
             }
-            if (!it->wreck.IsValid() && it->bent != car->damage.revision) {
+            if (!it->wreck.IsValid() && (it->bent != car->damage.revision || it->detail != detail)) {
                 it->bent = car->damage.revision;
-                it->wreck = build([struck = *car,detail] {
-                    Wreck result;
-                    trafficBody(result.shell,result.off,struck,detail);
-                    return result;
-                },EQueuedWorkPriority::High);
+                it->wreck = build([like = *car,detail,make] {return make(like,detail);},EQueuedWorkPriority::High);
             }
+            const bool rolling = it->detail == 0;
             const float signal = trafficSignal(*car,time);
             const float spread = std::round(16*smooth(high ? 160.f : 90.f,high ? 510.f : 350.f,range))/16;
             if (fresh || struck || it->braking != car->braking || it->signal != signal || it->spread != spread) {
@@ -1083,13 +1104,12 @@ class StreamedScene final : public Scene {
                 const int part = Damage::Corner+TrafficCar::corner(i);
                 const bool off = car->damage.detached(part), show = off ? car->damage.lying(part) : rolling;
                 if (show && (fresh || it->shown[i] != show || it->flat[i] != flat))
-                    upload->set(it->tires[i],trafficWheel(car->style,flat));
+                    upload->set(it->tires[i],trafficWheel(*car,flat)), it->tires[i]->SetCastShadow(high);
                 it->flat[i] = flat;
                 it->shown[i] = show;
                 if (show) upload->place(it->tires[i],off ? car->damage.panel(car->chassis(),part) : axles[i],fresh);
                 it->tires[i]->SetVisibility(show);
             }
-            it->detail = detail;
             it->revision = car->damage.revision;
             it->braking = car->braking;
             it->signal = signal;
@@ -1257,6 +1277,7 @@ class StreamedScene final : public Scene {
         garageDoors(motion.mesh,game,eye.origin);
         if (exterior) rimAfterglow(motion.mesh,car,eye,rearOptic.first,rearOptic.second);
         game.drawTireMarks(motion.mesh,detail);
+        game.drawTireSmoke(motion.mesh,eye,detail,daylight);
         if (raining)
             rainfall(motion.mesh,*city,car,eye,game.seconds,detail,game.weather.rain,daylight);
         // Use the same reflection as the body on active aero and suspension.
@@ -1274,7 +1295,7 @@ class StreamedScene final : public Scene {
 
 public:
     StreamedScene(AActor* owner, const Game& game)
-        : upload(createUpload(owner)), city(game.city), quality(game.quality) {
+        : upload(createUpload(owner)), city(game.city), reflection(*upload), quality(game.quality) {
         verify(builders->Create(FMath::Clamp(FPlatformMisc::NumberOfCores()-4,2,12),0,TPri_SlightlyBelowNormal,TEXT("NightspanBuilders")));
         // At most one backdrop per cell. Neither vector can reallocate once
         // the cells and their owners have taken pointers into one another.
@@ -1298,10 +1319,10 @@ public:
         upload->setRoadWetness(game.weather.wet);
         buildSkyline();
         jobs.reserve(12);
-        update(game,0.f);
+        update(game,false,0.f);
     }
 
-    void update(const Game& game, float dt) override {
+    void update(const Game& game, bool lit, float dt) override {
         const Vehicle car = game.visible();
         const Lens lens = game.camera();
         const bool qualityChanged = quality != game.quality;
@@ -1339,7 +1360,7 @@ public:
         reflection.update(visible,car.p,warmed && body->IsVisible() && quality == Quality::High,dt);
         focus = car.p;
         // The captures only start with the finished city. Draw them behind the loading screen too.
-        rehearsed = warmed && gridReady && planesReady ? std::min(rehearsed + 1,3) : 0;
+        rehearsed = warmed && gridReady && planesReady && (rehearsed || lit) ? std::min(rehearsed + 1,3) : 0;
     }
 
     std::span<const Lamp> vehicleLights() const override { return motion.lights; }
@@ -1360,6 +1381,14 @@ public:
             fixtures.resize(limit);
         }
         return fixtures;
+    }
+
+    std::vector<std::shared_ptr<const LitTile>> surroundings() const override {
+        std::vector<std::shared_ptr<const LitTile>> tiles;
+        for (const SceneCell* entry : visible)
+            if (entry->lit && std::abs(entry->source->x - cellCoord(focus.x)) <= 3 && std::abs(entry->source->y - cellCoord(focus.y)) <= 3)
+                tiles.push_back(entry->lit);
+        return tiles;
     }
 
     bool ready() const override { return rehearsed == 3; }

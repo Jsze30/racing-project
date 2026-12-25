@@ -189,6 +189,7 @@ static float spanSearchRadius(const City& city) {
 static constexpr float infillTop=12.f, roofGap=4.f;
 
 static float clearanceTop(const Lot& lot) {
+    if (lot.beneath) return lot.base.z+lot.height+.6f;
     return lot.base.z+(lot.use==Lot::Use::Works ? lot.height : std::max(lot.height,infillTop))+roofGap;
 }
 
@@ -206,7 +207,7 @@ static bool clearOfStreet(const City& city,const Cell& cell,const Lot& lot,V2 fr
         if (road.deck==Deck::Viaduct && lot.landmark==Landmark::None) {
             // Bound the entire banked span, including portal beams and braces.
             const float low=std::min(road.path[span.segment].z,road.path[span.segment+1].z);
-            const float soffit=low-.5f-5.5f;
+            const float soffit=low-(lot.beneath ? .9f+road.girder(low) : .5f+5.5f);
             if (clearanceTop(lot)<=soffit) continue;
         }
         float clearance=streetReserve(road);
@@ -1520,7 +1521,7 @@ static bool flatSite(const City& city,const Lot& lot,V2 front) {
 
 void OpenLand::keep(const Footprint& box) const { index.add(box,0); }
 
-bool OpenLand::place(Lot lot,float gap) const {
+bool OpenLand::place(Lot lot,float gap,const Road* entrance) const {
     const V2 p=lot.base.xy(),front=dir(lot.yaw),half=lot.size*.5f;
     const auto owner=city.cells.find(cellKey(cellCoord(p.x),cellCoord(p.y)));
     if (owner==city.cells.end()) return false;
@@ -1535,16 +1536,19 @@ bool OpenLand::place(Lot lot,float gap) const {
     }
     if (index.blocked(p,front,lot.size+V2{2*gap,2*gap},clearanceTop(lot),building,green)) return false;
     // Every protected sight line runs from a deck, well above a parked truck.
-    const bool low=lot.use==Lot::Use::Works && lot.height<=5;
-    if (!yardClearOfStreets(city,lot,front,reach) || (!low && !preservesViews(lot,front,city.garage.p.xy()))) return false;
+    const bool low=(lot.use==Lot::Use::Works || lot.beneath) && lot.height<=5;
+    if (!yardClearOfStreets(city,lot,front,reach,entrance) || (!low && !preservesViews(lot,front,city.garage.p.xy()))) return false;
     // Open land runs on to the foot of the hills, past the last street.
     if (!dryFootprint(lot,front,{3327,2815}) || (!green && !levelSite(lot,front))) return false;
     if (lot.use==Lot::Use::Works && !flatSite(city,lot,front)) return false;
-    // Closed blocks are laid out on their own. Test the edges as well as the corners.
-    for (int i=-1;i<=1;++i) for (int j=-1;j<=1;++j) {
-        const V2 q=p+front*(half.x*i)+right(front)*(half.y*j);
+    // Closed blocks are laid out on their own, but leave out what lies under a deck. Test the edges as well
+    // as the corners, and there the whole site, so that none lies across the rim of the raised paving.
+    const bool raised=lot.beneath && owner->second.onPromenade(p);
+    const int nx=lot.beneath ? int(std::ceil(half.x/3)) : 1,ny=lot.beneath ? int(std::ceil(half.y/3)) : 1;
+    for (int i=-nx;i<=nx;++i) for (int j=-ny;j<=ny;++j) {
+        const V2 q=p+front*(half.x*float(i)/float(nx))+right(front)*(half.y*float(j)/float(ny));
         const auto cell=city.cells.find(cellKey(cellCoord(q.x),cellCoord(q.y)));
-        if (cell==city.cells.end() || cell->second.onPromenade(q)) return false;
+        if (cell==city.cells.end() || cell->second.onPromenade(q)!=raised) return false;
     }
     if (building) addInfill(city,owner->second,index,lot);
     else {
@@ -1552,6 +1556,50 @@ bool OpenLand::place(Lot lot,float gap) const {
         owner->second.yards.push_back(lot);
     }
     return true;
+}
+
+void OpenLand::connect(const Lot& site,Lot way) const {
+    constexpr float longest=60,gap=1.6f,verge=3.6f; // The site keeps its distance, and people walk along the street.
+    struct Run {V2 from,out; float length,onward; const Road* street;};
+    std::vector<Run> runs;
+    const V2 axis=dir(site.yaw);
+    for (int k=0;k<4;++k) {
+        const V2 out=(k&1 ? right(axis) : axis)*(k&2 ? -1.f : 1.f);
+        const V2 size=k&1 ? V2{site.size.y,site.size.x} : site.size;
+        const float spare=(size.y-way.size.y)*.5f;
+        for (float shift:{0.f,-spare,spare}) {
+            const V2 from=site.base.xy()+out*(size.x*.5f)+right(out)*shift;
+            Run run{from,out,longest,0,nullptr};
+            const int x=cellCoord(from.x),y=cellCoord(from.y);
+            for (int j=y-1;j<=y+1;++j) for (int i=x-1;i<=x+1;++i) {
+                const auto cell=city.cells.find(cellKey(i,j));
+                if (cell==city.cells.end()) continue;
+                for (Span span:cell->second.spans) {
+                    const Road& road=city.roads[span.road];
+                    if (road.deck!=Deck::Ground || road.kind==Street::Ramp || road.kind==Street::Express || road.kind==Street::Track) continue;
+                    const V2 a=road.path[span.segment].xy(),along=road.path[span.segment+1].xy()-a;
+                    const float turn=cross(out,along),slant=std::abs(turn)/len(along);
+                    if (slant<.75f) continue;
+                    const float t=cross(a-from,along)/turn,u=cross(a-from,out)/turn,free=t-(road.halfWidth+verge)/slant-gap;
+                    if (t>0 && u>=0 && u<=1 && free<run.length) run={from,out,free,verge/slant-.3f,&road};
+                }
+            }
+            if (!run.street) continue;
+            if (run.length<1) return; // It lies on the street already.
+            runs.push_back(run);
+        }
+    }
+    std::sort(runs.begin(),runs.end(),[](const Run& a,const Run& b) {return a.length<b.length;});
+    for (const Run& run:runs) {
+        way.base={run.from+run.out*(gap+run.length*.5f),0};
+        way.yaw=heading(run.out);
+        way.size.x=run.length;
+        if (!place(way,0,run.street)) continue;
+        Lot& laid=city.cells.at(cellKey(cellCoord(way.base.x),cellCoord(way.base.y))).yards.back();
+        laid.base+=V3{run.out*((run.onward-gap)*.5f),0};
+        laid.size.x+=run.onward+gap;
+        return;
+    }
 }
 
 void fillOpenLand(City& city) {
@@ -1567,5 +1615,6 @@ void fillOpenLand(City& city) {
     const OpenLand land{city,index,spanSearchRadius(city)+.2f};
     westsideLots(land);
     eastsideLots(land);
+    viaductLots(land);
 }
 } // namespace night

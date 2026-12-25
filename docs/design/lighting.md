@@ -26,6 +26,8 @@ Repeat with **After rain** to isolate the effect of falling rain and cloud cover
 ## Sky and color reference
 
 The [sky material](../../Source/NightspanEditor/HarborSky.ush) blends the harbor stars and crescent into amber twilight and blue daylight as the sun rises.
+Fair-weather clouds are a layer with a flat base and round tops, sampled in eight steps by day and four at night, so each has a bright side towards the sun and a grey foot.
+They run together and fade into the haze towards the horizon, and thin streaks stand high above them.
 The clock moves the sun and cloud layers, while weather controls cloud cover and rain.
 Thick clouds obscure the sun and soften direct light.
 Rain thickens the fog.
@@ -47,6 +49,7 @@ Use these district colors as references for white lights and sRGB emission.
 
 One unbound post process volume meters the road most strongly between 25% and 75% of frame width and 45% and 70% of frame height.
 The exposure range rises with daylight and falls under heavy cloud.
+By day it is wide enough for the eye to open in the shade of a street, while sunlit pavement comes close to white.
 White balance shifts from 4300 K at night to 6500 K by day as bloom intensity falls from 0.54 to 0.31.
 After tonemapping, the [frost material](../../Source/NightspanEditor/Frost.h) blurs the scene only inside rounded menu panels.
 
@@ -84,6 +87,7 @@ The road uses [Asphalt 025 A](../sources/surfaces.md) with [025 C as the wet ref
 The [road materials](../../Source/NightspanEditor/AuthorCityCommandlet.cpp) combine `RoadWetness` with a shelter mask on asphalt, lane paint and concrete.
 Wet asphalt darkens and loses roughness, and so does concrete that faces the sky.
 A broad runoff pattern flattens detail normals in pools while exposed grit and worn paint break up reflections.
+Wheel tracks are worn hollow, so they darken the dry road and hold the water longest on the wet one.
 
 Rain intensity controls falling streaks, while pavement wetness controls tire spray and [grip](../../Source/Nightspan/Drive/NSDynamics.cpp).
 In **After rain**, the drops stop but tires still throw spray and painted lines remain slippery.
@@ -93,6 +97,8 @@ As the road dries, spray fades and grip returns.
 
 Every flame, puff of smoke, splash and fan of spray is a handful of torn puffs that face the lens, built in [NSFire.cpp](../../Source/Nightspan/Drive/NSFire.cpp), [NSSplash.cpp](../../Source/Nightspan/Drive/NSSplash.cpp) and [NSMist.cpp](../../Source/Nightspan/Drive/NSMist.cpp).
 Their place follows from the time alone, so nothing is stored between pictures.
+Tire smoke is the exception: it hangs over the marks the tires leave on the road, thick at the tire, and thins out within 1.2 seconds.
+A damaged motorcycle smokes and burns at its engine, below the tank.
 The [noise](../../Source/NightspanEditor/TornNoise.h) in the spill and shade materials eats into each puff from the rim as it ages.
 A mesh asks for it through `torn()` in [NSMesh.h](../../Source/Nightspan/Drive/NSMesh.h), and everything else on those two materials looks as before.
 White water carries no light of its own, so its color comes from `airLight()`: the sky, the street lamps within 24 m and the lamps of the car.
@@ -106,7 +112,7 @@ Fountains and fire drums stand still in the city mesh, and the noise runs along 
 
 On the approach, [rain exposure](../../Source/Nightspan/Drive/NSQueries.cpp) falls from full at 10 m to zero at 4 m from the portal.
 The bore stays dry.
-Daylight fades over the first 30 m inside without dimming the sky beyond the portal or the road above.
+The eye adapts over the first 30 m inside, without dimming the sky beyond the portal or the road above.
 The player's beams dim in daylight and brighten in rain and inside the tunnel.
 
 The original design calls for continuous 4000 K strips with at least 5 m clearance and steady illumination along both walls.
@@ -115,6 +121,21 @@ With headlights off, sample bare pavement every 5 m at lane centers and both whe
 Target [2.5 cd/m² mean luminance](../research/streets.md#neon-and-tunnels), mean/minimum ≤2 and maximum/minimum ≤3.5.
 Keep the lower 2 m of each wall at ≥40% of mean road illuminance and carry ≥0.85 cd/m² mean road luminance for 174 m beyond each portal.
 Blend the approach fixtures into the strips over the last 30 m to avoid a black band at the entrance or white flare on exit.
+
+## Light of the surroundings
+
+Streets, walls and signs light one another, and whatever hangs over a street hides part of the sky.
+[The surroundings](../../Source/Nightspan/Drive/NSSurroundings.h) keep both on a grid of points 4 m apart that reaches 256 m around the driver.
+Each finished tile hands over its shape in blocks of 2 m, with the mean color, glow and lamps of every 4 m.
+A background thread sends short rays from the points through those blocks for about 4 ms per picture, first where the car is heading and only where something is there to light.
+Every pass makes a point smoother, and a change fades in over twelve pictures.
+Three small volume textures hold the result: the color that comes back, the direction it comes from and the part of the sky that is hidden.
+Every lit [material](../../Source/NightspanEditor/AuthorCityCommandlet.cpp) reads them at the pixel, so a red shop front colors the pavement and a tunnel is dark without any special case.
+Lamps under a roof count all day, those of the street only as far as they are lit.
+No other light fills in for them, so a dark corner needs a lamp or a brighter wall.
+The loading screen waits until everything within 100 m is known.
+The engine would dim emission by the hidden part of the sky once more, so the occlusion of static light (`AmbientOcclusionStaticFraction`) stays at zero.
+Compare a change against rays through the real triangles: the visible part of the sky should stay within 0.1 on average and the returned light within half a stop.
 
 ## Lighting presets
 
@@ -125,10 +146,10 @@ Blend the approach fixtures into the strips over the last 30 m to avoid a black 
 | Nearby traffic with light and spray | 1 vehicle | 3 vehicles |
 | Reflections | Screen space reflections (SSR) 1 | SSR 2, vehicle probe and planar reflections on eligible wet streets |
 | Cockpit rear display | 320×80, up to 15 Hz | 640×160, up to 30 Hz |
-| Directional shadows | Sun | Sun and moon |
+| Directional shadows | Sun, to 46 m | Sun and moon, to 250 m |
 | Fog | Height fog starts at 40 m | Volumetric fog starts at the camera |
 
-Both presets keep dynamic global illumination off.
+Both presets keep the engine's dynamic global illumination off and use the [light of the surroundings](#light-of-the-surroundings) instead.
 Manual changes to time or weather prompt the [scene](../../Source/Nightspan/Host/NSScene.cpp) to refresh the rear display and vehicle reflections when active.
 
 ## Tuning and validation

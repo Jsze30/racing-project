@@ -713,7 +713,7 @@ void nitroJet(Tile& out, const Vehicle& v, const Frame& eye, double time) {
         const V2 half{lerp(width,bore.x,.4f),lerp(width,bore.y,.4f)};
         const Frame& f = pipe.frame;
         const auto puff = [&](float at, float length, float wide, RGB color, float energy) {
-            vapor({out.mesh},&eye,f.origin-f.x*(at*reach),f.y*(wide*half.x),f.x*(length*reach),f.z*(wide*half.y),color,energy*heat);
+            vapor({out.mesh},eye,f.origin-f.x*(at*reach),f.y*(wide*half.x),f.x*(length*reach),f.z*(wide*half.y),color,energy*heat);
         };
         puff(.42f,.58f,2.5f,0x2457ff,11.f);
         constexpr RGB cooling[]{0xf2f9ff,0xd9edff,0xa6d2ff,0x6fb0ff,0x4686ff};

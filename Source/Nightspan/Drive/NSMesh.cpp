@@ -275,17 +275,18 @@ void Geo::poster(V3 center, V3 read, int campaign, float width, float height, fl
 // Bend each branch down at the tips. The lighting normal follows the
 // crown across the fold instead of treating it as a pair of flat sheets.
 void Geo::bough(V3 center, V3 across, V3 rise, int image, RGB tone) {
-    const V2 uv{(image%2)*.5f+.004f, (image/2)*.5f+.004f};
+    const V2 uv{(image%4)*.25f+.002f, (image/4)*.25f+.002f};
     const float sag = len(across)*.18f;
-    const V3 normal = normalized(cross(rise, across));
+    // Mostly lit from above, or sheets that cross look like folded cards.
+    const V3 normal = normalized(cross(rise, across))*.45f+Up*.45f;
     const V3 tangent = normalized(across);
     const auto start = static_cast<std::uint32_t>(mesh.vertices.size());
     for (int i=-1; i<=1; ++i) {
         const V3 edge = center+across*float(i)-Up*(i*i*sag);
-        V3 n = normal+tangent*(float(i)*.52f);
-        const float u = float(i+1)*.246f;
+        V3 n = normal+tangent*(float(i)*.55f);
+        const float u = float(i+1)*.123f;
         vertex(edge+rise, n+Up*.32f, uv+V2{u,0}, {tone,.58f,0,.29f,Surface::Foliage});
-        vertex(edge-rise, n, uv+V2{u,.492f}, {tint(tone,.8f),.71f,0,.12f,Surface::Foliage});
+        vertex(edge-rise, n, uv+V2{u,.246f}, {tint(tone,.8f),.71f,0,.12f,Surface::Foliage});
     }
     for (int i=0; i<2; ++i) {
         const auto a=start+i*2;
@@ -294,24 +295,42 @@ void Geo::bough(V3 center, V3 across, V3 rise, int image, RGB tone) {
     }
 }
 
+// Sprays stand on the crown like shingles, their stalks inside and their tips up and out, with sky between them.
+// Leaves face away from the middle of the crown and get darker towards it.
 void Geo::leafCluster(V3 center, V3 radius, float wind, RGB tintColor, Rng rng, int detail, bool flowering) {
-    // Sample an ellipsoid rather than a spherical crown to keep branches
-    // behind the curb, even on the narrower streets in Northline.
-    auto scale = [radius](V2 axis) { return V3{axis.x*radius.x,axis.y*radius.y,0}; };
+    auto scale = [radius](V3 axis) { return V3{axis.x*radius.x,axis.y*radius.y,axis.z*radius.z}; };
     const float phase = rng.range(0,Tau);
-    const RGB leaf = mixColor(tintColor,0xffffff,.79f);
-    const int count = detail ? 4 : 8;
+    const RGB leaf = mixColor(tintColor,0xffffff,.84f);
+    const V3 heart = frame.point(center);
+    const float reach = std::max({radius.x,radius.y,radius.z});
+    // Leaves keep their real size. A larger crown gets more sprays, not larger ones.
+    const float full = detail ? .78f : .60f, size = std::min(full,(detail ? 1.9f : 1.05f)/reach);
+    const int count = std::min(36,int((detail ? 6 : 12)*(full*full)/(size*size)+.5f));
+    const auto shape = [&](std::size_t first, float light) {
+        for (Vertex& v:std::span{mesh.vertices}.subspan(first)) {
+            const V3 away = v.p-heart;
+            v.n = normalized(away+Up*(.3f*reach));
+            v.mat.color = tint(v.mat.color,lerp(.60f,1.18f,sat(len(away)/reach))*light);
+        }
+    };
+    const int picture = flowering ? Picture::Bloom : Picture::Spray;
+    // Two large sprays through the middle close the crown, which has few others from afar.
+    if (detail) for (int i=0; i<2; ++i) {
+        const auto first = mesh.vertices.size();
+        bough(center,scale(V3{dir(phase+Pi*.5f*float(i)),0})*.98f,scale(Up),picture+i,leaf);
+        shape(first,1);
+    }
     for (int i=0; i<count; ++i) {
-        const V2 axis=dir(phase+2.4f*i);
-        const bool inner = i<3;
-        const float height = inner ? 0 : rng.range(-.18f,.24f);
-        const float lean = inner ? .11f : rng.range(.16f,.38f);
-        const V3 across = scale(right(axis))*(inner ? 1.1f : rng.range(.54f,.78f));
-        const V3 rise = scale(axis)*lean+Up*(radius.z*(inner ? 1.04f : .75f));
-        const V3 offset = scale(axis)*(inner ? .08f : .53f) + Up*(height*radius.z);
-        const RGB color = tint(leaf,rng.range(.88f,1.17f));
-        const int image = flowering ? 2 : rng.index(2);
-        bough(center+offset,across,rise+V3{.08f*wind,0,0},image,color);
+        const float height = lerp(-.60f,.94f,(float(i)+rng.value())/float(count));
+        const V3 out{dir(phase+2.4f*float(i))*std::sqrt(1-height*height),height};
+        // The lowest sprays rise more, or they would stick out flat like boards.
+        const V3 grow = normalized(out*.62f+Up*(rng.range(.24f,.60f)+.8f*sat(.2f-height))+V3{right(out.xy())*rng.range(-.60f,.60f),0});
+        const V3 across = normalized(cross(grow,out))*(rng.index(2) ? -1.f : 1.f);
+        const float spread = size*rng.range(.84f,1.16f);
+        const auto first = mesh.vertices.size();
+        bough(center+scale(out)*(1.03f-.95f*size)+V3{.08f*wind*(1+height),0,0},scale(across)*spread,scale(grow)*spread,
+              picture+rng.index(flowering ? 2 : 4),tint(leaf,rng.range(.86f,1.16f)));
+        shape(first,.88f+.12f*height);
     }
 }
 

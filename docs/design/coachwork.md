@@ -77,6 +77,28 @@ Attach the front carrier to the fork lowers and the powered rear carrier to the 
 Cap the two tail spars with vertical red strips and tuck a separate brake lamp under the seat between them.
 Fit swept bars with short levers and recess a speed readout and regeneration arc into the bridge between the grips.
 
+## Street cars
+
+Draw the traffic, the parked cars and the wrecks from the fourteen bodies in `streetBodies()`, and keep length, width, wheelbase, mass and hull of the four `streetChassis` styles untouched.
+Pick the body from the car's ID through a weighted table, so every computer in a room sees the same car without sending a word more.
+Give compacts four bodies, vans four, taxis two and sedans four: hatchback, crossover, pod, old hatchback, panel van, pickup, box truck, shuttle bus, new and old cab, sedan, old chrome sedan, electric fastback and wagon.
+Describe a body by its plan, seams, glass line, posts and lamps, and sweep the sheet around that plan instead of stacking boxes.
+Round every corner of the plan, tuck the cabin in above the belt line and crown the hood and roof, because flat faces reflect one flat patch of sky.
+Run a shoulder line from the headlamp to the tail lamp as a narrow ledge with hard edges, because a side without one looks like soap.
+Cut gaps for doors, hood and lid into the sheet itself, about a centimeter wide and in darkened paint, because a black hairline breaks into dots at 20 m.
+Sink the lamps into a housing with a bowl, a reflector, ribs and an amber blinker, and keep the lit parts on the same places by day and night.
+Lay a lit strip at least two millimeters above the dark one, since two on one plane break up.
+Give every body a badge, a name of its own on the lid, wipers and a framed grille, and the old ones a strip along the doors.
+Hang the wheels in dark wells behind rolled arch lips, with five kinds of rims, a shoulder on the tire and a brake disc behind the spokes.
+Give each car a clean share from its ID that lays dust along the sill and behind the wheels, make every other paint a plain enamel and fade the color of the old bodies.
+Leave the windows open to a dash, wheel, seats and driver as far as 130 m, seat nobody in a parked car, and paint the glass dark beyond.
+Draw that glass from the outside only with `Surface::Pane`, whose shelter value says how much it darkens the cabin.
+Let paint and windows mirror the street capture of the player's car up to 100 m away, fading with distance.
+On High, let the two nearest steps cast sun and headlight shadows.
+Keep company names and taxi signs invented, and give each car a plate number from its ID.
+Step from the full shell to three simpler ones at 46, 130 and 500 m, build a new step on a worker thread and hand at most one to Unreal per picture.
+Give parked cars the second step near the road and the last one far away, since the city tile holds them.
+
 ## Motion and night finish
 
 Revolve tire and rim profiles around local Y with 64 angular segments up close and 24 at distance.

@@ -126,7 +126,7 @@ void buildBarricades(const City& city,Course& course) {
         return std::abs(turn)>Step/40 ? turn : 0.f;
     };
     const auto measure=[&](float side) {
-        // Inside a corner tighter than the wider of its two streets the line leaves out the bend, and its two arms meet.
+        // Where a corner is tighter than the wider of its two streets the line leaves out the bend, and its two arms meet.
         std::vector<float> rim=edge;
         auto& corner=corners[side>0];
         corner.assign(count,false);
@@ -134,14 +134,13 @@ void buildBarricades(const City& city,Course& course) {
         for (int i=1;i<count;++i) {
             if (bend(i-1,i)*side<=0) continue;
             int low=i,high=i;
-            float turn=0,wide=0;
-            for (int j=i;j<std::min(count,high+5);++j) if (const float more=bend(j-1,j)*side; more>0) {turn+=more; high=j;}
+            float most=0,wide=0;
+            for (int j=i;j<std::min(count,high+5);++j) if (const float more=bend(j-1,j)*side; more>0) {most=std::max(most,more); high=j;}
             i=high;
-            const float length=float(high-low+1)*Step;
             while (low>1 && narrow(low-1)) --low;
             while (high+2<count && narrow(high+1)) ++high;
             for (int j=low-1;j<=high+1 && j<count;++j) wide=std::max(wide,edge[j]);
-            if (length<turn*wide) for (int j=low;j<=high;++j) {rim[j]=wide; corner[j]=true;}
+            if (most*wide>Step) for (int j=low;j<=high;++j) {rim[j]=wide; corner[j]=true;}
         }
         // To the first wall, or on to the next one along the course where there is none.
         auto& depth=depths[side>0];
@@ -172,12 +171,24 @@ void buildBarricades(const City& city,Course& course) {
             const float far=depth[i]+(wall[i] ? -Clear-Relief : Clear); // What stands behind a wall is no matter.
             if (const float near=walls.ahead(axis[i].p,right(unit(axis[i].tangent.xy()))*side,axis[i].halfWidth-.1f,far,false); near<far && !(corner[i] && bend(before,i)*side>0)) {
                 depth[i]=std::min(depth[i],std::max(axis[i].halfWidth+.1f,near));
-                if (!corner[i] && bend(before,i)*side>0) for (int j=k-40;j<=k+40;++j) // A post on the corner itself.
-                    rim[look(j)]=std::min(rim[look(j)],depth[i]+Slope*Step*float(std::abs(j-k)));
+                for (int way:{1,-1}) for (int d=0;d<=40 && !corner[look(k+way*d)];++d) // Also round the bend beside it.
+                    rim[look(k+way*d)]=std::min(rim[look(k+way*d)],depth[i]+Slope*Step*float(d));
             }
             if (wall[i] && (!wall[before] || face[i]<face[before]-Relief)) for (int j=k;j<std::min(k+3,count);++j) {
                 depth[look(j)]=std::min(depth[look(j)],face[look(j)]-Lap);
                 stands[look(j)]=true;
+            }
+        }
+        // Each arm goes on straight to where they meet.
+        for (int low=1;low<count;++low) if (corner[low] && !corner[low-1]) {
+            int high=low;
+            float turn=0;
+            for (;high+1<count && corner[high];++high) turn+=std::max(0.f,bend(high-1,high)*side);
+            const float reach=float(high-low)*Step/turn;
+            for (const auto& [i,other,way]:{std::tuple{low-1,high,1.f},{high,low-1,-1.f}}) {
+                const V2 on=unit(axis[i].tangent.xy()),out=right(on)*side;
+                for (float d=Step;d<reach-depth[other]+Clear;d+=Step)
+                    depth[i]=std::min(depth[i],std::max(axis[i].halfWidth+.1f,walls.ahead(axis[i].p+V3{on*(way*d),0},out,axis[i].halfWidth-.1f,depth[i]+Clear,false)));
             }
         }
         // It widens slowly and narrows gently, like a funnel. What lies behind a corner takes no room before it.

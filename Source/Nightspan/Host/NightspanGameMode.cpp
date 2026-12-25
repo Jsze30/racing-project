@@ -1168,8 +1168,8 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
                      night::len2(Lens.p - OldCamera.p) > 36.f;
     UpdateLens(Driver, Cut);
     if (State.scene) {
-        State.scene->update(Game, DeltaSeconds);
-        State.lighting->update(Game, State.scene->vehicleLights(), State.scene->streetLights(), DeltaSeconds);
+        State.scene->update(Game, State.lighting->settled(), DeltaSeconds);
+        State.lighting->update(Game, State.scene->vehicleLights(), State.scene->streetLights(), State.scene->surroundings(), DeltaSeconds);
     }
     if (State.audio) State.audio->update(Game, AudioDelta);
     State.updatePhoto(State.acceptsInput() ? Driver : nullptr);

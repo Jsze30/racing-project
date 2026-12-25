@@ -13,6 +13,8 @@ V3 firebox(const Spec& s, const Damage& damage, bool traffic) {
         side = std::copysign(1.f,d.center.y);
     }
     V3 vent{end*.32f*s.length,side*.10f*s.width,.62f*s.height};
+    // A motorcycle carries it below the tank, between the wheels.
+    if (s.bike) vent = {.02f*s.length,side*.16f*s.width,.34f*s.height};
     // Traffic includes short bonnets and near-vertical rear doors. Vent
     // beyond the glass, at the belt line even on the tallest body.
     if (traffic) {
@@ -96,7 +98,7 @@ void engineFire(Geo g, const City& city, const Spec& s, const Damage& damage, co
         Turn now = turn(i,tongues,burn,0xf17e5u);
         const bool gap = i%4 == 3;
         const float lane = now.rng.range(-1.f,1.f);
-        const V3 root = gap ? V3{vent.x+damage.heatEnd*.13f*s.length*now.rng.value(),std::copysign(.47f*s.width,lane),.42f*s.height}
+        const V3 root = gap ? V3{vent.x+damage.heatEnd*.13f*s.length*now.rng.value(),std::copysign((s.bike ? .24f : .47f)*s.width,lane),.42f*s.height}
                             : vent+V3{now.rng.range(-.11f,.10f)*s.length,lane*.32f*s.width,-.06f};
         const float tall = (gap ? .55f : 1.18f-.42f*lane*lane)*now.rng.range(.7f,1.25f);
         const Parcel at = drift(body.point(root),now.age,scale*tall*lerp(3.1f,1.5f,rush),lerp(4.f,9.f,rush));

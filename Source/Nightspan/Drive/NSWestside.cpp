@@ -1541,16 +1541,16 @@ void westsideLots(const OpenLand& land) {
 
 void broadleaf(Geo g,float h,Rng rng,int detail,RGB leaf,bool flowering) {
     if (g.fixture({.4f,.4f},h*.4f)) return;
-    constexpr Mat bark{0x5b4a3c,.82f};
+    constexpr Mat bark{0x544b40,.82f};
     const float lean=rng.range(-.05f,.05f)*h;
     const V3 fork{lean,0,h*.52f},crown{h*rng.range(.27f,.36f),h*rng.range(.27f,.36f),h*.32f};
     if (detail>=2) {
         // Two crossed sprays keep the outline from any side.
-        g.bough({lean,0,h*.62f},V3{crown.x*1.15f,0,0},{0,.1f*h,h*.38f},flowering ? 2 : 0,mixColor(leaf,0xffffff,.7f));
-        g.bough({lean,0,h*.62f},V3{0,crown.y*1.15f,0},{.1f*h,0,h*.38f},flowering ? 2 : 1,mixColor(leaf,0xffffff,.7f));
+        g.bough({lean,0,h*.62f},V3{crown.x*1.15f,0,0},{0,.1f*h,h*.38f},flowering ? Picture::Bloom : Picture::Crown,mixColor(leaf,0xffffff,.7f));
+        g.bough({lean,0,h*.62f},V3{0,crown.y*1.15f,0},{.1f*h,0,h*.38f},flowering ? Picture::Bloom+1 : Picture::Crown+1,mixColor(leaf,0xffffff,.7f));
         return;
     }
-    g.cone({0,0,-.3f},fork,.028f*h,.016f*h,bark,detail ? 3 : 5,false);
+    g.cone({0,0,-.3f},fork,.022f*h,.013f*h,bark,detail ? 3 : 5,false);
     if (!detail) for (float side:{-1.f,1.f}) g.cone(fork-Up*(.06f*h),{lean+side*crown.x*.6f,side*crown.y*.3f,h*.72f},.013f*h,.004f*h,bark,3,false);
     g.leafCluster({lean,0,h*.68f},crown,0,leaf,rng,detail,flowering);
 }
@@ -1590,7 +1590,7 @@ void greenGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
     const float pitch=wood ? 6.2f : garden ? 7.f : 9.f;
     const int nx=std::max(1,int(lot.size.x/pitch)),ny=std::max(1,int(lot.size.y/pitch));
     const V2 step{lot.size.x/nx,lot.size.y/ny};
-    Rng stand{lot.seed};
+    Rng stand{lot.seed},low{lot.seed^0x7a3u};
     const RGB leaf=Crowns[lot.seed%5];
     const bool bloom=garden && (lot.seed>>4)%4==0;
     for (int j=0;j<ny;++j) for (int i=0;i<nx;++i) {
@@ -1609,6 +1609,20 @@ void greenGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
         const V3 foot{site.frame.point({at,0}).xy(),ground(at)};
         if (wood && rng.value()<.86f) fir(Geo{out.mesh},foot,h,level,rng);
         else broadleaf(Geo{out.mesh,pose(foot,rng.range(0,Tau))},h,Rng{rng.next()},detail,leaf,bloom);
+        if (!detail && !out.mesh.fixturesOnly()) for (int k=0;k<3;++k) {
+            const V2 p=at+dir(low.range(0,Tau))*low.range(.5f,wood ? 3.f : 1.2f);
+            if (std::abs(p.x)<half.x-.6f && std::abs(p.y)<half.y-.6f)
+                clump(site,{p,ground(p)},low.range(.2f,.5f),wood && !k ? Picture::Shrub : Picture::Tuft,low,0);
+        }
+    }
+    if (detail || !bed || out.mesh.fixturesOnly()) return;
+    // Mowers and feet leave the rim alone.
+    for (int i=0;i<int((lot.size.x+lot.size.y)*(wood ? 1.5f : .9f));++i) {
+        const bool bush=low.index(wood ? 4 : 7)==0,end=low.value()*(half.x+half.y)<half.x;
+        const float size=bush ? low.range(.4f,.9f) : low.range(.16f,wood ? .55f : .36f),in=size+low.range(0,wood ? 2.f : .5f);
+        const float along=low.range(-1,1),across=low.index(2) ? 1.f : -1.f;
+        const V2 p=end ? V2{along*(half.x-in),across*(half.y-in)} : V2{across*(half.x-in),along*(half.y-in)};
+        if (wood || std::abs(p.x)>2+size) clump(site,{p,ground(p)},size,bush ? Picture::Shrub : Picture::Tuft,low,0);
     }
 }
 

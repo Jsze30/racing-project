@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "Drive/NSGame.h"
+#include "Drive/NSSurroundings.h"
 
 class AActor;
 class UProceduralMeshComponent;
@@ -18,9 +19,10 @@ namespace night::host {
 class Scene {
 public:
     virtual ~Scene() = default;
-    virtual void update(const Game& game, float dt) = 0;
+    virtual void update(const Game& game, bool lit, float dt) = 0; // Lit: the light of the city around the driver is known.
     virtual std::span<const Lamp> vehicleLights() const = 0;
     virtual std::span<const Lamp> streetLights() = 0;
+    virtual std::vector<std::shared_ptr<const LitTile>> surroundings() const = 0; // Tiles whose light can reach the driver.
     virtual bool ready() const = 0;
 };
 class Lighting {
@@ -28,7 +30,8 @@ public:
     virtual ~Lighting() = default;
     virtual void backdrop(const Canvas& canvas) = 0;
     virtual void update(const Game& game, std::span<const Lamp> vehicles,
-                        std::span<const Lamp> street, float dt) = 0;
+                        std::span<const Lamp> street, std::vector<std::shared_ptr<const LitTile>> tiles, float dt) = 0;
+    virtual bool settled() const = 0; // Knows the light around the driver.
 };
 class Audio {
 public:

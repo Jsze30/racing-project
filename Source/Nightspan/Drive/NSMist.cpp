@@ -31,17 +31,13 @@ void wisp(Geo g, V3 center, V3 across, V3 rise, RGB tintColor, float glow, Surfa
 
 // Project the three radii of a puff onto one eye-facing ellipse. A long
 // wake seen end-on still has a cross section, even directly above a wheel.
-void vapor(Geo g, const Frame* eye, V3 center, V3 span, V3 trail, V3 lift,
+void vapor(Geo g, const Frame& eye, V3 center, V3 span, V3 trail, V3 lift,
            RGB color, float energy, Surface surface) {
-    if (!eye) {
-        wisp(g,center,span,lift+trail,color,energy,surface);
-        return;
-    }
-    const V3 offset = center-eye->origin;
-    const float depth = dot(offset,eye->x);
+    const V3 offset = center-eye.origin;
+    const float depth = dot(offset,eye.x);
     if (depth <= .3f || energy < .001f) return;
     const V3 ray = unit(offset);
-    const V3 lateral = unit(cross(eye->z,ray));
+    const V3 lateral = unit(cross(eye.z,ray));
     const V3 upright = cross(ray,lateral);
     const V3 x{dot(lateral,span),dot(lateral,trail),dot(lateral,lift)};
     const V3 y{dot(upright,span),dot(upright,trail),dot(upright,lift)};
@@ -199,7 +195,7 @@ void crashDebris(Geo g, const Spec& s, const Damage& damage, const Frame& body, 
                 const float reach = 1-(1-t)*(1-t), size = (.22f+.95f*reach)*(.55f+.6f*force);
                 const V3 drift = (along*(rng.range(-1.5f,1.5f)+.10f*sweep)+out*rng.range(.1f,1.3f)+Up*rng.range(.2f,.9f))*reach;
                 const V3 p = V3{b.at.xy(),b.ground+rng.range(.15f,.6f)} + along*rng.range(-.7f,.7f) + drift;
-                vapor(g,&eye,p,along*size,out*size,Up*(.75f*size),0xcfc4b4,
+                vapor(g,eye,p,along*size,out*size,Up*(.75f*size),0xcfc4b4,
                       force*smooth(0,.22f,t)*smooth(1,.22f,t)*lerp(.3f,5.f,daylight)/float(puffs)*1.8f);
             }
         }
@@ -321,59 +317,24 @@ void wheelSpray(std::vector<Puff>& cloud, V3 contact, V3 back, V3 out, float spe
     }
 }
 
-void tireSmoke(Geo g, const Frame* eye, V3 contact, V3 trail, V3 across, V3 outward,
-               double time, int count, int i, float energy) {
-    // A short wake follows the patch without storing particles between
-    // frames. Keep the front wisps low as they pass the cockpit.
-    const bool rear = i >= 2;
-    const float height = rear ? .62f : .23f;
-    for (int j = 0; j < count; ++j) {
-        const float age = cycle(time*2.6 + float(j)/count + .37f*i);
-        const float curl = std::sin(5*age + j*2.4f + i);
-        const float lift = .065f + height*age*(1.25f-.25f*age);
-        const V3 drift = outward*(.06f+.54f*age) + across*(.21f*age*curl);
-        const V3 center = contact + trail*age + drift + Up*lift;
-        const V3 width = across*(.19f+(rear ? .62f : .43f)*age);
-        const V3 stretch = trail*(.12f+.09f*age) + cross(Up,across)*.11f;
-        const V3 rise = Up*lift + across*(.12f*curl);
-        const float fade = smooth(0,.15f,age)*smooth(1,.29f,age);
-        vapor(g,eye,center,width,stretch,rise,0xd5d9df,energy*fade*((rear ? 1.f : .3f)/count));
-    }
-}
-
-void tireMist(Geo g, const City& city, const Vehicle& v, double time, int count, float wet, const Frame* eye, float daylight) {
-    if (v.parking) return;
-    const float proximity = eye ? smooth(60*60,40*40,len2(v.p-eye->origin)) : 1.f;
-    if (!proximity) return;
-    const float speed = len(v.velocity.xy());
+void tireMist(Geo g, const City& city, const Vehicle& v, double time, int count, float wet, const Frame& eye, float daylight) {
+    const float speed = len(v.velocity.xy()), force = smooth(6,28,speed), proximity = smooth(60*60,40*40,len2(v.p-eye.origin));
+    const bool wading = speedway::lakeDepth(v.p.xy()) > 0;
+    if (wading) wet = 1;
+    if (v.parking || !(proximity*force*wet)) return;
     const Spec& s = spec(v.model);
     const V2 forward = dir(v.yaw), lateral = right(forward);
-    const float force = smooth(6,28,speed);
-    const bool wading = speedway::lakeDepth(v.p.xy()) > 0;
-    const V3 light = eye && wet > 0 && force > 0 ? airLight(city,v.p+Up*.6f,daylight) : V3{};
+    const V3 light = airLight(city,v.p+Up*.6f,daylight);
     std::vector<Puff> cloud;
-    if (wading) wet = 1;
-    for (int i = 0; i < 4; i += s.bike ? 2 : 1) {
-        const Wheel& w = v.wheels[i];
-        if (!w.contact) continue;
-        const bool front = i < 2;
-        const bool spray = !front && wet > 0 && force > 0;
-        // Require both breakaway and appreciable sliding speed. High road
-        // speed alone can produce several m/s of slip under normal power.
-        const float scrub = std::max(std::abs(w.slip)/s.slipRatio,
-                                     std::abs(w.slide)/(front ? s.frontSlip : s.rearSlip));
-        const float rearSlip=front ? 0.f : s.bike ?
-            smooth(.08f,.24f,std::abs(w.slide))*smooth(.01f,.15f,v.driftTime) :
-            smooth(.12f,.32f,std::abs(w.slide))*v.accelDemand;
-        float heat = smooth(1.9f-.55f*rearSlip,3.8f-.48f*rearSlip,scrub);
-        if (!spray && !heat) continue;
+    for (int i = 2; i < 4; i += s.bike ? 2 : 1) {
+        if (!v.wheels[i].contact) continue;
         const float side = s.bike ? 0.f : (i%2 ? 1.f : -1.f);
-        const float offset = s.bike ? s.bikeSection(front)*std::sin(v.roll) : .5f*side*s.track;
-        const V2 arm = lateral*offset + forward*((front ? .5f : -.5f)*s.wheelbase);
+        const float offset = s.bike ? s.bikeSection(false)*std::sin(v.roll) : .5f*side*s.track;
+        const V2 arm = lateral*offset + forward*(-.5f*s.wheelbase);
         const V3 patch = v.p + V3{arm,0};
         Hit hit = city.sample(patch,v.road);
         const bool paved = hit.valid() && hit.distance <= hit.halfWidth && std::abs(hit.groundZ-patch.z) < 1.f;
-        // Runways, aprons and garage decks carry smoke and spray without a road.
+        // Runways, aprons and garage decks carry spray without a road.
         if (!paved && (patch.y <= CityEdge || waterAt(patch.xy()))) continue;
         V2 grade = contactGrade(hit);
         if (!paved) hit.groundZ = city.driveHeight(patch,hit,&grade);
@@ -384,32 +345,15 @@ void tireMist(Geo g, const City& city, const Vehicle& v, double time, int count,
         // trails the axle's actual velocity, including yaw and lateral slip.
         auto onRoad = [&](V2 p) { return V3{p,dot(grade,p)}; };
         const V2 velocity = v.velocity.xy()+right(arm)*v.yawRate;
-        const V3 across = onRoad(lateral);
         const V3 contact{v.p.xy()+arm,hit.groundZ};
-        heat *= smooth(.48f,0,moisture);
-        if (heat > 0 && w.load > 0 && std::abs(hit.groundZ-v.p.z) < 1.f) {
-            const V2 axis = dir(v.yaw+w.steer);
-            const float tread = w.omega*(front ? s.frontRadius : s.rearRadius);
-            const float sliding = len(velocity-axis*tread);
-            const float load = sat(w.load*(s.bike ? 2.f : 4.f)/(s.mass*Gravity));
-            heat *= smooth(4,16,sliding)*load*(2.f-load);
-            if (heat > .012f) {
-                // Spinning tread carries smoke rearward even at a standstill.
-                const V2 wake = -velocity*.19f - axis*clamp(.085f*tread,-1.6f,1.6f);
-                const V3 trail = onRoad(wake*(3.8f/std::max(3.8f,len(wake))));
-                const V3 span = onRoad(right(unit(-wake,forward)));
-                // Smoke has to catch the sun or the street lamps to show against the road.
-                tireSmoke(g,eye,contact,trail,span,across*side,time,count,i,heat*proximity*lerp(8.f,36.f,daylight));
-            }
-        }
-        if (!spray || !moisture) continue;
+        if (!moisture) continue;
         const V2 direction = unit(velocity,forward);
         const V3 back = onRoad(-direction);
         const V3 fan = onRoad(right(direction));
-        if (eye) wheelSpray(cloud,contact,back,fan*side,speed,proximity*moisture*force*(wading ? .85f : .12f),wading,
-                            light,v.braking,1-daylight,time,count+count/2,i*57);
+        wheelSpray(cloud,contact,back,fan*side,speed,proximity*moisture*force*(wading ? .85f : .12f),wading,
+                   light,v.braking,1-daylight,time,count+count/2,i*57);
     }
-    if (eye) puffs(g,*eye,cloud);
+    puffs(g,eye,cloud);
 }
 
 // Use the midblock storm grates cut into the curb by roadCurb. A grate
@@ -644,9 +588,8 @@ void roadMist(Mesh& out, const City& city, const Vehicle& player, double time, i
             engineFire({out},city,spec(player.model),player.damage,player.body(),player.velocity,player.yawRate,*eye,time,detail == 0,false,daylight);
     }
     if (std::size_t(player.road) >= city.roads.size()) return;
-    // 24 triangles per wisp, up to four smoking tires, two spray fans
-    // and six drains on High or two on Core. Tunnel pavement stays dry.
-    tireMist({out},city,player,time,detail == 0 ? 8 : 4,wet,eye,daylight);
+    // Two spray fans, and six drains on High or two on Core. Tunnel pavement stays dry.
+    if (eye) tireMist({out},city,player,time,detail == 0 ? 8 : 4,wet,*eye,daylight);
     if (city.roads[player.road].deck != Deck::Tunnel)
         curbSteam({out},city,player.p,time,detail == 0);
 }

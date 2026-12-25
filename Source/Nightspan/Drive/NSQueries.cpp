@@ -798,6 +798,8 @@ float City::tireHeight(V3 p, const Hit& road, float radius) const {
     const Road& span = roads[road.road];
     if (span.maintenanceWalk(road.s) && road.distance>span.halfWidth &&
         road.distance<=span.halfWidth+Road::walkWidth) return road.p.z+Road::walkRise;
+    if (span.lookout() && road.offset>0 && road.distance>span.halfWidth &&
+        road.distance<=span.edgeRadius()) return road.p.z+Road::lookoutRise;
     const bool bare = span.deck!=Deck::Ground || span.kind==Street::Ridge || span.oneWay;
     if (bare && span.kind!=Street::Ramp && road.distance<=span.halfWidth) return ground;
     if (road.distance>QueryMargin) return landHeight(p.xy());

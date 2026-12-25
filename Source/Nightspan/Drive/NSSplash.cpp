@@ -101,7 +101,7 @@ void harborSplash(Geo g, const City& city, const Vehicle& v, const Frame* eye, b
     const V3 nose = v.body().point({.5f*s.length,0,.5f*s.height}), tail = v.body().point({-.5f*s.length,0,.55f*s.height});
     const auto lit = [&](V3 p) {
         const V3 ahead = p-nose, behind = p-tail;
-        const float beam = 3.4f*sat(dot(ahead,forward))/(1+.12f*len2(ahead)), glow = 1.1f*sat(.4f-dot(behind,forward))/(1+6*len2(behind));
+        const float beam = .25f*smooth(-1.5f,2.5f,dot(ahead,forward))/(1+.08f*len2(ahead)), glow = 1.1f*sat(.4f-dot(behind,forward))/(1+6*len2(behind));
         return lerp(low,top,sat((p.z-origin.z)/5.f))+(V3{1,.95f,.86f}*beam+V3{1,.13f,.03f}*glow)*lamps;
     };
     std::vector<Puff> cloud;

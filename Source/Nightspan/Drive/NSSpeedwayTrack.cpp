@@ -122,12 +122,12 @@ Mat racingSurface(float s,float u,const Section& here) {
     if (u<Inner) return mat;
     const float line=fastLine(s,here),turning=sat(here.slope/Oval::turnSlope);
     const float low=u-line,high=u-line-6.5f*turning;
-    float dark=.55f*std::exp(-low*low/11)+.30f*turning*std::exp(-high*high/8);
+    float dark=.82f*std::exp(-low*low/9)+.48f*turning*std::exp(-high*high/7);
     dark*=.82f+.18f*patchy(p,37);
     // Rubber crumbs collect above the line, against the wall.
-    dark=std::max(dark,.22f*turning*smooth(8.4f,10,u));
-    mat.color=mixColor(mat.color,0x34363b,dark);
-    mat.rough+=.08f*dark;
+    dark=std::max(dark,.34f*turning*smooth(8.4f,10,u));
+    mat.color=mixColor(mat.color,0x2c2e32,std::min(dark,.86f));
+    mat.rough-=.05f*dark;
     return mat;
 }
 
@@ -172,7 +172,11 @@ void raceway(Track& t) {
             t.put(here.point(u,raise),unit(V3{-here.side*climb-here.at.tangent.xy()*along,1}),mat);
         };
         loft(across.size(),[&](float s,const Section& here,const Section& after,const Section& before,std::size_t j) {
-            put(here,after,before,across[j],t.lift(.004f),racingSurface(s,across[j],here));
+            Mat mat=racingSurface(s,across[j],here);
+            // The paver's lanes for the asphalt's shader, see laneMark() in NSRoadMesh.cpp. From 10 on nobody keeps to them.
+            mat.glow=12+(across[j]-Inner)*.25f;
+            mat.metal=s/128-2*std::floor(float(first)*pitch/256);
+            put(here,after,before,across[j],t.lift(.004f),mat);
         });
         // The grass bank behind the wall.
         constexpr float fall[]{0,.12f,.5f,1};
@@ -189,8 +193,6 @@ void raceway(Track& t) {
         line(Inner-.32f,.16f,yellow);
         if (t.detail<2) line(Inner-.64f,.16f,yellow);
         line(9.1f,.14f,white);
-        // Seams between the paver's lanes.
-        if (!t.detail) for (float u:{-6.1f,-2.1f,2.1f,6.1f}) line(u,.05f,joint);
     });
 }
 
@@ -383,8 +385,8 @@ void turf(Track& t) {
             (t.cut(keep),...);
             t.fill(sunk,[&](V2 p) {
                 Mat mat=airfieldTurf(p);
-                mat.color=tint(mixColor(mat.color,0x3d5c35,.5f),light ? 1.15f : .8f);
-                mat.glow=(light ? 1.f : .5f)*(.2f+.35f*std::exp(-std::max(0.f,depth(p))/34));
+                mat.color=tint(mixColor(mat.color,0x3d5c35,.5f),light ? 1.04f : .93f);
+                mat.glow=(light ? 1.f : .85f)*(.2f+.35f*std::exp(-std::max(0.f,depth(p))/34));
                 return mat;
             });
             t.outline=whole;

@@ -47,6 +47,8 @@ struct Plot {
     V2 h; // Half size.
     int detail;
     std::vector<Lamp>& lamps; // Only for baking. Their power is a brightness, not lumens.
+    float ceiling=1e9f; // Under a viaduct nothing stands taller than this, and no tree grows.
+    bool covered() const {return ceiling<1e9f;}
     bool draws() const {return !g.mesh.fixturesOnly();}
     bool near() const {return draws() && !detail;}
     V3 on(V2 p,float up=0) const {
@@ -62,15 +64,15 @@ struct Plot {
         lamp(p,high,radius*1.4f,power*2.2f);
         if (draws() && detail<2) lightPool(tilted(p),radius,color,power,detail ? 6 : 14);
     }
-    Plot turned() const {return {g.local({},Pi*.5f),city,{h.y,h.x},detail,lamps};}
-    Plot part(V2 center,V2 half) const {return {g.local({center,0}),city,half,detail,lamps};}
+    Plot turned() const {return {g.local({},Pi*.5f),city,{h.y,h.x},detail,lamps,ceiling};}
+    Plot part(V2 center,V2 half) const {return {g.local({center,0}),city,half,detail,lamps,ceiling};}
     float cut() const { // How far the ring reaches into a corner along the lanes.
         return std::min(h.x,h.y)>=15 ? std::sqrt(Ring*Ring-Lane*Lane*.25f)-Lane*.5f : 0;
     }
     Plot corner(int i) const {
         const V2 w=(h-V2{Lane,Lane}*.5f)*.5f;
         const V2 p{(i==0 || i==3 ? 1.f : -1.f)*(Lane*.5f+w.x),(i<2 ? 1.f : -1.f)*(Lane*.5f+w.y)};
-        return {g.local({p,0},float(i)*Pi*.5f),city,i%2 ? V2{w.y,w.x} : w,detail,lamps};
+        return {g.local({p,0},float(i)*Pi*.5f),city,i%2 ? V2{w.y,w.x} : w,detail,lamps,ceiling};
     }
 };
 
@@ -167,8 +169,8 @@ void tree(Geo g,float height,RGB leaf,bool flowers,Rng rng,int detail) {
     const float lean=rng.range(-.3f,.3f),crown=height*.31f;
     const V3 fork{lean*.4f,0,height*.32f},top{lean,-lean,height*.68f};
     if (detail>=2) {
-        g.bough(top,{crown,0,0},Up*(height*.32f),flowers ? 2 : 0,0xdfeccf);
-        g.bough(top,{0,crown,0},Up*(height*.32f),flowers ? 2 : 1,0xdfeccf);
+        g.bough(top,{crown,0,0},Up*(height*.32f),flowers ? Picture::Bloom : Picture::Crown,0xdfeccf);
+        g.bough(top,{0,crown,0},Up*(height*.32f),flowers ? Picture::Bloom+1 : Picture::Crown+1,0xdfeccf);
         return;
     }
     if (detail) {
@@ -201,8 +203,8 @@ void hedge(const Plot& p,V2 a,V2 b,RGB leaf,float height=.92f) {
     const float pitch=length/float(clumps);
     for (int i=0;i<clumps;++i) {
         const float x=-.5f*length+pitch*(float(i)+.5f);
-        g.bough({x,.27f,height*.55f},{pitch*.70f,0,0},{0,-.10f,height*.53f},i%2,tone);
-        g.bough({x+pitch*.2f,-.27f,height*.55f},{-pitch*.70f,0,0},{0,.10f,height*.53f},(i+1)%2,tone);
+        g.bough({x,.27f,height*.55f},{pitch*.70f,0,0},{0,-.10f,height*.53f},Picture::Shrub+i%2,tone);
+        g.bough({x+pitch*.2f,-.27f,height*.55f},{-pitch*.70f,0,0},{0,.10f,height*.53f},Picture::Shrub+(i+1)%2,tone);
     }
 }
 
@@ -483,8 +485,8 @@ void garden(const Plot& p,Zone zone,const Look& k,Rng rng) {
             const V2 at=cut>0 ? center+dir(lerp(.46f,Pi*.5f-.46f,float(j)/6))*(Ring+.75f)
                               : -c.h+V2{.7f+.5f*float(j%4),.7f+.5f*float(j/4)};
             Geo bed=c.at(at,float(j));
-            bed.bough({0,0,.36f},{.62f,0,0},{0,.16f,.36f},j%2 ? 2 : 0,j%2 ? tone : 0xc9dcb8);
-            bed.bough({0,0,.32f},{0,.56f,0},{.14f,0,.32f},j%2 ? 0 : 2,j%2 ? 0xc9dcb8 : tone);
+            bed.bough({0,0,.36f},{.62f,0,0},{0,.16f,.36f},j%2 ? Picture::Weeds : Picture::Shrub,j%2 ? tone : 0xc9dcb8);
+            bed.bough({0,0,.32f},{0,.56f,0},{.14f,0,.32f},j%2 ? Picture::Tuft : Picture::Weeds,j%2 ? 0xc9dcb8 : tone);
         }
     }
 }
@@ -632,7 +634,7 @@ void sports(const Plot& whole,Zone zone,const Look& k,Rng rng) {
         fence(p,c+V2{s*q.x,gate+Lane},c+V2{s*q.x,q.y},height,rail);
         for (float t:{-1.f,1.f}) {
             const V2 at=c+V2{s*q.x,t*q.y};
-            if (p.detail<2 || s==t) floodlight(p.at(at,heading(c-at)),std::min(12.f,7.5f+f.x*.22f),p.detail);
+            if (p.detail<2 || s==t) floodlight(p.at(at,heading(c-at)),std::min({12.f,7.5f+f.x*.22f,p.ceiling-.7f}),p.detail);
         }
     }
     const Mat timber{0xc98b52,.53f},light=lit(k.glow,2.4f);
@@ -647,8 +649,8 @@ void sports(const Plot& whole,Zone zone,const Look& k,Rng rng) {
             const V2 spot{-float(busy)*(Lane*.5f+1.6f+float(i)*(room-2)/2.4f),mid+trees.range(-.5f,.5f)};
             const float tall=trees.range(5.6f,7.6f);
             const Rng leaves{trees.next()};
-            if (p.detail<2) tree(p.at(spot),tall,k.leaf,false,leaves,p.detail);
-            if (p.near()) kerbs(p,spot,{.9f,.9f});
+            if (p.detail<2 && !p.covered()) tree(p.at(spot),tall,k.leaf,false,leaves,p.detail);
+            if (p.near() && !p.covered()) kerbs(p,spot,{.9f,.9f});
             if (i<2) seat(p.at(spot+V2{-float(busy)*(room-2)/4.8f,-.4f},-Pi*.5f),p.city,timber,light,p.detail ? 2 : 0);
         }
         if (!p.detail) drinks(p.at({-float(busy)*(p.h.x-1.2f),p.h.y-.9f},-Pi*.5f),zone,0);
@@ -656,7 +658,7 @@ void sports(const Plot& whole,Zone zone,const Look& k,Rng rng) {
         seat(p.at(c+V2{float(busy)*(Lane*.5f+2.4f),-q.y+.75f},Pi*.5f),p.city,timber,light,p.detail ? 2 : 0);
         collectionBin(p.at(c+V2{float(busy)*(Lane*.5f+4.4f),-q.y+.6f},Pi*.5f),k.paint,p.detail ? 2 : 0);
     }
-    if (p.h.x>=10) scoreboard(p.at(c+V2{-float(busy)*(Lane*.5f+2.6f),q.y+.05f+(rest>1.2f ? .45f : 0)},-Pi*.5f),k.glow,Rng{rng.next()},p.detail);
+    if (p.h.x>=10 && !p.covered()) scoreboard(p.at(c+V2{-float(busy)*(Lane*.5f+2.6f),q.y+.05f+(rest>1.2f ? .45f : 0)},-Pi*.5f),k.glow,Rng{rng.next()},p.detail);
 }
 
 // ---- Night market ----
@@ -757,11 +759,11 @@ void market(const Plot& p,const Lot& lot,const Look& k,Rng rng) {
                 const float tall=r.range(5.6f,7.2f);
                 const Rng own{r.next()};
                 if (x==nx-1 && y==ny-1) {
-                    if (p.detail<2 || i%2) tree(c.at(hi-V2{.6f,.6f}),tall,k.leaf,true,own,p.detail);
+                    if ((p.detail<2 || i%2) && !p.covered()) tree(c.at(hi-V2{.6f,.6f}),tall,k.leaf,true,own,p.detail);
                 } else if (p.detail>=2) continue;
                 else if (pick<7) tableSet(c.at(at),{0xb98a5a,.6f},pick<2 ? 0 : cloth,k.glow,p.detail);
                 else if (pick<8 && nx*ny>4) stall(c.at(at,float(turn)*Pi*.5f),cloth,0xffd9a0,own,p.detail);
-                else if (pick<9 && nx*ny>4) tree(c.at(at),tall-1,k.leaf,true,own,p.detail);
+                else if (pick<9 && nx*ny>4 && !p.covered()) tree(c.at(at),tall-1,k.leaf,true,own,p.detail);
                 else crates(c.at(at,float(turn)),wood,2,p.detail);
             }
             crates(c.at({c.h.x-.8f,-c.h.y+3.f},r.range(-.4f,.4f)),wood,3,p.detail);
@@ -906,7 +908,7 @@ void bar(Geo g,const Look& k,std::string_view name,int room,int detail) { // Cou
     for (float s:{-1.f,1.f}) g.box({-.1f,s*(.5f*w-.12f),1.5f},{d-.4f,.24f,3},body);
     g.box({.5f*d-.35f,0,.52f},{.6f,w-.4f,1.04f},timber);
     g.box({.5f*d-.32f,0,1.08f},{.84f,w-.3f,.08f},{0xd6d8d2,.25f,.1f});
-    g.interior({.0f,0,1.95f},{0,1,0},room,w-.6f,1.8f,2.8f);
+    g.interior({.0f,0,1.95f},{0,-1,0},room,w-.6f,1.8f,2.8f);
     g.text({2.09f+.5f*d-1.35f,0,3.62f},{0,-1,0},Up,name,letters,lit(k.glow,3.4f),.62f);
     for (int i=0;i<4;++i) g.local({.5f*d+.45f,-1.8f+1.2f*float(i),0}).cone({},{0,0,.72f},.12f,.17f,i%2 ? brushed : timber,6);
 }
@@ -1431,7 +1433,7 @@ void greenhouse(Geo g,Rng rng,int detail) { // The door looks towards +X.
         g.tri({s*l,-w,eave},{s*l,w,eave},{s*l,0,ridge},pane);
         g.box({0,s*1.02f,.72f},{2*l-.4f,.8f,.10f},{0x8a6238,.7f});
         g.box({0,s*.8f,2.02f},{2*l-.5f,.16f,.07f},glow);
-        for (int i=0;i<5;++i) g.bough({-l+.7f+.95f*float(i),s*1.0f,1.08f},{.52f,0,0},{0,.1f*s,.36f},rng.index(2),0xd9c8f2);
+        for (int i=0;i<5;++i) g.bough({-l+.7f+.95f*float(i),s*1.0f,1.08f},{.52f,0,0},{0,.1f*s,.36f},Picture::Shrub+rng.index(2),0xd9c8f2);
     }
 }
 
@@ -1458,7 +1460,7 @@ void bed(const Plot& c,V2 at,V2 half,Rng rng,RGB leaf) {
     for (int row=0;row<rows;++row) for (int i=0;i<plants;++i) {
         const V2 q=at+V2{-half.x+2*half.x*(float(i)+.5f)/float(plants),-half.y+2*half.y*(float(row)+.5f)/float(rows)};
         const float h=(crop==3 ? .62f : .26f)*rng.range(.85f,1.15f);
-        g.bough(c.on(q,h+.08f),{half.x/float(plants)*1.1f,0,0},{0,.10f,h},crop==2 ? 2 : rng.index(2),tone);
+        g.bough(c.on(q,h+.08f),{half.x/float(plants)*1.1f,0,0},{0,.10f,h},crop==2 ? Picture::Weeds : crop==1 ? Picture::Tuft : Picture::Shrub+rng.index(2),tone);
         if (crop==3 && !c.detail) g.beam(c.on(q+V2{.1f,0}),c.on(q+V2{0,.1f},1.9f),.03f,.03f,{0xb08a52,.7f});
     }
 }
@@ -1509,6 +1511,290 @@ void allotments(const Plot& p,const Look& k,Rng rng) {
         globe(c,{-c.h.x+.5f,cut-c.h.y+.8f},k.glow);
         seat(c.at({-c.h.x+.8f,c.h.y-4.2f},Pi),p.city,timber,light,p.detail ? 2 : 0);
         crates(c.at({c.h.x-4.4f-(i%2==first ? 2.6f : 0),c.h.y-1.f},.2f),{0x9a6a3a,.75f},2,p.detail);
+    }
+}
+
+// ---- Under the viaducts ----
+
+// One of the doors of a workshop, seen from +X, with a round light over it.
+void arch(Geo g,float width,float spring,Mat door,bool open,int room,int detail) {
+    const float r=width*.5f;
+    const int steps=detail ? 5 : 10;
+    const Mat rim{0xb9ab92,.75f,0,.05f,Surface::Concrete},pane=lit(0xffcf8e,.8f);
+    for (int i=0;i<steps;++i) {
+        const V2 a=dir(Pi*float(i)/float(steps)),b=dir(Pi*float(i+1)/float(steps));
+        const auto at=[&](V2 d,float reach) {return V3{.05f,d.x*reach,spring+d.y*reach};};
+        g.tri(at({},0),at(a,r),at(b,r),pane);
+        if (detail) continue;
+        g.quad(at(a,r),at(a,r+.34f),at(b,r+.34f),at(b,r),rim);
+        if (i) g.beam(at({},0),at(a,r),.06f,.06f,frameMetal);
+    }
+    if (open) g.interior({.05f,0,spring*.5f},{0,-1,0},room,width,spring,2.6f);
+    else facePanel(g,{.05f,0,spring*.5f},width,spring,door);
+    if (detail) return;
+    const Mat rib{tint(door.color,.72f),.5f,.35f,0,Surface::Metal};
+    if (!open) for (float z=.35f;z<spring;z+=.42f) facePanel(g,{.06f,0,z},width,.07f,rib);
+    for (float s:{-1.f,1.f}) facePanel(g,{.07f,s*(r+.17f),spring*.5f},.34f,spring,rim);
+}
+
+// Two rows of workshops back to back between the piers, each behind its own arch.
+void workshops(const Plot& p,const Look& k,Rng rng) {
+    ground(p,k,{0x6b6d6b,.6f,0,0,Surface::Concrete},false);
+    constexpr std::string_view trades[]{"TYRES","WELDING","BIKES","PAINT","CERAMICS","BOXING","ENGINES","GLASS","JOINERY","BREWERY","PRINT","SIGNS"};
+    constexpr RGB shutters[]{0x2f6f94,0xb8452f,0x3f7a5c,0xd9a03a,0x5a4b86,0x8f9a9c},walls[]{0x8b4c38,0x9a6146,0x75534a};
+    const float height=p.ceiling-.4f,length=2*p.h.x-1.4f,deep=std::clamp(2*p.h.y-11.f,9.f,14.f),yard=p.h.y-deep*.5f;
+    const int units=std::max(1,int(length/5.8f)),first=rng.index(12);
+    const float bay=length/float(units);
+    const Mat brick{walls[rng.index(3)],.85f,0,.05f,Surface::Concrete},trim{tint(brick.color,.62f),.8f,0,.03f,Surface::Concrete};
+    Geo g=p.at({});
+    const bool solid=!g.fixture({length,deep},height);
+    for (float s:{-1.f,1.f}) {
+        Geo front=g.local({0,s*deep*.5f,0},s*Pi*.5f); // X out of the doors, Y along the row.
+        Rng r{rng.next()};
+        if (solid) {
+            facePanel(front,{0,0,height*.5f},length,height,brick);
+            facePanel(front,{.10f,0,height-.22f},length+.2f,.44f,trim);
+            facePanel(front.local({0,length*.5f,0},Pi*.5f),{0,deep*.25f,height*.5f},deep*.5f,height,brick);
+            facePanel(front.local({0,-length*.5f,0},-Pi*.5f),{0,-deep*.25f,height*.5f},deep*.5f,height,brick);
+        }
+        for (int i=0;i<units;++i) {
+            const float y=bay*(float(i)+.5f)-length*.5f;
+            const bool open=r.index(5)<2;
+            const Mat door{shutters[r.index(6)],.5f,.35f,.04f,Surface::Metal};
+            const int trade=(first+i+(s>0 ? 5 : 0))%12,room=8+r.index(4),pick=r.index(6);
+            const V2 mid{s*-y,s*deep*.5f}; // The same place seen from the plot.
+            if (solid && p.detail<2) {
+                Geo unit=front.local({0,y,0});
+                arch(unit,bay-1.7f,2.9f,door,open,room,p.detail);
+                facePanel(unit.local({0,bay*.5f,0}),{.12f,0,height*.5f-.2f},.5f,height-.4f,trim);
+                if (!p.detail) {
+                    unit.box({.16f,0,3.3f},{.16f,3.3f,.72f},dark);
+                    unit.text({.26f,0,3.28f},{0,-1,0},Up,trades[trade],.46f,lit(i%2 ? 0xffd9a0 : k.glow,2.6f),.62f);
+                    unit.box({.35f,0,height-.62f},{.5f,.3f,.12f},frameMetal);
+                    facePanel(unit.local({.35f,0,height-.69f},0,-Pi*.5f),{},.26f,.44f,lit(0xffe2b4,3.4f));
+                }
+            }
+            p.glow(mid+V2{0,s*1.8f},2.9f,open ? 0xffcf94 : 0xffe2b4,open ? .95f : .55f,4.2f);
+            // What waits in front of the doors.
+            if (yard<3.4f) continue;
+            const V2 out=mid+V2{0,s*2.f};
+            if (pick<2 && yard>4.6f) {
+                TrafficCar car;
+                car.style=pick ? 1 : 3;
+                car.color=shutters[(trade+2)%6];
+                parkedCar(p.tilted(mid+V2{0,s*(yard-1.5f)},s>0 ? 0 : Pi),p.city,car,p.detail ? 2 : 0,true);
+            } else if (pick==2) crates(p.at(out+V2{bay*.5f-.6f,-s*1.5f},.2f),{0x9a6a3a,.75f},3,p.detail);
+            else if (pick==3) cableReel(p.at(out+V2{bay*.5f-.7f,-s*1.3f},.6f),p.city,p.detail);
+            else if (pick==4) collectionBin(p.at(out+V2{bay*.5f-.5f,-s*1.5f},s*Pi*.5f),k.paint,p.detail ? 2 : 0);
+        }
+    }
+    if (!solid) return;
+    const V2 h{length*.5f,deep*.5f};
+    g.quad({-h.x,-h.y,height},{h.x,-h.y,height},{h.x,h.y,height},{-h.x,h.y,height},{0x3a3f42,.8f,0,0,Surface::Concrete},{length/4,deep/4});
+    for (float s:{-1.f,1.f}) mural(g.local({s*(h.x+.02f),0,.5f},s>0 ? 0 : Pi),deep-1.2f,height-1.2f,rng.next(),p.detail);
+}
+
+// A quarter pipe that rises towards +X from the origin, with a platform behind its edge.
+void quarterPipe(Geo g,float width,float height,unsigned seed,int detail) {
+    const float run=height*1.2f,platform=1.3f;
+    if (g.fixture({run*.5f+platform,width},height,{run*.75f+platform*.5f,0,0}) || detail>=2) return;
+    const Mat ply{0xb98f62,.5f,0,.05f},side{0x7f8a8e,.7f,0,.03f,Surface::Concrete};
+    const float h=width*.5f;
+    const int steps=detail ? 2 : 6;
+    V3 last{};
+    for (int i=1;i<=steps;++i) {
+        const float a=Pi*.5f*float(i)/float(steps);
+        const V3 next{run*std::sin(a),0,height*(1-std::cos(a))};
+        const V3 y{0,h,0};
+        g.quad(last-y,next-y,next+y,last+y,ply);
+        for (float s:{-1.f,1.f}) {
+            const V3 at=y*s,foot{next.x,0,0},before{last.x,0,0};
+            if (s>0) g.quad(foot+at,before+at,last+at,next+at,side);
+            else g.quad(before+at,foot+at,next+at,last+at,side);
+        }
+        last=next;
+    }
+    g.quad({run,-h,height},{run+platform,-h,height},{run+platform,h,height},{run,h,height},ply);
+    for (float s:{-1.f,1.f}) facePanel(g.local({run+platform*.5f,s*h,height*.5f},s*Pi*.5f),{},platform,height,side);
+    mural(g.local({run+platform,0,0}),width,height,seed,detail);
+    if (detail) return;
+    g.tube({run,-h,height},{run,h,height},.05f,brushed,6);
+    for (float z:{height+.5f,height+1.f}) g.beam({run+platform-.06f,-h,z},{run+platform-.06f,h,z},.05f,.05f,frameMetal);
+    for (float y=-h+.05f;y<=h;y+=(width-.1f)/3) g.beam({run+platform-.06f,y,height},{run+platform-.06f,y,height+1},.05f,.05f,frameMetal);
+}
+
+void skatePark(const Plot& p,const Look& k,Rng rng) {
+    ground(p,k,{0x9a9c98,.45f,0,0,Surface::Concrete},false);
+    constexpr RGB paints[]{0xe2543f,0x2f8fc4,0xf0b132,0x3fa56e,0x7d5bc0,0xe67fa6};
+    const int shift=rng.index(6);
+    const auto color=[&](int i) {return Mat{paints[(shift+i)%6],.55f,0,.10f,Surface::Concrete};};
+    if (p.detail<2) { // Rounds of paint run across the whole floor.
+        const int steps=p.detail ? 12 : 30;
+        const float r=std::min(p.h.y-.6f,8.f);
+        arc(p,{-p.h.x*.42f,0},0,r,0,Tau,steps,color(0),.010f);
+        arc(p,{p.h.x*.42f,0},r*.62f,r,0,Tau,steps,color(1),.012f);
+        arc(p,{p.h.x*.42f,0},0,r*.34f,0,Tau,steps,color(2),.012f);
+        p.lay({0,0},{1.1f,2*p.h.y-.6f},color(3),.014f);
+    }
+    const Mat concrete{0xaeb1ad,.5f,0,.04f,Surface::Concrete},edge=brushed;
+    for (int i=0;i<4;++i) {
+        const Plot c=p.corner(i);
+        const unsigned seed=rng.next();
+        if (i%2==0) {
+            const float high=1.5f+.3f*float(seed%3);
+            quarterPipe(c.at({c.h.x-high*1.2f-1.4f,0}),2*c.h.y-.3f,high,seed,p.detail);
+            // A low ledge to slide along.
+            Geo ledge=c.at({-c.h.x+2.8f,.2f*c.h.y});
+            if (!ledge.fixture({4.4f,.7f},.45f) && p.detail<2) {
+                block(ledge,{},{4.4f,.7f,.45f},concrete);
+                if (!p.detail) ledge.beam({-2.2f,-.35f,.45f},{2.2f,-.35f,.45f},.06f,.06f,edge);
+            }
+        } else {
+            // Up, across and down again, with a rail along the flat top.
+            const float width=std::min(2*c.h.x-.6f,4.2f),high=.9f,flat=1.6f,run=2.5f;
+            Geo box=c.at({});
+            if (!box.fixture({width,2*flat},high) && p.detail<2) {
+                for (float s:{-1.f,1.f}) {
+                    Geo half=box.local({},s*Pi*.5f); // X along the run.
+                    const float w=width*.5f;
+                    half.quad({flat+run,-w,.01f},{flat+run,w,.01f},{flat,w,high},{flat,-w,high},color(4));
+                    half.quad({0,-w,high},{flat,-w,high},{flat,w,high},{0,w,high},concrete);
+                    for (float e:{-1.f,1.f}) {
+                        const V3 a{0,e*w,0},b{flat+run,e*w,0},u{flat,e*w,high},v{0,e*w,high};
+                        if (e>0) half.quad(b,a,v,u,color(5));
+                        else half.quad(a,b,u,v,color(5));
+                    }
+                }
+                if (!p.detail) {
+                    box.tube({0,-flat,high+.55f},{0,flat,high+.55f},.05f,edge,6);
+                    for (float y:{-flat+.3f,0.f,flat-.3f}) box.beam({0,y,high},{0,y,high+.55f},.05f,.05f,edge);
+                }
+            }
+        }
+        globe(c,{-c.h.x+.5f,-c.h.y+.5f},k.glow,3.8f);
+    }
+}
+
+// Buses rest on both sides of a lane, as their drivers left them.
+void busYard(const Plot& p,const Look& k,Rng rng) {
+    ground(p,k,{0x666b6e,.5f,0,0,Surface::Asphalt},false);
+    const bool both=p.h.y>=12.4f;
+    const float room=p.h.x-Lane*.5f,nose=both ? p.h.y-8.9f : p.h.y-8.7f;
+    const int bays=int(room/3.6f);
+    const float pitch=room/float(bays);
+    for (float s:{1.f,-1.f}) {
+        if (s<0 && !both) break;
+        for (float e:{-1.f,1.f}) for (int i=0;i<=bays;++i) {
+            const float x=e*(Lane*.5f+pitch*float(i));
+            if (p.near()) p.lay({x,s*(nose+4.2f)},{.12f,8.4f},yellow,.013f);
+            const unsigned seed=rng.next();
+            if (i==bays || seed%5==0) continue;
+            // Some have backed in, and few stop right at the line.
+            const bool back=(seed>>12)%3==0;
+            const float stop=nose+.07f*float((seed>>16)%8);
+            Geo bus=p.at({x+e*pitch*.5f,s*(back ? stop+8.2f : stop)},(back ? s : -s)*Pi*.5f);
+            if (!bus.fixture({8.2f,2.5f},seed&2 ? 4.25f : 3.05f,{-4.1f,0,0})) nightBus(bus,seed,p.detail);
+        }
+        for (float e:{-1.f,1.f}) p.glow({e*room*.6f,s*(nose-2)},6.5f,0xffe6bd,.55f,5);
+        globe(p,{-Lane*.5f+.5f,s*(p.h.y-.6f)},k.glow,4.2f);
+        globe(p,{Lane*.5f-.5f,s*(p.h.y-.6f)},k.glow,4.2f);
+    }
+    if (!both) for (float e:{-1.f,1.f}) collectionBin(p.at({e*(p.h.x-1.4f),-p.h.y+.7f},Pi*.5f),k.paint,p.detail ? 2 : 0);
+}
+
+// Everything sorted into bays between walls of concrete blocks.
+void sortingYard(const Plot& p,const Look& k,Rng rng) {
+    ground(p,k,{0x6d6f6c,.65f,0,0,Surface::Concrete},false);
+    constexpr RGB bales[]{0xb89f78,0x9fb4be,0x7f8a8e,0x9a6a3a,0x4f8f6a,0xc9c4b4};
+    const Mat blocks{0x9a9c96,.8f,0,.03f,Surface::Concrete};
+    for (int i=0;i<4;++i) {
+        const Plot c=p.corner(i);
+        Rng r{rng.next()};
+        const float width=2*c.h.x,deep=std::min(2*c.h.y-.4f,4.6f),back=c.h.y-.35f;
+        const int bays=std::max(1,int(width/4.1f));
+        const float bay=width/float(bays);
+        const unsigned painter=r.next();
+        Geo wall=c.at({0,back},Pi*.5f);
+        if (!wall.fixture({.6f,width},2.4f) && p.detail<2) {
+            block(wall,{},{.6f,width,2.4f},blocks);
+            mural(wall.local({.31f,0,.1f}),width-.4f,2.2f,painter,p.detail);
+        }
+        for (int j=0;j<=bays;++j) {
+            Geo side=c.at({-c.h.x+.3f+(width-.6f)*float(j)/float(bays),back-deep*.5f});
+            if (!side.fixture({.6f,deep-.6f},1.8f) && p.detail<2) block(side,{},{.6f,deep-.6f,1.8f},blocks);
+        }
+        for (int j=0;j<bays;++j) {
+            const Mat stock{bales[r.index(6)],.85f,0,.03f};
+            const int nx=std::max(1,int((bay-.9f)/1.25f)),high=1+r.index(3);
+            const float reach=std::min(deep-1.2f,2.4f);
+            Geo pile=c.at({-c.h.x+.3f+(width-.6f)*(float(j)+.5f)/float(bays),back-.4f-reach*.5f});
+            if (pile.fixture({float(nx)*1.25f,reach},.95f*float(high))) continue;
+            if (p.detail) {
+                block(pile,{},{float(nx)*1.2f,reach,.95f*float(high)},stock);
+                continue;
+            }
+            for (int z=0;z<high;++z) for (int x=0;x<nx;++x) for (int y=0;y<2-(z==high-1 && z ? 1 : 0);++y) {
+                const Mat one{tint(stock.color,r.range(.8f,1.12f)),stock.rough,0,stock.glow};
+                block(pile.local({1.25f*(float(x)+.5f-.5f*float(nx)),reach*(.26f-.52f*float(y)),.95f*float(z)},r.range(-.05f,.05f)),{},{1.15f,reach*.48f,.9f},one);
+            }
+        }
+        // An open skip where the bays leave room for it.
+        if (2*c.h.y-deep>4 && !(i%2)) {
+            Geo skip=c.at({.2f*c.h.x,-c.h.y+1.7f});
+            if (!skip.fixture({5.6f,2.3f},1.7f) && p.detail<2) {
+                block(skip,{},{5.6f,2.3f,1.7f},{k.paint,.55f,.3f,.03f,Surface::Metal});
+                skip.cone({0,0,1.65f},{0,0,2.1f},1.6f,.3f,{0x6b4a36,.85f},p.detail ? 5 : 9,false);
+            }
+        }
+        c.glow({0,back-deep-.6f},5,0xffe2b0,.70f,6);
+        globe(c,{-c.h.x+.5f,-c.h.y+.5f},0xffe2b0,4.2f);
+    }
+}
+
+// Slabs from a site to the street, with a low light every few steps.
+void footpath(const Plot& p,const Look& k) {
+    p.lay({},p.h*2,{0x9c9484,.7f,0,0,Surface::Concrete},.008f,3);
+    if (p.detail==2) return;
+    for (float s:{-1.f,1.f}) line(p,{-p.h.x,s*(p.h.y-.1f)},{p.h.x,s*(p.h.y-.1f)},.2f,stone,.011f);
+    const int lights=int(p.h.x/3);
+    for (int i=0;i<lights;++i) {
+        const V2 foot{(float(i)+.5f-.5f*float(lights))*6,(i%2 ? 1.f : -1.f)*(p.h.y+.2f)};
+        p.glow(foot,3.2f,k.glow,.55f,.6f);
+        if (!p.near()) continue;
+        const Geo at=p.at(foot);
+        block(at,{},{.14f,.14f,.34f},dark);
+        block(at,{0,0,.34f},{.18f,.18f,.12f},lit(k.glow,2.2f));
+    }
+}
+
+// Ferns, stones and a lit path where it is too dark for lawn.
+void shadeGarden(const Plot& whole,const Look& k,Rng rng) {
+    const Plot p=whole.h.y>whole.h.x ? whole.turned() : whole;
+    ground(p,k,{0x8b8375,.85f,0,0,Surface::Rock},false);
+    const float path=1.7f,bed=(p.h.y-path)-.4f;
+    const Mat timber{0xc98b52,.53f},light=lit(k.glow,2.4f),rock{0x7d8387,.85f,0,.02f,Surface::Rock};
+    for (float s:{-1.f,1.f}) {
+        const V2 mid{0,s*(path+bed*.5f+.1f)},half{p.h.x-.5f,bed*.5f};
+        if (p.detail<2) p.lay(mid,half*2,soil,.016f);
+        kerbs(p,mid,half);
+        const int plants=int(half.x*half.y*.55f);
+        for (int i=0;i<plants && p.draws() && p.detail<2;++i) {
+            const V2 at=mid+V2{rng.range(-1.f,1.f)*(half.x-.7f),rng.range(-1.f,1.f)*(half.y-.6f)};
+            const float size=rng.range(.55f,1.15f);
+            const RGB tone=mixColor(k.leaf,rng.index(3) ? 0xffffff : 0xd8c07a,rng.range(.3f,.6f));
+            const V2 turn=dir(rng.range(0,Pi))*size;
+            Geo fern=p.at(at);
+            fern.bough({0,0,size*.55f},{turn,0},Up*(size*.62f),i%2,tone);
+            if (!p.detail) fern.bough({0,0,size*.55f},{right(turn),0},Up*(size*.62f),(i+1)%2,tone);
+        }
+        for (int i=0;i<3;++i) {
+            const V2 at=mid+V2{half.x*(-.6f+.6f*float(i))+rng.range(-1.5f,1.5f),rng.range(-.4f,.4f)*half.y};
+            const float r=rng.range(.5f,.9f);
+            Geo boulder=p.at(at,rng.range(0,Pi));
+            if (!boulder.fixture({1.5f*r,1.2f*r},r*.8f) && p.detail<2) boulder.ellipsoid({0,0,r*.2f},{r,.8f*r,.7f*r},rock,p.detail ? 5 : 8,p.detail ? 3 : 5);
+            if (s>0 || i==1) globe(p,{half.x*(-.7f+.7f*float(i)),s*(path+.15f)},k.glow,2.6f);
+        }
+        seat(p.at({s*half.x*.35f,s*(path-.5f)},s*Pi*-.5f),p.city,timber,light,p.detail ? 2 : 0);
     }
 }
 
@@ -1594,7 +1880,7 @@ void carPark(const Plot& whole,Zone zone,const Look& k,Rng rng) {
             Rng r{rng.next()};
             const float front=aisle+s*Lane*.5f,head=front+s*bay; // Bays run from front to head.
             const float x0=e>0 ? Lane*.5f : -Lane*.5f-span,x1=x0+span;
-            const bool roof=row==covered || (modules>1 && row==(covered+modules*2+1)%(modules*4)),ev=row==covered || row==charging;
+            const bool roof=!p.covered() && (row==covered || (modules>1 && row==(covered+modules*2+1)%(modules*4))),ev=row==covered || row==charging;
             const int busy=22+r.index(42);
             ++row;
             if (p.detail>=2 && !roof && e>0) { // A band of roofs stands for the cars.
@@ -1632,13 +1918,13 @@ void carPark(const Plot& whole,Zone zone,const Look& k,Rng rng) {
             if (p.detail<2) p.lay(island,{ends-.2f,bay},{industrial ? soil.color : turf.color,.9f,0,.30f,Surface::Rock},.036f);
             kerbs(p,island,{ends*.5f-.1f,bay*.5f});
             if (row%2) globe(p,island,k.glow,4.2f);
-            else if (!roof && (p.detail<2 || row%4==0)) tree(p.at(island),tall,k.leaf,false,leaves,p.detail);
+            else if (!roof && !p.covered() && (p.detail<2 || row%4==0)) tree(p.at(island),tall,k.leaf,false,leaves,p.detail);
             if (verge>.7f) { // What is left between the rows is planted.
                 const V2 green{(x0+x1)*.5f,head+s*verge*.5f};
                 if (p.detail<2) p.lay(green,{span,verge-.1f},turf,.012f);
                 kerbs(p,green,{span*.5f,verge*.5f-.08f});
                 hedge(p,{x0+.6f,green.y-(verge>3 ? s*(verge*.5f-.6f) : 0)},{x1-.6f,green.y-(verge>3 ? s*(verge*.5f-.6f) : 0)},k.leaf,.85f);
-                for (int i=0;i<int(span/6) && verge>3;++i) {
+                for (int i=0;i<int(span/6) && verge>3 && !p.covered();++i) {
                     const V2 spot{x0+span*(float(i)+.5f)/float(int(span/6))+r.range(-.6f,.6f),green.y+s*verge*.14f};
                     const float high=r.range(5.6f,7.8f);
                     const Rng crown{r.next()};
@@ -1649,15 +1935,15 @@ void carPark(const Plot& whole,Zone zone,const Look& k,Rng rng) {
         }
     }
     const float edge=-p.h.y+module*.5f+Lane*.5f;
-    parkingSign(p.at({p.h.x-.5f,edge+.55f}),k,free,p.detail);
+    parkingSign(p.at({p.h.x-.5f,edge+.55f}).local({0,0,std::min(0.f,p.ceiling-6.7f)}),k,free,p.detail);
     if (!p.detail) for (int i=0;i<3;++i) apronPiece(p.at({-p.h.x+1.f+.9f*float(i),edge+.35f}),Fixture::Cone,0,0);
     for (float s:{-1.f,1.f}) if (p.h.x>14 && p.detail<2) {
-        floodlight(p.at({s*(Lane*.5f+.4f),s*(p.h.y-.4f)},s>0 ? -Pi*.5f : Pi*.5f),8.5f,p.detail);
+        floodlight(p.at({s*(Lane*.5f+.4f),s*(p.h.y-.4f)},s>0 ? -Pi*.5f : Pi*.5f),std::min(8.5f,p.ceiling-.7f),p.detail);
         p.glow({0,s*(p.h.y-7)},9,0xdcebff,.50f,8);
     }
 }
 
-enum class Kind {Garden,Sports,Market,Basins,Terrace,Containers,Scrap,Playground,Allotments};
+enum class Kind : std::uint8_t {Garden,Sports,Market,Basins,Terrace,Containers,Scrap,Playground,Allotments,Workshops,Skate,Buses,Sorting,Shade,Path}; // The last six only under a viaduct.
 Kind kindOf(Zone zone,int roll) { // Roll runs from 0 to 99.
     const auto pick=[roll](std::initializer_list<std::pair<Kind,int>> shares) {
         int sum=0;
@@ -1703,7 +1989,7 @@ void bake(Mesh& mesh,std::size_t first,const City& city,const std::vector<Lamp>&
 void placeGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
     std::vector<Lamp> lamps;
     const auto first=out.mesh.vertices.size();
-    const Plot place{{out.mesh,pose(lot.base,lot.yaw)},city,lot.size*.5f,detail,lamps};
+    const Plot place{{out.mesh,pose(lot.base,lot.yaw)},city,lot.size*.5f,detail,lamps,lot.beneath ? lot.height : 1e9f};
     const auto key=[](float m) {return std::uint32_t(std::lround(m*4));};
     Rng rng{mixBits(lot.seed^key(lot.base.x)*73856093u^key(lot.base.y)*19349663u)};
     const Look look=lookOf(lot.zone);
@@ -1711,7 +1997,7 @@ void placeGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
     const Rng rest{rng.next()};
     for (float s:{-.5f,.5f}) place.lamp({place.h.x+6,s*place.h.y},7,20,.9f); // The street's own light on what faces it.
     if (lot.use==Lot::Use::Parking) carPark(place,lot.zone,look,rest);
-    else switch (kindOf(lot.zone,roll)) {
+    else switch (lot.beneath ? static_cast<Kind>(lot.variant) : kindOf(lot.zone,roll)) {
     case Kind::Garden: garden(place,lot.zone,look,rest); break;
     case Kind::Sports: sports(place,lot.zone,look,rest); break;
     case Kind::Market: market(place,lot,look,rest); break;
@@ -1721,8 +2007,161 @@ void placeGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
     case Kind::Scrap: scrapYard(place,lot.zone,look,rest); break;
     case Kind::Playground: playground(place,look,rest); break;
     case Kind::Allotments: allotments(place,look,rest); break;
+    case Kind::Workshops: workshops(place,look,rest); break;
+    case Kind::Skate: skatePark(place,look,rest); break;
+    case Kind::Buses: busYard(place,look,rest); break;
+    case Kind::Sorting: sortingYard(place,look,rest); break;
+    case Kind::Shade: shadeGarden(place,look,rest); break;
+    case Kind::Path: footpath(place,look); break;
     }
     bake(out.mesh,first,city,lamps);
+}
+
+void mural(Geo g,float width,float height,unsigned seed,int detail) {
+    constexpr RGB sets[][5]{{0x1f3b57,0xe2703a,0xf2c14e,0xf4ead2,0x3f8f8a},{0x2b2d42,0xd94f5c,0xf6bd60,0x84a59d,0xf7ede2},
+                            {0x14532d,0xf59e0b,0xf8f1dc,0x2a9d8f,0xb5432e},{0x3d2c5e,0xe76f91,0x6cc5d9,0xf9d56e,0xf3efe6}};
+    const auto& set=sets[seed%4];
+    const auto tone=[&](int i) {return Mat{set[i%5],.8f,0,.05f,Surface::Concrete};};
+    const float w=width*.5f;
+    if (detail>=2) return facePanel(g,{0,0,height*.5f},width,height,tone(int(seed>>4)));
+    float depth=0;
+    // A shape on the wall, seen from +X. Its corners run from the viewer's lower left the other way round.
+    const auto fan=[&](V2 c,float r,float from,float to,int steps,Mat m) {
+        for (int i=0;i<steps;++i) {
+            const V2 a=c+dir(lerp(from,to,float(i)/float(steps)))*r,b=c+dir(lerp(from,to,float(i+1)/float(steps)))*r;
+            g.tri({depth,c.x,c.y},{depth,a.x,a.y},{depth,b.x,b.y},m);
+        }
+    };
+    const auto layer=[&] {depth+=.012f;};
+    const int fine=detail ? 4 : 9;
+    facePanel(g,{0,0,height*.5f},width,height,tone(0));
+    layer();
+    switch ((seed>>3)%3) {
+    case 0: { // Quarter rounds on a grid, each turned its own way.
+        const int ny=std::max(1,int(std::lround(width/1.5f))),nz=std::max(1,int(std::lround(height/1.5f)));
+        const V2 cell{width/float(ny),height/float(nz)};
+        const float r=std::min(cell.x,cell.y);
+        for (int y=0;y<ny;++y) for (int z=0;z<nz;++z) {
+            const unsigned n=mixBits(seed+unsigned(y*31+z*7));
+            const V2 lo{-w+cell.x*float(y),cell.y*float(z)};
+            if (n%4) facePanel(g,{depth,lo.x+cell.x*.5f,lo.y+cell.y*.5f},cell.x,cell.y,tone(int(n>>3)%5));
+            const int turn=int(n>>8)%4;
+            const V2 corner=lo+V2{turn==1 || turn==2 ? cell.x : 0.f,turn>1 ? cell.y : 0.f};
+            depth+=.012f;
+            fan(corner,r,float(turn)*Pi*.5f,float(turn+1)*Pi*.5f,std::max(2,fine/2),tone(int(n>>5)%5+1));
+            depth-=.012f;
+        }
+        break;
+    }
+    case 1: { // A sun behind rows of hills.
+        const float r=std::min(w*.7f,height*.36f),x=(seed&64 ? .25f : -.25f)*w;
+        for (int i=0;i<3;++i) {
+            fan({x,height*.56f},r*(1-.28f*float(i)),0,Tau,2*fine,tone(i+1));
+            layer();
+        }
+        for (int row=0;row<3;++row) {
+            const float base=height*(.46f-.15f*float(row)),rise=height*.16f;
+            const int peaks=std::max(1,int(width/2.4f)+row%2);
+            const float pitch=width/float(peaks);
+            for (int i=0;i<peaks;++i) {
+                const float a=-w+pitch*float(i);
+                g.tri({depth,a,base},{depth,a+pitch,base},{depth,a+pitch*(row%2 ? .38f : .62f),base+rise},tone(row+2));
+            }
+            facePanel(g,{depth,0,base*.5f},width,base,tone(row+2));
+            layer();
+        }
+        break;
+    }
+    default: { // Rainbows shoulder to shoulder.
+        const int bows=std::max(1,int(std::lround(width/std::max(2.2f,height*.8f))));
+        const float pitch=width/float(bows);
+        for (int j=0;j<2;++j) for (int i=0;i<bows;++i) {
+            const V2 foot{-w+pitch*(float(i)+.5f),height*.5f*float(1-j)};
+            for (int ring=0;ring<4;++ring) {
+                fan(foot,std::min(pitch*.5f,height*.48f)*(1-.23f*float(ring)),0,Pi,fine,tone(ring+1+i+j));
+                depth+=.012f;
+            }
+            depth-=.048f;
+        }
+    }
+    }
+}
+
+// Go along every raised road and give the ground between its piers to what a city keeps there. Neighbouring
+// bays share a use. Taller things stay out where the deck comes down, and the reserve of every other road holds.
+void viaductLots(const OpenLand& land) {
+    struct Beneath {Lot::Use use; std::uint8_t kind; float least,most,height; int share;};
+    const auto parking=[](int share) {return Beneath{Lot::Use::Parking,0,16,44,4.9f,share};};
+    const auto works=[](Works kind,float height,int share) {return Beneath{Lot::Use::Works,std::uint8_t(kind),19,19,height,share};};
+    const auto court=[](Kind kind,int share) {
+        constexpr auto use=Lot::Use::Court;
+        const auto id=std::uint8_t(kind);
+        switch (kind) {
+        case Kind::Sports: return Beneath{use,id,16,29,5.9f,share};
+        case Kind::Market: return Beneath{use,id,20,29,6.6f,share};
+        case Kind::Workshops: return Beneath{use,id,20,29,6.f,share};
+        case Kind::Skate: return Beneath{use,id,16,29,4.f,share};
+        case Kind::Buses: return Beneath{use,id,16,36,4.4f,share};
+        case Kind::Sorting: return Beneath{use,id,16,36,4.4f,share};
+        default: return Beneath{use,std::uint8_t(Kind::Shade),8,29,2.8f,share};
+        }
+    };
+    const auto mix=[&](Zone zone)->std::vector<Beneath> {
+        switch (zone) {
+        case Zone::Lantern: return {court(Kind::Market,35),court(Kind::Workshops,25),court(Kind::Sports,20),parking(20)};
+        case Zone::WestQuay: return {parking(30),court(Kind::Skate,20),court(Kind::Workshops,20),court(Kind::Sports,15),court(Kind::Shade,15)};
+        case Zone::Breakwater: return {works(Works::Trailers,4.2f,40),court(Kind::Workshops,25),court(Kind::Sorting,25),parking(10)};
+        case Zone::Kiln: return {court(Kind::Workshops,30),court(Kind::Sorting,25),works(Works::Trailers,4.2f,20),court(Kind::Buses,15),parking(10)};
+        case Zone::Helix: return {parking(35),court(Kind::Buses,20),court(Kind::Sports,20),court(Kind::Skate,10),court(Kind::Shade,15)};
+        case Zone::Northline: return {parking(30),court(Kind::Sports,25),court(Kind::Shade,20),court(Kind::Workshops,15),court(Kind::Skate,10)};
+        case Zone::Highbank: return {court(Kind::Shade,45),parking(35),court(Kind::Sports,20)};
+        default: return {parking(40),court(Kind::Sports,20),court(Kind::Skate,15),court(Kind::Buses,15),court(Kind::Shade,10)};
+        }
+    };
+    std::vector<Lot> placed;
+    for (const Road& road:land.city.roads) {
+        if (road.deck!=Deck::Viaduct) continue;
+        const float pitch=road.kind==Street::Ramp ? 32.f : 38.f,reach=road.halfWidth+14; // Between two piers, see supports().
+        for (float s=0;s<=road.length();s+=pitch) {
+            const V3 deck=road.at(s);
+            const V2 axis=unit(road.tangent(s).xy()),side=right(axis);
+            const float headroom=deck.z-road.girder(deck.z)-.9f-.6f-land.city.landHeight(deck.xy());
+            if (headroom<2.8f || waterAt(deck.xy())) continue;
+            const std::vector<Beneath> uses=mix(zoneAt(deck.xy()));
+            const auto patch=mixBits(unsigned(cellCoord(deck.x*.9f)+64)*73856093u^unsigned(cellCoord(deck.y*.9f)+64)*19349663u);
+            std::size_t first=0;
+            for (int draw=int(patch%100);first+1<uses.size() && (draw-=uses[first].share)>=0;) ++first;
+            for (std::size_t i=0;i<=uses.size();++i) {
+                const Beneath use=i<uses.size() ? uses[(first+i)%uses.size()] : court(Kind::Shade,0);
+                if (use.height>headroom) continue;
+                for (float width:{44.f,36.f,29.f,22.f,16.f,9.f}) {
+                    if (width<use.least || width>use.most+4) continue;
+                    // Planting also takes half a bay.
+                    for (float shift:{0.f,-.5f,.5f}) for (float off=0;off+width*.5f<=reach;off=off>0 ? -off : 3-off) {
+                        if (shift!=0 && i<uses.size()) break;
+                        const V2 size{shift==0 ? pitch-6 : .5f*pitch-6,std::min(width,use.most)};
+                        const bool across=use.use==Lot::Use::Works;
+                        Lot lot{{{deck.xy()+axis*(shift*(.5f*pitch))+side*off,0},across ? V2{size.y,size.x} : size,heading(axis)+(across ? Pi*.5f : 0),use.height,Fixture::Solid,use.kind}};
+                        lot.use=use.use;
+                        lot.beneath=true;
+                        lot.seed=mixBits(unsigned(std::lround(lot.base.x*4))*73856093u^unsigned(std::lround(lot.base.y*4))*19349663u);
+                        if (land.place(lot,.3f)) placed.push_back(lot);
+                    }
+                }
+            }
+        }
+    }
+    // Trucks and customers need a lane to the street, everyone else a path.
+    for (const Lot& site:placed) {
+        const auto kind=static_cast<Kind>(site.variant);
+        const bool walk=site.use==Lot::Use::Court && (kind==Kind::Sports || kind==Kind::Skate || kind==Kind::Shade);
+        if (std::min(site.size.x,site.size.y)<(walk ? 12.f : 7.f)) continue;
+        Lot way{{{},{0,walk ? 2.6f : 6.4f},0,2.2f,Fixture::Solid,std::uint8_t(walk ? Kind::Path : Kind::Garden)}};
+        way.use=walk ? Lot::Use::Court : Lot::Use::Alley;
+        way.beneath=true;
+        way.seed=mixBits(site.seed);
+        land.connect(site,way);
+    }
 }
 
 } // namespace night

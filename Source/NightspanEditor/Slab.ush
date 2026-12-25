@@ -1,0 +1,55 @@
+// Concrete that faces the sky: stains, cracks, rain and what the gutter collects. Place is the world in meters.
+// Silt rises from 0 at the edge of the road to 1 at the curb and is 0 everywhere else.
+float Cloud = max(Marks.b, 0.36); // The oil drops stay on the road.
+float Shade = lerp(1.0, (1.0 + 0.95 * (Cloud - 0.5)) * (1.0 - 0.22 * Marks.g), Level);
+float3 Slab = Base * Shade * (1.0 - 0.42 * Wet * Level);
+float Gloss = Rough * (1.0 - 0.45 * Wet * Level);
+float Bare = 1.0;
+float Drift = Silt + 2.0 * (Cloud - 0.5);
+float Sharp = max(fwidth(Drift), 0.02);
+float Pixel = max(length(ddx(Place)), length(ddy(Place)));
+[branch] if (Silt > 0.004) {
+    float Sand = smoothstep(0.30, 0.62, Drift + 1.6 * (Rough - 0.46));
+    Slab = lerp(Slab, float3(0.110, 0.088, 0.062) * lerp(1.0, 0.42, Wet) * (0.7 + 0.6 * Cloud), 0.85 * Sand);
+    Gloss = lerp(Gloss, lerp(0.92, 0.5, Wet), Sand);
+
+    // Water stands at the curb and ends in a sharp line.
+    float Pool = Wet * saturate(0.5 + (Drift - 0.52) / Sharp);
+    Slab *= 1.0 - 0.45 * Pool;
+    Gloss = lerp(Gloss, 0.05, Pool);
+    Bare = 1.0 - Pool;
+
+    // Leaves of 6 cm lie where the water left them. From afar only their color remains.
+    float Seen = saturate(2.0 - Pixel / 0.022);
+    float Heap = saturate(1.6 * Drift - 0.75);
+    float3 Mean = float3(0.082, 0.047, 0.020);
+    float Cover = 0.30 * Heap;
+    float3 Leaves = Mean;
+    [branch] if (Seen > 0.0) {
+        float Found = 0.0;
+        float3 Color = Mean;
+        for (int Layer = 0; Layer < 2; ++Layer) {
+            float2 Net = Place / 0.075 + Layer * float2(0.37, 0.61);
+            float2 Cell = floor(Net);
+            float3 Seed = frac(float3(Cell.xyx + 71.0 * Layer) * float3(0.1031, 0.1030, 0.0973));
+            Seed += dot(Seed, Seed.yzx + 33.33);
+            float4 Dice = frac(float4(Seed.x + Seed.y, Seed.x + Seed.z, Seed.y + Seed.z, Seed.x * 1.7 + Seed.y) *
+                               float4(Seed.z, Seed.y, Seed.x, Seed.z));
+            float2 Turn;
+            sincos(6.2832 * Dice.x, Turn.x, Turn.y);
+            float2 Spot = Net - Cell - 0.5 - 0.24 * (Dice.yz - 0.5);
+            Spot = float2(dot(Spot, Turn.yx), dot(Spot, float2(-Turn.x, Turn.y)));
+            float Edge = (0.17 + 0.06 * Dice.z) * (1.0 - Spot.x * Spot.x / 0.15) - abs(Spot.y);
+            float Leaf = saturate(0.5 + Edge * 0.075 / max(Pixel, 0.002)) * step(Dice.w, 0.9 * Heap);
+            float3 Hue = lerp(float3(0.045, 0.026, 0.013), float3(0.200, 0.108, 0.030), Dice.y * Dice.y * Dice.y);
+            Color = lerp(Color, Hue * (0.75 + 0.5 * saturate(9.0 * abs(Spot.y))), Leaf);
+            Found = max(Found, Leaf);
+        }
+        Cover = lerp(Cover, Found, Seen);
+        Leaves = lerp(Mean, Color, Seen);
+    }
+    Slab = lerp(Slab, Leaves * lerp(1.0, 0.55, Wet), Cover);
+    Gloss = lerp(Gloss, lerp(0.75, 0.28, Wet), Cover);
+}
+Finish = float2(Gloss, Bare);
+return Slab;

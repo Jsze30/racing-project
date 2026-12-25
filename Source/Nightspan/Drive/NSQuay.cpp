@@ -1064,7 +1064,8 @@ void plantedPier(Geo g,bool flowering,Rng rng,int detail) {
     if (detail==2) {
         V3 center{.18f,-.33f,height-.36f};
         g.cone({0,0,-.05f},center,.2f,.095f,bark,3,false);
-        g.ellipsoid(center,{2.67f,2.45f,1.62f},{leaf,.57f,0,.12f},6,2);
+        for (int i=0;i<2;++i) g.bough(center,{dir(phase+Pi*.5f*float(i))*2.6f,0},Up*1.7f,
+                                      (flowering ? Picture::Bloom : Picture::Crown)+i,mixColor(leaf,0xffffff,.72f));
         return;
     }
     for (float side:{-1.f,1.f})

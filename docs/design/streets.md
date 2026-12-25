@@ -63,6 +63,18 @@ Carry the starting dash phase through each cut, adding unwrapped local distance 
 Filter edges over one pixel and sample original arrows and bars from the junction mask.
 Use the same paint footprint for tire surface queries regardless of visual filtering.
 
+## Wear
+
+A road photo that is even in itself turns into plain grey a few meters away, because its 5 mm stones average out there.
+[Road.ush](../../Source/NightspanEditor/Road.ush) therefore shows coarser copies of the same stones as soon as a pixel covers more than one of them.
+Every asphalt vertex carries its lane and its station, so wheel tracks, oil drops, tar and repairs follow the lanes through each bend.
+Mark open ground, junctions and lots with lane 0, where nobody keeps to a line.
+From one map of 128 × 12.8 m come sealed cracks, open cracks, repairs and stains, so nothing repeats within one view of the chase camera.
+Polish both wheel tracks dark and smooth, bleach the stones between them and leave dust toward the curb.
+The race track keeps the seams of the paver but no wheel tracks, and its groove stays with the racing line.
+Lay the runways in slabs of 6.4 m with black rubber in the landing zones and keep asphalt on their shoulders.
+Let the gutter collect sand and leaves at the curb, and after rain water with a sharp edge, in [Slab.ush](../../Source/NightspanEditor/Slab.ush).
+
 ## Barricades
 
 Close each street course on both sides with one line that `buildBarricades` lays when the city is built, and leave open only the road behind a sprint grid and beyond its finish.
@@ -93,6 +105,14 @@ Sweep one bore per direction through the northern tunnel, allowing 10 m between 
 Widen the shell for any additional graph width and maintain 5 m vertical clearance above the highest pavement under every fixture.
 Join vertical walls to a shallow vaulted soffit, close the terrain cut with flared concrete wing walls and mask exterior light inside the lining.
 Use pale tile on the lower 2 m, dark acoustic panels overhead and recessed service doors beside the walk.
+
+## Under the raised roads
+
+Give the ground under every viaduct a use that suits its district: parking, bus and trailer yards, markets, workshops in arches, sports and skate courts, sorting bays or planting.
+[Place each site](../../Source/Nightspan/Drive/NSPlaces.cpp) in the bay between two piers after everything else, so nothing that already stands moves.
+Keep it below the girders and off courses, crossings, garage doors and the run-up, flight and landing of every jump.
+Lay worn asphalt under the deck in the city and gravel in the harbor and on the hills, then lead a lane or a footpath from the site to the nearest street it can reach in a straight line.
+Paint murals on two thirds of the piers one can walk up to and a colored foot with a number on the others.
 
 ## Lighting and distance budgets
 

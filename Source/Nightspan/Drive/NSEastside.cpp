@@ -3,12 +3,6 @@
 namespace night {
 namespace {
 
-// What stands on a works site, kept in Lot::variant.
-enum class Works : std::uint8_t {
-    Stacks, Terminal, Trailers, Cars, Bays, Shed, Tank, Sphere, Silos, Heap, Scrap, Panels, Glasshouse,
-    Substation, Turbines, Chimney, Cooling, Wagons, Crane, Slipway, Racks, Dish
-};
-
 constexpr Mat Iron{0x2a3138,.55f,.45f}, Pale{0xd9ded9,.46f,.12f}, Safety{0xe0a52e,.48f,.2f};
 constexpr Mat Cement{0x8d918e,.72f,0,0,Surface::Concrete};
 constexpr Mat Amber=lit(0xffbd72,3), Cool=lit(0xd3e8ff,4), Red=lit(0xff3022,8), Line{0xe3b04a,.55f,0,.05f,Surface::Marking};
@@ -198,19 +192,31 @@ void trailers(Geo g,const Lot& lot,int detail) {
         if (n%6==0) continue;
         const RGB color=n&64 ? 0xd6d7d0u : Paints[(n>>8)%std::size(Paints)];
         const Mat skin{color,.45f,.15f,.05f};
-        hall(g,{-2.2f,y,1.15f},{13.6f,2.5f,2.8f},skin,skin,4,.16f);
+        // Vans, tankers and flat beds with a box, none of them parked quite in line.
+        const bool tanker=(n>>20)%6==0,flat=(n>>20)%6==1,coupled=n&128;
+        Geo t=g.local({coupled ? 0.f : .18f*float((n>>24)%9),y,0});
+        if (tanker) t.tube({-8.9f,0,2.35f},{4.5f,0,2.35f},1.2f,steel(n&64 ? 0xc9ced1 : 0x8fa0a8,.3f),detail ? 8 : 16);
+        else if (flat) hall(t,{-3.6f,0,1.25f},{BoxLength*.8f,BoxWidth,BoxHeight*.95f},skin,skin,4,.16f);
+        else hall(t,{-2.2f,0,1.15f},{13.6f,2.5f,2.8f},skin,skin,4,.16f);
         if (detail==2) continue;
-        g.box({-2.2f,y,.85f},{13.2f,1.1f,.4f},Iron);
-        g.box({-6.4f,y,.5f},{3.6f,2.4f,.95f},{0x15181b,.8f});
-        for (float s:{-1.f,1.f}) sheet(g,{-9.02f,y+s*.95f,1.35f},{-1,0,0},.3f,.14f,lit(0xff2a1c,2));
-        if (n&128) {
-            g.box({6.2f,y,2.05f},{2.2f,2.4f,2.5f},lacquer(Paints[(n>>12)%std::size(Paints)]));
-            g.box({5.6f,y,.55f},{3.6f,2.2f,.95f},{0x15181b,.8f});
-            sheet(g,{7.32f,y,2.6f},{1,0,0},2.1f,.9f,glass());
+        t.box({-2.2f,0,flat ? 1.05f : .85f},{13.4f,flat ? 2.4f : 1.1f,flat ? .3f : .4f},Iron);
+        t.box({-9.f,0,.95f},{.12f,2.3f,.34f},Iron);
+        for (float s:{-1.f,1.f}) {
+            t.box({-9.08f,s*.95f,.97f},{.08f,.36f,.2f},{0xa31a12,.3f,0,.5f});
+            for (float x:{-7.6f,-6.4f,-5.2f}) t.tube({x,s*.8f,.5f},{x,s*1.22f,.5f},.5f,rubber(),detail ? 8 : 12);
         }
-        if (detail) continue;
+        if (coupled) {
+            t.box({6.2f,0,2.05f},{2.2f,2.4f,2.5f},lacquer(Paints[(n>>12)%std::size(Paints)]));
+            t.box({5.4f,0,.85f},{3.8f,1.1f,.4f},Iron);
+            sheet(t,{7.32f,0,2.6f},{1,0,0},2.1f,.9f,glass());
+            for (float s:{-1.f,1.f}) for (float x:{4.4f,6.5f}) t.tube({x,s*.8f,.5f},{x,s*1.22f,.5f},.5f,rubber(),detail ? 8 : 12);
+        }
+        if (detail || tanker || flat) continue;
+        // Two doors with their bars at the back.
+        sheet(t,{-9.02f,0,2.5f},{-1,0,0},.05f,2.6f,Iron);
+        for (float z:{-.8f,-.35f,.35f,.8f}) sheet(t,{-9.03f,z,2.5f},{-1,0,0},.06f,2.5f,Pale);
         const auto name=Lines[(n>>16)%std::size(Lines)];
-        for (float s:{-1.f,1.f}) words(g,{-2.2f,y+s*1.27f,2.75f},{0,s,0},name,1.15f,lettering(color));
+        for (float s:{-1.f,1.f}) words(t,{-2.2f,s*1.27f,2.75f},{0,s,0},name,1.15f,lettering(color));
     }
 }
 
@@ -226,7 +232,7 @@ void newCars(Geo g,const City&,const Lot& lot,int detail) {
             const RGB paint=Paints[(batch+unsigned(i/6))%std::size(Paints)];
             const V3 p{x+s*2.5f,pitch*(i+.5f-.5f*n),0};
             if (detail) hall(g,p+Up*.3f,{4.3f,1.8f,.95f},lacquer(paint),glass());
-            else trafficShell(g.local(p),int(batch%2)*3,paint,2);
+            else trafficShell(g.local(p),{.id=int(batch%997)+1,.color=paint,.style=int(batch%2)*3},2);
         }
     }
 }
@@ -497,7 +503,9 @@ void glasshouse(Geo g,const Lot& lot,int detail) {
     const int spans=std::max(1,int(lot.size.x/9));
     const float step=lot.size.x/spans;
     if (g.fixture(lot.size,eave) || g.mesh.loose) return;
-    const Mat pane{color,.2f,.1f,.62f},roof{color,.2f,.1f,.42f},end{color,.2f,.1f,.5f};
+    // Dark glass by day, the same glow as before at night.
+    const RGB dim=tint(color,.53f); // A quarter of the light.
+    const Mat pane{dim,.2f,.1f,2.5f},roof{dim,.2f,.1f,1.7f},end{dim,.2f,.1f,2.f};
     for (float s:{-1.f,1.f}) {
         sheet(g,{s*lot.size.x*.5f,0,eave*.5f},{s,0,0},lot.size.y,eave,pane);
         sheet(g,{0,s*h,eave*.5f},{0,s,0},lot.size.x,eave,end);
@@ -1021,7 +1029,7 @@ void carPark(Geo g,float top,float half,float length,int detail) {
                 const RGB paint=Paints[(seed>>8)%std::size(Paints)];
                 const V3 p{1+stall*(i+.5f),s*(.5f*wide-3.1f),z};
                 if (detail) hall(g,p+Up*.3f,{1.8f,4.3f,.95f},lacquer(paint),glass());
-                else trafficShell(g.local(p,s*Pi*.5f),seed&16 ? 3 : 0,paint,2);
+                else trafficShell(g.local(p,s*Pi*.5f),{.id=int(seed%997)+1,.color=paint,.style=seed&16 ? 3 : 0},2);
             }
         }
     }
@@ -1144,22 +1152,7 @@ void busDepot(Geo g,float top,float half,float length,int detail) {
             const unsigned seed=mixBits(unsigned(i*13)+(s>0 ? 5u : 90u));
             if (detail<2 && i%2) lightPool(g.local({x,face+s*2.5f,0}),6,0xffe6bd,.6f,10);
             if (seed%6==0) continue; // Out on the night line.
-            // Local X looks out of the bay.
-            Geo bus=g.local({x,face-s*1.1f,0},s*Pi*.5f);
-            const bool tall=seed&2;
-            const float roof=tall ? 4.25f : 3.05f;
-            const RGB paint=seed&4 ? 0xb4372c : seed&8 ? 0x2f5f8c : 0xe0a52e;
-            hall(bus,{-4.1f,0,.35f},{8.2f,2.5f,roof-.35f},{paint,.35f,.25f,.06f},{0xe6e2d6,.5f},4,.25f);
-            sheet(bus,{.02f,0,1.7f},{1,0,0},2.3f,1.2f,glass());
-            if (tall) sheet(bus,{.02f,0,3.45f},{1,0,0},2.3f,1.05f,seed&16 ? lit(0xffdcae,1.f) : glass());
-            if (detail==2) continue;
-            for (float a:{-.95f,.95f}) bus.box({.04f,a,.75f},{.08f,.32f,.2f},lit(0xfff3d8,2.4f));
-            for (float d:{-1.f,1.f}) sheet(bus,{-3.6f,d*1.27f,1.85f},{0,d,0},6.6f,.9f,lit(0xffdcae,.45f));
-            if (detail) continue;
-            const char line[3]{char('1'+seed%9),char('0'+(seed>>8)%10),0};
-            sheet(bus,{.03f,0,2.6f},{1,0,0},1.5f,.42f,Iron);
-            words(bus,{.06f,0,2.6f},{1,0,0},line,.4f,lit(0xffb83a,3.4f));
-            for (float d:{-1.f,1.f}) bus.tube({-1.7f,d*1.05f,.48f},{-1.7f,d*1.3f,.48f},.48f,rubber(),12);
+            nightBus(g.local({x,face-s*1.1f,0},s*Pi*.5f),seed,detail);
         }
     }
     for (float s:{-1.f,1.f}) {
@@ -1499,6 +1492,34 @@ float eastLanding(Geo g,const City& city,const Cell& cell,const Jump& j,int deta
         case 24: if (mine(.5f*to.length)) ballastStore(place,top,half,to.length,detail); break;
     }
     return near+to.length;
+}
+
+void nightBus(Geo g,unsigned seed,int detail) {
+    const bool tall=seed&2;
+    const float roof=tall ? 4.25f : 3.05f;
+    const RGB paint=seed&4 ? 0xb4372c : seed&8 ? 0x2f5f8c : 0xe0a52e;
+    hall(g,{-4.1f,0,.35f},{8.2f,2.5f,roof-.35f},{paint,.35f,.25f,.06f},{0xe6e2d6,.5f},4,.25f);
+    sheet(g,{.02f,0,1.7f},{1,0,0},2.3f,1.2f,glass());
+    if (tall) sheet(g,{.02f,0,3.45f},{1,0,0},2.3f,1.05f,seed&16 ? lit(0xffdcae,1.f) : glass());
+    sheet(g,{-8.22f,0,1.8f},{-1,0,0},2.1f,.9f,glass());
+    if (tall) sheet(g,{-8.22f,0,3.4f},{-1,0,0},2.1f,.8f,glass());
+    if (detail==2) return;
+    for (float a:{-.95f,.95f}) {
+        g.box({.04f,a,.75f},{.08f,.32f,.2f},lit(0xfff3d8,2.4f));
+        g.box({-8.24f,a,.85f},{.08f,.22f,.42f},Mat{0x8c1712,.3f});
+    }
+    for (float d:{-1.f,1.f}) {
+        const Mat pane=seed&32 ? lit(0xffdcae,.45f) : glass();
+        for (float z:{1.85f,3.45f}) if (z<2 || tall) {
+            sheet(g,{-3.95f,d*1.27f,z},{0,d,0},7.3f,.9f,pane);
+            for (int i=1;i<6;++i) sheet(g,{-.3f-7.3f*i/6,d*1.285f,z},{0,d,0},.12f,.9f,Iron);
+        }
+        for (float x:{-1.7f,-6.4f}) g.tube({x,d*1.05f,.48f},{x,d*1.3f,.48f},.48f,rubber(),detail ? 8 : 12);
+    }
+    if (detail) return;
+    const char line[3]{char('1'+seed%9),char('0'+(seed>>8)%10),0};
+    sheet(g,{.03f,0,2.6f},{1,0,0},1.5f,.42f,Iron);
+    words(g,{.06f,0,2.6f},{1,0,0},line,.4f,lit(0xffb83a,3.4f));
 }
 
 void worksGeometry(Tile& out,const City& city,const Lot& lot,int detail) {

@@ -8,7 +8,9 @@ namespace night {
 // Surface ordinals also select landscape and sign textures in the two render paths.
 enum class Surface : std::uint8_t {
     Plain, Asphalt, Concrete, FacadeA, FacadeB, Metal, Marking,
-    Glass, Water, Letters, Paint, Rubber, Spill, Sky, Display, Shade, Interior, Foliage, Rock, Count
+    Glass, Water, Letters, Paint, Rubber, Spill, Sky, Display, Shade, Interior, Foliage, Rock,
+    Pane, // Glass one can look through, from the outside only. Shelter says how much it darkens what is behind.
+    Count
 };
 using RGB=std::uint32_t;
 struct Mat {
@@ -33,10 +35,17 @@ constexpr Mat torn(RGB color,float light,float opacity,float body,float tear) {
     m.shelter=std::uint8_t(255*sat(opacity));
     return m;
 }
+// The light around the driver is known on a grid of this many points across and up, this many meters apart.
+inline constexpr int LightAcross=128,LightUp=32;
+inline constexpr float LightStep=4;
 RGB tint(RGB color,float amount);
 RGB mixColor(RGB a,RGB b,float t);
 
 struct Vertex {V3 p,n; V2 uv; Mat mat;};
+// The foliage sheet holds four pictures in a row. The first name starts four sprays, the tufts stand alone and the others are pairs.
+namespace Picture {
+inline constexpr int Spray=0, Bloom=4, Limb=6, Shrub=8, Tuft=10, Weeds=11, Crown=12, Spruce=14;
+}
 struct Mesh {
     std::vector<Vertex> vertices;
     std::vector<std::uint32_t> indices;
@@ -78,7 +87,7 @@ struct Geo {
     // Local read direction runs from the viewer's left to right. Face normal = cross(Up,read).
     // Campaigns in order: Saltglass, Wakebell, Helix, Three Ladles, Rimehook, Vesper, Fathomfold, Kite.
     void poster(V3 center,V3 read,int campaign,float width,float height,float power=5.f);
-    // Half extents in the plane of a branch. Atlas quadrants 0/1 are green, 2 blossom, 3 fir.
+    // Half extents in the plane of a branch. It grows from the middle of its lower edge, see Picture.
     void bough(V3 center, V3 across, V3 rise, int image, RGB tone);
     void leafCluster(V3 center, V3 radius, float wind, RGB tintColor, Rng rng, int detail, bool flowering=false);
     // Office, housing, retail and civic room backdrops, four variants per row.
@@ -147,6 +156,7 @@ void garageRoom(Tile& out,const City& city,const Lot& lot,int detail); // Where 
 const Mesh& showCar(std::size_t index); // One of four parked models, thinned out for the back of a room. At its wheels' height.
 void campaignGeometry(Tile& out,const Lot& lot,int detail);
 void quayGeometry(Tile& out,const City& city,const Cell& cell,int detail);
+void ridgeStone(Geo g,float side,int detail); // One of the marker stones on the lookout's walk.
 void ridgeWalkGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void launchGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 struct DeckPaint {Mat road,shell,soffit,trim,glow;}; // The finish of a ramp's landing deck.
@@ -163,8 +173,12 @@ void quayLamp(Geo g,int detail); // The arm reaches out along -Y.
 void gardenBench(Geo g,Zone zone,Rng rng,int detail); // 8.4 m along X, planted at both ends. The street's people come and wait here.
 // A fir on open ground. The pass asks for its own number of whorls and a root down to the hillside.
 void fir(Geo g,V3 base,float h,int detail,Rng& source,int passLayers=0,float drop=0);
+// Grass or a bush that reaches `size` to every side. Nothing to hit.
+void clump(Geo g,V3 foot,float size,int image,Rng& rng,int detail);
 void broadleaf(Geo g,float h,Rng rng,int detail,RGB leaf,bool flowering=false); // A park tree, rooted at the origin.
 void greenGeometry(Tile& out,const City& city,const Lot& lot,int detail);
+void nightBus(Geo g,unsigned seed,int detail); // Its nose at the origin, 8.2 m long and 4.25 m tall at most.
+void mural(Geo g,float width,float height,unsigned seed,int detail); // Painted on a wall, seen from +X, its foot at the origin.
 void worksGeometry(Tile& out,const City& city,const Lot& lot,int detail);
 void eastsideMotion(Mesh& out,const City& city,V3 observer,double time,int detail,float daylight); // Steam and the yard cranes at work.
 void steamColumn(Geo g,V3 mouth,V3 eye,double time,float radius,float rise,int count,float energy,float daylight);
@@ -271,7 +285,7 @@ void exhaust(Geo body,const Vehicle& v,double time);
 void nitroJet(Tile& out,const Vehicle& v,const Frame& eye,double time);
 void crashDebris(Geo g,const Spec& s,const Damage& damage,const Frame& body,V3 motion,RGB paint,const Frame& eye,double time,bool high,float daylight);
 // One soft puff with its three half axes, turned to the eye if there is one.
-void vapor(Geo g,const Frame* eye,V3 center,V3 span,V3 trail,V3 lift,RGB color,float energy,Surface surface=Surface::Spill);
+void vapor(Geo g,const Frame& eye,V3 center,V3 span,V3 trail,V3 lift,RGB color,float energy,Surface surface=Surface::Spill);
 void streak(Geo g,V3 center,V3 ray,V3 velocity,float depth,float glow,RGB color=0xc8e1f5); // A drop or an ember in flight.
 // A torn puff that faces the eye, drawn out by its reach. Grain picks its place in the noise, and scale is repeats per meter.
 // Relief is how much brighter it is on top than below.
@@ -295,8 +309,8 @@ void movingParts(Geo g,const Vehicle& v,bool dark); // In body frame. The tail l
 // In body frame, without the lit lamps. Detail 0 leaves out the wheels, 1 is the same car with them, 2 and 3 are plainer.
 void trafficBody(Mesh& shell,LooseParts& off,const TrafficCar& car,int detail);
 void trafficLamps(Mesh& out,const TrafficCar& car,double time,float spread); // In body frame. Spread runs from 0 near to 1 far away.
-void trafficShell(Geo g,int style,RGB color,int detail,Mesh* hood=nullptr); // Includes fixed wheels at distance.
-const Mesh& trafficWheel(int style,bool failed=false);
+void trafficShell(Geo g,const TrafficCar& car,int detail); // One that never moves, on its wheels.
+const Mesh& trafficWheel(const TrafficCar& car,bool failed=false);
 void trafficWreck(Geo g,const City& city,const TrafficCar& car,const Frame& body,const Frame& eye,double time,int detail,float daylight);
 Lamp fireLight(const Spec& s,const Damage& damage,const Frame& body,double time,bool traffic);
 void engineFire(Geo g,const City& city,const Spec& s,const Damage& damage,const Frame& body,V3 motion,float yawRate,

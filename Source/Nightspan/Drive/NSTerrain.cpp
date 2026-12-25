@@ -2,6 +2,7 @@
 #include "NSSkyport.h"
 #include "NSSpeedway.h"
 #include <map>
+#include <numeric>
 
 namespace night {
 namespace {
@@ -89,29 +90,22 @@ void glints(Geo g,V2 center,V2 across,float width,float depth,RGB color,int coun
     }
 }
 
+void outcrop(Geo g,float width,float depth,float height,Rng& source,int detail,float shelter=0);
+
+// Loose rock tipped along the coast. The foot of it stays in the splash zone.
 void riprap(Geo g,float length,int detail,Rng& rng) {
-    int count=std::max(1,int(length/(detail==2 ? 5 : 2.6f)));
+    const int count=std::max(1,int(length/(detail==2 ? 5 : 2.6f)));
     for (int i=0;i<count;++i) {
-        float size=rng.range(2.5f,4.8f);
-        V3 peak{length*(i+.5f)/count,rng.range(-2.f,-.4f),size*rng.range(.8f,1.45f)};
-        V3 foot{peak.x,-1.2f,-.6f};
-        RGB stone=mixColor(0x53626b,0x949589,rng.value());
-        // Carry the bedding over the crest. The foot stays in the splash zone.
-        V2 origin=g.frame.point(foot).xy()*.4f;
-        origin={std::floor(origin.x),std::floor(origin.y)};
-        auto uv=[&](V3 p) { return g.frame.point(p).xy()*.4f-origin; };
-        auto top=g.vertex(peak,Up,uv(peak),bedrock(tint(stone,1.12f),.54f));
-        Mat wet=bedrock(tint(stone,.56f),.22f);
-        for (int j=0;j<5;++j) {
-            V2 radial=dir(j*Tau/5);
-            V3 p=foot+V3{radial*size,0};
-            g.vertex(p,{radial,.41f},uv(p),wet);
-        }
-        for (int j=0;j<5;++j) g.face(top+1+j,top+1+(j+1)%5,top);
+        const float size=rng.range(2.5f,4.8f),y=rng.range(-2.f,-.4f),height=size*rng.range(.8f,1.45f);
+        Rng shape{rng.next()};
+        outcrop(g.local({length*(float(i)+.5f)/float(count),y-size*.9f,-.6f},Pi+shape.range(-.4f,.4f)),
+                size*.62f,size*.74f,height*.62f,shape,detail);
+        if (detail) continue;
+        const float small=size*shape.range(.22f,.36f);
+        outcrop(g.local({length*(float(i)+shape.range(.7f,1.3f))/float(count),y-size*shape.range(.9f,1.3f),-.6f},shape.range(0,Tau)),
+                small,small*.8f,small*1.2f,shape,detail);
     }
 }
-
-void outcrop(Geo g,float width,float depth,float height,Rng& source,int detail,float shelter=0);
 
 // Armour stone on the bank around the reclaimed island: blocks bedded in courses down to the tide.
 void armourStone(Geo g,float length,int detail,Rng& rng) {
@@ -122,7 +116,8 @@ void armourStone(Geo g,float length,int detail,Rng& rng) {
         const float t=(row+.5f)/(detail ? 2 : 3);
         for (int i=0;i<count;++i) {
             const float width=pitch*rng.range(.42f,.66f),depth=width*rng.range(.6f,.95f);
-            const V3 foot{length*(i+rng.range(.2f,.8f))/count,-Bank*t-depth,lerp(Shelf-.35f,-.5f,t)-.2f};
+            const float fall=sat(t+rng.range(-.13f,.13f)); // Tipped, not laid in rows.
+            const V3 foot{length*(i+rng.range(.1f,.9f))/count,-Bank*fall-depth,lerp(Shelf-.35f,-.5f,fall)-.2f};
             outcrop(g.local(foot,Pi+rng.range(-.5f,.5f)),width,depth,width*rng.range(.5f,.85f),rng,detail);
         }
     }
@@ -357,7 +352,8 @@ bool openCut(Geo g,const City& city,const Cell& cell,V2 lo,V2 hi,int detail) {
     return false;
 }
 
-bool hasClearance(const City& city,V2 p) {
+// Trees keep away from the road, grass and bushes only from the pavement.
+bool hasClearance(const City& city,V2 p,bool low=false) {
     if (launchRoom(p,3)) return false;
     int x=cellCoord(p.x),y=cellCoord(p.y);
     auto bucket=city.nearby.find(cellKey(x,y));
@@ -366,7 +362,7 @@ bool hasClearance(const City& city,V2 p) {
             const Road& r=city.roads[span.road];
             V2 a=r.path[span.segment].xy(),d=r.path[span.segment+1].xy()-a;
             V2 closest=a+d*sat(dot(p-a,d)/std::max(.001f,len2(d)));
-            float radius=std::min(16.f,r.halfWidth+9);
+            const float radius=low ? r.halfWidth+2 : std::min(16.f,r.halfWidth+9);
             if (len2(closest-p)<radius*radius) return false;
         }
     }
@@ -374,7 +370,7 @@ bool hasClearance(const City& city,V2 p) {
         for (int i=x-1;i<=x+1;++i) {
             auto near=city.cells.find(cellKey(i,j));
             if (near==city.cells.end()) continue;
-            for (Span span : near->second.spans) {
+            if (!low) for (Span span : near->second.spans) {
                 const Road& road=city.roads[span.road];
                 if (road.kind==Street::Ridge && len2(p-road.path[span.segment].xy())<27*27)
                     return false;
@@ -392,28 +388,54 @@ bool hasClearance(const City& city,V2 p) {
     return true;
 }
 
-// The stem of the fir cutout sits at bottom center. Narrow the tips
-// without cropping the needles along either edge of the atlas quadrant.
-void firFan(Geo g,V3 fork,V3 across,V3 peak,V3 tip,RGB color) {
-    g.panel(peak-tip,peak+tip,fork+across,fork-across,{color,.67f,0,.18f,Surface::Foliage},
-            {.504f,.504f},{.996f,.504f},{.996f,.996f},{.504f,.996f});
+// A limb seen from above. It leaves the trunk level and hangs under its own weight.
+// A limb that hangs has a bend, the short ones near the top are straight.
+void firLimb(Geo g,V3 joint,V3 limb,V3 spread,RGB color,int image,int parts) {
+    const V2 uv{(image%4)*.25f+.002f,(image/4)*.25f+.002f};
+    const auto start=static_cast<std::uint32_t>(g.mesh.vertices.size());
+    const float reach=len(limb);
+    const V3 up=unit(cross(limb,spread)*(cross(limb,spread).z<0 ? -1.f : 1.f)+limb*.5f);
+    for (int i=0;i<=parts;++i) {
+        const float t=float(i)/float(parts);
+        const V3 spine=joint+limb*t+Up*(reach*(.10f*std::sin(Pi*t)-.10f*t*t));
+        for (int side:{0,1})
+            g.vertex(spine+spread*(side ? 1.f : -1.f),up,uv+V2{.246f*float(side),.246f*(1-t)},
+                     {tint(color,.52f+.58f*t),.67f,0,.18f,Surface::Foliage});
+        if (!i) continue;
+        const auto v=start+std::uint32_t(2*i);
+        g.face(v-2,v-1,v+1);
+        g.face(v-2,v+1,v);
+    }
 }
 
-// Looking uphill, the woody spine is visible below the lowest sprays.
-// A smaller shoot turns out of the plane of the hanging branch.
-void firLimb(Geo g,V3 joint,V3 limb,V3 spread,RGB color,Mat bark) {
-    float radius=len(limb);
-    V3 collar=Up*(radius*.033f)+spread*.028f;
-    g.tri(joint-collar,joint+collar,joint+limb*.56f,bark);
-    V3 fork=joint+limb*.12f;
-    firFan(g,fork,spread*.87f,joint+limb,spread*.63f,color);
-    V3 shoot=joint+limb*.32f;
-    V3 wing{spread.xy()*.29f,-std::copysign(radius*.185f,spread.z)};
-    V3 tip=joint+limb*.92f+V3{spread.xy()*.61f,radius*.12f};
-    firFan(g,shoot,wing,tip,wing*.53f,tint(color,1.12f));
+// A whole plant on one upright sheet through its stem. Its leaves face away from the stem, so sheets that cross there
+// are lit alike.
+void plantSheet(Geo g,V3 foot,V3 peak,V3 across,int image,RGB color) {
+    const V2 uv{(image%4)*.25f+.002f,(image/4)*.25f+.002f};
+    const auto start=static_cast<std::uint32_t>(g.mesh.vertices.size());
+    for (int top:{0,1}) for (int side:{0,1})
+        g.vertex((top ? peak : foot)+across*(side ? 1.f : -1.f),unit(across)*(side ? .85f : -.85f)+Up*.6f,
+                 uv+V2{.246f*float(side),top ? 0.f : .246f},{tint(color,top ? 1.06f : image==Picture::Tuft ? .98f : .78f),.67f,0,.18f,Surface::Foliage});
+    g.face(start,start+1,start+3);
+    g.face(start,start+3,start+2);
 }
 
 } // namespace
+
+// Grass or a bush of a size, on pictures that cross at the root.
+void clump(Geo g,V3 foot,float size,int image,Rng& rng,int detail) {
+    const float turn=rng.range(0,Pi),lean=rng.range(-.12f,.12f);
+    const bool grass=image==Picture::Tuft;
+    if (!grass && !detail && size>.75f) {
+        g.leafCluster(foot+Up*(.46f*size),{size,size,.72f*size},0,mixColor(0x4f6b38,0x7a7f45,rng.value()),Rng{rng.next()},0);
+        return;
+    }
+    const RGB tone=tint(grass ? mixColor(0xe9f0d8,0xf0dfae,rng.value()) : mixColor(0x96b09a,0xbfccac,rng.value()),rng.range(.82f,1.12f));
+    for (int i=0;i<(grass ? 2 : 3);++i) {
+        const V2 across=dir(turn+Pi*float(i)/(grass ? 2.f : 3.f));
+        plantSheet(g,foot-Up*(.12f*size),foot+V3{across*(lean*size),(grass ? 2.f : 1.45f)*size},{across*size,0},image,tone);
+    }
+}
 
 // Keep the trunk on one axis through the crest, even when the distant
 // mesh drops the road bank and the root must reach the hillside below.
@@ -431,71 +453,38 @@ void fir(Geo g,V3 base,float h,int detail,Rng& source,int passLayers,float drop)
         V3 contact=base+axis*(.6f/h);
         float diameter=2*trunkRadius*(leader.z-contact.z)/(leader.z-root.z);
         g.fixture({diameter,diameter},base.z-root.z+std::min(2.4f,h*skirt),{contact.xy(),root.z});
-        if (!passLayers) return;
-    }
-    Mat bark{0x403733,.77f,0,0,Surface::Concrete};
-    if (!detail && passLayers) {
-        // Pass placement counts faces. The top two whorls save eight,
-        // split evenly between the stem here and the two lowest whorls.
-        bark.color=mixColor(0x3b3532,0x605043,shade);
-        g.cone(root,leader,trunkRadius,0,bark,5,false);
-        for (int i=0;i<2;++i) {
-            V3 knot=base+axis*(skirt*(.51f+.29f*i+.09f*shade));
-            V3 stub{dir(angle+2.38f*i)*(1.65f+shade+.53f*i),shade-.71f*i};
-            V3 collar=Up*(trunkRadius*.21f);
-            g.tri(knot-collar,knot+collar,knot+stub*trunkRadius,bark);
-        }
-    } else if (!detail) g.cone(root,leader,trunkRadius,0,bark,3,false);
-    else {
-        V3 foot{dir(angle)*trunkRadius,0};
-        g.tri(root-foot,root+foot,leader,bark);
-        foot={right(foot.xy()),0};
-        g.tri(root-foot,root+foot,leader,bark);
-    }
-    if (detail==2) {
-        RGB needles=mixColor(0x284543,0x4b6759,shade);
-        for (int i=0;i<3;++i) {
-            float t=i*.275f;
-            V3 arm{dir(angle+i*1.31f)*(width*(1-.82f*t)),0};
-            V3 fork=base+axis*lerp(skirt,1.f,t);
-            V3 peak=base+axis*lerp(skirt,1.f,std::min(1.f,t+.64f));
-            g.tri(fork-arm*rng.range(.78f,1.12f)-Up*(h*.07f),fork+arm,peak,
-                  {tint(needles,.68f+.42f*t),.78f});
-        }
         return;
     }
-
-    int layers=passLayers ? passLayers : 6;
-    float twist=rng.range(1.14f,1.42f);
-    RGB tone=mixColor(0x86aaba,0xc4e9ec,shade);
+    const Mat bark{mixColor(0x3b3532,0x605043,shade),.77f,0,0,Surface::Concrete};
+    // The limbs hide the stem from a little above the lowest ones.
+    const V3 bare=base+axis*(skirt+.05f);
+    const float taper=1-(bare.z-root.z)/(leader.z-root.z);
+    if (!detail) g.cone(root,bare,trunkRadius,trunkRadius*taper,bark,5,false);
+    else for (V2 side:{dir(angle),right(dir(angle))}) {
+        const V3 foot{side*trunkRadius,0};
+        g.quad(root-foot,root+foot,bare+foot*taper,bare-foot*taper,bark);
+    }
+    // The tree fills two thirds of its picture and its lowest limbs start an eighth above the lower edge.
+    const RGB tone=mixColor(0xb4c9b8,0xf6f8dc,shade);
+    const bool limbs=!detail && passLayers; // Only the trees of the pass stand right beside the road.
+    const int image=Picture::Spruce+rng.index(2),sheets=limbs || detail==2 ? 2 : 3;
+    const V3 foot=base+axis*(skirt-.15f),peak=base+axis*1.01f;
+    for (int i=0;i<sheets;++i)
+        plantSheet(g,foot,peak,{dir(angle+Pi*float(i)/float(sheets))*(width/(limbs ? .84f : .66f)),0},image,tint(tone,limbs ? .74f : .86f));
+    if (!limbs) return;
+    // Up close, limbs of their own stand around the sheets, which are the dark inside of the tree.
+    const int layers=passLayers+5;
     for (int i=0;i<layers;++i) {
-        Rng tier{rng.next()};
-        float t=(i+tier.range(-.13f,.13f))/layers;
-        float reach=width*(1-.61f*t-.34f*t*t)*tier.range(.86f,1.09f);
-        V3 fork=base+axis*lerp(skirt,1.f,t);
-        V2 arm=dir(angle+i*twist+tier.range(-.24f,.24f));
-        // Taper each pair of branches toward the leader.
-        float span=std::min(2.4f/layers,1-t);
-        V3 peak=fork+axis*((1-skirt)*span);
-        V3 across{arm*reach,reach*tier.range(-.22f,.22f)};
-        V3 tip{across.xy()*(1-.96f*span/(1-t)),0};
-        RGB fresh=tint(tone,tier.range(.79f,1.02f)+.19f*t);
-        firFan(g,fork,across,peak,tip,fresh);
-        // Older limbs hang under their own weight. Short new growth
-        // turns upward. Keep the same main branches at middle distance.
-        if (detail || i==layers-1 || (!passLayers && i%3)) continue;
-        for (float side : {-1.f,1.f}) {
-            if (!passLayers && side<0) continue;
-            V2 out=rotate(right(arm)*side,tier.range(-.36f,.36f));
-            float radius=reach*tier.range(.85f,1.08f);
-            V3 limb{out*radius,radius*(tier.range(-.39f,-.17f)+.55f*t)};
-            V3 spread{right(out)*(.53f*radius),side*tier.range(.25f,.39f)*radius};
-            V3 joint=fork+axis*(tier.range(.47f,.77f)/layers);
-            RGB color=tint(fresh,tier.range(.81f,1.13f));
-            if (passLayers && i<2) firLimb(g,joint,limb,spread,color,bark);
-            else if (passLayers && i>=layers-3)
-                firFan(g,joint,spread*.84f,joint+limb*.85f+Up*(radius*.38f),spread*.48f,color);
-            else g.bough(joint+limb*.46f,spread,limb*.54f,3,color);
+        const float t=(float(i)+rng.range(.05f,.45f))/float(layers);
+        const float reach=width*(1.06f-.98f*t);
+        const float turn=angle+1.9f*float(i);
+        for (int k=0;k<5;++k) {
+            const V2 out=dir(turn+Tau*float(k)/5+rng.range(-.3f,.3f));
+            const float length=reach*rng.range(.76f,1.14f),roll=rng.range(-.55f,.55f);
+            const V3 joint=base+axis*lerp(skirt,.97f,t+rng.range(0,.06f));
+            firLimb(g,joint,{out*length,length*lerp(-.34f,.42f,t)},
+                    {right(out)*(.5f*length*std::cos(roll)),.5f*length*std::sin(roll)},
+                    tint(tone,rng.range(.80f,1.06f)*(.86f+.20f*t)),Picture::Limb+(i+k)%2,t<.4f ? 2 : 1);
         }
     }
 }
@@ -509,13 +498,19 @@ float woodland(V2 p) {
                     smooth(2820,3000,std::abs(p.x))*smooth(-480,-690,p.y));
 }
 
+// Grass where the undergrowth stands, bare soil between.
+Mat openGround(V2 p) {
+    const float moss=smooth(.20f,.44f,patchy(p,29));
+    return {mixColor(0x6b5a43,0x55673a,moss),.84f+.08f*moss,0,0,Surface::Rock};
+}
+
 Mat valleySample(V2 p) {
-    const float weight=woodland(p);
+    const float weight=smooth(.34f,.62f,woodland(p));
     if (weight==0) return Paving;
-    const float moss=.5f+.28f*std::sin(p.x*.043f+p.y*.051f)+.22f*std::sin(p.y*.087f-p.x*.018f);
+    const Mat open=openGround(p);
     Mat mat=Paving;
-    mat.rough=lerp(Paving.rough,.84f+.08f*moss,weight);
-    mat.color=mixColor(Paving.color,mixColor(0x253336,0x566143,moss),weight);
+    mat.rough=lerp(Paving.rough,open.rough,weight);
+    mat.color=mixColor(Paving.color,open.color,weight);
     return mat;
 }
 
@@ -568,132 +563,70 @@ void grove(Geo g,const City& city,V3 a,V3 b,V3 c,V3 d,int detail,Rng& rng,int& s
     spare-=cost;
 }
 
-// Tilt the grain up both flanks of a slab. Switch to an end projection only
-// where it would stretch too far, using the same planes at both distances.
+// A block that joints have cut out of the rock and rain has worn round. Every joint is a plane around its middle, and a
+// high power of all of them makes one closed surface, whose edges are as wide as the wear. The front stays behind y=0.
 void outcrop(Geo g,float width,float depth,float height,Rng& source,int detail,float shelter) {
     Rng rng{source.next()};
-    RGB stone=mixColor(0x778999,0xb3a694,rng.value());
-    RGB moss=mixColor(stone,0x6d8262,rng.range(.25f,.67f));
-    V2 phase=V2{dot(g.frame.origin.xy(),g.frame.x.xy()),g.frame.origin.z}*.375f;
+    const RGB stone=mixColor(0x7d868c,0xb0a594,rng.value());
+    const RGB moss=mixColor(stone,0x515f3b,rng.range(.40f,.85f));
+    const V3 origin=g.frame.origin;
+    V2 phase=V2{dot(origin.xy(),g.frame.x.xy()),origin.z}*.375f;
     phase-=V2{std::floor(phase.x),std::floor(phase.y)};
-    // Follow the same wet runs as the cut behind the stone. Recessed
-    // shelves hold moisture longer than the exposed ends of the bed.
-    V3 origin=g.frame.origin;
-    float seep=detail ? 0 : .5f+.5f*std::sin(origin.x*.24f+origin.y*.17f);
-    float grain=.375f;
-    V2 bedding{1,0};
-    auto facet=[&](V3 a,V3 b,V3 c,float shade,float recess=0.f) {
-        V3 n=unit(cross(b-a,c-a),Up);
-        V3 slope{0,-std::copysign(.5f,n.y),.866f};
-        bool flank=.866f*std::abs(n.y)+.5f*n.z>.46f;
-        float ledge=smooth(.08f,.8f,n.z);
-        RGB color=detail ? mixColor(stone,moss,smooth(.52f,.92f,n.z)) : stone;
-        auto corner=[&](V3 v) {
-            float dry=smooth(-.36f,height*.78f,v.z);
-            float light=(.54f+.54f*dry)*lerp(1.f,shade,.59f);
-            V2 uv=flank ? V2{v.x,dot(v,slope)} : (std::abs(n.x)>std::abs(n.z) ? V2{v.y,v.z} : v.xy());
-            V3 radial=unit(v-V3{0,-depth,height*.24f});
-            float rough=.28f+.15f*dry+.21f*sat(n.z);
-            RGB tone=color;
-            if (!detail) {
-                if (flank) uv={dot(bedding,uv),cross(bedding,uv)};
-                float wet=seep*sat(.36f+.3f*shelter+.48f*recess-.32f*v.y/depth-.24f*dry);
-                tone=mixColor(stone,moss,ledge*(.24f+.76f*wet)+.24f*wet);
-                light*=1.f-.23f*wet;
-                rough+=.08f-.19f*wet+.07f*ledge;
-            }
-            return g.vertex(v,n+radial*.43f,phase+uv*grain,bedrock(tint(tone,light),rough));
+    // Follow the same wet runs as the cut behind the stone.
+    const float seep=.5f+.5f*std::sin(origin.x*.24f+origin.y*.17f);
+    const float toe=-.52f-.25f*height;
+    const V3 half{width,depth,(height-toe)*.5f},middle{0,-depth,(height+toe)*.5f};
+    // Bedding leans the same way through the whole stone. The other joints cut off corners at random.
+    const float lean=rng.range(-.34f,.34f),dip=rng.range(-.10f,.30f);
+    std::array<V3,14> cuts{V3{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
+    cuts[6]=unit(V3{lean,dip,1})/rng.range(.74f,.92f);
+    cuts[7]=unit(V3{rng.range(-.25f,.25f),1,rng.range(.08f,.42f)})/rng.range(.66f,.90f);
+    for (int i=8;i<int(cuts.size());++i) {
+        const float turn=Tau*(float(i)+rng.range(-.35f,.35f))/float(cuts.size()-8);
+        cuts[i]=unit(V3{dir(turn),rng.range(-.15f,1.1f)})/rng.range(.80f,1.08f);
+    }
+    const V3 grain{rng.range(0,9),rng.range(0,9),rng.range(0,9)};
+    const float layers=rng.range(2.2f,3.6f);
+    auto surface=[&](V3 way) {
+        float sum=0;
+        for (V3 cut:cuts) {
+            float t=std::max(0.f,dot(way,cut));
+            t*=t; t*=t; t*=t; t*=t;
+            sum+=t*(detail ? 1 : t); // To the 32nd power up close and the 16th beyond.
+        }
+        V3 p=way*std::pow(sum,detail ? -1/16.f : -1/32.f);
+        if (detail) return p;
+        // Soft beds weather back between hard ones, and no face is flat.
+        const float bed=(p.z-lean*p.x)*layers+grain.x,edge=bed-std::floor(bed);
+        const float notch=smooth(0,.16f,edge)*smooth(1,.72f,edge);
+        const float bumps=std::sin(p.x*3.1f+grain.x+1.7f*std::sin(p.z*2.3f+grain.y))*std::sin(p.y*2.7f+p.z*1.9f+grain.z);
+        return p*(.93f+.045f*notch+.028f*bumps);
+    };
+    const int n=detail ? 2 : height<2 ? 4 : 6;
+    const std::array<std::array<V3,3>,5> sides{{{V3{0,1,0},{-1,0,0},{0,0,1}},{V3{0,-1,0},{1,0,0},{0,0,1}},
+                                               {V3{1,0,0},{0,1,0},{0,0,1}},{V3{-1,0,0},{0,-1,0},{0,0,1}},{V3{0,0,1},{1,0,0},{0,1,0}}}};
+    for (const auto& [out,across,rise]:sides) {
+        auto at=[&](float u,float v) {
+            const V3 p=surface(unit(out+across*std::tan(u*Pi*.25f)+rise*std::tan(v*Pi*.25f)));
+            return middle+V3{p.x*half.x,p.y*half.y,p.z*half.z};
         };
-        auto start=corner(a);
-        corner(b);
-        corner(c);
-        g.face(start,start+1,start+2);
-    };
-    auto point=[&](V3 v) { return V3{v.x*width,-v.y*depth,v.z*height}; };
-    float toe=-.52f-.25f*height;
-    float split=rng.range(-.33f,.33f);
-    float tilt=rng.range(-.31f,.31f);
-    V3 a{-width,-depth*rng.range(.51f,1.23f),toe},b{width*split,0,toe};
-    V3 c{width,-depth*rng.range(.54f,1.18f),toe},d{0,-2*depth,toe};
-    V3 l=point({rng.range(-.83f,-.51f),rng.range(.54f,.97f),.53f-tilt});
-    V3 r=point({rng.range(.48f,.84f),rng.range(.58f,1.12f),.54f+tilt});
-    V3 peak=point({tilt,rng.range(.67f,1.06f),1});
-    if (detail) {
-        facet(b,a,l,.83f);
-        facet(b,l,peak,1);
-        facet(b,peak,r,.74f);
-        facet(b,r,c,.92f);
-        return;
-    }
-    V3 m=point({split*.72f,rng.range(.06f,.29f),rng.range(.27f,.74f)});
-    V3 back=point({rng.range(-.22f,.22f),rng.range(1.39f,1.76f),rng.range(.31f,.8f)});
-    grain=rng.range(.33f,.49f);
-    bedding=unit(V2{r.x-l.x,.866f*(r.z-l.z)});
-    facet(a,d,back,.73f);
-    facet(a,back,l,.94f);
-    facet(d,c,r,.84f);
-    facet(d,r,back,.68f);
-    facet(l,back,peak,.86f);
-    facet(back,r,peak,1.03f);
-
-    facet(b,a,l,.81f);
-    if (height<2.f) {
-        // Low stones have already shed the thin layers.
-        facet(b,l,m,.98f);
-        facet(c,b,m,.54f);
-        facet(c,m,r,.82f);
-        facet(m,l,peak,1.12f);
-        facet(r,m,peak,.74f);
-        return;
-    }
-
-    // The joint pinches out at the shoulders. Rain eats into the soft
-    // bed beneath a harder lip, sometimes shearing away one end of it.
-    float cut=depth*rng.range(.08f,.18f);
-    float opening=cut*rng.range(.26f,.78f);
-    float level=lerp(l.z,r.z,(m.x-l.x)/(r.x-l.x));
-    m.z=lerp(level,m.z,.53f);
-    auto edge=[&](V3 end) {
-        float reach=rng.range(.16f,.64f);
-        V3 low=lerp(m,end,reach);
-        low.y+=depth*rng.range(.01f,.09f);
-        low.z+=height*rng.range(-.074f,.038f);
-        float gap=opening*rng.range(.41f,1.07f);
-        // Leave room below the sloping crest even on a steeply tilted slab.
-        float crest=lerp(end.z,peak.z,sat((low.x-end.x)/(peak.x-end.x)));
-        low.z=std::min(low.z,crest-gap-.065f*height);
-        V3 joint=low+V3{0,-cut*rng.range(.68f,1.4f),gap*.36f};
-        V3 lip=low+V3{0,cut*rng.range(-.6f,.28f),gap};
-        return std::array<V3,3>{low,joint,lip};
-    };
-    auto u=edge(l),v=edge(r);
-    facet(b,l,u[0],.91f);
-    facet(b,u[0],v[0],.74f);
-    facet(c,b,v[0],.62f);
-    facet(c,v[0],r,.88f);
-    for (int k : {0,1}) {
-        float shade=k ? .61f : .92f;
-        facet(u[k],l,u[k+1],shade,.74f);
-        facet(v[k],u[k],u[k+1],shade*.78f,1);
-        facet(v[k],u[k+1],v[k+1],shade,.82f);
-        facet(r,v[k],v[k+1],shade*.9f,.55f);
-    }
-    // A second, thinner parting steps back along one end of the cap.
-    bool left=u[2].z<v[2].z;
-    V3 flake=lerp(left ? u[2] : v[2],peak,rng.range(.09f,.26f));
-    flake.y-=cut*rng.range(.3f,.83f);
-    if (left) {
-        facet(u[2],l,flake,1.14f);
-        facet(v[2],u[2],flake,.78f,.63f);
-        facet(flake,l,peak,.96f);
-        facet(v[2],flake,peak,1.08f);
-        facet(r,v[2],peak,.87f);
-    } else {
-        facet(u[2],l,peak,1.09f);
-        facet(v[2],u[2],flake,.83f,.68f);
-        facet(r,v[2],flake,1.13f);
-        facet(flake,u[2],peak,.94f);
-        facet(r,flake,peak,1.06f);
+        const float wide=std::abs(dot(half,across)),tall=std::abs(dot(half,rise));
+        const auto start=std::uint32_t(g.mesh.vertices.size());
+        for (int j=0;j<=n;++j) for (int i=0;i<=n;++i) {
+            const float u=2*float(i)/float(n)-1,v=2*float(j)/float(n)-1;
+            constexpr float e=.06f;
+            const V3 p=at(u,v),normal=unit(cross(at(u+e,v)-at(u-e,v),at(u,v+e)-at(u,v-e)),out);
+            const float dry=smooth(-.36f,height*.6f,p.z),ledge=smooth(.62f,.95f,normal.z);
+            const float wet=seep*sat(.5f+.3f*shelter+.2f*p.y/depth-.4f*dry);
+            const RGB color=mixColor(stone,moss,ledge*(.26f+.50f*wet)+.20f*wet);
+            const float light=(.50f+.58f*dry)*(1-.23f*wet);
+            g.vertex(p,normal,phase+V2{std::tan(u*Pi*.25f)*wide,std::tan(v*Pi*.25f)*tall}*.375f,bedrock(tint(color,light),.36f+.15f*dry+.18f*ledge-.17f*wet));
+        }
+        for (int j=0;j<n;++j) for (int i=0;i<n;++i) {
+            const auto a=start+std::uint32_t(j*(n+1)+i),b=a+std::uint32_t(n+1);
+            g.face(a,a+1,b+1);
+            g.face(a,b+1,b);
+        }
     }
 }
 
@@ -750,13 +683,13 @@ void bankFace(Geo g,const Road& road,float start,float step,float side,
         V3 face=unit(cross(along,row[1]-row[0])*side,Up);
         V3 back=unit(cross(along,row[2]-row[1])*side,Up);
         float damp=.5f+.5f*std::sin(row[1].x*.24f+row[1].y*.17f);
-        RGB rock=mixColor(0xaba696,0x657889,damp);
-        RGB moss=mixColor(rock,0x68795f,.53f);
+        RGB rock=mixColor(0xa39d8f,0x6d7274,damp);
+        RGB moss=mixColor(rock,0x56643a,.78f);
         float v=len(row[1]-row[0])*Grain;
         auto first=g.vertex(row[0],face,{u,0},bedrock(tint(rock,.71f),.38f-.12f*damp));
         g.vertex(row[1],face,{u,v},bedrock(moss,.63f));
         g.vertex(row[1],back,{u,v},bedrock(moss,.63f));
-        g.vertex(row[2],back,{u,v+len(row[2]-row[1])*Grain},bedrock(0x48544f,.7f));
+        g.vertex(row[2],back,{u,v+len(row[2]-row[1])*Grain},bedrock(0x4e5c34,.7f));
         return first;
     };
     float u=start*Grain-std::floor(start*Grain);
@@ -859,9 +792,15 @@ int retainingWalls(Geo out,const City& city,const Cell& cell,int detail,int budg
     // Draw all continuous surfaces first. Only discrete objects use the
     // remaining budget, so a long bend cannot truncate a wall at a tile edge.
     // Credit only the extra faces actually drawn on the pass. Per 14 m section
-    // the two firs add 52/18 and both banks add at most 48/12 (near/mid).
+    // both banks add at most 48/12 (near/mid).
     auto first=g.mesh.indices.size();
     auto left=[&] { return budget-int((g.mesh.indices.size()-first)/3); };
+    // A tree costs what its first version did, so that nothing beside the road moves when firs change.
+    auto plant=[&](V3 foot,float h,int charge,Rng& rng,int layers,float drop=0) {
+        const auto before=g.mesh.indices.size();
+        fir(g,foot,h,detail,rng,layers,drop);
+        budget+=int((g.mesh.indices.size()-before)/3)-charge;
+    };
     if (detail<2) passSections(city,cell,[&](const Road& road,int i,float step,unsigned seed) {
         Rng rng{seed};
         for (float side : {-1.f,1.f}) {
@@ -889,26 +828,38 @@ int retainingWalls(Geo out,const City& city,const Cell& cell,int detail,int budg
         float lower=rng.range(4.2f,9.7f);
         if (detail==2) {
             float drop=a[1].z-a[0].z;
-            if (trees && height>11 && left()>=5) fir(g,a[1],height,detail,rng,7,drop);
+            if (trees && height>11 && left()>=5) plant(a[1],height,5,rng,7,drop);
             return;
         }
-        if (trees && left()>=(detail ? 5 : 34)) {
-            fir(g,a[1],height,detail,rng,7);
-            budget+=detail ? 11 : 31;
-        }
+        if (const int charge=detail ? 5 : 34;trees && left()>=charge) plant(a[1],height,charge,rng,7);
         if (p.z<22) return;
         Geo shoulder=g.local(p,heading(direction));
         float rise=(a[1].z+b[1].z)*.5f-p.z;
         if (rise>.3f) {
             if (i%7==3) {
                 if (!detail && left()>=78) passAccess(shoulder.local({0,-5.22f,0}));
-            } else if (trees && left()>=(detail ? 5 : 24)) {
-                fir(g,lerp(a[1],b[1],.32f)-Up*.8f,lower,detail,rng,5);
-                budget+=detail ? 7 : 21;
+            } else if (const int charge=detail ? 5 : 24;trees && left()>=charge) {
+                plant(lerp(a[1],b[1],.32f)-Up*.8f,lower,charge,rng,5);
             }
         }
-        if (detail || left()<30) return;
         auto c=bankProfile(city,road,i*step,1),d=bankProfile(city,road,(i+1)*step,1);
+        if (!detail && !pass.layout) {
+            // Grass and bushes on the crest of both banks and behind them.
+            Rng wild{seed^0x9e21u};
+            const auto before=g.mesh.indices.size();
+            for (int k=0;k<16;++k) {
+                const auto& u=k%2 ? c : a;
+                const auto& v=k%2 ? d : b;
+                const float t=wild.value(),back=wild.value();
+                const bool bush=wild.index(5)==0;
+                const float size=bush ? wild.range(.5f,1.1f) : wild.range(.28f,.62f);
+                if (u[1].z<u[0].z+.35f || v[1].z<v[0].z+.35f) continue;
+                clump(g,lerp(lerp(u[1],v[1],t),lerp(u[2],v[2],t),.03f+.8f*back*back),size,
+                      bush ? Picture::Shrub+k%2 : Picture::Tuft,wild,0);
+            }
+            budget+=int((g.mesh.indices.size()-before)/3);
+        }
+        if (detail || left()<30) return;
         if (c[1].z>c[0].z+.46f && d[1].z>d[0].z+.46f) {
             for (int j=-1;j<=1;++j) {
                 if (j && rng.value()<.23f) continue;
@@ -918,8 +869,9 @@ int retainingWalls(Geo out,const City& city,const Cell& cell,int detail,int budg
                 V3 foot=road.at(s)+V3{right(tangent)*rng.range(5.98f,7.35f),0};
                 Geo rock=g.local(foot,heading(tangent)+Pi+rng.range(-.32f,.32f));
                 float width=rng.range(.53f,1.66f),depth=width*rng.range(.54f,.9f);
+                const auto before=g.mesh.indices.size();
                 outcrop(rock,width,depth,std::min(.66f,width*rng.range(.27f,.62f)),rng,detail);
-                budget+=2; // Charge the same ten faces per loose stone to preserve placements.
+                budget+=int((g.mesh.indices.size()-before)/3)-10; // Charge the same ten faces per loose stone to preserve placements.
             }
         }
     });
@@ -982,9 +934,9 @@ Mat hillside(V3 p,V3 normal) {
     float rise=smooth(6,19,p.z);
     float rock=smooth(.98f,.67f,normal.z);
     float seep=.5f+.27f*std::sin(p.x*.18f+p.y*.27f)+.23f*std::sin(p.y*.08f-p.x*.13f);
-    RGB moss=mixColor(0x394e47,0x74735b,seep);
-    RGB shale=mixColor(0x586674,0x918e80,seep);
-    const Mat soil=valleyFloor(p.xy());
+    RGB moss=mixColor(mixColor(0x42542e,0x62693a,seep),0x76744a,.6f*patchy(p.xy(),37));
+    RGB shale=mixColor(0x5f6467,0x918b7c,seep);
+    const Mat soil=openGround(p.xy());
     RGB color=mixColor(soil.color,mixColor(moss,shale,rock),rise);
     return bedrock(color,lerp(soil.rough,.4f+.32f*seep-.12f*rock,rise));
 }
@@ -1310,6 +1262,8 @@ void upland(Geo g,const City& city,const Cell& cell,V2 lo,V2 hi,int detail,int s
     };
     // Share grid vertices except where the rock meets a paved lot.
     std::uint32_t ids[N+1][N+2][2]{};
+    // Under the firs lies earth instead of paving. A triangle has one surface, so this counts for the whole cell.
+    const bool earth=woodland((lo+hi)*.5f)>.5f;
     auto corner=[&](int j,int i,bool rock) {
         auto& id=ids[j][i][rock];
         if (!id) {
@@ -1324,7 +1278,9 @@ void upland(Geo g,const City& city,const Cell& cell,V2 lo,V2 hi,int detail,int s
             V3 normal=unit(cross(dx,dy),Up);
             // Fifty repeats per cell keep the sloping ground in phase across tiles.
             V2 uv=(p.xy()-lo)*(rock ? 50/CellSize : .25f);
-            id=g.vertex(p,normal,uv,rock ? hillside(p,normal) : valleyFloor(p.xy()))+1;
+            Mat floor=rock ? hillside(p,normal) : earth ? valleySample(p.xy()) : valleyFloor(p.xy());
+            if (earth) floor.surface=Surface::Rock;
+            id=g.vertex(p,normal,uv,floor)+1;
         }
         return id-1;
     };
@@ -1351,7 +1307,8 @@ void upland(Geo g,const City& city,const Cell& cell,V2 lo,V2 hi,int detail,int s
                 continue;
             }
             for (bool lower : {false,true}) {
-                bool rock=a.z>Shelf || p.z>Shelf || (lower ? d.z : b.z)>Shelf;
+                // Soil among the trees too, not green paving.
+                bool rock=a.z>Shelf || p.z>Shelf || (lower ? d.z : b.z)>Shelf || woodland((a.xy()+p.xy())*.5f)>.5f;
                 auto tl=corner(j-stride,i-stride,rock),br=corner(j,i,rock);
                 if (lower) g.face(tl,br,corner(j,i-stride,rock));
                 else g.face(tl,corner(j-stride,i,rock),br);
@@ -1366,6 +1323,19 @@ void upland(Geo g,const City& city,const Cell& cell,V2 lo,V2 hi,int detail,int s
             Rng rng{seed.next()};
             if (rng.value()<.17f && std::abs(ground[j-1][i]-ground[j][i-1])<=11)
                 grove(g,city,a,b,p,d,detail,rng,spare);
+            // Undergrowth stands in patches. From afar only its bushes are left.
+            if (detail==2 || g.mesh.layout || !(earth || std::min({a.z,b.z,p.z,d.z})>Shelf)) continue;
+            Rng wild{rng.next()};
+            const float thick=patchy(a.xy(),29);
+            if (thick<.30f) continue;
+            const bool open=hasClearance(city,lerp(a,p,.5f).xy());
+            for (int k=0;k<(detail ? 4 : 5);++k) {
+                const V3 foot=groveRoot(a,b,p,d,wild.value(),wild.value());
+                const bool bush=wild.value()<.7f*(thick-.42f);
+                const float size=bush ? wild.range(.5f,1.3f) : wild.range(.3f,.7f);
+                if ((bush || !detail) && (open || hasClearance(city,foot.xy(),true)))
+                    clump(g,foot,size,bush ? Picture::Shrub+k%2 : Picture::Tuft,wild,open || detail);
+            }
         }
     }
 }
@@ -1526,35 +1496,74 @@ auto highlandProfile(float s) {
     }};
 }
 
-// Short stands follow actual folds in the slope. Leave the rock ribs
-// bare and let the leading firs break the outline in the low saddles.
-void treeLine(Geo g,V3 a,V3 b,V3 c,V3 d,float s,int detail,bool crest) {
-    float cover=relief(s+791,93)+.47f*relief(s-621,36);
-    if (cover<(crest ? .24f : -.04f) || std::abs(s)>8240 ||
-        std::abs(c.z-d.z)>14 || (crest && d.z>175)) return;
-    Rng rng{mixBits(std::uint32_t(s+9000)^(crest ? 0x572f3u : 0x87b3u))};
-    V3 across{unit((c-d).xy()),0};
-    float depth=crest ? .97f : rng.range(.32f,.96f);
-    float stand=rng.range(10,18)+3*cover;
-    int count=2+rng.index(2);
+// The lines above are a hundred meters apart. Between them water has cut ribs and gullies that run downhill.
+constexpr int HillSpans[]{1,3,6,2,2,1,2,6,6,5,5,9,5};
+constexpr int HillRows=std::accumulate(std::begin(HillSpans),std::end(HillSpans),1);
+
+std::array<V3,HillRows> hillRows(float s) {
+    const auto bones=highlandProfile(s);
+    const int last=int(bones.size())-1;
+    std::array<V3,HillRows> rows;
+    int n=0;
+    for (int j=0;j<last;++j) for (int i=0;i<HillSpans[j];++i) {
+        const float t=float(i)/float(HillSpans[j]);
+        const V3 a=bones[std::max(0,j-1)],b=bones[j],c=bones[j+1],d=bones[std::min(last,j+2)];
+        V3 p=(b*2+(c-a)*t+(a*2-b*5+c*4-d)*(t*t)+(b*3-a-c*3+d)*(t*t*t))*.5f;
+        const float run=len((p-bones[0]).xy()),height=j ? std::max(0.f,p.z-Shelf) : 0;
+        const V2 warped{s+38*patchy({s,run},210),run*.42f};
+        float rib=0,weight=1,strength=.5f,scale=148;
+        for (int octave=0;octave<3;++octave) {
+            float edge=1-std::abs(2*patchy(warped+V2{977.f*float(octave),311},scale)-1);
+            edge*=edge*weight;
+            weight=sat(1.7f*edge);
+            rib+=edge*strength;
+            strength*=.52f;
+            scale*=.44f;
+        }
+        p.z=(j ? std::max(Shelf,p.z) : Shelf)+(rib-.30f)*std::min(height*.62f,64.f);
+        rows[n++]=p;
+    }
+    rows[n]=bones[last];
+    return rows;
+}
+
+// How densely firs stand, from 0 to 1. They need soil under them and stop below the bare tops.
+float forest(V3 p,float level) {
+    const float height=p.z-Shelf,line=150+110*patchy(p.xy(),330);
+    return smooth(.55f,.74f,level)*smooth(line+26,line-30,height)*smooth(5,15,height)
+          *smooth(.30f,.52f,.62f*patchy(p.xy(),190)+.38f*patchy(p.xy()+V2{51,83},47));
+}
+
+Mat hillCover(V3 p,V3 n,float run) {
+    const float broad=patchy(p.xy()+V2{313,71},120),fine=patchy(p.xy(),29);
+    const float ledge=.5f+.5f*std::sin(p.z*.31f+5*broad+2*fine);
+    RGB stone=tint(mixColor(0x90887a,0x5d656c,broad),.80f+.30f*ledge);
+    const RGB grass=mixColor(0x4c5a33,0x7a7650,.35f*broad+.65f*fine);
+    RGB tone=mixColor(stone,grass,smooth(.60f,.82f,n.z+.12f*(fine-.5f)));
+    tone=mixColor(tone,0x26342a,.90f*forest(p,n.z));
+    // Air between the ranges. The fog of the scene adds its own.
+    return bedrock(mixColor(tone,0x61738b,.42f*smooth(620,1700,run)),.90f-.18f*smooth(.8f,.5f,n.z));
+}
+
+// Firs on a slope of the far hills. Each keeps its place at every distance.
+void hillWood(Geo g,V3 a,V3 b,V3 c,V3 d,float run,unsigned seed,int detail) {
+    const V3 slope=cross(b-a,d-a),middle=(a+b+c+d)*.25f;
+    const float cover=forest(middle,std::abs(unit(slope).z)),stand=run>640 ? 1.45f : 1;
+    if (cover<.12f) return;
+    Rng rng{mixBits(seed)};
+    const int count=int(len(slope)*cover/(150*stand*stand)+rng.value());
+    const V3 across{unit((b-a).xy()),0};
     for (int i=0;i<count;++i) {
-        float u=(i+rng.range(.12f,.88f))/count;
-        float v=sat(depth+rng.range(-.1f,.1f));
-        V3 root=groveRoot(a,b,c,d,u,v);
-        float h=stand*rng.range(.54f,1.12f);
         Rng tree{rng.next()};
-        if (!crest && detail<2) {
+        const V3 root=groveRoot(a,b,c,d,tree.value(),tree.value());
+        const float h=tree.range(9,19)*stand*(.72f+.28f*cover);
+        if (detail<2) {
             fir(g,root,h,1,tree);
             continue;
         }
-        V3 foot=root-Up*2,arm=across*(h*tree.range(.16f,.235f));
-        V3 tip=root+Up*h+arm*tree.range(-.31f,.31f);
-        RGB needles=mixColor(0x1b3032,0x40594f,tree.value());
-        V3 normal=cross(across,Up)+Up*.42f;
-        auto first=g.vertex(foot-arm,normal,{},{tint(needles,.63f),.84f});
-        g.vertex(foot+arm,normal,{},{tint(needles,.81f),.84f});
-        g.vertex(tip,normal,{},{needles,.8f});
-        g.face(first,first+1,first+2);
+        const RGB needles=mixColor(0x8fa396,0xdfe6c4,tree.value());
+        plantSheet(g,root-Up*(.06f*h),root+Up*h,across*(h*tree.range(.33f,.42f)),Picture::Spruce+tree.index(2),
+                 mixColor(needles,0x8f9db0,.42f*smooth(620,1700,run)));
     }
 }
 
@@ -1562,48 +1571,38 @@ void headlands(Geo g,V2 lo,V2 hi,int detail) {
     auto ridge=[&](float start,float end) {
         // One extra section on either side gives matching normals at
         // tile borders, even when the two tiles have different detail.
-        auto prev=highlandProfile(std::max(-8600.f,start-16)),row=highlandProfile(start);
-        float origin=std::floor(start*Grain);
+        constexpr float HillGrain=Grain*.3f; // At this range the cracks of the stone read as crags.
+        auto prev=hillRows(std::max(-8600.f,start-16)),row=hillRows(start);
+        float origin=std::floor(start*HillGrain);
         int steps=int(std::ceil((end-start)/16));
         std::uint32_t last=0;
         for (int i=0;i<=steps;++i) {
             float s=std::min(start+16*i,end);
             // The end cells only span 12 m. Use the same 16 m normal
             // sample as their neighbors, then clip the mesh to the edge.
-            if (steps==1 && i==1) prev=highlandProfile(std::max(-8600.f,s-16));
-            auto next=highlandProfile(std::min(s+16,8600.f));
-            float wet=.5f+.32f*relief(s-317,68)+.18f*relief(s+170,26);
-            float fissure=smooth(-.65f,.65f,relief(s+760,103));
-            RGB firs=mixColor(0x415649,0x1c3237,wet);
-            RGB rock=mixColor(0x908a78,0x495c66,wet);
+            if (steps==1 && i==1) prev=hillRows(std::max(-8600.f,s-16));
+            auto next=hillRows(std::min(s+16,8600.f));
             float v=0;
             auto first=std::uint32_t(g.mesh.vertices.size());
-            for (int j=0;j<int(row.size());++j) {
+            for (int j=0;j<HillRows;++j) {
                 V3 p=row[j];
-                V3 along=next[j]-prev[j];
-                V3 run=j ? p-row[j-1] : row[1]-p;
-                if (j) v+=len(run)*Grain;
-                // Preserve hard faces on the scarps and round the talus.
-                if (j==4 || j==6) run=row[j+1]-p;
-                else if (j==2 || j==3 || j==9) run=row[j+1]-row[j-1];
-                V3 n=unit(cross(along,run),Up);
-                float exposed=smooth(.9f,.47f,n.z);
-                RGB tone=mixColor(firs,rock,exposed);
-                if (j==0) tone=valleyFloor(p.xy()).color;
-                if (j==1) tone=mixColor(firs,0x626548,.66f*fissure);
-                if (j==4 || j==6) tone=tint(tone,1-(.28f+.23f*wet)*(.26f+.74f*fissure));
-                if (j==5 || j==7) tone=mixColor(tone,rock,.38f*fissure);
-                if (j>=8) tone=mixColor(tone,0x61738b,j>=11 ? .62f : .32f);
-                g.vertex(p,n,{s*Grain-origin,v},bedrock(tone,.88f-exposed*(.15f+.24f*wet)));
+                if (j) v+=len(p-row[j-1])*HillGrain;
+                V3 n=unit(cross(next[j]-prev[j],row[std::min(j+1,HillRows-1)]-row[std::max(j-1,0)]),Up);
+                Mat m=hillCover(p,n,len((p-row[0]).xy()));
+                m.color=mixColor(valleyFloor(p.xy()).color,m.color,smooth(0,5,p.z-Shelf));
+                g.vertex(p,n,{s*HillGrain-origin,v},m);
                 if (i && j) {
                     g.face(last+j-1,first+j-1,first+j);
                     g.face(last+j-1,first+j,last+j);
                 }
             }
             if (i<steps) {
-                if (s+16>end) next=highlandProfile(end);
-                treeLine(g,row[1],next[1],next[2],row[2],s,detail,false);
-                treeLine(g,row[6],next[6],next[7],row[7],s,detail,true);
+                if (s+16>end) next=hillRows(end);
+                // The last range is too far away for single trees.
+                for (int j=1;j+1<HillRows;++j) {
+                    const float run=len((row[j]-row[0]).xy());
+                    if (run<1240) hillWood(g,row[j],next[j],next[j+1],row[j+1],run,unsigned(int(s)+9000)*64u+unsigned(j),detail);
+                }
             }
             last=first;
             prev=row;
@@ -1666,6 +1665,10 @@ void copses(Geo g,const City& city,V2 lo,int detail) {
         const V3 foot{p,city.landHeight(p)};
         const auto first=g.mesh.vertices.size();
         fir(g,foot,h,detail,tree);
+        if (!detail && !g.mesh.layout) for (int k=0;k<4;++k) {
+            const V2 at=p+dir(tree.range(0,Tau))*tree.range(.6f,3.4f);
+            clump(g,{at,city.landHeight(at)},tree.range(.3f,.75f),k ? Picture::Tuft : Picture::Shrub,tree,0);
+        }
         // Lamps in the grass light the ones inside the oval from below.
         if (inside) for (Vertex& v:std::span{g.mesh.vertices}.subspan(first)) {
             v.mat.color=mixColor(v.mat.color,0x4fb8a8,.3f);
@@ -1785,14 +1788,6 @@ void terrainGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
         coast(g,lo,hi,detail);
         if (detail==2) shareShore(g.mesh,first,start);
         berths(g,lo,hi,detail);
-        if (detail<2) {
-            Rng rng{mixBits(cellKey(cell.x,cell.y)^0x4218du)};
-            for (int i=0;i<(detail ? 3 : 9);++i) {
-                V2 p=lo+V2{rng.range(12,116),rng.range(12,103)};
-                if (p.y+12<hi.y && waterAt(p) && waterAt(p+V2{0,12}))
-                    glints(g,p,{1,0},7,10,0x729aa9,detail ? 3 : 7,rng);
-            }
-        }
     }
     if (zoneAt(cellCenter(cell.x,cell.y))==Zone::Speedway) copses(g,city,lo,detail);
     if (cell.x==cellCoord(city.garage.p.x) && cell.y==cellCoord(city.garage.p.y))

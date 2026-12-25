@@ -339,6 +339,7 @@ struct TrafficCar {
     static constexpr std::array<std::uint32_t,10> paints{ // The last one is for cabs.
         0xdeddd6,0x2b3741,0x953735,0x949994,0x223c57,0x274846,0xb4aca2,0x494749,0xebe8de,0xf5b32e
     };
+    int body()const; // Which one of streetBodies() it wears, the same on every Mac.
     const Spec& chassis()const;
     static constexpr int corner(int mount) {
         // The chassis model lays out each side rear first, left before right.

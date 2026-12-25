@@ -1,4 +1,4 @@
-"""Restore Nightspan's CC0 surface sets from verified ambientCG 4K and 2K JPG packs."""
+"""Restore Nightspan's CC0 surface sets from verified ambientCG packs and Poly Haven maps."""
 
 import argparse
 import filecmp
@@ -40,11 +40,27 @@ PACKS = {
         "Rock014_2K-JPG",
         "fffffcec32d6c62ae1a90c4e6acb63a948a3897c3c29ab23c3fb612c28267a3d",
     ),
+    "Grass": (
+        "Grass004_1K-JPG",
+        "4b63495f459db8481f4d5144e4e9069345c81cf898cc71f2216f5dd3bb344469",
+    ),
+}
+# Single maps from Poly Haven.
+FILES = {
+    "Crags_Color.jpg": (
+        "aerial_rocks_02/aerial_rocks_02_diff_1k.jpg",
+        "708373b2af7fd07ac8de1500556006aaf904c41a99985a849cacc78874f38eac",
+    ),
+    "Crags_Normal.jpg": (
+        "aerial_rocks_02/aerial_rocks_02_nor_dx_1k.jpg",
+        "eb3ead4a3334e27aa4222276a6b9f6ace0f4de5cbfc764d10e5bf0522d53ecaf",
+    ),
 }
 MAPS = {"Color": "Color", "Normal": "NormalDX", "Roughness": "Roughness"}
 # Height and cavity data are baked into companion material masks by AuthorCity.
 HEIGHT_SURFACES = {"Concrete", "FacadeA", "FacadeB", "Metal", "Rock"}
 AO_SURFACES = {"Rock", "FacadeA", "Asphalt"}
+MATTE_SURFACES = {"Grass"}
 MAX_PACK_BYTES = 128 * 1024 * 1024
 MAX_MAP_BYTES = 40_000_000
 
@@ -62,19 +78,31 @@ def verify(path: Path, digest: str) -> None:
 
 def verified_pack(cache: Path, stem: str, digest: str) -> Path:
     asset = stem.split("_")[0]
-    path = cache / f"{stem}.zip"
-    for candidate in (path, cache / f"{asset}.zip"):
-        if candidate.exists():
-            verify(candidate, digest)
-            return candidate
+    short = cache / f"{asset}.zip"
+    if short.exists():
+        verify(short, digest)
+        return short
+    return verified_file(
+        cache / f"{stem}.zip",
+        f"https://ambientcg.com/get?file={stem}.zip",
+        f"https://ambientcg.com/view?id={asset}",
+        digest,
+    )
+
+
+def verified_file(path: Path, url: str, page: str, digest: str) -> Path:
+    if path.exists():
+        verify(path, digest)
+        return path
 
     request = urllib.request.Request(
-        f"https://ambientcg.com/get?file={path.name}",
+        url,
         headers={
             "User-Agent": "Nightspan/1.0 (surface preparation)",
-            "Referer": f"https://ambientcg.com/view?id={asset}",
+            "Referer": page,
         },
     )
+    cache = path.parent
     cache.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=cache) as folder:
         temp = Path(folder) / path.name
@@ -102,6 +130,8 @@ def prepare(cache: Path) -> None:
                     channels["Height"] = "Displacement"
                 if surface in AO_SURFACES:
                     channels["AO"] = "AmbientOcclusion"
+                if surface in MATTE_SURFACES:
+                    del channels["Roughness"]
                 for suffix, channel in channels.items():
                     member = pack.getinfo(f"{stem}_{channel}.jpg")
                     if not 0 < member.file_size < MAX_MAP_BYTES:
@@ -110,6 +140,16 @@ def prepare(cache: Path) -> None:
                     with pack.open(member) as source, target.open("wb") as out:
                         shutil.copyfileobj(source, out)
             print(f"Verified {stem} for {surface}")
+        for name, (source, digest) in FILES.items():
+            asset, file = source.split("/")
+            path = verified_file(
+                cache / file,
+                f"https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/{source}",
+                f"https://polyhaven.com/a/{asset}",
+                digest,
+            )
+            shutil.copyfile(path, Path(folder) / name)
+            print(f"Verified {file}")
 
         OUTPUT.mkdir(exist_ok=True)
         for temp in Path(folder).iterdir():

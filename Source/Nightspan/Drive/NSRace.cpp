@@ -700,6 +700,7 @@ void Game::exitRace() {
     clearStreet();
     screen=Screen::Drive;
     selection=0;
+    eventSelection=eventParent=-1; // Its settings may be open when a room comes up.
     setVehicle(ownModel,entry);
     noticeTime=0;
 }

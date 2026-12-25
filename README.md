@@ -54,6 +54,7 @@ They use the oncoming lane to get past you or a slow car, and get themselves bac
 A check marks each skill level you have won on a course, and the bars under its flag on the atlas fill up with them.
 Choose **Off**, **Light**, **Moderate** or **Busy** for street traffic.
 On roads with a single lane each way, street cars only drive the way the race goes, and they stay off its one-lane ramps.
+On wider roads no two of them start side by side in your direction, so there is a way through.
 With **Barricades** on, every side street, ramp and gap along a street course is closed, so a missed turn costs a few seconds instead of the race.
 Lit chevrons on the concrete blocks point round the bends.
 Turn **Barricades** off in the setup to race through the open city.
@@ -82,13 +83,14 @@ Press **J** on the road or choose **Chase** in the pause menu.
 Use **W / S** to pick a row, **A / D** to change it and **Space** to confirm.
 Choose a vehicle, skill level, traffic level, head start and a limit of 1, 3, 5 or 10 minutes, or Endless.
 Your opponent drives the same model in a different finish.
-On Elite, one who hunts you has a little more pull and grip, but the same top speed.
+On Expert and Elite, one who hunts you has a little more pull and grip, but the same top speed.
 Opponents cut across open ground, use the oncoming lane and drive on within seconds of a crash.
 You both start on the same line, and whoever is being chased leaves first.
-The head start is 3 seconds in **Chase**, half a second in **Escape** and 5 seconds among friends, unless you choose another one of up to 15 seconds.
+The head start is 1.5 seconds in **Chase**, half a second in **Escape** and 5 seconds among friends, unless you choose another one of up to 15 seconds.
 Each head start has its own best result.
 In **Escape**, you go first and keep clear until the timer reaches zero.
 In **Chase**, catch your rival and make contact before the clock runs out.
+Your rival never uses quite all of its top speed, so you come closer on a long straight.
 In an endless **Escape** another hunter joins every 45 seconds, each better than the last, and the time you stay on the move is your score.
 In an endless **Chase** every catch gives you 30 more seconds and a better rival to go after.
 A rival who stays out of reach for 10 seconds has escaped, and another one turns up nearby.
@@ -242,7 +244,9 @@ Outside races and Chase it also fills slowly by itself.
 
 A full day takes one hour of driving.
 Clouds and rain move in on their own schedule.
+Trees, bushes and grass sway in the wind.
 Roads stay slick after the rain stops and regain grip as they dry.
+Streets, walls and signs light one another, so a red shop front colors the pavement at night and a narrow street stays dim at noon.
 
 Press **T** while driving or choose **Time & weather** in the pause menu.
 In photo mode, press **T**, **Y** or **Triangle** to adjust the scene without losing your framing.
@@ -370,9 +374,12 @@ To tune a ride, start with the [vehicle specifications](Source/Nightspan/Drive/N
 
 The simulation advances at 120 Hz, independently of display rate.
 Tire grip, weight transfer, suspension travel, motorcycle lean and collisions all use the same [road network](docs/design/roads.md).
+Street traffic and parked cars come in fourteen bodies, from small hatchbacks, pickups and vans to box trucks, cabs and shuttle buses, with new electric cars next to old, dusty ones.
+Look through their windows and you see seats, a dash and whoever is driving.
 Crashes dent panels, scrape paint and break lamps and windows on every car, whether you, a friend, an opponent or traffic drives it.
 Harder hits crease the nose, tear off bumpers and hoods, break tires and tear off a wheel, and the worst start a fire.
 A burning engine throws flames and black smoke, and at speed both stream back over the car.
+A tire that slides or spins boils up smoke, which stays where the rubber burned.
 Shards and lost parts lie on the road for half a minute.
 A wrecked street car flashes its hazard lights, and the others drive around it, on a narrow street on the other side once nobody comes.
 They do the same around your own damaged car when you leave it standing.

@@ -794,6 +794,14 @@ void frameGarage(Rig& rig, const Vehicle& v, const City& city) {
         if (obscured[i]) continue;
         const V3 ray = -pose({}, v.yaw + i * step, -rig.tilt).x;
         obscured[i] = clearLength(rig, city, pivot, ray, garageReach, v.p.z, false) < garageReach;
+        // See a car at a shop front from the street, not through the windows and awnings.
+        nearbyCells(city, v.p, [&](const Cell& cell) {
+            for (int id : cell.lots) for (const float whole : {.5f * garageReach, garageReach}) {
+                float reach = whole;
+                if (city.lots[id].landmark == Landmark::None) sweep(city.lots[id], pivot, ray, reach, true, shopDepth);
+                obscured[i] = obscured[i] || reach < whole;
+            }
+        });
     }
     if (std::find(obscured.begin(), obscured.end(), true) == obscured.end()) return;
 

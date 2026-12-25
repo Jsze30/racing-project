@@ -1026,21 +1026,19 @@ void blossom(Geo g,unsigned seed,int detail) {
     lightPool(g,7.5f,0xff4fa0,.55f,detail==2 ? 6 : detail ? 9 : 16);
     constexpr Mat bark{0x5b4038,.8f,0,.12f};
     g.cone({0,0,-.1f},lean,.24f,.13f,bark,detail==2 ? 3 : detail ? 4 : 7,false);
+    // The light comes from below, and the color of the crown survives the dark.
+    const RGB pink=mixColor(0xff86bd,0xffd2e8,rng.value());
     const auto first=g.mesh.vertices.size();
-    if (detail==2) g.leafCluster(Up*(h*.70f),{3.3f,3.3f,.30f*h},0,0,Rng{rng.next()},detail,true);
+    if (detail==2) g.leafCluster(Up*(h*.70f),{3.3f,3.3f,.30f*h},0,pink,Rng{rng.next()},detail,true);
     else for (int i=0,crowns=detail ? 3 : 6;i<crowns;++i) { // The last one crowns the ring of the others.
         const bool top=i+1==crowns;
         const V3 at{top ? lean.xy() : lean.xy()+dir(turn+2.4f*float(i))*rng.range(1.5f,2.1f),h*(top ? .82f : rng.range(.56f,.70f))};
         const float size=top ? 2.1f : rng.range(1.7f,2.3f);
-        g.leafCluster(at,{size,size,.78f*size},0,0,Rng{rng.next()},detail,true);
+        g.leafCluster(at,{size,size,.78f*size},0,pink,Rng{rng.next()},detail,true);
         if (!detail) g.cone(lean-Up*.3f,at,.11f,.04f,bark,4,false);
     }
-    // The light comes from below, and the color of the crown survives the dark.
-    const RGB pink=mixColor(0xff86bd,0xffd2e8,rng.value());
-    for (Vertex& v:std::span{g.mesh.vertices}.subspan(first)) if (v.mat.surface==Surface::Foliage) {
-        v.mat.color=pink;
+    for (Vertex& v:std::span{g.mesh.vertices}.subspan(first)) if (v.mat.surface==Surface::Foliage)
         v.mat.glow=lerp(1.2f,.4f,sat((v.p.z-g.frame.origin.z)/h*1.8f-.8f));
-    }
 }
 
 // Arches of light from bank to bank, about 70 m apart. They grow towards the middle of a lake, and the water closes them to rings.

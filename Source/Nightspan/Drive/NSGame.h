@@ -629,6 +629,7 @@ struct Game {
             double time;
             float opacity;
             bool start;
+            float smoke=0;
         };
         static constexpr int Capacity=1024;
         std::vector<Sample> samples;
@@ -643,6 +644,7 @@ struct Game {
     void recordTireMarks();
     void breakTireMarks();
     void drawTireMarks(Mesh& out,int detail) const;
+    void drawTireSmoke(Mesh& out,const Frame& eye,int detail,float daylight) const;
     Spawn lastRoad{};
     Traffic traffic{};
     // For the host of a room: on the open road, in an event that began as somebody's own race, and in the player's own race.

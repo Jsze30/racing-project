@@ -13,11 +13,16 @@
 #include "Engine/Scene.h"
 #include "Engine/Texture2D.h"
 #include "Engine/TextureCube.h"
+#include "Engine/VolumeTexture.h"
 #include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ProceduralMeshComponent.h"
+#include "RenderingThread.h"
+#include "TextureResource.h"
+
+#include "Async/Async.h"
 
 namespace night::host {
 
@@ -164,6 +169,9 @@ UPostProcessComponent* film(AActor* owner, UCameraComponent* camera) {
     p.bOverride_AmbientOcclusionRadius = true;
     p.AmbientOcclusionRadius = 85;
     p.bOverride_AmbientOcclusionQuality = true;
+    // What hides the sky from a surface dims neither its own light nor what the street throws back.
+    p.bOverride_AmbientOcclusionStaticFraction = true;
+    p.AmbientOcclusionStaticFraction = 0;
     p.bOverride_MotionBlurAmount = true;
     p.bOverride_MotionBlurMax = true;
     p.bOverride_MotionBlurTargetFPS = true;
@@ -174,8 +182,64 @@ UPostProcessComponent* film(AActor* owner, UCameraComponent* camera) {
     return volume;
 }
 
-UDirectionalLightComponent* atmosphere(AActor* owner, USkyLightComponent*& ambient,
-                                       UDirectionalLightComponent*& fill, UExponentialHeightFogComponent*& fog) {
+// Keeps what the city throws back on the textures that every lit material reads.
+class CityLight {
+    // Outlives this while a pass still runs.
+    std::shared_ptr<Surroundings> grid = std::make_shared<Surroundings>();
+    TFuture<std::vector<Surroundings::Brick>> pass;
+    std::array<UVolumeTexture*, 3> textures{};
+    bool near = false;
+
+    void upload(std::vector<Surroundings::Brick> bricks) {
+        std::array<FTextureResource*, 3> to{};
+        for (std::size_t i = 0; i < to.size(); ++i) to[i] = textures[i]->GetResource();
+        ENQUEUE_RENDER_COMMAND(NightspanCityLight)([to, bricks = std::move(bricks)](FRHICommandListImmediate& commands) {
+            constexpr int side = Surroundings::Side;
+            for (const auto& brick : bricks) {
+                std::array<std::array<FFloat16Color, side * side * side>, 3> texels;
+                for (std::size_t i = 0; i < brick.points.size(); ++i) {
+                    const auto& p = brick.points[i];
+                    texels[0][i] = FLinearColor(p.bounce.x,p.bounce.y,p.bounce.z,p.share);
+                    texels[1][i] = FLinearColor(p.lean.x,p.lean.y,p.lean.z,brick.bounce);
+                    texels[2][i] = FLinearColor(p.shut.x,p.shut.y,p.shut.z,p.spread);
+                }
+                const FUpdateTextureRegion3D region(brick.x * side,brick.y * side,brick.z * side,0,0,0,side,side,side);
+                for (std::size_t i = 0; i < to.size(); ++i)
+                    if (to[i] && to[i]->TextureRHI)
+                        commands.UpdateTexture3D(to[i]->TextureRHI,0,region,side * sizeof(FFloat16Color),
+                            side * side * sizeof(FFloat16Color),reinterpret_cast<const uint8*>(texels[i].data()));
+            }
+        });
+    }
+
+public:
+    CityLight() {
+        const TCHAR* names[]{TEXT("Bounce"),TEXT("Lean"),TEXT("Shut")};
+        for (std::size_t i = 0; i < textures.size(); ++i) {
+            textures[i] = LoadObject<UVolumeTexture>(nullptr,*FString::Printf(TEXT("/Game/Generated/T_NS_%s.T_NS_%s"),names[i],names[i]));
+            if (!textures[i]) UE_LOG(LogTemp,Error,TEXT("Missing Nightspan light texture %s"),names[i]);
+        }
+    }
+
+    void update(V3 eye, const SkyLight& light, std::span<const std::shared_ptr<const LitTile>> tiles) {
+        if (!textures[0] || !textures[1] || !textures[2]) {
+            near = true;
+            return;
+        }
+        if (pass.IsValid()) {
+            if (!pass.IsReady()) return;
+            upload(pass.Consume());
+            near = grid->settled(100);
+        }
+        // Nothing else works on the grid now.
+        for (const auto& tile : tiles) grid->show(tile);
+        pass = Async(EAsyncExecution::ThreadPool,[grid = grid,eye,light] {return grid->work(eye,light,grid->settled(1e5f) ? .004 : .04);});
+    }
+
+    bool settled() const { return near; }
+};
+
+UDirectionalLightComponent* atmosphere(AActor* owner, USkyLightComponent*& ambient, UExponentialHeightFogComponent*& fog) {
     // Filter a neutral hemisphere once. The live sun and moon are separate
     // light sources, so their old positions never get baked into the paint.
     ambient = worldComponent<USkyLightComponent>(owner);
@@ -185,26 +249,21 @@ UDirectionalLightComponent* atmosphere(AActor* owner, USkyLightComponent*& ambie
     ambient->Cubemap = createAmbientCube();
     ambient->bLowerHemisphereIsBlack = false;
     ambient->SetCastShadows(false);
-    ambient->SetIntensity(.4f);
+    ambient->SetIntensity(.68f);
     ambient->SetLightColor(FLinearColor(.36f,.3f,1.f));
     ambient->RegisterComponent();
 
-    auto directional = [owner](FRotator rotation, float lux, float kelvin, float angle) {
-        auto* light = worldComponent<UDirectionalLightComponent>(owner);
-        light->SetWorldRotation(rotation);
-        light->SetCastShadows(false);
-        light->SetAtmosphereSunLight(false);
-        light->SetUseTemperature(true);
-        light->SetTemperature(kelvin);
-        light->SetIntensity(lux);
-        light->SetLightSourceAngle(angle);
-        light->SetSpecularScale(.22f);
-        light->RegisterComponent();
-        return light;
-    };
     // Rays travel away from the crescent at azimuth 24 and elevation 14.
-    auto* key = directional(FRotator(-14, -156, 0), 3.15f, 9100, 3.2f);
-    fill = directional(FRotator(-38, 49, 0), 1.35f, 3950, 12);
+    auto* key = worldComponent<UDirectionalLightComponent>(owner);
+    key->SetWorldRotation(FRotator(-14, -156, 0));
+    key->SetCastShadows(false);
+    key->SetAtmosphereSunLight(false);
+    key->SetUseTemperature(true);
+    key->SetTemperature(9100);
+    key->SetIntensity(3.15f);
+    key->SetLightSourceAngle(3.2f);
+    key->SetSpecularScale(.22f);
+    key->RegisterComponent();
 
     fog = worldComponent<UExponentialHeightFogComponent>(owner);
     fog->SetWorldLocation(FVector::ZeroVector);
@@ -398,7 +457,6 @@ class NightLighting final : public Lighting {
     UMaterialInstanceDynamic* frost = nullptr;
     int32 frostSlot = INDEX_NONE;
     USkyLightComponent* ambient = nullptr;
-    UDirectionalLightComponent* fill = nullptr;
     UExponentialHeightFogComponent* fog = nullptr;
     UDirectionalLightComponent* key;
     UPlanarReflectionComponent* mirror = nullptr;
@@ -411,6 +469,7 @@ class NightLighting final : public Lighting {
     Fixtures<6, 12> roads;
     Fixtures<4, 10> signs;
     int pictures = 0;
+    CityLight city;
 
     void preset(Quality next) {
         quality = next;
@@ -420,8 +479,8 @@ class NightLighting final : public Lighting {
             mirror->DestroyComponent();
             mirror = nullptr;
         }
-        key->SetDynamicShadowDistanceMovableLight(high ? 10000.f : 4600.f);
-        key->SetDynamicShadowCascades(high ? 2 : 1);
+        key->SetDynamicShadowDistanceMovableLight(high ? 25000.f : 4600.f);
+        key->SetDynamicShadowCascades(high ? 3 : 1);
         fog->SetVolumetricFog(high);
         fog->SetStartDistance(high ? 0.f : 4000.f);
         auto& p = volume->Settings;
@@ -436,6 +495,7 @@ class NightLighting final : public Lighting {
         const float cycle = float(game.localSeconds / 86400.);
         const float height = game.solarHeight();
         const FVector sun(std::sin(cycle*Tau), height*(.5267827f/.85f), height);
+        const bool high = quality == Quality::High;
         const float cloud = game.weather.cloud, rain = game.weather.rain;
         const float storm = smooth(.42f,.96f,cloud);
         const float fullDay = smooth(0.f,.80f,height);
@@ -452,30 +512,30 @@ class NightLighting final : public Lighting {
         // Under a garage deck the eye settles between the daylit openings and the lamps.
         const float cover = game.city->garageCover(car.p);
         const float shade = 1.f - .7f*smooth(0,7,cover);
-        const float bore = cover > 0 ? 0.f : smooth(0,30,game.city->tunnelDepth(car.p,car.road));
+        const float depth = cover > 0 ? 0.f : game.city->tunnelDepth(car.p,car.road);
+        const float bore = smooth(0,30,depth);
         const float day = game.daylight() * (1.f-bore);
         const float bright = day * shade * lerp(.38f,1.f,fullDay);
-        const float direct = smooth(-.02f,.085f,height) * (1.f-bore) * shade;
+        // The surroundings darken a tunnel by themselves. The world outside only fades once its mouth is out of their reach.
+        const float outside = game.daylight() * (1.f-smooth(150,210,depth));
+        const float direct = smooth(-.02f,.085f,height) * (1.f-bore) * (high ? 1.f : shade);
         const float warm = 1.f-smooth(.02f,.40f,height);
         const bool sunlight = height > -.02f;
-        const bool high = quality == Quality::High;
         // Swap direction at zero direct light, between moonset and sunrise.
         const float moonlight = 3.15f * (1.f-smooth(-.22f,-.02f,height));
         const float daylightLux = lerp(53.f,166.f,smooth(.02f,.66f,height)) * direct;
         key->SetWorldRotation(sunlight ? (-sun).Rotation() : FRotator(-14, -156+rotation, 0));
         key->SetCastShadows(high || (sunlight && height > 0));
-        key->SetIntensity((moonlight + 3.15f * bore * game.daylight()) * (1.f-.41f*storm)
+        key->SetIntensity(moonlight * (1.f-bore) * (1.f-.41f*storm)
                           + daylightLux * (1.f-.915f*storm));
         key->SetTemperature(sunlight ? lerp(5600.f,2800.f,warm*(1.f-storm)) : 9100.f);
         key->SetLightSourceAngle(sunlight ? 1.0f + 4.f*storm : 3.2f);
         key->SetSpecularScale(sunlight ? lerp(.50f,.36f,storm) : .26f);
-        fill->SetIntensity(lerp(1.35f,2.1f,day));
-        fill->SetTemperature(lerp(3950.f,6900.f,day));
 
         const FLinearColor openSky(.62f,.80f,1.f), stormSky(.72f,.80f,.94f);
         const FLinearColor skyColor = lerp(openSky,stormSky,storm);
-        ambient->SetLightColor(lerp(FLinearColor(.36f,.30f,1.f),skyColor,day));
-        ambient->SetIntensity(.4f + bright * (8.6f + 2.8f*storm));
+        ambient->SetLightColor(lerp(FLinearColor(.36f,.30f,1.f),skyColor,outside));
+        ambient->SetIntensity(.68f + outside * lerp(.38f,1.f,fullDay) * (17.f - 2.f*storm));
 
         const FLinearColor nightFog = high ? FLinearColor(.067f,.064f,.164f) : FLinearColor(.15f,.116f,.29f);
         const FLinearColor noonFog(3.65f,5.45f,8.2f), lowFog(2.1f,.82f,.72f);
@@ -494,8 +554,13 @@ class NightLighting final : public Lighting {
         const float room = indoors(car.p);
         const float shift = std::log2(1.f + 7.f * bright * (1.f-.52f*storm)) * (1.f-.45f*room);
         p.WhiteTemp = lerp(4300.f,6500.f,std::max(day,.6f*room));
-        p.AutoExposureMinBrightness = 1.7f + .97f*shift;
-        p.AutoExposureMaxBrightness = 2.8f + shift;
+        // The eye opens further in the shade of a street than on a sunlit one.
+        p.AutoExposureMinBrightness = 1.1f + .15f*shift;
+        p.AutoExposureMaxBrightness = 2.2f + .4f*shift;
+        // Light walls fill a room, but the meter looks at its dark floor.
+        p.AutoExposureBias = -.5f*room;
+        p.FilmToe = lerp(.465f,.40f,sat(shift/3));
+        p.FilmShoulder = lerp(.26f,.32f,sat(shift/3));
         p.BloomIntensity = lerp(.49f,.29f,day);
         return day * shade;
     }
@@ -503,7 +568,7 @@ class NightLighting final : public Lighting {
 public:
     NightLighting(AActor* owner, UCameraComponent* camera, Quality initial)
         : sky(createSky(owner)), volume(film(owner, camera)),
-          key(atmosphere(owner,ambient,fill,fog)), quality(initial) {
+          key(atmosphere(owner,ambient,fog)), quality(initial) {
         preset(initial);
         dome = sky->CreateDynamicMaterialInstance(int32(Surface::Sky));
         if (!dome) UE_LOG(LogTemp,Error,TEXT("Missing Nightspan sky material"));
@@ -537,6 +602,8 @@ public:
         signs.init(owner, false);
     }
 
+    bool settled() const override { return city.settled(); }
+
     void backdrop(const Canvas& canvas) override {
         if (!frost) return;
         static const FName names[]{TEXT("Frost0"),TEXT("Frost1"),TEXT("Frost2"),TEXT("Frost3")};
@@ -562,7 +629,7 @@ public:
     }
 
     void update(const Game& game, std::span<const Lamp> vehicles,
-                std::span<const Lamp> street, float dt) override {
+                std::span<const Lamp> street, std::vector<std::shared_ptr<const LitTile>> tiles, float dt) override {
         if (game.quality != quality) preset(game.quality);
         // Let the near kerb stretch earlier. Keep cockpit hand motion
         // restrained, and add a little more exposure on the expressways.
@@ -582,14 +649,17 @@ public:
             const bool visible = rehearsal || (game.weather.wet > .04f && lens.p.z > 6.08f && game.player.p.z < 10.f);
             if (mirror->IsVisible() != visible) mirror->SetVisibility(visible);
         }
-        // The fill has no lamp in the sky, so it leaves no highlight where a lake or a polished floor would mirror one.
-        const FVector down = fill->GetForwardVector();
-        const V2 glint = lens.p.xy() + V2{float(down.X),float(down.Y)} * ((lens.p.z - speedway::Paving) / float(down.Z));
-        fill->SetSpecularScale(.22f * smooth(.02f,0,speedway::lakeDepth(glint)) * (1.f-indoors(game.player.p)));
         const float day = daylight(game,lens.p);
+        const auto color = [](FLinearColor c) {return V3{c.R,c.G,c.B};};
+        const FVector sun = -key->GetForwardVector();
+        city.update(lens.p,{{float(sun.X),float(sun.Y),float(sun.Z)},
+            color(FLinearColor::MakeFromColorTemperature(key->Temperature)) * key->Intensity,
+            color(ambient->GetLightColor()) * ambient->Intensity,1.f - game.daylight()},tiles);
         // The fleet supplies the player's low beam first. Its cutoff leans with a bike.
         if (!vehicles.empty()) aim(head,vehicles[0],true,game.visible().roll);
-        head->SetIntensity(vehicles.empty() ? 0.f : vehicles[0].power * lerp(1.12f,.08f,day * (1.f - .65f * game.weather.rain)));
+        // In a lit garage a beam made for dark streets would burn out the wall in front of the car.
+        head->SetIntensity(vehicles.empty() ? 0.f : vehicles[0].power * lerp(1.12f,.08f,day * (1.f - .65f * game.weather.rain))
+                                                  * (1.f - .75f * indoors(game.visible().p)));
         // The start and finish shots borrow the garage lights at half strength.
         const float inspect = rehearsal || game.screen == Screen::Garage || game.setup() ? 1.f : .5f * sat(game.rig.reveal);
         for (int i = 0; i < 2; ++i) {

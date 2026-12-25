@@ -1011,7 +1011,10 @@ void Game::frame(float delta, Controls raw) {
     if (race.active && race.event) handling = race.rules;
     advance(delta, raw);
     handling = mine;
-    if (theirs && screen != Screen::Race && screen != Screen::Phone) theirs.reset(); // The page is closed.
+    // What is chosen, typed or waited for on a page goes with it, also when a race begins underneath.
+    if (theirs && screen != Screen::Race && screen != Screen::Phone) theirs.reset();
+    if (screen != Screen::Room && screen != Screen::Phone) nameEntry.reset();
+    if (screen != Screen::Controls) binding = false;
     if (!shared) return;
     if (previewing()) previewRig.update(visible(), *city, raw, setup() ? Screen::Garage : screen, view, std::min(.125f, delta));
     roomEnd();
@@ -1136,8 +1139,8 @@ void Game::advance(float delta, Controls raw) {
             const auto& now = player.damage;
             const auto& before = previous.damage;
             const auto warn = [&](std::string what) { notify(what+(race.active ? "" : gamepad ? "    Repair in pause menu" : "    "+std::string(key(Action::Repair))+"  Repair")); };
-            if (race.finished()) {
-                // Leave the results clear of repair prompts.
+            if (race.finished() || setup()) {
+                // Leave the results and an event's page clear of repair prompts.
             } else if (before.heat<.7f && now.heat>=.7f) {
                 warn("Vehicle fire");
             } else if (before.revision != now.revision) {
@@ -2217,8 +2220,22 @@ Traffic Game::visibleTraffic() const {
 
 Vehicle Game::visible() const {
     const Model shown = screen == Screen::Garage ? Model(selection) : setup() ? page().choice : player.model;
-    if (shown != player.model) {
+    // An event begins with a whole car.
+    if (setup() || shown != player.model) {
         Vehicle preview = spawnVehicle(shown, {player.p, player.yaw, player.road});
+        // It stands on what lies under each wheel, also across a curb.
+        const Spec& s = spec(shown);
+        const V2 ahead = dir(player.yaw);
+        std::array<float, 4> under;
+        for (int i = 0; i < 4; ++i) {
+            const bool front = i < 2;
+            const float side = s.bike ? 0.f : i % 2 ? .5f : -.5f;
+            const V3 at = player.p + V3{ahead * ((front ? .5f : -.5f) * s.wheelbase) + right(ahead) * (side * s.track), 0};
+            under[i] = clamp(city->tireHeight(at, city->sample(at, player.road), front ? s.frontRadius : s.rearRadius) - player.p.z, -.3f, .3f);
+        }
+        preview.heave = .25f * (under[0] + under[1] + under[2] + under[3]);
+        preview.pitch = std::asin(.5f * (under[0] + under[1] - under[2] - under[3]) / s.wheelbase);
+        if (!s.bike) preview.roll = std::asin(.5f * (under[0] - under[1] + under[2] - under[3]) / s.track);
         integrateVehicle(preview, {}, *city, FixedDt, weather.wet);
         return preview;
     }

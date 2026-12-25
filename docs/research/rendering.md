@@ -11,13 +11,16 @@ Both targets below are unmeasured.
 | Target | 30 fps, 33.33 ms | 60 fps, 16.67 ms |
 | 3D image to output | 960x540 to 1280x720 | 2048x1152 to native, at most 3840x2160, and down to half of each side under load |
 | Upscaling | MetalFX temporal scaler, TAAU as the fallback | The same |
-| `r.DynamicGlobalIlluminationMethod` / `sg.GlobalIlluminationQuality` | 0 / 0, skylight and authored fill | 1 / 2, software Lumen |
+| `r.DynamicGlobalIlluminationMethod` / `sg.GlobalIlluminationQuality` | 0 / 0, sky light and the [light grid](../design/lighting.md#light-of-the-surroundings) | 0 / 0, the same |
 | `r.ReflectionMethod` / `sg.ReflectionQuality` / `r.SSR.Quality` | 2 / 1 / 1 | 2 / 1 / 3 |
 | `sg.ShadowQuality` / `sg.TextureQuality` | 1 / 1 | 2 / 2 |
 
 Apply [scalability groups](https://dev.epicgames.com/documentation/en-us/unreal-engine/scalability-reference-for-unreal-engine) before individual [console variables](https://dev.epicgames.com/documentation/en-us/unreal-engine/unreal-engine-console-variables-reference) and check effective values after camera and post-process overrides.
 Start both with conventional shadow maps (`r.Shadow.Virtual.Enable=0`), mesh LODs and [World Partition HLODs](https://dev.epicgames.com/documentation/en-us/unreal-engine/world-partition-hierarchical-level-of-detail-in-unreal-engine) that preserve distant bridge silhouettes and lit windows.
-Cook Metal SM6 with Generate Mesh Distance Fields for software Lumen and keep hardware ray tracing off.
+Keep mesh distance fields and hardware ray tracing off, because the city is built while the game runs and has neither distance fields nor surface cards.
+Hardware Lumen with lighting at the hit point works with those meshes on the M5 Pro, but not within a picture's time.
+On a wet night street in Crown at 1728x1117 it takes 31 to 36 ms of GPU time per picture at the highest setting, and 24 to 27 ms for the reflections alone, against 10 to 14 ms without it.
+Its diffuse light looks like that of the [light grid](../design/lighting.md#light-of-the-surroundings), which costs 0.1 to 0.2 ms.
 If memory is tight, compare a dedicated core cook without distance fields against the shared cook before assuming a runtime GI switch saves that memory.
 
 ## Night lighting and fallbacks
@@ -26,10 +29,6 @@ If memory is tight, compare a dedicated core cook without distance fields agains
 - Use emissive fixtures at distance, short unshadowed light cones nearby and reserve moving shadows for player headlights.
 - On M3, blend [sphere captures](https://dev.epicgames.com/documentation/en-us/unreal-engine/reflections-captures-in-unreal-engine) along streets and box captures in straight tunnels with screen space reflections (SSR).
   Low SSR lacks roughness-aware gloss and loses offscreen traffic, so try `r.SSR.Quality=0` first if GPU-bound and retain captures.
-- On M5 Pro, Lumen GI replaces capture lighting even with SSR selected.
-  Try Lumen reflections (`r.ReflectionMethod=1`, `sg.ReflectionQuality=2`) only with GPU headroom.
-  Check [software tracing limits](https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-technical-details-in-unreal-engine) at speed for delayed lighting and missing offscreen skeletal vehicles.
-  If over budget, keep SSR and lower `sg.GlobalIlluminationQuality` to 1, then use Core lighting if needed.
 
 ## Version checks
 

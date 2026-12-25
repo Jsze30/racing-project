@@ -27,7 +27,8 @@ struct Road {
     std::vector<Driveway> driveways;
     float length() const{return arc.empty()?0:arc.back();}
     // Paved width including any walk, independent of physical barriers.
-    static constexpr float walkWidth=.94f, walkRise=.17f;
+    static constexpr float walkWidth=.94f, walkRise=.17f, lookoutRise=.12f;
+    bool lookout() const {return deck==Deck::Ground && oneWay && kind!=Street::Track;} // Beside the pass, with a paved walk on its right.
     float cutSetback() const {return halfWidth+4.4f;}
     bool maintenanceWalk(float s) const {
         return deck==Deck::Tunnel || (deck==Deck::Cutting &&
@@ -85,7 +86,7 @@ inline constexpr std::array<Breakaway,22> Breakaways{{
     {280,2.4f,1,.34f,5.f}, // Drinks
     {70,1.1f,1,.55f,7.5f}, // Recycling
     {150,2.f,0,.36f,5.5f}, // ServiceCabinet
-    {24,1.1f,0,.55f,8.f},  // Bollard
+    {24,1.1f,1,.55f,8.f},  // Bollard
     {38,1.4f,1,.50f,7.f},  // Barrier
     {95,1.4f,1,.42f,5.5f}, // Bench
     {420,3.f,2,.28f,4.f},  // Counter
@@ -247,6 +248,11 @@ struct Breakage {
     float unseen=0;
     bool matches(V3 base) const {return len2(source.base-base)<.0025f;}
 };
+// What stands on a works site, kept in Lot::variant.
+enum class Works : std::uint8_t {
+    Stacks, Terminal, Trailers, Cars, Bays, Shed, Tank, Sphere, Silos, Heap, Scrap, Panels, Glasshouse,
+    Substation, Turbines, Chimney, Cooling, Wagons, Crane, Slipway, Racks, Dish
+};
 struct Lot : Footprint {
     Zone zone=Zone::Crown;
     Landmark landmark=Landmark::None;
@@ -254,6 +260,7 @@ struct Lot : Footprint {
     std::array<bool,2> streetSides{}; // Cross street visible from the -Y and +Y walls.
     enum class Use : std::uint8_t { Building, Loading, Parking, Court, Alley, Infill, Green, Works }; // Green is planted: woods, parks and gardens. Works are port and industry.
     Use use=Use::Building;
+    bool beneath=false; // Under or beside a viaduct. Nothing on it is taller than its height.
     // What a car at this height runs into. Shop windows stand a metre out from the wall at street level.
     Footprint solid(float z) const {
         Footprint box=*this;
@@ -552,11 +559,13 @@ struct OpenLand {
     class YardIndex& index;
     float reach;
     void keep(const Footprint& box) const; // Leave this ground to a lane or to something drawn elsewhere.
-    bool place(Lot lot,float gap) const;   // Buildings join the lots, everything else the yards.
+    bool place(Lot lot,float gap,const Road* entrance=nullptr) const; // Buildings join the lots, everything else the yards.
+    void connect(const Lot& site,Lot way) const; // Lays the way straight from the site to a street, where nothing stands between them.
 };
 void fillOpenLand(City& city);
 void westsideLots(const OpenLand& land);
 void eastsideLots(const OpenLand& land);
+void viaductLots(const OpenLand& land); // What the raised roads leave free under and beside them.
 void settle(const OpenLand& land,V2 lo,V2 hi); // Homes, courts and planting for a stretch of land, by district.
 void siteTowers(const City& city,Cell& cell);
 void indexFixtures(City& city);

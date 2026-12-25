@@ -1,5 +1,5 @@
 #!/bin/bash
-# Render the landing page loop from a packaged Development build.
+# Render the landing page loop from a packaged Development build, at twice its size so that edges come out clean.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -25,16 +25,16 @@ frame_count() {
 record() {
     local fps=$1 shot=$2 car=$3 camera=$4 lead=$5 count=$6
     shift 6
-    local suffix='' width=1920 filter=''
+    local suffix='' width=3840 filter=''
     local quality=(-crf 19 -maxrate 10M -bufsize 15M -level:v 4.2)
     if [[ $fps == 30 ]]; then
         suffix=-mobile
         quality=(-crf 20 -maxrate 4M -bufsize 6M -level:v 4.0)
         # Keep the tighter bike and cockpit framing. Give chase cars the narrow viewport lens.
         if [[ $camera == cockpit || $car == 5 || $car == 6 ]]; then
-            filter='crop=960:1080,'
+            filter='crop=1920:2160,'
         else
-            width=960
+            width=1920
         fi
         # Both schedules use the same elapsed time. Key events stay on their own 120 Hz clock.
         lead=$((lead / 2))
@@ -43,10 +43,10 @@ record() {
     local name="$shot$suffix"
     local log="$work/$name.log" clip="$work/$name.mp4" capture="$take-$name" images
     echo "$car at $name"
-    "$game" -windowed "-ResX=$width" -ResY=1080 -unattended -NoPause -NoSplash -NoScreenMessages \
+    "$game" -windowed "-ResX=$width" -ResY=2160 -unattended -NoPause -NoSplash -NoScreenMessages \
         -RenderOffscreen -NoSaveConfig -NoWrite -nosound -stdout -FullStdOutLogOutput "-abslog=$work/$name-ue.log" \
         -DefaultViewportMouseCaptureMode=NoCapture '-ini:Input:[/Script/Engine.InputSettings]:bCaptureMouseOnLaunch=False' \
-        -NightHigh -NightHUD=0 -NightWarmup=48 "-NightFPS=$fps" -NightMovie "-NightTake=$capture" \
+        -UseFixedTimeStep -NightHigh -NightHUD=0 -NightWarmup=48 "-NightFPS=$fps" -NightMovie "-NightTake=$capture" \
         -NightFixed=1 -NightWeatherFixed=1 \
         -NightDrive=road "-NightVehicle=$car" "-NightCamera=$camera" "-NightLeadIn=$lead" "-NightLength=$count" \
         "$@" >"$log" 2>&1
@@ -62,18 +62,18 @@ record() {
         exit 1
     fi
     if [[ $(ffprobe -v error -select_streams v:0 -show_entries stream=width,height \
-        -of csv=p=0 "$images/000000.png") != "$width,1080" ]]; then
+        -of csv=p=0 "$images/000000.png") != "$width,2160" ]]; then
         echo "Unexpected viewport size in $images" >&2
         exit 1
     fi
     ffmpeg -nostdin -v error -xerror -framerate "$fps" -start_number 0 -i "$images/%06d.png" \
-        -frames:v "$count" -an -vf "${filter}scale=out_color_matrix=bt709:out_range=tv,format=yuv420p" \
+        -frames:v "$count" -an -vf "${filter}scale=iw/2:ih/2:flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuv420p" \
         -colorspace bt709 -color_trc bt709 -color_primaries bt709 -c:v libx264 -threads 4 \
         -preset slow -profile:v high "${quality[@]}" "$clip"
     [[ $(frame_count "$clip") == "$count" ]]
     echo "file '$name.mp4'" >>"$work/shots$suffix.txt"
     if [[ $shot == hero ]]; then
-        ffmpeg -nostdin -v error -i "$images/000000.png" -frames:v 1 -q:v 2 "$work/poster$suffix.jpg"
+        ffmpeg -nostdin -v error -i "$images/000000.png" -vf scale=iw/2:ih/2:flags=lanczos -frames:v 1 -q:v 2 "$work/poster$suffix.jpg"
     fi
     # Only discard this take's raw frames after verifying its encoded clip.
     rm -- "$images"/[0-9][0-9][0-9][0-9][0-9][0-9].png
@@ -94,7 +94,7 @@ shot lantern 2 chase 640 96 -NightRoad=222 -NightStation=22 -NightForward=0 -Nig
     -NightTime=06:10 -NightWeather=AfterRain -NightFinish=1
 shot lanternlink 5 chase 482 106 -NightRoad=406 -NightStation=605 -NightForward=1 -NightLane=0 -NightPace=135 \
     -NightTime=19:15 -NightWeather=Clear
-shot sounding 6 chase 614 90 -NightRoad=371 -NightStation=536 -NightForward=1 -NightLane=0 -NightPace=280 \
+shot sounding 6 chase 614 90 -NightRoad=371 -NightStation=460 -NightForward=1 -NightLane=0 -NightPace=280 \
     -NightTime=16:48 -NightWeather=Cloudy -NightFinish=2
 shot helm 8 cockpit 250 102 -NightRoad=297 -NightStation=255 -NightForward=0 -NightLane=0 -NightPace=110 \
     -NightTime=15:45 -NightWeather=Drizzle

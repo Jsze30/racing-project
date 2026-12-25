@@ -1238,7 +1238,7 @@ void windowBox(Geo g,float sill,unsigned seed) {
     for (int i=-1;i<=1;++i) {
         const float h=i ? .17f : .23f;
         g.bough({.23f,i*.27f,sill+.215f+h},{.073f*i,-.24f,0},{.048f,0,h},
-                (seed>>(i+4))&1,0xdbe3b9);
+                Picture::Shrub+int((seed>>(i+4))&1),0xdbe3b9);
     }
 }
 

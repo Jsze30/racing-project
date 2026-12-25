@@ -20,6 +20,7 @@ constexpr Mat gasket=rubber(0x171e29);
 constexpr float railWidth=.45f;
 constexpr float separatorMargin=railWidth+.04f;
 constexpr float approachLimit=175.f;
+constexpr float pilaster=.13f; // How far they stand out of the wall of a cutting.
 constexpr float walkWidth=Road::walkWidth, walkRise=Road::walkRise;
 
 // Follow the inside chord of the visible face. Signed thickness puts the
@@ -67,9 +68,10 @@ V3 sweepPoint(const Road& road,float s,V3 outward,float offset,float side) {
 }
 
 // Traverse the section up the inside face, over the cap and down the outside.
-auto sweep(Geo g,const Road& road,float a,float b,float side,float offset,const City* city=nullptr) {
+// The far end lies further out by the given flare.
+auto sweep(Geo g,const Road& road,float a,float b,float side,float offset,const City* city=nullptr,float flare=0) {
     const V3 u=transverse(road,a,city)*side, v=transverse(road,b,city)*side;
-    const V3 p=sweepPoint(road,a,u,offset,side),q=sweepPoint(road,b,v,offset,side);
+    const V3 p=sweepPoint(road,a,u,offset,side),q=sweepPoint(road,b,v,offset+flare,side);
     return [=](V2 from,V2 to,Mat mat,float endLift=0.f) mutable {
         V3 pa=p+u*from.x+Up*from.y, pb=p+u*to.x+Up*to.y;
         V3 qa=q+v*from.x+Up*from.y, qb=q+v*to.x+Up*(to.y+endLift);
@@ -101,6 +103,9 @@ float clearance(const City& city,const Road& road,V3 p,bool below) {
     for (Span span:it->second) {
         const Road& other=city.roads[span.road];
         if (&other==&road) continue;
+        // The lookout's own rail closes in as far as its ends. The one along the pass takes over there.
+        if (!below && other.lookout() && (dot((p-other.path.front()).xy(),other.outwardAxis(other.a))<0 ||
+                                         dot((p-other.path.back()).xy(),other.outwardAxis(other.b))<0)) continue;
         if (!below && !road.oneWay) {
             if (other.kind==road.kind || continuesAtGrade(road,other,road.a) ||
                 continuesAtGrade(road,other,road.b)) continue;
@@ -139,7 +144,7 @@ bool trimRail(const City& city,const Road& road,float side,float& a,float& b) {
         else a=std::max(a,to);
     }
     if (road.kind==Street::Express && std::min(a,road.length()-b)>Road::forkReach) return true;
-    if (road.deck==Deck::Ground && road.oneWay) return true;
+    if (road.lookout()) return true;
     // Along the pass, only the south edge opens into the turnout.
     if (road.kind==Street::Ridge && side<0) return true;
     // Allow for the express barrier's back face, then both barriers once
@@ -259,11 +264,14 @@ void parapet(Geo g,const City& city,const Road& road,float a,float b,float side,
 
 void rail(Geo g,const City& city,const Road& road,float a,float b,float side,int detail) {
     const bool ridge=road.deck==Deck::Ground;
-    const bool lookout=ridge && road.oneWay;
+    const bool lookout=road.lookout();
     if (lookout && side<0) return;
     const float originalA=a,originalB=b;
     if (!trimRail(city,road,side,a,b)) return;
-    const float w=road.edgeRadius();
+    // At both ends of the lookout's walk the rail closes in on the one along the pass, too gently to stop a car.
+    auto offset=[&](float s) {
+        return lookout ? lerp(road.halfWidth,road.edgeRadius(),sat(std::min(s,road.length()-s)/12)) : road.edgeRadius();
+    };
     const float h=ridge ? .38f : .75f;
     const float top=ridge ? .85f : 1.20f;
     const float base=ridge ? -.62f : -.12f;
@@ -272,11 +280,11 @@ void rail(Geo g,const City& city,const Road& road,float a,float b,float side,int
     if (!detail) {
         stations(a,b,2.5f,1.25f,[&](float s) {
             if (!ridge && !g.mesh.layout) {
-                Geo post=g.local(road.surface(s,side*w),heading(road.tangent(s).xy()*side));
+                Geo post=g.local(road.surface(s,side*offset(s)),heading(road.tangent(s).xy()*side));
                 const bool marker=std::fmod(s,pitch)<2;
                 return stanchion(post,marker,road.wide() && std::fmod(s,4*pitch)<2);
             }
-            Geo post=g.local(road.surface(s,side*w),heading(road.tangent(s).xy()));
+            Geo post=g.local(road.surface(s,side*offset(s)),heading(road.tangent(s).xy()));
             solidBox(post,{0,side*.28f,(top+h-.11f)*.5f},{.105f,.094f,top-h-.11f},bearing);
             if (!g.mesh.layout && std::fmod(s,10.f)<2) {
                 post.box({0,side*.28f,h+.027f},{.24f,.19f,.055f},guard);
@@ -286,12 +294,12 @@ void rail(Geo g,const City& city,const Road& road,float a,float b,float side,int
     }
     if (g.mesh.layout) {
         const V3 u=transverse(road,a,&city)*side,v=transverse(road,b,&city)*side;
-        const V3 p=sweepPoint(road,a,u,w,side),q=sweepPoint(road,b,v,w,side);
+        const V3 p=sweepPoint(road,a,u,offset(a),side),q=sweepPoint(road,b,v,offset(b),side);
         wallFixture(g,p+Up*base,q+Up*base,side*railWidth,p.z+h,q.z+h);
         wallFixture(g,p+u*.21f+Up*(top-.11f),q+v*.21f+Up*(top-.11f),side*.14f,p.z+top,q.z+top);
         return;
     }
-    auto band=sweep(g,road,a,b,side,w,&city);
+    auto band=sweep(g,road,a,b,side,offset(a),&city,offset(b)-offset(a));
     auto atApproach=[&](int node) {
         if (city.mouth(node)>0) return true;
         if (road.kind!=Street::Express) return false;
@@ -305,7 +313,7 @@ void rail(Geo g,const City& city,const Road& road,float a,float b,float side,int
     auto closeEnds=[&](V2 from,V2 to,float back,Mat mat) {
         auto cap=[&](float s,bool start) {
             const V3 u=transverse(road,s,&city)*side;
-            const V3 p=sweepPoint(road,s,u,w,side);
+            const V3 p=sweepPoint(road,s,u,offset(s),side);
             auto point=[&](V2 v) {return p+u*v.x+Up*v.y;};
             const V3 low=point(from),high=point(to);
             const V3 outerLow=point({back,from.y}),outerHigh=point({back,to.y});
@@ -432,6 +440,103 @@ void pierMember(Geo at,V3 center,V3 size,Mat finish,int detail,bool tie=false) {
     at.quad(d-z,a-z,a+z,d+z,finish);
 }
 
+// Where one can walk up to a pier its foot is painted, it has its number, and now and then a lamp.
+void pierMarks(Geo at,float y,V2 size,float foot,float s,Zone zone,int detail) {
+    constexpr RGB paints[]{0x2f5f8c,0xa8352b,0x34718f,0xd6a344,0xd6a344,0x1f7f86,0x74587c,0x4f6f52,0x2f5f8c,0xb4372c};
+    const unsigned seed=mixBits(unsigned(std::lround(s))*73856093u^unsigned(std::lround(at.frame.origin.x))*19349663u);
+    const Mat paint{paints[std::size_t(zone)],.7f,0,.03f,Surface::Concrete};
+    at.box({0,y,foot+.62f},{size.x+.04f,size.y+.04f,1.24f},paint);
+    if (zone==Zone::Kiln || zone==Zone::Breakwater) at.box({0,y,foot+.62f},{size.x+.06f,size.y+.06f,.36f},{0x1b1e20,.75f});
+    const int number=int(s/38)%90+10;
+    const char line[]{zoneName(zone)[0],' ',char('0'+number/10),char('0'+number%10)};
+    for (float x:{-1.f,1.f}) {
+        const V3 wall{x*(size.x*.5f+.04f),y,foot};
+        if (detail==0) at.text(wall+Up*2.3f,cross(V3{x,0,0},Up),Up,{line,4},std::min(1.f,size.y*.3f),{0xe9e4d6,.7f});
+        if (seed%3) continue;
+        at.box(wall+V3{x*.14f,0,4.4f},{.3f,.7f,.2f},lit(0xffe2b4,3));
+        lightPool(at.local({x*(size.x*.5f+2.4f),y,foot-1.1f}),6,0xffd9a6,.7f,detail ? 6 : 10);
+    }
+}
+
+// Rain shadow, drips and parked cars wear the ground under a raised road: old asphalt in the city, gravel in the
+// harbour and on the hills. It ties together what stands on it. Streets, raised paving and yards lie above it.
+void shelteredGround(Geo g,const City& city,const Road& road,float from,float to,int detail) {
+    constexpr float lift=.004f,margin=5;
+    const float half=road.halfWidth+margin;
+    const std::size_t step=detail==2 ? 4 : 1; // From afar only the two edges count.
+    const float across[]{-half,-road.halfWidth,0,road.halfWidth,half};
+    const int rows=std::max(1,int(std::ceil((to-from)/(detail==2 ? 16.f : 6.f))));
+    const V3 middle=road.at((from+to)*.5f);
+    const V2 corner{cellCoord(middle.x)*CellSize,cellCoord(middle.y)*CellSize};
+    struct Shade {V2 a,b; float half;};
+    std::vector<Shade> others; // No kerb of one deck runs across the ground of another.
+    if (detail<2) for (int j=-1;j<=1;++j) for (int i=-1;i<=1;++i) {
+        const auto cell=city.cells.find(cellKey(cellCoord(middle.x)+i,cellCoord(middle.y)+j));
+        if (cell==city.cells.end()) continue;
+        for (Span span:cell->second.spans) {
+            const Road& other=city.roads[span.road];
+            if (&other!=&road && other.deck==Deck::Viaduct)
+                others.push_back({other.path[span.segment].xy(),other.path[span.segment+1].xy(),other.halfWidth+margin});
+        }
+    }
+    const auto finish=[&](V2 p) {
+        const Zone zone=zoneAt(p);
+        const bool gravel=zone==Zone::Kiln || zone==Zone::Breakwater || zone==Zone::Highbank || p.y<-1190;
+        const float wear=.84f+.3f*patchy(p,9);
+        return gravel ? Mat{tint(0x6a6256,wear),.94f,0,0,Surface::Rock} : Mat{tint(0xa6a8a6,wear),.72f,0,0,Surface::Asphalt};
+    };
+    std::array<V3,5> before{};
+    for (int row=0;row<=rows;++row) {
+        const float s=lerp(from,to,float(row)/float(rows));
+        const V3 deck=road.at(s);
+        const V2 side=right(unit(road.tangent(s).xy()));
+        std::array<V3,5> now;
+        for (std::size_t i=0;i<5;i+=step) {
+            const V2 p=deck.xy()+side*across[i];
+            now[i]={p,p.y>CityEdge || deck.z-depth(road,s)-Shelf<.8f ? -10.f : city.landHeight(p)};
+        }
+        for (std::size_t i=step;row && i<5;i+=step) {
+            const V3 q[]{before[i-step],now[i-step],now[i],before[i]};
+            const float low=std::min({q[0].z,q[1].z,q[2].z,q[3].z}),high=std::max({q[0].z,q[1].z,q[2].z,q[3].z});
+            if (low<5 || high-low>.7f) continue;
+            const V2 mid=(q[0].xy()+q[2].xy())*.5f;
+            const auto cell=city.cells.find(cellKey(cellCoord(mid.x),cellCoord(mid.y)));
+            if (cell!=city.cells.end() && cell->second.onPromenade(mid)) continue; // Closed blocks have flagstones of their own.
+            const Mat ground=finish(mid);
+            const bool gravel=ground.surface==Surface::Rock;
+            if (high-low>.01f) { // On a slope the patch follows the land exactly.
+                const V2 along=q[1].xy()-q[0].xy();
+                groundPatch(g.local({mid,0},heading(along)),city,{},{len(along)+.1f,across[i]-across[i-step]},ground,gravel ? 2.f : 4.f,lift);
+                continue;
+            }
+            const auto first=std::uint32_t(g.mesh.vertices.size());
+            for (int k=0;k<4;++k) {
+                const std::size_t column=k<2 ? i-step : i;
+                Mat m=gravel ? ground : finish(q[k].xy());
+                m.surface=ground.surface;
+                // Water drips from both edges of the deck, and it stays dry in between.
+                if (column==1 || column==3) m.color=tint(m.color,.8f);
+                if (column==2) m.shelter=230;
+                g.vertex(q[k]+Up*lift,Up,(q[k].xy()-corner)*(gravel ? .5f : .25f),m);
+            }
+            g.face(first,first+1,first+2);
+            g.face(first,first+2,first+3);
+            if (detail==2 || gravel || (i!=1 && i!=4)) continue;
+            const V3 a=i==1 ? q[0] : q[3],b=i==1 ? q[1] : q[2];
+            const V2 at=(a.xy()+b.xy())*.5f;
+            if (std::any_of(others.begin(),others.end(),[&](const Shade& o) {
+                const V2 d=o.b-o.a;
+                return len2(at-o.a-d*sat(dot(at-o.a,d)/len2(d)))<o.half*o.half;
+            })) continue;
+            const V3 in{side*(i==1 ? .3f : -.3f),0},up=Up*.0055f;
+            const Mat kerb{0xa9a599,.62f,0,0,Surface::Concrete};
+            if (i==1) g.quad(a+up,b+up,b+in+up,a+in+up,kerb,{3,.3f});
+            else g.quad(a+in+up,b+in+up,b+up,a+up,kerb,{3,.3f});
+        }
+        before=now;
+    }
+}
+
 // A portal leaves the whole lower street open. Elsewhere keep both legs
 // under the box, falling back to a single stem beside a lower shoulder.
 void framePier(Geo g,const City& city,const Road& road,float s,float portal,int detail,bool bowstring=false) {
@@ -488,7 +593,7 @@ void framePier(Geo g,const City& city,const Road& road,float s,float portal,int 
         if (wet) {
             at.box({0,y,plinth+1.16f},{thick+.8f,width+.8f,.36f},bearing);
             at.box({0,y,plinth+1.42f},{thick+.68f,width+.68f,.16f},Mat{0xd6a344,.55f});
-        }
+        } else if (road.deck==Deck::Viaduct) pierMarks(at,y,{thick,width},plinth+1.125f,s,zoneAt(foot),detail);
     }
     if (portal || !spread) return;
     for (float tie=cap-18;tie>floor+8;tie-=22) {
@@ -544,6 +649,11 @@ void pier(Geo g,const City& city,const Road& road,float s,int detail) {
             for (float x:{-.932f,.932f})
                 at.box({x,y,(top+base)*.5f},{.022f,width*.35f,top-base},fascia);
         }
+        // Painters have been at the piers one can walk up to.
+        const unsigned seed=mixBits(unsigned(std::lround(p.x))*73856093u^unsigned(std::lround(p.y))*19349663u);
+        if (road.deck!=Deck::Viaduct || wet || g.mesh.layout || detail==2 || top-base<6) continue;
+        if (ramp || seed%3==0) pierMarks(at,y,{1.85f,width},base+1.26f,s,zoneAt(p.xy()),detail);
+        else for (float x:{-1.f,1.f}) mural(at.local({x*.96f,y,base+1.4f},x>0 ? 0 : Pi),width*.94f,std::min(4.6f,top-base-2.6f),seed>>2,detail);
     }
 }
 
@@ -997,13 +1107,17 @@ void louvres(Geo vent,float width,int rows) {
                   {x+.046f,-.25f,.09f*rows},{x-.046f,-.25f,.09f*rows},guard);
 }
 
-// Two lifted leaves sit behind the header. Their guide shoes occupy the
-// outer edge of the maintenance walk, beyond the pavement.
+// Two lifted leaves sit behind the header. Their guide shoes are set into the
+// wall, flush with the pilasters of the cutting. A car slides past them in
+// both directions: the lining's solid face leads out to the cutting's.
 void floodGate(Geo face,float width,float height,float side,int detail) {
-    const float track=side*(width-.18f);
-    solidBox(face,{-1.12f,track,height*.5f},{1.12f,.46f,height},bearing);
-    solidBox(face,{-1.7f,track,3.75f},{.12f,.13f,7.5f},guard);
-    if (face.mesh.layout) return;
+    const float track=side*(width-.5f*pilaster);
+    if (face.mesh.layout) {
+        wallFixture(face,{2,side*width,-.2f},{0,side*(width-pilaster),-.2f},-side*pilaster,4.5f,4.5f);
+        return;
+    }
+    face.box({-1.12f,track,height*.5f},{1.12f,pilaster,height},bearing);
+    face.box({-1.7f,track,3.75f},{.12f,.08f,7.5f},guard);
     const float y=side*width*.5f;
     const float bottom=7.4f;
     const float rise=height-bottom-.24f;
@@ -1021,8 +1135,8 @@ void floodGate(Geo face,float width,float height,float side,int detail) {
         face.box({-1.61f,y+sign*width*.38f,bottom+.4f},{.22f,.46f,.46f},plate);
     }
     for (float z:{.67f,3.42f,6.17f}) {
-        face.box({-1.74f,track,z},{.35f,.56f,.68f},plate);
-        face.box({-1.93f,track,z},{.06f,.31f,.15f},lit(kilnAmber,2.5f));
+        face.box({-1.74f,track,z},{.35f,.17f,.68f},plate);
+        face.box({-1.93f,track,z},{.06f,.1f,.15f},lit(kilnAmber,2.5f));
     }
 }
 
@@ -1444,8 +1558,8 @@ void cutting(Geo g,const Road& r,float a,float b,int detail) {
             p.z=std::min(p.z,highP.z-1.15f);
             q.z=std::min(q.z,highQ.z-1.15f);
             // Its face lies flush with the front of the pilasters, so that a car slides past them.
-            const V3 front=rim*(-.13f/len(rim));
-            wallFixture(g,p+front,q+front,side*(len(rim)+.13f),highP.z,highQ.z);
+            const V3 front=rim*(-pilaster/len(rim));
+            wallFixture(g,p+front,q+front,side*(len(rim)+pilaster),highP.z,highQ.z);
             continue;
         }
         walk(g,r,a,b,side,detail);
@@ -1466,9 +1580,10 @@ void cutting(Geo g,const Road& r,float a,float b,int detail) {
 
 void lookoutDeck(Geo g,const Road& r,float a,float b,int detail) {
     auto ledge=sweep(g,r,a,b,1,r.halfWidth);
-    ledge({0,-.22f},{0,.12f},fascia);
-    ledge({0,.12f},{2.63f,.12f},concrete);
-    ledge({2.63f,.12f},{2.63f,-2.2f},soffit);
+    constexpr float top=Road::lookoutRise;
+    ledge({0,-.22f},{0,top},fascia);
+    ledge({0,top},{2.63f,top},concrete);
+    ledge({2.63f,top},{2.63f,-2.2f},soffit);
     if (detail) return;
     ledge({.26f,.134f},{.34f,.134f},guard);
     stations(a,b,4,2,[&](float s) {
@@ -1581,7 +1696,7 @@ void joinRows(Mesh& mesh,std::size_t previous,std::size_t first,std::size_t inde
 void buildRun(Tile& out,const City& city,const Road& r,int first,int last,int detail) {
     Geo g{out.mesh};
     const bool ridge=r.kind==Street::Ridge;
-    const bool lookout=r.deck==Deck::Ground && r.oneWay;
+    const bool lookout=r.lookout();
     if (r.kind==Street::Track) return;
     if (r.deck==Deck::Ground && !ridge && !lookout) return;
     if (ridge && detail==2) return;
@@ -1594,6 +1709,7 @@ void buildRun(Tile& out,const City& city,const Road& r,int first,int last,int de
     }
     const bool elevated=r.deck==Deck::HighBridge || r.deck==Deck::LowBridge || r.deck==Deck::Viaduct;
     if (elevated) supports(g,city,r,first,last,detail);
+    if (r.deck==Deck::Viaduct && !g.mesh.layout) shelteredGround(g,city,r,r.arc[first],r.arc[last],detail);
     if (r.name=="Departures") kerbLights(out,r,r.arc[first],r.arc[last],detail);
     if (!g.mesh.layout && !detail && (r.deck==Deck::HighBridge || r.deck==Deck::LowBridge || r.deck==Deck::Tunnel))
         stations(r.arc[first],r.arc[last],12,6,[&](float s) {medianReflector(g,r,s);});

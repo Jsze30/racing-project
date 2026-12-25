@@ -1,11 +1,14 @@
 # Nightspan surface textures
 
 [ambientCG](https://docs.ambientcg.com/license/) releases these maps under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/).
-Each of the 29 [surface JPEGs](../../Content/SourceArt/Surfaces/) is an unchanged file from the linked pack.
+[Poly Haven](https://polyhaven.com/license) releases Crags under the same license.
+Each of the 33 [surface JPEGs](../../Content/SourceArt/Surfaces/) is an unchanged file from the linked pack or page.
 Use sRGB for `Color`, DirectX tangent space for `Normal` (the original `NormalDX`), and linear grayscale for `Roughness`, `Height` and `AO`.
 The height and occlusion maps retain the source displacement and ambient occlusion channels.
 The material build locates window apertures separately for each facade, so the room lighting stays inside the frames.
+The rock material lays Grass over the ground wherever its tint is green, and Crags over cliffs that are far away.
 The road material adds wetness to Asphalt 025 A at runtime.
+[RoadWear.h](../../Source/NightspanEditor/RoadWear.h) draws the tar, cracks, repairs and stains of the road from fixed numbers, so they need no source file.
 
 | Surface | Source | ZIP | Width x height |
 | --- | --- | --- | --- |
@@ -16,14 +19,16 @@ The road material adds wetness to Asphalt 025 A at runtime.
 | Metal | [Metal Plates 001](https://ambientcg.com/view?id=MetalPlates001) | [2K JPG](https://ambientcg.com/get?file=MetalPlates001_2K-JPG.zip) | 2048 x 2048 |
 | Marking | [Road Lines 004](https://ambientcg.com/view?id=RoadLines004) | [2K JPG](https://ambientcg.com/get?file=RoadLines004_2K-JPG.zip) | 512 x 2048 |
 | Rock | [Rock 014](https://ambientcg.com/view?id=Rock014) | [2K JPG](https://ambientcg.com/get?file=Rock014_2K-JPG.zip) | 2048 x 2048 |
+| Grass | [Grass 004](https://ambientcg.com/view?id=Grass004) | [1K JPG](https://ambientcg.com/get?file=Grass004_1K-JPG.zip) | 1024 x 1024 |
+| Crags | [Aerial Rocks 02](https://polyhaven.com/a/aerial_rocks_02) by Rob Tuytel | [Color](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/aerial_rocks_02/aerial_rocks_02_diff_1k.jpg), [normal](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/aerial_rocks_02/aerial_rocks_02_nor_dx_1k.jpg) | 1024 x 1024 |
 | Reference only | [Asphalt 025 C](https://ambientcg.com/view?id=Asphalt025C) | [1K JPG](https://ambientcg.com/get?file=Asphalt025C_1K-JPG.zip) | 1024 x 1024 |
 
 ## Reproduction
 
-Run `python3 Tools/Build/prepare_surfaces.py` from the repository root to restore all 29 maps.
+Run `python3 Tools/Build/prepare_surfaces.py` from the repository root to restore all 33 maps.
 The default cache is `~/Library/Caches/RacingBuild/HD52`.
 Use `--cache DIRECTORY` for another folder containing the linked packs under their original names or short names such as `Asphalt025A.zip`.
-The [script](../../Tools/Build/prepare_surfaces.py) downloads missing packs and verifies each pinned ZIP SHA-256 value before replacing any textures.
+The [script](../../Tools/Build/prepare_surfaces.py) downloads missing files and verifies each pinned SHA-256 value before replacing any textures.
 The reference ZIP has SHA-256 `5a21213be4892b152c544ac20d2ee376fd6d332257ab4572920a459b9c4042e0` and is excluded from the build.
 
 ## JPEG SHA-256
@@ -37,6 +42,8 @@ c544ec2ddda6b4f0f83b152f3ff12b7a2033e4ea7ca0f2ab743430efcfdab49a  Asphalt_Normal
 f25d3abbb1ab6860064a5bf1799ce7205e9e4b10f6c50be52cb0ccb1bbd3b046  Concrete_Height.jpg
 6c6cec3f4f8cc9493df935b9a9b3f4e9a5ba0f0ef5d59266249f005b6b76f221  Concrete_Normal.jpg
 b3a9f4a7220aeeee331b5db75570814db206cf048fb13144ae557f94cbd9b3ce  Concrete_Roughness.jpg
+708373b2af7fd07ac8de1500556006aaf904c41a99985a849cacc78874f38eac  Crags_Color.jpg
+eb3ead4a3334e27aa4222276a6b9f6ace0f4de5cbfc764d10e5bf0522d53ecaf  Crags_Normal.jpg
 1354f40297850fafb2f4d57a882a956a083ccdcb85830b0b04ac7627a92dbc1b  FacadeA_AO.jpg
 eedba05089be322f2264a420eb828694f0b38dd7e2a34f1937586eddb6187171  FacadeA_Color.jpg
 1e68f874be1034f8495587e2b1bd668f3a46e0d1415e3667b185124baf4429ed  FacadeA_Height.jpg
@@ -46,6 +53,8 @@ eedba05089be322f2264a420eb828694f0b38dd7e2a34f1937586eddb6187171  FacadeA_Color.
 f2baf392c6b5b437743615a1e67406bc8adb12cfb0969a87e8bdfa0ef2810767  FacadeB_Height.jpg
 8c52f099edbac6295c906de4c549450d6c1299b3785f42e41cf3e89df9e0184a  FacadeB_Normal.jpg
 3ff026b3dc4e5a2891996025e340ab3704d91b0dc469e1089a963a99470b076f  FacadeB_Roughness.jpg
+9e1c60da44b34a9738b1256ba827541f097dc583521b1d281e61b5f4b4217bc5  Grass_Color.jpg
+c375ab178faa4df0b0e0b13dabc5594ab8e8e8220a9d40e8815ff8e602ec058c  Grass_Normal.jpg
 b50aa604358a143a501dbbde9ba1dc6ad55337891b470bdff70277cfaee866a1  Marking_Color.jpg
 3bdebbffe383263c0ce47c435456045537b7a743ce91ca34ac1c4d64a30b6adc  Marking_Normal.jpg
 ca2212e8bff0225db4f0c67f5731a79a91e41ffac610076fad4698c34b15cc8f  Marking_Roughness.jpg

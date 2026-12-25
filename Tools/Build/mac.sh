@@ -58,7 +58,11 @@ author_materials() {
     test -s "Content/Generated/M_NS_Frost.uasset"
     test -s "Content/Generated/M_NS_Ghost.uasset"
     test -s "Content/Generated/T_NS_Clouds.uasset"
+    test -s "Content/Generated/T_NS_RoadWear.uasset"
     test -s "Content/Generated/T_NS_Torn.uasset"
+    for i in Bounce Lean Shut; do
+        test -s "Content/Generated/T_NS_$i.uasset"
+    done
     for i in {0..18}; do
         test -s "Content/Generated/M_NS_$i.uasset"
     done

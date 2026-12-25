@@ -155,7 +155,9 @@ Give a friend who joins a race the place of the computer nobody will miss, the l
 Show an invitation only to the friends who are asked, with who asks and what for.
 Never pull anybody into an event who hasn't accepted.
 While others race, keep what each friend wants to start next and give everyone their turn.
+Whoever calls friends to something else gives up their first call.
 Let them pick a vehicle and a color first, while the event and whatever they are in themselves go on.
+A race can begin while any page is open, so what the player types, picks or waits for there goes with the page.
 In a Chase everybody drives the model that the one who started it picked.
 The phone page gets `Room::plain`, never a name.
 Float the name above the roof and no lower than the point where the road ahead vanishes, fading it out from 80 to 170 m.

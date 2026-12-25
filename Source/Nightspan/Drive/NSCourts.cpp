@@ -121,8 +121,8 @@ void garden(Geo g,const City& city,Mat timber,Mat light,Rng rng,bool flowers,boo
     const V3 across=cross(Up,along);
     if (detail>=2) {
         g.cone({0,0,-.02f},top,.12f,.04f,bark,3,false);
-        g.bough(top,along*1.75f,across*.16f+Up*.64f,flowers ? 2 : 0,0xe6f3dd);
-        g.bough(top,across*1.21f,along*.16f+Up*.64f,flowers ? 2 : 1,0xe6f3dd);
+        g.bough(top,along*1.75f,across*.16f+Up*.64f,flowers ? Picture::Bloom : Picture::Crown,0xe6f3dd);
+        g.bough(top,across*1.21f,along*.16f+Up*.64f,flowers ? Picture::Bloom+1 : Picture::Crown+1,0xe6f3dd);
         return;
     }
     footing(g,city,size,detail ? .48f : .37f,stone,detail);
@@ -464,7 +464,7 @@ void counter(Geo g,const City& city,const Lot& lot,Mat enamel,Mat light,Rng rng,
 }
 
 void courtGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
-    if (std::min(lot.size.x,lot.size.y)>=PlaceSize) return placeGeometry(out,city,lot,detail);
+    if (lot.beneath || std::min(lot.size.x,lot.size.y)>=PlaceSize) return placeGeometry(out,city,lot,detail);
     Geo court{out.mesh,pose(lot.base,lot.yaw)};
     const auto key=[](float v) { return std::uint32_t(std::lround(v*4)); };
     Rng rng{mixBits(lot.seed ^ key(lot.base.x)*73856093u ^ key(lot.base.y)*19349663u)};
@@ -546,18 +546,14 @@ void courtGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
     const float depth=std::min(1.12f,5.26f-inner);
     const float y=-side*(inner+depth*.5f);
     groundPatch(court,city,{0,y},{5.46f,depth},detail ? basalt : soil,2,.012f);
-    const RGB foliage=lab ? 0x769b78 : freight || quay ? 0x8d9054 : 0x56805b;
-    const RGB tone=mixColor(foliage,0xffffff,.72f);
     const int clumps=detail ? 2 : 5;
     const float span=5.35f/clumps;
     for (int i=0;i<clumps;++i) {
         Geo plant=anchor({(i+.5f)*span-2.675f,y},0);
-        const float h=!detail && i==clumps/2 ? .31f : .43f;
-        plant.bough({0,0,h},{span*(detail ? .51f : .59f),0,0},{0,depth*.32f,h},i%2,tone);
-        if (!detail) {
-            plant.bough({0,0,h*.88f},{0,depth*.48f,0},{span*.35f,0,h*.87f},flowers ? 2 : 1,tone);
-            if (depth>.72f) plant.bough({0,0,h*.68f},{span*.52f,0,0},{0,-depth*.38f,h*.68f},0,tone);
-        }
+        Rng low{mixBits(unsigned(i)*31u+unsigned(flowers)+1u)};
+        for (int k=0;k<(detail ? 1 : 4);++k)
+            clump(plant,{low.range(-.5f,.5f)*span,low.range(-.32f,.32f)*depth,0},low.range(.24f,.42f),
+                  (i+k)%3 ? Picture::Shrub+k%2 : flowers ? Picture::Weeds : Picture::Tuft,low,detail);
     }
 }
 

@@ -163,7 +163,7 @@ void abrade(Mat& m, V3 p, float crush, V2 finish, const Spec& s) {
         m.color = mixColor(m.color,0xaba9a1,.78f*bare);
         m.metal = lerp(m.metal,.78f,bare);
         m.rough = lerp(m.rough,.39f,bare);
-    } else if (m.surface == Surface::Glass) {
+    } else if (m.surface == Surface::Glass || m.surface == Surface::Pane) {
         const float frost = smooth(.029f,.155f,crush);
         m.rough = lerp(m.rough,.42f,frost);
         m.color = mixColor(m.color,0x94adb1,.24f*frost);
@@ -209,7 +209,7 @@ void imprint(Geo g, const std::array<V2,4>& stroke, Mat mat, V2 a, V2 b, V2 c,
 }
 
 void scars(const Mesh& mesh, Geo out, const Spec& s, const Damage::Dent& dent, Surface surface, Rng rng) {
-    const bool pane = surface == Surface::Glass;
+    const bool pane = surface == Surface::Glass || surface == Surface::Pane;
     const float severity = pane ? smooth(.105f,.29f,dent.depth)
                                 : std::max(dent.scrape,smooth(.025f,.23f,dent.depth));
     if (severity < .04f) return;
@@ -458,7 +458,7 @@ void shatter(Mesh& mesh, const Spec& s, std::span<const Damage::Dent> dents) {
     for (std::size_t i=0; i<mesh.indices.size(); i+=3) {
         const std::array face{mesh.indices[i],mesh.indices[i+1],mesh.indices[i+2]};
         const Vertex& first = mesh.vertices[face[0]];
-        if (first.mat.surface != Surface::Glass || first.p.z < .5f*s.height || first.n.x > .34f || first.n.z > .86f) continue;
+        if ((first.mat.surface != Surface::Glass && first.mat.surface != Surface::Pane) || first.p.z < .5f*s.height || first.n.x > .34f || first.n.z > .86f) continue;
         const int side = first.n.x < -.5f ? 0 : first.n.y < 0 ? -1 : 1;
         int joined = -1;
         for (const auto index : face) {
@@ -502,8 +502,10 @@ void shatter(Mesh& mesh, const Spec& s, std::span<const Damage::Dent> dents) {
         }
     }
     // The windshield next to it can share corners with a burst pane, and a face takes only one kind of surface.
+    // Behind a clear one there is a cabin to look into.
     std::vector<int> sunk(mesh.vertices.size(),-1);
-    for (const auto face : faces) for (int i=0; i<3; ++i) {
+    for (const auto face : faces) if (mesh.vertices[mesh.indices[face]].mat.surface == Surface::Pane) mesh.indices[face+1] = mesh.indices[face+2] = mesh.indices[face];
+    else for (int i=0; i<3; ++i) {
         auto& index = mesh.indices[face+i];
         if (sunk[index] < 0) {
             sunk[index] = int(mesh.vertices.size());
@@ -565,12 +567,32 @@ void deform(Mesh& mesh, const Spec& s, const Damage& damage, const Frame* world,
     bool sprung = off && !s.bike && std::any_of(dents.begin(),dents.end(),[&](const auto& d) { return d.center.x < -.32f*s.length && d.inward.x > .46f && d.depth > .15f; });
     // The roof of a van or a hatchback reaches that far back, and its door stays shut.
     if (sprung) for (const auto& v : mesh.vertices) if (v.p.x < deck.x-.25f && v.p.z > .9f*s.height && std::abs(v.p.y) < .2f*s.width && v.mat.surface == Surface::Paint) sprung = false;
+    // Where the deck dips below the cut or leaves the engine open, only the tips of its shoulders would spring up.
+    const float tail = -.5f*s.length+.16f;
+    if (sprung) {
+        constexpr int cells = 16;
+        std::array<bool,cells*cells> closed{};
+        for (std::size_t i = 0; i < mesh.indices.size(); i += 3) {
+            const V3 a = mesh.vertices[mesh.indices[i]].p, b = mesh.vertices[mesh.indices[i+1]].p, c = mesh.vertices[mesh.indices[i+2]].p;
+            const float area = cross((b-a).xy(),(c-a).xy());
+            if (std::max({a.z,b.z,c.z}) < deck.y || std::min({a.x,b.x,c.x}) > deck.x || std::abs(area) < 1.e-8f) continue;
+            for (int k = 0; k < cells*cells; ++k) {
+                const V2 p{lerp(tail,deck.x,(float(k/cells)+.5f)/cells),lerp(-deckHalf,deckHalf,(float(k%cells)+.5f)/cells)};
+                const float u = cross((b-a).xy(),p-a.xy())/area, v = cross(p-a.xy(),(c-a).xy())/area;
+                closed[k] |= u >= 0 && v >= 0 && u+v <= 1 && a.z+v*(b.z-a.z)+u*(c.z-a.z) > deck.y;
+            }
+        }
+        sprung = std::ranges::count(closed,true) > 7*cells*cells/8;
+    }
     constexpr std::uint8_t Lid = Damage::Parts, Door = Lid+1; // And the right door after that.
     // A hard blow to the flank springs the front door. It runs back from the wheel arch and up to the window.
     const V2 jambs{.5f*s.wheelbase-s.frontRadius-1.16f,.5f*s.wheelbase-s.frontRadius-.11f}, heights{.26f*s.height,.62f*s.height};
     std::array<bool,2> ajar{};
     if (off && !s.bike) for (const auto& d : dents)
         if (d.depth > .15f && std::abs(d.inward.y) > .7f && std::abs(d.center.x) < .32f*s.length) ajar[d.center.y > 0] = true;
+    // A cargo box right behind the cab holds the doors of a truck.
+    if (ajar[0] || ajar[1]) for (const auto& v : mesh.vertices)
+        if (v.mat.surface == Surface::Paint && v.p.z > .9f*s.height && v.p.x > jambs.x && v.p.x < jambs.y && std::abs(v.p.y) > .48f*s.width) ajar = {};
     std::vector<std::uint8_t> marks;
     if (sprung) {
         slice(mesh,-V3{1,0,0},-deck.x,Up,deck.y);
@@ -678,7 +700,7 @@ void deform(Mesh& mesh, const Spec& s, const Damage& damage, const Frame* world,
         for (std::size_t i=0; i<count; ++i) {
             const Rng rng{mixBits(0x78bd9201u+static_cast<std::uint32_t>(i))};
             scars(skin,{strokes},s,dents[i],Surface::Paint,rng);
-            if (!s.bike) scars(skin,{strokes},s,dents[i],Surface::Glass,rng);
+            if (!s.bike) for (Surface pane : {Surface::Glass,Surface::Pane}) scars(skin,{strokes},s,dents[i],pane,rng);
         }
         if (!strokes.empty()) skin.append(strokes);
     };
@@ -738,8 +760,7 @@ void deform(Mesh& mesh, const Spec& s, const Damage& damage, const Frame* world,
         std::erase(marks,Lid);
         scratch(cover);
         Mesh trunk;
-        const float rear = -.5f*s.length+.16f;
-        Geo{trunk}.box({.5f*(deck.x+rear),0,deck.y-.05f},{deck.x-rear,2*deckHalf,.06f},{0x0b0c0e,.9f});
+        Geo{trunk}.box({.5f*(deck.x+tail),0,deck.y-.05f},{deck.x-tail,2*deckHalf,.06f},{0x0b0c0e,.9f});
         refine(trunk,dents,fine);
         for (auto& v : trunk.vertices) v.p += bend(v.p);
         mesh.append(trunk);

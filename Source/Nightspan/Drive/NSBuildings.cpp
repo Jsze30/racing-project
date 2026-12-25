@@ -1845,7 +1845,7 @@ void parking(Geo g,const Lot& lot,int detail) {
             const bool van=i==0 && (end || (lot.seed&1));
             Geo space=wall.local({-3.2f,center,floor},van || i%2 ? 0 : Pi);
             const RGB paint=van ? 0xe7e1d6 : i%2 ? 0x9bbfd4 : 0xd67346;
-            trafficShell(space,van ? 1 : 3,paint,2); // Fixed wheels, lights off.
+            trafficShell(space,{.color=paint,.style=van ? 1 : 3},2);
         });
     }
     // One set of posts per corner, with returns spaced to the lighting bays.
@@ -2645,7 +2645,7 @@ void roofItem(Geo roof,Item item,V2 s,float room,const Kit& kit,Rng rng,int deta
             const float h=std::min(room*.45f,rng.range(.55f,1.25f));
             const RGB tone=tint(rng.index(4) ? 0x86b46a : 0xff9fc4,rng.range(.8f,1.15f));
             const float turn=rng.range(0,Pi);
-            for (float a:{0.f,Pi*.5f}) if (near || a==0) roof.bough(p+Up*h,{dir(turn+a)*h*1.1f,0},Up*h,rng.index(2),tone);
+            for (float a:{0.f,Pi*.5f}) if (near || a==0) roof.bough(p+Up*h,{dir(turn+a)*h*1.1f,0},Up*h,Picture::Shrub+rng.index(2),tone);
         }
         if (!near) return;
         wrappedWalls(roof,bed+V2{.3f,.3f},0,.52f,Mat{tint(kit.wall.color,.9f),.8f});

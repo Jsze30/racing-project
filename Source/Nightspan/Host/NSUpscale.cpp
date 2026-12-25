@@ -30,6 +30,8 @@ namespace {
 using UE::Renderer::Private::ITemporalUpscaler;
 
 constexpr const TCHAR* Name = TEXT("MetalFX");
+// The picture never gets smaller than half (applyQuality), and Apple's upscaler is sharper the less it has to allow for.
+constexpr float LargestScale = 2.1f;
 
 // Unreal stores motion only where something moves by itself. Everywhere else
 // the camera caused it, which depth and the last two cameras tell exactly.
@@ -97,7 +99,7 @@ class Scaler {
         // Unreal rounds its render targets up, so the picture can be smaller than its texture.
         wanted.inputContentPropertiesEnabled = YES;
         wanted.inputContentMinScale = 1;
-        wanted.inputContentMaxScale = 3;
+        wanted.inputContentMaxScale = LargestScale;
         [scaler release];
         scaler = [wanted newTemporalScalerWithDevice:device];
         [wanted release];
@@ -198,7 +200,7 @@ class Upscaler final : public ITemporalUpscaler {
 public:
     explicit Upscaler(TSharedRef<Scaler> scaler) : scaler(scaler) {}
     const TCHAR* GetDebugName() const override { return Name; }
-    float GetMinUpsampleResolutionFraction() const override { return 1.f / 3; }
+    float GetMinUpsampleResolutionFraction() const override { return 1 / LargestScale; }
     float GetMaxUpsampleResolutionFraction() const override { return 1; }
     ITemporalUpscaler* Fork_GameThread(const FSceneViewFamily&) const override { return new Upscaler(scaler); }
 

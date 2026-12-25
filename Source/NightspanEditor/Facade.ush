@@ -43,7 +43,17 @@ float tintShift = lerp(1.,.87 + .28*seed.x,nearView);
 float3 glass = float3(.030,.066,.091) * (1 + .57 * saturate(-ToEye.y + .22) + .64*fresnel);
 glass *= tintShift * cavity * shade;
 float3 frame = float3(.074,.098,.130) * (.78 + Grain * .68);
-float3 masonry = clamp(Fabric * .97 + .055,.045,.68);
+// The photographed piers are veined marble. Lay courses of brick in their mean color instead,
+// each brick a little lighter or darker, until the joints get finer than a pixel.
+float2 course = uv * float2(8,24);
+course.x += .5 * fmod(floor(course.y),2);
+float2 brick = floor(course), joint = abs(frac(course)-.5);
+float2 seam = saturate((joint - float2(.47,.42)) / (pix*float2(8,24)) + .5);
+float laid = 1 - smoothstep(.25,.75,pix.y*24);
+float fired = frac(sin(dot(brick,float2(12.9898,78.233)))*43758.5453);
+float3 clay = float3(.328,.274,.185) * (.8 + .72*dot(Fabric,float3(.2126,.7152,.0722)));
+clay *= 1 + laid * ((fired-.5)*.30 - .34*max(seam.x,seam.y));
+float3 masonry = clamp(clay * .97 + .055,.045,.68);
 float3 casing = lerp(frame,masonry,Housing);
 casing *= .76 + .32 * Relief;
 casing = lerp(casing,float3(.205,.237,.264),saturate(trim*.78));

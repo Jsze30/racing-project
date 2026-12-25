@@ -17,8 +17,10 @@ void ridgeCorner(Geo g,float size,float side) {
     g.box({0,side*(size-t)*.5f,(size+t)*.5f},{.246f,t,size-t},white);
 }
 
+} // namespace
+
 void ridgeStone(Geo g,float side,int detail) {
-    if (g.fixture({.32f,.61f},1.39f)) return;
+    if (g.fixture({.32f,.61f},1.39f,{},Fixture::Bollard,side<0 ? 1 : 2)) return;
     g.box({0,0,.22f},{.32f,.61f,.5f},ridgeGranite);
     g.box({0,0,.91f},{.21f,.55f,.9f},ridgeCasting);
     ridgeCorner(g.local({0,0,.76f}),.42f,side);
@@ -27,6 +29,8 @@ void ridgeStone(Geo g,float side,int detail) {
     g.box({0,0,.49f},{.25f,.57f,.05f},ridgeCopper);
     g.box({.115f,0,1.295f},{.035f,.46f,.037f},ridgeOpal);
 }
+
+namespace {
 
 // The old lamp shells have only one lens. Aim it down the incoming lane,
 // keeping the mounting shoe between the rail and the spillway.
@@ -152,11 +156,11 @@ void ridgeRefuge(Geo g,bool beacon,int detail) {
 void ridgeWalkGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
     for (Span span:cell.spans) {
         const Road& r=city.roads[span.road];
-        if (r.kind!=Street::Ridge && !(r.oneWay && r.deck==Deck::Ground)) continue;
+        if (r.kind!=Street::Ridge && !r.lookout()) continue;
         if (zoneAt(r.path[span.segment].xy())!=Zone::Highbank) continue;
         auto owns=[&](float s) {return s>=r.arc[span.segment] && s<r.arc[span.segment+1];};
         auto walk=[&](float s,float offset,float angle) {
-            return Geo{out.mesh,pose(r.surface(s,r.halfWidth+offset)+Up*.12f,
+            return Geo{out.mesh,pose(r.surface(s,r.halfWidth+offset)+Up*Road::lookoutRise,
                                      heading(r.tangent(s).xy())+angle)};
         };
         if (r.name=="Highbank Overlook") {
