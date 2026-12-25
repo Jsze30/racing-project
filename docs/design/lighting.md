@@ -107,7 +107,7 @@ Blend the approach fixtures into the strips over the last 30 m to avoid a black 
 | Player shadowed spots, conventional maps | 1 combined, 512 px | Up to 2, 1024 px each |
 | Road and sign light slots | 6 road, 4 sign | 12 road, 10 sign |
 | Nearby traffic with light and spray | 1 vehicle | 3 vehicles |
-| Reflections | Screen space reflections (SSR) 1 | SSR 3, vehicle probe and planar reflections on eligible wet streets |
+| Reflections | Screen space reflections (SSR) 1 | SSR 2, vehicle probe and planar reflections on eligible wet streets |
 | Cockpit rear display | 320×80, up to 15 Hz | 640×160, up to 30 Hz |
 | Directional shadows | Sun | Sun and moon |
 | Fog | Height fog starts at 40 m | Volumetric fog starts at the camera |
@@ -120,6 +120,8 @@ Manual changes to time or weather prompt the [scene](../../Source/Nightspan/Host
 Rank lights by deck, distance to the visible road and projected footprint, retaining incumbents until a challenger scores 20% higher.
 Fade a released light out over 0.2 s before reusing its slot and keep the player allocation independent.
 Use the direct light highlight when an offscreen sign drops out of SSR.
+Shade signs and vehicle lamps in the clustered pass and street lamps one by one, because the clustered pass skips ambient occlusion.
+Leave local lights out of the planar reflection, where the signs themselves carry the picture.
 On Core GPU overruns disable SSR first, then spray and traffic beams, keeping direct sign spill, lane return and brake masks.
 For memory pressure drop distant texture mips and compare a Core cook without mesh distance fields against the shared cook.
 Use [playback](playback.md#options) to repeat the same approach at noon, dusk and night with fixed weather.

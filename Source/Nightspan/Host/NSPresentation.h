@@ -42,4 +42,5 @@ UTextureCube* createAmbientCube();
 UFont* createFont(UObject* outer);
 void drawCanvas(UCanvas* target,const Canvas& canvas,UFont* font);
 void applyQuality(Quality quality,FIntPoint viewport);
+void capFrames(Quality quality,bool foreground);
 } // namespace night::host

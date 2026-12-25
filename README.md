@@ -243,6 +243,7 @@ At walking speed the front fork turns and the bike stays upright.
 The first launch selects High on Macs with 24 GB of memory or more and Core on smaller Macs.
 Press F6 to switch and save the preset.
 High caps the frame rate at 60 FPS and Core at 30 FPS.
+Both drop to 10 FPS while another app is in front.
 Core lowers 3D resolution, shadow detail, reflections and the quality of the speed-dependent motion blur.
 Both presets keep the instruments at display resolution and use the same city, traffic and handling.
 

@@ -28,6 +28,12 @@ void applyQuality(Quality quality, FIntPoint viewport) {
     };
     set(TEXT("r.AntiAliasingMethod"), high ? 4 : 2);
     set(TEXT("r.TemporalAA.Upsampling"), 1);
+    // The top preset keeps four history samples per pixel, which a Retina display can't show.
+    set(TEXT("r.TSR.History.ScreenPercentage"), 100);
+    set(TEXT("r.TSR.History.UpdateQuality"), 2);
+    set(TEXT("r.TSR.RejectionAntiAliasingQuality"), 1);
+    // Shade signs and vehicle lamps in one pass instead of one pass each.
+    set(TEXT("r.UseClusteredDeferredShading_ToBeRemoved"), 1);
     // Leave the instruments at native Retina resolution. Bound the 3D
     // image and temporal history separately on large or external displays.
     const double pixels = double(viewport.X) * viewport.Y;
@@ -45,13 +51,18 @@ void applyQuality(Quality quality, FIntPoint viewport) {
     set(TEXT("r.ShadowQuality"), high ? 4 : 3);
     set(TEXT("r.LightFunctionQuality"), 1);
     set(TEXT("r.Shadow.MaxResolution"), high ? 1024 : 512);
-    set(TEXT("r.SSR.Quality"), high ? 3 : 1);
+    set(TEXT("r.SSR.Quality"), high ? 2 : 1);
     set(TEXT("r.AmbientOcclusionLevels"), high ? 2 : 1);
     set(TEXT("r.BloomQuality"), high ? 4 : 3);
     set(TEXT("r.MotionBlurQuality"), high ? 3 : 1);
     set(TEXT("r.VolumetricFog.GridPixelSize"), 12);
     set(TEXT("r.VolumetricFog.GridSizeZ"), 72);
-    set(TEXT("t.MaxFPS"), high ? 60 : 30);
+    capFrames(quality, true);
+}
+
+void capFrames(Quality quality, bool foreground) {
+    if (auto* cap = IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS")))
+        cap->Set(!foreground ? 10 : quality == Quality::High ? 60 : 30, ECVF_SetByCode);
 }
 
 namespace {
@@ -216,7 +227,7 @@ UDirectionalLightComponent* atmosphere(AActor* owner, USkyLightComponent*& ambie
 }
 
 template<class T = USpotLightComponent>
-T* makeLocal(AActor* owner, bool headlamp = false) {
+T* makeLocal(AActor* owner, bool headlamp = false, bool mast = false) {
     auto* light = worldComponent<T>(owner);
     light->SetCastShadows(headlamp);
     light->SetUseInverseSquaredFalloff(true);
@@ -227,6 +238,9 @@ T* makeLocal(AActor* owner, bool headlamp = false) {
         light->SetUseTemperature(true);
         light->SetTemperature(4800);
     }
+    // The shared pass skips ambient occlusion. A contact shadow length keeps the
+    // street lamps out of it, so cars stay grounded under them.
+    if (mast) light->ContactShadowLength = .001f;
     light->SetIntensity(0);
     light->RegisterComponent();
     return light;
@@ -270,8 +284,8 @@ class Fixtures {
     int limit = Capacity, count = 0;
 
 public:
-    void init(AActor* owner) {
-        for (auto& slot : slots) slot.spot = makeLocal(owner);
+    void init(AActor* owner, bool mast) {
+        for (auto& slot : slots) slot.spot = makeLocal(owner, false, mast);
     }
 
     void begin(bool high) {
@@ -339,7 +353,7 @@ UPlanarReflectionComponent* streetMirror(AActor* owner) {
     mirror->SetWorldLocation(FVector(0,0,604));
     mirror->SetWorldScale3D(FVector(175,175,1));
     mirror->bShowPreviewPlane = false;
-    mirror->ScreenPercentage = 32;
+    mirror->ScreenPercentage = 25;
     mirror->MaxViewDistanceOverride = 14000;
     mirror->DistanceFromPlaneFadeoutStart = 23;
     mirror->DistanceFromPlaneFadeoutEnd = 46;
@@ -352,7 +366,7 @@ UPlanarReflectionComponent* streetMirror(AActor* owner) {
     mirror->SetShowFlagSettings({
         {TEXT("DynamicShadows"),false}, {TEXT("VolumetricFog"),false},
         {TEXT("Translucency"),false}, {TEXT("AmbientOcclusion"),false},
-        {TEXT("Fog"),false}
+        {TEXT("Fog"),false}, {TEXT("SpotLights"),false}, {TEXT("PointLights"),false}
     });
     mirror->SetVisibility(false);
     mirror->RegisterComponent();
@@ -519,8 +533,8 @@ public:
             head->SetLightFunctionMaterial(beam);
         }
         for (auto& light : moving) light = makeLocal(owner);
-        roads.init(owner);
-        signs.init(owner);
+        roads.init(owner, true);
+        signs.init(owner, false);
     }
 
     void backdrop(const Canvas& canvas) override {

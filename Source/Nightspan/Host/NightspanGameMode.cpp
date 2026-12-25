@@ -748,6 +748,7 @@ void ANightspanPawn::BeginPlay() {
         FSlateApplication::Get().OnApplicationActivationStateChanged().AddWeakLambda(
             this, [this](bool active) {
                 if (!active) SuspendDrive();
+                if (Runtime) night::host::capFrames(Runtime->game.quality, active);
                 if (Runtime && !Runtime->isDrivingReplay())
                     Runtime->syncPointer(Cast<APlayerController>(GetController()), GetWorld()->GetGameViewport());
             });
