@@ -19,9 +19,13 @@ struct Oval {
     // Turns 1-2 and 3-4, then the bow of the front stretch: radius of the middle lane, length of the easing at each end.
     static constexpr float radius=270,ease=260, bowRadius=820,bowEase=200, bow=13; // The bow bends 13 degrees each way.
     static constexpr float leg=170; // Straight between the bow and the first easing.
-    // Cross slope, rising to the right. The inner edge stays level at Paving, the rest is lifted.
+    // Cross slope of the upper half, rising to the right. The lower half rounds down into the level apron at Paving.
     static constexpr float turnSlope=.445f,bowSlope=.194f,straightSlope=.044f; // 24, 11 and 2.5 degrees.
+    static constexpr float lead=100;     // It starts to rise this far before the bend does, and is level again as far behind it.
+    static constexpr float foot=10; // The slope grows evenly from nothing this far inside the lower edge to all of it this far above.
 };
+float climb(float slope,float u);   // Height over the apron at an offset, for this slope of the upper half.
+float incline(float slope,float u); // Cross slope at an offset.
 float lap();                       // Length of one lap, about 3.77 km.
 Hit oval(float s);                 // Middle of the track: p, tangent, bank, halfWidth, groundZ. The road field stays -1.
 Hit nearest(V2 p);                 // The same for the closest station, with offset and distance filled in.
@@ -36,7 +40,7 @@ float turnTwo();
 
 // Walls. Offsets of the face that cars touch, heights above the paving at that face.
 inline constexpr float OuterWall=10.35f, WallHeight=1.15f, WallDepth=.45f; // All around, no gaps. The catch fence stands on its top.
-inline constexpr float Apron=14.5f;        // Flat asphalt inside the white line reaches u=-Apron.
+inline constexpr float Apron=Oval::halfWidth+Oval::foot; // Asphalt inside the yellow line reaches u=-Apron, where the ground is level.
 inline constexpr float InnerWall=-27;      // Along the back stretch only, from turnTwo()+40 to JoinCircuit-190.
 struct Reach {float from,to;};
 // Pit lane. It leaves the oval at PitIn, runs parallel to it at Pit::center, and joins it again at PitOut.

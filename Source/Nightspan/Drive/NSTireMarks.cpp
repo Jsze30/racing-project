@@ -84,11 +84,12 @@ void Game::recordTireMarks() {
     for (int i=0;i<4;i+=s.bike ? 2 : 1) {
         auto& trail=tireTrails[i];
         const Wheel& wheel=player.wheels[i];
-        if (!wheel.contact || wheel.load<=0 || player.damage.failed(i)) {
+        const bool bare=player.damage.detached(Damage::Corner+i); // The brake disc cuts a groove.
+        if (!wheel.contact || wheel.load<=0 || (player.damage.failed(i) && !bare)) {
             trail.pressure=0;
             continue;
         }
-        const float target=rubberTransfer(player,s,i,filtered.handbrake);
+        const float target=bare ? .7f : rubberTransfer(player,s,i,filtered.handbrake);
         if (target<.015f && !trail.pressure) continue;
 
         // The force solver sampled the beginning of this step. Match its
@@ -105,7 +106,7 @@ void Game::recordTireMarks() {
             continue;
         }
         const Hit hit=city->sample(point,previous.road);
-        const float width=s.bike ? section*.74f : (i<2 ? .116f : .139f);
+        const float width=bare ? .03f : s.bike ? section*.74f : (i<2 ? .116f : .139f);
         const bool road=hit.valid() && hit.distance+width<=hit.halfWidth && std::abs(hit.groundZ-point.z)<1.f;
         if (!road && point.y<=CityEdge) {
             trail.pressure=0;

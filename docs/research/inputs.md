@@ -13,7 +13,7 @@ Each key below uses the [`EKeys::` prefix](https://dev.epicgames.com/documentati
 | Steer left / right | `A` / `D` or `Left` / `Right` | `Gamepad_LeftX` |
 | Throttle | `W` or `Up` | `Gamepad_RightTriggerAxis` |
 | Brake | `S` or `Down` | `Gamepad_LeftTriggerAxis` |
-| Handbrake / bike rear brake | `SpaceBar` | `Gamepad_FaceButton_Bottom` |
+| Handbrake / bike rear brake | `LeftShift` | `Gamepad_LeftShoulder` |
 | Toggle drive / reverse while stopped | `R` | `Gamepad_FaceButton_Left` |
 | Change view | `C` | `Gamepad_FaceButton_Top` |
 | Look around | `Mouse2D` | `Gamepad_Right2D` |
@@ -35,6 +35,16 @@ Each key below uses the [`EKeys::` prefix](https://dev.epicgames.com/documentati
   Let the widget handle arrows or D-pad, Enter or bottom face to accept, and Escape or right face to back out.
   Restore `SetInputMode_GameOnly` and re-add driving with [`bIgnoreAllPressedKeysUntilRelease`](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Plugins/EnhancedInput/FModifyContextOptions) so accepting cannot apply the handbrake.
   After input resumes, sample each bound analog axis with [`GetInputAnalogKeyState`](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/APlayerController) and ignore held pedals or steering until neutral.
+
+## Controllers
+
+- [Microsoft](https://learn.microsoft.com/en-us/windows/win32/xinput/getting-started-with-xinput) leaves out 24% around the middle of the left stick, 27% of the right one and 12% of the triggers for old and worn pads.
+  Measured sticks rest closer to the middle, a [DualSense](https://gamepadla.com/stick_tracer/cdd08c86400e172a/) within 1.7%, and miss a true circle by 6 to [7%](https://gamepadla.com/xbox-core-controller.html).
+- A stick that is let go [swings past its middle](https://github-wiki-see.page/m/ZadenRB/OpenGCC_Firmware/wiki/Joystick-Snapback) for some milliseconds.
+- Forza Horizon limits the lock at speed on a controller, which its players [notice from 30 mph](https://forums.forza.net/t/speed-sensitive-steering/50586), and has [dead zones at both ends and a linearity](https://support.forza.net/hc/en-us/articles/4409761195923-FH5-Wheel-Setup-and-Tuning) to set.
+- Gran Turismo 7 sets [how quickly the front wheels follow](https://gran-turismo.com/gb/gt7/manual/drivingoption/04) and always [smooths a little](https://gtplanet.net/forum/threads/joypad-steering-needs-to-have-an-option-to-turn-off-damping.405174).
+- Assetto Corsa players [settle near a power of 2](https://steamcommunity.com/app/805550/discussions/0/3597842130165786834) with a filter, and a [script for BeamNG](https://gist.github.com/ikt32/207027cc29f1869a43f6ccef054e3845) limits how quickly the wheels turn.
+- No source gives numbers for Grand Theft Auto or Asphalt.
 
 ## RC transmitters
 

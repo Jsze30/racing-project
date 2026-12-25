@@ -25,11 +25,11 @@ constexpr float HalfBow=.5f*(2*radians(Oval::bow)*Oval::bowRadius-Oval::bowEase)
 constexpr float Entry=HalfBow+Oval::bowEase+Oval::leg;
 constexpr float TurnLength=(Pi-radians(Oval::bow))*Oval::radius+Oval::ease;
 
-// Shares of the bow and of the turn at a distance s from the start line, on either side.
-V2 shares(float s) {
-    const float turn=s-Entry;
+// Shares of the bow and of the turn at a distance s from the start line, on either side. The turn can begin some metres early.
+V2 shares(float s,float lead=0) {
+    const float turn=s-Entry+lead,length=Oval::ease+lead;
     return {1-eased(s-HalfBow,Oval::bowEase),
-            turn<0 ? 0 : std::min(eased(turn,Oval::ease),eased(TurnLength-turn,Oval::ease))};
+            turn<0 ? 0 : std::min(eased(turn,length),eased(TurnLength+2*lead-turn,length))};
 }
 
 float bend(float s) {
@@ -38,7 +38,7 @@ float bend(float s) {
 }
 
 float slope(float s) {
-    const V2 share=shares(s);
+    const V2 share=shares(s,Oval::lead);
     return Oval::straightSlope+share.x*(Oval::bowSlope-Oval::straightSlope)
                               +share.y*(Oval::turnSlope-Oval::straightSlope);
 }
@@ -105,13 +105,19 @@ Hit oval(float s) {
     const float full=lap();
     s-=full*std::floor(s/full);
     const int count=int(l.at.size()),i=std::min(count-1,int(s/l.step));
-    const Hit &a=l.at[std::size_t(i)],&b=l.at[std::size_t((i+1)%count)];
+    const auto at=[&](int j)->const Hit& {return l.at[std::size_t((j+count)%count)];};
+    const Hit &a=at(i-1),&b=at(i),&c=at(i+1),&d=at(i+2);
     const float t=sat(s/l.step-float(i));
-    Hit out=a;
+    // Curved between the points. At speed every corner of a chain of chords would shake the car.
+    const auto curved=[t](auto p,auto q,auto r,auto e) {
+        p=p-q; r=r-q; e=e-q; // Far from the origin only the differences are exact.
+        return q+(r-p+(p*2.f+r*4.f-e+(e-p-r*3.f)*t)*t)*(.5f*t);
+    };
+    Hit out=b;
     out.s=s;
-    out.p=lerp(a.p,b.p,t);
-    out.tangent=unit(lerp(a.tangent,b.tangent,t));
-    out.bank=lerp(a.bank,b.bank,t);
+    out.p=curved(a.p,b.p,c.p,d.p);
+    out.tangent=unit(lerp(b.tangent,c.tangent,t));
+    out.bank=curved(a.bank,b.bank,c.bank,d.bank);
     out.groundZ=out.p.z;
     return out;
 }
@@ -150,6 +156,15 @@ Hit nearest(V2 p) {
     return out;
 }
 
+float climb(float slope,float u) {
+    const float in=u+Oval::halfWidth+Oval::foot; // Metres from where the round foot begins.
+    return slope*(in<=0 ? 0 : in<2*Oval::foot ? in*in/(4*Oval::foot) : in-Oval::foot);
+}
+
+float incline(float slope,float u) {
+    return slope*sat((u+Oval::halfWidth+Oval::foot)/(2*Oval::foot));
+}
+
 bool cut(V2 p) {
     return std::abs(p.y-TunnelRoad)<TunnelHalf && ((p.x>WestRoad+18 && p.x<Portals.from) || (p.x>Portals.to && p.x<TunnelEnd));
 }
@@ -179,9 +194,9 @@ float rise(V2 p) {
     if (p.x<Low.x || p.x>High.x || p.y<Low.y || p.y>High.y) return 0;
     const Hit h=nearest(p);
     const float bank=std::tan(-h.bank),u=h.offset,outer=Oval::halfWidth;
-    if (u<-outer) return infield(p)-lakeDepth(h)-Shelf;
-    const float edge=Paving-Shelf+2*outer*bank;
-    if (u<=outer+.8f) return Paving-Shelf+(std::min(u,outer)+outer)*bank;
+    if (u<-Apron) return infield(p)-lakeDepth(h)-Shelf;
+    const float edge=Paving-Shelf+climb(bank,outer);
+    if (u<=outer+.8f) return Paving-Shelf+climb(bank,std::min(u,outer));
     return std::max(0.f,edge-.55f*(u-outer-.8f)); // A mown bank behind the wall.
 }
 
@@ -204,10 +219,7 @@ std::vector<V3> circuit() {
     }
     straight(last);
     std::vector<V3> out;
-    for (V2 p:path) {
-        const Hit h=nearest(p);
-        out.push_back({p,h.offset>-Oval::halfWidth ? h.p.z-std::tan(h.bank)*h.offset : Shelf+rise(p)});
-    }
+    for (V2 p:path) out.push_back({p,Shelf+rise(p)});
     return out;
 }
 
@@ -286,7 +298,7 @@ float grip(V2 p) {
 V3 trackside(float s,float u) {
     const Hit h=oval(s);
     const V2 p=h.p.xy()+right(h.tangent.xy())*u;
-    if (std::abs(u)<=Oval::halfWidth) return {p,h.p.z-std::tan(h.bank)*u};
+    if (std::abs(u)<=Oval::halfWidth) return {p,Paving+climb(std::tan(-h.bank),u)};
     return {p,Shelf+rise(p)};
 }
 
@@ -376,12 +388,12 @@ void raceTrack(City& city) {
         for (V3& p:path) p.z=Shelf+rise(p.xy());
         Road& road=addRoad(city,name,Street::Track,Deck::Ground,std::move(path));
         road.halfWidth=halfWidth;
-        // Fit the plane of each cross section to the finished ground.
+        // Fit the plane of each cross section to the finished ground. The lower half of the oval is round.
         for (std::size_t i=0;i<road.path.size();++i) {
             const V2 axis=unit((road.path[std::min(i+1,road.path.size()-1)]-road.path[i ? i-1 : 0]).xy());
             const V2 reach=right(axis)*(halfWidth-.05f);
-            const V2 p=road.path[i].xy();
-            road.camber.push_back((rise(p-reach)-rise(p+reach))/(2*halfWidth-.1f));
+            const V2 high=road.path[i].xy()+reach,low=halfWidth==Oval::halfWidth ? road.path[i].xy() : high-reach*2;
+            road.camber.push_back((rise(low)-rise(high))/len(high-low));
         }
     };
     auto stations=[](float from,float to) {

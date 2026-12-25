@@ -97,7 +97,7 @@ public:
         check(IsInGameThread());
         if (wetness == roadWetness) return;
         static const FName parameter(TEXT("RoadWetness"));
-        for (Surface surface : {Surface::Asphalt, Surface::Marking}) {
+        for (Surface surface : {Surface::Asphalt, Surface::Marking, Surface::Concrete}) {
             auto& material = materials[int32(surface)];
             if (!material) continue;
             auto* instance = Cast<UMaterialInstanceDynamic>(material.Get());

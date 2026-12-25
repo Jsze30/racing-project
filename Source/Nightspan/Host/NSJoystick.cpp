@@ -152,17 +152,21 @@ static FString settingKey(const Transmitter& radio) {
     return key+FString::Printf(TEXT("%d"),int(radio.now.size()));
 }
 
-static bool load(Transmitter& radio) {
+static bool load(Transmitter& radio, std::span<const int> usages) {
     FString text;
     if (!GConfig || !GConfig->GetString(TEXT("Nightspan"),*settingKey(radio),text,GGameUserSettingsIni)) return false;
     TArray<FString> parts;
     text.ParseIntoArray(parts,TEXT(" "));
-    if (parts.Num()!=4*Transmitter::Count) return false;
-    for (int i=0; i<Transmitter::Count; ++i) {
+    const bool old = parts.Num()==4*(Transmitter::Count-1); // From 0.4.8, which could not look back.
+    if (!old && parts.Num()!=4*Transmitter::Count) return false;
+    Transmitter::Layout layout{};
+    for (int i=0; i<parts.Num()/4; ++i) {
         Transmitter::Input input{FCString::Atoi(*parts[4*i]),FCString::Atof(*parts[4*i+1]),FCString::Atof(*parts[4*i+2]),FCString::Atof(*parts[4*i+3])};
         const bool usable = input.valid(i==Transmitter::Steering) && input.index<int(radio.now.size());
-        radio.layout[i] = usable ? input : Transmitter::Input{};
+        if (usable) layout[i+(old && i>=Transmitter::LookBack)] = input;
     }
+    if (old) radio.adopt(layout,usages);
+    else radio.layout = layout;
     return true;
 }
 
@@ -191,7 +195,7 @@ void TransmitterReader::update(Game& game, Controls& input, bool focused, float 
         radio.lost(game,input);
         radio = {};
         if (learning) game.action(Action::Back);
-        else if (game.screen==Screen::Pause && !game.settingsRow(game.selection)) game.selection = 0;
+        else if (game.screen==Screen::Controls && !game.controlsRow(game.selection)) game.selection = 0;
         game.notify("Transmitter disconnected");
         return;
     }
@@ -200,9 +204,9 @@ void TransmitterReader::update(Game& game, Controls& input, bool focused, float 
     if (radio.name.empty()) {
         radio.name = stick.name;
         radio.axes = stick.axes;
-        const bool ready = load(radio) || radio.guess(stick.usages);
+        const bool known = radio.guess(stick.usages), ready = load(radio,stick.usages) || known;
         saved = radio.layout;
-        game.notify(ready ? radio.name+" connected" : radio.name+" connected    Set it up in the menu");
+        game.notify(ready ? radio.name+" connected" : radio.name+" connected    Set it up in Controls");
     }
     radio.listen(dt);
     if (radio.learning<0 && radio.layout!=saved) save(radio);

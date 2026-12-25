@@ -1,24 +1,37 @@
 # Driving Port Sable
 
-Start in the Kestrel R at rest at the West Quay garage threshold, looking toward Ferry Street in chase view.
+Start at rest on the pad of West Quay Garage, looking toward Ferry Street in chase view, the first time in the Kestrel R and later in the player's own vehicle.
 Hold the brakes until throttle input and leave guidance off.
 
 ## Controls
 
 Read [keyboard and controller input](../research/inputs.md) in the Unreal host and apply driving demands in the 120 Hz simulation.
 Use button positions for unfamiliar pads and show the current bindings in Pause.
+Keep every action with its standard key in the one table of [NSKeys.cpp](../../Source/Nightspan/Drive/NSKeys.cpp), and take both the input and every hint on screen from there.
+Say for each key where it counts: on the road, in menus, in photo mode, in the time menu, on the map or while moving its pin.
+The same key may do different things in different places, but never two things in one.
+On the Controls page show the keys of the device used last.
+Ask the engine for the kind of the controller with every press, and name the buttons of a PlayStation controller as printed on it, with the four shapes drawn on key badges and written out in sentences.
+Move through menus with the left stick as with the D-pad, but only after it was back in the middle once.
+When a chosen key is taken, give the old one to the action that had it, and go on until nothing shares a key.
+Leave Escape, Enter, the arrows, the mouse buttons and the D-pad as they are in menus, and refuse a swap that would need one of them.
+While driving, an arrow, a number or the right face button keeps its usual job only until an action takes it.
+Save only the keys that differ from the standard, and let an action that is new since then give way to them.
+The table below lists the standard keys.
 
 | Action | Keyboard and mouse | Gamepad |
 |---|---|---|
 | Steer | A / D or left / right | Left stick X |
 | Throttle / service brake | W / S or up / down | Right / left trigger |
-| Handbrake or bike rear brake | Shift | Bottom face |
+| Handbrake or bike rear brake | Shift | Left shoulder |
+| Nitro while held | Space | Bottom face |
 | Reverse / drive | Hold S / W through a stop | Stop, hold left trigger and tap left face |
 | Repair in place | Q | Pause > Repair vehicle |
 | Cycle chase, cockpit, nose | C | Top face |
 | Look around | Mouse movement | Right stick |
-| Look back while held | R | Right shoulder |
-| Choose vehicle | G or 1 through 9 | D-pad up |
+| Look back while held | R | Press the left stick |
+| Open the garage on its yellow pad | Space | Bottom face |
+| Find a garage | G | D-pad up |
 | City atlas or Routes | M or Tab | D-pad right for the atlas |
 | Time & weather | T | Pause menu or top face in photo mode |
 | Phone pairing | P | Pause menu |
@@ -34,13 +47,21 @@ Let go of it in 20 ms in town and 100 ms on the highway, and return through cent
 Ramp keyboard throttle and brake independently to full in 30 and 12 ms respectively and release both in 20 ms.
 Turn a phone's tilt into a turn rate that stays about the same at any speed, near 11°/s at 10° and 28°/s at 20°, up to what the tires hold.
 Past 30° of tilt, wind on to full lock for corners and U-turns.
-Turn the way of a transmitter's stick into a share of the turn the car can take, evenly in town, with a cubic part of 0.4 from 32 m/s up, and nothing to ramp or smooth it.
+Turn the way of a transmitter's stick into a share of the turn the car can take, with a cubic part of 0.3 for cars and 0.4 for bikes at every speed, and nothing to ramp or smooth it.
 Leave 0.6% around its middle and 1.5% at its ends for a stick that never stops at the very same place.
-Keep its gas off after every pause until the stick was back at its start, because a throttle stick stays where it was left.
+Put gas and brake on the two halves of the throttle stick, with 5% of each half around the middle, and change to reverse only from 15% of brake.
+Keep each of them off after every pause until the stick was in the middle or beyond, because a throttle stick stays where it was left.
+Take handbrake, nitro and look back from channels 5, 6 and 7, and nothing from a channel in its middle, which has no switch.
+Let every change of a switch start or end nitro and look back, so one that stays pressed in works like one that springs back, and end nitro when the bottle is dry.
+Keep a setup from before this standard, except for what its driver never changed.
 Read it from the kernel once per frame just before the simulation, and only where the registry marks no keyboard, mouse or trackpad, so macOS has nothing to ask.
 Drop its demands after 0.2 s without a report and pause after 1 s, if it is one that repeats its reports.
-Rescale dead zones to full travel once, using 8% axial for steering, 2% per trigger and 12% radial for look.
-Pass triggers independently and shape signed stick input x as `(1-k)x + kx³`, increasing k linearly from 0 to 0.4 over 0 to 30 m/s.
+Rescale dead zones to full travel once, with 8% around the middle and 8% at the ends of a controller's steering, 3% and 4% on its triggers, and 12% and 5% on the stick for looking.
+Raise the way of the steering stick to the power 1.5 and take that as a share of the turn the car can take, at every speed.
+Take the stick as it is with the handbrake, but only 90% of the lock until just before its end, so there is room for every angle up to 50° and the very end throws the tail right round.
+From 25 m/s up let a car's wheels take a moment for the last 15% of the way back, up to 0.09 s at 80 m/s, because its tail swings over when a thumb lets go at once.
+At each press and release of the left stick keep the steering of 75 ms before for the next 83 ms and go on from there, up to a quarter of the way apart, because the thumb tilts the stick as it presses.
+Raise the way of each trigger to the power 1.35, so half of it is about half of the push of engine or brakes.
 Bypass keyboard ramps for analog input and leave road wheel limits and [bike balance](../research/bikes.md) to handling.
 On keyboard, hold only the opposite direction for 175 ms below 0.3 m/s to change direction.
 The handbrake blocks this shift.
@@ -68,8 +89,9 @@ Ease extension over 0.35 s and hide obstructing player meshes if the camera is f
 Mount cockpit at each [vehicle's](../research/vehicles.md) authored eye point with 62° vertical coverage, keeping gauges, grips and fork movement visible.
 Move the eye forward 30 mm per g of braking and outward 20 mm per g of cornering, clamping each at 1 g and smoothing over 100 ms.
 Mount nose view 0.1 m ahead of the foremost bodywork at 0.65 m static height, following chassis pitch with a level roll and 56° vertical coverage.
-Apply mouse displacement at 0.12° per count or stick velocity up to 150°/s yaw and 90°/s pitch, limited to ±100° yaw and ±35° pitch.
-After 0.6 s idle, recenter over 0.3 s, canceling on fresh input.
+Turn the view by 0.12° per count of the mouse, or by the right stick at up to 225°/s sideways and 135°/s up and down, half of it cubic and with less up and down the more sideways the stick is.
+Go all the way round in chase, up to 100° to each side in other views and up to 35° up and down.
+Turn back 0.6 s after the stick is let go, over 0.8 s in chase and 0.3 s in other views, and 1.5 s after the mouse in chase, canceling on fresh input.
 While looking back, cut to a rearward, unmirrored lens just beyond the tail at lamp height with 65° vertical coverage.
 Keep the selected view updating underneath, restore it on release and clear temporal history on each cut.
 Open a race or Chase with a 1.8 s shot back along the start line, then swing from the front of the vehicle to chase over 2 s before the countdown.
@@ -94,17 +116,26 @@ Toggle the map, speed and turn prompts together with H or the Instruments option
 Freeze the shared clock, traffic, signals and driving input in all menus and photo mode, using real time only for UI and camera controls.
 In a room with friends the city keeps moving behind every menu, because it belongs to everyone.
 Use WASD, arrows or the D-pad to navigate menus, Space or bottom face to accept and Escape or right face to cancel.
-In the [garage](../../README.md#garage), use W / S to browse the vehicles and A / D to preview paint.
+Open the [garage](../../README.md#garage) only at rest on one of the yellow `GaragePads`, with the vehicle parked on it, facing the way out.
+Six of them lie in the rooms of `Garages` and the seventh where the game starts.
+Anywhere else its key opens the atlas on the nearest garage.
+Use W / S to browse the vehicles and A / D to preview paint.
 Number keys select a row directly.
 Click a paint swatch to preview it, then choose Drive to save the finish.
-Cancel or reselect the current vehicle to restore the exact driving state.
-On a change, place the new vehicle at rest in drive using the current lane pose if safe, otherwise use reset placement.
+Cancel or reselect the current vehicle to keep its damage and nitro.
+On a change, place the new vehicle at rest in drive on the same pad.
+Keep that vehicle and its finish as the player's own, also between sessions.
+A race or a Chase takes its vehicle and paint from its own setup and gives the player's own back at the end, however it ends.
+During an event the pads are off.
+Keep the lens of the garage screen on an oval inside the open floor of the room and below its ceiling, and widen its view to frame the vehicle from there.
+Show the abilities of the selected vehicle in the same strip as the setup of a race, and frame the vehicle above it on both screens.
 Cancel a reset hold on release or entry to a menu.
 Recovery looks for a clear lane on the current road, then a connecting road on the same deck, with West Quay Garage as the fallback.
 It clears dents, scrapes, wheel damage and power loss.
 Use Repair vehicle to clear the same damage without changing position or speed.
 In a race or Chase set up without Repair, neither clears anything.
 Flush held menu actions before returning to driving and discard paused time from the simulation accumulator.
+Gas, brake and steering are the exception: whoever holds them while a menu closes drives on at once.
 On focus loss or active pad disconnect, pause and require neutral controls before returning to the road.
 
 ## Friends
@@ -113,7 +144,19 @@ Friends fill the same slots as race rivals, so they share their models, engine v
 Give each seat in the room one color and one name, and use them in every list, tag and mark.
 `Room::name` has the name a friend typed, or Player 1 to Player 8.
 Keep only characters that all three typefaces have, at most twelve, and cut a name again when it arrives from another Mac.
+Spell a name on a controller like in an arcade, the last letter up and down, one more to the right and one less to the left.
 Say that somebody has joined only once their name is there.
+Begin a race or Chase in a room exactly as alone, with the same opponents, street traffic, ghost and records.
+It becomes an event that they share only when the first friend joins.
+From then on even the cars out and keep no records.
+The street around the friends who are not in it goes on beside it, and the race keeps its own street cars for as long as anybody is in it.
+So nobody sees one turn up or vanish when somebody joins or leaves.
+Give a friend who joins a race the place of the computer nobody will miss, the last on the grid before GO and the last behind the player on the road.
+Show an invitation only to the friends who are asked, with who asks and what for.
+Never pull anybody into an event who hasn't accepted.
+While others race, keep what each friend wants to start next and give everyone their turn.
+Let them pick a vehicle and a color first, while the event and whatever they are in themselves go on.
+In a Chase everybody drives the model that the one who started it picked.
 The phone page gets `Room::plain`, never a name.
 Float the name above the roof and no lower than the point where the road ahead vanishes, fading it out from 80 to 170 m.
 Dim the mark of a friend with a menu open.

@@ -11,16 +11,17 @@ enum class Kind : std::uint8_t {
     World,  // Host, unreliable: time of day, weather, signals, planes and airships.
     Break,  // Everyone: street furniture that was knocked over.
     Ask,    // Guest to host: call an event.
-    Start,  // Host: an event starts, or one more driver joins it.
+    Start,  // Host: an event starts, or one more driver joins it. Guest to host: the race they began alone, for whoever joins it.
     Finish, // Everyone: a car this Mac drives is across the line.
     Tag,    // Hunter to host.
     Verdict,// Host: how a Chase ended.
-    Quit,   // Everyone: left the event.
+    Quit,   // Everyone: left the event. Guest to host, without one: waits no longer for the friends they called.
     Traffic,// Unreliable: street cars from the host, and from a guest what they see and the cars they ran into.
     Call,   // Host: an event somebody wants to start, and who has joined.
-    Join,   // Guest to host: in the event that was called, or in the one that is running.
-    Dents,  // As Traffic, for a car with its damage, which has to arrive.
-    Name    // To whoever is new, and to everyone when it changes: what the sender wants to be called.
+    Join,   // Guest to host: in the event that was called, in the one that is running, or in what a friend began alone, with this vehicle and color. Host to that friend: who comes.
+    Dents,  // Damage, which has to arrive. Of the cars a Mac drives to everyone, or as Traffic, for a street car.
+    Name,   // To whoever is new, and to everyone when it changes: what the sender wants to be called.
+    Offer   // The same: what the sender has begun, and whom they ask along.
 };
 
 constexpr float MapLimit=8000, SpeedLimit=160;

@@ -306,7 +306,9 @@ void basinRim(Geo g,float radius,Mat rim,Mat light,int detail) {
 void fountain(Geo g,const Look& k,int detail) {
     g.fixture({3.9f,3.9f},.48f);
     if (g.fixture({1.1f,1.1f},4.2f)) return;
-    const Mat light=lit(k.glow,1.7f),jet{0xbfeef2,.2f,.1f,.42f};
+    const Mat light=lit(k.glow,1.7f);
+    // The lamps in the rims shine through the water.
+    const auto fall=[&](float body) {return torn(mixColor(0xe6f4ff,k.glow,.22f),3.4f,.62f,body,2.62f);};
     if (detail>=2) return g.cone({},{0,0,4.4f},.9f,.1f,light,3,false);
     basinRim(g,2.7f,stone,light,detail);
     g.cone({0,0,.3f},{0,0,3.f},.34f,.14f,stone,detail ? 4 : 10,false);
@@ -315,14 +317,15 @@ void fountain(Geo g,const Look& k,int detail) {
         g.cone({0,0,z-.34f},{0,0,z},.16f,r,stone,detail ? 6 : 16,false);
         g.tube({0,0,z},{0,0,z+.07f},r,light,detail ? 6 : 16,false);
         g.cone({0,0,z+.05f},{0,0,z+.055f},r,0,water,detail ? 6 : 16,false);
+        // A curtain falls to the level below, breaks up on the way and foams where it lands.
+        const float low=i ? 1.6f : .43f,drop=z-low;
+        sleeve(g,std::array<std::pair<V2,Mat>,4>{{{{r,z+.06f},fall(.9f)},{{r+.09f,z-.12f*drop},fall(.72f)},{{r+.18f,z-.6f*drop},fall(.50f)},{{r+.22f,low+.01f},fall(.62f)}}},detail ? 8 : 18,{i ? 3.f : 5.f,.45f});
         if (detail) continue;
-        for (int j=0;j<(i ? 6 : 9);++j) { // Curtains fall to the level below.
-            const V2 d=dir(Tau*(float(j)+.5f*float(i))/(i ? 6.f : 9.f)),w=right(d)*.10f;
-            const float low=i ? 1.6f : .43f;
-            g.quad({d*r-w,z+.04f},{d*r+w,z+.04f},{d*(r+.16f)+w*1.3f,low},{d*(r+.16f)-w*1.3f,low},jet);
-        }
+        const auto foam=[&](float body) {return torn(0xe6f4ff,3.4f,.7f,body,-1.7f);};
+        sleeve(g,std::array<std::pair<V2,Mat>,3>{{{{r+.06f,low+.012f},foam(.2f)},{{r+.22f,low+.012f},foam(.95f)},{{r+(i ? .42f : .85f),low+.012f},foam(0)}}},18,{i ? 5.f : 8.f,.9f});
     }
-    g.cone({0,0,2.9f},{0,0,4.3f},.10f,.02f,jet,detail ? 3 : 6,false);
+    // The jet in the middle rises, opens and falls back into the upper bowl.
+    sleeve(g,std::array<std::pair<V2,Mat>,6>{{{{.05f,2.72f},fall(1)},{{.09f,3.7f},fall(.95f)},{{.18f,4.25f},fall(.7f)},{{.34f,4.32f},fall(.55f)},{{.48f,3.8f},fall(.42f)},{{.58f,2.8f},fall(.2f)}}},detail ? 5 : 10,{2.f,.6f});
 }
 
 void lightRings(Geo g,const Look& k,Rng rng,int detail) {
@@ -1176,13 +1179,18 @@ void sheetWall(const Plot& p,V2 a,V2 b,RGB color,Rng rng) { // Corrugated sheets
 void fireDrum(const Plot& p,V2 at) {
     Geo g=p.at(at);
     if (g.fixture({.60f,.60f},.92f,{},Fixture::Bin) || p.detail>=2) return;
-    if (p.detail) return g.cone({0,0,.8f},{0,0,1.5f},.26f,.02f,lit(0xff7a20,2.4f),3,false);
     if (!g.mesh.loose) p.glow(at,3.6f,0xff8a3a,1.3f,1.6f);
-    g.tube({},{0,0,.9f},.29f,{0x6b3a26,.7f,.4f,.02f},9,false);
-    g.cone({0,0,.86f},{0,0,.87f},.28f,0,lit(0xff6a14,2.2f),9,false);
-    for (int i=0;i<3;++i) {
-        const V2 d=dir(2.1f*float(i))*.10f;
-        g.cone({d,.84f},{d*1.6f,1.24f+.16f*float(i)},.15f,.01f,lit(i ? 0xff8a1e : 0xffc85a,2.6f),4,false);
+    if (!p.detail) {
+        g.tube({},{0,0,.9f},.29f,{0x6b3a26,.7f,.4f,.02f},9,false);
+        g.cone({0,0,.86f},{0,0,.87f},.28f,0,lit(0xff6a14,2.2f),9,false);
+    }
+    // Three skins of flame, the innermost the hottest, each torn open on its way up.
+    for (int i=0;i<(p.detail ? 1 : 3);++i) {
+        const float wide=.27f-.07f*float(i),high=1.05f-.22f*float(i),tear=float(5+i)+.55f;
+        const auto flame=[&](RGB color,float light,float body) {return torn(color,light,.9f,body,tear);};
+        const std::array<std::pair<V2,Mat>,5> skin{{{{wide,.80f},flame(0xffb850,9,.8f)},{{wide+.03f,.92f},flame(0xffc868,11,.86f)},{{wide+.01f,.86f+.40f*high},flame(0xff9a34,7,.56f)},
+                                                     {{.80f*wide,.86f+.75f*high},flame(0xff6418,4,.34f)},{{.55f*wide,.86f+1.15f*high},flame(0xe03808,2.4f,.04f)}}};
+        sleeve(g.local({},1.3f*float(i)),skin,p.detail ? 5 : 9,{2,.62f});
     }
 }
 
@@ -1240,7 +1248,7 @@ void scrapYard(const Plot& p,Zone zone,const Look& k,Rng rng) {
             }
         }
         if (i%2==craneAt%2 && p.detail<2) floodlight(c.at({-c.h.x+.5f,-c.h.y+.5f},Pi*1.25f),9.5f,p.detail);
-        else fireDrum(c,{-c.h.x+.7f,-c.h.y+.7f});
+        else fireDrum(c,{-c.h.x+(small>9 ? .7f : 2.35f),-c.h.y+.7f}); // Beside the first stack of cars, not in it.
         if (small>9) fireDrum(c,{-c.h.x+2.4f,c.h.y-3.f});
         if (s.x>13 && !lifts) freightBox(c.at({c.h.x-4.2f,-c.h.y+1.9f}),-1,paints[(i*3+craneAt)%8],false,p.detail); // The office.
         c.glow({-c.h.x+1,-c.h.y+1},9,0xffd9a0,.75f,8);

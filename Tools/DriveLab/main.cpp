@@ -48,7 +48,7 @@ static void drive(Game& g, Controls input, int ticks = 1, bool allowImpact = fal
         require(std::isfinite(w.load + w.omega + w.travel + w.slip + w.slide), "Nonfinite wheel");
         grounded |= w.contact && w.load > 0;
     }
-    require(grounded, "Lost wheel support");
+    require(grounded || v.rider.off(), "Lost wheel support");
     require(allowImpact || v.impact == 0, "Unexpected collision");
 } catch (const std::runtime_error&) {
     const Vehicle& v = g.player;

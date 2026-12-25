@@ -1,3 +1,6 @@
+import { panel, parse } from "./menu.js?v=menus8";
+/** @typedef {import("./menu.js").Entry} Entry */
+
 /** @param {string} id */
 function element(id) {
   const node = document.getElementById(id);
@@ -10,6 +13,7 @@ const wheel = element("wheel");
 const start = /** @type {HTMLButtonElement} */ (element("start"));
 const action = /** @type {HTMLButtonElement} */ (element("action"));
 const repair = /** @type {HTMLButtonElement} */ (element("repair"));
+const look = /** @type {HTMLButtonElement} */ (element("view"));
 const message = element("message");
 const mph = element("mph");
 const gear = element("gear");
@@ -37,7 +41,7 @@ function pairingFromFragment() {
   const fragment = location.hash || known || "";
   if (location.hash) history.replaceState(null, "", location.pathname);
   if (location.origin !== "https://racing-project-gamma.vercel.app" || !/^\/wheel\/?$/.test(location.pathname)) return null;
-  const match = /^#(\d{1,3}(?:\.\d{1,3}){3}):([1-9]\d{0,4})\/([\w-]{21}[AQgw])\/([\w-]{42}[AEIMQUYcgkosw048])(?:\/([234]))?$/.exec(fragment);
+  const match = /^#(\d{1,3}(?:\.\d{1,3}){3}):([1-9]\d{0,4})\/([\w-]{21}[AQgw])\/([\w-]{42}[AEIMQUYcgkosw048])(?:\/([2345]))?$/.exec(fragment);
   if (!match) return null;
 
   const [, address, port, token, pin, version] = match;
@@ -50,7 +54,7 @@ function pairingFromFragment() {
   const bytes = atob(pin.replace(/-/g, "+").replace(/_/g, "/") + "=");
   const value = Uint8Array.from(bytes, c => c.charCodeAt(0));
   // What the game on this Mac understands. Older ones refuse anything newer.
-  const latest = version === "4";
+  const latest = version >= "4";
   let url = `https://${address}:${port}/drive/${token}`;
   const back = latest && fragment === known;
   if (latest) {
@@ -61,7 +65,7 @@ function pairingFromFragment() {
     remember("own", own);
     url += "/" + own;
   }
-  return { url, value, back, canRepair: !!version, canDrift: version >= "3", latest };
+  return { url, value, back, canRepair: !!version, canDrift: version >= "3", latest, menus: version >= "5" };
 }
 
 const pairing = pairingFromFragment();
@@ -91,7 +95,7 @@ if (!pairing) {
 }
 
 const NONE = 0, DRIVE = 1, PAUSE = 2, DISCONNECT = 3, REPAIR = 4,
-  UP = 5, DOWN = 6, LEFT = 7, RIGHT = 8, SELECT = 9, BACK = 10, AGAIN = 11, LEVEL = 12, NEXT = 13, EXIT = 14, JOIN = 15;
+  UP = 5, DOWN = 6, LEFT = 7, RIGHT = 8, SELECT = 9, BACK = 10, AGAIN = 11, LEVEL = 12, NEXT = 13, EXIT = 14, JOIN = 15, TOUCH = 16;
 // Elsewhere only the Mac itself helps. Newer games take the keys of their menus.
 const PAIRED = 0, DRIVING = 1, PAUSED = 2, ELSEWHERE = 3, MENU = 4;
 const levels = ["Rookie", "Club", "Sport", "Expert", "Elite"];
@@ -225,6 +229,7 @@ async function session(motion, resume, patience) {
       if (!document.hidden) keepAwake();
     }, { signal });
     keepAwake();
+    if (pairing.menus) read(transport, controls.show).then(close, close);
 
     while (!signal.aborted) {
       const { value, done } = await reader.read();
@@ -239,6 +244,25 @@ async function session(motion, resume, patience) {
     close();
   }
   return controls ? { resume: controls.resumes() } : null;
+}
+
+// What there is to touch, whenever it changes. Each text follows its length.
+/** @param {WebTransport} transport @param {(text: string) => void} show */
+async function read(transport, show) {
+  const { value: stream } = await transport.incomingUnidirectionalStreams.getReader().read();
+  const reader = stream.getReader();
+  const decoder = new TextDecoder();
+  let bytes = new Uint8Array(0);
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    const all = new Uint8Array(bytes.length + value.length);
+    all.set(bytes);
+    all.set(value, bytes.length);
+    bytes = all;
+    for (let size; bytes.length > 1 && bytes.length >= (size = 2 + bytes[0] + 256 * bytes[1]); bytes = bytes.slice(size))
+      show(decoder.decode(bytes.subarray(2, size)));
+  }
 }
 
 /**
@@ -262,8 +286,15 @@ function controller(writer, signal, close, motion, startRequested) {
   let more = 0;
   let view = wheel.className = "drive";
   let viewSince = 0;
-  /** @type {number[]} */
+  /** @type {(number | Entry)[]} */
   const taps = [];
+  /** @type {Entry | undefined} */
+  let touched;
+  // How far the fingers went on the pad, in shares of its shorter side, and how often they doubled their distance.
+  const pad = { x: 0, y: 0, zoom: 0, touching: false };
+  let lookingBack = false;
+  let resetting = false;
+  let menu = parse("");
   let heldKey = NONE;
   let repeatAt = 0;
   let suspended = document.hidden;
@@ -307,19 +338,22 @@ function controller(writer, signal, close, motion, startRequested) {
     const busy = command === DRIVE || command === PAUSE || command === DISCONNECT;
     // Keep the pedals in place while a pause or a start is on its way.
     if (!busy && !startRequested) {
-      const next = more & 1 ? "after" : pairing?.latest && (state === PAUSED || state === MENU) ? "menu" : "drive";
+      const next = more & 1 ? "after" : pairing?.latest && (state === PAUSED || state === MENU) ? pairing.menus ? "list" : "menu" : "drive";
       if (next !== view) {
         wheel.className = view = next;
         viewSince = performance.now();
         taps.length = 0;
         heldKey = NONE;
+        if (menu.open) showMenu(menu, true);
       }
     }
     // After a race, joining takes the place of the restart, which a thumb may be about to touch.
-    if (join.hidden === !!(more & 8)) {
-      join.hidden = !join.hidden;
+    const offer = menu.open ? "" : menu.main?.label ?? (more & 8 ? "Join" : "");
+    if (join.hidden === !!offer) {
+      join.hidden = !offer;
       viewSince = performance.now();
     }
+    if (offer) join.textContent = offer;
     again.textContent = !join.hidden ? "Join" : more & 4 ? "Restart for everyone" : "Restart";
     level.hidden = !(more >> 5);
     level.textContent = "Move up to " + levels[more >> 5];
@@ -327,8 +361,11 @@ function controller(writer, signal, close, motion, startRequested) {
     for (const { button } of pedals) button.disabled = !driving;
     // A repair must never interrupt a held pedal or block Pause.
     repair.disabled = !pairing?.canRepair || !driving || command !== NONE;
+    const repairs = canRepair();
     repair.hidden = !!(more & 2);
-    repair.textContent = !pairing?.canRepair ? "Q on Mac to repair" : command === REPAIR ? "Repairing…" : "Repair";
+    look.hidden = !viewEntry();
+    look.disabled = !driving;
+    repair.textContent = !pairing?.canRepair ? "Q on Mac to repair" : !repairs ? "Hold to reset" : command === REPAIR ? "Repairing…" : "Repair";
     action.disabled = busy || state === ELSEWHERE;
     action.classList.toggle("resume", !driving && !action.disabled && state !== MENU);
     action.textContent = state === ELSEWHERE ? "Use your Mac"
@@ -337,15 +374,48 @@ function controller(writer, signal, close, motion, startRequested) {
       : driving ? "Pause" : state === MENU ? "Back" : state === PAIRED ? "Drive" : "Resume";
   }
 
-  // A key of a menu or a button after a race. Quick taps wait for their turn.
-  /** @param {number} key */
+  const viewEntry = () => menu.entries.find(e => e.label === "View");
+  const canRepair = () => pairing?.menus ? menu.entries.some(e => e.label === "Repair") : pairing?.canRepair;
+
+  // A key of a menu, a button after a race or anything the Mac described. Quick taps wait for their turn,
+  // and of a slider only the newest place.
+  /** @param {number | Entry} key */
   function press(key) {
-    if (command === NONE) request(key);
-    else taps.push(key);
+    if (command === NONE) return request(key);
+    const last = taps[taps.length - 1];
+    if (typeof key === "object" && typeof last === "object" && key.place !== undefined &&
+        last.action === key.action && last.index === key.index) taps.pop();
+    taps.push(key);
+  }
+
+  const showMenu = panel((entry, repeated) => {
+    if (performance.now() - viewSince >= 350 && !(repeated && command)) press(entry);
+  }, (x, y, zoom, touching) => {
+    pad.x += x;
+    pad.y += y;
+    pad.zoom += zoom;
+    pad.touching = touching;
+    send();
+  }, signal);
+
+  /** @param {string} text */
+  function show(text) {
+    const before = menu;
+    menu = parse(text);
+    // The other side of a Chase has another title, but Start is still Start.
+    const { action: choice, index } = menu.main ?? {};
+    const same = menu.main && choice === before.main?.action && index === before.main?.index;
+    if (menu.open !== before.open || (menu.title !== before.title && !same)) {
+      viewSince = performance.now();
+      taps.length = 0;
+    }
+    if (menu.open) showMenu(menu, !before.open);
+    updateControls();
   }
 
   function neutral() {
     drag = null;
+    lookingBack = resetting = false;
     for (const pedal of pedals) hold(pedal, null);
   }
 
@@ -355,13 +425,14 @@ function controller(writer, signal, close, motion, startRequested) {
     pedal.button.classList.toggle("held", pointer !== null);
   }
 
-  /** @param {number} next */
+  /** @param {number | Entry} next */
   function request(next) {
-    if (next !== REPAIR && next !== JOIN) {
+    touched = typeof next === "number" ? undefined : next;
+    command = typeof next === "number" ? next : TOUCH;
+    if (command !== REPAIR && command !== JOIN && command !== TOUCH) {
       driving = false;
       neutral();
     }
-    command = next;
     commandId = commandId % 255 + 1;
     updateControls();
     send();
@@ -401,7 +472,7 @@ function controller(writer, signal, close, motion, startRequested) {
       pending = true;
       return;
     }
-    const packet = new DataView(new ArrayBuffer(8));
+    const packet = new DataView(new ArrayBuffer(pairing?.menus ? 16 : 8));
     packet.setUint16(0, sequence++, true);
     // The Mac times out this direction itself. Late telemetry must not cut
     // the controls, and re-arming the pedals must not center the wheel.
@@ -417,6 +488,17 @@ function controller(writer, signal, close, motion, startRequested) {
     const boost = transmitting && pairing?.latest && nitro.pointer !== null;
     packet.setUint8(6, command | (drift ? 0x80 : 0) | (boost ? 0x40 : 0));
     packet.setUint8(7, commandId);
+    if (touched) {
+      packet.setUint8(8, touched.action);
+      packet.setInt8(9, touched.index);
+    }
+    if (pairing?.menus) {
+      const place = touched?.place;
+      packet.setInt16(10, place === undefined ? Math.round(pad.x * 1000) : Math.round(place * 1000), true);
+      packet.setInt16(12, Math.round(pad.y * 1000), true);
+      packet.setInt8(14, Math.round(pad.zoom * 64));
+      packet.setUint8(15, (pad.touching ? 0x80 : 0) | (transmitting && lookingBack ? 0x40 : 0) | (transmitting && resetting ? 0x20 : 0));
+    }
     writing = true;
     writer.write(new Uint8Array(packet.buffer)).then(() => {
       writing = false;
@@ -466,8 +548,10 @@ function controller(writer, signal, close, motion, startRequested) {
     gear.textContent = String(reply.getUint8(1) || "R");
     mph.textContent = String(reply.getUint16(2, true));
     const before = more;
-    if (pairing?.latest) more = reply.getUint8(5);
-    nitro.button.classList.toggle("empty", !(more & 0x10));
+    const last = pairing?.latest ? reply.getUint8(5) : 0;
+    if (pairing?.menus) nitro.button.style.setProperty("--charge", last / 2.55 + "%");
+    else more = last;
+    nitro.button.classList.toggle("empty", !(pairing?.menus ? last : last & 0x10));
     if (previous === -1) {
       welcome.hidden = true;
       wheel.hidden = false;
@@ -475,7 +559,8 @@ function controller(writer, signal, close, motion, startRequested) {
 
     const acknowledged = command !== NONE && reply.getUint8(4) === commandId;
     if (acknowledged) {
-      if (command !== REPAIR && command !== JOIN) driving = command === DRIVE && state === DRIVING && !suspended;
+      if (command === TOUCH) driving = state === DRIVING && !suspended;
+      else if (command !== REPAIR && command !== JOIN) driving = command === DRIVE && state === DRIVING && !suspended;
       command = NONE;
     }
     // Whoever picks up the phone in a menu wants to use the menu.
@@ -492,7 +577,7 @@ function controller(writer, signal, close, motion, startRequested) {
     }
     if (acknowledged || state !== previous || more !== before) {
       updateControls();
-      if (command === NONE && taps.length) request(/** @type {number} */ (taps.shift()));
+      if (command === NONE && taps.length) request(/** @type {number | Entry} */ (taps.shift()));
       else send();
     }
   }
@@ -742,8 +827,40 @@ function controller(writer, signal, close, motion, startRequested) {
   if (screen.orientation) screen.orientation.addEventListener("change", layout, { signal });
   else window.addEventListener("orientationchange", layout, { signal });
   function requestRepair() {
-    if (pairing?.canRepair && driving && command === NONE && !document.hidden) request(REPAIR);
+    if (canRepair() && driving && command === NONE && !document.hidden) request(REPAIR);
   }
+  // Held a little longer, a button does what the longer key on the Mac does.
+  /** @param {HTMLElement} button @param {(on: boolean) => void} hold @param {() => void} [tap] */
+  function longer(button, hold, tap) {
+    /** @type {number | null} */
+    let pointer = null;
+    let waiting = 0;
+    let held = false;
+    button.addEventListener("pointerdown", event => {
+      if (event.button !== 0 || !pairing?.menus || !driving || pointer !== null) return;
+      pointer = event.pointerId;
+      held = false;
+      waiting = setTimeout(() => {
+        hold(held = true);
+        send();
+      }, 300);
+    }, { signal });
+    // The button itself may be disabled by then.
+    for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, event => {
+      if (/** @type {PointerEvent} */ (event).pointerId !== pointer) return;
+      pointer = null;
+      clearTimeout(waiting);
+      hold(false);
+      if (!held && type === "pointerup") tap?.();
+      send();
+    }, { signal });
+  }
+  longer(repair, on => { resetting = on; });
+  longer(look, on => { lookingBack = on; }, () => {
+    const entry = viewEntry();
+    if (entry && driving) press(entry);
+  });
+
   // Browsers can suppress the click from a second finger while the first
   // is holding the gas. Handle touch on contact and keep keyboard activation.
   repair.addEventListener("pointerdown", event => {
@@ -754,16 +871,22 @@ function controller(writer, signal, close, motion, startRequested) {
   repair.addEventListener("click", event => {
     if (!event.detail) requestRepair();
   }, { signal });
-  action.addEventListener("click", () => {
+  const act = () => {
     resume();
     if (driving) pause();
     else if (state === MENU) press(BACK);
     else if (command === NONE && state !== ELSEWHERE && !document.hidden) request(DRIVE);
+  };
+  action.addEventListener("pointerup", event => {
+    if (event.button === 0 && action.contains(document.elementFromPoint(event.clientX, event.clientY))) act();
+  }, { signal });
+  action.addEventListener("click", event => {
+    if (!event.detail) act();
   }, { signal });
   for (const [id, key] of /** @type {[string, number][]} */ ([["up", UP], ["down", DOWN], ["left", LEFT], ["right", RIGHT],
       ["select", SELECT], ["again", AGAIN], ["level", LEVEL], ["next", NEXT], ["exit", EXIT], ["join", JOIN]])) {
     const button = element(id);
-    const choose = () => press(key === AGAIN && !join.hidden ? JOIN : key);
+    const choose = () => press(key === JOIN && menu.main ? menu.main : key === AGAIN && !join.hidden ? JOIN : key);
     button.addEventListener("pointerdown", event => {
       // A thumb still busy with the pedals must not choose what appears under it.
       if (event.button !== 0 || performance.now() - viewSince < 350) return;
@@ -824,5 +947,5 @@ function controller(writer, signal, close, motion, startRequested) {
 
   // Confirm the local link with neutral input before Drive.
   tick();
-  return { receive, resumes: () => driving || startRequested || command === DRIVE };
+  return { receive, show, resumes: () => driving || startRequested || command === DRIVE };
 }

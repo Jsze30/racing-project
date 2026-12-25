@@ -243,6 +243,7 @@ static std::vector<std::vector<V2>> indexPromenades(City& city) {
 void indexFixtures(City& city) {
     for (Road& road:city.roads) road.driveways.clear();
     skyportKerbs(city); // Known before any lamp is placed.
+    garageKerbs(city);
     std::vector<std::pair<Cell*,std::size_t>> seats;
     // Reuse the generators so collision and artwork share the same road
     // stations, side, signs, clearance tests and deterministic variants.
@@ -267,7 +268,7 @@ void indexFixtures(City& city) {
         skyportTile(plan, city, cell, 0);
         for (int id : cell.lots) {
             const Lot& lot = city.lots[id];
-            if (lot.landmark != Landmark::None) landmarkGeometry(plan, lot, 0);
+            if (lot.landmark != Landmark::None) landmarkGeometry(plan, city, lot, 0);
         }
         storyGeometry(plan, city, cell, 0);
         streetFurniture(plan, city, cell, 0);
@@ -358,7 +359,7 @@ Tile buildTile(const City& city, const Cell& cell, int detail, std::span<const B
             }
             campaignGeometry(result, lot, detail);
         } else {
-            landmarkGeometry(result, lot, detail);
+            landmarkGeometry(result, city, lot, detail);
         }
     }
     storyGeometry(result, city, cell, detail);

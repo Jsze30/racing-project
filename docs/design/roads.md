@@ -50,6 +50,16 @@ Under the bay run M along Y 0 between M.W (-1500,0) and M.E (1500,0), with signa
 For absolute X of 1500, 1400, 650 and 0 set Z to 6, 6, -24 and -24 with zero grades, giving a 6% maximum.
 Use open cuts to M.PW and M.PE at X ±1100, then paired covered bores at 70 km/h, passing beneath the waterfront streets.
 
+## Speedway banking
+
+Bank the oval 24 degrees in the turns, 11 degrees in the bow of the front stretch and 2.5 degrees on the back stretch.
+Real ovals lie in the same range, with [24 degrees and 5 on the straights at Charlotte](https://www.charlottemotorspeedway.com/fans/track-facts/) and [31 degrees and 2 to 3 on the back stretch at Daytona](https://en.wikipedia.org/wiki/Daytona_International_Speedway).
+Raise the cross slope evenly from nothing 10 m inside the lower edge to all of it at the middle of the road, so nowhere does a wheel meet an edge.
+Start to raise it 100 m before the bend begins and end it 100 m behind, over 360 m each time.
+Join the 4 m points of the middle line with a curve, because a chain of chords shakes a car at top speed.
+Take picture, ground, road query and the opponents' lines from the same `climb` and `incline` in `NSSpeedway.cpp`.
+Pave the pit lane darker only as far as its wall reaches and end it there in a straight joint, so its ramps look like the apron they run into.
+
 ## Access and junction IDs
 
 Place diamonds Q, I and K on B at X -1500, 0 and 1500 on the south straight, above north-south arterials.

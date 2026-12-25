@@ -4,16 +4,12 @@ namespace night {
 namespace {
 
 void playerLights(std::vector<Lamp>& lamps, const Vehicle& v, const Frame& body) {
-    // Positive-side optical centers, just beyond the bezels. The switched
-    // lens surfaces themselves are part of movingParts.
+    // Both low beams share one light ahead of the nose. The material of the beam counts on its height above the road.
     const Spec& s = spec(v.model);
-    for (float side : {-1.f,1.f}) {
-        const V3 head = s.head;
-        // Each 12 degree cone covers 0.137 sr, about 12,000 cd per lamp. The lamps of a bike sit twice as high and
-        // side by side. Their wider cones, aimed lower, light the road as brightly from 6 m on: 0.308 sr, 8,000 cd.
-        const V3 aim = unit(body.vector(s.bike ? V3{1,.02f*side,-.039f} : V3{1,.016f*side,-.029f}));
-        lamps.push_back({body.point({head.x,side*head.y,head.z}),0xfff2de,90,(s.bike ? 2500 : 1650)*v.damage.transmission({head.x,side*head.y}),aim,s.bike ? 18.f : 12.f});
-    }
+    const V3 head = s.head;
+    const float left = v.damage.transmission({head.x,-head.y}), right = v.damage.transmission({head.x,head.y});
+    const float shift = head.y*(right-left)/std::max(left+right,.01f); // Toward the lamp that still works.
+    lamps.push_back({body.point({.5f*s.length+.05f,shift,1.2f}),0xfff2de,85,110*(left+right),body.x,42});
     const V3 stop = s.stop;
     if (v.gear > 0 || v.braking) {
         // Wash the pavement below the bumper. The visible lenses already
@@ -87,7 +83,7 @@ void contactPatch(Geo g, const City& city, float length, float width, const Vehi
 
 std::size_t streetTraffic(Tile& out, const City& city, const Traffic& traffic,
                           const Vehicle& player, double time, int detail, const Frame& eye,
-                          std::span<std::pair<const TrafficCar*,Frame>> cars,float wet) {
+                          std::span<std::pair<const TrafficCar*,Frame>> cars,float wet,float daylight) {
     const V3 focus = player.p;
     std::size_t placed = 0;
     // Budget road beams and brake spill for the closest cars.
@@ -116,6 +112,7 @@ std::size_t streetTraffic(Tile& out, const City& city, const Traffic& traffic,
         reach = *first;
     }
     for (const TrafficCar& car : traffic.cars) {
+        if (car.damage.live()) crashDebris({out.mesh},car.chassis(),car.damage,trafficFrame(city,car),car.velocity,car.color,eye,time,detail == 0,daylight);
         if (atLens(car) || placed == cars.size()) continue;
         const V3 delta = car.p-focus;
         const float d2 = len2(delta);
@@ -126,16 +123,14 @@ std::size_t streetTraffic(Tile& out, const City& city, const Traffic& traffic,
         for (V3* axis : {&frame.x,&frame.y,&frame.z}) *axis *= scale;
         cars[placed++] = {&car,frame};
         if (car.damage.heat>0 && d2<80.f*80.f) {
-            trafficWreck({out.mesh},car,frame,eye,time,detail);
-            const float fire=smooth(.7f,.95f,car.damage.heat)*smooth(52.f,30.f,std::sqrt(d2));
-            if (fire>0) {
-                const auto& s=car.chassis();
-                const V3 flame=frame.point({.32f*s.length*car.damage.heatEnd,0,.95f*s.height});
-                out.lights.push_back({flame,0xff812d,6.8f,(2000+350*std::sin(float(time*23)+car.id))*fire});
+            trafficWreck({out.mesh},city,car,frame,eye,time,detail,daylight);
+            if (Lamp fire=fireLight(car.chassis(),car.damage,frame,time+car.id,true); d2<52.f*52.f && fire.power>0) {
+                fire.power*=smooth(52.f,30.f,std::sqrt(d2));
+                out.lights.push_back(fire);
             }
         }
-        if (d2 < 95.f*95.f)
-            contactPatch({out.mesh,frame},city,car.style == 1 ? 4.8f : 4.1f,1.8f);
+        if (d2 < 95.f*95.f) // The shade stays on the road when a car lies on its side or roof.
+            contactPatch({out.mesh,car.rolled() ? pose({car.p.xy(),city.tireHeight(car.p,city.sample(car.p,car.road),0)},car.yaw) : frame},city,car.style == 1 ? 4.8f : 4.1f,1.8f);
         if (!eligible(delta)) continue;
         auto candidate = std::pair{d2,&car};
         for (int i = 0; i <= count && candidate.second; ++i)
@@ -174,7 +169,7 @@ std::size_t streetTraffic(Tile& out, const City& city, const Traffic& traffic,
         trafficLights(out.lights,*car,frame,power,detail == 0);
         const float fade = smooth(3.8f,5.8f,distance)*smooth(far,far-8,distance)
                          * smooth(4.f,2.f,std::abs(car->p.z-focus.z));
-        trafficSpray(out.mesh,city,*car,frame,eye.origin,fade,wet);
+        trafficSpray(out.mesh,city,*car,frame,eye,fade,wet,time,daylight);
     }
     return placed;
 }
@@ -219,7 +214,11 @@ FleetMesh vehicleMesh(Model model, int finish, Mesh* hood) {
     case Model::GoldWing: goldWing(body,s); break;
     }
     fixedTrim(body,model);
-    if (s.bike) rider(body,s);
+    if (s.bike) {
+        saddle(body,s);
+        const Geo on{result.rider},legs[]{on,on,on,on,on,on};
+        rider(on,on,on,legs,s);
+    }
     cabin({result.cockpit},s);
     for (int i = 0; i < 4; i += s.bike ? 2 : 1)
         wheel({result.wheels[i]},s,i < 2,i % 2 == 0,false,&result.rings[i],
@@ -236,10 +235,12 @@ Frame wheelCarrier(const Vehicle& v, int i) {
     const float radius = front ? s.frontRadius : s.rearRadius;
     // The body origin is on the ground. The suspension solver already includes
     // the effect of the rounded tire section in travel when a bike leans.
-    return v.body().compose(pose({x, y, radius + w.travel}, w.steer));
+    const Frame hub = pose({x, y, radius + w.travel}, w.steer);
+    return v.body().compose(s.bike ? hub : hub.compose(v.damage.lame({x,y},i)));
 }
 
 Frame wheelFrame(const Vehicle& v, int wheelIndex) {
+    if (const int part = Damage::Corner+wheelIndex; v.damage.detached(part)) return v.damage.panel(spec(v.model),part);
     // Positive forward spin carries the top of the tire toward +X, which
     // is negative pitch. Spin around the steered axle, never the chassis.
     const Frame spin = pose({},0,-v.wheels[wheelIndex].spin);
@@ -273,15 +274,11 @@ std::size_t movingScene(Tile& out, Mesh& hardware, const City& city, const Vehic
         exhaust(body,player,time);
         const V3 tail=body.frame.point(s.outlet>0 ? V3{s.tailpipe.x-.24f,0,s.tailpipe.z+.04f} :
                                        s.bike ? V3{-.89f,.24f,.49f} : V3{-s.length*.5f-.27f,0,.31f});
-        out.lights.push_back({tail,0xff7228,2.6f,464*player.exhaustPulse*(1-player.burn)});
+        out.lights.push_back({tail,0xff7228,2.6f,170*player.exhaustPulse*(1-player.burn)});
     }
     if (!cockpit) nitroJet(out,player,eye,time);
-    const float fire = smooth(.7f,.95f,player.damage.heat);
-    if (fire>0) {
-        const V3 flame=body.frame.point({.32f*s.length*player.damage.heatEnd,0,.95f*s.height});
-        const float power = 2100 + 290*std::sin(float(time*23)) + 160*std::sin(float(time*37));
-        out.lights.push_back({flame,0xff812d,6.8f,power*fire});
-    }
+    crashDebris({out.mesh},s,player.damage,body.frame,player.velocity,paintColor(player.model,finish),eye,time,detail == 0,daylight);
+    if (const Lamp fire = fireLight(s,player.damage,body.frame,time,false); fire.power>0) out.lights.push_back(fire);
     signalGeometry(out.mesh,city,player.p,time);
     cityMotion(out.mesh,city,player.p,time,detail);
     landmarkMotion(out.mesh,city,player.p,time,detail);
@@ -296,13 +293,13 @@ std::size_t movingScene(Tile& out, Mesh& hardware, const City& city, const Vehic
         const int lod = detail || d > 55.f * 55.f;
         switch (hit.source.fixture) {
             case Fixture::Streetlamp: brokenLamp({out.mesh}, hit, lod); break;
-            case Fixture::Hydrant: brokenHydrant({out.mesh}, hit, lod); break;
+            case Fixture::Hydrant: brokenHydrant({out.mesh}, city, hit, eye, lod, daylight); break;
             case Fixture::StopSign: brokenStopSign({out.mesh}, hit, lod); break;
             default: brokenStreetProp({out.mesh}, city, hit, lod);
         }
     }
     roadMist(out.mesh,city,player,time,detail,wet,cockpit ? nullptr : &eye,daylight);
-    return streetTraffic(out,city,traffic,player,time,detail,eye,cars,wet);
+    return streetTraffic(out,city,traffic,player,time,detail,eye,cars,wet,daylight);
 }
 
 } // namespace night

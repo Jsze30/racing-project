@@ -48,7 +48,7 @@ static bool parcelsOverlap(V2 offset,V2 front,V2 sizeA,V2 other,V2 sizeB,float g
 static bool lotsConflict(const Lot& a,V2 front,const Lot& b) {
     float gap=1;
     if (a.zone==Zone::Helix || b.zone==Zone::Helix) gap=12;
-    if (b.landmark!=Landmark::None) gap=std::max(gap,7.f);
+    if (b.landmark!=Landmark::None && b.landmark!=Landmark::Garage && a.landmark!=Landmark::Garage) gap=std::max(gap,7.f);
     return parcelsOverlap(b.base.xy()-a.base.xy(),front,a.size,dir(b.yaw),b.size,gap);
 }
 
@@ -214,6 +214,8 @@ static bool clearOfStreet(const City& city,const Cell& cell,const Lot& lot,V2 fr
         // P.View. Keep the full inside-bend sight reserve on the rest of the pass.
         if (lot.landmark==Landmark::Beacon && road.kind==Street::Ridge)
             clearance=road.halfWidth+8;
+        // A garage opens onto its street and stands close to it.
+        if (lot.landmark==Landmark::Garage) clearance=road.halfWidth+4;
         V2 a=road.path[span.segment].xy(),b=road.path[span.segment+1].xy();
         if (cutsLot(lot,front,a,b,clearance)) return false;
         // On bends, also reserve the square ends in the street's own axes.
@@ -251,6 +253,10 @@ static void reserveSites(auto& place) {
     site(Landmark::Laboratory,Zone::Helix,orbitSite,{72,84},south,114);
     site(Landmark::Station,Zone::Northline,stationSite,{84,135},0,30);
     site(Landmark::Beacon,Zone::Highbank,relaySite,{12,21},south,24);
+
+    for (const Garage& garage:Garages) place(garage.lot());
+    // The rest of the shed behind the one on the Kiln's coast road.
+    place(Lot{{{2483.5f,2253.3f,0},{34.8f,39},-south,19},Zone::Kiln,Landmark::None,0xd38672cfu});
 
     // Matched landings across a 30 m campus street and a 24 m ferry forecourt.
     place(Lot{{{1167,-540,0},{36,48},0,25.2f},Zone::Helix,Landmark::None,0xd5a31041u});
@@ -383,7 +389,7 @@ static void placeLots(City& city,const auto& reserved) {
                 if (lot.height<7) return;
             }
         }
-        if (!dryFootprint(lot,front) || !levelSite(lot,front)) return;
+        if (lot.landmark!=Landmark::Garage && (!dryFootprint(lot,front) || !levelSite(lot,front))) return;
 
         float radius=.5f*len(lot.size);
         float search=radius+reach;
@@ -517,7 +523,7 @@ public:
         box.base+=V3{dir(lot.yaw)*(shopProjection*.5f),0};
         box.size.x+=shopProjection;
         add(box,lot.use==Lot::Use::Infill ? 1.5f : 1.35f);
-        if (lot.landmark!=Landmark::None) add(lot,10.12f);
+        if (lot.landmark!=Landmark::None && lot.landmark!=Landmark::Garage) add(lot,10.12f);
         if (lot.zone==Zone::Helix) add(lot,12.12f,true);
     }
 
@@ -525,6 +531,11 @@ public:
         std::vector<Footprint> courts;
         reserveForecourts(city,courts);
         for (const Footprint& box:courts) add(box,shopProjection);
+        for (const Garage& garage:Garages) {
+            const Hit street=city.sample(garage.pad.p,garage.pad.road);
+            const float reach=street.distance+Garage::door;
+            add({garage.pad.p+V3{dir(garage.pad.yaw)*(Garage::door-.5f*reach),0},{reach,Garage::opening.x},garage.pad.yaw},shopProjection);
+        }
         // The way in from the street, the run-up with its ramp, the flight with the landing, and the ground to drive on.
         for (const Jump& jump:Jumps) {
             if (jump.landing.length<=0) continue;

@@ -1,4 +1,6 @@
 #include "NSMesh.h"
+#include <cstring>
+#include <map>
 #include <tuple>
 
 namespace night {
@@ -24,6 +26,18 @@ V3 localVector(const Frame& frame, V3 d) {
     return {dot(d,frame.x),dot(d,frame.y),dot(d,frame.z)};
 }
 
+// Sheet metal folds in sharp lines: an accordion across the blow, broken up by a second set at an angle.
+V3 creases(V3 p, const Damage::Dent& d) {
+    const auto wave = [](float x) { return 4*std::abs(x-std::floor(x+.5f))-1; }; // From -1 to 1, with corners.
+    const float seed = 7.3f*d.center.x+11.9f*d.center.y;
+    const float along = dot(d.inward,p.xy()), across = cross(d.inward,p.xy());
+    const float bend = .9f*std::sin(5.1f*across+3.7f*p.z+seed)+.5f*std::sin(8.3f*p.z-6.7f*across+2*seed);
+    const float first = wave(along/.40f+.22f*bend+seed);
+    const float second = wave((.62f*across+.55f*along+.4f*p.z)/.36f+.16f*bend-seed);
+    const float third = wave((.8f*p.z-.5f*across+.3f*along)/.31f+.12f*bend+.5f*seed);
+    return V3{d.inward*(.55f*second+.45f*third)+right(d.inward)*(.45f*third),.75f*first+.45f*second};
+}
+
 // One continuous field for the outer skin, its returns, seals, lamps and hardware.
 // Keep coincident panel edges together even when they have different materials.
 V3 buckle(V3 p, const Spec& s, std::span<const Damage::Dent> dents, V2* finish=nullptr) {
@@ -31,7 +45,11 @@ V3 buckle(V3 p, const Spec& s, std::span<const Damage::Dent> dents, V2* finish=n
     const float h = p.z/s.height;
     for (const auto& d : dents) {
         const V2 r = p.xy()-d.center;
-        const float square = len2(r);
+        // A wall caves in the whole width it touched, a post only its own. The radius still tells how wide that was.
+        const float reach = cross(d.inward,r);
+        const float flat = s.bike ? 0.f : std::max(0.f,(d.radius-.50f-.50f*d.depth/lerp(.28f,.60f,d.inward.x*d.inward.x))/.90f);
+        const float beyond = std::copysign(std::max(0.f,std::abs(reach)-flat),reach);
+        const float square = beyond*beyond+dot(d.inward,r)*dot(d.inward,r);
         if (square >= d.radius*d.radius) continue;
         const float t = 1-square/(d.radius*d.radius);
         const float weight = t*t;
@@ -41,7 +59,7 @@ V3 buckle(V3 p, const Spec& s, std::span<const Damage::Dent> dents, V2* finish=n
         const float side = std::abs(d.inward.y);
         const float corner = smooth(.17f,.43f,std::abs(d.center.y)/s.width)
                            * smooth(.24f,.44f,std::abs(d.center.x)/s.length);
-        const float across = cross(d.inward,r)/d.radius;
+        const float across = beyond/d.radius;
         const float along = dot(d.inward,r)/d.radius;
         const float focus = 1-.94f*corner*smooth(.39f,.84f,std::abs(across));
         const float depth = weight*focus*std::min(d.depth,.53f*d.radius);
@@ -61,6 +79,7 @@ V3 buckle(V3 p, const Spec& s, std::span<const Damage::Dent> dents, V2* finish=n
         const float belt = smooth(.26f,0,std::abs(height));
         const float press = 1-.38f*side*(1-belt)-.10f*fold*ridge;
         shift += V3{d.inward*press,fold*(upper*rise*(1-.34f*side)-.038f*(1-belt))}*depth;
+        if (!s.bike) shift += creases(p,d)*(weight*focus*smooth(.05f,.34f,d.depth)*(1-.45f*side)*std::min(.34f*d.depth,.085f));
         if (finish) {
             const float rub = smooth(.18f,0,std::abs(height));
             // Paint tears first at the kink, then along the two shoulders.
@@ -81,7 +100,8 @@ V3 buckle(V3 p, const Spec& s, std::span<const Damage::Dent> dents, V2* finish=n
         shift *= .16f*lerp(skin,1.f,end)*smooth(.08f,.23f,len(p-bikeSocket(s,p)));
     } else {
         const float door = smooth(.26f*s.width,.46f*s.width,y)*smooth(.88f,.48f,h);
-        shift *= lerp(.78f*door,1.f,end);
+        // The ends give way, the cabin with its roof stays whole.
+        shift *= lerp(.78f*door,lerp(1.f,.16f,smooth(.62f,.90f,h)),end);
     }
     // Reserve the suspension travel and the sweep of the steered shoulders.
     // The shell is cached between strikes, so it must clear later wheel poses.
@@ -148,7 +168,7 @@ void abrade(Mat& m, V3 p, float crush, V2 finish, const Spec& s) {
         m.rough = lerp(m.rough,.42f,frost);
         m.color = mixColor(m.color,0x94adb1,.24f*frost);
     } else if (m.surface == Surface::Plain && m.glow > 0 && std::abs(p.x) > .51f*s.wheelbase) {
-        breakLens(m,smooth(.025f,.062f,crush));
+        breakLens(m,Damage::darkness(crush));
     }
 }
 
@@ -250,23 +270,28 @@ void scars(const Mesh& mesh, Geo out, const Spec& s, const Damage::Dent& dent, S
         const V3 tangent{right(-dent.inward),scrapeSlope};
         const V2 along = unit(V2{dot(tangent,u),dot(tangent,v)},{1,0});
         const V2 across = right(along);
-        const int rows = 1+int(4*severity);
+        const int rows = 2+int(6*severity);
+        // A scratch bites in, is widest somewhere on its way and runs out to nothing.
+        const auto sliver = [&](V2 a, V2 b, float width, Mat mat, float lift=.0013f) {
+            const V2 w = right(unit(b-a))*(width*.5f), belly = lerp(a,b,rng.range(.12f,.62f));
+            strokes.emplace_back(std::array{a,belly-w*rng.range(.45f,1.f),b,belly+w*rng.range(.45f,1.f)},mat,lift);
+        };
         for (int i=0; i<rows; ++i) {
             const float row = i-.5f*(rows-1);
-            const float y = row*.036f+rng.range(-.008f,.008f);
-            const float width = rng.range(.026f,.053f)*(.24f+.76f*severity);
-            const V2 offset = along*(span*rng.range(-.96f,-.24f))+across*y;
-            const V2 end = along*(span*rng.range(.27f,.96f))+across*(y+.009f*row+rng.range(-.01f,.01f));
-            line(offset,end,width,scuff);
+            const float y = row*.026f+rng.range(-.012f,.012f);
+            const float width = rng.range(.012f,.050f)*(.24f+.76f*severity);
+            const V2 offset = along*(span*rng.range(-1.f,-.10f))+across*y;
+            const V2 end = along*(span*rng.range(.12f,1.f))+across*(y+.009f*row+rng.range(-.014f,.014f));
+            sliver(offset,end,width,scuff);
             // A chipped leading edge breaks into thinner trails of bare metal.
             const V2 drag = end-offset;
             const V2 chip = offset+drag*rng.range(.01f,.16f)-across*(.22f*width);
             const V2 tip = chip+drag*rng.range(.17f,.42f);
-            line(chip,tip,width*rng.range(.44f,.76f),bare,.0021f);
+            sliver(chip,tip,width*rng.range(.44f,.76f),bare,.0021f);
             for (int j=0; j<2; ++j) {
                 const V2 nick = lerp(tip,end,.42f*j+rng.range(.03f,.23f))
                               + across*(width*rng.range(-.18f,.50f));
-                line(nick,nick+drag*rng.range(.057f,.23f),width*rng.range(.11f,.32f),bare,.0021f);
+                sliver(nick,nick+drag*rng.range(.057f,.23f),width*rng.range(.16f,.40f),bare,.0021f);
             }
         }
     }
@@ -292,6 +317,206 @@ void scars(const Mesh& mesh, Geo out, const Spec& s, const Damage::Dent& dent, S
     }
 }
 
+Vertex between(const Vertex& a, const Vertex& b, float t) {
+    Vertex v = a;
+    v.p = lerp(a.p,b.p,t);
+    v.n = unit(lerp(a.n,b.n,t),a.n);
+    v.uv = lerp(a.uv,b.uv,t);
+    return v;
+}
+
+// Splits every face that crosses the plane, as long as it reaches into the region behind the other one.
+void slice(Mesh& mesh, V3 axis, float at, V3 other, float limit) {
+    const std::size_t count = mesh.indices.size();
+    for (std::size_t i = 0; i < count; i += 3) {
+        std::array<std::uint32_t,3> f{mesh.indices[i],mesh.indices[i+1],mesh.indices[i+2]};
+        std::array<float,3> d{};
+        bool inside = false;
+        for (int k = 0; k < 3; ++k) {
+            const V3 p = mesh.vertices[f[k]].p;
+            d[k] = dot(p,axis)-at;
+            inside |= dot(p,other) > limit;
+        }
+        if (!inside || std::max({d[0],d[1],d[2]}) < .002f || std::min({d[0],d[1],d[2]}) > -.002f) continue;
+        // Turn it so that the first corner is alone on its side.
+        while ((d[1] > 0) != (d[2] > 0)) {
+            std::rotate(f.begin(),f.begin()+1,f.end());
+            std::rotate(d.begin(),d.begin()+1,d.end());
+        }
+        const auto [a,b,c] = f;
+        const auto ab = std::uint32_t(mesh.vertices.size()), ac = ab+1;
+        const Vertex first = between(mesh.vertices[a],mesh.vertices[b],d[0]/(d[0]-d[1]));
+        const Vertex second = between(mesh.vertices[a],mesh.vertices[c],d[0]/(d[0]-d[2]));
+        mesh.vertices.push_back(first);
+        mesh.vertices.push_back(second);
+        mesh.indices[i] = a; mesh.indices[i+1] = ab; mesh.indices[i+2] = ac;
+        mesh.indices.insert(mesh.indices.end(),{ab,b,c, ab,c,ac});
+    }
+}
+
+// Moves the faces with this mark into a mesh of their own. Faces beyond the marks are later additions.
+Mesh extract(Mesh& mesh, const std::vector<std::uint8_t>& marks, std::uint8_t mark) {
+    Mesh part;
+    std::vector<int> moved(mesh.vertices.size(),-1);
+    std::size_t kept = 0;
+    for (std::size_t i = 0; i < mesh.indices.size(); i += 3) {
+        if (i/3 >= marks.size() || marks[i/3] != mark) {
+            for (int k = 0; k < 3; ++k) mesh.indices[kept++] = mesh.indices[i+k];
+            continue;
+        }
+        for (int k = 0; k < 3; ++k) {
+            const auto index = mesh.indices[i+k];
+            if (moved[index] < 0) {
+                moved[index] = int(part.vertices.size());
+                part.vertices.push_back(mesh.vertices[index]);
+            }
+            part.indices.push_back(std::uint32_t(moved[index]));
+        }
+    }
+    mesh.indices.resize(kept);
+    return part;
+}
+
+// Tips a part over about a point.
+void tip(Mesh& part, V3 hinge, const Frame& turned) {
+    for (auto& v : part.vertices) {
+        const V3 d = v.p-hinge;
+        v.p = hinge+turned.vector(d);
+        v.n = turned.vector(v.n);
+    }
+}
+
+// A door can be two triangles. Halve every long edge around a dent, decided by the edge alone, so that
+// neighbours split alike and no gap opens between them.
+void refine(Mesh& mesh, std::span<const Damage::Dent> dents, float fine) {
+    constexpr std::size_t most = 60000; // Corners that this may add.
+    const std::size_t room = mesh.indices.size()+most;
+    const auto divide = [&](std::uint32_t i, std::uint32_t j) {
+        const V3 a = mesh.vertices[i].p, b = mesh.vertices[j].p, middle = .5f*(a+b);
+        const float size = len2(b-a);
+        if (size < fine*fine) return false;
+        return std::any_of(dents.begin(),dents.end(),[&](const Damage::Dent& d) {
+            if (d.depth < .02f) return false;
+            // A long edge can cross the dent far from its own middle.
+            const V2 line = (b-a).xy();
+            const float t = clamp(dot(d.center-a.xy(),line)/std::max(1.e-6f,len2(line)),0,1);
+            const float gap = std::min(len2(a.xy()+line*t-d.center),len2(middle.xy()-d.center));
+            return gap < .81f*d.radius*d.radius && size > fine*fine*(1+6*gap/(d.radius*d.radius));
+        });
+    };
+    std::vector<std::uint32_t> next;
+    for (int pass = 0; pass < 6; ++pass) {
+        next.clear();
+        next.reserve(mesh.indices.size());
+        std::map<std::pair<std::uint32_t,std::uint32_t>,std::uint32_t> middles;
+        const auto half = [&](std::uint32_t i, std::uint32_t j) {
+            const auto [it,fresh] = middles.try_emplace(std::minmax(i,j),std::uint32_t(mesh.vertices.size()));
+            if (fresh) {
+                const Vertex v = between(mesh.vertices[i],mesh.vertices[j],.5f);
+                mesh.vertices.push_back(v);
+            }
+            return it->second;
+        };
+        for (std::size_t i = 0; i < mesh.indices.size(); i += 3) {
+            std::array<std::uint32_t,3> f{mesh.indices[i],mesh.indices[i+1],mesh.indices[i+2]};
+            std::array<bool,3> cut{};
+            if (next.size()+mesh.indices.size()-i < room) for (int k = 0; k < 3; ++k) cut[k] = divide(f[k],f[(k+1)%3]);
+            const int cuts = cut[0]+cut[1]+cut[2];
+            if (!cuts) { next.insert(next.end(),f.begin(),f.end()); continue; }
+            // Turn it so that the first edge is cut, and with two cuts the last one is whole.
+            while (!cut[0] || (cuts == 2 && cut[2])) {
+                std::rotate(f.begin(),f.begin()+1,f.end());
+                std::rotate(cut.begin(),cut.begin()+1,cut.end());
+            }
+            const auto [a,b,c] = f;
+            const auto ab = half(a,b);
+            if (cuts == 1) next.insert(next.end(),{a,ab,c, ab,b,c});
+            else if (const auto bc = half(b,c); cuts == 2) next.insert(next.end(),{a,ab,c, ab,bc,c, ab,b,bc});
+            else {
+                const auto ca = half(c,a);
+                next.insert(next.end(),{a,ab,ca, ab,b,bc, ca,bc,c, ab,bc,ca});
+            }
+        }
+        const bool done = next.size() == mesh.indices.size();
+        mesh.indices.swap(next);
+        if (done) break;
+    }
+}
+
+// Tempered side and rear windows crumble as a whole. What is left is the dark cabin and a few teeth in the seal.
+void shatter(Mesh& mesh, const Spec& s, std::span<const Damage::Dent> dents) {
+    if (std::none_of(dents.begin(),dents.end(),[](const auto& d) { return d.depth > Damage::WindowDepth; })) return;
+    struct Pane { int parent; float near = 1; };
+    std::vector<Pane> panes;
+    std::vector<std::size_t> faces; // Where each one starts.
+    std::map<std::array<int,4>,int> welded;
+    std::vector<int> owner(mesh.vertices.size(),-1);
+    const auto root = [&](int i) {
+        while (panes[i].parent != i) i = panes[i].parent = panes[panes[i].parent].parent;
+        return i;
+    };
+    for (std::size_t i=0; i<mesh.indices.size(); i+=3) {
+        const std::array face{mesh.indices[i],mesh.indices[i+1],mesh.indices[i+2]};
+        const Vertex& first = mesh.vertices[face[0]];
+        if (first.mat.surface != Surface::Glass || first.p.z < .5f*s.height || first.n.x > .34f || first.n.z > .86f) continue;
+        const int side = first.n.x < -.5f ? 0 : first.n.y < 0 ? -1 : 1;
+        int joined = -1;
+        for (const auto index : face) {
+            const V3 p = mesh.vertices[index].p;
+            const auto [it,fresh] = welded.try_emplace({int(std::round(p.x*500)),int(std::round(p.y*500)),int(std::round(p.z*500)),side},int(panes.size()));
+            if (fresh) {
+                float near = 1;
+                for (const auto& d : dents) if (d.depth > Damage::WindowDepth)
+                    near = std::min(near,len(p.xy()-d.center-d.inward*d.depth)-.25f-1.3f*d.depth);
+                panes.push_back({it->second,near});
+            }
+            owner[index] = it->second;
+            const int mine = root(it->second);
+            if (joined < 0) joined = mine;
+            else if (mine != root(joined)) {
+                panes[root(joined)].near = std::min(panes[root(joined)].near,panes[mine].near);
+                panes[mine].parent = root(joined);
+            }
+        }
+        faces.push_back(i);
+    }
+    const auto gone = [&](std::uint32_t index) { return panes[root(owner[index])].near < 0; };
+    std::erase_if(faces,[&](std::size_t face) { return !gone(mesh.indices[face]); });
+    if (faces.empty()) return;
+    std::map<std::pair<int,int>,int> edges;
+    const auto edgeOf = [&](std::size_t face, int i) { return std::minmax({owner[mesh.indices[face+i]],owner[mesh.indices[face+(i+1)%3]]}); };
+    for (const auto face : faces) for (int i=0; i<3; ++i) ++edges[edgeOf(face,i)];
+    Mesh teeth;
+    Rng rng{mixBits(std::uint32_t(faces.size()))};
+    for (const auto face : faces) for (int i=0; i<3; ++i) {
+        if (edges[edgeOf(face,i)] != 1) continue;
+        const auto corner = [&](int k) { return mesh.vertices[mesh.indices[face+k%3]].p; };
+        const V3 a = corner(i), b = corner(i+1), c = corner(i+2);
+        const float edge = len(b-a);
+        if (edge < .004f) continue;
+        const V3 along = (b-a)/edge, inside = unit(c-a-along*dot(c-a,along));
+        for (float at = 0; at < edge;) {
+            const float wide = std::min(rng.range(.02f,.07f),edge-at);
+            Geo{teeth}.tri(a+along*at,a+along*(at+wide),a+along*(at+wide*rng.value())+inside*(rng.value()*rng.value()*rng.value()*.10f+.003f),{0x5d7479,.2f,.4f,0,Surface::Glass});
+            at += wide;
+        }
+    }
+    // The windshield next to it can share corners with a burst pane, and a face takes only one kind of surface.
+    std::vector<int> sunk(mesh.vertices.size(),-1);
+    for (const auto face : faces) for (int i=0; i<3; ++i) {
+        auto& index = mesh.indices[face+i];
+        if (sunk[index] < 0) {
+            sunk[index] = int(mesh.vertices.size());
+            Vertex v = mesh.vertices[index];
+            v.p -= v.n*.02f;
+            v.mat = {0x050607,.97f};
+            mesh.vertices.push_back(v);
+        }
+        index = std::uint32_t(sunk[index]);
+    }
+    mesh.append(teeth);
+}
+
 } // namespace
 
 void deform(Mesh& mesh, const Vehicle& car, bool worldSpace) {
@@ -299,7 +524,7 @@ void deform(Mesh& mesh, const Vehicle& car, bool worldSpace) {
     deform(mesh,spec(car.model),car.damage,worldSpace ? &frame : nullptr);
 }
 
-void deform(Mesh& mesh, const Spec& s, const Damage& damage, const Frame* world) {
+void deform(Mesh& mesh, const Spec& s, const Damage& damage, const Frame* world, LooseParts* off, float fine) {
     if (mesh.vertices.empty()) return;
     if (s.bike) {
         bikeLenses(mesh,s,damage,world);
@@ -311,6 +536,68 @@ void deform(Mesh& mesh, const Spec& s, const Damage& damage, const Frame* world)
         if (dent.depth > 0 && dent.radius > 0) active[count++] = dent;
     if (!count) return;
     const std::span<const Damage::Dent> dents{active.data(),count};
+    // An outside mirror snaps off when its flank is hit.
+    if (off && !s.bike) for (float side : {-1.f,1.f}) {
+        if (std::none_of(dents.begin(),dents.end(),[&](const auto& d) { return d.depth > .06f && d.center.y*side > .3f*s.width && std::abs(d.center.x) < .38f*s.length; })) continue;
+        std::size_t kept = 0;
+        for (std::size_t i = 0; i < mesh.indices.size(); i += 3) {
+            const bool gone = std::all_of(&mesh.indices[i],&mesh.indices[i]+3,[&](std::uint32_t index) {
+                const V3 p = mesh.vertices[index].p;
+                return p.y*side > .5f*s.width+.004f && p.z > .5f*s.height && p.x > 0 && p.x < .25f*s.length;
+            });
+            if (!gone) for (int k = 0; k < 3; ++k) mesh.indices[kept++] = mesh.indices[i+k];
+        }
+        mesh.indices.resize(kept);
+    }
+    if (!world && !s.bike) refine(mesh,dents,fine);
+
+    // Cut the bumpers along lines on the clean car, before those bend.
+    if (off && !(*off)[Damage::Hood].empty()) deform((*off)[Damage::Hood],s,damage,nullptr,nullptr,fine);
+    const auto torn = [&](int part) { return !s.bike && (damage.detached(part) || damage.loose[part].hang != 0); };
+    const auto onBumper = [&](V3 p) {
+        const int part = p.x > 0 ? Damage::Nose : Damage::Tail;
+        const V2 edge = Damage::bumperEdge(s,part);
+        return torn(part) && std::abs(p.x) > edge.x && p.z < edge.y ? part : 0;
+    };
+    // A hit from behind bends the lock of the trunk or the engine cover, and the lid springs up.
+    const V2 deck{-.5f*s.wheelbase-.02f,s.stop.z+.08f};
+    const float deckHalf = .37f*s.width;
+    bool sprung = off && !s.bike && std::any_of(dents.begin(),dents.end(),[&](const auto& d) { return d.center.x < -.32f*s.length && d.inward.x > .46f && d.depth > .15f; });
+    // The roof of a van or a hatchback reaches that far back, and its door stays shut.
+    if (sprung) for (const auto& v : mesh.vertices) if (v.p.x < deck.x-.25f && v.p.z > .9f*s.height && std::abs(v.p.y) < .2f*s.width && v.mat.surface == Surface::Paint) sprung = false;
+    constexpr std::uint8_t Lid = Damage::Parts, Door = Lid+1; // And the right door after that.
+    // A hard blow to the flank springs the front door. It runs back from the wheel arch and up to the window.
+    const V2 jambs{.5f*s.wheelbase-s.frontRadius-1.16f,.5f*s.wheelbase-s.frontRadius-.11f}, heights{.26f*s.height,.62f*s.height};
+    std::array<bool,2> ajar{};
+    if (off && !s.bike) for (const auto& d : dents)
+        if (d.depth > .15f && std::abs(d.inward.y) > .7f && std::abs(d.center.x) < .32f*s.length) ajar[d.center.y > 0] = true;
+    std::vector<std::uint8_t> marks;
+    if (sprung) {
+        slice(mesh,-V3{1,0,0},-deck.x,Up,deck.y);
+        slice(mesh,Up,deck.y,-V3{1,0,0},-deck.x);
+        for (float side : {-1.f,1.f}) slice(mesh,V3{0,side,0},deckHalf,Up,deck.y);
+    }
+    for (int i = 0; i < 2; ++i) if (ajar[i]) {
+        const V3 side{0,i ? 1.f : -1.f,0};
+        for (float x : {jambs.x,jambs.y}) slice(mesh,{1,0,0},x,side,.33f*s.width);
+        for (float z : {heights.x,heights.y}) slice(mesh,Up,z,side,.33f*s.width);
+    }
+    if (off && (sprung || ajar[0] || ajar[1] || torn(Damage::Nose) || torn(Damage::Tail))) {
+        for (int part : {Damage::Nose,Damage::Tail}) {
+            if (!torn(part)) continue;
+            const V2 edge = Damage::bumperEdge(s,part);
+            const V3 out{part == Damage::Nose ? 1.f : -1.f,0,0};
+            slice(mesh,out,edge.x,-Up,-edge.y);
+            slice(mesh,Up,edge.y,out,edge.x);
+        }
+        marks.resize(mesh.indices.size()/3);
+        for (std::size_t i = 0; i < marks.size(); ++i) {
+            const V3 middle = (mesh.vertices[mesh.indices[3*i]].p+mesh.vertices[mesh.indices[3*i+1]].p+mesh.vertices[mesh.indices[3*i+2]].p)/3.f;
+            if (ajar[middle.y > 0] && std::abs(middle.y) > .33f*s.width && middle.x > jambs.x && middle.x < jambs.y && middle.z > heights.x && middle.z < heights.y)
+                marks[i] = std::uint8_t(Door+(middle.y > 0));
+            else marks[i] = sprung && middle.x < deck.x && middle.z > deck.y && std::abs(middle.y) < deckHalf ? Lid : std::uint8_t(onBumper(middle));
+        }
+    }
     const Frame frame = world ? *world : Frame{};
 
     // The enamel is a few broad faces, but each letter has its own corners.
@@ -340,6 +627,17 @@ void deform(Mesh& mesh, const Spec& s, const Damage& damage, const Frame* world)
                            * smooth(.36f,.24f,std::abs(p.y))*smooth(.17f,.094f,std::abs(p.z-plate.z));
         return lerp(d,center+slope*p.y,weight);
     };
+    // Live hardware comes in every picture, nearly always at its old place on the car. Work it out again only for a new dent.
+    struct Bent { V3 p{1.e9f,0,0}, n{}, delta{}, turned{}; V2 finish{}; };
+    static thread_local std::vector<Bent> kept;
+    static thread_local decltype(active) keptFor{};
+    static thread_local const Spec* keptOn = nullptr;
+    if (world) {
+        if (keptOn != &s || std::memcmp(&keptFor,&active,sizeof active)) kept.clear();
+        keptOn = &s;
+        keptFor = active;
+        kept.resize(mesh.vertices.size());
+    }
     for (auto& vertex : mesh.vertices) {
         // The rider shares the body mesh. Only the fairing takes a dent.
         if (s.bike && (vertex.mat.surface != Surface::Paint || vertex.p.z > s.height)) continue;
@@ -347,33 +645,129 @@ void deform(Mesh& mesh, const Spec& s, const Damage& damage, const Frame* world)
         // Live hardware also contains brake calipers and can include the driver.
         // Only the rear aero and the outboard lamp assemblies belong to the shell.
         if (world && std::abs(p.x) < .5f*s.wheelbase+.30f && !(p.x < -1.4f && p.z > .68f)) continue;
-        V2 finish{};
-        const V3 delta = bend(p,vertex.mat.surface == Surface::Paint ? &finish : nullptr);
-        const float crush = len(delta);
-        if (crush == 0 && finish.x == 0) continue;
-        abrade(vertex.mat,p,crush,finish,s);
-        if (crush == 0) continue;
-        vertex.p += frame.vector(delta);
-
-        // Transport each authored normal by the two local surface derivatives.
-        // This retains smooth panel shading and the hard splits at folded lips.
+        if (!off && vertex.mat.glow > 0 && onBumper(p)) {
+            vertex.p = frame.origin; // A lamp in a bumper that is gone.
+            continue;
+        }
         const V3 n = localVector(frame,vertex.n);
-        const V3 u = unit(cross(std::abs(n.z) < .9f ? Up : V3{1,0,0},n));
-        const V3 v = cross(n,u);
-        const auto tangent = [&](V3 axis) {
-            const V3 step = .003f*axis;
-            return step+bend(p+step)-delta;
-        };
-        vertex.n = frame.vector(unit(cross(tangent(u),tangent(v)),n));
+        Bent fresh;
+        Bent& bent = world ? kept[&vertex-mesh.vertices.data()] : fresh;
+        if (len2(p-bent.p) > 1.e-6f || len2(n-bent.n) > 1.e-6f) {
+            bent = {p,n,{},n,{}};
+            bent.delta = bend(p,vertex.mat.surface == Surface::Paint ? &bent.finish : nullptr);
+            // Transport each authored normal by the two local surface derivatives.
+            // This retains smooth panel shading and the hard splits at folded lips.
+            const V3 u = unit(cross(std::abs(n.z) < .9f ? Up : V3{1,0,0},n));
+            const auto tangent = [&](V3 axis) {
+                const V3 step = .003f*axis;
+                return step+bend(p+step)-bent.delta;
+            };
+            if (len2(bent.delta) > 0) bent.turned = unit(cross(tangent(u),tangent(cross(n,u))),n);
+        }
+        const float crush = len(bent.delta);
+        if (crush == 0 && bent.finish.x == 0) continue;
+        abrade(vertex.mat,p,crush,bent.finish,s);
+        if (crush == 0) continue;
+        vertex.p += frame.vector(bent.delta);
+        vertex.n = frame.vector(bent.turned);
     }
     if (world) return;
-    Mesh marks;
-    for (std::size_t i=0; i<count; ++i) {
-        const Rng rng{mixBits(0x78bd9201u+static_cast<std::uint32_t>(i))};
-        scars(mesh,{marks},s,dents[i],Surface::Paint,rng);
-        if (!s.bike) scars(mesh,{marks},s,dents[i],Surface::Glass,rng);
+    if (!s.bike) shatter(mesh,s,dents);
+    const auto scratch = [&](Mesh& skin) {
+        Mesh strokes;
+        for (std::size_t i=0; i<count; ++i) {
+            const Rng rng{mixBits(0x78bd9201u+static_cast<std::uint32_t>(i))};
+            scars(skin,{strokes},s,dents[i],Surface::Paint,rng);
+            if (!s.bike) scars(skin,{strokes},s,dents[i],Surface::Glass,rng);
+        }
+        if (!strokes.empty()) skin.append(strokes);
+    };
+    if (!marks.empty()) for (int part : {Damage::Tail,Damage::Nose}) {
+        if (!torn(part)) continue;
+        Mesh bumper = extract(mesh,marks,std::uint8_t(part));
+        std::erase(marks,std::uint8_t(part));
+        scratch(bumper);
+        const float front = part == Damage::Nose ? 1.f : -1.f, hang = damage.loose[part].hang;
+        const V2 edge = Damage::bumperEdge(s,part);
+        // What the bumper covered: the beam on its two horns, and the radiator or the back of the trunk.
+        Mesh inside;
+        Geo g{inside};
+        constexpr Mat black{0x15171a,.86f};
+        const float back = front*(edge.x+.03f), beam = front*(.5f*s.length-.27f), middle = .5f*edge.y+.04f;
+        g.box({back,0,.5f*edge.y+.06f},{.05f,.76f*s.width,edge.y-.16f},black);
+        g.box({beam,0,middle},{.07f,.62f*s.width,.11f},steel(0x6b7075,.5f));
+        for (float y : {-.27f*s.width,.27f*s.width}) g.box({.5f*(back+beam),y,middle},{std::abs(beam-back),.08f,.09f},steel(0x4a4e52,.6f));
+        if (part == Damage::Nose) for (int i = 0; i < 9; ++i)
+            g.box({back+front*.032f,0,lerp(.17f,edge.y-.06f,(i+.5f)/9)},{.012f,.56f*s.width,.012f},{0x3b4045,.55f,.5f});
+        refine(inside,dents,fine);
+        for (auto& v : inside.vertices) v.p += bend(v.p);
+        mesh.append(inside);
+        if (damage.detached(part)) {
+            (*off)[part] = std::move(bumper);
+            continue;
+        }
+        // One end still holds. The other one drops to the road and swings out.
+        const float side = std::copysign(1.f,hang);
+        float low = 1;
+        for (const auto& v : bumper.vertices) low = std::min(low,v.p.z);
+        const V3 across = unit(V3{front*side*.17f,1,-side*std::max(.03f,(low-.02f)/(.9f*s.width))});
+        const V3 ahead = unit(cross(across,Up));
+        tip(bumper,{front*edge.x,-side*.45f*s.width,edge.y},{{},ahead,across,cross(ahead,across)});
+        mesh.append(bumper);
     }
-    if (!marks.empty()) mesh.append(marks);
+    for (int i = 0; i < 2; ++i) if (ajar[i]) {
+        const auto mark = std::uint8_t(Door+i);
+        Mesh door = extract(mesh,marks,mark);
+        std::erase(marks,mark);
+        scratch(door);
+        if (door.empty()) continue;
+        const float side = i ? 1.f : -1.f;
+        V3 hinge = door.vertices.front().p;
+        for (const auto& v : door.vertices) if (v.p.x > hinge.x) hinge = v.p;
+        // The dark cabin behind it, and its own lining.
+        Mesh hole;
+        Geo{hole}.box({.5f*(jambs.x+jambs.y),side*.31f*s.width,.5f*(heights.x+heights.y)},{jambs.y-jambs.x+.06f,.04f,heights.y-heights.x+.06f},{0x0b0c0e,.9f});
+        refine(hole,dents,fine);
+        for (auto& v : hole.vertices) v.p += bend(v.p);
+        mesh.append(hole);
+        tip(door,hinge,pose({},side*-.30f));
+        mesh.append(door);
+    }
+    if (sprung) {
+        Mesh cover = extract(mesh,marks,Lid);
+        std::erase(marks,Lid);
+        scratch(cover);
+        Mesh trunk;
+        const float rear = -.5f*s.length+.16f;
+        Geo{trunk}.box({.5f*(deck.x+rear),0,deck.y-.05f},{deck.x-rear,2*deckHalf,.06f},{0x0b0c0e,.9f});
+        refine(trunk,dents,fine);
+        for (auto& v : trunk.vertices) v.p += bend(v.p);
+        mesh.append(trunk);
+        V3 hinge{deck.x,0,deck.y};
+        for (const auto& v : cover.vertices) if (v.p.x > deck.x-.12f && std::abs(v.p.y) < .2f*s.width) hinge.z = std::max(hinge.z,v.p.z);
+        tip(cover,hinge,pose({},0,-.38f));
+        mesh.append(cover);
+    }
+    if (off && !damage.detached() && damage.loose[Damage::Hood].hang != 0 && !(*off)[Damage::Hood].empty()) {
+        // The lock has let go: the lid stands ajar on its hinges below the windshield.
+        Mesh& lid = (*off)[Damage::Hood];
+        V3 hinge = lid.vertices.front().p;
+        for (const auto& v : lid.vertices) if (v.p.x < hinge.x) hinge = v.p;
+        hinge.y = 0;
+        tip(lid,hinge,pose({},0,.30f));
+        mesh.append(lid);
+        lid = {};
+    }
+    scratch(mesh);
+    // Where a wheel is gone, the car stands on its brake disc. A loose panel has none.
+    if (off) for (int i = 0; i < 4; ++i) {
+        if (!damage.detached(Damage::Corner+i)) continue;
+        const V3 hub = Damage::pivot(s,Damage::Corner+i), axle{0,i%2 ? 1.f : -1.f,0};
+        const float radius = .55f*hub.z;
+        Geo g{mesh};
+        g.cone(hub-.05f*axle,hub,radius,radius,steel(0x8c8781,.42f),20);
+        g.cone(hub,hub+.05f*axle,.075f,.06f,steel(0x3a3836,.6f),12);
+    }
 }
 
 } // namespace night

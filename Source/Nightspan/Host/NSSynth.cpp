@@ -84,6 +84,19 @@ Sound nitro() {
 Sound gust() {
     return finish(noise(2.f, {{130, .9f, .55f}, {420, .8f, .75f}, {900, .8f, .55f}, {2100, .9f, .26f}, {5200, .9f, .10f}}), .8f);
 }
+Sound shutter() {
+    Wave out = noise(2.f, {{210, .5f, .30f}, {760, .5f, .26f}, {1900, .6f, .18f}, {4200, .7f, .10f}});
+    float top = 0;
+    for (const float x : out) top = std::max(top, std::abs(x));
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        const float t = float(i) / Rate;
+        // Ten rollers a second pass the joints of the rail, over the hum of the motor.
+        const float knock = std::exp(-22.f * std::fmod(t * 10.f, 1.f) / 10.f * 4.f);
+        out[i] = out[i] / top * (.35f + .65f * knock) +
+                 .16f * std::sin(Turn * 100 * t) + .10f * std::sin(Turn * 200 * t) + .05f * std::sin(Turn * 600 * t);
+    }
+    return finish(out, .7f);
+}
 Sound ahead() { return finish(notes(.62f, {{0, A5, .8f, .10f}, {.085f, D6, 1, .17f}}), .5f); }
 Sound behind() { return finish(notes(.62f, {{0, D5, .8f, .10f}, {.085f, A4, 1, .17f}}), .5f); }
 // The beeps of the countdown are plain tones at 988 Hz. This is the same tone an octave up, and longer.

@@ -185,14 +185,14 @@ public:
         loop(gain, pitch, master, dt, cutoff);
     }
 
-    void hit(float strength, float level) {
+    void hit(float strength, float level, float tune = 1.f) {
         auto* output = component.Get();
         if (!output) return;
         // A new queue keeps the tail of an earlier collision out of this hit.
         output->Stop();
         auto* wave = startWave(output, false);
         wave->QueueAudio(pcm.GetData(), pcm.Num());
-        const float rate = lerp(1.12f, .88f, strength);
+        const float rate = lerp(1.12f, .88f, strength) * tune;
         output->SetPitchMultiplier(rate);
         output->SetVolumeMultiplier(level * std::sqrt(strength) * MixGain);
         output->Play();
@@ -240,15 +240,20 @@ class DriveAudio final : public Audio {
     Track tires, skid, harbor, rain, wind, suspension;
     // The loudest aircraft in earshot. Its roar reuses the spray recording an octave down over the low rumble.
     Track roar, thunder;
+    Track shutter; // The door of the nearest garage.
+    std::array<float, Garages.size()> doors{};
     Track nitro, gust; // The burning bottle, and the air of a car that passes close by.
     Track ahead, behind, finalLap, launch, triumph;
     float flow = 0.f, surge = 0.f; // The jet as it is heard, and the slower part that takes the edge off its start.
     std::array<int, Moment::Count> toned{}; // How many of each moment have had their tone.
     int called = 0; // The friend's call that has had one.
     int loudest = -1;
-    double lastBreak=-1;
+    double lastBreak=-1, lastCrash=-1;
+    // Crashes of everyone else, heard from where they happen.
+    std::array<Track, 3> others;
+    int nextOther=0;
     int lastFlatCount=0;
-    float lastCrashAge=1.f, lastPulse=0.f;
+    float lastCrashAge=1.f, lastPulse=0.f, lastWater=0.f;
     std::array<float,4> previousTravel{};
     float interior = 0.f, suspensionDelay = 0.f;
     bool moving = false;
@@ -296,22 +301,47 @@ class DriveAudio final : public Audio {
             // Delta-v is the speed actually lost along the normal. Sliding
             // along a wall at speed produces a grind, not a frontal wreck.
             const float dv=v.crashSpeed;
-            const float energy=smooth(.45f,11.f,dv);
-            const float severe=smooth(7.f,19.f,dv);
-            if (dv<4.f) tap.hit(smooth(.35f,3.f,dv),.46f*level);
-            if (dv>1.f) chassis.hit(smooth(.7f,9.f,dv),.47f*level);
-            if (dv>2.1f) crunch.hit(energy,(.57f-.35f*severe)*level);
-            if (dv>7.f) wreck.hit(severe,.79f*level);
-            if (dv>9.f && v.damage.revision && !spec(v.model).bike)
-                glassBreak.hit(smooth(9.f,23.f,dv),.33f*level);
+            const float severe=smooth(8.f,20.f,dv);
+            // No two crashes sound the same.
+            const auto tune=[] {return FMath::FRandRange(.93f,1.07f);};
+            if (dv<4.f) tap.hit(smooth(.35f,3.6f,dv),.42f*level,tune());
+            if (dv>1.4f) chassis.hit(smooth(1.f,10.f,dv),.50f*level,tune());
+            if (dv>3.4f) crunch.hit(smooth(2.6f,13.f,dv),(.57f-.30f*severe)*level,tune());
+            if (dv>8.f) wreck.hit(severe,.84f*level,tune());
+            for (const auto& burst:v.damage.bursts)
+                if (burst.age<.15f && (burst.head || burst.stop || burst.window))
+                    glassBreak.hit(smooth(burst.window ? 0.f : 3.f,20.f,burst.force),.36f*level,tune());
+            lastCrash=game.seconds-v.crashAge;
         }
+        const V3 listener=game.camera().p;
+        const auto overhear=[&](const Damage& damage) {
+            for (const auto& burst:damage.bursts) {
+                // Both cars of one crash, and one with the player, count once.
+                const double when=game.seconds-burst.age;
+                const float distance=len(burst.at-listener);
+                if (!live || burst.age>=.12f || when<=lastCrash+.035 || distance>130.f) continue;
+                lastCrash=when;
+                Track& voice=others[nextOther++%others.size()];
+                voice.source((burst.force>9.f ? wreck : burst.force>4.f ? crunch : chassis).samples(),0);
+                voice.place(burst.at,0,0);
+                voice.hit(smooth(1.5f,15.f,burst.force),.74f*(6.f/std::max(6.f,distance))*sat((130.f-distance)/40.f)*level,
+                          FMath::FRandRange(.88f,1.08f));
+            }
+        };
+        for (const TrafficCar& car:game.traffic.cars) overhear(car.damage);
+        for (std::size_t i=0;i<game.race.opponents();++i)
+            if (game.race.rivals[i].here) overhear(game.race.rivals[i].car.damage);
         int flatCount=0;
         for (int i=0;i<4;++i) if (v.damage.failed(i)) ++flatCount;
         if (live && flatCount>lastFlatCount) blowout.hit(1.f,.44f*level);
         lastFlatCount=flatCount;
         flat.loop(flatCount ? .31f*smooth(.5f,6.f,speed) : 0.f,
                   clamp(speed/12.5f,.51f,1.92f),level,dt,cutoff);
-        const float rub=v.scrapeSpeed;
+        // A bumper on its last clips scrapes along as well, and so does the disc where a wheel was.
+        float rub=v.scrapeSpeed;
+        for (int part=Damage::Nose;part<Damage::Parts;++part)
+            if (part<Damage::Corner ? v.damage.loose[part].hang!=0 && !v.damage.detached(part) : v.damage.detached(part))
+                rub=std::max(rub,(part<Damage::Corner ? .5f : .8f)*std::min(speed,16.f));
         scrape.loop(.41f*smooth(1.f,19.f,rub),.65f+.63f*sat(rub/35.f),level,dt,cutoff);
         fire.loop(.52f*smooth(.68f,1.f,v.damage.heat),1.f,level,dt,cutoff);
 
@@ -328,7 +358,15 @@ class DriveAudio final : public Audio {
             if (prop.source.fixture==Fixture::Hydrant)
                 spray=std::max(spray,near*(1.f-smooth(11.f,15.f,prop.age)));
         }
-        jet.loop(.29f*spray,1.f,level,dt,cutoff);
+        // Into the harbor: the floor slaps the water, then what was thrown up rains down.
+        const bool sinking=v.waterTime>=0;
+        if (live && sinking && lastWater<0 && v.waterTime<.2f) {
+            chassis.hit(1.f,.62f*level);
+            post.hit(1.f,.40f*level);
+        }
+        lastWater=v.waterTime;
+        if (sinking) spray=std::max(spray,2.6f*smooth(2.4f,.5f,v.waterTime));
+        jet.loop(.29f*spray,sinking ? .62f : 1.f,level,dt,cutoff);
     }
 
     // Tones for what has happened on the road since the last picture. The engine stays in front of them.
@@ -340,9 +378,9 @@ class DriveAudio final : public Audio {
         if (fresh(Moment::FinalLap)) finalLap.hit(.5f,1.f);
         for (int i=0;i<Moment::Count;++i) toned[i]=game.moments[i].count;
         const auto call=game.invitation();
-        const int id=call && !call->joined ? game.room.call.id : 0;
-        if (id && id!=called) ahead.hit(.5f,1.f);
-        called=id;
+        const int asks=call && !call->joined && call->wait>0 ? call->seat+1 : 0;
+        if (asks && asks!=called) ahead.hit(.5f,1.f);
+        called=asks;
     }
 
     void drivetrain(const Vehicle& v, const Spec& s, float gas, float dt, float duck, bool changed) {
@@ -595,6 +633,22 @@ class DriveAudio final : public Audio {
         }
     }
 
+    void updateDoors(const Game& game, float dt, float outside, float cutoff) {
+        float level = 0.f;
+        for (std::size_t i = 0; i < doors.size(); ++i) {
+            const float before = std::exchange(doors[i], game.doors[i]);
+            if (before == doors[i]) continue;
+            const V3 at = Garages[i].shutter().base + Up * 3.f;
+            const float near = smooth(45.f, 4.f, len(at - game.camera().p));
+            if (near <= level) continue;
+            level = near;
+            shutter.place(at, 0, 0);
+            // It meets the floor.
+            if (doors[i] == 0.f && !paused) chassis.hit(.35f, .3f * near * master * outside);
+        }
+        shutter.loop(.5f * level * outside, 1.f, master, dt, cutoff);
+    }
+
     void updateAircraft(const Game& game, float dt, float outside, float cutoff) {
         const V3 listener = game.camera().p;
         const auto level = [&](const Airfield::Flight& flight) {
@@ -681,10 +735,12 @@ public:
         rain.load(owner, TEXT("Rain.wav"), false);
         wind.load(owner, TEXT("Wind.wav"), false);
         suspension.load(owner, TEXT("Suspension.wav"));
+        for (Track& voice : others) voice.bind(owner, crunch.samples(), true, 0);
         roar.bind(owner, jet.samples(), true, 0);
         thunder.bind(owner, rumble.samples(), true, 0);
         nitro.make(owner, synth::nitro());
         gust.make(owner, synth::gust(), true);
+        shutter.make(owner, synth::shutter(), true);
         ahead.make(owner, synth::ahead());
         behind.make(owner, synth::behind());
         finalLap.make(owner, synth::finalLap());
@@ -719,6 +775,7 @@ public:
                                  &suspension,&shift,&blip,&overrun,&bypass,&grid,&go,
                                  &ahead,&behind,&finalLap,&launch,&triumph})
                 track->silenceHit();
+            for (Track& voice : others) voice.silenceHit();
             shifting = false;
             moving = false;
             suspensionDelay = 0.f;
@@ -763,6 +820,7 @@ public:
         const float cutoff = lerp(18000.f, 4000.f, cabin);
         updateTraffic(game, dt, outside * duck, cutoff, changed);
         updateAircraft(game, dt, outside, cutoff);
+        updateDoors(game, dt, outside, cutoff);
         const float speed = len(v.velocity.xy());
         impacts(game, dt, speed, cutoff, changed);
         // Out of gear before GO the revs alone tell what the foot does.

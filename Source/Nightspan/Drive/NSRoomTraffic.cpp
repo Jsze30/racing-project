@@ -122,14 +122,17 @@ void write(Writer& out,const Damage& d) {
         for (float v:{dent.depth,dent.radius,dent.scrape}) out.pack<std::uint16_t>(v,10000);
     }
     for (float v:d.wheel) out.pack<std::uint8_t>(v,255);
-    for (float v:{d.powerLoss,d.heat}) out.pack<std::uint8_t>(v,255);
-    out.put(std::uint8_t((d.heatEnd<0 ? 1 : 0)+(d.detached() && d.hoodAge<Damage::panelLife ? 2 : 0)));
-    if (!d.detached() || d.hoodAge>=Damage::panelLife) return;
-    out.pack<std::uint16_t>(d.hoodAge,1000);
-    for (float v:{d.hoodYaw,d.hoodPitch,d.hoodRoll}) out.pack<std::int16_t>(wrapAngle(v),AngleScale);
-    out.pack<std::int16_t>(d.hoodSpin,SpinScale);
-    out.put(d.hoodCenter);
-    for (float v:{d.hoodVelocity.x,d.hoodVelocity.y,d.hoodVelocity.z}) out.pack<std::int16_t>(v,SpeedScale);
+    for (float v:{d.powerLoss,d.heat,std::min(1.f,d.quiet)}) out.pack<std::uint8_t>(v,255);
+    out.put(std::uint8_t(d.heatEnd<0 ? 1 : 0));
+    for (const auto& piece:std::span(d.loose).first<Damage::Corner>()) {
+        out.pack<std::int16_t>(piece.age<0 ? -1.f : std::min(piece.age,Damage::Loose::Life),1000);
+        out.pack<std::int8_t>(piece.hang,100);
+        if (piece.age<0 || piece.age>=Damage::Loose::Life) continue;
+        for (float v:{piece.yaw,piece.pitch,piece.roll}) out.pack<std::int16_t>(wrapAngle(v),AngleScale);
+        out.pack<std::int16_t>(piece.spin,SpinScale);
+        out.put(piece.center);
+        for (float v:{piece.velocity.x,piece.velocity.y,piece.velocity.z}) out.pack<std::int16_t>(v,SpeedScale);
+    }
 }
 
 Damage readDamage(Reader& in,const City& city) {
@@ -147,16 +150,17 @@ Damage readDamage(Reader& in,const City& city) {
         dent.depth=std::min(.6f,dent.depth);
     }
     for (float& v:d.wheel) v=in.unpack<std::uint8_t>(255);
-    for (float* v:{&d.powerLoss,&d.heat}) *v=in.unpack<std::uint8_t>(255);
+    for (float* v:{&d.powerLoss,&d.heat,&d.quiet}) *v=in.unpack<std::uint8_t>(255);
     d.priorLoss=d.powerLoss;
-    const int flags=in.get<std::uint8_t>();
-    d.heatEnd=flags&1 ? -1.f : 1.f;
-    if (flags&2) {
-        d.hoodAge=in.unpack<std::uint16_t>(1000);
-        for (float* v:{&d.hoodYaw,&d.hoodPitch,&d.hoodRoll}) *v=in.unpack<std::int16_t>(AngleScale);
-        d.hoodSpin=clamp(in.unpack<std::int16_t>(SpinScale),-6,6);
-        d.hoodCenter=in.point(city);
-        for (float* v:{&d.hoodVelocity.x,&d.hoodVelocity.y,&d.hoodVelocity.z}) *v=clamp(in.unpack<std::int16_t>(SpeedScale),-60,60);
+    d.heatEnd=in.get<std::uint8_t>()&1 ? -1.f : 1.f;
+    for (auto& piece:std::span(d.loose).first<Damage::Corner>()) {
+        piece.age=in.unpack<std::int16_t>(1000);
+        piece.hang=clamp(in.unpack<std::int8_t>(100),-.99f,.99f);
+        if (piece.age<0 || piece.age>=Damage::Loose::Life) continue;
+        for (float* v:{&piece.yaw,&piece.pitch,&piece.roll}) *v=in.unpack<std::int16_t>(AngleScale);
+        piece.spin=clamp(in.unpack<std::int16_t>(SpinScale),-6,6);
+        piece.center=in.point(city);
+        for (float* v:{&piece.velocity.x,&piece.velocity.y,&piece.velocity.z}) *v=clamp(in.unpack<std::int16_t>(SpeedScale),-60,60);
     }
     return d;
 }
@@ -275,12 +279,59 @@ void sendCars(Game& game,int seat) {
     post(room,std::uint8_t(seat),false,std::move(out));
 }
 
+// To everyone, the damage of the cars this Mac drives. It is for the eye, their own Mac feels it.
+void sendWrecks(Game& game) {
+    Room& room=game.room;
+    const Race& race=game.race;
+    const auto wreck=[&](int entrant) -> const Damage* {
+        if (entrant==room.self) return &game.player.damage;
+        const auto& r=race.rivals[room.slot(entrant)];
+        return race.event && r.here && !r.remote() && room.event.lead==room.self ? &r.car.damage : nullptr;
+    };
+    const double since=room.time-room.wrecked;
+    if (since<DentsInterval) return;
+    // Now and then all of it goes out again, for whoever has just joined.
+    const bool all=since>8;
+    std::uint8_t count=0;
+    Writer list(Kind::Dents);
+    for (int entrant=0;entrant<Race::Field;++entrant) if (const Damage* d=wreck(entrant)) {
+        auto& told=room.wrecks[entrant];
+        if (!all && (told==d->revision || (d->revision && d->quiet<.05f && since<.5))) continue;
+        told=d->revision;
+        list.put(std::uint8_t(entrant));
+        write(list,*d);
+        ++count;
+    }
+    if (!count) return;
+    room.wrecked=room.time;
+    Writer out(Kind::Dents);
+    out.put(count);
+    out.bytes.insert(out.bytes.end(),list.bytes.begin()+1,list.bytes.end());
+    post(room,Room::Everyone,true,std::move(out));
+}
+
+// Those of a friend, and from the lead of an event those of its computer drivers.
+void hearWrecks(Game& game,int seat,Reader& in,int count) {
+    Room& room=game.room;
+    Race& race=game.race;
+    for (;count>0;--count) {
+        const int entrant=in.below(Race::Field);
+        const Damage told=readDamage(in,*game.city);
+        if (!in.good) return;
+        if (entrant==room.self || (entrant!=seat && (!race.event || seat!=room.event.lead))) continue;
+        auto& r=race.rivals[room.slot(entrant)];
+        if (!r.here || !r.remote() || (r.driver==Race::Rival::Driver::Friend)!=(entrant==seat)) continue;
+        r.car.damage.follow(told,spec(r.car.model),r.car.body(),r.car.velocity);
+    }
+}
+
 // To the host from whoever ran into the car, and from the host to every guest near it.
 void sendDents(Game& game,int seat) {
     Room& room=game.room;
     Share& to=room.street[seat];
     if (room.time-to.dented<DentsInterval) return;
     Writer out(Kind::Dents);
+    out.put(std::uint8_t(0));
     out.put(room.time);
     out.put(room.guest() ? room.street[0].round : to.round);
     const auto empty=out.bytes.size();
@@ -376,6 +427,11 @@ void hearStreet(Game& game,int seat,Reader& in) {
 
 void hearDents(Game& game,int seat,Reader& in) {
     Room& room=game.room;
+    if (const int count=in.get<std::uint8_t>()) {
+        hearWrecks(game,seat,in,count);
+        return;
+    }
+    if (room.guest() && seat!=0) return;
     const double stamp=in.get<double>();
     const std::uint8_t round=in.get<std::uint8_t>();
     if (!in.good || stamp>room.time+.5 || (room.guest() && round!=room.street[0].round)) return;
@@ -392,63 +448,105 @@ void hearDents(Game& game,int seat,Reader& in) {
             game.traffic.hear(*game.city,state,stamp);
             if (!(c=find(game.traffic,state.id))) continue;
         }
-        const auto revision=c->damage.revision;
-        c->damage=damage;
-        if (damage.revision) c->damage.revision=revision+1;
+        c->damage.follow(damage,c->chassis(),pose(c->p,c->yaw,c->pitch),c->velocity);
         if (!room.guest()) for (auto& told:room.street[seat].told) if (told.id==c->id) told.dents=c->damage.revision;
     }
 }
 
 void sendStreet(Game& game) {
     Room& room=game.room;
+    sendWrecks(game);
     if (room.guest()) {
+        if (!game.race.company) return; // Their own race has its own street cars.
         sendView(game);
         sendDents(game,0);
         return;
     }
     for (int seat=0;seat<Room::Seats;++seat) {
-        if (seat==room.self || !room.member(seat) || room.street[seat].heard<0 || room.street[seat].car.road<0) continue;
+        if (seat==room.self || !room.member(seat) || room.street[seat].heard<0 || room.street[seat].car.road<0 || game.apart(seat)) continue;
+        const int street=game.streetOf(seat);
+        game.swapStreet(street);
         sendCars(game,seat);
         sendDents(game,seat);
+        game.swapStreet(street);
     }
 }
 
-void Game::fillStreets() {
+int Game::streetOf(int seat) const {
+    if (!room.together() || room.guest()) return 0;
+    if (seat==room.self && race.active && !race.event) return 2;
+    return room.event.own && ((room.event.racing>>seat)&1);
+}
+
+bool Game::fillStreet(int which) {
     traffic.guests.clear();
+    bool used=which==myStreet;
     for (int seat=0;seat<Room::Seats;++seat) {
         if (seat==room.self || !room.member(seat)) continue;
         const Room::Seen& last=room.seen[seat];
         Room::Street& street=room.street[seat];
-        if (last.time<0 || street.heard<0) continue;
+        const bool here=streetOf(seat)==which;
+        if (last.time<0) continue;
+        if (which && here && street.heard<0 && room.time-room.started<1) {
+            // Nothing may turn up before it is known where they look.
+            traffic.guests.clear();
+            return false;
+        }
+        // Whoever races is seen on the open road, but not the other way round.
+        if (street.heard<0 || (!here && (which || street.car.road<0))) continue;
+        // A race of their own has its own street cars. The ones here only look out for them.
+        const bool away=!here || apart(seat);
+        used|=!away;
         Vehicle& car=street.car;
         const V3 p=last.p+last.velocity*clamp(float(room.time-last.time),0,.5f);
-        const bool joined=car.road<0;
-        if (last.cuts!=street.cuts || joined) {
-            traffic.clearAt(p,10.f);
-            street.fresh|=len2(p-car.p)>150.f*150.f;
-            street.cuts=last.cuts;
-            if (!joined) street.sight={}; // They look at another place now.
+        if (here) {
+            const bool joined=car.road<0;
+            if (away) street.sight={};
+            street.fresh|=away || std::exchange(street.in,which)!=which;
+            if (last.cuts!=street.cuts || joined) {
+                if (!away) traffic.clearAt(p,10.f);
+                street.fresh|=len2(p-car.p)>150.f*150.f;
+                street.cuts=last.cuts;
+                if (!joined) street.sight={}; // They look at another place now.
+            }
         }
         car.model=Model(last.model);
         car.p=p;
         car.velocity=last.velocity;
         car.yaw=last.yaw;
         car.road=city->sample(p,car.road).road;
-        const Density density=densityFor(*this,seat);
-        const bool racing=((room.event.racing>>seat)&1) && !room.event.tag;
-        traffic.guests.push_back({&car,street.sight,density,trafficTarget(*city,car,density),std::exchange(street.fresh,false),
-                                  racing ? &city->courses[room.plan.course] : nullptr});
+        const Density density=away ? Density::Off : densityFor(*this,seat);
+        const bool racing=here && ((room.event.racing>>seat)&1) && !room.event.tag;
+        traffic.guests.push_back({&car,away ? Sight{} : street.sight,density,trafficTarget(*city,car,density),!away && std::exchange(street.fresh,false),
+                                  racing ? &city->courses[room.plan.course] : nullptr,room.plan.barricades});
     }
+    if (!used) {
+        traffic.cars.clear();
+        traffic.broken.clear();
+    }
+    return used;
 }
 
-void Game::clearStreet() {
+void Game::swapStreet(int which) {
+    if (which==myStreet) return;
+    std::swap(traffic,otherStreets[which]);
+    std::swap(traffic.nextId,otherStreets[which].nextId); // Every car keeps a number of its own.
+    std::swap(traffic.density,otherStreets[which].density);
+}
+
+void Game::clearStreet(bool late) {
+    if (const int to=streetOf(room.self); to!=myStreet) {
+        otherStreets[myStreet].cars=std::move(traffic.cars);
+        traffic.cars=std::exchange(otherStreets[to],{}).cars;
+        myStreet=to;
+    }
     traffic.populateNearby=true;
     traffic.decisionClock=0;
     if (room.guest()) ++room.street[0].round;
     std::erase_if(traffic.cars,[&](const TrafficCar& c) {
         // Friends who stay where they are keep theirs.
         if (room.together() && !room.guest()) for (int seat=0;seat<Room::Seats;++seat) {
-            if (seat==room.self || !room.member(seat) || (race.event && ((room.event.racing>>seat)&1))) continue;
+            if (seat==room.self || !room.member(seat) || streetOf(seat)!=myStreet || (race.event && !late && ((room.event.racing>>seat)&1))) continue;
             const Vehicle& car=room.street[seat].car;
             if (car.road>=0 && len2(car.p-c.p)<Traffic::Horizon*Traffic::Horizon) return false;
         }

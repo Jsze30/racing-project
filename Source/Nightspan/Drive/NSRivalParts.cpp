@@ -43,12 +43,13 @@ const std::array<Mesh,2>& tailLenses(Model model, const Mesh* neutral = nullptr)
 
 } // namespace
 
-Mesh rivalParts(Model model, int finish) {
+Mesh rivalParts(Model model, int finish, bool thrown) {
     const Spec& s = spec(model);
-    const Vehicle v{.model = s.model, .rpm = s.idle};
+    Vehicle v{.model = s.model, .rpm = s.idle};
+    if (thrown) v.rider.time = 0;
     Mesh parts;
     const Geo body{parts};
-    // vehicleMesh already owns fixed trim, the seat, helmet and legs.
+    // vehicleMesh already owns fixed trim and the seat, with helmet and legs apart.
     movingParts(body,v,false);
     tailLenses(s.model,&parts); // Prime the cache during the body bake.
     if (s.bike) {

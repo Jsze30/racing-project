@@ -232,128 +232,6 @@ void looseHydrant(Geo g,V2 travel,float speed,float age) {
     body.tube({0,0,.003f},{0,0,.013f},.198f,inset,8);
 }
 
-void hydrantPool(Geo g,float age,int detail) {
-    // Keep the wet edge on the paving, elongated along the curb.
-    const float spread=.15f+.85f*smooth(0,2.8f,age);
-    constexpr Mat wet{0x465d68,.09f,.31f,0,Surface::Water};
-    const auto hub=g.vertex({0,0,.008f},Up,{},wet);
-    const unsigned count=detail ? 12 : 22;
-    Rng rng{431};
-    for (unsigned i=0;i<count;++i) {
-        const V2 d=dir(Tau*i/count)*rng.range(.77f,1.f);
-        const V2 p=V2{1.63f*d.x,.76f*d.y}*spread;
-        g.vertex({p,.008f},Up,p*.28f,wet);
-        g.face(hub,hub+1+i,hub+1+(i+1)%count);
-    }
-    if (detail) return;
-    // Broken foam arcs spread from the flange across the wet stone.
-    for (int i=0;i<3;++i) {
-        const float u=std::fmod(age*1.7f+i/3.f,1.f);
-        const float r=.18f+u*.39f;
-        if (r>.57f*spread) continue;
-        const Mat foam{0xb8ebff,.5f,0,.46f*(1-u),Surface::Spill};
-        const float start=i*2.4f+.3f*u;
-        V2 d=dir(start);
-        for (int j=1;j<=5;++j) {
-            const V2 next=dir(start+j*.31f);
-            g.quad({d*r,.014f},{d*(r+.019f),.014f},{next*(r+.019f),.014f},{next*r,.014f},foam);
-            d=next;
-        }
-    }
-}
-
-float jetSpeed(float age) {
-    // Initial surge, steady mains pressure, then a small continuous leak.
-    return 1.38f+7.2f*smooth(10,4,age)+1.85f*smooth(1.4f,0,age);
-}
-
-void hydrantJet(Geo g,V2 travel,float age,int detail) {
-    const float speed=jetSpeed(age);
-    const float pressure=sat((speed-1.38f)/7.2f);
-    const float rise=std::min(age,speed/Gravity);
-    const V2 drift=travel*(.09f+.32f*pressure);
-    // Follow rising water in flight time so the leading edge leaves the
-    // pipe immediately. Flutes and highlights travel up the column.
-    const int rings=pressure==0 ? 3 : detail ? 6 : 10;
-    const unsigned sides=detail ? 5 : 7;
-    for (int j=0;j<=rings;++j) {
-        const float u=float(j)/rings,t=rise*u;
-        const float wave=18*(age-t);
-        const V3 center{drift*t+dir(wave*.47f)*(.09f*t*t),t*(speed-.5f*Gravity*t)};
-        const float flare=t*t*pressure;
-        const float width=(.043f+.045f*pressure+.18f*flare)*(1-smooth(.78f,1,u));
-        if (j==rings) {
-            const auto tip=g.vertex(center,Up,{},{0xd8f4ff,.14f,.08f,.56f});
-            for (unsigned i=0;i<sides;++i) g.face(tip-sides+i,tip-sides+(i+1)%sides,tip);
-            break;
-        }
-        const auto ring=static_cast<std::uint32_t>(g.mesh.vertices.size());
-        for (unsigned i=0;i<sides;++i) {
-            const float a=Tau*i/sides;
-            const float ripple=std::sin(wave+3*a);
-            const V3 n{dir(a),0};
-            const V3 p=center+n*(width*(1+.24f*ripple));
-            const float light=.16f+.12f*ripple+.3f*u;
-            g.vertex(p,n+Up*(.24f*ripple+u*u),{u,0},{0x9fd8ed,.11f,.24f,light});
-            if (j) {
-                const auto b=ring+i,c=ring+(i+1)%sides;
-                g.face(b-sides,c-sides,b);
-                g.face(b,c-sides,c);
-            }
-        }
-    }
-    if (pressure==0 && detail) return;
-
-    // Backlit sheets separate at the crest. Fade both edges of each
-    // sheet, leaving open space between the curling streams.
-    const int streams=pressure==0 ? 2 : detail ? 4 : 7;
-    const int steps=detail ? 5 : 9;
-    Rng rng{671};
-    for (int i=0;i<streams;++i) {
-        const V2 d=dir(i*2.4f);
-        const float v=speed*rng.range(.72f,1.03f);
-        const float end=std::min(age,1.55f*v/Gravity);
-        const V2 lateral=drift+d*rng.range(.3f,.74f);
-        for (int j=0;j<=steps;++j) {
-            const float u=float(j)/steps,t=end*u;
-            const float ripple=std::sin(19*(age-t)+i*4);
-            const V3 p{lateral*(t*(.58f+.42f*u)) + d*(.04f*t*ripple),t*(v-.5f*Gravity*t)};
-            const V3 side{right(d)*((.062f+.21f*t)*(.85f+.26f*ripple)),0};
-            const float glow=(.19f+.09f*ripple)*smooth(1,.62f,u);
-            constexpr Mat mist{0xc7edff,.5f,0,0,Surface::Spill};
-            const auto k=g.vertex(p-side,Up,{},mist);
-            g.vertex(p,Up,{},{mist.color,.5f,0,glow,Surface::Spill});
-            g.vertex(p+side,Up,{},mist);
-            if (j) for (auto a:{k,k+1}) {
-                g.face(a-3,a-2,a);
-                g.face(a,a-2,a+1);
-            }
-        }
-    }
-}
-
-void hydrantDrops(Geo g,V2 travel,float age,int detail) {
-    // Each drop retains its launch velocity even while the pressure falls.
-    Rng rng{935};
-    const int count=age>12.5f ? 12 : detail ? 38 : 98;
-    for (int i=0;i<count;++i) {
-        const bool splash=i%3==0;
-        const float period=splash ? .54f : 2.24f;
-        const float t=std::fmod(age+rng.value()*period,period);
-        const V2 d=dir(i*2.4f);
-        const float v=splash ? rng.range(.7f,2.1f) : jetSpeed(age-t)*rng.range(.62f,1.04f);
-        const V2 lateral=d*rng.range(.26f,1.24f)+travel*(.04f*v);
-        const float size=rng.range(.009f,.031f),phase=rng.value()*Tau;
-        const float z=t*(v-.5f*Gravity*t);
-        if (t>age || z<-.058f) continue;
-        const V3 p{lateral*t,z};
-        const V3 streak=V3{lateral,v-Gravity*t}*.011f+Up*size;
-        const V3 side{right(d)*size,0};
-        const float flash=.5f+.5f*std::sin(23*age+phase);
-        g.tri(p-streak,p+side,p+streak,{0xdaefff,.5f,0,.45f+1.8f*flash*flash,Surface::Spill});
-    }
-}
-
 void meter(Geo g) {
     if (g.fixture({.34f,.29f},1.77f,{},Fixture::Meter)) return;
     g.box({0,0,.55f},{.16f,.17f,1.12f},iron);
@@ -1183,6 +1061,7 @@ void sidewalk(Tile& out,const City& city,Span span,int detail) {
         Geo g{out.mesh,pose(edge,heading(road.tangent(s).xy()*side))};
         V3 base=g.frame.point({0,1.35f,0});
         if (!clearWalk(city,road,base) || launchRoom(base.xy(),4)) continue;
+        if (std::any_of(Garages.begin(),Garages.end(),[&](const Garage& garage) {return garage.keeps(base.xy(),4);})) continue;
         const Zone zone=zoneAt(base.xy());
         if (zone==Zone::Highbank) continue;
         const auto firstVertex=g.mesh.vertices.size();
@@ -1221,7 +1100,7 @@ void sidewalk(Tile& out,const City& city,Span span,int detail) {
 
 } // namespace
 
-void brokenHydrant(Geo g,const Breakage& hit,int detail) {
+void brokenHydrant(Geo g,const City& city,const Breakage& hit,const Frame& eye,int detail,float daylight) {
     Geo base=g.local(hit.source.base,hit.source.yaw);
     const V2 travel=rotate(hit.direction,-hit.source.yaw);
     looseHydrant(base,travel,hit.speed,hit.age);
@@ -1229,11 +1108,7 @@ void brokenHydrant(Geo g,const Breakage& hit,int detail) {
     base.tube({0,0,Curb::entrance-Curb::rise},{0,0,.064f},.171f,iron,8);
     base.tube({0,0,.064f},{0,0,.094f},.116f,alloy,8);
     base.tube({0,0,.094f},{0,0,.097f},.094f,inset,8);
-    if (hit.age<=0) return;
-    hydrantPool(base,hit.age,detail);
-    Geo outlet=base.local(V3{0,0,.096f});
-    hydrantJet(outlet,travel,hit.age,detail);
-    hydrantDrops(outlet,travel,hit.age,detail);
+    if (hit.age>0) hydrantWater(base,city,travel,hit.age,eye,detail,daylight);
 }
 
 void brokenStreetProp(Geo g,const City& city,const Breakage& hit,int detail) {

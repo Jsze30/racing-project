@@ -642,6 +642,7 @@ void blades(Geo g,const City& city,const Cell& cell) {
     const auto it=plan().cells.find(cellKey(cell.x,cell.y));
     const bool raceground=zoneAt(cellCenter(cell.x,cell.y))==Zone::Speedway;
     auto covered=[&](V2 p) {
+        if (std::any_of(night::Garages.begin(),night::Garages.end(),[&](const Garage& garage) {return garage.keeps(p);})) return true;
         if (raceground) {
             // None on the lakes, nor on the 45 metres behind them, which no car sees from close by.
             const Hit h=speedway::nearest(p);

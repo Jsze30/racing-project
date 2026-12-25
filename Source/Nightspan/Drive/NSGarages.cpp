@@ -86,6 +86,8 @@ bool City::garageHeight(V3 p,float& z,V2* slope) const {
 
 float City::garageCover(V3 p) const {
     float depth=0;
+    for (const Garage& room:night::Garages)
+        if (depth=room.depth(p.xy()); depth>0) return std::abs(p.z-room.pad.p.z)<5 ? depth : 0;
     decks(p,[&](int garage,V2 local,float deck,V2,bool) {
         if (deck<p.z+.5f) return;
         const V2 in=Reach-V2{std::abs(local.x),std::abs(local.y)};
@@ -240,7 +242,7 @@ void upright(Geo g,V3 a,V3 b,V2 below,float above,Mat m) {
     g.quad(a-Up*below.x,b-Up*below.y,b+Up*above,a+Up*above,m,{run/3,(above+below.x)/3});
 }
 
-struct Garage {
+struct ParkingDecks {
     Tile& out;
     const City& city;
     Geo g;
@@ -804,23 +806,23 @@ struct Garage {
 } // namespace
 
 void garageGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
-    for (int i=0;i<int(Garages.size());++i) {
-        const V2 center=Garages[i].center;
+    for (int i=0;i<int(skyport::Garages.size());++i) {
+        const V2 center=skyport::Garages[i].center;
         if (cellCoord(center.x)!=cell.x || cellCoord(center.y)!=cell.y) continue;
-        Garage garage{out,city,{out.mesh,pose({center,Paving},0)},i,detail};
+        ParkingDecks garage{out,city,{out.mesh,pose({center,Paving},0)},i,detail};
         const V2 lobby=garage.liftCenter();
         if (out.mesh.layout) {
             solids(garage.g,i);
-            garage.g.fixture({2*Garage::liftHalf.x,2*Garage::liftHalf.y},Roof*Storey+3.5f,{lobby,0});
-            for (float y:i ? std::span<const float>(Garage::lines1) : std::span<const float>(Garage::lines0))
+            garage.g.fixture({2*ParkingDecks::liftHalf.x,2*ParkingDecks::liftHalf.y},Roof*Storey+3.5f,{lobby,0});
+            for (float y:i ? std::span<const float>(ParkingDecks::lines1) : std::span<const float>(ParkingDecks::lines0))
                 for (int n=0;n<=garage.bays()/3;++n) {
-                    const V2 p{garage.firstBay()+3*Garage::BayWidth*n,y};
+                    const V2 p{garage.firstBay()+3*ParkingDecks::BayWidth*n,y};
                     if (!garage.atLifts(p)) garage.g.fixture({.52f,.52f},Roof*Storey-Slab,{p,0});
                 }
         } else {
             garage.floors();
             if (i) {garage.helix(); garage.well();} else garage.ramps();
-            garage.lifts(lobby,Garage::liftHalf);
+            garage.lifts(lobby,ParkingDecks::liftHalf);
             garage.skin();
         }
         garage.parking();

@@ -53,7 +53,7 @@ void flank(Geo g,float side,V3 a,V3 b,V3 c,V3 d,Mat m) {
 Mesh roadWheel(const TrafficProfile& p,int style,bool near,bool failed=false) {
     Mesh mesh;
     Geo g{mesh};
-    const int n=failed ? 32 : near ? 16 : 6;
+    const int n=failed ? 32 : near ? 16 : 10; // Parked cars wear the far wheel even beside the road.
     const V3 out{0,1,0};
     const float r=p.radius;
     auto ring=[&](int sides,float radius,float offset,Mat mat,float tilt=0.f,float sweep=0.f) {
@@ -1029,9 +1029,10 @@ void optics(Geo g,int style,bool rear,const TrafficCar* car,bool flash) {
             strip(inner,gap-.012f,-lens,lens,on);
             strip(gap+.012f,edge,-lens,lens,on);
         }
-        if (flash && hand*car->indicator>0) {
+        if (flash && (car->stranded() || hand*car->indicator>0)) {
             const float h=std::min(lens,.065f);
-            const float signal=car->damage.transmission({socket.x,hand*(edge+.052f)});
+            // The hazard lights still shine through a crushed lens.
+            const float signal=car->stranded() ? 1.f : car->damage.transmission({socket.x,hand*(edge+.052f)});
             if (signal>0) {
                 const Mat amber=throughLens(lit(0xff9219,5),signal);
                 strip(edge+.014f,edge+.090f,-h,h,amber);
@@ -1067,19 +1068,16 @@ void trafficShell(Geo g,int style,RGB color,int detail,Mesh* hood) {
     }
 }
 
-void trafficBody(Mesh& shell,Mesh& lid,const TrafficCar& car,int detail) {
+void trafficBody(Mesh& shell,LooseParts& off,const TrafficCar& car,int detail) {
     // Work in chassis space so a crease crosses the loose panel without
     // moving another car that shares this paint and style.
-    trafficShell({shell},car.style,car.color,std::max(0,detail-1),car.damage.detached() ? &lid : nullptr);
-    if (car.damage.revision) {
-        deform(shell,car.chassis(),car.damage);
-        if (!lid.empty()) deform(lid,car.chassis(),car.damage);
-    }
+    trafficShell({shell},car.style,car.color,std::max(0,detail-1),car.damage.open() ? &off[Damage::Hood] : nullptr);
+    if (car.damage.revision) deform(shell,car.chassis(),car.damage,nullptr,&off,detail<2 ? .085f : .22f);
     if (detail!=1) return;
     TrafficCar ahead=car;
     ahead.steer=0; // The wheels stay like this until the next build, so a turn must not stick.
     const auto axles=trafficWheelFrames(ahead,{});
-    for (int i=0;i<4;++i) shell.append(trafficWheel(car.style,car.flatAtMount(i)),axles[i]);
+    for (int i=0;i<4;++i) if (!car.damage.detached(Damage::Corner+TrafficCar::corner(i))) shell.append(trafficWheel(car.style,car.flatAtMount(i)),axles[i]);
 }
 
 // Subpixel strips can miss every sample on a distant car. Spread the
@@ -1152,7 +1150,7 @@ std::array<Frame,4> trafficWheelFrames(const TrafficCar& car,const Frame& body) 
         for (float x:{-p.axle,p.axle}) {
             const bool failed=car.flatAtMount(i);
             const float radius=failed ? failedRadius(car.chassis(),x>0) : p.radius;
-            const Frame mount=pose({x,side*halfTrack,radius},x>0 ? steer : 0);
+            const Frame mount=pose({x,side*halfTrack,radius},x>0 ? steer : 0).compose(car.damage.lame({x,side*halfTrack},(x>0 ? 0 : 2)+(side>0 ? 1 : 0)));
             frames[i++]=body.compose(mount.compose(failed ? orient(rotation(radius)) : spin));
         }
     }
@@ -1160,7 +1158,8 @@ std::array<Frame,4> trafficWheelFrames(const TrafficCar& car,const Frame& body) 
 }
 
 float trafficSignal(const TrafficCar& car,double time) {
-    return std::fmod(time,2./3.)<1./3. ? car.indicator : 0.f;
+    if (std::fmod(time,2./3.)>=1./3.) return 0;
+    return car.stranded() ? 2.f : car.indicator; // Both sides at once.
 }
 
 void trafficOptics(Geo g,const TrafficCar& car,double time) {

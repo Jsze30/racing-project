@@ -2,6 +2,7 @@
 #include "Frost.h"
 #include "HarborClouds.h"
 #include "HarborWater.h"
+#include "TornNoise.h"
 
 #include "../Nightspan/Drive/NSMesh.h"
 #include "AssetCompilingManager.h"
@@ -21,6 +22,7 @@
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant2Vector.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
+#include "Materials/MaterialExpressionDepthFade.h"
 #include "Materials/MaterialExpressionDesaturation.h"
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionEyeAdaptationInverse.h"
@@ -48,6 +50,7 @@
 #include "Materials/MaterialExpressionUtils.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionVertexColor.h"
+#include "Materials/MaterialExpressionVertexNormalWS.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Misc/App.h"
@@ -239,6 +242,7 @@ UTexture2D* TextureFromImage(const FString& Name, const FImage& Image, TextureCo
     Texture->AddressY = Sheet ? TA_Clamp : TA_Wrap;
     Texture->LODGroup = Compression == TC_Normalmap ? TEXTUREGROUP_WorldNormalMap : TEXTUREGROUP_World;
     Texture->MipGenSettings = TMGS_SimpleAverage;
+    if (Name == TEXT("Torn")) Texture->NeverStream = true; // A puff is gone before a finer mip arrives.
     // Preserve normalized atlas coordinates through the full mip chain.
     if (Sheet) Texture->PowerOfTwoMode = ETexturePowerOfTwoSetting::StretchToPowerOfTwo;
     if (Atlas || Foliage) {
@@ -314,6 +318,45 @@ public:
                    *Material->GetName(), int32(Property));
             Connected = false;
         }
+    }
+
+    // Color and cover of what glows or shades. Noise eats into smoke, flames and white water, see torn() in NSMesh.h.
+    // Everything else on these two surfaces has no tear.
+    Expr* Torn(UTexture2D* Noise, Expr* Tint, bool Shade) {
+        auto* Soft = Node<UMaterialExpressionDepthFade>();
+        Soft->OpacityDefault = 1.f;
+        Soft->FadeDistanceDefault = 30.f;
+        auto* Flow = Node<UMaterialExpressionCustom>();
+        Flow->Description = TEXT("Noise that runs along what stands still");
+        Flow->OutputType = CMOT_Float2;
+        Flow->Inputs.Reset();
+        ShaderInput(Flow, TEXT("Grain"), UV(0));
+        ShaderInput(Flow, TEXT("Finish"), UV(1));
+        ShaderInput(Flow, TEXT("Seconds"), Node<UMaterialExpressionTime>());
+        Flow->Code = TEXT("return Grain - float2(0.0, frac(Seconds * 0.25) * floor(abs(Finish.y) + 0.001));");
+        auto* Puff = Node<UMaterialExpressionCustom>();
+        Puff->Description = TEXT("What noise leaves of a puff");
+        Puff->OutputType = CMOT_Float4;
+        Puff->Inputs.Reset();
+        ShaderInput(Puff, TEXT("Tint"), Tint);
+        ShaderInput(Puff, TEXT("Finish"), UV(1));
+        ShaderInput(Puff, TEXT("Light"), UV(2));
+        ShaderInput(Puff, TEXT("Noise"), Channel(Sample(Noise, Flow)));
+        ShaderInput(Puff, TEXT("Soft"), Soft);
+        Puff->Code = FString(TEXT("float Tear = frac(abs(Finish.y) + 0.001) - 0.001;\nif (Tear < 0.001) return float4(Tint * Light.x, ")) +
+                     (Shade ? TEXT("saturate(Light.x)") : TEXT("1.0")) + TEXT(");\n"
+                     "float Left = saturate((Finish.x - Tear * Noise) / (1.0 - Tear));\n"
+                     "float3 Color = Tint * pow(max(Tint, 0.0001), 1.0 - Left);\n"
+                     "return float4(Color * Light.x * (1.25 - 0.7 * Noise), Light.y * Left * (Finish.y > 0.0 ? Soft : 1.0));");
+        return Puff;
+    }
+
+    Expr* Mask(Expr* Source, bool Color) {
+        auto* Part = Node<UMaterialExpressionComponentMask>();
+        Part->Input.Connect(0, Source);
+        Part->R = Part->G = Part->B = Color;
+        Part->A = !Color;
+        return Part;
     }
 
     // 1 where a car is still there while it fades. The holes move with every picture, so they read as glass.
@@ -644,23 +687,23 @@ bool BuildLowBeam(UMaterial* Material) {
     Material->MaterialDomain = MD_LightFunction;
     Material->BlendMode = BLEND_Opaque;
     Material->SetShadingModel(MSM_Unlit);
-    // The mask uses only unscaled UV0, and reaches zero at all four edges.
+    // The mask uses only unscaled UV0. The cone of the light takes it to zero at the edges.
     Material->bForceCompatibleWithLightFunctionAtlas = true;
     MaterialGraph G(Material);
     auto* Beam = G.Node<UMaterialExpressionCustom>();
-    Beam->Description = TEXT("Right-hand traffic low beam");
+    Beam->Description = TEXT("Low beam");
     Beam->OutputType = CMOT_Float1;
     Beam->Inputs.SetNum(1);
     Beam->Inputs[0].InputName = TEXT("BeamUV");
     Beam->Inputs[0].Input.Connect(0, G.UV(0));
-    // In UE spot projection U goes up, V goes right. With a 12 degree cone
-    // the cutoff is 0.7 degrees below the horizon and lifts on the shoulder.
+    // In UE spot projection U goes up, V goes right. The light has a 42 degree cone and sits 1.2 m above the road.
+    // Every ray below the horizon meets the road at one distance. That distance sets its strength.
     Beam->Code =
-        TEXT("float2 p = BeamUV * 2.0 - 1.0;\n")
-        TEXT("float cut = 0.079 + 0.026 * smoothstep(0.04, 0.40, p.y);\n")
-        TEXT("float falloff = 1.0 - smoothstep(cut - 0.025, cut + 0.025, p.x);\n")
-        TEXT("float width = p.y < 0.0 ? 0.78 : 0.98;\n")
-        TEXT("return falloff * smoothstep(-0.44, 0.016, p.x) * (1.0 - smoothstep(0.18, width, abs(p.y)));");
+        TEXT("float2 ray = (BeamUV * 2.0 - 1.0) * tan(radians(42.0));\n")
+        TEXT("float reach = 1.2 / max(-ray.x, 0.001);\n")
+        TEXT("float pool = smoothstep(1.5, 6.0, reach) * (1.0 - smoothstep(20.0, 65.0, reach)) * min(reach / 10.0, 1.0);\n")
+        TEXT("float stray = 0.02 * (1.0 - smoothstep(0.05, 0.35, ray.x));\n")
+        TEXT("return max(pool, stray) * (1.0 - smoothstep(0.15, 1.0, abs(ray.y)));");
     G.Output(MP_EmissiveColor, Beam);
     return G.Finish();
 }
@@ -696,7 +739,7 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
     const bool Sky = Slot == Surface::Sky;
     const bool Display = Slot == Surface::Display;
     const bool Shade = Slot == Surface::Shade;
-    const bool Unlit = Letters || Spill || Sky || Display || Shade;
+    const bool Unlit = Spill || Sky || Display || Shade;
 
     Material->PreEditChange(nullptr);
     Editor::DeleteAllMaterialExpressions(Material);
@@ -741,7 +784,11 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
     if (Sky) Emission = G.HarborSky(Emission, Textures.FindChecked(TEXT("Clouds")));
     if (Display)
         Emission = G.Multiply(Emission, G.Sample(Textures.FindChecked(TEXT("Campaigns")), G.UV(0), TEXT("DisplayImage")));
-    if (Shade) G.Output(MP_Opacity, G.Saturate(Intensity));
+    if (Shade || Spill) {
+        Expr* Puff = G.Torn(Textures.FindChecked(TEXT("Torn")), Tint, Shade);
+        Emission = G.Mask(Puff, true);
+        G.Output(MP_Opacity, G.Mask(Puff, false));
+    }
     if (!Unlit) {
         Expr* Finish = G.UV(1);
         Expr* Roughness = G.Channel(Finish);
@@ -809,7 +856,7 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
 
             Expr* Relief = nullptr;
             Expr* Wet = nullptr;
-            if (Slot == Surface::Asphalt || Slot == Surface::Marking) {
+            if (Slot == Surface::Asphalt || Slot == Surface::Marking || Slot == Surface::Concrete) {
                 auto* Rain = G.Node<UMaterialExpressionScalarParameter>();
                 Rain->ParameterName = TEXT("RoadWetness");
                 Rain->DefaultValue = 1;
@@ -851,6 +898,15 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
                 Roughness = G.Blend(G.Offset(G.Scale(Roughness,.55f), .36f), Roughness, Wet);
                 Base = G.Multiply(Base, Coverage);
                 Emission = G.Multiply(Emission, Coverage);
+            } else if (Slot == Surface::Concrete) {
+                // Rain darkens and polishes whatever faces the sky. Walls and soffits stay as they are.
+                auto* Up = G.Node<UMaterialExpressionComponentMask>();
+                Up->R = Up->G = Up->A = false;
+                Up->B = true;
+                Up->Input.Connect(0, G.Node<UMaterialExpressionVertexNormalWS>());
+                Expr* Soaked = G.Multiply(Wet, G.Saturate(G.Offset(G.Scale(Up, 5.f), -4.f)));
+                Base = G.Multiply(Base, G.Offset(G.Scale(Soaked, -.42f), 1.f));
+                Roughness = G.Multiply(Roughness, G.Offset(G.Scale(Soaked, -.45f), 1.f));
             }
             G.Output(MP_Normal, G.Normal(Normal, Tile.NormalStrength, Relief));
             break;
@@ -955,6 +1011,10 @@ int32 UAuthorCityCommandlet::Main(const FString&) {
     if (!Clouds) return 1;
     Textures.Add(TEXT("Clouds"), Clouds);
     Assets.Add(Clouds);
+    const std::vector<std::uint8_t> Noise = tornNoise();
+    FImage Torn(TornNoiseSize, TornNoiseSize, ERawImageFormat::G8, EGammaSpace::Linear);
+    FMemory::Memcpy(Torn.RawData.GetData(), Noise.data(), Noise.size());
+    if (!RegisterTexture(TEXT("Torn"), TextureFromImage(TEXT("Torn"), Torn, TC_Grayscale))) return 1;
     for (const TCHAR* Name : {TEXT("HarborWaves"), TEXT("HarborFlow")}) {
         UTexture2D* Texture = WaterTexture(Name);
         if (!Texture) return 1;

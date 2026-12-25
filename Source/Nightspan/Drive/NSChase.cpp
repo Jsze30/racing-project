@@ -1623,7 +1623,7 @@ float straightOn(const City& city,int road,float s,bool along,float most,Spawn* 
 }
 
 float Race::usualHead() const {
-    return company || event ? 5.f : Ranks[mode==Mode::Escape][std::size_t(std::clamp(skill,0,4))].start;
+    return event ? float(FriendHead) : Ranks[mode==Mode::Escape][std::size_t(std::clamp(skill,0,4))].start;
 }
 
 void Game::advanceChase(Race::Rival& rival,float dt) {

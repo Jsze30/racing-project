@@ -7,6 +7,7 @@ namespace night::host::synth {
 using Sound = std::vector<std::int16_t>;
 Sound nitro(); // A steady jet, seamless as a loop.
 Sound gust();  // Air pushed aside by a car close by, seamless as a loop.
+Sound shutter(); // A garage door on its rails with the motor above it, seamless as a loop.
 Sound ahead(); // At a gate, before the best run.
 Sound behind();
 Sound finalLap();

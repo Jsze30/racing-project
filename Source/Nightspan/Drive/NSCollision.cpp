@@ -29,6 +29,7 @@ struct SweepBody {
     bool touched = false, out = false; // Out has been caught already.
     float shift = 0;
     TrafficCar* car = nullptr;
+    Vehicle* rival = nullptr; // Of the race, for the damage.
     enum class Driver : std::uint8_t { None, Computer, Friend } driver = Driver::None; // Set in a room only.
     bool ours = true; // Driven on this Mac.
     bool struck = false; // Run into by the player.
@@ -179,9 +180,17 @@ static void sweepSolid(Contact& hit, const SweepBody& a, const SweepBody& b) {
     hit = candidate;
 }
 
+// Everything that stands in a cell of the map: its fixtures, and the barricades of a race.
+static std::array<std::span<const Footprint>, 2> standing(const City& city, const Course* fenced, int key) {
+    std::array<std::span<const Footprint>, 2> found;
+    if (const auto cell = city.cells.find(key); cell != city.cells.end()) found[0] = cell->second.fixtures;
+    if (fenced) if (const auto cell = fenced->barricades.find(key); cell != fenced->barricades.end()) found[1] = cell->second;
+    return found;
+}
+
 // A barrier joint is not a free end. Join flush sections before clipping the
 // bearing edge, even if one half would first touch on the next fixed step.
-static void joinBarrier(Contact& hit, const City& city, const SweepBody& body, const Footprint& rail,
+static void joinBarrier(Contact& hit, const City& city, const Course* fenced, const SweepBody& body, const Footprint& rail,
                         V2 axis, float halfLength, float halfWidth) {
     const V2 center = lerp(body.center(), body.finish(), hit.time);
     const float along = dot(center - rail.base.xy(), axis);
@@ -192,22 +201,26 @@ static void joinBarrier(Contact& hit, const City& city, const SweepBody& body, c
     const int cx = cellCoord(joint.x), cy = cellCoord(joint.y);
     for (int y = cy - 1; y <= cy + 1; ++y) {
         for (int x = cx - 1; x <= cx + 1; ++x) {
-            auto it = city.cells.find(cellKey(x, y));
-            if (it == city.cells.end()) continue;
-            for (const auto& next : it->second.fixtures) {
+            for (const auto& pieces : standing(city, fenced, cellKey(x, y))) for (const auto& next : pieces) {
                 // Adjacent sections can have different base heights on a grade.
                 if (&next == &rail || next.fixture != Fixture::Solid ||
                     height < next.base.z || height > next.base.z + next.height) continue;
                 const float extent = .5f * std::max(next.size.x, next.size.y);
-                if (std::abs(.5f * std::min(next.size.x, next.size.y) - halfWidth) > .003f) continue;
+                const float depth = .5f * std::min(next.size.x, next.size.y);
+                const bool even = std::abs(depth - halfWidth) <= .003f;
+                if (!even && !fenced) continue;
                 const V2 f = dir(next.yaw);
                 V2 run = next.size.x > next.size.y ? f : right(f);
                 if (dot(run, axis) < 0) run = -run;
-                if (std::abs(cross(axis, run)) > .0005f || len2(next.base.xy() - joint - axis * extent) > .003f * .003f) {
+                if (!even || std::abs(cross(axis, run)) > .0005f || len2(next.base.xy() - joint - axis * extent) > .003f * .003f) {
                     // On a curved wall the sections meet at a slight angle. The end of the next one is
-                    // covered, so only its face can be struck.
-                    if (dot(run, axis) < .96f || std::abs(dot(hit.normal, axis)) < .7f ||
-                        len2(next.base.xy() - run * extent - joint) > .06f * .06f) continue;
+                    // covered, so only its face can be struck. A barricade meets rails of any depth face to face.
+                    const float side = dot(right(axis), center - joint) > 0 ? 1.f : -1.f;
+                    const V2 gap = next.base.xy() - run * extent - joint;
+                    const V2 step = gap + (right(run) * depth - right(axis) * halfWidth) * side;
+                    const bool hollow = fenced && dot(right(axis), run) * side > 0; // The sections lean toward the car.
+                    if (dot(run, axis) < (hollow ? .5f : .96f) || std::abs(dot(hit.normal, axis)) < (hollow ? .5f : .7f) ||
+                        std::min(even ? len2(gap) : 1.f, fenced ? len2(step) : 1.f) > .06f * .06f) continue;
                     Contact face;
                     sweepSolid(face, body, {rail.base + V3{axis * extent, 0}, rail.base + V3{axis * extent, 0},
                                             axis, axis, {halfLength + extent, halfWidth}, rail.height});
@@ -224,7 +237,7 @@ static void joinBarrier(Contact& hit, const City& city, const SweepBody& body, c
     }
 }
 
-static void sweepScenery(Contact& hit, const City& city, const SweepBody& body,
+static void sweepScenery(Contact& hit, const City& city, const Course* fenced, const SweepBody& body,
                          const std::vector<Breakage>* broken, float flightZ = 0) {
     const int cx = cellCoord(body.start.x), cy = cellCoord(body.start.y);
     const float reach = len(body.half) + len(body.finish() - body.center()) + std::abs(body.lean) + std::abs(body.shift);
@@ -265,39 +278,46 @@ static void sweepScenery(Contact& hit, const City& city, const SweepBody& body,
         sweepSolid(surface, body, {bounds.base, bounds.base, f, f, extent, bounds.height});
         if (!surface.precedes(hit)) return;
         const float width = std::min(extent.x, extent.y), length = std::max(extent.x, extent.y);
-        if (!breakable && length > 1.f && width < 1.f)
-            joinBarrier(surface, city, body, bounds, extent.x > extent.y ? f : right(f), length, width);
+        if (!breakable && length > .3f && width < 1.f)
+            joinBarrier(surface, city, fenced, body, bounds, extent.x > extent.y ? f : right(f), length, width);
         surface.rail = !breakable && bounds.height < 1.65f && width < .4f;
         if (breakable) surface.prop = &bounds;
         if (surface.precedes(hit)) hit = surface;
     };
     for (int y = cy - 1; y <= cy + 1; ++y) {
         for (int x = cx - 1; x <= cx + 1; ++x) {
-            auto it = city.cells.find(cellKey(x, y));
-            if (it == city.cells.end()) continue;
-            for (int id : it->second.lots) {
+            if (auto it = city.cells.find(cellKey(x, y)); it != city.cells.end()) for (int id : it->second.lots) {
                 const Lot& lot = city.lots[id];
                 if (lot.landmark == Landmark::None) sweep(lot.solid(body.start.z));
             }
-            for (const auto& fixture : it->second.fixtures) sweep(fixture);
+            for (const auto& pieces : standing(city, fenced, cellKey(x, y))) for (const auto& fixture : pieces) sweep(fixture);
         }
     }
 }
 
-// The wheel model integrates positive pitch nose up and positive roll right
-// side down. A bumper below the mass center pitches the nose down on braking.
-static void loadSuspension(Vehicle& v, const Spec& s, const Contact& hit, V2 delta) {
-    const V2 f = dir(v.yaw);
-    const float height = hit.height - s.cg - v.heave - dot(f, hit.arm) * std::sin(v.pitch)
-                       + cross(f, hit.arm) * std::sin(v.roll);
+// Positive pitch lifts the nose and positive roll lowers the right side.
+// A bumper below the mass center pitches the nose down on braking.
+V2 bodyKick(const Spec& s, V2 f, float height, V2 delta) {
     const float speed = len(delta);
     const float lever = clamp(height, -.25f, .25f) * smooth(.5f, 3.f, speed);
     const float rx = s.bike ? .31f : .38f * s.width;
     const float ry = s.bike ? .35f * s.wheelbase : .26f * s.length;
-    const float hard = smooth(8.f, 32.f, speed);
-    const float pitchLimit = lerp(.55f, 1.05f, hard), rollLimit = lerp(.7f, 1.2f, hard);
-    v.pitchRate -= clamp(lever * dot(f, delta) / (ry * ry), -pitchLimit, pitchLimit);
-    v.rollRate += clamp(lever * cross(f, delta) / (rx * rx), -rollLimit, rollLimit);
+    const float hard = smooth(5.f, 28.f, speed);
+    const float pitchLimit = lerp(.55f, 1.3f, hard), rollLimit = lerp(.7f, 1.3f, hard);
+    return {-clamp(lever * dot(f, delta) / (ry * ry), -pitchLimit, pitchLimit),
+            clamp(lever * cross(f, delta) / (rx * rx), -rollLimit, rollLimit)};
+}
+
+static void loadSuspension(Vehicle& v, const Spec& s, const Contact& hit, V2 delta) {
+    const V2 f = dir(v.yaw);
+    // The stiff parts behind a bumper sit lower than its middle.
+    const float height = hit.height - (s.bike ? 0.f : .06f) - s.cg - v.heave - dot(f, hit.arm) * std::sin(v.pitch)
+                       + cross(f, hit.arm) * std::sin(v.roll);
+    const V2 kick = bodyKick(s, f, height, delta);
+    v.pitchRate += kick.x;
+    v.rollRate += kick.y;
+    // A hard one turns the car over the wheels on that side, which lifts the others off the road.
+    v.heaveRate += .5f * (s.wheelbase * std::abs(kick.x) + s.track * std::abs(kick.y)) * smooth(8.f, 19.f, len(delta));
 }
 
 static float inverseAt(const SweepBody& body, V2 arm, V2 axis) {
@@ -393,24 +413,28 @@ static void resolveImpact(SweepBody& a, SweepBody& b, Contact hit, Vehicle& play
         // any earlier impulse in the same step. Reversing both relative motion
         // and the normal leaves the signed tangential speed unchanged.
         auto strike = [&](SweepBody& body, V2 arm, V2 inward) {
-            TrafficCar& car = *body.car;
-            const Spec& chassis = car.chassis();
-            const Frame frame = pose(body.start, heading(body.first), car.pitch);
-            const auto revision = car.damage.revision;
-            car.damage.strike(chassis, frame, {body.velocity, car.velocity.z}, arm, inward,
-                              closing, jn * body.invMass, slide, hit.span, player.crashScale);
-            if (car.damage.revision != revision) foldShell(body, car.damage, chassis);
+            const Spec& chassis = body.car ? body.car->chassis() : spec(body.rival->model);
+            Damage& damage = body.car ? body.car->damage : body.rival->damage;
+            const float pitch = body.car ? body.car->pitch : body.rival->pitch;
+            const float climb = body.car ? body.car->velocity.z : body.rival->velocity.z;
+            const auto revision = damage.revision;
+            damage.strike(chassis, pose(body.start, heading(body.first), pitch), {body.velocity, climb}, arm, inward,
+                          closing, jn * body.invMass, slide, hit.span, player.crashScale);
+            if (damage.revision != revision) foldShell(body, damage, chassis);
         };
-        if (a.car && a.ours) strike(a, hit.arm, n);
-        if (b.car && b.ours) strike(b, armB, -n);
+        if (a.rival || (a.car && a.ours)) strike(a, hit.arm, n);
+        if (b.rival || (b.car && b.ours)) strike(b, armB, -n);
     }
     const bool driver = !a.car && a.driver == SweepBody::Driver::None;
     if (driver && closing > 1.f) b.knock.add({-impulse * b.invMass, armB, -n, spinB - b.spin, closing, slide}); // Not leaning.
+    if (a.car && a.ours) a.car->rock += bodyKick(a.car->chassis(), a.first, TrafficCar::Bumper, impulse * a.invMass);
+    if (b.car && b.ours) b.car->rock += bodyKick(b.car->chassis(), b.first, TrafficCar::Bumper, impulse * -b.invMass);
     a.velocity += impulse * a.invMass;
     b.velocity -= impulse * b.invMass;
     a.spin = spinA;
     b.spin = spinB;
     if (!driver) return;
+    if (b.invMass == 0 && player.pushing <= 0) player.pressed += std::min(3.f, jn * a.invMass); // Not if another car pins it there.
 
     player.p = a.start;
     player.yaw = heading(a.first);
@@ -429,7 +453,7 @@ static void followRoad(V3& position, int& road, const City& city) {
 
 // Repair expands the shell only along the chassis. Keep the folded footprint
 // inside the restored one, so a repair cannot move sideways or cross a post.
-bool makeRepairRoom(Vehicle& v, const Vehicle& previous, const City& city, const Traffic& traffic, bool& syncPose) {
+bool makeRepairRoom(Vehicle& v, const Vehicle& previous, const City& city, const Traffic& traffic, bool& syncPose, const Course* fenced) {
     syncPose = false;
     const Spec& s = spec(v.model);
     if (s.bike) return true;
@@ -445,7 +469,7 @@ bool makeRepairRoom(Vehicle& v, const Vehicle& previous, const City& city, const
     // releases are allowed while looking for room.
     auto clearance = [&](const SweepBody& body) {
         Contact hit;
-        sweepScenery(hit, city, body, &traffic.broken);
+        sweepScenery(hit, city, fenced, body, &traffic.broken);
         for (const auto& car : traffic.cars) {
             const V2 axis = dir(car.yaw);
             SweepBody other{car.p, car.p, axis, axis, {car.halfLength(), car.halfWidth()}, car.height()};
@@ -555,6 +579,11 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
     v.crashAge = std::min(60.f,v.crashAge+dt);
     v.crashDelta = std::max(0.f, v.crashDelta - 105.f * dt);
     v.scrapeSpeed = std::max(0.f, v.scrapeSpeed - 90.f * dt);
+    // Leaning on a rail or wall at speed brakes like the pedal. Otherwise it would carry a car
+    // through a bend faster than its tires can. Touching one and steering away stays cheap.
+    v.pressed = clamp(v.pressed - 5.f * dt, 0.f, 16.f);
+    const float grind = 75.f * smooth(4.f, 12.f, v.pressed) * smooth(20.f, 42.f, v.scrapeSpeed) * dt;
+    v.velocity -= V3{v.velocity.xy() * (grind / std::max(1.f, len(v.velocity.xy()))), 0};
     const int count = int(bodies.size());
     SweepBody& player = bodies[0];
     player = vehicleSweep(v, previous, v.yaw - v.yawRate * dt);
@@ -584,6 +613,7 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
         return a.car && (b.driver == SweepBody::Driver::Friend || (!guest && !b.ours && b.invMass > 0));
     };
 
+    const Course* fenced = grid ? grid->fenced(city) : nullptr;
     V2 slope;
     bool sloped = false;
     float remaining = dt;
@@ -600,7 +630,7 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
             if (i == 0 || (a.car && a.ours && (a.touched || a.car->hold < 0))) {
                 if (!a.swept) {
                     a.wall = {};
-                    sweepScenery(a.wall, city, a, broken, i == 0 && v.freeMotion() ? previous.z : 0.f);
+                    sweepScenery(a.wall, city, fenced, a, broken, i == 0 && v.freeMotion() ? previous.z : 0.f);
                     a.swept = true;
                 }
                 if (a.wall.precedes(hit) && open(a, {}, a.wall)) {
@@ -678,8 +708,8 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
         v.yaw = heading(player.last);
         v.yawRate = player.spin;
         // Limit the total suspension impulse even if trapped between two cars.
-        v.pitchRate = clamp(v.pitchRate, pitchRate - 1.1f, pitchRate + 1.1f);
-        v.rollRate = clamp(v.rollRate, rollRate - 1.25f, rollRate + 1.25f);
+        v.pitchRate = clamp(v.pitchRate, pitchRate - 1.4f, pitchRate + 1.4f);
+        v.rollRate = clamp(v.rollRate, rollRate - 1.4f, rollRate + 1.4f);
         // Barriers stand square to the road. A car climbing a bank stops along it instead of hopping on upward.
         v.heaveRate += dot(slope, player.velocity - v.velocity.xy());
         v.velocity = {player.velocity, v.velocity.z};
@@ -717,13 +747,14 @@ void Traffic::resolveContacts(const City& city, Vehicle& player, V3 previous, fl
     }
     // Rivals and aircraft go last, so each one is only ever the struck body of a pair.
     for (std::size_t i = 0; i < opponents; ++i) {
-        const auto& rival = grid->rivals[i];
+        auto& rival = grid->rivals[i];
         auto& body = bodies[count + 1 + i];
         if (!rival.here || !rival.solid) {
             body.correction = -1; // Nobody to run into.
             continue;
         }
         body = vehicleSweep(rival.car, rival.previous.p, rival.previous.yaw);
+        body.rival = &rival.car;
         body.ours = !rival.remote();
         body.out = rival.progress.finish > 0;
         if (grid->company && rival.driver != Race::Rival::Driver::Host)

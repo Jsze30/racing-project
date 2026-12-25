@@ -727,7 +727,7 @@ std::array<V3,3> bankProfile(const City& city,const Road& road,float s,float sid
         // profile keeps its spillway and loose rocks out of the crossing.
         if (city.nodes[road.a].signal) gap*=smooth(12,32,s);
         if (city.nodes[road.b].signal) gap*=smooth(12,32,road.length()-s);
-    } else gap*=smooth(15,34,std::abs(p.x+1280)+std::abs(p.y+1330));
+    } else gap*=smooth(15,34,std::min(std::abs(p.x+1280),std::abs(p.x+1254))+std::abs(p.y+1330)); // The beacon and the garage.
     float crest=side<0 ? 1.3f+4.9f*wave : .72f+wave*.71f;
     float run=side<0 ? 8.2f+wave*4 : 6.2f+wave*2.1f;
     V2 back=p.xy()+out*(side<0 ? 17.f : 12.f);
@@ -1694,6 +1694,7 @@ bool Cell::onPromenade(V2 point) const {
 float City::landHeight(V2 point,V2* slope) const {
     if (slope) *slope={};
     constexpr float absent=-10.f;
+    for (const Garage& room:Garages) if (len2(point-room.pad.p.xy())<300 && room.floor(point)) return room.pad.p.z;
     if (waterAt(point)) return absent;
     const int x=cellCoord(point.x),y=cellCoord(point.y);
     const auto owner=cells.find(cellKey(x,y));

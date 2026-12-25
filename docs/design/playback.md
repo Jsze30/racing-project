@@ -28,7 +28,7 @@ The host supplies inputs before each game frame, including while running in the 
 | `highbank` | Follow the pass toward the overlook. |
 | `road` | Select the road by `-NightRoad=271`, lane from the inside by `-NightLane=0`, distance in meters by `-NightStation=140` and direction by `-NightForward=1` or `0`. |
 | `tour` | Drive the 164-checkpoint, 51-mile (81 km) DriveLab itinerary under rendering load, with traffic recruitment off. |
-| `garage` | Preview each vehicle for one second, confirm the ninth at nine seconds, then drive. |
+| `garage` | On the pad of a garage, 0 through 6 with `-NightGarage`, preview each vehicle for one second, confirm the last, then drive. |
 | `atlas` or `pause` | Hold the selected screen open. |
 | `route` | Open routes, select Breakwater at one second, confirm at two seconds, then drive. |
 
@@ -78,7 +78,7 @@ The analog samples enter the simulation after device processing, so this check c
 | `-NightLength=240` | Set the total playback frame count, including all requested frames. |
 | `-NightRoom=Host` | Open a [room](../../README.md#play-together) and log its code, or enter a room with `-NightRoom=` and the code, running in real time instead of fixed steps. |
 | `-NightInput=drive.csv` | Read one input row per playback frame from `Saved/Inputs/drive.csv` instead of using scripted controls and menu actions. |
-| `-NightKeys=0.G,8.Seven,18.SpaceBar,35.W.90` | Open the garage, select the P1, confirm and hold the throttle for 90 frames. |
+| `-NightDrive=garage -NightKeys=0.G,8.Seven,18.SpaceBar,35.W.90` | Open the garage, select the P1, confirm and hold the throttle for 90 frames. |
 | `-NightPointer=12.550.500,34.400.520` | Move the in-game pointer to 55% across and 50% down on frame 12, then 40% across and 52% down on frame 34. |
 
 By default, local time starts at `00:40` and advances 24 seconds per second of driving, wrapping at midnight.

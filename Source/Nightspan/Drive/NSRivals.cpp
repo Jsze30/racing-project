@@ -1,4 +1,5 @@
 #include "NSGame.h"
+#include "NSSpeedway.h"
 
 namespace night {
 namespace {
@@ -29,6 +30,10 @@ struct Runout {
         return axis;
     }
 };
+
+bool onOval(const Course& course,const Hit& axis) {
+    return course.closed() && axis.halfWidth==speedway::Oval::halfWidth;
+}
 
 Hit axisAt(const City& city,const Course& course,float distance) {
     const float s=station(course,distance);
@@ -61,6 +66,8 @@ struct Groove {
         float low,high; // Usable road for the vehicle's center, short of the inside of a tight bend.
         float offset,turn,bend,run; // Signed curvature of the axis and of the line, then metres driven.
         float slope; // Cross fall, positive where the road falls to the right.
+        bool oval; // The lower half of its banking is round.
+        float fall(float at) const {return oval ? speedway::incline(slope,std::max(at,low)) : slope;} // Nobody leaves the road at its foot.
     };
     std::vector<Point> points;
     const V3* source=nullptr;
@@ -91,7 +98,7 @@ struct Groove {
         const float laps=circuit ? std::floor(s/length) : 0.f;
         return laps*points.back().run+lerp(points[i].run,points[i+1].run,t)+(circuit ? 0.f : std::max(0.f,s-length));
     }
-    void build(const Course& course,bool rider) {
+    void build(const Course& course,bool rider,bool high) {
         source=course.route.line.data();
         length=course.length();
         bike=rider;
@@ -100,9 +107,11 @@ struct Groove {
         step=length/float(n);
         points.assign(n+1,{});
         for (int i=0;i<=n;++i) {
-            const Hit axis=course.at(std::min(length,float(i)*step));
+            Hit axis=course.at(std::min(length,float(i)*step));
+            const bool oval=onOval(course,axis);
+            if (oval) axis=speedway::nearest(axis.p.xy()); // Its real bend. The course has corners every 4 m, and nobody should brake for those.
             const float room=std::max(0.f,axis.halfWidth-(bike ? .82f : 1.38f));
-            points[i]={axis.p,right(unit(axis.tangent.xy())),-room,room,0,0,0,0,std::tan(axis.bank)};
+            points[i]={axis.p,right(unit(axis.tangent.xy())),-room,room,0,0,0,0,std::tan(axis.bank),oval};
         }
         const auto curvature=[&](int i,float scale) {
             const auto at=[&](int j) {const Point& p=points[index(j)];return p.axis.xy()+p.side*(p.offset*scale);};
@@ -126,6 +135,7 @@ struct Groove {
             points[n].high=std::min(points[n].high,points[0].high);
             points[n].low=std::max(points[n].low,points[0].low);
         }
+        const auto inner=[&](const Point& p) {return p.oval && high ? std::max(p.low,-4.f) : p.low;};
         // Relax the bends from the longest wavelength down to one step.
         const int last=circuit ? n-1 : n;
         for (int stride=32;stride>0;stride/=2) {
@@ -134,13 +144,13 @@ struct Groove {
                 const auto at=[&](int j) {const Point& p=points[index(j)];return p.axis.xy()+p.side*p.offset;};
                 Point& p=points[i];
                 const V2 smooth4=(4.f*(at(i-stride)+at(i+stride))-at(i-2*stride)-at(i+2*stride))/6.f;
-                p.offset=clamp(dot(smooth4-p.axis.xy(),p.side),p.low,p.high);
+                p.offset=clamp(dot(smooth4-p.axis.xy(),p.side),inner(p),p.high);
             }
             if (stride>1) for (int i=0;i<=last;i+=stride) {
                 const float a=points[i].offset,b=points[index(i+stride)].offset;
                 for (int j=1;j<stride && i+j<=last;++j) {
                     Point& p=points[i+j];
-                    p.offset=clamp(lerp(a,b,float(j)/float(stride)),p.low,p.high);
+                    p.offset=clamp(lerp(a,b,float(j)/float(stride)),inner(p),p.high);
                 }
             }
         }
@@ -153,10 +163,10 @@ struct Groove {
     }
 };
 
-const Groove& grooveFor(const Course& course,bool bike) {
-    thread_local std::array<Groove,2> grooves;
-    Groove& groove=grooves[bike];
-    if (groove.source!=course.route.line.data() || groove.length!=course.length()) groove.build(course,bike);
+const Groove& grooveFor(const Course& course,bool bike,bool high=false) {
+    thread_local std::array<std::array<Groove,2>,2> grooves;
+    Groove& groove=grooves[bike][high];
+    if (groove.source!=course.route.line.data() || groove.length!=course.length()) groove.build(course,bike,high);
     return groove;
 }
 
@@ -347,6 +357,14 @@ struct Grip {
         return speed2;
     }
 };
+
+// The way round the foot of the Speedway's banking is the shortest, but flatter.
+// Whoever would have less than a quarter of the grip left there to push with stays higher up.
+bool climbs(const Course& course,const Spec& s,const Handling& handling,float wet,float pace,decltype(&cornerLimit) corner=cornerLimit) {
+    if (!course.closed()) return false;
+    const float top=daring(s,nerve(pace)),low=-9*commitment(pace),slope=speedway::incline(speedway::Oval::turnSlope,low);
+    return .75f*corner(s,handling,top,wet,slope)<top*top/(speedway::Oval::radius+low);
+}
 
 constexpr float Gears=.92f; // Share of driveLimit that is left after gear changes and spinning wheels, driven with every car.
 
@@ -645,9 +663,9 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     bool runway=charged;
     for (int i=last;i>=0;--i) {
         const auto& point=groove.points[groove.index(cellHere+i)];
-        const float bent=curve(point,line,rival.offset);
+        const float bent=curve(point,line,rival.offset),fall=point.fall(rival.offset+line*(point.offset-lineHere));
         const float metres=std::max(.5f*groove.step,groove.points[groove.index(cellHere+i+1)].run-point.run);
-        bound=std::min(grip.carry(bent,point.slope,share),i<last ? grip.before(bound,bent,point.slope,metres,slowing) : top2);
+        bound=std::min(grip.carry(bent,fall,share),i<last ? grip.before(bound,bent,fall,metres,slowing) : top2);
         if (i==first) limit2=std::min(top2,lerp(bound,beyond,at-float(first)));
         if (const float faster=v+gain*float(i-first); i>first && float(i-first)<rush) runway&=bound>=std::min(top2,faster*faster);
         beyond=bound;
@@ -1033,7 +1051,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     }
 
     const auto& spot=groove.points[groove.index(cellHere)];
-    const float used=std::min(.98f,v*v*grip.busy(v,curve(spot,line,rival.offset),spot.slope));
+    const float used=std::min(.98f,v*v*grip.busy(v,curve(spot,line,rival.offset),spot.fall(rival.offset)));
     const float accel=pull(s,game.handling,game.weather.wet,grip,v,used,skill)+slipstream(game,rival.car)+nitroPush(rival.car,s)-Gravity*axis.tangent.z;
 
     // Drive the intended move ahead against every nearby car. If they would
@@ -1077,9 +1095,9 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
             const auto survey=[&](float weight) {
                 for (int i=cells;i>=0;--i) {
                     const auto& point=groove.points[groove.index(cellHere+i)];
-                    const float bent=curve(point,weight,rival.offset);
-                    corner[i]=grip.carry(bent,point.slope,share);
-                    if (i<cells) corner[i]=std::min(corner[i],grip.before(corner[i+1],bent,point.slope,groove.step,slowing));
+                    const float bent=curve(point,weight,rival.offset),fall=point.fall(rival.offset+weight*(point.offset-lineHere));
+                    corner[i]=grip.carry(bent,fall,share);
+                    if (i<cells) corner[i]=std::min(corner[i],grip.before(corner[i+1],bent,fall,groove.step,slowing));
                 }
             };
             const float within=groove.cell(distance,cellHere)-std::max(0.f,-distance/groove.step);
@@ -1274,11 +1292,12 @@ void move(const City& city,const Course& course,const Groove& groove,Race::Rival
     const float edge=std::max(s.bike || course.closed() ? room(axis,s) : axis.halfWidth-.5f*s.track,std::abs(rival.offset)-5.f*dt);
     const float lane=clamp(step.offset,-edge,edge);
     rival.offset=lane;
-    car.p=axis.p+V3{right(forward)*lane,-std::tan(axis.bank)*lane};
+    const float tilt=std::tan(axis.bank);
+    car.p=axis.p+V3{right(forward)*lane,onOval(course,axis) ? speedway::climb(tilt,0)-speedway::climb(tilt,lane) : -tilt*lane};
     // Sample the actual pavement under the axle, including road crown and
     // reversed travel. The course still owns the heading through junctions.
     const Hit road=city.sample(car.p,axis.road);
-    V2 grade=forward*(axis.tangent.z/std::max(.1f,len(axis.tangent.xy())))-right(forward)*std::tan(axis.bank);
+    V2 grade=forward*(axis.tangent.z/std::max(.1f,len(axis.tangent.xy())))-right(forward)*tilt;
     if (road.valid() && std::abs(road.groundZ-car.p.z)<.8f) {
         car.p.z=road.groundZ;
         const V2 along=unit(road.tangent.xy());
@@ -1338,8 +1357,8 @@ V2 rivalRoom(const Course& course,bool bike,float distance) {
 // By the same limits as the drive itself.
 float raceSeconds(const Course& course,const Spec& s,const Handling& handling,float wet,float pace,float grid,
                   decltype(&cornerLimit) corner) {
-    const Groove& groove=grooveFor(course,s.bike);
     const float line=commitment(pace),skill=nerve(pace),share=.98f*skill,slowing=.97f*skill;
+    const Groove& groove=grooveFor(course,s.bike,climbs(course,s,handling,wet,pace,corner));
     const Grip grip(s,handling,wet,skill,corner);
     const float top=daring(s,skill),top2=top*top;
     const float gentle=.4f*share**std::min_element(grip.corner.begin(),grip.corner.end())/top2; // A bend for full speed.
@@ -1354,9 +1373,9 @@ float raceSeconds(const Course& course,const Spec& s,const Handling& handling,fl
         if (lap) limit2[n]=limit2[0];
         for (int i=n;i>=0;--i) {
             const auto& point=groove.points[i];
-            const float bent=curve(point,line,0),known=limit2[i];
-            if (std::abs(bent)>gentle) limit2[i]=std::min(limit2[i],grip.carry(bent,point.slope,share));
-            if (i<n && limit2[i+1]<top2) limit2[i]=std::min(limit2[i],grip.before(limit2[i+1],bent,point.slope,metres(i),slowing));
+            const float bent=curve(point,line,0),known=limit2[i],fall=point.fall(line*point.offset);
+            if (std::abs(bent)>gentle) limit2[i]=std::min(limit2[i],grip.carry(bent,fall,share));
+            if (i<n && limit2[i+1]<top2) limit2[i]=std::min(limit2[i],grip.before(limit2[i+1],bent,fall,metres(i),slowing));
             if (lap && i<n && limit2[i]==known) break; // The next lap changes nothing before here.
         }
     }
@@ -1376,7 +1395,7 @@ float raceSeconds(const Course& course,const Spec& s,const Handling& handling,fl
         for (int i=0;i<n;++i) {
             const auto& point=groove.points[i];
             const float bent=curve(point,line,0);
-            const float used=std::abs(bent)>gentle ? std::min(.98f,speed*speed*grip.busy(speed,bent,point.slope)) : 0.f;
+            const float used=std::abs(bent)>gentle ? std::min(.98f,speed*speed*grip.busy(speed,bent,point.fall(line*point.offset))) : 0.f;
             const float at=float(i+1)+early(skill)*speed/groove.step;
             const int next=int(at);
             const float ahead=lerp(limit2[groove.index(next)],limit2[groove.index(next+1)],at-float(next));
@@ -1398,7 +1417,10 @@ void advanceRivals(Game& game,float dt) {
     if (ours==race.rivals.end()) return;
     const float playerAt=distanceOf(*game.city,course,race.player,game.player);
     const Hit playerAxis=axisAt(*game.city,course,playerAt);
-    const Groove& groove=grooveFor(course,spec(ours->car.model).bike);
+    const auto grooveOf=[&](const Race::Rival& rival)->const Groove& {
+        const Spec& s=spec(rival.car.model);
+        return grooveFor(course,s.bike,climbs(course,s,game.handling,game.weather.wet,form(rival,course)));
+    };
     const Runout runout(*game.city,course);
     std::array<Step,Race::Field-1> steps{};
     std::vector<Hazard> hazards;
@@ -1432,15 +1454,16 @@ void advanceRivals(Game& game,float dt) {
         if (rival.remote() && rival.here && (rival.progress.finish>0 || !rival.racing())) parkCar(rival.car); // Home, or not in the race at all.
     for (std::size_t i=0;i<race.rivals.size();++i) {
         const auto& rival=race.rivals[i];
-        if (!rival.remote() && race.elapsed>=rival.reaction) {
+        if (!rival.remote() && !rival.car.tumbling && race.elapsed>=rival.reaction) {
+            const Groove& groove=grooveOf(rival);
             scan(game,groove,runout,rival,hazards);
             steps[i]=plan(game,course,groove,runout,rival,hazards,street,steps,playerAxis,playerAt,dt);
         }
     }
     for (std::size_t i=0;i<race.rivals.size();++i) {
         auto& rival=race.rivals[i];
-        if (!rival.remote() && race.elapsed>=rival.reaction) {
-            move(*game.city,course,groove,rival,steps[i],dt);
+        if (!rival.remote() && !rival.car.tumbling && race.elapsed>=rival.reaction) {
+            move(*game.city,course,grooveOf(rival),rival,steps[i],dt);
             burnNitro(rival.car,spec(rival.car.model),steps[i].nitro,dt);
             if (steps[i].waits) rival.blocked=std::max(0.f,rival.blocked-.7f*dt); // Patient behind a queue while others come the other way.
         }

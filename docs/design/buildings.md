@@ -67,6 +67,32 @@ Set a single red beacon atop a 24 m open lattice tower above a low slate relay h
 Bench two to four floors of housing into the contour with uphill garage entries, downhill balconies and muted lilac tile at stair landings.
 Break retaining walls into lifts up to 3 m high with planted setbacks, weep holes and dark runoff below each joint, keeping the overlook open toward Crown.
 
+## Six garages
+
+Vehicles are changed in six garages, listed as `Garages` in `NSWorld.h` and drawn by `NSGarageRooms.cpp`.
+Each stands on an ordinary street, with a door 7.6 m wide and 4.3 m high and a lowered kerb in front of it.
+All of them share one room, 17.5 by 19.2 m under a 5.2 m ceiling, with the pad 8.5 m behind the door.
+Keep the floor between `low` and `high` empty and furnish only the strips along the walls, so the longest vehicle and the camera around it always fit.
+A square amber board with Phosphor's garage icon marks every garage in both directions of its street, in the color of the pad.
+
+| Garage | House | Room |
+| --- | --- | --- |
+| Crown, Shore Street | Black stone and brass fins at the foot of an office tower | Dark polished floor under a frame of light, the skyline in brass |
+| Kiln, Kiln Coast Road | Corrugated port shed, its board on the hook of a crane | Steel trusses and enamel lamps, an anchor between life rings |
+| Northline, Foundry Avenue | Brick engine house with round fanlights and letters on the roof | Brick vaults between iron girders, a train of gears |
+| Highbank, Highbank Pass | Stone and timber lodge with glass gables | Open to the valley at the back, three ridges cut from timber |
+| Skyport, Airfield Road | White hangar with a line of light around its arch | Ribs of light across walls and ceiling, a propeller |
+| Speedway, Paddock Road | Dark glass under a long roof blade, with a checkered band | Honeycomb of light tubes, the course drawn in light from its real roads |
+
+The door opens for a player who turns in or drives out and shuts behind them, with the sound of its rollers.
+It waits for the camera as well, so a car that stops right behind it stays in sight.
+It moves faster for a faster car, so it is all the way up two metres before the nose is there.
+During a race or a Chase it stays shut and solid, except for somebody who is still inside.
+Four soft lamps point straight down and end at the walls, because lamps in a building cast no shadows.
+They are left out of the reflections, so the floor mirrors only the lamps one can see.
+Walls and ceilings carry a little light of their own in the color of the lamps, and the picture's white balance and exposure settle on it inside.
+Everything inside is drawn only in the closest tiles, where the door can be open.
+
 ## Skywalks and roofs
 
 Connect Helix lab cores across the road with a 30 m enclosed span, a 4.5 m clear corridor and two 3.6 m deep steel side trusses divided into six panels.

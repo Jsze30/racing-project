@@ -277,7 +277,7 @@ void Game::raceMark() {
     race.quietest=race.density();
     race.best=0;
     race.cuts=room.cuts;
-    if (race.event || room.together()) return;
+    if (race.event) return;
     if (race.tag()) race.best=chaseBest();
     else if (const auto* run=records.best(city->courses[race.course],race.choice,race.quietest)) {
         race.best=run->time;
@@ -309,7 +309,7 @@ void Game::raceTrace() {
         if (len2(car.p-ghost.previous.p)>9.f) ghost.previous=car; // Reset.
     }
     auto& path=race.run.path;
-    if (race.event || room.together() || race.finished()) return;
+    if (race.event || race.finished()) return;
     for (float late;path.size()<Longest && (late=race.elapsed-Records::Beat*float(path.size()))>=0;) {
         path.push_back(poseOf(interpolateCar(previous,player,sat(1-late/FixedDt))));
         path.back().cut=std::exchange(race.cuts,room.cuts)!=room.cuts;
@@ -328,7 +328,7 @@ float Game::ghostStrength(const Vehicle& car) const {
 void Game::raceGate(float clock) {
     auto& gates=race.run.gates;
     gates.push_back(clock);
-    if (race.event || room.together()) return;
+    if (race.event) return;
     const Course& course=city->courses[race.course];
     const std::size_t all=course.checkpoints.size()*std::size_t(course.laps);
     const auto* run=records.best(course,race.choice,race.quietest);
@@ -338,7 +338,7 @@ void Game::raceGate(float clock) {
 }
 
 void Game::raceRecord() {
-    if (race.event || room.together()) return;
+    if (race.event) return;
     const float time=race.player.finish;
     if (race.tag()) {
         const bool chase=race.mode==Race::Mode::Chase,least=chase && !race.endless();

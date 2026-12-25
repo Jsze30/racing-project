@@ -69,9 +69,11 @@ Start at 120 cd on axis and trim the cone to the storefront bay so the adjacent 
 Reject cones intersecting a wall or another deck and bake the blocked footprint into the receiving surface instead.
 Keep a faint diffuse footprint in the road mesh for distant signs and crossfade that contribution against the nearby spot to avoid double lighting.
 Use the wet surface's specular response for the moving highlight and keep the footprint free of mirrored text.
-Drive the player's 4800 K low beams from the interpolated lamp mounts with a combined 24,000 cd peak and 90 m range.
-Aim the bright region below the horizon and limit light above the cutoff so a crest or braking car interrupts the beam.
-Bike lamps sit twice as high as those of a car, so give them 8,000 cd each in an 18° cone instead of 12° and aim them lower. Let the cutoff lean with the bike.
+Fade the light of street lamps and signs out as daylight takes over, so the road keeps its own color at noon.
+Join the player's 4300 K low beams in one shadowed light at the nose, 1.2 m above the road for cars and bikes alike.
+Give every ray the strength for the distance at which it meets the road: about 25 lux from 5 to 12 m, 10 lux at 25 m, and nothing past 65 m or beyond the soft sides.
+Skip the inverse-square falloff so that no ray exceeds about 260 lux and a car ahead does not burn out.
+Keep light above the cutoff to 2% so a crest or braking car interrupts the beam, and let the cutoff lean with a bike.
 Use the [driver-eye return model](../research/streets.md#headlamp-return) for markings and [low boards](signage.md), including in chase view.
 Bind running and brake masks to the same [vehicle state](../research/vehicles.md) at every distance and start with a 4:1 brake-to-running luminance ratio.
 Keep signal lenses tied to the [junction clock](../research/traffic.md#junctions-and-signals) and leave dark backing visible around the active aspect.
@@ -79,13 +81,26 @@ Keep signal lenses tied to the [junction clock](../research/traffic.md#junctions
 ## Water on the road
 
 The road uses [Asphalt 025 A](../sources/surfaces.md) with [025 C as the wet reference](../research/materials.md#cc0-sources).
-The [road materials](../../Source/NightspanEditor/AuthorCityCommandlet.cpp) combine `RoadWetness` with a shelter mask on asphalt and lane paint.
-Wet asphalt darkens and loses roughness.
+The [road materials](../../Source/NightspanEditor/AuthorCityCommandlet.cpp) combine `RoadWetness` with a shelter mask on asphalt, lane paint and concrete.
+Wet asphalt darkens and loses roughness, and so does concrete that faces the sky.
 A broad runoff pattern flattens detail normals in pools while exposed grit and worn paint break up reflections.
 
 Rain intensity controls falling streaks, while pavement wetness controls tire spray and [grip](../../Source/Nightspan/Drive/NSDynamics.cpp).
 In **After rain**, the drops stop but tires still throw spray and painted lines remain slippery.
 As the road dries, spray fades and grip returns.
+
+## Fire, smoke and white water
+
+Every flame, puff of smoke, splash and fan of spray is a handful of torn puffs that face the lens, built in [NSFire.cpp](../../Source/Nightspan/Drive/NSFire.cpp), [NSSplash.cpp](../../Source/Nightspan/Drive/NSSplash.cpp) and [NSMist.cpp](../../Source/Nightspan/Drive/NSMist.cpp).
+Their place follows from the time alone, so nothing is stored between pictures.
+The [noise](../../Source/NightspanEditor/TornNoise.h) in the spill and shade materials eats into each puff from the rim as it ages.
+A mesh asks for it through `torn()` in [NSMesh.h](../../Source/Nightspan/Drive/NSMesh.h), and everything else on those two materials looks as before.
+White water carries no light of its own, so its color comes from `airLight()`: the sky, the street lamps within 24 m and the lamps of the car.
+In the harbor, water stays blue-green for as long as it holds together, and turns white where it breaks into drops.
+Whatever flies between the lens and the car thins out, so one sees it float and go down.
+Fire covers what is behind it as well as adding light, so it also shows against a bright sky.
+One lamp over the engine bay flickers with the flames and lights the car and the road below it.
+Fountains and fire drums stand still in the city mesh, and the noise runs along them in the material at no cost to the processor.
 
 ## Northline portals
 

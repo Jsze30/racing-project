@@ -3,7 +3,9 @@
 #include <cstdio>
 
 namespace night {
-float raceBand(Canvas& c,const Game& game,V2 head,float pane); // NSRaceHud.cpp, shared with the finish.
+// NSRaceHud.cpp, shared with the finish.
+float raceBand(Canvas& c,const Game& game,V2 head,float pane);
+std::string raceResult(const Game& game);
 void plate(Canvas& c,V2 at,V2 size,RGB color,float alpha);
 std::string ordinal(int place);
 
@@ -299,32 +301,34 @@ void contacts(Canvas& c,const Track& track,const Game& game,V2 car,V2 low,V2 hig
 }
 
 void keyBadge(Canvas& c,V2 edge,std::string_view key,RGB ink) {
-    const float w=key.size()>3 ? 54.f : 38.f;
+    const float size=std::min(15.f,15*46/keyWidth(key,15)), w=keyWidth(key,15)>30 ? 54.f : 38.f;
     const V2 p=edge-V2{w,13};
     c.rect(p,{w,26},ink,.12f,6);
-    c.text(p+V2{w*.5f,5},key,15,ink,Align::Center,1,Bold);
+    keyMark(c,p+V2{w*.5f,13},key,size,ink);
 }
 
 void actionButton(Canvas& c,const Game& game,V2 p,float width,int index,Action command,
-                  std::string_view name,std::string_view key={}) {
+                  std::string_view name,std::string_view key={},bool main=false) {
     const bool focus=index>=0 && game.selection==index;
+    const bool go=command==Action::StartRace || command==Action::JoinEvent;
     const V2 size{width,48};
     if (focus) {
         c.buttons.push_back({p,size,command,index});
-        c.rect(p,size,command==Action::StartRace ? Yellow : Paper,
-               c.buttons.back().contains(c.pointer) ? 1.f : .93f,11);
+        c.rect(p,size,go ? Yellow : Paper,c.buttons.back().contains(c.pointer) ? 1.f : .93f,11);
     } else c.button(p,size,command,index);
-    const RGB ink=focus ? Ink : command==Action::StartRace ? Yellow : Paper;
+    c.describe(name,{},main || go);
+    const RGB ink=focus ? Ink : go ? Yellow : Paper;
     c.text(p+V2{15,13},name,20,ink,Align::Left,1,Bold);
     if (!key.empty()) keyBadge(c,p+V2{width-11,24},key,ink);
 }
 
 std::string eventName(const Game& game,const Room::Plan& plan) {
-    if (!plan.mode) return std::string(game.city->courses[plan.course].name);
+    if (const Course& course=game.city->courses[plan.course]; !plan.mode)
+        return std::string(course.name)+(plan.barricades && !course.closed() ? ", barricades" : "");
     return "Chase, "+std::to_string(Race::minutes[plan.duration])+" min, "+std::to_string(plan.head)+" s head start";
 }
 
-constexpr float SetupRow=40;
+constexpr float SetupRow=40; // At most.
 
 // The way to the next and the previous choice, over the last button.
 void arrow(Canvas& c,V2 at,bool next,bool focus,bool end=false) {
@@ -333,19 +337,26 @@ void arrow(Canvas& c,V2 at,bool next,bool focus,bool end=false) {
     chevron(c,at,{next ? 1.f : -1.f,0},6,2.3f,end ? (focus ? 0xa9b0b8 : 0x4b5662) : color);
 }
 
-void selector(Canvas& c,const Game& game,V2 p,float width,int index,std::string_view title,
+void rowTitle(Canvas& c,V2 p,V2 size,std::string_view title,float room,bool focus) {
+    const auto face=focus ? Bold : Typeface::Label;
+    const float letters=fit(title,18,room,face);
+    if (focus) c.rect(p,size,Paper,.93f,11);
+    c.text(p+V2{15,size.y*.5f-letters/1.8f},title,letters,focus ? Ink : Silver,Align::Left,1,face);
+}
+
+void selector(Canvas& c,const Game& game,V2 p,V2 row,int index,std::string_view title,
               std::string_view value,bool first=false,bool last=false,float lift=0) {
     const bool focus=game.selection==index;
-    if (focus) c.rect(p,{width,SetupRow},Paper,.93f,11);
-    c.text(p+V2{15,SetupRow*.5f-10},title,18,focus ? Ink : Silver,Align::Left,1,focus ? Bold : Typeface::Label);
-    const float left=width*.36f,room=width-left;
+    const float left=row.x*.36f,room=row.x-left;
+    rowTitle(c,p,row,title,left-15,focus);
     for (int i=0;i<2;++i) {
         const V2 half=p+V2{left+room*.5f*i,0};
-        c.buttons.push_back({half,{room*.5f,SetupRow},i ? Action::Right : Action::Left,index});
-        arrow(c,p+V2{i ? width-24 : left+24,SetupRow*.5f},i,focus,i ? last : first);
+        c.buttons.push_back({half,{room*.5f,row.y},i ? Action::Right : Action::Left,index});
+        c.describe(title,value).off=i ? last : first;
+        arrow(c,p+V2{i ? row.x-24 : left+24,row.y*.5f},i,focus,i ? last : first);
     }
     const float size=fit(value,20,room-92,Bold);
-    c.text(p+V2{left+room*.5f,SetupRow*.5f-size*.54f-lift},value,size,focus ? Ink : Paper,Align::Center,1,Bold);
+    c.text(p+V2{left+room*.5f,row.y*.5f-size*.54f-lift},value,size,focus ? Ink : Paper,Align::Center,1,Bold);
 }
 
 // One mark for each level below its name, a check (Phosphor Check Bold) for those already won.
@@ -362,16 +373,64 @@ void wins(Canvas& c,V2 centre,int beaten,int skill,bool focus) {
 }
 
 // The paints of the chosen car, between the arrows of their row.
-void swatches(Canvas& c,const Game& game,V2 p,float width,bool focus) {
-    const float left=width*.36f+42,step=(width-left-42)/FinishCount;
+void swatches(Canvas& c,const Game& game,V2 p,V2 row,bool focus) {
+    const float left=row.x*.36f+42,step=(row.x-left-42)/FinishCount;
     for (int i=0;i<FinishCount;++i) {
-        const V2 at=p+V2{left+step*i,.5f*SetupRow-15};
+        const V2 at=p+V2{left+step*i,.5f*row.y-15};
         c.buttons.push_back({at,{step,30},Action::Paint,i});
+        c.describe("Color",std::to_string(paintColor(game.page().choice,i)));
         const bool current=i==game.finish();
         if (current || c.buttons.back().contains(c.pointer)) c.rect(at,{step,30},focus ? Ink : Paper,current ? 1.f : .5f,7);
         c.rect(at+V2{2,2},{step-4,26},focus ? Paper : Ink,.9f,5);
-        c.rect(at+V2{4,4},{step-8,22},paintColor(game.race.choice,i),1,4);
+        c.rect(at+V2{4,4},{step-8,22},paintColor(game.page().choice,i),1,4);
     }
+}
+
+// The friends to ask, those who are left out dimmed and crossed out. With too many for their names, the one in focus has it in front.
+void guests(Canvas& c,const Game& game,V2 p,V2 row,bool focus) {
+    constexpr float size=17,pad=7,mark=18,gap=6;
+    const auto seats=game.invitees();
+    const int chosen=game.chosen();
+    float marks=0,names=0;
+    for (int seat:seats) if (seat<Room::Seats) {
+        marks+=mark+2*pad;
+        names+=gap+textWidth(game.room.name(seat),size,Bold);
+    }
+    // Laid out as if everyone could be chosen, so that nothing moves when they can.
+    const float room=row.x-88;
+    const auto total=[&](bool named,std::string_view all) {return marks+names*named+2*pad+textWidth(all,size,Bold);};
+    const bool named=total(true,"All")<=room;
+    const std::string_view all=total(named,"Everyone")<=room ? "Everyone" : "All";
+    float x=std::min(.36f*row.x,row.x-8-total(named,all));
+    rowTitle(c,p,row,named || !focus ? "Invite" : chosen<Room::Seats ? game.room.name(chosen) : "Everyone",x-20,focus);
+    for (int seat:seats) {
+        const bool person=seat<Room::Seats,on=!person || ((game.room.wanted>>seat)&1);
+        const std::string name=!person ? std::string(all) : named ? game.room.name(seat) : "";
+        const float letters=textWidth(name,size,Bold),before=pad+(person ? mark+gap*named : 0.f);
+        const Canvas::Button cell{p+V2{x,5},{before+letters+pad,row.y-10},Action(int(Action::Pick1)+seat),-1};
+        c.buttons.push_back(cell);
+        c.describe("Invite "+(person ? Room::plain(seat) : "everyone"),!person ? "" : on ? "On" : "Off"); // Their names stay on the Mac.
+        if ((focus && seat==chosen) || cell.contains(c.pointer)) c.rect(cell.p,cell.size,focus ? Ink : Paper,.16f,8);
+        const RGB ink=on ? (focus ? Ink : Paper) : focus ? 0x8b939c : 0x7c8794;
+        if (person) c.friendMark(p+V2{x+pad+9,.5f*row.y},seat,!on);
+        c.text(p+V2{x+before,.5f*row.y-.54f*size},name,size,ink,Align::Left,1,Bold);
+        // The letters themselves are narrower than the space that is kept for them.
+        if (!on) c.line(p+V2{x+pad-1,.5f*row.y+1},p+V2{x+before+.87f*letters+1,.5f*row.y+1},2,ink);
+        x+=cell.size.x;
+    }
+}
+
+// Phosphor Gear Six Bold.
+void gear(Canvas& c,V2 centre,float size,RGB color) {
+    const auto at=[&](float degrees,float radius) {return centre+dir(degrees*Pi/180)*(radius*size/256);};
+    const auto stroke=[&](V2 a,V2 b) {c.line(a,b,size*.09f,color);};
+    for (int i=0;i<6;++i) {
+        const float notch=60.f*i-90;
+        stroke(at(notch,80),at(notch+19,102));
+        stroke(at(notch+19,102),at(notch+41,102));
+        stroke(at(notch+41,102),at(notch+60,80));
+    }
+    for (int i=0;i<12;++i) stroke(at(30.f*i,40),at(30.f*(i+1),40));
 }
 
 // What a car really does on a dry, straight street, driven once and remembered.
@@ -432,29 +491,31 @@ std::string_view role(const Race& race) {
     return race.mode==Race::Mode::Chase ? "Chase" : "Escape";
 }
 
-float setupHeight(int rows) {return rows*SetupRow+100;} // Without the course.
+float setupHeight(int rows,float row=SetupRow) {return rows*row+100;} // Without the course.
 
-void setup(Canvas& c,const Game& game,V2 p,float width) {
-    const Race& race=game.race;
+void setup(Canvas& c,const Game& game,V2 p,float width,float tall=SetupRow) {
+    const Race& race=game.page();
     const int top=int(Race::levels.size())-1,lowest=race.lowest(),skill=std::clamp(race.skill,lowest,top);
-    const int heading=race.tag() ? 0 : 1; // The course has its place above the rows.
+    const int heading=race.tag() || race.joins>=0 ? 0 : 1; // The course has its place above the rows.
     int index=heading;
-    c.rect(p,{width,(race.startRow()-heading)*SetupRow},Paper,.07f,11);
+    c.rect(p,{width,(race.startRow()-heading)*tall},Paper,.07f,11);
+    // The focused row covers the hairlines on both of its edges.
+    const auto edge=[&] {if (index>heading && game.selection!=index && game.selection!=index-1) c.rect(p+V2{15,0},{width-30,1},Paper,.12f);};
     auto row=[&](std::string_view title,std::string_view value,bool first=false,bool last=false,float lift=0) {
-        // The focused row covers the hairlines on both of its edges.
-        if (index>heading && game.selection!=index && game.selection!=index-1)
-            c.rect(p+V2{15,0},{width-30,1},Paper,.12f);
-        selector(c,game,p,width,index++,title,value,first,last,lift);
-        p.y+=SetupRow;
+        edge();
+        selector(c,game,p,{width,tall},index++,title,value,first,last,lift);
+        p.y+=tall;
     };
-    const int minutes=Race::minutes[std::min(race.duration,Race::Endless-1)];
+    // A Chase with friends always ends, and its usual head start is another.
+    const bool together=race.friends && game.selection==race.startRow()+1;
+    const int limit=together ? std::min(race.duration,Race::Endless-1) : race.duration;
     for (const auto setting:race.setupRows()) switch (setting) {
     case Race::Setup::Course: break;
     case Race::Setup::Role: row("Role",role(race)); break;
     case Race::Setup::Vehicle: row("Vehicle",spec(race.choice).name); break;
     case Race::Setup::Color:
         row("Color",{});
-        swatches(c,game,p-V2{0,SetupRow},width,game.selection==index-1);
+        swatches(c,game,p-V2{0,tall},{width,tall},game.selection==index-1);
         break;
     case Race::Setup::Skill:
         row("Rival skill",skill==Race::Off ? "Off" : Race::levels[skill],skill==lowest,skill==top,race.tag() ? 0.f : 6.f);
@@ -464,24 +525,57 @@ void setup(Canvas& c,const Game& game,V2 p,float width) {
         row("Your ghost",!race.ghost.on ? "Off" : game.records.best(game.city->courses[race.course],race.choice,race.density()) ? "On" : "No run yet");
         break;
     case Race::Setup::Repair: row("Repair",race.repair ? "On" : "Off"); break;
-    case Race::Setup::Limit: row("Time limit",race.endless() ? "Endless" : std::to_string(minutes)+(minutes==1 ? " minute" : " minutes"),
-        race.duration<=0,race.duration>=Race::Endless-(race.company>0)); break;
+    case Race::Setup::Barricades: row("Barricades",race.barricades ? "On" : "Off"); break;
+    case Race::Setup::Limit:
+        row("Time limit",limit==Race::Endless ? "Endless" : std::to_string(Race::minutes[limit])+(Race::minutes[limit]==1 ? " minute" : " minutes"),
+            limit<=0,limit==Race::Endless);
+        break;
     case Race::Setup::Head: {
         const auto heads=race.heads();
-        const float head=race.headStart();
+        const float head=together && race.head<=0 ? Race::FriendHead : race.headStart();
         char seconds[24];
         std::snprintf(seconds,sizeof(seconds),"%g second%s",head,head==1 ? "" : "s");
         row("Head start",seconds,head==*heads.begin(),head==*heads.rbegin());
         break;
     }
     case Race::Setup::Traffic: row("Traffic",Game::densities[int(race.density())]); break;
+    case Race::Setup::Invite:
+        if (std::has_single_bit(race.friends)) {
+            row("Invite "+game.room.name(game.chosen()),game.wanting() ? "On" : "Off");
+            for (auto b=c.buttons.end()-2;b!=c.buttons.end();++b) b->label="Invite "+Room::plain(game.chosen());
+        } else {
+            edge();
+            guests(c,game,p,{width,tall},game.selection==index++);
+            p.y+=tall;
+        }
+        break;
     }
     p.y+=14;
-    c.text(p,game.gamepad ? "D-pad   Move / adjust" : "W / S   Move       A / D   Adjust",15,Silver);
-    c.text(p+V2{width,0},game.gamepad ? "B   Back" : "Esc   Back",15,Silver,Align::Right);
+    const auto both=[&](Action first,Action second) {return std::string(game.key(first))+" / "+std::string(game.key(second));};
+    c.text(p,game.gamepad ? "D-pad   Move / adjust" : both(Action::Prev,Action::Next)+"   Move       "+both(Action::Left,Action::Right)+"   Adjust",15,Silver);
+    c.text(p+V2{width,0},std::string(game.key(Action::Back))+"   Back",15,Silver,Align::Right);
     c.buttons.push_back({p+V2{width-90,-9},{90,32},Action::Back,-1});
+    c.describe("Back");
     p.y+=38;
-    const auto key=game.gamepad ? "A" : "Space";
+    if (race.joins>=0) {
+        actionButton(c,game,p,width,index,Action::JoinEvent,"Join",game.selection==index ? game.key(Action::JoinEvent) : "");
+        return;
+    }
+    const auto key=game.key(Action::Confirm);
+    if (race.friends) {
+        // Both ways to start share the line with a small button for the settings.
+        const float split=width*.35f,small=48,wait=width-split-small-20;
+        actionButton(c,game,p,split,index,Action::StartRace,"Start now");
+        const auto first=c.items.size();
+        actionButton(c,game,p+V2{split+10,0},wait,index+1,Action::CallFriends,"Wait for friends");
+        c.buttons.back().off=!game.wanting();
+        if (c.buttons.back().off) for (auto i=first;i<c.items.size();++i) c.items[i].alpha*=.45f;
+        const V2 at=p+V2{width-small,0};
+        actionButton(c,game,at,small,race.settingsRow(),Action::Settings,"");
+        c.describe("Settings");
+        gear(c,at+V2{.5f*small,24},25,game.selection==race.settingsRow() ? Ink : Paper);
+        return;
+    }
     const float split=width*.54f;
     actionButton(c,game,p,split-5,index,Action::StartRace,"Start",game.selection==index ? key : "");
     actionButton(c,game,p+V2{split+5,0},width-split-5,race.settingsRow(),Action::Settings,"Settings",
@@ -490,9 +584,10 @@ void setup(Canvas& c,const Game& game,V2 p,float width) {
 
 constexpr float Inset=22, PanelWidth=RaceWidth-2*Inset;
 
-// The abilities of the chosen car in a strip below it.
-void abilities(Canvas& c,const Game& game) {
-    const Figures& f=figures(*game.city,game.race.choice);
+} // namespace
+
+void abilities(Canvas& c,const Game& game,Model model) {
+    const Figures& f=figures(*game.city,model);
     const auto text=[](const char* format,float value) {
         char number[16];
         std::snprintf(number,sizeof(number),format,value);
@@ -518,6 +613,8 @@ void abilities(Canvas& c,const Game& game) {
     }
 }
 
+namespace {
+
 // Setup and results share one place on the left, so the car keeps the rest of the view.
 V2 panelOrigin(const Canvas& c,float height,float below) {return {garageInset(c.width),(c.height-height-below)*.5f};}
 
@@ -541,29 +638,48 @@ void chaseBriefing(Canvas& c,const Game& game) {
     const float best=game.race.endless() ? game.chaseBest() : 0.f;
     const std::string rule=game.race.endless() ? (chase ? "Every catch adds "+std::to_string(int(Race::Reward)) : "Another hunter every "+std::to_string(int(Race::Relief)))+" seconds."+
             (best<=0 ? "" : " Your best: "+(chase ? std::to_string(int(best)) : raceTime(best)))
-        : chase ? (game.race.company ? "Tag the runner, who leaves first." : "Tag your rival, who leaves first.") : "Stay untagged. You leave first.";
-    c.text(p-V2{0,5},role(game.race),44,Paper,Align::Left,1,Display);
+        : chase ? "Tag your rival, who leaves first." : "Stay untagged. You leave first.";
+    c.title=role(game.race);
+    c.text(p-V2{0,5},c.title,44,Paper,Align::Left,1,Display);
     c.text(p+V2{0,50},rule,fit(rule,17,PanelWidth,Typeface::Label),Silver);
     setup(c,game,p+V2{0,rules},PanelWidth);
-    abilities(c,game);
+    abilities(c,game,game.race.choice);
+}
+
+// For whoever comes along: what a friend has begun, and what to drive in it.
+void joining(Canvas& c,const Game& game) {
+    constexpr float title=86;
+    const Race& race=game.page();
+    const float height=2*Inset+title+setupHeight(race.startRow());
+    const V2 p=sidePanel(c,height);
+    if (game.noticeTime>0) menuNotice(c,game,p-V2{Inset,Inset},{RaceWidth,height});
+    c.title=race.tag() ? "Chase" : std::string(game.city->courses[race.course].name);
+    heading(c,p,PanelWidth,game.room.name(race.joins),c.title,44,Paper,Room::colors[race.joins]);
+    setup(c,game,p+V2{0,title},PanelWidth);
+    abilities(c,game,race.choice);
 }
 
 void briefing(Canvas& c,const Game& game,const Course& course) {
     const Race& race=game.race;
-    constexpr float facts=82, stats=60, gap=20, height=652;
+    constexpr float facts=82, stats=60, gap=20;
+    const int rows=race.startRow()-1,most=int(race.setupRows(false).size())-1;
+    const float below=game.room.together() ? 40.f : 0.f,rest=2*Inset+gap+facts+stats+setupHeight(0),space=c.height-28-below-rest;
+    // In a low window the picture of the course makes room for the rows, and then they get lower.
+    const float tall=std::min(SetupRow,(space-56)/most);
+    const V2 map{PanelWidth,std::min(106.f,space-most*tall)};
+    const float height=rest+map.y+rows*tall;
     // Race tracks have no traffic. The arrows stay where they are when the panel gets shorter for one.
-    const float spare=race.closed && !race.company ? SetupRow : 0.f;
-    const float controls=setupHeight(race.startRow()-1);
-    const V2 map{PanelWidth,height-2*Inset-gap-facts-stats-controls-spare};
-    V2 p=sidePanel(c,height-spare,game.room.together() ? 40.f : spare);
-    if (game.room.together()) menuNotice(c,game,p-V2{Inset,Inset},{RaceWidth,height});
+    V2 p=sidePanel(c,height,below+(most-rows)*tall);
+    if (below>0) menuNotice(c,game,p-V2{Inset,Inset},{RaceWidth,height});
     preview(c,*game.city,course,p,map);
     p.y+=map.y+gap;
     const bool focus=game.selection==0;
+    c.title="Race";
     if (focus) c.rect(p-V2{12,11},{PanelWidth+24,facts-3},Paper,.93f,11);
     for (int i=0;i<2;++i) {
         const V2 at=p+V2{PanelWidth-(i ? 10.f : 50.f),5};
         c.buttons.push_back({at-V2{20,16},{40,32},i ? Action::Right : Action::Left,0});
+        c.describe("Course",course.name);
         arrow(c,at,i,focus);
     }
     heading(c,p,PanelWidth,std::string(zoneName(course.zone))+(course.circuit ? "   /   Circuit" : "   /   Sprint"),course.name,38,
@@ -572,27 +688,24 @@ void briefing(Canvas& c,const Game& game,const Course& course) {
     std::snprintf(miles,sizeof(miles),"%.2f mi",course.length()*course.laps/MetersPerMile);
     constexpr std::string_view ratings[]{"Easy","Moderate","Challenging","Hard","Expert"};
     p.y+=facts;
-    // Nothing is kept in a room, where the cars are evened out.
-    const auto* best=race.company ? nullptr : game.records.best(course,race.choice,race.density());
+    const auto* best=game.records.best(course,race.choice,race.density());
     statRow(c,p,PanelWidth,22,{{"Distance",miles},{"Laps",std::to_string(course.laps)},
         {"Difficulty",std::string(ratings[std::clamp(course.rating,1,5)-1])},
-        race.company ? Stat{"Grid",std::to_string(Race::Field)+" drivers"} : best ? Stat{"Your best",raceTime(best->time)} : Stat{"Your best","-:--.--",Silver}});
-    setup(c,game,p+V2{0,stats},PanelWidth);
-    abilities(c,game);
+        best ? Stat{"Your best",raceTime(best->time)} : Stat{"Your best","-:--.--",Silver}});
+    setup(c,game,p+V2{0,stats},PanelWidth,tall);
+    abilities(c,game,game.race.choice);
 }
-
-// A friends' event goes on alone once the room is gone.
-bool shared(const Game& game) {return game.race.event && game.room.together();}
 
 void pausePanel(Canvas& c,const Game& game,const Course* course) {
     const Race& race=game.race;
     const bool tag=race.tag();
     constexpr float width=400;
-    const V2 size{width+56,56+162+222};
+    const V2 size{width+56,56+162+222+(race.friends ? 58.f : 0.f)};
     const V2 origin=(V2{c.width,c.height}-size)*.5f;
     c.glass(origin,size,23,.78f);
     V2 p=origin+V2{28,28};
-    heading(c,p,width,shared(game) ? (tag ? "Chase" : "Race") : tag ? "Chase paused" : "Race paused",tag ? spec(race.choice).name : std::string_view(course->name));
+    c.title=race.friends ? (tag ? "Chase" : "Race") : tag ? "Chase paused" : "Race paused";
+    heading(c,p,width,c.title,tag ? spec(race.choice).name : std::string_view(course->name));
     p.y+=86;
     if (tag) {
         statRow(c,p,width,32,{{"Your role",std::string(role(race))},
@@ -606,11 +719,12 @@ void pausePanel(Canvas& c,const Game& game,const Course* course) {
     }
     p.y+=76;
     int index=0;
-    for (auto [command,name]:{std::pair{Action::Back,"Resume"},std::pair{Action::Settings,"Settings"},
-                              std::pair{Action::RestartRace,shared(game) ? "Restart for everyone" : tag ? "Restart chase" : "Restart race"},
+    for (auto [command,name]:{std::pair{Action::Back,"Resume"},std::pair{Action::Settings,"Settings"},std::pair{Action::PlayTogether,"Play together"},
+                              std::pair{Action::RestartRace,game.shared() ? "Restart for everyone" : tag ? "Restart chase" : "Restart race"},
                               std::pair{Action::ExitRace,tag ? "Exit chase" : "Exit race"}}) {
+        if (command==Action::PlayTogether && !race.friends) continue;
         actionButton(c,game,p,width,index,command,name,
-                     game.selection!=index ? "" : game.gamepad ? "A" : "Space");
+                     game.selection!=index ? "" : game.key(Action::Confirm),!index);
         ++index;
         p.y+=58;
     }
@@ -694,6 +808,9 @@ void results(Canvas& c,const Game& game) {
     const float buttons=button*float(rows.size()-split)-10;
     const float table=tag || alone ? 0.f : race.field()*rowHeight+18;
     const float finish=race.player.finish;
+    // The name of a friend who escaped stays on the Mac.
+    c.title=race.mode==Race::Mode::Chase && !race.tagged && !race.endless() ? "Escaped" : raceResult(game);
+    if (!race.solo()) c.note=raceTime(finish);
     std::vector<Stat> list;
     if (!tag && !alone && race.place>1) {
         // The next place up is the one within reach. The table has all the others.
@@ -706,7 +823,7 @@ void results(Canvas& c,const Game& game) {
         list.push_back({"Best lap",raceTime(*std::min_element(laps.begin(),laps.end()))});
     const auto count=[&](float score) {return race.endless() && race.mode==Race::Mode::Chase ? std::to_string(int(score)) : raceTime(score);};
     // Nothing is kept with friends. An escape is over at the time limit, which leaves nothing to beat.
-    const bool kept=!race.event && !game.room.together() && (race.endless() || !tag || race.tagged);
+    const bool kept=!race.event && (race.endless() || !tag || race.tagged);
     const bool better=race.record && race.best>0 && kept;
     const std::string gain=!better ? "" : race.endless() && race.mode==Race::Mode::Chase ? "+"+std::to_string(race.caught-int(race.best)) : raceSplit(finish-race.best);
     const bool lost=race.mode==Race::Mode::Chase && !race.tagged;
@@ -736,12 +853,12 @@ void results(Canvas& c,const Game& game) {
     if (table>0) finishers(c,game,p,rowHeight);
     p.y+=table;
     for (int i=0;i<int(rows.size());++i) {
-        const std::string name=rows[i]==Action::RestartRace ? (shared(game) ? "Restart for everyone" : "Restart") :
+        const std::string name=rows[i]==Action::RestartRace ? (game.shared() ? "Restart for everyone" : "Restart") :
             rows[i]==Action::NextLevel ? "Move up to "+std::string(Race::levels[race.skill+1]) : rows[i]==Action::NextRace ? "Next race" : "Exit";
         const bool exit=split && rows[i]==Action::ExitRace, half=exit || rows[i]==Action::NextRace;
         const float left=.54f*PanelWidth;
         actionButton(c,game,p+V2{exit ? left+5 : 0.f,0},!half ? PanelWidth : exit ? PanelWidth-left-5 : left-5,i,rows[i],name,
-                     game.selection!=i ? "" : game.gamepad ? "A" : "Space");
+                     game.selection!=i ? "" : game.key(Action::Confirm),!i);
         if (!half || exit) p.y+=button;
     }
     // Each line comes in once the pane is behind all of it.
@@ -780,11 +897,13 @@ void codeCells(Canvas& c,V2 p,float width,std::string_view code) {
 
 void codeEntry(Canvas& c,const Game& game,V2 p,float width) {
     constexpr V2 key{KeyStride-5,KeyStride-5};
+    c.note=*game.codeEntry+std::string(Room::CodeLength-game.codeEntry->size(),'_');
     codeCells(c,p,width,*game.codeEntry);
     p.y+=CodeHeight+18;
     for (int i=0;i<CodeJoin;++i) {
         const V2 at=p+V2{float(i%CodeColumns),float(i/CodeColumns)}*KeyStride;
         c.buttons.push_back({at,key,Action::Select,i});
+        c.describe(i<int(Room::Alphabet.size()) ? Room::Alphabet.substr(i,1) : "Delete");
         const bool focus=game.selection==i;
         c.rect(at,key,Paper,focus ? .93f : c.buttons.back().contains(c.pointer) ? .2f : .07f,9);
         const V2 middle=at+key*.5f;
@@ -793,17 +912,19 @@ void codeEntry(Canvas& c,const Game& game,V2 p,float width) {
         else backspace(c,middle,23,ink);
     }
     p.y+=CodeJoin/CodeColumns*KeyStride+9;
-    c.text(p,game.gamepad ? "X   Delete" : "Type or paste the code",15,Silver);
-    c.text(p+V2{width,0},game.gamepad ? "B   Back" : "Esc   Back",15,Silver,Align::Right);
+    c.text(p,game.gamepad ? std::string(Keys::name("Gamepad_FaceButton_Left",game.playstation))+"   Delete" : "Type or paste the code",15,Silver);
+    c.text(p+V2{width,0},std::string(game.key(Action::Back))+"   Back",15,Silver,Align::Right);
     c.buttons.push_back({p+V2{width-90,-9},{90,32},Action::Back,-1});
+    c.describe("Back");
     p.y+=32;
-    const auto confirm=game.gamepad ? "A" : "Space";
+    const auto confirm=Keys::name(game.gamepad ? "Gamepad_FaceButton_Bottom" : "SpaceBar",game.playstation); // While typing, every key stays what it is.
     const float split=width*.54f;
     const auto first=c.items.size();
-    actionButton(c,game,p,split-5,CodeJoin,Action::Select,"Join",game.selection==CodeJoin ? confirm : "");
-    if (game.codeEntry->size()<Room::CodeLength)
-        for (auto i=first;i<c.items.size();++i) c.items[i].alpha*=.45f;
+    actionButton(c,game,p,split-5,CodeJoin,Action::Select,"Join",game.selection==CodeJoin ? confirm : "",true);
+    c.buttons.back().off=game.codeEntry->size()<Room::CodeLength;
+    if (c.buttons.back().off) for (auto i=first;i<c.items.size();++i) c.items[i].alpha*=.45f;
     actionButton(c,game,p+V2{split+5,0},width-split-5,CodePaste,Action::Select,"Paste",game.selection==CodePaste ? confirm : "");
+    c.buttons.back().label.clear(); // From the clipboard of the Mac.
 }
 
 // Behind the name that is being typed, as a letter, so it stands where the next one will.
@@ -817,30 +938,34 @@ void players(Canvas& c,const Game& game,V2 p,float width) {
     for (int seat=0;seat<Room::Seats;++seat) {
         if (!room.member(seat)) continue;
         const bool you=seat==room.self;
-        const auto* other=you ? nullptr : &game.race.rivals[room.slot(seat)];
         const int ping=room.ping[seat];
+        const bool open=!you && game.friendRow(seat),guest=open && game.race.active;
         // Above a fifth of a second there and back, a friend's car starts to jump.
         const auto [state,color]=you ? std::pair{"You",Silver} : ping==Room::Silent ? std::pair{"Reconnecting",Coral} :
+            guest ? (game.invited(seat) ? std::pair{"Invited",Silver} : std::pair{"Invite",Yellow}) : game.friendRacing(seat) ? std::pair{"Racing",Silver} :
             ping>200 ? std::pair{"Weak",Yellow} : std::pair{"Good",Silver};
         const float middle=p.y+.5f*PlayerRow;
         const bool typing=you && game.nameEntry,focus=typing || game.selection==rows+seat;
-        if (you || game.friendCar(seat)) {
+        if (you || open) {
             const Canvas::Button row{{p.x-10,p.y},{width+20,PlayerRow},Action::Select,rows+seat};
-            if (!typing) c.buttons.push_back(row); // A click into the name goes on with it.
+            if (!typing) { // A click into the name goes on with it.
+                c.buttons.push_back(row);
+                if (!you) c.describe(Room::plain(seat),guest ? state : ""); // Their names stay on the Mac.
+            }
             if (focus || row.contains(c.pointer)) c.rect(row.p,row.size,Paper,focus ? .93f : .07f,9);
         }
         c.friendMark({p.x+9,middle},seat);
         const std::string called=typing ? *game.nameEntry+std::string(cursor(game)) : room.name(seat);
         const float letters=typing ? 18.f : fit(called,18,column,Bold);
         c.text({p.x+29,middle-.54f*letters},called,letters,focus ? Ink : Paper,Align::Left,1,Bold);
-        if (!typing && (you || other->feed.time>=0)) {
-            const auto name=spec(you ? game.player.model : other->car.model).name;
+        if (!typing && (you || room.seen[seat].time>=0)) {
+            const auto name=spec(you ? game.player.model : Model(room.seen[seat].model)).name;
             const float size=fit(name,16,width-column-149,Typeface::Label);
             c.text({p.x+41+column,middle-.54f*size},name,size,focus ? Ink : Silver);
         }
         if (focus) {
-            if (!typing) c.text({p.x+width-62,middle-.54f*16},you ? "Name" : "Map",16,Ink,Align::Right,1,Bold);
-            keyBadge(c,{p.x+width,middle},game.gamepad ? "A" : typing ? "Enter" : "Space",Ink);
+            if (!typing) c.text({p.x+width-62,middle-.54f*16},you ? "Name" : guest ? state : "Map",16,Ink,Align::Right,1,Bold);
+            keyBadge(c,{p.x+width,middle},typing ? Keys::name(game.gamepad ? "Gamepad_FaceButton_Bottom" : "Enter",game.playstation) : game.key(Action::Confirm),Ink);
         } else c.text({p.x+width,middle-.54f*16},state,16,color,Align::Right,1,Bold);
         p.y+=PlayerRow;
     }
@@ -884,7 +1009,7 @@ float invitation(Canvas* c,const Game& game,V2 p,float height) {
         say(game.room.name(call->seat),Room::colors[call->seat],Bold);
     }
     say(eventName(game,*call->plan),Paper,Typeface::Label);
-    if (!call->joined) say(game.gamepad ? "View   Join" : "Enter   Join",Yellow,Bold);
+    if (!call->joined || call->seat==game.room.self) say(std::string(game.key(Action::JoinEvent))+(call->joined ? "   Start now" : "   Join"),Yellow,Bold);
     if (!call->running) {
         x+=textWidth("10",size,Bold);
         if (c) c->text(p+V2{x,.5f*height-.59f*size},std::to_string(int(std::ceil(call->wait))),size,Silver,Align::Right,1,Bold);
@@ -901,8 +1026,9 @@ void invitation(Canvas& c,const Game& game,V2 p,float height,float alpha) {
     if (!call) return;
     const V2 size{invitationWidth(game),height};
     c.glass(p,size,.33f*height,alpha);
-    if (!call->joined) {
+    if (!call->joined || call->seat==game.room.self) {
         c.buttons.push_back({p,size,Action::JoinEvent,-1});
+        c.describe(call->joined ? "Start now" : "Join",{},true);
         if (c.buttons.back().contains(c.pointer)) c.rect(p,size,Paper,.1f,.33f*height);
     }
     invitation(&c,game,p,height);
@@ -922,7 +1048,8 @@ void roomMenu(Canvas& c,const Game& game) {
     const V2 size{width+2*inset,height+2*inset}, origin=(V2{c.width,c.height}-size)*.5f;
     c.glass(origin,size,23,.78f);
     V2 p=origin+V2{inset,inset};
-    c.text(p-V2{0,5},game.codeEntry ? "Join a friend" : "Play together",44,Paper,Align::Left,1,Display);
+    c.title=game.codeEntry ? "Join a friend" : "Play together";
+    c.text(p-V2{0,5},c.title,44,Paper,Align::Left,1,Display);
     // Eight friends leave no space below the panel.
     if (game.noticeTime>0) c.text(p+V2{width,15},game.notice,fit(game.notice,17,width-240,Bold),Amber,Align::Right,1,Bold);
     p.y+=title;
@@ -930,8 +1057,9 @@ void roomMenu(Canvas& c,const Game& game) {
         codeEntry(c,game,p,width);
         return;
     }
+    c.note=coded ? std::string_view(room.code.data(),room.code.size()) : status;
     if (coded) {
-        codeCells(c,p,width,{room.code.data(),room.code.size()});
+        codeCells(c,p,width,c.note);
         p.y+=CodeHeight+18;
     }
     if (people) {
@@ -945,7 +1073,7 @@ void roomMenu(Canvas& c,const Game& game) {
     if (named) {
         const int row=game.nameRow();
         const bool focus=game.nameEntry || game.selection==row;
-        actionButton(c,game,p,width,row,Action::Select,"Name",!focus ? "" : game.gamepad ? "A" : game.nameEntry ? "Enter" : "Space");
+        actionButton(c,game,p,width,row,Action::Select,"Name",!focus ? "" : game.nameEntry ? Keys::name(game.gamepad ? "Gamepad_FaceButton_Bottom" : "Enter",game.playstation) : game.key(Action::Confirm));
         const V2 end=p+V2{width-(focus ? 77.f : 15.f),13};
         c.text(end,game.nameEntry ? *game.nameEntry : room.mine.value_or(""),20,focus ? Ink : Silver,Align::Right);
         c.text(end,cursor(game),20,Ink);
@@ -953,13 +1081,14 @@ void roomMenu(Canvas& c,const Game& game) {
         p.y+=button;
     }
     const auto call=game.invitation();
-    const std::string joining=call ? "Join "+(call->plan->mode ? "Chase" : eventName(game,*call->plan)) : "";
+    const std::string joining=call ? "Join "+(call->plan->mode ? "Chase" : std::string(game.city->courses[call->plan->course].name)) : "";
     for (int i=0;i<int(rows.size());++i) {
         const auto name=[&]()->std::string_view {
             switch (rows[i]) {
             case Action::JoinEvent: return joining;
             case Action::HostRoom: return "Host a game";
             case Action::EnterCode: return "Join a friend";
+            case Action::InviteFriends: return "Invite everyone";
             case Action::CopyCode: return "Copy code";
             case Action::FriendArrows: return "Friend arrows";
             case Action::LeaveRoom: return coded ? "Leave" : "Cancel";
@@ -970,10 +1099,12 @@ void roomMenu(Canvas& c,const Game& game) {
         // The way out and the way back share a line.
         const float split=.54f*width;
         const bool leave=coded && rows[i]==Action::LeaveRoom,half=leave || (coded && rows[i]==Action::Back);
-        actionButton(c,game,p+V2{leave ? split+5 : 0,0},!half ? width : leave ? width-split-5 : split-5,i,Action::Select,name,
-                     !focus ? "" : game.gamepad ? "A" : "Space");
-        if (rows[i]==Action::FriendArrows)
-            c.text(p+V2{width-(focus ? 77.f : 15.f),13},game.friendArrows ? "On" : "Off",20,focus ? Ink : Silver,Align::Right);
+        actionButton(c,game,p+V2{leave ? split+5 : 0,0},!half ? width : leave ? width-split-5 : split-5,i,rows[i],name,
+                     !focus ? "" : game.key(Action::Confirm),rows[i]==(rows[0]==Action::CopyCode ? Action::Back : rows[0]));
+        if (rows[i]==Action::FriendArrows) {
+            const std::string& value=c.buttons.back().value=game.friendArrows ? "On" : "Off";
+            c.text(p+V2{width-(focus ? 77.f : 15.f),13},value,20,focus ? Ink : Silver,Align::Right);
+        }
         if (!half || leave) p.y+=button;
     }
 }
@@ -1036,6 +1167,7 @@ V2 raceMap(Canvas& c,const Game& game,V2 bottomLeft) {
 }
 
 void raceMenu(Canvas& c,const Game& game) {
+    if (game.joining()) return joining(c,game);
     const Race& race=game.race;
     const Course* course=nullptr;
     if (!race.tag()) {

@@ -132,7 +132,7 @@ bool trimRail(const City& city,const Road& road,float side,float& a,float& b) {
     }
     // An open kerb along a deck has no rail. It is longer than any one row.
     for (const auto& gap:road.driveways) {
-        if (road.deck==Deck::Ground || gap.side!=side) continue;
+        if ((road.deck==Deck::Ground && road.kind!=Street::Ridge) || gap.side!=side) continue;
         const float from=gap.s-gap.width*.5f,to=gap.s+gap.width*.5f;
         if (a>=from && b<=to) return false;
         if (a<from) b=std::min(b,from);
@@ -1420,13 +1420,12 @@ void cutting(Geo g,const Road& r,float a,float b,int detail) {
         V3 p=toe(a),q=toe(b);
         V3 highP{p.xy(),6.83f}, highQ{q.xy(),6.83f};
         V3 rim{right(unit(r.tangent(a).xy()))*(side*.48f),0};
-        if (!detail) {
+        if (!detail && !g.mesh.layout) {
             stations(a,b,8,4,[&](float s) {
                 V3 foot=toe(s);
                 float height=highP.z-foot.z;
                 Geo pier=g.local(foot,heading(r.tangent(s).xy()));
-                solidBox(pier,{0,-side*.04f,height*.5f},{.26f,.18f,height},fascia);
-                if (g.mesh.layout) return;
+                pier.box({0,-side*.04f,height*.5f},{.26f,.18f,height},fascia);
                 if (height>1.4f)
                     pier.box({0,-side*.146f,.93f},{.15f,.06f,.19f},lit(0xffbc59,1.3f));
                 // Return the existing pilaster to the recessed face between the two ledges.
@@ -1444,7 +1443,9 @@ void cutting(Geo g,const Road& r,float a,float b,int detail) {
             // The back of the rim reaches the land even at the shallow end.
             p.z=std::min(p.z,highP.z-1.15f);
             q.z=std::min(q.z,highQ.z-1.15f);
-            wallFixture(g,p,q,side*len(rim),highP.z,highQ.z);
+            // Its face lies flush with the front of the pilasters, so that a car slides past them.
+            const V3 front=rim*(-.13f/len(rim));
+            wallFixture(g,p+front,q+front,side*(len(rim)+.13f),highP.z,highQ.z);
             continue;
         }
         walk(g,r,a,b,side,detail);

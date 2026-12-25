@@ -1,5 +1,6 @@
 #pragma once
 #include "NSWorld.h"
+#include <span>
 
 namespace night {
 constexpr float MetersPerFoot=.3048f;
@@ -42,6 +43,8 @@ struct Spec {
 };
 const Spec& spec(Model model);
 float failedRadius(const Spec& s,bool front);
+struct Damage;
+float rollingRadius(const Spec& s,const Damage& d,int i); // What a corner stands on: the tire, a flat one, or the bare hub.
 float engineTorque(const Spec& s,float rpm);
 struct Handling {
     static constexpr int Min=0, Max=200, Step=5, Default=100;
@@ -84,6 +87,7 @@ struct Controls {
     bool directional=false; // Keyboard pedals select direction after stopping.
     bool tilt=false; // Steer is how far a phone is turned, not a share of the car's lock.
     bool stick=false; // Steer is the plain way of a transmitter's stick.
+    bool pad=false,pressed=false; // Steer is the way of a controller's stick, and the thumb on it presses it.
 };
 struct Wheel {
     float spin=0,omega=0,travel=0,load=0,slip=0,slide=0,steer=0;
@@ -96,38 +100,98 @@ struct Damage {
         float depth=0,radius=0,scrape=0;
     };
     std::array<Dent,12> dents{};
+    // What one crash throws about: sparks, dust and shards. They come to rest on the road and lie there for a while.
+    struct Burst {
+        static constexpr float Life=32.f;
+        V3 at{},velocity{}; // World axes. Where the two met, and the car's speed right after.
+        V2 out{},slope{};   // Unit, away from what it hit, and the grade of the road.
+        float ground=0,force=0,age=Life; // Force is the speed lost, m/s.
+        std::uint32_t seed=0;
+        bool head=false,stop=false,window=false; // Whose glass is on the road.
+        bool radiator=false; // It boils dry in Life seconds.
+    };
+    std::array<Burst,4> bursts{};
     // Contact bursts can span many fixed steps and several solver passes.
     float quiet=1, priorLoss=0;
     void strike(const Spec& s,const Frame& body,V3 velocity,V2 arm,V2 inward,
                 float closing,float deltaV,float slide,float span,float scale);
+    void follow(Damage told,const Spec& s,const Frame& body,V3 velocity); // Takes over what another Mac has solved.
     void advance(const Spec& s,const Frame& body,V3 velocity,const City& city,float dt,
                  int road,float yawRate);
     std::array<float,4> wheel{}; // Alignment damage, normalized per corner.
     float powerLoss=0; // Fraction of usable drive torque lost.
     float heat=0, heatEnd=1; // Smoke grows into fire at the damaged end.
-    float transmission(V2 lens) const {
-        float crush=0;
+    static constexpr float WindowDepth=.105f; // Side and rear glass crumbles over a dent this deep.
+    static float darkness(float crush) { return smooth(.038f,.085f,crush); } // Of a lamp bent this far.
+    float crush(V2 p) const {
+        float most=0;
         for (const auto& dent : dents) {
             if (dent.radius<=0) continue;
-            const float weight=sat(1.f-len2(lens-dent.center)/(dent.radius*dent.radius));
-            crush=std::max(crush,dent.depth*weight*weight);
+            const float weight=sat(1.f-len2(p-dent.center)/(dent.radius*dent.radius));
+            most=std::max(most,dent.depth*weight*weight);
         }
-        return 1.f-smooth(.025f,.062f,crush);
+        return most;
+    }
+    float transmission(V2 lens) const { return 1.f-darkness(crush(lens)); }
+    // How a wheel stands on a bent axle, for the eye: pushed back, toed out, with its top leaning in.
+    Frame lame(V2 hub,int i) const {
+        const float bend=revision ? std::max(smooth(.05f,.24f,crush(hub)),smooth(.6f,.95f,wheel[i])) : 0.f, side=hub.y>0 ? 1.f : -1.f;
+        return pose({-.04f*bend*(hub.x>0 ? 1.f : -1.f),0,0},(hub.x>0 ? .16f : .07f)*side*bend,0,-.17f*side*bend);
     }
     bool failed(int i) const { return wheel[i]>=.90f; }
-    static constexpr float panelLife=12.f;
-    float hoodAge=-1, hoodYaw=0, hoodPitch=0, hoodRoll=0, hoodSpin=0;
-    V3 hoodCenter{}, hoodVelocity{};
-    bool detached() const { return hoodAge>=0; }
-    static V3 hoodPivot(const Spec& s) {
+    bool lost(int i) const { return wheel[i]>=1.f; } // Broken off.
+    static constexpr float Lasting=13.9f; // The speed a crash has to take, in m/s, before it costs steering or power.
+    void bend(int i,float into,float crashScale); // A wheel that hit a curb sideways this fast.
+    // Parts that break off, in the order of the messages. Then each one flies, lands and lies on the road for a while.
+    enum Part { Hood, Nose, Tail, Corner, Parts=Corner+4 }; // Nose and tail are the bumpers, and each corner has a wheel.
+    struct Loose {
+        static constexpr float Life=30.f;
+        float hang=0; // Before that: how loose it is, 1 lets go. The sign of a bumper says which end dropped.
+        float age=-1,yaw=0,pitch=0,roll=0,spin=0;
+        V3 center{},velocity{};
+        Frame frame() const { return pose(center,yaw,pitch,roll); } // The axle of a wheel is its Z.
+    };
+    std::array<Loose,Parts> loose{};
+    bool detached(int part=Hood) const { return loose[part].age>=0; }
+    bool lying(int part) const { return detached(part) && loose[part].age<Loose::Life; }
+    bool open() const { return detached() || loose[Hood].hang!=0; } // The engine bay shows.
+    // A bumper is everything ahead of the wheel arch and below the lamps.
+    static V2 bumperEdge(const Spec& s,int part) {
+        const bool front=part==Nose;
+        return {std::min(.5f*s.wheelbase+(front ? s.frontRadius : s.rearRadius),.5f*s.length-.25f),(front ? s.head : s.stop).z-.07f};
+    }
+    static V3 pivot(const Spec& s,int part) {
+        if (part>=Corner) {
+            const int i=part-Corner;
+            return {(i<2 ? .5f : -.5f)*s.wheelbase,(i%2 ? .5f : -.5f)*s.track,i<2 ? s.frontRadius : s.rearRadius};
+        }
+        if (part!=Hood) return {(part==Nose ? 1.f : -1.f)*(.5f*s.length-.20f),0,.5f*bumperEdge(s,part).y+.06f};
         return s.panelHalf.x>0 ? s.panelCenter : V3{.326f*s.length,0,.526f*s.height};
     }
-    Frame hood(const Spec& s) const {
-        Frame f=pose(hoodCenter,hoodYaw,hoodPitch,hoodRoll);
-        f.origin-=f.vector(hoodPivot(s));
+    Frame panel(const Spec& s,int part) const {
+        Frame f=loose[part].frame();
+        if (part>=Corner) return {f.origin,f.x,f.z,-f.y};
+        f.origin-=f.vector(pivot(s,part));
         return f;
     }
     std::uint32_t revision=0;
+    bool live() const { return revision || std::any_of(bursts.begin(),bursts.end(),[](const Burst& b) { return b.age<Burst::Life; }); }
+    void repair() { const auto lying=bursts; *this={}; bursts=lying; } // The shards stay on the road.
+};
+// Whoever rides a motorcycle, once it has thrown them off. In the saddle it carries them.
+struct Rider {
+    static constexpr int Joints=15,Parts=13;
+    using Pose=std::array<V3,Joints>; // Hips, shoulders, head, elbows, wrists, knees, ankles and toes. Left before right, in the world.
+    Pose at{},velocity{};
+    V3 blow{}; // Speed that the motorcycle just lost and they have not yet.
+    float time=-1,down=-1,rest=0; // Seconds since the throw, since they first touched something, and of lying still.
+    int road=-1;
+    bool free=false; // The gas was let go since.
+    V2 sway{},swayRate{}; // How far a small hit has bent them forward and to the right in the saddle, in radians.
+    float foot=0; // How far one foot is down at a stop, up to 1. The left one is negative.
+    bool off()const{return time>=0;}
+    bool loose()const{return off() || foot!=0 || len2(sway)>0;} // Not in the usual pose.
+    bool done(bool hurry)const{return rest>(hurry ? .3f : .6f) || time>(hurry ? 1.6f : 3.f);} // Time to get back on.
 };
 struct Vehicle {
     static constexpr float ShiftHold=.35f; // Seconds locked in the new ratio after torque returns.
@@ -140,6 +204,7 @@ struct Vehicle {
     bool spent=false; // The bottle ran dry while the button was held.
     float clean=0; // Seconds since this car last touched anything.
     float pushing=0; // Above 0 while the car leans on another one, and a moment longer.
+    float pressed=0; // How hard the car has leaned on a rail or wall in the last seconds, as the speed that took, m/s.
     struct Earning { float drift=0,wake=0,air=0; } earning{}; // Nitro on its way into the bottle, and seconds in the air.
     float columnAngle=0,columnRate=0; // Filtered rack pose for the driver animation.
     float rpm=0,shiftTime=0,aero=0,skid=0,impact=0,accelDemand=0,brakeDemand=0;
@@ -170,6 +235,7 @@ struct Vehicle {
     float freeTime=-1,restTime=0;
     bool tumbling=false;
     V3 angularMomentum{};
+    Rider rider{}; // A motorcycle that tumbles or falls into the water has lost them.
     bool freeMotion() const {return freeTime>=0;}
     Frame body()const{return pose(p+Up*heave,yaw,pitch,roll);}
 };
@@ -186,12 +252,21 @@ struct Knock {
     }
 };
 void takeKnock(Vehicle& v,const Knock& knock); // One that was solved elsewhere.
+V2 bodyKick(const Spec& s,V2 f,float height,V2 delta); // What a blow this far above the mass center does to the pitch and roll rates.
+// A tire rolls up a curb, but one that slides into it sideways is held at the ground while the body goes on. That takes
+// speed, tips the car over the held wheels (a roll rate) and can bend them. Reports whether wheel i is held in this step.
+bool catchCurb(const City& city,const Spec& s,V3 p,float yaw,int road,V2 velocity,float yawRate,int i,float dt,Knock& knock,float& tip);
 V3 spinOf(const Vehicle& v); // Angular velocity in world axes.
 void turnBody(Frame& b,V3 delta); // Rotate by a small vector of radians in world axes.
 void storeAxes(Vehicle& v,const Frame& b,V3 omega);
+void startTumble(Vehicle& v);
 void beginFlight(Vehicle& v,const Vehicle& previous,const City& city);
 void advanceFlight(Vehicle& v,const City& city,const Controls& controls,float dt);
 Vehicle spawnVehicle(Model model,const Spawn& where);
+Rider::Pose saddlePose(const Vehicle& v); // Of a motorcycle with its rider on it.
+// NSRider.cpp. One step after the contacts: whether a blow throws them, and where they are if one has.
+void ride(Vehicle& v,const Vehicle& previous,const City& city,std::span<const std::pair<Footprint,V3>> solids,float dt,bool ours=true);
+std::array<Frame,Rider::Parts> riderFrames(const Rider::Pose& at);
 // Extra bite in corners once the steering setting passes the real car.
 inline float streetBite(float rack) {
     return lerp(1.f,1.45f,sat((rack-1.f)/.6f));
@@ -222,7 +297,8 @@ float leanLimit(const Spec& s,const Handling& handling,float speed,float wet,flo
 float brakeLimit(const Spec& s,const Handling& handling,float speed,float wet);
 float driveLimit(const Spec& s,const Handling& handling,float speed,float wet);
 float tiltTravel(float turned);
-float stickSteer(const Spec& s,float speed,float pushed);
+float stickSteer(const Spec& s,float pushed);
+float padSteer(const Spec& s,float pushed,bool drifting=false);
 float tiltSteer(const Spec& s,const Handling& handling,float speed,float wet,float turned,float slope=0);
 Spec tuned(const Spec& own,const Handling& handling); // The car as it drives with these settings.
 void integrateVehicle(Vehicle& v,const Controls& controls,const City& city,float dt,float wet=1.f,const Handling& handling={});
@@ -234,6 +310,10 @@ struct TrafficCar {
     V3 p{},velocity{};
     double travelMeters=0; // Longitudinal travel, continuous across connectors and stops.
     V3 stance{}; // Pitch, roll and height of the body on its springs, only out of the lane.
+    V2 rock{}; // Pitch and roll rates after a blow, until the springs have calmed down.
+    bool stranded() const {return hold<0 && arcLength==0 && !link.backing && damage.revision;} // Stands where a crash left it, with its hazard lights on.
+    bool rolled() const {return std::abs(stance.y)>.6f;} // Off its wheels, on the way to its side or its roof.
+    static constexpr float Bumper=-.16f; // Where others hit it, from the mass center.
     struct { V3 p{},stance{}; float yaw=0,pitch=0,steer=0; double travelMeters=0; } previous{}; // Before the last step.
     std::uint32_t color=0;
     int style=0;
@@ -260,11 +340,12 @@ struct TrafficCar {
         0xdeddd6,0x2b3741,0x953735,0x949994,0x223c57,0x274846,0xb4aca2,0x494749,0xebe8de,0xf5b32e
     };
     const Spec& chassis()const;
-    bool flatAtMount(int mount) const {
+    static constexpr int corner(int mount) {
         // The chassis model lays out each side rear first, left before right.
         constexpr int corners[]{2,0,3,1};
-        return damage.failed(corners[mount]);
+        return corners[mount];
     }
+    bool flatAtMount(int mount) const { return damage.failed(corner(mount)); }
     float halfLength()const;
     float halfWidth()const;
     float height()const;
@@ -306,12 +387,14 @@ struct Traffic {
         int limit=0;
         bool fresh=false; // As populateNearby.
         const Course* course=nullptr; // Of the race they drive.
+        bool barricades=false; // Whether it has them.
     };
     std::vector<Guest> guests{};
     int seat=0; // This Mac's place in the room. Zero drives the street.
     double clock=0; // The room's.
     int turn=0; // Whose street is next to get a car.
     float decisionClock=0;
+    const Course* fenced=nullptr; // The course whose barricades stand.
     bool populateNearby=false; // A camera cut shows a new street, so cars may stand anywhere in it.
     void tick(const City& city,Vehicle& player,double time,float dt,int limit,V3 previousPlayer,Race* grid=nullptr);
     // The same for a guest, who only drives the cars they ran into.
@@ -322,5 +405,5 @@ struct Traffic {
     // For a racer who resets: street cars that stand on the course within 60 m go, unless somebody else sees them or is close.
     void clearJam(const Course& course,const Vehicle& player,const Vehicle& racer);
 };
-bool makeRepairRoom(Vehicle& v, const Vehicle& previous, const City& city, const Traffic& traffic, bool& syncPose);
+bool makeRepairRoom(Vehicle& v, const Vehicle& previous, const City& city, const Traffic& traffic, bool& syncPose, const Course* fenced = nullptr);
 } // namespace night

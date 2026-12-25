@@ -84,16 +84,33 @@ bool clearForRival(const Game& game,const Race::Rival& rival,const Spawn& spawn)
     return true;
 }
 
+// Sets a standing vehicle rolling, in the gear for this speed.
+void roll(Vehicle& v,float speed) {
+    const Spec& s=spec(v.model);
+    const auto revs=[&] {return speed/s.rearRadius*s.finalDrive*s.ratios[v.gear-1]*60/Tau;};
+    while (v.gear<int(s.ratios.size()) && s.ratios[v.gear]>0 && revs()>.8f*s.redline) ++v.gear;
+    for (int i=0;i<4;++i) v.wheels[i].omega=speed/(i<2 ? s.frontRadius : s.rearRadius);
+    v.velocity={dir(v.yaw)*speed,0};
+}
+
+// After the same crash a car would long be driving again. Whoever gets back on a motorcycle has the speed that it would have by now.
+float regained(const Vehicle& v,float most) {return v.rider.off() ? std::min(most,len(v.velocity.xy())+9*v.rider.time) : 0.f;}
+
 // Puts a driver back on the road with the car as new, if there is room.
 bool rejoin(Game& game,Race::Rival& r,const Spawn& spawn) {
     if (!clearForRival(game,r,spawn)) return false;
-    const float charge=r.car.nitro;
+    const float charge=r.car.nitro,speed=regained(r.car,20);
+    Damage damage=r.car.damage;
+    damage.repair();
     r.car=spawnVehicle(r.car.model,spawn);
     r.car.nitro=charge;
+    r.car.damage=damage;
+    if (speed>0) roll(r.car,speed);
     ++r.cuts;
     integrateVehicle(r.car,{},*game.city,FixedDt,game.weather.wet);
     r.previous=r.car;
-    r.speed=r.blocked=0;
+    r.speed=speed;
+    r.blocked=0;
     return true;
 }
 
@@ -190,15 +207,23 @@ bool chaseLane(Game& game,Race::Rival& r,V3 middle,int reach,const std::function
 
 namespace {
 
+// Nobody drives a motorcycle that has thrown its rider off.
+void slideOn(Game& game,Race::Rival& r,float dt) {
+    const V3 from=r.car.freeMotion() ? r.car.body().origin : r.car.p;
+    advanceFlight(r.car,*game.city,{},dt);
+    constrainVehicle(r.car,*game.city,from,dt,&game.traffic.broken);
+}
+
 // Whatever has stopped the opponent in a Chase, it drives on within four seconds. The driver tries first.
 // Then the nearest free lane takes it, without a gain for the opponent.
 void recoverChaser(Game& game,Race::Rival& r,float dt) {
     Race& race=game.race;
     if (race.ending() || race.elapsed<r.reaction) return;
+    if (r.car.tumbling && !r.car.rider.done(true)) return;
     const V3 player=game.player.p;
     const bool hunting=race.mode==Race::Mode::Escape,sunk=r.car.overboard;
     // On its side or on the way down from a deck, no driver can do anything any more. Only the body falls, on its springs.
-    const bool lost=!sunk && (!(std::abs(r.car.roll)<1.2f) || r.car.heave<-5.f);
+    const bool lost=!sunk && (r.car.tumbling || !(std::abs(r.car.roll)<1.2f) || r.car.heave<-5.f);
     // Rocking to and fro is no headway, coming round is. Crawling only counts in part.
     if (!sunk && !lost && (len2(r.car.p-r.headway.p)>8.f*8.f || std::abs(wrapAngle(r.car.yaw-r.headway.yaw))>1.f)) {
         r.headway={r.car.p,r.car.yaw,r.car.road};
@@ -229,11 +254,11 @@ void recoverRival(Game& game,Race::Rival& r,float dt) {
     Race& race=game.race;
     if (race.tag()) {recoverChaser(game,r,dt);return;}
     if (r.progress.finish>0 || race.ending() || race.elapsed<r.reaction) return;
-    const bool sunk=r.car.overboard;
-    if (sunk) {
+    if (r.car.overboard || r.car.tumbling) {
         // The water has it for one second, as it has the player. With no room on the road, look again in a moment.
-        r.blocked=r.car.waterTime<1.f ? 0.f : r.blocked-dt;
-        if (r.car.waterTime<1.f || r.blocked>0) return;
+        const bool wait=r.car.overboard ? r.car.waterTime<1.f : !r.car.rider.done(true);
+        r.blocked=wait ? 0.f : r.blocked-dt;
+        if (wait || r.blocked>0) return;
         r.blocked=.25f;
     } else {
         // Give the driver time to steer around or reverse out first. Standing counts in full, creeping less,
@@ -438,11 +463,23 @@ Race Race::fresh() const {
     next.skill=skill;
     next.ghost.on=ghost.on;
     next.repair=repair;
+    next.barricades=barricades;
     next.head=head;
     next.traffic=traffic;
     next.chaseTraffic=chaseTraffic;
     next.duration=duration;
     next.company=company;
+    next.friends=friends;
+    return next;
+}
+
+Race Race::anew() const {
+    Race next=fresh();
+    next.mode=mode;
+    next.origin=origin;
+    next.course=course;
+    next.choice=choice;
+    next.paint=paint;
     return next;
 }
 
@@ -458,7 +495,8 @@ void Game::nextRace(int course,int skill) {
     const int here=race.course,level=race.skill;
     race.course=course;
     race.skill=skill;
-    startRace(course!=here);
+    if (shared()) roomRequest(false,course!=here);
+    else startRace(course!=here);
     // In a room the race on screen may go on until everyone is home.
     if (race.finished()) {
         race.course=here;
@@ -467,7 +505,7 @@ void Game::nextRace(int course,int skill) {
 }
 
 void Game::restartRace() {
-    if (room.together() && race.event) roomRequest(true,false);
+    if (shared()) roomRequest(true,false);
     else startRace();
 }
 
@@ -520,20 +558,15 @@ Controls Game::rollOut(const Vehicle& car) const {
 void Game::startRace(bool intro) {
     if (!race.tag() && (race.course<0 || race.course>=int(city->courses.size()) ||
                         city->courses[race.course].checkpoints.empty())) return;
-    if (room.together() && room.members!=1u<<room.self) {
-        roomRequest(false,intro);
-        return;
-    }
+    if (race.event) roomQuit();
     // Preserve setup across restarts, reset the entire simulation and split history.
-    Race next=race.fresh();
-    next.mode=race.mode;
-    next.origin=race.origin;
-    next.course=race.course;
-    next.choice=race.choice;
+    Race next=race.anew();
+    next.company=0;
     next.active=true;
     next.again=!intro;
     next.elapsed=next.ready()-(intro ? Race::Intro : 0.f);
     lineUp(std::move(next));
+    roomOffer(intro);
 }
 
 // Every car keeps its own performance, so line up the ones closest to this one's pace on the course, each course in
@@ -561,15 +594,17 @@ std::vector<Model> Game::opponents(int course,Model model,int skill) const {
     return grid;
 }
 
-void Game::lineUp(Race next,const Spawn& box) {
+void Game::lineUp(Race next,const Spawn& box,bool late) {
     race=std::move(next);
+    theirs.reset();
     player.nitro=0; // Whoever joins later starts with nothing as well.
     moments={};
     screen=Screen::Drive;
     selection=0;
     pauseSelection=-1;
     noticeTime=0;
-    clearStreet();
+    // A hunter who comes from where they are sees no cut.
+    if (!race.event || !race.tag() || box.road>=0 || streetOf(room.self)!=myStreet) clearStreet(late);
     tireTrails={};
     const int id=race.course;
     const Model model=race.choice;
@@ -577,9 +612,10 @@ void Game::lineUp(Race next,const Spawn& box) {
     if (race.tag() && race.event) {
         const auto& foe=race.rivals[race.foe];
         const Vehicle& runner=race.mode==Race::Mode::Escape ? player : foe.car;
-        const bool late=race.mode==Race::Mode::Chase && foe.feed.time>=0; // The runner is on the move already.
+        const bool running=race.mode==Race::Mode::Chase && foe.feed.time>=0; // The runner is on the move already.
         if (box.road>=0) setVehicle(model,box);
-        race.line=startLine(*city,runner.model,late || runner.road<0 ? race.origin : Spawn{runner.p,runner.yaw,runner.road});
+        else if (player.model!=model) swapVehicle(model);
+        race.line=startLine(*city,runner.model,running || runner.road<0 ? race.origin : Spawn{runner.p,runner.yaw,runner.road});
         for (auto& r:race.rivals) {
             if (!r.here || r.feed.time>=0) continue;
             integrateVehicle(r.car,{},*city,FixedDt,weather.wet);
@@ -664,7 +700,7 @@ void Game::exitRace() {
     clearStreet();
     screen=Screen::Drive;
     selection=0;
-    setVehicle(player.model,entry);
+    setVehicle(ownModel,entry);
     noticeTime=0;
 }
 
@@ -677,8 +713,10 @@ static void putBack(Game& game,const Spawn& spawn) {
 
 void Game::chaseRecover() {
     const Spawn local=waypoint(player.p.xy(),player.road);
+    const float speed=regained(player,20);
     // A viaduct overhead can be closer in plan than the street below it.
     putBack(*this,local.road>=0 && std::abs(local.p.z-player.p.z)<8 ? local : lastRoad);
+    if (speed>0) {roll(player,speed);previous=player;}
     for (auto& r:race.rivals) r.reroute=0;
     needResetRelease=true;
 }
@@ -699,6 +737,7 @@ void Game::chaseStep(float dt) {
         rival.previous=rival.car;
         if (adrift(*city,rival.car)) enterWater(rival.car);
         if (rival.car.overboard) advanceOverboard(rival.car,dt);
+        else if (rival.car.tumbling) slideOn(*this,rival,dt);
         else if (race.finished() || rival.progress.finish>0) {
             // Both vehicles keep their solved velocity and angular impulse from
             // the contact, then pull up.
@@ -750,7 +789,9 @@ void Game::raceRecover() {
     progress.distance=lapStart+s;
     // On a race track wait at the bottom of the banking, out of the way of the pack.
     const Hit axis=course.at(s);
+    const float speed=regained(player,std::min(35.f,course.targetSpeed(s)));
     putBack(*this,gridPoint(*city,course,s,course.closed() && s>0 ? std::copysign(axis.halfWidth-2.f,axis.bank) : 0.f));
+    if (speed>0) {roll(player,speed);previous=player;}
     traffic.clearJam(course,player,player);
     if (room.guest()) ++room.street[0].round; // The host clears it too, and tells what is left.
     race.missedTime=0;
@@ -764,12 +805,7 @@ void Game::raceRoll(float distance,float speed) {
     race.player.count(course,race.elapsed);
     const float s=distance-float(race.player.splits.size())*course.length();
     setVehicle(player.model,gridPoint(*city,course,s,gridColumn(course)));
-    const Spec& own=spec(player.model);
-    speed=std::min(speed,course.targetSpeed(s));
-    const auto revs=[&] {return speed/own.rearRadius*own.finalDrive*own.ratios[player.gear-1]*60/Tau;};
-    while (player.gear<int(own.ratios.size()) && own.ratios[player.gear]>0 && revs()>.8f*own.redline) ++player.gear;
-    for (int i=0;i<4;++i) player.wheels[i].omega=speed/(i<2 ? own.frontRadius : own.rearRadius);
-    player.velocity={dir(player.yaw)*speed,0};
+    roll(player,std::min(speed,course.targetSpeed(s)));
     previous=player;
     rank(race);
 }
@@ -783,6 +819,14 @@ void Game::raceStep(float dt) {
     race.quietest=std::min(race.quietest,race.density());
     for (auto& r:race.rivals) if (!r.remote()) r.previous=r.car;
     if (race.skill>Race::Off) advanceRivals(*this,dt);
+    for (auto& r:race.rivals) if (!r.remote() && r.here && r.car.tumbling) {
+        slideOn(*this,r,dt);
+        auto& at=r.progress.distance;
+        const V2 along=unit(c.at(c.circuit && at>=length ? std::fmod(at,length) : at).tangent.xy()),move=(r.car.p-r.previous.p).xy();
+        at+=dot(along,move);
+        r.offset+=cross(along,move);
+        r.speed=len(r.car.velocity.xy());
+    }
     raceContacts(previous.freeMotion() ? previous.body().origin : previous.p,dt);
     raceTrace();
     for (auto& r:race.rivals) {

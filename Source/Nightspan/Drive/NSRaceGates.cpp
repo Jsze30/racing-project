@@ -51,6 +51,28 @@ bool besideLens(const Geo& sign,V3 eye,float width) {
            std::abs(dot(d,sign.frame.z)-2.f)<2.5f;
 }
 
+// The brackets and noses at both ends of the box to stop in.
+void padEnds(Geo g,const auto& point) {
+    for (float end:{-1.f,1.f}) {
+        auto p=[&](float x,float y){return point(end*x,end*y);};
+        g.quad(p(1.2f,-1.2f),p(3.25f,-1.2f),p(3.25f,-.97f),p(1.2f,-.97f),enamel);
+        g.quad(p(1.2f,.97f),p(3.25f,.97f),p(3.25f,1.2f),p(1.2f,1.2f),enamel);
+        g.quad(p(3.25f,-1.2f),p(3.85f,-.82f),p(3.85f,.82f),p(3.25f,1.2f),enamel);
+        g.quad(p(4.09f,-.8f),p(4.28f,-.68f),p(4.28f,.68f),p(4.09f,.8f),enamel);
+    }
+}
+
+// On a garage's floor, with its icon the right way up for whoever drives in.
+void garagePad(Geo g,const Spawn& pad,V3 eye) {
+    if (len2(pad.p-eye)>105.f*105.f) return;
+    Geo floor=g.local(pad.p,pad.yaw);
+    padEnds(floor,[](float x,float y) {return V3{x,y,inkLift};});
+    constexpr float unit=2.4f/240;
+    const auto at=[&](V2 p) {return V3{(118.5f-p.y)*unit,(p.x-128)*unit,inkLift};};
+    floor.tri(at(GarageRoof[0]),at(GarageRoof[1]),at(GarageRoof[2]),enamel);
+    for (const auto& [a,b]:GarageWalls) floor.quad(at(a),at({b.x,a.y}),at(b),at({a.x,b.y}),enamel);
+}
+
 void entryPad(Geo g,const City& city,const Spawn& pad,V3 eye) {
     if (pad.road<0 || len2(pad.p-eye)>185.f*185.f) return;
     const Hit hit=city.sample(pad.p,pad.road);
@@ -70,13 +92,7 @@ void entryPad(Geo g,const City& city,const Spawn& pad,V3 eye) {
         auto point=[&](float x,float y) {
             return road.surface(hit.s+x,lane+y)+Up*inkLift;
         };
-        for (float end:{-1.f,1.f}) {
-            auto p=[&](float x,float y){return point(end*x,end*y);};
-            g.quad(p(1.2f,-1.2f),p(3.25f,-1.2f),p(3.25f,-.97f),p(1.2f,-.97f),enamel);
-            g.quad(p(1.2f,.97f),p(3.25f,.97f),p(3.25f,1.2f),p(1.2f,1.2f),enamel);
-            g.quad(p(3.25f,-1.2f),p(3.85f,-.82f),p(3.85f,.82f),p(3.25f,1.2f),enamel);
-            g.quad(p(4.09f,-.8f),p(4.28f,-.68f),p(4.28f,.68f),p(4.09f,.8f),enamel);
-        }
+        padEnds(g,point);
         const V3 first=point(-1.2f,-1.2f);
         checks(g,first,(point(1.2f,-1.2f)-first)/3,(point(-1.2f,1.2f)-first)/4,3,4,enamel);
     }
@@ -262,10 +278,14 @@ Portal portalAt(const City& city,const Hit& mark,bool stripe) {
             const float sign=i ? 1.f : -1.f;
             bool stands=false;
             const V3 edge=road.surface(s,sign*travel*road.halfWidth);
-            const auto at=[&](float out) {return edge+V3{side*(sign*out),0};};
+            const bool foot=oval && sign*travel<0; // Of the banking, where the road levels out into the apron.
+            const auto at=[&](float out) {
+                const V3 p=edge+V3{side*(sign*out),0};
+                return foot ? V3{p.xy(),city.landHeight(p.xy())} : p;
+            };
             // Where another road still shares the pavement, span that as well.
             // On the oval, stand behind the outer wall and inside the apron.
-            float shared=!oval ? 0 : sign*travel>0 ? speedway::OuterWall+speedway::WallDepth-road.halfWidth : speedway::Apron-road.halfWidth;
+            float shared=!oval ? 0 : foot ? speedway::Apron-road.halfWidth : speedway::OuterWall+speedway::WallDepth-road.halfWidth;
             while (shared<30 && drivable(city,road,at(shared+.4f))) shared+=.5f;
             // Over a narrow street the frame spans the free ground on both sides, too.
             if (kerb) while (road.halfWidth+shared<8.f && standsClear(city,at(shared+1.2f),.6f) &&
@@ -280,7 +300,8 @@ Portal portalAt(const City& city,const Hit& mark,bool stripe) {
         const float width=portal.right-portal.left;
         clear&=roomForBeam(city,centre,unit(road.tangent(s).xy()),.5f*width);
         const V3 y=unit(feet[1]-feet[0]),x=unit(cross(y,Up));
-        portal.frame={centre,x,y,cross(x,y)};
+        // The banking lies in a hollow, so there the beam keeps its height over the line between the feet.
+        portal.frame={oval ? lerp(feet[0],feet[1],-portal.left/width) : centre,x,y,cross(x,y)};
         const float worth=clear ? width : 0.f;
         if (worth>best+.4f) {best=worth;result=portal;}
         if (clear && road.halfWidth>=8.f) break;
@@ -565,6 +586,7 @@ void raceGeometry(Mesh& out,const Game& game,V3 eye) {
     Geo g{out};
     if (!race.active) {
         for (const Course& course:city.courses) entryPad(g,city,course.pad,eye);
+        for (const Garage& garage:GaragePads) garagePad(g,garage.pad,eye);
         return;
     }
     if (race.tag()) {

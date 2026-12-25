@@ -881,8 +881,15 @@ void park(Geo g,const Cell& cell,int detail) {
     for (int i=-2;i<=2;++i) {
         const V3 p{Lake+V2{15.f*i,0},Shelf+.1f};
         const float h=9.f-2.2f*std::abs(i);
-        g.cone(p,p+Up*h,.34f,.05f,lit(0xbfeeff,1.6f),6,false);
-        g.cone(p+Up*(h*.55f),p+Up*h,1.1f,.1f,{0xbfeeff,.5f,0,.32f,Surface::Spill},7,false);
+        const Geo jet{g.mesh,pose(p,float(i))};
+        const auto spout=[](float body,float opacity) {return torn(0xd4f0ff,3.6f,opacity,body,3.6f);};
+        // Up in the middle, over the top and down around it, thinner all the way.
+        sleeve(jet,std::array<std::pair<V2,Mat>,4>{{{{.12f,0},spout(1,.95f)},{{.20f,.5f*h},spout(.95f,.9f)},{{.34f,.85f*h},spout(.75f,.8f)},{{.40f,h},spout(.3f,.7f)}}},detail==2 ? 5 : 8,{2,.22f});
+        sleeve(jet,std::array<std::pair<V2,Mat>,5>{{{{.18f,.90f*h},spout(.5f,.8f)},{{.60f,.97f*h},spout(.72f,.7f)},{{1.05f,.80f*h},spout(.55f,.6f)},{{1.45f,.45f*h},spout(.40f,.5f)},{{1.70f,.03f*h},spout(.24f,.4f)}}},detail==2 ? 6 : 12,{4,.22f});
+        if (detail<2) {
+            const auto foam=[](float body) {return torn(0xd4f0ff,3.4f,.75f,body,-1.7f);};
+            sleeve(jet,std::array<std::pair<V2,Mat>,3>{{{{.1f,.012f},foam(.9f)},{{1.6f,.012f},foam(.7f)},{{3.1f,.012f},foam(0)}}},12,{5,.5f});
+        }
         if (detail<2) lightPool({g.mesh,pose(p,0)},8,0x8fe4ff,.5f,14);
     }
 }

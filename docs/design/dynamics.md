@@ -57,6 +57,8 @@ Sweep each suspension axis against resident roads, reject normals over 60° from
 For corner mass M from static load, use k = M(2πf)² and c = 2ζ√(kM) with ζ = 0.44 in bump and 0.70 in rebound for cars and 0.68 for bikes.
 Measure compression x from full extension, set static compression x₀ = 0.090 m for cars or 0.037 m for bikes and allow another 0.085 m of bump travel.
 Compute normal load as `max(0, Mg + k(x−x₀) + c ẋ + 4k b²/0.020)` with b = clamp(x−x₀−0.065, 0, 0.034) for cars and at most 0.020 for bikes, deriving compression speed from relative patch velocity.
+On the Speedway, once a wheel has used up its travel and the bump stop, let the frame carry the rest of the climb, without giving the tire more grip.
+On any bank outside the city, count the height of the mass square to the road when the game takes away part of a car's tipping, so full steering lock cannot roll it over.
 Carry 30% of longitudinal load transfer through the links instead of the springs, but only 6% on a braking bike so its fork dives.
 For grounded car pairs add `clamp(Kbar(xL−xR), −FzL, FzR)` to left load and subtract it from right load.
 Apply each full patch force at its contact position and sum `τ = Σ(r × force)` about the mass center.
@@ -111,4 +113,11 @@ Fade balance torque and direct steering out with smoothstep from 2 to 7 m/s, dis
 Request `a = steer × g × min(tan(leanLimit), 0.9μ)` using the weaker contact and lean limits of 45° for Kite and 39° for Wraith.
 Rate-limit target lean `atan(a/g)` to 112°/s on Kite and 102°/s on the others, scaled in from 10 to 28 m/s by `(260/m)^0.6` and a gyroscopic factor falling from 0.80 to 0.58 at 60 m/s, and blend toward `δ = atan(Lg tan φ/max(speed²,4)) − 0.14(target−φ) + 0.035φ̇` capped at ±12°.
 A right input should briefly steer left, roll right and settle near 34° at 20 m/s on a level 60 m bend with sufficient grip.
+Throw the rider off once a crash takes more than 13.9 m/s, scaled by the square root of Crash damage, or once the motorcycle lies on its side.
+Without a rider it tumbles until somebody gets back on, and it never stands up by itself.
+Move the rider as 15 joints with the weight of a body, bones of fixed length, joints that only bend as far as real ones and leather that grips the road with 0.66.
+Let muscles pull toward a pose without any force from outside: arms that circle in the air, hands between the head and the ground from 0.55 s before it, tucked in at speed, spread out while sliding, then loose.
+Put the rider back in the saddle 0.6 s after coming to rest and at most 3 s after the throw.
+In an event wait 0.3 s and at most 1.6 s, and give back the speed that the same crash would have left a car by then: what the motorcycle still has and 9 m/s for each second, up to 35 m/s in a race and 20 m/s in a Chase.
+Let a smaller hit bend the rider's upper body by up to 26° on a spring, and put a foot down below 0.5 m/s until the motorcycle passes 1.2 m/s, both only as a picture that moves no motorcycle.
 Interpolate fork travel, wheels, bars and body pose from the same snapshots so wet-line reversals pass through neutral and downhill braking shows nose dive before camera recovery.

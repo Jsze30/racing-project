@@ -16,29 +16,50 @@ float Transmitter::scaled(long value, long low, long high, int bits) {
     return sat(float(value-low)/float(std::max(1l,high-low)));
 }
 
+// Where each of the channels 1 to 7 is. The cable has them in order from X on, an ExpressLRS module has 5 and 6 on Z and Rz
+// and 3 and 4 on Rx and Ry, and from version 4 on 3 and 4 on Ry and Rz and 6 on Rx. Only version 3 writes its name out.
+static std::array<int,7> channels(const std::string& name, std::span<const int> usages) {
+    std::array<int,7> order{0x30,0x31,0x32,0x33,0x34,0x35,0x36};
+    if (name.starts_with("ExpressLRS")) order = {0x30,0x31,0x33,0x34,0x32,0x35,0x36};
+    else if (name.find("LRS")!=std::string::npos) order = {0x30,0x31,0x34,0x35,0x32,0x33,0x36};
+    for (int& usage : order) {
+        const auto found = std::ranges::find(usages,usage);
+        usage = found==usages.end() ? -1 : int(found-usages.begin());
+    }
+    return order;
+}
+
 bool Transmitter::guess(std::span<const int> usages) {
     layout = {};
-    const auto at = [&](int usage) {
-        const auto found = std::ranges::find(usages,usage);
-        return found==usages.end() ? -1 : int(found-usages.begin());
-    };
-    // Channels one to four are roll, pitch, throttle and yaw. The cable has the last two on Z and Rx, an ExpressLRS module
-    // on Rx and Ry, and from version 4 on Ry and Rz. Only version 3 writes its name out.
-    const int third = name.starts_with("ExpressLRS") ? 0x33 : name.find("LRS")!=std::string::npos ? 0x34 : 0x32;
-    const int roll=at(0x30), pitch=at(0x31), throttle=at(third), yaw=at(third+1);
+    const auto [roll,pitch,throttle,yaw,handbrake,nitro,back] = channels(name,usages);
     if (std::min({roll,pitch,throttle,yaw})<0) return false;
-    // A throttle stick that springs back is both pedals. One that stays where it is put is the gas, and the other stick brakes.
-    const bool springs = std::abs(now[throttle]-.5f)<.06f;
     layout[Steering] = {roll,.5f,1,0};
-    layout[Gas] = {throttle,springs ? .5f : 0.f,1};
-    layout[Brake] = {springs ? throttle : pitch,.5f,0};
-    layout[Handbrake] = {yaw,.5f,0};
-    layout[Nitro] = {yaw,.5f,1};
+    layout[Gas] = {throttle,.5f,1};
+    layout[Brake] = {throttle,.5f,0};
+    // A channel without a switch stays in the middle, which is not enough to press anything.
+    layout[Handbrake] = {handbrake,0,1};
+    layout[Nitro] = {nitro,0,1};
+    layout[LookBack] = {back,0,1};
     if (axes+1<int(now.size())) {
         layout[Reset] = {axes,0,1};
         layout[Camera] = {axes+1,0,1};
     }
     return true;
+}
+
+void Transmitter::adopt(const Layout& saved, std::span<const int> usages) {
+    const auto [roll,pitch,throttle,yaw,handbrake,nitro,back] = channels(name,usages);
+    const auto was = [&](int use, const Input& input) { return saved[use]==input; };
+    const bool pedals = was(Gas,{throttle,0,1}) && was(Brake,{pitch,.5f,0});
+    const std::array untouched{false,pedals,pedals,was(Handbrake,{yaw,.5f,0}),was(Nitro,{yaw,.5f,1}),true,false,false};
+    const Layout fresh = std::exchange(layout,saved);
+    for (int use=0; use<Count; ++use) {
+        if (!untouched[use]) continue;
+        // Never on something its driver uses for another job.
+        bool taken = false;
+        for (int other=0; other<Count; ++other) taken |= !untouched[other] && saved[other].index>=0 && saved[other].index==fresh[use].index;
+        if (!taken) layout[use] = fresh[use];
+    }
 }
 
 float Transmitter::amount(int use) const {
@@ -47,8 +68,9 @@ float Transmitter::amount(int use) const {
     const float off = now[input.index]-input.rest;
     const bool across = off*(input.full-input.rest)<0;
     if (across && use!=Steering) return 0;
-    // No stick comes back to the very same place, and none reaches its corner every time.
-    const float dead = use==Steering ? .006f : .02f;
+    // No stick comes back to the very same place, and none reaches its corner every time. Gas and brake on one stick that
+    // does not spring back need a middle that a thumb can find.
+    const float dead = use==Steering ? .006f : layout[Gas].index==layout[Brake].index ? .05f : .02f;
     const float way = sat((off/((across ? input.left : input.full)-input.rest)-dead)/(.985f-dead));
     return across ? -way : way;
 }
@@ -129,14 +151,27 @@ void Transmitter::lost(Game& game, Controls& input) {
     input = {};
 }
 
+// A stick that springs back counts for as long as it is held. A switch may stay where it was pressed to, so each time it
+// goes over starts or ends its job, which is the same thing for one that springs back.
+bool Transmitter::pressed(int use) {
+    const float at = amount(use), rest = layout[use].rest;
+    const bool pushed = down[use] ? at>.4f : at>.6f, flipped = std::exchange(down[use],pushed)!=pushed;
+    if (rest>.2f && rest<.8f) on[use] = pushed;
+    else if (flipped) on[use] = !on[use];
+    return on[use];
+}
+
 void Transmitter::drive(Game& game, Controls& input, bool focused, float silence) {
-    const bool camera = amount(Camera)>.5f, flipped = camera && !std::exchange(switched,camera);
-    switched = camera;
+    const bool camera = !down[Camera], nitro = pressed(Nitro), back = pressed(LookBack);
+    pressed(Camera);
     if (!focused || game.paused()) {
         live = {};
+        on = {};
         active = told = false;
         return;
     }
+    // One press burns until the bottle is dry, and then takes another.
+    if (game.player.spent) on[Nitro] = false;
     if (silence>=Quiet) {
         if (active) game.player.accelDemand = game.filtered.throttle = 0;
         if (active && silence>=Gone) {
@@ -145,7 +180,7 @@ void Transmitter::drive(Game& game, Controls& input, bool focused, float silence
         }
         return;
     }
-    if (flipped) game.action(Action::Camera);
+    if (camera && down[Camera]) game.action(Action::Camera);
     std::array<float,2> pedals{amount(Gas),amount(Brake)};
     for (int i=0; i<2; ++i) {
         // A throttle stick stays where it was left, so it has to come back once before it drives.
@@ -154,11 +189,13 @@ void Transmitter::drive(Game& game, Controls& input, bool focused, float silence
     }
     if (!live[0] && !told && game.noticeTime<=0) {
         told = true;
-        game.notify("Bring the gas stick back to start");
+        const float rest = layout[Gas].rest;
+        game.notify(rest>.2f && rest<.8f ? "Bring the gas stick back to the middle" : "Bring the gas stick back to start");
     }
     const float steer = amount(Steering);
     input.handbrake |= amount(Handbrake)>.6f;
-    input.nitro |= amount(Nitro)>.6f;
+    input.nitro |= nitro;
+    input.lookBack |= back;
     input.reset |= amount(Reset)>.6f;
     // Whoever takes the keys drives with them until a stick moves again.
     if (input.steer!=0 || input.throttle>0 || input.brake>0) active = false;
@@ -168,7 +205,7 @@ void Transmitter::drive(Game& game, Controls& input, bool focused, float silence
     input.throttle = pedals[0];
     input.brake = pedals[1];
     input.analog = input.stick = true;
-    // Holding the brake at a stop turns to reverse, as on the keyboard and the phone.
-    input.directional = pedals[1]>0 || game.player.gear<0;
+    // Holding the brake at a stop turns to reverse, as on the keyboard and the phone. A stick just below its middle does not.
+    input.directional = pedals[1]>.15f || game.player.gear<0;
 }
 } // namespace night

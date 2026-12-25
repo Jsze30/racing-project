@@ -8,7 +8,7 @@ inline constexpr std::array<std::string_view,10> ZoneNames{"Crown","Lantern","We
 inline std::string_view zoneName(Zone z){return ZoneNames[static_cast<std::size_t>(z)];}
 enum class Street : std::uint8_t { Local, Avenue, Express, Ramp, Ridge, Track }; // Tracks are closed to traffic.
 enum class Deck : std::uint8_t { Ground, Viaduct, HighBridge, LowBridge, Tunnel, Cutting };
-enum class Landmark : std::uint8_t { None, TwinCrown, Market, Ferry, Radar, Crane, Laboratory, Station, Beacon };
+enum class Landmark : std::uint8_t { None, TwinCrown, Market, Ferry, Radar, Crane, Laboratory, Station, Beacon, Garage };
 enum class Light : std::uint8_t { Uncontrolled, Red, Amber, Green };
 
 struct Road {
@@ -75,9 +75,9 @@ struct Breakaway {
 };
 inline constexpr std::array<Breakaway,22> Breakaways{{
     {0,0,0},               // Solid
-    {75,1.7f,2},           // Streetlamp
+    {170,4.5f,2},          // Streetlamp
     {46,1.1f,0},           // Hydrant
-    {46,1.1f,1},           // StopSign
+    {46,2.2f,1},           // StopSign
     {60,1.1f,0,.50f,7.f},  // Meter
     {45,1.1f,0,.42f,6.f},  // CycleStand
     {130,1.7f,1,.42f,6.f}, // Payphone
@@ -306,6 +306,65 @@ inline int cellCoord(float x){return static_cast<int>(std::floor(x/CellSize));}
 inline int cellKey(int x,int y){return (y+1024)*2048+(x+1024);}
 inline V2 cellCenter(int x,int y){return {(x+0.5f)*CellSize,(y+0.5f)*CellSize};}
 struct Spawn {V3 p{-1160,1110,6};float yaw=0;int road=-1;};
+// A place to change vehicles. X runs from the pad along the way a car drives in, Y to its right.
+struct Garage {
+    std::string_view name;
+    Spawn pad; // On the floor, facing away from the door. The road is the street in front of it.
+    V2 outline; // The building, from the street wall inward and along it.
+    float height;
+    float apron=0; // How far the floor reaches out of the door, where the land in front lies lower than the street.
+    V2 low{-7.5f,-6.8f},high{6,6.8f}; // Open floor around the pad. What furnishes the room stands outside of it, along the walls.
+    float ceiling=4.8f; // Clear height over the open floor.
+    static constexpr float door=-8.5f; // The outer face of the front wall, and the door in the middle of it.
+    static constexpr V2 opening{7.6f,4.3f}; // Width and height of the doorway.
+    static constexpr V2 room{9,9.6f}; // The back wall and the two side walls.
+    V2 local(V2 p) const {return rotate(p-pad.p.xy(),-pad.yaw);}
+    Spawn parked() const {return {pad.p,wrapAngle(pad.yaw+Pi),pad.road};} // On the pad, ready to drive out.
+    bool inside(V3 p) const { // On the open floor, behind the door.
+        const V2 q=local(p.xy());
+        return q.x>low.x && q.x<high.x && q.y>low.y && q.y<high.y && std::abs(p.z-pad.p.z)<ceiling;
+    }
+    float depth(V2 p) const { // Metres in from the doorway, zero outside.
+        const V2 q=p-pad.p.xy();
+        if (len2(q)>225) return 0;
+        const V2 at=rotate(q,-pad.yaw);
+        return at.x<room.x && std::abs(at.y)<room.y ? std::max(0.f,at.x-door) : 0.f;
+    }
+    bool floor(V2 p) const {
+        if (depth(p)>0) return true;
+        const V2 at=local(p);
+        return at.x<=door && at.x>door-apron && std::abs(at.y)<.5f*opening.x+3.4f;
+    }
+    // The building with the way in from its street, for whatever grows or stands along it.
+    bool keeps(V2 p,float margin=0) const {
+        const V2 at=local(p);
+        return at.x>door-20 && at.x<door+outline.x+margin && std::abs(at.y)<(at.x<door ? .5f*opening.x+1 : .5f*outline.y)+margin;
+    }
+    float kerb() const {return opening.x+(apron>0 ? 6.4f : 2.4f);} // Width of the way in where it meets the street.
+    Lot lot() const;
+    Footprint shutter() const; // The doorway, as a wall.
+};
+// Phosphor Garage Fill on its 256-unit grid: the corners of the roof, then rectangles from their upper left to their lower right corner.
+inline constexpr std::array<V2,3> GarageRoof{{{24,98.67f},{128,29},{232,98.67f}}};
+inline constexpr std::array<std::array<V2,2>,9> GarageWalls{{{{{24,98.67f},{232,128}}},
+    {{{24,128},{64,152}}},{{{120,128},{136,152}}},{{{192,128},{232,152}}},{{{24,152},{232,168}}},
+    {{{24,168},{64,192}}},{{{120,168},{136,192}}},{{{192,168},{232,192}}},{{{8,192},{248,208}}}}};
+inline constexpr std::array<Garage,6> Garages{{
+    {"Crown Garage",{{-917.2f,-504.5f,6},Pi,14},{24,24},58.5f},
+    {"Kiln Garage",{{2483.5f,2225.2f,Shelf},.5f*Pi,452},{18,39},11},
+    {"Northline Garage",{{1479.3f,-1582.9f,Shelf},Pi,244},{18,24},12},
+    {"Highbank Garage",{{-1254,-1346.5f,107.93f},-.5f*Pi,258},{18,20},8,4.5f},
+    {"Skyport Garage",{{210,3160.5f,Shelf},.5f*Pi,440},{18,22},9},
+    {"Speedway Garage",{{3339.5f,3375,6},0,476},{18,24},10}
+}};
+// Every pad to change vehicles on: in those rooms, and last where the game starts, under the open roof of West Quay.
+inline constexpr auto GaragePads=[] {
+    std::array<Garage,Garages.size()+1> pads{};
+    std::copy(Garages.begin(),Garages.end(),pads.begin());
+    pads.back().name="West Quay Garage";
+    pads.back().pad={{-1160,1110,6},Pi,250};
+    return pads;
+}();
 struct Route {
     std::vector<int> roads, nodes;
     std::vector<V3> line;
@@ -317,14 +376,17 @@ struct Course {
     int laps=1,rating=1; // Track difficulty from 1 to 5.
     bool circuit=false;
     Spawn pad{};
-    Route route; // One lap, start to stripe. roads[i] is the road under line[i].
+    Route route; // One lap, start to stripe. roads[i] is the road under line[i], nodes are the junctions between them.
     std::vector<int> itinerary; // The roads in order. A negative one is driven from its B junction.
     std::vector<float> arc,width,bank,curvature,pace; // The bank follows the travel, as in Hit.
     std::vector<float> checkpoints; // Ordered distances. The last one is the finish.
     struct Turn {float s,angle,speed; int road;}; // Degrees. Right is positive.
     std::vector<Turn> turns;
+    std::unordered_map<int,std::vector<Footprint>> barricades; // By map cell, like the fixtures. They close every way off the course.
     float length()const{return route.distance;}
     bool closed()const; // A race track of its own, wide and without street traffic.
+    std::vector<std::array<bool,2>> shut; // By road and direction, forward second: every way ends at a barricade.
+    bool leaves(int node,int road)const; // Whether this road leads away from the course there, behind a barricade.
     Hit at(float s)const; // Travel tangent, metres along the lap. Negative on the starting grid.
     float targetSpeed(float s)const;
 };
@@ -480,6 +542,7 @@ void buildRoads(City& city);
 void skyportRoads(City& city);
 void speedwayRoads(City& city);
 void skyportKerbs(City& city);
+void garageKerbs(City& city);
 void buildLots(City& city);
 void buildYards(City& city);
 void buildBlocks(City& city,const std::vector<std::vector<V2>>& outlines); // Inner lanes, houses and squares.
@@ -499,6 +562,8 @@ void siteTowers(const City& city,Cell& cell);
 void indexFixtures(City& city);
 float junctionSetback(const City& city,const Road& r,int node);
 void buildCourses(City& city);
+void buildBarricades(const City& city,Course& course);
+void shutStreets(const City& city,Course& course);
 City makeCity();
 Light signalAt(const City& city,int node,int road,double seconds,bool leftTurn=false);
 bool hasLeftTurn(const City& city,int node,int road);

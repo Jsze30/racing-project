@@ -63,6 +63,23 @@ Carry the starting dash phase through each cut, adding unwrapped local distance 
 Filter edges over one pixel and sample original arrows and bars from the junction mask.
 Use the same paint footprint for tire surface queries regardless of visual filtering.
 
+## Barricades
+
+Close each street course on both sides with one line that `buildBarricades` lays when the city is built, and leave open only the road behind a sprint grid and beyond its finish.
+Look sideways every 0.5 m from the center line for the first building, wall or rail within 7 m of the course edge and let it close the course itself.
+Run the line from one of these to the next behind the sidewalk, but in front of every kiosk, bench and post, because a car that slides along it must never meet one.
+Let it come closer by at most 0.15 m per meter and overlap the first meter of a wall or rail, so that nobody meets its corner.
+Let it narrow gently where a street becomes a ramp, but take no room before a corner for what lies behind it.
+Inside a tight corner leave out the bend and let the two arms meet in one point behind both sidewalks.
+Behind a bend this gives an arc round the outside, which leads a driver who missed the turn back onto the course.
+Use 4.0 × 0.6 × 1.07 m concrete blocks with lit chevrons only outside a bend, and plain ones on decks, ramps and expressways.
+Use 1.83 × 0.46 × 0.81 m water-filled barriers on the roadway of a side street and 2.5 × 1.1 m steel fences everywhere people walk.
+Let every kind collide as a rail 0.3 m deep whose face lies on the line, so that a car slides from one to the next.
+Leave a garage door free, because it stays shut during a race.
+Keep every piece below the 1.1 m that the chase camera looks over.
+Store them by map cell in the course, collide with them like street furniture and draw them in blocks of 512 m while a race with barricades runs.
+Add and remove them only on the camera cut to and from the grid.
+
 ## Spans and bores
 
 Carry the approach lanes and crossfall through each [crossing](../research/city.md), keeping shoulders clear of supports.

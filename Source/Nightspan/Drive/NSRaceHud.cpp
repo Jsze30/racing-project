@@ -91,14 +91,19 @@ void distanceLabel(Canvas& c,V2 base,float metres,float size,float unitSize,RGB 
     figures(c,base-V2{advance(unit,unitSize,Typeface::Label)+.12f*size,0},value,size,color);
 }
 
-void raceEntry(Canvas& c,const Course& course,V2 at,bool pad) {
+void padEntry(Canvas& c,std::string_view name,std::string_view detail,std::string_view action,V2 at,const Game& game) {
     c.glass(at,{350,PaneHeight},18,.76f);
-    label(c,at+V2{Margin,38},course.name,30,RaceWhite,Align::Left,1,Typeface::Display);
-    const auto [length,unit]=raceDistance(course.length()*course.laps);
-    label(c,at+V2{Margin,68},length+" "+std::string(unit)+"   /   "+std::to_string(course.laps)+
-          (course.laps==1 ? " lap" : " laps"),18,RaceSilver);
-    label(c,at+V2{350-Margin,68},pad ? "A   Enter race" : "Space   Enter race",18,RaceYellow,
+    label(c,at+V2{Margin,38},name,30,RaceWhite,Align::Left,1,Typeface::Display);
+    label(c,at+V2{Margin,68},detail,18,RaceSilver);
+    label(c,at+V2{350-Margin,68},std::string(game.key(Action::Confirm,Keys::Menu))+"   "+std::string(action),18,RaceYellow,
           Align::Right,1,Typeface::Emphasis);
+}
+
+void raceEntry(Canvas& c,const Course& course,V2 at,const Game& game) {
+    const auto [length,unit]=raceDistance(course.length()*course.laps);
+    padEntry(c,course.name,length+" "+std::string(unit)+"   /   "+std::to_string(course.laps)+
+             (course.laps==1 ? " lap" : " laps"),"Enter race",at,game);
+    c.offer(Action::EnterRace,-1,"Race",{},true);
 }
 
 float easeOut(float t) {
@@ -162,7 +167,7 @@ void standings(Canvas& c,const Game& game,const Course& course,V2 at,int lap) {
     const float down=laps>1 ? 0.f : 15*smooth(0,.3f,race.elapsed)*(1-close);
     figures(c,edge+V2{0,43+down},raceTime(race.finished() ? race.player.finish : race.elapsed),46,RaceWhite);
     if (race.elapsed<0) {
-        label(c,edge+V2{0,68},game.gamepad ? "Menu   Race" : "Esc   Race menu",18,RaceSilver,Align::Right);
+        label(c,edge+V2{0,68},std::string(game.key(Action::Pause))+(game.gamepad ? "   Race" : "   Race menu"),18,RaceSilver,Align::Right);
     } else {
         const RGB tone=gap.ahead ? RaceMint : RaceRed;
         if (close>0) {
@@ -349,7 +354,7 @@ void raceWarning(Canvas& c,const Game& game,V2 at) {
     const float middle=at.x+.5f*CueWidth;
     label(c,{middle,at.y+40},race.offCourse ? "Off course" : "Reset vehicle",
           32,RaceRed,Align::Center,1,Typeface::Display);
-    label(c,{middle,at.y+64},game.gamepad ? "Hold D-pad left to reset" : "Hold Backspace to reset",18,RaceWhite,Align::Center);
+    label(c,{middle,at.y+64},"Hold "+std::string(game.key(Action::Reset,Keys::Road))+" to reset",18,RaceWhite,Align::Center);
     if (game.resetTime>0 && !game.needResetRelease)
         c.rect(at+V2{Margin,74},{(CueWidth-2*Margin)*sat(game.resetTime),3},RaceYellow);
 }
@@ -567,7 +572,11 @@ void raceHud(Canvas& c,const Game& game) {
     const int index=race.active ? race.course : game.nearbyRace();
     const bool listed=index>=0 && index<int(game.city->courses.size());
     if (!race.active) {
-        if (listed) raceEntry(c,game.city->courses[index],inset,game.gamepad);
+        if (listed) raceEntry(c,game.city->courses[index],inset,game);
+        else if (const int i=game.nearbyGarage(); i>=0) {
+            padEntry(c,GaragePads[i].name,{},"Garage",inset,game);
+            c.offer(Action::Garage,-1,"Garage",{},true);
+        }
         return;
     }
     if (!race.tag() && !listed) return;
@@ -586,6 +595,8 @@ void raceHud(Canvas& c,const Game& game) {
         } else chaseHud(c,game,inset);
         for (Draw& item:c.items) item.alpha*=fade;
     }
+    // Friends all watch the same opening, and a key pressed at the line doesn't count.
+    if (race.finished() ? race.over>.3f : race.intro() && !race.event) c.offer(Action::Confirm,-1,"Skip",{},true);
     if (race.finished()) raceBand(c,game,{garageInset(c.width),0},0);
     else if (race.intro()) {
         const float t=race.elapsed-race.ready()+Race::Intro;

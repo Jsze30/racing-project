@@ -193,6 +193,8 @@ static float crownApproach(const Road& road, float s) {
 
 static float crossSlope(const Road& road, float s, float lateral) {
     const float slope = bankSlope(road, s);
+    if (lateral < 0 && road.kind == Street::Track && road.halfWidth == speedway::Oval::halfWidth)
+        return (speedway::climb(slope, lateral) - speedway::climb(slope, 0)) / lateral;
     if (road.oneWay || lateral == 0) return slope;
     if (road.levelShoulder && lateral>0) return slope;
     const float approach = crownApproach(road, s);

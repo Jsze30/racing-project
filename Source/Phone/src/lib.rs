@@ -12,12 +12,12 @@ use std::{
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use qrcodegen::{QrCode, QrCodeEcc};
-use tokio::{sync::oneshot, time::timeout};
+use tokio::{sync::{oneshot, watch}, time::timeout};
 use wtransport::{Connection, Endpoint, Identity, ServerConfig, endpoint::endpoint_side::Server};
 
 const ORIGIN: &str = "https://racing-project-gamma.vercel.app";
 const MAX_SIDE: usize = 65;
-const LAST_COMMAND: u8 = 15;
+const LAST_COMMAND: u8 = 16;
 const PAIR_WINDOW: Duration = Duration::from_secs(120);
 const INPUT_TIMEOUT: Duration = Duration::from_secs(4);
 const NEGOTIATION_TIMEOUT: Duration = Duration::from_secs(8);
@@ -39,7 +39,7 @@ struct State {
     phase: Phase,
     code: Option<QrCode>,
     received: Option<Instant>,
-    input: [u8; 8],
+    input: [u8; 16],
     display: [u8; 6],
 }
 
@@ -47,6 +47,7 @@ type Shared = Arc<Mutex<State>>;
 
 pub struct Phone {
     shared: Shared,
+    menu: watch::Sender<Vec<u8>>,
     stop: oneshot::Sender<()>,
     task: thread::JoinHandle<()>,
 }
@@ -68,13 +69,28 @@ fn local_address() -> Option<Ipv4Addr> {
         .map(|(_, ip)| ip)
 }
 
-async fn exchange(link: Connection, shared: &Shared) {
+// What there is to touch goes over one reliable stream, each text after its length,
+// and only when it has changed. On a slow link the newest one overtakes the others.
+async fn describe(link: &Connection, menu: &mut watch::Receiver<Vec<u8>>) -> Option<()> {
+    let mut stream = link.open_uni().await.ok()?.await.ok()?;
+    menu.mark_changed();
+    loop {
+        menu.changed().await.ok()?;
+        let message = {
+            let text = menu.borrow_and_update();
+            [&(text.len() as u16).to_le_bytes()[..], &text[..]].concat()
+        };
+        stream.write_all(&message).await.ok()?;
+    }
+}
+
+async fn control(link: &Connection, shared: &Shared) {
     let mut last_sequence = None;
     let mut last_reply = None;
     let mut last_display = [0; 6];
     let mut deadline = tokio::time::Instant::now() + INPUT_TIMEOUT;
     while let Ok(Ok(message)) = tokio::time::timeout_at(deadline, link.receive_datagram()).await {
-        let Ok(packet): Result<[u8; 8], _> = message[..].try_into() else {
+        let Ok(packet): Result<[u8; 16], _> = message[..].try_into() else {
             continue;
         };
         let seq = u16::from_le_bytes([packet[0], packet[1]]);
@@ -113,6 +129,13 @@ async fn exchange(link: Connection, shared: &Shared) {
     }
 }
 
+async fn exchange(link: Connection, shared: &Shared, menu: &mut watch::Receiver<Vec<u8>>) {
+    tokio::select! {
+        _ = control(&link, shared) => {}
+        _ = describe(&link, menu) => {}
+    }
+}
+
 // Bound negotiation time separately from the lifetime of a valid connection.
 // The browser must present both the intended web origin and the secret path.
 // The code's own path works once: the first phone adds a secret to it, and from
@@ -138,7 +161,7 @@ async fn admit(server: &Endpoint<Server>, host: &str, path: &str, used: bool) ->
     }
 }
 
-async fn serve(shared: &Shared) -> Result<Phase, Box<dyn std::error::Error>> {
+async fn serve(shared: &Shared, menu: &mut watch::Receiver<Vec<u8>>) -> Result<Phase, Box<dyn std::error::Error>> {
     let Some(ip) = local_address() else {
         return Ok(Phase::NoNetwork);
     };
@@ -161,7 +184,7 @@ async fn serve(shared: &Shared) -> Result<Phase, Box<dyn std::error::Error>> {
     let host = server.local_addr()?.to_string();
     // The last number tells the page what this game understands. The fragment
     // stays on the phone.
-    let url = format!("{ORIGIN}/wheel/#{host}/{token}/{pin}/4");
+    let url = format!("{ORIGIN}/wheel/#{host}/{token}/{pin}/5");
     let code = QrCode::encode_text(&url, QrCodeEcc::Medium).map_err(|_| "QR overflow")?;
     if code.size() as usize > MAX_SIDE {
         return Ok(Phase::Failed);
@@ -182,7 +205,7 @@ async fn serve(shared: &Shared) -> Result<Phase, Box<dyn std::error::Error>> {
         {
             let mut state = shared.lock().unwrap();
             state.code = None;
-            state.input = [0; 8];
+            state.input = [0; 16];
             state.received = None;
             state.phase = Phase::Paired;
         }
@@ -190,7 +213,7 @@ async fn serve(shared: &Shared) -> Result<Phase, Box<dyn std::error::Error>> {
         tokio::pin!(next);
         link = tokio::select! {
             (again, _) = &mut next => again,
-            _ = exchange(link, shared) => {
+            _ = exchange(link, shared, menu) => {
                 shared.lock().unwrap().phase = Phase::Disconnected;
                 next.await.0
             }
@@ -204,11 +227,12 @@ pub extern "C" fn nightspan_phone_open() -> *mut Phone {
     let shared = Arc::new(Mutex::new(State {
         phase: Phase::Starting,
         code: None,
-        input: [0; 8],
+        input: [0; 16],
         received: None,
         display: [0; 6],
     }));
     let channel = shared.clone();
+    let (menu, mut texts) = watch::channel(Vec::new());
     let worker = thread::Builder::new()
         .name("Nightspan phone".into())
         .spawn(move || {
@@ -223,7 +247,7 @@ pub extern "C" fn nightspan_phone_open() -> *mut Phone {
                 runtime.block_on(async {
                     tokio::select! {
                         _ = stopped => Phase::Disconnected,
-                        result = serve(&channel) => result.unwrap_or(Phase::Failed),
+                        result = serve(&channel, &mut texts) => result.unwrap_or(Phase::Failed),
                     }
                 })
             }));
@@ -232,7 +256,7 @@ pub extern "C" fn nightspan_phone_open() -> *mut Phone {
             state.code = None;
         });
     match worker {
-        Ok(task) => Box::into_raw(Box::new(Phone { shared, stop, task })),
+        Ok(task) => Box::into_raw(Box::new(Phone { shared, menu, stop, task })),
         Err(_) => std::ptr::null_mut(),
     }
 }
@@ -244,7 +268,7 @@ pub extern "C" fn nightspan_phone_open() -> *mut Phone {
 pub unsafe extern "C" fn nightspan_phone_poll(
     phone: &Phone,
     display: &[u8; 6],
-    input: &mut [u8; 8],
+    input: &mut [u8; 16],
     age_ms: &mut u32,
 ) -> u8 {
     let mut state = phone.shared.lock().unwrap_or_else(|e| e.into_inner());
@@ -254,6 +278,20 @@ pub unsafe extern "C" fn nightspan_phone_poll(
         t.elapsed().as_millis().min(u32::MAX as u128) as u32
     });
     state.phase as u8
+}
+
+/// # Safety
+/// As in poll. The text is read only during the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nightspan_phone_show(phone: &Phone, text: *const u8, length: usize) {
+    let text = unsafe { std::slice::from_raw_parts(text, length.min(u16::MAX as usize)) };
+    phone.menu.send_if_modified(|shown| {
+        let new = shown != text;
+        if new {
+            *shown = text.to_vec();
+        }
+        new
+    });
 }
 
 /// # Safety

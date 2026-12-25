@@ -1919,28 +1919,35 @@ void ridingBoot(Geo g,float side) {
     g.tube(ankle+side*.012f*rightAxis,ankle+side*.014f*rightAxis,.018f,gunmetal,12);
 }
 
-void riderLeg(Geo g,const Spec& s,V3 hip,float side) {
-    V3 knee=s.electric?V3{.105f,.218f*side,.647f}:V3{.047f,.216f*side,.698f};
-    const bool touring=s.model==Model::GoldWing;
-    if (touring) knee={.119f,.261f*side,.669f};
-    Frame boot=pose(footRest(s,side),side*.067f,touring?0:s.electric?-.12f:-.24f);
-    V3 ankle=boot.point({-.077f,0,.104f});
-    ridingBoot(g.local(boot),side);
+V3 riderKnee(const Spec& s,float side) {
+    if (s.model==Model::GoldWing) return {.119f,.261f*side,.669f};
+    return s.electric?V3{.105f,.218f*side,.647f}:V3{.047f,.216f*side,.698f};
+}
+
+Frame riderFoot(const Spec& s,float side) {
+    return pose(footRest(s,side),side*.067f,s.model==Model::GoldWing?0:s.electric?-.12f:-.24f);
+}
+
+constexpr V3 riderAnkle{-.077f,0,.104f}; // From the ball of the foot.
+
+void riderLeg(Geo g,Geo calf,Geo foot,const Spec& s,V3 hip,float side) {
+    const V3 knee=riderKnee(s,side),ankle=riderFoot(s,side).point(riderAnkle);
+    ridingBoot(foot.local(riderFoot(s,side)),side);
     Geo thigh=along(g,hip,knee,Up);
     const float l=len(knee-hip);
     padded(thigh,suit,{{-.058f,-.005f,.063f,.058f},{.024f,0,.104f,.089f},
         {.32f*l,.006f,.1f,.084f},{.6f*l,.007f,.083f,.071f},
         {.87f*l,0,.069f,.061f},{l,0,.061f,.058f}},12,.14f);
-    Geo shin=along(g,ankle,knee);
+    Geo shin=along(calf,ankle,knee);
     const float h=len(knee-ankle);
     padded(shin,hide,{{-.029f,0,.051f,.048f},{.04f,0,.056f,.048f},
         {.48f*h,-.011f,.071f,.061f},{.74f*h,-.01f,.064f,.057f},{h,0,.056f,.052f}});
     padded(shin,armor,{{.022f,0,.059f,.049f},{.08f,.005f,.061f,.055f},
         {.5f*h,-.005f,.082f,.067f},{.626f*h,-.011f,.075f,.065f}},12,.32f);
     shin.cone({-.011f,0,.592f*h},{-.011f,0,.615f*h},.07f,.069f,Mat(s.color),12,false);
-    g.ellipsoid(knee,{.078f,.065f,.074f},hide,12,6);
-    g.ellipsoid(knee+V3{.036f,.018f*side,-.01f},{.054f,.058f,.079f},armor,12,6);
-    g.ellipsoid(knee+V3{.043f,.066f*side,-.012f},{.04f,.017f,.048f},satin,10,5);
+    calf.ellipsoid(knee,{.078f,.065f,.074f},hide,12,6);
+    calf.ellipsoid(knee+V3{.036f,.018f*side,-.01f},{.054f,.058f,.079f},armor,12,6);
+    calf.ellipsoid(knee+V3{.043f,.066f*side,-.012f},{.04f,.017f,.048f},satin,10,5);
 }
 
 void gauntlet(Geo g,float side) {
@@ -2029,13 +2036,25 @@ Frame riderSpine(const Spec& s,float steer,bool cockpit=false) {
     return sectionFrame(riderHip(s),riderShoulders(s,cockpit),{dir(twist),0});
 }
 
-void riderArm(Geo g,const Spec& s,float side,Frame grip,bool cockpit,V3 shoulder) {
-    V3 wrist=grip.point({-.063f,0,.022f});
+// Shoulder, elbow and wrist.
+std::array<V3,3> armPose(const Spec& s,float steer,float side,bool cockpit=false) {
+    const V3 shoulder=riderShoulders(s,cockpit)+riderSpine(s,steer,cockpit).y*(.198f*side);
+    const V3 wrist=barTurn(s,steer).compose(handHold(s,side)).point({-.063f,0,.022f});
     // Bend outward and down in the plane of the reach while keeping both
     // bones the same length across the two different riding positions.
-    const float upper=s.model==Model::GoldWing?.341f:.313f;
+    return {shoulder,elbowPosition(shoulder,wrist,{0,side*.45f,-1},s.model==Model::GoldWing?.341f:.313f,.277f),wrist};
+}
+
+V3 riderHead(const Spec& s) {
+    // Keep the helmet above the rotating collar, with the neck entering
+    // behind the chin bar. The cockpit eye is independently framed.
+    return riderShoulders(s)+(s.electric || s.model==Model::GoldWing?V3{.032f,0,.201f}:V3{.055f,0,.193f});
+}
+
+void riderArm(Geo g,Geo fore,const Spec& s,float steer,float side,bool cockpit=false) {
+    const auto [shoulder,elbow,wrist]=armPose(s,steer,side,cockpit);
+    const float upper=len(elbow-shoulder);
     constexpr float lower=.277f;
-    V3 elbow=elbowPosition(shoulder,wrist,{0,side*.45f,-1},upper,lower);
     if (cockpit) {
         static thread_local std::array<Mesh,ModelCount> sleeves;
         Mesh& part=sleeves[static_cast<int>(s.model)];
@@ -2078,8 +2097,8 @@ void riderArm(Geo g,const Spec& s,float side,Frame grip,bool cockpit,V3 shoulder
     padded(sleeve,Mat(s.color,.43f),{{.072f,.004f,.085f,.079f},{.113f,.004f,.081f,.074f}});
     sleeve.cone({0,0,.12f},{0,0,.131f},.079f,.077f,welt,12,false);
     g.ellipsoid(shoulder+V3{-.008f,side*.021f,.009f},{.092f,.071f,.063f},armor,12,6);
-    g.ellipsoid(elbow,{.068f,.06f,.066f},armor,12,6);
-    Geo forearm=along(g,elbow,wrist,Up);
+    fore.ellipsoid(elbow,{.068f,.06f,.066f},armor,12,6);
+    Geo forearm=along(fore,elbow,wrist,Up);
     padded(forearm,hide,{{0,0,.054f,.051f},{.056f,.006f,.065f,.06f},
            {.139f,.005f,.055f,.051f},{.232f,0,.037f,.037f},{lower,0,.036f,.033f}});
     padded(forearm,armor,{{.163f,.003f,.057f,.054f},{.188f,.003f,.055f,.051f},
@@ -2159,14 +2178,14 @@ void jacket(Geo torso,const Spec& s) {
            {h+.093f,-.034f,.075f,.079f}},16,.15f);
 }
 
-const Mesh& steeringControls(const Spec& s) {
+const Mesh& steeringControls(const Spec& s,bool held=true) {
     // Only the pose changes. Keep the rounded grips and their controls indexed.
-    static thread_local std::array<Mesh,ModelCount> controls;
-    Mesh& part=controls[static_cast<int>(s.model)];
+    static thread_local std::array<std::array<Mesh,ModelCount>,2> controls;
+    Mesh& part=controls[held][static_cast<int>(s.model)];
     if (part.empty()) {
         if (s.bike) {
             bars({part},s);
-            for (float side : {-1.f,1.f})
+            if (held) for (float side : {-1.f,1.f})
                 gauntlet({part,handHold(s,side)},side);
         } else steering({part},s);
     }
@@ -2242,34 +2261,84 @@ void liveCabin(Geo g,const Vehicle& v,bool cockpit) {
     }
     if (!s.bike) return;
 
-    const Frame turn=barTurn(s,v.wheels[0].steer);
-    const Frame spine=riderSpine(s,v.wheels[0].steer,cockpit);
-    g.mesh.append(steeringControls(s),g.local(turn).frame);
+    const float steer=v.wheels[0].steer;
+    const bool apart=v.rider.off() || (!cockpit && v.rider.loose()); // riderParts draws them.
+    g.mesh.append(steeringControls(s,!apart),g.local(barTurn(s,steer)).frame);
+    if (apart) return;
     if (!cockpit) {
         static thread_local std::array<Mesh,ModelCount> jackets;
         Mesh& coat=jackets[static_cast<int>(s.model)];
         if (coat.empty()) jacket({coat},s);
-        g.mesh.append(coat,g.local(spine).frame);
+        g.mesh.append(coat,g.local(riderSpine(s,steer)).frame);
     }
-    for (float side : {-1.f,1.f})
-        riderArm(g,s,side,turn.compose(handHold(s,side)),cockpit,riderShoulders(s,cockpit)+spine.y*(.198f*side));
+    for (float side : {-1.f,1.f}) riderArm(g,g,s,steer,side,cockpit);
 }
 
-void rider(Geo g,const Spec& s) {
-    if (!s.bike) return;
+void saddle(Geo g,const Spec& s) {
     pegs(g,s);
     if (s.model==Model::GoldWing) bikeCluster(g.local(clusterMount(s)),s);
-    const V3 hip=riderHip(s);
-    const V3 shoulder=riderShoulders(s);
-    g.ellipsoid(hip-V3{.018f,0,.014f},{.119f,.169f,.09f},hide,16,8);
-    // Keep the helmet above the rotating collar, with the neck entering
-    // behind the chin bar. The cockpit eye is independently framed.
+}
+
+void rider(Geo hips,Geo trunk,Geo head,std::span<const Geo,6> legs,const Spec& s) {
+    const V3 hip=riderHip(s),shoulder=riderShoulders(s),face=riderHead(s);
     const bool upright=s.electric || s.model==Model::GoldWing;
-    const V3 head=shoulder+(upright?V3{.032f,0,.201f}:V3{.055f,0,.193f});
-    g.cone(shoulder,head-.018f*forwardAxis,.075f,.063f,suede,16);
-    fullFace(g.local(head,0,upright?-.028f:-.065f),s);
-    for (float side : {-1.f,1.f})
-        riderLeg(g,s,hip+V3{0,.105f*side,0},side);
+    hips.ellipsoid(hip-V3{.018f,0,.014f},{.119f,.169f,.09f},hide,16,8);
+    trunk.cone(shoulder,face-.018f*forwardAxis,.075f,.063f,suede,16);
+    fullFace(head.local(face,0,upright?-.028f:-.065f),s);
+    for (int i=0;i<2;++i) {
+        const float side=i?1.f:-1.f;
+        riderLeg(legs[i],legs[2+i],legs[4+i],s,hip+V3{0,.105f*side,0},side);
+    }
+}
+
+Rider::Pose saddlePose(const Vehicle& v) {
+    const Spec& s=spec(v.model);
+    const Frame body=v.body();
+    Rider::Pose out;
+    const auto put=[&](int joint,V3 p) {out[joint]=body.point(p);};
+    const V3 hips=riderHip(s),bow=cross(Up,{v.rider.sway,0});
+    const auto bent=[&](V3 p,float f) {Frame lean; turnBody(lean,bow*f); return hips+lean.vector(p-hips);};
+    put(4,bent(riderShoulders(s),1)+bent(riderHead(s),1.6f)-bent(riderShoulders(s),1.6f));
+    for (int i=0;i<2;++i) {
+        const float side=i?1.f:-1.f,down=smooth(0,1,side*v.rider.foot);
+        const auto [shoulder,elbow,wrist]=armPose(s,v.wheels[0].steer,side);
+        const V3 hip=hips+V3{0,.105f*side,0},knee=riderKnee(s,side),reach=bent(shoulder,1);
+        const Frame foot=riderFoot(s,side);
+        const V3 peg=foot.point(riderAnkle),toe=foot.point({.105f,0,.045f})-peg;
+        // On tiptoe beside the motorcycle, around the peg.
+        const V3 ankle=lerp(peg,{hip.x+.05f,side*std::max(.33f,std::abs(peg.y)+.08f),.155f},down)+V3{0,.24f*side*down*(1-down),0};
+        put(i,hip);
+        put(2+i,reach);
+        put(5+i,elbowPosition(reach,wrist,{0,side*.45f,-1},len(elbow-shoulder),len(wrist-elbow)));
+        put(7+i,wrist);
+        put(9+i,elbowPosition(hip,ankle,lerp(knee-hip,{1,side*.5f,0},down),len(knee-hip),len(knee-peg)));
+        put(11+i,ankle);
+        put(13+i,ankle+unit(lerp(toe,{.150f,.02f*side,-.115f},down))*len(toe));
+    }
+    return out;
+}
+
+// The same rider in parts that are rigid by themselves, each in its frame of riderFrames.
+std::array<Mesh,Rider::Parts> riderParts(Model model,int finish) {
+    const Spec& s=spec(model);
+    const auto frames=riderFrames(saddlePose({.model=model}));
+    std::array<Mesh,Rider::Parts> parts;
+    const auto in=[&](int i) {
+        const Frame& f=frames[i];
+        const auto across=[&](V3 v) {return V3{dot(f.x,v),dot(f.y,v),dot(f.z,v)};};
+        return Geo{parts[i],{across(-f.origin),across(forwardAxis),across(rightAxis),across(Up)}};
+    };
+    const Geo legs[]{in(7),in(8),in(9),in(10),in(11),in(12)};
+    rider(in(0),in(1),in(2),legs,s);
+    jacket(in(1).local(riderSpine(s,0)),s);
+    for (int i=0;i<2;++i) {
+        const float side=i?1.f:-1.f;
+        riderArm(in(3+i),in(5+i),s,0,side);
+        gauntlet(in(5+i).local(barTurn(s,0).compose(handHold(s,side))),side);
+    }
+    if (finish) for (auto& part:parts) for (auto& vertex:part.vertices)
+        if (vertex.mat.color==s.color) vertex.mat.color=paintColor(model,finish);
+    return parts;
 }
 
 } // namespace night

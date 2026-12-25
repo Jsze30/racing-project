@@ -738,10 +738,12 @@ void roadCurb(Geo g,const City& city,const Road& r,const PavingRow& a,const Pavi
             const float reach=190.f+4.f+.5f*len(q-p);
             return len2(delta-jump.direction*clamp(dot(delta,jump.direction),0,jump.length))<=reach*reach;
         });
+    const std::size_t first=g.mesh.vertices.size();
     if (side>0) curb(g,city,p,q,u,v,backP,backQ,Curb::rise,Curb::rise,detail,
                      inlet,approach,resume,stop,service,cuts,midblock);
     else curb(g,city,q,p,v,u,backQ,backP,Curb::rise,Curb::rise,detail,
               inlet,approach,stop,resume,service,cuts,midblock);
+    for (std::size_t i=first; i<g.mesh.vertices.size(); ++i) g.mesh.vertices[i].mat.shelter=a.shelter;
 }
 
 // The apron, turnout and motorway ramps all peel off to the right of a

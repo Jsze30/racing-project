@@ -268,33 +268,57 @@ class StreamedScene final : public Scene {
     UProceduralMeshComponent* hardware = nullptr;
     Model model = Model::Kestrel;
     int finish = 0;
-    Mesh undamaged, openBay;
-    UProceduralMeshComponent* looseHood = nullptr;
+    std::shared_ptr<const Mesh> undamaged;
+    Mesh rider;
+    using RiderComponents = std::array<UProceduralMeshComponent*,Rider::Parts>;
+    RiderComponents thrown{};
+    UProceduralMeshComponent* seated = nullptr;
     std::array<bool,4> blown{};
     uint32 damageRevision = 0;
     Mesh parts;
     Tile motion;
+    // A motorcycle also comes without its rider, who is then in parts.
+    struct Racer : FleetMesh {
+        Mesh bare;
+        std::array<Mesh,Rider::Parts> thrown;
+    };
     // Keep the same primitives across frames so temporal reconstruction sees
     // the passing car's velocity. Allocate on demand.
+    // What came off a car. A piece is made once, when it flies, and keeps the folds from that hit.
+    struct Pieces {
+        std::array<UProceduralMeshComponent*,Damage::Parts> parts{};
+        std::array<bool,Damage::Parts> made{};
+    };
+    struct Wreck { Mesh shell,bare; LooseParts off; }; // A car after its last hit.
+    Pieces shed; // Of the player.
+    TFuture<Wreck> wreck;
+    uint32 bentRevision = 0;
+    TSharedFuture<std::pair<Mesh,Mesh>> openBay; // The player's car without its lid, and the lid.
     struct TrafficComponents {
         int id = 0;
         int detail = 0;
         bool braking = false;
         float signal = 0, spread = 0;
         uint32 revision = 0;
-        std::array<bool,4> flat{};
+        std::array<bool,4> flat{},shown{};
         bool thin = false;
-        UProceduralMeshComponent* lid = nullptr;
+        Pieces shed;
         UProceduralMeshComponent* shell = nullptr;
         UProceduralMeshComponent* lamps = nullptr;
         std::array<UProceduralMeshComponent*,4> tires{},rings{};
+        UProceduralMeshComponent* bare = nullptr;
+        RiderComponents thrown{};
         std::optional<Model> racer;
         int paint=0;
-        TFuture<FleetMesh> bake;
+        TFuture<Racer> bake;
+        TFuture<Wreck> wreck; // The body after its last hit.
+        uint32 bent = 0; // Which hit the body shows, or will once that is done. The lamps of a racer.
 
         void hide() {
             if (!shell) return;
-            for (auto* part : {shell,lamps,lid}) if (part) part->SetVisibility(false);
+            for (auto* part : {shell,lamps,bare}) if (part) part->SetVisibility(false);
+            for (auto* part : thrown) if (part) part->SetVisibility(false);
+            for (auto* part : shed.parts) if (part) part->SetVisibility(false);
             for (auto* tire : tires) tire->SetVisibility(false);
             for (auto* ring : rings) if (ring) ring->SetVisibility(false);
         }
@@ -314,6 +338,8 @@ class StreamedScene final : public Scene {
     };
     std::vector<PlaneComponents> planes;
     bool planesReady=true;
+    std::vector<UNightspanBackdropComponent*> barricades; // Of the race, by blocks of 512 m.
+    const Course* fenced = nullptr;
     std::vector<Lamp> fixtures;
     V3 focus{};
     double lastTime = -1;
@@ -414,14 +440,14 @@ class StreamedScene final : public Scene {
         coverSkyline(block);
     }
 
-    template<class Work> auto build(Work work) {
+    template<class Work> auto build(Work work, EQueuedWorkPriority urgency = EQueuedWorkPriority::Normal) {
         return AsyncPool(*builders,[work = std::move(work)] {
             // Such a thread has no memory cache of its own, and without one it is much slower.
             FMemory::SetupTLSCachesOnCurrentThread();
             auto result = work();
             FMemory::ClearAndDisableTLSCachesOnCurrentThread();
             return result;
-        });
+        },{},urgency);
     }
 
     // Replace silhouettes in the same frame as their close meshes to avoid double geometry or holes.
@@ -667,6 +693,46 @@ class StreamedScene final : public Scene {
         for (auto& tire:slot.tires) tire=upload->create(false);
     }
 
+    void mountRider(RiderComponents& limbs,const std::array<Mesh,Rider::Parts>& meshes) {
+        for (std::size_t i=0;i<limbs.size();++i) {
+            if (!limbs[i]) limbs[i]=upload->create(true);
+            limbs[i]->SetVisibility(false);
+            upload->set(limbs[i],meshes[i]);
+        }
+    }
+
+    void placeRider(const RiderComponents& limbs,const Vehicle& on,bool show) {
+        if (!limbs.front()) return;
+        show=show && on.rider.loose();
+        const bool fresh=!limbs.front()->IsVisible();
+        if (!show && fresh) return;
+        const auto frames=riderFrames(on.rider.off() ? on.rider.at : saddlePose(on));
+        for (std::size_t i=0;i<limbs.size();++i) {
+            if (show) upload->place(limbs[i],frames[i],fresh);
+            limbs[i]->SetVisibility(show);
+        }
+    }
+
+    void shedPieces(Pieces& pieces,const LooseParts& off,const Damage& damage) {
+        for (int i=0;i<Damage::Parts;++i) {
+            if (!damage.detached(i)) pieces.made[i]=false;
+            else if (!pieces.made[i] && !off[i].empty()) {
+                if (!pieces.parts[i]) pieces.parts[i]=upload->create(false);
+                upload->set(pieces.parts[i],off[i]);
+                pieces.made[i]=true;
+            }
+        }
+    }
+
+    void placePieces(const Pieces& pieces,const Damage& damage,const Spec& shape,bool show,bool fresh=false) {
+        for (int i=0;i<Damage::Parts;++i) {
+            if (!pieces.parts[i]) continue;
+            const bool lies=show && pieces.made[i] && damage.lying(i);
+            pieces.parts[i]->SetVisibility(lies);
+            if (lies) upload->place(pieces.parts[i],damage.panel(shape,i),fresh);
+        }
+    }
+
     void mountRing(UProceduralMeshComponent*& ring,const Mesh& mesh) {
         if (!ring && !mesh.empty()) ring=upload->create(false);
         if (ring) upload->set(ring,mesh);
@@ -675,7 +741,7 @@ class StreamedScene final : public Scene {
     // Garage vehicles on the grid of a race and friends on the road.
     // On the road, limit the number of simultaneous model builds and only upload one at a time.
     // The starting clock waits for this pass just as it waits for the local streets.
-    // Friends keep their slots between events, and nobody waits for a car they change on the way or for one that joins an endless Chase.
+    // Friends keep their slots between events, and nobody waits for their cars or for one that joins an endless Chase.
     void updateGrid(const Game& game,V3 eye,bool qualityChanged) {
         gridReady=true;
         const bool waits=game.race.active && (!(game.race.event || game.race.endless()) || game.race.elapsed<0);
@@ -688,8 +754,11 @@ class StreamedScene final : public Scene {
                 slot.lamps->ClearAllMeshSections();
                 for (auto* tire:slot.tires) tire->ClearAllMeshSections();
                 for (auto* ring:slot.rings) if (ring) ring->ClearAllMeshSections();
+                if (slot.bare) slot.bare->ClearAllMeshSections();
+                for (auto* part:slot.thrown) if (part) part->ClearAllMeshSections();
                 slot.racer.reset();
-                slot.bake=TFuture<FleetMesh>();
+                slot.bake=TFuture<Racer>();
+                slot.wreck=TFuture<Wreck>();
             }
             onGrid=false;
             return;
@@ -701,6 +770,13 @@ class StreamedScene final : public Scene {
             if (qualityChanged) slot.racer.reset();
             busy+=slot.bake.IsValid();
         }
+        // Computers that change places keep their bodies.
+        const auto fits=[&](std::size_t slot,std::size_t rival) {
+            const auto& r=game.race.rivals[rival];
+            return r.here && grid[slot].racer==r.car.model && grid[slot].paint==r.finish;
+        };
+        for (std::size_t i=0;i<game.race.rivals.size();++i) for (std::size_t j=0;j<game.race.rivals.size();++j)
+            if (!fits(i,i) && fits(j,i) && !fits(j,j)) std::swap(grid[i],grid[j]);
         const int limit=waits ? int(grid.size()) : high ? 3 : 2;
         const double deadline=FPlatformTime::Seconds()+(waits ? .012 : 0.);
         bool uploaded=false;
@@ -710,7 +786,7 @@ class StreamedScene final : public Scene {
             if (ghost ? game.race.ghost.path.empty() : i>=game.race.opponents() || !game.race.rivals[i].here) {
                 slot.hide();
                 if (slot.bake.IsValid() && slot.bake.IsReady()) {
-                    slot.bake=TFuture<FleetMesh>();
+                    slot.bake=TFuture<Racer>();
                     slot.racer.reset();
                     --busy;
                 }
@@ -722,17 +798,28 @@ class StreamedScene final : public Scene {
             if (slot.racer!=id || slot.paint!=paint) {
                 if (busy>=limit || (slot.bake.IsValid() && !slot.bake.IsReady())) {
                     if (person) slot.hide();
-                    gridReady=!waits;
+                    else gridReady=!waits;
                     continue;
                 }
                 allocateCar(slot);
                 slot.racer=id;
                 slot.paint=paint;
+                slot.revision=0;
+                slot.wreck=TFuture<Wreck>();
                 slot.bake=build([id,paint,high] {
-                    FleetMesh result=vehicleMesh(id,std::max(0,paint));
+                    Racer result{vehicleMesh(id,std::max(0,paint))};
+                    const float spacing=high ? .019f : .040f;
                     result.cockpit={};
+                    if (spec(id).bike && paint>=0) {
+                        result.bare=result.body;
+                        result.bare.append(rivalParts(id,paint,true));
+                        result.bare=raceMesh(result.bare,spacing);
+                        result.thrown=riderParts(id,paint);
+                        for (Mesh& part:result.thrown) part=raceMesh(part,spacing);
+                    }
+                    result.body.append(result.rider);
                     result.body.append(rivalParts(id,std::max(0,paint)));
-                    result.body=raceMesh(result.body,high ? .019f : .040f);
+                    result.body=raceMesh(result.body,spacing);
                     for (Mesh& tire:result.wheels)
                         if (!tire.empty()) tire=raceMesh(tire,high ? .012f : .023f);
                     if (paint<0) {
@@ -747,7 +834,7 @@ class StreamedScene final : public Scene {
             if (slot.bake.IsValid()) {
                 if ((uploaded && FPlatformTime::Seconds()>=deadline) || !slot.bake.IsReady()) {
                     if (person) slot.hide();
-                    gridReady=!waits;
+                    else gridReady=!waits;
                     continue;
                 }
                 const auto& fleet=slot.bake.Get();
@@ -758,14 +845,52 @@ class StreamedScene final : public Scene {
                 auto* const coat=ghost ? ghostPaint.Get() : nullptr;
                 upload->set(slot.shell,fleet.body,{},coat);
                 upload->set(slot.lamps,ghost ? Mesh{} : rivalLamps(id,slot.braking=false));
+                slot.bent=0;
                 slot.shell->SetCastShadow(high && !ghost);
                 for (int j=0;j<4;++j) {
                     upload->set(slot.tires[j],fleet.wheels[j],{},coat);
                     mountRing(slot.rings[j],fleet.rings[j]);
                 }
-                slot.bake=TFuture<FleetMesh>();
+                if (!fleet.bare.empty()) {
+                    if (!slot.bare) slot.bare=upload->create(false);
+                    slot.bare->SetVisibility(false);
+                    slot.bare->SetCastShadow(high);
+                    upload->set(slot.bare,fleet.bare);
+                    mountRider(slot.thrown,fleet.thrown);
+                }
+                slot.bake=TFuture<Racer>();
                 uploaded=true;
                 --busy;
+            }
+            // A hit bends a fresh body on a builder. The last one stays up until that is done.
+            const Damage& damage=(ghost ? game.race.ghost.car : game.race.rivals[i].car).damage;
+            if (slot.wreck.IsValid() && slot.wreck.IsReady()) {
+                const auto& bent=slot.wreck.Get();
+                upload->set(slot.shell,bent.shell);
+                if (slot.bare && !bent.bare.empty()) upload->set(slot.bare,bent.bare);
+                shedPieces(slot.shed,bent.off,damage);
+                slot.wreck=TFuture<Wreck>();
+            }
+            if (!ghost && !slot.wreck.IsValid() && slot.revision!=damage.revision) {
+                slot.revision=damage.revision;
+                slot.wreck=build([id,paint,high,damage] {
+                    Wreck bent;
+                    const float spacing=high ? .019f : .040f;
+                    FleetMesh fleet=vehicleMesh(id,paint,damage.open() ? &bent.off[Damage::Hood] : nullptr);
+                    if (spec(id).bike) {
+                        bent.bare=fleet.body;
+                        bent.bare.append(rivalParts(id,paint,true));
+                        if (damage.revision) deform(bent.bare,spec(id),damage,nullptr,&bent.off);
+                        bent.bare=raceMesh(bent.bare,spacing);
+                    }
+                    bent.shell=std::move(fleet.body);
+                    bent.shell.append(fleet.rider);
+                    bent.shell.append(rivalParts(id,paint));
+                    if (damage.revision) deform(bent.shell,spec(id),damage,nullptr,&bent.off);
+                    bent.shell=raceMesh(bent.shell,spacing);
+                    for (Mesh& part:bent.off) part=raceMesh(part,spacing);
+                    return bent;
+                },EQueuedWorkPriority::High);
             }
             const Vehicle car=ghost ? game.visibleGhost() : game.visibleRival(int(i));
             const float strength=!ghost ? 1.f : ghostPaint ? game.ghostStrength(car) : 0.f;
@@ -774,17 +899,28 @@ class StreamedScene final : public Scene {
             const Spec& shape=spec(id);
             const V3 size{shape.length,shape.width,shape.bike ? shape.eye.z+.16f : shape.height};
             const bool show=strength>0 && range<(high ? 1150.f*1150.f : 760.f*760.f) && !covers(car.body(),size,eye,.4f);
-            slot.shell->SetVisibility(show);
-            if (show) upload->place(slot.shell,car.body());
+            const bool apart=slot.bare && (car.rider.off() || (car.rider.loose() && range<60.f*60.f));
+            auto* const shell=apart ? slot.bare : slot.shell;
+            if (auto* const other=apart ? slot.shell : slot.bare) other->SetVisibility(false);
+            shell->SetVisibility(show);
+            if (show) upload->place(shell,car.body());
+            placeRider(slot.thrown,car,apart && (show || car.rider.off()) && range<300.f*300.f);
             if (!ghost) fadeClose(slot,car.body(),size,eye);
             const bool lamps=show && !ghost && (car.braking || game.daylight()<.5f) && range<180.f*180.f;
             slot.lamps->SetVisibility(lamps);
             if (lamps) {
-                if (slot.braking!=car.braking) upload->set(slot.lamps,rivalLamps(id,slot.braking=car.braking));
+                if (slot.braking!=car.braking || slot.bent!=damage.revision) {
+                    Mesh lenses=rivalLamps(id,slot.braking=car.braking);
+                    slot.bent=damage.revision;
+                    if (slot.bent) deform(lenses,shape,damage);
+                    upload->set(slot.lamps,lenses);
+                }
                 upload->place(slot.lamps,car.body());
             }
+            placePieces(slot.shed,damage,shape,!ghost);
             for (int j=0;j<4;++j) {
-                const bool wheelVisible=show && (!spec(id).bike || j%2==0);
+                const int part=Damage::Corner+j;
+                const bool wheelVisible=damage.detached(part) ? !ghost && damage.lying(part) : show && (!spec(id).bike || j%2==0);
                 slot.tires[j]->SetVisibility(wheelVisible);
                 if (wheelVisible) upload->place(slot.tires[j],wheelFrame(car,j));
                 if (auto* ring=slot.rings[j]) {
@@ -803,7 +939,7 @@ class StreamedScene final : public Scene {
         slot.thin = gap < (was ? 4.f : 3.f);
         if (!was && !slot.thin) return;
         const float gone = slot.thin ? 1.f - smooth(.4f,.7f,gap) * lerp(.45f,1.f,smooth(1.f,2.f,gap)) : 0.f;
-        for (auto* part : {slot.shell,slot.lamps,slot.lid}) if (part) upload->fade(part,slot.thin,gone);
+        for (auto* part : {slot.shell,slot.lamps,slot.bare}) if (part) upload->fade(part,slot.thin,gone);
         for (auto* tire : slot.tires) upload->fade(tire,slot.thin,gone);
         for (auto* ring : slot.rings) if (ring) upload->fade(ring,slot.thin,gone);
     }
@@ -859,6 +995,25 @@ class StreamedScene final : public Scene {
         }
     }
 
+    // They come and go on the cut to and from the grid, so that nobody sees it.
+    void updateBarricades(const Game& game) {
+        const Course* course = game.race.fenced(*city);
+        if (course == fenced) return;
+        fenced = course;
+        std::unordered_map<int,std::vector<Footprint>> blocks;
+        if (course) for (const auto& [key,pieces] : course->barricades) for (const Footprint& piece : pieces)
+            blocks[cellKey(cellCoord(piece.base.x*.25f),cellCoord(piece.base.y*.25f))].push_back(piece);
+        std::vector<TFuture<PackedMesh>> meshes;
+        for (auto& [key,pieces] : blocks) meshes.push_back(build([map = city, block = std::move(pieces)] {
+            Mesh mesh;
+            barricadeGeometry(mesh,*map,block);
+            return pack({&mesh,1},block.front().base);
+        }));
+        while (barricades.size() < meshes.size()) barricades.push_back(upload->createBackdrop(quality == Quality::High));
+        for (std::size_t i = 0; i < barricades.size(); ++i)
+            upload->set(barricades[i],i < meshes.size() ? meshes[i].Consume() : nullptr);
+    }
+
     // Each street car owns its parts for as long as it is drawn, near or far, in a race as well.
     void updatePassing(std::span<const std::pair<const TrafficCar*,Frame>> cars, V3 driver, V3 eye, double time) {
         const bool high = quality == Quality::High;
@@ -890,16 +1045,30 @@ class StreamedScene final : public Scene {
             const int detail = fresh ? level(1) : std::clamp(it->detail,level(1.1f),level(1));
             const bool rolling = detail == 0;
             const bool struck = it->revision != car->damage.revision;
-            if (fresh || struck || it->detail != detail) {
+            if (fresh || it->detail != detail) {
                 parts.vertices.clear();
                 parts.indices.clear();
-                Mesh lid;
-                trafficBody(parts,lid,*car,detail);
-                if (!lid.empty() && (fresh || !it->lid || !it->lid->IsVisible())) {
-                    if (!it->lid) it->lid=upload->create(false);
-                    upload->set(it->lid,lid);
-                }
+                LooseParts off;
+                trafficBody(parts,off,*car,detail);
+                if (fresh) it->shed.made={};
+                shedPieces(it->shed,off,car->damage);
                 upload->set(it->shell,parts);
+                it->wreck = TFuture<Wreck>();
+                it->bent = car->damage.revision;
+            }
+            // A hit bends the body on a builder, so that a pileup never costs a frame.
+            if (it->wreck.IsValid() && it->wreck.IsReady()) {
+                upload->set(it->shell,it->wreck.Get().shell);
+                shedPieces(it->shed,it->wreck.Get().off,car->damage);
+                it->wreck = TFuture<Wreck>();
+            }
+            if (!it->wreck.IsValid() && it->bent != car->damage.revision) {
+                it->bent = car->damage.revision;
+                it->wreck = build([struck = *car,detail] {
+                    Wreck result;
+                    trafficBody(result.shell,result.off,struck,detail);
+                    return result;
+                },EQueuedWorkPriority::High);
             }
             const float signal = trafficSignal(*car,time);
             const float spread = std::round(16*smooth(high ? 160.f : 90.f,high ? 510.f : 350.f,range))/16;
@@ -911,22 +1080,21 @@ class StreamedScene final : public Scene {
             const auto axles = trafficWheelFrames(*car,frame);
             for (int i=0; i<4; ++i) {
                 const bool flat = car->flatAtMount(i);
-                if (rolling && (fresh || it->detail != detail || it->flat[i] != flat))
+                const int part = Damage::Corner+TrafficCar::corner(i);
+                const bool off = car->damage.detached(part), show = off ? car->damage.lying(part) : rolling;
+                if (show && (fresh || it->shown[i] != show || it->flat[i] != flat))
                     upload->set(it->tires[i],trafficWheel(car->style,flat));
                 it->flat[i] = flat;
-                if (rolling) upload->place(it->tires[i],axles[i],fresh);
-                it->tires[i]->SetVisibility(rolling);
+                it->shown[i] = show;
+                if (show) upload->place(it->tires[i],off ? car->damage.panel(car->chassis(),part) : axles[i],fresh);
+                it->tires[i]->SetVisibility(show);
             }
             it->detail = detail;
             it->revision = car->damage.revision;
             it->braking = car->braking;
             it->signal = signal;
             it->spread = spread;
-            if (it->lid) {
-                const bool showLid=car->damage.detached() && car->damage.hoodAge<Damage::panelLife;
-                it->lid->SetVisibility(showLid);
-                if (showLid) upload->place(it->lid,car->damage.hood(car->chassis()),fresh);
-            }
+            placePieces(it->shed,car->damage,car->chassis(),true,fresh);
             for (auto* part : {it->shell,it->lamps}) {
                 upload->place(part,frame,fresh);
                 part->SetVisibility(true);
@@ -951,8 +1119,20 @@ class StreamedScene final : public Scene {
                 hardware = upload->create(true);
             }
             rearOptic = fleet.rearOptic;
-            undamaged = std::move(fleet.body);
-            openBay = {};
+            undamaged = std::make_shared<const Mesh>(std::move(fleet.body));
+            rider = std::move(fleet.rider);
+            if (spec(model).bike) {
+                if (!seated) seated = upload->create(true);
+                mountRider(thrown,riderParts(model,finish));
+            }
+            wreck = {};
+            shed.made = {};
+            // Ready before the first hit, so that it never waits for one.
+            openBay = build([id = model,paint = finish] {
+                std::pair<Mesh,Mesh> bay;
+                bay.first = vehicleMesh(id,paint,&bay.second).body;
+                return bay;
+            },EQueuedWorkPriority::High).Share(); // As urgent as the wreck that waits for it, or that one could block the queue.
             blown = {};
             upload->set(cabin, fleet.cockpit);
             if (!spec(model).bike) {
@@ -971,22 +1151,10 @@ class StreamedScene final : public Scene {
         if (newShape) {
             damageRevision = car.damage.revision;
             const Spec& vehicle = spec(model);
-            if (damageRevision) {
-                // Evaluate a fresh skin on each major hit. Once released, the
-                // lid keeps the folds from this hit as it travels independently.
-                if (car.damage.detached() && openBay.empty()) {
-                    Mesh lid;
-                    openBay = vehicleMesh(model,finish,&lid).body;
-                    deform(lid,car);
-                    if (!looseHood) looseHood=upload->create(true);
-                    upload->set(looseHood,lid);
-                }
-                Mesh shell = car.damage.detached() ? openBay : undamaged;
-                deform(shell,car);
-                upload->set(body,shell);
-            } else {
-                openBay={};
-                upload->set(body,undamaged);
+            if (!damageRevision) {
+                shed.made={};
+                wreck={};
+                upload->set(body,*undamaged);
             }
             for (int i=0; i<4; i+=vehicle.bike ? 2 : 1) {
                 if (blown[i]==car.damage.failed(i)) continue;
@@ -997,12 +1165,30 @@ class StreamedScene final : public Scene {
                 upload->set(wheels[i],tire);
             }
         }
-        if (looseHood) {
-            const bool show = car.damage.detached() && car.damage.hoodAge<Damage::panelLife && !lens.hideCar;
-            looseHood->SetVisibility(show);
-            if (show) upload->place(looseHood,car.damage.hood(spec(model)));
+        // Each hit bends a fresh skin on a builder, a few milliseconds late instead of a longer frame.
+        const bool bent = wreck.IsValid() && wreck.IsReady();
+        if (bent) {
+            upload->set(body,wreck.Get().shell);
+            shedPieces(shed,wreck.Get().off,car.damage);
+            wreck={};
         }
-        if (newShape || qualityChanged) reflection.bind(body,quality,model);
+        if (damageRevision && !wreck.IsValid() && (newShape || bentRevision != damageRevision)) {
+            bentRevision=damageRevision;
+            wreck=build([clean=undamaged,bay=openBay,id=model,damage=car.damage] {
+                Wreck result;
+                result.shell = damage.open() ? bay.Get().first : *clean;
+                if (damage.open()) result.off[Damage::Hood] = bay.Get().second;
+                deform(result.shell,spec(id),damage,nullptr,&result.off);
+                return result;
+            },EQueuedWorkPriority::High);
+        }
+        placePieces(shed,car.damage,spec(model),!lens.hideCar);
+        if (newShape || bent || qualityChanged) {
+            reflection.bind(body,quality,model);
+            auto* const paint=body->GetMaterial(int32(Surface::Paint));
+            if (seated) upload->set(seated,rider,{},paint);
+            for (auto* part:thrown) if (part) part->SetMaterial(int32(Surface::Paint),paint);
+        }
         body->SetVisibility(exterior);
         cabin->SetVisibility(interior);
         // Keep the controls as rigid parts. Their previous transforms supply
@@ -1016,11 +1202,18 @@ class StreamedScene final : public Scene {
             }
         }
         if (exterior || interior) upload->place(interior ? cabin : body, car.body());
+        placeRider(thrown,car,car.rider.off() ? !lens.hideCar : exterior);
+        if (seated) {
+            seated->SetVisibility(exterior && !car.rider.loose());
+            upload->place(seated,car.body());
+        }
         for (int i = 0; i < 4; ++i) {
             if (!wheels[i]) continue;
             const bool show = exterior && (!spec(model).bike || i % 2 == 0);
-            wheels[i]->SetVisibility(show);
-            if (show) upload->place(wheels[i], wheelFrame(car,i));
+            const int part = Damage::Corner+i;
+            const bool there = car.damage.detached(part) ? !lens.hideCar && car.damage.lying(part) : show;
+            wheels[i]->SetVisibility(there);
+            if (there) upload->place(wheels[i], wheelFrame(car,i));
             if (rings[i]) {
                 rings[i]->SetVisibility(show);
                 if (show) upload->place(rings[i],wheelCarrier(car,i));
@@ -1034,7 +1227,7 @@ class StreamedScene final : public Scene {
         const bool viewChanged = (raining || game.photoView()) &&
             (len2(lens.p - lastLens.p) != 0.f || lens.yaw != lastLens.yaw || lens.pitch != lastLens.pitch ||
              lens.roll != lastLens.roll || lens.fov != lastLens.fov);
-        if (gridReady && planesReady && onGrid==(game.race.opponents()>0) && !newShape && !qualityChanged && !viewChanged && lastTime == sampleTime
+        if (gridReady && planesReady && onGrid==(game.race.opponents()>0) && !newShape && !bent && !qualityChanged && !viewChanged && lastTime == sampleTime
             && game.weather.rain == lastWeather.rain && game.weather.wet == lastWeather.wet && daylight == lastDaylight
             && lastExterior == exterior && len2(focus - car.p) == 0.f) return;
         motion.mesh.vertices.clear();
@@ -1050,13 +1243,18 @@ class StreamedScene final : public Scene {
                                         detail,finish,eye,cars,game.weather.wet,daylight);
         for (std::size_t i=0;i<game.race.opponents();++i)
             if (game.race.rivals[i].here && game.race.rivals[i].car.waterTime>=0)
-                roadMist(motion.mesh,*city,game.visibleRival(int(i)),game.seconds,detail,0,&eye); // Its splash.
+                roadMist(motion.mesh,*city,game.visibleRival(int(i)),game.seconds,detail,0,&eye,daylight); // Its splash.
         chasing=game.lastView==View::Chase && !game.photoView();
         updateGrid(game,eye.origin,qualityChanged);
         for (std::size_t i=0;i<game.race.opponents();++i)
-            if (game.race.rivals[i].here) nitroJet(motion,game.visibleRival(int(i)),eye,game.seconds);
+            if (const auto& rival=game.race.rivals[i]; rival.here) {
+                const Vehicle shown=game.visibleRival(int(i));
+                nitroJet(motion,shown,eye,game.seconds);
+                crashDebris({motion.mesh},spec(shown.model),shown.damage,shown.body(),shown.velocity,paintColor(shown.model,rival.finish),eye,game.seconds,detail==0,daylight);
+            }
         updatePlanes(game,eye.origin);
         raceGeometry(motion.mesh,game,eye.origin);
+        garageDoors(motion.mesh,game,eye.origin);
         if (exterior) rimAfterglow(motion.mesh,car,eye,rearOptic.first,rearOptic.second);
         game.drawTireMarks(motion.mesh,detail);
         if (raining)
@@ -1120,6 +1318,7 @@ public:
             || dot(car.velocity.xy(), travel) < -1.f || dot(dir(lens.yaw), look) < .9f)
             plan(car,lens);
         stream(car,lens,game.traffic.broken);
+        updateBarricades(game);
         const bool newCabin = !cabin || model != car.model || game.finish() != finish;
         updateVehicle(game,car,lens,qualityChanged);
         // Ignore normal clock progression, including midnight, even if the frame was long.

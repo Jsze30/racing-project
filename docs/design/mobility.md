@@ -69,6 +69,7 @@ Discard unentered claims when the car stops short for another hazard or its perm
 
 At 120 Hz gather pairs using swept 3D bounds expanded for rotation, including barriers, walls, deck undersides and vehicles across lane boundaries.
 Sweep convex hulls using relative motion and angular speed bounds, advance to earliest contact and resolve closing velocity and friction at the contact point.
+Brake a car that leans on a barrier at speed as hard as its pedal would, so a rail is never the quick way around a bend, but keep a short touch or a push by another car free of it.
 Transfer struck traffic from lane motion to the [shared rigid body solver](dynamics.md) before applying the impulse, preserving pose, linear velocity and angular velocity.
 Initialize wheel speed from rolling speed and spring compression from ride height so activation adds no [suspension kick](../research/handling.md).
 Repeat through the remaining tick, resolving simultaneous hits in stable ID order and holding affected bodies at their last safe poses if eight advances fail to clear contact.
@@ -92,6 +93,7 @@ Let three cars at a time head down a narrow two-way street, and one more per 400
 On the course of a race, let cars turn into such a street only the way the race goes, because nobody gets past where two meet.
 In a Chase, which can go anywhere, let no car turn in.
 Keep cars off a one-lane ramp of the course too, because a racer behind a queue there has no way past.
+Where barricades close a course, let nobody turn into a street that only leads to one of them, and take out the cars already in such a street on the cut to the grid.
 When a racer resets, take out the cars that stand on the course within 60 m unless somebody else in the room sees them or is within 18 m of them.
 Prioritize reachable approaches and queues, spawning at most one car per 0.5 s in unseen gaps 180-450 m along the road with confirmed support and safe following distance.
 Reject candidates within 100 m straight-line distance, inside junctions or within 4 s of a predicted player encounter, including wrong-way approaches.

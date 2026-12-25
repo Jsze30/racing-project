@@ -236,8 +236,12 @@ T* makeLocal(AActor* owner, bool headlamp = false, bool mast = false) {
     light->SetSourceRadius(headlamp ? 4.f : 10.f);
     light->SetVolumetricScatteringIntensity(headlamp ? .24f : 1.4f);
     if (headlamp) {
+        // Near things would burn out in a beam strong enough to reach far down the road.
+        light->SetUseInverseSquaredFalloff(false);
+        light->SetLightFalloffExponent(1);
         light->SetUseTemperature(true);
-        light->SetTemperature(4800);
+        light->SetTemperature(4300);
+        light->SetSpecularScale(.3f);
     }
     // The shared pass skips ambient occlusion. A contact shadow length keeps the
     // street lamps out of it, so cars stay grounded under them.
@@ -253,8 +257,10 @@ void aim(UPointLightComponent* light, const Lamp& lamp, bool headlamp = false, f
         FRotator facing = FVector(d.x, d.y, d.z).Rotation();
         facing.Roll = FMath::RadiansToDegrees(roll);
         spot->SetWorldLocationAndRotation(centimeters(lamp.p), facing);
-        spot->SetOuterConeAngle(lamp.cone);
-        spot->SetInnerConeAngle(lamp.cone * (headlamp ? .32f : .54f));
+        // What moves only has spots. A flame lights everything below it.
+        const float cone = lamp.cone > 0 ? lamp.cone : 80.f;
+        spot->SetOuterConeAngle(cone);
+        spot->SetInnerConeAngle(cone * .54f);
     } else {
         light->SetWorldLocation(centimeters(lamp.p));
     }
@@ -317,7 +323,7 @@ public:
         count = std::min(limit, count + 1);
     }
 
-    void commit(float dt) {
+    void commit(float dt, float strength) {
         if (dt <= 0) return;
         for (int i = 0; i < count; ++i)
             if (best[i].incumbent) best[i].incumbent->wanted = true;
@@ -326,7 +332,7 @@ public:
         for (auto& slot : slots) {
             if (slot.fade == 0) continue;
             slot.fade = approach(slot.fade, slot.wanted ? 1.f : 0.f, step);
-            slot.light->SetIntensity(slot.power * smooth(0, 1, slot.fade));
+            slot.light->SetIntensity(strength * slot.power * smooth(0, 1, slot.fade));
             if (slot.fade > 0) ++occupied;
         }
         for (int i = 0; i < count && occupied < limit; ++i) {
@@ -341,7 +347,8 @@ public:
                     slot.point = makeLocal<UPointLightComponent>(slot.spot->GetOwner());
                 slot.light = lamp.cone == 0 ? slot.point : slot.spot;
                 aim(slot.light, lamp);
-                slot.light->SetIntensity(slot.power * smooth(0, 1, slot.fade));
+                slot.light->SetSpecularScale(lamp.specular);
+                slot.light->SetIntensity(strength * slot.power * smooth(0, 1, slot.fade));
                 ++occupied;
                 break;
             }
@@ -376,6 +383,14 @@ UPlanarReflectionComponent* streetMirror(AActor* owner) {
     return mirror;
 }
 
+// From 0 in the door of a garage to 1 well inside.
+float indoors(V3 p) {
+    float in = 0;
+    for (const Garage& room : Garages)
+        if (std::abs(p.z - room.pad.p.z) < room.ceiling) in = std::max(in, smooth(1,6,room.depth(p.xy())));
+    return in;
+}
+
 class NightLighting final : public Lighting {
     UProceduralMeshComponent* sky;
     UPostProcessComponent* volume;
@@ -389,7 +404,7 @@ class NightLighting final : public Lighting {
     UPlanarReflectionComponent* mirror = nullptr;
     std::array<URectLightComponent*, 2> strips{};
     Quality quality;
-    std::array<USpotLightComponent*, 2> heads{};
+    USpotLightComponent* head = nullptr;
     // Allow for two tail lamps and a reverse lamp without evicting the
     // nearest cars' beams when the player changes gear or steps on the brake.
     std::array<USpotLightComponent*, 3 + 3*3> moving{};
@@ -475,35 +490,14 @@ class NightLighting final : public Lighting {
             FLinearColor(1.65f,.88f,.47f),direct*(1.f-storm)));
 
         auto& p = volume->Settings;
-        const float shift = std::log2(1.f + 7.f * bright * (1.f-.52f*storm));
-        p.WhiteTemp = lerp(4300.f,6500.f,day);
+        // The eye settles on the lamps of a room.
+        const float room = indoors(car.p);
+        const float shift = std::log2(1.f + 7.f * bright * (1.f-.52f*storm)) * (1.f-.45f*room);
+        p.WhiteTemp = lerp(4300.f,6500.f,std::max(day,.6f*room));
         p.AutoExposureMinBrightness = 1.7f + .97f*shift;
         p.AutoExposureMaxBrightness = 2.8f + shift;
         p.BloomIntensity = lerp(.49f,.29f,day);
         return day * shade;
-    }
-
-    // The cutoff leans with a bike.
-    void beams(std::span<const Lamp> lamps, float intensity, float roll) {
-        if (lamps.size() < heads.size()) {
-            for (auto* head : heads) head->SetIntensity(0);
-            return;
-        }
-        // NSFleet provides the interpolated optics first. Keep both beams'
-        // flux when using a single shadow map, clear of the central grille.
-        if (quality == Quality::Core) {
-            Lamp center = lamps[0];
-            center.direction = unit(lamps[0].direction + lamps[1].direction);
-            center.p = (lamps[0].p + lamps[1].p) * .5f + center.direction * .25f;
-            aim(heads[0], center, true, roll);
-            heads[0]->SetIntensity(intensity * (lamps[0].power + lamps[1].power));
-            heads[1]->SetIntensity(0);
-        } else {
-            for (std::size_t i = 0; i < heads.size(); ++i) {
-                aim(heads[i], lamps[i], true, roll);
-                heads[i]->SetIntensity(intensity * lamps[i].power);
-            }
-        }
     }
 
 public:
@@ -536,10 +530,8 @@ public:
         }
         auto* beam = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Generated/M_NS_LowBeam.M_NS_LowBeam"));
         if (!beam) UE_LOG(LogTemp, Error, TEXT("Missing Nightspan low beam material"));
-        for (auto& head : heads) {
-            head = makeLocal(owner, true);
-            head->SetLightFunctionMaterial(beam);
-        }
+        head = makeLocal(owner, true);
+        head->SetLightFunctionMaterial(beam);
         for (auto& light : moving) light = makeLocal(owner);
         roads.init(owner, true);
         signs.init(owner, false);
@@ -590,12 +582,14 @@ public:
             const bool visible = rehearsal || (game.weather.wet > .04f && lens.p.z > 6.08f && game.player.p.z < 10.f);
             if (mirror->IsVisible() != visible) mirror->SetVisibility(visible);
         }
-        // The fill has no lamp in the sky, so it leaves no highlight where a lake would mirror one.
+        // The fill has no lamp in the sky, so it leaves no highlight where a lake or a polished floor would mirror one.
         const FVector down = fill->GetForwardVector();
         const V2 glint = lens.p.xy() + V2{float(down.X),float(down.Y)} * ((lens.p.z - speedway::Paving) / float(down.Z));
-        fill->SetSpecularScale(.22f * smooth(.02f,0,speedway::lakeDepth(glint)));
+        fill->SetSpecularScale(.22f * smooth(.02f,0,speedway::lakeDepth(glint)) * (1.f-indoors(game.player.p)));
         const float day = daylight(game,lens.p);
-        beams(vehicles,lerp(1.12f,.08f,day * (1.f - .65f * game.weather.rain)),game.visible().roll);
+        // The fleet supplies the player's low beam first. Its cutoff leans with a bike.
+        if (!vehicles.empty()) aim(head,vehicles[0],true,game.visible().roll);
+        head->SetIntensity(vehicles.empty() ? 0.f : vehicles[0].power * lerp(1.12f,.08f,day * (1.f - .65f * game.weather.rain)));
         // The start and finish shots borrow the garage lights at half strength.
         const float inspect = rehearsal || game.screen == Screen::Garage || game.setup() ? 1.f : .5f * sat(game.rig.reveal);
         for (int i = 0; i < 2; ++i) {
@@ -613,9 +607,8 @@ public:
         signs.begin(high);
         const std::size_t movingLimit = high ? moving.size() : 3 + 2;
         std::size_t used = 0;
-        // The fleet supplies player optics first, then brake lights and
-        // traffic in range order. These lamps follow their mounts every tick.
-        for (std::size_t i = heads.size(); i < vehicles.size() && used < movingLimit; ++i) {
+        // Then come brake lights and traffic in range order. These lamps follow their mounts every tick.
+        for (std::size_t i = 1; i < vehicles.size() && used < movingLimit; ++i) {
             const Lamp& lamp = vehicles[i];
             if (lamp.power <= 0) continue;
             auto* spot = moving[used++];
@@ -656,8 +649,9 @@ public:
                 signs.consider(lamp, score * (1 + .6f * chroma / 255));
             }
         }
-        roads.commit(dt);
-        signs.commit(dt);
+        // In daylight street lamps and signs glow, but no longer color the road.
+        roads.commit(dt, 1.f - day);
+        signs.commit(dt, 1.f - day * (1.f - indoors(game.player.p))); // Those of a garage burn all day for whoever is inside.
     }
 };
 

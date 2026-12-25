@@ -25,6 +25,14 @@ constexpr Mat steel(RGB color=0x657181,float rough=.33f){return Mat{color,rough,
 constexpr Mat glass(RGB color=0x193042,float metal=.52f){return Mat{color,.12f,metal,0,Surface::Glass};}
 constexpr Mat lacquer(RGB color){return Mat{color,.19f,.58f,0,Surface::Paint};}
 constexpr Mat rubber(RGB color=0x191c21){return Mat{color,.78f,0,0,Surface::Rubber};}
+// Smoke, flames and white water. Body says how much is there, from 1 in the thick of it to 0 at the rim, and tear is
+// the share that noise bites off. A negative tear is for what lies flat on a surface. Without one it would melt into it.
+// The whole part of tear is how many repeats the noise runs along V in four seconds.
+constexpr Mat torn(RGB color,float light,float opacity,float body,float tear) {
+    Mat m{color,body,tear,light,Surface::Shade};
+    m.shelter=std::uint8_t(255*sat(opacity));
+    return m;
+}
 RGB tint(RGB color,float amount);
 RGB mixColor(RGB a,RGB b,float t);
 
@@ -94,7 +102,7 @@ struct Tile {
 };
 // Detail 0 is close, 1 is mid-distance, 2 is silhouette. All geometry here is world-space.
 Tile buildTile(const City& city,const Cell& cell,int detail,std::span<const Breakage> broken={});
-void brokenHydrant(Geo g,const Breakage& hit,int detail);
+void brokenHydrant(Geo g,const City& city,const Breakage& hit,const Frame& eye,int detail,float daylight);
 void brokenLamp(Geo g,const Breakage& hit,int detail);
 void brokenStopSign(Geo g,const Breakage& hit,int detail);
 void brokenStreetProp(Geo g,const City& city,const Breakage& hit,int detail);
@@ -134,7 +142,9 @@ void facePanel(Geo g,V3 p,float width,float height,Mat finish); // Centered at p
 void lightPool(Geo g,float radius,RGB color,float power,int sides); // Light on the paving, without a lamp.
 void alleyGeometry(Tile& out,const City& city,const Lot& lot,int detail);
 void shopGeometry(Tile& out,const City& city,const Lot& lot,int detail);
-void landmarkGeometry(Tile& out,const Lot& lot,int detail);
+void landmarkGeometry(Tile& out,const City& city,const Lot& lot,int detail);
+void garageRoom(Tile& out,const City& city,const Lot& lot,int detail); // Where vehicles are changed.
+const Mesh& showCar(std::size_t index); // One of four parked models, thinned out for the back of a room. At its wheels' height.
 void campaignGeometry(Tile& out,const Lot& lot,int detail);
 void quayGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void ridgeWalkGeometry(Tile& out,const City& city,const Cell& cell,int detail);
@@ -237,7 +247,10 @@ void wraith(Geo g,const Spec& s);
 void wraithSuspension(Geo g,const Vehicle& v);
 void p1(Geo g,const Spec& s,Mesh* hood=nullptr);
 void deform(Mesh& mesh,const Vehicle& car,bool worldSpace=false);
-void deform(Mesh& mesh,const Spec& s,const Damage& damage,const Frame* world=nullptr);
+// With somewhere to put them, parts that have come off are cut out, and what only hangs is bent out of place.
+// The lid has to be in there already if the bay is open, still in its place. Edges in a dent get as short as fine, in meters.
+using LooseParts=std::array<Mesh,Damage::Parts>;
+void deform(Mesh& mesh,const Spec& s,const Damage& damage,const Frame* world=nullptr,LooseParts* off=nullptr,float fine=.085f);
 void missionS(Geo g,const Spec& s,Mesh* hood=nullptr);
 void svj(Geo g,const Spec& s,Mesh* hood=nullptr);
 void cabin(Geo g,const Spec& s);
@@ -246,7 +259,9 @@ void liveCabin(Geo g,const Vehicle& v,bool cockpit);
 constexpr std::size_t CabinControlCount=5;
 std::array<Mesh,CabinControlCount> cabinControls(Model model,int finish);
 std::array<Frame,CabinControlCount> cabinControlFrames(const Vehicle& v);
-void rider(Geo g,const Spec& s);
+void saddle(Geo g,const Spec& s); // What the rider's feet and eyes need of the motorcycle.
+void rider(Geo hips,Geo trunk,Geo head,std::span<const Geo,6> legs,const Spec& s); // Without jacket and arms. Thighs, shins and boots, left before right.
+std::array<Mesh,Rider::Parts> riderParts(Model model,int finish);
 // Centered at origin, axle is +Y. Split off the stationary rim when requested.
 void wheel(Geo g,const Spec& s,bool front,bool left,bool failed=false,
            Mesh* fixed=nullptr,std::pair<V2,Mat>* optic=nullptr);
@@ -254,23 +269,47 @@ void rimAfterglow(Mesh& out,const Vehicle& car,const Frame& eye,V2 optic,Mat rib
 void fixedTrim(Geo g,Model model);
 void exhaust(Geo body,const Vehicle& v,double time);
 void nitroJet(Tile& out,const Vehicle& v,const Frame& eye,double time);
+void crashDebris(Geo g,const Spec& s,const Damage& damage,const Frame& body,V3 motion,RGB paint,const Frame& eye,double time,bool high,float daylight);
 // One soft puff with its three half axes, turned to the eye if there is one.
 void vapor(Geo g,const Frame* eye,V3 center,V3 span,V3 trail,V3 lift,RGB color,float energy,Surface surface=Surface::Spill);
+void streak(Geo g,V3 center,V3 ray,V3 velocity,float depth,float glow,RGB color=0xc8e1f5); // A drop or an ember in flight.
+// A torn puff that faces the eye, drawn out by its reach. Grain picks its place in the noise, and scale is repeats per meter.
+// Relief is how much brighter it is on top than below.
+struct Puff {
+    V3 p{},reach{};
+    float radius=0;
+    Mat mat{};
+    V2 grain{};
+    float scale=.5f,relief=0;
+};
+// Flames or water around +Z that stay where they are, as rings of radius and height in the direction they run.
+void sleeve(Geo g,std::span<const std::pair<V2,Mat>> rings,int sides,V2 grain);
+void puffs(Geo g,const Frame& eye,std::vector<Puff>& cloud); // From back to front.
+// What a white mist sends to the eye there, from the sky and the street lamps around it.
+V3 airLight(const City& city,V3 p,float daylight);
+RGB lampTint(Zone zone); // Of the street lamps there.
+Mat torn(V3 light,float opacity,float tear,float body=1); // White, in that light.
+void hydrantWater(Geo g,const City& city,V2 travel,float age,const Frame& eye,int detail,float daylight); // In the frame of its foot.
+void harborSplash(Geo g,const City& city,const Vehicle& v,const Frame* eye,bool high,float daylight);
 void movingParts(Geo g,const Vehicle& v,bool dark); // In body frame. The tail lamps glow after dark.
 // In body frame, without the lit lamps. Detail 0 leaves out the wheels, 1 is the same car with them, 2 and 3 are plainer.
-void trafficBody(Mesh& shell,Mesh& lid,const TrafficCar& car,int detail);
+void trafficBody(Mesh& shell,LooseParts& off,const TrafficCar& car,int detail);
 void trafficLamps(Mesh& out,const TrafficCar& car,double time,float spread); // In body frame. Spread runs from 0 near to 1 far away.
 void trafficShell(Geo g,int style,RGB color,int detail,Mesh* hood=nullptr); // Includes fixed wheels at distance.
 const Mesh& trafficWheel(int style,bool failed=false);
-void trafficWreck(Geo g,const TrafficCar& car,const Frame& body,const Frame& eye,double time,int detail);
+void trafficWreck(Geo g,const City& city,const TrafficCar& car,const Frame& body,const Frame& eye,double time,int detail,float daylight);
+Lamp fireLight(const Spec& s,const Damage& damage,const Frame& body,double time,bool traffic);
+void engineFire(Geo g,const City& city,const Spec& s,const Damage& damage,const Frame& body,V3 motion,float yawRate,
+                const Frame& eye,double time,bool high,bool traffic,float daylight);
 std::array<Frame,4> trafficWheelFrames(const TrafficCar& car,const Frame& body);
 float trafficSignal(const TrafficCar& car,double time);
 void trafficOptics(Geo g,const TrafficCar& car,double time);
-void trafficSpray(Mesh& out,const City& city,const TrafficCar& car,const Frame& frame,V3 eye,float fade,float wet=1.f);
+void trafficSpray(Mesh& out,const City& city,const TrafficCar& car,const Frame& frame,const Frame& eye,float fade,float wet,double time,float daylight);
 void trafficLights(std::vector<Lamp>& lamps,const TrafficCar& car,const Frame& frame,float fade,bool paired);
 
 struct FleetMesh {
     Mesh body,cockpit;
+    Mesh rider; // On a motorcycle, apart from the jacket and arms that move with the bars.
     std::array<Mesh,4> wheels;
     std::array<Mesh,4> rings;
     std::pair<V2,Mat> rearOptic{}; // Ribbon radius, distance from center plane and finish.
@@ -287,6 +326,7 @@ std::size_t movingScene(Tile& out,Mesh& hardware,const City& city,const Vehicle&
                         double time,bool cockpit,int detail,int finish,const Frame& eye,
                         std::span<std::pair<const TrafficCar*,Frame>> cars,float wet=1.f,float daylight=0.f);
 Mesh raceMesh(const Mesh& mesh,float spacing);
-Mesh rivalParts(Model model,int finish);
+Mesh rivalParts(Model model,int finish,bool thrown=false); // With or without a rider's upper body.
+void barricadeGeometry(Mesh& out,const City& city,std::span<const Footprint> pieces);
 const Mesh& rivalLamps(Model model,bool braking); // Tail lenses, in body frame: dim for the night or bright.
 } // namespace night

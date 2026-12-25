@@ -290,6 +290,8 @@ bool clearSite(const City& city,const Road& owner,V3 base,float height,float mar
     return true;
 }
 
+} // namespace
+
 RGB lampTint(Zone zone) {
     switch (zone) {
         case Zone::Lantern: return 0xffbc79;
@@ -305,6 +307,8 @@ RGB lampTint(Zone zone) {
     }
     return 0xffdfb7;
 }
+
+namespace {
 
 // The folded lower edge catches light from the lenses. Keep the recess shallow
 // so both panels are visible at the low viewing angle of an approaching car.
@@ -898,7 +902,14 @@ float advanceDistance(const City& city,const Road& r,int node) {
     if (r.name=="Ferry Street" && city.garage.road>=0 &&
         node==city.roads[city.garage.road].b) return node==r.a ? 75.f : 104.f;
     // The lower cross street passes under the bypass between paired terminals.
-    return std::min(65.f,.36f*r.length());
+    const float distance=std::min(65.f,.36f*r.length());
+    // A board in front of a garage would hide it from this side.
+    for (const Garage& garage:Garages) {
+        if (&r!=&city.roads[std::size_t(garage.pad.road)]) continue;
+        const float s=city.sample(garage.pad.p,garage.pad.road).s,door=node==r.b ? r.length()-s : s;
+        if (std::abs(distance-door)<.5f*garage.outline.y) return door+garage.outline.y+8;
+    }
+    return distance;
 }
 
 // Reserve the same stations for the lamps and the streamed sign geometry.

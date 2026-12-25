@@ -63,9 +63,11 @@ float cycle(double turns) {
     return float(turns - std::floor(turns));
 }
 
+} // namespace
+
 // Keep a bright center with zero energy at both ends and along both edges.
 // A drop narrower than a pixel still covers a sample as the camera moves.
-void streak(Geo g, V3 center, V3 ray, V3 velocity, float depth, float glow, RGB color=0xc8e1f5) {
+void streak(Geo g, V3 center, V3 ray, V3 velocity, float depth, float glow, RGB color) {
     const V3 normal = -unit(ray);
     const V3 side = cross(normal,velocity);
     const float speed = len(side);
@@ -86,6 +88,8 @@ void streak(Geo g, V3 center, V3 ray, V3 velocity, float depth, float glow, RGB 
         g.face(hub,hub+1+i,hub+1+(i+1)%4);
 }
 
+namespace {
+
 void spark(Geo g, const Frame& eye, V3 p, V3 velocity, float heat) {
     const V3 ray = p-eye.origin;
     const float depth = dot(ray,eye.x);
@@ -95,10 +99,10 @@ void spark(Geo g, const Frame& eye, V3 p, V3 velocity, float heat) {
     streak(g,p,ray,velocity,std::min(10.f,depth),heat*9.f,color);
 }
 
+// Steel along a wall or another car, for as long as they touch.
 void metalContact(Geo g, const Vehicle& v, const Frame& eye, double time, bool high) {
-    const float hit = v.crashAge < .6f ? smooth(2.f,17.f,v.crashSpeed) : 0.f;
     const float grind = smooth(7.f,26.f,v.scrapeSpeed);
-    if (!hit && !grind) return;
+    if (!grind) return;
     const V3 inward{rotate(v.contactNormal,v.yaw),0};
     const V3 along = cross(Up,inward);
     const V3 arm{rotate(v.contactPoint,v.yaw),0};
@@ -108,165 +112,131 @@ void metalContact(Geo g, const Vehicle& v, const Frame& eye, double time, bool h
     // In the moving camera frame a chip keeps some of the contact speed.
     // Sweep the rest back down the wall, even when sliding in reverse.
     const float slide = clamp(dot(motion,along),-45.f,45.f);
-    const int burst = hit > 0 ? 4 + int((high ? 14 : 6)*hit) : 0;
-    const int rubbing = grind > 0 ? (high ? 12 : 6) : 0;
-    for (int i = 0; i < burst+rubbing; ++i) {
-        const bool scrape = i >= burst;
-        const int j = scrape ? i-burst : i;
-        Rng rng{mixBits(j + (scrape ? 0xac531u : 0x33bcau))};
-        const float life = scrape ? rng.range(.18f,.28f) : rng.range(.16f,.35f);
-        const float delay = j%3 ? rng.range(.004f,.028f) : 0.f;
-        const float age = scrape ? life*cycle(time/life + rng.value()) : v.crashAge-delay;
-        if (age < 0 || age >= life || age > v.crashAge) continue;
-        const float strength = scrape ? grind : hit;
-        const float sweep = scrape ? slide : clamp(v.crashSlide,-45.f,45.f);
-        const float spread = scrape ? 1.8f : 4.f+7.f*hit;
-        const float trail = sweep*rng.range(scrape ? .73f : .48f,.96f);
-        const float run = rng.range(-spread,spread)-trail;
-        const float deflect = rng.range(.05f,scrape ? .84f : 1.6f);
-        const V3 velocity = along*run + inward*deflect + Up*rng.range(-.7f,scrape ? 4.8f : 7.f);
+    const int rubbing = high ? 12 : 6;
+    for (int i = 0; i < rubbing; ++i) {
+        Rng rng{mixBits(i + 0xac531u)};
+        const float life = rng.range(.18f,.28f);
+        const float age = life*cycle(time/life + rng.value());
+        const float run = rng.range(-1.8f,1.8f)-slide*rng.range(.73f,.96f);
+        const V3 velocity = along*run + inward*rng.range(.05f,.84f) + Up*rng.range(-.7f,4.8f);
         const V3 p = source + along*rng.range(-.21f,.21f) + velocity*age - Up*(.5f*Gravity*age*age);
         const float fade = smooth(life,.36f*life,age)*smooth(.02f,.19f,p.z-v.p.z);
-        spark(g,eye,p,velocity-Up*(Gravity*age),fade*std::sqrt(strength)*rng.range(.6f,1.3f));
-    }
-
-    if (v.crashSpeed <= 8.f || !hit || v.crashScale <= 0 || !v.damage.revision) return;
-    // Two folded faces per piece catch the light as the bumper trim tumbles.
-    const int pieces = 2 + int((high ? 6 : 3)*smooth(8,21,v.crashSpeed));
-    for (int i = 0; i < pieces; ++i) {
-        Rng rng{mixBits(i+0xc4415u)};
-        const float age = v.crashAge;
-        const float life = rng.range(.41f,.60f);
-        const float size = rng.range(.033f,.085f)*smooth(life,life-.11f,age);
-        if (size < .003f) continue;
-        const float run = rng.range(-7.f,7.f)-.35f*clamp(v.crashSlide,-45.f,45.f);
-        const float deflect = rng.range(-.15f,1.7f);
-        const V3 velocity = along*run + inward*deflect + Up*rng.range(1.1f,4.6f);
-        const V3 p = source + along*rng.range(-.2f,.2f) + velocity*age - Up*(.5f*Gravity*age*age);
-        if (p.z < v.p.z+.05f) continue;
-        const float yaw = rng.range(0,Tau)+age*12;
-        const Frame spin = pose(p,yaw,age*rng.range(-25,25),age*14);
-        const V3 a = spin.x*size, b = spin.y*(size*.56f);
-        g.tri(p-a,p+a,p+b,i%2 ? steel(0xa5adb3) : rubber(0x302f34));
-        g.tri(p+a,p-a,p-b+spin.z*(size*.4f),steel(0x56575a));
+        spark(g,eye,p,velocity-Up*(Gravity*age),fade*std::sqrt(grind)*rng.range(.6f,1.3f));
     }
 }
 
-// The bright root stays on the panel. A wave travels up each tongue,
-// narrowing and cooling as it bends into the slipstream.
-void flame(Geo g, V3 root, V3 span, V3 rise, float phase, float fire) {
-    constexpr float level[] = {0,.18f,.42f,.69f,1};
-    constexpr float width[] = {.54f,1.f,.83f,.44f,.06f};
-    constexpr float light[] = {0,4.6f,3.f,1.04f,0};
-    constexpr RGB color[] = {0xff7214,0xffcc63,0xff861e,0xff4608,0xff2503};
-    const V3 normal = unit(cross(span,rise));
-    for (unsigned j = 0; j < 5; ++j) {
-        const float t = level[j];
-        const float bend = std::sin(phase-5*t)*t + .36f*std::sin(phase*2-8*t)*t*t;
-        const V3 center = root + rise*t + span*bend;
-        const V3 edge = span*(width[j]*(1+.18f*std::cos(phase-7*t)));
-        const Mat rim{0xff3905,.5f,0,0,Surface::Spill};
-        const auto a = g.vertex(center-edge,normal,{},rim);
-        g.vertex(center,normal,{},{color[j],.5f,0,light[j]*fire,Surface::Spill});
-        g.vertex(center+edge,normal,{},rim);
-        if (!j) continue;
-        for (unsigned k = a; k < a+2; ++k) {
-            g.face(k-3,k-2,k+1);
-            g.face(k-3,k+1,k);
+// Where a loose piece is after so many seconds: a throw, one hop, then a slide to rest.
+struct Throw {
+    V3 p{};
+    float flight=0,rest=0; // When it first lands, and when it lies still.
+};
+Throw thrown(const Damage::Burst& b, V3 from, V3 velocity, float age, float bounce) {
+    const auto above = [&](V3 p) { return p.z-b.ground-dot(b.slope,p.xy()-b.at.xy()); };
+    const float height = std::max(.02f,above(from)), climb = velocity.z-dot(b.slope,velocity.xy());
+    const float fall = std::sqrt(climb*climb+2*Gravity*height);
+    const float land = (climb+fall)/Gravity, hop = 2*bounce*fall/Gravity;
+    constexpr float drag = 6.4f; // Plastic and glass on asphalt, m/s2.
+    const float speed = .62f*len(velocity.xy()), slide = .8f*speed/drag;
+    const float hopping = clamp(age-land,0,hop), sliding = clamp(age-land-hop,0,slide);
+    const float run = std::min(age,land)*len(velocity.xy()) + speed*hopping + (.8f*speed-.5f*drag*sliding)*sliding;
+    const V2 at = from.xy()+unit(velocity.xy())*run;
+    float lift = age < land ? height+climb*age-.5f*Gravity*age*age : bounce*fall*hopping-.5f*Gravity*hopping*hopping;
+    return {{at,b.ground+dot(b.slope,at-b.at.xy())+std::max(0.f,lift)},land,land+hop+slide};
+}
+
+} // namespace
+
+// What every crash leaves behind, whoever had it. All of it follows from the burst and its age.
+// Steam and whatever drags along the road stay with the car.
+void crashDebris(Geo g, const Spec& s, const Damage& damage, const Frame& body, V3 motion, RGB paint,
+                 const Frame& eye, double time, bool high, float daylight) {
+    const float speed = len(motion), away = len(body.origin-eye.origin);
+    const float grind = smooth(3.f,18.f,speed)*smooth(70.f,40.f,away);
+    if (grind > 0) for (int part = Damage::Nose; part < Damage::Parts; ++part) {
+        // A bumper on its last clips, or the bare disc where a wheel was.
+        const bool wheel = part >= Damage::Corner;
+        const float hang = damage.loose[part].hang;
+        if (wheel ? !damage.detached(part) : damage.detached(part) || hang == 0) continue;
+        const V3 hub = wheel ? Damage::pivot(s,part) : V3{};
+        const V3 end = body.point(wheel ? V3{hub.x,hub.y,.45f*hub.z+.02f} : V3{(part == Damage::Nose ? 1.f : -1.f)*(.5f*s.length-.05f),std::copysign(.46f*s.width,hang),.03f});
+        for (int i = 0; i < (high ? 9 : 4); ++i) {
+            Rng rng{mixBits(i+0x7be1u*(part+1))};
+            const float life = rng.range(.14f,.30f), age = life*cycle(time/life+rng.value());
+            const V3 velocity = motion*rng.range(.25f,.62f)+body.y*rng.range(-1.3f,1.3f)+Up*rng.range(.4f,3.4f);
+            const V3 p = end+(velocity-motion)*age-Up*(.5f*Gravity*age*age);
+            spark(g,eye,p,velocity-motion-Up*(Gravity*age),smooth(life,.36f*life,age)*std::sqrt(grind)*rng.range(.35f,.9f));
+        }
+    }
+    for (const auto& b : damage.bursts) {
+        const float distance = len(b.at-eye.origin);
+        if (b.age >= Damage::Burst::Life || std::min(distance,away) > 110.f) continue;
+        const float force = smooth(2.8f,22.f,b.force);
+        if (b.radiator && speed < 24.f)
+            steamColumn(g,body.point({.5f*s.length-.55f,0,.86f*s.head.z+.10f}),eye.origin,time*17+b.seed%97,.20f,2.3f,high ? 9 : 5,
+                        .26f*smooth(.1f,1.2f,b.age)*smooth(24.f,9.f,b.age)*smooth(24.f,6.f,speed)*force,daylight);
+        const V3 out{b.out,0}, along = cross(Up,out);
+        const float sweep = clamp(dot(b.velocity,along),-40.f,40.f);
+        if (b.age < .55f && b.force > 4.f) {
+            const int sparks = 3+int((high ? 26 : 12)*smooth(4.f,20.f,b.force));
+            for (int i = 0; i < sparks; ++i) {
+                Rng rng{mixBits(b.seed+i)};
+                const float life = rng.range(.16f,.52f), age = b.age-(i%3 ? rng.range(.004f,.04f) : 0.f);
+                if (age < 0 || age >= life) continue;
+                const V3 velocity = along*(rng.range(-1.f,1.f)*(3.f+8.f*force)+sweep*rng.range(.5f,1.f))
+                                  + out*rng.range(.05f,1.6f+3.f*force) + Up*rng.range(-.7f,7.f);
+                const V3 p = b.at + along*rng.range(-.25f,.25f) + velocity*age - Up*(.5f*Gravity*age*age);
+                const float fade = smooth(life,.36f*life,age)*smooth(.02f,.19f,p.z-b.ground);
+                spark(g,eye,p,velocity-Up*(Gravity*age),fade*std::sqrt(force)*rng.range(.6f,1.3f));
+            }
+        }
+        // Dry dirt from the wheel wells and powdered paint hang in the air for a moment.
+        if (b.age < 1.7f && b.force > 5.f) {
+            const int puffs = high ? 7 : 4;
+            for (int i = 0; i < puffs; ++i) {
+                Rng rng{mixBits(b.seed+0x51u*(i+1))};
+                const float life = rng.range(.9f,1.7f), t = b.age/life;
+                if (t >= 1) continue;
+                const float reach = 1-(1-t)*(1-t), size = (.22f+.95f*reach)*(.55f+.6f*force);
+                const V3 drift = (along*(rng.range(-1.5f,1.5f)+.10f*sweep)+out*rng.range(.1f,1.3f)+Up*rng.range(.2f,.9f))*reach;
+                const V3 p = V3{b.at.xy(),b.ground+rng.range(.15f,.6f)} + along*rng.range(-.7f,.7f) + drift;
+                vapor(g,&eye,p,along*size,out*size,Up*(.75f*size),0xcfc4b4,
+                      force*smooth(0,.22f,t)*smooth(1,.22f,t)*lerp(.3f,5.f,daylight)/float(puffs)*1.8f);
+            }
+        }
+        // Glass crumbs and splinters of trim. Skip what would be finer than a pixel.
+        const int shards = int((high ? 64 : 30)*lerp(.12f,1.f,force)) + (b.window ? (high ? 60 : 26) : 0);
+        const float gone = smooth(Damage::Burst::Life,Damage::Burst::Life-1.5f,b.age);
+        for (int i = 0; i < shards; ++i) {
+            Rng rng{mixBits(b.seed^(0x9e37u*(i+1)))};
+            const float kind = rng.value(), grain = rng.value();
+            const bool crumb = kind < (b.window ? .74f : b.head || b.stop ? .52f : .15f);
+            const bool panel = !crumb && force > .35f && kind > .93f;
+            const float size = (crumb ? lerp(.008f,.024f,grain*grain) : panel ? lerp(.06f,.15f,grain) : lerp(.018f,.075f,grain*grain*grain))
+                             * gone*smooth(.0005f,.0011f,(crumb ? .024f : panel ? .2f : .05f)/std::max(1.f,distance));
+            if (size < .002f) continue;
+            const V3 scatter = along*(rng.range(-1.f,1.f)*(1.1f+4.5f*force)) + out*(rng.value()*(.6f+3.2f*force))
+                             + Up*(rng.range(.1f,1.f)*(1.1f+3.4f*force));
+            const V3 velocity = V3{b.velocity.xy()*rng.range(crumb ? .15f : .3f,1.05f),0} + scatter;
+            const V3 from = b.at + along*rng.range(-.55f,.55f) + Up*rng.range(-.25f,.2f);
+            const Throw now = thrown(b,from,velocity,b.age,rng.range(.12f,panel ? .22f : .36f));
+            if (dot(now.p-eye.origin,eye.x) < .4f) continue;
+            // It tumbles through the air and lies flat a moment after it lands.
+            const float spin = rng.range(6.f,24.f), aloft = std::min(b.age,now.flight);
+            const float level = smooth(now.flight+.16f,now.flight,b.age);
+            const Frame f = pose(now.p+Up*(.006f+.3f*size*level),rng.range(0,Tau)+.4f*spin*std::min(b.age,now.rest),
+                                 wrapAngle(spin*aloft)*level+.12f*(grain-.5f),wrapAngle(.7f*spin*aloft)*level);
+            const Mat mat = crumb ? (b.stop && i%3 ? Mat{0xa3161a,.16f,.1f} : i%7 == 0 && b.head ? Mat{0xd0761a,.16f,.1f} : Mat{0xb9d0d3,.10f,.55f})
+                          : panel || i%4 == 0 ? lacquer(paint) : i%4 == 1 ? steel(0x9aa1a6,.38f) : Mat{0x1b1c1f,.55f};
+            const V3 a = f.x*size, c = f.y*(size*rng.range(panel ? .22f : .4f,panel ? .5f : .8f)), lip = f.z*(size*rng.range(.05f,.3f));
+            g.tri(now.p-a+lip*.2f,now.p+a*rng.range(.6f,1.f)-c*.3f,now.p+c+lip,mat);
+            if (!crumb) g.tri(now.p-a+lip*.2f,now.p-c+lip*.5f,now.p+a*.8f-c*.3f,panel ? Mat{0x1b1c1f,.6f} : mat);
         }
     }
 }
 
-constexpr float smokeThreshold = .03f;
+namespace {
 
-void engineSmoke(Geo g, const Spec& s, const Damage& damage, const Frame& body, V3 motion,
-                 const Frame& eye, double time, bool high, bool traffic) {
-    const float heat = damage.heat;
-    const float end = damage.heatEnd;
-    float depth = 0, side = 1;
-    for (const auto& d : damage.dents) {
-        if (d.center.x*end <= 0 || d.depth <= depth) continue;
-        depth = d.depth;
-        side = std::copysign(1.f,d.center.y);
-    }
-    // Traffic includes short bonnets and near-vertical rear doors. Vent
-    // beyond the glass, at the belt line even on the tallest body.
-    V3 vent{end*.32f*s.length,side*.16f*s.width,.65f*s.height};
-    if (traffic) {
-        vent.x = (end > 0 ? .40f : -.47f)*s.length;
-        vent.z = std::min(vent.z,1.02f);
-    }
-    const V3 base = body.point(vent);
-    const float distance2 = len2(base-eye.origin);
-    const float proximity = smooth(80*80,55*55,distance2);
-    if (!proximity) return;
-    const V3 wind = V3{.21f,-.52f,0} - V3{motion.xy(),0};
-    const V3 slipstream = wind*(2.3f/(5.f+len(wind)));
-    V3 wake = slipstream;
-    if (traffic) {
-        // Deflect the low part of the plume around the cabin on a skid.
-        const float inward = std::max(0.f,-end*dot(wake,body.x));
-        wake += (body.x*end + body.y*(side*.35f))*inward;
-    }
-    const float scale = s.bike ? .67f : 1.f;
-    const float soot = smooth(.24f,.94f,heat);
-    const float smoke = smooth(smokeThreshold,.23f,heat)*(.26f+.39f*soot);
-    const float fire = smooth(.7f,.95f,heat);
-    const RGB tintColor = mixColor(0xe3e5e6,0x514d4a,soot);
-    // Fade alternate samples without moving the surviving roots or
-    // changing their phase. Distant wrecks keep three wisps and flames.
-    const float extra = traffic ? smooth(high ? 36*36 : 20*20,high ? 18*18 : 9*9,distance2) : 1.f;
-    const int step = extra > 0 ? 1 : 2;
-    const int count = traffic ? 6 : (high ? 8 : 5);
-    const float plumeHeight = scale*(1.55f+1.24f*soot);
-    for (int i = 0; i < count; i += step) {
-        const float age = cycle(time*.89 + float(i)/count);
-        const float curl = std::sin(7*age+2.4f*i);
-        const float width = scale*(.19f+age*(.38f+.35f*soot))*(1+.16f*curl);
-        const float clearance = vent.z + age*plumeHeight - s.height;
-        const V3 drift = traffic ? lerp(wake,slipstream,smooth(-.18f,.56f,clearance)) : wake;
-        const V3 lift = Up*plumeHeight + drift*(.58f+.42f*age);
-        const V3 p = base + lift*age + body.y*(age*.21f*curl);
-        const float fade = smooth(0,.15f,age)*smooth(1,.48f,age);
-        const RGB color = mixColor(tintColor,0xf78d49,fire*smooth(.5f,.05f,age));
-        const float weight = i%2 ? extra : 2.f-extra;
-        vapor(g,&eye,p,body.y*width,body.x*width,Up*width+lift*.12f,color,
-              proximity*smoke*fade*(6.f/count)*weight,Surface::Shade);
-    }
-    if (!fire) return;
-    const int tongues = traffic ? 5 : (high ? 7 : 4);
-    const float spread = traffic ? lerp(1.95f,1.32f,extra) : (high ? 1.f : 1.6f);
-    const V3 stagger = body.x*(traffic ? end*.05f : .09f);
-    for (int i = 0; i < tongues; i += step) {
-        const float lane = float(i)/(tongues-1)-.5f;
-        const float phase = Tau*cycle(time*(2.6+.27*i)+.38*i);
-        const float flicker = .16f*std::sin(phase)+.09f*std::sin(phase*2+1.4f*i);
-        const float size = scale*(.52f+.48f*fire)*(1.f-.67f*std::abs(lane)+flicker);
-        const V3 root = base + body.y*(lane*s.width*.32f) + (i%2 ? -stagger : stagger) - Up*.1f;
-        const V3 offset = root-eye.origin;
-        const float fade = smooth(.35f+.65f*size,.9f+1.45f*size,dot(offset,eye.x));
-        if (!fade) continue;
-        // Keep each root fixed in the bay. Restore just the height lost
-        // to foreshortening when the chase camera climbs a wall.
-        const V3 ray = unit(offset);
-        const V3 across = unit(cross(ray,eye.z));
-        const V3 upright = cross(across,ray);
-        const float height = i%2 ? 1.13f : .84f;
-        V3 rise = Up*height + wake*.42f;
-        rise += upright*std::max(0.f,.82f*height-dot(rise,upright));
-        const float width = (i%2 ? .15f : .22f)*spread;
-        flame(g,root,across*(size*width),rise*size,phase,proximity*fire*fade*(i%2 ? extra : 1.f));
-    }
-    if (!extra) return;
-    const int sparks = traffic ? (high ? 4 : 2) : (high ? 8 : 4);
-    for (int i = 0; i < sparks; ++i) {
-        const float age = cycle(time*(1.13+.11*i)+.38*i);
-        const V3 lift = (Up*(1.32f+.09f*i)+body.y*(.51f*std::sin(4.2f*i))+wake)*scale;
-        const V3 p = base + lift*age + body.y*(.2f*std::cos(7*age+i));
-        const V3 velocity = (lift-body.y*(1.4f*std::sin(7*age+i)))*(1.13f+.11f*i);
-        spark(g,eye,p,velocity,proximity*fire*smooth(0,.18f,age)*smooth(1,.34f,age)*.72f*extra);
-    }
-}
+constexpr float smokeThreshold = .03f;
 
 // Spans belong to their midpoint cell. Collect only nearby roofs once per
 // frame, so a street under a viaduct needs no road queries per raindrop.
@@ -331,8 +301,24 @@ V2 contactGrade(const Hit& hit) {
     return axis*(hit.tangent.z/std::max(.01f,len(hit.tangent.xy()))) - right(axis)*std::tan(hit.bank);
 }
 
-RGB sprayColor(bool braking) {
-    return braking ? 0xffb2aa : 0xb8d7f5;
+// Water off a rear tire: a sheet behind the tread that breaks up and hangs over the road as mist.
+// In a lake the same wheel throws it out to the side instead.
+void wheelSpray(std::vector<Puff>& cloud, V3 contact, V3 back, V3 out, float speed, float energy, float deep,
+                V3 light, bool braking, float dark, double time, int count, int seed) {
+    const float reach = std::min(7.f,.17f*speed)*(1-.6f*deep), force = smooth(6,34,speed);
+    for (int j = 0; j < count; ++j) {
+        const double turns = time*2.7+(j+.7*Rng{mixBits(std::uint32_t(j*31+seed))}.value())/count, whole = std::floor(turns);
+        const float age = float(turns-whole);
+        Rng rng{mixBits(std::uint32_t(std::int64_t(whole))*977u+std::uint32_t(j*131+seed))};
+        const float run = .22f+age*reach, height = (.10f+(.22f+.72f*force)*rng.range(.35f,1.f)+1.1f*deep*rng.value())*age*(2.1f-age);
+        const float aside = (.06f+.13f*run)*rng.range(-.2f,1.3f)+deep*2.6f*age*rng.range(.5f,1.2f);
+        const float size = (.12f+(.32f+.62f*force)*age+.35f*deep*age)*rng.range(.8f,1.25f);
+        // The tail lamps shine through it from the front.
+        const V3 lamps = V3{1,.10f,.07f}*((braking ? 1.1f : .2f*dark)*rng.range(.6f,1.1f)/(1+.9f*run*run));
+        cloud.push_back({contact+back*run+out*aside+Up*(.05f+height),back*(.10f+.055f*reach)+Up*(.10f*(1-age)),size,
+                         torn(light*rng.range(.75f,1.08f)+lamps,energy*(1-.35f*dark)*smooth(0,.10f,age)*smooth(1,.35f,age),lerp(.24f,.5f,age)),
+                         {rng.value(),rng.value()},.4f/size,.35f});
+    }
 }
 
 void tireSmoke(Geo g, const Frame* eye, V3 contact, V3 trail, V3 across, V3 outward,
@@ -364,6 +350,8 @@ void tireMist(Geo g, const City& city, const Vehicle& v, double time, int count,
     const V2 forward = dir(v.yaw), lateral = right(forward);
     const float force = smooth(6,28,speed);
     const bool wading = speedway::lakeDepth(v.p.xy()) > 0;
+    const V3 light = eye && wet > 0 && force > 0 ? airLight(city,v.p+Up*.6f,daylight) : V3{};
+    std::vector<Puff> cloud;
     if (wading) wet = 1;
     for (int i = 0; i < 4; i += s.bike ? 2 : 1) {
         const Wheel& w = v.wheels[i];
@@ -418,131 +406,10 @@ void tireMist(Geo g, const City& city, const Vehicle& v, double time, int count,
         const V2 direction = unit(velocity,forward);
         const V3 back = onRoad(-direction);
         const V3 fan = onRoad(right(direction));
-        const float reach = std::min(3.3f,.14f*speed);
-        const float energy = proximity * moisture * force * (.56f/count);
-        for (int j = 0; j < count; ++j) {
-            const float age = cycle(time*5 + float(j)/count + .37f*i);
-            const float curl = std::sin(5*age + j*2.4f + i);
-            const float run = .15f + age*reach;
-            const float drift = side*(.07f+.16f*run) + .12f*age*curl;
-            const float lift = .04f + (.10f+.12f*force)*age*(1.6f-age);
-            const V3 center = contact + back*run + across*drift + Up*lift;
-            const float width = (s.bike ? .10f : .15f) + .31f*age;
-            const V3 rise = Up*lift + fan*(.08f*curl);
-            const float fade = smooth(0,.18f,age)*smooth(1,.43f,age);
-            vapor(g,eye,center,fan*width,back*(.16f+.51f*age),rise,sprayColor(v.braking),energy*fade);
-        }
+        if (eye) wheelSpray(cloud,contact,back,fan*side,speed,proximity*moisture*force*(wading ? .85f : .12f),wading,
+                            light,v.braking,1-daylight,time,count+count/2,i*57);
     }
-}
-
-void harborSplash(Geo g, const Vehicle& v, const Frame* eye, bool high) {
-    const float t = v.waterTime;
-    if (t >= 1) return;
-    const Spec& s = spec(v.model);
-    const V3 forward{unit(v.entryVelocity.xy(),dir(v.yaw)),0};
-    const V3 across = cross(Up,forward);
-    const float speed = len(v.entryVelocity.xy());
-    const float drive = smooth(0,42,speed);
-    const float fall = smooth(0,16,-v.entryVelocity.z);
-    const float force = (.32f+.5f*fall+.34f*drive)*(s.bike ? .74f : 1.f);
-    const float fade = smooth(1,.74f,t);
-    const float spread = (1.9f+3.6f*force)*t/(1+.72f*t);
-    const V3 origin = v.splashOrigin+Up*.018f;
-    const V3 travel{(v.p-v.splashOrigin).xy(),0};
-    auto footprint = [&](V2 d) {
-        return forward*(.41f*s.length*d.x)+across*(.49f*s.width*d.y);
-    };
-
-    // The stern stays at first contact as the bow follows the sinking car.
-    // A low roll travels on after the sheets have folded back into the bay.
-    // Ten triangles per sector, 24 per cloud and four per drop.
-    // At most 688 on Core and 1424 on High.
-    const int sectors = high ? 56 : 28;
-    const bool crown = t > 0 && t < .71f+.09f*force;
-    const unsigned stride = crown ? 7 : 3;
-    const float foam = fade*(1-.54f*t);
-    for (int i = 0; i <= sectors; ++i) {
-        const int j = i%sectors;
-        const V2 d = dir(Tau*j/sectors);
-        const V3 outward = forward*d.x+across*d.y;
-        Rng rng{mixBits(0x513af7u+j*(high ? 1 : 2))};
-        const float chop = rng.range(.82f,1.14f);
-        const float front = .5f+.5f*d.x;
-        const V3 base = origin+footprint(d)+travel*front;
-        const V3 rim = base+outward*(spread*(.65f+.35f*chop)+.09f*chop);
-        const float width = (.19f+.29f*force+.21f*t)*rng.range(.45f,1.3f);
-        const float froth = foam*rng.range(.31f,.92f);
-        const auto k = g.vertex(rim-outward*width,Up,{},{0x70959f,.5f,0,0,Surface::Shade});
-        g.vertex(rim+Up*(.085f*froth),Up,{},{0xd3e8e7,.5f,0,froth,Surface::Shade});
-        g.vertex(rim+outward*(width*.39f),Up,{},{0xa3cfd4,.5f,0,0,Surface::Shade});
-        if (i) for (unsigned a : {k,k+1}) {
-            g.face(a-stride,a-stride+1,a);
-            g.face(a,a-stride+1,a+1);
-        }
-        if (!crown) continue;
-
-        // Stagger the collapse around the lip. The higher jets peel away
-        // from the darker foot of the sheet before breaking into spray.
-        const float life = rng.range(.42f,.71f)+.09f*force;
-        const float age = sat(t/life);
-        const float lift = 4*age*(1-age);
-        const float crest = rng.range(.8f,2.38f)*force*(.69f+.55f*front);
-        const float height = crest*lift;
-        const float alpha = smooth(0,.045f,t)*smooth(1,.49f,age)*rng.range(.41f,.83f);
-        const V3 bend = outward*(spread*.58f*chop)+forward*(drive*t);
-        const V3 foot = base+outward*(spread*.41f);
-        g.vertex(foot,outward,{},{0x628c9a,.5f,0,alpha*.74f,Surface::Shade});
-        g.vertex(foot+bend*.25f+Up*(height*.49f),outward,{},{0x98c4ce,.5f,0,alpha*.63f,Surface::Shade});
-        g.vertex(foot+bend*.77f+Up*(height*.86f),outward,{},{0xe0f1f0,.5f,0,alpha,Surface::Shade});
-        g.vertex(foot+bend+Up*height,outward,{},{0xd2e9ed,.5f,0,0,Surface::Shade});
-        if (!i) continue;
-        for (unsigned a : {k+3,k+4,k+5}) {
-            g.face(a-stride,a,a-stride+1);
-            g.face(a,a+1,a-stride+1);
-        }
-    }
-
-    // Slow suspended spray drifts above the wake. Use the same projected
-    // ellipses as tire mist, with opacity instead of additive light.
-    const int clouds = high ? 14 : 7;
-    const float haze = force*smooth(0,.13f,t)*smooth(.98f,.34f,t);
-    for (int i = 0; i < clouds; ++i) {
-        Rng rng{mixBits(i+0xc8d2u)};
-        const V2 d = dir(i*2.4f);
-        const V3 radial = forward*d.x+across*d.y;
-        const float radius = (.39f+.94f*t)*rng.range(.77f,1.29f);
-        const V3 p = origin+footprint(d)+travel*(.5f+.46f*d.x)+radial*(spread*.69f)
-                   + Up*(.14f+force*rng.range(.68f,1.57f)*smooth(0,.4f,t));
-        vapor(g,eye,p,across*radius,forward*(1.44f*radius),Up*radius+radial*(.32f*radius),
-              0xd0e5eb,haze*(3.6f/clouds),Surface::Shade);
-    }
-
-    // Fixed launch samples keep the same paths on both quality settings.
-    // Drag slows horizontal spray while gravity turns the streaks downward.
-    if (!eye || !t) return;
-    const V3 carry = forward*std::min(speed,55.f);
-    const int drops = high ? 132 : 60;
-    for (int i = 0; i < drops; ++i) {
-        Rng rng{mixBits(i+0x5f160u)};
-        const float delay = i%3 ? rng.range(.015f,.26f) : 0.f;
-        const float age = t-delay;
-        if (age <= 0) continue;
-        const V2 d = dir(i*2.4f+rng.range(-.21f,.21f));
-        const V3 radial = forward*d.x+across*d.y;
-        const float rise = rng.range(2.9f,8.7f)*std::sqrt(force);
-        const float z = age*(rise-.5f*Gravity*age);
-        if (z <= 0) continue;
-        const float outward = force*rng.range(2.4f,8.9f);
-        const V3 jet = radial*outward+carry*rng.range(.1f,.38f);
-        const float drag = 1/(1+1.35f*age);
-        const V3 launch = origin+footprint(d)+carry*(delay/(1+4*delay));
-        const V3 p = launch+jet*(age*drag)+Up*z;
-        const V3 velocity = jet*(drag*drag)+Up*(rise-Gravity*age);
-        const V3 ray = p-eye->origin;
-        const float depth = dot(ray,eye->x);
-        const float light = fade*smooth(0,.17f,z)*smooth(.7f,2.f,depth)*rng.range(.64f,2.2f);
-        if (light > .01f) streak(g,p,ray,velocity,std::min(13.f,depth),light,0xd4efff);
-    }
+    if (eye) puffs(g,*eye,cloud);
 }
 
 // Use the midblock storm grates cut into the curb by roadCurb. A grate
@@ -723,7 +590,7 @@ void rainfall(Mesh& out, const City& city, const Vehicle& player, const Frame& e
     }
 }
 
-void trafficSpray(Mesh& out, const City& city, const TrafficCar& car, const Frame& frame, V3 eye, float fade, float wet) {
+void trafficSpray(Mesh& out, const City& city, const TrafficCar& car, const Frame& frame, const Frame& eye, float fade, float wet, double time, float daylight) {
     fade *= wet;
     if (fade <= 0 || car.speed <= 6 || car.hold < 0 || std::size_t(car.road) >= city.roads.size()) return;
     const Road& road = city.roads[car.road];
@@ -731,7 +598,8 @@ void trafficSpray(Mesh& out, const City& city, const TrafficCar& car, const Fram
     // Let the rear contact decide when it has emerged from the bore.
     if (car.node < 0 && road.deck == Deck::Tunnel) return;
     const float force = smooth(6,21,car.speed);
-    const RGB color = sprayColor(car.braking);
+    const V3 light = airLight(city,car.p+Up*.6f,daylight);
+    std::vector<Puff> cloud;
     const auto wheels = trafficWheelFrames(car,{});
     const V2 forward = unit(frame.x.xy());
     const float direction = car.forward ? 1.f : -1.f;
@@ -753,33 +621,27 @@ void trafficSpray(Mesh& out, const City& city, const TrafficCar& car, const Fram
         const V2 side = right(forward)*(i == 0 ? -1.f : 1.f);
         const V3 across{side,dot(grade,side)}, back{-forward,-dot(grade,forward)};
         const V3 contact{wheel.xy(),ground};
-        const float flutter = std::sin(Tau*cycle(car.travelMeters/5 + .37*i + .61*car.id));
-        const V3 trail = back + across*(.19f+.03f*flutter);
-        const V3 root = contact + trail*.68f + Up*.105f;
-        const V3 tail = contact + trail*(1.1f+.55f*force+.07f*flutter) + Up*(.14f+.04f*force);
-        const float energy = exposure*fade*force*smooth(2.8f,4.3f,len((tail-eye).xy()));
-        // Two overlapping fans per tire. Tilt the second across the track
-        // so a passing car and a car seen from behind both catch the light.
-        wisp({out},root,trail*.55f+Up*.05f,Up*.08f+across*.10f,color,.12f*energy);
-        wisp({out},tail,trail*(.64f+.22f*force)+Up*.09f,Up*.105f-across*.26f,color,.08f*energy);
+        const float energy = exposure*fade*force*smooth(2.8f,4.3f,len((contact+back-eye.origin).xy()));
+        wheelSpray(cloud,contact,back,across,car.speed,.14f*energy,0,light,car.braking,1-daylight,time+.37*(car.id%64),4,i*57);
     }
+    puffs({out},eye,cloud);
 }
 
-void trafficWreck(Geo g, const TrafficCar& car, const Frame& body, const Frame& eye, double time, int detail) {
+void trafficWreck(Geo g, const City& city, const TrafficCar& car, const Frame& body, const Frame& eye, double time, int detail, float daylight) {
     if (car.damage.heat <= smokeThreshold || dot(body.origin-eye.origin,eye.x) < -6.f) return;
     const double phase = mixBits(car.id)*0x1p-32;
-    engineSmoke(g,car.chassis(),car.damage,body,car.velocity,eye,time+phase,detail == 0,true);
+    engineFire(g,city,car.chassis(),car.damage,body,car.velocity,0,eye,time+phase,detail == 0,true,daylight);
 }
 
 void roadMist(Mesh& out, const City& city, const Vehicle& player, double time, int detail, float wet, const Frame* eye, float daylight) {
     if (player.waterTime >= 0) {
-        harborSplash({out},player,eye,detail == 0);
+        harborSplash({out},city,player,eye,detail == 0,daylight);
         return;
     }
     if (eye) {
         metalContact({out},player,*eye,time,detail == 0);
         if (player.damage.heat > smokeThreshold)
-            engineSmoke({out},spec(player.model),player.damage,player.body(),player.velocity,*eye,time,detail == 0,false);
+            engineFire({out},city,spec(player.model),player.damage,player.body(),player.velocity,player.yawRate,*eye,time,detail == 0,false,daylight);
     }
     if (std::size_t(player.road) >= city.roads.size()) return;
     // 24 triangles per wisp, up to four smoking tires, two spray fans

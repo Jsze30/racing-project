@@ -28,16 +28,6 @@ void releaseWheels(Vehicle& v) {
     v.parking=false;
 }
 
-void startTumble(Vehicle& v) {
-    v.tumbling=true;
-    v.restTime=v.freeTime=0;
-    const Frame b=v.body();
-    V3 omega=spinOf(v);
-    omega*=std::min(1.f,10.f/std::max(.01f,len(omega)));
-    v.angularMomentum=applyInertia(b,radiiSquared(spec(v.model)),omega);
-    releaseWheels(v);
-}
-
 void takeLoad(Vehicle& v,const Spec& s,float closing) {
     v.freeTime=-1;
     v.tumbling=false;
@@ -221,7 +211,7 @@ void tumble(Vehicle& v,const City& city,const Spec& s,float dt) {
                     point(V3{end*.5f*s.wheelbase,side*.5f*s.track,tire-(s.bike ? .037f : .09f)}
                           -rim*(tire-shoulder),shoulder);
                 }
-                point({.46f*end*s.length,.43f*side*s.width,.16f},.04f);
+                point({.46f*end*s.length,(s.bike ? .2f : .43f)*side*s.width,.16f},.04f); // A motorcycle is narrow down there.
                 point({.40f*end*s.length,.48f*side*s.width,.46f*s.height},.032f);
                 if (!s.bike) {
                     point({.245f*end*s.length,.405f*side*s.width,.80f*s.height},.045f);
@@ -230,8 +220,6 @@ void tumble(Vehicle& v,const City& city,const Spec& s,float dt) {
             }
         }
         if (s.bike) {
-            point({s.eye.x,0,s.eye.z},.164f);
-            point({s.eye.x-.16f,0,s.eye.z-.30f},.245f);
             point({.25f*s.wheelbase,0,s.height-.075f},.075f);
         }
         if (!count) continue;
@@ -269,7 +257,7 @@ void tumble(Vehicle& v,const City& city,const Spec& s,float dt) {
         v.strike(arm,unit(-arm,dir(v.yaw)),strongest,.6f*strongest,len(velocity.xy()),.5f);
     }
     if (touch) v.scrapeSpeed=std::max(v.scrapeSpeed,std::min(36.f,len(velocity.xy())));
-    if (touch && b.z.z>.97f && len(omega)<2.1f && v.heave<.21f) {
+    if (!s.bike && touch && b.z.z>.97f && len(omega)<2.1f && v.heave<.21f) {
         // Restore the unique wheels-down representation even after a full
         // somersault where pitch and roll could both be close to pi.
         v.yaw=heading(b.x.xy());
@@ -284,6 +272,16 @@ void tumble(Vehicle& v,const City& city,const Spec& s,float dt) {
 }
 
 } // namespace
+
+void startTumble(Vehicle& v) {
+    v.tumbling=true;
+    v.restTime=v.freeTime=0;
+    const Frame b=v.body();
+    V3 omega=spinOf(v);
+    omega*=std::min(1.f,10.f/std::max(.01f,len(omega)));
+    v.angularMomentum=applyInertia(b,radiiSquared(spec(v.model)),omega);
+    releaseWheels(v);
+}
 
 V3 spinOf(const Vehicle& v) {
     return Up*v.yawRate-V3{right(dir(v.yaw)),0}*v.pitchRate-v.body().x*v.rollRate;

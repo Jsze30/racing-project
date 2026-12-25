@@ -475,6 +475,8 @@ void stands(Tile& out,const Cell& cell,int detail) {
     }
 }
 
+} // namespace
+
 // Garage cars share the player's own models, thinned out for the back of a pit box.
 constexpr std::array<std::pair<Model,int>,4> ShowCars{{{Model::Vesper,1},{Model::SVJ,2},{Model::P1,3},{Model::Kestrel,0}}};
 const Mesh& showCar(std::size_t i) {
@@ -491,6 +493,8 @@ const Mesh& showCar(std::size_t i) {
     }();
     return cars[i];
 }
+
+namespace {
 
 constexpr float GarageDepth=10.4f, Terrace=5.6f, PitRoof=14.6f;
 
@@ -895,7 +899,7 @@ void lightMast(Tile& out,const Cell& cell,V2 p,V2 target,float height,int detail
 void floodlight(Tile& out,const Cell& cell,int detail) {
     if (out.mesh.fixturesOnly()) return;
     // Offset and share of the light.
-    constexpr std::array<V2,5> lap{{{-34,0},{-17,.35f},{-7,.9f},{3,1},{9.95f,.85f}}};
+    constexpr std::array<V2,12> lap{{{-34,0},{-20,.28f},{-17.5f,.34f},{-15,.45f},{-12.5f,.59f},{-10,.73f},{-7.5f,.87f},{-5,.92f},{-2.5f,.95f},{0,.97f},{3,1},{9.95f,.85f}}};
     constexpr std::array<V2,7> infield{{{-24,0},{-10,.4f},{-6,.9f},{0,1},{6,.9f},{10,.4f},{24,0}}};
     const float raise=detail==0 ? .05f : detail==1 ? .10f : .24f;
     Geo g{out.mesh};
@@ -933,7 +937,7 @@ void floodlight(Tile& out,const Cell& cell,int detail) {
 // the banks of the lakes and the rings of the plaza. Paving breaks them, and only the ones around the lakes stand up a little.
 struct Edge {V3 p; V2 side;}; // The side points to the right of the way the line runs.
 struct Rail {std::vector<Edge> at; std::vector<Mat> lamp; float height=0;};
-constexpr float ApronLight=-15;
+constexpr float ApronLight=-speedway::Apron-.5f;
 bool apronLit(int panel) { // Whether grass begins right behind the apron.
     static const std::vector<char> lit=[] {
         std::vector<char> out;

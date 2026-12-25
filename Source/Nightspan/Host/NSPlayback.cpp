@@ -448,7 +448,11 @@ public:
         else if (name == TEXT("crown")) spawn = lane({-1740,-420,6}, false);
         else if (name == TEXT("lantern")) spawn = lane({-1790,600,6}, false);
         else if (name == TEXT("highbank")) spawn = lane({-1510,-1462,108}, true);
-        else if (name == TEXT("tour")) {
+        else if (name == TEXT("garage")) {
+            int32 id=0;
+            if (!number(TEXT("-NightGarage="),id) || id<0 || id>=int32(GaragePads.size())) return false;
+            spawn=GaragePads[id].parked();
+        } else if (name == TEXT("tour")) {
             if (!planTour(*game.city, tour, speeds, gates)) return false;
             game.traffic.decisionClock = 7201.f;
         } else if (name == TEXT("race")) {
@@ -484,7 +488,7 @@ public:
             spawn = laneSpawn(*game.city,id,roadStart,forward != 0);
             if (laneIndex > 0)
                 spawn.p = road.surface(roadStart, (forward || road.oneWay ? 1.f : -1.f) * road.laneOffset(laneIndex));
-        } else if (name != TEXT("default") && name != TEXT("westquay") && name != TEXT("garage") &&
+        } else if (name != TEXT("default") && name != TEXT("westquay") &&
                  name != TEXT("atlas") && name != TEXT("pause") && name != TEXT("route")) return false;
 
         FString vehicle, camera, list, path;
@@ -604,6 +608,7 @@ public:
         int32 finish=0;
         if (!number(TEXT("-NightFinish="),finish) || finish<0 || finish>=FinishCount) return false;
         game.finishes[int(model)] = finish;
+        game.ownModel = model;
         game.setVehicle(model, spawn);
         if (name==TEXT("race") && (!inputs.IsEmpty() || leadIn > 0)) {
             game.action(Action::EnterRace);
@@ -667,10 +672,12 @@ public:
         if (!tour.line.empty() && index < count) controls = followTour(game);
         sample(game,now);
         if (index < count && index % (3*fps) == 0 && index/(3*fps) < tripods.Num()) {
-            // Park the car ahead of the lens, where the street lights are ranked.
+            // Park the car ahead of the lens, where the street lights are ranked. One that is being driven comes by itself.
             const Lens& eye = tripods[index/(3*fps)];
             const V2 ahead = eye.p.xy() + dir(eye.yaw)*24.f;
-            game.setVehicle(game.player.model,{{ahead,game.city->landHeight(ahead)},eye.yaw,-1});
+            Spawn stand{{ahead,game.city->landHeight(ahead)},eye.yaw,-1};
+            for (const Garage& garage : Garages) if (garage.depth(eye.p.xy()) > 0) stand = garage.pad;
+            if (inputs.IsEmpty()) game.setVehicle(game.player.model,stand);
             game.tripod = eye;
         }
         if (index == count || (index > 0 && index % fps == 0)) {

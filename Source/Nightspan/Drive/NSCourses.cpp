@@ -59,6 +59,7 @@ void trace(City& city, Zone zone, std::string_view name, std::string_view story,
             add(road.at(s),id,road.halfWidth,sign*road.bank(s));
         }
         if (last) break;
+        route.nodes.push_back(sign>0 ? road.b : road.a);
         begin=departure+radius*nextSign;
         const float join=route.distance;
         if (radius>0) {
@@ -168,6 +169,11 @@ int segmentAt(const Course& course,float s) {
 
 bool Course::closed() const {return zone==Zone::Speedway;}
 
+bool Course::leaves(int node,int road) const {
+    return std::ranges::count(route.nodes,node) &&
+        std::ranges::none_of(itinerary,[&](int id) {return std::abs(id)==road;});
+}
+
 Hit Course::at(float s) const {
     if (s<0 && closed()) {
         // The grid stands on the last metres of the lap, which can bend.
@@ -250,6 +256,10 @@ void buildCourses(City& city) {
           4,7,line,line,-1,{stretch,stretch+1,stretch+2});
     trace(city,Zone::Speedway,"Paddock Keys","The last crew back to the paddock locks up for everyone.",
           3,3,line-40,line,-1,{stretch,infield,stretch+2});
+    for (Course& course:city.courses) {
+        buildBarricades(city,course);
+        shutStreets(city,course);
+    }
 }
 
 } // namespace night

@@ -103,7 +103,7 @@ struct Section {
     float slope;
     explicit Section(float s):at(oval(s)),side(right(at.tangent.xy())),slope(std::tan(-at.bank)) {}
     float level(float u) const {
-        if (u<=Shy) return Paving+std::max(0.f,std::min(u,-Inner)-Inner)*slope;
+        if (u<=Shy) return Paving+climb(slope,std::min(u,-Inner));
         return std::max(Shelf,Paving+2*Oval::halfWidth*slope-.55f*(u-Shy));
     }
     float toe() const {return Shy+(Paving-Shelf+2*Oval::halfWidth*slope)/.55f;}
@@ -147,8 +147,9 @@ void ownRows(const Track& t,int split,float u,auto draw) {
 }
 
 void raceway(Track& t) {
-    constexpr float fine[]{-Apron,-12.2f,Inner,-8.4f,-6.8f,-5,-3,-1,1,3,5,6.8f,8.4f,OuterWall+.05f};
-    constexpr float middle[]{-Apron,Inner,-7,-4,0,4,7,OuterWall+.05f},coarse[]{-Apron,Inner,-3,4,OuterWall+.05f};
+    // Closer together on the round foot, and on both sides of every line of paint.
+    constexpr float fine[]{-Apron,-18,-16,-14,-12.4f,-10.9f,-10.1f,-8.8f,-7.5f,-6.2f,-6,-4.7f,-3.4f,-2.2f,-2,-1,0,2,4,6.8f,8.4f,OuterWall+.05f};
+    constexpr float middle[]{-Apron,-17,-14,-10.9f,-10.1f,-7.5f,-5,-2.5f,0,4,7,OuterWall+.05f},coarse[]{-Apron,-15,-10.9f,-10.1f,-5,0,5,OuterWall+.05f};
     const std::span<const float> across=t.detail==0 ? std::span<const float>(fine) : t.detail==1 ? middle : std::span<const float>(coarse);
     ownRows(t,t.detail==0 ? 4 : t.detail==1 ? 2 : 1,0,[&](int first,int last,float pitch) {
         auto loft=[&](std::size_t columns,auto vertex) {
@@ -264,11 +265,11 @@ void lettering(Track& t) {
 // Across the lap at one station: the line, the grid and the marks in the pits.
 void paint(Track& t) {
     const float raise=t.lift(.014f);
-    // One flat strip between two offsets, split where the paving's columns bend.
+    // One strip between two offsets, in pieces short enough to follow the round foot of the banking.
     auto mark=[&](float s0,float s1,float u0,float u1,Mat mat,float height=0) {
         const Section a(s0),b(s1);
         if (!t.owns(oval((s0+s1)*.5f).p.xy()+a.side*((u0+u1)*.5f))) return;
-        const int parts=std::max(1,int(std::ceil((u1-u0)/2)));
+        const int parts=std::max(1,int(std::ceil(u1-u0)));
         for (int i=0;i<parts;++i) {
             const float lo=lerp(u0,u1,float(i)/parts),hi=lerp(u0,u1,float(i+1)/parts);
             t.g.quad(a.point(lo,raise+height),b.point(lo,raise+height),b.point(hi,raise+height),a.point(hi,raise+height),mat);
@@ -343,7 +344,9 @@ void pits(Track& t) {
     for (int i=0;i<rows;++i) {
         const float s0=PitIn+step*float(i),s1=s0+step,mid=(s0+s1)*.5f;
         const V2 a=edges(s0),b=edges(s1);
-        if (t.owns(Section(mid).point((a.x+a.y)*.5f).xy())) band(s0,s1,a,b,asphalt,t.lift(.006f),true);
+        // The lane ends in a straight joint at the pit wall's ends. The ramps are paved like the apron they run into.
+        const bool lane=mid>Pit::lane.from && mid<Pit::lane.to;
+        if (t.owns(Section(mid).point((a.x+a.y)*.5f).xy())) band(s0,s1,a,b,lane ? asphalt : oldAsphalt,t.lift(.006f),lane);
         if (t.owns(Section(mid).point(-25).xy()) && s0>=Pit::boxes.from-2 && s1<=Pit::boxes.to+2)
             band(s0,s1,{-27.8f,-22.2f},{-27.8f,-22.2f},concrete,t.lift(.010f),false);
         if (t.owns(Section(mid).point(-56).xy()) && s0>=PitApron.s.from-2 && s1<=PitApron.s.to+2)

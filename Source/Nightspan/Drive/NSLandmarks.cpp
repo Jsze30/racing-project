@@ -1882,7 +1882,7 @@ void landmarkMotion(Mesh& out,const City& city,V3 observer,double time,int detai
 
 void quayCrane(Geo g,int index,int detail) {crane(g,index,detail);}
 
-void landmarkGeometry(Tile& out,const Lot& lot,int detail) {
+void landmarkGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
     Geo g{out.mesh,pose(lot.base,lot.yaw)};
     switch (lot.landmark) {
     case Landmark::None: break;
@@ -1894,6 +1894,7 @@ void landmarkGeometry(Tile& out,const Lot& lot,int detail) {
     case Landmark::Laboratory: laboratory(out,g,detail); break;
     case Landmark::Station: station(out,g,detail); break;
     case Landmark::Beacon: redwatch(out,g,detail); break;
+    case Landmark::Garage: garageRoom(out,city,lot,detail); break;
     }
 }
 

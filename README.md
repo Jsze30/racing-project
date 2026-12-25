@@ -18,13 +18,13 @@ To change the game yourself, [build from source](#build-for-mac).
 
 ## First drive
 
-You start in the Kestrel R at West Quay Garage.
+You start at West Quay Garage, the first time in the Kestrel R and later in the vehicle you chose last.
 Hold **W** to accelerate, steer with **A** and **D**, and brake with **S**.
 Keep holding **S** after you stop to reverse, then hold **W** to drive forward again.
-On a controller, use **RT** for power, the **left stick** to steer and **LT** to brake.
+On a controller, use **RT** or **R2** for power, the **left stick** to steer and **LT** or **L2** to brake.
 
 Ease left onto Ferry Street and open the [City atlas](#city-atlas) with **M** or **D-pad right**.
-Select **Highbank**, press **F** or **A** to set a pin, then close the map to follow directions to the old beacon.
+Select **Highbank**, press **F**, **A** or **Cross** to set a pin, then close the map to follow directions to the old beacon.
 
 Tap **Shift** in a turn to step the rear tires out.
 Hold both and the tail swings out further and further, on cars and motorcycles, until you spin.
@@ -54,6 +54,10 @@ They use the oncoming lane to get past you or a slow car, and get themselves bac
 A check marks each skill level you have won on a course, and the bars under its flag on the atlas fill up with them.
 Choose **Off**, **Light**, **Moderate** or **Busy** for street traffic.
 On roads with a single lane each way, street cars only drive the way the race goes, and they stay off its one-lane ramps.
+With **Barricades** on, every side street, ramp and gap along a street course is closed, so a missed turn costs a few seconds instead of the race.
+Lit chevrons on the concrete blocks point round the bends.
+Turn **Barricades** off in the setup to race through the open city.
+Friends who join your race get your choice.
 Races, Chase and free drive keep separate traffic levels.
 Open **Settings** before the start or from the pause menu to adjust handling, graphics, instruments, time, weather and traffic or connect a phone.
 Press **Esc** to return to your event.
@@ -100,6 +104,7 @@ Turn north over a lowered kerb to reach its three runways.
 Two of them stay empty for you and join in banked loops at both ends.
 
 Sable Speedway has a 3.8 km oval, banked 24 degrees in the turns, around a 3.5 km circuit with a hairpin, esses and a chicane.
+The banking rises out of the flat apron in an even curve and starts to build 100 m before each turn, so you can cross onto it at full speed.
 City traffic never drives on the track, so you can practice there any time.
 
 ## Play together
@@ -124,12 +129,19 @@ A dimmed mark means that this friend has a menu open.
 Choose a friend on the atlas or under **Play together**, then press **F** for directions that follow them or **Space** to teleport right behind them.
 The city doesn't stop when you open a menu.
 Anyone can start a race or Chase.
-Everyone else sees its name on the screen and presses **Enter** to join.
-It starts as soon as you are all in, or after ten seconds with those who are.
-You can also join later, a race right behind your friend and a Chase as one more hunter.
-In Chase, one of you runs and the others hunt.
+**Start now** begins at once, just like alone, while your friends can still join.
+**Wait for friends** begins as soon as you are all in, or after ten seconds with those who are.
+Under **Invite** you choose which friends to ask, and only they see your name and the event on the screen.
+They press **Enter**, pick a vehicle and a color, and press **Enter** again to join, on the grid before GO and right behind you after it.
+In a Chase everyone drives the vehicle you picked, each in their own color.
+Afterwards everyone is back in their own vehicle.
+As long as nobody joins, a race has the same opponents as alone and your best times count.
+A Chase runs against the computer until the first friend joins, then it starts again against them.
+Everyone who joins it later is one more hunter.
+Press **N** during a race or Chase to invite more friends.
 Type a name of up to twelve characters at the top of **Play together**, or in your own line of the list once the room is open.
 Without one, you are Player 1 to Player 8.
+On a controller, turn the last letter with **D-pad up** and **down**, add one with **right** and take it back with **left**.
 Only the friends in your room see it, and Nightspan never sends the name of your Mac.
 In a race with friends every car gets the best push, grip, brakes and top speed of all your cars, so any of them can win.
 The quicker you were last time, the further back you start in the next race.
@@ -144,6 +156,7 @@ Tap a key for a small step, hold it to cross the city, or drag the pin with the 
 **F** sets the pin and highlights the route without closing the map.
 Press **Esc** to return to driving or **X** to clear the route.
 **Space** teleports you to the selection at rest.
+A small house marks each [garage](#garage), here and on the mini-map.
 Orange wedges mark the jumps, here and on the mini-map, and point the way you drive them.
 Choose one of 30 jumps to line up on its approach, or press **F** for directions to the entrance.
 Hold the throttle straight through the launch.
@@ -151,20 +164,20 @@ Most approaches have amber strips that accelerate your vehicle onto a deck high 
 Try **Tidemark Gap** for a long crossing, **Lantern Rise** to merge right onto a higher road, or **Last Ferry** to land on Ferry Street.
 Where roads overlap, check the road name and elevation and press **L** to cycle through the available levels.
 
-| Action | Keyboard and mouse | Xbox controller |
-| --- | --- | --- |
-| Browse districts | W / S | D-pad up / down |
-| Move the pin | D then WASD, click or drag the pin | Left stick or D-pad right then D-pad |
-| Return to districts | Tab | Click left stick |
-| Change road level at a crossing | L | RB |
-| Zoom out / in | Scroll wheel or minus / plus | LT / RT |
-| Pan | Drag | Left stick |
-| Pin the center of the map | E | Y |
-| Fit the city | Home | Click right stick |
-| Set pin | F | A |
-| Clear route | X | LB |
-| Close map | Esc | B |
-| Teleport to the selection | Space or double-click | X |
+| Action | Keyboard and mouse | Xbox | PlayStation |
+| --- | --- | --- | --- |
+| Browse districts | W / S | D-pad up / down | D-pad up / down |
+| Move the pin | D then WASD, click or drag the pin | Left stick or D-pad right then D-pad | Left stick or D-pad right then D-pad |
+| Return to districts | Tab | Click left stick | Click left stick |
+| Change road level at a crossing | L | RB | R1 |
+| Zoom out / in | Scroll wheel or minus / plus | LT / RT | L2 / R2 |
+| Pan | Drag | Left stick | Left stick |
+| Pin the center of the map | E | Y | Triangle |
+| Fit the city | Home | Click right stick | Click right stick |
+| Set pin | F | A | Cross |
+| Clear route | X | LB | L1 |
+| Close map | Esc | B | Circle |
+| Teleport to the selection | Space or double-click | X | Square |
 
 ## Phone controller
 
@@ -178,12 +191,17 @@ Hold the phone sideways and tilt to steer, or slide along a pedal if motion is u
 Level landscape stays straight ahead even if the browser rotates during a sharp turn.
 The right thumb holds **Gas**.
 The left thumb holds **Brake**, also for reverse, and slides up to **Handbrake** or **Nitro** without lifting.
+The nitro button fills up with what is left in the bottle.
 If sensor readings stop, the controller retries automatically.
 You can still steer by sliding sideways on a held pedal or across the steering scale.
-Tap **Repair** to fix the vehicle while driving, just like **Q** on the Mac.
-If you choose **Pause**, tap **Resume** or resume on the Mac.
-In a menu the phone shows arrows, **Select** and **Back**, and after a race it offers a restart, the next race and the exit.
-When a friend starts a race or Chase, it shows **Join**.
+Tap **Repair** to fix the vehicle while driving, just like **Q** on the Mac, or hold it to reset the vehicle.
+Tap **View** for another camera, or hold it to look back.
+Every menu of the game is on the phone as well, with its values to change, the main choice in amber and **Back** in the top left corner.
+What you choose on one of the two is chosen on the other.
+On the map one finger moves the pin, two fingers zoom and a tap takes the closest flag.
+In photo mode the same pad turns the camera around the vehicle.
+A friend's code can be typed or pasted on the phone.
+The speed makes room for one big button when there is something to start: **Race** on a race pad, **Skip** during the opening shot and after the finish, and **Join** when a friend starts a race or Chase.
 After a break in the Wi-Fi, a call or a reload the same phone gets back in without a new code.
 
 ## RC transmitter
@@ -194,17 +212,20 @@ Hold **RTN** to leave that page with the joystick still running.
 With a cable, choose **USB Joystick (HID)** on the radio.
 Nightspan recognizes it while the game runs.
 
-| Stick | Action |
+| Stick or switch | Action |
 | --- | --- |
 | Right stick sideways | Steer |
 | Left stick up | Gas |
-| Right stick back | Brake, also for reverse |
-| Left stick sideways | Handbrake on the left, nitro on the right |
+| Left stick down | Brake, also for reverse |
+| **SE** on channel 5 | Handbrake |
+| **SD** on channel 6 | Nitro, until the bottle is dry or the next press |
+| **SA** on channel 7 | Rear view, until the next press |
 | Channel 9, channel 10 | Recover, camera |
 
-If the left stick springs back to its middle, it is the gas upward and the brake downward.
-After a pause, bring the gas stick back to its start once before it drives.
-To use other sticks and switches, choose **Transmitter** in the pause menu and then **Set up**, or a single row.
+A radio sends its switches only after they are put on these channels, on the **Mixes** page of its model.
+Make a model of its own for the game, so the one you fly with stays as it is.
+After a pause, bring the gas stick back to the middle once before it drives.
+To use other sticks and switches, choose **Controls** in the pause menu, **Transmitter**, and then **Set up**, or a single row.
 Each radio keeps its own setup.
 When the signal stops, the car coasts and the game pauses.
 
@@ -224,15 +245,15 @@ Clouds and rain move in on their own schedule.
 Roads stay slick after the rain stops and regain grip as they dry.
 
 Press **T** while driving or choose **Time & weather** in the pause menu.
-In photo mode, press **T** or **Y** to adjust the scene without losing your framing.
+In photo mode, press **T**, **Y** or **Triangle** to adjust the scene without losing your framing.
 
-| Action | Keyboard | Xbox controller |
-| --- | --- | --- |
-| Switch between Time of day and Weather | Tab | X |
-| Change the hour or choose weather | A / D or left / right | D-pad left / right |
-| Adjust time in five-minute steps | S / W or down / up | D-pad down / up |
-| Freeze or resume the selected setting | Space | A |
-| Go back | Esc | B |
+| Action | Keyboard | Xbox | PlayStation |
+| --- | --- | --- | --- |
+| Switch between Time of day and Weather | Tab | X | Square |
+| Change the hour or choose weather | A / D or left / right | D-pad left / right | D-pad left / right |
+| Adjust time in five-minute steps | S / W or down / up | D-pad down / up | D-pad down / up |
+| Freeze or resume the selected setting | Space | A | Cross |
+| Go back | Esc | B | Circle |
 
 Weather options are **Clear**, **Cloudy**, **Drizzle**, **Rain** and **After rain**.
 For a rainy sunset, freeze the clock at 18:00, then switch to **Weather** and select **Rain**.
@@ -241,39 +262,55 @@ When you leave the menu, Nightspan saves each **Fixed** setting for your next dr
 
 ## Controls
 
-| Action | Keyboard and mouse | Xbox controller |
-| --- | --- | --- |
-| Accelerate, brake, steer | W, S, A / D or arrows | RT, LT, left stick |
-| Reverse or drive | Hold S or W through the stop | Release RT, stop, hold LT and tap X |
-| Handbrake or drift | Shift | A |
-| [Nitro](#nitro) | Hold Space | Hold LB |
-| Enter a street race at a yellow flag | Space | A |
-| [Race](#street-races) | K | Pause menu |
-| [Chase](#chase) | J | Pause menu |
-| [Play together](#play-together) | N | Pause menu |
-| Join a friend's race or chase | Enter | View |
-| Show arrows to your friends | F | Play together menu |
-| Restart race or chase | Y | Pause menu |
-| Camera, look around, rear view | C, mouse, hold R | Y, right stick, hold RB |
-| [Garage](#garage) | G or 1 to 9 | D-pad up |
-| [City atlas](#city-atlas) or Routes | M or Tab | D-pad right for atlas |
-| Navigate menus and confirm | WASD or arrows, Space | D-pad, A |
-| Repair in place | Q | Pause > Repair vehicle |
-| Recover on the road and repair | Hold Backspace for one second | Hold D-pad left for one second |
-| [Time and weather](#time-and-weather) | T | Pause menu, or Y in photo mode |
-| [Phone controller](#phone-controller) | P | Pause menu |
-| Photo mode, capture | O, Space | D-pad down, A |
-| Orbit, adjust distance, change lens | Mouse, W / S, A / D | Right stick, triggers, LB / RB |
-| Show this session's last photo in Finder | F in photo mode | X in photo mode |
-| Toggle instruments, switch graphics | H, F6 | Pause menu |
-| Pause, go back | Esc | Menu or B |
+Choose **Controls** in the pause menu to give any of these actions another key.
+Pick an action, press **Space**, then the new key, or **Esc** to leave it as it was.
+If another action has that key, the two swap.
+With a controller in hand the same page lists its buttons.
+Xbox, PlayStation and other controllers that macOS knows work over Bluetooth and USB, and every hint names the buttons of the one in your hands.
+The left stick is fine around its middle and reaches full lock a little before its end, and half a trigger is about half the push.
+**Reset defaults** brings back the keys below, and every hint in the game shows the keys you have now.
+
+| Action | Keyboard and mouse | Xbox | PlayStation |
+| --- | --- | --- | --- |
+| Accelerate, brake, steer | W, S, A / D or arrows | RT, LT, left stick | R2, L2, left stick |
+| Reverse or drive | Hold S or W through the stop | Release RT, stop, hold LT and tap X | Release R2, stop, hold L2 and tap Square |
+| Handbrake or drift | Shift | LB | L1 |
+| [Nitro](#nitro) | Hold Space | Hold A | Hold Cross |
+| Enter a street race at a yellow flag | Space | A | Cross |
+| Change vehicles on the yellow pad of a [garage](#garage) | Space | A | Cross |
+| [Race](#street-races) | K | Pause menu | Pause menu |
+| [Chase](#chase) | J | Pause menu | Pause menu |
+| [Play together](#play-together) | N | Pause menu | Pause menu |
+| Join a friend's race or chase | Enter | View | Touchpad |
+| Show arrows to your friends | F | Play together menu | Play together menu |
+| Restart race or chase | Y | Pause menu | Pause menu |
+| Camera, look around, rear view | C, mouse, hold R | Y, right stick, hold down left stick | Triangle, right stick, hold down left stick |
+| Find a [garage](#garage) | G | D-pad up | D-pad up |
+| [City atlas](#city-atlas) or Routes | M or Tab | D-pad right for atlas | D-pad right for atlas |
+| Navigate menus and confirm | WASD or arrows, Space or Enter | D-pad or left stick, A | D-pad or left stick, Cross |
+| Repair in place | Q | Pause > Repair vehicle | Pause > Repair vehicle |
+| Recover on the road and repair | Hold Backspace for one second | Hold D-pad left for one second | Hold D-pad left for one second |
+| [Time and weather](#time-and-weather) | T | Pause menu, or Y in photo mode | Pause menu, or Triangle in photo mode |
+| [Phone controller](#phone-controller) | P | Pause menu | Pause menu |
+| Photo mode, capture | O, Space | D-pad down, A | D-pad down, Cross |
+| Orbit, adjust distance, change lens | Mouse, W / S, A / D | Right stick, triggers, LB / RB | Right stick, triggers, L1 / R1 |
+| Show this session's last photo in Finder | F in photo mode | X in photo mode | Square in photo mode |
+| Toggle instruments, switch graphics | H, F6 | Pause menu | Pause menu |
+| Pause, go back | Esc | Menu or B | Options or Circle |
 
 ## Garage
 
-Press **G** or **D-pad up** anywhere on the road.
+Your vehicle is changed in one of seven garages, in West Quay, Crown, Kiln, Northline, Highbank, Skyport and Speedway.
+Press **G** or **D-pad up** anywhere to open the map on the nearest one, and **G** again for the next.
+**Space** puts you on its yellow pad, and **F** gives you directions to it.
+Stop on the pad and press **Space** to open the garage.
 Use **W / S** or D-pad up / down to browse and **A / D** or D-pad left / right to preview seven paint finishes.
 Hold the right mouse button and drag, or use the right stick to look around the vehicle.
-Choose **Drive** to save the color for that vehicle or go back to discard the preview.
+The number keys **1 to 9** pick the first nine vehicles.
+A strip below the vehicle shows its top speed, acceleration, braking and cornering, as in the setup of a race.
+Choose **Drive** to take the vehicle in that color or go back to keep your own.
+It stays yours until you change it in a garage again, also after you quit.
+A race or a Chase can be driven in any vehicle and color, and afterwards you are back in your own.
 
 | Vehicle | What to try |
 | --- | --- |
@@ -333,12 +370,22 @@ To tune a ride, start with the [vehicle specifications](Source/Nightspan/Drive/N
 
 The simulation advances at 120 Hz, independently of display rate.
 Tire grip, weight transfer, suspension travel, motorcycle lean and collisions all use the same [road network](docs/design/roads.md).
-Crashes can dent panels and scrape paint on both your vehicle and traffic.
-Hard hits can break tires, dislodge a hood or start a fire.
-Damage affects steering, grip and power until you repair with Q.
+Crashes dent panels, scrape paint and break lamps and windows on every car, whether you, a friend, an opponent or traffic drives it.
+Harder hits crease the nose, tear off bumpers and hoods, break tires and tear off a wheel, and the worst start a fire.
+A burning engine throws flames and black smoke, and at speed both stream back over the car.
+Shards and lost parts lie on the road for half a minute.
+A wrecked street car flashes its hazard lights, and the others drive around it, on a narrow street on the other side once nobody comes.
+They do the same around your own damaged car when you leave it standing.
+A crash that takes less than 50 km/h from the car leaves marks, but it drives on as before.
+Beyond that, damage affects steering, grip and power until you repair with Q.
+A car that slides sideways into a curb tips over the held wheels, and a fast one rolls over.
 In a race or Chase it only shows, so a crash costs you no more than the time it takes.
 Turn **Repair** off in the setup, and damage counts there until the end, even after a reset.
 Among friends, whoever starts the event decides for everyone.
+A crash that takes more than 50 km/h from a motorcycle throws its rider off.
+They get back on within three seconds, or at once when you hold Backspace or pull the gas again.
+Drive off a quay and the car floats for a moment, then goes under by the nose before you are back on the road.
+Press your reset key if you do not want to wait.
 Stop signs, benches, meters, drinks and ice machines and most other street props break loose when you hit them.
 Trees, street-name signs, traffic signals and walls stay put.
 Damaged traffic and broken props recover once you leave them out of view.

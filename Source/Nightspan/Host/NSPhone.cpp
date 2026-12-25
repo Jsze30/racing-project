@@ -5,20 +5,51 @@ extern "C" {
     PhoneLink* nightspan_phone_open();
     std::uint8_t nightspan_phone_poll(PhoneLink*, const std::uint8_t* display,
                                      std::uint8_t* input, std::uint32_t* ageMs);
+    void nightspan_phone_show(PhoneLink*, const char* text, std::size_t length);
     std::uint8_t nightspan_phone_qr(PhoneLink*, std::uint8_t* pixels);
     void nightspan_phone_close(PhoneLink*);
+}
+
+// What there is to touch in the picture: the menu with its title, then a line for each button that has a name.
+// Names of friends, of this Mac and of places have none.
+static std::string describe(const Game& game, const Canvas& seen) {
+    constexpr std::size_t Most = 4000;
+    std::string text = seen.screen==Screen::Drive ? "" : "menu";
+    text.reserve(1024);
+    ((text += '\t') += seen.title) += '\t';
+    text += seen.note;
+    const Canvas::Button* main = nullptr;
+    for (const auto& b : seen.buttons)
+        if (b.main && !b.label.empty() && (!main || b.action==Action::JoinEvent)) main = &b;
+    for (const auto& b : seen.buttons) {
+        if (b.label.empty()) continue;
+        if (text.size()+b.label.size()+b.value.size()+32>Most) break;
+        const bool paint = b.action==Action::Paint;
+        const bool friends = b.action>=Action::Pick1 && b.action<=Action::Pick9; // Side by side here, a list on the phone.
+        const int chosen = paint ? seen.screen==Screen::Garage ? game.previewFinish : game.finish() :
+                           game.screen==Screen::Transmitter && game.transmitter.learning>=0 ? game.transmitter.learning : game.selection;
+        text += '\n';
+        text += b.action==Action::Back ? 'b' : b.action==Action::Left ? 'l' : b.action==Action::Right ? 'r' : b.action==Action::Adjust ? 'a' : paint ? 'p' :
+                game.codeEntry && b.index>=0 && b.index<CodeJoin ? 'k' : (b.index<0 && !friends) || b.action==Action::CallFriends ? 'c' : 's';
+        if (&b==main) text += '!';
+        if (b.off) text += '-';
+        if (b.index>=0 && b.index==chosen) text += '*';
+        (((text += '\t') += std::to_string(int(b.action))) += '\t') += std::to_string(b.index);
+        (((text += '\t') += b.label) += '\t') += b.value;
+    }
+    return text;
 }
 
 void PhoneController::close() {
     if (link) nightspan_phone_close(link);
     link = nullptr;
     acknowledged = 0;
-    armed = started = away = pulled = false;
+    armed = started = away = false;
 }
 
 PhoneController::~PhoneController() { close(); }
 
-void PhoneController::update(Game& game, Controls& input, bool focused) {
+void PhoneController::update(Game& game, const Canvas& seen, Controls& input, bool focused) {
     auto& phone = game.phone;
     const bool pairing = game.screen == Screen::Phone;
     // A phone that was cut off can come back to its link until a new code is wanted.
@@ -50,21 +81,16 @@ void PhoneController::update(Game& game, Controls& input, bool focused) {
     const auto speed = std::clamp(int(std::round(game.player.mph())),0,999);
     const bool resumable=(game.screen==Screen::Pause && game.eventSelection<0) ||
         (game.screen==Screen::Race && game.race.active && !game.race.finished());
-    const Race& race = game.race;
-    const bool over = race.finished() && race.over>Race::Leave;
-    const Byte mode = !focused ? 3 : pairing ? 0 : over ? 4 : !game.paused() ? 1 : resumable ? 2 : 4;
-    // What there is to choose after a race, whether for everyone in the room, and the next level by its number.
-    Byte more = game.player.nitro>.03f ? 0x10 : 0;
-    if (over) {
-        more |= race.event && game.room.together() ? 5 : 1;
-        for (const Action row : race.resultRows()) more |= row==Action::NextRace ? 2 : row==Action::NextLevel ? (race.skill+1)<<5 : 0;
-    } else if (race.active && !race.repair) more |= 2; // No button for it.
-    // A friend's race or Chase, from any screen of the game.
-    const auto call = game.invitation();
-    const bool joinable = focused && !pairing && call && !call->joined;
-    if (joinable) more |= 8;
-    const Byte display[]{mode, Byte(std::max(0,game.player.gear)), Byte(speed), Byte(speed>>8), acknowledged, more};
-    Byte sample[8]{};
+    const Byte mode = !focused ? 3 : pairing ? 0 : !game.paused() ? 1 : resumable ? 2 : 4;
+    const Byte charge = game.player.nitro>.03f ? Byte(std::lround(clamp(game.player.nitro,0.f,1.f)*255.f)) : 0;
+    // The picture is from before the keys of this frame.
+    const bool current = seen.width>0 && seen.screen==game.screen;
+    if (current && phone.phase==Phone::Paired) {
+        const auto text = describe(game,seen);
+        nightspan_phone_show(link,text.data(),text.size());
+    }
+    const Byte display[]{mode, Byte(std::max(0,game.player.gear)), Byte(speed), Byte(speed>>8), acknowledged, charge};
+    Byte sample[16]{};
     std::uint32_t ageMs = 0;
     const auto phase = static_cast<Phone::Phase>(nightspan_phone_poll(link,display,sample,&ageMs));
     if (phase != phone.phase) {
@@ -105,6 +131,18 @@ void PhoneController::update(Game& game, Controls& input, bool focused) {
         }
         return;
     }
+    // How far the fingers went on a pad, counted on without end, so that nothing gets lost with a packet.
+    const auto word = [&](int i) {return sample[i] | sample[i+1]<<8;};
+    const bool touching = (sample[15] & 0x80)!=0;
+    if (touching || dragging) {
+        const V2 travel{std::int16_t(word(10)-moved[0])/1000.f,std::int16_t(word(12)-moved[1])/1000.f};
+        const float zoom = std::int8_t(sample[14]-spread)/64.f;
+        if (focused && current && (len2(travel)>0 || zoom!=0)) drag(game,seen,travel,zoom);
+    }
+    dragging = touching;
+    moved[0] = word(10);
+    moved[1] = word(12);
+    spread = sample[14];
     const bool handbrake=(sample[6] & 0x80)!=0, nitro=(sample[6] & 0x40)!=0;
     sample[6]&=0x3f;
     const bool released = !sample[4] && !sample[5] && !handbrake && !nitro;
@@ -121,16 +159,17 @@ void PhoneController::update(Game& game, Controls& input, bool focused) {
         // Repair is a single press, even if the acknowledgement is lost.
         // It must not clear a held pedal or resume a paused game.
         if (sample[6] == 4 && focused && mode==1) game.action(Action::Repair);
-        if (sample[6] == 15 && joinable) game.action(Action::JoinEvent);
-        // The keys of a menu, then the buttons of the results.
-        constexpr Action keys[]{Action::Prev,Action::Next,Action::Left,Action::Right,Action::Confirm,Action::Back,
-                                Action::RestartRace,Action::NextLevel,Action::NextRace,Action::ExitRace};
-        const int key = sample[6]-5;
-        if (focused && key>=0 && key<int(std::size(keys)) && (key<6 ? mode==2 || mode==4 : over)) {
-            const bool sideways = keys[key]==Action::Left || keys[key]==Action::Right;
-            if (key>3 || !(sideways ? game.inMap() : game.movingPin())) game.action(keys[key]);
-            input = {};
-            return;
+        if (sample[6] == 16 && focused && current) {
+            // Only what is on the screen now can be touched.
+            const auto button = std::ranges::find_if(seen.buttons,[&](const Canvas::Button& b) {
+                return !b.label.empty() && !b.off && int(b.action)==sample[8] && Byte(b.index)==sample[9];
+            });
+            if (button!=seen.buttons.end()) press(game,seen,*button,std::min(word(10)/1000.f,1.f));
+            // A held pedal goes on behind another view.
+            if (game.paused()) {
+                input = {};
+                return;
+            }
         }
         if (sample[6] == 1 && focused && released && (mode==0 || mode==2)) {
             if (pairing) game.action(Action::Back);
@@ -151,13 +190,10 @@ void PhoneController::update(Game& game, Controls& input, bool focused) {
         started = true;
         if (!armed) return;
     }
-    // It is Space here as well: past the opening shot, or into the race whose grid the car stands on.
-    if (handbrake && !pulled && (race.intro() || race.finished() || game.nearbyRace()>=0))
-        game.action(race.active ? Action::Confirm : Action::EnterRace);
-    pulled = handbrake;
-    if (game.paused()) return;
     input.handbrake |= handbrake;
     input.nitro |= nitro;
+    input.lookBack |= (sample[15] & 0x40)!=0;
+    input.reset |= (sample[15] & 0x20)!=0;
     if (sample[4] || sample[5]) {
         // Preserve both directions. The same brake-priority logic as W+S
         // stops the car and inhibits a shift until the opposite pedal lifts.

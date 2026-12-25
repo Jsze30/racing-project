@@ -686,22 +686,12 @@ void exhaust(Geo body, const Vehicle& v, double time) {
             pipe.face(a+7,tip,a+8);
         }
 
-        // Thin tongues of burning fuel peel off the turbulent outer edge.
-        const int tongues = quadTips ? 3 : 6;
-        for (int i = 0; i < tongues; ++i) {
-            const float wave = phase + 2.4f*i;
-            const float angle = Tau*i/tongues + seed + .28f*std::sin(wave);
-            const float t = .42f+.13f*std::sin(wave);
-            const float end = .83f+.21f*std::cos(wave);
-            const V3 p = path(t) + (1.f+.24f*std::cos(wave))*rim(angle,t);
-            const V3 edge = .43f*rim(angle+1.2f,t);
-            const auto a = glow(p,0xff9226,6.5f);
-            glow(path(.1f)+.57f*rim(angle,.1f),0xffdd84,1.3f);
-            glow(p+edge,0xff3908,0);
-            glow(path(end)+.63f*rim(angle+.6f*std::sin(wave),end),0xff480c,0);
-            glow(p-edge,0xff5208,0);
-            for (int j = 0; j < 4; ++j) pipe.face(a,a+1+j,a+1+(j+1)%4);
-        }
+        // Fuel that burns outside the pipe wraps it in a torn orange skin.
+        const float wide = std::max(bore.x,bore.y)*heat;
+        const auto skin = [&](RGB color, float power, float left) { return torn(color,power*heat,.9f,left,24.62f); };
+        const std::array<std::pair<V2,Mat>,4> rings{{{{.8f*wide,.05f*extent},skin(0xffdf9a,5,.42f)},{{1.1f*wide,.33f*extent},skin(0xffb452,8,.78f)},
+                                                    {{1.15f*wide,.66f*extent},skin(0xff6e1e,6,.52f)},{{.8f*wide,1.05f*extent},skin(0xf03c0c,3,0)}}};
+        sleeve(pipe.local({},0,.5f*Pi).local({},seed),rings,quadTips ? 5 : 8,{2,1.3f});
     };
 
     tailpipes(body,s,jet);
@@ -735,7 +725,7 @@ void nitroJet(Tile& out, const Vehicle& v, const Frame& eye, double time) {
     if (!piped) for (float side : {-1.f,1.f}) {
         jet(body.local({s.bike ? -.40f*s.length : .03f-.5f*s.length,s.bike ? side*.10f : side*.27f*s.width,s.bike ? .42f : .30f}),{.05f,.05f},{},0,0);
     }
-    out.lights.push_back({body.frame.point({-.5f*s.length-.35f,0,.40f}),0x6fa8ff,4.5f,900*heat});
+    out.lights.push_back({body.frame.point({-.5f*s.length-.6f,0,1.f}),0x6fa8ff,4.5f,150*heat});
 }
 
 void movingParts(Geo g, const Vehicle& v, bool dark) {
