@@ -45,7 +45,7 @@ Use the [drivetrain reverse limits](dynamics.md) and keep steering relative to t
 
 Advance the shared [camera](../research/experience.md) at 120 Hz and interpolate its pose with the chassis without additional engine lag.
 In chase, measure from the axle midpoint projected onto the road at static ride height, following chassis translation in the air.
-Let the car run up to 0.5 m ahead of the chase lens under power and come as much closer on the brakes, too slowly to follow a gear change.
+Let the car run up to 0.5 m ahead of the chase lens under power and come up to 0.35 m closer on the brakes, too slowly to follow a gear change.
 Place the car lens 5.6 m behind and 2.05 m above that point, pitched down 8° relative to road grade.
 For motorcycles use 4.0 m behind, 2.20 m above and 13° down to see over the helmet.
 Use a 58° vertical field of view at 16:9.

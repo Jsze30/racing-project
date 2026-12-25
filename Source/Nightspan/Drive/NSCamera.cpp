@@ -452,7 +452,7 @@ void chase(Rig& rig, const Vehicle& v, const City& city, float dt, bool rear) {
                    + axle + 2.8f * roof + .15f * s.length * air;
     // The car runs ahead of the lens under power and comes back to it on the
     // brakes. The spring is too slow to follow a gear change.
-    const float pull = rear || flying ? 0.f : .5f * clamp(v.ax / (2.f * Gravity), -1.f, 1.f) * (1.f - reveal);
+    const float pull = rear || flying ? 0.f : .5f * clamp(v.ax / (2.f * Gravity), -.7f, 1.f) * (1.f - reveal);
     if (rig.cut) rig.pull = rig.pullRate = 0.f;
     else spring(rig.pull, rig.pullRate, pull, 6.f, dt);
     distance += rig.pull;

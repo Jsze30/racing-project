@@ -749,7 +749,7 @@ static void advanceBody(Vehicle& v, const Spec& s, const City& city, V2 forward,
     const bool handbrake = controls.handbrake;
     const float normal = smooth(handbrake ? .23f : .06f, handbrake ? .64f : .30f, std::abs(slip));
     const float loose=v.driftTime*.5f;
-    const float catchSlide = lerp(normal, smooth(.60f+.2f*loose,.95f+.2f*loose,std::abs(slip)),slide);
+    const float catchSlide = lerp(normal, smooth(.50f+.2f*loose,.80f+.2f*loose,std::abs(slip)),slide);
     // When still steering into a slide, let the tires take up the turn
     // on release instead of winding the nose back out of the bend.
     const float recovering = s.bike || v.brakeDemand > 0.f ? 0.f :
@@ -1192,7 +1192,7 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
         float stretch = aspect;
         if (rearBrake) {
             // The lever keeps the rear locked for as long as it is held.
-            stretch = .75f * pedal / steering;
+            stretch = .5f * pedal / steering;
             brake = std::max({brake, 1.4f * cornerMass(s, i) * Gravity, 1.5f * patch.grip * stretch});
         }
         if (s.bike && velocity.x > 0.f && w.load > 0.f) {
