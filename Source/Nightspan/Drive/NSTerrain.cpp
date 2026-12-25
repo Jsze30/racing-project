@@ -1506,7 +1506,7 @@ auto highlandProfile(float s) {
     float distant=248+123*uplands+93*relief(s+5900,605)+48*relief(s-530,178)
                  +31*relief(s-1240,61)+12*relief(s-345,24);
     auto point=[&](float run,float rise) { return V3{edge+out*run,Shelf+cape*rise}; };
-    return std::array<V3,13>{{
+    return std::array<V3,14>{{
         point(0,0),point(153+20*fold,0),
         point(207+20*rib,26+12*fold+9*relief(s+100,51)),
         point(scarp-48,bench*(.76f+.17f*split)),
@@ -1516,7 +1516,8 @@ auto highlandProfile(float s) {
         point(629+59*fold,61+27*rib),
         point(790-45*buttress,peak*(.58f+.08f*fold)),
         point(927-59*buttress,peak),point(1130+41*rib,114+31*fold),
-        point(1560+84*fold,distant)
+        point(1560+84*fold,distant),
+        V3{edge+out*(2450+120*fold),-3} // The far side runs into the sea, seen from the islands to the south.
     }};
 }
 

@@ -1464,8 +1464,8 @@ void trackPicture(Screen screen,double time) {
         const float r=.030f*screen.h;
         screen.g.quad(p+V3{-r,0,0},p-Up*r,p+V3{r,0,0},p+Up*r,lit(Teams[std::size_t(order[i])].color,2.6f));
     }
-    screen.words("SABLE",.035f,.74f,.14f,lit(0xffffff,2));
-    screen.words("SPEEDWAY",.035f,.57f,.14f,lit(0xffffff,2));
+    screen.words("SABLE",.035f,.74f,.12f,lit(0xffffff,2));
+    screen.words("SPEEDWAY",.035f,.57f,.12f,lit(0xffffff,2));
     screen.words("3.77 KM",.035f,.36f,.11f,lit(0xffc93a,1.8f));
     screen.words("BANKED 24",.035f,.22f,.11f,lit(0xffc93a,1.8f));
 }

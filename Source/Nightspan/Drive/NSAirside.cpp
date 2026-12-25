@@ -384,8 +384,8 @@ void airshipShed(Tile& out,const Cell& cell,int detail) {
         if (!detail && bay%4==1) for (float y:{-26.f,26.f})
             out.lights.push_back({g.frame.point({.5f*(a+b),y,22}),0xffe6c2,40,30000,-Up,64,22});
         if (bay==ShedBays/2) {
-            g.text({a,-AirshipHangar.half.y-.35f,20},North,Up,"SKYPORT AIRWORKS",9,lit(0xbdf1ff,3.2f));
-            g.text({a,AirshipHangar.half.y+.35f,20},South,Up,"SKYPORT AIRWORKS",9,lit(0xbdf1ff,3.2f));
+            g.text({a,-AirshipHangar.half.y-.35f,20},North,Up,"SKYPORT AIRWORKS",9,{0x1b2429,.4f});
+            g.text({a,AirshipHangar.half.y+.35f,20},South,Up,"SKYPORT AIRWORKS",9,{0x1b2429,.4f});
         }
         // An unfinished hull: rings and longerons on trestles, long enough to drive under.
         auto girth=[](float x) {return 21.5f*section(x,{{-138,.06f},{-126,.42f},{-108,.82f},{-88,1},{-22,1},{-4,.86f},{8,.55f}});};
