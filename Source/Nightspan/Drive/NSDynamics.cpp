@@ -1701,21 +1701,11 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
         std::min(staticBrake, mu * totalLoad) > len(force.xy());
     // The induction strips add thrust along the chassis only while a
     // loaded vehicle is driving into the launch. They never cap its speed.
-    if (totalLoad>.3f*s.mass*Gravity && velocity.x>=0) {
+    if (totalLoad>.3f*s.mass*Gravity && !v.braking && controls.throttle>0 && velocity.x>=0) {
         for (const Jump& jump:Jumps) {
-            const float pull=v.braking ? 0.f : controls.throttle;
-            if (pull<=0 || jump.boost<=velocity.x) continue;
-            const V2 delta=v.p.xy()-jump.toe.xy();
-            const float station=dot(delta,jump.direction);
-            if (station<Jump::powerStart || station>Jump::powerEnd ||
-                std::abs(cross(jump.direction,delta))>jump.width*.5f) continue;
-            const float alignment=smooth(.92f,.996f,dot(forward,jump.direction));
-            float lo,hi,z,slope;
-            if (!jump.extension(city,station,lo,hi,z,slope)) z=Shelf;
-            if (std::abs(v.p.z-z)>.40f) continue;
-            const float strip=smooth(Jump::powerStart,Jump::powerStart+5,station)*
-                             smooth(Jump::powerEnd,Jump::powerEnd-5,station);
-            force.x+=s.mass*22.f*alignment*strip*pull*smooth(0,5,jump.boost-velocity.x);
+            const float push=jump.stripAcceleration(city,v.p,forward,velocity.x);
+            if (push<=0) continue;
+            force.x+=s.mass*push*controls.throttle;
             break;
         }
     }

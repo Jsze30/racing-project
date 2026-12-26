@@ -782,7 +782,7 @@ void Traffic::resolveContacts(const City& city, Vehicle& player, V3 previous, fl
             body.correction = -1; // Nobody to run into.
             continue;
         }
-        body = vehicleSweep(rival.car, rival.previous.p, rival.previous.yaw);
+        body = vehicleSweep(rival.car, rival.previous.freeMotion() ? rival.previous.body().origin : rival.previous.p, rival.previous.yaw);
         body.rival = &rival.car;
         body.ours = !rival.remote();
         body.out = rival.progress.finish > 0;
@@ -843,7 +843,7 @@ void Traffic::resolveContacts(const City& city, Vehicle& player, V3 previous, fl
         rival.speed = std::max(0.f, before + std::min(Race::Rival::Shoved, dot(forward, delta)));
         if (before-rival.speed>9.f && rival.speed<1.5f)
             rival.blocked=std::max(rival.blocked,1.75f);
-        car.p = body.end;
+        car.p = car.freeMotion() ? V3{body.end.xy(),car.p.z} : body.end;
         car.yaw = heading(body.last);
         car.yawRate = body.spin;
         car.velocity = {body.velocity, car.velocity.z};

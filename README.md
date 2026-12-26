@@ -35,9 +35,13 @@ Let go of **Shift** with **W** held and you shoot off where the nose points.
 
 Press **K** on the road or choose **Race** in the pause menu, then go through the courses with **A / D** on their name.
 You can also stop on a yellow grid and press **Space**, or pick a yellow flag on the atlas.
-The 22 routes range from a market sprint in Lantern to a 16 km run from Crown to Kiln, and nine of them use the expressway.
-Twelve races finish across town, five loop back to the start once and three run for two laps.
+Of the 44 races, 30 run from point to point, five loop back to the start once and seven run for two laps.
 The other two run at [Sable Speedway](#skyport-and-sable-speedway), five laps of the oval or three of the infield circuit, with no traffic.
+Sprint 870 m down Quay Boulevard in **Quay Dash** or thread the side streets to Port Road in **First Crate**.
+Eighteen routes take you onto the expressway, from the 3.6 km run through Northline Tunnel in **Tunnel Choir** to the two laps of **Night Mail**, 43.85 km in all.
+Three races send you through the air before the first gate.
+Take **Capstan Cut** in **Platform Rush**, clear **Tidemark Gap** in **The Kiln Ledger** and launch off **Lantern Rise** in **Above the Sound**.
+
 Check the route and its difficulty, then compare the top speed, acceleration, braking and cornering of each vehicle and pick its color.
 The difficulty says how hard a route is to drive.
 How hard it is to win depends on the skill of your rivals, on every route alike.
@@ -174,10 +178,10 @@ Press **F** again at the same spot to clear it, or select another spot and press
 Press **Esc** to return to driving or **X** to clear the route.
 **Space** teleports you to the selection at rest.
 A small house marks each [garage](#garage), here and on the mini-map.
-Orange wedges on both maps point along eight jumps that send you through the air onto a different road.
+Orange wedges on both maps point along 14 jumps that send you through the air onto a different road.
 Follow the **RAMP** signs from the street onto the launch lanes.
 Select one and press **Space** to line up on its approach or **F** for directions to the entrance.
-The ordinary highway connections at **Mint Street** and **Station Road** remain open and have no jump markers.
+You can still take the ordinary highway ramps near **Mint Flight** and **Station Spur**.
 On jumps, hold the throttle and steer straight through the launch.
 Take **Lantern Rise** to merge right onto Outer Quay Rise or **Rivet Drop** to land on Kiln Coast Road.
 After crossing **Tidemark Gap**, brake for the turn onto Tidemark Drive.

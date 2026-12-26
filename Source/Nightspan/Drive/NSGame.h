@@ -192,7 +192,7 @@ struct Room {
     static constexpr bool StreetCars=true; // False keeps the streets empty while friends are here.
     static constexpr std::uint8_t Everyone=255;
     static constexpr double Notice=30; // Seconds that the word of a running race stays on the road.
-    static constexpr std::uint32_t Version=12; // Raise whenever a message, a road or a course changes. Only equal versions meet.
+    static constexpr std::uint32_t Version=13; // Raise whenever a message, a road or a course changes. Only equal versions meet.
     static constexpr std::string_view Alphabet="346789ACDEFGHJKMNPQRTUVWXY"; // Codes leave out what is easily misread.
     static constexpr std::uint16_t Silent=65535; // The ping of a friend who has stopped answering.
     // One per seat, clear of the yellow, coral and cyan the instruments already use.
@@ -404,6 +404,7 @@ struct Race {
         int next=0;
         float finish=0;
         float passed=-60; // Race clock when the player crossed the last gate.
+        bool launched=false; // Crossed this sprint's lip under power or coasting.
         std::vector<float> splits; // Elapsed time of each completed lap, in seconds.
         void count(const Course& track,float clock); // Counts every gate and lap behind the distance as driven.
     };
@@ -413,6 +414,7 @@ struct Race {
         int finish=0; // Paint option.
         Progress progress{};
         float offset=0,speed=0,pace=1,late=1,reaction=0,blocked=0; // The pace goes from that of the start to the late one of the finish.
+        float remainder=0; // Sub-centimetre travel lost to float rounding in a long race.
         // Of a computer driver in a Chase: its plan, where it last got on, and how often in a row it was put back without getting away.
         Route pursuit{};
         float reroute=0,stalled=0;

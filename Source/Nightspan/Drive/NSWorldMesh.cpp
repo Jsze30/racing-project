@@ -246,6 +246,7 @@ void indexFixtures(City& city) {
     garageKerbs(city);
     stuntParkKerbs(city);
     rivetKerb(city);
+    surveyKerb(city);
     // Cut the approach before the layout pass so lamps, posts and collision
     // agree with the pavement. Tidemark also needs a cut on the far bank.
     for (const Jump& jump:Jumps) {
@@ -275,6 +276,7 @@ void indexFixtures(City& city) {
         riseGeometry(plan,city,cell,0);
         ferryJumpGeometry(plan,city,cell,0);
         rivetGeometry(plan,city,cell,0);
+        surveyGeometry(plan,city,cell,0);
         rampSigns(plan,city,cell,0);
         launchGeometry(plan,city,cell,0);
         stuntParkGeometry(plan,cell,0);
@@ -343,6 +345,7 @@ Tile buildTile(const City& city, const Cell& cell, int detail, std::span<const B
     riseGeometry(result,city,cell,detail);
     ferryJumpGeometry(result,city,cell,detail);
     rivetGeometry(result,city,cell,detail);
+    surveyGeometry(result,city,cell,detail);
     westsideGeometry(result, city, cell, detail);
     streetProps(result, city, cell, detail);
     yards(result,city,cell,detail);

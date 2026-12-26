@@ -132,6 +132,17 @@ struct Jump {
     float startZ=Shelf;
     // Decks beside or beyond the ramp: the service bridges and the landing.
     bool extension(const City& city,float s,float& lo,float& hi,float& z,float& slope) const;
+    float stripAcceleration(const City& city,V3 p,V2 forward,float speed) const {
+        if (speed<0 || speed>=boost) return 0;
+        const V2 delta=p.xy()-toe.xy();
+        const float s=dot(delta,direction);
+        if (s<powerStart || s>powerEnd || std::abs(cross(direction,delta))>.5f*width) return 0;
+        float lo,hi,z,slope;
+        if (!extension(city,s,lo,hi,z,slope)) z=Shelf;
+        if (std::abs(p.z-z)>.4f) return 0;
+        const float strip=smooth(powerStart,powerStart+5,s)*smooth(powerEnd,powerEnd-5,s);
+        return 22.f*smooth(.92f,.996f,dot(forward,direction))*strip*smooth(0,5,boost-speed);
+    }
     V3 start() const {return {at(-runup).xy(),startZ};}
     V2 marker() const {return at(.5f*length).xy();}
     bool over(V2 point) const {
@@ -160,7 +171,7 @@ struct Jump {
         return toe+V3{direction*s+right(direction)*offset,rise(s)};
     }
 };
-inline constexpr std::array<Jump,8> Jumps{{
+inline constexpr std::array<Jump,14> Jumps{{
     {"Tidemark Gap",{-238,-67.65f,17.14f},{1,0},108,13,104,.14f,{-746,-67.65f},297,488,65,{23,15.7f,301}},
     {"Lantern Rise",{-2710,1929.5f,Shelf},{1,0},62,10,28,.166f,{-2900,1926.3f},357,174,52,{13,15,363}},
     {"Last Ferry",{-800,1099.475f,17},{-1,0},36,7.36f,16,.08f,{-301.525f,1099.475f},251,470,0,{6,6,248}},
@@ -168,7 +179,13 @@ inline constexpr std::array<Jump,8> Jumps{{
     {"Capstan Cut",{-2577.836f,17.948f,Shelf},{-.075781f,-.997124f},70,8,32,.255f,{-2565,186.5f},318,156,50,{7,16,275,151}},
     {"Helix Vault",{2617.204f,-494,Shelf},{-.0359767f,-.9993526f},64,6,32,.32f,{2619.76f,-423.125f},238,62,50,{6,16,266,192}},
     {"Low Span Leap",{90,1368.6f,Shelf},{.999119165f,-.041963005f},54,7.4f,30,.39f,{4.57f,1369.5f},254,66,54,{6.5f,16,269,210}},
-    {"Station Spur",{975.11334f,-1430.33789f,Shelf},{.99865074f,-.05192984f},84,6.4f,30,.24f,{901.525f,-1426.5f},483,62,52,{6,16,325,160}}
+    {"Station Spur",{975.11334f,-1430.33789f,Shelf},{.99865074f,-.05192984f},84,6.4f,30,.24f,{901.525f,-1426.5f},483,62,52,{6,16,325,160}},
+    {"Mint Flight",{-2030.08069f,-798.26f,Shelf},{.998847336f,-.048f},102,6,34,.383f,{-2100,-794.9f},12,60,51,{6,23,477,212}},
+    {"Gauge Slip",{2190.52557f,-1470.31937f,Shelf},{-.99816823f,.06049952f},82,6,32,.33f,{2337.87f,-1479.25f},306,130,50,{6,16,265,177}},
+    {"Quay Sling",{-1602.1538f,1328.2311f,Shelf},{-.998216396f,.059699475f},88,6.4f,32,.32f,{-1506.325f,1322.5f},224,85,50,{6,16,274,180.325f}},
+    {"Millrace Lift",{1904.06818f,1330.225f,Shelf},{-.998749218f,.05f},80,6.4f,32,.37f,{1978.475f,1326.5f},319,66,49,{6,16,268,220}},
+    {"Freight Lift",{1672.03053f,104.66850f,Shelf},{-.100689057f,-.994917943f},80,6.4f,32,.31f,{1679.5f,178.475f},190,62,50,{6,22,344,182}},
+    {"Survey Split",{1948,-903,23},{-1,0},36,7.36f,16,.07f,{2224,-805},336,46,0,{8,6,51},23}
 }};
 
 struct Breakage {
@@ -352,6 +369,10 @@ struct Course {
     int laps=1,rating=1; // Track difficulty from 1 to 5.
     bool circuit=false;
     Spawn pad{};
+    // In a jump sprint the grid is on the run-up. The route across the gap
+    // guides the map and progress only. Tire contact comes from the city.
+    const Jump* jump=nullptr;
+    float jumpLip=0,jumpLand=0,jumpEnd=0; // Course metres to lip, receiving road and end of merge.
     Route route; // One lap, start to stripe. roads[i] is the road under line[i], nodes are the junctions between them.
     std::vector<int> itinerary; // The roads in order. A negative one is driven from its B junction.
     std::vector<float> arc,width,bank,curvature,pace; // The bank follows the travel, as in Hit.
@@ -517,6 +538,8 @@ void garageKerbs(City& city);
 void stuntParkKerbs(City& city);
 void rivetKerb(City& city);
 bool rivetHeight(const City& city,V3 p,float& z,V2* slope);
+void surveyKerb(City& city);
+bool surveyHeight(const City& city,V3 p,float& z,V2* slope);
 void buildLots(City& city);
 void buildYards(City& city);
 void buildBlocks(City& city,const std::vector<std::vector<V2>>& outlines); // Inner lanes, houses and squares.

@@ -290,6 +290,9 @@ int trafficTarget(const City& city, const Vehicle& player, Traffic::Density dens
 }
 
 void Game::raceContacts(V3 from,float dt) {
+    // Landing has already absorbed the vertical impact. The difference
+    // between the airborne body and the pavement is not a road slope.
+    if (previous.freeMotion() && !player.freeMotion()) from.z=player.p.z-player.velocity.z*dt;
     if (room.together()) slipOut(dt);
     const bool empty=room.together() && (!Room::StreetCars || (!room.guest() && !fillStreet(myStreet)));
     if (room.guest() && race.company && !empty) traffic.follow(*city,player,seconds,dt,from,&race);
@@ -300,7 +303,8 @@ void Game::raceContacts(V3 from,float dt) {
         auto& rival=race.rivals[i];
         Damage& damage=rival.car.damage;
         if (!rival.here || !damage.live()) continue;
-        if (!race.tag() || rival.remote()) damage.advance(spec(rival.car.model),rival.car.body(),rival.car.velocity,*city,dt,rival.car.road,rival.car.yawRate);
+        if (rival.remote() || (!race.tag() && !rival.previous.freeMotion()))
+            damage.advance(spec(rival.car.model),rival.car.body(),rival.car.velocity,*city,dt,rival.car.road,rival.car.yawRate);
         if (!race.active && rival.remote()) continue; // On the open road a friend's engine may burn.
         damage.wheel={};
         damage.powerLoss=damage.heat=0;

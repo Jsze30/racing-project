@@ -381,9 +381,15 @@ static void planMovement(const City& city,TrafficCar& c,Rng& rng,double time,
     c.next=-1;
     c.progress=c.arcLength=0;
     float total=0;
-    int through=-1;
+    int through=-1,landing=-1;
     const auto choose=[&](int lane) {forEachExit(city,node,c.road,lane,[&](int i,int turn,float alignment) {
         if (barred(city,fenced,node,i)) return;
+        // Route around a jump's receiving road. A car already moving with
+        // no other exit must carry on instead of stopping in the junction.
+        if (race && race->jump && i==race->jump->landing.road) {
+            landing=i;
+            return;
+        }
         if (turn==0 && alignment>.8f) through=i;
         const float weight=(turn<0 && c.hold>patience) || crowded(city,i,city.roads[i].a==node,cars,race,fenced) ? 1e-6f
                                                           : alignment>.8f && city.roads[i].kind==r.kind ? 5.f : 1.f;
@@ -392,7 +398,8 @@ static void planMovement(const City& city,TrafficCar& c,Rng& rng,double time,
     });};
     choose(c.lane);
     // Between barricades the only way left may start from another lane.
-    if (fenced) for (int lane=0;lane<r.lanes && c.next<0;++lane) choose(lane);
+    if (fenced || landing>=0) for (int lane=0;lane<r.lanes && c.next<0;++lane) choose(lane);
+    if (!spawning && c.next<0) c.next=landing;
     if (c.next<0) return;
     const bool shared=city.nodes[node].signal && through>=0 && c.lane==0;
     if (shared && turnDirection(city,c)<0 && throughFirst(city,c,node,time,cars)) c.next=through;
@@ -1137,6 +1144,12 @@ static bool prepareSpawn(const Traffic& traffic,Traffic::Density density,const C
     };
     if (!place() || (grid && nearGrid(*grid,c.p)) ||
         shutIn(city,traffic.fenced,c) || crowded(city,c.road,c.forward,traffic.cars,race,traffic.fenced)) return false;
+    // All three jumps merge in the road's forward direction. Keep cars
+    // already heading away beyond the first 60 m of runout eligible.
+    if (race && race->jump && c.road==race->jump->landing.road) {
+        const Hit merge=city.sample(race->at(race->jumpEnd).p,c.road);
+        if (!c.forward || c.s<merge.s+60.f) return false;
+    }
     const int lane=c.lane;
     c.id=traffic.nextId;
     static constexpr int styles[]{0,0,0,1,2,3,3,3};

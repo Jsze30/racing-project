@@ -67,17 +67,17 @@ std::string readFile(const std::string& path) {
 // The path of a run takes a byte or two for each number: how much its change has changed since the last beat,
 // in steps of 5 mm and a thousandth of a radian.
 constexpr std::string_view PathTitle="Nightspan path 1\n";
-constexpr std::size_t Longest=18000; // Half an hour.
+constexpr std::size_t Longest=18001; // Both endpoints of half an hour at 10 Hz.
 constexpr std::array<float,7> Steps{200,200,200,1000,1000,1000,100};
 
-std::array<float*,7> values(Records::Pose& p) {return {&p.p.x,&p.p.y,&p.p.z,&p.yaw,&p.pitch,&p.roll,&p.steer};}
+template<class Pose> auto values(Pose& p) {return std::array{&p.p.x,&p.p.y,&p.p.z,&p.yaw,&p.pitch,&p.roll,&p.steer};}
 
 std::string pathFile(const std::string& folder,std::string key) {
     for (char& c:key) if (c=='\t') c=' '; else if (c=='/' || c==':') c='-';
     return folder+"/"+key+".path";
 }
 
-std::string writePath(Records::Path path,float time) {
+std::string writePath(const Records::Path& path,float time) {
     std::string out{PathTitle};
     const auto put=[&](std::int64_t value) {
         // Small numbers of either sign come first, seven bits to a byte.
@@ -89,7 +89,7 @@ std::string writePath(Records::Path path,float time) {
     put(std::lround(time*Ticks));
     put(std::int64_t(path.size()));
     std::array<std::int64_t,7> last{},change{};
-    for (auto& pose:path) {
+    for (const auto& pose:path) {
         const auto from=values(pose);
         for (std::size_t i=0;i<from.size();++i) {
             const std::int64_t now=std::llround(double(*from[i])*Steps[i]);
@@ -99,7 +99,8 @@ std::string writePath(Records::Path path,float time) {
         }
         put(pose.cut);
     }
-    return out+checksum(out);
+    out+=checksum(out);
+    return out;
 }
 
 Records::Path readPath(std::string_view text,float time) {
@@ -133,15 +134,18 @@ Records::Path readPath(std::string_view text,float time) {
         if (!get(cut)) return {};
         pose.cut=cut!=0;
     }
-    return checksum(text.substr(0,at))==text.substr(at) ? path : Records::Path{};
+    if (checksum(text.substr(0,at))!=text.substr(at)) return {};
+    return path;
 }
 
 Records::Pose poseOf(const Vehicle& v) {return {v.p+Up*v.heave,v.yaw,v.pitch,v.roll,v.steerAngle,false};}
 
 // A smooth line through the poses on either side. A car that was reset waits for its new place.
 Records::Pose poseAt(const Records::Path& path,float clock) {
-    const float beat=clamp(clock/Records::Beat,0.f,float(path.size()-1)-.001f),t=beat-std::floor(beat);
+    const float beat=std::max(0.f,clock/Records::Beat);
+    if (beat>=float(path.size()-1)) return path.back();
     const auto i=std::size_t(beat);
+    const float t=beat-float(i);
     Records::Pose here=path[i],next=path[i+1];
     if (next.cut) return here;
     Records::Pose before=here,beyond=next;
@@ -190,8 +194,8 @@ void Records::finished(const Course& course,Model car,Traffic::Density traffic,c
     if (time) {
         const std::string name=pathFile(folder,runKey(course,car,traffic));
         if (!folder.empty()) replaceFile(name,writePath(run.path,run.time));
-        kept=run;
-        kept.path={};
+        kept.time=run.time;
+        kept.gates=run.gates;
     }
     kept.lap=quickest;
     save();

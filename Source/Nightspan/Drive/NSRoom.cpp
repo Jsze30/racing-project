@@ -642,16 +642,27 @@ float locate(const Game& game,Race::Rival& r) {
 // Drive a computer car on from where it was seen last.
 void takeOver(const Game& game,Race::Rival& r) {
     const Course& course=game.city->courses[game.race.course];
+    const bool flying=course.jump && r.car.freeMotion() && !r.car.tumbling && !r.car.overboard &&
+        r.progress.distance>=course.jumpLip-3.f && r.progress.distance<course.checkpoints.front();
     r.driver=Driver::Computer;
     r.here=r.solid=true;
     r.previous=r.car;
     r.cuts=r.feed.cuts;
     r.feed={.p=r.car.p,.heard=r.car.velocity.xy(),.heardAt=game.room.time};
-    r.car.freeTime=-1;
+    if (!flying) r.car.freeTime=-1;
     r.car.tumbling=false;
     r.blocked=0;
+    r.remainder=0;
     r.progress.distance+=locate(game,r);
     r.progress.count(course,game.race.elapsed);
+    // The wire carries the absolute body position in flight. Restore the
+    // launch datum and finish the arc instead of snapping to the chord.
+    if (flying) {
+        r.car.heave+=r.car.p.z-course.jump->toe.z;
+        r.car.p.z=course.jump->toe.z;
+        r.previous=r.car;
+        r.progress.launched=true;
+    }
     locate(game,r);
 }
 

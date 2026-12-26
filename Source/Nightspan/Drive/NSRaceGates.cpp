@@ -105,6 +105,7 @@ struct Portal {
     Frame frame;
     float left,right;
     bool stripe;
+    float jumpEdge=0; // Clear half-width on a launch or receiving deck.
     float half() const {return stripe ? .4f : .3f;}
     float height() const {return stripe ? 1.45f : .95f;} // Of the beam.
 };
@@ -151,8 +152,16 @@ void Lane::build(const City& city,const Course& course) {
     const auto index=[&](int i) {return course.circuit ? (i%n+n)%n : std::clamp(i,0,n);};
     std::vector<Slot> slots(n+1);
     std::vector<Hit> axes(n+1);
+    int firstRoad=0;
     for (int i=0;i<=n;++i) {
         const Hit axis=axes[i]=course.at(std::min(length,float(i)*step));
+        // The jump path already traces the driving line, including the merge.
+        // Its road ID may refer to a different street or a deck below.
+        if (course.jump && axis.s<course.jumpEnd) {
+            slots[i]={axis.p,right(unit(axis.tangent.xy())),0,0,0,0};
+            firstRoad=i+1;
+            continue;
+        }
         const Road& road=city.roads[axis.road];
         const float edge=std::max(0.f,std::min(axis.halfWidth,road.halfWidth)-1.5f);
         const float lane=city.branch(road) ? 0.f : std::min(edge,road.laneOffset());
@@ -171,7 +180,7 @@ void Lane::build(const City& city,const Course& course) {
     };
     // Reach a ramp from the lane, well clear of the oncoming side.
     spread([&](Slot& p,const Slot& before) {p.low=std::min(p.high,std::max(p.low,before.low-.06f*step));});
-    for (int i=0;i<=last;++i) {
+    for (int i=firstRoad;i<=last;++i) {
         const float turn=bend(i,2,0);
         if (std::abs(turn)<.02f) continue;
         // Swing out to the middle for a junction and use its rounded corner,
@@ -185,7 +194,7 @@ void Lane::build(const City& city,const Course& course) {
         p.low=std::min(p.low,before.low+.12f*step);
     });
     for (auto& p:slots) p.offset=clamp(p.lane,p.low,p.high);
-    for (int stride=8;stride>0;stride/=2) for (int pass=0;pass<40;++pass) for (int i=0;i<=last;++i) {
+    for (int stride=8;stride>0;stride/=2) for (int pass=0;pass<40;++pass) for (int i=firstRoad;i<=last;++i) {
         if (!course.circuit && (i<stride || i+stride>last)) continue;
         const auto point=[&](int j) {const Slot& p=slots[index(j)];return p.axis.xy()+p.side*p.offset;};
         Slot& p=slots[i];
@@ -194,8 +203,8 @@ void Lane::build(const City& city,const Course& course) {
     }
     // Round off the places where the edge of the lane held the line.
     for (int pass=0;pass<6;++pass) {
-        float before=slots[index(-1)].offset;
-        for (int i=0;i<=last;++i) {
+        float before=slots[index(firstRoad-1)].offset;
+        for (int i=firstRoad;i<=last;++i) {
             const float here=slots[i].offset;
             slots[i].offset=.25f*(before+2*here+slots[index(i+1)].offset);
             before=here;
@@ -208,9 +217,11 @@ void Lane::build(const City& city,const Course& course) {
     for (int i=0;i<=n;++i) {
         const Slot& p=slots[i];
         V3 at=p.axis+V3{p.side*p.offset,0};
-        const Hit hit=city.sample(at,axes[i].road);
         V2 grade{};
-        if (hit.valid() && std::abs(hit.groundZ-at.z)<2.f) at.z=pavement.height(city,at,hit,grade);
+        if (i>=firstRoad) {
+            const Hit hit=city.sample(at,axes[i].road);
+            if (hit.valid() && std::abs(hit.groundZ-at.z)<2.f) at.z=pavement.height(city,at,hit,grade);
+        }
         points[i]={at,{p.side,dot(grade,p.side)},bend(i,2,1)};
     }
     place(city,course);
@@ -256,6 +267,7 @@ bool roomForBeam(const City& city,V3 centre,V2 ahead,float halfWidth) {
 Portal portalAt(const City& city,const Hit& mark,bool stripe) {
     // Course metres can run backwards along a road or begin mid-span.
     const Hit hit=city.sample(mark.p,mark.road);
+    if (!hit.valid()) return {};
     const Road& road=city.roads[hit.road];
     const float travel=dot(mark.tangent,hit.tangent)<0 ? -1.f : 1.f;
     // On a street the columns stand on the kerb, elsewhere behind the barrier.
@@ -311,9 +323,23 @@ Portal portalAt(const City& city,const Hit& mark,bool stripe) {
 
 void Lane::place(const City& city,const Course& course) {
     boards.clear();
-    portals.assign(1,portalAt(city,course.at(0),true));
-    for (float s:course.checkpoints) portals.push_back(portalAt(city,course.at(s),s==course.checkpoints.back()));
+    const auto portal=[&](float s,bool stripe) {
+        const Hit mark=course.at(s);
+        if (!course.jump || s>=course.jumpEnd) return portalAt(city,mark,stripe);
+        // All jump gates sit on level straights. On Tidemark the posts
+        // straddle the rails, with the paint ending at their inside faces.
+        const Jump& jump=*course.jump;
+        const float u=dot(mark.p.xy()-jump.toe.xy(),jump.direction);
+        float lo,hi,z,slope;
+        const bool bridge=jump.extension(city,u,lo,hi,z,slope);
+        const float edge=bridge ? .5f*(hi-lo)-.47f : .5f*jump.width;
+        const float post=bridge ? edge+.47f : edge+.95f;
+        return Portal{{mark.p,{jump.direction,0},{right(jump.direction),0},Up},-post,post,stripe,edge};
+    };
+    portals.assign(1,portal(0,true));
+    for (float s:course.checkpoints) portals.push_back(portal(s,s==course.checkpoints.back()));
     for (const auto& turn:course.turns) {
+        if (course.jump && turn.s<course.jumpLand) continue;
         const float side=turn.angle>0 ? 1.f : -1.f,sharp=std::abs(turn.angle);
         float bend=0;
         for (float x=-16;x<=16;x+=2) bend=std::max(bend,std::abs(at(clamp(turn.s+x,0,length)).bend));
@@ -323,6 +349,9 @@ void Lane::place(const City& city,const Course& course) {
             // Across the junction, on the outside corner, with the arrows over
             // the street the course does not take.
             const Hit out=course.at(std::min(length,turn.s+24.f));
+            if (course.jump && out.s<course.jumpEnd) continue;
+            const int road=course.jump && turn.s<course.jumpEnd ? out.road : turn.road;
+            if (road<0) continue;
             const V2 centre=course.at(turn.s).p.xy();
             const float reach=sharp>130 ? 9.6f : sharp>60 ? 7.4f : 5.2f;
             const V3 arm{right(facing)*(side*reach),0};
@@ -331,9 +360,9 @@ void Lane::place(const City& city,const Course& course) {
             for (int tries=0;tries<120 && best<2;++tries) {
                 const float away=out.halfWidth+1.1f+.8f*float(tries%10),aside=in.halfWidth+.9f+.8f*float(tries/10);
                 V3 stand{centre+facing*away-right(facing)*(side*aside),in.p.z};
-                const Hit hit=city.sample(stand,turn.road);
+                const Hit hit=city.sample(stand,road);
                 if (hit.valid() && std::abs(hit.groundZ-stand.z)<4.f) stand.z=hit.groundZ;
-                const int fit=drivable(city,city.roads[turn.road],stand) || !standsClear(city,stand,.35f) ? 0 :
+                const int fit=drivable(city,city.roads[road],stand) || !standsClear(city,stand,.35f) ? 0 :
                     standsClear(city,stand+arm*.5f,.3f) && standsClear(city,stand+arm,.3f) ? 2 : 1;
                 if (fit>best || tries==0) {best=fit;foot=stand;}
             }
@@ -341,9 +370,11 @@ void Lane::place(const City& city,const Course& course) {
         } else if (sharp<=30) {
             // Drive under the arrows of a slight fork.
             const float s=std::min(length-1,turn.s+4.f);
+            if (course.jump && s<course.jumpEnd) continue;
             const Hit axis=course.at(s);
             const V2 forward=unit(axis.tangent.xy());
             const Hit hit=city.sample(axis.p,axis.road);
+            if (!hit.valid()) continue;
             const float across=dot(hit.tangent.xy(),forward)<0 ? -1.f : 1.f;
             V3 foot=city.roads[hit.road].surface(hit.s,side*across*(hit.halfWidth+.4f));
             float reach=hit.halfWidth;
@@ -355,9 +386,10 @@ void Lane::place(const City& city,const Course& course) {
             const int count=int(span/15.f);
             for (int i=0;i<count;++i) {
                 const float s=turn.s-20.f+15.f*float(i);
-                if (s<0 || s>length) continue;
+                if (s<0 || s>length || (course.jump && s<course.jumpEnd)) continue;
                 const Hit axis=course.at(s);
                 const Hit hit=city.sample(axis.p,axis.road);
+                if (!hit.valid()) continue;
                 const float across=dot(hit.tangent,axis.tangent)<0 ? -1.f : 1.f;
                 const float edge=hit.halfWidth==speedway::Oval::halfWidth ? speedway::OuterWall+.1f : hit.halfWidth-.14f;
                 const V3 foot=city.roads[hit.road].surface(hit.s,-side*across*edge);
@@ -383,8 +415,12 @@ void drivingLine(Geo g,const Game& game,const Course& course,const Lane& lane,fl
     const float end=std::min(nose+std::max(300.f,6.f*speed),course.length()*(again ? 2.f : 1.f)-Spacing);
     const float first=std::max(1.f,std::ceil((nose+2.f)/Spacing))*Spacing;
     for (float s=first;s<=end;s+=Spacing) {
+        if (course.jump && s>course.jumpLip && s<course.jumpLand) continue;
         const auto spot=[&](float x,float y,float lift) {
             const float metres=s+x;
+            // A two-metre lane sample can straddle the lip or the far sill.
+            if (course.jump && (std::abs(metres-course.jumpLip)<lane.step || std::abs(metres-course.jumpLand)<lane.step))
+                return course.at(metres).p+V3{right(course.jump->direction)*y,lift};
             const Lane::Point p=lane.at(metres<=course.length() ? metres : metres-course.length());
             return p.p+p.side*y+Up*lift;
         };
@@ -395,6 +431,7 @@ void drivingLine(Geo g,const Game& game,const Course& course,const Lane& lane,fl
         const float merge=smooth(80,200,distance),grow=smooth(-1.f,8.f,s-nose);
         const float wing=lerp(.95f,1.15f,merge)*grow*(1+.4f*wave);
         const float stroke=lerp(1.8f,Spacing,merge)*grow,run=lerp(2.7f,1.6f,merge)*grow;
+        if (course.jump && s>=course.jumpLand && s-run-stroke<course.jumpLand) continue;
         const float lift=inkLift+.0005f*distance;
         const Mat ink{mint,.5f,0,(.6f+.9f*game.daylight())*smooth(0,.25f,grow)+3.f*wave,Surface::Marking};
         const V3 tip=spot(0,0,lift),heel=spot(-stroke,0,lift);
@@ -453,12 +490,11 @@ void turnBoard(Geo g,const Game& game,const Lane::Board& board,V3 eye) {
 enum class Gate { Ahead, Next, Passed };
 
 // The line of a gate on the road.
-void gateLine(Geo g,const Road& road,const Hit& mark,const Hit& hit,bool stripe,bool finish,bool passed,float flash) {
-    const float travel=dot(mark.tangent,hit.tangent)<0 ? -1.f : 1.f,edge=std::min(mark.halfWidth,road.halfWidth);
+void gateLine(Geo g,const auto& surface,float edge,bool stripe,bool finish,bool passed,float flash) {
     const Mat paint=passed ? Mat{mint,.54f,0,.4f+5.f*flash,Surface::Marking} : enamel;
     for (float side:{-1.f,1.f}) {
-        const float offset=side*travel*edge,start=offset<0 ? 1.f : 0.f,end=1-start;
-        const auto point=[&](float x,float fraction) {return road.surface(hit.s+x,offset*fraction)+Up*inkLift;};
+        const float offset=side*edge,start=offset<0 ? 1.f : 0.f,end=1-start;
+        const auto point=[&](float x,float fraction) {return surface(x,offset*fraction)+Up*inkLift;};
         const auto line=[&](float a,float b) {g.quad(point(a,start),point(b,start),point(b,end),point(a,end),paint);};
         if (stripe) {
             // Even columns keep the checks alternating across the crown.
@@ -479,13 +515,21 @@ void gate(Geo g,const Game& game,const Hit& mark,const Portal& portal,V3 eye,boo
     const City& city=*game.city;
     const float distance=len(mark.p-eye);
     if (distance>(state==Gate::Passed ? 350.f : 800.f)) return;
-    const Hit hit=city.sample(mark.p,mark.road);
-    if (!hit.valid()) return;
     const bool passed=state==Gate::Passed,stripe=portal.stripe;
     const float flash=passed ? smooth(stripe ? 1.5f : 1.1f,.12f,age)*(stripe ? 1.3f : 1.f) : 0.f;
-    const Road& road=city.roads[hit.road];
-    if (distance<200.f) gateLine(g,road,mark,hit,stripe,finish,passed,flash);
-    if (stripe && road.kind==Street::Track && !game.race.tag()) return; // The start gantry of the arena stands there.
+    bool track=false;
+    if (portal.jumpEdge>0) {
+        const auto surface=[&](float x,float y) {return portal.frame.point({x,y,0});};
+        if (distance<200.f) gateLine(g,surface,portal.jumpEdge,stripe,finish,passed,flash);
+    } else {
+        const Hit hit=city.sample(mark.p,mark.road);
+        if (!hit.valid()) return;
+        const Road& road=city.roads[hit.road];
+        const auto surface=[&](float x,float y) {return road.surface(hit.s+x,y);};
+        if (distance<200.f) gateLine(g,surface,std::min(mark.halfWidth,road.halfWidth),stripe,finish,passed,flash);
+        track=road.kind==Street::Track;
+        if (stripe && track && !game.race.tag()) return; // The start gantry of the arena stands there.
+    }
     // The crossing sends a wave from the road up the columns to the middle of the beam.
     const auto light=[&](float along) {
         const float wave=passed ? smooth(.3f,0,std::abs(age-.04f-.42f*along)) : 0.f;
@@ -501,7 +545,7 @@ void gate(Geo g,const Game& game,const Hit& mark,const Portal& portal,V3 eye,boo
     constexpr float rail=.2f;
     const std::array<float,2> rails{-.5f*depth+.06f,.5f*depth-.06f};
     const int pieces=distance<200 ? 6 : 2,spans=distance<200 ? 10 : 4;
-    const float sink=road.kind==Street::Track ? 3.f : .8f; // The ground falls away behind the banking.
+    const float sink=track ? 3.f : .8f; // The ground falls away behind the banking.
     for (float side:{-1.f,1.f}) {
         const float y=side<0 ? portal.left : portal.right,inner=y-side*half;
         Geo post=frame.local({0,y,0});
@@ -591,6 +635,7 @@ void raceGeometry(Mesh& out,const Game& game,V3 eye) {
     }
     if (race.tag()) {
         Hit mark=city.sample(race.line.p,race.line.road);
+        if (!mark.valid()) return;
         if (dot(mark.tangent.xy(),dir(race.line.yaw))<0) mark.tangent=-mark.tangent;
         gate(g,game,mark,portalAt(city,mark,true),eye,false,Gate::Next,0,60);
         return;

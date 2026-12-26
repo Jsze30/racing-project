@@ -901,6 +901,17 @@ void garageMark(Canvas& c, V2 at, float size, RGB color) {
     for (const auto& [a,b] : GarageWalls) c.rect(point(a)-V2{.15f,.15f},(b-a)*(size/256)+V2{.3f,.3f},color);
 }
 
+// Two-unit checks and a solid yellow hem at both map scales.
+void raceFlag(Canvas& c,V2 at,RGB color,int columns) {
+    const float half = columns+2.f;
+    const V2 top = at-V2{half,half};
+    c.rect(top,{2,2*half},color);
+    c.rect(top+V2{2,0},{2*half-2,8},color);
+    for (int y=0; y<3; ++y)
+        for (int x=y%2; x<columns; x+=2)
+            c.rect(top+V2{3.f+2*x,1.f+2*y},{2,2},Ink);
+}
+
 void miniMapPads(Canvas& c, const Chart& map, const Game& game, V2 car) {
     std::array<V2,Jumps.size()> marks;
     for (std::size_t i=0; i<marks.size(); ++i) {
@@ -927,38 +938,45 @@ void miniMapPads(Canvas& c, const Chart& map, const Game& game, V2 car) {
             if (len2(p-map.project(district.p.xy()))<17*17) return false;
         return true;
     };
-    constexpr V2 offsets[]{{0,0},{23,0},{-23,0},{0,-23},{0,23}};
-    const auto place = [&](V2 world, const auto& draw) {
+    constexpr V2 offsets[]{{0,0},{23,0},{-23,0},{0,-23},{0,23},{19,19},{-19,19},{19,-19},{-19,-19}};
+    // Reserve the existing garage and park spots before fitting flags around them.
+    // Draw all leaders first so they never cross the artwork.
+    std::vector<V2> pads;
+    const auto place = [&](V2 world,bool flag=false) {
         const V2 anchor = map.project(world);
         if (!map.contains(anchor,0)) return;
         for (V2 offset : offsets) {
+            if (!flag && offset.x!=0 && offset.y!=0) break;
             const V2 p = anchor+offset;
             if (!clear(p)) continue;
+            if (flag && std::any_of(pads.begin(),pads.end(),[&](V2 other) {
+                return std::abs(p.x-other.x)<19 && std::abs(p.y-other.y)<19;
+            })) continue;
             if (len2(offset)>0) {
                 map.segment(c,anchor,p,3,Ink);
                 map.segment(c,anchor,p,1.5f,MiniMapYellow);
             }
-            draw(p);
+            pads.push_back(p);
             break;
         }
     };
-    for (const auto& course : game.city->courses) if (course.pad.road>=0) place(course.pad.p.xy(),[&](V2 p) {
-        c.rect(p-V2{8,8},{16,12},Ink);
-        c.rect(p-V2{8,0},{6,8},Ink);
-        c.rect(p-V2{6,6},{2,12},MiniMapYellow);
-        c.rect(p-V2{4,6},{10,8},MiniMapYellow);
-        c.rect(p-V2{3,5},{3,3},Ink);
-        c.rect(p-V2{0,2},{3,3},Ink);
-        c.rect(p+V2{3,-5},{2,3},Ink);
-    });
-    for (const Garage& garage : GaragePads) place(garage.pad.p.xy(),[&](V2 p) {
+    for (const Garage& garage : GaragePads) place(garage.pad.p.xy());
+    const auto parkBegin = pads.size();
+    for (const auto& park : StuntParks) place(park.center);
+    const auto flagBegin = pads.size();
+    for (const auto& course : game.city->courses) if (course.pad.road>=0) place(course.pad.p.xy(),true);
+    for (auto i=flagBegin; i<pads.size(); ++i) {
+        const V2 p = pads[i];
+        c.rect(p-V2{7,7},{14,10},Ink);
+        c.rect(p-V2{7,0},{4,7},Ink);
+        raceFlag(c,p,MiniMapYellow,4);
+    }
+    for (std::size_t i=0; i<flagBegin; ++i) {
+        const V2 p = pads[i];
         c.rect(p-V2{10,10},{20,20},Ink,1,5);
-        garageMark(c,p,18,MiniMapYellow);
-    });
-    for (const auto& park : StuntParks) place(park.center,[&](V2 p) {
-        c.rect(p-V2{10,10},{20,20},Ink,1,5);
-        parkMark(c,p);
-    });
+        if (i<parkBegin) garageMark(c,p,18,MiniMapYellow);
+        else parkMark(c,p);
+    }
 }
 
 V2 miniMap(Canvas& c, const Game& game, V2 bottomLeft) {
@@ -1919,8 +1937,8 @@ std::vector<Canvas::Button> atlasLaunches(Canvas& c,const Chart& map,const Game&
                 }
             }
             if (!found) return;
-            if (len2(at-anchor)>13*13) {
-                const bool flag = action==Action::MapRace;
+            const bool flag = action==Action::MapRace;
+            if (len2(at-anchor)>(flag ? 9*9 : 13*13)) {
                 map.segment(c,anchor,at,3,Ink);
                 map.segment(c,anchor,at,1.25f,flag ? AtlasYellow : action==Action::MapGarage ? Silver : JumpOrange,flag ? 1.f : .55f);
             }
@@ -1957,18 +1975,14 @@ void atlasSymbols(Canvas& c,const Game& game,std::span<const Canvas::Button> eve
             if (event.action==Action::MapPark) parkMark(c,at);
             else garageMark(c,at,17,Silver);
         } else if (flag) {
-            if (ring) c.rect(at-V2{14,14},{28,28},stroke,1,8);
-            c.rect(at-V2{12,12},{24,24},Ink,.95f,6);
-            // An extended staff and a yellow hem keep the checks legible at overview scale.
-            c.rect(at-V2{8,9},{2,18},AtlasYellow);
-            c.rect(at-V2{6,9},{14,11},AtlasYellow);
-            for (int y=0; y<3; ++y)
-                for (int x=y%2; x<4; x+=2)
-                    c.rect(at+V2{3.f*x-5,3.f*y-8},{3,3},Ink);
+            // Keep the full 24-unit target for both the pointer and controller.
+            if (ring) c.rect(at-V2{11,11},{22,22},stroke,1,6);
+            c.rect(at-V2{9,9},{18,18},Ink,.95f,4);
+            raceFlag(c,at,AtlasYellow,5);
             // The levels won there fill up below the flag.
             const int won = game.records.beaten(game.city->courses[event.index]);
             for (int i=0; won>=0 && i<int(Race::levels.size()); ++i)
-                c.rect(at+V2{2.8f*i-5,4},{2,5},i<=won ? AtlasYellow : 0x4b5662);
+                c.rect(at+V2{2.5f*i-4.5f,3},{1.5f,4},i<=won ? AtlasYellow : 0x4b5662);
         } else {
             const V2 forward = Jumps[event.index].direction, side = right(forward)*4;
             if (ring) {

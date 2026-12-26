@@ -10,7 +10,7 @@ Spawn gridPoint(const City& city,const Course& course,float station,float offset
     const Hit axis=course.at(station);
     V3 p=axis.p+V3{right(unit(axis.tangent.xy()))*offset,-std::tan(axis.bank)*offset};
     const Hit surface=city.sample(p,axis.road);
-    if (surface.valid() && std::abs(surface.groundZ-p.z)<2.f) p.z=surface.groundZ;
+    if ((!course.jump || station>=course.jumpEnd) && surface.valid() && std::abs(surface.groundZ-p.z)<2.f) p.z=surface.groundZ;
     return {p,heading(axis.tangent.xy()),axis.road};
 }
 
@@ -112,6 +112,7 @@ bool rejoin(Game& game,Race::Rival& r,const Spawn& spawn) {
     integrateVehicle(r.car,{},*game.city,FixedDt,game.weather.wet);
     r.previous=r.car;
     r.speed=speed;
+    r.remainder=0;
     r.blocked=0;
     return true;
 }
@@ -211,8 +212,9 @@ namespace {
 
 // Nobody drives a motorcycle that has thrown its rider off.
 void slideOn(Game& game,Race::Rival& r,float dt) {
-    const V3 from=r.car.freeMotion() ? r.car.body().origin : r.car.p;
+    V3 from=r.car.freeMotion() ? r.car.body().origin : r.car.p;
     advanceFlight(r.car,*game.city,{},dt);
+    if (!r.car.freeMotion()) from.z=r.car.p.z-r.car.velocity.z*dt;
     constrainVehicle(r.car,*game.city,from,dt,&game.traffic.broken);
 }
 
@@ -287,6 +289,15 @@ void recoverRival(Game& game,Race::Rival& r,float dt) {
     const Course& course=city.courses[race.course];
     const float start=float(r.progress.splits.size())*course.length();
     const float now=r.progress.distance-start;
+    if (course.jump && r.progress.next==0) {
+        // Never recover on a flight chord or award a landing for a fall.
+        for (float at=std::min(0.f,now);at>=-50.f;at-=8.f)
+            if (place(gridPoint(city,course,at,0),0,at)) {
+                r.progress.launched=false;
+                break;
+            }
+        return;
+    }
     const float side=.5f*spec(r.car.model).width;
     const auto usable=[&](float at) {return rivalRoom(course,spec(r.car.model).bike,at);};
     const auto shared=[&](float at) {return !game.traffic.cars.empty() && !city.roads[course.at(at).road].oneWay;};
@@ -363,13 +374,14 @@ void completeLap(Race::Progress& progress,const Course& course,float clock) {
 
 // Match the local piece between consecutive gates, never the pavement
 // upstairs or a nearby leg that comes back through the same intersection.
-float projectDriver(const Course& c,V3 p,float low,float high,float& separation) {
+float projectDriver(const Course& c,V3 p,float low,float high,float& separation,bool flying=false) {
     const auto& line=c.route.line;
     const int begin=std::max(0,int(std::lower_bound(c.arc.begin(),c.arc.end(),low)-c.arc.begin())-1);
     const int end=std::min(int(line.size())-1,int(std::upper_bound(c.arc.begin(),c.arc.end(),high)-c.arc.begin()));
     float best=1.e12f,result=low;
     for (int i=begin;i<end;++i) {
-        const V3 a=line[i],d=line[i+1]-a;
+        V3 a=line[i],d=line[i+1]-a;
+        if (flying) {a.z=p.z;d.z=0;}
         const float t=clamp(dot(p-a,d)/len2(d),i==0 ? -60.f : 0.f,1);
         const V3 delta=p-a-d*t;
         const float distance=len2(delta)+delta.z*delta.z*3;
@@ -407,6 +419,7 @@ void rank(Race& race) {
 }
 
 void Race::Progress::count(const Course& track,float clock) {
+    launched=track.jump && distance>=track.jumpLand;
     const float driven=std::max(0.f,distance),lap=track.length();
     splits.assign(std::size_t(std::clamp(int(driven/lap),0,track.laps-1)),clock*lap/std::max(driven,lap));
     const auto& gates=track.checkpoints;
@@ -417,7 +430,20 @@ void Race::Progress::count(const Course& track,float clock) {
 namespace {
 
 // How far beside the middle of the road a car is still on the course. Going round a gate on a narrow street counts.
-float reach(const Course& c,const Hit& axis) {return c.closed() ? axis.halfWidth+5.f : std::max(12.f,axis.halfWidth+4.f);}
+float reach(const Course& c,const Hit& axis) {
+    if (c.jump && axis.s<c.jumpEnd) return axis.halfWidth+1.f;
+    return c.closed() ? axis.halfWidth+5.f : std::max(12.f,axis.halfWidth+4.f);
+}
+
+// The flight solver changes the height datum at takeoff. Only a forward
+// departure through the actual lip unlocks the first gate on the far side.
+bool leftRamp(const Jump& jump,const Vehicle& car) {
+    if (!car.freeMotion() || car.tumbling || car.freeTime>.05f) return false;
+    const V3 delta=car.body().origin-jump.at(jump.length);
+    const float past=dot(delta.xy(),jump.direction);
+    return past>=0 && past<5 && std::abs(delta.z)<2 && dot(car.velocity.xy(),jump.direction)>0 &&
+        std::abs(cross(jump.direction,delta.xy()))<=.5f*jump.width+.25f;
+}
 
 bool onBanking(const Hit& axis,V3 p) {
     const Hit track=speedway::nearest(p.xy());
@@ -658,7 +684,10 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
     const Course& c=city->courses[id];
     race.closed=c.closed();
     race.line=gridPoint(*city,c,0,0);
-    const auto place=[](int i) {return i==Race::Field-1 ? -44.f : -4.f-9.5f*(i/2)-2.f*(i%2);};
+    const auto place=[&](int i) {
+        if (c.jump) return -4.f-5.4f*i; // Leave a car length when the landing narrows.
+        return i==Race::Field-1 ? -44.f : -4.f-9.5f*(i/2)-2.f*(i%2);
+    };
     const auto lane=[&](int i) {return i==Race::Field-1 && !c.closed() ? 0.f : i%2 ? gridColumn(c) : -gridColumn(c);};
     race.player.distance=place(race.grid.back());
     setVehicle(model,gridPoint(*city,c,race.player.distance,lane(race.grid.back())));
@@ -791,6 +820,7 @@ void Game::raceRecover() {
     const float current=progress.distance-lapStart;
     float s=std::min({current, std::max(cleared,current-5.f),target-23.f});
     if (progress.distance<0) s=-44;
+    if (course.jump && progress.next==0) {s=std::min(s,0.f);progress.launched=false;}
     // Never drop a stationary car sideways in the middle of a junction.
     for (const auto& turn:course.turns)
         if (s>=turn.s-9.f && s<turn.s+12.f) s=std::max(0.f,turn.s-19.f);
@@ -816,6 +846,7 @@ void Game::raceRecover() {
 
 void Game::raceRoll(float distance,float speed) {
     const Course& course=city->courses[race.course];
+    if (course.jump && distance>0 && distance<course.checkpoints.front()) return; // Keep the assigned grid slot for the jump.
     race.player.distance=distance;
     race.player.count(course,race.elapsed);
     const float s=distance-float(race.player.splits.size())*course.length();
@@ -834,9 +865,28 @@ void Game::raceStep(float dt) {
     race.quietest=std::min(race.quietest,race.density());
     for (auto& r:race.rivals) if (!r.remote()) r.previous=r.car;
     if (race.skill>Race::Off) advanceRivals(*this,dt);
-    for (auto& r:race.rivals) if (!r.remote() && r.here && r.car.tumbling) {
+    for (auto& r:race.rivals) if (!r.remote() && r.here && (r.car.freeMotion() || r.car.overboard)) {
+        if (adrift(*city,r.car)) enterWater(r.car);
+        if (r.car.overboard) {advanceOverboard(r.car,dt);continue;}
         slideOn(*this,r,dt);
         auto& at=r.progress.distance;
+        if (c.jump && r.progress.launched && !r.car.tumbling && !r.progress.next) {
+            float gap;
+            at=projectDriver(c,r.car.p,at-10.f,at+10.f,gap,true);
+            const Hit axis=c.at(at);
+            r.offset=cross(unit(axis.tangent.xy()),(r.car.p-axis.p).xy());
+            r.speed=len(r.car.velocity);
+            if (!r.car.freeMotion()) {
+                // Only the wheels finding the receiving surface ends the flight.
+                if (at<c.jumpLand-14.f || std::abs(r.car.p.z-axis.p.z)>1.5f || gap>reach(c,axis)) {
+                    r.progress.launched=false;
+                    r.speed=0;
+                    r.blocked=3.f;
+                }
+                r.car.heave=r.car.heaveRate=0;
+            }
+            continue;
+        }
         const V2 along=unit(c.at(c.circuit && at>=length ? std::fmod(at,length) : at).tangent.xy()),move=(r.car.p-r.previous.p).xy();
         at+=dot(along,move);
         r.offset+=cross(along,move);
@@ -846,6 +896,11 @@ void Game::raceStep(float dt) {
     raceTrace();
     for (auto& r:race.rivals) {
         if (r.remote() || !r.here) continue;
+        if (c.jump && !r.progress.launched && !r.previous.freeMotion() && r.progress.distance>=c.jumpLip) {
+            beginFlight(r.car,r.previous,*city);
+            r.progress.launched=leftRamp(*c.jump,r.car);
+            if (!r.progress.launched) r.speed=0;
+        }
         if (race.elapsed>=r.reaction && race.elapsed-dt<r.reaction) r.car.nitro+=startNitro(r.reaction);
         earnNitro(*this,r.car,r.previous,dt);
         recoverRival(*this,r,dt);
@@ -853,6 +908,7 @@ void Game::raceStep(float dt) {
         if (p.finish>0) continue;
         if (race.event && room.event.lead!=room.self) continue; // Only on loan. The result comes from the lead.
         const float s=p.distance-float(p.splits.size())*length;
+        if (c.jump && p.next==0 && (!p.launched || r.car.freeMotion() || r.car.overboard)) continue;
         if (s>=c.checkpoints[p.next] && ++p.next==int(c.checkpoints.size())) {
             const float crossing=race.elapsed-clamp((s-length)/std::max(.1f,r.speed),0,dt);
             completeLap(p,c,crossing);
@@ -872,7 +928,10 @@ void Game::raceStep(float dt) {
     const float last=driver.next>0 ? c.checkpoints[driver.next-1] : 0;
     const Hit gate=c.at(next);
     float fraction=0;
-    const bool pass=!player.overboard && !player.tumbling && crossed(c,gate,previous.p,player.p,fraction);
+    if (c.jump && driver.next==0 && leftRamp(*c.jump,previous)) driver.launched=true;
+    const bool flight=c.jump && driver.next==0 && player.freeMotion() && !player.tumbling && driver.launched;
+    const bool eligible=!c.jump || driver.next>0 || (driver.launched && !player.freeMotion());
+    const bool pass=eligible && !player.overboard && !player.tumbling && crossed(c,gate,previous.p,player.p,fraction);
     if (pass) {
         const float clock=driver.passed=race.elapsed-(1-fraction)*dt;
         raceGate(clock);
@@ -886,7 +945,7 @@ void Game::raceStep(float dt) {
         race.offCourse=false;
     } else {
         float distance;
-        const float station=projectDriver(c,player.p,std::min(last,driver.distance-lapStart)-45.f,next+25.f,distance);
+        const float station=projectDriver(c,player.p,std::min(last,driver.distance-lapStart)-45.f,next+25.f,distance,flight);
         const Hit axis=c.at(station);
         const bool outside=speedway::onOval(c,axis) ? !onBanking(axis,player.p) : distance>reach(c,axis);
         const bool missed=outside || station>next+5.f;

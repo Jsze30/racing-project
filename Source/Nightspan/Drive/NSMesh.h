@@ -235,6 +235,7 @@ void transferGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void riseGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void ferryJumpGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void rivetGeometry(Tile& out,const City& city,const Cell& cell,int detail);
+void surveyGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void westsideGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void westsideMotion(Mesh& out,V3 observer,double time,int detail); // The turning wheel, the coaster train and the carousel.
 void quayLamp(Geo g,int detail); // The arm reaches out along -Y.

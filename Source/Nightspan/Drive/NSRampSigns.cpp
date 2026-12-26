@@ -35,7 +35,7 @@ void rampGantry(Geo gate,const City& city,float span,bool bridge,int detail) {
 
 void rampSigns(Tile& out,const City& city,const Cell& cell,int detail) {
     for (const Jump& j:Jumps) {
-        if (&j==&Jumps[3]) continue; // Rivet has its own mast on the fork.
+        if (j.startZ>Shelf) continue; // Elevated exits have their own mast on the fork.
         const bool tide=&j==&Jumps[0],ferry=&j==&Jumps[2];
         // Use deck joints on the bridges and leave the street turns open.
         const float s=(tide ? 12.f : ferry ? 10.f : 14.f)-j.runup;

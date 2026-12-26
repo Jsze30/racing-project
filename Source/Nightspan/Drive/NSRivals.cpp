@@ -77,8 +77,8 @@ struct Groove {
     // The grid behind the stripe lines up with the first metre of the lap.
     float cell(float s,int& i) const {
         if (circuit && s>=length) s=std::fmod(s,length);
-        const float x=clamp(s/step,0.f,float(points.size()-1)-.001f);
-        i=int(x);
+        const float x=clamp(s/step,0.f,float(points.size()-1));
+        i=std::min(int(x),int(points.size())-2);
         return x-float(i);
     }
     float offset(float s) const {
@@ -1059,7 +1059,9 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
 
     const auto& spot=groove.points[groove.index(cellHere)];
     const float used=std::min(.98f,v*v*grip.busy(v,curve(spot,line,rival.offset),spot.fall(rival.offset)));
-    const float unboosted=pull(performance,rules,game.weather.wet,grip,v,used,skill)+slipstream(game,rival.car)-Gravity*axis.tangent.z;
+    const float strip=course.jump && distance<course.jumpLip ?
+        course.jump->stripAcceleration(*game.city,rival.car.p,dir(rival.car.yaw),v) : 0;
+    const float unboosted=pull(performance,rules,game.weather.wet,grip,v,used,skill)+strip+slipstream(game,rival.car)-Gravity*axis.tangent.z;
     const float accel=unboosted+nitroPush(rival.car,performance);
 
     // Drive the intended move ahead against every nearby car. If they would
@@ -1284,6 +1286,13 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     decision.offset=offset+kept*(groove.offset(distance+advance)-lineHere);
     decision.station=advance;
     decision.line=kept;
+    if (course.jump && distance<course.jumpLip) {
+        // Hold the grid lanes over the strip. Sideways speed at takeoff
+        // would carry a passing driver across the other lane in midair.
+        decision.line=0;
+        decision.offset=rival.offset;
+        decision.station=speed*dt;
+    }
     return decision;
 }
 
@@ -1295,8 +1304,22 @@ void move(const City& city,const Course& course,const Groove& groove,Race::Rival
     const float drift=line*(groove.offset(rival.progress.distance+step.station)-groove.offset(rival.progress.distance));
     const float lateral=clamp((step.offset-rival.offset-drift)/dt,-5.6f,5.6f);
     rival.speed=speed;
-    rival.progress.distance+=step.station;
-    const Hit axis=axisAt(city,course,rival.progress.distance);
+    const float from=rival.progress.distance;
+    const float advance=step.station+rival.remainder;
+    rival.progress.distance=from+advance;
+    rival.remainder=advance-(rival.progress.distance-from);
+    Hit axis=axisAt(city,course,rival.progress.distance);
+    if (course.jump && from<course.jumpLip) {
+        // The chord to the receiving deck is only for navigation. Cross
+        // the last fraction of a step on the actual tangent of the lip.
+        const Jump& j=*course.jump;
+        const V3 lip=j.at(j.length);
+        const float run=dot((axis.p-j.toe).xy(),j.direction);
+        axis.tangent=unit(V3{j.direction,j.grade*sat(run/j.lead)});
+        if (rival.progress.distance>=course.jumpLip)
+            axis.p=lip+axis.tangent*(rival.progress.distance-course.jumpLip);
+        else axis.p=j.at(run);
+    }
     const V2 forward=unit(axis.tangent.xy());
     // Steer in from a wider street instead of jumping to its new edge.
     const float edge=std::max(s.bike || course.closed() ? room(axis,s) : axis.halfWidth-.5f*s.track,std::abs(rival.offset)-5.f*dt);
@@ -1308,7 +1331,7 @@ void move(const City& city,const Course& course,const Groove& groove,Race::Rival
     // reversed travel. The course still owns the heading through junctions.
     const Hit road=city.sample(car.p,axis.road);
     V2 grade=forward*(axis.tangent.z/std::max(.1f,len(axis.tangent.xy())))-right(forward)*tilt;
-    if (road.valid() && std::abs(road.groundZ-car.p.z)<.8f) {
+    if ((!course.jump || from>=course.jumpEnd) && road.valid() && std::abs(road.groundZ-car.p.z)<.8f) {
         car.p.z=road.groundZ;
         const V2 along=unit(road.tangent.xy());
         grade=along*(road.tangent.z/std::max(.1f,len(road.tangent.xy())))-right(along)*std::tan(road.bank);
@@ -1464,9 +1487,13 @@ void advanceRivals(Game& game,float dt) {
     }
     for (const auto& rival:race.rivals)
         if (rival.remote() && rival.here && (rival.progress.finish>0 || !rival.racing())) parkCar(rival.car); // Home, or not in the race at all.
+    const auto driving=[&](const Race::Rival& r) {
+        return r.here && !r.remote() && !r.car.freeMotion() && !r.car.overboard && race.elapsed>=r.reaction &&
+            (!course.jump || r.progress.distance<course.jumpLip || r.progress.launched);
+    };
     for (std::size_t i=0;i<race.rivals.size();++i) {
         auto& rival=race.rivals[i];
-        if (!rival.remote() && !rival.car.tumbling && race.elapsed>=rival.reaction) {
+        if (driving(rival)) {
             const Groove& groove=grooveOf(rival);
             scan(game,groove,runout,rival,hazards);
             steps[i]=plan(game,course,groove,runout,rival,performance,rules,hazards,street,steps,playerAxis,playerAt,dt);
@@ -1474,7 +1501,7 @@ void advanceRivals(Game& game,float dt) {
     }
     for (std::size_t i=0;i<race.rivals.size();++i) {
         auto& rival=race.rivals[i];
-        if (!rival.remote() && !rival.car.tumbling && race.elapsed>=rival.reaction) {
+        if (driving(rival)) {
             move(*game.city,course,grooveOf(rival),rival,steps[i],dt);
             if (steps[i].waits) rival.blocked=std::max(0.f,rival.blocked-.7f*dt); // Patient behind a queue while others come the other way.
         }

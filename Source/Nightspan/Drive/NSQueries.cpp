@@ -747,7 +747,7 @@ static bool launchHeight(const City& city,V3 p,float& z,V2* slope=nullptr) {
 }
 
 bool City::transferHeight(V3 p,float& z,V2* slope) const {
-    if (rivetHeight(*this,p,z,slope)) return true;
+    if (rivetHeight(*this,p,z,slope) || surveyHeight(*this,p,z,slope)) return true;
     for (const Jump& jump:Jumps) {
         const V2 delta=p.xy()-jump.toe.xy();
         const float lateral=cross(jump.direction,delta);

@@ -8,7 +8,7 @@ namespace {
 // finish stations always use the road's native distance from its A junction.
 void trace(City& city, Zone zone, std::string_view name, std::string_view story,
            int rating, int laps, float pad, float start, float finish,
-           std::initializer_list<int> itinerary) {
+           std::initializer_list<int> itinerary,const Jump* jump=nullptr) {
     auto& c=city.courses.emplace_back();
     c.name=name;
     c.story=story;
@@ -17,7 +17,9 @@ void trace(City& city, Zone zone, std::string_view name, std::string_view story,
     c.laps=laps;
     c.circuit=finish<0;
     c.itinerary=itinerary;
-    c.pad=laneSpawn(city,std::abs(*itinerary.begin()),pad,*itinerary.begin()>0);
+    c.jump=jump;
+    c.pad=jump ? laneSpawn(city,jump->road,pad,jump!=&Jumps[4]) :
+          laneSpawn(city,std::abs(*itinerary.begin()),pad,*itinerary.begin()>0);
 
     auto& route=c.route;
     auto add=[&](V3 point,int id,float width,float bank=0) {
@@ -35,6 +37,64 @@ void trace(City& city, Zone zone, std::string_view name, std::string_view story,
     std::vector<int> roads(itinerary);
     if (c.circuit) roads.push_back(roads.front());
     float begin=start;
+    if (jump) {
+        // The start parameter is the distance from the stripe to the toe.
+        // The chord across the gap only measures progress. The vehicle flies
+        // its own trajectory until its wheels find the road again.
+        const Jump& j=*jump;
+        const int id=j.landing.road;
+        const Road& road=city.roads[id];
+        const auto sample=[](float from,float to,const auto& point) {
+            const int steps=int(std::ceil((to-from)/2.f));
+            for (int k=0;k<=steps;++k) point(lerp(from,to,float(k)/steps));
+        };
+        sample(-start,j.length,[&](float u){add(j.at(u),j.road,.5f*j.width);});
+        c.jumpLip=route.distance;
+        const bool gap=jump==&Jumps[0],rise=jump==&Jumps[1];
+        const float receive=gap ? 158.f : rise ? 94.f : j.length+j.landing.from;
+        const auto deck=[&](float u) {
+            float lo,hi,z=j.landing.z,slope;
+            j.extension(city,u,lo,hi,z,slope);
+            V3 p{j.at(u).xy(),z};
+            if (rise) p.y+=10.5f*smooth(320.f,540.f,u);
+            return p;
+        };
+        const V3 lip=j.at(j.length),landing=deck(receive);
+        sample(j.length,receive,[&](float u) {
+            add(lerp(lip,landing,(u-j.length)/(receive-j.length)),id,.5f*j.width);
+        });
+        c.jumpLand=route.distance;
+        if (gap) {
+            // Follow the actual bridge all the way down to the street.
+            const auto bridge=[&](float u) {add(deck(u),id,lerp(11.f,3.f,sat((u-858.f)/130.f)));};
+            sample(receive,520,bridge);
+            c.checkpoints.push_back(route.distance);
+            sample(520,1001,bridge);
+            const V3 corner=road.at(112.35f);
+            const V3 approach{j.at(1014).xy(),corner.z};
+            sample(1001,1014,[&](float u){add(lerp(deck(1001),approach,(u-1001)/13),id,3.1f);});
+            begin=122.35f;
+            const float turn=route.distance;
+            for (int k=1;k<=20;++k) {
+                const float t=k/20.f;
+                add(lerp(lerp(approach,corner,t),lerp(corner,road.at(begin),t),t),id,road.halfWidth);
+            }
+            c.turns.push_back({.5f*(turn+route.distance),90,0,id});
+        } else if (rise) {
+            sample(receive,540,[&](float u) {add(deck(u),id,lerp(6.f,road.halfWidth,smooth(320,540,u)));});
+            begin=284.095f+(540-94)*1.0005186f;
+        } else {
+            // Match the bearing of the jump, then straighten into the motorway.
+            const float from=dot(landing.xy()-road.at(0).xy(),road.tangent(0).xy());
+            begin=260;
+            sample(from,begin,[&](float s) {
+                const V3 straight=landing+V3{j.direction*(s-from),0};
+                add(lerp(straight,road.at(s),smooth(from,begin,s)),id,road.halfWidth);
+            });
+        }
+        c.jumpEnd=route.distance;
+        c.checkpoints.push_back(c.jumpEnd+55.f);
+    }
     for (int i=0;i<int(roads.size());++i) {
         const int id=std::abs(roads[i]);
         const Road& road=city.roads[id];
@@ -133,7 +193,7 @@ void trace(City& city, Zone zone, std::string_view name, std::string_view story,
     float last=0;
     auto span=[&](float to) {
         const float length=to-last;
-        const int splits=std::max(1,int(std::ceil(length/330.f)));
+        const int splits=jump && last<c.jumpEnd ? 1 : std::max(1,int(std::ceil(length/330.f)));
         for (int n=1;n<splits;++n) {
             float s=lerp(last,to,float(n)/splits);
             for (const auto& t:c.turns)
@@ -256,6 +316,53 @@ void buildCourses(City& city) {
           4,5,line,line,-1,{stretch,stretch+1,stretch+2});
     trace(city,Zone::Speedway,"Paddock Keys","The last crew back to the paddock locks up for everyone.",
           3,3,line-40,line,-1,{stretch,infield,stretch+2});
+
+    trace(city,Zone::Crown,"Quay Dash","The fish vans get a clear run up the boulevard before dawn.",
+          1,1,90,90,120,{-221,-220,-33,-20,-7});
+    trace(city,Zone::Crown,"Closing Bell","The brokers bet on who can clear Crown first when the Exchange closes.",
+          1,1,90,90,190,{28,30,32,34,36,226});
+    trace(city,Zone::Crown,"Cinder Sweep","Follow the coal carts around the long bend into Lantern.",
+          2,1,90,90,390,{43,44,302,304});
+    trace(city,Zone::Crown,"Small Change","The Mint couriers race for loose change all the way to Shore Street.",
+          3,1,90,90,110,{-23,-21,-19,-17,-5,-2,3,16,29,-39,218});
+    trace(city,Zone::Helix,"Supper Bell","Reach North Bank before the canteen rings the supper bell.",
+          1,1,150,150,330,{63,65,-59,-50,-47,-45,-314,-217});
+    trace(city,Zone::Helix,"Glass Duty","Two laps around campus settle who washes the glassware.",
+          4,2,130,130,-1,{58,61,70,-74,-73,-72,-64,-55,54,57,65,-59});
+    trace(city,Zone::Kiln,"By Ear","The Flint Street crew can tell who's driving by the sound coming off Temper Road.",
+          3,2,136,136,-1,{192,309,-210,-208,-200,199,-193});
+    trace(city,Zone::Helix,"First Crate","Thread the side streets to Port Road before the fish trucks line up.",
+          5,1,156,156,155,{-60,61,69,71,-75,-74,232,233,-188,189,-195,196,204,207,214,215,216});
+    trace(city,Zone::Highbank,"First Light","The early shift takes Beacon Line to see the sun rise over Northline.",
+          1,1,120,120,300,{396,-403});
+    trace(city,Zone::Highbank,"Half Squares","Follow the white half-squares down the switchbacks to Crown.",
+          4,1,490,490,140,{-354,-355,-366,-367,-256,-228,-227,-332,-226});
+    trace(city,Zone::Highbank,"Scenic Fare","Northline cabbies take the long way home over Signal Hill.",
+          5,1,440,440,1140,{259,-239,-323,337,246,306});
+    trace(city,Zone::Northline,"Tunnel Choir","The night crew can name every engine before it clears the west portal.",
+          1,1,560,560,1150,{-325,-482,-324,-264,-276});
+    trace(city,Zone::Northline,"Crew Bus","Beat the crew bus across Lodestar Bridge to the Skyport.",
+          3,1,105,105,550,{343,344,345,342,413,414,415,416,417,418,-419});
+    trace(city,Zone::Helix,"Two Crossings","The Helix crew takes Sounding Bridge out and Crown Gallery home.",
+          4,1,1200,1200,2200,{353,-371,-360,-365,-359,-358,370});
+    trace(city,Zone::Skyport,"Rush Bag","The last bag off the plane belongs to a deckhand on Tideway.",
+          3,1,210,210,130,{443,451,-416,-415,-414,-413,338,-310,-205,-196});
+    trace(city,Zone::Breakwater,"Gate Watch","The gate crew takes the long way to breakfast on Port Road.",
+          3,1,800,800,150,{251,389,390,-311,-216});
+    trace(city,Zone::WestQuay,"Shift Whistle","The fitters race from Outer Quay to Survey Road before the shift whistle blows.",
+          3,1,350,350,130,{406,-225,278,-272,-271,-270,-269,285,-235,-234,215,-211,210,-203});
+    trace(city,Zone::WestQuay,"Two Tides","The quay pilots race once for the flood tide and once for the ebb.",
+          4,2,120,120,-1,{274,291,-332,334,477,336,335,333,294,267,268,269,270,271,272,273});
+    trace(city,Zone::Northline,"Night Mail","Bring the second load of air mail back before the Northline train pulls out.",
+          5,2,120,120,-1,{265,266,267,287,235,236,-338,413,414,415,416,417,426,436,437,-440,-431,-430,423,-411,-410,-409,-408,-407,-356,-357,-229,-312,-228,-227,292,276,264,324,482,325});
+
+    // These three grids start on the powered run-ups, with the first gate after landing.
+    trace(city,Zone::Lantern,"Platform Rush","Jump onto Sable and beat the station whistle to Platform Street.",
+          3,1,441,88,300,{275,276,264,324,485,-242,245},&Jumps[4]);
+    trace(city,Zone::Crown,"The Kiln Ledger","The tally clerk left the ledger across the water. Get it back before the first load rolls out.",
+          4,1,340,174,710,{301,186,189,197,200,208,-202,201,203,212,311},&Jumps[0]);
+    trace(city,Zone::WestQuay,"Above the Sound","The pilots on Sounding Bridge flash their lights when the first car clears the rise.",
+          4,1,292,102,1400,{363,360,371,-353},&Jumps[1]);
     for (Course& course:city.courses) {
         buildBarricades(city,course);
         shutStreets(city,course);

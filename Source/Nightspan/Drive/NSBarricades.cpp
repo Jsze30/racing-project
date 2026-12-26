@@ -85,7 +85,9 @@ public:
 
 void buildBarricades(const City& city,Course& course) {
     if (course.closed()) return;
-    const float from=course.circuit ? 0 : -Behind,to=course.length()+(course.circuit ? 0 : Beyond);
+    // Start a fresh line on the road, clear of the merge and Lantern's last 30 m of taper.
+    const float from=course.jump ? course.jumpEnd+32.f : course.circuit ? 0 : -Behind;
+    const float to=course.length()+(course.circuit ? 0 : Beyond);
     const int count=int((to-from)/Step)+1;
     std::vector<Hit> axis(count);
     std::vector<float> edge(count);
