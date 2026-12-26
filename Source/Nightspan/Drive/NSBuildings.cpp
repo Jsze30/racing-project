@@ -385,6 +385,16 @@ void rentedBay(Geo wall,float x,float y,float width,float sill,float head,Mat gl
     cladding(wall,x,y,width,sill,head,glassFinish,V2{span,22}/1024,origin/1024);
 }
 
+// Glass of a stairwell with its light on. Close by, a flight of stairs crosses the pale wall behind it, under a lamp.
+void stairLight(Geo wall,float x,float y,float width,float low,float high,RGB lamp,bool rising,int detail) {
+    cladding(wall,x,y,width,low,high,lit(lamp,.4f));
+    if (detail) return;
+    const float h=high-low,a=low+h*(rising ? .02f : .46f),b=low+h*(rising ? .46f : .02f);
+    x+=.015f;
+    wall.quad({x,y-width*.5f,a},{x,y+width*.5f,b},{x,y+width*.5f,b+h*.17f},{x,y-width*.5f,a+h*.17f},lit(lamp,.09f));
+    cladding(wall,x,y,width*.36f,high-h*.15f,high-h*.1f,lit(lamp,2.4f));
+}
+
 // Thin display ledge with a tilted terminal and a pool of task light.
 void windowDesk(Geo wall,float y,float width,RGB lamp) {
     projection(wall,y,width,.21f,.67f,1.05f,steel(0x465160));
@@ -1534,7 +1544,7 @@ void housing(Geo g,const Lot& lot,int detail) {
     constexpr RGB shutters[]={0x8d312b,0xa64332,0x703b36,0x425a56};
     // Balconies and ledges have been painted over many times, in the blues and grays of the harbor.
     constexpr RGB coats[]={0x4d6078,0x5f6c74,0x47586a,0x6b7674,0x7d7a70};
-    Mat trim=market ? lacquer(shutters[lot.seed%std::size(shutters)]) :
+    Mat trim=market ? Mat{shutters[lot.seed%std::size(shutters)],.45f,.05f,0,Surface::Paint} :
              laid(Cover::Plaster,ridge ? RGB{0x8b8089} : coats[(lot.seed>>9)%std::size(coats)],.6f);
     Mat rooms{mixColor(0xffe0af,0xd0d2cf,rng.value()),.44f,.07f,.38f,ApartmentTile};
     rooms.shelter=masonry.shelter;
@@ -1617,10 +1627,12 @@ void housing(Geo g,const Lot& lot,int detail) {
         projection(street,0,size.y-.4f,.11f,eaves,eaves+.87f,glass(0x566171),false);
     if (!market && pitch>=2.3f)
         balconyStack(alley,-hand*(size.y*.5f-3.6f),5.4f,ShopTop,pitch,floors,trim,detail);
+    constexpr RGB lamps[]={0xffcf94,0xffddb4,0xe2ead6};
+    const RGB lamp=lamps[(lot.seed>>13)%std::size(lamps)];
     for (int i=0;i<storeys;++i) {
         float z=ShopTop+pitch*i;
-        Mat pane=(lot.seed+i)%3==1 ? glass() : lit(0xffcf94,2.7f);
-        cladding(street,.38f,stair,.86f,z+pitch*.3f,z+pitch*.76f,pane);
+        if ((lot.seed+i)%3==1) cladding(street,.38f,stair,.86f,z+pitch*.3f,z+pitch*.76f,glass());
+        else stairLight(street,.38f,stair,.86f,z+pitch*.3f,z+pitch*.76f,lamp,i%2,detail);
         if (detail>0) continue;
         cladding(street,.365f,stair,.96f,z+pitch*.3f,z+pitch*.76f+.055f,Seal);
         cladding(street,.41f,stair,.9f,z+pitch*.6f,z+pitch*.6f+.075f,trim);
@@ -1692,8 +1704,7 @@ void housing(Geo g,const Lot& lot,int detail) {
     } else {
         projection(alley,0,4,.83f,2.97f,3.16f,trim);
         for (int i=0;i<floors;++i)
-            cladding(alley,.07f,-hand*(size.y*.5f-1.6f),1.3f,
-                     ShopTop+(i+.32f)*pitch,ShopTop+(i+.73f)*pitch,lit(0xffdbac,1.6f));
+            stairLight(alley,.07f,-hand*(size.y*.5f-1.6f),1.3f,ShopTop+(i+.32f)*pitch,ShopTop+(i+.73f)*pitch,lamp,i%2,detail);
     }
 }
 
@@ -1881,7 +1892,7 @@ void parking(Geo g,const Lot& lot,int detail) {
         walls(g,size,Footing,h-.34f,Mat{0x435264});
         wrappedWalls(g,size,h-.34f,h,strip);
         roofDeck(g,size,h);
-        cladding(street,.15f,stair,2.35f,ShopTop,h-.45f,lit(0xffc981,2));
+        cladding(street,.15f,stair,2.35f,ShopTop,h-.45f,lit(0xffc981,.3f));
         return;
     }
     lobby(g,size,concrete,strip.color,lot,detail,QuayRooms);
@@ -1892,7 +1903,7 @@ void parking(Geo g,const Lot& lot,int detail) {
     roofDeck(g,size,ShopTop);
     for (int i=0;i<count;++i) {
         float z=ShopTop+pitch*(i+1),floor=z-pitch;
-        cladding(street,.2f,stair,2.35f,floor+.73f,z-.5f,lit(0xffc981,2.7f));
+        stairLight(street,.2f,stair,2.35f,floor+.73f,z-.5f,0xffc981,i%2,detail);
         elevations(core,{7.4f,5.6f},[&](Geo wall,float width,int side) {
             if (side==0) return;
             cladding(wall,.035f,0,width-.85f,floor+.87f,z-.86f,lit(0xffbd74,1.8f));
@@ -2519,7 +2530,7 @@ Kit infillKit(Zone zone,Rng& rng) {
     case Zone::Lantern: {
         constexpr RGB clay[]={0xa56351,0x894837,0xa0775e,0x5f7f76,0xb18a71,0x8d6a86},paint[]={0x8d312b,0xa64332,0x425a56,0x2f5a6b},
                       light[]={0xff5238,0xff841f,0xffb13d,0xff2682,0x58ffba};
-        return {walls({Cover::OldBrick,Cover::Brick,Cover::PaintedBrick,Cover::Tile,Cover::Plaster},any(clay)),lacquer(any(paint)),stone(0x6b5148),flats(any(clay),1.35f),any(light),3.1f};
+        return {walls({Cover::OldBrick,Cover::Brick,Cover::PaintedBrick,Cover::Tile,Cover::Plaster},any(clay)),{any(paint),.45f,.05f,0,Surface::Paint},stone(0x6b5148),flats(any(clay),1.35f),any(light),3.1f};
     }
     case Zone::WestQuay: {
         constexpr RGB render[]={0xb9c0bd,0xc8b79a,0x7f9aa3,0xa9b8c4},light[]={0x19deff,0x19deff,0xffb560,0x7fe9ff};

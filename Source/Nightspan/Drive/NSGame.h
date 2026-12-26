@@ -73,6 +73,9 @@ struct Rig {
     // 0 follows behind the vehicle, 1 shows its front from the given side.
     // Beyond that the shot drifts by the second.
     float reveal=0,side=1;
+    // After a catch the lens comes round, from 0 to 1, until the other vehicle is in the picture as well.
+    V3 other{};
+    float meet=0,meetYaw=0,meetRate=0,meetReach=0,meetAim=0;
     V3 lag{},lagRate{};
     float pull=0,pullRate=0; // How far the car has run ahead of the lens under power, or back toward it on the brakes.
     float rush=0,rushRate=0; // Follows the nitro, which opens the view and leaves the lens further behind.
@@ -80,16 +83,18 @@ struct Rig {
     V3 jolt{},joltRate{}; // What a landing or a hard hit left over.
     float fall=0,rattle=0,tremble=0; // Speed toward the ground while in the air, how hard the last hit still shakes, and the clock of the shaking.
     V2 boomEnd{},postShift{};
-    float shock=0,rise=0; // Seconds left after a hard hit, while the car can still spin, slide or roll back, and the speed of the lift in them.
-    std::array<float,5> beside{},pace{},slip{},slipRate{}; // Where the boom held the lens beside the car a step ago (position, yaw, height, pitch), its pace without jumps, and what a jump left over.
+    float shock=0; // Seconds left after a hard hit, while the car can still spin, slide or roll back.
+    std::array<float,5> beside{},pace{},slip{},slipRate{}; // How far walls held the lens from its place a step ago (position, yaw, height, pitch), the pace of that without jumps, and what a jump left over.
     bool cut=true;
     std::vector<V3> fallen{}; // Bases of broken fixtures, which no longer block the lens.
+    float headroom=.95f; // How much of the upper half of the picture a vehicle on show may take.
     bool fell(const Footprint& f) const {
         return f.fixture!=Fixture::Solid && std::any_of(fallen.begin(),fallen.end(),[&](V3 p) { return len2(f.base-p)<.0025f; });
     }
     void update(const Vehicle& v,const City& city,const Controls& controls,Screen screen,View view,float dt);
     void followFall(const Vehicle& v,bool begin,bool switchView,float dt);
 };
+bool openLine(const City& city,V3 from,V3 to); // No house, hill or deck in between.
 struct Destination {std::string name; V3 p; int seat=-1; /* Of the friend it stays with. */};
 const std::array<Destination,ZoneNames.size()>& destinations();
 struct Navigation {
@@ -266,6 +271,7 @@ struct Room {
     };
     std::array<Seen,Seats> seen{};
     double time=0; // The shared clock at the last fixed step.
+    double ahead=0; // Whole minutes that the host's city is older than this one. Everybody meets the same people on the walks.
     double wrecked=0; // When the damage of the cars this Mac drives last went out, and which.
     std::array<std::uint32_t,9> wrecks{};
     double sent=0,shared=0,started=0,moved=0; // When the car state, the world and a parked car last went out, and an event was first heard of.
@@ -465,6 +471,7 @@ struct Race {
     struct { bool down=false; float rest=0,at=-1.e3f; } start{}; // The gas before GO: how long it was up, and when it went down.
     double elapsedRest=0; // What a float could not hold of it.
     bool finished()const{return player.finish>0;}
+    bool caughtOut()const{return finished() && tagged && !event;} // Both vehicles stay as they are behind the results.
     Race fresh()const; // Same settings, no event.
     Race anew()const; // And the same course, car and place.
     // Both cars start on the same line. The runner leaves first, and the
@@ -773,6 +780,7 @@ struct Game {
     void pick(Race& next,Race::Setup row,int d); // The next vehicle or color.
     Vehicle visible() const;
     Lens camera() const;
+    void turnPreview(const Controls& input,float dt); // Around the vehicle beside a menu.
     bool paused()const{return screen!=Screen::Drive;}
     // The world runs on behind the results. Every other menu holds it still.
     bool results()const{return screen==Screen::Race && race.finished();}
@@ -850,6 +858,7 @@ void keyMark(Canvas& canvas,V2 middle,std::string_view key,float height,RGB colo
 float invitationWidth(const Game& game); // Zero when there is nothing to show.
 void invitation(Canvas& canvas,const Game& game,V2 topLeft,float height,float alpha=.68f);
 void friendTags(Canvas& canvas,const Game& game); // Clear of every pane already on the canvas.
+void rivalMark(Canvas& canvas,const Game& game);
 std::string raceTime(float seconds);
 Model quickest(const Course& course,std::span<const Model> field,const Handling& rules,float wet);
 std::string raceSplit(float seconds); // With its sign.

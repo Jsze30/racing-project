@@ -9,13 +9,13 @@ namespace {
 
 constexpr float CoastStep = 16.f;
 constexpr float Bank=7; // Reach of the Skyport's rubble slope beyond the edge of the turf.
-constexpr Mat Paving{0x595c60,.54f,0,0,Surface::Concrete};
 constexpr Mat Basin{0x163441,.16f,.28f,0,Surface::Water};
 constexpr Mat Granite{0x424a50,.81f};
 constexpr Mat Caisson{0x757977,.66f,0,0,Surface::Concrete};
 
 constexpr Mat bedrock(RGB color,float rough) { return {color,rough,0,0,Surface::Rock}; }
 constexpr float Grain=1/3.2f;
+constexpr float pavingGrain(const Mat& m) {return m.surface==Surface::Asphalt ? 1/4.f : 1/6.f;}
 
 // Preserve the diagonal of the visible surface, including on twisted banks.
 void groundQuad(Cell& cell,V3 a,V3 b,V3 c,V3 d) {
@@ -51,7 +51,7 @@ void rectangle(Geo g,V2 a,V2 b,float z,Mat m) {
                    g.frame.point({b,z}),g.frame.point({a.x,b.y,z}));
         return;
     }
-    float scale=m.surface==Surface::Water ? 1/12.f : 1/6.f;
+    float scale=m.surface==Surface::Water ? 1/12.f : pavingGrain(m);
     if (m.surface!=Surface::Water && a.y>=Green) {
         const V2 origin{2*std::floor(a.x*.5f),2*std::floor(a.y*.5f)};
         g.quad({a,z},{b.x,a.y,z},{b,z},{a.x,b.y,z},MownGrass,(b-a)*TurfGrain,(a-origin)*TurfGrain);
@@ -210,13 +210,14 @@ void shorePolygon(Geo g,V2* points,int count,bool wet) {
     if (n<3) return;
     count=n;
     float h=wet ? 0 : Shelf;
-    float scale=wet ? 1/12.f : 1/6.f;
+    const Mat floor=wet ? Basin : forecourt((points[0]+points[1]+points[2])/3);
+    const float scale=wet ? 1/12.f : pavingGrain(floor);
     const bool turf=!wet && points[0].y+points[1].y+points[2].y>3*Green;
     const V2 origin{2*std::floor(points[0].x*.5f),2*std::floor(points[0].y*.5f)};
     std::uint32_t base=static_cast<std::uint32_t>(g.mesh.vertices.size());
     for (int i=0;i<count;++i)
         turf ? g.vertex({points[i],h},Up,(points[i]-origin)*TurfGrain,MownGrass)
-             : g.vertex({points[i],h},Up,points[i]*scale,wet ? Basin : Paving);
+             : g.vertex({points[i],h},Up,points[i]*scale,floor);
     for (int i=2;i<count;++i)
         if (cross(points[i-1]-points[0],points[i]-points[0])>1e-5f)
             g.face(base,base+i-1,base+i);
@@ -239,7 +240,7 @@ void coast(Geo g,V2 lo,V2 hi,int detail) {
         if (waterAt((p[i]+p[(i+1)%4])*.5f)!=wet[0]) uniform=false;
     }
     if (!changes && uniform) {
-        rectangle(g,lo,hi,wet[0] ? 0 : Shelf,wet[0] ? Basin : Paving);
+        rectangle(g,lo,hi,wet[0] ? 0 : Shelf,wet[0] ? Basin : forecourt(mid));
         return;
     }
     float size=std::max(hi.x-lo.x,hi.y-lo.y);
@@ -254,7 +255,7 @@ void coast(Geo g,V2 lo,V2 hi,int detail) {
         return;
     }
     if (changes!=2) {
-        rectangle(g,lo,hi,wet[0] ? 0 : Shelf,wet[0] ? Basin : Paving);
+        rectangle(g,lo,hi,wet[0] ? 0 : Shelf,wet[0] ? Basin : forecourt(mid));
         return;
     }
     V2 land[5],sea[5],a,b;
@@ -329,14 +330,15 @@ bool openCut(Geo g,const City& city,const Cell& cell,V2 lo,V2 hi,int detail) {
         float start=std::max(lo.x,descending ? road.at(18).x : road.path.front().x);
         float end=std::min(hi.x,descending ? road.path.back().x : road.at(road.length()-18).x);
         if (start>=end) continue;
+        const Mat paving=forecourt((lo+hi)*.5f);
         const float north=road.path.front().y-road.halfWidth-1,south=road.path.front().y+road.halfWidth+1;
         if (north>=hi.y || south<=lo.y) continue;
         // The Speedway's ramp starts close to its shore.
         if (lo.y>=CityEdge && !g.mesh.layout) coast(g,lo,{start,hi.y},detail);
-        else rectangle(g,lo,{start,hi.y},Shelf,Paving);
-        rectangle(g,{end,lo.y},hi,Shelf,Paving);
-        rectangle(g,{start,lo.y},{end,std::max(lo.y,north)},Shelf,Paving);
-        rectangle(g,{start,std::min(hi.y,south)},{end,hi.y},Shelf,Paving);
+        else rectangle(g,lo,{start,hi.y},Shelf,paving);
+        rectangle(g,{end,lo.y},hi,Shelf,paving);
+        rectangle(g,{start,lo.y},{end,std::max(lo.y,north)},Shelf,paving);
+        rectangle(g,{start,std::min(hi.y,south)},{end,hi.y},Shelf,paving);
         return true;
     }
     return false;
@@ -494,28 +496,29 @@ Mat openGround(V2 p) {
     return {mixColor(0x6b5a43,0x42562f,moss),.84f+.08f*moss,0,0,Surface::Rock};
 }
 
-Mat valleySample(V2 p) {
+Mat valleySample(V2 p,Mat paving) {
     const float weight=smooth(.34f,.62f,woodland(p));
-    if (weight==0) return Paving;
+    if (weight==0) return paving;
     const Mat open=openGround(p);
-    Mat mat=Paving;
-    mat.rough=lerp(Paving.rough,open.rough,weight);
-    mat.color=mixColor(Paving.color,open.color,weight);
-    return mat;
+    paving.rough=lerp(paving.rough,open.rough,weight);
+    paving.color=mixColor(paving.color,open.color,weight);
+    return paving;
 }
 
 // Sample the same 32 m color field on the 8 m slope grid. Otherwise
 // neighboring cells can meet at the same height with a visible color seam.
-Mat valleyFloor(V2 p) {
+Mat valleyFloor(V2 p,const Mat& paving) {
     constexpr float pitch=CellSize/4;
     const V2 origin{std::floor(p.x/pitch)*pitch,std::floor(p.y/pitch)*pitch};
     const V2 t=(p-origin)/pitch;
     auto blend=[](Mat a,Mat b,float f) {
-        return Mat{mixColor(a.color,b.color,f),lerp(a.rough,b.rough,f),0,0,Surface::Concrete};
+        a.color=mixColor(a.color,b.color,f);
+        a.rough=lerp(a.rough,b.rough,f);
+        return a;
     };
     auto row=[&](V2 a) {
-        Mat left=valleySample(a);
-        return t.x==0 ? left : blend(left,valleySample(a+V2{pitch,0}),t.x);
+        Mat left=valleySample(a,paving);
+        return t.x==0 ? left : blend(left,valleySample(a+V2{pitch,0},paving),t.x);
     };
     Mat first=row(origin);
     return t.y==0 ? first : blend(first,row(origin+V2{0,pitch}),t.y);
@@ -931,7 +934,6 @@ Mat hillside(V3 p,V3 normal) {
     return bedrock(color,lerp(soil.rough,.4f+.32f*seep-.12f*rock,rise));
 }
 
-constexpr Mat Flags{0x777876,.63f,0,0,Surface::Concrete};
 constexpr float WalkRise=.26f;
 constexpr float PavingStep=8.f;
 constexpr int PavingSteps=int(CellSize/PavingStep);
@@ -1027,10 +1029,11 @@ void districtPaving(Geo g,V2 lo,int detail,const Cell* walks=nullptr) {
                 groundQuad(*layout,grid[j][i],grid[j][i+1],grid[j+1][i+1],grid[j+1][i]);
         return;
     }
+    const Mat paving=forecourt(lo+V2{CellSize,CellSize}*.5f);
     auto corner=[&](int j,int i) {
         const V3 p=grid[j][i];
         const V3 dx=grid[j][i+1]-grid[j][i-1],dy=grid[j+1][i]-grid[j-1][i];
-        return g.vertex(p,cross(dx,dy),p.xy()*(1/6.f),Paving);
+        return g.vertex(p,cross(dx,dy),p.xy()*pavingGrain(paving),paving);
     };
     if (detail==2) {
         distantPaving(g,[&](int j,int i) { return grid[j+1][i+1].z; },
@@ -1078,6 +1081,7 @@ void clipWalk(std::vector<std::pair<double,double>>& polygon,
 void gradedPaving(Geo g,const Cell& cell,V2 lo,int detail,V2 phase,std::span<const std::vector<V2>> blocks) {
     Mesh ground;
     districtPaving({ground},lo,detail,&cell);
+    const Mat flags=forecourt(cellCenter(cell.x,cell.y),true);
     std::vector<std::uint32_t> base(ground.vertices.size());
     auto original=[&](std::uint32_t i) {
         if (!base[i]) {
@@ -1105,7 +1109,7 @@ void gradedPaving(Geo g,const Cell& cell,V2 lo,int detail,V2 phase,std::span<con
     auto lift=[&](std::uint32_t i) {
         if (!raised[i]) {
             const Vertex& v=ground.vertices[i];
-            raised[i]=g.vertex(v.p+Up*WalkRise,v.n,v.p.xy()/2.4f-phase,Flags)+1;
+            raised[i]=g.vertex(v.p+Up*WalkRise,v.n,v.p.xy()/2.4f-phase,flags)+1;
         }
         return raised[i]-1;
     };
@@ -1135,7 +1139,7 @@ void gradedPaving(Geo g,const Cell& cell,V2 lo,int detail,V2 phase,std::span<con
                 const float u=cross(delta,ac.xy())/area,v=cross(ab.xy(),delta)/area;
                 const V3 q{p,a.p.z+u*ab.z+v*ac.z+WalkRise};
                 const V3 n=a.n+(b.n-a.n)*u+(c.n-a.n)*v;
-                entry->second=g.vertex(q,n,p/2.4f-phase,Flags);
+                entry->second=g.vertex(q,n,p/2.4f-phase,flags);
             }
             return entry->second;
         };
@@ -1162,7 +1166,8 @@ void gradedPaving(Geo g,const Cell& cell,V2 lo,int detail,V2 phase,std::span<con
 
 void levelWalk(Geo g,V2 phase,V2 a,V2 b,V2 c) {
     const auto first=std::uint32_t(g.mesh.vertices.size());
-    for (V2 p:{a,b,c}) g.vertex({p,6.f},Up,p/2.4f-phase,Flags);
+    const Mat flags=forecourt((a+b+c)/3,true);
+    for (V2 p:{a,b,c}) g.vertex({p,6.f},Up,p/2.4f-phase,flags);
     g.face(first,first+1,first+2);
 }
 
@@ -1240,8 +1245,9 @@ void upland(Geo g,const City& city,const Cell& cell,V2 lo,V2 hi,int detail,int s
         }
     }
     const int stride=flat && seam<0 ? 4 : 1;
+    const Mat paving=forecourt((lo+hi)*.5f);
     if (flat && woodland(lo)==0 && woodland({hi.x,lo.y})==0) {
-        if (!g.mesh.layout) rectangle(g,lo,hi,Shelf,Paving);
+        if (!g.mesh.layout) rectangle(g,lo,hi,Shelf,paving);
         return;
     }
     if (!flat && g.mesh.layout) g.mesh.layout->ground.reserve(g.mesh.layout->ground.size()+2*N*N);
@@ -1268,8 +1274,8 @@ void upland(Geo g,const City& city,const Cell& cell,V2 lo,V2 hi,int detail,int s
             V3 normal=unit(cross(dx,dy),Up);
             // Fifty repeats per cell keep the sloping ground in phase across tiles.
             V2 uv=(p.xy()-lo)*(rock ? 50/CellSize : .25f);
-            Mat floor=rock ? hillside(p,normal) : earth ? valleySample(p.xy()) : valleyFloor(p.xy());
-            if (earth) floor.surface=Surface::Rock;
+            Mat floor=rock ? hillside(p,normal) : earth ? valleySample(p.xy(),paving) : valleyFloor(p.xy(),paving);
+            if (earth) floor=bedrock(floor.color,floor.rough);
             id=g.vertex(p,normal,uv,floor)+1;
         }
         return id-1;
@@ -1580,7 +1586,7 @@ void headlands(Geo g,V2 lo,V2 hi,int detail) {
                 if (j) v+=len(p-row[j-1])*HillGrain;
                 V3 n=unit(cross(next[j]-prev[j],row[std::min(j+1,HillRows-1)]-row[std::max(j-1,0)]),Up);
                 Mat m=hillCover(p,n,len((p-row[0]).xy()));
-                m.color=mixColor(valleyFloor(p.xy()).color,m.color,smooth(0,5,p.z-Shelf));
+                m.color=mixColor(valleyFloor(p.xy(),forecourt(p.xy())).color,m.color,smooth(0,5,p.z-Shelf));
                 g.vertex(p,n,{s*HillGrain-origin,v},m);
                 if (i && j) {
                     g.face(last+j-1,first+j-1,first+j);
@@ -1752,6 +1758,21 @@ float City::landHeight(V2 point,V2* slope) const {
             if (other!=cells.end()) sample(other->second);
         }
     return height;
+}
+
+// One paving for a whole cell, because a triangle has room for only one.
+Mat forecourt(V2 p,bool raised) {
+    switch (zoneAt(cellCenter(cellCoord(p.x),cellCoord(p.y)))) {
+        case Zone::Crown: return paved(Cover::Flags,0x94938a,.62f);
+        case Zone::Lantern: return paved(Cover::Setts,0x857e78,.66f);
+        case Zone::Helix: return paved(Cover::Pavers,0x98978c,.6f);
+        case Zone::Highbank: return paved(Cover::Pavers,0x8f776a,.68f);
+        case Zone::Northline: return paved(Cover::Slabs,0x8c8b84,.72f);
+        case Zone::Kiln: return paved(Cover::Cast,0x7b7b7a,.7f);
+        case Zone::Breakwater: if (!raised) return {0xb3b1ab,.5f,0,0,Surface::Asphalt}; break;
+        default: break;
+    }
+    return paved(Cover::Cast,0x868784,.62f);
 }
 
 void terrainGeometry(Tile& out,const City& city,const Cell& cell,int detail) {

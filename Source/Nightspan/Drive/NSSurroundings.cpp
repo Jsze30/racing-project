@@ -54,7 +54,7 @@ std::array<V3,Rays> rays(std::uint32_t pass) {
 
 } // namespace
 
-std::shared_ptr<const LitTile> litTile(const Mesh& mesh,std::span<const Lamp> lamps,int x,int y) {
+std::shared_ptr<const LitTile> litTile(std::span<const Mesh> parts,std::span<const Lamp> lamps,int x,int y) {
     constexpr int Margin=8,Wide=LitTile::Across+2*Margin;
     auto tile=std::make_shared<LitTile>();
     tile->x=x;
@@ -82,7 +82,7 @@ std::shared_ptr<const LitTile> litTile(const Mesh& mesh,std::span<const Lamp> la
         site.first+=area;
         site.second+=bright(glow)*area;
     };
-    for (std::size_t i=0;i+2<mesh.indices.size();i+=3) {
+    for (const Mesh& mesh:parts) for (std::size_t i=0;i+2<mesh.indices.size();i+=3) {
         const Vertex& a=mesh.vertices[mesh.indices[i]];
         if (!stops(a.mat.surface)) continue;
         V3 p[3]{a.p,mesh.vertices[mesh.indices[i+1]].p,mesh.vertices[mesh.indices[i+2]].p};

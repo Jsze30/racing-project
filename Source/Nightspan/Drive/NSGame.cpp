@@ -219,7 +219,7 @@ void show(Game& game, Screen next, int focus = 0) {
     // Menu time never enters the simulation accumulator.
     if (game.previewing() && !(inspecting && game.setup())) {
         game.previewRig = {};
-        game.previewRig.update(game.visible(), *game.city, {}, game.setup() ? Screen::Garage : next, game.view, 0);
+        game.turnPreview({}, 0);
     }
     if (next == Screen::Photo) {
         const auto key = [&](Action command) { return std::string(game.key(command)); };
@@ -376,8 +376,6 @@ Sight Game::sight() const {
 }
 
 void Game::restoreScenery(float dt) {
-    rig.fallen.clear();
-    for (const Breakage& hit:traffic.broken) rig.fallen.push_back(hit.source.base);
     auto& cars=traffic.cars;
     const Sight shown=sight();
     // Everyone in this street, and how many cars too many are around them.
@@ -994,10 +992,14 @@ static Vehicle thrown(const Vehicle& v, const City& city) {
     const V2 away = unit(r.blow.xy()) * -.3f;
     const V3 center = lerp(v.body().point({0, 0, middle}), hips + V3{away, 0}, share);
     const V3 velocity = lerp(v.velocity + Up * v.heaveRate, (r.velocity[0] + r.velocity[1]) * .5f, share);
-    const float low = center.z - middle, floor = city.driveHeight({center.xy(), std::min(center.z, road.groundZ)}, road);
-    out.p = {center.xy(), std::max(floor, low - 1)}; // On the way down from a deck the ground does not count yet.
-    out.heave = low - out.p.z;
-    out.pitch = out.roll = 0;
+    // It starts from the wheels like before the fall. The middle of a leaning motorcycle lies far beside them.
+    out.pitch *= 1 - share;
+    out.roll *= 1 - share;
+    const V3 foot = center - out.body().z * middle;
+    float floor = city.driveHeight({foot.xy(), std::min(center.z, road.groundZ)}, road);
+    if (waterAt(foot.xy())) floor = std::max(floor, waterLevel(foot.xy())); // The lens does not dive.
+    out.p = {foot.xy(), std::max(floor, foot.z - 1)}; // On the way down from a deck the ground does not count yet.
+    out.heave = foot.z - out.p.z;
     out.velocity = {velocity.xy(), 0};
     out.heaveRate = velocity.z;
     return out;
@@ -1018,8 +1020,13 @@ void Game::frame(float delta, Controls raw) {
     if (screen != Screen::Room && screen != Screen::Phone) nameEntry.reset();
     if (screen != Screen::Controls) binding = false;
     if (!shared) return;
-    if (previewing()) previewRig.update(visible(), *city, raw, setup() ? Screen::Garage : screen, view, std::min(.125f, delta));
+    if (previewing()) turnPreview(raw, std::min(.125f, delta));
     roomEnd();
+}
+
+void Game::turnPreview(const Controls& input, float dt) {
+    previewRig.headroom = setup() && !page().tag() ? .30f : .95f; // Below the course.
+    previewRig.update(visible(), *city, input, setup() ? Screen::Garage : screen, view, dt);
 }
 
 void Game::advance(float delta, Controls raw) {
@@ -1034,7 +1041,7 @@ void Game::advance(float delta, Controls raw) {
                                                  : lerp(.3f, 1.f, smooth(.35f, 1.25f, race.over));
     }
     if (frozen()) {
-        if (previewing()) previewRig.update(visible(), *city, raw, setup() ? Screen::Garage : screen, view, delta);
+        if (previewing()) turnPreview(raw, delta);
         return;
     }
     if (paused() && !results()) {
@@ -1130,8 +1137,8 @@ void Game::advance(float delta, Controls raw) {
                 Rider& rider=player.rider;
                 rider.free|=rider.off() && raw.throttle<.1f;
                 // Whoever pulls the gas anew does not want to wait.
-                if (rider.off() ? rider.done(race.active) || (rider.time>.6f && (raw.reset || (rider.free && raw.throttle>.5f)))
-                                : player.restTime>.65f || player.freeTime>(player.tumbling ? 5.5f : 7.f)) {
+                if (!race.caughtOut() && (rider.off() ? rider.done(race.active) || (rider.time>.6f && (raw.reset || (rider.free && raw.throttle>.5f)))
+                                : player.restTime>.65f || player.freeTime>(player.tumbling ? 5.5f : 7.f))) {
                     if (race.active) raceRecover(); else recoverUpright(*this);
                     needResetRelease |= raw.reset;
                     return;
@@ -1205,9 +1212,14 @@ void Game::advance(float delta, Controls raw) {
         const bool change=cut || shown!=lastView;
         lastView=shown;
         // After a win the lens sweeps around the car while the moment at the line still holds.
-        rig.reveal = smooth(triumph() ? .1f : Race::Leave, Race::Results, race.over) + std::max(0.f, race.over - Race::Results);
+        const float sweep = smooth(triumph() ? .1f : Race::Leave, Race::Results, race.over);
+        rig.meet = race.caughtOut() ? sweep : 0.f;
+        rig.reveal = race.caughtOut() ? 0.f : sweep + std::max(0.f, race.over - Race::Results);
+        rig.other = race.rivals[race.foe].car.p;
         rig.brace = 0;
         rig.cut = change;
+        rig.fallen.clear(); // Known in the step it breaks off, or the lens flinches from it.
+        for (const Breakage& hit:traffic.broken) rig.fallen.push_back(hit.source.base);
         rig.update(player.rider.off() ? thrown(player, *city) : player, *city, filtered, Screen::Drive, shown, FixedDt);
         if (change) lastLens = rig.lens;
     }

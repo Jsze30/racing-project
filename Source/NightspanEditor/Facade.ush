@@ -11,7 +11,10 @@ float2 pix = clamp(fwidth(uv),.00001,2);
 float2 bay = frac(uv);
 float2 f = abs(bay - .5);
 float2 fade = 1 - smoothstep(.22,.62,pix);
-float2 halfSpan = Housing > .5 ? float2(.25,.407) : float2(.474,.435);
+// How far away the wall is: 0 where a pane is a window, 1 where a whole tower fits into the picture.
+float far = smoothstep(.04,.2,max(pix.x,pix.y));
+// From there the edges of the floors carry the drawing of a tower.
+float2 halfSpan = Housing > .5 ? float2(.25,.407) : float2(.474,lerp(.435,.385,far));
 float midWidth = lerp(.017,.012,Housing);
 float2 inside = saturate((halfSpan - f) / pix + .5);
 float midPost = saturate((f.x - midWidth) / pix.x + .5);
@@ -23,6 +26,15 @@ float2 seedUV = floor(uv);
 float3 hash = frac(float3(seedUV.xyx) * float3(.1031,.1030,.0973));
 hash += dot(hash, hash.yzx+33.33);
 float3 seed = frac((hash.xxy+hash.yxx)*hash.zyx);
+float3 tenant = seed;
+#if !HOUSING
+// A tenant has a stretch of a floor, where the glass is the same and the blinds hang alike. Every fourth pane is set by hand.
+float2 suite = float2(floor(seedUV.x/7 + 5*seedUV.y*.381966),seedUV.y);
+float3 lease = frac(float3(suite.xyx) * float3(.1031,.1030,.0973));
+lease += dot(lease, lease.yzx+33.33);
+lease = frac((lease.xxy+lease.yxx)*lease.zyx);
+tenant = lerp(lease,seed,step(frac(seed.x+seed.z),.25));
+#endif
 float2 eye = -ToEye.xy / max(abs(ToEye.z),.14);
 float2 inset = bay + eye * lerp(float2(.103,.081),float2(.206,.185),Housing);
 float2 insetEdge = halfSpan - abs(inset - .5);
@@ -61,14 +73,12 @@ header = 1 - smoothstep(.005,.13,upper);
 float trim = saturate(sill + (jamb + flange) * yPane);
 float shade = 1 - .56 * header * fade.y;
 
-// Glazing and hard metal profiles have different specular lobes.
-// The glass stays dark at normal incidence and picks up sky at grazing angles.
-float fresnel = pow(1 - saturate(abs(ToEye.z)),4);
-float tintShift = lerp(1.,.87 + .28*seed.x,nearView);
-float3 glass = float3(.030,.066,.091) * (1 + .57 * saturate(-ToEye.y + .22) + .64*fresnel);
+// Glazing and hard metal profiles have different specular lobes. What the glass mirrors lies on top, see Panes.ush.
+float tintShift = lerp(1.,.87 + .28*tenant.x,nearView*(1-.6*far));
+float3 glass = float3(.030,.066,.091);
 glass *= tintShift * cavity * shade;
 // Blinds and curtains, which by day are the brightest thing in a window. From afar only their share counts.
-float blindTop = (.12 + .62*seed.y) * step(.45, seed.z);
+float blindTop = (.12 + .62*tenant.y) * step(.45, tenant.z);
 #if HOUSING
 inset = pane;
 #endif
@@ -83,15 +93,15 @@ blind = max(blind,fold);
 float2 Room = float2(1.46,1.52), spot = (pane-.5)*Bay;
 float2 reach = (Room-sign(eye)*spot)/max(abs(eye),.001);
 float deep = 2.6+1.6*seed.y;
-float far = min(deep,min(reach.x,reach.y));
-float2 end = spot+far*eye;
-float side = step(far,deep-.001);
-float face = lerp(.72 - .3*saturate((.38-abs(end.x-1.6*(seed.x-.5)))/(grain*(1+far))+.5)*step(-.55,end.y)*detail,
+float back = min(deep,min(reach.x,reach.y));
+float2 end = spot+back*eye;
+float side = step(back,deep-.001);
+float face = lerp(.72 - .3*saturate((.38-abs(end.x-1.6*(seed.x-.5)))/(grain*(1+back))+.5)*step(-.55,end.y)*detail,
                   lerp(eye.y<0 ? .95 : .3,.52,step(reach.x,reach.y)),side);
-glass += lerp(float3(.17,.15,.13),float3(.12,.14,.155),seed.x)*face*exp(-.42*far)*shade*nearView;
+glass += lerp(float3(.17,.15,.13),float3(.12,.14,.155),seed.x)*face*exp(-.42*back)*shade*nearView;
 #endif
-float3 cloth = lerp(float3(.44,.41,.35),float3(.30,.33,.36),seed.x) * (1 - .22*slat*detail) * cavity * shade;
-glass = lerp(glass, cloth, lerp(.2, blind, nearView) * (.4 + .3*Housing));
+float3 cloth = lerp(float3(.44,.41,.35),float3(.30,.33,.36),tenant.x) * (1 - .22*slat*detail) * cavity * shade;
+glass = lerp(glass, cloth, lerp(.2, blind, nearView*(1-.7*far)) * (.4 + .3*Housing));
 float3 frame = float3(.074,.098,.130) * (.78 + Grain * .68);
 #if HOUSING
 float3 casing = Tint * lerp(Walls[Cover].rgb,1,.12) * Photo.rgb * 4.2 * Dirt;
@@ -111,10 +121,10 @@ casing *= lerp(1,Beside ? .62 : pane.y < .5 ? .36 : .95,recess);
 casing = lerp(casing,(Cover%2 ? float3(.050,.055,.060) : float3(.43,.42,.39))*lerp(.55,1,shade),sash);
 casing = lerp(casing,float3(.27,.265,.25),saturate(trim*.78));
 #else
-casing = lerp(casing,float3(.205,.237,.264),saturate(trim*.78));
+casing = lerp(casing,float3(.205,.237,.264),max(saturate(trim*.78),.7*far*slab));
 #endif
 float3 albedo = lerp(casing, glass, aperture);
-albedo *= 1 - (.33 - .17 * Housing)*slab;
+albedo *= 1 - (.33 - .17 * Housing)*slab*(1-far*(1-Housing));
 albedo += float3(.021,.031,.042) * trim;
 WindowFinish = float3(
     lerp(lerp(.345,.685,Housing) + (Grain-.35)*.26,.123+seed.z*.047*nearView,aperture),
@@ -127,7 +137,10 @@ float2 slope = FineNormal.xy*lerp(.78,.067,aperture) + bevel;
 slope = lerp(slope,Beside ? float2(-sign(pane.x-.5),0) : float2(0,pane.y < .5 ? 1 : -1),.8*recess);
 WindowFinish.z *= 1-.35*recess;
 #endif
-WindowNormal = normalize(float3(slope,1.0));
+// No pane hangs quite straight, and each bows a little.
+float2 lean = (frac(seed.xy + .37*step(.5,bay.x)) - .5)*.018 + (float2(frac(bay.x*lerp(2,4,Housing)),bay.y) - .5)*.012;
+WindowGlass = float3(lean*nearView,aperture);
+WindowNormal = normalize(float3(slope + WindowGlass.xy*aperture,1.0));
 
 // Occupancy comes from the bay averages baked with the building.
 // Use the integrated light below one pixel. Keep rows and columns
@@ -138,16 +151,19 @@ float lightShelf = saturate((.018-abs(inset.y-.217))/pix.y+.5) * step(.072,edge)
 float railShade = .45 * saturate((inset.y-(.67 + .09*seed.x))/pix.y+.5);
 #if HOUSING
 // A lamp hangs in the middle of the room.
-float3 lamp = float3(end,far)-float3(0,-1.1,1.3);
+float3 lamp = float3(end,back)-float3(0,-1.1,1.3);
 backing = .35 + face*2.4/(1+dot(lamp,lamp));
-// Somebody is at home behind every third window. All rooms together give off what the picture from afar shows.
-float home = lerp(1,frac(7.3*seed.x+3.1*seed.y) < .33 ? 2.4 : .3,nearView);
+// Somebody is at home behind every fourth window. All rooms together give off what the picture from afar shows.
+float home = lerp(1.8,frac(7.3*seed.x+3.1*seed.y) < .25 ? 6.9 : .1,nearView);
 lightShelf = railShade = 0;
 #endif
 float light = lerp(1.,lerp(backing + lightShelf*1.24 - railShade,.39+.28*slat,blind),detail);
-float3 roomTone = lerp(float3(1.32,1.0,.68),float3(.64,1.02,1.32),seed.x);
+float3 roomTone = lerp(float3(1.32,1.0,.68),float3(.64,1.02,1.32),tenant.x);
 #if HOUSING
+// Homes have warm lamps, hardly any a white one.
+roomTone = lerp(float3(1.5,.96,.46),float3(1.02,1.0,.94),seed.x*seed.x);
 light *= home;
+IntegratedPower *= 1.8;
 #endif
 float resolved = RoomPower * aperture * cavity * shade * light;
 float3 closeGlow = resolved * roomTone * 1.19;

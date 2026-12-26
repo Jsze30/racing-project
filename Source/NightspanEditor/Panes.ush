@@ -1,0 +1,37 @@
+// What the panes of a house mirror: the houses across the street and the sky above them. The light of the surroundings
+// tells how high those stand here and how bright they are. Alpha is the share that no longer comes from behind the pane.
+float2 lean = Glass.xy;
+float3 toEye = normalize(float3(ToEye.xy,max(abs(ToEye.z),.02)));
+float share = Glass.z*(Still + (1-Still)*pow(1-toEye.z,5));
+float3 facing = normalize(float3(lean,1));
+float3 ray = 2*dot(toEye,facing)*facing - toEye;
+ray.z = max(ray.z,.02);
+float3 away = mul(ray,(float3x3)Parameters.TangentToWorld);
+
+const float Across = 26; // Meters to the other side.
+const float2 Bay = float2(3,3.3);
+float2 wall = WindowUV*Bays*Bay;
+float2 hit = wall + ray.xy*Across/ray.z;
+float2 coarse = min(fwidth(wall - toEye.xy*Across/toEye.z),60)/Bay;
+float shut = min(1 - saturate(Around.a/.877),.97);
+// Houses of 19 m side by side, some higher, some brighter.
+float row = hit.x/19, wide = min(coarse.x*Bay.x/19 + .02,1);
+float2 lots = frac(sin((floor(row) + float2(0,1))*12.9898)*43758.55);
+float lot = lerp(lerp(lots.x,lots.y,saturate((frac(row)-1+wide)/wide)),.5,saturate(2*wide-.6));
+float roof = .05 + shut/sqrt(1-shut*shut)*(.7+.6*lot);
+float soft = .015 + coarse.y*Bay.y/Across;
+float above = smoothstep(-soft,soft,away.z/ray.z-roof);
+// Their windows, and at night the light in every fourth of them.
+float2 cell = hit/Bay, rim = .05 + .5*min(coarse,1);
+float2 inside = lerp(smoothstep(.29+rim,.29-rim,abs(frac(cell)-.5)),.58,saturate(2*coarse-.5));
+float window = inside.x*inside.y;
+float dark = saturate(1.5 - .25*View.SkyLightColor.g);
+float home = step(.75,frac(sin(dot(floor(cell),float2(12.99,78.23)))*43758.55));
+// Brick, stone or steel. They stay darker than the sky, or a gray film would lie over every room.
+float3 brick = lerp(float3(1.3,.92,.66),float3(.74,.98,1.26),.5+.5*sin(19*lot));
+float3 houses = (.42*Around.rgb/(.5+.5*shut) + .05*View.SkyLightColor.rgb)*brick*(.35+1.1*lot)*(1-.65*window)
+              + float3(1.9,1.2,.62)*(dark*window*lerp(home,.25,saturate(2*max(coarse.x,coarse.y)-.5)));
+// The sun itself comes from the lamp of the engine, with its shadow.
+float3 heaven = min(TextureCubeSampleLevel(SkyMirror,SkyMirrorSampler,away,1.8).rgb,40);
+// The engine's own even sky is off here, so the color behind the pane needs it from us.
+return float4(share*lerp(houses,heaven,above) + (Glass.z-share)*.71*Around.a*Color*View.SkyLightColor.rgb,share);

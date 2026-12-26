@@ -58,8 +58,10 @@ V3 skyLight(V3 ray, V3 moon, float* transmission = nullptr) {
     // Opening over the south channel, with a shorter amber return from Kiln.
     const float kilns = smooth(.68f, 1.f, ray.x);
     const float port = (.15f + .85f * south + .44f * kilns) * haze;
-    V3 light = V3{.038f, .049f, .211f} + V3{.126f, .076f, .173f} * haze
-             + V3{.302f, .065f, .013f} * port * haze;
+    // The city lights the dust above it: pink over its streets, amber over the port, and little of either overhead.
+    V3 light = V3{.037f, .042f, .098f} + V3{.190f, .092f, .150f} * haze
+             + V3{.330f, .110f, .034f} * port * haze
+             + V3{.210f, .078f, .074f} * std::exp(-height * 17.f);
 
     float cover = 0;
     if (ray.z > 0) {
@@ -72,7 +74,7 @@ V3 skyLight(V3 ray, V3 moon, float* transmission = nullptr) {
                          + .5f * skyNoise({distant.x * 5.5f, distant.y * 4.1f});
         const float mist = smooth(.01f, .09f, height) * (1.f - smooth(.15f, .5f, height))
                          * smooth(.06f, .65f, veil - opening * 2.f);
-        light += (V3{.027f, .023f, .061f} + V3{.078f, .034f, .02f} * port) * mist;
+        light += (V3{.030f, .025f, .044f} + V3{.078f, .034f, .02f} * port) * mist;
 
         const V2 deck = V2{wind.x * 3.15f, wind.y * 1.85f} / (.33f + height);
         V2 p = deck + V2{9.1f, -6.1f};
@@ -89,10 +91,10 @@ V3 skyLight(V3 ray, V3 moon, float* transmission = nullptr) {
             const float bounce = smooth(.015f, .46f, relief);
             const float rim = (1.f - smooth(-.03f, .24f, depth))
                             * (.48f + 1.07f * smooth(-.08f, .23f, -relief));
-            const V3 clouds = V3{.022f, .022f, .076f}
-                            + V3{.131f, .065f, .152f} * haze
+            const V3 clouds = V3{.028f, .027f, .050f}
+                            + V3{.180f, .085f, .140f} * haze
                             + V3{.32f, .102f, .065f} * port
-                            + V3{.125f, .156f, .31f} * (rim * (.86f + 5.f * aureole))
+                            + V3{.118f, .134f, .210f} * (rim * (.86f + 5.f * aureole))
                             + V3{.182f, .114f, .172f} * (bounce * (.1f + 1.1f * haze + port));
             light = lerp(light, clouds, bank);
         }
@@ -155,7 +157,7 @@ void skyStars(Geo g, V3 moon) {
         const float magnitude = rng.value();
         const float bright = magnitude * magnitude * magnitude;
         const V3 tint = lerp(V3{.55f, .72f, 1.f}, V3{1.f, .84f, .65f}, rng.value());
-        const V3 core = background + tint * ((.78f + 4.7f * bright) * transmission);
+        const V3 core = background + tint * ((.30f + 2.6f * bright) * transmission);
         const float width = radius * (.00081f + .00045f * bright);
         const V3 center = ray * radius, side{right(bearing), 0}, up = cross(ray, side);
         const auto hub = g.vertex(center, -ray, {}, skyMaterial(core));

@@ -4,6 +4,7 @@
 #include "Async/ParallelFor.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/SceneCaptureComponentCube.h"
+#include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "GameFramework/Actor.h"
 #include "HAL/PlatformTime.h"
@@ -238,6 +239,21 @@ class StreamedScene final : public Scene {
     uint32 damageRevision = 0;
     Mesh parts;
     Tile motion;
+    // Everybody on the walks. The graphics chip moves them, this side only says where they are.
+    struct Crowd {
+        PosedCrowd posed;
+        std::array<PackedMesh,2> meshes;
+        bool wet = false;
+    };
+    TFuture<TUniquePtr<Passersby>> settling;
+    TUniquePtr<Passersby> people;
+    TFuture<Crowd> dressing;
+    Crowd crowd;
+    float sheltered = 0; // How far the umbrellas are open.
+    std::array<UNightspanBackdropComponent*,2> walkers{};
+    TStrongObjectPtr<UTexture2D> whereabouts;
+    std::vector<Passersby::Moving> movers;
+    std::vector<float> table;
     // A motorcycle also comes without its rider, who is then in parts.
     struct Racer : FleetMesh {
         Mesh bare;
@@ -642,8 +658,15 @@ class StreamedScene final : public Scene {
                 TileJob job{entry, detail, entry->revision[detail], build(
                     [map = city, source = entry->source, detail, broken = entry->broken] {
                         Tile tile = buildTile(*map,*source,detail,broken);
-                        auto lit = litTile(tile.mesh,tile.lights,source->x,source->y);
-                        return TileJob::Result{pack({&tile.mesh,1},{cellCenter(source->x,source->y),0}),std::move(tile.lights),std::move(lit)};
+                        const std::size_t closeups = tile.closeups.size();
+                        std::vector<Mesh> parts(1+2*closeups);
+                        parts[0] = std::move(tile.mesh);
+                        for (std::size_t i = 0; i < closeups; ++i) {
+                            parts[1+i] = std::move(tile.closeups[i].plain);
+                            parts[1+closeups+i] = std::move(tile.closeups[i].full);
+                        }
+                        auto lit = litTile(std::span(parts).first(1+closeups),tile.lights,source->x,source->y);
+                        return TileJob::Result{pack(parts,{cellCenter(source->x,source->y),0},uint32(closeups)),std::move(tile.lights),std::move(lit)};
                     })};
                 jobs.insert(refresh ? jobs.begin() : jobs.end(),std::move(job));
             }
@@ -770,8 +793,8 @@ class StreamedScene final : public Scene {
                 slot.paint=paint;
                 slot.revision=0;
                 slot.wreck=TFuture<Wreck>();
-                slot.bake=build([id,paint,high] {
-                    Racer result{vehicleMesh(id,std::max(0,paint))};
+                slot.bake=build([id,paint,high,i] {
+                    Racer result{vehicleMesh(id,std::max(0,paint),nullptr,int(i)+1)};
                     const float spacing=high ? .019f : .040f;
                     result.cockpit={};
                     if (spec(id).bike && paint>=0) {
@@ -837,10 +860,10 @@ class StreamedScene final : public Scene {
             }
             if (!ghost && !slot.wreck.IsValid() && slot.revision!=damage.revision) {
                 slot.revision=damage.revision;
-                slot.wreck=build([id,paint,high,damage] {
+                slot.wreck=build([id,paint,high,damage,i] {
                     Wreck bent;
                     const float spacing=high ? .019f : .040f;
-                    FleetMesh fleet=vehicleMesh(id,paint,damage.open() ? &bent.off[Damage::Hood] : nullptr);
+                    FleetMesh fleet=vehicleMesh(id,paint,damage.open() ? &bent.off[Damage::Hood] : nullptr,int(i)+1);
                     if (spec(id).bike) {
                         bent.bare=fleet.body;
                         bent.bare.append(rivalParts(id,paint,true));
@@ -906,6 +929,74 @@ class StreamedScene final : public Scene {
         for (auto* part : {slot.shell,slot.lamps,slot.bare}) if (part) upload->fade(part,slot.thin,gone);
         for (auto* tire : slot.tires) upload->fade(tire,slot.thin,gone);
         for (auto* ring : slot.rings) if (ring) upload->fade(ring,slot.thin,gone);
+    }
+
+    static UTexture2D* dataTexture(int width, int height, EPixelFormat format, TConstArrayView64<uint8> data) {
+        auto* texture = UTexture2D::CreateTransient(width,height,format,NAME_None,data);
+        texture->SRGB = false;
+        texture->Filter = TF_Nearest;
+        texture->NeverStream = true;
+        texture->UpdateResource();
+        return texture;
+    }
+
+    void updateCrowd(const Game& game, const Vehicle& car, const Traffic& traffic, const Frame& eye, double time, float dt) {
+        if (!people) {
+            if (!settling.IsReady()) return;
+            people = settling.Consume();
+        }
+        // Umbrellas open once it really rains, one after the other.
+        const bool rain = game.weather.rain > (crowd.wet ? .08f : .16f);
+        const bool first = !walkers[0];
+        if (crowd.wet) sheltered = std::clamp(sheltered+(rain ? .25f : -.25f)*dt,0.f,1.f);
+        if (dressing.IsValid() && dressing.IsReady()) {
+            crowd = dressing.Consume();
+            sheltered = first && crowd.wet;
+            const auto& poses = crowd.posed.poses;
+            auto* pictures = dataTexture(PosedCrowd::Width,int(poses.size()/4)/PosedCrowd::Width,PF_A16B16G16R16,
+                {reinterpret_cast<const uint8*>(poses.data()),int64(poses.size()*sizeof(poses[0]))});
+            crowd.posed.poses = {};
+            if (!whereabouts) whereabouts.Reset(dataTexture(PosedCrowd::Texels,PosedCrowd::Slots,PF_A32B32G32R32F,{}));
+            for (std::size_t i = 0; i < walkers.size(); ++i) {
+                if (!walkers[i]) walkers[i] = upload->createBackdrop(i == 0 && quality == Quality::High);
+                upload->set(walkers[i],crowd.meshes[i],whereabouts.Get(),pictures);
+            }
+        }
+        if (!dressing.IsValid() && (!walkers[0] || (rain != crowd.wet && sheltered == 0))) dressing = build([rain] {return dress(rain);});
+        if (!walkers[0]) return;
+        movers.clear();
+        const auto add = [&](V3 p, V3 velocity, float yaw, float turn, V2 half, bool street) {
+            if (len2((p-eye.origin).xy()) < 170*170) movers.push_back({p,velocity.xy(),half,yaw,turn,street});
+        };
+        const auto drive = [&](const Vehicle& other) {
+            const Spec& s = spec(other.model);
+            add(other.p,other.velocity,other.yaw,other.yawRate,{.5f*s.length,.5f*s.width},false);
+        };
+        drive(car);
+        for (std::size_t i = 0; i < game.race.opponents(); ++i) if (game.race.rivals[i].here) drive(game.visibleRival(int(i)));
+        for (const TrafficCar& other : traffic.cars)
+            add(other.p,other.velocity,other.yaw,other.yawRate,{other.halfLength(),other.halfWidth()},other.damage.revision==0);
+        people->update(*city,eye,time+game.room.ahead,dt,float(game.localSeconds/3600.),game.weather.rain,movers,
+                       game.race.active && !game.race.tag() ? &city->courses[game.race.course] : nullptr,game.race.fenced(*city));
+        const V3 anchor{std::round(eye.origin.x/64)*64,std::round(eye.origin.y/64)*64,std::round(eye.origin.z/64)*64};
+        people->table(crowd.posed,anchor,sheltered,table);
+        const auto bytes = table.size()*sizeof(float);
+        auto* copy = static_cast<uint8*>(FMemory::Malloc(bytes));
+        FMemory::Memcpy(copy,table.data(),bytes);
+        auto* region = new FUpdateTextureRegion2D(0,0,0,0,PosedCrowd::Texels,PosedCrowd::Slots);
+        whereabouts->UpdateTextureRegions(0,1,region,PosedCrowd::Texels*16,16,copy,[](uint8* data, const FUpdateTextureRegion2D* done) {
+            FMemory::Free(data);
+            delete done;
+        });
+        for (auto* walker : walkers)
+            walker->SetWorldLocation(FVector(anchor.x,anchor.y,anchor.z)*100.,false,nullptr,ETeleportType::TeleportPhysics);
+    }
+
+    static Crowd dress(bool wet) {
+        Crowd made{.posed = poseCrowd(wet),.wet = wet};
+        for (std::size_t i = 0; i < made.meshes.size(); ++i) made.meshes[i] = pack({&made.posed.mesh[i],1});
+        made.posed.mesh = {};
+        return made;
     }
 
     void updatePlanes(const Game& game, V3 eye) {
@@ -1195,7 +1286,7 @@ class StreamedScene final : public Scene {
         const bool viewChanged = (raining || game.photoView()) &&
             (len2(lens.p - lastLens.p) != 0.f || lens.yaw != lastLens.yaw || lens.pitch != lastLens.pitch ||
              lens.roll != lastLens.roll || lens.fov != lastLens.fov);
-        if (gridReady && planesReady && onGrid==(game.race.opponents()>0) && !newShape && !bent && !qualityChanged && !viewChanged && lastTime == sampleTime
+        if (gridReady && planesReady && walkers[0] && !dressing.IsValid() && onGrid==(game.race.opponents()>0) && !newShape && !bent && !qualityChanged && !viewChanged && lastTime == sampleTime
             && game.weather.rain == lastWeather.rain && game.weather.wet == lastWeather.wet && daylight == lastDaylight
             && lastExterior == exterior && len2(focus - car.p) == 0.f) return;
         motion.mesh.vertices.clear();
@@ -1222,6 +1313,7 @@ class StreamedScene final : public Scene {
                 nitroJet(motion,shown,eye,game.seconds);
                 crashDebris({motion.mesh},spec(shown.model),shown.damage,shown.body(),shown.velocity,paintColor(shown.model,rival.finish),eye,game.seconds,detail==0,daylight);
             }
+        updateCrowd(game,car,traffic,eye,sampleTime,float(std::clamp(sampleTime-lastTime,0.,.1)));
         updatePlanes(game,eye.origin);
         raceGeometry(motion.mesh,game,eye.origin);
         garageDoors(motion.mesh,game,eye.origin);
@@ -1247,6 +1339,7 @@ public:
     StreamedScene(AActor* owner, const Game& game)
         : upload(createUpload(owner)), city(game.city), quality(game.quality) {
         verify(builders->Create(FMath::Clamp(FPlatformMisc::NumberOfCores()-4,2,12),0,TPri_SlightlyBelowNormal,TEXT("NightspanBuilders")));
+        settling = build([city = city] {return MakeUnique<Passersby>(*city);});
         // At most one backdrop per cell. Neither vector can reallocate once
         // the cells and their owners have taken pointers into one another.
         cells.reserve(city->cells.size());
@@ -1289,6 +1382,8 @@ public:
             || dot(car.velocity.xy(), travel) < -1.f || dot(dir(lens.yaw), look) < .9f)
             plan(car,lens);
         stream(car,lens,game.traffic.broken);
+        for (const SceneCell* entry : visible)
+            if (entry->component) entry->component->Focus(FVector(lens.p.x,lens.p.y,lens.p.z)*100.);
         updateBarricades(game);
         const bool newCabin = !cabin || model != car.model || game.finish() != finish;
         updateVehicle(game,car,lens,qualityChanged);
@@ -1310,7 +1405,7 @@ public:
         reflection.update(visible,car.p,warmed && body->IsVisible() && quality == Quality::High,dt);
         focus = car.p;
         // The captures only start with the finished city. Draw them behind the loading screen too.
-        rehearsed = warmed && gridReady && planesReady && (rehearsed || lit) ? std::min(rehearsed + 1,3) : 0;
+        rehearsed = warmed && gridReady && planesReady && walkers[0] && (rehearsed || lit) ? std::min(rehearsed + 1,3) : 0;
     }
 
     std::span<const Lamp> vehicleLights() const override { return motion.lights; }

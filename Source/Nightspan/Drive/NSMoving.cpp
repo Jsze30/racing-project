@@ -80,7 +80,7 @@ void plateLamps(Geo g, float w, float h) {
 }
 
 void registration(Geo g, std::string_view code, float w, float h, float mountDepth) {
-    constexpr Mat frame = steel(0x343d46,.30f);
+    constexpr Mat frame = steel(0x343d46,.55f); // Seldom a pixel wide on the road: a shiny one flickers in the sun.
     auto rim = [&](float x, float inset) {
         const float y = w-inset, z = h-inset, r = .010f-.5f*inset;
         return std::array<V3,8>{{{x,-y,-z+r},{x,-y,z-r},{x,-y+r,z},{x,y-r,z},
@@ -104,7 +104,7 @@ void registration(Geo g, std::string_view code, float w, float h, float mountDep
         edge = next;
     };
     band(-.004f,0,frame);
-    band(-.007f,.004f,steel(0x929a9c,.24f));
+    band(-.007f,.004f,frame);
     band(-.007f,.008f,frame);
     band(0,.011f,Mat{0x111820,.43f});
     fill(Mat{0x1b3242,.34f,.18f,.62f});
@@ -120,8 +120,8 @@ void registration(Geo g, std::string_view code, float w, float h, float mountDep
     plateLamps(g,w,h);
 }
 
-void rearTrim(Geo g, Model model) {
-    switch (model) {
+void rearTrim(Geo g, const Spec& car) {
+    switch (car.model) {
     case Model::Kestrel:
         // Raised hooked guides over the two forked lenses. The two folded
         // grille vanes end just short of the exhaust heat shields.
@@ -137,7 +137,7 @@ void rearTrim(Geo g, Model model) {
                 g.quad(a,b,b-.006f*Up,a-.006f*Up,steel(0x918a86,.25f));
             }
         }
-        registration(g.local({-2.276f,0,.425f}),"WQ 814",.206f,.078f,.074f);
+        registration(g.local({-2.276f,0,.425f}),car.registration,.206f,.078f,.074f);
         break;
     case Model::Alba: {
         std::array<V2,33> arch;
@@ -146,7 +146,7 @@ void rearTrim(Geo g, Model model) {
             arch[i+16] = {.865f*t,.854f-.081f*t*t};
         }
         lightGuide(g,-2.422f,arch,.025f);
-        // The hotel's PS 02 registration is stamped into the original bumper.
+        // The hotel's registration is stamped into the original bumper.
         plateLamps(g.local({-2.406f,0,.531f}),.196f,.081f);
         break;
     }
@@ -155,7 +155,7 @@ void rearTrim(Geo g, Model model) {
             const std::array blade{V2{.896f*s,.470f},V2{.791f*s,.682f},V2{.755f*s,.755f}};
             lightGuide(g,-2.176f,blade,.035f,.70f);
         }
-        registration(g.local({-2.190f,0,.347f}),"IM 512",.191f,.072f,.059f);
+        registration(g.local({-2.190f,0,.347f}),car.registration,.191f,.072f,.059f);
         break;
     case Model::Halcyon:
         for (float s : {-1.f,1.f}) {
@@ -163,11 +163,11 @@ void rearTrim(Geo g, Model model) {
                                      V2{.844f*s,.464f},V2{.702f*s,.464f}};
             lightGuide(g,-2.245f,bracket,.027f,.50f);
         }
-        registration(g.local({-2.321f,0,.708f}),"PA 067",.184f,.051f,.175f);
+        registration(g.local({-2.321f,0,.708f}),car.registration,.184f,.051f,.175f);
         break;
     case Model::Kite:
     case Model::Wraith: {
-        const bool kite = model == Model::Kite;
+        const bool kite = car.model == Model::Kite;
         for (float s : {-1.f,1.f}) {
             if (kite) {
                 const std::array wing{V2{.018f*s,.902f},V2{.092f*s,.965f}};
@@ -181,26 +181,24 @@ void rearTrim(Geo g, Model model) {
                                  0,radians(-9));
         g.beam(kite ? V3{-.976f,0,.864f} : V3{-1.022f,0,.761f},
                mount.point({.012f,0,.023f}),.028f,.014f,steel(0x434950));
-        registration(g.local(mount),kite ? "NL 9" : "HX 7",.108f,.053f,0);
+        registration(g.local(mount),car.registration,.108f,.053f,0);
         break;
     }
     case Model::P1:
-        registration(g.local({-2.241f,0,.323f}),"MK 375",.183f,.071f,.045f);
+        registration(g.local({-2.241f,0,.323f}),car.registration,.183f,.071f,.045f);
         break;
     case Model::MissionS:
         // The angled plate and its light tubes are part of the rear valance.
         break;
     case Model::SVJ:
-        registration(g.local({-2.360f,0,.254f}),"VA 900",.183f,.071f,.052f);
+        registration(g.local({-2.360f,0,.254f}),car.registration,.183f,.071f,.052f);
         // Turn the two mounting tabs up into the sloping diffuser roof.
         for (float side : {-1.f,1.f})
             g.box({-2.301f,side*.08235f,.288f},{.012f,.023f,.035f},steel(0x343d46,.30f));
         break;
-    default: {
-        const Spec& car = spec(model);
+    default:
         registration(g.local(car.plate),car.registration,car.bike?.115f:.18f,car.bike?.053f:.07f,.015f);
         break;
-    }
     }
 }
 
@@ -563,8 +561,8 @@ void uprights(Geo g, const Vehicle& v, const Spec& s) {
 
 } // namespace
 
-void fixedTrim(Geo g, Model model) {
-    rearTrim(g, model);
+void fixedTrim(Geo g, const Spec& s) {
+    rearTrim(g, s);
 }
 
 // Inner lip centers and half openings from the matching coachwork.

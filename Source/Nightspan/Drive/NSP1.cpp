@@ -686,8 +686,7 @@ void diffuser(Geo g) {
         return p;
     };
     skin(g,graphite,48,2,lip);
-    skin(g,alloy,48,1,[&](float u,float v){return lip(u,1)-Up*(.004f*v);});
-    skin(g,carbon,48,1,[&](float u,float v){return lerp(lip(u,1)-Up*.004f,vent(.12f,u),v);});
+    skin(g,carbon,48,1,[&](float u,float v){return lerp(lip(u,1),vent(.12f,u),v);});
     for (float y : {.287f,.475f,.652f,.781f}) {
         auto fin = [&](float t,float v,float side) {
             V3 p = vent(t,y/.815f);

@@ -89,9 +89,10 @@ In a drift look along the path and up to 19° into the bend, through a full spin
 Keep the rear axle in the middle of the picture, and move on to the middle of the car as it turns from 45° to 135° away from the view.
 Follow 15% of bike lean up to 6° in chase and 35% up to 15° in cockpit.
 Near a lamp post, ease the chase camera to one side and keep that side through an orbit.
-Sweep a 0.15 m sphere from the vehicle center at seat height to the desired lens, ignoring the player and retracting immediately to 0.03 m before contact.
+Sweep a 0.15 m sphere from the vehicle center at seat height to the desired lens, ignoring the player, whatever covers that center and what just broke off, and stop 0.03 m before contact.
 Ease extension over 0.35 s and hide obstructing player meshes if the camera is forced inside the body.
-For 5 s after a hard hit and 1 s after any other touch, let a jump of the chase lens run out as a glide.
+In chase, let every jump that a wall gives the lens run out as a glide, no closer than 0.075 m to anything solid.
+When a rider comes off, move on from the wheels of the motorcycle to the rider within 0.4 s, and stay above the water.
 Mount cockpit at each [vehicle's](../research/vehicles.md) authored eye point with 62° vertical coverage, keeping gauges, grips and fork movement visible.
 Move the eye forward 30 mm per g of braking and outward 20 mm per g of cornering, clamping each at 1 g and smoothing over 100 ms.
 Mount nose view 0.1 m ahead of the foremost bodywork at 0.65 m static height, following chassis pitch with a level roll and 56° vertical coverage.
@@ -103,6 +104,7 @@ Keep the selected view updating underneath, restore it on release and clear temp
 Open a race or Chase with a 1.8 s shot back along the start line, then swing from the front of the vehicle to chase over 2 s before the countdown.
 At the finish, run time at 30% for 0.35 s and ease back to normal by 1.25 s while the vehicle rolls to a stop.
 Swing to the front three quarters on the side with more open pavement and bring in the results 2.8 s after the line.
+After a catch in a Chase against the computer, swing instead until the other vehicle stands 17° beside the player's own, from the side with more room, and let both lie where they came to rest until the player restarts or leaves.
 Set type on the world only on a solid slanted plate: yellow for a win, dark for a loss, white for an announcement and mint for GO.
 The result sweeps in on such a band, which then narrows into the head of the results.
 In chase, fade a car behind the player from 2 m to 1 m off the lens, down to 45% and in all its parts alike.
@@ -115,6 +117,8 @@ Use segmented figures for speed and [Barlow Semi Condensed SemiBold](../sources/
 Show whole mph from ground speed and the engaged gear, D for single speed or R for reverse, at lower right in chase and nose.
 Drive cockpit gauges from the same values and offer the digital overlay when the cluster is hard to read.
 Keep directions at upper left, wrapping the district below the arrow and distance on narrow screens.
+In a Chase, fill the panel behind the distance with red once a hunter needs less than 2 s to where the player is, and empty it beyond 2.5 s.
+From 40 m on, set the arrow that points down on friends over the computer's vehicle as well, in the color of the distance's arrow and without a name, while no house, hill or deck hides it.
 Toggle the map, speed and turn prompts together with H or the Instruments option in Pause.
 
 ## Choosing and recovering a vehicle
@@ -132,6 +136,7 @@ Cancel or reselect the current vehicle to keep its damage and nitro.
 On a change, place the new vehicle at rest in drive on the same pad.
 Keep that vehicle and its finish as the player's own, also between sessions.
 A race or a Chase takes its vehicle and paint from its own setup and gives the player's own back at the end, however it ends.
+Paint the opponent in a Chase in one of the two finishes that lie farthest from the player's in lightness and hue, and count the number on every further car's plate up.
 During an event the pads are off.
 Keep the lens of the garage screen on an oval inside the open floor of the room and below its ceiling, and widen its view to frame the vehicle from there.
 Show the abilities of the selected vehicle in the same strip as the setup of a race, and frame the vehicle above it on both screens.

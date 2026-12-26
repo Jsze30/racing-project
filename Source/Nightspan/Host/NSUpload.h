@@ -19,6 +19,8 @@ public:
     virtual UProceduralMeshComponent* create(bool castShadow) = 0;
     virtual UNightspanBackdropComponent* createBackdrop(bool castShadow) = 0;
     virtual void set(UNightspanBackdropComponent* mesh, const PackedMesh& data) = 0;
+    // The crowd on the walks. Its material reads from the two textures where everybody is and how they move.
+    virtual void set(UNightspanBackdropComponent* mesh, const PackedMesh& crowd, UTexture2D* people, UTexture2D* poses) = 0;
     virtual void set(UProceduralMeshComponent* mesh, const Mesh& data, V3 origin = {},
                      UMaterialInterface* paint = nullptr) = 0;
     // Lets a part of a car fade: 0 is solid, 1 is gone. Thin parts have holes, so change over before the first one shows.

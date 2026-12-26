@@ -108,6 +108,10 @@ struct Section {
     }
     float toe() const {return Shy+(Paving-Shelf+2*Oval::halfWidth*slope)/.55f;}
     V3 point(float u,float raise=0) const {return {at.p.xy()+side*u,level(u)+raise};}
+    V3 across(float u) const { // The normal, as if the track went on level.
+        constexpr float e=.4f;
+        return unit(V3{-side*((level(u+e)-level(u-e))/(2*e)),1});
+    }
 };
 
 // Offset of the fast line. Cars run up to the wall before and after a bend and down to its inner edge in the middle.
@@ -121,11 +125,11 @@ Mat racingSurface(float s,float u,const Section& here) {
     Mat mat=Track::worn(p,u<Inner ? oldAsphalt : asphalt);
     if (u<Inner) return mat;
     const float line=fastLine(s,here),turning=sat(here.slope/Oval::turnSlope);
-    const float low=u-line,high=u-line-6.5f*turning;
-    float dark=.82f*std::exp(-low*low/9)+.48f*turning*std::exp(-high*high/7);
-    dark*=.82f+.18f*patchy(p,37);
-    mat.color=mixColor(mat.color,0x2c2e32,std::min(dark,.86f));
-    mat.rough-=.05f*dark;
+    // The groove is 4 m wide on a straight and takes in every line through a turn. The sun bleaches what lies above it.
+    const float top=line+2+5.5f*turning;
+    const float dark=smooth(line-3.4f,line-1.4f,u)*(1-smooth(top-.4f,top+2.2f,u))*(.64f+.14f*patchy(p,37));
+    mat.color=mixColor(mat.color,0xc8c7c2,.8f*smooth(top+1,top+4.5f,u));
+    mat.color=mixColor(mat.color,0x2c2e32,dark);
     // Crumbs of rubber collect above the line, against the wall. The shader reads them from the finish.
     const float crumbs=(.25f+.75f*turning)*smooth(line+2.4f,line+5.4f,u);
     if (crumbs>0) mat.rough=lerp(mat.rough,1.f,crumbs);
@@ -318,6 +322,51 @@ void paint(Track& t) {
     const Section limit(Pit::lane.from+12);
     if (t.owns(limit.point(Pit::center).xy()))
         t.g.text(limit.point(Pit::center,raise),{limit.side,0},limit.at.tangent,"60",5,letters,.6f);
+}
+
+// Rubber from single cars: wheelspin on the grid and out of the pits, and slides through the turns.
+void tireMarks(Track& t) {
+    if (t.detail==2) return;
+    auto pair=[&](float from,float to,float strength,auto path) {
+        if (!t.owns(Section((from+to)*.5f).point(path(.5f)).xy())) return;
+        const int rows=std::max(4,int((to-from)/3));
+        for (float side:{-.8f,.8f}) {
+            const auto first=std::uint32_t(t.g.mesh.vertices.size());
+            for (int i=0;i<=rows;++i) {
+                const float f=float(i)/rows,s=lerp(from,to,f),fade=strength*smooth(-.1f,.08f,f)*(1-smooth(.45f,1,f));
+                const Section here(s);
+                for (float edge:{-.11f,.11f}) {
+                    const float u=path(f)+side+edge;
+                    Mat mat=racingSurface(s,u,here);
+                    mat.color=mixColor(mat.color,0x191a1c,fade);
+                    mat.rough=.5f; // Beyond that the shader would strew crumbs on it.
+                    t.put(here.point(u,t.lift(.018f)),here.across(u),mat);
+                }
+                if (!i) continue;
+                const auto c=first+std::uint32_t(2*i);
+                t.g.face(c-2,c,c+1);
+                t.g.face(c-2,c+1,c-1);
+            }
+        }
+    };
+    for (float s:{-4.f,-13.5f,-23.f,-32.5f}) for (float side:{-1.f,1.f}) {
+        const float rear=s-1.5f-(side>0 ? 2 : 0);
+        pair(rear,rear+22+s*.2f,.85f,[&](float f) {return 3.5f*side+.35f*std::sin(5*f+s);});
+    }
+    Rng rng{77};
+    for (int i=0;i<9;++i) {
+        const float from=Pit::lane.to-10+rng.range(0,60),to=from+rng.range(40,75),drift=rng.range(-2,2.5f);
+        pair(from,to,rng.range(.45f,.8f),[&](float f) {return laneOffset(lerp(from,to,f))+drift+1.5f*f*f;});
+    }
+    for (float s=Pit::boxes.from+4;s<Pit::boxes.to;s+=Pit::boxPitch) {
+        const float to=s+rng.range(20,32),lane=rng.range(-35,-32.5f);
+        pair(s,to,rng.range(.4f,.8f),[&](float f) {return lerp(-25.f,lane,smooth(.1f,.9f,f));});
+    }
+    for (int i=0;i<64;++i) {
+        const float from=rng.range(0,lap()-90),to=from+rng.range(25,80);
+        const float start=fastLine(from,Section(from))+rng.range(-1.5f,5),slip=rng.range(-1,4);
+        pair(from,to,rng.range(.3f,.7f),[&](float f) {return std::clamp(start+slip*f*f,Inner+1.2f,OuterWall-1.1f);});
+    }
 }
 
 void pits(Track& t) {
@@ -691,6 +740,7 @@ void speedwayGeometry(Tile& out,const Cell& cell,int detail) {
     pits(t);
     circuitRoad(t);
     paint(t);
+    tireMarks(t);
     lettering(t);
 }
 } // namespace night

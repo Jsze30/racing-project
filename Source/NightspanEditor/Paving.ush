@@ -1,0 +1,102 @@
+// Sidewalks and forecourts, in front of Slab.ush. Metal tells which one a point lies on, see NSMesh.h. Place is the world
+// in meters and Count the slabs of a sidewalk along the street and away from the curb.
+#define Dice4(At) frac(sin(float4(dot(At, float2(12.99, 78.23)), dot(At, float2(39.35, 11.14)), dot(At, float2(73.16, 52.24)), dot(At, float2(94.67, 27.61)))) * float4(43758.5, 22578.1, 19642.3, 33711.7))
+#define SampleLayer(Map, At, Layer, Span) Map.SampleGrad(Map##Sampler, float3(At, Layer), StepX / (Span), StepY / (Span))
+float Silt = saturate(-Metal);
+float Cloud = max(Marks.b, 0.40); // The oil drops stay on the road.
+float Crack = Marks.g;
+float Low = 0.0; // Where water stands on a forecourt.
+float2 StepX = ddx(Place), StepY = ddy(Place);
+float2 Texel = max(abs(StepX) + abs(StepY), 0.001);
+float Wide = max(Texel.x, Texel.y);
+float2 Score = max(abs(ddx(Count)) + abs(ddy(Count)), 0.001) * float2(1.3, 1.7);
+Bump = normalize(lerp(float3(0.0, 0.0, 1.0), Fine, 0.66));
+[branch] if (Metal < -1.5) {
+    // Old concrete has the best stains. Two cuts of it, both far larger than the photograph, lie over everything.
+    float Near = 3.0 * SampleLayer(WallColor, Place / 9.0, 7, 9.0).g;
+    float2 Turned = float2(dot(Place, float2(0.8, -0.6)), dot(Place, float2(0.6, 0.8)));
+    float Broad = 3.0 * SampleLayer(WallColor, Turned / 43.0, 7, 43.0).g;
+    float Stain = 0.5 * (Near + Broad) - 1.0;
+    Cloud = saturate(0.5 + 0.8 * Stain);
+    float2 Edge = 9.0, Line = 1.0, Slab = 0.0;
+    float Tone = 0.0, Half = 0.009;
+    [branch] if (Metal > -2.5) {
+        Silt = 0.0;
+        Edge = (0.5 - abs(frac(Count) - 0.5)) * float2(1.3, 1.7);
+        Line = Score;
+        Slab = floor(Count) + round(-64.0 * Metal);
+    } else {
+        int Cover = int(-Metal - 2.99);
+        Silt = -Metal - 3.0 - Cover;
+        Silt *= step(0.004, Silt);
+        [branch] if (Cover == 7) {
+            // Poured in bays.
+            Edge = (0.5 - abs(frac(Place / 3.2) - 0.5)) * 3.2;
+            Line = Texel;
+            Slab = floor(Place / 3.2);
+            Half = 0.011;
+        } else {
+            Crack = 0.0;
+            // Dark courses divide flags and pavers, so that they keep a scale from the driver's seat. Those between flags are small stones.
+            float2 Bay = Cover == 10 ? float2(9.8, 0.31) : float2(6.4, 0.22);
+            float2 Course = abs(frac(Place / Bay.x) - 0.5) * Bay.x;
+            float Band = Cover == 10 || Cover == 12 ? saturate((Bay.y - min(Course.x, Course.y)) / Wide + 0.5) * saturate(2.0 * Bay.y / Wide) : 0.0;
+            if (Cover == 10 && Band > 0.5) Cover = 9;
+            float Span = Walls[Cover].w;
+            // Each picture shows another part of itself, by whole stones, so that no stain comes back.
+            float2 Stones = Cover == 11 ? 5.0 : Cover == 10 ? 6.0 : 1.0;
+            float2 At = Place / Span;
+            At += floor(Dice4(floor(At)).xy * Stones) / Stones;
+            float4 Photo = SampleLayer(WallColor, At, Cover, Span);
+            Base = Tint * 1.5 * Photo.rgb * lerp(1.0, 0.62, Band) * (1.0 + 0.5 * Stain);
+            Bump = normalize(UnpackNormalMap(SampleLayer(WallBump, At, Cover, Span)).xyz);
+            Rough = saturate(Rough + 0.8 * (Photo.a - 0.5));
+        }
+    }
+    // Every slab was poured on another day. Dirt stays along the joints.
+    float4 Day = Dice4(Slab);
+    float Seen = saturate(1.6 - Wide);
+    float Rim = min(Edge.x, Edge.y);
+    Tone = (0.32 * (Day.x - 0.5) + (Day.y > 0.93 ? 0.20 : Day.y < 0.06 ? -0.24 : 0.0)) * step(Edge.x, 8.0) * Seen;
+    float2 Joint = saturate((Half - Edge) / Line + 0.5) * saturate(2.0 * Half / Line);
+    Base *= (1.0 + Tone) * (1.0 - 0.26 * exp(-Rim / 0.09) * Seen) * (1.0 - 0.72 * max(Joint.x, Joint.y));
+
+    [branch] if (Metal < -2.5 && Wide < 0.8) {
+        // The ground has been opened and closed again, mostly with asphalt.
+        float2 Plot = floor(Place / 13.0);
+        float4 Dig = Dice4(Plot);
+        float2 Size = Dig.x < 0.10 ? float2(5.6, 0.24) : Dig.x < 0.20 ? float2(0.26, 5.2) : 0.5 + 1.1 * Dig.yz;
+        float2 Off = abs(Place - (Plot + 0.5) * 13.0 - (6.2 - Size) * (2.0 * Dig.zw - 1.0)) - Size;
+        float Out = max(Off.x, Off.y);
+        float Filled = step(Dig.x, 0.45) * saturate(0.5 - Out / Wide);
+        float Tar = step(Dig.x, 0.45) * saturate((0.022 - abs(Out)) / Wide + 0.5) * saturate(0.044 / Wide);
+        float3 Fill = Dig.w < 0.7 ? float3(0.050, 0.049, 0.050) : float3(0.150, 0.147, 0.140);
+        Base = lerp(Base, Fill * (0.55 + 0.9 * Grain) * (1.0 + 0.8 * Stain), Filled);
+        Base = lerp(Base, 0.012, 0.8 * Tar);
+        Rough = lerp(Rough, 0.8, Filled);
+        Bump = normalize(lerp(Bump, float3(0.0, 0.0, 1.0), 0.8 * Filled));
+
+        // Iron covers with a checkered face and a rim of dirt.
+        Plot = floor(Place / 19.0);
+        Dig = Dice4(Plot + 7.0);
+        float2 Lid = Place - (Plot + 0.5) * 19.0 - 8.0 * (2.0 * Dig.yz - 1.0);
+        float Reach = Dig.w < 0.5 ? length(Lid) - 0.33 : max(abs(Lid.x) - 0.45, abs(Lid.y) - 0.30);
+        float Here = step(Dig.x, 0.55);
+        float Iron = Here * saturate(0.5 - Reach / Wide);
+        float2 Check = sin(Lid * 78.0);
+        float Face = 0.75 + 0.45 * saturate(0.5 + 3.0 * Check.x * Check.y) * saturate(0.03 / Wide);
+        float Ring = saturate((0.012 - abs(Reach + 0.045)) / Wide + 0.5) * saturate(0.024 / Wide);
+        Base *= 1.0 - 0.4 * Here * exp(-max(Reach, 0.0) / 0.10);
+        Base = lerp(Base, float3(0.062, 0.058, 0.054) * Face * (1.0 - 0.7 * Ring), Iron);
+        Rough = lerp(Rough, 0.52, Iron);
+        Silt *= 1.0 - Iron;
+        Low = smoothstep(0.03, 0.13, -Stain) * (1.0 - Iron);
+    }
+    // Chewing gum that nobody ever scraped off.
+    [branch] if (Wide < 0.025) {
+        float2 Net = Place / 0.42;
+        float4 Spit = Dice4(floor(Net));
+        float Gum = saturate((0.008 + 0.011 * Spit.z - length((frac(Net) - 0.2 - 0.6 * Spit.xy) * 0.42)) / Wide + 0.5);
+        Base = lerp(Base, 0.028, 0.6 * Gum * step(Spit.w, 0.30) * saturate(2.0 - Wide / 0.0125));
+    }
+}

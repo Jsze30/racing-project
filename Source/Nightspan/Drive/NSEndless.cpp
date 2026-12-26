@@ -1,4 +1,5 @@
 #include "NSGame.h"
+#include "NSMesh.h"
 
 // Chase without a time limit, for the player alone. Whoever flees sees one more hunter join every so often,
 // and the time lasted counts. Whoever hunts gets more time with every catch, and a better runner to go after.
@@ -35,7 +36,7 @@ bool deploy(Game& game,Race::Rival& r,float far) {
     r.car={};
     r.car.model=race.choice;
     r.car.road=player.road; // On a race track or off it, like the player.
-    r.finish=(game.finish()+1+int(&r-race.rivals.data()))%FinishCount;
+    r.finish=rivalFinish(r.car.model,game.finish(),int(&r-race.rivals.data()));
     r.progress={};
     r.here=r.solid=true;
     r.reaction=hunting ? race.elapsed+.4f : Waiting;

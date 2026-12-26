@@ -55,6 +55,32 @@ Shade *= 1.0 + (Repair < 0.0 ? 0.46 : 0.36) * Repair;
 Shade *= 1.0 + Stones * lerp(2.7, 2.2, saturate(Step)) * (1.0 - 0.35 * Track);
 Shade *= 1.0 - 0.62 * Wear.g;
 Shade = lerp(Shade, 0.40, 0.85 * Tar);
+// The paver lays a track in strips of 4 m, and every tire draws its own thin line into the groove, which tells itself by its tint.
+[branch] if (Raceway) {
+    float Pixel = max(4.0 * fwidth(Row), 0.002);
+    float Seam = (0.5 - abs(frac(Row) - 0.5)) * 4.0;
+    Shade *= 1.0 + 0.16 * (frac(sin(floor(Row) * 12.9898) * 43758.5453) - 0.5) * saturate(2.0 - Pixel);
+    Shade *= 1.0 - 0.6 * saturate((0.025 - Seam) / Pixel + 0.5) * saturate(0.05 / Pixel);
+    // Here and there one strip was laid again.
+    float Plot = frac(floor(Lane.y * 4.0) / 8.0) * 8.0;
+    float3 Dig = frac(sin(floor(Row) * float3(12.9898, 39.346, 73.156) + Plot * float3(78.233, 11.135, 52.235)) * 43758.5453);
+    float Reach = abs(frac(Lane.y * 4.0) * 32.0 - 16.0 - 8.0 * (Dig.y - 0.5)) - 4.0 - 7.0 * Dig.z;
+    float Length = max(128.0 * fwidth(Lane.y), 0.002);
+    float Laid = step(Dig.x, 0.16);
+    Shade *= 1.0 - Laid * (0.24 * saturate(0.5 - Reach / Length) + 0.4 * saturate((0.03 - abs(Reach)) / Length + 0.5) * saturate(0.06 / Length));
+    float4 Net = float4(Row * float2(13.0, 41.0), Lane.y * float2(4.0, 16.0)); // Lines of 30 and 10 cm that change after 32 and 8 m.
+    float4 Knot = floor(Net), Way = Net - Knot;
+    Way.zw = smoothstep(0.0, 1.0, Way.zw);
+    Way.xy = smoothstep(0.25, 0.75, Way.xy);
+    float4 Here = Knot.xyxy + float4(0.0, 0.0, 1.0, 1.0);
+    float4 Old = frac(sin(Here * 12.9898 + frac(Knot.zwzw / float2(8.0, 32.0).xyxy) * 7.31) * 43758.5453);
+    float4 New = frac(sin(Here * 12.9898 + frac((Knot.zwzw + 1.0) / float2(8.0, 32.0).xyxy) * 7.31) * 43758.5453);
+    float4 Lines = lerp(Old, New, Way.zwzw);
+    float2 Line = lerp(Lines.xy, Lines.zw, Way.xy) - 0.5;
+    float Streak = dot(Line * saturate(float2(0.6, 0.2) / Pixel - 1.0), float2(1.0, 0.7));
+    float Groove = saturate(1.1 - Tint.g / 0.40);
+    Shade *= 1.0 + Streak * (0.25 + 1.6 * Groove * (1.45 - Groove));
+}
 // Tires throw their crumbs out of the groove, where they drift together, from specks to rolls as long as a finger.
 [branch] if (Raceway && Extra > 0.01) {
     float2 Net = frac(Place / 96.0) * 2400.0;

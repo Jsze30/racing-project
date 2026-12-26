@@ -6,6 +6,15 @@ float TrafficCar::mass() const { return style==1 ? 1700.f : 1300.f; }
 float TrafficCar::gyration() const { return .56f*halfLength(); }
 static float signOfTravel(const TrafficCar& c) { return c.forward ? 1.f : -1.f; }
 
+// Metres a car can move over to the curb without touching it. The inner lanes have none.
+static float shoulder(const Road& r,const TrafficCar& c) {
+    return c.lane+1<r.lanes ? 0.f : clamp(r.halfWidth-r.laneOffset(c.lane)-c.halfWidth()-.2f,0.f,1.2f);
+}
+
+float TrafficCar::laneOffset(const Road& street,float later) const {
+    return street.laneOffset(lane)+(aside.x>0 || aside.y>0 ? smooth(0,1,aside.x+aside.y*later)*shoulder(street,*this) : 0.f);
+}
+
 // The player first, then every rival during a race and every friend in a room.
 struct Racer {
     const Vehicle* car=nullptr;
@@ -328,7 +337,7 @@ static void connect(const City& city,TrafficCar& c) {
     float s=stationFrom(r,node,setback(city,node,r));
     float e=stationFrom(out,node,setback(city,node,out));
     float sign=out.a==node ? 1.f : -1.f;
-    c.start=r.surface(s,signOfTravel(c)*r.laneOffset(c.lane));
+    c.start=r.surface(s,signOfTravel(c)*c.laneOffset(r));
     c.end=out.surface(e,sign*out.laneOffset(exitLane(city,c)));
     V3 f=r.tangent(s)*signOfTravel(c), g=out.tangent(e)*sign;
     float chord=len(c.end-c.start);
@@ -402,10 +411,13 @@ static void planMovement(const City& city,TrafficCar& c,Rng& rng,double time,
     connect(city,c);
 }
 
+static constexpr float Slow=4.f; // m/s. Below that a car moves over less and less.
+
 static void lanePose(const Road& r,TrafficCar& c) {
     V3 f=r.tangent(c.s)*signOfTravel(c);
-    c.p=r.surface(c.s,signOfTravel(c)*r.laneOffset(c.lane));
+    c.p=r.surface(c.s,signOfTravel(c)*c.laneOffset(r));
     c.yaw=heading(f.xy());
+    if (c.aside.x>0) c.yaw+=6*c.aside.x*(1-c.aside.x)*c.aside.y*shoulder(r,c)/std::max(Slow,c.speed);
     c.pitch=std::atan2(f.z,len(f.xy()));
     c.velocity=f*c.speed;
 }
@@ -428,6 +440,8 @@ static bool advance(const City& city,TrafficCar& c,float travel) {
         }
         c.s=stationFrom(road,c.node,setback(city,c.node,road));
         travel-=remaining;
+        if (c.aside.x>0) connect(city,c); // From where it is, back into its lane.
+        c.aside={};
     }
     float scale=advanceCurve(c,travel);
     if (c.progress<1) {
@@ -813,7 +827,7 @@ static void drive(const City& city,TrafficCar& c,const Traffic& traffic,
     const Road& r=city.roads[c.road];
     float entry=c.progress==0 ? toEntry(city,c) : 0;
     int period=entry<100 || len2(c.p-racers[0].car->p)<120*120 ? 6 : 24;
-    if (c.desired<=0 || (std::llround(time*120)+c.id)%period==0) c.desired=cruiseSpeed(city,c);
+    if (c.desired<=0 || (std::llround(time*120)+c.id)%period==0) c.desired=cruiseSpeed(city,c)*lerp(1.f,.75f,c.aside.x);
     float gap=1e6f, leaderSpeed=0, freeSpace=1e6f, wreck=0;
     auto follow=[&](float distance,float speed,bool physical=false) {
         if (!physical) freeSpace=std::min(freeSpace,distance);
@@ -860,7 +874,7 @@ static void drive(const City& city,TrafficCar& c,const Traffic& traffic,
             float sign=outgoing ? (path.a==node ? 1.f : -1.f) : signOfTravel(c);
             int lane=outgoing ? exitLane(city,c) : c.lane;
             V2 along=unit(support.tangent.xy())*sign, axis=dir(player.yaw);
-            float lateral=support.offset*sign-path.laneOffset(lane);
+            float lateral=support.offset*sign-(outgoing ? path.laneOffset(lane) : c.laneOffset(path));
             if (overlapsLane(c,along,lateral,axis,s.length*.5f,s.width*.5f)) {
                 float distance=(support.s-c.s)*sign-c.progress*c.arcLength; // Whoever follows us across the junction isn't ahead.
                 if (outgoing) distance=entry+c.arcLength*(1-c.progress)+
@@ -967,6 +981,31 @@ static void drive(const City& city,TrafficCar& c,const Traffic& traffic,
     c.braking=accel<(c.braking ? -.1f : -.35f) || next<.25f;
     c.pull=(next-v)/dt;
     if (roll(city,c,travel,accel,dt)) planMovement(city,c,rng,time,cars,race,fenced);
+}
+
+// Whoever hears a Chase coming from behind or ahead moves over to the curb and eases off. Not in front of a junction, and never into
+// somebody who passes there. Afterwards it takes its time to come back.
+static void makeWay(const City& city,TrafficCar& c,Racers racers,float dt) {
+    const V2 f=dir(c.yaw);
+    const bool room=c.progress==0 && shoulder(city.roads[c.road],c)>.2f && toEntry(city,c)>c.halfLength()+10+2*c.speed;
+    bool heard=false,passing=false;
+    for (const Racer& racer:racers) {
+        const Vehicle& car=*racer.car;
+        const V3 d=car.p-c.p;
+        const float range=len(d.xy()),ahead=std::abs(dot(d.xy(),f));
+        if (std::abs(d.z)>2.f+.09f*range) continue;
+        const float closing=dot((c.velocity-car.velocity).xy(),unit(d.xy()));
+        heard|=closing>10 && range<std::min(200.f,4*closing) && ahead>.8f*range;
+        const Spec& s=spec(car.model);
+        if (ahead>c.halfLength()+.5f*s.length+1+.5f*std::max(0.f,closing)) continue;
+        // Beside it, it stays put.
+        passing|=std::abs(cross(f,d.xy()))<c.halfWidth()+.5f*s.width+1.5f;
+    }
+    const float before=c.aside.x,want=!room ? -.8f : passing ? 0.f : heard ? .8f : -.4f,rolling=std::min(1.f,.1f*c.speed);
+    c.aside.y=approach(c.aside.y,want*rolling,1.5f*rolling*dt);
+    c.aside.x=sat(before+c.aside.y*std::min(1.f,c.speed/Slow)*dt);
+    if (c.aside.x==(c.aside.y>0 ? 1.f : 0.f)) c.aside.y=0;
+    if (before>0) c.indicator=c.aside.x==0 ? 0.f : c.aside.y<0 ? -1.f : 1.f;
 }
 
 // The garage is a closed apron beside the through lanes. Follow its merge
@@ -2058,6 +2097,7 @@ void Traffic::tick(const City& city,Vehicle& player,double time,float dt,int lim
         decisionClock=std::min(levels[(turn+1)%people]==Density::Busy ? .2f : .5f,
                                20.f/clamp(next.speed(),1.f,80.f))/float(people);
     }
+    const bool chase=grid && grid->active && grid->tag() && !grid->event && guests.empty();
     const int count=int(cars.size());
     for (int i=0;i<count;++i) {
         TrafficCar& c=cars[i];
@@ -2074,6 +2114,7 @@ void Traffic::tick(const City& city,Vehicle& player,double time,float dt,int lim
         else if (c.hold<0) skid(city,c,*this,racers,time,dt,limits);
         else {
             if (c.arcLength<=0) planMovement(city,c,rng,time,cars,race,fenced);
+            if (chase || c.aside.x>0) makeWay(city,c,chase ? racers : Racers{},dt);
             drive(city,c,*this,racers,time,dt,rng,limits,race,fenced);
         }
     }
@@ -2092,6 +2133,7 @@ void Traffic::tick(const City& city,Vehicle& player,double time,float dt,int lim
                 continue;
             }
             c.indicator=c.hold=c.desired=0;
+            c.aside={};
             planMovement(city,c,rng,time,cars,race,fenced);
         }
     }

@@ -11,7 +11,8 @@ namespace night::host {
 struct MeshBuffers;
 using PackedMesh = TSharedPtr<MeshBuffers, ESPMode::ThreadSafe>;
 // Meant for a worker thread. Empty without a triangle. A component can hide each part on its own.
-PackedMesh pack(std::span<const Mesh> parts, V3 origin = {});
+// The last CLOSEUPS parts are full versions of as many parts before them.
+PackedMesh pack(std::span<const Mesh> parts, V3 origin = {}, uint32 closeups = 0);
 std::size_t residentBytes(const PackedMesh& mesh);
 } // namespace night::host
 
@@ -26,6 +27,8 @@ public:
     void Replace(const night::host::PackedMesh& mesh, TConstArrayView<UMaterialInterface*> materials);
     // One bit per part.
     void Hide(uint32 parts);
+    // Shows each closeup in its full version near the eye, and in its plain one further away.
+    void Focus(const FVector& eye);
     int32 GetNumMaterials() const override { return OverrideMaterials.Num(); }
     FBoxSphereBounds CalcBounds(const FTransform& transform) const override;
     FPrimitiveSceneProxy* CreateSceneProxy() override;

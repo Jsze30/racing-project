@@ -1,4 +1,5 @@
 #include "NSGame.h"
+#include "NSMesh.h"
 #include <set>
 
 namespace night {
@@ -628,7 +629,7 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
         auto& rival=race.rivals[0];
         const int seed=std::max(0,race.origin.road)+race.skill;
         // Both sides get the same drivetrain and gearing in a one-on-one.
-        rival.finish=(finish()+1+seed%3)%FinishCount;
+        rival.finish=rivalFinish(model,finish(),seed);
         rival.reaction=.08f+.108f*(4-race.skill)+race.headStart()-race.launch();
         const auto grid=chaseGrid();
         race.line=startLine(*city,model,grid[0]);

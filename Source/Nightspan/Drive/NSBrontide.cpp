@@ -263,7 +263,7 @@ void nose(Geo g,Mat paint) {
         return lerp(a,b,v)+V3{.024f,0,.020f}*(v*(1-v));
     };
     panel(g,paint,22,5,lid,{-.012f,0,-.012f});
-    skin(g,glass(0x293f50,.31f),18,16,visor,true);
+    skin(g,clear(120),18,16,visor,true);
     pipe(g,steel(0x899da5),.003f,16,6,[](int i){return visor(1,i/16.f);});
     pipe(g,carbon,.006f,18,7,[](int i){return visor(i/18.f,1);});
     pipe(g,gasket,.004f,16,7,[](int i){return visor(0,i/16.f);});

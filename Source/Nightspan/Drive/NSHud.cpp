@@ -1279,7 +1279,7 @@ void adjustmentHints(Canvas& c, const Game& game, V2 at, float width) {
 
 void garage(Canvas& c, const Game& game) {
     constexpr int rows=std::min(ModelCount,8);
-    constexpr float width=GarageWidth-44, step=41;
+    constexpr float width=GarageWidth-44, step=40;
     constexpr V2 size{GarageWidth,652};
     const float below=game.room.together() ? 40 : 0; // With room for the notice.
     const V2 origin{garageInset(c.width),(c.height-size.y-below)*.5f};
@@ -1295,7 +1295,7 @@ void garage(Canvas& c, const Game& game) {
     for (int i=0;i<ModelCount;++i) {
         const auto name=spec(Model(i)).name;
         if (i<first || i>=first+rows) c.offer(Action::Select,i,name); // The phone scrolls by itself.
-        else menuRow(c,p+V2{0,73.f+(i-first)*step},{width-9,39},name,i==selected,{},Model(i)==game.player.model,i,Action::Select,
+        else menuRow(c,p+V2{0,73.f+(i-first)*step},{width-9,38},name,i==selected,{},Model(i)==game.player.model,i,Action::Select,
                      game.gamepad || i>=GarageShortcuts ? "" : game.key(Action(int(Action::Pick1)+i)));
     }
     constexpr float track=rows*step-2;
@@ -1303,7 +1303,7 @@ void garage(Canvas& c, const Game& game) {
     c.rect(rail,{2,track},Paper,.13f,1);
     c.rect(rail+V2{0,track*first/ModelCount},{2,track*rows/ModelCount},Paper,.76f,1);
 
-    const V2 info=p+V2{0,415};
+    const V2 info=p+V2{0,407};
     c.rect(info-V2{0,5},{width,1},Paper,.17f);
     paragraph(c,info+V2{0,6},car.description,width,17);
     constexpr float KilogramsPerPound=.45359237f;
@@ -1330,7 +1330,7 @@ void garage(Canvas& c, const Game& game) {
     }
     c.text(info+V2{0,137},game.gamepad ? "Right stick   Orbit" : "Drag to orbit",15,Silver);
     c.text(info+V2{width,137},game.gamepad ? pairOf(game,Action::ZoomOut,Action::ZoomIn)+"   Zoom" : "Scroll to zoom",15,Silver,Align::Right);
-    menuFooter(c,game,info+V2{0,174},width,"Drive");
+    menuFooter(c,game,info+V2{0,166},width,"Drive");
     abilities(c,game,Model(selected));
     if (game.room.together()) menuNotice(c,game,origin,size);
 }
@@ -2454,7 +2454,7 @@ Canvas drawInterface(const Game& game, float width, float height) {
             break;
         case Screen::Drive:
             drive(c,game);
-            if (game.hud) friendTags(c,game);
+            if (game.hud) {friendTags(c,game);rivalMark(c,game);}
             if (!game.race.active || game.race.repair) c.offer(Action::Repair,-1,"Repair");
             c.offer(Action::Camera,-1,"View");
             break;

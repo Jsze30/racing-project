@@ -323,6 +323,7 @@ void indexFixtures(City& city) {
 Tile buildTile(const City& city, const Cell& cell, int detail, std::span<const Breakage> broken) {
     Tile result;
     result.mesh.broken = broken;
+    result.mesh.closeups = &result.closeups;
     terrainGeometry(result, city, cell, detail);
     roadGeometry(result, city, cell, detail);
     structureGeometry(result, city, cell, detail);
@@ -345,6 +346,7 @@ Tile buildTile(const City& city, const Cell& cell, int detail, std::span<const B
         const Lot& lot = city.lots[id];
         if (lot.landmark == Landmark::None) {
             const auto start=result.mesh.vertices.size();
+            if (!detail && lot.use==Lot::Use::Building) wallFoot(Geo{result.mesh,pose(lot.base,lot.yaw)},city,lot);
             buildingGeometry(result, city, lot, detail);
             shopGeometry(result, city, lot, detail);
             // The ground-floor windows cast a soft pool onto the paving.
@@ -364,6 +366,7 @@ Tile buildTile(const City& city, const Cell& cell, int detail, std::span<const B
     }
     storyGeometry(result, city, cell, detail);
     result.mesh.broken = {};
+    result.mesh.closeups = nullptr;
     return result;
 }
 

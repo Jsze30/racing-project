@@ -102,12 +102,17 @@ Give parked cars the second step near the road and the last one far away, since 
 ## Lacquer and glass
 
 Mirror the surroundings once, in the material: [Mirror.ush](../../Source/NightspanEditor/Mirror.ush) reads the sky and the street from two small cubes and weighs them by angle, 4% from straight above and all of it at a grazing look.
+Show as much of that image in dry lacquer as the lamps see of the clear coat, about two thirds, and all of it in the wet, or a red deck turns pink under a bright sky.
+Tint the sky with the color of the paint up to about 75 degrees from straight above, and let it fade to white at the shallow edges.
+Then a deck keeps the hue of the flanks in the chase camera, and white, gray and black stay neutral.
+Keep edges under a centimeter dark or rough: a bright strip a pixel wide turns into dots that flicker.
 Set the material's ambient occlusion to 0 there, so that the engine does not lay its own neutral sky on top, and add the even light of the sky by hand.
 Meet the reflected ray with the road and a wall 15 m away before reading the street cube, so that buildings slide along the flanks instead of jumping with each new film.
 Blur the clear coat by its own roughness and the metal flakes below it by theirs, which lets a polished coat lie on a broad glow.
 Fall back to an even skyline 60 to 90 m from the player and on Core, where nobody films the street, as high as the [light of the surroundings](lighting.md#light-of-the-surroundings) leaves the sky open there.
 Turn the windows of the driver's cars into `Surface::Pane`, a whole piece of glass at a time, and cut away the painted skin that runs on below them.
 Seat a driver in helmet and gloves at the wheel in the same furniture the cockpit view uses, moved in where a canopy is smaller than that cabin.
+Give the windscreens of the motorcycles the same clear glass, which the rider does not see from behind.
 Paint a panel on the outside only and leave its back black, for cabins and wheel arches.
 Darken the road below a car most between its wheels, with a soft rim around the sills, and let that shade fade as the car leaves the ground.
 Make the floor pan black metal, which reflects nothing, and end it where the bumper hides it from the chase camera.
@@ -123,7 +128,9 @@ Give the trailers five loads: plain box, curtain with straps, cold box with its 
 Let road film rise from the sills and darken the tails, and give each vehicle its own share of it.
 Build the vehicles of the apron from the same rounded covers and the same scaled wheels: fuel truck, stair truck, belt loader, tug and ground power.
 Keep their lamps and amber beacons lit, because they work through the night.
-Beyond 190 m keep only the walls, the glass, the doors and the wheels, since frames, seams and lamps are thinner than a pixel there.
+Keep two bodies of each vehicle in the nearest tiles, and swap a group of them to the plain one once the camera is more than 60 m away, because nine buses in front of you cost more than 1 ms extra otherwise.
+Give the plain body the same outline, glass, seats, lettering and lamps, and leave only what is thinner than a pixel at 60 m to the full one: frames, seams, handles and the round of the wheels.
+Beyond 192 m keep only the walls, the glass, the lettering and flat wheels, because those tiles hold more vehicles than the near ones and showed every plain body at once.
 
 ## Motion and night finish
 

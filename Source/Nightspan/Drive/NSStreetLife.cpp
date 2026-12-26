@@ -1,5 +1,10 @@
 #include "NSGame.h"
+#include <atomic>
+#include <future>
 #include <initializer_list>
+#include <map>
+#include <set>
+#include <thread>
 
 namespace night {
 namespace {
@@ -84,9 +89,9 @@ void shadow(Geo g,float lift) {
 }
 
 // The supporting sole travels back exactly as fast as the body advances.
-// The other leg clears the pavement, then reaches forward for heel strike.
-void leg(Geo g,int lod,V3 pelvis,float side,float cycle,float pace,float stance,float pivot,Mat cloth,Mat trim,
-         const auto& footing) {
+// The other leg clears the pavement, then reaches forward for heel strike. Returns hip and knee.
+std::pair<V3,V3> leg(Geo g,int lod,V3 pelvis,float side,float cycle,float pace,float stance,float pivot,Mat cloth,Mat trim,
+         bool pockets,const auto& footing) {
     float t=cycle+(side>0 ? .5f : 0.f);
     t-=std::floor(t);
     float swing=sat((t-.54f)/.46f);
@@ -119,7 +124,8 @@ void leg(Geo g,int lod,V3 pelvis,float side,float cycle,float pace,float stance,
         tailor(g,6,{{ankle,.057f,.052f,knit},{lerp(ankle,knee,.18f),.072f,.068f,trim},
                     {lerp(ankle,knee,.23f),.074f,.071f,cloth},{lerp(ankle,knee,.31f),.065f,.064f,cloth},
                     {calf,.084f,.078f,cloth},{knee,.071f,.069f,cloth},
-                    {lerp(knee,hip,.58f),.105f,.094f,cloth},{hip+Up*.04f,.12f,.103f,cloth}});
+                    {lerp(knee,hip,.58f),.102f,.093f,cloth},{hip+Up*.04f,.088f,.09f,cloth}}); // Slim enough for the jacket.
+        if (!pockets) return {hip,knee};
         V3 pocket=lerp(knee,hip,.54f)+V3{0,side*.078f,0};
         Geo flap=g.local(pocket,0,heading({hip.z-knee.z,knee.x-hip.x}));
         flap.box({},{.121f,.029f,.146f},{tint(cloth.color,.78f),.68f});
@@ -127,11 +133,12 @@ void leg(Geo g,int lod,V3 pelvis,float side,float cycle,float pace,float stance,
                   {-.062f*side,.016f*side,.074f},{.062f*side,.016f*side,.074f},cloth);
     } else if (lod==1) {
         tailor(g,5,{{ankle,.077f,.073f,cloth},{knee,.087f,.078f,cloth},
-                    {lerp(knee,hip,.63f),.112f,.092f,cloth},{hip+Up*.05f,.122f,.097f,cloth}});
+                    {lerp(knee,hip,.63f),.096f,.086f,cloth},{hip,.091f,.087f,cloth}});
     } else {
         tailor(g,4,{{ankle,.084f,.076f,cloth},{knee,.091f,.083f,cloth},
-                    {hip+Up*.05f,.135f,.114f,cloth}});
+                    {hip,.097f,.095f,cloth}});
     }
+    return {hip,knee};
 }
 
 void courierHelmet(Geo g,Mat shell) {
@@ -198,13 +205,13 @@ void head(Geo g,int lod,Mat skin,Mat hair,Mat trim,int style) {
     g.quad({.101f,0,-.067f},{.095f,.022f,-.062f},{.096f,.019f,-.058f},{.102f,0,-.058f},warm);
 }
 
-void jacket(Geo g,float hem,Mat shell,Mat trim,Mat lining,bool workwear) {
+void jacket(Geo g,Seam hem,Mat shell,Mat trim,Mat lining,Mat band,bool workwear) {
     // Run the storm flap along the actual front of the cut, including
     // the gathered waist and the dropped point of the shoulder yoke.
     const std::initializer_list<Seam> cut{
-        {{-.006f,0,hem},.158f,.213f,lining,-.01f},{{0,0,hem+.034f},.153f,.21f,shell,-.012f},
+        {hem.center,hem.depth,hem.width,lining,-.01f},{hem.center+V3{.006f,0,.034f},hem.depth-.005f,hem.width-.003f,shell,-.012f},
         {{.004f,0,.104f},.13f,.18f,shell,.009f},{{-.004f,0,.154f},.146f,.185f,shell,.013f},
-        {{.003f,0,.307f},.151f,.201f,shell},{{0,0,.381f},.145f,.214f,workwear ? tape : knit,-.048f},
+        {{.003f,0,.307f},.151f,.201f,shell},{{0,0,.381f},.145f,.214f,workwear ? band : knit,-.048f},
         {{0,0,.395f},.142f,.215f,trim,-.048f},{{-.006f,0,.506f},.12f,.208f,trim,.025f},
         {{-.008f,0,.557f},.09f,.124f,knit,.019f}};
     tailor(g,8,cut);
@@ -250,24 +257,24 @@ void packStrap(Geo g,float side) {
     strap({-.14f,.136f*side,.13f},{0,0,.019f*side});
 }
 
-void coat(Geo g,int lod,Mat shell,Mat trim,bool longCoat,bool pack,bool workwear) {
-    const float hem=longCoat ? -.139f : -.063f;
+// The hem is as wide as the stride beneath it.
+void coat(Geo g,int lod,Mat shell,Mat trim,Mat band,Seam hem,bool pack,bool workwear) {
     const Mat lining{tint(shell.color,.68f),.71f};
     if (!lod) {
-        jacket(g,hem,shell,trim,lining,workwear);
+        jacket(g,hem,shell,trim,lining,band,workwear);
     } else if (lod==2) {
-        tailor(g,4,{{{0,0,hem},.16f,.225f,shell},{{0,0,.391f},.164f,.237f,trim},
+        tailor(g,4,{{hem.center,hem.depth+.012f,hem.width+.012f,shell},{{0,0,.391f},.164f,.237f,trim},
                     {{-.009f,0,.51f},.128f,.207f,knit,.025f},{{.017f,0,.646f},.098f,.086f,knit}});
     } else {
-        tailor(g,6,{{{0,0,hem},.158f,.213f,shell},{{0,0,.155f},.139f,.183f,shell},
-               {{0,0,.38f},.148f,.218f,workwear ? tape : knit,-.043f},
+        tailor(g,6,{{hem.center,hem.depth,hem.width,shell},{{0,0,.135f},.15f,.194f,shell},
+               {{0,0,.38f},.148f,.218f,workwear ? band : knit,-.043f},
                {{0,0,.397f},.145f,.219f,trim,-.043f},{{-.009f,0,.514f},.126f,.209f,knit,.028f},
                {{.017f,0,.646f},.098f,.086f,knit}});
     }
     if (!pack) return;
     if (!lod) {
         tailor(g,6,{{{-.184f,0,.079f},.065f,.127f,leather},{{-.207f,0,.135f},.087f,.147f,lining},
-                    {{-.207f,0,.361f},.092f,.148f,tape},{{-.207f,0,.389f},.092f,.148f,trim},
+                    {{-.207f,0,.361f},.092f,.148f,band},{{-.207f,0,.389f},.092f,.148f,trim},
                     {{-.184f,0,.478f},.065f,.129f,trim}});
         for (float side:{-1.f,1.f}) packStrap(g,side);
     } else g.box({-.195f,0,.282f},{.183f,.274f,.383f},lining);
@@ -412,6 +419,7 @@ struct Shift {
     float finish=0,counterSide=0;
     float seatHeight=action==Nap ? .5f : 0.f;
     float distance2=0;
+    bool labor() const {return action==Catch || action==Returns || action==Gauge;}
 };
 
 // A full basket goes out of Lantern. Kiln gets the same chipped crates back empty.
@@ -557,18 +565,22 @@ float walk(Frame& frame,float& cycle,float& pace,double time,float run,float sca
     return -sign*(arrival<1 ? arrival : departure);
 }
 
-void worker(Geo world,const City& city,const Shift& site,double time,int lod,V3 focus) {
+struct Outfit {
+    Mat shell,trim,cloth,skin,hair;
+    int style=0;
+    bool courier=false,phone=false,smoke=false,pack=false,raincoat=false,workwear=false;
+    float scale=1,hem=-.063f;
+    Mat band=tape,shade{},pole=steel(); // The last two are of the umbrella.
+};
+
+Outfit outfit(const Shift& site,Rng& rng) {
     constexpr RGB jackets[]{0x4a6176,0xc38b46,0x348380,0x353949,0x9b5044,0xb5b0a0,0x406996};
     constexpr RGB shoulders[]{0xd17c35,0x889997,0x914333,0xb7bab2,0x397a85,0x4e5d77};
     constexpr RGB skins[]{0x8c5541,0xce9069,0xe0a981,0x754636,0xb2795c};
     constexpr RGB hairColors[]{0x211b20,0x46312a,0x221e1c,0x806453,0x463844};
-    Rng rng{site.seed};
     const bool port=site.zone==Zone::WestQuay || site.zone==Zone::Kiln || site.zone==Zone::Breakwater;
     const auto action=site.action;
-    const bool busy=action!=Shift::Idle,seated=site.seatHeight>0,asleep=action==Shift::Nap;
-    const bool reading=action==Shift::Gauge || action==Shift::Ticket;
-    const bool labor=action==Shift::Catch || action==Shift::Returns || action==Shift::Gauge;
-    const bool suitcase=action==Shift::Case;
+    const bool busy=action!=Shift::Idle,labor=site.labor();
     const bool courier=!busy && site.run && site.seed%11==0;
     const int style=courier ? 0 : labor && (site.seed&16) ? 1 : 1+rng.index(3);
     const bool phone=!busy && !site.run && rng.index(5)<2;
@@ -578,21 +590,43 @@ void worker(Geo world,const City& city,const Shift& site,double time,int lod,V3 
     const RGB accent=labor ? (site.seed&8 ? 0xe0a751u : 0x9ba9a5u) : shoulders[rng.index(6)];
     const RGB color=action==Shift::Catch ? (site.seed&32 ? 0x276260u : 0x445577u) :
                     action==Shift::Returns ? (site.seed&32 ? 0x924734u : 0x594742u) :
-                    suitcase && site.zone==Zone::Crown ? 0x353347u : jackets[rng.index(7)];
+                    action==Shift::Case && site.zone==Zone::Crown ? 0x353347u : jackets[rng.index(7)];
     const Mat shell{color,raincoat ? .43f : .82f,0,.072f};
     const bool workwear=labor || courier || (port && !busy);
     const Mat trim{workwear ? accent : mixColor(shell.color,accent,raincoat ? .12f : .42f),.73f,0,.042f};
     const Mat cloth{rng.index(2) ? 0x30343eu : 0x363941u,.72f,.01f,.06f};
     const Mat skin{skins[rng.index(5)],.72f,0,.092f};
     const Mat hair{hairColors[rng.index(5)],.84f};
-    const float scale=seated ? 1.f : rng.range(.942f,1.072f);
-    const double clock=time+rng.range(0,57);
-    const float breath=float(std::sin(clock*1.43));
-    const float glance=float(std::sin(clock*.72)+.38*std::sin(clock*1.71));
-    const float draw=smoke ? 1-smooth(.56f,1.75f,float(std::abs(std::remainder(clock,13.7)))) : 0.f;
+    const float scale=site.seatHeight>0 ? 1.f : rng.range(.942f,1.072f);
+    return {.shell=shell,.trim=trim,.cloth=cloth,.skin=skin,.hair=hair,.style=style,.courier=courier,.phone=phone,.smoke=smoke,
+            .pack=pack,.raincoat=raincoat,.workwear=workwear,.scale=scale,
+            .shade={site.seed&2 ? 0x20232bu : mixColor(trim.color,0x30343e,.35f),.5f}};
+}
+
+// How somebody stands or walks at a moment. The clock drives breath and glances.
+struct Gait {
+    double clock=0;
+    float cycle=0,pace=0,pivot=0;
+    bool umbrella=false,hood=false;
+};
+
+void umbrella(Geo chest,int lod,V3 palm,Mat cloth,Mat pole) {
+    // Held a little back over the shoulder. The canopy clears the wearer's head.
+    const V3 top=palm+V3{-.05f,-.07f,.86f};
+    chest.tube(palm-V3{0,0,.09f},top+Up*.05f,.009f,pole,lod ? 3 : 5,false);
+    const int ribs=lod==2 ? 6 : 8;
+    chest.cone(top-Up*.17f,top,.54f,.03f,cloth,ribs,false);
+}
+
+void figure(Geo g,const Shift& site,const Outfit& wear,const Gait& gait,int lod,const auto& footing);
+
+void worker(Geo world,const City& city,const Shift& site,double time,int lod,V3 focus) {
+    Rng rng{site.seed};
+    const Outfit wear=outfit(site,rng);
+    const float scale=wear.scale;
+    Gait gait{time+rng.range(0,57)};
     Frame frame=pose(site.anchor,site.yaw);
-    float cycle=0,pace=0;
-    const float pivot=site.run>0 ? walk(frame,cycle,pace,time,site.run,scale,rng) : 0;
+    if (site.run>0) gait.pivot=walk(frame,gait.cycle,gait.pace,time,site.run,scale,rng);
     // Query at the current station, including the rise since the strip's
     // midpoint. A doorway or the inspection lift has its own level floor.
     // Finished yards follow the ground beneath the worker, independently
@@ -652,7 +686,18 @@ void worker(Geo world,const City& city,const Shift& site,double time,int lod,V3 
         }
         return pose({foot,z},yaw,std::atan(slope.x),-std::atan(slope.y));
     };
-    Geo g=world.local(frame);
+    figure(world.local(frame),site,wear,gait,lod,footing);
+}
+
+void figure(Geo g,const Shift& site,const Outfit& wear,const Gait& gait,int lod,const auto& footing) {
+    const auto [clock,cycle,pace,pivot,sheltered,hooded]=gait;
+    const auto& [shell,trim,cloth,skin,hair,style,courier,phone,smoke,pack,raincoat,workwear,scale,hem,band,shade,pole]=wear;
+    const auto action=site.action;
+    const bool busy=action!=Shift::Idle,seated=site.seatHeight>0,asleep=action==Shift::Nap;
+    const bool reading=action==Shift::Gauge || action==Shift::Ticket,labor=site.labor(),suitcase=action==Shift::Case;
+    const float breath=float(std::sin(clock*1.43));
+    const float glance=float(std::sin(clock*.72)+.38*std::sin(clock*1.71));
+    const float draw=smoke ? 1-smooth(.56f,1.75f,float(std::abs(std::remainder(clock,13.7)))) : 0.f;
     const float sway=std::sin(Tau*cycle);
     const float swing=pace*std::cos(Tau*(cycle-.02f));
     // Load one hip while waiting, then unwind the shoulders into the stride.
@@ -668,32 +713,46 @@ void worker(Geo world,const City& city,const Shift& site,double time,int lod,V3 
     if (action==Shift::Gauge && site.run) {
         // Inspect the dial at each turnaround. At Breakwater sight along
         // the linkage toward the wheel or the gate as the dial comes down.
-        const float stopped=sat(dot(frame.x.xy(),dir(site.yaw))/scale);
+        const float stopped=sat(dot(g.frame.x.xy(),dir(site.yaw))/scale);
         lift=stopped*(.6f+.4f*breath);
         if (site.zone==Zone::Breakwater)
-            turn=std::copysign(stopped*(1-lift),frame.origin.y-site.anchor.y);
+            turn=std::copysign(stopped*(1-lift),g.frame.origin.y-site.anchor.y);
     }
     const V3 hips=seated ? V3{0,0,site.seatHeight+.1f} :
                   V3{-.016f*(1-pace),shift,.955f-.052f*swing*swing+.003f*breath};
     const float twist=busy ? .05f*glance-.045f*swing+.46f*turn : lerp(-.14f*stance,-.112f*swing,pace)+.044f*glance;
     const float lean=asleep ? -.32f-.023f*breath : reading ? -.12f+.045f*lift :
                      busy && !suitcase ? .014f+.05f*lift : -.039f-.041f*pace-(phone ? .1f : 0);
-    Geo chest=g.local(hips,twist,lean,seated ? .09f : -1.36f*shift-(suitcase ? .069f : 0));
-    coat(chest,lod,shell,trim,raincoat || suitcase,pack,workwear);
+    const Frame torso=pose(hips,twist,lean,seated ? .09f : -1.36f*shift-(suitcase ? .069f : 0));
+    Geo chest=g.local(torso);
+    const float low=raincoat || suitcase ? std::min(hem,-.139f) : hem;
+    const float fall=std::max(0.f,-.139f-low);
+    float front=.165f,back=-.165f;
     const Mat hand=courier || labor ? leather : skin;
     for (float s:{-1.f,1.f}) {
         const bool tucked=!site.run && s<0 && (phone || smoke || (site.seed&4));
         if (seated) seatedLeg(g,lod,hips,s,breath,cloth);
-        else leg(g,lod,hips,s,cycle,pace,stance,pivot,cloth,courier ? tape : leather,footing);
-        if (!busy) armAndHand(chest,lod,s,-s*swing+.041f*breath+.12f*s*stance*(1-pace),breath,draw,
+        else {
+            const auto [hip,knee]=leg(g,lod,hips,s,cycle,pace,stance,pivot,cloth,courier ? tape : leather,low>-.2f,footing);
+            const float top=dot(hip-hips,torso.z),t=sat((top-low)/std::max(.01f,top-dot(knee-hips,torso.z)));
+            const float thigh=dot(lerp(hip,knee,t)-hips,torso.x);
+            front=std::max(front,thigh+.15f+.06f*fall);
+            back=std::min(back,thigh-.135f-.06f*fall);
+        }
+        if (sheltered && s>0) grip(chest,lod,s,{.235f,.15f,.29f},shell,trim,hand,true);
+        else if (!busy) armAndHand(chest,lod,s,-s*swing+.041f*breath+.12f*s*stance*(1-pace),breath,draw,
                               shell,trim,hand,phone && s>0,smoke && s>0,tucked);
     }
+    coat(chest,lod,shell,trim,band,{{.5f*(front+back),0,low},.5f*(front-back),.236f+.17f*fall,shell},pack,workwear);
     if (busy) carry(chest,lod,action,lift+.28f*glanceUp,swing,breath,shell,trim,hand);
     const float attention=asleep || phone ? 1.f : reading ? lift : busy && !suitcase ? lift*.57f : 0;
     const float down=lerp(-.035f,-.565f,attention)+.042f*breath+.33f*glanceUp;
     const float look=phone ? .157f : lerp(glance*.287f+.105f*stance*(1-pace),.124f,std::max(draw,attention));
-    head(chest.local({.052f+.038f*attention,0,.697f},look+.78f*turn,down,asleep ? .23f : .035f*glance),
-         lod,skin,hair,trim,style);
+    Geo face=chest.local({.052f+.038f*attention,0,.697f},look+.78f*turn,down,asleep ? .23f : .035f*glance);
+    head(face,lod,skin,hair,trim,style);
+    if (hooded) face.ellipsoid({-.035f,0,.012f},{.132f,.121f,.158f},shell,lod ? 6 : 9,lod ? 3 : 5);
+    // Last, so that the crowd can fold it. See PosedCrowd.
+    if (sheltered) umbrella(chest,lod,{.235f,.15f,.29f},shade,pole);
 }
 
 // Match the bays of NSShops. Only the top tread sits under the rain cover
@@ -1095,6 +1154,748 @@ void streetLife(Mesh& out,const City& city,V3 focus,double time,int detail) {
         const float d2=nearby[i].distance2;
         const int lod=!detail && i<2 && d2<30*30 ? 0 : detail<2 && d2<52*52 ? 1 : 2;
         worker({out},city,nearby[i],time,lod,focus);
+    }
+}
+
+namespace {
+
+// Everything that takes up room on a walk, by map cell.
+bool covers(const Footprint& box,V2 p,float room) {
+    const V2 gap=p-box.base.xy();
+    const float reach=.5f*(box.size.x+box.size.y)+room;
+    if (len2(gap)>reach*reach) return false;
+    const V2 q=rotate(gap,-box.yaw);
+    return std::abs(q.x)<.5f*box.size.x+room && std::abs(q.y)<.5f*box.size.y+room;
+}
+
+struct Clutter {
+    std::unordered_map<int,std::vector<Footprint>> cells;
+
+    explicit Clutter(const City& city) {
+        auto add=[&](const Footprint& box) {
+            const float reach=.5f*len(box.size)+1.2f;
+            for (int y=cellCoord(box.base.y-reach);y<=cellCoord(box.base.y+reach);++y)
+                for (int x=cellCoord(box.base.x-reach);x<=cellCoord(box.base.x+reach);++x) cells[cellKey(x,y)].push_back(box);
+        };
+        for (const Lot& lot:city.lots) add(lot);
+        for (const auto& [key,cell]:city.cells) {
+            for (const Footprint& box:cell.fixtures) add(box);
+            for (const Lot& tower:cell.towers) add(tower);
+        }
+    }
+
+    bool taken(V2 p,float room) const {
+        const auto cell=cells.find(cellKey(cellCoord(p.x),cellCoord(p.y)));
+        return cell!=cells.end() && std::any_of(cell->second.begin(),cell->second.end(),[&](const Footprint& box) {return covers(box,p,room);});
+    }
+};
+
+// How many of those who live here are out, from 0 to 1. Zone, hour and rain decide.
+float outdoors(Zone zone,float hour,float rain) {
+    constexpr float busy[]{.62f,.72f,.26f,.12f,.2f,.34f,.38f,0,0,0};
+    constexpr std::array<V2,9> day{{{0,.42f},{2,.2f},{3.5f,.05f},{5,.08f},{8,.7f},{12,.78f},{17,.88f},{19,1},{22.5f,.9f}}};
+    std::size_t i=day.size()-1;
+    while (i && hour<day[i].x) --i;
+    const V2 a=day[i],b=i+1<day.size() ? day[i+1] : V2{24,day[0].y};
+    return busy[std::size_t(zone)]*lerp(a.y,b.y,(hour-a.x)/(b.x-a.x))*(1-.55f*sat(rain));
+}
+
+constexpr float Stride=1.22f,FileStep=2;
+// Each kind has its own part of the wardrobe and takes the outfits in turn, so that no two neighbors look alike.
+constexpr int Strolling=20,Over=12,Waiting=Passersby::Looks-Strolling-Over;
+constexpr double Minute=60;
+
+// Everybody walks in one of these outfits.
+Shift dressed(int look) {
+    constexpr Zone zones[]{Zone::Crown,Zone::Lantern,Zone::Helix,Zone::WestQuay};
+    return {.run=1,.seed=mixBits(0x51f3u+unsigned(look)*977u),.zone=zones[look%4]};
+}
+
+Outfit dress(int look) {
+    const Shift site=dressed(look);
+    Rng rng{site.seed};
+    constexpr RGB coats[]{0x23262f,0x1f3f66,0x9a7549,0x55613f,0x742f3c,0xcfc6b4,0x6f7680,0xc08a2f,0x2a726c,0xa34b32,0x5d4670,0xe3e4e2,0x3f6189};
+    constexpr RGB trousers[]{0x30343e,0x27364f,0x514a3b,0x1c1e24,0x5d6069};
+    constexpr RGB shades[]{0x20232b,0x8f2c33,0x2c3f63,0xc9c4b6,0x2b7278,0x20232b,0xb98328};
+    constexpr RGB glows[]{0xd5e4d7,0x62dcff,0xff5f94,0xffb04a};
+    Outfit wear=outfit(site,rng);
+    wear.shell.color=coats[look*5%13];
+    wear.cloth.color=trousers[look*2%5];
+    wear.phone=look%5==2;
+    wear.shade.color=shades[look/2%7];
+    if (look%8==0) { // A few umbrellas shine by themselves.
+        wear.pole=lit(glows[1+look/8%3],1.6f);
+        wear.shade={mixColor(glows[1+look/8%3],0xe8ecf2,.6f),.5f,0,.10f};
+    }
+    wear.raincoat|=look%7==3;
+    wear.workwear=wear.courier || look%6==1; // Its band across the chest shines.
+    wear.band=look%6==1 && look/6%4 ? lit(glows[look/6%4],1.3f) : tape;
+    if (!wear.workwear && look%4==2) wear.hem=-.44f;
+    wear.trim.color=wear.workwear ? tint(wear.shell.color,.62f) : mixColor(wear.shell.color,wear.trim.color,wear.hem<-.2f ? .06f : .3f);
+    return wear;
+}
+
+Gait gaitOf(const Passerby& who,bool wet) {
+    return {.clock=double(who.idle),.cycle=who.cycle,.pace=who.pace,.umbrella=wet && who.look%5!=2 && who.look%2==0,
+            .hood=wet && (who.look%5==2 || who.look%2)};
+}
+
+// No garage, ramp or carriageway, and a floor that belongs to the walk.
+bool footpath(const City& city,V2 p,float kerb,float& z) {
+    if (launchRoom(p,4)) return false;
+    for (const Garage& garage:GaragePads)
+        if (len2(p-garage.pad.p.xy())<13*13 || garage.keeps(p)) return false;
+    const V3 at{p,kerb};
+    const Hit road=city.sample(at);
+    if (!road.valid() || road.distance<road.halfWidth+.6f) return false;
+    z=city.tireHeight(at,road,0);
+    return std::abs(z-kerb)<.7f;
+}
+
+} // namespace
+
+Passersby::Passersby(const City& city) {
+    for (int look=0;look<Looks;++look) strides[std::size_t(look)]=Stride*dress(look).scale;
+    const Clutter clutter(city);
+    // Join the curbs end to end. Neighbors share their ends exactly.
+    std::map<std::pair<float,float>,const Curb*> starts;
+    std::set<std::pair<float,float>> ends;
+    for (const auto& [key,cell]:city.cells) for (const Curb& c:cell.curbs) {
+        const Zone zone=zoneAt(c.a.xy());
+        if (outdoors(zone,19,0)<=0 || len2((c.b-c.a).xy())<1e-6f || len2((c.backA-c.a).xy())<4 || len2((c.backB-c.b).xy())<4) continue;
+        starts.emplace(std::pair{c.a.x,c.a.y},&c);
+        ends.emplace(c.b.x,c.b.y);
+    }
+    std::vector<std::vector<const Curb*>> chains;
+    for (const bool rings:{false,true}) for (auto& [start,first]:starts) {
+        if (!first || (!rings && ends.contains(start))) continue;
+        auto& chain=chains.emplace_back();
+        for (const Curb* c=std::exchange(first,nullptr);c;) {
+            chain.push_back(c);
+            const auto next=starts.find({c->b.x,c->b.y});
+            c=next==starts.end() ? nullptr : std::exchange(next->second,nullptr);
+        }
+    }
+    // Walk every chain in even steps. One file keeps to the curb, the other to the houses and comes the other way.
+    struct Step {V2 kerb,out; float z=0; std::array<float,2> off{}; bool open=false;};
+    constexpr int Bins=32;
+    auto survey=[&](const std::vector<const Curb*>& chain) {
+        std::vector<File> made;
+        std::vector<float> arc{0};
+        for (const Curb* c:chain) arc.push_back(arc.back()+len((c->b-c->a).xy()));
+        const int count=int(arc.back()/FileStep);
+        if (count<12) return made;
+        const bool ring=chain.front()->a.x==chain.back()->b.x && chain.front()->a.y==chain.back()->b.y;
+        std::vector<Step> steps(count);
+        std::vector<std::array<bool,Bins>> taken(count);
+        std::size_t at=0;
+        for (int i=0;i<count;++i) {
+            const float s=(float(i)+.5f)*arc.back()/float(count);
+            while (at+2<arc.size() && arc[at+1]<s) ++at;
+            const Curb& c=*chain[at];
+            const float t=(s-arc[at])/(arc[at+1]-arc[at]);
+            Step& step=steps[i];
+            const V3 kerb=lerp(c.a,c.b,t);
+            step.kerb=kerb.xy();
+            step.z=kerb.z;
+            step.out=unit(lerp((c.backA-c.a).xy(),(c.backB-c.b).xy(),t));
+            for (int b=0;b<Bins;++b) taken[i][b]=clutter.taken(step.kerb+step.out*(.85f+.1f*float(b)),.46f);
+        }
+        // The cheapest way along the chain: close to its own line, no sudden sidestep, through nothing.
+        for (const int file:{0,1}) {
+            std::vector<std::array<std::int8_t,Bins>> from(count);
+            std::array<float,Bins> cost{};
+            for (int i=0;i<count;++i) {
+                std::array<float,Bins> next{};
+                for (int b=0;b<Bins;++b) {
+                    float best=std::numeric_limits<float>::infinity();
+                    for (int k=std::max(0,b-5);k<=std::min(Bins-1,b+5);++k) {
+                        const float total=cost[k]+.05f*float(std::abs(b-k));
+                        if (total<best) {best=total; from[i][b]=std::int8_t(k);}
+                    }
+                    const float off=.85f+.1f*float(b);
+                    const float crowd=file ? std::max(0.f,1.05f-(off-steps[i].off[0])) : 0;
+                    next[b]=best+std::abs(off-(file ? 2.35f : 1.2f))+(taken[i][b] ? 60 : 0)+20*crowd;
+                }
+                cost=next;
+            }
+            int b=int(std::min_element(cost.begin(),cost.end())-cost.begin());
+            for (int i=count-1;i>=0;--i) {
+                steps[i].off[file]=.85f+.1f*float(b);
+                if (taken[i][b]) steps[i].off[file]=-1;
+                b=from[i][b];
+            }
+        }
+        auto place=[&](const Step& step,int file) {return step.kerb+step.out*step.off[file];};
+        for (Step& step:steps) {
+            float z=0;
+            step.open=step.off[0]>0 && step.off[1]>0 && step.off[1]-step.off[0]>.7f &&
+                footpath(city,place(step,0),step.z,z) && footpath(city,place(step,1),step.z,z);
+        }
+        // Not even between two steps does anybody touch the asphalt.
+        for (int i=0;i+1<count;++i) for (const int file:{0,1}) for (const float t:{.33f,.67f}) {
+            float z=0;
+            steps[i].open=steps[i].open && (!steps[i+1].open ||
+                footpath(city,lerp(place(steps[i],file),place(steps[i+1],file),t),lerp(steps[i].z,steps[i+1].z,t),z));
+        }
+        auto finish=[&](const std::vector<V2>& line,const std::vector<float>& kerb) {
+            File file;
+            const std::size_t n=line.size();
+            float length=0;
+            std::vector<float> run{0};
+            for (std::size_t i=0;i<n;++i) run.push_back(length+=len(line[(i+1)%n]-line[i]));
+            const int points=int(length/FileStep);
+            std::size_t k=0;
+            float share=0;
+            for (int i=0;i<points;++i) {
+                const float s=float(i)*length/float(points);
+                while (k+1<n && run[k+1]<s) ++k;
+                const float t=sat((s-run[k])/std::max(.01f,run[k+1]-run[k]));
+                const V2 p=lerp(line[k],line[(k+1)%n],t);
+                const V3 above{p,lerp(kerb[k],kerb[(k+1)%n],t)};
+                file.path.push_back({p,city.tireHeight(above,city.sample(above),0)});
+                share+=outdoors(zoneAt(p),19,0);
+                file.low={std::min(file.low.x,p.x),std::min(file.low.y,p.y)};
+                file.high={std::max(file.high.x,p.x),std::max(file.high.y,p.y)};
+            }
+            file.length=length;
+            file.seed=mixBits(unsigned(std::lround(line[0].x*8))^(unsigned(std::lround(line[0].y*8))<<16));
+            file.speed=Rng{file.seed}.range(1.14f,1.36f);
+            file.share=share/float(points);
+            made.push_back(std::move(file));
+        };
+        std::vector<V2> line;
+        std::vector<float> kerb;
+        const auto shut=std::find_if(steps.begin(),steps.end(),[](const Step& step) {return !step.open;});
+        if (ring && shut==steps.end()) {
+            for (const int file:{0,1}) {
+                line.clear();
+                kerb.clear();
+                for (int i=0;i<count;++i) {
+                    const Step& step=steps[file ? count-1-i : i];
+                    line.push_back(place(step,file));
+                    kerb.push_back(step.z);
+                }
+                finish(line,kerb);
+            }
+            return made;
+        }
+        // Where something bars the way, both files turn around and become one.
+        if (ring) std::rotate(steps.begin(),shut,steps.end());
+        for (int first=0;first<count;) {
+            int last=first;
+            while (last<count && steps[last].open) ++last;
+            if (last-first>=12) {
+                line.clear();
+                kerb.clear();
+                for (int i=first;i<last;++i) {line.push_back(place(steps[i],0)); kerb.push_back(steps[i].z);}
+                for (int i=last-1;i>=first;--i) {line.push_back(place(steps[i],1)); kerb.push_back(steps[i].z);}
+                finish(line,kerb);
+            }
+            first=last+1;
+        }
+        return made;
+    };
+    const unsigned crew=std::clamp(std::thread::hardware_concurrency(),2u,8u);
+    std::vector<std::future<std::vector<File>>> jobs;
+    std::atomic<std::size_t> next=0;
+    for (unsigned i=0;i<crew;++i) jobs.push_back(std::async(std::launch::async,[&] {
+        std::vector<File> mine;
+        for (std::size_t k=next++;k<chains.size();k=next++) std::ranges::move(survey(chains[k]),std::back_inserter(mine));
+        return mine;
+    }));
+    for (auto& job:jobs) std::ranges::move(job.get(),std::back_inserter(files));
+
+    // Whoever crosses waits behind the curb until the light has just turned red for the cars. A minute later they come back.
+    for (int node=0;node<int(city.nodes.size());++node) {
+        const Junction& j=city.nodes[node];
+        if (!j.signal) continue;
+        const float cut=city.mouth(node);
+        for (int id:j.roads) {
+            const Road& road=city.roads[id];
+            if ((road.kind!=Street::Avenue && road.kind!=Street::Local) || road.deck!=Deck::Ground || cut<=0) continue;
+            const float share=outdoors(zoneAt(j.p.xy()),19,0);
+            if (share<=0) continue;
+            // The longest red of this arm, for those who go straight on and for those who turn left.
+            float red=0,start=0,longest=0;
+            for (int half=0;half<240;++half) {
+                const double time=.5*half+j.phase;
+                const bool held=signalAt(city,node,id,time)==Light::Red && signalAt(city,node,id,time,true)==Light::Red;
+                red=held ? red+.5f : 0;
+                if (red>longest) {longest=red; start=.5f*float(half+1)-red;}
+            }
+            const V2 axis=road.outwardAxis(node),side=right(axis);
+            const V2 middle=j.p.xy()+axis*(cut-Junction::setbackFromBar-.5f*Junction::crossingWidth);
+            Crossing c{.node=node,.road=id,.start=std::fmod(start,60.f)+j.phase,.share=share};
+            c.axis=axis;
+            bool good=longest>12;
+            for (const int k:{0,1}) {
+                // Out from the middle of the road to where the walk begins.
+                float z=0,off=road.halfWidth+.6f;
+                while (off<road.halfWidth+5 && !(footpath(city,middle+side*(k ? off : -off),j.p.z,z) && z>j.p.z-.1f)) off+=.1f;
+                off+=.55f;
+                good&=off<road.halfWidth+5;
+                c.ends[k]={middle+side*(k ? off : -off),z};
+            }
+            if (!good || len((c.ends[1]-c.ends[0]).xy())/1.35f+2>longest) continue;
+            for (const int k:{0,1}) for (int spot=0;spot<Crossing::Spots;++spot) {
+                const V2 out=side*(k ? 1.f : -1.f);
+                Rng rng{mixBits(unsigned(node*8+spot*2+k)^unsigned(id<<12))};
+                const V2 wait=c.ends[k].xy()+axis*((spot%2 ? 1.f : -1.f)*(.36f+.72f*float(spot/2)))+out*(.1f*float(spot%3));
+                float z=0;
+                Crossing::Stop& stop=c.stops[k][spot];
+                stop.free=footpath(city,wait,c.ends[k].z,z) && !clutter.taken(wait,.3f);
+                stop.wait={wait,z};
+                stop.rest=stop.wait;
+                for (float far:{rng.range(8,15),rng.range(4.5f,8),3.f}) {
+                    const V2 p=wait+axis*far+out*rng.range(.9f,2.2f);
+                    if (!footpath(city,p,c.ends[k].z,z) || clutter.taken(p,.45f) || clutter.taken(lerp(p,wait,.5f),.4f)) continue;
+                    stop.rest={p,z};
+                    break;
+                }
+            }
+            crossings.push_back(c);
+        }
+    }
+
+    // Small groups who have stopped to talk, and the line behind a bus shelter.
+    std::vector<Footprint> walks;
+    reserveWalks(city,walks);
+    std::unordered_map<int,std::vector<Footprint>> strips;
+    for (const Footprint& box:walks) strips[cellKey(cellCoord(box.base.x),cellCoord(box.base.y))].push_back(box);
+    auto stand=[&](V2 p,float kerb,float yaw,unsigned seed,float rank,unsigned turn) {
+        float z=0;
+        if (!footpath(city,p,kerb,z) || clutter.taken(p,.34f)) return false;
+        for (int y=cellCoord(p.y-14);y<=cellCoord(p.y+14);++y) for (int x=cellCoord(p.x-14);x<=cellCoord(p.x+14);++x)
+            if (const auto cell=strips.find(cellKey(x,y)); cell!=strips.end())
+                for (const Footprint& box:cell->second) {
+                    const V2 q=rotate(p-box.base.xy(),-box.yaw);
+                    if (std::abs(q.x)<.5f*box.size.x-.5f && std::abs(q.y)<.5f*box.size.y) return false;
+                }
+        groups[cellKey(cellCoord(p.x),cellCoord(p.y))].push_back({{p,z},yaw,rank,seed,Strolling+Over+int(turn%unsigned(Waiting))});
+        return true;
+    };
+    for (const auto& chain:chains) {
+        float since=0;
+        for (const Curb* c:chain) {
+            since+=len((c->b-c->a).xy());
+            const unsigned seed=stopSeed(c->a);
+            if (since<14 || c->driveway) continue;
+            const V2 out=unit((c->backA-c->a).xy());
+            const V2 middle=c->a.xy()+out*3.9f;
+            const float turn=Rng{seed}.range(0,Tau);
+            const int count=seed%5==0 ? 3 : seed%5<3 ? 2 : 1;
+            const float rank=Rng{seed^0x55u}.value();
+            bool any=false;
+            for (int i=0;i<count;++i) {
+                const V2 to=dir(turn+Tau*float(i)/float(count)+.3f*float(i));
+                any|=stand(middle+to*(count>1 ? .46f : 0.f),c->a.z,count>1 ? heading(-to) : heading(-out)+.6f*std::sin(turn),mixBits(seed+unsigned(i)),rank,(seed>>4)+unsigned(i));
+            }
+            if (any) since=0;
+        }
+    }
+    for (const auto& [key,cell]:city.cells) for (const Footprint& stop:cell.fixtures) {
+        const bool shelter=stop.size.x==4.78f && stop.size.y==1.36f && stop.height==2.52f;
+        const bool stall=stop.fixture==Fixture::Counter || (stop.size.x==2.8f && stop.size.y==4.2f && stop.height==2.9f);
+        if (!shelter && !stall) continue;
+        const Frame bay=pose(stop.base,stop.yaw);
+        const unsigned seed=stopSeed(stop.base);
+        const float side=seed&1 ? -1.f : 1.f;
+        for (int i=0;i<(shelter ? 4 : 1+int(seed>>3)%5);++i) {
+            Rng rng{mixBits(seed+unsigned(i)*77u)};
+            // One orders at the counter, the others line up along the front.
+            const V2 at=shelter ? V2{5.05f+.82f*float(i),0} : V2{.5f*stop.size.x+(i ? .95f : .75f),side*.8f*float(i)};
+            stand(bay.point({at+V2{rng.range(-.08f,.08f),rng.range(-.1f,.14f)},0}).xy(),stop.base.z,
+                  stop.yaw+(shelter || !i ? Pi+rng.range(-.5f,.5f) : -side*Pi*.5f+rng.range(-.25f,.25f)),mixBits(seed*3+unsigned(i)),
+                  shelter ? .12f+.2f*float(i) : .03f+.11f*float(i),(seed>>4)+unsigned(i));
+        }
+    }
+}
+
+void Passersby::update(const City& city,const Frame& eye,double time,float dt,float hour,float rain,
+                       std::span<const Moving> cars,const Course* race,bool fenced) {
+    constexpr float Far=150;
+    seen.clear();
+    if (std::abs(std::remainder(hour-lastHour,24.f))>.03f) settled.clear(); // Somebody has set the clock.
+    int cells=1; // At most one more with watchers per picture, or it would stutter.
+    if (const Course* now=fenced ? race : nullptr; now!=course) {
+        cells=99;
+        course=now;
+        settled.clear();
+        watchers.clear();
+        shut.assign(files.size(),false);
+        if (course) for (std::size_t f=0;f<files.size();++f) {
+            const File& file=files[f];
+            const bool close=std::ranges::any_of(course->route.line,[&](V3 p) {
+                return p.x>file.low.x-20 && p.x<file.high.x+20 && p.y>file.low.y-20 && p.y<file.high.y+20;
+            });
+            shut[f]=close && std::ranges::any_of(file.path,[&](V3 p) {return raced(p);});
+        }
+    }
+    lastHour=hour;
+    if (++round%120==0) std::erase_if(settled,[&](const auto& entry) {return round-entry.second.round>1;});
+    const auto out=[&](unsigned id,const auto& now) {
+        const auto [entry,fresh]=settled.try_emplace(id);
+        if (fresh) entry->second.out=now();
+        entry->second.round=round;
+        return entry->second.out;
+    };
+    const V3 look=eye.x;
+    const V2 ahead=unit(look.xy(),{1,0});
+    auto visible=[&](V2 p,float distance) {return distance<14 || dot(p-eye.origin.xy(),ahead)>distance*.35f;};
+    auto enter=[&](V3 p,float yaw,double walked,float pace,unsigned id,int body,float distance,float rise=0) {
+        Passerby who{.p=p,.yaw=yaw,.pace=pace,.rise=rise,.look=body%Looks,.id=id,.distance=distance};
+        const double stride=walked/double(strides[std::size_t(who.look)]);
+        who.cycle=float(stride-std::floor(stride));
+        const double clock=(time+double(id%977u))/11.;
+        who.idle=5.5f*std::abs(float(clock-std::floor(clock))*2-1);
+        seen.push_back(who);
+    };
+    for (std::size_t f=0;f<files.size();++f) {
+        const File& file=files[f];
+        if (course && shut[f]) continue;
+        const V2 near{clamp(eye.origin.x,file.low.x,file.high.x),clamp(eye.origin.y,file.low.y,file.high.y)};
+        if (len2(near-eye.origin.xy())>Far*Far) continue;
+        const float share=outdoors(Zone::Lantern,hour,rain)*file.share/outdoors(Zone::Lantern,19,0);
+        const int slots=int(file.length/5.2f),points=int(file.path.size());
+        const double gone=time*double(file.speed);
+        for (int k=0;k<slots;++k) {
+            const unsigned id=mixBits(file.seed+unsigned(k)*0x9e37u);
+            Rng rng{id};
+            const float rank=rng.value();
+            const float where=(float(k)+rng.range(-.3f,.3f))*file.length/float(slots);
+            // Nobody keeps an even pace.
+            const double walked=gone+.45*std::sin(time*.21+double(rng.range(0,Tau)));
+            const double lap=(walked+double(where))/double(file.length);
+            const float s=float(lap-std::floor(lap))*float(points);
+            const int i=std::min(int(s),points-1);
+            const V3 a=file.path[i],b=file.path[(i+1)%points];
+            const V3 p=lerp(a,b,s-float(i));
+            const float distance=len(p.xy()-eye.origin.xy());
+            if (distance>=Far || !out(id,[&] {return rank<share;}) || !visible(p.xy(),distance)) continue;
+            const float rise=(b.z-a.z)*float(points)/file.length;
+            const V2 before=file.path[(i+points-1)%points].xy(),after=file.path[(i+2)%points].xy();
+            const V2 way=unit(lerp(b.xy()-before,after-a.xy(),s-float(i)),{1,0}),across=right(way);
+            const int party=rng.value()<.62f ? 1 : rng.value()<.8f ? 2 : 3;
+            const float own=rng.range(-.12f,.12f);
+            for (int m=0;m<party;++m) {
+                const V2 off=party==1 ? across*own : across*(m==1 ? .29f : -.29f)-way*(m==2 ? .95f : .1f*float(m));
+                enter({p.xy()+off,p.z},heading(way)+(party>1 && m<2 ? (m ? -.1f : .1f) : 0.f),walked+.37*m,1,
+                      mixBits(id+unsigned(m)+1u),int(file.seed%Strolling+unsigned(k*3+m))%Strolling,distance,rise);
+            }
+        }
+    }
+    for (const Crossing& c:crossings) {
+        const V2 middle=(c.ends[0]+c.ends[1]).xy()*.5f;
+        if (len2(middle-eye.origin.xy())>(Far+20)*(Far+20)) continue;
+        const bool racing=race && std::find(race->route.roads.begin(),race->route.roads.end(),c.road)!=race->route.roads.end();
+        const float share=c.share*outdoors(Zone::Lantern,hour,rain)/outdoors(Zone::Lantern,19,0);
+        for (int k=0;k<2;++k) for (int spot=0;spot<Crossing::Spots;++spot) {
+            const unsigned id=mixBits(unsigned(c.node)*64u+unsigned(c.road)*4096u+unsigned(k*16+spot));
+            Rng rng{id};
+            const float rank=rng.value();
+            const Crossing::Stop &home=c.stops[k][spot],&over=c.stops[1-k][spot];
+            if (!home.free || !over.free) continue;
+            const float speed=rng.range(1.32f,1.6f),delay=rng.range(1,2.4f);
+            double turn=(time-double(c.start+delay))/(2*Minute);
+            float t=float((turn-std::floor(turn))*2*Minute);
+            const bool back=t>=float(Minute);
+            if (back) t-=float(Minute);
+            const V3 from=(back ? over : home).wait,to=(back ? home : over).wait,rest=(back ? home : over).rest;
+            const float width=len((to-from).xy()),walk=len((rest-to).xy());
+            const float early=rng.range(4,10);
+            const float landed=width/speed,arrived=landed+walk/speed,left=float(Minute)-early-walk/speed;
+            // On a race course they only wait.
+            const V2 street=(to-from).xy();
+            struct Leg {V3 a,b; float start,end,yaw;};
+            const float idle=heading((rest-to).xy())+(id&1 ? 1.5f : -1.5f);
+            const std::array<Leg,5> legs{{{from,to,0,landed,heading(street)},{to,rest,landed,arrived,heading((rest-to).xy())},
+                {rest,rest,arrived,left,idle},{rest,to,left,left+walk/speed,heading((to-rest).xy())},
+                {to,to,left+walk/speed,float(Minute),heading(-street)}}};
+            std::size_t i=0;
+            while (i+1<legs.size() && t>=legs[i].end) ++i;
+            if (racing && i==0) continue;
+            const Leg& leg=legs[i];
+            const bool moving=i==0 || ((i==1 || i==3) && walk>.5f);
+            const float part=leg.end>leg.start ? sat((t-leg.start)/(leg.end-leg.start)) : 1;
+            const V3 p=lerp(leg.a,leg.b,part);
+            const float distance=len(p.xy()-eye.origin.xy());
+            if (distance>=Far || !out(id,[&] {return rank<1.25f*share && !(course && (raced(from) || raced(to)));}) || !visible(p.xy(),distance)) continue;
+            const float last=i ? legs[i-1].yaw : heading(street);
+            const float yaw=last+wrapAngle(leg.yaw-last)*smooth(0,.7f,t-leg.start);
+            float z=p.z;
+            if (i==0) {
+                // Down one curb and up the other, over the length of a foot.
+                z=0;
+                for (const float step:{-.2f,0.f,.2f}) {
+                    const V3 level{p.xy()+unit(street)*step,city.nodes[c.node].p.z};
+                    z+=city.tireHeight(level,city.sample(level),0)/3;
+                }
+            }
+            enter({p.xy(),z},yaw,double(speed*(t-leg.start)),moving ? smooth(0,.4f,std::min(t-leg.start,leg.end-t)) : 0.f,id,
+                  Strolling+int(mixBits(unsigned(c.node))%Over+unsigned(k*Crossing::Spots+spot))%Over,distance);
+        }
+    }
+    for (int y=cellCoord(eye.origin.y-Far);y<=cellCoord(eye.origin.y+Far);++y)
+        for (int x=cellCoord(eye.origin.x-Far);x<=cellCoord(eye.origin.x+Far);++x) {
+            const auto stand=[&](const std::vector<Standing>& all,bool watching) {
+                for (const Standing& who:all) {
+                    const float distance=len(who.p.xy()-eye.origin.xy());
+                    if (distance<Far && out(who.seed,[&] {return who.rank<.8f*outdoors(zoneAt(who.p.xy()),hour,rain) && (watching || !course || !raced(who.p));}) &&
+                        visible(who.p.xy(),distance)) {
+                        enter(who.p,who.yaw+.12f*float(std::sin(time*.4+double(who.seed%7u))),0,0,who.seed,who.look,distance);
+                        seen.back().fenced=watching;
+                    }
+                }
+            };
+            const int key=cellKey(x,y);
+            if (const auto cell=groups.find(key); cell!=groups.end()) stand(cell->second,false);
+            if (course && (watchers.contains(key) || cells-->0)) stand(watching(city,key),true);
+        }
+    const auto nearer=[](const Passerby& a,const Passerby& b) {return a.distance!=b.distance ? a.distance<b.distance : a.id<b.id;};
+    float edge=Far;
+    if (seen.size()>Crowd) {
+        std::nth_element(seen.begin(),seen.begin()+Crowd,seen.end(),nearer);
+        edge=seen[Crowd].distance;
+        seen.resize(Crowd);
+    }
+    std::sort(seen.begin(),seen.end(),nearer);
+    for (Passerby& who:seen) who.size=smooth(edge,edge-9,who.distance); // Nobody pops up at the edge.
+    react(city,cars,dt);
+}
+
+// On the ground of the race, up to its fences and right behind them.
+bool Passersby::raced(V3 p) const {
+    const auto& line=course->route.line;
+    for (std::size_t i=0;i<line.size();++i) {
+        const float room=.5f*course->width[i]+8;
+        const float gap=len((line[i]-p).xy())-room;
+        if (gap<0 && std::abs(line[i].z-p.z)<6) return true;
+        i+=std::size_t(std::max(0.f,gap/2.5f)); // Its points are at most 2.5 m apart.
+    }
+    for (int y=cellCoord(p.y-3);y<=cellCoord(p.y+3);++y) for (int x=cellCoord(p.x-3);x<=cellCoord(p.x+3);++x)
+        if (const auto cell=course->barricades.find(cellKey(x,y)); cell!=course->barricades.end() &&
+            std::ranges::any_of(cell->second,[&](const Footprint& piece) {return std::abs(piece.base.z-p.z)<3 && covers(piece,p.xy(),1);})) return true;
+    return false;
+}
+
+// Those who watch the race from behind its fences, in one map cell.
+const std::vector<Passersby::Standing>& Passersby::watching(const City& city,int key) {
+    const auto [entry,fresh]=watchers.try_emplace(key);
+    const auto pieces=course->barricades.find(key);
+    if (!fresh || pieces==course->barricades.end()) return entry->second;
+    std::vector<const Cell*> around;
+    for (int y=-1;y<=1;++y) for (int x=-1;x<=1;++x)
+        if (const auto cell=city.cells.find(key+y*2048+x); cell!=city.cells.end()) around.push_back(&cell->second);
+    const auto taken=[&](V2 p) {
+        return std::ranges::any_of(around,[&](const Cell* cell) {
+            const auto solid=[&](const Footprint& box) {return covers(box,p,.34f);};
+            return std::ranges::any_of(cell->fixtures,solid) || std::ranges::any_of(cell->towers,solid) ||
+                   std::ranges::any_of(cell->lots,[&](int lot) {return solid(city.lots[std::size_t(lot)]);});
+        });
+    };
+    for (const Footprint& piece:pieces->second) {
+        const V2 front=dir(piece.yaw);
+        const unsigned seed=mixBits(unsigned(std::lround(piece.base.x*8))*0x9e37u+unsigned(std::lround(piece.base.y*8)));
+        Rng rng{seed};
+        const float keen=rng.range(-.35f,1); // Some places draw a crowd, others nobody.
+        const int places=int(piece.size.y/.78f);
+        for (int i=0;i<places && keen>0;++i) {
+            const float rank=rng.value()/keen,side=(float(i)+.5f)*piece.size.y/float(places)-.5f*piece.size.y+rng.range(-.1f,.1f);
+            const V2 p=piece.base.xy()-front*(.5f*piece.size.x+rng.range(.38f,.62f)+(rng.value()<.25f ? .7f : 0))+right(front)*side;
+            float z=0;
+            const bool blocked=std::ranges::any_of(pieces->second,[&](const Footprint& other) {return covers(other,p,.3f);});
+            if (rank<1 && !blocked && footpath(city,p,piece.base.z,z) && !taken(p))
+                entry->second.push_back({{p,z},piece.yaw+rng.range(-.4f,.4f),rank,mixBits(seed+unsigned(i)*77u),int((seed>>4)+unsigned(i))%Looks});
+        }
+    }
+    return entry->second;
+}
+
+// Heads turn for a loud car. Whoever stands in the way of one gets aside, and walks back when it has gone.
+void Passersby::react(const City& city,std::span<const Moving> cars,float dt) {
+    for (Startled& s:startled) s.who=nullptr;
+    for (Passerby& who:seen) {
+        if (who.distance>90) break;
+        float heed=0;
+        V2 toward{},push{},other{};
+        float need=0;
+        bool stay=false; // Their own place is not safe yet.
+        auto it=std::find_if(startled.begin(),startled.end(),[&](const Startled& s) {return s.id==who.id;});
+        const V2 now=who.p.xy()+(it==startled.end() ? V2{} : it->shift);
+        for (const Moving& car:cars) {
+            const V2 gap=now-car.p.xy();
+            const float distance=len(gap),speed=len(car.velocity);
+            if (distance>70 || std::abs(car.p.z-who.p.z)>3) continue;
+            const float loud=smooth(13,30,speed)*smooth(48,20,distance);
+            if (loud>heed) {heed=loud; toward=-gap;}
+            if (who.fenced) continue;
+            // Its way over the next second, bent like its steering. Traffic in its lane is no danger to a walk.
+            const float sight=car.street ? .45f : 1.05f;
+            const float reach=car.half.x+.9f+speed*sight;
+            if (distance>reach+6) continue;
+            const V2 way=unit(car.velocity,dir(car.yaw)),side=right(way);
+            const float bend=speed>1 ? clamp(car.turn/speed,-.12f,.12f) : 0,room=car.half.y+.62f+.05f*float(who.id%8u);
+            // One step back from the curb while a fast one goes by.
+            const float wide=room+.55f*smooth(9,22,speed);
+            const auto clear=[&](V2 p,float& beside) {
+                const float along=dot(p-car.p.xy(),way),front=std::max(0.f,along);
+                beside=cross(way,p-car.p.xy())-.5f*bend*front*front;
+                return along<-car.half.x-.9f || along>reach || std::abs(beside)>=wide;
+            };
+            float beside=0;
+            stay|=!clear(who.p.xy(),beside);
+            if (clear(now,beside)) continue;
+            float sign=beside<0 ? -1.f : 1.f;
+            if (it!=startled.end() && it->car==&car-cars.data() && std::abs(beside)<room) sign=dot(it->away,side)<0 ? -1.f : 1.f;
+            const float want=sign*wide-beside;
+            if (std::abs(want)>need) {
+                need=std::abs(want);
+                push=side*want;
+                other=side*(-sign*wide-beside);
+                if (it!=startled.end()) it->car=int(&car-cars.data());
+            }
+        }
+        const float turn=wrapAngle(heading(toward)-who.yaw);
+        who.glance=heed*clamp(turn,-1.25f,1.25f)*smooth(3.1f,2.2f,std::abs(turn));
+        if (need<=0 && it==startled.end()) continue;
+        if (it==startled.end()) {
+            startled.push_back({.id=who.id});
+            it=std::prev(startled.end());
+            // Rather against the wall than out onto the road.
+            float z=0;
+            if (!footpath(city,now+push,who.p.z,z) && who.pace==0 && footpath(city,now+other,who.p.z,z)) push=other;
+        }
+        Startled& s=*it;
+        s.who=&who;
+        if (need>0) {
+            s.goal=s.shift+push;
+            s.away=unit(push,s.away);
+            s.calm=0;
+        } else if (stay) s.calm=0;
+        else if ((s.calm+=dt)>1.3f) s.goal={};
+        // A jump for a car that comes fast, a stroll on the way back.
+        const V2 left=s.goal-s.shift;
+        const float most=need>0 ? 7.5f : s.calm>1.3f ? 1.1f : 2.f;
+        const V2 wish=left*std::min(9.f,most/std::max(.01f,len(left)));
+        s.velocity+=(wish-s.velocity)*(1-std::exp(-(need>0 ? 26.f : 7.f)*dt));
+        s.shift+=s.velocity*dt;
+        const float quick=len(s.velocity);
+        s.walked+=quick*dt;
+        who.p+=V3{s.shift,0};
+        if (const Hit road=city.sample(who.p); road.valid()) who.p.z=city.tireHeight(who.p,road,0);
+        who.p.z+=.16f*smooth(2.4f,5.5f,quick);
+        const float steps=s.walked/strides[std::size_t(who.look)];
+        who.cycle+=steps;
+        who.cycle-=std::floor(who.cycle);
+        who.pace=std::max(who.pace,smooth(.15f,.9f,quick));
+        if (quick>.5f && who.pace>0) who.yaw+=wrapAngle(heading(s.velocity)-who.yaw)*.55f*smooth(.5f,2.5f,quick);
+        // The last word: nobody is ever inside a car.
+        for (const Moving& car:cars) {
+            if (std::abs(car.p.z-who.p.z)>3) continue;
+            const V2 q=rotate(who.p.xy()-car.p.xy(),-car.yaw);
+            const float inside=car.half.y+.34f-std::abs(q.y);
+            if (std::abs(q.x)>car.half.x+.34f || inside<=0) continue;
+            const V2 out=rotate({0,(dot(s.away,right(dir(car.yaw)))<0 ? -1.f : 1.f)},car.yaw);
+            const float sideways=dot(who.p.xy()-car.p.xy(),out);
+            const V2 fix=out*(car.half.y+.36f-sideways);
+            s.shift+=fix;
+            who.p+=V3{fix,0};
+        }
+    }
+    // They do not land inside each other either.
+    for (Startled& s:startled) if (s.who) for (const Passerby& other:seen) {
+        const V2 gap=s.who->p.xy()-other.p.xy();
+        const float apart=len(gap);
+        if (apart>=.54f || other.id==s.id) continue;
+        const V2 move=(apart>.02f ? gap/apart : dir(float(s.id%628u)*.01f))*((.54f-apart)*(1-std::exp(-9*dt)));
+        s.shift+=move;
+        s.goal+=move;
+        s.who->p+=V3{move,0};
+    }
+    std::erase_if(startled,[](const Startled& s) {return !s.who || (s.calm>1.3f && len2(s.shift)<.0004f && len2(s.velocity)<.01f);});
+}
+
+PosedCrowd poseCrowd(bool wet) {
+    constexpr int Looks=Passersby::Looks,Lods=3;
+    PosedCrowd out;
+    std::array<std::array<Mesh,Lods>,Looks> bodies;
+    const auto flat=[](V2 foot,float yaw) {return pose({foot,0},yaw);};
+    auto body=[&](int look,int lod,int frame) {
+        Mesh mesh;
+        const bool walks=frame<PosedCrowd::Walk;
+        const Passerby who{.cycle=walks ? float(frame)/PosedCrowd::Walk : 0.f,.pace=walks ? 1.f : 0.f,
+                           .idle=walks ? 0.f : 5.5f*float(frame-PosedCrowd::Walk)/float(PosedCrowd::Idle-1),.look=look};
+        const Outfit wear=dress(look);
+        Frame at;
+        at.x*=wear.scale;
+        at.y*=wear.scale;
+        at.z*=wear.scale;
+        figure(Geo{mesh,at},dressed(look),wear,gaitOf(who,wet),lod,flat);
+        return mesh;
+    };
+    const auto pack=[](float v,float low) {return std::uint16_t(std::lround(sat((v-low)/2.6f)*65535));};
+    for (int slot=0;slot<PosedCrowd::Slots;++slot) {
+        const int look=slot%Looks,lod=std::min(slot/Looks,Lods-1);
+        PosedCrowd::Body made{look,int(out.poses.size()/4),0,0,1.5f*dress(look).scale};
+        Mesh shade;
+        if (gaitOf({.look=look},wet).umbrella) umbrella(Geo{shade},lod,{},{},{});
+        Mesh& source=bodies[std::size_t(look)][std::size_t(lod)];
+        if (slot<Lods*Looks) {
+            for (int frame=0;frame<PosedCrowd::Walk+PosedCrowd::Idle;++frame) {
+                Mesh mesh=body(look,lod,frame);
+                made.count=int(mesh.vertices.size());
+                made.shade=made.count-int(shade.vertices.size());
+                for (const Vertex& v:mesh.vertices) {
+                    // The normal goes onto an octahedron, in two bytes.
+                    V3 n=unit(v.n);
+                    n=n/(std::abs(n.x)+std::abs(n.y)+std::abs(n.z));
+                    V2 o=n.xy();
+                    if (n.z<0) o={(1-std::abs(n.y))*(n.x<0 ? -1.f : 1.f),(1-std::abs(n.x))*(n.y<0 ? -1.f : 1.f)};
+                    const auto byte=[](float value) {return unsigned(std::lround(sat(value*.5f+.5f)*255));};
+                    for (std::uint16_t value:{pack(v.p.x,-1.3f),pack(v.p.y,-1.3f),pack(v.p.z,-.1f),
+                                              std::uint16_t(byte(o.x)*256+byte(o.y))}) out.poses.push_back(value);
+                }
+                if (!frame) source=std::move(mesh);
+            }
+        } else made=out.bodies[std::size_t((Lods-1)*Looks+look)];
+        Mesh& mesh=out.mesh[slot<2*Looks ? 0 : 1];
+        const auto base=std::uint32_t(mesh.vertices.size());
+        for (std::size_t i=0;i<source.vertices.size();++i) {
+            Vertex v=source.vertices[i];
+            v.p={};
+            v.uv={float(i),0};
+            v.mat.shelter=std::uint8_t(slot);
+            mesh.vertices.push_back(v);
+        }
+        for (std::uint32_t i:source.indices) mesh.indices.push_back(base+i);
+        out.bodies.push_back(made);
+    }
+    // Two loose corners tell the engine how far the crowd reaches.
+    for (Mesh& mesh:out.mesh) for (const float s:{-1.f,1.f}) mesh.vertices.push_back({V3{s*240,s*240,s*80},Up,{},{}});
+    out.poses.resize((out.poses.size()/4+PosedCrowd::Width-1)/PosedCrowd::Width*PosedCrowd::Width*4);
+    return out;
+}
+
+// Each slot of the crowd wears one outfit. The closer somebody is, the finer the body.
+void Passersby::table(const PosedCrowd& crowd,V3 origin,float sheltered,std::vector<float>& out) const {
+    out.assign(std::size_t(PosedCrowd::Slots)*PosedCrowd::Texels*4,0.f);
+    std::array<bool,PosedCrowd::Slots> used{};
+    for (const Passerby& who:seen) {
+        int slot=who.look+Looks*(who.distance<20 ? 0 : who.distance<45 ? 1 : 2);
+        while (slot<PosedCrowd::Slots && used[std::size_t(slot)]) slot+=Looks;
+        // Dressed alike with too many others. Far off somebody else's clothes will do.
+        if (slot>=PosedCrowd::Slots) slot=int(std::find(used.rbegin(),used.rend(),false).base()-used.begin())-1;
+        if (slot<0) break;
+        used[std::size_t(slot)]=true;
+        const auto& body=crowd.bodies[std::size_t(slot)];
+        const V3 p=who.p-origin;
+        // Everybody opens the umbrella a little sooner or later than the others.
+        const float first=.88f*float(who.id%61u)/60,open=smooth(first,first+.12f,sheltered);
+        const float values[]{p.x,p.y,p.z,who.yaw, who.cycle*PosedCrowd::Walk,who.pace,who.glance,who.size,
+                             float(body.first),float(body.count),who.idle/5.5f*float(PosedCrowd::Idle-1),who.rise, body.neck,float(body.shade),open,0};
+        static_assert(std::size(values)==PosedCrowd::Texels*4);
+        std::copy(std::begin(values),std::end(values),out.begin()+std::ptrdiff_t(slot*PosedCrowd::Texels*4));
     }
 }
 

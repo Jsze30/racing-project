@@ -63,6 +63,7 @@ Release each area after the rear clears it, retaining physical obstructions acro
 Project the player's swept footprint 2 s ahead using velocity and yaw rate even against a red light, withholding conflicting grants without constraining player inputs.
 Alternate queued approaches at zipper merges, yield from side streets to priority roads and resolve all-way stops by first stopped tick then stable ID.
 In a race, hold a car at the junction while a racer comes at it in the lane it wants, or is stuck in the narrow street beyond.
+In a Chase against the computer, let a car in the outer lane blink, move over to the curb by up to 1.2 m and ease off by a quarter when one of the two comes within 4 s, but not close to a junction, and hold it still while somebody passes beside it.
 Discard unentered claims when the car stops short for another hazard or its permission expires, then arbitrate again next tick.
 
 ## Contact and recovery

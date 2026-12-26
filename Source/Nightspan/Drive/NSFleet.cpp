@@ -256,6 +256,22 @@ RGB paintColor(Model model, int finish) {
     return colors[finish >= 0 && finish < FinishCount ? finish : 0];
 }
 
+int rivalFinish(Model model,int finish,int pick) {
+    // Compare lightness and hue the way the eye does.
+    const auto look=[&](int paint) {
+        const RGB color=paintColor(model,paint);
+        const auto channel=[&](int shift) {return std::pow(float(color>>shift&255)/255.f,2.2f);};
+        const float r=channel(16),g=channel(8),b=channel(0);
+        const float x=std::cbrt(.434f*r+.376f*g+.190f*b),y=std::cbrt(.2126f*r+.7152f*g+.0722f*b),z=std::cbrt(.018f*r+.109f*g+.873f*b);
+        return V3{116*y,500*(x-y),200*(y-z)};
+    };
+    std::array<int,FinishCount> order{};
+    for (int i=0;i<FinishCount;++i) order[i]=i;
+    const V3 own=look(finish);
+    std::sort(order.begin(),order.end(),[&](int a,int b) {return len2(look(a)-own)>len2(look(b)-own);});
+    return order[pick%2];
+}
+
 void repaint(Mesh& mesh,RGB from,RGB to) {
     for (auto& vertex:mesh.vertices) {
         Mat& mat=vertex.mat;
@@ -265,10 +281,13 @@ void repaint(Mesh& mesh,RGB from,RGB to) {
     }
 }
 
-FleetMesh vehicleMesh(Model model, int finish, Mesh* hood) {
+FleetMesh vehicleMesh(Model model, int finish, Mesh* hood, int further) {
     FleetMesh result;
     Spec s = spec(model);
     s.color = paintColor(model,finish);
+    std::string code(s.registration);
+    for (char& c : code) if (c>='0' && c<='9') c=char('0'+(c-'0'+3*further)%10);
+    s.registration = code;
     Geo body{result.body};
     switch (s.model) {
     case Model::Kestrel: kestrel(body,s,hood); break;
@@ -294,7 +313,7 @@ FleetMesh vehicleMesh(Model model, int finish, Mesh* hood) {
     case Model::Stingray: stingray(body,s,hood); break;
     case Model::GoldWing: goldWing(body,s); break;
     }
-    fixedTrim(body,model);
+    fixedTrim(body,s);
     if (s.bike) {
         saddle(body,s);
         const Geo on{result.rider},legs[]{on,on,on,on,on,on};

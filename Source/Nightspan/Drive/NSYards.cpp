@@ -119,4 +119,23 @@ void groundPatch(Geo g,const City& city,V2 center,V2 size,Mat finish,float repea
     }
 }
 
+// Wind and brooms leave dirt and leaves where the paving meets a wall. The strip shows the same paving as the land around it.
+void wallFoot(Geo g,const City& city,const Lot& lot) {
+    constexpr float out=.9f,wide=2.2f; // The wall itself stands up to 1.2 m inside its lot.
+    const V2 inner=lot.size*.5f-V2{wide-out,wide-out},mid=inner+V2{wide,wide}*.5f;
+    if (inner.x<=0 || inner.y<=0) return;
+    const auto owner=city.cells.find(cellKey(cellCoord(lot.base.x),cellCoord(lot.base.y)));
+    const Mat paving=forecourt(lot.base.xy(),owner!=city.cells.end() && owner->second.onPromenade(lot.base.xy()));
+    if (paving.surface!=Surface::Concrete) return;
+    const auto first=g.mesh.vertices.size();
+    for (int i=-1;i<=1;++i)
+        for (int j=-1;j<=1;++j)
+            if (i || j) groundPatch(g,city,{i*mid.x,j*mid.y},{i ? wide : 2*inner.x,j ? wide : 2*inner.y},paving,6,.004f);
+    for (Vertex& v:std::span{g.mesh.vertices}.subspan(first)) {
+        const V3 p=v.p-g.frame.origin;
+        const V2 off{std::max(0.f,std::abs(dot(p,g.frame.x))-inner.x),std::max(0.f,std::abs(dot(p,g.frame.y))-inner.y)};
+        v.mat.metal-=.65f*sat(1-len(off)/wide);
+    }
+}
+
 } // namespace night

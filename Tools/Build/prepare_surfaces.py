@@ -76,6 +76,22 @@ PACKS = {
         "CorrugatedSteel005_1K-JPG",
         "4198faced790c75c551750d323ef384ea1ab353463b2067f44f8e5f5ff2d1a09",
     ),
+    "Setts": (
+        "PavingStones046_1K-JPG",
+        "a479a3e8db7eea8f3e931850ccd41c0f31b1b6fceee9cbd4ac519c8fef4c0024",
+    ),
+    "Flags": (
+        "PavingStones125A_1K-JPG",
+        "7c7d0ec80b40031fc9912ad3b1c70f0cfcab8764d320ad33f1d6b49cf78ae3ae",
+    ),
+    "Slabs": (
+        "PavingStones112_1K-JPG",
+        "f0c566477cc4956986b5b0aac571023d84b5cf7928a533a30bf5128922c21fdb",
+    ),
+    "Pavers": (
+        "PavingStones110_1K-JPG",
+        "3265d775c7a84ac6fdc5c909baf0ef019cee58613a811af1b561b922277715f9",
+    ),
     "Grass": (
         "Grass004_1K-JPG",
         "4b63495f459db8481f4d5144e4e9069345c81cf898cc71f2216f5dd3bb344469",

@@ -37,12 +37,23 @@ Give large structures and anything without texture coordinates a finish with `la
 Keep poured concrete warm and calm: plates of formwork 1.2 by 2.4 m in slightly different tones, the holes of their ties and streaks below each joint.
 Continue the same wall between the apartment windows and match its courses with the house below.
 Set the panes 17 cm behind that wall in frames of their own, pale on every second finish, with a jamb, a head and a sill that catch the light differently.
-Show a room with a ceiling and a back wall behind each pane, light up every third of them at night, and close some of them with blinds or curtains, all of it in the shader and faded out before a bay gets as small as three pixels.
-Paint balconies and ledges in the muted `coats`, as old paint and never as bare metal.
+Show a room with a ceiling and a back wall behind each pane, light up every fourth of them at night, and close some of them with blinds or curtains, all of it in the shader and faded out before a bay gets as small as three pixels.
+Paint balconies and ledges in the muted `coats`, as old dull paint and never as bare metal or car lacquer, which would mirror every lamp of the street.
+Let the panes of an office tenant, seven bays along one floor, share their glass and the height of their blinds.
+Fade the differences between panes from about 125 to 500 m and let the edges of the floors carry the drawing instead, or a skyline looks like a checkerboard.
 Hang downpipes, cables, air conditioners and meter boxes only where no window is, with `hangings()` on every second strip between two bays, and put iron stairs on some old houses.
 Watch their triangles, because the city has 25,000 such strips and every one of them also casts a shadow.
 Paste `bills()` on blank side walls and give every fourth of them a mural.
 Leave all of it out of the second step of detail, keep every rod at least 4 cm thick against flicker and make none of it solid.
+
+## Windows
+
+Let every pane mirror the sky and the houses across the street, in [Panes.ush](../../Source/NightspanEditor/Panes.ush), by day and by night.
+Read the sky from the cube that [lacquer and glass](coachwork.md#lacquer-and-glass) use, and take height and brightness of the houses from the [light of the surroundings](lighting.md#light-of-the-surroundings), so a window low in a narrow street shows walls and one high above the roofs shows sky.
+Place these houses 26 m away, 19 m wide each and with windows of their own, of which every fourth is lit at night, so that the picture slides from pane to pane as one drives by.
+Do not use the street film of the cars for them, because its steps would show on a large flat wall.
+Hang each pane up to half a degree out of true and bow it a little, which breaks the picture at every frame, and fade that out before a bay gets as small as three pixels.
+Throw back 11% straight ahead from the glass of a flat and 22% from a coated office pane, all of it at a grazing look, and let the room behind fade by as much.
 
 ## District kits
 

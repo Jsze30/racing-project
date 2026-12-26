@@ -1,10 +1,13 @@
-// Concrete that faces the sky: stains, cracks, rain and what the gutter collects. Place is the world in meters.
-// Silt rises from 0 at the edge of the road to 1 at the curb, falls again up the face of the curb and is 0 everywhere else.
-float Cloud = max(Marks.b, 0.40); // The oil drops stay on the road.
-float Shade = lerp(1.0, (1.0 + 0.95 * (Cloud - 0.5)) * (1.0 - 0.22 * Marks.g), Level);
+// Concrete that faces the sky: stains, cracks, rain and what the gutter collects.
+// Silt rises from 0 at the edge of the road to 1 at the curb and falls again up the face of the curb. It also rises toward a wall.
+float Shade = lerp(1.0, (1.0 + 0.95 * (Cloud - 0.5)) * (1.0 - 0.22 * Crack), Level);
 float3 Slab = Base * Shade * (1.0 - 0.42 * Wet * Level);
 float Gloss = Rough * (1.0 - 0.45 * Wet * Level);
-float Bare = 1.0;
+// Rain fills the low spots of a forecourt.
+Low *= Wet;
+Slab *= 1.0 - 0.30 * Low;
+Gloss = lerp(Gloss, 0.13, Low);
+float Bare = 1.0 - 0.9 * Low;
 float Drift = Silt + 2.0 * (Cloud - 0.5);
 float Sharp = max(fwidth(Drift), 0.02);
 float Pixel = max(length(ddx(Place)), length(ddy(Place)));
@@ -25,7 +28,7 @@ float Pixel = max(length(ddx(Place)), length(ddy(Place)));
     float Pool = Wet * saturate(0.5 + (Drift - 0.52) / Sharp);
     Slab *= 1.0 - 0.45 * Pool;
     Gloss = lerp(Gloss, 0.11, Pool); // Any smoother and the engine traces a single coarse ray.
-    Bare = 1.0 - Pool;
+    Bare *= 1.0 - Pool;
 
     // Leaves of 6 cm lie where the water left them. From afar only their color remains.
     float Seen = saturate(2.0 - Pixel / 0.022);
@@ -59,5 +62,6 @@ float Pixel = max(length(ddx(Place)), length(ddy(Place)));
     Slab = lerp(Slab, Leaves * lerp(1.0, 0.55, Wet), Cover);
     Gloss = lerp(Gloss, lerp(0.75, 0.28, Wet), Cover);
 }
-Finish = float2(Gloss, Bare);
+Finish = Gloss;
+Bump = normalize(float3(Bump.xy * Bare, Bump.z));
 return Slab;

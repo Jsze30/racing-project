@@ -18,7 +18,7 @@ struct LitTile {
     std::vector<Piece> pieces; // Some lie in the cells around it.
     std::vector<Lamp> lamps;
 };
-std::shared_ptr<const LitTile> litTile(const Mesh& mesh,std::span<const Lamp> lamps,int x,int y);
+std::shared_ptr<const LitTile> litTile(std::span<const Mesh> parts,std::span<const Lamp> lamps,int x,int y);
 
 struct SkyLight {
     V3 sun{0,0,1},direct{}; // Toward the sun or moon, and what a surface facing it gets, in lux.

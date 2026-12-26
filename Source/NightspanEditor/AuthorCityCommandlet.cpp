@@ -48,6 +48,7 @@
 #include "Materials/MaterialExpressionShadowReplace.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTextureObject.h"
+#include "Materials/MaterialExpressionTextureObjectParameter.h"
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #include "Materials/MaterialExpressionTime.h"
@@ -56,6 +57,7 @@
 #include "Materials/MaterialExpressionUtils.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionVertexColor.h"
+#include "Materials/MaterialExpressionVertexInterpolator.h"
 #include "Materials/MaterialExpressionVertexNormalWS.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
 #include "Materials/MaterialInstanceConstant.h"
@@ -98,7 +100,8 @@ constexpr TileRecipe Tiles[] = {
 
 // The photographed walls, in the order of night::Cover.
 constexpr const TCHAR* Covers[] = {TEXT("OldBrick"), TEXT("Brick"), TEXT("PaintedBrick"), TEXT("Block"), TEXT("Stone"),
-                                   TEXT("Tile"), TEXT("Plaster"), TEXT("Cast"), TEXT("Sheet")};
+                                   TEXT("Tile"), TEXT("Plaster"), TEXT("Cast"), TEXT("Sheet"),
+                                   TEXT("Setts"), TEXT("Flags"), TEXT("Slabs"), TEXT("Pavers")};
 static_assert(UE_ARRAY_COUNT(Covers) == int32(night::Cover::Count));
 
 constexpr float InkThreshold = .36f;
@@ -739,13 +742,34 @@ public:
         return Sway;
     }
 
+    // Moves every vertex of the crowd to its place. Returns which way the surface faces there.
+    Expr* Walker(UTexture2D* Any) {
+        auto* Walk = FileShader(TEXT("Walker.ush"));
+        ShaderInput(Walk, TEXT("Sheet"), UV(0));
+        ShaderInput(Walk, TEXT("Light"), UV(2));
+        for (const TCHAR* Name : {TEXT("People"), TEXT("Poses")}) {
+            auto* Object = Node<UMaterialExpressionTextureObjectParameter>();
+            Object->ParameterName = Name;
+            Object->Texture = Any; // The game brings its own.
+            Object->SamplerType = MaterialExpressionUtils::GetSamplerTypeForTexture(Any);
+            ShaderInput(Walk, Name, Object);
+        }
+        ShaderOutput(Walk, TEXT("Facing"), CMOT_Float3);
+        Output(MP_WorldPositionOffset, Walk);
+        auto* Across = Node<UMaterialExpressionVertexInterpolator>();
+        Across->Input.Connect(1, Walk);
+        auto* Unit = Node<UMaterialExpressionNormalize>();
+        Unit->VectorInput.Connect(0, Across);
+        return Unit;
+    }
+
     // The same picture at another size, turned by a 3-4-5 triangle.
-    Expr* Turned(float Factor) {
+    Expr* Turned(float Factor, Expr* Coord = nullptr) {
         auto* Turn = Node<UMaterialExpressionCustom>();
         Turn->Description = TEXT("Turned");
         Turn->OutputType = CMOT_Float2;
         Turn->Inputs.Reset();
-        ShaderInput(Turn,TEXT("Coord"),UV(0));
+        ShaderInput(Turn,TEXT("Coord"),Coord ? Coord : UV(0));
         Turn->Code = FString::Printf(TEXT("return %f*float2(dot(Coord,float2(.8,-.6)),dot(Coord,float2(.6,.8)));"),Factor);
         return Turn;
     }
@@ -757,7 +781,7 @@ public:
     }
 
     // The sky and the street in lacquer and glass, with the even light of the sky on the color below.
-    Expr* Mirror(const Mirrors& Reflected, Expr* Color, Expr* Coat, Expr* Finish, Expr* Metal, Expr* Open) {
+    Expr* Mirror(const Mirrors& Reflected, Expr* Color, Expr* Coat, Expr* Share, Expr* Finish, Expr* Metal, Expr* Open) {
         auto* Shader = Node<UMaterialExpressionCustom>();
         Shader->Description = TEXT("Mirror");
         Shader->OutputType = CMOT_Float3;
@@ -771,14 +795,12 @@ public:
         ShaderInput(Shader, TEXT("ToEye"), Node<UMaterialExpressionCameraVectorWS>());
         ShaderInput(Shader, TEXT("Color"), Color);
         ShaderInput(Shader, TEXT("Coat"), Coat);
+        ShaderInput(Shader, TEXT("Share"), Share);
         ShaderInput(Shader, TEXT("Finish"), Finish);
         ShaderInput(Shader, TEXT("Metal"), Metal);
         ShaderInput(Shader, TEXT("Open"), Open);
         for (const auto& [Name, Texture] : {std::pair{TEXT("SkyMirror"), Reflected.Sky}, std::pair{TEXT("StreetMirror"), Reflected.Street}}) {
-            auto* Object = Node<UMaterialExpressionTextureObject>();
-            Object->Texture = Texture;
-            Object->SamplerType = MaterialExpressionUtils::GetSamplerTypeForTexture(Texture);
-            ShaderInput(Shader, Name, Object);
+            ShaderInput(Shader, Name, Texture);
         }
         for (const TCHAR* Name : {TEXT("Street"), TEXT("Air")}) {
             auto* Parameter = Node<UMaterialExpressionCollectionParameter>();
@@ -791,7 +813,7 @@ public:
     }
 
     // Color of the light that the surroundings throw back, and in alpha how much of the sky is in view. See NSSurroundings.h.
-    Expr* Surroundings(TConstArrayView<UVolumeTexture*> Light) {
+    Expr* Surroundings(TConstArrayView<UVolumeTexture*> Light, Expr* Facing) {
         auto* Size = Node<UMaterialExpressionConstant3Vector>();
         Size->Constant = FLinearColor(1.f/(100*night::LightAcross*night::LightStep), 1.f/(100*night::LightAcross*night::LightStep),
                                       1.f/(100*night::LightUp*night::LightStep));
@@ -806,13 +828,8 @@ public:
         ShaderInput(Field, TEXT("Place"), Repeat);
         ShaderInput(Field, TEXT("Size"), Size);
         ShaderInput(Field, TEXT("Near"), Near);
-        ShaderInput(Field, TEXT("Facing"), Node<UMaterialExpressionVertexNormalWS>());
-        for (int32 Index = 0; Index < Light.Num(); ++Index) {
-            auto* Object = Node<UMaterialExpressionTextureObject>();
-            Object->Texture = Light[Index];
-            Object->SamplerType = MaterialExpressionUtils::GetSamplerTypeForTexture(Light[Index]);
-            ShaderInput(Field, LightNames[Index], Object);
-        }
+        ShaderInput(Field, TEXT("Facing"), Facing ? Facing : Node<UMaterialExpressionVertexNormalWS>());
+        for (int32 Index = 0; Index < Light.Num(); ++Index) ShaderInput(Field, LightNames[Index], Light[Index]);
         Field->Code = FString::Printf(
             // Off the surface, and higher over the ground, where awnings and parked things crowd a point.
             TEXT("float3 At = Place + Facing * Size * (%f * (0.5 + 0.4 * saturate(Facing.z)));\n")
@@ -871,6 +888,13 @@ public:
         Pin.Input.Connect(0,Value);
     }
 
+    void ShaderInput(UMaterialExpressionCustom* Shader, FName Name, UTexture* Map) {
+        auto* Object = Node<UMaterialExpressionTextureObject>();
+        Object->Texture = Map;
+        Object->SamplerType = MaterialExpressionUtils::GetSamplerTypeForTexture(Map);
+        ShaderInput(Shader, Name, Object);
+    }
+
     void ShaderOutput(UMaterialExpressionCustom* Shader, FName Name, ECustomMaterialOutputType Type) {
         auto& Pin = Shader->AdditionalOutputs.AddDefaulted_GetRef();
         Pin.OutputName = Name;
@@ -888,22 +912,33 @@ public:
         return Mask;
     }
 
-    // Puts the photographed walls in front of a shader. Housing asks for the piers between apartment windows.
-    void WallInputs(UMaterialExpressionCustom* Shader, bool Housing) {
-        FString Code = FString::Printf(TEXT("#undef HOUSING\n#define HOUSING %d\nconst float4 Walls[%d] = {"), Housing ? 1 : 0, int32(UE_ARRAY_COUNT(Covers)));
+    // Hands a shader the photographs of every Cover, and in front of its code their mean colors and sizes.
+    void Photographs(UMaterialExpressionCustom* Shader) {
+        FString Code = FString::Printf(TEXT("const float4 Walls[%d] = {"), int32(UE_ARRAY_COUNT(Covers)));
         for (const night::CoverLook& Look : night::CoverLooks) {
             const FLinearColor Mean = FLinearColor::FromSRGBColor(FColor((Look.color >> 16) & 255, (Look.color >> 8) & 255, Look.color & 255));
             Code += FString::Printf(TEXT("float4(%f, %f, %f, %f), "), Mean.R, Mean.G, Mean.B, Look.size);
         }
-        Code += TEXT("};\n#undef SampleWall\n#define SampleWall(Map, At) Map.SampleBias(Map##Sampler, At, View.MaterialTextureMipBias)\n");
-        Shader->Code = Code + ShaderFile(TEXT("Wall.ush")) + Shader->Code;
+        Shader->Code = Code + TEXT("};\n") + Shader->Code;
+        for (const TCHAR* Name : {TEXT("WallColor"), TEXT("WallBump")})
+            ShaderInput(Shader, Name, FindObjectChecked<UTexture2DArray>(nullptr, *FString::Printf(TEXT("/Game/Generated/T_NS_%s.T_NS_%s"), Name, Name)));
+    }
+
+    void Bump(Expr* Source, int32 Pin) {
+        auto* Mask = Node<UMaterialExpressionComponentMask>();
+        Mask->Input.Connect(Pin, Source);
+        Mask->R = Mask->G = Mask->B = true;
+        Mask->A = false;
+        Output(MP_Normal, Mask);
+    }
+
+    // Puts the photographed walls in front of a shader. Housing asks for the piers between apartment windows.
+    void WallInputs(UMaterialExpressionCustom* Shader, bool Housing) {
+        Shader->Code = FString::Printf(TEXT("#undef HOUSING\n#define HOUSING %d\n"), Housing ? 1 : 0) +
+                       TEXT("#undef SampleWall\n#define SampleWall(Map, At) Map.SampleBias(Map##Sampler, At, View.MaterialTextureMipBias)\n") +
+                       ShaderFile(TEXT("Wall.ush")) + Shader->Code;
         ShaderInput(Shader, TEXT("Shelter"), Channel(UV(2), true));
-        for (const TCHAR* Name : {TEXT("WallColor"), TEXT("WallBump")}) {
-            auto* Map = Node<UMaterialExpressionTextureObject>();
-            Map->Texture = FindObjectChecked<UTexture2DArray>(nullptr, *FString::Printf(TEXT("/Game/Generated/T_NS_%s.T_NS_%s"), Name, Name));
-            Map->SamplerType = MaterialExpressionUtils::GetSamplerTypeForTexture(Map->Texture);
-            ShaderInput(Shader, Name, Map);
-        }
+        Photographs(Shader);
     }
 
     Expr* Wall(Expr* Tint, Expr*& Roughness, Expr*& Cavity) {
@@ -922,19 +957,15 @@ public:
         ShaderInput(Shader, TEXT("Rain"), Rain);
         ShaderOutput(Shader, TEXT("Finish"), CMOT_Float2);
         ShaderOutput(Shader, TEXT("Bump"), CMOT_Float3);
-        auto* Bump = Node<UMaterialExpressionComponentMask>();
-        Bump->Input.Connect(2, Shader);
-        Bump->R = Bump->G = Bump->B = true;
-        Bump->A = false;
-        Output(MP_Normal, Bump);
+        Bump(Shader, 2);
         Roughness = Component(Shader, 1, 0);
         Cavity = Component(Shader, 1, 1);
         return Shader;
     }
 
     // Offices take their grain from a photograph, apartments stand between photographed walls, which alone take the tint.
-    Expr* Facade(Expr* Tint, UTexture2D* Schedule, Expr* Grain, Expr* Relief, Expr* FineNormal,
-                 Expr*& Emission, Expr*& Roughness, Expr*& Metallic, Expr*& Cavity) {
+    Expr* Facade(Expr* Tint, UTexture2D* Schedule, Expr* Grain, Expr* Relief, Expr* FineNormal, UTexture* Sky, Expr* Around,
+                 Expr*& Emission, Expr*& Roughness, Expr*& Metallic, Expr*& Cavity, Expr*& Glazed) {
         const bool Housing = !Grain;
         auto* Shader = WindowShader(TEXT("Facade.ush"));
         if (Housing) {
@@ -964,12 +995,8 @@ public:
         Light->ConstMipValue = 0;
         ShaderInput(Shader,TEXT("RoomPower"),Channel(Light));
         ShaderInput(Shader,TEXT("IntegratedPower"),Channel(Sample(Schedule,UV(0))));
-        for (const TCHAR* Name : {TEXT("WindowLight"),TEXT("WindowFinish"),TEXT("WindowNormal")}) {
-            auto& Pin = Shader->AdditionalOutputs.AddDefaulted_GetRef();
-            Pin.OutputName = Name;
-            Pin.OutputType = CMOT_Float3;
-        }
-        Shader->RebuildOutputs();
+        for (const TCHAR* Name : {TEXT("WindowLight"),TEXT("WindowFinish"),TEXT("WindowNormal"),TEXT("WindowGlass")})
+            ShaderOutput(Shader,Name,CMOT_Float3);
         auto Components = [&](int32 Index, bool R, bool G, bool B) {
             auto* Mask = Node<UMaterialExpressionComponentMask>();
             Mask->Input.Connect(Index,Shader);
@@ -983,9 +1010,22 @@ public:
         Roughness = Add(Scale(Roughness,.26f),Scale(Components(2,true,false,false),.74f));
         Metallic = Add(Scale(Metallic,.45f),Scale(Components(2,false,true,false),.55f));
         Cavity = Components(2,false,false,true);
+        Glazed = Components(4,false,false,true);
         Output(MP_Normal,Components(3,true,true,true));
-        if (Housing) return Shader;
-        return Multiply(Tint,Shader);
+
+        // Coated office glass throws back more than the windows of a flat.
+        Expr* Base = Housing ? static_cast<Expr*>(Shader) : Multiply(Tint,Shader);
+        auto* Panes = WindowShader(TEXT("Panes.ush"));
+        Panes->OutputType = CMOT_Float4;
+        Panes->Code = (Housing ? TEXT("const float Still = .11; const float2 Bays = float2(16,12);\n") :
+                                 TEXT("const float Still = .22; const float2 Bays = 40;\n")) + Panes->Code;
+        ShaderInput(Panes,TEXT("Glass"),Components(4,true,true,true));
+        ShaderInput(Panes,TEXT("Color"),Base);
+        ShaderInput(Panes,TEXT("Around"),Around);
+        ShaderInput(Panes,TEXT("SkyMirror"),Sky);
+        Expr* Behind = Offset(Scale(Mask(Panes,false),-1.f),1.f);
+        Emission = Add(Multiply(Emission,Behind),Mask(Panes,true));
+        return Multiply(Base,Behind);
     }
 
     Expr* Wetness() {
@@ -993,6 +1033,19 @@ public:
         Rain->ParameterName = TEXT("RoadWetness");
         Rain->DefaultValue = 1;
         return Multiply(Rain, Offset(Scale(Channel(UV(2), true), -1.f), 1.f));
+    }
+
+    // The slabs of sidewalks and forecourts count something else in their corners, so their photo lies over the world.
+    Expr* Grounded(Expr* Metallic) {
+        auto* Coord = Node<UMaterialExpressionCustom>();
+        Coord->Description = TEXT("Photo of the concrete");
+        Coord->OutputType = CMOT_Float2;
+        Coord->Inputs.Reset();
+        ShaderInput(Coord, TEXT("Metal"), Metallic);
+        ShaderInput(Coord, TEXT("Place"), Meters());
+        ShaderInput(Coord, TEXT("Corner"), UV(0));
+        Coord->Code = TEXT("return Metal < -1.5 ? Place / 2.4 : Corner;");
+        return Coord;
     }
 
     Expr* Meters() {
@@ -1034,12 +1087,7 @@ public:
         const std::pair<const TCHAR*, const TCHAR*> Maps[] = {
             {TEXT("ColorMap"), TEXT("Asphalt_Color")}, {TEXT("RoughMap"), TEXT("Asphalt_Roughness")},
             {TEXT("NormalMap"), TEXT("Asphalt_Normal")}, {TEXT("OcclusionMap"), TEXT("Asphalt_AO")}, {TEXT("WearMap"), TEXT("RoadWear")}};
-        for (const auto& [Pin, Name] : Maps) {
-            auto* Map = Node<UMaterialExpressionTextureObject>();
-            Map->Texture = Textures.FindChecked(Name);
-            Map->SamplerType = MaterialExpressionUtils::GetSamplerTypeForTexture(Map->Texture);
-            ShaderInput(Shader, Pin, Map);
-        }
+        for (const auto& [Pin, Name] : Maps) ShaderInput(Shader, Pin, Textures.FindChecked(Name));
         ShaderOutput(Shader, TEXT("Surface"), CMOT_Float2);
         ShaderOutput(Shader, TEXT("Bump"), CMOT_Float3);
         Roughness = Component(Shader, 1, 0);
@@ -1061,20 +1109,27 @@ public:
         return Saturate(Offset(Scale(Up, 5.f), -4.f));
     }
 
-    // Color and finish of concrete that faces the sky. The gutters carry their silt as negative metal, see channel()
-    // in NSRoadMesh.cpp. Relief tells how much of the grain is left under water.
-    Expr* Slab(const TMap<FString, UTexture2D*>& Textures, Expr* Base, Expr* Wet, Expr* Metallic, Expr*& Roughness, Expr*& Relief) {
+    // Color, finish and normal of concrete. Metal tells what kind of ground it is, see NSMesh.h.
+    Expr* Slab(const TMap<FString, UTexture2D*>& Textures, Expr* Tint, Expr* Base, Expr* Grain, Expr* Fine, Expr* Wet, Expr* Metallic,
+               Expr*& Roughness) {
         auto* Shader = FileShader(TEXT("Slab.ush"));
+        Shader->Code = ShaderFile(TEXT("Paving.ush")) + Shader->Code;
+        Photographs(Shader);
+        ShaderInput(Shader, TEXT("Tint"), Tint);
+        ShaderInput(Shader, TEXT("Grain"), Grain);
+        ShaderInput(Shader, TEXT("Fine"), Fine);
         ShaderInput(Shader, TEXT("Base"), Base);
         ShaderInput(Shader, TEXT("Rough"), Roughness);
         ShaderInput(Shader, TEXT("Wet"), Wet);
         ShaderInput(Shader, TEXT("Level"), Level());
-        ShaderInput(Shader, TEXT("Silt"), Saturate(Scale(Metallic, -1.f)));
+        ShaderInput(Shader, TEXT("Metal"), Metallic);
         ShaderInput(Shader, TEXT("Place"), Meters());
+        ShaderInput(Shader, TEXT("Count"), UV(0));
         ShaderInput(Shader, TEXT("Marks"), Marks(Textures));
-        ShaderOutput(Shader, TEXT("Finish"), CMOT_Float2);
+        ShaderOutput(Shader, TEXT("Finish"), CMOT_Float1);
+        ShaderOutput(Shader, TEXT("Bump"), CMOT_Float3);
+        Bump(Shader, 2);
         Roughness = Component(Shader, 1, 0);
-        Relief = Component(Shader, 1, 1);
         return Shader;
     }
 
@@ -1209,7 +1264,7 @@ bool BuildGhost(UMaterial* Material) {
 }
 
 bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTexture2D*>& Textures, TConstArrayView<UVolumeTexture*> Light,
-                   const Mirrors& Reflected) {
+                   const Mirrors& Reflected, bool Walks = false) {
     const bool Letters = Slot == Surface::Letters;
     const bool Foliage = Slot == Surface::Foliage;
     const bool Spill = Slot == Surface::Spill;
@@ -1235,6 +1290,8 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
     Material->OpacityMaskClipValue = InkThreshold;
 
     MaterialGraph G(Material);
+    Expr* Facing = Walks ? G.Walker(Textures.FindChecked(TEXT("Torn"))) : nullptr;
+    Material->bTangentSpaceNormal = !Walks;
     auto* Tint = G.Node<UMaterialExpressionPower>();
     Tint->Base.Connect(0, G.Node<UMaterialExpressionVertexColor>());
     Tint->ConstExponent = 2.2f;
@@ -1278,6 +1335,8 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
         Expr* Metallic = G.Channel(Finish, true);
         Expr* Base = Tint;
         Expr* Cavity = nullptr;
+        Expr* Glazed = nullptr; // How much of a wall is glass, which brings its own light of the sky.
+        Expr* Around = G.Surroundings(Light, Facing);
         if (Foliage) {
             auto* Bough = G.Sample(Textures.FindChecked(TEXT("Foliage")), G.UV(0));
             G.Output(MP_OpacityMask, G.Feathered(Bough));
@@ -1305,8 +1364,8 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
             Base = G.Wall(Tint, Roughness, Cavity);
             Emission = G.Multiply(Base, Intensity);
         } else if (Slot == Surface::FacadeA) {
-            Base = G.Facade(Tint, Textures.FindChecked(TEXT("FacadeA_Windows")), nullptr, nullptr, nullptr,
-                            Emission, Roughness, Metallic, Cavity);
+            Base = G.Facade(Tint, Textures.FindChecked(TEXT("FacadeA_Windows")), nullptr, nullptr, nullptr, Reflected.Sky, Around,
+                            Emission, Roughness, Metallic, Cavity, Glazed);
         }
         for (const TileRecipe& Tile : Tiles) {
             if (Slot != Tile.Slot) continue;
@@ -1317,7 +1376,7 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
                 break;
             }
             const FString Stem(Tile.Stem);
-            Expr* Coord = G.UV(0);
+            Expr* Coord = Slot==Surface::Concrete ? G.Grounded(Metallic) : G.UV(0);
             const bool Facade = Slot==Surface::FacadeB;
             Expr* Height = nullptr;
             if (UTexture2D* Texture = Textures.FindRef(Stem + TEXT("_Height"))) {
@@ -1334,7 +1393,7 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
             // From afar a hillside of 3 m tiles turns into a net. Blend them into a 26 m
             // cut that still meets itself at every 128 m cell boundary. For rock that cut shows a whole mountainside.
             const bool Ground = Slot==Surface::Rock || Slot==Surface::Concrete;
-            Expr* Broad = Ground ? G.Turned(Slot==Surface::Rock ? 1.f/10 : 5.f/32) : nullptr;
+            Expr* Broad = Ground ? G.Turned(Slot==Surface::Rock ? 1.f/10 : 5.f/32, Coord) : nullptr;
             Expr* Distance = Ground ? G.Afar(20,90) : nullptr;
             auto Read = [&](UTexture2D* Texture) -> Expr* {
                 Expr* Near = G.Sample(Texture,Coord);
@@ -1375,7 +1434,7 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
             if (Facade) {
                 check(Height);
                 UTexture2D* Schedule = Textures.FindChecked(Stem + TEXT("_Windows"));
-                Base = G.Facade(Tint, Schedule, Grain, Height, Normal, Emission, Roughness, Metallic, Cavity);
+                Base = G.Facade(Tint, Schedule, Grain, Height, Normal, Reflected.Sky, Around, Emission, Roughness, Metallic, Cavity, Glazed);
                 break;
             }
             Base = G.Saturate(G.Multiply(Tint, G.Offset(G.Scale(Color, Tile.ColorGain), Tile.ColorFloor)));
@@ -1386,7 +1445,11 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
             Roughness = G.Add(Roughness, G.Scale(G.Offset(Grain, -Tile.MeanRoughness), Tile.RoughnessGain));
 
             Expr* Wet = Slot == Surface::Marking || Slot == Surface::Concrete ? G.Wetness() : nullptr;
-            Expr* Relief = nullptr;
+            if (Slot == Surface::Concrete) {
+                Base = G.Slab(Textures, Tint, Base, Grain, Normal, Wet, Metallic, Roughness);
+                Metallic = G.Saturate(Metallic);
+                break;
+            }
             if (Slot == Surface::Marking) {
                 // Match the road's 4 m projection. Exposed aggregate and cracks
                 // interrupt the pigment and its return, fading out in coarse mips.
@@ -1406,11 +1469,8 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
                 Roughness = G.Blend(G.Offset(G.Scale(Roughness,.55f), .36f), Roughness, Wet);
                 Base = G.Multiply(Base, Coverage);
                 Emission = G.Multiply(Emission, Coverage);
-            } else if (Slot == Surface::Concrete) {
-                Base = G.Slab(Textures, Base, Wet, Metallic, Roughness, Relief);
-                Metallic = G.Saturate(Metallic);
             }
-            G.Output(MP_Normal, G.Normal(Normal, Tile.NormalStrength, Relief));
+            G.Output(MP_Normal, G.Normal(Normal, Tile.NormalStrength));
             break;
         }
         if (Slot == Surface::Water) {
@@ -1426,12 +1486,13 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
             BaseOffset->DefaultValue = 0.f;
             Roughness = G.Add(Roughness, BaseOffset);
         }
-        Expr* Around = G.Surroundings(Light);
+        if (Facing) G.Output(MP_Normal, Facing);
         Expr* View = G.Mask(Around, false);
         const bool Mirrored = Paint || Pane || Slot == Surface::Glass;
+        Expr* Share = G.Offset(G.Scale(Metallic, Paint ? .1f : 0.f), Paint ? .62f : 1.f); // Of the coat, for lamps and mirror image alike.
         if (Mirrored) {
             Expr* Coat = Paint ? G.Scale(G.Channel(Finish), .55f) : Roughness;
-            Emission = G.Add(Emission, G.Mirror(Reflected, Base, Coat, Roughness, Metallic, View));
+            Emission = G.Add(Emission, G.Mirror(Reflected, Base, Coat, Share, Roughness, Metallic, View));
             // The engine would add its own even hemisphere to that.
             auto* None = G.Node<UMaterialExpressionConstant>();
             None->R = 0.f;
@@ -1442,7 +1503,7 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
             Expr* Outside = G.Saturate(G.Node<UMaterialExpressionTwoSidedSign>());
             Base = G.Multiply(Base, G.Offset(G.Scale(Outside, .96f), .04f));
             Emission = G.Multiply(Emission, Outside);
-            G.Output(MP_CustomData0, G.Multiply(Outside, G.Offset(G.Scale(Metallic, .1f), .62f)));
+            G.Output(MP_CustomData0, G.Multiply(Outside, Share));
             G.Output(MP_CustomData1, G.Scale(G.Channel(Finish), .55f));
             Roughness = G.Offset(G.Multiply(Outside, G.Offset(Roughness, -.9f)), .9f);
             Metallic = G.Multiply(Metallic, Outside);
@@ -1463,6 +1524,7 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
             View = G.Multiply(Cavity, View);
             Returned = G.Multiply(Cavity, Returned);
         }
+        if (Glazed) View = G.Multiply(View, G.Offset(G.Scale(Glazed, -1.f), 1.f));
         G.Output(MP_AmbientOcclusion, View);
         Emission = G.Add(Emission, Returned);
         if (!Pane) Emission = G.Divide(Emission, G.Offset(G.Scale(G.Saturate(View), night::HiddenShare), 1.f - night::HiddenShare));
@@ -1578,6 +1640,11 @@ int32 UAuthorCityCommandlet::Main(const FString&) {
         UMaterial* Material = OpenAsset<UMaterial>(FString::Printf(TEXT("M_NS_%d"), Index));
         if (!Material || !BuildMaterial(Material, static_cast<Surface>(Index), Textures, Light, Reflected)) return 1;
         Assets.Add(Material);
+        if (static_cast<Surface>(Index) == Surface::Plain || static_cast<Surface>(Index) == Surface::Shade) {
+            UMaterial* Walker = OpenAsset<UMaterial>(FString::Printf(TEXT("M_NS_Walk_%d"), Index));
+            if (!Walker || !BuildMaterial(Walker, static_cast<Surface>(Index), Textures, Light, Reflected, true)) return 1;
+            Assets.Add(Walker);
+        }
         if (!OnCars(static_cast<Surface>(Index))) continue;
         auto* Thin = OpenAsset<UMaterialInstanceConstant>(FString::Printf(TEXT("M_NS_Thin_%d"), Index));
         if (!Thin) return 1;

@@ -1050,7 +1050,7 @@ void noseBadge(Geo g,float side) {
 
 // The original fleet plate shares its stamped face with the lamp housings
 // and bolt heads in the moving mesh. The carrier seats deep in the recess.
-void fleetPlate(Geo g) {
+void fleetPlate(Geo g,std::string_view code) {
     // Curve the surround out from the stamping and over the enamel edge.
     auto panel = [](float u,float v,float depth,float inset) {
         float chamfer = .012f*smooth(.37f,.50f,std::abs(v-.5f));
@@ -1077,7 +1077,7 @@ void fleetPlate(Geo g) {
         });
     }
     g.text({-.002f,0,.041f},{0,1,0},Up,"PORT SABLE",.029f,lit(0x9ad8e3,1.1f));
-    g.text({-.002f,0,-.018f},{0,1,0},Up,"PS 02",.086f,lit(0xffefd4,1.55f),.66f);
+    g.text({-.002f,0,-.018f},{0,1,0},Up,code,.086f,lit(0xffefd4,1.55f),.66f);
 }
 
 void batteryGuard(Geo g,float side) {
@@ -1194,7 +1194,7 @@ void alba(Geo g,const Spec& s,Mesh* hood) {
         batteryGuard(g,side);
         mirror(g,side,paint);
     }
-    fleetPlate(g.local({-2.406f,0,.531f}));
+    fleetPlate(g.local({-2.406f,0,.531f}),s.registration);
     g.text({-2.416f,0,.742f},{0,1,0},Up,"A L B A",.062f,Mat{0xeee1c5,.26f,.64f,.34f},.88f);
 }
 

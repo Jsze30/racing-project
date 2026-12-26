@@ -241,13 +241,13 @@ static void storeys(Geo g,V2 size,float lo,float hi,Mat wall,unsigned seed,int d
     // continuous where the upper suites switch colour temperature.
     bool warm=plan.index(apartments ? 3 : 2)!=0;
     bool busy=plan.index(2)!=0;
-    RGB suite=warm ? 0xffd5a0 : 0xb5e2ff;
+    RGB suite=warm ? 0xefdcc2 : 0xb5e2ff;
     float occupancy=busy ? 1.48f : .42f;
     Mat lowerLease=wall;
     if (!apartments) {
         // Keep one lighting scheme around the corners of each office bank.
         // The main floors carry more of the district tint than the suites.
-        lowerLease.color=mixColor(wall.color,warm ? 0xc5dcec : 0xffcf9e,plan.range(.07f,.47f));
+        lowerLease.color=mixColor(wall.color,warm ? 0xc5dcec : 0xefdac0,plan.range(.07f,.47f));
         occupancy=busy ? plan.range(1.06f,1.29f) : plan.range(.52f,.74f);
     }
     for (int i=0;i<4;++i) {
@@ -761,9 +761,9 @@ static Mat districtLight(Zone zone,Rng& rng) {
 static RGB windowTint(Zone zone,bool housing,float mix) {
     if (housing) return mixColor(0xffc38a,0xffebcd,mix);
     if (zone==Zone::Helix) return mixColor(0x97d9df,0xe2e6fa,mix);
-    if (zone==Zone::Crown) return mixColor(0xc0d7f0,0xffc486,mix);
-    if (zone==Zone::Kiln) return mixColor(0xffd8ad,0xff9c69,mix);
-    return mixColor(0xafaed7,0xffbd87,mix);
+    if (zone==Zone::Crown) return mixColor(0xc0d7f0,0xecdcc6,mix);
+    if (zone==Zone::Kiln) return mixColor(0xf2dfc6,0xe6bfa2,mix);
+    return mixColor(0xb8c0d9,0xeedbc8,mix);
 }
 
 static void roofPlant(Geo g,V2 size,float rise,int detail) {
@@ -903,7 +903,7 @@ static void backTower(Geo g,const Lot& lot,int detail,float roadHeight) {
     V2 rim=roof;
     if (step) {
         Mat upper=glazing;
-        upper.color=mixColor(hue,form==0 ? 0xffbd80 : 0xe3edff,.52f);
+        upper.color=mixColor(hue,form==0 ? 0xefd6ba : 0xe3edff,.52f);
         upper.glow*=form==0 ? 1.35f : 1.13f;
         bool taper=h>107 && h-split>16 && (form!=3 || (lot.seed&4));
         if (taper) shoulder-=std::min({(h-split)*.55f,roof.x*1.16f,36.f});

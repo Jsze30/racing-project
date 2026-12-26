@@ -164,10 +164,11 @@ const Mesh& heavyWheel(Hub kind,int detail) {
         const V2 back[]{{r,-wide},{.001f,-wide}}; // Seen below the other side of the vehicle.
         lathe(g,back,10,Tire);
         if (detail) {
-            const V2 simple[]{{r,-.01f},{r,-wide}}, face[]{{rim,-.01f},{r,-.01f}}, disc[]{{.001f,-.05f},{rim,-.01f}};
+            const V2 simple[]{{r,-.01f},{r,-wide}}, face[]{{rim,-.01f},{r,-.01f}}, disc[]{{.40f*rim,-.05f},{rim,-.01f}}, hub[]{{.001f,-.05f},{.40f*rim,-.05f}};
             lathe(g,simple,10,Tire);
             lathe(g,face,10,Tire);
-            lathe(g,disc,10,steel(0x74797c,.5f));
+            lathe(g,disc,10,steel(kind==Hub::Trailer ? 0x7c8184 : 0x90969a,.48f));
+            lathe(g,hub,5,Frame);
             return;
         }
         const int sides=kind==Hub::Trailer ? 16 : 20;
@@ -193,7 +194,18 @@ const Mesh& heavyWheel(Hub kind,int detail) {
     return wheels[i][k];
 }
 void axle(Geo g,float x,float z,float half,Hub kind,int detail) {
-    if (detail>1) return;
+    if (detail>1) {
+        // Flat on the wall, which has no opening here.
+        for (float s:{1.f,-1.f}) for (const auto& [r,out,m]:{std::tuple{z,.040f,Tire},std::tuple{.6f*z,.055f,steel(0x90969a,.48f)}}) {
+            const auto first=std::uint32_t(g.mesh.vertices.size());
+            for (std::uint32_t k=0;k<8;++k) {
+                const V2 d=dir(Tau*(float(k)+.5f)/8)*r;
+                g.vertex({x+s*d.x,s*(half+out),z+d.y},{0,s,0},{},m);
+                if (k>1) g.face(first,first+k-1,first+k);
+            }
+        }
+        return;
+    }
     Mesh wheel=heavyWheel(kind,detail);
     for (auto& v:wheel.vertices) v.p*=z/(kind==Hub::Steer ? .48f : .50f); // It stands on the road, whatever its size.
     for (float s:{1.f,-1.f}) g.mesh.append(wheel,g.local({x,s*half,z},s>0 ? 0 : Pi).frame);
@@ -201,8 +213,13 @@ void axle(Geo g,float x,float z,float half,Hub kind,int detail) {
 }
 
 // A lamp glass in its ring, on a wall that looks along OUT.
-void roundLamp(Geo g,V3 p,V3 out,float r,Mat lens) {
+void roundLamp(Geo g,V3 p,V3 out,float r,Mat lens,int detail) {
     const Geo at=g.local(p,std::atan2(-out.x,out.y));
+    if (detail) {
+        const float e=.88f*r;
+        plate(at,{-e,.01f,-e},{e,.01f,-e},{e,.01f,e},{-e,.01f,e},{0,9,0},lens);
+        return;
+    }
     const V2 ring[]{{.84f*r,.014f},{r,-.006f}}, dome[]{{.001f,.020f},{.85f*r,.006f}};
     lathe(at,ring,8,Bright);
     lathe(at,dome,8,lens);
@@ -258,7 +275,7 @@ Mesh coach(bool tall,bool lights,int detail) {
     const float high=tall ? 4.18f : 2.90f, head=tall ? 2.14f : 2.36f;
     const Shell b{.nose=0,.tail=-BusLength,.half=BusHalf,.low=.30f,.high=high,.fore=.36f,.aft=.27f,.roll=.20f,.turn=.15f,.lean={tall ? .20f : .14f,.05f},.from=1,.narrow=.03f};
     const auto inside=[&](RGB color,float rough=.7f) {return Mat{color,rough,0,lights ? .20f : .015f};};
-    const Mat pane=detail ? lights ? Mat{0x5a4c39,.16f,.04f,.35f,Surface::Glass} : Smoke : clear(120);
+    const Mat pane=detail>1 ? Mat{0x22333f,.16f,.04f,lights ? .25f : .05f,Surface::Glass} : clear(120);
     // Every row starts at one height along the sides and at another across the nose.
     std::vector<Row> rows;
     if (!detail) rows={
@@ -279,22 +296,21 @@ Mesh coach(bool tall,bool lights,int detail) {
     const float pillar=lerp(b.flat(),b.side(),.50f), rear=b.back()+.4f*b.aft;
     const auto door=[&](int span,float side) {return side>0 && (span==0 || span==3);};
     // Openings for the wheels and gaps between the panels end below the windows, pillars start there.
-    const int waist=detail ? 0 : 5;
+    const int waist=detail ? detail>1 ? 0 : 2 : 5;
     halves(g,[&](Geo h,float side) {
         std::vector<float> at{pillar,pillar+.07f,rear,rear+.05f},low;
-        if (detail) {
-            at.insert(at.end(),{b.at(posts[0]),b.at(posts[6]),b.end()-.88f});
-            if (detail==1 && side>0) for (int k:{1,3,4}) at.push_back(b.at(posts[k]));
-        } else {
-            if (side>0) for (float x:{-.755f,-4.27f}) for (float d:{-.025f,.025f}) at.push_back(b.at(x+d));
+        if (detail>1) at.insert(at.end(),{b.at(posts[0]),b.at(posts[6]),b.end()-.88f});
+        else {
+            if (!detail && side>0) for (float x:{-.755f,-4.27f}) for (float d:{-.025f,.025f}) at.push_back(b.at(x+d));
             low=at;
-            for (float x:{-2.40f,-3.58f,-4.96f,-7.30f}) for (float d:{-.005f,.005f}) low.push_back(b.at(x+d));
+            if (!detail) for (float x:{-2.40f,-3.58f,-4.96f,-7.30f}) for (float d:{-.005f,.005f}) low.push_back(b.at(x+d));
             if (side>0) for (int k:{0,1,3,4}) for (float d:{-.04f,.04f}) low.push_back(b.at(posts[k]+d));
             for (float x:posts) for (float d:{-.04f,.04f}) at.push_back(b.at(x+d));
-            at.push_back(b.end()-.86f); at.push_back(b.end()-.90f);
+            at.push_back(b.end()-.86f);
+            if (!detail) at.push_back(b.end()-.90f);
         }
         const int round=detail ? detail==2 ? 1 : 2 : 5;
-        const auto upper=columns(b,at,detail==1 ? BusAxles : std::span<const Axle>{},round);
+        const auto upper=columns(b,at,{},round);
         const auto lower=waist ? columns(b,low,BusAxles,round) : upper;
         const auto finish=[&](const std::vector<Column>& lines,int i,int j) -> const Mat* {
             const float s=.5f*(lines[i].s+lines[i+1].s), x=b.hub()+b.side()-s;
@@ -307,7 +323,7 @@ Mesh coach(bool tall,bool lights,int detail) {
                 if (r.skin==&Black) return y<.90f && r.side>1 ? &Black : &Second;
                 return glazed ? y<.86f ? &pane : y<.90f ? &Black : &Second : r.skin;
             }
-            const float post=detail ? 0 : .04f;
+            const float post=detail>1 ? 0 : .04f;
             int span=-1;
             for (int k=0;k<6;++k) if (x<posts[k]-post && x>posts[k+1]+post) span=k;
             const bool leaf=detail<2 && span>=0 && door(span,side) && r.side<head-.03f;
@@ -334,18 +350,21 @@ Mesh coach(bool tall,bool lights,int detail) {
     });
     plate(g,{-.3f,-1.2f,.33f},{-.3f,1.2f,.33f},{-8.f,1.2f,.33f},{-8.f,-1.2f,.33f},{-4,0,-9},Hollow);
     if (detail==2) {
-        for (const Axle& w:BusAxles) g.box({w.x,0,.30f},{.80f,2.3f,.60f},Tire);
+        for (const Axle& w:BusAxles) {
+            g.box({w.x,0,.30f},{.80f,2.3f,.60f},Tire);
+            axle(g,w.x,w.z,BusHalf-.03f,Hub::Drive,detail);
+        }
+        if (!tall) plate(g,{-2.7f,-.5f,2.94f},{-2.7f,.5f,2.94f},{-3.9f,.5f,2.94f},{-3.9f,-.5f,2.94f},{-3,0,9},Hollow);
         film(mesh,.3f,b.tail);
         return mesh;
     }
     for (const Axle& w:BusAxles) axle(g,w.x,w.z,BusHalf-.03f,w.x<-3 ? Hub::Drive : Hub::Steer,detail);
-    if (detail) {film(mesh,.3f,b.tail); return mesh;}
     // Lamps: two round ones in front, and a row of three behind.
     for (float s:{1.f,-1.f}) {
         const auto lamp=[&](float along,float z,float r,Mat lens) {
             V3 p=b.point(along,z),n=b.normal(along,z);
             p.y*=s; n.y*=s;
-            roundLamp(g,p,n,r,lens);
+            roundLamp(g,p,n,r,lens,detail);
         };
         lamp(.80f,.745f,.085f,Mirror);
         lamp(.60f,.745f,.075f,Mirror);
@@ -360,7 +379,8 @@ Mesh coach(bool tall,bool lights,int detail) {
         const auto sided=[&](V3 p) {return V3{p.x,s*p.y,p.z};};
         g.beam(sided(root),sided(hand+V3{0,0,.10f}),.035f,.035f,Plastic);
         const Shell shell{.nose=hand.x+.055f,.tail=hand.x-.045f,.half=.105f,.low=hand.z-.36f,.high=hand.z+.06f,.fore=.045f,.aft=.035f,.roll=.03f};
-        hood(g.local({0,s*hand.y,0}),shell,Plastic,1);
+        if (detail) g.box({.5f*(shell.nose+shell.tail),s*hand.y,.5f*(shell.low+shell.high)},{shell.nose-shell.tail,2*shell.half,shell.high-shell.low},Plastic);
+        else hood(g.local({0,s*hand.y,0}),shell,Plastic,1);
         plate(g,{shell.tail-.002f,s*hand.y-.085f,shell.low+.03f},{shell.tail-.002f,s*hand.y+.085f,shell.low+.03f},{shell.tail-.002f,s*hand.y+.085f,shell.high-.04f},{shell.tail-.002f,s*hand.y-.085f,shell.high-.04f},{-9,s*hand.y,hand.z},Mirror);
     }
     // The grille of the engine, with its louvres.
@@ -373,17 +393,17 @@ Mesh coach(bool tall,bool lights,int detail) {
     g.box({b.tail-.03f,0,.44f},{.10f,2.2f,.20f},Plastic);
 
     // Wipers rest across the foot of the windshield.
-    for (float y:{-.72f,.10f}) {
+    if (!detail) for (float y:{-.72f,.10f}) {
         const auto on=[&](float across,float z) {const float s=std::abs(across); V3 p=b.point(s,z)+b.normal(s,z)*.022f; p.y=across; return p;};
         g.beam(on(y,.96f),on(y+.30f,1.13f),.018f,.014f,Black);
         g.beam(on(y-.05f,1.04f),on(y+.62f,1.22f),.022f,.012f,Black);
     }
     for (float s:{1.f,-1.f}) for (float x:{-2.9f,-5.3f,-7.5f}) mark(g,{x,s*(BusHalf+.006f),.80f},{.10f,.045f},TurnLens);
-    if (tall) for (float z:{3.02f}) g.beam({-.16f,-1.05f,z},{-.16f,1.05f,z},.03f,.03f,steel(0xb9c0c4)); // In front of the first row upstairs.
+    if (tall) g.beam({-.16f,-1.05f,3.02f},{-.16f,1.05f,3.02f},.03f,.03f,steel(0xb9c0c4)); // In front of the first row upstairs.
     else {
         // The cooler and the batteries on the roof.
-        hood(g,{.nose=-2.3f,.tail=-4.3f,.half=.86f,.low=2.86f,.high=3.05f,.fore=.16f,.aft=.12f,.roll=.07f,.lean={.10f,.04f},.from=2.87f},Second,3);
-        hood(g,{.nose=-5.0f,.tail=-7.2f,.half=.80f,.low=2.86f,.high=3.03f,.fore=.10f,.aft=.10f,.roll=.05f},Second,2);
+        hood(g,{.nose=-2.3f,.tail=-4.3f,.half=.86f,.low=2.86f,.high=3.05f,.fore=.16f,.aft=.12f,.roll=.07f,.lean={.10f,.04f},.from=2.87f},Second,detail ? 1 : 3);
+        hood(g,{.nose=-5.0f,.tail=-7.2f,.half=.80f,.low=2.86f,.high=3.03f,.fore=.10f,.aft=.10f,.roll=.05f},Second,detail ? 1 : 2);
         plate(g,{-2.7f,-.5f,3.054f},{-2.7f,.5f,3.054f},{-3.9f,.5f,3.054f},{-3.9f,-.5f,3.054f},{-3,0,9},Hollow);
     }
 
@@ -418,10 +438,10 @@ Mesh coach(bool tall,bool lights,int detail) {
             const float low=x<-5 ? z+step : z, foot=low+.40f, head=low+1.10f, edge=s*1.15f, aisle=s*.29f;
             plate(g,{x-.21f,edge,low+.45f},{x+.21f,edge,low+.45f},{x+.21f,aisle,low+.45f},{x-.21f,aisle,low+.45f},{x,0,99},cloth);
             plate(g,{x-.20f,edge,foot},{x-.20f,aisle,foot},{x-.25f,aisle,head},{x-.25f,edge,head},{99,0,1},cloth);
-            plate(g,{x-.20f,edge,foot},{x-.27f,edge,foot},{x-.33f,edge,head},{x-.25f,edge,head},{x,s*9,1},cloth);
+            if (!detail) plate(g,{x-.20f,edge,foot},{x-.27f,edge,foot},{x-.33f,edge,head},{x-.25f,edge,head},{x,s*9,1},cloth);
             plate(g,{x-.25f,edge,head},{x-.25f,aisle,head},{x-.25f,aisle,head+.04f},{x-.25f,edge,head+.04f},{99,0,1},rail);
         }
-        for (float x:{-3.5f,-5.05f}) for (float s:{1.f,-1.f}) g.tube({x,s*.28f,z},{x,s*.28f,top},.018f,rail,5,false);
+        for (float x:{-3.5f,-5.05f}) for (float s:{1.f,-1.f}) g.tube({x,s*.28f,z},{x,s*.28f,top},.018f,rail,detail ? 3 : 5,false);
     };
     room(.37f,tall ? 2.18f : 2.62f,-2.30f,7,true);
     if (tall) {
@@ -433,7 +453,7 @@ Mesh coach(bool tall,bool lights,int detail) {
     const Mat dash=inside(0x1b1e20);
     plate(g,{-.16f,-1.02f,.98f},{-.16f,1.02f,.98f},{-.46f,1.02f,1.04f},{-.46f,-1.02f,1.04f},{-.3f,0,9},dash);
     plate(g,{-.46f,-1.02f,1.04f},{-.46f,1.02f,1.04f},{-.46f,1.02f,.37f},{-.46f,-1.02f,.37f},{-9,0,1},dash);
-    g.torus({-.58f,-.68f,1.12f},unit(V3{-.45f,0,1}),.21f,.015f,dash,14,4);
+    if (!detail) g.torus({-.58f,-.68f,1.12f},unit(V3{-.45f,0,1}),.21f,.015f,dash,14,4);
     g.box({-1.30f,-.72f,1.05f},{.04f,.90f,1.36f},inside(0x5b6163));
     film(mesh,.3f,b.tail);
     return mesh;
@@ -443,16 +463,20 @@ constexpr V2 Trailer{-9.f,4.6f}; // From its doors to its nose.
 constexpr float TrailerLow=1.15f, TrailerHigh=3.95f, TrailerHalf=1.25f;
 
 // Two doors with four bars, at the end of a box.
-void doors(Geo g,float x,float half,float low,float high,Mat skin) {
+void doors(Geo g,float x,float half,float low,float high,Mat skin,int detail) {
     const float mid=.5f*(low+high), tall=high-low;
     for (float s:{1.f,-1.f}) {
         plate(g,{x-.012f,s*.012f,low+.05f},{x-.012f,s*(half-.05f),low+.05f},{x-.012f,s*(half-.05f),high-.05f},{x-.012f,s*.012f,high-.05f},{-99,0,mid},skin);
         for (float y:{.30f,.78f}) {
+            if (detail) {
+                plate(g,{x-.045f,s*y*half-.017f,low+.03f},{x-.045f,s*y*half+.017f,low+.03f},{x-.045f,s*y*half+.017f,high-.03f},{x-.045f,s*y*half-.017f,high-.03f},{-99,0,mid},Bright);
+                continue;
+            }
             g.tube({x-.045f,s*y*half,low+.03f},{x-.045f,s*y*half,high-.03f},.017f,Bright,6);
             for (float t:{.06f,.94f}) g.box({x-.03f,s*y*half,low+t*tall},{.05f,.10f,.06f},Alloy);
             g.beam({x-.06f,s*y*half,low+.36f*tall},{x-.06f,s*(y*half-.30f),low+.36f*tall},.03f,.03f,Alloy);
         }
-        for (float t:{.12f,.5f,.88f}) g.box({x-.02f,s*(half-.05f),low+t*tall},{.03f,.16f,.07f},Alloy);
+        if (!detail) for (float t:{.12f,.5f,.88f}) g.box({x-.02f,s*(half-.05f),low+t*tall},{.03f,.16f,.07f},Alloy);
         g.box({x-.012f,s*(half-.02f),mid},{.05f,.05f,tall},Alloy);
     }
     for (float z:{low+.02f,high-.02f}) g.box({x-.012f,0,z},{.05f,2*half,.06f},Alloy);
@@ -467,24 +491,24 @@ Mesh semi(Load load,int detail) {
         // One profile from the front to the rear, turned around the trailer's length.
         const V2 hull[]{{.001f,4.40f},{.55f,4.32f},{.95f,4.10f},{1.12f,3.84f},{1.17f,3.50f},{1.17f,-8.05f},{1.12f,-8.38f},{.95f,-8.62f},{.55f,-8.82f},{.001f,-8.88f}};
         const Geo tank=g.local({0,0,2.36f},-Quarter);
-        const int sides=detail ? 12 : 32;
+        const int sides=detail ? detail>1 ? 12 : 16 : 32;
         lathe(tank,hull,sides,Mat{0xffffff,.24f,.45f,0,Surface::Paint});
-        if (!detail) for (int i=0;i<7;++i) {
+        if (detail<2) for (int i=0;i<7;++i) {
             const float x=3.3f-1.85f*float(i);
-            const V2 hoop[]{{1.166f,x+.05f},{1.188f,x},{1.166f,x-.05f}};
-            lathe(tank,hoop,sides,Alloy);
+            const V2 hoop[]{{1.166f,x+.05f},{1.188f,x},{1.166f,x-.05f}}, plain[]{{1.18f,x+.05f},{1.18f,x-.05f}};
+            lathe(tank,detail ? std::span<const V2>(plain) : hoop,sides,Alloy);
         }
-        if (!detail) {
+        if (detail<2) {
             // A walk on top with its hatches, and the hose trays below.
             g.box({-2.2f,0,3.55f},{9.6f,.52f,.05f},Frame);
-            for (float x:{2.0f,-.8f,-3.6f,-6.4f}) g.tube({x,0,3.52f},{x,0,3.70f},.24f,Alloy,12);
+            for (float x:{2.0f,-.8f,-3.6f,-6.4f}) g.tube({x,0,3.52f},{x,0,3.70f},.24f,Alloy,detail ? 6 : 12);
             for (float s:{1.f,-1.f}) {
                 g.beam({2.7f,s*.34f,3.80f},{-7.1f,s*.34f,3.80f},.03f,.03f,Bright);
-                for (int i=0;i<5;++i) g.beam({2.7f-2.45f*float(i),s*.34f,3.5f},{2.7f-2.45f*float(i),s*.34f,3.80f},.03f,.03f,Bright);
-                g.tube({1.2f,s*1.02f,1.12f},{-4.2f,s*1.02f,1.12f},.11f,Alloy,8);
+                if (!detail) for (int i=0;i<5;++i) g.beam({2.7f-2.45f*float(i),s*.34f,3.5f},{2.7f-2.45f*float(i),s*.34f,3.80f},.03f,.03f,Bright);
+                g.tube({1.2f,s*1.02f,1.12f},{-4.2f,s*1.02f,1.12f},.11f,Alloy,detail ? 5 : 8);
                 g.beam({-8.96f,s*.20f,1.1f},{-8.90f,s*.20f,3.7f},.035f,.035f,Bright);
             }
-            for (int i=0;i<8;++i) g.beam({-8.95f,-.20f,1.3f+.29f*float(i)},{-8.95f,.20f,1.3f+.29f*float(i)},.028f,.028f,Bright);
+            if (!detail) for (int i=0;i<8;++i) g.beam({-8.95f,-.20f,1.3f+.29f*float(i)},{-8.95f,.20f,1.3f+.29f*float(i)},.028f,.028f,Bright);
             plate(g,{-8.93f,.42f,1.62f},{-8.93f,.82f,1.62f},{-8.93f,.82f,1.92f},{-8.93f,.42f,1.92f},{-99,0,2},{0xc8691d,.45f});
         }
     } else {
@@ -495,9 +519,14 @@ Mesh semi(Load load,int detail) {
         // Folds of a container's steel, or of a curtain that hangs between its rails.
         const float pitch=flat ? .278f : curtain ? .68f : 1.36f;
         std::vector<float> at;
-        if (!detail) for (int i=0;float(i)*pitch<b.nose-b.tail-.3f;++i) {
+        if (detail<2) for (int i=0;float(i)*pitch<b.nose-b.tail-.3f;++i) {
             const float x=b.nose-.16f-pitch*float(i);
-            if (flat) for (float t:{0.f,.34f,.5f,.84f}) at.push_back(b.at(x-t*pitch));
+            if (detail) {
+                // From afar only the slopes of the folds count, for the light on them.
+                if (flat || curtain) at.push_back(b.at(x-(flat ? .42f : .5f)*pitch));
+                if (flat) at.push_back(b.at(x-.92f*pitch));
+                if (curtain) for (float d:{-.024f,.024f}) at.push_back(b.at(x+d));
+            } else if (flat) for (float t:{0.f,.34f,.5f,.84f}) at.push_back(b.at(x-t*pitch));
             else if (curtain) {for (float t:{.25f,.75f}) at.push_back(b.at(x-t*pitch)); for (float d:{-.024f,.024f}) at.push_back(b.at(x+d));}
             else for (float d:{-.006f,.006f}) at.push_back(b.at(x+d));
         }
@@ -516,8 +545,8 @@ Mesh semi(Load load,int detail) {
             const auto height=[&](const Column&,int j) {return heights[std::size_t(j)];};
             const auto point=[&](float s,float t) {
                 V3 p=b.point(s,t);
-                if (!detail && (flat || curtain) && s>b.side() && s<b.back()) {
-                    const float x=b.hub()+b.side()-s, between=curtain ? smooth(b.low+foot,b.low+.5f,t)*(1-smooth(eave-.3f,eave,t)) : std::min(sat((t-b.low-foot)*150),sat((eave-t)*150));
+                if (detail<2 && (flat || curtain) && s>b.side() && s<b.back()) {
+                    const float x=b.hub()+b.side()-s, between=detail ? 1 : curtain ? smooth(b.low+foot,b.low+.5f,t)*(1-smooth(eave-.3f,eave,t)) : std::min(sat((t-b.low-foot)*150),sat((eave-t)*150));
                     if (x<b.nose-.16f && x>b.tail+.16f) p.y+=fold(x)*between;
                 }
                 return p;
@@ -527,7 +556,7 @@ Mesh semi(Load load,int detail) {
                 if (!j || j>=2*wall) return &rail;
                 if (s>b.back()+.02f || s<b.side()) return &First;
                 if (j!=wall) return &Fold;
-                if (detail || flat) return &skin;
+                if (detail>(curtain ? 1 : 0) || flat) return &skin;
                 const float t=(b.nose-.16f-x)/pitch, off=std::abs(t-std::round(t))*pitch;
                 if (curtain) return off<.024f ? &strap : &skin;
                 return off<.006f ? &Gap : &skin;
@@ -540,8 +569,8 @@ Mesh semi(Load load,int detail) {
             lid(h,b,plain,flat ? First : Second,.012f);
         });
         plate(g,{b.nose,-b.half,b.low},{b.nose,b.half,b.low},{b.tail,b.half,b.low},{b.tail,-b.half,b.low},{0,0,-99},Hollow);
-        if (!detail) {
-            doors(g,b.tail,b.half,b.low,b.high,First);
+        if (detail<2) {
+            doors(g,b.tail,b.half,b.low,b.high,First,detail);
             if (flat) for (float s:{1.f,-1.f}) for (float x:{b.nose-.08f,b.tail+.08f}) for (float z:{b.low+.06f,b.high-.05f}) g.box({x,s*(b.half-.06f),z},{.18f,.15f,.13f},Frame);
             else for (float s:{1.f,-1.f}) for (int i=0;i<10;++i) mark(g,{3.9f-1.36f*float(i),s*(TrailerHalf+.006f),TrailerLow+.06f},{.30f,.045f},i%2 ? Mat{0xd9d5c6,.25f} : Mat{0x8f2018,.28f});
         }
@@ -553,10 +582,14 @@ Mesh semi(Load load,int detail) {
             // The cooler hangs on the nose, clear of the tractor's cab.
             hood(g,{.nose=5.02f,.tail=4.58f,.half=.98f,.low=2.10f,.high=3.86f,.fore=.12f,.aft=.03f,.roll=.05f,.lean={.05f,0},.from=2.2f},Mat{0xe2e4e1,.35f,.05f,0,Surface::Paint},detail ? 1 : 3);
             if (!detail) for (int i=0;i<9;++i) g.box({5.02f,0,2.30f+.075f*float(i)},{.03f,1.5f,.03f},Hollow);
+            else if (detail<2) plate(g,{5.024f,-.75f,2.28f},{5.024f,.75f,2.28f},{5.024f,.75f,2.92f},{5.024f,-.75f,2.92f},{99,0,2.6f},{0x8d8f8e,.6f});
         }
     }
     if (detail==2) {
-        g.box({-6.4f,0,.55f},{3.4f,2.3f,1.1f},Tire);
+        g.box({-6.4f,0,.60f},{3.2f,2.0f,1.0f},Tire);
+        for (float x:{-7.6f,-6.4f,-5.2f}) axle(g,x,.5f,TrailerHalf-.02f,Hub::Trailer,detail);
+        for (float s:{1.f,-1.f}) mark(g,{-1.75f,s*1.20f,.70f},{4.7f,.32f},steel(0x6f757a,.5f));
+        if (load==Load::Tank) g.box({-2.2f,0,3.56f},{9.6f,.6f,.14f},Frame);
         film(mesh,TrailerLow,Trailer.x);
         return mesh;
     }
@@ -569,11 +602,12 @@ Mesh semi(Load load,int detail) {
         g.box({-6.4f,s*1.08f,1.09f},{3.5f,.34f,.035f},Plastic);
         g.box({-8.32f,s*1.07f,.70f},{.03f,.36f,.62f},Hollow);
         g.box({1.7f,s*.72f,.72f},{.14f,.14f,.62f},Frame);
-        if (detail) continue;
-        for (int i=0;i<3;++i) roundLamp(g,{-9.045f,s*(1.04f-.17f*float(i)),.955f},{-1,0,0},.068f,i==1 ? TurnLens : StopLens);
+        for (int i=0;i<3;++i) roundLamp(g,{-9.045f,s*(1.04f-.17f*float(i)),.955f},{-1,0,0},.068f,i==1 ? TurnLens : StopLens,detail);
         for (float z:{.56f,.84f}) g.box({-1.75f,s*1.20f,z},{4.7f,.035f,.11f},Alloy);
-        for (float x:{-3.8f,-1.7f,.4f}) g.box({x,s*1.17f,.82f},{.07f,.05f,.62f},Frame);
-        g.box({-8.86f,s*.62f,.76f},{.07f,.08f,.36f},Frame);
+        if (!detail) {
+            for (float x:{-3.8f,-1.7f,.4f}) g.box({x,s*1.17f,.82f},{.07f,.05f,.62f},Frame);
+            g.box({-8.86f,s*.62f,.76f},{.07f,.08f,.36f},Frame);
+        }
         for (float x:{3.4f,.6f,-2.2f,-4.4f}) mark(g,{x,s*1.24f,1.08f},{.09f,.045f},TurnLens);
     }
     film(mesh,TrailerLow,Trailer.x);
@@ -586,7 +620,7 @@ Mesh cab(bool coupled,int detail) {
     Mesh mesh;
     Geo g{mesh};
     const Shell b{.nose=7.34f,.tail=5.16f,.half=1.22f,.low=.42f,.high=3.28f,.fore=.30f,.aft=.15f,.roll=.12f,.turn=.13f,.lean={.24f,0},.from=1.80f,.narrow=.03f};
-    const Mat pane=detail ? Smoke : clear(110);
+    const Mat pane=detail>1 ? Smoke : clear(110);
     std::vector<Row> rows;
     if (!detail) rows={{.42f,.42f,&First,&Plastic},{.98f,.94f,&Gap,&Gap},{.988f,.948f,&First,&First},{1.80f,1.84f,&First,&First},
         {1.885f,1.94f,&Black,&Black},{1.91f,1.965f,nullptr,nullptr},{2.72f,2.84f,&Black,&Black},{2.745f,2.865f,&First,&First}};
@@ -629,7 +663,12 @@ Mesh cab(bool coupled,int detail) {
     });
     if (detail==2) {
         g.box({CabAxle.x,0,.42f},{.84f,2.3f,.84f},Tire);
-        if (coupled) g.box({4.4f,0,.42f},{.84f,2.3f,.84f},Tire);
+        axle(g,CabAxle.x,CabAxle.z,b.half-.03f,Hub::Steer,detail);
+        if (coupled) {
+            g.box({4.4f,0,.55f},{.9f,2.0f,1.0f},Tire);
+            axle(g,4.4f,.5f,TrailerHalf-.02f,Hub::Drive,detail);
+        }
+        plate(g,{b.nose+.02f,-.8f,1.02f},{b.nose+.02f,.8f,1.02f},{b.nose+.02f,.8f,1.74f},{b.nose+.02f,-.8f,1.74f},{99,0,1},Hollow);
         film(mesh,.4f,b.tail);
         return mesh;
     }
@@ -640,25 +679,25 @@ Mesh cab(bool coupled,int detail) {
         for (float s:{1.f,-1.f}) {
             g.box({4.9f,s*.42f,.86f},{3.1f,.10f,.24f},Frame);
             g.box({4.4f,s*.96f,1.06f},{1.12f,.60f,.035f},Plastic);
-            if (detail) continue;
-            roundLamp(g,{3.42f,s*.62f,.86f},{-1,0,0},.075f,StopLens);
-            g.tube({5.44f,s*.92f,.70f},{4.96f,s*.92f,.70f},.27f,Alloy,14); // Fuel, or a battery.
+            roundLamp(g,{3.42f,s*.62f,.86f},{-1,0,0},.075f,StopLens,detail);
+            g.tube({5.44f,s*.92f,.70f},{4.96f,s*.92f,.70f},.27f,Alloy,detail ? 7 : 14); // Fuel, or a battery.
         }
+        g.tube({5.06f,-.98f,.9f},{5.06f,-.98f,3.3f},.055f,Bright,detail ? 4 : 8);
         if (!detail) {
-            g.tube({5.06f,-.98f,.9f},{5.06f,-.98f,3.3f},.055f,Bright,8);
             for (float y:{-.18f,0.f,.18f}) g.beam({5.14f,y,1.75f},{4.72f,.7f*y,1.35f},.025f,.025f,y==0 ? Mat{0x8c2a20,.6f} : Mat{0x24527a,.6f}); // Air lines.
         }
     }
-    if (!detail) for (float s:{1.f,-1.f}) {
+    for (float s:{1.f,-1.f}) {
         for (int i=0;i<2;++i) {
             const float along=.90f-.20f*float(i);
             V3 p=b.point(along,.70f),n=b.normal(along,.70f);
             p.y*=s; n.y*=s;
-            roundLamp(g,p,n,.082f,Mirror);
+            roundLamp(g,p,n,.082f,Mirror,detail);
         }
         // Mirrors on their arms.
         const Shell shell{.nose=7.20f,.tail=7.08f,.half=.13f,.low=1.98f,.high=2.66f,.fore=.05f,.aft=.04f,.roll=.03f};
-        hood(g.local({0,s*1.43f,0}),shell,Plastic,1);
+        if (detail) g.box({7.14f,s*1.43f,2.32f},{.12f,.26f,.68f},Plastic);
+        else hood(g.local({0,s*1.43f,0}),shell,Plastic,1);
         plate(g,{shell.tail-.002f,s*1.43f-.10f,2.03f},{shell.tail-.002f,s*1.43f+.10f,2.03f},{shell.tail-.002f,s*1.43f+.10f,2.60f},{shell.tail-.002f,s*1.43f-.10f,2.60f},{-9,s*1.43f,2.3f},Mirror);
         g.beam({7.02f,s*1.16f,2.60f},{7.14f,s*1.43f,2.58f},.03f,.03f,Plastic);
         g.beam({7.02f,s*1.18f,2.05f},{7.14f,s*1.43f,2.05f},.03f,.03f,Plastic);
@@ -671,7 +710,6 @@ Mesh cab(bool coupled,int detail) {
         }
     };
     patch(.80f,1.02f,1.74f,.006f,Hollow);
-    if (detail) {film(mesh,.4f,b.tail); return mesh;}
     for (int i=0;i<5;++i) patch(.80f,1.05f+.14f*float(i),1.15f+.14f*float(i),.022f,i==4 ? Bright : Plastic);
     patch(.30f,.60f,.72f,.010f,Mat{0xd9dbd6,.4f});
     // A tinted visor over the windshield, small lamps on the roof, wipers, steps and handles.
@@ -679,12 +717,15 @@ Mesh cab(bool coupled,int detail) {
         const float y0=.94f*(.5f*float(i)-1),y1=.94f*(.5f*float(i+1)-1);
         plate(g,front(y0,2.90f,.02f),front(y1,2.90f,.02f),front(y1,2.80f,.20f),front(y0,2.80f,.20f),{99,0,9},Black);
     }
-    for (float y:{-.62f,0.f,.62f}) g.box(front(y,3.06f,.02f),{.05f,.12f,.045f},TurnLens);
-    for (float y:{-.66f,.12f}) {
+    for (float y:{-.62f,0.f,.62f}) {
+        if (!detail) g.box(front(y,3.06f,.02f),{.05f,.12f,.045f},TurnLens);
+        else plate(g,front(y-.06f,3.04f,.04f),front(y+.06f,3.04f,.04f),front(y+.06f,3.09f,.04f),front(y-.06f,3.09f,.04f),{99,0,3},TurnLens);
+    }
+    if (!detail) for (float y:{-.66f,.12f}) {
         g.beam(front(y,1.93f,.022f),front(y+.28f,2.10f,.022f),.018f,.014f,Black);
         g.beam(front(y-.05f,2.02f,.022f),front(y+.55f,2.18f,.022f),.022f,.012f,Black);
     }
-    for (float s:{1.f,-1.f}) {
+    if (!detail) for (float s:{1.f,-1.f}) {
         g.beam({fore+.05f,s*1.235f,1.15f},{fore+.05f,s*1.235f,1.75f},.03f,.03f,Bright);
         g.box({aft+.12f,s*1.225f,1.70f},{.16f,.03f,.05f},Black);
         g.box({fore-.02f,s*1.10f,.62f},{.34f,.26f,.05f},Alloy);
@@ -700,7 +741,7 @@ Mesh cab(bool coupled,int detail) {
         plate(g,{7.0f,s*1.16f,1.22f},{5.75f,s*1.16f,1.22f},{5.75f,s*1.16f,1.88f},{7.0f,s*1.16f,1.88f},{6,0,1.5f},Lining);
         bench(g,{6.2f,s*.62f,1.22f},.52f,Cloth,Cloth);
     }
-    g.torus({6.62f,-.62f,2.02f},unit(V3{-.5f,0,1}),.22f,.016f,dash,14,4);
+    if (!detail) g.torus({6.62f,-.62f,2.02f},unit(V3{-.5f,0,1}),.22f,.016f,dash,14,4);
     film(mesh,.4f,b.tail);
     return mesh;
 }
@@ -713,10 +754,6 @@ void wheels(Geo g,std::span<const Axle> axles,float half,int detail) {
         if (detail>1) g.box({w.x,0,.9f*w.z},{1.7f*w.z,2*half,1.8f*w.z},Tire);
         else axle(g,w.x,w.z,half,Hub::Steer,detail);
     }
-}
-void lamp(Geo g,V3 p,V3 out,float r,Mat lens,int detail) {
-    if (detail) g.box(p,{.04f,2*r,2*r},lens);
-    else roundLamp(g,p,out,r,lens);
 }
 void beacon(Geo g,V3 p,int detail) {
     if (detail) {g.box(p+Up*.09f,{.14f,.14f,.18f},Flash); return;}
@@ -749,8 +786,8 @@ Mesh tanker(int detail) {
         else axle(g,x,.50f,1.21f,Hub::Drive,detail);
     }
     for (float s:{1.f,-1.f}) {
-        lamp(g,{-4.665f,s*.94f,.62f},{-1,0,0},.075f,Behind,detail);
-        lamp(g,{4.545f,s*.47f,.52f},{1,0,0},.06f,Ahead,detail);
+        roundLamp(g,{-4.665f,s*.94f,.62f},{-1,0,0},.075f,Behind,detail);
+        roundLamp(g,{4.545f,s*.47f,.52f},{1,0,0},.06f,Ahead,detail);
         // Pumps and valves in a locker on each side.
         hood(g.local({0,s*.96f,0}),{.nose=.75f,.tail=-1.85f,.half=.24f,.low=.46f,.high=1.12f,.fore=.05f,.aft=.05f,.roll=.04f},First,detail ? 1 : 3);
         g.box({-3.2f,s*.92f,1.06f},{2.4f,.62f,.04f},Plastic);
@@ -758,7 +795,7 @@ Mesh tanker(int detail) {
         g.box({-2.0f,s*.92f,.80f},{.04f,.62f,.55f},Plastic); // The mud flaps.
         for (int i=0;i<7;++i) mark(g,{-.55f,s*1.203f,.54f+.065f*float(i)},{2.4f,.010f},Gap);
         mark(g,{-.55f,s*1.203f,1.02f},{2.45f,.045f},lit(0xffa62e,2.2f));
-        lamp(g,{-4.665f,s*.74f,.62f},{-1,0,0},.055f,TurnLens,0);
+        roundLamp(g,{-4.665f,s*.74f,.62f},{-1,0,0},.055f,TurnLens,0);
         g.beam({1.2f,s*.32f,3.46f},{-3.9f,s*.32f,3.46f},.03f,.03f,Bright);
         for (int i=0;i<4;++i) g.beam({1.2f-1.7f*float(i),s*.32f,3.18f},{1.2f-1.7f*float(i),s*.32f,3.46f},.03f,.03f,Bright);
     }
@@ -787,8 +824,8 @@ Mesh tugBody(int detail) {
     for (float s:{1.f,-1.f}) {
         g.beam({.44f,s*.60f,1.0f},{.36f,s*.66f,1.62f},.045f,.045f,Frame);
         g.beam({-1.20f,s*.66f,.82f},{-1.20f,s*.66f,1.62f},.045f,.045f,Frame);
-        lamp(g,{1.505f,s*.46f,.65f},{1,0,0},.085f,Ahead,detail);
-        lamp(g,{-1.505f,s*.58f,.62f},{-1,0,0},.06f,Behind,detail);
+        roundLamp(g,{1.505f,s*.46f,.65f},{1,0,0},.085f,Ahead,detail);
+        roundLamp(g,{-1.505f,s*.58f,.62f},{-1,0,0},.06f,Behind,detail);
         mark(g,{-.02f,s*.824f,.35f},{1.05f,.12f},Second);
     }
     beacon(g,{-.4f,0,1.68f},detail);
@@ -817,7 +854,7 @@ Mesh stairs(int detail) {
     wheels(g,axles,1.06f,detail);
     // A cab for one, right of the foot of the flight.
     Geo booth=g.local({0,.54f,0});
-    const Mat glass=detail ? Smoke : clear(100);
+    const Mat glass=detail>1 ? Smoke : clear(100);
     hood(booth,{.nose=3.88f,.tail=2.62f,.half=.52f,.low=.98f,.high=1.56f,.fore=.14f,.aft=.08f,.roll=.03f},First,round);
     hood(booth,{.nose=3.72f,.tail=2.58f,.half=.53f,.low=2.24f,.high=2.37f,.fore=.14f,.aft=.08f,.roll=.05f},First,round);
     const auto corner=[](float x,float s,float up) {return V3{x>3 ? 3.80f-.16f*up : 2.66f-.01f*up,s*(.49f-.02f*up),1.55f+.70f*up};};
@@ -847,8 +884,8 @@ Mesh stairs(int detail) {
         g.tube(foot+rail,head+rail,.028f,Bright,6);
         g.tube(head+rail,V3{-3.96f,-.1f,4.06f}+rail,.028f,Bright,6);
         g.tube({-3.30f,-.1f+s*.62f,.95f},{-3.30f,-.1f+s*.62f,4.0f},.075f,Frame,detail ? 5 : 10);
-        lamp(g,{4.005f,s*.72f,.76f},{1,0,0},.09f,Ahead,detail);
-        lamp(g,{-3.985f,s*.82f,.72f},{-1,0,0},.07f,Behind,detail);
+        roundLamp(g,{4.005f,s*.72f,.76f},{1,0,0},.09f,Ahead,detail);
+        roundLamp(g,{-3.985f,s*.82f,.72f},{-1,0,0},.07f,Behind,detail);
         if (detail) continue;
         g.tube(foot+side+Up*.55f,head+side+Up*.55f,.016f,Bright,5);
         for (int i=0;i<=6;++i) {const V3 p=lerp(foot,head,float(i)/6)+side; g.tube(p,p+Up*1.02f,.018f,Bright,5);}
@@ -882,8 +919,8 @@ Mesh belt(int detail) {
         g.beam(low+side,high+side,.06f,.26f,Second);
         g.tube(lerp(low,high,.655f)+V3{-.75f,s*.26f,-1.15f},lerp(low,high,.80f)+V3{0,s*.26f,-.1f},.045f,Bright,detail ? 5 : 8);
         g.box({-2.75f,.35f+s*.30f,.98f},{.24f,.10f,.36f},Frame);
-        lamp(g,{2.285f,s*.70f,.66f},{1,0,0},.08f,Ahead,detail);
-        lamp(g,{-3.085f,s*.78f,.64f},{-1,0,0},.06f,Behind,detail);
+        roundLamp(g,{2.285f,s*.70f,.66f},{1,0,0},.08f,Ahead,detail);
+        roundLamp(g,{-3.085f,s*.78f,.64f},{-1,0,0},.06f,Behind,detail);
         if (detail) continue;
         const V3 end=s>0 ? high : low;
         g.tube(end+V3{0,-.42f,.02f},end+V3{0,.42f,.02f},.105f,Alloy,12);
@@ -941,11 +978,28 @@ const Mesh& once(std::size_t i,Make make) {
 }
 // The same words on both sides.
 void sides(Geo g,V3 p,std::string_view line,float height,Mat m,int detail) {
-    if (!detail) for (float s:{1.f,-1.f}) words(g,{p.x,s*p.y,p.z},{0,s,0},line,height,m);
+    if (detail<2) for (float s:{1.f,-1.f}) words(g,{p.x,s*p.y,p.z},{0,s,0},line,height,m);
+}
+// Draws a vehicle twice, in full and plain, when its tile shows the full one only close by. Further away its outline is enough.
+template<class Draw>
+bool both(Geo g,int detail,Draw draw) {
+    if (detail>1 || !g.mesh.closeups) return false;
+    if (detail) {
+        draw(g,2);
+        return true;
+    }
+    auto& groups=*g.mesh.closeups;
+    const auto far=[&](const Closeup& c) {return len2(c.at-g.frame.origin);};
+    auto group=std::min_element(groups.begin(),groups.end(),[&](const Closeup& a,const Closeup& b) {return far(a)<far(b);});
+    if (group==groups.end() || (far(*group)>12*12 && groups.size()<Closeup::Most)) group=groups.insert(groups.end(),{g.frame.origin,{},{}});
+    draw(Geo{group->full,g.frame},0);
+    draw(Geo{group->plain,g.frame},1);
+    return true;
 }
 } // namespace
 
 void nightBus(Geo g,unsigned seed,int detail) {
+    if (both(g,detail,[&](Geo at,int level) {nightBus(at,seed,level);})) return;
     // Most run in the colors of the city, some are older or on loan.
     struct Coat {RGB first,second;};
     constexpr Coat coats[]{{0x24463f,0xcfcabb},{0x24463f,0xcfcabb},{0x24463f,0xcfcabb},{0x6a2c27,0xc9c0ac},{0x39505f,0xc6c9c6},{0x24463f,0xcfcabb},{0xa57e35,0xb9b3a4},{0x6a2c27,0xc9c0ac}};
@@ -953,7 +1007,7 @@ void nightBus(Geo g,unsigned seed,int detail) {
     const bool tall=seed&2,lights=seed&32;
     const float wear=.45f+.55f*float(seed>>18&255)/255;
     stamp(g,once<12>(std::size_t(detail*4+tall*2+lights),[&] {return coach(tall,lights,detail);}),coat.first,coat.second,wear);
-    if (detail) return;
+    if (detail>1) return;
     constexpr std::string_view ends[]{"SKYPORT","HELIX","KILN","QUAY"};
     const char line[]{char('1'+seed%9),char('0'+(seed>>8)%10)};
     const std::string_view number{line,2};
@@ -970,19 +1024,22 @@ void nightBus(Geo g,unsigned seed,int detail) {
 }
 
 void semiTrailer(Geo g,Load load,RGB color,std::string_view name,unsigned seed,int detail) {
+    if (both(g,detail,[&](Geo at,int level) {semiTrailer(at,load,color,name,seed,level);})) return;
     const float wear=.5f+.5f*float(seed>>10&255)/255;
     stamp(g,once<15>(std::size_t(int(load)*3+detail),[&] {return semi(load,detail);}),color,0xcfd1cd,wear);
-    if (detail || load==Load::Flat) return;
+    if (load==Load::Flat) return;
     const bool tank=load==Load::Tank;
     for (float s:{1.f,-1.f}) words(g,{-2.2f,s*(tank ? 1.19f : TrailerHalf+.016f),tank ? 2.36f : 2.75f},{0,s,0},name,tank ? .62f : 1.05f,lettering(color));
 }
 
 void truckCab(Geo g,RGB color,unsigned seed,bool coupled,int detail) {
+    if (both(g,detail,[&](Geo at,int level) {truckCab(at,color,seed,coupled,level);})) return;
     stamp(g,once<6>(std::size_t(detail+(coupled ? 3 : 0)),[&] {return cab(coupled,detail);}),color,color,.35f+.6f*float(seed>>14&255)/255);
 }
 
 void fuelTruck(Geo g,int detail) {
     if (g.fixture({9.4f,2.55f},3.4f) || g.mesh.fixturesOnly()) return;
+    if (both(g,detail,fuelTruck)) return;
     constexpr RGB color=0x1f8f86;
     stamp(g,once<3>(std::size_t(detail),[&] {return tanker(detail);}),0xdfe4e4,color,.6f);
     sides(g,{-1.3f,1.196f,2.05f},"SKYFUEL",.36f,lettering(color),detail);
@@ -991,20 +1048,24 @@ void fuelTruck(Geo g,int detail) {
 }
 void tug(Geo g,int detail) {
     if (g.fixture({3.1f,1.7f},1.7f) || g.mesh.fixturesOnly()) return;
+    if (both(g,detail,tug)) return;
     stamp(g,once<3>(std::size_t(detail),[&] {return tugBody(detail);}),0xe8e4d6,0xe3a92f,.6f);
 }
 void stairTruck(Geo g,int detail) {
     if (g.fixture({8.2f,2.3f},3.2f) || g.mesh.fixturesOnly()) return;
+    if (both(g,detail,stairTruck)) return;
     stamp(g,once<3>(std::size_t(detail),[&] {return stairs(detail);}),0xe6e8e4,0xe3a92f,.6f);
     sides(g,{.1f,1.065f,.62f},"SKYPORT",.24f,lettering(0xe6e8e4),detail);
 }
 void beltLoader(Geo g,int detail) {
     if (g.fixture({7.6f,2.1f},1.5f) || g.mesh.fixturesOnly()) return;
+    if (both(g,detail,beltLoader)) return;
     stamp(g,once<3>(std::size_t(detail),[&] {return belt(detail);}),0xe0a030,0xd8dcd8,.7f);
     sides(g,{-.35f,1.005f,.67f},"SKYPORT",.18f,lettering(0xe6e8e4),detail);
 }
 void generatorCart(Geo g,int detail) {
     if (g.fixture({3,1.7f},1.9f) || g.mesh.fixturesOnly()) return;
+    if (both(g,detail,generatorCart)) return;
     stamp(g,once<3>(std::size_t(detail),[&] {return generator(detail);}),0xd8dcd8,0xd8dcd8,.6f);
     sides(g,{.86f,.804f,1.02f},"400 HZ",.13f,lettering(0xd8dcd8),detail);
 }

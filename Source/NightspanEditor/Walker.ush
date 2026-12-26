@@ -1,0 +1,41 @@
+// Everybody on the walks stands in one mesh. Slot and vertex pick the place in the pictures of a step. See PosedCrowd.
+// Returns the place around the origin of the crowd in centimeters, and which way it faces.
+int Slot = int(round(Light.y * 255.0));
+int Vertex = int(round(Sheet.x));
+float4 At = People.Load(int3(0, Slot, 0));   // Place and heading.
+float4 Step = People.Load(int3(1, Slot, 0)); // Picture of the step, pace, where the head turns, size.
+float4 Body = People.Load(int3(2, Slot, 0)); // First vertex, how many, picture of standing, rise of the ground.
+float4 More = People.Load(int3(3, Slot, 0)); // Height of the neck, first vertex of the umbrella, how far it is open.
+bool Shade = Vertex >= int(More.y);
+Facing = float3(0, 0, 1);
+if (Step.w <= 0.0) return At.xyz * 100.0;
+int Walk = int(Step.x), Rest = min(int(Body.z), 3); // Twelve pictures of a step, then five of standing.
+int Pictures[4] = {Walk % 12, (Walk + 1) % 12, 12 + Rest, 13 + Rest};
+float Share[4] = {(1.0 - (Step.x - Walk)) * Step.y, (Step.x - Walk) * Step.y, (1.0 - (Body.z - Rest)) * (1.0 - Step.y), (Body.z - Rest) * (1.0 - Step.y)};
+float3 P = 0.0, N = 0.0;
+for (int k = 0; k < 4; ++k) {
+    if (Share[k] <= 0.0) continue;
+    int Texel = int(Body.x) + Pictures[k] * int(Body.y) + Vertex;
+    float4 Pose = Poses.Load(int3(Texel % 1024, Texel / 1024, 0));
+    // An umbrella unfolds from the hand.
+    if (Shade && More.z < 1.0) {
+        int Hand = Texel - Vertex + int(More.y);
+        Pose.xyz = lerp(Poses.Load(int3(Hand % 1024, Hand / 1024, 0)).xyz, Pose.xyz, More.z);
+    }
+    P += Share[k] * (Pose.xyz * 2.6 - float3(1.3, 1.3, 0.1));
+    // The normal lies on an octahedron, in two bytes.
+    float Bytes = round(Pose.w * 65535.0);
+    float2 Flat = float2(floor(Bytes / 256.0), fmod(Bytes, 256.0)) / 127.5 - 1.0;
+    float3 D = float3(Flat, 1.0 - abs(Flat.x) - abs(Flat.y));
+    if (D.z < 0.0) D.xy = (1.0 - abs(Flat.yx)) * float2(Flat.x < 0.0 ? -1.0 : 1.0, Flat.y < 0.0 ? -1.0 : 1.0);
+    N += Share[k] * normalize(D);
+}
+float2 Turn;
+sincos(Shade ? 0.0 : Step.z * smoothstep(More.x - 0.08, More.x, P.z), Turn.x, Turn.y);
+P.xy = float2(P.x * Turn.y - P.y * Turn.x, P.x * Turn.x + P.y * Turn.y);
+N.xy = float2(N.x * Turn.y - N.y * Turn.x, N.x * Turn.x + N.y * Turn.y);
+// On a slope the feet follow the ground, the hips do not.
+P.z += Body.w * P.x * saturate(1.0 - P.z);
+sincos(At.w, Turn.x, Turn.y);
+Facing = normalize(float3(N.x * Turn.y - N.y * Turn.x, N.x * Turn.x + N.y * Turn.y, N.z));
+return (At.xyz + Step.w * float3(P.x * Turn.y - P.y * Turn.x, P.x * Turn.x + P.y * Turn.y, P.z)) * 100.0;

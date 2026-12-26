@@ -675,7 +675,7 @@ struct Movement {
         const float sign=c.forward ? 1.f : -1.f,s=c.s+sign*run,on=clamp(s,0.f,road.length());
         const V3 along=road.tangent(on);
         facing=unit(along.xy(),facing)*sign;
-        return road.surface(on,sign*road.laneOffset(c.lane))+along*(s-on);
+        return road.surface(on,sign*c.laneOffset(road,t))+along*(s-on);
     }
 };
 
@@ -1176,7 +1176,7 @@ Rank ranked(const Race& race,bool hunting,int before) {
     return {std::min(1.f,lerp(a.craft,b.craft,t)+.1f*past),std::min(1.f,lerp(a.wild,b.wild,t)+.1f*past),0,lerp(a.pull,b.pull,t)*more,lerp(a.grip,b.grip,t)*more};
 }
 
-constexpr float Cruise=.96f; // Share of its top speed that a runner uses, and a hunter in busy traffic. On a long straight the player comes closer, however little it brakes for bends.
+constexpr float Cruise=.96f; // Share of its top speed that a runner uses. On a long straight the player comes closer, however little it brakes for bends.
 constexpr float Dive=.9f; // Seconds before the touch from which a hunter keeps its foot down.
 
 // One of the car's settings, raised until its effect is this many times as strong.
@@ -1355,12 +1355,13 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
     std::array<V3,128> bends; // Distance ahead, the speed squared it allows and the share of grip there.
     int count=0;
     if (!line.empty()) {
+        float sight=look; // Never past a gap that is hardly wider than the car before it is there.
         aim=chaseStation(line,cursor,car.p);
         V3 last=aim;
         for (int i=cursor+1;i<int(line.size()) && distance<preview;++i) {
             const V3 span=line[i]-last;
             const float step=len(span);
-            if (distance<look && step>.001f) aim=last+span*sat((look-distance)/step);
+            if (distance<sight && step>.001f) aim=last+span*sat((sight-distance)/step);
             off|=distance<look && leaves(i-1);
             distance+=step;
             last=line[i];
@@ -1371,6 +1372,7 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
             // Up to somebody who waits, go no faster than the gaps allow.
             const Ground::Spot* spot=parked && leaves(i) ? ground.at(line[i].xy()) : nullptr;
             const float careful=spot ? 2+2*spot->room : 1e3f;
+            if (spot && spot->room<passage+.3f) sight=std::min(sight,std::max(1.2f*s.length,distance));
             bends[count++]={distance,std::min(careful*careful,hold*limits.carry(1.f/std::max(.0001f,std::abs(bendAt(line,i,.25f*speed))))),hold};
             if (count==int(bends.size())) break;
         }
@@ -1384,9 +1386,7 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
         }
     }
 
-    // Among cars whoever is in front has to brake first, so the more of them there are, the more a hunter holds back as well.
-    const float share=hunting ? lerp(1.f,Cruise,float(race.density())/3.f) : Cruise;
-    if (share<1) limit=std::min(limit,share*share*s.maxSpeed*s.maxSpeed);
+    if (!hunting) limit=std::min(limit,Cruise*Cruise*s.maxSpeed*s.maxSpeed);
     // Nothing is planned beyond the end of the line, so never arrive there flat out.
     if (!hunting && !line.empty() && distance<preview) limit=std::min(limit,limits.carry(15.f)+2*limits.braking*distance);
 
@@ -1432,7 +1432,7 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
     const bool overland=line.size()>1 && leaves(int(line.size())-2);
     const bool hiding=parked && !overland && range>9 && (below || refuge.distance>refuge.halfWidth+4) && !line.empty() && len(line.back()-car.p)<14+refuge.halfWidth;
     if (hiding) { swing=rival.blocked=0; rival.stalled=std::max(0.f,rival.stalled); limit=0; }
-    else if (parked && overland) rival.blocked=std::max(0.f,rival.blocked-.6f*dt); // Nobody gets away while it tries a narrow way again.
+    else if (parked && overland) rival.blocked=std::max(0.f,rival.blocked-(car.speed()>1 ? 1.2f : .6f)*dt); // Nobody gets away while it tries a narrow way again.
     // Parked at the end of a way too narrow to touch them, the player is cornered once it has tried for a while and stands right there.
     if (parked && range<s.length+3.5f && rival.blocked>1.5f && std::abs(car.speed())<.3f && len2(player.velocity.xy())<1.f && !player.freeMotion() &&
         std::any_of(ground.trail.begin(),ground.trail.end(),[&](V3 p) {return len2(p-car.p)<9.f;})) race.tagged=true;
@@ -1632,7 +1632,9 @@ float straightOn(const City& city,int road,float s,bool along,float most,Spawn* 
 }
 
 float Race::usualHead() const {
-    return event ? float(FriendHead) : Ranks[mode==Mode::Escape][std::size_t(std::clamp(skill,0,4))].start;
+    if (event) return float(FriendHead);
+    // Among many cars whoever is in front has to brake first, so a player who flees starts earlier.
+    return Ranks[mode==Mode::Escape][std::size_t(std::clamp(skill,0,4))].start+(mode==Mode::Escape && chaseTraffic>=Traffic::Density::Moderate ? .5f : 0.f);
 }
 
 void Game::advanceChase(Race::Rival& rival,float dt) {

@@ -1,5 +1,6 @@
 #include "Host/NSUpload.h"
 
+#include "Engine/Texture2D.h"
 #include "GameFramework/Actor.h"
 #include "LocalVertexFactory.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -63,6 +64,7 @@ class MeshUpload final : public Upload {
     AActor* owner;
     TStrongObjectPtr<UMaterialInterface> materials[surfaceCount];
     TStrongObjectPtr<UMaterialInterface> thins[surfaceCount]; // Of the surfaces on cars.
+    TStrongObjectPtr<UMaterialInterface> walkers[surfaceCount]; // Of the surfaces on people.
     float roadWetness = -1.f;
     TArray<int32> localIndex;
     FProcMeshSection staging;
@@ -86,10 +88,14 @@ public:
                 continue;
             }
             materials[i]->PrecachePSOs(MakeArrayView(&factory, 1), use, EPSOPrecachePriority::High, requests);
-            const FString thin = FString::Printf(TEXT("/Game/Generated/M_NS_Thin_%d"), i);
-            if (!FPackageName::DoesPackageExist(thin)) continue;
-            thins[i].Reset(LoadObject<UMaterialInterface>(nullptr, *thin));
-            if (thins[i]) thins[i]->PrecachePSOs(MakeArrayView(&factory, 1), use, EPSOPrecachePriority::High, requests);
+            const auto variant = [&](const TCHAR* name, TStrongObjectPtr<UMaterialInterface>& out) {
+                const FString asset = FString::Printf(TEXT("/Game/Generated/M_NS_%s_%d"), name, i);
+                if (!FPackageName::DoesPackageExist(asset)) return;
+                out.Reset(LoadObject<UMaterialInterface>(nullptr, *asset));
+                if (out) out->PrecachePSOs(MakeArrayView(&factory, 1), use, EPSOPrecachePriority::High, requests);
+            };
+            variant(TEXT("Thin"), thins[i]);
+            variant(TEXT("Walk"), walkers[i]);
         }
     }
 
@@ -138,6 +144,18 @@ public:
         UMaterialInterface* surfaces[surfaceCount];
         for (int32 i = 0; i < surfaceCount; ++i) surfaces[i] = materials[i].Get();
         mesh->Replace(data,surfaces);
+    }
+
+    void set(UNightspanBackdropComponent* mesh, const PackedMesh& crowd, UTexture2D* people, UTexture2D* poses) override {
+        UMaterialInterface* surfaces[surfaceCount]{};
+        for (int32 i = 0; i < surfaceCount; ++i) {
+            if (!walkers[i]) continue;
+            auto* instance = UMaterialInstanceDynamic::Create(walkers[i].Get(), owner);
+            instance->SetTextureParameterValue(TEXT("People"), people);
+            instance->SetTextureParameterValue(TEXT("Poses"), poses);
+            surfaces[i] = instance;
+        }
+        mesh->Replace(crowd,surfaces);
     }
 
     void set(UProceduralMeshComponent* mesh, const Mesh& data, V3 origin, UMaterialInterface* paint) override {

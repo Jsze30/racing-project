@@ -423,14 +423,14 @@ void fairing(Geo g,Mat paint) {
 }
 
 void screen(Geo g,Mat paint) {
-    // Only moulded edges above the smoke band. The glass material is
-    // opaque, so leave the whole centre of the rider's sightline clear.
+    // Clear glass above the smoke band, seen from the road only, so that the rider's sightline stays free.
     const auto visor=[](float u,float v) {
         const float width=section(v,{{0,.156f},{.23f,.234f},{.65f,.246f},{1,.211f}});
         return V3{.735f-.155f*v-u*u*.083f,u*width,
             1.08f+.3486f*v-u*u*(.023f+.027f*v)-.018f*std::pow(u,12.f)*v};
     };
     skin(g,glass(0x223243),14,3,[&](float u,float v){return visor(u,v*.205f);});
+    skin(g,clear(20),14,12,[&](float u,float v){return visor(u,lerp(.205f,1.f,v));});
     skin(g,black,14,3,[&](float u,float v){return visor(u,v*.205f)-.003f*forward;},true);
     line(g,steel(0x91a7b1,.16f),.0019f,14,[&](float t){return visor(1,t);});
     line(g,glass(0xaac1cb),.00145f,12,[&](float t){return visor(t,1);});

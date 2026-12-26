@@ -558,7 +558,7 @@ void trafficSpray(Mesh& out, const City& city, const TrafficCar& car, const Fram
         // was cut away. Stay on the through lane until the connector.
         if (car.node < 0 && hit.valid() && hit.road != car.road && city.branch(city.roads[hit.road]) &&
             station >= 0 && station <= road.length())
-            ground = road.surface(station,direction*(road.laneOffset(car.lane)+wheels[i].origin.y)).z;
+            ground = road.surface(station,direction*(car.laneOffset(road)+wheels[i].origin.y)).z;
         const float exposure = exposureToRain(city,hit)*smooth(.14f,.04f,std::abs(wheel.z-ground));
         if (!exposure) continue;
         const V2 grade = contactGrade(hit);

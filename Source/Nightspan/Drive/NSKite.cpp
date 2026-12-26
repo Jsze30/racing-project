@@ -266,8 +266,8 @@ void kiteScreen(Geo g, float height) {
                   v*lerp(.181f,.170f,u),
                   lerp(.891f,height,rise)-edge*lerp(.022f,.151f*edge*edge,u)};
     };
-    // Glass is two-sided. Keep one surface, with the normal facing the road.
-    kiteSkin(g,15,26,glass(0x708a97),-1,[&](int i, int j) {
+    // One sees through it from the road. The rider looks past its edge.
+    kiteSkin(g,15,26,clear(46),-1,[&](int i, int j) {
         return point(i/15.f,j/13.f-1);
     },false,false);
     for (float h : {-1.f,1.f}) {

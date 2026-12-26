@@ -694,7 +694,7 @@ void tailLights(Geo g) {
     },true);
 }
 
-void plate(Geo g) {
+void plate(Geo g,std::string_view code) {
     Geo mount = g.local({-2.206f,0,.334f},0,.306f);
     auto rim = [](float u,float r,float depth) {
         V2 p = dir(Tau*u);
@@ -706,7 +706,7 @@ void plate(Geo g) {
     skin(mount,carbon,48,1,[&](float u,float v){return rim(u,-.001f-.006f*v,-.003f+.004f*v);},true);
     for (int i=0;i<48;++i)
         mount.tri({.001f,0,0},rim(float(i+1)/48.f,-.007f,.001f),rim(float(i)/48.f,-.007f,.001f),Mat{0x172633,.36f,.14f,.35f});
-    mount.text({-.001f,0,-.014f},across,Up,"MS 917",.078f,lit(0xffefd4,1.55f),.6f);
+    mount.text({-.001f,0,-.014f},across,Up,code,.078f,lit(0xffefd4,1.55f),.6f);
     mount.text({-.001f,0,.039f},across,Up,"PORT SABLE",.026f,lit(0xb0dbea,1.1f));
     for (float s : {-1.f,1.f}) {
         V3 p{.001f,.204f*s,0};
@@ -809,7 +809,7 @@ void missionS(Geo g,const Spec& s,Mesh* hood) {
     if (hood) mirrorBody({*hood},lid);
     filler(hood ? Geo{*hood} : g);
     fanRotor(g);
-    plate(g);
+    plate(g,s.registration);
 }
 
 } // namespace night

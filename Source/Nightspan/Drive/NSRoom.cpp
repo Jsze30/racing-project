@@ -814,7 +814,7 @@ void sendWorld(Game& game,std::uint8_t to) {
     out.put(game.room.time);
     out.put(game.localSeconds);
     out.put(game.weather.phase);
-    out.put(game.seconds);
+    out.put(game.seconds+game.room.ahead);
     out.put(std::uint8_t(game.timeFixed+2*game.weather.fixed));
     out.put(game.airfield.time);
     for (const auto& f:game.airfield.flights) {
@@ -854,6 +854,7 @@ void hearWorld(Game& game,Reader& in) {
     // Signals repeat every minute, so this clock never has to run backwards.
     const double signal=std::remainder(clock+since-game.seconds,60.);
     if (std::abs(signal)>.25) game.seconds+=signal<0 ? signal+60 : signal;
+    game.room.ahead=60*std::round((clock+since-game.seconds)/60);
 }
 
 const Footprint* fixtureAt(const City& city,V3 base) {

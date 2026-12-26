@@ -91,7 +91,7 @@ amber = lerp(amber, sunsetCloud * (1.0 + rim + scatter), veil * 0.9);
 highSky = lerp(highSky,amber,dusk);
 
 // At night use the dome's original hand-lit harbor, stars and crescent.
-float3 midnight = lerp(Night.rgb, float3(0.086,0.090,0.17) + 0.16 * seaHaze,
+float3 midnight = lerp(Night.rgb, float3(0.084,0.083,0.125) + float3(0.20,0.135,0.165) * seaHaze,
                        smoothstep(0.22,0.95,cloud) * (0.5 + 0.5 * veil));
 float3 storm = float3(0.71,0.79,0.93) * (2.4 + relief * 3.7 + seaHaze * 4.1);
 storm *= (0.48 + 0.52 * noon) * (1.0 - 0.27 * rain);

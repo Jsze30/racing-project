@@ -82,21 +82,24 @@ After a win you can move up to the next skill level right there.
 Press **J** on the road or choose **Chase** in the pause menu.
 Use **W / S** to pick a row, **A / D** to change it and **Space** to confirm.
 Choose a vehicle, skill level, traffic level, head start and a limit of 1, 3, 5 or 10 minutes, or Endless.
-Your opponent drives the same model in a different finish.
+Your opponent drives the same model with its own number plate, in a color far from yours.
 On Expert and Elite, one who hunts you has a little more pull and grip, but the same top speed.
 Opponents cut across open ground, use the oncoming lane and drive on within seconds of a crash.
 You both start on the same line, and whoever is being chased leaves first.
 The head start is 1.5 seconds in **Chase**, half a second in **Escape** and 5 seconds among friends, unless you choose another one of up to 15 seconds.
+With moderate or busy traffic you get a full second in **Escape**.
 Each head start has its own best result.
 In **Escape**, you go first and keep clear until the timer reaches zero.
 Parking where no other car fits doesn't help: a hunter right behind you has you cornered.
 In **Chase**, catch your rival and make contact before the clock runs out.
 Your rival never uses quite all of its top speed, so you come closer on a long straight.
-In traffic a hunter holds back a little too, because whoever is in front has to brake first.
+Drivers on the street pull over and slow down when they hear you both coming, if there is room.
 In an endless **Escape** another hunter joins every 45 seconds, each better than the last, and the time you stay on the move is your score.
 In an endless **Chase** every catch gives you 30 more seconds and a better rival to go after.
 A rival who stays out of reach for 10 seconds has escaped, and another one turns up nearby.
 Watch the arrow and distance for your rival's position, even when they're off the mini-map.
+The panel behind them turns red while a hunter is less than two seconds behind you.
+Beyond 130 ft a small arrow points at your rival, but only while you can see the car itself.
 Press **Y** to restart or **Esc** to pause and leave.
 
 ## Skyport and Sable Speedway
@@ -124,7 +127,7 @@ To join, press **N**, choose **Join a friend**, type or paste the code and choos
 **Play together** is also in the pause menu, and a controller can pick the characters on the screen.
 If macOS asks about devices on your local network, choose **Allow**.
 
-You all share one city, with the same time, weather, planes and street traffic.
+You all share one city, with the same time, weather, planes, street traffic and people on the sidewalks.
 The host chooses how much traffic there is.
 Everyone has their own color on the road, the mini-map and the atlas.
 An arrow in that color leads to each friend wherever they are and shows how far away they are.
@@ -246,10 +249,13 @@ Outside races and Chase it also fills slowly by itself.
 
 A full day takes one hour of driving.
 Clouds and rain move in on their own schedule.
+At night the city lights the haze above its skyline, pink over the streets and amber over the port.
 Trees, bushes and grass sway in the wind.
 Houses stand in real brick, stone, tiles, plaster and corrugated steel, with rooms behind their windows and pipes, air conditioners, fire stairs, handbills and murals on their walls.
+Their windows mirror the sky and the houses across the street, lit rooms included, broken from pane to pane.
 Roads stay slick after the rain stops and regain grip as they dry.
 Streets, walls and signs light one another, so a red shop front colors the pavement at night and a narrow street stays dim at noon.
+At noon the sun is warm, the shade cool and the next crossings are clear, and only the far skyline fades into haze.
 
 Press **T** while driving or choose **Time & weather** in the pause menu.
 In photo mode, press **T**, **Y** or **Triangle** to adjust the scene without losing your framing.
@@ -392,6 +398,10 @@ A tire that slides or spins boils up smoke, which stays where the rubber burned.
 Shards and lost parts lie on the road for half a minute.
 A wrecked street car flashes its hazard lights, and the others drive around it, on a narrow street on the other side once nobody comes.
 They do the same around your own damaged car when you leave it standing.
+People walk along the sidewalks alone, in twos and threes, wait at crossings, cross while the cars have red and line up at stalls and bus stops.
+Evenings in Lantern and Crown are crowded, four in the morning is quiet, and in the rain umbrellas and hoods go up.
+They turn their heads for a fast car and jump aside when one comes onto the sidewalk, so nobody is ever run over.
+During a race they watch from behind the barricades.
 A crash that takes less than 50 km/h from the car leaves marks, but it drives on as before.
 Beyond that, damage affects steering, grip and power until you repair with Q.
 A car that slides sideways into a curb tips over the held wheels, and a fast one rolls over.

@@ -10,11 +10,6 @@ constexpr Mat Black{0x0b0d0f,.30f,.2f}; // Gloss trim around the glass.
 constexpr Mat Hollow{0x0a0b0d,.92f};
 constexpr Mat Bright=steel(0xc9ced1,.20f);
 constexpr Mat Smoke{0x10181f,.16f,.04f,.05f,Surface::Glass}; // A window from afar.
-constexpr Mat clear(std::uint8_t dark) {
-    Mat m{0x0c1412,.05f,0,0,Surface::Pane};
-    m.shelter=dark;
-    return m;
-}
 constexpr Mat Lining{0x1b1c1e,.88f}, Cloth{0x2b2c2f,.92f}, Dash{0x141517,.70f};
 
 struct Column {float s,low;}; // A line from the sill to the top edge, and where it starts above a wheel.

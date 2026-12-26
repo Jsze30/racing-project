@@ -32,12 +32,16 @@ They run together and fade into the haze towards the horizon, and thin streaks s
 The clock moves the sun and cloud layers, while weather controls cloud cover and rain.
 Thick clouds obscure the sun and soften direct light.
 Rain thickens the fog.
+The mist lies below the roofs, and a second, thin haze reaches far above them and sets the towers of the skyline apart by their distance.
+At noon the sun has 4700 K under a bluer sky, so sunlit ground and walls look warm and the shade cool, and it falls to 2800 K towards the horizon.
+Under a clear, high sun the haze only begins 220 m from the eye, so the next crossings are clear and the far skyline still fades, while a low sun and a storm keep their haze.
 The [lighting host](../../Source/Nightspan/Host/NSLighting.cpp) switches one directional light between sun and moon when direct light reaches zero.
 It tints a neutral sky cubemap so reflections do not retain an old sun position.
-Lacquer and glass mirror the real sky instead, from a cube of 256 px that the lighting host films again once the sun has moved by 0.4° or the weather has changed.
+Lacquer, car glass and [house windows](buildings.md#windows) mirror the real sky instead, from a cube of 256 px that the lighting host films again once the sun has moved by 0.4° or the weather has changed.
 
 For the original night look, leave a bright opening over the south harbor and gaps between the Crown prongs, bridge cables and crane booms.
-Aim for 0.25 cd/m² at the southern horizon and 0.06 cd/m² at the zenith before exposure.
+Aim for 0.40 cd/m² at the southern horizon and 0.045 cd/m² at the zenith before exposure.
+Light the haze above the skyline from below, pink over the streets and amber over the port, keep the sky overhead a dark grey blue, and let only a few faint stars through.
 Use these district colors as references for white lights and sRGB emission.
 
 | Location | Practical source | Color reference |
@@ -53,6 +57,7 @@ One unbound post process volume meters the road most strongly between 25% and 75
 The exposure range rises with daylight and falls under heavy cloud.
 By day the eye opens in the shade of a street and closes on a sunlit one.
 How far it closes follows from the share of the next 55 m of road that the sun reaches, which short rays through [the surroundings](#light-of-the-surroundings) tell, so a bright square behind a bridge does not darken the road below it.
+What lies more than 1.3 stops above middle grey over a large area is then developed with half the contrast, by local exposure, which keeps the sky blue above a street in the shade and leaves the shade and sunlit ground as they are.
 At noon sunlit asphalt should land between 125 and 160 of 255, a white line between 215 and 235 and less than 1% of the picture over 240, under a clearly blue sky.
 At night the range stays where the original design had it, so give a dark wall light from a lamp, a sign or the sky and not from the exposure.
 White balance shifts from 4300 K at night to 6500 K by day as bloom intensity falls from 0.54 to 0.31.

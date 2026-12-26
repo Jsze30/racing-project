@@ -130,6 +130,8 @@ UPostProcessComponent* film(AActor* owner, UCameraComponent* camera) {
     p.AutoExposureSpeedDown = 1;
     p.bOverride_LocalExposureHighlightContrastScale = true;
     p.LocalExposureHighlightContrastScale = 1;
+    p.bOverride_LocalExposureHighlightThreshold = true;
+    p.LocalExposureHighlightThreshold = 1.3f;
     p.bOverride_LocalExposureShadowContrastScale = true;
     p.LocalExposureShadowContrastScale = 1;
 
@@ -285,6 +287,7 @@ UDirectionalLightComponent* atmosphere(AActor* owner, USkyLightComponent*& ambie
     fog->SetFogCutoffDistance(900000);
     fog->SetFogDensity(.013f);
     fog->SetFogHeightFalloff(.12f);
+    fog->SetSecondFogHeightFalloff(.015f);
     fog->SetFogInscatteringColor(FLinearColor(.15f, .116f, .29f));
     fog->SetDirectionalInscatteringColor(FLinearColor(.042f, .051f, .09f));
     fog->SetDirectionalInscatteringExponent(12);
@@ -500,7 +503,6 @@ class NightLighting final : public Lighting {
             mirror = nullptr;
         }
         fog->SetVolumetricFog(high);
-        fog->SetStartDistance(high ? 0.f : 4000.f);
         auto& p = volume->Settings;
         // Core reconstructs from fewer samples. Avoid ringing on neon and wires.
         p.Sharpen = high ? .32f : .40f;
@@ -540,10 +542,12 @@ class NightLighting final : public Lighting {
         const float outside = game.daylight() * (1.f-smooth(150,210,depth));
         const float direct = smooth(-.02f,.085f,height) * (1.f-bore) * (high ? 1.f : shade);
         const float warm = 1.f-smooth(.02f,.40f,height);
+        // Only under a clear, high sun the air clears, the shade gets darker and the film harder. Any other light would leave narrow streets too dark.
+        const float crisp = fullDay * (1.f-storm);
         const bool sunlight = height > -.02f;
         // Swap direction at zero direct light, between moonset and sunrise.
         const float moonlight = 3.15f * (1.f-smooth(-.22f,-.02f,height));
-        const float daylightLux = lerp(53.f,166.f,smooth(.02f,.66f,height)) * direct;
+        const float daylightLux = lerp(54.f,170.f,smooth(.02f,.66f,height)) * direct;
         key->SetWorldRotation(sunlight ? (-sun).Rotation() : FRotator(-14, -156+rotation, 0));
         key->SetCastShadows(high || (sunlight && height > 0));
         // The moon is too faint for shadows further out to show.
@@ -551,24 +555,28 @@ class NightLighting final : public Lighting {
         key->SetDynamicShadowCascades(!high ? 1 : sunlight ? 3 : 2);
         key->SetIntensity(moonlight * (1.f-bore) * (1.f-.41f*storm)
                           + daylightLux * (1.f-.915f*storm));
-        key->SetTemperature(sunlight ? lerp(5600.f,2800.f,warm*(1.f-storm)) : 9100.f);
+        key->SetTemperature(sunlight ? lerp(4700.f,2800.f,warm*(1.f-storm)) : 9100.f);
         key->SetLightSourceAngle(sunlight ? 1.0f + 4.f*storm : 3.2f);
         key->SetSpecularScale(sunlight ? lerp(.50f,.36f,storm) : .26f);
 
-        const FLinearColor openSky(.62f,.80f,1.f), stormSky(.72f,.80f,.94f);
+        const FLinearColor openSky(.53f,.765f,1.f), stormSky(.72f,.80f,.94f);
         const FLinearColor skyColor = lerp(openSky,stormSky,storm);
         // At night a lit city glows back from its sky, so that no wall falls to black.
         ambient->SetLightColor(lerp(FLinearColor(.72f,.62f,1.f),skyColor,outside));
-        ambient->SetIntensity(1.f + outside * lerp(.38f,1.f,fullDay) * (17.f - 2.f*storm));
+        ambient->SetIntensity(1.f + outside * lerp(.38f,1.f,fullDay) * (17.f - 1.7f*crisp - 2.f*storm));
 
         const FLinearColor nightFog = high ? FLinearColor(.067f,.064f,.164f) : FLinearColor(.15f,.116f,.29f);
         const FLinearColor noonFog(3.65f,5.45f,8.2f), lowFog(2.1f,.82f,.72f);
         const FLinearColor haze = lerp(noonFog,lowFog,warm*(1.f-storm));
         // Harbor mist sits low in clear air, thickens at twilight and rises in rain.
         const float twilight = 1.f - smooth(.02f,.22f,std::abs(height));
-        const float clearDensity = lerp(high ? .0145f : .0115f, .0088f,day);
+        const float clearDensity = lerp(high ? .0145f : .0115f, lerp(.0088f,.0035f,crisp),day);
+        // At noon the next few crossings are clear, and only what lies behind them fades.
+        fog->SetStartDistance(lerp(high ? 0.f : 4000.f,22000.f,day*crisp));
         fog->SetFogDensity(clearDensity + .0016f*twilight*(1.f-bore) + .024f*rain);
         fog->SetFogHeightFalloff(lerp(.17f,.12f,rain));
+        // A thin haze reaches above the roofs and sets the towers of the skyline apart.
+        fog->SetSecondFogDensity(lerp(.003f,.0055f,day)*(1.f-bore));
         fog->SetFogInscatteringColor(lerp(nightFog, haze*(shade*(1.f-.58f*storm)), day));
         fog->SetDirectionalInscatteringColor(lerp(FLinearColor(.042f,.051f,.09f),
             FLinearColor(1.65f,.88f,.47f),direct*(1.f-storm)));
@@ -584,7 +592,10 @@ class NightLighting final : public Lighting {
         p.AutoExposureMaxBrightness = 2.8f + (.45f*open + .2f)*shift;
         // Light walls fill a room, but the meter looks at its dark floor.
         p.AutoExposureBias = -.5f*room;
-        p.FilmToe = lerp(.465f,.40f,sat(shift/3));
+        // By day, large areas far too bright are developed darker on their own, so that the sky keeps its color above a street in the shade.
+        p.LocalExposureHighlightContrastScale = lerp(1.f,.5f,sat(shift/3));
+        p.FilmToe = lerp(.465f,.40f + .05f*crisp,sat(shift/3));
+        p.FilmSlope = lerp(.90f,.90f + .03f*crisp,sat(shift/3));
         p.FilmShoulder = lerp(.26f,.32f,sat(shift/3));
         p.BloomIntensity = lerp(.49f,.29f,day);
         return day * shade;

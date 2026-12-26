@@ -28,6 +28,7 @@ struct MeshBuffers {
     FLocalVertexFactory factory{GMaxRHIFeatureLevel, "NightspanBackdrop"};
     TArray<Range> ranges; // By surface, then by part.
     TArray<FBox> bounds;  // One per part.
+    uint32 closeups = 0;
     FVector origin;
     std::size_t bytes = 0;
     bool ready = false;
@@ -54,7 +55,7 @@ struct MeshBuffers {
     }
 };
 
-PackedMesh pack(std::span<const Mesh> parts, V3 origin) {
+PackedMesh pack(std::span<const Mesh> parts, V3 origin, uint32 closeups) {
     constexpr uint32 count = uint32(Surface::Count);
     std::size_t vertexCount = 0, indexCount = 0;
     for (const Mesh& part : parts) {
@@ -76,6 +77,7 @@ PackedMesh pack(std::span<const Mesh> parts, V3 origin) {
     });
     MeshBuffers& mesh = *result;
     mesh.origin = FVector(origin.x,origin.y,origin.z);
+    mesh.closeups = closeups;
 
     TArray<FProcMeshVertex> converted;
     converted.SetNum(int32(vertexCount));
@@ -266,6 +268,20 @@ void UNightspanBackdropComponent::Hide(uint32 parts) {
     if (Hidden == parts) return;
     Hidden = parts;
     Refresh();
+}
+
+void UNightspanBackdropComponent::Focus(const FVector& eye) {
+    if (!Packed || !Packed->closeups) return Hide(0);
+    const uint32 count = Packed->closeups, first = uint32(Packed->bounds.Num())-2*count;
+    const FVector at = eye-Packed->origin*100.;
+    uint32 parts = 0;
+    for (uint32 i = first; i < first+count; ++i) {
+        // Those already in full stay so for a few more meters.
+        const bool full = Hidden >> i & 1;
+        const bool close = Packed->bounds[i+count].ComputeSquaredDistanceToPoint(at) < FMath::Square(full ? 6400. : 6000.);
+        parts |= 1u << (close ? i : i+count);
+    }
+    Hide(parts);
 }
 
 void UNightspanBackdropComponent::Refresh() {

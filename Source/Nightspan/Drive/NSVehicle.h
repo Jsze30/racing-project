@@ -326,6 +326,7 @@ struct TrafficCar {
     float unseen=0;
     float yield=0; // Seconds left of giving way at the next junction.
     float pull=0; // Acceleration along the lane, m/s².
+    V2 aside{}; // Share of the way over to the curb while a Chase comes by, and how much of it the driver covers in a second.
     // In a room one Mac drives each car: the host, or whoever ran into it, until it has come to rest.
     struct Link {
         int driver=0;     // That Mac's seat.
@@ -347,6 +348,7 @@ struct TrafficCar {
         return corners[mount];
     }
     bool flatAtMount(int mount) const { return damage.failed(corner(mount)); }
+    float laneOffset(const Road& street,float later=0)const; // From the middle of the road, now or that many seconds later.
     float halfLength()const;
     float halfWidth()const;
     float height()const;

@@ -26,6 +26,11 @@ struct Mat {
 constexpr Mat lit(RGB color,float power=3){return Mat{color,.35f,.05f,power};}
 constexpr Mat steel(RGB color=0x657181,float rough=.33f){return Mat{color,rough,.77f};}
 constexpr Mat glass(RGB color=0x193042,float metal=.52f){return Mat{color,.12f,metal,0,Surface::Glass};}
+constexpr Mat clear(std::uint8_t dark) {
+    Mat m{0x0c1412,.05f,0,0,Surface::Pane};
+    m.shelter=dark;
+    return m;
+}
 // White and yellow are solid enamel, dark colors carry the most metal flake.
 constexpr Mat lacquer(RGB color){
     const float light=(.21f*float(color>>16)+.72f*float(color>>8&255)+.07f*float(color&255))/255;
@@ -40,11 +45,12 @@ constexpr Mat torn(RGB color,float light,float opacity,float body,float tear) {
     m.shelter=std::uint8_t(255*sat(opacity));
     return m;
 }
-// What houses are clad with, one layer each in the texture of the walls.
-enum class Cover : std::uint8_t {OldBrick, Brick, PaintedBrick, Block, Stone, Tile, Plaster, Cast, Sheet, Count};
+// What houses are clad with and forecourts are paved with, one layer each in the texture of the walls.
+enum class Cover : std::uint8_t {OldBrick, Brick, PaintedBrick, Block, Stone, Tile, Plaster, Cast, Sheet, Setts, Flags, Slabs, Pavers, Count};
 struct CoverLook {float size; RGB color;}; // Meters to one picture, and the mean color of what was photographed.
 inline constexpr CoverLook CoverLooks[]={{2.4f,0x89715b},{1.2f,0xa17b64},{1.2f,0xddd7d4},{1.8f,0x868686},{3.6f,0xd3cbc3},
-                                         {1.8f,0xd2dee1},{3.f,0xbebfbb},{4.8f,0x908c86},{2.4f,0x9a9b9e}};
+                                         {1.8f,0xd2dee1},{3.f,0xbebfbb},{4.8f,0x908c86},{2.4f,0x9a9b9e},
+                                         {1.6f,0x9a9c99},{3.5f,0xa19c8e},{2.f,0x80817b},{3.5f,0x797a7d}};
 static_assert(std::size(CoverLooks)==std::size_t(Cover::Count));
 constexpr Mat faced(Cover cover,RGB color,float rough=.86f,float metal=0) {
     Mat m{color,rough,metal,0,Surface::Wall};
@@ -59,6 +65,12 @@ constexpr Mat laid(Cover cover,RGB color,float rough,float glow=0) {
     m.shelter|=Laid;
     return m;
 }
+// Concrete that lies on the ground tells in its metal what it is: 0 to -1 is the silt of a gutter, -2 the slabs of a
+// sidewalk, whose corners count them in UV, and from -3 on every whole number is the paving of a forecourt. Its
+// fraction is the dirt that gathers along a wall.
+constexpr float Walkway=-2;
+constexpr Mat paved(Cover cover,RGB color,float rough) {return {color,rough,-3.f-float(cover),0,Surface::Concrete};}
+Mat forecourt(V2 p,bool raised=false); // What covers the open land around a point.
 // How many meters one picture of a finish spans. Four rows of metal sheets make 60 cm each.
 constexpr float sheetSize(const Mat& finish) {
     return finish.surface==Surface::Wall ? CoverLooks[finish.shelter%Laid].size : finish.surface==Surface::Metal ? 2.4f : 3.f;
@@ -73,6 +85,7 @@ RGB tint(RGB color,float amount);
 RGB mixColor(RGB a,RGB b,float t);
 
 struct Vertex {V3 p,n; V2 uv; Mat mat;};
+struct Closeup;
 // The foliage sheet holds four pictures in a row. The first name starts four sprays, the tufts stand alone and the others are pairs.
 namespace Picture {
 inline constexpr int Spray=0, Bloom=4, Limb=6, Shrub=8, Tuft=10, Weeds=11, Crown=12, Spruce=14;
@@ -84,6 +97,7 @@ struct Mesh {
     Cell* layout=nullptr;
     std::span<const Breakage> broken{}; // Per-cell exclusions during tile construction only.
     bool loose=false; // Draw the broken fixtures alone, leaving out everything around them.
+    std::vector<Closeup>* closeups=nullptr; // Set while a tile is built.
     bool fixturesOnly() const{return layout || loose;}
     bool empty() const{return indices.empty();}
     std::size_t bytes() const{return vertices.size()*sizeof(Vertex)+indices.size()*sizeof(std::uint32_t);}
@@ -136,8 +150,15 @@ struct Lamp {
     float mastHeight=0; // Height above the lane for road lighting, zero for other lights.
     float specular=1;
 };
+// Big vehicles that stand together. The scene shows all their parts only next to the camera.
+struct Closeup {
+    static constexpr std::size_t Most=15; // In one tile.
+    V3 at;
+    Mesh plain,full;
+};
 struct Tile {
     Mesh mesh;
+    std::vector<Closeup> closeups;
     std::vector<Lamp> lights;
 };
 // Detail 0 is close, 1 is mid-distance, 2 is silhouette. All geometry here is world-space.
@@ -157,6 +178,7 @@ void terrainGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void buildingGeometry(Tile& out,const City& city,const Lot& lot,int detail);
 // Local planar coordinates, fitted to the same triangles used for wheel contact.
 void groundPatch(Geo g,const City& city,V2 center,V2 size,Mat finish,float repeat=3.f,float lift=.006f);
+void wallFoot(Geo g,const City& city,const Lot& lot);
 void reserveWalks(const City& city,std::vector<Footprint>& out);
 void reserveForecourts(const City& city,std::vector<Footprint>& out);
 void reserveCrossings(const City& city,std::vector<Footprint>& out);
@@ -256,6 +278,84 @@ void arenaMotion(Mesh& out,V3 observer,double time,int detail,float daylight);
 void landmarkMotion(Mesh& out,const City& city,V3 observer,double time,int detail);
 void crossingMotion(Mesh& out,const City& city,V3 observer,double time,int detail);
 void streetLife(Mesh& out,const City& city,V3 focus,double time,int detail);
+// Somebody on the walks, as they stand or walk at this moment.
+struct Passerby {
+    V3 p{};
+    float yaw=0,cycle=0,pace=0,idle=0,glance=0,size=1;
+    float rise=0; // Of the ground, per metre ahead.
+    int look=0; // Which outfit.
+    bool fenced=false; // Watches a race from behind its fence, where no car comes.
+    unsigned id=0;
+    float distance=0;
+};
+// A mesh with every body the graphics chip can show at once, and what it needs to move them: for each vertex of a body
+// its place and normal in every picture of a step, and after those a few for standing.
+struct PosedCrowd {
+    static constexpr int Slots=200,Walk=12,Idle=5,Width=1024,Texels=4;
+    struct Body {int look=0,first=0,count=0,shade=0; float neck=0;}; // The vertices of the umbrella come last, from shade on.
+    std::array<Mesh,2> mesh; // Those close by, who throw shadows, and all others. U holds the vertex within its body, shelter the slot.
+    std::vector<Body> bodies;
+    std::vector<std::uint16_t> poses; // Four per vertex: X, Y, Z and the normal.
+};
+PosedCrowd poseCrowd(bool wet);
+// Whoever walks along the streets. Place and clock alone say who is where, so friends meet the same people.
+class Passersby {
+public:
+    static constexpr int Looks=40;
+    static constexpr std::size_t Crowd=170;
+    struct Moving { // A car, as somebody on foot sees it.
+        V3 p{};
+        V2 velocity{},half{};
+        float yaw=0,turn=0;
+        bool street=false; // Keeps to its lane by itself.
+    };
+    explicit Passersby(const City& city);
+    void update(const City& city,const Frame& eye,double time,float dt,float hour,float rain,std::span<const Moving> cars,
+                const Course* race,bool fenced=false);
+    void table(const PosedCrowd& crowd,V3 origin,float sheltered,std::vector<float>& out) const; // What each slot shows. Umbrellas open from 0 to 1.
+    std::vector<Passerby> seen; // Nearest first.
+
+private:
+    struct File { // People one behind the other on a closed way.
+        std::vector<V3> path;
+        V2 low{1e9f,1e9f},high{-1e9f,-1e9f};
+        float length=0,speed=0,share=0;
+        unsigned seed=0;
+    };
+    struct Crossing {
+        static constexpr int Spots=6;
+        struct Stop {V3 wait{},rest{}; bool free=false;};
+        int node=0,road=0;
+        float start=0,share=0; // When the walkers' light turns, in seconds.
+        V2 axis{};
+        std::array<V3,2> ends{};
+        std::array<std::array<Stop,Spots>,2> stops{};
+    };
+    struct Standing {V3 p{}; float yaw=0,rank=0; unsigned seed=0; int look=0;};
+    struct Startled {
+        unsigned id=0;
+        V2 shift{},velocity{},goal{},away{};
+        float calm=0,walked=0;
+        int car=-1;
+        Passerby* who=nullptr; // In sight right now.
+    };
+    void react(const City& city,std::span<const Moving> cars,float dt);
+    bool raced(V3 p) const;
+    const std::vector<Standing>& watching(const City& city,int key);
+    std::vector<File> files;
+    std::vector<Crossing> crossings;
+    std::unordered_map<int,std::vector<Standing>> groups; // By map cell.
+    const Course* course=nullptr; // The race whose fences stand right now.
+    std::unordered_map<int,std::vector<Standing>> watchers; // Behind these fences, by map cell.
+    std::vector<bool> shut; // The files that would run through them.
+    std::vector<Startled> startled;
+    // Who is out was settled when they came near, or somebody would vanish in plain sight as it gets late.
+    struct Presence {bool out=false; int round=0;};
+    std::unordered_map<unsigned,Presence> settled;
+    int round=0;
+    float lastHour=-1;
+    std::array<float,Looks> strides{}; // The length of a whole step, left and right.
+};
 void roadMist(Mesh& out,const City& city,const Vehicle& player,double time,int detail,float wet=1.f,const Frame* eye=nullptr,
               float daylight=0.f);
 void rainfall(Mesh& out,const City& city,const Vehicle& player,const Frame& eye,double time,int detail,
@@ -323,7 +423,7 @@ std::array<Mesh,Rider::Parts> riderParts(Model model,int finish);
 void wheel(Geo g,const Spec& s,bool front,bool left,bool failed=false,
            Mesh* fixed=nullptr,std::pair<V2,Mat>* optic=nullptr);
 void rimAfterglow(Mesh& out,const Vehicle& car,const Frame& eye,V2 optic,Mat ribbon);
-void fixedTrim(Geo g,Model model);
+void fixedTrim(Geo g,const Spec& s);
 void exhaust(Geo body,const Vehicle& v,double time);
 void nitroJet(Tile& out,const Vehicle& v,const Frame& eye,double time);
 void crashDebris(Geo g,const Spec& s,const Damage& damage,const Frame& body,V3 motion,RGB paint,const Frame& eye,double time,bool high,float daylight);
@@ -374,8 +474,9 @@ struct FleetMesh {
 };
 constexpr int FinishCount=7;
 RGB paintColor(Model model,int finish);
-// If supplied, return the lifted front lid separately and expose its bay.
-FleetMesh vehicleMesh(Model model,int finish=0,Mesh* hood=nullptr);
+int rivalFinish(Model model,int finish,int pick); // A paint that nobody takes for this one.
+// If supplied, return the lifted front lid separately and expose its bay. Every further car of a model has a number of its own.
+FleetMesh vehicleMesh(Model model,int finish=0,Mesh* hood=nullptr,int further=0);
 Frame wheelCarrier(const Vehicle& vehicle,int wheelIndex);
 Frame wheelFrame(const Vehicle& vehicle,int wheelIndex);
 void contactPatch(Geo g,const City& city,float length,float width,const Vehicle* car=nullptr); // The shade below it, in level body frame.

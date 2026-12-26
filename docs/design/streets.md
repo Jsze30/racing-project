@@ -73,6 +73,10 @@ From one map of 128 × 12.8 m come sealed cracks, open cracks, repairs and stain
 Polish both wheel tracks dark and smooth, bleach the stones between them and leave dust toward the curb.
 In front of a junction the drip line widens and the tracks darken over the last 26 m, only on the side that drives toward it.
 The race track keeps the seams of the paver but no wheel tracks, and its groove stays with the racing line.
+Pave it in strips of 4 m with a dark seam between them, and let the sun bleach the asphalt above the line toward the wall.
+Its groove is 4 m wide on a straight and three times as wide in a turn, and thin lines of single tires run through it and fray its edges.
+Lay one of its strips again here and there, a little darker.
+Lay pairs of tire marks from the grid and the pit boxes, out of the pit lane and through the turns in the material of the paving, so that only their color shows.
 Crumbs of rubber drift together above the groove, thickest in the bends.
 Asphalt with a lane carries these two in its finish, where 0.55 to 1 means how long cars wait or how thick the crumbs lie.
 Leave drips of oil in some of the free bays of a lot.
@@ -83,6 +87,37 @@ The engine looks for mirror images with a few coarse steps, so a perfect film wo
 Lay the runways in slabs of 6.4 m with black rubber in the landing zones and keep asphalt on their shoulders.
 Let the gutter collect sand and leaves at the curb, and after rain water with a sharp edge, in [Slab.ush](../../Source/NightspanEditor/Slab.ush).
 The same shader rubs black tire marks along the face of the curb.
+
+## Sidewalks and forecourts
+
+Pave everything between the curb and the houses, because from the driver's seat it covers as much of the picture as the road.
+Pour the sidewalk in slabs of about 1.3 m that count along the street, so their joints meet the curb at a right angle in every bend.
+Cover the apron behind it with setts or pavers, because it drops up to 33 cm in a curve that bends every long joint into an S.
+Give each district its own forecourts: large flags between courses of small setts in Crown, setts in Lantern, gray pavers in Helix, red ones in Highbank, mossy slabs in Northline, worn asphalt in Breakwater and poured concrete, darkest in Kiln, everywhere else.
+Score that concrete in bays of 3.2 m, and lay a dark course through the pavers every 6.4 m, because small stones alone have no scale from the driver's seat.
+[Paving.ush](../../Source/NightspanEditor/Paving.ush) reads the kind of ground from the metal of a vertex, as `NSMesh.h` explains.
+It moves each photo by whole stones from one tile to the next, so that no stain comes back when one looks from above.
+Two large cuts of old concrete lie over all of it as stains, and after rain their dark spots hold the puddles.
+Scatter repaired trenches, iron covers and old chewing gum with fixed numbers instead of geometry.
+Let every joint fade out before it is thinner than half a pixel, because it would flicker at speed.
+Gather sand and leaves in a strip of 2.2 m at the foot of each wall.
+
+## People on the walks
+
+[Passersby](../../Source/Nightspan/Drive/NSStreetLife.cpp) wear the figures of the tailor and the dock workers.
+Lead two files of them along every curb, one 1.2 m behind the gutter and one closer to the houses in the other direction, and bend both around posts, benches and parked things.
+Let place and clock alone decide who is where, so friends in one room meet the same people and nothing about them goes over the network.
+At a crossing let them wait behind the curb, walk while both lights for the cars are red and come back a minute later.
+Put a line behind bus shelters and in front of stalls, and small groups who talk on the wider walks.
+Fill Lantern and Crown in the evening and leave the harbor nearly to itself at four in the morning.
+Settle who is out while they are 150 m away, because nobody may vanish in plain sight when the clock moves on.
+Turn heads after a fast car within 48 m, step back from the curb for one that passes close and jump aside when its way over the next second leads through somebody.
+Whatever happens, nobody ends up inside a car or inside somebody else.
+Give those who stroll, cross and wait their own parts of the wardrobe and hand the outfits out in turn, so that no two neighbors look alike.
+During a fenced race clear the course and its walks and let people watch from behind the barricades instead, dense at some places and nobody at others.
+Keep everybody in one mesh on the graphics chip and [let it move them](../../Source/NightspanEditor/Walker.ush) through twelve pictures of a step and five of standing, because 170 people built anew for every picture would cost milliseconds.
+A step is as long as the body advances, so no sole slides.
+When it rains, unfold the umbrellas from the hand one after the other over four seconds, and pull up the hoods of all who carry none.
 
 ## Barricades
 
