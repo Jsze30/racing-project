@@ -233,9 +233,10 @@ void mirror(Geo g) {
     };
     skin(pod,carbon,16,6,housing,true);
     pod.ellipsoid({.053f,.035f,.004f},{.003f,.011f,.006f},carbon,8,4);
-    skin(pod,glass(0x9bb4c3,.64f),16,2,[&](float u,float v){
-        return lerp(housing(u,1),V3{-.014f,.035f,.004f},v);
-    },true);
+    // Keep the entire glass face in the plane of the rim for a uniform reflection.
+    const V3 center{housing(0,1).x,.035f,.004f};
+    for(int i=0;i<16;++i)
+        pod.tri(center,housing((i+1)/16.f,1),housing(i/16.f,1),glass(0x9bb4c3,.64f));
     skin(pod,glass(0xc6c8c6,.39f),9,2,[&](float u,float v){
         return housing(.59f+.32f*u,.48f+.21f*v)+.001f*front;
     },true);
