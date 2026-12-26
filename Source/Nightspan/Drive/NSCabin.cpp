@@ -2172,36 +2172,20 @@ void riderArm(Geo g,Geo fore,const Spec& s,float steer,float side,bool cockpit=f
         g.mesh.append(part,along(g,wrist,elbow,Up).frame);
         return;
     }
-    static thread_local std::array<std::array<Mesh,4>,ModelCount> sleeves; // They only move, so sew them once.
-    Mesh& top=sleeves[static_cast<int>(s.model)][2*(side>0)];
-    Mesh& cuff=sleeves[static_cast<int>(s.model)][2*(side>0)+1];
-    if (top.empty()) {
-        const Mat panel{s.color,.45f};
-        const float outside=-.5f*Pi*side; // Seen along the arm, its top is at 0.
-        const auto flat=[](float z) {return [z](float) {return z;};};
-        // The arm grows out of the yoke with a round end, so that it turns in there without a gap.
-        const Limb upperArm{{{-.080f,0,.012f,.012f},{-.070f,0,.040f,.039f},{-.046f,0,.066f,.064f},{-.005f,.001f,.080f,.077f},
-            {.045f,.004f,.080f,.075f},{.105f,.003f,.071f,.066f},{.175f,0,.063f,.059f},{.245f,0,.058f,.055f},{upper,0,.056f,.054f}},.05f};
-        leather({top},upperArm,suit,14,1);
-        creases({top},upperArm,outside+Pi,.80f,upper-.112f,.028f,3);
-        sewn({top},upperArm,armor,.52f*outside,.86f,flat(-.066f),[](float u) {return .066f-.034f*u*u;},.009f);
-        sewn({top},upperArm,panel,.62f*outside,.62f,[](float u) {return .092f-.030f*u*u;},[](float u) {return .196f+.016f*u;},.004f);
-        sewn({top},upperArm,tape,.70f*outside,.80f,flat(.213f),flat(.224f),.004f);
-
-        const Limb foreArm{{{-.052f,0,.026f,.025f},{-.030f,0,.051f,.049f},{0,0,.060f,.057f},{.056f,.004f,.062f,.057f},{.139f,.004f,.053f,.049f},
-            {.205f,.001f,.041f,.039f},{lower,0,.036f,.033f}},.06f};
-        leather({cuff},foreArm,suit,12,1);
-        // The cup of the elbow lies on its outside and below.
-        sewn({cuff},foreArm,armor,outside+side*-.75f,.80f,flat(-.040f),[](float u) {return .078f-.030f*u*u;},.009f);
-        sewn({cuff},foreArm,panel,outside+side*-.45f,.55f,[](float u) {return .092f-.022f*u*u;},flat(.150f),.003f);
-        // The glove reaches over the sleeve, with a strap around the wrist.
-        padded({cuff},gloveHide,{{.158f,.003f,.050f,.047f},{.162f,.003f,.056f,.052f},{.176f,.003f,.055f,.051f},{.225f,.001f,.045f,.043f},
-            {.255f,0,.041f,.040f},{.284f,0,.039f,.037f}},14,.18f);
-        padded({cuff},armor,{{.236f,.001f,.0445f,.0425f},{.239f,.001f,.0465f,.0445f},{.257f,0,.0445f,.0430f},{.260f,0,.0420f,.0410f}},14,.18f);
-        padded({cuff},panel,{{.1665f,.003f,.0562f,.0522f},{.168f,.003f,.0574f,.0534f},{.1755f,.003f,.0570f,.0528f},{.177f,.003f,.0552f,.0512f}},14,.18f);
-    }
-    g.mesh.append(top,along(g,shoulder,elbow,Up).frame);
-    fore.mesh.append(cuff,along(fore,elbow,wrist,Up).frame);
+    Geo sleeve=along(g,shoulder,elbow,Up);
+    padded(sleeve,suit,{{-.048f,0,.05f,.052f},{.013f,0,.088f,.081f},
+        {.087f,.005f,.08f,.074f},{.164f,0,.069f,.065f},
+        {.24f,0,.059f,.055f},{upper,0,.056f,.054f}});
+    padded(sleeve,Mat(s.color,.43f),{{.072f,.004f,.085f,.079f},{.113f,.004f,.081f,.074f}});
+    sleeve.cone({0,0,.12f},{0,0,.131f},.079f,.077f,welt,12,false);
+    g.ellipsoid(shoulder+V3{-.008f,side*.021f,.009f},{.092f,.071f,.063f},armor,12,6);
+    fore.ellipsoid(elbow,{.068f,.06f,.066f},armor,12,6);
+    Geo forearm=along(fore,elbow,wrist,Up);
+    padded(forearm,hide,{{0,0,.054f,.051f},{.056f,.006f,.065f,.06f},
+           {.139f,.005f,.055f,.051f},{.232f,0,.037f,.037f},{lower,0,.036f,.033f}});
+    padded(forearm,armor,{{.163f,.003f,.057f,.054f},{.188f,.003f,.055f,.051f},
+           {.253f,0,.041f,.042f},{.284f,0,.039f,.038f}},12,.31f);
+    forearm.cone({.003f,0,.178f},{.003f,0,.19f},.058f,.056f,Mat(s.color),12,false);
 }
 
 

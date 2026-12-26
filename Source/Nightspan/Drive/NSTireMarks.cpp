@@ -19,16 +19,6 @@ float rubberTransfer(const Vehicle& v,const Spec& s,int i,bool handbrake) {
     return std::max(stop,drag)*smooth(.02f,.44f,load)*(.46f+.21f*std::min(1.6f,load));
 }
 
-// Rubber smokes when it breaks away. High road speed alone slips several m/s under normal power.
-float tireSmoke(const Vehicle& v,const Spec& s,int i,V2 axis,V2 velocity) {
-    const Wheel& w=v.wheels[i];
-    const bool front=i<2;
-    const float slide=std::abs(w.slide),scrub=std::max(std::abs(w.slip)/s.slipRatio,slide/(front ? s.frontSlip : s.rearSlip));
-    const float loose=front ? 0.f : s.bike ? smooth(.08f,.24f,slide)*smooth(.01f,.15f,v.driftTime) : smooth(.12f,.32f,slide)*v.accelDemand;
-    const float load=sat(w.load*(s.bike ? 2.f : 4.f)/(s.mass*Gravity));
-    return smooth(1.9f-.55f*loose,3.8f-.48f*loose,scrub)*smooth(1.5f,8,len(velocity-axis*(w.omega*(front ? s.frontRadius : s.rearRadius))))*load*(2.f-load);
-}
-
 // Where a branch merges, the through road owns part of the asphalt.
 // Include its neighboring spans even if the tire is nearer the branch axis.
 void includeMerge(Cell& cell,const City& city,const Road& road,const Hit& hit,V3 point) {
@@ -85,7 +75,7 @@ void Game::breakTireMarks() {
 }
 
 void Game::recordTireMarks() {
-    if (player.parking || len2(previous.velocity.xy())<.09f || len2(player.p-previous.p)>2.25f) {
+    if (player.parking || len2(previous.velocity.xy())<1.f || len2(player.p-previous.p)>2.25f) {
         breakTireMarks();
         return;
     }
@@ -111,9 +101,7 @@ void Game::recordTireMarks() {
         const V2 step=player.p.xy()-previous.p.xy()+rotate(arm,player.yaw-previous.yaw)-arm;
         const float speed=len(step)/FixedDt;
         const float opacity=std::max(target,trail.pressure*.73f)*smooth(1.f,4.f,speed);
-        // Wheels that spin on the spot smoke before they leave a mark.
-        float smoke=bare ? 0.f : tireSmoke(player,s,i,dir(player.yaw+wheel.steer),step/FixedDt);
-        if ((opacity<.015f && smoke<.02f) || speed>140.f) {
+        if (opacity<.015f || speed>140.f) {
             trail.pressure=0;
             continue;
         }
@@ -132,7 +120,6 @@ void Game::recordTireMarks() {
         const V3 center{point.xy(),ground+.014f};
         const V3 span{across,dot(grade,across)};
         const float wet=weather.wet*(road ? city->rainExposure(city->roads[hit.road],hit.s) : city->garageCover(point)>0 ? 0.f : 1.f);
-        smoke*=smooth(.48f,0,wet);
         bool start=!trail.pressure;
         auto& samples=trail.samples;
         constexpr int capacity=TireTrail::Capacity;
@@ -142,18 +129,15 @@ void Game::recordTireMarks() {
             const V3 delta=center-tip.center;
             start=len2(delta)>2.25f || std::abs(delta.z-dot(grade,delta.xy()))>.055f ||
                   dot(tip.halfSpan,span)<.7f*len2(span);
-            // Extend the live end, then freeze it about every 40 cm, in smoke 40 times a second.
-            const auto& frozen=samples[(last+capacity-1)%capacity];
-            if (!start && !tip.start && len2(tip.center-frozen.center)<.16f && (smoke<.02f || seconds-frozen.time<.025)) {
+            // Extend the live end, then freeze it about every 40 cm.
+            if (!start && !tip.start && len2(tip.center-samples[(last+capacity-1)%capacity].center)<.16f)
                 trail.next=last;
-                smoke=std::max(smoke,tip.smoke);
-            }
         }
         if (samples.empty()) samples.reserve(capacity);
         if (trail.next==int(samples.size())) samples.emplace_back();
-        samples[trail.next]={center,span,seconds,start ? 0.f : opacity*(1-.18f*wet),start,smoke};
+        samples[trail.next]={center,span,seconds,start ? 0.f : opacity*(1-.18f*wet),start};
         trail.next=(trail.next+1)%capacity;
-        trail.pressure=std::max(opacity,.001f);
+        trail.pressure=opacity;
         trail.advance={step,dot(grade,step)};
     }
 }
@@ -208,38 +192,6 @@ void Game::drawTireMarks(Mesh& out,int detail) const {
             next=sample.start ? -1 : row;
         }
     }
-}
-
-// Smoke stays in the air where the rubber burned, over the marks. It boils up thick at the tire, rolls, tears and thins out.
-void Game::drawTireSmoke(Mesh& out,const Frame& eye,int detail,float daylight) const {
-    constexpr float life=1.2f;
-    std::vector<Puff> cloud;
-    V3 light{};
-    for (unsigned wheel=0;wheel<tireTrails.size();++wheel) {
-        const auto& trail=tireTrails[wheel];
-        const bool front=wheel<2;
-        for (int n=0;n<int(trail.samples.size());++n) {
-            const int index=(trail.next+TireTrail::Capacity-1-n)%TireTrail::Capacity;
-            const auto& sample=trail.samples[index];
-            const float age=float(seconds+accumulator-sample.time),share=age/life;
-            if (share>=1) break;
-            // Every puff close to the tire, then one of two or four of the bigger ones.
-            const float kept=index%2 ? smooth(.40f,.22f,age) : detail && index%4 ? smooth(.62f,.40f,age) : 1.f;
-            const float thick=sample.smoke*smooth(0,.025f,age)*(1-share)*(1-share)*kept;
-            if (thick<.01f) continue;
-            if (cloud.empty()) light=airLight(*city,player.p+Up,daylight)*.72f;
-            Rng rng{mixBits(unsigned(index)*4u+wheel)};
-            const V3 across=unit(sample.halfSpan),along=cross(Up,across);
-            const float grown=1-std::exp(-3.4f*age),turn=rng.range(0,Tau)+5.f*age;
-            const float size=(.23f+1.05f*grown)*rng.range(.7f,1.25f)*(front ? .6f : 1.f);
-            const V3 roll=(across*std::cos(turn)+Up*std::sin(turn))*(.30f*size);
-            cloud.push_back({sample.center+roll+across*(rng.range(-.55f,.55f)*grown)+Up*(.55f*size+.75f*grown*rng.range(.3f,1.f)),
-                             along*(.26f*(1-grown))+Up*(.10f*size),size,
-                             torn(light*rng.range(.72f,1.12f),.92f*thick,lerp(.26f,.74f,share)),
-                             {rng.value(),rng.value()-.30f*age},.30f/size,.40f});
-        }
-    }
-    puffs({out},eye,cloud);
 }
 
 } // namespace night

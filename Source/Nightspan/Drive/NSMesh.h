@@ -383,7 +383,7 @@ private:
     float lastHour=-1;
     std::array<float,Looks> strides{}; // The length of a whole step, left and right.
 };
-void roadMist(Mesh& out,const City& city,const Vehicle& player,double time,int detail,float wet=1.f,const Frame* eye=nullptr,
+void roadMist(Mesh& out,const City& city,const Vehicle& player,double time,int detail,const Frame* eye=nullptr,
               float daylight=0.f);
 void rainfall(Mesh& out,const City& city,const Vehicle& player,const Frame& eye,double time,int detail,
               float rain,float daylight);
@@ -448,8 +448,7 @@ void rider(Geo hips,Geo head,std::span<const Geo,6> legs,const Spec& s); // With
 std::array<Mesh,Rider::Parts> riderParts(Model model,int finish);
 // Centered at origin, axle is +Y. Split off the stationary rim when requested.
 void wheel(Geo g,const Spec& s,bool front,bool left,bool failed=false,
-           Mesh* fixed=nullptr,std::pair<V2,Mat>* optic=nullptr);
-void rimAfterglow(Mesh& out,const Vehicle& car,const Frame& eye,V2 optic,Mat ribbon);
+           Mesh* fixed=nullptr);
 void fixedTrim(Geo g,const Spec& s);
 void exhaust(Geo body,const Vehicle& v,double time);
 void nitroJet(Tile& out,const Vehicle& v,const Frame& eye,double time);
@@ -500,7 +499,6 @@ struct FleetMesh {
     Mesh rider; // On a motorcycle, apart from the jacket and arms that move with the bars.
     std::array<Mesh,4> wheels;
     std::array<Mesh,4> rings;
-    std::pair<V2,Mat> rearOptic{}; // Ribbon radius, distance from center plane and finish.
 };
 constexpr int FinishCount=7;
 RGB paintColor(Model model,int finish);

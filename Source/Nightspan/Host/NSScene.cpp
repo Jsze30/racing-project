@@ -226,7 +226,6 @@ class StreamedScene final : public Scene {
     UProceduralMeshComponent* cabin = nullptr;
     std::array<UProceduralMeshComponent*,CabinControlCount> controls{};
     std::array<UProceduralMeshComponent*,4> wheels{},rings{};
-    std::pair<V2,Mat> rearOptic{};
     UProceduralMeshComponent* moving = nullptr;
     UProceduralMeshComponent* hardware = nullptr;
     Model model = Model::Kestrel;
@@ -1180,7 +1179,6 @@ class StreamedScene final : public Scene {
                 moving = upload->create(false);
                 hardware = upload->create(true);
             }
-            rearOptic = fleet.rearOptic;
             undamaged = std::make_shared<const Mesh>(std::move(fleet.body));
             rider = std::move(fleet.rider);
             if (spec(model).bike) {
@@ -1306,7 +1304,7 @@ class StreamedScene final : public Scene {
                                         detail,finish,eye,cars,game.weather.wet,daylight);
         for (std::size_t i=0;i<game.race.opponents();++i)
             if (game.race.rivals[i].here && game.race.rivals[i].car.waterTime>=0)
-                roadMist(motion.mesh,*city,game.visibleRival(int(i)),game.seconds,detail,0,&eye,daylight); // Its splash.
+                roadMist(motion.mesh,*city,game.visibleRival(int(i)),game.seconds,detail,&eye,daylight); // Its splash.
         chasing=game.lastView==View::Chase && !game.photoView();
         updateGrid(game,eye.origin,qualityChanged);
         for (std::size_t i=0;i<game.race.opponents();++i)
@@ -1322,9 +1320,7 @@ class StreamedScene final : public Scene {
         updatePlanes(game,eye.origin);
         raceGeometry(motion.mesh,game,eye.origin);
         garageDoors(motion.mesh,game,eye.origin);
-        if (exterior) rimAfterglow(motion.mesh,car,eye,rearOptic.first,rearOptic.second);
         game.drawTireMarks(motion.mesh,detail);
-        game.drawTireSmoke(motion.mesh,eye,detail,daylight);
         if (raining)
             rainfall(motion.mesh,*city,car,eye,game.seconds,detail,game.weather.rain,daylight);
         // Use the same reflection as the body on active aero and suspension.

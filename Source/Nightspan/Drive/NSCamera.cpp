@@ -588,8 +588,7 @@ void shake(Rig& rig, const Vehicle& v, const City& city, View view, float dt) {
     spring(rig.jolt.y, rig.joltRate.y, 0, 14, dt);
     spring(rig.jolt.z, rig.joltRate.z, 0, 14, dt);
 
-    const float speed = len(v.velocity.xy());
-    const float size = (aloft ? 0.f : (.011f + .009f * rig.rush) * smooth(54.f, 92.f, speed)) + .030f * rig.rattle;
+    const float size = .030f * rig.rattle;
     rig.tremble = std::fmod(rig.tremble + dt, 10.f);
     const auto wave = [&](float hertz, float phase) { return size * std::sin(Tau * hertz * rig.tremble + phase); };
     V3 shift = rig.jolt + V3{right(dir(rig.lens.yaw)) * (.5f * wave(11.3f, 0) + .3f * wave(17.9f, 1)), 0}

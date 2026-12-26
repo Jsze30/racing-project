@@ -265,7 +265,7 @@ Streets, walls and signs light one another, so a red shop front colors the pavem
 At noon the sun is warm, the shade cool and the next crossings are clear, and only the far skyline fades into haze.
 The ground below a viaduct is dim by day but never black.
 Everybody on the sidewalk has a soft shade at their feet.
-At night the lamps of oncoming cars glare and draw their streaks on a wet road.
+At night, oncoming headlights cast soft reflections on wet roads.
 
 Press **T** while driving or choose **Time & weather** in the pause menu.
 In photo mode, press **T**, **Y** or **Triangle** to adjust the scene without losing your framing.
@@ -409,7 +409,7 @@ Lacquer and glass mirror the sky with its clouds, the street you are on and the 
 Crashes dent panels, scrape paint and break lamps and windows on every car, whether you, a friend, an opponent or traffic drives it.
 Harder hits crease the nose, tear off bumpers and hoods, break tires and tear off a wheel, and the worst start a fire.
 A burning engine throws flames and black smoke, and at speed both stream back over the car.
-A tire that slides or spins boils up smoke, which stays where the rubber burned.
+Sliding tires leave skid marks on the road.
 Shards and lost parts lie on the road for half a minute.
 A wrecked street car flashes its hazard lights, and the others drive around it, on a narrow street on the other side once nobody comes.
 They do the same around your own damaged car when you leave it standing.
@@ -442,7 +442,9 @@ The first launch selects High on Macs with 24 GB of memory or more and Core on s
 Press F6 to switch and save the preset.
 High caps the frame rate at 60 FPS and Core at 30 FPS.
 Both drop to 10 FPS while another app is in front.
-Core lowers 3D resolution, shadow detail, reflections and the quality of the speed-dependent motion blur.
+Core lowers 3D resolution, shadow detail and reflections.
+The cockpit and bumper cameras use motion blur at speed.
+The chase camera keeps the wheels and body sharp.
 Both presets keep the instruments at display resolution and use the same city, traffic and handling.
 
 Run `./Tools/DriveLab/run.sh` with a C++20 compiler for the handling checks and two 39-mile simulation drives.

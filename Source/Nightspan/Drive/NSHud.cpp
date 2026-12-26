@@ -877,7 +877,7 @@ void jumpShape(Canvas& c,V2 at,V2 forward,float size,float rim,RGB color) {
 
 // A ramp from above: drive in over the bar and take off at the tip.
 void jumpMark(Canvas& c,V2 at,V2 forward,float size=1,RGB edge=Ink) {
-    jumpShape(c,at,forward,size,2,edge);
+    jumpShape(c,at,forward,size,2*size,edge);
     jumpShape(c,at,forward,size,0,JumpOrange);
     const V2 gap=at-forward*(2.5f*size), side=right(forward)*(7.25f*size);
     c.line(gap-side,gap+side,2*size,Ink);
@@ -899,9 +899,9 @@ void miniMapPads(Canvas& c, const Chart& map, const Game& game, V2 car) {
         // Close to a ramp its mark waits just clear of the car's arrow instead of hiding under it.
         marks[i]=len2(delta)<28*28 ? car+unit(delta,{0,-1})*28 : at;
         if (!map.contains(at,9)) continue;
-        constexpr float size=1.3f;
+        constexpr float size=.75f;
         const V2 forward=unit(map.project(jump.marker()+jump.direction*10)-at);
-        jumpShape(c,marks[i],forward,size,4,Ink);
+        jumpShape(c,marks[i],forward,size,4*size,Ink);
         jumpMark(c,marks[i],forward,size,Paper);
     }
     if (game.race.active) return; // In a Chase a ramp is a way out, a race is not.

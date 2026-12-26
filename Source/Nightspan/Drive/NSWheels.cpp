@@ -837,7 +837,7 @@ void ringLens(Geo g,V2 outer,V2 inner,float crest,float angle,Mat light) {
 }
 
 void ringFace(Geo g,const Spec& s,V2 lip,float width,float side,bool front,Mat finish,
-              Mat ribbon,Mat guide,std::pair<V2,Mat>* optic) {
+              Mat ribbon,Mat guide) {
     const bool bike=s.bike;
     const float radius=front ? s.frontRadius : s.rearRadius;
     const bool brake=bike && (side<0)==front;
@@ -860,7 +860,6 @@ void ringFace(Geo g,const Spec& s,V2 lip,float width,float side,bool front,Mat f
     if (s.model==Model::Aster && front) to(lip.x-.007f,lip.y,finish);
     to(last.x-.0015f,lip.y-.001f,WheelShadow);
     const float crest=width+(bike ? .007f : .005f);
-    if (optic && side>0) *optic={V2{.5f*(last.x+lightEdge),crest},ribbon};
     lens(lightEdge,lip.y-(bike ? .010f : .002f),crest,ribbon);
     to(lightEdge,face,WheelShadow);
     to(lightEdge-.004f,face-.003f,finish);
@@ -909,9 +908,7 @@ float failedRadius(const Spec& s,bool front) {
     return radius-std::min(radius*(s.bike ? .14f : .17f),s.bike ? .045f : .074f);
 }
 
-void wheel(Geo g,const Spec& s,bool front,bool left,bool failed,
-           Mesh* fixed,std::pair<V2,Mat>* optic) {
-    if (optic) *optic={};
+void wheel(Geo g,const Spec& s,bool front,bool left,bool failed,Mesh* fixed) {
     const float radius=front ? s.frontRadius : s.rearRadius;
     float width=s.bikeSection(front);
     float rim=.216f;
@@ -1039,69 +1036,13 @@ void wheel(Geo g,const Spec& s,bool front,bool left,bool failed,
         } else tire(face,radius,width,rim,side,s,s.bike || side==hand);
         Geo rimFace{open && fixed ? *fixed : g.mesh,face.frame};
         const V2 lip=rimLip(rimFace,rim,width,side,s,finish,failed,open);
-        if (open) ringFace(rimFace,s,lip,width,side,front,finish,ribbon,guide,optic);
+        if (open) ringFace(rimFace,s,lip,width,side,front,finish,ribbon,guide);
     }
     if (open) return;
     const Geo face=wheelSide(g,s.bike ? 1.f : hand);
     valve(face,rim,width,s.model==Model::P1 ? 0.f : s.model==Model::MissionS ? Pi/5 : .51f);
     if (!s.bike) carFace(face,s.model,radius,rim,width,hand,front,finish);
     else spokedWheel(g,rim,front,s.model,finish);
-}
-
-void rimAfterglow(Mesh& out,const Vehicle& v,const Frame& eye,V2 optic,Mat ribbon) {
-    if (optic.x<=0 || v.parking || v.gear<0 || v.freeMotion() || v.tumbling ||
-        v.overboard || v.waterTime>=0 || v.road<0) return;
-    const float pace=smooth(27.f,56.f,v.speed());
-    if (pace<=0) return;
-    // A broadside camera is already ahead of the rear axle.
-    const float angle=smooth(.30f,.02f,dot(unit((eye.origin-v.p).xy()),dir(v.yaw)));
-    if (angle<=0) return;
-    const Spec& s=spec(v.model);
-    Geo g{out};
-    for (float side : {-1.f,1.f}) {
-        const int i=s.bike || side<0 ? 2 : 3;
-        const Wheel& w=v.wheels[i];
-        if (!w.contact || w.load<=0 || v.damage.failed(i)) continue;
-        const float rolling=smooth(8.f,22.f,w.omega*s.rearRadius);
-        if (rolling<=0) continue;
-
-        const Frame hub=wheelCarrier(v,i);
-        const V3 outward=hub.y*side;
-        const V3 root=hub.point({-.8f*optic.x,side*(optic.y+.001f),-.6f*optic.x});
-        const V3 toEye=eye.origin-root;
-        const float distanceToEye=len(toEye);
-        const V3 view=unit(toEye);
-        const float facing=dot(view,outward);
-        const float nearSide=s.bike ? smooth(-.17f,-.045f,facing) : smooth(-.49f,-.29f,facing);
-        const float visibility=nearSide*angle
-                              *smooth(1.f,2.f,-dot(toEye,eye.x))*smooth(20.f,10.f,distanceToEye);
-        const float energy=.105f*ribbon.glow*pace*rolling*visibility;
-        if (energy<.005f) continue;
-
-        const V2 arm=(hub.origin-v.p).xy();
-        const V3 velocity=v.velocity+V3{right(arm)*v.yawRate,0};
-        const V3 back=-unit(velocity,hub.x);
-        const float reach=(s.bike ? .45f : .85f)*(.62f+.38f*pace);
-        const float halfWidth=clamp(.0028f*distanceToEye,.007f,.014f);
-        // The lens crest clears the tire. Keep the wake outside it in a slide.
-        const V3 path=back-outward*std::min(0.f,dot(back,outward));
-        const V3 widthAxis=unit(cross(view,path));
-        if (len2(widthAxis)<.5f) continue;
-        for (float distance : {0.f,.025f,.05f,.34f*reach,.64f*reach,reach}) {
-            const float u=distance/reach;
-            const V3 center=root+path*distance;
-            const float flare=smooth(0,.05f,distance);
-            const float width=halfWidth*(1.f-.66f*u)*lerp(.28f,1.f,flare);
-            const float strength=energy*(1.f-smooth(.15f,1.f,u))*lerp(.35f,1.f,flare);
-            for (int k=-1;k<=1;++k) {
-                const auto j=g.vertex(center+widthAxis*(k*width),view,{},
-                                      {ribbon.color,.5f,0,k==0 ? strength : 0.f,Surface::Spill});
-                if (distance==0 || k==-1) continue;
-                g.face(j-4,j-1,j);
-                g.face(j-4,j,j-3);
-            }
-        }
-    }
 }
 
 } // namespace night

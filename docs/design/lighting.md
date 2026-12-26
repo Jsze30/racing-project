@@ -95,6 +95,7 @@ Keep light above the cutoff to 2% so a crest or braking car interrupts the beam,
 Use the [driver-eye return model](../research/streets.md#headlamp-return) for markings and [low boards](signage.md), including in chase view.
 Bind running and brake masks to the same [vehicle state](../research/vehicles.md) at every distance and start with a 4:1 brake-to-running luminance ratio.
 A lens is far brighter than the picture can show, so `glare()` in [NSMist.cpp](../../Source/Nightspan/Drive/NSMist.cpp) puts a glare around every lamp that shines at the eye.
+Keep it smaller than the car and faint enough that the shape of the car and the road beside it stay in view.
 On a wet road it also lays the streak from below the lamp toward the eye, bright where a slightly tilted facet mirrors the lamp, and ends it where the road ends.
 Keep signal lenses tied to the [junction clock](../research/traffic.md#junctions-and-signals) and leave dark backing visible around the active aspect.
 
@@ -106,15 +107,15 @@ Wet asphalt darkens and loses roughness, and so does concrete that faces the sky
 A broad runoff pattern flattens detail normals in pools while exposed grit and worn paint break up reflections.
 Wheel tracks are worn hollow, so they darken the dry road and hold the water longest on the wet one.
 
-Rain intensity controls falling streaks, while pavement wetness controls tire spray and [grip](../../Source/Nightspan/Drive/NSDynamics.cpp).
-In **After rain**, the drops stop but tires still throw spray and painted lines remain slippery.
+Rain intensity controls falling streaks, while pavement wetness controls spray from traffic and [grip](../../Source/Nightspan/Drive/NSDynamics.cpp).
+In **After rain**, the drops stop but traffic still throws spray and painted lines remain slippery.
 As the road dries, spray fades and grip returns.
 
 ## Fire, smoke and white water
 
 Every flame, puff of smoke, splash and fan of spray is a handful of torn puffs that face the lens, built in [NSFire.cpp](../../Source/Nightspan/Drive/NSFire.cpp), [NSSplash.cpp](../../Source/Nightspan/Drive/NSSplash.cpp) and [NSMist.cpp](../../Source/Nightspan/Drive/NSMist.cpp).
 Their place follows from the time alone, so nothing is stored between pictures.
-Tire smoke is the exception: it hangs over the marks the tires leave on the road, thick at the tire, and thins out within 1.2 seconds.
+The player's tires leave skid marks on pavement and kick up water in the speedway lake.
 A damaged motorcycle smokes and burns at its engine, below the tank.
 The [noise](../../Source/NightspanEditor/TornNoise.h) in the spill and shade materials eats into each puff from the rim as it ages.
 A mesh asks for it through `torn()` in [NSMesh.h](../../Source/Nightspan/Drive/NSMesh.h), and everything else on those two materials looks as before.

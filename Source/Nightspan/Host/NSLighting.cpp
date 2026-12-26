@@ -554,7 +554,7 @@ class NightLighting final : public Lighting {
         const bool sunlight = height > -.02f;
         // Swap direction at zero direct light, between moonset and sunrise.
         const float moonlight = 3.15f * (1.f-smooth(-.22f,-.02f,height));
-        const float daylightLux = lerp(54.f,170.f,smooth(.02f,.66f,height)) * direct;
+        const float daylightLux = lerp(54.f,108.f,smooth(.02f,.66f,height)) * direct;
         key->SetWorldRotation(sunlight ? (-sun).Rotation() : FRotator(-14, -156+rotation, 0));
         key->SetCastShadows(high || (sunlight && height > 0));
         // The moon is too faint for shadows further out to show.
@@ -678,14 +678,14 @@ public:
     void update(const Game& game, std::span<const Lamp> vehicles,
                 std::span<const Lamp> street, std::vector<std::shared_ptr<const LitTile>> tiles, float dt) override {
         if (game.quality != quality) preset(game.quality);
-        // Let the near kerb stretch earlier. Keep cockpit hand motion
-        // restrained, and add a little more exposure on the expressways.
+        // The road's motion bleeds across the rear tires and body in chase view.
+        const bool chase = game.lastView == View::Chase || game.filtered.lookBack;
         const float speed = len(game.player.velocity.xy());
         const float rush = smooth(10.f, game.cockpitView() ? 39.f : 34.f, speed);
         const float express = smooth(38.f,69.f,speed);
         const float nitro = game.rig.rush;
         const float shutter = game.cockpitView() ? .35f+.10f*express+.10f*nitro : .60f+.26f*express+.19f*nitro;
-        volume->Settings.MotionBlurAmount = game.frozen() ? 0.f : rush * shutter;
+        volume->Settings.MotionBlurAmount = chase || game.frozen() ? 0.f : rush * shutter;
         // How far a streak may reach, in percent of the picture.
         volume->Settings.MotionBlurMax = 3.5f + (game.cockpitView() ? 1.f : 3.f) * std::max(express, nitro);
         const Lens lens = game.camera();

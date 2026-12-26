@@ -97,7 +97,7 @@ void glare(Geo g, const City& city, const Spec& s, const Damage& damage, const F
     if (power < .01f || dot(way,eye.x) > 0) return;
     const V3 lens = front ? s.head : s.stop;
     const RGB color = front ? 0xfff2db : 0xff231b;
-    const float halo = .22f+.0085f*range;
+    const float halo = .16f+.0035f*range; // Small enough to leave the car and the road beside it in view.
 
     // On a wet road the streak runs from below the lamp toward the eye, as far as there is road without a break.
     // How bright each place is follows from the slant that a facet needs there to send the lamp to the eye.
@@ -136,8 +136,8 @@ void glare(Geo g, const City& city, const Spec& s, const Damage& damage, const F
             const auto disc = [&](float radius, float energy) {
                 vapor(g,eye,at,{radius,0,0},{0,radius,0},{0,0,radius},color,energy);
             };
-            disc(.4f*halo,9*whole);
-            disc(halo,2*whole);
+            disc(.4f*halo,3.6f*whole);
+            disc(halo,.8f*whole);
             const V3 aside = unit(V3{-run.y,run.x,0});
             unsigned last = 0;
             for (int i=0; i<count && spread[i]>0; ++i) {
@@ -147,7 +147,7 @@ void glare(Geo g, const City& city, const Spec& s, const Damage& damage, const F
                 constexpr V2 bell[]{{-1.4f,0},{-.7f,.28f},{-.3f,.8f},{0,1},{.3f,.8f},{.7f,.28f},{1.4f,0}};
                 const auto k = unsigned(g.mesh.vertices.size());
                 for (const auto [across,share] : bell)
-                    g.vertex(middle+aside*(across*spread[i]),Up,{},{color,.5f,0,12*whole*share*shine[i],Surface::Spill});
+                    g.vertex(middle+aside*(across*spread[i]),Up,{},{color,.5f,0,4.8f*whole*share*shine[i],Surface::Spill});
                 if (i) for (unsigned j=0; j+1<std::size(bell); ++j) {
                     g.face(last+j,k+j+1,last+j+1);
                     g.face(last+j,k+j,k+j+1);
@@ -392,11 +392,11 @@ void wheelSpray(std::vector<Puff>& cloud, V3 contact, V3 back, V3 out, float spe
     }
 }
 
-void tireMist(Geo g, const City& city, const Vehicle& v, double time, int count, float wet, const Frame& eye, float daylight) {
-    const float speed = len(v.velocity.xy()), force = smooth(6,28,speed), proximity = smooth(60*60,40*40,len2(v.p-eye.origin));
-    const bool wading = speedway::lakeDepth(v.p.xy()) > 0;
-    if (wading) wet = 1;
-    if (v.parking || !(proximity*force*wet)) return;
+void lakeSpray(Geo g, const City& city, const Vehicle& v, double time, int count, const Frame& eye, float daylight) {
+    if (v.parking || speedway::lakeDepth(v.p.xy()) <= 0) return;
+    const float speed = len(v.velocity.xy());
+    const float energy = .85f*smooth(6,28,speed)*smooth(60*60,40*40,len2(v.p-eye.origin));
+    if (!energy) return;
     const Spec& s = spec(v.model);
     const V2 forward = dir(v.yaw), lateral = right(forward);
     const V3 light = airLight(city,v.p+Up*.6f,daylight);
@@ -405,28 +405,11 @@ void tireMist(Geo g, const City& city, const Vehicle& v, double time, int count,
         if (!v.wheels[i].contact) continue;
         const float side = s.bike ? 0.f : (i%2 ? 1.f : -1.f);
         const float offset = s.bike ? s.bikeSection(false)*std::sin(v.roll) : .5f*side*s.track;
-        const V2 arm = lateral*offset + forward*(-.5f*s.wheelbase);
-        const V3 patch = v.p + V3{arm,0};
-        Hit hit = city.sample(patch,v.road);
-        const bool paved = hit.valid() && hit.distance <= hit.halfWidth && std::abs(hit.groundZ-patch.z) < 1.f;
-        // Runways, aprons and garage decks carry spray without a road.
-        if (!paved && (patch.y <= CityEdge || waterAt(patch.xy()))) continue;
-        V2 grade = contactGrade(hit);
-        if (!paved) hit.groundZ = city.driveHeight(patch,hit,&grade);
-        if (wading) { hit.groundZ = speedway::Paving; grade = {}; } // Off the water, not off the bed.
-        const float moisture = wet*(paved ? city.rainExposure(city.roads[hit.road],hit.s) : city.garageCover(patch) > 0 ? 0.f : 1.f);
-
-        // Follow the contact plane through banking and braking. The wake
-        // trails the axle's actual velocity, including yaw and lateral slip.
-        auto onRoad = [&](V2 p) { return V3{p,dot(grade,p)}; };
-        const V2 velocity = v.velocity.xy()+right(arm)*v.yawRate;
-        const V3 contact{v.p.xy()+arm,hit.groundZ};
-        if (!moisture) continue;
-        const V2 direction = unit(velocity,forward);
-        const V3 back = onRoad(-direction);
-        const V3 fan = onRoad(right(direction));
-        wheelSpray(cloud,contact,back,fan*side,speed,proximity*moisture*force*(wading ? .85f : .12f),wading,
-                   light,v.braking,1-daylight,time,count+count/2,i*57);
+        const V2 arm = lateral*offset - forward*(.5f*s.wheelbase);
+        const V3 contact{v.p.xy()+arm,speedway::Paving};
+        const V2 direction = unit(v.velocity.xy()+right(arm)*v.yawRate,forward);
+        wheelSpray(cloud,contact,{-direction,0},{right(direction)*side,0},speed,energy,1,
+                   light,v.braking,1-daylight,time,count,i*57);
     }
     puffs(g,eye,cloud);
 }
@@ -652,7 +635,7 @@ void trafficWreck(Geo g, const City& city, const TrafficCar& car, const Frame& b
     engineFire(g,city,car.chassis(),car.damage,body,car.velocity,0,eye,time+phase,detail == 0,true,daylight);
 }
 
-void roadMist(Mesh& out, const City& city, const Vehicle& player, double time, int detail, float wet, const Frame* eye, float daylight) {
+void roadMist(Mesh& out, const City& city, const Vehicle& player, double time, int detail, const Frame* eye, float daylight) {
     if (player.waterTime >= 0) {
         harborSplash({out},city,player,eye,detail == 0,daylight);
         return;
@@ -663,8 +646,7 @@ void roadMist(Mesh& out, const City& city, const Vehicle& player, double time, i
             engineFire({out},city,spec(player.model),player.damage,player.body(),player.velocity,player.yawRate,*eye,time,detail == 0,false,daylight);
     }
     if (std::size_t(player.road) >= city.roads.size()) return;
-    // Two spray fans, and six drains on High or two on Core. Tunnel pavement stays dry.
-    if (eye) tireMist({out},city,player,time,detail == 0 ? 8 : 4,wet,*eye,daylight);
+    if (eye) lakeSpray({out},city,player,time,detail == 0 ? 12 : 6,*eye,daylight);
     if (city.roads[player.road].deck != Deck::Tunnel)
         curbSteam({out},city,player.p,time,detail == 0);
 }

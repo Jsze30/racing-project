@@ -723,7 +723,6 @@ void nitroJet(Tile& out, const Vehicle& v, const Frame& eye, double time) {
     if (!piped) for (float side : {-1.f,1.f}) {
         jet(body.local({s.bike ? -.40f*s.length : .03f-.5f*s.length,s.bike ? side*.10f : side*.27f*s.width,s.bike ? .42f : .30f}),{.05f,.05f},{},0,0);
     }
-    out.lights.push_back({body.frame.point({-.5f*s.length-.6f,0,1.f}),0x6fa8ff,4.5f,150*heat});
 }
 
 void movingParts(Geo g, const Vehicle& v, bool dark) {

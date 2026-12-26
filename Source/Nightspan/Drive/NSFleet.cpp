@@ -432,8 +432,7 @@ FleetMesh vehicleMesh(Model model, int finish, Mesh* hood, int further) {
     lampGlow(result.body,s);
     cabin({result.cockpit},s);
     for (int i = 0; i < 4; i += s.bike ? 2 : 1)
-        wheel({result.wheels[i]},s,i < 2,i % 2 == 0,false,&result.rings[i],
-              i == 2 ? &result.rearOptic : nullptr);
+        wheel({result.wheels[i]},s,i < 2,i % 2 == 0,false,&result.rings[i]);
     return result;
 }
 
@@ -483,12 +482,8 @@ std::size_t movingScene(Tile& out, Mesh& hardware, const City& city, const Vehic
     if (finish) repaint(hardware,s.color,paintColor(player.model,finish));
     playerLights(out.lights,player,body.frame);
     if (player.exhaustPulse>0 && !s.electric && s.model!=Model::GoldWing && s.model!=Model::Kite &&
-        s.model!=Model::Gannet && s.model!=Model::Tern) {
+        s.model!=Model::Gannet && s.model!=Model::Tern)
         exhaust(body,player,time);
-        const V3 tail=body.frame.point(s.outlet>0 ? V3{s.tailpipe.x-.24f,0,s.tailpipe.z+.04f} :
-                                       s.bike ? V3{-.89f,.24f,.49f} : V3{-s.length*.5f-.27f,0,.31f});
-        out.lights.push_back({tail,0xff7228,2.6f,170*player.exhaustPulse*(1-player.burn)});
-    }
     if (!cockpit) nitroJet(out,player,eye,time);
     crashDebris({out.mesh},s,player.damage,body.frame,player.velocity,paintColor(player.model,finish),eye,time,detail == 0,daylight);
     if (const Lamp fire = fireLight(s,player.damage,body.frame,time,false); fire.power>0) out.lights.push_back(fire);
@@ -511,7 +506,7 @@ std::size_t movingScene(Tile& out, Mesh& hardware, const City& city, const Vehic
             default: brokenStreetProp({out.mesh}, city, hit, lod);
         }
     }
-    roadMist(out.mesh,city,player,time,detail,wet,cockpit ? nullptr : &eye,daylight);
+    roadMist(out.mesh,city,player,time,detail,cockpit ? nullptr : &eye,daylight);
     return streetTraffic(out,city,traffic,player,time,detail,eye,cars,wet,daylight);
 }
 
