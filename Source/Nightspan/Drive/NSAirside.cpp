@@ -763,114 +763,12 @@ void container(Geo g,float length,RGB color,int detail) {
     g.text({length*.18f,-1.27f,1.95f},North,Up,"SKYPORT CARGO",.42f,{0xe8e8e2,.6f});
 }
 
-void wheels(Geo g,float front,float rear,float track,float radius,int detail) {
-    for (float x:{front,rear}) for (float s:{-1.f,1.f}) {
-        g.tube({x,s*track-.14f,radius},{x,s*track+.14f,radius},radius,tire,detail ? 8 : 16);
-        if (!detail) g.tube({x,s*(track+.145f)-.01f,radius},{x,s*(track+.145f)+.01f,radius},radius*.55f,frame,10);
-    }
-}
-
-void lampsFore(Geo g,float nose,float tail,float half,float z) {
-    for (float s:{-1.f,1.f}) {
-        g.box({nose,s*half,z},{.06f,.26f,.12f},lit(0xe8f4ff,3.4f));
-        g.box({tail,s*half,z},{.06f,.22f,.12f},lit(0xff3524,2.6f));
-    }
-}
-
-// Low electric tractor. Heavy, so a car stops against it.
-void tug(Geo g,int detail) {
-    if (g.fixture({3.1f,1.7f},1.7f) || g.mesh.fixturesOnly()) return;
-    const Mat body{0xe8e4d6,.32f,.2f};
-    g.box({.55f,0,.62f},{1.9f,1.6f,.6f},body);
-    g.box({-.95f,0,.52f},{1.2f,1.6f,.42f},body);
-    g.box({0,0,.34f},{3.1f,1.66f,.14f},hazard);
-    g.box({-.35f,0,.95f},{.5f,1.3f,.5f},tire);
-    g.box({-.35f,0,1.62f},{1.5f,1.5f,.07f},body);
-    for (float s:{-1.f,1.f}) for (float x:{-1.f,.35f}) g.beam({x,s*.7f,.75f},{x*.85f,s*.68f,1.6f},.06f,.06f,dark);
-    wheels(g,.95f,-1,.7f,.31f,detail);
-    lampsFore(g,1.52f,-1.57f,.6f,.72f);
-    beacon(g,{-.35f,0,1.76f},.1f,amber,1);
-}
-
-void fuelTruck(Geo g,int detail) {
-    if (g.fixture({9.4f,2.55f},3.4f) || g.mesh.fixturesOnly()) return;
-    const Mat tank{0xdfe4e4,.26f,.45f},cab{0x1f8f86,.28f,.3f};
-    g.box({-.2f,0,.75f},{9,1.1f,.35f},dark);
-    const int sides=detail ? 10 : 24;
-    g.tube({-4.4f,0,2.05f},{1.9f,0,2.05f},1.17f,tank,sides,false);
-    g.cone({1.9f,0,2.05f},{2.25f,0,2.05f},1.17f,.8f,tank,sides);
-    g.cone({-4.4f,0,2.05f},{-4.65f,0,2.05f},1.17f,.85f,tank,sides);
-    g.box({-1.2f,0,3.26f},{5.4f,.9f,.06f},frame);
-    g.box({3.55f,0,1.45f},{1.9f,2.4f,1.7f},cab);
-    g.quad({4.52f,-1.1f,1.5f},{4.52f,1.1f,1.5f},{4.1f,1,2.75f},{4.1f,-1,2.75f},glass());
-    g.box({3.35f,0,2.5f},{1.5f,2.2f,.6f},glass());
-    g.box({3.3f,0,2.85f},{1.7f,2.3f,.12f},cab);
-    for (float s:{-1.f,1.f}) {
-        g.box({-.9f,s*1.16f,2.05f},{5.6f,.05f,.34f},cab);
-        g.text({-1.2f,s*1.2f,2.05f},s<0 ? North : South,Up,"SKYFUEL",.5f,lit(0xffffff,.8f));
-        if (!detail) {
-            g.box({-1.3f,s*1.05f,.85f},{2.6f,.5f,.55f},frame);
-            g.box({-1.3f,s*1.31f,.98f},{2.4f,.03f,.05f},amber);
-        }
-    }
-    wheels(g,3.4f,-2.6f,1.06f,.5f,detail);
-    wheels(g,-3.8f,-2.6f,1.06f,.5f,1);
-    lampsFore(g,4.55f,-4.75f,.95f,.95f);
-    beacon(g,{3.3f,0,3.05f},.13f,amber,1);
-}
-
-void stairTruck(Geo g,int detail) {
-    if (g.fixture({8.2f,2.3f},3.2f) || g.mesh.fixturesOnly()) return;
-    const Mat body{0xe6e8e4,.3f,.2f};
-    g.box({0,0,.7f},{8,2.1f,.34f},dark);
-    g.box({3.1f,.62f,1.35f},{1.7f,1,1.2f},body);
-    g.box({3.1f,.62f,2.05f},{1.3f,.95f,.5f},glass());
-    // The flight rises towards the back, over the axle.
-    for (int i=0;i<(detail ? 7 : 15);++i) {
-        const float t=float(i)/(detail ? 7.f : 15.f);
-        g.box({2.6f-5.6f*t,-.1f,1+3.1f*t},{detail ? .8f : .38f,1.5f,.07f},frame);
-    }
-    for (float s:{-1.f,1.f}) {
-        g.beam({2.8f,-.1f+s*.8f,.9f},{-3.1f,-.1f+s*.8f,4.05f},.1f,.34f,hazard);
-        g.beam({2.8f,-.1f+s*.8f,1.95f},{-3.1f,-.1f+s*.8f,5.1f},.06f,.06f,frame);
-        g.beam({-3.9f,-.1f+s*.8f,5.1f},{-3.1f,-.1f+s*.8f,5.1f},.06f,.06f,frame);
-        g.box({-3.2f,-.1f+s*.7f,2.4f},{.16f,.16f,3.3f},dark);
-        g.box({-3.9f,-.1f+s*.8f,4.6f},{.06f,.06f,1},frame);
-    }
-    g.box({-3.5f,-.1f,4.08f},{1,1.6f,.1f},frame);
-    wheels(g,2.7f,-2.5f,.92f,.42f,detail);
-    lampsFore(g,4.05f,-4.05f,.85f,.8f);
-    beacon(g,{3.1f,.62f,2.42f},.11f,amber,1);
-}
-
-void beltLoader(Geo g,int detail) {
-    if (g.fixture({7.6f,2.1f},1.5f) || g.mesh.fixturesOnly()) return;
-    g.box({-.4f,0,.62f},{5.4f,2,.46f},{0xe0a030,.38f,.25f});
-    g.beam({-3.8f,.35f,.95f},{3.8f,.35f,2.5f},.95f,.26f,dark);
-    g.beam({-3.8f,.35f,1.1f},{3.8f,.35f,2.65f},.8f,.05f,tire);
-    g.box({-1.9f,-.62f,1.05f},{.7f,.7f,.5f},tire);
-    g.beam({1.4f,.35f,.8f},{2.2f,.35f,2.1f},.16f,.16f,frame);
-    wheels(g,1.5f,-2.2f,.86f,.36f,detail);
-    lampsFore(g,2.32f,-3.12f,.8f,.72f);
-}
-
-void generatorCart(Geo g,int detail) {
-    if (g.fixture({3,1.7f},1.9f) || g.mesh.fixturesOnly()) return;
-    g.box({0,0,1.1f},{2.8f,1.6f,1.4f},{0xd8dcd8,.36f,.25f,0,Surface::Metal});
-    for (float s:{-1.f,1.f}) {
-        g.box({-.4f,s*.81f,1.15f},{1.4f,.03f,.7f},dark);
-        g.box({.9f,s*.81f,1.4f},{.5f,.03f,.3f},lit(0x6affb2,1.5f));
-    }
-    g.box({1.42f,0,1.1f},{.04f,1.1f,.8f},dark);
-    wheels(g,.9f,-.9f,.7f,.3f,detail);
-}
-
 // Vans share the bodies of the city's traffic, in Skyport colours.
 void van(Geo g,int detail) {
     if (g.fixture({4.8f,1.9f},2.1f) || g.mesh.fixturesOnly()) return;
-    trafficShell(g,{.id=15,.color=0xe4e6e0,.style=1},std::max(1,detail));
+    trafficShell(g,{.id=15,.color=0xe4e6e0,.style=1},detail ? 3 : 1);
     g.box({.1f,0,2.13f},{.5f,1.1f,.1f},dark);
-    for (float s:{-1.f,1.f}) g.box({.1f,s*.4f,2.24f},{.24f,.24f,.14f},amber);
+    for (float s:{-1.f,1.f}) beacon(g,{.1f,s*.4f,2.23f},.07f,amber,detail);
 }
 
 constexpr V2 ConeSize{.42f,.42f}, DollySize{3.3f,1.6f}, UnitSize{2.9f,2.2f};
@@ -1050,7 +948,7 @@ void apronPiece(Geo g,Fixture kind,int variant,int detail) {
         for (float x:{-1.36f,1.36f}) {
             g.box({x,0,1.08f},{.07f,1.5f,1.24f},{tint(canvas[variant&3],.8f),.75f,0,.03f});
         }
-        wheels(g,1,-1,.62f,.22f,1);
+        for (float x:{1.f,-1.f}) for (float s:{-1.f,1.f}) g.tube({x,s*.62f-.14f,.22f},{x,s*.62f+.14f,.22f},.22f,tire,8);
         Rng rng{unsigned(variant)*97u+5u};
         constexpr RGB bags[]{0x8a3b34,0x2d4f66,0x333842,0xa77f3e,0x57704d,0xb7b2a6};
         for (int i=0;i<(detail ? 4 : 11);++i) {

@@ -26,13 +26,15 @@ Repeat with **After rain** to isolate the effect of falling rain and cloud cover
 ## Sky and color reference
 
 The [sky material](../../Source/NightspanEditor/HarborSky.ush) blends the harbor stars and crescent into amber twilight and blue daylight as the sun rises.
-Fair-weather clouds are a layer with a flat base and round tops, sampled in eight steps by day and four at night, so each has a bright side towards the sun and a grey foot.
+By day fair-weather clouds are a layer with a flat base and round tops, sampled in twelve steps, so each has a bright side towards the sun and a grey foot.
+Under a low sun and at night they are thin layers that take the colors of the sky, and the two blend while the sun is low.
 They run together and fade into the haze towards the horizon, and thin streaks stand high above them.
 The clock moves the sun and cloud layers, while weather controls cloud cover and rain.
 Thick clouds obscure the sun and soften direct light.
 Rain thickens the fog.
 The [lighting host](../../Source/Nightspan/Host/NSLighting.cpp) switches one directional light between sun and moon when direct light reaches zero.
 It tints a neutral sky cubemap so reflections do not retain an old sun position.
+Lacquer and glass mirror the real sky instead, from a cube of 256 px that the lighting host films again once the sun has moved by 0.4° or the weather has changed.
 
 For the original night look, leave a bright opening over the south harbor and gaps between the Crown prongs, bridge cables and crane booms.
 Aim for 0.25 cd/m² at the southern horizon and 0.06 cd/m² at the zenith before exposure.
@@ -49,7 +51,10 @@ Use these district colors as references for white lights and sRGB emission.
 
 One unbound post process volume meters the road most strongly between 25% and 75% of frame width and 45% and 70% of frame height.
 The exposure range rises with daylight and falls under heavy cloud.
-By day it is wide enough for the eye to open in the shade of a street, while sunlit pavement comes close to white.
+By day the eye opens in the shade of a street and closes on a sunlit one.
+How far it closes follows from the share of the next 55 m of road that the sun reaches, which short rays through [the surroundings](#light-of-the-surroundings) tell, so a bright square behind a bridge does not darken the road below it.
+At noon sunlit asphalt should land between 125 and 160 of 255, a white line between 215 and 235 and less than 1% of the picture over 240, under a clearly blue sky.
+At night the range stays where the original design had it, so give a dark wall light from a lamp, a sign or the sky and not from the exposure.
 White balance shifts from 4300 K at night to 6500 K by day as bloom intensity falls from 0.54 to 0.31.
 After tonemapping, the [frost material](../../Source/NightspanEditor/Frost.h) blurs the scene only inside rounded menu panels.
 
@@ -68,7 +73,7 @@ Build Lantern signs from original lettering with a lit tube core, dim colored sl
 Start at 35 cd/m² on tube faces, 8 cd/m² on paper panels and 2 to 6 cd/m² in occupied windows.
 Use the same linear tint and on/off state for each sign and its spill, including when the sign leaves the camera frustum.
 For a sign 3 m above the pavement, aim a 6 m radius unshadowed spot down and out from the lower edge toward the nearest curb.
-Start at 120 cd on axis and trim the cone to the storefront bay so the adjacent lane stays darker than the lettering.
+Start at 120 cd on axis, a third of what a street lamp gives, mix the color with 60% white and trim the cone to the storefront bay so the adjacent lane stays darker than the lettering.
 Reject cones intersecting a wall or another deck and bake the blocked footprint into the receiving surface instead.
 Keep a faint diffuse footprint in the road mesh for distant signs and crossfade that contribution against the nearby spot to avoid double lighting.
 Use the wet surface's specular response for the moving highlight and keep the footprint free of mirrored text.
@@ -133,8 +138,11 @@ Three small volume textures hold the result: the color that comes back, the dire
 Every lit [material](../../Source/NightspanEditor/AuthorCityCommandlet.cpp) reads them at the pixel, so a red shop front colors the pavement and a tunnel is dark without any special case.
 Lamps under a roof count all day, those of the street only as far as they are lit.
 No other light fills in for them, so a dark corner needs a lamp or a brighter wall.
+At night the open sky glows faintly like the one over a lit city, so a wall that no lamp reaches is dark but not black.
 The loading screen waits until everything within 100 m is known.
-The engine would dim emission by the hidden part of the sky once more, so the occlusion of static light (`AmbientOcclusionStaticFraction`) stays at zero.
+Whatever nearly touches something else shades that light too, which the grid is too coarse for: the engine finds such places in the picture and dims them.
+It dims by `AmbientOcclusionStaticFraction` and counts the hidden part of the sky once more, so opaque materials divide their emission by that part.
+Every camera needs ambient occlusion for this, also those of the mirrors.
 Compare a change against rays through the real triangles: the visible part of the sky should stay within 0.1 on average and the returned light within half a stop.
 
 ## Lighting presets
@@ -144,9 +152,9 @@ Compare a change against rays through the real triangles: the visible part of th
 | Player shadowed spots, conventional maps | 1 combined, 512 px | Up to 2, 1024 px each |
 | Road and sign light slots | 6 road, 4 sign | 12 road, 10 sign |
 | Nearby traffic with light and spray | 1 vehicle | 3 vehicles |
-| Reflections | Screen space reflections (SSR) 1 | SSR 2, vehicle probe and planar reflections on eligible wet streets |
+| Reflections | Screen space reflections (SSR) 1 | SSR 2, a street cube of 128 px around the player for lacquer and glass, and planar reflections on eligible wet streets |
 | Cockpit rear display | 320×80, up to 15 Hz | 640×160, up to 30 Hz |
-| Directional shadows | Sun, to 46 m | Sun and moon, to 250 m |
+| Directional shadows | Sun, to 46 m | Sun to 250 m, moon to 100 m |
 | Fog | Height fog starts at 40 m | Volumetric fog starts at the camera |
 
 Both presets keep the engine's dynamic global illumination off and use the [light of the surroundings](#light-of-the-surroundings) instead.

@@ -1,0 +1,38 @@
+// What lacquer and glass mirror, once and with the right strength: the sky as it is now, and the street around the
+// driver in front of it. Both were filmed into a cube. In the open part of the street its alpha is 1.
+// All of it is linear light, in meters around the place the street was seen from.
+float3 N = normalize(Facing);
+float3 V = normalize(ToEye);
+float NoV = saturate(abs(dot(N, V)));
+float3 R = normalize(2.0 * dot(N, V) * N - V);
+float bend = 0.5 * max(length(DDX(R)), length(DDY(R))); // Small and far away, one pixel sees much of the surroundings.
+float sharp = max(0.7 * Coat * Coat, bend);
+float broad = max(0.9 * Finish * Finish, bend);
+
+// Meet walls and road where they stand, so that they slide along the flanks and do not jump from picture to picture.
+float3 from = (WSHackToFloat(GetWorldPosition(Parameters)) - Street.xyz) * 0.01;
+float away = length(from);
+float near = Street.w * saturate((90.0 - away) / 30.0);
+float reach = max(15.0, 1.4 * away);
+float along = dot(from, R);
+float path = sqrt(max(0.0, along * along - away * away + reach * reach)) - along;
+if (R.z < -0.01) path = min(path, max(0.2, (from.z + 1.3) / -R.z));
+float3 toward = from + R * path;
+
+// Further away an even street has to do, as high as it leaves the sky open here.
+float turn = atan2(R.y, R.x);
+float roofs = 0.1 + 0.8 * sqrt(1.0 - saturate(Open)) + 0.05 * sin(3.0 * turn + 0.6) + 0.035 * sin(8.0 * turn - 0.9);
+float3 wall = View.SkyLightColor.rgb * lerp(0.15, 1.0, Air.x) * lerp(0.30, 0.19, smoothstep(-0.12, 0.02, R.z));
+
+float3 seen[2];
+for (int i = 0; i < 2; ++i) {
+    float lobe = i ? broad : sharp;
+    float3 sky = TextureCubeSampleLevel(SkyMirror, SkyMirrorSampler, R, log2(max(1.0, 163.0 * lobe))).rgb;
+    float4 street = TextureCubeSampleLevel(StreetMirror, StreetMirrorSampler, toward, log2(max(1.0, 81.0 * lobe)));
+    float open = smoothstep(roofs - 0.03 - lobe, roofs + 0.03 + lobe, R.z);
+    seen[i] = lerp(wall * (1.0 - open) + sky * (open * Air.x), street.rgb + sky * saturate(street.a), near);
+}
+float still = lerp(0.04, 0.055, Air.y); // Water on the lacquer.
+float F = still + (1.0 - still) * pow(1.0 - NoV, 5.0);
+float3 even = View.SkyLightColor.rgb * (0.71 + 0.3615 * N.z - 0.1775 * N.z * N.z); // The engine's hemisphere, for the color below, as far as the sky is in view.
+return F * seen[0] + (1.0 - F) * Color * (Metal * 0.9 * seen[1] + (1.0 - Metal) * Open * even);

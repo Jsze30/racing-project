@@ -53,18 +53,8 @@ void rectangle(Geo g,V2 a,V2 b,float z,Mat m) {
     }
     float scale=m.surface==Surface::Water ? 1/12.f : 1/6.f;
     if (m.surface!=Surface::Water && a.y>=Green) {
-        // Turf changes color over tens of metres.
-        const int n=std::max(1,int((b.x-a.x)/32));
         const V2 origin{2*std::floor(a.x*.5f),2*std::floor(a.y*.5f)};
-        const auto first=std::uint32_t(g.mesh.vertices.size());
-        for (int j=0;j<=n;++j) for (int i=0;i<=n;++i) {
-            const V2 p{lerp(a.x,b.x,float(i)/n),lerp(a.y,b.y,float(j)/n)};
-            g.vertex({p,z},Up,(p-origin)*TurfGrain,airfieldTurf(p));
-            if (!i || !j) continue;
-            const std::uint32_t c=first+j*(n+1)+i;
-            g.face(c-n-2,c-n-1,c);
-            g.face(c-n-2,c,c-1);
-        }
+        g.quad({a,z},{b.x,a.y,z},{b,z},{a.x,b.y,z},MownGrass,(b-a)*TurfGrain,(a-origin)*TurfGrain);
         return;
     }
     g.quad({a,z},{b.x,a.y,z},{b,z},{a.x,b.y,z},m,(b-a)*scale,a*scale);
@@ -225,7 +215,7 @@ void shorePolygon(Geo g,V2* points,int count,bool wet) {
     const V2 origin{2*std::floor(points[0].x*.5f),2*std::floor(points[0].y*.5f)};
     std::uint32_t base=static_cast<std::uint32_t>(g.mesh.vertices.size());
     for (int i=0;i<count;++i)
-        turf ? g.vertex({points[i],h},Up,(points[i]-origin)*TurfGrain,airfieldTurf(points[i]))
+        turf ? g.vertex({points[i],h},Up,(points[i]-origin)*TurfGrain,MownGrass)
              : g.vertex({points[i],h},Up,points[i]*scale,wet ? Basin : Paving);
     for (int i=2;i<count;++i)
         if (cross(points[i-1]-points[0],points[i]-points[0])>1e-5f)
@@ -408,6 +398,8 @@ void firLimb(Geo g,V3 joint,V3 limb,V3 spread,RGB color,int image,int parts) {
     }
 }
 
+} // namespace
+
 // A whole plant on one upright sheet through its stem. Its leaves face away from the stem, so sheets that cross there
 // are lit alike.
 void plantSheet(Geo g,V3 foot,V3 peak,V3 across,int image,RGB color) {
@@ -419,8 +411,6 @@ void plantSheet(Geo g,V3 foot,V3 peak,V3 across,int image,RGB color) {
     g.face(start,start+1,start+3);
     g.face(start,start+3,start+2);
 }
-
-} // namespace
 
 // Grass or a bush of a size, on pictures that cross at the root.
 void clump(Geo g,V3 foot,float size,int image,Rng& rng,int detail) {
@@ -501,7 +491,7 @@ float woodland(V2 p) {
 // Grass where the undergrowth stands, bare soil between.
 Mat openGround(V2 p) {
     const float moss=smooth(.20f,.44f,patchy(p,29));
-    return {mixColor(0x6b5a43,0x55673a,moss),.84f+.08f*moss,0,0,Surface::Rock};
+    return {mixColor(0x6b5a43,0x42562f,moss),.84f+.08f*moss,0,0,Surface::Rock};
 }
 
 Mat valleySample(V2 p) {
@@ -1333,6 +1323,7 @@ void upland(Geo g,const City& city,const Cell& cell,V2 lo,V2 hi,int detail,int s
                 const V3 foot=groveRoot(a,b,p,d,wild.value(),wild.value());
                 const bool bush=wild.value()<.7f*(thick-.42f);
                 const float size=bush ? wild.range(.5f,1.3f) : wild.range(.3f,.7f);
+                if (open && !bush && k%2) continue; // Grass counts beside the road.
                 if ((bush || !detail) && (open || hasClearance(city,foot.xy(),true)))
                     clump(g,foot,size,bush ? Picture::Shrub+k%2 : Picture::Tuft,wild,open || detail);
             }

@@ -25,6 +25,25 @@ Return storefronts around exposed corners, recess entries 0.9 m and bolt canopy 
 Repeat each [tenant mark](signage.md) from the [night shift](../research/identity.md) on fascia, blade and delivery door, with one luminous mark per shop.
 Author original meshes and marks, and record source, license and checksum for any imported [CC0 surfaces](../research/materials.md).
 
+## Walls
+
+Give every solid wall `Surface::Wall` and one of the nine finishes in `Cover`: three bricks, blocks, cut stone, tiles, plaster, board-marked concrete or corrugated steel.
+Take the finish with `clad()`, which leaves bare brick and stone the color they were photographed in and lets paint, tiles, plaster and steel take all of the district's color.
+Keep all finishes in two texture arrays, so that a street with nine of them still draws its walls at once, and store the finish in the shelter value of each corner.
+Divide each photograph by its own mean color first, so that a new one never makes a district brighter.
+Lay the stains of old concrete over every wall again, 7 by 12 m and fixed to the world, so that a repeating picture never shows on a long wall.
+Darken the lowest 70 cm with street dirt and let soot run down from both ends of a window sill, which costs no geometry.
+Give large structures and anything without texture coordinates a finish with `laid()`, whose picture lies over the world, but never anything that moves.
+Keep poured concrete warm and calm: plates of formwork 1.2 by 2.4 m in slightly different tones, the holes of their ties and streaks below each joint.
+Continue the same wall between the apartment windows and match its courses with the house below.
+Set the panes 17 cm behind that wall in frames of their own, pale on every second finish, with a jamb, a head and a sill that catch the light differently.
+Show a room with a ceiling and a back wall behind each pane, light up every third of them at night, and close some of them with blinds or curtains, all of it in the shader and faded out before a bay gets as small as three pixels.
+Paint balconies and ledges in the muted `coats`, as old paint and never as bare metal.
+Hang downpipes, cables, air conditioners and meter boxes only where no window is, with `hangings()` on every second strip between two bays, and put iron stairs on some old houses.
+Watch their triangles, because the city has 25,000 such strips and every one of them also casts a shadow.
+Paste `bills()` on blank side walls and give every fourth of them a mural.
+Leave all of it out of the second step of detail, keep every rod at least 4 cm thick against flicker and make none of it solid.
+
 ## District kits
 
 ### Crown | Splitlight Exchange

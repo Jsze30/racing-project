@@ -120,7 +120,7 @@ void laneFinish(Geo g,const Road& road,unsigned seed,std::uint32_t p,std::uint32
         mat.glow=lerp(a.mat.glow,b.mat.glow,t);
         mat.metal=lerp(a.mat.metal,b.mat.metal,t);
         mat.color=mixColor(pavement.color,tone,dust);
-        mat.rough=pavement.rough+.105f*dust;
+        mat.rough=lerp(a.mat.rough,b.mat.rough,t)+.105f*dust;
         if (t==1) {
             vertices[j].mat=mat;
             return j;
@@ -156,11 +156,15 @@ void laneFinish(Geo g,const Road& road,unsigned seed,std::uint32_t p,std::uint32
 }
 
 void pave(Geo g,const Cell& cell,const PavingRow& a,const PavingRow& b,std::span<const V3> seam,
-          const Road& road,bool wear) {
+          const Road& road,bool wear,V2 waiting) {
     const bool startTip=len2(a.rightEdge-a.left)<1e-8f;
     const bool endTip=len2(b.rightEdge-b.left)<1e-8f;
     if (startTip && endTip) return;
+    // Cars drip and brake in front of a junction, on the side that drives toward it. The shader reads it from the finish.
     auto mark=[&](Mat mat,V3 p,const PavingRow& r,float side) {
+        const bool onward=road.oneWay || side>0;
+        const float stop=onward ? road.length()-waiting.y-r.s : r.s-waiting.x;
+        if ((onward ? waiting.y : waiting.x)>0) mat.rough=lerp(mat.rough,1.f,smooth(26,4,stop));
         return laneMark(mat,road,a.s,r.s,dot((p-r.center).xy(),right(unit(r.tangent.xy()))),side);
     };
     // Left edge, crown as seen from the left and from the right side, right edge.
@@ -271,6 +275,9 @@ void channel(Geo g,V3 a,V3 b,V3 lipA,V3 lipB,V3 frontA,V3 frontB,float length,
             g.quad(p,q,v,u,
                    {0x777773,.58f,0,0,Surface::Concrete},{(y-x)*length/2.4f,.06f},{x*length/2.4f,0});
             dampen(g,first,.52f,.52f);
+            // The material reads the height of the face from here and lets tires rub along it.
+            if (!detail && g.mesh.vertices.size()==first+4)
+                for (int i=0;i<4;++i) g.mesh.vertices[first+i].mat.metal=i<2 ? -1.f : -.2f;
         });
     };
     if (!inlet || length<.5f) {
@@ -1456,6 +1463,16 @@ void manhole(Geo g,int detail,Rng& rng) {
         a=b;
     }
     if (detail) return;
+    // Dust and oil creep from the seat into the stones around it.
+    const auto first=static_cast<std::uint32_t>(g.mesh.vertices.size());
+    for (int i=0;i<sides;++i) {
+        const V2 radial=dir(Tau*i/sides);
+        g.vertex({radial*seatRadius,.0045f},Up,{},{0x05040c,1,0,.5f,Surface::Shade});
+        g.vertex({radial*rng.range(.55f,.72f),.0045f},Up,{},{0x05040c,1,0,0,Surface::Shade});
+        const auto here=first+2*i,next=first+2*((i+1)%sides);
+        g.face(here,here+1,next+1);
+        g.face(here,next+1,next);
+    }
     auto inset=[&](float y,float x,float dy,Mat m) {
         g.quad({-x,y-dy,.007f},{x,y-dy,.007f},{x,y+dy,.007f},{-x,y+dy,.007f},m);
     };
@@ -1512,7 +1529,8 @@ void paveSection(Geo g,const City& city,const Cell& cell,Span span,int detail,
     float lo=a.s,hi=b.s;
     std::vector<V3> knots;
     if (city.branch(r) && !trimBranch(city,r,a,b,knots)) return;
-    if (!g.mesh.layout) pave(g,cell,a,b,knots,r,!detail && !city.branch(r));
+    const auto held=[&](int node,float distance) {return city.nodes[node].roads.size()<3 ? 0.f : distance;};
+    if (!g.mesh.layout) pave(g,cell,a,b,knots,r,!detail && !city.branch(r),{held(r.a,start),held(r.b,end)});
     const bool garage=city.apron(r);
     if (detail<2) {
         longitudinal(g,city,r,a,b,start,end,detail);

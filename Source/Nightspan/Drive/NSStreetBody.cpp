@@ -5,20 +5,9 @@ namespace night {
 namespace {
 constexpr float Quarter=.5f*Pi;
 constexpr float Edge=.034f; // Radius of the rolled top edge of the sides.
-constexpr Mat Plastic{0x1b1e21,.62f,.05f};
-constexpr Mat Black{0x0b0d0f,.30f,.2f}; // Gloss trim around the glass.
-constexpr Mat Hollow{0x0a0b0d,.92f};
-constexpr Mat Bright=steel(0xc9ced1,.20f);
 constexpr Mat Coat{0xffffff,.19f,.30f,0,Surface::Paint};
 constexpr Mat Panel{0xe4e5e0,.34f,.05f,0,Surface::Paint}; // A cargo box keeps its own white.
-constexpr Mat Smoke{0x10181f,.16f,.04f,.05f,Surface::Glass}; // A window from afar.
-constexpr Mat clear(std::uint8_t dark) {
-    Mat m{0x0c1412,.05f,0,0,Surface::Pane};
-    m.shelter=dark;
-    return m;
-}
 constexpr Mat Window=clear(92), Shaded=clear(176), Cover=clear(18);
-constexpr Mat Lining{0x1b1c1e,.88f}, Cloth{0x2b2c2f,.92f}, Dash{0x141517,.70f};
 
 template<std::size_t N>
 float curve(float x,const std::array<V2,N>& stations) {
@@ -36,8 +25,6 @@ float curve(float x,const std::array<V2,N>& stations) {
     const float d=stations[i+1].x-stations[i].x,t=(x-stations[i].x)/d;
     return lerp(stations[i].y,stations[i+1].y,t*t*(3-2*t))+d*t*(1-t)*lerp(tangent(i),-tangent(i+1),t);
 }
-
-struct Column {float s,low;}; // A line from the sill to the top edge, and where it starts above a wheel.
 
 // The surfaces of one body. S runs along the plan from the middle of the nose over the right side to the middle of the tail.
 struct Hull {
@@ -150,55 +137,6 @@ struct Hull {
         return x>middle ? a : Pi-a;
     }
 };
-
-// A smooth surface over a grid. Every cell has its own finish, or is left open. Neighbours with one finish share their corners.
-// One row of cells may be a ledge, with a hard edge above and below.
-template<class Level,class Surface,class Finish>
-void sheet(Geo g,std::span<const Column> columns,int rows,Level level,Surface surface,Finish finish,int ledge=-9) {
-    const int n=int(columns.size());
-    const auto cell=[&](int i,int j) {return std::size_t(i*(rows+1)+j);};
-    std::vector<float> heights(cell(n,0));
-    for (int i=0;i<n;++i) for (int j=0;j<=rows;++j) heights[cell(i,j)]=level(columns[i],j);
-    struct Weld {Mat m; int side; std::vector<int> at;}; // Below, on or above the ledge.
-    std::vector<Weld> welds;
-    const auto corner=[&](int i,int j,const Mat& m,int row) {
-        const int part=ledge<0 ? 0 : (row>ledge)-(row<ledge);
-        auto weld=std::find_if(welds.begin(),welds.end(),[&](const Weld& w) {
-            return w.side==part && w.m.color==m.color && w.m.surface==m.surface && w.m.rough==m.rough && w.m.glow==m.glow;});
-        if (weld==welds.end()) {
-            welds.push_back({m,part,std::vector<int>(heights.size(),-1)});
-            weld=welds.end()-1;
-        }
-        int& index=weld->at[cell(i,j)];
-        if (index<0) {
-            const float s=columns[i].s,z=heights[cell(i,j)];
-            constexpr float e=.003f;
-            // At a hard edge only its own side counts.
-            const bool edge=j==ledge || j==ledge+1, below=edge && row<j;
-            const V3 along=surface(s+e,z)-surface(s-e,z), up=surface(s,below ? z : z+e)-surface(s,edge && !below ? z : z-e);
-            index=int(g.vertex(surface(s,z),cross(unit(along),unit(up)),{1,0},m));
-        }
-        return std::uint32_t(index);
-    };
-    for (int i=0;i+1<n;++i) {
-        if (columns[i+1].s-columns[i].s<1.e-5f) continue;
-        for (int j=0;j<rows;++j) {
-            const bool left=heights[cell(i,j+1)]-heights[cell(i,j)]>1.e-5f, right=heights[cell(i+1,j+1)]-heights[cell(i+1,j)]>1.e-5f;
-            if (!left && !right) continue;
-            const Mat* m=finish(i,j);
-            if (!m) continue;
-            const auto a=corner(i,j,*m,j),b=corner(i+1,j,*m,j);
-            if (right) g.face(a,b,corner(i+1,j+1,*m,j));
-            if (left) g.face(a,corner(i+1,j+1,*m,j),corner(i,j+1,*m,j));
-        }
-    }
-}
-
-// A flat piece whose lit side looks toward a point.
-void plate(Geo g,V3 a,V3 b,V3 c,V3 d,V3 toward,Mat m) {
-    if (dot(cross(b-a,c-a)+cross(c-a,d-a),toward-a)<0) g.quad(d,c,b,a,m);
-    else g.quad(a,b,c,d,m);
-}
 
 // A strip behind a lamp glass between two corners in its U and V.
 void lens(Geo g,const StreetSocket& socket,float side,V2 low,V2 high,float depth,Mat m) {
@@ -904,29 +842,6 @@ struct Builder {
         }
     }
 };
-
-// Rings of one profile around the axle, from outside to inside. The axle is Y, outboard is positive.
-void lathe(Geo g,std::span<const V2> profile,int sides,Mat m,float crease=0) {
-    std::vector<std::uint32_t> last;
-    for (std::size_t i=0;i+1<profile.size();++i) {
-        const V2 a=profile[i],b=profile[i+1], n=unit(V2{a.y-b.y,b.x-a.x}); // Radius and offset.
-        const auto normal=[&](std::size_t k) {
-            if (crease>0) return n;
-            const V2 before=k ? unit(V2{profile[k-1].y-profile[k].y,profile[k].x-profile[k-1].x}) : n;
-            const V2 after=k+1<profile.size() ? unit(V2{profile[k].y-profile[k+1].y,profile[k+1].x-profile[k].x}) : n;
-            return unit(before+after,n);
-        };
-        const V2 na=normal(i),nb=normal(i+1);
-        std::uint32_t old[2]{};
-        for (int k=0;k<=sides;++k) {
-            const V2 d=dir(Tau*float(k%sides)/float(sides));
-            const auto p=g.vertex({d.x*a.x,a.y,d.y*a.x},{d.x*na.x,na.y,d.y*na.x},{float(k)/float(sides),0},m);
-            const auto q=g.vertex({d.x*b.x,b.y,d.y*b.x},{d.x*nb.x,nb.y,d.y*nb.x},{float(k)/float(sides),1},m);
-            if (k) {g.face(old[0],p,q); g.face(old[0],q,old[1]);}
-            old[0]=p; old[1]=q;
-        }
-    }
-}
 
 // A tire on its rim. Outboard is +Y, the middle of the tread lies at the origin.
 Mesh rolling(const StreetBody& b,int detail,bool failed) {

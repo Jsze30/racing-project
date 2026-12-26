@@ -124,10 +124,11 @@ Mat racingSurface(float s,float u,const Section& here) {
     const float low=u-line,high=u-line-6.5f*turning;
     float dark=.82f*std::exp(-low*low/9)+.48f*turning*std::exp(-high*high/7);
     dark*=.82f+.18f*patchy(p,37);
-    // Rubber crumbs collect above the line, against the wall.
-    dark=std::max(dark,.34f*turning*smooth(8.4f,10,u));
     mat.color=mixColor(mat.color,0x2c2e32,std::min(dark,.86f));
     mat.rough-=.05f*dark;
+    // Crumbs of rubber collect above the line, against the wall. The shader reads them from the finish.
+    const float crumbs=(.25f+.75f*turning)*smooth(line+2.4f,line+5.4f,u);
+    if (crumbs>0) mat.rough=lerp(mat.rough,1.f,crumbs);
     return mat;
 }
 
@@ -182,7 +183,7 @@ void raceway(Track& t) {
         constexpr float fall[]{0,.12f,.5f,1};
         loft(std::size(fall),[&](float,const Section& here,const Section& after,const Section& before,std::size_t j) {
             const float u=lerp(Shy-.03f,here.toe(),fall[j]);
-            put(here,after,before,u,.004f,airfieldTurf(here.point(u).xy()));
+            put(here,after,before,u,.004f,MownGrass);
         });
         // Paint lies inside one column of the paving, so it cannot sink into the banking.
         auto line=[&](float u,float width,Mat mat) {
@@ -384,8 +385,8 @@ void turf(Track& t) {
             const auto whole=t.outline;
             (t.cut(keep),...);
             t.fill(sunk,[&](V2 p) {
-                Mat mat=airfieldTurf(p);
-                mat.color=tint(mixColor(mat.color,0x3d5c35,.5f),light ? 1.04f : .93f);
+                Mat mat=MownGrass;
+                mat.color=tint(mixColor(mat.color,0x3d5c35,.5f),light ? 1.09f : .89f);
                 mat.glow=(light ? 1.f : .85f)*(.2f+.35f*std::exp(-std::max(0.f,depth(p))/34));
                 return mat;
             });

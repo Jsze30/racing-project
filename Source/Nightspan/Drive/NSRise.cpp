@@ -5,8 +5,8 @@ namespace {
 constexpr auto& lantern=Jumps[28];
 constexpr float landing=94,merge=300,endRise=570;
 constexpr Mat riseAsphalt{0x9da3af,.39f,0,0,Surface::Asphalt};
-constexpr Mat riseConcrete{0x93999b,.72f,0,0,Surface::Concrete};
-constexpr Mat riseSoffit{0x505d68,.8f,0,0,Surface::Concrete};
+constexpr Mat riseConcrete=laid(Cover::Cast,0xa8a297,.76f);
+constexpr Mat riseSoffit=laid(Cover::Cast,0x6d685f,.82f);
 constexpr Mat riseWeb{0x315160,.45f,.42f,0,Surface::Metal};
 constexpr Mat riseBearing=steel(0x343f4d,.46f);
 constexpr Mat riseWhite{0xffefd0,.44f,.04f,.32f,Surface::Marking};

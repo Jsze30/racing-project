@@ -317,7 +317,7 @@ void lowerBody(Geo g,const Spec& s) {
             else g.quad(a,d,c,b,Carbon);
         }
     }
-    g.quad({-2.17f,0,.108f},{-2.17f,.45f,.108f},{2.03f,.45f,.108f},{2.03f,0,.108f},Shadow);
+    g.quad({-1.6f,0,.108f},{-1.6f,.45f,.108f},{2.03f,.45f,.108f},{2.03f,0,.108f},Shadow);
 }
 
 constexpr float CabinBack=-.84f, CabinFront=.868f, Waist=.744f;

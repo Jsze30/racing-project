@@ -42,9 +42,10 @@ public:
             return 1-sat((share+2*dot(shut,normal)+.625f*(3*normal.z*normal.z-1)*spread)/std::max(.12f,up));
         }
     };
+    using Points=std::array<Point,Side*Side*Side>;
     struct Brick {
         int x=0,y=0,z=0; // Place in the texture, in bricks.
-        std::array<Point,Side*Side*Side> points;
+        Points points;
         float bounce=0; // Mean of the neighborhood, for what lies further away.
     };
 
@@ -53,6 +54,7 @@ public:
     // Works for about that long.
     std::vector<Brick> work(V3 eye,const SkyLight& light,double seconds);
     bool settled(float range) const {return filled>range;} // Every brick within it was worked out at least once.
+    float sunlit(const Frame& eye,V3 sun) const; // Share of the road up to 55 m ahead that the sun reaches, most of it close by.
 
 private:
     struct Patch {V3 color,normal,glow,lamps,p;};
@@ -65,11 +67,15 @@ private:
         std::vector<V3> radiance;
         std::array<bool,4*4*LitTile::High/8> used{}; // Bricks with something to light in them.
     };
-    struct Site {int x=0,y=0,z=0,passes=0,fading=0; std::uint32_t stamp=0;};
+    struct Site {
+        int x=0,y=0,z=0,passes=0,fading=0;
+        std::uint32_t stamp=0;
+        std::unique_ptr<Points> shown{}; // What the pictures have come to by now, as long as they fade.
+    };
     static constexpr int Slots=8;
     std::vector<Slot> slots;
     std::vector<std::array<std::uint64_t,2>> solid; // One column of sites after the other, one bit each.
-    std::vector<Point> points,shown; // What the last pass found, and what the pictures have come to by now.
+    std::vector<Point> points; // What the last pass found.
     std::vector<std::uint8_t> known;
     std::vector<Site> sites;
     SkyLight now,before;
@@ -89,6 +95,7 @@ private:
     Point& pointAt(int x,int y,int z) {
         return points[(x&(LightAcross-1))+LightAcross*((y&(LightAcross-1))+LightAcross*(z&(LightUp-1)))];
     }
+    void copy(int bx,int by,int bz,Points& to);
     void solve(Site& site,int bx,int by,int bz);
 };
 

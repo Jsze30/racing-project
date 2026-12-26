@@ -1,5 +1,7 @@
 #include "NSSpeedway.h"
 #include "NSVehicle.h"
+#include "NSMesh.h"
+#include "NSWestside.h"
 
 namespace night {
 
@@ -392,11 +394,23 @@ static TirePatch suspension(Vehicle& v, const Spec& s, const City& city, int i, 
     float height = city.tireHeight(contact, h, patch.radius);
     if (std::abs(height - v.p.z) > 1.f) return patch;
     const bool pavementContact = h.valid() && std::abs(h.groundZ - v.p.z) < 1.f && h.distance <= h.halfWidth;
+    const V2 spot = contact.xy();
+    const Zone zone = contact.y > CityEdge ? zoneAt(spot) : Zone::Crown;
     float deck;
+    w.rough = false;
     if (pavementContact) patch.surface = pavement(city, h, height, wet, s.bike ? std::abs(v.speed()) : 0.f);
     else if (city.garageCover(contact) > 0.f) patch.surface = 1.f;
-    else if (contact.y > CityEdge && zoneAt(contact.xy()) == Zone::Speedway) patch.surface = speedway::grip(contact.xy()) * lerp(1.f, .84f, wet);
-    else patch.surface = city.garageHeight(contact, deck) ? lerp(1.f, .86f, wet) : lerp(.82f, .68f, wet);
+    else if (zone == Zone::Speedway) {
+        const float grip = speedway::grip(spot, &w.rough);
+        patch.surface = grip * lerp(1.f, .84f, wet);
+        w.rough |= grip < 1.f;
+    } else {
+        patch.surface = city.garageHeight(contact, deck) ? lerp(1.f, .86f, wet) : lerp(.82f, .68f, wet);
+        // Quays, runways and all decks are paved.
+        w.rough = std::abs(height - city.landHeight(spot)) < .3f &&
+            ((h.valid() && std::abs(h.groundZ - v.p.z) < 1.f && h.distance <= city.roads[h.road].edgeRadius()) ||
+             (zone == Zone::Skyport ? airfieldGrass(city, spot) : westside::lawn(spot)));
+    }
     const float relative = height - v.p.z - v.heave - (nominal-patch.radius);
     const float compression = relative - x * std::sin(v.pitch)
         + (s.bike ? section * (1.f - std::cos(patch.camber)) : y * std::sin(v.roll));
@@ -1196,6 +1210,8 @@ static float push(const Spec& s, const Handling& handling, float speed, float we
 
 // A rider can't brake while the bike leans. This much more grip and brakes than the cars' makes up for it on every course.
 static constexpr float RiderBrakes = 1.5f;
+// The air holds the cars down on a crest. A rider at their speed gets as much once the tires have lost half their load.
+static constexpr float RiderWings = 7.e-4f; // Square meters for each kilogram.
 // The harder the cars pull out of a bend, the more a rider loses there. Rain takes more from a bike than from a car.
 static float riderGrip(const Spec& s, float wet) { return 1.f + .0155f * traction(s, {}, 0.f, 0.f, false) + .047f * wet; }
 
@@ -1515,13 +1531,16 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
     const float vectoring = s.model == Model::Halcyon ? .15f * clamp(yawError / .3f, -1.f, 1.f) : 0.f;
 
     // Keep the rear tires tracking the turn under power, lift and braking.
-    const float play = 1.f - .5f * handling.gain(Handling::StabilityRow);
+    // Among bikes the strongest engine pushes them all and weighs nothing, so any play spins the wheel up and swings the tail round.
+    const bool bikes = s.company && best(s, [](const Spec& car) { return car.bike ? 0.f : 1.f; }) == 0.f;
+    const float play = bikes ? 0.f : 1.f - .5f * handling.gain(Handling::StabilityRow);
     const float corner = std::min(.96f, std::abs(velocity.x * v.yawRate) /
         (bankedGrip(mu * steering, std::copysign(1.f, v.yawRate) * crossFall(v, s, patches)))) * (1.f - .3f * play);
     const float reduction = v.shifting() ? 0.f : s.ratios[std::max(0, v.gear - 1)] * s.finalDrive;
     const float rotor = s.company ? 0.f : rotorInertia(s) * reduction * reduction;
     V3 force{0, 0, -s.mass * Gravity}, moment{};
     const float drag = aeroLoads(v, s, speed, dt, force, moment);
+    if (s.company && s.bike) force.z -= .61f * speed * speed * RiderWings * s.mass * sat(1.f - 2.f * totalLoad / (s.mass * Gravity));
     const V2 course = unit(velocity);
     force -= V3{course * (drag * (1.f - power)), 0}; // In a slide the engine only just makes up for the air.
     float skid = 0.f, regen = 0.f;
@@ -1636,8 +1655,26 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
         turning = (s.bike ? std::tan(v.roll) : controls.steer * .9f * mu * steering) * Gravity / std::max(8.f, slidingSpeed);
     }
     const float rider = s.bike ? steering+engagement*std::max(0.f,rackGain-steering) : steering;
+    const float roll = v.roll, pitch = v.pitch;
     advanceBody(v, s, city, forward, velocity, force, moment, lean, hold, controls, rider,
                 handling.gain(Handling::StabilityRow), slide, hook, turning, dt);
+    // Only a hard hit lays a motorcycle down, or a tail that has come far round in a drift. Short of that
+    // the rider catches it, however far it leans, dives or slides.
+    if (s.bike && (slide == 0.f || std::abs(tail) < 1.f)) {
+        const auto check = [](float& angle, float& rate, float before, float middle, float most) {
+            const float held = clamp(angle, std::min(before, middle - most), std::max(before, middle + most));
+            if (rate * (angle - held) > 0.f) rate = 0.f;
+            angle = held;
+        };
+        check(v.roll, v.rollRate, roll, v.p.y > CityEdge ? roll - patches[2].camber : 0.f, radians(68.f));
+        check(v.pitch, v.pitchRate, pitch, 0.f, radians(48.f));
+        if (moving && std::abs(tail) < 2.f) {
+            float round = v.tail();
+            const float was = round;
+            check(round, v.yawRate, tail, 0.f, 1.2f);
+            if (round != was) v.yaw = wrapAngle(v.yaw + round - was);
+        }
+    }
 }
 
 } // namespace night

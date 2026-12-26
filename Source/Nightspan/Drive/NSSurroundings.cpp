@@ -112,8 +112,8 @@ std::shared_ptr<const LitTile> litTile(const Mesh& mesh,std::span<const Lamp> la
 }
 
 Surroundings::Surroundings()
-    : slots(Slots*Slots),solid(std::size_t(Columns)*Columns),points(std::size_t(LightAcross)*LightAcross*LightUp),shown(points.size()),known(points.size()),
-      sites(std::size_t(BricksAcross)*BricksAcross*BricksUp) {
+    : slots(Slots*Slots),solid(std::size_t(Columns)*Columns),points(std::size_t(LightAcross)*LightAcross*LightUp),
+      known(points.size()),sites(std::size_t(BricksAcross)*BricksAcross*BricksUp) {
     for (Site& site:sites) site.x=1<<20;
 }
 
@@ -231,6 +231,17 @@ const V3* Surroundings::trace(V3 from,V3 ray,float reach,bool& hit) const {
     return nullptr;
 }
 
+float Surroundings::sunlit(const Frame& eye,V3 sun) const {
+    int free=0,count=0;
+    for (float ahead:{4.f,7.f,10.f,14.f,18.f,23.f,30.f,40.f,55.f}) for (float side:{-4.f,4.f}) {
+        bool hit;
+        trace(eye.point({ahead,side,1.5f}),sun,220,hit);
+        free+=!hit;
+        ++count;
+    }
+    return float(free)/count;
+}
+
 void Surroundings::light(Slot& slot) {
     for (std::size_t i=0;i<slot.patches.size();++i) {
         const Patch& patch=slot.patches[i];
@@ -255,9 +266,14 @@ void Surroundings::light(Slot& slot) {
     }
 }
 
+void Surroundings::copy(int bx,int by,int bz,Points& to) {
+    for (int k=0;k<Side;++k) for (int j=0;j<Side;++j) for (int i=0;i<Side;++i) to[i+Side*(j+Side*k)]=pointAt(bx*Side+i,by*Side+j,bz*Side+k);
+}
+
 void Surroundings::solve(Site& site,int bx,int by,int bz) {
     const bool moved=site.x!=bx || site.y!=by || site.z!=bz;
-    if (moved) site={bx,by,bz,0,0};
+    if (moved) site={bx,by,bz};
+    else if (!site.shown) copy(bx,by,bz,*(site.shown=std::make_unique<Points>()));
     // Neighbors look in different directions, so that what each of them misses averages out between them.
     std::array<std::array<V3,Rays>,8> directions;
     for (std::uint32_t i=0;i<8;++i) directions[i]=rays(std::uint32_t(site.passes)*8u+i);
@@ -399,20 +415,26 @@ std::vector<Surroundings::Brick> Surroundings::work(V3 eye,const SkyLight& light
         solve(sites[x+BricksAcross*(y+BricksAcross*z)],task.x,task.y,task.z);
     }
     for (int n=0;n<int(sites.size());++n) {
-        if (!sites[n].fading) continue;
-        const float t=1.f/sites[n].fading--;
+        Site& site=sites[n];
+        if (!site.fading) continue;
         const int x=n%BricksAcross,y=n/BricksAcross%BricksAcross,z=n/BricksAcross/BricksAcross;
         Brick& brick=out.emplace_back();
         brick.x=x;
         brick.y=y;
         brick.z=z;
         brick.bounce=bounce;
-        for (int k=0;k<Side;++k) for (int j=0;j<Side;++j) for (int i=0;i<Side;++i) {
-            const Point& to=pointAt(x*Side+i,y*Side+j,z*Side+k);
-            Point& at=shown[std::size_t(&to-points.data())];
-            at={lerp(at.bounce,to.bounce,t),lerp(at.lean,to.lean,t),lerp(at.shut,to.shut,t),lerp(at.share,to.share,t),lerp(at.spread,to.spread,t)};
-            brick.points[i+Side*(j+Side*k)]=at;
+        copy(x,y,z,brick.points);
+        if (!site.shown) {
+            site.fading=0;
+            continue;
         }
+        const float t=1.f/site.fading--;
+        for (std::size_t i=0;i<brick.points.size();++i) {
+            Point& at=(*site.shown)[i];
+            const Point& to=brick.points[i];
+            brick.points[i]=at={lerp(at.bounce,to.bounce,t),lerp(at.lean,to.lean,t),lerp(at.shut,to.shut,t),lerp(at.share,to.share,t),lerp(at.spread,to.spread,t)};
+        }
+        if (!site.fading) site.shown.reset();
     }
     return out;
 }

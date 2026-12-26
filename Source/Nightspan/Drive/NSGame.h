@@ -41,7 +41,7 @@ struct Keys {
         std::array<Use,2> standard{};
     };
     static constexpr int Count=36;
-    static constexpr int TransmitterRow=Count, ResetRow=Count+1, BackRow=Count+2, Rows=Count+3; // On the page.
+    static constexpr int VibrationRow=Count, TransmitterRow=Count+1, ResetRow=Count+2, BackRow=Count+3, Rows=Count+4; // On the page.
     static constexpr std::array<std::string_view,4> groups{"Driving","View","Menus","Map"};
     static std::span<const Row> rows(); // First those that can be changed.
     static std::string_view name(std::string_view key,bool playstation=false); // As the player reads it. Empty for a key that no action can have.
@@ -712,6 +712,15 @@ struct Game {
         bool down=false;
         float steady(float x,bool pressed);
     } thumb;
+    // What a controller lets the hands feel, from what the car does.
+    struct Vibration {
+        static constexpr int Most=150,Step=25;
+        int strength=100; // The player's setting, in percent.
+        std::array<V2,2> now{}; // The left and the right handle: a heavy push and a fine buzz, each up to 1.
+        std::array<float,2> thump{}; // What a curb or a landing left over.
+        float push=0; // Follows the nitro late, so only its start is a kick.
+        void feel(const Vehicle& v,const Vehicle& before);
+    } vibration;
     bool gamepad=false,playstation=false; // The controller used last is one of those, with other names on its buttons.
     Keys keys{};
     bool binding=false; // The next key pressed belongs to the selected action.

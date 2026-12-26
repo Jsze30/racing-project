@@ -1,6 +1,11 @@
 #include "Host/NSUpload.h"
+#include "Host/NSPresentation.h"
 #include "Drive/NSMesh.h"
+#include "Components/SceneCaptureComponentCube.h"
 #include "Engine/TextureCube.h"
+#include "Engine/TextureRenderTargetCube.h"
+#include "Kismet/KismetMaterialLibrary.h"
+#include "Materials/MaterialParameterCollection.h"
 #include "Math/Float16Color.h"
 #include "ProceduralMeshComponent.h"
 #include "TextureResource.h"
@@ -227,6 +232,35 @@ UTextureCube* createAmbientCube() {
     data.Unlock();
     cube->UpdateResource();
     return cube;
+}
+
+USceneCaptureComponentCube* createMirror(AActor* owner, const TCHAR* name) {
+    auto* target = LoadObject<UTextureRenderTargetCube>(nullptr,*FString::Printf(TEXT("/Game/Generated/%s.%s"),name,name));
+    if (!target) {
+        UE_LOG(LogTemp,Error,TEXT("Missing Nightspan mirror %s"),name);
+        return nullptr;
+    }
+    target->UpdateResourceImmediate(true);
+    auto* camera = NewObject<USceneCaptureComponentCube>(owner,NAME_None,RF_Transient);
+    camera->SetMobility(EComponentMobility::Movable);
+    camera->SetAbsolute(true,true,true);
+    camera->bCaptureEveryFrame = false;
+    camera->bCaptureOnMovement = false;
+    camera->CaptureSource = SCS_SceneColorHDR; // Alpha stays 1 where nothing stands.
+    camera->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
+    // Registration rebuilds ShowFlags from these overrides.
+    camera->SetShowFlagSettings({
+        {TEXT("DynamicShadows"),false}, {TEXT("Translucency"),false}, {TEXT("Fog"),false}, {TEXT("AntiAliasing"),false}
+    });
+    camera->TextureTarget = target;
+    camera->RegisterComponent();
+    return camera;
+}
+
+void setAround(UObject* world, FName parameter, FLinearColor value) {
+    static TWeakObjectPtr<UMaterialParameterCollection> around;
+    if (!around.IsValid()) around = LoadObject<UMaterialParameterCollection>(nullptr,TEXT("/Game/Generated/MPC_NS_Around.MPC_NS_Around"));
+    if (around.IsValid()) UKismetMaterialLibrary::SetVectorParameterValue(world,around.Get(),parameter,value);
 }
 
 UProceduralMeshComponent* createSky(AActor* owner) {

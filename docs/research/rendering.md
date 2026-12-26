@@ -20,7 +20,7 @@ Start both with conventional shadow maps (`r.Shadow.Virtual.Enable=0`), mesh LOD
 Keep mesh distance fields and hardware ray tracing off, because the city is built while the game runs and has neither distance fields nor surface cards.
 Hardware Lumen with lighting at the hit point works with those meshes on the M5 Pro, but not within a picture's time.
 On a wet night street in Crown at 1728x1117 it takes 31 to 36 ms of GPU time per picture at the highest setting, and 24 to 27 ms for the reflections alone, against 10 to 14 ms without it.
-Its diffuse light looks like that of the [light grid](../design/lighting.md#light-of-the-surroundings), which costs 0.1 to 0.2 ms.
+Its diffuse light looks like that of the [light grid](../design/lighting.md#light-of-the-surroundings), which costs up to 0.2 ms.
 If memory is tight, compare a dedicated core cook without distance fields against the shared cook before assuming a runtime GI switch saves that memory.
 
 ## Night lighting and fallbacks

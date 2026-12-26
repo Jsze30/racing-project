@@ -40,6 +40,42 @@ PACKS = {
         "Rock014_2K-JPG",
         "fffffcec32d6c62ae1a90c4e6acb63a948a3897c3c29ab23c3fb612c28267a3d",
     ),
+    "OldBrick": (
+        "Bricks097_1K-JPG",
+        "97b5df360161e48bcfed609aef361e8115b680ddc0aea4ad9321d4b00e222ad0",
+    ),
+    "Brick": (
+        "Bricks059_1K-JPG",
+        "847dd2e4932563bbb67fdc2bad3cc08db72d74b3e81d242f31b663d8a3ea744b",
+    ),
+    "PaintedBrick": (
+        "Bricks060_1K-JPG",
+        "e8dce6fd843fce863bd60aa118ae904d52cef020b4db7d343a2e389fc489ac6f",
+    ),
+    "Block": (
+        "Bricks066_1K-JPG",
+        "88d35b7a9cd0e2085918e68a31e79a0a71420749bf1bde07a7ede001f6572cdb",
+    ),
+    "Stone": (
+        "Tiles141_1K-JPG",
+        "6ee56eba21592b9c02c6ee78dd93c6b585b62a2558d143d53e19457c82379d52",
+    ),
+    "Tile": (
+        "Tiles133A_1K-JPG",
+        "6aeec8cbd589cbed2c08a5ed3fcc51c1a9d5f67e8cce8a2989cc93ea78a5a8e8",
+    ),
+    "Plaster": (
+        "PaintedPlaster017_1K-JPG",
+        "bae0380d82b6ccac8943b4980417cb3c9de5c896218339c108056f1dfb8e886c",
+    ),
+    "Cast": (
+        "Concrete031_1K-JPG",
+        "3068e551435d3cdae3942017799d8871b940c88ebfaf5c2b87376972ae448fd6",
+    ),
+    "Sheet": (
+        "CorrugatedSteel005_1K-JPG",
+        "4198faced790c75c551750d323ef384ea1ab353463b2067f44f8e5f5ff2d1a09",
+    ),
     "Grass": (
         "Grass004_1K-JPG",
         "4b63495f459db8481f4d5144e4e9069345c81cf898cc71f2216f5dd3bb344469",
@@ -58,9 +94,9 @@ FILES = {
 }
 MAPS = {"Color": "Color", "Normal": "NormalDX", "Roughness": "Roughness"}
 # Height and cavity data are baked into companion material masks by AuthorCity.
-HEIGHT_SURFACES = {"Concrete", "FacadeA", "FacadeB", "Metal", "Rock"}
-AO_SURFACES = {"Rock", "FacadeA", "Asphalt"}
-MATTE_SURFACES = {"Grass"}
+HEIGHT_SURFACES = {"Concrete", "FacadeB", "Metal", "Rock"}
+AO_SURFACES = {"Asphalt"}
+MATTE_SURFACES = {"Grass", "Rock"}
 MAX_PACK_BYTES = 128 * 1024 * 1024
 MAX_MAP_BYTES = 40_000_000
 
@@ -126,6 +162,8 @@ def prepare(cache: Path) -> None:
         for surface, (stem, digest) in PACKS.items():
             with zipfile.ZipFile(verified_pack(cache, stem, digest)) as pack:
                 channels = MAPS.copy()
+                if surface == "FacadeA":
+                    del channels["Normal"]  # Only the light behind its windows is used.
                 if surface in HEIGHT_SURFACES:
                     channels["Height"] = "Displacement"
                 if surface in AO_SURFACES:

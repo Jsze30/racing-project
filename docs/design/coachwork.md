@@ -93,11 +93,37 @@ Hang the wheels in dark wells behind rolled arch lips, with five kinds of rims, 
 Give each car a clean share from its ID that lays dust along the sill and behind the wheels, make every other paint a plain enamel and fade the color of the old bodies.
 Leave the windows open to a dash, wheel, seats and driver as far as 130 m, seat nobody in a parked car, and paint the glass dark beyond.
 Draw that glass from the outside only with `Surface::Pane`, whose shelter value says how much it darkens the cabin.
-Let paint and windows mirror the street capture of the player's car up to 100 m away, fading with distance.
+Let paint and windows mirror the sky and street films of [lacquer and glass](#lacquer-and-glass) like every other car.
 On High, let the two nearest steps cast sun and headlight shadows.
 Keep company names and taxi signs invented, and give each car a plate number from its ID.
 Step from the full shell to three simpler ones at 46, 130 and 500 m, build a new step on a worker thread and hand at most one to Unreal per picture.
 Give parked cars the second step near the road and the last one far away, since the city tile holds them.
+
+## Lacquer and glass
+
+Mirror the surroundings once, in the material: [Mirror.ush](../../Source/NightspanEditor/Mirror.ush) reads the sky and the street from two small cubes and weighs them by angle, 4% from straight above and all of it at a grazing look.
+Set the material's ambient occlusion to 0 there, so that the engine does not lay its own neutral sky on top, and add the even light of the sky by hand.
+Meet the reflected ray with the road and a wall 15 m away before reading the street cube, so that buildings slide along the flanks instead of jumping with each new film.
+Blur the clear coat by its own roughness and the metal flakes below it by theirs, which lets a polished coat lie on a broad glow.
+Fall back to an even skyline 60 to 90 m from the player and on Core, where nobody films the street, as high as the [light of the surroundings](lighting.md#light-of-the-surroundings) leaves the sky open there.
+Turn the windows of the driver's cars into `Surface::Pane`, a whole piece of glass at a time, and cut away the painted skin that runs on below them.
+Seat a driver in helmet and gloves at the wheel in the same furniture the cockpit view uses, moved in where a canopy is smaller than that cabin.
+Paint a panel on the outside only and leave its back black, for cabins and wheel arches.
+Darken the road below a car most between its wheels, with a soft rim around the sills, and let that shade fade as the car leaves the ground.
+Make the floor pan black metal, which reflects nothing, and end it where the bumper hides it from the chase camera.
+
+## Buses and trucks
+
+Draw the city buses, the trailers and their tractors in `NSHaulage.cpp`, and stand them wherever a yard, a depot or a paddock needs something big.
+None of them drives, so let the place that parks one keep its own solid box, and draw nothing outside it but mirrors and lamps.
+Sweep every wall around a plan with round corners, roll its upper edge into the roof, and lean the windshield back.
+Glaze the buses with see-through panes, and put a low floor, blue seats, yellow poles, ceiling lamps and the driver's place behind them.
+Paint the city's own fleet in bottle green under cream, with a few oxblood, slate and ochre buses on loan, because a yard in signal colors looks like a toy box.
+Give the trailers five loads: plain box, curtain with straps, cold box with its cooler, tanker and flat bed with a folded steel container.
+Let road film rise from the sills and darken the tails, and give each vehicle its own share of it.
+Build the vehicles of the apron from the same rounded covers and the same scaled wheels: fuel truck, stair truck, belt loader, tug and ground power.
+Keep their lamps and amber beacons lit, because they work through the night.
+Beyond 190 m keep only the walls, the glass, the doors and the wheels, since frames, seams and lamps are thinner than a pixel there.
 
 ## Motion and night finish
 

@@ -375,7 +375,7 @@ void cableBay(Geo g,int detail) {
     for (float x:{-2.08f,1.94f}) bollard(g.local({x,-.36f,0}));
 }
 
-void planterBasin(Geo g) {
+void planterBasin(Geo g,Rng rng) {
     // Recessed foot, flared stone sides and a brushed lip sloping down to the soil.
     auto band=[&](V3 a,V3 b,Mat finish) {
         for (float side:{-1.f,1.f}) {
@@ -389,7 +389,8 @@ void planterBasin(Geo g) {
     band({1.06f,.39f,.075f},{1.2f,.509f,.439f},stone);
     band({1.2f,.509f,.439f},{1.2f,.509f,.534f},iron);
     band({1.2f,.509f,.534f},{1.08f,.407f,.497f},alloy);
-    paving(g,{0,0,.497f},2.16f,.814f,{0x30291f,.97f});
+    paving(g,{0,0,.497f},2.16f,.814f,{0x5e4c39,.94f,0,0,Surface::Rock});
+    for (int i=0;i<5;++i) clump(g,{.44f*float(i-2)+rng.range(-.12f,.12f),rng.range(-.24f,.24f),.5f},rng.range(.13f,.24f),Picture::Tuft,rng,0);
     for (float side:{-1.f,1.f}) {
         plate(g,{1.206f*side,0,.486f},.66f,.043f,lit(0xffd19c,2.1f),-approaching*side);
         plate(g,{1.04f*side,-.515f,.486f},.24f,.043f,lit(0xffd19c,2.1f));
@@ -399,7 +400,7 @@ void planterBasin(Geo g) {
 
 void planter(Geo g,Zone zone,Rng rng,int detail) {
     if (g.fixture({2.33f,.94f},.55f)) return;
-    constexpr Mat bark{0x725842,.79f,0,.045f};
+    constexpr Mat bark{0x62564b,.82f};
     const float wind=dot(g.frame.x,V3{.83f,-.55f,0})*rng.range(.44f,.76f);
     // Northline has shorter setbacks. Train the trunk away from the shop signs.
     const bool narrow=zone==Zone::Northline;
@@ -410,28 +411,28 @@ void planter(Geo g,Zone zone,Rng rng,int detail) {
     if (detail) {
         g.box({0,0,.245f},{2.31f,.93f,.51f},stone);
         const V3 crown=lerp(fork,leader,.66f);
-        g.cone({0,0,.44f},crown,.108f,.052f,bark,4,false);
-        g.leafCluster(crown,{1.68f,narrow ? .70f : .94f,1.38f},wind,leaf,Rng{rng.next()},detail);
+        g.cone({0,0,.44f},crown,.086f,.042f,bark,4,false);
+        g.leafCluster(crown,{1.52f,narrow ? .66f : .92f,1.22f},wind,leaf,Rng{rng.next()},detail);
         return;
     }
-    planterBasin(g);
-    g.cone({0,0,.48f},fork,.128f,.083f,bark,6,false);
-    g.cone(fork-Up*.035f,leader,.083f,.023f,bark,5,false);
+    planterBasin(g,Rng{rng.next()});
+    g.cone({0,0,.48f},fork,.092f,.060f,bark,6,false);
+    g.cone(fork-Up*.035f,leader,.060f,.016f,bark,5,false);
     const float phase=rng.range(0,Tau);
-    for (int i=0;i<5;++i) {
-        const float t=.14f*i;
+    for (int i=0;i<4;++i) {
+        const float t=.15f*float(i);
         const V3 start=lerp(fork,leader,t);
         const V2 radial=dir(phase+i*2.4f);
-        const float spread=narrow ? radial.y*.16f-.13f : radial.y*.35f;
-        const V3 reach{radial.x*(1.22f-.52f*t)+wind*.35f,spread,rng.range(.99f,1.17f)};
-        const V3 elbow=start+V3{reach.x*.69f,reach.y*.69f,reach.z*.35f};
-        const V3 end=start+reach;
-        g.cone(start,elbow,.057f,.037f,bark,3,false);
-        g.cone(elbow-unit(end-elbow)*.04f,end,.039f,.014f,bark,3,false);
-        const V3 radius{rng.range(.64f,.87f),rng.range(.36f,narrow ? .37f : .46f),rng.range(.49f,.74f)};
-        g.leafCluster(end,radius,wind,tint(leaf,.91f+t*.28f),Rng{rng.next()},detail);
+        const float spread=narrow ? radial.y*.20f-.10f : radial.y*.52f;
+        const V3 reach{radial.x*(.98f-.30f*t)+wind*.25f,spread,rng.range(.62f,.96f)};
+        const V3 elbow=start+V3{reach.x*.55f,reach.y*.55f,reach.z*.42f},end=start+reach;
+        g.cone(start,elbow,.042f,.028f,bark,3,false);
+        g.cone(elbow-unit(end-elbow)*.04f,end,.028f,.010f,bark,3,false);
+        const V3 radius{rng.range(.74f,.92f),rng.range(.46f,.54f)*(narrow ? .8f : 1.2f),rng.range(.52f,.70f)};
+        g.leafCluster(end,radius,wind,tint(leaf,.91f+t*.30f),Rng{rng.next()},detail);
     }
-    g.leafCluster(leader,{.79f,narrow ? .48f : .57f,.77f},wind,tint(leaf,1.11f),rng,detail);
+    // One crown, not a ball on every limb.
+    g.leafCluster(lerp(fork,leader,.74f),{1.02f,narrow ? .50f : .74f,.98f},wind,tint(leaf,1.05f),rng,detail);
 }
 
 void shrubBed(Geo bed,bool lab,Rng& rng,float side,int detail) {
@@ -441,7 +442,7 @@ void shrubBed(Geo bed,bool lab,Rng& rng,float side,int detail) {
         bed.leafCluster({0,0,.88f},{1.04f,.4f,.42f},0,leaf,Rng{rng.next()},detail,lab);
         return;
     }
-    planterBasin(bed);
+    planterBasin(bed,Rng{rng.next()});
     for (float x:{-.46f,.46f}) {
         const float h=rng.range(.29f,.51f);
         bed.leafCluster({x,0,.48f+h},{.61f,.39f,h},side*.2f,leaf,

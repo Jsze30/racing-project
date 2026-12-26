@@ -5,7 +5,6 @@
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/SceneCaptureComponentCube.h"
 #include "Engine/TextureRenderTarget2D.h"
-#include "Engine/TextureRenderTargetCube.h"
 #include "GameFramework/Actor.h"
 #include "HAL/PlatformTime.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -88,94 +87,44 @@ struct TileJob {
 // No shadow pass, distant scenery, vehicle meshes or recursive reflections.
 class StreetReflection {
     USceneCaptureComponentCube* camera = nullptr;
-    UMaterialInstanceDynamic* paint = nullptr;
-    UMaterialInstanceDynamic* glass = nullptr;
-    std::array<UMaterialInstanceDynamic*,2> others{}; // Paint and windows of all other cars.
     V3 center{};
-    float age = 0;
+    float age = 0, share = 0;
     bool valid = false;
-    bool enabled = false;
     const bool requested = !FParse::Param(FCommandLine::Get(),TEXT("NightNoProbe"));
 
-    void create(AActor* owner) {
-        camera = NewObject<USceneCaptureComponentCube>(owner,NAME_None,RF_Transient);
-        camera->SetMobility(EComponentMobility::Movable);
-        camera->SetAbsolute(true,true,true);
-        camera->bCaptureEveryFrame = false;
-        camera->bCaptureOnMovement = false;
-        camera->CaptureSource = SCS_SceneColorHDRNoAlpha;
-        camera->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
-        camera->MaxViewDistanceOverride = 13000.f;
-        // Registration rebuilds ShowFlags from these overrides. Keep street lighting
-        // so non-emissive surfaces still reflect in the paint.
-        camera->SetShowFlagSettings({
-            {TEXT("DynamicShadows"),false}, {TEXT("AmbientOcclusion"),false},
-            {TEXT("Translucency"),false}, {TEXT("Fog"),false},
-            {TEXT("Atmosphere"),false}, {TEXT("AntiAliasing"),false}
-        });
-        auto* target = NewObject<UTextureRenderTargetCube>(camera,NAME_None,RF_Transient);
-        target->ClearColor = FLinearColor::Black;
-        target->bAutoGenerateMips = true;
-        target->Init(128,PF_FloatRGBA);
-        target->UpdateResourceImmediate(true);
-        camera->TextureTarget = target;
-        camera->RegisterComponent();
-    }
-
-    void mirror(bool active) {
-        for (auto* coat : {paint,others[0]}) if (coat) coat->SetScalarParameterValue(TEXT("StreetStrength"),active ? .27f : 0.f);
-        for (auto* pane : {glass,others[1]}) if (pane) pane->SetScalarParameterValue(TEXT("StreetStrength"),active ? .46f : 0.f);
-    }
-
 public:
-    explicit StreetReflection(Upload& upload) : others{upload.shared(Surface::Paint),upload.shared(Surface::Pane)} {}
     void invalidate() { valid = false; }
 
-    void bind(UProceduralMeshComponent* body, Quality quality, Model model) {
-        const bool capture = requested && quality == Quality::High;
-        if (capture && !camera) {
-            create(body->GetOwner());
-            for (auto* other : others) if (other) other->SetTextureParameterValue(TEXT("StreetReflection"), camera->TextureTarget);
+    void bind(UProceduralMeshComponent* body, Model model) {
+        if (!camera) {
+            camera = createMirror(body->GetOwner(),TEXT("T_NS_StreetMirror"));
+            if (camera) camera->MaxViewDistanceOverride = 13000.f;
         }
-        auto material = [body,this,capture](Surface surface) {
-            const int32 slot = int32(surface);
-            if (slot >= body->GetNumSections() || body->GetProcMeshSection(slot)->ProcIndexBuffer.IsEmpty())
-                return static_cast<UMaterialInstanceDynamic*>(nullptr);
-            auto* worn = Cast<UMaterialInstanceDynamic>(body->GetMaterial(slot));
-            auto* instance = worn && worn->GetOuter() == body ? worn : nullptr;
-            if (!instance && (capture || surface == Surface::Paint))
-                instance = body->CreateDynamicMaterialInstance(slot,worn ? worn->Parent.Get() : nullptr);
-            if (instance) {
-                instance->SetScalarParameterValue(TEXT("StreetStrength"), 0.f);
-                if (capture) instance->SetTextureParameterValue(TEXT("StreetReflection"), camera->TextureTarget);
-            }
-            return instance;
-        };
-        paint = material(Surface::Paint);
-        glass = material(Surface::Glass);
-        if (paint) paint->SetScalarParameterValue(TEXT("BaseRoughnessOffset"), spec(model).bike ? 0.f : .11f);
-        if (!capture) paint = glass = nullptr;
-        mirror(false);
-        enabled = valid = false;
+        constexpr int32 slot = int32(Surface::Paint);
+        if (slot < body->GetNumSections() && !body->GetProcMeshSection(slot)->ProcIndexBuffer.IsEmpty()) {
+            auto* paint = Cast<UMaterialInstanceDynamic>(body->GetMaterial(slot));
+            if (!paint) paint = body->CreateDynamicMaterialInstance(slot);
+            if (paint) paint->SetScalarParameterValue(TEXT("BaseRoughnessOffset"), spec(model).bike ? 0.f : .11f);
+        }
+        valid = false;
     }
 
     void update(const std::vector<SceneCell*>& visible, V3 p, bool active, float dt) {
-        if (!camera || (!paint && !glass)) return;
-        if (enabled != active) {
-            mirror(active);
-            enabled = active;
-        }
-        if (!active) return;
+        if (!camera) return;
+        active &= requested;
+        share = approach(share,active ? 1.f : 0.f,dt / .3f);
         age += dt;
-        if (valid && (age < .085f || (age < 1.5f && len2(p - center) < .24f*.24f))) return;
-        camera->ClearShowOnlyComponents();
-        for (const SceneCell* entry : visible)
-            if (entry->component && entry->distance < 128.f) camera->ShowOnlyComponent(entry->component);
-        camera->SetWorldLocation(FVector(p.x,p.y,p.z + 1.3f)*100);
-        camera->CaptureSceneDeferred();
-        valid = true;
-        age = 0;
-        center = p;
+        if (active && !(valid && (age < .085f || (age < 1.5f && len2(p + V3{0,0,1.3f} - center) < .24f*.24f)))) {
+            camera->ClearShowOnlyComponents();
+            for (const SceneCell* entry : visible)
+                if (entry->component && entry->distance < 128.f) camera->ShowOnlyComponent(entry->component);
+            center = p + V3{0,0,1.3f};
+            camera->SetWorldLocation(FVector(center.x,center.y,center.z)*100);
+            camera->CaptureSceneDeferred();
+            valid = true;
+            age = 0;
+        }
+        setAround(camera,TEXT("Street"),{center.x*100,center.y*100,center.z*100,share});
     }
 };
 
@@ -197,8 +146,7 @@ class RearCamera {
             camera->FOVAngle = MirrorFov;
             camera->SetShowFlagSettings({
                 {TEXT("PostProcessing"),false}, {TEXT("DynamicShadows"),false},
-                {TEXT("ScreenSpaceReflections"),false}, {TEXT("AmbientOcclusion"),false},
-                {TEXT("VolumetricFog"),false}, {TEXT("MotionBlur"),false}
+                {TEXT("ScreenSpaceReflections"),false}, {TEXT("VolumetricFog"),false}, {TEXT("MotionBlur"),false}
             });
             camera->HideComponent(cabin);
             for (auto* control : controls) camera->HideComponent(control);
@@ -1204,7 +1152,7 @@ class StreamedScene final : public Scene {
         }
         placePieces(shed,car.damage,spec(model),!lens.hideCar);
         if (newShape || bent || qualityChanged) {
-            reflection.bind(body,quality,model);
+            reflection.bind(body,model);
             auto* const paint=body->GetMaterial(int32(Surface::Paint));
             if (seated) upload->set(seated,rider,{},paint);
             for (auto* part:thrown) if (part) part->SetMaterial(int32(Surface::Paint),paint);
@@ -1269,6 +1217,8 @@ class StreamedScene final : public Scene {
         for (std::size_t i=0;i<game.race.opponents();++i)
             if (const auto& rival=game.race.rivals[i]; rival.here) {
                 const Vehicle shown=game.visibleRival(int(i));
+                if (const Spec& kind=spec(shown.model); len2(shown.p-eye.origin) < 95.f*95.f)
+                    contactPatch({motion.mesh,pose(shown.p,shown.yaw)},*city,kind.length,kind.width,&shown);
                 nitroJet(motion,shown,eye,game.seconds);
                 crashDebris({motion.mesh},spec(shown.model),shown.damage,shown.body(),shown.velocity,paintColor(shown.model,rival.finish),eye,game.seconds,detail==0,daylight);
             }
@@ -1295,7 +1245,7 @@ class StreamedScene final : public Scene {
 
 public:
     StreamedScene(AActor* owner, const Game& game)
-        : upload(createUpload(owner)), city(game.city), reflection(*upload), quality(game.quality) {
+        : upload(createUpload(owner)), city(game.city), quality(game.quality) {
         verify(builders->Create(FMath::Clamp(FPlatformMisc::NumberOfCores()-4,2,12),0,TPri_SlightlyBelowNormal,TEXT("NightspanBuilders")));
         // At most one backdrop per cell. Neither vector can reallocate once
         // the cells and their owners have taken pointers into one another.

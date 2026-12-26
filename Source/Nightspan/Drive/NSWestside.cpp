@@ -211,7 +211,8 @@ void liner(Geo g,RGB livery,int detail) {
     }
     hull(g,wet,keel,paint,paint);
     hull(g,dry,line,White,Teak);
-    const Mat window{0xffdcae,.3f,.16f,1.1f,Surface::FacadeA};
+    Mat window{0xffdcae,.3f,.16f,1.1f,Surface::FacadeA};
+    window.shelter=std::uint8_t(Cover::Plaster);
     cabins(g,-84,56,13.2f,11,4,window,detail);
     cabins(g,-80,45,11.6f,22,3,window,detail);
     cabins(g,-70,30,9.4f,30.25f,1,{0xbfe9ff,.24f,.2f,1.5f,Surface::FacadeB},detail);
@@ -1183,7 +1184,7 @@ void hut(Geo g,std::uint32_t seed,int detail) {
 void lawns(Geo g,const City& city,const Cell& cell,int detail) {
     const V2 lo{cell.x*CellSize,cell.y*CellSize},hi=lo+V2{CellSize,CellSize};
     const float square=detail==2 ? 64.f : 16.f;
-    const auto turf=[](V2 p) {return airfieldTurf(p);};
+    const auto turf=[](V2) {return MownGrass;};
     bool green=false;
     for (const Field& f:Meadows) {
         if (f.lo.x>=hi.x || f.hi.x<=lo.x || f.lo.y>=hi.y || f.hi.y<=lo.y) continue;
@@ -1191,11 +1192,6 @@ void lawns(Geo g,const City& city,const Cell& cell,int detail) {
         cover(g,cell,outline,.0025f,square,turf);
         green=true;
     }
-    const auto inPark=[](V2 p) {
-        for (std::size_t i=0;i<ParkLawn.size();++i)
-            if (cross(ParkLawn[(i+1)%ParkLawn.size()]-ParkLawn[i],p-ParkLawn[i])<0) return false;
-        return true;
-    };
     if (lo.x>=-1664 && hi.x<=-768 && lo.y>=1792) {
         cover(g,cell,ParkLawn,.0025f,square,turf);
         green=true;
@@ -1231,14 +1227,7 @@ void lawns(Geo g,const City& city,const Cell& cell,int detail) {
     });
     grass(g,cell,1500,[&](V2 p,float& z) {
         z=Shelf-.005f;
-        if (!(meadow(p) || inPark(p)) || onLane(p,meadow(p) ? 0 : 5) || p.y>CityEdge-1.8f) return false;
-        for (const auto& path:walks()) for (std::size_t i=1;i<path.size();++i) {
-            const V2 a=path[i-1],d=path[i]-a;
-            if (len2(p-a-d*sat(dot(p-a,d)/len2(d)))<(WalkHalf+.3f)*(WalkHalf+.3f)) return false;
-        }
-        const V2 pond{(p.x-Lake.x)/(LakeSize.x+1),(p.y-Lake.y)/(LakeSize.y+1)};
-        if (len2(pond)<1 || onTrack(p) || onStalls(p) || launchRoom(p,2.4f)) return false;
-        return std::none_of(built.begin(),built.end(),[p](const Footprint& box) {
+        return westside::lawn(p,.6f) && std::none_of(built.begin(),built.end(),[p](const Footprint& box) {
             const V2 d=rotate(p-box.base.xy(),-box.yaw);
             return std::abs(d.x)<.5f*box.size.x+1.2f && std::abs(d.y)<.5f*box.size.y+1.2f;
         });
@@ -1256,6 +1245,19 @@ void harbour(const Cell& cell,Geo world,Draw draw) {
 }
 
 } // namespace
+
+bool westside::lawn(V2 p,float reach) {
+    const bool wild=meadow(p);
+    if (!wild) for (std::size_t i=0;i<ParkLawn.size();++i)
+        if (cross(ParkLawn[(i+1)%ParkLawn.size()]-ParkLawn[i],p-ParkLawn[i])<0) return false;
+    if (onLane(p,wild ? reach : 5) || p.y>CityEdge-1.8f) return false;
+    for (const auto& path:walks()) for (std::size_t i=1;i<path.size();++i) {
+        const V2 a=path[i-1],d=path[i]-a;
+        if (len2(p-a-d*sat(dot(p-a,d)/len2(d)))<(WalkHalf+.3f)*(WalkHalf+.3f)) return false;
+    }
+    const V2 pond{(p.x-Lake.x)/(LakeSize.x+1),(p.y-Lake.y)/(LakeSize.y+1)};
+    return len2(pond)>=1 && !onTrack(p) && !onStalls(p) && !launchRoom(p,2.4f);
+}
 
 void westsideGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
     Geo g{out.mesh};

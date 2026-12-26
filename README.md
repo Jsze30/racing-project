@@ -89,8 +89,10 @@ You both start on the same line, and whoever is being chased leaves first.
 The head start is 1.5 seconds in **Chase**, half a second in **Escape** and 5 seconds among friends, unless you choose another one of up to 15 seconds.
 Each head start has its own best result.
 In **Escape**, you go first and keep clear until the timer reaches zero.
+Parking where no other car fits doesn't help: a hunter right behind you has you cornered.
 In **Chase**, catch your rival and make contact before the clock runs out.
 Your rival never uses quite all of its top speed, so you come closer on a long straight.
+In traffic a hunter holds back a little too, because whoever is in front has to brake first.
 In an endless **Escape** another hunter joins every 45 seconds, each better than the last, and the time you stay on the move is your score.
 In an endless **Chase** every catch gives you 30 more seconds and a better rival to go after.
 A rival who stays out of reach for 10 seconds has escaped, and another one turns up nearby.
@@ -245,6 +247,7 @@ Outside races and Chase it also fills slowly by itself.
 A full day takes one hour of driving.
 Clouds and rain move in on their own schedule.
 Trees, bushes and grass sway in the wind.
+Houses stand in real brick, stone, tiles, plaster and corrugated steel, with rooms behind their windows and pipes, air conditioners, fire stairs, handbills and murals on their walls.
 Roads stay slick after the rain stops and regain grip as they dry.
 Streets, walls and signs light one another, so a red shop front colors the pavement at night and a narrow street stays dim at noon.
 
@@ -272,6 +275,8 @@ If another action has that key, the two swap.
 With a controller in hand the same page lists its buttons.
 Xbox, PlayStation and other controllers that macOS knows work over Bluetooth and USB, and every hint names the buttons of the one in your hands.
 The left stick is fine around its middle and reaches full lock a little before its end, and half a trigger is about half the push.
+It vibrates when you crash, scrape along a wall, slide, land, use nitro or leave the pavement, on the side where it happens.
+Set **Vibration** on the same page from 0 to 150%.
 **Reset defaults** brings back the keys below, and every hint in the game shows the keys you have now.
 
 | Action | Keyboard and mouse | Xbox | PlayStation |
@@ -375,7 +380,11 @@ To tune a ride, start with the [vehicle specifications](Source/Nightspan/Drive/N
 The simulation advances at 120 Hz, independently of display rate.
 Tire grip, weight transfer, suspension travel, motorcycle lean and collisions all use the same [road network](docs/design/roads.md).
 Street traffic and parked cars come in fourteen bodies, from small hatchbacks, pickups and vans to box trucks, cabs and shuttle buses, with new electric cars next to old, dusty ones.
+City buses with seats behind their windows, box trailers, tankers and container trucks stand in the depots and in the yards under the viaducts.
+At the airport, fuel trucks, stair trucks, belt loaders and tugs with real bodies wait beside the planes.
 Look through their windows and you see seats, a dash and whoever is driving.
+In the cars you race, someone in a helmet holds the wheel behind tinted glass.
+Lacquer and glass mirror the sky with its clouds, the street you are on and the signs you pass.
 Crashes dent panels, scrape paint and break lamps and windows on every car, whether you, a friend, an opponent or traffic drives it.
 Harder hits crease the nose, tear off bumpers and hoods, break tires and tear off a wheel, and the worst start a fire.
 A burning engine throws flames and black smoke, and at speed both stream back over the car.
@@ -389,7 +398,8 @@ A car that slides sideways into a curb tips over the held wheels, and a fast one
 In a race or Chase it only shows, so a crash costs you no more than the time it takes.
 Turn **Repair** off in the setup, and damage counts there until the end, even after a reset.
 Among friends, whoever starts the event decides for everyone.
-A crash that takes more than 50 km/h from a motorcycle throws its rider off.
+A crash that takes more than 70 km/h from a motorcycle throws its rider off.
+After a lighter touch, a hard landing or a hasty change of direction it only wobbles and loses some speed.
 They get back on within three seconds, or at once when you hold Backspace or pull the gas again.
 Drive off a quay and the car floats for a moment, then goes under by the nose before you are back on the road.
 Press your reset key if you do not want to wait.

@@ -37,6 +37,24 @@ void contact(Geo g,const City& city,V2 half,Mat finish) {
     }
 }
 
+// Years of engines have dripped onto the same spot, more in one bay than in the next.
+void drips(Geo g,const City& city,Rng rng) {
+    for (int n=rng.index(4);n--;) {
+        auto spot=[&](V2 p,float strength) {
+            const V3 world=g.frame.point({p,0});
+            return g.vertex({p,(city.tireHeight(world,{},0)+.018f-world.z)/g.frame.z.z},Up,{},
+                            {0x05040c,1,0,strength,Surface::Shade});
+        };
+        const V2 center{rng.range(-.35f,.35f),rng.range(-.28f,.28f)};
+        const float reach=rng.range(.12f,.42f);
+        const auto k=spot(center,.62f);
+        for (int i=0;i<12;++i) {
+            spot(center+dir(Tau*i/12)*(reach*rng.range(.7f,1.1f)),0);
+            g.face(k,k+1+i,k+1+(i+1)%12);
+        }
+    }
+}
+
 } // namespace
 
 void wheelStop(Geo g,int detail,bool industrial) {
@@ -246,7 +264,10 @@ void parkingGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
             }
         }
         if (rng.index(bays-i)>=remaining) {
-            if (i!=ev) openBay=i;
+            if (i!=ev) {
+                openBay=i;
+                if (render && !detail) drips(onGrade(court,city,{-3.3f,y}),city,{mixBits(lot.seed+i)});
+            }
             continue;
         }
         --remaining;

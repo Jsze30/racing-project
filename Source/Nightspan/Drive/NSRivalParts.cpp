@@ -64,11 +64,7 @@ Mesh rivalParts(Model model, int finish, bool thrown) {
         default: break;
         }
     }
-    if (finish) {
-        const RGB enamel = paintColor(model,finish);
-        for (auto& vertex : parts.vertices)
-            if (vertex.mat.color == s.color) vertex.mat.color = enamel;
-    }
+    if (finish) repaint(parts,s.color,paintColor(model,finish));
     return parts;
 }
 

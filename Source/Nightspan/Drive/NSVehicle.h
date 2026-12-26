@@ -91,7 +91,7 @@ struct Controls {
 };
 struct Wheel {
     float spin=0,omega=0,travel=0,load=0,slip=0,slide=0,steer=0;
-    bool contact=true;
+    bool contact=true,rough=false; // Rough is a curb with its walk, grass or gravel.
 };
 struct Damage {
     // Local meters, +X forward and +Y to the right. A zero depth slot is unused.

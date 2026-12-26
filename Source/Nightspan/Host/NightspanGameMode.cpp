@@ -75,6 +75,10 @@ void loadPreferences(Game& game) {
         game.setTraffic(Game::Density(traffic));
     GConfig->GetBool(TEXT("Nightspan"), TEXT("FriendArrows"), game.friendArrows, GGameUserSettingsIni);
     GConfig->GetBool(TEXT("Nightspan"), TEXT("Barricades"), game.race.barricades, GGameUserSettingsIni);
+    int32 vibration=0;
+    if (GConfig->GetInt(TEXT("Nightspan"), TEXT("Vibration"), vibration, GGameUserSettingsIni) &&
+        vibration>=0 && vibration<=Game::Vibration::Most && vibration%Game::Vibration::Step==0)
+        game.vibration.strength=vibration;
     if (FString name; GConfig->GetString(TEXT("Nightspan"), TEXT("Name"), name, GGameUserSettingsIni))
         game.room.mine = Room::legible(TCHAR_TO_UTF8(*name));
     int32 vehicle=0;
@@ -338,6 +342,8 @@ struct FNightspanRuntime {
     TSharedPtr<ISceneViewExtension> upscaler = night::host::createUpscaler();
     night::host::PhoneController phone;
     night::host::TransmitterReader transmitter;
+    std::array<FDynamicForceFeedbackHandle,4> motorHandles{};
+    float vibrating = 0; // Seconds without a break.
     night::host::RoomBridge room;
 #if !UE_BUILD_SHIPPING
     TUniquePtr<night::host::Playback> playback = night::host::createPlayback(game);
@@ -558,6 +564,20 @@ struct FNightspanRuntime {
             if (onMap) game.pinAt(overlay.worldAt(pixel));
         } else press(game,overlay,*button);
         return true;
+    }
+
+    // Unreal passes this on with every picture and stops it when the game ends.
+    void vibrate(APlayerController& pc, bool driving, float dt) {
+        const auto& sides = game.vibration.now;
+        std::array<float,4> motors{sides[0].x, sides[0].y, sides[1].x, sides[1].y};
+        vibrating = std::ranges::any_of(motors, [](float motor) { return motor > 0; }) ? vibrating + dt : 0.f;
+        // On a Mac one vibration lasts for 30 s. After a picture without any, the next one starts afresh.
+        if (!driving || vibrating > 25.f) {
+            motors = {};
+            vibrating = 0;
+        }
+        for (int i = 0; i < 4; ++i)
+            motorHandles[i] = pc.PlayDynamicForceFeedback(motors[i], -1.f, i==0, i==1, i==2, i==3, EDynamicForceFeedbackAction::Start, motorHandles[i]);
     }
 
     void updateMenuKeys(APlayerController& pc, night::Screen before) {
@@ -990,6 +1010,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     const auto OldTraffic = Game.traffic.density;
     const bool OldArrows = Game.friendArrows;
     const bool OldBarricades = Game.race.barricades;
+    const int OldVibration = Game.vibration.strength;
     const auto OldName = Game.room.mine;
     const auto OldKeys = Game.keys;
     const auto OldScreen = Game.screen;
@@ -1081,6 +1102,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
         Game.frame(DeltaSeconds, {});
         Game.loading = false;
     }
+    if (Driver) State.vibrate(*Driver, Ready, DeltaSeconds);
     State.room.send(Game);
     State.pointerStart.Reset();
     State.pointerEnd.Reset();
@@ -1118,10 +1140,11 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     const bool volumeChanged=OldTraffic!=Game.traffic.density && !State.isAutomated();
     const bool arrowsChanged=OldArrows!=Game.friendArrows && !State.isAutomated();
     const bool barricadesChanged=OldBarricades!=Game.race.barricades && !Game.race.active && !State.isAutomated();
+    const bool vibrationChanged=OldVibration!=Game.vibration.strength && !State.isAutomated();
     const bool nameChanged=OldName!=Game.room.mine && !State.isAutomated();
     const bool ownChanged=OldOwn!=Game.ownModel && !State.isAutomated();
     const bool keysChanged=OldKeys!=Game.keys && !State.isAutomated();
-    if ((OldQuality != Game.quality || OldFinishes != Game.finishes || clockSet || saveTuning || volumeChanged || arrowsChanged || barricadesChanged || nameChanged || ownChanged || keysChanged) &&
+    if ((OldQuality != Game.quality || OldFinishes != Game.finishes || clockSet || saveTuning || volumeChanged || arrowsChanged || barricadesChanged || vibrationChanged || nameChanged || ownChanged || keysChanged) &&
         GConfig && !State.isDrivingReplay()) {
         if (saveTuning) {
             GConfig->SetInt(TEXT("Nightspan"),TEXT("HandlingScale"),HandlingScale,GGameUserSettingsIni);
@@ -1136,6 +1159,8 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
             GConfig->SetBool(TEXT("Nightspan"),TEXT("FriendArrows"),Game.friendArrows,GGameUserSettingsIni);
         if (barricadesChanged)
             GConfig->SetBool(TEXT("Nightspan"),TEXT("Barricades"),Game.race.barricades,GGameUserSettingsIni);
+        if (vibrationChanged)
+            GConfig->SetInt(TEXT("Nightspan"),TEXT("Vibration"),Game.vibration.strength,GGameUserSettingsIni);
         if (nameChanged)
             GConfig->SetString(TEXT("Nightspan"),TEXT("Name"),UTF8_TO_TCHAR(Game.room.mine->c_str()),GGameUserSettingsIni);
         if (ownChanged)

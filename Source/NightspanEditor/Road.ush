@@ -3,15 +3,19 @@
 // Coord repeats every 4 m on the world grid. Lane.x is 0 on open ground, else 2 at the edge of the outer lane and
 // 1 more per lane towards the middle, or 6 to 7 on the only lane of a slip road. From 10 on the paver has left its
 // joints, but no tire keeps to a lane. Lane.y runs along the road, 1 per 128 m.
+// Place is the world in meters. On a road a finish from 0.55 to 1 is no roughness. It tells how long cars wait there,
+// and on a race track how thick the crumbs of rubber lie.
 bool Marked = Lane.x > 0.25;
-float Place = Lane.x - 2.0;
-float2 Along = Marked ? float2(Lane.y, Place * 0.25) : float2(Coord.x / 32.0, Coord.y * 0.3125);
+float Extra = Marked ? saturate((Finish - 0.55) / 0.45) : 0.0;
+float Bare = Marked ? min(Finish, 0.55) : Finish;
+float Row = Lane.x - 2.0;
+float2 Along = Marked ? float2(Lane.y, Row * 0.25) : Place / float2(128.0, 12.8);
 // Every other tile shows the other two lanes of the map, so that a pattern comes back after 256 m, never within a view.
 Along.y += Marked ? frac(0.5 * floor(Lane.y)) : 0.0;
 float4 Wear = SampleTile(WearMap, Along);
 float Change = Marked ? smoothstep(0.0, 0.012, 0.5 - abs(frac(Lane.y) - 0.5)) : 1.0;
 // A race track is repaved before it needs patches.
-bool Raceway = Place > 7.5;
+bool Raceway = Row > 7.5;
 Wear = lerp(float4(0.0, 0.0, 0.5, 0.5), Wear, Change * (Raceway ? float4(0.5, 0.25, 1.0, 0.3) : 1.0));
 
 // Two copies of the stones whose size fits the size of a pixel here. Every copy meets itself at the 128 m cells.
@@ -32,44 +36,62 @@ Photo = lerp(Photo, dot(Photo, float3(0.3, 0.6, 0.1)), 0.45);
 float Hollow = SampleTile(OcclusionMap, Coord).r;
 
 // Where the tires run, where the engines drip and where nobody drives, in meters from the middle of the lane.
-float Lanes = floor(Place);
-float Side = (Place - Lanes - 0.5) * 3.2;
-bool Slip = Place > 3.0;
+float Lanes = floor(Row);
+float Side = (Row - Lanes - 0.5) * 3.2;
+bool Slip = Row > 3.0;
+float Wait = Raceway ? 0.0 : Extra;
 float Used = Marked && (Slip ? Lanes == 4.0 : Lanes == 0.0 || Lanes == 1.0) ? 1.0 : 0.0;
 float Off = (abs(Side) - 0.79) / 0.27;
-float Track = Used * exp(-Off * Off) * (0.55 + 0.9 * Wear.b);
-float Drip = Used * exp(-Side * Side / 0.10) * saturate(1.7 - 2.2 * Wear.b);
-float Outer = Slip ? abs(Place - 4.5) : 0.5 - Place;
-float Verge = Marked && Place < 7.5 ? smoothstep(1.05, 1.75, Outer * 3.2 + 0.7 * (Wear.b - 0.5)) : 0.0;
+float Track = Used * exp(-Off * Off) * (0.55 + 0.9 * Wear.b) * (1.0 + 0.2 * Wait);
+float Drip = Used * exp(-Side * Side / (0.10 + 0.16 * Wait)) * saturate(1.7 - 2.2 * Wear.b + 1.1 * Wait);
+float Outer = Slip ? abs(Row - 4.5) : 0.5 - Row;
+float Verge = Marked && !Raceway ? smoothstep(1.05, 1.75, Outer * 3.2 + 0.7 * (Wear.b - 0.5)) : 0.0;
 
 float Tar = Wear.r * (Marked ? 1.0 : 0.75);
 float Repair = (Wear.a - 0.5) * (Marked ? 2.0 : 1.3);
 float Shade = 1.0 + 0.74 * (Wear.b - 0.5);
-Shade *= 1.0 + 0.12 * Used - 0.42 * Track - 0.26 * Drip;
+Shade *= 1.0 + 0.16 * Used - 0.48 * Track - (0.26 + 0.24 * Wait) * Drip;
 Shade *= 1.0 + (Repair < 0.0 ? 0.46 : 0.36) * Repair;
 Shade *= 1.0 + Stones * lerp(2.7, 2.2, saturate(Step)) * (1.0 - 0.35 * Track);
 Shade *= 1.0 - 0.62 * Wear.g;
 Shade = lerp(Shade, 0.40, 0.85 * Tar);
+// Tires throw their crumbs out of the groove, where they drift together, from specks to rolls as long as a finger.
+[branch] if (Raceway && Extra > 0.01) {
+    float2 Net = frac(Place / 96.0) * 2400.0;
+    float2 Cell = floor(Net);
+    float3 Dice = frac(sin(float3(dot(Cell, float2(12.9898, 78.233)), dot(Cell, float2(39.346, 11.135)), dot(Cell, float2(73.156, 52.235)))) * 43758.5453);
+    float2 Turn = float2(sin(6.2832 * Dice.x), cos(6.2832 * Dice.x));
+    float Size = 0.07 + 0.30 * Dice.y * Dice.y * Dice.y;
+    float2 Spot = Net - Cell - 0.5 - 0.45 * (Dice.zx - 0.5);
+    float Rim = length(float2(dot(Spot, Turn), 2.6 * dot(Spot, float2(Turn.y, -Turn.x)))) - Size;
+    float Pixel = 25.0 * max(length(ddx(Place)), length(ddy(Place)));
+    float Drift = 0.8 * Extra * smoothstep(0.30, 0.75, Wear.b + 0.35 * Extra - 0.1);
+    float Crumb = saturate(0.5 - Rim / max(Pixel, 0.05)) * step(frac(Dice.x * 7.31 + Dice.z), Drift);
+    Shade *= 1.0 - 0.72 * lerp(Crumb, 0.12 * Drift, saturate(2.0 * Pixel - 0.6));
+}
 
 float3 Stone = Photo * 0.95 + 0.007;
-// Dry stones are bleached by the sun. Water fills their pores and takes that light away.
-float3 Albedo = Tint * Stone * (0.78 + 0.22 * Hollow) * Shade * lerp(2.15, 1.0, Wet);
-Albedo = lerp(Albedo, float3(0.105, 0.092, 0.074) * lerp(1.0, 0.45, Wet) * (0.8 + 0.4 * Wear.b), 0.55 * Verge);
+// Dry stones are bleached by the sun. Water fills their pores and takes that light away. Dry asphalt returns 4 % of
+// the light. Real asphalt is lighter, but the sun here is weaker next to the sky, and more turns it into concrete.
+float3 Albedo = Tint * Stone * (0.78 + 0.22 * Hollow) * Shade * lerp(1.75, 0.88, Wet);
+Albedo = lerp(Albedo, float3(0.092, 0.081, 0.065) * lerp(1.0, 0.51, Wet) * (0.8 + 0.4 * Wear.b), 0.55 * Verge);
 
 float Grain = SampleTile(RoughMap, Coord).r;
-float Rough = Finish + 0.9 * (Grain - 0.671) - 0.07 * Track - 0.05 * Drip + 0.10 * Verge + 0.10 * Wear.g;
+float Rough = Bare + 0.9 * (Grain - 0.671) - (0.07 * Track + 0.05 * Drip) * (1.0 - Wet) + 0.10 * Verge + 0.10 * Wear.g;
 // Pools repeat every 64 by 32 m. Coarse stones, scuffs and repairs break through the film first,
 // wheel tracks are worn hollow and hold it longest.
 float Basin = 32.0 * (Texture2DSampleLevel(RoughMap, RoughMapSampler, Coord * float2(0.0625, 0.125), 5.0).r - 0.671);
-Basin += 0.10 * Used - 0.55 * Track + 0.9 * abs(Repair) - 0.5 * Verge;
+Basin -= 0.05 * Used + 0.55 * Track - 0.45 * abs(Repair) + 0.5 * Verge;
 Albedo *= 1.0 + 0.16 * (saturate(Basin + 0.5) - 0.5) * (1.0 - Wet);
 float Exposed = saturate(Rough + Basin);
-float Film = max(Rough - 0.29 * (1.0 - Exposed), 0.10);
+// The engine looks for a mirror image with a few coarse steps. Thin lines of neon only show in a film that scatters
+// them a little, and below 0.10 nothing scatters at all.
+float Film = max(Rough - 0.29 * (1.0 - Exposed), 0.12);
 float Dry = lerp(0.6 * Rough + 0.49, 0.62, 0.8 * Tar);
 Surface.x = saturate(lerp(Dry, Film, Wet));
 float Covered = (1.0 - Exposed) * Wet;
 Surface.y = 0.18 + 0.82 * Hollow;
 Albedo *= 1.0 - 0.18 * Covered;
-float Relief = 0.52 * (1.0 - 0.85 * Covered) * (1.0 - 0.7 * Tar);
+float Relief = 0.52 * (1.0 - 0.78 * Covered) * (1.0 - 0.7 * Tar);
 Bump = normalize(lerp(float3(0.0, 0.0, 1.0), UnpackNormalMap(SampleTile(NormalMap, Coord)).xyz, Relief));
 return saturate(Albedo);

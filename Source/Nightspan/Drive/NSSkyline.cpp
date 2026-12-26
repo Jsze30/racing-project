@@ -866,6 +866,8 @@ static void backTower(Geo g,const Lot& lot,int detail,float roadHeight) {
     RGB hue=windowTint(lot.zone,housing,rng.value());
     float glow=rng.range(1.55f,3.65f)*(housing ? .18f : .79f);
     Mat glazing{hue,.28f,.23f,glow,housing ? Surface::FacadeA : Surface::FacadeB};
+    constexpr Cover piers[]={Cover::Brick,Cover::Cast,Cover::PaintedBrick,Cover::Stone,Cover::OldBrick};
+    if (housing) glazing.shelter=std::uint8_t(piers[(lot.seed>>7)%std::size(piers)]);
     float h=lot.height;
     V2 size=lot.size;
     int form=rng.index(h>185 && size.y>24 ? 6 : 5);

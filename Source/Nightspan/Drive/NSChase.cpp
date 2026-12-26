@@ -1176,7 +1176,7 @@ Rank ranked(const Race& race,bool hunting,int before) {
     return {std::min(1.f,lerp(a.craft,b.craft,t)+.1f*past),std::min(1.f,lerp(a.wild,b.wild,t)+.1f*past),0,lerp(a.pull,b.pull,t)*more,lerp(a.grip,b.grip,t)*more};
 }
 
-constexpr float Cruise=.96f; // Share of its top speed that a runner uses. On a long straight the player comes closer, however little it brakes for bends.
+constexpr float Cruise=.96f; // Share of its top speed that a runner uses, and a hunter in busy traffic. On a long straight the player comes closer, however little it brakes for bends.
 constexpr float Dive=.9f; // Seconds before the touch from which a hunter keeps its foot down.
 
 // One of the car's settings, raised until its effect is this many times as strong.
@@ -1384,7 +1384,9 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
         }
     }
 
-    if (!hunting) limit=std::min(limit,Cruise*Cruise*s.maxSpeed*s.maxSpeed);
+    // Among cars whoever is in front has to brake first, so the more of them there are, the more a hunter holds back as well.
+    const float share=hunting ? lerp(1.f,Cruise,float(race.density())/3.f) : Cruise;
+    if (share<1) limit=std::min(limit,share*share*s.maxSpeed*s.maxSpeed);
     // Nothing is planned beyond the end of the line, so never arrive there flat out.
     if (!hunting && !line.empty() && distance<preview) limit=std::min(limit,limits.carry(15.f)+2*limits.braking*distance);
 
@@ -1431,6 +1433,9 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
     const bool hiding=parked && !overland && range>9 && (below || refuge.distance>refuge.halfWidth+4) && !line.empty() && len(line.back()-car.p)<14+refuge.halfWidth;
     if (hiding) { swing=rival.blocked=0; rival.stalled=std::max(0.f,rival.stalled); limit=0; }
     else if (parked && overland) rival.blocked=std::max(0.f,rival.blocked-.6f*dt); // Nobody gets away while it tries a narrow way again.
+    // Parked at the end of a way too narrow to touch them, the player is cornered once it has tried for a while and stands right there.
+    if (parked && range<s.length+3.5f && rival.blocked>1.5f && std::abs(car.speed())<.3f && len2(player.velocity.xy())<1.f && !player.freeMotion() &&
+        std::any_of(ground.trail.begin(),ground.trail.end(),[&](V3 p) {return len2(p-car.p)<9.f;})) race.tagged=true;
     // The player can stop or turn where the street ends. Be ready to do the same.
     if (hunting && !overland && line.size()>1 && distance<preview) {
         const V2 way=unit((line.back()-line[line.size()-2]).xy(),forward);

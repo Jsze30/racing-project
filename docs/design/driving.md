@@ -62,6 +62,11 @@ Take the stick as it is with the handbrake, but only 90% of the lock until just 
 From 25 m/s up let a car's wheels take a moment for the last 15% of the way back, up to 0.09 s at 80 m/s, because its tail swings over when a thumb lets go at once.
 At each press and release of the left stick keep the steering of 75 ms before for the next 83 ms and go on from there, up to a quarter of the way apart, because the thumb tilts the stick as it presses.
 Raise the way of each trigger to the power 1.35, so half of it is about half of the push of engine or brakes.
+Compute what a controller's two handles feel once per step from the same crash, scrape, skid and nitro values as the sound, each with a low and a high share.
+Start the fine buzz of the tires at a skid of 0.12, where they pass their grip, so a clean road is silent and the hands learn the limit.
+Rattle on curbs, grass and gravel, on the side of the wheels that touch them, but not on quays, runways and jump ramps, which are paved.
+Let the strongest of the steady ones win, put crashes, landings and curbs on top, and never go beyond 1.
+Send zeros in every menu, on pause, before a race starts and while a keyboard, phone or transmitter drives.
 Bypass keyboard ramps for analog input and leave road wheel limits and [bike balance](../research/bikes.md) to handling.
 On keyboard, hold only the opposite direction for 175 ms below 0.3 m/s to change direction.
 The handbrake blocks this shift.
@@ -86,6 +91,7 @@ Follow 15% of bike lean up to 6° in chase and 35% up to 15° in cockpit.
 Near a lamp post, ease the chase camera to one side and keep that side through an orbit.
 Sweep a 0.15 m sphere from the vehicle center at seat height to the desired lens, ignoring the player and retracting immediately to 0.03 m before contact.
 Ease extension over 0.35 s and hide obstructing player meshes if the camera is forced inside the body.
+For 5 s after a hard hit and 1 s after any other touch, let a jump of the chase lens run out as a glide.
 Mount cockpit at each [vehicle's](../research/vehicles.md) authored eye point with 62° vertical coverage, keeping gauges, grips and fork movement visible.
 Move the eye forward 30 mm per g of braking and outward 20 mm per g of cornering, clamping each at 1 g and smoothing over 100 ms.
 Mount nose view 0.1 m ahead of the foremost bodywork at 0.65 m static height, following chassis pitch with a level roll and 56° vertical coverage.
@@ -149,6 +155,8 @@ Say that somebody has joined only once their name is there.
 Begin a race or Chase in a room exactly as alone, with the same opponents, street traffic, ghost and records.
 It becomes an event that they share only when the first friend joins.
 From then on even the cars out and keep no records.
+On a crest press a motorcycle among them down as the air presses the cars, or it takes off at their speed.
+Among motorcycles alone hold the rear tire exactly at its limit, or the strongest engine swings the tail round in every bend.
 The street around the friends who are not in it goes on beside it, and the race keeps its own street cars for as long as anybody is in it.
 So nobody sees one turn up or vanish when somebody joins or leaves.
 Give a friend who joins a race the place of the computer nobody will miss, the last on the grid before GO and the last behind the player on the road.

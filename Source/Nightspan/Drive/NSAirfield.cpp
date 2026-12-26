@@ -584,8 +584,8 @@ void loops(Tile& out,const Cell& cell,int detail) {
             if (!g.mesh.layout) {
                 constexpr float slope[]{30,31.4f,34.5f,37.5f,41,44};
                 for (int j=0;j<5;++j)
-                    strip(s0,s1,slope[j],slope[j+1],[&](float s,float u) {
-                        return j ? airfieldTurf(Loop::point(s,u,quarter)) : concrete;
+                    strip(s0,s1,slope[j],slope[j+1],[&](float,float) {
+                        return j ? MownGrass : concrete;
                     },.004f);
             }
             const int parts=detail==0 ? 2 : 1;
@@ -637,43 +637,61 @@ void insetLights(Geo g,const Cell& cell,int detail) {
     row(NorthLane+.5f,-990,1090,pitch,lit(0x3dff9a,3));
 }
 
+bool onStreet(const City& city,V2 p,float reach) {
+    const Hit road=city.sample({p,Shelf});
+    if (road.distance<road.halfWidth+reach && road.groundZ<Shelf+1) return true;
+    // The rounded corners of a crossing lie outside both roads.
+    const int column=cellCoord(p.x),row=cellCoord(p.y);
+    for (int y=row-1;y<=row+1;++y) for (int x=column-1;x<=column+1;++x)
+        if (const auto near=city.cells.find(cellKey(x,y)); near!=city.cells.end())
+            for (int node:near->second.junctions) if (len(p-city.nodes[node].p.xy())<1.5f*city.mouth(node)) return true;
+    return false;
+}
+
 void blades(Geo g,const City& city,const Cell& cell) {
-    const auto it=plan().cells.find(cellKey(cell.x,cell.y));
     const bool raceground=zoneAt(cellCenter(cell.x,cell.y))==Zone::Speedway;
-    auto covered=[&](V2 p) {
-        if (std::any_of(night::Garages.begin(),night::Garages.end(),[&](const Garage& garage) {return garage.keeps(p);})) return true;
-        if (raceground) {
-            // None on the lakes, nor on the 45 metres behind them, which no car sees from close by.
-            const Hit h=speedway::nearest(p);
-            const float wide=speedway::lakeWidth(h.s);
-            return (wide>0 && h.offset<speedway::LakeBank && h.offset>speedway::LakeBank-wide-45) || speedway::grip(p)!=speedway::TurfGrip;
-        }
-        if (it!=plan().cells.end()) for (int id:it->second) {
-            const Patch& patch=plan().patches[id];
-            if (patch.finish==Finish::Paint) continue;
-            bool inside=true;
-            const auto& o=patch.outline;
-            for (std::size_t i=0;i<o.size() && inside;++i) inside=cross(o[(i+1)%o.size()]-o[i],p-o[i])>=0;
-            if (inside) return true;
-        }
-        auto within=[&](const Site& site) {
-            return std::abs(p.x-site.center.x)<site.half.x+1 && std::abs(p.y-site.center.y)<site.half.y+1;
-        };
-        const Site forecourt{{Terminal.center.x,Departures.y+18},{Terminal.half.x,10}};
-        if (within(forecourt) || within(Terminal) || within(AirshipHangar) || std::any_of(Hangars.begin(),Hangars.end(),within)) return true;
-        const V2 d{std::abs(p.x)-Loop::center,std::abs(p.y-Loop::middle)};
-        const float u=len(d)-Loop::radius;
-        if ((std::abs(u)<32 && d.x>-120) || city.landHeight(p)!=Shelf+rise(p)) return true;
-        const Hit road=city.sample({p,Shelf});
-        return road.distance<road.halfWidth+.5f && road.groundZ<Shelf+1;
+    constexpr float reach=.6f; // Keeps the widest tuft off the asphalt.
+    auto infield=[&](V2 p) {
+        if (std::any_of(night::Garages.begin(),night::Garages.end(),[&](const Garage& garage) {return garage.keeps(p);}) || onStreet(city,p,reach)) return false;
+        // None on the lakes, nor on the 45 metres behind them, which no car sees from close by.
+        const Hit h=speedway::nearest(p);
+        const float wide=speedway::lakeWidth(h.s);
+        return !(wide>0 && h.offset<speedway::LakeBank && h.offset>speedway::LakeBank-wide-45)
+            && speedway::grip(p+V2{reach,0})==speedway::TurfGrip
+            && speedway::grip(p+V2{-.5f*reach,.87f*reach})==speedway::TurfGrip
+            && speedway::grip(p+V2{-.5f*reach,-.87f*reach})==speedway::TurfGrip;
     };
     // The Speedway's infield is all grass, so it gets by with fewer tufts.
-    grass(g,cell,raceground ? 900 : 5200,[&](V2 p,float& z) {
+    grass(g,cell,raceground ? 1300 : 3000,[&](V2 p,float& z) {
         z=(raceground ? city.landHeight(p) : Shelf+rise(p))-.01f;
-        return !covered(p);
+        return raceground ? infield(p) : airfieldGrass(city,p,reach);
     });
 }
 } // namespace
+
+bool airfieldGrass(const City& city,V2 p,float reach) {
+    if (std::any_of(night::Garages.begin(),night::Garages.end(),[&](const Garage& garage) {return garage.keeps(p);})) return false;
+    const int column=cellCoord(p.x),row=cellCoord(p.y);
+    if (const auto it=plan().cells.find(cellKey(column,row)); it!=plan().cells.end()) for (int id:it->second) {
+        const Patch& patch=plan().patches[id];
+        if (patch.finish==Finish::Paint) continue;
+        bool inside=true;
+        const auto& o=patch.outline;
+        for (std::size_t i=0;i<o.size() && inside;++i) {
+            const V2 edge=o[(i+1)%o.size()]-o[i];
+            inside=cross(edge,p-o[i])>=-reach*len(edge);
+        }
+        if (inside) return false;
+    }
+    auto within=[&](const Site& site) {
+        return std::abs(p.x-site.center.x)<site.half.x+1 && std::abs(p.y-site.center.y)<site.half.y+1;
+    };
+    const Site forecourt{{Terminal.center.x,Departures.y+18},{Terminal.half.x,10}};
+    if (within(forecourt) || within(Terminal) || within(AirshipHangar) || std::any_of(Hangars.begin(),Hangars.end(),within)) return false;
+    const V2 d{std::abs(p.x)-Loop::center,std::abs(p.y-Loop::middle)};
+    const float u=len(d)-Loop::radius;
+    return !(std::abs(u)<32 && d.x>-120) && city.landHeight(p)==Shelf+rise(p) && !onStreet(city,p,reach);
+}
 
 void grass(Geo g,const Cell& cell,int tufts,const std::function<bool(V2,float&)>& grows) {
     Rng rng{mixBits(cellKey(cell.x,cell.y)^0x6b1d5u)};
@@ -681,23 +699,10 @@ void grass(Geo g,const Cell& cell,int tufts,const std::function<bool(V2,float&)>
     for (int i=0;i<tufts;++i) {
         const V2 p=lo+V2{rng.value(),rng.value()}*CellSize;
         const float thick=patchy(p,19);
-        const float size=rng.range(.05f,.11f)*(.8f+thick);
-        const float turn=rng.range(0,Tau);
+        const float size=rng.range(.09f,.19f)*(.8f+thick);
         float z;
-        if (thick<.22f || !grows(p,z)) continue;
-        const Mat turf=airfieldTurf(p);
-        const Mat blade{tint(turf.color,rng.range(1.1f,1.55f)),.7f};
-        if (z<Shelf-1) continue;
-        for (int k=0;k<3;++k) {
-            const V2 d=dir(turn+k*2.1f);
-            const V3 foot{p+d*(size*.5f),z},side{right(d)*(size*.13f),0},tip=foot+V3{d*(size*.6f),size};
-            // Light the tuft like the turf below it. Its faces stand apart, so the unlit back of one never shows.
-            const V3 apart=unit(cross(side,tip-foot))*(size*.04f);
-            const auto first=g.vertex(tip,Up,{},blade);
-            for (float face:{1.f,-1.f}) for (float end:{-face,face}) g.vertex(foot+apart*face+side*end,Up,{},{turf.color,.86f});
-            g.face(first,first+1,first+2);
-            g.face(first,first+3,first+4);
-        }
+        if (thick<.22f || !grows(p,z) || z<Shelf-1) continue;
+        clump(g,{p,z},size,Picture::Tuft,rng,1);
     }
 }
 
@@ -707,13 +712,6 @@ float patchy(V2 p,float scale) {
     const int x=int(fx),y=int(fy);
     const float u=smooth(0,1,p.x-fx),v=smooth(0,1,p.y-fy);
     return lerp(lerp(lattice(x,y),lattice(x+1,y),u),lerp(lattice(x,y+1),lattice(x+1,y+1),u),v);
-}
-
-// Mottled, salt-burnt grass. Sampled by position, so neighboring cells agree.
-Mat airfieldTurf(V2 p) {
-    const float broad=patchy(p,71),fine=patchy(p+V2{57,191},16);
-    const RGB green=mixColor(0x2f4029,0x56633a,broad);
-    return {mixColor(green,0x73693f,.55f*smooth(.55f,.95f,fine)),.86f,0,0,Surface::Rock};
 }
 
 void airfieldGeometry(Tile& out,const City& city,const Cell& cell,int detail) {

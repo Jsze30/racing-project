@@ -8,7 +8,7 @@ namespace {
 
 constexpr Mat shellWhite{0xc3cace,.36f,.12f}, shellDark{0x2a343b,.42f,.2f}, cladding{0x59646d,.45f,.42f,0,Surface::Metal};
 constexpr Mat frame=steel(0x8a979f,.31f), dark=steel(0x20292f,.42f), black{0x0c1013,.5f,.1f};
-constexpr Mat concrete{0x8b9192,.66f,0,.035f,Surface::Concrete}, paleConcrete{0xa6abaa,.6f,0,.045f,Surface::Concrete};
+constexpr Mat concrete=laid(Cover::Cast,0x918e87,.72f,.035f), paleConcrete=laid(Cover::Cast,0xaba8a0,.68f,.045f);
 constexpr Mat warm=lit(0xffd7a0,3.1f), cold=lit(0xdcefff,3.4f), coral=lit(0xff3f55,5.f), ice=lit(0x9fe8ff,4.4f);
 constexpr Mat pane{0x4f7180,1,0,.17f,Surface::Shade};
 constexpr V3 Outward{1,0,0}, Inward{-1,0,0}; // Reading directions on a wall seen from behind the stands, and from the track.
@@ -1158,53 +1158,19 @@ void projector(Tile& out,int detail) {
 }
 
 // Paddock. Every team parks two transporters with an awning between them, and a glass house across the lane.
-void roadWheels(Geo g,float x,float track,float radius,int detail) {
-    for (float s:{-1.f,1.f}) {
-        g.tube({x,s*track-.15f,radius},{x,s*track+.15f,radius},radius,rubber(),detail ? 6 : 12);
-        if (!detail) g.tube({x,s*track+s*.15f,radius},{x,s*track+s*.17f,radius},radius*.52f,frame,6);
-    }
-}
-
 void transporter(Geo g,const Team& team,int detail) { // +x is the way it drives.
     if (g.fixture({17,2.6f},4.1f) || g.mesh.fixturesOnly()) return;
-    const Mat body{team.color,.26f,.30f,.02f,Surface::Paint},accent=lacquer(0xe9ecec);
-    const Mat& cab=pale(team) ? accent : body;
-    // Trailer with a rounded front, a low skirt between the axles and a pale sweep down each side.
-    g.box({-2,0,2.65f},{12.6f,2.55f,2.9f},body);
-    g.quad({4.3f,-1.275f,1.2f},{4.75f,-1.05f,1.2f},{4.75f,-1.05f,4.1f},{4.3f,-1.275f,4.1f},body);
-    g.quad({4.75f,1.05f,1.2f},{4.3f,1.275f,1.2f},{4.3f,1.275f,4.1f},{4.75f,1.05f,4.1f},body);
-    g.quad({4.75f,-1.05f,1.2f},{4.75f,1.05f,1.2f},{4.75f,1.05f,4.1f},{4.75f,-1.05f,4.1f},body);
-    g.box({-1.4f,0,.86f},{6.4f,2.4f,.72f},dark);
+    // A pale sweep down each side of the trailer, and a line of light along its eaves.
+    Geo rear=g.local({.52f,0,0});
+    semiTrailer(rear,Load::Cold,team.color,team.name,unsigned(team.number),detail);
+    truckCab(g.local({1.f,0,0}),pale(team) ? 0xe9ecec : team.color,unsigned(team.number),true,detail);
     for (float s:{-1.f,1.f}) {
-        const float y=s*1.29f;
-        V3 q[]{{-1.2f,y,1.35f},{2.4f,y,1.35f},{4.2f,y,3.9f},{3.1f,y,3.9f}};
+        const float y=s*1.262f;
+        V3 q[]{{1.9f,y,1.3f},{3.1f,y,1.3f},{4.4f,y,3.8f},{3.6f,y,3.8f}};
         if (s>0) std::swap(q[1],q[3]);
-        g.quad(q[0],q[1],q[2],q[3],pale(team) ? lacquer(0x35434b) : accent);
-        if (detail==2) continue;
-        g.text({-4,s*1.31f,3.05f},s<0 ? Inward : Outward,Up,team.name,std::min(1.05f,8/(.58f*float(team.name.size()))),lettering(team));
-        g.box({-2,s*1.29f,4.0f},{12.4f,.04f,.06f},lit(team.color,2.2f));
-        g.box({-8.31f,s*1.05f,1.35f},{.05f,.3f,.16f},lit(0xff3524,1.6f));
+        rear.quad(q[0],q[1],q[2],q[3],pale(team) ? lacquer(0x35434b) : lacquer(0xe9ecec));
+        if (detail<2) rear.box({-2.2f,s*1.27f,3.90f},{13.2f,.04f,.05f},lit(team.color,2.2f));
     }
-    // Tractor.
-    g.box({6.2f,0,.75f},{4.2f,1.1f,.4f},dark);
-    const V3 low[]{{5.5f,-1.22f,.6f},{8.2f,-1.22f,.6f},{8.2f,1.22f,.6f},{5.5f,1.22f,.6f}};
-    const V3 mid[]{{5.5f,-1.22f,1.9f},{8.35f,-1.18f,1.75f},{8.35f,1.18f,1.75f},{5.5f,1.22f,1.9f}};
-    const V3 high[]{{5.5f,-1.12f,3.3f},{7.65f,-1.05f,3.2f},{7.65f,1.05f,3.2f},{5.5f,1.12f,3.3f}};
-    for (int i=0;i<4;++i) {
-        const int j=(i+1)%4;
-        g.quad(low[i],low[j],mid[j],mid[i],cab);
-        g.quad(mid[i],mid[j],high[j],high[i],i==1 ? glass() : cab);
-    }
-    g.quad(high[0],high[1],high[2],high[3],cab);
-    g.quad(high[0],high[3],{4.95f,1.0f,3.95f},{4.95f,-1.0f,3.95f},cab);
-    if (detail==2) return;
-    for (float s:{-1.f,1.f}) {
-        g.box({6.95f,s*1.19f,2.45f},{1.05f,.05f,.75f},glass());
-        g.box({8.3f,s*.86f,1.05f},{.08f,.42f,.2f},lit(0xe8f4ff,.5f));
-        if (!detail) g.box({8.0f,s*1.42f,2.35f},{.14f,.22f,.6f},dark);
-    }
-    g.box({8.3f,0,1.25f},{.06f,1.4f,.62f},black);
-    for (float x:{7.5f,5.6f,-4.2f,-5.4f,-6.6f}) roadWheels(g,x,1.1f,.5f,detail);
 }
 
 void tyreStack(Geo g,int high,RGB cover,int detail) {

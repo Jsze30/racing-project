@@ -2,12 +2,16 @@
 
 [ambientCG](https://docs.ambientcg.com/license/) releases these maps under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/).
 [Poly Haven](https://polyhaven.com/license) releases Crags under the same license.
-Each of the 33 [surface JPEGs](../../Content/SourceArt/Surfaces/) is an unchanged file from the linked pack or page.
+Each of the 55 [surface JPEGs](../../Content/SourceArt/Surfaces/) is an unchanged file from the linked pack or page.
 Use sRGB for `Color`, DirectX tangent space for `Normal` (the original `NormalDX`), and linear grayscale for `Roughness`, `Height` and `AO`.
 The height and occlusion maps retain the source displacement and ambient occlusion channels.
 The material build locates window apertures separately for each facade, so the room lighting stays inside the frames.
-The rock material lays Grass over the ground wherever its tint is green, and Crags over cliffs that are far away.
+The shade and roughness of this rock hardly vary, so its material takes the shade from the height map and needs neither source map.
+It lays Grass over the ground wherever its tint is green, and Crags over cliffs that are far away.
 The road material adds wetness to Asphalt 025 A at runtime.
+The last nine surfaces are walls.
+The material build divides each by its mean color and stacks them in one texture array, in the order of `Cover` in `NSMesh.h`.
+Of Facade 021 A only the light behind its windows is used, the piers between them show one of the walls.
 [RoadWear.h](../../Source/NightspanEditor/RoadWear.h) draws the tar, cracks, repairs and stains of the road from fixed numbers, so they need no source file.
 
 | Surface | Source | ZIP | Width x height |
@@ -21,11 +25,20 @@ The road material adds wetness to Asphalt 025 A at runtime.
 | Rock | [Rock 014](https://ambientcg.com/view?id=Rock014) | [2K JPG](https://ambientcg.com/get?file=Rock014_2K-JPG.zip) | 2048 x 2048 |
 | Grass | [Grass 004](https://ambientcg.com/view?id=Grass004) | [1K JPG](https://ambientcg.com/get?file=Grass004_1K-JPG.zip) | 1024 x 1024 |
 | Crags | [Aerial Rocks 02](https://polyhaven.com/a/aerial_rocks_02) by Rob Tuytel | [Color](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/aerial_rocks_02/aerial_rocks_02_diff_1k.jpg), [normal](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/aerial_rocks_02/aerial_rocks_02_nor_dx_1k.jpg) | 1024 x 1024 |
+| OldBrick | [Bricks 097](https://ambientcg.com/view?id=Bricks097) | [1K JPG](https://ambientcg.com/get?file=Bricks097_1K-JPG.zip) | 1024 x 1024 |
+| Brick | [Bricks 059](https://ambientcg.com/view?id=Bricks059) | [1K JPG](https://ambientcg.com/get?file=Bricks059_1K-JPG.zip) | 1024 x 1024 |
+| PaintedBrick | [Bricks 060](https://ambientcg.com/view?id=Bricks060) | [1K JPG](https://ambientcg.com/get?file=Bricks060_1K-JPG.zip) | 1024 x 1024 |
+| Block | [Bricks 066](https://ambientcg.com/view?id=Bricks066) | [1K JPG](https://ambientcg.com/get?file=Bricks066_1K-JPG.zip) | 1024 x 1024 |
+| Stone | [Tiles 141](https://ambientcg.com/view?id=Tiles141) | [1K JPG](https://ambientcg.com/get?file=Tiles141_1K-JPG.zip) | 1024 x 1024 |
+| Tile | [Tiles 133 A](https://ambientcg.com/view?id=Tiles133A) | [1K JPG](https://ambientcg.com/get?file=Tiles133A_1K-JPG.zip) | 1024 x 1024 |
+| Plaster | [Painted Plaster 017](https://ambientcg.com/view?id=PaintedPlaster017) | [1K JPG](https://ambientcg.com/get?file=PaintedPlaster017_1K-JPG.zip) | 1024 x 1024 |
+| Cast | [Concrete 031](https://ambientcg.com/view?id=Concrete031) | [1K JPG](https://ambientcg.com/get?file=Concrete031_1K-JPG.zip) | 1024 x 1024 |
+| Sheet | [Corrugated Steel 005](https://ambientcg.com/view?id=CorrugatedSteel005) | [1K JPG](https://ambientcg.com/get?file=CorrugatedSteel005_1K-JPG.zip) | 1024 x 1024 |
 | Reference only | [Asphalt 025 C](https://ambientcg.com/view?id=Asphalt025C) | [1K JPG](https://ambientcg.com/get?file=Asphalt025C_1K-JPG.zip) | 1024 x 1024 |
 
 ## Reproduction
 
-Run `python3 Tools/Build/prepare_surfaces.py` from the repository root to restore all 33 maps.
+Run `python3 Tools/Build/prepare_surfaces.py` from the repository root to restore all 55 maps.
 The default cache is `~/Library/Caches/RacingBuild/HD52`.
 Use `--cache DIRECTORY` for another folder containing the linked packs under their original names or short names such as `Asphalt025A.zip`.
 The [script](../../Tools/Build/prepare_surfaces.py) downloads missing files and verifies each pinned SHA-256 value before replacing any textures.
@@ -38,16 +51,22 @@ c54c039573e1afde9b489ce633eb61ea628aecae2e7f9845b40e79339f317468  Asphalt_AO.jpg
 22c4516bab7d976c7cb4e02787183246abf27fc93f84da9e2d4f9b118be6dde5  Asphalt_Color.jpg
 c544ec2ddda6b4f0f83b152f3ff12b7a2033e4ea7ca0f2ab743430efcfdab49a  Asphalt_Normal.jpg
 78a0e4964d40bb53660d496680320836532f18a2181b46972ec4bb47d527dacb  Asphalt_Roughness.jpg
+3a5b51dce8b672cbe022537d51c3cabf7af116d8e2e258e5da45b734fe02eca9  Block_Color.jpg
+8058adb92d0648e0c091636e7a13837b6ed2a230dd31545e55db23097ea0e2a6  Block_Normal.jpg
+aba34eacf347961cb3a606f80a52260c5b978b27451df8df6d99a57f6787be50  Block_Roughness.jpg
+22b53ec9143b348ae26ed958cdfaa8977195c8daf534dc219f72dd10f2728e7a  Brick_Color.jpg
+66025dcb4580b58af7ac4c920f58921b8b0679ac76781902cb839f238fb145e7  Brick_Normal.jpg
+58b905709e5d42451ab5aede42b386ceb442a21f979bb308eff77336db712b84  Brick_Roughness.jpg
+d374e274b7a000304e8530ad7171d534e7eb6b766c7a0038bfe8bd7e086d717e  Cast_Color.jpg
+e0f949588512f56363a1c51926f13c219ceee95283e37423d15528b6090a563a  Cast_Normal.jpg
+5abac59dab9370de6f80f659031e4d2478bffdaedc59696d37a84bcd12311ac2  Cast_Roughness.jpg
 80ac114d8011ece4d5220c16405470509b69a8699c760ef8edd3e61948fde859  Concrete_Color.jpg
 f25d3abbb1ab6860064a5bf1799ce7205e9e4b10f6c50be52cb0ccb1bbd3b046  Concrete_Height.jpg
 6c6cec3f4f8cc9493df935b9a9b3f4e9a5ba0f0ef5d59266249f005b6b76f221  Concrete_Normal.jpg
 b3a9f4a7220aeeee331b5db75570814db206cf048fb13144ae557f94cbd9b3ce  Concrete_Roughness.jpg
 708373b2af7fd07ac8de1500556006aaf904c41a99985a849cacc78874f38eac  Crags_Color.jpg
 eb3ead4a3334e27aa4222276a6b9f6ace0f4de5cbfc764d10e5bf0522d53ecaf  Crags_Normal.jpg
-1354f40297850fafb2f4d57a882a956a083ccdcb85830b0b04ac7627a92dbc1b  FacadeA_AO.jpg
 eedba05089be322f2264a420eb828694f0b38dd7e2a34f1937586eddb6187171  FacadeA_Color.jpg
-1e68f874be1034f8495587e2b1bd668f3a46e0d1415e3667b185124baf4429ed  FacadeA_Height.jpg
-2876e43ab61fb8ad16bba6cb41b992239312edb61ad40675a3bdca854e19d5c3  FacadeA_Normal.jpg
 4b0b3c9517dde6278b018149828e26ae9dc93a7d894d2ec371c3304f70dbed54  FacadeA_Roughness.jpg
 49dd1b1cf3878b91cf13aa9157072c7010e2ceeb5b28f0755db85dfbddd82f9d  FacadeB_Color.jpg
 f2baf392c6b5b437743615a1e67406bc8adb12cfb0969a87e8bdfa0ef2810767  FacadeB_Height.jpg
@@ -62,9 +81,25 @@ ca2212e8bff0225db4f0c67f5731a79a91e41ffac610076fad4698c34b15cc8f  Marking_Roughn
 9ea3c7a61bcea751b174e9f547304b5e7625acc21df4f6a2a21fec11be7550af  Metal_Height.jpg
 38963cf071882bd9ab2f364f0a581de546c5ea00565d4e879b93a88a64ebcd50  Metal_Normal.jpg
 65993da123843a92e4b9b593d563511d280ed5df48f060d9f90d5080155e25c9  Metal_Roughness.jpg
-b574150ceffb1f16cfe8233e2360ae68da1399e5588f65da04ad870cde69b774  Rock_AO.jpg
+218f7343091f1c0d9044fd642247d23dd322087271df1b45c8f51fdff91042dd  OldBrick_Color.jpg
+18fce615c116cf0292a2cdf93d89352d341ffc99b2df6982c4e4ac6a55ef49bf  OldBrick_Normal.jpg
+a629784339b79cff67079a34f313ec5de18b8b6eb478455ac9b8df09c615b37d  OldBrick_Roughness.jpg
+d56a6900be43dc9d37c0725257a04ee4e0d3840efd53ad9bab82cc6897de8435  PaintedBrick_Color.jpg
+bda612959bbe2396b5b0a2f2ab1a1c61720d6663934fc41117cc9017403b71a2  PaintedBrick_Normal.jpg
+143f9c13813031150016ffdf6f771deb6f9c0852a4a28a143b8b8b575f00d22f  PaintedBrick_Roughness.jpg
+ed8a69a6437de9d41d2cf380f7e6a216232fc4754f256c3405985c857547ffef  Plaster_Color.jpg
+d94a1d7db9bbd8f63e47a8379301c06c6e359d952d8ba9c538487b58fc6a9d5d  Plaster_Normal.jpg
+a83ecc2ba5b9d80bb9a27381f3389ccdb20c77ef6358b92f3d11455403d651d8  Plaster_Roughness.jpg
 6074c9f2407113be3c47f75bf18d1eff3e827aa07f0de4e62719ddca8aa7d125  Rock_Color.jpg
 eba2e93087f5090de919fd6e5f9ec4505f4e3cfe60133a204ff1a7393126c264  Rock_Height.jpg
 db36054624871adf69f01b6b5563cd7b8107661c736e9efe0fc9f863c09a67bc  Rock_Normal.jpg
-ff16892446a7924c673c89f9fd0d39a121dc7c27a48eaf2dbab2164e5c5a2149  Rock_Roughness.jpg
+82d50f2081aa71ad6bbfe5733e94eeac228e9e9ddc8df1a9e3c801fa30342ca2  Sheet_Color.jpg
+96e9bf9cc6fedfc757fd2977685e857c2f3d6556b5ce5978bdbe08f7ff8d387f  Sheet_Normal.jpg
+35de527844a28ed21ece7888bed83ceb0592743e15897e68995af9b465bb12a9  Sheet_Roughness.jpg
+5ad047e2b23efe633ed4654d7dc5856988e7d643ca66a7b1e7aaa97093dc3294  Stone_Color.jpg
+3412457e922c5434797968d8ca2ed727f947c1c6a5963320c430d28e14654880  Stone_Normal.jpg
+174765746f9bc49f03d5989efdde4da1d490479e162a423bd0cb723d0682c624  Stone_Roughness.jpg
+ad3012a58cb2ce65e488083003b4af8edbb9f1b2e21fefca883f8439841dc129  Tile_Color.jpg
+76976971adfb0938785c239607c7d8c4142f28dc3a62c510585f1a1dee65cf7a  Tile_Normal.jpg
+f66dac417d3c64c7084d92f9498fb6a23e1fcbac593c010c8cee39f14eb15c4d  Tile_Roughness.jpg
 ```

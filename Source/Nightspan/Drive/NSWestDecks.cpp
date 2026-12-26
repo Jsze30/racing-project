@@ -6,8 +6,8 @@
 namespace night {
 namespace {
 
-constexpr Mat Stone{0xcfc4ad,.62f,0,0,Surface::Concrete};
-constexpr Mat Cement{0xb9bab4,.68f,0,0,Surface::Concrete};
+constexpr Mat Stone=laid(Cover::Stone,0xcfc4ad,.66f);
+constexpr Mat Cement=laid(Cover::Cast,0xb9b7ae,.72f);
 constexpr Mat Brass{0xdba545,.27f,.86f,.05f};
 constexpr Mat Bronze{0xa8693a,.34f,.78f,.04f,Surface::Metal};
 constexpr Mat Iron=steel(0x35424d,.45f);
@@ -456,7 +456,8 @@ void ferry(Site& s) {
         g.fixture({6,17},3.2f,{x-.6f,0,deck});
         return;
     }
-    const Mat cabin{0xffdcae,.3f,.16f,1.2f,Surface::FacadeA};
+    Mat cabin{0xffdcae,.3f,.16f,1.2f,Surface::FacadeA};
+    cabin.shelter=std::uint8_t(Cover::Plaster);
     for (float toward:{-1.f,1.f}) {
         s.across(x+toward*4.5f,13.7f,low,deck,toward,cabin,{27.4f/48,-2/12.f},{0,2/12.f});
         s.flank(x-4.5f,x+4.5f,toward*13.7f,low,deck,toward,cabin,{9/48.f,-2/12.f},{0,2/12.f});
@@ -490,7 +491,7 @@ void silos(Site& s) {
             const float y=side*7.7f,low=s.ground(x,y)-.3f;
             if (!s.free(x,y,3)) continue;
             if (g.fixture({5.8f,5.8f},s.under-low,{x,y,low})) continue;
-            const Mat shell{(i+(side>0))%4==1 ? 0xc9a27au : 0xc3c2b8u,.66f,0,0,Surface::Concrete};
+            const Mat shell=laid(Cover::Cast,(i+(side>0))%4==1 ? 0xc9a27a : 0xc3c2b8,.7f);
             const int sides=s.detail==2 ? 8 : s.detail ? 12 : 22;
             g.cone({x,y,low},{x,y,s.under-1.2f},3.35f,3.35f,shell,sides,false);
             g.cone({x,y,s.under-1.2f},{x,y,s.under},3.35f,2.5f,Zinc,sides,false);
@@ -527,7 +528,7 @@ void silos(Site& s) {
 // Gate Watch: a toll gate in the sky, with a lookout at each end of its canopy.
 void toll(Site& s) {
     Geo& g=s.g;
-    constexpr Mat concrete{0xd6d8d4,.55f,0,.02f,Surface::Concrete};
+    constexpr Mat concrete=laid(Cover::Cast,0xd3d1c9,.66f,.02f);
     // Ribs of light run up both sides of the deck like the bars of a barrier.
     if (!s.plan() && s.detail<2) s.bays(5.5f,[&](float x,float,int i) {
         for (float side:{-1.f,1.f}) {
@@ -748,8 +749,8 @@ DeckPaint westPaint(const Jump& j,DeckPaint paint) {
     if (j.landing.length<=0) return paint;
     switch (j.landing.style) {
     case 0: paint.shell={0x2f5247,.46f,.5f,.02f,Surface::Metal};paint.glow=Mint;break;
-    case 1: paint.shell={0xc3c2b8,.66f,0,0,Surface::Concrete};paint.glow=Warm;break;
-    case 2: paint.shell={0xd6d8d4,.55f,0,.02f,Surface::Concrete};paint.glow=Cyan;break;
+    case 1: paint.shell=laid(Cover::Cast,0xc3c2b8,.7f);paint.glow=Warm;break;
+    case 2: paint.shell=laid(Cover::Cast,0xd3d1c9,.66f,.02f);paint.glow=Cyan;break;
     case 3: paint.shell=Stone;paint.trim=Brass;paint.glow=Warm;break;
     case 4: paint.shell={0x2b2036,.5f,.1f,.03f,Surface::Concrete};paint.glow=Rose;break;
     case 5: paint.shell=Zinc;paint.glow=Cyan;break;

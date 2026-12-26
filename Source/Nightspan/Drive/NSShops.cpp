@@ -9,14 +9,14 @@ constexpr Mat anodized{0x495259,.43f,.63f,.04f};
 constexpr Mat nickel{0xabb4b4,.31f,.68f,.07f};
 constexpr Mat brass{0xc79c64,.32f,.65f,.14f};
 constexpr V3 read{0,-1,0};
-constexpr Mat stone{0x686765,.65f,0,0,Surface::Concrete};
+constexpr Mat stone=faced(Cover::Block,0x7a7873,.7f);
 constexpr Mat shadow{0x15191d};
 constexpr RGB ivory = 0xffe7ba;
 constexpr Mat tidePaint=lit(0x386989,.58f);
 
 void front(Geo g,float x,float y,float z,float width,float height,Mat m) {
     const float l=y-width*.5f, r=y+width*.5f, b=z-height*.5f, t=z+height*.5f;
-    const float tile=m.surface==Surface::Metal ? 1.6f : 2.4f;
+    const float tile=m.surface==Surface::Wall ? sheetSize(m) : m.surface==Surface::Metal ? 1.6f : 2.4f;
     g.quad({x,l,b},{x,r,b},{x,r,t},{x,l,t},m,{width/tile,-height/tile},{l/tile,-b/tile});
 }
 

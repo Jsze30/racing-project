@@ -34,10 +34,11 @@ void signSpill(Tile& out,Geo street,V3 base,RGB color) {
     const float cone=std::min(radians(38.f),std::atan2(6.4f,base.z));
     const float tilt=cone+radians(6.f);
     const V3 aim=street.frame.vector({std::sin(tilt),0,-std::cos(tilt)});
-    // Budget 44 lux at one mounting height before tilt and radial falloff.
+    // Budget 16 lux at one mounting height before tilt and radial falloff, a third of what a street lamp
+    // gives. No picture is all of one color, so what falls on the pavement is paler than the frame.
     const float solidAngle=Tau*(1.f-std::cos(cone));
-    const float lumens=44.f*solidAngle*base.z*base.z;
-    out.lights.push_back({street.frame.point(base),color,base.z*2.1f,lumens,aim,degrees(cone)});
+    const float lumens=16.f*solidAngle*base.z*base.z;
+    out.lights.push_back({street.frame.point(base),mixColor(color,0xffffff,.6f),base.z*2.1f,lumens,aim,degrees(cone)});
 }
 
 // Attach to the solid wall behind the mullions, even on projecting balcony stacks.

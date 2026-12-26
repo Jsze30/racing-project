@@ -8,7 +8,7 @@ namespace {
 enum Joint {HipL,HipR,ShoulderL,ShoulderR,Head,ElbowL,ElbowR,WristL,WristR,KneeL,KneeR,AnkleL,AnkleR,ToeL,ToeR};
 constexpr int Joints=Rider::Joints;
 using Pose=Rider::Pose;
-constexpr float Hold=13.9f; // The hardest blow they can hold on through, in m/s. From here on a crash also breaks something.
+constexpr float Hold=19.4f; // The hardest blow they can hold on through, in m/s. The same crash also breaks something on a car.
 
 // Kilograms with helmet and leathers, and how far the skin lies from each joint.
 constexpr std::array<float,Joints> Mass{15,15,13,13,7,2.6f,2.6f,1.6f,1.6f,5.5f,5.5f,3,3,1.2f,1.2f};

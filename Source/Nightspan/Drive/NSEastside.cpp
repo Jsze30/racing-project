@@ -1,10 +1,11 @@
 #include "NSGame.h"
+#include "NSPanels.h"
 
 namespace night {
 namespace {
 
 constexpr Mat Iron{0x2a3138,.55f,.45f}, Pale{0xd9ded9,.46f,.12f}, Safety{0xe0a52e,.48f,.2f};
-constexpr Mat Cement{0x8d918e,.72f,0,0,Surface::Concrete};
+constexpr Mat Cement=laid(Cover::Cast,0x949189,.76f);
 constexpr Mat Amber=lit(0xffbd72,3), Cool=lit(0xd3e8ff,4), Red=lit(0xff3022,8), Line{0xe3b04a,.55f,0,.05f,Surface::Marking};
 constexpr RGB Paints[]{0x2c5d73,0x9b4634,0xc9c6b8,0x3c6b58,0xb98231,0x4a5561,0x8c2f39,0x2f4a8a,0x7a8f9a,0xb5522c};
 constexpr std::string_view Lines[]{"RIMEHOOK","SALTGLASS","VESPER LINE","WAKEBELL","FATHOMFOLD","KITE FREIGHT","TIDEMARK","NORTHERN"};
@@ -20,8 +21,6 @@ void sheet(Geo g,V3 p,V3 n,float width,float height,Mat m,V2 repeat={1,1},float 
     g.quad(p-a-b,p+a-b,p+a+b,p-a+b,m,repeat);
     if (foot>0) wash(g,2,foot);
 }
-
-void words(Geo g,V3 p,V3 n,std::string_view line,float height,Mat m) {g.text(p,cross(n,Up),Up,line,height,m);}
 
 void deck(Geo g,V3 p,V2 size,Mat m,V2 repeat={1,1}) {
     const V2 h=size*.5f;
@@ -48,12 +47,6 @@ bool drum(Geo g,float radius,float height) {
 void beacon(Geo g,V3 p,int detail) {
     const float r=detail==2 ? .5f : .22f;
     g.box(p,{r,r,r*1.3f},Red);
-}
-
-// A painted name: dark on light skins, on dark ones light enough to read by day.
-Mat lettering(RGB skin) {
-    const bool pale=(skin>>16&255)*3+(skin>>8&255)*6+(skin&255)>1150;
-    return pale ? Mat{0x1b2730,.6f} : Mat{0xf4eedd,.6f,0,2.3f};
 }
 
 RGB lampColor(Zone zone) {return zone==Zone::Kiln ? 0xffb35c : zone==Zone::Helix ? 0x7fe9dc : 0xbfe2ff;}
@@ -190,33 +183,14 @@ void trailers(Geo g,const Lot& lot,int detail) {
         const float y=pitch*(i+.5f-.5f*bays);
         if (!detail) deck(g,{0,y-pitch*.5f,.02f},{18,.14f},Line);
         if (n%6==0) continue;
-        const RGB color=n&64 ? 0xd6d7d0u : Paints[(n>>8)%std::size(Paints)];
-        const Mat skin{color,.45f,.15f,.05f};
-        // Vans, tankers and flat beds with a box, none of them parked quite in line.
-        const bool tanker=(n>>20)%6==0,flat=(n>>20)%6==1,coupled=n&128;
+        const auto worn=[](unsigned pick) {return mixColor(tint(Paints[pick%std::size(Paints)],.82f),0x4a4a48,.15f);}; // Years on the road.
+        const RGB color=n&64 ? 0xd6d7d0u : worn(n>>8);
+        // Boxes, tankers and flat beds, none of them parked quite in line.
+        constexpr Load loads[]{Load::Tank,Load::Flat,Load::Box,Load::Curtain,Load::Cold,Load::Curtain};
+        const bool coupled=n&128;
         Geo t=g.local({coupled ? 0.f : .18f*float((n>>24)%9),y,0});
-        if (tanker) t.tube({-8.9f,0,2.35f},{4.5f,0,2.35f},1.2f,steel(n&64 ? 0xc9ced1 : 0x8fa0a8,.3f),detail ? 8 : 16);
-        else if (flat) hall(t,{-3.6f,0,1.25f},{BoxLength*.8f,BoxWidth,BoxHeight*.95f},skin,skin,4,.16f);
-        else hall(t,{-2.2f,0,1.15f},{13.6f,2.5f,2.8f},skin,skin,4,.16f);
-        if (detail==2) continue;
-        t.box({-2.2f,0,flat ? 1.05f : .85f},{13.4f,flat ? 2.4f : 1.1f,flat ? .3f : .4f},Iron);
-        t.box({-9.f,0,.95f},{.12f,2.3f,.34f},Iron);
-        for (float s:{-1.f,1.f}) {
-            t.box({-9.08f,s*.95f,.97f},{.08f,.36f,.2f},{0xa31a12,.3f,0,.5f});
-            for (float x:{-7.6f,-6.4f,-5.2f}) t.tube({x,s*.8f,.5f},{x,s*1.22f,.5f},.5f,rubber(),detail ? 8 : 12);
-        }
-        if (coupled) {
-            t.box({6.2f,0,2.05f},{2.2f,2.4f,2.5f},lacquer(Paints[(n>>12)%std::size(Paints)]));
-            t.box({5.4f,0,.85f},{3.8f,1.1f,.4f},Iron);
-            sheet(t,{7.32f,0,2.6f},{1,0,0},2.1f,.9f,glass());
-            for (float s:{-1.f,1.f}) for (float x:{4.4f,6.5f}) t.tube({x,s*.8f,.5f},{x,s*1.22f,.5f},.5f,rubber(),detail ? 8 : 12);
-        }
-        if (detail || tanker || flat) continue;
-        // Two doors with their bars at the back.
-        sheet(t,{-9.02f,0,2.5f},{-1,0,0},.05f,2.6f,Iron);
-        for (float z:{-.8f,-.35f,.35f,.8f}) sheet(t,{-9.03f,z,2.5f},{-1,0,0},.06f,2.5f,Pale);
-        const auto name=Lines[(n>>16)%std::size(Lines)];
-        for (float s:{-1.f,1.f}) words(t,{-2.2f,s*1.27f,2.75f},{0,s,0},name,1.15f,lettering(color));
+        semiTrailer(t,loads[(n>>20)%6],color,Lines[(n>>16)%std::size(Lines)],n,detail);
+        if (coupled) truckCab(t,n>>27&3 ? worn(n>>12) : 0xd6d7d0u,n,true,detail);
     }
 }
 
@@ -231,8 +205,7 @@ void newCars(Geo g,const City&,const Lot& lot,int detail) {
         for (int i=0;i<n;++i) for (float s:{-1.f,1.f}) {
             const RGB paint=Paints[(batch+unsigned(i/6))%std::size(Paints)];
             const V3 p{x+s*2.5f,pitch*(i+.5f-.5f*n),0};
-            if (detail) hall(g,p+Up*.3f,{4.3f,1.8f,.95f},lacquer(paint),glass());
-            else trafficShell(g.local(p),{.id=int(batch%997)+1,.color=paint,.style=int(batch%2)*3},2);
+            trafficShell(g.local(p),{.id=int(batch%997)+1,.color=paint,.style=int(batch%2)*3},detail ? 3 : 2);
         }
     }
 }
@@ -373,7 +346,7 @@ void silos(Geo g,const Lot& lot,int detail) {
     const float r=lot.size.x*.25f-.1f,h=lot.height-8;
     const int n=std::max(1,int(lot.size.y/(2*r)));
     if (g.fixture(lot.size,h) || g.mesh.loose) return;
-    const Mat skin{Shells[lot.seed%std::size(Shells)],.6f,.05f,.03f,Surface::Concrete};
+    const Mat skin=laid(Cover::Cast,Shells[lot.seed%std::size(Shells)],.7f,.03f);
     const int sides=detail==2 ? 6 : detail ? 10 : 18;
     for (int i=0;i<n;++i) for (float s:{-1.f,1.f}) {
         const V3 p{s*r,2*r*(i+.5f-.5f*n),0};
@@ -576,7 +549,7 @@ void turbines(Geo g,const Lot& lot,int detail) {
     const V2 h=lot.size*.5f;
     const float low=9,tall=lot.height;
     if (g.fixture(lot.size,tall) || g.mesh.loose) return;
-    const Mat brick{0x7c4938,.8f,0,.02f,Surface::Concrete},lid{0x4b5358,.7f,.1f,0,Surface::Concrete};
+    const Mat brick=laid(Cover::OldBrick,0x7c4938,.8f,.02f),lid{0x4b5358,.7f,.1f,0,Surface::Concrete};
     hall(g,{-5,0,0},{lot.size.x-10,lot.size.y,tall},brick,lid);
     hall(g,{h.x-5,0,0},{10,lot.size.y,low},{0x5f6a70,.6f,.2f,.02f,Surface::Metal},lid);
     const int bays=int(lot.size.y/8);
@@ -603,7 +576,7 @@ void chimney(Geo g,const Lot& lot,int detail) {
     const float r=std::min(lot.size.x,lot.size.y)*.5f-1.4f,h=lot.height;
     if (drum(g,r+.8f,h)) return;
     const int sides=detail==2 ? 7 : detail ? 12 : 24;
-    const Mat shaft{0x9a9c97,.75f,0,.03f,Surface::Concrete},red{0xa8321f,.6f,0,.16f},white{0xe4e2d8,.6f,0,.14f};
+    const Mat shaft=laid(Cover::Cast,0x9a9890,.75f,.03f),red{0xa8321f,.6f,0,.16f},white{0xe4e2d8,.6f,0,.14f};
     auto radius=[&](float t) {return r*(1-.42f*t);};
     auto ring=[&](float a,float b,Mat m,float grow) {g.cone({0,0,h*a},{0,0,h*b},radius(a)+grow,radius(b)+grow,m,sides,false);};
     ring(0,.66f,shaft,0);
@@ -615,7 +588,7 @@ void chimney(Geo g,const Lot& lot,int detail) {
         for (int i=0;i<6;++i) beacon(g,{dir(Tau*i/6)*(radius(t)+.6f),h*t+1},detail);
     }
     if (detail==2) return;
-    hall(g,{},{2*r+2,2*r+2,3},{0x7c4938,.8f,0,.02f,Surface::Concrete},Iron);
+    hall(g,{},{2*r+2,2*r+2,3},laid(Cover::OldBrick,0x7c4938,.8f,.02f),Iron);
     g.box({r*.79f,0,h*.5f},{.5f,.16f,h*.96f},Iron);
     lightPool(g,r+14,0xff9a52,.9f,10);
     if (detail) return;
@@ -627,7 +600,7 @@ void cooling(Geo g,const Lot& lot,int detail) {
     const float r=std::min(lot.size.x,lot.size.y)*.5f-1.5f,h=lot.height,foot=6;
     if (drum(g,r,h)) return;
     const int sides=detail==2 ? 14 : detail ? 24 : 44,rings=detail==2 ? 4 : detail ? 7 : 12;
-    const Mat skin{0xa9aaa3,.8f,0,.035f,Surface::Concrete};
+    const Mat skin=laid(Cover::Cast,0xa9a69c,.8f,.035f);
     const float throat=r*.57f,at=.75f*h,c=at/std::sqrt((r/throat)*(r/throat)-1);
     auto radius=[&](float z) {return throat*std::sqrt(1+(z-at)*(z-at)/(c*c));};
     for (int k=0;k<rings;++k) {
@@ -718,7 +691,8 @@ void slipway(Geo g,const Lot& lot,int detail) {
     const Rib tail=rib(0);
     g.quad({tail.side*.9f,tail.y,tail.keel},{-tail.side*.9f,tail.y,tail.keel},{-beam*.44f,tail.y,tail.top},{beam*.44f,tail.y,tail.top},blue);
     const V3 house{0,-length*.34f,15.5f};
-    const Mat cabin{0xe2e4dd,.5f,.05f,1.5f,Surface::FacadeA};
+    Mat cabin{0xe2e4dd,.5f,.05f,1.5f,Surface::FacadeA};
+    cabin.shelter=std::uint8_t(Cover::Plaster);
     hall(g,house,{21,14,15},cabin,Iron,42);
     hall(g,house+V3{0,1,15},{28,6,3.4f},Pale,Iron);
     sheet(g,house+V3{0,4.05f,16.9f},{0,1,0},26,1.3f,lit(0xffe0a8,1.5f));
@@ -971,7 +945,7 @@ void boatPens(Geo g,float top,float half,float length,int detail) {
 void printWorks(Geo g,float top,float half,float length,int detail) {
     const float run=length-2,mid=length*.5f,wide=2*half-1.2f;
     if (g.fixture({run,wide},top,{mid,0,0}) || g.mesh.loose) return;
-    const Mat brick{0x6f4236,.8f,0,.05f,Surface::Concrete},frame{0x20282d,.5f,.4f},window=lit(0xffd6a0,.95f);
+    const Mat brick=laid(Cover::Brick,0x6f4236,.8f,.05f),frame{0x20282d,.5f,.4f},window=lit(0xffd6a0,.95f);
     hall(g,{mid,0,0},{run,wide,top},brick,Iron,4,.6f);
     constexpr int bays=16;
     const float bay=run/bays;
@@ -1014,7 +988,7 @@ void carPark(Geo g,float top,float half,float length,int detail) {
     constexpr float stall=2.9f;
     const float run=length-2,mid=length*.5f,wide=2*half-1,storey=top/floors;
     if (g.fixture({run,wide},top,{mid,0,0}) || g.mesh.loose) return;
-    const Mat slab{0xc2c1b8,.7f,0,.12f,Surface::Concrete},core{0x9c9a90,.8f,0,.1f,Surface::Concrete};
+    const Mat slab=laid(Cover::Cast,0xc2c1b8,.7f,.12f),core=laid(Cover::Cast,0x9c9a90,.8f,.1f);
     for (float s:{-1.f,1.f}) sheet(g,{mid,s*.4f,top*.5f},{0,s,0},run,top,core,{run/4,top/4},.75f);
     for (int k=0;k<floors;++k) {
         const float z=k*storey;
@@ -1028,8 +1002,7 @@ void carPark(Geo g,float top,float half,float length,int detail) {
                 if (seed%5<2) continue;
                 const RGB paint=Paints[(seed>>8)%std::size(Paints)];
                 const V3 p{1+stall*(i+.5f),s*(.5f*wide-3.1f),z};
-                if (detail) hall(g,p+Up*.3f,{1.8f,4.3f,.95f},lacquer(paint),glass());
-                else trafficShell(g.local(p,s*Pi*.5f),{.id=int(seed%997)+1,.color=paint,.style=seed&16 ? 3 : 0},2);
+                trafficShell(g.local(p,s*Pi*.5f),{.id=int(seed%997)+1,.color=paint,.style=seed&16 ? 3 : 0},detail ? 3 : 2);
             }
         }
     }
@@ -1054,7 +1027,7 @@ void rollingMill(Geo g,float top,float half,float length,int detail) {
     constexpr int bays=10;
     const float run=length-2,mid=length*.5f,wide=2*half-1,bay=run/bays;
     if (g.fixture({run,wide},top,{mid,0,0}) || g.mesh.loose) return;
-    const Mat cladding{0x55656b,.6f,.25f,.03f,Surface::Metal},brick{0x7a4431,.85f,0,.2f,Surface::Concrete},frame{0x2f6a5c,.5f,.3f,.12f},hot=lit(0xff5a1c,4.4f);
+    const Mat cladding{0x55656b,.6f,.25f,.03f,Surface::Metal},brick=laid(Cover::OldBrick,0x7a4431,.85f,.2f),frame{0x2f6a5c,.5f,.3f,.12f},hot=lit(0xff5a1c,4.4f);
     hall(g,{mid,0,open},{run,wide,top-open},cladding,Iron,4,.4f);
     g.quad({1,.5f*wide,open},{1+run,.5f*wide,open},{1+run,-.5f*wide,open},{1,-.5f*wide,open},{0x2a1a14,.8f,0,.35f});
     for (float s:{-1.f,1.f}) {
@@ -1102,7 +1075,7 @@ void brickKiln(Geo g,float top,float half,float length,int detail) {
     constexpr int bays=16;
     const float run=length-2,mid=length*.5f,wide=2*half-1,bay=run/bays;
     if (g.fixture({run,wide},top,{mid,0,0}) || g.mesh.loose) return;
-    const Mat brick{0x8f4d35,.85f,0,.05f,Surface::Concrete},rim{0x55291d,.85f,0,.12f,Surface::Concrete};
+    const Mat brick=laid(Cover::OldBrick,0x8f4d35,.85f,.05f),rim{0x55291d,.85f,0,.12f,Surface::Concrete};
     hall(g,{mid,0,0},{run,wide,top},brick,Iron,3,.7f);
     const int steps=detail==2 ? 3 : detail ? 5 : 10;
     for (float s:{-1.f,1.f}) {
@@ -1138,7 +1111,7 @@ void busDepot(Geo g,float top,float half,float length,int detail) {
     constexpr int bays=22;
     const float run=length-2,mid=length*.5f,wide=2*half-1,bay=run/bays;
     if (g.fixture({run,wide},top,{mid,0,0}) || g.mesh.loose) return;
-    const Mat wall{0xb8b2a2,.8f,0,.1f,Surface::Concrete},frame{0x1f5a55,.5f,.25f,.08f,Surface::Metal};
+    const Mat wall=laid(Cover::Plaster,0xb8b2a2,.8f,.1f),frame{0x1f5a55,.5f,.25f,.08f,Surface::Metal};
     for (float s:{-1.f,1.f}) {
         const float face=s*.5f*wide;
         const V3 n{0,s,0};
@@ -1190,7 +1163,7 @@ void sleeperPlatform(Geo g,float top,float half,float length,int detail) {
     solidBox(g,{mid,0,.5f},{length,4.6f,1},paving);
     for (int i=0;i<=int(length/9.5f);++i) solidBox(g,{.8f+(length-1.6f)*i/int(length/9.5f),0,.5f*(top+1)},{.7f,.7f,top-1},{0x39505a,.5f,.35f,.04f,Surface::Metal});
     // The station house closes the far end.
-    solidBox(g,{length-.5f,0,.5f*top},{1,2*half-1,top},{0x7d3b2e,.8f,0,.08f,Surface::Concrete});
+    solidBox(g,{length-.5f,0,.5f*top},{1,2*half-1,top},laid(Cover::Brick,0x7d3b2e,.8f,.08f));
     if (!g.mesh.fixturesOnly()) {
         for (float y:{-6.f,-2.f,2.f,6.f}) sheet(g,{length+.02f,y,3},{1,0,0},1.6f,2.6f,blind);
         boards(g,top,half,mid,"SLEEPER SPUR",0xffe2b8);
@@ -1261,7 +1234,7 @@ void wagonShed(Geo g,const City& city,float top,float half,int detail) {
 void grainMill(Geo g,float top,float half,int detail) {
     constexpr float pitch=6.7f,r=3.25f;
     constexpr std::string_view name="MILLRACE";
-    const Mat shell{0xcdb68c,.65f,.05f,.05f,Surface::Concrete},band{0x7d3b2e,.7f,0,.1f,Surface::Concrete};
+    const Mat shell=laid(Cover::Cast,0xcdb68c,.7f,.05f),band{0x7d3b2e,.7f,0,.1f,Surface::Concrete};
     const int sides=detail==2 ? 8 : detail ? 14 : 24;
     for (auto [from,count]:{std::pair{.1f,2},std::pair{29.f,12}}) {
         const float run=pitch*count,mid=from+.5f*run;
@@ -1492,34 +1465,6 @@ float eastLanding(Geo g,const City& city,const Cell& cell,const Jump& j,int deta
         case 24: if (mine(.5f*to.length)) ballastStore(place,top,half,to.length,detail); break;
     }
     return near+to.length;
-}
-
-void nightBus(Geo g,unsigned seed,int detail) {
-    const bool tall=seed&2;
-    const float roof=tall ? 4.25f : 3.05f;
-    const RGB paint=seed&4 ? 0xb4372c : seed&8 ? 0x2f5f8c : 0xe0a52e;
-    hall(g,{-4.1f,0,.35f},{8.2f,2.5f,roof-.35f},{paint,.35f,.25f,.06f},{0xe6e2d6,.5f},4,.25f);
-    sheet(g,{.02f,0,1.7f},{1,0,0},2.3f,1.2f,glass());
-    if (tall) sheet(g,{.02f,0,3.45f},{1,0,0},2.3f,1.05f,seed&16 ? lit(0xffdcae,1.f) : glass());
-    sheet(g,{-8.22f,0,1.8f},{-1,0,0},2.1f,.9f,glass());
-    if (tall) sheet(g,{-8.22f,0,3.4f},{-1,0,0},2.1f,.8f,glass());
-    if (detail==2) return;
-    for (float a:{-.95f,.95f}) {
-        g.box({.04f,a,.75f},{.08f,.32f,.2f},lit(0xfff3d8,2.4f));
-        g.box({-8.24f,a,.85f},{.08f,.22f,.42f},Mat{0x8c1712,.3f});
-    }
-    for (float d:{-1.f,1.f}) {
-        const Mat pane=seed&32 ? lit(0xffdcae,.45f) : glass();
-        for (float z:{1.85f,3.45f}) if (z<2 || tall) {
-            sheet(g,{-3.95f,d*1.27f,z},{0,d,0},7.3f,.9f,pane);
-            for (int i=1;i<6;++i) sheet(g,{-.3f-7.3f*i/6,d*1.285f,z},{0,d,0},.12f,.9f,Iron);
-        }
-        for (float x:{-1.7f,-6.4f}) g.tube({x,d*1.05f,.48f},{x,d*1.3f,.48f},.48f,rubber(),detail ? 8 : 12);
-    }
-    if (detail) return;
-    const char line[3]{char('1'+seed%9),char('0'+(seed>>8)%10),0};
-    sheet(g,{.03f,0,2.6f},{1,0,0},1.5f,.42f,Iron);
-    words(g,{.06f,0,2.6f},{1,0,0},line,.4f,lit(0xffb83a,3.4f));
 }
 
 void worksGeometry(Tile& out,const City& city,const Lot& lot,int detail) {

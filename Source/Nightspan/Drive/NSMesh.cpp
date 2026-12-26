@@ -314,11 +314,12 @@ void Geo::leafCluster(V3 center, V3 radius, float wind, RGB tintColor, Rng rng, 
         }
     };
     const int picture = flowering ? Picture::Bloom : Picture::Spray;
-    // Two large sprays through the middle close the crown, which has few others from afar.
-    if (detail) for (int i=0; i<2; ++i) {
+    // Two large sprays through the middle close the crown. From afar it has few others, up close they are its dark inside.
+    if (detail || reach>.7f) for (int i=0; i<2; ++i) {
         const auto first = mesh.vertices.size();
-        bough(center,scale(V3{dir(phase+Pi*.5f*float(i)),0})*.98f,scale(Up),picture+i,leaf);
-        shape(first,1);
+        const float half = detail ? 1.f : .72f;
+        bough(center,scale(V3{dir(phase+Pi*.5f*float(i)),0})*(.98f*half),scale(Up)*half,picture+i,leaf);
+        shape(first,detail ? 1.f : .62f);
     }
     for (int i=0; i<count; ++i) {
         const float height = lerp(-.60f,.94f,(float(i)+rng.value())/float(count));
@@ -328,9 +329,9 @@ void Geo::leafCluster(V3 center, V3 radius, float wind, RGB tintColor, Rng rng, 
         const V3 across = normalized(cross(grow,out))*(rng.index(2) ? -1.f : 1.f);
         const float spread = size*rng.range(.84f,1.16f);
         const auto first = mesh.vertices.size();
-        bough(center+scale(out)*(1.03f-.95f*size)+V3{.08f*wind*(1+height),0,0},scale(across)*spread,scale(grow)*spread,
+        bough(center+scale(out)*((1.03f-.95f*size)*rng.range(.78f,1.24f))+V3{.08f*wind*(1+height),0,0},scale(across)*spread,scale(grow)*spread,
               picture+rng.index(flowering ? 2 : 4),tint(leaf,rng.range(.86f,1.16f)));
-        shape(first,.88f+.12f*height);
+        shape(first,.83f+.19f*height);
     }
 }
 

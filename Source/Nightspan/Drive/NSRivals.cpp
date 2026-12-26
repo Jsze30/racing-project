@@ -790,7 +790,8 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
             const float safe=std::sqrt(lead*lead+2.f*slowdown*slack);
             target=std::min({target,safe,std::max(0.f,lead+1.8f*(slack-.16f*v))});
             behind(lateral-space,lateral+space);
-            if (v>safe) brake=std::max(brake,hardest);
+            // Beyond the finish line everybody stops in the same place, so brake as hard as it takes.
+            if (v>safe) brake=std::max({brake,hardest,finished ? .5f*(v*v-lead*lead)/std::max(.25f,slack) : 0.f});
             const float contact=.5f*(s.width+width);
             if (separation<lerp(contact,space,lerp(.35f,.8f,bend))) clearance=std::min(clearance,free+lead*dt);
             else target=std::max(target,std::min(cruise,3.5f));

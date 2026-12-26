@@ -26,61 +26,64 @@ void playerLights(std::vector<Lamp>& lamps, const Vehicle& v, const Frame& body)
         lamps.push_back({body.point({stop.x,0,stop.z}),0xfff6e8,9,285*v.damage.transmission({stop.x,0}),unit(-body.x-.46f*body.z),49});
 }
 
-// Fit the player shadow to the road at each axle. A single tangent
-// plane can cut through a changing crown or lift off its far side.
-void contactPatch(Geo g, const City& city, float length, float width, const Vehicle* player = nullptr) {
-    const Spec* s = player ? &spec(player->model) : nullptr;
+} // namespace
+
+// What a car keeps the sky from on the ground: nearly all of it between the tires, half of it below the sills, and a
+// little around them. Fit it to the road at each axle. A single tangent plane can cut through a changing crown or
+// lift off its far side.
+void contactPatch(Geo g, const City& city, float length, float width, const Vehicle* car) {
+    const Spec* s = car ? &spec(car->model) : nullptr;
     const bool bike = s && s->bike;
-    const float outerWidth = width + (bike ? .33f : .63f);
-    const float outerLength = length + (bike ? .24f : .45f);
-    const float axleX = s ? .5f*s->wheelbase : .25f*outerLength;
-    const float axleY = s && !bike ? .5f*s->track : .25f*outerWidth;
-    const float lean = bike ? std::sin(player->roll) : 0.f;
+    const float axleX = s ? .5f*s->wheelbase : .29f*length;
+    const float axleY = s && !bike ? .5f*s->track : .29f*width;
+    const float lean = bike ? std::sin(car->roll) : 0.f;
     // Rear and front tread centers follow the rounded sections in suspension.
     const float offsets[]{.09f*lean,.06f*lean};
     float heights[2][3]{};
-    if (player) {
+    float held = 1; // Nothing is left of it below a car that flies.
+    if (car) {
         for (int i=0; i<2; ++i) {
             for (int j=0; j<3; ++j) {
                 const V3 p = g.frame.point({i ? axleX : -axleX,offsets[i] + (j-1)*axleY,0});
-                const Hit hit = city.sample(p,player->road);
-                if (hit.valid() && std::abs(hit.groundZ-p.z) < 1.f) heights[i][j] = hit.groundZ-p.z;
+                const Hit hit = city.sample(p,car->road);
+                const float gap = hit.valid() ? p.z-hit.groundZ : 0.f;
+                if (std::abs(gap) < 1.f) heights[i][j] = -gap;
+                held = std::min(held,smooth(.9f,.12f,gap));
             }
         }
     }
+    if (held <= 0) return;
     auto axleHeight = [&](int i, float y) {
         const float t = (y-offsets[i])/axleY;
         return lerp(heights[i][1],heights[i][t > 0 ? 2 : 0],std::abs(t));
     };
-    const float a = axleX/outerLength;
-    const float lengths[]{-.5f,-.37f,-a,a,.37f,.5f};
-    constexpr float widths[]{-.5f,-.37f,0,.37f,.5f};
-    for (int i=0; i<6; ++i) {
-        for (int j=0; j<5; ++j) {
-            const float x = lengths[i], y = widths[j];
-            const float edge = smooth(.5f,.275f,std::abs(y)) * smooth(.5f,.258f,std::abs(x));
-            float opacity = edge * (bike ? .74f : .93f);
-            V3 p{x*outerLength,y*outerWidth,.018f};
-            if (player) {
-                // The car already casts a directional shadow. Keep the broad
-                // bumper fade faint and concentrate occlusion at the tires.
-                if (!bike && (i == 1 || i == 4) && j > 0 && j < 4)
-                    opacity = j == 2 ? .20f : .07f;
-                if ((i == 2 || i == 3) && j > 0 && j < 4) {
-                    p.y = offsets[i-2] + (j-2)*axleY;
-                    if (bike) opacity = j == 2 ? .84f : .51f;
-                    else opacity = j == 2 ? .53f : .66f;
-                }
-                p.z += lerp(axleHeight(0,p.y),axleHeight(1,p.y),.5f+.5f*p.x/axleX);
-            }
-            const auto k = g.vertex(p,Up,{x+.5f,y+.5f},{0x05040c,1,0,opacity,Surface::Shade});
+    // The foot of the bodywork, and how far around it the ground still gets darker.
+    const V2 foot = bike ? V2{.5f*length-.12f,.10f} : V2{.5f*length-.10f,.5f*width-.05f};
+    const float rim = bike ? .30f : .42f, clearance = bike ? .10f : .15f;
+    const float steps[]{rim,.4f*rim,0,-.35f*clearance,-clearance,-2.6f*clearance};
+    constexpr int reach = int(std::size(steps)), across = 2*reach+1;
+    const auto station = [&](int i, float half, float middle) {
+        if (i == reach) return middle;
+        const float p = std::max(0.f,half+steps[i < reach ? i : across-1-i]);
+        return i < reach ? -p : p;
+    };
+    for (int i=0; i<across; ++i) {
+        for (int j=0; j<across; ++j) {
+            const V2 p{station(i,foot.x,0),station(j,foot.y,0)};
+            const V2 over{std::abs(p.x)-foot.x,std::abs(p.y)-foot.y};
+            const float out = len(V2{std::max(0.f,over.x),std::max(0.f,over.y)}), in = std::max(0.f,-std::max(over.x,over.y));
+            const float open = sat(1-out/rim);
+            const float opacity = held * (bike ? .80f : .97f) * (out > 0 ? .5f*open*open : .5f+.5f*in/std::sqrt(in*in+clearance*clearance));
+            const float t = .5f+.5f*p.x/axleX, y = p.y+lerp(offsets[0],offsets[1],sat(t));
+            const auto k = g.vertex({p.x,y,.018f+lerp(axleHeight(0,y),axleHeight(1,y),t)},Up,{},{0x05040c,1,0,opacity,Surface::Shade});
             if (!i || !j) continue;
-            g.face(k-6,k-1,k);
-            g.face(k-6,k,k-5);
+            g.face(k-across-1,k-1,k);
+            g.face(k-across-1,k,k-across);
         }
     }
 }
 
+namespace {
 std::size_t streetTraffic(Tile& out, const City& city, const Traffic& traffic,
                           const Vehicle& player, double time, int detail, const Frame& eye,
                           std::span<std::pair<const TrafficCar*,Frame>> cars,float wet,float daylight) {
@@ -174,6 +177,75 @@ std::size_t streetTraffic(Tile& out, const City& city, const Traffic& traffic,
     return placed;
 }
 
+// The floor pan is thin enough to show from behind and above. Black metal reflects nothing, as under a real car.
+void darkFloor(Mesh& body) {
+    for (Vertex& v : body.vertices)
+        if (v.mat.surface == Surface::Plain && v.n.z < -.9f && v.p.z < .25f) v.mat.color = 0, v.mat.metal = 1;
+}
+
+// The windows let one see who sits at the wheel, and the painted skin does not run on below them.
+// Lamps, mirrors and the lid over an engine keep their dark glass.
+void openWindows(Mesh& body,const Spec& s) {
+    constexpr float cell=.1f;
+    constexpr int side=40;
+    const float back=s.model==Model::Caldera ? -.9f : -2.f;
+    std::array<std::vector<std::array<V3,3>>,side*side> above;
+    const auto at=[](float along) {return std::clamp(int((along+.5f*side*cell)/cell),0,side-1);};
+    const auto corners=[&](std::size_t i) {
+        return std::array{body.vertices[body.indices[i]].p,body.vertices[body.indices[i+1]].p,body.vertices[body.indices[i+2]].p};
+    };
+    std::vector<bool> clear(body.vertices.size());
+    for (std::size_t i=0;i<clear.size();++i) {
+        const V3 p=body.vertices[i].p;
+        clear[i]=body.vertices[i].mat.surface==Surface::Glass && p.x>back && p.x<1.35f && p.z>.5f && std::abs(p.y)<.86f;
+    }
+    // One piece of glass is all clear or all dark.
+    for (bool spread=true;spread;) {
+        spread=false;
+        for (std::size_t i=0;i<body.indices.size();i+=3) {
+            const std::array face{body.indices[i],body.indices[i+1],body.indices[i+2]};
+            const int seen=clear[face[0]]+clear[face[1]]+clear[face[2]];
+            if (seen==0 || seen==3) continue;
+            for (auto corner:face) clear[corner]=false;
+            spread=true;
+        }
+    }
+    for (std::size_t i=0;i<clear.size();++i) if (clear[i]) {
+        body.vertices[i].mat.surface=Surface::Pane;
+        body.vertices[i].mat.shelter=92;
+    }
+    for (std::size_t i=0;i<body.indices.size();i+=3) {
+        if (body.vertices[body.indices[i]].mat.surface!=Surface::Pane) continue;
+        const auto t=corners(i);
+        const auto [x0,x1]=std::minmax({t[0].x,t[1].x,t[2].x});
+        const auto [y0,y1]=std::minmax({t[0].y,t[1].y,t[2].y});
+        for (int x=at(x0);x<=at(x1);++x) for (int y=at(y0);y<=at(y1);++y) above[x*side+y].push_back(t);
+    }
+    const auto under=[&](V3 p) {
+        for (const auto& t:above[at(p.x)*side+at(p.y)]) {
+            const V2 u=(t[1]-t[0]).xy(),v=(t[2]-t[0]).xy(),w=(p-t[0]).xy();
+            const float area=cross(u,v);
+            if (std::abs(area)<1e-9f) continue;
+            const float b=cross(w,v)/area,c=cross(u,w)/area;
+            if (b>=0 && c>=0 && b+c<=1 && p.z<t[0].z+b*(t[1].z-t[0].z)+c*(t[2].z-t[0].z)-.012f) return true;
+        }
+        return false;
+    };
+    constexpr V3 ahead{.06f,0,0},aside{0,.06f,0}; // Across the frame between two panes.
+    const auto covered=[&](V3 p) {
+        return under(p) || (under(p+ahead) && under(p-ahead)) || (under(p+aside) && under(p-aside));
+    };
+    std::size_t kept=0;
+    for (std::size_t i=0;i<body.indices.size();i+=3) {
+        if (body.vertices[body.indices[i]].mat.surface==Surface::Paint) {
+            const auto t=corners(i);
+            if (t[0].z>.4f && covered(t[0]) && covered(t[1]) && covered(t[2])) continue;
+        }
+        for (int k=0;k<3;++k) body.indices[kept++]=body.indices[i+k];
+    }
+    body.indices.resize(kept);
+}
+
 } // namespace
 
 RGB paintColor(Model model, int finish) {
@@ -182,6 +254,15 @@ RGB paintColor(Model model, int finish) {
                           0xc33286, model == Model::Alba ? 0xcd291fU : 0xeeeae2U, 0x252a36};
     static_assert(std::size(colors) == FinishCount);
     return colors[finish >= 0 && finish < FinishCount ? finish : 0];
+}
+
+void repaint(Mesh& mesh,RGB from,RGB to) {
+    for (auto& vertex:mesh.vertices) {
+        Mat& mat=vertex.mat;
+        if (mat.color!=from) continue;
+        mat.color=to;
+        if (mat.surface==Surface::Paint) mat.metal=lacquer(to).metal;
+    }
 }
 
 FleetMesh vehicleMesh(Model model, int finish, Mesh* hood) {
@@ -218,6 +299,11 @@ FleetMesh vehicleMesh(Model model, int finish, Mesh* hood) {
         saddle(body,s);
         const Geo on{result.rider},legs[]{on,on,on,on,on,on};
         rider(on,on,on,legs,s);
+    }
+    else {
+        darkFloor(result.body);
+        openWindows(result.body,s);
+        occupied(body,s,finish);
     }
     cabin({result.cockpit},s);
     for (int i = 0; i < 4; i += s.bike ? 2 : 1)
@@ -263,11 +349,7 @@ std::size_t movingScene(Tile& out, Mesh& hardware, const City& city, const Vehic
     if (player.model == Model::GoldWing) goldWingSuspension(body,player);
     // The cached mudguards, cockpit and moving aero use the factory enamel.
     // Refinish the player's copy, leaving the shared parts and traffic untouched.
-    if (finish) {
-        const RGB color = paintColor(player.model,finish);
-        for (auto& vertex : hardware.vertices)
-            if (vertex.mat.color == s.color) vertex.mat.color = color;
-    }
+    if (finish) repaint(hardware,s.color,paintColor(player.model,finish));
     playerLights(out.lights,player,body.frame);
     if (player.exhaustPulse>0 && !s.electric && s.model!=Model::GoldWing && s.model!=Model::Kite &&
         s.model!=Model::Gannet && s.model!=Model::Tern) {

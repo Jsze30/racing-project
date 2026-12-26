@@ -259,7 +259,7 @@ float laneOffset(float s) {
 
 V3 pitLane(float s) {return trackside(s,laneOffset(s));}
 
-float grip(V2 p) {
+float grip(V2 p,bool* kerb) {
     auto on=[&](const Site& site,float margin=0.f) {
         return std::abs(p.x-site.center.x)<=site.half.x+margin && std::abs(p.y-site.center.y)<=site.half.y+margin;
     };
@@ -292,6 +292,7 @@ float grip(V2 p) {
     const float across=dot(p-row.p.xy(),row.side),beyond=std::abs(across)-CircuitHalfWidth;
     const std::size_t which=across>0;
     const float paved=std::max(row.kerb[which],row.runoff[which]);
+    if (kerb) *kerb=beyond>0 && beyond<=row.kerb[which];
     return beyond<=paved ? 1 : beyond<=paved+row.gravel[which] ? GravelGrip : TurfGrip;
 }
 

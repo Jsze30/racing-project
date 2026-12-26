@@ -3,7 +3,7 @@
 namespace night {
 namespace {
 constexpr Mat nickel=steel(0xaab6c1), iron=steel(0x384855), trim=steel(0x718492);
-constexpr Mat stone{0x697581,.72f,0,0,Surface::Concrete};
+constexpr Mat stone=laid(Cover::Cast,0x77746d,.76f);
 constexpr Mat blue=glass(0x223b50), amber=lit(0xffaf58,2), ivory=lit(0xffe3b1,1.6f);
 constexpr Mat ice=lit(0xc7e7ff,1.4f), teal=lit(0x54d9e8,1.6f);
 constexpr V3 read{0,1,0};

@@ -113,7 +113,10 @@ Fade balance torque and direct steering out with smoothstep from 2 to 7 m/s, dis
 Request `a = steer × g × min(tan(leanLimit), 0.9μ)` using the weaker contact and lean limits of 45° for Kite and 39° for Wraith.
 Rate-limit target lean `atan(a/g)` to 112°/s on Kite and 102°/s on the others, scaled in from 10 to 28 m/s by `(260/m)^0.6` and a gyroscopic factor falling from 0.80 to 0.58 at 60 m/s, and blend toward `δ = atan(Lg tan φ/max(speed²,4)) − 0.14(target−φ) + 0.035φ̇` capped at ±12°.
 A right input should briefly steer left, roll right and settle near 34° at 20 m/s on a level 60 m bend with sufficient grip.
-Throw the rider off once a crash takes more than 13.9 m/s, scaled by the square root of Crash damage, or once the motorcycle lies on its side.
+Throw the rider off once a crash takes more than 19.4 m/s, scaled by the square root of Crash damage, or once a drift has brought the tail so far round that the motorcycle lies on its side.
+From about there a car that hits the same barricade in the same way loses steering and power too.
+Let the rider catch everything short of that at 68° of lean, 48° of pitch and 1.2 rad between nose and path, and change nothing below these limits.
+Let a breakaway prop take only as much speed from a motorcycle as from a car of 1500 kg, or every street lamp is a wall.
 Without a rider it tumbles until somebody gets back on, and it never stands up by itself.
 Move the rider as 15 joints with the weight of a body, bones of fixed length, joints that only bend as far as real ones and leather that grips the road with 0.66.
 Let muscles pull toward a pose without any force from outside: arms that circle in the air, hands between the head and the ground from 0.55 s before it, tucked in at speed, spread out while sliding, then loose.

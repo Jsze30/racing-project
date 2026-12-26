@@ -16,8 +16,6 @@ public:
     virtual ~Upload() = default;
     // Set before the first road upload so all cells share the same two instances.
     virtual void setRoadWetness(float wetness = 1.f) = 0;
-    // The one instance that every later upload of a surface wears. Ask before the first of those.
-    virtual UMaterialInstanceDynamic* shared(Surface surface) = 0;
     virtual UProceduralMeshComponent* create(bool castShadow) = 0;
     virtual UNightspanBackdropComponent* createBackdrop(bool castShadow) = 0;
     virtual void set(UNightspanBackdropComponent* mesh, const PackedMesh& data) = 0;

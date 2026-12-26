@@ -6,7 +6,7 @@ namespace {
 constexpr Mat frameMetal{0x26363e,.39f,.58f,0,Surface::Metal};
 constexpr Mat brushed{0xa1adae,.32f,.71f,0,Surface::Metal};
 constexpr Mat stone{0xb7afa0,.64f,0,0,Surface::Concrete};
-constexpr Mat soil{0x3d3128,.94f,0,0,Surface::Rock};
+constexpr Mat soil{0x5e4c39,.94f,0,0,Surface::Rock};
 constexpr Mat recess{0x14191d,.72f};
 
 } // namespace
@@ -113,7 +113,7 @@ void garden(Geo g,const City& city,Mat timber,Mat light,Rng rng,bool flowers,boo
     const V3 top{-.12f,lean,rng.range(2.03f,2.19f)};
     g.fixture(size,.48f);
     if (g.fixture({.18f,.18f},top.z)) return;
-    constexpr Mat bark{0x70513b,.82f};
+    constexpr Mat bark{0x62564b,.82f};
     const RGB leaf=mixColor(0x42765e,0xb6bc73,rng.value());
     // Train the canopy along the depth of the court even where the seat
     // faces the walk. Long arms shade the landing without narrowing the path.

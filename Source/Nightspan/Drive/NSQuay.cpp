@@ -15,7 +15,7 @@ constexpr Mat alloy=steel(0x9cabb0,.31f);
 constexpr Mat gasket=rubber(0x141d27);
 constexpr Mat oxide{0x9f502b,.72f,.16f};
 constexpr Mat safety{0xffad39,.43f,.16f,.24f,Surface::Marking};
-constexpr Mat cast{0x92979a,.54f,0,0,Surface::Concrete};
+constexpr Mat cast=laid(Cover::Cast,0x96938b,.7f);
 constexpr Mat ice=lit(0x55edff,8);
 constexpr Mat heat=lit(0xffab50,7);
 constexpr Mat rose=lit(0xff2679,11);

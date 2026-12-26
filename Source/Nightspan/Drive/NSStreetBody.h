@@ -1,9 +1,7 @@
 #pragma once
-#include "NSCoachwork.h"
+#include "NSPanels.h"
 
 namespace night {
-
-constexpr Mat Gap{0x07080a,.85f,0,0,Surface::Paint}; // Between two panels.
 
 // What a style fixes: how a street car drives, crashes and stands. Every body on it stays inside.
 struct StreetChassis {

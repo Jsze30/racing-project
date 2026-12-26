@@ -201,7 +201,8 @@ std::optional<V2> Game::controlsRow(int row) const {
         if (i==row) return V2{float(std::max(0,group-1)),line};
         line+=1;
     }
-    if (row==Keys::TransmitterRow) return transmitter.name.empty() ? std::nullopt : std::optional(V2{2,lines[2]+gap});
+    if (row==Keys::VibrationRow) return gamepad ? std::optional(V2{2,lines[2]+gap}) : std::nullopt;
+    if (row==Keys::TransmitterRow) return transmitter.name.empty() ? std::nullopt : std::optional(V2{2,lines[2]+gap+gamepad});
     const float bottom=*std::ranges::max_element(lines)+gap;
     if (row==Keys::ResetRow) return V2{0,bottom};
     if (row==Keys::BackRow) return V2{2,bottom};

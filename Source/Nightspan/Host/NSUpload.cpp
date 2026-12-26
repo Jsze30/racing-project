@@ -97,20 +97,18 @@ public:
         check(IsInGameThread());
         if (wetness == roadWetness) return;
         static const FName parameter(TEXT("RoadWetness"));
-        for (Surface surface : {Surface::Asphalt, Surface::Marking, Surface::Concrete})
-            if (auto* instance = shared(surface)) instance->SetScalarParameterValue(parameter, wetness);
+        for (Surface surface : {Surface::Asphalt, Surface::Marking, Surface::Concrete, Surface::Wall}) {
+            auto& material = materials[int32(surface)];
+            if (!material) continue;
+            auto* instance = Cast<UMaterialInstanceDynamic>(material.Get());
+            if (!instance) {
+                instance = UMaterialInstanceDynamic::Create(material.Get(), owner);
+                if (!ensure(instance)) continue;
+                material.Reset(instance);
+            }
+            instance->SetScalarParameterValue(parameter, wetness);
+        }
         roadWetness = wetness;
-    }
-
-    UMaterialInstanceDynamic* shared(Surface surface) override {
-        check(IsInGameThread());
-        auto& material = materials[int32(surface)];
-        if (!material) return nullptr;
-        auto* instance = Cast<UMaterialInstanceDynamic>(material.Get());
-        if (instance) return instance;
-        instance = UMaterialInstanceDynamic::Create(material.Get(), owner);
-        if (ensure(instance)) material.Reset(instance);
-        return instance;
     }
 
     template <class Component>

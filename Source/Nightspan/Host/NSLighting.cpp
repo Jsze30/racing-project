@@ -8,6 +8,7 @@
 #include "Components/PointLightComponent.h"
 #include "Components/PostProcessComponent.h"
 #include "Components/RectLightComponent.h"
+#include "Components/SceneCaptureComponentCube.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Engine/Scene.h"
@@ -169,9 +170,9 @@ UPostProcessComponent* film(AActor* owner, UCameraComponent* camera) {
     p.bOverride_AmbientOcclusionRadius = true;
     p.AmbientOcclusionRadius = 85;
     p.bOverride_AmbientOcclusionQuality = true;
-    // What hides the sky from a surface dims neither its own light nor what the street throws back.
+    // Things that nearly touch also shade the light that the street throws back. See HiddenShare.
     p.bOverride_AmbientOcclusionStaticFraction = true;
-    p.AmbientOcclusionStaticFraction = 0;
+    p.AmbientOcclusionStaticFraction = HiddenShare;
     p.bOverride_MotionBlurAmount = true;
     p.bOverride_MotionBlurMax = true;
     p.bOverride_MotionBlurTargetFPS = true;
@@ -189,6 +190,7 @@ class CityLight {
     TFuture<std::vector<Surroundings::Brick>> pass;
     std::array<UVolumeTexture*, 3> textures{};
     bool near = false;
+    float sunny = 1;
 
     void upload(std::vector<Surroundings::Brick> bricks) {
         std::array<FTextureResource*, 3> to{};
@@ -218,10 +220,14 @@ public:
         for (std::size_t i = 0; i < textures.size(); ++i) {
             textures[i] = LoadObject<UVolumeTexture>(nullptr,*FString::Printf(TEXT("/Game/Generated/T_NS_%s.T_NS_%s"),names[i],names[i]));
             if (!textures[i]) UE_LOG(LogTemp,Error,TEXT("Missing Nightspan light texture %s"),names[i]);
+#if WITH_EDITOR
+            // Until a texture is built, the editor shows a smaller one in its place.
+            if (textures[i]) textures[i]->BlockOnAnyAsyncBuild();
+#endif
         }
     }
 
-    void update(V3 eye, const SkyLight& light, std::span<const std::shared_ptr<const LitTile>> tiles) {
+    void update(V3 eye, const Frame& ahead, const SkyLight& light, std::span<const std::shared_ptr<const LitTile>> tiles) {
         if (!textures[0] || !textures[1] || !textures[2]) {
             near = true;
             return;
@@ -232,11 +238,13 @@ public:
             near = grid->settled(100);
         }
         // Nothing else works on the grid now.
+        sunny = grid->sunlit(ahead,light.sun);
         for (const auto& tile : tiles) grid->show(tile);
         pass = Async(EAsyncExecution::ThreadPool,[grid = grid,eye,light] {return grid->work(eye,light,grid->settled(1e5f) ? .004 : .04);});
     }
 
     bool settled() const { return near; }
+    float sunlit() const { return sunny; } // Share of the road in view.
 };
 
 UDirectionalLightComponent* atmosphere(AActor* owner, USkyLightComponent*& ambient, UExponentialHeightFogComponent*& fog) {
@@ -249,8 +257,6 @@ UDirectionalLightComponent* atmosphere(AActor* owner, USkyLightComponent*& ambie
     ambient->Cubemap = createAmbientCube();
     ambient->bLowerHemisphereIsBlack = false;
     ambient->SetCastShadows(false);
-    ambient->SetIntensity(.68f);
-    ambient->SetLightColor(FLinearColor(.36f,.3f,1.f));
     ambient->RegisterComponent();
 
     // Rays travel away from the crescent at azimuth 24 and elevation 14.
@@ -434,8 +440,7 @@ UPlanarReflectionComponent* streetMirror(AActor* owner) {
     mirror->ExtraFOV = 2;
     mirror->SetShowFlagSettings({
         {TEXT("DynamicShadows"),false}, {TEXT("VolumetricFog"),false},
-        {TEXT("Translucency"),false}, {TEXT("AmbientOcclusion"),false},
-        {TEXT("Fog"),false}, {TEXT("SpotLights"),false}, {TEXT("PointLights"),false}
+        {TEXT("Translucency"),false}, {TEXT("Fog"),false}, {TEXT("SpotLights"),false}, {TEXT("PointLights"),false}
     });
     mirror->SetVisibility(false);
     mirror->RegisterComponent();
@@ -469,6 +474,21 @@ class NightLighting final : public Lighting {
     Fixtures<6, 12> roads;
     Fixtures<4, 10> signs;
     int pictures = 0;
+    USceneCaptureComponentCube* skyMirror = nullptr;
+    FVector filmedSun = FVector::ZeroVector;
+    V2 filmedAir{};
+
+    // Sun and clouds move slowly. Film them again for lacquer and glass once they look different.
+    void filmSky(const FVector& sun, V2 air) {
+        if (!skyMirror) return;
+        const FVector toward = sun.GetSafeNormal();
+        if (pictures > 3 && FVector::DotProduct(toward,filmedSun) > .99997 && len2(air - filmedAir) < .02f*.02f) return;
+        skyMirror->SetWorldLocation(sky->GetComponentLocation());
+        skyMirror->CaptureSceneDeferred();
+        filmedSun = toward;
+        filmedAir = air;
+    }
+    float sunlit = 1; // Road in view that lies in the sun, as the eye has got used to it.
     CityLight city;
 
     void preset(Quality next) {
@@ -479,8 +499,6 @@ class NightLighting final : public Lighting {
             mirror->DestroyComponent();
             mirror = nullptr;
         }
-        key->SetDynamicShadowDistanceMovableLight(high ? 25000.f : 4600.f);
-        key->SetDynamicShadowCascades(high ? 3 : 1);
         fog->SetVolumetricFog(high);
         fog->SetStartDistance(high ? 0.f : 4000.f);
         auto& p = volume->Settings;
@@ -505,6 +523,7 @@ class NightLighting final : public Lighting {
             dome->SetVectorParameterValue(TEXT("Sun"),FLinearColor(sun.X,sun.Y,sun.Z));
             dome->SetVectorParameterValue(TEXT("Air"),FLinearColor(cloud,rain,cycle));
         }
+        filmSky(sun,{cloud,rain});
 
         // The elevated roads pass above the two bores. Select the occupied
         // deck, keeping the actual sun visible through either tunnel mouth.
@@ -515,6 +534,7 @@ class NightLighting final : public Lighting {
         const float depth = cover > 0 ? 0.f : game.city->tunnelDepth(car.p,car.road);
         const float bore = smooth(0,30,depth);
         const float day = game.daylight() * (1.f-bore);
+        setAround(sky,TEXT("Air"),{(1.f-bore) * (1.f-smooth(0,7,cover)) * (1.f-indoors(car.p)),game.weather.wet,0,0});
         const float bright = day * shade * lerp(.38f,1.f,fullDay);
         // The surroundings darken a tunnel by themselves. The world outside only fades once its mouth is out of their reach.
         const float outside = game.daylight() * (1.f-smooth(150,210,depth));
@@ -526,6 +546,9 @@ class NightLighting final : public Lighting {
         const float daylightLux = lerp(53.f,166.f,smooth(.02f,.66f,height)) * direct;
         key->SetWorldRotation(sunlight ? (-sun).Rotation() : FRotator(-14, -156+rotation, 0));
         key->SetCastShadows(high || (sunlight && height > 0));
+        // The moon is too faint for shadows further out to show.
+        key->SetDynamicShadowDistanceMovableLight(!high ? 4600.f : sunlight ? 25000.f : 10000.f);
+        key->SetDynamicShadowCascades(!high ? 1 : sunlight ? 3 : 2);
         key->SetIntensity(moonlight * (1.f-bore) * (1.f-.41f*storm)
                           + daylightLux * (1.f-.915f*storm));
         key->SetTemperature(sunlight ? lerp(5600.f,2800.f,warm*(1.f-storm)) : 9100.f);
@@ -534,8 +557,9 @@ class NightLighting final : public Lighting {
 
         const FLinearColor openSky(.62f,.80f,1.f), stormSky(.72f,.80f,.94f);
         const FLinearColor skyColor = lerp(openSky,stormSky,storm);
-        ambient->SetLightColor(lerp(FLinearColor(.36f,.30f,1.f),skyColor,outside));
-        ambient->SetIntensity(.68f + outside * lerp(.38f,1.f,fullDay) * (17.f - 2.f*storm));
+        // At night a lit city glows back from its sky, so that no wall falls to black.
+        ambient->SetLightColor(lerp(FLinearColor(.72f,.62f,1.f),skyColor,outside));
+        ambient->SetIntensity(1.f + outside * lerp(.38f,1.f,fullDay) * (17.f - 2.f*storm));
 
         const FLinearColor nightFog = high ? FLinearColor(.067f,.064f,.164f) : FLinearColor(.15f,.116f,.29f);
         const FLinearColor noonFog(3.65f,5.45f,8.2f), lowFog(2.1f,.82f,.72f);
@@ -554,9 +578,10 @@ class NightLighting final : public Lighting {
         const float room = indoors(car.p);
         const float shift = std::log2(1.f + 7.f * bright * (1.f-.52f*storm)) * (1.f-.45f*room);
         p.WhiteTemp = lerp(4300.f,6500.f,std::max(day,.6f*room));
-        // The eye opens further in the shade of a street than on a sunlit one.
-        p.AutoExposureMinBrightness = 1.1f + .15f*shift;
-        p.AutoExposureMaxBrightness = 2.2f + .4f*shift;
+        // In stops. The eye opens in the shade of a street and closes on a sunlit one, however much of the other it sees.
+        const float open = sunlight ? sunlit * (1.f-storm) : 0.f;
+        p.AutoExposureMinBrightness = 1.7f + (.7f*open - .05f)*shift;
+        p.AutoExposureMaxBrightness = 2.8f + (.45f*open + .2f)*shift;
         // Light walls fill a room, but the meter looks at its dark floor.
         p.AutoExposureBias = -.5f*room;
         p.FilmToe = lerp(.465f,.40f,sat(shift/3));
@@ -572,6 +597,8 @@ public:
         preset(initial);
         dome = sky->CreateDynamicMaterialInstance(int32(Surface::Sky));
         if (!dome) UE_LOG(LogTemp,Error,TEXT("Missing Nightspan sky material"));
+        skyMirror = createMirror(owner,TEXT("T_NS_SkyMirror"));
+        if (skyMirror) skyMirror->ShowOnlyComponent(sky);
         auto* panel = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Generated/M_NS_Frost.M_NS_Frost"));
         if (panel) {
             frost = UMaterialInstanceDynamic::Create(panel,volume);
@@ -649,10 +676,12 @@ public:
             const bool visible = rehearsal || (game.weather.wet > .04f && lens.p.z > 6.08f && game.player.p.z < 10.f);
             if (mirror->IsVisible() != visible) mirror->SetVisibility(visible);
         }
+        // The limits of the exposure hold at once, so they may only move as fast as an eye.
+        sunlit = FMath::FInterpConstantTo(sunlit,smooth(.3f,.9f,city.sunlit()),dt,.7f);
         const float day = daylight(game,lens.p);
         const auto color = [](FLinearColor c) {return V3{c.R,c.G,c.B};};
         const FVector sun = -key->GetForwardVector();
-        city.update(lens.p,{{float(sun.X),float(sun.Y),float(sun.Z)},
+        city.update(lens.p,pose(lens.p,lens.yaw,game.visible().pitch),{{float(sun.X),float(sun.Y),float(sun.Z)},
             color(FLinearColor::MakeFromColorTemperature(key->Temperature)) * key->Intensity,
             color(ambient->GetLightColor()) * ambient->Intensity,1.f - game.daylight()},tiles);
         // The fleet supplies the player's low beam first. Its cutoff leans with a bike.

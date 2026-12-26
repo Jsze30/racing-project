@@ -71,9 +71,18 @@ Every asphalt vertex carries its lane and its station, so wheel tracks, oil drop
 Mark open ground, junctions and lots with lane 0, where nobody keeps to a line.
 From one map of 128 × 12.8 m come sealed cracks, open cracks, repairs and stains, so nothing repeats within one view of the chase camera.
 Polish both wheel tracks dark and smooth, bleach the stones between them and leave dust toward the curb.
+In front of a junction the drip line widens and the tracks darken over the last 26 m, only on the side that drives toward it.
 The race track keeps the seams of the paver but no wheel tracks, and its groove stays with the racing line.
+Crumbs of rubber drift together above the groove, thickest in the bends.
+Asphalt with a lane carries these two in its finish, where 0.55 to 1 means how long cars wait or how thick the crumbs lie.
+Leave drips of oil in some of the free bays of a lot.
+Up close every other cloud of concrete shows the broad cut of its photo, so that no scratch stands in a row.
+Ring the iron covers with dirt.
+Polish the wheel tracks only while they are dry, and keep wet ground at a roughness of 0.11 or more.
+The engine looks for mirror images with a few coarse steps, so a perfect film would lose the thin lines of neon.
 Lay the runways in slabs of 6.4 m with black rubber in the landing zones and keep asphalt on their shoulders.
 Let the gutter collect sand and leaves at the curb, and after rain water with a sharp edge, in [Slab.ush](../../Source/NightspanEditor/Slab.ush).
+The same shader rubs black tire marks along the face of the curb.
 
 ## Barricades
 

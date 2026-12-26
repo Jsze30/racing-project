@@ -1011,6 +1011,8 @@ void Game::frame(float delta, Controls raw) {
     if (race.active && race.event) handling = race.rules;
     advance(delta, raw);
     handling = mine;
+    // Only hands that drive with a controller feel the road.
+    if (paused() || !raw.pad || raw.tilt || raw.stick || player.overboard || (race.active && race.elapsed < race.launch())) vibration.now = {};
     // What is chosen, typed or waited for on a page goes with it, also when a race begins underneath.
     if (theirs && screen != Screen::Race && screen != Screen::Phone) theirs.reset();
     if (screen != Screen::Room && screen != Screen::Phone) nameEntry.reset();
@@ -1192,6 +1194,7 @@ void Game::advance(float delta, Controls raw) {
             if (rig.cut) lastLens=rig.lens;
             continue;
         }
+        vibration.feel(player, previous);
         followFriends();
         if (!race.active) {
             const int destination = nav.destination;
@@ -1679,6 +1682,11 @@ void Game::action(Action command,const Controls* pedals) {
             return;
         }
         if (!controlsRow(selection)) selection = 0; // The other device has fewer actions.
+        if (selection == Keys::VibrationRow && (command == Action::Confirm || command == Action::Left || command == Action::Right)) {
+            const int next = vibration.strength+(command == Action::Left ? -1 : 1)*Vibration::Step;
+            vibration.strength = command == Action::Confirm && next > Vibration::Most ? 0 : std::clamp(next, 0, Vibration::Most);
+            return;
+        }
         const bool upright = command == Action::Prev || command == Action::Next;
         if (upright || command == Action::Left || command == Action::Right) {
             const float way = command == Action::Next || command == Action::Right ? 1 : -1;

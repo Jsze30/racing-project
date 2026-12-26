@@ -346,7 +346,7 @@ void clearFixtures(Rig& rig, const City& city, const Vehicle& v, V3 pivot, bool 
 
 constexpr float swing = radians(230); // The fastest the lens may turn around a car that was hit.
 
-// After a crash the lens may only pick up speed so fast. What a jump of the boom
+// After any touch the lens may only pick up speed so fast. What a jump of the boom
 // leaves over runs out as a glide, as far as the car stays in sight.
 void glide(Rig& rig, const Vehicle& v, const City& city, V3 seat, float dt) {
     Lens& lens = rig.lens;
@@ -365,7 +365,7 @@ void glide(Rig& rig, const Vehicle& v, const City& city, V3 seat, float dt) {
     float left = 0;
     for (int i = 0; i < 5; ++i) {
         rig.pace[i] = change > most ? lerp(rig.pace[i], step[i], most / change) : step[i];
-        if (rig.shock > 0) rig.slip[i] += rig.pace[i] - step[i];
+        if (rig.shock > 0 || v.clean < 1) rig.slip[i] += rig.pace[i] - step[i];
         spring(rig.slip[i], rig.slipRate[i], 0, 14, dt);
         left += std::abs(rig.slip[i]) + std::abs(rig.slipRate[i]);
     }

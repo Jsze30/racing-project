@@ -1369,26 +1369,40 @@ void rolloverHoops(Geo deck,const Spec& s,float width) {
     }
 }
 
-void carInterior(Geo g,const Spec& s) {
+float cabinFloor(const Spec& s) {return s.model==Model::Alba?-.878f:-.746f;}
+
+// Floor, seats, doors, dashboard and instruments, around the driver's eye.
+void furnishings(Geo g,const Spec& s,float sideWidth) {
     Geo deck=g.local({s.eye.x,0,s.eye.z});
     const bool gt=s.model==Model::Alba;
-    const bool squared=yoke(s);
-    const bool panoramic=trackWheel(s) || splitPower(s) || s.model==Model::Monarch || s.model==Model::Stingray;
-    const float sideWidth=panoramic?s.width*(s.model==Model::Caldera?.328f:.354f)
-                                   :gt?.733f:squared?.614f:.698f;
-    const float floorZ=gt?-.878f:-.746f;
-    windshieldTrim(deck,s,sideWidth);
-    if (s.model==Model::Tern) rolloverHoops(deck,s,sideWidth);
-    hood(deck,s,sideWidth,panoramic);
+    const float floorZ=cabinFloor(s);
     deck.box({gt?-.049f:.145f,0,floorZ},{gt?1.974f:1.21f,2*sideWidth,.044f},suede);
     for (float side : {-1.f,1.f}) {
-        bucketSeat(deck.local({.046f,side*(-s.eye.y),gt?-.68f:-.632f}),s,false);
+        if (side<0 || s.eye.y<-.25f) bucketSeat(deck.local({.046f,side*(-s.eye.y),gt?-.68f:-.632f}),s,false);
         if (gt) bucketSeat(deck.local({-.729f,side*.352f,-.71f}),s,true);
-        doorTrim(deck.local({.094f,side*sideWidth,gt?-.483f:squared?-.471f:-.441f},side*Pi*.5f),s);
+        doorTrim(deck.local({.094f,side*sideWidth,gt?-.483f:yoke(s)?-.471f:-.441f},side*Pi*.5f),s);
     }
     // Pull the dash skin forward below the binnacle to clear the bottom
     // edge of the inclined display, then wrap the ends back to the doors.
     dashSkin(deck.local({.831f,0,0}),s,sideWidth,floorZ);
+    console(deck,s,floorZ);
+    carCluster(g.local(clusterMount(s)),s);
+    column(g.local(columnMount(s)),s);
+}
+
+bool panoramic(const Spec& s) {return trackWheel(s) || splitPower(s) || s.model==Model::Monarch || s.model==Model::Stingray;}
+
+float cabinWidth(const Spec& s) {
+    return panoramic(s)?s.width*(s.model==Model::Caldera?.328f:.354f):s.model==Model::Alba?.733f:yoke(s)?.614f:.698f;
+}
+
+void carInterior(Geo g,const Spec& s) {
+    Geo deck=g.local({s.eye.x,0,s.eye.z});
+    const float sideWidth=cabinWidth(s);
+    windshieldTrim(deck,s,sideWidth);
+    if (s.model==Model::Tern) rolloverHoops(deck,s,sideWidth);
+    hood(deck,s,sideWidth,panoramic(s));
+    furnishings(g,s,sideWidth);
     Geo vent=deck.local({.703f,-s.eye.y,-.307f},.064f,-.285f);
     if (s.model==Model::SVJ || s.model==Model::Parallax || s.model==Model::Caldera) {
         for (float side : {-1.f,1.f})
@@ -1397,11 +1411,7 @@ void carInterior(Geo g,const Spec& s) {
         bezel(vent,{},.301f,.054f,.072f,suede,.005f);
         louvers(vent,.259f,.011f,3,.033f);
     }
-    console(deck,s,floorZ);
-    carCluster(g.local(clusterMount(s)),s);
-    column(g.local(columnMount(s)),s);
 }
-
 
 // Both the control hardware and the rider use this swept grip frame.
 Frame handHold(const Spec& s,float side) {
@@ -2203,6 +2213,34 @@ void cabin(Geo g,const Spec& s) {
     }
 }
 
+void occupied(Geo g,const Spec& s,int finish) {
+    // Some canopies are smaller than the cabin the driver looks out of. Move the seats in there a little.
+    float width=cabinWidth(s);
+    V3 shift{};
+    if (s.model==Model::Caldera) shift={-.17f,.17f,-.10f}, width=.47f;
+    if (s.model==Model::Parallax) shift={-.14f,.03f,-.04f}, width=.58f;
+    if (s.model==Model::Relay) width=.70f;
+    Spec fitted=s;
+    fitted.eye+=shift;
+    furnishings(g,fitted,width);
+    const auto parts=cabinControls(s.model,finish);
+    auto frames=cabinControlFrames({.model=s.model});
+    for (std::size_t i=0;i<parts.size();++i) {
+        frames[i].origin+=shift;
+        g.mesh.append(parts[i],g.local(frames[i]).frame);
+    }
+    Geo driver=g.local(fitted.eye);
+    padded(driver,suit,{{-.62f,-.02f,.13f,.17f},{-.50f,-.05f,.125f,.175f},{-.32f,-.03f,.125f,.19f},
+        {-.21f,-.02f,.105f,.20f},{-.155f,-.03f,.075f,.15f},{-.13f,-.03f,.055f,.07f}},16,.2f);
+    for (float side : {-1.f,1.f}) {
+        const V3 shoulder{-.015f,.175f*side,-.20f};
+        const V3 elbow=frames[side<0?2:4].point({0,0,.277f})-fitted.eye;
+        driver.ellipsoid(shoulder,{.072f,.066f,.066f},suit,10,6);
+        driver.cone(shoulder,elbow,.064f,.05f,suit,10,false);
+    }
+    fullFace(driver.local({-.075f,0,-.028f}),s);
+}
+
 // Local meshes and world frames share the original draw order: wheel, then
 // each glove and its sleeve from left to right. Only the frames change in motion.
 std::array<Mesh,CabinControlCount> cabinControls(Model model,int finish) {
@@ -2211,12 +2249,7 @@ std::array<Mesh,CabinControlCount> cabinControls(Model model,int finish) {
     const bool squared=yoke(s);
     std::array<Mesh,CabinControlCount> parts{steeringControls(s),
         fittedGlove(squared,-1),driverSleeve(),fittedGlove(squared,1),driverSleeve()};
-    if (finish) {
-        const RGB color=paintColor(model,finish);
-        for (auto& part : parts)
-            for (auto& vertex : part.vertices)
-                if (vertex.mat.color==s.color) vertex.mat.color=color;
-    }
+    if (finish) for (auto& part : parts) repaint(part,s.color,paintColor(model,finish));
     return parts;
 }
 
@@ -2336,8 +2369,7 @@ std::array<Mesh,Rider::Parts> riderParts(Model model,int finish) {
         riderArm(in(3+i),in(5+i),s,0,side);
         gauntlet(in(5+i).local(barTurn(s,0).compose(handHold(s,side))),side);
     }
-    if (finish) for (auto& part:parts) for (auto& vertex:part.vertices)
-        if (vertex.mat.color==s.color) vertex.mat.color=paintColor(model,finish);
+    if (finish) for (auto& part:parts) repaint(part,s.color,paintColor(model,finish));
     return parts;
 }
 

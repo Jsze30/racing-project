@@ -10,6 +10,7 @@ class UCameraComponent;
 class UCanvas;
 class UFont;
 class UTextureCube;
+class USceneCaptureComponentCube;
 class UWorld;
 class UObject;
 class ISceneViewExtension;
@@ -43,6 +44,9 @@ TUniquePtr<Lighting> createLighting(AActor* owner,UCameraComponent* camera,Quali
 TUniquePtr<Audio> createAudio(AActor* owner);
 UProceduralMeshComponent* createSky(AActor* owner);
 UTextureCube* createAmbientCube();
+// What lacquer and glass mirror, see Mirror.ush. The camera films only what it is told to show.
+USceneCaptureComponentCube* createMirror(AActor* owner,const TCHAR* target);
+void setAround(UObject* world,FName parameter,FLinearColor value);
 UFont* createFont(UObject* outer);
 void drawCanvas(UCanvas* target,const Canvas& canvas,UFont* font);
 void applyQuality(Quality quality,FIntPoint viewport);

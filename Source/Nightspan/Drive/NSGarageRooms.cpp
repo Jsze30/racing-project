@@ -52,18 +52,17 @@ Mat lamplit(Mat m,const Look& look) {
     return m;
 }
 enum Place {Crown,Kiln,Northline,Highbank,Skyport,Speedway};
-constexpr float grain(const Mat& m) {return m.surface==Surface::Metal ? 2.4f : 3.f;} // Metres to one picture of its texture.
 
 // A flat rectangle seen with read to the right and up above.
 void plate(Geo g,V3 c,V3 read,V3 up,float w,float h,Mat m) {
     const V3 x=read*(.5f*w),y=up*(.5f*h);
-    const V2 u=m.surface==Surface::Plain ? V2{} : V2{dot(c,read),-dot(c,up)}/grain(m),v=V2{w,h}*(.5f/grain(m));
+    const V2 u=m.surface==Surface::Plain ? V2{} : V2{dot(c,read),-dot(c,up)}/sheetSize(m),v=V2{w,h}*(.5f/sheetSize(m));
     g.panel(c-x-y,c-x+y,c+x+y,c+x-y,m,u+V2{-v.x,v.y},u-v,u+V2{v.x,-v.y},u+v);
 }
 void plate(Geo g,V3 c,V3 read,float w,float h,Mat m) {plate(g,c,read,Up,w,h,m);}
 // The triangle under a pitched roof.
 void gable(Geo g,V3 c,V3 read,float half,float rise,Mat m) {
-    const V2 u=V2{dot(c,read),-c.z}/grain(m),v=V2{half,rise}/grain(m);
+    const V2 u=V2{dot(c,read),-c.z}/sheetSize(m),v=V2{half,rise}/sheetSize(m);
     g.panel(c-read*half,c+Up*rise,c+read*half,c+read*half,m,u-V2{v.x,0},u-V2{0,v.y},u+V2{v.x,0},u+V2{v.x,0});
 }
 

@@ -706,7 +706,8 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
             const Breakaway& piece = breakaway(hit.prop->fixture);
             if (closing >= piece.hold) {
                 wall.start = wall.end = hit.prop->base;
-                wall.invMass = 1.f / piece.mass;
+                // A motorcycle is so light that a lamp would stop it. It takes no more speed from one than from a car.
+                wall.invMass = (first == 0 && spec(v.model).bike ? 1500.f * a.invMass : 1.f) / piece.mass;
                 resolveImpact(a, wall, hit, v, true, dt);
                 broken->push_back({*hit.prop, unit(wall.velocity, -hit.normal), closing, 0});
                 for (auto& body : bodies) body.swept = false;

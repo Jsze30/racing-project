@@ -1,5 +1,10 @@
 // Architectural lines on the authored grid. Derivatives belong to the
 // continuous coordinates so a floor seam never changes the filter width.
+#if HOUSING
+const float Housing = 1, Grain = .35 + .8*(Photo.a-.5), Relief = .75, Porosity = 1;
+#else
+const float Housing = 0;
+#endif
 float2 stride = Housing > .5 ? float2(16,12) : float2(40,40);
 float2 uv = WindowUV * stride;
 float2 pix = clamp(fwidth(uv),.00001,2);
@@ -24,6 +29,20 @@ float2 insetEdge = halfSpan - abs(inset - .5);
 float reveal = saturate(.5+min(insetEdge.x/pix.x,insetEdge.y/pix.y));
 float cavity = lerp(1.,.28 + .72*reveal,nearView);
 float detail = 1 - smoothstep(.023,.15,max(pix.x,pix.y));
+#if HOUSING
+// Panes stand 17 cm behind the wall in frames of their own. A bay is 3 m wide and 3.3 m high.
+float2 Bay = float2(3,3.3);
+float2 pane = bay + .17*eye/Bay;
+float2 rim = (halfSpan - abs(pane-.5))*Bay;
+float grain = max(pix.x*Bay.x,pix.y*Bay.y);
+float opening = inside.x*inside.y;
+float set = saturate(.5+min(rim.x,rim.y)/grain);
+float rails = 1 - saturate(.5+(min(min(rim.x,rim.y)-.055,abs(pane.x-.5)*Bay.x-.04))/grain);
+float recess = opening*(1-set)*nearView;
+float sash = opening*set*rails*nearView;
+aperture = lerp(aperture,opening*set*(1-rails),nearView);
+cavity = 1;
+#endif
 // The head, sill and shadow return are separate from the glass. A
 // shallow rebate keeps them directional even when the sun moves.
 float upper = halfSpan.y + bay.y - .5;
@@ -33,6 +52,12 @@ float sill = saturate((.018 - abs(lower + .012))/pix.y+.5) * fade.y;
 float header = 1 - smoothstep(.005,.10,upper);
 float jamb = saturate((.017 - abs(halfSpan.x-f.x+.008))/pix.x+.5) * fade.x;
 float flange = saturate((.006-abs(f.x-midWidth+.008))/pix.x+.5)*fade.x;
+#if HOUSING
+jamb *= 1-nearView;
+flange *= 1-nearView;
+upper = lerp(upper,halfSpan.y+pane.y-.5,nearView);
+header = 1 - smoothstep(.005,.13,upper);
+#endif
 float trim = saturate(sill + (jamb + flange) * yPane);
 float shade = 1 - .56 * header * fade.y;
 
@@ -42,21 +67,52 @@ float fresnel = pow(1 - saturate(abs(ToEye.z)),4);
 float tintShift = lerp(1.,.87 + .28*seed.x,nearView);
 float3 glass = float3(.030,.066,.091) * (1 + .57 * saturate(-ToEye.y + .22) + .64*fresnel);
 glass *= tintShift * cavity * shade;
+// Blinds and curtains, which by day are the brightest thing in a window. From afar only their share counts.
+float blindTop = (.12 + .62*seed.y) * step(.45, seed.z);
+#if HOUSING
+inset = pane;
+#endif
+float blind = saturate((blindTop - inset.y)/pix.y+.5);
+float slat = saturate((.14-abs(frac(inset.y*16)-.5))/(16*pix.y)+.5);
+#if HOUSING
+// Whoever has no blind has curtains, drawn more or less.
+float fold = step(seed.z,.45)*saturate((abs(pane.x-.5)/halfSpan.x-.95+.75*seed.y*seed.y)*halfSpan.x/pix.x+.5);
+slat = lerp(slat,.5+.5*sin(130*pane.x+9*seed.x),fold);
+blind = max(blind,fold);
+// Behind them lies a room, of which the street sees most of all the ceiling.
+float2 Room = float2(1.46,1.52), spot = (pane-.5)*Bay;
+float2 reach = (Room-sign(eye)*spot)/max(abs(eye),.001);
+float deep = 2.6+1.6*seed.y;
+float far = min(deep,min(reach.x,reach.y));
+float2 end = spot+far*eye;
+float side = step(far,deep-.001);
+float face = lerp(.72 - .3*saturate((.38-abs(end.x-1.6*(seed.x-.5)))/(grain*(1+far))+.5)*step(-.55,end.y)*detail,
+                  lerp(eye.y<0 ? .95 : .3,.52,step(reach.x,reach.y)),side);
+glass += lerp(float3(.17,.15,.13),float3(.12,.14,.155),seed.x)*face*exp(-.42*far)*shade*nearView;
+#endif
+float3 cloth = lerp(float3(.44,.41,.35),float3(.30,.33,.36),seed.x) * (1 - .22*slat*detail) * cavity * shade;
+glass = lerp(glass, cloth, lerp(.2, blind, nearView) * (.4 + .3*Housing));
 float3 frame = float3(.074,.098,.130) * (.78 + Grain * .68);
-// The photographed piers are veined marble. Lay courses of brick in their mean color instead,
-// each brick a little lighter or darker, until the joints get finer than a pixel.
-float2 course = uv * float2(8,24);
-course.x += .5 * fmod(floor(course.y),2);
-float2 brick = floor(course), joint = abs(frac(course)-.5);
-float2 seam = saturate((joint - float2(.47,.42)) / (pix*float2(8,24)) + .5);
-float laid = 1 - smoothstep(.25,.75,pix.y*24);
-float fired = frac(sin(dot(brick,float2(12.9898,78.233)))*43758.5453);
-float3 clay = float3(.328,.274,.185) * (.8 + .72*dot(Fabric,float3(.2126,.7152,.0722)));
-clay *= 1 + laid * ((fired-.5)*.30 - .34*max(seam.x,seam.y));
-float3 masonry = clamp(clay * .97 + .055,.045,.68);
-float3 casing = lerp(frame,masonry,Housing);
+#if HOUSING
+float3 casing = Tint * lerp(Walls[Cover].rgb,1,.12) * Photo.rgb * 4.2 * Dirt;
+// Water leaves a sill at both ends and washes its soot down the pier, some windows more than others.
+float drop = frac(bay.y - .5 - halfSpan.y);
+float2 trail = float2((f.x - halfSpan.x - .022) / .024, drop);
+float soot = exp(-trail.x*trail.x - 4*trail.y) + .55 * step(f.x,halfSpan.x) * exp(-13*trail.y);
+casing *= 1 - fade.x * soot * (.18 + .4*frac(23.7*sin(dot(floor(uv - float2(0,.5+halfSpan.y)),float2(12.99,78.23)))));
+#else
+float3 casing = frame;
+#endif
 casing *= .76 + .32 * Relief;
+#if HOUSING
+// Light reaches the sill, less of it the sides, and hardly any the head. Every second kind of wall has pale frames.
+bool Beside = rim.x < rim.y;
+casing *= lerp(1,Beside ? .62 : pane.y < .5 ? .36 : .95,recess);
+casing = lerp(casing,(Cover%2 ? float3(.050,.055,.060) : float3(.43,.42,.39))*lerp(.55,1,shade),sash);
+casing = lerp(casing,float3(.27,.265,.25),saturate(trim*.78));
+#else
 casing = lerp(casing,float3(.205,.237,.264),saturate(trim*.78));
+#endif
 float3 albedo = lerp(casing, glass, aperture);
 albedo *= 1 - (.33 - .17 * Housing)*slab;
 albedo += float3(.021,.031,.042) * trim;
@@ -67,20 +123,32 @@ WindowFinish = float3(
 float2 bevel = float2(-sign(bay.x-.5)*jamb*.24 + sign(bay.x-.5)*flange*.16,
                        sill*.32 - header*aperture*fade.y*.11);
 float2 slope = FineNormal.xy*lerp(.78,.067,aperture) + bevel;
+#if HOUSING
+slope = lerp(slope,Beside ? float2(-sign(pane.x-.5),0) : float2(0,pane.y < .5 ? 1 : -1),.8*recess);
+WindowFinish.z *= 1-.35*recess;
+#endif
 WindowNormal = normalize(float3(slope,1.0));
 
 // Occupancy comes from the bay averages baked with the building.
 // Use the integrated light below one pixel. Keep rows and columns
 // independent all the way through the transition to the filtered mip.
-float blindTop = (.12 + .62*seed.y) * step(.45, seed.z);
-float blind = saturate((blindTop - inset.y)/pix.y+.5);
-float slat = saturate((.14-abs(frac(inset.y*16)-.5))/(16*pix.y)+.5);
 float edge = min(min(inset.x,1-inset.x),min(inset.y,1-inset.y));
 float backing = .82 + .24*inset.y;
 float lightShelf = saturate((.018-abs(inset.y-.217))/pix.y+.5) * step(.072,edge);
 float railShade = .45 * saturate((inset.y-(.67 + .09*seed.x))/pix.y+.5);
+#if HOUSING
+// A lamp hangs in the middle of the room.
+float3 lamp = float3(end,far)-float3(0,-1.1,1.3);
+backing = .35 + face*2.4/(1+dot(lamp,lamp));
+// Somebody is at home behind every third window. All rooms together give off what the picture from afar shows.
+float home = lerp(1,frac(7.3*seed.x+3.1*seed.y) < .33 ? 2.4 : .3,nearView);
+lightShelf = railShade = 0;
+#endif
 float light = lerp(1.,lerp(backing + lightShelf*1.24 - railShade,.39+.28*slat,blind),detail);
 float3 roomTone = lerp(float3(1.32,1.0,.68),float3(.64,1.02,1.32),seed.x);
+#if HOUSING
+light *= home;
+#endif
 float resolved = RoomPower * aperture * cavity * shade * light;
 float3 closeGlow = resolved * roomTone * 1.19;
 float3 average = IntegratedPower * lerp(float3(1,1,1),roomTone,.51*nearView);

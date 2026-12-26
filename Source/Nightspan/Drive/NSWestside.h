@@ -42,4 +42,5 @@ inline constexpr float CircusRadius=32;
 // The harbour park. Its outline turns to the right all the way around.
 inline constexpr std::array<V2,9> ParkLawn{{{-1436,1905},{-808,1903},{-816,2074},{-1400,2386},{-1470,2417},{-1556,2417},{-1548,2030},{-1497,1963},{-1470,1930}}};
 inline constexpr V2 Lake{-1246,2076},LakeSize{60,37};
+bool lawn(V2 p,float reach=0); // Grass, with no walk, run-up or water on it and no lane within reach. Buildings do not count.
 } // namespace night::westside

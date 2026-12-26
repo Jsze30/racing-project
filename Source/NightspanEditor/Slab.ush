@@ -1,6 +1,6 @@
 // Concrete that faces the sky: stains, cracks, rain and what the gutter collects. Place is the world in meters.
-// Silt rises from 0 at the edge of the road to 1 at the curb and is 0 everywhere else.
-float Cloud = max(Marks.b, 0.36); // The oil drops stay on the road.
+// Silt rises from 0 at the edge of the road to 1 at the curb, falls again up the face of the curb and is 0 everywhere else.
+float Cloud = max(Marks.b, 0.40); // The oil drops stay on the road.
 float Shade = lerp(1.0, (1.0 + 0.95 * (Cloud - 0.5)) * (1.0 - 0.22 * Marks.g), Level);
 float3 Slab = Base * Shade * (1.0 - 0.42 * Wet * Level);
 float Gloss = Rough * (1.0 - 0.45 * Wet * Level);
@@ -8,7 +8,15 @@ float Bare = 1.0;
 float Drift = Silt + 2.0 * (Cloud - 0.5);
 float Sharp = max(fwidth(Drift), 0.02);
 float Pixel = max(length(ddx(Place)), length(ddy(Place)));
-[branch] if (Silt > 0.004) {
+[branch] if (Silt > 0.004 && Level < 0.5) {
+    // Tires have rubbed along the face of the curb, here for a meter and there not at all.
+    float2 At = dot(Place, float2(0.83, 0.57)) * float2(1.1, 4.3);
+    float2 Knot = floor(At), Way = smoothstep(0.0, 1.0, At - Knot);
+    float4 Dice = frac(sin(float4(Knot, Knot + 1.0) * 12.9898) * 43758.5453);
+    float2 Rubbed = lerp(Dice.xy, Dice.zw, Way);
+    float Smear = smoothstep(0.52, 0.74, 0.65 * Rubbed.x + 0.35 * Rubbed.y) * smoothstep(0.12, 0.35, Silt) * (0.6 + 0.8 * Rough);
+    Slab = lerp(Slab, float3(0.016, 0.016, 0.017), 0.8 * saturate(Smear));
+} else if (Silt > 0.004) {
     float Sand = smoothstep(0.30, 0.62, Drift + 1.6 * (Rough - 0.46));
     Slab = lerp(Slab, float3(0.110, 0.088, 0.062) * lerp(1.0, 0.42, Wet) * (0.7 + 0.6 * Cloud), 0.85 * Sand);
     Gloss = lerp(Gloss, lerp(0.92, 0.5, Wet), Sand);
@@ -16,7 +24,7 @@ float Pixel = max(length(ddx(Place)), length(ddy(Place)));
     // Water stands at the curb and ends in a sharp line.
     float Pool = Wet * saturate(0.5 + (Drift - 0.52) / Sharp);
     Slab *= 1.0 - 0.45 * Pool;
-    Gloss = lerp(Gloss, 0.05, Pool);
+    Gloss = lerp(Gloss, 0.11, Pool); // Any smoother and the engine traces a single coarse ray.
     Bare = 1.0 - Pool;
 
     // Leaves of 6 cm lie where the water left them. From afar only their color remains.

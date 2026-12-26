@@ -13,10 +13,10 @@ constexpr Mat frameMetal{0x26363e,.39f,.58f,0,Surface::Metal};
 constexpr Mat brushed{0xa1adae,.32f,.71f,0,Surface::Metal};
 constexpr Mat stone{0xb7afa0,.64f,0,.02f,Surface::Concrete};
 constexpr Mat basalt{0x48545a,.47f,0,0,Surface::Concrete};
-constexpr Mat soil{0x3d3128,.94f,0,0,Surface::Rock};
+constexpr Mat soil{0x5e4c39,.94f,0,0,Surface::Rock};
 constexpr Mat turf{0x40582f,.86f,0,0,Surface::Rock};
 constexpr Mat sand{0x9c8a62,.9f,0,0,Surface::Concrete};
-constexpr Mat bark{0x70513b,.82f};
+constexpr Mat bark{0x62564b,.82f};
 constexpr Mat dark{0x14191d,.72f};
 constexpr Mat white{0xdcdfdc,.5f,.05f,.05f};
 constexpr Mat netting{0x7d8b94,1,0,.09f,Surface::Shade};
@@ -178,14 +178,14 @@ void tree(Geo g,float height,RGB leaf,bool flowers,Rng rng,int detail) {
         g.leafCluster(top,{crown,crown,height*.29f},0,leaf,rng,1,flowers);
         return;
     }
-    g.cone({0,0,-.1f},fork,.20f,.13f,bark,7,false);
-    g.cone(fork-Up*.05f,top,.13f,.04f,bark,5,false);
+    g.cone({0,0,-.1f},fork,.15f,.10f,bark,7,false);
+    g.cone(fork-Up*.05f,top,.10f,.03f,bark,5,false);
     const float phase=rng.range(0,Tau);
     for (int i=0;i<4;++i) {
         const V2 d=dir(phase+Tau*float(i)/4+rng.range(-.3f,.3f));
-        const V3 start=lerp(fork,top,.17f*float(i)),end{d*(crown*.62f),height*rng.range(.55f,.70f)};
-        g.cone(start,end,.075f,.02f,bark,4,false);
-        g.leafCluster(end,{crown*.64f,crown*.64f,height*.17f},lean,leaf,Rng{rng.next()},i%2,flowers);
+        const V3 start=lerp(fork,top,.17f*float(i)),end{d*(crown*.54f),height*rng.range(.55f,.68f)};
+        g.cone(start,end,.06f,.015f,bark,4,false);
+        g.leafCluster(end,{crown*.70f,crown*.70f,height*.18f},lean,leaf,Rng{rng.next()},i%2,flowers);
     }
     g.leafCluster(top+Up*(height*.09f),{crown*.76f,crown*.76f,height*.20f},lean,leaf,rng,0,flowers);
 }
@@ -196,15 +196,19 @@ void hedge(const Plot& p,V2 a,V2 b,RGB leaf,float height=.92f) {
     Geo g=p.tilted((a+b)*.5f,heading(b-a));
     if (g.fixture({length,.66f},height) || p.detail>=2) return;
     const Mat core{mixColor(leaf,0x18251a,.66f),.92f,0,.02f};
-    block(g,{0,0,-.04f},{length-.12f,.46f,height*(p.detail ? .92f : .66f)},core);
+    block(g,{0,0,-.04f},{length-.12f,p.detail ? .46f : .28f,height*(p.detail ? .92f : .60f)},core);
     if (p.detail) return;
     const RGB tone=mixColor(leaf,0xffffff,.62f);
-    const int clumps=std::max(2,int(length/.95f));
+    const int clumps=std::max(2,int(length/.80f));
     const float pitch=length/float(clumps);
-    for (int i=0;i<clumps;++i) {
-        const float x=-.5f*length+pitch*(float(i)+.5f);
-        g.bough({x,.27f,height*.55f},{pitch*.70f,0,0},{0,-.10f,height*.53f},Picture::Shrub+i%2,tone);
-        g.bough({x+pitch*.2f,-.27f,height*.55f},{-pitch*.70f,0,0},{0,.10f,height*.53f},Picture::Shrub+(i+1)%2,tone);
+    Rng rng{std::uint32_t(clumps)*0x9e37u+std::uint32_t(std::lround(8*std::abs(a.x+3*a.y)))};
+    // Leaves of both faces and across the top reach into each other, so the hedge ends in twigs and not in lobes.
+    for (int i=0;i<clumps;++i) for (int face:{-1,0,1}) {
+        const float x=-.5f*length+pitch*(float(i)+(face ? .5f : rng.range(.25f,.75f)));
+        const float top=height*(face ? rng.range(.94f,1.10f) : rng.range(1.02f,1.18f));
+        plantSheet(g,{x,.30f*float(face),-.06f},{x+rng.range(-.06f,.06f),.17f*float(face),top},
+                   face ? V3{(rng.index(2) ? .5f : -.5f)*std::min(1.9f*pitch,length*.5f),0,0} : V3{rng.range(-.25f,.25f),.24f,0},
+                   Picture::Shrub+rng.index(2),tint(tone,rng.range(.88f,1.10f)));
     }
 }
 
@@ -544,7 +548,7 @@ void goal(Geo g,float width,int detail) { // On the goal line, +X into the pitch
 
 void stand(Geo g,float length,RGB cloth,RGB glow,int detail) { // Rows look towards +X.
     if (g.fixture({3.2f,length},2.f)) return;
-    const Mat concrete{0x858c8e,.66f,0,.02f,Surface::Concrete},seats{cloth,.6f,0,.08f},light=lit(glow,1.6f);
+    const Mat concrete=laid(Cover::Cast,0x8f8d86,.72f,.02f),seats{cloth,.6f,0,.08f},light=lit(glow,1.6f);
     // The roof leans out over the rows and carries a light along its edge.
     g.quad({-1.7f,-.5f*length-.3f,3.5f},{1.9f,-.5f*length-.3f,4.2f},{1.9f,.5f*length+.3f,4.2f},{-1.7f,.5f*length+.3f,3.5f},{0x2c3a43,.5f,.3f,0,Surface::Metal});
     facePanel(g,{1.91f,0,4.12f},length+.6f,.16f,light);
@@ -1545,7 +1549,7 @@ void workshops(const Plot& p,const Look& k,Rng rng) {
     const float height=p.ceiling-.4f,length=2*p.h.x-1.4f,deep=std::clamp(2*p.h.y-11.f,9.f,14.f),yard=p.h.y-deep*.5f;
     const int units=std::max(1,int(length/5.8f)),first=rng.index(12);
     const float bay=length/float(units);
-    const Mat brick{walls[rng.index(3)],.85f,0,.05f,Surface::Concrete},trim{tint(brick.color,.62f),.8f,0,.03f,Surface::Concrete};
+    const Mat brick=laid(Cover::Brick,walls[rng.index(3)],.85f,.05f),trim=laid(Cover::Plaster,tint(brick.color,.62f),.8f,.03f);
     Geo g=p.at({});
     const bool solid=!g.fixture({length,deep},height);
     for (float s:{-1.f,1.f}) {
@@ -1706,7 +1710,7 @@ void busYard(const Plot& p,const Look& k,Rng rng) {
 void sortingYard(const Plot& p,const Look& k,Rng rng) {
     ground(p,k,{0x6d6f6c,.65f,0,0,Surface::Concrete},false);
     constexpr RGB bales[]{0xb89f78,0x9fb4be,0x7f8a8e,0x9a6a3a,0x4f8f6a,0xc9c4b4};
-    const Mat blocks{0x9a9c96,.8f,0,.03f,Surface::Concrete};
+    const Mat blocks=laid(Cover::Block,0x9a9c96,.8f,.03f);
     for (int i=0;i<4;++i) {
         const Plot c=p.corner(i);
         Rng r{rng.next()};
@@ -1969,7 +1973,7 @@ void bake(Mesh& mesh,std::size_t first,const City& city,const std::vector<Lamp>&
         float gain=1;
         switch (v.mat.surface) {
         case Surface::Plain: gain=1/3.6f; break; // The city material multiplies its glow.
-        case Surface::Concrete: case Surface::Metal: case Surface::Paint: case Surface::Rubber: case Surface::Foliage: case Surface::Rock: break;
+        case Surface::Concrete: case Surface::Wall: case Surface::Metal: case Surface::Paint: case Surface::Rubber: case Surface::Foliage: case Surface::Rock: break;
         default: continue;
         }
         const V3 n=unit(v.n,Up);

@@ -324,8 +324,9 @@ void beginFlight(Vehicle& v,const Vehicle& previous,const City& city) {
         city.driveHeight(v.p,city.sample(v.p,v.road),&slope);
         bank=-std::atan(dot(slope,right(dir(v.yaw))));
     }
-    const bool tipped=std::abs(v.pitch)>radians(s.bike ? 48.f : 32.f) ||
-                      std::abs(v.roll-bank)>radians(s.bike ? 68.f : 31.f);
+    // A rider catches a motorcycle at any angle, unless its tail comes round in a drift.
+    const bool tipped=s.bike ? v.driftTime>0 && std::abs(v.roll-bank)>radians(68.f)
+                             : std::abs(v.pitch)>radians(32.f) || std::abs(v.roll-bank)>radians(31.f);
     if (tipped) {
         startTumble(v);
         return;

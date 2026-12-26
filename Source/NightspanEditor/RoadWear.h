@@ -116,12 +116,13 @@ inline std::vector<std::uint8_t> roadWear() {
         float tone = .5f + .62f * (cloud - .5f) + .42f * (streak - .5f);
         const float px = at.x / length * 512, py = at.y / across * 52;
         const int ci = int(std::floor(px)), cj = int(std::floor(py));
+        const float fray = .26f * (noise(at, 1500, 150, 47) - .5f);
         for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) {
             const std::uint32_t bits = cell(ci + dx, cj + dy, 512, 52, 46);
             if (bits % 100 > 16) continue;
             const V2 center{ci + dx + float(bits >> 8 & 1023u) / 1023, cj + dy + float(bits >> 18 & 1023u) / 1023};
             const float radius = .1f + .34f * float(bits >> 28) / 15;
-            tone -= .30f * night::smooth(radius, radius * .35f, night::len(V2{px, py} - center));
+            tone -= .30f * night::smooth(radius * 1.15f, radius * .1f, night::len(V2{px, py} - center) + fray);
         }
         const auto byte = [](float v) { return std::uint8_t(255 * night::sat(v) + .5f); };
         texels[4 * i] = byte(tar[i]);

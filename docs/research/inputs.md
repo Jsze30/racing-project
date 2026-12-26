@@ -79,8 +79,10 @@ Each key below uses the [`EKeys::` prefix](https://dev.epicgames.com/documentati
 - Anchor speed and gear inside the lower safe margin and show directions only while routing.
   Use a [Shortest Side DPI curve](https://dev.epicgames.com/documentation/en-us/unreal-engine/dpi-scaling-in-unreal-engine) plus adjustable text size, keeping HUD scale independent of scene resolution.
   Check that the longest district name clears the instruments at 1280×720 and stays inside the safe area on taller Mac displays.
-- [Apple supports pairing](https://support.apple.com/en-us/111099) Xbox and PlayStation pads, but [UE force feedback](https://dev.epicgames.com/documentation/en-us/unreal-engine/force-feedback-in-unreal-engine) on each Mac connection remains unverified.
-  Gate short curb and slip pulses through [`ClientPlayForceFeedback` and `ClientStopForceFeedback`](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/APlayerController) with an off switch and visible wheel slip cues.
+- [Apple supports pairing](https://support.apple.com/en-us/111099) Xbox and PlayStation pads, and UE 5.9 plays [force feedback](https://dev.epicgames.com/documentation/en-us/unreal-engine/force-feedback-in-unreal-engine) on them with Core Haptics, one player for each handle.
+  Send it through [`PlayDynamicForceFeedback`](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/APlayerController) in every picture, because `APlayerController` writes its own values each tick.
+  Its first call with a controller starts the haptic engine, and those zeros let that happen before the first crash.
+  One vibration ends after 30 s, so leave one picture without any after 25 s.
   Verify simultaneous trigger travel, reconnect and rumble separately over USB and Bluetooth in packaged builds at 30 and 60 FPS.
 
 Study [SDL's separate handle and trigger checks](https://github.com/libsdl-org/SDL/blob/1c9049e0e89b8492e4d90af4fe588eef1250c393/src/joystick/apple/SDL_mfijoystick.m#L924-L932) against [Apple's supported localities](https://developer.apple.com/documentation/gamecontroller/gcdevicehaptics/supportedlocalities).

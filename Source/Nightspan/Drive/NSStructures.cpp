@@ -2,14 +2,14 @@
 
 namespace night {
 namespace {
-constexpr Mat concrete{0x93999b,.72f,0,0,Surface::Concrete};
-constexpr Mat soffit{0x505d68,.8f,0,0,Surface::Concrete};
-constexpr Mat fascia{0x697982,.56f,0,0,Surface::Concrete};
+constexpr Mat concrete=laid(Cover::Cast,0xa8a297,.76f);
+constexpr Mat soffit=laid(Cover::Cast,0x6d685f,.82f);
+constexpr Mat fascia=laid(Cover::Cast,0x89857b,.7f);
 constexpr Mat guard=steel(0xa2adb4,.39f);
 constexpr Mat bearing=steel(0x343f4d,.46f);
 constexpr Mat enamel{0x244453,.37f,.36f};
-constexpr Mat towerStone{0x85c9ed,.55f,0,.77f,Surface::Concrete};
-constexpr Mat towerShadow{0x557fa7,.61f,0,.38f,Surface::Concrete};
+constexpr Mat towerStone=laid(Cover::Cast,0x85c9ed,.55f,.77f);
+constexpr Mat towerShadow=laid(Cover::Cast,0x557fa7,.61f,.38f);
 constexpr Mat cable{0xa7c9de,.39f,.32f};
 constexpr RGB channelBlue=0x38deff;
 constexpr RGB kilnAmber=0xff8a37;
@@ -1499,7 +1499,7 @@ void retainingWall(Geo g,const Road& r,float a,float b,float side,V3 p,V3 q,V3 r
     const int lifts=int((cutHead+.057f-std::min(sill.x,sill.y))/liftHeight);
     for (int i=lifts;i>0;--i) {
         const float z=cutHead-i*liftHeight;
-        const Mat pour=i%2 ? Mat{0x858e8d,.76f,0,0,Surface::Concrete} : concrete;
+        const Mat pour=i%2 ? laid(Cover::Cast,0x9a9488,.78f) : concrete;
         course(face,{std::max(sill.x,z),std::max(sill.y,z)},pour);
         course(face,{std::max(sill.x,z+.057f),std::max(sill.y,z+.057f)},soffit);
     }

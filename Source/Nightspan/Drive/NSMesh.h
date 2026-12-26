@@ -10,6 +10,7 @@ enum class Surface : std::uint8_t {
     Plain, Asphalt, Concrete, FacadeA, FacadeB, Metal, Marking,
     Glass, Water, Letters, Paint, Rubber, Spill, Sky, Display, Shade, Interior, Foliage, Rock,
     Pane, // Glass one can look through, from the outside only. Shelter says how much it darkens what is behind.
+    Wall, // A photographed wall. Shelter names its Cover.
     Count
 };
 using RGB=std::uint32_t;
@@ -25,7 +26,11 @@ struct Mat {
 constexpr Mat lit(RGB color,float power=3){return Mat{color,.35f,.05f,power};}
 constexpr Mat steel(RGB color=0x657181,float rough=.33f){return Mat{color,rough,.77f};}
 constexpr Mat glass(RGB color=0x193042,float metal=.52f){return Mat{color,.12f,metal,0,Surface::Glass};}
-constexpr Mat lacquer(RGB color){return Mat{color,.19f,.58f,0,Surface::Paint};}
+// White and yellow are solid enamel, dark colors carry the most metal flake.
+constexpr Mat lacquer(RGB color){
+    const float light=(.21f*float(color>>16)+.72f*float(color>>8&255)+.07f*float(color&255))/255;
+    return Mat{color,.19f,.89f-.87f*light,0,Surface::Paint};
+}
 constexpr Mat rubber(RGB color=0x191c21){return Mat{color,.78f,0,0,Surface::Rubber};}
 // Smoke, flames and white water. Body says how much is there, from 1 in the thick of it to 0 at the rim, and tear is
 // the share that noise bites off. A negative tear is for what lies flat on a surface. Without one it would melt into it.
@@ -35,9 +40,35 @@ constexpr Mat torn(RGB color,float light,float opacity,float body,float tear) {
     m.shelter=std::uint8_t(255*sat(opacity));
     return m;
 }
+// What houses are clad with, one layer each in the texture of the walls.
+enum class Cover : std::uint8_t {OldBrick, Brick, PaintedBrick, Block, Stone, Tile, Plaster, Cast, Sheet, Count};
+struct CoverLook {float size; RGB color;}; // Meters to one picture, and the mean color of what was photographed.
+inline constexpr CoverLook CoverLooks[]={{2.4f,0x89715b},{1.2f,0xa17b64},{1.2f,0xddd7d4},{1.8f,0x868686},{3.6f,0xd3cbc3},
+                                         {1.8f,0xd2dee1},{3.f,0xbebfbb},{4.8f,0x908c86},{2.4f,0x9a9b9e}};
+static_assert(std::size(CoverLooks)==std::size_t(Cover::Count));
+constexpr Mat faced(Cover cover,RGB color,float rough=.86f,float metal=0) {
+    Mat m{color,rough,metal,0,Surface::Wall};
+    m.shelter=std::uint8_t(cover);
+    return m;
+}
+// A finish whose picture lies over the world and not between the corners of each box.
+constexpr std::uint8_t Laid=16;
+constexpr Mat laid(Cover cover,RGB color,float rough,float glow=0) {
+    Mat m=faced(cover,color,rough);
+    m.glow=glow;
+    m.shelter|=Laid;
+    return m;
+}
+// How many meters one picture of a finish spans. Four rows of metal sheets make 60 cm each.
+constexpr float sheetSize(const Mat& finish) {
+    return finish.surface==Surface::Wall ? CoverLooks[finish.shelter%Laid].size : finish.surface==Surface::Metal ? 2.4f : 3.f;
+}
 // The light around the driver is known on a grid of this many points across and up, this many meters apart.
 inline constexpr int LightAcross=128,LightUp=32;
 inline constexpr float LightStep=4;
+// The engine dims whatever an opaque surface sends out by this share of what the material and the picture say is hidden.
+// The materials make up for their own part, so that only what nearly touches in the picture shades the light from the street.
+inline constexpr float HiddenShare=.8f;
 RGB tint(RGB color,float amount);
 RGB mixColor(RGB a,RGB b,float t);
 
@@ -172,12 +203,22 @@ void westsideMotion(Mesh& out,V3 observer,double time,int detail); // The turnin
 void quayLamp(Geo g,int detail); // The arm reaches out along -Y.
 void gardenBench(Geo g,Zone zone,Rng rng,int detail); // 8.4 m along X, planted at both ends. The street's people come and wait here.
 // A fir on open ground. The pass asks for its own number of whorls and a root down to the hillside.
+void plantSheet(Geo g,V3 foot,V3 peak,V3 across,int image,RGB color); // A whole picture of a plant, upright on its foot.
 void fir(Geo g,V3 base,float h,int detail,Rng& source,int passLayers=0,float drop=0);
 // Grass or a bush that reaches `size` to every side. Nothing to hit.
 void clump(Geo g,V3 foot,float size,int image,Rng& rng,int detail);
 void broadleaf(Geo g,float h,Rng rng,int detail,RGB leaf,bool flowering=false); // A park tree, rooted at the origin.
 void greenGeometry(Tile& out,const City& city,const Lot& lot,int detail);
 void nightBus(Geo g,unsigned seed,int detail); // Its nose at the origin, 8.2 m long and 4.25 m tall at most.
+enum class Load : std::uint8_t { Box, Curtain, Cold, Tank, Flat };
+void semiTrailer(Geo g,Load load,RGB color,std::string_view name,unsigned seed,int detail); // From its doors at -9 m to its nose at 4.6 m.
+void truckCab(Geo g,RGB color,unsigned seed,bool coupled,int detail); // From 5.16 m to its nose at 7.34 m, with a tractor's frame and rear wheels when it is coupled.
+// The vehicles of the apron, their noses along +x.
+void fuelTruck(Geo g,int detail);
+void stairTruck(Geo g,int detail);
+void beltLoader(Geo g,int detail);
+void generatorCart(Geo g,int detail);
+void tug(Geo g,int detail); // Low and electric. Heavy, so a car stops against it.
 void mural(Geo g,float width,float height,unsigned seed,int detail); // Painted on a wall, seen from +X, its foot at the origin.
 void worksGeometry(Tile& out,const City& city,const Lot& lot,int detail);
 void eastsideMotion(Mesh& out,const City& city,V3 observer,double time,int detail,float daylight); // Steam and the yard cranes at work.
@@ -190,7 +231,8 @@ void hull(Geo g,std::span<const Rib> ribs,float keel,Mat paint,Mat deck);
 void quayCrane(Geo g,int index,int detail); // As on the Kiln Lift. The boom reaches 45 m along +Y, raised for index 0.
 // Returns the number of forecourt fixtures at the start of this placement pass.
 std::size_t streetProps(Tile& out,const City& city,const Cell& cell,int detail);
-Mat airfieldTurf(V2 p); // Ground color of the Skyport's grass.
+inline constexpr Mat MownGrass{0x41502f,.86f,0,0,Surface::Rock}; // The ground material adds dry and lush patches.
+bool airfieldGrass(const City& city,V2 p,float reach=0); // Whether the Skyport's grass grows here, this far from any paving.
 // Mown grass close to the driver. The turf's own color carries the distance. `grows` tells
 // whether there is grass at a point, and the height it stands at.
 void grass(Geo g,const Cell& cell,int tufts,const std::function<bool(V2,float&)>& grows);
@@ -268,6 +310,7 @@ void deform(Mesh& mesh,const Spec& s,const Damage& damage,const Frame* world=nul
 void missionS(Geo g,const Spec& s,Mesh* hood=nullptr);
 void svj(Geo g,const Spec& s,Mesh* hood=nullptr);
 void cabin(Geo g,const Spec& s);
+void occupied(Geo g,const Spec& s,int finish); // The same car as one sees it through the windows, with somebody at the wheel.
 void liveCabin(Geo g,const Vehicle& v,bool cockpit);
 // Wheel, left glove and sleeve, right glove and sleeve. Bikes share the bar pose.
 constexpr std::size_t CabinControlCount=5;
@@ -321,6 +364,7 @@ void trafficOptics(Geo g,const TrafficCar& car,double time);
 void trafficSpray(Mesh& out,const City& city,const TrafficCar& car,const Frame& frame,const Frame& eye,float fade,float wet,double time,float daylight);
 void trafficLights(std::vector<Lamp>& lamps,const TrafficCar& car,const Frame& frame,float fade,bool paired);
 
+void repaint(Mesh& mesh,RGB from,RGB to); // In another enamel.
 struct FleetMesh {
     Mesh body,cockpit;
     Mesh rider; // On a motorcycle, apart from the jacket and arms that move with the bars.
@@ -334,6 +378,7 @@ RGB paintColor(Model model,int finish);
 FleetMesh vehicleMesh(Model model,int finish=0,Mesh* hood=nullptr);
 Frame wheelCarrier(const Vehicle& vehicle,int wheelIndex);
 Frame wheelFrame(const Vehicle& vehicle,int wheelIndex);
+void contactPatch(Geo g,const City& city,float length,float width,const Vehicle* car=nullptr); // The shade below it, in level body frame.
 // Returns the number of street cars to draw this frame. The renderer keeps parts for each,
 // and only their shade, smoke, spray and light are added here.
 std::size_t movingScene(Tile& out,Mesh& hardware,const City& city,const Vehicle& player,const Traffic& traffic,

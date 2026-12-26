@@ -1605,6 +1605,10 @@ void controlsMenu(Canvas& c, const Game& game) {
         const bool focus=game.selection==row;
         if (row==Keys::ResetRow) {
             menuRow(c,corner,{width,button},"Reset defaults",focus,{},false,row,Action::Select,focus ? game.key(Action::Confirm) : "");
+        } else if (row==Keys::VibrationRow) {
+            const auto value=std::to_string(game.vibration.strength)+"%";
+            menuRow(c,corner,{width,line},"Vibration",focus,value,false,row);
+            for (const Action way:{Action::Left,Action::Right}) c.offer(way,row,"Vibration",value);
         } else if (row==Keys::TransmitterRow) {
             menuRow(c,corner,{width,line},"Transmitter",focus,{},false,row);
         } else if (row==Keys::BackRow) {

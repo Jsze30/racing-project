@@ -1,0 +1,59 @@
+// Shared by the walls and the piers between apartment windows. Every layer of the photographs averages to a third of
+// white, Walls holds what color that was and how many meters one picture spans.
+int Cover = int(Shelter * 255.0 + 0.5);
+bool Laid = Cover >= 16; // Over the world, whatever the corners say.
+Cover = min(Cover & 15, 8);
+float Span = Walls[Cover].w;
+float3 Out = Parameters.TangentToWorld[2];
+float3 Spot = WSHackToFloat(GetWorldPosition(Parameters)) * 0.01;
+bool Steep = abs(Out.z) < 0.7;
+// One of eight directions, so that a picture runs on around a bend.
+float2 Level = Steep ? normalize(round(1.3066 * normalize(Out.xy))) : float2(0.0, Out.z < 0.0 ? 1.0 : -1.0);
+float3 Along = float3(-Level.y, Level.x, 0.0);
+float3 Fall = Steep ? float3(0.0, 0.0, -1.0) : float3(0.0, -1.0, 0.0);
+float2 Run = float2(dot(Spot, Along), dot(Spot, Fall));
+#if HOUSING
+float2 Coord = WindowUV * float2(48.0, 39.6) / Span;
+#else
+if (Laid) Coord = Run / Span;
+#endif
+float4 Photo = SampleWall(WallColor, float3(Coord, Cover));
+float3 FineNormal = UnpackNormalMap(SampleWall(WallBump, float3(Coord, Cover))).xyz;
+
+// Rain runs down and leaves its dirt. The old concrete does that best, so it lies over every wall again, much larger
+// and fixed to the world, and no two houses get the same marks.
+float Stain = 3.0 * SampleWall(WallColor, float3(Run / (Cover == 7 ? float2(4.1, 58.0) : float2(7.3, 12.0)), 7)).g;
+float Dirt = lerp(1.0, Stain, Cover == 5 || Cover == 8 ? 0.3 : Cover == 4 ? 0.45 : 0.65);
+if (Cover == 8) FineNormal.xy *= 2.0; // The waves of the sheet are deeper than the photograph tells.
+if (Cover == 7) {
+    // Large areas of concrete are calmer than the photograph. What one reads from the road are the plates of the
+    // formwork, 1.2 by 2.4 m and no two of one tone, the holes of their ties, and the streaks below each joint.
+    Photo.rgb = lerp(0.333, Photo.rgb, 0.35);
+    float2 Texel = max(fwidth(Run), 0.001);
+    float2 Plate = float2(1.2, 2.4);
+    float2 Number = floor(Run / Plate);
+    float Tone = frac(43.7 * sin(dot(Number, float2(12.99, 78.23))));
+    Dirt = lerp(1.0, min(Stain, 1.1), 0.15 + 0.5 * exp(-3.0 * frac(Run.y / Plate.y))) *
+           (1.0 + 0.12 * (Tone - 0.5) * saturate(0.4 / max(Texel.x, Texel.y)));
+    float2 Edge = (0.5 - abs(frac(Run / Plate) - 0.5)) * Plate;
+    float2 Joint = saturate((0.008 - Edge) / Texel + 0.5) * saturate(0.03 / Texel);
+    float Tie = length(abs(abs(frac(Run / Plate) - 0.5) - float2(0.25, 0.25)) * Plate);
+    float Hole = saturate((0.022 - Tie) / max(Texel.x, Texel.y) + 0.5) * saturate(0.03 / max(Texel.x, Texel.y));
+    Dirt *= 1.0 - 0.4 * max(max(Joint.x, Joint.y), Hole);
+}
+
+#if !HOUSING
+float3 Color = Tint * Photo.rgb * 2.4 * Dirt;
+// Tires and shoes throw the street against the foot of a wall.
+float Height = -Coord.y * Span;
+float Foot = Laid || !Steep ? 0.0 : saturate(1.1 - (Height + 0.7 * (Stain - 1.0)) / 0.7);
+Color = lerp(Color, Color * float3(0.52, 0.48, 0.43), Foot);
+// Only what faces the sky gets soaked.
+float Soaked = Rain * saturate(5.0 * Out.z - 4.0);
+Color *= 1.0 - 0.42 * Soaked;
+Bump = normalize(FineNormal);
+if (Laid) Bump = normalize(mul(Parameters.TangentToWorld, Along * Bump.x + Fall * Bump.y + Out * Bump.z));
+// Joints and pits are darker in every photograph. The sky does not reach their bottom either.
+Finish = float2(saturate((Rough + 0.8 * (Photo.a - 0.5) + 0.1 * Foot) * (1.0 - 0.45 * Soaked)), saturate(0.45 + 1.8 * Photo.g));
+return saturate(Color);
+#endif
