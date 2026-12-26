@@ -558,9 +558,9 @@ public:
         }
         for (const StuntPark& park:StuntParks) {
             add({{park.center,Shelf},park.half*2},shopProjection);
-            // Both gates face east. Keep the straight drive through the gap between sheds.
-            const V2 gate{park.center.x+park.half.x,park.entrance.y};
-            add({{(gate+park.entrance)*.5f,Shelf},{park.entrance.x-gate.x,parkDriveWidth}},1);
+            // The gate is wider than the kerb cut. Keep projecting shop fronts clear of its posts.
+            const V2 edge{park.center.x+park.half.x,park.entrance.y};
+            add({{(edge+park.entrance)*.5f,Shelf},{park.entrance.x-edge.x,2*StuntPark::EntranceHalfWidth}},shopProjection);
         }
         // Keep the street turn and launch lane clear before placing storefronts.
         for (const Jump& jump:Jumps) {

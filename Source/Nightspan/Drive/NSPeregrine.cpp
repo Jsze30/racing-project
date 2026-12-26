@@ -565,8 +565,8 @@ void frontDuct(Geo g,Mat finish,bool outer) {
 }
 
 V3 eye(float u,float v,float d) {
-    float y=lerp(.547f+.024f*v,.843f-.022f*v,u);
-    float z=lerp(.416f+.019f*u,.479f+.077f*smooth(0,.721f,u)-.015f*smooth(.79f,1,u),v);
+    float y=lerp(.532f+.043f*v,.844f-.008f*v,u);
+    float z=lerp(.391f+.039f*u,deck(fore,y).z-.012f,v);
     return fascia(fore,y,z)-V3{d,0,0};
 }
 
@@ -579,15 +579,15 @@ void headlight(Geo g,Mat finish) {
     returns(g,gasket,16,4,[](float u,float v,float d){return eye(u,v,.022f*d);});
     skin(g,glass(0x0d1521,.47f),16,4,[](float u,float v){return eye(u,v,.022f);});
     auto ribbon=[](float u,float v) {
-        float t=.033f+.926f*u;
-        return eye(t,.14f+.688f*smooth(.61f,.96f,u)+.097f*v,.003f);
+        float t=.029f+.937f*u;
+        return eye(t,.109f+.694f*smooth(.859f,.992f,u)+.108f*v,.003f);
     };
     skin(g,lit(0xd2efff,4.1f),26,2,ribbon);
     for (float e : {0.f,1.f})
         skin(g,titanium,26,1,[&](float u,float v){return ribbon(u,e)-V3{.018f*v,0,0};},e==0);
     for (int i=0;i<3;++i) {
-        float y=.644f+.072f*i, z=i==1 ? .512f : (i ? .518f : .484f);
-        float r=i==1 ? .031f : .019f;
+        float y=.641f+.075f*i, z=i==1 ? .512f : (i ? .53f : .465f);
+        float r=i==1 ? .041f : .022f;
         float depth=i==1 ? wrap(fore,y)-2.176f : .006f;
         auto ring=[&](float u,float radius,float d) {
             V2 q=dir(Tau*u)*radius;
@@ -603,14 +603,14 @@ void headlight(Geo g,Mat finish) {
         for (int j=0;j<18;++j)
             g.tri(ring(0,0,depth),ring(j/18.f,r*.53f,.008f),ring((j+1)/18.f,r*.53f,.008f),lit(0xe6f6ff,8));
     }
-    // Outboard position light sweeps back across the crown.
+    // Carry the outer corner of the pocket back over the wheel crown.
     auto slash=[](float u,float v) {
-        float x=lerp(1.845f,2.215f,u);
-        float y=.844f-.037f*u+.037f*std::sin(Pi*u)+(.009f+.037f*u)*v;
+        float x=lerp(1.842f,fore,u);
+        float y=.854f-.135f*u*u+.034f*std::sin(Pi*u)+(.012f+.106f*u)*v;
         return deck(x,y);
     };
     skin(g,weave,18,4,[&](float u,float v){return slash(u,v)+Up*.0025f;});
-    skin(g,lit(0xcce8fa,2.2f),18,2,[&](float u,float v){return slash(.13f+.81f*u,.283f+.31f*v)+Up*.005f;});
+    skin(g,lit(0xcce8fa,2.2f),18,2,[&](float u,float v){return slash(.09f+.91f*u,.69f+.18f*v)+Up*.006f;});
 }
 
 void nose(Geo g,Mat finish) {

@@ -90,6 +90,10 @@ void laneFinish(Geo g,const Road& road,unsigned seed,std::uint32_t p,std::uint32
     auto& vertices=g.mesh.vertices;
     const bool parallel=len2((vertices[u].p-vertices[p].p)-(vertices[r].p-vertices[q].p))==0;
     auto dustAt=[&](float s) {
+        // The left lane is laid in reverse. Tires sweep the verge at a turn.
+        const float side=nearStation<farStation ? 1.f : -1.f;
+        if (road.deck==Deck::Ground) for (const auto& entry:road.driveways)
+            if (entry.launch && entry.side==side && std::abs(s-entry.s)<=entry.width*.5f) return 0.f;
         const float x=s/13.f;
         auto dust=[&](unsigned i) {return Rng{mixBits(seed+i)}.range(.26f,1.f);};
         const unsigned i=unsigned(x);
@@ -427,12 +431,11 @@ void apronFinish(Geo g,V3 p,V3 q,V3 v,V3 u,Mat mat,V2 lo,V2 hi,bool utility,bool
 
 // Walk with the street on the left. The lip, eased nose, scored slabs and
 // outer slope share a section. The back of the walk stays up at curb cuts.
-void curb(Geo g,const City& city,V3 a,V3 b,V3 outA,V3 outB,V3 backA,V3 backB,float hA,float hB,
+void curb(Geo g,const City& city,V3 a,V3 b,V3 outA,V3 outB,V3 backA,V3 backB,V2 runA,V2 runB,float hA,float hB,
           int detail,bool inlet=false,bool approach=false,bool capStart=false,bool capEnd=false,float service=-1,
-          std::span<const V3> cuts={},bool midblock=false) {
+          std::span<const V3> cuts={},bool midblock=false,const Cell* launch=nullptr) {
     const float length=len(b-a);
     if (length<.001f) return;
-    const V2 runA=walkRun(city,a,backA),runB=walkRun(city,b,backB);
     const std::array defaults{V3{0,hA,0},V3{1,hB,0}};
     const auto knots=cuts.empty() ? std::span<const V3>(defaults) : cuts;
     if (g.mesh.layout) {
@@ -453,6 +456,9 @@ void curb(Geo g,const City& city,V3 a,V3 b,V3 outA,V3 outB,V3 backA,V3 backB,flo
     const bool hasWalk=len2((backA-rimA).xy())>.000001f;
     const V3 rearA=hasWalk ? backA+Up*Curb::top : rimA;
     const V3 rearB=hasWalk ? backB+Up*Curb::top : rimB;
+    auto asphalt=[&](V3 p,V3 q,V3 v,V3 u) {
+        g.panel(p,q,v,u,pavement,asphaltUV(*launch,p),asphaltUV(*launch,q),asphaltUV(*launch,v),asphaltUV(*launch,u));
+    };
     constexpr Mat skirt{0x55585a,.7f,0,0,Surface::Concrete};
     const RGB distant=zone==Zone::Lantern ? 0x918780 : zone==Zone::Crown ? 0xa7aaac : 0x979892;
     const bool finishWalk=midblock && len2(runA)>0 && len2(runB)>0;
@@ -473,7 +479,8 @@ void curb(Geo g,const City& city,V3 a,V3 b,V3 outA,V3 outB,V3 backA,V3 backB,flo
                 const V3 u{start.xy()+runA*t,lerp(start.z,zA,fall)};
                 const V3 v{end.xy()+runB*t,lerp(end.z,zB,fall)};
                 const V2 lo{from*slabs,1+last},hi{to*slabs,1+t};
-                if (finishWalk) apronFinish(g,p,q,v,u,finish,lo,hi,last==0,t==1,drain,detail);
+                if (launch) asphalt(p,q,v,u);
+                else if (finishWalk) apronFinish(g,p,q,v,u,finish,lo,hi,last==0,t==1,drain,detail);
                 else g.panel(p,q,v,u,finish,lo,{hi.x,lo.y},hi,{lo.x,hi.y});
                 // A grid break is internal to the apron. Only cap real ends.
                 if (capStart && from==0 && len2(runA)>0) g.quad(p,u,u-Up*.55f,p-Up*.55f,skirt);
@@ -491,6 +498,10 @@ void curb(Geo g,const City& city,V3 a,V3 b,V3 outA,V3 outB,V3 backA,V3 backB,flo
         g.quad(rearA,rearB,backB-Up*.4f,backA-Up*.4f,skirt,{length/2.4f,.23f});
     }
     if (detail==2) {
+        if (launch) {
+            asphalt(a,b,rimB,rimA);
+            return asphalt(rimA,rimB,rearB,rearA);
+        }
         Mat slab{distant,.62f,0,0,Surface::Concrete};
         if (capStart) g.quad(a,rearA,rearA-Up*.55f,a-Up*.55f,skirt);
         if (capEnd) g.quad(rearB,b,b-Up*.55f,rearB-Up*.55f,skirt);
@@ -526,6 +537,17 @@ void curb(Geo g,const City& city,V3 a,V3 b,V3 outA,V3 outB,V3 backA,V3 backB,flo
     const float bevel=detail ? 0.f : .02f;
     const V3 noseA=topA+outA*bevel,noseB=topB+outB*bevel;
     const V3 frontA=topA-Up*bevel,frontB=topB-Up*bevel;
+    if (launch) {
+        // Match the adjoining profile exactly. Shade the shallow channel
+        // and lowered lip as one surface so the bevel doesn't flash white.
+        const auto first=g.mesh.vertices.size();
+        asphalt(a,b,lipB,lipA);
+        asphalt(lipA,lipB,frontB,frontA);
+        if (!detail) asphalt(frontA,frontB,noseB,noseA);
+        asphalt(noseA,noseB,rimB,rimA);
+        for (auto i=first;i<g.mesh.vertices.size();++i) g.mesh.vertices[i].n=Up;
+        return asphalt(rimA,rimB,rearB,rearA);
+    }
     channel(g,a,b,lipA,lipB,frontA,frontB,length,inlet,approach,detail,knots,!cuts.empty());
     auto drop=[&](float x,float h){return Up*(h-lerp(hA,hB,x));};
     if (!detail) curbSections(knots,0,1,[&](float x,float y,float h,float k) {
@@ -713,7 +735,18 @@ std::vector<V3> drivewayCuts(const Road& r,float a,float b,float side,bool dista
     return cuts;
 }
 
-void roadCurb(Geo g,const City& city,const Road& r,const PavingRow& a,const PavingRow& b,float side,
+// Each launch has its own road. Clip to the original stations, even when
+// several straight spans share a single distant paving panel.
+V2 launchCut(const Road& road,float side,float a,float b) {
+    for (const auto& entry:road.driveways) {
+        if (!entry.launch || entry.side!=side) continue;
+        const float lo=std::max(a,entry.s-entry.width*.5f),hi=std::min(b,entry.s+entry.width*.5f);
+        if (lo<hi) return {lo,hi};
+    }
+    return {};
+}
+
+void roadCurb(Geo g,const City& city,const Cell& cell,const Road& r,const PavingRow& a,const PavingRow& b,float side,
               float start,float end,int detail,bool garage,bool stop,bool resume) {
     V3 p=a.at(side),q=b.at(side);
     V3 u=a.outward(side),v=b.outward(side);
@@ -721,23 +754,49 @@ void roadCurb(Geo g,const City& city,const Road& r,const PavingRow& a,const Pavi
     // Street so the two skirts do not overlap or catch a tire.
     // On the opposite side the quay's concrete pad begins at the curb.
     float width=garage ? (side<0 ? .79f : Curb::channel+Curb::nose) : r.edgeRadius()-r.halfWidth;
+    if (side<0) {
+        std::swap(p,q);
+        std::swap(u,v);
+        std::swap(stop,resume);
+    }
     const V3 backP=p+u*width,backQ=q+v*width;
-    const auto [inlet,approach,service]=detail ? std::tuple{false,false,-1.f} :
-                                               curbHardware(r,a,b,side,start,end,garage);
-    const auto cuts=drivewayCuts(r,a.s,b.s,side,detail==2 && !g.mesh.layout);
-    // Clear the entire panel at driveways, painted approaches and launches.
-    const bool midblock=detail<2 && !garage && cityStreet(r) && cuts.empty() &&
-        a.s>=start+wearSetback && b.s<=r.length()-end-wearSetback &&
-        std::none_of(Jumps.begin(),Jumps.end(),[&](const Jump& jump) {
-            const V2 delta=(p.xy()+q.xy())*.5f-jump.toe.xy();
-            const float reach=190.f+4.f+.5f*len(q-p);
-            return len2(delta-jump.direction*clamp(dot(delta,jump.direction),0,jump.length))<=reach*reach;
-        });
+    const V2 runP=walkRun(city,p,backP),runQ=walkRun(city,q,backQ);
+    const V2 cut=g.mesh.layout ? V2{} : launchCut(r,side,a.s-curbEase,b.s+curbEase);
+    const V2 mouth{std::max(a.s,cut.x),std::min(b.s,cut.y)};
+    const bool distant=detail==2 && !g.mesh.layout;
     const std::size_t first=g.mesh.vertices.size();
-    if (side>0) curb(g,city,p,q,u,v,backP,backQ,Curb::rise,Curb::rise,detail,
-                     inlet,approach,resume,stop,service,cuts,midblock);
-    else curb(g,city,q,p,v,u,backQ,backP,Curb::rise,Curb::rise,detail,
-              inlet,approach,stop,resume,service,cuts,midblock);
+    if (mouth.x>=mouth.y) {
+        // A drain or utility lid can straddle a wing in the adjoining panel.
+        const auto [inlet,approach,service]=detail || cut.x<cut.y ? std::tuple{false,false,-1.f} :
+                                                                   curbHardware(r,a,b,side,start,end,garage);
+        const auto cuts=drivewayCuts(r,a.s,b.s,side,distant);
+        // Clear the entire panel at driveways, painted approaches and launches.
+        const bool midblock=detail<2 && !garage && cityStreet(r) && cuts.empty() &&
+            a.s>=start+wearSetback && b.s<=r.length()-end-wearSetback &&
+            std::none_of(Jumps.begin(),Jumps.end(),[&](const Jump& jump) {
+                const V2 delta=(p.xy()+q.xy())*.5f-jump.toe.xy();
+                const float reach=190.f+4.f+.5f*len(q-p);
+                return len2(delta-jump.direction*clamp(dot(delta,jump.direction),0,jump.length))<=reach*reach;
+            });
+        curb(g,city,p,q,u,v,backP,backQ,runP,runQ,Curb::rise,Curb::rise,detail,
+             inlet,approach,resume,stop,service,cuts,midblock);
+    } else {
+        // Interpolate the same four chords and apron runs as the collision
+        // layout. Re-sampling a curved road here would move the cut off them.
+        auto section=[&](float lo,float hi,bool launch) {
+            if (lo>=hi) return;
+            const float x=(side>0 ? lo-a.s : b.s-hi)/(b.s-a.s);
+            const float y=(side>0 ? hi-a.s : b.s-lo)/(b.s-a.s);
+            const float h=launch ? loweredCurb : Curb::rise;
+            const auto wings=launch ? std::vector<V3>{} : drivewayCuts(r,lo,hi,side,distant);
+            curb(g,city,lerp(p,q,x),lerp(p,q,y),lerp(u,v,x),lerp(u,v,y),
+                 lerp(backP,backQ,x),lerp(backP,backQ,y),lerp(runP,runQ,x),lerp(runP,runQ,y),
+                 h,h,detail,false,false,resume && x==0,stop && y==1,-1,wings,false,launch ? &cell : nullptr);
+        };
+        section(a.s,mouth.x,false);
+        section(mouth.x,mouth.y,true);
+        section(mouth.y,b.s,false);
+    }
     for (std::size_t i=first; i<g.mesh.vertices.size(); ++i) g.mesh.vertices[i].mat.shelter=a.shelter;
 }
 
@@ -951,6 +1010,13 @@ void longitudinal(Geo g,const City& city,const Road& r,const PavingRow& a,const 
     city.stripes(r,(a.s+b.s)*.5f,clipped,[&](float offset,bool amber,float on,float period) {
         float left=(offset-Road::stripeHalfWidth)/w,rightLine=(offset+Road::stripeHalfWidth)/w;
         if (!period) {
+            if (!amber) {
+                const V2 mouth=launchCut(r,offset<0 ? -1.f : 1.f,a.s,b.s);
+                if (mouth.x<mouth.y) {
+                    stripe(g,a,b,lo,std::min(mouth.x,hi),left,rightLine,whiteLine,rate,seed);
+                    return stripe(g,a,b,std::max(mouth.y,lo),hi,left,rightLine,whiteLine,rate,seed);
+                }
+            }
             stripe(g,a,b,lo,hi,left,rightLine,amber ? amberLine : whiteLine,rate,seed);
         } else for (float s=std::floor(a.s/period)*period;s<b.s;s+=period)
             stripe(g,a,b,std::max(lo,s),std::min(hi,s+on),left,rightLine,whiteLine,rate,seed);
@@ -1390,7 +1456,7 @@ void intersection(Geo g,const City& city,const Cell& cell,int node,int detail) {
                     }
                     hP=hQ=Curb::rise;
                 }
-                curb(g,city,q,p,outQ,outP,backQ,backP,hQ,hP,detail);
+                curb(g,city,q,p,outQ,outP,backQ,backP,walkRun(city,q,backQ),walkRun(city,p,backP),hQ,hP,detail);
             });
     }
 }
@@ -1484,6 +1550,8 @@ void repairs(Geo g,const Road& road,Span span,const PavingRow& a,const PavingRow
     const float side=garage || rng.index(2) ? 1.f : -1.f;
     const float offset=road.halfWidth-rng.range(.94f,1.36f);
     float mid=(a.s+b.s)*.5f;
+    const V2 mouth=launchCut(road,side,mid-1,mid+1);
+    if (mouth.x<mouth.y) return;
     V3 p=stripPoint(a,b,mid,side*offset/road.halfWidth);
     V3 forward=unit(b.center-a.center);
     V3 up=unit(cross(forward,(b.at(side)-b.center)*side));
@@ -1552,7 +1620,7 @@ void paveSection(Geo g,const City& city,const Cell& cell,Span span,int detail,
             if (hi==r.length() && city.nodes[r.b].roads.size()==2) stop=true;
             if (lo==0 && city.nodes[r.a].roads.size()==2) resume=true;
         }
-        roadCurb(g,city,r,a,b,side,start,end,detail,garage,stop,resume);
+        roadCurb(g,city,cell,r,a,b,side,start,end,detail,garage,stop,resume);
     }
 }
 

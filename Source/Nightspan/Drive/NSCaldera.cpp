@@ -571,27 +571,43 @@ void splitter(Geo g,Mat paint) {
 }
 
 void headlight(Geo g) {
-    auto face = [](float u,float v) {
-        float y=.789f+.312f*(u-.5f)-.023f*(v-.5f);
-        float z=.44f+.047f*(u-.5f)+(.126f-.029f*std::abs(2*u-1))*(v-.5f);
-        float x=2.272f-.127f*(y-.789f)-.286f*(z-.44f)-.053f*smooth(.855f,.96f,y);
-        return V3{x,y,z};
+    auto cover = [](float y,float z) {
+        V3 p=station(fore,y,z);
+        p.x+=.035f-.176f*(z-.44f);
+        return p;
+    };
+    auto face = [&](float u,float v) {
+        float d=u-.5f;
+        float y=.789f+.367f*d-.105f*d*d-.038f*(v-.5f);
+        float z=.44f+.09f*d-.022f*d*d+(.144f-.376f*d*d)*(v-.5f);
+        return cover(y,z);
     };
     skin(g,lens,14,4,[&](float u,float v){return face(u,v)-V3{.014f,0,0};});
     for (int i=0;i<4;i++) {
         auto rim = [&](float t){return i<2?face(t,float(i)):face(float(i-2),t);};
-        skin(g,carbon,12,1,[&](float u,float v){
+        skin(g,carbon,16,1,[&](float u,float v){
             V3 p=rim(u);
             return lerp(p,station(fore,p.y,p.z)-V3{.016f,0,0},v);
         },i==0||i==3);
         skin(g,graphite,16,1,[&](float u,float v){return rim(u)-V3{.014f*v,0,0};},i==1||i==2);
     }
-    // Split light guide wrapped around three projector barrels.
+    // The outer reflector turns around the cheek with the split light guide.
     for (int i=0;i<3;i++) {
-        V3 p=face(.281f+i*.219f,.5f);
-        g.tube(p-V3{.027f,0,0},p,.032f,steel(0x48515a),14);
-        g.tube(p,p+V3{.002f,0,0},.027f,voidBlack,14);
-        g.ellipsoid(p+V3{.003f,0,0},{.009f,.022f,.022f},lit(0xe3f4ff,3.25f),12,5);
+        V3 p=face(.276f+i*.224f,.5f);
+        float radius=i==1 ? .044f : .031f;
+        auto ring=[&](float u,float r,float depth){
+            V2 q=dir(Tau*u)*(radius*r);
+            return cover(p.y+q.x,p.z+q.y)-V3{depth,0,0};
+        };
+        auto bevel=[&](float a,float b,float da,float db,Mat m){
+            skin(g,m,16,1,[&](float u,float v){return ring(u,lerp(a,b,v),lerp(da,db,v));});
+        };
+        bevel(1,.89f,.015f,.002f,graphite);
+        bevel(.89f,.75f,.002f,.004f,alloy);
+        bevel(.75f,.64f,.004f,.01f,voidBlack);
+        bevel(.64f,.47f,.01f,.004f,lit(0x8db5d4,1.2f));
+        for(int j=0;j<16;j++)
+            g.tri(p,ring(j/16.f,.47f,.004f),ring((j+1)/16.f,.47f,.004f),lit(0xe3f4ff,3.25f));
     }
     for(float z : {.061f,.849f})
         skin(g,lit(0xe3f8ff,2.6f),16,1,[&](float u,float v){

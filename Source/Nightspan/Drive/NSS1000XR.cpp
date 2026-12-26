@@ -112,10 +112,11 @@ void front(Geo g,Mat blue) {
                   .036f+.170f*u+.006f*v,
                   .824f+.055f*u+(.199f+.049f*u)*v};
     };
-    const auto lower=[](float u){return .061f+.055f*u+.124f*u*u;};
-    const auto upper=[](float u){return .135f+.51f*u-.135f*u*u+.082f*std::sin(Pi*u);};
+    const auto lower=[](float u){return .061f+.026f*u+.128f*u*u;};
+    const auto upper=[](float u){return .136f+.54f*u-.151f*u*u+.132f*std::sin(Pi*u);};
+    constexpr float inner=.068f,outer=.945f;
     const auto eye=[&](float u,float v){
-        const float t=.117f+.797f*u;
+        const float t=lerp(inner,outer,u);
         return face(t,lerp(lower(u),upper(u),v));
     };
     skin(g,glass(0x0b121a),12,4,eye);
@@ -123,24 +124,32 @@ void front(Geo g,Mat blue) {
         skin(g,trim,12,1,[&](float u,float v){return eye(u,edge)+.012f*v*nose;},edge==0);
         skin(g,trim,4,1,[&](float v,float w){return eye(edge,v)+.012f*w*nose;},edge==1);
         skin(g,blue,4,2,[&](float v,float w){
-            const float u=edge==0?.117f*w:lerp(.914f,1.f,w);
+            const float u=edge==0?inner*w:lerp(outer,1.f,w);
             return face(u,lerp(lower(edge),upper(edge),v))+.012f*nose;
         },true);
     }
     for (bool brow:{false,true}) {
         skin(g,brow?blue:basalt,16,4,[&](float u,float v) {
-            const float t=sat((u-.117f)/.797f);
+            const float t=sat((u-inner)/(outer-inner));
             return face(u,brow?lerp(upper(t),1.f,v):v*lower(t))+.012f*nose;
         });
     }
-    skin(g,ice,10,1,[&](float u,float v){return eye(.038f+.907f*u,.06f+.125f*v)+.005f*nose;});
-    skin(g,ice,2,4,[&](float u,float v){return eye(.885f+.06f*u,.183f+.588f*v)+.005f*nose;});
-    for (float u:{.49f,.738f}) {
-        const V3 lens=eye(u,.565f);
-        const V3 axis=unit(V3{1,.33f+.42f*u,.39f});
-        g.tube(lens-.006f*axis,lens+.005f*axis,.020f,silver,12);
-        g.cone(lens+.005f*axis,lens+.009f*axis,.018f,.015f,basalt,12);
-        g.ellipsoid(lens+.01f*axis,{.012f,.013f,.012f},ice,10,5);
+    skin(g,ice,12,2,[&](float u,float v){return eye(.038f+.91f*u,.055f+.115f*v)+.005f*nose;});
+    skin(g,ice,2,4,[&](float u,float v){return eye(.885f+.063f*u,.17f+.548f*v)+.005f*nose;});
+    // The twin rectangular optics step up outwards under each brow.
+    for (float center:{.36f,.69f}) {
+        const auto projector=[&](float u,float v,float scale,float depth) {
+            const float a=2*u-1,b=2*v-1;
+            const float t=.156f*scale*a*(1-.18f*b*b*b*b);
+            const float h=.56f-.84f*t+.262f*scale*b;
+            return eye(center+t,h)+depth*nose;
+        };
+        skin(g,basalt,8,4,[&](float u,float v){return projector(u,v,1,.003f);});
+        skin(g,silver,8,4,[&](float u,float v){return projector(u,v,.89f,.005f);});
+        skin(g,glass(0x536475),8,4,[&](float u,float v){return projector(u,v,.78f,.006f);});
+        skin(g,ice,8,4,[&](float u,float v) {
+            return projector(u,v,.63f,.007f+.005f*std::sin(Pi*u)*std::sin(Pi*v));
+        });
     }
     const auto rim=[&](float v){return face(1,v)+.012f*nose;};
     const auto back=[](float v){return V3{.511f+.032f*v,.185f-.024f*v,.848f+.256f*v};};

@@ -133,9 +133,8 @@ void transferWarnings(Geo g,V3 a,V3 b) {
     }
 }
 
-// The road owns the first four metres from either gutter, including the
-// dropped walk and its sloping back. Continue the bridge stripes up to it.
-void transferMouth(Geo g,float from,float to,bool entry,int detail) {
+// The far bank retains its straight two-way exit onto Tidemark Drive.
+void transferExit(Geo g,float from,float to,int detail) {
     constexpr float z=Shelf+.007f;
     constexpr float edge=3.1f-railDepth-.54f;
     auto band=[&](float lo,float hi,Mat m) {
@@ -148,11 +147,7 @@ void transferMouth(Geo g,float from,float to,bool entry,int detail) {
         band(side*edge,side*(edge+.17f),chalk);
         band(side*(edge+.17f),side*3.1f,shoulder);
     }
-    if (detail==2) return;
-    Geo paint=g.local({(from+to)*.5f,0,z+.012f});
-    if (!entry) return transferTurns(paint,.85f);
-    paint.quad({-1.65f,-.18f,0},{.1f,-.18f,0},{.1f,.18f,0},{-1.65f,.18f,0},chalk);
-    paint.tri({.1f,-.95f,0},{1.65f,0,0},{.1f,.95f,0},chalk);
+    if (detail<2) transferTurns(g.local({(from+to)*.5f,0,z+.012f}),.85f);
 }
 
 void transferRail(Geo g,V3 a,V3 b,float side,int detail) {
@@ -300,6 +295,96 @@ void transferPier(Tile& out,Geo g,V3 edge,bool winch,int detail) {
 
 } // namespace
 
+// Both bridges meet straight, level streets at right angles. The road owns
+// the paving through the drop behind the walk. Carry just the paint over it.
+void bridgeApproach(Geo g,const City& city,const Jump& jump,V3 deck,float stripe,float lineWidth,
+                    Mat bed,Mat paint,Mat trim,int detail) {
+    const auto owner=city.cells.find(cellKey(cellCoord(jump.entrance.x),cellCoord(jump.entrance.y)));
+    if (owner==city.cells.end()) return;
+    const Cell& cell=owner->second;
+    const V2 origin=cellCenter(cell.x,cell.y);
+    const float mouth=jump.mouthWidth()*.5f;
+    const auto cut=std::find_if(cell.curbs.begin(),cell.curbs.end(),[&](const Curb& c) {
+        return c.driveway && dot(c.runA,jump.direction)>0 && len2(c.a.xy()-jump.entrance)<4*mouth*mouth &&
+               c.heightA<=Curb::entrance && c.heightB<=Curb::entrance &&
+               cross(jump.direction,c.a.xy()-jump.entrance)>=0 &&
+               cross(jump.direction,c.b.xy()-jump.entrance)<0;
+    });
+    if (cut==cell.curbs.end()) return;
+    const float rim=dot(cut->a.xy()-jump.toe.xy(),jump.direction)+Curb::channel;
+    const float back=dot(cut->backA.xy()-jump.toe.xy(),jump.direction);
+    const float foot=back+dot(cut->runA,jump.direction);
+    const float top=cut->backA.z+Curb::top;
+    const float land=city.landHeight(cut->backA.xy()+cut->runA);
+
+    // Concentric quarter ellipses turn from parallel to the gutter to
+    // parallel to the rails. Split at every crease of the paved walk.
+    auto arc=[&](float x,float start,float outer,float inner) {
+        const float t=sat((deck.x-x)/(deck.x-start));
+        return lerp(inner,outer,1-std::sqrt(1-t*t));
+    };
+    auto line=[&](float x,float z,float inset) {
+        return V3{x,arc(x,rim+inset,mouth-.2f,stripe+inset),z};
+    };
+    auto pave=[&](V3 a,V3 b,V3 c,V3 d,Mat m) {
+        const auto uv=[&](V3 p){return (g.frame.point(p).xy()-origin)*.25f;};
+        const auto first=g.mesh.vertices.size();
+        g.panel(a,b,c,d,m,uv(a),uv(b),uv(c),uv(d));
+        if (m.surface!=Surface::Asphalt) return;
+        // Blend the street finish into the deck without a second surface.
+        for (auto i=first;i<g.mesh.vertices.size();++i) {
+            auto& v=g.mesh.vertices[i];
+            const float t=smooth(foot,deck.x,dot(v.p.xy()-jump.toe.xy(),jump.direction));
+            v.mat.color=mixColor(0x9da3af,bed.color,t);
+            v.mat.rough=lerp(.39f,bed.rough,t);
+        }
+    };
+    auto panel=[&](V3 a,V3 b,V3 c,V3 d,Mat m) {
+        auto mirror=[](V3 p){return V3{p.x,-p.y,p.z};};
+        pave(a,b,c,d,m);
+        pave(mirror(d),mirror(c),mirror(b),mirror(a),m);
+    };
+    const float lip=cut->a.z+Curb::entrance-Curb::depth;
+    V3 a=line(rim,lip+.01f,0),d=line(rim+lineWidth,lip+.01f,lineWidth);
+    auto row=[&](float x,float z) {
+        const float gap=lineWidth*sat(1-(x-rim)/Curb::nose);
+        const V3 b=line(x,z,0),c=line(x+gap,z,lineWidth);
+        panel(a,b,c,d,paint);
+        a=b;
+        d=c;
+    };
+    for (int i=1;i<=5;++i) row(rim+Curb::nose*i*i/25,lip+.01f);
+    for (int i=1;i<=6;++i)
+        row(lerp(rim+Curb::nose,back,i/6.f),lerp(lip,top,i/6.f)+.01f);
+    for (float t:{.15f,.33f,.67f,.85f,1.f})
+        row(lerp(back,foot,t),lerp(top,land,smooth(0,1,t))+(t==1 ? 0 : .01f));
+
+    // Ease the paved wings in from the full curb cut. Grow the metal
+    // shoulders only as the turn straightens onto the bridge end plate.
+    constexpr int steps=12;
+    V3 edge{foot,mouth,land},inside=edge;
+    for (int i=1;i<=steps;++i) {
+        const float t=float(i)/steps;
+        const float x=lerp(foot,deck.x,t*t);
+        const float z=lerp(land,deck.z,sat((x-foot)/.15f));
+        const V3 next{x,arc(x,foot,mouth,deck.y),z};
+        const V3 b=line(x,z,0),c=line(x,z,lineWidth);
+        const V3 inner=i==steps ? c : next-V3{0,(deck.y-stripe-lineWidth)*t,0};
+        panel({a.x,0,a.z},{b.x,0,b.z},b,a,bed);
+        panel(a,b,c,d,paint);
+        panel(d,c,inner,inside,bed);
+        panel(inside,inner,next,edge,trim);
+        a=b;
+        d=c;
+        edge=next;
+        inside=inner;
+    }
+    if (detail==2) return;
+    Geo arrow=g.local({(foot+deck.x)*.5f,0,deck.z+.012f});
+    arrow.quad({-1.3f,-.18f,0},{0,-.18f,0},{0,.18f,0},{-1.3f,.18f,0},paint);
+    arrow.tri({0,-.95f,0},{1.3f,0,0},{0,.95f,0},paint);
+}
+
 void transferGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
     if (cell.y!=cellCoord(transfer.toe.y)) return;
     const float start=cell.x*CellSize-transfer.toe.x,end=start+CellSize;
@@ -307,8 +392,11 @@ void transferGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
     if (end<=entry || start>=exit) return;
     Geo g{out.mesh,Frame{{transfer.toe.xy(),0}}};
     if (!out.mesh.layout) {
-        if (start<=entry && entry<end) transferMouth(g,entry,-492,true,detail);
-        if (start<=exit && exit<end) transferMouth(g,1001,exit,false,detail);
+        if (start<=entry && entry<end) {
+            const V3 deck=transferEdge(city,-492);
+            bridgeApproach(g,city,transfer,deck,deck.y-railDepth-.54f,.17f,apron,chalk,shoulder,detail);
+        }
+        if (start<=exit && exit<end) transferExit(g,1001,exit,detail);
     }
     // Each panel has one midpoint owner. Keep the exact same knots in
     // every tier, including the flush joins with the launch and quays.

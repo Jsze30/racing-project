@@ -346,15 +346,16 @@ void projectors(Geo g) {
     };
     skin(g,smoked,20,4,lensFace);
     skin(g,graphite,20,1,[&](float u,float v){return lensFace(u,.923f+.068f*v)+.001f*ahead;});
-    for(float u:{.245f,.443f,.621f,.781f}) {
+    for(float u:{.265f,.452f,.632f,.799f}) {
         const V3 p=lensFace(u,.5f);
-        const V3 n=unit(V3{1,1.77f*u,.15f}),axis=cross(Up,n);
-        const float r=u>.7f?.011f:.014f;
-        g.cone(p-.013f*n,p+.004f*n,r*1.25f,r,graphite,12,false);
-        g.cone(p+.004f*n,p+.006f*n,r,r*.79f,Bright,12,false);
-        g.tube(p+.005f*n,p+.007f*n,r*.80f,glass(0x6b93ae),12);
-        g.cone(p+.007f*n,p+.011f*n,r*.69f,r*.49f,lit(0xe7f6ff,9.f),12);
-        g.tube(p+.011f*n-.32f*r*axis,p+.011f*n+.32f*r*axis,.002f,lit(0xfffaf2,14),6);
+        const V3 n=unit(V3{1,1.3f*u,.15f});
+        const float r=u<.3f?.018f:u>.7f?.017f:.020f;
+        g.cone(p-.009f*n,p+.007f*n,r*1.08f,r,graphite,14,false);
+        g.cone(p+.007f*n,p+.008f*n,r,r*.86f,Bright,14,false);
+        g.cone(p+.008f*n,p+.009f*n,r*.86f,r*.68f,glass(0x6b93ae),14,false);
+        g.cone(p+.009f*n,p+.011f*n,r*.68f,r*.54f,lit(0xe7f6ff,4.5f),14);
+        const V3 axis=cross(Up,n);
+        g.tube(p+.011f*n-.49f*r*axis,p+.011f*n+.49f*r*axis,.0015f,billet,6);
     }
 }
 

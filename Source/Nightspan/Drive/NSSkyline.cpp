@@ -38,8 +38,11 @@ static bool overlapsSite(V2 center,V2 half,const Lot& other) {
 static bool vacant(const City& city,V2 p,V2 half) {
     // Keep eight metres clear for service yards and the triangulated quay edge.
     half+=V2{8,8};
+    const float radius=len(half);
     if (std::abs(p.x)+half.x>=3200 || p.y-half.y<=MapLow.y || p.y+half.y>=CityEdge || terrainAt(p)!=6 ||
-        launchRoom(p,len(half))) return false;
+        launchRoom(p,radius)) return false;
+    for (const StuntPark& park:StuntParks)
+        if (park.reserves(p,radius)) return false;
     // Lots are indexed by center. The station's half diagonal is just under
     // 80 m, also enough to reach the midpoint of a passing ridge span.
     constexpr float reach=80;

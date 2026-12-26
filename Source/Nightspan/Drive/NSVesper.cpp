@@ -608,16 +608,18 @@ V3 crown(float y,float t) {
 }
 
 void headlights(Geo g,Mat paint) {
-    auto socket = [](float u,float v,float depth) {
-        V3 p = crown(.435f+.38f*u+.038f*v,v);
+    auto inner = [](float v){return .394f+.057f*v;};
+    auto outer = [](float v){return .832f+.031f*v;};
+    auto socket = [&](float u,float v,float depth) {
+        V3 p = crown(lerp(inner(v),outer(v),u),v);
         p.x += depth;
         return p;
     };
-    skin(g,paint,23,6,[](float u,float v){return crown((.435f+.038f*v)*u,v);});
+    skin(g,paint,23,6,[&](float u,float v){return crown(inner(v)*u,v);});
     skin(g,paint,8,6,[&](float u,float v) {
-        V3 outer = flank(nose,lerp(.413f,edgeZ(nose),v));
-        V3 p = crown(lerp(.815f+.038f*v,edgeY(nose),u),v);
-        return lerp(p,outer,u*u*u*u);
+        V3 edge = flank(nose,lerp(.413f,edgeZ(nose),v));
+        V3 p = crown(lerp(outer(v),edgeY(nose),u),v);
+        return lerp(p,edge,u*u*u*u);
     });
     for (float side : {0.f,1.f}) {
         skin(g,paint,20,1,[&](float u,float v) {
@@ -638,28 +640,31 @@ void headlights(Geo g,Mat paint) {
     // carry the contour of the fender past the projector reflectors.
     auto eyebrow = [&](Mat m,float h0,float d0,float h1,float d1) {
         skin(g,m,24,1,[&](float u,float v) {
-            float width = .16f+.84f*std::sin(Pi*u);
-            return socket(.018f+.964f*u,.89f+lerp(h0,h1,v)*width,lerp(d0,d1,v));
+            float width = .38f+.62f*std::sin(Pi*u);
+            return socket(.018f+.964f*u,.877f+lerp(h0,h1,v)*width,lerp(d0,d1,v));
         });
     };
-    eyebrow(graphite,-.039f,-.01f,-.033f,.009f);
-    eyebrow(lit(0x87cdff,2.5f),-.033f,.009f,-.012f,.013f);
-    eyebrow(lit(0xd9f5ff,5),-.012f,.013f,.023f,.013f);
-    eyebrow(titanium,.023f,.013f,.036f,.003f);
+    eyebrow(graphite,-.071f,-.01f,-.062f,.009f);
+    eyebrow(lit(0x87cdff,2.5f),-.062f,.009f,-.032f,.013f);
+    eyebrow(lit(0xd9f5ff,5),-.032f,.013f,.031f,.013f);
+    eyebrow(titanium,.031f,.013f,.045f,.003f);
     for (int i=0; i<3; ++i) {
-        float s = .1f+.31f*i;
+        float s = .185f+.32f*i;
         auto projector = [&](float u,float v,float d) {
-            float inset = .04f*(1-std::sin(Pi*v));
-            float width = lerp(.22f,.095f,d)-inset;
-            return socket(s+.105f+width*(u-.5f),.156f+.688f*v,-.012f+.024f*d);
+            float inset = .052f*(1-std::sin(Pi*v));
+            float width = lerp(.268f,.121f,d)-inset;
+            return socket(s+width*(u-.5f),.156f+.617f*v,-.012f+.024f*d);
         };
         for (float side : {0.f,1.f}) {
-            skin(g,steel(0x708491,.17f),6,2,[&](float v,float d) {
-                return projector(side,v,d);
+            skin(g,steel(0x708491,.17f),6,1,[&](float v,float d) {
+                return projector(side,v,.71f*d);
+            },side==0);
+            skin(g,carbon,6,1,[&](float v,float d) {
+                return projector(side,v,.71f+.29f*d);
             },side==0);
             skin(g,graphite,1,1,[&](float u,float d){return projector(u,side,d);},side!=0);
         }
-        skin(g,lit(0xe4faff,8),4,6,[&](float u,float v){
+        skin(g,lit(0xe4faff,5.5f),4,6,[&](float u,float v){
             V3 p = projector(u,v,1);
             p.x += .005f*std::sin(Pi*u)*std::sin(Pi*v);
             return p;

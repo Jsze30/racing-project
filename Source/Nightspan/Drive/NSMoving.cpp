@@ -205,7 +205,6 @@ void rearTrim(Geo g, const Spec& car) {
 void activeLamps(Geo g, const Vehicle& v, bool dark) {
     const Mat brake = v.braking ? lit(0xff2714, 16) : dark ? lit(0xff2012, 2.4f) : Mat{0x891122,.16f,.37f,.08f};
     constexpr Mat reverse = lit(0xfff6e8, 6);
-    constexpr Mat head = lit(0xfff6ea, 10);
     const auto pair = [&](float x, V2 a, V2 b, float width, Mat m) {
         optic(g, x, a, b, width, m);
         optic(g, x, {-a.x, a.y}, {-b.x, b.y}, width, m);
@@ -244,11 +243,9 @@ void activeLamps(Geo g, const Vehicle& v, bool dark) {
         break;
     case Model::Kite:
         stops(-1.039f, {.014f,.871f}, {.089f,.934f}, .021f, 1);
-        pair(.884f, {.064f,.773f}, {.164f,.822f}, .031f, head);
         break;
     case Model::Wraith:
         optic(g, -1.065f, {-.066f,.773f}, {.066f,.773f}, .026f, brake);
-        optic(g, .935f, {-.052f,.783f}, {.052f,.783f}, .040f, head);
         pair(.935f, {.084f,.747f}, {.106f,.827f}, .019f, lit(0x52dce8, 4));
         break;
     case Model::P1:

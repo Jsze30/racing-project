@@ -434,10 +434,10 @@ void vents(Geo g,Mat paint) {
 void headlamps(Geo g) {
     // A pointed inner corner and a swept outer brow, inset within the crown.
     const auto lens=[](float u,float v,float raise){
-        const float fore=section(u,{{0,2.225f},{.25f,2.284f},{.73f,2.186f},{.91f,2.095f},{1,1.94f}});
-        const float aft=section(u,{{0,2.218f},{.304f,2.101f},{.87f,1.910f},{1,1.906f}});
+        const float fore=section(u,{{0,2.163f},{.21f,2.305f},{.665f,2.27f},{.777f,2.234f},{1,1.991f}});
+        const float aft=section(u,{{0,2.151f},{.29f,2.088f},{.75f,2.019f},{1,1.968f}});
         const float x=lerp(fore,aft,v);
-        const float y=lerp(.501f,.905f,u)+.021f*v*u;
+        const float y=lerp(.471f,.921f,u)+.009f*v*u;
         const float inner=lid(x,1).y;
         return shoulder(x,(y-inner)/(breadth(x)-inner))+V3{.44f,0,1}*raise;
     };
@@ -446,16 +446,18 @@ void headlamps(Geo g) {
         return lens(.026f+.949f*u,.064f+.895f*v,.011f);
     });
     for(float k:{0.f,1.f}) bead(g,chrome,.0034f,13,[&](float u){return lens(u,k,.011f);});
-    bead(g,led,.006f,12,[&](float u){return lens(.045f+.89f*u,.86f,.018f);});
-    bead(g,led,.004f,6,[&](float u){return lens(.041f+.224f*u,.81f-.618f*u,.018f);});
+    bead(g,led,.007f,14,[&](float u){return lens(.049f+.904f*u,.886f,.018f);});
+    bead(g,led,.006f,6,[&](float u){return lens(.049f+.166f*u,.886f-.737f*u,.018f);});
+    // Three raked reflector cells taper towards the outer point.
     for(int i=0;i<3;++i) {
-        const float t=.33f+.209f*i;
-        const V3 center=lens(t,.49f,.017f);
-        const V3 axis=unit(V3{.644f,.19f,1});
-        g.tube(center,center+axis*.009f,.033f,chrome,12);
-        g.tube(center+axis*.009f,center+axis*.012f,.028f,lacquerBlack,12);
-        g.tube(center+axis*.012f,center+axis*.016f,.019f,led,12);
-        bead(g,graphite,.004f,4,[&](float u){return lens(t+.083f+.029f*u,.139f+.666f*u,.017f);});
+        const float t=.269f+.202f*i;
+        const auto cell=[&](float u,float v,float depth){
+            return lens(t+(.168f-.016f*i)*u+.074f*v,.137f+.639f*v,depth);
+        };
+        skin(g,graphite,4,4,[&](float u,float v){return cell(u,v,.016f+.009f*std::sin(Pi*u));});
+        skin(g,chrome,2,3,[&](float u,float v){return cell(.884f+.116f*u,v,.022f+.005f*u);});
+        skin(g,chrome,3,2,[&](float u,float v){return cell(.085f+.722f*u,.112f+.416f*v,.029f);});
+        skin(g,led,3,2,[&](float u,float v){return cell(.161f+.564f*u,.165f+.274f*v,.035f);});
     }
 }
 

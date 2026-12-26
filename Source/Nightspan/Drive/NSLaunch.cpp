@@ -21,14 +21,16 @@ void chevron(Geo g,Point p,float s,float wing,float sweep,float stroke,Mat m) {
     g.quad(a,b,p(s+stroke,wing),p(s,wing),m);
 }
 
-// Meet the actual back of the sidewalk, including the curved panels on Capstan Road.
-// Each curb owns its part of the taper from the driveway to the full runway width.
-void streetApproach(Geo g,const City& city,const Cell& cell,const Jump& j,float from) {
-    constexpr Mat bed{0x77818b,.52f,0,0,Surface::Asphalt};
+// The street owns the lowered walk and its falling apron. Continue its asphalt
+// projection from the foot of the apron all the way to the launch plate.
+void streetApproach(Geo g,const City& city,const Cell& cell,const Jump& j,float from,float until,float edge) {
+    constexpr Mat bed{0x9da3af,.39f,0,0,Surface::Asphalt};
+    constexpr Mat white{0xe5e4d9,.42f,0,.065f,Surface::Marking};
     const float half=j.width*.5f+.6f;
+    const V2 origin=cellCenter(cell.x,cell.y);
     auto pave=[&](V2 a,V2 b,V2 c,V2 d) {
         const auto point=[&](V2 v){return V3{v,city.landHeight(v)+.008f};};
-        const auto uv=[&](V2 v){return (v-j.toe.xy())*.25f;};
+        const auto uv=[&](V2 v){return (v-origin)*.25f;};
         g.panel(point(a),point(b),point(c),point(d),bed,uv(a),uv(b),uv(c),uv(d));
     };
     for (float b=0;b>from;b-=8) {
@@ -36,41 +38,92 @@ void streetApproach(Geo g,const City& city,const Cell& cell,const Jump& j,float 
         if (owns(cell,j.at(.5f*(a+b)).xy()))
             pave(j.at(a,-half).xy(),j.at(b,-half).xy(),j.at(b,half).xy(),j.at(a,half).xy());
     }
-    if (len2(cellCenter(cell.x,cell.y)-j.entrance)>CellSize*CellSize) return;
+
+    // Sample the painted columns of the street stripe texture, with the
+    // long axis running along the curve and continuing down the straight.
+    const auto stripe=[&](V2 a,V2 b,V2 normalA,V2 normalB,float start,float end) {
+        const auto point=[&](V2 p){return V3{p,city.landHeight(p)+.018f};};
+        const V2 u=normalA*Road::stripeHalfWidth,v=normalB*Road::stripeHalfWidth;
+        const float lo=start/3.2f,hi=end/3.2f;
+        g.panel(point(a-u),point(b-v),point(b+v),point(a+u),white,
+                {.336f,lo},{.336f,hi},{.738f,hi},{.738f,lo});
+    };
+    const auto straight=[&](float a,float b,float y) {
+        if (!owns(cell,j.at((a+b)*.5f).xy())) return;
+        stripe(j.at(a,y).xy(),j.at(b,y).xy(),right(j.direction),right(j.direction),a,b);
+    };
+    for (float b=until;b>from;b-=8)
+        for (float side:{-1.f,1.f}) straight(std::max(b-8,from),b,side*edge);
+    for (float s=until-2*Road::dashPeriod;s>from+3;s-=Road::dashPeriod) straight(s,s+3.05f,0);
+
+    // A single tile owns both returns, even when the cut crosses a tile edge.
+    if (!owns(cell,j.entrance)) return;
     const Hit h=city.sample({j.entrance,6},j.road);
     if (h.road!=j.road) return;
     const float side=cross(h.tangent.xy(),j.direction)<0 ? -1.f : 1.f;
-    const auto& cuts=city.roads[j.road].driveways;
-    const auto cut=std::find_if(cuts.begin(),cuts.end(),[&](const Road::Driveway& d) {
-        return d.side==side && std::abs(d.s-h.s)<.01f;
-    });
-    if (cut==cuts.end()) return;
-    const float mouth=cut->width*.5f;
+    const float mouth=j.mouthWidth()*.5f;
     const V2 out=right(unit(h.tangent.xy()))*side;
-    const V2 across=right(out),edge=h.p.xy()+out*h.halfWidth;
-    for (const Curb& curb:cell.curbs) {
-        if (!curb.driveway) continue;
-        const V2 a=curb.a.xy(),b=curb.b.xy();
-        const float u=dot(a-edge,across),v=dot(b-edge,across);
-        // The walk runs with traffic on its left, opposite the runway cross-axis.
-        if (u<=v || u<=-mouth || v>=mouth) continue;
-        if (len2(lerp(a,b,sat(u/(u-v)))-edge)>(mouth+1)*(mouth+1)) continue;
-        const V2 backA=curb.backA.xy()+curb.runA,backB=curb.backB.xy()+curb.runB;
-        const auto walk=[&](float y){return lerp(backA,backB,(u-y)/(u-v));};
-        const auto strip=[&](float y){return j.at(from,y*half/mouth).xy();};
-        const float left=std::max(-mouth,v),rightEdge=std::min(mouth,u);
-        pave(walk(left),strip(left),strip(rightEdge),walk(rightEdge));
+    const V2 across=right(out),rim=h.p.xy()+out*h.halfWidth;
+    std::vector<V2> seam;
+    for (int y=cell.y-1;y<=cell.y+1;++y) for (int x=cell.x-1;x<=cell.x+1;++x) {
+        const auto owner=city.cells.find(cellKey(x,y));
+        if (owner==city.cells.end()) continue;
+        for (const Curb& curb:owner->second.curbs) {
+            if (!curb.driveway || curb.heightA>Curb::entrance || curb.heightB>Curb::entrance) continue;
+            const V2 a=curb.a.xy(),b=curb.b.xy(),mid=(a+b)*.5f-rim;
+            if (dot(a-b,across)<=0 || std::abs(dot(mid,across))>mouth+.5f || std::abs(dot(mid,out))>2) continue;
+            seam.push_back(curb.backA.xy()+curb.runA);
+            seam.push_back(curb.backB.xy()+curb.runB);
+        }
+    }
+    std::sort(seam.begin(),seam.end(),[&](V2 a,V2 b){return dot(a-rim,across)<dot(b-rim,across);});
+    seam.erase(std::unique(seam.begin(),seam.end(),[](V2 a,V2 b){return len2(a-b)<.0001f;}),seam.end());
+    if (seam.size()<2) return;
 
-        // One head follows the turn. Short mouths share the first straight arrow.
-        if (left>0 || rightEdge<=0) continue;
-        const V2 turn=strip(0)-walk(0);
-        const float run=len(turn);
-        if (run<5) continue;
-        const auto mark=[&](float s,float y) {
-            const V2 at=walk(0)+turn*(s/run)+lerp(across,right(j.direction),s/run)*y;
-            return V3{at,city.landHeight(at)+.018f};
+    // Fit each side independently. The inside of a turn follows the curb,
+    // while an offset outside edge can sweep directly toward the runway.
+    const auto bend=[&](float sign) {
+        const V2 a=sign<0 ? seam.front() : seam.back(),d=j.at(from,sign*half).xy();
+        const V2 inward=unit((sign<0 ? seam[1] : seam[seam.size()-2])-a);
+        const float run=cross(d-a,inward)/cross(j.direction,inward);
+        const float flare=std::max(0.f,dot(d-j.direction*run-a,inward));
+        const V2 b=a+inward*(.55f*flare)+j.direction*(run*lerp(.35f,.07f,smooth(0,5,flare)));
+        const V2 c=d-j.direction*(.48f*run);
+        return [=](float t) {
+            const V2 mid=lerp(b,c,t),u=lerp(lerp(a,b,t),mid,t),v=lerp(mid,lerp(c,d,t),t);
+            return std::pair{lerp(u,v,t),right(unit(v-u))};
         };
-        chevron(g,mark,.5f*(run-3),1.85f,2.2f,.8f,cyan);
+    };
+    const auto leftBend=bend(-1),rightBend=bend(1);
+    auto left=leftBend(0),rightEdge=rightBend(0);
+    const V2 span=seam.back()-seam.front();
+    auto row=seam;
+    constexpr int steps=16;
+    for (int i=1;i<=steps;++i) {
+        const float t=float(i)/steps;
+        const auto nextLeft=leftBend(t),nextRight=rightBend(t);
+        // Keep Capstan's curved seam until the whole row clears the walk.
+        // A straight chord between the two corners would cut across it.
+        V2 prev=nextLeft.first;
+        for (std::size_t k=1;k<seam.size();++k) {
+            const V2 delta=seam[k]-seam.front();
+            const float f=dot(delta,span)/len2(span);
+            const V2 next=lerp(nextLeft.first,nextRight.first,f)+(delta-span*f)*smooth(1,0,t);
+            pave(row[k-1],prev,next,row[k]);
+            row[k-1]=prev;
+            prev=next;
+        }
+        row.back()=nextRight.first;
+        const auto guide=[&](auto a,auto b,float sign) {
+            const float inset=sign*(half-edge);
+            const float run=len(j.at(from,sign*half).xy()-(sign<0 ? seam.front() : seam.back()));
+            const float end=from-(1-t)*run;
+            stripe(a.first-a.second*inset,b.first-b.second*inset,a.second,b.second,end-run/steps,end);
+        };
+        guide(left,nextLeft,-1);
+        guide(rightEdge,nextRight,1);
+        left=nextLeft;
+        rightEdge=nextRight;
     }
 }
 
@@ -112,17 +165,12 @@ void runwayMarks(Geo g,const City& city,const Cell& cell,const Jump& j) {
     }
     if (!street) return;
 
-    // Leave the first two metres for the taper even when the start sits on the walk.
-    const float from=2-j.runup;
-    streetApproach(g,city,cell,j,from);
-    constexpr Mat white{0xffefd0,.44f,.04f,.58f};
+    // Helix starts almost on the apron. Borrow the first ten metres of
+    // level runway for the curve, finishing before the powered section.
     const float until=powered ? start : finish;
-    for (float b=until-4;b-4>=from;b-=12) {
-        if (!mine(b-4,b)) continue;
-        for (float side:{-1.f,1.f}) bar(b-4,b,side*edge,.20f,cyan);
-    }
-    for (float s=from+1;s<from+30 && s+sweep+2<until;s+=13) arrow(s,1.35f,cyan);
-    for (float s=until-52;s>from+42;s-=60) arrow(s,.8f,white);
+    const float from=std::min(10-j.runup,until);
+    streetApproach(g,city,cell,j,from,until,edge);
+    if (until-from>sweep+5) arrow(until-sweep-3,.85f,cyan);
 }
 
 // Chord error on the parabolic lead is grade * step^2 / (8 * lead).

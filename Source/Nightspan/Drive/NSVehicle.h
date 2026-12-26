@@ -243,12 +243,15 @@ struct Vehicle {
     // World XY arm from axle midpoint, unit normal into the player, m/s and contact width in meters.
     void strike(V2 arm,V2 inward,float closing,float deltaV,float slide,float span);
     bool shifting()const{return shiftTime>ShiftHold;}
-    float speed()const{return dot(velocity.xy(),dir(yaw));}
-    float kmh()const{return len(velocity.xy())*3.6f;}
-    float mph()const{return len(velocity.xy())*(3600.f/MetersPerMile);}
+    float loopAngle=-1;
+    bool onLoop()const{return loopAngle>=0;}
+    float speed()const{return onLoop() ? dot(velocity,body().x) : dot(velocity.xy(),dir(yaw));}
+    float groundSpeed()const{return onLoop() ? len(velocity) : len(velocity.xy());}
+    float kmh()const{return groundSpeed()*3.6f;}
+    float mph()const{return groundSpeed()*(3600.f/MetersPerMile);}
     V2 travelHeading()const{return speed()>3.f ? unit(velocity.xy()) : dir(yaw);}
     // How far the tail hangs out, in radians. Positive when the nose points to the right of the path.
-    float tail()const{const V2 nose=dir(yaw),path=velocity.xy(); return std::atan2(cross(path,nose),dot(path,nose));}
+    float tail()const{if(onLoop())return 0; const V2 nose=dir(yaw),path=velocity.xy(); return std::atan2(cross(path,nose),dot(path,nose));}
     // The ground datum stays on the selected deck while the body moves freely above it.
     float freeTime=-1,restTime=0;
     bool tumbling=false;
@@ -289,6 +292,7 @@ std::array<Frame,Rider::Parts> riderFrames(const Rider::Pose& at);
 inline float streetBite(float rack) {
     return lerp(1.f,1.45f,sat((rack-1.f)/.6f));
 }
+constexpr float NitroMinimum=.05f; // The smallest charge that can start a new burn.
 constexpr float NitroSeconds=4.f; // How long a full bottle lasts.
 float burnNitro(Vehicle& v,const Spec& s,bool held,float dt,bool grounded=true); // One step of the button. Returns the push it gives now.
 float nitroPush(const Vehicle& v,const Spec& s); // Of the flame that burns, along the car.

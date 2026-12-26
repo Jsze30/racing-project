@@ -160,8 +160,8 @@ void seatAndCowl(Geo g,Mat paint) {
 
 // The glass sits back at the outer brow. The inner corner drops to a short fang.
 V3 eyeFace(float u,float v,float scale,float depth) {
-    const float lower=section(u,{{0,.773f},{.12f,.765f},{.32f,.775f},{.56f,.777f},
-                                 {.78f,.796f},{.951f,.844f},{1,.866f}});
+    const float lower=section(u,{{0,.768f},{.08f,.764f},{.29f,.772f},{.56f,.766f},
+                                 {.78f,.785f},{.951f,.834f},{1,.866f}});
     const float upper=section(u,{{0,.803f},{.1f,.822f},{.64f,.893f},{.834f,.911f},
                                  {.936f,.905f},{1,.879f}});
     const float y=.099f+(.169f*u-.0845f)*scale;
@@ -176,20 +176,34 @@ void headlight(Geo g,Mat paint) {
     auto bezel=[](float u,float v){return eyeFace(u,v,1.027f,-.004f);};
     trimPanel(g,steel(0x686873,.21f),14,3,bezel,-.015f*nose);
     trimPanel(g,glass(0x192230),16,5,[](float u,float v){return eyeFace(u,v,1,0);},-.009f*nose);
-    // The curved chrome lower cut-off and faceted reflector sit below the white blade.
-    skin(g,bright,16,1,[](float u,float v){
-        const float t=.236f+.721f*u;
-        return eyeFace(t,.067f+.43f*(2*u-1)*(2*u-1)+.045f*v,1,.002f);
+    // The lower return cups the reflector and climbs into the outboard corner.
+    auto returnEdge=[](float t) {
+        return section(t,{{.243f,.44f},{.39f,.184f},{.55f,.098f},{.78f,.174f},{.921f,.688f}});
+    };
+    skin(g,bright,16,2,[&](float u,float v){
+        const float t=.243f+.678f*u;
+        return eyeFace(t,returnEdge(t)+.068f*v,1,.003f+.002f*std::sin(Pi*v));
     });
-    for(int i=0;i<7;++i)
-        skin(g,i%2?glass(0x576875):steel(0x738594,.18f),2,2,[&](float u,float v){
-            const float t=.28f+.088f*(i+.95f*u);
-            return eyeFace(t,.39f+.30f*v+.058f*std::sin(Pi*u),1,.002f);
+    for(int i=0;i<4;++i) {
+        auto facet=[&](float u,float v) {
+            const float t=.313f+.137f*(i+.962f*u);
+            return eyeFace(t,lerp(returnEdge(t)+.103f,.663f,v),1,.003f+.004f*std::sin(Pi*u));
+        };
+        skin(g,glass(0x758897),3,2,facet);
+        skin(g,lit(0xe1f2ff,2.3f),3,2,[&](float u,float v) {
+            return facet(.07f+.86f*u,.40f+.41f*v+.09f*u)+.002f*nose;
         });
-    skin(g,lit(0xcfedff,5.2f),18,3,[](float u,float v){
-        const float t=.037f+.917f*u-.018f*v;
-        const float brow=.883f-.577f*std::exp(-25*u)-.083f*u*u;
-        return eyeFace(t,brow+(v-.5f)*lerp(.354f,.155f,smooth(.02f,.55f,u)),1,.004f);
+    }
+    // A broad diagonal blade folds down to form the inner fang.
+    auto blade=[](float u,float v) {
+        const float t=.047f+.898f*u-.021f*v;
+        const float low=section(u,{{0,.106f},{.132f,.373f},{.302f,.675f},{.79f,.669f},{1,.56f}});
+        const float high=section(u,{{0,.591f},{.13f,.91f},{.825f,.938f},{1,.76f}});
+        return eyeFace(t,lerp(low,high,v),1,.006f);
+    };
+    skin(g,satin,18,3,blade);
+    skin(g,lit(0xcfedff,3.9f),18,3,[&](float u,float v){
+        return blade(.019f+.958f*u,.112f+.74f*v)+(.002f+.003f*std::sin(Pi*v))*nose;
     });
     // Shallow, divided fly deflector. Leave the instrument display fully exposed.
     trimPanel(g,paint,10,5,[](float u,float v) {

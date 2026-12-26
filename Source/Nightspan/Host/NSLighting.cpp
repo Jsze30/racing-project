@@ -326,11 +326,12 @@ T* makeLocal(AActor* owner, bool headlamp = false, bool mast = false) {
     return light;
 }
 
-void aim(UPointLightComponent* light, const Lamp& lamp, bool headlamp = false, float roll = 0) {
+void aim(UPointLightComponent* light, const Lamp& lamp, bool headlamp = false, float roll = 0, const Frame* frame = nullptr) {
     if (auto* spot = Cast<USpotLightComponent>(light)) {
         const V3 d = lamp.direction;
         FRotator facing = FVector(d.x, d.y, d.z).Rotation();
         facing.Roll = FMath::RadiansToDegrees(roll);
+        if (frame) facing=FRotationMatrix::MakeFromXZ(centimeters(frame->x),centimeters(frame->z)).Rotator();
         spot->SetWorldLocationAndRotation(centimeters(lamp.p), facing);
         // What moves only has spots. A flame lights everything below it.
         const float cone = lamp.cone > 0 ? lamp.cone : 80.f;
@@ -344,6 +345,35 @@ void aim(UPointLightComponent* light, const Lamp& lamp, bool headlamp = false, f
         const RGB c = lamp.color;
         light->SetLightFColor(FColor(uint8(c >> 16), uint8(c >> 8), uint8(c)));
     }
+}
+
+void aimHeadlamp(USpotLightComponent* light, Lamp lamp, const Vehicle& v, const City& city) {
+    if (v.onLoop()) {
+        const Frame body=v.body();
+        aim(light,lamp,true,0,&body);
+        return;
+    }
+    if (v.freeMotion() || v.overboard) {
+        aim(light,lamp,true,v.roll);
+        return;
+    }
+    // Level against the occupied deck. A little fork dive and lean still reach the cutoff.
+    V2 slope;
+    city.driveHeight(v.p,city.sample(v.p,v.road),&slope);
+    const V2 forward = unit(lamp.direction.xy(),dir(v.yaw));
+    const float grade = std::atan(dot(slope,forward));
+    const float bank = -std::atan(cross(forward,slope)*std::cos(grade));
+    const float pitch = v.pitch + .88f*clamp(grade-v.pitch,-radians(4),radians(4));
+    const float roll = lerp(bank,v.roll,.04f);
+
+    // Swing the virtual source with the same correction so leaning doesn't lower it
+    // or throw it across the lane. Retain the lateral offset of a surviving lamp.
+    const Frame body = v.body();
+    const V3 arm = lamp.p - body.origin;
+    const Frame mount = pose(body.origin,v.yaw,pitch,roll);
+    lamp.p = mount.point({dot(arm,body.x),dot(arm,body.y),dot(arm,body.z)});
+    lamp.direction = {forward*std::cos(pitch),std::sin(pitch)};
+    aim(light,lamp,true,roll);
 }
 
 // Reserve hardware lights by use so a dense shopping street can't evict
@@ -704,8 +734,8 @@ public:
         city.update(lens.p,pose(lens.p,lens.yaw,game.visible().pitch),{{float(sun.X),float(sun.Y),float(sun.Z)},
             color(FLinearColor::MakeFromColorTemperature(key->Temperature)) * key->Intensity,
             color(ambient->GetLightColor()) * ambient->Intensity,1.f - game.daylight()},tiles);
-        // The fleet supplies the player's low beam first. Its cutoff leans with a bike.
-        if (!vehicles.empty()) aim(head,vehicles[0],true,game.visible().roll);
+        // The fleet supplies the player's low beam first.
+        if (!vehicles.empty()) aimHeadlamp(head,vehicles[0],game.visible(),*game.city);
         // In a lit garage a beam made for dark streets would burn out the wall in front of the car.
         head->SetIntensity(vehicles.empty() ? 0.f : vehicles[0].power * lerp(1.12f,.08f,day * (1.f - .65f * game.weather.rain))
                                                   * (1.f - .75f * indoors(game.visible().p)));

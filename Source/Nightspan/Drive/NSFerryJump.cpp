@@ -8,6 +8,8 @@ constexpr Mat hull{0x245463,.42f,.45f,.09f,Surface::Metal};
 constexpr Mat keel{0x223441,.56f,.48f,0,Surface::Metal};
 constexpr Mat porcelain{0xd8d7cb,.38f,.35f,.14f,Surface::Metal};
 constexpr Mat caisson{0x899195,.7f,0,0,Surface::Concrete};
+constexpr Mat tread{0x89939b,.44f,0,0,Surface::Asphalt};
+constexpr Mat white{0xf3e8cf,.48f,.04f,.33f,Surface::Marking};
 constexpr Mat channel=lit(0x5be8ff,2.9f);
 constexpr Mat phosphor=lit(0xffb456,3.4f);
 constexpr float depth=1.f;
@@ -88,8 +90,6 @@ void spanPanel(Geo g,V3 a,V3 b,int detail) {
         return;
     }
 
-    constexpr Mat tread{0x89939b,.44f,0,0,Surface::Asphalt};
-    constexpr Mat white{0xf3e8cf,.48f,.04f,.33f,Surface::Marking};
     // Inset both edge lines into the pavement. Keep UVs continuous with
     // the launch plate, with a whole number of repeats removed per panel.
     const float origin=std::floor(a.x/64)*64;
@@ -237,6 +237,10 @@ void ferryJumpGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
     if (cell.x<cellCoord(crossing.at(crossing.length).x) ||
         cell.x>cellCoord(crossing.toe.x+490)) return;
     Geo g{out.mesh,{{crossing.toe.xy(),0},{crossing.direction,0},{right(crossing.direction),0},Up}};
+    if (!out.mesh.layout && owns(-490)) {
+        const V3 deck=deckEdge(city,-490);
+        bridgeApproach(g,city,crossing,deck,insideRail(deck)-.24f,.15f,tread,white,keel,detail);
+    }
 
     // Shared knots at both grade transitions, the abutment, guide taper
     // and toe. Midpoint ownership is independent of the visible detail tier.

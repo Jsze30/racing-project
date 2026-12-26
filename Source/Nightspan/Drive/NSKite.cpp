@@ -193,8 +193,7 @@ void kiteSaddle(Geo g) {
     },1,3,4);
 }
 
-// A folded reflector bucket, a satin reveal and a flush lens. The active
-// headlight and brake inserts sit just proud of this last surface.
+// The two rear lenses share a narrow gasket between the bars.
 void kiteLens(Geo g, float x, V2 a, V2 b, float width, Mat lens) {
     const V3 out{x<0 ? -1.f : 1.f,0,0};
     const V3 p{x,a.x,a.y}, q{x,b.x,b.y};
@@ -211,28 +210,9 @@ void kiteLens(Geo g, float x, V2 a, V2 b, float width, Mat lens) {
         }
     };
     const auto base=rim(.044f,.005f), face=rim(0,0);
-    if (x>0) {
-        // Sweep the reflector up into the brow at the intake end. Keep
-        // the bottom return narrow where it meets the ivory fairing.
-        auto brow = [&](float depth, float extra, float rise) {
-            auto edge=rim(depth,extra);
-            edge[across.z>0 ? 3 : 0].z+=rise;
-            edge[across.z>0 ? 2 : 1].z+=rise*.18f;
-            return edge;
-        };
-        const auto shell=brow(.002f,.005f,.014f);
-        const auto lip=brow(-.002f,.003f,.011f);
-        const auto well=rim(.002f,.001f);
-        walls(base,shell,kiteSeal);
-        walls(shell,lip,kiteCast);
-        walls(lip,well,kiteAlloy);
-        walls(well,face,kiteSeal);
-    } else {
-        // The two rear lenses share a narrow gasket between the bars.
-        const auto edge=rim(.004f,.001f);
-        walls(base,edge,kiteSeal);
-        walls(edge,face,lens.glow>0 ? Mat{0xae161e,.23f} : kiteCast);
-    }
+    const auto edge=rim(.004f,.001f);
+    walls(base,edge,kiteSeal);
+    walls(edge,face,lens.glow>0 ? Mat{0xae161e,.23f} : kiteCast);
     g.quad(face[0],face[1],face[2],face[3],lens);
     g.quad(base[3],base[2],base[1],base[0],kiteCarbon);
 }
@@ -375,6 +355,49 @@ void kiteMirror(Geo g, float h, Mat paint) {
     }
 }
 
+void kiteHeadlight(Geo g,float side) {
+    // The inner point follows the intake, the sill follows the ivory return.
+    const auto panel=[&](V3 a,V3 b,V3 c,V3 d,Mat m) {
+        a.y*=side; b.y*=side; c.y*=side; d.y*=side;
+        if (side>0) g.quad(a,b,c,d,m);
+        else g.quad(d,c,b,a,m);
+    };
+    const auto bezel=[](float x,float scale) {
+        const V3 center{x,.106f,.800f};
+        return std::array{center+scale*V3{0,-.065f,-.044f},center+scale*V3{0,.051f,-.002f},
+                          center+scale*V3{0,.055f,.032f},center+scale*V3{0,-.029f,.026f}};
+    };
+    auto rim=bezel(.850f,1);
+    panel(rim[3],rim[2],rim[1],rim[0],kiteCarbon);
+    const auto fold=[&](float x,float scale,Mat m) {
+        const auto next=bezel(x,scale);
+        for(int i=0;i<4;++i) {
+            const int j=(i+1)%4;
+            panel(rim[i],rim[j],next[j],next[i],m);
+        }
+        rim=next;
+    };
+    fold(.886f,1,kiteSeal);
+    fold(.889f,.94f,kiteMachined);
+    fold(.883f,.86f,kiteCast);
+    panel(rim[0],rim[1],rim[2],rim[3],glass(0x15202b));
+    // A hooked running light over two stepped, forward-facing reflector cups.
+    const Mat guide=lit(0xd1edff,3.1f);
+    panel({.888f,.058f,.774f},{.889f,.080f,.804f},{.889f,.085f,.820f},{.888f,.070f,.795f},guide);
+    panel({.889f,.080f,.804f},{.888f,.151f,.819f},{.888f,.151f,.826f},{.889f,.085f,.820f},guide);
+    for(int i=0;i<2;++i) {
+        const V3 p{.882f,.101f+.034f*i,.795f+.010f*i};
+        const V3 w{0,.016f,.005f},h{0,0,.012f-.003f*i},rise{.014f,0,0};
+        const V3 a=p-.8f*w-.56f*h+rise,b=p+.8f*w-.56f*h+rise;
+        const V3 c=p+.8f*w+.56f*h+rise,d=p-.8f*w+.56f*h+rise;
+        panel(p-w-h,p+w-h,b,a,kiteAlloy);
+        panel(p+w-h,p+w+h,c,b,kiteCast);
+        panel(p+w+h,p-w+h,d,c,kiteMachined);
+        panel(p-w+h,p-w-h,a,d,kiteCast);
+        panel(a,b,c,d,lit(0xfff7eb,i==0 ? 7.f : 4.f));
+    }
+}
+
 void kiteNose(Geo g, Mat paint) {
     kiteLoft(g,paint,{
         kiteHull(.662f,.892f,.886f,.846f,.838f,.157f,.137f),
@@ -392,7 +415,7 @@ void kiteNose(Geo g, Mat paint) {
             kiteBlade(.849f,.146f,.884f,.198f,.813f,.046f,.720f,.041f),
             kiteBlade(.874f,.138f,.856f,.182f,.811f,.026f,.727f,.022f)
         },h);
-        kiteLens(g,.884f,{.064f*h,.773f},{.164f*h,.822f},.031f,{0x8e999f,.14f,.51f});
+        kiteHeadlight(g,h);
         kiteLoft(g,kiteIvory,{
             kiteBlade(.617f,.221f,.786f,.222f,.779f,.215f,.775f,.015f),
             kiteBlade(.695f,.218f,.806f,.221f,.790f,.155f,.737f,.023f),

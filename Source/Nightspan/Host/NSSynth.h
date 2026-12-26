@@ -5,7 +5,8 @@
 // Sounds made in code instead of from a recording. Mono at 48 kHz.
 namespace night::host::synth {
 using Sound = std::vector<std::int16_t>;
-Sound nitro(); // A steady jet, seamless as a loop.
+Sound nitro(); // Low combustion roar and the faster rotating stage mix independently.
+Sound compressor(bool electric);
 Sound gust();  // Air pushed aside by a car close by, seamless as a loop.
 Sound shutter(); // A garage door on its rails with the motor above it, seamless as a loop.
 Sound ahead(); // At a gate, before the best run.

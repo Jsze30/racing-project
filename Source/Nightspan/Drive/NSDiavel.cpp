@@ -252,9 +252,9 @@ void inlet(Geo g) {
 void lamp(Geo g,Mat paint) {
     // The lens tips forward at the chin. Keep the central black strip between
     // the two DRL guides all the way from the brow to the lower point.
-    static constexpr V2 edge[]={{0,-.105f},{.021f,-.101f},{.042f,-.082f},
-        {.068f,-.051f},{.077f,-.026f},{.084f,.025f},{.082f,.056f},
-        {.073f,.077f},{.055f,.091f},{.034f,.095f},{0,.096f}};
+    static constexpr V2 edge[]={{0,-.105f},{.026f,-.102f},{.052f,-.081f},
+        {.078f,-.051f},{.087f,-.026f},{.096f,.025f},{.092f,.056f},
+        {.079f,.077f},{.056f,.095f},{.034f,.092f},{0,.091f}};
     const auto point=[](int i,float depth,float scale) {
         const V2 p=edge[i]*scale;
         return V3{.684f+depth-.282f*p.y-.099f*p.x,p.x,.802f+p.y};
@@ -267,19 +267,27 @@ void lamp(Geo g,Mat paint) {
         g.tri(point(i,0,1),point(i+1,0,1),{.684f,0,.802f},Mat{0x0c1117,.15f,.33f});
     }
     const auto blade=[](float u,float v) {
-        const float z=lerp(.702f,.893f,u);
-        const float y=section(z,{{.702f,.021f},{.728f,.045f},{.759f,.062f},
-            {.812f,.073f},{.844f,.074f},{.872f,.062f},{.893f,.031f}});
-        const float width=.014f*(.55f+.45f*smooth(0,.18f,u));
-        return V3{.689f-.282f*(z-.802f)-.099f*y+.002f*std::sin(Pi*v),y+width*(v-.5f),z};
+        const float z=lerp(.708f,.891f,u);
+        const float y=section(z,{{.708f,.025f},{.738f,.055f},{.767f,.071f},
+            {.810f,.081f},{.844f,.082f},{.872f,.069f},{.891f,.046f}});
+        const float width=.009f+.009f*smooth(0,.30f,u);
+        return V3{.687f-.282f*(z-.802f)-.099f*y+.002f*std::sin(Pi*v),y+width*(v-.5f),z};
     };
-    skin(g,lit(0xeaffff,5.6f),22,3,blade,true);
-    for(float z:{.778f,.823f,.857f}) {
-        const float x=.684f-.282f*(z-.802f);
-        const float y=z<.8f?.022f:.028f;
-        g.ellipsoid({x,y,z},{.01f,.022f,.013f},glass(0x465262),12,6);
-        g.ellipsoid({x+.008f,y,z},{.004f,.014f,.006f},
-                    z==.823f?lit(0xfff5dc,6):steel(0x92a3aa,.19f),10,4);
+    skin(g,glass(0x687381),22,2,[&](float u,float v){return blade(u,1.35f*v-.175f);},true);
+    skin(g,lit(0xeaffff,4.2f),22,3,[&](float u,float v){return blade(u,v)+.002f*fore;},true);
+    // The reflector narrows into the chin below the broad low beam.
+    for(int row=0;row<3;++row) {
+        const auto bowl=[&](float u,float v) {
+            const float z=.747f+.047f*row+.039f*v;
+            const float w=row==0?.031f+.009f*v:row==1?.061f:.060f-.012f*v;
+            const float y=.003f+w*u;
+            return V3{.687f-.282f*(z-.802f)-.099f*y+.005f*(u*u+v*v-v),y,z};
+        };
+        skin(g,glass(0x465262),6,4,bowl);
+        for(int i=0;i<3;++i)
+            skin(g,row==1?lit(0xfff5dc,3.4f):stainless,3,3,[&](float u,float v) {
+                return bowl((i+.06f+.87f*u)/3,.17f+.63f*v)+(.001f+.002f*std::sin(Pi*u))*fore;
+            });
     }
     g.beam({.632f,.086f,.881f},{.575f,.105f,.902f},.021f,.022f,graphite);
     g.beam({.68f,.067f,.732f},{.643f,.106f,.726f},.017f,.026f,graphite);

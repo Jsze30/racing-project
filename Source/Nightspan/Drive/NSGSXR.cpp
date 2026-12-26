@@ -176,8 +176,9 @@ V3 mask(float y,float z) {
 }
 
 V3 lampFace(float u,float v) {
-    const float w=section(v,{{0,.009f},{.075f,.032f},{.30f,.046f},{.68f,.054f},{.91f,.047f},{1,.021f}});
-    return mask(w*u,.698f+.156f*v)+fore*(.003f+.006f*(1-u*u));
+    const float w=section(v,{{0,.006f},{.11f,.029f},{.49f,.057f},{.68f,.055f},{.94f,.040f},{1,.028f}});
+    const float z=.698f+.156f*v+.004f*u*u*smooth(.83f,1.f,v);
+    return mask(w*u,z)+fore*(.003f+.006f*(1-u*u));
 }
 
 void headLamp(Geo g) {
@@ -189,21 +190,24 @@ void headLamp(Geo g) {
     skin(g,polished,6,16,lampFace);
     skin(g,glass(0x273b52),6,12,[](float u,float v){return lampFace(.877f*u,.044f+.904f*v)+fore*.002f;});
     for (int i=0;i<2;++i) {
-        const float bottom=i?.53f:.078f,top=i?.90f:.48f;
+        const float bottom=i?.59f:.095f,top=i?.91f:.49f;
         auto reflector=[&](float u,float v) {
             const float edge=u*u;
             const float h=lerp(bottom+.092f*edge,top-.049f*edge,v);
-            return lampFace(.81f*u,h)+fore*(.005f+.002f*std::sin(Pi*v));
+            return lampFace((i?.69f:.77f)*u,h)+fore*(.005f+.004f*std::sin(Pi*v));
         };
         skin(g,satin,6,5,reflector);
-        skin(g,lit(0xe3f2ff,5.2f),5,4,[&](float u,float v){
-            return reflector(.86f*u,.075f+.71f*v)+fore*.0018f;
+        skin(g,lit(0xc6e3ff,1.65f),5,4,[&](float u,float v){
+            return reflector(.86f*u,.075f+.75f*v)+fore*.0018f;
         });
-        skin(g,lit(0xfffbec,8.f),4,2,[&](float u,float v){
-            return reflector(.58f*u,.31f+.27f*v)+fore*.003f;
+        skin(g,lit(0xfffbec,5.8f),4,2,[&](float u,float v){
+            return reflector(.63f*u,.29f+.32f*v)+fore*.003f;
         });
         bend(g,polished,.002f,6,[&](float u){return reflector(u,.87f);},fore);
     }
+    skin(g,polished,6,2,[](float u,float v){
+        return lampFace(.80f*u,.505f+.031f*u*u+.057f*v)+fore*(.006f+.005f*v);
+    });
 }
 
 V3 duct(float t,float v) {

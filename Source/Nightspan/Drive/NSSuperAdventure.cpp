@@ -167,27 +167,38 @@ void mask(Geo g,Mat paint) {
 
     auto optic=[](float u,float v,float depth) {
         const float z=.875f+.323f*v;
-        const float a=section(v,{{0,.051f},{.25f,.043f},{.39f,.015f},{.86f,.014f},{1,.036f}});
-        const float b=section(v,{{0,.066f},{.36f,.101f},{.76f,.133f},{.84f,.129f},{1,.038f}});
+        const float a=section(v,{{0,.051f},{.25f,.043f},{.39f,.022f},{.86f,.022f},{1,.036f}});
+        const float b=section(v,{{0,.066f},{.36f,.108f},{.76f,.14f},{.84f,.132f},{1,.038f}});
         return face(lerp(a,b,u),z,depth+.004f*u*(1-u));
     };
     skin(g,glass(0x52616F),8,20,[&](float u,float v){return optic(u,v,.007f);});
-    for(int i=0;i<5;++i) {
-        for(int j=0;j<2;++j) {
-            const float low=j==0?.384f:.580f;
-            skin(g,i%2?lit(0xF5F4E9,2.3f):lit(0xDFEAFF,1.45f),2,5,[&](float u,float v){
-                return optic(.064f+.145f*i+.127f*u,low+v*(j==0?.157f:.19f),.012f+.003f*std::sin(Pi*u));
+    // Each fluted bank follows the diagonal shoulder of the light guide.
+    for(int i=0;i<6;++i) {
+        for(bool upper:{false,true}) {
+            const auto flute=[&](float u,float v) {
+                const float t=(i+u)/6;
+                const float low=upper?.59f:.37f+.05f*t;
+                const float high=upper?.902f-.117f*t:.567f;
+                return face(lerp(.027f,.094f+.013f*v+(upper?.008f:0),t),
+                            .875f+.323f*lerp(low,high,v),.011f+.004f*std::sin(Pi*u));
+            };
+            skin(g,upper?alloy:nickel,4,3,flute);
+            skin(g,upper?lit(0xDFEAFF,.58f):lit(0xF5F4E9,1.55f),2,3,[&](float u,float v){
+                return flute(.21f+.54f*u,.08f+.83f*v)+.001f*forward;
             });
         }
     }
-    skin(g,nickel,3,5,[&](float u,float v){return optic(.16f+.67f*u,.043f+.28f*v,.012f);});
-    skin(g,running,4,3,[&](float u,float v){return optic(.11f+.79f*u,.229f+.058f*v,.015f);});
+    for(int i=0;i<3;++i)
+        skin(g,nickel,3,4,[&](float u,float v) {
+            return optic(.12f+.75f*u,.04f+.107f*i+.095f*v,.012f+.003f*std::sin(Pi*v));
+        });
+    skin(g,running,4,2,[&](float u,float v){return optic(.16f+.69f*u,.258f+.032f*v,.016f);});
 
     auto guide=[](float u,float v,float depth) {
-        const float y=section(u,{{0,.081f},{.46f,.112f},{.65f,.107f},{1,.029f}});
-        const float z=section(u,{{0,.994f},{.46f,1.106f},{.65f,1.133f},{1,1.171f}});
+        const float y=section(u,{{0,.092f},{.46f,.115f},{.65f,.107f},{1,.029f}});
+        const float z=section(u,{{0,1.003f},{.46f,1.106f},{.65f,1.133f},{1,1.166f}});
         const float turn=smooth(.37f,.83f,u);
-        return face(y+v*lerp(.027f,.011f,turn),z+v*lerp(.004f,.027f,turn),depth);
+        return face(y+v*lerp(.023f,.017f,turn),z+v*lerp(.009f,.029f,turn),depth);
     };
     skin(g,paint,20,1,[&](float u,float v){return guide(u,-.18f+1.24f*v,.016f);},true);
     skin(g,running,20,2,[&](float u,float v){return guide(u,v,.018f);},true);

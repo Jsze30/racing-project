@@ -24,7 +24,7 @@ struct Road {
     std::vector<V3> path;
     std::vector<float> arc;
     std::vector<float> camber; // Cross slope at each path point of a track, positive down to the right.
-    struct Driveway {float s, side, width;};
+    struct Driveway {float s, side, width; bool launch=false;};
     std::vector<Driveway> driveways;
     float length() const{return arc.empty()?0:arc.back();}
     // Paved width including any walk, independent of physical barriers.
@@ -139,6 +139,8 @@ struct Jump {
         const float s=dot(delta,direction);
         return s>=0 && s<=length && std::abs(cross(direction,delta))<=.5f*width;
     }
+    // Lantern shares its corner with the rail of the adjacent overpass.
+    float mouthWidth() const {return road==357 ? 12.f : width+14.f;}
     // Reserve the actual street turn and approach. Traffic on the road
     // beneath a flight and on the destination road keeps its own space.
     bool needs(V2 point,float margin=0) const {
@@ -147,7 +149,8 @@ struct Jump {
         if (s>=-runup-margin && s<=length+margin && std::abs(cross(direction,d))<.5f*width+margin) return true;
         const V2 approach=start().xy()-entrance;
         const float t=sat(dot(point-entrance,approach)/std::max(.01f,len2(approach)));
-        return len2(point-entrance-approach*t)<(5+margin)*(5+margin);
+        const float radius=lerp(.5f*mouthWidth(),.5f*width,t)+margin;
+        return len2(point-entrance-approach*t)<radius*radius;
     }
     float rise(float s) const {
         s = clamp(s,0.f,length);
@@ -159,22 +162,14 @@ struct Jump {
 };
 inline constexpr std::array<Jump,8> Jumps{{
     {"Tidemark Gap",{-238,-67.65f,17.14f},{1,0},108,13,104,.14f,{-746,-67.65f},297,488,65,{23,15.7f,301}},
-    {"Lantern Rise",{-2710,1929.5f,Shelf},{1,0},62,10,28,.166f,{-2900,1929.5f},357,174,52,{13,15,363}},
+    {"Lantern Rise",{-2710,1929.5f,Shelf},{1,0},62,10,28,.166f,{-2900,1926.3f},357,174,52,{13,15,363}},
     {"Last Ferry",{-800,1099.475f,17},{-1,0},36,7.36f,16,.08f,{-301.525f,1099.475f},251,470,0,{6,6,248}},
     {"Rivet Drop",{2903,-90,25},{0,-1},36,7.36f,16,.06f,{2841,153},351,34,0,{16,6,315},25},
     {"Capstan Cut",{-2577.836f,17.948f,Shelf},{-.075781f,-.997124f},70,8,32,.255f,{-2565,186.5f},318,156,50,{7,16,275,151}},
     {"Helix Vault",{2617.204f,-494,Shelf},{-.0359767f,-.9993526f},64,6,32,.32f,{2619.76f,-423.125f},238,62,50,{6,16,266,192}},
-    {"Low Span Leap",{90,1368.6f,Shelf},{.999119165f,-.041963005f},54,7.4f,30,.39f,{4.57f,1364},254,66,54,{6.5f,16,269,210}},
-    {"Station Spur",{975.11334f,-1430.33789f,Shelf},{.99865074f,-.05192984f},84,6.4f,30,.24f,{901.525f,-1423},483,62,52,{6,16,325,160}}
+    {"Low Span Leap",{90,1368.6f,Shelf},{.999119165f,-.041963005f},54,7.4f,30,.39f,{4.57f,1369.5f},254,66,54,{6.5f,16,269,210}},
+    {"Station Spur",{975.11334f,-1430.33789f,Shelf},{.99865074f,-.05192984f},84,6.4f,30,.24f,{901.525f,-1426.5f},483,62,52,{6,16,325,160}}
 }};
-
-// The two new interchanges are ordinary one-way roads, also selectable on the atlas.
-inline constexpr std::array<int,4> RampRoads{480,481,485,486};
-
-inline bool launchRoom(V2 point,float margin) {
-    for (const Jump& jump:Jumps) if (jump.needs(point,margin)) return true;
-    return false;
-}
 
 struct Breakage {
     Footprint source;
@@ -313,14 +308,32 @@ struct StuntPark {
     std::string_view name;
     V2 center,half,entrance;
     int road;
+    static constexpr float LoopHalfWidth=8.5f;
+    static constexpr float EntranceHalfWidth=8.f;
+    bool reserves(V2 point,float margin=0) const {
+        const V2 d=point-center;
+        return (std::abs(d.x)<=half.x+margin && std::abs(d.y)<=half.y+margin)
+            || (d.x>=half.x-margin && point.x<=entrance.x+margin
+                && std::abs(point.y-entrance.y)<=EntranceHalfWidth+margin);
+    }
+    std::span<const Jump> kickers() const;
+    float loopRadius() const;
+    Frame loop(float angle) const;
+    // Radians per metre follow the tangent projected into the vertical circle.
+    float loopRate(const Frame& track) const {return len(V2{track.x.x,track.x.z})/loopRadius();}
     Spawn start(const City& city) const;
     float rise(V2 local) const;
     V2 slope(V2 local) const;
 };
 inline constexpr std::array<StuntPark,2> StuntParks{{
-    {"Breakwater Bowls",{135,1542},{88,96},{300,1542},252},
-    {"Kiln Jump Yard",{2736,1583},{66,92},{2900,1551.5f},240}
+    {"Breakwater Bowls",{144,1548},{120,112},{300,1542},252},
+    {"Kiln Jump Yard",{2644,1580},{158,182},{2900,1551.5f},240}
 }};
+inline bool launchRoom(V2 point,float margin) {
+    for (const Jump& jump:Jumps) if (jump.needs(point,margin)) return true;
+    for (const StuntPark& park:StuntParks) if (park.reserves(point,margin)) return true;
+    return false;
+}
 inline const StuntPark* stuntParkAt(V2 p) {
     for (const StuntPark& park:StuntParks) {
         const V2 d=p-park.center;

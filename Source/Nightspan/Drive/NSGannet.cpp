@@ -420,10 +420,11 @@ void snout(Geo g,Mat finish) {
         return V3{sweep(nose,t)-.038f*(1-t),.854f*t,.156f+.047f*smooth(.36f,.59f,t)*smooth(.84f,.59f,t)};
     };
     auto face=[&](float t,float h){return lerp(brow(t),deck(nose,t),h);};
+    constexpr float inner=.471f, span=.393f;
     auto lamp=[](float u,float v){
-        float y=.509f+.354f*u;
-        float z=.402f+.089f*u+.009f*std::sin(Pi*u);
-        float thick=.015f+.065f*std::sin(Pi*(.048f+.91f*u));
+        float y=inner+span*u;
+        float z=.397f+.094f*u+.009f*std::sin(Pi*u);
+        float thick=.032f+.079f*std::sin(Pi*u);
         float x=sweep(nose,y/.9f)+.005522f;
         return V3{x,y,z+thick*(v-.5f)};
     };
@@ -453,18 +454,31 @@ void snout(Geo g,Mat finish) {
         skin(g,piano,4,1,[&](float u,float v){return lerp(lamp(k,u),inset(k,u),v);},k==0);
     }
     skin(g,screen,24,4,inset);
+    // Roll the four bezels around the wing with the lens. The outer
+    // reflector narrows with the opening, clear of the two light guides.
     for (int i=0;i<4;++i) {
-        float u=(.758f-.509f)/.354f+(i-3)*.147f;
-        V3 center=lamp(u,.517f);
-        V3 axis=unit(V3{1,.07f+.142f*i,.035f});
-        g.tube(center-axis*.029f,center-axis*.004f,.021f,basalt,12);
-        g.torus(center-axis*.003f,axis,.018f,.0024f,machined,12,4);
-        g.ellipsoid(center,{.007f,.0155f,.0155f},lit(0xf6faff,8),12,5);
+        float u=(.578f+.060f*i-inner)/span;
+        auto ring=[&](float t,float radius,float depth){
+            V2 p=dir(Tau*t)*radius;
+            return lamp(u+.070f*p.x,.50f+.284f*p.y)-forward*depth;
+        };
+        auto band=[&](float r0,float d0,float r1,float d1,Mat m){
+            skin(g,m,14,1,[&](float t,float v){
+                return ring(t,lerp(r0,r1,v),lerp(d0,d1,v));
+            });
+        };
+        band(1,.024f,.96f,.004f,basalt);
+        band(.96f,.004f,.81f,.003f,machined);
+        band(.81f,.003f,.70f,.013f,piano);
+        band(.70f,.013f,.55f,.007f,lit(0x87bbef,2.1f));
+        V3 center=ring(0,0,.002f);
+        for(int j=0;j<14;++j)
+            g.tri(center,ring(j/14.f,.55f,.007f),ring((j+1)/14.f,.55f,.007f),lit(0xf6faff,6));
     }
     for(int i=0;i<2;++i) {
         skin(g,lit(0xd4efff,3.4f),24,1,[&](float u,float v){
-            float t=i ? .03f+.627f*u : .032f+.94f*u;
-            return lamp(t,(i ? .073f : .8f)+.132f*v)-forward*.002f;
+            float t=i ? .03f+.741f*u : .024f+.952f*u;
+            return lamp(t,(i ? .062f : .832f)+.106f*v)-forward*.002f;
         });
     }
     skin(g,lit(0xfe8929,1.6f),4,1,[&](float u,float v){return lamp(.876f+.089f*u,.281f+.249f*v)-forward*.006f;});

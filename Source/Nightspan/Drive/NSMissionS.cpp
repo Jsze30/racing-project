@@ -429,10 +429,10 @@ void eyes(Geo g) {
     // Teardrop sockets follow the roll of each fender. The domed lens carries
     // four optical cells and a dark dividing bar between the two banks.
     auto lens = [](float a,float r,float lift) {
-        float x = 2.109f-.188f*r*std::sin(a);
-        float t = .402f+.294f*r*std::cos(a);
-        float taper = std::pow(sat(-std::sin(a)),5.f)*r*r*r;
-        t -= .25f*taper;
+        float x = 2.098f-.211f*r*std::sin(a);
+        float t = .389f+.331f*r*std::cos(a);
+        float taper = std::pow(sat(-std::sin(a)),4.f)*r*r*r;
+        t -= .199f*taper;
         return haunch(x,t)+V3{.64f,0,.77f}*lift;
     };
     auto ring = [&](Mat m,float a,float b,float h,float k) {
@@ -442,10 +442,10 @@ void eyes(Geo g) {
     };
     ring(carbon,1.02f,.98f,-.003f,.006f);
     ring(chrome,.98f,.939f,.006f,.007f);
-    ring(shadow,.939f,.824f,.007f,.009f);
+    ring(shadow,.939f,.867f,.007f,.009f);
     auto dome = [&](float u,float v,float lift) {
         float r = std::sqrt(u*u+v*v);
-        V3 p = lens(std::atan2(v,u),r*.824f,.009f+.046f*(1-r*r));
+        V3 p = lens(std::atan2(v,u),r*.867f,.009f+.033f*(1-r*r));
         return p+V3{.64f,0,.77f}*lift;
     };
     auto cover = [&](float u,float v) {
@@ -459,14 +459,15 @@ void eyes(Geo g) {
         for (float top : {-1.f,1.f}) {
             auto optic = [&](float u,float v,float lift) {
                 V2 d = dir(Tau*u);
-                return dome(.435f*left+.228f*v*d.x,.36f*top+.18f*v*d.y,lift);
+                return dome(.413f*left+.237f*v*d.x,.334f*top+.207f*v*d.y,lift);
             };
             // A dark collar and a dished reflector isolate each of the four cells.
             skin(g,carbon,16,1,[&](float u,float v){return optic(u,1.29f-.18f*v,-.001f+.008f*v);});
             skin(g,chrome,16,1,[&](float u,float v){return optic(u,1.11f-.12f*v,.007f+.001f*v);});
             skin(g,alloy,16,1,[&](float u,float v){return optic(u,.99f-.23f*v,.008f-.004f*v);});
-            skin(g,lit(0xf3faff,8),16,3,[&](float u,float v) {
-                return optic(u,.76f*(1-.95f*v),.004f+.004f*v*(2-v));
+            skin(g,Mat{0x5a788f,.12f,.52f},16,1,[&](float u,float v){return optic(u,.76f-.19f*v,.004f+.004f*v);});
+            skin(g,lit(0xf3faff,6),16,2,[&](float u,float v) {
+                return optic(u,.57f*(1-.95f*v),.008f+.003f*v*(2-v));
             });
         }
     }

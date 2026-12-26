@@ -286,24 +286,28 @@ void headlight(Geo g,Mat paint) {
         {.965f,.109f,.831f,.064f,.010f,.012f},
         {.977f,.095f,.829f,.029f,.005f,.006f}});
     shell(g,shadow,{
-        {.855f,.110f,.792f,.058f,.013f},{.920f,.101f,.792f,.083f,.049f,.019f},
-        {.950f,.101f,.792f,.082f,.044f,.015f},{.963f,.097f,.792f,.074f,.035f,.011f}},2);
+        {.855f,.110f,.792f,.058f,.013f},{.920f,.101f,.792f,.091f,.051f,.019f},
+        {.950f,.101f,.792f,.090f,.048f,.017f},{.963f,.097f,.792f,.083f,.041f,.014f}},2);
     const V3 eye{.975f,.091f,.793f};
-    g.cone(eye-front*.020f,eye-front*.007f,.033f,.029f,bushing,24);
-    g.torus(eye-front*.007f,front,.0255f,.002f,nickel,24,5);
-    g.ellipsoid(eye-front*.0065f,{.007f,.023f,.021f},lit(0xb5edea,2.1f),20,7);
-    g.ellipsoid(eye-front*.002f,{.004f,.017f,.014f},lit(0xf4fffd,6.9f),16,6);
+    g.cone(eye-front*.020f,eye-front*.008f,.037f,.034f,bushing,24);
+    g.torus(eye-front*.007f,front,.031f,.0025f,nickel,24,5);
+    g.ellipsoid(eye-front*.008f,{.007f,.029f,.028f},glass(0x215865),20,6);
+    g.ellipsoid(eye-front*.004f,{.005f,.024f,.022f},lit(0x8ed9dc,1.6f),18,5);
+    g.ellipsoid(eye-front*.001f,{.004f,.019f,.014f},lit(0xf4fffd,6.f),16,5);
     for (int k=0;k<3;++k) {
-        V3 p{.965f,.128f+.011f*k,.797f+.003f*k};
-        g.beam(p-Up*.010f,p+Up*.009f,.009f,.007f,titanium);
-        g.beam(p-Up*.009f+front*.004f,p+Up*.008f+front*.004f,.006f,.004f,lit(0xd6faf1,3.3f));
+        const V3 p{.965f,.137f+.013f*k,.795f+.006f*k};
+        const V3 slant{0,.004f,.015f-.002f*k};
+        g.beam(p-slant,p+slant,.011f,.010f,titanium);
+        g.beam(p-.82f*slant+front*.005f,p+.82f*slant+front*.005f,.006f,.006f,lit(0xd6faf1,3.f));
     }
-    V3 a{.969f,.032f,.780f},b{.969f,.058f,.764f},c{.969f,.142f,.771f};
-    for (V3 tip : {a,c}) {
-        g.beam(b-front*.006f,tip-front*.006f,.013f,.013f,bushing);
-        g.tube(b,tip,.005f,ceramic,8);
-        g.tube(b+.004f*front,tip+.004f*front,.003f,lit(0x9dfaea,2.5f),8);
-    }
+    // The light guide wraps up around the fins and tucks into the painted foil.
+    const auto guide=[](float t,float v) {
+        const V3 p=bezier({.967f,.023f,.780f},{.974f,.050f,.733f},
+                          {.971f,.154f,.745f},{.962f,.180f,.812f},t);
+        return p+Up*(v*(.004f+.003f*std::sin(Pi*t)));
+    };
+    skin(g,ceramic,16,1,[&](float t,float v){return guide(t,2*v-1)-front*.004f;});
+    skin(g,lit(0x9dfaea,2.5f),16,1,[&](float t,float v){return guide(t,v-.5f);});
 }
 
 void tail(Geo g,Mat paint) {

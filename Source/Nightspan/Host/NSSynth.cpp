@@ -73,13 +73,34 @@ constexpr float A4 = 440.f, D5 = 587.33f, Fs5 = 739.99f, A5 = 880.f, D6 = 1174.6
 } // namespace
 
 Sound nitro() {
-    Wave jet = noise(4.f, {{60, .9f, .60f}, {150, .8f, .74f}, {420, .7f, .72f}, {980, .7f, .60f}, {2300, .8f, .42f}, {5200, .9f, .24f}});
-    // A flame is never quite even. Its roar comes from the slow turbulence in it.
-    const Wave turbulence = noise(4.f, {{15, 1, 1}});
-    float top = 0;
-    for (const float x : turbulence) top = std::max(top, std::abs(x));
-    for (std::size_t i = 0; i < jet.size(); ++i) jet[i] *= 1.f + .4f * turbulence[i] / top;
-    return finish(jet, .8f);
+    // A turbulent burner with enough low midrange to carry on laptop speakers.
+    Wave jet = noise(4.f, {{51,.66f,.72f},{84,.52f,1.f},{146,.64f,.96f},{263,.69f,.66f},
+                          {525,.74f,.39f},{1080,.8f,.22f},{2400,.83f,.12f},{4800,.93f,.045f}});
+    const Wave turbulence = noise(4.f, {{9,.95f,.73f},{32,.86f,.36f}});
+    for (std::size_t i=0;i<jet.size();++i) {
+        const float pressure=1.f+.29f*std::tanh(2.2f*turbulence[i]);
+        jet[i]=std::tanh(.68f*jet[i]*pressure);
+    }
+    return finish(jet,.78f);
+}
+
+Sound compressor(bool electric) {
+    // The rotor, its blade passes and the wake beating against the stator.
+    // Integral revolutions over the loop keep all of the partials continuous at the join.
+    Wave stage=electric ? noise(3.f,{{130,.19f,.6f},{370,.18f,.42f},{810,.24f,.22f},{1680,.35f,.09f}})
+                        : noise(3.f,{{101,.39f,.8f},{206,.28f,.63f},{470,.38f,.38f},{915,.24f,.28f},{2110,.62f,.18f}});
+    for (std::size_t i=0;i<stage.size();++i) {
+        const double phase=6.283185307179586*double(i)/Rate;
+        const double shaft=(electric ? 129. : 93.)*phase+.26*std::sin(3*phase)+.05*std::sin(11*phase);
+        const double blade=(electric ? 5. : 7.)*shaft+.42*std::sin(17*phase);
+        const double beat=std::sin(phase*(electric ? 9. : 21.));
+        const double hum=.36*std::sin(shaft)+.21*std::sin(2*shaft+.65*beat);
+        const double whine=.15*std::sin(blade)+.05*std::sin(2*blade+beat);
+        const double core=electric ? (1.+.25*beat)*(hum+whine)+.11*std::sin(3*shaft)
+                                   : .6*hum+.57*whine+.092*std::sin(shaft*3.+beat);
+        stage[i]=std::tanh(.63f*stage[i]+float(core));
+    }
+    return finish(stage,.71f);
 }
 Sound gust() {
     return finish(noise(2.f, {{130, .9f, .55f}, {420, .8f, .75f}, {900, .8f, .55f}, {2100, .9f, .26f}, {5200, .9f, .10f}}), .8f);

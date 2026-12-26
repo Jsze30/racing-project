@@ -569,29 +569,31 @@ void splitter(Geo g) {
 void headlight(Geo g) {
     // A deep arrowhead with its two light guides on different planes.
     const auto lens=[](float u,float v,float h){
-        const float x=lerp(1.794f,2.308f,u);
-        float lo=section(u,{{0,.782f},{.284f,.563f},{.61f,.314f},{1,.235f}});
-        float hi=section(u,{{0,.817f},{.35f,.871f},{.7f,.844f},{.885f,.688f},{1,.292f}});
+        const float x=lerp(1.845f,2.308f,u);
+        const float lo=section(u,{{0,.77f},{.284f,.525f},{.61f,.303f},{1,.176f}});
+        const float hi=section(u,{{0,.811f},{.31f,.907f},{.609f,.873f},{.765f,.726f},{1,.211f}});
         return fender(x,lerp(lo,hi,v))+V3{.48f,.19f,1}*h;
     };
-    skin(g,basalt,21,8,[&](float u,float v){return lens(u,v,.009f);});
+    skin(g,Mat{0x101922,.14f,.28f},21,8,[&](float u,float v){return lens(u,v,.009f);});
     for(float k:{0.f,1.f}) {
         skin(g,weave,21,1,[&](float u,float v){return lens(u,k,.009f*v);},k>0);
         skin(g,basalt,8,1,[&](float u,float v){return lens(k,u,.009f*v);},k==0);
         line(g,bead,20,[&](float u){return lens(u,k,.009f);},.0037f);
     }
-    skin(g,daylight,20,2,[&](float u,float v){return lens(.118f+.806f*u,.882f+.091f*v,.014f);});
-    skin(g,daylight,14,2,[&](float u,float v){return lens(.413f+.541f*u,.046f+.064f*v,.014f);});
-    skin(g,bright,15,1,[&](float u,float v){return lens(.188f+.682f*u,.741f+.032f*v,.014f);});
+    // The upper blade runs to the nose. The shorter return stops at the outer reflector.
+    skin(g,daylight,20,2,[&](float u,float v){return lens(.076f+.877f*u,.073f+.086f*v,.015f);});
+    skin(g,daylight,14,2,[&](float u,float v){return lens(.089f+.565f*u,.767f+.058f*v,.014f);});
+    skin(g,bright,15,1,[&](float u,float v){return lens(.125f+.758f*u,.196f+.032f*v,.014f);});
     for(int i=0;i<3;++i) {
         float u=.335f+.062f*i;
         skin(g,satin,2,4,[&](float a,float b){return lens(u+.029f*a+.037f*b,.243f+.402f*b,.016f);});
     }
-    const V3 p=lens(.727f,.465f,.02f),axis=unit(V3{1,.133f,.634f});
-    g.cone(p-axis*.038f,p,.049f,.044f,basalt,16);
-    g.torus(p,axis,.038f,.004f,bright,16,5);
-    g.tube(p,p+axis*.004f,.032f,daylight,16);
-    g.ellipsoid(p+axis*.004f,{.017f,.027f,.026f},lit(0xfffdf7,9),12,6);
+    const V3 p=lens(.665f,.514f,.023f),axis=unit(V3{1,.133f,.634f});
+    g.cone(p-axis*.038f,p,.054f,.048f,basalt,16,false);
+    g.torus(p,axis,.044f,.004f,bright,16,5);
+    g.cone(p,p-axis*.009f,.041f,.032f,satin,16,false);
+    g.cone(p-axis*.009f,p+axis*.004f,.032f,.025f,Mat{0x6a859c,.12f,.52f},16,false);
+    g.cone(p+axis*.004f,p+axis*.009f,.025f,.018f,daylight,16);
     line(g,lit(0xff861a,1.1f),6,[](float u){
         float x=1.83f+.202f*u;
         return flank(x,.533f-.051f*u)+out*.003f;

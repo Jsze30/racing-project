@@ -171,10 +171,10 @@ V3 brow(float t) {
 
 V3 eyeRim(float t,float v) {
     const float y=.014f+.222f*t;
-    const float low=section(t,{{0,.816f},{.12f,.792f},{.29f,.778f},{.43f,.793f},
-        {.60f,.836f},{.83f,.836f},{.95f,.855f},{1,.894f}});
-    const float high=section(t,{{0,.821f},{.11f,.845f},{.40f,.882f},{.74f,.922f},
-        {.94f,.955f},{1,.925f}});
+    const float low=section(t,{{0,.811f},{.12f,.787f},{.26f,.770f},{.44f,.792f},
+        {.553f,.831f},{.81f,.823f},{.94f,.843f},{1,.896f}});
+    const float high=section(t,{{0,.821f},{.12f,.854f},{.42f,.887f},{.74f,.929f},
+        {.936f,.962f},{1,.937f}});
     return mask(y,lerp(low,high,v));
 }
 
@@ -211,15 +211,24 @@ void projectors(Geo g,Mat paint) {
             return mask(center.y+d.x*r,center.z+d.y*r)+x*ahead;
         };
         skin(g,bright,16,2,[&](float u,float v){
-            return optic(u,.046f-.012f*v,-.014f+.018f*v);
+            return optic(u,.048f-.009f*v,-.014f+.018f*v);
         });
-        skin(g,seal,16,1,[&](float u,float v){return optic(u,.034f-.005f*v,.004f);});
-        skin(g,i?lit(0xFFF9EE,9.f):lit(0xFFECCF,5.4f),16,4,[&](float u,float v){
-            return optic(u,.029f*(1-.995f*v),.004f+.014f*v*(2-v));
+        skin(g,seal,16,1,[&](float u,float v){return optic(u,.039f-.005f*v,.004f-.005f*v);});
+        skin(g,bright,16,1,[&](float u,float v){return optic(u,.034f-.004f*v,-.001f+.004f*v);});
+        skin(g,i?lit(0xFFF9EE,5.f):lit(0xFFECCF,4.f),16,3,[&](float u,float v){
+            return optic(u,.030f*(1-.995f*v),.003f+.014f*v*(2-v));
         });
     }
-    const V3 marker=mask(.220f,.921f);
-    g.ellipsoid(marker,{.014f,.012f,.015f},lit(0xFFF7D9,2.2f),10,5);
+    // Ribbed position lamp in the upswept outer corner of each housing.
+    auto marker=[](float u,float v) {
+        const float t=.844f+.136f*u;
+        return eyeRim(t,lerp(.814f-.324f*u,.932f,v));
+    };
+    skin(g,bright,6,2,[&](float u,float v){return marker(u,v)-.007f*ahead;});
+    for(int i=0;i<3;++i)
+        skin(g,lit(0xFFF7D9,2.2f),2,2,[&](float u,float v) {
+            return marker(.054f+.308f*i+.264f*u,.09f+.81f*v)+.004f*std::sin(Pi*u)*ahead;
+        });
 }
 
 V3 visor(float u,float v) {

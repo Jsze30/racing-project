@@ -212,18 +212,38 @@ void mask(Geo g,Geo side,Mat red) {
         return brow(.52f+.36f*u,.64f-.119f*u+v*(.012f+.14f*std::sin(Pi*u)))+.002f*fore;
     });
     auto optic=[&](float u,float v) {
-        const float lo=section(u,{{0,.52f},{.27f,.196f},{.67f,.21f},{1,.84f}});
-        return face(.095f+.845f*u,lerp(lo,.868f,v))+.002f*fore;
+        const float lo=section(u,{{0,.55f},{.22f,.18f},{.67f,.208f},{.83f,.32f},{1,.69f}});
+        return face(.074f+.886f*u,lerp(lo,.765f,v))+.003f*fore;
     };
     skin(side,glass(0x121b25),14,4,optic);
-    side.cone({.717f,.066f,.745f},{.742f,.066f,.745f},.028f,.019f,nickel,16);
-    side.tube({.742f,.066f,.745f},{.745f,.066f,.745f},.016f,glass(0x62748a),16);
-    side.ellipsoid({.746f,.066f,.745f},{.004f,.014f,.009f},lit(0xe8f6ff,6),12,5);
-    // One continuous V, broad over each projector and pinched down at the outer tips.
-    skin(side,lit(0xeeffff,4.8f),16,3,[&](float u,float v) {
-        const float h=section(u,{{0,.65f},{.19f,.746f},{.71f,.844f},{1,.916f}});
-        const float width=section(u,{{0,.211f},{.25f,.16f},{.88f,.137f},{1,.016f}});
-        return face(.984f*u,h+v*width)+fore*(.004f+.001f*v);
+    // The reflector follows the swept mask all the way around the fork.
+    skin(side,nickel,14,1,[&](float u,float v) {
+        return optic(.032f+.922f*u,.068f*v)+.002f*fore;
+    });
+    auto reflector=[&](float u,float v) {
+        const float lo=section(u,{{0,.42f},{.22f,.12f},{.69f,.155f},{1,.61f}});
+        return optic(.142f+.707f*u,lerp(lo,.863f,v));
+    };
+    skin(side,shield,10,3,[&](float u,float v) {
+        return reflector(u,v)+(.003f+.005f*std::sin(Pi*v))*fore;
+    });
+    skin(side,glass(0x405063),10,3,[&](float u,float v) {
+        return reflector(.044f+.906f*u,.116f+.784f*v)+.009f*fore;
+    });
+    skin(side,lit(0xe8f6ff,4.f),8,3,[&](float u,float v) {
+        const float h=.18f+.49f*std::sin(Pi*u);
+        return reflector(.219f+.651f*u,.53f+(v-.5f)*h)+(.011f+.004f*std::sin(Pi*v))*fore;
+    });
+    // The V flattens at the nose and widens into two chisel tips.
+    auto guide=[&](float u,float v) {
+        const float h=section(u,{{0,.565f},{.088f,.614f},{.45f,.735f},{.84f,.716f},{1,.81f}});
+        return face(u*(.926f+.065f*v),lerp(h,.949f,v));
+    };
+    skin(side,nickel,16,3,[&](float u,float v) {
+        return guide(u,v)+.006f*fore;
+    });
+    skin(side,lit(0xeeffff,3.8f),16,3,[&](float u,float v) {
+        return guide(.975f*u,.117f+.76f*v)+(.008f+.003f*std::sin(Pi*v))*fore;
     });
 }
 

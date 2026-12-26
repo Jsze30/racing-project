@@ -593,9 +593,10 @@ V3 prow(float u,float v) {
 
 V3 head(float u,float v,float depth) {
     float d=u-.5f;
-    float y=.773f+.283f*d;
-    return {2.419f-.137f*d-.114f*d*d+.058f*smooth(.16f,.5f,d)-depth,y,
-            .482f+.069f*d-.085f*d*d+(.032f+.066f*std::sin(Pi*u))*(v-.5f)};
+    float y=.773f+.352f*d-.124f*d*d;
+    float height=.026f+.098f*std::sin(Pi*u)+.027f*smooth(.61f,1,u);
+    return {2.419f-.155f*d-.086f*d*d+.049f*smooth(.16f,.5f,d)-depth,y,
+            .482f+.096f*d-.084f*d*d+height*(v-.5f)};
 }
 
 void nose(Geo g,Mat enamel) {
@@ -645,23 +646,25 @@ void nose(Geo g,Mat enamel) {
     skin(g,Frit,18,2,[&](float u,float v){return head(u,v,.016f);});
     for(float t:{0.f,1.f}) {
         skin(g,Graphite,18,1,[&](float u,float v){return head(u,t,.016f+.126f*v);},t==0);
-        skin(g,Graphite,1,1,[&](float u,float v){return head(t,v,.016f+.112f*u);},t==0);
+        skin(g,Graphite,1,1,[&](float u,float v){return head(t,v,.016f+.126f*u);},t==0);
         skin(g,t==1?lit(0xfff2d6,3.1f):Gold,18,1,[&](float u,float v){
             return head(u,.113f*v+t*.887f,.012f);
         });
     }
     for(int i=-1;i<=1;i++) {
-        float u=.5f+.197f*i;
+        float u=.5f+.212f*i;
         V3 p=head(u,.5f,0);
-        V3 axis=unit(V3{1,.467f+1.15f*(u-.5f),0});
-        float r=i==0?.031f:.024f;
-        g.tube(p-axis*.039f,p-axis*.006f,r,Graphite,16);
-        g.torus(p-axis*.006f,axis,r*.795f,.0038f,Nickel,16,5);
-        g.tube(p-axis*.009f,p,r*.614f,lit(0xfff7e9,4.8f),16);
+        V3 axis=unit(V3{1,.44f-.136f*i*i,0});
+        float r=i==0?.041f:.029f;
+        g.cone(p-axis*.033f,p-axis*.008f,r*1.06f,r,Graphite,16,false);
+        g.cone(p-axis*.008f,p-axis*.004f,r,r*.83f,Nickel,16,false);
+        g.cone(p-axis*.004f,p-axis*.002f,r*.83f,r*.69f,Bronze,16,false);
+        g.cone(p-axis*.002f,p,r*.69f,r*.51f,lit(0xffdfaa,1.26f),16,false);
+        g.tube(p,p+axis*.003f,r*.51f,lit(0xfff7e9,4.8f),16);
     }
     for(int i=0;i<4;i++) {
         skin(g,Amber,1,2,[&](float u,float v){
-            return head(.811f+.042f*i+.021f*u-.029f*v,.197f+.578f*v,.011f);
+            return head(.837f+.038f*i+.021f*u-.029f*v,.197f+.578f*v,.011f);
         });
     }
 }

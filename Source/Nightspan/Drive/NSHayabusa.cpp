@@ -192,34 +192,45 @@ void face(Geo g,Mat paint) {
     skin(g,bronze,8,3,[](float u,float v) {
         return prow(.263f*u,.012f+.095f*v+.127f*u*u*v)+.002f*ahead;
     });
-    // A narrow white blade on each outer bank, split into individual optics.
+    // The position lights flare at the shoulders and taper down the intake banks.
     auto blade=[](float u,float v) {
-        return prow(.55f+.215f*v+(.04f+.123f*std::sin(Pi*v))*u,.096f+.706f*v)+.005f*ahead;
+        const float width=section(v,{{0,.024f},{.34f,.122f},{.76f,.174f},{1,.034f}});
+        return prow(.55f+.215f*v+width*u,.096f+.706f*v+.065f*u*v)+.005f*ahead;
     };
     skin(g,glass(0x384345),4,12,blade);
+    skin(g,bright,3,12,[&](float u,float v) {
+        return blade(.08f+.83f*u,.025f+.946f*v)+.002f*ahead;
+    });
     for(int i=0;i<5;++i) {
-        skin(g,lit(0xebf8ff,3.25f),3,3,[&](float u,float v) {
-            return blade(.206f+.524f*u,.055f+.178f*i+.154f*v)+.002f*ahead;
+        skin(g,lit(0xebf8ff,2.8f),2,3,[&](float u,float v) {
+            return blade(.18f+.62f*u,.044f+.182f*i+.172f*v)+(.004f+.003f*std::sin(Pi*u))*ahead;
         });
     }
 
     auto shield=[](float u,float v) {
-        const float w=section(v,{{0,.016f},{.09f,.133f},{.344f,.206f},
-                                {.648f,.380f},{.796f,.396f},{1,.324f}});
+        const float w=section(v,{{0,.032f},{.09f,.174f},{.344f,.258f},
+                                {.648f,.422f},{.796f,.451f},{1,.369f}});
         return prow(u*w,.061f+.816f*v+.072f*u*u*v)+.006f*ahead;
     };
     skin(g,basalt,8,16,shield);
     skin(g,glass(0x172328),7,15,[&](float u,float v) {
         return shield(.926f*u,.023f+.937f*v)+.002f*ahead;
     });
+    // Two fluted reflector tiers share a nearly horizontal cut-off under the curved brow.
     for(int i=0;i<2;++i) {
-        skin(g,bright,6,3,[&](float u,float v) {
-            return shield(.874f*u,.451f+.222f*i+.192f*v)+.004f*ahead;
+        auto tier=[&](float u,float v) {
+            const float split=.661f-.069f*u*u;
+            const float t=i?lerp(split+.018f,.946f,v):lerp(.422f-.042f*u*u,split,v);
+            return shield(.895f*u,t);
+        };
+        skin(g,bright,8,3,[&](float u,float v) {
+            return tier(u,v)+(.005f+.003f*std::sin(Pi*v))*ahead;
         });
-        skin(g,lit(0xf1fbff,5.25f),7,4,[&](float u,float v) {
-            const float t=.466f+.222f*i+.146f*v+.026f*u*u;
-            return shield(.799f*u,t)+(.005f+.004f*std::sin(Pi*v))*ahead;
-        });
+        for(int j=0;j<3;++j)
+            skin(g,lit(0xf1fbff,3.6f),2,3,[&](float u,float v) {
+                const float t=.318f*j+.294f*u;
+                return tier(t,.096f+(.724f-.196f*t)*v)+(.010f+.003f*std::sin(Pi*u))*ahead;
+            });
     }
 }
 
@@ -540,9 +551,10 @@ void hayabusa(Geo g,const Spec& s) {
     }
     // Single projector below the two reflector tiers.
     Geo lamp=g.local({.928f,0,.741f},0,.393f);
-    lamp.tube({-.021f,0,0},{.003f,0,0},.041f,basalt,20);
-    lamp.cone({.003f,0,0},{.009f,0,0},.038f,.033f,bright,20);
-    lamp.ellipsoid({.009f,0,0},{.009f,.030f,.030f},lit(0xe5f7ff,5.f),18,8);
+    lamp.tube({-.021f,0,0},{.003f,0,0},.046f,basalt,20);
+    lamp.cone({.003f,0,0},{.009f,0,0},.043f,.038f,bright,20);
+    lamp.tube({.009f,0,0},{.012f,0,0},.037f,iron,20);
+    lamp.ellipsoid({.012f,0,0},{.011f,.033f,.033f},lit(0xe5f7ff,4.f),18,7);
 }
 
 void hayabusaLamps(Geo g,Mat brake,bool) {

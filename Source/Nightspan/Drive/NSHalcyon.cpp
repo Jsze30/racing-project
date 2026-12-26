@@ -826,19 +826,19 @@ void aperture(Geo g,float x,float yMax,float lo,float hi,auto depth) {
 }
 
 void projector(Geo g) {
-    constexpr V3 center{2.328f,.562f,.495f};
+    constexpr V3 center{2.342f,.562f,.495f};
     constexpr V3 axis{1,0,0};
-    g.cone(center-axis*.041f,center,.044f,.039f,graphite,24,false);
-    g.cone(center,center+axis*.004f,.039f,.034f,bright,24,false);
-    g.cone(center+axis*.004f,center-axis*.012f,.034f,.026f,ceramic,24,false);
-    g.cone(center-axis*.012f,center+axis*.001f,.026f,.021f,lit(0x729dc8,3),24,false);
-    g.cone(center+axis*.001f,center+axis*.007f,.021f,0,lit(0xf0f8ff,10),24,false);
+    g.cone(center-axis*.074f,center,.045f,.043f,graphite,24,false);
+    g.cone(center,center+axis*.004f,.043f,.038f,bright,24,false);
+    g.cone(center+axis*.004f,center-axis*.012f,.038f,.031f,ceramic,24,false);
+    g.cone(center-axis*.012f,center+axis*.001f,.031f,.025f,lit(0x729dc8,2.4f),24,false);
+    g.cone(center+axis*.001f,center+axis*.007f,.025f,0,lit(0xf0f8ff,7),24,false);
     // Inboard beam-shaping cells are each recessed in their own reflector.
     for (int i=0;i<5;++i) {
-        const float y=.480f-i*.056f;
-        const float halfHeight=.023f-.0027f*i;
+        const float y=.476f-i*.065f;
+        const float halfHeight=.029f-.003f*i;
         auto corner = [&](float side,float h,float inset) {
-            return V3{2.353f-.007f*i-inset*.015f,y+side*(.025f-.007f*inset),
+            return V3{2.353f-.007f*i-inset*.015f,y+side*(.029f-.007f*inset),
                       .495f+h*halfHeight*(1-.46f*inset)};
         };
         for (float s : {-1.f,1.f}) {
@@ -878,17 +878,17 @@ void headlamps(Geo g) {
         line(.010f,.024f,.010f,.105f,ceramic);
     };
     guide(36,[](float u,float offset) {
-        return V2{.824f*u,.552f+offset*(.53f+.47f*smooth(.18f,.69f,u))};
+        return V2{.824f*u,.554f+offset*(.53f+.47f*smooth(.18f,.69f,u))};
     });
     guide(16,[](float u,float offset) {
         const float a=Pi*u;
-        return V2{.824f,.512f}+V2{std::sin(a),std::cos(a)}*(.040f+offset);
+        return V2{.824f,.509f}+V2{std::sin(a),std::cos(a)}*(.045f+offset);
     });
     guide(10,[](float u,float offset) {
-        return V2{lerp(.824f,.622f,u),.472f-offset*(1-.86f*u)};
+        return V2{lerp(.824f,.622f,u),.464f-offset*(1-.86f*u)};
     });
     skin(g,graphite,1,1,[](float u,float v) {
-        return endPoint(nose,.622f,.472f+.14f*lerp(-.010f,.011f,v))
+        return endPoint(nose,.622f,.464f+.14f*lerp(-.010f,.011f,v))
              - V3{lerp(.105f,.018f,u),0,0};
     });
     for (int i=0;i<6;++i) {

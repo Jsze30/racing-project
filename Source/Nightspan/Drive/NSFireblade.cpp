@@ -361,22 +361,24 @@ void lights(Geo g) {
     };
     skin(g,glass(0x112039,.37f),16,4,optics);
     skin(g,nickel,14,1,[&](float u,float v){return optics(u,.04f+.056f*v)+.001f*ahead;});
-    for(float t:{.255f,.502f}) {
-        const V3 center=optics(t,.525f);
-        const V3 axis=unit(V3{.196f,.033f+.302f*t,0});
-        const V3 lateral=cross(Up,axis);
-        // Squared projector reflectors with circular hot centers.
+    for(float t:{.225f,.505f}) {
         const auto rim=[&](float v,float scale) {
             const V2 a=dir(Tau*v);
-            return center+scale*(.027f*a.x*(1.f+.41f*a.y*a.y)*lateral+
-                                 (.017f*a.y*(1.f+.42f*a.x*a.x)+.008f*a.x)*Up);
+            const float u=t+.125f*scale*a.x*(1.f+.50f*a.y*a.y);
+            const float h=.48f+.379f*scale*a.y*(1.f+.48f*a.x*a.x);
+            return optics(u,h);
         };
-        skin(g,nickel,16,1,[&](float u,float v){return rim(u,1.f-.26f*v)+axis*(.004f+.003f*v);});
-        skin(g,lit(0xDAECFF,5.1f),16,1,[&](float u,float v){return rim(u,.74f-.57f*v)+axis*(.007f+.006f*v);});
-        g.tube(center+.008f*axis,center+.014f*axis,.011f,lit(0xFFF8E7,10),12);
+        skin(g,nickel,16,1,[&](float u,float v){return rim(u,1.f-.19f*v)+ahead*(.002f+.005f*v);});
+        skin(g,spar,16,1,[&](float u,float v){return rim(u,.81f-.10f*v)+ahead*(.007f-.003f*v);});
+        skin(g,lit(0xDAECFF,3.8f),16,2,[&](float u,float v){
+            return rim(u,.71f-.49f*v)+ahead*(.004f+.006f*v);
+        });
+        const V3 center=optics(t,.48f)+.009f*ahead;
+        const V3 axis=unit(V3{.196f,.033f+.298f*t,0});
+        g.local(Frame{center,axis,cross(Up,axis),Up}).ellipsoid({},{.006f,.012f,.010f},lit(0xFFF8E7,6.5f),12,4);
     }
     skin(g,lit(0xD8EDFF,3.9f),16,1,[&](float u,float v){
-        return optics(.043f+.852f*u,.819f+.105f*v)+.0022f*ahead;
+        return optics(.043f+.812f*u,.885f+.083f*v)+.0022f*ahead;
     });
 }
 

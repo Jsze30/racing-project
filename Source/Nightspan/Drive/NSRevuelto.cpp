@@ -413,16 +413,23 @@ void frontMask(Geo g,Mat paint) {
     skin(g,paint,12,2,[](float u,float v){
         return lerp(lid(1,u),V3{2.538f-.066f*u*u,.348f*u,.387f+.007f*u},v);
     },true);
-    skin(g,black,14,4,[&](float u,float v){
+    const auto socket=[&](float u,float v){
         return lerp(ledge(u),brow(u),v)-ahead*(.107f*std::sin(Pi*u)*std::sin(Pi*v));
-    });
+    };
+    skin(g,black,14,4,socket);
     seam(g,12,brow,.009f,black);
-    // The optical barrel sits behind the brow in the dark upper socket.
+    // A shallow wedge under the brow carries the wide, slightly flattened optic.
+    const auto shelf=[&](float u,float v){
+        return socket(.47f+.44f*u,lerp(.57f-.26f*u,.75f+.09f*u,v))+ahead*.018f;
+    };
+    skin(g,blue,8,4,shelf);
+    seam(g,8,[&](float u){return shelf(u,0);},.004f,satin);
     constexpr V3 lamp{2.165f,.758f,.574f};
-    g.cone(lamp-ahead*.081f,lamp,.06f,.045f,black,12);
-    g.torus(lamp,ahead,.042f,.005f,satin,14,5);
-    g.cone(lamp,lamp+ahead*.006f,.034f,.029f,lit(0xe7f4ff,10),12);
-    g.ellipsoid(lamp+ahead*.006f,{.009f,.023f,.023f},white,10,5);
+    g.cone(lamp-ahead*.081f,lamp,.069f,.057f,black,14);
+    g.cone(lamp,lamp+ahead*.007f,.054f,.047f,satin,16);
+    g.torus(lamp+ahead*.007f,ahead,.044f,.003f,alloy,16,4);
+    g.ellipsoid(lamp+ahead*.006f,{.012f,.041f,.037f},blue,14,5);
+    g.ellipsoid(lamp+ahead*.015f,{.011f,.035f,.028f},white,14,5);
     const auto cheek=[&](float u){
         if(u<.35f) return lerp(peak,fork,u/.35f);
         if(u<.7f) return lerp(fork,tip,(u-.35f)/.35f);
@@ -471,10 +478,10 @@ void frontMask(Geo g,Mat paint) {
     }
     for(float z:{.189f,.235f,.281f,.317f})
         g.beam({2.566f-.186f*(z-.142f),0,z},{2.506f-.21f*(z-.142f),.326f,z},.017f,.009f,carbon);
-    for(V3 a:{ledge(.102f),peak,tip}) {
+    for(V3 a:{ledge(.175f),peak,tip}) {
         g.beam(fork,a,.036f,.03f,black);
-        g.tube(fork+ahead*.017f,a+ahead*.017f,.011f,satin,6);
-        g.cone(fork+ahead*.026f,a+ahead*.026f,.0094f,.0048f,white,6);
+        g.tube(fork+ahead*.017f,a+ahead*.017f,.013f,satin,6);
+        g.cone(fork+ahead*.026f,a+ahead*.026f,.0095f,.0068f,white,6);
     }
 }
 

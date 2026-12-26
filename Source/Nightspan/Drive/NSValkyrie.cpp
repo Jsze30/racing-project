@@ -502,8 +502,8 @@ void splitter(Geo g,Mat paint) {
 // Parametrise the triangular optic directly on the two crowned patches.
 // The outer edge falls over the radius of the fender.
 V3 lens(float a,float b,float lift) {
-    float x=1.948f-.080f*b;
-    float y=.798f+.105f*a;
+    float x=1.948f-.099f*b;
+    float y=.795f+.119f*a;
     V3 crest=spine(x);
     V3 p=y<=crest.y?shoulder(x,(y-inner(x).y)/(crest.y-inner(x).y)):
         spat(x,.563f*(y-crest.y)/(outside(x)-crest.y));
@@ -513,24 +513,29 @@ V3 lens(float a,float b,float lift) {
 void headlight(Geo g) {
     const auto outline=[](float u,float r,float lift){
         float a=Tau*u;
-        return lens(r*(std::cos(a)-.141f*std::cos(2*a)),r*(std::sin(a)+.134f*std::sin(2*a)),lift);
+        return lens(r*(std::cos(a)-.169f*std::cos(2*a)),r*(std::sin(a)+.158f*std::sin(2*a)),lift);
     };
     skin(g,nickel,24,2,[&](float u,float v){return outline(u,1-.066f*v,.007f+.002f*v);});
     skin(g,{0x10202b,.105f,.49f},24,4,[&](float u,float v){
         return outline(u,.934f-.854f*v,.010f+.005f*v);
     });
     bead(g,seal,24,.004f,[&](float t){return outline(t,1,.006f);});
-    const V3 at=lens(0,0,.015f),axis=unit(V3{1,.048f,.476f});
-    g.tube(at-axis*.018f,at+axis*.004f,.041f,graphite,16);
-    g.tube(at+axis*.004f,at+axis*.012f,.033f,nickel,16);
-    g.tube(at+axis*.012f,at+axis*.014f,.026f,optic,16);
+    const V3 at=lens(.025f,0,.022f),axis=unit(V3{1,.048f,.68f});
+    g.cone(at-axis*.021f,at,.055f,.046f,graphite,12,false);
+    g.cone(at,at+axis*.006f,.046f,.039f,nickel,12,false);
+    g.cone(at+axis*.006f,at+axis*.014f,.039f,.029f,glass(0x5b7485),12);
+    g.cone(at+axis*.014f,at+axis*.019f,.027f,.02f,optic,12);
     for(float sign:{-1.f,1.f}) {
-        bead(g,titanium,6,.009f,[&](float t){
-            return lens(-.58f+.994f*t,sign*(.26f+.316f*t),.018f);
+        // Forked metal carriers sit either side of the exposed projector.
+        bead(g,titanium,6,.012f,[&](float t){
+            return lens(-.58f+1.038f*t,sign*(.286f+.261f*t),.021f);
         });
-        g.tube(lens(.458f,sign*.547f,.014f),lens(.458f,sign*.547f,.025f),.011f,seal,8);
+        bead(g,nickel,4,.005f,[&](float t){
+            return lens(-.58f+.327f*t,sign*(.286f-.201f*t),.022f);
+        });
+        g.tube(lens(.458f,sign*.547f,.024f),lens(.458f,sign*.547f,.035f),.008f,seal,8);
     }
-    bead(g,optic,8,.008f,[](float t){return lens(-.44f+.83f*t,-.622f-.064f*t,.021f);});
+    bead(g,optic,8,.010f,[](float t){return lens(-.38f+.818f*t,-.602f-.093f*t,.024f);});
     bead(g,optic,5,.005f,[](float t){return lens(-.583f-.158f*t,-.381f+.586f*t,.019f);});
 }
 

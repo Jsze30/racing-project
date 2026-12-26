@@ -1064,6 +1064,12 @@ void spanFurniture(Tile& out,const City& city,Span span,int detail) {
 
 } // namespace
 
+void rampPanel(Geo face,int detail) {
+    const Mat ink=guidePanel(face,5.4f,1.66f,false,detail);
+    face.text({-.027f,.66f,0},readAcross,Up,"RAMP",1.36f,ink,letterAspect);
+    guideArrow(face,{-.025f,-1.79f,0},{0,1},1.14f,ink);
+}
+
 // A street lamp on open ground. Its light is painted, since only the nearest lamps are real and the streets need those.
 void quayLamp(Geo g,int detail) {
     g.frame.origin.z-=Curb::top;

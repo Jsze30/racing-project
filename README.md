@@ -88,10 +88,12 @@ Use **W / S** to pick a row, **A / D** to change it and **Space** to confirm.
 Choose a vehicle, skill level, traffic level, head start and a limit of 1, 3, 5 or 10 minutes, or Endless.
 Your opponent drives the same model with its own number plate, in a color far from yours.
 Both vehicles use the same handling settings and speed limiter, even on Elite.
+Elite drivers plan for bends beyond the next intersection and can earn launch nitro with the same timing rules you use.
 Opponents cut across open ground, use the oncoming lane and drive on within seconds of a crash.
 You both start on the same line, and whoever is being chased leaves first.
 **Auto** gives the runner the same lead whether you chase or escape.
-For rounds of 1, 3, 5 and 10 minutes, the head starts are 1.25, 3, 5 and 10 seconds respectively.
+A one-minute round gives the runner 1.25 seconds, or half a second on Elite.
+In rounds of 3, 5 and 10 minutes the lead is 3, 5 and 10 seconds respectively.
 Endless starts with 1.25 seconds and friends default to 5 seconds.
 You can also choose a fixed head start from 1 to 15 seconds.
 Each head start has its own best result.
@@ -172,14 +174,17 @@ Press **F** again at the same spot to clear it, or select another spot and press
 Press **Esc** to return to driving or **X** to clear the route.
 **Space** teleports you to the selection at rest.
 A small house marks each [garage](#garage), here and on the mini-map.
-Orange wedges on both maps point along eight jumps and four highway ramps.
+Orange wedges on both maps point along eight jumps that send you through the air onto a different road.
+Follow the **RAMP** signs from the street onto the launch lanes.
 Select one and press **Space** to line up on its approach or **F** for directions to the entrance.
-The highway ramps connect **Mint Street** to the **Transbay Expressway** and **Station Road** to the **Sable Bypass**.
+The ordinary highway connections at **Mint Street** and **Station Road** remain open and have no jump markers.
 On jumps, hold the throttle and steer straight through the launch.
 Take **Lantern Rise** to merge right onto Outer Quay Rise or **Rivet Drop** to land on Kiln Coast Road.
 After crossing **Tidemark Gap**, brake for the turn onto Tidemark Drive.
 Orange mountains mark two stunt parks open to every car and motorcycle.
-Try **Breakwater Bowls** off Seawall for banked turns or **Kiln Jump Yard** off Kiln Coast Road for jumps, rollers and a half-pipe.
+Both parks have a full loop straight ahead of the entrance.
+At **Breakwater Bowls** off Seawall, try landing on the 18 m terrace or riding the banked bowl.
+At **Kiln Jump Yard** off Kiln Coast Road, try the half-pipe and the two decks at 14 m and 28 m.
 Select a park and press **Space** to travel there or **F** for directions to its entrance.
 Where roads overlap, check the road name and elevation and press **L** to cycle through the available levels.
 
@@ -259,7 +264,7 @@ When the signal stops, the car coasts and the game pauses.
 Hold **Space** for a strong push and a little more top speed.
 A full bottle burns for about four seconds.
 Drifts, near misses, the slipstream of a car ahead, clean landings and a perfect start fill it.
-Near misses and drafting flash the bar without a popup.
+The bar flashes when you earn nitro.
 In **Chase** and **Escape**, drafting gives neither extra speed nor nitro.
 Touching anything on the way earns nothing.
 Outside races and Chase it also fills slowly by itself.
@@ -342,12 +347,13 @@ Your vehicle is changed in one of seven garages, in West Quay, Crown, Kiln, Nort
 Press **G** or **D-pad up** anywhere to open the map on the nearest one, and **G** again for the next.
 **Space** puts you on its yellow pad, and **F** gives you directions to it.
 Stop on the pad and press **Space** to open the garage.
-Click **All**, **Cars** or **Bikes**, or cycle through them with **X** on the keyboard or Xbox controller and **Square** on PlayStation.
-Use **Q / E**, the controller bumpers or the arrows beside the class name to filter the list.
-**Real** marks an unofficial model of a production or track vehicle, **Real concept** marks a design study and **Game only** marks a Nightspan original.
-Use **W / S** or D-pad up / down to browse and **A / D** or D-pad left / right to preview seven paint finishes.
+Press **C** for cars or **B** for bikes, or switch with **X** on Xbox and **Square** on PlayStation.
+Use **A / D**, the controller bumpers or a click to choose class **C**, **B**, **A** or **S**.
+Each type has its own classes based on top speed, acceleration, braking and cornering, with **S** at the top.
+A small **N** marks a Nightspan original.
+Use **W / S** or D-pad up / down to browse and **Q / E** or D-pad left / right to preview seven paint finishes.
 Hold the right mouse button and drag, or use the right stick to look around the vehicle.
-The number keys **1 to 9** still pick the first nine vehicles and clear any filter that hides your choice.
+The number keys **1 to 9** jump directly to the first nine vehicles and show the matching class.
 A strip below the vehicle shows its top speed, acceleration, braking and cornering, as in the setup of a race.
 Choose **Drive** to take the vehicle in that color or go back to keep your own.
 It stays yours until you change it in a garage again, also after you quit.

@@ -380,24 +380,36 @@ void headlights(Geo g) {
     // Long, hooked light pipes follow the wheel pods down to the leading edge.
     const auto lens=[](float u,float v,float lift){
         const float t=.5f-.5f*std::cos(Pi*u);
-        const float x=lerp(1.793f,2.292f,t);
-        const float center=lerp(.677f,.805f,t);
-        const float width=(.081f+.035f*std::sin(Pi*u))*(.07f+.93f*std::sin(Pi*u));
+        const float x=lerp(1.78f,2.292f,t);
+        const float center=lerp(.739f,.649f,t);
+        const float width=(.098f+.086f*t)*(.045f+.955f*std::sin(Pi*u));
         return fender(x,center+width*v)+Up*lift;
     };
     skin(g,carbon,22,7,[&](float u,float v){return lens(u,2*v-1,.005f);});
     skin(g,smoked,22,7,[&](float u,float v){return lens(u,(2*v-1)*.876f,.01f);});
     for(float sign:{-1.f,1.f}) {
-        skin(g,lit(0xe5f7ff,5.f),18,2,[&](float u,float v){
-            const float t=lerp(sign<0?.36f:.14f,1.f,u);
-            return lens(t,sign*(.58f+.215f*v),.015f);
+        skin(g,lit(0xe5f7ff,sign<0?5.f:3.f),18,2,[&](float u,float v){
+            const float t=lerp(sign<0?.105f:.32f,.956f,u);
+            const float width=sign<0?.222f:.123f;
+            return lens(t,sign*(.79f-width*(1-v)),.015f);
         },sign<0);
         seam(g,nickel,16,[&](float u){return lens(u,sign,.006f);},.0022f);
     }
-    for(float u:{.41f,.54f,.655f}){
-        const V3 p=lens(u,0,.015f);
-        g.ellipsoid(p,{.028f,.023f,.013f},steel(0x60778a),10,5);
-        g.ellipsoid(p+V3{.011f,0,.006f},{.019f,.017f,.01f},lit(0xd4f1ff,4),10,4);
+    // Follow the curvature of the pod through each scalloped reflector.
+    for(float u:{.389f,.53f,.666f}){
+        const auto cell=[&](float a,float r,float h){
+            const V2 d=dir(Tau*a);
+            return lens(u+.054f*r*d.x,.065f+.421f*r*d.y,h);
+        };
+        const auto ring=[&](Mat m,float a,float b,float h,float k){
+            skin(g,m,12,1,[&](float t,float v){return cell(t,lerp(a,b,v),lerp(h,k,v));});
+        };
+        ring(edge,1,.86f,.009f,.018f);
+        ring(nickel,.86f,.678f,.018f,.013f);
+        ring(Mat{0x435e74,.14f,.48f},.678f,.482f,.013f,.019f);
+        const Mat core=lit(0xd4f1ff,4);
+        for(int i=0;i<12;++i)
+            g.tri(cell(0,0,.022f),cell(i/12.f,.482f,.019f),cell((i+1)/12.f,.482f,.019f),core);
     }
 }
 

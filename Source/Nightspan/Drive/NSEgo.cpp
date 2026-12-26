@@ -298,17 +298,21 @@ V3 lip(float u) {
 void headlight(Geo g,V3 center) {
     const V3 shell=center-.023f*forward;
     g.cone(shell-.144f*forward,shell,.070f,.052f,onyx,18);
-    g.tube(shell,shell+.006f*forward,.046f,rail,18);
-    g.tube(shell+.006f*forward,shell+.008f*forward,.039f,bright,18);
-    g.tube(shell+.008f*forward,shell+.010f*forward,.036f,glass(0x324058),18);
+    g.cone(shell,shell+.013f*forward,.052f,.045f,rail,24,false);
+    skin(g,onyx,24,1,[&](float u,float v) {
+        const V2 d=dir(Tau*u)*lerp(.045f,.037f,v);
+        return shell+V3{.013f-.004f*v,d.x,d.y};
+    });
+    g.cone(shell+.009f*forward,shell+.011f*forward,.037f,.034f,bright,24,false);
+    g.tube(shell+.006f*forward,shell+.008f*forward,.037f,glass(0x324058),24);
     const auto projector=[&](float u,float v) {
         const float a=lerp(-1.47f,1.47f,u);
-        const float y=.033f*std::sin(a),z=.033f*std::cos(a)*v;
-        return center+V3{-.012f*(y*y+z*z)/(.033f*.033f),y,z};
+        const float y=std::sin(a),z=std::cos(a)*v;
+        return center+V3{-.012f*(y*y+z*z),.034f*y,.034f*z};
     };
     skin(g,lit(0xfff7e2,6.5f),12,4,[&](float u,float v){return projector(u,v-1);});
     skin(g,glass(0x708499,.63f),12,4,projector);
-    g.tube(center-.032f*out,center+.032f*out,.0015f,bright,6);
+    piping(g,bright,.0015f,10,[&](float u){return projector(u,0);});
     g.ellipsoid(center+V3{-.002f,-.012f,.014f},{.003f,.007f,.004f},lit(0xe1f3ff,2),8,4);
 }
 
@@ -361,11 +365,16 @@ void nose(Geo g,Mat paint,V3 center) {
         const V3 p=windscreen(1,t)+V3{-.004f,.008f,-.008f};
         g.tube(p-.005f*forward,p+.005f*forward,.005f,bright,7);
     }
-    // Small paired running lights at the base of the tinted screen.
-    for (int i=0;i<2;++i) {
-        const V3 p=windscreen(.28f+.29f*i,.058f+.018f*i);
-        g.ellipsoid(p,{.007f,.011f,.008f},lit(0xe6f6ff,4.8f),8,5);
-    }
+    // Each pair sits in one swept recess at the foot of the screen.
+    const auto marker=[](float u,float v) {
+        const float h=.016f+.048f*u+.082f*v;
+        return windscreen(.165f+.64f*u,h)+.003f*forward;
+    };
+    skin(g,pewter,6,2,marker);
+    for (int i=0;i<2;++i)
+        skin(g,lit(0xe6f6ff,4.8f),4,2,[&](float u,float v) {
+            return marker(.065f+.45f*i+.42f*u,.16f+.68f*v)+.002f*forward;
+        });
 }
 
 void mirror(Geo g) {

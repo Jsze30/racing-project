@@ -1279,14 +1279,22 @@ bool BuildLowBeam(UMaterial* Material) {
     Beam->Inputs.SetNum(1);
     Beam->Inputs[0].InputName = TEXT("BeamUV");
     Beam->Inputs[0].Input.Connect(0, G.UV(0));
-    // In UE spot projection U goes up, V goes right. The light has a 42 degree cone and sits 1.2 m above the road.
-    // Every ray below the horizon meets the road at one distance. That distance sets its strength.
+    // UE projects U up and V right. At 1.2 m above level road the downward slope is 1.2 / distance.
+    // Half-power widths in slope space let the broad foreground fade into a longer, narrower beam.
+    // The spot already applies grazing incidence and linear falloff in squared distance out to 85 m.
     Beam->Code =
         TEXT("float2 ray = (BeamUV * 2.0 - 1.0) * tan(radians(42.0));\n")
-        TEXT("float reach = 1.2 / max(-ray.x, 0.001);\n")
-        TEXT("float pool = smoothstep(1.5, 6.0, reach) * (1.0 - smoothstep(20.0, 65.0, reach)) * min(reach / 10.0, 1.0);\n")
-        TEXT("float stray = 0.02 * (1.0 - smoothstep(0.05, 0.35, ray.x));\n")
-        TEXT("return max(pool, stray) * (1.0 - smoothstep(0.15, 1.0, abs(ray.y)));");
+        TEXT("float2 slope = float2(ray.y, -ray.x);\n")
+        TEXT("float2 core = (slope - float2(0.0, 0.05)) / float2(0.145, 0.125);\n")
+        TEXT("float2 fan = (slope - float2(0.0, 0.065)) / float2(0.31, 0.22);\n")
+        TEXT("float2 shoulder = (slope - float2(0.18, 0.045)) / float2(0.22, 0.19);\n")
+        TEXT("float beam = 0.52 * exp2(-dot(core, core)) + 0.37 * exp2(-dot(fan, fan))\n")
+        TEXT("           + 0.14 * exp2(-dot(shoulder, shoulder));\n")
+        // Feather the cutoff over several atlas texels, lifting it slightly on the right.
+        TEXT("float lift = 0.006 * smoothstep(-0.15, 0.25, slope.x);\n")
+        TEXT("float dipped = smoothstep(0.018, 0.054, slope.y + lift);\n")
+        TEXT("float2 spill = slope / float2(0.42, 0.16);\n")
+        TEXT("return beam * dipped + 0.02 * exp2(-dot(spill, spill));");
     G.Output(MP_EmissiveColor, Beam);
     return G.Finish();
 }

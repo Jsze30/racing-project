@@ -491,11 +491,11 @@ void noseCone(Geo g,Mat paint) {
 }
 
 void headlights(Geo g,const Spec& s) {
-    // The three projectors sit in a tapered pocket, swept back over the wheel.
+    // A round shoulder narrows to a small radius at the leading tip.
     const auto lens=[](float u,float v){
-        const float x=lerp(1.856f,2.286f,u);
-        const float inner=section(u,{{0,.554f},{.104f,.282f},{.45f,.091f},{.859f,.071f},{1,.146f}});
-        const float outer=section(u,{{0,.607f},{.157f,.804f},{.46f,.815f},{.83f,.508f},{1,.205f}});
+        const float x=lerp(1.834f,2.297f,u);
+        const float inner=section(u,{{0,.489f},{.12f,.245f},{.46f,.086f},{.85f,.074f},{1,.144f}});
+        const float outer=section(u,{{0,.617f},{.16f,.817f},{.42f,.846f},{.76f,.622f},{1,.237f}});
         V3 p=fender(x,lerp(inner,outer,v));
         return p+Up*(.009f+.022f*std::sin(Pi*u)*std::sin(Pi*v));
     };
@@ -504,17 +504,26 @@ void headlights(Geo g,const Spec& s) {
         welt(g,seal,17,[&](float u){return lens(u,t);},.009f);
         welt(g,seal,3,[&](float v){return lens(t,v);},.008f);
     }
-    welt(g,lamp,15,[&](float u){return lens(.077f+.839f*u,.085f)+Up*.005f;},.007f);
-    welt(g,lamp,10,[&](float v){return lens(.107f-.036f*std::sin(Pi*v),lerp(.085f,.915f,v))+Up*.005f;},.007f);
-    welt(g,lamp,12,[&](float u){return lens(.107f+.487f*u,.915f)+Up*.004f;},.006f);
-    const V3 normal=unit(V3{.54f,.128f,1});
-    for(int j=0;j<3;++j) {
-        const float u=.219f+.245f*j;
-        const V3 p=j==2?s.head-normal*.011f:lens(u,.507f)+Up*.008f;
-        g.cone(p-normal*.012f,p+normal*.007f,.042f,.035f,alloy,12);
-        g.tube(p+normal*.007f,p+normal*.01f,.032f,black,12);
-        g.ellipsoid(p+normal*.011f,{.019f,.024f,.009f},lamp,10,4);
-        welt(g,lamp,4,[&](float v){return lens(u+.075f,lerp(.23f,.759f,v))+Up*.01f;},.005f);
+    welt(g,alloy,15,[&](float u){return lens(.107f+.809f*u,.085f)+Up*.005f;},.005f);
+    welt(g,lamp,10,[&](float v){return lens(.107f-.052f*std::sin(Pi*v),lerp(.085f,.915f,v))+Up*.005f;},.007f);
+    welt(g,lamp,12,[&](float u){return lens(.107f+.508f*u,.915f)+Up*.004f;},.007f);
+    // Two staggered modules, each with a polished shelf and a U-shaped guide.
+    const V3 normal=unit(V3{.78f,.14f,1});
+    for(int j=0;j<2;++j) {
+        const float u=j==0?.298f:.646f;
+        const V3 p=j==0?lens(u,.55f)+normal*.021f:s.head+normal*.024f;
+        g.cone(p-normal*.042f,p,.058f,.046f,titanium,14);
+        g.cone(p,p+normal*.005f,.042f,.036f,alloy,14);
+        g.tube(p+normal*.005f,p+normal*.008f,.033f,glass(0x304361),14);
+        g.cone(p+normal*.008f,p+normal*.014f,.026f,.021f,lamp,12);
+        const auto guide=[&](float v){
+            const float turn=smooth(.24f,0,v)+smooth(.76f,1,v);
+            return lens(u+.119f-.115f*turn,.17f+.659f*v)+Up*.014f;
+        };
+        skin(g,alloy,2,10,[&](float t,float v){
+            return guide(v)+V3{.028f*(t-.5f),0,-.009f*t};
+        });
+        welt(g,lamp,10,guide,.006f);
     }
 }
 

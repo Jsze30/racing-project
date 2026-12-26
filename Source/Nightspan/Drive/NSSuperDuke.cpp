@@ -192,10 +192,10 @@ void mirrors(Geo g,const Spec& s) {
 // Its two legs meet at a high, outboard knuckle with a deep inner bevel.
 void lightGuide(Geo g) {
     const auto path=[](float t,float v,float depth) {
-        const float y=section(t,{{0,.033f},{.27f,.116f},{.34f,.120f},{.45f,.112f},{1,.059f}});
-        const float z=section(t,{{0,.977f},{.27f,.925f},{.34f,.908f},{.45f,.880f},{1,.758f}});
+        const float y=section(t,{{0,.029f},{.27f,.122f},{.34f,.129f},{.45f,.119f},{1,.062f}});
+        const float z=section(t,{{0,.980f},{.27f,.931f},{.34f,.911f},{.45f,.881f},{1,.749f}});
         const float angle=section(t,{{0,.990f},{.26f,.935f},{.345f,0},{.47f,-.350f},{1,-.387f}});
-        const float h=section(t,{{0,.017f},{.315f,.021f},{.51f,.015f},{1,.011f}})*v;
+        const float h=section(t,{{0,.018f},{.315f,.024f},{.51f,.019f},{1,.014f}})*v;
         return V3{.687f-.43f*(z-.857f)-.12f*(y-.074f)+depth,y+h*std::cos(angle),z+h*std::sin(angle)};
     };
     skin(g,caseMetal,22,4,[&](float u,float v){
@@ -203,17 +203,24 @@ void lightGuide(Geo g) {
     });
     for(float edge:{-1.f,1.f}) {
         skin(g,trim,22,1,[&](float u,float v){return path(u,edge,-.010f-.041f*v);},edge<0);
-        skin(g,bright,20,1,[&](float u,float v){return path(u,edge*(.48f+.22f*v),-.004f);},edge<0);
     }
-    skin(g,lit(0xe0f6ff,5.2f),24,3,[&](float u,float v){
-        return path(.024f+.955f*u,.98f*v-.49f,.002f-.008f*(v-.5f)*(v-.5f));
-    });
+    // A black knuckle separates the two inset blades on each side.
+    for(int leg=0;leg<2;++leg) {
+        auto blade=[&](float u,float v,float depth) {
+            const float t=leg?.399f+.538f*u:.028f+.256f*u;
+            return path(t,v*(.78f+.22f*std::sin(Pi*u)),depth);
+        };
+        skin(g,bright,10,2,[&](float u,float v){return blade(u,1.22f*v-.61f,-.002f);});
+        skin(g,lit(0xe0f6ff,3.8f),10,3,[&](float u,float v){
+            return blade(.027f+.946f*u,.86f*v-.43f,.002f-.008f*(v-.5f)*(v-.5f));
+        });
+    }
     skin(g,iron,22,1,[&](float u,float v){return path(u,2*v-1,-.051f);},true);
     for(float end:{0.f,1.f})
         skin(g,trim,1,1,[&](float u,float v){return path(end,2*u-1,-.010f-.041f*v);},end>0);
     g.beam({.594f,.019f,.968f},path(.04f,0,-.028f),.039f,.034f,iron);
-    g.tube({.632f,.018f,.904f},path(.345f,0,-.023f),.006f,iron,8);
-    g.tube({.649f,.018f,.824f},path(.874f,0,-.035f),.007f,iron,8);
+    g.beam({.632f,.018f,.904f},path(.345f,0,-.023f),.025f,.014f,iron);
+    g.beam({.649f,.018f,.824f},path(.874f,0,-.035f),.024f,.015f,iron);
     g.beam({.560f,.093f,.920f},path(.30f,0,-.039f),.029f,.026f,trim);
     g.beam({.586f,.099f,.823f},path(.94f,0,-.031f),.022f,.025f,iron);
     // Short smoked instrument brow on the naked road version.
@@ -236,16 +243,26 @@ void projectors(Geo g) {
     g.tube({.558f,0,.914f},{.630f,0,.914f},.039f,trim,10);
     g.tube({.575f,0,.841f},{.668f,0,.821f},.031f,trim,10);
     for(int i=0;i<2;++i) {
-        const float z=i?.805f:.886f,x=i?.688f:.657f,r=i?.018f:.025f;
+        const float z=i?.802f:.886f,x=i?.688f:.657f,r=i?.024f:.026f;
         const V3 p{x,0,z};
-        g.cone(p-.047f*noseward,p,.046f,r+.013f,trim,8);
-        g.tube(p,p+.005f*noseward,r+.008f,caseMetal,12);
-        g.tube(p+.005f*noseward,p+.009f*noseward,r+.004f,shadow,12);
-        g.ellipsoid(p+.009f*noseward,{.013f,r,r*.85f},lit(i?0xb9d6ff:0xecffff,i?2.8f:7.f),14,6);
+        // The cast square surrounds narrow to a round seat for each lens.
+        auto seat=[&](float u,float radius,float depth,float corner) {
+            const V2 d=dir(Tau*u);
+            return p+V3{depth,radius*d.x*(1+corner*d.y*d.y),.86f*radius*d.y*(1+corner*d.x*d.x)};
+        };
+        for(int j=0;j<16;++j)
+            g.tri(p-.050f*noseward,seat((j+1)/16.f,.046f,-.050f,.49f),seat(j/16.f,.046f,-.050f,.49f),iron);
+        skin(g,iron,16,1,[&](float u,float v){return seat(u,.046f-.003f*v,-.050f+.054f*v,.49f);});
+        skin(g,caseMetal,16,1,[&](float u,float v){return seat(u,.043f-.008f*v,.004f+.004f*v,.49f);});
+        skin(g,shadow,16,1,[&](float u,float v){return seat(u,.035f-.005f*v,.008f-.008f*v,.49f*(1-v));});
+        skin(g,bright,16,1,[&](float u,float v){return seat(u,lerp(.030f,r,v),.006f*v,0);});
+        skin(g,lit(i?0xd8e7ff:0xecffff,i?2.8f:4.8f),16,3,[&](float u,float v) {
+            return seat(u,r*(1-.995f*v),.006f+.013f*v*(2-v),0);
+        });
     }
     for(int i=-2;i<=2;++i) {
-        const V3 p{.660f,.009f*i,.844f};
-        g.tube(p,p+.014f*Up,.003f,caseMetal,6);
+        const V3 p{.678f,.009f*i,.832f};
+        g.beam(p,p+V3{-.008f,0,.021f},.004f,.021f,caseMetal);
     }
 }
 

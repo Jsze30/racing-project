@@ -375,7 +375,11 @@ static TirePatch suspension(Vehicle& v, const Spec& s, const City& city, int i, 
     const float x = (front ? .5f : -.5f) * s.wheelbase;
     const float section = s.bike ? s.bikeSection(front) : 0.f;
     const float y = (i % 2 ? .5f : -.5f) * s.track + section * std::sin(v.roll);
-    const V3 contact = v.p + V3{forward * x + right(forward) * y, 0};
+    // The axle spacing is measured along the car, not its horizontal shadow.
+    // On steep park faces a flat projection puts the wheels beyond the lip.
+    const StuntPark* park=stuntParkAt(v.p.xy());
+    const V2 reach=park ? v.body().vector({x,y,0}).xy() : forward*x+right(forward)*y;
+    const V3 contact = v.p + V3{reach, 0};
     const Hit h = city.sample(contact, v.road);
     V2 slope;
     city.driveHeight(contact, h, &slope);
@@ -392,13 +396,14 @@ static TirePatch suspension(Vehicle& v, const Spec& s, const City& city, int i, 
     w.travel = -droop;
     if (patch.normal.z < .5f) return patch;
     float height = city.tireHeight(contact, h, patch.radius);
-    if (std::abs(height - v.p.z) > 1.f) return patch;
+    if (std::abs(height - v.p.z) > (park ? .5f*s.wheelbase+.3f : 1.f)) return patch;
     const bool pavementContact = h.valid() && std::abs(h.groundZ - v.p.z) < 1.f && h.distance <= h.halfWidth;
     const V2 spot = contact.xy();
     const Zone zone = contact.y > CityEdge ? zoneAt(spot) : Zone::Crown;
     float deck;
     w.rough = false;
-    if (pavementContact) patch.surface = pavement(city, h, height, wet, s.bike ? std::abs(v.speed()) : 0.f);
+    if (park) patch.surface=lerp(1.f,.86f,wet);
+    else if (pavementContact) patch.surface = pavement(city, h, height, wet, s.bike ? std::abs(v.speed()) : 0.f);
     else if (city.garageCover(contact) > 0.f) patch.surface = 1.f;
     else if (zone == Zone::Speedway) {
         float grip = speedway::grip(spot, &w.rough);
@@ -1396,6 +1401,74 @@ static void catchCurbs(Vehicle& v, const Spec& s, const City& city, float dt) {
     }
 }
 
+// An inverted track has two heights at one map point. Resolve tire load and
+// motion in its own tangent plane, with the normal force supplied by the
+// curved track. Neither engine power nor a constraint holds a car to the roof.
+static void rideLoop(Vehicle& v,const StuntPark& park,const Spec& s,const Handling& handling,
+                     const Controls& controls,float wet,float dt) {
+    const Frame before=park.loop(v.loopAngle);
+    const float sign=dot(v.body().x,before.x)<0 ? -1.f : 1.f;
+    const float along=dot(v.velocity,before.x)*sign,speed=std::abs(along);
+    const float rate=park.loopRate(before);
+    const float q=.61f*speed*speed/s.mass;
+    const float load=Gravity*before.z.z+speed*speed*park.loopRadius()*rate*rate+q*s.downforce;
+    if (load<=0) {
+        startTumble(v);
+        return;
+    }
+
+    const float gain=handling.gain(Handling::AccelerationRow);
+    v.accelDemand=approach(v.accelDemand,controls.throttle,gain*dt/s.rise);
+    v.brakeDemand=controls.handbrake ? 1.f : controls.brake;
+    v.braking=v.brakeDemand>.05f;
+    const float torque=axleTorque(v,s,speed,raise(s,handling,speed,wet).thrust,dt);
+    const float drive=gain*torque/s.mass*lerp(1.f/s.rearRadius,1.f/s.frontRadius,s.driveFront);
+    const float grip=load*s.mu*lerp(1.f,.86f,wet)*handling.gain(Handling::GripRow);
+    const float brake=std::min(grip,brakeLimit(s,handling,speed,wet)-q*s.drag);
+    const float nitro=burnNitro(v,s,controls.nitro && v.gear>0,dt);
+    const float acceleration=clamp(drive,-grip,grip)+nitro-Gravity*before.x.z*sign;
+    const float rolling=q*s.drag+.012f*Gravity+(1.f-v.accelDemand)*s.lift;
+    const float next=approach(along+acceleration*dt,0.f,dt*(rolling+brake*v.brakeDemand));
+    const float angle=v.loopAngle+sign*.5f*(along+next)*dt*rate;
+    v.loopAngle=clamp(angle,0.f,Tau);
+    const Frame after=park.loop(v.loopAngle);
+
+    const float across=dot(v.velocity,before.y)*sign;
+    const float lateral=approach(across,controls.steer*std::min(9.f,speed*.38f),dt*std::min(13.f,grip));
+    const float offset=dot(v.p-before.origin,before.y)+sign*.5f*(across+lateral)*dt;
+    const float tilt=std::atan2(lateral,std::max(6.f,speed));
+    const float bend=park.loopRadius()*rate*rate;
+    const float axleLift=.125f*s.wheelbase*s.wheelbase*bend;
+    const Frame axes{after.origin,after.x*sign,after.y*sign,after.z};
+    const Frame body=axes.compose(pose({},tilt));
+    const V3 spin=rotationBetween(before,after)/dt;
+    storeAxes(v,body,spin);
+    v.p=after.point({(angle-v.loopAngle)*park.loopRadius(),offset,axleLift});
+    v.velocity=axes.x*next+axes.y*lateral;
+    v.heave=v.heaveRate=0;
+    v.steerAngle=tilt;
+    v.ax=(next-along)/dt;
+    v.ay=(lateral-across)/dt;
+    v.driftTime=v.skid=0;
+    for (int i=0;i<4;i+=s.bike ? 2 : 1) {
+        Wheel& w=v.wheels[i];
+        w.contact=true;
+        w.rough=false;
+        w.load=cornerMass(s,i)*load;
+        w.slip=w.slide=w.travel=0;
+        w.omega=next/rollingRadius(s,v.damage,i);
+        w.spin=wrapAngle(w.spin+w.omega*dt);
+        w.steer=i<2 ? tilt*.3f : 0.f;
+    }
+    if (angle!=v.loopAngle) {
+        v.loopAngle=-1;
+        v.p.z=after.origin.z;
+        v.yawRate=v.pitchRate=v.rollRate=0;
+    } else if (std::abs(offset)>StuntPark::LoopHalfWidth-.5f*s.width) {
+        startTumble(v);
+    }
+}
+
 void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, float dt,
                       float wet, const Handling& handling) {
     if (dt <= 0.f) return;
@@ -1403,6 +1476,13 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
     v.crashScale = handling.gain(Handling::CrashRow);
     if (v.damage.live())
         v.damage.advance(spec(v.model),v.body(),v.velocity+Up*v.heaveRate,city,dt,v.road,v.yawRate);
+    if (v.onLoop()) {
+        if (const auto* park=stuntParkAt(v.p.xy())) {
+            rideLoop(v,*park,s,handling,controls,wet,dt);
+            return;
+        }
+        v.loopAngle=-1;
+    }
     catchCurbs(v, s, city, dt);
     const V2 forward = dir(v.yaw);
     const V2 velocity{dot(forward, v.velocity.xy()), cross(forward, v.velocity.xy())};

@@ -1,44 +1,54 @@
 #include "NSMesh.h"
 
 namespace night {
-namespace {
 
-// All distances are measured on the flat quay, from the middle of each yard.
-// Both sides of a jump roll back into the paving so a rider can cross it in
-// either direction, or carve off the side instead of taking the full lip.
-float deck(V2 p,float top,float approach,float back,float width) {
-    return smooth(top+approach,top,p.x)*smooth(-top-back,-top,p.x)
-        *smooth(width+std::min(back,15.f),width,std::abs(p.y));
+float StuntPark::loopRadius() const {return zoneAt(center)==Zone::Breakwater ? 23.f : 30.f;}
+
+// A full turn shifts over one lane so the exit lies clear of the approach.
+// The winding rate vanishes at both ends, where the track joins level pavement.
+Frame StuntPark::loop(float angle) const {
+    const float r=loopRadius(),s=std::sin(angle),c=std::cos(angle);
+    constexpr float offset=22.f/Tau;
+    const V3 at{center.x-r*s,entrance.y+offset*(angle-s),Shelf+.05f+r*(1-c)};
+    const V3 along=unit(V3{-r*c,offset*(1-c),r*s});
+    const V3 up{s,0,c};
+    return {at,along,cross(up,along),up};
 }
 
-constexpr V2 North{-11,-49},South{8,49};
-constexpr float Radius=27, Run=23;
+void parkLoopGeometry(Geo g,const StuntPark& park,RGB color,int detail);
+std::span<const Jump> breakwaterKickers();
+std::span<const Jump> kilnKickers();
+float breakwaterRise(V2 p);
+float kilnRise(V2 p);
+void breakwaterPaint(Geo g,const StuntPark& park,RGB color,int detail);
+void kilnPaint(Geo g,const StuntPark& park,RGB color,int detail);
 
-float bowl(V2 p,float gate,float height) {
-    const float radius=len(V2{std::max(0.f,std::abs(p.x)-Run),p.y});
-    // Each bowl opens towards the central run. The two cuts are staggered.
-    const float cut=smooth(6,22,std::abs(p.x-gate));
-    const float side=p.y*gate>0 ? cut : 1;
-    return height*side*smooth(Radius-17,Radius-1,radius)*smooth(Radius+16,Radius+1,radius);
-}
-
-constexpr float Launch=-31.5f;
-constexpr V2 Hips[]={{-32,73},{26,73}};
-constexpr V2 Ridges[]={{-32,-69},{0,-69},{32,-69}};
-
-float jumps(V2 p) {
-    // A long landing off the street, three short rollers, then a half-pipe
-    // with open ends and a pair of angled hips along its far side.
-    float h=2.5f*deck(p-V2{28,Launch},2.5f,22,15,6)+1.9f*deck(p-V2{2,Launch},2,12,40,6);
-    for (V2 ridge:Ridges) h+=2.4f*deck(p-ridge,1,13,11,6);
-    const float wall=std::abs(p.y-23);
-    h+=5.2f*smooth(5,22,wall)*smooth(40,24,wall)*smooth(61,39,std::abs(p.x));
-    for (V2 hip:Hips) {
-        const float side=hip.x>0 ? 1.f : -1.f;
-        h+=3.3f*deck({p.x-hip.x+side*.48f*(p.y-hip.y),p.y-hip.y},2,16,12,4);
+// Interpolate the same diagonal as the concrete mesh, even on the steep
+// faces where a stripe at the smooth height would cut in and out of view.
+void parkStripe(Geo g,const StuntPark& park,int detail,V2 a,V2 b,float width,Mat m) {
+    const float step=detail ? 2.f : 1.f;
+    const auto at=[&](V2 p) {
+        const V2 grid=(p+park.half)/step;
+        const V2 cell{std::floor(grid.x),std::floor(grid.y)};
+        const V2 f=grid-cell,origin=cell*step-park.half;
+        const float h10=park.rise(origin+V2{step,0}),h01=park.rise(origin+V2{0,step});
+        const float z=f.x+f.y<1 ? h10*f.x+h01*f.y+park.rise(origin)*(1-f.x-f.y)
+            : h10*(1-f.y)+h01*(1-f.x)+park.rise(origin+V2{step,step})*(f.x+f.y-1);
+        return V3{p,z+.032f};
+    };
+    const V2 r=right(unit(b-a))*(width*.5f);
+    const int n=std::max(1,int(std::ceil(len(b-a)*2/step)));
+    V3 left=at(a-r),far=at(a+r);
+    for (int i=1;i<=n;++i) {
+        const V2 next=lerp(a,b,float(i)/n);
+        const V3 l=at(next-r),h=at(next+r);
+        g.quad(left,l,h,far,m);
+        left=l;
+        far=h;
     }
-    return h;
 }
+
+namespace {
 
 void floodlights(Tile& out,const Cell& cell,const StuntPark& park,RGB color,int detail) {
     constexpr Mat zinc=steel(0x79848a,.42f),housing=steel(0x343e47,.53f);
@@ -83,81 +93,62 @@ void ridingSurface(Geo g,const StuntPark& park,RGB color,bool marine,int detail)
     }
     if (detail==2) return;
 
-    // Painted guides follow the same profile as the tires. Short spans let
-    // the stripes follow a curved wall without cutting across the concrete.
     const Mat stripe{color,.51f,0,.54f,Surface::Marking};
     constexpr Mat white{0xe7e7d9,.56f,0,.17f,Surface::Marking};
-    auto at=[&](V2 p) {return V3{p,park.rise(p)+(detail ? .105f : .036f)};};
-    auto line=[&](V2 a,V2 b,float width,Mat m) {
-        const V2 r=right(unit(b-a))*(width*.5f);
-        const int n=std::max(1,int(std::ceil(len(b-a)/step)));
-        V2 prev=a;
-        for (int i=1;i<=n;++i) {
-            const V2 next=lerp(a,b,float(i)/n);
-            g.quad(at(prev-r),at(next-r),at(next+r),at(prev+r),m);
-            prev=next;
-        }
-    };
-    auto kicker=[&](V2 lip,float run,float span) {
-        const float sign=run>0 ? 1.f : -1.f;
+    auto line=[&](V2 a,V2 b,float width,Mat m) {parkStripe(g,park,detail,a,b,width,m);};
+    for (const Jump& ramp:park.kickers()) {
+        const auto point=[&](float s,float y){return ramp.at(s,y).xy();};
+        const float span=ramp.width*.5f-.65f;
         for (float side:{-1.f,1.f}) {
-            line(lip+V2{run,side*span},lip+V2{0,side*span},.35f,stripe);
-            for (int i=0;i<3;++i) {
-                const V2 tip=lip+V2{run*(.35f+.17f*i),0};
-                line(tip,tip+V2{sign*1.65f,side*(span-1.4f)},.52f,i ? stripe : white);
+            line(point(-6,side*span),point(ramp.length,side*span),.48f,stripe);
+            for (int i=0;i<4;++i) {
+                const float station=ramp.length*(.80f-.20f*i);
+                line(point(station,0),point(station-2.2f,side*(span-1.2f)),.68f,i ? stripe : white);
             }
         }
-        line(lip-V2{0,span},lip+V2{0,span},.32f,white);
-    };
-    if (marine) {
-        kicker({38,0},20,5.8f);
-        kicker({-60,21},-18,5);
-        for (V2 center:{North,South}) for (float side:{-1.f,1.f}) {
-            const V2 end=center+V2{Run*side,0};
-            // A continuous band along the rolled coping, including the two cut-ins.
-            line(center+V2{-Run,side*Radius},center+V2{Run,side*Radius},.55f,stripe);
-            for (int i=0;i<80;++i) {
-                const V2 a=dir(Pi*(i/80.f-.5f))*side,b=dir(Pi*((i+1)/80.f-.5f))*side;
-                g.quad(at(end+a*26.725f),at(end+a*27.275f),at(end+b*27.275f),at(end+b*26.725f),stripe);
-                if (i%4<2) line(end+a*17,end+b*17,.29f,white);
-            }
-            for (int i=-4;i<=4;++i)
-                line(center+V2{5.f*i-1.25f,side*17},center+V2{5.f*i+1.25f,side*17},.29f,white);
-        }
-    } else {
-        kicker({30.5f,Launch},22,5.8f);
-        for (float side:{-1.f,1.f}) line({0,Launch+side*6},{-40,Launch+side*6},.32f,stripe);
-        for (V2 ridge:Ridges) kicker(ridge+V2{1,0},13,5.8f);
-        for (V2 hip:Hips) {
-            const float lean=hip.x>0 ? .48f : -.48f;
-            for (float x:{-2.f,2.f}) line(hip+V2{x+7*lean,-7},hip+V2{x-7*lean,7},.46f,stripe);
-        }
-        for (float side:{-1.f,1.f}) {
-            const V2 lip{0,23+23*side};
-            line(lip-V2{44,0},lip+V2{44,0},.6f,stripe);
-            for (int i=-5;i<=5;++i) {
-                const V2 p=lip+V2{7.f*i,-2*side};
-                line(p,p-V2{0,side*(i%2 ? 3.f : 6.f)},.35f,white);
-            }
-        }
+        line(point(ramp.length-.5f,-span),point(ramp.length-.5f,span),.40f,white);
     }
+    // Inbound paint tapers from the portal to the track. The return lane
+    // is offset by a full track width so the two paths never cross.
+    for (float side:{-1.f,1.f}) {
+        const float y=park.entrance.y-park.center.y+(side<0 ? 22.f : 0.f);
+        const float end=side*park.half.x;
+        for (float edge:{-1.f,1.f}) {
+            const float outer=y+edge*(StuntPark::LoopHalfWidth-.5f);
+            const float inner=y+edge*(StuntPark::LoopHalfWidth-1.1f);
+            line({0,outer},{end*.64f,outer},.52f,stripe);
+            line({0,inner},{end*.64f,inner},.20f,white);
+            if (side>0) line({end*.64f,inner},{end,y+edge*5.52f},.18f,white);
+        }
+        for (float x=0;x<park.half.x*.64f;x+=9.f)
+            line({side*x,y},{side*(x+4.5f),y},.24f,white);
+    }
+    if (marine) breakwaterPaint(g,park,color,detail);
+    else kilnPaint(g,park,color,detail);
 }
 
 } // namespace
 
 Spawn StuntPark::start(const City& city) const {
-    // A short run-up lets even the fastest bikes land within the yard.
-    const V3 p{center.x+half.x+5,entrance.y,Shelf};
+    const V3 p{center.x+half.x-7,entrance.y,Shelf+.05f};
     return {p,Pi,city.sample(p,road).road};
+}
+
+std::span<const Jump> StuntPark::kickers() const {
+    return zoneAt(center)==Zone::Breakwater ? breakwaterKickers() : kilnKickers();
 }
 
 float StuntPark::rise(V2 p) const {
     const float edge=std::min(half.x-std::abs(p.x),half.y-std::abs(p.y));
     if (edge<=0) return 0;
-    const float h=zoneAt(center)==Zone::Breakwater ?
-        bowl(p-North,11,4.2f)+bowl(p-South,-11,4.9f)
-        +2.2f*deck(p-V2{36,0},2,20,13,5.8f)+2.8f*deck({-58-p.x,p.y-21},2,18,11,5)
-        : jumps(p);
+    float h=zoneAt(center)==Zone::Breakwater ? breakwaterRise(p) : kilnRise(p);
+    for (const Jump& ramp:kickers()) {
+        const V2 d=p-ramp.toe.xy();
+        const float s=dot(d,ramp.direction),outside=std::abs(cross(ramp.direction,d))-.5f*ramp.width;
+        if (s<=0 || s>=ramp.length+16 || outside>=9) continue;
+        const float taper=smooth(9,0,outside)*smooth(ramp.length+16,ramp.length,s);
+        h=std::max(h,ramp.rise(s)*taper);
+    }
     return (.05f+h)*smooth(0,2,edge);
 }
 
@@ -173,6 +164,7 @@ void stuntParkGeometry(Tile& out,const Cell& cell,int detail) {
         floodlights(out,cell,park,color,detail);
         if (out.mesh.fixturesOnly() || cell.x!=cellCoord(park.center.x) || cell.y!=cellCoord(park.center.y)) continue;
         ridingSurface({out.mesh,pose({park.center,Shelf},0)},park,color,marine,detail);
+        parkLoopGeometry({out.mesh,pose({},0)},park,color,detail);
     }
 }
 

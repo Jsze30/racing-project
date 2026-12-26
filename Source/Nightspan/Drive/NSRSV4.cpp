@@ -141,9 +141,9 @@ V3 brow(float y,float z) {
 }
 
 V3 eye(float t,float v) {
-    const float y=.032f+.173f*t;
-    const float low=.864f+.013f*t+.052f*t*t;
-    const float h=.009f+.051f*std::sin(2.46f*t)+.011f*t;
+    const float y=.026f+.179f*t;
+    const float low=.864f+.007f*t+.052f*t*t;
+    const float h=.019f+.054f*std::sin(2.55f*t)+.008f*t;
     return brow(y,low+h*v)+.005f*front;
 }
 
@@ -176,16 +176,21 @@ void mask(Geo g,Mat paint) {
     skin(g,glass(0x3d5165,.46f),18,4,eye);
     // Recessed faceted reflectors behind a hooked lower running light.
     for(int i=0;i<4;++i) {
-        const float start=.074f+i*.205f;
-        skin(g,brushed,4,3,[&](float u,float v){
-            return eye(start+.197f*u,.26f+.65f*v)+front*(.001f+.003f*std::sin(Pi*u));
-        });
-        skin(g,lit(0xeaf7ff,6.3f),3,2,[&](float u,float v){
-            return eye(start+.045f+.106f*u,.39f+.33f*v)+.005f*front;
+        const float start=.057f+i*.202f;
+        auto cup=[&](float u,float v){
+            const float t=start+.19f*u+.035f*v;
+            const float h=.27f+.65f*v+.15f*(u-.5f)*(u-.5f)*(1-2*v);
+            return eye(t,h)+front*(.006f-.004f*std::sin(Pi*u)*std::sin(Pi*v));
+        };
+        skin(g,brushed,4,4,cup);
+        skin(g,lit(0xeaf7ff,3.8f),3,2,[&](float u,float v){
+            return cup(.14f+.72f*u,.24f+.52f*v)+front*(.002f+.003f*std::sin(Pi*u));
         });
     }
-    skin(g,optic,16,2,[](float u,float v){return eye(u,.025f+.178f*v)+.005f*front;});
-    skin(g,optic,3,5,[](float u,float v){return eye(.865f+.10f*v+.033f*u,.17f+.78f*v)+.005f*front;});
+    skin(g,optic,16,2,[](float u,float v){return eye(u*(.921f-.065f*v),.025f+.196f*v)+.006f*front;});
+    skin(g,optic,2,5,[](float u,float v){
+        return eye(.856f+.065f*u+.078f*v,lerp(.221f-.196f*u,.94f,v))+.006f*front;
+    });
     // Black ram-air throats flank the low central projector.
     const auto throat=[](float u,float v) {
         const float y=.209f*u;
@@ -197,11 +202,19 @@ void mask(Geo g,Mat paint) {
         return lerp(throat(u,0),V3{.687f,.178f*u,.784f+.042f*u},v);
     },true);
     bend(g,paint,.006f,14,[&](float u){return throat(u,0);},Up);
-    skin(g,steel(0x667382),6,3,[](float u,float v){
-        return V3{.933f+.015f*v-.012f*u*u,(.026f+.012f*v)*u,.807f+.054f*v};
+    auto center=[](float u,float v){
+        return V3{.926f+.010f*v-.012f*u*u,(.028f+.016f*v)*u,.807f+.054f*v-.004f*(1-u*u)*v};
+    };
+    skin(g,brushed,6,3,center);
+    skin(g,casting,2,6,[&](float u,float v){
+        const V3 edgePoint=center(1,v);
+        return lerp(edgePoint,throat(edgePoint.y/.209f,v),u);
     });
-    skin(g,lit(0xf5f9ff,5.8f),6,3,[](float u,float v){
-        return V3{.938f+.011f*v-.009f*u*u,(.019f+.010f*v)*u,.814f+.04f*v};
+    skin(g,lit(0xc5dff5,1.5f),6,4,[&](float u,float v){
+        return center(.84f*u,.11f+.78f*v)+front*(.002f+.004f*std::sin(Pi*v));
+    });
+    skin(g,lit(0xf5f9ff,4.5f),5,3,[&](float u,float v){
+        return center(.59f*u,.28f+.43f*v)+front*(.010f-.002f*u*u);
     });
     skin(g,clear(38),16,10,visor);
     bend(g,steel(0x697580),.0025f,12,[](float u){return visor(u,1);},Up);

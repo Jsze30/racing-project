@@ -458,26 +458,28 @@ void fascia(Geo g,Mat paint,bool front) {
 void headlights(Geo g,const Spec& s) {
     // The long inner point of the clear cover meets the lower edge of the hood.
     const auto cover=[](float u,float v){
-        const float x=lerp(2.237f-.053f*u,2.228f-.381f*u,v);
-        const float y=lerp(.459f+.373f*u,.459f+.309f*u,v);
+        const float x=lerp(2.237f-.051f*u,2.228f-.367f*u,v);
+        const float y=lerp(.459f+.38f*u,.459f+.274f*u,v)+.019f*u*std::sin(Pi*v);
         const float w=(y-belt(x).y)/(width(x)-belt(x).y);
         return wing(x,sat(w))+Up*(.007f+.012f*std::sin(Pi*v)*u);
     };
-    skin(g,glass(0x141d26),16,8,cover);
+    skin(g,glass(0x263444),16,8,cover);
     for(float v:{0.f,1.f}) seam(g,16,[&](float u){return cover(u,v);},.0045f,enamel);
     seam(g,8,[&](float v){return cover(1,v);},.004f,alloy);
-    Geo optic=g.local(s.head,.24f,.89f);
-    optic.cone({-.037f,0,0},{-.004f,0,0},.068f,.055f,enamel,16);
-    optic.torus({-.005f,0,0},ahead,.052f,.004f,chrome,18,5);
-    optic.torus({-.004f,0,0},ahead,.039f,.006f,graphite,16,5);
-    optic.ellipsoid({-.008f,0,0},{.016f,.034f,.034f},lit(0xdfedff,8),16,6);
+    Geo optic=g.local(s.head,.24f,.72f);
+    optic.cone({-.04f,0,0},{.008f,0,0},.079f,.068f,enamel,18);
+    optic.cone({.008f,0,0},{.014f,0,0},.065f,.054f,chrome,18);
+    optic.torus({.014f,0,0},ahead,.049f,.006f,graphite,18,5);
+    optic.ellipsoid({.012f,0,0},{.014f,.045f,.045f},glass(0x34516c),16,5);
+    optic.ellipsoid({.021f,0,0},{.012f,.032f,.032f},lit(0xdfedff,5),14,5);
     for(int i=0;i<3;++i) {
-        const float a=.175f+.112f*i;
+        const float a=.124f+.128f*i;
         const auto reflector=[&](float u,float v){
-            return cover(a+.097f*u,.18f+.52f*v)+Up*.004f;
+            const float bowl=std::sin(Pi*u)*std::sin(Pi*v);
+            return cover(a+.119f*u,.108f+.652f*v)+Up*(.012f-.008f*bowl);
         };
-        skin(g,i==2?chrome:alloy,3,3,reflector);
-        skin(g,lit(0xf9f1db,3.5f),3,1,[&](float u,float v){return reflector(u,.38f+.25f*v)+Up*.002f;});
+        skin(g,i==2?chrome:alloy,4,4,reflector);
+        skin(g,lit(0xf9f1db,2.8f),4,1,[&](float u,float v){return reflector(u,.41f+.17f*v)+Up*.002f;});
     }
     seam(g,12,[&](float u){return cover(.14f+.83f*u,.83f)+Up*.003f;},.0031f,chrome);
     const auto amber=[](float u,float v){

@@ -225,6 +225,9 @@ void campaignGeometry(Tile& out,const Lot& lot,int detail);
 void quayGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void ridgeStone(Geo g,float side,int detail); // One of the marker stones on the lookout's walk.
 void ridgeWalkGeometry(Tile& out,const City& city,const Cell& cell,int detail);
+void rampPanel(Geo face,int detail);
+void rampSigns(Tile& out,const City& city,const Cell& cell,int detail);
+void bridgeApproach(Geo g,const City& city,const Jump& jump,V3 deck,float stripe,float lineWidth,Mat bed,Mat paint,Mat shoulder,int detail);
 void launchGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void stuntParkGeometry(Tile& out,const Cell& cell,int detail);
 void parkEntries(Tile& out,const City& city,const Cell& cell,int detail);

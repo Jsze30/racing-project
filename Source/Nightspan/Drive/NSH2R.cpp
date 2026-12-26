@@ -247,11 +247,15 @@ void mask(Geo g,Mat paint) {
         g.tube(duct(u,0,.78f),duct(u,1,.78f),.002f,cast,5,false);
     }
     auto blade=[&](float u,float v) {
-        const float k=.153f+.721f*u;
-        return duct(k,.838f+.121f*v+.033f*u,.024f);
+        const float k=.085f+.84f*u;
+        const float depth=.093f+.185f*std::sin(Pi*u)+.04f*(1-u);
+        return duct(k,1-depth*(1-v),.042f-.021f*v);
     };
-    skin(g,lit(0xd9eeff,4.2f),12,2,blade);
-    sweep(g,bright,.002f,12,[&](float u){return blade(u,0);},Up);
+    skin(g,edge,16,2,blade);
+    skin(g,lit(0xd9eeff,3.8f),16,2,[&](float u,float v){
+        return blade(.026f+.946f*u,.20f+.62f*v)+.0025f*ahead;
+    });
+    sweep(g,bright,.0025f,12,[&](float u){return blade(u,0);},Up);
     mould(g,carbon,4,4,[](float u,float v){
         return lerp(sill(u*.121f),brow(u*.121f),v)+.022f*v*(1-v)*ahead;
     },-.089f*ahead);

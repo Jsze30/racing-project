@@ -86,26 +86,15 @@ void rivetRail(Geo g,V3 a,V3 b,float side,int i,int detail) {
     }
 }
 
-// Hang the destination above the opening, clear of both through lanes.
+// Mark the branch above the opening, clear of both through lanes.
 // Bolt the mast to the back of the barrier so its foot never enters the fork.
 void rivetSign(Geo g,V3 a,V3 b,int detail) {
     Geo mast=g.local((a+b)*.5f+V3{rivetWall*.5f,0,0},heading((b-a).xy()));
     solidBox(mast,{0,0,3.8f},{.32f,.30f,5.8f},rivetShadow);
     if (g.mesh.layout) return;
-    mast.box({0,-4.1f,6.48f},{.32f,8.52f,.32f},rivetZinc);
+    mast.box({0,-3.47f,6.48f},{.32f,7.26f,.32f},rivetZinc);
     mast.beam({0,0,4.8f},{0,-2.8f,6.48f},.18f,.18f,rivetShadow);
-    Geo board=mast.local({-.29f,-4.5f,6.48f});
-    board.box({0,0,0},{.26f,8.42f,2.04f},rivetShadow);
-    board.box({-.15f,0,0},{.05f,8.26f,1.88f},lit(0x103f37,.43f));
-    board.text({-.19f,-.64f,0},{0,1,0},Up,"Kiln Coast",1.09f,lit(0xf5fff5,1.65f));
-    for (float y:{2.76f,3.33f})
-        for (float sign:{-1.f,1.f})
-            board.beam({-.21f,y,sign*.51f},{-.21f,y+.39f,0},.06f,.16f,rivetAmber);
-    if (!detail) {
-        board.box({-.12f,0,1.04f},{.48f,8.44f,.08f},rivetWeb);
-        board.box({-.3f,0,.98f},{.08f,8.12f,.04f},rivetIce);
-        for (float y:{-3.f,3.f}) board.box({.19f,y,0},{.14f,.13f,1.8f},rivetZinc);
-    }
+    rampPanel(mast.local({-.29f,-4.5f,6.48f}),detail);
 }
 
 // The north end carries the full width of the launch shoe over Kiln Coast.
@@ -188,7 +177,7 @@ void rivetGuide(Geo g,const Road& road,float s) {
 void rivetKerb(City& city) {
     Road& r=city.roads[rivet.road];
     const float a=r.arc[rivetFirst],b=r.arc[rivetLast];
-    r.driveways.push_back({.5f*(a+b),1,b-a});
+    r.driveways.push_back({.5f*(a+b),1,b-a,true});
 }
 
 bool rivetHeight(const City& city,V3 p,float& z,V2* slope) {

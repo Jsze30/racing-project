@@ -289,9 +289,11 @@ void doors(Geo g,Mat paint) {
     };
     skin(g,carbon,30,2,rocker);
     skin(g,graphite,30,1,[&](float u,float v){return rocker(u,1)-Up*(.014f*v);});
+    // Carry the sill all the way to the centerline. The suspension and
+    // exhaust mounts take their height from the underside of this floor.
     skin(g,carbon,30,2,[&](float u,float v){
         V3 p=rocker(u,1)-Up*.014f;
-        p.y=lerp(.57f,p.y,v);
+        p.y*=v;
         return p;
     },true);
     const auto shut=[](float v,bool back) {
@@ -436,9 +438,9 @@ void engineCover(Geo g) {
 
 // Lens footprint in plan, widening sharply into the projector pod at the nose.
 V3 lens(float u,float v) {
-    const float x=lerp(1.419f,2.32f,u)-.073f*v*smooth(.67f,1,u);
-    const float inner=section(u,{{0,.857f},{.32f,.82f},{.6f,.752f},{.751f,.654f},{.943f,.654f},{1,.682f}});
-    const float outer=section(u,{{0,.88f},{.15f,.921f},{.54f,.897f},{.83f,.856f},{1,.784f}});
+    const float x=lerp(1.419f,2.324f,u)-.052f*v*smooth(.67f,1,u);
+    const float inner=section(u,{{0,.851f},{.35f,.816f},{.57f,.769f},{.76f,.661f},{.96f,.661f},{1,.675f}});
+    const float outer=section(u,{{0,.895f},{.15f,.924f},{.54f,.907f},{.83f,.878f},{.974f,.854f},{1,.822f}});
     const float y=lerp(inner,outer,v);
     const float t=(y-lidWidth(x))/(breadth(x)-lidWidth(x));
     return wing(x,t)+Up*(.008f+.009f*std::sin(Pi*v));
@@ -459,13 +461,16 @@ void optics(Geo g,const Spec& s) {
             return lens(a+.048f*u,lerp(.45f+.309f*a,.879f,v))+Up*.007f;
         });
     }
-    const V3 p=s.head,axis=unit(V3{.595f,.105f,.796f});
-    g.ellipsoid(p-axis*.028f,{.097f,.075f,.046f},piano,16,8);
-    g.cone(p-axis*.049f,p,.074f,.056f,gunmetal,20,false);
-    g.torus(p,axis,.05f,.005f,alloy,20,5);
-    g.tube(p,p+axis*.004f,.046f,glass(0x627885),20);
-    g.tube(p+axis*.005f,p+axis*.009f,.033f,ice,16);
-    g.ellipsoid(p+axis*.009f,{.022f,.028f,.022f},lit(0xf6fbff,7),12,6);
+    // Let the shroud terminate behind the optic so the dome clears the brow.
+    const V3 axis=unit(V3{.74f,.085f,.67f}),p=s.head+axis*.012f;
+    g.cone(p-axis*.062f,p-axis*.009f,.081f,.066f,piano,20,false);
+    g.cone(p-axis*.009f,p,.066f,.054f,gunmetal,20);
+    g.torus(p,axis,.051f,.004f,alloy,20,5);
+    g.cone(p,p+axis*.009f,.047f,.036f,glass(0x50687e),20);
+    g.cone(p+axis*.009f,p+axis*.016f,.031f,.021f,ice,16);
+    skin(g,alloy,3,8,[](float u,float v){
+        return lens(.923f+.045f*u,.081f+.776f*v)+Up*.004f;
+    });
     piping(g,seal,9,[](float u){return wing(latch,.555f*u);});
 }
 

@@ -901,20 +901,10 @@ void garageMark(Canvas& c, V2 at, float size, RGB color) {
     for (const auto& [a,b] : GarageWalls) c.rect(point(a)-V2{.15f,.15f},(b-a)*(size/256)+V2{.3f,.3f},color);
 }
 
-// The four new slip roads share the orange directional markers. Their
-// position and heading follow the actual pavement at the middle of the ramp.
-constexpr std::size_t RampCount=Jumps.size()+RampRoads.size();
-static std::pair<V2,V2> rampMark(const City& city,std::size_t i) {
-    if (i<Jumps.size()) return {Jumps[i].marker(),Jumps[i].direction};
-    const auto& road=city.roads[RampRoads[i-Jumps.size()]];
-    const float s=road.length()*.5f;
-    return {road.at(s).xy(),unit(road.tangent(s).xy())};
-}
-
 void miniMapPads(Canvas& c, const Chart& map, const Game& game, V2 car) {
-    std::array<V2,RampCount> marks;
+    std::array<V2,Jumps.size()> marks;
     for (std::size_t i=0; i<marks.size(); ++i) {
-        const auto [marker,direction]=rampMark(*game.city,i);
+        const V2 marker=Jumps[i].marker(),direction=Jumps[i].direction;
         const V2 at=map.project(marker), delta=at-car;
         // Close to a ramp its mark waits just clear of the car's arrow instead of hiding under it.
         marks[i]=len2(delta)<28*28 ? car+unit(delta,{0,-1})*28 : at;
@@ -1086,12 +1076,10 @@ void nitroBar(Canvas& c, const Game& game, V2 at) {
     constexpr V2 size{166,5};
     constexpr RGB Blue = 0x6fa8ff;
     const Vehicle& v = game.player;
-    // A close pass or slipstream flashes the bar without interrupting a stunt.
-    int won = Moment::NearMiss, notice = Moment::Drift;
+    int won = Moment::NearMiss;
     for (int kind = Moment::NearMiss; kind <= Moment::Start; ++kind) {
         const double time = game.moments[kind].time;
         if (time > game.moments[won].time) won = kind;
-        if (kind >= Moment::Drift && time > game.moments[notice].time) notice = kind;
     }
     const float age = float(std::min(60.,game.seconds-game.moments[won].time));
     const auto part = [&](float from, float to, RGB color, float alpha) {
@@ -1102,9 +1090,6 @@ void nitroBar(Canvas& c, const Game& game, V2 at) {
     part(v.nitro,v.nitro+std::max(0.f,v.earning.drift)+v.earning.wake,Blue,.42f);
     part(0,v.nitro,v.burn > 0 ? 0xd6e8ff : Blue,1);
     part(v.nitro-game.moments[won].value,v.nitro,Paper,1.f-smooth(.15f,.6f,age));
-    constexpr std::string_view words[]{"Drift","Air","Perfect start"};
-    const float since = float(game.seconds-game.moments[notice].time);
-    if (since < 1.2f) c.text(at+V2{size.x,-size.y-124},words[notice-Moment::Drift],25,Paper,Align::Right,1.f-smooth(.9f,1.2f,since),Typeface::Display);
 }
 
 void speedometer(Canvas& c, const Game& game, V2 bottomRight) {
@@ -1317,53 +1302,78 @@ void adjustmentHints(Canvas& c, const Game& game, V2 at, float width) {
     c.text(at+V2{width,0}, (game.gamepad ? "D-pad left/right" : pairOf(game,Action::Left,Action::Right))+"   Adjust", 15, Silver, Align::Right);
 }
 
-void garageFilters(Canvas& c, const Game& game, V2 at, float width) {
-    const auto cycle=game.key(Action::NextType);
-    const float tabWidth=(width-(cycle.empty() ? 0.f : 42.f))/3;
-    const std::string_view category=game.garageClass.empty() ? "All classes" : game.garageClass;
-    const auto tab=[&](int column,Action command,std::string_view label) {
-        const V2 pos=at+V2{column*tabWidth,0};
-        const bool active=game.garageType==command;
+// The N from the Nightspan wordmark. Leave the space clear on real vehicles.
+void nightspanMark(Canvas& c,V2 center,RGB color) {
+    const auto pt=[&](float x,float y) {return center+V2{x-55.f-.18f*(y-40.f),y-40.f}*.16f;};
+    quad(c,pt(0,0),pt(20,0),pt(20,80),pt(0,80),color);
+    quad(c,pt(20,0),pt(23,0),pt(90,55),pt(90,80),color);
+    quad(c,pt(20,0),pt(90,80),pt(87,80),pt(20,25),color);
+    quad(c,pt(90,0),pt(110,0),pt(110,80),pt(90,80),color);
+}
+
+void garageFilters(Canvas& c,const Game& game,V2 at,float width) {
+    const Model model=Model(game.selection);
+    const bool bike=spec(model).bike;
+    const int grade=game.garageClass(model);
+    const float tabWidth=width*.5f;
+    const auto tab=[&](bool bikes,Action command,std::string_view label) {
+        const V2 pos=at+V2{bikes ? tabWidth : 0.f,0};
+        const bool active=bike==bikes;
         c.buttons.push_back({pos,{tabWidth,35},command,-1});
         c.describe(label);
-        if (active) c.note=std::string(label)+" / "+std::string(category);
+        if (active) c.note=std::string(label)+" / "+GarageClasses[grade];
         const bool hover=c.buttons.back().contains(c.pointer);
-        c.text(pos+V2{tabWidth*.5f,6},label,18,active ? Cyan : hover ? Paper : Silver,Align::Center,1,Typeface::Emphasis);
+        const RGB color=active ? Cyan : hover ? Paper : Silver;
+        // The pad button points at the other tab. Keep both hit areas in
+        // place when a mouse click changes the current input device.
+        const auto key=game.gamepad ? (active ? std::string_view{} : game.key(Action::NextType)) : game.key(command);
+        const float total=textWidth(label,18,Typeface::Emphasis)+(key.empty() ? 0.f : 30.f);
+        const V2 begin=pos+V2{(tabWidth-total)*.5f,5};
+        c.text(begin,label,18,color,Align::Left,1,Typeface::Emphasis);
+        if (!key.empty()) {
+            const V2 badge=begin+V2{total-22,-1};
+            c.rect(badge,{22,22},color,.12f,5);
+            keyMark(c,badge+V2{11,11},key,14,color);
+        }
         c.rect(pos+V2{0,33},{tabWidth,2},active ? Cyan : Paper,active ? 1.f : hover ? .55f : .16f);
     };
-    tab(0,Action::AllVehicles,"All");
-    tab(1,Action::Cars,"Cars");
-    tab(2,Action::Bikes,"Bikes");
-    if (!cycle.empty()) {
-        c.button(at+V2{width-35,0},{35,35},Action::NextType);
-        keyMark(c,at+V2{width-17.5f,17.5f},cycle,15,Paper);
-    }
+    tab(false,Action::Cars,"Cars");
+    tab(true,Action::Bikes,"Bikes");
+
 
     const V2 row=at+V2{0,45};
-    c.text(row+V2{width*.5f,7},category,18,Paper,Align::Center,1,Typeface::Emphasis);
+    constexpr float side=50;
+    const float span=(width-2*side)/GarageClasses.size();
+    for (int i=0;i<int(GarageClasses.size());++i) {
+        const V2 p=row+V2{side+span*i,0};
+        c.buttons.push_back({p,{span,34},Action::SetClass,i});
+        const bool hover=c.buttons.back().contains(c.pointer);
+        if (i==grade || hover) c.rect(p+V2{3,0},{span-6,34},i==grade ? Cyan : Paper,i==grade ? 1.f : .13f,8);
+        c.text(p+V2{span*.5f,6},GarageClasses.substr(i,1),19,i==grade ? Ink : Paper,Align::Center,1,Typeface::Emphasis);
+    }
     for (const bool left:{true,false}) {
         const Action command=left ? Action::PrevClass : Action::NextClass;
         const auto key=game.key(command);
-        const V2 pos=row+V2{left ? 0.f : width-54,0};
-        c.button(pos,{54,34},command);
+        const V2 pos=row+V2{left ? 0.f : width-side,0};
+        c.button(pos,{side,34},command);
         c.describe(left ? "Previous class" : "Next class");
         const float way=left ? -1.f : 1.f;
-        const V2 center=pos+V2{27,17};
-        if (!key.empty()) keyMark(c,center-V2{way*8,0},key,15,Paper);
+        const V2 center=pos+V2{side*.5f,17};
+        if (!key.empty()) keyMark(c,center-V2{way*8,0},key,14,Paper);
         // Phosphor CaretLeft and CaretRight, bold.
-        const V2 caret=center+V2{key.empty() ? 0.f : way*13,0};
-        for (float y:{-6.f,6.f}) c.line(caret+V2{-way*3,y},caret+V2{way*3,0},2,Paper);
+        const V2 caret=center+V2{key.empty() ? 0.f : way*12,0};
+        for (float y:{-5.f,5.f}) c.line(caret+V2{-way*3,y},caret+V2{way*3,0},2,Paper);
     }
 }
 
 void garage(Canvas& c, const Game& game) {
-    constexpr float width=GarageWidth-44, step=37;
+    constexpr float width=GarageWidth-44;
     constexpr V2 size{GarageWidth,652};
     const float below=game.room.together() ? 40 : 0; // With room for the notice.
     const V2 origin{garageInset(c.width),(c.height-size.y-below)*.5f};
     const V2 p=origin+V2{22,20};
     c.glass(origin,size,23,.68f);
-    const int selected=std::clamp(game.selection,0,ModelCount-1);
+    const int selected=game.selection;
     const Spec& car=spec(Model(selected));
     menuTitle(c,p,"Garage");
     garageFilters(c,game,p+V2{0,42},width);
@@ -1374,19 +1384,23 @@ void garage(Canvas& c, const Game& game) {
         if (i==selected) position=count;
         models[count++]=i;
     }
-    const int rows=std::min(count,6);
+    const int rows=std::min(count,8);
     const int first=std::clamp(position-(rows-1)/2,0,count-rows);
+    const float step=296.f/rows;
     const V2 list=p+V2{0,151};
     c.text(p+V2{0,128},(game.gamepad ? "D-pad up/down" : pairOf(game,Action::Prev,Action::Next))+"   Browse",15,Silver);
     c.text(p+V2{width,126},std::to_string(position+1)+" / "+std::to_string(count),17,Silver,Align::Right,1,Typeface::Display);
-    const std::string_view source=car.model==Model::MissionS ? "Real concept" : car.real ? "Real" : "Game only";
     for (int row=0;row<count;++row) {
         const int i=models[row];
-        const auto name=spec(Model(i)).name;
-        if (row<first || row>=first+rows) c.offer(Action::Select,i,name); // The phone scrolls by itself.
-        else menuRow(c,list+V2{0,(row-first)*step},{width-9,step-2},name,i==selected,{},Model(i)==game.player.model,i,Action::Select,
-                     game.gamepad || i>=GarageShortcuts ? "" : game.key(Action(int(Action::Pick1)+i)));
-        if (i==selected) c.buttons.back().value=std::string(car.category)+" / "+std::string(source);
+        const Spec& entry=spec(Model(i));
+        if (row<first || row>=first+rows) c.offer(Action::Select,i,entry.name);
+        else {
+            const V2 at=list+V2{0,(row-first)*step};
+            const float span=count>rows ? width-9 : width;
+            menuRow(c,at,{span,step-2},entry.name,i==selected,{},entry.model==game.player.model,i);
+            if (!entry.real) nightspanMark(c,at+V2{span-22,step*.5f-1},i==selected ? Ink : Cyan);
+        }
+        if (!entry.real) c.buttons.back().value="N";
     }
     if (count>rows) {
         const float track=rows*step-2;
@@ -1396,10 +1410,7 @@ void garage(Canvas& c, const Game& game) {
     }
 
     const V2 info=p+V2{0,407};
-    c.rect(info-V2{0,26},{width,1},Paper,.17f);
-    c.text(info-V2{0,19},car.category,18,Cyan,Align::Left,1,Typeface::Emphasis);
-    c.text(info+V2{width,-19},source,18,Paper,Align::Right,1,Typeface::Emphasis);
-    paragraph(c,info+V2{0,5},car.description,width,16);
+    c.rect(info+V2{0,45},{width,1},Paper,.17f);
     constexpr float KilogramsPerPound=.45359237f;
     c.text(info+V2{0,57},whole(car.mass/KilogramsPerPound)+" lb",20,Paper,Align::Left,1,Typeface::Display);
     c.text(info+V2{width,57},whole(car.redline)+" rpm",20,Paper,Align::Right,1,Typeface::Display);
@@ -1863,7 +1874,6 @@ std::string_view atlasEventName(const Game& game,const Canvas::Button& event) {
     if (event.action==Action::MapGarage) return GaragePads[event.index].name;
     if (event.action==Action::MapPark) return StuntParks[event.index].name;
     if (event.action==Action::MapRace) return game.city->courses[event.index].name;
-    if (event.index>=int(Jumps.size())) return game.city->roads[RampRoads[event.index-Jumps.size()]].name;
     return Jumps[event.index].name;
 }
 
@@ -1875,7 +1885,7 @@ bool atlasEventMatches(const Game& game,const Canvas::Button& event,const Destin
 std::vector<Canvas::Button> atlasLaunches(Canvas& c,const Chart& map,const Game& game,V2 player) {
     constexpr V2 half{12,12};
     std::vector<Canvas::Button> events;
-    events.reserve(RampCount+StuntParks.size()+game.city->courses.size()+GaragePads.size());
+    events.reserve(Jumps.size()+StuntParks.size()+game.city->courses.size()+GaragePads.size());
     std::array<V2,ZoneNames.size()> districts;
     for (std::size_t i=0; i<districts.size(); ++i) districts[i] = map.project(destinations()[i].p.xy());
 
@@ -1918,7 +1928,7 @@ std::vector<Canvas::Button> atlasLaunches(Canvas& c,const Chart& map,const Game&
         events.push_back({at-half,half*2,action,index});
     };
     for (int i=0; i<int(StuntParks.size()); ++i) place(StuntParks[i].center,Action::MapPark,i);
-    for (int i=0; i<int(RampCount); ++i) place(rampMark(*game.city,i).first,Action::MapJump,i);
+    for (int i=0; i<int(Jumps.size()); ++i) place(Jumps[i].marker(),Action::MapJump,i);
     for (int i=0; i<int(game.city->courses.size()); ++i)
         place(game.city->courses[i].pad.p.xy(),Action::MapRace,i);
     for (int i=0; i<int(GaragePads.size()); ++i) place(GaragePads[i].pad.p.xy(),Action::MapGarage,i);
@@ -1960,7 +1970,7 @@ void atlasSymbols(Canvas& c,const Game& game,std::span<const Canvas::Button> eve
             for (int i=0; won>=0 && i<int(Race::levels.size()); ++i)
                 c.rect(at+V2{2.8f*i-5,4},{2,5},i<=won ? AtlasYellow : 0x4b5662);
         } else {
-            const V2 forward = rampMark(*game.city,event.index).second, side = right(forward)*4;
+            const V2 forward = Jumps[event.index].direction, side = right(forward)*4;
             if (ring) {
                 jumpShape(c,at,forward,1,4,stroke);
                 jumpMark(c,at,forward);

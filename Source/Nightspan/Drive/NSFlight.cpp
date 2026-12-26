@@ -82,7 +82,14 @@ void sail(Vehicle& v,const City& city,const Spec& s,float dt) {
     Hit hit=city.sample(reference,v.road);
     V2 slope{};
     float floor=city.driveHeight(reference,hit,&slope);
+    const StuntPark* park=stuntParkAt(origin.xy());
     bool supported=std::abs(floor-reference.z)<1.25f;
+    if (park) {
+        // A high terrace can be crossed in either direction. Resolve the
+        // actual surface even when it rises into a still-climbing vehicle.
+        floor=city.landHeight(origin.xy(),&slope);
+        supported=true;
+    }
     // A launch can finish on a higher ramp or the street below it. Only
     // pick up a new deck while descending through the wheel contact band.
     // Never use a distant overhead road as an invisible landing plane.
@@ -109,8 +116,9 @@ void sail(Vehicle& v,const City& city,const Spec& s,float dt) {
     const V2 axis=dir(v.yaw);
     const float slopePitch=std::atan(dot(axis,slope));
     const float slopeRoll=-std::atan(cross(axis,slope));
-    const float remaining=v.heave/std::max(2.f,-vz);
-    const float landing=supported && vz<0 ? smooth(.48f,.10f,remaining) : 0.f;
+    const float closingSpeed=(park ? dot(travel,slope) : 0.f)-vz;
+    const float remaining=v.heave/std::max(2.f,closingSpeed);
+    const float landing=supported && closingSpeed>0 ? smooth(.48f,.10f,remaining) : 0.f;
     const float target=lerp(clamp(.64f*std::atan2(vz,std::max(10.f,speed)),-.053f,.14f),slopePitch+.005f,landing);
     const float rate=lerp(4.f,14.f,landing);
     v.pitchRate+=((target-v.pitch)*rate*rate-1.85f*rate*v.pitchRate)*dt;
@@ -264,6 +272,7 @@ void tumble(Vehicle& v,const City& city,const Spec& s,float dt) {
 } // namespace
 
 void startTumble(Vehicle& v) {
+    v.loopAngle=-1;
     v.tumbling=true;
     v.restTime=v.freeTime=0;
     const Frame b=v.body();
@@ -289,9 +298,7 @@ void turnBody(Frame& b,V3 delta) {
 }
 
 void storeAxes(Vehicle& v,const Frame& b,V3 omega) {
-    float yaw=heading(b.x.xy());
-    float pitch=std::atan2(b.x.z,len(b.x.xy()));
-    float roll=std::atan2(dot(b.z.xy(),right(dir(yaw))),dot(b.y.xy(),right(dir(yaw))));
+    auto [yaw,pitch,roll]=frameAngles(b);
     // The equivalent set keeps yaw continuous during an end-over-end roll.
     if (std::abs(wrapAngle(yaw-v.yaw))>.5f*Pi) {
         yaw=wrapAngle(yaw+Pi);
@@ -305,23 +312,24 @@ void storeAxes(Vehicle& v,const Frame& b,V3 omega) {
 }
 
 void beginFlight(Vehicle& v,const Vehicle& previous,const City& city) {
-    if (v.overboard || v.freeMotion()) return;
+    if (v.overboard || v.freeMotion() || v.onLoop() || previous.onLoop()) return;
     const Spec& s=spec(v.model);
-    // Lean counts from the road, which can be banked steeply itself.
-    float bank=0;
-    if (std::abs(v.roll)>.2f && (v.p.y>CityEdge || stuntParkAt(v.p.xy()))) {
-        V2 slope;
-        city.driveHeight(v.p,city.sample(v.p,v.road),&slope);
-        bank=-std::atan(dot(slope,right(dir(v.yaw))));
+    const StuntPark* park=stuntParkAt(v.p.xy());
+    if (park && std::abs(v.heave)<.3f) {
+        // Engage only at a flush end, never from the floor below the arch.
+        const float x=v.p.x-park->center.x,last=previous.p.x-park->center.x;
+        if (last*x<=0 && x!=last) {
+            const bool reverse=x>last;
+            const float end=reverse ? Tau : 0.f;
+            const Frame foot=park->loop(end);
+            const V3 gap=v.p-foot.origin;
+            if (std::abs(gap.y)<StuntPark::LoopHalfWidth-.5f*s.width && std::abs(gap.z)<.25f
+                && std::abs(dot(v.body().x,foot.x))>.89f && std::abs(v.velocity.x)>1.5f*std::abs(v.velocity.y)) {
+                v.loopAngle=clamp(end+dot(gap,foot.x)/park->loopRadius(),0.f,Tau);
+                return;
+            }
+        }
     }
-    // A rider catches a motorcycle at any angle, unless its tail comes round in a drift.
-    const bool tipped=s.bike ? v.driftTime>0 && std::abs(v.roll-bank)>radians(68.f)
-                             : std::abs(v.pitch)>radians(32.f) || std::abs(v.roll-bank)>radians(31.f);
-    if (tipped) {
-        startTumble(v);
-        return;
-    }
-    if (previous.p.z<5.2f || previous.p.z>60.f) return;
     const auto leave=[&](float datum,float vertical) {
         v.freeTime=v.restTime=0;
         v.heave+=v.p.z-datum;
@@ -332,6 +340,40 @@ void beginFlight(Vehicle& v,const Vehicle& previous,const City& city) {
         v.rollRate=clamp(v.rollRate,-.25f,.25f);
         releaseWheels(v);
     };
+    // At a sharp lip the slope beyond the takeoff already points down.
+    // Release the wheels before checking tilt against that far side.
+    if (park) for (const Jump& ramp:park->kickers()) {
+        const V2 start=previous.p.xy()-park->center-ramp.toe.xy();
+        const V2 now=v.p.xy()-park->center-ramp.toe.xy();
+        const float across=cross(ramp.direction,start);
+        if (dot(start,ramp.direction)>=ramp.length || dot(now,ramp.direction)<ramp.length ||
+            std::abs(across)>.5f*ramp.width || v.body().origin.z<Shelf+ramp.rise(ramp.length)-.5f) continue;
+        // Leave the lip along its tangent. Preserve speed and cross-track
+        // motion, so a shallow approach or a slow run will miss the deck.
+        const float forward=dot(v.velocity.xy(),ramp.direction);
+        if (forward<3) continue;
+        const float up=std::max(0.f,previous.velocity.z+previous.heaveRate);
+        const float run=std::hypot(forward,up)/std::hypot(1.f,ramp.grade);
+        v.velocity+=V3{ramp.direction*(run-forward),0};
+        leave(v.p.z,run*ramp.grade);
+        return;
+    }
+    // Lean counts from the road, which can be banked steeply itself.
+    float bank=0,grade=0;
+    if (park || (std::abs(v.roll)>.2f && v.p.y>CityEdge)) {
+        V2 slope;
+        city.driveHeight(v.p,city.sample(v.p,v.road),&slope);
+        bank=-std::atan(dot(slope,right(dir(v.yaw))));
+        if (park) grade=std::atan(dot(slope,dir(v.yaw)));
+    }
+    // A rider catches a motorcycle at any angle, unless its tail comes round in a drift.
+    const bool tipped=s.bike ? v.driftTime>0 && std::abs(v.roll-bank)>radians(68.f)
+                             : std::abs(v.pitch-grade)>radians(32.f) || std::abs(v.roll-bank)>radians(31.f);
+    if (tipped) {
+        startTumble(v);
+        return;
+    }
+    if (previous.p.z<5.2f || previous.p.z>60.f) return;
     // A bowl has a rounded lip that can be crossed in any direction. Carry
     // the actual launch velocity into the same flight as an open-ended ramp.
     if (v.heave>.3f && stuntParkAt(previous.p.xy()) &&

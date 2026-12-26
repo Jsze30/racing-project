@@ -2491,6 +2491,7 @@ void occupied(Geo g,const Spec& s,int finish) {
     if (s.model==Model::Monarch) width=.61f;
     if (s.model==Model::Relay) width=.50f;
     if (s.model==Model::Valkyrie) width=.435f;
+    if (s.model==Model::LaFerrari) width=.62f;
     Spec fitted=s;
     fitted.eye+=shift;
     const auto first=g.mesh.vertices.size();

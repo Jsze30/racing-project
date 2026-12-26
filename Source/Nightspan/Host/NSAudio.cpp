@@ -242,9 +242,9 @@ class DriveAudio final : public Audio {
     Track roar, thunder;
     Track shutter; // The door of the nearest garage.
     std::array<float, Garages.size()> doors{};
-    Track nitro, gust; // The burning bottle, and the air of a car that passes close by.
+    Track nitro, compressor, inverter, gust;
     Track ahead, behind, finalLap, launch, triumph;
-    float flow = 0.f, surge = 0.f; // The jet as it is heard, and the slower part that takes the edge off its start.
+    float flow = 0.f, surge = 0.f; // Pressure leads the slower change in shaft speed.
     std::array<int, Moment::Count> toned{}; // How many of each moment have had their tone.
     int called = 0; // The friend's call that has had one.
     int loudest = -1;
@@ -449,6 +449,25 @@ class DriveAudio final : public Audio {
         const bool hybrid=p1 || mix==Model::Vesper || v.model==Model::Caldera ||
                           v.model==Model::AMGOne || v.model==Model::Revuelto;
         const bool supercharged=v.model==Model::H2R || v.model==Model::H2SX;
+        const bool wraith=mix==Model::Wraith, aster=mix==Model::Aster;
+        const bool marlin=mix==Model::Marlin, alba=mix==Model::Alba;
+        const bool longtail=mix==Model::Meridian, relay=mix==Model::Relay;
+        const float tone=tune*(aster ? 1.22f : wraith ? 1.10f : marlin ? .94f : longtail ? .72f :
+                         alba ? .82f : relay ? 1.06f : mix==Model::Parallax ? .91f : 1.f);
+        // The burst starts low. Let the rotor gather speed behind it and coast down
+        // on release, independently of shifts in the vehicle's own transmission.
+        if (changed) flow=surge=0;
+        flow=damp(flow,paused ? 0.f : v.burn,v.burn>flow ? 23.f : 10.f,dt);
+        surge=damp(surge,flow,flow>surge ? 4.6f : 5.8f,dt);
+        const float boostGain=master*(1.f-.36f*cabin);
+        const float spin=.72f+.36f*surge+.12f*smooth(4.f,94.f,v.speed());
+        const float rate=s.electric ? tone*(s.bike ? 1.12f : .93f)
+            : std::sqrt(tune)*(s.bike ? 1.18f : twelve || w16 || blower ? .84f : turbo ? 1.03f : .94f);
+        const float fan=supercharged ? .36f : s.bike || turbo ? .29f : .19f;
+        const float depth=s.electric ? .26f : s.bike ? .36f : turbo ? .40f : .46f;
+        nitro.loop(depth*flow*(1.33f-.33f*surge),rate*(.85f+.17f*flow+.10f*surge),boostGain,dt,muffler);
+        compressor.loop(s.electric ? 0.f : fan*surge,rate*spin,boostGain,dt,muffler);
+        inverter.loop(s.electric ? .31f*surge : 0.f,rate*spin,boostGain,dt,muffler);
         const bool grouped=v.model==Model::Panigale || v.model==Model::Streetfighter ||
                            v.model==Model::Diavel || v.model==Model::RSV4 || v.model==Model::R1M;
         const float running=!s.electric && v.rpm>0.f ? 1.f : 0.f;
@@ -526,11 +545,6 @@ class DriveAudio final : public Audio {
 
         const float turning=smooth(0.f,.066f,rpm);
         const float traction=s.electric ? turning*(1.f-.74f*v.regeneration) : hybrid ? .13f*load : 0.f;
-        const bool wraith=mix==Model::Wraith, aster=mix==Model::Aster;
-        const bool marlin=mix==Model::Marlin, alba=mix==Model::Alba;
-        const bool longtail=mix==Model::Meridian, relay=mix==Model::Relay;
-        const float tone=tune*(aster ? 1.22f : wraith ? 1.10f : marlin ? .94f : longtail ? .72f :
-                         alba ? .82f : relay ? 1.06f : mix==Model::Parallax ? .91f : 1.f);
         const float torque=traction*(.44f+.56f*load);
         pulse.loop((aster ? .32f : wraith ? .36f : alba ? .41f : .48f)*torque,
                    tone*(.68f+climb(.89f,alba ? 1.f : .45f)),motor,dt,3100.f);
@@ -810,6 +824,8 @@ public:
         roar.bind(owner, jet.samples(), true, 0);
         thunder.bind(owner, rumble.samples(), true, 0);
         nitro.make(owner, synth::nitro());
+        compressor.make(owner, synth::compressor(false));
+        inverter.make(owner, synth::compressor(true));
         gust.make(owner, synth::gust(), true);
         shutter.make(owner, synth::shutter(), true);
         ahead.make(owner, synth::ahead());
@@ -897,9 +913,6 @@ public:
         // Out of gear before GO the revs alone tell what the foot does.
         const bool waiting = event.active && event.elapsed < event.launch();
         drivetrain(v, s, waiting ? (v.rpm - s.idle) / (.6f * s.redline) : v.accelDemand, dt, duck, changed);
-        flow = damp(flow, paused ? 0.f : v.burn, v.burn > flow ? 16.f : 8.f, dt);
-        surge = damp(surge, flow, 4.f, dt);
-        nitro.loop(.58f * flow * (1.35f - .35f * surge), .90f + .14f * flow, master * outside, dt, cutoff);
 
         float weight = 0.f, scrub = 0.f, compression = 0.f;
         for (std::size_t i = 0; i < v.wheels.size(); ++i) {

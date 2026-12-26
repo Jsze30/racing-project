@@ -197,22 +197,25 @@ void headlight(Geo g,Mat paint,V3 center) {
     ring(seal,.99f,1.042f,-.003f,-.010f);
     ring(black,.934f,.99f,.001f,-.003f);
     ring(alloy,.913f,.934f,.002f,.001f);
-    ring(glass(0x17212f),.72f,.913f,.008f,.002f);
+    ring(glass(0x243243),.72f,.913f,.008f,.002f);
     ring(black,.18f,.72f,.013f,.008f);
-    const V3 focus=center+normal*.014f;
-    g.cone(focus-normal*.02f,focus,.061f,.052f,alloy,20);
-    g.tube(focus,focus+normal*.003f,.046f,black,20);
-    g.torus(focus+normal*.004f,normal,.035f,.003f,silver,20,5);
-    g.ellipsoid(focus+normal*.006f,{.026f,.033f,.025f},glass(0x567893),12,6);
-    for(float a:{-.84f,.84f,Pi-.84f,Pi+.84f}) {
-        const V3 p=circle(a,.663f,.012f);
-        g.cone(p-normal*.010f,p+normal*.002f,.033f,.025f,silver,10);
-        g.tube(p+normal*.002f,p+normal*.007f,.019f,led,10);
-        g.beam(p+normal*.007f-across*.025f,p+normal*.007f+across*.025f,.009f,.012f,led);
-    }
-    skin(g,silver,14,1,[&](float u,float v) {
-        return circle(lerp(-.625f,.625f,u),.798f+.056f*v,.009f);
+    // The lower reflector wraps around the projector between the two lower guides.
+    skin(g,silver,16,3,[&](float u,float v){
+        const float a=lerp(-.66f,.66f,u);
+        const float r=lerp(.36f+.13f*a*a,.878f,v);
+        return circle(a,r,.015f-.009f*v+.004f*v*v);
     },true);
+    const V3 focus=center+normal*.019f;
+    g.cone(focus-normal*.025f,focus,.076f,.063f,alloy,20);
+    g.cone(focus,focus+normal*.005f,.058f,.05f,black,20);
+    g.torus(focus+normal*.005f,normal,.043f,.0035f,silver,20,4);
+    g.ellipsoid(focus+normal*.005f,{.026f,.041f,.031f},glass(0x567893),14,6);
+    for(float a:{-.84f,.84f,Pi-.84f,Pi+.84f}) {
+        const V3 p=circle(a,.647f,.017f);
+        const V3 span=across*.026f;
+        g.beam(p-span,p+span,.025f,.029f,alloy);
+        g.beam(p-span+normal*.014f,p+span+normal*.014f,.012f,.014f,led);
+    }
 }
 
 // Two genuine holes in the front lid. The center-facing walls rise into

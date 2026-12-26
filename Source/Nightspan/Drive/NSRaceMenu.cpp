@@ -436,7 +436,12 @@ void gear(Canvas& c,V2 centre,float size,RGB color) {
 }
 
 // What a car really does on a dry, straight street, driven once and remembered.
-struct Figures {float top=0,sprint=0,stop=0,corner=0;}; // To 60 mph, back to rest and in a turn at 60 mph.
+struct Figures {
+    float top=0,sprint=0,stop=0,corner=0; // To 60 mph, back to rest and in a turn at 60 mph.
+    std::array<float,4> shares() const {
+        return {top/118, sprint>0 ? .68f/sprint : 0, stop>0 ? 9.1f/stop : 0, corner/2.6f};
+    }
+};
 
 const Figures& figures(const City& city,Model model) {
     static std::array<Figures,ModelCount> known{};
@@ -601,6 +606,28 @@ void courseMap(Canvas& c,const Game& game,const Course& course) {
 
 } // namespace
 
+int Game::garageClass(Model model) const {
+    // Grade cars and bikes independently on the four displayed measurements.
+    // Speed and launch carry most of the weight, with braking and grip counting on tighter streets.
+    static const auto grades=[this] {
+        std::array<int,ModelCount> result{};
+        std::array<float,ModelCount> score{};
+        for (bool bike:{false,true}) {
+            std::vector<int> order;
+            for (int i=0;i<ModelCount;++i) {
+                if (spec(Model(i)).bike!=bike) continue;
+                const auto [speed,launch,braking,grip]=figures(*city,Model(i)).shares();
+                score[i]=.40f*speed+.25f*launch+.15f*braking+.20f*grip;
+                order.push_back(i);
+            }
+            std::stable_sort(order.begin(),order.end(),[&](int a,int b) {return score[a]<score[b];});
+            for (std::size_t i=0;i<order.size();++i) result[order[i]]=int(i*GarageClasses.size()/order.size());
+        }
+        return result;
+    }();
+    return grades[int(model)];
+}
+
 void abilities(Canvas& c,const Game& game,Model model) {
     const Figures& f=figures(*game.city,model);
     const auto text=[](const char* format,float value) {
@@ -608,10 +635,11 @@ void abilities(Canvas& c,const Game& game,Model model) {
         std::snprintf(number,sizeof(number),format,value);
         return std::string(number);
     };
-    struct Ability {std::string_view label; std::string value; float share;}; // Of the best car.
-    const std::array<Ability,4> list{{{"Top speed",text("%.0f mph",f.top*3600/MetersPerMile),f.top/118},
-        {"0-60 mph",text("%.1f s",f.sprint),.68f/f.sprint},{"60-0 mph",text("%.0f ft",f.stop/MetersPerFoot),9.1f/f.stop},
-        {"Cornering",text("%.1f g",f.corner),f.corner/2.6f}}};
+    const auto shares=f.shares();
+    struct Ability {std::string_view label; std::string value;};
+    const std::array<Ability,4> list{{{"Top speed",text("%.0f mph",f.top*3600/MetersPerMile)},
+        {"0-60 mph",text("%.1f s",f.sprint)},{"60-0 mph",text("%.0f ft",f.stop/MetersPerFoot)},
+        {"Cornering",text("%.1f g",f.corner)}}};
     constexpr float gap=26,row=58;
     const auto [left,room]=beside(c,game);
     const float width=std::min(room,640.f);
@@ -625,7 +653,7 @@ void abilities(Canvas& c,const Game& game,Model model) {
         c.text(at,list[i].label,fit(list[i].label,18,each,Typeface::Label),Silver);
         c.text(at+V2{0,21},list[i].value,fit(list[i].value,22,each,Display),Paper,Align::Left,1,Display);
         c.rect(at+V2{0,49},{each,4},Paper,.16f,2);
-        c.rect(at+V2{0,49},{each*clamp(list[i].share,.05f,1.f),4},Cyan,1,2);
+        c.rect(at+V2{0,49},{each*clamp(shares[i],.05f,1.f),4},Cyan,1,2);
     }
 }
 

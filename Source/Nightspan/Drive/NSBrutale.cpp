@@ -396,15 +396,15 @@ void cooler(Geo g,Mat paint) {
 // the top. Keep the X bridge dark between the four optical chambers.
 V3 lensRim(float angle) {
     const V2 d=dir(angle);
-    return {0,.105f*d.x*(1-.19f*d.y-.10f*d.y*d.y),.129f*d.y};
+    return {0,.111f*d.x*(1-.15f*d.y-.08f*d.y*d.y),.129f*d.y};
 }
 
-void projector(Geo lamp,Mat finish,float depth,float scale,float r) {
-    rings(lamp,finish,40,7,[&](int j,int i){
+void projector(Geo lamp,Mat finish,float depth,float scale,float r,float start=0,float arc=Tau,int steps=40) {
+    rings(lamp,finish,steps,7,[&](int j,int i){
         const V2 d=dir(Tau*i/7);
-        const V3 p=lensRim(Tau*j/40);
+        const V3 p=lensRim(start+arc*j/steps);
         return (depth-r*d.y)*ahead+p*scale+unit(p)*(r*d.x);
-    },false);
+    },arc<Tau);
 }
 
 void headlight(Geo g) {
@@ -416,22 +416,34 @@ void headlight(Geo g) {
     });
     projector(lamp,black,.002f,1.025f,.008f);
     projector(lamp,cut,.006f,.955f,.004f);
-    projector(lamp,lit(0xd6f2ff,2.65f),.009f,.880f,.0075f);
-    lamp.ellipsoid({.004f,0,0},{.010f,.087f,.099f},glass(0x17212f),24,10);
+    // Two long side guides and a separate short lower arc straddle the bridge.
+    const Mat guide=lit(0xd6f2ff,2.35f);
+    projector(lamp,guide,.009f,.875f,.009f,-1.02f,2.55f,16);
+    projector(lamp,guide,.009f,.875f,.009f,Pi-1.53f,2.55f,16);
+    projector(lamp,guide,.009f,.875f,.009f,1.5f*Pi-.435f,.870f,6);
+    lamp.ellipsoid({.004f,0,0},{.010f,.093f,.101f},glass(0x17212f),24,10);
     for (float sign:{-1.f,1.f}) {
-        const V3 p{.014f,.054f*sign,-.004f};
-        lamp.ellipsoid(p,{.009f,.030f,.044f},cut,16,7);
-        lamp.ellipsoid(p+.006f*ahead,{.006f,.024f,.034f},lit(0xf2fbff,4),14,6);
+        const V3 p{.014f,.056f*sign,-.004f};
+        lamp.ellipsoid(p,{.009f,.033f,.045f},cut,16,7);
+        lamp.ellipsoid(p+.006f*ahead,{.006f,.027f,.037f},lit(0xf2fbff,3.4f),14,6);
         for (int j=-1;j<=1;++j) {
             const V3 fin=p+V3{.012f,.012f*j,0};
             lamp.tube(fin-.026f*Up,fin+.026f*Up,.0014f,alloy,5,false);
         }
-        const V3 beam{.014f,0,.064f*sign};
-        lamp.ellipsoid(beam,{.008f,.051f,.023f},steel(0x858f98),16,6);
-        lamp.ellipsoid(beam+.006f*ahead,{.006f,.039f,.014f},lit(0xd4ebff,1.78f),14,5);
+        // Fluted reflector bowls follow the inside edges of the X.
+        auto bowl=[&](float u,float v) {
+            const float t=2*u-1;
+            const float z=lerp(.037f+.023f*t*t,.089f-.022f*t*t,v);
+            return V3{.016f+.005f*std::sin(Pi*v),.058f*t,sign*z};
+        };
+        skin(lamp,alloy,12,3,bowl,sign<0);
+        for(int j=0;j<6;++j)
+            skin(lamp,lit(0xd4ebff,1.35f),2,3,[&](float u,float v) {
+                return bowl(.038f+.156f*j+.14f*u,.21f+.56f*v)+(.002f+.004f*std::sin(Pi*u))*ahead;
+            },sign<0);
         for (float top:{-1.f,1.f}) {
-            const V3 corner{.018f,.065f*sign,.064f*top};
-            const V3 root{.019f,.014f*sign,.010f*top};
+            const V3 corner{.018f,.066f*sign,.060f*top};
+            const V3 root{.019f,.018f*sign,.014f*top};
             lamp.cone(root,corner,.014f,.006f,basalt,9,false);
             lamp.tube(root+.012f*ahead,corner+.006f*ahead,.0019f,Mat{0xc72228,.28f,.23f},6,false);
         }

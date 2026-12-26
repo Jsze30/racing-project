@@ -438,25 +438,26 @@ void mirror(Geo g,Mat finish) {
     }
 }
 
+constexpr float lensRear = 1.741f, lensFront = 2.333f;
 float lensEdge(float u,float v) {
-    float a = section(u,{{0,.64f},{.22f,.362f},{.52f,.043f},{.693f,.037f},{1,.301f}});
-    float b = section(u,{{0,.713f},{.125f,.745f},{.58f,.586f},{1,.442f}});
+    float a = section(u,{{0,.633f},{.22f,.352f},{.534f,.039f},{.653f,.032f},{1,.307f}});
+    float b = section(u,{{0,.698f},{.184f,.742f},{.62f,.684f},{.883f,.594f},{1,.48f}});
     return lerp(a,b,v);
 }
 
 V3 headlight(float u,float v,float z) {
-    return fender(lerp(1.79f,2.333f,u),lensEdge(u,v))+Up*z;
+    return fender(lerp(lensRear,lensFront,u),lensEdge(u,v))+Up*z;
 }
 
 void headlights(Geo g,Mat finish) {
-    skin(g,finish,92,12,[](float u,float v){return fender(lerp(stern,1.79f,u),v);});
-    skin(g,finish,6,12,[](float u,float v){return fender(lerp(2.333f,prow,u),v);});
+    skin(g,finish,92,12,[](float u,float v){return fender(lerp(stern,lensRear,u),v);});
+    skin(g,finish,6,12,[](float u,float v){return fender(lerp(lensFront,prow,u),v);});
     auto socket = [](float u,float v,float inset,float z){
         return headlight(lerp(inset,1-inset,u),lerp(inset,1-inset,v),z);
     };
     for (float edge : {0.f,1.f}) {
         skin(g,finish,32,5,[&](float u,float v){
-            float x = lerp(1.79f,2.333f,u);
+            float x = lerp(lensRear,lensFront,u);
             return fender(x,lerp(lensEdge(u,edge),edge,v));
         },edge==0);
         auto border = [&](Mat m,float a,float b,float d,float e) {
@@ -483,13 +484,14 @@ void headlights(Geo g,Mat finish) {
             skin(g,nickel,12,1,[&](float u,float v){return guide(u,edge,1+.53f*v,.005f-.018f*v);},edge==0);
         }
     };
-    ribbon({.13f,.727f},{.556f,.842f},.088f);
-    ribbon({.535f,.842f},{.769f,.56f},.09f);
-    ribbon({.769f,.56f},{.553f,.251f},.083f);
-    ribbon({.768f,.56f},{.955f,.56f},.109f);
+    ribbon({.105f,.707f},{.54f,.833f},.09f);
+    ribbon({.52f,.833f},{.767f,.565f},.094f);
+    ribbon({.767f,.565f},{.522f,.233f},.087f);
+    ribbon({.766f,.565f},{.952f,.565f},.127f);
     auto optic = [](float theta,float radius,float lift) {
         V2 a = dir(Tau*theta);
-        return headlight(.519f+.093f*radius*a.x,.474f+.152f*radius*a.y,lift);
+        // Counter the sweep of the fender so the projector faces forward.
+        return headlight(.501f+.128f*radius*a.x,.492f+radius*(.12f*a.x+.139f*a.y),lift);
     };
     auto ring = [&](Mat m,float a,float b,float h,float k){
         skin(g,m,24,2,[&](float u,float v){return optic(u,lerp(a,b,v),lerp(h,k,v));},b>a);
@@ -497,10 +499,10 @@ void headlights(Geo g,Mat finish) {
     ring(satin,1.1f,1,-.014f,-.005f);
     ring(nickel,1,.84f,-.005f,-.002f);
     ring(steel(0x27303b),.84f,.727f,-.002f,-.007f);
-    ring(lit(0x86b9fa,3),.727f,.585f,-.007f,.001f);
-    ring(lit(0xe2f6ff,9),.585f,.052f,.001f,.006f);
+    ring(Mat{0x6889a5,.12f,.52f},.727f,.544f,-.007f,.001f);
+    ring(lit(0xe2f6ff,7),.544f,.052f,.001f,.006f);
     for (int i=0;i<24;++i)
-        g.tri(optic(0,0,.006f),optic(i/24.f,.052f,.006f),optic((i+1)/24.f,.052f,.006f),lit(0xe2f6ff,9));
+        g.tri(optic(0,0,.006f),optic(i/24.f,.052f,.006f),optic((i+1)/24.f,.052f,.006f),lit(0xe2f6ff,7));
     for (int i=0;i<3;++i) {
         for (int j=0;j<2;++j) {
             V3 p = headlight(.639f+.056f*i,.153f+.103f*j,-.012f);

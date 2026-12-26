@@ -880,8 +880,8 @@ void headlamps(Geo g,float side) {
     bridge(.85f,1,.006f,-.003f,trim);
     auto socket = [](float u,float v,float depth) {
         float corner = smooth(.54f,1,u);
-        float top = .094f-.042f*std::sin(Pi*u)+.079f*corner;
-        float span = .046f+.147f*std::sin(Pi*u)+.214f*corner;
+        float top = .094f-.052f*std::sin(Pi*u)+.071f*corner;
+        float span = .046f+.196f*std::sin(Pi*u)+.187f*corner;
         float across = .544f+2.23f*u+.044f*v;
         V3 p = endPanel(true,across,top+span*v);
         return p+V3{depth,depth*corner,.002f};
@@ -905,29 +905,31 @@ void headlamps(Geo g,float side) {
     loft(g,side,38,4,shadow,[&](float u,float v){return socket(u,.105f+.80f*v,.004f);},true);
     strip(.905f,.96f,trim,.004f,.008f);
     strip(.96f,1,bright,.008f,.006f);
-    loft(g,side,38,2,lit(0xe1f5ff,7),[&](float u,float v) {
+    loft(g,side,38,2,lit(0xe1f5ff,5),[&](float u,float v) {
         float elbow = smooth(.66f,1,u);
-        return socket(.016f+.961f*u,.124f+.60f*elbow+(.28f-.17f*elbow)*v,
+        return socket(.016f+.961f*u,.124f+.60f*elbow+(.204f-.094f*elbow)*v,
                       .009f+.002f*std::sin(Pi*v));
     },true);
+    // The nose sections get much shorter at the wing. Space the lenses
+    // across the two sections so the inner optic doesn't dwarf its neighbours.
+    constexpr float bounds[][2] = {{.145f,.197f},{.218f,.382f},{.415f,.602f}};
     for (int i=0;i<3;++i) {
-        float start = .168f+.126f*i;
         auto cell = [&](float u,float v,float inset,float depth) {
-            float radius = .008f*(1-std::sin(Pi*v));
-            float width = .114f-2*(inset+radius);
-            float h = .44f-8*inset;
-            return socket(start+.057f+width*(u-.5f),.672f+h*(v-.5f),depth);
+            float radius = .095f*(1-std::sin(Pi*v));
+            float t = lerp(inset+radius,1-inset-radius,u);
+            float h = (.52f-.057f*i)*(1-2*inset);
+            return socket(lerp(bounds[i][0],bounds[i][1],t),.617f+h*(v-.5f),depth);
         };
         for (float edge : {0.f,1.f}) {
             loft(g,side,5,1,bright,[&](float u,float v) {
-                return cell(u,edge,.009f*v,.005f+.006f*v);
+                return cell(u,edge,.145f*v,.005f+.007f*v);
             },edge==0);
             loft(g,side,1,4,trim,[&](float u,float v) {
-                return cell(edge,v,.009f*u,.005f+.006f*u);
+                return cell(edge,v,.145f*u,.005f+.007f*u);
             },edge==0);
         }
-        loft(g,side,6,3,lit(0xfff9e9,10),[&](float u,float v) {
-            return cell(u,v,.009f,.011f+.003f*std::sin(Pi*u)*std::sin(Pi*v));
+        loft(g,side,5,4,lit(0xfff9e9,6),[&](float u,float v) {
+            return cell(u,v,.145f,.012f+.004f*std::sin(Pi*u)*std::sin(Pi*v));
         },true);
     }
     // The prism faces catch progressively less light down the outer lens.

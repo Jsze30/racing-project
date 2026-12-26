@@ -85,6 +85,21 @@ inline Frame pose(V3 p,float yaw,float pitch=0,float roll=0) {
     V3 u=cross(f,r);
     return {p,f,r*std::cos(roll)-u*std::sin(roll),u*std::cos(roll)+r*std::sin(roll)};
 }
+// The turn from one frame to another, as an axis times its angle.
+inline V3 rotationBetween(const Frame& from,const Frame& to) {
+    const V3 turn=(cross(from.x,to.x)+cross(from.y,to.y)+cross(from.z,to.z))*.5f;
+    const float sine=len(turn),cosine=.5f*(dot(from.x,to.x)+dot(from.y,to.y)+dot(from.z,to.z)-1);
+    if (sine>1.e-3f) return turn*(std::atan2(sine,cosine)/sine);
+    return cosine>0 ? turn : V3{0,0,Pi};
+}
+
+// A vertical sight line still has a bearing along its right axis.
+inline V3 frameAngles(const Frame& frame) {
+    const float run=len(frame.x.xy());
+    const float yaw=run>1.e-6f ? heading(frame.x.xy()) : heading(-right(frame.y.xy()));
+    const V2 side=right(dir(yaw));
+    return {yaw,std::atan2(frame.x.z,run),std::atan2(dot(frame.z.xy(),side),dot(frame.y.xy(),side))};
+}
 // Whether p lies within reach of a body of the given length, width and height.
 inline bool covers(const Frame& body,V3 size,V3 p,float reach) {
     const V3 gap=p-body.origin;

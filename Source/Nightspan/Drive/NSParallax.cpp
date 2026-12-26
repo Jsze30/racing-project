@@ -320,9 +320,10 @@ void nacelle(Geo g,Mat finish,float axle,float radius) {
 // Offsets face outward on both ends. Rear guides curl down at their tips.
 V3 lens(bool front,float t,float h,float depth) {
     float d=t-.5f;
-    float y=front ? .816f+.296f*d : .797f+.344f*d;
-    float z=(front ? .456f : .593f)+(front ? .044f : .082f)*d
-           -(front ? .024f : .067f)*smooth(.796f,1,t);
+    float y=front ? .816f+.341f*d-.04f*d*d : .797f+.344f*d;
+    float z=(front ? .456f : .593f)+(front ? .072f : .082f)*d
+           -(front ? .036f : .067f)*smooth(.796f,1,t);
+    if(front) h*=.55f+.935f*std::sin(Pi*t)+.24f*smooth(.69f,1,t);
     float x=(front ? 2.286f : 2.303f)-.039f*d-.127f*d*d+depth;
     return {front ? x : -x,y,z+h};
 }
@@ -350,11 +351,24 @@ void bucket(Geo g,bool front) {
     layer(0,1,.023f,.033f,.002f,front ? guide : lit(0xff2234,1.63f));
     layer(.022f,.981f,-.044f,-.04f,.002f,palladium);
     if (front) {
+        // Five flared reflector cells follow the pod's rolled leading edge.
         for (int i=-2;i<=2;++i) {
-            V3 p=lens(true,.50f+.137f*i,0,0);
-            V3 axis=unit(V3{1,.12f+.11f*i,0});
-            g.cone(p-axis*.005f,p+axis*.008f,.021f,.017f,gunmetal,12);
-            g.tube(p+axis*.006f,p+axis*.011f,.014f,lit(0xe5f5ff,4.2f),12);
+            float center=.5f+.157f*i;
+            auto cell=[&](float u,float v,float scale,float depth){
+                float t=center+scale*(.068f*u+.009f*v);
+                return lens(true,t,.02f*v*scale,depth);
+            };
+            for(float side:{-1.f,1.f}) {
+                skin(g,gunmetal,2,1,[&](float u,float v){
+                    return cell(2*u-1,side,1-.33f*v,.002f+.007f*v);
+                },side>0);
+                skin(g,titanium,2,1,[&](float u,float v){
+                    return cell(side,2*u-1,1-.33f*v,.002f+.007f*v);
+                },side<0);
+            }
+            skin(g,lit(0xe5f5ff,4.2f),2,2,[&](float u,float v){
+                return cell(2*u-1,2*v-1,.67f,.009f+.004f*std::sin(Pi*u)*std::sin(Pi*v));
+            });
         }
         layer(.087f,.903f,-.036f,-.027f,.003f,guide);
     } else {

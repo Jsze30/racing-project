@@ -386,12 +386,12 @@ void shell(Geo g,Mat paint) {
     piping(g,seal,14,.0036f,[](float v){return sail(glassEnd,v);});
 }
 
-// A narrow teardrop on the fender, with a continuous upper light guide,
-// separate lower guide and two projector wells.
+// Hold the lower edge near the nose as the upper guide climbs the fender.
 V3 head(float u,float v,float offset) {
-    const float span=section(u,{{0,.016f},{.167f,.065f},{.57f,.179f},{.81f,.193f},{.948f,.101f},{1,.017f}});
-    const float x=2.372f-.271f*u-.093f*u*u+(v-.5f)*span;
-    const float t=.118f+.749f*u+.076f*u*(1-u)*(2*v-1);
+    const float aft=section(u,{{0,2.343f},{.21f,2.236f},{.56f,2.046f},{.89f,1.956f},{1,1.974f}});
+    const float fore=section(u,{{0,2.372f},{.21f,2.378f},{.58f,2.339f},{.74f,2.29f},{1,2.018f}});
+    const float x=lerp(aft,fore,v);
+    const float t=.108f+.784f*u+.218f*u*(1-u)*(2*v-1);
     return shoulder(x,t)+V3{.48f,.085f,1}*offset;
 }
 
@@ -402,14 +402,16 @@ void lighting(Geo g) {
     },true);
     for(float edge:{.045f,.944f})
         piping(g,brightMetal,21,.0036f,[&](float u){return head(u,edge,.012f);});
-    piping(g,ice,24,.009f,[](float u){return head(.028f+.925f*u,.133f,.019f);});
-    piping(g,ice,13,.0048f,[](float u){return head(.18f+.714f*u,.863f,.017f);});
-    piping(g,ice,6,.007f,[](float u){return head(.954f+.022f*std::sin(Pi*u),.134f+.671f*u,.018f);});
-    for(float t:{.481f,.683f}) {
-        const V3 p=head(t,.509f,.016f);
-        g.ellipsoid(p,{.032f,.034f,.017f},brightMetal,12,5);
-        g.ellipsoid(p+V3{.008f,0,.005f},{.029f,.029f,.018f},glass(0x142333,.69f),12,5);
-        g.ellipsoid(p+V3{.021f,0,.014f},{.012f,.016f,.012f},ice,10,4);
+    piping(g,ice,24,.009f,[](float u){return head(.028f+.926f*u,.133f,.019f);});
+    piping(g,ice,13,.0048f,[](float u){return head(.18f+.774f*u,.863f,.017f);});
+    piping(g,ice,6,.007f,[](float u){return head(.954f+.022f*std::sin(Pi*u),.133f+.73f*u,.018f);});
+    const V3 axis=unit(V3{.83f,.082f,.64f});
+    for(float t:{.462f,.617f}) {
+        const V3 p=head(t,.629f,.028f);
+        g.cone(p-axis*.041f,p,.045f,.037f,graphite,12);
+        g.cone(p,p+axis*.005f,.035f,.029f,brightMetal,12,false);
+        g.cone(p+axis*.005f,p+axis*.012f,.029f,.021f,tint,12);
+        g.tube(p+axis*.012f,p+axis*.015f,.017f,ice,12);
     }
 }
 

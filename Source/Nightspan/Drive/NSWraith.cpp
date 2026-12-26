@@ -632,8 +632,34 @@ void optics(Geo g) {
         skin(g,fin,chamfer,wraithGraphite);
         g.beam({x,-w+.004f,z},{x,w-.004f,z},.004f,.003f,i==0 ? bronze : machined);
     }
-    socket(g,.935f,{-.052f,.783f},{.052f,.783f},.040f,glass(0x8099ad));
+    socket(g,.935f,{-.055f,.783f},{.055f,.783f},.056f,glass(0x0c1c28));
+    // Two square-cut projectors share the central window between the cyan rails.
+    g.beam({.937f,-.042f,.807f},{.937f,.042f,.807f},.005f,.004f,lit(0xb5efff,2.2f));
     for(float side : {-1.f,1.f}) {
+        const V3 center{.935f,side*.026f,.783f};
+        const auto rim=[&](float depth,float w,float h) {
+            std::array<V3,12> points;
+            for(int i=0;i<12;++i) {
+                const V2 d=dir(Tau*i/12);
+                points[i]=center+V3{depth,w*d.x*(1+.42f*d.y*d.y),h*d.y*(1+.42f*d.x*d.x)};
+            }
+            return points;
+        };
+        auto edge=rim(-.002f,.024f,.020f);
+        const auto step=[&](float depth,float w,float h,Mat m) {
+            const auto next=rim(depth,w,h);
+            for(int i=0;i<12;++i) {
+                const int j=(i+1)%12;
+                g.quad(edge[i],edge[j],next[j],next[i],m);
+            }
+            edge=next;
+        };
+        step(.009f,.023f,.019f,wraithGraphite);
+        step(.011f,.020f,.016f,machined);
+        step(.006f,.017f,.013f,glass(0x315069));
+        step(.014f,.013f,.010f,lit(0x92e3ff,1.7f));
+        for(int i=0;i<12;++i)
+            g.tri(edge[i],edge[(i+1)%12],center+V3{.018f,0,0},lit(0xf2fbff,7.f));
         socket(g,.935f,{side*.084f,.747f},{side*.106f,.827f},.019f,glass(0x237182));
         socket(g,-1.065f,{side*.101f,.740f},{side*.101f,.850f},.021f,lit(0xff2416,3));
     }

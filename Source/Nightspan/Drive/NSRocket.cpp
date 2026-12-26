@@ -339,22 +339,34 @@ void headlight(Geo g,const Spec& s) {
     lamp.cone({-.023f,0,0},{-.009f,0,0},.081f,.079f,casting,32);
     lamp.tube({-.01f,0,0},{-.007f,0,0},.073f,glass(0x253039),32);
     lamp.torus({-.008f,0,0},fore,.073f,.0025f,satin,32,6);
-    // Two reflector bowls behind a single open-bottom light guide.
+    // Fluted reflectors fill both lobes behind the open-bottom light guide.
     for (float h:{-1.f,1.f}) {
-        lamp.ellipsoid({-.007f,0,h*.032f},{.005f,.044f,.023f},polished,16,6);
-        lamp.ellipsoid({-.004f,0,h*.034f},{.004f,.029f,.014f},
-                       h>0?lit(0xf4faff,4.2f):glass(0x72838e),14,6);
-        for (float y:{-.034f,-.026f,.026f,.034f})
-            lamp.beam({-.002f,y,h*.023f},{-.002f,y*.84f,h*.045f},.002f,.002f,satin);
+        const auto bowl=[&](float u,float v) {
+            const float t=2*u-1;
+            const float z=lerp(.009f+.010f*t*t,.055f-.027f*t*t,v);
+            const float rise=2*v-1;
+            return V3{-.006f+.004f*(t*t+rise*rise),.049f*t,h*z};
+        };
+        skin(lamp,satin,12,4,bowl,h<0);
+        for(int i=0;i<6;++i) {
+            skin(lamp,polished,3,4,[&](float u,float v) {
+                return bowl((i+.03f+.94f*u)/6,v)+(.001f+.0015f*std::sin(Pi*u))*fore;
+            },h<0);
+        }
+        skin(lamp,h>0?lit(0xf4faff,3.2f):glass(0x72838e),10,3,[&](float u,float v) {
+            return bowl(.105f+.79f*u,.23f+.52f*v)+.0035f*fore;
+        },h<0);
     }
     constexpr Mat led=lit(0xf4fbff,5.2f);
     skin(lamp,led,36,2,[](float u,float v) {
-        const V2 d=dir(lerp(-.692f,Pi+.692f,u))*(.056f+.0105f*v);
+        const V2 d=dir(lerp(-.692f,Pi+.692f,u))*(.056f+.012f*v);
         return V3{.001f-.002f*v,d.x,d.y};
     },true);
     for (float h:{-1.f,1.f})
-        lamp.cone({0,h*.012f,-.003f},{0,h*.06f,.012f},.0032f,.008f,led,8);
-    lamp.tube({-.007f,0,0},{.002f,0,0},.012f,black,12);
+        lamp.cone({0,h*.009f,-.003f},{0,h*.06f,.012f},.004f,.009f,led,8);
+    lamp.cone({-.007f,0,0},{.003f,0,0},.017f,.014f,black,12);
+    lamp.tri({.004f,0,-.012f},{.004f,.011f,.007f},{.004f,-.011f,.007f},satin);
+    lamp.tri({.005f,0,-.009f},{.005f,.008f,.005f},{.005f,-.008f,.005f},enamel);
     g.tube({.633f,.089f,.835f},{.694f,.091f,.869f},.023f,black,10);
     g.tube({.598f,.112f,.932f},{.596f,.208f,.924f},.008f,trim,8);
     g.ellipsoid({.597f,.212f,.924f},{.019f,.045f,.015f},trim,12,6);

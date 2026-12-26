@@ -28,7 +28,7 @@ constexpr double Alone=.8;          // And before this Mac drives a computer car
 constexpr float Push=.3f, Ease=.2f; // Nobody brakes or turns the same way for much longer than this.
 constexpr float OffCourse=Race::OffCourse;
 
-enum Flag : std::uint8_t { Braking=1, Handbrake=2, Loose=4, Tumbling=8, Water=16, Menu=32, Burning=64 };
+enum Flag : std::uint8_t { Braking=1, Handbrake=2, Loose=4, Tumbling=8, Water=16, Menu=32, Burning=64, Looping=128 };
 
 struct CarState {
     int model=0,paint=0,flags=0,gear=1,road=-1;
@@ -47,6 +47,10 @@ void writeCar(Writer& out,int entrant,const Vehicle& v,int paint,std::uint8_t cu
     if (v.overboard) flags|=Water;
     if (menu) flags|=Menu;
     if (v.burn>.5f) flags|=Burning;
+    if (v.onLoop()) {
+        flags|=Looping;
+        held={}; // A shrinking horizontal speed on the climb isn't a contact.
+    }
     out.put(std::uint8_t(entrant));
     out.put(std::uint8_t(v.model));
     out.put(std::uint8_t(paint));
@@ -141,8 +145,52 @@ V2 heldUp(const Vehicle& v,V3 place,V2 before,double seconds) {
     return len2(off)<4.f ? way*-clamp(-dot(off,way)/float(seconds),0.f,len(v.velocity.xy())) : V2{};
 }
 
+// The position already sent locates the car on the loop. Refine the angle for
+// a car off centre, since the two ends of the track are in different lanes.
+float loopAngleAt(V3 p) {
+    const StuntPark* park=stuntParkAt(p.xy());
+    if (!park) return -1;
+    const V3 start=park->loop(0).origin;
+    float angle=std::atan2(start.x-p.x,start.z+park->loopRadius()-p.z);
+    if (angle<0 || (angle==0 && len2(p-park->loop(Tau).origin)<len2(p-start))) angle+=Tau;
+    for (int i=0;i<2;++i) {
+        const Frame track=park->loop(angle);
+        angle=clamp(angle+dot(p-track.origin,track.x)*park->loopRate(track),0,Tau);
+    }
+    const Frame track=park->loop(angle);
+    const V3 gap=p-track.origin;
+    return std::abs(dot(gap,track.y))<=StuntPark::LoopHalfWidth &&
+           std::abs(dot(gap,track.z))<1 && std::abs(dot(gap,track.x))<1 ? angle : -1.f;
+}
+
+void carryLoop(const StuntPark& park,Feed& f,Vehicle& car,float dt) {
+    const Frame before=park.loop(car.loopAngle);
+    const float along=dot(f.velocity,before.x),across=dot(f.velocity,before.y);
+    const float angle=car.loopAngle+along*dt*park.loopRate(before);
+    car.loopAngle=clamp(angle,0,Tau);
+    const Frame after=park.loop(car.loopAngle);
+    const float side=clamp(dot(f.p-before.origin,before.y)+across*dt,-StuntPark::LoopHalfWidth,StuntPark::LoopHalfWidth);
+    f.p=after.point({0,side,dot(f.p-before.origin,before.z)});
+    f.velocity=after.x*along+after.y*across;
+    // Keep the received heading and lean relative to the track in either direction.
+    const V3 turn=rotationBetween(before,after);
+    turnBody(f.axes,turn);
+    if (std::abs(dt)>.0001f) f.spin=turn/dt;
+    if (angle!=car.loopAngle) {
+        f.p+=after.x*((angle-car.loopAngle)*park.loopRadius());
+        f.along=f.across=0; // The last bend tells us nothing about the flat run out.
+        f.spin={};
+        car.loopAngle=-1;
+    }
+}
+
 // Carry a car on along its bend, up and down the road, or through the air. A negative step takes it back.
-void carry(const City& city,Feed& f,int& on,float dt,float push=1) {
+void carry(const City& city,Feed& f,Vehicle& car,float dt,float push=1) {
+    if (car.onLoop()) {
+        if (const StuntPark* park=stuntParkAt(f.p.xy())) return carryLoop(*park,f,car,dt);
+        car.loopAngle=-1;
+    }
+    int& on=car.road;
     if (f.loose) {
         f.p+=f.velocity*dt-Up*(.5f*Gravity*dt*dt);
         f.velocity.z-=Gravity*dt;
@@ -193,14 +241,6 @@ Frame bodyAxes(const Vehicle& v) {
     return f;
 }
 
-// The turn from one frame to another, as an axis times its angle.
-V3 between(const Frame& from,const Frame& to) {
-    const V3 turn=(cross(from.x,to.x)+cross(from.y,to.y)+cross(from.z,to.z))*.5f;
-    const float sine=len(turn),cosine=.5f*(dot(from.x,to.x)+dot(from.y,to.y)+dot(from.z,to.z)-1);
-    if (sine>1.e-3f) return turn*(std::atan2(sine,cosine)/sine);
-    return cosine>0 ? turn : V3{0,0,Pi};
-}
-
 V3 bodyOrigin(const Feed& f) {return f.loose ? f.p : f.p+Up*f.heave;}
 
 // Write the carried state, with what is left of the correction, into the car everyone sees and hits.
@@ -211,9 +251,10 @@ void dress(Race::Rival& r,float dt) {
     Frame axes=f.axes;
     turnBody(axes,f.twist);
     const V3 at=f.p+f.drift+V3{f.aside,0};
-    car.p=f.loose ? at : V3{at.xy(),f.p.z};
-    car.heave=f.loose ? 0.f : f.heave+f.drift.z;
-    car.velocity=f.loose ? f.velocity : V3{f.velocity.xy(),0};
+    const bool spatial=f.loose || car.onLoop();
+    car.p=spatial ? at : V3{at.xy(),f.p.z};
+    car.heave=spatial ? f.heave : f.heave+f.drift.z;
+    car.velocity=spatial ? f.velocity : V3{f.velocity.xy(),0};
     car.heaveRate=0;
     storeAxes(car,axes,f.spin);
     car.steerAngle=damp(car.steerAngle,f.steer,25.f,dt);
@@ -226,8 +267,10 @@ void dress(Race::Rival& r,float dt) {
         const float y=(i%2 ? .5f : -.5f)*s.track;
         wheel.steer=front ? car.steerAngle : 0.f;
         wheel.contact=!f.loose;
-        if (!f.loose) wheel.omega=!front && f.handbrake ? 0.f
-            : (dot(car.velocity.xy(),dir(car.yaw))-y*car.yawRate)/(front ? s.frontRadius : s.rearRadius);
+        if (!f.loose) {
+            const float speed=car.onLoop() ? dot(car.velocity,axes.x) : dot(car.velocity.xy(),dir(car.yaw))-y*car.yawRate;
+            wheel.omega=!front && f.handbrake ? 0.f : speed/(front ? s.frontRadius : s.rearRadius);
+        }
         wheel.spin=wrapAngle(wheel.spin+wheel.omega*dt);
         wheel.travel=damp(wheel.travel,f.travel[i],30.f,dt);
     }
@@ -308,7 +351,8 @@ void hear(const City& city,Race::Rival& r,const CarState& c,double stamp,double 
     car.brakeDemand=c.brake;
     car.parking=false;
     car.road=c.road;
-    if (!f.loose) {
+    car.loopAngle=!f.loose && (c.flags&Looping) ? loopAngleAt(c.p) : -1.f;
+    if (!f.loose && !car.onLoop()) {
         V2 slope{};
         city.driveHeight(c.p,city.sample(c.p,c.road),&slope);
         f.velocity.z=dot(slope,f.velocity.xy());
@@ -329,13 +373,13 @@ void hear(const City& city,Race::Rival& r,const CarState& c,double stamp,double 
     double at=stamp;
     while (at<now) {
         const float step=float(std::min(stride,now-at)),age=float(at-stamp);
-        carry(city,f,car.road,step,pushing(age));
+        carry(city,f,car,step,pushing(age));
         for (const auto& push:f.pushes) if (push.time>at && push.time<=at+step && push.until>push.time) knock(push);
         at+=step;
     }
     // On a fast connection it can be newer than the step this Mac is at.
-    if (now<stamp) carry(city,f,car.road,float(now-stamp));
-    r.progress.distance=c.distance+len(f.velocity.xy())*float(std::min(.3,now-stamp));
+    if (now<stamp) carry(city,f,car,float(now-stamp));
+    r.progress.distance=c.distance+(car.onLoop() ? len(f.velocity) : len(f.velocity.xy()))*float(std::min(.3,now-stamp));
 
     f.drift=shown-bodyOrigin(f);
     if (cut || len2(f.drift)>40.f*40.f) {
@@ -354,7 +398,7 @@ void hear(const City& city,Race::Rival& r,const CarState& c,double stamp,double 
     // When both Macs saw the same blow only a little differently, the rest is closed like any other gap.
     const V3 kick=shownVelocity-f.velocity,turn=shownSpin-f.spin;
     f.driftRate=crash && len2(kick)>9 ? V3{} : kick;
-    f.twist=between(f.axes,shownAxes);
+    f.twist=rotationBetween(f.axes,shownAxes);
     f.twistRate=crash && len2(turn)>4 ? V3{} : turn;
 }
 
@@ -423,7 +467,7 @@ void follow(const Game& game,Race::Rival& r) {
     }
     if (f.time<0) return; // On the grid, not heard from yet.
     const float age=float(now-f.time);
-    carry(*game.city,f,r.car.road,FixedDt,pushing(age));
+    carry(*game.city,f,r.car,FixedDt,pushing(age));
     // Close what is left of a gap no harder than a car can move by itself.
     settle(f.drift,f.driftRate,30.f);
     settle(f.twist,f.twistRate,25.f);
@@ -436,7 +480,7 @@ void follow(const Game& game,Race::Rival& r) {
         car.entryVelocity=car.velocity;
         car.waterTime=0;
     }
-    r.speed=len(f.velocity.xy());
+    r.speed=car.onLoop() ? len(f.velocity) : len(f.velocity.xy());
     if (r.progress.distance>OffCourse) r.progress.distance+=r.speed*FixedDt;
     if (age>Solid || r.car.overboard) r.solid=false;
     else if (!r.solid) r.solid=!overlaps(game.player,r.car,.12f);

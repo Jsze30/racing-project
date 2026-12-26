@@ -526,11 +526,11 @@ void headlights(Geo g) {
         return face(true,y,z+offset,depth);
     };
     auto height=[](float y) {
-        return .438f+.562f*smooth(.466f,.566f,y)*smooth(.906f,.819f,y);
+        return .35f+.65f*smooth(.441f,.587f,y)*smooth(.902f,.797f,y);
     };
-    for(float z:{-.054f,.047f}) {
+    for(float z:{-.063f,.056f}) {
         skin(g,seal,24,1,[&](float u,float v) {
-            float y=lerp(.463f,.898f,u);
+            float y=lerp(.441f,.902f,u);
             return blade(y,z*height(y),lerp(-.006f,.003f,v));
         },z>0);
     }
@@ -540,16 +540,16 @@ void headlights(Geo g) {
             return blade(y,lerp(lo,hi,v)*height(y),depth);
         });
     };
-    strip(.463f,.898f,-.054f,.047f,.003f,seal,24);
-    strip(.474f,.892f,-.046f,.042f,.005f,glass(0x0c171e),24);
-    strip(.486f,.883f,.024f,.034f,.008f,lit(0xe3f5ff,2.8f),22);
-    strip(.51f,.76f,-.039f,-.033f,.008f,nickel,10);
-    strip(.825f,.879f,-.032f,-.016f,.008f,lit(0xff922f,1.34f),6);
+    strip(.441f,.902f,-.063f,.056f,.003f,seal,24);
+    strip(.45f,.896f,-.056f,.05f,.005f,glass(0x0c171e),24);
+    strip(.46f,.887f,.029f,.043f,.008f,lit(0xe3f5ff,3.2f),24);
+    strip(.478f,.798f,-.049f,-.042f,.008f,nickel,14);
+    strip(.817f,.885f,-.037f,-.015f,.008f,lit(0xff922f,1.34f),6);
     for(int i=0;i<5;++i) {
-        float y=.555f+.04933333f*i;
+        float y=.52f+.061f*i;
         auto cell=[&](float side,float level,float inset) {
-            float w=y+side*lerp(.021f,.016f,inset);
-            float h=lerp(lerp(-.029f,.019f,level),lerp(-.02f,.014f,level),inset);
+            float w=y+side*lerp(.027f,.019f,inset);
+            float h=lerp(lerp(-.036f,.023f,level),lerp(-.025f,.015f,level),inset);
             return blade(w,h*height(w),lerp(.015f,.009f,inset));
         };
         for(float side:{-1.f,1.f}) {
@@ -557,10 +557,12 @@ void headlights(Geo g) {
             skin(g,steel(0x638297,.16f),1,1,[&](float u,float v){return cell(side,u,v);},side<0);
         }
         for(float level:{0.f,1.f}) {
-            skin(g,graphite,1,1,[&](float u,float v){return cell(2*u-1,level,0)-forward*(.011f*v);},level==0);
-            skin(g,level==0 ? nickel : graphite,1,1,[&](float u,float v){return cell(2*u-1,level,v);},level>0);
+            skin(g,graphite,2,1,[&](float u,float v){return cell(2*u-1,level,0)-forward*(.011f*v);},level==0);
+            skin(g,level==0 ? nickel : graphite,2,1,[&](float u,float v){return cell(2*u-1,level,v);},level>0);
         }
-        strip(y-.016f,y+.016f,-.02f,.014f,.009f,lit(0xe6f3ff,i==3?5.f:2.3f),1);
+        skin(g,lit(0xe6f3ff,i==3?5.f:2.3f),2,2,[&](float u,float v){
+            return cell(2*u-1,v,1)+forward*(.004f*std::sin(Pi*u)*std::sin(Pi*v));
+        });
     }
 }
 

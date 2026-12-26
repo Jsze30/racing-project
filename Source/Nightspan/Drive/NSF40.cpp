@@ -406,9 +406,9 @@ void mirror(Geo g,Mat paint) {
 // fender crown, including the unusually steep turn into the nose.
 void headlamps(Geo g) {
     const auto lens=[](float u,float v){
-        const float x=lerp(1.918f,2.174f,u);
-        const float inset=.066f+.025f*u;
-        const float outside=.811f-.08f*smooth(.73f,1,u);
+        const float x=lerp(1.924f,2.181f,u)-.014f*smooth(.8f,1,v)*u;
+        const float inset=.064f+.014f*u;
+        const float outside=.812f-.052f*smooth(.78f,1,u);
         return shoulder(x,lerp(inset,outside,v));
     };
     const auto face=[&](float u,float v,float d){
@@ -418,19 +418,29 @@ void headlamps(Geo g) {
     const auto insert=[&](float lo,float hi,float from,float to,Mat m,float d){
         skin(g,m,4,4,[&](float u,float v){return face(lerp(lo,hi,u),lerp(from,to,v),d);});
     };
-    insert(.071f,.938f,.045f,.946f,dark,.0045f);
-    insert(.328f,.901f,.064f,.467f,polish,.006f);
-    insert(.392f,.84f,.118f,.419f,lit(0xfff4d9,4.7f),.0078f);
-    insert(.336f,.895f,.492f,.906f,amber,.006f);
+    // The rectangular driving lamp and shorter amber indicator share a ribbed cover.
+    insert(.057f,.951f,.041f,.951f,dark,.0045f);
+    insert(.088f,.337f,.074f,.917f,alloy,.006f);
+    insert(.367f,.913f,.061f,.582f,black,.006f);
+    skin(g,polish,6,6,[&](float u,float v){
+        const float dish=std::sin(Pi*u)*std::sin(Pi*v);
+        return face(.398f+.483f*u,.087f+.467f*v,.011f-.004f*dish);
+    });
+    insert(.504f,.774f,.152f,.485f,lit(0xfff4d9,3.6f),.0105f);
+    insert(.429f,.836f,.606f,.929f,trim,.006f);
+    insert(.493f,.771f,.633f,.899f,amber,.008f);
     for(int i=0;i<9;++i) {
         const float t=.092f+i*.095f;
-        skin(g,alloy,4,1,[&](float u,float v){return face(.115f+.78f*u,t+.008f*v,.009f);});
+        skin(g,polish,3,1,[&](float u,float v){return face(.096f+.235f*u,t+.026f*v,.008f+.003f*v);});
+        skin(g,alloy,4,1,[&](float u,float v){return face(.353f+.55f*u,t+.008f*v,.012f);});
     }
     for(float edge:{0.f,1.f}) {
         piping(g,seam,8,[&](float u){return face(u,edge,.006f);},.006f);
         piping(g,seam,7,[&](float u){return face(edge,u,.006f);},.006f);
     }
-    skin(g,clear(43),8,8,[&](float u,float v){return face(u,v,.012f);});
+    skin(g,clear(43),8,8,[&](float u,float v){
+        return face(u,v,.012f+.005f*std::sin(Pi*u)*std::sin(Pi*v));
+    });
     const auto door=[](float u,float v){
         return shoulder(lerp(1.66f,1.886f,u),lerp(.064f,.812f,v))+Up*.001f;
     };

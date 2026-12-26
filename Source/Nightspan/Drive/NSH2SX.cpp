@@ -349,15 +349,18 @@ void cowl(Geo g,const Spec& s,Mat paint) {
           {.912f,.064f,.663f},{.888f,.086f,.681f},10);
     const auto surround=[](float u,float v) {
         const float y=std::abs(u);
-        const float bottom=section(y,{{0,.748f},{.78f,.759f},{1,.776f}});
-        const float top=section(y,{{0,.827f},{.68f,.835f},{1,.818f}});
-        return V3{.905f-.009f*y*y,.076f*u*(1-.177f*v),lerp(bottom,top,v)};
+        const float bottom=section(y,{{0,.748f},{.78f,.76f},{1,.776f}});
+        const float top=section(y,{{0,.829f},{.75f,.844f},{1,.84f}});
+        return V3{.905f-.006f*y*y,(.078f-.015f*v+.005f*std::sin(Pi*v))*u,lerp(bottom,top,v)};
     };
-    skin(g,lens,12,4,surround);
+    skin(g,lens,20,4,[&](float u,float v){return surround(2*u-1,v);});
     for (float side:{-1.f,1.f}) {
-        const V3 base=surround(side,0),peak=surround(side,1);
-        g.tube(base,peak,.004f,alloy,8);
-        g.tube(base,{.907f,0,.748f},.004f,alloy,8);
+        skin(g,alloy,10,1,[&](float u,float v) {
+            return surround(.94f*u*side,.05f*v)+.001f*forward;
+        },side<0);
+        skin(g,trim,2,4,[&](float u,float v) {
+            return surround((.94f+.06f*u)*side,v)+.001f*forward;
+        },side<0);
         skin(g,paint,9,6,[&](float u,float v) {
             const V3 point=surround(u,1);
             V3 p=lerp(point,V3{.812f-.118f*u*u,.154f*u,1.004f-.02f*u},v);
@@ -365,15 +368,21 @@ void cowl(Geo g,const Spec& s,Mat paint) {
             p.y*=side;
             return p;
         },side<0);
-        const V3 knee{.908f,.043f*side,.796f};
-        g.tube({.905f,.051f*side,.818f},knee,.003f,lit(0xddebff,2),6);
-        g.tube(knee,{.906f,.052f*side,.77f},.003f,lit(0xddebff,2),6);
+        // Fold the side reflectors outwards around the central projector.
+        const auto cheek=[&](float u,float v) {
+            const float t=section(v,{{0,.51f},{.48f,.72f},{1,.58f}});
+            return surround((t+.18f*u)*side,.12f+.76f*v)+.002f*forward;
+        };
+        skin(g,bright,3,6,cheek,side<0);
+        skin(g,lit(0xddebff,2),2,6,[&](float u,float v) {
+            return cheek(.2f+.56f*u,v)+.0015f*forward;
+        },side<0);
     }
     const V3 h=s.head;
-    g.tube(h-.015f*forward,h-.004f*forward,.035f,ink,18);
-    g.torus(h-.004f*forward,forward,.03f,.0035f,bright,20,6);
-    g.tube(h-.005f*forward,h,.026f,lit(0xdceeff,6),20);
-    g.ellipsoid(h,{.006f,.021f,.02f},lit(0xfffdf5,12),16,6);
+    g.cone(h-.015f*forward,h-.004f*forward,.04f,.037f,ink,18);
+    g.torus(h-.003f*forward,forward,.033f,.003f,bright,20,5);
+    g.tube(h-.004f*forward,h,.030f,glass(0x748fa6),20);
+    g.ellipsoid(h,{.007f,.027f,.026f},lit(0xdceeff,5),16,6);
 }
 
 void windscreen(Geo g) {

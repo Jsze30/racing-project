@@ -323,27 +323,30 @@ void frontBay(Geo g) {
 void projectors(Geo g) {
     // Two independent pear-shaped buckets per fender, each with a small lower optic.
     for(int i=0;i<2;++i) {
-        const float y=.687f+.119f*i;
+        const float y=.687f+.127f*i;
         const auto seat=[&](float x,float offset) {
             return haunch(x,(y+offset-edge(x))/(breadth(x)-edge(x)));
         };
         const auto pod=[&](float u,float v) {
             const float c=std::cos(Tau*u), s=std::sin(Tau*u);
-            const float x=2.082f+.232f*c*v-.013f*i;
-            return seat(x,(.053f*s*(1-.193f*c)-.012f*c)*v)+Up*(.009f+.038f*(1-v*v));
+            const float x=2.105f+.236f*c*v-.021f*i;
+            const float taper=.057f*s*(1-.216f*c);
+            return seat(x,(taper+(.006f-.014f*i)*c)*v)+Up*(.011f+.026f*(1-v*v));
         };
         skin(g,black,24,5,pod,true);
-        skin(g,alloy,24,1,[&](float u,float v){return pod(u,1-.067f*v)+Up*.002f;});
+        skin(g,alloy,24,1,[&](float u,float v){return pod(u,1-.074f*v)+Up*.002f;});
+        skin(g,twill,24,1,[&](float u,float v){return pod(u,.926f-.134f*v)+Up*.002f;});
         skin(g,gasket,24,1,[&](float u,float v){return pod(u,1)-Up*(.014f*v);},true);
         const V3 axis=unit(V3{1,.075f,.54f});
-        const V3 p=i?seat(2.104f,0)+V3{.026f,0,.049f}:V3{2.073f,.687f,.644f};
-        g.cone(p-axis*.102f,p,.052f,.045f,black,16);
-        g.torus(p,axis,.041f,.004f,alloy,16,5);
-        g.tube(p,p+axis*.003f,.036f,glass(0x355675),16);
-        g.cone(p+axis*.003f,p+axis*.012f,.026f,.019f,dipped,14);
-        const V3 lower=seat(2.229f,-.007f)+V3{.017f,0,.031f};
-        g.tube(lower-axis*.043f,lower,.023f,alloy,12);
-        g.tube(lower,lower+axis*.005f,.017f,i?lit(0xff8821,1.4f):dipped,12);
+        const V3 p=i?seat(2.094f,0)+V3{.026f,0,.043f}:V3{2.073f,.687f,.644f};
+        g.cone(p-axis*.081f,p,.051f,.047f,black,16);
+        g.torus(p,axis,.042f,.004f,alloy,16,5);
+        g.cone(p,p+axis*.009f,.037f,.028f,glass(0x355675),16);
+        g.cone(p+axis*.009f,p+axis*.015f,.025f,.016f,dipped,14);
+        const V3 lower=seat(2.235f-.021f*i,.004f-.009f*i)+V3{.018f,0,.033f};
+        g.cone(lower-axis*.037f,lower,.035f,.032f,black,14);
+        g.cone(lower,lower+axis*.006f,.029f,.017f,alloy,14,false);
+        g.tube(lower+axis*.006f,lower+axis*.01f,.017f,i?lit(0xff8821,1.4f):dipped,12);
     }
     g.ellipsoid(sideAt(2.138f,.501f)+lateral*.005f,{.057f,.011f,.017f},black,12,5);
 }

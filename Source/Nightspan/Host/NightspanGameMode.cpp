@@ -222,6 +222,12 @@ Controls readControls(APlayerController& pc, V2 look, const Game& game, const Ke
     return input;
 }
 
+// Menu movement walks the visible rows. Showroom playback visits the entire catalog in model order.
+void menuStep(Game& game,Action action) {
+    if (game.screen==Screen::Garage && (action==Action::Next || action==Action::Prev)) game.filterGarage(action);
+    else game.action(action);
+}
+
 void buttons(APlayerController& pc, Game& game, const KeyMap& map, TArray<FKey, TInlineAllocator<8>>& menuKeys) {
     const bool shortcut = keyboardShortcut(pc);
     auto tapped = [&](const FKey& key) { return (!shortcut || key.IsGamepadKey()) && pc.WasInputKeyJustPressed(key); };
@@ -229,7 +235,7 @@ void buttons(APlayerController& pc, Game& game, const KeyMap& map, TArray<FKey, 
     const auto pressed = [&](Action action) { return map.any(action, place, tapped); };
     const auto press = [&](Action action) {
         if (!pressed(action)) return false;
-        game.action(action);
+        menuStep(game,action);
         return true;
     };
     if (pressed(Action::Back) || pressed(Action::Pause)) {
@@ -304,7 +310,8 @@ void buttons(APlayerController& pc, Game& game, const KeyMap& map, TArray<FKey, 
         else game.action(pick);
     }
     if (game.screen == Screen::Garage &&
-        (press(Action::NextType) || press(Action::PrevClass) || press(Action::NextClass))) return;
+        (press(Action::Cars) || press(Action::Bikes) || press(Action::NextType) ||
+         press(Action::PrevClass) || press(Action::NextClass))) return;
     press(Action::Repair);
     if (game.paused()) {
         if (!game.movingPin()) {
@@ -427,7 +434,7 @@ struct FNightspanRuntime {
         };
         if (tilted && !game.inMap() && !game.binding && (!again || stickWait<=0)) {
             stickWait = again ? .13f : .38f;
-            game.action(*tilted);
+            menuStep(game,*tilted);
         }
         const float scroll = rawAxis(pc,EKeys::MouseWheelAxis);
         const float wheel = scroll != 0 ? clamp(scroll,-2.f,2.f) :
@@ -438,7 +445,7 @@ struct FNightspanRuntime {
                 if (row.action != Action::Select) continue;
                 const auto d = pixel-row.p;
                 if (d.x>=0 && d.x<row.size.x && d.y>=0 && d.y<row.size.y*1.14f) {
-                    game.action(wheel>0 ? Action::Prev : Action::Next);
+                    menuStep(game,wheel>0 ? Action::Prev : Action::Next);
                     return true;
                 }
             }
@@ -526,13 +533,13 @@ struct FNightspanRuntime {
             auto& rig = game.previewRig;
             // Keep turning at the display edge even when the drag starts in
             // the middle. The pointer stays visible and can leave the window.
-            float turn = travel.x*(1.25f*Tau/overlay.width);
+            float turn = travel.x*(Tau/overlay.width);
             if (travel.x == 0 && pc.IsInputKeyDown(dragButton)) {
                 const float edge = smooth(12.f,2.f,overlay.width-1-pixel.x) - smooth(12.f,2.f,pixel.x);
-                turn += edge*radians(150)*std::min(dt,.125f);
+                turn += edge*radians(105)*std::min(dt,.05f);
             }
             rig.orbit = wrapAngle(rig.orbit + turn);
-            rig.tilt = clamp(rig.tilt + travel.y*(radians(90)/overlay.height),radians(4),radians(60));
+            rig.tilt = clamp(rig.tilt + travel.y*(radians(65)/overlay.height),radians(4),radians(60));
             rig.lookTimer = -1;
             lastPointer = pixel;
         } else if (dragging && pinDrag) {
@@ -719,7 +726,10 @@ struct FNightspanRuntime {
         const float tapEnd = keyPresses.IsEmpty() ? 0.f : FMath::Min(duration,night::FixedDt);
         float applied = 0;
         const double clock = game.room.clock;
-        const auto advance = [&](float until, const night::Controls& controls) {
+        const auto advance = [&](float until, night::Controls controls) {
+            // A timestamped key can split one display frame across physics
+            // ticks. Each slice still needs the current radio controls.
+            if (!game.transmitter.name.empty()) transmitter.update(game,controls,true,0.f);
             // The room's clock is for the end of the whole frame.
             game.room.clock = clock-(duration-until);
             game.frame(until-applied, controls);
@@ -1027,6 +1037,11 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     const auto OldFinishes = Game.finishes;
     float AudioDelta = DeltaSeconds;
     const bool Ready = !State.scene || State.scene->ready();
+    const bool WasPaused = Game.paused();
+    if (!Ready && !State.isAutomated()) {
+        night::Controls ignored;
+        State.transmitter.update(Game,ignored,false,DeltaSeconds);
+    }
     State.loading = Ready ? 0.f : State.loading + DeltaSeconds;
     State.room.receive(Game);
     if (Ready) {
@@ -1089,7 +1104,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
             }
         }
         State.phone.update(Game, State.overlay, Input, PlayerInput && AcceptInput && !State.neutral);
-        if (!State.isAutomated()) State.transmitter.update(Game, Input, PlayerInput && AcceptInput && !State.neutral, DeltaSeconds);
+        if (!State.isAutomated()) State.transmitter.update(Game, Input, PlayerInput && AcceptInput && !State.neutral && !WasPaused, DeltaSeconds);
         Game.frame(Step, Input);
         if (State.updateNotice && !Game.paused() && Game.noticeTime <= 0) {
             Game.notify("Update available");

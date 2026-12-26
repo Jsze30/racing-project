@@ -39,7 +39,8 @@ void changeDirection(Game& game) {
     game.directionHold = 0;
 }
 
-void sampleControls(Game& game, Controls raw) {
+void sampleControls(Game& game, Controls raw, bool brakeTap) {
+    raw.handbrake |= brakeTap;
     Controls& input = game.filtered;
     Vehicle& player = game.player;
     const float speed = std::abs(player.speed());
@@ -207,11 +208,7 @@ void show(Game& game, Screen next, int focus = 0) {
     game.screen = next;
     game.selection = focus;
     game.binding = false;
-    if (next == Screen::Garage) {
-        game.garageType = Action::AllVehicles;
-        game.garageClass = {};
-        game.previewFinish = game.finishes[focus];
-    }
+    if (next == Screen::Garage) game.previewFinish = game.finishes[focus];
     game.resetTime = 0;
     game.directionHold = 0;
     game.needResetRelease = game.needResetRelease || game.filtered.reset;
@@ -1060,6 +1057,7 @@ void Game::advance(float delta, Controls raw) {
     while (accumulator >= FixedDt) {
         accumulator -= FixedDt;
         seconds += FixedDt;
+        const bool brakeTap=transmitter.takeBrakeTap();
         weather.tick(FixedDt);
         flyPlanes(FixedDt);
         moveDoors(FixedDt);
@@ -1115,7 +1113,7 @@ void Game::advance(float delta, Controls raw) {
             filtered={};
             advanceOverboard(player,FixedDt,race.active ? 1.f : Sinking);
         } else {
-            sampleControls(*this, raw);
+            sampleControls(*this, raw, brakeTap);
             if (player.freeMotion()) advanceFlight(player,*city,filtered,FixedDt);
             else integrateVehicle(player, filtered, *city, FixedDt, weather.wet, tuning());
             if (!spec(player.model).bike) animateColumn(player,FixedDt);
@@ -1123,7 +1121,7 @@ void Game::advance(float delta, Controls raw) {
         if (validPose(player)) {
             const V3 from=player.freeMotion() ? previous.body().origin : previous.p;
             const bool racing = race.active && !race.finished();
-            if (!player.freeMotion() && !player.overboard) player.velocity += V3{unit(player.velocity.xy())*(slipstream(*this,player)*FixedDt),0};
+            if (!player.freeMotion() && !player.overboard && !player.onLoop()) player.velocity += V3{unit(player.velocity.xy())*(slipstream(*this,player)*FixedDt),0};
             if (race.active) {
                 raceStep(FixedDt);
                 // In an event a crash costs everyone only the time it takes. The rest is for the eye, unless nobody may repair.
@@ -1147,7 +1145,8 @@ void Game::advance(float delta, Controls raw) {
                     needResetRelease |= raw.reset;
                     return;
                 }
-            } else if (!player.overboard) recordTireMarks();
+            } else if (player.onLoop() || previous.onLoop()) breakTireMarks();
+            else if (!player.overboard) recordTireMarks();
             if (!race.finished()) earnNitro(*this,player,previous,FixedDt);
             const auto& now = player.damage;
             const auto& before = previous.damage;
@@ -1326,12 +1325,7 @@ void Game::pinEvent(Action kind, int index) {
         const auto& park = StuntParks[index];
         pin(waypoint(park.entrance,park.road),park.name,park.center);
     } else if (kind==Action::MapJump) {
-        if (index>=int(Jumps.size())) {
-            const int id=RampRoads[index-Jumps.size()];
-            const Road& road=city->roads[id];
-            const float start=road.path.front().z>road.path.back().z ? 80.f : 16.f;
-            pin(laneSpawn(*city,id,start,true),road.name,road.at(.5f*road.length()).xy());
-        } else {
+        if (index>=0 && index<int(Jumps.size())) {
             const auto& jump=Jumps[index];
             pin(waypoint(jump.entrance,jump.road),jump.name,jump.marker());
         }
@@ -1380,33 +1374,34 @@ void Game::pinAt(V2 world, int preferRoad, bool nudge) {
 }
 
 bool Game::garageIncludes(const Spec& vehicle) const {
-    return (garageType==Action::AllVehicles || vehicle.bike==(garageType==Action::Bikes)) &&
-           (garageClass.empty() || garageClass==vehicle.category);
+    const Model current=Model(selection);
+    return vehicle.bike==spec(current).bike && garageClass(vehicle.model)==garageClass(current);
 }
 
-void Game::filterGarage(Action command) {
-    if (command==Action::PrevClass || command==Action::NextClass) {
-        const auto current=garageClass;
-        garageClass={};
-        std::set<std::string_view> classes{garageClass}; // All classes, then the ones available in this tab.
-        for (int i=0;i<ModelCount;++i) {
-            const Spec& vehicle=spec(Model(i));
-            if (garageIncludes(vehicle)) classes.insert(vehicle.category);
-        }
-        auto at=classes.find(current);
-        if (command==Action::PrevClass) {
-            if (at==classes.begin()) at=classes.end();
-            --at;
-        } else if (at==classes.end() || ++at==classes.end()) at=classes.begin();
-        garageClass=*at;
-    } else {
-        if (command==Action::NextType) command=garageType==Action::AllVehicles ? Action::Cars :
-                                               garageType==Action::Cars ? Action::Bikes : Action::AllVehicles;
-        garageType=command;
-        garageClass={};
+void Game::filterGarage(Action command,int index) {
+    if (screen!=Screen::Garage) return;
+    if (command==Action::Prev || command==Action::Next) {
+        const int step=command==Action::Next ? 1 : -1;
+        int row=selection;
+        do row=(row+ModelCount+step)%ModelCount;
+        while (row!=selection && !garageIncludes(spec(Model(row))));
+        select(row);
+        return;
     }
-    if (garageIncludes(spec(Model(selection)))) return;
-    for (int i=0;i<ModelCount;++i) if (garageIncludes(spec(Model(i)))) {
+    // The highlighted vehicle is the source of both filters, including after a number key.
+    const Model current=Model(selection);
+    bool bike=spec(current).bike;
+    int grade=garageClass(current);
+    constexpr int count=int(GarageClasses.size());
+    if (command==Action::SetClass) grade=index;
+    else if (command==Action::PrevClass) grade=(grade+count-1)%count;
+    else if (command==Action::NextClass) grade=(grade+1)%count;
+    else if (command==Action::NextType) bike=!bike;
+    else bike=command==Action::Bikes;
+    const auto fits=[&](Model m) {return spec(m).bike==bike && garageClass(m)==grade;};
+    if (fits(current)) return;
+    if (fits(player.model)) return select(int(player.model));
+    for (int i=0;i<ModelCount;++i) if (fits(Model(i))) {
         select(i);
         return;
     }
@@ -1426,11 +1421,6 @@ void Game::select(int index) {
         return;
     }
     if (screen == Screen::Garage && index >= 0 && index < ModelCount) {
-        // Number keys always address the original models, even outside the current list.
-        if (!garageIncludes(spec(Model(index)))) {
-            garageClass={};
-            if (!garageIncludes(spec(Model(index)))) garageType=Action::AllVehicles;
-        }
         if (selection != index) previewFinish = finishes[index];
         selection = index;
     } else if (inMap() && index >= 0 && index <= int(destinations().size())) {
@@ -1491,6 +1481,8 @@ void press(Game& game,const Canvas& seen,const Canvas::Button& button,float plac
             game.handling.at(button.index)=int(std::round(place*(Handling::Max/Handling::Step)))*Handling::Step;
         } else if (game.screen==Screen::Time) game.setMinuteOfDay(int(std::round(place*287))*5);
         else if (const auto* flag=game.inMap() ? nearestFlag(game,seen) : nullptr) press(game,seen,*flag);
+    } else if (command==Action::SetClass) {
+        game.filterGarage(command,button.index);
     } else if (command==Action::Paint) {
         (game.screen==Screen::Garage ? game.previewFinish : game.joining() ? game.theirs->paint : game.race.paint)=button.index;
     } else if (mapEvent(command)) {
@@ -1958,7 +1950,7 @@ void Game::action(Action command,const Controls* pedals) {
         }
         return;
     }
-    if (screen==Screen::Garage && (command==Action::AllVehicles || command==Action::Cars || command==Action::Bikes ||
+    if (screen==Screen::Garage && (command==Action::Cars || command==Action::Bikes ||
                                   command==Action::NextType || command==Action::PrevClass || command==Action::NextClass)) {
         filterGarage(command);
         return;
@@ -2082,12 +2074,7 @@ void Game::action(Action command,const Controls* pedals) {
             for (int row=start+step;row>=0 && row<count;row+=step) {
                 if (settingsRow(row)) { select(row); break; }
             }
-        } else {
-            int next=(start+count+step)%count;
-            while (screen==Screen::Garage && next!=start && !garageIncludes(spec(Model(next))))
-                next=(next+count+step)%count;
-            select(next);
-        }
+        } else select((start+count+step)%count);
         return;
     }
     if (command != Action::Confirm) return;
@@ -2124,12 +2111,24 @@ void Game::action(Action command,const Controls* pedals) {
     }
 }
 
+static V3 interpolateRotation(Frame from,const Frame& to,float f) {
+    turnBody(from,rotationBetween(from,to)*f);
+    return frameAngles(from);
+}
+
 Vehicle interpolateCar(const Vehicle& previous,const Vehicle& player,float f) {
     Vehicle v = player;
     v.p = lerp(previous.p, player.p, f);
-    v.yaw = interpolateAngle(previous.yaw, player.yaw, f);
-    v.pitch = interpolateAngle(previous.pitch, player.pitch, f);
-    v.roll = interpolateAngle(previous.roll, player.roll, f);
+    if (player.onLoop() || previous.onLoop()) {
+        const V3 angles=interpolateRotation(previous.body(),player.body(),f);
+        v.yaw=angles.x;
+        v.pitch=angles.y;
+        v.roll=angles.z;
+    } else {
+        v.yaw = interpolateAngle(previous.yaw, player.yaw, f);
+        v.pitch = interpolateAngle(previous.pitch, player.pitch, f);
+        v.roll = interpolateAngle(previous.roll, player.roll, f);
+    }
     v.heave = lerp(previous.heave, player.heave, f);
     if (previous.rider.off())
         for (int i = 0; i < Rider::Joints; ++i) v.rider.at[i] = lerp(previous.rider.at[i], player.rider.at[i], f);
@@ -2382,9 +2381,17 @@ Lens Game::camera() const {
     Lens lens = rig.lens;
     const float f = sat(float(accumulator / FixedDt));
     lens.p = lerp(lastLens.p, lens.p, f);
-    lens.yaw = interpolateAngle(lastLens.yaw, lens.yaw, f);
-    lens.pitch = lerp(lastLens.pitch, lens.pitch, f);
-    lens.roll = lerp(lastLens.roll, lens.roll, f);
+    if (player.onLoop() || previous.onLoop()) {
+        const V3 angles=interpolateRotation(pose({},lastLens.yaw,lastLens.pitch,lastLens.roll),
+                                            pose({},lens.yaw,lens.pitch,lens.roll),f);
+        lens.yaw=angles.x;
+        lens.pitch=angles.y;
+        lens.roll=angles.z;
+    } else {
+        lens.yaw = interpolateAngle(lastLens.yaw, lens.yaw, f);
+        lens.pitch = lerp(lastLens.pitch, lens.pitch, f);
+        lens.roll = lerp(lastLens.roll, lens.roll, f);
+    }
     lens.fov = lerp(lastLens.fov, lens.fov, f);
     lens.p += lerp(lastLens.shift, lens.shift, f);
     return lens;

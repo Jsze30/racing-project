@@ -776,17 +776,17 @@ void sill(Geo g) {
 // painted finger between the projector and the outer radiator intake.
 V3 eyebrow(float u) {
     if (u<.72f)
-        return bezier({2.134f,.539f,.446f},{2.096f,.642f,.544f},
-                      {1.959f,.752f,.614f},{1.976f,.813f,.573f},u/.72f);
-    return bezier({1.976f,.813f,.573f},{1.98f,.861f,.542f},
-                  {2.003f,.862f,.446f},{2.048f,.825f,.389f},(u-.72f)/.28f);
+        return bezier({2.134f,.539f,.446f},{2.096f,.631f,.557f},
+                      {1.959f,.764f,.627f},{1.976f,.824f,.581f},u/.72f);
+    return bezier({1.976f,.824f,.581f},{1.98f,.878f,.541f},
+                  {2.003f,.879f,.446f},{2.048f,.825f,.389f},(u-.72f)/.28f);
 }
 
 V3 lash(float u) {
     if (u<.72f)
-        return bezier({2.141f,.54f,.43f},{2.142f,.622f,.448f},
-                      {2.047f,.733f,.495f},{2.043f,.786f,.486f},u/.72f);
-    return bezier({2.043f,.786f,.486f},{2.048f,.827f,.477f},
+        return bezier({2.141f,.54f,.43f},{2.142f,.622f,.441f},
+                      {2.047f,.733f,.482f},{2.043f,.786f,.478f},u/.72f);
+    return bezier({2.043f,.786f,.478f},{2.048f,.827f,.475f},
                   {2.059f,.828f,.414f},{2.057f,.814f,.379f},(u-.72f)/.28f);
 }
 
@@ -812,18 +812,18 @@ void frontGlass(Geo g,Mat paint) {
         });
     };
     arc(.009f,.067f,.007f,alloy);
-    arc(.808f,.946f,.01f,lit(0xc9ecff,5));
+    arc(.803f,.946f,.01f,lit(0xc9ecff,5));
     arc(.946f,1,.006f,graphite);
     auto projector = [&](V3 p,float r) {
         V3 axis{1,0,0};
         g.cone(p-.067f*axis,p-.013f*axis,r*1.21f,r*1.28f,graphite,20,false);
         g.cone(p-.014f*axis,p-.007f*axis,r*1.28f,r*1.15f,alloy,20,false);
-        g.cone(p-.007f*axis,p,r*1.15f,r,glass(0x47637f),20,false);
-        g.cone(p,p+.004f*axis,r,.75f*r,lit(0xd3edff,4),20,false);
-        g.cone(p+.004f*axis,p+.008f*axis,.75f*r,.56f*r,lit(0xf9ffff,9),20);
+        g.cone(p-.007f*axis,p,r*1.15f,.81f*r,glass(0x47637f),20,false);
+        g.cone(p,p+.004f*axis,.81f*r,.66f*r,lit(0xd3edff,3),20,false);
+        g.cone(p+.004f*axis,p+.008f*axis,.66f*r,.46f*r,lit(0xf9ffff,7),20);
     };
-    projector({2.045f,.69f,.536f},.026f);
-    projector({2.033f,.766f,.535f},.022f);
+    projector({2.045f,.704f,.526f},.027f);
+    projector({2.015f,.776f,.533f},.03f);
     for (int i=0;i<4;++i) {
         float t = .206f+i*.035f;
         skin(g,alloy,1,3,[&](float u,float v){

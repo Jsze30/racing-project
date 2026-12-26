@@ -861,8 +861,8 @@ void stern(Geo g,Mat paint) {
 void headlamp(Geo g) {
     // Keep the reflector bowls normal to the swept corner of the nose.
     auto lens=[](float u,float v,float depth) {
-        float t=.493f+.437f*u+(.047f-.068f*u)*(1-v);
-        float z=lerp(.354f+.020f*u,.415f+.003f*u,v);
+        float z=lerp(.354f+.015f*u*u*u,.421f+.002f*u,v);
+        float t=lerp(.540f-.047f*(z-.354f)/.061f,.891f+.047f*v,u);
         return fascia(Nose,t,z)-V3{depth,0,0};
     };
     auto back=[&](float u,float v){return lens(u,v,.065f);};
@@ -885,7 +885,7 @@ void headlamp(Geo g) {
     for (int i=0;i<3;++i) {
         auto ring=[&](float angle,float radius,float depth) {
             V2 xy=dir(angle*Tau)*radius;
-            return lens(.145f+.215f*i+.089f*xy.x,.342f+.214f*xy.y,depth);
+            return lens(.142f+.218f*i+.076f*xy.x,.372f+.247f*xy.y,depth);
         };
         auto step=[&](float r0,float d0,float r1,float d1,Mat m) {
             join(g,1,m,12,[&](float t){return ring(t,r0,d0);},
@@ -893,17 +893,17 @@ void headlamp(Geo g) {
         };
         step(1,.065f,.98f,.029f,Gunmetal);
         step(.98f,.029f,.81f,.025f,Nickel);
-        step(.81f,.025f,.71f,.033f,steel(0x314963,.14f));
-        step(.71f,.033f,.53f,.026f,lit(0x93c7fa,3));
+        step(.81f,.025f,.68f,.033f,steel(0x314963,.14f));
+        step(.68f,.033f,.51f,.026f,lit(0x93c7fa,2.2f));
         V3 center=ring(0,0,.023f);
         for (int j=0;j<12;++j)
-            g.tri(center,ring(j/12.f,.53f,.026f),ring((j+1)/12.f,.53f,.026f),lit(0xddeeff,7));
+            g.tri(center,ring(j/12.f,.51f,.026f),ring((j+1)/12.f,.51f,.026f),lit(0xddeeff,6));
     }
     auto guide=[&](float u,float v) {
-        float y=.038f+.908f*u;
-        return lens(y,.627f+.199f*v+.036f*u,.021f-.004f*std::sin(Pi*v));
+        float y=.025f+.941f*u;
+        return lens(y,.672f+.172f*v-.113f*smooth(.77f,1,u),.021f-.004f*std::sin(Pi*v));
     };
-    skin(g,1,lit(0xfff8ec,8),20,3,guide);
+    skin(g,1,lit(0xfff8ec,6),20,3,guide);
     for (int i=0;i<4;++i) {
         auto face=[&](float t){auto p=perimeter(i,t); return guide(p.x,p.y);};
         auto base=[&](float t){return face(t)-V3{.044f,0,0};};

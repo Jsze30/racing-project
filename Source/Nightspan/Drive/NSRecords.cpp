@@ -275,7 +275,10 @@ static std::string score(const Race& race) {
     const bool chase=race.mode==Race::Mode::Chase;
     const std::string name{race.endless() ? (chase ? Caught : Lasted) : chase ? Catch : Escape};
     const float head=race.head>0 ? race.head : race.usualHead();
-    return head==1.25f ? name : name+" "+std::to_string(int(head));
+    // Keep the original default and whole-second keys readable by older builds.
+    if (head==1.25f) return name;
+    if (head!=int(head)) return name+" "+std::to_string(std::lround(head*1000))+"ms";
+    return name+" "+std::to_string(int(head));
 }
 
 float Game::chaseBest() const {return records.score(score(race),race.skill);}

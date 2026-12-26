@@ -12,6 +12,7 @@ struct Ground {
     static constexpr int Bands=8; // The hills take five milliseconds a square, so each step reads only one band of it.
     Square draft;
     int column=0,row=0,band=0; // The square under way, and how much of it is read.
+    std::vector<V3> bends; // Reuse the full braking horizon across drivers and steps.
     std::vector<V3> trail; // The way the player's car took from the street. Another one of its kind fits through there, too.
 
     static std::size_t index(V2 p) {
@@ -203,32 +204,67 @@ Route escapeRoute(const City& city,Hit here,V2 forward,float speed,Limits limits
     route.line.push_back(here.p);
     appendRouteSpan(route,start,here.s,along ? start.length() : 0.f);
     const float behind=dot(here.p.xy()-player.p.xy(),forward)>0 ? len(here.p-player.p) : 1e6f;
-    const V3 threat=player.p+player.velocity*lerp(.4f,2.f,skill);
-    for (int leg=0;leg<14 && distance<limits.sight(speed)+450.f;++leg) {
+    const bool elite=skill>.9f; // Above the last half-step in Endless.
+    // Projecting the hunter alone can put them ahead even while both cars run at the same speed.
+    const float pursuit=dot(player.velocity.xy(),forward);
+    const bool following=elite && behind<1e6f && pursuit>.8f*len(player.velocity.xy());
+    const float closing=following ? std::max(0.f,pursuit-speed) : 0.f;
+    const V3 threat=following ? player.p : player.p+player.velocity*lerp(.4f,2.f,skill);
+    const float sight=limits.sight(speed);
+    const auto alignment=[&](const Road& from,int join,V2 way,const Road& to) {
+        if (&from==&to || city.apron(to) || (to.oneWay && to.a!=join)) return -1.f;
+        const float turn=dot(way,to.outwardAxis(join));
+        return (to.kind==Street::Express || from.kind==Street::Express) && turn<=0 ? -1.f : turn;
+    };
+    for (int leg=0;leg<14 && distance<sight+450.f;++leg) {
         const Road& in=city.roads[id];
         const int node=along ? in.b : in.a;
         const V2 approachDir=-in.outwardAxis(node);
         const V3 goal=route.line.back();
+        const float lost=closing*std::min(3.f,distance/std::max(1.f,speed));
         int choice=-1;
         float best=-1e9f;
         for (int arm:city.nodes[node].roads) {
             const Road& road=city.roads[arm];
-            if (arm==id || city.apron(road) || (road.oneWay && road.a!=node)) continue;
-            const float straight=dot(approachDir,road.outwardAxis(node));
-            if (straight<-.85f || ((road.kind==Street::Express || in.kind==Street::Express) && straight<=0)) continue;
+            const float straight=alignment(in,node,approachDir,road);
+            if (straight<-.85f) continue;
             // Widest arc through the junction from curb to curb.
             const float width=std::min(in.halfWidth,road.halfWidth)-1.5f;
-            const float radius=std::min(400.f,2.f*width/std::max(.001f,1.f-std::sqrt(.5f+.5f*straight)));
-            const float carried=limits.carry(radius);
+            const float radius=2.f*width/std::max(.001f,1.f-std::sqrt(.5f+.5f*straight));
+            float carried=limits.carry(elite ? radius : std::min(400.f,radius));
+            float clearRun=0;
+            if (elite) {
+                // A straight exit can hide a tight ramp or a compulsory turn a few blocks away.
+                const bool outbound=road.a==node;
+                const int far=outbound ? road.b : road.a;
+                const V2 arrival=-road.outwardAxis(far);
+                const auto& exits=city.nodes[far].roads;
+                const bool dead=std::none_of(exits.begin(),exits.end(),[&](int next) {
+                    return alignment(road,far,arrival,city.roads[next])>=-.85f;
+                });
+                clearRun=dead ? -5.f : straightOn(city,arm,outbound ? 0.f : road.length(),outbound,sight)/sight;
+                const float end=std::min(road.length(),sight);
+                V2 axis=road.outwardAxis(node);
+                for (float s=0;s<end;) {
+                    const float next=std::min(s+30.f,end);
+                    const V2 way=unit((outbound ? road.tangent(next) : -road.tangent(road.length()-next)).xy());
+                    // Work back from each bend to the speed we can carry into this street.
+                    const float turn=len(way-axis);
+                    if (turn>.01f) carried=std::min(carried,limits.carry((next-s)/turn)+2*limits.braking*s);
+                    axis=way;
+                    s=next;
+                }
+            }
             // Too late to brake for this one, unless there is no other way out.
-            const bool late=straight<.9f && speed*speed>carried+2*limits.braking*std::max(0.f,distance-.3f*speed);
+            const bool late=(elite || straight<.9f) && speed*speed>carried+2*limits.braking*std::max(0.f,distance-.3f*speed);
             // Whoever brakes for a sharp turn right in front of the player gets rammed there.
             const float slower=std::max(0.f,speed-std::sqrt(carried));
-            const bool pressed=straight<.9f && behind<12.f+slower*slower/(2*limits.braking);
+            const bool pressed=(elite ? slower>0 : straight<.9f) && behind<12.f+slower*slower/(2*limits.braking)+lost;
             const float run=std::min(180.f,road.length());
             const V3 exit=road.at(road.a==node ? run : road.length()-run);
             const float gain=(len(exit-threat)-len(goal-threat))/run;
-            const float score=gain+std::min(1.f,std::sqrt(carried)/45.f)*lerp(.25f,1.f,skill)+road.limit*.018f-(late ? 10.f : pressed ? 3.f*std::max(0.f,skill) : 0.f);
+            float score=gain+std::min(1.f,std::sqrt(carried)/45.f)*lerp(.25f,1.f,skill)+road.limit*.018f-(late ? 10.f : pressed ? 3.f*std::max(0.f,skill) : 0.f);
+            if (elite) score+=clearRun-slower/limits.braking;
             if (score>best) { best=score; choice=arm; }
         }
         if (choice<0) break;
@@ -1161,8 +1197,8 @@ bool blockedBehind(const City& city,const Traffic& traffic,const Vehicle& car,fl
 // So the levels feel the same in every vehicle, wild is what they master on a sport bike.
 struct Rank { float craft,wild; };
 constexpr std::array<std::array<Rank,5>,2> Ranks{{
-    {{{-.2f,-.1f},{-.1f,0},{.3f,.4f},{.65f,.67f},{.9f,.78f}}}, // Fleeing.
-    {{{-.2f,-.3f},{.1f,0},{.6f,.5f},{1,.92f},{1,.92f}}}, // Hunting.
+    {{{-.2f,-.1f},{-.1f,0},{.3f,.4f},{.65f,.67f},{1,1}}}, // Fleeing.
+    {{{-.2f,-.3f},{.1f,0},{.6f,.5f},{1,.92f},{1,1}}}, // Hunting.
 }};
 
 // Each new opponent in an endless Chase gains half a level, up to full driving skill.
@@ -1184,6 +1220,7 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
     const float wet=game.weather.wet;
     Vehicle& car=rival.car;
     const bool hunting=race.mode==Race::Mode::Escape;
+    const bool elite=race.skill==4;
     const Rank rank=ranked(race,hunting,hunting ? int(&rival-race.rivals.data()) : race.caught);
     const Handling& tuning=game.tuning();
     const Spec s=tuned(spec(car.model),tuning);
@@ -1229,9 +1266,15 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
         const V2 back=unit((line[1]-line[0]).xy());
         jammed=std::min(turnabout(game,car,1,back).total,turnabout(game,car,-1,back).total)>6.f;
     }
+    // A visible change of branch is stronger evidence than the old extrapolation.
+    // React while there is still room to choose a lane at the split.
+    const bool changedArm=elite && hunting && range<150 && !below && player.road!=game.previous.road
+        && refuge.valid() && refuge.road==player.road && refuge.distance<refuge.halfWidth
+        && dot(forward,gap.xy())>0 && (road.kind==Street::Express || road.kind==Street::Ramp);
+    if (changedArm && !swing) rival.reroute=0;
     if (mine && rival.reroute<=0 && rival.stalled>=0 && !(hunting && std::abs(swing)>1.5f)) {
         const float cooldown=!hunting ? lerp(1.6f,.6f,skill) : jammed ? 2.5f : lerp(.94f,.36f,skill)+smooth(180,800,range);
-        rival.reroute=cooldown;
+        rival.reroute=elite && !jammed ? std::min(cooldown,lerp(.23f,.78f,smooth(130,550,range))) : cooldown;
         const Hit start=routeMatch(city,car.p,forward,here);
         V3 goal=player.p;
         if (hunting) {
@@ -1254,7 +1297,7 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
             const float carried=limits.carry(1.f/std::max(.0001f,std::abs(bendAt(line,i))));
             if (carried<.8f*speed*speed && bend<20.f+1.35f*(speed*speed-carried)/(2*limits.braking)) braking=true;
         }
-        const bool committed=(fork || braking || std::abs(car.yawRate)>.32f) &&
+        const bool committed=((fork && !changedArm) || braking || std::abs(car.yawRate)>.32f) &&
                              !line.empty() && len2(line.back()-car.p)>120.f*120.f;
         const bool drifted=!line.empty() && len2(line[cursor]-car.p)>18.f*18.f;
         // A runner sticks with an exit until the plan runs short or the player cuts it off.
@@ -1267,7 +1310,7 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
         Route plan;
         if (!hunting && !keep) plan=escapeRoute(city,start,forward,speed,limits,player,skill);
         if (!hunting) goal=keep ? line.back() : plan.line.back();
-        if (line.empty() || drifted || swing!=0 || (!committed && ((keep && !crossing) || (hunting && range>60.f) || len2(goal-line.back())>25.f))) {
+        if (line.empty() || drifted || swing!=0 || (!committed && ((keep && !crossing) || (hunting && (range>60.f || changedArm)) || len2(goal-line.back())>25.f))) {
             // routeTo budgets for ordinary traffic: a second to react, then 5 m/s².
             // Ask with the speed whose budget is this driver's own braking distance.
             const float need=std::max(0.f,speed*speed-limits.carry(20.f))/(2*limits.braking)+.15f*speed;
@@ -1339,8 +1382,10 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
     V3 aim=road.at(clamp(here.s+(along ? look : -look),0.f,road.length()));
     float distance=0;
     bool off=!onStreet; // Out on open ground, or about to be.
-    std::array<V3,128> bends; // Distance ahead, the speed squared it allows and the share of grip there.
-    int count=0;
+    // A hypercar can need more than 400 metres to stop. A fixed sample
+    // count used to look like a dead end on a perfectly open straight.
+    auto& bends=ground.bends;
+    bends.clear();
     if (!line.empty()) {
         float sight=look; // Never past a gap that is hardly wider than the car before it is there.
         aim=chaseStation(line,cursor,car.p);
@@ -1360,11 +1405,11 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
             const Ground::Spot* spot=parked && leaves(i) ? ground.at(line[i].xy()) : nullptr;
             const float careful=spot ? 2+2*spot->room : 1e3f;
             if (spot && spot->room<passage+.3f) sight=std::min(sight,std::max(1.2f*s.length,distance));
-            bends[count++]={distance,std::min(careful*careful,hold*limits.carry(1.f/std::max(.0001f,std::abs(bendAt(line,i,.25f*speed))))),hold};
-            if (count==int(bends.size())) break;
+            const float bend=std::abs(bendAt(line,i,.25f*speed));
+            bends.push_back({distance,std::min(careful*careful,hold*limits.carry(1.f/std::max(.0001f,bend))),hold});
         }
         // Work back from the furthest bend. Tires already busy cornering have less left to brake with.
-        for (int i=count-1;i>=0;--i) {
+        for (int i=int(bends.size())-1;i>=0;--i) {
             limit=std::min(limit,bends[i].y);
             const float used=.9f*nerve*limit/bends[i].y;
             // Braking is over before the driver has to turn the wheel.
@@ -1432,11 +1477,22 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
     const bool close=hunting && nearby && (same || distance<range+5.f || range<10.f);
     const bool behind=!hiding && !(hunting && std::abs(swing)>1.5f) && close && range<20 && dot(gap.xy(),forward)<-.45f*range;
     if (close) {
-        const float lead=std::min(.55f,range/std::max(10.f,speed))*lerp(.45f,.95f,skill);
+        const float closing=dot((car.velocity-player.velocity).xy(),unit(gap.xy()));
+        // Estimate time to bumper contact from closing speed, keeping the same short horizon.
+        const float lead=elite ? clamp((range-.5f*(s.length+spec(player.model).length))/std::max(1.f,closing),0.f,.55f)
+                               : std::min(.55f,range/std::max(10.f,speed))*lerp(.45f,.95f,skill);
         V3 intercept=player.p+player.velocity*lead;
+        if (elite) {
+            // Follow a bend only as far as the change in travel direction agrees with the body's turn.
+            const V2 sideways=right(unit(player.velocity.xy()));
+            const float across=dot(sideways,(player.velocity-game.previous.velocity).xy())/dt;
+            const float turn=clamp(player.yawRate*len(player.velocity.xy()),-full,full);
+            const float bend=clamp(across,std::min(0.f,turn),std::max(0.f,turn));
+            intercept+=V3{sideways*(.5f*bend*lead*lead),0};
+        }
         // On its bumper at speed, look past the player instead of twitching at a point under the nose.
         if (const float near=look-len((intercept-car.p).xy()); near>0 && speed>12.f && dot(player.velocity.xy(),forward)>.7f*speed)
-            intercept+=unit(player.velocity)*near;
+            intercept+=unit(elite ? car.velocity : player.velocity)*near;
         // Don't lunge across the footway at a corner.
         const V3 middle=(car.p+intercept)*.5f;
         const Hit verge=city.sample(middle,car.road);
@@ -1448,18 +1504,22 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
         // In a jam, first find a way past the cars.
         direct=paved && reachable && range<26.f && !jam;
         // The first touch ends the chase, so nobody brakes for the next corner right before it. A miss runs wide.
-        if (direct && range-4.f<Dive*lerp(.3f,1.f,skill)*dot((car.velocity-player.velocity).xy(),unit(gap.xy()))) limit=cruise*cruise;
+        if (direct && range-4.f<Dive*lerp(.3f,1.f,skill)*closing) limit=cruise*cruise;
         aim=behind ? player.p : lerp(aim,intercept,paved && reachable && (direct || range>=26.f) ? smooth(45.f,8.f,range) : 0.f);
     } else if (!hunting) {
         float dodge=0;
-        if (same && !off && dot(forward,gap.xy())<0) {
-            const float side=cross(forward,gap.xy())>0 ? -1.f : 1.f;
+        const bool following=elite && nearby && refuge.valid() && dot(player.velocity.xy(),forward)>0
+            && std::abs(dot(here.tangent.xy(),refuge.tangent.xy()))>.98f && std::abs(cross(forward,gap.xy()))<here.halfWidth;
+        if ((same || following) && !off && dot(forward,gap.xy())<0) {
+            const V2 relative=(player.velocity-car.velocity).xy();
+            const float soon=elite ? clamp((range-s.length)/std::max(1.f,dot(forward,relative)),0.f,.38f) : 0.f;
+            const float side=cross(forward,gap.xy()+relative*soon)>0 ? -1.f : 1.f;
             const float room=std::min(2.6f,road.halfWidth-s.width*.5f-.65f);
             // Only a player on the move is worth dodging, and never into the kerb.
             const float across=dot(right(forward),(aim-here.p).xy());
             dodge=side*clamp(std::min(room-side*across,ownHalf(road,here.s)>0 && side<0 ? across-.5f*s.width-1.4f : room),0.f,room)*smooth(48,8,range)*smooth(5,15,player.speed())*std::max(0.f,skill);
         }
-        rival.offset=approach(rival.offset,dodge,dt*2.8f);
+        rival.offset=approach(rival.offset,dodge,dt*(elite ? 4.f : 2.8f));
         aim+=V3{right(forward)*rival.offset,0};
     }
 
@@ -1585,9 +1645,16 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
         input.throttle=input.handbrake ? 0.f : std::min(sat(.28f*error),std::max(.25f,std::sqrt(1-force*force)*full/std::max(1.f,limits.pull(speed))));
         input.brake=sat(-.38f*error);
     }
+    // The first press releases the parking brake. Count the time off the gas
+    // from the countdown and judge the press against this driver's own GO.
+    if (!race.event && elite && car.parking && input.throttle>.5f && race.elapsed-race.ready()-dt>.4f) {
+        const float go=hunting ? race.headStart() : 0.f;
+        car.nitro=std::min(1.f,car.nitro+startNitro(race.elapsed-go));
+    }
     // Nitro where the way stays open for a while. The better the driver, the less it waits for a full bottle.
-    input.nitro=!reverse && input.throttle>.95f && std::abs(input.steer)<.35f && (limit>=cruise*cruise || error>(car.burn>0 ? 4.f : 14.f)) &&
-                (car.burn>0 || car.nitro>(range<50.f ? .1f : lerp(1.f,.3f,skill)));
+    const bool charged=elite ? car.nitro>=NitroMinimum : car.nitro>(range<50.f ? .1f : lerp(1.f,.3f,skill));
+    input.nitro=!reverse && input.throttle>.95f && std::abs(input.steer)<.35f &&
+                (limit>=cruise*cruise || error>(car.burn>0 ? 4.f : 14.f)) && (car.burn>0 || charged);
     const V3 from=car.p;
     integrateVehicle(car,input,city,dt,wet,tuning);
     constrainVehicle(car,city,from,dt,&game.traffic.broken); // Light things break for them as well.
@@ -1616,8 +1683,9 @@ float straightOn(const City& city,int road,float s,bool along,float most,Spawn* 
 
 float Race::usualHead() const {
     if (event) return FriendHead;
-    // Longer rounds give the hunter more attempts. Keep both roles on
-    // the same lead and give the shortest sprint room for a clean launch.
+    // The faster Elite runner needs less of a gap in a one-minute sprint.
+    // Use the same lead in both roles. Longer rounds allow more attempts.
+    if (skill==4 && duration==0) return .5f;
     return duration>0 && duration<Endless ? float(minutes[duration]) : 1.25f;
 }
 

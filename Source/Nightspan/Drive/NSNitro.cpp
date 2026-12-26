@@ -88,7 +88,7 @@ float slipstream(const Game& game,const Vehicle& car) {
 // The flame is one stream for as long as the button is held, over crests and jumps too, where it costs nothing.
 // Once the bottle is dry it stays off until there is enough for another long one, or the button is pressed again.
 float burnNitro(Vehicle& v,const Spec& s,bool held,float dt,bool grounded) {
-    v.spent=held && v.nitro<.35f && (v.spent || (v.burn==0 && v.nitro<.05f));
+    v.spent=held && v.nitro<.35f && (v.spent || (v.burn==0 && v.nitro<NitroMinimum));
     const bool lit=held && !v.spent;
     v.burn=approach(v.burn,lit ? 1.f : 0.f,dt/(lit ? .12f : .30f));
     if (!grounded) return 0;

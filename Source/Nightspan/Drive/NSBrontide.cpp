@@ -280,22 +280,35 @@ void nose(Geo g,Mat paint) {
         },v==0);
     // Forged bezel and projector sit just behind the headlamp socket.
     constexpr V3 eye{.847f,.083f,.869f};
-    g.cone(eye-forward*.057f,eye-forward*.011f,.031f,.025f,cast,22);
-    g.tube(eye-forward*.017f,eye-forward*.006f,.022f,ink,22);
-    g.torus(eye-forward*.007f,forward,.021f,.0022f,nickel,22,6);
-    g.ellipsoid(eye-forward*.008f,{.007f,.018f,.017f},lit(0xe1f1ff,5.2f),18,7);
-    g.ellipsoid(eye-forward*.004f,{.0038f,.013f,.011f},lit(0xfff8e7,8.f),14,5);
+    g.cone(eye-forward*.057f,eye-forward*.011f,.035f,.030f,cast,22);
+    g.tube(eye-forward*.016f,eye-forward*.006f,.028f,ink,22);
+    g.torus(eye-forward*.007f,forward,.026f,.0024f,nickel,22,5);
+    g.ellipsoid(eye-forward*.007f,{.006f,.024f,.024f},glass(0x37536b),20,6);
+    g.ellipsoid(eye-forward*.004f,{.004f,.020f,.017f},lit(0xd3e8ff,2.f),18,5);
+    // The cutoff shield leaves a flat upper edge across the convex low beam.
+    skin(g,lit(0xfff8e7,7.f),8,3,[&](float u,float v){
+        const float y=2*u-1;
+        return eye+V3{.003f-.002f*y*y,.017f*y,lerp(-.012f+.009f*y*y,.006f,v)};
+    });
     auto drl=[](float t,float v) {
-        const float u=lerp(.115f,.938f,t);
-        return lerp(cheek(u),brow(u),.106f+v*(.145f-.053f*t))-.003f*forward;
+        const float u=lerp(.082f,.963f,t);
+        const float rise=.074f+.17f*t*t*t+.11f*(1-t)*(1-t);
+        return lerp(cheek(u),brow(u),rise+v*(.191f-.094f*t))-.003f*forward;
     };
-    skin(g,lit(0xe8f6ff,4.3f),24,2,drl);
+    skin(g,lit(0xe8f6ff,3.6f),24,2,drl);
     pipe(g,steel(0x7893a0),.0027f,24,6,[&](int i){return drl(i/24.f,0);});
+    // Stagger the outer reflectors along the receding wall of the intake.
     for(int i=0;i<3;++i) {
-        const float u=.558f+i*.048f;
-        V3 a=socket(u,.46f),b=socket(u+.043f,.77f);
-        g.beam(a,b,.011f,.009f,anodized);
-        g.beam(a+.006f*forward,b+.006f*forward,.005f,.005f,lit(0xd2ecff,2.1f));
+        const float start=.53f+i*.099f;
+        const auto reflector=[&](float u,float v) {
+            return socket(start+.078f*u+.047f*v,.386f+.460f*v);
+        };
+        skin(g,anodized,3,2,[&](float u,float v){
+            return reflector(u,v)+forward*(.002f+.006f*(1-u));
+        });
+        skin(g,lit(0xd2ecff,2.5f),3,2,[&](float u,float v){
+            return reflector(.12f+.61f*u,.14f+.72f*v)+forward*(.005f+.006f*(1-u));
+        });
     }
     // A central ram-air mouth divides the two cheek returns.
     auto chin=[](float u,float v) {

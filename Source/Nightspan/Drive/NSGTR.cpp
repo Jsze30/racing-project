@@ -385,39 +385,50 @@ void engineBay(Geo g) {
 
 // The lamp follows the rolled fender, from the high trailing point to the inside projector.
 V3 headlamp(float u,float v) {
-    const float x=lerp(1.603f,2.264f,u)-.113f*v*smooth(.51f,1,u);
-    const float inner=section(u,{{0,.544f},{.36f,.219f},{.85f,.023f},{1,.068f}});
-    const float outer=section(u,{{0,.584f},{.32f,.623f},{.85f,.671f},{1,.534f}});
-    return shoulder(x,lerp(inner,outer,v))+V3{.006f,0,.009f};
+    const float x=lerp(1.662f,front,sat(u/.9f));
+    const float inner=section(u,{{0,.364f},{.07f,.208f},{.41f,.113f},{.9f,.041f},{1,.117f}});
+    const float outer=section(u,{{0,.478f},{.1f,.61f},{.55f,.727f},{.9f,.76f},{1,.742f}});
+    V3 p=shoulder(x,lerp(inner,outer,v))+V3{.008f,0,.009f};
+    // Wrap the lower edge onto the bumper below the inboard projector.
+    const float drop=sat((u-.9f)*10);
+    p.x+=drop*lerp(.024f,.004f,v);
+    p.z-=drop*lerp(.076f,.008f,v);
+    return p;
 }
 
 void headlamps(Geo g,const Spec& s) {
-    skin(g,carbon,18,6,headlamp);
-    skin(g,glass(0x283744),16,5,[](float u,float v){
-        return headlamp(.043f+.917f*u,.041f+.91f*v)+Up*.003f;
+    skin(g,carbon,20,6,headlamp);
+    skin(g,glass(0x283744),19,6,[](float u,float v){
+        return headlamp(.05f+.95f*u,.041f+.91f*v)+V3{.004f,0,.004f};
     });
     for(float end:{0.f,1.f}) {
-        piping(g,alloy,15,.0045f,[&](float u){return headlamp(u,end)+Up*.002f;});
-        piping(g,carbon,5,.005f,[&](float u){return headlamp(end,u);});
+        piping(g,seal,20,.006f,[&](float u){return headlamp(u,end)+Up*.002f;});
+        piping(g,seal,6,.007f,[&](float u){return headlamp(end,u);});
     }
+    const V3 axis=unit(V3{.81f,.263f,.66f});
     for(int i=0;i<3;++i) {
-        const float r=i==0?.045f:.027f;
-        const V3 center=i==0?s.head:headlamp(.846f-.074f*i,.368f+.202f*i)+V3{.013f,0,.016f};
-        const V3 axis=unit(V3{.85f,.195f,.56f});
-        g.cone(center-axis*.039f,center,r*.92f,r,alloy,14);
-        g.cone(center,center+axis*.005f,r*.84f,r*.761f,glass(0x0d1929),14);
-        g.tube(center+axis*.006f,center+axis*.012f,.552f*r,running,14);
+        const float r=i==0?.054f:.032f;
+        const V3 base=i==0?s.head:headlamp(.854f-.055f*i,.302f+.243f*i);
+        const V3 center=base+axis*(i==0?.031f:.023f);
+        g.cone(center-axis*.043f,center-axis*.006f,r*1.08f,r,alloy,14,false);
+        g.cone(center-axis*.006f,center,r,r*.79f,graphite,14,false);
+        g.tube(center-axis*.005f,center-axis*.002f,r*.88f,glass(0x233957),14);
+        g.cone(center-axis*.002f,center+axis*.005f,r*.58f,r*.44f,running,12);
     }
-    const auto brow=[](float u,float v){
-        float t=lerp(.082f,.774f,u);
-        float line=section(u,{{0,.398f},{.7f,.133f},{.788f,.147f},{1,.932f}});
-        return headlamp(t,line+.066f*v)+V3{.013f,0,.017f};
-    };
-    skin(g,running,20,1,brow);
     for(int i=0;i<4;++i)
         skin(g,alloy,1,3,[&](float u,float v){
-            return headlamp(.316f+.077f*i+.028f*u,.408f+.471f*v)+Up*.009f;
+            return headlamp(.165f+.087f*i+.044f*u,.15f+.532f*v)+Up*.009f;
         });
+    // The upper light guide runs down the outside and hooks back toward the hood.
+    skin(g,running,10,1,[](float u,float v){
+        return headlamp(.085f+.47f*u,.743f+.115f*v)+Up*.013f;
+    });
+    skin(g,running,2,8,[](float u,float v){
+        return headlamp(.633f-.135f*v+.069f*u,.074f+.784f*v)+Up*.014f;
+    });
+    skin(g,alloy,2,6,[](float u,float v){
+        return headlamp(.872f+.052f*u,.546f+.349f*v)+V3{.009f,0,.011f};
+    });
 }
 
 V3 grille(float u,float v) {

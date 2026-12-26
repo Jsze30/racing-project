@@ -46,8 +46,9 @@ void parkSign(Geo gate,std::string_view name,Mat enamel,RGB color,int detail) {
 
 void parkEntries(Tile& out,const City& city,const Cell& cell,int detail) {
     for (const StuntPark& park:StuntParks) {
-        // Leave the whole name in frame from the travel point, even with the steeper bike camera.
-        const V2 gate=park.entrance-V2{64,0};
+        // Keep the sign back from the street, but leave six metres beyond the posts before the yard.
+        const float yard=park.center.x+park.half.x;
+        const V2 gate{std::max(yard+6,park.entrance.x-64),park.entrance.y};
         if (cell.x!=cellCoord(gate.x) || cell.y!=cellCoord(gate.y)) continue;
         const bool marine=zoneAt(park.center)==Zone::Breakwater;
         const RGB color=marine ? 0x51e5df : 0xff9042;
@@ -56,20 +57,24 @@ void parkEntries(Tile& out,const City& city,const Cell& cell,int detail) {
         parkSign(g,park.name,enamel,color,detail);
         if (out.mesh.fixturesOnly()) continue;
 
-        // Meet the back of the sidewalk under its sloped apron. Keep the paint off the slope.
-        const float west=park.center.x+park.half.x-gate.x;
+        // Both drives lie flat on the quay. Sampling the terrain grid across the
+        // seam would pull the Kiln apron up to the first rise inside the yard.
+        const float west=yard-gate.x;
         const float east=park.entrance.x-city.roads[park.road].edgeRadius()-gate.x;
-        groundPatch(g,city,{(west+east)*.5f,0},{east-west,12},{0x53595c,.56f,0,0,Surface::Asphalt},5,.008f);
+        constexpr Mat asphalt{0x53595c,.56f,0,0,Surface::Asphalt};
+        g.quad({west,-6,.006f},{east,-6,.006f},{east,6,.006f},{west,6,.006f},asphalt,{(east-west)/5,2.4f});
 
         const Mat stripe{color,.48f,0,.22f,Surface::Marking};
-        const float from=west+.6f,to=east-2.4f;
+        const float to=east-2.4f; // Keep the paint off the sidewalk slope.
+        constexpr float paint=.017f;
         for (float side:{-1.f,1.f}) {
-            groundPatch(g,city,{(from+to)*.5f,side*5.52f},{to-from,.18f},stripe,3,.017f);
+            const float y=side*5.52f;
+            g.quad({west,y-.09f,paint},{to,y-.09f,paint},{to,y+.09f,paint},{west,y+.09f,paint},stripe,{(to-west)/3,.06f});
             if (detail==2) continue;
             // Paired diagonal strokes point west at the mouth and again at the yard.
-            for (float x:{to-2.f,from+4.f}) for (float offset:{0.f,1.15f}) {
-                Geo mark=g.local({x-offset,side*4.56f,0},side*.72f);
-                groundPatch(mark,city,{},{1.8f,.32f},stripe,2,.017f);
+            for (float x:{to-2.f,west+4.f}) for (float offset:{0.f,1.15f}) {
+                Geo mark=g.local({x-offset,side*4.56f,paint},side*.72f);
+                mark.quad({-.9f,-.16f,0},{.9f,-.16f,0},{.9f,.16f,0},{-.9f,.16f,0},stripe,{.9f,.16f});
             }
         }
     }

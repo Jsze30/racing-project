@@ -486,10 +486,9 @@ void radiator(Geo g,Mat finish) {
 void headlights(Geo g,Mat finish) {
     const auto lens=[](float u,float v,float step){
         const float y=.271f+.635f*u;
-        const float center=.555f+.099f*u;
-        const float half=.004f+.042f*smooth(0,.62f,u)*smooth(1,.875f,u);
-        const float z=std::min(brow(y)-.009f,center+half*(2*v-1));
-        return nose(y,z,step);
+        const float lower=section(y,{{.271f,.54f},{.456f,.521f},{.548f,.524f},{.855f,.561f},{.906f,.58f}});
+        const float upper=section(y,{{.271f,.548f},{.524f,.603f},{.851f,.658f},{.88f,.655f},{.906f,.598f}});
+        return nose(y,lerp(lower,std::min(brow(y)-.008f,upper),v),step);
     };
     const auto cap=[](float y,float v){return nose(y,lerp(.51f,brow(y),v));};
     for(bool outside:{false,true}) {
@@ -503,19 +502,18 @@ void headlights(Geo g,Mat finish) {
     }
     skin(g,glass(0x0b131e,.34f),28,4,[&](float u,float v){return lens(u,v,-.038f);});
     for(int i=0;i<4;++i) {
-        const float y=.568f+.089f*i, u=(y-.271f)/.635f;
-        const V3 p=lens(u,.5f,.003f);
-        const auto point=[&](float t,float h,float d){
-            const float dy=t*.036f;
-            return nose(y+dy,p.z+.145f*dy+h*.027f,d);
+        // Each closed guide follows the sweep of the nose above a recessed lens.
+        const float y=.558f+.091f*i, z=.569f+.144f*(y-.558f);
+        const auto rim=[&](float u,float inset,float depth){
+            const V2 a=dir(Tau*u);
+            const float scale=1/std::pow(1-2*a.x*a.x*a.y*a.y,.25f);
+            const float dy=(.039f-inset)*a.x*scale;
+            return nose(y+dy,z+.144f*dy+(.03f-inset)*a.y*scale,depth);
         };
-        g.quad(point(-1,-1,-.017f),point(1,-1,-.017f),point(1,1,-.017f),point(-1,1,-.017f),nickel);
-        g.quad(point(-.88f,-.81f,-.014f),point(.88f,-.81f,-.014f),point(.88f,.81f,-.014f),point(-.88f,.81f,-.014f),enamel);
-        g.ellipsoid(p-ahead*.01f,{.013f,.019f,.016f},glass(0x6091b0),10,5);
-        g.beam(point(-1,1,.006f),point(-1,-.82f,.006f),.009f,.009f,ice);
-        g.beam(point(1,1,.006f),point(1,-.82f,.006f),.009f,.009f,ice);
-        g.beam(point(-.99f,-.79f,.006f),point(.99f,-.79f,.006f),.01f,.009f,ice);
-        g.beam(point(-.98f,.96f,.006f),point(.98f,.96f,.006f),.006f,.005f,alloy);
+        skin(g,nickel,16,1,[&](float u,float v){return rim(u,.004f*v-.004f,lerp(-.035f,-.004f,v));});
+        skin(g,ice,16,1,[&](float u,float v){return rim(u,.008f*v,-.004f);});
+        skin(g,graphite,16,1,[&](float u,float v){return rim(u,.008f+.009f*v,-.004f-.024f*v);});
+        g.ellipsoid(nose(y,z,-.019f),{.014f,.021f,.017f},glass(0x6091b0),10,5);
     }
     // Air exits around the front wheel arch, just below the fender crown.
     skin(g,enamel,28,2,[](float u,float v){

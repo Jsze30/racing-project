@@ -10,11 +10,19 @@ void playerLights(std::vector<Lamp>& lamps, const Vehicle& v, const Frame& body)
     const V3 head = s.head;
     const float left = v.damage.transmission({head.x,-head.y}), right = v.damage.transmission({head.x,head.y});
     const float shift = head.y*(right-left)/std::max(left+right,.01f); // Toward the lamp that still works.
-    lamps.push_back({body.point({.5f*s.length+.05f,shift,1.2f}),0xfff2de,85,110*(left+right),body.x,42});
+    // Bias the beam a few degrees toward the path during slip. Keep the mount on the nose even in a drift.
+    const float swivel = v.freeMotion() || v.overboard || v.onLoop() ? 0.f
+        : -.35f*smooth(3.f,12.f,v.speed())*clamp(v.tail(),-radians(10),radians(10));
+    lamps.push_back({body.point({.5f*s.length+.05f,shift,1.2f}),0xfff2de,85,110*(left+right),rotateZ(body.x,swivel),42});
     const V3 stop = s.stop;
     if (v.gear > 0 || v.braking) {
         for (float side : {-1.f,1.f}) {
             lamps.push_back(tailHaze(body,{stop.x,side*stop.y,stop.z},(v.braking ? 1.f : .33f)*v.damage.transmission({stop.x,side*stop.y})));
+            if (v.onLoop()) {
+                Lamp& haze=lamps.back();
+                haze.p+=(body.z-Up)*.5f;
+                haze.direction=unit(-body.x-.84f*body.z);
+            }
             if (stop.y == 0) break;
         }
     }
@@ -508,7 +516,7 @@ std::size_t movingScene(Tile& out, Mesh& hardware, const City& city, const Vehic
                         std::span<std::pair<const TrafficCar*,Frame>> cars,float wet,float daylight) {
     const Geo body{hardware,player.body()};
     const Spec& s = spec(player.model);
-    contactPatch({out.mesh,pose(player.p,player.yaw)},city,s.length,s.width,&player);
+    if (!player.onLoop()) contactPatch({out.mesh,pose(player.p,player.yaw)},city,s.length,s.width,&player);
     movingParts(body,player,daylight<.5f);
     if (cockpit || s.bike) liveCabin(body,player,cockpit);
     if (s.bike) bikeSuspension(body,player);

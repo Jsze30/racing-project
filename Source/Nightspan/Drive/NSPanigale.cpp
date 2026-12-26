@@ -302,18 +302,25 @@ void face(Geo g,Mat paint,V3 head) {
             return lerp(lens(t,v),v>0?brow(t):chin(t),u);
         },v<1);
     }
-    // White light guides above deeply recessed projector optics.
-    skin(g,steel(0x929697,.24f),16,3,[](float u,float v){
-        const float t=.074f+.853f*u;
-        return brow(t)+V3{-.004f,0,-.002f-.024f*v*(.19f+.81f*std::sin(Pi*u))};
+    auto guide=[](float u,float v){
+        const float t=.12f+.82f*u;
+        const float width=section(u,{{0,.005f},{.36f,.012f},{.76f,.021f},{.92f,.018f},{1,.004f}});
+        return brow(t)-V3{.004f,0,.002f+width*v};
+    };
+    skin(g,alloy,16,2,guide,true);
+    skin(g,lit(0xe9f5ff,4.5f),18,3,[&](float u,float v){
+        return guide(.018f+.96f*u,.08f+.74f*v)+fore*(.003f+.002f*std::sin(Pi*v));
     },true);
-    skin(g,lit(0xe9f5ff,7.8f),18,3,[](float u,float v){
-        const float t=.078f+.836f*u;
-        return brow(t)+V3{-.001f+.002f*std::sin(Pi*v),0,-.002f-(.004f+.010f*std::sin(Pi*u))*v};
-    },true);
-    g.tube(head-.061f*fore,head-.008f*fore,.026f,casting,16);
-    g.tube(head-.009f*fore,head-.004f*fore,.022f,ink,16);
-    g.ellipsoid(head-.005f*fore,{.007f,.019f,.014f},lit(0xf9f7e9,5),14,6);
+    auto rim=[&](float u,float scale){
+        const V2 a=dir(Tau*u);
+        return head+scale*V3{-.014f*a.x,.043f*a.x,.024f*a.y+.011f*a.x};
+    };
+    skin(g,casting,16,1,[&](float u,float v){return rim(u,1.f-.10f*v)-fore*(.044f-.042f*v);});
+    skin(g,nickel,16,1,[&](float u,float v){return rim(u,.9f-.22f*v)-fore*(.002f+.004f*v);});
+    skin(g,lit(0xc2e0ff,1.7f),16,2,[&](float u,float v){
+        return rim(u,.68f-.35f*v)+fore*(.009f*v-.006f);
+    });
+    g.local(head,.315f).ellipsoid({.001f,0,0},{.007f,.020f,.013f},lit(0xf9f7e9,5),14,5);
     skin(g,paint,6,3,[](float u,float v) {
         const float t=.006f+.128f*u;
         return lerp(chin(t),brow(t),v)+fore*.002f;

@@ -341,8 +341,14 @@ void ride(Vehicle& v,const Vehicle& previous,const City& city,std::span<const st
         else r={}; // Back in the saddle on the Mac that drives it.
         return;
     }
-    // Tires never change its speed this fast.
-    const V2 change=(previous.velocity-v.velocity).xy(),lost=unit(change)*std::max(0.f,len(change)-14*dt),nose=dir(v.yaw);
+    // The loop turns the velocity with the bike. Compare in the same frame
+    // so riding up the wall doesn't register as a head-on impact.
+    V3 incoming=previous.velocity;
+    if (previous.onLoop()) {
+        const Frame before=previous.body();
+        incoming=v.body().vector({dot(incoming,before.x),dot(incoming,before.y),dot(incoming,before.z)});
+    }
+    const V2 change=(incoming-v.velocity).xy(),lost=unit(change)*std::max(0.f,len(change)-14*dt),nose=dir(v.yaw);
     r.blow=r.blow*std::exp(-dt/.12f)+V3{lost,0};
     // A small one only bends them, and their arms push them up again.
     r.swayRate+=V2{dot(nose,lost),cross(nose,lost)}*.7f-(r.sway*85+r.swayRate*9)*dt;
@@ -405,7 +411,7 @@ void Game::rideOn(float dt) {
         auto& r=race.rivals[i];
         if (!r.here) continue;
         // Nobody else looks whether an opponent of a Chase has fallen over.
-        if (race.tag() && !r.remote() && spec(r.car.model).bike && !r.car.tumbling && !r.car.overboard && std::abs(r.car.roll)>1.2f) startTumble(r.car);
+        if (race.tag() && !r.remote() && spec(r.car.model).bike && !r.car.onLoop() && !r.car.tumbling && !r.car.overboard && std::abs(r.car.roll)>1.2f) startTumble(r.car);
         step(r.car,r.previous,!r.remote());
     }
 }

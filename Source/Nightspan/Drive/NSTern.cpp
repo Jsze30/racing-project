@@ -278,8 +278,8 @@ void intake(Geo g,Mat paint) {
 void projectors(Geo g) {
     // The blade dives into the wheel crown, then curls around two recessed projectors.
     auto brow=[](float u,float v) {
-        V3 a=bezier({2.098f,.497f,.402f},{2.203f,.67f,.451f},
-                    {2.051f,.843f,.419f},{1.912f,.902f,.435f},u);
+        V3 a=bezier({2.068f,.464f,.379f},{2.202f,.657f,.401f},
+                    {2.044f,.85f,.407f},{1.89f,.919f,.448f},u);
         V3 b=wing(1.779f-.125f*u,.354f+.464f*u);
         return bezier(a,a+V3{.019f,0,.159f},b+V3{.117f,.016f,-.029f},b+Up*.008f,v);
     };
@@ -295,16 +295,18 @@ void projectors(Geo g) {
     for (int j:{0,1}) {
         V3 p=j ? V3{2.096f,.762f,.47f} : V3{2.131f,.649f,.449f};
         V3 axis=unit(V3{1,.39f+.33f*j,.17f});
-        float r=j ? .033f : .04f;
-        g.cone(p-axis*.071f,p+axis*.002f,r*1.45f,r*1.15f,black,16);
-        g.tube(p+axis*.001f,p+axis*.006f,r,titanium,16);
-        g.tube(p+axis*.005f,p+axis*.011f,r*.84f,glass(0xaadce4),14);
-        g.tube(p+axis*.01f,p+axis*.013f,r*.66f,lit(0xe2f7ff,4.4f),14);
+        float r=j ? .043f : .051f;
+        g.cone(p-axis*.071f,p,r*1.21f,r*1.06f,black,16,false);
+        g.cone(p,p+axis*.005f,r*1.06f,r*.9f,titanium,16,false);
+        g.cone(p+axis*.005f,p+axis*.007f,r*.9f,r*.78f,voids,16,false);
+        g.tube(p+axis*.006f,p+axis*.009f,r*.78f,glass(0x86bfd1),14);
+        g.cone(p+axis*.009f,p+axis*.014f,r*.66f,r*.49f,lit(0x99d7ed,1.3f),14,false);
+        g.tube(p+axis*.014f,p+axis*.016f,r*.49f,lit(0xe2f7ff,4.4f),14);
     }
     for (int i=0;i<2;++i)
         skin(g,i ? titanium : lit(0xd4faff,2.7f),20,1,[&](float u,float v) {
-            float rise=.237f+.22f*u+.193f*std::pow(u,6.f);
-            return brow(.044f+.903f*u,rise+.074f*i+v*(i ? .019f : .045f))+V3{.011f,0,.011f};
+            float rise=.114f+.225f*smooth(0,.34f,u)+.323f*std::pow(u,4.f);
+            return brow(.044f+.903f*u,rise+.083f*i+v*(i ? .019f : .058f))+V3{.011f,0,.011f};
         });
     skin(g,lit(0xff922c,.85f),6,1,[&](float u,float v){
         return brow(.897f+.047f*v,.11f+.31f*u)+V3{.009f,.006f,.009f};

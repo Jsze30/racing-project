@@ -112,8 +112,8 @@ void filler(Geo g) {
 // The pointed airbox mouth divides the brow. Its lower corners become the
 // inboard ends of the two freeform lamps.
 V3 lensPoint(float u,float v) {
-    const float low=.731f+.012f*u+.068f*u*u+.028f*u*u*u*u;
-    const float high=.750f+.143f*u-.044f*u*u;
+    const float low=section(u,{{0,.731f},{.26f,.721f},{.64f,.744f},{.74f,.757f},{1,.839f}});
+    const float high=section(u,{{0,.750f},{.21f,.768f},{.47f,.814f},{.89f,.846f},{1,.849f}});
     return {.833f-.093f*u-.085f*u*u-.013f*v,.045f+.161f*u,lerp(low,high,v)};
 }
 
@@ -163,15 +163,23 @@ void facework(Geo g,Mat paint,V3 socket) {
     hose(g,satin,.005f,15,[](float u){return lensPoint(u,1);},Up);
     hose(g,edge,.004f,15,[](float u){return lensPoint(u,0);},Up);
     auto light=[](float u) {
-        const float t=.067f+.796f*u;
-        const float v=.157f+.537f*smooth(.70f,1.f,u)+.21f*(1-smooth(0,.25f,u));
+        const float t=.048f+.881f*u;
+        const float v=section(u,{{0,.55f},{.24f,.14f},{.69f,.12f},{.84f,.24f},{1,.72f}});
         return lensPoint(t,v)+V3{.004f,.003f,0};
     };
-    hose(g,lit(0xd8eeff,4.9f),.0044f,18,light,fore);
-    const V3 axis=unit(V3{1,.64f,.11f});
-    g.cone(socket-.029f*axis,socket-.004f*axis,.025f,.0185f,bolt,14);
-    g.tube(socket-.005f*axis,socket,.0155f,lit(0xe4f6ff,6.1f),16);
-    g.ellipsoid(socket,{.005f,.012f,.012f},lit(0xfffef3,7),12,5);
+    hose(g,lit(0xd8eeff,4.1f),.0054f,18,light,fore);
+    const V3 axis=unit(V3{1,.78f,.13f});
+    const V3 side=unit(cross(Up,axis)),top=cross(axis,side);
+    auto rim=[&](float u,float radius){
+        const V2 a=dir(Tau*u);
+        return socket+radius*(a.x*side+a.y*top);
+    };
+    skin(g,edge,18,1,[&](float u,float v){return rim(u,.034f-.004f*v)+axis*(.028f*v-.026f);});
+    skin(g,bolt,18,1,[&](float u,float v){return rim(u,.030f-.005f*v)+axis*(.002f-.005f*v);});
+    skin(g,lit(0xb7d7f7,1.5f),18,2,[&](float u,float v){
+        return rim(u,.025f-.014f*v)+axis*(.010f*v-.003f);
+    });
+    g.local(Frame{socket,axis,side,top}).ellipsoid({.004f,0,0},{.008f,.016f,.016f},lit(0xfffef3,5.6f),12,5);
     // The narrow under-lamp shelf runs into the leading edge of the wing.
     auto chin=[](float u) {return V3{.849f-.204f*u*u,.211f*u,.696f+.033f*u*u};};
     skin(g,carbon,16,4,[&](float u,float v) {

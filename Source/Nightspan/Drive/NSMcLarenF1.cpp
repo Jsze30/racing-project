@@ -444,29 +444,32 @@ void rearCover(Geo g,Mat paint) {
 
 // Two projectors set down into the long, swept recess of each front wing.
 void headlights(Geo g,Mat paint) {
-    const auto light=[](float u,float v) {
-        const float start=.142f+.056f*u;
-        const float end=.846f-.13f*u*u;
+    const auto inside=[](float u){return .218f+.134f*u;};
+    const auto outside=[](float u){return .904f-.086f*u*u;};
+    const auto light=[&](float u,float v) {
         const float x=lerp(axle+frontCut,latch,u);
-        return wing(x,lerp(start,end,v));
+        return wing(x,lerp(inside(u),outside(u),v));
+    };
+    // Use the same curved cut line on the painted wing and the recess.
+    const auto arc=[](float edge,float t){
+        const float corners=.056f*(smooth(.18f,0,t)+smooth(.82f,1,t));
+        return lerp(.166f-.097f*t*(1-t)+corners,.91f-.059f*t-corners,edge);
     };
     for(float edge:{0.f,1.f}) {
         skin(g,paint,15,4,[&](float u,float v) {
-            const float t=edge==0?lerp(0.f,.142f+.056f*u,v):lerp(.846f-.13f*u*u,1.f,v);
+            const float t=edge==0?lerp(0.f,inside(u),v):lerp(outside(u),1.f,v);
             return wing(lerp(axle+frontCut,latch,u),t);
         });
-        const auto arc=[&](float t){
-            return lerp(.128f-.071f*t*(1-t),.923f-.072f*t,edge);
-        };
         skin(g,paint,4,10,[&](float u,float v){
-            return light(edge==0?u*arc(v):lerp(arc(v),1.f,u),v);
+            const float cut=arc(edge,v);
+            return light(edge==0?u*cut:lerp(cut,1.f,u),v);
         });
     }
     const auto pocket=[&](float u,float v) {
-        return light(lerp(.128f-.071f*v*(1-v),.923f-.072f*v,u),v);
+        return light(lerp(arc(0,v),arc(1,v),u),v);
     };
     const auto bowl=[&](float u,float v){
-        return pocket(.064f+.883f*u,.047f+.908f*v)-Up*lerp(.139f,.038f,u);
+        return pocket(.064f+.883f*u,.047f+.908f*v)-Up*lerp(.166f,.052f,u);
     };
     skin(g,graphite,10,7,bowl);
     for(float edge:{0.f,1.f}) {
@@ -481,14 +484,14 @@ void headlights(Geo g,Mat paint) {
     }
     const auto lens=[&](V3 p,float r,Mat m){
         const V3 axis=unit(V3{1,.038f,.315f});
-        g.cone(p-axis*.117f,p-axis*.01f,r*1.21f,r,graphite,16);
-        g.tube(p-axis*.013f,p,r,polished,16);
-        g.tube(p,p+axis*.004f,r*.88f,glass(0x4b5566),16);
-        g.tube(p+axis*.004f,p+axis*.008f,r*.726f,m,16);
-        g.torus(p+axis*.004f,axis,r*.77f,.003f,alloy,16,4);
+        g.cone(p-axis*.106f,p-axis*.01f,r*1.04f,r,graphite,16,false);
+        g.cone(p-axis*.01f,p,r,r*.91f,polished,16,false);
+        g.cone(p,p+axis*.01f,r*.91f,r*.69f,glass(0x586478),16);
+        g.cone(p+axis*.01f,p+axis*.016f,r*.68f,r*.46f,m,16);
+        g.torus(p,axis,r*.93f,.003f,alloy,16,4);
     };
-    lens(head,.053f,lit(0xfff4da,4.6f));
-    lens(head+V3{-.042f,.109f,.018f},.042f,lit(0xfff6dc,1.35f));
+    lens(head,.064f,lit(0xfff4da,4.6f));
+    lens(head+V3{-.037f,.135f,.007f},.062f,lit(0xfff6dc,1.35f));
 
     const auto marker=[](float u,float v) {
         const float x=2.184f+.062f*u-.021f*v;

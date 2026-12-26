@@ -321,9 +321,12 @@ void pannier(Geo g,Mat paint) {
 // At the centre the two light guides turn down into the beak. Outboard
 // they wrap around the intake shoulders almost to the mirrors.
 V3 optic(float t,float h) {
+    // The lower reflector drops below the five lenses, then folds up to the mirror.
+    const float floor=section(t,{{0,.808f},{.13f,.789f},{.43f,.797f},{.54f,.812f},{1,.976f}});
+    const float crown=section(t,{{0,.866f},{.12f,.906f},{.53f,.946f},{1,1.004f}});
     return {.995f-.112f*t*t-.178f*t*t*t-.18f*h,
             .017f+.324f*(1.23f*t-.23f*t*t),
-            .845f+.051f*t+.094f*t*t+h*(.6f+1.74f*t-2.08f*t*t)};
+            lerp(floor,crown,.5f+h/.108f)};
 }
 
 void fairing(Geo g,Mat paint) {
@@ -353,8 +356,8 @@ void fairing(Geo g,Mat paint) {
     strip(black,crown,back);
     strip(graphite,back,bottom);
     strip(black,bottom,chin);
-    const auto band=[&](Mat m,float lo,float hi,float depth,float from=0,float to=1) {
-        skin(g,m,16,2,[&](float u,float v){
+    const auto band=[&](Mat m,float lo,float hi,float depth,float from=0,float to=1,int steps=18) {
+        skin(g,m,steps,1,[&](float u,float v){
             const float t=lerp(from,to,u);
             return optic(t,lerp(lo,hi,v))+depth*V3{1-t,t,0};
         });
@@ -362,13 +365,27 @@ void fairing(Geo g,Mat paint) {
     band(black,-.054f,.054f,0);
     band(chrome,-.049f,.047f,.002f);
     band(glass(0x0c1522),-.044f,.043f,.004f);
-    band(lit(0xe0f5ff,4.2f),.025f,.036f,.007f,.036f,.964f);
-    band(lit(0xe7f5ff,2.7f),-.036f,-.031f,.007f,.021f,.828f);
-    for(int i=0;i<6;++i) {
-        const float a=.054f+i*.139f;
-        band(steel(0x748794,.16f),-.029f,.021f,.006f,a,a+.129f);
-        band(glass(0x37425b),-.023f,.018f,.008f,a+.007f,a+.121f);
-        band(lit(0xfff5e6,i<4 ? 9.f : 5.f),-.016f,.007f,.011f,a+.018f,a+.111f);
+    band(lit(0xe7f5ff,2.8f),-.045f,-.038f,.008f,.026f,.934f);
+    band(chrome,-.009f,.001f,.007f,.008f,.971f);
+    band(lit(0xe0f5ff,2.3f),-.007f,-.002f,.010f,.011f,.960f);
+    for(int i=0;i<5;++i) {
+        const float a=.061f+i*.169f;
+        band(alloy,.002f,.042f,.007f,a,a+.164f,5);
+        band(glass(0x35506a),.005f,.039f,.010f,a+.009f,a+.155f,5);
+        // Rounded rectangular optics with a convex face and a narrow bright center.
+        skin(g,lit(0xd3e7f5,2.1f),6,4,[&](float u,float v){
+            const float x=2*u-1,y=2*v-1;
+            const float t=a+.082f+.061f*x*(1-.23f*y*y);
+            const float h=.022f+.015f*y*(1-.18f*x*x);
+            return optic(t,h)+(.019f-.004f*(x*x+y*y))*V3{1-t,t,0};
+        });
+        band(lit(0xfff8e8,7.f),.013f,.030f,.020f,a+.049f,a+.115f,4);
+    }
+    for(int i=0;i<3;++i) {
+        const float a=.045f+i*.205f;
+        band(casting,-.035f,-.012f,.007f,a,a+.196f,5);
+        band(glass(0x1d2a36),-.031f,-.014f,.009f,a+.009f,a+.187f,5);
+        band(alloy,-.031f,-.027f,.011f,a+.021f,a+.175f,5);
     }
     // Tapered opening under the wings and the folded side panels.
     const auto ridge=[](float t){return bezier({.201f,.215f,.587f},{.319f,.334f,.728f},

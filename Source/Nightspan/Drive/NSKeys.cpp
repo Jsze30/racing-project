@@ -32,12 +32,12 @@ constexpr std::array<std::pair<std::string_view,std::string_view>,12> playstatio
     {"Gamepad_LeftThumbstick","L3"},{"Gamepad_RightThumbstick","R3"},{"Gamepad_Special_Left","Touchpad"},{"Gamepad_Special_Right","Options"}
 }};
 
-// In the order of the page. The first four drive, and move through every menu and the map.
+// In the order of the page. The garage has its own horizontal shortcuts.
 constexpr std::array table{
     Keys::Row{Action::Prev,"Accelerate","Accelerate",0,{{{"W",Keys::All},{"Gamepad_RightTrigger",Keys::Road}}}},
     Keys::Row{Action::Next,"Brake / reverse","Brake",0,{{{"S",Keys::All},{"Gamepad_LeftTrigger",Keys::Road}}}},
-    Keys::Row{Action::Left,"Steer left","Left",0,{{{"A",Keys::All}}}},
-    Keys::Row{Action::Right,"Steer right","Right",0,{{{"D",Keys::All}}}},
+    Keys::Row{Action::Left,"Steer left","Left",0,{{{"A",Keys::All&~Keys::Garage}}}},
+    Keys::Row{Action::Right,"Steer right","Right",0,{{{"D",Keys::All&~Keys::Garage}}}},
     Keys::Row{Action::Handbrake,"Handbrake","Handbrake",0,{{{"LeftShift",Keys::Road},{"Gamepad_LeftShoulder",Keys::Road}}}},
     Keys::Row{Action::Nitro,"Nitro","Nitro",0,{{{"SpaceBar",Keys::Road},{"Gamepad_FaceButton_Bottom",Keys::Road}}}},
     Keys::Row{Action::Reverse,"Reverse","Reverse",0,{{{},{"Gamepad_FaceButton_Left",Keys::Road}}}},
@@ -81,6 +81,8 @@ constexpr std::array table{
     Keys::Row{Action::JoinEvent,{},{},0,{{{"Enter",Keys::All},{"Gamepad_Special_Left",Keys::All}}}},
     Keys::Row{Action::Prev,{},{},0,{{{"Up",Keys::Paused,Keys::Road},{"Gamepad_DPad_Up",Keys::Paused}}}},
     Keys::Row{Action::Next,{},{},0,{{{"Down",Keys::Paused,Keys::Road},{"Gamepad_DPad_Down",Keys::Paused}}}},
+    Keys::Row{Action::Left,{},{},0,{{{"Q",0,Keys::Garage}}}},
+    Keys::Row{Action::Right,{},{},0,{{{"E",0,Keys::Garage}}}},
     Keys::Row{Action::Left,{},{},0,{{{"Left",Keys::Paused,Keys::Road},{"Gamepad_DPad_Left",Keys::Paused&~Keys::Photo}}}},
     Keys::Row{Action::Right,{},{},0,{{{"Right",Keys::Paused,Keys::Road},{"Gamepad_DPad_Right",Keys::Paused&~Keys::Photo}}}},
     Keys::Row{Action::Left,{},{},0,{{{},{"Gamepad_LeftShoulder",0,Keys::Photo}}}},
@@ -88,10 +90,11 @@ constexpr std::array table{
     Keys::Row{Action::ZoomIn,{},{},0,{{{},{"Gamepad_RightTrigger",Keys::Paused}}}},
     Keys::Row{Action::ZoomOut,{},{},0,{{{},{"Gamepad_LeftTrigger",Keys::Paused}}}},
     Keys::Row{Action::Select,{},{},0,{{{"RightMouseButton",Keys::Paused}}}}, // Turns the vehicle in the garage.
+    Keys::Row{Action::Cars,{},{},0,{{{"C",0,Keys::Garage}}}},
+    Keys::Row{Action::Bikes,{},{},0,{{{"B",0,Keys::Garage}}}},
     Keys::Row{Action::NextType,{},{},0,{{{"X",0,Keys::Garage},{"Gamepad_FaceButton_Left",0,Keys::Garage}}}},
-    Keys::Row{Action::PrevClass,{},{},0,{{{"Q",0,Keys::Garage},{"Gamepad_LeftShoulder",0,Keys::Garage}}}},
-    Keys::Row{Action::NextClass,{},{},0,{{{"E",0,Keys::Garage},{"Gamepad_RightShoulder",0,Keys::Garage}}}},
-    Keys::Row{Action::NextType,{},{},0,{{{"Z",0,Keys::Garage}}}},
+    Keys::Row{Action::PrevClass,{},{},0,{{{"A",0,Keys::Garage},{"Gamepad_LeftShoulder",0,Keys::Garage}}}},
+    Keys::Row{Action::NextClass,{},{},0,{{{"D",0,Keys::Garage},{"Gamepad_RightShoulder",0,Keys::Garage}}}},
     Keys::Row{Action::PrevClass,{},{},0,{{{"LeftBracket",0,Keys::Garage}}}},
     Keys::Row{Action::NextClass,{},{},0,{{{"RightBracket",0,Keys::Garage}}}},
     Keys::Row{Action::Pick1,{},{},0,{{{"One",0,Keys::All}}}},
@@ -113,11 +116,27 @@ const auto* known(std::string_view key) {
 
 std::string_view keyOf(const Keys& keys,int row,int device) {return row<Keys::Count ? keys.now[device][row] : table[row].standard[device].key;}
 
-int placesOf(const Keys& keys,int row,int device) {
-    const Keys::Use& use=table[row].standard[device];
+Keys::Use useOf(const Keys& keys,int row,int device) {
+    const auto& use=table[row].standard[device];
+    auto key=keyOf(keys,row,device);
+    // A garage shortcut inherits the key freed by a remap, following swaps back to a free key.
+    // For example, selecting with Square moves the type switch to Cross.
+    if (use.spare==Keys::Garage) {
+        for (int step=0;step<Keys::Count;++step) {
+            const auto previous=key;
+            for (int i=0;i<Keys::Count;++i) {
+                const auto& binding=table[i].standard[device];
+                if ((binding.places&Keys::Garage) && keys.now[device][i]==key) {
+                    key=binding.key;
+                    break;
+                }
+            }
+            if (key==previous) return {key,Keys::Garage};
+        }
+    }
     int spare=use.spare;
-    for (int i=0;spare && i<Keys::Count;++i) if (keys.now[device][i]==use.key) spare&=~table[i].standard[device].places;
-    return use.places|spare;
+    for (int i=0;spare && i<Keys::Count;++i) if (keys.now[device][i]==key) spare&=~table[i].standard[device].places;
+    return {key,use.places|spare};
 }
 
 // Two actions on one key in the same place. An arrow may have its own direction twice.
@@ -143,13 +162,15 @@ Keys::Keys() {
 std::vector<Keys::Bound> Keys::bound() const {
     std::vector<Bound> all;
     for (int device=0;device<2;++device) for (int i=0;i<int(table.size());++i)
-        if (const auto key=keyOf(*this,i,device); !key.empty()) all.push_back({table[i].action,Device(device),key,placesOf(*this,i,device)});
+        if (const auto use=useOf(*this,i,device); !use.key.empty()) all.push_back({table[i].action,Device(device),use.key,use.places});
     return all;
 }
 
 std::string_view Keys::name(Action action,Device device,int place,bool playstation) const {
-    for (int i=0;i<int(table.size());++i)
-        if (table[i].action==action && !keyOf(*this,i,device).empty() && (placesOf(*this,i,device)&place)) return name(keyOf(*this,i,device),playstation);
+    for (int i=0;i<int(table.size());++i) if (table[i].action==action) {
+        const auto use=useOf(*this,i,device);
+        if (!use.key.empty() && (use.places&place)) return name(use.key,playstation);
+    }
     return {};
 }
 

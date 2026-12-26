@@ -277,7 +277,7 @@ void eye(Geo g,Mat paint) {
     const auto lens=[](float t,float v,float depth) {
         const float d=t-.25f;
         const float z=.863f+.056f*d+.034f*d*d;
-        const float height=.009f+.021f*std::sin(Pi*t);
+        const float height=.010f+.025f*std::sin(Pi*t)*(1.17f-.34f*t);
         return V3{.91f-.014f*d-.077f*d*d+depth-.004f*v*v,
                   .014f+.152f*t,z+height*v};
     };
@@ -300,12 +300,22 @@ void eye(Geo g,Mat paint) {
             return lens(t,(2*u-1)*(1.44f+.27f*v),-.006f-.051f*v);
         },t==1);
     }
-    band(gold,.76f,1.14f,.002f,.011f,.995f,24);
+    band(gold,.80f,1.14f,.002f,.011f,.995f,24);
     band(honey,-1.12f,-.94f,.001f,.053f,.916f,20);
-    for (int i=0;i<5;++i) {
-        const float a=.078f+.149f*i;
-        band(edge,-.69f,.57f,-.003f,a,a+.146f,4);
-        band(lit(0xfff4dc,8),-.51f,.41f,0,a+.012f,a+.136f,4);
+    // Deep vanes split the eye into three swept reflectors under the gold arc.
+    constexpr float cuts[]={.066f,.351f,.621f,.868f};
+    for (int i=0;i<3;++i) {
+        const auto cell=[&](Mat m,float width,float height,float depth,float crown) {
+            skin(g,m,4,3,[&](float u,float v){
+                const float x=2*u-1,y=2*v-1;
+                const float t=lerp(cuts[i],cuts[i+1],.5f+width*x*(1-.14f*y*y))+.029f*y;
+                return lens(t,height*y-.035f,depth+crown*(1-x*x)*(1-y*y));
+            });
+        };
+        cell(edge,.476f,.746f,-.003f,.002f);
+        cell(glass(0x223b4a),.413f,.631f,0,.002f);
+        cell(lit(0xffeacd,1.8f),.353f,.534f,.003f,.002f);
+        cell(lit(0xfffbef,6.f),.270f,.301f,.006f,.003f);
     }
     shell(g,paint,{
         {.681f,.149f,.012f,.830f,.863f},{.788f,.150f,.028f,.805f,.864f},

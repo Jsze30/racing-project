@@ -253,7 +253,7 @@ void indexFixtures(City& city) {
         if (road.deck!=Deck::Ground) continue;
         const Hit h=city.sample({jump.entrance,6},jump.road);
         const float side=cross(h.tangent.xy(),jump.direction)<0 ? -1.f : 1.f;
-        road.driveways.push_back({h.s,side,jump.width+1.f});
+        road.driveways.push_back({h.s,side,jump.mouthWidth(),true});
     }
     city.roads[301].driveways.push_back({112.35f,1,7.2f});
     std::vector<std::pair<Cell*,std::size_t>> seats;
@@ -275,6 +275,7 @@ void indexFixtures(City& city) {
         riseGeometry(plan,city,cell,0);
         ferryJumpGeometry(plan,city,cell,0);
         rivetGeometry(plan,city,cell,0);
+        rampSigns(plan,city,cell,0);
         launchGeometry(plan,city,cell,0);
         stuntParkGeometry(plan,cell,0);
         parkEntries(plan,city,cell,0);
@@ -334,6 +335,7 @@ Tile buildTile(const City& city, const Cell& cell, int detail, std::span<const B
     structureGeometry(result, city, cell, detail);
     spanGeometry(result, city, cell, detail);
     quayGeometry(result, city, cell, detail);
+    rampSigns(result,city,cell,detail);
     launchGeometry(result, city, cell, detail);
     stuntParkGeometry(result,cell,detail);
     parkEntries(result,city,cell,detail);

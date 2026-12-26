@@ -164,9 +164,13 @@ void face(Geo g,V3 lamp) {
     };
     skin(g,ink,20,3,socket);
     skin(g,twill,20,1,[&](float u,float v){return lerp(socket(u,1),brow(u),v);});
-    skin(g,lit(0xe3f4ff,4.1f),20,2,[&](float u,float v) {
-        const float t=.035f+.913f*u;
-        return socket(t,.28f+.27f*v)+V3{.003f,.003f,0};
+    auto guide=[&](float u,float v){
+        const float t=.045f+.906f*u;
+        return socket(t,.17f+.50f*v+.20f*u*u)+V3{.003f,.003f,0};
+    };
+    skin(g,satin,20,2,guide);
+    skin(g,lit(0xe3f4ff,3.8f),20,2,[&](float u,float v){
+        return guide(.018f+.96f*u,.14f+.68f*v)+V3{.002f,.002f,0};
     });
     auto lower=[&](float u,float v) {
         V3 bottom=bezier({.818f,.054f,.736f},{.785f,.144f,.758f},{.684f,.255f,.749f},{.562f,.249f,.747f},u);
@@ -174,11 +178,14 @@ void face(Geo g,V3 lamp) {
     };
     mould(g,twill,18,4,lower,{-.033f,-.005f,-.008f});
     skin(g,frameCoat,18,1,[&](float u,float v){return lerp(socket(u,0),lower(u,1),v);},true);
-    g.cone(lamp-.099f*ahead,lamp-.015f*ahead,.042f,.034f,frameCoat,16);
-    g.tube(lamp-.022f*ahead,lamp-.010f*ahead,.029f,ink,16);
-    g.torus(lamp-.010f*ahead,ahead,.025f,.0028f,satin,18,5);
-    g.ellipsoid(lamp-.010f*ahead,{.010f,.021f,.020f},lit(0xcdedff,4.8f),16,6);
-    g.ellipsoid(lamp-.003f*ahead,{.004f,.013f,.012f},lit(0xf9fcff,7),12,5);
+    g.cone(lamp-.099f*ahead,lamp-.015f*ahead,.045f,.040f,frameCoat,16);
+    g.tube(lamp-.022f*ahead,lamp-.010f*ahead,.036f,ink,16);
+    skin(g,machined,18,2,[&](float u,float v){
+        const V2 a=dir(Tau*u);
+        return lamp+(.034f-.008f*v)*(a.x*out+a.y*Up)-(.010f-.006f*std::sin(Pi*v))*ahead;
+    });
+    g.ellipsoid(lamp-.010f*ahead,{.012f,.027f,.027f},lit(0xa7cffa,1.4f),16,6);
+    g.ellipsoid(lamp-.004f*ahead,{.008f,.018f,.017f},lit(0xf9fcff,5.8f),12,5);
 }
 
 // The long folded edge of the fairing crosses the radiator outlet. Leave

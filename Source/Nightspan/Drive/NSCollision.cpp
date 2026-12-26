@@ -743,7 +743,7 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
         v.heaveRate += dot(slope, player.velocity - v.velocity.xy());
         v.velocity = {player.velocity, v.velocity.z};
     }
-    if (v.freeMotion()) {
+    if (v.freeMotion() || v.onLoop()) {
         v.p.z=integratedZ;
         return;
     }

@@ -345,19 +345,19 @@ void pod(Geo g,bool front,Mat paint) {
 // The two lines share a semicircular outboard bend. Offsetting the radius
 // instead of the height keeps the light guide a constant width in the turn.
 V3 guide(bool front,float u,float radius,float depth) {
-    float level=front ? .478f : .625f;
-    float r=front ? .032f : .029f;
-    float bend=front ? .826f : .77f+(.77f-.216f)/11;
+    float level=front ? .49f : .625f;
+    float r=front ? .044f : .029f;
+    float bend=front ? .855f : .77f+(.77f-.216f)/11;
     float y,z;
     if(u<12) {
         float t=1-u/12;
-        y=lerp(bend,front ? .408f : .216f,t);
+        y=lerp(bend,front ? .371f : .216f,t);
         if(!front) t=sat((11-u)/11);
-        z=level+radius+(front ? -.023f : .024f)*t*t;
+        z=level+radius+(front ? -.046f : .024f)*t*t;
     } else if(u>20) {
         float t=(u-20)/8;
-        y=lerp(bend,front ? .609f : .453f,t);
-        z=level-2*r-radius+.014f*t*t;
+        y=lerp(bend,front ? .517f : .453f,t);
+        z=level-2*r-radius+(front ? .005f : .014f)*t*t;
     } else {
         V2 arc=dir(Pi*(.5f-(u-12)*.125f));
         y=bend+(r+radius)*arc.x;
@@ -400,17 +400,21 @@ void optics(Geo g,bool front) {
         }
         return;
     }
-    ribbon(lit(0xccfbff,2.8f),-.0045f,.0045f,0);
+    ribbon(lit(0xccfbff,2.8f),-.006f,.006f,0);
+    // Step the four apertures down toward the narrow end of the guide.
     for(int i=0;i<4;++i) {
-        float y=.781f-.046f*i;
-        V3 p{lensX(true,y),y,.446f-.003f*i};
-        g.tube(p-forward*.014f,p-forward*.004f,.016f,alloy,12);
-        g.tube(p-forward*.004f,p-forward*.001f,.012f,optic,12);
-        g.tube(p-forward*.001f,p,.008f,lit(0xe3faff,5),12);
+        float y=.781f-.067f*i;
+        V3 p{lensX(true,y),y,.446f-.0006f*i*i};
+        V3 axis=unit(forward+rightward*(.086f*y));
+        float r=.027f-.0025f*i;
+        g.cone(p-axis*.011f,p-axis*.005f,r*1.08f,r,alloy,14,false);
+        g.cone(p-axis*.005f,p-axis*.003f,r,r*.74f,nickel,14,false);
+        g.cone(p-axis*.003f,p,r*.74f,r*.52f,lit(0x6288a4,.78f),14,false);
+        g.tube(p,p+axis*.002f,r*.52f,lit(0xe3faff,5),14);
     }
-    for(int i=0;i<8;++i) {
-        float y=.413f+i*.022f;
-        V3 p{lensX(true,y)-.007f,y,.426f+.002f*i};
+    for(int i=0;i<6;++i) {
+        float y=.377f+i*.022f;
+        V3 p{lensX(true,y)-.007f,y,.423f+.002f*i};
         g.beam(p,p+V3{0,.013f,-.029f},.006f,.006f,steel(0x477381));
     }
 }

@@ -174,7 +174,6 @@ void Transmitter::syncSwitches() {
     alternateHigh = alternateSD>=0 && now[alternateSD]>.6f;
     on = {};
     tapped = cameraTap = false;
-    brakeSample = -1;
 }
 
 void Transmitter::receive(int index,float value) {
@@ -204,14 +203,14 @@ void Transmitter::switches() {
             pocketButton=-1;
         }
         if (alternateSD>=0) {
-            // The first two-position switch operated selects the mix. A
-            // three-position switch crossing the centre isn't an SD press.
+            // CH6 can also be a three-position switch. Its first movement
+            // must not permanently disable SD on CH8.
             const float other=now[alternateSD];
             if (alternateHigh ? other<.15f : other>.85f) {
                 layout[Nitro]={alternateSD,0,1};
                 down[Nitro]=alternateHigh;
                 alternateSD=-1;
-            } else if (down[Nitro] ? amount(Nitro)<.4f : amount(Nitro)>.6f) alternateSD=-1;
+            }
         }
     }
     for (int use : {Handbrake,Nitro,LookBack,Camera}) {
@@ -259,8 +258,7 @@ void Transmitter::drive(Game& game, Controls& input, bool focused, float silence
         game.notify(rest>.2f && rest<.8f ? "Bring the gas stick back to the middle" : "Bring the gas stick back to start");
     }
     const float steer = amount(Steering);
-    if (std::exchange(tapped,false) && !down[Handbrake]) brakeSample=game.seconds;
-    input.handbrake |= (armBrake && down[Handbrake]) || brakeSample==game.seconds;
+    input.handbrake |= armBrake && down[Handbrake];
     input.nitro |= on[Nitro];
     input.lookBack |= on[LookBack];
     input.reset |= amount(Reset)>.6f;
