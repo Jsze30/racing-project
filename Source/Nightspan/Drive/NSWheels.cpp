@@ -886,7 +886,7 @@ void bikeSpokes(Geo face,float side,float rim,float width,bool front,Model model
     case Model::H2R:            cast(5,.140f,.073f,0,WheelGunmetal); break;
     case Model::Panigale:       cast(3,.088f,.175f,.395f,WheelGunmetal); break;
     case Model::M1000RR:        cast(7,.095f,-.163f,0,WheelGunmetal); break;
-    case Model::R1M:            cast(10,.066f,.159f,0,steel(0x4969c8)); break;
+    case Model::R1M:            cast(10,.066f,.159f,0,WheelGunmetal); break;
     case Model::Fireblade:      cast(5,.124f,.229f,0,steel(0xe6bd85)); break;
     case Model::RSV4:           cast(5,.062f,.052f,.225f,steel(0xe25b40)); break;
     case Model::GSXR:           cast(6,.114f,-.216f,0,steel(0x4882db)); break;
@@ -1222,7 +1222,7 @@ void wheel(Geo g,const Spec& s,bool front,bool left,bool failed,Mesh* fixed) {
     case Model::H2R:            bike(Barrel,lacquer(0x77bb38)); break;
     case Model::Panigale:       bike(steel(0x34353a,.26f),lacquer(0xd42b2d)); break;
     case Model::M1000RR:        bike(steel(0x282b30,.37f),WheelGunmetal); break;
-    case Model::R1M:            bike(lacquer(0x253eaa),steel(0x5978df)); break;
+    case Model::R1M:            bike(lacquer(0x202126),WheelGunmetal); break;
     case Model::Fireblade:      bike(steel(0xb88b51,.30f),steel(0xe0ba81)); break;
     case Model::RSV4:           bike(lacquer(0xcd3028),steel(0xe46344)); break;
     case Model::GSXR:           bike(lacquer(0x1554ab),lacquer(0x84ccff)); break;
