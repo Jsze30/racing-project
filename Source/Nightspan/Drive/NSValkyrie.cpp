@@ -212,12 +212,13 @@ V3 belly(float x) {
     return {rim(x).x,y,z};
 }
 
-V3 tub(float x,float v) {
-    V3 a=rim(x),b=belly(x);
+V3 tub(V3 a,V3 b,float v) {
     V3 p=lerp(a,b,v);
     p.y+=v*(1-v)*(.242f-.388f*v);
     return p;
 }
+
+V3 tub(float x,float v) { return tub(rim(x),belly(x),v); }
 
 void monocoque(Geo g,Mat paint) {
     for(auto interval:{V2{tail,hoop},V2{hoop,scuttle},V2{scuttle,hinge},V2{hinge,tip}}) {
@@ -675,6 +676,21 @@ void diffuser(Geo g) {
 }
 
 } // namespace
+
+void fitValkyrieCabin(std::span<Vertex> interior) {
+    // The door cards and seat bolsters sit above open air. Follow the same
+    // taper as the carbon tub, leaving room for its shell between vertices.
+    for (Vertex& vertex:interior) {
+        V3& p=vertex.p;
+        if (std::abs(p.y)<.25f || p.z>.68f) continue;
+        const V3 top=rim(p.x);
+        if (p.z>=top.z) continue;
+        const V3 bottom=belly(p.x);
+        const float v=sat((top.z-p.z)/(top.z-bottom.z));
+        const float inside=tub(top,bottom,v).y-.025f;
+        p.y=clamp(p.y,-inside,inside);
+    }
+}
 
 void valkyrie(Geo g,const Spec& s,Mesh* hood) {
     Mesh body,panel;

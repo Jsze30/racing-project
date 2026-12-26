@@ -6,6 +6,7 @@ namespace night {
 
 Frame bikeHeadstock(const Spec& s);
 Frame diavelOutlet(const Spec& s,int col,int row);
+void fitValkyrieCabin(std::span<Vertex> interior);
 
 // Shared crown of the P1's active blade and its recessed cradle.
 inline constexpr float p1WingHeight(float x,float y) {

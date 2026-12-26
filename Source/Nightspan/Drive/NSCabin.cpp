@@ -2490,6 +2490,7 @@ void occupied(Geo g,const Spec& s,int finish) {
     if (s.model==Model::Valkyrie) width=.435f;
     Spec fitted=s;
     fitted.eye+=shift;
+    const auto first=g.mesh.vertices.size();
     furnishings(g,fitted,width);
     const auto parts=cabinControls(s.model,finish);
     auto frames=cabinControlFrames({.model=s.model});
@@ -2507,6 +2508,7 @@ void occupied(Geo g,const Spec& s,int finish) {
         driver.cone(shoulder,elbow,.064f,.05f,suit,10,false);
     }
     fullFace(driver.local({-.075f,0,-.028f}),s);
+    if (s.model==Model::Valkyrie) fitValkyrieCabin(std::span(g.mesh.vertices).subspan(first));
 }
 
 // Local meshes and world frames share the original draw order: wheel, then
