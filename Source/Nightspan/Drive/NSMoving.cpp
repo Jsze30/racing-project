@@ -569,8 +569,6 @@ void caliper(Geo hub, float offset, float radius, bool front, bool bike, Mat fin
 void uprights(Geo g, const Vehicle& v, const Spec& s) {
     if (s.model==Model::Halcyon || s.model==Model::Relay ||
         s.model==Model::Meridian || s.model==Model::Parallax) return;
-    // Only these three bikes carry a single rotor on the rim at each end.
-    const bool rimBrakes=s.model==Model::Wraith || s.model==Model::Marlin || s.model==Model::Aster;
     const Mat finish{s.caliper, .32f, .46f};
     // Use the wheel builder's exact steering and suspension pose in body
     // coordinates, with no rotation of the casting around the axle.
@@ -579,18 +577,18 @@ void uprights(Geo g, const Vehicle& v, const Spec& s) {
         local.wheels[i].spin = 0;
         const Geo hub = g.local(wheelFrame(local, i));
         const bool front = i < 2;
-        const float radius = front ? s.frontRadius : s.rearRadius;
-        if (rimBrakes) {
-            caliper(hub, front ? -.056f : .067f, radius * .62f, front, s.bike, finish);
+        const float radius = s.brakeDiscRadius(front);
+        if (s.rimBrakes()) {
+            caliper(hub, front ? -.056f : .067f, radius, front, s.bike, finish);
         } else if (s.bike) {
             if (front) {
                 for (float side : {-1.f, 1.f})
-                    caliper(hub, side * .052f, .155f, front, s.bike, finish);
+                    caliper(hub, side * .052f, radius, front, s.bike, finish);
             } else {
-                caliper(hub, .066f, .115f, front, s.bike, finish);
+                caliper(hub, .066f, radius, front, s.bike, finish);
             }
         } else {
-            caliper(hub, i % 2 ? .030f : -.030f, radius * .56f, front, s.bike, finish);
+            caliper(hub, i % 2 ? .030f : -.030f, radius, front, s.bike, finish);
         }
     }
 }

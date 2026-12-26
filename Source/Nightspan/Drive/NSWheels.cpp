@@ -515,7 +515,8 @@ void stingrayDisc(Geo g,float inner,float outer,float y) {
     }
 }
 
-void carFace(Geo g,Model model,float radius,float rim,float width,float hand,bool front,Mat finish) {
+void carFace(Geo g,const Spec& s,float rim,float width,float hand,bool front,Mat finish) {
+    const Model model=s.model;
     const float edge=rim-.014f;
     const float y=width*.88f;
     // The fixed caliper and bosses stop 66 mm from the wheel center plane.
@@ -523,7 +524,7 @@ void carFace(Geo g,Model model,float radius,float rim,float width,float hand,boo
     const float hub=model==Model::MissionS ? width*.94f-.019f :
                     std::max(.099f,y-(model==Model::Alba ? .009f : front ? .024f : .036f));
     constexpr float disc=.042f;
-    const float outer=model==Model::McLarenF1 ? (front ? .166f : .1525f) : radius*.56f;
+    const float outer=s.brakeDiscRadius(front);
     const float inner=outer-.060f;
     if (model==Model::Stingray) stingrayDisc(g,inner,outer,disc);
     else rotor(g,inner,outer,disc,.024f,36,ceramicBrakes(model));
@@ -827,9 +828,9 @@ void carFace(Geo g,Model model,float radius,float rim,float width,float hand,boo
     }
 }
 
-void bikeDisc(Geo g,bool front) {
+void bikeDisc(Geo g,const Spec& s,bool front) {
     const float y=front ? .055f : .069f;
-    const float outer=front ? .155f : .115f;
+    const float outer=s.brakeDiscRadius(front);
     const float inner=outer-.043f;
     rotor(g,inner,outer,y,.006f,front ? 28 : 20);
     annulus(g,inner-.013f,inner+.001f,y-.0005f,.005f,WheelGunmetal,Barrel,40);
@@ -913,7 +914,7 @@ void spokedWheel(Geo g,float rim,bool front,const Spec& s,Mat finish) {
     g.tube({0,-half,0},{0,half,0},.041f,Barrel,32);
     for (float side : {-1.f,1.f}) {
         Geo face=wheelSide(g,side);
-        if (front || side>0) bikeDisc(face,front);
+        if (front || side>0) bikeDisc(face,s,front);
         if (touring) {
             if (side>0) goldWingEncoder(face,half+.001f);
             face.cone({0,half-.001f,0},{0,half+.002f,0},.036f,.030f,WheelGunmetal,32);
@@ -1024,7 +1025,7 @@ void ringFace(Geo g,const Spec& s,V2 lip,float width,float side,bool front,Mat f
     const float radius=front ? s.frontRadius : s.rearRadius;
     const bool brake=bike && (side<0)==front;
     const float angle=side*treadSweep(bike);
-    const float rotorEdge=.62f*radius;
+    const float rotorEdge=s.brakeDiscRadius(front);
     const float bore=bike ? rotorEdge-.050f : radius*(s.model==Model::Parallax ? .575f : .55f);
     const float face=bike ? (front ? .030f : .041f) : lip.y-.009f;
     const float lightEdge=bike ? rotorEdge+.023f : lip.x-(s.model==Model::Meridian ? .023f : .027f);
@@ -1273,7 +1274,7 @@ void wheel(Geo g,const Spec& s,bool front,bool left,bool failed,Mesh* fixed) {
     if (open) return;
     const Geo face=wheelSide(g,s.bike ? 1.f : hand);
     valve(face,rim,width,s.model==Model::P1 ? 0.f : s.model==Model::MissionS ? Pi/5 : .51f);
-    if (!s.bike) carFace(face,s.model,radius,rim,width,hand,front,finish);
+    if (!s.bike) carFace(face,s,rim,width,hand,front,finish);
     else spokedWheel(g,rim,front,s,finish);
 }
 

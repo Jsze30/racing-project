@@ -30,6 +30,17 @@ struct Spec {
         if (model==Model::GoldWing) return front ? .065f : .100f;
         return front ? .060f : .090f;
     }
+    constexpr bool rimBrakes() const {
+        return model==Model::Wraith || model==Model::Marlin || model==Model::Aster;
+    }
+    // The rotating disc and the fixed caliper share this outer radius.
+    constexpr float brakeDiscRadius(bool front) const {
+        const float radius=front ? frontRadius : rearRadius;
+        if (rimBrakes()) return .62f*radius;
+        if (bike) return front ? .155f : .115f;
+        if (model==Model::McLarenF1) return front ? .166f : .1525f;
+        return .56f*radius;
+    }
     // Nominal front share under 0.7 g braking on level ground.
     constexpr float brakeBias() const {return frontWeight + .7f*cg/wheelbase;}
     std::array<float,9> ratios{}; // Forward gears from index 0, zero terminator if fewer than nine.
