@@ -265,10 +265,10 @@ void canopy(Geo g,Mat paint) {
         return V3{-.019f+.069f*u,.065f*d.x*radius,.033f*d.y*radius*taper};
     };
     skin(pod,basalt,7,16,mirror,true);
-    skin(pod,glass(0x95abb0,.72f),2,16,[&](float u,float v) {
-        V3 p=mirror(0,v);
-        return V3{p.x-.001f*(1-u),u*p.y,u*p.z};
-    },true);
+    // Keep one glass normal across the face, including the center.
+    const V3 center{mirror(0,0).x,0,0};
+    for (int i=0;i<16;++i)
+        pod.tri(center,mirror(0,(i+1)/16.f),mirror(0,i/16.f),glass(0x95abb0,.72f));
 }
 
 // The bright spear follows the rolled edge of the radiator outlet. Leave
