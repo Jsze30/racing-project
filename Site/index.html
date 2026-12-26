@@ -14,8 +14,8 @@
 <body>
   <main>
     <picture aria-hidden="true">
-      <source media="(orientation: portrait)" srcset="poster-mobile.jpg?v=412">
-      <img src="poster.jpg?v=412" alt="" fetchpriority="high">
+      <source media="(orientation: portrait)" srcset="poster-mobile.jpg?v=416">
+      <img src="poster.jpg?v=416" alt="" fetchpriority="high">
     </picture>
     <video autoplay muted playsinline loop disablepictureinpicture
            disableremoteplayback aria-hidden="true"></video>
@@ -79,7 +79,7 @@
       }
 
       const time = drive.currentTime;
-      drive.src = portrait.matches ? 'drive-mobile.mp4?v=412' : 'drive.mp4?v=412';
+      drive.src = portrait.matches ? 'drive-mobile.mp4?v=416' : 'drive.mp4?v=416';
       drive.currentTime = time;
     }
 

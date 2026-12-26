@@ -36,10 +36,17 @@ append_frames() {
 record() {
     local format=$1 shot=$2 car=$3 camera=$4 lead=$5 count=$6
     shift 6
-    local suffix='' width=3840
+    local suffix='' width=3840 output=1920 filter=''
     if [[ $format == narrow ]]; then
         suffix=-mobile
         width=1920
+        output=960
+        # Let the portrait camera leave road under the wheels for the page
+        # title. Follow the rider's lean through the left bend at Lantern.
+        case "$shot" in
+            lanternlink) width=2240; filter='crop=1920:2160:24:0,' ;;
+            sounding|helm) width=2240; filter='crop=1920:2160,' ;;
+        esac
     fi
     local name="$shot$suffix"
     local log="$work/$name.log" capture="$take-$name" images
@@ -67,23 +74,15 @@ record() {
         echo "Unexpected viewport size in $images" >&2
         exit 1
     fi
-    append_frames "$images" "$count" "$suffix" "$((width / 2))"
-    if [[ $format == crop ]]; then
-        append_frames "$images" "$count" -mobile 960 'crop=1920:2160,'
-    fi
+    append_frames "$images" "$count" "$suffix" "$output" "$filter"
     # Only discard this take's bitmaps after verifying all its frames.
     rm -- "$images"/[0-9][0-9][0-9][0-9][0-9][0-9].bmp
     rmdir "$images"
 }
 
 shot() {
-    # Keep the bikes and cockpit large on phones. Give chase cars more room.
-    if [[ $3 == cockpit || $1 == lanternlink || $1 == sounding ]]; then
-        record crop "$@"
-    else
-        record wide "$@"
-        record narrow "$@"
-    fi
+    record wide "$@"
+    record narrow "$@"
     frames=$((frames + $5))
 }
 

@@ -156,6 +156,7 @@ Run `./Tools/Build/reel.sh` from the project root.
 It stages eight shots without the HUD or audio under `Saved/Gameplay/` for review and leaves `Site/` untouched.
 Both cuts run at 60 frames per second, with one continuous clock across the cuts.
 Desktop uses 1920 by 1080 and portrait uses 960 by 1080.
-Portrait uses a narrower chase camera for the cars and a center crop of the original frames for the motorcycles and cockpit.
+Each shot has a separate portrait recording.
+The motorcycle and cockpit shots keep extra room around the rider and instruments before the final crop.
 The capture uses Unreal's `-NoWrite` option to keep the recording resolutions out of the player's settings.
 The script removes intermediate frames after verifying the frame counts and derives each poster from its first encoded frame.
