@@ -287,14 +287,7 @@ void lampGlow(Mesh& body, const Spec& s) {
 // The windows let one see who sits at the wheel, and the painted skin does not run on below them.
 // Lamps, mirrors and the lid over an engine keep their dark glass.
 void openWindows(Mesh& body,const Spec& s) {
-    constexpr float cell=.1f;
-    constexpr int side=40;
     const float back=s.model==Model::Caldera ? -.9f : -2.f;
-    std::array<std::vector<std::array<V3,3>>,side*side> above;
-    const auto at=[](float along) {return std::clamp(int((along+.5f*side*cell)/cell),0,side-1);};
-    const auto corners=[&](std::size_t i) {
-        return std::array{body.vertices[body.indices[i]].p,body.vertices[body.indices[i+1]].p,body.vertices[body.indices[i+2]].p};
-    };
     std::vector<bool> clear(body.vertices.size());
     for (std::size_t i=0;i<clear.size();++i) {
         const V3 p=body.vertices[i].p;
@@ -315,6 +308,17 @@ void openWindows(Mesh& body,const Spec& s) {
         body.vertices[i].mat.surface=Surface::Pane;
         body.vertices[i].mat.shelter=92;
     }
+    // These bodies already have open cabins. Cutting vertically below the
+    // glass would remove the recessed door skins and intake surrounds.
+    if (s.model==Model::Monarch || s.model==Model::Relay) return;
+
+    constexpr float cell=.1f;
+    constexpr int side=40;
+    std::array<std::vector<std::array<V3,3>>,side*side> above;
+    const auto at=[](float along) {return std::clamp(int((along+.5f*side*cell)/cell),0,side-1);};
+    const auto corners=[&](std::size_t i) {
+        return std::array{body.vertices[body.indices[i]].p,body.vertices[body.indices[i+1]].p,body.vertices[body.indices[i+2]].p};
+    };
     for (std::size_t i=0;i<body.indices.size();i+=3) {
         if (body.vertices[body.indices[i]].mat.surface!=Surface::Pane) continue;
         const auto t=corners(i);

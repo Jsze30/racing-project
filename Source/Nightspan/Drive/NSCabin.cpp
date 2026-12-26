@@ -2486,7 +2486,10 @@ void occupied(Geo g,const Spec& s,int finish) {
     V3 shift{};
     if (s.model==Model::Caldera) shift={-.17f,.17f,-.10f}, width=.47f;
     if (s.model==Model::Parallax) shift={-.14f,.03f,-.04f}, width=.58f;
-    if (s.model==Model::Relay) width=.70f;
+    // The door trim extends 86 mm beyond this half-width. Leave it inside
+    // the Monarch's recessed intakes and the Relay's tapered central tub.
+    if (s.model==Model::Monarch) width=.61f;
+    if (s.model==Model::Relay) width=.50f;
     if (s.model==Model::Valkyrie) width=.435f;
     Spec fitted=s;
     fitted.eye+=shift;
