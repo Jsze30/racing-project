@@ -270,7 +270,7 @@ static void sweepScenery(Contact& hit, const City& city, const Course* fenced, c
     const float reach = len(body.half) + len(body.finish() - body.center()) + std::abs(body.lean) + std::abs(body.shift);
     // The deck is accessible from the low end. Sweep the driver against
     // the vertical back and only the portion of a side above the sill.
-    if (body.start.z<26.f && body.start.z>4.f) for (const Jump& j:Jumps) {
+    if (body.start.z<30.f && body.start.z>4.f) for (const Jump& j:Jumps) {
         if (body.start.z+body.height<j.toe.z) continue;
         const V2 delta=body.start.xy()-j.toe.xy();
         if (len2(delta)>(j.length+reach)*(j.length+reach)) continue;

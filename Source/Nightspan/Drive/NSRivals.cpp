@@ -31,10 +31,6 @@ struct Runout {
     }
 };
 
-bool onOval(const Course& course,const Hit& axis) {
-    return course.closed() && axis.halfWidth==speedway::Oval::halfWidth;
-}
-
 Hit axisAt(const City& city,const Course& course,float distance) {
     const float s=station(course,distance);
     return s<=course.length() ? course.at(s) : Runout(city,course).at(s-course.length());
@@ -108,7 +104,7 @@ struct Groove {
         points.assign(n+1,{});
         for (int i=0;i<=n;++i) {
             Hit axis=course.at(std::min(length,float(i)*step));
-            const bool oval=onOval(course,axis);
+            const bool oval=speedway::onOval(course,axis);
             if (oval) axis=speedway::nearest(axis.p.xy()); // Its real bend. The course has corners every 4 m, and nobody should brake for those.
             const float room=std::max(0.f,axis.halfWidth-(bike ? .82f : 1.38f));
             points[i]={axis.p,right(unit(axis.tangent.xy())),-room,room,0,0,0,0,std::tan(axis.bank),oval};
@@ -370,7 +366,9 @@ constexpr float Gears=.92f; // Share of driveLimit that is left after gear chang
 
 // Everyone can hold the gas down, but beginners are a little slow on it out of a corner. Tires busy cornering have less left to pull with.
 float pull(const Spec& s,const Handling& handling,float wet,const Grip& grip,float speed,float used,float skill) {
-    return std::min(lerp(lerp(.9f,1.f,skill),1.f,smooth(12.f,36.f,speed))*Gears*driveLimit(s,handling,speed,wet),
+    const float drive=driveLimit(s,handling,speed,wet);
+    if (drive<=0) return drive; // Gear changes cannot save any of the drag above top speed.
+    return std::min(lerp(lerp(.9f,1.f,skill),1.f,smooth(12.f,36.f,speed))*Gears*drive,
                     grip.turning(speed)*std::sqrt(1.f-used*used));
 }
 
@@ -406,7 +404,7 @@ struct Step {
     float speed=0,offset=0,station=0,line=0;
     // Metres travelled and place across the road at each beat, for the others.
     std::array<V2,Forecast::Beats+1> path{};
-    bool planned=false,waits=false,nitro=false;
+    bool planned=false,waits=false;
 };
 
 // How fast each civilian will drive over those seconds: behind the car in
@@ -623,8 +621,8 @@ V2 axleChord(const City& city,const Course& course,const Groove& groove,float s,
 
 // Predict the usable lane and following speed before moving anyone. A car
 // already alongside owns its strip of road until both bumpers have cleared.
-Step plan(const Game& game,const Course& course,const Groove& groove,const Runout& runout,const Race::Rival& rival,
-          const std::vector<Hazard>& hazards,const std::vector<Forecast>& street,const std::array<Step,Race::Field-1>& decided,const Hit& playerAxis,float playerAt,float dt) {
+Step plan(const Game& game,const Course& course,const Groove& groove,const Runout& runout,Race::Rival& rival,
+          const Spec& performance,const Handling& rules,const std::vector<Hazard>& hazards,const std::vector<Forecast>& street,const std::array<Step,Race::Field-1>& decided,const Hit& playerAxis,float playerAt,float dt) {
     const Spec& s=spec(rival.car.model);
     const float distance=rival.progress.distance;
     const Hit axis=axisAt(*game.city,course,distance);
@@ -642,14 +640,15 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     const auto shift=[&](float gap) {return line*(groove.offset(distance+gap)-lineHere);};
     // Look far enough ahead to brake for every bend within stopping range.
     // Racing leaves a little in hand. The hardest stop is kept for traffic.
-    Grip grip(s,game.handling,game.weather.wet,skill);
+    Grip grip(performance,rules,game.weather.wet,skill);
     // With street cars before the corner, brake early enough to drop in behind one.
     for (const Hazard& car:hazards) if (car.gap>0 && car.gap<v*v/24.f) grip.ease=std::min(grip.ease,18.f);
     const float share=.98f*skill,slowing=.97f*skill;
     const float hardest=std::min(15.f,.94f*grip.stopping(.6f*v)),firm=.87f*hardest;
-    const float dodge=.6f*grip.turning(v),brakes=grip.stopping(v);
+    const float dodge=.6f*cornerLimit(performance,rules,v,game.weather.wet,0);
+    const float brakes=brakeLimit(performance,rules,v,game.weather.wet);
     // Nitro may carry the car beyond its own top speed. Afterwards it rolls out instead of braking.
-    float limit2=rival.car.burn>0 ? 1.2f*s.maxSpeed : std::max(daring(s,skill),v-2.f*dt);
+    float limit2=rival.car.burn>0 ? 1.2f*performance.maxSpeed : std::max(daring(performance,skill),v-2.f*dt);
     limit2*=limit2;
     int cellHere;
     groove.cell(distance,cellHere);
@@ -680,7 +679,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     const float cruise=std::sqrt(limit2);
     const float parade=closed ? 32.f : 18.f; // A fast track needs room to slow down in front of those still racing.
     float target=finished ? std::min(cruise,parade) : cruise;
-    float brake=grip.stopping(v);
+    float brake=brakes;
     if (finished && !course.circuit) {
         // All sprint finishes have at least 270 m remaining on the final road.
         // Leave the center clear and stop short of the next intersection.
@@ -1050,7 +1049,8 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
                   car.against && (rightEdge<1e5f || left>-1e5f));
         if (nose && !tail) {
             Step back;
-            back.speed=approach(v,-3.f,5.f*dt);
+            burnNitro(rival.car,performance,false,dt);
+            back.speed=approach(v,performance.bike ? -1.5f : -3.f,std::min(5.f,brakes)*dt);
             back.offset=rival.offset+lean*back.speed*dt;
             back.station=back.speed*dt;
             return back;
@@ -1059,7 +1059,8 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
 
     const auto& spot=groove.points[groove.index(cellHere)];
     const float used=std::min(.98f,v*v*grip.busy(v,curve(spot,line,rival.offset),spot.fall(rival.offset)));
-    const float accel=pull(s,game.handling,game.weather.wet,grip,v,used,skill)+slipstream(game,rival.car)+nitroPush(rival.car,s)-Gravity*axis.tangent.z;
+    const float unboosted=pull(performance,rules,game.weather.wet,grip,v,used,skill)+slipstream(game,rival.car)-Gravity*axis.tangent.z;
+    const float accel=unboosted+nitroPush(rival.car,performance);
 
     // Drive the intended move ahead against every nearby car. If they would
     // touch, take the closest move that stays clear, or the softest one.
@@ -1267,8 +1268,11 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
         }
     }
 
-    float speed=target<v ? approach(v,target,dt*brake) : clamp(v+dt*accel,0.f,target);
-    speed=std::min({speed,clearance/dt,std::max(bumper/dt,v-28.f*dt)});
+    // Forecast with the current flame, then apply the same button response as the player on this step.
+    const bool nitro=runway && !evading && target>=cruise && (v<cruise || limit2>=top2);
+    const float push=unboosted+burnNitro(rival.car,performance,nitro,dt);
+    const float desired=std::min({target,clearance/dt,bumper/dt});
+    const float speed=std::max(std::min(0.f,v),std::max(v-dt*std::min(brake,brakes),std::min(desired,v+dt*push)));
     const float sideways=std::min(evading ? swerve : lerp(3.6f,4.8f,kept),std::max(.32f*speed*sat(speed/20.f),evading ? squeeze(speed) : 0.f));
     lean=steer(s,lean,goal-rival.offset,speed,lerp(3.2f,4.6f,kept),sideways,std::min(dodge,evading ? 2.2f*swerve : lerp(6.5f,9.f,kept)),dt);
     // A closing gap can cancel a lane change. Limit that step without
@@ -1280,7 +1284,6 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     decision.offset=offset+kept*(groove.offset(distance+advance)-lineHere);
     decision.station=advance;
     decision.line=kept;
-    decision.nitro=runway && !evading && target>=cruise && (v<cruise || limit2>=top2); // Never while braking.
     return decision;
 }
 
@@ -1300,7 +1303,7 @@ void move(const City& city,const Course& course,const Groove& groove,Race::Rival
     const float lane=clamp(step.offset,-edge,edge);
     rival.offset=lane;
     const float tilt=std::tan(axis.bank);
-    car.p=axis.p+V3{right(forward)*lane,onOval(course,axis) ? speedway::climb(tilt,0)-speedway::climb(tilt,lane) : -tilt*lane};
+    car.p=axis.p+V3{right(forward)*lane,speedway::onOval(course,axis) ? speedway::climb(tilt,0)-speedway::climb(tilt,lane) : -tilt*lane};
     // Sample the actual pavement under the axle, including road crown and
     // reversed travel. The course still owns the heading through junctions.
     const Hit road=city.sample(car.p,axis.road);
@@ -1424,9 +1427,11 @@ void advanceRivals(Game& game,float dt) {
     if (ours==race.rivals.end()) return;
     const float playerAt=distanceOf(*game.city,course,race.player,game.player);
     const Hit playerAxis=axisAt(*game.city,course,playerAt);
+    // Match the field to the player's car, or the shared tune among friends. Each body still needs its own room.
+    const Spec performance=race.performance();
+    const Handling& rules=race.event ? race.rules : game.handling;
     const auto grooveOf=[&](const Race::Rival& rival)->const Groove& {
-        const Spec& s=spec(rival.car.model);
-        return grooveFor(course,s.bike,climbs(course,s,game.handling,game.weather.wet,form(rival,course)));
+        return grooveFor(course,spec(rival.car.model).bike,climbs(course,performance,rules,game.weather.wet,form(rival,course)));
     };
     const Runout runout(*game.city,course);
     std::array<Step,Race::Field-1> steps{};
@@ -1460,18 +1465,17 @@ void advanceRivals(Game& game,float dt) {
     for (const auto& rival:race.rivals)
         if (rival.remote() && rival.here && (rival.progress.finish>0 || !rival.racing())) parkCar(rival.car); // Home, or not in the race at all.
     for (std::size_t i=0;i<race.rivals.size();++i) {
-        const auto& rival=race.rivals[i];
+        auto& rival=race.rivals[i];
         if (!rival.remote() && !rival.car.tumbling && race.elapsed>=rival.reaction) {
             const Groove& groove=grooveOf(rival);
             scan(game,groove,runout,rival,hazards);
-            steps[i]=plan(game,course,groove,runout,rival,hazards,street,steps,playerAxis,playerAt,dt);
+            steps[i]=plan(game,course,groove,runout,rival,performance,rules,hazards,street,steps,playerAxis,playerAt,dt);
         }
     }
     for (std::size_t i=0;i<race.rivals.size();++i) {
         auto& rival=race.rivals[i];
         if (!rival.remote() && !rival.car.tumbling && race.elapsed>=rival.reaction) {
             move(*game.city,course,grooveOf(rival),rival,steps[i],dt);
-            burnNitro(rival.car,spec(rival.car.model),steps[i].nitro,dt);
             if (steps[i].waits) rival.blocked=std::max(0.f,rival.blocked-.7f*dt); // Patient behind a queue while others come the other way.
         }
     }

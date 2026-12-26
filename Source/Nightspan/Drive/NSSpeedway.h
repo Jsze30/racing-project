@@ -24,6 +24,9 @@ struct Oval {
     static constexpr float lead=100;     // It starts to rise this far before the bend does, and is level again as far behind it.
     static constexpr float foot=10; // The slope grows evenly from nothing this far inside the lower edge to all of it this far above.
 };
+inline bool onOval(const Course& course,const Hit& axis) {
+    return course.closed() && axis.halfWidth==Oval::halfWidth;
+}
 float climb(float slope,float u);   // Height over the apron at an offset, for this slope of the upper half.
 float incline(float slope,float u); // Cross slope at an offset.
 float lap();                       // Length of one lap, about 3.77 km.

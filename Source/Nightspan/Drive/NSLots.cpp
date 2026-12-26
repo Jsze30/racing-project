@@ -449,6 +449,24 @@ static bool sunken(const Footprint& fixture) {
     return fixture.base.z+fixture.height<terrainAt(fixture.base.xy())-4;
 }
 
+static constexpr float parkDriveWidth=10;
+
+// Cut the kerbs before lamps and loading rails take their places on the walk.
+void stuntParkKerbs(City& city) {
+    for (const StuntPark& park:StuntParks) {
+        const Hit street=city.sample({park.entrance,6},park.road);
+        if (street.road!=park.road) continue;
+        Road& road=city.roads[park.road];
+        const float side=cross(street.tangent.xy(),park.center-park.entrance)>0 ? 1.f : -1.f;
+        // A grate can sit just inside the mouth. Keep the centre line between the wings.
+        for (float shift:{0.f,3.25f,-3.25f}) {
+            if (!acceptsDriveway(city,road,street.s+shift,side,parkDriveWidth)) continue;
+            road.driveways.push_back({street.s+shift,side,parkDriveWidth});
+            break;
+        }
+    }
+}
+
 // Street hardware is indexed by its generator's cell, sometimes a long way
 // from the object. Bucket the actual extents once for the five packing passes.
 class YardIndex {
@@ -538,16 +556,17 @@ public:
             const float reach=street.distance+Garage::door;
             add({garage.pad.p+V3{dir(garage.pad.yaw)*(Garage::door-.5f*reach),0},{reach,Garage::opening.x},garage.pad.yaw},shopProjection);
         }
-        // The way in from the street, the run-up with its ramp, the flight with the landing, and the ground to drive on.
+        for (const StuntPark& park:StuntParks) {
+            add({{park.center,Shelf},park.half*2},shopProjection);
+            // Both gates face east. Keep the straight drive through the gap between sheds.
+            const V2 gate{park.center.x+park.half.x,park.entrance.y};
+            add({{(gate+park.entrance)*.5f,Shelf},{park.entrance.x-gate.x,parkDriveWidth}},1);
+        }
+        // Keep the street turn and launch lane clear before placing storefronts.
         for (const Jump& jump:Jumps) {
-            if (jump.landing.length<=0) continue;
-            const float foot=jump.length+jump.landing.end();
             const auto keep=[&](V2 a,V2 b,float width) {add({{(a+b)*.5f,Shelf},{len(b-a),width},heading(b-a)},shopProjection);};
-            const auto along=[&](float s) {return jump.at(s).xy();};
-            keep(jump.entrance,along(-jump.runup),10);
-            keep(along(-jump.runup),along(jump.length),jump.width);
-            keep(along(jump.length),along(foot),jump.landing.width);
-            keep(along(foot),along(foot+Landing::runout),Landing::lane);
+            keep(jump.entrance,jump.start().xy(),10);
+            keep(jump.start().xy(),jump.at(jump.length).xy(),jump.width+1.2f);
         }
     }
 

@@ -226,14 +226,12 @@ void quayGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void ridgeStone(Geo g,float side,int detail); // One of the marker stones on the lookout's walk.
 void ridgeWalkGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void launchGeometry(Tile& out,const City& city,const Cell& cell,int detail);
-struct DeckPaint {Mat road,shell,soffit,trim,glow;}; // The finish of a ramp's landing deck.
-DeckPaint westPaint(const Jump& j,DeckPaint paint);
-bool westCarries(const Jump& j); // Whether the place itself holds up the flat part of its deck.
-void westLanding(Geo g,const City& city,const Cell& cell,const Jump& j,int detail); // The place around a western deck. X runs from the toe.
+void stuntParkGeometry(Tile& out,const Cell& cell,int detail);
+void parkEntries(Tile& out,const City& city,const Cell& cell,int detail);
 void transferGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void riseGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void ferryJumpGeometry(Tile& out,const City& city,const Cell& cell,int detail);
-void freightGeometry(Tile& out,const City& city,const Cell& cell,int detail);
+void rivetGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void westsideGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void westsideMotion(Mesh& out,V3 observer,double time,int detail); // The turning wheel, the coaster train and the carousel.
 void quayLamp(Geo g,int detail); // The arm reaches out along -Y.
@@ -268,8 +266,6 @@ void mural(Geo g,float width,float height,unsigned seed,int detail); // Painted 
 void worksGeometry(Tile& out,const City& city,const Lot& lot,int detail);
 void eastsideMotion(Mesh& out,const City& city,V3 observer,double time,int detail,float daylight); // Steam and the yard cranes at work.
 void steamColumn(Geo g,V3 mouth,V3 eye,double time,float radius,float rise,int count,float energy,float daylight);
-// The place under a ramp's eastern deck. X runs from the toe. Returns how far it holds the deck up.
-float eastLanding(Geo g,const City& city,const Cell& cell,const Jump& j,int detail);
 struct Rib {float x,low,high,top;}; // Half breadths at the waterline and at the rail, and the height of the rail.
 // Plates between ribs from stern to bow, with a transom and a deck. The same lines serve a liner and a dinghy.
 void hull(Geo g,std::span<const Rib> ribs,float keel,Mat paint,Mat deck,int parts=1); // So many plates from one rib to the next.
@@ -301,13 +297,11 @@ void cityMotion(Mesh& out,const City& city,V3 focus,double time,int detail,float
 void arenaMotion(Mesh& out,V3 observer,double time,int detail,float daylight);
 void landmarkMotion(Mesh& out,const City& city,V3 observer,double time,int detail);
 void crossingMotion(Mesh& out,const City& city,V3 observer,double time,int detail);
-void streetLife(Mesh& out,const City& city,V3 focus,double time,int detail);
 // Somebody on the walks, as they stand or walk at this moment.
 struct Passerby {
     V3 p{};
     float yaw=0,cycle=0,pace=0,idle=0,glance=0,size=1;
     float rise=0; // Of the ground, per metre ahead.
-    float hop=0; // How far the feet are off the ground, in a jump away from a car.
     int look=0; // Which outfit.
     bool fenced=false; // Watches a race from behind its fence, where no car comes.
     unsigned id=0;
@@ -358,15 +352,7 @@ private:
         std::array<std::array<Stop,Spots>,2> stops{};
     };
     struct Standing {V3 p{}; float yaw=0,rank=0; unsigned seed=0; int look=0;};
-    struct Startled {
-        unsigned id=0;
-        V2 shift{},velocity{},goal{},away{};
-        float calm=0,walked=0;
-        int car=-1;
-        bool astray=false; // On the road itself.
-        Passerby* who=nullptr; // In sight right now.
-    };
-    void react(const City& city,std::span<const Moving> cars,float dt);
+    void react(std::span<const Moving> cars);
     bool raced(V3 p) const;
     const std::vector<Standing>& watching(const City& city,int key);
     std::vector<File> files;
@@ -375,7 +361,6 @@ private:
     const Course* course=nullptr; // The race whose fences stand right now.
     std::unordered_map<int,std::vector<Standing>> watchers; // Behind these fences, by map cell.
     std::vector<bool> shut; // The files that would run through them.
-    std::vector<Startled> startled;
     // Who is out was settled when they came near, or somebody would vanish in plain sight as it gets late.
     struct Presence {bool out=false; int round=0;};
     std::unordered_map<unsigned,Presence> settled;
@@ -383,6 +368,7 @@ private:
     float lastHour=-1;
     std::array<float,Looks> strides{}; // The length of a whole step, left and right.
 };
+void streetLife(Mesh& out,const City& city,const Passersby::Moving& player,double time,int detail);
 void roadMist(Mesh& out,const City& city,const Vehicle& player,double time,int detail,const Frame* eye=nullptr,
               float daylight=0.f);
 void rainfall(Mesh& out,const City& city,const Vehicle& player,const Frame& eye,double time,int detail,

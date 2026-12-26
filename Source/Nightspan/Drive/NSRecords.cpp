@@ -275,7 +275,7 @@ static std::string score(const Race& race) {
     const bool chase=race.mode==Race::Mode::Chase;
     const std::string name{race.endless() ? (chase ? Caught : Lasted) : chase ? Catch : Escape};
     const float head=race.head>0 ? race.head : race.usualHead();
-    return head<2 ? name : name+" "+std::to_string(int(head)); // Another head start than the first usual ones counts on its own.
+    return head==1.25f ? name : name+" "+std::to_string(int(head));
 }
 
 float Game::chaseBest() const {return records.score(score(race),race.skill);}

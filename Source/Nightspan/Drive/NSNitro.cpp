@@ -18,8 +18,13 @@ void pay(Game& game,Vehicle& car,Moment::Kind kind,float amount,float side=0) {
     if (&car==&game.player) game.moment(kind,amount,side);
 }
 
-// How calm the air is behind the others, or behind this one alone, from 0 to 1.
-float wake(const Game& game,const Vehicle& car,const Vehicle* only=nullptr) {
+// A hunter already starts in position to draft.
+bool canDraft(const Game& game) {
+    return !game.race.active || !game.race.tag();
+}
+
+// How calm the air is behind the others, from 0 to 1.
+float wake(const Game& game,const Vehicle& car) {
     if (len2(car.velocity.xy())<Quick*Quick) return 0;
     const V2 along=unit(car.velocity.xy());
     const float half=.5f*spec(car.model).length;
@@ -31,7 +36,6 @@ float wake(const Game& game,const Vehicle& car,const Vehicle* only=nullptr) {
         calm=std::max(calm,smooth(1.7f+.02f*clear,.5f,std::abs(cross(along,gap.xy())))*std::exp(-std::max(0.f,clear)/30.f));
     };
     const auto driver=[&](const Vehicle& lead) {if (&lead!=&car) follow(lead.p,lead.velocity,.5f*spec(lead.model).length);};
-    if (only) { driver(*only); return calm; }
     driver(game.player);
     for (std::size_t i=0;i<game.race.opponents();++i) if (game.race.rivals[i].here) driver(game.race.rivals[i].car);
     for (const TrafficCar& lead:game.traffic.cars) follow(lead.p,lead.velocity,lead.halfLength());
@@ -72,11 +76,13 @@ void nearMisses(Game& game,Vehicle& car,const Vehicle& before) {
 
 } // namespace
 
-// Air dragged along by a car ahead lets the next one through more easily. It holds for every driver
-// alike, so a pass on a fast straight starts in the wake of the car in front.
+// Air dragged along by a car ahead lets the next one through more easily.
 float slipstream(const Game& game,const Vehicle& car) {
-    const Spec& s=spec(car.model);
-    return .36f*wake(game,car)*.61f*len2(car.velocity.xy())*s.drag/s.mass;
+    if (!canDraft(game)) return 0;
+    const float calm=wake(game,car);
+    if (calm==0) return 0;
+    const Spec s=game.race.active ? game.race.performance() : spec(car.model);
+    return .36f*calm*.61f*len2(car.velocity.xy())*s.drag/s.mass;
 }
 
 // The flame is one stream for as long as the button is held, over crests and jumps too, where it costs nothing.
@@ -121,18 +127,14 @@ void earnNitro(Game& game,Vehicle& car,const Vehicle& before,float dt) {
         owed.drift=0;
     }
 
-    float calm=wake(game,car);
-    // In a Chase, holding out right in front of a hunter pays as much as the slipstream pays the hunter.
-    const Race& race=game.race;
-    const bool escape=race.mode==Race::Mode::Escape,hunted=race.active && race.tag() && &car==(escape ? &game.player : &race.rivals[race.foe].car);
-    const auto behind=[&](const Vehicle& hunter) {calm=std::max(calm,wake(game,hunter,&car));};
-    if (hunted && !escape) behind(game.player);
-    else if (hunted) for (std::size_t i=0;i<race.opponents();++i) if (race.rivals[i].here) behind(race.rivals[i].car);
-    if (touched) owed.wake=0;
-    else if (calm>.3f) owed.wake+=dt*calm*WakePay*smooth(1.5f*Quick,5*Quick,speed);
-    if (owed.wake>=WakeShare || calm<=.3f) {
-        if (owed.wake>.03f) pay(game,car,hunted ? Moment::NearMiss : Moment::Slipstream,owed.wake);
-        owed.wake=0;
+    if (touched || !canDraft(game)) owed.wake=0;
+    else {
+        const float calm=wake(game,car);
+        if (calm>.3f) owed.wake+=dt*calm*WakePay*smooth(1.5f*Quick,5*Quick,speed);
+        if (owed.wake>=WakeShare || calm<=.3f) {
+            if (owed.wake>.03f) pay(game,car,Moment::Slipstream,owed.wake);
+            owed.wake=0;
+        }
     }
 
     // Down again on the wheels, straight and without hitting anything.

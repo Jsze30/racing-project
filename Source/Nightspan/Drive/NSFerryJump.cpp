@@ -3,7 +3,7 @@
 namespace night {
 namespace {
 
-constexpr const Jump& crossing=Jumps[29];
+constexpr const Jump& crossing=Jumps[2];
 constexpr Mat hull{0x245463,.42f,.45f,.09f,Surface::Metal};
 constexpr Mat keel{0x223441,.56f,.48f,0,Surface::Metal};
 constexpr Mat porcelain{0xd8d7cb,.38f,.35f,.14f,Surface::Metal};

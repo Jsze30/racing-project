@@ -45,7 +45,7 @@ Set rival skill from Rookie to Elite, or **Off** to drive alone against the cloc
 With **Your ghost** on, a see-through car drives your best run on that course with the same vehicle and traffic.
 Nightspan keeps your best time on each course for every vehicle and traffic level, and each gate shows how far ahead of it or behind it you are.
 You face eight cars or eight motorcycles to match your vehicle.
-They drive the vehicles closest to yours in pace on that route, each with its own power, grip and brakes.
+Computer rivals keep their own bodywork but share your vehicle's limits for acceleration, speed, braking and grip.
 Skill decides how well they drive and never adds speed.
 On most routes the best of them takes about 45% longer than a perfect run in your own car on Rookie, and about 5% longer on Elite.
 The fewer bends a route has, the less time they lose.
@@ -59,6 +59,7 @@ Choose **Off**, **Light**, **Moderate** or **Busy** for street traffic.
 On roads with a single lane each way, street cars only drive the way the race goes, and they stay off its one-lane ramps.
 On wider roads no two of them start side by side in your direction, so there is a way through.
 With **Barricades** on, every side street, ramp and gap along a street course is closed, so a missed turn costs a few seconds instead of the race.
+Solid storefronts replace stretches of guardrail on city blocks.
 Lit chevrons on the concrete blocks point round the bends.
 Turn **Barricades** off in the setup to race through the open city.
 Friends who join your race get your choice.
@@ -86,17 +87,17 @@ Press **J** on the road or choose **Chase** in the pause menu.
 Use **W / S** to pick a row, **A / D** to change it and **Space** to confirm.
 Choose a vehicle, skill level, traffic level, head start and a limit of 1, 3, 5 or 10 minutes, or Endless.
 Your opponent drives the same model with its own number plate, in a color far from yours.
-On Expert and Elite, one who hunts you has a little more pull and grip, but the same top speed.
+Both vehicles use the same handling settings and speed limiter, even on Elite.
 Opponents cut across open ground, use the oncoming lane and drive on within seconds of a crash.
 You both start on the same line, and whoever is being chased leaves first.
-The head start in **Chase** is 1.5 seconds on Rookie and Club, 2.5 on Sport and 2 on Expert and Elite.
-It is half a second in **Escape** and 5 seconds among friends, unless you choose another one of up to 15 seconds.
-With moderate or busy traffic you get a full second in **Escape**.
+**Auto** gives the runner the same lead whether you chase or escape.
+For rounds of 1, 3, 5 and 10 minutes, the head starts are 1.25, 3, 5 and 10 seconds respectively.
+Endless starts with 1.25 seconds and friends default to 5 seconds.
+You can also choose a fixed head start from 1 to 15 seconds.
 Each head start has its own best result.
 In **Escape**, you go first and keep clear until the timer reaches zero.
-Parking where no other car fits doesn't help: a hunter right behind you has you cornered.
+The hunter has to make contact to catch you.
 In **Chase**, catch your rival and make contact before the clock runs out.
-Your rival never uses quite all of its top speed, so you come closer on a long straight.
 Drivers on the street pull over and slow down when they hear you both coming, if there is room.
 In an endless **Escape** another hunter joins every 45 seconds, each better than the last, and the time you stay on the move is your score.
 In an endless **Chase** every catch gives you 30 more seconds and a better rival to go after.
@@ -166,15 +167,20 @@ Pick one of ten district waypoints or click anywhere on the map to drop a custom
 Point at the map first to see the street and the exact lane a click will pick.
 Pins snap to a clear stretch of road, even if you click a building or the harbor.
 Tap a key for a small step, hold it to cross the city, or drag the pin with the mouse.
-**F** sets the pin and highlights the route without closing the map.
+Press **F** to set a route without closing the map.
+Press **F** again at the same spot to clear it, or select another spot and press **F** to move the pin.
 Press **Esc** to return to driving or **X** to clear the route.
 **Space** teleports you to the selection at rest.
 A small house marks each [garage](#garage), here and on the mini-map.
-Orange wedges mark the jumps, here and on the mini-map, and point the way you drive them.
-Choose one of 30 jumps to line up on its approach, or press **F** for directions to the entrance.
-Hold the throttle straight through the launch.
-Most approaches have amber strips that accelerate your vehicle onto a deck high above the streets, and a slope at its end takes you back down.
-Try **Tidemark Gap** for a long crossing, **Lantern Rise** to merge right onto a higher road, or **Last Ferry** to land on Ferry Street.
+Orange wedges on both maps point along eight jumps and four highway ramps.
+Select one and press **Space** to line up on its approach or **F** for directions to the entrance.
+The highway ramps connect **Mint Street** to the **Transbay Expressway** and **Station Road** to the **Sable Bypass**.
+On jumps, hold the throttle and steer straight through the launch.
+Take **Lantern Rise** to merge right onto Outer Quay Rise or **Rivet Drop** to land on Kiln Coast Road.
+After crossing **Tidemark Gap**, brake for the turn onto Tidemark Drive.
+Orange mountains mark two stunt parks open to every car and motorcycle.
+Try **Breakwater Bowls** off Seawall for banked turns or **Kiln Jump Yard** off Kiln Coast Road for jumps, rollers and a half-pipe.
+Select a park and press **Space** to travel there or **F** for directions to its entrance.
 Where roads overlap, check the road name and elevation and press **L** to cycle through the available levels.
 
 | Action | Keyboard and mouse | Xbox | PlayStation |
@@ -247,7 +253,8 @@ When the signal stops, the car coasts and the game pauses.
 Hold **Space** for a strong push and a little more top speed.
 A full bottle burns for about four seconds.
 Drifts, near misses, the slipstream of a car ahead, clean landings and a perfect start fill it.
-In a Chase, holding out right in front of a hunter fills it too.
+Near misses and drafting flash the bar without a popup.
+In **Chase** and **Escape**, drafting gives neither extra speed nor nitro.
 Touching anything on the way earns nothing.
 Outside races and Chase it also fills slowly by itself.
 
@@ -415,7 +422,7 @@ A wrecked street car flashes its hazard lights, and the others drive around it, 
 They do the same around your own damaged car when you leave it standing.
 People walk along the sidewalks alone, in twos and threes, wait at crossings, cross while the cars have red and line up at stalls and bus stops.
 Evenings in Lantern and Crown are crowded, four in the morning is quiet, and in the rain umbrellas and hoods go up.
-They turn their heads for a fast car and jump aside when one comes onto the sidewalk, so nobody is ever run over.
+They glance at fast cars and keep walking, disappearing only while a vehicle overlaps them.
 During a race they watch from behind the barricades.
 A crash that takes less than 50 km/h from the car leaves marks, but it drives on as before.
 Beyond that, damage affects steering, grip and power until you repair with Q.

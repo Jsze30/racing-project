@@ -541,6 +541,8 @@ std::string_view exitName(const City& city,const Road& ramp) {
         // The first concourse on the way in leads to the terminal, the far one round to the runways.
         return ramp.outwardAxis(ramp.a).x*(landing.x-100)<0 ? "Arrivals" : "Airfield";
     }
+    if (ramp.name=="Mint Street Exit") return "Mint St";
+    if (ramp.name=="Station Road Exit") return "Station Rd";
     if (ramp.name=="Sterling Descent") return "Sterling St";
     if (ramp.name=="Highbank Cut") return ramp.name;
     if (ramp.name=="Outer Quay Descent") return "Outer Quay";

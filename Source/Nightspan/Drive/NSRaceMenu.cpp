@@ -533,11 +533,11 @@ void setup(Canvas& c,const Game& game,V2 p,float width) {
             limit<=0,limit==Race::Endless);
         break;
     case Race::Setup::Head: {
-        const auto heads=race.heads();
         const float head=together && race.head<=0 ? Race::FriendHead : race.headStart();
         char seconds[24];
-        std::snprintf(seconds,sizeof(seconds),"%g second%s",head,head==1 ? "" : "s");
-        row("Head start",seconds,head==*heads.begin(),head==*heads.rbegin());
+        if (race.head<=0) std::snprintf(seconds,sizeof(seconds),"Auto (%g s)",head);
+        else std::snprintf(seconds,sizeof(seconds),"%g second%s",head,head==1 ? "" : "s");
+        row("Head start",seconds,race.head<=0,race.head==Race::Heads.back());
         break;
     }
     case Race::Setup::Traffic: row("Traffic",Game::densities[int(race.density())]); break;

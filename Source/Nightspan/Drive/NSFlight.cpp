@@ -44,36 +44,26 @@ void takeLoad(Vehicle& v,const Spec& s,float closing) {
     }
 }
 
-// The lip trims a run onto its deck. A fast car leaves flatter, a slightly slow one higher, and one that
-// still cannot reach the deck passes below it. A crooked run lands between the walls, nose along the flight,
-// also where a road or a bridge takes the car and nothing trims its height.
+// Each launch is aimed at a real road. On the four narrow motorway
+// entries, trim the powered takeoff to stay in the receiving lane.
+// A driver who brakes before the lip can still fall short.
 void aimFlight(Vehicle& v,const Spec& s,const Jump& jump,float& vertical) {
     const Landing& to=jump.landing;
     const V2 delta=v.p.xy()-jump.toe.xy();
     const float station=dot(delta,jump.direction),offset=cross(jump.direction,delta),lip=v.p.z+v.heave;
     const float forward=dot(v.velocity.xy(),jump.direction),across=cross(jump.direction,v.velocity.xy());
-    const float edge=jump.length+to.from-station;
-    if (forward<8 || (to.length>0 && edge<=0)) return;
-    const float drag=.6125f*s.drag/s.mass;
-    const auto time=[&](float distance) {return distance*(1+.5f*drag*distance)/forward;};
-    const auto toward=[&](float distance,float z) {
-        const float t=time(distance);
-        return (z-lip)/t+.5f*Gravity*t;
-    };
-    float z,slope,t=(vertical+std::sqrt(std::max(0.f,vertical*vertical+2*Gravity*(lip-to.z))))/Gravity;
-    if (jump.deck(jump.length+to.from,z,slope)) {
-        const float low=toward(edge,z+.6f),high=toward(edge+to.ease+std::min(.5f*to.length,55.f),to.z);
-        if (vertical>=low) vertical=std::max(low,std::min(vertical,high));
-        else if (low<1.3f*vertical+1) vertical=low;
-        else {
-            vertical=std::min(vertical,toward(edge,to.z-Landing::slab-s.height-1));
-            return;
-        }
-        for (float run=edge;run<edge+to.end()-to.from;run+=2) {
-            t=time(run);
-            if (jump.deck(station+run,z,slope) && lip+vertical*t-.5f*Gravity*t*t<=z) break;
-        }
+    if (forward<8) return;
+    if (to.from>0 && forward>=.72f*jump.boost) {
+        const float range=jump.length+to.from-station;
+        const float drag=.6125f*s.drag/s.mass;
+        const auto toward=[&](float distance) {
+            const float seconds=distance*(1+.5f*drag*distance)/forward;
+            return (to.z-lip)/seconds+.5f*Gravity*seconds;
+        };
+        vertical=clamp(vertical,toward(range-10),toward(range+10));
     }
+    const float t=(vertical+std::sqrt(std::max(0.f,vertical*vertical+2*Gravity*(lip-to.z))))/Gravity;
+    if (t<.01f) return;
     const float room=.5f*(to.width-s.width)-1.6f;
     const float drift=(clamp(offset+across*t,-room,room)-offset)/t;
     v.velocity+=V3{right(jump.direction)*(drift-across),0};
@@ -319,7 +309,7 @@ void beginFlight(Vehicle& v,const Vehicle& previous,const City& city) {
     const Spec& s=spec(v.model);
     // Lean counts from the road, which can be banked steeply itself.
     float bank=0;
-    if (std::abs(v.roll)>.2f && v.p.y>CityEdge) {
+    if (std::abs(v.roll)>.2f && (v.p.y>CityEdge || stuntParkAt(v.p.xy()))) {
         V2 slope;
         city.driveHeight(v.p,city.sample(v.p,v.road),&slope);
         bank=-std::atan(dot(slope,right(dir(v.yaw))));
@@ -342,23 +332,20 @@ void beginFlight(Vehicle& v,const Vehicle& previous,const City& city) {
         v.rollRate=clamp(v.rollRate,-.25f,.25f);
         releaseWheels(v);
     };
+    // A bowl has a rounded lip that can be crossed in any direction. Carry
+    // the actual launch velocity into the same flight as an open-ended ramp.
+    if (v.heave>.3f && stuntParkAt(previous.p.xy()) &&
+        std::none_of(v.wheels.begin(),v.wheels.end(),[](const Wheel& wheel) {return wheel.contact;})) {
+        leave(v.p.z,v.heaveRate+v.velocity.z);
+        return;
+    }
     for (const Jump& jump:Jumps) {
         const float actual=v.heaveRate+v.velocity.z;
         const float last=dot(previous.p.xy()-jump.toe.xy(),jump.direction);
-        float z,slope;
-        // Over the crest behind a deck, or off its open end. Both are a fall to the ground, not a way out of the world.
-        if (jump.deck(last,z,slope) && std::abs(previous.p.z-z)<.22f &&
-            std::abs(cross(jump.direction,previous.p.xy()-jump.toe.xy()))<=.5f*jump.landing.width) {
-            const float ground=city.landHeight(v.p.xy());
-            if (jump.deck(dot(v.p.xy()-jump.toe.xy(),jump.direction),z,slope)) {
-                if (v.heave>.3f) leave(v.p.z,actual);
-            } else if (ground>0 && v.p.z-ground>=1) leave(ground,actual);
-            return;
-        }
         if (!jump.over(previous.p.xy()) || jump.over(v.p.xy())) continue;
         if (jump.rise(last)<.25f || std::abs(previous.p.z-jump.at(last).z)>.22f) continue;
         const float forward=dot(v.velocity.xy(),jump.direction);
-        slope=jump.grade*sat(last/jump.lead);
+        const float slope=jump.grade*sat(last/jump.lead);
         float vertical=lerp(actual,forward*slope,.84f);
         leave(jump.toe.z,vertical);
         if (dot(v.p.xy()-jump.toe.xy(),jump.direction)>jump.length) {

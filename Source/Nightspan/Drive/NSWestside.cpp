@@ -1232,13 +1232,6 @@ void lawns(Geo g,const City& city,const Cell& cell,int detail) {
         green=true;
     }
     if (!green) return;
-    // Below the flight and the deck the grass stays.
-    for (const Jump& jump:Jumps) for (float s=-jump.runup,foot=jump.length+jump.landing.end();s<foot+Landing::runout;s+=20) {
-        const V2 a=jump.toe.xy()+jump.direction*s,b=a+jump.direction*20,mid=(a+b)*.5f;
-        const V2 side=right(jump.direction)*(.5f*(s<jump.length ? jump.width : Landing::lane)+2.4f);
-        if ((s<jump.length || s>foot-20) && owns(cell,mid) && meadow(mid))
-            g.quad({a-side,Shelf+.009f},{b-side,Shelf+.009f},{b+side,Shelf+.009f},{a+side,Shelf+.009f},Tarmac,{4,1});
-    }
     if (hi.y==CityEdge) for (int i=0;i<16;++i) {
         // The coping of the sea wall and a line of light along it.
         const float x=lo.x+8.f*i;

@@ -883,6 +883,16 @@ void jumpMark(Canvas& c,V2 at,V2 forward,float size=1,RGB edge=Ink) {
     c.line(gap-side,gap+side,2*size,Ink);
 }
 
+// Phosphor Mountains Fill on its 256-unit grid.
+void parkMark(Canvas& c,V2 at) {
+    const auto point = [&](float x,float y) {return at+(V2{x,y}-V2{128,118})/16;};
+    c.tri(point(0,208),point(88,58),point(177,208),JumpOrange);
+    c.tri(point(64,120),point(88,80),point(112,120),Ink);
+    quad(c,point(156,132),point(187,89),point(256,208),point(157,208),JumpOrange);
+    c.line(point(148,132),point(177,184),1,Ink);
+    c.rect(point(140,28),{3,3},JumpOrange,1,1.5f);
+}
+
 // Phosphor's Garage Fill.
 void garageMark(Canvas& c, V2 at, float size, RGB color) {
     const auto point = [&](V2 p) {return at+(p-V2{128,118.5f})*(size/256);};
@@ -891,16 +901,26 @@ void garageMark(Canvas& c, V2 at, float size, RGB color) {
     for (const auto& [a,b] : GarageWalls) c.rect(point(a)-V2{.15f,.15f},(b-a)*(size/256)+V2{.3f,.3f},color);
 }
 
+// The four new slip roads share the orange directional markers. Their
+// position and heading follow the actual pavement at the middle of the ramp.
+constexpr std::size_t RampCount=Jumps.size()+RampRoads.size();
+static std::pair<V2,V2> rampMark(const City& city,std::size_t i) {
+    if (i<Jumps.size()) return {Jumps[i].marker(),Jumps[i].direction};
+    const auto& road=city.roads[RampRoads[i-Jumps.size()]];
+    const float s=road.length()*.5f;
+    return {road.at(s).xy(),unit(road.tangent(s).xy())};
+}
+
 void miniMapPads(Canvas& c, const Chart& map, const Game& game, V2 car) {
-    std::array<V2,Jumps.size()> marks;
+    std::array<V2,RampCount> marks;
     for (std::size_t i=0; i<marks.size(); ++i) {
-        const Jump& jump=Jumps[i];
-        const V2 at=map.project(jump.marker()), delta=at-car;
+        const auto [marker,direction]=rampMark(*game.city,i);
+        const V2 at=map.project(marker), delta=at-car;
         // Close to a ramp its mark waits just clear of the car's arrow instead of hiding under it.
         marks[i]=len2(delta)<28*28 ? car+unit(delta,{0,-1})*28 : at;
         if (!map.contains(at,9)) continue;
         constexpr float size=.75f;
-        const V2 forward=unit(map.project(jump.marker()+jump.direction*10)-at);
+        const V2 forward=unit(map.project(marker+direction*10)-at);
         jumpShape(c,marks[i],forward,size,4*size,Ink);
         jumpMark(c,marks[i],forward,size,Paper);
     }
@@ -944,6 +964,10 @@ void miniMapPads(Canvas& c, const Chart& map, const Game& game, V2 car) {
     for (const Garage& garage : GaragePads) place(garage.pad.p.xy(),[&](V2 p) {
         c.rect(p-V2{10,10},{20,20},Ink,1,5);
         garageMark(c,p,18,MiniMapYellow);
+    });
+    for (const auto& park : StuntParks) place(park.center,[&](V2 p) {
+        c.rect(p-V2{10,10},{20,20},Ink,1,5);
+        parkMark(c,p);
     });
 }
 
@@ -1062,10 +1086,14 @@ void nitroBar(Canvas& c, const Game& game, V2 at) {
     constexpr V2 size{166,5};
     constexpr RGB Blue = 0x6fa8ff;
     const Vehicle& v = game.player;
-    const Moment* won = nullptr;
-    for (int kind = Moment::NearMiss; kind <= Moment::Start; ++kind)
-        if (const Moment& m = game.moments[kind]; !won || m.time > won->time) won = &m;
-    const float age = float(std::min(60.,game.seconds-won->time));
+    // A close pass or slipstream flashes the bar without interrupting a stunt.
+    int won = Moment::NearMiss, notice = Moment::Drift;
+    for (int kind = Moment::NearMiss; kind <= Moment::Start; ++kind) {
+        const double time = game.moments[kind].time;
+        if (time > game.moments[won].time) won = kind;
+        if (kind >= Moment::Drift && time > game.moments[notice].time) notice = kind;
+    }
+    const float age = float(std::min(60.,game.seconds-game.moments[won].time));
     const auto part = [&](float from, float to, RGB color, float alpha) {
         from = sat(from); to = sat(to);
         if (to > from) c.rect(at+V2{size.x*from,0},{size.x*(to-from),size.y},color,alpha);
@@ -1073,9 +1101,10 @@ void nitroBar(Canvas& c, const Game& game, V2 at) {
     part(0,1,0x46575f,1);
     part(v.nitro,v.nitro+std::max(0.f,v.earning.drift)+v.earning.wake,Blue,.42f);
     part(0,v.nitro,v.burn > 0 ? 0xd6e8ff : Blue,1);
-    part(v.nitro-won->value,v.nitro,Paper,1.f-smooth(.15f,.6f,age));
-    constexpr std::string_view words[]{"Near miss","Slipstream","Drift","Air","Perfect start"};
-    if (age < 1.2f) c.text(at+V2{size.x,-size.y-124},words[won-game.moments.data()],25,Paper,Align::Right,1.f-smooth(.9f,1.2f,age),Typeface::Display);
+    part(v.nitro-game.moments[won].value,v.nitro,Paper,1.f-smooth(.15f,.6f,age));
+    constexpr std::string_view words[]{"Drift","Air","Perfect start"};
+    const float since = float(game.seconds-game.moments[notice].time);
+    if (since < 1.2f) c.text(at+V2{size.x,-size.y-124},words[notice-Moment::Drift],25,Paper,Align::Right,1.f-smooth(.9f,1.2f,since),Typeface::Display);
 }
 
 void speedometer(Canvas& c, const Game& game, V2 bottomRight) {
@@ -1778,13 +1807,21 @@ void atlasPin(Canvas& c, const Chart& map, V2 cursor, V2 lane, std::string_view 
 std::string_view atlasEventName(const Game& game,const Canvas::Button& event) {
     if (event.action==Action::MapFriend) return game.room.name(event.index);
     if (event.action==Action::MapGarage) return GaragePads[event.index].name;
-    return event.action==Action::MapRace ? game.city->courses[event.index].name : Jumps[event.index].name;
+    if (event.action==Action::MapPark) return StuntParks[event.index].name;
+    if (event.action==Action::MapRace) return game.city->courses[event.index].name;
+    if (event.index>=int(Jumps.size())) return game.city->roads[RampRoads[event.index-Jumps.size()]].name;
+    return Jumps[event.index].name;
+}
+
+bool atlasEventMatches(const Game& game,const Canvas::Button& event,const Destination& pin) {
+    if (event.action==Action::MapFriend) return event.index==pin.seat;
+    return pin.seat<0 && atlasEventName(game,event)==pin.name;
 }
 
 std::vector<Canvas::Button> atlasLaunches(Canvas& c,const Chart& map,const Game& game,V2 player) {
     constexpr V2 half{12,12};
     std::vector<Canvas::Button> events;
-    events.reserve(Jumps.size()+game.city->courses.size()+GaragePads.size());
+    events.reserve(RampCount+StuntParks.size()+game.city->courses.size()+GaragePads.size());
     std::array<V2,ZoneNames.size()> districts;
     for (std::size_t i=0; i<districts.size(); ++i) districts[i] = map.project(destinations()[i].p.xy());
 
@@ -1826,7 +1863,8 @@ std::vector<Canvas::Button> atlasLaunches(Canvas& c,const Chart& map,const Game&
         }
         events.push_back({at-half,half*2,action,index});
     };
-    for (int i=0; i<int(Jumps.size()); ++i) place(Jumps[i].marker(),Action::MapJump,i);
+    for (int i=0; i<int(StuntParks.size()); ++i) place(StuntParks[i].center,Action::MapPark,i);
+    for (int i=0; i<int(RampCount); ++i) place(rampMark(*game.city,i).first,Action::MapJump,i);
     for (int i=0; i<int(game.city->courses.size()); ++i)
         place(game.city->courses[i].pad.p.xy(),Action::MapRace,i);
     for (int i=0; i<int(GaragePads.size()); ++i) place(GaragePads[i].pad.p.xy(),Action::MapGarage,i);
@@ -1840,8 +1878,7 @@ void atlasSymbols(Canvas& c,const Game& game,std::span<const Canvas::Button> eve
     for (const auto& event : events) {
         const bool flag = event.action==Action::MapRace;
         const bool hover = event.contains(c.pointer);
-        const bool routed = game.nav.destination==Navigation::Custom &&
-            (event.action==Action::MapFriend ? event.index==game.nav.pin.seat : game.nav.pin.seat<0 && atlasEventName(game,event)==game.nav.pin.name);
+        const bool routed = game.nav.destination==Navigation::Custom && atlasEventMatches(game,event,game.nav.pin);
         const V2 at = event.p+event.size*.5f;
         // Preserve the full click target independently of the small directional glyph.
         c.buttons.push_back(event);
@@ -1850,10 +1887,11 @@ void atlasSymbols(Canvas& c,const Game& game,std::span<const Canvas::Button> eve
         if (event.action==Action::MapFriend) {
             if (ring) c.rect(at-V2{12,12},{24,24},stroke,1,12);
             for (const auto& [seat,mark] : friends) if (seat==event.index) friendMark(c,game,seat,mark);
-        } else if (event.action==Action::MapGarage) {
+        } else if (event.action==Action::MapGarage || event.action==Action::MapPark) {
             if (ring) c.rect(at-V2{12,12},{24,24},stroke,1,7);
             c.rect(at-V2{10,10},{20,20},Ink,.95f,5);
-            garageMark(c,at,17,Silver);
+            if (event.action==Action::MapPark) parkMark(c,at);
+            else garageMark(c,at,17,Silver);
         } else if (flag) {
             if (ring) c.rect(at-V2{14,14},{28,28},stroke,1,8);
             c.rect(at-V2{12,12},{24,24},Ink,.95f,6);
@@ -1868,7 +1906,7 @@ void atlasSymbols(Canvas& c,const Game& game,std::span<const Canvas::Button> eve
             for (int i=0; won>=0 && i<int(Race::levels.size()); ++i)
                 c.rect(at+V2{2.8f*i-5,4},{2,5},i<=won ? AtlasYellow : 0x4b5662);
         } else {
-            const V2 forward = Jumps[event.index].direction, side = right(forward)*4;
+            const V2 forward = rampMark(*game.city,event.index).second, side = right(forward)*4;
             if (ring) {
                 jumpShape(c,at,forward,1,4,stroke);
                 jumpMark(c,at,forward);
@@ -1989,7 +2027,7 @@ StreetSpots& streetSpots(const std::shared_ptr<const City>& city) {
 }
 
 std::string_view atlasNames(Canvas& c, const Chart& map, const Game& game, const Destination* stop, V2 player,
-                            std::span<const Canvas::Button> events, const Canvas::Button* focus,
+                            std::span<const Canvas::Button> events, const Canvas::Button* focus, bool freePin,
                             std::size_t streetStart, std::size_t overlayStart, std::size_t markerStart) {
     std::string_view fallback;
     const auto overlayEnd = c.items.size();
@@ -1998,7 +2036,7 @@ std::string_view atlasNames(Canvas& c, const Chart& map, const Game& game, const
     placed.reserve(destinations().size()+events.size()+3+roadLimit);
     for (const auto& event : events)
         placed.emplace_back(event.p+event.size*.5f,event.size*.5f);
-    if (game.movingPin() && !game.mapJump() && game.mapRace()<0 && game.mapFriend()<0 && game.mapGarage()<0)
+    if (freePin)
         placed.emplace_back(map.project(game.mapCursor),V2{12,12});
     auto clear = [&](V2 center, V2 half, bool allowRoute = false) {
         if (!map.contains(center-half,4) || !map.contains(center+half,4)) return false;
@@ -2156,7 +2194,7 @@ std::string_view atlasNames(Canvas& c, const Chart& map, const Game& game, const
     return fallback;
 }
 
-std::string_view atlasMap(Canvas& c,const Game& game,const Chart& map,const Route* route,const StorySite* story) {
+std::string_view atlasMap(Canvas& c,const Game& game,const Chart& map,const Route* route,const StorySite* story,bool freePin) {
     c.rect(map.origin-V2{8,8},map.size+V2{16,16},0x809fb8,.29f,16);
     c.rect(map.origin-V2{7,7},map.size+V2{14,14},0x081521,.95f,15);
     harbor(c,map);
@@ -2178,14 +2216,10 @@ std::string_view atlasMap(Canvas& c,const Game& game,const Chart& map,const Rout
     auto events = atlasLaunches(c,map,game,player);
     const auto friends = friendMarks(map,game,map.origin+map.size*.5f,player);
     for (const auto& [seat,mark] : friends) events.push_back({mark.at-V2{12,12},{24,24},Action::MapFriend,seat});
-    const int race = game.mapRace(), mate = game.mapFriend(), garage = game.mapGarage();
-    const Jump* launch = game.mapJump();
     const Canvas::Button* selected = nullptr;
     const Canvas::Button* hovered = nullptr;
     for (const auto& event : events) {
-        if (event.action==Action::MapFriend ? event.index==mate :
-            event.action==Action::MapGarage ? event.index==garage :
-            event.action==Action::MapRace ? event.index==race : &Jumps[event.index]==launch) selected = &event;
+        if (game.movingPin() && atlasEventMatches(game,event,game.mapPin)) selected = &event;
         if (event.contains(c.pointer)) hovered = &event;
     }
     const Destination* stop = game.mapGoal();
@@ -2200,10 +2234,11 @@ std::string_view atlasMap(Canvas& c,const Game& game,const Chart& map,const Rout
         marker(c,at,false);
     }
 
-    const bool freePin = game.movingPin() && !launch && race<0 && mate<0 && garage<0;
     const auto* pinned = freePin ? stop : nullptr;
     if (freePin) stop=nullptr;
-    const bool distant = stop && launch && len2(map.project(launch->marker())-map.project(stop->p.xy()))>24*24;
+    // At street scale show the GPS entrance as well as the attraction itself.
+    const bool distant = stop && selected && (selected->action==Action::MapJump || selected->action==Action::MapPark) &&
+                         len2(map.project(stop->p.xy())-selected->p-selected->size*.5f)>24*24;
     if (stop && (!selected || distant)) {
         const V2 at = map.project(stop->p.xy());
         const V2 site = story ? map.project(story->p.xy()) : at;
@@ -2220,7 +2255,7 @@ std::string_view atlasMap(Canvas& c,const Game& game,const Chart& map,const Rout
         const V2 target = map.project(pin->p.xy());
         if (map.contains(target,12)) marker(c,target,true);
     }
-    const auto fallback = atlasNames(c,map,game,selected ? nullptr : stop,player,events,hovered ? hovered : selected,
+    const auto fallback = atlasNames(c,map,game,selected ? nullptr : stop,player,events,hovered ? hovered : selected,freePin,
                                      streetStart,overlayStart,markerStart);
     atlasSymbols(c,game,events,friends,selected);
     if (map.contains(player,15)) c.playerMark(player,dir(game.player.yaw),1.17f);
@@ -2266,7 +2301,8 @@ void atlas(Canvas& c,const Game& game,bool stacked) {
     const auto* stop = game.mapGoal();
     const int mate = game.mapFriend();
     const int garage = game.mapGarage();
-    const bool event = game.mapRace()>=0 || game.mapJump() || mate>=0 || garage>=0, racing = mate>=0 && game.friendRacing(mate);
+    const bool travel = game.mapJump() || game.mapPark()>=0;
+    const bool event = game.mapRace()>=0 || travel || mate>=0 || garage>=0, racing = mate>=0 && game.friendRacing(mate);
     const Route* route = stop ? &preview(game,*stop) : nullptr;
     const StorySite* story = nullptr;
     for (const auto& site : stories()) {
@@ -2286,9 +2322,8 @@ void atlas(Canvas& c,const Game& game,bool stacked) {
     const V2 size = area-(stacked ? V2{16,136+pitch*rows} : V2{gap+8,69});
     const Chart map = atlasChart(c,game,origin,size);
     const auto* active = game.nav.goal();
-    const bool chosen = active && stop && game.nav.destination==game.selection &&
-                        len2(active->p-stop->p)<1.f;
-    const auto fallback = atlasMap(c,game,map,active ? (chosen ? route : &game.nav.route) : nullptr,story);
+    const bool chosen = game.mapRouteSelected();
+    const auto fallback = atlasMap(c,game,map,active ? (chosen ? route : &game.nav.route) : nullptr,story,game.movingPin() && !event);
 
     const bool pad = game.gamepad;
     const float keyHeight = stacked ? 18.f : 14.f;
@@ -2385,11 +2420,11 @@ void atlas(Canvas& c,const Game& game,bool stacked) {
     if (!stop) return;
     const auto first = c.items.size();
     menuAction(c,buttons,{split,39},Action::Teleport,
-               game.mapRace()>=0 ? "Race" : game.mapJump() ? "Travel" : "Teleport",game.key(Action::Teleport),keyHeight);
+               game.mapRace()>=0 ? "Race" : travel ? "Travel" : "Teleport",game.key(Action::Teleport),keyHeight);
     c.buttons.back().off = racing;
     if (racing) for (auto i=first; i<c.items.size(); ++i) c.items[i].alpha *= .45f;
     menuAction(c,buttons+V2{split+7,0},{notesWidth-split-7,39},Action::SetRoute,
-               event ? "Directions" : chosen ? "Pin set" : "Set pin",game.key(Action::SetRoute),keyHeight);
+               chosen ? "Clear route" : event ? "Directions" : "Set pin",game.key(Action::SetRoute),keyHeight);
 }
 } // namespace
 

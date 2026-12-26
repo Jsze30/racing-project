@@ -799,7 +799,18 @@ void umbrella(Geo chest,int lod,V3 palm,Mat cloth,Mat pole) {
 
 void figure(Geo g,const Shift& site,const Outfit& wear,const Gait& gait,int lod,const auto& footing);
 
-void worker(Geo world,const City& city,const Shift& site,double time,int lod,V3 focus) {
+// A pedestrian's footprint against the vehicle's oriented rectangle, including its corners.
+bool overlaps(const Passersby::Moving& car,V3 p) {
+    constexpr float Radius=.34f;
+    const V2 gap=p.xy()-car.p.xy();
+    const float reach=car.half.x+car.half.y+Radius;
+    if (len2(gap)>reach*reach || std::abs(p.z-car.p.z)>2.f) return false;
+    const V2 q=rotate(gap,-car.yaw);
+    const V2 outside{std::max(0.f,std::abs(q.x)-car.half.x),std::max(0.f,std::abs(q.y)-car.half.y)};
+    return len2(outside)<Radius*Radius;
+}
+
+void worker(Geo world,const City& city,const Shift& site,double time,int lod,const Passersby::Moving& player) {
     Rng rng{site.seed};
     const Outfit wear=outfit(site,rng);
     const float scale=wear.scale;
@@ -823,9 +834,7 @@ void worker(Geo world,const City& city,const Shift& site,double time,int lod,V3 
             frame.origin.z=paved;
         }
     }
-    // Focus is the player's axle midpoint. Include the worker's reach
-    // beyond the largest bumper, even at the far end of a walk.
-    if (std::abs(frame.origin.z-focus.z)<2.3f && len2(frame.origin.xy()-focus.xy())<3.5f*3.5f) return;
+    if (overlaps(player,frame.origin)) return;
     const float ground=frame.origin.z;
     frame.origin.z+=site.finish;
     frame.x*=scale;
@@ -1232,9 +1241,8 @@ void passersby(const Lot& lane,auto& submit) {
 }
 
 // Only after packing, use the ground beside the market power cabinets.
-// Keep the east end of Lantern Road clear for the Ballast Cut approach.
 void marketShift(const Footprint& fixture,auto& submit) {
-    if (fixture.base.x>=-1050 || zoneAt(fixture.base.xy())!=Zone::Lantern) return;
+    if (launchRoom(fixture.base.xy(),2) || zoneAt(fixture.base.xy())!=Zone::Lantern) return;
     const unsigned seed=stopSeed(fixture.base);
     if (seed%5==0) return;
     const Frame bay=pose(fixture.base,fixture.yaw);
@@ -1288,7 +1296,8 @@ void reserveWalks(const City& city,std::vector<Footprint>& out) {
         for (const Footprint& fixture:cell.fixtures) passengers(fixture,reserve);
 }
 
-void streetLife(Mesh& out,const City& city,V3 focus,double time,int detail) {
+void streetLife(Mesh& out,const City& city,const Passersby::Moving& player,double time,int detail) {
+    const V3 focus=player.p;
     const float radius=detail ? 64.f : 88.f;
     const int limit=detail ? 3 : 8;
     std::array<Shift,8> nearby{};
@@ -1336,7 +1345,7 @@ void streetLife(Mesh& out,const City& city,V3 focus,double time,int detail) {
     for (int i=0;i<count;++i) {
         const float d2=nearby[i].distance2;
         const int lod=!detail && i<2 && d2<30*30 ? 0 : detail<2 && d2<52*52 ? 1 : 2;
-        worker({out},city,nearby[i],time,lod,focus);
+        worker({out},city,nearby[i],time,lod,player);
     }
 }
 
@@ -1695,7 +1704,7 @@ Passersby::Passersby(const City& city) {
     }
 }
 
-void Passersby::update(const City& city,const Frame& eye,double time,float dt,float hour,float rain,
+void Passersby::update(const City& city,const Frame& eye,double time,float,float hour,float rain,
                        std::span<const Moving> cars,const Course* race,bool fenced) {
     constexpr float Far=150;
     seen.clear();
@@ -1844,7 +1853,7 @@ void Passersby::update(const City& city,const Frame& eye,double time,float dt,fl
     }
     std::sort(seen.begin(),seen.end(),nearer);
     for (Passerby& who:seen) who.size=smooth(edge,edge-9,who.distance); // Nobody pops up at the edge.
-    react(city,cars,dt);
+    react(cars);
 }
 
 // On the ground of the race, up to its fences and right behind them.
@@ -1895,112 +1904,25 @@ const std::vector<Passersby::Standing>& Passersby::watching(const City& city,int
     return entry->second;
 }
 
-// Heads turn for a loud car. Whoever stands in the way of one gets aside, and walks back when it has gone.
-void Passersby::react(const City& city,std::span<const Moving> cars,float dt) {
-    for (Startled& s:startled) s.who=nullptr;
+// A car can hide somebody for a frame, but never changes their route or stride.
+void Passersby::react(std::span<const Moving> cars) {
     for (Passerby& who:seen) {
-        if (who.distance>90) break;
         float heed=0;
-        V2 toward{},push{},other{};
-        float need=0;
-        bool stay=false; // Their own place is not safe yet.
-        auto it=std::find_if(startled.begin(),startled.end(),[&](const Startled& s) {return s.id==who.id;});
-        const V2 now=who.p.xy()+(it==startled.end() ? V2{} : it->shift);
+        V2 toward{};
         for (const Moving& car:cars) {
-            const V2 gap=now-car.p.xy();
-            const float distance=len(gap),speed=len(car.velocity);
-            if (distance>70 || std::abs(car.p.z-who.p.z)>3) continue;
-            const float loud=smooth(13,30,speed)*smooth(48,20,distance);
+            const V2 gap=who.p.xy()-car.p.xy();
+            if (len2(gap)>48*48 || std::abs(car.p.z-who.p.z)>3) continue;
+            const float distance=len(gap);
+            const float loud=smooth(13,30,len(car.velocity))*smooth(48,20,distance);
             if (loud>heed) {heed=loud; toward=-gap;}
-            if (who.fenced) continue;
-            // Its way over the next second, bent like its steering. Traffic in its lane is no danger to a walk.
-            const float sight=car.street ? .45f : 1.05f;
-            const float reach=car.half.x+.9f+speed*sight;
-            if (distance>reach+6) continue;
-            const V2 way=unit(car.velocity,dir(car.yaw)),side=right(way);
-            const float bend=speed>1 ? clamp(car.turn/speed,-.12f,.12f) : 0,room=car.half.y+.62f+.05f*float(who.id%8u);
-            // One step back from the curb while a fast one goes by.
-            const float wide=room+.55f*smooth(9,22,speed);
-            const auto clear=[&](V2 p,float& beside) {
-                const float along=dot(p-car.p.xy(),way),front=std::max(0.f,along);
-                beside=cross(way,p-car.p.xy())-.5f*bend*front*front;
-                return along<-car.half.x-.9f || along>reach || std::abs(beside)>=wide;
-            };
-            float beside=0;
-            stay|=!clear(who.p.xy(),beside);
-            if (clear(now,beside)) continue;
-            float sign=beside<0 ? -1.f : 1.f;
-            if (it!=startled.end() && it->car==&car-cars.data() && std::abs(beside)<room) sign=dot(it->away,side)<0 ? -1.f : 1.f;
-            const float want=sign*wide-beside;
-            if (std::abs(want)>need) {
-                need=std::abs(want);
-                push=side*want;
-                other=side*(-sign*wide-beside);
-                if (it!=startled.end()) it->car=int(&car-cars.data());
+            if (!who.fenced && overlaps(car,who.p)) {
+                who.size=0; // Collapse the whole slot, including the umbrella and ground shadow.
+                break;
             }
         }
         const float turn=wrapAngle(heading(toward)-who.yaw);
         who.glance=heed*clamp(turn,-1.25f,1.25f)*smooth(3.1f,2.2f,std::abs(turn));
-        if (need<=0 && it==startled.end()) continue;
-        if (it==startled.end()) {
-            startled.push_back({.id=who.id});
-            it=std::prev(startled.end());
-            // Rather against the wall than out onto the road.
-            float z=0;
-            if (!footpath(city,now+push,who.p.z,z) && footpath(city,now+other,who.p.z,z)) push=other;
-        }
-        Startled& s=*it;
-        s.who=&who;
-        if (need>0) {
-            s.goal=s.shift+push;
-            s.away=unit(push,s.away);
-            s.calm=0;
-        } else if (stay) s.calm=0;
-        else if ((s.calm+=dt)>(s.astray ? .2f : 1.3f)) s.goal={};
-        // A jump for a car that comes fast, a stroll on the way back, but nobody lingers on the road.
-        const V2 left=s.goal-s.shift;
-        const float most=need>0 ? 7.5f : s.astray ? 3.f : s.calm>1.3f ? 1.1f : 2.f;
-        const V2 wish=left*std::min(9.f,most/std::max(.01f,len(left)));
-        s.velocity+=(wish-s.velocity)*(1-std::exp(-(need>0 ? 26.f : 7.f)*dt));
-        s.shift+=s.velocity*dt;
-        const float quick=len(s.velocity);
-        s.walked+=quick*dt;
-        who.p+=V3{s.shift,0};
-        if (const Hit road=city.sample(who.p); road.valid()) {
-            who.p.z=city.tireHeight(who.p,road,0);
-            s.astray=road.distance<road.halfWidth+.3f;
-        }
-        who.hop=.16f*smooth(2.4f,5.5f,quick);
-        who.p.z+=who.hop;
-        const float steps=s.walked/strides[std::size_t(who.look)];
-        who.cycle+=steps;
-        who.cycle-=std::floor(who.cycle);
-        who.pace=std::max(who.pace,smooth(.15f,.9f,quick));
-        if (quick>.5f && who.pace>0) who.yaw+=wrapAngle(heading(s.velocity)-who.yaw)*.55f*smooth(.5f,2.5f,quick);
-        // The last word: nobody is ever inside a car.
-        for (const Moving& car:cars) {
-            if (std::abs(car.p.z-who.p.z)>3) continue;
-            const V2 q=rotate(who.p.xy()-car.p.xy(),-car.yaw);
-            const float inside=car.half.y+.34f-std::abs(q.y);
-            if (std::abs(q.x)>car.half.x+.34f || inside<=0) continue;
-            const V2 out=rotate({0,(dot(s.away,right(dir(car.yaw)))<0 ? -1.f : 1.f)},car.yaw);
-            const float sideways=dot(who.p.xy()-car.p.xy(),out);
-            const V2 fix=out*(car.half.y+.36f-sideways);
-            s.shift+=fix;
-            who.p+=V3{fix,0};
-        }
     }
-    // They do not land inside each other either.
-    for (Startled& s:startled) if (s.who) for (const Passerby& other:seen) {
-        const V2 gap=s.who->p.xy()-other.p.xy();
-        const float apart=len(gap);
-        if (apart>=.54f || other.id==s.id) continue;
-        const V2 move=(apart>.02f ? gap/apart : dir(float(s.id%628u)*.01f))*((.54f-apart)*(1-std::exp(-9*dt)));
-        s.shift+=move;
-        s.goal+=move;
-        s.who->p+=V3{move,0};
-    }
-    std::erase_if(startled,[](const Startled& s) {return !s.who || (s.calm>1.3f && len2(s.shift)<.0004f && len2(s.velocity)<.01f);});
 }
 
 PosedCrowd poseCrowd(bool wet) {
@@ -2081,7 +2003,7 @@ void Passersby::table(const PosedCrowd& crowd,V3 origin,float sheltered,std::vec
         // Everybody opens the umbrella a little sooner or later than the others.
         const float first=.88f*float(who.id%61u)/60,open=smooth(first,first+.12f,sheltered);
         const float values[]{p.x,p.y,p.z,who.yaw, who.cycle*PosedCrowd::Walk,who.pace,who.glance,who.size,
-                             float(body.first),float(body.count),who.idle/5.5f*float(PosedCrowd::Idle-1),who.rise, body.neck,float(body.shade),open,who.hop};
+                             float(body.first),float(body.count),who.idle/5.5f*float(PosedCrowd::Idle-1),who.rise, body.neck,float(body.shade),open,0.f};
         static_assert(std::size(values)==PosedCrowd::Texels*4);
         std::copy(std::begin(values),std::end(values),out.begin()+std::ptrdiff_t(slot*PosedCrowd::Texels*4));
     }

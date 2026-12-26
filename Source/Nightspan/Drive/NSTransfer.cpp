@@ -3,7 +3,7 @@
 namespace night {
 namespace {
 
-constexpr const Jump& transfer=Jumps[27];
+constexpr const Jump& transfer=Jumps[0];
 constexpr float railDepth=.47f;
 constexpr Mat hull{0x203c4a,.54f,.41f,.06f,Surface::Metal};
 constexpr Mat apron{0x868b92,.56f,.02f,0,Surface::Asphalt};
@@ -100,6 +100,59 @@ void transferBed(Geo g,V3 a,V3 b,int detail) {
         strip(i*side,j*side,(i+.17f)*side,(j+.17f)*side,paint);
         strip((i+.17f)*side,(j+.17f)*side,w*side,h*side,shoulder);
     }
+}
+
+// A single shaft forks into two heads. There is no through lane across Tidemark.
+void transferTurns(Geo g,float size) {
+    const auto p=[&](float x,float y){return V3{x*size,y*size,0};};
+    g.quad(p(-2.8f,-.18f),p(.65f,-.18f),p(.65f,.18f),p(-2.8f,.18f),chalk);
+    g.quad(p(.65f,-1.02f),p(1.21f,-1.02f),p(1.21f,1.02f),p(.65f,1.02f),chalk);
+    for (float side:{-1.f,1.f})
+        g.tri(p(.93f-1.14f*side,1.02f*side),p(.93f+1.14f*side,1.02f*side),p(.93f,2.18f*side),chalk);
+}
+
+// Lay the warnings in the plane of the actual panel, including on the descent.
+void transferWarnings(Geo g,V3 a,V3 b) {
+    const V3 along=unit(V3{b.x-a.x,0,b.z-a.z}),across{0,1,0};
+    const V3 middle{(a.x+b.x)*.5f,0,(a.z+b.z)*.5f+.012f};
+    Geo paint=g.local(Frame{middle,along,across,cross(along,across)});
+    if (a.x==542 || a.x==746)
+        paint.text({},across,{1,0,0},"BRAKE",6.f,chalk,.24f);
+    if (a.x==889) transferTurns(paint,1.9f);
+
+    // The amber pairs close up as the available stopping distance falls.
+    constexpr Mat amber{0xffb33e,.5f,0,.23f,Surface::Marking};
+    for (float s:{598.f,680.f,740.f,798.f,848.f,886.f,923.f,955.f,980.f}) {
+        if (s<a.x || s>=b.x) continue;
+        const float x=(s-middle.x)/along.x;
+        const float edge=lerp(a.y,b.y,(s-a.x)/(b.x-a.x))-1.32f;
+        for (float side:{-1.f,1.f}) {
+            const float lo=side<0 ? -edge : edge*.34f,hi=side<0 ? -edge*.34f : edge;
+            paint.quad({x,lo,0},{x+.52f,lo,0},{x+.52f,hi,0},{x,hi,0},amber);
+        }
+    }
+}
+
+// The road owns the first four metres from either gutter, including the
+// dropped walk and its sloping back. Continue the bridge stripes up to it.
+void transferMouth(Geo g,float from,float to,bool entry,int detail) {
+    constexpr float z=Shelf+.007f;
+    constexpr float edge=3.1f-railDepth-.54f;
+    auto band=[&](float lo,float hi,Mat m) {
+        if (lo>hi) std::swap(lo,hi);
+        g.quad({from,lo,z},{to,lo,z},{to,hi,z},{from,hi,z},m,
+               {(to-from)*.25f,(hi-lo)*.25f},{from*.25f,lo*.25f});
+    };
+    band(-edge,edge,apron);
+    for (float side:{-1.f,1.f}) {
+        band(side*edge,side*(edge+.17f),chalk);
+        band(side*(edge+.17f),side*3.1f,shoulder);
+    }
+    if (detail==2) return;
+    Geo paint=g.local({(from+to)*.5f,0,z+.012f});
+    if (!entry) return transferTurns(paint,.85f);
+    paint.quad({-1.65f,-.18f,0},{.1f,-.18f,0},{.1f,.18f,0},{-1.65f,.18f,0},chalk);
+    paint.tri({.1f,-.95f,0},{1.65f,0,0},{.1f,.95f,0},chalk);
 }
 
 void transferRail(Geo g,V3 a,V3 b,float side,int detail) {
@@ -250,8 +303,13 @@ void transferPier(Tile& out,Geo g,V3 edge,bool winch,int detail) {
 void transferGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
     if (cell.y!=cellCoord(transfer.toe.y)) return;
     const float start=cell.x*CellSize-transfer.toe.x,end=start+CellSize;
-    if (end<=-492 || start>=1001) return;
+    constexpr float entry=-496,exit=1012;
+    if (end<=entry || start>=exit) return;
     Geo g{out.mesh,Frame{{transfer.toe.xy(),0}}};
+    if (!out.mesh.layout) {
+        if (start<=entry && entry<end) transferMouth(g,entry,-492,true,detail);
+        if (start<=exit && exit<end) transferMouth(g,1001,exit,false,detail);
+    }
     // Each panel has one midpoint owner. Keep the exact same knots in
     // every tier, including the flush joins with the launch and quays.
     auto run=[&](float from,float until,float pitch) {
@@ -261,6 +319,7 @@ void transferGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
             if (mid<start || mid>=end) continue;
             const V3 a=transferEdge(city,s),b=transferEdge(city,next);
             if (!out.mesh.layout) transferBed(g,a,b,detail);
+            if (!out.mesh.layout && detail<2 && s>=542 && s<988) transferWarnings(g,a,b);
             for (float side:{-1.f,1.f}) transferRail(g,a,b,side,detail);
         }
     };

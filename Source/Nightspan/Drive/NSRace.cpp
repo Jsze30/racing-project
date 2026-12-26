@@ -1,5 +1,6 @@
 #include "NSGame.h"
 #include "NSMesh.h"
+#include "NSSpeedway.h"
 #include <set>
 
 namespace night {
@@ -290,12 +291,12 @@ void recoverRival(Game& game,Race::Rival& r,float dt) {
     const auto usable=[&](float at) {return rivalRoom(course,spec(r.car.model).bike,at);};
     const auto shared=[&](float at) {return !game.traffic.cars.empty() && !city.roads[course.at(at).road].oneWay;};
     const bool against=shared(now) && r.offset<0;
-    // Whatever stands in the way, and how far ahead we may go: not past anybody except a person who stands
-    // right here and holds us up. Past the next gate and others who stand only when nothing else has helped.
+    // Leave room for the driver to pass the next gate under their own power,
+    // even when they have to rejoin behind a blockage.
     struct Body {V3 p;V2 axis,half;};
     std::vector<Body> standing;
     const bool stuck=r.blocked>5.f;
-    const int gate=std::min(r.progress.next+int(stuck),int(course.checkpoints.size())-1);
+    const int gate=std::min(r.progress.next,int(course.checkpoints.size())-1);
     float ahead=std::min(120.f,course.checkpoints[gate]-now-2.f);
     const auto meet=[&](const Vehicle& car,const Race::Progress& progress,bool person,bool stands) {
         const float lead=progress.distance-r.progress.distance;
@@ -418,14 +419,25 @@ namespace {
 // How far beside the middle of the road a car is still on the course. Going round a gate on a narrow street counts.
 float reach(const Course& c,const Hit& axis) {return c.closed() ? axis.halfWidth+5.f : std::max(12.f,axis.halfWidth+4.f);}
 
-bool crossed(const Hit& gate,V3 from,V3 to,float reach,float& fraction) {
+bool onBanking(const Hit& axis,V3 p) {
+    const Hit track=speedway::nearest(p.xy());
+    // Stay on the piece between gates even when the driver's projection stops at its end.
+    if (len2(track.p.xy()-axis.p.xy())>axis.halfWidth*axis.halfWidth) return false;
+    if (track.offset < -speedway::Apron || track.offset>speedway::OuterWall) return false;
+    const float height=speedway::Paving+speedway::climb(-std::tan(track.bank),track.offset);
+    return std::abs(p.z-height)<3.f;
+}
+
+bool crossed(const Course& c,const Hit& gate,V3 from,V3 to,float& fraction) {
     const V2 forward=unit(gate.tangent.xy());
     const float a=dot((from-gate.p).xy(),forward),b=dot((to-gate.p).xy(),forward);
     if (a>0 || b<=0) return false;
     fraction=-a/(b-a);
-    const V3 delta=lerp(from,to,fraction)-gate.p;
+    const V3 crossing=lerp(from,to,fraction);
+    if (speedway::onOval(c,gate)) return onBanking(gate,crossing);
+    const V3 delta=crossing-gate.p;
     const float aside=cross(forward,delta.xy());
-    return std::abs(aside)<reach && std::abs(delta.z+std::tan(gate.bank)*aside)<3.f;
+    return std::abs(aside)<reach(c,gate) && std::abs(delta.z+std::tan(gate.bank)*aside)<3.f;
 }
 
 // Columns of the starting grid, metres to either side of the middle.
@@ -659,10 +671,11 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
     // Everybody starts harder than they can keep up, as far as their car allows, and fades. The time stays the same.
     // So they are caught all the way to the line instead of right after GO.
     constexpr float Fade=.06f;
-    const auto run=[&](const Spec& car,float pace,int i) {return raceSeconds(c,car,rules,weather.wet,pace,place(i));};
-    // The levels are measured against the best that the player's own car can do, in a room against what all friends' cars can.
-    const Spec mine=race.event ? tuned(spec(race.pacer),race.even) : spec(model);
-    const auto own=[&](float pace) {return run(mine,pace,Race::Field-1);};
+    // The whole field plans against the same car it will drive with. Only
+    // the body, line, reaction, grid position and skill vary by opponent.
+    const Spec mine=race.performance();
+    const auto run=[&](float pace,int i) {return raceSeconds(c,mine,rules,weather.wet,pace,place(i));};
+    const auto own=[&](float pace) {return run(pace,Race::Field-1);};
     const float best=own(Race::Perfect),lost=bends(c,mine,rules,weather.wet);
     // In a room the host has already chosen.
     const auto entries=race.event || race.skill<=Race::Off ? std::vector<Model>{} : opponents(id,model,race.skill);
@@ -675,7 +688,7 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
         r.offset=lane(i);
         r.progress.distance=place(i);
         r.reaction=.08f+.05f*(4-race.skill)+.014f*((i*3+id)%8);
-        const auto drive=[&](float pace) {return run(spec(other),pace,i);};
+        const auto drive=[&](float pace) {return run(pace,i);};
         // The best never drive worse than at this pace in the player's own car.
         const float most=race.skill==4 ? own(1.02f*(1-.04f*float(i)/float(Race::Field-2))) : 1e9f;
         const float time=std::min(best*Race::par(race.skill,i,best,lost),most)-r.reaction;
@@ -859,7 +872,7 @@ void Game::raceStep(float dt) {
     const float last=driver.next>0 ? c.checkpoints[driver.next-1] : 0;
     const Hit gate=c.at(next);
     float fraction=0;
-    const bool pass=!player.overboard && !player.tumbling && crossed(gate,previous.p,player.p,reach(c,gate),fraction);
+    const bool pass=!player.overboard && !player.tumbling && crossed(c,gate,previous.p,player.p,fraction);
     if (pass) {
         const float clock=driver.passed=race.elapsed-(1-fraction)*dt;
         raceGate(clock);
@@ -875,7 +888,8 @@ void Game::raceStep(float dt) {
         float distance;
         const float station=projectDriver(c,player.p,std::min(last,driver.distance-lapStart)-45.f,next+25.f,distance);
         const Hit axis=c.at(station);
-        const bool missed=distance>reach(c,axis) || station>next+5.f;
+        const bool outside=speedway::onOval(c,axis) ? !onBanking(axis,player.p) : distance>reach(c,axis);
+        const bool missed=outside || station>next+5.f;
         race.missedTime=missed ? race.missedTime+dt : 0.f;
         race.offCourse=race.missedTime>.35f;
         if (!missed) driver.distance=lapStart+std::min(station,next-.001f);

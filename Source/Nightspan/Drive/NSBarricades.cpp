@@ -13,9 +13,9 @@ constexpr float Clear=.4f;    // From the line to a lamp post or kiosk behind it
 constexpr float Lap=.06f;     // It stands this much in front of a wall where the wall begins.
 constexpr float Relief=.3f;   // Posts and joints of a wall that need no barricade.
 
-// Concrete with or without lit chevrons, plastic full of water, or a steel fence. The variant of a footprint.
+// Concrete with or without lit chevrons, plastic full of water, or a steel rail. The variant of a footprint.
 enum Kind : std::uint8_t {Block,Leftward,Rightward,Water,Fence};
-constexpr std::array<V2,5> Sizes{{{4,1.07f},{4,1.07f},{4,1.07f},{3.66f,.81f},{2.5f,1.1f}}}; // Longest piece and height. Water barriers come in pairs, because only pieces over 2 m join.
+constexpr std::array<V2,5> Sizes{{{4,1.07f},{4,1.07f},{4,1.07f},{3.66f,.81f},{4,.75f}}}; // Longest piece and height. Water barriers come in pairs, because only pieces over 2 m join.
 constexpr float Depth=.3f;    // Of every piece for collisions, so that a car slides from one kind to the next.
 
 // Everything a car runs into near the course, by cells of sixteen metres.
@@ -49,7 +49,7 @@ public:
         });
     }
     // Metres from a point to the first wall between the two distances, or to what else stands there. Otherwise the far one.
-    float ahead(V3 from,V2 along,float low,float high,bool wall) const {
+    float ahead(V3 from,V2 along,float low,float high,bool wall,const Footprint** hit=nullptr) const {
         float first=high;
         int last=0;
         for (float t=low;t<high+.5f*Bin;t+=.5f*Bin) {
@@ -71,7 +71,10 @@ public:
                 };
                 slab(start.x,way.x,half.x);
                 slab(start.y,way.y,half.y);
-                if (enter<leave && leave>low) first=std::min(first,std::max(low,enter));
+                if (enter<leave && leave>low && enter<first) {
+                    first=std::max(low,enter);
+                    if (hit) *hit=&box.f;
+                }
             }
         }
         return first;
@@ -147,8 +150,9 @@ void buildBarricades(const City& city,Course& course) {
         auto& wall=stops[side>0];
         depth.resize(count);
         wall.resize(count);
+        std::vector<const Footprint*> fronts(count);
         for (int i=0;i<count;++i) {
-            depth[i]=walls.ahead(axis[i].p,right(unit(axis[i].tangent.xy()))*side,axis[i].halfWidth-.1f,rim[i]+Yard,true);
+            depth[i]=walls.ahead(axis[i].p,right(unit(axis[i].tangent.xy()))*side,axis[i].halfWidth-.1f,rim[i]+Yard,true,&fronts[i]);
             wall[i]=depth[i]<rim[i]+Yard;
         }
         const std::vector<float> face=depth;
@@ -206,6 +210,31 @@ void buildBarricades(const City& city,Course& course) {
                 const float least=inside ? rim[i] : outside || way>0 ? axis[i].halfWidth+.1f : 0.f;
                 depth[i]=std::min(depth[i],std::max(least,limit));
             }
+        }
+        // On a straight city block, let a solid building take the place of the rail.
+        // Return both ends to the same facade so the sidewalk never leads around a barrier.
+        const auto frontage=[&](int i) {
+            const Road& road=city.roads[axis[i].road];
+            return fronts[i] && fronts[i]->height>=2 && !corner[i] && road.deck==Deck::Ground &&
+                   (road.kind==Street::Local || road.kind==Street::Avenue);
+        };
+        const auto joins=[&](int i,int j) {
+            return frontage(i) && frontage(j) && axis[i].road==axis[j].road &&
+                   len2(fronts[i]->base-fronts[j]->base)<.001f && std::abs(face[i]-face[j])<Relief && !bend(i,j);
+        };
+        int origin=0;
+        if (course.circuit) while (origin<count && joins((origin+count-1)%count,origin)) ++origin;
+        for (int k=origin;k<origin+count;) {
+            int end=k+1;
+            while (end<origin+count && joins((end-1)%count,end%count)) ++end;
+            const int in=k%count,out=(end-1)%count;
+            const float lead=std::max(2.f,face[in]-depth[in]),tail=std::max(2.f,face[out]-depth[out]);
+            if ((end-k-1)*Step>=lead+tail+5.f) for (int j=k;j<end;++j) {
+                const int i=j%count;
+                const float t=std::min({1.f,(j-k)*Step/lead,(end-1-j)*Step/tail});
+                depth[i]=lerp(depth[i],face[i],t);
+            }
+            k=end;
         }
         // A wall closes the course itself. Barricades in front of it go on until they are flush with it.
         for (int i=0;i<count;++i) stands[i]=stands[i] || !wall[i] || depth[i]<face[i]-Relief;
@@ -294,11 +323,11 @@ void buildBarricades(const City& city,Course& course) {
 }
 
 void barricadeGeometry(Mesh& out,const City& city,std::span<const Footprint> pieces) {
-    constexpr Mat concrete{0xa9a79f,.86f,0,0,Surface::Concrete},board{0x14181d,.6f},metal=steel(0xa7afb5);
+    constexpr Mat concrete{0xa9a79f,.86f,0,0,Surface::Concrete},board{0x14181d,.6f};
     constexpr Mat amber=lit(0xffab1a,2.2f),orange{0xf0561a,.42f},white{0xe6e4dc,.42f},stripe=lit(0xfff1d8,.35f);
     for (const Footprint& piece:pieces) {
         // X points to the course, where the face is. The piece lies on the grade.
-        const float half=.5f*piece.size.y-.012f;
+        const float half=.5f*piece.size.y-(piece.variant==Fence ? 0.f : .012f);
         const V2 out2=dir(piece.yaw),along=right(out2);
         const auto ground=[&](float y) {
             V3 p=piece.base+V3{along*y,0};
@@ -332,17 +361,20 @@ void barricadeGeometry(Mesh& out,const City& city,std::span<const Footprint> pie
             break;
         }
         case Fence: {
-            for (float z:{.16f,.62f,1.07f}) g.box({0,0,z},{.045f,2*half,.05f},metal);
-            for (float end:{-1.f,1.f}) {
-                g.box({0,end*(half-.03f),.55f},{.05f,.05f,1.1f},metal);
-                g.box({0,end*(half-.32f),.025f},{.52f,.07f,.05f},metal);
+            // The two folds of the W-beam meet the collision face. Posts sit behind it.
+            constexpr Mat rail=steel(0x515a62,.48f),post=steel(0x353c42,.55f),reflector{0xffc46a,.24f};
+            const float h=piece.height,span=.5f*len(b-a);
+            const std::array<V2,8> outline{{{.025f,h-.32f},{.05f,h-.28f},{.05f,h-.22f},{.025f,h-.19f},
+                                            {.025f,h-.13f},{.05f,h-.10f},{.05f,h-.04f},{.025f,h}}};
+            extrude(outline,rail,-span,span);
+            g.quad({-.025f,-span,h-.32f},{-.025f,span,h-.32f},{.025f,span,h-.32f},{.025f,-span,h-.32f},rail);
+            const int count=span>1.f ? 2 : 1;
+            for (int i=0;i<count;++i) {
+                const float at=lerp(-span,span,(i+.5f)/count);
+                g.box({-.125f,at,.5f*(h-.06f)},{.15f,std::min(.11f,2*span),h-.06f},post);
             }
-            const int bars=int(2*half/.14f);
-            for (int i=1;i<bars;++i) {
-                const float at=lerp(-half,half,float(i)/float(bars));
-                for (float face:{-1.f,1.f})
-                    g.quad({.012f*face,at-.011f*face,.16f},{.012f*face,at+.011f*face,.16f},{.012f*face,at+.011f*face,1.07f},{.012f*face,at-.011f*face,1.07f},metal);
-            }
+            if (span>1.f)
+                g.quad({.031f,-.08f,h-.185f},{.031f,.08f,h-.185f},{.031f,.08f,h-.135f},{.031f,-.08f,h-.135f},reflector);
             break;
         }
         default: {

@@ -93,9 +93,10 @@ Sweep a 0.15 m sphere from the vehicle center at seat height to the desired lens
 Ease extension over 0.35 s and hide obstructing player meshes if the camera is forced inside the body.
 In chase, let every jump that a wall gives the lens run out as a glide, no closer than 0.075 m to anything solid.
 When a rider comes off, move on from the wheels of the motorcycle to the rider within 0.4 s, and stay above the water.
-Mount cockpit at each [vehicle's](../research/vehicles.md) authored eye point with 62° vertical coverage, keeping gauges, grips and fork movement visible.
-Move the eye forward 30 mm per g of braking and outward 20 mm per g of cornering, clamping each at 1 g and smoothing over 100 ms.
-Mount nose view 0.1 m ahead of the foremost bodywork at 0.65 m static height, following chassis pitch with a level roll and 56° vertical coverage.
+Mount the cockpit camera 30 mm above and 30 mm ahead of each [car's](../research/vehicles.md) authored eye point with 62° vertical coverage.
+On motorcycles raise the eye by 60 mm and allow room for the grips as the bike leans.
+Move the eye outward 20 mm per g of cornering, clamped at 1 g.
+Mount nose view 0.1 m ahead of the foremost bodywork at eye height clamped to 0.95–1.10 m, looking down 2.5° from chassis pitch with a level roll and 56° vertical coverage.
 Turn the view by 0.12° per count of the mouse, or by the right stick at up to 225°/s sideways and 135°/s up and down, half of it cubic and with less up and down the more sideways the stick is.
 Go all the way round in chase, up to 100° to each side in other views and up to 35° up and down.
 Turn back 0.6 s after the stick is let go, over 0.8 s in chase and 0.3 s in other views, and 1.5 s after the mouse in chase, canceling on fresh input.

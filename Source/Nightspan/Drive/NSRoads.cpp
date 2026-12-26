@@ -584,6 +584,23 @@ static void bypass(City& city) {
     section({{-2600,-770},{-2600,-1450},{-1750,-1450}},"WRoff","B.NW");
 }
 
+static void diamondRamp(City& city, std::string_view name, V2 center, V2 along,
+                        bool exit, float (*elevation)(float)) {
+    V2 fork = center+along*(exit ? -350.f : 350.f);
+    std::vector<V3> path;
+    for (int i=0; i<=175; ++i) {
+        float s = float(2*i);
+        // Align to the outer lane inside the shared paved fork. At 75 m
+        // the ramp's inside shoulder has cleared the expressway edge.
+        float outer = (1 + 0.8f + 1.5f*3.66f)*smooth(0,48,s);
+        float offset = lerp(outer,75.f,smooth(0,350,s));
+        V2 point = lerp(fork,center,s/350)+right(along)*offset;
+        path.emplace_back(point,elevation(s));
+    }
+    if (!exit) std::reverse(path.begin(),path.end());
+    addRoad(city,name,Street::Ramp,Deck::Viaduct,std::move(path));
+}
+
 // Opposite exits and entries share a mainline node. Keep each full ramp ID on its
 // directional edge, even where the junction itself is named for a bridge abutment.
 void diamond(City& city, std::string_view id, V2 center, V2 axis, float (*elevation)(float)) {
@@ -596,21 +613,8 @@ void diamond(City& city, std::string_view id, V2 center, V2 axis, float (*elevat
         float distance = axis.x == 0 ? terminal.x-center.x+75 : 1020-terminal.y;
         if (id == "I") distance = 1425-terminal.y;
         greenWave(node,distance);
-        for (bool exit : {true,false}) {
-            V2 fork = center+along*(exit ? -350.f : 350.f);
-            std::vector<V3> path;
-            for (int i=0; i<=175; ++i) {
-                float s = float(2*i);
-                // Align to the outer lane inside the shared paved fork. At 75 m
-                // the ramp's inside shoulder has cleared the expressway edge.
-                float outer = (1 + 0.8f + 1.5f*3.66f)*smooth(0,48,s);
-                float offset = lerp(outer,75.f,smooth(0,350,s));
-                V2 point = lerp(fork,center,s/350)+across*offset;
-                path.emplace_back(point,elevation(s));
-            }
-            if (!exit) std::reverse(path.begin(),path.end());
-            addRoad(city,arm+(exit ? "off" : "on"),Street::Ramp,Deck::Viaduct,std::move(path));
-        }
+        diamondRamp(city,arm+"off",center,along,true,elevation);
+        diamondRamp(city,arm+"on",center,along,false,elevation);
     }
 }
 
@@ -1173,6 +1177,39 @@ static void glazeLift(City& city) {
     addRoad(city,"Glaze Lift",Street::Avenue,Deck::Viaduct,std::move(path)).limit = 95/3.6f;
 }
 
+static void mintInterchange(City& city) {
+    constexpr V3 fork{-1520,-818,23}, exit{-1900,-838,6}, entry{-1900,-798,6};
+    splitStreet(city,fork);
+    greenWave(splitStreet(city,exit,true),0);
+    greenWave(splitStreet(city,entry,true),0);
+
+    // Keep the fork level until the decks separate, then clear Crest Road
+    // before flattening out for the last 30 metres at the lights.
+    for (bool entering : {false,true}) {
+        V3 landing = entering ? entry : exit;
+        auto path = rampFork(fork,{-1,0},fork.y-landing.y,36);
+        straightTo(path,{landing.xy(),fork.z});
+        float length = float(horizontalLength(path));
+        liftPath(path,[=](float s) {
+            return (landing.z-fork.z)*gradeFraction(s-90,length-120,42);
+        });
+        path.back() = landing;
+        if (entering) std::reverse(path.begin(),path.end());
+        addRoad(city,entering ? "Transbay Entry" : "Mint Street Exit",
+                Street::Ramp,Deck::Viaduct,std::move(path));
+    }
+}
+
+static void stationInterchange(City& city) {
+    // Keep the original Station Road start and both race finishes together.
+    splitStreet(city,{550,-1450,16},true);
+    greenWave(splitStreet(city,{900,-1375,6},true),0);
+    greenWave(splitStreet(city,{900,-1525,6},true),0);
+    auto elevation = [](float s) { return 16-10*smooth(75,350,s); };
+    diamondRamp(city,"Station Road Exit",{900,-1450},{1,0},true,elevation);
+    diamondRamp(city,"Sable Entry",{900,-1450},{-1,0},false,elevation);
+}
+
 void buildRoads(City& city) {
     city.roads.clear();
     city.nodes.clear();
@@ -1212,6 +1249,8 @@ void buildRoads(City& city) {
     glazeLift(city);
     skyportRoads(city);
     speedwayRoads(city);
+    mintInterchange(city);
+    stationInterchange(city);
 }
 
 } // namespace night

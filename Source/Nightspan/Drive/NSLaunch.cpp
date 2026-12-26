@@ -8,92 +8,121 @@ constexpr Mat shadow{0x18232c,.64f,.26f,0,Surface::Metal};
 constexpr Mat zinc=steel(0x9eafb0,.42f);
 constexpr Mat stop=lit(0xff482e,3.2f);
 constexpr float flange=.24f;
+constexpr Mat cyan=lit(0x75e6ff,2.9f);
 
 bool owns(const Cell& cell,V2 p) {
     return cellCoord(p.x)==cell.x && cellCoord(p.y)==cell.y;
 }
 
-// Paint only the quay itself, never a street, a raised walk or a service deck.
-bool openPaving(const City& city,V2 p) {
-    const float ground=city.landHeight(p);
-    if (ground<Shelf || ground>Shelf+.2f) return false;
-    float deck;
-    if (city.transferHeight({p,Shelf+.5f},deck)) return false;
-    const Hit road=city.sample({p,6});
-    return !road.valid() || std::abs(road.groundZ-6)>1 || road.distance>city.roads[road.road].edgeRadius();
+template<class Point>
+void chevron(Geo g,Point p,float s,float wing,float sweep,float stroke,Mat m) {
+    const V3 a=p(s+sweep,0),b=p(s+sweep+stroke,0);
+    g.quad(p(s,-wing),p(s+stroke,-wing),b,a,m);
+    g.quad(a,b,p(s+stroke,wing),p(s,wing),m);
 }
 
-// Flush edge lights and arrows lead from the start of the run-up to the toe.
-// Amber is reserved for the powered stretch. Every ramp keeps the same rhythm.
+// Meet the actual back of the sidewalk, including the curved panels on Capstan Road.
+// Each curb owns its part of the taper from the driveway to the full runway width.
+void streetApproach(Geo g,const City& city,const Cell& cell,const Jump& j,float from) {
+    constexpr Mat bed{0x77818b,.52f,0,0,Surface::Asphalt};
+    const float half=j.width*.5f+.6f;
+    auto pave=[&](V2 a,V2 b,V2 c,V2 d) {
+        const auto point=[&](V2 v){return V3{v,city.landHeight(v)+.008f};};
+        const auto uv=[&](V2 v){return (v-j.toe.xy())*.25f;};
+        g.panel(point(a),point(b),point(c),point(d),bed,uv(a),uv(b),uv(c),uv(d));
+    };
+    for (float b=0;b>from;b-=8) {
+        const float a=std::max(b-8,from);
+        if (owns(cell,j.at(.5f*(a+b)).xy()))
+            pave(j.at(a,-half).xy(),j.at(b,-half).xy(),j.at(b,half).xy(),j.at(a,half).xy());
+    }
+    if (len2(cellCenter(cell.x,cell.y)-j.entrance)>CellSize*CellSize) return;
+    const Hit h=city.sample({j.entrance,6},j.road);
+    if (h.road!=j.road) return;
+    const float side=cross(h.tangent.xy(),j.direction)<0 ? -1.f : 1.f;
+    const auto& cuts=city.roads[j.road].driveways;
+    const auto cut=std::find_if(cuts.begin(),cuts.end(),[&](const Road::Driveway& d) {
+        return d.side==side && std::abs(d.s-h.s)<.01f;
+    });
+    if (cut==cuts.end()) return;
+    const float mouth=cut->width*.5f;
+    const V2 out=right(unit(h.tangent.xy()))*side;
+    const V2 across=right(out),edge=h.p.xy()+out*h.halfWidth;
+    for (const Curb& curb:cell.curbs) {
+        if (!curb.driveway) continue;
+        const V2 a=curb.a.xy(),b=curb.b.xy();
+        const float u=dot(a-edge,across),v=dot(b-edge,across);
+        // The walk runs with traffic on its left, opposite the runway cross-axis.
+        if (u<=v || u<=-mouth || v>=mouth) continue;
+        if (len2(lerp(a,b,sat(u/(u-v)))-edge)>(mouth+1)*(mouth+1)) continue;
+        const V2 backA=curb.backA.xy()+curb.runA,backB=curb.backB.xy()+curb.runB;
+        const auto walk=[&](float y){return lerp(backA,backB,(u-y)/(u-v));};
+        const auto strip=[&](float y){return j.at(from,y*half/mouth).xy();};
+        const float left=std::max(-mouth,v),rightEdge=std::min(mouth,u);
+        pave(walk(left),strip(left),strip(rightEdge),walk(rightEdge));
+
+        // One head follows the turn. Short mouths share the first straight arrow.
+        if (left>0 || rightEdge<=0) continue;
+        const V2 turn=strip(0)-walk(0);
+        const float run=len(turn);
+        if (run<5) continue;
+        const auto mark=[&](float s,float y) {
+            const V2 at=walk(0)+turn*(s/run)+lerp(across,right(j.direction),s/run)*y;
+            return V3{at,city.landHeight(at)+.018f};
+        };
+        chevron(g,mark,.5f*(run-3),1.85f,2.2f,.8f,cyan);
+    }
+}
+
+// Bridge approaches already have pavement. Keep their boost marks at deck height.
 void runwayMarks(Geo g,const City& city,const Cell& cell,const Jump& j) {
-    // The transfers have finished decks, so they take only the boost marks.
-    const bool transfer=j.landing.length<=0,powered=j.boost>0;
-    if (transfer && !powered) return;
-    const V2 across=right(j.direction),toCell=cellCenter(cell.x,cell.y)-j.toe.xy();
-    if (std::abs(cross(j.direction,toCell))>CellSize) return;
-    const auto axis=[&](float s){return j.toe.xy()+j.direction*s;};
+    const bool street=j.toe.z==Shelf,powered=j.boost>0;
+    if (!street && !powered) return;
+    const V2 toCell=cellCenter(cell.x,cell.y)-j.toe.xy();
+    const float along=dot(toCell,j.direction);
+    if (std::abs(cross(j.direction,toCell))>CellSize || along>CellSize || along<-j.runup-CellSize) return;
     const auto p=[&](float s,float y) {
-        const V2 at=axis(s)+across*y;
+        const V2 at=j.at(s,y).xy();
         float lo,hi,z,slope;
-        if (!j.extension(city,s,lo,hi,z,slope)) z=transfer ? Shelf : city.landHeight(at);
+        if (street) z=city.landHeight(at);
+        else if (!j.extension(city,s,lo,hi,z,slope)) z=j.toe.z;
         return V3{at,z+.018f};
     };
     const float half=j.width*.5f,edge=half-.22f;
-    const auto open=[&](float a,float b) {
-        if (!owns(cell,axis((a+b)*.5f))) return false;
-        if (transfer || a>j.length) return true;
-        for (float s:{a,(a+b)*.5f,b})
-            for (float y:{-half,0.f,half})
-                if (!openPaving(city,axis(s)+across*y)) return false;
-        return true;
-    };
+    const auto mine=[&](float a,float b){return owns(cell,j.at((a+b)*.5f).xy());};
     const auto bar=[&](float a,float b,float y,float width,Mat m) {
         const float r=width*.5f;
         g.quad(p(a,y-r),p(b,y-r),p(b,y+r),p(a,y+r),m);
     };
     const float wing=edge-.38f,sweep=std::min(5.f,wing*1.4f);
     const auto arrow=[&](float s,float stroke,Mat m) {
-        if (!open(s,s+sweep+stroke)) return;
-        const V3 a=p(s+sweep,0),b=p(s+sweep+stroke,0);
-        g.quad(p(s,-wing),p(s+stroke,-wing),b,a,m);
-        g.quad(a,b,p(s+stroke,wing),p(s,wing),m);
+        if (!mine(s,s+sweep+stroke)) return;
+        chevron(g,p,s,wing,sweep,stroke,m);
     };
-
-    // One paved strip on grass and quay alike.
-    if (!transfer) {
-        constexpr Mat bed{0x77818b,.52f,0,0,Surface::Asphalt};
-        constexpr float piece=8;
-        for (float b=0;b>-j.runup;b-=piece) {
-            const float a=std::max(b-piece,-j.runup),y=half+.6f;
-            if (open(a,b)) g.quad(p(a,-y)-Up*.01f,p(b,-y)-Up*.01f,p(b,y)-Up*.01f,p(a,y)-Up*.01f,bed,{(b-a)/5,2*y/5});
-        }
-    }
 
     constexpr float start=Jump::powerStart,finish=Jump::powerEnd;
     if (powered) {
         constexpr Mat amber=lit(0xff990f,3.8f);
         for (int i=0;i<6;++i) {
             const float a=lerp(start,finish,i/6.f),b=lerp(start,finish,(i+1)/6.f);
-            if (!open(a,b)) continue;
+            if (!mine(a,b)) continue;
             for (float side:{-1.f,1.f}) bar(a,b,side*edge,.20f,amber);
         }
         for (float s:{-42.f,-29.f,-16.f}) arrow(s,1.35f,amber);
     }
-    if (transfer) return;
+    if (!street) return;
 
-    constexpr Mat cyan=lit(0x75e6ff,2.9f);
+    // Leave the first two metres for the taper even when the start sits on the walk.
+    const float from=2-j.runup;
+    streetApproach(g,city,cell,j,from);
     constexpr Mat white{0xffefd0,.44f,.04f,.58f};
-    constexpr float dash=4,pitch=12;
-    const float from=-std::min(j.runup,260.f); // Long enough to line up, however far away the street is.
-    for (float b=powered ? start-8 : finish;b-dash>=from;b-=pitch) {
-        if (!open(b-dash,b)) continue;
-        for (float side:{-1.f,1.f}) bar(b-dash,b,side*(half-.07f),.20f,cyan);
+    const float until=powered ? start : finish;
+    for (float b=until-4;b-4>=from;b-=12) {
+        if (!mine(b-4,b)) continue;
+        for (float side:{-1.f,1.f}) bar(b-4,b,side*edge,.20f,cyan);
     }
-    // Three bright heads open the run-up, answering the amber three at its end.
-    for (float s:{0.f,13.f,26.f}) arrow(from+s,1.35f,cyan);
-    for (float s=powered ? -102.f : -42.f;s>from+42;s-=60) arrow(s,.8f,white);
-    // On the deck they point to the way down.
-    for (float s:{-60.f,-34.f,-8.f,20.f,46.f}) arrow(j.length+j.landing.end()-j.landing.down+s,1.35f,white);
+    for (float s=from+1;s<from+30 && s+sweep+2<until;s+=13) arrow(s,1.35f,cyan);
+    for (float s=until-52;s>from+42;s-=60) arrow(s,.8f,white);
 }
 
 // Chord error on the parabolic lead is grade * step^2 / (8 * lead).
@@ -251,20 +280,6 @@ void endGate(Geo g,const Jump& j,Mat enamel,int detail) {
     g.text({x+.13f,0,h-.57f},{0,-1,0},Up,j.name,.31f,lit(0xfff3d6,.56f));
     for (float z=.23f;z<h-1.04f;z+=.29f)
         g.box({x+.021f,0,z},{.055f,2*w-.85f,.09f},girder);
-
-    // Lantern's six-foot flood line, a chipped lift square from a Kiln
-    // fish van, and the brass laundry ticket at the Northline depot.
-    if (&j==&Jumps[0]) {
-        plate(.054f,0,1.829f,2*w-.95f,.104f,{0x308ddb,.49f,.12f,.24f});
-    } else if (&j==&Jumps[1]) {
-        const V3 a{x+.055f,.95f,1.28f},u{0,.43f,0},v=Up*.43f;
-        const Mat paint{0xf6efe3,.47f,0,.31f,Surface::Marking};
-        g.quad(a,a+u,a+u+v,a+v+u*.29f,paint);
-        g.tri(a,a+v+u*.29f,a+v*.73f,paint);
-    } else if (&j==&Jumps[2]) {
-        plate(.055f,0,1.5f,.78f,.39f,steel(0xd1a16a,.38f));
-        g.text({x+.063f,0,1.5f},{0,-1,0},Up,"814",.28f,shadow);
-    }
 }
 
 void launchFrame(Geo g,const Jump& j,Mat enamel,Mat lens,int detail) {
@@ -310,143 +325,21 @@ void launchFrame(Geo g,const Jump& j,Mat enamel,Mat lens,int detail) {
     endGate(g,j,enamel,detail);
 }
 
-// Landings. Local X runs from the toe and Z from its height, so a panel and its solids share one frame.
-constexpr float deckGuard=.85f,deckWall=.3f; // Height and thickness of the walls beside a deck.
-constexpr float passable=3.f;                // Lower than this, the space below a deck is closed.
-
-float deckTop(const Jump& j,float s) {
-    constexpr float inset=.002f; // Rounding at either end must not miss the deck.
-    float z=0,slope;
-    j.deck(clamp(s,j.length+j.landing.from+inset,j.length+j.landing.end()-inset),z,slope);
-    return z-j.toe.z;
-}
-
-// Every detail cuts a deck at the same stations. Each panel belongs to the tile under its middle.
-template<class Emit> void deckPanels(const Jump& j,Emit emit) {
-    const Landing& to=j.landing;
-    float s=j.length+to.from;
-    for (const auto& [run,pitch]:{V2{to.ease,3},V2{to.length,8},V2{to.down,3}}) {
-        const int n=int(std::ceil(run/pitch));
-        for (int i=0;i<n;++i) emit(s+run*i/n,s+run*(i+1)/n);
-        s+=run;
-    }
-}
-
-// The running surface, its walls and everything under the slab down to a closed foot.
-void deckPanel(Geo g,const City& city,const Jump& j,float a,float b,const DeckPaint& paint,int detail) {
-    const Landing& to=j.landing;
-    const float half=.5f*to.width,inner=half-deckWall,near=j.length+to.from,far=j.length+to.end();
-    const float za=deckTop(j,a),zb=deckTop(j,b),low=std::min(za,zb);
-    const auto ground=[&](float s) {
-        const V2 at=j.toe.xy()+j.direction*s;
-        return city.landHeight(at)-j.toe.z;
-    };
-    const bool closed=low-Landing::slab-std::max(ground(a),ground(b))<passable;
-    const bool foot=b>j.length+to.from+to.ease+to.length;
-    if (g.mesh.layout) {
-        for (float side:{-1.f,1.f}) {
-            const float base=closed && foot ? -.3f : low-.1f;
-            g.fixture({b-a,deckWall},std::max(za,zb)+deckGuard-base,{.5f*(a+b),side*(half-.5f*deckWall),base});
-        }
-        return;
-    }
-    const auto strip=[&](float left,float rightEdge,float lift,Mat m) {
-        g.panel({a,left,za+lift},{b,left,zb+lift},{b,rightEdge,zb+lift},{a,rightEdge,za+lift},m,
-                V2{a,left}*.25f,V2{b,left}*.25f,V2{b,rightEdge}*.25f,V2{a,rightEdge}*.25f);
-    };
-    strip(-inner,inner,0,paint.road);
-    if (detail<2) for (float side:{-1.f,1.f}) {
-        const float y=side*(inner-.35f);
-        strip(y-.09f,y+.09f,.012f,paint.glow);
-    }
-    const float da=closed && foot ? za+.4f : Landing::slab,db=closed && foot ? zb+.4f : Landing::slab;
-    for (float side:{-1.f,1.f}) {
-        const float outer=side*half,wall=side*inner;
-        const auto sheet=[&](float y,bool outward,float lowA,float highA,float lowB,float highB,Mat m) {
-            const V3 p{a,y,lowA},q{b,y,lowB},r{b,y,highB},t{a,y,highA};
-            if (outward==(side>0)) g.quad(q,p,t,r,m,{(b-a)/3,1});
-            else g.quad(p,q,r,t,m,{(b-a)/3,1});
-        };
-        sheet(outer,true,za-da,za+deckGuard,zb-db,zb+deckGuard,paint.shell);
-        sheet(wall,false,za,za+deckGuard,zb,zb+deckGuard,paint.trim);
-        g.quad({a,std::min(outer,wall),za+deckGuard},{b,std::min(outer,wall),zb+deckGuard},
-               {b,std::max(outer,wall),zb+deckGuard},{a,std::max(outer,wall),za+deckGuard},paint.trim);
-        if (detail<2) {
-            const float y=outer+side*.02f;
-            sheet(y,true,za-.16f,za+.02f,zb-.16f,zb+.02f,paint.glow);
-        }
-    }
-    if (!closed || !foot)
-        g.quad({a,half,za-Landing::slab},{b,half,zb-Landing::slab},{b,-half,zb-Landing::slab},{a,-half,za-Landing::slab},paint.soffit);
-    if (a==near) g.quad({a,half,za-Landing::slab},{a,-half,za-Landing::slab},{a,-half,za},{a,half,za},paint.glow);
-    if (b==far && to.down<=0) g.quad({b,-half,zb-Landing::slab},{b,half,zb-Landing::slab},{b,half,zb},{b,-half,zb},paint.shell);
-}
-
-// A pair of legs and their crossbeam. Never on a street, and only where the slab leaves room below it.
-void deckLegs(Geo g,const City& city,const Jump& j,float s,const DeckPaint& paint,int detail) {
-    const float under=deckTop(j,s)-Landing::slab,y=.36f*j.landing.width;
-    const auto free=[&](float side) {
-        const V2 at=j.toe.xy()+j.direction*s+right(j.direction)*side*y;
-        const Hit road=city.sample({at,6});
-        return !road.valid() || road.distance>city.roads[road.road].edgeRadius()+1.2f;
-    };
-    if (!free(-1) || !free(1)) return;
-    solidBox(g,{s,0,under-.45f},{1.2f,2*y+1.6f,.9f},paint.trim);
-    for (float side:{-1.f,1.f}) {
-        const V2 at=j.toe.xy()+j.direction*s+right(j.direction)*side*y;
-        const float base=std::max(-2.f,city.landHeight(at))-j.toe.z-.2f;
-        solidBox(g,{s,side*y,.5f*(base+under-.9f)},{1.f,1.f,under-.9f-base},paint.shell);
-        if (!g.mesh.layout && detail<2) g.box({s,side*y,base+.8f},{1.5f,1.5f,1.6f},paint.soffit);
-    }
-}
-
-void landingGeometry(Tile& out,const City& city,const Cell& cell,const Jump& j,RGB color,int detail) {
-    const Landing& to=j.landing;
-    const V2 middle=cellCenter(cell.x,cell.y)-j.toe.xy();
-    const float along=dot(middle,j.direction);
-    if (std::abs(cross(j.direction,middle))>CellSize || along<j.length+to.from-CellSize || along>j.length+to.end()+CellSize) return;
-    const DeckPaint paint=westPaint(j,{{0x77818b,.44f,0,0,Surface::Asphalt},{0x39464f,.5f,.38f,0,Surface::Metal},shadow,
-                                       {tint(color,.8f),.48f,.37f,.05f,Surface::Metal},lit(color,2.4f)});
-    Geo g{out.mesh,{j.toe,{j.direction,0},{right(j.direction),0},Up}};
-    const auto mine=[&](float s) {return owns(cell,j.toe.xy()+j.direction*s);};
-    deckPanels(j,[&](float a,float b) {if (mine(.5f*(a+b))) deckPanel(g,city,j,a,b,paint,detail);});
-    const float near=j.length+to.from,far=j.length+to.end();
-    westLanding(g,city,cell,j,detail);
-    const float carried=to.style>=10 && to.style<30 ? eastLanding(g,city,cell,j,detail) : 0;
-    // Legs every 22 m, up to a wall that closes the wedge below the slope.
-    for (int i=1;near+2*i<far;++i) {
-        const float s=near+2*i,under=deckTop(j,s)-Landing::slab;
-        const float ground=std::max(-2.f,city.landHeight(j.toe.xy()+j.direction*s))-j.toe.z;
-        if (under-ground<passable) {
-            if (mine(s)) solidBox(g,{s,0,.5f*(under+ground)-.1f},{.3f,to.width-.1f,under-ground+.2f},paint.shell);
-            break;
-        }
-        if (i%11==1 && mine(s) && s>carried && (s>far-to.down || !westCarries(j))) deckLegs(g,city,j,s,paint,detail);
-    }
-}
-
 } // namespace
 
 void launchGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
-    constexpr RGB colors[]{0xe4a141,0x38bfae,0x56a8e2,0xfb7848,0xf38c48,0x4ad5cc,0xbcb0ef,0xf8bc62,0x56a8e2};
-    for (const Jump& j:Jumps)
-        if (j.landing.length>0) landingGeometry(out,city,cell,j,colors[int(zoneAt(j.toe.xy()))],detail);
     if (out.mesh.layout) return;
     Geo g{out.mesh};
     for (const Jump& j:Jumps) {
         runwayMarks(g,city,cell,j);
         // Keep a wedge and its cladding together when the lead crosses a grid line.
         if (!owns(cell,j.marker())) continue;
-        const bool quay=&j==&Jumps[0],kiln=&j==&Jumps[1],depot=&j==&Jumps[2];
-        const Mat enamel{quay ? 0x316787u : kiln ? 0xb65429u : depot ? 0x386457u : 0x394551u,
-                         quay ? .60f : .4f,.36f,.09f,Surface::Metal};
-        const Mat tread{quay ? 0x89939bu : kiln ? 0x918882u : 0x77818bu,.44f,0,0,Surface::Asphalt};
-        const Mat lens=lit(quay ? 0x5be8ffu : kiln ? 0xffac3fu : depot ? 0x88ffd2u : 0xaeeeffu,2.9f);
+        constexpr Mat enamel{0x394551,.4f,.36f,.09f,Surface::Metal};
+        constexpr Mat tread{0x77818b,.44f,0,0,Surface::Asphalt};
+        constexpr Mat lens=lit(0xaeeeff,2.9f);
         const Frame base{j.toe,{j.direction,0},{right(j.direction),0},Up};
-        // A ramp wears the colors of the place it leads to.
-        const DeckPaint paint=westPaint(j,{tread,enamel,{},{},lens});
-        runningPlate(g,j,detail,paint.glow,paint.road);
-        launchFrame(g.local(base),j,paint.shell,paint.glow,detail);
+        runningPlate(g,j,detail,lens,tread);
+        launchFrame(g.local(base),j,enamel,lens,detail);
     }
 }
 

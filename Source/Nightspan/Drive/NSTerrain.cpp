@@ -1733,6 +1733,11 @@ bool Cell::onPromenade(V2 point) const {
 
 float City::landHeight(V2 point,V2* slope) const {
     if (slope) *slope={};
+    if (const auto* park=stuntParkAt(point)) {
+        const V2 local=point-park->center;
+        if (slope) *slope=park->slope(local);
+        return Shelf+park->rise(local);
+    }
     constexpr float absent=-10.f;
     for (const Garage& room:Garages) if (len2(point-room.pad.p.xy())<300 && room.floor(point)) return room.pad.p.z;
     if (waterAt(point)) return absent;

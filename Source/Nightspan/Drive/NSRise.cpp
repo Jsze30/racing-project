@@ -2,7 +2,7 @@
 
 namespace night {
 namespace {
-constexpr auto& lantern=Jumps[28];
+constexpr auto& lantern=Jumps[1];
 constexpr float landing=94,merge=300,endRise=570;
 constexpr Mat riseAsphalt{0x9da3af,.39f,0,0,Surface::Asphalt};
 constexpr Mat riseConcrete=laid(Cover::Cast,0xa8a297,.76f);

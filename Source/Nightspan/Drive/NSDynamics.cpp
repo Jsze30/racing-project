@@ -437,9 +437,9 @@ static TirePatch suspension(Vehicle& v, const Spec& s, const City& city, int i, 
     const float rebound = preload * smooth(-.5f * droop, -droop, w.travel);
     w.load = std::max(0.f, mass * Gravity + stiffness * (w.travel + 200.f * stop * stop)
                           + damping * rate - rebound);
-    // The Speedway's banking can lift a fast car harder than its springs push. The frame takes the rest of the blow and
+    // Banking and jump faces can lift a fast car harder than its springs push. The frame takes the rest of the blow and
     // gives nothing back, or the car would sink into the road and fly out again.
-    if (compression > .119f && contact.y > CityEdge && zoneAt(contact.xy()) == Zone::Speedway) {
+    if (compression > .119f && ((contact.y > CityEdge && zoneAt(contact.xy()) == Zone::Speedway) || stuntParkAt(spot))) {
         const float climbing = dot(slope, v.velocity.xy() + right(contact.xy() - v.p.xy()) * v.yawRate);
         const float rising = v.velocity.z + v.heaveRate + x * std::cos(v.pitch) * v.pitchRate
                            - (s.bike ? 0.f : y * std::cos(v.roll) * v.rollRate);
@@ -1621,11 +1621,9 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
         std::min(staticBrake, mu * totalLoad) > len(force.xy());
     // The induction strips add thrust along the chassis only while a
     // loaded vehicle is driving into the launch. They never cap its speed.
-    // One that leads to a deck also carries a rolling car. Only the brakes hold it back.
     if (totalLoad>.3f*s.mass*Gravity && velocity.x>=0) {
         for (const Jump& jump:Jumps) {
-            const float pull=jump.landing.length>0 ? v.brakeDemand==0 && !controls.handbrake ? 1.f : 0.f :
-                             v.braking ? 0.f : controls.throttle;
+            const float pull=v.braking ? 0.f : controls.throttle;
             if (pull<=0 || jump.boost<=velocity.x) continue;
             const V2 delta=v.p.xy()-jump.toe.xy();
             const float station=dot(delta,jump.direction);

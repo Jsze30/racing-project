@@ -242,7 +242,7 @@ void buildCourses(City& city) {
     trace(city,Zone::Kiln,"Black Clay","The brick crews ran wet clay up from the channel. The last cart home swept the kiln.",
           4,1,720,720,-1,{-338,-342,-345,348,340,193,201,-194,309,212,311,313});
     trace(city,Zone::Northline,"Dry Room Key","The night clerk sends one spare key across the bay before the Crown hotel fills.",
-          4,1,120,120,90,{326,327,244,306,307,-51,52,60,62,237,-335,-336,-334,-226,-25,-23,24,-34,-32});
+          4,1,120,120,90,{326,327,244,306,307,-51,52,60,62,237,-335,-336,-477,-334,-226,-25,-23,24,-34,-32});
     trace(city,Zone::Kiln,"Over the Blue Band","Cross high above the flood line, then bring the catch in by the market's upper lane.",
           2,1,4020,4020,1300,{353,-371,-360,364,357,356,406,-316,-322,185,377});
     trace(city,Zone::Helix,"Seven Dry Days","Helix crews race to the Exchange and back to check Crown's seven days of backup power.",

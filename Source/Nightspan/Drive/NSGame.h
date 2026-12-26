@@ -18,10 +18,12 @@ enum class Action : std::uint8_t {
     SetRoute, ClearRoute, Areas, EnterRace, StartRace, CallFriends, RestartRace, ExitRace, MapJump, MapRace, EnterChase, Settings, PairPhone,
     NextLevel, NextRace,
     PlayTogether, HostRoom, EnterCode, EraseCode, PasteCode, JoinRoom, CopyCode, LeaveRoom, FriendArrows, MapFriend, JoinEvent, InviteFriends, MapGarage,
-    Handbrake, Nitro, LookBack, Reset, ShowPhoto
+    Handbrake, Nitro, LookBack, Reset, ShowPhoto, MapPark
 };
-// The icons of the city atlas: a course, a ramp, a friend or a garage by its index.
-constexpr bool mapEvent(Action kind) {return kind==Action::MapRace || kind==Action::MapJump || kind==Action::MapFriend || kind==Action::MapGarage;}
+// Atlas icons carry the index of the place or friend they represent.
+constexpr bool mapEvent(Action kind) {
+    return kind==Action::MapRace || kind==Action::MapJump || kind==Action::MapPark || kind==Action::MapFriend || kind==Action::MapGarage;
+}
 constexpr float GarageWidth=348.f, RaceWidth=400.f, ResultHead=112.f;
 constexpr float garageInset(float width) { return .04f*width; }
 constexpr int GarageShortcuts = int(Action::Pick9) - int(Action::Pick1) + 1;
@@ -180,7 +182,7 @@ struct Room {
     static constexpr bool StreetCars=true; // False keeps the streets empty while friends are here.
     static constexpr std::uint8_t Everyone=255;
     static constexpr double Notice=30; // Seconds that the word of a running race stays on the road.
-    static constexpr std::uint32_t Version=9; // Raise whenever a message, a road or a course changes. Only equal versions meet.
+    static constexpr std::uint32_t Version=10; // Raise whenever a message, a road or a course changes. Only equal versions meet.
     static constexpr std::string_view Alphabet="346789ACDEFGHJKMNPQRTUVWXY"; // Codes leave out what is easily misread.
     static constexpr std::uint16_t Silent=65535; // The ping of a friend who has stopped answering.
     // One per seat, clear of the yellow, coral and cyan the instruments already use.
@@ -466,6 +468,8 @@ struct Race {
     int paint=-1; // Of the choice, for this event alone. Below zero it is the one from the garage.
     bool active=false,offCourse=false;
     Model pacer=Model::Kestrel; // The quickest car of all friends in an event.
+    // One limit for the computer field, from qualifying pace through the last nitro burn.
+    Spec performance()const{return event ? tuned(spec(pacer),even) : spec(choice);}
     static constexpr float Split=2.8f; // How long a split or a lap time stays in view.
     float elapsed=0,lapStart=0,splitTime=0,missedTime=0;
     struct { bool down=false; float rest=0,at=-1.e3f; } start{}; // The gas before GO: how long it was up, and when it went down.
@@ -477,11 +481,10 @@ struct Race {
     // Both cars start on the same line. The runner leaves first, and the
     // clock only starts once the hunter may go.
     static constexpr float Intro=3.8f,Swing=2.f,Leave=.55f,Results=2.8f;
-    static constexpr std::array<std::uint8_t,4> Heads{3,5,10,15};
+    static constexpr std::array<std::uint8_t,5> Heads{1,3,5,10,15};
     static constexpr std::uint8_t FriendHead=5; // The usual one with friends.
     float head=0; // Seconds the runner leaves earlier, as chosen. Zero for the usual.
-    float usualHead()const; // Depends on the level against the computer.
-    std::set<float> heads()const {std::set<float> all(Heads.begin(),Heads.end()); all.insert(usualHead()); return all;} // To choose from.
+    float usualHead()const; // The runner gets the same lead in either role.
     float headStart()const{return !tag() ? 0.f : waited+(head>0 ? head : usualHead());}
     static constexpr float Grace=3; // Seconds a hunter of the computer waits at most for a player who still stands on the line. Caught within as many more is no result.
     float waited=0; // How long it did.
@@ -764,10 +767,17 @@ struct Game {
     bool inMap() const {return screen==Screen::Atlas || screen==Screen::Routes;}
     bool movingPin() const { return inMap() && selection == Navigation::Custom; }
     const Destination* mapGoal() const;
+    bool mapRouteSelected() const {
+        if (selection != nav.destination || !nav.goal()) return false;
+        if (selection != Navigation::Custom) return true;
+        if (mapPin.seat >= 0 || nav.pin.seat >= 0) return mapPin.seat == nav.pin.seat;
+        return len2(mapPin.p - nav.pin.p) < 1.f;
+    }
     void select(int index);
     void pinAt(V2 world, int preferRoad=-1, bool nudge=false);
     void pinEvent(Action kind, int index); // By its icon.
     const Jump* mapJump() const;
+    int mapPark() const;
     void selectLevel(int level);
     void setVehicle(Model model,Spawn spawn);
     void swapVehicle(Model model); // Takes the place of the old one wherever it fits.

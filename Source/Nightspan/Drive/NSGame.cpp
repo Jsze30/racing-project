@@ -1277,6 +1277,16 @@ const Jump* Game::mapJump() const {
     return nullptr;
 }
 
+static int parkIndex(const Destination& pin) {
+    for (int i=0; i<int(StuntParks.size()); ++i)
+        if (pin.name==StuntParks[i].name) return i;
+    return -1;
+}
+
+int Game::mapPark() const {
+    return movingPin() && mapFriend()<0 ? parkIndex(mapPin) : -1;
+}
+
 void Game::pinEvent(Action kind, int index) {
     if (!inMap()) return;
     if (kind==Action::MapFriend) {
@@ -1298,13 +1308,30 @@ void Game::pinEvent(Action kind, int index) {
         mapCursor = garage.pad.p.xy();
         return;
     }
-    const bool pad = kind==Action::MapRace;
-    const Spawn spot = pad ? city->courses[index].pad : waypoint(Jumps[index].entrance,Jumps[index].road);
-    if (spot.road<0) return;
-    mapLevels.assign(1,spot);
-    selectLevel(0);
-    mapPin.name = pad ? city->courses[index].name : Jumps[index].name;
-    mapCursor = pad ? spot.p.xy() : Jumps[index].marker();
+    const auto pin = [&](Spawn spot, std::string_view name, V2 marker) {
+        if (spot.road<0) return;
+        mapLevels.assign(1,spot);
+        selectLevel(0);
+        mapPin.name = name;
+        mapCursor = marker;
+    };
+    if (kind==Action::MapRace) {
+        const auto& course = city->courses[index];
+        pin(course.pad,course.name,course.pad.p.xy());
+    } else if (kind==Action::MapPark) {
+        const auto& park = StuntParks[index];
+        pin(waypoint(park.entrance,park.road),park.name,park.center);
+    } else if (kind==Action::MapJump) {
+        if (index>=int(Jumps.size())) {
+            const int id=RampRoads[index-Jumps.size()];
+            const Road& road=city->roads[id];
+            const float start=road.path.front().z>road.path.back().z ? 80.f : 16.f;
+            pin(laneSpawn(*city,id,start,true),road.name,road.at(.5f*road.length()).xy());
+        } else {
+            const auto& jump=Jumps[index];
+            pin(waypoint(jump.entrance,jump.road),jump.name,jump.marker());
+        }
+    }
 }
 
 void Game::pinAt(V2 world, int preferRoad, bool nudge) {
@@ -1426,8 +1453,8 @@ void press(Game& game,const Canvas& seen,const Canvas::Button& button,float plac
         (game.screen==Screen::Garage ? game.previewFinish : game.joining() ? game.theirs->paint : game.race.paint)=button.index;
     } else if (mapEvent(command)) {
         game.pinEvent(command,button.index);
-        // An arrow at the edge leads to a friend outside the map.
-        if (!seen.overMap(seen.pixelAt(game.mapPin.p.xy()))) game.panMap(game.mapPin.p.xy());
+        // Follow offscreen friends, but keep a visible icon still when its entrance is offscreen.
+        if (!seen.overMap(seen.pixelAt(game.mapCursor))) game.panMap(game.mapCursor);
     } else {
         const bool choice=command==Action::Select;
         if (button.index>=0 && (choice || !game.inMap())) game.select(button.index);
@@ -1561,12 +1588,11 @@ bool Game::raceAction(Action command) {
             case Race::Setup::Barricades: race.barricades=!race.barricades; break;
             case Race::Setup::Limit: race.duration=std::clamp(race.duration+d,0,Race::Endless); break;
             case Race::Setup::Head: {
-                const auto heads=race.heads();
-                auto at=heads.find(race.headStart());
-                if (d>0) ++at;
-                if (at==(d>0 ? heads.end() : heads.begin())) break;
-                if (d<0) --at;
-                race.head=*at==race.usualHead() ? 0.f : *at;
+                // Zero follows the time limit. An explicit choice stays fixed across rounds.
+                const auto& heads=Race::Heads;
+                const auto pos=race.head>0 ? std::ranges::find(heads,race.head)-heads.begin()+1 : 0;
+                const int next=std::clamp(int(pos)+d,0,int(heads.size()));
+                race.head=next ? heads[next-1] : 0;
                 break;
             }
             case Race::Setup::Traffic: {
@@ -1770,7 +1796,7 @@ void Game::action(Action command,const Controls* pedals) {
             return;
         }
         if (command == Action::SetRoute) {
-            if (!mapGoal()) {
+            if (!mapGoal() || mapRouteSelected()) {
                 action(Action::ClearRoute);
                 return;
             }
@@ -1808,14 +1834,23 @@ void Game::action(Action command,const Controls* pedals) {
             if (!mapGoal()) pinAt(mapCenter);
             const auto* stop = mapGoal();
             if (!stop) return;
-            if (const Jump* jump=mapJump()) {
-                const V3 start=jump->start();
+            const Jump* jump=mapJump();
+            const int park=mapPark();
+            if (jump || park>=0) {
                 const Spawn fallback=mapLevels.front();
                 if (nav.destination==Navigation::Custom && atStop(fallback.p,nav.pin.p)) nav={};
-                setVehicle(player.model,{start,heading(jump->direction),city->sample(start).road});
+                if (jump) {
+                    const V3 start=jump->start();
+                    setVehicle(player.model,{start,heading(jump->direction),city->sample(start).road});
+                } else setVehicle(player.model,StuntParks[park].start(*city));
                 lastRoad=fallback;
                 show(*this,Screen::Drive);
-                notify(std::string(jump->name)+"    Full throttle straight ahead");
+                if (!jump) notify(std::string(StuntParks[park].name));
+                else {
+                    const auto& destination=city->roads[jump->landing.road];
+                    const auto hint=jump==&Jumps[1] ? "    Merge right" : jump==&Jumps[0] ? "    Brake before the turn" : "";
+                    notify(std::string(jump->name)+" to "+destination.name+hint);
+                }
                 return;
             }
             const Vehicle* mate = friendCar(mapFriend());
@@ -1954,6 +1989,7 @@ void Game::action(Action command,const Controls* pedals) {
             if (district == Navigation::Custom) {
                 mapLevels.clear();
                 if (nav.pin.seat>=0) pinEvent(Action::MapFriend,nav.pin.seat);
+                else if (const int park=parkIndex(nav.pin); park>=0) pinEvent(Action::MapPark,park);
                 else pinAt(nav.pin.p.xy(),city->sample(nav.pin.p).road);
                 mapMoved = false;
             }

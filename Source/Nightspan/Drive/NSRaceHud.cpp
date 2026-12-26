@@ -30,7 +30,7 @@ std::string raceResult(const Game& game) {
     return race.tagged ? "Caught" : "Escaped";
 }
 
-// A solid plate that leans into the drive. All type that is set on the world stands on one.
+// A solid plate for results and player tags.
 void plate(Canvas& c,V2 at,V2 size,RGB color,float alpha=1) {
     const V2 lean{.16f*size.y,0}, a=at+lean, b=a+V2{size.x,0}, d=at+V2{0,size.y}-lean, e=d+V2{size.x,0};
     c.tri(a,b,e,color,alpha);
@@ -237,36 +237,32 @@ float fitWidth(std::string_view text,float size,float width) {
     return std::min(size,width/std::max(1.f,1.06f*advance(text,1,Typeface::Display)));
 }
 
-// One word over the road, on a plate that shoots in from the left and leaves to the right.
-void call(Canvas& c,std::string_view text,float size,RGB color,float top,float t,float leave) {
-    const V2 extent{advance(text,size,Typeface::Display)+.8f*size,1.12f*size};
-    // Glide at a fixed size. Scaling the type would rasterize new glyphs every frame.
-    const V2 at{.5f*(c.width-extent.x)-110*(1-easeOut(t/.28f))+50*leave*leave,top};
-    const float alpha=smooth(0,.08f,t)*(1-leave);
-    plate(c,at,extent,color,alpha);
-    label(c,at+V2{.5f*extent.x,.5f*extent.y+.27f*size},text,size,RaceInk,Align::Center,alpha,Typeface::Display);
+// A close shadow keeps white letters readable against the sky and track lights.
+void call(Canvas& c,V2 at,std::string_view text,float size,float alpha,Align align=Align::Center) {
+    const V2 base=at+V2{0,.27f*size};
+    for (V2 offset:{V2{-1,1},V2{1,1},V2{0,-1},V2{0,2}})
+        label(c,base+offset,text,size,RaceInk,align,.32f*alpha,Typeface::Display);
+    label(c,base,text,size,RaceWhite,align,alpha,Typeface::Display);
 }
 
 // Counts down to the moment the player may go.
-void raceCountdown(Canvas& c,const Race& race,float top) {
+void raceCountdown(Canvas& c,const Race& race,V2 centre) {
     const float after=race.elapsed-race.launch(), t=after<0 ? after/race.beat() : after;
     if (t<-std::max(3.f,race.launch()) || t>=.9f) return;
     const bool go=t>=0;
     const int count=int(std::ceil(-t));
     const float beat=go ? t : float(count)+t;
     const float leave=go ? smooth(.55f,.9f,beat) : smooth(.84f,1,beat);
-    call(c,go ? "GO" : std::to_string(count),112,go ? RaceMint : RaceWhite,top,beat+.06f,leave);
+    call(c,centre,go ? "GO" : std::to_string(count),96,smooth(0,.08f,beat+.06f)*(1-leave));
 }
 
 // The event's name over the grid, clear of the HUD that follows it.
 void raceTitle(Canvas& c,std::string_view name,V2 inset,float t) {
     constexpr float in=.3f, out=Race::Intro-.9f;
     if (t<in || t>out+.35f) return;
-    const float size=fitWidth(name,72,c.width-2*inset.x-40), height=1.3f*size, width=inset.x+advance(name,size,Typeface::Display)+40;
-    const float away=1-easeOut((t-in)/.5f)+smooth(out,out+.35f,t);
-    const V2 at{-(width+height)*away,c.height-inset.y-height};
-    plate(c,at-V2{height,0},{width+height,height},RaceWhite);
-    label(c,at+V2{inset.x,.5f*height+.27f*size},name,size,RaceInk,Align::Left,1,Typeface::Display);
+    const float size=fitWidth(name,60,c.width-2*inset.x);
+    const float alpha=smooth(in,in+.5f,t)*(1-smooth(out,out+.35f,t));
+    call(c,{inset.x,c.height-inset.y-.5f*size},name,size,alpha,Align::Left);
 }
 
 constexpr float CloseFinish=.5f; // Seconds. A gap below that says more than the race time.
@@ -649,12 +645,12 @@ void raceHud(Canvas& c,const Game& game) {
         raceTitle(c,course ? std::string_view(course->name) : race.mode==Race::Mode::Chase ? "Chase" : "Escape",inset,t);
         c.rect({},{c.width,c.height},0x000000,1-smooth(0,.25f,t));
     } else {
-        // Between the two panes, or below them where they stand closer together.
+        // Clear the starting gantry and leave room below the panes on narrow views.
         const bool room=game.shownView()!=View::Cockpit && c.width>2*(inset.x+StandingsWidth)+300;
-        const float top=inset.y+(room ? 0 : PaneHeight+12);
-        raceCountdown(c,race,top);
+        const V2 centre{.5f*c.width,std::max(.25f*c.height,inset.y+(room ? 0 : PaneHeight+48))};
+        raceCountdown(c,race,centre);
         const float lap=float(game.seconds-game.moments[Moment::FinalLap].time);
-        if (lap>=0 && lap<2.2f) call(c,"Final lap",56,RaceWhite,top,lap,smooth(1.9f,2.2f,lap));
+        if (lap>=0 && lap<2.2f) call(c,centre,"Final lap",48,smooth(0,.08f,lap)*(1-smooth(1.9f,2.2f,lap)));
     }
 }
 } // namespace night

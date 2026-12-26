@@ -787,22 +787,28 @@ void cockpit(Rig& rig, const Vehicle& v, float dt) {
     const Spec& s = spec(v.model);
     const float outward = -.02f * clamp(v.ay / Gravity, -1, 1);
     rig.lag.y = damp(rig.lag.y, outward, 30, dt);
-    // Leave room for the inside grip as the bike leans under the rider.
-    const float setback = s.bike ? (s.electric ? .10f : .13f) : 0.f;
-    const V3 eye = v.body().point(s.eye + V3{-setback, rig.lag.y, 0});
+    // The dash and mirror are built around s.eye. Lean forward slightly as
+    // the driver sits higher to keep the header out of the road sightline.
+    // Riders have more headroom but need space for the inside grip at lean.
+    const float forward = s.bike ? (s.electric ? -.10f : -.13f) : .03f;
+    const V3 seat = s.eye + V3{forward, rig.lag.y, s.bike ? .06f : .03f};
+    const V3 eye = v.body().point(seat);
     // Higher cabs still look at the road about thirteen metres ahead.
-    const float down = s.bike ? radians(10) : std::max(radians(5), std::atan2(s.eye.z, 13.25f));
+    const float down = s.bike ? radians(11) : std::max(radians(5), std::atan2(seat.z, 13.25f));
     const float pitch = v.pitch - down;
     const float roll = s.bike ? clamp(.35f * v.roll, -radians(15), radians(15)) : v.roll;
     rig.lens = {eye, v.yaw + rig.orbit, pitch + rig.tilt, roll, 62.f + 4.f * rig.rush};
 }
 
 void bumper(Rig& rig, const Vehicle& v, const City& city, float dt) {
+    const Spec& s = spec(v.model);
     const Frame body = v.body();
-    const V3 start = body.point({0, 0, .65f});
-    const float reach = spec(v.model).nose + .1f;
+    // Sweep at the raised lens height, capped below the rider's eye on bikes.
+    const V3 start = body.point({0, 0, clamp(s.eye.z, .95f, 1.10f)});
+    const float reach = s.nose + .1f;
     const float distance = clearLength(rig, city, start, body.x, reach, v.p.z, false, nullptr, true);
-    rig.lens = {start + body.x * distance, v.yaw + rig.orbit, v.pitch + rig.tilt, 0, 56.f + opening(rig, v, dt), true};
+    rig.lens = {start + body.x * distance, v.yaw + rig.orbit, v.pitch - radians(2.5f) + rig.tilt,
+                0, 56.f + opening(rig, v, dt), true};
 }
 
 constexpr float garageRate = radians(8);

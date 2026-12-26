@@ -244,6 +244,18 @@ void indexFixtures(City& city) {
     for (Road& road:city.roads) road.driveways.clear();
     skyportKerbs(city); // Known before any lamp is placed.
     garageKerbs(city);
+    stuntParkKerbs(city);
+    rivetKerb(city);
+    // Cut the approach before the layout pass so lamps, posts and collision
+    // agree with the pavement. Tidemark also needs a cut on the far bank.
+    for (const Jump& jump:Jumps) {
+        Road& road=city.roads[jump.road];
+        if (road.deck!=Deck::Ground) continue;
+        const Hit h=city.sample({jump.entrance,6},jump.road);
+        const float side=cross(h.tangent.xy(),jump.direction)<0 ? -1.f : 1.f;
+        road.driveways.push_back({h.s,side,jump.width+1.f});
+    }
+    city.roads[301].driveways.push_back({112.35f,1,7.2f});
     std::vector<std::pair<Cell*,std::size_t>> seats;
     // Reuse the generators so collision and artwork share the same road
     // stations, side, signs, clearance tests and deterministic variants.
@@ -262,7 +274,10 @@ void indexFixtures(City& city) {
         transferGeometry(plan,city,cell,0);
         riseGeometry(plan,city,cell,0);
         ferryJumpGeometry(plan,city,cell,0);
+        rivetGeometry(plan,city,cell,0);
         launchGeometry(plan,city,cell,0);
+        stuntParkGeometry(plan,cell,0);
+        parkEntries(plan,city,cell,0);
         quayGeometry(plan, city, cell, 0);
         skylineGeometry(plan, city, cell, 0);
         skyportTile(plan, city, cell, 0);
@@ -279,16 +294,6 @@ void indexFixtures(City& city) {
     // All neighboring terrain and street furniture must be known before
     // allocating the gaps left between buildings and pedestrian approaches.
     buildYards(city);
-    city.roads[297].driveways.push_back({363.87274f,1,6.2f});
-    city.roads[301].driveways.push_back({112.35f,1,6.2f});
-    for (int i:{28,29}) {
-        const Jump& jump=Jumps[i];
-        Road& road=city.roads[jump.road];
-        const Hit h=city.sample({jump.entrance,6},jump.road);
-        if (h.road!=jump.road) continue;
-        const float side=cross(h.tangent.xy(),jump.direction)<0 ? -1.f : 1.f;
-        if (acceptsDriveway(city,road,h.s,side,6.2f)) road.driveways.push_back({h.s,side,6.2f});
-    }
     for (auto& [key, cell] : city.cells) {
         // Driveways can only be placed after reserving the original
         // sidewalks, hardware, terrain, walk paths and storefronts.
@@ -330,10 +335,12 @@ Tile buildTile(const City& city, const Cell& cell, int detail, std::span<const B
     spanGeometry(result, city, cell, detail);
     quayGeometry(result, city, cell, detail);
     launchGeometry(result, city, cell, detail);
+    stuntParkGeometry(result,cell,detail);
+    parkEntries(result,city,cell,detail);
     transferGeometry(result,city,cell,detail);
     riseGeometry(result,city,cell,detail);
     ferryJumpGeometry(result,city,cell,detail);
-    freightGeometry(result, city, cell, detail);
+    rivetGeometry(result,city,cell,detail);
     westsideGeometry(result, city, cell, detail);
     streetProps(result, city, cell, detail);
     yards(result,city,cell,detail);
