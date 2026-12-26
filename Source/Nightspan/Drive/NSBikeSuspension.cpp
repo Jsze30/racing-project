@@ -42,7 +42,7 @@ void mudguard(Geo g,const Spec& s) {
         return V3{r*std::sin(angle),shoulder*std::sin(wrap),r*std::cos(angle)};
     };
     Mesh half;
-    const Mat paint=lacquer(s.color);
+    const Mat paint=lacquer(s.model==Model::Lightning?0x17191b:s.color);
     skin({half},composite?carbon:paint,16,3,[&](float u,float t){return shell(u,.68f*t,.004f);});
     skin({half},composite?paint:carbon,16,2,[&](float u,float t){return shell(u,.68f+.32f*t,.004f);});
     skin({half},seal,16,5,[&](float u,float t){return shell(u,t,0);},true);
@@ -110,30 +110,31 @@ void forks(Geo g,const Spec& s,const Frame& hub,float steer,Mesh& lower) {
     }
 }
 
-constexpr float sprocketRadius=.106f;
+constexpr float pinionRadius=.044f;
 
-void sprocket(Geo g,float line) {
+void sprocket(Geo g,float line,float radius,Mat finish) {
     const V3 center=-line*across;
+    const float inner=radius-.022f;
     g.tube(center+.014f*across,center-.011f*across,.042f,graphite,16);
     const auto rim=[&](float u,float r,float y) {
         const V2 d=dir(Tau*u);
         return center+V3{r*d.x,y,r*d.y};
     };
     for (float side:{-1.f,1.f})
-        skin(g,alloy,32,1,[&](float u,float t){return rim(u,lerp(.084f,sprocketRadius,t),side*.004f);},side<0);
-    skin(g,graphite,32,1,[&](float u,float t){return rim(u,.084f,.008f*t-.004f);});
-    skin(g,bronze,32,1,[&](float u,float t){return rim(u,sprocketRadius,.008f*t-.004f);},true);
+        skin(g,finish,32,1,[&](float u,float t){return rim(u,lerp(inner,radius,t),side*.004f);},side<0);
+    skin(g,graphite,32,1,[&](float u,float t){return rim(u,inner,.008f*t-.004f);});
+    skin(g,bronze,32,1,[&](float u,float t){return rim(u,radius,.008f*t-.004f);},true);
     for (int i=0;i<6;++i) {
         const float u=float(i)/6;
-        g.beam(rim(u,.032f,0),rim(u+.038f,.088f,0),.008f,.018f,alloy);
+        g.beam(rim(u,.032f,0),rim(u+.038f,inner+.004f,0),.008f,.018f,finish);
         fastener(g,rim(u,.034f,-.011f),-across,.006f);
     }
 }
 
 // In the swingarm frame the axle is the origin and the drive pinion is on
 // the pivot axis. Both straight runs meet both pitch circles tangentially.
-void chain(Geo g,float length,float line) {
-    constexpr float front=.044f,rear=sprocketRadius;
+void chain(Geo g,float length,float line,float rear) {
+    constexpr float front=pinionRadius, pitch=.015875f;
     const V3 hub=-line*across,drive=hub+length*along;
     g.tube(drive+.040f*across,drive,.026f,alloy,12,false);
     g.tube(drive+.005f*across,drive-.005f*across,front,graphite,16);
@@ -154,7 +155,7 @@ void chain(Geo g,float length,float line) {
     for (float side:{-1.f,1.f}) {
         const V3 n=normal(side*angle);
         const V3 a=hub+rear*n,b=drive+front*n;
-        const int count=int(len(b-a)/.015875f+.5f);
+        const int count=int(len(b-a)/pitch+.5f);
         for (int i=0;i<count;++i) {
             const V3 p=lerp(a,b,float(i)/count),q=lerp(a,b,float(i+1)/count);
             if (side>0) link(p,q,n,n);
@@ -170,49 +171,71 @@ void chain(Geo g,float length,float line) {
         }
     };
     wrap(drive,front,angle,-angle,8);
-    wrap(hub,rear,-angle,angle-Tau,22);
+    wrap(hub,rear,-angle,angle-Tau,int((Tau-2*angle)*rear/pitch+.5f));
 }
 
 // A closed, bevelled casting sweeps from the axle block to the pivot.
 // The single-sided beam has a deeper web and the sprocket runs outside it.
-void armBeam(Geo g,float length,float width,float side,bool single,Mat finish) {
+void armBeam(Geo g,float length,float width,float side,Model model) {
+    const bool single=singleArm(model);
+    const bool braced=model==Model::Lightning;
+    const Mat finish=braced?steel(0xc1c2c5,.31f):
+                     model==Model::R1M || model==Model::RSV4 || model==Model::Fireblade
+                     ?steel(0x959b9f,.39f):graphite;
     const V3 out=side*across;
     const float thickness=single?.023f:.016f;
-    const auto station=[&](float x,float y,float z,float h) {
+    const auto station=[&](float x,float y,float z,float h,float recess=0.f) {
         const V3 c=x*along+y*out+z*Up;
-        const float w=thickness;
+        const float w=thickness-recess;
         return std::array{
             c+V3{0,w,h-.009f},c+V3{0,w-.006f,h},c+V3{0,.006f-w,h},c+V3{0,-w,h-.009f},
             c+V3{0,-w,.009f-h},c+V3{0,.006f-w,-h},c+V3{0,w-.006f,-h},c+V3{0,w,.009f-h}
         };
     };
-    const float deep=single?.073f:.058f;
-    // On a twin arm the left beam stays outboard of the drive pinion.
-    const float inset=side<0 && !single?0.f:.022f;
-    const auto sections=std::array{
-        station(-.008f,width,0,.026f),station(.106f,width,.006f,.032f),
-        station(.42f*length,width,.026f,deep*.79f),station(length-.162f,width,.035f,deep),
-        station(length-.071f,width-.7f*inset,.018f,.054f),station(length,width-inset,0,.026f)
-    };
-    for (std::size_t i=1;i<sections.size();++i) {
-        const auto& a=sections[i-1];
-        const auto& b=sections[i];
-        for (std::size_t j=0;j<a.size();++j) {
-            const auto k=(j+1)%a.size();
-            g.quad(a[j],a[k],b[k],b[j],j==1?alloy:finish);
-        }
-    }
     const auto cap=[&](const auto& ring,bool reverse) {
         for (int i=1;i<=3;++i) {
             if (reverse) g.quad(ring[i-1],ring[8-i],ring[7-i],ring[i],finish);
             else g.quad(ring[i-1],ring[i],ring[7-i],ring[8-i],finish);
         }
     };
-    cap(sections.front(),true);
-    cap(sections.back(),false);
-    const V3 rib=(width+thickness)*out;
-    g.beam(rib+.047f*along,rib+.42f*length*along+.042f*Up,.005f,.010f,alloy);
-    g.beam(rib+.42f*length*along+.042f*Up,rib+(length-.162f)*along+.068f*Up,.005f,.010f,alloy);
+    const auto sweep=[&](const auto& sections) {
+        for (std::size_t i=1;i<sections.size();++i) {
+            const auto& a=sections[i-1];
+            const auto& b=sections[i];
+            for (std::size_t j=0;j<a.size();++j) {
+                const auto k=(j+1)%a.size();
+                g.quad(a[j],a[k],b[k],b[j],j==1?alloy:finish);
+            }
+        }
+        cap(sections.front(),true);
+        cap(sections.back(),false);
+    };
+    // On a twin arm the left beam stays outboard of the drive pinion.
+    const float inset=side<0 && !single?0.f:.022f;
+    if (braced) {
+        // The LS-218 carries the shock on an arch over the chain run.
+        sweep(std::array{
+            station(-.030f,width,0,.032f),station(.077f,width,.004f,.036f),
+            station(.19f,width,.002f,.026f),station(.36f,width,.005f,.027f),
+            station(length-.111f,width,.006f,.038f),station(length,width-inset,0,.038f)
+        });
+        sweep(std::array{
+            station(.021f,width,.006f,.020f,.002f),station(.125f,width,.056f,.033f,.002f),
+            station(.243f,width,.111f,.026f,.002f),station(.315f,width,.138f,.026f,.002f),
+            station(.371f,width,.145f,.026f,.002f),station(.435f,width,.132f,.029f,.002f),
+            station(.505f,width,.091f,.032f,.002f),station(length-.034f,width-.7f*inset,.017f,.027f,.002f)
+        });
+    } else {
+        const float deep=single?.073f:.058f;
+        sweep(std::array{
+            station(-.008f,width,0,.026f),station(.106f,width,.006f,.032f),
+            station(.42f*length,width,.026f,deep*.79f),station(length-.162f,width,.035f,deep),
+            station(length-.071f,width-.7f*inset,.018f,.054f),station(length,width-inset,0,.026f)
+        });
+        const V3 rib=(width+thickness)*out;
+        g.beam(rib+.047f*along,rib+.42f*length*along+.042f*Up,.005f,.010f,alloy);
+        g.beam(rib+.42f*length*along+.042f*Up,rib+(length-.162f)*along+.068f*Up,.005f,.010f,alloy);
+    }
     g.tube((width-.023f)*out,(width+thickness+.004f)*out,single?.055f:.035f,graphite,16);
     fastener(g,(width+thickness+.004f)*out,out,single?.032f:.021f);
 }
@@ -247,7 +270,7 @@ void rearCarrier(Geo g,bool single) {
     if (single) g.tube(brakeLug(false,1,1),axle,.004f,seal,6,false);
 }
 
-void rearArm(Geo g,const Spec& s,float length,float width,float line,V3 foot) {
+void rearArm(Geo g,Geo driven,const Spec& s,float length,float width,float line,V3 foot) {
     const bool single=singleArm(s.model);
     const V3 drive=length*along;
     const float right=single?.098f:width;
@@ -259,17 +282,31 @@ void rearArm(Geo g,const Spec& s,float length,float width,float line,V3 foot) {
     if (s.model==Model::Rocket) {
         shaft(g,length,width);
     } else {
-        const Mat finish=s.model==Model::R1M || s.model==Model::RSV4 || s.model==Model::Fireblade
-                         ?steel(0x959b9f,.39f):graphite;
-        armBeam(g,length,width,-1,single,finish);
-        if (!single) armBeam(g,length,width,1,false,finish);
-        chain(g,length,line);
+        armBeam(g,length,width,-1,s.model);
+        if (!single) armBeam(g,length,width,1,s.model);
+        // On the LS-218 the motor pinion drives the rear wheel directly.
+        const bool direct=s.model==Model::Lightning;
+        const float radius=direct?pinionRadius*s.finalDrive:.106f;
+        chain(g,length,line,radius);
+        sprocket(driven,line,radius,direct?graphite:alloy);
     }
 
     // The yoke crosses in front of the tire, tying the shock eye into both
     // pivot bearings while leaving the right side of a single arm open.
     const V3 brace=foot-.013f*Up;
     g.beam(brace-width*across,brace+right*across,.065f,.045f,graphite);
+    if (s.model==Model::Lightning) {
+        // Short carbon guard fixed to the arch, concentric with the moving wheel.
+        const auto guard=[&](float u,float v) {
+            const float side=2*v-1;
+            const float a=lerp(.30f,1.10f-.13f*side*side,u);
+            const float radius=s.rearRadius+.022f+.024f*u*u-.028f*side*side;
+            return V3{radius*std::cos(a),.089f*side,radius*std::sin(a)};
+        };
+        skin(g,carbon,10,8,guard,true);
+        for (float side:{0.f,1.f})
+            g.beam(guard(.19f,side),brace+(2*side-1)*width*across,.016f,.018f,graphite);
+    }
     if (single) g.beam(brace+right*across,drive+(right-.018f)*across,.042f,.066f,graphite);
     for (float side:{-1.f,1.f})
         g.beam(foot+.025f*side*across,foot+.025f*side*across+.036f*Up,.012f,.034f,alloy);
@@ -323,12 +360,12 @@ void bikeSuspension(Geo g,const Vehicle& v) {
     const float width=s.bikeSection(false)+(single?.033f:.046f);
     const float line=s.model==Model::Rocket?width:width+(single?.039f:-.030f);
     const float length=len(pivot-V3{-.5f*s.wheelbase,0,s.rearRadius});
-    const V3 foot{length-.163f,0,.035f};
+    const V3 foot=s.model==Model::Lightning?V3{.344f,0,.155f}:V3{length-.163f,0,.035f};
     if (arm.empty()) {
-        rearArm({arm},s,length,width,line,foot);
+        rearArm({arm},{driven},s,length,width,line,foot);
         rearCarrier({carrier},single);
-        if (s.model!=Model::Rocket) sprocket({driven},line);
-        damper({spring},s.model==Model::SuperDuke || s.model==Model::SuperAdventure
+        damper({spring},s.model==Model::Lightning?Mat{0x184fac,.31f,.44f}:
+                       s.model==Model::SuperDuke || s.model==Model::SuperAdventure
                        ?Mat{0xf06c20,.34f,.4f}:Mat{0xf6bb36,.31f,.46f});
     }
     // The solver moves the axle vertically. Fit the cached span exactly to

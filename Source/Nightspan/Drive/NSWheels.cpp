@@ -897,7 +897,7 @@ void bikeSpokes(Geo face,float side,float rim,float width,bool front,Model model
     case Model::SpeedTriple:    cast(5,.066f,.118f,.304f,WheelGunmetal); break;
     case Model::Brutale:        cast(5,.057f,.272f,.187f,Machined); break;
     case Model::Ego:            cast(6,.106f,.082f,0,WheelGunmetal); break;
-    case Model::Lightning:      cast(5,.117f,-.325f,0,Machined); break;
+    case Model::Lightning:      cast(10,.051f,-.037f,0,WheelGunmetal); break;
     case Model::H2SX:           cast(5,.072f,.173f,.191f,WheelGunmetal); break;
     case Model::Diavel:         cast(5,.153f,.352f,0,WheelGunmetal); break;
     case Model::Rocket:         cast(10,.077f,-.087f,0,WheelGunmetal); break;
@@ -1222,7 +1222,8 @@ void wheel(Geo g,const Spec& s,bool front,bool left,bool failed,Mesh* fixed) {
     case Model::H2R:            bike(Barrel,lacquer(0x77bb38)); break;
     case Model::Panigale:       bike(steel(0x34353a,.26f),lacquer(0xd42b2d)); break;
     case Model::M1000RR:        bike(steel(0x282b30,.37f),WheelGunmetal); break;
-    case Model::R1M:            bike(lacquer(0x202126),WheelGunmetal); break;
+    case Model::R1M:
+    case Model::Lightning:      bike(lacquer(0x202126),WheelGunmetal); break;
     case Model::Fireblade:      bike(steel(0xb88b51,.30f),steel(0xe0ba81)); break;
     case Model::RSV4:           bike(lacquer(0xcd3028),steel(0xe46344)); break;
     case Model::GSXR:           bike(lacquer(0x1554ab),lacquer(0x84ccff)); break;
@@ -1233,7 +1234,6 @@ void wheel(Geo g,const Spec& s,bool front,bool left,bool failed,Mesh* fixed) {
     case Model::SpeedTriple:    bike(steel(0x353638,.28f),Machined); break;
     case Model::Brutale:        bike(steel(0x454345,.27f),lacquer(0xc52725)); break;
     case Model::Ego:            bike(steel(0x474b51,.29f),lacquer(0xb9cd3e)); break;
-    case Model::Lightning:      bike(steel(0x656e77,.24f),lacquer(0x34cbea)); break;
     case Model::H2SX:           bike(steel(0x31383c,.31f),lacquer(0x539446)); break;
     case Model::Diavel:         bike(Barrel,Machined); break;
     case Model::Rocket:         bike(steel(0x26282a,.32f),WheelGunmetal,front ? 17 : 16); break;
