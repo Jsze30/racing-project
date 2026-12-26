@@ -60,7 +60,7 @@ The analog samples enter the simulation after device processing, so this check c
 
 | Switch | Meaning |
 | --- | --- |
-| `-NightVehicle=Kestrel` | Use Kestrel, Alba, Vesper, Halcyon, Kite, Wraith, P1, Porsche (Mission S) or SVJ, or garage number 1 through 9. |
+| `-NightVehicle=Kestrel` | Use the vehicle name or its slot in the full garage, from 1 through 56. For example, `-NightVehicle=23` selects the Chiron Super Sport. |
 | `-NightCamera=chase` | Start in chase, cockpit or nose view. |
 | `-NightHUD=0` | Hide instruments, or use 1 to show them. |
 | `-NightTime=18:30` | Set the starting local time in `HH:MM` format, from `00:00` through `23:59`, with two ASCII digits per field. |
@@ -73,6 +73,7 @@ The analog samples enter the simulation after device processing, so this check c
 | `-NightLeadIn=120` | Drive for 120 frames after the stationary warmup, before measuring or capturing anything. |
 | `-NightFrames=0,29,59` | Capture selected frames, counting from zero on the first step after warmup. |
 | `-NightMovie` | Save every playback frame as a viewport PNG. |
+| `-NightBitmap` | Use uncompressed BMP for captures to skip PNG compression during recording. Allow about 32 MB per frame at 4K. |
 | `-NightTake=westbound` | Put captures inside a named subfolder using up to 64 letters, digits, dashes or underscores. |
 | `-NightMix -NonRealtimeAudio` | Save the packaged Development game's stereo output as `Mix.wav` beside the captures on drives up to 30 seconds. |
 | `-NightLength=240` | Set the total playback frame count, including all requested frames. |
@@ -148,11 +149,13 @@ Elapsed wall time includes capture overhead and excludes warmup.
 
 ## Landing page footage
 
+Refresh footage only when requested.
+The Mac button follows the latest release independently of the videos.
 Build the Development app first and install FFmpeg with `libx264` and `ffprobe`.
 Run `./Tools/Build/reel.sh` from the project root.
-It records six shots without instruments or audio and writes the two videos and poster frames to `Site/`.
-The desktop cut runs at 1920 by 1080 and 60 frames per second.
-The portrait cut uses a narrower chase camera for the cars and a center crop for the motorcycles and cockpit at 30 frames per second.
+It stages eight shots without the HUD or audio under `Saved/Gameplay/` for review and leaves `Site/` untouched.
+Both cuts run at 60 frames per second, with one continuous clock across the cuts.
+Desktop uses 1920 by 1080 and portrait uses 960 by 1080.
+Portrait uses a narrower chase camera for the cars and a center crop of the original frames for the motorcycles and cockpit.
 The capture uses Unreal's `-NoWrite` option to keep the recording resolutions out of the player's settings.
-Each shot's PNG sequence is removed after encoding and frame-count checks.
-The individual clips and engine logs remain under `Saved/Gameplay/`.
+The script removes intermediate frames after verifying the frame counts and derives each poster from its first encoded frame.

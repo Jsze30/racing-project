@@ -278,6 +278,40 @@ void activeLamps(Geo g, const Vehicle& v, bool dark) {
     case Model::Brontide: brontideLamps(g,brake,backing); break;
     case Model::Stingray: stingrayLamps(g,brake,backing); break;
     case Model::GoldWing: goldWingLamps(g,brake,backing); break;
+    case Model::Chiron: chironLamps(g,brake,backing); break;
+    case Model::Jesko: jeskoLamps(g,brake,backing); break;
+    case Model::Huayra: huayraLamps(g,brake,backing); break;
+    case Model::LaFerrari: laFerrariLamps(g,brake,backing); break;
+    case Model::Nevera: neveraLamps(g,brake,backing); break;
+    case Model::Valkyrie: valkyrieLamps(g,brake,backing); break;
+    case Model::AMGOne: amgOneLamps(g,brake,backing); break;
+    case Model::McLarenF1: mclarenF1Lamps(g,brake,backing); break;
+    case Model::Revuelto: revueltoLamps(g,brake,backing); break;
+    case Model::FordGT: fordGTLamps(g,brake,backing); break;
+    case Model::GT3RS: gt3RSLamps(g,brake,backing); break;
+    case Model::F40: f40Lamps(g,brake,backing); break;
+    case Model::GTR: gtRLamps(g,brake,backing); break;
+    case Model::LFA: lfaLamps(g,brake,backing); break;
+    case Model::H2R: h2RLamps(g,brake,backing); break;
+    case Model::Panigale: panigaleLamps(g,brake,backing); break;
+    case Model::M1000RR: m1000RRLamps(g,brake,backing); break;
+    case Model::R1M: r1MLamps(g,brake,backing); break;
+    case Model::Fireblade: firebladeLamps(g,brake,backing); break;
+    case Model::RSV4: rsv4Lamps(g,brake,backing); break;
+    case Model::GSXR: gsxrLamps(g,brake,backing); break;
+    case Model::Hayabusa: hayabusaLamps(g,brake,backing); break;
+    case Model::ZX14: zx14Lamps(g,brake,backing); break;
+    case Model::SuperDuke: superDukeLamps(g,brake,backing); break;
+    case Model::Streetfighter: streetfighterLamps(g,brake,backing); break;
+    case Model::SpeedTriple: speedTripleLamps(g,brake,backing); break;
+    case Model::Brutale: brutaleLamps(g,brake,backing); break;
+    case Model::Ego: egoLamps(g,brake,backing); break;
+    case Model::Lightning: lightningLamps(g,brake,backing); break;
+    case Model::H2SX: h2SXLamps(g,brake,backing); break;
+    case Model::Diavel: diavelLamps(g,brake,backing); break;
+    case Model::Rocket: rocketLamps(g,brake,backing); break;
+    case Model::S1000XR: s1000XRLamps(g,brake,backing); break;
+    case Model::SuperAdventure: superAdventureLamps(g,brake,backing); break;
     }
 }
 
@@ -568,6 +602,17 @@ void fixedTrim(Geo g, const Spec& s) {
 // Inner lip centers and half openings from the matching coachwork.
 template<class Jet>
 static void tailpipes(Geo body, const Spec& s, const Jet& jet) {
+    const auto socket=[&](V3 offset={}, float pitch=0.f, float yaw=0.f) {
+        const V3 p=s.tailpipe+offset;
+        for (float side:{1.f,-1.f}) {
+            jet(body.local({p.x,side*p.y,p.z},side*yaw,pitch),{s.outlet,s.outlet},{},
+                s.bike?.47f:.70f,side*1.9f+offset.y*16+offset.z*12);
+            if (p.y==0) break;
+        }
+    };
+    const auto rightCan=[&](float pitch,float yaw=0.f) {
+        jet(body.local(s.tailpipe,yaw,pitch),{s.outlet,s.outlet},{},.47f,1.9f);
+    };
     switch (s.model) {
     case Model::Kestrel:
         for (float side : {-1.f,1.f})
@@ -596,6 +641,7 @@ static void tailpipes(Geo body, const Spec& s, const Jet& jet) {
         for (float side : {-1.f,1.f})
             jet(body.local({-2.372f,side*.31f,.476f}),{.065f,.065f},{0,-.118f*.065f},.9f,side*2.f);
         break;
+    case Model::LaFerrari:
     case Model::Stingray:
         // The socket is halfway between the two tips on each side.
         for (float side : {-1.f,1.f}) {
@@ -604,6 +650,45 @@ static void tailpipes(Geo body, const Spec& s, const Jet& jet) {
                 jet(body.local(lip),{s.outlet,s.outlet},{},.64f,side*1.9f+17*offset);
             }
         }
+        break;
+    case Model::Chiron: socket(); socket({0,0,-.134f}); break;
+    case Model::Huayra: socket(); socket({0,0,-.123f}); break;
+    case Model::McLarenF1: socket(); socket({0,.101f,0}); break;
+    case Model::GTR: socket(); socket({0,.142f,0}); break;
+    case Model::LFA: socket(); socket({0,-s.tailpipe.y,.209f-s.tailpipe.z}); break;
+    case Model::AMGOne:
+        socket();
+        for (float side:{-1.f,1.f})
+            jet(body.local(s.tailpipe+V3{.012f,side*.045f,-.088f}),{.023f,.023f},{},.4f,side*2.f);
+        break;
+    case Model::H2R: rightCan(-.51f,-.14f); break;
+    case Model::M1000RR: rightCan(-.49f,-.10f); break;
+    case Model::R1M: rightCan(-.73f,-.13f); break;
+    case Model::Fireblade: rightCan(-.76f,-.047f); break;
+    case Model::RSV4: rightCan(-.47f); break;
+    case Model::GSXR: rightCan(-.52f,-.058f); break;
+    case Model::SuperDuke: rightCan(-.46f); break;
+    case Model::Streetfighter: socket({},-.38f,-.35f); break;
+    case Model::SpeedTriple: {
+        const Geo can=body.local(s.tailpipe,0,-.6435011f);
+        for (float z:{-.029f,.029f})
+            jet(can.local({0,0,z}),{.0225f,.0225f},{},.47f,z*67);
+        break;
+    }
+    case Model::Brutale: socket({},-.47f,-.067f); socket({.018f,-.003f,.075f},-.53f,-.062f); break;
+    case Model::H2SX:
+    case Model::S1000XR: rightCan(-.42f); break;
+    case Model::SuperAdventure:
+        for (float z:{-.043f,.043f})
+            jet(body.local(s.tailpipe+V3{-.006f,0,z}),{s.outlet,s.outlet},{},.47f,35*z);
+        break;
+    case Model::Diavel:
+        for (int col=0;col<2;++col) for (int row=0;row<2;++row)
+            jet(body.local(diavelOutlet(s,col,row)),{s.outlet,s.outlet},{},.4f,2.f*col+row);
+        break;
+    case Model::Rocket:
+        socket();
+        jet(body.local(s.tailpipe+V3{-.021f,.017f,.108f}),{s.outlet,s.outlet},{},.47f,3.7f);
         break;
     case Model::Alba:
     case Model::Halcyon:

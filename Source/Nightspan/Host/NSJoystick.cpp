@@ -18,13 +18,15 @@ struct HidJoystick {
     IONotificationPortRef port = IONotificationPortCreate(kIOMainPortDefault);
     io_iterator_t arrivals = 0;
     IOHIDDeviceRef device = nullptr;
+    IOHIDQueueRef changes = nullptr;
+    static constexpr int QueueDepth = 512;
     CFRunLoopRef loop = nullptr;
     std::vector<IOHIDElementRef> elements; // They belong to the device. The axes come first.
     std::vector<int> usages;
     std::vector<uint8> buffer, last;
     std::string name;
     int axes = 0;
-    bool reported = false, steady = false, gone = false;
+    bool reported = false, steady = false, gone = false, changed = false;
     double heard = 0;
 
     // Only in a mode of its own, so nothing here runs outside of update.
@@ -101,12 +103,21 @@ struct HidJoystick {
             return;
         }
         buffer.assign(size,0);
+        // Read edges in report order. A spring-loaded switch can go down
+        // and up again between two calls to the game's input update.
+        changes = IOHIDQueueCreate(kCFAllocatorDefault,device,QueueDepth,kIOHIDOptionsTypeNone);
+        if (changes) {
+            for (const auto element : elements) IOHIDQueueAddElement(changes,element);
+            IOHIDQueueStart(changes);
+        }
         loop = CFRunLoopGetCurrent();
         IOHIDDeviceRegisterInputReportCallback(device,buffer.data(),size,
             [](void* context,IOReturn,void*,IOHIDReportType,uint32_t,uint8_t* report,CFIndex length) {
                 auto& self = *static_cast<HidJoystick*>(context);
                 // Whoever repeats itself word for word speaks all the time, and its silence means something.
-                self.steady |= self.reported && std::equal(report,report+length,self.last.begin(),self.last.end());
+                const bool repeat = self.reported && std::equal(report,report+length,self.last.begin(),self.last.end());
+                self.steady |= repeat;
+                self.changed |= !repeat;
                 self.last.assign(report,report+length);
                 self.reported = true;
                 self.heard = FPlatformTime::Seconds();
@@ -116,6 +127,11 @@ struct HidJoystick {
     }
 
     void close() {
+        if (changes) {
+            IOHIDQueueStop(changes);
+            CFRelease(changes);
+            changes = nullptr;
+        }
         if (device) {
             if (loop) IOHIDDeviceUnscheduleFromRunLoop(device,loop,Mode);
             IOHIDDeviceClose(device,kIOHIDOptionsTypeNone);
@@ -128,17 +144,39 @@ struct HidJoystick {
         last.clear();
         name.clear();
         axes = 0;
-        reported = steady = gone = false;
+        reported = steady = gone = changed = false;
     }
 
-    void read(std::vector<float>& now) const {
-        now.resize(elements.size(),0.f);
+    static float scaled(IOHIDElementRef element,IOHIDValueRef value) {
+        return Transmitter::scaled(IOHIDValueGetIntegerValue(value),IOHIDElementGetLogicalMin(element),
+                                   IOHIDElementGetLogicalMax(element),IOHIDElementGetReportSize(element));
+    }
+
+    void read(Transmitter& radio) {
+        const bool first = radio.name.empty();
+        radio.now.resize(elements.size(),0.f);
+        int count = 0;
+        if (changes) while (count<QueueDepth) {
+            const auto value = IOHIDQueueCopyNextValue(changes);
+            if (!value) break;
+            const auto element = IOHIDValueGetElement(value);
+            const auto found = std::find(elements.begin(),elements.end(),element);
+            if (found!=elements.end()) {
+                if (!first) radio.receive(int(found-elements.begin()),scaled(element,value));
+                ++count;
+            }
+            CFRelease(value);
+        }
+        // Establish a baseline at connection and resync if a queue filled
+        // or a device delivered reports without individual element events.
+        const bool needSnapshot = std::exchange(changed,false) && !count;
+        if (!first && !needSnapshot && count<QueueDepth) return;
         for (size_t i=0; i<elements.size(); ++i) {
             IOHIDValueRef value = nullptr;
             const auto element = elements[i];
-            if (IOHIDDeviceGetValue(device,element,&value)==kIOReturnSuccess && value)
-                now[i] = Transmitter::scaled(IOHIDValueGetIntegerValue(value),IOHIDElementGetLogicalMin(element),
-                                             IOHIDElementGetLogicalMax(element),IOHIDElementGetReportSize(element));
+            if (IOHIDDeviceGetValue(device,element,&value)!=kIOReturnSuccess || !value) continue;
+            if (first) radio.now[i] = scaled(element,value);
+            else radio.receive(int(i),scaled(element,value));
         }
     }
 };
@@ -200,16 +238,20 @@ void TransmitterReader::update(Game& game, Controls& input, bool focused, float 
         return;
     }
     if (!stick.reported) return; // Before the first report every stick would lie in its corner.
-    stick.read(radio.now);
+    stick.read(radio);
     if (radio.name.empty()) {
         radio.name = stick.name;
         radio.axes = stick.axes;
-        const bool known = radio.guess(stick.usages), ready = load(radio,stick.usages) || known;
+        const bool known = radio.guess(stick.usages), loaded = load(radio,stick.usages);
+        if (loaded) {
+            radio.automatic=false;
+            radio.syncSwitches();
+        }
         saved = radio.layout;
-        game.notify(ready ? radio.name+" connected" : radio.name+" connected    Set it up in Controls");
+        game.notify(known || loaded ? radio.name+" connected" : radio.name+" connected    Set it up in Controls");
     }
     radio.listen(dt);
-    if (radio.learning<0 && radio.layout!=saved) save(radio);
+    if (radio.learning<0 && !radio.automatic && radio.layout!=saved) save(radio);
     if (radio.learning<0) saved = radio.layout;
     radio.drive(game,input,focused,stick.steady ? float(FPlatformTime::Seconds()-stick.heard) : 0.f);
 }

@@ -210,9 +210,29 @@ void kiteLens(Geo g, float x, V2 a, V2 b, float width, Mat lens) {
             g.quad(back[i],back[j],front[j],front[i],m);
         }
     };
-    auto base=rim(.044f,.005f), edge=rim(.006f,.004f), face=rim(0,0);
-    walls(base,edge,kiteSeal);
-    walls(edge,face,lens.glow>0 ? Mat{0xae161e,.23f} : kiteCast);
+    const auto base=rim(.044f,.005f), face=rim(0,0);
+    if (x>0) {
+        // Sweep the reflector up into the brow at the intake end. Keep
+        // the bottom return narrow where it meets the ivory fairing.
+        auto brow = [&](float depth, float extra, float rise) {
+            auto edge=rim(depth,extra);
+            edge[across.z>0 ? 3 : 0].z+=rise;
+            edge[across.z>0 ? 2 : 1].z+=rise*.18f;
+            return edge;
+        };
+        const auto shell=brow(.002f,.005f,.014f);
+        const auto lip=brow(-.002f,.003f,.011f);
+        const auto well=rim(.002f,.001f);
+        walls(base,shell,kiteSeal);
+        walls(shell,lip,kiteCast);
+        walls(lip,well,kiteAlloy);
+        walls(well,face,kiteSeal);
+    } else {
+        // The two rear lenses share a narrow gasket between the bars.
+        const auto edge=rim(.004f,.001f);
+        walls(base,edge,kiteSeal);
+        walls(edge,face,lens.glow>0 ? Mat{0xae161e,.23f} : kiteCast);
+    }
     g.quad(face[0],face[1],face[2],face[3],lens);
     g.quad(base[3],base[2],base[1],base[0],kiteCarbon);
 }
@@ -252,6 +272,13 @@ void kiteTail(Geo g, Mat paint) {
                  {-.672f,.156f*h,.871f},{-.509f,.153f*h,.810f},.002f,kiteSeal);
         g.beam({-1.012f,.015f*h,.883f},{-1.012f,.095f*h,.950f},.032f,.053f,kiteCarbon);
         g.beam({-1.003f,.046f*h,.891f},{-.753f,.100f*h,.821f},.024f,.029f,kiteCast);
+        // Fold the underside of the cap down behind the running lights.
+        // The gap between the returns stays open through the tail.
+        const V3 foot{-1.028f,.021f*h,.914f}, tip{-1.028f,.086f*h,.970f};
+        const V3 heel{-1.013f,.039f*h,.970f};
+        if (h>0) g.tri(foot,heel,tip,kiteCarbon);
+        else g.tri(foot,tip,heel,kiteCarbon);
+        g.beam(foot,heel,.008f,.006f,kiteAlloy);
         kiteLens(g,-1.039f,{.018f*h,.902f},{.092f*h,.965f},.015f,lit(0xff1527,3));
         kiteLens(g,-1.039f,{.014f*h,.871f},{.089f*h,.934f},.021f,{0x48121c,.17f,.28f});
     }
@@ -601,6 +628,11 @@ void kiteExhaust(Geo g) {
     can.tube(port+.028f*axis,port+.034f*axis,.036f,kiteSeal,24);
     can.torus(port+.016f*axis,axis,.026f,.002f,steel(0x78675c),24,5);
     can.tube(port+.016f*axis,port+.029f*axis,.025f,kiteCast,24,false);
+    // Radial webs hold the inner baffle off the tapered exhaust wall.
+    for (V3 radial : {V3{0,0,1},V3{0,.866f,-.5f},V3{0,-.866f,-.5f}}) {
+        const V3 seat=port+.018f*axis;
+        can.beam(seat+.026f*radial,seat+.034f*radial,.005f,.004f,kiteCast);
+    }
     g.tube({-.342f,.176f,.304f},{-.281f,.141f,.433f},.011f,kiteCast,8);
 }
 

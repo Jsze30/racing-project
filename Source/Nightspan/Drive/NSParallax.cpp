@@ -406,6 +406,31 @@ void waist(Geo g,Mat finish) {
     skin(g,guide,26,1,[&](float u,float v) {
         return rail(lerp(-.892f,.861f,u),.832f+.122f*v)+Up*.004f;
     });
+    // Taper the cooling inlet into the cell beneath the floating rail.
+    auto inlet=[](float u,float v,float depth) {
+        float x=lerp(-.548f+.068f*v,.118f-.164f*v,u);
+        float h=lerp(.439f+.183f*u,.809f-.025f*u,v);
+        return cell(x,h)+V3{0,depth,0};
+    };
+    auto throat=[&](float u,float v,float depth) {
+        return inlet(.023f+.954f*u,.095f+.81f*v,depth);
+    };
+    skin(g,voidBlack,9,4,[&](float u,float v){return throat(u,v,.015f);});
+    for (float end : {0.f,1.f}) {
+        skin(g,end ? gunmetal : weave,9,1,[&](float u,float t){
+            return lerp(inlet(u,end,-.006f),throat(u,end,.039f),t);
+        },end!=0);
+        skin(g,ceramic,1,4,[&](float t,float v){
+            return lerp(inlet(end,v,-.006f),throat(end,v,.039f),t);
+        },end!=0);
+        skin(g,reveal,9,1,[&](float u,float t){return throat(u,end,.039f-.024f*t);},end!=0);
+        skin(g,reveal,1,4,[&](float t,float v){return throat(end,v,.039f-.024f*t);},end!=0);
+    }
+    for (int i=0;i<6;++i) {
+        skin(g,i==0 ? titanium : gunmetal,1,4,[&](float u,float v) {
+            return throat(.021f+.111f*i+.065f*v+.055f*u,v,.036f-.024f*u);
+        });
+    }
     // Angled shear links terminate in shouldered pivots on the inboard sill.
     for (float sign : {-1.f,1.f}) {
         V3 link{sign*.59f,.794f,.192f};
@@ -455,7 +480,6 @@ void tunnels(Geo g,Mat finish,bool front) {
         return V3{sign*x,lerp(.105f,1.027f,v),z};
     };
     foil(g,weave,5,17,floor,.041f);
-    float outer=front ? 1.f : 0.f;
     skin(g,titanium,1,17,[&](float u,float v){
         return floor((front ? .941f : 0.f)+.059f*u,v)+Up*.002f;
     });
@@ -471,9 +495,28 @@ void tunnels(Geo g,Mat finish,bool front) {
     }
     for (int i=0;i<3;++i) {
         float v=.205f+.092f*i;
-        auto p=floor(outer,v);
-        V3 base=floor(1-outer,v);
-        g.beam(base-Up*.015f,p-Up*(front ? .016f : .042f),.011f,front ? .041f : .072f,weave);
+        if (front) {
+            g.beam(floor(0,v)-Up*.015f,floor(1,v)-Up*.016f,.011f,.041f,weave);
+            continue;
+        }
+        // The strakes pierce the diffuser ramp and flare at its exit.
+        auto strake=[&](float u,float h,float side) {
+            V3 p=floor(u,v);
+            float flare=(1-u)*(1-u);
+            p.x+=.064f*(1-h)*(1-u);
+            p.y+=.013f*side+.028f*flare*(1-h);
+            p.z=lerp(.093f,p.z+.077f*flare,h);
+            return p;
+        };
+        for (float end : {0.f,1.f}) {
+            skin(g,weave,5,1,[&](float u,float h){return strake(u,h,end);},end!=0);
+            skin(g,end ? gunmetal : ceramic,5,1,[&](float u,float t){
+                return strake(u,end,t);
+            },end==0);
+            skin(g,end ? weave : titanium,1,1,[&](float h,float t){
+                return strake(end,h,t);
+            },end!=0);
+        }
     }
     // Cascade under each lamp. Leave the inner channel open all the way
     // through and turn the air outboard before it can strike the tire.

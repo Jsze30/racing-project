@@ -31,6 +31,8 @@ static std::array<int,7> channels(const std::string& name, std::span<const int> 
 
 bool Transmitter::guess(std::span<const int> usages) {
     layout = {};
+    automatic = false;
+    pocketButton = alternateSD = -1;
     const auto [roll,pitch,throttle,yaw,handbrake,nitro,back] = channels(name,usages);
     if (std::min({roll,pitch,throttle,yaw})<0) return false;
     layout[Steering] = {roll,.5f,1,0};
@@ -44,6 +46,18 @@ bool Transmitter::guess(std::span<const int> usages) {
         layout[Reset] = {axes,0,1};
         layout[Camera] = {axes+1,0,1};
     }
+    // A Pocket's stock model puts SE on CH9, and SD on CH6 or CH8.
+    // ExpressLRS names the module, not the radio. Listen for the switch
+    // before choosing between those mixes and a dedicated driving model.
+    if ((name.find("LRS")!=std::string::npos || name.find("Pocket")!=std::string::npos) &&
+        axes>=8 && axes<int(now.size()) && back>=0 && int(usages.size())==axes) {
+        pocketButton = axes;
+        // BLE advertises two sliders. USB usually calls the second one a dial.
+        for (int i=back+1; i<int(usages.size()); ++i)
+            if (usages[i]==0x36 || usages[i]==0x37) { alternateSD = i; break; }
+    }
+    automatic = true;
+    syncSwitches();
     return true;
 }
 
@@ -88,8 +102,10 @@ void Transmitter::learn(int use, bool all) {
 void Transmitter::skip() {
     if (everything && learning+1<Count) learn(learning+1,true);
     else {
+        if (layout!=before) automatic=false;
         learning = -1;
         everything = false;
+        syncSwitches();
     }
 }
 
@@ -145,34 +161,84 @@ void Transmitter::listen(float dt) {
 
 // Nothing the transmitter asked for outlives its signal.
 void Transmitter::lost(Game& game, Controls& input) {
+    syncSwitches();
     if (!std::exchange(active,false)) return;
     game.player.accelDemand = game.filtered.throttle = game.directionHold = 0;
     if (!game.paused()) game.action(Action::Pause);
     input = {};
 }
 
-// A stick that springs back counts for as long as it is held. A switch may stay where it was pressed to, so each time it
-// goes over starts or ends its job, which is the same thing for one that springs back.
-bool Transmitter::pressed(int use) {
-    const float at = amount(use), rest = layout[use].rest;
-    const bool pushed = down[use] ? at>.4f : at>.6f, flipped = std::exchange(down[use],pushed)!=pushed;
-    if (rest>.2f && rest<.8f) on[use] = pushed;
-    else if (flipped) on[use] = !on[use];
-    return on[use];
+void Transmitter::syncSwitches() {
+    for (int use=Handbrake; use<Count; ++use) down[use] = amount(use)>.6f;
+    armBrake = !down[Handbrake];
+    alternateHigh = alternateSD>=0 && now[alternateSD]>.6f;
+    on = {};
+    tapped = cameraTap = false;
+    brakeSample = -1;
+}
+
+void Transmitter::receive(int index,float value) {
+    if (now[index]==value) return;
+    now[index]=value;
+    if (learning>=0) {
+        // Even a tap that begins and ends between frames can be learned.
+        low[index]=std::min(low[index],value);
+        high[index]=std::max(high[index],value);
+    } else if (index==pocketButton || index==alternateSD || index==layout[Handbrake].index ||
+               index==layout[Nitro].index || index==layout[LookBack].index || index==layout[Camera].index) {
+        switches();
+    }
+}
+
+void Transmitter::switches() {
+    if (automatic && learning<0) {
+        if (pocketButton>=0 && now[pocketButton]>.6f) {
+            // On the stock Pocket CH5 is SA, and CH10 is a knob.
+            layout[LookBack]=layout[Handbrake];
+            down[LookBack]=amount(LookBack)>.6f;
+            on[LookBack]=false;
+            layout[Handbrake]={pocketButton,0,1};
+            layout[Reset]=layout[Camera]={};
+            armBrake=true;
+            down[Handbrake]=false;
+            pocketButton=-1;
+        }
+        if (alternateSD>=0) {
+            // The first two-position switch operated selects the mix. A
+            // three-position switch crossing the centre isn't an SD press.
+            const float other=now[alternateSD];
+            if (alternateHigh ? other<.15f : other>.85f) {
+                layout[Nitro]={alternateSD,0,1};
+                down[Nitro]=alternateHigh;
+                alternateSD=-1;
+            } else if (down[Nitro] ? amount(Nitro)<.4f : amount(Nitro)>.6f) alternateSD=-1;
+        }
+    }
+    for (int use : {Handbrake,Nitro,LookBack,Camera}) {
+        const float at=amount(use),rest=layout[use].rest;
+        const bool pushed=down[use] ? at>.4f : at>.6f;
+        const bool flipped=std::exchange(down[use],pushed)!=pushed;
+        if (use==Handbrake) {
+            if (!pushed) armBrake=true;
+            tapped |= armBrake && flipped && pushed;
+        } else if (use==Camera) cameraTap |= flipped && pushed;
+        else if (rest>.2f && rest<.8f) on[use]=pushed;
+        else if (flipped) on[use]=!on[use]; // SD and SA stay at their new endpoints.
+    }
 }
 
 void Transmitter::drive(Game& game, Controls& input, bool focused, float silence) {
-    const bool camera = !down[Camera], nitro = pressed(Nitro), back = pressed(LookBack);
-    pressed(Camera);
+    switches();
     if (!focused || game.paused()) {
         live = {};
-        on = {};
+        syncSwitches();
         active = told = false;
         return;
     }
     // One press burns until the bottle is dry, and then takes another.
     if (game.player.spent) on[Nitro] = false;
     if (silence>=Quiet) {
+        syncSwitches();
         if (active) game.player.accelDemand = game.filtered.throttle = 0;
         if (active && silence>=Gone) {
             lost(game,input);
@@ -180,7 +246,7 @@ void Transmitter::drive(Game& game, Controls& input, bool focused, float silence
         }
         return;
     }
-    if (camera && down[Camera]) game.action(Action::Camera);
+    if (std::exchange(cameraTap,false)) game.action(Action::Camera);
     std::array<float,2> pedals{amount(Gas),amount(Brake)};
     for (int i=0; i<2; ++i) {
         // A throttle stick stays where it was left, so it has to come back once before it drives.
@@ -193,9 +259,10 @@ void Transmitter::drive(Game& game, Controls& input, bool focused, float silence
         game.notify(rest>.2f && rest<.8f ? "Bring the gas stick back to the middle" : "Bring the gas stick back to start");
     }
     const float steer = amount(Steering);
-    input.handbrake |= amount(Handbrake)>.6f;
-    input.nitro |= nitro;
-    input.lookBack |= back;
+    if (std::exchange(tapped,false) && !down[Handbrake]) brakeSample=game.seconds;
+    input.handbrake |= (armBrake && down[Handbrake]) || brakeSample==game.seconds;
+    input.nitro |= on[Nitro];
+    input.lookBack |= on[LookBack];
     input.reset |= amount(Reset)>.6f;
     // Whoever takes the keys drives with them until a stick moves again.
     if (input.steer!=0 || input.throttle>0 || input.brake>0) active = false;

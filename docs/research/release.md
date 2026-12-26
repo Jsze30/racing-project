@@ -4,6 +4,8 @@ The current free release uses Xcode’s [Sign to Run Locally](https://developer.
 It is not notarized.
 Publish the verified Shipping DMG with its checksum, player license and [first-launch guidance](https://support.apple.com/en-us/102445).
 Keep the asset name `Nightspan-Mac.dmg` stable for the landing page and leave Gatekeeper and quarantine intact.
+The download button follows the latest GitHub release automatically.
+Leave the site, videos and posters unchanged during a game release unless Jason explicitly asks to update them.
 
 ## Build from a clean checkout
 
@@ -25,7 +27,8 @@ Keep the asset name `Nightspan-Mac.dmg` stable for the landing page and leave Ga
 - Draft a tagged [GitHub release](https://github.com/Jsze30/racing-project/releases) with version, supported macOS, download and installed sizes, checksum and install instructions.
   Attach the DMG directly if it fits [GitHub’s per-file limit](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases) of strictly less than 2 GiB.
   For larger builds, link one versioned DMG on [R2 with a custom domain](https://developers.cloudflare.com/r2/platform/limits/) from the release and keep the checksum on GitHub.
-- Deploy only the [static site directory](https://vercel.com/docs/builds/configure-a-build) to Vercel and link directly to the verified version’s DMG and release notes.
+- For a requested site update, deploy only the [static site directory](https://vercel.com/docs/builds/configure-a-build) to Vercel.
+  Keep the [Mac download](https://github.com/Jsze30/racing-project/releases/latest/download/Nightspan-Mac.dmg) on the stable latest-release URL.
   Use [Hobby](https://vercel.com/pricing) only for personal, noncommercial use.
 
 ## Cold install before announcing

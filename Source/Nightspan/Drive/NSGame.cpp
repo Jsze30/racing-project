@@ -97,7 +97,7 @@ void sampleControls(Game& game, Controls raw) {
         input.steer = approach(input.steer, steer, FixedDt * game.handling.gain(Handling::SteeringRow) / travel);
     }
     const float gas = sat(raw.throttle), brake = sat(raw.brake);
-    if (raw.analog && !raw.directional) {
+    if (raw.analog && (!raw.directional || raw.stick)) {
         input.throttle = gas;
         input.brake = brake;
     } else {
@@ -207,7 +207,11 @@ void show(Game& game, Screen next, int focus = 0) {
     game.screen = next;
     game.selection = focus;
     game.binding = false;
-    if (next == Screen::Garage) game.previewFinish = game.finishes[focus];
+    if (next == Screen::Garage) {
+        game.garageType = Action::AllVehicles;
+        game.garageClass = {};
+        game.previewFinish = game.finishes[focus];
+    }
     game.resetTime = 0;
     game.directionHold = 0;
     game.needResetRelease = game.needResetRelease || game.filtered.reset;
@@ -1375,6 +1379,39 @@ void Game::pinAt(V2 world, int preferRoad, bool nudge) {
     if (!nudge) mapCursor = mapPin.p.xy();
 }
 
+bool Game::garageIncludes(const Spec& vehicle) const {
+    return (garageType==Action::AllVehicles || vehicle.bike==(garageType==Action::Bikes)) &&
+           (garageClass.empty() || garageClass==vehicle.category);
+}
+
+void Game::filterGarage(Action command) {
+    if (command==Action::PrevClass || command==Action::NextClass) {
+        const auto current=garageClass;
+        garageClass={};
+        std::set<std::string_view> classes{garageClass}; // All classes, then the ones available in this tab.
+        for (int i=0;i<ModelCount;++i) {
+            const Spec& vehicle=spec(Model(i));
+            if (garageIncludes(vehicle)) classes.insert(vehicle.category);
+        }
+        auto at=classes.find(current);
+        if (command==Action::PrevClass) {
+            if (at==classes.begin()) at=classes.end();
+            --at;
+        } else if (at==classes.end() || ++at==classes.end()) at=classes.begin();
+        garageClass=*at;
+    } else {
+        if (command==Action::NextType) command=garageType==Action::AllVehicles ? Action::Cars :
+                                               garageType==Action::Cars ? Action::Bikes : Action::AllVehicles;
+        garageType=command;
+        garageClass={};
+    }
+    if (garageIncludes(spec(Model(selection)))) return;
+    for (int i=0;i<ModelCount;++i) if (garageIncludes(spec(Model(i)))) {
+        select(i);
+        return;
+    }
+}
+
 void Game::select(int index) {
     if (screen==Screen::Room && index>=0) {
         const int rows=codeEntry ? CodePaste+1 : int(roomRows().size());
@@ -1389,6 +1426,11 @@ void Game::select(int index) {
         return;
     }
     if (screen == Screen::Garage && index >= 0 && index < ModelCount) {
+        // Number keys always address the original models, even outside the current list.
+        if (!garageIncludes(spec(Model(index)))) {
+            garageClass={};
+            if (!garageIncludes(spec(Model(index)))) garageType=Action::AllVehicles;
+        }
         if (selection != index) previewFinish = finishes[index];
         selection = index;
     } else if (inMap() && index >= 0 && index <= int(destinations().size())) {
@@ -1916,6 +1958,11 @@ void Game::action(Action command,const Controls* pedals) {
         }
         return;
     }
+    if (screen==Screen::Garage && (command==Action::AllVehicles || command==Action::Cars || command==Action::Bikes ||
+                                  command==Action::NextType || command==Action::PrevClass || command==Action::NextClass)) {
+        filterGarage(command);
+        return;
+    }
     const int pick = int(command) - int(Action::Pick1);
     if (pick >= 0 && pick < GarageShortcuts && (screen == Screen::Drive || screen == Screen::Garage)) {
         if (screen != Screen::Garage && nearbyGarage() >= 0) action(Action::Garage);
@@ -2035,7 +2082,12 @@ void Game::action(Action command,const Controls* pedals) {
             for (int row=start+step;row>=0 && row<count;row+=step) {
                 if (settingsRow(row)) { select(row); break; }
             }
-        } else select((start+count+step)%count);
+        } else {
+            int next=(start+count+step)%count;
+            while (screen==Screen::Garage && next!=start && !garageIncludes(spec(Model(next))))
+                next=(next+count+step)%count;
+            select(next);
+        }
         return;
     }
     if (command != Action::Confirm) return;

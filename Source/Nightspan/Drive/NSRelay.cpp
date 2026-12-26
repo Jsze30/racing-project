@@ -388,6 +388,16 @@ void optics(Geo g,bool front) {
         skin(g,ceramic,12,1,[](float u,float v){
             return guide(false,12*u,.032f+.004f*v,-.004f);
         },true);
+        // Faceted reflectors sit between the two returns of the brake light.
+        for(int i=0;i<6;++i) {
+            auto prism=[&](float u,float v) {
+                V3 p=guide(false,26.6f-i-.68f*u-.26f*v,-.018f,-.01f+.008f*u);
+                p.z=lerp(p.z,.607f,v);
+                return p;
+            };
+            skin(g,steel(0x792932),1,1,prism,true);
+            skin(g,alloy,1,1,[&](float u,float v){return prism(1,v)+forward*(.008f*u);},true);
+        }
         return;
     }
     ribbon(lit(0xccfbff,2.8f),-.0045f,.0045f,0);
@@ -462,14 +472,26 @@ void splitter(Geo g,Mat paint) {
     foil(g,carbon,graphite,7,28,chin);
     skin(g,ceramic,24,1,[&](float u,float v){return chin(1,.047f+.906f*u,.25f+.164f*v)+forward*.002f;});
     // Blade between the intake throat and the corner air curtain.
-    for(float y:{.571f,.881f}) {
+    auto upright=[](bool outer,float u,float v,float t) {
+        float y=outer ? .881f:.571f;
+        float tip=2.278f-.125f*smooth(.66f,.9f,y)+.012f*std::sin(Pi*v);
+        return V3{lerp(1.934f,tip,u),y+v*.047f+t*(outer ? -.08f:.084f),
+                  lerp(.438f,outer ? .174f:.123f,t)+.034f*(1-u)};
+    };
+    for(bool outer:{false,true}) {
         auto vane=[&](float u,float v,float t){
-            float x=lerp(1.934f,2.278f-.125f*smooth(.66f,.9f,y),u);
-            float lift=y>.7f ? .051f : 0;
-            return V3{x,y+v*.047f+t*(y>.7f ? -.08f : .084f),lerp(.438f,.123f+lift,t)+.034f*(1-u)};
+            return upright(outer,u,v,t);
         };
-        foil(g,graphite,y>.7f ? paint : alloy,5,2,vane);
-        skin(g,y>.7f ? paint : carbon,2,6,[&](float u,float v){return vane(1,u,v)+forward*.002f;},true);
+        foil(g,graphite,outer ? paint : alloy,5,4,vane,outer ? paint : carbon);
+    }
+    // Tie the two raked uprights together with swept guide vanes ahead of the radiator.
+    for(float height:{.44f,.65f}) {
+        auto guideVane=[&](float u,float v,float t) {
+            float d=lerp(.32f,.87f,u);
+            float h=height+.036f*t-.033f*(1-u);
+            return lerp(upright(false,d,1,h),upright(true,d,0,h),v);
+        };
+        foil(g,carbon,carbon,1,3,guideVane,alloy);
     }
     for(int i=0;i<6;++i) {
         float z=.166f+.035f*i;

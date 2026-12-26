@@ -179,3 +179,33 @@ Work that light out once for each vehicle and store it in its corners, so that i
 At distance remove cabin stitching, tread relief and fasteners before simplifying wheel shoulders, lamp outlines or open ducts.
 Sweep a strip light over both flanks to find pinched highlights and inspect the underside from chase height over a crest.
 At 25 m behind each vehicle in a wet tunnel, the brake pattern must remain distinct from the running lights and their reflections.
+
+## Vehicle references
+
+These are the 34 vehicles added after the original 22.
+The links identify the variants used for the silhouettes, dimensions and powertrains.
+Each body, wheel and cockpit uses original geometry.
+The [catalog](../../Source/Nightspan/Drive/NSCatalog.cpp) gives the simulated setup, including estimates for the loaded mass, center of gravity, tire grip, drag and torque curve.
+The [garage](../../README.md#garage) compares every vehicle on dry pavement with the default handling settings.
+
+### Cars
+
+| Class | Models and references |
+| --- | --- |
+| Grand touring | [Lexus LFA](https://global.toyota/en/detail/308263) |
+| Hypercar | [Bugatti Chiron Super Sport](https://bugatti-newsroom.imgix.net/6673edce31d99cf64fc74087/211122_BU_Chiron%20Super%20Sport_ENG.pdf), [Koenigsegg Jesko Absolut](https://www.koenigsegg.com/technical-specifications-jesko-absolut), [Pagani Huayra BC](https://www.pagani.com/huayra-bc/), [Ferrari LaFerrari](https://cdn.ferrari.com/cms/network/media/pdf/ferrari_prospectus_-_final_version_-_14.3.2016.pdf#page=51), [Rimac Nevera](https://www.rimac-automobili.com/nevera/), [Aston Martin Valkyrie](https://www.astonmartin.com/en-gb/models/valkyrie), [Mercedes-AMG ONE](https://media.mercedes-benz.com/en/article/ef49f7a6-e738-4716-a6da-2dcf5a7fd931) |
+| Sports | [Nissan GT-R Nismo](https://usa.nissannews.com/en-US/releases/2024-nissan-gt-r-press-kit) |
+| Supercar | [McLaren F1](https://www.allcarcentral.com/McLaren_pdf/McLAREN_F1_ROADCAR-SPECIFICATION.pdf), [Lamborghini Revuelto](https://www.lamborghini.com/original/DAM/lamborghini/facelift_2019/model_detail/revuelto/2024/brochure/REVUELTO_DIGITAL_BROCHURE_EN_2024.pdf#page=30), [Ford GT](https://media.ford.com/content/dam/fordmedia/Europe/documents/productReleases/FordGT/FordGT_2017_WEC_tech_specs_EU.pdf), [Ferrari F40](https://www.manualslib.com/manual/467128/Ferrari-F40.html?page=12) |
+| Track | [Porsche 911 GT3 RS](https://newsroom.porsche.com/dam/jcr%3A1d390f77-93c3-49c0-89c7-634f5f02b26a/S22_3515_en.pdf) |
+
+### Motorcycles
+
+| Class | Models and references |
+| --- | --- |
+| Adventure | [KTM 1290 Super Adventure S](https://www.ktm.com/en-ph/models/adventure/2023-ktm-1290-superadventures/technical-specifications.html) |
+| Cruiser | [Ducati Diavel V4](https://assets.ctfassets.net/x7j9qwvpvr5s/5FsdwCkg2TEacTYfOJUFpa/72dabb8660a9b4770ac88b8878e6a29b/Diavel_V4_MY_2023_Brochure_ENG.pdf), [Triumph Rocket 3 Storm R](https://www.triumphmotorcycles.com/motorcycles/rocket/rocket-3/rocket-3-r-storm) |
+| Electric | [Energica Ego+](https://static-pin.fzoeu.hr/zexport/katalog_a968e72076814f53ae49549df6248648_194dde5e25f743098f34f2c81ec687e4_202403081637396797.pdf), [Lightning LS-218](https://lightningmotorcycle.com/ls-218/) |
+| Hyperbike | [Kawasaki Ninja H2R](https://www.kawasaki.com.au/en-au/motorcycle/ninja/hypersport/ninja-h2r/2024-ninja-h2r), [Suzuki Hayabusa](https://www.globalsuzuki.com/motorcycle/smgs/products/specialsite/2022hayabusa/), [Kawasaki Ninja ZX-14R](https://imgcdn.zigwheels.my/brochures/61/1280/2261/kawasaki-ninja-zx-14r-abs-standard-332320.pdf) |
+| Naked | [KTM 1390 Super Duke R](https://www.ktm.com/en-ie/models/naked-bike/2024-ktm-1390-superduker/technical-specifications.html?variation=F9903X2), [Ducati Streetfighter V4 S](https://www.ducatidanmark.dk/globalassets/ducati-tekniskdata/2023/my23_streetfighterfamily_techspec_eng.pdf), [Triumph Speed Triple 1200 RS](https://www.mcnews.com.au/new-2021-triumph-speed-triple-1200-rs-full-reveal-and-specs/), [MV Agusta Brutale 1000 RR](https://mvagustapilar.com.ar/wp-content/uploads/2022/07/Brutale_1000_RR_my22_en.pdf) |
+| Sport touring | [Kawasaki Ninja H2 SX SE](https://www.kawasaki.eu/en/EICMA/Ninja_H2_SX_SE.html), [BMW S 1000 XR](https://newsroom.bmwgroup.com/americas/the-new-2024-bmw-s-1000-xr) |
+| Superbike | [Ducati Panigale V4 R](https://assets.ctfassets.net/x7j9qwvpvr5s/2aZO0qWydGl9cbAoejXef7/c1a56a86e6d84314897b94d91c7cfaa3/Panigale_V4_R_MY_2023_Brochure_ENG.pdf), [BMW M 1000 RR](https://www.press.bmwgroup.com/south-africa/article/attachment/T0446083EN/624192#page=23), [Yamaha YZF-R1M](https://www.yamaha-motor.eu/al/en/motorcycles/supersport/pdp/r1m-2024/), [Honda CBR1000RR-R Fireblade SP](https://www.honda.co.jp/CBR1000RRR/assets/files/CBR1000RRR_SPEC_SP.pdf), [Aprilia RSV4 Factory](https://wlassets.aprilia.com/wlassets/aprilia/master/tech_spec/2024/Aprilia_RSV4_factory_SE-09_SBK_EN/original/Aprilia_RSV4_factory_SE-09_SBK_EN.pdf), [Suzuki GSX-R1000R](https://www.globalsuzuki.com/motorcycle/smgs/products/2024gsx-r1000r/) |

@@ -54,15 +54,7 @@ Mesh rivalParts(Model model, int finish, bool thrown) {
     tailLenses(s.model,&parts); // Prime the cache during the body bake.
     if (s.bike) {
         liveCabin(body,v,false);
-        switch (model) {
-        case Model::Kite: kiteSuspension(body,v); break;
-        case Model::Wraith: wraithSuspension(body,v); break;
-        case Model::Marlin: marlinSuspension(body,v); break;
-        case Model::Aster: asterSuspension(body,v); break;
-        case Model::Brontide: brontideSuspension(body,v); break;
-        case Model::GoldWing: goldWingSuspension(body,v); break;
-        default: break;
-        }
+        bikeSuspension(body,v);
     }
     if (finish) repaint(parts,s.color,paintColor(model,finish));
     return parts;

@@ -507,8 +507,11 @@ void motor(Geo g) {
             const V2 d=dir(i*Tau/9+.16f);
             const V3 n{d.x,0,d.y};
             bolt(g,base+r*.90f*n+.015f*out,out,.0045f);
-            const V3 p=base+.025f*out;
-            g.beam(p+n*r*.26f,p+n*r*.6f,.005f,.007f,anodized);
+            // Raised webs run from the boss down the bevel of the cover.
+            const V3 foot=base+.031f*out+n*(r*.26f);
+            const V3 shoulder=base+.030f*out+n*(r*.50f);
+            g.beam(foot,shoulder,.007f,.006f,anodized);
+            g.beam(shoulder,base+.024f*out+n*(r*.63f),.007f,.006f,anodized);
         }
         rail(g,gasket,.012f,{{-.080f,.101f*h,.545f},{.034f,.147f*h,.599f},
             {.186f,.143f*h,.611f},{.301f,.129f*h,.677f}},8);
@@ -552,6 +555,17 @@ void pipes(Geo g) {
         {-.778f,.197f,.418f,.056f,.064f}},.90f,2,4,.58f);
     shell(g,frameCoat,{{-.768f,.244f,.445f,.010f,.032f},{-.720f,.242f,.443f,.013f,.034f},
         {-.589f,.235f,.425f,.011f,.027f},{-.501f,.225f,.394f,.007f,.018f}},.70f,2,3);
+    // Three rear-facing slots pressed out of the tapered heat shield.
+    for(int i=0;i<3;++i) {
+        const V3 center{-.699f+.030f*i,.252f-.002f*i,.441f-.004f*i};
+        const V3 rake{-.008f,.0005f,.016f-.001f*i};
+        const V3 a=center-rake,b=center+rake;
+        const V3 lip{.004f,.007f,0},toe{.019f,-.004f,-.002f};
+        g.quad(a,b,b+lip,a+lip,ink);
+        g.quad(a+lip,b+lip,b+toe,a+toe,cast);
+        g.tri(a,a+lip,a+toe,frameCoat);
+        g.tri(b,b+toe,b+lip,frameCoat);
+    }
     for(float t:{0.f,1.f}) {
         bolt(g,{-.731f+t*.138f,.255f-.009f*t,.444f-t*.019f},across);
         const float x=-.780f+t*.210f,y=.197f-t*.004f,z=.418f-.016f*t;
@@ -566,10 +580,17 @@ void pipes(Geo g) {
     bolt(g,mount+.033f*across,across,.007f);
     Geo tip=g.local({-.873f,.182f,.424f});
     tip.cone({0,0,0},{.038f,0,0},.046f,.050f,anodized,24,false);
-    skin(tip,steel(0x392b2b),2,24,[](float t,float u) {
-        const V2 d=dir(Tau*u)*lerp(.043f,.039f,t);
-        return V3{.015f*t,d.x,d.y};
-    });
+    // The secondary sleeve turns back into the can behind the rolled rim.
+    auto sleeve=[&](V2 a,V2 b,Mat finish) {
+        skin(tip,finish,1,24,[&](float t,float u) {
+            const V2 p=lerp(a,b,t),d=dir(Tau*u)*p.y;
+            return V3{p.x,d.x,d.y};
+        });
+    };
+    sleeve({0,.043f},{.013f,.039f},steel(0x392b2b));
+    sleeve({.013f,.039f},{.006f,.033f},cast);
+    sleeve({.006f,.033f},{.005f,.029f},titanium);
+    sleeve({.005f,.029f},{.015f,.027f},gasket);
     tip.torus({},forward,.0445f,.0025f,nickel,24,6);
     tip.tube({.014f,0,0},{.016f,0,0},.040f,ink,24);
 }

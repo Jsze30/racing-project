@@ -37,8 +37,11 @@ V3 side(float x,float v) {
     float hollow=smooth(1.3f,.63f,std::abs(x));
     float d=section(v,{{0,0},{.12f,.009f},{.28f,-.012f},{.59f,-.042f},
                        {.8f,-.033f},{.948f,-.008f},{1,-.015f}});
-    d-=hollow*(.121f*smooth(.08f,.62f,v)*smooth(1,.62f,v)+.026f*v);
-    float y=breadth(x)+d;
+    // Keep the center of the door clear of the tub, with the deep scoops at the shoulders.
+    float width=breadth(x);
+    float depth=.121f*smooth(.835f,1.009f,width);
+    d-=hollow*(depth*smooth(.08f,.62f,v)*smooth(1,.62f,v)+.026f*v);
+    float y=width+d;
     return {sweep(x,y),y,lerp(belt(x),Sill,v)};
 }
 
@@ -330,11 +333,18 @@ void airChannels(Geo g,Mat enamel) {
             return p+Out*(.006f+d*(.006f+.089f*wave));
         };
         skin(g,Void,7,18,[&](float u,float v){return mouth(u,v,0);},front);
+        // Fold the exposed part of each vane back into the blade's inner wall.
         for(int i=0;i<6;i++) {
             float t=.21f+.104f*i;
-            skin(g,Graphite,6,1,[&](float u,float v) {
-                return mouth(.08f+.861f*u,t+.021f*v,.074f+.13f*(1-u)*v);
-            },front);
+            auto vane=[&](float u,float v) {
+                float k=front?.525f-.481f*u:.475f+.481f*u;
+                return mouth(k,t+.035f*u,lerp(-.03f,.414f-.316f*u,v));
+            };
+            skin(g,Graphite,5,1,vane);
+            skin(g,i==2?Bronze:Carbon,5,1,[&](float u,float v){
+                return lerp(vane(u,1),vane(u,0)-Up*(.014f-.01f*u),v);
+            });
+            g.tri(vane(1,0),vane(1,0)-Up*.004f,vane(1,1),Carbon);
         }
         auto blade=[&](float u,float v) {
             float k=(front?1.f:0.f)+(front?-1.f:1.f)*u*.475f;
@@ -344,7 +354,7 @@ void airChannels(Geo g,Mat enamel) {
         skin(g,enamel,5,18,blade);
         skin(g,Carbon,1,18,[&](float u,float v) {
             return lerp(blade(1,v),mouth(front?.525f:.475f,v,-.086f),u);
-        });
+        },front);
         skin(g,Gold,1,18,[&](float u,float v){
             return blade(.953f+.046f*u,v)+Out*.0021f;
         });
@@ -506,15 +516,24 @@ void rear(Geo g,Mat enamel) {
         g.beam({-2.417f,y,.486f},{-2.406f,y+.087f,.61f},.016f,.057f,Graphite);
         g.beam({-2.449f,y,.486f},{-2.438f,y+.087f,.61f},.006f,.008f,i==0?Gold:Bronze);
     }
-    auto socket=[&](auto lens,Mat m,int n) {
+    auto socket=[&](auto lens,Mat m,int n,float width) {
         skin(g,m,n,1,[&](float u,float v){return lens(u,v,.002f);},true);
+        auto surround=[&](float u,float v) {
+            return lens(u,v,.013f)+Out*((2*u-1)*width*.54f)+Up*((2*v-1)*width);
+        };
         for(float t:{0.f,1.f}) {
-            skin(g,Graphite,n,1,[&](float u,float v){return lens(u,t,.002f+.089f*v);},t==1);
-            skin(g,Graphite,1,1,[&](float u,float v){return lens(t,u,.002f+.089f*v);},t==0);
+            skin(g,t==0?Bronze:Graphite,n,1,[&](float u,float v){
+                return lerp(lens(u,t,.002f),surround(u,t),v);
+            },t==1);
+            skin(g,Graphite,1,1,[&](float u,float v){
+                return lerp(lens(t,u,.002f),surround(t,u),v);
+            },t==0);
+            skin(g,Obsidian,n,1,[&](float u,float v){return surround(u,t)+Forward*(.078f*v);},t==1);
+            skin(g,Obsidian,1,1,[&](float u,float v){return surround(t,u)+Forward*(.078f*v);},t==0);
         }
     };
-    socket(stop,glass(0x581b1c),12);
-    socket(backup,glass(0x687278),4);
+    socket(stop,glass(0x581b1c),12,.012f);
+    socket(backup,glass(0x687278),4,.006f);
     // Plate receiver and its two stand-offs sit clear of the lower light arc.
     g.box({-2.447f,.095f,.365f},{.028f,.19f,.158f},Obsidian);
     for(float z:{.293f,.437f})

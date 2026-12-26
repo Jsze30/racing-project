@@ -384,10 +384,16 @@ void doors(Geo g,Mat paint) {
         return inlet(0,v)-V3{.078f*(1-u),(.063f*std::sin(Pi*v)+.013f)*(1-u),0};
     });
     skin(g,carbon,1,20,[&](float u,float v){return inlet(u*.123f,v)+out*.003f;});
+    skin(g,copper,1,16,[&](float u,float v){
+        return inlet(.079f+.044f*u,.099f+.802f*v)+out*.005f;
+    });
     for(int i=0;i<5;++i) {
-        skin(g,graphite,6,1,[&](float u,float v) {
-            return inlet(.129f+.85f*u,.319f+.107f*i+.042f*u+.026f*v)+out*.005f;
-        });
+        auto fin=[&](float u,float v,float lift) {
+            float h=.319f+.107f*i+.042f*u+.026f*v;
+            return inlet(.129f+.85f*u,h)+out*(.003f+lift*std::sin(Pi*u));
+        };
+        skin(g,graphite,6,1,[&](float u,float v){return fin(u,v,.019f*v);});
+        skin(g,carbon,6,1,[&](float u,float v){return fin(u,1+.72f*v,.019f*(1-v));});
     }
     auto blade=[](float u,float v) {
         float x=lerp(-1.017f,1.019f,u);
@@ -541,14 +547,38 @@ void headlights(Geo g) {
     strip(.825f,.879f,-.032f,-.016f,.008f,lit(0xff922f,1.34f),6);
     for(int i=0;i<5;++i) {
         float y=.555f+.04933333f*i;
-        strip(y-.021f,y+.021f,-.029f,.019f,.008f,steel(0x638297,.16f),3);
-        strip(y-.016f,y+.016f,-.02f,.014f,.011f,lit(0xe6f3ff,i==3?5.f:2.3f),2);
-        g.tri(blade(y-.021f,-.028f,.009f),blade(y-.007f,-.027f,.012f),
-              blade(y-.021f,.018f,.009f),nickel);
+        auto cell=[&](float side,float level,float inset) {
+            float w=y+side*lerp(.021f,.016f,inset);
+            float h=lerp(lerp(-.029f,.019f,level),lerp(-.02f,.014f,level),inset);
+            return blade(w,h*height(w),lerp(.015f,.009f,inset));
+        };
+        for(float side:{-1.f,1.f}) {
+            skin(g,graphite,1,1,[&](float u,float v){return cell(side,u,0)-forward*(.011f*v);},side>0);
+            skin(g,steel(0x638297,.16f),1,1,[&](float u,float v){return cell(side,u,v);},side<0);
+        }
+        for(float level:{0.f,1.f}) {
+            skin(g,graphite,1,1,[&](float u,float v){return cell(2*u-1,level,0)-forward*(.011f*v);},level==0);
+            skin(g,level==0 ? nickel : graphite,1,1,[&](float u,float v){return cell(2*u-1,level,v);},level>0);
+        }
+        strip(y-.016f,y+.016f,-.02f,.014f,.009f,lit(0xe6f3ff,i==3?5.f:2.3f),1);
     }
 }
 
 void exhaustPair(Geo g) {
+    // The paired tips share a rolled heat shield that returns into the swept apron.
+    auto shield=[](float u,float v,float depth) {
+        float t=18*u;
+        float arc=std::min(t,8.f)+clamp(t-9,0,8);
+        V2 r=dir(Pi*(1.5f-.125f*arc));
+        float y=lerp(.584f,.715f,sat(t-8)-sat(t-17))+r.x*lerp(.065f,.077f,v);
+        float z=.249f+r.y*lerp(.065f,r.y<0 ? .067f:.077f,v);
+        float h=(z-sill(tail))/(mouth(false,y,false)-sill(tail));
+        float x=-2.373f+.031f*smooth(.501f,.799f,y)+.006f*v;
+        return V3{lerp(x,skirt(false,y,h).x+.012f,depth),y,z};
+    };
+    skin(g,graphite,18,1,[&](float u,float v){return shield(u,v,0);},true);
+    skin(g,well,18,1,[&](float u,float v){return shield(u,0,v);});
+    skin(g,carbon,18,1,[&](float u,float v){return shield(u,1,v);},true);
     for(float y:{.584f,.715f}) {
         V3 lip{-2.424f,y,.249f};
         auto barrel=[&](float a,float b,float r,float s,Mat m) {

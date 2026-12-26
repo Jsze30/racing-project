@@ -9,12 +9,16 @@ constexpr float MetersPerMile=5280*MetersPerFoot;
 enum class Model : std::uint8_t {
     Kestrel, Alba, Vesper, Halcyon, Kite, Wraith, P1, MissionS, SVJ,
     Gannet, Monarch, Relay, Peregrine, Caldera, Meridian, Tern, Parallax, Marlin, Aster, Brontide,
-    Stingray, GoldWing
+    Stingray, GoldWing,
+    Chiron, Jesko, Huayra, LaFerrari, Nevera, Valkyrie, AMGOne, McLarenF1, Revuelto, FordGT, GT3RS, F40, GTR, LFA,
+    H2R, Panigale, M1000RR, R1M, Fireblade, RSV4, GSXR, Hayabusa, ZX14, SuperDuke, Streetfighter, SpeedTriple,
+    Brutale, Ego, Lightning, H2SX, Diavel, Rocket, S1000XR, SuperAdventure
 };
-constexpr int ModelCount=int(Model::GoldWing)+1;
+constexpr int ModelCount=int(Model::SuperAdventure)+1;
 struct Spec {
     Model model=Model::Kestrel;
-    std::string_view name{},description{};
+    std::string_view name{},description{},category{};
+    bool real=false;
     std::uint32_t color=0;
     bool bike=false,electric=false;
     float length=0,width=0,height=0,wheelbase=0,track=0,frontRadius=0,rearRadius=0;
@@ -22,6 +26,7 @@ struct Spec {
     float mu=0,slipRatio=0,frontSlip=0,rearSlip=0,drag=0,downforce=0;
     float driveFront=0,finalDrive=0,redline=0,idle=0,maxSpeed=0;
     constexpr float bikeSection(bool front) const {
+        if (seatHeight>0) return .5f*(front ? tireWidths.x : tireWidths.y);
         if (model==Model::GoldWing) return front ? .065f : .100f;
         return front ? .060f : .090f;
     }
@@ -39,7 +44,9 @@ struct Spec {
     float outlet=0;
     std::string_view registration{};
     V3 panelCenter{}, panelHalf{}; // Optional dimensions for a separately modeled front lid.
-    std::uint32_t company=0; // As in Handling.
+    float seatHeight=0; // Motorcycle seat above the ground, meters.
+    V2 tireWidths{.120f,.180f}; // Front and rear tire sections in meters.
+    std::uint64_t company=0; // As in Handling.
 };
 const Spec& spec(Model model);
 float failedRadius(const Spec& s,bool front);
@@ -52,7 +59,7 @@ struct Handling {
                          GripRow=4, StabilityRow=5, RollRow=6, Count=7;
     int acceleration=Default, braking=Default, steering=Default, crash=Default;
     int grip=Default, stability=Default, roll=Default;
-    std::uint32_t company=0; // Among friends, one bit for each model they drive. Every car then has the best abilities of them all.
+    std::uint64_t company=0; // Among friends, one bit for each model they drive. Every car then has the best abilities of them all.
 
     struct Range {
         std::string_view label, key;

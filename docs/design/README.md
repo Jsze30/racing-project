@@ -44,6 +44,10 @@ The network spans 5.8 by 4.65 km with 132 m of elevation change between its lowe
 
 ## Garage
 
+The full [garage](../../README.md#garage) includes 30 cars and 26 motorcycles.
+The [vehicle references](coachwork.md#vehicle-references) list the most recent additions by class.
+The table below covers the nine number keys.
+
 The first six vehicles are fictional.
 The three [hypercars](hypercars.md) are unofficial models built with original geometry.
 The Mission S dimensions, drivetrain and performance are estimates.

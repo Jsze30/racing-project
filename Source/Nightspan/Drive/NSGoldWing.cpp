@@ -39,25 +39,28 @@ void line(Geo g,Mat m,float r,int n,F p) {
 
 // Rounded section through the body. Each station gives X, keel, crown,
 // half breadth and an optional offset from the centreline.
-void loft(Geo g,Mat m,std::initializer_list<std::array<float,5>> stations,
-          float power=.65f,int slices=20) {
+V3 loftPoint(std::initializer_list<std::array<float,5>> stations,float power,float u,float v) {
     const auto first=stations.begin(),last=stations.end()-1;
     const int count=int(last-first);
-    const auto surface=[&](float u,float v) {
-        const int i=std::min(count-1,int(u*count));
-        const auto a=first+i,b=a+1;
-        const float t=u*count-i;
-        const auto value=[&](int k) {
-            const float d=(*b)[k]-(*a)[k];
-            const auto slope=[&](float e){return d*e<=0 ? 0.f : 2*d*e/(d+e);};
-            const float l=a==first ? d : slope((*a)[k]-a[-1][k]);
-            const float r=b==last ? d : slope(b[1][k]-(*b)[k]);
-            return (*a)[k]+d*t*t*(3-2*t)+t*(1-t)*lerp(l,-r,t);
-        };
-        const auto round=[&](float f){return std::copysign(std::pow(std::abs(f),power),f);};
-        V2 d=dir(Tau*(v==1.f ? 0.f : v));
-        return V3{value(0),value(4)+value(3)*round(d.x),lerp(value(1),value(2),.5f+.5f*round(d.y))};
+    const int i=std::min(count-1,int(u*count));
+    const auto a=first+i,b=a+1;
+    const float t=u*count-i;
+    const auto value=[&](int k) {
+        const float d=(*b)[k]-(*a)[k];
+        const auto slope=[&](float e){return d*e<=0 ? 0.f : 2*d*e/(d+e);};
+        const float l=a==first ? d : slope((*a)[k]-a[-1][k]);
+        const float r=b==last ? d : slope(b[1][k]-(*b)[k]);
+        return (*a)[k]+d*t*t*(3-2*t)+t*(1-t)*lerp(l,-r,t);
     };
+    const auto round=[&](float f){return std::copysign(std::pow(std::abs(f),power),f);};
+    V2 d=dir(Tau*(v==1.f ? 0.f : v));
+    return V3{value(0),value(4)+value(3)*round(d.x),lerp(value(1),value(2),.5f+.5f*round(d.y))};
+}
+
+void loft(Geo g,Mat m,std::initializer_list<std::array<float,5>> stations,
+          float power=.65f,int slices=20) {
+    const int count=int(stations.size())-1;
+    const auto surface=[&](float u,float v){return loftPoint(stations,power,u,v);};
     skin(g,m,count*3,slices,surface,true);
     for(float end:{0.f,1.f}) {
         const V3 center=(surface(end,0)+surface(end,.5f))*.5f;
@@ -179,11 +182,21 @@ void silencer(Geo g) {
     loft(g,graphite,{{-1.173f,.267f,.419f,.074f,.322f},{-1.058f,.233f,.439f,.088f,.31f},
         {-.747f,.184f,.386f,.084f,.298f},{-.374f,.15f,.299f,.069f,.292f},
         {-.113f,.168f,.256f,.056f,.262f}},.71f,16);
-    loft(g,chrome,{{-1.174f,.28f,.4f,.063f,.322f},{-1.124f,.246f,.429f,.089f,.319f},
+    const std::initializer_list<std::array<float,5>> shield{
+        {-1.174f,.28f,.4f,.063f,.322f},{-1.124f,.246f,.429f,.089f,.319f},
         {-.773f,.189f,.397f,.096f,.302f},{-.379f,.161f,.318f,.079f,.3f},
-        {-.153f,.186f,.267f,.044f,.292f},{-.106f,.209f,.246f,.028f,.285f}},.64f);
-    // Recessed outlet with a rolled lip and a dark inner wall.
+        {-.153f,.186f,.267f,.044f,.292f},{-.106f,.209f,.246f,.028f,.285f}};
+    loft(g,chrome,shield,.64f);
+    // Join the circular outlet to the rounded corners of the heat shield.
     const V3 end{-1.192f,.322f,.34f};
+    skin(g,casting,20,1,[&](float t,float v){
+        const V2 d=dir(Tau*(t==1 ? 0.f : t));
+        return lerp(loftPoint(shield,.64f,0,t),end+V3{.006f,.048f*d.x,.048f*d.y},v);
+    },true);
+    for(float side:{-1.f,1.f}) {
+        const V3 bolt=end+V3{.018f,.048f*side,.037f};
+        g.tube(bolt,bolt-.008f*forward,.005f,alloy,6);
+    }
     g.tube(end,end+.03f*forward,.049f,alloy,24,false);
     g.torus(end,forward,.046f,.003f,chrome,24,6);
     g.tube(end+.012f*forward,end+.018f*forward,.045f,recess,24);
@@ -227,17 +240,22 @@ void pannier(Geo g,Mat paint) {
     loft(g,black,{{-1.304f,.628f,.735f,.049f,.237f},{-1.205f,.488f,.789f,.112f,.255f},
         {-.993f,.441f,.793f,.143f,.262f},{-.753f,.404f,.756f,.152f,.263f},
         {-.596f,.397f,.693f,.141f,.268f},{-.514f,.454f,.627f,.083f,.254f}},.53f);
-    loft(g,paint,{{-1.325f,.646f,.732f,.032f,.251f},{-1.26f,.546f,.772f,.092f,.279f},
+    const std::initializer_list<std::array<float,5>> bag{
+        {-1.325f,.646f,.732f,.032f,.251f},{-1.26f,.546f,.772f,.092f,.279f},
         {-1.086f,.485f,.754f,.134f,.289f},{-.846f,.435f,.714f,.145f,.289f},
         {-.654f,.406f,.65f,.149f,.278f},{-.524f,.417f,.591f,.117f,.272f},
-        {-.491f,.464f,.542f,.069f,.244f}},.54f,24);
+        {-.491f,.464f,.542f,.069f,.244f}};
+    loft(g,paint,bag,.54f,24);
     loft(g,paint,{{-1.316f,.714f,.76f,.048f,.237f},{-1.226f,.712f,.823f,.117f,.269f},
         {-.992f,.69f,.842f,.157f,.263f},{-.776f,.648f,.806f,.171f,.253f},
         {-.593f,.593f,.739f,.145f,.264f},{-.506f,.532f,.648f,.105f,.242f}},.51f,24);
-    line(g,graphite,.005f,14,[](float t){return bezier({-1.28f,.354f,.721f},{-1.141f,.474f,.749f},
-        {-.674f,.449f,.643f},{-.528f,.383f,.553f},t);});
-    line(g,chrome,.006f,14,[](float t){return bezier({-1.236f,.368f,.586f},{-1.013f,.465f,.488f},
-        {-.705f,.443f,.463f},{-.538f,.378f,.454f},t);});
+    // Follow the shell's own vertex rows so the seal and lower moulding stay seated.
+    const auto trimPoint=[&](float t,float v){
+        const float inset=.012f*(1-smooth(0,.09f,std::min(t,1-t)));
+        return loftPoint(bag,.54f,(1+4*t)/6,v)-inset*across;
+    };
+    line(g,graphite,.005f,12,[&](float t){return trimPoint(t,2.f/24);});
+    line(g,chrome,.006f,12,[&](float t){return trimPoint(t,22.f/24);});
     g.beam({-.912f,.429f,.749f},{-.755f,.426f,.706f},.012f,.024f,black);
     g.beam({-.892f,.436f,.754f},{-.768f,.432f,.72f},.005f,.007f,alloy);
     line(g,chrome,.012f,7,[](float t){return bezier({-.561f,.202f,.398f},{-.507f,.397f,.38f},
@@ -293,10 +311,11 @@ void pannier(Geo g,Mat paint) {
     band(garnet,-.041f,.041f,.004f);
     band(ruby,.021f,.029f,.006f);
     band(ruby,-.033f,-.025f,.006f);
-    for(int i=0;i<6;++i) {
-        const float t=.07f+i*.115f;
-        g.beam(tail(t,-.049f),tail(t+.081f,-.049f),.006f,.005f,alloy);
-    }
+    // A rolled lower rim wraps the lamp all the way onto the trunk shoulder.
+    skin(g,alloy,16,2,[](float t,float v){
+        const float depth=.002f+.007f*std::sin(Pi*v);
+        return tail(t,lerp(-.054f,-.041f,v))+depth*V3{t-1,t,0};
+    },true);
 }
 
 // At the centre the two light guides turn down into the beak. Outboard

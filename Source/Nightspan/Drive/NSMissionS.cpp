@@ -388,8 +388,16 @@ void bonnet(Geo g,Mat paint,Mesh* loose) {
         auto outlet = [&](float u,float v) {
             return lerp(hood(1.866f,lerp(a,b,v)),centerline(1.891f,lerp(a,b,v)),u);
         };
-        skin(lid,paint,21,n,ramp);
-        skin(lid,a==.224f ? shadow : paint,3,n,outlet);
+        const Mat finish = b==1 ? shadow : paint;
+        skin(lid,finish,21,n,ramp);
+        skin(lid,a==.224f ? shadow : finish,3,n,outlet);
+        // Keep the shut line on the same stations as both lips of the opening.
+        skin(g,shadow,2,n,[&](float u,float v) {
+            return centerline(1.891f+.006f*u,lerp(a,b,v))-.0025f*std::sin(Pi*u)*Up;
+        });
+        skin(g,finish,16,n,[&](float u,float v) {
+            return centerline(lerp(1.897f,nose,u),lerp(a,b,v));
+        });
         if (!loose) return;
         // Press a pair of longitudinal ribs into the inner shell beside each duct.
         auto depth = [&](float v) {
@@ -407,13 +415,8 @@ void bonnet(Geo g,Mat paint,Mesh* loose) {
     };
     bank(0,.224f,5);
     bank(.224f,.796f,18);
-    bank(.796f,1,5);
-    skin(g,paint,16,28,[](float u,float v){return centerline(lerp(1.891f,nose,u),v);});
-    skin(g,shadow,1,28,[](float u,float v){return centerline(1.892f+.004f*u,v)+.0015f*Up;});
-    skin(g,shadow,40,1,[&](float u,float v) {
-        float x = lerp(cowl,nose,u);
-        return centerline(x,.993f+.007f*v)+.0015f*Up;
-    });
+    bank(.796f,.993f,5);
+    bank(.993f,1,1);
     for (int i=0;i<3;++i) {
         skin(lid,chrome,1,10,[&](float u,float v) {
             V3 p = hood(1.866f,lerp(.348f,.634f,v));
@@ -458,7 +461,10 @@ void eyes(Geo g) {
                 V2 d = dir(Tau*u);
                 return dome(.435f*left+.228f*v*d.x,.36f*top+.18f*v*d.y,lift);
             };
-            skin(g,alloy,16,2,[&](float u,float v){return optic(u,1-.24f*v,.001f+.003f*v);});
+            // A dark collar and a dished reflector isolate each of the four cells.
+            skin(g,carbon,16,1,[&](float u,float v){return optic(u,1.29f-.18f*v,-.001f+.008f*v);});
+            skin(g,chrome,16,1,[&](float u,float v){return optic(u,1.11f-.12f*v,.007f+.001f*v);});
+            skin(g,alloy,16,1,[&](float u,float v){return optic(u,.99f-.23f*v,.008f-.004f*v);});
             skin(g,lit(0xf3faff,8),16,3,[&](float u,float v) {
                 return optic(u,.76f*(1-.95f*v),.004f+.004f*v*(2-v));
             });
@@ -499,6 +505,21 @@ void frontBumper(Geo g,Mat paint) {
         float y = (float(i)+.46f)/23;
         skin(g,chrome,1,1,[&](float u,float v){return intake(y+.009f*u,v,.97f-.015f*u);});
     }
+    for (float height : {.26f,.51f,.76f}) {
+        skin(g,chrome,12,1,[&](float u,float v){
+            return intake(u,height+.035f*v,.83f+.031f*v);
+        });
+        skin(g,carbon,12,1,[&](float u,float v){
+            return intake(u,height+.035f+.024f*v,lerp(.861f,1.f,v));
+        });
+    }
+    // A swept guide at each end carries the splitter floor up to the arch.
+    auto vane = [&](float h,float depth,float face) {
+        return intake(.702f+.076f*h+.028f*face,h,.092f+.104f*h+.592f*depth);
+    };
+    for (float face : {0.f,1.f})
+        skin(g,carbon,3,2,[&](float u,float v){return vane(u,v,face);},face==1);
+    skin(g,chrome,1,3,[&](float u,float v){return vane(v,0,u);});
     auto base = [](float u) {
         return bezier({2.247f,.517f,.122f},{2.219f,.754f,.118f},
             {1.982f,.908f,.106f},side(nose,1),u);
@@ -620,12 +641,15 @@ void transom(Geo g,Mat paint) {
     skin(g,chrome,20,2,[&](float u,float v) {
         return V3{-2.21f-.008f*v,(.381f+.013f*v)*u,.433f+.009f*v-.008f*u*u};
     },true);
+    // Fold each slat back into the valance, following the frame's curved ends.
     for (int i=0;i<9;++i) {
-        skin(g,chrome,14,1,[&](float u,float v) {
-            float z = .201f+.025f*float(i)+.004f*v;
-            float y = (.41f-.026f*float(i)/8)*u;
-            return V3{-2.108f-.109f*(z-.137f)/.315f+.003f*v,y,z};
-        },true);
+        float z = .201f+.025f*float(i);
+        V3 end = frame((z-.151f)/.282f,.75f);
+        auto blade = [&](float u,float depth,float rise) {
+            return V3{end.x+.019f*depth,end.y*u,z+rise};
+        };
+        skin(g,chrome,1,1,[&](float u,float v){return blade(u,.22f*v,.006f*v);},true);
+        skin(g,carbon,1,1,[&](float u,float v){return blade(u,.22f+.78f*v,.006f+.004f*v);},true);
     }
 }
 
@@ -642,9 +666,10 @@ void tips(Geo g) {
             },true);
         };
         band(carbon,.068f,.105f,.067f,.007f);
-        band(chrome,.067f,.007f,.065f,0);
-        band(alloy,.065f,0,.061f,-.001f);
-        band(steel(0x78655b),.061f,-.001f,.059f,.01f);
+        band(chrome,.067f,.007f,.065f,.002f);
+        band(alloy,.065f,.002f,.062f,-.001f);
+        band(alloy,.062f,-.001f,.060f,.001f);
+        band(steel(0x78655b),.060f,.001f,.059f,.01f);
         band(steel(0x453e44),.059f,.01f,.056f,.039f);
         band(chrome,.056f,.039f,.052f,.033f);
         band(shadow,.052f,.033f,.049f,.061f);

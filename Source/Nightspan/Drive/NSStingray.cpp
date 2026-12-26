@@ -278,9 +278,15 @@ void doors(Geo g,Mat paint) {
         skin(g,weave,6,1,[&](float u,float v){return duct(u,k,v);},k==0);
     }
     skin(g,recess,1,1,[&](float u,float v){return duct(u,v,1);},true);
+    // The grille follows the dogleg in the scoop, behind the door release.
+    for(int i=0;i<6;++i) {
+        const float u=.083f+.167f*i;
+        skin(g,basalt,1,10,[&](float t,float v){return duct(u+.028f*t,v,.445f);},true);
+    }
     for(int i=0;i<9;++i) {
         const float v=.096f+.101f*i;
-        g.beam(duct(.01f,v,.78f),duct(.99f,v,.78f),.015f,.008f,weave);
+        skin(g,basalt,3,1,[&](float u,float t){return duct(u,v+.026f*t,.37f+.11f*t);},true);
+        skin(g,weave,3,1,[&](float u,float t){return duct(u,v-.015f*t,.37f-.017f*t);});
     }
 
     // The black intake surround grows from a narrow point along the rocker.
@@ -446,6 +452,8 @@ void engine(Geo g) {
         line(g,basalt,4,[&](float v){return vent(a+.025f*v,.046f+.91f*v)+Up*.019f;},.004f);
     }
     line(g,bead,18,[](float u){return fender(lerp(hatch,hoop,u),.29f,true);},.0034f);
+    line(g,bead,4,[](float u){return fender(hatch,.29f*u,true);},.0034f);
+    line(g,bead,10,[](float u){return backlight(hatch,u);},.0034f);
 }
 
 // Shared rim stations meet the cutouts in the bumper. The core sits behind
@@ -612,7 +620,13 @@ void tailLights(Geo g) {
     }
     for(int i=0;i<2;++i) {
         skin(g,resin,10,5,[&](float u,float v){return guide(i,u,v,.016f);},true);
+        // Bevel the pocket into the housing around each swept light guide.
+        const auto bevel=[&](float u,float v,float t){
+            return guide(i,u+(2*u-1)*.026f*t,v+(2*v-1)*.078f*t,.019f-.007f*t);
+        };
         for(float k:{0.f,1.f}) {
+            skin(g,weave,10,1,[&](float u,float t){return bevel(u,k,t);},k>0);
+            skin(g,weave,1,4,[&](float t,float v){return bevel(k,v,t);},k>0);
             skin(g,running,10,2,[&](float u,float v){return guide(i,u,.818f*k+.182f*v,.019f);},true);
             skin(g,running,2,4,[&](float u,float v){return guide(i,.927f*k+.073f*u,.18f+.64f*v,.019f);},true);
         }
@@ -637,7 +651,16 @@ void diffuser(Geo g,Mat paint) {
     },k>0);
     for(float y:{.145f,.31f,.496f}) {
         const V3 p=lower(y/.872f,0);
-        g.beam(p+Up*.026f,p+V3{.361f,0,-.022f},.017f,.094f,weave);
+        // Sweep the heel forward under the tray.
+        const V3 a=p+V3{-.008f,0,.071f},b=p+V3{.017f,0,-.023f};
+        const V3 c=p+V3{.361f,0,-.069f},d=p+V3{.361f,0,.023f};
+        const V3 w=out*.009f;
+        g.quad(a+w,d+w,c+w,b+w,basalt);
+        g.quad(a-w,b-w,c-w,d-w,basalt);
+        g.quad(a-w,a+w,b+w,b-w,weave);
+        g.quad(a-w,d-w,d+w,a+w,weave);
+        g.quad(b-w,b+w,c+w,c-w,basalt);
+        g.quad(c-w,c+w,d+w,d-w,basalt);
     }
     for(float y:{.677f,.793f}) {
         const V3 p{-2.254f,y,.288f};

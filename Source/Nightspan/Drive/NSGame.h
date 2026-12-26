@@ -18,7 +18,8 @@ enum class Action : std::uint8_t {
     SetRoute, ClearRoute, Areas, EnterRace, StartRace, CallFriends, RestartRace, ExitRace, MapJump, MapRace, EnterChase, Settings, PairPhone,
     NextLevel, NextRace,
     PlayTogether, HostRoom, EnterCode, EraseCode, PasteCode, JoinRoom, CopyCode, LeaveRoom, FriendArrows, MapFriend, JoinEvent, InviteFriends, MapGarage,
-    Handbrake, Nitro, LookBack, Reset, ShowPhoto, MapPark
+    Handbrake, Nitro, LookBack, Reset, ShowPhoto, MapPark,
+    AllVehicles, Cars, Bikes, NextType, PrevClass, NextClass
 };
 // Atlas icons carry the index of the place or friend they represent.
 constexpr bool mapEvent(Action kind) {
@@ -31,7 +32,8 @@ constexpr int GarageShortcuts = int(Action::Pick9) - int(Action::Pick1) + 1;
 struct Keys {
     enum Device : std::uint8_t { Keyboard, Gamepad };
     // Where a key counts. The same one can do something else in another place.
-    enum Place : std::uint8_t { Road=1, Menu=2, Photo=4, Clock=8, Map=16, Pin=32 /* While it is being moved. */, Atlas=Map|Pin, Paused=Menu|Photo|Clock|Atlas, All=Road|Paused };
+    enum Place : std::uint8_t { Road=1, Menu=2, Photo=4, Clock=8, Map=16, Pin=32 /* While it is being moved. */, Garage=64,
+                                Atlas=Map|Pin, Paused=Menu|Photo|Clock|Atlas|Garage, All=Road|Paused };
     struct Use {
         std::string_view key{}; // By Unreal's name, empty without one.
         int places=0,spare=0; // The spare ones only as long as no other action has the key there.
@@ -149,11 +151,14 @@ struct Transmitter {
     int axes=0; // The first ones of now, the others are switches.
     std::vector<float> now; // 0 to 1 over the range of each.
     Layout layout{};
+    bool automatic=false; // Learned assignments always take precedence.
     int learning=-1; // The use being shown.
     // An axis from the report. One pushed past its end comes round as a huge number.
     static float scaled(long value,long low,long high,int bits);
     // The sticks as every radio sends them and the switches on channels 5 to 7. False for any other joystick.
     bool guess(std::span<const int> usages);
+    void syncSwitches();
+    void receive(int index,float value);
     // A setup of 0.4.8, over that guess. What its driver never touched makes way for the new standard.
     void adopt(const Layout& saved,std::span<const int> usages);
     float amount(int use) const; // 0 to 1, the steering from -1.
@@ -164,8 +169,11 @@ struct Transmitter {
     void drive(Game& game,Controls& input,bool focused,float silence);
     void lost(Game& game,Controls& input);
 private:
-    bool pressed(int use);
+    void switches();
     bool everything=false,active=false,told=false;
+    int pocketButton=-1, alternateSD=-1;
+    bool alternateHigh=false, armBrake=true, tapped=false, cameraTap=false;
+    double brakeSample=-1;
     std::array<bool,Count> down{},on{}; // Where each switch is, and what a press of one that stays down turned on.
     std::array<bool,2> live{}; // The pedals, once they were seen at rest.
     Layout before{};
@@ -182,7 +190,7 @@ struct Room {
     static constexpr bool StreetCars=true; // False keeps the streets empty while friends are here.
     static constexpr std::uint8_t Everyone=255;
     static constexpr double Notice=30; // Seconds that the word of a running race stays on the road.
-    static constexpr std::uint32_t Version=10; // Raise whenever a message, a road or a course changes. Only equal versions meet.
+    static constexpr std::uint32_t Version=11; // Raise whenever a message, a road or a course changes. Only equal versions meet.
     static constexpr std::string_view Alphabet="346789ACDEFGHJKMNPQRTUVWXY"; // Codes leave out what is easily misread.
     static constexpr std::uint16_t Silent=65535; // The ping of a friend who has stopped answering.
     // One per seat, clear of the yellow, coral and cyan the instruments already use.
@@ -740,6 +748,10 @@ struct Game {
     Model ownModel=Model::Kestrel; // The player's vehicle outside of events, which only a garage changes.
     std::array<int,ModelCount> finishes{};
     int previewFinish=0;
+    Action garageType=Action::AllVehicles;
+    std::string_view garageClass{};
+    bool garageIncludes(const Spec& vehicle)const;
+    void filterGarage(Action command);
     explicit Game(std::shared_ptr<const City> map,Quality preset=Quality::High);
     int minuteOfDay() const {return int(localSeconds/60);}
     void setMinuteOfDay(int minute);

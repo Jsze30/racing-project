@@ -338,16 +338,34 @@ void stern(Geo g,V3 plate) {
         {-.644f,0,.084f,.792f,.860f},{-.504f,0,.111f,.750f,.838f},
         {-.452f,0,.090f,.704f,.777f}},5,20);
     // Dorsal heat exchanger recessed between the two trailing blades.
-    for (int i=0;i<13;++i) {
-        const float x=-.940f+.026f*i;
-        const float z=section(x,{{-.951f,.832f},{-.812f,.853f},{-.644f,.860f}});
-        const float width=.043f+.013f*std::sin(i*Pi/12);
-        for (float side:{-1.f,1.f}) {
-            g.beam({x,0,z+.006f},{x+.023f,side*width,z+.002f},.013f,.010f,ceramic);
-            g.beam({x-.004f,0,z+.011f},{x+.019f,side*width,z+.007f},
-                   .003f,.002f,i%4==0?copper:edge);
+    const auto crown=[](float x) {
+        return section(x,{{-1.026f,.819f},{-.951f,.832f},{-.812f,.853f},
+                          {-.644f,.860f},{-.504f,.838f}});
+    };
+    for (float side:{-1.f,1.f}) {
+        for (int i=0;i<10;++i) {
+            const float root=-.969f+.034f*i;
+            const auto vane=[&](float u,float v) {
+                const float x=root+.026f*u+.031f*v;
+                const float width=section(x,{{-.969f,.091f},{-.837f,.062f},{-.606f,.052f}});
+                return V3{x,side*width*v,crown(x)+.017f-.019f*u-.014f*v*v};
+            };
+            skin(g,ceramic,2,4,vane,side<0);
+            skin(g,edge,1,4,[&](float u,float v) {
+                return vane(0,v)-Up*(.005f*(1-u));
+            },side<0);
+            skin(g,gasket,1,4,[&](float u,float v) {
+                return vane(0,v)-Up*lerp(.028f,.005f,u);
+            },side<0);
         }
     }
+    const auto spine=[&](float t) {
+        const float x=lerp(-1.007f,-.592f,t);
+        const float rise=smooth(0,.09f,t)*smooth(1,.91f,t);
+        return V3{x,0,crown(x)+lerp(-.015f,.009f,rise)};
+    };
+    conduit(g,carbon,.009f,spine,24,8);
+    conduit(g,copper,.003f,[&](float t){return spine(t)+Up*.008f;},24);
     const V3 hood=plate+V3{.011f,0,.065f};
     g.beam(hood+V3{.008f,0,0},{-1.046f,0,.761f},.108f,.014f,gasket);
     g.box(hood,{.023f,.082f,.009f},steel(0x536673));
@@ -400,11 +418,32 @@ void tailBlade(Geo g,Mat paint,V3 plate) {
         return bezier({-1.045f,.107f,.821f},{-.92f,.076f,.875f},
                       {-.702f,.042f,.872f},{-.566f,.068f,.842f},t);
     },22);
+    // Side outlets follow the lower casting and tuck under the painted blade.
+    const auto outlet=[](float u,float v,float depth) {
+        const float x=lerp(-.959f,-.674f,u)-.024f*v;
+        const float y=section(x,{{-.983f,.137f},{-.948f,.146f},{-.789f,.155f},{-.652f,.143f}});
+        const float arch=std::sin(Pi*u);
+        return V3{x,y+depth,.792f+.011f*arch-(.025f+.019f*arch)*v};
+    };
+    skin(g,gasket,12,1,[&](float u,float v){return outlet(u,v,.003f);});
+    for (float end:{0.f,1.f}) {
+        skin(g,end ? edge : ceramic,12,1,[&](float u,float t) {
+            return outlet(u,end,lerp(-.017f,.003f,t));
+        },end!=0);
+        skin(g,ceramic,1,1,[&](float t,float v) {
+            return outlet(end,v,lerp(-.017f,.003f,t));
+        },end!=0);
+    }
     for (int i=0;i<6;++i) {
-        const float x=-.926f+.044f*i;
-        const V3 p{x,.152f,.770f+.010f*std::sin(i*.73f)};
-        g.beam(p,p+V3{.025f,.003f,.026f},.007f,.011f,gasket);
-        g.beam(p,p+V3{.021f,.007f,.022f},.004f,.004f,copper);
+        const float a=.045f+.155f*i;
+        skin(g,ceramic,1,1,[&](float u,float v){return outlet(a+.081f*u,v,.011f-.010f*u);});
+        skin(g,copper,1,1,[&](float u,float v){return outlet(a-.016f*(1-u),v,.001f+.010f*u);});
+        for (float end:{0.f,1.f}) {
+            const V3 heel=outlet(a-.016f,end,.001f),tip=outlet(a,end,.011f);
+            const V3 toe=outlet(a+.081f,end,.001f);
+            if (end) g.tri(heel,tip,toe,ceramic);
+            else g.tri(toe,tip,heel,ceramic);
+        }
     }
     skin(g,glass(0x4a0e16),20,4,[](float u,float v){
         return stopArc(u,3.0f*v-1.5f,.002f);

@@ -814,18 +814,28 @@ void diffuser(Geo g,Mat paint) {
     auto fold = [&](float u) { return lerp(lip(u),top(u),.35f)+V3{.002f,0,0}; };
     join(g,-1,Gunmetal,16,lip,fold);
     join(g,-1,Carbon,16,fold,top);
-    for (float k : {.322f,.99f}) {
+    // A shorter fence splits each outer tunnel below the exhaust shield.
+    for (float k : {.322f,.662f,.982f}) {
+        bool shortFence=k==.662f;
         auto vane = [&](float u,float v,float d) {
             auto p=ramp(k,u);
-            p.y+=d;
-            p.z=lerp(p.z+.004f,.103f+.014f*u,v);
-            p.x+=.081f*v*u;
+            p.y+=d*lerp(.010f,.006f,v);
+            float lift=shortFence ? .042f*u*u : 0.f;
+            p.z=lerp(p.z+.004f,.103f+.014f*u+lift,v);
+            p.x+=u*lerp(.007f,shortFence ? .105f : .081f,v);
             return p;
         };
-        for (float d : {-.006f,.006f})
+        auto bevel = [&](float d,float v,float inset) {
+            return vane(1,v,d)-V3{.007f*inset*(1-v),0,0};
+        };
+        for (float d : {-1.f,1.f}) {
             skin(g,d>0 ? -1 : 1,Carbon,10,1,[&](float u,float v) { return vane(u,v,d); });
-        skin(g,1,Satin,1,1,[&](float u,float v) { return vane(1,v,.012f*u-.006f); });
-        skin(g,1,Gunmetal,10,1,[&](float u,float v) { return vane(u,1,.012f*v-.006f); });
+            skin(g,d>0 ? 1 : -1,Gunmetal,1,1,[&](float u,float v) {
+                return bevel(d*lerp(.46f,1.f,u),v,1-u);
+            });
+        }
+        skin(g,1,Satin,1,1,[&](float u,float v) { return bevel(.92f*u-.46f,v,1); });
+        skin(g,1,Gunmetal,10,1,[&](float u,float v) { return vane(u,1,2*v-1); });
     }
     skin(g,-1,paint,6,8,[&](float u,float v) {
         auto inner=lerp(V3{-2.232f,.821f,.128f},top(1),v);
@@ -910,6 +920,20 @@ void headlamp(Geo g) {
 
 // The thin split intake runs into the inner ends of the lamp castings.
 void noseVanes(Geo g) {
+    // Lean the two pairs of supports outboard, just ahead of the blades.
+    for (float t : {.133f,.365f}) {
+        auto stay=[&](float u,float v,float depth) {
+            float y=t+.036f*v+(.022f-.006f*v)*(u-.5f);
+            return fascia(Nose,y,lerp(.347f,.429f,v))-V3{depth,0,0};
+        };
+        skin(g,1,Gunmetal,2,4,[&](float u,float v) {
+            return stay(u,v,.019f-.005f*std::sin(Pi*u));
+        });
+        for (float edge : {0.f,1.f})
+            skin(g,edge>0 ? 1 : -1,Carbon,1,4,[&](float u,float v) {
+                return stay(edge,v,lerp(.019f,.081f,u));
+            });
+    }
     for (int i=0;i<2;++i) {
         auto tip=[&](float u) {
             float z=.373f+.021f*i+.006f*u*u;

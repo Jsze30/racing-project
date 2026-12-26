@@ -1317,9 +1317,47 @@ void adjustmentHints(Canvas& c, const Game& game, V2 at, float width) {
     c.text(at+V2{width,0}, (game.gamepad ? "D-pad left/right" : pairOf(game,Action::Left,Action::Right))+"   Adjust", 15, Silver, Align::Right);
 }
 
+void garageFilters(Canvas& c, const Game& game, V2 at, float width) {
+    const auto cycle=game.key(Action::NextType);
+    const float tabWidth=(width-(cycle.empty() ? 0.f : 42.f))/3;
+    const std::string_view category=game.garageClass.empty() ? "All classes" : game.garageClass;
+    const auto tab=[&](int column,Action command,std::string_view label) {
+        const V2 pos=at+V2{column*tabWidth,0};
+        const bool active=game.garageType==command;
+        c.buttons.push_back({pos,{tabWidth,35},command,-1});
+        c.describe(label);
+        if (active) c.note=std::string(label)+" / "+std::string(category);
+        const bool hover=c.buttons.back().contains(c.pointer);
+        c.text(pos+V2{tabWidth*.5f,6},label,18,active ? Cyan : hover ? Paper : Silver,Align::Center,1,Typeface::Emphasis);
+        c.rect(pos+V2{0,33},{tabWidth,2},active ? Cyan : Paper,active ? 1.f : hover ? .55f : .16f);
+    };
+    tab(0,Action::AllVehicles,"All");
+    tab(1,Action::Cars,"Cars");
+    tab(2,Action::Bikes,"Bikes");
+    if (!cycle.empty()) {
+        c.button(at+V2{width-35,0},{35,35},Action::NextType);
+        keyMark(c,at+V2{width-17.5f,17.5f},cycle,15,Paper);
+    }
+
+    const V2 row=at+V2{0,45};
+    c.text(row+V2{width*.5f,7},category,18,Paper,Align::Center,1,Typeface::Emphasis);
+    for (const bool left:{true,false}) {
+        const Action command=left ? Action::PrevClass : Action::NextClass;
+        const auto key=game.key(command);
+        const V2 pos=row+V2{left ? 0.f : width-54,0};
+        c.button(pos,{54,34},command);
+        c.describe(left ? "Previous class" : "Next class");
+        const float way=left ? -1.f : 1.f;
+        const V2 center=pos+V2{27,17};
+        if (!key.empty()) keyMark(c,center-V2{way*8,0},key,15,Paper);
+        // Phosphor CaretLeft and CaretRight, bold.
+        const V2 caret=center+V2{key.empty() ? 0.f : way*13,0};
+        for (float y:{-6.f,6.f}) c.line(caret+V2{-way*3,y},caret+V2{way*3,0},2,Paper);
+    }
+}
+
 void garage(Canvas& c, const Game& game) {
-    constexpr int rows=std::min(ModelCount,8);
-    constexpr float width=GarageWidth-44, step=40;
+    constexpr float width=GarageWidth-44, step=37;
     constexpr V2 size{GarageWidth,652};
     const float below=game.room.together() ? 40 : 0; // With room for the notice.
     const V2 origin{garageInset(c.width),(c.height-size.y-below)*.5f};
@@ -1328,24 +1366,40 @@ void garage(Canvas& c, const Game& game) {
     const int selected=std::clamp(game.selection,0,ModelCount-1);
     const Spec& car=spec(Model(selected));
     menuTitle(c,p,"Garage");
-    c.text(p+V2{width,10},std::to_string(selected+1)+" / "+std::to_string(ModelCount),
-           18,Silver,Align::Right,1,Typeface::Display);
-    c.text(p+V2{1,44},(game.gamepad ? "D-pad up/down" : pairOf(game,Action::Prev,Action::Next))+"   Browse",15,Silver);
-    const int first=std::clamp(selected-(rows-1)/2,0,ModelCount-rows);
+    garageFilters(c,game,p+V2{0,42},width);
+    std::array<int,ModelCount> models{};
+    int count=0,position=0;
     for (int i=0;i<ModelCount;++i) {
-        const auto name=spec(Model(i)).name;
-        if (i<first || i>=first+rows) c.offer(Action::Select,i,name); // The phone scrolls by itself.
-        else menuRow(c,p+V2{0,73.f+(i-first)*step},{width-9,38},name,i==selected,{},Model(i)==game.player.model,i,Action::Select,
-                     game.gamepad || i>=GarageShortcuts ? "" : game.key(Action(int(Action::Pick1)+i)));
+        if (!game.garageIncludes(spec(Model(i)))) continue;
+        if (i==selected) position=count;
+        models[count++]=i;
     }
-    constexpr float track=rows*step-2;
-    const V2 rail=p+V2{width-2,73};
-    c.rect(rail,{2,track},Paper,.13f,1);
-    c.rect(rail+V2{0,track*first/ModelCount},{2,track*rows/ModelCount},Paper,.76f,1);
+    const int rows=std::min(count,6);
+    const int first=std::clamp(position-(rows-1)/2,0,count-rows);
+    const V2 list=p+V2{0,151};
+    c.text(p+V2{0,128},(game.gamepad ? "D-pad up/down" : pairOf(game,Action::Prev,Action::Next))+"   Browse",15,Silver);
+    c.text(p+V2{width,126},std::to_string(position+1)+" / "+std::to_string(count),17,Silver,Align::Right,1,Typeface::Display);
+    const std::string_view source=car.model==Model::MissionS ? "Real concept" : car.real ? "Real" : "Game only";
+    for (int row=0;row<count;++row) {
+        const int i=models[row];
+        const auto name=spec(Model(i)).name;
+        if (row<first || row>=first+rows) c.offer(Action::Select,i,name); // The phone scrolls by itself.
+        else menuRow(c,list+V2{0,(row-first)*step},{width-9,step-2},name,i==selected,{},Model(i)==game.player.model,i,Action::Select,
+                     game.gamepad || i>=GarageShortcuts ? "" : game.key(Action(int(Action::Pick1)+i)));
+        if (i==selected) c.buttons.back().value=std::string(car.category)+" / "+std::string(source);
+    }
+    if (count>rows) {
+        const float track=rows*step-2;
+        const V2 rail=list+V2{width-2,0};
+        c.rect(rail,{2,track},Paper,.13f,1);
+        c.rect(rail+V2{0,track*first/count},{2,track*rows/count},Paper,.76f,1);
+    }
 
     const V2 info=p+V2{0,407};
-    c.rect(info-V2{0,5},{width,1},Paper,.17f);
-    paragraph(c,info+V2{0,6},car.description,width,17);
+    c.rect(info-V2{0,26},{width,1},Paper,.17f);
+    c.text(info-V2{0,19},car.category,18,Cyan,Align::Left,1,Typeface::Emphasis);
+    c.text(info+V2{width,-19},source,18,Paper,Align::Right,1,Typeface::Emphasis);
+    paragraph(c,info+V2{0,5},car.description,width,16);
     constexpr float KilogramsPerPound=.45359237f;
     c.text(info+V2{0,57},whole(car.mass/KilogramsPerPound)+" lb",20,Paper,Align::Left,1,Typeface::Display);
     c.text(info+V2{width,57},whole(car.redline)+" rpm",20,Paper,Align::Right,1,Typeface::Display);

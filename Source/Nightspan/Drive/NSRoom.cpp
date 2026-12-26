@@ -660,9 +660,9 @@ void sendOffer(Room& room,std::uint8_t to,std::uint8_t now);
 bool alone(const Race& race) {return race.active && !race.event && !race.tag() && !race.finished();}
 
 // The vehicles that everybody is evened out by.
-std::uint32_t vehicles(const Lineup& line) {
-    std::uint32_t all=0;
-    for (int seat=0;seat<Room::Seats;++seat) if ((line.people>>seat)&1) all|=1u<<line.model[seat];
+std::uint64_t vehicles(const Lineup& line) {
+    std::uint64_t all=0;
+    for (int seat=0;seat<Room::Seats;++seat) if ((line.people>>seat)&1) all|=std::uint64_t{1}<<line.model[seat];
     return all;
 }
 

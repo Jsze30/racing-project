@@ -250,7 +250,7 @@ class DrivePlayback final : public Playback {
     int32 leadIn = 0;
     int32 laneIndex = 0;
     int32 pace = 0;
-    bool movie = false;
+    bool movie = false, bitmap = false;
     double started = 0, requested = 0, lastFrame = 0;
     float peakSpeed = 0, peakRoll = 0, peakPitch = 0;
 
@@ -559,6 +559,7 @@ public:
         if (FParse::Value(args, TEXT("-NightKeys="), list, false) && !readKeys(list)) return false;
         if (!tour.line.empty() && (!inputs.IsEmpty() || !keys.IsEmpty())) return false;
         movie = FParse::Param(args, TEXT("NightMovie"));
+        bitmap = FParse::Param(args, TEXT("NightBitmap"));
         if (FParse::Value(args, TEXT("-NightFrames="), list, false)) {
             TArray<FString> frames;
             list.ParseIntoArray(frames, TEXT(","), false);
@@ -726,7 +727,7 @@ public:
             if (tripods.IsEmpty() && !game.paused()) controls = drive(game, laneIndex, pace);
         }
         if (movie || shots.Contains(index)) {
-            pending = directory / FString::Printf(TEXT("%06d.png"), index);
+            pending = directory / FString::Printf(TEXT("%06d.%s"), index, bitmap ? TEXT("bmp") : TEXT("png"));
             requested = now;
             FScreenshotRequest::RequestScreenshot(pending, false, false, false, FIntRect(0,0,0,0), true);
         }

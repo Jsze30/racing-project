@@ -383,6 +383,49 @@ class DriveAudio final : public Audio {
         called=asks;
     }
 
+    // Share the closest existing mix and its pitch adjustment with passing rivals.
+    static std::pair<Model, float> voicing(Model id) {
+        switch (id) {
+        case Model::Chiron:      return {Model::Gannet, .90f};
+        case Model::Jesko:       return {Model::Gannet, 1.035f};
+        case Model::Huayra:      return {Model::Monarch, .96f};
+        case Model::LaFerrari:   return {Model::Vesper, 1.04f};
+        case Model::Nevera:      return {Model::Relay, .93f};
+        case Model::Valkyrie:    return {Model::Vesper, .97f};
+        case Model::AMGOne:      return {Model::Caldera, .98f};
+        case Model::McLarenF1:   return {Model::Monarch, 1.08f};
+        case Model::Revuelto:    return {Model::SVJ, 1.025f};
+        case Model::FordGT:      return {Model::Caldera, .93f};
+        case Model::GT3RS:       return {Model::MissionS, 1.03f};
+        case Model::F40:         return {Model::Gannet, .99f};
+        case Model::GTR:         return {Model::Caldera, .87f};
+        case Model::LFA:         return {Model::Peregrine, 1.08f};
+
+        case Model::H2R:         return {Model::Kite, 1.015f};
+        case Model::Panigale:    return {Model::Kite, .96f};
+        case Model::M1000RR:     return {Model::Kite, 1.045f};
+        case Model::R1M:         return {Model::Kite, .92f};
+        case Model::Fireblade:   return {Model::Kite, 1.06f};
+        case Model::RSV4:        return {Model::Kite, .94f};
+        case Model::GSXR:        return {Model::Kite, .985f};
+        case Model::Hayabusa:    return {Model::Kite, .88f};
+        case Model::ZX14:        return {Model::Kite, .85f};
+        case Model::SuperDuke:   return {Model::Brontide, 1.04f};
+        case Model::Streetfighter: return {Model::Kite, .90f};
+        // Three firing events per cycle in place of four.
+        case Model::SpeedTriple: return {Model::SpeedTriple, .75f};
+        case Model::Brutale:     return {Model::Kite, 1.025f};
+        case Model::Ego:         return {Model::Marlin, 1.11f};
+        case Model::Lightning:   return {Model::Aster, .96f};
+        case Model::H2SX:        return {Model::Kite, .95f};
+        case Model::Diavel:      return {Model::Kite, .82f};
+        case Model::Rocket:      return {Model::SpeedTriple, .68f};
+        case Model::S1000XR:     return {Model::Kite, .975f};
+        case Model::SuperAdventure: return {Model::Brontide, .93f};
+        default: return {id, 1.f};
+        }
+    }
+
     void drivetrain(const Vehicle& v, const Spec& s, float gas, float dt, float duck, bool changed) {
         const float rpm=sat((v.rpm-s.idle)/(s.redline-s.idle));
         // The driver's foot stays down at the limiter. Track sustained
@@ -390,27 +433,39 @@ class DriveAudio final : public Audio {
         const float load=sat(gas)*(v.shifting() ? .45f : 1.f);
         const float motor=master*duck*(1.f-.14f*cabin);
         const float muffler=lerp(18000.f,3600.f,cabin);
-        const bool svj=v.model==Model::SVJ, monarch=v.model==Model::Monarch;
-        const bool twelve=svj || monarch || v.model==Model::Vesper;
-        const bool p1=v.model==Model::P1, gannet=v.model==Model::Gannet;
-        const bool blower=v.model==Model::Tern, kestrel=v.model==Model::Kestrel;
-        const bool stingray=v.model==Model::Stingray, tour=v.model==Model::GoldWing;
+        const auto [mix, tune]=voicing(v.model);
+        const bool svj=mix==Model::SVJ, monarch=mix==Model::Monarch;
+        const bool twelve=svj || monarch || mix==Model::Vesper;
+        const bool p1=mix==Model::P1, gannet=mix==Model::Gannet;
+        const bool blower=mix==Model::Tern, kestrel=mix==Model::Kestrel;
+        const bool stingray=mix==Model::Stingray, tour=mix==Model::GoldWing;
         const bool v8=blower || kestrel || p1 || gannet || stingray;
-        const bool caldera=v.model==Model::Caldera, peregrine=v.model==Model::Peregrine;
-        const bool boxer=v.model==Model::MissionS;
-        const bool kite=v.model==Model::Kite, brontide=v.model==Model::Brontide;
-        const bool turbo=p1 || gannet || caldera;
+        const bool caldera=mix==Model::Caldera, peregrine=mix==Model::Peregrine;
+        const bool boxer=mix==Model::MissionS;
+        const bool triple=mix==Model::SpeedTriple, brontide=mix==Model::Brontide;
+        const bool kite=mix==Model::Kite || triple;
+        const bool w16=v.model==Model::Chiron, huayra=v.model==Model::Huayra;
+        const bool turbo=p1 || gannet || caldera || huayra;
+        const bool hybrid=p1 || mix==Model::Vesper || v.model==Model::Caldera ||
+                          v.model==Model::AMGOne || v.model==Model::Revuelto;
+        const bool supercharged=v.model==Model::H2R || v.model==Model::H2SX;
+        const bool grouped=v.model==Model::Panigale || v.model==Model::Streetfighter ||
+                           v.model==Model::Diavel || v.model==Model::RSV4 || v.model==Model::R1M;
         const float running=!s.electric && v.rpm>0.f ? 1.f : 0.f;
         const float rise=smooth(.015f,.26f,rpm+.092f*load);
         const float full=smooth(.31f,.71f,rpm);
         const float voice=running*(.17f+.115f*rpm+.31f*load)*std::sqrt(rise);
-        const auto ratio=[&](float anchor) {return clamp(v.rpm/anchor,.52f,1.94f);};
+        const float revs=v.rpm*tune;
+        const auto ratio=[revs](float anchor) {return clamp(revs/anchor,.52f,1.94f);};
+        // Leave pitch travel up to the limiter on the sustained layers.
+        const float minAnchor=mix==v.model ? 0.f : s.redline*tune/1.94f;
+        const auto sustain=[&](float anchor) {return ratio(std::max(anchor,minAnchor));};
 
         // Keep the lower exhaust orders through a shift. Unloading the
         // intake and higher harmonics makes a lift distinct from coasting.
-        const float pitch=stingray ? .79f : tour ? .73f : kite ? 1.22f : svj ? .96f : peregrine ? 1.07f :
+        const float pitch=tune*(stingray ? .79f : tour ? .73f : kite ? 1.22f : svj ? .96f : peregrine ? 1.07f :
                           p1 ? .98f : gannet ? .91f : blower ? .77f :
-                          brontide ? .76f : monarch ? .82f : boxer ? .84f : .89f;
+                          brontide ? .76f : monarch ? .82f : boxer ? .84f : .89f);
         const float bottom=running*(.19f+.22f*load+.056f*full);
         const float bassMix=stingray ? .81f : tour ? .31f : svj ? .56f :
                             blower ? .87f : monarch ? .78f : kestrel ? .64f :
@@ -429,40 +484,53 @@ class DriveAudio final : public Audio {
                           peregrine ? .26f : tour ? .20f : kite ? .16f : 0.f;
         growl.loop(bottom*chest*(.35f+.65f*load),pitch*(.80f+.40f*rpm),motor,dt,1900.f);
         torqueBed.loop(bottom*bassMix,pitch*(.78f+.76f*rpm),motor,dt,2350.f);
-        intake.loop(running*(s.bike ? .67f : 1.f)*(.036f+.235f*load+.053f*rise),
-                    pitch*(.63f+(kite ? .97f : 1.08f)*rpm),motor,dt,muffler);
+        // Leave room for electric assist in the Revuelto's SVJ mix.
+        const float inductionLoad=v.model==Model::Revuelto ? .12f : .235f;
+        intake.loop(running*(s.bike ? .67f : 1.f)*(.036f+inductionLoad*load+.053f*rise),
+                    std::min(pitch,1.22f)*(.63f+(kite ? .97f : 1.08f)*rpm),motor,dt,muffler);
 
         // Each anchor is the recorded engine speed, so one factor keeps the
         // layers of an engine in tune. It also holds redline under the pitch
         // ceiling. A layer that would reach the ceiling fades out first.
         const float crank=stingray ? 1.12f : blower ? 1.15f : gannet ? 1.075f : p1 ? 1.03f : 1.085f;
-        eight.loop(v8 ? voice*(turbo ? .82f-.41f*full : .70f) : 0.f,ratio(4260.f*crank),motor,dt,muffler);
+        eight.loop(v8 ? voice*(turbo ? .82f-.41f*full : .70f) : 0.f,sustain(4260.f*crank),motor,dt,muffler);
         headers.loop(v8 ? voice*(turbo ? .40f*(1.f-full) : .52f) : 0.f,ratio(4092.f*crank),motor,dt,muffler);
-        boost.loop(turbo ? voice*(p1 ? .79f : caldera ? .69f : .55f)*std::sqrt(full) : 0.f,
-                   ratio(caldera ? 5650.f : 5964.f*crank),motor,dt,muffler);
+        // The W16 keeps an eight-cylinder bank below a 16/12-speed upper order.
+        // Trade part of the boosted top end for that order, or vice versa on the Huayra.
+        const float spool=turbo ? voice*std::sqrt(full) : 0.f;
+        boost.loop(spool*(p1 ? .79f : caldera ? .69f : huayra ? .21f : w16 ? .20f : .55f),
+                   sustain(caldera ? 5650.f : 5964.f*crank),motor,dt,muffler);
         flatSix.loop(tour ? voice*.57f : boxer ? voice*.89f : 0.f,
-                     ratio(tour ? 5020.f : 4660.f),motor,dt,tour ? std::min(3900.f,muffler) : muffler);
+                     sustain(tour ? 5020.f : 4660.f),motor,dt,tour ? std::min(3900.f,muffler) : muffler);
         six.loop(tour ? voice*.31f : caldera ? voice*(.82f-.16f*full) : boxer ? voice*.29f : 0.f,
-                 ratio(tour ? 5300.f : caldera ? 4920.f : 4350.f),motor,dt,muffler);
+                 sustain(tour ? 5300.f : caldera ? 4920.f : 4350.f),motor,dt,muffler);
         const float bank=svj ? .89f : monarch ? 1.05f : .90f;
         lug.loop(twelve ? voice*(monarch ? .81f : .64f)*(1.f-full) : 0.f,ratio(3978.f*bank),motor,dt,muffler);
-        v12.loop(twelve ? voice*((monarch ? .32f : .45f)+.45f*full) : 0.f,ratio(5826.f*bank),motor,dt,muffler);
+        const float upper=voice*((monarch ? .32f : .45f)+.45f*full);
+        v12.loop(w16 ? .35f*spool : twelve ? upper-(huayra ? .21f*spool : 0.f) : 0.f,
+                 sustain(5826.f*(w16 ? .75f : bank)),motor,dt,muffler);
         ten.loop(peregrine ? voice*(.57f+.32f*full) : 0.f,ratio(5810.f),motor,dt,muffler);
-        twin.loop(brontide ? running*(.23f+.23f*rise+.19f*load) : 0.f,
-                  .65f+1.15f*rpm,motor,dt,muffler);
-        four.loop(kite ? bottom*.84f : 0.f,.68f+.95f*rpm,motor,dt,3200.f);
-        moto.loop(kite ? voice*(.79f-.50f*full) : brontide ? voice*.33f*full : 0.f,
-                  ratio(kite ? 8100.f : 8700.f),motor,dt,muffler);
-        race.loop(kite ? voice*(.87f-.10f*smooth(.72f,1.f,rpm))*std::sqrt(full) : 0.f,ratio(11850.f),motor,dt,muffler);
+        // The V4s and crossplane R1 retain paired pulses beneath the rising four.
+        const float pairs=grouped ? bottom*(.42f-.17f*full) : 0.f;
+        twin.loop(brontide ? running*(.23f+.23f*rise+.19f*load) : pairs,
+                  tune*(.65f+1.15f*rpm),motor,dt,muffler);
+        // A low-revving triple would never lift the race loop above its pitch floor.
+        // Keep that energy in the lower exhaust take instead.
+        const float top=kite ? voice*(.87f-.10f*smooth(.72f,1.f,rpm))*std::sqrt(full) : 0.f;
+        const float lower=triple ? top : kite ? top*(1.f-smooth(6000.f,14500.f,s.redline*tune)) : 0.f;
+        four.loop(kite ? bottom*.84f-pairs+.35f*lower : 0.f,tune*(.68f+.95f*rpm),motor,dt,3200.f);
+        const float mid=voice*((supercharged ? .62f : .79f)-.50f*full);
+        moto.loop(kite ? mid+.55f*lower : brontide ? voice*.33f*full : 0.f,
+                  sustain(triple ? 5400.f : kite ? 8100.f : 8700.f),motor,dt,muffler);
+        race.loop(top-lower,ratio(11850.f),motor,dt,muffler);
 
         const float turning=smooth(0.f,.066f,rpm);
-        const float traction=s.electric ? turning*(1.f-.74f*v.regeneration) :
-                             (p1 || caldera || v.model==Model::Vesper) ? .13f*load : 0.f;
-        const bool wraith=v.model==Model::Wraith, aster=v.model==Model::Aster;
-        const bool marlin=v.model==Model::Marlin, alba=v.model==Model::Alba;
-        const bool longtail=v.model==Model::Meridian, relay=v.model==Model::Relay;
-        const float tone=aster ? 1.22f : wraith ? 1.10f : marlin ? .94f : longtail ? .72f :
-                         alba ? .82f : relay ? 1.06f : v.model==Model::Parallax ? .91f : 1.f;
+        const float traction=s.electric ? turning*(1.f-.74f*v.regeneration) : hybrid ? .13f*load : 0.f;
+        const bool wraith=mix==Model::Wraith, aster=mix==Model::Aster;
+        const bool marlin=mix==Model::Marlin, alba=mix==Model::Alba;
+        const bool longtail=mix==Model::Meridian, relay=mix==Model::Relay;
+        const float tone=tune*(aster ? 1.22f : wraith ? 1.10f : marlin ? .94f : longtail ? .72f :
+                         alba ? .82f : relay ? 1.06f : mix==Model::Parallax ? .91f : 1.f);
         const float torque=traction*(.44f+.56f*load);
         pulse.loop((aster ? .32f : wraith ? .36f : alba ? .41f : .48f)*torque,
                    tone*(.68f+climb(.89f,alba ? 1.f : .45f)),motor,dt,3100.f);
@@ -472,8 +540,8 @@ class DriveAudio final : public Audio {
                            aster ? .18f : relay ? .25f : .22f;
         field.loop(stator*torque,tone*(.58f+.92f*rpm),motor,dt,muffler);
         flux.loop((wraith || relay ? .115f : .063f)*torque,tone*(.56f+.95f*rpm),motor,dt,muffler);
-        belt.loop((wraith || marlin || blower) ? turning*(.06f+.095f*load) : 0.f,
-                  .53f+.8f*rpm,motor,dt,9300.f);
+        belt.loop(supercharged ? voice*.17f : (wraith || marlin || blower) ? turning*(.06f+.095f*load) : 0.f,
+                  supercharged ? tune*(.71f+1.08f*rpm) : .53f+.8f*rpm,motor,dt,9300.f);
         straight.loop((longtail || marlin || blower || peregrine) ? torque*.33f +
                       voice*(blower ? .31f : .24f) : 0.f, .76f+.82f*rpm,motor,dt,3600.f);
         induction.loop((s.electric || caldera) ? traction*load*(.24f-.12f*rpm) : 0.f,
@@ -503,6 +571,7 @@ class DriveAudio final : public Audio {
         case Model::Caldera: return {&boost, 5964.f};
         case Model::MissionS: case Model::GoldWing: return {&flatSix, 5430.f};
         case Model::Kite: return {&race, 11850.f};
+        case Model::SpeedTriple: return {&four, 5400.f};
         case Model::Brontide: return {&moto, 8700.f};
         default: return {&field, 0.f};
         }
@@ -585,7 +654,8 @@ class DriveAudio final : public Audio {
         }
         for (const Passing& car : nearest) {
             if (!car.id) break;
-            const auto [engine, anchor] = car.rival ? engineOf(car.rival->model) : std::pair<const Track*, float>{};
+            const auto [mix, tune] = car.rival ? voicing(car.rival->model) : std::pair<Model, float>{};
+            const auto [engine, anchor] = car.rival ? engineOf(mix) : std::pair<const Track*, float>{};
             auto slot = std::find(assigned.begin(), assigned.end(), car.id);
             if (slot == assigned.end()) {
                 if (occupied >= limit) continue;
@@ -621,7 +691,8 @@ class DriveAudio final : public Audio {
                 const float revs = rpm / s.redline;
                 const float effort = .2f * car.rival->accelDemand + .3f * revs;
                 // Leave room for Doppler below the engine's pitch ceiling of two.
-                rate = s.electric ? .55f + 1.05f * revs : clamp(rpm / anchor, .52f, 1.66f);
+                const float reference = mix == s.model ? anchor : std::max(anchor, s.redline * tune / 1.66f);
+                rate = s.electric ? tune * (.55f + 1.05f * revs) : clamp(rpm * tune / reference, .52f, 1.66f);
                 gain = (s.electric ? 1.4f * effort * smooth(0.f, .05f, revs) : rpm > 0.f ? .5f + effort : 0.f) *
                        .42f * (6.f / std::max(6.f, distance)) * sat((140.f - distance) / 40.f) *
                        (1.f + .35f * beside) * (1.f + .5f * car.rival->burn);

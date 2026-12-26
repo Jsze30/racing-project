@@ -628,7 +628,11 @@ void exhaust(Geo g) {
     roll(steel(0xb2a390),-2.243f,1.05f,-2.254f,1.02f);
     roll(alloy,-2.254f,1.02f,-2.253f,.95f);
     roll(steel(0x514134),-2.253f,.95f,-2.212f,.914f);
-    roll(black,-2.212f,.914f,-2.098f,.76f);
+    // The inner liner starts behind the rolled heat shield, inside the single outlet.
+    roll(black,-2.212f,.914f,-2.195f,.90f);
+    roll(graphite,-2.195f,.90f,-2.213f,.842f);
+    roll(steel(0x837666),-2.213f,.842f,-2.211f,.794f);
+    roll(black,-2.211f,.794f,-2.098f,.76f);
     for (int i=0;i<40;++i)
         g.tri({-2.098f,0,.537f},pipe((i+1)/40.f,.76f,-2.098f),pipe(i/40.f,.76f,-2.098f),black);
 }
@@ -685,19 +689,24 @@ void diffuser(Geo g) {
         p.z -= .027f*t;
         return p;
     };
-    skin(g,graphite,48,2,lip);
-    skin(g,carbon,48,1,[&](float u,float v){return lerp(lip(u,1),vent(.12f,u),v);});
+    skin(g,graphite,48,1,[&](float u,float v){return lip(u,.8f*v);});
+    skin(g,graphite,48,1,[&](float u,float v){
+        return lip(u,.8f+.2f*v)-Up*(.007f*v);
+    });
+    skin(g,carbon,48,1,[&](float u,float v){return lerp(lip(u,1)-Up*.007f,vent(.12f,u),v);});
     for (float y : {.287f,.475f,.652f,.781f}) {
         auto fin = [&](float t,float v,float side) {
             V3 p = vent(t,y/.815f);
-            p.y += .008f*side+.018f*v*(1-t);
+            p.y += (.013f-.005f*t)*side+.018f*v*(1-t);
             p.z = lerp(p.z,.1f+.014f*t,v);
             p.x -= .042f*(1-t)*(1-.57f*v*v);
             return p;
         };
         for (float side : {0.f,1.f})
             skin(g,carbon,8,3,[&](float u,float v){return fin(u,v,side);},side==0);
-        skin(g,graphite,1,3,[&](float u,float v){return fin(0,v,u);});
+        skin(g,graphite,2,3,[&](float u,float v){
+            return fin(0,v,u)-V3{.005f*(1-std::abs(2*u-1)),0,0};
+        });
         skin(g,graphite,8,1,[&](float u,float v){return fin(u,1,v);},true);
     }
     skin(g,carbon,11,3,[&](float u,float v) {
@@ -881,6 +890,12 @@ void intakes(Geo g,Mat paint) {
         skin(g,carbon,24,3,[&](float u,float v){return cove(u,side,v);},side==0);
     }
     skin(g,carbon,10,3,[&](float u,float v){return cove(1,u,v);},true);
+    // Thin vertical core tubes sit behind the angled horizontal vanes.
+    for (int i=0;i<18;++i) {
+        skin(g,graphite,1,4,[&](float u,float v) {
+            return cove((i+.42f+.16f*u)/18.f,v,.963f-.055f*u);
+        },true);
+    }
     for (int i=1;i<8;++i) {
         skin(g,graphite,18,1,[&](float u,float v) {
             return cove(u,(i+.148f*v)/8.f,.884f-.067f*v);
@@ -895,10 +910,14 @@ void intakes(Geo g,Mat paint) {
         return p;
     };
     skin(g,carbon,24,8,bridge,true);
+    // Roll the exposed edge into both ducts, sharing the corner of the return.
+    auto fold = [](float v) {
+        return v<.5f ? V3{.012f*v,0,.016f*v} : V3{.006f+.13f*(v-.5f),0,.008f};
+    };
     skin(g,graphite,24,2,[&](float u,float v){
-        return bridge(u,1)-V3{.071f*v,0,.005f*v};
+        return bridge(u,1)-fold(v);
     },true);
-    skin(g,graphite,8,2,[&](float u,float v){return bridge(1,u)-V3{.073f*v,0,0};});
+    skin(g,graphite,8,2,[&](float u,float v){return bridge(1,u)-fold(v);});
     auto cheek = [&](float u,float v) {
         V3 p = lerp(outerGrille(v),sidePanel(hood,v),u);
         V3 top = u<.134f ? lerp(lash(1),eyebrow(1),u/.134f) :

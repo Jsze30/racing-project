@@ -537,15 +537,38 @@ void tunnels(Geo g) {
                 },front==(side>0));
             }
         }
+        if (front) {
+            // Folded cooling fins behind the three swept intake blades.
+            for (int i=0; i<9; ++i) {
+                const float u = (i+.5f)/9;
+                const V3 a = wall(u,0,.75f), b = wall(u,1,.75f);
+                g.quad(a,b,wall(u-.021f,1,.766f),wall(u-.021f,0,.766f),graphite);
+                g.quad(b,a,wall(u+.021f,0,.766f),wall(u+.021f,1,.766f),carbon);
+            }
+        }
         for (int i=1; i<=3; ++i) {
-            float v = i*.224f;
-            float start = front ? .316f : .405f;
-            skin(g,front ? steel(0x29343b,.4f) : lining,10,3,[&](float u,float t){
-                return wall(u,v+.086f*t,start+.37f*t+.039f*u);
-            },!front);
-            skin(g,titanium,10,1,[&](float u,float t){
-                return wall(u,v-.025f*t,start+.039f*u);
-            },front);
+            const float v = i*.224f;
+            if (!front) {
+                skin(g,lining,10,3,[&](float u,float t){
+                    return wall(u,v+.086f*t,.405f+.37f*t+.039f*u);
+                },true);
+                skin(g,titanium,10,1,[&](float u,float t){
+                    return wall(u,v-.025f*t,.405f+.039f*u);
+                });
+                continue;
+            }
+            // Wrap the leading edge back under the blade behind the two ribs.
+            auto blade = [&](Mat m,int rows,float h0,float t0,float h1,float t1) {
+                skin(g,m,10,rows,[&](float u,float t) {
+                    const float depth = lerp(t0,t1,t);
+                    const float bow = .036f*std::sin(Pi*u)*(1-depth);
+                    return wall(u,v+lerp(h0,h1,t)+bow,.316f+.039f*u+depth);
+                },true);
+            };
+            blade(steel(0x29343b,.4f),3,.086f,.37f,.015f,.027f);
+            blade(titanium,1,.015f,.027f,-.010f,0);
+            blade(graphite,1,-.010f,0,-.040f,.015f);
+            blade(carbon,3,-.040f,.015f,.086f,.37f);
         }
     }
     for (float side : {0.f,1.f}) {
@@ -695,7 +718,7 @@ void prow(Geo g, Mat paint) {
     g.tri(peak,rim,{2.278f,.06f,.331f},graphite);
 }
 
-void tailLamp(Geo g,V2 a,V2 b,float width,Mat lens) {
+void tailLamp(Geo g,V2 a,V2 b,float width,Mat lens,int cells,Mat reflector) {
     V2 n = right(unit(b-a));
     auto rim = [&](float u,float v,float x,float surround) {
         V2 p = lerp(a,b,u)+n*((v-.5f)*(width+surround));
@@ -703,9 +726,17 @@ void tailLamp(Geo g,V2 a,V2 b,float width,Mat lens) {
     };
     skin(g,lens,1,1,[&](float u,float v){return rim(u,v,-2.176f,0);},true);
     for (float side : {0.f,1.f}) {
-        skin(g,graphite,1,1,[&](float u,float v){
-            return rim(u,side,lerp(-2.176f,-2.17f,v),.024f*v);
-        },side!=0);
+        // Press each reflector into the bevel behind the flat lens.
+        for (int i=0; i<cells; ++i) {
+            const float u = (i+side)/cells, v = (i+1-side)/cells;
+            const V3 p = rim(u,side,-2.176f,0), q = rim(v,side,-2.176f,0);
+            const V3 r = rim(v,side,-2.17f,.024f), s = rim(u,side,-2.17f,.024f);
+            const V3 cup = rim(lerp(u,v,.36f),side,-2.168f,.011f);
+            g.tri(p,q,cup,reflector);
+            g.tri(q,r,cup,graphite);
+            g.tri(r,s,cup,titanium);
+            g.tri(s,p,cup,reflector);
+        }
         skin(g,carbon,1,1,[&](float u,float v){
             return rim(u,side,lerp(-2.17f,-2.159f,v),.024f);
         },side!=0);
@@ -942,9 +973,10 @@ void tailPanel(Geo g,Mat paint) {
         bead(side ? titanium : paint,-.015f,.017f,-.006f,.026f);
         bead(carbon,-.006f,.026f,.064f,.01f);
     }
-    tailLamp(g,{.896f,.47f},{.755f,.755f},.034f,lit(0xff2516,1));
-    tailLamp(g,{.826f,.47f},{.685f,.755f},.032f,Mat{0x66131a,.21f,.43f});
-    tailLamp(g,{.508f,.485f},{.608f,.485f},.025f,Mat{0x69767b,.17f,.52f});
+    constexpr Mat red = Mat{0x66131a,.21f,.43f};
+    tailLamp(g,{.896f,.47f},{.755f,.755f},.034f,lit(0xff2516,1),9,red);
+    tailLamp(g,{.826f,.47f},{.685f,.755f},.032f,red,9,red);
+    tailLamp(g,{.508f,.485f},{.608f,.485f},.025f,Mat{0x69767b,.17f,.52f},3,graphite);
 }
 
 void undertray(Geo g) {

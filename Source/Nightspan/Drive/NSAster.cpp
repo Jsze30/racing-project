@@ -19,28 +19,31 @@ constexpr V3 shockHead{-.245f,0,.658f};
 
 // Each station gives X, center Y and Z, half width, half depth and tip rise.
 // The spline controls the whole section, keeping the folded edges continuous.
-void shell(Geo g,Mat finish,std::initializer_list<std::array<float,6>> stations,int steps=3,bool edged=false) {
+auto shellRing(std::initializer_list<std::array<float,6>> stations,int i,int steps) {
     constexpr V2 rim[]={{0,1},{.52f,.953f},{.79f,.816f},{.94f,.585f},
         {1,.32f},{.968f,.12f},{.73f,-.775f},{.57f,-.97f},
         {0,-1},{-.57f,-.97f},{-.73f,-.775f},{-.968f,.12f},
         {-1,.32f},{-.94f,.585f},{-.79f,.816f},{-.52f,.953f}};
     constexpr int count=std::size(rim);
     const int last=int(stations.size())-1;
-    const int end=steps*(last+2);
-    auto ring=[&](int i) {
-        int k=i/steps;
-        float t=float(i%steps)/steps,q=1-t;
-        const float weights[]={q*q*q,4-6*t*t+3*t*t*t,4-6*q*q+3*q*q*q,t*t*t};
-        std::array<float,6> s{};
-        for (int j=0;j<4;++j) {
-            const auto& key=stations.begin()[std::clamp(k+j-2,0,last)];
-            for (int n=0;n<6;++n) s[n]+=key[n]*(weights[j]/6);
-        }
-        std::array<V3,count> p;
-        for (int j=0;j<count;++j)
-            p[j]={s[0],s[1]+s[3]*rim[j].x,s[2]+s[4]*rim[j].y+s[5]*rim[j].x};
-        return p;
-    };
+    int k=i/steps;
+    float t=float(i%steps)/steps,q=1-t;
+    const float weights[]={q*q*q,4-6*t*t+3*t*t*t,4-6*q*q+3*q*q*q,t*t*t};
+    std::array<float,6> s{};
+    for (int j=0;j<4;++j) {
+        const auto& key=stations.begin()[std::clamp(k+j-2,0,last)];
+        for (int n=0;n<6;++n) s[n]+=key[n]*(weights[j]/6);
+    }
+    std::array<V3,count> p;
+    for (int j=0;j<count;++j)
+        p[j]={s[0],s[1]+s[3]*rim[j].x,s[2]+s[4]*rim[j].y+s[5]*rim[j].x};
+    return p;
+}
+
+void shell(Geo g,Mat finish,std::initializer_list<std::array<float,6>> stations,int steps=3,bool edged=false) {
+    auto ring=[&](int i){return shellRing(stations,i,steps);};
+    constexpr int count=std::tuple_size_v<decltype(ring(0))>;
+    const int end=steps*(int(stations.size())+1);
     auto current=ring(0),before=current;
     float u=0;
     for (int i=0;i<=end;++i) {
@@ -149,7 +152,14 @@ void cell(Geo g) {
     for (int i=0;i<16;++i) {
         const V2 d=dir(Tau*i/16),e=dir(Tau*i/16+.23f);
         const V3 a{d.x,0,d.y},b{e.x,0,e.y};
-        g.beam(at(.174f)+a*.071f,at(.174f)+b*.109f,.006f,.008f,i%4?titanium:prism);
+        // A swept vane rises from the dark floor to a narrow machined edge.
+        const V3 inner=at(.178f)+a*.071f,outer=at(.178f)+b*.110f;
+        const V3 u{-d.y,0,d.x},v{-e.y,0,e.x};
+        g.quad(inner-u*.009f-lateral*.007f,inner,outer,outer-v*.014f-lateral*.007f,bushing);
+        g.quad(inner,inner+u*.005f,outer+v*.006f,outer,i%4?titanium:prism);
+        g.quad(inner+u*.005f,inner+u*.005f-lateral*.007f,
+               outer+v*.006f-lateral*.007f,outer+v*.006f,basalt);
+        g.quad(outer,outer+v*.006f,outer+v*.006f-lateral*.007f,outer-v*.014f-lateral*.007f,bushing);
         if (i%2) continue;
         const V3 stud=a*.147f;
         g.tube(at(.158f)+stud,at(.163f)+stud,.0055f,nickel,8);
@@ -335,7 +345,7 @@ void tailFoil(Geo g,Mat paint) {
         {-.558f,.111f,.755f,.051f,.035f,.006f},
         {-.378f,.111f,.683f,.042f,.035f,-.019f},
         {-.244f,.093f,.638f,.018f,.020f,-.014f}});
-    shell(g,paint,{
+    const std::initializer_list<std::array<float,6>> foil{
         {-1.068f,.141f,.879f,.011f,.006f,.004f},
         {-1.036f,.151f,.881f,.033f,.017f,.013f},
         {-.975f,.169f,.874f,.045f,.027f,.022f},
@@ -344,7 +354,8 @@ void tailFoil(Geo g,Mat paint) {
         {-.566f,.129f,.810f,.066f,.041f,.003f},
         {-.475f,.135f,.772f,.047f,.043f,-.016f},
         {-.373f,.132f,.713f,.022f,.020f,-.017f},
-        {-.320f,.127f,.695f,.007f,.006f,-.003f}});
+        {-.320f,.127f,.695f,.007f,.006f,-.003f}};
+    shell(g,paint,foil);
     shell(g,prism,{
         {-1.034f,.142f,.854f,.012f,.005f,.004f},
         {-.935f,.170f,.833f,.019f,.008f,.005f},
@@ -354,13 +365,31 @@ void tailFoil(Geo g,Mat paint) {
     shell(g,bushing,{
         {-.971f,.111f,.834f,.012f,.009f},{-.831f,.127f,.819f,.010f,.012f},
         {-.642f,.088f,.795f,.016f,.018f},{-.543f,.069f,.790f,.011f,.012f}},2);
-    // Trailing edge pressure ports sit flush with the raised shoulder.
-    shell(g,midnight,{
-        {-.991f,.187f,.901f,.004f,.004f,.001f},
-        {-.923f,.192f,.890f,.014f,.009f,.006f},
-        {-.818f,.186f,.876f,.014f,.008f,.007f},
-        {-.708f,.161f,.864f,.006f,.004f,.002f},
-        {-.680f,.157f,.856f,.002f,.002f,.001f}},2);
+    // Follow the crown of the foil so the louver rims roll into the paint.
+    auto port=[&](int i) {
+        const auto r=shellRing(foil,9+i,3);
+        const float t=(i-3)/3.f,width=.19f+.72f*(1-t*t);
+        const V3 span=(r[1]-r[15])*.5f;
+        return std::array{r[0]-span*(width+.14f)-Up*.005f,r[0]-span*width+Up*.006f,
+            r[0]-span*width+Up*.002f,r[0]+span*width+Up*.002f,
+            r[0]+span*width+Up*.006f,r[0]+span*(width+.14f)-Up*.005f};
+    };
+    constexpr Mat edges[]={midnight,bushing,shadow,bushing,midnight};
+    auto previous=port(0);
+    g.quad(previous[0],previous[1],previous[4],previous[5],midnight);
+    for (int i=1;i<=6;++i) {
+        const auto next=port(i);
+        for (int k=0;k<5;++k)
+            g.quad(previous[k],next[k],next[k+1],previous[k+1],edges[k]);
+        if (i>1 && i<6) {
+            const V3 a=lerp(previous[2],next[2],.10f),b=lerp(previous[3],next[3],.41f);
+            const V3 c=lerp(previous[1],next[1],.22f),d=lerp(previous[4],next[4],.53f);
+            g.quad(a,c,d,b,titanium);
+            g.quad(c,lerp(previous[2],next[2],.61f),lerp(previous[3],next[3],.92f),d,bushing);
+        }
+        previous=next;
+    }
+    g.quad(previous[5],previous[4],previous[1],previous[0],midnight);
     for (int j=0;j<4;++j) {
         float t=j/3.f;
         V3 root{-.691f+.038f*t,.055f+.030f*t,.825f};

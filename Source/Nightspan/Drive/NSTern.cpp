@@ -58,8 +58,10 @@ V3 wing(float x,float t) {
 V3 sidewall(float x,float v) {
     float waist=smooth(.9f,.341f,std::abs(x));
     float fold=smooth(.04f,.62f,v)*smooth(.96f,.63f,v);
-    float tuck=.043f*v*v+.017f*std::sin(v*Pi)+waist*(.046f*v+.106f*fold);
-    return wrap(x,width(x)-tuck,lerp(shoulder(x),sill,v));
+    // Let the duct deepen toward the rear arch without cutting through the cockpit.
+    float w=width(x), depth=smooth(.842f,1.f,w);
+    float tuck=.043f*v*v+.017f*std::sin(v*Pi)+waist*(.026f*v+depth*(.02f*v+.106f*fold));
+    return wrap(x,w-tuck,lerp(shoulder(x),sill,v));
 }
 
 V2 opening(float center,float u) {
@@ -348,9 +350,20 @@ void tailLights(Geo g) {
     },true);
     skin(g,black,4,1,[](float u,float v){return backup(u*1.14f-.07f,2*v-.5f)+X*.004f;},true);
     skin(g,carbon,4,1,[](float u,float v){return backup(u,1.5f)+X*(.004f+.13f*v);});
+    // Swept reflector blades hang from the lower edge of the split lamp.
     for (int i=0;i<4;++i) {
-        float y=.71f+.04f*i;
-        g.beam({-2.076f+.016f*i,y,.444f+.013f*i},{-2.078f+.016f*i,y+.02f,.503f+.006f*i},.012f,.014f,garnet);
+        float t=.52f+.093f*i;
+        auto blade=[&](float u,float v) {
+            V3 root=feather(t+.045f*u,-4.58f)+X*.064f;
+            V3 tip{-2.086f+.014f*i,.704f+.039f*i+.011f*u,.444f+.013f*i};
+            return lerp(root,tip,v);
+        };
+        skin(g,garnet,1,1,blade);
+        for (float edge:{0.f,1.f})
+            skin(g,edge==0 ? black : weave,1,1,[&](float u,float v){
+                return blade(edge,u)+X*(.057f*v);
+            },edge>0);
+        skin(g,black,1,1,[&](float u,float v){return blade(u,1)+X*(.057f*v);});
     }
 }
 
@@ -400,7 +413,16 @@ void diffuser(Geo g,Mat paint) {
         };
         for (float side:{-1.f,1.f})
             skin(g,weave,7,1,[&](float u,float v){return fin(u,v,side);},side>0);
-        skin(g,t>.9f ? paint : black,1,1,[&](float u,float v){return fin(0,u,2*v-1);});
+        // A folded leading edge stiffens the tall fins under the outer tunnels.
+        if (t>.5f && t<.9f) {
+            auto ridge=[&](float u){return fin(0,u,0)-X*.009f;};
+            skin(g,black,1,1,[&](float u,float v){return lerp(fin(0,u,-1),ridge(u),v);});
+            skin(g,titanium,1,1,[&](float u,float v){return lerp(ridge(u),fin(0,u,1),v);});
+            g.tri(fin(0,0,-1),ridge(0),fin(0,0,1),gasket);
+            g.tri(fin(0,1,1),ridge(1),fin(0,1,-1),weave);
+        } else {
+            skin(g,t>.9f ? paint : black,1,1,[&](float u,float v){return fin(0,u,2*v-1);});
+        }
         skin(g,gasket,7,1,[&](float u,float v){return fin(u,0,2*v-1);},true);
     }
     skin(g,paint,14,3,[&](float u,float v) {
@@ -553,6 +575,7 @@ void strakes(Geo g,Mat paint) {
         return sidewall(x,h)+Y*(.009f+.018f*(1-u)*std::sin(Pi*v));
     };
     skin(g,voids,15,9,inlet);
+    skin(g,weave,9,1,[&](float u,float v){return inlet(1,u)-Y*(.017f*v);},true);
     auto rim=[&](float v) {
         V3 p=inlet(0,v);
         return V3{p.x-.026f,.991f-.073f*v*v,p.z+.014f};
@@ -569,12 +592,19 @@ void strakes(Geo g,Mat paint) {
     for (int i=0;i<3;++i) {
         auto vane=[&](float u,float v) {
             float k=.29f+i*.189f-.064f*u;
-            V3 p=inlet(.54f*u,k);
-            float span=std::max(.014f,rim(k).y-inlet(0,k).y);
-            return p+V3{0,.004f+span*v*(1-.96f*u),.026f*v};
+            V3 p=inlet(.68f*u,k);
+            V3 reach=lerp(rim(k)-inlet(0,k),V3{0,.006f,.004f},u);
+            return p+lerp(-.004f*Y,reach+Up*(.009f*std::sin(Pi*u)),v);
         };
+        auto lipEdge=[&](float u){return vane(u,1)-Up*(.019f-.015f*u);};
         skin(g,weave,9,2,vane);
-        skin(g,black,9,1,[&](float u,float v){return vane(u,1)-Up*(v*.012f);});
+        skin(g,i==1 ? paint : black,9,1,[&](float u,float v){
+            return lerp(vane(u,1),lipEdge(u),v);
+        });
+        skin(g,carbon,9,1,[&](float u,float v){
+            return lerp(lipEdge(u),vane(u,0)-Up*.005f,v);
+        });
+        g.quad(vane(1,0),vane(1,0)-Up*.005f,lipEdge(1),vane(1,1),black);
     }
     auto apron=[](float u,float v) {
         float x=lerp(-.896f,.898f,u);

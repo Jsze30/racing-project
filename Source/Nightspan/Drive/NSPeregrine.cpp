@@ -169,6 +169,18 @@ void doors(Geo g,Mat finish) {
     };
     skin(g,weave,16,2,vane,true);
     skin(g,graphite,16,1,[&](float u,float v){return lerp(throat(0,u,0),vane(u,0),v);},true);
+    // Sweep the splitter noses from the twisting fence into the forward duct wall.
+    for (float h : {.334f,.565f}) {
+        auto splitter=[&](float u,float v,float d) {
+            float t=h+.061f*u*u+.016f*d;
+            return lerp(vane(t,v),throat(1,t,.105f+.493f*v),u)
+                +V3{0,.021f,.013f}*std::sin(Pi*u)*(1-v);
+        };
+        for (float e : {0.f,1.f}) {
+            skin(g,weave,8,2,[&](float u,float v){return splitter(u,v,e);},e==0);
+            skin(g,graphite,8,1,[&](float u,float v){return splitter(u,e,v);},e!=0);
+        }
+    }
     for (auto cut : {shut,hinge}) {
         skin(g,gasket,2,n,[&](float u,float v) {
             return side(cut(v)+.008f*(u-.5f),v)-V3{0,.003f*std::sin(Pi*u),0};
@@ -705,6 +717,17 @@ void tailOpening(Geo g,Mat finish) {
     for (float y : {.311f,.66f,.773f}) {
         g.beam({-2.025f,y,.634f},lightLine((y-.259f)/.56f,0,.039f),.023f,.04f,graphite);
     }
+    // A folded guide below each reverse lamp ties the cooler outlet into the plate carrier.
+    auto guide=[&](float u,float v,float d) {
+        float t=.252f+.748f*u;
+        float h=.22f-.096f*u+.067f*std::sin(Pi*u)+.031f*d;
+        return mouth(t,h+.048f*v,.084f+.218f*v+.052f*(1-u));
+    };
+    for (float e : {0.f,1.f}) {
+        skin(g,weave,12,2,[&](float u,float v){return guide(u,v,e);},e!=0);
+        skin(g,graphite,12,1,[&](float u,float v){return guide(u,e,v);},e==0);
+    }
+    skin(g,weave,2,1,[&](float u,float v){return guide(0,u,v);});
 }
 
 void diffuser(Geo g,Mat finish) {

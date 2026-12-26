@@ -633,35 +633,49 @@ void frontValance(Geo g,Mat finish) {
         V3 p = intake(u,v);
         return lerp(p,V3{1.865f,.805f*u,.175f+.199f*v},d);
     };
+    // Follow the swept lip with a recessed screen and folded cooling fins.
+    // Keep the outer duct shallow too, where the nose turns back most sharply.
+    constexpr float screenDepth = .34f;
     for (float edge : {0.f,1.f}) {
-        skin(g,carbon,24,4,[&](float u,float v){return duct(u,edge,v);},edge!=0);
+        skin(g,carbon,24,2,[&](float u,float v){return duct(u,edge,screenDepth*v);},edge!=0);
     }
-    skin(g,carbon,12,4,[&](float u,float v){return duct(1,u,v);});
-    skin(g,shadow,10,3,[&](float u,float v){return duct(u,v,1);});
+    skin(g,carbon,12,2,[&](float u,float v){return duct(1,u,screenDepth*v);});
+    skin(g,shadow,24,8,[&](float u,float v){return duct(u,v,screenDepth);});
     for (int i=1;i<8;++i) {
-        skin(g,satin,22,1,[&](float u,float v){return duct(u,i*.118f+.024f*v,.834f+.122f*v);});
+        skin(g,satin,24,1,[&](float u,float v){return duct(u,i*.125f+.026f*v,lerp(.284f,screenDepth,v));});
+    }
+    for (int i=1;i<14;++i) {
+        skin(g,carbon,1,6,[&](float u,float v){return duct((i-.075f+.15f*u)/14,v,.274f);});
+        skin(g,shadow,6,1,[&](float v,float d){return duct((i+.075f)/14,v,lerp(.274f,screenDepth,d));},true);
     }
     // This suspended airfoil splits the silhouette into three arrowheads.
     auto splitter = [&](float u,float v) {
         float top = section(u,{{0,.391f},{.38f,.465f},{.52f,.32f},{.82f,.47f},{1,.779f}});
-        V3 p = duct(u,top,.041f+.503f*v);
+        V3 p = duct(u,top,lerp(.041f,screenDepth,v));
         return p+V3{.054f*(1-v)*(1-u*u),0,.02f*v*v};
     };
     skin(g,carbon,28,4,splitter);
     skin(g,satin,28,1,[&](float u,float v){return splitter(u,0)-Up*(.013f*v);},true);
     skin(g,carbon,28,4,[&](float u,float v){return splitter(u,v)-Up*.013f;},true);
-    for (float span : {0.f,.617f}) {
-        auto strut = [&](float u,float v){
-            V3 a = intake(span+.014f*u,0);
-            V3 b = splitter(.788f*span+.014f*u,0)-Up*.012f;
-            return lerp(a,b,v);
-        };
-        skin(g,span ? finish : carbon,2,4,strut);
+    // The two painted legs meet at the kink in the blade. Their carbon
+    // returns separate the outboard brake duct from the center inlet.
+    auto strut = [&](auto face,Mat m,bool center){
+        skin(g,m,3,1,face);
         for (float edge : {0.f,1.f}) {
-            if (span==0 && edge==0) continue;
-            skin(g,carbon,4,2,[&](float u,float v){return strut(edge,u)-V3{.104f*v,0,0};},edge>0);
+            if (center && edge==0) continue;
+            skin(g,carbon,1,1,[&](float u,float v){return face(edge,u)-V3{.104f*v,0,0};},edge>0);
         }
-    }
+    };
+    strut([&](float u,float v){
+        return lerp(intake(.014f*u,0),splitter(.014f*u,0)-Up*.013f,v);
+    },carbon,true);
+    auto joint = [&](float u){return splitter(.481f+.036f*u,0);};
+    strut([&](float u,float v){
+        return lerp(intake(.607f+.052f*u,0),joint(u)-Up*.013f,v);
+    },finish,false);
+    strut([&](float u,float v){
+        return lerp(joint(u),intake(.637f+.047f*u,1),v);
+    },finish,false);
     skin(g,finish,40,3,[&](float u,float v){
         V3 p = u<.85f ? intake(u/.85f,0) : lerp(intake(1,0),cheek(0),(u-.85f)/.15f);
         return lerp(p,lip(u),v);
@@ -704,6 +718,14 @@ void rearLights(Geo g) {
     constexpr Mat red = lit(0xff1a0c,3);
     for (int i=0;i<3;++i) {
         V2 p{.452f+.15f*i,.716f+.012f*i};
+        // Two facets cup each fork, leaving the light guides proud of the lens.
+        for (float sign : {-1.f,1.f}) {
+            auto facet = [&](float u,float v) {
+                V2 q = p+V2{-.044f+.042f*u,sign*(.038f-.032f*u)*v};
+                return V3{-2.330f-.005f*v,q.x,q.y};
+            };
+            skin(g,sign>0 ? smoked : steel(0x8b3832,.21f),1,1,facet,sign>0);
+        }
         rearGuide(g,p+V2{-.038f,.034f},p,.015f,red);
         rearGuide(g,p+V2{-.038f,-.038f},p,.015f,red);
         rearGuide(g,p+V2{.001f,0},p+V2{.125f,.009f},.016f,red);
@@ -823,12 +845,18 @@ void tailBridge(Geo g,Mat finish) {
     skin(g,finish,48,3,[&](float u,float v){
         return beam(u,v,-.004f*std::sin(v*Pi));
     },true);
+    // Terminate the return ahead of the screen even at the swept ends.
+    auto flange = [&](float u,float v,float d) {
+        V3 p = beam(u,v,0);
+        p.x = lerp(p.x,-2.234f,d);
+        return p;
+    };
     for (float edge : {0.f,1.f}) {
-        skin(g,edge ? finish : carbon,48,3,[&](float u,float v){
-            return beam(u,edge,.135f*v);
+        skin(g,edge ? finish : carbon,48,1,[&](float u,float v){
+            return flange(u,edge,v);
         },edge>0);
     }
-    skin(g,carbon,4,1,[&](float u,float v){return beam(1,u,.135f*v);});
+    skin(g,carbon,4,1,[&](float u,float v){return flange(1,u,v);});
 }
 
 V3 diffuser(float u,float v) {

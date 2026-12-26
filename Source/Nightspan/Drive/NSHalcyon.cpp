@@ -726,26 +726,42 @@ void airCurtain(Geo g) {
         const V3 bend{exit.x,inlet.y,height};
         return lerp(lerp(inlet,bend,t),lerp(bend,exit,t),t);
     };
-    for (float w : {0.f,1.f}) {
-        skin(g,graphite,14,2,[&](float u,float v){
-            return path(u,w,lerp(ductLow,ductHigh,v));
-        },w==1);
-        skin(g,ceramic,14,6,[&](float u,float v){
-            return path(u,v,lerp(ductLow,ductHigh,w));
-        },w==0);
-    }
+    // Roll the inlet into a narrow throat, then open it out into the bend.
+    auto duct = [&](float t,float w,float h) {
+        const float lip=std::min(sat(t/.040f),sat((.25f-t)/.164f));
+        const float v=(h-ductLow)/(ductHigh-ductLow);
+        return path(t,lerp(.045f*lip,1-.045f*lip,w),lerp(ductLow+.009f*lip,ductHigh-.009f*lip,v));
+    };
+    auto lining = [&](float a,float b,int rows,Mat jamb,Mat floor) {
+        for (float w : {0.f,1.f}) {
+            skin(g,jamb,rows,2,[&](float u,float v){
+                return duct(lerp(a,b,u),w,lerp(ductLow,ductHigh,v));
+            },w==1);
+            skin(g,floor,rows,6,[&](float u,float v){
+                return duct(lerp(a,b,u),v,lerp(ductLow,ductHigh,w));
+            },w==0);
+        }
+    };
+    lining(0,.040f,1,graphite,satin);
+    lining(.040f,.086f,1,ceramic,graphite);
+    lining(.086f,1,14,graphite,ceramic);
     for (float h : {.303f,.366f}) {
+        auto blade = [&](float t,float w,float drop) {
+            return duct(t,w,h+.012f*std::sin(Pi*t)-drop);
+        };
         skin(g,steel(0x535667),14,4,[&](float u,float v){
-            return path(u,v,h+.012f*std::sin(Pi*u));
+            return blade(lerp(.12f,1.f,u),v,0);
         },true);
         skin(g,graphite,14,4,[&](float u,float v){
-            return path(u,v,h-.005f+.012f*std::sin(Pi*u));
+            return blade(lerp(.12f,1.f,u),v,.009f);
         });
-        for (float t : {0.f,1.f}) {
-            skin(g,satin,6,1,[&](float u,float v){
-                return path(t,u,h-.005f*v);
-            },t==0);
-        }
+        skin(g,satin,4,1,[&](float u,float v){
+            return blade(lerp(.12f,.078f,v),u,.004f*v);
+        },true);
+        skin(g,carbon,4,1,[&](float u,float v){
+            return blade(lerp(.078f,.12f,v),u,.004f+.005f*v);
+        },true);
+        skin(g,satin,4,1,[&](float u,float v){return blade(1,u,.009f*v);});
     }
 }
 
@@ -929,15 +945,32 @@ void motorOutlet(Geo g,Mat paint) {
         const float y=.164f+.024f*i;
         g.beam({-2.158f,y,.441f-.122f*y},{-2.158f,y,.593f},.007f,.011f,steel(0x49444e));
     }
-    // Set each vane on the same diagonal as the lower edge of the casting.
+    // Two swept supports carry the five vanes clear of the exchanger.
+    for (float y : {.210f,.467f}) {
+        const float x=lerp(-2.188f,-2.229f,(y-.141f)/.389f);
+        const V3 foot{x+.015f,y-.014f,.438f-.162f*y};
+        const V3 head{x+.011f,y+.014f,.592f};
+        g.beam(foot,head,.013f,.023f,graphite);
+    }
+    // The folded edges follow the taper of the casting, with the top
+    // blade picking up the copper lip around the exchanger.
     for (int i=0;i<5;++i) {
         const float h=.462f+.024f*i;
         const float y=.141f+(i==0 || i==4 ? .045f : 0.f);
-        const V3 a{-2.188f,y,h}, b{-2.229f,.530f,h-.052f+.013f*i};
-        const V3 chord{.051f,0,.014f},edge{-.004f,0,-.005f};
-        g.quad(a,a+chord,b+chord,b,carbon);
-        g.quad(a,b,b+edge,a+edge,i==4 ? copper : steel(0x777d8d));
-        g.quad(a+edge,b+edge,b+chord,a+chord,ceramic);
+        constexpr V2 profile[] = {{.024f,.011f},{0,0},{-.006f,-.007f},{.004f,-.011f}};
+        auto vane = [&](float u,V2 p) {
+            const float bow=4*u*(1-u);
+            return V3{lerp(-2.188f,-2.229f,u)-.014f*bow+p.x,
+                      lerp(y,.530f,u),h+(.013f*i-.052f)*u+.007f*bow+p.y};
+        };
+        const Mat finishes[] = {carbon,i==4 ? copper : steel(0x777d8d),graphite,ceramic};
+        for (int j=0;j<4;++j) {
+            skin(g,finishes[j],6,1,[&](float u,float v) {
+                return vane(u,lerp(profile[j],profile[(j+1)%4],v));
+            });
+        }
+        g.quad(vane(0,profile[0]),vane(0,profile[1]),vane(0,profile[2]),vane(0,profile[3]),graphite);
+        g.quad(vane(1,profile[3]),vane(1,profile[2]),vane(1,profile[1]),vane(1,profile[0]),graphite);
     }
 }
 

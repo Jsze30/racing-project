@@ -29,6 +29,10 @@ constexpr float MapLimit=8000, SpeedLimit=160;
 // Every Mac that can run the game is little endian.
 static_assert(std::endian::native==std::endian::little);
 
+// Every model accepted from a lineup must fit in both multiplayer handling masks.
+static_assert(ModelCount<=std::numeric_limits<decltype(Handling::company)>::digits);
+static_assert(ModelCount<=std::numeric_limits<decltype(Spec::company)>::digits);
+
 struct Writer {
     std::vector<std::uint8_t> bytes;
     explicit Writer(Kind kind) {put(kind);}

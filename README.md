@@ -3,7 +3,7 @@
 [![Drive through Port Sable in Nightspan](Site/poster.jpg)](https://racing-project-gamma.vercel.app/)
 
 Nightspan is an open-world driving game for Apple silicon Macs, to play alone or [with up to seven friends](#play-together).
-You have the keys to 16 cars and six motorcycles in [Port Sable, 2096](docs/design/port-sable.md).
+You have the keys to 30 cars and 26 motorcycles in [Port Sable, 2096](docs/design/port-sable.md).
 Explore ten districts and about 168 miles of roads, from Bay Tunnel to Beacon Line, 673 feet above the harbor.
 
 **[Download for Mac](https://github.com/Jsze30/racing-project/releases/latest/download/Nightspan-Mac.dmg)** · Apple silicon · macOS 14 or later.
@@ -231,6 +231,14 @@ Hold **RTN** to leave that page with the joystick still running.
 With a cable, choose **USB Joystick (HID)** on the radio.
 Nightspan recognizes it while the game runs.
 
+On a RadioMaster Pocket with the **POCKET** or **FPV DRONE** model, press **SE** for the handbrake and **SD** for nitro.
+Press **SD** again to stop using nitro.
+Press **SE** once before using **SA** for rear view so Nightspan recognizes the stock switch layout.
+The radio needs to send channel 9 as a joystick button for **SE** to work.
+For the shortest input path, use USB.
+
+The following assignments also work on a dedicated driving model.
+
 | Stick or switch | Action |
 | --- | --- |
 | Right stick sideways | Steer |
@@ -239,10 +247,8 @@ Nightspan recognizes it while the game runs.
 | **SE** on channel 5 | Handbrake |
 | **SD** on channel 6 | Nitro, until the bottle is dry or the next press |
 | **SA** on channel 7 | Rear view, until the next press |
-| Channel 9, channel 10 | Recover, camera |
 
-A radio sends its switches only after they are put on these channels, on the **Mixes** page of its model.
-Make a model of its own for the game, so the one you fly with stays as it is.
+Assign the switches on the **Mixes** page of the driving model.
 After a pause, bring the gas stick back to the middle once before it drives.
 To use other sticks and switches, choose **Controls** in the pause menu, **Transmitter**, and then **Set up**, or a single row.
 Each radio keeps its own setup.
@@ -336,13 +342,19 @@ Your vehicle is changed in one of seven garages, in West Quay, Crown, Kiln, Nort
 Press **G** or **D-pad up** anywhere to open the map on the nearest one, and **G** again for the next.
 **Space** puts you on its yellow pad, and **F** gives you directions to it.
 Stop on the pad and press **Space** to open the garage.
+Click **All**, **Cars** or **Bikes**, or cycle through them with **X** on the keyboard or Xbox controller and **Square** on PlayStation.
+Use **Q / E**, the controller bumpers or the arrows beside the class name to filter the list.
+**Real** marks an unofficial model of a production or track vehicle, **Real concept** marks a design study and **Game only** marks a Nightspan original.
 Use **W / S** or D-pad up / down to browse and **A / D** or D-pad left / right to preview seven paint finishes.
 Hold the right mouse button and drag, or use the right stick to look around the vehicle.
-The number keys **1 to 9** pick the first nine vehicles.
+The number keys **1 to 9** still pick the first nine vehicles and clear any filter that hides your choice.
 A strip below the vehicle shows its top speed, acceleration, braking and cornering, as in the setup of a race.
 Choose **Drive** to take the vehicle in that color or go back to keep your own.
 It stays yours until you change it in a garage again, also after you quit.
 A race or a Chase can be driven in any vehicle and color, and afterwards you are back in your own.
+
+See the [additional cars and motorcycles by class](docs/design/coachwork.md#vehicle-references) for all 34 additions and their sources.
+Performance figures describe the simulation and can differ from published road tests.
 
 | Vehicle | What to try |
 | --- | --- |

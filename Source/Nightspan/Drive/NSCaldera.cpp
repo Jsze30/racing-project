@@ -444,7 +444,18 @@ void flanks(Geo g,Mat paint) {
             return side(x+.028f*u-.104f*v,.178f+.431f*v)+V3{0,.006f,0};
         };
         skin(g,voidBlack,2,8,slot);
-        skin(g,graphite,1,8,[&](float u,float v){return slot(.763f+.237f*u,v)+V3{0,.009f*u,0};});
+        // Roll the leading edge out of the wheel vent and tuck both ends into the skin.
+        auto louvre = [&](float u,float v) {
+            float lift=.003f+.017f*smooth(0,.25f,v)*smooth(1,.75f,v);
+            return slot(.636f+.508f*u,v)+V3{0,lift*(1-u*u)-.006f*u*u,0};
+        };
+        skin(g,graphite,2,8,louvre);
+        skin(g,carbon,8,1,[&](float u,float v){return lerp(louvre(0,u),slot(.636f,u),v);});
+        for (float e : {0.f,1.f}) {
+            skin(g,carbon,2,1,[&](float u,float v){
+                return lerp(louvre(u,e),slot(.636f+.508f*u,e)-V3{0,.008f,0},v);
+            },e==0);
+        }
     }
     for (float x : {-1.98f,-.875f,.975f,1.982f}) {
         skin(g,seal,1,20,[&](float u,float v){return pod(x+.008f*u,v)+Up*.004f;});
@@ -643,9 +654,13 @@ void exhaustPort(Geo g) {
     auto lip = [&](float x0,float r0,float x1,float r1,Mat m) {
         skin(g,m,32,1,[&](float u,float v){return lerp(ring(x0,r0,u),ring(x1,r1,u),v);});
     };
-    lip(.017f,.104f,.082f,.127f,graphite);
-    lip(.017f,.082f,.017f,.104f,steel(0x564e49));
-    lip(.028f,.074f,.017f,.082f,voidBlack);
+    // Recess the fasteners and cooling slots between the two rolled heat shield edges.
+    lip(.021f,.107f,.082f,.127f,graphite);
+    lip(.012f,.102f,.021f,.107f,alloy);
+    lip(.018f,.099f,.012f,.102f,graphite);
+    lip(.018f,.087f,.018f,.099f,steel(0x564e49));
+    lip(.012f,.082f,.018f,.087f,titanium);
+    lip(.028f,.074f,.012f,.082f,voidBlack);
     lip(0,.067f,.058f,.076f,steel(0x8f7862,.24f));
     lip(0,.061f,0,.067f,titanium);
     lip(.038f,.058f,0,.061f,steel(0x3e3131));
@@ -653,6 +668,9 @@ void exhaustPort(Geo g) {
     for (int i=0;i<12;i++) {
         V3 p=ring(.018f,.093f,i/12.f);
         g.tube(p,p-V3{.004f,0,0},.0045f,titanium,6);
+        skin(g,voidBlack,2,1,[&](float u,float v){
+            return ring(.0165f,.089f+.008f*v,(i+.204f+.592f*u+.054f*v)/12);
+        });
     }
 }
 
@@ -738,9 +756,15 @@ void aerofoil(Geo g,Mat paint) {
         return i<2?plate(u,float(i),v-.5f):plate(float(i-2),u,v-.5f);
     },i==0||i==3);
     skin(g,paint,12,2,[&](float u,float v){return plate(.042f+.91f*u,.106f+.128f*v,.72f);},true);
-    for(int i=0;i<3;i++) {
-        V3 p=plate(.2f+i*.26f,.665f,.5f);
-        g.tube(p,p+V3{0,.003f,0},.007f,alloy,8);
+    // The flap adjusts in an arc above the two fixed main plane pickups.
+    auto track = [&](float t,float w,float d) {
+        return plate(.1f+.032f*t*t+w,.69f+.211f*t,d);
+    };
+    skin(g,graphite,2,6,[&](float u,float v){return track(v,.075f*(u-.5f),.74f);},true);
+    skin(g,voidBlack,1,6,[&](float u,float v){return track(.085f+.83f*v,.033f*(u-.5f),.89f);},true);
+    for (V3 p : {track(.57f,0,.89f),plate(.414f,.626f,.5f),plate(.804f,.54f,.5f)}) {
+        g.tube(p,p+V3{0,.003f,0},.014f,graphite,8);
+        g.tube(p+V3{0,.003f,0},p+V3{0,.006f,0},.008f,alloy,6);
     }
 
     // Goose-neck pick-up leaves the pressure face of the main plane clean.

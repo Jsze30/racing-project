@@ -413,6 +413,40 @@ FleetMesh vehicleMesh(Model model, int finish, Mesh* hood, int further) {
     case Model::Brontide: brontide(body,s); break;
     case Model::Stingray: stingray(body,s,hood); break;
     case Model::GoldWing: goldWing(body,s); break;
+    case Model::Chiron: chiron(body,s,hood); break;
+    case Model::Jesko: jesko(body,s,hood); break;
+    case Model::Huayra: huayra(body,s,hood); break;
+    case Model::LaFerrari: laFerrari(body,s,hood); break;
+    case Model::Nevera: nevera(body,s,hood); break;
+    case Model::Valkyrie: valkyrie(body,s,hood); break;
+    case Model::AMGOne: amgOne(body,s,hood); break;
+    case Model::McLarenF1: mclarenF1(body,s,hood); break;
+    case Model::Revuelto: revuelto(body,s,hood); break;
+    case Model::FordGT: fordGT(body,s,hood); break;
+    case Model::GT3RS: gt3RS(body,s,hood); break;
+    case Model::F40: f40(body,s,hood); break;
+    case Model::GTR: gtR(body,s,hood); break;
+    case Model::LFA: lfa(body,s,hood); break;
+    case Model::H2R: h2R(body,s); break;
+    case Model::Panigale: panigale(body,s); break;
+    case Model::M1000RR: m1000RR(body,s); break;
+    case Model::R1M: r1M(body,s); break;
+    case Model::Fireblade: fireblade(body,s); break;
+    case Model::RSV4: rsv4(body,s); break;
+    case Model::GSXR: gsxr(body,s); break;
+    case Model::Hayabusa: hayabusa(body,s); break;
+    case Model::ZX14: zx14(body,s); break;
+    case Model::SuperDuke: superDuke(body,s); break;
+    case Model::Streetfighter: streetfighter(body,s); break;
+    case Model::SpeedTriple: speedTriple(body,s); break;
+    case Model::Brutale: brutale(body,s); break;
+    case Model::Ego: ego(body,s); break;
+    case Model::Lightning: lightning(body,s); break;
+    case Model::H2SX: h2SX(body,s); break;
+    case Model::Diavel: diavel(body,s); break;
+    case Model::Rocket: rocket(body,s); break;
+    case Model::S1000XR: s1000XR(body,s); break;
+    case Model::SuperAdventure: superAdventure(body,s); break;
     }
     fixedTrim(body,s);
     if (s.bike) {
@@ -430,7 +464,9 @@ FleetMesh vehicleMesh(Model model, int finish, Mesh* hood, int further) {
             result.body.vertices[i].p.z = std::max(result.body.vertices[i].p.z,floor+.012f);
     }
     lampGlow(result.body,s);
-    cabin({result.cockpit},s);
+    // A separate hood is requested only to rebuild a damaged shell.
+    if (hood) return result;
+    if (!further) cabin({result.cockpit},s);
     for (int i = 0; i < 4; i += s.bike ? 2 : 1)
         wheel({result.wheels[i]},s,i < 2,i % 2 == 0,false,&result.rings[i]);
     return result;
@@ -471,12 +507,7 @@ std::size_t movingScene(Tile& out, Mesh& hardware, const City& city, const Vehic
     contactPatch({out.mesh,pose(player.p,player.yaw)},city,s.length,s.width,&player);
     movingParts(body,player,daylight<.5f);
     if (cockpit || s.bike) liveCabin(body,player,cockpit);
-    if (player.model == Model::Kite) kiteSuspension(body,player);
-    if (player.model == Model::Wraith) wraithSuspension(body,player);
-    if (player.model == Model::Marlin) marlinSuspension(body,player);
-    if (player.model == Model::Aster) asterSuspension(body,player);
-    if (player.model == Model::Brontide) brontideSuspension(body,player);
-    if (player.model == Model::GoldWing) goldWingSuspension(body,player);
+    if (s.bike) bikeSuspension(body,player);
     // The cached mudguards, cockpit and moving aero use the factory enamel.
     // Refinish the player's copy, leaving the shared parts and traffic untouched.
     if (finish) repaint(hardware,s.color,paintColor(player.model,finish));

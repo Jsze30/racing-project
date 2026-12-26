@@ -796,7 +796,6 @@ class StreamedScene final : public Scene {
                 slot.bake=build([id,paint,high,i] {
                     Racer result{vehicleMesh(id,std::max(0,paint),nullptr,int(i)+1)};
                     const float spacing=high ? .019f : .040f;
-                    result.cockpit={};
                     if (spec(id).bike && paint>=0) {
                         result.bare=result.body;
                         result.bare.append(rivalParts(id,paint,true));
@@ -1167,6 +1166,7 @@ class StreamedScene final : public Scene {
     void updateVehicle(const Game& game, const Vehicle& car, const Lens& lens, bool qualityChanged) {
         const bool interior = game.cockpitView() && !lens.hideCar;
         const bool exterior = !interior && !lens.hideCar;
+        const bool fromSaddle = interior && spec(car.model).seatHeight>0;
         const bool changed = !body || car.model != model || game.finish() != finish;
         const bool newShape = changed || car.damage.revision != damageRevision;
         if (changed) {
@@ -1187,12 +1187,7 @@ class StreamedScene final : public Scene {
             }
             wreck = {};
             shed.made = {};
-            // Ready before the first hit, so that it never waits for one.
-            openBay = build([id = model,paint = finish] {
-                std::pair<Mesh,Mesh> bay;
-                bay.first = vehicleMesh(id,paint,&bay.second).body;
-                return bay;
-            },EQueuedWorkPriority::High).Share(); // As urgent as the wreck that waits for it, or that one could block the queue.
+            openBay = {};
             blown = {};
             upload->set(cabin, fleet.cockpit);
             if (!spec(model).bike) {
@@ -1207,6 +1202,15 @@ class StreamedScene final : public Scene {
                 if (wheels[i]) upload->set(wheels[i], fleet.wheels[i]);
                 mountRing(rings[i],fleet.rings[i]);
             }
+        }
+        // Browsing the garage should build each model once. Prepare the open
+        // hood on departure, or immediately when previewing an existing wreck.
+        if (!openBay.IsValid() && (car.damage.open() || (!game.previewing() && !spec(model).bike))) {
+            openBay = build([id = model,paint = finish] {
+                std::pair<Mesh,Mesh> bay;
+                bay.first = vehicleMesh(id,paint,&bay.second).body;
+                return bay;
+            },EQueuedWorkPriority::High).Share(); // The wreck job waits for this one.
         }
         if (newShape) {
             damageRevision = car.damage.revision;
@@ -1249,8 +1253,8 @@ class StreamedScene final : public Scene {
             if (seated) upload->set(seated,rider,{},paint);
             for (auto* part:thrown) if (part) part->SetMaterial(int32(Surface::Paint),paint);
         }
-        body->SetVisibility(exterior);
-        cabin->SetVisibility(interior);
+        body->SetVisibility(exterior || fromSaddle);
+        cabin->SetVisibility(interior && !fromSaddle);
         // Keep the controls as rigid parts. Their previous transforms supply
         // the motion vectors used by temporal antialiasing and motion blur.
         if (controls.front()) {
@@ -1262,7 +1266,7 @@ class StreamedScene final : public Scene {
             }
         }
         body->SetCustomPrimitiveDataFloat(1,tailLevel(car,game.daylight()<.5f));
-        if (exterior || interior) upload->place(interior ? cabin : body, car.body());
+        if (exterior || interior) upload->place(interior && !fromSaddle ? cabin : body, car.body());
         placeRider(thrown,car,car.rider.off() ? !lens.hideCar : exterior);
         if (seated) {
             seated->SetVisibility(exterior && !car.rider.loose());

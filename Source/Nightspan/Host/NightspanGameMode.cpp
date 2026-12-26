@@ -303,6 +303,8 @@ void buttons(APlayerController& pc, Game& game, const KeyMap& map, TArray<FKey, 
         if (game.inMap() && i<int(destinations().size())) game.select(i);
         else game.action(pick);
     }
+    if (game.screen == Screen::Garage &&
+        (press(Action::NextType) || press(Action::PrevClass) || press(Action::NextClass))) return;
     press(Action::Repair);
     if (game.paused()) {
         if (!game.movingPin()) {
@@ -602,7 +604,8 @@ struct FNightspanRuntime {
         const bool map = before == night::Screen::Atlas || before == night::Screen::Routes;
         const bool photo = before == night::Screen::Photo, clock = before == night::Screen::Time;
         const bool turning = clock || map || (photo && !game.photoView());
-        const int place = night::Keys::Menu | (map ? night::Keys::Atlas : photo ? night::Keys::Photo : clock ? night::Keys::Clock : 0);
+        const int place = night::Keys::Menu | (map ? night::Keys::Atlas : photo ? night::Keys::Photo :
+            clock ? night::Keys::Clock : before == night::Screen::Garage ? night::Keys::Garage : 0);
         for (const auto& [action, key, places] : keyMap.all) {
             if (!KeyMap::held(action) || !(places&night::Keys::Road) || !pc.IsInputKeyDown(key)) continue;
             // These steer a menu for as long as they are held, and photo mode reads them as if driving.

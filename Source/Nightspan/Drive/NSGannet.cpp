@@ -170,6 +170,17 @@ void intake(Geo g,Mat finish) {
         for (int j=0;j<2;++j)
             skin(g,j ? carbon : (i==3 ? finish : piano),i%2 ? 8 : 12,j ? 5 : 2,
                 [&](float u,float v){return tunnel(u,j ? lerp(.126f,1.f,v) : .126f*v);},true);
+        if (i==1) {
+            // A tapered turning vane on the inner wall feeds the intercooler.
+            auto guide=[&](float u,float v){
+                V3 p=tunnel(.375f+.125f*u,.126f+.874f*u);
+                float span=.064f*std::sin(Pi*u)+.014f*u;
+                return p+out*(span*v-.004f)+Up*(.012f*v)-forward*(.007f*u);
+            };
+            skin(g,carbon,10,1,guide,true);
+            skin(g,basalt,10,1,[&](float u,float v){return guide(u,1)-Up*(.009f*v);},true);
+            skin(g,piano,10,1,[&](float u,float v){return guide(u,v)-Up*.009f;});
+        }
     }
     skin(g,shadow,4,3,core,true);
     for(int j=1;j<16;++j) g.beam(core(0,j/16.f),core(1,j/16.f),.009f,.005f,basalt);
@@ -463,9 +474,10 @@ void snout(Geo g,Mat finish) {
     };
     auto throat=[&](float u,float v){
         V3 a=slot(u,v);
-        return V3{1.982f,a.y*.954f,lerp(a.z,.256f,.275f)};
+        V3 core{1.982f,a.y*.954f,lerp(a.z,.256f,.275f)};
+        return lerp(a,core,.32f+.68f*smooth(.46f,.81f,u));
     };
-    skin(g,shadow,24,1,throat);
+    skin(g,shadow,24,3,throat);
     for (float k:{0.f,1.f}) {
         skin(g,carbon,24,1,[&](float u,float v){return lerp(slot(u,k),throat(u,k),v);},k>0);
     }
@@ -473,32 +485,35 @@ void snout(Geo g,Mat finish) {
     skin(g,finish,4,6,[&](float u,float v){
         return lerp(slot(1,v),side(nose,v*(brow(1).z-sill)/(waist(nose)-sill)),u);
     });
-    for (int j=1;j<9;++j) {
+    for (int j=1;j<10;++j) {
         float v=j*.1f;
-        skin(g,basalt,18,1,[&](float u,float t){return throat(u,v+.035f*t)+forward*(.011f+.025f*t);});
+        skin(g,basalt,24,1,[&](float u,float t){return throat(u,v+.032f*t)+forward*(.027f-.027f*t);});
     }
-    for (int j=1;j<13;++j) {
-        float u=j/13.f;
-        g.beam(throat(u,0)+forward*.015f,throat(u,1)+forward*.015f,.009f,.008f,carbon);
+    for (int j=1;j<17;++j) {
+        float u=j/17.f;
+        g.beam(throat(u,0)+forward*.023f,throat(u,1)+forward*.023f,.01f,.014f,carbon);
     }
+    auto divider=[](float h,float k){return .578f-.119f*h+.05f*k;};
+    auto duct=[&](float t,float h,float depth){return lerp(slot(t,h),throat(t,h),depth);};
     for(float k:{0.f,1.f}) {
         auto partition=[&](float u,float v) {
-            float t=.578f-.119f*u+.05f*k;
-            return lerp(slot(t,u),throat(t,u),v);
+            return duct(divider(u,k),u,v);
         };
         skin(g,carbon,6,1,partition,k>0);
     }
     skin(g,finish,3,8,[&](float u,float v){
-        return slot(.578f-.119f*v+.05f*u,v)+forward*(.009f*std::sin(Pi*u));
+        return slot(divider(v,u),v)+forward*(.009f*std::sin(Pi*u));
     });
+    // Carry the ends of both blades into the swept divider and outer wall.
     for(int j=0;j<2;++j) {
-        auto vane=[&](float u,float v){
-            V3 p=slot(.625f+.38f*u,.22f+j*.29f+.131f*u);
-            return p-forward*(.009f+.057f*v)+Up*.018f*v;
+        auto vane=[&](float u,float v,float drop){
+            float h=.22f+j*.29f+.131f*u+.078f*v-.05f*drop;
+            return duct(lerp(divider(h,1),1.f,u),h,.052f+.342f*v);
         };
-        skin(g,carbon,9,1,vane);
-        skin(g,basalt,9,1,[&](float u,float v){return vane(u,0)-Up*(.007f*v);},true);
-        skin(g,piano,9,1,[&](float u,float v){return vane(u,v)-Up*.007f;},true);
+        skin(g,carbon,9,2,[&](float u,float v){return vane(u,v,0);});
+        skin(g,basalt,9,1,[&](float u,float v){return vane(u,0,v);},true);
+        skin(g,piano,9,2,[&](float u,float v){return vane(u,v,1);},true);
+        skin(g,carbon,9,1,[&](float u,float v){return vane(u,1,v);});
     }
     auto lip=[&](float t){
         V3 p=chin(t);
@@ -559,8 +574,9 @@ void tailpipe(Geo g) {
     turned(g,exhaustLip,{0,.064f},{.009f,.067f},titanium);
     turned(g,exhaustLip,{.009f,.067f},{.071f,.068f},steel(0xb9ac9a,.26f));
     turned(g,exhaustLip,{.071f,.068f},{.139f,.072f},steel(0x685d69,.34f));
-    turned(g,exhaustLip,{.127f,.052f},{.046f,.058f},shadow);
-    g.tube(exhaustLip+forward*.123f,exhaustLip+forward*.144f,.056f,shadow,22);
+    turned(g,exhaustLip,{.054f,.05f},{.046f,.058f},steel(0x685d69,.34f));
+    turned(g,exhaustLip,{.136f,.042f},{.054f,.05f},shadow);
+    g.tube(exhaustLip+forward*.135f,exhaustLip+forward*.144f,.046f,seal,22);
     for (float x:{.014f,.061f,.086f})
         g.torus(exhaustLip+forward*x,forward,.068f,.0023f,x<.07f ? machined : basalt,28,4);
     for(int j=0;j<10;++j) {
@@ -568,6 +584,20 @@ void tailpipe(Geo g) {
         V3 p=radial(exhaustLip+forward*.051f,a,.0675f);
         g.tube(p,radial(exhaustLip+forward*.051f,a,.07f),.0036f,basalt,6);
     }
+    // Offset the heat shield down and inboard to clear the turbine housing.
+    auto shield=[&](Mat m,V2 a,V2 b){
+        skin(g,m,24,1,[&](float u,float v){
+            V2 profile=lerp(a,b,v);
+            float flare=(profile.y-.072f)/.032f;
+            V3 center=exhaustLip+V3{profile.x,-.021f*flare,-.016f*flare};
+            return radial(center,Tau*u,profile.y);
+        });
+    };
+    shield(shadow,{.14f,.072f},{.098f,.072f});
+    shield(basalt,{.098f,.072f},{.092f,.08f});
+    shield(carbon,{.092f,.08f},{.121f,.104f});
+    shield(basalt,{.121f,.104f},{.128f,.104f});
+    shield(carbon,{.128f,.104f},{.174f,.104f});
 }
 
 V3 valance(float t,float v) {
@@ -590,6 +620,7 @@ void grille(Geo g) {
     for (int j=0;j<12;++j) for (int i=0;i<24;++i) {
         float y=(i+.5f*(j%2))*pitch,z=.315f+j*(pitch*.8660254f);
         if (y>.86f || z<valance(y/.934f,0).z+.012f || z>valance(y/.934f,1).z-.01f) continue;
+        if (len(V2{y-jet.y,z-jet.z})<.072f || len(V2{y-exhaustLip.y,z-exhaustLip.z})<.056f) continue;
         V3 c{-2.051f,y,z};
         for(int k=0;k<6;++k) {
             float a=(k+.5f)*Tau/6,b=a+Tau/6;

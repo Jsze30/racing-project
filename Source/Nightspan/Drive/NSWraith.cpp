@@ -163,15 +163,20 @@ void tailVents(Geo g,float side,std::span<const WraithSection> panels) {
         return WraithSection{x,lerp(a.inner,next->inner,t)+.002f,lerp(a.outer,next->outer,t)-.005f,
                              lerp(a.bottom,next->bottom,t),lerp(a.top,next->top,t)};
     };
-    for(int i=0;i<9;++i) {
-        const auto a=section(-.924f+.028f*i);
-        const auto b=section(a.x+.024f);
+    // Leave a dark slot under each trailing edge. The taller folded
+    // lips catch light from behind as the spars roll over the wheel.
+    for(int i=0;i<6;++i) {
+        const auto a=section(-.935f+.043f*i);
+        const auto b=section(a.x+.033f);
         const WraithSection vane[]{
-            {a.x,a.inner,a.outer,a.top+.002f,a.top+.006f},
-            {a.x+.004f,a.inner,a.outer,a.top-.002f,a.top+.008f},
-            {b.x,b.inner,b.outer,b.top-.004f,b.top+.001f}
+            {a.x,a.inner+.003f,a.outer-.003f,a.top+.007f,a.top+.011f},
+            {a.x+.005f,a.inner,a.outer,a.top+.005f,a.top+.013f},
+            {b.x,b.inner,b.outer,b.top-.005f,b.top+.001f}
         };
-        skin(g,vane,chamfer,i==0 ? bronze : wraithGraphite,side);
+        skin(g,vane,chamfer,wraithGraphite,side);
+        const V3 inner{a.x,side*(a.inner+.003f),a.top+.011f};
+        const V3 outer{a.x,side*(a.outer-.003f),a.top+.011f};
+        g.beam(inner,outer,.004f,.003f,i==0 ? bronze : machined);
     }
 }
 
@@ -614,6 +619,19 @@ void optics(Geo g) {
         {.923f,-.125f,.125f,.737f,.839f}
     };
     skin(g,mask,oval,joint);
+    // Sink the lamp cooler into the mask. The blades climb back between
+    // the spars, leaving the steering channel behind the mask clear.
+    for(int i=0;i<3;++i) {
+        const float x=.931f-.012f*i, z=.832f+.017f*i;
+        const float w=.059f-.009f*i;
+        const WraithSection fin[]{
+            {x-.025f,-w+.006f,w-.006f,z-.017f,z-.009f},
+            {x-.004f,-w,w,z-.008f,z+.002f},
+            {x,-w+.003f,w-.003f,z-.006f,z}
+        };
+        skin(g,fin,chamfer,wraithGraphite);
+        g.beam({x,-w+.004f,z},{x,w-.004f,z},.004f,.003f,i==0 ? bronze : machined);
+    }
     socket(g,.935f,{-.052f,.783f},{.052f,.783f},.040f,glass(0x8099ad));
     for(float side : {-1.f,1.f}) {
         socket(g,.935f,{side*.084f,.747f},{side*.106f,.827f},.019f,glass(0x237182));

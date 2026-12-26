@@ -55,7 +55,7 @@ void annulus(Geo g,float inner,float outer,float y,float depth,Mat face,Mat edge
 
 // Each tread block spans two of the rim's 64 sectors. Insert a vertex on
 // either side of every other sector boundary to cut a swept drainage groove.
-void shoulder(Geo g,float radius,float width,float side,bool bike) {
+void shoulder(Geo g,float radius,float width,float side,bool bike,bool slick) {
     constexpr int samples=128;
     const int rows=bike ? 5 : 4;
     std::array<std::uint32_t,samples+1> last{},row{};
@@ -73,7 +73,7 @@ void shoulder(Geo g,float radius,float width,float side,bool bike) {
             const float angle=center+(k==1 ? -spread : k==3 ? spread : 0);
             const V3 out=radial(angle);
             const V3 normal=out*std::cos(slope)+V3{0,std::sin(slope),0};
-            const bool groove=k==0 && !end;
+            const bool groove=!slick && k==0 && !end;
             const V3 p=out*r+V3{0,y,0}-normal*(groove ? depth : 0.f);
             row[i]=g.vertex(p,normal,{float(i)/4,t},groove ? Channel : Tread);
         }
@@ -128,7 +128,11 @@ void moldRibs(Geo g,V2 outer,V2 inner,float width,float angle,int count) {
 bool ceramicBrakes(Model model) {
     return model==Model::P1 || model==Model::MissionS || model==Model::SVJ ||
            model==Model::Peregrine || model==Model::Caldera || model==Model::Tern ||
-           model==Model::Gannet || model==Model::Monarch;
+           model==Model::Gannet || model==Model::Monarch ||
+           model==Model::Chiron || model==Model::Jesko || model==Model::Huayra ||
+           model==Model::LaFerrari || model==Model::Nevera || model==Model::Valkyrie ||
+           model==Model::AMGOne || model==Model::Revuelto || model==Model::FordGT ||
+           model==Model::GT3RS || model==Model::GTR || model==Model::LFA;
 }
 
 void tire(Geo g,float radius,float width,float rim,float side,const Spec& s,bool exposed) {
@@ -144,7 +148,7 @@ void tire(Geo g,float radius,float width,float rim,float side,const Spec& s,bool
         band(g,in,out,Channel);
         band(g,out,{radius-.003f,width*.54f},Channel);
     }
-    shoulder(g,radius,width,side,bike);
+    shoulder(g,radius,width,side,bike,s.model==Model::H2R);
     const float angle=side*treadSweep(bike);
     const V2 shoulderEnd=bike ? V2{radius-width*(1-std::cos(radians(75))),width*std::sin(radians(75))}
                               : V2{radius-.026f,width*.97f};
@@ -228,12 +232,11 @@ void shreddedTire(Geo g,float radius,float w,float rim,float side,bool bike,int 
     }
 }
 
-V2 rimLip(Geo g,float rim,float w,float side,const Spec& s,Mat finish,bool failed,bool open) {
+V2 rimLip(Geo g,float rim,float w,float side,const Spec& s,Mat finish,Mat chamfer,bool failed,bool open) {
     const float angle=side*treadSweep(s.bike);
     // Overlap the rotating tire by more than the 64-sided bead's 0.35 mm sag.
     const V2 bead{rim+(open ? .0006f : 0.f),w*.91f},lip{rim-.003f,w*.94f},flat{rim-(open ? .006f : .010f),w*.94f};
     const V2 inset{rim-.015f,w*.89f},bed{rim-.019f,w*.76f};
-    const Mat chamfer=s.model==Model::P1 ? WheelGunmetal : Machined;
     band(g,bead,lip,failed ? steel(0x89837a,.52f) : chamfer,64,angle);
     if (failed) {
         // Cut the abrasion into the face itself so it cannot flicker over the finish.
@@ -250,6 +253,15 @@ V2 rimLip(Geo g,float rim,float w,float side,const Spec& s,Mat finish,bool faile
             lastLip=outer;
             lastCut=cut;
             lastFlat=inner;
+        }
+    } else if (s.model==Model::M1000RR) {
+        // Two opposing tricolor decals share the lip's angular samples.
+        for (int i=0;i<2;++i) {
+            const float a=angle+i*Pi;
+            band(g,lip,flat,steel(0x7ebbe6),2,a,Tau/32);
+            band(g,lip,flat,lacquer(0x264198),2,a+Tau/32,Tau/32);
+            band(g,lip,flat,lacquer(0xde303c),2,a+2*Tau/32,Tau/32);
+            band(g,lip,flat,finish,26,a+3*Tau/32,26*Tau/64);
         }
     } else band(g,lip,flat,finish,64,angle);
     if (open) return flat;
@@ -378,11 +390,21 @@ void carHub(Geo g,Model model,float y,Mat finish) {
     g.tube({0,-.012f,0},{0,y-.005f,0},.074f,Barrel,40);
     const bool dial=model==Model::MissionS;
     g.cone({0,y-.006f,0},{0,y,0},.074f,.068f,dial ? WheelShadow : finish,40);
-    if (model==Model::SVJ || model==Model::Vesper || dial ||
+    if (model==Model::F40 || model==Model::McLarenF1) {
+        const Mat nut=model==Model::F40 ? Machined : WheelGunmetal;
+        g.cone({0,y-.001f,0},{0,y+.004f,0},.053f,.046f,Barrel,32);
+        g.cone({0,y+.003f,0},{0,y+.017f,0},.042f,.038f,nut,6);
+        g.tube({0,y+.016f,0},{0,y+.019f,0},.023f,WheelShadow,24);
+        band(g,{.022f,y+.0195f},{.017f,y+.020f},nut,24);
+        return;
+    }
+    if (model==Model::Jesko || model==Model::Huayra || model==Model::LaFerrari ||
+        model==Model::Valkyrie || model==Model::AMGOne || model==Model::GT3RS ||
+        model==Model::SVJ || model==Model::Vesper || dial ||
         model==Model::Peregrine || model==Model::Gannet || model==Model::Monarch ||
         model==Model::Caldera || model==Model::Tern) {
         const bool svj=model==Model::SVJ;
-        const Mat lock=svj ? steel(0x34363a,.26f) : dial ? WheelGunmetal :
+        const Mat lock=model==Model::GT3RS ? Barrel : svj ? steel(0x34363a,.26f) : dial ? WheelGunmetal :
                        model==Model::Caldera ? steel(0xd67237) :
                        model==Model::Monarch ? steel(0xd7a079) : Machined;
         const int teeth=svj ? 18 : 12;
@@ -394,7 +416,10 @@ void carHub(Geo g,Model model,float y,Mat finish) {
                 .009f,lock,lock,Barrel,true);
         }
         g.cone({0,y+.013f,0},{0,y+.017f,0},.030f,.026f,WheelShadow,32);
-        band(g,{.027f,y+.016f},{.024f,y+.0175f},dial ? Machined : finish,32);
+        const Mat ring=model==Model::Jesko ? lacquer(0xe2bd47) : dial ? Machined : finish;
+        band(g,{.027f,y+.016f},{.024f,y+.0175f},ring,32);
+        if (model==Model::LaFerrari)
+            g.tube({0,y+.016f,0},{0,y+.018f,0},.022f,lacquer(0xffc526),32);
         return;
     }
     const bool p1=model==Model::P1;
@@ -498,7 +523,7 @@ void carFace(Geo g,Model model,float radius,float rim,float width,float hand,boo
     const float hub=model==Model::MissionS ? width*.94f-.019f :
                     std::max(.099f,y-(model==Model::Alba ? .009f : front ? .024f : .036f));
     constexpr float disc=.042f;
-    const float outer=radius*.56f;
+    const float outer=model==Model::McLarenF1 ? (front ? .166f : .1525f) : radius*.56f;
     const float inner=outer-.060f;
     if (model==Model::Stingray) stingrayDisc(g,inner,outer,disc);
     else rotor(g,inner,outer,disc,.024f,36,ceramicBrakes(model));
@@ -506,7 +531,106 @@ void carFace(Geo g,Model model,float radius,float rim,float width,float hand,boo
     boltCircle(g,inner-.013f,disc-.002f,10,.005f,Bronze);
     carHub(g,model,hub,finish);
 
+    // Half-spans are angles. A narrow waist leaves the brake face visible
+    // even on the ten-spoke forgings. Sweep follows the outboard face.
+    const auto solid=[&](int count,float root,float waist,float tip,float sweep,Mat cut,float flute) {
+        for (int i=0;i<count;++i)
+            blade<4>(g,hand*Tau*i/count,hand,{
+                {.064f,0,root,hub-.004f},{.098f,.15f*sweep,root*.54f,hub+.004f},
+                {edge*.69f,.63f*sweep,waist,lerp(hub,y,.76f)},
+                {edge-.019f,sweep,tip*.70f,y+.002f},{edge,sweep,tip,y}},
+                .022f,finish,cut,Barrel,false,flute);
+    };
+    const auto splitSpokes=[&](int count,float knee,float spread,float sweep,float span,Mat cut) {
+        for (int i=0;i<count;++i) {
+            const float a=hand*Tau*i/count;
+            const float rise=lerp(hub,y,.38f);
+            blade(g,a,hand,{
+                {.064f,0,span*4.8f,hub-.003f},{.084f,.1f*sweep,span*3.4f,hub+.003f},
+                {knee,.25f*sweep,span*2.2f,rise}},.023f,finish,cut,Barrel,true);
+            for (float sign : {-1.f,1.f}) {
+                const float tip=sweep+sign*spread;
+                blade(g,a,hand,{
+                    {knee-.012f,.20f*sweep+sign*span,span*1.23f,rise-.003f},
+                    {knee+.014f,.38f*sweep+sign*(span+.041f),span,rise+.004f},
+                    {edge-.025f,tip*.94f,span*.67f,y+.002f},{edge,tip,span,y}},
+                    .018f,finish,cut,WheelShadow);
+            }
+        }
+    };
+
     switch (model) {
+    case Model::Chiron:
+        // The bright Y sits over a second, darker set of swept blades.
+        splitSpokes(5,.123f,.285f,.062f,.081f,Machined);
+        for (int i=0;i<5;++i)
+            for (float sign : {-1.f,1.f})
+                blade(g,hand*Tau*i/5,hand,{
+                    {.083f,sign*.169f,.104f,hub-.008f},
+                    {.154f,.024f+sign*.276f,.060f,lerp(hub,y,.40f)-.009f},
+                    {edge,.062f+sign*.405f,.051f,y-.009f}},
+                    .018f,WheelGunmetal,Machined,WheelShadow);
+        break;
+    case Model::Jesko:
+        solid(5,.472f,.122f,.159f,-.116f,WheelGunmetal,.005f);
+        break;
+    case Model::Huayra:
+        splitSpokes(7,.098f,.149f,.042f,.057f,steel(0xd3c1a4));
+        break;
+    case Model::LaFerrari:
+        splitSpokes(5,.105f,.205f,0,.088f,Machined);
+        break;
+    case Model::Nevera:
+        splitSpokes(5,.116f,.218f,.288f,.083f,Machined);
+        break;
+    case Model::Valkyrie:
+        solid(7,.348f,.083f,.101f,.066f,WheelGunmetal,.004f);
+        break;
+    case Model::AMGOne: {
+        solid(9,.268f,.072f,.081f,-.093f,Machined,0);
+        // Thin carbon ring carried on the tips of the magnesium spokes.
+        const float cap=width*.925f;
+        annulus(g,edge-.039f,edge+.003f,cap,.008f,WheelShadow,Barrel,64);
+        band(g,{edge-.039f,cap},{edge-.042f,cap-.004f},WheelGunmetal,64);
+        for (int i=0;i<9;++i)
+            band(g,{edge-.030f,cap+.0006f},{edge-.035f,cap+.0006f},
+                 lacquer(0x28c1b0),5,hand*(Tau*i/9-.093f)-.168f,.336f);
+        break;
+    }
+    case Model::McLarenF1:
+        solid(5,.449f,.138f,.123f,0,Machined,0);
+        band(g,{edge,y},{edge-.008f,y-.006f},Machined);
+        break;
+    case Model::Revuelto:
+        splitSpokes(5,.137f,.336f,-.154f,.077f,steel(0xb4a790,.26f));
+        break;
+    case Model::FordGT:
+        solid(10,.243f,.055f,.064f,.023f,steel(0x838992),0);
+        break;
+    case Model::GT3RS:
+        solid(10,.244f,.062f,.084f,0,steel(0xe5c491),.003f);
+        break;
+    case Model::F40: {
+        // Speedline split rim. The rear barrel runs much deeper than the front.
+        const float seat=hub+.002f;
+        const float star=edge-.030f;
+        band(g,{edge+.001f,y},{star+.019f,seat},Machined);
+        band(g,{star+.019f,seat},{star,seat},finish);
+        band(g,{star,seat},{star,seat-.019f},Barrel);
+        boltCircle(g,star+.009f,seat,20,.0035f,WheelGunmetal,Pi/20);
+        for (int i=0;i<5;++i)
+            blade(g,Tau*i/5,1,{
+                {.062f,0,.476f,hub-.003f},{.086f,0,.318f,hub+.004f},
+                {star-.021f,0,.116f,seat+.003f},{star+.002f,0,.105f,seat-.001f}},
+                .024f,finish,Machined,WheelGunmetal);
+        break;
+    }
+    case Model::GTR:
+        solid(9,.262f,.062f,.096f,.053f,WheelGunmetal,.003f);
+        break;
+    case Model::LFA:
+        solid(10,.206f,.049f,.070f,-.062f,Machined,0);
+        break;
     case Model::Stingray: {
         // Each recessed graphite heel splits into two diamond-cut arms.
         // The machined lands turn back into the lip at the outer knuckle.
@@ -729,7 +853,61 @@ void goldWingEncoder(Geo g,float y) {
     boltCircle(g,.043f,y,6,.003f,Machined);
 }
 
-void spokedWheel(Geo g,float rim,bool front,Model model,Mat finish) {
+// Close both halves at the axle plane. Reflect the angular stations as
+// well as the face so the two sides describe one swept casting.
+void bikeSpokes(Geo face,float side,float rim,float width,bool front,Model model,Mat finish) {
+    const float edge=rim-.015f;
+    const float lip=front ? .026f : .40f*width;
+    const Mat land=model==Model::Diavel || model==Model::H2R ? Machined : finish;
+    const auto cast=[&](int count,float span,float sweep,float spread,Mat bevel) {
+        for (int i=0;i<count;++i) {
+            const float a=side*Tau*i/count;
+            if (spread==0) {
+                blade(face,a,side,{
+                    {.036f,0,span*3.5f,.024f},{.073f,.19f*sweep,span*1.65f,.018f},
+                    {.125f,.61f*sweep,span,.015f},{edge-.024f,.95f*sweep,span*.69f,lip*.76f},
+                    {edge,sweep,span*1.13f,lip}},0,land,bevel,Barrel);
+            } else {
+                for (float sign : {-1.f,1.f}) {
+                    const float tip=sweep+sign*spread;
+                    blade(face,a,side,{
+                        {.036f,sign*span*2.2f,span*2.2f,.022f},
+                        {.076f,.21f*sweep+sign*span*1.4f,span*1.4f,.018f},
+                        {.123f,.56f*sweep+sign*spread*.63f,span,.015f},
+                        {edge-.026f,.94f*tip,span*.78f,lip*.74f},
+                        {edge,tip,span*1.19f,lip}},0,finish,bevel,Barrel);
+                }
+            }
+        }
+    };
+    // Number of roots, web half-span, sweep and fork opening per side.
+    switch (model) {
+    case Model::H2R:            cast(5,.140f,.073f,0,WheelGunmetal); break;
+    case Model::Panigale:       cast(3,.088f,.175f,.395f,WheelGunmetal); break;
+    case Model::M1000RR:        cast(7,.095f,-.163f,0,WheelGunmetal); break;
+    case Model::R1M:            cast(10,.066f,.159f,0,steel(0x4969c8)); break;
+    case Model::Fireblade:      cast(5,.124f,.229f,0,steel(0xe6bd85)); break;
+    case Model::RSV4:           cast(5,.062f,.052f,.225f,steel(0xe25b40)); break;
+    case Model::GSXR:           cast(6,.114f,-.216f,0,steel(0x4882db)); break;
+    case Model::Hayabusa:       cast(7,.108f,.235f,0,Bronze); break;
+    case Model::ZX14:           cast(10,.074f,.048f,0,WheelGunmetal); break;
+    case Model::SuperDuke:      cast(5,.070f,-.211f,.248f,steel(0xffa369)); break;
+    case Model::Streetfighter:  cast(3,.097f,-.137f,.448f,WheelGunmetal); break;
+    case Model::SpeedTriple:    cast(5,.066f,.118f,.304f,WheelGunmetal); break;
+    case Model::Brutale:        cast(5,.057f,.272f,.187f,Machined); break;
+    case Model::Ego:            cast(6,.106f,.082f,0,WheelGunmetal); break;
+    case Model::Lightning:      cast(5,.117f,-.325f,0,Machined); break;
+    case Model::H2SX:           cast(5,.072f,.173f,.191f,WheelGunmetal); break;
+    case Model::Diavel:         cast(5,.153f,.352f,0,WheelGunmetal); break;
+    case Model::Rocket:         cast(10,.077f,-.087f,0,WheelGunmetal); break;
+    case Model::S1000XR:        cast(5,.078f,.017f,.294f,WheelGunmetal); break;
+    case Model::SuperAdventure: cast(5,.084f,-.068f,.225f,WheelGunmetal); break;
+    default: break;
+    }
+}
+
+void spokedWheel(Geo g,float rim,bool front,const Spec& s,Mat finish) {
+    const Model model=s.model;
     const bool touring=model==Model::GoldWing;
     const float half=front ? (touring ? .058f : .062f) : .079f;
     g.tube({0,-half,0},{0,half,0},.041f,Barrel,32);
@@ -759,10 +937,14 @@ void spokedWheel(Geo g,float rim,bool front,Model model,Mat finish) {
         face.cone({0,half-.001f,0},{0,half+.004f,0},.037f,.028f,WheelGunmetal,24);
         face.tube({0,half+.003f,0},{0,half+.010f,0},.019f,Machined,12);
         face.tube({0,half+.009f,0},{0,half+.011f,0},.012f,WheelShadow,12);
+        if (s.seatHeight>0) {
+            bikeSpokes(face,side,rim,s.bikeSection(front),front,model,finish);
+            continue;
+        }
         const Mat stripe=model==Model::Kite ? lacquer(0xd4322b) : steel(0xdfaa4e);
         band(face,{rim-.004f,front ? .057f : .085f},{rim-.008f,front ? .057f : .085f},stripe);
     }
-    if (touring) return;
+    if (touring || s.seatHeight>0) return;
     if (model==Model::Brontide) {
         // Both faces have machined roots, including the exposed chain side.
         for (float side : {-1.f,1.f}) {
@@ -912,9 +1094,21 @@ void wheel(Geo g,const Spec& s,bool front,bool left,bool failed,Mesh* fixed) {
     const float radius=front ? s.frontRadius : s.rearRadius;
     float width=s.bikeSection(front);
     float rim=.216f;
-    Mat finish=WheelGunmetal;
+    Mat finish=WheelGunmetal,chamfer=Machined;
     // Nominal diameter is measured at the bead seat, below the outer flange.
     const auto flange=[](float inches) { return inches*.0127f+.010f; };
+    // Some car specs retain the motorcycle defaults for tireWidths.
+    const auto car=[&](int frontInches,int rearInches,Mat metal,V2 sections={}) {
+        if (sections.x==0 || s.tireWidths.x!=Spec{}.tireWidths.x) sections=s.tireWidths;
+        width=.5f*(front ? sections.x : sections.y);
+        rim=flange(front ? frontInches : rearInches);
+        finish=metal;
+    };
+    const auto bike=[&](Mat metal,Mat lip,float inches=17.f) {
+        rim=flange(inches);
+        finish=metal;
+        chamfer=lip;
+    };
     Mat ribbon,guide;
     switch (s.model) {
     case Model::Kestrel:
@@ -948,6 +1142,7 @@ void wheel(Geo g,const Spec& s,bool front,bool left,bool failed,Mesh* fixed) {
         width=front ? .1225f : .1575f;
         rim=flange(front ? 19 : 20);
         finish=steel(0x45505b,.23f);
+        chamfer=WheelGunmetal;
         break;
     case Model::MissionS:
         width=front ? .1375f : .1625f;
@@ -1025,6 +1220,43 @@ void wheel(Geo g,const Spec& s,bool front,bool left,bool failed,Mesh* fixed) {
         rim=flange(front ? 18 : 16);
         finish=steel(0x9fa6ac,.24f);
         break;
+    case Model::Chiron:    car(20,21,steel(0x919ba4,.23f),{.285f,.355f}); break;
+    case Model::Jesko:     car(20,21,steel(0x292d34,.26f),{.265f,.325f}); break;
+    case Model::Huayra:    car(20,21,steel(0x6b645c,.27f),{.255f,.355f}); break;
+    case Model::LaFerrari: car(19,20,steel(0x96989b,.26f),{.265f,.345f}); break;
+    case Model::Nevera:    car(20,20,steel(0x444b57,.26f),{.275f,.315f}); break;
+    case Model::Valkyrie:  car(20,21,steel(0x303439,.34f)); break;
+    case Model::AMGOne:    car(19,20,steel(0x464b51,.26f),{.285f,.335f}); break;
+    case Model::McLarenF1: car(17,17,steel(0xb8b9b5,.29f),{.235f,.315f}); break;
+    case Model::Revuelto:  car(20,21,steel(0x484746,.25f)); break;
+    case Model::FordGT:    car(20,20,steel(0x515861,.26f)); break;
+    case Model::GT3RS:     car(20,21,steel(0xb19263,.32f)); break;
+    case Model::F40:       car(17,17,steel(0xd3d3cf,.25f)); break;
+    case Model::GTR:
+        car(20,20,steel(0x343539,.29f));
+        chamfer=lacquer(0xd92d32);
+        break;
+    case Model::LFA:       car(20,20,steel(0x909298,.25f)); break;
+    case Model::H2R:            bike(Barrel,lacquer(0x77bb38)); break;
+    case Model::Panigale:       bike(steel(0x34353a,.26f),lacquer(0xd42b2d)); break;
+    case Model::M1000RR:        bike(steel(0x282b30,.37f),WheelGunmetal); break;
+    case Model::R1M:            bike(lacquer(0x253eaa),steel(0x5978df)); break;
+    case Model::Fireblade:      bike(steel(0xb88b51,.30f),steel(0xe0ba81)); break;
+    case Model::RSV4:           bike(lacquer(0xcd3028),steel(0xe46344)); break;
+    case Model::GSXR:           bike(lacquer(0x1554ab),lacquer(0x84ccff)); break;
+    case Model::Hayabusa:       bike(steel(0x584838,.32f),Bronze); break;
+    case Model::ZX14:           bike(steel(0x393e43,.28f),Machined); break;
+    case Model::SuperDuke:      bike(lacquer(0xf36319),steel(0xff9542)); break;
+    case Model::Streetfighter:  bike(steel(0x393739,.28f),WheelGunmetal); break;
+    case Model::SpeedTriple:    bike(steel(0x353638,.28f),Machined); break;
+    case Model::Brutale:        bike(steel(0x454345,.27f),lacquer(0xc52725)); break;
+    case Model::Ego:            bike(steel(0x474b51,.29f),lacquer(0xb9cd3e)); break;
+    case Model::Lightning:      bike(steel(0x656e77,.24f),lacquer(0x34cbea)); break;
+    case Model::H2SX:           bike(steel(0x31383c,.31f),lacquer(0x539446)); break;
+    case Model::Diavel:         bike(Barrel,Machined); break;
+    case Model::Rocket:         bike(steel(0x26282a,.32f),WheelGunmetal,front ? 17 : 16); break;
+    case Model::S1000XR:        bike(steel(0x474c55,.28f),WheelGunmetal); break;
+    case Model::SuperAdventure: bike(steel(0x303337,.32f),lacquer(0xf47026),front ? 19 : 17); break;
     }
     const bool open=ribbon.glow>0;
     const float hand=left ? -1.f : 1.f;
@@ -1035,14 +1267,14 @@ void wheel(Geo g,const Spec& s,bool front,bool left,bool failed,Mesh* fixed) {
             shreddedTire(face,failedRadius(s,front),width,rim,side,s.bike,phase);
         } else tire(face,radius,width,rim,side,s,s.bike || side==hand);
         Geo rimFace{open && fixed ? *fixed : g.mesh,face.frame};
-        const V2 lip=rimLip(rimFace,rim,width,side,s,finish,failed,open);
+        const V2 lip=rimLip(rimFace,rim,width,side,s,finish,chamfer,failed,open);
         if (open) ringFace(rimFace,s,lip,width,side,front,finish,ribbon,guide);
     }
     if (open) return;
     const Geo face=wheelSide(g,s.bike ? 1.f : hand);
     valve(face,rim,width,s.model==Model::P1 ? 0.f : s.model==Model::MissionS ? Pi/5 : .51f);
     if (!s.bike) carFace(face,s.model,radius,rim,width,hand,front,finish);
-    else spokedWheel(g,rim,front,s.model,finish);
+    else spokedWheel(g,rim,front,s,finish);
 }
 
 } // namespace night

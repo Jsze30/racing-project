@@ -848,6 +848,17 @@ void intake(Geo g,float side,bool curtain) {
             return duct(fin(v,0)+.009f*u,v,.22f-.02f*std::sin(Pi*u));
         },true);
     }
+    // Carry the air curtain's folded edge up the outer ends of the grille.
+    // The return seats behind the leading edges of the vertical fins.
+    auto wing = [&](float a,float b,float from,float to,Mat m) {
+        loft(g,side,20,1,m,[&](float u,float v) {
+            float h = .684f-.384f*smooth(.30f,1,u);
+            return duct(u,h+lerp(a,b,v),lerp(from,to,v));
+        },true);
+    };
+    wing(-.091f,0,.46f,.096f,graphite);
+    wing(0,.054f,.096f,.114f,champagne);
+    wing(.054f,.096f,.114f,.43f,trim);
 }
 
 void headlamps(Geo g,float side) {
@@ -1081,6 +1092,20 @@ void fleetPlate(Geo g,std::string_view code) {
 }
 
 void batteryGuard(Geo g,float side) {
+    // Tie the lower ends of the ribs into a shallow, turned-up crossmember.
+    // Its outer end disappears into the wider shoe below each quarter.
+    auto crossmember = [&](float a,float b,float from,float to,Mat m) {
+        loft(g,side,16,1,m,[&](float u,float v) {
+            float row = .911f-.036f*u*u+lerp(a,b,v);
+            V3 p = endPanel(false,.814f*u,row);
+            p.x -= lerp(from,to,v);
+            return p;
+        });
+    };
+    crossmember(-.014f,0,-.005f,.024f,graphite);
+    crossmember(0,.009f,.024f,.026f,titanium);
+    crossmember(.009f,.026f,.026f,-.005f,satin);
+
     // Swept ribs stiffen the guard. Broader outer shoes turn into the two
     // pockets below the quarters, leaving the central channels in shadow.
     for (int i = 0; i < 5; ++i) {

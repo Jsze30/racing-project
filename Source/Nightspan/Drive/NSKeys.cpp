@@ -2,7 +2,7 @@
 
 namespace night {
 namespace {
-constexpr int Open=Keys::Road|Keys::Menu|Keys::Photo;
+constexpr int Open=Keys::Road|Keys::Menu|Keys::Garage|Keys::Photo;
 
 constexpr std::array<std::pair<std::string_view,std::string_view>,118> names{{
     {"A","A"},{"B","B"},{"C","C"},{"D","D"},{"E","E"},{"F","F"},{"G","G"},{"H","H"},{"I","I"},{"J","J"},{"K","K"},{"L","L"},{"M","M"},
@@ -51,7 +51,7 @@ constexpr std::array table{
     Keys::Row{Action::ShowPhoto,"Show in Finder","ShowPhoto",1,{{{"F",Keys::Photo},{"Gamepad_FaceButton_Left",Keys::Photo}}}},
 
     // On the road this one enters a race and skips its opening, where nitro may have the same key.
-    Keys::Row{Action::Confirm,"Select","Select",2,{{{"SpaceBar",Keys::Menu|Keys::Photo|Keys::Clock},{"Gamepad_FaceButton_Bottom",Keys::Menu|Keys::Photo|Keys::Clock}}}},
+    Keys::Row{Action::Confirm,"Select","Select",2,{{{"SpaceBar",Keys::Paused&~Keys::Atlas},{"Gamepad_FaceButton_Bottom",Keys::Paused&~Keys::Atlas}}}},
     Keys::Row{Action::Garage,"Garage","Garage",2,{{{"G",Keys::All},{"Gamepad_DPad_Up",Keys::Road}}}},
     Keys::Row{Action::Atlas,"City atlas","Atlas",2,{{{"M",Keys::All},{"Gamepad_DPad_Right",Keys::Road}}}},
     Keys::Row{Action::Routes,"Routes","Routes",2,{{{"Tab",Open|Keys::Map}}}},
@@ -88,6 +88,12 @@ constexpr std::array table{
     Keys::Row{Action::ZoomIn,{},{},0,{{{},{"Gamepad_RightTrigger",Keys::Paused}}}},
     Keys::Row{Action::ZoomOut,{},{},0,{{{},{"Gamepad_LeftTrigger",Keys::Paused}}}},
     Keys::Row{Action::Select,{},{},0,{{{"RightMouseButton",Keys::Paused}}}}, // Turns the vehicle in the garage.
+    Keys::Row{Action::NextType,{},{},0,{{{"X",0,Keys::Garage},{"Gamepad_FaceButton_Left",0,Keys::Garage}}}},
+    Keys::Row{Action::PrevClass,{},{},0,{{{"Q",0,Keys::Garage},{"Gamepad_LeftShoulder",0,Keys::Garage}}}},
+    Keys::Row{Action::NextClass,{},{},0,{{{"E",0,Keys::Garage},{"Gamepad_RightShoulder",0,Keys::Garage}}}},
+    Keys::Row{Action::NextType,{},{},0,{{{"Z",0,Keys::Garage}}}},
+    Keys::Row{Action::PrevClass,{},{},0,{{{"LeftBracket",0,Keys::Garage}}}},
+    Keys::Row{Action::NextClass,{},{},0,{{{"RightBracket",0,Keys::Garage}}}},
     Keys::Row{Action::Pick1,{},{},0,{{{"One",0,Keys::All}}}},
     Keys::Row{Action::Pick2,{},{},0,{{{"Two",0,Keys::All}}}},
     Keys::Row{Action::Pick3,{},{},0,{{{"Three",0,Keys::All}}}},
@@ -186,6 +192,7 @@ void Keys::load(Device device,const std::array<std::string_view,Count>& saved) {
 }
 
 int Game::place() const {
+    if (screen==Screen::Garage) return Keys::Garage;
     if (inMap()) return movingPin() ? Keys::Pin : Keys::Map;
     return screen==Screen::Time ? Keys::Clock : screen==Screen::Photo ? Keys::Photo : paused() ? Keys::Menu : Keys::Road;
 }
