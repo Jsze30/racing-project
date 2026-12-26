@@ -37,6 +37,7 @@ public:
     struct Point {
         V3 bounce,lean,shut;
         float share=0,spread=0;
+        float sun=0; // How much of the light on open ground comes straight from the sun here.
         float open(V3 normal) const { // Part of the sky that a surface sees, as in the material.
             const float up=.5f+.5f*normal.z;
             return 1-sat((share+2*dot(shut,normal)+.625f*(3*normal.z*normal.z-1)*spread)/std::max(.12f,up));
@@ -46,7 +47,6 @@ public:
     struct Brick {
         int x=0,y=0,z=0; // Place in the texture, in bricks.
         Points points;
-        float bounce=0; // Mean of the neighborhood, for what lies further away.
     };
 
     Surroundings();
@@ -54,6 +54,7 @@ public:
     // Works for about that long.
     std::vector<Brick> work(V3 eye,const SkyLight& light,double seconds);
     bool settled(float range) const {return filled>range;} // Every brick within it was worked out at least once.
+    float mean() const {return bounce;} // Of what comes back in the neighborhood, for what lies further away.
     float sunlit(const Frame& eye,V3 sun) const; // Share of the road up to 55 m ahead that the sun reaches, most of it close by.
 
 private:

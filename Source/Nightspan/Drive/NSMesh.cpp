@@ -373,7 +373,7 @@ void Geo::interior(V3 center, V3 read, int room, float width, float height, floa
         for (float t : lateral) {
             const float glow=std::abs(t)==1.f ? 0 : power*.23f*amount;
             const V3 point=center+outward*distance-side*(t*(.94f+.092f*distance));
-            const auto i=vertex(point,Up,{distance,t},{tintColor,.5f,0,glow,Surface::Spill});
+            const auto i=vertex(point,Up,{distance,t},night::glow(tintColor,glow));
             if (distance==profile[0].x || t==lateral[0]) continue;
             constexpr auto stride=std::size(lateral);
             face(i-stride-1,i-1,i);

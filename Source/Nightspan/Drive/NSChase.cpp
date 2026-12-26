@@ -1162,7 +1162,8 @@ bool blockedBehind(const City& city,const Traffic& traffic,const Vehicle& car,fl
 // So the levels feel the same in every vehicle, wild is what they master on a sport bike.
 struct Rank { float craft,wild,start,pull=1,grip=1; };
 constexpr std::array<std::array<Rank,5>,2> Ranks{{
-    {{{-.2f,-.1f,1.5f},{-.1f,0,1.5f},{.4f,.5f,1.5f},{.75f,.77f,1.5f},{1,.88f,1.5f}}},              // Fleeing.
+    // Fleeing. With less of a start the first sharp corner ends the hunt, with more the player only follows an arrow.
+    {{{-.2f,-.1f,1.5f},{-.1f,0,1.5f},{.3f,.4f,2.5f},{.65f,.67f,2},{.9f,.78f,2}}},
     {{{-.2f,-.3f,.5f},{.1f,0,.5f},{.6f,.5f,.5f},{1,.92f,.5f,1.02f,1.03f},{1,.92f,.5f,1.05f,1.08f}}}, // Hunting.
 }};
 

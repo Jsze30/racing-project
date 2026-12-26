@@ -210,33 +210,33 @@ void buildCourses(City& city) {
     trace(city,Zone::Crown,"Crown Encore","The Saltglass valets run one lap for each tower.",
           1,2,84,84,-1,{30,-20,19,-9,-6,-4,5,-15,16,28});
     trace(city,Zone::Lantern,"Three Ladles Circuit","Last one back to the quay buys broth for the auction crew.",
-          4,1,86,86,-1,{102,119,135,138,154,156,-142,141,-126,-304,-302,219,-90,-88,89,-103,-101});
+          3,1,86,86,-1,{102,119,135,138,154,156,-142,141,-126,-304,-302,219,-90,-88,89,-103,-101});
     trace(city,Zone::WestQuay,"The Last Sailing","Race to the railway refuge where Iona Venn's convoy found shelter.",
           3,1,65,65,108,{179,-166,-149,-132,-129,-113,-96,-79,-76,297,299,300,-64,63,-57,-48,-45,241,242});
     trace(city,Zone::Breakwater,"Manual Release","The night shift starts at the handwheel stamped 00:29.",
-          1,1,215,140,660,{-251,253,284,271,272,279,224,225,-316,388,-389});
+          2,1,215,140,660,{-251,253,284,271,272,279,224,225,-316,388,-389});
     trace(city,Zone::Kiln,"Rimehook Return","The road belongs to the drivers when the last fish bin comes back.",
-          2,1,80,144,-1,{200,209,-214,-213,310,-313,-319,-211,-202,-199});
+          3,1,80,144,-1,{200,209,-214,-213,310,-313,-319,-211,-202,-199});
     trace(city,Zone::Helix,"Double Reading","The lab crew clocks you out of Bay Tunnel. The gate crew clocks you on Tidemark.",
           5,1,118,118,279,{263,-232,-73,-66,-63,64,-300,-299,-297,-218});
     trace(city,Zone::Northline,"Ticket 814","Race down to the railway refuge where the night clerk counted 814 arrivals.",
-          3,1,1560,1560,108,{-402,385,-307,-308,-243,-47,-45,241,242});
+          4,1,1560,1560,108,{-402,385,-307,-308,-243,-47,-45,241,242});
     trace(city,Zone::Highbank,"Bronze Headlight","Climb for the drivers who lit the bends. Turn at Beacon Line for Crown.",
-          4,1,1900,1900,1160,{401,398});
+          3,1,1900,1900,1160,{401,398});
     trace(city,Zone::Lantern,"Supper Ice","Bring the evening ice down Wick Terrace before the fish stalls run warm.",
-          2,1,400,400,110,{-376,178,-164,163,-149,148,150,153});
+          3,1,400,400,110,{-376,178,-164,163,-149,148,150,153});
     trace(city,Zone::Highbank,"Last Lamp Down","The drivers who lit the blind turns were the last ones home.",
           3,1,1640,1640,270,{-401,400,-372});
     trace(city,Zone::Kiln,"One Empty Seat","Kiln van crews carry the anniversary's empty seat home to West Quay.",
           4,1,90,90,140,{338,-313,-311,-212,-203,350,351,392,14,27,298,-297,76,78,81,98,114,116,-102,101,103,105,-91,90,-303,304,126,143,305,316,-225,-224,-223,247});
     trace(city,Zone::Crown,"White Square","A white square on the door meant a free ride home from Crown to Kiln.",
-          5,1,676,676,2400,{256,367,366,361,-358,370,-351,-350,-201,202,-208,209,-214,381,405});
+          3,1,676,676,2400,{256,367,366,361,-358,370,-351,-350,-201,202,-208,209,-214,381,405});
     trace(city,Zone::Northline,"Warm Coat","The depot laundry keeps one dry coat for the first driver back from Helix.",
           3,2,150,150,-1,{49,51,53,-384,383,-237,-69,-61,-58,-50});
     trace(city,Zone::Helix,"Slow Cooling","The Anneal Street glass crew makes the lab's tide tubes and races while each batch cools.",
           3,2,400,400,-1,{-315,-239,-317,-238,-333,-383,384,62,71,321});
     trace(city,Zone::WestQuay,"Eleven Minutes","Cross High Bridge the way Iona Venn did, before the ferry board reads 00:40.",
-          4,1,512,512,620,{-229,318,-302,-44,-37,36,226,332,227,290,-274,277,278,-272,-271,281,255,-252});
+          2,1,512,512,620,{-229,318,-302,-44,-37,36,226,332,227,290,-274,277,278,-272,-271,281,255,-252});
     trace(city,Zone::Crown,"Brass Letters","Iona Venn's name is set in brass on the climb off the waterfront.",
           5,1,400,400,-1,{-312,393,394,395,10,374,400,-372,109,-304,-318});
     trace(city,Zone::Kiln,"Black Clay","The brick crews ran wet clay up from the channel. The last cart home swept the kiln.",
@@ -244,16 +244,16 @@ void buildCourses(City& city) {
     trace(city,Zone::Northline,"Dry Room Key","The night clerk sends one spare key across the bay before the Crown hotel fills.",
           4,1,120,120,90,{326,327,244,306,307,-51,52,60,62,237,-335,-336,-334,-226,-25,-23,24,-34,-32});
     trace(city,Zone::Kiln,"Over the Blue Band","Cross high above the flood line, then bring the catch in by the market's upper lane.",
-          4,1,4020,4020,1300,{353,-371,-360,364,357,356,406,-316,-322,185,377});
+          2,1,4020,4020,1300,{353,-371,-360,364,357,356,406,-316,-322,185,377});
     trace(city,Zone::Helix,"Seven Dry Days","Helix crews race to the Exchange and back to check Crown's seven days of backup power.",
-          5,1,2630,2630,-1,{-351,-350,-194,309,-210,-208,-200,-197,-189,-186,-301,-299,-298,39,-29,-26,391});
+          3,1,2630,2630,-1,{-351,-350,-194,309,-210,-208,-200,-197,-189,-186,-301,-299,-298,39,-29,-26,391});
 
     // The oval's three roads follow each other from the pit entry. The infield circuit replaces the middle one.
     const auto named=[&](std::string_view name) {return int(std::ranges::find(city.roads,name,&Road::name)-city.roads.begin());};
     const int stretch=named("Sable Speedway"),infield=named("Infield Circuit");
     const float line=-speedway::PitIn;
-    trace(city,Zone::Speedway,"Left at the Lights","The dock pilots settled one argument here in seven laps, and nobody lifted first.",
-          4,7,line,line,-1,{stretch,stretch+1,stretch+2});
+    trace(city,Zone::Speedway,"Left at the Lights","The dock pilots settled one argument here in five laps, and nobody lifted first.",
+          4,5,line,line,-1,{stretch,stretch+1,stretch+2});
     trace(city,Zone::Speedway,"Paddock Keys","The last crew back to the paddock locks up for everyone.",
           3,3,line-40,line,-1,{stretch,infield,stretch+2});
     for (Course& course:city.courses) {

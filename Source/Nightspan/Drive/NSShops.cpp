@@ -206,10 +206,12 @@ std::pair<std::string_view,int> trade(Zone zone,unsigned seed,bool branded) {
         {{"Upper Steps Bakery",6},{"DRY CLEAN",15},{"Tea house",7},{"Tailor",11},
          {"RIDGE CAFE",8},{"Market",9},{"WASH HOUSE",15},{"ROOMS",4}},
         {{"Departures Bar",4},{"TICKETS",0},{"Baggage",15},{"Gate coffee",6},
-         {"Bay Books",2},{"NOODLES",8},{"Crew room",5},{"LATE SHOP",9}}
+         {"Bay Books",2},{"NOODLES",8},{"Crew room",5},{"LATE SHOP",9}},
+        {{"TICKETS",0},{"PIT GRILL",8},{"Tire service",14},{"Race programs",2},
+         {"FAN BAR",4},{"Team caps",11},{"Tuning bench",14},{"Dock coffee",6}}
     };
     if (branded) {
-        constexpr int rooms[]={13,8,3,14,10,8,15,15,3};
+        constexpr int rooms[]={13,8,3,14,10,8,15,15,3,10};
         return {tenant(zone),rooms[static_cast<int>(zone)]};
     }
     return shops[static_cast<int>(zone)][seed%8];

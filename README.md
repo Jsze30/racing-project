@@ -37,8 +37,10 @@ Press **K** on the road or choose **Race** in the pause menu, then go through th
 You can also stop on a yellow grid and press **Space**, or pick a yellow flag on the atlas.
 The 22 routes range from a market sprint in Lantern to a 16 km run from Crown to Kiln, and nine of them use the expressway.
 Twelve races finish across town, five loop back to the start once and three run for two laps.
-The other two run at [Sable Speedway](#skyport-and-sable-speedway), seven laps of the oval or three of the infield circuit, with no traffic.
+The other two run at [Sable Speedway](#skyport-and-sable-speedway), five laps of the oval or three of the infield circuit, with no traffic.
 Check the route and its difficulty, then compare the top speed, acceleration, braking and cornering of each vehicle and pick its color.
+The difficulty says how hard a route is to drive.
+How hard it is to win depends on the skill of your rivals, on every route alike.
 Set rival skill from Rookie to Elite, or **Off** to drive alone against the clock.
 With **Your ghost** on, a see-through car drives your best run on that course with the same vehicle and traffic.
 Nightspan keeps your best time on each course for every vehicle and traffic level, and each gate shows how far ahead of it or behind it you are.
@@ -47,9 +49,10 @@ They drive the vehicles closest to yours in pace on that route, each with its ow
 Skill decides how well they drive and never adds speed.
 On most routes the best of them takes about 45% longer than a perfect run in your own car on Rookie, and about 5% longer on Elite.
 The fewer bends a route has, the less time they lose.
-With street traffic they take another 4 to 7%.
+Every street car they come up to or meet makes them lift a little, so traffic costs them as much time as it costs you.
 They earn [nitro](#nitro) by the same rules as you.
 Rookies burn it at once, the best save it for a straight.
+At [Sable Speedway](#skyport-and-sable-speedway) they fill it in the slipstream before they attack, and burn the last of it for the line.
 They use the oncoming lane to get past you or a slow car, and get themselves back on the road after a crash without skipping a checkpoint.
 A check marks each skill level you have won on a course, and the bars under its flag on the atlas fill up with them.
 Choose **Off**, **Light**, **Moderate** or **Busy** for street traffic.
@@ -86,7 +89,8 @@ Your opponent drives the same model with its own number plate, in a color far fr
 On Expert and Elite, one who hunts you has a little more pull and grip, but the same top speed.
 Opponents cut across open ground, use the oncoming lane and drive on within seconds of a crash.
 You both start on the same line, and whoever is being chased leaves first.
-The head start is 1.5 seconds in **Chase**, half a second in **Escape** and 5 seconds among friends, unless you choose another one of up to 15 seconds.
+The head start in **Chase** is 1.5 seconds on Rookie and Club, 2.5 on Sport and 2 on Expert and Elite.
+It is half a second in **Escape** and 5 seconds among friends, unless you choose another one of up to 15 seconds.
 With moderate or busy traffic you get a full second in **Escape**.
 Each head start has its own best result.
 In **Escape**, you go first and keep clear until the timer reaches zero.
@@ -99,7 +103,7 @@ In an endless **Chase** every catch gives you 30 more seconds and a better rival
 A rival who stays out of reach for 10 seconds has escaped, and another one turns up nearby.
 Watch the arrow and distance for your rival's position, even when they're off the mini-map.
 The panel behind them turns red while a hunter is less than two seconds behind you.
-Beyond 130 ft a small arrow points at your rival, but only while you can see the car itself.
+Beyond 80 ft a small arrow points at your rival, but only while you can see the car itself.
 Press **Y** to restart or **Esc** to pause and leave.
 
 ## Skyport and Sable Speedway
@@ -107,12 +111,14 @@ Press **Y** to restart or **Esc** to pause and leave.
 Two islands lie across the water south of the city, joined to it and to each other by bridges.
 
 Skyport is the airport, with departures stacked above arrivals, hangars, planes and airships that come and go, and two garages you can drive up to the roof.
+Hotels, rental lots, cargo halls, fuel tanks and a fire station fill the land between the roads and the runways.
 Turn north over a lowered kerb to reach its three runways.
 Two of them stay empty for you and join in banked loops at both ends.
 
 Sable Speedway has a 3.8 km oval, banked 24 degrees in the turns, around a 3.5 km circuit with a hairpin, esses and a chicane.
 The banking rises out of the flat apron in an even curve and starts to build 100 m before each turn, so you can cross onto it at full speed.
 City traffic never drives on the track, so you can practice there any time.
+It is always race weekend there: fans camp along the shore and inside the oval, and the approach is lined with motels, tuning shops, markets, kart tracks and full car parks.
 
 ## Play together
 
@@ -253,9 +259,13 @@ At night the city lights the haze above its skyline, pink over the streets and a
 Trees, bushes and grass sway in the wind.
 Houses stand in real brick, stone, tiles, plaster and corrugated steel, with rooms behind their windows and pipes, air conditioners, fire stairs, handbills and murals on their walls.
 Their windows mirror the sky and the houses across the street, lit rooms included, broken from pane to pane.
+From the elevated roads you look down on roofs of gravel, bitumen and pale sheets, with puddles after rain, machines, solar panels and gardens behind their parapets.
 Roads stay slick after the rain stops and regain grip as they dry.
 Streets, walls and signs light one another, so a red shop front colors the pavement at night and a narrow street stays dim at noon.
 At noon the sun is warm, the shade cool and the next crossings are clear, and only the far skyline fades into haze.
+The ground below a viaduct is dim by day but never black.
+Everybody on the sidewalk has a soft shade at their feet.
+At night the lamps of oncoming cars glare and draw their streaks on a wet road.
 
 Press **T** while driving or choose **Time & weather** in the pause menu.
 In photo mode, press **T**, **Y** or **Triangle** to adjust the scene without losing your framing.
@@ -387,7 +397,12 @@ The simulation advances at 120 Hz, independently of display rate.
 Tire grip, weight transfer, suspension travel, motorcycle lean and collisions all use the same [road network](docs/design/roads.md).
 Street traffic and parked cars come in fourteen bodies, from small hatchbacks, pickups and vans to box trucks, cabs and shuttle buses, with new electric cars next to old, dusty ones.
 City buses with seats behind their windows, box trailers, tankers and container trucks stand in the depots and in the yards under the viaducts.
+On the sidings wait freight wagons on real bogies: closed ones with sliding doors, tank wagons and open ones full of coal, gravel, sand or ore.
+Shipping containers have folded walls, corner castings and door bars, and kiosks, parcel lockers and generators have doors, pipes and vents on the back too.
+Blue sleeper coaches wait at the platform of the night train.
 At the airport, fuel trucks, stair trucks, belt loaders and tugs with real bodies wait beside the planes.
+Harbor ferries with lit saloons and people on the sundeck cross the bay, launches wait in the boat pens, and lifeboats hang on the liner and the car ferry.
+In the shipyard a freighter stands on her blocks, with a round hull, a bronze screw and a new section of her side on the crane.
 Look through their windows and you see seats, a dash and whoever is driving.
 In the cars you race, someone in a helmet holds the wheel behind tinted glass.
 Lacquer and glass mirror the sky with its clouds, the street you are on and the signs you pass.

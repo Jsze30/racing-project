@@ -5,7 +5,7 @@ int Vertex = int(round(Sheet.x));
 float4 At = People.Load(int3(0, Slot, 0));   // Place and heading.
 float4 Step = People.Load(int3(1, Slot, 0)); // Picture of the step, pace, where the head turns, size.
 float4 Body = People.Load(int3(2, Slot, 0)); // First vertex, how many, picture of standing, rise of the ground.
-float4 More = People.Load(int3(3, Slot, 0)); // Height of the neck, first vertex of the umbrella, how far it is open.
+float4 More = People.Load(int3(3, Slot, 0)); // Height of the neck, first vertex of the umbrella, how far it is open, how high the jump.
 bool Shade = Vertex >= int(More.y);
 Facing = float3(0, 0, 1);
 if (Step.w <= 0.0) return At.xyz * 100.0;
@@ -38,4 +38,11 @@ N.xy = float2(N.x * Turn.y - N.y * Turn.x, N.x * Turn.x + N.y * Turn.y);
 P.z += Body.w * P.x * saturate(1.0 - P.z);
 sincos(At.w, Turn.x, Turn.y);
 Facing = normalize(float3(N.x * Turn.y - N.y * Turn.x, N.x * Turn.x + N.y * Turn.y, N.z));
-return (At.xyz + Step.w * float3(P.x * Turn.y - P.y * Turn.x, P.x * Turn.x + P.y * Turn.y, P.z)) * 100.0;
+float3 Off = Step.w * float3(P.x * Turn.y - P.y * Turn.x, P.x * Turn.x + P.y * Turn.y, P.z);
+if (Light.x > 1.5) {
+    // The card below the body stays on the ground in a jump. The sun shines past a body, only the light of the sky and the walls does not.
+    Off.z -= More.w;
+    float3 Place = frac((Origin + At.xyz * 100.0 + float3(0.0, 0.0, 150.0)) * Size);
+    Facing = float3(Off.xy, saturate(1.0 - More.w / 0.12) * (1.0 - Texture3DSampleLevel(Lean, LeanSampler, Place, 0).w));
+}
+return (At.xyz + Off) * 100.0;

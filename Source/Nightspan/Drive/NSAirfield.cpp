@@ -41,7 +41,8 @@ namespace {
 using namespace skyport;
 
 constexpr Mat asphalt{0xc3c6ca,.42f,0,0,Surface::Asphalt};
-constexpr Mat shoulder{0x8c8f94,.5f,0,0,Surface::Asphalt};
+constexpr Mat shoulder{0xacafb3,.5f,0,0,Surface::Asphalt};
+constexpr Mat apron{0x6c6f71,.55f,-4.f-float(Cover::Count),0,Surface::Concrete},runway{0x6c6f71,.55f,-5.f-float(Cover::Count),0,Surface::Concrete};
 constexpr Mat concrete{0x6c6f71,.55f,0,0,Surface::Concrete};
 constexpr Mat soil{0x5b553b,.88f,0,0,Surface::Rock};
 constexpr Mat white{0xe5e4d9,.42f,0,.065f,Surface::Marking};
@@ -72,6 +73,17 @@ float rubber(V2 p) {
     return dark;
 }
 
+// Fuel and hydraulics drip where the aircraft stop.
+float oil(V2 p) {
+    float soaked=.12f*smooth(.5f,.9f,patchy(p,17));
+    for (const Stand& stand:Stands) {
+        const Airframe& body=airframe(stand.craft);
+        const V2 d=p-stand.nose-V2{0,body.nose};
+        soaked=std::max(soaked,.85f-len(V2{d.x/19,d.y/26}));
+    }
+    return soaked;
+}
+
 enum class Finish : std::uint8_t {Paint,Pavement,Slab};
 
 struct Patch {
@@ -80,6 +92,8 @@ struct Patch {
     Finish finish=Finish::Paint;
     int detail=2; // Coarsest tile that still draws it.
     float lift=paintLift;
+    V2 low{}; // Its corner, where the paver began with the first strip.
+    bool along=false; // The strips run east.
 };
 
 // The whole plan is laid out once, then clipped to each streamed cell.
@@ -98,7 +112,7 @@ struct Plan {
         }
         for (int y=cellCoord(lo.y);y<=cellCoord(hi.y);++y)
             for (int x=cellCoord(lo.x);x<=cellCoord(hi.x);++x) cells[cellKey(x,y)].push_back(int(patches.size()));
-        patches.push_back({std::move(outline),mat,finish,detail,lift});
+        patches.push_back({std::move(outline),mat,finish,detail,lift,lo,hi.x-lo.x>hi.y-lo.y});
     }
 
     void box(V2 lo,V2 hi,Mat mat,int detail=2,Finish finish=Finish::Paint,float lift=paintLift) {
@@ -239,13 +253,15 @@ std::vector<V2> ring(V2 center,float radius,int steps) {
 
 Plan layout() {
     Plan plan;
+    constexpr Mat scuff{0x8c8f93,.4f,0,12,Surface::Asphalt};
+    constexpr Mat scrub{runway.color,runway.rough,runway.metal-.62f,0,Surface::Concrete};
     using enum Finish;
     // Runways with their shoulders. Lateral strips carry the rubber and the wheel tracks.
     constexpr float bands[]{-37.5f,-30,-22,-14,-9,-4.6f,0,4.6f,9,14,22,30,37.5f};
     for (const Runway& r:Runways) {
         for (std::size_t i=0;i+1<std::size(bands);++i) {
             const bool edge=i==0 || i+2==std::size(bands);
-            plan.box({r.a.x,r.a.y+bands[i]},{r.b.x,r.a.y+bands[i+1]},edge ? shoulder : concrete,2,edge ? Pavement : Slab,paveLift);
+            plan.box({r.a.x,r.a.y+bands[i]},{r.b.x,r.a.y+bands[i+1]},edge ? shoulder : runway,2,edge ? Pavement : Slab,paveLift);
         }
         for (float side:{-1.f,1.f}) {
             const float y=r.a.y+side*37.5f;
@@ -294,43 +310,48 @@ Plan layout() {
         for (float d:{14.1f,14.7f}) plan.line({-1752,Taxiway+side*d},{1752,Taxiway+side*d},.28f,yellow);
     }
     guide(plan,{{-1752,Taxiway},{1752,Taxiway}},false);
-    auto swing=[&](V2 corner,V2 from,V2 to,float radius) {
+    auto swing=[&](V2 corner,V2 from,V2 to,float radius,const Mat* rubbed=nullptr) {
         // A turn between two centre lines, tangent to both.
-        std::vector<V2> path;
         const V2 center=corner+(from+to)*radius;
-        for (int i=0;i<=12;++i) {
-            const float a=Pi*.5f*i/12;
-            path.push_back(center-(to*std::cos(a)+from*std::sin(a))*radius);
-        }
-        guide(plan,path,false);
+        const auto arc=[&](float r) {
+            std::vector<V2> path;
+            for (int i=0;i<=12;++i) {
+                const float a=Pi*.5f*i/12;
+                path.push_back(center-(to*std::cos(a)+from*std::sin(a))*r);
+            }
+            return path;
+        };
+        guide(plan,arc(radius),false);
+        // Twin wheels scrub around the bend.
+        if (rubbed) for (float d:{-3.3f,-2.5f,2.4f,3.2f}) plan.stroke(arc(radius+d),.42f,*rubbed,1,false,.009f);
     };
     for (float x:RunwayLinks) {
         crossing(plan,x,Taxiway+15,field,16,28,asphalt,Pavement);
         guide(plan,{{x,Taxiway},{x,field+runwayHalf}},false);
         holdShort(plan,{x,field-24},{0,1},15);
         for (float side:{-1.f,1.f}) {
-            swing({x,Taxiway},{side,0},{0,1},38);
+            swing({x,Taxiway},{side,0},{0,1},38,&scuff);
             if (std::abs(x)<1600 || side*x<0) swing({x,Runways[2].a.y},{side,0},{0,-1},46);
         }
     }
 
     // Concrete aprons: the terminal, the hangars, the airship hangar and the lane that joins them.
     const float laneNorth=ApronLane-laneHalf,laneSouth=ApronLane+laneHalf;
-    plan.box({-1700,laneNorth},{1640,laneSouth},concrete,2,Slab,paveLift);
+    plan.box({-1700,laneNorth},{1640,laneSouth},apron,2,Slab,paveLift);
     const float gates=Terminal.center.y+Terminal.half.y;
-    plan.box({-430,gates},{630,laneNorth},concrete,2,Slab,paveLift);
+    plan.box({-430,gates},{630,laneNorth},apron,2,Slab,paveLift);
     const float doors=Hangars[0].center.y+Hangars[0].half.y;
     plan.box({Hangars[0].center.x-Hangars[0].half.x-20,doors},{Hangars[2].center.x+Hangars[2].half.x+25,laneNorth},
-             concrete,2,Slab,paveLift);
+             apron,2,Slab,paveLift);
     const Site shed=AirshipHangar;
     plan.box({shed.center.x-shed.half.x-10,shed.center.y+shed.half.y},{shed.center.x+shed.half.x+10,laneNorth},
-             concrete,2,Slab,paveLift);
+             apron,2,Slab,paveLift);
     // Freight yards at both ends of the terminal, the airship hangar's mouth and the tower's forecourt.
-    plan.box(placed(-785,4052),{-610,laneNorth},concrete,2,Slab,paveLift);
-    plan.box(placed(630,4052),{850,laneNorth},concrete,2,Slab,paveLift);
-    plan.box({shed.center.x+shed.half.x-1,shed.center.y-46},{shed.center.x+shed.half.x+80,laneNorth},concrete,2,Slab,paveLift);
+    plan.box(placed(-785,4052),{-610,laneNorth},apron,2,Slab,paveLift);
+    plan.box(placed(630,4052),{850,laneNorth},apron,2,Slab,paveLift);
+    plan.box({shed.center.x+shed.half.x-1,shed.center.y-46},{shed.center.x+shed.half.x+80,laneNorth},apron,2,Slab,paveLift);
     for (int i=0;i<24;++i)
-        plan.add({Tower.center,Tower.center+dir(Tau*i/24)*27,Tower.center+dir(Tau*(i+1)/24)*27},concrete,2,Slab,paveLift);
+        plan.add({Tower.center,Tower.center+dir(Tau*i/24)*27,Tower.center+dir(Tau*(i+1)/24)*27},apron,2,Slab,paveLift);
     plan.box(placed(Tower.center.x-6,3530),{Tower.center.x+6,Tower.center.y-26},asphalt,2,Pavement,paveLift);
     // Short drives from the Perimeter Road to the doors on the north side.
     for (const Site& hangar:Hangars)
@@ -343,7 +364,7 @@ Plan layout() {
         crossing(plan,x,laneSouth,Taxiway-15,16,24,asphalt,Pavement);
         guide(plan,{{x,ApronLane},{x,Taxiway}},false);
         for (float side:{-1.f,1.f}) {
-            swing({x,Taxiway},{side,0},{0,-1},38);
+            swing({x,Taxiway},{side,0},{0,-1},38,&scuff);
             swing({x,ApronLane},{side,0},{0,1},38);
         }
     }
@@ -351,8 +372,14 @@ Plan layout() {
         const Airframe& body=airframe(stand.craft);
         const float x=stand.nose.x,stop=stand.nose.y+4,tail=stand.nose.y+body.nose+body.tail;
         guide(plan,{{x,stop},{x,ApronLane}},true);
-        for (float side:{-1.f,1.f}) swing({x,ApronLane},{side,0},{0,-1},36);
+        for (float side:{-1.f,1.f}) swing({x,ApronLane},{side,0},{0,-1},36,&scrub);
         plan.line({x-3.5f,stop},{x+3.5f,stop},.5f,yellow);
+        // A stain has more shape than the corners of the apron can tell.
+        const V2 spill{x,stand.nose.y+body.nose};
+        for (int i=0;i<12;++i) {
+            const auto rim=[&](int k) {return spill+V2{std::cos(Tau*k/12)*17,std::sin(Tau*k/12)*23};};
+            plan.add({spill,rim(i),rim(i+1)},apron,2,Slab,.007f);
+        }
         // Red corners keep vehicles out from under the wings.
         for (float side:{-1.f,1.f}) {
             const float edge=x+side*std::min(43.f,body.halfSpan+6);
@@ -376,7 +403,7 @@ Plan layout() {
     // Airship field: a pad under each mast, the swing circle and the lane to it.
     for (V2 mast:Masts) {
         for (int i=0;i<24;++i)
-            plan.add({mast,mast+dir(Tau*i/24)*27,mast+dir(Tau*(i+1)/24)*27},concrete,2,Slab,paveLift);
+            plan.add({mast,mast+dir(Tau*i/24)*27,mast+dir(Tau*(i+1)/24)*27},apron,2,Slab,paveLift);
         for (int i=0;i<48;++i) {
             const V2 a=dir(Tau*i/48),b=dir(Tau*(i+1)/48);
             plan.add({mast+a*72,mast+b*72,mast+b*80,mast+a*80},shoulder,2,Pavement,paveLift);
@@ -390,7 +417,7 @@ Plan layout() {
 
     // Compass rose and handling circle on the open east pad.
     const V2 rose=placed(1230,3600);
-    plan.box(rose-V2{170,100},rose+V2{170,100},concrete,2,Slab,paveLift);
+    plan.box(rose-V2{170,100},rose+V2{170,100},apron,2,Slab,paveLift);
     plan.box({rose.x-60,NorthLane+taxiHalf},{rose.x-32,rose.y-100},asphalt,2,Pavement,paveLift);
     plan.box({1090,NorthLane-taxiHalf},{rose.x-32,NorthLane+taxiHalf},asphalt,2,Pavement,paveLift);
     plan.stroke(ring(rose,40,72),.6f,white,2,true);
@@ -421,10 +448,10 @@ Plan layout() {
     }
     const float forecourt=placed(4035)+walk;
     for (const Site& hangar:Hangars)
-        plan.box({hangar.center.x-13,forecourt},{hangar.center.x+13,hangar.center.y-hangar.half.y+1},concrete,2,Slab,paveLift);
-    plan.box({shed.center.x-20,forecourt},{shed.center.x+20,shed.center.y-shed.half.y+1},concrete,2,Slab,paveLift);
+        plan.box({hangar.center.x-13,forecourt},{hangar.center.x+13,hangar.center.y-hangar.half.y+1},apron,2,Slab,paveLift);
+    plan.box({shed.center.x-20,forecourt},{shed.center.x+20,shed.center.y-shed.half.y+1},apron,2,Slab,paveLift);
     plan.box(placed(Masts[1].x+26,3683),placed(-800-walk,3697),shoulder,2,Pavement,.003f);
-    plan.box(placed(1000+walk,3675),placed(rose.x-169,3700),concrete,2,Slab,paveLift);
+    plan.box(placed(1000+walk,3675),placed(rose.x-169,3700),apron,2,Slab,paveLift);
     return plan;
 }
 
@@ -464,12 +491,12 @@ Mat weathered(V2 p,const Patch& patch) {
     if (patch.finish==Finish::Paint) return mat;
     const float broad=patchy(p,93)-.5f,fine=patchy(p+V2{311,97},23)-.5f;
     mat.color=tint(mat.color,1+.13f*broad+.09f*fine);
-    const float worn=rubber(p);
-    mat.color=mixColor(mat.color,0x34373d,worn);
-    mat.rough+=.1f*worn;
-    if (patch.finish==Finish::Slab) {
-        // Fuel and hydraulic stains collect where the aircraft stop.
-        mat.color=mixColor(mat.color,0x4d4b48,.42f*smooth(.58f,.93f,patchy(p,17)));
+    if (patch.finish==Finish::Slab) mat.metal-=.95f*(mat.metal==runway.metal ? rubber(p) : oil(p));
+    else if (mat.surface==Surface::Asphalt && !patch.outline.empty()) {
+        // Paved like a race track, in strips of 4 m with a seam between them, and without the cracks of a street.
+        const V2 q=p-patch.low;
+        mat.glow=12+.25f*(patch.along ? q.y : q.x);
+        mat.metal=(patch.along ? p.x : p.y)/128;
     }
     return mat;
 }
@@ -513,14 +540,6 @@ void paving(Geo g,const Cell& cell,int detail) {
             clip(piece,scratch,corner,corner+V2{pitch,pitch});
             fill(piece);
         }
-        if (detail || patch.finish!=Finish::Slab || patch.outline.size()!=4) continue;
-        // Sealed joints between the 6.4 m pours. The world grid carries them across cells.
-        constexpr float bay=6.4f;
-        const Mat seal{0x33373a,.6f,0,0,Surface::Concrete};
-        for (float x=std::ceil(lo.x/bay)*bay;x<hi.x;x+=bay)
-            g.quad({x-.028f,lo.y,z+.002f},{x+.028f,lo.y,z+.002f},{x+.028f,hi.y,z+.002f},{x-.028f,hi.y,z+.002f},seal);
-        for (float y=std::ceil(lo.y/bay)*bay;y<hi.y;y+=bay)
-            g.quad({lo.x,y-.028f,z+.002f},{hi.x,y-.028f,z+.002f},{hi.x,y+.028f,z+.002f},{lo.x,y+.028f,z+.002f},seal);
     }
 }
 
@@ -571,6 +590,8 @@ void loops(Tile& out,const Cell& cell,int detail) {
                     // The racing line darkens as it climbs the bank and drops to the exit.
                     const float line=lerp(-8.f,14.f,smooth(circle-60,circle+220,s));
                     mat.color=mixColor(mat.color,0x3a3d43,.34f*std::exp(-(u-line)*(u-line)/70));
+                    mat.glow=12+.25f*(u+30);
+                    mat.metal=s/128;
                     return mat;
                 };
                 for (std::size_t j=0;j+1<across.size();++j) strip(s0,s1,across[j],across[j+1],pave,base);
@@ -659,7 +680,7 @@ void blades(Geo g,const City& city,const Cell& cell) {
         return !(wide>0 && h.offset<speedway::LakeBank && h.offset>speedway::LakeBank-wide-45)
             && speedway::grip(p+V2{reach,0})==speedway::TurfGrip
             && speedway::grip(p+V2{-.5f*reach,.87f*reach})==speedway::TurfGrip
-            && speedway::grip(p+V2{-.5f*reach,-.87f*reach})==speedway::TurfGrip;
+            && speedway::grip(p+V2{-.5f*reach,-.87f*reach})==speedway::TurfGrip && !yardPaved(city,p);
     };
     // The Speedway's infield is all grass, so it gets by with fewer tufts.
     grass(g,cell,raceground ? 1300 : 3000,[&](V2 p,float& z) {
@@ -669,7 +690,7 @@ void blades(Geo g,const City& city,const Cell& cell) {
 }
 } // namespace
 
-bool airfieldGrass(const City& city,V2 p,float reach) {
+bool openAirfield(V2 p,float reach) {
     if (std::any_of(night::Garages.begin(),night::Garages.end(),[&](const Garage& garage) {return garage.keeps(p);})) return false;
     const int column=cellCoord(p.x),row=cellCoord(p.y);
     if (const auto it=plan().cells.find(cellKey(column,row)); it!=plan().cells.end()) for (int id:it->second) {
@@ -690,7 +711,11 @@ bool airfieldGrass(const City& city,V2 p,float reach) {
     if (within(forecourt) || within(Terminal) || within(AirshipHangar) || std::any_of(Hangars.begin(),Hangars.end(),within)) return false;
     const V2 d{std::abs(p.x)-Loop::center,std::abs(p.y-Loop::middle)};
     const float u=len(d)-Loop::radius;
-    return !(std::abs(u)<32 && d.x>-120) && city.landHeight(p)==Shelf+rise(p) && !onStreet(city,p,reach);
+    return !(std::abs(u)<32 && d.x>-120);
+}
+
+bool airfieldGrass(const City& city,V2 p,float reach) {
+    return openAirfield(p,reach) && city.landHeight(p)==Shelf+rise(p) && !onStreet(city,p,reach) && !yardPaved(city,p);
 }
 
 void grass(Geo g,const Cell& cell,int tufts,const std::function<bool(V2,float&)>& grows) {

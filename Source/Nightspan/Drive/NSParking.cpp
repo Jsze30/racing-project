@@ -137,7 +137,7 @@ void chargePoint(Geo g,const City& city,int detail,float shelteredWidth,bool cro
                           {.18f,.36f,.36f},{.21f,.24f,.37f},{.22f,.14f,.87f}};
     for (std::size_t i=1;i<std::size(cable);++i)
         g.tube(cable[i-1],cable[i],.019f,rubber(),5,false);
-    if (!g.mesh.loose) contact(g.local({.60f,0,0}),city,{.82f,.66f},{0x278676,.5f,0,.38f,Surface::Spill});
+    if (!g.mesh.loose) contact(g.local({.60f,0,0}),city,{.82f,.66f},glow(0x278676,.38f));
 }
 
 namespace {
@@ -155,7 +155,7 @@ void seatMark(Geo g,const TrafficCar& car) {
 
 } // namespace
 
-void parkedCar(Geo g,const City& city,const TrafficCar& car,int detail,bool coOp) {
+void parkedCar(Geo g,const City& city,const TrafficCar& car,int detail,bool coOp,bool crowd) {
     const V2 half{car.halfLength(),car.halfWidth()};
     if (g.fixture(half*2,car.height())) return;
     g.frame.origin.z+=.006f;
@@ -175,7 +175,7 @@ void parkedCar(Geo g,const City& city,const TrafficCar& car,int detail,bool coOp
     TrafficCar own=car;
     own.id=1+int(mixBits(std::uint32_t(int(std::floor(4*g.frame.origin.x)))*73856093u^std::uint32_t(int(std::floor(4*g.frame.origin.y)))*19349663u)%99991u);
     const auto start=g.mesh.vertices.size();
-    trafficShell(g,own,detail ? 3 : 1);
+    trafficShell(g,own,detail ? 3 : crowd ? 2 : 1);
     for (auto& v:std::span(g.mesh.vertices).subspan(start)) {
         // Unlit side markers and taxi signs. Seat each tire on the actual terrain face.
         if (v.mat.surface==Surface::Plain) v.mat.glow=0;

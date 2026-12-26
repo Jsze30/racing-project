@@ -5,7 +5,7 @@ namespace {
 
 constexpr float ShopTop=4.8f;
 constexpr float Footing=-1.5f; // Parcels can straddle up to 1.25 m of fall.
-constexpr Mat RoofFelt{0x383f49,.84f,0,0,Surface::Concrete};
+constexpr Mat RoofFelt=roofing(Roofing::Felt,0x383f49);
 constexpr Mat Flashing=steel(0x73818a);
 constexpr Mat Zinc{0x929b9c,.52f,.43f,0,Surface::Metal};
 constexpr Mat Seal{0x20252a,.8f};
@@ -16,6 +16,25 @@ constexpr std::array<int,4> ExchangeRooms{0,1,3,2};
 constexpr std::array<int,4> HotelRooms{13,2,4,7};
 constexpr std::array<int,4> QuayRooms{14,3,9,8};
 constexpr std::array<int,4> LabRooms{12,1,0,3};
+
+struct Kit {
+    Mat wall,trim,deck,rooms;
+    RGB accent;
+    float storey;
+    std::string_view name{};
+};
+constexpr RGB DoorLight=0xffb56b;
+constexpr float Rim=.78f; // Parapet above the roof deck.
+
+// What covers the flat roofs of a district. Gravel and membranes are paler than the felt below them.
+Mat covering(Zone zone,unsigned pick,RGB felt) {
+    using enum Roofing;
+    constexpr Roofing usual[][4]={{Gravel,Felt,Membrane,Gravel},{Felt,Felt,Membrane,Felt},{Gravel,Membrane,Felt,Gravel},{Felt,Gravel,Felt,Felt},
+                                  {Felt,Felt,Gravel,Felt},{Membrane,Gravel,Membrane,Membrane},{Felt,Gravel,Felt,Membrane},{Gravel,Felt,Gravel,Gravel},
+                                  {Membrane,Gravel,Membrane,Gravel},{Felt,Gravel,Felt,Gravel}};
+    const Roofing kind=usual[int(zone)][pick%4];
+    return roofing(kind,mixColor(felt,kind==Gravel ? 0x9c9384 : 0xb2b6b1,kind==Felt ? 0 : .58f));
+}
 
 // A wall frame has its origin at the middle of its foot, with +X outside.
 
@@ -85,6 +104,46 @@ void walls(Geo g,V2 size,float low,float high,Mat finish) {
         cladding(wall,0,0,width,low,high,finish);
     });
 }
+
+void disc(Geo g,V3 middle,float radius,int sides,Mat finish) {
+    const auto hub=g.vertex(middle,Up,{},finish);
+    for (int i=0;i<sides;++i) {
+        g.vertex(middle+V3{dir(Tau*i/sides)*radius,0},Up,{},finish);
+        g.face(hub,hub+1+i,hub+1+(i+1)%sides);
+    }
+}
+
+// A flat border between two rectangles: copings, kerbs and the light that
+// fades from a glowing edge across the deck beside it.
+void border(Geo g,V2 outer,V2 inner,float z,Mat rim,Mat heart) {
+    constexpr V2 corners[]={{-.5f,-.5f},{.5f,-.5f},{.5f,.5f},{-.5f,.5f}};
+    const auto a=std::uint32_t(g.mesh.vertices.size());
+    for (V2 c:corners) for (bool in:{false,true}) {
+        const V2 s=in ? inner : outer,p{c.x*s.x,c.y*s.y};
+        g.vertex({p,z},Up,p/3.f,in ? heart : rim);
+    }
+    for (std::uint32_t i=0;i<8;i+=2) {
+        g.face(a+i,a+(i+2)%8,a+(i+3)%8);
+        g.face(a+i,a+(i+3)%8,a+i+1);
+    }
+}
+
+// A low wall between two rectangles, standing on a roof. It shows its inner side and coping, and outside only where
+// no facade already reaches up to its top.
+void parapet(Geo g,V2 outer,V2 inner,float low,float high,Mat wall,Mat coping,bool outside,int detail) {
+    if (outside) wrappedWalls(g,outer,low,high,wall);
+    if (detail==2) return;
+    elevations(g,inner,[&](Geo side,float width,int) {
+        Geo in=side.local({},Pi);
+        cladding(in,0,0,width,low,high,wall);
+        if (!detail) cladding(in,.03f,0,width-.06f,low,low+.27f,RoofFelt); // The sheets turn up at the wall.
+    });
+    border(g,outer+V2{.12f,.12f},inner-V2{.08f,.08f},high,coping,coping);
+}
+
+enum class Item : std::uint8_t {Hut,Tank,Chillers,Ducts,Solar,Garden,Terrace,Helipad,Pool,Skylight,Greenhouse,Washing,Board,Letters,Mast,Dish,Silo,Crates,Vents};
+void roofItem(Geo roof,Item item,V2 s,float room,const Kit& kit,Rng rng,int detail);
+void servicedRoof(Geo roof,V2 s,float room,Zone zone,const Kit& kit,Rng rng,int detail);
 
 // Miter the ledge corners so neither the soffits nor the coping overlap.
 void ledge(Geo g,V2 size,float depth,float low,float high,Mat fascia,Mat soffit,int detail) {
@@ -727,7 +786,7 @@ void officeSuite(Geo wall,float y,float width,float sill,float head,Mat trim,uns
 // slab line are continuous so even an unoccupied floor catches headlights.
 void curtain(Geo g,V2 size,float low,float high,Mat windows,Mat trim,RGB accent,
              std::uint32_t seed,int detail,const std::array<int,4>& uses,
-             bool podium=false,bool openDeck=false,float cut=0,const Lot* office=nullptr) {
+             bool podium=false,float cut=0,const Lot* office=nullptr) {
     int floors=std::max(1,int(std::round((high-low)/3.45f)));
     float pitch=(high-low)/floors;
     // The upper floors rely on the same occupied tile at all three distances.
@@ -749,7 +808,6 @@ void curtain(Geo g,V2 size,float low,float high,Mat windows,Mat trim,RGB accent,
             wrappedWalls(g,size+V2{.21f,.21f},z,z+band,steel(mixColor(Seal.color,trim.color,.29f),.46f));
         }
     }
-    if (!cut && !openDeck) roofDeck(g,size,high);
     if (detail==2 && podium) wrappedWalls(g,size+V2{.32f,.32f},high-.45f,high-.2f,lit(accent,3.5f));
     if (office && podium && detail<2)
         cornerPosts(g.local({size.x*.5f,0,0}),size.y,low,high-.38f,trim,detail);
@@ -862,17 +920,24 @@ void curtain(Geo g,V2 size,float low,float high,Mat windows,Mat trim,RGB accent,
 }
 
 // The deep podiums leave a court between the street wing and the office shaft.
-void exchangeCourt(Geo g,V2 size,float z,Mat stone,Mat windows,std::uint32_t seed) {
+void exchangeCourt(Geo g,V2 size,float z,const Kit& kit,std::uint32_t seed,int detail) {
     Geo court=g.local({12,0,0});
-    roofDeck(g.local({-size.x*.25f+1.5f,0,0}),{size.x*.5f+3,size.y},z);
-    roofDeck(g.local({size.x*.25f+10.5f,0,0}),{size.x*.5f-21,size.y},z);
+    const Mat& stone=kit.wall;
+    roofDeck(g.local({-size.x*.25f+1.5f,0,0}),{size.x*.5f+3,size.y},z,kit.deck);
+    roofDeck(g.local({size.x*.25f+10.5f,0,0}),{size.x*.5f-21,size.y},z,kit.deck);
+    parapet(g,size,size-V2{.7f,.7f},z,z+Rim,stone,kit.trim,true,detail);
+    parapet(court,{18.7f,24.7f},{18,24},z,z+Rim,stone,kit.trim,true,detail);
     float wing=size.y*.5f-12;
-    for (float side : {-1.f,1.f})
-        roofDeck(court.local({0,side*(12+wing*.5f),0}),{18,wing},z);
+    for (float side : {-1.f,1.f}) {
+        roofDeck(court.local({0,side*(12+wing*.5f),0}),{18,wing},z,kit.deck);
+        // Behind the feet of the campaign boards.
+        const float reach=size.x*.5f-10.6f;
+        servicedRoof(g.local({3.4f+reach*.5f,side*(12.4f+wing*.5f),z}),{reach,wing-2.6f},4,Zone::Crown,kit,Rng{mixBits(seed+unsigned(side+7))},detail);
+    }
     elevations(court,{18,24},[&](Geo outer,float width,int i) {
         Geo inner=outer.local(V3{},Pi);
         cladding(inner,0,0,width,0,ShopTop,stone);
-        glazedWall(inner,width,ShopTop,z,3,windows,seed+i,false);
+        glazedWall(inner,width,ShopTop,z,3,kit.rooms,seed+i,false);
     });
     roofDeck(court,{18,24},.12f,stone);
 }
@@ -885,11 +950,15 @@ void plantScreen(Geo g,V3 a,V3 b,float low,Mat trim) {
     g.panel({a.xy(),low},{b.xy(),low},b,a,screen,{0,0},{u,0},{u,(low-b.z)/scale},{0,(low-a.z)/scale});
 }
 
+// Whatever slopes is laid with folded sheets instead of felt.
+Mat roofSheets(Mat trim) {return {mixColor(0x4a535b,trim.color,.35f),.5f,.5f,0,Surface::Metal};}
+
 // A raked mechanical floor with a continuous light along the high parapet.
 void rake(Geo g,V2 size,float low,float high,RGB accent,Mat trim,int detail) {
     float x=size.x*.5f,y=size.y*.5f;
     float heel=std::max(low+1.f,lerp(low,high,.21f));
-    g.quad({-x,-y,heel},{x,-y,heel},{x,y,high},{-x,y,high},RoofFelt,size/sheetSize(RoofFelt));
+    const Mat sheets=roofSheets(trim);
+    g.quad({-x,-y,heel},{x,-y,heel},{x,y,high},{-x,y,high},sheets,size/sheetSize(sheets));
     elevations(g,size,[&](Geo wall,float width,int side) {
         float left=-width*.5f,right=width*.5f;
         float a=side==0 || side==3 ? heel : high;
@@ -946,8 +1015,22 @@ void crownRoof(Geo g,V2 size,float low,float high,int profile,RGB accent,Mat tri
     }
     bool mast=profile==3;
     float head=mast ? low+rise*.39f : high;
-    machineFloor(g,{size.x*.69f,size.y*(mast ? .68f : .86f)},low,head,accent,trim,detail);
-    if (!mast) return;
+    const V2 cap{size.x*.69f,size.y*(mast ? .68f : .86f)};
+    machineFloor(g,cap,low,head,accent,trim,detail);
+    if (!mast) {
+        // Cooling towers stand in a row below the lid. Only their fans show.
+        const bool turn=cap.x>cap.y;
+        const float across=std::min(cap.x,cap.y),along=std::max(cap.x,cap.y),r=std::min(across*.34f,2.1f);
+        const int count=detail==2 ? 0 : std::clamp(int(along/(2.5f*r)),1,5),sides=detail ? 8 : 14;
+        for (int i=0;i<count;++i) {
+            const float t=(i+.5f-count*.5f)*along/count;
+            const V3 fan{turn ? t : 0,turn ? 0 : t,head};
+            disc(g,fan+Up*.06f,r*1.14f,sides,Zinc);
+            disc(g,fan+Up*.09f,r,sides,Seal);
+            disc(g,fan+Up*.12f,r*.3f,6,Flashing);
+        }
+        return;
+    }
     float tip=high-.53f;
     g.cone({0,0,head},{0,0,tip},.61f,.16f,Flashing,detail==0 ? 8 : 4,false);
     g.tube({0,0,tip},{0,0,high},.24f,lit(0xff374b,12),5,false);
@@ -1012,8 +1095,9 @@ void foldedRoof(Geo g,V2 size,float cut,float low,float shoulder,float high,floa
         p.z=lerp(heel,high,.5f+hand*(.31f*p.y/y-.19f*p.x/x));
     for (int i : {0,3}) {
         V3 a=rim[i],b=rim[i+1],c=rim[i+2],d=rim[(i+3)%6];
-        float scale=sheetSize(RoofFelt);
-        g.panel(a,b,c,d,RoofFelt,a.xy()/scale,b.xy()/scale,c.xy()/scale,d.xy()/scale);
+        const Mat sheets=roofSheets(trim);
+        float scale=sheetSize(sheets);
+        g.panel(a,b,c,d,sheets,a.xy()/scale,b.xy()/scale,c.xy()/scale,d.xy()/scale);
     }
     for (int i=0;i<6;++i) {
         V3 a=rim[i],b=rim[(i+1)%6];
@@ -1103,13 +1187,19 @@ void offices(Geo g,const Lot& lot,int detail) {
     RGB accent=hotel ? 0xffb560 : lights[mass.index(5)];
     const auto& uses=hotel ? HotelRooms : ExchangeRooms;
     if (detail<2) lobby(g,size,stone,accent,lot,detail,uses);
+    const Kit kit{stone,trim,covering(lot.zone,lot.seed>>5,tint(RoofFelt.color,.85f+.05f*((lot.seed>>11)%8))),windows,accent,3.45f};
+    const Rng services{mixBits(lot.seed^0x5b0fc1u)};
     auto facade=[&](Geo frame,V2 span,float low,float high,std::uint32_t seed,float cut=0) {
         bool base=low==ShopTop;
-        curtain(frame,span,low,high,windows,trim,accent,seed,detail,uses,base,base && court && detail<2,cut,&lot);
+        curtain(frame,span,low,high,windows,trim,accent,seed,detail,uses,base,cut,&lot);
+        if (!cut && !(base && court && detail<2)) flatRoof(frame,span,high,kit.deck,stone,trim,high==h,detail);
     };
     facade(g,size,ShopTop,podium,lot.seed);
-    if (court && detail<2) exchangeCourt(g,size,podium,stone,windows,lot.seed);
-    if (h==podium) return;
+    if (court && detail<2) exchangeCourt(g,size,podium,kit,lot.seed,detail);
+    if (h==podium) {
+        servicedRoof(g.local({0,0,h-Rim}),size-V2{2.6f,2.6f},3,lot.zone,kit,services,detail);
+        return;
+    }
 
     float hand=mass.index(2) ? 1.f : -1.f;
     V2 shaft=court ? V2{24,48} : size-V2{10,6+3.f*mass.index(2)};
@@ -1133,6 +1223,11 @@ void offices(Geo g,const Lot& lot,int detail) {
             Geo street=g.local({shift.x+shaft.x*.5f,shift.y-cut*.5f,podium});
             serviceDeck(street,shaft.y-cut,hand,trim,hotel,detail);
         }
+    }
+    if (!court && !(detail<2 && (hotel || lot.seed%3) && rise>=7 && (lot.seed&4))) {
+        // The wider side of the podium.
+        const float strip=(size.y-shaft.y)*.75f;
+        servicedRoof(g.local({shift.x,-hand*(size.y-strip)*.5f,podium}),{shaft.x,strip-1.8f},std::min(rise,4.f),lot.zone,kit,services,detail);
     }
     if (folded) {
         Geo tower=g.local({shift,0});
@@ -1503,17 +1598,17 @@ void cornerStoreys(Geo wall,float width,float pitch,int floors,Mat masonry,Mat t
 
 // The parapet hides the bottom of the fan housing. At distance close
 // the roof at the coping and omit the concealed faces of the well.
-void apartmentRoof(Geo roof,V2 size,float z,float overhead,Mat masonry,float hand,
+void apartmentRoof(Geo roof,V2 size,float z,float overhead,Zone zone,const Kit& kit,float hand,
                    std::uint32_t seed,int detail) {
     Rng plant{mixBits(seed^0x824b5au)};
     float rim=plant.range(.31f,.68f);
-    Mat skirt=steel(mixColor(masonry.color,Flashing.color,plant.range(.32f,.91f)),.51f);
+    Mat skirt=steel(mixColor(kit.wall.color,Flashing.color,plant.range(.32f,.91f)),.51f);
     float deck=detail ? rim : 0;
     if (detail) {
         wrappedWalls(roof,size+V2{.16f,.16f},z-.23f,z+rim,skirt);
-        roofDeck(roof,size+V2{.16f,.16f},z+rim);
+        roofDeck(roof,size+V2{.16f,.16f},z+rim,kit.deck);
     } else {
-        roofDeck(roof,size,z);
+        roofDeck(roof,size,z,kit.deck);
         V2 inside=size-V2{.34f,.34f};
         ledge(roof,inside,.25f,z-.23f,z+rim,skirt,Seal,0);
         elevations(roof,inside,[&](Geo wall,float width,int) {
@@ -1524,8 +1619,18 @@ void apartmentRoof(Geo roof,V2 size,float z,float overhead,Mat masonry,float han
     // Leave a maintenance path around the plenum, clear of the rear flue.
     V2 casing{size.x*plant.range(.23f,.42f),std::min(size.y*plant.range(.47f,.7f),7.6f)};
     V2 offset{(size.x-casing.x)*plant.range(-.32f,.28f),-hand*(size.y-casing.y)*.24f};
-    roofPlant(roof.local({offset,z+deck}),casing,overhead-.24f-deck,
-              steel(mixColor(0x37404b,skirt.color,.36f),.56f),detail,true);
+    Geo middle=roof.local({offset,z+deck});
+    if (const unsigned pick=plant.index(3);!pick)
+        roofPlant(middle,casing,overhead-.24f-deck,steel(mixColor(0x37404b,skirt.color,.36f),.56f),detail,true);
+    else {
+        // No plenum in these, the stairs come out beside the tank or the vents.
+        const V2 half{casing.x,casing.y*.5f};
+        roofItem(middle.local({0,-half.y*.5f,0}),Item::Hut,half,2.7f,kit,plant,detail);
+        roofItem(middle.local({0,half.y*.5f,0}),pick==1 ? Item::Tank : Item::Vents,half,2.7f,kit,plant,detail);
+    }
+    // The longer part of the roof beside it.
+    const float side=offset.x>0 ? -1.f : 1.f,length=size.x*.5f+std::abs(offset.x)-casing.x*.5f-1.6f;
+    servicedRoof(roof.local({side*(size.x*.5f-.9f-length*.5f),0,z+deck}),{length,size.y-1.8f},2.7f,zone,kit,Rng{mixBits(seed+79)},detail);
 }
 
 void housing(Geo g,const Lot& lot,int detail) {
@@ -1570,13 +1675,15 @@ void housing(Geo g,const Lot& lot,int detail) {
         if (storeys>=6) transfer=std::min(12,storeys-2-rng.index(std::min(4,storeys-3)));
     }
     if (detail<2) shopBase(g,size,1.18f,masonry,lot,detail);
+    const Mat deck=covering(lot.zone,lot.seed>>5,tint(market ? 0x5b4a43 : 0x4a4d52,.8f+.05f*((lot.seed>>11)%8)));
     windowStoreys(g,size,ShopTop,eaves,storeys,rooms,lot.seed,detail==2,transfer);
     if (terrace) {
-        roofDeck(g,size,eaves);
+        roofDeck(g,size,eaves,deck);
         windowStoreys(attic,upper,eaves,h,1,rooms,mixBits(lot.seed));
     }
+    const Kit kit{masonry,trim,deck,rooms,market ? RGB{0xff5238} : ridge ? RGB{0xffc483} : RGB{0xbb97ff},pitch};
     if (transfer) {
-        apartmentRoof(attic,upper,h,overhead,masonry,hand,lot.seed,detail);
+        apartmentRoof(attic,upper,h,overhead,lot.zone,kit,hand,lot.seed,detail);
         if (detail<2 || storeys>=9) {
             // Reinforce the change of cladding across both exposed flanks.
             // The belt slips behind the flue and the existing corner drips.
@@ -1591,10 +1698,13 @@ void housing(Geo g,const Lot& lot,int detail) {
             }
         }
     } else {
-        roofDeck(attic,upper,h);
+        const bool ends=overhead==0;
+        flatRoof(attic,upper,h,deck,masonry,trim,ends,detail);
         Geo head=attic.local({-upper.x*.21f,-hand*upper.y*.18f,h});
-        if (overhead>0)
+        if (!ends)
             roofPlant(head,{3.4f,std::min(upper.y*.52f,5.6f)},overhead-.24f,masonry,detail);
+        const float back=ends ? 1.2f-upper.x*.5f : 2.4f-upper.x*.21f,front=upper.x*.5f-1.2f;
+        servicedRoof(attic.local({(back+front)*.5f,0,ends ? h-Rim : h}),{front-back,upper.y-2.2f},2.7f,lot.zone,kit,Rng{mixBits(lot.seed+79)},detail);
     }
     if (detail==2) return;
 
@@ -1721,9 +1831,12 @@ void laboratories(Geo g,const Lot& lot,int detail) {
     Geo penthouse=g.local({-1.5f,hand*3,0});
     if (detail<2) lobby(g,size,ceramic,0x54d9e8,lot,detail,LabRooms);
     windowStoreys(g,size,ShopTop,step,floors-topFloors-1,glazing,lot.seed,detail==2);
-    roofDeck(g,size,step);
+    const Kit kit{ceramic,Mat{0xdbe6e8,.38f,.12f},covering(lot.zone,lot.seed>>5,0x7d878b),glazing,0x54d9e8,4.2f};
+    flatRoof(g,size,step,kit.deck,ceramic,ceramic,false,detail);
     windowStoreys(penthouse,upper,step,h,topFloors,glazing,mixBits(lot.seed));
-    roofDeck(penthouse,upper,h);
+    flatRoof(penthouse,upper,h,kit.deck,ceramic,ceramic,false,detail);
+    servicedRoof(penthouse.local({0,-hand*3.6f,h}),{upper.x-2.4f,upper.y-9.6f},4,lot.zone,kit,Rng{mixBits(lot.seed+77)},detail);
+    servicedRoof(g.local({0,-hand*(size.y*.5f-3.6f),step}),{size.x-3,5},4,lot.zone,kit,Rng{mixBits(lot.seed+78)},detail);
     Geo stack=penthouse.local({-upper.x*.22f,hand*(upper.y*.5f-3.6f),h});
     machineFloor(stack,{upper.x*.42f,5.4f},0,2.72f,0x54d9e8,ceramic,detail);
     if (detail==2) return;
@@ -1829,12 +1942,14 @@ void laboratories(Geo g,const Lot& lot,int detail) {
 constexpr float RampRun=23.f;
 
 // Each deck leaves the same opening at the back for a stacked series of ramps.
+constexpr Mat CarDeck{0x43474b,.84f,0,0,Surface::Concrete};
+
 void rampDeck(Geo g,V2 size,float z,float pitch,bool last) {
     float x=size.x*.5f,y=size.y*.5f;
     float a=-x+2.5f,b=a+5.6f,run=std::min(RampRun,size.y-8);
     auto panel=[&](float left,float right,float start,float end) {
         V3 p{left,start,z},q{right,start,z},r{right,end,z},s{left,end,z};
-        g.quad(p,q,r,s,RoofFelt,V2{right-left,end-start}/sheetSize(RoofFelt),p.xy()/sheetSize(RoofFelt));
+        g.quad(p,q,r,s,CarDeck,V2{right-left,end-start}/sheetSize(CarDeck),p.xy()/sheetSize(CarDeck));
         V3 drop=Up*.48f;
         g.quad(s-drop,r-drop,q-drop,p-drop,Seal);
     };
@@ -1891,7 +2006,7 @@ void parking(Geo g,const Lot& lot,int detail) {
     if (detail==2) {
         walls(g,size,Footing,h-.34f,Mat{0x435264});
         wrappedWalls(g,size,h-.34f,h,strip);
-        roofDeck(g,size,h);
+        roofDeck(g,size,h,CarDeck);
         cladding(street,.15f,stair,2.35f,ShopTop,h-.45f,lit(0xffc981,.3f));
         return;
     }
@@ -1917,7 +2032,7 @@ void parking(Geo g,const Lot& lot,int detail) {
         walls(g,slab,z-.48f,z,concrete);
         if (detail==0) rampDeck(g,slab,z,pitch,i==count-1);
         else {
-            roofDeck(g,slab,z);
+            roofDeck(g,slab,z,CarDeck);
             float x=slab.x*.5f,y=slab.y*.5f;
             g.quad({-x,y,z-.48f},{x,y,z-.48f},{x,-y,z-.48f},{-x,-y,z-.48f},Seal);
         }
@@ -2005,11 +2120,15 @@ void waterfront(Geo g,const Lot& lot,int detail) {
     if (detail<2) lobby(g,size,facing,accent,lot,detail,uses);
     float deck=hotel ? h-3.2f : h-std::min((h-ShopTop)*.3f,2.1f);
     // The sawtooth roof fully encloses the flat ceiling of a passenger hall.
-    curtain(g,size,ShopTop,deck,windows,trim,accent,lot.seed,detail,uses,true,!hotel && detail==2);
+    curtain(g,size,ShopTop,deck,windows,trim,accent,lot.seed,detail,uses,true);
+    const Kit kit{facing,trim,covering(lot.zone,lot.seed>>5,0x4a4f55),windows,accent,3.45f};
+    if (hotel || detail<2) roofDeck(g,size,deck,kit.deck);
     if (hotel) {
         V2 upper=size-V2{6,4};
         Geo suites=g.local({-1.5f,0,0});
         curtain(suites,upper,deck,h,windows,trim,accent,mixBits(lot.seed),detail,uses);
+        flatRoof(suites,upper,h,kit.deck,facing,trim,true,detail);
+        servicedRoof(suites.local({0,0,h-Rim}),upper-V2{2.6f,2.6f},3,lot.zone,kit,Rng{mixBits(lot.seed+79)},detail);
         if (detail==2) return;
         // Carry the terrace guard around both exposed returns. The bronze
         // privacy screens run out from suite bays to the rail posts.
@@ -2508,19 +2627,10 @@ struct Wing {
     bool hall=false;   // One tall room behind sheet or brick, no storeys.
     V2 spot{},clear{}; // Middle and size of the open part of a flat roof.
 };
-struct Kit {
-    Mat wall,trim,deck,rooms;
-    RGB accent;
-    float storey;
-    std::string_view name{};
-};
-constexpr RGB DoorLight=0xffb56b;
-constexpr float Rim=.78f; // Parapet above the roof deck.
-
 Kit infillKit(Zone zone,Rng& rng) {
     auto any=[&](const auto& list) {return list[rng.index(int(std::size(list)))];};
-    auto stone=[&](RGB color) {return Mat{tint(color,rng.range(.8f,1.12f)),.86f,0,0,Surface::Concrete};};
     const unsigned pick=Rng{rng}.next(); // Without moving on, or every house would get another shape.
+    auto deck=[&](RGB felt) {return covering(zone,pick>>7,tint(felt,rng.range(.8f,1.12f)));};
     auto walls=[&](std::initializer_list<Cover> covers,RGB paint) {return clad(covers,pick,paint,rng.range(.8f,1.12f));};
     auto flats=[&](RGB facing,float glow) {
         return Mat{mixColor(mixColor(0xffe0af,0xd0d2cf,rng.value()),facing,rng.range(.3f,.74f)),rng.range(.31f,.49f),.1f,glow,ApartmentTile};
@@ -2530,11 +2640,11 @@ Kit infillKit(Zone zone,Rng& rng) {
     case Zone::Lantern: {
         constexpr RGB clay[]={0xa56351,0x894837,0xa0775e,0x5f7f76,0xb18a71,0x8d6a86},paint[]={0x8d312b,0xa64332,0x425a56,0x2f5a6b},
                       light[]={0xff5238,0xff841f,0xffb13d,0xff2682,0x58ffba};
-        return {walls({Cover::OldBrick,Cover::Brick,Cover::PaintedBrick,Cover::Tile,Cover::Plaster},any(clay)),{any(paint),.45f,.05f,0,Surface::Paint},stone(0x6b5148),flats(any(clay),1.35f),any(light),3.1f};
+        return {walls({Cover::OldBrick,Cover::Brick,Cover::PaintedBrick,Cover::Tile,Cover::Plaster},any(clay)),{any(paint),.45f,.05f,0,Surface::Paint},deck(0x6b5148),flats(any(clay),1.35f),any(light),3.1f};
     }
     case Zone::WestQuay: {
         constexpr RGB render[]={0xb9c0bd,0xc8b79a,0x7f9aa3,0xa9b8c4},light[]={0x19deff,0x19deff,0xffb560,0x7fe9ff};
-        return {walls({Cover::Plaster,Cover::PaintedBrick,Cover::Cast},any(render)),{0x7f969c,.6f},stone(any(felt)),flats(any(render),1.35f),any(light),3.3f};
+        return {walls({Cover::Plaster,Cover::PaintedBrick,Cover::Cast},any(render)),{0x7f969c,.6f},deck(any(felt)),flats(any(render),1.35f),any(light),3.3f};
     }
     case Zone::Breakwater: {
         constexpr RGB sheet[]={0x71868d,0x8e5a43,0x4c6d79,0x7d8068},light[]={0xff7534,0xffc36a,0x19deff};
@@ -2542,53 +2652,28 @@ Kit infillKit(Zone zone,Rng& rng) {
     }
     case Zone::Kiln: {
         constexpr RGB brick[]={0x94523d,0x7a4738,0xa27357,0x6d5a55},light[]={0xff8a3c,0xff8a3c,0x3997ff,0xffc36a};
-        return {walls({Cover::OldBrick,Cover::Brick,Cover::Sheet},any(brick)),{0x4b4f52,.64f,.12f},stone(0x57504e),flats(any(brick),1.35f),any(light),3.6f};
+        return {walls({Cover::OldBrick,Cover::Brick,Cover::Sheet},any(brick)),{0x4b4f52,.64f,.12f},deck(0x57504e),flats(any(brick),1.35f),any(light),3.6f};
     }
     case Zone::Helix: {
         constexpr RGB light[]={0x62ffea,0x9855ff,0x58ffba,0x6ce8ff};
-        return {walls({Cover::Tile,Cover::Stone},0xc3cdd0),{0xdbe6e8,.38f,.12f},stone(0x8c979b),{mixColor(0x8ff0e0,0xe0f3ed,rng.value()),rng.range(.3f,.42f),.16f,3.f,OfficeTile},any(light),3.9f};
+        return {walls({Cover::Tile,Cover::Stone},0xc3cdd0),{0xdbe6e8,.38f,.12f},deck(0x8c979b),{mixColor(0x8ff0e0,0xe0f3ed,rng.value()),rng.range(.3f,.42f),.16f,3.f,OfficeTile},any(light),3.9f};
     }
     case Zone::Northline: {
         constexpr RGB render[]={0xb48f6c,0x8f98a8,0x7a82a4,0xa2796f},light[]={0xac53ff,0x7a7dff,0xbb97ff,0x5fb0ff,0xff6bc5};
         constexpr RGB paint[]={0x5c6478,0x6a5f6e,0x4f6a70};
-        return {walls({Cover::Plaster,Cover::Brick,Cover::PaintedBrick,Cover::OldBrick},any(render)),{any(paint),.6f},stone(any(felt)),flats(any(render),1.3f),any(light),3.1f};
+        return {walls({Cover::Plaster,Cover::Brick,Cover::PaintedBrick,Cover::OldBrick},any(render)),{any(paint),.6f},deck(any(felt)),flats(any(render),1.3f),any(light),3.1f};
     }
     case Zone::Highbank: {
         constexpr RGB render[]={0xd8d2c4,0xb9ab95,0xe0ddd3,0x9aa08c},light[]={0xffc483,0xffdca8,0xffb560};
-        return {walls({Cover::Plaster,Cover::Stone,Cover::PaintedBrick},any(render)),{0x6b4d38,.62f},stone(0x9b9184),flats(0xf0dfc4,1.2f),any(light),3.2f};
+        return {walls({Cover::Plaster,Cover::Stone,Cover::PaintedBrick},any(render)),{0x6b4d38,.62f},deck(0x9b9184),flats(0xf0dfc4,1.2f),any(light),3.2f};
     }
     default: {
         constexpr RGB metal[]={0xcead83,0xaab6c1,0x576984},light[]={0x6ce8ff,0xb18aff,0x70cdff,0xff458b,0x98fff5,0xffb560};
         const RGB trim=any(metal);
-        return {walls({Cover::Stone,Cover::Cast,Cover::Block},rng.index(2) ? 0x858990 : 0x5c6975),steel(trim,.31f),stone(any(felt)),
+        return {walls({Cover::Stone,Cover::Cast,Cover::Block},rng.index(2) ? 0x858990 : 0x5c6975),steel(trim,.31f),deck(any(felt)),
                 {trim==0xcead83 ? mixColor(0xffcf9e,0xffede0,rng.value()) : mixColor(0x9acafa,0xe0f3ed,rng.value()),rng.range(.34f,.47f),.19f,rng.range(2.6f,3.4f),OfficeTile},
                 trim==0xcead83 ? 0xffb560 : any(light),3.7f};
     }
-    }
-}
-
-// A flat border between two rectangles: copings, kerbs and the light that
-// fades from a glowing edge across the deck beside it.
-void border(Geo g,V2 outer,V2 inner,float z,Mat rim,Mat heart) {
-    constexpr V2 corners[]={{-.5f,-.5f},{.5f,-.5f},{.5f,.5f},{-.5f,.5f}};
-    const auto a=std::uint32_t(g.mesh.vertices.size());
-    for (V2 c:corners) for (bool in:{false,true}) {
-        const V2 s=in ? inner : outer,p{c.x*s.x,c.y*s.y};
-        g.vertex({p,z},Up,p/3.f,in ? heart : rim);
-    }
-    for (std::uint32_t i=0;i<8;i+=2) {
-        g.face(a+i,a+(i+2)%8,a+(i+3)%8);
-        g.face(a+i,a+(i+3)%8,a+i+1);
-    }
-}
-
-Mat glow(RGB color,float power) {return {color,.5f,0,power,Surface::Spill};}
-
-void disc(Geo g,V3 middle,float radius,int sides,Mat finish) {
-    const auto hub=g.vertex(middle,Up,{},finish);
-    for (int i=0;i<sides;++i) {
-        g.vertex(middle+V3{dir(Tau*i/sides)*radius,0},Up,{},finish);
-        g.face(hub,hub+1+i,hub+1+(i+1)%sides);
     }
 }
 
@@ -2665,15 +2750,15 @@ void vault(Geo g,V2 size,float eaves,float rise,int sides,Mat skin,Mat ends,bool
     }
 }
 
-enum class Item : std::uint8_t {Hut,Tank,Chillers,Ducts,Solar,Garden,Terrace,Helipad,Pool,Skylight,Greenhouse,Washing,Board,Letters,Mast,Dish,Silo,Crates};
-
 std::string_view infillName(Zone zone,unsigned pick) {
     auto any=[&](const auto& list) {return list[pick%std::size(list)];};
     constexpr std::string_view crown[]={"HOTEL","ROOMS","DESK","SALTGLASS","CAPITAL","LOBBY","ATRIUM","STUDIO","CLUB","SUITES"},
         lantern[]={"BATHS","TEA","NOODLES","ROOMS","KARAOKE","BROTH","DANCE","RICE","TAILOR","HERBS","ARCADE","BARBER","PAWN"},
         quay[]={"HOTEL","FERRY","QUAY","ROOMS","WAKEBELL","HARBOR","OYSTERS","SAILS","CHARTS","PIER"},docks[]={"NETS","ICE","CARGO","FISH","DOCK","ROPE","SALT","DIESEL"},
         kiln[]={"KILN","GLASS","WORKS","COLD","RIMEHOOK","FORGE","TILES","BOLTS","FOUNDRY","PAINT"},lab[]={"HELIX","LAB","TIDAL","BIO","OPTICS","CRYO","CLINIC","PHOTON"},
-        line[]={"WASH","ROOMS","HOMES","FATHOMFOLD","LAUNDRY","DELI","GYM","BAKERY","REPAIR","KIOSK"},bank[]={"VILLA","GALLERY","SPA","ATELIER","CELLAR"};
+        line[]={"WASH","ROOMS","HOMES","FATHOMFOLD","LAUNDRY","DELI","GYM","BAKERY","REPAIR","KIOSK"},bank[]={"VILLA","GALLERY","SPA","ATELIER","CELLAR"},
+        races[]={"MOTEL","TUNING","DINER","TIRES","SPARES","ROOMS","PAINT","GRILL","ENGINES","PARTS"},
+        flights[]={"HOTEL","RENTALS","CREW","CARGO","ROOMS","CATERING","TRANSIT","CUSTOMS","LOUNGE","SUITES"};
     switch (zone) {
     case Zone::Lantern: return any(lantern);
     case Zone::WestQuay: return any(quay);
@@ -2682,6 +2767,8 @@ std::string_view infillName(Zone zone,unsigned pick) {
     case Zone::Helix: return any(lab);
     case Zone::Northline: return any(line);
     case Zone::Highbank: return any(bank);
+    case Zone::Speedway: return any(races);
+    case Zone::Skyport: return any(flights);
     default: return any(crown);
     }
 }
@@ -2694,11 +2781,14 @@ void roofItem(Geo roof,Item item,V2 s,float room,const Kit& kit,Rng rng,int deta
         const V2 size{std::min(2.9f,s.x-.6f),std::min(3.5f,s.y-.6f)};
         const float h=std::min(2.5f,room);
         roofPlant(roof,size,h,kit.wall,1+detail);
-        if (!near) return;
         Geo door=roof.local({size.x*.5f,0,0});
+        if (!near) {cladding(door,.03f,0,1,.06f,h-.42f,kit.trim); return;}
         cladding(door,.03f,0,1,.06f,h-.42f,kit.trim);
         cladding(door,.14f,0,.7f,h-.34f,h-.22f,lit(DoorLight,5));
-        footlight(door,.05f,0,3.2f,.03f,DoorLight,1.1f);
+        footlight(door,.05f,0,3.2f,.07f,DoorLight,1.6f);
+        Geo ladder=roof.local({-size.x*.2f,size.y*.5f,0},Pi*.5f);
+        for (float y:{-.24f,.24f}) cladding(ladder,.14f,y,.07f,.2f,h+.5f,Zinc);
+        for (float z=.45f;z<h+.2f;z+=.36f) cladding(ladder,.14f,0,.42f,z,z+.06f,Zinc);
         lightFan(door,{.06f,0,h-.3f},-Up,2,DoorLight,.8f);
         return;
     }
@@ -2712,13 +2802,20 @@ void roofItem(Geo roof,Item item,V2 s,float room,const Kit& kit,Rng rng,int deta
         return;
     }
     case Item::Chillers: {
-        const int count=std::clamp(int(s.y/2.7f),1,3);
+        const int count=std::clamp(int(s.y/2.7f),1,4);
         const float h=std::min(1.7f,room),w=std::min(2.1f,s.x-.6f);
-        if (!near) {roofPlant(roof,{w,count*2.5f-.4f},h,Zinc,2); return;}
+        if (!near) {
+            roofPlant(roof,{w,count*2.5f-.4f},h,Zinc,2);
+            for (int i=0;i<count;++i) disc(roof,{0,(i+.5f-count*.5f)*2.5f,h+.05f},.84f,6,Seal);
+            return;
+        }
         for (int i=0;i<count;++i) {
             Geo unit=roof.local({0,(i+.5f-count*.5f)*2.5f,0});
             roofPlant(unit,{w,2.1f},h,Zinc,1);
-            disc(unit,{0,0,h+.03f},.84f,8,Seal);
+            unit.tube({0,0,h},{0,0,h+.2f},.95f,Zinc,10,false);
+            disc(unit,{0,0,h+.2f},.95f,10,Zinc);
+            disc(unit,{0,0,h+.22f},.84f,10,Seal);
+            disc(unit,{0,0,h+.24f},.26f,6,Flashing);
             cladding(unit,w*.5f+.03f,0,1.7f,.3f,h-.3f,Seal);
         }
         return;
@@ -2930,6 +3027,22 @@ void roofItem(Geo roof,Item item,V2 s,float room,const Kit& kit,Rng rng,int deta
         }
         return;
     }
+    case Item::Vents: {
+        // Soil stacks and hoods in line with the bathrooms below, and the pipes that pass them on sleepers.
+        const int count=std::clamp(int(s.y/1.9f),2,6);
+        const float x=std::min(s.x*.5f-.3f,.75f),pitch=s.y/count;
+        for (int i=0;i<count;++i) {
+            const V3 foot{-x,(i+.5f-count*.5f)*pitch,0};
+            const float h=std::min(room,i%3 ? .7f : 1.3f),r=i%3 ? .16f : .28f;
+            roof.tube(foot,foot+Up*h,r,Flashing,near ? 6 : 4,false);
+            roof.cone(foot+Up*(h-.05f),foot+Up*(h+.2f),r*1.7f,r*.4f,i%3 ? Zinc : Seal,near ? 6 : 4,near);
+        }
+        if (!near) return;
+        constexpr RGB coats[]={0x8f989c,0x9a5a3c,0x5d7f8d};
+        for (int i=0;i<3;++i) roof.tube({x-.35f+i*.32f,-s.y*.5f,.4f},{x-.35f+i*.32f,s.y*.5f,.4f},.1f,{coats[i],.55f,.2f},5,false);
+        for (int i=0;i<count;++i) roof.box({x-.03f,(i+.5f-count*.5f)*pitch,.15f},{1.15f,.24f,.3f},Seal);
+        return;
+    }
     case Item::Dish:
         if (!near) return;
         for (int i=0;i<2;++i) {
@@ -3117,7 +3230,7 @@ void infillWing(Geo g,const Wing& w,Zone zone,const Kit& kit,std::uint32_t seed,
         if (!detail) wrappedWalls(at,rim,eaves-.2f,w.high,kit.trim);
         if (edge) wrappedWalls(at,rim+V2{.08f,.08f},w.high-(detail ? .26f : .17f),w.high+(detail ? .04f : 0),lit(kit.accent,4.8f));
         if (!detail) {
-            border(at,rim,w.size-V2{.3f,.3f},w.high,kit.trim,kit.trim);
+            parapet(at,rim-V2{.12f,.12f},w.size-V2{.22f,.22f},eaves,w.high,kit.trim,kit.trim,false,detail);
             if (edge && std::min(w.size.x,w.size.y)>4) border(at,w.size,w.size-V2{3.6f,3.6f},eaves+.03f,glow(kit.accent,.8f),glow(kit.accent,0));
         }
     } else {
@@ -3380,23 +3493,26 @@ void infillGround(Geo g,const City& city,const Lot& lot,float high,const Kit& ki
     }
 }
 
+// What usually stands on the highest roof of a house and on the terraces below it.
+struct Stock {Item summit[6],terrace[5];};
+Stock stockOf(Zone zone) {
+    using enum Item;
+    switch (zone) {
+    case Zone::Lantern: return {{Hut,Washing,Tank,Dish,Terrace,Vents},{Washing,Terrace,Garden,Tank,Hut}};
+    case Zone::WestQuay: return {{Hut,Pool,Chillers,Terrace,Tank,Ducts},{Pool,Terrace,Garden,Skylight,Terrace}};
+    case Zone::Breakwater: return {{Tank,Hut,Mast,Chillers,Ducts,Dish},{Crates,Tank,Crates,Silo,Skylight}};
+    case Zone::Kiln: return {{Tank,Ducts,Hut,Chillers,Mast,Vents},{Skylight,Silo,Chillers,Ducts,Silo}};
+    case Zone::Helix: return {{Greenhouse,Hut,Dish,Solar,Chillers,Mast},{Skylight,Garden,Solar,Terrace,Garden}};
+    case Zone::Northline: return {{Hut,Solar,Washing,Dish,Tank,Garden},{Garden,Washing,Solar,Terrace,Garden}};
+    case Zone::Highbank: return {{Terrace,Solar,Garden,Hut,Garden,Terrace},{Pool,Garden,Terrace,Garden,Pool}};
+    default: return {{Hut,Chillers,Ducts,Board,Mast,Skylight},{Garden,Terrace,Skylight,Solar,Board}};
+    }
+}
+
 // Set the furniture out in files along the longer side of the open roof.
 void infillRoof(Geo g,const Wing& w,const Lot& lot,const Kit& kit,bool summit,Rng rng,int& spare,int detail) {
-    struct Stock {Item summit[6],terrace[5];};
-    const Stock stock=[&]() -> Stock {
-        using enum Item;
-        switch (lot.zone) {
-        case Zone::Lantern: return {{Hut,Washing,Tank,Dish,Terrace,Washing},{Washing,Terrace,Garden,Tank,Hut}};
-        case Zone::WestQuay: return {{Hut,Pool,Chillers,Terrace,Tank,Ducts},{Pool,Terrace,Garden,Skylight,Terrace}};
-        case Zone::Breakwater: return {{Tank,Hut,Mast,Chillers,Ducts,Dish},{Crates,Tank,Crates,Silo,Skylight}};
-        case Zone::Kiln: return {{Tank,Ducts,Hut,Chillers,Mast,Tank},{Skylight,Silo,Chillers,Ducts,Silo}};
-        case Zone::Helix: return {{Greenhouse,Hut,Dish,Solar,Chillers,Mast},{Skylight,Garden,Solar,Terrace,Garden}};
-        case Zone::Northline: return {{Hut,Solar,Washing,Dish,Tank,Garden},{Garden,Washing,Solar,Terrace,Garden}};
-        case Zone::Highbank: return {{Terrace,Solar,Garden,Hut,Garden,Terrace},{Pool,Garden,Terrace,Garden,Pool}};
-        default: return {{Hut,Chillers,Ducts,Board,Mast,Skylight},{Garden,Terrace,Skylight,Solar,Board}};
-        }
-    }();
-    constexpr float reach[]={4.4f,3.8f,6.2f,6.4f,8.4f,7.f,7.f,11.f,9.f,7.f,8.f,6.4f,7.2f,0,3,3.6f,5.4f,6.6f};
+    const Stock stock=stockOf(lot.zone);
+    constexpr float reach[]={4.4f,3.8f,6.2f,6.4f,8.4f,7.f,7.f,11.f,9.f,7.f,8.f,6.4f,7.2f,0,3,3.6f,5.4f,6.6f,6.f};
     const bool turn=w.clear.x>w.clear.y;
     const float z=w.high-(w.high>w.low ? Rim : 0),room=lot.height-z-.1f;
     Geo roof=g.local({w.spot,z},turn ? Pi*.5f : 0);
@@ -3425,6 +3541,54 @@ void infillRoof(Geo g,const Wing& w,const Lot& lot,const Kit& kit,bool summit,Rn
             y+=run;
         }
     }
+}
+
+// The roof of a large house has a plan: one path along it, the stair house and the machines together at one end and
+// what the tenants use or what catches the sun at the other.
+void servicedRoof(Geo roof,V2 s,float room,Zone zone,const Kit& kit,Rng rng,int detail) {
+    if (s.x>s.y) return servicedRoof(roof.local({},Pi*.5f),{s.y,s.x},room,zone,kit,rng,detail);
+    if (detail==2 || s.x<2.6f || s.y<4.5f) return;
+    const Stock stock=stockOf(zone);
+    const float end=rng.index(2) ? 1.f : -1.f,hand=rng.index(2) ? 1.f : -1.f,half=s.y*.5f;
+    // From the end with the machines on.
+    auto place=[&](Item item,float x,float from,float to,float width,float yaw=0) {
+        const Rng own{rng.next()};
+        roofItem(roof.local({x,end*(from+to)*.5f-end*half,0},yaw),item,{width,to-from},room,kit,own,detail);
+    };
+    auto tenants=[&](float x,float from,float width) {
+        unsigned next=rng.next();
+        for (;s.y-from>3.4f;++next) {
+            const float run=s.y-from<14 ? s.y-from : rng.range(6.f,9.f);
+            if (rng.index(6)) place(stock.terrace[next%5],x,from+.4f,from+run-.4f,width);
+            from+=run;
+        }
+    };
+    if (s.x<6.6f) {
+        const float yard=std::min(s.y,rng.range(5.f,7.f));
+        place(rng.index(2) ? Item::Vents : Item::Chillers,0,0,yard,s.x);
+        tenants(0,yard,s.x);
+        return;
+    }
+    const float path=1.2f,wide=(s.x-path)*.6f,slim=s.x-path-wide,yard=std::min(s.y,clamp(s.y*.45f,6.f,12.f));
+    const float bay=hand*(s.x-wide)*.5f,side=-hand*(s.x-slim)*.5f,lane=hand*(s.x*.5f-wide-path*.5f);
+    roofDeck(roof.local({lane,0,0}),{path,s.y},.05f,roofing(Roofing::Membrane,0x8f918c));
+    if (!detail) roof.box({lane-hand*(path*.5f+.2f),0,.26f},{.3f,s.y,.1f},Zinc); // Cables from one end to the other.
+    // Low lamps light the way to the machines.
+    for (float at:{yard*.5f,yard+5}) {
+        if (at>s.y-2) break;
+        Geo lamp=roof.local({lane+hand*path*.5f,end*(at-half),0},hand>0 ? 0 : Pi);
+        if (!detail) lamp.box({0,0,.4f},{.13f,.13f,.8f},Seal);
+        cladding(lamp,.08f,0,.2f,.6f,.8f,lit(DoorLight,6));
+        footlight(lamp,.1f,0,3.6f,.08f,DoorLight,1.5f);
+    }
+    if (wide>6.4f) {
+        place(Item::Chillers,bay+wide*.25f,0,yard,wide*.5f);
+        place(Item::Ducts,bay-wide*.25f,0,yard,wide*.5f);
+    } else place(rng.index(3) ? Item::Chillers : Item::Ducts,bay,0,yard,wide);
+    place(Item::Hut,side,0,4.4f,slim,hand>0 ? 0 : Pi);
+    if (yard>7.6f) place(Item::Vents,side,4.8f,std::min(yard+2,s.y),slim);
+    tenants(bay,yard+.6f,wide);
+    if (s.y-yard>6) place(stock.summit[2+rng.index(4)],side,yard+2.6f,std::min(s.y,yard+9),slim);
 }
 
 void infill(Geo g,const City& city,const Lot& lot,int detail) {
@@ -3484,6 +3648,12 @@ void infill(Geo g,const City& city,const Lot& lot,int detail) {
 }
 
 } // namespace
+
+void flatRoof(Geo g,V2 size,float top,Mat deck,Mat wall,Mat coping,bool ends,int detail) {
+    const float z=ends && detail<2 ? top-Rim : top;
+    roofDeck(g,size,z,deck);
+    if (!ends || detail<2) parapet(g,size,size-V2{.7f,.7f},z,z+Rim,wall,coping,!ends,detail);
+}
 
 void buildingGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
     if (out.mesh.layout || lot.landmark!=Landmark::None) return;

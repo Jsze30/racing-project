@@ -41,8 +41,10 @@ void retainingFace(Geo g,V3 a,V3 b,V3 c,V3 d,float thickness) {
     }
 }
 
-// Grass covers the Skyport, and the city's last row of cells along the sound.
-constexpr float Green=CityEdge-CellSize;
+constexpr float YardPaving=-6.f-float(Cover::Count);
+
+// Grass covers the Skyport, and the city's last row of cells along the sound where nobody works.
+bool turfed(V2 p) {return p.y>=CityEdge || (p.y>=CityEdge-CellSize && forecourt(p).metal!=YardPaving);}
 
 void rectangle(Geo g,V2 a,V2 b,float z,Mat m) {
     if (a.x>=b.x || a.y>=b.y) return;
@@ -52,7 +54,7 @@ void rectangle(Geo g,V2 a,V2 b,float z,Mat m) {
         return;
     }
     float scale=m.surface==Surface::Water ? 1/12.f : pavingGrain(m);
-    if (m.surface!=Surface::Water && a.y>=Green) {
+    if (m.surface!=Surface::Water && turfed((a+b)*.5f)) {
         const V2 origin{2*std::floor(a.x*.5f),2*std::floor(a.y*.5f)};
         g.quad({a,z},{b.x,a.y,z},{b,z},{a.x,b.y,z},MownGrass,(b-a)*TurfGrain,(a-origin)*TurfGrain);
         return;
@@ -193,6 +195,19 @@ void seawall(Geo g,V2 a,V2 b,int detail) {
     if (length<5) return;
     wall.box({length*.5f,0,Shelf+.065f},{length-.06f,.62f,.16f},Caisson);
     wall.box({length*.5f,-.2f,2.9f},{.55f,.46f,5.6f},rubber(0x222b30));
+    if (forecourt(mid).metal==YardPaving) {
+        // The cranes roll on two rails, and nobody walks beyond the yellow line.
+        const auto strip=[&](float y,float width,float lift,Mat m) {
+            const float z=Shelf+lift;
+            wall.quad({0,y-width*.5f,z},{length,y-width*.5f,z},{length,y+width*.5f,z},{0,y+width*.5f,z},m,{length/3.2f,width/3.2f});
+        };
+        for (float y:{2.6f,17.8f}) {
+            if (waterAt(wall.frame.point({0,y+1,0}).xy()) || waterAt(wall.frame.point({length,y+1,0}).xy())) break;
+            strip(y,.38f,.014f,{0x26292b,.8f,0,0,Surface::Concrete});
+            strip(y,.08f,.024f,steel(0x9aa0a3,.3f));
+            if (y<3) strip(4.3f,.16f,.014f,{0xd9a83a,.5f,0,.03f,Surface::Marking});
+        }
+    }
     if (detail==0) {
         mooringPost(wall.local({length*.5f,.85f,Shelf}));
         for (float z : {1.65f,4.8f})
@@ -210,9 +225,10 @@ void shorePolygon(Geo g,V2* points,int count,bool wet) {
     if (n<3) return;
     count=n;
     float h=wet ? 0 : Shelf;
-    const Mat floor=wet ? Basin : forecourt((points[0]+points[1]+points[2])/3);
+    const V2 middle=(points[0]+points[1]+points[2])/3;
+    const Mat floor=wet ? Basin : forecourt(middle);
     const float scale=wet ? 1/12.f : pavingGrain(floor);
-    const bool turf=!wet && points[0].y+points[1].y+points[2].y>3*Green;
+    const bool turf=!wet && turfed(middle);
     const V2 origin{2*std::floor(points[0].x*.5f),2*std::floor(points[0].y*.5f)};
     std::uint32_t base=static_cast<std::uint32_t>(g.mesh.vertices.size());
     for (int i=0;i<count;++i)
@@ -886,9 +902,10 @@ const Road* northBore(const City& city,const Cell& cell) {
     return nullptr;
 }
 
-// Two independent rows of rock at each mouth leave a vertical face with an
-// opening for the lining. A continuous height field here would seal the bore.
+// Two independent rows of ground at each mouth leave a vertical face with an
+// opening for the lining. A wall of cast concrete holds the hill back there. A continuous height field here would seal the bore.
 void portalFace(Geo g,V3 lowA,V3 lowB,V3 highA,V3 highB,V3 end,float width,bool west) {
+    constexpr Mat wall=laid(Cover::Cast,0xa6a49c,.74f),trim=laid(Cover::Cast,0xb9b7ae,.7f);
     auto piece=[&](V3 a,V3 b,V3 c,V3 d) {
         if (g.mesh.layout) {
             retainingFace(g,a,b,c,d,.12f);
@@ -898,8 +915,28 @@ void portalFace(Geo g,V3 lowA,V3 lowB,V3 highA,V3 highB,V3 end,float width,bool 
             std::swap(a,b);
             std::swap(c,d);
         }
-        auto uv=[&](V3 p) { return V2{p.y-end.y,p.z-end.z}*Grain; };
-        g.panel(a,b,c,d,bedrock(0x768387,.49f),uv(a),uv(b),uv(c),uv(d));
+        if (std::max(d.z-a.z,c.z-b.z)<=0) return;
+        // Rain washes dark tongues down from the coping.
+        const int strips=std::max(1,int(std::ceil(std::abs(b.y-a.y)*2)));
+        const auto first=std::uint32_t(g.mesh.vertices.size());
+        for (int i=0;i<=strips;++i) {
+            const float t=float(i)/float(strips);
+            const V3 foot=lerp(a,b,t),top=lerp(d,c,t);
+            const float damp=smooth(.45f,.75f,patchy({top.y,0},1.3f)),run=std::min(2+8*patchy({top.y,99},2.1f),.8f*(top.z-foot.z));
+            const auto put=[&](V3 p,float shade) {
+                Mat m=wall;
+                m.color=tint(m.color,1-shade*damp);
+                g.vertex(p,{west ? -1.f : 1.f,0,0},V2{p.y-end.y,p.z-end.z}*Grain,m);
+            };
+            put(foot,0);
+            put(top-Up*run,.3f);
+            put(top,.45f);
+        }
+        for (int i=0;i<strips;++i) for (unsigned row:{0u,1u}) {
+            const auto k=first+3u*unsigned(i)+row;
+            g.face(k,k+3,k+4);
+            g.face(k,k+4,k+1);
+        }
     };
     float start=sat((end.y-width-lowA.y)/(lowB.y-lowA.y));
     float finish=sat((end.y+width-lowA.y)/(lowB.y-lowA.y));
@@ -911,6 +948,12 @@ void portalFace(Geo g,V3 lowA,V3 lowB,V3 highA,V3 highB,V3 end,float width,bool 
         piece(l,r,{r.xy(),end.z-.3f},{l.xy(),end.z-.3f});
         piece({l.xy(),end.z+7.5f},{r.xy(),end.z+7.5f},v,u);
     }
+    if (g.mesh.layout || std::max(highA.z-lowA.z,highB.z-lowB.z)<.5f) return;
+    // A rib on every joint of the wall, and a coping that the rain drips from.
+    const V3 out{west ? -.12f : .12f,0,0};
+    const float foot=std::abs(lowA.y-end.y)<width ? end.z+8.6f : lowA.z; // Above the sign.
+    if (highA.z-foot>.5f) g.beam({(lowA+out).xy(),foot},highA+out,.7f,.24f,trim);
+    g.beam(highA+out+Up*.12f,highB+out+Up*.12f,.7f,.5f,trim);
 }
 
 // Shallow runnels on the exposed fill. The top of the bench, level lots,
@@ -1640,7 +1683,7 @@ void headlands(Geo g,V2 lo,V2 hi,int detail) {
     }
 }
 
-// Clumps of firs break up the Speedway's open grass. They stay low inside the oval, so the stands see over them.
+// Clumps of firs break up the grass inside the oval. They stay low, so the stands see over them.
 void copses(Geo g,const City& city,V2 lo,int detail) {
     using namespace speedway;
     Rng rng{mixBits(cellKey(cellCoord(lo.x+1),cellCoord(lo.y+1))^0x51feu)};
@@ -1648,16 +1691,13 @@ void copses(Geo g,const City& city,V2 lo,int detail) {
     for (int i=0;i<160;++i) {
         const V2 p=lo+V2{rng.value(),rng.value()}*CellSize;
         Rng tree{rng.next()};
-        const float u=nearest(p).offset;
-        const bool inside=u<0;
-        const float h=inside ? tree.range(4,8) : tree.range(7,16);
-        if (patchy(p,38)<(inside ? .66f : .58f) || (u>-90 && u<80) || (detail==2 && h<6) || waterAt(p)) continue;
-        if (inside) {
-            if (len(p-Hologram)<140 || within(p,from(80,-235),{250,45}) ||
-                within(p,Paddock.center,Paddock.half+V2{60,45}) || std::abs(p.y-TunnelRoad)<25) continue;
-            const auto& rows=shoulders();
-            if (std::any_of(rows.begin(),rows.end(),[&](const Shoulder& row) {return len2(row.p.xy()-p)<34*34;})) continue;
-        }
+        const float h=tree.range(4,8);
+        if (std::any_of(Campgrounds.begin(),Campgrounds.end(),[&](const Site& site) {return within(p,site.center,site.half+V2{3,3});})) continue;
+        if (patchy(p,38)<.66f || nearest(p).offset>-90 || (detail==2 && h<6) || waterAt(p)) continue;
+        if (len(p-Hologram)<140 || within(p,from(80,-235),{250,45}) ||
+            within(p,Paddock.center,Paddock.half+V2{60,45}) || std::abs(p.y-TunnelRoad)<25) continue;
+        const auto& rows=shoulders();
+        if (std::any_of(rows.begin(),rows.end(),[&](const Shoulder& row) {return len2(row.p.xy()-p)<34*34;})) continue;
         if (grip(p)!=TurfGrip || !hasClearance(city,p)) continue;
         const V3 foot{p,city.landHeight(p)};
         const auto first=g.mesh.vertices.size();
@@ -1666,8 +1706,8 @@ void copses(Geo g,const City& city,V2 lo,int detail) {
             const V2 at=p+dir(tree.range(0,Tau))*tree.range(.6f,3.4f);
             clump(g,{at,city.landHeight(at)},tree.range(.3f,.75f),k ? Picture::Tuft : Picture::Shrub,tree,0);
         }
-        // Lamps in the grass light the ones inside the oval from below.
-        if (inside) for (Vertex& v:std::span{g.mesh.vertices}.subspan(first)) {
+        // Lamps in the grass light them from below.
+        for (Vertex& v:std::span{g.mesh.vertices}.subspan(first)) {
             v.mat.color=mixColor(v.mat.color,0x4fb8a8,.3f);
             v.mat.glow=lerp(1.1f,.12f,sat((v.p.z-foot.z)/h))*(v.mat.surface==Surface::Foliage ? 1.f : .28f);
         }
@@ -1768,8 +1808,8 @@ Mat forecourt(V2 p,bool raised) {
         case Zone::Helix: return paved(Cover::Pavers,0x98978c,.6f);
         case Zone::Highbank: return paved(Cover::Pavers,0x8f776a,.68f);
         case Zone::Northline: return paved(Cover::Slabs,0x8c8b84,.72f);
-        case Zone::Kiln: return paved(Cover::Cast,0x7b7b7a,.7f);
-        case Zone::Breakwater: if (!raised) return {0xb3b1ab,.5f,0,0,Surface::Asphalt}; break;
+        case Zone::Kiln: return raised ? paved(Cover::Cast,0x7b7b7a,.7f) : Mat{0x7b7b7a,.7f,YardPaving,0,Surface::Concrete};
+        case Zone::Breakwater: if (!raised) return {0x868583,.66f,YardPaving,0,Surface::Concrete}; break;
         default: break;
     }
     return paved(Cover::Cast,0x868784,.62f);

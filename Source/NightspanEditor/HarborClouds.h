@@ -54,12 +54,13 @@ inline FColor harborCloud(int x, int y) {
         return density;
     };
 
-    // Stretch along the wind and bend entire groups of fibers together.
-    const float bend = .074f * noise(uv, 3, 4, 101) + .015f * noise(uv, 7, 9, 102)
-                     + .003f * noise(uv, 24, 30, 107);
+    // Stretch along the wind and bend entire groups of fibers together. They fray out of a few tufts, with clear sky between.
+    const float bend = .11f * noise(uv, 3, 4, 101) + .05f * noise(uv, 7, 9, 102)
+                     + .008f * noise(uv, 24, 30, 107);
     const V2 wind{uv.x, uv.y + bend};
-    const float cirrus = .06f + .82f * noise(wind, 3, 9, 103) + .76f * noise(wind, 5, 46, 104)
-                       + .49f * noise(wind, 9, 113, 105) + .28f * noise(wind, 17, 237, 106);
+    const float tuft = night::smooth(-.12f, .42f, noise(wind, 4, 7, 103) + .5f * noise(wind, 9, 17, 108));
+    const float cirrus = tuft * (.42f + .55f * noise(wind, 6, 27, 104) + .42f * noise(wind, 13, 71, 105)
+                       + .30f * noise(wind, 31, 163, 106));
     const auto pack = [](float value) { return uint8(night::sat(value) * 255.f + .5f); };
     return FColor(pack(billows(9, .58f, .53f, 11)), pack(billows(21, 1.25f, .51f, 47)), pack(cirrus), 255);
 }

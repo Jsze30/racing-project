@@ -49,6 +49,8 @@ build_target() {
 }
 
 author_materials() {
+    local start
+    start=$(mktemp)
     # The editor recompiles streaming metadata for each material. A cold shader
     # cache can otherwise starve the parallel garbage collector on this path.
     "$editor" "$project" -run=AuthorCity -AllowCommandletRendering -RenderOffscreen \
@@ -72,6 +74,9 @@ author_materials() {
     for i in 0 7 9 10 11; do
         test -s "Content/Generated/M_NS_Thin_$i.uasset"
     done
+    # Everything in this folder is packed, so what the bake no longer makes has to go.
+    find Content/Generated -type f ! -newer "$start" -delete
+    rm "$start"
 }
 
 verify_app() {

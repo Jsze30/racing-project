@@ -107,6 +107,7 @@ Swing to the front three quarters on the side with more open pavement and bring 
 After a catch in a Chase against the computer, swing instead until the other vehicle stands 17° beside the player's own, from the side with more room, and let both lie where they came to rest until the player restarts or leaves.
 Set type on the world only on a solid slanted plate: yellow for a win, dark for a loss, white for an announcement and mint for GO.
 The result sweeps in on such a band, which then narrows into the head of the results.
+After a touch in a Chase, hold the band and its shade back for 0.85 s and set it above the two vehicles, so the impact shows.
 In chase, fade a car behind the player from 2 m to 1 m off the lens, down to 45% and in all its parts alike.
 Hide any vehicle that reaches the lens.
 
@@ -118,7 +119,8 @@ Show whole mph from ground speed and the engaged gear, D for single speed or R f
 Drive cockpit gauges from the same values and offer the digital overlay when the cluster is hard to read.
 Keep directions at upper left, wrapping the district below the arrow and distance on narrow screens.
 In a Chase, fill the panel behind the distance with red once a hunter needs less than 2 s to where the player is, and empty it beyond 2.5 s.
-From 40 m on, set the arrow that points down on friends over the computer's vehicle as well, in the color of the distance's arrow and without a name, while no house, hill or deck hides it.
+Count the distance to the rival in steps of 10 ft from afar, so a gap that closes by a few feet a second is seen to close.
+From 25 m on, set the arrow that points down on friends over the computer's vehicle as well, in the color of the distance's arrow and without a name, while no house, hill or deck hides it.
 Toggle the map, speed and turn prompts together with H or the Instruments option in Pause.
 
 ## Choosing and recovering a vehicle

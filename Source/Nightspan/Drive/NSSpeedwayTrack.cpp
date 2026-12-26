@@ -492,6 +492,7 @@ void yards(Track& t) {
     const V2 lane=Gates[3];
     t.pad({Hologram.x+6.15f,lane.y-7},{Paddock.center.x-Paddock.half.x,lane.y+7},inside-t.lift(.001f),oldAsphalt);
     for (const Site& park:Parking) site(park,outside,oldAsphalt);
+    for (const Site& ground:Grounds) site(ground,outside,oldAsphalt);
     for (int i:{0,1}) t.pad({Gates[std::size_t(i)].x-7,SouthRoad+10.15f},{Gates[std::size_t(i)].x+7,Parking[0].center.y-Parking[0].half.y},outside,oldAsphalt);
     t.pad({WestRoad+10.15f,Gates[2].y-7},{Parking[1].center.x-Parking[1].half.x,Gates[2].y+7},outside,oldAsphalt);
 

@@ -907,7 +907,7 @@ void floodlight(Tile& out,const Cell& cell,int detail) {
         const auto first=std::uint32_t(out.mesh.vertices.size());
         for (int k=0;k<2;++k) for (V2 at:across) {
             const auto [p,share]=place(k,at);
-            g.vertex(p+Up*raise,Up,{},{0xcfe2ff,.5f,0,.17f*share,Surface::Spill});
+            g.vertex(p+Up*raise,Up,{},glow(0xcfe2ff,.17f*share));
         }
         for (std::uint32_t j=0;j+1<across.size();++j) {
             const auto a=first+j,b=a+std::uint32_t(across.size());
@@ -1009,7 +1009,7 @@ void groundLines(Tile& out,const Cell& cell,int detail) {
             // The glow on the ground fades out to both sides and at the ends.
             const auto first=std::uint32_t(out.mesh.vertices.size());
             for (std::size_t k:{i,j}) for (float u:{-3.f,0.f,3.f})
-                g.vertex(at(rail.at[k],u,raise+.02f),Up,{},{lamp.color,.5f,0,u==0 && (closed || (k>0 && k<last)) ? .45f : 0.f,Surface::Spill});
+                g.vertex(at(rail.at[k],u,raise+.02f),Up,{},glow(lamp.color,u==0 && (closed || (k>0 && k<last)) ? .45f : 0.f));
             for (std::uint32_t k=first;k<first+2;++k) {
                 g.face(k,k+3,k+4);
                 g.face(k,k+4,k+1);
@@ -1356,6 +1356,11 @@ void parkingField(Tile& out,const City& city,const Cell& cell,const speedway::Si
             const V2 p{low.x+StallWidth*(float(i)+.5f),y};
             if (p.x>origin.x+CellSize) break;
             if (!owns(cell,p) || gateLane(site,p)) continue;
+            if (!side && i%3==0 && !detail && !out.mesh.fixturesOnly()) { // The middle of the lane between two rows.
+                const V3 a{p+V2{0,.5f*Module-.5f*StallDepth},Shelf+.012f};
+                world.quad(a+V3{-1,-.06f,0},a+V3{1,-.06f,0},a+V3{1,.06f,0},a+V3{-1,.06f,0},paint,{2,.1f});
+            }
+            if (i%44<2) continue; // Ways across the rows.
             const unsigned k=mixBits(unsigned(i)*733u+unsigned(m*2+side)*7919u+unsigned(site.half.x));
             if (detail<2 && !out.mesh.fixturesOnly()) for (float s:{-1.f,1.f}) {
                 if (s>0 && !gateLane(site,p+V2{StallWidth,0})) continue;
@@ -1363,16 +1368,25 @@ void parkingField(Tile& out,const City& city,const Cell& cell,const speedway::Si
                 world.quad(a+V3{-.05f,0,0},a+V3{.05f,0,0},a+V3{.05f,StallDepth,0},a+V3{-.05f,StallDepth,0},paint,{.1f,3});
             }
             if (i%22==11 && !side && m%2==0) {
-                lotLamp(out,{p-V2{.5f*StallWidth,.5f*StallDepth},Shelf},0,detail);
+                const V3 foot{p-V2{.5f*StallWidth,.5f*StallDepth},Shelf};
+                lotLamp(out,foot,0,detail);
+                if (detail<2 && !out.mesh.fixturesOnly()) { // Everybody has to find their car again.
+                    const char row[]{char('A'+m/2),char('1'+i/22%9)};
+                    for (float s:{-1.f,1.f}) {
+                        Geo sign=world.local(foot+Up*4.6f,s>0 ? 0 : Pi);
+                        sign.box({.2f,0,0},{.06f,1.5f,1.5f},lit(0x1f6fe0,.9f));
+                        sign.text({.24f,0,0},{0,-1,0},Up,{row,2},1.05f,lit(0xffffff,2.6f));
+                    }
+                }
             }
             // Fuller towards the stands, and in clumps where people arrived together.
-            const float full=.44f-.022f*float(m)-.10f*float(mixBits(unsigned(i/9)*31u+unsigned(m)*97u)&3);
+            const float full=.92f-.05f*float(m)-.08f*float(mixBits(unsigned(i/9)*31u+unsigned(m)*97u)&3);
             if (float(k%1000)*.001f>full) continue;
             TrafficCar car;
             car.style=(k>>10)%8==0 ? 1 : (k>>10)%2 ? 3 : 0;
             car.color=paints[(k>>14)%8];
             const float yaw=(side!=0)==((k>>18)%5!=0) ? .5f*Pi : -.5f*Pi;
-            parkedCar(world.local({p+V2{.12f*float(int(k>>20&3)-1),.2f*float(int(k>>22&3)-1)},Shelf},yaw),city,car,detail);
+            parkedCar(world.local({p+V2{.12f*float(int(k>>20&3)-1),.2f*float(int(k>>22&3)-1)},Shelf},yaw),city,car,detail==1 && k%3 ? 2 : detail,false,k%9!=0);
         }
     }
 }

@@ -1916,17 +1916,84 @@ V3 elbowPosition(V3 shoulder,V3 wrist,V3 down,float upper,float lower) {
     return shoulder+reach*axial+bend*std::sqrt(std::max(0.f,upper*upper-axial*axial));
 }
 
+// A part of the body with rows like a pad, smooth between them. Angle 0 is the front of the pad, Pi its back.
+struct Limb {
+    std::vector<std::array<float,4>> rows;
+    float square=.1f;
+    V3 at(float angle,float z) const {
+        std::size_t i=1;
+        while (i+1<rows.size() && rows[i][0]<z) ++i;
+        const float span=rows[i][0]-rows[i-1][0],t=sat((z-rows[i-1][0])/span);
+        std::array<float,4> row{z};
+        for (int k=1;k<4;++k) {
+            const auto slope=[&](std::size_t j) {
+                const auto &a=rows[j?j-1:0],&b=rows[std::min(j+1,rows.size()-1)];
+                return (b[k]-a[k])/(b[0]-a[0])*span;
+            };
+            const float a=rows[i-1][k],b=rows[i][k];
+            row[k]=a+t*t*(3-2*t)*(b-a)+t*(1-t)*((1-t)*slope(i-1)-t*slope(i));
+        }
+        return padPoint(row,angle,square);
+    }
+    V3 off(float angle,float z,float lift) const { // Straight off the skin, also where a shoulder slopes.
+        return at(angle,z)+unit(cross(at(angle+.03f,z)-at(angle-.03f,z),at(angle,z+.004f)-at(angle,z-.004f)))*lift;
+    }
+};
+
+void leather(Geo g,const Limb& limb,Mat m,int sides,int cuts=2) {
+    const int rows=(int(limb.rows.size())-1)*cuts+1;
+    ringSurface(g,sides,rows,[&](int i,int j) {
+        const std::size_t k=std::min<std::size_t>(j/cuts,limb.rows.size()-2);
+        return limb.at(Tau*i/sides,lerp(limb.rows[k][0],limb.rows[k+1][0],float(j-int(k)*cuts)/cuts));
+    },[m](int,int) {return m;});
+}
+
+// A piece sewn onto the leather: around an angle, from the lower edge to the upper one, both given from side to side.
+template<class Low,class High>
+void sewn(Geo g,const Limb& limb,Mat m,float angle,float half,Low low,High high,float lift) {
+    const float wide=len(limb.at(angle+half,low(0))-limb.at(angle-half,low(0))),tall=len(limb.at(angle,high(0))-limb.at(angle,low(0)));
+    // As many steps as the curve below it takes. A longer facet would dip below the leather.
+    const auto steps=[&](auto at) {
+        const auto dips=[&](int n) {
+            for (int i=0;i<n;++i) if (len(at((i+.5f)/n)-.5f*(at(float(i)/n)+at((i+1.f)/n)))>std::min(.002f,.5f*lift)) return true;
+            return false;
+        };
+        int n=1;
+        while (n<12 && dips(n)) ++n;
+        return n+2;
+    };
+    const int nu=steps([&](float t) {return limb.at(angle+half*(2*t-1),low(0));}),nv=steps([&](float t) {return limb.at(angle,lerp(low(0),high(0),t));});
+    const auto inset=[fold=.0015f+.6f*lift](float t,int n,float size) { // The outer steps are the folded edge.
+        const float x=t*n,rim=std::min(.3f,fold/size);
+        return x<1 ? rim*x : x>n-1 ? 1-rim*(n-x) : lerp(rim,1-rim,(x-1)/(n-2));
+    };
+    skin(g,m,nu,nv,[&](float u,float v) {
+        const float edge=std::min({u*nu,(1-u)*nu,v*nv,(1-v)*nv,1.f}),a=2*inset(u,nu,wide)-1;
+        return limb.off(angle+half*a,lerp(low(a),high(a),inset(v,nv,tall)),lerp(-.003f,lift,edge));
+    });
+}
+
+// Folds of the leather where a joint bends it, one above the other. They run out to both sides.
+void creases(Geo g,const Limb& limb,float angle,float half,float z,float step,int n,float slant=0) {
+    for (int i=0;i<n;++i)
+        skin(g,suit,5,2,[&](float u,float v) {
+            const float a=2*u-1;
+            return limb.off(angle+half*(1-.12f*(i%2))*a,z+step*(i+(v-.5f)*(1-.6f*a*a))+slant*a,.24f*step*std::sin(Pi*v)*(1-a*a)-.003f);
+        });
+}
+
 void ridingBoot(Geo g,float side) {
-    // Local origin rests against the peg under the ball of the foot.
-    padded(g,rubber(),{{.012f,-.016f,.129f,.049f},{.018f,-.016f,.139f,.055f},
-           {.034f,-.016f,.139f,.055f}},12,.36f);
-    padded(g,suede,{{.031f,-.016f,.138f,.055f},{.062f,-.019f,.134f,.056f},
-           {.079f,-.028f,.122f,.055f},{.098f,-.064f,.081f,.051f},
-           {.137f,-.076f,.063f,.047f}},12,.31f);
-    g.ellipsoid({.068f,.039f*side,.049f},{.051f,.014f,.024f},gunmetal,10,5);
-    V3 ankle{-.077f,.045f*side,.104f};
-    g.tube(ankle-side*.009f*rightAxis,ankle+side*.012f*rightAxis,.032f,armor,12);
-    g.tube(ankle+side*.012f*rightAxis,ankle+side*.014f*rightAxis,.018f,gunmetal,12);
+    // Local origin rests against the peg under the ball of the foot. The heel is a block of its own.
+    padded(g.local({.010f,0,0}),rubber(),{{.014f,0,.108f,.046f},{.020f,0,.118f,.051f},{.036f,0,.117f,.050f}},16,.30f);
+    padded(g.local({-.112f,0,0}),rubber(),{{-.002f,0,.036f,.036f},{.004f,0,.041f,.040f},{.040f,0,.043f,.041f}},12,.36f);
+    padded(g,suede,{{.031f,-.014f,.136f,.050f},{.050f,-.014f,.139f,.051f},{.068f,-.022f,.128f,.050f},
+           {.084f,-.040f,.106f,.049f},{.104f,-.062f,.080f,.047f},{.137f,-.076f,.062f,.046f},{.150f,-.078f,.056f,.044f}},16,.20f);
+    // Toe slider, heel cup, and the hinge at the ankle.
+    g.ellipsoid({.066f,.040f*side,.050f},{.048f,.013f,.021f},gunmetal,10,5);
+    g.ellipsoid({-.126f,0,.066f},{.031f,.041f,.034f},armor,12,6);
+    const V3 ankle{-.077f,.043f*side,.108f};
+    g.tube(ankle-side*.009f*rightAxis,ankle+side*.008f*rightAxis,.026f,armor,12);
+    g.tube(ankle+side*.008f*rightAxis,ankle+side*.010f*rightAxis,.013f,gunmetal,10);
 }
 
 V3 riderKnee(const Spec& s,float side) {
@@ -1943,21 +2010,26 @@ constexpr V3 riderAnkle{-.077f,0,.104f}; // From the ball of the foot.
 void riderLeg(Geo g,Geo calf,Geo foot,const Spec& s,V3 hip,float side) {
     const V3 knee=riderKnee(s,side),ankle=riderFoot(s,side).point(riderAnkle);
     ridingBoot(foot.local(riderFoot(s,side)),side);
-    Geo thigh=along(g,hip,knee,Up);
-    const float l=len(knee-hip);
-    padded(thigh,suit,{{-.058f,-.005f,.063f,.058f},{.024f,0,.104f,.089f},
-        {.32f*l,.006f,.1f,.084f},{.6f*l,.007f,.083f,.071f},
-        {.87f*l,0,.069f,.061f},{l,0,.061f,.058f}},12,.14f);
-    Geo shin=along(calf,ankle,knee);
-    const float h=len(knee-ankle);
-    padded(shin,hide,{{-.029f,0,.051f,.048f},{.04f,0,.056f,.048f},
-        {.48f*h,-.011f,.071f,.061f},{.74f*h,-.01f,.064f,.057f},{h,0,.056f,.052f}});
-    padded(shin,armor,{{.022f,0,.059f,.049f},{.08f,.005f,.061f,.055f},
-        {.5f*h,-.005f,.082f,.067f},{.626f*h,-.011f,.075f,.065f}},12,.32f);
-    shin.cone({-.011f,0,.592f*h},{-.011f,0,.615f*h},.07f,.069f,Mat(s.color),12,false);
-    calf.ellipsoid(knee,{.078f,.065f,.074f},hide,12,6);
-    calf.ellipsoid(knee+V3{.036f,.018f*side,-.01f},{.054f,.058f,.079f},armor,12,6);
-    calf.ellipsoid(knee+V3{.043f,.066f*side,-.012f},{.04f,.017f,.048f},satin,10,5);
+    const Mat panel{s.color,.45f};
+    const float outside=-.5f*Pi*side,l=len(knee-hip),h=len(knee-ankle); // Seen along the leg.
+    const auto flat=[](float z) {return [z](float) {return z;};};
+    const Geo thigh=along(g,hip,knee,Up);
+    const Limb upper{{{-.066f,-.010f,.046f,.044f},{-.030f,-.004f,.084f,.074f},{.03f,.002f,.100f,.085f},{.30f*l,.006f,.098f,.084f},
+        {.58f*l,.007f,.084f,.072f},{.84f*l,.002f,.070f,.062f},{l,0,.063f,.059f}},.10f};
+    leather(thigh,upper,suit,14);
+    sewn(thigh,upper,panel,outside,.40f,[&](float u) {return (.24f-.05f*u*u)*l;},[&](float u) {return (.74f+.05f*u*side)*l;},.003f);
+    sewn(thigh,upper,hide,outside+side*.86f,.34f,flat(.20f*l),flat(.70f*l),.003f);
+    const Geo shin=along(calf,ankle,knee);
+    const Limb lower{{{-.029f,0,.050f,.046f},{.03f,0,.053f,.046f},{.22f*h,-.004f,.060f,.052f},{.48f*h,-.013f,.070f,.060f},
+        {.70f*h,-.012f,.066f,.058f},{h,0,.056f,.053f}},.08f};
+    leather(shin,lower,hide,14,1);
+    // The shaft of the boot: a hard shin and calf, a soft gusset between them, and a strip that lamps find from behind.
+    sewn(shin,lower,armor,0,1.05f,flat(.03f),[&](float u) {return (.68f-.05f*u*u)*h;},.009f);
+    sewn(shin,lower,armor,Pi,.95f,flat(.05f),[&](float u) {return (.60f-.04f*u*u)*h;},.008f);
+    sewn(shin,lower,tape,Pi,.62f,flat(.40f*h),flat(.43f*h),.011f);
+    calf.ellipsoid(knee,{.074f,.063f,.072f},suit,12,6);
+    calf.ellipsoid(knee+V3{.030f,.016f*side,-.006f},{.054f,.055f,.074f},armor,12,6);
+    calf.ellipsoid(knee+V3{.036f,.063f*side,-.012f},{.040f,.018f,.046f},panel,10,5);
 }
 
 void gauntlet(Geo g,float side) {
@@ -2100,32 +2172,57 @@ void riderArm(Geo g,Geo fore,const Spec& s,float steer,float side,bool cockpit=f
         g.mesh.append(part,along(g,wrist,elbow,Up).frame);
         return;
     }
-    Geo sleeve=along(g,shoulder,elbow,Up);
-    padded(sleeve,suit,{{-.048f,0,.05f,.052f},{.013f,0,.088f,.081f},
-        {.087f,.005f,.08f,.074f},{.164f,0,.069f,.065f},
-        {.24f,0,.059f,.055f},{upper,0,.056f,.054f}});
-    padded(sleeve,Mat(s.color,.43f),{{.072f,.004f,.085f,.079f},{.113f,.004f,.081f,.074f}});
-    sleeve.cone({0,0,.12f},{0,0,.131f},.079f,.077f,welt,12,false);
-    g.ellipsoid(shoulder+V3{-.008f,side*.021f,.009f},{.092f,.071f,.063f},armor,12,6);
-    fore.ellipsoid(elbow,{.068f,.06f,.066f},armor,12,6);
-    Geo forearm=along(fore,elbow,wrist,Up);
-    padded(forearm,hide,{{0,0,.054f,.051f},{.056f,.006f,.065f,.06f},
-           {.139f,.005f,.055f,.051f},{.232f,0,.037f,.037f},{lower,0,.036f,.033f}});
-    padded(forearm,armor,{{.163f,.003f,.057f,.054f},{.188f,.003f,.055f,.051f},
-           {.253f,0,.041f,.042f},{.284f,0,.039f,.038f}},12,.31f);
-    forearm.cone({.003f,0,.178f},{.003f,0,.19f},.058f,.056f,Mat(s.color),12,false);
+    static thread_local std::array<std::array<Mesh,4>,ModelCount> sleeves; // They only move, so sew them once.
+    Mesh& top=sleeves[static_cast<int>(s.model)][2*(side>0)];
+    Mesh& cuff=sleeves[static_cast<int>(s.model)][2*(side>0)+1];
+    if (top.empty()) {
+        const Mat panel{s.color,.45f};
+        const float outside=-.5f*Pi*side; // Seen along the arm, its top is at 0.
+        const auto flat=[](float z) {return [z](float) {return z;};};
+        // The arm grows out of the yoke with a round end, so that it turns in there without a gap.
+        const Limb upperArm{{{-.080f,0,.012f,.012f},{-.070f,0,.040f,.039f},{-.046f,0,.066f,.064f},{-.005f,.001f,.080f,.077f},
+            {.045f,.004f,.080f,.075f},{.105f,.003f,.071f,.066f},{.175f,0,.063f,.059f},{.245f,0,.058f,.055f},{upper,0,.056f,.054f}},.05f};
+        leather({top},upperArm,suit,14,1);
+        creases({top},upperArm,outside+Pi,.80f,upper-.112f,.028f,3);
+        sewn({top},upperArm,armor,.52f*outside,.86f,flat(-.066f),[](float u) {return .066f-.034f*u*u;},.009f);
+        sewn({top},upperArm,panel,.62f*outside,.62f,[](float u) {return .092f-.030f*u*u;},[](float u) {return .196f+.016f*u;},.004f);
+        sewn({top},upperArm,tape,.70f*outside,.80f,flat(.213f),flat(.224f),.004f);
+
+        const Limb foreArm{{{-.052f,0,.026f,.025f},{-.030f,0,.051f,.049f},{0,0,.060f,.057f},{.056f,.004f,.062f,.057f},{.139f,.004f,.053f,.049f},
+            {.205f,.001f,.041f,.039f},{lower,0,.036f,.033f}},.06f};
+        leather({cuff},foreArm,suit,12,1);
+        // The cup of the elbow lies on its outside and below.
+        sewn({cuff},foreArm,armor,outside+side*-.75f,.80f,flat(-.040f),[](float u) {return .078f-.030f*u*u;},.009f);
+        sewn({cuff},foreArm,panel,outside+side*-.45f,.55f,[](float u) {return .092f-.022f*u*u;},flat(.150f),.003f);
+        // The glove reaches over the sleeve, with a strap around the wrist.
+        padded({cuff},gloveHide,{{.158f,.003f,.050f,.047f},{.162f,.003f,.056f,.052f},{.176f,.003f,.055f,.051f},{.225f,.001f,.045f,.043f},
+            {.255f,0,.041f,.040f},{.284f,0,.039f,.037f}},14,.18f);
+        padded({cuff},armor,{{.236f,.001f,.0445f,.0425f},{.239f,.001f,.0465f,.0445f},{.257f,0,.0445f,.0430f},{.260f,0,.0420f,.0410f}},14,.18f);
+        padded({cuff},panel,{{.1665f,.003f,.0562f,.0522f},{.168f,.003f,.0574f,.0534f},{.1755f,.003f,.0570f,.0528f},{.177f,.003f,.0552f,.0512f}},14,.18f);
+    }
+    g.mesh.append(top,along(g,shoulder,elbow,Up).frame);
+    fore.mesh.append(cuff,along(fore,elbow,wrist,Up).frame);
 }
 
 
 void fullFace(Geo g,const Spec& s) {
     const Mat shell=lacquer(s.electric?0x45494c:0xece3cf);
-    padded(g,shell,{{-.127f,.043f,.106f,.084f},{-.116f,.035f,.126f,.103f},
+    const Limb shape{{{-.127f,.043f,.106f,.084f},{-.116f,.035f,.126f,.103f},
         {-.084f,.017f,.144f,.119f},{-.047f,.004f,.148f,.126f},
         {.008f,.001f,.147f,.129f},{.056f,-.005f,.141f,.122f},
         {.093f,-.013f,.123f,.107f},{.124f,-.016f,.093f,.082f},
-        {.144f,-.017f,.051f,.047f},{.15f,-.017f,.022f,.02f}},28,.065f);
-    padded(g,armor,{{-.134f,.046f,.1f,.081f},{-.127f,.043f,.113f,.093f},
-           {-.12f,.04f,.118f,.097f}},20,.12f);
+        {.144f,-.017f,.051f,.047f},{.15f,-.017f,.022f,.02f}},.065f};
+    // The rim rises toward the nape and leaves the neck free.
+    const auto shellRing=[](Geo at,Mat m,std::span<const std::array<float,4>> rows,int sides,float square) {
+        ringSurface(at,sides,int(rows.size()),[&](int i,int j) {
+            V3 p=padPoint(rows[j],Tau*i/sides,square);
+            const float back=sat(-p.x/.12f);
+            p.z+=.066f*back*back*smooth(.02f,-.120f,rows[j][0]);
+            return p;
+        },[m](int,int) {return m;});
+    };
+    shellRing(g,shell,shape.rows,28,shape.square);
+    shellRing(g,armor,std::array<std::array<float,4>,3>{{{-.134f,.046f,.1f,.081f},{-.127f,.043f,.113f,.093f},{-.12f,.04f,.118f,.097f}}},20,.12f);
 
     // The crown flattens at the hinges so both ends tuck inside the pivot caps.
     auto visor=[](float u,float v) {
@@ -2154,38 +2251,46 @@ void fullFace(Geo g,const Spec& s) {
         g.tube(p+.013f*out,p+.014f*out,.019f,steel(s.color),14);
         g.tube(p+.014f*out,p+.016f*out,.009f,satin,6);
         g.beam({.149f,.018f*side,-.084f},{.12f,.086f*side,-.079f},.015f,.015f,armor);
-        g.beam({-.15f,0,.005f},{-.129f,.083f*side,.02f},.021f,.027f,Mat(s.color,.32f));
-        g.beam({-.146f,0,-.023f},{-.13f,.072f*side,-.011f},.014f,.008f,armor);
     }
-    padded(g.local({-.123f,0,0}),armor,
-        {{.031f,0,.024f,.074f},{.056f,-.003f,.036f,.096f},
-         {.064f,.006f,.032f,.082f}},16,.33f);
+    // A lip behind the crown and a stripe over it, from the nape to the visor. Anything more looks like a face from behind.
+    const Mat stripe{s.color,.32f};
+    sewn(g,shape,shell,Pi,.80f,[](float u) {return .030f+.050f*u*u;},[](float u) {return .104f-.006f*u*u;},.012f);
+    sewn(g,shape,stripe,Pi,.23f,[](float) {return -.050f;},[](float) {return .034f;},.004f);
+    sewn(g,shape,stripe,Pi,.25f,[](float u) {return .026f+.004f*u*u;},[](float) {return .110f;},.0155f);
+    sewn(g,shape,stripe,Pi,.23f,[](float) {return .097f;},[](float) {return .1495f;},.006f);
+    sewn(g,shape,stripe,0,.23f,[](float) {return .072f;},[](float) {return .1495f;},.005f);
 }
 
 void jacket(Geo torso,const Spec& s) {
     const float h=len(riderShoulders(s)-riderHip(s));
-    padded(torso,suit,{{-.049f,0,.083f,.134f},{.015f,0,.119f,.169f},
-        {.091f,0,.111f,.151f},{.158f,-.005f,.099f,.143f},
-        {.275f,-.009f,.121f,.178f},{h-.043f,0,.125f,.206f},
-        {h+.012f,.004f,.106f,.219f},{h+.046f,-.004f,.086f,.166f},
-        {h+.075f,-.012f,.068f,.097f}},20,.21f);
-    padded(torso,armor,{{.029f,0,.122f,.171f},{.073f,0,.118f,.162f}},16,.22f);
-    // Raised spine protector, articulated lumbar panels and rear yoke.
-    padded(torso.local({-.102f,0,0}),hide,
-           {{.093f,0,.029f,.076f},{.164f,.006f,.039f,.121f},
-            {.29f,-.008f,.048f,.14f},{h-.014f,-.01f,.046f,.159f},
-            {h+.019f,.01f,.033f,.117f}},16,.37f);
-    for (int i=0;i<4;++i)
-        torso.ellipsoid({-.128f-.005f*i,0,.131f+.031f*i},
-            {.018f,.085f+.008f*i,.016f},armor,12,5);
-    for (float side : {-1.f,1.f}) {
-        V3 center{-.163f,0,h-.086f}, tip{-.126f,.143f*side,h-.012f};
-        torso.beam(center,tip,.022f,.035f,Mat(s.color,.45f));
-        torso.beam(center-Up*.028f,tip-Up*.028f,.02f,.007f,welt);
+    const Mat panel{s.color,.45f};
+    const auto flat=[](float z) {return [z](float) {return z;};};
+    // Belt, waist, ribs, and the shoulders that slope up to the neck. The arms begin inside.
+    const Limb trunk{{{-.050f,.004f,.088f,.134f},{.010f,0,.114f,.164f},{.070f,0,.109f,.156f},{.130f,-.003f,.105f,.152f},
+        {.205f,-.007f,.113f,.164f},{.275f,-.012f,.122f,.181f},{h-.055f,-.012f,.126f,.197f},{h-.010f,-.008f,.120f,.204f},
+        {h+.026f,-.004f,.100f,.184f},{h+.050f,-.004f,.080f,.140f},{h+.068f,-.006f,.066f,.098f},{h+.080f,-.008f,.058f,.076f}},.17f};
+    leather(torso,trunk,suit,24);
+    for (int i=0;i<4;++i) // The back stretches in ribs above the belt.
+        sewn(torso,trunk,hide,Pi,.78f-.03f*i,flat(.022f+.022f*i),flat(.039f+.022f*i),.006f);
+    // Scales over the spine.
+    const float step=(h-.150f)/6;
+    for (int i=0;i<6;++i) {
+        const float z=.122f+step*i;
+        const auto edge=[z](float at) {return [z,at](float u) {return z+at-.013f*(1-u*u);};};
+        sewn(torso,trunk,armor,Pi,.25f+.028f*i-.006f*i*i,edge(0),edge(step-.005f),.012f);
     }
-    // The collar turns up toward the neck as the chest leans over the tank.
-    padded(torso,armor,{{h+.028f,0,.102f,.117f},{h+.066f,-.016f,.088f,.097f},
-           {h+.093f,-.034f,.075f,.079f}},16,.15f);
+    for (float side : {-1.f,1.f}) {
+        creases(torso,trunk,Pi-1.30f*side,.50f,.085f,.034f,3,-.014f*side);
+        // Yoke, its reflective hem, the soft flank and the chest.
+        const float back=Pi-.93f*side;
+        const auto hem=[&](float at) {return [&,at](float u) {return h-.078f+at-.030f*u*side;};};
+        sewn(torso,trunk,panel,back,.50f,hem(0),[&](float u) {return h+.034f+.016f*u*side;},.0045f);
+        sewn(torso,trunk,tape,back,.50f,hem(-.019f),hem(-.007f),.0045f);
+        sewn(torso,trunk,hide,.5f*Pi*side,.46f,flat(.180f),flat(h-.135f),.003f);
+        sewn(torso,trunk,panel,.72f*side,.44f,[&](float u) {return h-.150f+.030f*u*side;},flat(h-.020f),.0045f);
+    }
+    sewn(torso,trunk,satin,0,.040f,flat(.030f),flat(h+.062f),.007f);
+    padded(torso,suede,{{h+.056f,-.005f,.068f,.090f},{h+.072f,-.010f,.067f,.080f},{h+.092f,-.018f,.063f,.071f},{h+.096f,-.020f,.058f,.066f}},16,.10f);
 }
 
 const Mesh& steeringControls(const Spec& s,bool held=true) {
@@ -2312,11 +2417,12 @@ void saddle(Geo g,const Spec& s) {
     if (s.model==Model::GoldWing) bikeCluster(g.local(clusterMount(s)),s);
 }
 
-void rider(Geo hips,Geo trunk,Geo head,std::span<const Geo,6> legs,const Spec& s) {
+void rider(Geo hips,Geo head,std::span<const Geo,6> legs,const Spec& s) {
     const V3 hip=riderHip(s),shoulder=riderShoulders(s),face=riderHead(s);
     const bool upright=s.electric || s.model==Model::GoldWing;
-    hips.ellipsoid(hip-V3{.018f,0,.014f},{.119f,.169f,.09f},hide,16,8);
-    trunk.cone(shoulder,face-.018f*forwardAxis,.075f,.063f,suede,16);
+    hips.ellipsoid(hip-V3{.020f,0,.008f},{.119f,.156f,.093f},suit,18,8);
+    for (float side : {-1.f,1.f}) hips.ellipsoid(hip+V3{-.028f,.062f*side,-.026f},{.112f,.095f,.094f},suit,14,7);
+    head.cone(shoulder,face-.018f*forwardAxis,.061f,.055f,hide,14); // Turns with the head, down into the collar.
     fullFace(head.local(face,0,upright?-.028f:-.065f),s);
     for (int i=0;i<2;++i) {
         const float side=i?1.f:-1.f;
@@ -2362,7 +2468,7 @@ std::array<Mesh,Rider::Parts> riderParts(Model model,int finish) {
         return Geo{parts[i],{across(-f.origin),across(forwardAxis),across(rightAxis),across(Up)}};
     };
     const Geo legs[]{in(7),in(8),in(9),in(10),in(11),in(12)};
-    rider(in(0),in(1),in(2),legs,s);
+    rider(in(0),in(2),legs,s);
     jacket(in(1).local(riderSpine(s,0)),s);
     for (int i=0;i<2;++i) {
         const float side=i?1.f:-1.f;

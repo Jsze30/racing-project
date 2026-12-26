@@ -9,13 +9,20 @@ float Low = 0.0; // Where water stands on a forecourt.
 float2 StepX = ddx(Place), StepY = ddy(Place);
 float2 Texel = max(abs(StepX) + abs(StepY), 0.001);
 float Wide = max(Texel.x, Texel.y);
-float2 Score = max(abs(ddx(Count)) + abs(ddy(Count)), 0.001) * float2(1.3, 1.7);
+float2 CountX = ddx(Count), CountY = ddy(Count);
+float2 Score = max(abs(CountX) + abs(CountY), 0.001) * float2(1.3, 1.7);
+bool Wood = Metal < -15.5 && Metal > -16.5;
+bool Yard = Metal < -18.98; // The port and the works.
+bool Field = Metal < -16.5 && !Yard; // Concrete for airplanes, first the aprons with their oil and then the runways with their rubber.
 Bump = normalize(lerp(float3(0.0, 0.0, 1.0), Fine, 0.66));
-[branch] if (Metal < -1.5) {
+[branch] if (Metal < -1.5 && Metal > -19.98) {
     // Old concrete has the best stains. Two cuts of it, both far larger than the photograph, lie over everything.
-    float Near = 3.0 * SampleLayer(WallColor, Place / 9.0, 7, 9.0).g;
-    float2 Turned = float2(dot(Place, float2(0.8, -0.6)), dot(Place, float2(0.6, 0.8)));
-    float Broad = 3.0 * SampleLayer(WallColor, Turned / 43.0, 7, 43.0).g;
+    float Near = 1.0, Broad = 1.0;
+    [branch] if (!Wood) {
+        Near = 3.0 * SampleLayer(WallColor, Place / 9.0, 7, 9.0).g;
+        float2 Turned = float2(dot(Place, float2(0.8, -0.6)), dot(Place, float2(0.6, 0.8)));
+        Broad = 3.0 * SampleLayer(WallColor, Turned / 43.0, 7, 43.0).g;
+    }
     float Stain = 0.5 * (Near + Broad) - 1.0;
     Cloud = saturate(0.5 + 0.8 * Stain);
     float2 Edge = 9.0, Line = 1.0, Slab = 0.0;
@@ -25,16 +32,53 @@ Bump = normalize(lerp(float3(0.0, 0.0, 1.0), Fine, 0.66));
         Edge = (0.5 - abs(frac(Count) - 0.5)) * float2(1.3, 1.7);
         Line = Score;
         Slab = floor(Count) + round(-64.0 * Metal);
+    } else if (Wood) {
+        // Boards across the way one drives, 22 cm wide and 3.4 m long. UV tells the way and the distance from the middle.
+        float2 At = Count * 4.0;
+        StepX = CountX.yx * 4.0;
+        StepY = CountY.yx * 4.0;
+        Line = max(abs(StepX) + abs(StepY), 0.001).yx;
+        Slab.x = floor(At.x / 0.22);
+        float Way = At.y / 3.4 + 0.5 * Slab.x + 0.3 * sin(9.0 * Slab.x);
+        Slab.y = floor(Way);
+        float2 In = float2(frac(At.x / 0.22), frac(Way)) - 0.5;
+        Edge = (0.5 - abs(In)) * float2(0.22, 3.4);
+        Half = 0.007;
+        float4 Log = Dice4(Slab + 5.0);
+        // Old concrete drawn out along the board makes its grain, and the fine one only shows up close.
+        float Grown = 3.0 * SampleLayer(WallColor, At.yx / float2(5.0, 0.6) + Log.xy, 7, float2(5.0, 0.6)).g;
+        float Fiber = 1.0, Close = saturate(2.0 - Line.x / 0.008);
+        [branch] if (Close > 0.0) Fiber = lerp(1.0, 3.0 * SampleLayer(WallColor, At.yx / float2(2.1, 0.17) + Log.zw, 7, float2(2.1, 0.17)).g, Close);
+        float Knot = length((In - float2(0.5, 0.8) * (Log.xy - 0.5)) * float2(0.22, 3.4) * float2(1.0, 0.45));
+        float Vein = 0.55 * (Grown - 1.0) + 0.45 * (Fiber - 1.0);
+        // The sun has bleached some boards gray and others were replaced last year.
+        Base = Tint * lerp(1.0, float3(0.80, 0.98, 1.24), 0.9 * Log.z) * (1.0 + 2.0 * Vein);
+        Base *= 1.0 - 0.6 * step(Log.w, 0.5) * exp(-Knot * Knot / 0.0006);
+        // Two screws hold every board on every joist.
+        float2 Screw = float2(abs(In.x * 0.22) - 0.07, (frac(At.y / 0.85) - 0.5) * 0.85);
+        float Dot = max(Line.x, Line.y);
+        Base *= 1.0 - 0.75 * saturate((0.007 - length(Screw)) / Dot + 0.5) * saturate(0.014 / Dot);
+        // Tires of four cars, each a little to one side. The rubber stays on the raised grain.
+        float4 Path = abs(abs(At.y - float4(0.32, 0.18, 0.26, 0.45) * sin(At.x * float4(0.11, 0.17, 0.07, 0.05) + float4(0.0, 2.0, 4.0, 5.0))) - float4(0.80, 0.86, 0.76, 0.92));
+        float4 Print = saturate((float4(0.13, 0.11, 0.12, 0.10) - Path) / max(Line.y, 0.02) + 0.5) * float4(0.75, 0.55, 0.45, 0.35);
+        float Rubber = (1.0 - (1.0 - Print.x) * (1.0 - Print.y) * (1.0 - Print.z) * (1.0 - Print.w)) * saturate(0.5 + 0.7 * Log.x + 3.0 * Vein);
+        Base = lerp(Base, 0.017, 0.9 * Rubber);
+        Rough = saturate(Rough - 0.25 * Vein - 0.12 * Rubber);
+        Bump = normalize(float3(0.10 * (Log.x - 0.5), 0.5 * Vein, 1.0));
+        Low = 0.0;
+        Crack = 0.0;
+        Silt = 0.0;
     } else {
         int Cover = int(-Metal - 2.99);
         Silt = -Metal - 3.0 - Cover;
         Silt *= step(0.004, Silt);
-        [branch] if (Cover == 7) {
+        [branch] if (Cover == 7 || Field || Yard) {
             // Poured in bays.
-            Edge = (0.5 - abs(frac(Place / 3.2) - 0.5)) * 3.2;
+            float Pour = Field ? 6.4 : 3.2;
+            Edge = (0.5 - abs(frac(Place / Pour) - 0.5)) * Pour;
             Line = Texel;
-            Slab = floor(Place / 3.2);
-            Half = 0.011;
+            Slab = floor(Place / Pour);
+            Half = Field ? 0.018 : 0.011;
         } else {
             Crack = 0.0;
             // Dark courses divide flags and pavers, so that they keep a scale from the driver's seat. Those between flags are small stones.
@@ -61,7 +105,30 @@ Bump = normalize(lerp(float3(0.0, 0.0, 1.0), Fine, 0.66));
     float2 Joint = saturate((Half - Edge) / Line + 0.5) * saturate(2.0 * Half / Line);
     Base *= (1.0 + Tone) * (1.0 - 0.26 * exp(-Rim / 0.09) * Seen) * (1.0 - 0.72 * max(Joint.x, Joint.y));
 
-    [branch] if (Metal < -2.5 && Wide < 0.8) {
+    [branch] if (Field) {
+        // Rain stands along the joints, where the slabs have settled.
+        Low = smoothstep(0.03, 0.13, 0.17 * exp(-Rim / 0.5) - 0.7 * Broad - 0.3 * Near + 0.93);
+        [branch] if (Silt < 0.004) {
+        } else if (Metal < -17.98) {
+            // Every landing draws its lines along the runway.
+            StepX *= float2(0.05, 1.0);
+            StepY *= float2(0.05, 1.0);
+            float Streak = 3.0 * SampleLayer(WallColor, Place * float2(0.05, 1.0) / 4.3, 7, 4.3).g - 1.0;
+            float Rubber = saturate(1.2 * Silt * (1.0 + 2.2 * Streak + 0.8 * Stain));
+            Base = lerp(Base, 0.022, 0.88 * Rubber);
+            Rough = lerp(Rough, 0.5, 0.6 * Rubber);
+        } else {
+            // Engines and pumps drip where they stand, and the drops run together.
+            float2 Net = Place / 1.7;
+            float4 Drop = Dice4(floor(Net));
+            float Shore = length((frac(Net) - 0.3 - 0.4 * Drop.xy) * 1.7) - (0.05 + 0.40 * Drop.z * Drop.z);
+            float Oil = step(Drop.w, 1.1 * Silt) * saturate(0.5 - (Shore + 0.25 * Stain) / max(Wide, 0.05));
+            Oil = max(0.8 * Oil, saturate(1.3 * Silt + 1.4 * Stain - 0.45));
+            Base *= 1.0 - 0.62 * Oil;
+            Rough -= 0.16 * Oil;
+        }
+        Silt = 0.0;
+    } else if (Metal < -2.5 && !Wood && Wide < 0.8) {
         // The ground has been opened and closed again, mostly with asphalt.
         float2 Plot = floor(Place / 13.0);
         float4 Dig = Dice4(Plot);
@@ -91,9 +158,34 @@ Bump = normalize(lerp(float3(0.0, 0.0, 1.0), Fine, 0.66));
         Rough = lerp(Rough, 0.52, Iron);
         Silt *= 1.0 - Iron;
         Low = smoothstep(0.03, 0.13, -Stain) * (1.0 - Iron);
+
+        [branch] if (Yard) {
+            // Lanes for the trucks, painted long ago.
+            float Lane = abs(abs(frac(Place.y / 32.0) - 0.5) * 32.0 - 1.9);
+            float Paint = saturate((0.07 - Lane) / Wide + 0.5) * saturate(0.14 / Wide) * saturate(0.75 + 2.2 * Stain);
+            Base = lerp(Base, float3(0.42, 0.27, 0.035), 0.75 * Paint * (1.0 - Filled));
+            // Forklifts turn on one wheel and leave two rings of rubber, never a whole circle.
+            Plot = floor(Place / 17.0);
+            Dig = Dice4(Plot + 3.0);
+            float2 Away = Place - (Plot + 0.5) * 17.0 - 2.4 * (2.0 * Dig.xy - 1.0);
+            float Span = length(Away);
+            float2 Aim;
+            sincos(6.2832 * Dig.w, Aim.x, Aim.y);
+            float Ring = abs(abs(Span - 2.2 - 3.0 * Dig.z) - 0.62);
+            float Arc = saturate((0.12 - Ring) / Wide + 0.5) * saturate(0.24 / Wide) * saturate(1.6 * dot(Away, Aim) / max(Span, 0.1) + 0.3);
+            Base *= 1.0 - Arc * saturate(0.62 + 1.4 * Stain);
+            // Slotted drains, with the mud that the rain leaves beside them.
+            float Slot = abs(frac(Place.x / 32.0) - 0.5) * 32.0;
+            float Grate = saturate((0.16 - Slot) / Wide + 0.5) * saturate(0.32 / Wide);
+            float Bars = 0.6 + 0.8 * saturate(0.5 + 2.0 * sin(Place.y * 105.0)) * saturate(0.02 / Wide);
+            Base *= 1.0 - 0.38 * exp(-Slot / 0.45);
+            Base = lerp(Base, 0.045 * Bars, Grate);
+            Rough = lerp(Rough, 0.5, Grate);
+            Low *= 1.0 - Grate;
+        }
     }
     // Chewing gum that nobody ever scraped off.
-    [branch] if (Wide < 0.025) {
+    [branch] if (Wide < 0.025 && !Wood) {
         float2 Net = Place / 0.42;
         float4 Spit = Dice4(floor(Net));
         float Gum = saturate((0.008 + 0.011 * Spit.z - length((frac(Net) - 0.2 - 0.6 * Spit.xy) * 0.42)) / Wide + 0.5);

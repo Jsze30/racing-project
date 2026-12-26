@@ -84,7 +84,9 @@ Up close every other cloud of concrete shows the broad cut of its photo, so that
 Ring the iron covers with dirt.
 Polish the wheel tracks only while they are dry, and keep wet ground at a roughness of 0.11 or more.
 The engine looks for mirror images with a few coarse steps, so a perfect film would lose the thin lines of neon.
-Lay the runways in slabs of 6.4 m with black rubber in the landing zones and keep asphalt on their shoulders.
+Pour runways and aprons in slabs of 6.4 m, with black rubber where airplanes land and turn, oil under each stand and puddles along the joints.
+Pave taxiways and shoulders in strips like the race track, without the cracks of a street.
+Deck the wooden ramps of the jumps with boards of 22 cm that show their gaps, grain and screws, and let the tires blacken four tracks on them.
 Let the gutter collect sand and leaves at the curb, and after rain water with a sharp edge, in [Slab.ush](../../Source/NightspanEditor/Slab.ush).
 The same shader rubs black tire marks along the face of the curb.
 
@@ -93,7 +95,7 @@ The same shader rubs black tire marks along the face of the curb.
 Pave everything between the curb and the houses, because from the driver's seat it covers as much of the picture as the road.
 Pour the sidewalk in slabs of about 1.3 m that count along the street, so their joints meet the curb at a right angle in every bend.
 Cover the apron behind it with setts or pavers, because it drops up to 33 cm in a curve that bends every long joint into an S.
-Give each district its own forecourts: large flags between courses of small setts in Crown, setts in Lantern, gray pavers in Helix, red ones in Highbank, mossy slabs in Northline, worn asphalt in Breakwater and poured concrete, darkest in Kiln, everywhere else.
+Give each district its own forecourts: large flags between courses of small setts in Crown, setts in Lantern, gray pavers in Helix, red ones in Highbank, mossy slabs in Northline, patched port concrete in Breakwater and Kiln and poured concrete everywhere else.
 Score that concrete in bays of 3.2 m, and lay a dark course through the pavers every 6.4 m, because small stones alone have no scale from the driver's seat.
 [Paving.ush](../../Source/NightspanEditor/Paving.ush) reads the kind of ground from the metal of a vertex, as `NSMesh.h` explains.
 It moves each photo by whole stones from one tile to the next, so that no stain comes back when one looks from above.
@@ -101,6 +103,8 @@ Two large cuts of old concrete lie over all of it as stains, and after rain thei
 Scatter repaired trenches, iron covers and old chewing gum with fixed numbers instead of geometry.
 Let every joint fade out before it is thinner than half a pixel, because it would flicker at speed.
 Gather sand and leaves in a strip of 2.2 m at the foot of each wall.
+Paint lanes for trucks on the yards of the port, with slotted drains between them and black arcs where forklifts turn.
+Carry that concrete up to the quay wall, where two crane rails run behind a yellow line, and grow no lawn on it.
 
 ## People on the walks
 
@@ -112,11 +116,14 @@ Put a line behind bus shelters and in front of stalls, and small groups who talk
 Fill Lantern and Crown in the evening and leave the harbor nearly to itself at four in the morning.
 Settle who is out while they are 150 m away, because nobody may vanish in plain sight when the clock moves on.
 Turn heads after a fast car within 48 m, step back from the curb for one that passes close and jump aside when its way over the next second leads through somebody.
+Let them pick the side that keeps them on the walk, and hurry whoever had to jump onto the road back as soon as the car has gone.
 Whatever happens, nobody ends up inside a car or inside somebody else.
 Give those who stroll, cross and wait their own parts of the wardrobe and hand the outfits out in turn, so that no two neighbors look alike.
 During a fenced race clear the course and its walks and let people watch from behind the barricades instead, dense at some places and nobody at others.
 Keep everybody in one mesh on the graphics chip and [let it move them](../../Source/NightspanEditor/Walker.ush) through twelve pictures of a step and five of standing, because 170 people built anew for every picture would cost milliseconds.
 A step is as long as the body advances, so no sole slides.
+Give everybody within 20 m a real face with lids, lips, brows and a hairline, because at a red light the player looks right at them.
+Pull a hood around the face instead of over it, and never over a helmet.
 When it rains, unfold the umbrellas from the hand one after the other over four seconds, and pull up the hoods of all who carry none.
 
 ## Barricades
@@ -148,6 +155,7 @@ End each span with a visible bearing shelf, flush transverse joint and abutment 
 Sweep one bore per direction through the northern tunnel, allowing 10 m between walls for two 3.66 m lanes, 0.80 m inner strip, 0.98 m outer strip and 0.90 m raised walk.
 Widen the shell for any additional graph width and maintain 5 m vertical clearance above the highest pavement under every fixture.
 Join vertical walls to a shallow vaulted soffit, close the terrain cut with flared concrete wing walls and mask exterior light inside the lining.
+Face the hill around the mouths with cast concrete, ribbed every 8 m under a coping, because a photo of rock repeats at that size, and let rain wash dark tongues down from the top.
 Use pale tile on the lower 2 m, dark acoustic panels overhead and recessed service doors beside the walk.
 
 ## Under the raised roads
@@ -155,8 +163,21 @@ Use pale tile on the lower 2 m, dark acoustic panels overhead and recessed servi
 Give the ground under every viaduct a use that suits its district: parking, bus and trailer yards, markets, workshops in arches, sports and skate courts, sorting bays or planting.
 [Place each site](../../Source/Nightspan/Drive/NSPlaces.cpp) in the bay between two piers after everything else, so nothing that already stands moves.
 Keep it below the girders and off courses, crossings, garage doors and the run-up, flight and landing of every jump.
-Lay worn asphalt under the deck in the city and gravel in the harbor and on the hills, then lead a lane or a footpath from the site to the nearest street it can reach in a straight line.
+Lay worn asphalt under the deck in the city and gravel on the hills, let the concrete of the port run on below it, then lead a lane or a footpath from the site to the nearest street it can reach in a straight line.
 Paint murals on two thirds of the piers one can walk up to and a colored foot with a number on the others.
+
+## The islands of the race track and the airport
+
+Leave no flat lawn between the roads of the two islands: give every piece of ground a use that a driver understands at 100 mph, or plant it with an edge.
+Show the race track on a race weekend, with camps of motorhomes and tents, kart tracks, markets, shuttle buses, team trailers and car parks that are fullest next to the main stand.
+Line the airport's roads with hotels, rental lots, long stay parking, cargo halls, fuel tanks and a fire station, and its runways with a lit fence, a radar and approach lights.
+Keep the circles of the moored airships, the runway entrances and everything below the approach of runway 3 low or empty.
+Plan them in `outskirtsLots` with the same lots, yards and buildings as in the city, and let the free areas fill themselves from lists of uses.
+Keep the track with its run-off, the stand's promenade, the gates and the ground behind every ramp free.
+Pave from the sidewalk to every shop front and hotel, lay an asphalt lane along the doors of every hall, and let gravel ways end in ragged grass.
+Build motorhomes from the parts of the city's buses and trucks, because cars drive right past them.
+Draw only a few parked cars per row in full, because a full car park holds more triangles than a whole block of the city.
+From far away, draw buses and trailers as plain boxes.
 
 ## Lighting and distance budgets
 

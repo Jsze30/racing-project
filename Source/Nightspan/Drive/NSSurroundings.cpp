@@ -278,6 +278,7 @@ void Surroundings::solve(Site& site,int bx,int by,int bz) {
     std::array<std::array<V3,Rays>,8> directions;
     for (std::uint32_t i=0;i<8;++i) directions[i]=rays(std::uint32_t(site.passes)*8u+i);
     const float keep=float(std::min(site.passes,Smooth));
+    const float direct=bright(now.direct)*std::max(0.f,now.sun.z)/Pi*(1-now.lamps),sunny=direct/std::max(1e-6f,direct+bright(now.sky));
     std::array<int,Side*Side*Side> shut;
     int inside=0;
     for (int k=0;k<Side;++k) for (int j=0;j<Side;++j) for (int i=0;i<Side;++i) {
@@ -324,6 +325,8 @@ void Surroundings::solve(Site& site,int bx,int by,int bz) {
         point.share=lerp(point.share,sum.share/Rays,t);
         point.shut=lerp(point.shut,sum.shut/Rays,t);
         point.spread=lerp(point.spread,sum.spread/Rays,t);
+        if (sunny>.01f) trace(p,now.sun,220,open);
+        point.sun=lerp(point.sun,open ? 0.f : sunny,t);
     }
     // Points inside a wall take after the open ones next to them, so that none of its darkness leaks out.
     for (int n=0;n<inside;++n) {
@@ -338,10 +341,11 @@ void Surroundings::solve(Site& site,int bx,int by,int bz) {
             sum.shut+=point.shut;
             sum.share+=point.share;
             sum.spread+=point.spread;
+            sum.sun+=point.sun;
             ++count;
         }
         const float share=count ? 1.f/count : 0.f;
-        pointAt(x,y,z)={sum.bounce*share,sum.lean*share,sum.shut*share,sum.share*share,sum.spread*share};
+        pointAt(x,y,z)={sum.bounce*share,sum.lean*share,sum.shut*share,sum.share*share,sum.spread*share,sum.sun*share};
     }
     // What appears far out may do so at once.
     site.fading=moved ? 1 : Fade;
@@ -422,7 +426,6 @@ std::vector<Surroundings::Brick> Surroundings::work(V3 eye,const SkyLight& light
         brick.x=x;
         brick.y=y;
         brick.z=z;
-        brick.bounce=bounce;
         copy(x,y,z,brick.points);
         if (!site.shown) {
             site.fading=0;
@@ -432,7 +435,7 @@ std::vector<Surroundings::Brick> Surroundings::work(V3 eye,const SkyLight& light
         for (std::size_t i=0;i<brick.points.size();++i) {
             Point& at=(*site.shown)[i];
             const Point& to=brick.points[i];
-            brick.points[i]=at={lerp(at.bounce,to.bounce,t),lerp(at.lean,to.lean,t),lerp(at.shut,to.shut,t),lerp(at.share,to.share,t),lerp(at.spread,to.spread,t)};
+            brick.points[i]=at={lerp(at.bounce,to.bounce,t),lerp(at.lean,to.lean,t),lerp(at.shut,to.shut,t),lerp(at.share,to.share,t),lerp(at.spread,to.spread,t),lerp(at.sun,to.sun,t)};
         }
         if (!site.fading) site.shown.reset();
     }

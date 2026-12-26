@@ -40,12 +40,11 @@ template<class Point> void loft(Geo g,int sides,int stations,bool closed,Point p
 
 // A soft pool of light on the paving. It adds to whatever is there, wet or dry.
 void lightPool(Geo g,float radius,RGB color,float power,int sides) {
-    const Mat core{color,.5f,0,power,Surface::Spill},rim{color,.5f,0,0,Surface::Spill};
-    const auto c=g.vertex({0,0,.03f},Up,{},core);
+    const auto c=g.vertex({0,0,.03f},Up,{},glow(color,power));
     for (int i=0;i<=sides;++i) {
         const V2 d=dir(Tau*float(i)/float(sides));
-        g.vertex({d*(radius*.42f),.03f},Up,{},{color,.5f,0,power*.55f,Surface::Spill});
-        g.vertex({d*radius,.03f},Up,{},rim);
+        g.vertex({d*(radius*.42f),.03f},Up,{},glow(color,power*.55f));
+        g.vertex({d*radius,.03f},Up,{},glow(color,0));
         if (!i) continue;
         const auto v=c+std::uint32_t(2*i-1);
         g.face(c,v,v+2);
@@ -286,7 +285,7 @@ void hangar(Tile& out,int id,int detail) {
         g.box({x,-d-.1f,.5f*archAt(x)-.4f},{.3f,.26f,archAt(x)-.8f},shellWhite);
         if (detail) continue;
         g.box({x+5,-d-.2f,6.4f},{.5f,.4f,.24f},dark);
-        g.quad({x+4.6f,-d-.04f,6.3f},{x+3.8f,-d-.04f,.5f},{x+6.2f,-d-.04f,.5f},{x+5.4f,-d-.04f,6.3f},{0xffd9a8,.5f,0,.14f,Surface::Spill});
+        g.quad({x+4.6f,-d-.04f,6.3f},{x+3.8f,-d-.04f,.5f},{x+6.2f,-d-.04f,.5f},{x+5.4f,-d-.04f,6.3f},glow(0xffd9a8,.14f));
     }
     for (float x=-door+5;x<door;x+=5) g.box({x,d-.42f,.5f*(head+archAt(x))},{.16f,.2f,archAt(x)-head},frame);
     g.box({0,d-.42f,head+4.2f},{2*door,.2f,.16f},frame);
@@ -748,21 +747,6 @@ void runwayLights(Tile& out,const Cell& cell,int detail) {
     }
 }
 
-void container(Geo g,float length,RGB color,int detail) {
-    const Mat paint{color,.48f,.3f,.02f,Surface::Metal};
-    g.box({0,0,1.3f},{length,2.44f,2.55f},paint);
-    if (detail) return;
-    const Mat rim{tint(color,.6f),.5f,.35f,0,Surface::Metal};
-    for (float s:{-1.f,1.f}) {
-        for (float z:{.12f,2.5f}) g.box({0,s*1.22f,z},{length,.12f,.18f},rim);
-        for (float x:{-1.f,1.f}) g.box({x*(length*.5f-.06f),s*1.18f,1.3f},{.18f,.18f,2.56f},rim);
-        const int n=int(length/1.3f);
-        for (int i=1;i<n;++i) g.box({-length*.5f+length*float(i)/float(n),s*1.225f,1.3f},{.5f,.05f,2.2f},paint);
-        g.box({length*.5f+.03f,s*.35f,1.3f},{.05f,.05f,2.3f},frame);
-    }
-    g.text({length*.18f,-1.27f,1.95f},North,Up,"SKYPORT CARGO",.42f,{0xe8e8e2,.6f});
-}
-
 // Vans share the bodies of the city's traffic, in Skyport colours.
 void van(Geo g,int detail) {
     if (g.fixture({4.8f,1.9f},2.1f) || g.mesh.fixturesOnly()) return;
@@ -872,7 +856,7 @@ void freightYard(Tile& out,const Cell& cell,int detail) {
         Geo g=at(out,p);
         if (g.fixture({length,2.44f},2.6f*float(stack)) || g.mesh.fixturesOnly()) continue;
         for (int k=0;k<stack;++k)
-            container(g.local({(k ? .12f : 0.f)*float(int(seed>>(8+k))%3-1),0,2.6f*float(k)}),length,paints[(seed>>(4+3*k))%6],detail);
+            container(g.local({(k ? .12f : 0.f)*float(int(seed>>(8+k))%3-1),0,2.6f*float(k)},seed>>(12+k)&1 ? Pi : 0),length,paints[(seed>>(4+3*k))%6],31,{},"SKYPORT CARGO",mixBits(seed+unsigned(k)),detail);
     }
 }
 

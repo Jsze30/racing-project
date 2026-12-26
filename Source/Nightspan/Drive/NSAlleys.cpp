@@ -526,7 +526,7 @@ void glowOn(Geo g,const City& city,std::span<const V2> along,std::span<const V2>
     for (const V2& a:along) for (const V2& b:across) {
         const V2 p{a.x,b.x};
         const float z=city.landHeight(g.frame.point({p,0}).xy())-g.frame.origin.z+.03f;
-        const auto i=g.vertex({p,z},Up,{},{color,.5f,0,a.y*b.y,Surface::Spill});
+        const auto i=g.vertex({p,z},Up,{},glow(color,a.y*b.y));
         if (&a==&along.front() || &b==&across.front()) continue;
         g.face(i-row-1,i-1,i);
         g.face(i-row-1,i,i-row);

@@ -1,4 +1,6 @@
 #include "NSMesh.h"
+#include "NSSkyport.h"
+#include "NSSpeedway.h"
 
 // What fills an open place of 16 m and more, inside a block or on open land.
 // Nothing here adds a real lamp, those belong to the streets. A place paints
@@ -35,9 +37,11 @@ Look lookOf(Zone zone) {
     case Zone::Kiln: return {0x918d81,0xbc5c28,0xffb45e,0x8d9054};
     case Zone::Northline: return {0xa39a98,0x826486,0xc9a4ff,0x6f9a5c};
     case Zone::Highbank: return {0xb4b1a4,0x3f6b52,0xffe2a6,0x5c8f58};
+    case Zone::Speedway: return {0xa9a59b,0xb8402f,0xffd9a0,0x5f8a50};
     default: return {0xb9b09f,0x325349,0xffda96,0x5f8f5c};
     }
 }
+constexpr std::array<int,4> HotelRoom{13,2,4,7};
 
 // A rectangle on the land with its own axes. Corners are turned so that the
 // lanes always pass their -X and -Y sides.
@@ -230,10 +234,23 @@ void crates(Geo g,Mat wood,int high,int detail) {
     if (g.fixture({.66f,.50f},.34f*float(high),{},Fixture::Reel) || detail) return;
     for (int i=0;i<high;++i) {
         Geo box=g.local({0,0,.34f*float(i)},i%2 ? .16f : -.07f);
-        box.box({0,0,.16f},{.62f,.46f,.31f},wood);
-        facePanel(box,{.314f,0,.17f},.40f,.05f,dark);
+        // Three slats to a side between posts, dark behind them.
+        box.box({0,0,.15f},{.57f,.41f,.27f},{tint(wood.color,.34f),.9f});
+        for (int s=0;s<4;++s) {
+            Geo side=box.local({},Pi*.5f*float(s));
+            const float out=s%2 ? .23f : .31f,wide=s%2 ? .62f : .46f;
+            for (float z:{.055f,.155f,.255f}) facePanel(side,{out,0,z},wide,.078f,{tint(wood.color,.90f+.10f*float((s+i+int(z*10))%3)),wood.rough});
+        }
+        for (float x:{-.29f,.29f}) for (float y:{-.21f,.21f}) box.box({x,y,.155f},{.036f,.036f,.31f},wood);
     }
-    g.cone({0,0,.34f*float(high)-.04f},{0,0,.34f*float(high)+.10f},.24f,.12f,{0xd98a2e,.6f,0,.10f},6,false);
+    // Fruit on top, one row across the other.
+    const RGB fruit=high%2 ? 0xd98a2e : 0xb8402f;
+    for (int i=0;i<8;++i) {
+        const V3 p{i<6 ? -.19f+.19f*float(i%3) : -.09f+.18f*float(i-6),i<6 ? -.095f+.19f*float(i/3) : 0.f,.34f*float(high)-(i<6 ? .02f : -.09f)};
+        const Mat peel{tint(fruit,.86f+.09f*float(i*5%4)),.5f,0,.06f};
+        g.cone(p,p+Up*.055f,.092f,.075f,peel,6,false);
+        g.cone(p+Up*.055f,p+Up*.098f,.075f,0,peel,6,false);
+    }
 }
 
 // A table with stools, and a parasol when it has a color.
@@ -792,7 +809,7 @@ void market(const Plot& p,const Lot& lot,const Look& k,Rng rng) {
             }
         }
     }
-    gate(p,{p.h.x-.7f,0},0,k,"NIGHT MARKET");
+    gate(p,{p.h.x-.7f,0},0,k,lot.zone==Zone::Speedway ? "RACE MARKET" : "NIGHT MARKET");
 }
 
 // ---- Water and light art ----
@@ -987,13 +1004,6 @@ void terrace(const Plot& p,Zone zone,const Look& k,Rng rng) {
 
 // ---- Container yard ----
 
-// The folds of a freight box, painted on its long sides and on the end without doors.
-void ribs(Geo g,RGB color,bool sides=true) {
-    const Mat fold{tint(color,.74f),.46f,.38f,0,Surface::Metal};
-    for (int i=0;i<4;++i) facePanel(g.local({},Pi),{3.04f,-.78f+.52f*float(i),1.328f},.15f,2.16f,fold);
-    if (sides) for (float s:{-1.f,1.f}) for (int i=0;i<11;++i) facePanel(g.local({},s*Pi*.5f),{1.23f,-2.6f+.52f*float(i),1.328f},.13f,2.16f,fold);
-}
-
 void gantryCrane(const Plot& p,float x,RGB box) { // Spans the place along Y and leaves both lanes free.
     const float half=p.h.y-1.1f,height=12.5f;
     for (float s:{-1.f,1.f}) for (float e:{-1.f,1.f}) p.at({x+e*2.1f,s*half}).fixture({.8f,.8f},height);
@@ -1018,9 +1028,9 @@ void gantryCrane(const Plot& p,float x,RGB box) { // Spans the place along Y and
     g.box({0,y,height+.7f},{2.3f,2.2f,.7f},frameMetal);
     g.box({0,y,height-drop},{1.9f,5.2f,.26f},crane);
     Geo load=g.local({0,y,height-drop-2.9f},Pi*.5f);
-    load.box({0,0,1.3f},{6.06f,2.44f,2.59f},{box,.46f,.32f,.06f,Surface::Metal});
+    load.box({0,0,.04f},{5.9f,2.36f,.06f},dark); // Its floor, seen from the lane.
+    container(load,6.06f,box,31,{.05f,.05f},{},mixBits(box),p.detail);
     if (p.detail) return;
-    ribs(load,box);
     for (float a:{-1.f,1.f}) for (float b:{-2.4f,2.4f}) g.beam({a*.8f,y+b*.4f,height},{a*.8f,y+b,height-drop},.03f,.03f,dark);
     for (float s:{-1.f,1.f}) facePanel(g.local({},s>0 ? 0 : Pi),{1.f,0,height-.1f},half*1.5f,.10f,lit(0xffd07a,2.2f));
     g.text({.98f,-half*.45f,height+.02f},{0,-1,0},Up,"RIMEHOOK",.62f,{0x1b2429,.5f});
@@ -1063,17 +1073,13 @@ void containerYard(const Plot& p,const Look& k,Rng rng) {
                 if (row==rows-1 && column==columns-1 && i<3) block(g,{},{6.06f,std::min(width-1,5.6f),2.59f*float(high)},{color,.46f,.32f,.065f,Surface::Metal});
                 continue;
             }
-            // All folds and doors only on the boxes along the lanes and the street.
-            const bool seen=!row || !column || row==rows-1 || column==columns-1;
-            freightBox(g,yaw>Pi*.75f ? -1.f : 1.f,color,cold && seen,p.detail ? 1+(row+column)%2 : !seen);
+            const bool seen=!row || !column || row==rows-1 || column==columns-1; // From the lanes and the street.
+            freightBox(g,yaw>Pi*.75f ? -1.f : 1.f,color,cold && seen,p.detail);
             if (high>1) g.local({0,0,2.59f}).fixture({6.06f,2.44f},2.59f*float(high-1));
             if (g.mesh.fixturesOnly()) continue;
-            if (!p.detail) ribs(g,color,!seen);
             for (int level=1;level<high;++level) {
                 Geo up=g.local({0,0,2.59f*float(level)});
-                const RGB tone=paints[level==1 ? second : level==2 ? third : top];
-                freightBox(up,1,tone,false,std::min(2,p.detail+1));
-                if (!p.detail && (seen || level==high-1)) ribs(up,tone);
+                freightBox(up,1,paints[level==1 ? second : level==2 ? third : top],false,p.detail);
             }
             if (p.near()) outline(across ? c.part(at,{1.36f,3.17f}) : c.part(at,{3.17f,1.36f}),{},across ? V2{1.36f,3.17f} : V2{3.17f,1.36f},.09f,yellow,.012f);
         }
@@ -1681,7 +1687,7 @@ void skatePark(const Plot& p,const Look& k,Rng rng) {
 
 // Buses rest on both sides of a lane, as their drivers left them.
 void busYard(const Plot& p,const Look& k,Rng rng) {
-    ground(p,k,{0x666b6e,.5f,0,0,Surface::Asphalt},false);
+    ground(p,k,{0x8c8f94,.5f,0,0,Surface::Asphalt},false);
     const bool both=p.h.y>=12.4f;
     const float room=p.h.x-Lane*.5f,nose=both ? p.h.y-8.9f : p.h.y-8.7f;
     const int bays=int(room/3.6f);
@@ -1697,13 +1703,32 @@ void busYard(const Plot& p,const Look& k,Rng rng) {
             const bool back=(seed>>12)%3==0;
             const float stop=nose+.07f*float((seed>>16)%8);
             Geo bus=p.at({x+e*pitch*.5f,s*(back ? stop+8.2f : stop)},(back ? s : -s)*Pi*.5f);
-            if (!bus.fixture({8.2f,2.5f},seed&2 ? 4.25f : 3.05f,{-4.1f,0,0})) nightBus(bus,seed,p.detail);
+            if (!bus.fixture({8.2f,2.5f},seed&2 ? 4.25f : 3.05f,{-4.1f,0,0})) nightBus(bus,seed,p.detail>=2 ? 3 : p.detail);
         }
         for (float e:{-1.f,1.f}) p.glow({e*room*.6f,s*(nose-2)},6.5f,0xffe6bd,.55f,5);
         globe(p,{-Lane*.5f+.5f,s*(p.h.y-.6f)},k.glow,4.2f);
         globe(p,{Lane*.5f-.5f,s*(p.h.y-.6f)},k.glow,4.2f);
     }
     if (!both) for (float e:{-1.f,1.f}) collectionBin(p.at({e*(p.h.x-1.4f),-p.h.y+.7f},Pi*.5f),k.paint,p.detail ? 2 : 0);
+}
+
+// Pressed layers, a little uneven, held by three straps.
+void bale(Geo g,V3 size,Mat stock,Rng& rng) {
+    block(g,{},size,stock);
+    const Mat deep{tint(stock.color,.62f),stock.rough,0,stock.glow}, pale{tint(stock.color,1.22f),stock.rough,0,stock.glow};
+    for (int i=0;i<4;++i) {
+        Geo face=g.local({},Pi*.5f*float(i));
+        const float out=.5f*(i%2 ? size.y : size.x),wide=i%2 ? size.x : size.y;
+        for (int k=0;k<5;++k) {
+            const float run=wide*rng.range(.35f,.9f);
+            facePanel(face,{out+.004f,(wide-run)*rng.range(-.5f,.5f),size.z*(.12f+.19f*float(k))+rng.range(-.03f,.03f)},run,rng.range(.014f,.04f),k%3==1 ? pale : deep);
+        }
+        if (i%2) for (float x:{-.33f,0.f,.33f}) facePanel(face,{out+.010f,x*size.x,.5f*size.z},.028f,size.z,dark);
+    }
+    for (float x:{-.33f,0.f,.33f}) {
+        const float a=x*size.x-.014f,b=a+.028f,y=.5f*size.y+.010f,z=size.z+.008f;
+        g.quad({a,-y,z},{b,-y,z},{b,y,z},{a,y,z},dark);
+    }
 }
 
 // Everything sorted into bays between walls of concrete blocks.
@@ -1739,7 +1764,7 @@ void sortingYard(const Plot& p,const Look& k,Rng rng) {
             }
             for (int z=0;z<high;++z) for (int x=0;x<nx;++x) for (int y=0;y<2-(z==high-1 && z ? 1 : 0);++y) {
                 const Mat one{tint(stock.color,r.range(.8f,1.12f)),stock.rough,0,stock.glow};
-                block(pile.local({1.25f*(float(x)+.5f-.5f*float(nx)),reach*(.26f-.52f*float(y)),.95f*float(z)},r.range(-.05f,.05f)),{},{1.15f,reach*.48f,.9f},one);
+                bale(pile.local({1.25f*(float(x)+.5f-.5f*float(nx)),reach*(.26f-.52f*float(y)),.95f*float(z)},r.range(-.05f,.05f)),{1.15f,reach*.48f,.9f},one,r);
             }
         }
         // An open skip where the bays leave room for it.
@@ -1863,7 +1888,7 @@ void carPark(const Plot& whole,Zone zone,const Look& k,Rng rng) {
     const float module=p.h.y*2/float(modules);
     const float bay=std::clamp((module-Lane)*.5f,4.75f,5.3f),verge=std::max(0.f,module*.5f-Lane*.5f-bay);
     const Mat stripe=industrial ? yellow : paint;
-    ground(p,k,{0x74787a,.46f,0,0,Surface::Asphalt},false);
+    ground(p,k,{0x989690,.46f,0,0,Surface::Asphalt},false);
     const float ends=1.7f,span=p.h.x-Lane*.5f-ends; // One half row, between the crossing and the island at its end.
     const int bays=std::max(1,int(span/2.75f));
     const float pitch=span/float(bays);
@@ -1885,7 +1910,7 @@ void carPark(const Plot& whole,Zone zone,const Look& k,Rng rng) {
             const float front=aisle+s*Lane*.5f,head=front+s*bay; // Bays run from front to head.
             const float x0=e>0 ? Lane*.5f : -Lane*.5f-span,x1=x0+span;
             const bool roof=!p.covered() && (row==covered || (modules>1 && row==(covered+modules*2+1)%(modules*4))),ev=row==covered || row==charging;
-            const int busy=22+r.index(42);
+            const int busy=(zone==Zone::Speedway || zone==Zone::Skyport ? 58 : 22)+r.index(42); // Everybody comes for the race.
             ++row;
             if (p.detail>=2 && !roof && e>0) { // A band of roofs stands for the cars.
                 const float reach=p.h.x-ends-.6f;
@@ -1909,7 +1934,8 @@ void carPark(const Plot& whole,Zone zone,const Look& k,Rng rng) {
                 // Long ones only where the bay holds them, so that nothing reaches into the aisle.
                 if (2*car.halfLength()>bay-.46f) car.style=0;
                 if (p.detail>=2) continue;
-                parkedCar(p.tilted({x+slip,head-s*(.42f+car.halfLength())},yaw+turn),p.city,car,p.detail ? (parked%3 ? 2 : 1) : 0,industrial);
+                parkedCar(p.tilted({x+slip,head-s*(.42f+car.halfLength())},yaw+turn),p.city,car,p.detail ? (parked%3 ? 2 : 1) : 0,industrial,
+                          (zone==Zone::Speedway || zone==Zone::Skyport) && parked%6);
             }
             if (ev) for (int i=0;i<bays;i+=2) chargePoint(p.tilted({x0+pitch*float(i+1)-(i+1==bays ? .4f : 0),head-s*.2f},-s*Pi*.5f),p.city,p.detail ? 2 : 0,0,false);
             if (roof) canopy(p,x0,x1,head,s,k);
@@ -1947,7 +1973,614 @@ void carPark(const Plot& whole,Zone zone,const Look& k,Rng rng) {
     }
 }
 
-enum class Kind : std::uint8_t {Garden,Sports,Market,Basins,Terrace,Containers,Scrap,Playground,Allotments,Workshops,Skate,Buses,Sorting,Shade,Path}; // The last six only under a viaduct.
+// ---- The islands of the race track and the airport ----
+
+// Two campaigns side by side on a steel frame, for the traffic of both ways. Read from +X and -X.
+void billboard(Geo g,int ad,int detail) {
+    constexpr float w=6.6f,h=6.4f,foot=3.4f;
+    for (float s:{-1.f,1.f}) g.local({0,s*2.4f,0}).fixture({.4f,.4f},foot+h);
+    if (g.mesh.fixturesOnly()) return;
+    g.box({0,0,foot+.5f*h},{.5f,w+.3f,h+.3f},dark);
+    for (float s:{-1.f,1.f}) {
+        Geo face=g.local({0,0,foot+.5f*h},s>0 ? 0 : Pi);
+        for (int i=0;i<2;++i) face.poster({.27f,(float(i)-.5f)*w*.5f,0},{0,-1,0},(ad+3*i+(s>0 ? 0 : 5))%8,w*.5f-.06f,h,4.2f);
+        if (detail>=2) continue;
+        g.beam({0,s*2.4f,0},{0,s*2.4f,foot},.34f,.34f,frameMetal);
+        facePanel(face,{.28f,0,-.5f*h-.1f},w,.08f,lit(0xffe6c0,2.4f));
+        if (!detail) for (float y:{-2.2f,0.f,2.2f}) face.beam({.2f,y,.5f*h+.1f},{1.3f,y,.5f*h+.5f},.06f,.06f,frameMetal);
+    }
+}
+
+// A name on two posts, high enough to find from the street. Read from +X and -X.
+void roadSign(Geo g,std::string_view name,std::string_view below,RGB color,float height,int detail) {
+    const float letters=1.5f,w=.62f*letters*float(name.size())+1.2f,z=height-1.4f;
+    for (float s:{-1.f,1.f}) g.local({0,s*w*.3f,0}).fixture({.3f,.3f},height);
+    if (g.mesh.fixturesOnly()) return;
+    const Mat neon=lit(color,3.4f);
+    g.box({0,0,z},{.5f,w,2.4f},dark);
+    for (float s:{-1.f,1.f}) {
+        Geo face=g.local({},s>0 ? 0 : Pi);
+        face.text({.27f,0,z-.04f},{0,-1,0},Up,name,letters,neon,.62f);
+        if (detail>=2) continue;
+        g.beam({0,s*w*.3f,0},{0,s*w*.3f,height+.5f},.26f,.26f,frameMetal);
+        for (float e:{-1.f,1.f}) {
+            facePanel(face,{.27f,0,z+e*1.12f},w-.16f,.08f,lit(0xffe2a8,2.6f));
+            facePanel(face,{.27f,e*(.5f*w-.08f),z},.08f,2.3f,lit(0xffe2a8,2.6f));
+        }
+        if (below.empty()) continue;
+        g.box({0,0,z-2.f},{.34f,w*.72f,.95f},dark);
+        face.text({.18f,0,z-2.02f},{0,-1,0},Up,below,std::min(.6f,(w*.72f-.4f)/(.62f*float(below.size()))),lit(0xffe2a8,2.4f),.62f);
+    }
+}
+
+void flag(Geo g,float height,RGB color,int detail) {
+    if (g.fixture({.16f,.16f},height) || detail>=2) return;
+    g.cone({},{0,0,height},.06f,.03f,brushed,detail ? 3 : 5,false);
+    const Mat cloth{color,.8f,0,.14f},pale{mixColor(color,0xffffff,.8f),.8f,0,.14f};
+    V3 last{.03f,0,height-.1f};
+    const int waves=detail ? 1 : 3;
+    for (int i=1;i<=waves;++i) {
+        const float t=float(i)/float(waves);
+        const V3 next{1.7f*t,waves>1 ? .13f*std::sin(4.4f*t) : 0,height-.1f-.16f*t};
+        for (int band=0;band<2;++band) {
+            const V3 a=last-Up*(.52f*float(band)),b=next-Up*(.52f*float(band)),down=Up*.52f;
+            const Mat& m=band ? pale : cloth;
+            g.quad(a-down,b-down,b,a,m);
+            g.quad(b-down,a-down,a,b,m);
+        }
+        last=next;
+    }
+}
+
+// A motorhome with its awning out on the +Y side.
+void parkedHome(Geo g,RGB color,unsigned seed,int detail) {
+    constexpr float w=2.3f,top=2.95f;
+    if (g.fixture({7.2f,w},top)) return;
+    if (!g.mesh.loose) motorhome(g,color,seed,detail);
+    g.roof({-.9f,.5f*w+1.2f,2.5f},{3.2f,2.4f,.2f});
+    if (detail>=2) return;
+    const Mat stripe{color,.8f,0,.16f},pale{0xf1ead8,.8f,0,.16f};
+    const int bands=detail ? 1 : 6;
+    for (int i=0;i<bands;++i) {
+        const float a=-2.5f+3.2f*float(i)/float(bands),b=a+3.2f/float(bands);
+        const Mat& m=i%2 ? pale : stripe;
+        g.quad({a,.5f*w,2.72f},{b,.5f*w,2.72f},{b,.5f*w+2.4f,2.3f},{a,.5f*w+2.4f,2.3f},m);
+        g.quad({b,.5f*w,2.70f},{a,.5f*w,2.70f},{a,.5f*w+2.4f,2.28f},{b,.5f*w+2.4f,2.28f},m);
+    }
+    if (detail) return;
+    for (float x:{-2.45f,.65f}) g.tube({x,.5f*w+2.36f,0},{x,.5f*w+2.36f,2.3f},.025f,brushed,4,false);
+    g.box({-.9f,.5f*w+.05f,2.62f},{2.4f,.05f,.05f},lit(0xffe0ac,3.4f));
+}
+
+void tent(Geo g,RGB color,float glow,int detail) { // The door looks towards +X.
+    if (g.fixture({2.2f,2.2f},1.4f,{},Fixture::Bench) || detail>=2) return;
+    const Mat cloth{color,.8f,0,glow},door{mixColor(color,0xffe3b0,.55f),.8f,0,glow*2.2f};
+    const int sides=detail ? 4 : 8;
+    g.cone({0,0,-.02f},{0,0,.72f},1.3f,1.04f,cloth,sides,false);
+    g.cone({0,0,.72f},{0,0,1.42f},1.04f,.10f,cloth,sides,false);
+    if (detail) return;
+    Geo flap=g.local({1.02f,0,.5f},0,.20f);
+    facePanel(flap,{.17f,0,0},.8f,.98f,door);
+    for (int i=0;i<4;++i) {
+        const V2 d=dir(Tau*(float(i)+.5f)/4);
+        g.beam({d*1.1f,.7f},{d*1.95f,0},.02f,.02f,brushed);
+    }
+}
+
+void foldingChair(Geo g,RGB color) { // Faces +X.
+    const Mat cloth{color,.8f,0,.10f};
+    g.quad({-.24f,-.26f,.40f},{.24f,-.26f,.46f},{.24f,.26f,.46f},{-.24f,.26f,.40f},cloth);
+    for (float s:{-1.f,1.f}) { // The back shows from both sides.
+        const float y=s*.26f;
+        g.quad({-.24f,-y,.42f},{-.24f,y,.42f},{-.42f,y,.98f},{-.42f,-y,.98f},cloth);
+        g.beam({-.34f,y,0},{.26f,y,.6f},.03f,.03f,brushed);
+        g.beam({.26f,y,0},{-.42f,y,1.f},.03f,.03f,brushed);
+    }
+}
+
+// Folding chairs around a grill. All of it goes over together.
+void grillParty(const Plot& p,V2 at,RGB color,Rng rng) {
+    Geo g=p.at(at,rng.range(0,Tau));
+    if (g.fixture({1.9f,1.9f},.9f,{},Fixture::Bench) || p.detail) return;
+    if (!g.mesh.loose) p.glow(at,2.6f,0xff9a4a,.8f,1.6f);
+    for (int i=0;i<4;++i) if (i!=int(rng.index(5))) foldingChair(g.local({dir(Tau*float(i)/4)*1.15f,0},Tau*float(i)/4+Pi+rng.range(-.3f,.3f)),i%2 ? color : 0x35505e);
+    for (int i=0;i<3;++i) g.beam({dir(Tau*float(i)/3)*.30f,0},{dir(Tau*float(i)/3)*.10f,.66f},.03f,.03f,dark);
+    g.cone({0,0,.55f},{0,0,.78f},.14f,.34f,dark,9,false);
+    g.cone({0,0,.76f},{0,0,.77f},.32f,0,lit(0xff5a1c,2.2f),9,false);
+}
+
+// Where the fans live for the weekend: motorhomes, vans and tents on a mown field, with gravel ways between them.
+void camp(const Plot& p,const Look& k,bool infield,Rng rng) { // Inside the oval everybody watches from the roof.
+    const Mat gravel{0x857a68,.92f,0,0,Surface::Rock};
+    constexpr RGB colors[]{0xb8231f,0x2456a8,0xd08a22,0x168a86,0x5b3a96,0x3f7a48,0xc9402f,0xe0b030};
+    const Mat meadow{0x55683f,.88f,0,0,Surface::Rock};
+    ground(p,k,meadow,false);
+    p.lay({},{2*p.h.x,Lane},gravel,p.detail>=2 ? .03f : .012f);
+    p.lay({},{Lane,2*p.h.y},gravel,p.detail>=2 ? .03f : .013f);
+    Rng ragged=rng;
+    if (p.near()) for (int i=0;i<8;++i) { // Grass grows into them, here a little and there up to the ruts.
+        const Plot arm{p.g.local({},float(i/2)*Pi*.5f),p.city,i/2%2 ? V2{p.h.y,p.h.x} : p.h,p.detail,p.lamps};
+        const float side=i%2 ? 1.f : -1.f,from=Lane*.5f,step=1.6f;
+        const int steps=int((arm.h.x-from)/step);
+        std::uint32_t last=0;
+        for (int n=0;n<=steps;++n) {
+            const float x=from+(arm.h.x-from)*float(n)/float(steps),deep=n ? ragged.range(.15f,1.f) : 0;
+            Geo land=arm.g;
+            const auto corner=[&](float y,const Mat& m) {return land.vertex(arm.on({x,side*y},.016f),Up,V2{x,side*y}*.5f,m);};
+            const auto first=corner(from+.05f,meadow);
+            corner(from-deep,gravel);
+            if (n && side>0) {land.face(last,last+1,first+1); land.face(last,first+1,first);}
+            else if (n) {land.face(last,first+1,last+1); land.face(last,first,first+1);}
+            last=first;
+        }
+    }
+    int number=0;
+    for (int i=0;i<4;++i) {
+        const Plot c=p.corner(i);
+        Rng r{rng.next()};
+        const V2 s=c.h*2;
+        const int nx=std::max(1,int(s.x/10.4f)),ny=std::max(1,int((s.y-1)/8.6f));
+        const V2 pitch{s.x/float(nx),(s.y-1)/float(ny)};
+        for (int y=0;y<ny;++y) for (int x=0;x<nx;++x) {
+            const V2 at=-c.h+V2{(float(x)+.5f)*pitch.x,(float(y)+.5f)*pitch.y};
+            const int pick=r.index(100);
+            const RGB color=colors[r.index(8)],other=colors[r.index(8)];
+            const bool turn=r.index(2);
+            Rng own{r.next()};
+            ++number;
+            const V2 seat=at+V2{turn ? .6f : -.6f,turn ? -3.f : 3.f};
+            if (pick<46) {
+                const V2 park=at-V2{0,turn ? -.9f : .9f};
+                Geo home=c.at(park+V2{own.range(-.6f,.6f),0},(turn ? Pi : 0)+own.range(-.05f,.05f));
+                parkedHome(home,color,own.next(),p.detail);
+                if ((infield || own.index(4)==0) && p.draws() && p.detail<2) {
+                    for (float e:{-1.f,1.f}) home.box({-.8f,e*1.05f,3.75f},{5.2f,.05f,.06f},brushed);
+                    for (int j=0;j<4;++j) home.box({-3.4f+1.73f*float(j),j%2 ? 1.05f : -1.05f,3.35f},{.05f,.05f,.8f},brushed);
+                    for (int j=0;j<(p.detail ? 2 : 4);++j) {
+                        const unsigned v=own.next();
+                        traveller(home.local({-2.9f+1.35f*float(j)+own.range(-.3f,.3f),own.range(-.6f,.6f),2.96f},own.range(0,Tau)),v,p.detail>0);
+                    }
+                }
+                if (own.index(3)) grillParty(c,seat+V2{0,turn ? -.3f : .3f},other,Rng{own.next()});
+                else tableSet(c.at(seat),{0xb98a5a,.6f},0,k.glow,p.detail);
+            } else if (pick<66) {
+                TrafficCar car;
+                car.style=own.index(3) ? 1 : 3;
+                car.color=tint(color,.8f);
+                if (p.detail<2) parkedCar(c.tilted(at-V2{2.2f,0},Pi*.5f+own.range(-.08f,.08f)),p.city,car,p.detail);
+                tent(c.at(at+V2{1.9f,1.5f},own.range(0,Tau)),other,.16f,p.detail);
+                if (own.index(2)) tent(c.at(at+V2{1.7f,-1.7f},own.range(0,Tau)),color,.10f,p.detail);
+            } else if (pick<86) {
+                tent(c.at(at+V2{-2.8f,own.range(-1.f,1.f)},own.range(-.6f,.6f)),color,.18f,p.detail);
+                tent(c.at(at+V2{2.8f,own.range(-1.f,1.f)},Pi+own.range(-.6f,.6f)),other,.12f,p.detail);
+                grillParty(c,at,color,Rng{own.next()});
+            } else {
+                // A pavilion with long tables.
+                Geo roof=c.at(at);
+                for (V2 q:{V2{2.4f,2.4f},V2{-2.4f,2.4f},V2{-2.4f,-2.4f},V2{2.4f,-2.4f}}) post(c.at(at+q),2.5f,brushed,p.detail,.05f);
+                roof.roof({0,0,2.9f},{5.2f,5.2f,.8f});
+                if (p.draws()) {
+                    Geo cloth=roof.local({},Pi*.25f);
+                    cloth.cone({0,0,2.5f},{0,0,3.9f},3.6f,.12f,{color,.8f,0,.16f},4,false);
+                    if (p.near()) cloth.cone({0,0,2.18f},{0,0,2.5f},3.6f,3.6f,{0xf1ead8,.8f,0,.16f},4,false);
+                    c.glow(at,3.2f,0xffcf8a,.9f,2.3f);
+                    constexpr std::string_view names[]{"MEDICAL","GRILL","BEER TENT","INFO","SHOWERS"};
+                    const std::string_view name=names[own.index(5)];
+                    if (p.detail<2) for (float e:{-1.f,1.f}) {
+                        Geo banner=roof.local({},e*Pi*.5f);
+                        facePanel(banner,{2.56f,0,2.75f},4.6f,.62f,{color,.6f,0,.12f});
+                        if (!p.detail) banner.text({2.58f,0,2.74f},{0,-1,0},Up,name,.46f,lit(0xfff1d8,1.6f),.62f);
+                    }
+                }
+                for (float e:{-1.2f,1.2f}) tableSet(c.at(at+V2{e,own.range(-.6f,.6f)}),{0xb98a5a,.6f},0,k.glow,p.detail);
+            }
+            if (number%5==0) flag(c.at(at+V2{pitch.x*.5f-.5f,pitch.y*.5f-.6f},own.range(-.4f,.4f)),own.range(6.f,8.5f),other,p.detail);
+            if (p.near()) for (int j=own.index(3);j--;) {
+                const unsigned v=own.next();
+                traveller(c.at(seat+V2{own.range(-2.6f,2.6f),own.range(-.7f,1.1f)},own.range(0,Tau)),v,false);
+            }
+        }
+        // A hedge or the crowd's fence closes the field, and bins stand at the corner of the ways.
+        const auto edge=[&](V2 a,V2 b) {
+            if (infield) fence(c,a,b,1.5f,{0xd9d9d2,.5f,.1f,.10f});
+            else hedge(c,a,b,k.leaf,1.2f);
+        };
+        edge({-c.h.x+.6f,c.h.y-.4f},{c.h.x-.6f,c.h.y-.4f});
+        edge({c.h.x-.4f,-c.h.y+.6f},{c.h.x-.4f,c.h.y-1.2f});
+        collectionBin(c.at({-c.h.x+.5f,-c.h.y+.5f},Pi*1.25f),k.paint,p.detail ? 2 : 0);
+    }
+    // Bulbs along and across the ways.
+    for (int i=0;i<4;++i) {
+        const Plot arm{p.g.local({},float(i)*Pi*.5f),p.city,i%2 ? V2{p.h.y,p.h.x} : p.h,p.detail,p.lamps};
+        const int spans=std::max(2,int((arm.h.x-Lane*.5f)/9)+1);
+        const auto along=[&](int j) {return Lane*.5f+.8f+(arm.h.x-Lane*.5f-1.6f)*float(j)/float(spans-1);};
+        for (int j=0;j<spans;++j) {
+            const V2 a{along(j),(j%2 ? 1.f : -1.f)*(Lane*.5f+.2f)};
+            post(arm.at(a),4.6f,frameMetal,p.detail,.06f);
+            if (p.draws() && j%2==0) arm.glow({a.x,0},5.5f,0xffd08a,.7f,4.2f);
+            if (j) lights(arm.g,arm.on({along(j-1),-a.y},4.5f),arm.on(a,4.5f),.5f,7,false,0xffd08a,p.detail);
+        }
+    }
+    if (std::min(p.h.x,p.h.y)>=15) floodlight(p.at({Lane*.5f+.5f,-Lane*.5f-.5f},rng.range(0,Tau)),11,p.detail);
+}
+
+// A kart track with a pit hut. The way round is one smooth loop through these corners.
+void karts(const Plot& whole,const Look& k,Rng rng) {
+    const Plot p=whole.h.y>whole.h.x ? whole.turned() : whole;
+    constexpr V2 corners[]{{-.86f,-.80f},{.30f,-.80f},{.44f,-.18f},{.62f,-.80f},{.90f,-.70f},{.88f,.52f},{.56f,.78f},{.34f,.18f},{.02f,.16f},
+                           {-.08f,.78f},{-.42f,.80f},{-.52f,.10f},{-.70f,.16f},{-.74f,.78f},{-.92f,.60f}};
+    std::vector<V2> line_(std::begin(corners),std::end(corners));
+    for (V2& q:line_) q={q.x*(p.h.x-4.5f),q.y*(p.h.y-4.5f)};
+    for (int pass=0;pass<(p.detail>=2 ? 1 : 3);++pass) { // Cut every corner in turn.
+        std::vector<V2> next;
+        for (std::size_t i=0;i<line_.size();++i) {
+            const V2 a=line_[i],b=line_[(i+1)%line_.size()];
+            next.push_back(lerp(a,b,.25f));
+            next.push_back(lerp(a,b,.75f));
+        }
+        line_.swap(next);
+    }
+    ground(p,k,{0x4f6340,.86f,0,.04f,Surface::Rock},false);
+    const std::size_t n=line_.size();
+    constexpr float half=3.6f;
+    const Mat asphalt{0x868b92,.5f,0,.03f,Surface::Asphalt},pale=lit(0xe8eef0,.5f),red{0xc23428,.6f,0,.14f,Surface::Marking};
+    std::vector<V2> side(n);
+    for (std::size_t i=0;i<n;++i) side[i]=right(unit(line_[(i+1)%n]-line_[(i+n-1)%n]));
+    Geo g=p.g;
+    const auto ribbon=[&](float from,float to,Mat m,float lift,int every) {
+        for (std::size_t i=0;i<n;++i) {
+            if (every && int(i)%every) continue;
+            const std::size_t j=(i+1)%n;
+            g.quad(p.on(line_[i]+side[i]*from,lift),p.on(line_[j]+side[j]*from,lift),p.on(line_[j]+side[j]*to,lift),p.on(line_[i]+side[i]*to,lift),m);
+        }
+    };
+    if (p.draws()) {
+        ribbon(-half,half,asphalt,p.detail>=2 ? .05f : .018f,0);
+        if (p.detail<2) for (float s:{-1.f,1.f}) {
+            const float a=s*(half-.05f),b=s*(half+.55f);
+            ribbon(std::min(a,b),std::max(a,b),pale,.024f,0);
+            if (!p.detail) ribbon(std::min(a,b),std::max(a,b),red,.028f,2);
+        }
+    }
+    // Tires stand on the outside of the bends.
+    constexpr RGB paints[]{0xe9e6dd,0xc23428,0x20262a};
+    for (std::size_t i=0;i<n && p.detail<2;++i) {
+        const float bend=cross(unit(line_[(i+1)%n]-line_[i]),unit(line_[i]-line_[(i+n-1)%n]));
+        if (std::abs(bend)<.12f) continue;
+        const V2 at=line_[i]+side[i]*(bend>0 ? 1.f : -1.f)*(half+1.3f);
+        if (std::abs(at.x)>p.h.x-1 || std::abs(at.y)>p.h.y-1) continue;
+        if (std::any_of(line_.begin(),line_.end(),[&](V2 q) {return len2(q-at)<(half+.9f)*(half+.9f);})) continue;
+        Geo pile=p.at(at);
+        if (pile.fixture({.8f,.8f},.72f,{},Fixture::Reel)) continue;
+        pile.tube({},{0,0,.72f},.40f,{paints[i%3],.85f,0,.04f},p.detail ? 5 : 9,false);
+        pile.cone({0,0,.72f},{0,0,.721f},.40f,.18f,rubber(0x24282d),p.detail ? 5 : 9,false);
+    }
+    constexpr RGB karts_[]{0xe2382c,0x2a7bd0,0xf2b52a,0x39a35c,0xd9d9d2};
+    for (int i=0;i<9;++i) { // Four on the grid by the hut, the others left along the lap.
+        const std::size_t at=i<4 ? (n/12+std::size_t(i)*(p.detail>=2 ? 0 : 1))%n : rng.index(int(n));
+        const V2 way=unit(line_[(at+1)%n]-line_[at]);
+        Geo kart=p.at(line_[at]+side[at]*(i%2 ? 1.1f : -1.1f),heading(way));
+        if (kart.fixture({1.7f,1.2f},.6f,{},Fixture::Bench) || p.detail) continue;
+        const Mat body{karts_[std::size_t(i)%5],.35f,.1f,.08f};
+        kart.box({.55f,0,.24f},{.6f,.62f,.18f},body);
+        for (float s:{-1.f,1.f}) {
+            kart.box({-.05f,s*.5f,.22f},{.7f,.2f,.16f},body);
+            for (float x:{-.55f,.58f}) kart.tube({x,s*.42f,.15f},{x,s*.62f,.15f},.15f,rubber(),7);
+        }
+        kart.box({-.3f,0,.42f},{.12f,.4f,.44f},dark);
+        kart.box({-.1f,0,.2f},{.5f,.4f,.1f},dark);
+    }
+    bar(p.at({-p.h.x*.16f,-p.h.y*.12f},-Pi*.5f),k,"KARTS",10,p.detail);
+    scoreboard(p.at({p.h.x*.14f,-p.h.y*.30f},-Pi*.5f),k.glow,Rng{rng.next()},p.detail);
+    stand(p.at({.12f*p.h.x,p.h.y-2.4f},-Pi*.5f),std::min(14.f,p.h.x*.4f),0xc24a38,k.glow,p.detail);
+    for (float x:{-.62f,.12f,.74f}) {
+        floodlight(p.at({x*p.h.x,p.h.y-.7f},-Pi*.5f),11,p.detail);
+        p.glow({x*p.h.x,.2f*p.h.y},13,0xe6f1ff,.6f,10);
+    }
+    for (float s:{-1.f,1.f}) {
+        for (float e:{-1.f,1.f}) fence(p,{e*3.8f,s*(p.h.y-.2f)},{e*(p.h.x-.3f),s*(p.h.y-.2f)},2.2f,lit(k.glow,1.2f)); // Open where the lane comes in.
+        fence(p,{s*(p.h.x-.2f),-p.h.y+.3f},{s*(p.h.x-.2f),p.h.y-.3f},2.2f,lit(k.glow,1.2f));
+    }
+}
+
+// A strip of lawn beside the road, closed by a hedge, with a billboard in it. The street is at +X.
+void hoarding(const Plot& p,const Look& k,Rng rng) {
+    ground(p,k,{0x4c6139,.88f,0,.02f,Surface::Rock},false);
+    billboard(p.at({p.h.x-3.f,0}),rng.index(8),p.detail);
+    for (float s:{-1.f,1.f}) {
+        const float tall=rng.range(5.8f,8.4f);
+        const Rng leaves{rng.next()};
+        if (p.h.y>9) tree(p.at({-p.h.x*.2f,s*(p.h.y-3)}),tall,k.leaf,rng.index(3)==0,leaves,p.detail);
+        hedge(p,{-p.h.x+.6f,s*(p.h.y-.4f)},{p.h.x-1,s*(p.h.y-.4f)},k.leaf);
+        for (int i=0;i<4 && p.near();++i) clump(p.g,p.on({rng.range(-.7f,.6f)*p.h.x,s*rng.range(.1f,.8f)*p.h.y}),rng.range(.4f,.9f),Picture::Shrub,rng,0);
+    }
+    hedge(p,{-p.h.x+.4f,-p.h.y+.8f},{-p.h.x+.4f,p.h.y-.8f},k.leaf,1.3f);
+    p.glow({p.h.x-1.4f,0},5.5f,0xffe6c8,.8f,4);
+}
+
+// Rows of charging points under one flat roof, with a shop behind them. The street is at +X.
+void chargingStation(const Plot& p,const Look& k,Rng rng) {
+    ground(p,k,{0x989690,.44f,0,0,Surface::Asphalt},false);
+    const V2 roof{std::min(8.5f,p.h.x-7),std::min(17.f,p.h.y-4)},mid{p.h.x-roof.x-3.5f,0};
+    constexpr RGB coats[]{0xede7dc,0x344456,0xbbc6ce,0x983b35,0x38695f,0xb9a991,0x376291,0x565257};
+    const RGB band=0x35e0c0;
+    const int rows=std::max(2,int(roof.y*2/7.5f));
+    for (int i=0;i<rows;++i) {
+        const float y=mid.y+roof.y*2*((float(i)+.5f)/float(rows)-.5f);
+        kerbs(p,{mid.x,y},{roof.x-1.2f,.55f},stone,.12f);
+        if (p.near()) p.lay({mid.x,y},{2*roof.x-2.5f,1.f},basalt,.10f);
+        if (i%2==0) for (float s:{-1.f,1.f}) {
+            Geo column=p.at({mid.x+s*(roof.x-2.4f),y});
+            if (!column.fixture({.5f,.5f},5.2f) && p.detail<2) column.box({0,0,2.6f},{.42f,.42f,5.2f},{0xdfe4e4,.4f,.2f,.04f});
+        }
+        for (float x:{-.45f,.1f,.6f}) {
+            chargePoint(p.tilted({mid.x+x*roof.x,y},Pi*.5f),p.city,p.detail ? 2 : 0,0,false);
+            if (rng.index(100)>=58) continue;
+            TrafficCar car;
+            car.style=rng.index(4) ? 0 : 3;
+            car.color=coats[rng.index(8)];
+            if (p.detail<2) parkedCar(p.tilted({mid.x+x*roof.x+rng.range(-.4f,.4f),y+(i+1<rows ? 1.9f : -1.9f)},rng.index(2) ? 0 : Pi),p.city,car,p.detail);
+        }
+    }
+    Geo top=p.at(mid);
+    top.roof({0,0,5.5f},{2*roof.x,2*roof.y,.7f});
+    if (p.draws()) {
+        top.box({0,0,5.55f},{2*roof.x,2*roof.y,.7f},{0xe6e8e4,.42f,.1f,.05f});
+        for (int i=0;i<4;++i) {
+            const V2 h=i%2 ? V2{roof.y,roof.x} : roof;
+            facePanel(top.local({},float(i)*Pi*.5f),{h.x+.02f,0,5.5f},2*h.y,.34f,lit(band,2.8f));
+        }
+        if (p.detail<2) for (int x=0;x<3;++x) for (int y=0;y<rows;++y) {
+            const V2 at{roof.x*(float(x)-1)*.62f,2*roof.y*((float(y)+.5f)/float(rows)-.5f)};
+            top.quad({at.x+1.1f,at.y-1.6f,5.19f},{at.x-1.1f,at.y-1.6f,5.19f},{at.x-1.1f,at.y+1.6f,5.19f},{at.x+1.1f,at.y+1.6f,5.19f},lit(0xf0f8ff,3.6f));
+        }
+        for (float y:{-.55f,0.f,.55f}) p.glow({mid.x,y*roof.y},roof.x*1.15f,0xe8f4ff,.95f,5);
+    }
+    bar(p.at({-p.h.x+3.2f,-.35f*p.h.y}),k,"DOCK COFFEE",9,p.detail);
+    for (float y:{.05f,.30f,.55f}) stall(p.at({-p.h.x+2.6f,y*p.h.y}),0x168a86,0xffd9a0,Rng{rng.next()},p.detail);
+    roadSign(p.at({p.h.x-1.2f,p.h.y-6}),"VOLT 24","FAST CHARGE",band,11,p.detail);
+    hedge(p,{-p.h.x+1,p.h.y-.5f},{p.h.x-3,p.h.y-.5f},k.leaf);
+    hedge(p,{-p.h.x+1,-p.h.y+.5f},{p.h.x-3,-p.h.y+.5f},k.leaf);
+}
+
+// Two floors of rooms around a yard with parking, every door on an open gallery. The street is at +X.
+void motel(const Plot& p,const Look& k,Rng rng) {
+    constexpr float deep=7,floor_=3.1f,walk=1.7f,bay=4.4f;
+    ground(p,k,{0x989690,.46f,0,0,Surface::Asphalt},false);
+    const RGB wallColor=rng.index(2) ? 0xc98a6a : 0x7fa6a3,neon=rng.index(2) ? 0xff3d7a : 0x38e0ff;
+    const Mat wall{wallColor,.8f,0,.05f,Surface::Concrete},slab{0xd9d2c2,.7f,0,.05f,Surface::Concrete};
+    constexpr RGB coats[]{0xede7dc,0x344456,0xbbc6ce,0x983b35,0x38695f,0xb9a991,0x376291,0x565257};
+    const auto wing=[&](V2 back,float yaw,float length) { // Its doors look towards the wing's own +X.
+        Geo g=p.at(back,yaw);
+        const int rooms=std::max(1,int(length/bay));
+        const float pitch=length/float(rooms);
+        const bool solid=g.fixture({deep,length},2*floor_+.5f);
+        for (int i=0;i<=rooms;i+=2) {
+            Geo pole=g.local({.5f*deep+walk-.1f,-.5f*length+pitch*float(i)*(i==rooms ? .995f : 1),0});
+            if (!pole.fixture({.2f,.2f},2*floor_) && p.detail<2) pole.box({0,0,floor_},{.16f,.16f,2*floor_},frameMetal);
+        }
+        g.roof({.5f*deep+.5f*walk,0,2*floor_+.1f},{walk,length,.3f});
+        if (solid) return;
+        block(g,{},{deep,length,2*floor_+.4f},wall);
+        g.box({.4f,0,2*floor_+.3f},{deep+2*walk,length+.8f,.26f},slab);
+        facePanel(g,{.5f*deep+walk+.41f,0,2*floor_+.3f},length+.7f,.10f,lit(neon,3.4f));
+        if (p.detail>=2) {
+            for (int f=0;f<2;++f) facePanel(g,{.5f*deep+.03f,0,floor_*float(f)+1.5f},length-1,1.2f,lit(0xffcf96,.45f));
+            return;
+        }
+        g.box({.5f*deep+.5f*walk,0,floor_-.08f},{walk,length,.16f},slab);
+        for (int i=0;i<4;++i) if (!p.detail || i==3) g.box({.5f*deep+walk-.05f,0,floor_+.28f*float(i+1)},{.05f,length,.05f},brushed);
+        for (int f=0;f<2;++f) for (int i=0;i<rooms;++i) {
+            const unsigned v=rng.next();
+            const float y=-.5f*length+pitch*(float(i)+.5f),z=floor_*float(f);
+            facePanel(g,{.5f*deep+.02f,y+1.2f,z+1.08f},.95f,2.1f,{v%3 ? 0x8a2f2au : 0x2f5b62u,.55f,0,.06f});
+            if (p.detail) {
+                facePanel(g,{.5f*deep+.02f,y-.7f,z+1.5f},1.9f,1.3f,lit(v%4 ? 0xffcf96 : 0x37464f,v%4 ? .8f : .1f));
+                continue;
+            }
+            g.interior({.5f*deep+.02f,y-.7f,z+1.5f},{0,-1,0},HotelRoom[v%4],1.9f,1.3f,v%4 ? 2.4f : .5f);
+            g.box({.5f*deep+.06f,y-.7f,z+.8f},{.12f,2.1f,.1f},slab);
+            g.box({.5f*deep+.08f,y+.45f,z+2.1f},{.12f,.16f,.26f},lit(0xffe0a8,4));
+            g.box({.5f*deep+.35f,y-.7f,z+.45f-(f ? 0 : .02f)},{.6f,1.f,.5f},v%5 ? brushed : steel(0x9aa6ac));
+        }
+        for (float y=-.5f*length+3;y<.5f*length;y+=6) p.lamp((g.frame.point({.5f*deep+1.4f,y,0})-p.g.frame.origin).xy(),2.6f,8,1.4f);
+        if (p.near()) { // Stairs at the end of the gallery.
+            for (int i=0;i<9;++i) g.box({.5f*deep+walk+.6f,.5f*length-1.1f-.34f*float(i),floor_-.17f-.34f*float(i)},{1.1f,.36f,.10f},slab);
+        }
+    };
+    const float back=-p.h.x+.5f*deep+.6f;
+    wing({back,0},0,2*p.h.y-2);
+    wing({.12f*p.h.x,-p.h.y+.5f*deep+.6f},Pi*.5f,2*p.h.x-2*deep-6);
+    // Guests park at their doors, and in a row along the street.
+    const auto row=[&](V2 from,V2 step,float yaw,int count,int busy) {
+        for (int i=0;i<count;++i) {
+            const V2 at=from+step*float(i);
+            if (p.near()) p.lay(at+step*.5f,std::abs(step.x)>1 ? V2{.10f,4.9f} : V2{4.9f,.10f},paint,.013f);
+            TrafficCar car;
+            const int pick=rng.index(100),style=rng.index(10);
+            car.color=coats[rng.index(8)];
+            car.style=style<5 ? 0 : style<8 ? 3 : 1;
+            if (pick<busy && p.detail<2) parkedCar(p.tilted(at,yaw+(pick%3 ? 0 : Pi)),p.city,car,p.detail);
+        }
+    };
+    row({back+.5f*deep+walk+3.6f,-p.h.y+deep+9},{0,3},Pi,std::max(1,int((2*p.h.y-deep-13)/3)),64);
+    row({p.h.x-3.4f,p.h.y-3},{0,-3},0,std::max(1,int((2*p.h.y-deep-22)/3)),46);
+    // The pool, lit from below.
+    const V2 pool{.18f*p.h.x,.30f*p.h.y},reach{std::min(5.f,p.h.x*.2f),std::min(8.f,p.h.y*.3f)};
+    p.at(pool).fixture({2*reach.x+1,2*reach.y+1},.5f);
+    if (p.draws()) {
+        kerbs(p,pool,reach+V2{.4f,.4f},stone,.5f);
+        p.lay(pool,(reach+V2{.4f,.4f})*2,stone,p.detail>=2 ? .06f : .49f);
+        p.lay(pool,reach*2,lit(0x2fb8d8,1.3f),p.detail>=2 ? .09f : .51f);
+        p.glow(pool,reach.y*1.3f,0x59d6ff,.7f,2);
+    }
+    for (int i=0;i<4;++i) tableSet(p.at(pool+V2{(i%2 ? 1.f : -1.f)*(reach.x+2.f),(i<2 ? .5f : -.5f)*reach.y}),{0xe8e2d2,.5f},i%2 ? neon : 0xefe6d4,k.glow,p.detail);
+    roadSign(p.at({p.h.x-1.f,-p.h.y+deep+5}),rng.index(2) ? "PIT STOP MOTEL" : "LAST LAP MOTEL","ROOMS",neon,12,p.detail);
+}
+
+// The edge of the airfield: a fence with lamps along the road at +X, and what an airfield needs on the grass behind it.
+void airside(const Plot& p,Rng rng) {
+    constexpr RGB orange=0xe8622c;
+    const float x=p.h.x-.7f;
+    fence(p,{x,-p.h.y+.3f},{x,p.h.y-.3f},3,brushed);
+    const int posts=std::max(1,int(p.h.y*2/24));
+    for (int i=0;i<posts;++i) globe(p,{x-.5f,-p.h.y+2*p.h.y*(float(i)+.5f)/float(posts)},0xffc98a,6);
+    const int first=rng.index(5);
+    const int places=std::max(1,int(p.h.y*2/34));
+    for (int i=0;i<places;++i) {
+        const float y=-p.h.y+2*p.h.y*(float(i)+.5f)/float(places);
+        const V2 at{-p.h.x*.35f,y};
+        switch ((first+i)%5) {
+        case 0: { // A radar on its tower, its bar across the wind.
+            Geo g=p.at(at);
+            if (g.fixture({4.2f,4.2f},13)) break;
+            for (int leg=0;leg<4 && p.detail<2;++leg) {
+                const V2 foot=dir(Pi*(.25f+.5f*float(leg)))*2.7f,next=dir(Pi*(.75f+.5f*float(leg)))*2.7f;
+                g.beam({foot,0},{foot*.62f,11},.22f,.22f,frameMetal);
+                for (int level=0;level<3 && !p.detail;++level) {
+                    const float a=3.6f*float(level),b=a+3.6f;
+                    g.beam({lerp(foot,foot*.62f,a/11),a},{lerp(next,next*.62f,b/11),b},.10f,.10f,frameMetal);
+                }
+            }
+            if (p.detail>=2) block(g,{},{2.6f,2.6f,11},frameMetal);
+            g.box({0,0,11.2f},{4.4f,4.4f,.4f},frameMetal);
+            g.box({0,0,12},{1.2f,1.2f,1.2f},{0xe9e6dd,.5f});
+            Geo bar=g.local({0,0,13.3f},rng.range(0,Tau));
+            for (int k=-3;k<=3;++k) bar.quad({.16f*float(k*k)*.4f,float(k)-.5f,-.8f},{.16f*float(k*k)*.4f,float(k)+.5f,-.8f},{.16f*float(k*k)*.4f+.3f,float(k)+.5f,.8f},{.16f*float(k*k)*.4f+.3f,float(k)-.5f,.8f},{k%2 ? 0xe9e6ddu : orange,.5f,.1f,.05f});
+            bar.box({-.5f,0,0},{.5f,5.6f,.3f},frameMetal);
+            g.box({0,0,14.5f},{.3f,.3f,.3f},lit(0xff3020,5));
+            break;
+        }
+        case 1: { // Aerials that show a pilot the middle of the runway.
+            for (int k=0;k<9;++k) {
+                Geo g=p.at(at+V2{0,2.5f*float(k-4)});
+                if (g.fixture({.5f,1.9f},3.2f) || p.detail>=2) continue;
+                const Mat m{k%2 ? 0xf1eee6u : orange,.55f,.1f,.05f};
+                g.beam({},{0,0,3},.12f,.12f,m);
+                for (float z:{1.7f,2.3f,2.9f}) g.beam({0,-.9f,z},{0,.9f,z},.08f,.08f,m);
+                if (!p.detail) g.box({0,0,3.1f},{.16f,.16f,.2f},lit(0xff3020,4));
+            }
+            break;
+        }
+        case 2: { // Wind sock inside its ring of white stones.
+            Geo g=p.at(at);
+            if (p.near()) for (int k=0;k<20;++k) p.lay(at+dir(Tau*float(k)/20)*5.6f,{.9f,.9f},paint,.03f);
+            if (g.fixture({.3f,.3f},7) || p.detail>=2) break;
+            g.cone({},{0,0,7},.11f,.06f,brushed,p.detail ? 3 : 7,false);
+            for (int k=0;k<5;++k) g.cone({.2f+.72f*float(k),0,6.7f-.05f*float(k*k)},{.92f+.72f*float(k),0,6.7f-.05f*float((k+1)*(k+1))},.46f-.055f*float(k),.405f-.055f*float(k),{k%2 ? 0xf1eee6u : orange,.8f,0,.16f},p.detail ? 4 : 9,false);
+            break;
+        }
+        case 3: { // Approach lights on low posts lead in to the runway.
+            for (int row=0;row<3;++row) for (int k=0;k<5;++k) {
+                Geo g=p.at(at+V2{4.2f*float(row-1),2.6f*float(k-2)});
+                if (g.fixture({.2f,.2f},1.1f) || p.detail>=2) continue;
+                if (!p.detail) g.beam({},{0,0,.9f},.09f,.09f,{orange,.55f});
+                g.box({0,0,1},{.26f,.36f,.26f},lit(k==2 ? 0xffffffu : 0xffe3b0u,5));
+            }
+            for (float s:{-1.f,1.f}) p.glow(at+V2{0,4*s},5.5f,0xffedcf,.6f,1.4f);
+            break;
+        }
+        default: { // The hut of the instruments, checkered so that no pilot misses it.
+            Geo g=p.at(at);
+            if (g.fixture({4.2f,6.2f},3.2f)) break;
+            block(g,{},{4,6,3},{0xeee9dd,.6f,0,.05f});
+            g.box({0,0,3.1f},{4.4f,6.4f,.2f},dark);
+            for (int face=0;face<4 && p.detail<2;++face) {
+                Geo wall=g.local({},Pi*.5f*float(face));
+                const float half=face%2 ? 3.f : 2.f,w=face%2 ? 1.f : 1.5f;
+                const int cells=face%2 ? 4 : 4;
+                for (int a=0;a<cells;++a) for (int b=0;b<2;++b) if ((a+b)%2) facePanel(wall,{half+.02f,w*(float(a)-1.5f),.75f+1.5f*float(b)},w,1.5f,{orange,.55f,0,.06f});
+            }
+            g.box({0,0,3.5f},{.3f,.3f,.6f},lit(0xff3020,4));
+        }
+        }
+    }
+}
+
+// Four red doors under a hose tower, with two engines on the apron. The street is at +X.
+void firehouse(const Plot& p,const Look& k,Rng rng) {
+    constexpr float deep=16,high=7.4f;
+    constexpr RGB red=0xb3241c;
+    ground(p,k,{0x8a8d8c,.6f,0,0,Surface::Concrete},false);
+    const Mat wall{0xd9d2c4,.75f,0,.05f,Surface::Concrete};
+    const float width=2*p.h.y-3;
+    Geo g=p.at({-p.h.x+.5f*deep+.6f,0});
+    Geo hose=g.local({0,.5f*width-3,0});
+    const bool solid=g.fixture({deep,width},high);
+    hose.fixture({5,5},16);
+    if (!solid) {
+        block(g,{},{deep,width,high},wall);
+        g.box({0,0,high+.12f},{deep+.8f,width+.8f,.26f},dark);
+        block(hose,{0,0,high},{5,5,16-high},{red,.6f,0,.06f,Surface::Concrete});
+        hose.box({0,0,16.1f},{5.5f,5.5f,.3f},dark);
+        hose.box({0,0,16.6f},{.3f,.3f,.7f},lit(0xff3020,5));
+        const int doors=std::max(2,int((width-7)/5.6f));
+        for (int i=0;i<doors;++i) {
+            const float y=-.5f*width+3.4f+5.6f*float(i);
+            facePanel(g,{.5f*deep+.03f,y,2.4f},4.5f,4.6f,{red,.45f,.1f,.07f});
+            if (p.detail>=2) continue;
+            for (int row=0;row<3;++row) facePanel(g,{.5f*deep+.05f,y,1.6f+1.2f*float(row)},3.9f,row==1 ? .7f : .08f,row==1 ? lit(0xffe2b4,1.8f) : Mat{0x6f1712,.5f});
+            p.lay({-p.h.x+deep+.6f+2.4f,y},{4.4f,4.2f},{red,.7f,0,.05f,Surface::Concrete},.012f);
+            p.glow({-p.h.x+deep+3,y},4,0xffe0b8,.7f,4.4f);
+        }
+        g.text({.5f*deep+.06f,-.5f*(.5f*width-doors),high-1.25f},{0,-1,0},Up,"SKYPORT FIRE",1.35f,lit(0xff5a40,3.2f),.62f);
+        if (p.detail<2) facePanel(g,{.5f*deep+.04f,0,high-.18f},width,.10f,lit(0xff5a40,3));
+    }
+    for (int i=0;i<2;++i) { // Nose to the street, ready to go.
+        Geo at=p.tilted({p.h.x-10.5f,-.5f*width+3.4f+5.6f*float(i*2)},rng.range(-.02f,.02f));
+        if (at.fixture({10.4f,2.6f},3.5f,{2.1f,0,0}) || !p.draws()) continue;
+        if (p.detail>=2) {block(at,{2.1f,0,.3f},{10.2f,2.5f,3},{red,.4f}); continue;}
+        truckCab(at,red,rng.next(),false,p.detail);
+        at.box({1.05f,0,1.95f},{7.9f,2.44f,2.3f},{red,.35f,.1f,.06f});
+        at.box({1.05f,0,.72f},{7.9f,2.2f,.3f},dark);
+        for (float s:{-1.f,1.f}) {
+            Geo side=at.local({1.05f,0,0},s*Pi*.5f);
+            facePanel(side,{1.235f,0,1.32f},7.8f,.34f,lit(0xf5f2e8,.5f));
+            for (int d=0;d<4;++d) facePanel(side,{1.235f,1.85f*(float(d)-1.5f),2.35f},1.6f,1.2f,brushed);
+            if (!p.detail) for (float x:{-1.9f,3.7f}) at.tube({x,s*.92f,.52f},{x,s*1.24f,.52f},.52f,rubber(),12);
+        }
+        for (float y:{-.42f,.42f}) at.beam({-3.4f,y,3.36f},{4.6f,y,3.36f},.09f,.12f,brushed);
+        for (int rung=0;rung<14 && !p.detail;++rung) at.beam({-3.1f+.57f*float(rung),-.42f,3.36f},{-3.1f+.57f*float(rung),.42f,3.36f},.06f,.06f,brushed);
+        for (float y:{-.7f,.7f}) at.box({5.6f,y,3.12f},{.4f,.5f,.2f},lit(0x2f6bff,4));
+    }
+    for (float s:{-1.f,1.f}) flag(p.at({p.h.x-2,s*(p.h.y-2)}),8,s>0 ? red : 0x2a6fb0,p.detail);
+}
+
+// Taxis wait in lines for the next plane. The street is at +X.
+void taxiRank(const Plot& p,const Look& k,Rng rng) {
+    ground(p,k,{0x666b6e,.5f,0,0,Surface::Asphalt},false);
+    const int lanes=std::max(2,int((2*p.h.x-9)/3.4f)),places=std::max(2,int((2*p.h.y-6)/5.4f));
+    for (int lane=0;lane<lanes;++lane) {
+        const float x=-p.h.x+7+3.4f*float(lane);
+        if (p.near()) for (float s:{-.5f,.5f}) p.lay({x+3.4f*s,0},{.12f,2*p.h.y-6},yellow,.013f);
+        const int waiting=places-rng.index(std::max(1,places*(lane+1)/lanes));
+        for (int i=0;i<waiting && p.detail<2;++i) {
+            TrafficCar car;
+            car.style=2;
+            car.color=rng.index(4) ? 0xf0b429 : 0xe8e6df;
+            parkedCar(p.tilted({x,p.h.y-5-5.4f*float(i)+rng.range(-.3f,.3f)},Pi*.5f),p.city,car,p.detail,false,i%4);
+        }
+    }
+    Geo roof=p.at({-p.h.x+2.6f,0});
+    for (float s:{-1.f,0.f,1.f}) {
+        Geo leg=roof.local({-1,s*(p.h.y-4),0});
+        if (!leg.fixture({.24f,.24f},3) && p.detail<2) leg.box({0,0,1.5f},{.18f,.18f,3},frameMetal);
+    }
+    roof.roof({0,0,3.1f},{3.4f,2*p.h.y-6,.3f});
+    if (p.draws()) {
+        roof.box({0,0,3.1f},{3.4f,2*p.h.y-6,.2f},{0xe9e6dd,.5f});
+        facePanel(roof,{1.72f,0,3.1f},2*p.h.y-6.1f,.16f,lit(0xffb52e,3));
+        if (p.detail<2) facePanel(roof,{-1.2f,0,1.5f},2*p.h.y-8,2.2f,glass(0x24343c));
+    }
+    for (float s:{-.6f,.6f}) p.glow({-p.h.x+4,s*p.h.y},6,0xffe6bd,.7f,3);
+    roadSign(p.at({p.h.x-1,-p.h.y+4}),"TAXI","CITY 20 MIN",0xffb52e,9,p.detail);
+}
+
+enum class Kind : std::uint8_t {
+    Garden,Sports,Market,Basins,Terrace,Containers,Scrap,Playground,Allotments,
+    Workshops,Skate,Buses,Sorting,Shade,Path, // Only under a viaduct.
+    Camp,Karts,Chargers,Motel,Hoarding,Front,Airside,Firehouse,Taxis // Only on the northern islands.
+};
 Kind kindOf(Zone zone,int roll) { // Roll runs from 0 to 99.
     const auto pick=[roll](std::initializer_list<std::pair<Kind,int>> shares) {
         int sum=0;
@@ -2001,7 +2634,7 @@ void placeGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
     const Rng rest{rng.next()};
     for (float s:{-.5f,.5f}) place.lamp({place.h.x+6,s*place.h.y},7,20,.9f); // The street's own light on what faces it.
     if (lot.use==Lot::Use::Parking) carPark(place,lot.zone,look,rest);
-    else switch (lot.beneath ? static_cast<Kind>(lot.variant) : kindOf(lot.zone,roll)) {
+    else switch (lot.beneath || lot.base.y>CityEdge ? static_cast<Kind>(lot.variant) : kindOf(lot.zone,roll)) {
     case Kind::Garden: garden(place,lot.zone,look,rest); break;
     case Kind::Sports: sports(place,lot.zone,look,rest); break;
     case Kind::Market: market(place,lot,look,rest); break;
@@ -2017,6 +2650,15 @@ void placeGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
     case Kind::Sorting: sortingYard(place,look,rest); break;
     case Kind::Shade: shadeGarden(place,look,rest); break;
     case Kind::Path: footpath(place,look); break;
+    case Kind::Camp: camp(place,look,speedway::nearest(lot.base.xy()).offset<0,rest); break;
+    case Kind::Karts: karts(place,look,rest); break;
+    case Kind::Chargers: chargingStation(place,look,rest); break;
+    case Kind::Motel: motel(place,look,rest); break;
+    case Kind::Hoarding: hoarding(place,look,rest); break;
+    case Kind::Airside: airside(place,rest); break;
+    case Kind::Firehouse: firehouse(place,look,rest); break;
+    case Kind::Taxis: taxiRank(place,look,rest); break;
+    case Kind::Front: place.lay({},lot.size,paved(Cover::Flags,0x94938a,.62f),.008f); break;
     }
     bake(out.mesh,first,city,lamps);
 }
@@ -2091,6 +2733,192 @@ void mural(Geo g,float width,float height,unsigned seed,int detail) {
     }
 }
 
+// Sites on this side of a street look down to it.
+static constexpr float North=Pi*.5f,South=-Pi*.5f;
+static constexpr LandUse place(Kind kind,V2 size,float height,int share=100) {return {Lot::Use::Court,std::uint8_t(kind),size,height,share};}
+static constexpr LandUse cars(V2 size,int share=100) {return {Lot::Use::Parking,0,size,6,share};}
+static constexpr LandUse house(V2 size,float height,int share) {return {Lot::Use::Infill,0,size,height,share};}
+static constexpr LandUse lawn(V2 size,int variant,int share=100) {return {Lot::Use::Green,std::uint8_t(variant),size,14,share};}
+static constexpr LandUse Planting[]{lawn({45,33},1,70),lawn({33,45},0,55),lawn({24,30},2,80),lawn({21,16},1),lawn({12,15},2)};
+static constexpr float Setback=18.3f; // Street walls stand this far from the middle of the road.
+
+// Trucks and customers need a lane to the street, everyone else a path.
+static void connect(const OpenLand& land,const std::vector<Lot>& sites) {
+    for (const Lot& site:sites) {
+        const auto kind=static_cast<Kind>(site.variant);
+        const bool walk=site.use==Lot::Use::Court && (kind==Kind::Sports || kind==Kind::Skate || kind==Kind::Shade || kind==Kind::Terrace || kind==Kind::Playground);
+        if (std::min(site.size.x,site.size.y)<(walk ? 12.f : 7.f)) continue;
+        Lot way{{{},{0,walk ? 2.6f : 6.4f},0,2.2f,Fixture::Solid,std::uint8_t(walk ? Kind::Path : Kind::Garden)}};
+        way.use=walk ? Lot::Use::Court : Lot::Use::Alley;
+        way.beneath=true;
+        way.seed=mixBits(site.seed);
+        land.connect(site,way);
+    }
+}
+
+// Metres from the doors of a building to the sidewalk of the street they look at, or none.
+static float forecourtDepth(const City& city,const Lot& wall) {
+    const V2 front=dir(wall.yaw),foot=wall.base.xy()+front*(wall.size.x*.5f);
+    const Hit street=city.sample({foot+front*9,Shelf});
+    const float room=dot(street.p.xy()-foot,front)-street.halfWidth-1;
+    return street.road<0 || room<1 || room>14 ? 0 : room;
+}
+
+// The yards of an island that lie in the grass, in an order that is the same on every Mac.
+static std::vector<Lot> yardsOnTurf(const City& city,Zone zone) {
+    std::vector<Lot> sites;
+    for (const auto& [key,cell]:city.cells) for (const Lot& yard:cell.yards) {
+        const V2 p=yard.base.xy();
+        if (p.y<CityEdge || yard.zone!=zone || yard.beneath || yard.use==Lot::Use::Green || (yard.use==Lot::Use::Works && yard.variant==std::uint8_t(Works::Shed))) continue; // Halls have their lane.
+        if (zone!=Zone::Speedway || speedway::grip(p)==speedway::TurfGrip) sites.push_back(yard);
+    }
+    for (const Lot& house:city.lots)
+        if (house.base.y>CityEdge && house.zone==zone && house.use==Lot::Use::Infill && forecourtDepth(city,house)<=0) sites.push_back(house);
+    std::sort(sites.begin(),sites.end(),[](const Lot& a,const Lot& b) {return a.base.x<b.base.x || (a.base.x==b.base.x && a.base.y<b.base.y);});
+    return sites;
+}
+
+// Slabs from the sidewalk to the doors of a street wall, as in the city.
+static void paveFronts(const OpenLand& land,Zone zone) {
+    for (const Lot& wall:land.city.lots) {
+        const float room=wall.base.y<CityEdge || wall.zone!=zone ? 0 : forecourtDepth(land.city,wall);
+        if (room<=0) continue;
+        const V2 middle=wall.base.xy()+dir(wall.yaw)*((wall.size.x+room)*.5f);
+        Lot slabs{{{middle,land.city.landHeight(middle)},{room,wall.size.y+8},wall.yaw,.1f,Fixture::Solid,std::uint8_t(Kind::Front)}};
+        slabs.use=Lot::Use::Court;
+        slabs.zone=zone;
+        slabs.beneath=true;
+        land.city.cells.at(cellKey(cellCoord(middle.x),cellCoord(middle.y))).yards.push_back(slabs);
+    }
+}
+
+// The race track on a race weekend.
+static void speedwayLots(const OpenLand& land) {
+    using speedway::WestRoad,speedway::NorthRoad,speedway::SouthRoad;
+    for (const speedway::Site& field:speedway::Parking) land.keep({{field.center,Shelf},field.half*2.f});
+    land.keep({{3590,3590,Shelf},{672,154}}); // The promenade of the main stand.
+    // The first things behind the bridge, then camps along the northern shore with cars and a kart track between them.
+    constexpr LandUse field=place(Kind::Camp,{72,76},8);
+    const auto shore=[&](const LandUse& use,float x,float y=2760) {land.site(use,{x,y},North,1);};
+    land.site(place(Kind::Hoarding,{18,30},10),{2518,2768},Pi,.5f);
+    shore(place(Kind::Motel,{68,70},14),2568,2763);
+    shore(place(Kind::Chargers,{44,46},12),2632,2775);
+    for (int i=0;i<6;++i) shore(field,2699+82.f*float(i));
+    for (int i=0;i<6;++i) shore(cars({64,62}),3186+68.f*float(i),2765);
+    shore(place(Kind::Karts,{64,130},12),3625,2765);
+    for (int i=0;i<3;++i) shore(field,3736+82.f*float(i));
+    constexpr LandUse infield[]{place(Kind::Camp,{58,76},8,100),place(Kind::Camp,{50,58},8,100),place(Kind::Camp,{34,46},8,85),{Works::Trailers,{19,31.2f},4.2f,100},{Works::Trailers,{19,19.5f},4.2f,60}};
+    for (const speedway::Site& ground:speedway::Campgrounds) land.fill({ground.center-ground.half,ground.center+ground.half,infield,South,5});
+    // The fair inside the oval, where Plaza Row looks onto it.
+    for (const auto& [use,at]:{std::pair{place(Kind::Market,{35,42},9),V2{3425,3226}},{place(Kind::Terrace,{20,30},8),V2{3418,3266}},{place(Kind::Playground,{30,36},6),V2{3423,3184}},
+                               {place(Kind::Terrace,{20,30},8),V2{3410,3148}},{place(Kind::Sports,{40,58},8),V2{3462,3176}},{place(Kind::Market,{20,44},8),V2{3458,3232}},{place(Kind::Skate,{26,36},4),V2{3445,3278}}})
+        for (float x=at.x;x<at.x+24 && !land.site(use,{x,at.y},Pi,1);x+=2) {}
+    // Street walls along the approach and the western end of Grandstand Road.
+    land.frontage({2506,NorthRoad},{2692,NorthRoad},Setback);
+    land.frontage({WestRoad,3208},{WestRoad,3150},Setback);
+    land.frontage({WestRoad,3664},{WestRoad,3246},Setback);
+    land.frontage({WestRoad,3916},{WestRoad,3698},Setback);
+    land.frontage({3006,SouthRoad},{2534,SouthRoad},Setback);
+    land.frontage({2534,SouthRoad},{3140,SouthRoad},Setback);
+    // Markets on both sides of the main stand. Opposite, the shuttle buses stop between more stalls, clear of the car park's gates.
+    for (float x:{3043.f,3105.f,3167.f,3961.f,4022.f}) land.site(place(Kind::Market,{58,58},9),{x,3628},North,1);
+    constexpr LandUse stops[]{place(Kind::Buses,{35,62},5),place(Kind::Market,{35,42},9),cars({35,56}),place(Kind::Terrace,{35,38},8),
+                              place(Kind::Buses,{35,62},5),place(Kind::Hoarding,{30,18},10),cars({35,56}),place(Kind::Market,{35,42},9),place(Kind::Hoarding,{30,18},10)};
+    float at=3154;
+    for (int i=0;at<4030;++i) {
+        const LandUse& use=stops[i%std::size(stops)];
+        const float x=at+use.size.y*.5f;
+        if (std::any_of(speedway::Gates.begin(),speedway::Gates.begin()+2,[&](V2 gate) {return std::abs(gate.x-x)<use.size.y*.5f+9;})) at+=3;
+        else {
+            land.site(use,{x,SouthRoad+Setback+use.size.x*.5f},South,.5f);
+            at+=use.size.y+3;
+        }
+    }
+    // Cars from the south-west park next to the big field, the second kart track lies between them and the camps.
+    for (int i=0;i<4;++i) for (float y:{3772.f,3843.f}) land.site(cars({66,62}),{3110-67.f*float(i),y},South,1);
+    land.site(place(Kind::Karts,{76,136},12),{2804,3776},South,1);
+    constexpr LandUse show[]{place(Kind::Sports,{40,58},8,60),place(Kind::Terrace,{38,44},8,70),cars({46,60},100),cars({34,44},100),place(Kind::Terrace,{20,30},8)};
+    constexpr LandUse paddocks[]{{Works::Shed,{36,64},13,45},cars({62,66},60),{Works::Panels,{25.5f,36},3.4f,35},{Works::Trailers,{19,31.2f},4.2f,35},house({21,27},10.8f,50),
+                                 {Works::Cars,{33.2f,44},1.6f,40},{Works::Shed,{24,33},10,70},cars({34,44},70)};
+    constexpr LandUse roadside[]{place(Kind::Market,{20,44},8,30),cars({20,52},50),place(Kind::Terrace,{20,30},8,50),place(Kind::Hoarding,{18,22},10,60),lawn({18,20},2)};
+    constexpr LandUse fans[]{place(Kind::Camp,{58,76},8,60),cars({62,66},50),{Works::Shed,{36,64},13,25},place(Kind::Playground,{40,58},6,30),place(Kind::Sports,{44,62},8,35),
+                             place(Kind::Camp,{50,58},8,70),cars({34,44},80),house({21,24},7.2f,40)};
+    constexpr LandUse press[]{place(Kind::Camp,{58,76},8,45),{Works::Dish,{26,26},25,14},{Works::Panels,{36,60},3.4f,45},cars({46,60},50),{Works::Trailers,{19,31.2f},4.2f,45},
+                              place(Kind::Camp,{50,58},8,55),{Works::Substation,{26,30},11,30},{Works::Dish,{16,16},16,12},cars({34,44},60)};
+    for (const LandArea& area:std::initializer_list<LandArea>{
+        {{2502,2857},{2692,2884},roadside,South,2},
+        {{2696,2834},{3318,2860},roadside,South,3},{{3872,2834},{4140,2860},roadside,South,3},
+        {{2698,2944},{2790,3148},paddocks,0,3},{{2534,3150},{2790,3208},paddocks,North,3},
+        {{2534,3244},{2790,3508},fans,Pi,6},{{2534,3512},{3012,3640},fans,North,6},
+        {{3010,3546},{3256,3600},show,North,4},{{3924,3546},{4080,3600},show,North,4},{{4080,3520},{4400,3662},fans,North,6},
+        {{2534,3734},{3144,3990},fans,South,6},{{4036,3698},{4470,3990},paddocks,South,5},
+        {{3980,2722},{4470,2960},fans,North,6},{{4440,2900},{4550,3700},press,Pi,5},
+        {{2440,2790},{2474,3900},roadside,0,4},{{3150,3948},{4036,4012},fans,North,6}}) land.fill(area);
+    connect(land,yardsOnTurf(land.city,Zone::Speedway));
+    paveFronts(land,Zone::Speedway);
+    for (const LandArea& area:std::initializer_list<LandArea>{
+        {{2440,2716},{4440,2880},Planting,0,1.2f},{{2440,2880},{2800,3520},Planting,0,1.2f},{{4300,2860},{4550,3500},Planting,0,1.2f},
+        {{2440,3500},{4550,4020},Planting,0,1.2f}}) land.fill(area);
+}
+
+static void skyportLots(const OpenLand& land) {
+    using enum Lot::Use;
+
+    using skyport::placed;
+    for (V2 mast:skyport::Masts) land.keep({{mast,Shelf},{168,168}}); // The airships swing around them.
+    land.keep({{-860,3306,Shelf},{110,34}}); // The ways onto the airship field and the eastern grass.
+    land.keep({{1060,3306,Shelf},{110,34}});
+    land.keep({{100,3240,Shelf},{36,190}}); // The tower's own drive.
+    // Hotels and offices look over the runways from Airfield Road, and line both concourses and the way out.
+    constexpr float airfieldRoad=placed(3520),perimeter=placed(4035);
+    land.frontage({-776,airfieldRoad},{-436,airfieldRoad},Setback);
+    land.frontage({-226,airfieldRoad},{430,airfieldRoad},Setback);
+    land.frontage({636,airfieldRoad},{976,airfieldRoad},Setback);
+    for (float x:{-800.f,1000.f}) {
+        land.frontage({x,3166},{x,3400},Setback);
+        land.frontage({x,3400},{x,3166},Setback);
+    }
+    land.frontage({-826,perimeter},{-1820,perimeter},Setback);
+    land.frontage({1880,perimeter},{1026,perimeter},Setback);
+    // The fence of the airfield along its road, open where the driving starts.
+    for (V2 run:{V2{-776,-650},{-590,-440},{-430,-90},{-30,230},{290,440},{450,790},{850,976}}) {
+        const int parts=std::max(1,int(std::lround((run.y-run.x)/96)));
+        const float length=(run.y-run.x)/float(parts);
+        for (int i=0;i<parts;++i) land.site(place(Kind::Airside,{20,length-1},4.8f),{run.x+length*(float(i)+.5f),airfieldRoad-29},North,1);
+    }
+    land.site(place(Kind::Firehouse,{40,46},16),{-560,perimeter+Setback+22},South,3);
+    for (float x:{-70.f,270.f}) for (float back=36;back<76 && !land.site(place(Kind::Taxis,{26,58},9),{x,skyport::Arrivals.y-back},North,2);back+=5) {} // As close as the road allows.
+    // Towers of the hotel chains, close to the terminal and seen from everywhere.
+    constexpr LandUse chain{Building,0,{27,30},57.6f,100},smaller{Building,0,{24,30},43.2f,100};
+    land.site(chain,{-122,3420},North,2);
+    land.site(smaller,{330,3420},North,2);
+    land.site(chain,{-690,3420},0,2);
+    land.site(chain,{892,3420},Pi,2);
+    constexpr LandUse stay[]{cars({62,66},70),place(Kind::Hoarding,{18,30},10,14),lawn({24,30},2,30),cars({46,60},90),cars({34,44}),place(Kind::Hoarding,{18,20},10,50),cars({20,44})};
+    constexpr LandUse rental[]{cars({62,66},60),house({21,27},7.2f,45),cars({46,60},70),lawn({24,30},2,30),{Works::Cars,{16.6f,33},1.6f,25},cars({34,44},80)};
+    constexpr LandUse cargo[]{{Works::Shed,{36,64},13,75},{Works::Trailers,{19,31.2f},4.2f,40},{Works::Stacks,{25.2f,12.8f},7.9f,20},{Works::Shed,{24,33},10,70},cars({34,44},60),{Works::Trailers,{19,19.5f},4.2f,70}};
+    constexpr LandUse fuel[]{{Works::Tank,{30,30},15,80},{Works::Tank,{20,20},12,70},{Works::Sphere,{20,20},20,40},{Works::Trailers,{19,23.4f},4.2f,50},{Works::Tank,{12,12},9,60}};
+    constexpr LandUse service[]{{Works::Shed,{26,44},11,60},cars({34,44},70),{Works::Substation,{26,30},11,40},{Works::Panels,{25.5f,36},3.4f,60},{Works::Shed,{20,28},9,80},{Works::Trailers,{19,19.5f},4.2f,60}};
+    constexpr LandUse coast[]{{Works::Dish,{26,26},25,40},{Works::Panels,{36,60},3.4f,60},{Works::Panels,{25.5f,36},3.4f,70},{Works::Racks,{18,33},9.5f,20}};
+    constexpr LandUse solar[]{{Works::Panels,{36,60},3.4f,85},{Works::Panels,{25.5f,36},3.4f,80},{Works::Panels,{15,24},3.4f,80}};
+    for (const LandArea& area:std::initializer_list<LandArea>{
+        {{-1960,3130},{-1640,3440},fuel,0,6},{{-1640,3080},{-1080,3230},stay,North,5},{{-1640,3380},{-1080,3480},rental,North,5},{{-1960,3440},{-1640,3500},cargo,South,6},{{-1640,3230},{-1080,3380},stay,North,5},{{-1080,3080},{-822,3470},stay,0,5},
+        {{-782,3158},{-606,3480},rental,0,5},{{-440,3158},{-160,3480},stay,North,5},{{-230,3158},{430,3480},stay,North,5},{{620,3158},{982,3480},rental,0,5},
+        {{1018,3080},{1420,3480},stay,Pi,5},{{1400,3080},{1960,3480},cargo,0,6},
+        {{-1900,3506},{-822,3634},cargo,South,6},{{-782,3506},{982,3640},stay,North,5},{{1018,3506},{1960,3634},cargo,South,6},
+        {{-1862,3668},{-1640,3890},service,South,6},{{-1216,3668},{-786,3890},service,South,6},{{-606,3668},{-430,3890},service,South,6},
+        {{850,3668},{1016,3890},service,South,6},{{1550,3668},{1920,3890},service,South,6},
+        {{-2040,3660},{-1890,4200},coast,0,6},{{1950,3660},{2060,4200},coast,Pi,6},{{-1880,4232},{1940,4300},coast,North,6},
+        {{-1480,2640},{1480,2752},solar,South,4}}) land.fill(area);
+    connect(land,yardsOnTurf(land.city,Zone::Skyport));
+    paveFronts(land,Zone::Skyport);
+    for (const LandArea& area:std::initializer_list<LandArea>{
+        {{-2040,3060},{2050,3480},Planting,0,1.2f},{{-2040,3500},{2050,3900},Planting,0,1.2f},{{-2040,4230},{2050,4300},Planting,0,1.2f},
+        {{-2040,3900},{-1890,4230},Planting,0,1.2f},{{1950,3900},{2060,4230},Planting,0,1.2f}}) land.fill(area);
+}
+
+void outskirtsLots(const OpenLand& land) {speedwayLots(land); skyportLots(land);}
+
 // Go along every raised road and give the ground between its piers to what a city keeps there. Neighbouring
 // bays share a use. Taller things stay out where the deck comes down, and the reserve of every other road holds.
 void viaductLots(const OpenLand& land) {
@@ -2148,24 +2976,14 @@ void viaductLots(const OpenLand& land) {
                         Lot lot{{{deck.xy()+axis*(shift*(.5f*pitch))+side*off,0},across ? V2{size.y,size.x} : size,heading(axis)+(across ? Pi*.5f : 0),use.height,Fixture::Solid,use.kind}};
                         lot.use=use.use;
                         lot.beneath=true;
-                        lot.seed=mixBits(unsigned(std::lround(lot.base.x*4))*73856093u^unsigned(std::lround(lot.base.y*4))*19349663u);
+                        lot.seed=siteSeed(lot.base.xy());
                         if (land.place(lot,.3f)) placed.push_back(lot);
                     }
                 }
             }
         }
     }
-    // Trucks and customers need a lane to the street, everyone else a path.
-    for (const Lot& site:placed) {
-        const auto kind=static_cast<Kind>(site.variant);
-        const bool walk=site.use==Lot::Use::Court && (kind==Kind::Sports || kind==Kind::Skate || kind==Kind::Shade);
-        if (std::min(site.size.x,site.size.y)<(walk ? 12.f : 7.f)) continue;
-        Lot way{{{},{0,walk ? 2.6f : 6.4f},0,2.2f,Fixture::Solid,std::uint8_t(walk ? Kind::Path : Kind::Garden)}};
-        way.use=walk ? Lot::Use::Court : Lot::Use::Alley;
-        way.beneath=true;
-        way.seed=mixBits(site.seed);
-        land.connect(site,way);
-    }
+    connect(land,placed);
 }
 
 } // namespace night

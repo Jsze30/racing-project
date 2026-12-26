@@ -25,7 +25,7 @@ void groundPatch(Geo g,const City& city,V2 center,V2 size,Mat finish,float repea
     // Reclaimed land has no relief mesh. Most small marks stay in one such cell.
     if (owner!=city.cells.end() && owner->second.ground.empty() &&
         cellCoord(lo.x)==cellCoord(hi.x) && cellCoord(lo.y)==cellCoord(hi.y)) {
-        level(raised ? 6.f : Shelf);
+        level(raised ? 6.f : zoneAt(origin)==Zone::Speedway ? city.landHeight(origin) : Shelf); // The lawn inside the oval lies higher.
         return;
     }
 

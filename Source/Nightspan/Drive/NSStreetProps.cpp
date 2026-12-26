@@ -956,7 +956,7 @@ void curbside(Geo g,const Road& road,Zone zone,Rng rng,int detail) {
 
 void furnish(Tile& out,const City& city,const Road& road,Geo g,Zone zone,bool stop,bool raised,Rng rng,int detail) {
     if (stop) {
-        constexpr int localAd[]={0,3,1,4,4,2,6,7,1};
+        constexpr int localAd[]={0,3,1,4,4,2,6,7,1,4};
         int campaign=rng.index(3) ? localAd[static_cast<int>(zone)] : rng.index(8);
         const bool ferry=road.name=="Ferry Street" ||
                          (road.name=="Quay Boulevard" && std::abs(g.frame.origin.y-1100)<160);

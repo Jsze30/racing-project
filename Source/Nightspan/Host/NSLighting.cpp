@@ -134,6 +134,8 @@ UPostProcessComponent* film(AActor* owner, UCameraComponent* camera) {
     p.LocalExposureHighlightThreshold = 1.3f;
     p.bOverride_LocalExposureShadowContrastScale = true;
     p.LocalExposureShadowContrastScale = 1;
+    p.bOverride_LocalExposureShadowThreshold = true;
+    p.LocalExposureShadowThreshold = 1;
 
     p.bOverride_FilmSlope = true;
     p.FilmSlope = .90f;
@@ -192,7 +194,7 @@ class CityLight {
     TFuture<std::vector<Surroundings::Brick>> pass;
     std::array<UVolumeTexture*, 3> textures{};
     bool near = false;
-    float sunny = 1;
+    float sunny = 1, usual = 0;
 
     void upload(std::vector<Surroundings::Brick> bricks) {
         std::array<FTextureResource*, 3> to{};
@@ -204,7 +206,7 @@ class CityLight {
                 for (std::size_t i = 0; i < brick.points.size(); ++i) {
                     const auto& p = brick.points[i];
                     texels[0][i] = FLinearColor(p.bounce.x,p.bounce.y,p.bounce.z,p.share);
-                    texels[1][i] = FLinearColor(p.lean.x,p.lean.y,p.lean.z,brick.bounce);
+                    texels[1][i] = FLinearColor(p.lean.x,p.lean.y,p.lean.z,p.sun);
                     texels[2][i] = FLinearColor(p.shut.x,p.shut.y,p.shut.z,p.spread);
                 }
                 const FUpdateTextureRegion3D region(brick.x * side,brick.y * side,brick.z * side,0,0,0,side,side,side);
@@ -241,12 +243,14 @@ public:
         }
         // Nothing else works on the grid now.
         sunny = grid->sunlit(ahead,light.sun);
+        usual = grid->mean();
         for (const auto& tile : tiles) grid->show(tile);
         pass = Async(EAsyncExecution::ThreadPool,[grid = grid,eye,light] {return grid->work(eye,light,grid->settled(1e5f) ? .004 : .04);});
     }
 
     bool settled() const { return near; }
     float sunlit() const { return sunny; } // Share of the road in view.
+    float mean() const { return usual; }
 };
 
 UDirectionalLightComponent* atmosphere(AActor* owner, USkyLightComponent*& ambient, UExponentialHeightFogComponent*& fog) {
@@ -271,6 +275,9 @@ UDirectionalLightComponent* atmosphere(AActor* owner, USkyLightComponent*& ambie
     key->SetIntensity(3.15f);
     key->SetLightSourceAngle(3.2f);
     key->SetSpecularScale(.22f);
+    // The shadow map starts a hand's breadth away from whatever throws the shadow.
+    key->ContactShadowLength = 35;
+    key->ContactShadowLengthInWS = true;
     key->RegisterComponent();
 
     fog = worldComponent<UExponentialHeightFogComponent>(owner);
@@ -536,7 +543,7 @@ class NightLighting final : public Lighting {
         const float depth = cover > 0 ? 0.f : game.city->tunnelDepth(car.p,car.road);
         const float bore = smooth(0,30,depth);
         const float day = game.daylight() * (1.f-bore);
-        setAround(sky,TEXT("Air"),{(1.f-bore) * (1.f-smooth(0,7,cover)) * (1.f-indoors(car.p)),game.weather.wet,0,0});
+        setAround(sky,TEXT("Air"),{(1.f-bore) * (1.f-smooth(0,7,cover)) * (1.f-indoors(car.p)),game.weather.wet,day,city.mean()});
         const float bright = day * shade * lerp(.38f,1.f,fullDay);
         // The surroundings darken a tunnel by themselves. The world outside only fades once its mouth is out of their reach.
         const float outside = game.daylight() * (1.f-smooth(150,210,depth));
@@ -594,6 +601,8 @@ class NightLighting final : public Lighting {
         p.AutoExposureBias = -.5f*room;
         // By day, large areas far too bright are developed darker on their own, so that the sky keeps its color above a street in the shade.
         p.LocalExposureHighlightContrastScale = lerp(1.f,.5f,sat(shift/3));
+        // The same for large areas far too dark, which opens the ground under a deck and leaves small shadows alone.
+        p.LocalExposureShadowContrastScale = lerp(1.f,.5f,sat(shift/3));
         p.FilmToe = lerp(.465f,.40f + .05f*crisp,sat(shift/3));
         p.FilmSlope = lerp(.90f,.90f + .03f*crisp,sat(shift/3));
         p.FilmShoulder = lerp(.26f,.32f,sat(shift/3));
@@ -724,7 +733,7 @@ public:
             auto* spot = moving[used++];
             aim(spot, lamp);
             spot->SetSpecularScale(lamp.specular);
-            spot->SetIntensity(lamp.power);
+            spot->SetIntensity(lamp.power * (1.f - day));
         }
         while (used < moving.size()) moving[used++]->SetIntensity(0);
 

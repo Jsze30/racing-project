@@ -401,7 +401,8 @@ static TirePatch suspension(Vehicle& v, const Spec& s, const City& city, int i, 
     if (pavementContact) patch.surface = pavement(city, h, height, wet, s.bike ? std::abs(v.speed()) : 0.f);
     else if (city.garageCover(contact) > 0.f) patch.surface = 1.f;
     else if (zone == Zone::Speedway) {
-        const float grip = speedway::grip(spot, &w.rough);
+        float grip = speedway::grip(spot, &w.rough);
+        if (grip == speedway::TurfGrip && yardPaved(city, spot)) grip = 1.f;
         patch.surface = grip * lerp(1.f, .84f, wet);
         w.rough |= grip < 1.f;
     } else {

@@ -263,7 +263,8 @@ float grip(V2 p,bool* kerb) {
     auto on=[&](const Site& site,float margin=0.f) {
         return std::abs(p.x-site.center.x)<=site.half.x+margin && std::abs(p.y-site.center.y)<=site.half.y+margin;
     };
-    if (on(Paddock) || on(Tower,6) || on(Parking[0]) || on(Parking[1]) || len2(p-Hologram)<62*62) return 1;
+    if (on(Paddock) || on(Tower,6) || on(Parking[0]) || on(Parking[1]) ||
+        std::any_of(Grounds.begin(),Grounds.end(),[&](const Site& site) {return on(site);}) || len2(p-Hologram)<62*62) return 1;
     for (std::size_t i=0;i<Gates.size();++i) {
         // From each lowered kerb to the paving behind it.
         const Site link=i<2 ? Site{Gates[i]+V2{0,21},{7,21}} : Site{Gates[i]+V2{22,0},{24,7}};

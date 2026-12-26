@@ -36,7 +36,10 @@ constexpr Mat lacquer(RGB color){
     const float light=(.21f*float(color>>16)+.72f*float(color>>8&255)+.07f*float(color&255))/255;
     return Mat{color,.19f,.89f-.87f*light,0,Surface::Paint};
 }
+// What a lamp paints on the ground or a wall. Full roughness tells the material that it goes out by day, like the lamps.
+constexpr Mat glow(RGB color,float power){return Mat{color,1,0,power,Surface::Spill};}
 constexpr Mat rubber(RGB color=0x191c21){return Mat{color,.78f,0,0,Surface::Rubber};}
+constexpr Mat tape{0xd5e4d7,.29f,.28f,.48f}; // Reflects the lamps, on clothes.
 // Smoke, flames and white water. Body says how much is there, from 1 in the thick of it to 0 at the rim, and tear is
 // the share that noise bites off. A negative tear is for what lies flat on a surface. Without one it would melt into it.
 // The whole part of tear is how many repeats the noise runs along V in four seconds.
@@ -67,9 +70,17 @@ constexpr Mat laid(Cover cover,RGB color,float rough,float glow=0) {
 }
 // Concrete that lies on the ground tells in its metal what it is: 0 to -1 is the silt of a gutter, -2 the slabs of a
 // sidewalk, whose corners count them in UV, and from -3 on every whole number is the paving of a forecourt. Its
-// fraction is the dirt that gathers along a wall.
+// fraction is the dirt that gathers along a wall. Behind the last paving come the boards of a wooden deck, whose UV runs
+// 4 m to one along the way one drives and to the right from its middle, then the aprons of an airport with their oil and
+// its runways with their rubber in the fraction, and last the yards of the port.
 constexpr float Walkway=-2;
 constexpr Mat paved(Cover cover,RGB color,float rough) {return {color,rough,-3.f-float(cover),0,Surface::Concrete};}
+constexpr Mat planked(RGB color) {return {color,.78f,-3.f-float(Cover::Count),0,Surface::Concrete};}
+// From -20 on it is a flat roof, whose corners count along the walls of the house, see Roof.ush.
+enum class Roofing : std::uint8_t {Felt, Gravel, Membrane};
+constexpr Mat roofing(Roofing kind,RGB color) {
+    return {color,kind==Roofing::Gravel ? .94f : kind==Roofing::Felt ? .84f : .7f,-20.f-float(kind),0,Surface::Concrete};
+}
 Mat forecourt(V2 p,bool raised=false); // What covers the open land around a point.
 // How many meters one picture of a finish spans. Four rows of metal sheets make 60 cm each.
 constexpr float sheetSize(const Mat& finish) {
@@ -81,6 +92,7 @@ inline constexpr float LightStep=4;
 // The engine dims whatever an opaque surface sends out by this share of what the material and the picture say is hidden.
 // The materials make up for their own part, so that only what nearly touches in the picture shades the light from the street.
 inline constexpr float HiddenShare=.8f;
+inline constexpr float TailGlow=.25f; // The most light of the tail lamps that the bodywork around them can store, as a share of their own.
 RGB tint(RGB color,float amount);
 RGB mixColor(RGB a,RGB b,float t);
 
@@ -176,6 +188,8 @@ void spanGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void streetFurniture(Tile& out,const City& city,const Cell& cell,int detail);
 void terrainGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void buildingGeometry(Tile& out,const City& city,const Lot& lot,int detail);
+// A roof behind its parapet, which rises above the facade unless the house ends there.
+void flatRoof(Geo g,V2 size,float top,Mat deck,Mat wall,Mat coping,bool ends,int detail);
 // Local planar coordinates, fitted to the same triangles used for wheel contact.
 void groundPatch(Geo g,const City& city,V2 center,V2 size,Mat finish,float repeat=3.f,float lift=.006f);
 void wallFoot(Geo g,const City& city,const Lot& lot);
@@ -185,7 +199,7 @@ void reserveCrossings(const City& city,std::vector<Footprint>& out);
 void yardGeometry(Tile& out,const City& city,const Lot& lot,int detail);
 void loadingGeometry(Tile& out,const City& city,const Lot& lot,int detail);
 void parkingGeometry(Tile& out,const City& city,const Lot& lot,int detail);
-void parkedCar(Geo g,const City& city,const TrafficCar& car,int detail,bool coOp=false); // Solid, tires on the paving or deck below.
+void parkedCar(Geo g,const City& city,const TrafficCar& car,int detail,bool coOp=false,bool crowd=false); // Solid, tires on the paving or deck below. One of hundreds gets a plainer body.
 void freightBox(Geo g,float visibleSide,RGB color,bool cold,int detail); // A closed 20 ft container, solid.
 void collectionBin(Geo g,RGB color,int detail);
 void cableReel(Geo g,const City& city,int detail);
@@ -232,9 +246,18 @@ void clump(Geo g,V3 foot,float size,int image,Rng& rng,int detail);
 void broadleaf(Geo g,float h,Rng rng,int detail,RGB leaf,bool flowering=false); // A park tree, rooted at the origin.
 void greenGeometry(Tile& out,const City& city,const Lot& lot,int detail);
 void nightBus(Geo g,unsigned seed,int detail); // Its nose at the origin, 8.2 m long and 4.25 m tall at most.
-enum class Load : std::uint8_t { Box, Curtain, Cold, Tank, Flat };
+enum class Load : std::uint8_t { Box, Curtain, Cold, Tank, Flat, Open }; // The last one only on rails.
 void semiTrailer(Geo g,Load load,RGB color,std::string_view name,unsigned seed,int detail); // From its doors at -9 m to its nose at 4.6 m.
+void freightWagon(Geo g,Load load,RGB color,unsigned seed,int detail); // Along X, its middle at the origin, 13.6 m from buffer to buffer.
+void sleeperCoach(Geo g,unsigned seed,int detail); // Of the night train, on its rails along X, 19 m to the next one.
+void ferryBoat(Geo g,int size,RGB color,std::string_view name,float daylight,int detail); // Of the harbor, 28, 38 or 46 m along X, afloat at the origin.
+void motorBoat(Geo g,RGB color,int detail); // 14.6 m along X, her waterline at the origin.
+void lifeboat(Geo g,int detail); // Closed, 8.6 m along X, her keel at the origin.
+// A steel container of 6.06 or 12.2 m along X, its doors at +X. It draws only the faces in the open, bit by bit: the side at +Y,
+// the one at -Y, the doors, the front, the roof. It glows from X at its foot to Y at its top.
+void container(Geo g,float length,RGB color,unsigned open,V2 glow,std::string_view name,unsigned seed,int detail);
 void truckCab(Geo g,RGB color,unsigned seed,bool coupled,int detail); // From 5.16 m to its nose at 7.34 m, with a tractor's frame and rear wheels when it is coupled.
+void motorhome(Geo g,RGB color,unsigned seed,int detail); // From its middle, 7.2 m long, its nose at +X and its door on the right.
 // The vehicles of the apron, their noses along +x.
 void fuelTruck(Geo g,int detail);
 void stairTruck(Geo g,int detail);
@@ -249,11 +272,12 @@ void steamColumn(Geo g,V3 mouth,V3 eye,double time,float radius,float rise,int c
 float eastLanding(Geo g,const City& city,const Cell& cell,const Jump& j,int detail);
 struct Rib {float x,low,high,top;}; // Half breadths at the waterline and at the rail, and the height of the rail.
 // Plates between ribs from stern to bow, with a transom and a deck. The same lines serve a liner and a dinghy.
-void hull(Geo g,std::span<const Rib> ribs,float keel,Mat paint,Mat deck);
+void hull(Geo g,std::span<const Rib> ribs,float keel,Mat paint,Mat deck,int parts=1); // So many plates from one rib to the next.
 void quayCrane(Geo g,int index,int detail); // As on the Kiln Lift. The boom reaches 45 m along +Y, raised for index 0.
 // Returns the number of forecourt fixtures at the start of this placement pass.
 std::size_t streetProps(Tile& out,const City& city,const Cell& cell,int detail);
 inline constexpr Mat MownGrass{0x41502f,.86f,0,0,Surface::Rock}; // The ground material adds dry and lush patches.
+bool openAirfield(V2 p,float reach); // Whether no runway, building or loop of the Skyport covers this point, this far around it.
 bool airfieldGrass(const City& city,V2 p,float reach=0); // Whether the Skyport's grass grows here, this far from any paving.
 // Mown grass close to the driver. The turf's own color carries the distance. `grows` tells
 // whether there is grass at a point, and the height it stands at.
@@ -273,7 +297,7 @@ void arenaGeometry(Tile& out,const City& city,const Cell& cell,int detail); // W
 void skylineGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void elevatedTransit(Tile& out,const City& city,const Cell& cell,int detail);
 void signalGeometry(Mesh& out,const City& city,V3 focus,double time);
-void cityMotion(Mesh& out,const City& city,V3 focus,double time,int detail);
+void cityMotion(Mesh& out,const City& city,V3 focus,double time,int detail,float daylight);
 void arenaMotion(Mesh& out,V3 observer,double time,int detail,float daylight);
 void landmarkMotion(Mesh& out,const City& city,V3 observer,double time,int detail);
 void crossingMotion(Mesh& out,const City& city,V3 observer,double time,int detail);
@@ -283,6 +307,7 @@ struct Passerby {
     V3 p{};
     float yaw=0,cycle=0,pace=0,idle=0,glance=0,size=1;
     float rise=0; // Of the ground, per metre ahead.
+    float hop=0; // How far the feet are off the ground, in a jump away from a car.
     int look=0; // Which outfit.
     bool fenced=false; // Watches a race from behind its fence, where no car comes.
     unsigned id=0;
@@ -294,6 +319,7 @@ struct PosedCrowd {
     static constexpr int Slots=200,Walk=12,Idle=5,Width=1024,Texels=4;
     struct Body {int look=0,first=0,count=0,shade=0; float neck=0;}; // The vertices of the umbrella come last, from shade on.
     std::array<Mesh,2> mesh; // Those close by, who throw shadows, and all others. U holds the vertex within its body, shelter the slot.
+    static constexpr float Spot=2; // Glow of the card on the ground on which the material draws how a body shades it.
     std::vector<Body> bodies;
     std::vector<std::uint16_t> poses; // Four per vertex: X, Y, Z and the normal.
 };
@@ -337,6 +363,7 @@ private:
         V2 shift{},velocity{},goal{},away{};
         float calm=0,walked=0;
         int car=-1;
+        bool astray=false; // On the road itself.
         Passerby* who=nullptr; // In sight right now.
     };
     void react(const City& city,std::span<const Moving> cars,float dt);
@@ -417,7 +444,7 @@ constexpr std::size_t CabinControlCount=5;
 std::array<Mesh,CabinControlCount> cabinControls(Model model,int finish);
 std::array<Frame,CabinControlCount> cabinControlFrames(const Vehicle& v);
 void saddle(Geo g,const Spec& s); // What the rider's feet and eyes need of the motorcycle.
-void rider(Geo hips,Geo trunk,Geo head,std::span<const Geo,6> legs,const Spec& s); // Without jacket and arms. Thighs, shins and boots, left before right.
+void rider(Geo hips,Geo head,std::span<const Geo,6> legs,const Spec& s); // Without jacket and arms. Thighs, shins and boots, left before right.
 std::array<Mesh,Rider::Parts> riderParts(Model model,int finish);
 // Centered at origin, axle is +Y. Split off the stationary rim when requested.
 void wheel(Geo g,const Spec& s,bool front,bool left,bool failed=false,
@@ -430,6 +457,8 @@ void crashDebris(Geo g,const Spec& s,const Damage& damage,const Frame& body,V3 m
 // One soft puff with its three half axes, turned to the eye if there is one.
 void vapor(Geo g,const Frame& eye,V3 center,V3 span,V3 trail,V3 lift,RGB color,float energy,Surface surface=Surface::Spill);
 void streak(Geo g,V3 center,V3 ray,V3 velocity,float depth,float glow,RGB color=0xc8e1f5); // A drop or an ember in flight.
+// What a lit lamp does to the eye it shines at: the glare around it, and after dark its long streak on a wet road.
+void glare(Geo g,const City& city,const Spec& s,const Damage& damage,const Frame& body,const Frame& eye,int road,bool braking,float dark,float wet);
 // A torn puff that faces the eye, drawn out by its reach. Grain picks its place in the noise, and scale is repeats per meter.
 // Relief is how much brighter it is on top than below.
 struct Puff {
@@ -462,6 +491,7 @@ std::array<Frame,4> trafficWheelFrames(const TrafficCar& car,const Frame& body);
 float trafficSignal(const TrafficCar& car,double time);
 void trafficOptics(Geo g,const TrafficCar& car,double time);
 void trafficSpray(Mesh& out,const City& city,const TrafficCar& car,const Frame& frame,const Frame& eye,float fade,float wet,double time,float daylight);
+Lamp tailHaze(const Frame& body,V3 lens,float level); // On the road behind it, 1 while braking.
 void trafficLights(std::vector<Lamp>& lamps,const TrafficCar& car,const Frame& frame,float fade,bool paired);
 
 void repaint(Mesh& mesh,RGB from,RGB to); // In another enamel.
@@ -489,4 +519,5 @@ Mesh raceMesh(const Mesh& mesh,float spacing);
 Mesh rivalParts(Model model,int finish,bool thrown=false); // With or without a rider's upper body.
 void barricadeGeometry(Mesh& out,const City& city,std::span<const Footprint> pieces);
 const Mesh& rivalLamps(Model model,bool braking); // Tail lenses, in body frame: dim for the night or bright.
+float tailLevel(const Vehicle& vehicle,bool dark); // How bright they shine on the bodywork around them, 1 while braking.
 } // namespace night

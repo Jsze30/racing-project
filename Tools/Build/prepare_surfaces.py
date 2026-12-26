@@ -29,8 +29,8 @@ PACKS = {
         "e636daa9883a4e1099a0b962799a6ce8d1db56044a91b5a1d526b57e34184a74",
     ),
     "Metal": (
-        "MetalPlates001_2K-JPG",
-        "9e17012c7d2c735ac63d07255c1231a249d72eb13e931ef15d9e335abc39411d",
+        "Metal016_1K-JPG",
+        "6bb721f1ede08d8d55a5e697de501776f2696267295195323ffac9a5d6d5713a",
     ),
     "Marking": (
         "RoadLines004_2K-JPG",
@@ -110,7 +110,7 @@ FILES = {
 }
 MAPS = {"Color": "Color", "Normal": "NormalDX", "Roughness": "Roughness"}
 # Height and cavity data are baked into companion material masks by AuthorCity.
-HEIGHT_SURFACES = {"Concrete", "FacadeB", "Metal", "Rock"}
+HEIGHT_SURFACES = {"Concrete", "FacadeB", "Rock"}
 AO_SURFACES = {"Asphalt"}
 MATTE_SURFACES = {"Grass", "Rock"}
 MAX_PACK_BYTES = 128 * 1024 * 1024

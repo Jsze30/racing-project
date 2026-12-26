@@ -15,16 +15,12 @@ constexpr Mat Zinc{0x8d9aa2,.42f,.58f,0,Surface::Metal};
 constexpr Mat Plinth{0x8b8d89,.62f,0,0,Surface::Concrete};
 constexpr Mat Flags{0xa7a093,.66f,0,0,Surface::Concrete};
 constexpr Mat Gravel{0xa3937a,.8f,0,0,Surface::Concrete};
-constexpr Mat Tarmac{0x4a4f55,.48f,0,0,Surface::Asphalt};
+constexpr Mat Tarmac{0x868b92,.48f,0,0,Surface::Asphalt};
 constexpr Mat Warm=lit(0xffc27a,2.6f);
 constexpr Mat Cyan=lit(0x62dcff,2.6f);
 constexpr Mat Rose=lit(0xff4f8b,2.8f);
 
 bool owns(const Cell& cell,V2 p) {return cellCoord(p.x)==cell.x && cellCoord(p.y)==cell.y;}
-
-std::uint32_t siteSeed(V2 p) {
-    return mixBits(std::uint32_t(std::lround(p.x*4))*73856093u^std::uint32_t(std::lround(p.y*4))*19349663u);
-}
 
 bool meadow(V2 p) {
     return std::any_of(Meadows.begin(),Meadows.end(),[p](const Field& f) {
@@ -145,11 +141,45 @@ void verges(Geo world,const City& city,const Cell& cell,int detail) {
 
 } // namespace
 
-void hull(Geo g,std::span<const Rib> ribs,float keel,Mat paint,Mat deck) {
-    for (std::size_t i=1;i<ribs.size();++i) {
-        const Rib &a=ribs[i-1],&b=ribs[i];
-        g.quad({a.x,-a.low,keel},{b.x,-b.low,keel},{b.x,-b.high,b.top},{a.x,-a.high,a.top},paint,{(b.x-a.x)/4,a.top/4});
-        g.quad({b.x,b.low,keel},{a.x,a.low,keel},{a.x,a.high,a.top},{b.x,b.high,b.top},paint,{(b.x-a.x)/4,a.top/4});
+void hull(Geo g,std::span<const Rib> ribs,float keel,Mat paint,Mat deck,int parts) {
+    // Bend the lines between the ribs without a bulge anywhere: a flat piece stays flat.
+    std::vector<Rib> fair{ribs.front()};
+    const auto bend=[&](std::size_t i,float t,float Rib::*line) {
+        const auto slope=[&](std::size_t k) {return (ribs[k+1].*line-ribs[k].*line)/(ribs[k+1].x-ribs[k].x);};
+        const auto tangent=[&](std::size_t k) {
+            if (k==0) return slope(0);
+            if (k+1==ribs.size()) return slope(k-1);
+            const float a=slope(k-1),b=slope(k);
+            return a*b<=0 ? 0.f : 2*a*b/(a+b);
+        };
+        const float run=ribs[i+1].x-ribs[i].x, u=t*t*(3-2*t);
+        return lerp(ribs[i].*line,ribs[i+1].*line,u)+run*(tangent(i)*t*(1-t)*(1-t)-tangent(i+1)*t*t*(1-t));
+    };
+    for (std::size_t i=0;i+1<ribs.size();++i) for (int k=1;k<=parts;++k) {
+        const float t=float(k)/float(parts);
+        fair.push_back({lerp(ribs[i].x,ribs[i+1].x,t),bend(i,t,&Rib::low),bend(i,t,&Rib::high),bend(i,t,&Rib::top)});
+    }
+    const std::size_t last=fair.size()-1;
+    for (float side:{-1.f,1.f}) {
+        const auto foot=[&](std::size_t i) {return V3{fair[i].x,side*fair[i].low,keel};};
+        const auto rail=[&](std::size_t i) {return V3{fair[i].x,side*fair[i].high,fair[i].top};};
+        const auto face=[&](std::size_t i) {return unit(cross(foot(i+1)-foot(i),rail(i)-foot(i))*-side);};
+        for (std::size_t i=0;i<last;++i) {
+            // Neighbours share their light unless they meet at a real corner.
+            const V3 here=face(i);
+            const auto soft=[&](std::size_t k) {const V3 n=face(k); return dot(n,here)>.8f ? unit(n+here) : here;};
+            const V3 a=i ? soft(i-1) : here,b=i+1<last ? soft(i+1) : here;
+            const float run=(fair[i+1].x-fair[i].x)/4;
+            const auto k=g.vertex(foot(i),a,{0,0},paint);
+            g.vertex(foot(i+1),b,{run,0},paint);
+            g.vertex(rail(i+1),b,{run,fair[i].top/4},paint);
+            g.vertex(rail(i),a,{0,fair[i].top/4},paint);
+            if (side<0) {g.face(k,k+1,k+2); g.face(k,k+2,k+3);}
+            else {g.face(k+1,k,k+3); g.face(k+1,k+3,k+2);}
+        }
+    }
+    for (std::size_t i=0;i<last;++i) {
+        const Rib &a=fair[i],&b=fair[i+1];
         g.quad({a.x,-a.high,a.top},{b.x,-b.high,b.top},{b.x,b.high,b.top},{a.x,a.high,a.top},deck);
     }
     const Rib& s=ribs.front();
@@ -209,8 +239,9 @@ void liner(Geo g,RGB livery,int detail) {
         wet[i].high=dry[i].low=half;
         wet[i].top=line;
     }
-    hull(g,wet,keel,paint,paint);
-    hull(g,dry,line,White,Teak);
+    const int parts=detail==2 ? 1 : detail ? 2 : 5;
+    hull(g,wet,keel,paint,paint,parts);
+    hull(g,dry,line,White,Teak,parts);
     Mat window{0xffdcae,.3f,.16f,1.1f,Surface::FacadeA};
     window.shelter=std::uint8_t(Cover::Plaster);
     cabins(g,-84,56,13.2f,11,4,window,detail);
@@ -265,8 +296,12 @@ void liner(Geo g,RGB livery,int detail) {
         // Lifeboats hang from the promenade deck.
         for (int i=0;i<9;++i) {
             const float x=-66+13*i;
-            g.box({x,side*14.3f,12.6f},{9.4f,2.3f,1.3f},White);
-            g.box({x,side*14.3f,13.7f},{8.2f,2.1f,1},{0xf0762b,.45f,0,.12f});
+            lifeboat(g.local({x,side*14.35f,12.1f}),detail);
+            if (!detail) for (float d:{-3.1f,3.1f}) {
+                g.beam({x+d,side*13.2f,11.7f},{x+d,side*13.9f,15.1f},.24f,.24f,White);
+                g.beam({x+d,side*13.9f,15.1f},{x+d,side*14.5f,15.2f},.2f,.2f,White);
+                g.beam({x+d,side*14.4f,15.1f},{x+d,side*14.4f,14.2f},.05f,.05f,Slate);
+            }
         }
         if (detail) continue;
         for (int i=0;i<13;++i) for (int row=0;row<2;++row) sheet(-19.4f+1.9f*i,side*(5.3f+2*row),{.7f,1.7f},33.4f,i%3 ? White : Mat{0x2f86a8,.7f});
@@ -368,7 +403,7 @@ void yacht(Geo g,Rng rng,int detail) {
     const float rail=.09f*length+.35f;
     const std::array<Rib,4> ribs{{{-l,half*.72f,half*.86f,rail*.86f},{0,half*.86f,half,rail*.92f},
                                   {l*.58f,half*.5f,half*.74f,rail*1.06f},{l,.04f,.07f,rail*1.24f}}};
-    hull(g,detail==2 ? std::span<const Rib>(ribs).last<2>() : std::span<const Rib>(ribs),-.25f,paint,Teak);
+    hull(g,detail==2 ? std::span<const Rib>(ribs).last<2>() : std::span<const Rib>(ribs),-.25f,paint,Teak,detail ? 1 : 4);
     if (detail==2) {
         g.box({-l*.35f,0,rail*.5f},{length*.65f,beam,rail},paint);
         if (sail) g.quad({.1f*l,0,rail},{.1f*l+.16f,0,rail},{.1f*l+.16f,0,length*1.2f},{.1f*l,0,length*1.2f},Pearl);
@@ -1408,27 +1443,6 @@ void fill(const OpenLand& land,const Frame& grid,V2 lo,V2 hi) {
                 if (develop(land,grid,{x,y},size,lane)) x+=size.x;
 }
 
-// A street wall on the right of a..b, facing the line. Every third gap lets a car through to the back.
-void frontage(const OpenLand& land,V2 a,V2 b,float setback) {
-    const V2 axis=unit(b-a),out=right(axis);
-    const float length=len(b-a);
-    int count=0;
-    for (float s=0;s<length-15;) {
-        const V2 at=a+axis*s;
-        Rng rng{siteSeed(at)};
-        const float tall=patchy(at+V2{211,87},130);
-        Lot lot{{{},{3.f*(6+rng.index(5)),3.f*(6+rng.index(7))},heading(-out)}};
-        lot.seed=rng.next();
-        lot.height=7.2f+3.6f*float(rng.index(tall>.52f ? 9 : 4));
-        bool built=false;
-        for (;!built && lot.size.y>=15;lot.size.y-=built ? 0 : 6) {
-            lot.base=V3{at+axis*(lot.size.y*.5f)+out*(setback+lot.size.x*.5f),0};
-            built=land.place(lot,1.1f);
-        }
-        s+=built ? lot.size.y+(++count%3 ? 2.7f : 8.f) : 3;
-    }
-}
-
 } // namespace
 
 // Split a site until every piece fits between what already stands. Large pieces
@@ -1487,8 +1501,8 @@ void westsideLots(const OpenLand& land) {
         // The boulevard's street wall ends at the park.
         if (b.y>1900) b=lerp(a,b,(1874-a.y)/(b.y-a.y));
         const float setback=lane.half+lane.verge+1.7f;
-        if (lane.fronts&2) frontage(land,a,b,setback);
-        if (lane.fronts&1) frontage(land,b,a,setback);
+        if (lane.fronts&2) land.frontage(a,b,setback);
+        if (lane.fronts&1) land.frontage(b,a,setback);
     }
     // Trees gather in groves on the park's lawns, with a few on their own in between.
     const auto groves=[&](V2 lo,V2 hi,float least) {
@@ -1571,7 +1585,7 @@ void greenGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
     }
     const bool wood=lot.variant==0,garden=lot.variant==2;
     // Beyond the paved city the ground is green already, and trees stand in groves.
-    const bool open=meadow(lot.base.xy()) || lot.base.y<-1180,bed=!open;
+    const bool isle=lot.base.y>CityEdge,open=meadow(lot.base.xy()) || lot.base.y<-1180 || isle,bed=!open;
     const V2 half=lot.size*.5f;
     const auto ground=[&](V2 at) {return city.landHeight(site.frame.point({at,0}).xy());};
     if (!out.mesh.fixturesOnly()) {
@@ -1600,7 +1614,7 @@ void greenGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
         const float sway=garden ? .12f : .34f;
         V2 at{(i+.5f+rng.range(-sway,sway))*step.x-half.x,(j+.5f+rng.range(-sway,sway))*step.y-half.y};
         const float fill=rng.value(),h=rng.range(wood ? 8.f : garden ? 3.6f : 6.5f,wood ? 16.f : garden ? 5.2f : 11.f);
-        const float dense=open ? .06f+.9f*smooth(.44f,.6f,patchy(site.frame.point({at,0}).xy(),58)) : garden ? .8f : .62f;
+        const float dense=open ? (isle ? .3f : .06f)+(isle ? .66f : .9f)*smooth(.44f,.6f,patchy(site.frame.point({at,0}).xy(),58)) : garden ? .8f : .62f;
         if (fill>(wood ? .93f : dense)) continue;
         // Keep the path and its lights free.
         if (bed && !wood && std::abs(at.x)<3) at.x=std::copysign(3.f+rng.value(),at.x);
@@ -1617,7 +1631,7 @@ void greenGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
                 clump(site,{p,ground(p)},low.range(.2f,.5f),wood && !k ? Picture::Shrub : Picture::Tuft,low,0);
         }
     }
-    if (detail || !bed || out.mesh.fixturesOnly()) return;
+    if (detail || !(bed || isle) || out.mesh.fixturesOnly()) return;
     // Mowers and feet leave the rim alone.
     for (int i=0;i<int((lot.size.x+lot.size.y)*(wood ? 1.5f : .9f));++i) {
         const bool bush=low.index(wood ? 4 : 7)==0,end=low.value()*(half.x+half.y)<half.x;

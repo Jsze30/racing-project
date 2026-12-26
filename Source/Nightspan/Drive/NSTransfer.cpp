@@ -6,7 +6,7 @@ namespace {
 constexpr const Jump& transfer=Jumps[27];
 constexpr float railDepth=.47f;
 constexpr Mat hull{0x203c4a,.54f,.41f,.06f,Surface::Metal};
-constexpr Mat apron{0x697681,.56f,.02f,0,Surface::Asphalt};
+constexpr Mat apron{0x868b92,.56f,.02f,0,Surface::Asphalt};
 constexpr Mat shoulder{0x395963,.57f,.16f,0,Surface::Metal};
 constexpr Mat ochre{0xe78c32,.43f,.34f,.19f,Surface::Metal};
 constexpr Mat chalk{0xffecd0,.52f,.03f,.41f,Surface::Marking};

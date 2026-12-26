@@ -62,44 +62,12 @@ void intake(Geo g) {
 void freightBox(Geo g,float visibleSide,RGB color,bool cold,int detail) {
     constexpr V2 size{6.06f,2.44f};
     if (g.fixture(size,2.59f)) return;
-    const Mat enamel{color,.46f,.32f,.065f,Surface::Metal};
-    casing(g,size,2.59f,enamel);
-    if (detail==2) return;
-
-    Geo flank=g.local({0,visibleSide*1.22f,0},visibleSide*Pi*.5f);
-    const Mat rim{tint(color,.61f),.46f,.38f,0,Surface::Metal};
-    for (float z:{.165f,2.49f}) facing(flank,.009f,0,z,6.06f,.15f,rim);
-    facing(g,3.038f,0,1.32f,2.26f,2.34f,seal);
-    for (float s:{-1.f,1.f}) {
-        facing(g,3.047f,s*.555f,1.32f,1.07f,2.26f,enamel);
-        if (detail) {
-            facing(g,3.056f,s*.71f,1.32f,.065f,2.29f,zinc);
-            continue;
-        }
-        g.box({3.076f,s*.71f,1.32f},{.065f,.057f,2.36f},zinc);
-        g.box({3.107f,s*.53f,.91f},{.046f,.44f,.062f},frameSteel);
-        for (float z:{.42f,1.32f,2.22f}) facing(g,3.059f,s*1.084f,z,.24f,.078f,zinc);
-        g.box({2.966f*s,visibleSide*1.227f,1.32f},{.12f,.114f,2.52f},rim);
-    }
-    if (detail) return;
-    facing(g,3.06f,.33f,1.87f,.39f,.21f,caution);
-    facing(g,3.06f,-.32f,1.79f,.31f,.46f,{0xdddcd1});
-
-    // Fold the sheet on the working side and pick out the grooves in
-    // paint on the less exposed back, visible from the adjacent plots.
-    Geo back=g.local({0,-visibleSide*1.22f,0},-visibleSide*Pi*.5f);
-    for (float z:{.165f,2.49f}) facing(back,.009f,0,z,6.06f,.15f,rim);
-    for (int i=0;i<12;++i) {
-        const float y=(i-5.5f)*.47f;
-        facing(back,.009f,y,1.328f,.074f,2.16f,rim);
-        V3 a{0,y-.144f,.248f},b{.053f,y-.091f,.248f};
-        V3 c{.053f,y+.091f,.248f},d{0,y+.144f,.248f},rise=Up*2.16f;
-        flank.quad(a,b,b+rise,a+rise,enamel,{.038f,1.08f});
-        flank.quad(b,c,c+rise,b+rise,enamel,{.091f,1.08f});
-        flank.quad(c,d,d+rise,c+rise,enamel,{.038f,1.08f});
-        flank.quad(a+rise,b+rise,c+rise,d+rise,rim,{.04f,.14f});
-    }
-    if (cold) {
+    if (detail==2) return casing(g,size,2.59f,{color,.46f,.32f,.065f,Surface::Metal});
+    const V3 p=g.frame.origin;
+    casing(g,size-V2{.16f,.16f},.05f,seal); // Closes the gap on the downhill side.
+    container(g,size.x,color,31,{.06f,.03f},{},mixBits(color^unsigned(std::lround(p.x*4))*73856093u^unsigned(std::lround(p.y*4+p.z))*19349663u),detail);
+    if (cold && !detail) {
+        Geo flank=g.local({0,visibleSide*1.22f,0},visibleSide*Pi*.5f);
         flank.box({.076f,0,1.43f},{.078f,4.24f,.81f},frameSteel);
         flank.text({.124f,0,1.43f},{0,-1,0},Up,"RIMEHOOK ICE",.52f,lit(0xcaeff2,1.08f));
         Geo cooler=flank.local({.106f,visibleSide*2.52f,0});
@@ -121,6 +89,31 @@ void powerPack(Geo g,float streetEnd,RGB color,int detail) {
     const Mat housing{color,.51f,.29f,.055f,Surface::Metal};
     casing(g,size,1.81f,housing);
     if (detail==2) return;
+    if (!detail) {
+        // It stands on a skid, between posts and under a lid. Three doors behind, a silencer and eyes for the crane on top.
+        for (float s:{-1.f,1.f}) {
+            g.box({s*.74f,0,.06f},{.18f,3.34f,.20f},frameSteel);
+            for (float y:{-1.61f,1.61f}) {
+                g.box({s*.78f,y,.98f},{.09f,.09f,1.66f},frameSteel);
+                g.box({s*.62f,y*.90f,1.875f},{.03f,.14f,.10f},zinc);
+            }
+        }
+        g.box({0,0,1.825f},{1.68f,3.34f,.05f},housing);
+        Geo back=g.local({-.81f,0,0},Pi);
+        const Mat leaf{tint(color,.90f),.51f,.29f,.03f,Surface::Metal};
+        for (int i=-1;i<2;++i) {
+            const float y=1.03f*float(i);
+            facing(back,.004f,y,.98f,.97f,1.45f,seal);
+            back.box({.014f,y,.98f},{.028f,.93f,1.41f},leaf);
+            back.box({.052f,y+.36f,1.02f},{.045f,.035f,.22f},zinc);
+            for (float z:{.48f,1.48f}) back.box({.022f,y-.47f,z},{.05f,.06f,.12f},frameSteel);
+            if (i) for (int k=0;k<6;++k) facing(back,.031f,y,.50f+.07f*float(k),.60f,.034f,seal);
+        }
+        facing(back,.031f,-.12f,1.42f,.36f,.22f,caution);
+        back.text({.031f,0,.74f},{0,-1,0},Up,"400 V",.20f,{0xe8e6dc,.6f});
+        g.tube({-.50f,1.18f,1.84f},{-.50f,1.18f,2.36f},.065f,zinc,8,false);
+        g.cone({-.50f,1.18f,2.39f},{-.50f,1.18f,2.47f},.12f,.015f,frameSteel,8);
+    }
     facing(g,.818f,-.49f,1.01f,1.99f,1.27f,seal);
     facing(g,.82f,1.06f,1.14f,.49f,.108f,lit(0x6aefe4,3.1f));
     if (detail) return;

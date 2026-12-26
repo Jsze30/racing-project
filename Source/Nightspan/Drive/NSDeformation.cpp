@@ -594,6 +594,8 @@ void deform(Mesh& mesh, const Spec& s, const Damage& damage, const Frame* world,
     if (ajar[0] || ajar[1]) for (const auto& v : mesh.vertices)
         if (v.mat.surface == Surface::Paint && v.p.z > .9f*s.height && v.p.x > jambs.x && v.p.x < jambs.y && std::abs(v.p.y) > .48f*s.width) ajar = {};
     std::vector<std::uint8_t> marks;
+    std::array<std::array<float,9>,2> brink{}; // How high the opening under the lid ends on both sides, from the tail to the hinge.
+    const float bay = (deck.x-tail)/(brink[0].size()-1);
     if (sprung) {
         slice(mesh,-V3{1,0,0},-deck.x,Up,deck.y);
         slice(mesh,Up,deck.y,-V3{1,0,0},-deck.x);
@@ -618,6 +620,12 @@ void deform(Mesh& mesh, const Spec& s, const Damage& damage, const Frame* world,
             if (ajar[middle.y > 0] && std::abs(middle.y) > .33f*s.width && middle.x > jambs.x && middle.x < jambs.y && middle.z > heights.x && middle.z < heights.y)
                 marks[i] = std::uint8_t(Door+(middle.y > 0));
             else marks[i] = sprung && middle.x < deck.x && middle.z > deck.y && std::abs(middle.y) < deckHalf ? Lid : std::uint8_t(onBumper(middle));
+            if (marks[i] == Lid) for (int k = 0; k < 3; ++k) {
+                const Vertex& v = mesh.vertices[mesh.indices[3*i+k]];
+                if (std::abs(v.p.y) < deckHalf-.03f || v.mat.surface != Surface::Paint) continue;
+                float& top = brink[v.p.y > 0][std::size_t(clamp((v.p.x-tail)/bay+.5f,0,float(brink[0].size()-1)))];
+                top = top == 0 ? v.p.z-.006f : std::min(top,v.p.z-.006f); // A wing stands above the lid.
+            }
         }
     }
     const Frame frame = world ? *world : Frame{};
@@ -695,6 +703,16 @@ void deform(Mesh& mesh, const Spec& s, const Damage& damage, const Frame* world,
     }
     if (world) return;
     if (!s.bike) shatter(mesh,s,dents);
+    constexpr Mat black{0x1c1f23,.86f}, pressed{0x2a2e33,.7f,.2f}, cast = steel(0x7b8186,.5f), cable{0xc4662a,.5f};
+    // The back of a panel that stands open.
+    const auto lined = [&](Mesh& panel) {
+        Mesh back;
+        for (std::size_t i = 0; i < panel.indices.size(); i += 3) {
+            const auto corner = [&](int k) { const Vertex& v = panel.vertices[panel.indices[i+k]]; return v.p-.012f*v.n; };
+            Geo{back}.tri(corner(0),corner(2),corner(1),black);
+        }
+        panel.append(back);
+    };
     const auto scratch = [&](Mesh& skin) {
         Mesh strokes;
         for (std::size_t i=0; i<count; ++i) {
@@ -711,16 +729,35 @@ void deform(Mesh& mesh, const Spec& s, const Damage& damage, const Frame* world,
         scratch(bumper);
         const float front = part == Damage::Nose ? 1.f : -1.f, hang = damage.loose[part].hang;
         const V2 edge = Damage::bumperEdge(s,part);
-        // What the bumper covered: the beam on its two horns, and the radiator or the back of the trunk.
+        // What the bumper covered: the beam on its two horns, the liners of the wheel arches, and the radiator, or the
+        // silencer or the drive unit before the back of the trunk.
         Mesh inside;
         Geo g{inside};
-        constexpr Mat black{0x15171a,.86f};
         const float back = front*(edge.x+.03f), beam = front*(.5f*s.length-.27f), middle = .5f*edge.y+.04f;
         g.box({back,0,.5f*edge.y+.06f},{.05f,.76f*s.width,edge.y-.16f},black);
         g.box({beam,0,middle},{.07f,.62f*s.width,.11f},steel(0x6b7075,.5f));
         for (float y : {-.27f*s.width,.27f*s.width}) g.box({.5f*(back+beam),y,middle},{std::abs(beam-back),.08f,.09f},steel(0x4a4e52,.6f));
-        if (part == Damage::Nose) for (int i = 0; i < 9; ++i)
-            g.box({back+front*.032f,0,lerp(.17f,edge.y-.06f,(i+.5f)/9)},{.012f,.56f*s.width,.012f},{0x3b4045,.55f,.5f});
+        for (float y : {-.39f*s.width,.39f*s.width}) g.box({lerp(back,beam,.3f),y,.5f*edge.y+.11f},{.6f*std::abs(beam-back),.02f,edge.y-.32f},black);
+        if (part == Damage::Nose) {
+            for (int i = 0; i < 9; ++i) g.box({back+front*.032f,0,lerp(.17f,edge.y-.06f,(i+.5f)/9)},{.012f,.56f*s.width,.012f},{0x3b4045,.55f,.5f});
+            for (float y : {-.29f*s.width,.29f*s.width}) g.box({back+front*.04f,y,.5f*edge.y+.06f},{.05f,.03f*s.width,edge.y-.20f},cast);
+        } else {
+            for (int i = -3; i <= 3; ++i) g.box({back+front*.032f,.105f*i*s.width,.5f*edge.y+.06f},{.02f,.022f,edge.y-.22f},pressed);
+            const float x = lerp(back,beam,.42f), low = middle-.17f;
+            if (s.electric) {
+                g.box({x,0,middle-.05f},{.6f*std::abs(beam-back),.34f*s.width,.24f},cast);
+                for (int i = -4; i <= 4; ++i) g.box({x+front*.31f*std::abs(beam-back),.035f*i*s.width,middle-.05f},{.02f,.010f,.20f},cast);
+                for (float y : {-.2f*s.width,.2f*s.width}) g.tube({back,y,middle+.10f},{x,.7f*y,middle+.04f},.016f,cable,8);
+            } else {
+                const Mat pipe = steel(0x9a8672,.4f);
+                g.cone({x,-.24f*s.width,low},{x,.24f*s.width,low},.10f,.10f,pipe,16);
+                for (float y : {-.13f*s.width,.13f*s.width}) {
+                    g.box({x,y,low},{.215f,.025f,.215f},pressed);
+                    g.tube({back,1.2f*y,low+.05f},{x,1.2f*y,low+.02f},.034f,pipe,8);
+                    if (s.outlet > 0) g.tube({x,y,low+.03f},{beam+front*.09f,std::copysign(s.tailpipe.y,y),s.tailpipe.z},.8f*s.outlet,pipe,10);
+                }
+            }
+        }
         refine(inside,dents,fine);
         for (auto& v : inside.vertices) v.p += bend(v.p);
         mesh.append(inside);
@@ -743,6 +780,7 @@ void deform(Mesh& mesh, const Spec& s, const Damage& damage, const Frame* world,
         std::erase(marks,mark);
         scratch(door);
         if (door.empty()) continue;
+        lined(door);
         const float side = i ? 1.f : -1.f;
         V3 hinge = door.vertices.front().p;
         for (const auto& v : door.vertices) if (v.p.x > hinge.x) hinge = v.p;
@@ -759,13 +797,48 @@ void deform(Mesh& mesh, const Spec& s, const Damage& damage, const Frame* world,
         Mesh cover = extract(mesh,marks,Lid);
         std::erase(marks,Lid);
         scratch(cover);
+        lined(cover);
+        V3 hinge{deck.x,0,deck.y};
+        for (const auto& v : cover.vertices) if (v.p.x > deck.x-.12f && std::abs(v.p.y) < .2f*s.width) hinge.z = std::max(hinge.z,v.p.z);
+        // Below the lid: a ribbed floor with the engine under its struts, the drive unit, or the spare wheel if the engine is in front.
         Mesh trunk;
-        Geo{trunk}.box({.5f*(deck.x+tail),0,deck.y-.05f},{deck.x-tail,2*deckHalf,.06f},{0x0b0c0e,.9f});
+        Geo g{trunk};
+        constexpr Mat floor{0x3b4045,.8f};
+        g.box({.5f*(deck.x+tail),0,deck.y-.05f},{deck.x-tail,2*deckHalf,.06f},floor);
+        for (int i = -4; i <= 4; ++i) g.box({.5f*(deck.x+tail),.21f*i*deckHalf,deck.y-.015f},{.9f*(deck.x-tail),.03f,.012f},pressed);
+        const float x = deck.x-.38f, z = deck.y;
+        if (s.electric) {
+            g.box({x,0,z+.02f},{.40f,.52f,.08f},cast);
+            for (int i = -3; i <= 3; ++i) g.box({x,.07f*i,z+.065f},{.34f,.018f,.012f},cast);
+            for (float y : {-.12f,.12f}) g.tube({x-.19f,y,z+.03f},{tail+.08f,2.6f*y,z+.01f},.018f,cable,8);
+        } else if (s.frontWeight >= .5f) {
+            g.cone({x,0,z-.02f},{x,0,z+.07f},.30f,.29f,black,28);
+            g.cone({x,0,z-.02f},{x,0,z+.075f},.19f,.18f,cast,24);
+            g.cone({x,0,z-.02f},{x,0,z+.085f},.05f,.05f,pressed,12);
+        } else {
+            g.box({x,0,z+.035f},{.44f,.15f,.11f},pressed);
+            for (float side : {-1.f,1.f}) {
+                g.box({x,side*.23f,z+.02f},{.50f,.13f,.09f},cast);
+                for (int i = 0; i < 4; ++i) g.tube({x+.11f*(i-1.5f),side*.05f,z+.09f},{x+.11f*(i-1.5f),side*.20f,z+.06f},.022f,cast,8);
+                g.tube({deck.x-.05f,side*.85f*deckHalf,z+.03f},{tail+.08f,side*.12f*deckHalf,z+.12f},.018f,steel(0x9aa0a5,.4f),8);
+            }
+        }
+        for (int side = 0; side < 2; ++side) {
+            // Without its walls one would look out through the back of the fenders.
+            auto& tops = brink[side];
+            for (std::size_t k = 1; k < tops.size(); ++k) if (tops[k] == 0) tops[k] = tops[k-1];
+            for (std::size_t k = tops.size()-1; k-- > 0;) if (tops[k] == 0) tops[k] = tops[k+1];
+            for (std::size_t k = 1; k < tops.size(); ++k) {
+                const float y = side ? deckHalf : -deckHalf, a = tail+bay*(k-1), b = tail+bay*k, low = deck.y-.03f;
+                const V3 p{a,y,low}, q{b,y,low}, u{b,y,std::max(low,tops[k])}, v{a,y,std::max(low,tops[k-1])};
+                if (side) g.quad(p,q,u,v,pressed); else g.quad(q,p,v,u,pressed);
+            }
+        }
+        const float sill = std::min({hinge.z,brink[0].back(),brink[1].back()})-.01f;
+        if (sill > z) g.box({deck.x+.02f,0,.5f*(z+sill)},{.03f,1.9f*deckHalf,sill-z},pressed);
         refine(trunk,dents,fine);
         for (auto& v : trunk.vertices) v.p += bend(v.p);
         mesh.append(trunk);
-        V3 hinge{deck.x,0,deck.y};
-        for (const auto& v : cover.vertices) if (v.p.x > deck.x-.12f && std::abs(v.p.y) < .2f*s.width) hinge.z = std::max(hinge.z,v.p.z);
         tip(cover,hinge,pose({},0,-.38f));
         mesh.append(cover);
     }

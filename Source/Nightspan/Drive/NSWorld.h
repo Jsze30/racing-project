@@ -1,5 +1,6 @@
 #pragma once
 #include "NSMath.h"
+#include <span>
 #include <unordered_map>
 
 namespace night {
@@ -554,17 +555,37 @@ void buildLots(City& city);
 void buildYards(City& city);
 void buildBlocks(City& city,const std::vector<std::vector<V2>>& outlines); // Inner lanes, houses and squares.
 // The open land outside the closed blocks, filled last around everything that stands, drives or is looked at.
+inline std::uint32_t siteSeed(V2 p) {
+    return mixBits(std::uint32_t(std::lround(p.x*4))*73856093u^std::uint32_t(std::lround(p.y*4))*19349663u);
+}
+struct LandUse {
+    Lot::Use use;
+    std::uint8_t variant;
+    V2 size;
+    float height;
+    int share; // Percent of its patches of land that take it.
+    constexpr LandUse(Works works,V2 size,float height,int share) : LandUse(Lot::Use::Works,std::uint8_t(works),size,height,share) {}
+    constexpr LandUse(Lot::Use use,std::uint8_t variant,V2 size,float height,int share)
+        : use(use),variant(variant),size(size),height(height),share(share) {}
+};
+struct LandArea {V2 lo,hi; std::span<const LandUse> mix; float yaw=0,lane=7;}; // Large pieces first, with a lane between them.
 struct OpenLand {
     City& city;
     class YardIndex& index;
     float reach;
     void keep(const Footprint& box) const; // Leave this ground to a lane or to something drawn elsewhere.
     bool place(Lot lot,float gap,const Road* entrance=nullptr) const; // Buildings join the lots, everything else the yards.
+    bool site(const LandUse& use,V2 p,float yaw,float lane) const;
+    void fill(const LandArea& area) const;
+    // A street wall on the right of a..b, facing the line. Every third gap lets a car through to the back.
+    void frontage(V2 a,V2 b,float setback) const;
     void connect(const Lot& site,Lot way) const; // Lays the way straight from the site to a street, where nothing stands between them.
 };
 void fillOpenLand(City& city);
 void westsideLots(const OpenLand& land);
 void eastsideLots(const OpenLand& land);
+void outskirtsLots(const OpenLand& land); // The islands of the race track and the airport.
+bool yardPaved(const City& city,V2 p); // Whether a site other than planting covers this point.
 void viaductLots(const OpenLand& land); // What the raised roads leave free under and beside them.
 void settle(const OpenLand& land,V2 lo,V2 hi); // Homes, courts and planting for a stretch of land, by district.
 void siteTowers(const City& city,Cell& cell);

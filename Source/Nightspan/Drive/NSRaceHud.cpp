@@ -45,7 +45,7 @@ namespace {
 constexpr RGB RaceInk=0x0d1219, RaceWhite=0xf8fbff, RaceSilver=0xccd4de, RaceYellow=0xffdc58;
 constexpr RGB RaceMint=0x8cf4ec, RaceRed=0xff856e;
 constexpr float PaneHeight=84, Margin=18;
-constexpr float MarkFrom=40; // Nearer than this one sees the rival well enough.
+constexpr float MarkFrom=25; // Nearer than this one sees the rival well enough.
 #include "NSGlyphs.inl"
 
 float advance(std::string_view text,float size,Typeface face) {
@@ -76,18 +76,18 @@ float figures(Canvas& c,V2 base,std::string_view text,float size,RGB color,float
 struct Distance {std::string value; std::string_view unit;};
 
 // Coarse steps can be read at speed, where single feet only flicker.
-Distance raceDistance(float metres) {
+Distance raceDistance(float metres,float fine=200) {
     const float feet=std::max(0.f,metres)/MetersPerFoot;
     if (feet<975) {
-        const float step=feet<200 ? 10.f : 50.f;
+        const float step=feet<fine ? 10.f : 50.f;
         return {std::to_string(int(std::round(feet/step)*step)),"ft"};
     }
     const int tenths=int(std::round(metres*10/MetersPerMile));
     return {std::to_string(tenths/10)+"."+std::to_string(tenths%10),"mi"};
 }
 
-void distanceLabel(Canvas& c,V2 base,float metres,float size,float unitSize,RGB color,RGB unitColor=RaceSilver) {
-    const auto [value,unit]=raceDistance(metres);
+void distanceLabel(Canvas& c,V2 base,float metres,float size,float unitSize,RGB color,RGB unitColor=RaceSilver,float fine=200) {
+    const auto [value,unit]=raceDistance(metres,fine);
     label(c,base,unit,unitSize,unitColor,Align::Right);
     figures(c,base-V2{advance(unit,unitSize,Typeface::Label)+.12f*size,0},value,size,color);
 }
@@ -302,7 +302,8 @@ void chaseHud(Canvas& c,const Game& game,V2 inset) {
     c.glass(inset,{width,PaneHeight},18,.76f);
     if (filled>0) c.rect(inset,{width,PaneHeight},RaceRed,filled*(.86f+.14f*std::cos(2*Tau*std::fmod(game.uiTime,1.f))),18);
     straightArrow(c,inset+V2{44,42},{local.y,-local.x},60,accent);
-    distanceLabel(c,inset+V2{width-Margin,45},len(gap),56,22,dark ? RaceInk : RaceWhite,dark ? RaceInk : RaceSilver);
+    // Two alike come closer by a few feet a second, which has to show from afar.
+    distanceLabel(c,inset+V2{width-Margin,45},len(gap),56,22,dark ? RaceInk : RaceWhite,dark ? RaceInk : RaceSilver,1000);
     const std::string mode=chase ? "Chase" : "Escape";
     const std::string line=race.event ? mode+" "+game.room.name(game.room.seat(race.foe)) : !race.endless() ? "1v1 "+mode : race.slipping<0 ? "Rival escaped" :
         chase ? std::to_string(race.caught)+" caught" : std::to_string(race.pack)+(race.pack>1 ? " hunters" : " hunter");
@@ -414,18 +415,20 @@ float raceBand(Canvas& c,const Game& game,V2 head,float pane) {
     const Race& race=game.race;
     // The type hands over to its small size before the band closes in on it.
     const float t=race.over, small=smooth(0,.09f,t-Race::Results), fold=smooth(.05f,.42f,t-Race::Results);
-    const auto away=[&](float start) {const float rest=1-sat((t-start)/.55f); return rest*rest*rest*rest;};
+    // After a catch the view belongs to the two vehicles until time runs almost as usual again.
+    const float seen=t-(race.tagged ? .85f : 0.f);
+    const auto away=[&](float start) {const float rest=1-sat((seen-start)/.55f); return rest*rest*rest*rest;};
     const RGB ground=race.won() ? RaceYellow : RaceInk, ink=race.won() ? RaceInk : RaceWhite;
     const std::string result=raceResult(game);
     // The time runs up to its value. Alone the time is the result, and the best one before it is what counts next to it.
-    const float roll=easeOut((t-.2f)/.5f), best=race.player.finish-race.best;
+    const float roll=easeOut((seen-.2f)/.5f), best=race.player.finish-race.best;
     const std::string time=!race.solo() ? raceTime(race.player.finish*roll) : race.best>0 ? raceSplit(best) : "";
     const float from=head.x+22, end=.485f*64*float(time.size());
     // Only words reach below the line.
     const float size=fitWidth(result,race.tag() ? 168 : 210,c.width-from-end-100), drop=(race.tag() ? .21f : .27f)*size;
     const V2 wide{std::max(.64f*c.width,from+advance(result,size,Typeface::Display)+end+70),150}, narrow{head.x+RaceWidth+10,ResultHead};
     const V2 extent=lerp(wide,narrow,fold);
-    const float top=lerp(.3f*c.height,head.y,fold), low=top+extent.y;
+    const float top=lerp((race.tagged ? .16f : .3f)*c.height,head.y,fold), low=top+extent.y;
     const float left=-(wide.x+wide.y)*away(.05f);
 
     c.rect({},{c.width,c.height},0x000000,.32f*(1-away(.05f))*(1-fold));

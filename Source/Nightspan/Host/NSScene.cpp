@@ -13,6 +13,7 @@
 #include "Misc/Parse.h"
 #include "Misc/QueuedThreadPool.h"
 #include "ProceduralMeshComponent.h"
+#include "TextureResource.h"
 #include <optional>
 #include <tuple>
 
@@ -895,6 +896,7 @@ class StreamedScene final : public Scene {
             if (!ghost) fadeClose(slot,car.body(),size,eye);
             const bool lamps=show && !ghost && (car.braking || game.daylight()<.5f) && range<180.f*180.f;
             slot.lamps->SetVisibility(lamps);
+            shell->SetCustomPrimitiveDataFloat(1,lamps ? tailLevel(car,game.daylight()<.5f) : 0.f);
             if (lamps) {
                 if (slot.braking!=car.braking || slot.bent!=damage.revision) {
                     Mesh lenses=rivalLamps(id,slot.braking=car.braking);
@@ -936,6 +938,7 @@ class StreamedScene final : public Scene {
         texture->SRGB = false;
         texture->Filter = TF_Nearest;
         texture->NeverStream = true;
+        texture->GetPlatformData()->Mips[0].BulkData.SetBulkDataFlags(BULKDATA_SingleUse); // Only the graphics chip needs it.
         texture->UpdateResource();
         return texture;
     }
@@ -955,7 +958,7 @@ class StreamedScene final : public Scene {
             const auto& poses = crowd.posed.poses;
             auto* pictures = dataTexture(PosedCrowd::Width,int(poses.size()/4)/PosedCrowd::Width,PF_A16B16G16R16,
                 {reinterpret_cast<const uint8*>(poses.data()),int64(poses.size()*sizeof(poses[0]))});
-            crowd.posed.poses = {};
+            crowd.posed.poses = std::vector<std::uint16_t>(); // Empty braces would keep the memory.
             if (!whereabouts) whereabouts.Reset(dataTexture(PosedCrowd::Texels,PosedCrowd::Slots,PF_A32B32G32R32F,{}));
             for (std::size_t i = 0; i < walkers.size(); ++i) {
                 if (!walkers[i]) walkers[i] = upload->createBackdrop(i == 0 && quality == Quality::High);
@@ -1260,6 +1263,7 @@ class StreamedScene final : public Scene {
                 controls[i]->SetVisibility(visibleControls);
             }
         }
+        body->SetCustomPrimitiveDataFloat(1,tailLevel(car,game.daylight()<.5f));
         if (exterior || interior) upload->place(interior ? cabin : body, car.body());
         placeRider(thrown,car,car.rider.off() ? !lens.hideCar : exterior);
         if (seated) {
@@ -1310,6 +1314,7 @@ class StreamedScene final : public Scene {
                 const Vehicle shown=game.visibleRival(int(i));
                 if (const Spec& kind=spec(shown.model); len2(shown.p-eye.origin) < 95.f*95.f)
                     contactPatch({motion.mesh,pose(shown.p,shown.yaw)},*city,kind.length,kind.width,&shown);
+                glare({motion.mesh},*city,spec(shown.model),shown.damage,shown.body(),eye,shown.road,shown.braking,1-daylight,game.weather.wet);
                 nitroJet(motion,shown,eye,game.seconds);
                 crashDebris({motion.mesh},spec(shown.model),shown.damage,shown.body(),shown.velocity,paintColor(shown.model,rival.finish),eye,game.seconds,detail==0,daylight);
             }

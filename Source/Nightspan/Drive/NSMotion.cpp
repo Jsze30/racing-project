@@ -1,4 +1,4 @@
-#include "NSMesh.h"
+#include "NSPanels.h"
 #include <initializer_list>
 #include <numbers>
 
@@ -60,51 +60,83 @@ void shell(Geo g, std::initializer_list<std::array<V3,4>> sections, Mat body, Ma
     g.quad(bow[0],bow[1],bow[2],bow[3],body);
 }
 
-void windows(Geo g, float halfWidth, float start, float end, float sill, float height,
-             int count, RGB color) {
-    float bay=(end-start)/count;
-    for (float side : {-1.f,1.f}) {
-        for (int i=0;i<count;++i) {
-            V3 center{start+(i+.5f)*bay,side*(halfWidth+.025f),sill};
-            V3 edge{side*bay*(count==1 ? .49f : .42f),0,0};
-            V3 up=Up*height;
-            float glow=count==1 ? 1.25f : (i%4==1 ? .55f : 1.65f);
-            g.quad(center+edge,center-edge,center-edge+up,center+edge+up,lit(color,glow));
+// The sky train: three round cars on one hull line, 67 m long, with bellows between them. Its middle floats at the origin.
+constexpr RGB Saloon=0xffd99d; // The windows, until somebody knows the hour.
+Mesh skyTrain(bool close) {
+    Mesh mesh;
+    Geo g{mesh};
+    const Mat pearl{0xdfe5e6,.30f,.10f,0,Surface::Paint}, keel{0x24384a,.32f,.15f,0,Surface::Paint}, stripe{0xc8552f,.32f,.10f,0,Surface::Paint}, pane{Saloon,.2f,.05f,1.2f};
+    // S runs from the nose to the tail, T around the body from its keel to its roof.
+    constexpr float Tip=33.8f, Taper=9.5f;
+    const auto skin=[&](float at,float t) {
+        const float x=Tip-at, u=sat((std::abs(x)-(Tip-Taper))/Taper), k=std::sqrt(std::max(.0004f,1-u*u*u));
+        const V2 d=dir(t);
+        const float y=2.12f*lerp(1.f,.62f,u*u)*k*std::copysign(std::pow(std::abs(d.y),.62f),d.y), z=-d.x*std::pow(std::abs(d.x)+1.e-4f,-.30f);
+        return V3{x,y,lerp(.25f,-.55f,u*u)+k*(z<0 ? 1.92f : 1.98f)*z};
+    };
+    std::vector<Column> at;
+    const auto line=[&](float x) {at.push_back({Tip-x,0});};
+    for (int i=0;i<=(close ? 9 : 4);++i) for (float s:{-1.f,1.f}) line(s*(Tip-Taper*std::pow(float(i)/(close ? 9.f : 4.f),1.7f)));
+    // The gaps between the cars, and a pillar every 1.9 m.
+    for (float x:{-11.f,11.f}) for (float d:{-.55f,.55f}) line(x+d);
+    if (close) for (int car=-1;car<=1;++car) for (int k=0;k<9;++k) for (float d:{-.78f,.78f}) line(22.f*float(car)+1.95f*float(k-4)+d);
+    std::sort(at.begin(),at.end(),[](const Column& a,const Column& b) {return a.s<b.s;});
+    const std::vector<float> rows=close ? std::vector{0.f,.45f,.80f,1.18f,1.36f,1.60f,1.98f,2.30f,2.72f,Pi} : std::vector{0.f,.80f,1.60f,1.98f,Pi};
+    const int n=int(rows.size())-1;
+    for (float side:{1.f,-1.f}) {
+        Mesh half;
+        sheet(Geo{half},at,n,[&](const Column&,int j) {return rows[std::size_t(j)];},skin,[&](int i,int j) {
+            const float x=Tip-.5f*(at[std::size_t(i)].s+at[std::size_t(i)+1].s), low=rows[std::size_t(j)];
+            if (std::abs(std::abs(x)-11)<.5f) return &Hollow;
+            const bool band=low>1.55f && low<1.9f;
+            if (band && std::abs(x)>Tip-6.5f) return &Black;
+            if (band) {
+                const float place=std::remainder(x,22.f), bay=std::abs(std::remainder(place,1.95f));
+                return !close || (std::abs(place)<8.6f && bay<.78f) ? &pane : &pearl;
+            }
+            return low<1.1f ? &keel : low<1.5f && close ? (low<1.3f ? &stripe : &pearl) : &pearl;
+        });
+        if (side<0) {
+            for (auto& v:half.vertices) {v.p.y=-v.p.y; v.n.y=-v.n.y;}
+            for (std::size_t k=0;k<half.indices.size();k+=3) std::swap(half.indices[k+1],half.indices[k+2]);
+        }
+        mesh.append(half,{});
+        // Runners that carry it, on short struts, with the glow of their field below.
+        for (int car=-1;car<=1;++car) {
+            const float x=22.f*float(car), y=side*1.75f;
+            shell(g.local(V3{0,y,-2.05f}),{section(x-7.4f,-.18f,.18f,.10f,.16f),section(x-6,-.36f,.30f,.30f,.40f),
+                                           section(x+6,-.36f,.30f,.30f,.40f),section(x+7.6f,-.10f,.16f,.08f,.12f)},keel,pearl);
+            if (!close) continue;
+            for (float d:{-4.6f,4.6f}) g.beam({x+d,y,-1.8f},{x+d*.94f,side*1.5f,-1.1f},.5f,.22f,keel);
+            g.box({x,y,-2.43f},{9.6f,.34f,.05f},lit(0xb1daeb,2));
+            // A door in every car, with its rain rail.
+            for (float d:{-9.3f,9.3f}) {
+                if (std::abs(x+d)>Tip-Taper) continue;
+                g.box({x+d,side*2.10f,.55f},{1.10f,.10f,2.35f},Black);
+                g.box({x+d,side*2.13f,.55f},{.98f,.10f,2.23f},pearl);
+                g.box({x+d,side*2.17f,1.05f},{.62f,.06f,.95f},pane);
+            }
         }
     }
+    if (close) for (int car=-1;car<=1;++car) {
+        g.box({22.f*float(car)-3,0,2.24f},{3.4f,1.7f,.24f},steel(0xa9b4b8,.4f));
+        g.box({22.f*float(car)+3,0,2.24f},{2.2f,1.5f,.20f},steel(0xa9b4b8,.4f));
+    }
+    return mesh;
 }
 
-void commuter(Geo world, V3 focus, double time, int detail) {
+void commuter(Geo world, V3 focus, double time, int detail, float daylight) {
     // Stay inside the harbor all the way around Breakwater. The old inland
     // crossing at this altitude runs through the Helix skyline.
     Frame route=circuit({0,840,280},{607,1410},time+49,212,.22f);
     Geo train=world.local(route);
-    bool close=detail<2 && len2(route.origin-focus)<1100*1100;
-    Mat pearl=steel(0xa9bcc5,.27f), keel=steel(0x26364a);
-    for (int i=-1;i<=1;++i) {
-        Geo car=train.local(V3{22.f*i,0,0});
-        float tail=i==-1 ? -8.f : -10.f;
-        float nose=i==1 ? 7.f : 10.f;
-        shell(car,{section(tail,-1.7f,.8f,1.65f,2.1f),
-                   section(nose,-1.7f,.8f,1.65f,2.1f)},keel,pearl);
-        shell(car,{section(tail,.7f,2.2f,2.1f,2.1f),
-                   section(nose,.7f,2.2f,2.1f,2.1f)},glass(),pearl);
-        windows(car,2.1f,tail+.35f,nose-.35f,.92f,1,close ? 7 : 1,0xffd99d);
-        if (i<1) car.box({11,0,.15f},{2.2f,3.25f,3.15f},rubber());
-        for (float side : {-1.f,1.f}) {
-            Geo runner=car.local(V3{0,side*1.8f,-1.15f});
-            shell(runner,{section(-7,-.7f,.35f,.32f,.55f,-.6f),
-                          section(6,-.7f,.35f,.32f,.55f,1.7f)},pearl,keel);
-            if (close) runner.box({-5,0,-.72f},{2.8f,.42f,.08f},lit(0xb1daeb,2));
-        }
-    }
-    shell(train,{section(28.9f,-1.7f,2.2f,1.65f,2.1f),
-                 section(34,-1.1f,.6f,1.2f,1.38f,-.65f)},pearl,glass(0x253d50));
-    shell(train,{section(-33,-1.35f,.75f,1.3f,1.5f,1),
-                 section(-29.9f,-1.7f,2.2f,1.65f,2.1f)},keel,pearl);
+    static const std::array<Mesh,2> bodies{skyTrain(false),skyTrain(true)};
+    const auto start=world.mesh.vertices.size();
+    world.mesh.append(bodies[detail<2 && len2(route.origin-focus)<1100*1100],route);
+    if (daylight>.5f) for (auto& v:std::span(world.mesh.vertices).subspan(start)) if (v.mat.color==Saloon) v.mat=Smoke;
     for (float side : {-1.f,1.f}) {
-        lens(train,{33.77f,side*.92f,-.5f},.44f,lit(0xe1f4ff,6));
-        lens(train,{-32.75f,side*1.1f,-.95f},.39f,lit(0xff4934,4));
+        lens(train,{32.2f,side*.72f,-.95f},.34f,lit(0xe1f4ff,6));
+        lens(train,{-32.2f,side*.72f,-.95f},.34f,lit(0xff4934,4));
     }
     lens(train,{0,0,-1.72f},.46f,lit(0xff402c,.45f+6*flash(time,2.4)));
 }
@@ -290,40 +322,22 @@ void wake(Geo world, Frame route, V3 center, V2 radii, double sailing, double pe
 }
 
 void ferry(Geo world, V3 focus, V3 center, V2 radii, double sailing, double period,
-           double time, int detail, float length, RGB stripe) {
+           double time, int detail, int size, RGB color, std::string_view name, float daylight) {
     Frame route=circuit(center,radii,sailing,period,0);
     float distance=len(route.origin-focus);
     if (distance>3100) return;
-    bool close=detail<2 && distance<(detail==0 ? 560 : 360);
+    constexpr float Lengths[]{28,38,46};
     float wave=std::sin(phase(time,4.3));
     Geo level=world.local(route);
     Geo g=level.local({0,0,.095f*wave},0,.009f*std::sin(phase(time,5.7)),.019f*wave);
-    float stern=-length*.5f, bow=length*.5f;
-    Mat ivory{0xd8d7cb,.47f}, slate=steel(0x32414d);
-    shell(g,{section(stern,-1,2.5f,3.25f,3.8f,-.45f),
-             section(bow-7,-1,2.5f,3.4f,3.8f),
-             section(bow-2,-1,3.15f,.3f,.44f,2)},Mat(stripe),slate);
-    shell(g,{section(stern+2,2.45f,5.4f,3.32f,3.32f,1),
-             section(bow-7,2.45f,5.4f,3.32f,3.32f,-1.4f)},ivory,ivory);
-    windows(g,3.32f,stern+3.5f,bow-8.7f,3.25f,1.38f,close ? int(length/3) : 1,0xffc782);
-    shell(g,{section(stern+5,5.35f,8.1f,1.18f,1,-1),
-             section(stern+8,5.35f,8.1f,1.18f,1,-1)},Mat(stripe),slate);
-    Geo bridge=g.local(V3{bow-11,0,5.4f});
-    shell(bridge,{section(-3,-.05f,2.05f,2.55f,2.9f,-.6f),
-                  section(2,-.05f,2.05f,2.55f,2.9f,.68f)},glass(0x334556),ivory);
-    bridge.box({-.5f,0,2.13f},{6.8f,6.3f,.23f},ivory);
-    bridge.box({-1,0,3.7f},{.24f,.24f,3},slate);
-    lens(bridge,{-1,0,5.25f},.25f,lit(0xfff1ce,5));
-    for (float side : {-1.f,1.f})
-        lens(bridge,{1.9f,side*3.12f,2.24f},.2f,runningLight(side));
-    if (close) {
-        g.box({-2.5f,0,5.51f},{length-11,7.08f,.27f},slate);
-        bridge.box({-1,0,4.31f},{.28f,3.1f,.22f},ivory,phase(time,2.6));
-        for (float side : {-1.f,1.f})
-            g.box({-3.7f,side*3.81f,2.36f},{length-6.7f,.16f,.22f},rubber());
-    }
+    const int step=std::max(detail,distance<110 ? 0 : distance<(detail==0 ? 560 : 360) ? 1 : 2);
+    ferryBoat(g,size,color,name,daylight,step);
+    // The radar turns above the bridge.
+    Geo mast=g.local({.21f*Lengths[size]-5.55f,0,11.2f});
+    lens(mast,{0,0,.25f},.25f,lit(0xfff1ce,5));
+    if (step<2) mast.box({.12f,0,-1.1f},{.28f,3.1f,.22f},{0xd8d7cb,.47f},phase(time,2.6));
     if (distance<900 && detail<2)
-        wake(world,route,center,radii,sailing,period,length,time,detail,distance);
+        wake(world,route,center,radii,sailing,period,Lengths[size],time,detail,distance);
 }
 
 void buoy(Geo world, V3 focus, V2 p, float side, double time) {
@@ -338,9 +352,9 @@ void buoy(Geo world, V3 focus, V2 p, float side, double time) {
 
 } // namespace
 
-void cityMotion(Mesh& out, const City&, V3 focus, double time, int detail) {
+void cityMotion(Mesh& out, const City&, V3 focus, double time, int detail, float daylight) {
     Geo world{out};
-    commuter(world,focus,time,detail);
+    commuter(world,focus,time,detail,daylight);
     courier(world,circuit({-567,619,67},{108,550},time+6,138,.27f),focus,time,detail);
     courier(world,circuit({461,192,91},{126,555},time+89,157,.27f),focus,time+1,detail);
 
@@ -354,9 +368,9 @@ void cityMotion(Mesh& out, const City&, V3 focus, double time, int detail) {
         skycar(world,circuit({-548,531,104},{107,634},time+offset,89,.36f),focus,detail,0xff633e);
 
     // Keep each service clear of the bridge piers and the island shoreline.
-    ferry(world,focus,{-580,1090,0},{126,84},time+34,132,time,detail,28,0x245463);
-    ferry(world,focus,{0,75,0},{550,355},time+95,427,time+1,detail,38,0x923a2d);
-    ferry(world,focus,{110,2200,0},{825,242},time+301,650,time+2,detail,46,0x233c56);
+    ferry(world,focus,{-580,1090,0},{126,84},time+34,132,time,detail,0,0x245463,"SANDPIPER",daylight);
+    ferry(world,focus,{0,75,0},{550,355},time+95,427,time+1,detail,1,0x923a2d,"CORMORANT",daylight);
+    ferry(world,focus,{110,2200,0},{825,242},time+301,650,time+2,detail,2,0x233c56,"GREAT HERON",daylight);
     for (float side : {-1.f,1.f}) {
         buoy(world,focus,{-580+136*side,1210},side,time);
         buoy(world,focus,{-580+136*side,1620},side,time+1.5);

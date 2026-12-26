@@ -78,15 +78,6 @@ struct Site {
         g.quad({low.x,low.y,high.z},{high.x,low.y,high.z},{high.x,high.y,high.z},{low.x,high.y,high.z},m,{size.x/grain,size.y/grain});
         if (low.z>.5f) g.quad({low.x,high.y,low.z},{high.x,high.y,low.z},{high.x,low.y,low.z},{low.x,low.y,low.z},m,{size.x/grain,size.y/grain});
     }
-    // The gaps between planks, over the deck and both of its slopes.
-    void planks() {
-        if (plan() || detail) return;
-        for (float x=near+1,z,slope;j.deck(x,z,slope);x+=1) {
-            if (!mine(x)) continue;
-            const V3 a{x,-10.7f,z-j.toe.z+.008f},b{x,10.7f,a.z},run{.06f,0,.06f*slope};
-            g.quad(a,a+run,b+run,b,{0x3d2c1d,.9f});
-        }
-    }
     // The same words on both faces of a beam across the road, `depth` thick.
     void fascia(float x,float z,float depth,std::string_view words,float height,Mat m,float aspect=.7f) {
         if (detail==2) return;
@@ -253,7 +244,6 @@ void offices(Site& s) {
 // Lost Pier: planks on rows of old piles, with lamps along both rails and two round lookouts at the end.
 void pier(Site& s) {
     Geo& g=s.g;
-    s.planks();
     s.bays(5.5f,[&](float x,float,int i) {
         const int sides=s.detail ? 5 : 8;
         if (s.free(x,0,1)) for (float y:{-10.3f,-5.4f,5.4f,10.3f}) {
@@ -313,7 +303,7 @@ void crates(Site& s) {
             if (g.fixture({6.06f,2.44f},layers*layer,{x,y,0})) continue;
             for (int k=0;k<layers;++k) {
                 const RGB color=enamels[(seed>>(3*k))%7];
-                freightBox(g.local({x+.12f*float(int(seed>>(2*k)&3)-1),y,layer*k}),side,color,false,std::max(1,s.detail));
+                freightBox(g.local({x+.12f*float(int(seed>>(2*k)&3)-1),y,layer*k}),side,color,false,s.detail);
             }
         }
     });
@@ -325,6 +315,7 @@ void crates(Site& s) {
     g.fixture({2.44f,6.06f},layer,{x,0,s.top+7});
     if (s.plan()) return;
     freightBox(g.local({x,0,s.top+7},Pi*.5f),1,0xa8432f,false,s.detail);
+    g.box({x,0,s.top+7},{2.3f,5.9f,.06f},Ink); // Its floor, seen from the road.
     for (float dx:{-1.f,1.f}) for (float y:{-2.6f,2.6f}) g.beam({x+dx,y,s.top+7+layer},{x+dx*.4f,y*.5f,s.top+12},.08f,.08f,Ink);
     s.fascia(x,s.top+12.9f,1.8f,s.name,1.35f,Ink,.9f);
     if (s.detail<2) for (float side:{-1.f,1.f}) g.box({x,side*13,s.top+14.1f},{.5f,.5f,.5f},Alarm);
@@ -685,7 +676,6 @@ void frame(Site& s) {
 void trestle(Site& s) {
     Geo& g=s.g;
     constexpr Mat trunk{0x6b4a30,.82f,0,.02f},cut{0xc79a63,.7f,0,.03f};
-    s.planks();
     s.bays(8,[&](float x,float step,int i) {
         const int sides=s.detail ? 5 : 9;
         const bool stands=s.free(x,0,1);
@@ -745,7 +735,7 @@ bool westCarries(const Jump& j) {
 }
 
 DeckPaint westPaint(const Jump& j,DeckPaint paint) {
-    constexpr Mat boards{0x8d7152,.78f,0,.02f};
+    constexpr Mat boards=planked(0x7a644c);
     if (j.landing.length<=0) return paint;
     switch (j.landing.style) {
     case 0: paint.shell={0x2f5247,.46f,.5f,.02f,Surface::Metal};paint.glow=Mint;break;

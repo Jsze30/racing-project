@@ -84,6 +84,81 @@ void streak(Geo g, V3 center, V3 ray, V3 velocity, float depth, float glow, RGB 
         g.face(hub,hub+1+i,hub+1+(i+1)%4);
 }
 
+void glare(Geo g, const City& city, const Spec& s, const Damage& damage, const Frame& body, const Frame& eye,
+           int road, bool braking, float dark, float wet) {
+    const V3 way = eye.origin-body.origin;
+    const float range = len(way);
+    const bool front = dot(way,body.x) > 0;
+    const float facing = std::abs(dot(way,unit(body.x)))/std::max(range,.1f);
+    // A dipped beam is bright only for whoever stands in it. A tail lamp shines all around.
+    const float beam = front ? lerp(.15f,1.f,smooth(.9f,.995f,facing)) : braking ? .9f : .22f;
+    // Close by one sees the lens itself and its mirror image in the road.
+    const float power = dark*beam*smooth(.05f,.4f,facing)*smooth(420.f,300.f,range)*smooth(11.f,30.f,range);
+    if (power < .01f || dot(way,eye.x) > 0) return;
+    const V3 lens = front ? s.head : s.stop;
+    const RGB color = front ? 0xfff2db : 0xff231b;
+    const float halo = .22f+.0085f*range;
+
+    // On a wet road the streak runs from below the lamp toward the eye, as far as there is road without a break.
+    // How bright each place is follows from the slant that a facet needs there to send the lamp to the eye.
+    constexpr int count = 8;
+    std::array<V3,count> ground{};
+    std::array<float,count> shine{},spread{};
+    const V3 foot = body.point({lens.x,0,0});
+    const V2 run = (eye.origin-foot).xy();
+    const float distance = len(run);
+    const Hit below = city.sample(foot,road);
+    const float reach = front ? 200 : 110;
+    if (below.valid() && distance > 4 && range < reach) wet *= city.rainExposure(city.roads[below.road],below.s)*smooth(reach,.7f*reach,range);
+    else wet = 0;
+    for (int i=0; i<count && wet>.02f; ++i) {
+        const float t = .94f*std::pow((i+.35f)/count,1.6f);
+        V3 p{foot.xy()+run*t,lerp(foot.z,eye.origin.z-1.2f,t)};
+        const Hit hit = city.sample(p,road);
+        if (!hit.valid()) break;
+        p.z = city.tireHeight(p,hit,0);
+        const float height = foot.z+lens.z-p.z, sight = eye.origin.z-p.z;
+        if (height < .1f || sight < .1f) break;
+        const float in = height/(distance*t), out = sight/(distance*(1-t));
+        const float tilt = .5f*(out-in)/.1f, flat = 1/(1+tilt*tilt), mirror = std::pow(std::max(0.f,1-.5f*(in+out)),5.f);
+        ground[i] = p+V3{0,0,.03f};
+        shine[i] = wet*flat*flat*mirror/(out*(std::pow(distance*t,2.f)+height*height));
+        spread[i] = .16f+.14f*lerp(height,sight,t);
+        if (i >= 3 && shine[i] <= .001f) break;
+    }
+    // Both ends run out softly, also where the road breaks off.
+    shine[0] = 0;
+    for (int i=count; i-- > 0;) if (spread[i] > 0) { shine[i] = 0; break; }
+    for (float side : {-1.f,1.f}) {
+        const float whole = power*damage.transmission({lens.x,side*lens.y});
+        if (whole > .01f) {
+            const V3 at = body.point({lens.x,side*lens.y,lens.z})+unit(way)*std::min(.25f,.05f*range);
+            const auto disc = [&](float radius, float energy) {
+                vapor(g,eye,at,{radius,0,0},{0,radius,0},{0,0,radius},color,energy);
+            };
+            disc(.4f*halo,9*whole);
+            disc(halo,2*whole);
+            const V3 aside = unit(V3{-run.y,run.x,0});
+            unsigned last = 0;
+            for (int i=0; i<count && spread[i]>0; ++i) {
+                const float t = len((ground[i]-foot).xy())/distance;
+                const V3 middle = ground[i]+body.y*(side*lens.y*(1-t));
+                // Soft on both sides, like the blur of a rough film of water.
+                constexpr V2 bell[]{{-1.4f,0},{-.7f,.28f},{-.3f,.8f},{0,1},{.3f,.8f},{.7f,.28f},{1.4f,0}};
+                const auto k = unsigned(g.mesh.vertices.size());
+                for (const auto [across,share] : bell)
+                    g.vertex(middle+aside*(across*spread[i]),Up,{},{color,.5f,0,12*whole*share*shine[i],Surface::Spill});
+                if (i) for (unsigned j=0; j+1<std::size(bell); ++j) {
+                    g.face(last+j,k+j+1,last+j+1);
+                    g.face(last+j,k+j,k+j+1);
+                }
+                last = k;
+            }
+        }
+        if (lens.y == 0) break;
+    }
+}
+
 namespace {
 
 void spark(Geo g, const Frame& eye, V3 p, V3 velocity, float heat) {

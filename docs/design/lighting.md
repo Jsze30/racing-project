@@ -28,7 +28,7 @@ Repeat with **After rain** to isolate the effect of falling rain and cloud cover
 The [sky material](../../Source/NightspanEditor/HarborSky.ush) blends the harbor stars and crescent into amber twilight and blue daylight as the sun rises.
 By day fair-weather clouds are a layer with a flat base and round tops, sampled in twelve steps, so each has a bright side towards the sun and a grey foot.
 Under a low sun and at night they are thin layers that take the colors of the sky, and the two blend while the sun is low.
-They run together and fade into the haze towards the horizon, and thin streaks stand high above them.
+They run together and fade into the haze towards the horizon, and thin streaks stand high above them, which fray out of a few tufts with clear sky between.
 The clock moves the sun and cloud layers, while weather controls cloud cover and rain.
 Thick clouds obscure the sun and soften direct light.
 Rain thickens the fog.
@@ -58,7 +58,9 @@ The exposure range rises with daylight and falls under heavy cloud.
 By day the eye opens in the shade of a street and closes on a sunlit one.
 How far it closes follows from the share of the next 55 m of road that the sun reaches, which short rays through [the surroundings](#light-of-the-surroundings) tell, so a bright square behind a bridge does not darken the road below it.
 What lies more than 1.3 stops above middle grey over a large area is then developed with half the contrast, by local exposure, which keeps the sky blue above a street in the shade and leaves the shade and sunlit ground as they are.
+By day the same happens to large areas more than one stop below middle grey, so the ground under a deck is a dark grey and not black, while small shadows keep their depth.
 At noon sunlit asphalt should land between 125 and 160 of 255, a white line between 215 and 235 and less than 1% of the picture over 240, under a clearly blue sky.
+No asphalt may return less than 2.3% of the light, not on a lot, in a yard or on a garage roof, because anything darker looks like a hole as soon as it lies in the shade.
 At night the range stays where the original design had it, so give a dark wall light from a lamp, a sign or the sky and not from the exposure.
 White balance shifts from 4300 K at night to 6500 K by day as bloom intensity falls from 0.54 to 0.31.
 After tonemapping, the [frost material](../../Source/NightspanEditor/Frost.h) blurs the scene only inside rounded menu panels.
@@ -83,12 +85,17 @@ Reject cones intersecting a wall or another deck and bake the blocked footprint 
 Keep a faint diffuse footprint in the road mesh for distant signs and crossfade that contribution against the nearby spot to avoid double lighting.
 Use the wet surface's specular response for the moving highlight and keep the footprint free of mirrored text.
 Fade the light of street lamps and signs out as daylight takes over, so the road keeps its own color at noon.
+The pools they paint on the ground and on walls, all made by `glow()` in [NSMesh.h](../../Source/Nightspan/Drive/NSMesh.h), go out with them, or they would show as brown spots wherever a deck keeps the sun away.
+Do the same with the tail lamps of every vehicle, or they paint two red patches on the road behind it at noon.
+At night let them lay one soft red haze on the road, from below the bumper to 4 m behind it, three times as bright under braking and never with an edge.
 Join the player's 4300 K low beams in one shadowed light at the nose, 1.2 m above the road for cars and bikes alike.
 Give every ray the strength for the distance at which it meets the road: about 25 lux from 5 to 12 m, 10 lux at 25 m, and nothing past 65 m or beyond the soft sides.
 Skip the inverse-square falloff so that no ray exceeds about 260 lux and a car ahead does not burn out.
 Keep light above the cutoff to 2% so a crest or braking car interrupts the beam, and let the cutoff lean with a bike.
 Use the [driver-eye return model](../research/streets.md#headlamp-return) for markings and [low boards](signage.md), including in chase view.
 Bind running and brake masks to the same [vehicle state](../research/vehicles.md) at every distance and start with a 4:1 brake-to-running luminance ratio.
+A lens is far brighter than the picture can show, so `glare()` in [NSMist.cpp](../../Source/Nightspan/Drive/NSMist.cpp) puts a glare around every lamp that shines at the eye.
+On a wet road it also lays the streak from below the lamp toward the eye, bright where a slightly tilted facet mirrors the lamp, and ends it where the road ends.
 Keep signal lenses tied to the [junction clock](../research/traffic.md#junctions-and-signals) and leave dark backing visible around the active aspect.
 
 ## Water on the road
@@ -147,6 +154,10 @@ At night the open sky glows faintly like the one over a lit city, so a wall that
 The loading screen waits until everything within 100 m is known.
 Whatever nearly touches something else shades that light too, which the grid is too coarse for: the engine finds such places in the picture and dims them.
 It dims by `AmbientOcclusionStaticFraction` and counts the hidden part of the sky once more, so opaque materials divide their emission by that part.
+People are too thin for either, so each has a card on the ground on which `Grounded()` draws the part of the sky that a body hides.
+It reads the depth behind the card, so the shade follows a slope, ends at a curb and stays below whoever jumps out of the way of a car.
+In the sun it is fainter, because the points also keep how much of the light on open ground comes straight from the sun.
+The shadow map of the sun starts a hand's breadth from whatever throws the shadow, and a trace of 35 cm through the picture fills that gap.
 Every camera needs ambient occlusion for this, also those of the mirrors.
 Compare a change against rays through the real triangles: the visible part of the sky should stay within 0.1 on average and the returned light within half a stop.
 
@@ -160,7 +171,7 @@ Compare a change against rays through the real triangles: the visible part of th
 | Reflections | Screen space reflections (SSR) 1 | SSR 2, a street cube of 128 px around the player for lacquer and glass, and planar reflections on eligible wet streets |
 | Cockpit rear display | 320×80, up to 15 Hz | 640×160, up to 30 Hz |
 | Directional shadows | Sun, to 46 m | Sun to 250 m, moon to 100 m |
-| Fog | Height fog starts at 40 m | Volumetric fog starts at the camera |
+| Fog | Height fog starts at 40 m, at noon at 220 m | Volumetric fog starts at the camera, at noon at 220 m |
 
 Both presets keep the engine's dynamic global illumination off and use the [light of the surroundings](#light-of-the-surroundings) instead.
 Manual changes to time or weather prompt the [scene](../../Source/Nightspan/Host/NSScene.cpp) to refresh the rear display and vehicle reflections when active.

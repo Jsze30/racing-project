@@ -106,28 +106,11 @@ void stacks(Geo g,const Lot& lot,float depth,int detail,bool level=false) {
             const RGB color=Paints[seed%std::size(Paints)];
             // The whole stack fades from the lit lane to the dark sky, one box after the other.
             const auto fade=[&](int n) {return lerp(.19f,.03f,float(n)/most);};
-            const Mat skin{color,.5f,.22f,fade(k+1)},trim{tint(color,.62f),.55f,.25f,fade(k+1)},rib{tint(color,.84f),.55f,.22f,fade(k+1)};
-            const float z=(k+.5f)*BoxHeight;
-            if (k==top-1) deck(g,foot+Up*(z+BoxHeight*.5f),{BoxLength,BoxWidth},skin);
-            for (float s:{-1.f,1.f}) {
-                if (high(i,j+int(s))<=k) {
-                    const V3 p=foot+V3{0,s*BoxWidth*.5f,z},n{0,s,0};
-                    sheet(g,p,n,BoxLength,BoxHeight,skin,{1,1},fade(k));
-                    sheet(g,p+n*.03f+Up*(BoxHeight*.5f-.08f),n,BoxLength,.16f,trim);
-                    if (!detail) {
-                        for (int r=-6;r<=6;++r) sheet(g,p+n*.02f+V3{.92f*r,0,-.05f},n,.4f,BoxHeight-.4f,rib,{1,1},fade(k));
-                        if (seed&256) words(g,p+n*.05f+V3{seed&512 ? 2.4f : -2.4f,0,.4f},n,Lines[(seed>>10)%std::size(Lines)],1.f,lettering(color));
-                    }
-                }
-                if (high(i+int(s),j)<=k) {
-                    const V3 p=foot+V3{s*BoxLength*.5f,0,z},n{s,0,0};
-                    sheet(g,p,n,BoxWidth,BoxHeight,skin,{1,1},fade(k));
-                    if (detail) continue;
-                    sheet(g,p+n*.03f,n,.08f,BoxHeight-.2f,Iron);
-                    for (float y:{-.62f,.62f}) sheet(g,p+n*.04f+V3{0,y,0},n,.07f,BoxHeight-.3f,Pale);
-                    sheet(g,p+n*.03f+Up*(BoxHeight*.5f-.08f),n,BoxWidth,.16f,trim);
-                }
-            }
+            const bool turned=seed>>9&1;
+            const int s=turned ? -1 : 1; // Its doors look along +X or -X.
+            const unsigned open=(high(i,j+s)<=k)|(high(i,j-s)<=k)<<1|(high(i+s,j)<=k)<<2|(high(i-s,j)<=k)<<3|(k==top-1)<<4;
+            container(g.local(foot+Up*(k*BoxHeight),turned ? Pi : 0),BoxLength,color,open,{fade(k),fade(k+1)},
+                      seed&256 ? Lines[(seed>>10)%std::size(Lines)] : std::string_view{},seed,detail);
         }
     }
 }
@@ -178,6 +161,7 @@ void trailers(Geo g,const Lot& lot,int detail) {
         from=i+1;
     }
     if (g.mesh.fixturesOnly()) return;
+    const int level=detail>=2 ? 3 : detail; // Boxes are enough from the next district.
     for (int i=0;i<bays;++i) {
         const unsigned n=seed(i);
         const float y=pitch*(i+.5f-.5f*bays);
@@ -189,13 +173,13 @@ void trailers(Geo g,const Lot& lot,int detail) {
         constexpr Load loads[]{Load::Tank,Load::Flat,Load::Box,Load::Curtain,Load::Cold,Load::Curtain};
         const bool coupled=n&128;
         Geo t=g.local({coupled ? 0.f : .18f*float((n>>24)%9),y,0});
-        semiTrailer(t,loads[(n>>20)%6],color,Lines[(n>>16)%std::size(Lines)],n,detail);
-        if (coupled) truckCab(t,n>>27&3 ? worn(n>>12) : 0xd6d7d0u,n,true,detail);
+        semiTrailer(t,loads[(n>>20)%6],color,Lines[(n>>16)%std::size(Lines)],n,level);
+        if (coupled) truckCab(t,n>>27&3 ? worn(n>>12) : 0xd6d7d0u,n,true,level);
     }
 }
 
 // New cars off the ships, parked nose to tail in double rows.
-void newCars(Geo g,const City&,const Lot& lot,int detail) {
+void newCars(Geo g,const City& city,const Lot& lot,int detail) {
     constexpr float pitch=2.75f,block=16.6f;
     const int rows=std::max(1,int(lot.size.x/block)),n=int(lot.size.y/pitch);
     for (int r=0;r<rows;++r) {
@@ -205,7 +189,9 @@ void newCars(Geo g,const City&,const Lot& lot,int detail) {
         for (int i=0;i<n;++i) for (float s:{-1.f,1.f}) {
             const RGB paint=Paints[(batch+unsigned(i/6))%std::size(Paints)];
             const V3 p{x+s*2.5f,pitch*(i+.5f-.5f*n),0};
-            trafficShell(g.local(p),{.id=int(batch%997)+1,.color=paint,.style=int(batch%2)*3},detail ? 3 : 2);
+            const TrafficCar car{.id=int(batch%997)+1,.color=paint,.style=int(batch%2)*3};
+            if (detail>=2) parkedCar(g.local(p),city,car,detail);
+            else trafficShell(g.local(p),car,detail ? 3 : 2);
         }
     }
 }
@@ -640,21 +626,7 @@ void wagons(Geo g,const City& city,const Lot& lot,int detail) {
         }
         for (int i=from;i<to;++i) {
             const unsigned k=mixBits(lot.seed+unsigned(t*97+i));
-            const V3 p{x,length*(i+.5f-.5f*n),0};
-            const Mat skin{Paints[(k>>4)%std::size(Paints)],.55f,.2f,.04f,Surface::Metal};
-            if (detail<2) for (float s:{-1.f,1.f}) g.box(p+V3{0,s*4.4f,.55f},{2.2f,2.6f,.9f},{0x15181b,.8f});
-            g.box(p+Up*1.05f,{2.7f,13,.35f},Iron);
-            if (k%4==1) g.tube(p+V3{0,-6,2.65f},p+V3{0,6,2.65f},1.4f,skin,detail==2 ? 6 : detail ? 10 : 16);
-            else if (k%4==2) {
-                hall(g,p+Up*1.2f,{2.9f,12.4f,1.9f},skin,{0x1d1f22,.8f,0,0,Surface::Rock});
-                if (!detail) for (int r=-4;r<=4;++r) for (float s:{-1.f,1.f}) g.box(p+V3{s*1.48f,1.4f*r,2.15f},{.12f,.14f,1.9f},skin);
-            } else {
-                hall(g,p+Up*1.2f,{2.8f,12.6f,2.8f},skin,skin);
-                if (!detail) for (float s:{-1.f,1.f}) {
-                    sheet(g,p+V3{s*1.44f,0,2.5f},{s,0,0},3,2.3f,{tint(Paints[(k>>4)%std::size(Paints)],.7f),.5f,.2f,.03f,Surface::Metal});
-                    words(g,p+V3{s*1.44f,3.9f,2.9f},{s,0,0},"KILN RAIL",.7f,{0xe6e2d5,.6f,0,.06f});
-                }
-            }
+            freightWagon(g.local({x,length*(i+.5f-.5f*n),0},Pi*.5f),k%4==1 ? Load::Tank : k%4==2 ? Load::Open : Load::Box,Paints[(k>>4)%std::size(Paints)],k,detail);
         }
     }
 }
@@ -666,30 +638,86 @@ void slipway(Geo g,const Lot& lot,int detail) {
     g.fixture({beam*.5f,length*.18f},16,{0,length*.35f,0});
     for (float s:{-1.f,1.f}) g.fixture({3.4f,24},4,{s*rail,0,0});
     if (g.mesh.fixturesOnly()) return;
-    const int n=detail==2 ? 7 : detail ? 12 : 22;
-    struct Rib {float y,keel,bilge,side,top;};
-    auto rib=[&](int i) {
-        const float t=float(i)/n,bow=sat((t-.68f)/.32f),stern=sat((.14f-t)/.14f);
-        const float flat=(1-bow*bow)*(1-.45f*stern),flare=(1-bow*bow*bow)*(1-.12f*stern);
-        return Rib{length*(t-.5f),1.7f+4*stern*stern+2.5f*bow*bow*bow,beam*.42f*flat,beam*.5f*lerp(flat,flare,.35f),15.5f+3.5f*bow*bow};
+    const Mat red{0x7d3328,.62f,.1f,.03f,Surface::Metal},blue{0x1f4a63,.45f,.25f,.03f,Surface::Metal},primer{0x8b5344,.8f,.05f,.02f,Surface::Metal},plate{0x51443c,.8f,.1f,0,Surface::Metal};
+    // Her skin runs from the stern at 0 to the stem at 1: a round bilge, a fine bow that flares, a raised counter over the screw.
+    const auto keel=[](float t) {const float stern=smooth(.2f,0,t); return 1.7f+4.8f*stern+2.6f*std::pow(sat((t-.62f)/.38f),4.f);};
+    const auto sheer=[](float t) {const float bow=sat((t-.68f)/.32f); return 15.5f+3.5f*bow*bow;};
+    const auto skin=[&](float t,float z) {
+        const float bow=sat((t-.62f)/.38f),stern=sat((.24f-t)/.24f),h=sat((z-keel(t))/(sheer(t)-keel(t))),turn=1-sat((z-keel(t))/2.6f);
+        const float fore=1-std::pow(bow,lerp(1.9f,4.2f,h)),aft=1-lerp(.9f,.1f,smooth(0,.7f,h))*stern*stern;
+        return V3{beam*.5f*fore*aft*(.80f+.20f*std::sqrt(1-turn*turn)),length*(t-.5f)+.22f*bow*bow*(z-8),z};
     };
-    const Mat red{0x86352a,.6f,.1f,.03f,Surface::Metal},blue{0x1f4a63,.45f,.25f,.03f,Surface::Metal},plate{0x51443c,.8f,.1f,0,Surface::Metal};
-    for (int i=0;i<n;++i) {
-        const Rib a=rib(i),b=rib(i+1);
-        const float wide=beam*.5f;
-        const float topA=wide*(1-std::pow(sat((float(i)/n-.68f)/.32f),3.f))*(1-.12f*sat((.14f-float(i)/n)/.14f));
-        const float topB=wide*(1-std::pow(sat((float(i+1)/n-.68f)/.32f),3.f))*(1-.12f*sat((.14f-float(i+1)/n)/.14f));
-        for (float s:{-1.f,1.f}) {
-            auto strip=[&](V3 p,V3 q,V3 r,V3 u,Mat m) {if (s>0) g.quad(p,q,r,u,m,{2,1}); else g.quad(q,p,u,r,m,{2,1});};
-            strip({0,a.y,a.keel},{0,b.y,b.keel},{s*b.bilge,b.y,b.keel+.3f},{s*a.bilge,a.y,a.keel+.3f},red);
-            strip({s*a.bilge,a.y,a.keel+.3f},{s*b.bilge,b.y,b.keel+.3f},{s*b.side,b.y,8},{s*a.side,a.y,8},red);
-            strip({s*a.side,a.y,8},{s*b.side,b.y,8},{s*topB,b.y,b.top},{s*topA,a.y,a.top},blue);
-            strip({s*(a.side+.06f),a.y,7.8f},{s*(b.side+.06f),b.y,7.8f},{s*(b.side+.06f),b.y,8.2f},{s*(a.side+.06f),a.y,8.2f},Pale);
+    const int n=detail==2 ? 10 : detail ? 20 : 40;
+    constexpr std::array<float,9> all{0,.06f,.16f,.34f,.65f,1,1.02f,1.5f,2};
+    constexpr std::array<float,5> few{0,.34f,1,1.02f,2};
+    const std::span<const float> rows=detail==2 ? std::span<const float>(few) : std::span<const float>(all);
+    const auto high=[&](float t,float row) {return row>1.01f ? lerp(8.2f,sheer(t),(row-1.02f)/.98f) : lerp(keel(t),7.8f,row);};
+    for (float s:{-1.f,1.f}) for (int i=0;i<n;++i) for (std::size_t j=0;j+1<rows.size();++j) {
+        std::uint32_t k[4];
+        const float middle=(float(i)+.5f)/float(n);
+        const Mat& m=rows[j]==1 ? Pale : middle>.3f && middle<.4f ? primer : rows[j]<1 ? red : blue;
+        for (int c=0;c<4;++c) {
+            const float t=float(i+(c==1 || c==2))/float(n),z=high(t,rows[j+(c>1)]);
+            const V3 v=skin(t,z),along=skin(t+.004f,z)-skin(t-.004f,z),up=skin(t,z+.1f)-skin(t,z-.1f),out=unit(cross(along,up));
+            k[c]=g.vertex({s*v.x,v.y,v.z},{s*out.x,out.y,out.z},{v.y/4,v.z/4},m);
         }
-        g.quad({-topA,a.y,a.top},{topA,a.y,a.top},{topB,b.y,b.top},{-topB,b.y,b.top},plate,{4,1});
+        if (s>0) {g.face(k[0],k[1],k[2]); g.face(k[0],k[2],k[3]);}
+        else {g.face(k[1],k[0],k[3]); g.face(k[1],k[3],k[2]);}
     }
-    const Rib tail=rib(0);
-    g.quad({tail.side*.9f,tail.y,tail.keel},{-tail.side*.9f,tail.y,tail.keel},{-beam*.44f,tail.y,tail.top},{beam*.44f,tail.y,tail.top},blue);
+    for (int i=0;i<n;++i) {
+        const float t=float(i)/float(n),u=float(i+1)/float(n);
+        const V3 p=skin(t,sheer(t)),q=skin(u,sheer(u));
+        g.quad({-p.x,p.y,p.z},{p.x,p.y,p.z},{q.x,q.y,q.z},{-q.x,q.y,q.z},plate,{4,1});
+        if (detail==2) continue;
+        const V3 a=skin(t,keel(t)),b=skin(u,keel(u));
+        g.quad({a.x,a.y,a.z},{-a.x,a.y,a.z},{-b.x,b.y,b.z},{b.x,b.y,b.z},red);
+        const float wall=1.3f*smooth(.7f,.78f,t),next=1.3f*smooth(.7f,.78f,u);
+        for (float s:{-1.f,1.f}) {
+            const V3 c{s*p.x,p.y,p.z},d{s*q.x,q.y,q.z};
+            if (next>0) { // The bulwark around the bow.
+                g.quad(c,d,d+Up*next,c+Up*wall,blue);
+                const V3 in{-.14f*s,0,0};
+                g.quad(d+in,c+in,c+in+Up*wall,d+in+Up*next,blue);
+                g.quad(c+Up*wall,d+Up*next,d+in+Up*next,c+in+Up*wall,blue);
+            } else if (!detail) {
+                for (float z:{.55f,1.1f}) g.beam(c+Up*z,d+Up*z,.06f,.06f,Pale);
+                g.beam(c,c+Up*1.1f,.07f,.07f,Pale);
+            }
+        }
+    }
+    for (std::size_t j=0;j+1<rows.size();++j) { // The flat stern.
+        const V3 p=skin(0,high(0,rows[j])),q=skin(0,high(0,rows[j+1]));
+        g.quad({p.x,p.y,p.z},{-p.x,p.y,p.z},{-q.x,q.y,q.z},{q.x,q.y,q.z},rows[j]==1 ? Pale : rows[j]<1 ? red : blue);
+    }
+    const float aft=-length*.5f;
+    if (detail<2) {
+        g.ellipsoid({0,length*.5f-2.4f,5},{1.6f,5.2f,1.9f},red,detail ? 8 : 18,detail ? 5 : 10);
+        // Shaft, screw and rudder.
+        const Mat bronze{0xb98d48,.3f,.85f};
+        g.cone({0,aft+19,3.9f},{0,aft+6.4f,3.9f},1.2f,.5f,red,detail ? 6 : 14);
+        g.cone({0,aft+6.4f,3.9f},{0,aft+4.6f,3.9f},.5f,.16f,bronze,detail ? 6 : 14);
+        for (int i=0;i<5;++i) {
+            const float a=2*Pi*float(i)/5;
+            const auto edge=[&](float r,float half,float pitch) {
+                const V3 mid{r*std::cos(a),aft+5.6f,3.9f+r*std::sin(a)};
+                return std::pair{mid-V3{-std::sin(a)*std::cos(pitch),std::sin(pitch),std::cos(a)*std::cos(pitch)}*half,mid+V3{-std::sin(a)*std::cos(pitch),std::sin(pitch),std::cos(a)*std::cos(pitch)}*half};
+            };
+            const std::array blade{edge(.35f,.3f,.95f),edge(1.1f,.66f,.65f),edge(1.65f,.6f,.45f),edge(1.9f,.2f,.4f)};
+            for (std::size_t j=0;j+1<blade.size();++j) {
+                g.quad(blade[j].first,blade[j].second,blade[j+1].second,blade[j+1].first,bronze);
+                const V3 thick{0,.05f,0};
+                g.quad(blade[j].second+thick,blade[j].first+thick,blade[j+1].first+thick,blade[j+1].second+thick,bronze);
+            }
+        }
+        g.box({0,aft+2.2f,4.3f},{.5f,2.6f,4.6f},red);
+        for (float s:{-1.f,1.f}) { // The anchors.
+            const V3 at=skin(.93f,13.2f),ahead=skin(.94f,13.2f);
+            Geo h=g.local({s*at.x,at.y,at.z},heading({s*(ahead.y-at.y),at.x-ahead.x}));
+            h.torus({.05f,0,1.1f},{1,0,0},.55f,.16f,Iron,detail ? 8 : 16,detail ? 4 : 6);
+            h.beam({.25f,0,-1.1f},{.3f,0,1.1f},.26f,.3f,Iron);
+            for (float w:{-1.f,1.f}) h.beam({.25f,0,-1.2f},{.42f,w*1.1f,-.2f},.24f,.42f,Iron);
+        }
+    }
     const V3 house{0,-length*.34f,15.5f};
     Mat cabin{0xe2e4dd,.5f,.05f,1.5f,Surface::FacadeA};
     cabin.shelter=std::uint8_t(Cover::Plaster);
@@ -699,8 +727,35 @@ void slipway(Geo g,const Lot& lot,int detail) {
     hall(g,house+V3{0,-10,0},{7,7,20},blue,Iron);
     if (detail<2) {
         sheet(g,house+V3{0,-13.55f,16},{0,-1,0},7,2,Safety);
-        for (int i=0;i<5;++i) hall(g,{0,-length*.2f+i*length*.115f,15.5f},{19,length*.085f,2},{0x6c4a3a,.7f,.1f,.02f,Surface::Metal},{0x7b5846,.7f,.1f,.02f,Surface::Metal});
-        for (float s:{-1.f,1.f}) words(g,{s*(beam*.5f-.5f),length*.2f,12.3f},{s,0,0},"NORTHERN KITE",2.6f,{0xe9ece6,.5f,0,.12f});
+        for (float s:{-1.f,1.f}) sheet(g,house+V3{s*3.55f,-10,16},{s,0,0},7,2,Safety);
+        for (float x:{-1.8f,0.f,1.8f}) g.tube(house+V3{x,-10,20},house+V3{x,-10.5f,21.8f},.42f,Iron,detail ? 6 : 12);
+        // Every floor of the house is a deck with a rail, the lowest one carries the lifeboats.
+        for (int k=1;k<=5;++k) {
+            const float z=3*float(k),wide=k==1 ? 25.4f : 23,deep=15.6f;
+            g.box(house+V3{0,0,z},{wide,deep,.24f},Pale);
+            if (!detail && k<5) for (float s:{-1.f,1.f}) for (float up:{.55f,1.05f}) {
+                g.beam(house+V3{s*wide*.5f,-deep*.5f,z+up},house+V3{s*wide*.5f,deep*.5f,z+up},.05f,.05f,Pale);
+                g.beam(house+V3{-wide*.5f,s*deep*.5f,z+up},house+V3{wide*.5f,s*deep*.5f,z+up},.05f,.05f,Pale);
+            }
+        }
+        for (float s:{-1.f,1.f}) lifeboat(g.local(house+V3{s*11.6f,0,2.7f},Pi*.5f),detail);
+        for (int i=0;i<=10;++i) g.box(house+V3{2.6f*float(i-5),4.08f,16.9f},{.14f,.1f,1.4f},Pale);
+        g.box(house+V3{0,1,22},{.4f,.4f,7},Pale);
+        for (float z:{21.4f,23.6f}) g.box(house+V3{0,1.2f,z},{z<22 ? 4.6f : 3,.3f,.3f},Pale);
+        for (int i=0;i<5;++i) {
+            const float y=-length*.2f+float(i)*length*.115f,run=length*.085f;
+            g.box({0,y,16.05f},{19.8f,run+.8f,1.1f},plate);
+            for (int k=0;k<4;++k) g.box({0,y+run*(.25f*float(k)-.375f),17.05f},{19,run*.25f-.16f,.9f},{0x7b5846,.7f,.1f,.02f,Surface::Metal});
+            if (i%2) continue;
+            // A deck crane, its jib at rest.
+            const V3 foot{0,y+length*.0575f,15.5f};
+            g.cone(foot,foot+Up*8,1.1f,.9f,Safety,detail ? 8 : 16);
+            g.box(foot+V3{0,.2f,8.9f},{2.5f,3,2},Safety);
+            sheet(g,foot+V3{0,1.72f,9.2f},{0,1,0},1.8f,.9f,glass());
+            for (float x:{-.8f,.8f}) g.beam(foot+V3{x,1.6f,8.4f},foot+V3{x*.3f,14,5.6f},.3f,.5f,Safety);
+        }
+        for (float s:{-1.f,1.f}) words(g,{s*(skin(.53f,12.3f).x+.05f),length*.03f,12.3f},{s,0,0},"NORTHERN KITE",2.6f,{0xe9ece6,.5f,0,.12f});
+        words(g,{0,aft-.05f,12.6f},{0,-1,0},"NORTHERN KITE",1.4f,{0xe9ece6,.5f,0,.12f});
         // Welders at work along the bilge.
         for (int i=0;i<5;++i) {
             const float s=i%2 ? 1.f : -1.f,y=length*(.17f*i-.36f);
@@ -709,10 +764,13 @@ void slipway(Geo g,const Lot& lot,int detail) {
         }
     }
     if (!detail) for (int i=0;i<=14;++i) for (float s:{-1.f,1.f}) {
-        const float y=length*(.052f*i-.44f);
-        g.beam({s*(beam*.5f+4.5f),y,0},{s*(beam*.5f-.2f),y,9},.3f,.3f,Mat{0x7a5a3a,.8f});
-        g.box({s*4,y,.85f},{2.2f,1.4f,1.7f},Cement);
-        g.box({s*(beam*.5f+1.2f),y+2,6},{1.6f,length*.052f,.12f},Safety);
+        const float t=.052f*float(i)+.06f,y=length*(t-.5f),stage=skin(t,6).x+1;
+        g.beam({s*(beam*.5f+4.5f),y,0},{s*(skin(t,9).x-.1f),y,9},.3f,.3f,Mat{0x7a5a3a,.8f});
+        if (keel(t)<1.8f) g.box({s*4,y,.85f},{2.2f,1.4f,1.7f},Cement);
+        // A stage for the painters, on poles.
+        g.box({s*stage,y+2,6},{1.6f,length*.052f,.12f},Safety);
+        g.beam({s*(stage+.7f),y+2,0},{s*(stage+.7f),y+2,7.1f},.09f,.09f,Pale);
+        g.beam({s*(stage+.7f),y+2-length*.026f,7.05f},{s*(stage+.7f),y+2+length*.026f,7.05f},.06f,.06f,Safety);
     }
     const Mat paint{0xc8922e,.42f,.3f,.09f};
     for (float s:{-1.f,1.f}) {
@@ -728,7 +786,17 @@ void slipway(Geo g,const Lot& lot,int detail) {
     g.quad({-rail,3,height-.6f},{rail,3,height-.6f},{rail,-3,height-.6f},{-rail,-3,height-.6f},Iron);
     // A finished section hangs over the forward hold.
     const V3 load{-6,0,30};
-    hall(g,load,{17,11,8},red,plate);
+    if (detail==2) hall(g,load,{17,11,8},primer,plate);
+    else {
+        // Two floors with webs between them, two walls with ribs, and a strip of deck on each.
+        for (float z:{.15f,1.75f}) g.box(load+Up*z,{17,11,.3f},primer);
+        for (int i=0;i<5;++i) g.box(load+V3{0,2.6f*float(i-2),.95f},{16.8f,.2f,1.4f},plate);
+        for (float s:{-1.f,1.f}) {
+            g.box(load+V3{s*8.35f,0,4.9f},{.3f,11,6.2f},s>0 ? blue : primer);
+            g.box(load+V3{s*6.6f,0,7.85f},{3.8f,11,.3f},plate);
+            for (int i=0;i<7;++i) g.box(load+V3{s*7.8f,1.7f*float(i-3),4.8f},{.8f,.16f,5.8f},plate);
+        }
+    }
     for (float x:{-6.f,6.f}) for (float y:{-3.f,3.f}) g.beam(load+V3{x,y,8},{load.x+x,y*.5f,height-.6f},.16f,.16f,Iron);
 }
 
@@ -830,7 +898,7 @@ void ferry(Geo g,float top,float half,std::string_view name,int detail) {
     if (g.mesh.fixturesOnly()) return;
     const Mat paint{0x1b4a68,.38f,.22f,.05f,Surface::Metal},white{0xe2e5e0,.44f,.08f,.07f},window=lit(0xffdcae,1.5f);
     const std::array<Rib,6> ribs{{{-3,12.2f,13.2f,top},{8,13.1f,beam,top},{house,13.1f,beam,top},{132,10.2f,12.6f,top},{146,4.6f,8.4f,top},{156,.3f,2.6f,top}}};
-    hull(g,ribs,Sea-1,paint,{0x39505a,.6f,.2f,0,Surface::Metal});
+    hull(g,ribs,Sea-1,paint,{0x39505a,.6f,.2f,0,Surface::Metal},detail==2 ? 1 : detail ? 3 : 7);
     // The stern door, closed, with her name above it.
     sheet(g,{-3.06f,0,0},{-1,0,0},15,7.4f,{0x26343d,.5f,.3f,.05f,Surface::Metal},{4,2},.4f);
     for (float s:{-1.f,1.f}) sheet(g,{-3.1f,s*8.1f,0},{-1,0,0},.7f,7.4f,Safety);
@@ -849,8 +917,27 @@ void ferry(Geo g,float top,float half,std::string_view name,int detail) {
         g.cone({house+2,s*(half+1.8f),top+16},{house,s*(half+1.8f),top+21},1.6f,1.25f,paint,detail ? 6 : 14);
         g.cone({house+1.3f,s*(half+1.8f),top+17.8f},{house+.7f,s*(half+1.8f),top+19.2f},1.53f,1.44f,lit(0xff8a3c,1.6f),detail ? 6 : 14,false);
         if (detail==2) continue;
-        for (float z:{3.f,6.f,12.6f}) sheet(g,{house,s*(half+3.44f),top+z},{0,s,0},9,1.1f,window);
-        for (int i=0;i<7;++i) hall(g,{12+13*float(i),s*(beam-1.5f),top},{8.4f,2.2f,1.9f},{0xe8702a,.45f,.05f,.06f},{0xf1efe6,.5f});
+        // The side towers: a dark foot, seams between the storeys, windows one by one, a door and rails.
+        const float in=s*(half+.16f),out=s*(half+3.44f);
+        for (float x:{-6.04f,6.04f}) sheet(g,{house+x,s*(half+1.8f),top+.45f},{x>0 ? 1.f : -1.f,0,0},3.2f,.9f,paint);
+        for (float w:{-1.f,1.f}) sheet(g,{house,w<0 ? in : out,top+.45f},{0,w*s,0},12,.9f,paint);
+        for (float z:{4.4f,7.6f,14.1f}) {
+            for (float w:{-1.f,1.f}) sheet(g,{house,w<0 ? in : out,top+z},{0,w*s,0},12,.07f,{0x8d979b,.6f});
+            for (float x:{-6.04f,6.04f}) sheet(g,{house+x,s*(half+1.8f),top+z},{x>0 ? 1.f : -1.f,0,0},3.2f,.07f,{0x8d979b,.6f});
+        }
+        for (float z:{3.f,6.f,12.6f}) for (int i=0;i<5;++i) {
+            const float x=house+1.8f*float(i-2);
+            if (!detail) sheet(g,{x,out+s*.01f,top+z},{0,s,0},1.42f,1.22f,Pale);
+            sheet(g,{x,out+s*.03f,top+z},{0,s,0},1.2f,1,(i+int(z))%4 ? window : glass());
+        }
+        sheet(g,{house-3.6f,in-s*.02f,top+1.25f},{0,-s,0},1.1f,2.2f,paint);
+        sheet(g,{house-3.6f,in-s*.03f,top+2.75f},{0,-s,0},.7f,.16f,lit(0xffe2b8,4));
+        words(g,{house+1.4f,in-s*.02f,top+4.f+1.6f},{0,-s,0},"2",1.5f,paint);
+        if (!detail) {
+            for (float z:{16.45f,16.95f}) for (float w:{.12f,3.48f}) g.beam({house-5.9f,s*(half+w),top+z},{house+5.9f,s*(half+w),top+z},.05f,.05f,Pale);
+            for (int i=0;i<=8;++i) for (float w:{.12f,3.48f}) g.beam({house-5.9f+1.475f*float(i),s*(half+w),top+16},{house-5.9f+1.475f*float(i),s*(half+w),top+16.95f},.05f,.05f,Pale);
+        }
+        for (int i=0;i<7;++i) lifeboat(g.local({12+13*float(i),s*(beam-1.35f),top+.12f}),detail);
     }
     // The bridge from side to side, high enough for any car that is still in the air.
     g.box({house,0,top+10.8f},{8,2*beam+6,3.4f},white);
@@ -858,7 +945,11 @@ void ferry(Geo g,float top,float half,std::string_view name,int detail) {
         sheet(g,{house+s*4.05f,0,top+11.3f},{s,0,0},2*beam+4,1.3f,lit(0xbfe9ff,1.2f));
         sheet(g,{house+s*4.05f,0,top+9.4f},{s,0,0},2*half-3,.2f,Amber);
     }
+    // Its roof stands over the panes, which have posts between them.
+    g.box({house,0,top+12.6f},{9.2f,2*beam+7,.28f},white);
+    if (detail<2) for (float s:{-1.f,1.f}) for (int i=0;i<=12;++i) g.box({house+s*4.1f,(2*beam+4)*(float(i)/12-.5f),top+11.3f},{.12f,.14f,1.4f},white);
     g.box({house,0,top+16},{.6f,.6f,7},Pale);
+    if (detail<2) for (float z:{14.6f,17.2f}) g.box({house+.2f,0,top+z},{.5f,z<16 ? 5.2f : 3.4f,.32f},Pale);
     beacon(g,{house,0,top+19.8f},detail);
 }
 
@@ -918,9 +1009,24 @@ void boatPens(Geo g,float top,float half,float length,int detail) {
         house.box({0,front,top-.75f},{run,.5f,1.5f},trim);
         sheet(house,{0,front+.3f,top-1.6f},{0,1,0},run,.18f,Cool);
         words(house,{0,back-.06f,top-1.6f},{0,-1,0},"TWIN PENS",1.8f,lit(0xffe2b8,2));
+        if (detail<2) { // The street side: a curb, a band below the name, ribs over the joints and a door for the crew.
+            house.box({0,back-.04f,.3f},{run,.1f,.6f},Cement);
+            house.box({0,back-.04f,top-2.8f},{run,.1f,.2f},trim);
+            if (!detail) for (int i=0;i<24;++i) house.box({2.1f*(float(i)-11.5f),back-.03f,.5f*(top-2.3f)},{.16f,.06f,top-3.5f},wall);
+            sheet(house,{4.2f,back-.1f,1.1f},{0,-1,0},1.5f,2.2f,trim);
+            sheet(house,{4.2f,back-.11f,1.08f},{0,-1,0},1.24f,2.08f,Iron);
+            sheet(house,{4.2f,back-.1f,2.45f},{0,-1,0},1.1f,.14f,lit(0xffe2b8,4));
+        }
         const float end=k ? 1.f : -1.f;
         words(house,{end*(run*.5f+.31f),0,top*.55f},{end,0,0},"TWIN PENS",2.2f,lit(0xffe2b8,2.4f));
-        for (int i=0;i<=4;++i) house.box({pen*(i-2),0,top*.5f},{.6f,2*half-1.4f,top},wall);
+        for (int i=0;i<=4;++i) {
+            const float x=pen*float(i-2);
+            house.box({x,0,top*.5f},{.6f,2*half-1.4f,top},wall);
+            if (detail==2) continue;
+            // A curb of concrete below, and ribs over the joints of the sheets, but not across the name.
+            house.box({x,0,.3f},{.64f,2*half-1.36f,.6f},Cement);
+            if (!detail) for (float s:{-1.f,1.f}) if (std::abs(x+s)<run*.5f || s!=end) for (float y=back+1.4f;y<front-.6f;y+=2.4f) house.box({x+s*.315f,y,top*.5f},{.05f,.16f,top},wall);
+        }
         for (int i=0;i<4;++i) {
             const float x=pen*(i-1.5f);
             const char number[2]{char('1'+4*k+i),0};
@@ -928,11 +1034,7 @@ void boatPens(Geo g,float top,float half,float length,int detail) {
             if (detail<2) house.box({x,1,top-.7f},{.4f,11,.16f},lit(0xfff0d2,5));
             // A launch on her cradle, bow to the water, and the rails she runs out on.
             Geo boat=house.local({x,-1.2f,1.5f},Pi*.5f);
-            const RGB color=Paints[(4*k+i)*3%std::size(Paints)];
-            const std::array<Rib,4> ribs{{{-6.6f,1.5f,2.1f,1.7f},{-1,1.8f,2.4f,1.7f},{4.2f,1.2f,2,2},{8,.1f,.3f,2.6f}}};
-            hull(boat,ribs,-.5f,{color,.3f,.2f,.07f},{0x9a6b45,.62f});
-            hall(boat,{-1.8f,0,1.7f},{5.2f,3,1.9f},Pale,Iron);
-            sheet(boat,{.85f,0,2.8f},{1,0,0},2.6f,.9f,glass());
+            motorBoat(boat.local({.7f,0,0}),Paints[(4*k+i)*3%std::size(Paints)],detail);
             if (detail==2) continue;
             for (float a:{-4.f,2.f}) boat.box({a,0,-.9f},{.5f,3.8f,1.2f},Iron);
             for (float s:{-1.f,1.f}) deck(house,{x+s*1.1f,.5f*(front+17.5f),.025f},{.18f,17.5f-front},steel(0x8b9299,.4f));
@@ -1155,7 +1257,7 @@ void pressureTank(Geo g,float top,int k,int detail) {
 
 // Two night trains wait at a platform in the woods where their line ends. Columns on the platform carry the deck.
 void sleeperPlatform(Geo g,float top,float half,float length,int detail) {
-    const Mat coach{0x1f2f5c,.32f,.35f,.06f,Surface::Metal},cream{0xe9dfc6,.5f,.05f,.12f},paving{0xb0aea4,.75f,0,.22f,Surface::Concrete},blind=lit(0xffd59a,1.9f);
+    const Mat paving{0xb0aea4,.75f,0,.22f,Surface::Concrete},blind=lit(0xffd59a,1.9f);
     constexpr float car=19;
     const int cars=int(length/car);
     const float run=cars*car,mid=.5f*length;
@@ -1173,15 +1275,7 @@ void sleeperPlatform(Geo g,float top,float half,float length,int detail) {
         if (g.fixture({run-.6f,3.1f},4.2f,{mid,y,0}) || g.mesh.loose) continue;
         for (int i=0;i<cars;++i) {
             const float x=mid-.5f*run+car*(i+.5f);
-            g.box({x,y,.75f},{car-3,2.2f,.7f},Iron);
-            hall(g,{x,y,1.05f},{car-.7f,3,2.5f},coach,Iron,4,.35f);
-            g.beam({x-.5f*car+.5f,y,3.62f},{x+.5f*car-.5f,y,3.62f},2.5f,.34f,cream);
-            for (float d:{-1.f,1.f}) {
-                sheet(g,{x,y+d*1.53f,1.45f},{0,d,0},car-.8f,.12f,lit(0xe0b25a,.8f));
-                for (int k=0;k<(detail==2 ? 1 : 9);++k)
-                    sheet(g,{detail==2 ? x : x-7.2f+1.8f*k,y+d*1.53f,2.6f},{0,d,0},detail==2 ? 15.f : 1.15f,.85f,mixBits(unsigned(i*17+k))%4 || detail==2 ? blind : glass());
-                if (!detail) words(g,{x,y+d*1.54f,1.85f},{0,d,0},"NIGHT SLEEPER",.42f,lit(0xf2e3bb,1.4f));
-            }
+            sleeperCoach(g.local({x,y,0}),unsigned(i*17+(s>0 ? 5 : 0)),detail);
         }
         // Her tail lamps look back at the ramp.
         for (float a:{-.95f,.95f}) g.box({mid-.5f*run+.32f,y+a,1.6f},{.12f,.3f,.3f},lit(0xff2a1c,6));
@@ -1282,42 +1376,39 @@ void ballastStore(Geo g,float top,float half,float length,int detail) {
 }
 
 // Where the sites go: theme by theme, large pieces first.
-struct Kind {Works works; V2 size; float height; int share;};
-struct Area {V2 lo,hi; std::span<const Kind> mix; float yaw;};
-
-constexpr Kind Boxes[]{
+constexpr LandUse Boxes[]{
     {Works::Terminal,{50.4f,21.7f},17.6f,70},{Works::Stacks,{50.4f,15.4f},13.1f,100},{Works::Stacks,{25.2f,12.8f},10.5f,100},
     {Works::Trailers,{19,31.2f},4.2f,100},{Works::Stacks,{12.6f,10.3f},7.9f,100},{Works::Bays,{25.2f,12.8f},.1f,100},{Works::Bays,{12.6f,6.4f},.1f,100}};
-constexpr Kind Fuel[]{
+constexpr LandUse Fuel[]{
     {Works::Tank,{30,30},15,75},{Works::Sphere,{20,20},20,60},{Works::Tank,{20,20},12,100},{Works::Silos,{14,36},28,50},
     {Works::Trailers,{19,23.4f},4.2f,60},{Works::Tank,{12,12},9,100}};
-constexpr Kind Bulk[]{
+constexpr LandUse Bulk[]{
     {Works::Heap,{24,62},11,70},{Works::Shed,{34,54},13,60},{Works::Silos,{15,45},32,70},{Works::Heap,{20,34},8.5f,100},
     {Works::Shed,{24,33},10,80},{Works::Trailers,{19,23.4f},4.2f,100},{Works::Stacks,{12.6f,10.3f},5.3f,100}};
-constexpr Kind Salvage[]{
+constexpr LandUse Salvage[]{
     {Works::Shed,{36,64},14,45},{Works::Scrap,{34,30},10,80},{Works::Heap,{20,40},8.5f,60},{Works::Scrap,{26,22},8,100},
     {Works::Shed,{20,28},9,70},{Works::Trailers,{19,19.5f},4.2f,100},{Works::Stacks,{12.6f,7.7f},5.3f,100}};
-constexpr Kind Power[]{
+constexpr LandUse Power[]{
     {Works::Panels,{36,60},3.4f,70},{Works::Substation,{30,36},11,45},{Works::Panels,{25.5f,36},3.4f,100},{Works::Glasshouse,{27,48},7,80},
     {Works::Panels,{15,24},3.4f,100},{Works::Tank,{12,12},9,60}};
-constexpr Kind Research[]{
+constexpr LandUse Research[]{
     {Works::Racks,{28,52},12,50},{Works::Dish,{26,26},25,45},{Works::Glasshouse,{27,36},7,45},{Works::Racks,{18,33},9.5f,60},
     {Works::Substation,{26,30},11,25},{Works::Panels,{25.5f,24},3.4f,40},{Works::Dish,{16,16},16,50}};
-constexpr Kind Depot[]{
+constexpr LandUse Depot[]{
     {Works::Shed,{36,64},13,60},{Works::Wagons,{16.2f,71},4.2f,70},{Works::Shed,{26,44},11,80},{Works::Trailers,{19,39},4.2f,70},
     {Works::Stacks,{25.2f,12.8f},7.9f,100},{Works::Trailers,{19,19.5f},4.2f,100},{Works::Stacks,{12.6f,7.7f},5.3f,100}};
 // Nothing taller than a truck, for the ground under the decks and the open views across the island.
-constexpr Kind Low[]{
+constexpr LandUse Low[]{
     {Works::Cars,{49.8f,55},1.6f,80},{Works::Trailers,{19,46.8f},4.2f,100},{Works::Panels,{25.5f,36},3.4f,60},{Works::Cars,{16.6f,33},1.6f,100},
     {Works::Trailers,{19,19.5f},4.2f,100},{Works::Stacks,{12.6f,10.3f},2.7f,100},{Works::Stacks,{12.6f,5.2f},2.7f,100},
     {Works::Bays,{37.8f,16},.1f,100},{Works::Bays,{12.6f,16},.1f,100},{Works::Bays,{12.6f,6.4f},.1f,100}};
 // The quay by the garage: new cars off the ship, trailers and marked bays, low enough for the view of the bridge.
-constexpr Kind Wharf[]{
+constexpr LandUse Wharf[]{
     {Works::Cars,{49.8f,55},1.6f,70},{Works::Trailers,{19,31.2f},4.2f,60},{Works::Cars,{33.2f,33},1.6f,80},{Works::Trailers,{19,19.5f},4.2f,60},
     {Works::Cars,{16.6f,22},1.6f,100},{Works::Stacks,{12.6f,10.3f},2.7f,100},{Works::Bays,{37.8f,16},.1f,100},{Works::Bays,{12.6f,16},.1f,100},
     {Works::Bays,{12.6f,6.4f},.1f,100}};
 
-constexpr Area Areas[]{
+constexpr LandArea Areas[]{
     // Breakwater: boxes in the north-west, the shipyard's shops in the north-east, liquids and bulk in the south.
     {{-256,1050},{-40,1250},Boxes,0},{{42,1040},{258,1250},Depot,Pi*.5f},{{-256,1450},{-40,1660},Fuel,0},{{38,1450},{258,1660},Bulk,0},
     {{-376,1740},{232,1806},Boxes,0},{{-392,900},{330,936},Boxes,0},{{338,1050},{408,1730},Boxes,Pi*.5f},{{-394,1120},{-342,1740},Boxes,Pi*.5f},
@@ -1348,29 +1439,6 @@ constexpr Place places[]{
     {Works::Heap,{3110,1610},{34,70},14,Pi*.5f},{Works::Substation,{3040,1400},{30,36},11,0},
     {Works::Chimney,{1150,1380},{12,12},52,0}}; // Clay Slip's kiln.
 
-bool site(const OpenLand& land,Works works,V2 p,V2 size,float height,float yaw,float lane) {
-    Lot lot{{{p,0},size,yaw,height,Fixture::Solid,std::uint8_t(works)}};
-    lot.use=Lot::Use::Works;
-    lot.seed=mixBits(unsigned(std::lround(p.x*4))*73856093u^unsigned(std::lround(p.y*4))*19349663u);
-    return land.place(lot,lane);
-}
-
-void fill(const OpenLand& land,const Area& area) {
-    for (std::size_t k=0;k<area.mix.size();++k) {
-        const Kind& kind=area.mix[k];
-        const bool turned=std::abs(std::sin(area.yaw))>.5f;
-        const V2 size=turned ? V2{kind.size.y,kind.size.x} : kind.size;
-        const float lane=kind.works==Works::Bays ? .5f : 7.f,step=std::clamp(std::min(size.x,size.y)*.25f,3.f,8.f);
-        for (float y=area.lo.y+size.y*.5f;y<=area.hi.y-size.y*.5f;y+=step) {
-            for (float x=area.lo.x+size.x*.5f;x<=area.hi.x-size.x*.5f;x+=step) {
-                // Each kind keeps to its own patches, so the same things stand together.
-                if (int(mixBits(unsigned(cellCoord(x*1.4f))*73856093u^unsigned(cellCoord(y*1.4f))*19349663u^unsigned(k*7919))%100)>=kind.share) continue;
-                if (site(land,kind.works,{x,y},kind.size,kind.height,area.yaw,lane)) x+=size.x+lane+1.5f-step;
-            }
-        }
-    }
-}
-
 } // namespace
 
 void eastsideLots(const OpenLand& land) {
@@ -1383,8 +1451,8 @@ void eastsideLots(const OpenLand& land) {
         land.keep({{jump.entrance+way*.5f,Shelf},{len(way),12},heading(way)});
     }
     // The landmarks first, before anything can take their place.
-    for (const Place& p:places) site(land,p.works,p.p,p.size,p.height,p.yaw,6);
-    for (const Area& area:Areas) fill(land,area);
+    for (const Place& p:places) land.site({p.works,p.size,p.height,100},p.p,p.yaw,6);
+    for (const LandArea& area:Areas) land.fill(area);
     // Homes, courts and woods take the rest, on the same grid of lanes as in the west.
     for (float y=-2690-2*84;y<2420;y+=84) for (float x=-600;x<3322;x+=104) {
         const V2 lo{x+3.75f,std::max(y+3.75f,-2811.f)},hi{std::min(x+104,3326.f)-3.75f,std::min(y+84,2421.f)-3.75f};

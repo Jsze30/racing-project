@@ -37,6 +37,19 @@ void footing(Geo g,const City& city,V2 size,float top,Mat finish,int detail) {
         groundPatch(g,city,{},size+V2{.16f,.16f},{0x080811,1,0,.54f,Surface::Shade},1,.014f);
 }
 
+// A door or a hatch on a wall that looks along +X: a dark gap around it, a leaf that stands proud, a handle and hinges.
+void hatch(Geo g,V3 p,V2 size,Mat leaf,float handle) {
+    facePanel(g,p+V3{.004f,0,0},size.x+.036f,size.y+.036f,recess);
+    g.box(p+V3{.012f,0,0},{.024f,size.x,size.y},leaf);
+    const Mat field{tint(leaf.color,.84f),leaf.rough,leaf.metal,0,leaf.surface};
+    facePanel(g,p+V3{.0265f,0,size.y*.21f},size.x*.74f,size.y*.42f,field);
+    g.box(p+V3{.050f,handle*(size.x*.5f-.075f),-.04f},{.045f,.032f,std::min(.24f,size.y*.4f)},brushed);
+    for (float z:{-.38f,.38f}) g.box(p+V3{.020f,-handle*size.x*.5f,z*size.y},{.044f,.05f,.10f},frameMetal);
+}
+void slots(Geo g,V3 p,float width,int n) {
+    for (int i=0;i<n;++i) facePanel(g,p+V3{0,0,.065f*float(i)},width,.032f,recess);
+}
+
 // Four salvaged auditorium chairs share a plinth opposite the ticket hatch.
 // Keep the hinge, back and raised seat inside the old bench footprint.
 void theatreSeats(Geo g,const City& city,Mat fabric,Mat light,Rng rng,int detail) {
@@ -283,6 +296,14 @@ void parcels(Geo g,const City& city,Mat enamel,Mat light,Rng rng,bool laundry,bo
         facePanel(end,{.005f,-side*shift,1.20f},depth-.10f,1.94f,enamel);
         for (int i=0;i<3;++i) facePanel(end,{.01f,0,1.90f+i*.065f},.48f,.032f,recess);
     }
+    // Behind, sheets in the color of the bank between their posts, and the way in for whoever repairs it.
+    Geo back=g.local({-.44f,0,0},Pi);
+    for (float y:{-1.30f,-.435f,.435f,1.30f}) back.box({.014f,y,1.20f},{.028f,.07f,2.04f},frameMetal);
+    for (float y:{-.8675f,.8675f}) facePanel(back,{.006f,y,1.20f},.795f,1.96f,enamel);
+    hatch(back,{0,0,1.10f},{.74f,1.66f},enamel,1);
+    slots(back,{.03f,0,.42f},.46f,5);
+    back.box({.05f,-.8675f,.62f},{.10f,.34f,.46f},brushed); // The meter, and the cable that feeds it.
+    back.tube({.04f,-.8675f,.20f},{.04f,-.8675f,.40f},.022f,frameMetal,6,false);
     // Long outer doors take hanging uniforms at Northline.
     if (!exhibition) for (int col:{-2,-1,1,2}) {
         const float y=.505f*col;
@@ -405,8 +426,47 @@ void counter(Geo g,const City& city,const Lot& lot,Mat enamel,Mat light,Rng rng,
             g.box({.06f,side*1.32f,1.66f},{1.44f,.14f,1.40f},enamel);
     }
     g.box({0,0,2.42f},{1.74f,3,.12f},frameMetal);
-    if (theatre) return boxOffice(g,light,rng.index(2)!=0,detail);
     const bool market=lot.zone==Zone::Lantern;
+    if (!detail) {
+        // Posts at the corners and a rail around the waist. Behind, the staff's door, a poster in its case and a downpipe.
+        for (float x:{-.745f,.745f}) for (float y:{-1.355f,1.355f}) g.box({x,y,x<0 ? 1.25f : .55f},{.09f,.09f,x<0 ? 2.22f : .82f},frameMetal);
+        Geo back=g.local({-.78f,0,0},Pi);
+        facePanel(back,{.004f,0,1.66f},2.62f,1.36f,enamel);
+        back.box({.010f,0,.97f},{.030f,2.62f,.05f},frameMetal);
+        hatch(back,{0,.64f,1.12f},{.82f,1.88f},enamel,-1);
+        slots(back,{.03f,.64f,.34f},.48f,4);
+        back.box({.07f,.64f,2.22f},{.14f,.40f,.06f},frameMetal);
+        facePanel(back,{.142f,.64f,2.22f},.34f,.030f,light);
+        back.box({.028f,-.60f,1.50f},{.056f,.90f,1.24f},brushed);
+        facePanel(back,{.058f,-.60f,1.50f},.82f,1.16f,{0xe9dcc0,.7f});
+        facePanel(back,{.060f,-.60f,1.62f},.74f,.62f,{market ? 0xc8452eu : 0x1f5f78u,.7f});
+        facePanel(back,{.062f,-.60f,1.44f},.74f,.10f,{0xe7a83c,.7f});
+        back.text({.062f,-.60f,1.16f},{0,-1,0},Up,market ? "NIGHT MARKET" : "OPEN LATE",.095f,{0x1d2a31,.7f});
+        back.tube({.035f,-1.24f,.16f},{.035f,-1.24f,2.36f},.034f,brushed,6,false);
+        for (float side:{-1.f,1.f}) {
+            Geo end=g.local({0,side*1.39f,0},side*Pi*.5f);
+            end.box({.010f,0,.97f},{.030f,1.44f,.05f},frameMetal);
+            if (side<0) hatch(end,{0,-.22f,.54f},{.62f,.60f},enamel,1); // Gas and water.
+            else {
+                end.box({.022f,0,1.37f},{.044f,.86f,.68f},brushed);
+                facePanel(end,{.046f,0,1.37f},.80f,.62f,recess);
+                end.text({.049f,0,1.60f},{0,-1,0},Up,"TODAY",.10f,stone);
+                for (int i=0;i<4;++i) facePanel(end,{.049f,.04f*float(i%2),1.48f-.095f*float(i)},.52f-.09f*float(i%3),.026f,stone);
+            }
+        }
+        // Its cooler and its flue on the roof.
+        g.box({-.34f,.66f,2.67f},{.66f,.70f,.36f},brushed);
+        g.tube({-.34f,.66f,2.85f},{-.34f,.66f,2.875f},.24f,recess,10);
+        slots(back,{-.109f,-.66f,2.56f},.56f,4);
+        g.tube({-.38f,-.82f,2.46f},{-.38f,-.82f,2.96f},.065f,brushed,8,false);
+        g.cone({-.38f,-.82f,2.99f},{-.38f,-.82f,3.07f},.12f,.015f,frameMetal,8);
+    }
+    if (theatre) return boxOffice(g,light,rng.index(2)!=0,detail);
+    g.box({.74f,0,2.67f},{.07f,1.96f,.38f},enamel); // A name on the roof.
+    if (!detail) for (float s:{-1.f,1.f}) {
+        Geo sign=g.local({.74f,0,0},s>0 ? 0 : Pi);
+        sign.text({.040f,0,2.67f},{0,-1,0},Up,market ? "NOODLES" : "COFFEE",.25f,light);
+    }
     facePanel(g,{.80f,0,2.33f},2.50f,.06f,light);
 
     // The striped pelmet stays visible from below, even in the middle LOD.

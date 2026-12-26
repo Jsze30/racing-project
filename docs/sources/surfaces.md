@@ -2,7 +2,7 @@
 
 [ambientCG](https://docs.ambientcg.com/license/) releases these maps under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/).
 [Poly Haven](https://polyhaven.com/license) releases Crags under the same license.
-Each of the 67 [surface JPEGs](../../Content/SourceArt/Surfaces/) is an unchanged file from the linked pack or page.
+Each of the 66 [surface JPEGs](../../Content/SourceArt/Surfaces/) is an unchanged file from the linked pack or page.
 Use sRGB for `Color`, DirectX tangent space for `Normal` (the original `NormalDX`), and linear grayscale for `Roughness`, `Height` and `AO`.
 The height and occlusion maps retain the source displacement and ambient occlusion channels.
 The material build locates window apertures separately for each facade, so the room lighting stays inside the frames.
@@ -20,7 +20,7 @@ Of Facade 021 A only the light behind its windows is used, the piers between the
 | Concrete | [Concrete 046](https://ambientcg.com/view?id=Concrete046) | [4K JPG](https://ambientcg.com/get?file=Concrete046_4K-JPG.zip) | 4096 x 4096 |
 | FacadeA | [Facade 021 A](https://ambientcg.com/view?id=Facade021A) | [4K JPG](https://ambientcg.com/get?file=Facade021A_4K-JPG.zip) | 4096 x 4096 |
 | FacadeB | [Facade 011](https://ambientcg.com/view?id=Facade011) | [4K JPG](https://ambientcg.com/get?file=Facade011_4K-JPG.zip) | 4096 x 4096 |
-| Metal | [Metal Plates 001](https://ambientcg.com/view?id=MetalPlates001) | [2K JPG](https://ambientcg.com/get?file=MetalPlates001_2K-JPG.zip) | 2048 x 2048 |
+| Metal | [Metal 016](https://ambientcg.com/view?id=Metal016) | [1K JPG](https://ambientcg.com/get?file=Metal016_1K-JPG.zip) | 1024 x 1024 |
 | Marking | [Road Lines 004](https://ambientcg.com/view?id=RoadLines004) | [2K JPG](https://ambientcg.com/get?file=RoadLines004_2K-JPG.zip) | 512 x 2048 |
 | Rock | [Rock 014](https://ambientcg.com/view?id=Rock014) | [2K JPG](https://ambientcg.com/get?file=Rock014_2K-JPG.zip) | 2048 x 2048 |
 | Grass | [Grass 004](https://ambientcg.com/view?id=Grass004) | [1K JPG](https://ambientcg.com/get?file=Grass004_1K-JPG.zip) | 1024 x 1024 |
@@ -42,7 +42,7 @@ Of Facade 021 A only the light behind its windows is used, the piers between the
 
 ## Reproduction
 
-Run `python3 Tools/Build/prepare_surfaces.py` from the repository root to restore all 67 maps.
+Run `python3 Tools/Build/prepare_surfaces.py` from the repository root to restore all 66 maps.
 The default cache is `~/Library/Caches/RacingBuild/HD52`.
 Use `--cache DIRECTORY` for another folder containing the linked packs under their original names or short names such as `Asphalt025A.zip`.
 The [script](../../Tools/Build/prepare_surfaces.py) downloads missing files and verifies each pinned SHA-256 value before replacing any textures.
@@ -84,10 +84,9 @@ c375ab178faa4df0b0e0b13dabc5594ab8e8e8220a9d40e8815ff8e602ec058c  Grass_Normal.j
 b50aa604358a143a501dbbde9ba1dc6ad55337891b470bdff70277cfaee866a1  Marking_Color.jpg
 3bdebbffe383263c0ce47c435456045537b7a743ce91ca34ac1c4d64a30b6adc  Marking_Normal.jpg
 ca2212e8bff0225db4f0c67f5731a79a91e41ffac610076fad4698c34b15cc8f  Marking_Roughness.jpg
-325fdcc47a50a2c4f343998bdee71ac78b7a1b3e0fd897075bb6b09ddd9d7a6b  Metal_Color.jpg
-9ea3c7a61bcea751b174e9f547304b5e7625acc21df4f6a2a21fec11be7550af  Metal_Height.jpg
-38963cf071882bd9ab2f364f0a581de546c5ea00565d4e879b93a88a64ebcd50  Metal_Normal.jpg
-65993da123843a92e4b9b593d563511d280ed5df48f060d9f90d5080155e25c9  Metal_Roughness.jpg
+52aa55b60ef6dbd26d16593fed422e7f1f7941de108434db73e802ddc5f121f3  Metal_Color.jpg
+d6ac13e68b94a19846ace5d72f309bdd8c270c7f69d6096c6fdfc732aa58d486  Metal_Normal.jpg
+473e613c789fb6fe93889fa3887d8bb4ef2c9e6ba9dbed2c8e51f2571edd24cf  Metal_Roughness.jpg
 218f7343091f1c0d9044fd642247d23dd322087271df1b45c8f51fdff91042dd  OldBrick_Color.jpg
 18fce615c116cf0292a2cdf93d89352d341ffc99b2df6982c4e4ac6a55ef49bf  OldBrick_Normal.jpg
 a629784339b79cff67079a34f313ec5de18b8b6eb478455ac9b8df09c615b37d  OldBrick_Roughness.jpg

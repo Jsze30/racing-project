@@ -158,11 +158,16 @@ Records::Pose poseAt(const Records::Path& path,float clock) {
 }
 
 bool better(float value,float old,bool least) {return old<=0 || (least ? value<old : value>old);}
+
+// A time over another number of laps, from before the course got shorter or longer, says nothing.
+bool whole(const Course& course,const Records::Run& run) {
+    return run.gates.empty() || std::lround(float(run.gates.size())/float(course.checkpoints.size()))==course.laps;
+}
 } // namespace
 
 const Records::Run* Records::best(const Course& course,Model car,Traffic::Density traffic) const {
     const auto run=runs.find(runKey(course,car,traffic));
-    return run==runs.end() ? nullptr : &run->second;
+    return run==runs.end() || !whole(course,run->second) ? nullptr : &run->second;
 }
 
 int Records::beaten(const Course& course) const {
@@ -178,6 +183,7 @@ float Records::score(std::string_view name,int level) const {
 
 void Records::finished(const Course& course,Model car,Traffic::Density traffic,const Run& run) {
     Run& kept=runs[runKey(course,car,traffic)];
+    if (!whole(course,kept)) kept.time=0;
     const bool lap=run.lap>0 && better(run.lap,kept.lap,true),time=better(run.time,kept.time,true);
     if (!lap && !time) return;
     const float quickest=lap ? run.lap : kept.lap;
@@ -268,7 +274,8 @@ void Records::save() {
 static std::string score(const Race& race) {
     const bool chase=race.mode==Race::Mode::Chase;
     const std::string name{race.endless() ? (chase ? Caught : Lasted) : chase ? Catch : Escape};
-    return race.head>0 && race.head!=race.usualHead() ? name+" "+std::to_string(int(race.head)) : name; // Another head start counts on its own.
+    const float head=race.head>0 ? race.head : race.usualHead();
+    return head<2 ? name : name+" "+std::to_string(int(head)); // Another head start than the first usual ones counts on its own.
 }
 
 float Game::chaseBest() const {return records.score(score(race),race.skill);}

@@ -233,8 +233,7 @@ void trafficLights(std::vector<Lamp>& lamps,const TrafficCar& car,const Frame& f
                          unit(frame.x-.055f*frame.z),19,0,paired ? .04f : .02f});
     });
     if (car.braking) pair(s.stop,false,[&](float y,float flux) {
-        lamps.push_back({frame.point({-nose,y,s.stop.z}),0xff231b,5,60.f*flux*fade,
-                         unit(-frame.x-.53f*frame.z),60});
+        lamps.push_back(tailHaze(frame,{-nose,y,s.stop.z},flux*fade));
     });
 }
 } // namespace night

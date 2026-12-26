@@ -1,4 +1,5 @@
 #include "NSMesh.h"
+#include <map>
 
 namespace night {
 namespace {
@@ -12,13 +13,8 @@ void playerLights(std::vector<Lamp>& lamps, const Vehicle& v, const Frame& body)
     lamps.push_back({body.point({.5f*s.length+.05f,shift,1.2f}),0xfff2de,85,110*(left+right),body.x,42});
     const V3 stop = s.stop;
     if (v.gear > 0 || v.braking) {
-        // Wash the pavement below the bumper. The visible lenses already
-        // reflect in the road, so soften the spot's second specular image.
-        const V3 rearward = unit(-body.x - .601f*body.z);
-        const float x = stop.x - (s.model == Model::Halcyon ? .07f : s.model == Model::Wraith ? .055f : 0.f);
-        const float power = (s.bike ? 82.f : 135.f) * (v.braking ? 1.f : .21f);
         for (float side : {-1.f,1.f}) {
-            lamps.push_back({body.point({x,side*stop.y,stop.z}),0xff1a0c,5,power*v.damage.transmission({x,side*stop.y}),rearward,58,0,.018f});
+            lamps.push_back(tailHaze(body,{stop.x,side*stop.y,stop.z},(v.braking ? 1.f : .33f)*v.damage.transmission({stop.x,side*stop.y})));
             if (stop.y == 0) break;
         }
     }
@@ -27,6 +23,12 @@ void playerLights(std::vector<Lamp>& lamps, const Vehicle& v, const Frame& body)
 }
 
 } // namespace
+
+// The red haze of a tail lamp on the road: it starts below the bumper and fades out over 4 m. From the lens itself it would
+// have an edge, so it comes from half a meter above. The lens already mirrors in the road, and this must not do so again.
+Lamp tailHaze(const Frame& body, V3 lens, float level) {
+    return {body.point(lens)+Up*.5f,0xff1a0c,5.5f,80*level,unit(-body.x-.84f*Up),80,0,.018f};
+}
 
 // What a car keeps the sky from on the ground: nearly all of it between the tires, half of it below the sills, and a
 // little around them. Fit it to the road at each axle. A single tangent plane can cut through a changing crown or
@@ -45,8 +47,7 @@ void contactPatch(Geo g, const City& city, float length, float width, const Vehi
         for (int i=0; i<2; ++i) {
             for (int j=0; j<3; ++j) {
                 const V3 p = g.frame.point({i ? axleX : -axleX,offsets[i] + (j-1)*axleY,0});
-                const Hit hit = city.sample(p,car->road);
-                const float gap = hit.valid() ? p.z-hit.groundZ : 0.f;
+                const float gap = p.z-city.tireHeight(p,city.sample(p,car->road),0);
                 if (std::abs(gap) < 1.f) heights[i][j] = -gap;
                 held = std::min(held,smooth(.9f,.12f,gap));
             }
@@ -75,7 +76,8 @@ void contactPatch(Geo g, const City& city, float length, float width, const Vehi
             const float open = sat(1-out/rim);
             const float opacity = held * (bike ? .80f : .97f) * (out > 0 ? .5f*open*open : .5f+.5f*in/std::sqrt(in*in+clearance*clearance));
             const float t = .5f+.5f*p.x/axleX, y = p.y+lerp(offsets[0],offsets[1],sat(t));
-            const auto k = g.vertex({p.x,y,.018f+lerp(axleHeight(0,y),axleHeight(1,y),t)},Up,{},{0x05040c,1,0,opacity,Surface::Shade});
+            // Above the glowing marks of the garages and race starts, which would shine up to the sills otherwise.
+            const auto k = g.vertex({p.x,y,.030f+lerp(axleHeight(0,y),axleHeight(1,y),t)},Up,{},{0x05040c,1,0,opacity,Surface::Shade});
             if (!i || !j) continue;
             g.face(k-across-1,k-1,k);
             g.face(k-across-1,k,k-across);
@@ -134,6 +136,7 @@ std::size_t streetTraffic(Tile& out, const City& city, const Traffic& traffic,
         }
         if (d2 < 95.f*95.f) // The shade stays on the road when a car lies on its side or roof.
             contactPatch({out.mesh,car.rolled() ? pose({car.p.xy(),city.tireHeight(car.p,city.sample(car.p,car.road),0)},car.yaw) : frame},city,car.style == 1 ? 4.8f : 4.1f,1.8f);
+        glare({out.mesh},city,car.chassis(),car.damage,frame,eye,car.road,car.braking,1-daylight,wet);
         if (!eligible(delta)) continue;
         auto candidate = std::pair{d2,&car};
         for (int i = 0; i <= count && candidate.second; ++i)
@@ -181,6 +184,104 @@ std::size_t streetTraffic(Tile& out, const City& city, const Traffic& traffic,
 void darkFloor(Mesh& body) {
     for (Vertex& v : body.vertices)
         if (v.mat.surface == Surface::Plain && v.n.z < -.9f && v.p.z < .25f) v.mat.color = 0, v.mat.metal = 1;
+}
+
+// What one sees of a car on its roof: plates on the floor, the arms of the wheels and what drives them.
+// It stays short of the bumpers and a few centimeters below the floor, where nobody sees it on the road.
+float underbody(Mesh& body, const Spec& s) {
+    // How high the car's lowest face is over a point of the road.
+    const auto under = [&](V2 at) {
+        float low = 1;
+        for (std::size_t i = 0; i < body.indices.size(); i += 3) {
+            const V3 a = body.vertices[body.indices[i]].p, b = body.vertices[body.indices[i+1]].p, c = body.vertices[body.indices[i+2]].p;
+            if (std::min({a.z,b.z,c.z}) >= low) continue;
+            const float area = cross((b-a).xy(),(c-a).xy());
+            if (std::abs(area) < 1.e-8f) continue;
+            const float u = cross(at-a.xy(),(c-a).xy())/area, v = cross((b-a).xy(),at-a.xy())/area;
+            if (u >= 0 && v >= 0 && u+v <= 1) low = std::min(low,a.z+u*(b.z-a.z)+v*(c.z-a.z));
+        }
+        return low;
+    };
+    constexpr Mat pan{0x33383d,.62f,.25f}, rib{0x4a5056,.55f,.4f}, cast = steel(0x70757a,.52f), arm = steel(0x4f555b,.5f), pipe = steel(0x85715f,.45f);
+    const float axle = .5f*s.wheelbase, floor = std::min(under({0,.01f}),under({0,.2f*s.width}));
+    const float from = -axle+s.rearRadius+.10f, to = axle-s.frontRadius-.10f;
+    Mesh parts;
+    Geo g{parts};
+    const bool ahead = s.frontWeight >= .5f; // Where the engine sits.
+    for (int i = 0; i < 3; ++i) {
+        const float length = (to-from)/3, x = from+(i+.5f)*length;
+        for (float side : {-1.f,1.f}) {
+            const auto edge = [&](float reach) { return std::array{under({x-.45f*length,side*reach}),under({x,side*reach}),under({x+.45f*length,side*reach})}; };
+            float reach = .37f*s.width;
+            while (reach > .25f*s.width && std::ranges::max(edge(reach)) > .3f) reach -= .02f; // Within a narrow waist.
+            const float wide = reach-.15f*s.width, y = side*(reach-.5f*wide), z = std::min(std::ranges::min(edge(reach-.01f)),under({x,y}))-.004f;
+            g.box({x,y,z},{length-.016f,wide,.010f},pan);
+            for (float t : {-.25f,.25f}) g.box({x+t*length,y,z-.008f},{.05f,.8f*wide,.008f},rib);
+        }
+    }
+    if (s.electric) {
+        // The battery is one flat case. Its coolant and its cables run along the middle.
+        g.box({.5f*(from+to),0,floor-.008f},{to-from,.25f*s.width,.016f},cast);
+        for (float y : {-.05f,.05f}) g.tube({from,y*s.width,floor-.020f},{to,y*s.width,floor-.020f},.012f,{0xc4662a,.5f},6);
+    } else {
+        g.box({.5f*(from+to),0,floor-.004f},{to-from,.25f*s.width,.008f},steel(0x5a5f64,.55f));
+        for (float y : {-.055f,.055f}) g.tube({-axle-.05f,y*s.width,floor-.014f},{ahead ? axle-.35f : from+.75f,y*s.width,floor-.014f},.030f,pipe,8);
+        const float x = ahead ? axle-.45f : from+.42f;
+        g.box({x,0,floor-.022f},{.62f,.23f*s.width,.044f},cast);
+        for (int i = 0; i < 6; ++i) g.box({x-.25f+.1f*i,0,floor-.047f},{.014f,.21f*s.width,.010f},cast);
+        for (float side : {-1.f,1.f}) {
+            const V3 can{-axle-.22f,side*.16f*s.width,floor+.045f};
+            g.cone(can-V3{0,.13f*s.width,0},can+V3{0,.13f*s.width,0},.085f,.085f,pipe,14);
+            if (s.outlet > 0) g.tube(can,{s.tailpipe.x+.10f,side*s.tailpipe.y,s.tailpipe.z},.8f*s.outlet,pipe,8);
+        }
+    }
+    for (float end : {-1.f,1.f}) {
+        const float x = end*axle, radius = end > 0 ? s.frontRadius : s.rearRadius, z = floor-.014f, share = end > 0 ? s.driveFront : 1-s.driveFront;
+        for (float t : {-.21f,.21f}) g.box({x+t,0,z},{.055f,.40f*s.width,.028f},arm);
+        for (float side : {-1.f,1.f}) {
+            const V3 joint{x,side*(.5f*s.track-.15f),floor+.01f};
+            for (float t : {-.21f,.21f}) g.beam({x+t,side*.18f*s.width,z},joint,.038f,.024f,arm);
+            g.cone(joint-Up*.03f,joint+Up*.03f,.035f,.028f,cast,8);
+            if (end > 0) g.tube({x-.13f,side*.14f*s.width,z-.012f},{x-.10f,side*(.5f*s.track-.14f),z},.011f,cast,6);
+            if (share > 0) g.tube({x,side*.2f,radius},{x,side*(.5f*s.track-.12f),radius},.024f,arm,8);
+        }
+        if (share > 0) g.cone({x,-.17f,floor+.075f},{x,.17f,floor+.075f},.105f,.105f,cast,14);
+    }
+    // Some floors end behind the axle and let the sky through.
+    if (under({-axle-.32f,.05f}) > .4f) g.box({-axle-.30f,0,floor+.14f},{.62f,.46f*s.width,.02f},{0,.9f,1});
+    // Through a window above the engine one looks down on their backs, and not between them onto the road.
+    const float high = floor+.012f, deep = .25f*s.width;
+    g.quad({-axle-.40f,-deep,high},{to,-deep,high},{to,deep,high},{-axle-.40f,deep,high},arm);
+    for (Vertex& v : parts.vertices) if (v.n.z > .9f) v.mat.color = 0, v.mat.metal = 1;
+    body.append(parts);
+    return floor;
+}
+
+// The tail lamps redden the bodywork around them. How much of their light reaches a corner lies in its shelter, as a root,
+// and the scene says how bright they are.
+void lampGlow(Mesh& body, const Spec& s) {
+    struct Lens { V3 p{}, n{}; float area = 0; };
+    std::map<std::pair<int,int>,Lens> cells;
+    const Mesh& lit = rivalLamps(s.model,true);
+    for (std::size_t i = 0; i < lit.indices.size(); i += 3) {
+        const V3 a = lit.vertices[lit.indices[i]].p, b = lit.vertices[lit.indices[i+1]].p, c = lit.vertices[lit.indices[i+2]].p;
+        const V3 across = .5f*cross(b-a,c-a), mid = (a+b+c)/3;
+        const float area = len(across);
+        Lens& lens = cells[{int(std::round(mid.y/.12f)),int(std::round(mid.z/.10f))}];
+        lens.p += mid*area; lens.n += across; lens.area += area;
+    }
+    for (auto& [cell,lens] : cells) if (lens.area > 0) lens.p = lens.p/lens.area;
+    for (Vertex& v : body.vertices) {
+        if (v.p.x > 1.2f-.5f*s.length || (v.mat.surface != Surface::Plain && v.mat.surface != Surface::Paint && v.mat.surface != Surface::Rubber)) continue;
+        float light = 0;
+        for (const auto& [cell,lens] : cells) {
+            // A lens is round and lies in a hollow, so it also lights what is beside it.
+            const V3 to = lens.p-v.p;
+            const float square = len2(to)+.0009f, far = std::sqrt(square);
+            light += std::max(0.f,.35f*lens.area-.65f*dot(lens.n,to)/far)*sat((dot(v.n,to)/far+.5f)/1.5f)/(Pi*square);
+        }
+        v.mat.shelter = std::uint8_t(255*std::sqrt(sat(light/TailGlow))+.5f);
+    }
 }
 
 // The windows let one see who sits at the wheel, and the painted skin does not run on below them.
@@ -317,18 +418,29 @@ FleetMesh vehicleMesh(Model model, int finish, Mesh* hood, int further) {
     if (s.bike) {
         saddle(body,s);
         const Geo on{result.rider},legs[]{on,on,on,on,on,on};
-        rider(on,on,on,legs,s);
+        rider(on,on,legs,s);
     }
     else {
         darkFloor(result.body);
+        const float floor = underbody(result.body,s);
         openWindows(result.body,s);
+        const std::size_t own = result.body.vertices.size();
         occupied(body,s,finish);
+        for (std::size_t i = own; i < result.body.vertices.size(); ++i) // A deep seat ends at the floor.
+            result.body.vertices[i].p.z = std::max(result.body.vertices[i].p.z,floor+.012f);
     }
+    lampGlow(result.body,s);
     cabin({result.cockpit},s);
     for (int i = 0; i < 4; i += s.bike ? 2 : 1)
         wheel({result.wheels[i]},s,i < 2,i % 2 == 0,false,&result.rings[i],
               i == 2 ? &result.rearOptic : nullptr);
     return result;
+}
+
+float tailLevel(const Vehicle& v, bool dark) {
+    const V3 stop = spec(v.model).stop;
+    const float whole = .5f*(v.damage.transmission({stop.x,-stop.y})+v.damage.transmission(stop.xy()));
+    return whole*(v.braking ? 1.f : dark ? .3f : 0.f);
 }
 
 Frame wheelCarrier(const Vehicle& v, int i) {
@@ -381,7 +493,7 @@ std::size_t movingScene(Tile& out, Mesh& hardware, const City& city, const Vehic
     crashDebris({out.mesh},s,player.damage,body.frame,player.velocity,paintColor(player.model,finish),eye,time,detail == 0,daylight);
     if (const Lamp fire = fireLight(s,player.damage,body.frame,time,false); fire.power>0) out.lights.push_back(fire);
     signalGeometry(out.mesh,city,player.p,time);
-    cityMotion(out.mesh,city,player.p,time,detail);
+    cityMotion(out.mesh,city,player.p,time,detail,daylight);
     landmarkMotion(out.mesh,city,player.p,time,detail);
     crossingMotion(out.mesh,city,player.p,time,detail);
     arenaMotion(out.mesh,player.p,time,detail,daylight);

@@ -105,6 +105,7 @@ Mirror the surroundings once, in the material: [Mirror.ush](../../Source/Nightsp
 Show as much of that image in dry lacquer as the lamps see of the clear coat, about two thirds, and all of it in the wet, or a red deck turns pink under a bright sky.
 Tint the sky with the color of the paint up to about 75 degrees from straight above, and let it fade to white at the shallow edges.
 Then a deck keeps the hue of the flanks in the chase camera, and white, gray and black stay neutral.
+Take the blue out of that sky for red, orange, yellow and green paint, whose flakes would turn wine red into purple in the shade.
 Keep edges under a centimeter dark or rough: a bright strip a pixel wide turns into dots that flicker.
 Set the material's ambient occlusion to 0 there, so that the engine does not lay its own neutral sky on top, and add the even light of the sky by hand.
 Meet the reflected ray with the road and a wall 15 m away before reading the street cube, so that buildings slide along the flanks instead of jumping with each new film.
@@ -113,9 +114,14 @@ Fall back to an even skyline 60 to 90 m from the player and on Core, where nobod
 Turn the windows of the driver's cars into `Surface::Pane`, a whole piece of glass at a time, and cut away the painted skin that runs on below them.
 Seat a driver in helmet and gloves at the wheel in the same furniture the cockpit view uses, moved in where a canopy is smaller than that cabin.
 Give the windscreens of the motorcycles the same clear glass, which the rider does not see from behind.
+Cut the rider's leathers as smooth limbs that end round inside each other, so that no pose opens a gap, and sew panels in the color of the motorcycle, hard protectors and reflective strips onto them.
+Leave the back of the helmet with one stripe, because two marks beside it already look like a face.
 Paint a panel on the outside only and leave its back black, for cabins and wheel arches.
 Darken the road below a car most between its wheels, with a soft rim around the sills, and let that shade fade as the car leaves the ground.
+Lay that shade on whatever the tires stand on, also off the street, and above the glowing marks of a garage and a race start, or the car seems to float.
 Make the floor pan black metal, which reflects nothing, and end it where the bumper hides it from the chase camera.
+Lay plates, wheel arms, and the exhaust or the battery and its cables on that floor, a few centimeters deep and away from the bumpers, so that a car on its roof is no black box.
+Behind a bumper that came off, show the beam, ribs and liners with the radiator, the silencer or the drive unit, and under a lid that sprang open the engine, the drive unit or the spare wheel.
 
 ## Buses and trucks
 
@@ -131,6 +137,27 @@ Keep their lamps and amber beacons lit, because they work through the night.
 Keep two bodies of each vehicle in the nearest tiles, and swap a group of them to the plain one once the camera is more than 60 m away, because nine buses in front of you cost more than 1 ms extra otherwise.
 Give the plain body the same outline, glass, seats, lettering and lamps, and leave only what is thinner than a pixel at 60 m to the full one: frames, seams, handles and the round of the wheels.
 Beyond 192 m keep only the walls, the glass, the lettering and flat wheels, because those tiles hold more vehicles than the near ones and showed every plain body at once.
+Put freight wagons on the sidings in the same file and in the same three steps: a closed one with sliding doors, a tank wagon and an open one with coal, gravel, sand or ore.
+Stand them on two bogies with springs and axle boxes, end them in buffers, a hook and a brake hose, and give every side its ribs, because a painted box on rails is the first thing that looks like a toy.
+Put blue night sleepers with bunk windows, vestibule doors and bogies at the platform of the night train.
+
+## Containers, stalls and machines
+
+Draw every shipping container with one function in `NSHaulage.cpp`, from the stacks in the harbor to the one on a flat-bed trailer, so that all of them get folded walls, corner castings, door bars and a number at once.
+Fold the walls for real in the nearest tiles, paint the folds from the middle distance, and keep only walls, frame and lettering beyond that.
+Give everything that stands free on a street a real back: kiosks a staff door, a downpipe and a cooler on the roof, parcel lockers hatches and a meter, generators a skid, three doors and a silencer.
+Build straw bales from pressed layers with two straps, and fruit crates from slats with the fruit visible between them.
+Keep all of it inside the solid boxes that were there before, because no wheel may notice the difference.
+
+## Boats and the sky train
+
+Describe the hull of a ferry, a launch and a lifeboat with one `Lines` in `NSHaulage.cpp`: length, beam, height of the rail, sheer, rake and keel give every point of the skin.
+Put the inside of the bulwark on the same lines, so that it never shows through a flared bow.
+Build harbor ferries in three lengths with a saloon, a bridge, benches, rafts and tire fenders, and give each her own name.
+Keep the windows of ferries and of the sky train dark by day and lit at night.
+Bend the plates of the liner, the yachts and the car ferry between their ribs, so that no hull shows a corner where a ship has none.
+Turn the ship on the slipway from stern to stem in one function, with a raised counter over screw and rudder, a bulb at the bow, and one stretch of bare primer where the last section went in.
+Leave the solid boxes of all quays and ships as they were.
 
 ## Motion and night finish
 
@@ -147,6 +174,8 @@ Use [paint guidance](../research/vehicles.md#night-detail-and-cost) with 0.35 ba
 Keep flake noise off the coat normal, fade it below pixel scale and use one smooth normal on the lower tier.
 Recess reflectors 20 mm behind lenses and mask white beams, red running and brake lights, amber indicators and applicable white reverse lamps independently.
 Drive brake segments from the simulation's braking signal: dim after dark, bright under braking and unlit by day, separate from the running pattern.
+Let the tail lamps redden the grille, pipes, diffuser and paint around them, faintly after dark and strongly under braking, because a rear that stays black beside a bright lamp looks unlit.
+Work that light out once for each vehicle and store it in its corners, so that it costs no lamp.
 At distance remove cabin stitching, tread relief and fasteners before simplifying wheel shoulders, lamp outlines or open ducts.
 Sweep a strip light over both flanks to find pinched highlights and inspect the underside from chase height over a crest.
 At 25 m behind each vehicle in a wet tunnel, the brake pattern must remain distinct from the running lights and their reflections.

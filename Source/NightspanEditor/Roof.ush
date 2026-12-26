@@ -1,0 +1,62 @@
+// Flat roofs, between Paving.ush and Slab.ush. From -20 on Metal tells what lies there: sheets of bitumen, gravel or a
+// pale membrane. Count runs along the walls of the house, 3 m each, so that the sheets lie straight on it.
+[branch] if (Metal < -19.98) {
+    int Kind = int(-Metal - 19.5);
+    float2 At = Count * 3.0;
+    float2 Line = max(abs(ddx(At)) + abs(ddy(At)), 0.001);
+    float Coarse = max(Line.x, Line.y);
+    // Two cuts of the old concrete, much larger than the photograph and out of focus, are where the roof has sagged.
+    float2 Turned = float2(dot(Place, float2(0.8, -0.6)), dot(Place, float2(0.6, 0.8)));
+    float2 Focus = max(float2(4.0, 3.5), log2(1024.0 * Coarse / float2(37.0, 13.0)));
+    float Stain = 1.5 * (WallColor.SampleLevel(WallColorSampler, float3(Turned / 37.0, 7), Focus.x).g +
+                         WallColor.SampleLevel(WallColorSampler, float3(Place / 13.0, 7), Focus.y).g) - 1.0;
+    float Dirt = 3.0 * SampleLayer(WallColor, Place / 8.0, 7, 8.0).g - 1.0;
+    // Rain stands there and leaves a rim of dust when it dries.
+    float Pond = smoothstep(0.07, 0.12, -Stain + 0.1 * Dirt);
+    float Rim = 4.0 * Pond * (1.0 - Pond);
+    Low = Pond;
+    float Tone = 1.0 + 0.7 * Stain + 0.35 * Dirt;
+    float2 Sheet = Kind == 2 ? float2(2.1, 12.0) : float2(1.0, 7.5);
+    float2 Roll = At / Sheet;
+    Roll.y += 0.37 * floor(Roll.x);
+    float4 Day = Dice4(floor(Roll) + 3.0 * Kind);
+    float2 Edge = (0.5 - abs(frac(Roll) - 0.5)) * Sheet;
+    float2 Half = 0.035;
+    float2 Joint = saturate((Half - Edge) / Line + 0.5) * saturate(2.0 * Half / Line);
+    float Seam = max(Joint.x, Joint.y);
+    float Seen = saturate(1.6 - 1.2 * Coarse);
+    // Leaks have been closed with a square of new felt in a bed of tar.
+    float2 Plot = floor(At / 6.5);
+    float4 Dig = Dice4(Plot + 11.0);
+    float2 Size = 0.35 + 1.3 * Dig.yz * Dig.yz;
+    float2 Off = abs(At - (Plot + 0.5) * 6.5 - (3.0 - Size) * (2.0 * Dig.zw - 1.0)) - Size;
+    float Out = max(Off.x, Off.y);
+    float Patch = step(Dig.x, 0.42) * saturate(0.5 - Out / Coarse);
+    float Tar = step(Dig.x, 0.42) * saturate((0.05 - abs(Out)) / Coarse + 0.5) * saturate(0.1 / Coarse);
+    if (Kind == 0) {
+        Base = Tint * (0.72 + 0.56 * Grain) * Tone * (1.0 + (0.42 * (Day.x - 0.5) + (Day.y > 0.9 ? 0.22 : 0.0)) * Seen);
+        Base = lerp(Base, Base * 0.4, Seam);
+        Base = lerp(Base, Tint * (0.45 + 0.35 * Dig.w), 0.85 * Patch);
+        Base = lerp(Base, 0.012, 0.8 * Tar);
+        Base = lerp(Base, float3(0.16, 0.15, 0.13), 0.30 * Rim);
+        Rough = lerp(Rough, 0.55, 0.7 * max(Seam, Tar));
+    } else if (Kind == 1) {
+        // Wind has swept the gravel off some spots, down to the felt.
+        float Bare = smoothstep(0.07, 0.21, Stain + 0.25 * Dirt);
+        Base = Tint * (0.45 + 1.1 * Grain) * Tone;
+        Base = lerp(Base, 0.045 * (0.6 + 0.8 * Grain), 0.75 * Bare);
+        Base *= 1.0 - 0.25 * Pond;
+        Low *= 0.55;
+    } else {
+        Base = Tint * (0.9 + 0.2 * Grain) * (1.0 + 0.4 * Stain + 0.25 * Dirt) * (1.0 + 0.10 * (Day.x - 0.5) * Seen);
+        Base = lerp(Base, Base * 0.62, Seam);
+        Base = lerp(Base, Tint * (1.0 + 0.2 * Dig.w), 0.7 * Patch);
+        // Dust has no edge of its own, only the last water leaves a line.
+        Base *= lerp(1.0, float3(0.62, 0.59, 0.53), saturate(0.8 * smoothstep(-0.06, 0.18, -Stain + 0.1 * Dirt) + 0.25 * Rim));
+        Rough = lerp(Rough, Rough + 0.12, Pond);
+    }
+    Bump = normalize(lerp(float3(0.0, 0.0, 1.0), Bump, Kind == 1 ? 1.0 : 0.6));
+    Silt = 0.0;
+    Cloud = 0.5;
+    Crack = 0.0;
+}

@@ -582,7 +582,9 @@ std::vector<Model> Game::opponents(int course,Model model,int skill) const {
     }
     std::ranges::sort(all,{},[](const auto& entry) {return std::abs(entry.first-1);});
     // A much quicker car could not crawl slowly enough for a beginner, a slower one not keep up. With nobody near, this car races its own kind.
-    for (const auto& entry:all) if (near.size()<race.rivals.size() && entry.first>.85f && entry.first<1.12f) near.push_back(entry);
+    // On a race track whoever cannot hold the pace never comes back.
+    const float slowest=city->courses[course].closed() ? std::min(1.12f,Race::par(skill,Race::Field-2,mine,lost)) : 1.12f;
+    for (const auto& entry:all) if (near.size()<race.rivals.size() && entry.first>.85f && entry.first<slowest) near.push_back(entry);
     while (near.size()<2) near.push_back({1.f,model});
     for (std::size_t i=0;i<race.rivals.size();++i) left.push_back(near[(std::size_t(course)*3+i)%near.size()]);
     std::vector<Model> grid;
@@ -657,8 +659,6 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
     // Everybody starts harder than they can keep up, as far as their car allows, and fades. The time stays the same.
     // So they are caught all the way to the line instead of right after GO.
     constexpr float Fade=.06f;
-    // Street cars cost everybody time, a few of them almost as much as many. The opponents plan with it.
-    constexpr std::array<float,4> held{1.f,1.04f,1.06f,1.07f};
     const auto run=[&](const Spec& car,float pace,int i) {return raceSeconds(c,car,rules,weather.wet,pace,place(i));};
     // The levels are measured against the best that the player's own car can do, in a room against what all friends' cars can.
     const Spec mine=race.event ? tuned(spec(race.pacer),race.even) : spec(model);
@@ -678,7 +678,7 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
         const auto drive=[&](float pace) {return run(spec(other),pace,i);};
         // The best never drive worse than at this pace in the player's own car.
         const float most=race.skill==4 ? own(1.02f*(1-.04f*float(i)/float(Race::Field-2))) : 1e9f;
-        const float time=std::min(best*Race::par(race.skill,i,best,lost),most)*held[std::size_t(std::as_const(race).density())]-r.reaction;
+        const float time=std::min(best*Race::par(race.skill,i,best,lost),most)-r.reaction;
         // Near the limit more pace saves hardly any time. Whoever fades from there loses it too late and beats the plan, so only the best may.
         const float fade=clamp(1-drive(race.skill==4 ? Race::Perfect : 1.2f)/time,0.f,Fade);
         r.pace=paceFor(time*(1-fade),drive);

@@ -481,7 +481,8 @@ void shelteredGround(Geo g,const City& city,const Road& road,float from,float to
     }
     const auto finish=[&](V2 p) {
         const Zone zone=zoneAt(p);
-        const bool gravel=zone==Zone::Kiln || zone==Zone::Breakwater || zone==Zone::Highbank || p.y<-1190;
+        if (zone==Zone::Kiln || zone==Zone::Breakwater) return forecourt(p); // The concrete of the port runs on.
+        const bool gravel=zone==Zone::Highbank || p.y<-1190;
         const float wear=.84f+.3f*patchy(p,9);
         return gravel ? Mat{tint(0x6a6256,wear),.94f,0,0,Surface::Rock} : Mat{tint(0xa6a8a6,wear),.72f,0,0,Surface::Asphalt};
     };
@@ -503,25 +504,25 @@ void shelteredGround(Geo g,const City& city,const Road& road,float from,float to
             const auto cell=city.cells.find(cellKey(cellCoord(mid.x),cellCoord(mid.y)));
             if (cell!=city.cells.end() && cell->second.onPromenade(mid)) continue; // Closed blocks have flagstones of their own.
             const Mat ground=finish(mid);
-            const bool gravel=ground.surface==Surface::Rock;
+            const bool plain=ground.surface!=Surface::Asphalt;
             if (high-low>.01f) { // On a slope the patch follows the land exactly.
                 const V2 along=q[1].xy()-q[0].xy();
-                groundPatch(g.local({mid,0},heading(along)),city,{},{len(along)+.1f,across[i]-across[i-step]},ground,gravel ? 2.f : 4.f,lift);
+                groundPatch(g.local({mid,0},heading(along)),city,{},{len(along)+.1f,across[i]-across[i-step]},ground,plain ? 2.f : 4.f,lift);
                 continue;
             }
             const auto first=std::uint32_t(g.mesh.vertices.size());
             for (int k=0;k<4;++k) {
                 const std::size_t column=k<2 ? i-step : i;
-                Mat m=gravel ? ground : finish(q[k].xy());
-                m.surface=ground.surface;
+                Mat m=plain ? ground : finish(q[k].xy());
+                if (m.surface!=ground.surface) m=ground;
                 // Water drips from both edges of the deck, and it stays dry in between.
-                if (column==1 || column==3) m.color=tint(m.color,.8f);
+                if (ground.surface!=Surface::Concrete && (column==1 || column==3)) m.color=tint(m.color,.8f);
                 if (column==2) m.shelter=230;
-                g.vertex(q[k]+Up*lift,Up,(q[k].xy()-corner)*(gravel ? .5f : .25f),m);
+                g.vertex(q[k]+Up*lift,Up,(q[k].xy()-corner)*(plain ? .5f : .25f),m);
             }
             g.face(first,first+1,first+2);
             g.face(first,first+2,first+3);
-            if (detail==2 || gravel || (i!=1 && i!=4)) continue;
+            if (detail==2 || plain || (i!=1 && i!=4)) continue;
             const V3 a=i==1 ? q[0] : q[3],b=i==1 ? q[1] : q[2];
             const V2 at=(a.xy()+b.xy())*.5f;
             if (std::any_of(others.begin(),others.end(),[&](const Shade& o) {

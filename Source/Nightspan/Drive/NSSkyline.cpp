@@ -224,7 +224,10 @@ static void storeys(Geo g,V2 size,float lo,float hi,Mat wall,unsigned seed,int d
     if (g.mesh.layout) {
         if (lo>=0) return;
         g.fixture(size,hi-lo,Up*lo);
-    } else g.quad({-x,-y,hi},{x,-y,hi},{x,y,hi},{-x,y,hi},Casing);
+    } else {
+        constexpr Mat decks[]={roofing(Roofing::Felt,0x43484e),roofing(Roofing::Gravel,0x827c70),roofing(Roofing::Membrane,0x858a88)};
+        flatRoof(g,size,hi,decks[(seed>>4)%3],Casing,Rib,false,detail);
+    }
     bool apartments=wall.surface==Surface::FacadeA;
     float nx=apartments ? 16 : 40, ny=apartments ? 12 : 40;
     int floors=std::max(1,int(std::round((hi-lo)/(apartments ? 3.4f : 4.1f))));

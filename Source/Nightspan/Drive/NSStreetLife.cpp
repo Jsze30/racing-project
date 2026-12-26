@@ -59,7 +59,6 @@ void tailor(Geo g,int sides,std::initializer_list<Seam> cut) {
 }
 
 constexpr Mat leather{0x22212a,.39f,.09f}, sole{0x141621,.78f};
-constexpr Mat tape{0xd5e4d7,.29f,.28f,.48f};
 constexpr Mat knit{0x252932,.88f}, visor{0x172e40,.14f,.46f,.08f};
 
 void boot(Geo g,int lod,Mat trim) {
@@ -78,12 +77,12 @@ void boot(Geo g,int lod,Mat trim) {
 }
 
 void shadow(Geo g,float lift) {
-    V3 center{.04f,0,.009f};
-    const Mat shade{0x05040c,1,0,.84f*(1-sat(lift/.14f)),Surface::Shade};
+    V3 center{.045f,0,.024f}; // Over the joints of the paving.
+    const Mat shade{0x05040c,1,0,.9f*(1-sat(lift/.14f)),Surface::Shade};
     auto k=g.vertex(center,Up,{},shade);
     for (unsigned i=0;i<8;++i) {
         V2 d=dir(Tau*i/8);
-        g.vertex(center+V3{.234f*d.x,.123f*d.y,0},Up,{},{0x05040c,1,0,0,Surface::Shade});
+        g.vertex(center+V3{.285f*d.x,.18f*d.y,0},Up,{},{0x05040c,1,0,0,Surface::Shade});
         g.face(k,k+1+i,k+1+(i+1)%8);
     }
 }
@@ -160,6 +159,203 @@ void courierHelmet(Geo g,Mat shell) {
     g.quad({-.132f,0,.052f},{-.123f,-.037f,.052f},{-.12f,-.037f,.066f},{-.129f,0,.066f},tape);
 }
 
+// A head close up is modeled once per hairstyle. Every wearer brings the colors.
+struct Likeness {
+    enum Cloth {Skin,Hair,Crown,White,Iris,Lips};
+    struct Dab {int cloth=Skin,into=Skin; float mix=0,shade=1;};
+    struct Point {V3 p,n; Dab dab;};
+    std::vector<Point> points;
+    std::vector<std::uint32_t> faces;
+
+    // Columns run toward the wearer's left, rows up. Neighbors share their points, so the cloth stays smooth.
+    void sheet(int across,int up,bool ring,const auto& place,const auto& paint) {
+        const auto base=std::uint32_t(points.size());
+        const auto at=[&](int i,int j) {return place(ring ? (i+across)%across : clamp(i,0,across-1),clamp(j,0,up-1));};
+        for (int j=0;j<up;++j) for (int i=0;i<across;++i)
+            points.push_back({at(i,j),unit(cross(at(i+1,j)-at(i-1,j),at(i,j+1)-at(i,j-1))),paint(i,j)});
+        for (int j=0;j+1<up;++j) for (int i=0;i<across-(ring ? 0 : 1);++i) {
+            const auto a=base+std::uint32_t(j*across+i),b=base+std::uint32_t(j*across+(i+1)%across),row=std::uint32_t(across);
+            faces.insert(faces.end(),{a,b,b+row,a,b+row,a+row});
+        }
+    }
+    // Closes the first or the last row of a sheet that was just made.
+    void close(int across,bool ring,V3 tip,V3 normal,bool top) {
+        const auto end=std::uint32_t(points.size()),first=top ? end-std::uint32_t(across) : 0u;
+        points.push_back({tip,normal,points[first].dab});
+        for (int i=0;i<across-(ring ? 0 : 1);++i) {
+            const auto a=first+std::uint32_t(i),b=first+std::uint32_t((i+1)%across);
+            if (top) faces.insert(faces.end(),{a,b,end});
+            else faces.insert(faces.end(),{b,a,end});
+        }
+    }
+    void wear(Geo g,std::span<const Mat> cloths) const {
+        const auto base=std::uint32_t(g.mesh.vertices.size());
+        for (const Point& at:points) {
+            Mat m=cloths[std::size_t(at.dab.cloth)];
+            m.color=tint(mixColor(m.color,cloths[std::size_t(at.dab.into)].color,at.dab.mix),at.dab.shade);
+            g.vertex(at.p,at.n,{},m);
+        }
+        for (std::size_t i=0;i<faces.size();i+=3) g.face(base+faces[i],base+faces[i+1],base+faces[i+2]);
+    }
+};
+
+float curve(std::initializer_list<V2> knots,float at) {
+    const V2* b=knots.begin()+1;
+    while (b+1!=knots.end() && at>b->x) ++b;
+    return lerp(b[-1].y,b->y,smooth(b[-1].x,b->x,at)*.35f+.65f*sat((at-b[-1].x)/(b->x-b[-1].x)));
+}
+
+float hump(float x,float width) {return std::exp(-x*x/(width*width));}
+
+// Forehead, brow, nose, lips and chin. Around is 0 in front and grows toward the left ear.
+V3 skull(float around,float z,float slim) {
+    const float front=curve({{-.121f,.084f},{-.112f,.093f},{-.1f,.096f},{-.082f,.0905f},{-.07f,.0925f},{-.06f,.095f},{-.048f,.094f},{-.018f,.092f},
+                             {.002f,.09f},{.018f,.096f},{.045f,.097f},{.07f,.091f},{.1f,.07f},{.12f,.035f},{.128f,0}},z);
+    const float back=curve({{-.121f,.036f},{-.112f,.012f},{-.1f,-.01f},{-.082f,-.035f},{-.06f,-.062f},{-.033f,-.082f},{.002f,-.097f},{.045f,-.104f},
+                            {.07f,-.102f},{.1f,-.085f},{.12f,-.06f},{.128f,-.03f}},z);
+    const float width=curve({{-.121f,.018f},{-.112f,.034f},{-.1f,.046f},{-.082f,.056f},{-.06f,.063f},{-.033f,.07f},{.002f,.0735f},{.045f,.0755f},
+                             {.07f,.072f},{.1f,.056f},{.12f,.032f},{.128f,.01f}},z)*(1-slim*smooth(-.02f,-.095f,z));
+    const V2 d=dir(around),r{std::copysign(std::pow(std::abs(d.x),.86f),d.x),std::copysign(std::pow(std::abs(d.y),.86f),d.y)};
+    V3 p{.5f*(front+back)+.5f*(front-back)*r.x,width*r.y,z};
+    if (d.x<=0) return p;
+    const float side=std::abs(p.y);
+    p.x+=curve({{-.054f,0},{-.044f,.007f},{-.034f,.023f},{-.018f,.0145f},{.002f,.0065f},{.02f,0}},z)*hump(side,curve({{-.04f,.0125f},{.004f,.0075f}},z));
+    p.x-=.0075f*hump(side-.0315f,.0145f)*hump(z-.002f,.0125f);
+    p.x+=.003f*hump(side-.03f,.02f)*hump(z-.02f,.008f)+.0035f*hump(side-.046f,.016f)*hump(z+.024f,.014f);
+    p.x+=.003f*hump(side,.02f)*hump(z+.061f,.009f);
+    return p;
+}
+
+Likeness modeled(int style) {
+    using L=Likeness;
+    Likeness out;
+    const float slim=style==3 ? .17f : .03f;
+    const auto angle=[](std::span<const float> half,int i) {
+        const int n=int(half.size());
+        return radians(i<n ? half[std::size_t(i)] : -half[std::size_t(2*n-1-i-1)]);
+    };
+    constexpr float columns[]{0,7,14,21,29,38,50,66,90,125,180},rows[]{-.121f,-.112f,-.1f,-.086f,-.074f,-.062f,-.052f,-.043f,-.034f,-.018f,.002f,.019f,.042f,.072f};
+    constexpr int Around=20,Rows=int(std::size(rows));
+    // Under the hair the skin stays a little back.
+    const auto face=[&](int i,int j) {
+        const float around=angle(columns,i),in=std::abs(around)>2 ? .92f : 1.f;
+        const V3 p=skull(around,rows[j],slim);
+        return V3{p.x*in,p.y*in,p.z};
+    };
+    out.sheet(Around,Rows,true,face,[&](int i,int j) {
+        const V3 p=face(i,j);
+        const float side=std::abs(p.y),front=p.x>0 ? 1.f : 0.f;
+        L::Dab dab{L::Skin,L::Lips,front*(.16f*hump(side-.044f,.018f)*hump(p.z+.03f,.018f)+.14f*hump(side,.012f)*hump(p.z+.034f,.008f))};
+        dab.shade=1-front*(.24f*hump(side-.0315f,.016f)*hump(p.z-.003f,.012f)+.3f*hump(side,.013f)*hump(p.z+.0445f,.006f)+.13f*hump(side,.018f)*hump(p.z+.08f,.007f))
+                   -.25f*smooth(-.105f,-.121f,p.z);
+        if (style==2 && p.z<-.045f && p.x>0) dab={L::Skin,L::Hair,.1f,dab.shade};
+        return dab;
+    });
+    out.close(Around,true,{.06f,0,-.122f},-Up,false);
+    // Everything finer lies on that surface.
+    const std::size_t skin=out.faces.size();
+    const auto onto=[&](float y,float z,float lift) {
+        float x=0;
+        for (std::size_t f=0;f<skin;f+=3) {
+            const V3 a=out.points[out.faces[f]].p,b=out.points[out.faces[f+1]].p-a,c=out.points[out.faces[f+2]].p-a;
+            const float area=b.y*c.z-c.y*b.z;
+            if (std::abs(area)<1e-9f) continue;
+            const float u=((y-a.y)*c.z-c.y*(z-a.z))/area,v=(b.y*(z-a.z)-(y-a.y)*b.z)/area;
+            if (u>=-1e-3f && v>=-1e-3f && u+v<=1.001f) x=std::max(x,a.x+u*b.x+v*c.x);
+        }
+        return V3{x+lift,y,z};
+    };
+    for (float s:{-1.f,1.f}) {
+        constexpr float Wide=.0138f;
+        const V2 eye{.0318f*s,.0008f};
+        const auto rim=[&](float t,float grow) {
+            const V2 d=dir(t);
+            return V2{eye.x+Wide*grow*d.x,eye.y+(d.y>0 ? .0062f : .0045f)*grow*d.y+.0012f*d.x*s};
+        };
+        const auto disc=[&](int sides,V2 middle,float lift,const auto& edge,L::Dab center,L::Dab around) {
+            const auto base=std::uint32_t(out.points.size());
+            const auto put=[&](V2 q,float rise,L::Dab dab) {
+                out.points.push_back({onto(q.x,q.y,rise),unit(V3{1,26*(q.x-eye.x)+.2f*s,26*(q.y-eye.y)}),dab});
+            };
+            put(middle,lift,center);
+            for (int i=0;i<sides;++i) put(edge(Tau*float(i)/float(sides)),lift-.0022f,around);
+            for (int i=0;i<sides;++i) out.faces.insert(out.faces.end(),{base,base+1+std::uint32_t(i),base+1+std::uint32_t((i+1)%sides)});
+        };
+        disc(8,eye,.004f,[&](float t) {return rim(t,1);},{L::White},{L::White,L::Skin,.35f,.72f});
+        const V2 pupil=eye+V2{0,.0008f};
+        disc(6,pupil,.0062f,[&](float t) {return pupil+dir(t)*.0056f;},{L::Iris,L::Iris,0,.22f},{L::Iris,L::Iris,0,.95f});
+        // The upper lid with its lashes, then the brow.
+        out.sheet(5,2,false,[&](int i,int j) {
+            const V2 q=rim(Pi*(1-float(i)/4),1.04f);
+            return onto(q.x,q.y-.0004f+float(j)*(.0008f+.0028f*std::sin(Pi*float(i)/4)),j ? .0016f : .0058f);
+        },[](int,int j) {return j ? L::Dab{L::Skin,L::Skin,0,.8f} : L::Dab{L::Hair,L::Skin,.12f,.5f};});
+        out.sheet(4,2,false,[&](int i,int j) {
+            const float t=float(s>0 ? i : 3-i)/3,z=.0168f+.0045f*std::sin(2.4f*t)-.0015f*t;
+            return onto(s*lerp(.0125f,.0475f,t),z+float(j)*lerp(.0068f,.0024f,t),.0012f);
+        },[](int,int j) {return L::Dab{L::Hair,L::Skin,j ? .5f : .14f};});
+    }
+    out.sheet(5,4,false,[&](int i,int j) {
+        const float y=.0125f*float(i-2),open=1-.21f*float((i-2)*(i-2));
+        constexpr float up[]{-.0115f,-.0065f,0,.0072f},lift[]{.0006f,.0034f,.0008f,.001f};
+        return onto(y,-.0608f+up[j]*open-(j==3 && i==2 ? .0012f : 0.f)+.0006f*std::abs(float(i-2)),lerp(.0011f,lift[j],open));
+    },[](int i,int j) {
+        constexpr L::Dab row[]{{L::Lips,L::Skin,.6f},{L::Lips,L::Skin,.1f,1.06f},{L::Lips,L::Skin,0,.42f},{L::Lips,L::Skin,.45f,.92f}};
+        return i%4 ? row[j] : L::Dab{L::Lips,L::Skin,.5f,.6f};
+    });
+    // Hair starts thin at the hairline, comes down at the temple and passes behind the ear.
+    constexpr float locks[]{0,18,36,52,64,74,84,96,112,142,180};
+    const auto over=[&](float around,float z,float thick) {
+        const V3 p=skull(around,z,slim);
+        return p+unit(V3{p.x+.006f,p.y*1.15f,p.z-.02f})*thick;
+    };
+    const float full=style==2 ? .013f : style==3 ? .0085f : .005f;
+    const int tall=style==1 ? 3 : 8;
+    const auto lock=[&](int i,int j) {
+        const float around=angle(locks,i),wide=std::abs(degrees(around)),up=float(j)/float(tall-1);
+        const float low=curve({{0,.062f},{20,.06f},{36,.054f},{52,.041f},{64,.021f},{74,-.012f},{84,-.02f},{96,.01f},{112,-.02f},{142,-.066f},{180,-.074f}},wide);
+        const float high=style==1 ? std::max(low+.004f,.052f) : .128f;
+        // A parting on one side, and locks that do not lie even.
+        const float wave=style==2 ? .0035f*std::sin(3*around+5*up)+.004f*std::cos(around-.7f) : .0012f*std::sin(7*around);
+        return over(around,lerp(low,high,std::sin(Pi*.5f*up)),(wide>90 ? .0045f : .0018f)+(full+wave*(1-up*up))*smooth(0,.4f,up));
+    };
+    out.sheet(Around,tall,true,lock,[&](int i,int j) {
+        return j ? L::Dab{L::Hair,L::Hair,0,.86f+.2f*float((i*7+j*3)%5)/4} : L::Dab{L::Hair,L::Skin,.38f};
+    });
+    if (style!=1) out.close(Around,true,over(0,.128f,full)+V3{-.018f,0,-.0006f},Up,true);
+    else {
+        // A cap: its band, the crown and a brim that bends down at the sides.
+        const auto dome=[&](int i,int j) {
+            const float around=angle(locks,i),low=.034f+.008f*std::cos(around),up=float(std::max(0,j-1))/5;
+            return over(around,lerp(low,.128f,std::sin(Pi*.5f*up)),j ? .0125f+.001f*smooth(0,.5f,up) : .004f);
+        };
+        out.sheet(Around,7,true,dome,[](int,int j) {return L::Dab{L::Crown,L::Crown,0,j<2 ? .74f : 1.f};});
+        out.close(Around,true,over(0,.128f,.0135f)+V3{-.018f,0,-.0006f},Up,true);
+        const auto brim=[&](int i,float reach) {
+            const float t=float(i-3)/3;
+            const V3 root=over(radians(56*t),.038f+.004f*(1-t*t),.009f);
+            return root+V3{reach*.066f*std::sqrt(1.02f-t*t),0,-reach*.012f-.01f*reach*t*t};
+        };
+        out.sheet(7,3,false,[&](int i,int j) {return brim(i,1-.5f*float(j))+V3{0,0,.0022f};},[](int,int) {return L::Dab{L::Crown};});
+        out.sheet(7,2,false,[&](int i,int j) {return brim(i,float(j))-V3{0,0,.0022f};},[](int,int) {return L::Dab{L::Crown,L::Crown,0,.5f};});
+    }
+    return out;
+}
+
+// Open around the face, with the lining in sight.
+Likeness hoodie() {
+    Likeness out;
+    const auto place=[](int i,float x,float grow) {
+        const float back=x+.035f,turn=radians(lerp(25,36,smooth(.05f,-.1f,x))*float(i-5));
+        const float r=grow*(back<0 ? std::sqrt(std::max(0.f,1-back*back/(.132f*.132f))) : 1-9.5f*back*back);
+        return V3{x-.018f*(1-std::cos(turn))*smooth(-.06f,.08f,x),.121f*r*std::sin(turn),.012f+.154f*r*std::cos(turn)};
+    };
+    constexpr float x[]{.092f,.064f,.005f,-.058f,-.112f,-.149f};
+    out.sheet(11,6,false,[&](int i,int j) {return place(i,x[j],1);},[](int,int) {return Likeness::Dab{};});
+    out.close(11,false,{-.166f,0,.012f},{-1,0,0},true);
+    out.sheet(11,4,false,[&](int i,int j) {return place(i,x[3-j]-.002f,j==3 ? .985f : .95f);},[](int,int j) {return Likeness::Dab{.shade=.26f+.12f*float(j)};});
+    return out;
+}
+
 void head(Geo g,int lod,Mat skin,Mat hair,Mat trim,int style) {
     const bool helmet=style==0;
     Mat crown=helmet ? Mat{trim.color,.24f,.32f} : style==1 ? trim : hair;
@@ -181,28 +377,11 @@ void head(Geo g,int lod,Mat skin,Mat hair,Mat trim,int style) {
         courierHelmet(g,crown);
         return;
     }
-    tailor(g,10,{{{.062f,0,-.111f},.031f,.032f,skin},{{.029f,0,-.081f},.068f,.059f,skin,-.016f},
-                 {{.008f,0,-.029f},.097f,.081f,skin},{{.004f,0,.017f},.098f,.079f,skin},
-                 {{-.009f,0,.067f},.105f,.081f,hair}});
-    g.ellipsoid({-.053f,0,.007f},{.065f,.089f,.113f},hair,6,3);
-    const float fringe=style==1 ? .01f : .044f;
-    tailor(g,8,{{{0,0,.044f},.106f,.09f,crown,fringe},{{-.003f,0,.073f},.114f,.093f,crown,.019f},
-                {{-.014f,0,.115f},.089f,.073f,crown},{{-.022f,0,.134f},.043f,.04f,crown}});
-    if (style==3) g.ellipsoid({-.11f,0,.071f},{.063f,.069f,.075f},hair,6,3);
-    if (style==1) g.ellipsoid({.091f,0,.041f},{.082f,.086f,.01f},crown,8,2);
-    const Mat warm{tint(skin.color,.71f),.63f};
-    for (float s:{-1.f,1.f}) {
-        g.ellipsoid({.004f,s*.077f,-.018f},{.016f,.013f,.03f},skin,5,2);
-        Geo eye=g.local({.096f,.032f*s,-.007f},s*.35f);
-        eye.quad({0,-.021f,.016f},{0,.021f,.016f},{0,.019f,.022f},{0,-.019f,.022f},hair);
-        eye.quad({.002f,-.016f,0},{.002f,.016f,0},{.002f,.012f,.006f},{.002f,-.012f,.006f},knit);
-        eye.tri({-.001f,-.017f,0},{0,0,-.005f},{-.001f,.017f,0},warm);
-    }
-    g.tri({.104f,0,.012f},{.098f,-.016f,-.042f},{.123f,0,-.033f},skin);
-    g.tri({.104f,0,.012f},{.123f,0,-.033f},{.098f,.016f,-.042f},warm);
-    g.tri({.098f,-.016f,-.042f},{.098f,.016f,-.042f},{.123f,0,-.033f},warm);
-    g.quad({.095f,-.022f,-.062f},{.101f,0,-.067f},{.102f,0,-.058f},{.096f,-.019f,-.058f},warm);
-    g.quad({.101f,0,-.067f},{.095f,.022f,-.062f},{.096f,.019f,-.058f},{.102f,0,-.058f},warm);
+    static const std::array<Likeness,3> people{modeled(1),modeled(2),modeled(3)};
+    const Mat cloths[]{skin,hair,crown,{0xdcd6cc,.24f,0,.05f},{mixColor(hair.color,0x4a2c18,.55f),.2f},{mixColor(skin.color,0xa8403f,.36f),.5f,0,skin.glow}};
+    people[std::size_t(style-1)].wear(g,cloths);
+    for (float s:{-1.f,1.f}) g.ellipsoid({-.006f,s*.0765f,-.014f},{.0165f,.0105f,.0295f},skin,5,4);
+    if (style==3) g.ellipsoid({-.112f,0,.068f},{.056f,.062f,.06f},hair,8,4);
 }
 
 void jacket(Geo g,Seam hem,Mat shell,Mat trim,Mat lining,Mat band,bool workwear) {
@@ -749,8 +928,12 @@ void figure(Geo g,const Shift& site,const Outfit& wear,const Gait& gait,int lod,
     const float down=lerp(-.035f,-.565f,attention)+.042f*breath+.33f*glanceUp;
     const float look=phone ? .157f : lerp(glance*.287f+.105f*stance*(1-pace),.124f,std::max(draw,attention));
     Geo face=chest.local({.052f+.038f*attention,0,.697f},look+.78f*turn,down,asleep ? .23f : .035f*glance);
-    head(face,lod,skin,hair,trim,style);
-    if (hooded) face.ellipsoid({-.035f,0,.012f},{.132f,.121f,.158f},shell,lod ? 6 : 9,lod ? 3 : 5);
+    head(face,lod,skin,hair,trim,hooded && style==3 ? 2 : style); // Hair that is tied up does not fit under a hood.
+    if (hooded && style && lod) face.ellipsoid({-.035f,0,.012f},{.132f,.121f,.158f},shell,6,3);
+    else if (hooded && style) {
+        static const Likeness hood=hoodie();
+        hood.wear(face,{&shell,1});
+    }
     // Last, so that the crowd can fold it. See PosedCrowd.
     if (sheltered) umbrella(chest,lod,{.235f,.15f,.29f},shade,pole);
 }
@@ -1192,7 +1375,7 @@ struct Clutter {
 
 // How many of those who live here are out, from 0 to 1. Zone, hour and rain decide.
 float outdoors(Zone zone,float hour,float rain) {
-    constexpr float busy[]{.62f,.72f,.26f,.12f,.2f,.34f,.38f,0,0,0};
+    constexpr float busy[]{.62f,.72f,.26f,.12f,.2f,.34f,.38f,0,.3f,.6f};
     constexpr std::array<V2,9> day{{{0,.42f},{2,.2f},{3.5f,.05f},{5,.08f},{8,.7f},{12,.78f},{17,.88f},{19,1},{22.5f,.9f}}};
     std::size_t i=day.size()-1;
     while (i && hour<day[i].x) --i;
@@ -1764,7 +1947,7 @@ void Passersby::react(const City& city,std::span<const Moving> cars,float dt) {
             it=std::prev(startled.end());
             // Rather against the wall than out onto the road.
             float z=0;
-            if (!footpath(city,now+push,who.p.z,z) && who.pace==0 && footpath(city,now+other,who.p.z,z)) push=other;
+            if (!footpath(city,now+push,who.p.z,z) && footpath(city,now+other,who.p.z,z)) push=other;
         }
         Startled& s=*it;
         s.who=&who;
@@ -1773,18 +1956,22 @@ void Passersby::react(const City& city,std::span<const Moving> cars,float dt) {
             s.away=unit(push,s.away);
             s.calm=0;
         } else if (stay) s.calm=0;
-        else if ((s.calm+=dt)>1.3f) s.goal={};
-        // A jump for a car that comes fast, a stroll on the way back.
+        else if ((s.calm+=dt)>(s.astray ? .2f : 1.3f)) s.goal={};
+        // A jump for a car that comes fast, a stroll on the way back, but nobody lingers on the road.
         const V2 left=s.goal-s.shift;
-        const float most=need>0 ? 7.5f : s.calm>1.3f ? 1.1f : 2.f;
+        const float most=need>0 ? 7.5f : s.astray ? 3.f : s.calm>1.3f ? 1.1f : 2.f;
         const V2 wish=left*std::min(9.f,most/std::max(.01f,len(left)));
         s.velocity+=(wish-s.velocity)*(1-std::exp(-(need>0 ? 26.f : 7.f)*dt));
         s.shift+=s.velocity*dt;
         const float quick=len(s.velocity);
         s.walked+=quick*dt;
         who.p+=V3{s.shift,0};
-        if (const Hit road=city.sample(who.p); road.valid()) who.p.z=city.tireHeight(who.p,road,0);
-        who.p.z+=.16f*smooth(2.4f,5.5f,quick);
+        if (const Hit road=city.sample(who.p); road.valid()) {
+            who.p.z=city.tireHeight(who.p,road,0);
+            s.astray=road.distance<road.halfWidth+.3f;
+        }
+        who.hop=.16f*smooth(2.4f,5.5f,quick);
+        who.p.z+=who.hop;
         const float steps=s.walked/strides[std::size_t(who.look)];
         who.cycle+=steps;
         who.cycle-=std::floor(who.cycle);
@@ -1831,6 +2018,7 @@ PosedCrowd poseCrowd(bool wet) {
         at.x*=wear.scale;
         at.y*=wear.scale;
         at.z*=wear.scale;
+        Geo{mesh}.quad({-1,-1,.03f},{1,-1,.03f},{1,1,.03f},{-1,1,.03f},{0,1,0,PosedCrowd::Spot,Surface::Shade});
         figure(Geo{mesh,at},dressed(look),wear,gaitOf(who,wet),lod,flat);
         return mesh;
     };
@@ -1893,7 +2081,7 @@ void Passersby::table(const PosedCrowd& crowd,V3 origin,float sheltered,std::vec
         // Everybody opens the umbrella a little sooner or later than the others.
         const float first=.88f*float(who.id%61u)/60,open=smooth(first,first+.12f,sheltered);
         const float values[]{p.x,p.y,p.z,who.yaw, who.cycle*PosedCrowd::Walk,who.pace,who.glance,who.size,
-                             float(body.first),float(body.count),who.idle/5.5f*float(PosedCrowd::Idle-1),who.rise, body.neck,float(body.shade),open,0};
+                             float(body.first),float(body.count),who.idle/5.5f*float(PosedCrowd::Idle-1),who.rise, body.neck,float(body.shade),open,who.hop};
         static_assert(std::size(values)==PosedCrowd::Texels*4);
         std::copy(std::begin(values),std::end(values),out.begin()+std::ptrdiff_t(slot*PosedCrowd::Texels*4));
     }

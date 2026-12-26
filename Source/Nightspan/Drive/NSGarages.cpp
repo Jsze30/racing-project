@@ -221,7 +221,7 @@ constexpr Mat dry(RGB color,float rough,float glow) {
     return m;
 }
 constexpr Mat resin=dry(0x59626b,.27f,.26f), lane=dry(0x2f363e,.22f,.26f), plaster=dry(0xa4adb2,.62f,.34f), ceilingCoat=dry(0x7d878e,.74f,.60f);
-constexpr Mat paving{0x60686e,.55f,0,0,Surface::Concrete}, tarmac{0x3c4248,.46f,0,0,Surface::Asphalt};
+constexpr Mat paving{0x60686e,.55f,0,0,Surface::Concrete}, tarmac{0x868b92,.46f,0,0,Surface::Asphalt};
 constexpr Mat shell{0xc3ccd0,.34f,.12f,.05f}, shellShade{0x4e5a63,.42f,.3f}, metal=steel(0x8f9ca5,.34f), dark=steel(0x222a33,.5f);
 constexpr Mat paint{0xe4e6da,.45f,0,.10f,Surface::Marking}, amber{0xf0ad35,.45f,0,.14f,Surface::Marking};
 constexpr RGB tube=0xe6f1ff;

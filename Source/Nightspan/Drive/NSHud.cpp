@@ -393,6 +393,7 @@ void raceway(Canvas& c, const Chart& map) {
     };
     box(Paddock,yard);
     for (const Site& site : Parking) box(site,yard);
+    for (const Site& site : Grounds) box(site,yard);
     for (const Band& band : {MainStand,TurnOneStand,TurnFourStand,BackStand,PitBuilding}) {
         constexpr int steps = 12;
         auto corner = [&](int i, float u) {return map.project(trackside(lerp(band.s.from,band.s.to,float(i)/steps),u).xy());};
@@ -515,6 +516,16 @@ void blocks(Canvas& c, const Chart& map, const City& city, bool local = true) {
             face(crown,u-axis*rim,v-right(axis)*rim,mixColor(fill,Silver,.1f));
         }
     };
+    // The islands' open yards lie flat between their buildings, in the color of the Speedway's own.
+    chartCells(map,city,[&](const Cell& cell) {
+        for (const Lot& yard : cell.yards) {
+            if (yard.base.y<CityEdge || (yard.use!=Lot::Use::Court && yard.use!=Lot::Use::Parking) || yard.beneath) continue;
+            if (std::min(yard.size.x,yard.size.y)*scale<1) continue;
+            const V2 p = map.project(yard.base.xy()), axis = rotate(map.east*.5f,yard.yaw);
+            const V2 a = axis*yard.size.x, b = right(axis)*yard.size.y;
+            map.fill(c,{p-a-b,p+a-b,p+a+b,p-a+b},0x2b3d4a);
+        }
+    });
     // The ways through the blocks, once they are wide enough to tell from the gaps.
     if (!local && scale>.28f) chartCells(map,city,[&](const Cell& cell) {
         for (const Lot& way : cell.yards) {

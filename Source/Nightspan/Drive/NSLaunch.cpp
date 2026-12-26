@@ -116,7 +116,8 @@ void runningPlate(Geo g,const Jump& j,int detail,Mat lens,Mat tread) {
     };
     const float step=leadStep(j,detail);
     const float lensRun=std::max(step,2*leadStep(j,0));
-    const Mat worn{tint(tread.color,.84f),.41f,0,0,Surface::Asphalt};
+    Mat worn=tread;
+    if (tread.surface==Surface::Asphalt) {worn.color=tint(tread.color,.84f);worn.rough=.41f;}
     constexpr Mat grip{0xa6aca9,.50f,.52f,.075f,Surface::Metal};
     const int joints=std::max(2,int(j.lead/10));
     for (float s=0;s<j.lead;s+=step) {

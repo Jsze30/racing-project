@@ -630,7 +630,11 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     const Hit axis=axisAt(*game.city,course,distance);
     const float v=rival.speed;
     const bool finished=rival.progress.finish>0,closed=course.closed();
-    const float line=commitment(rival,course)*solitude(game,course,groove,rival,hazards,playerAxis,playerAt),skill=nerve(form(rival,course));
+    // Every street car they are about to meet makes them lift a little, so it costs them the time that it costs people.
+    float wary=0;
+    for (const Hazard& car:hazards) if (car.gap>0) wary+=std::max(0.f,1.f-car.gap/(3.f*std::max(1.f,v-car.along)));
+    const float line=commitment(rival,course)*solitude(game,course,groove,rival,hazards,playerAxis,playerAt),
+        skill=nerve(form(rival,course))*(1.f-std::min(.4f,.08f*wary));
     // How well a driver handles street cars and nitro comes with the level, whatever pace the car needs for its time.
     constexpr std::array<float,5> cares{0.f,.35f,.73f,1.f,1.f};
     const float care=cares[std::size_t(std::max(0,game.race.skill))];
@@ -654,7 +658,9 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     const int first=int(at);
     int last=first+2+int((v*v/(1.8f*slowing*std::min(grip.ease,grip.stopping(.5f*v)))+6.f)/groove.step);
     // Rookies press the button as soon as they can. The best save it for a road that takes the speed for a while.
-    const bool charged=!finished && v>12.f && rival.car.nitro>(rival.car.burn>0 ? 0.f : .3f);
+    // On a race track they fill it in the slipstream until it is enough to get past, and burn the last one for the line.
+    const bool sprint=closed && course.length()*float(course.laps)-distance<15.f*v;
+    const bool charged=!finished && v>12.f && rival.car.nitro>(rival.car.burn>0 || sprint ? 0.f : closed ? .6f : .3f);
     const float rush=1.2f*care*v/groove.step,gain=14.f*groove.step/std::max(1.f,v); // Cells in that time, and what each of them adds.
     if (charged) last+=int(1.5f*rush);
     if (!course.circuit) last=std::min(last,int(groove.points.size())-1-cellHere);

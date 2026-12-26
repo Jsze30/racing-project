@@ -134,6 +134,11 @@ Give each walk one owner, index it in every touched cell and keep both landing r
 Cap every shell seen from a bridge or ridge, continuing lift cores into overruns and grouping plant on raised curbs beside the risers.
 Pitch flat roofs 2% toward drains, cut overflow scuppers through 1.1 m parapets and leave a 1 m service path from the stair door to screened fans.
 Keep broad roof seams, dark ponding at low points and screen shadows visible from above before adding conduits or handrails.
+Every flat roof is a `flatRoof` in `NSBuildings.cpp`: a deck 78 cm below the coping, the inner side of the parapet and the sheets that turn up at its foot.
+`covering` picks bitumen sheets, gravel or a pale membrane by district, and `Roof.ush` draws their seams, patches and stains and the puddles that stand in the low spots after rain.
+`servicedRoof` sets out the furniture of the infill houses after a plan, with the stair house and the machines at one end, solar panels, gardens or a terrace at the other, and a path with a cable tray and low lamps between them.
+Roofs that slope are folded metal sheets, and the cooling towers on top of the offices show only their fans.
+Everything on a roof stays within 3 m above the height of its lot, because the nearest road passes at least 6 m above it, and no car can hit it.
 
 ## Detail by distance
 

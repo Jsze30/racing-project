@@ -1,4 +1,5 @@
 #include "NSGame.h"
+#include "NSSpeedway.h"
 #include <tuple>
 
 namespace night {
@@ -457,7 +458,7 @@ class YardIndex {
         bool buildingsOnly;
     };
     static constexpr float shopProjection=3.2f;
-    static constexpr int pitch=16, columns=6528/pitch, rows=5408/pitch; // The last cells reach past the city's edge.
+    static constexpr int pitch=16, columns=7936/pitch, rows=7184/pitch; // The last cells reach past the edge of the city and its islands.
     std::vector<std::vector<int>> buckets{columns*rows};
     std::vector<Reservation> occupied;
 
@@ -1512,9 +1513,24 @@ void buildBlocks(City& city,const std::vector<std::vector<V2>>& outlines) {
 static bool flatSite(const City& city,const Lot& lot,V2 front) {
     const V2 half=lot.size*.5f;
     const int nx=int(std::ceil(half.x/3)),ny=int(std::ceil(half.y/3));
+    const float level=lot.zone==Zone::Speedway ? city.landHeight(lot.base.xy()) : Shelf; // Higher inside the oval.
     for (int i=0;i<=nx;++i) for (int j=0;j<=ny;++j) {
         const V2 p=lot.base.xy()+front*(lot.size.x*i/nx-half.x)+right(front)*(lot.size.y*j/ny-half.y);
-        if (std::abs(city.landHeight(p)-Shelf)>.05f) return false;
+        if (std::abs(city.landHeight(p)-level)>.05f) return false;
+    }
+    return true;
+}
+
+// The islands' runways, lanes and yards were paved first. Trees keep to the grass beside them, and the Speedway's
+// yards take whatever fits into them.
+static bool onTurf(const Lot& lot,V2 front) {
+    const bool race=lot.zone==Zone::Speedway;
+    if (race && speedway::nearest(lot.base.xy()).offset>0 && lot.use!=Lot::Use::Green) return true;
+    const V2 half=lot.size*.5f;
+    const int nx=int(std::ceil(half.x/3)),ny=int(std::ceil(half.y/3)); // Every six metres.
+    for (int i=0;i<=nx;++i) for (int j=0;j<=ny;++j) {
+        const V2 p=lot.base.xy()+front*(lot.size.x*i/nx-half.x)+right(front)*(lot.size.y*j/ny-half.y);
+        if (race ? speedway::grip(p)!=speedway::TurfGrip : !openAirfield(p,lot.height>5 ? 6 : 1.5f)) return false;
     }
     return true;
 }
@@ -1528,19 +1544,22 @@ bool OpenLand::place(Lot lot,float gap,const Road* entrance) const {
     const bool building=lot.use==Lot::Use::Building || lot.use==Lot::Use::Infill,green=lot.use==Lot::Use::Green;
     if (green) lot.height=14;
     lot.zone=zoneAt(p);
-    lot.base.z=building ? terrainAt(p) : city.landHeight(p);
+    const bool isle=p.y>CityEdge;
+    lot.base.z=building ? terrainAt(p) : isle ? Shelf : city.landHeight(p);
     if (building) {
         const float height=lot.height;
         frameExchange(lot,front);
         if (lot.height<std::min(height,7.f)) return false;
     }
     if (index.blocked(p,front,lot.size+V2{2*gap,2*gap},clearanceTop(lot),building,green)) return false;
+    if (isle && !building) lot.base.z=city.landHeight(p); // The race track's ground takes long to work out.
     // Every protected sight line runs from a deck, well above a parked truck.
     const bool low=(lot.use==Lot::Use::Works || lot.beneath) && lot.height<=5;
     if (!yardClearOfStreets(city,lot,front,reach,entrance) || (!low && !preservesViews(lot,front,city.garage.p.xy()))) return false;
+    if (isle && !onTurf(lot,front)) return false;
     // Open land runs on to the foot of the hills, past the last street.
-    if (!dryFootprint(lot,front,{3327,2815}) || (!green && !levelSite(lot,front))) return false;
-    if (lot.use==Lot::Use::Works && !flatSite(city,lot,front)) return false;
+    if (!dryFootprint(lot,front,isle ? MapHigh : V2{3327,2815}) || (!green && !levelSite(lot,front))) return false;
+    if ((lot.use==Lot::Use::Works || (isle && !green)) && !flatSite(city,lot,front)) return false;
     // Closed blocks are laid out on their own, but leave out what lies under a deck. Test the edges as well
     // as the corners, and there the whole site, so that none lies across the rim of the raised paving.
     const bool raised=lot.beneath && owner->second.onPromenade(p);
@@ -1556,6 +1575,81 @@ bool OpenLand::place(Lot lot,float gap,const Road* entrance) const {
         owner->second.yards.push_back(lot);
     }
     return true;
+}
+
+bool OpenLand::site(const LandUse& use,V2 p,float yaw,float lane) const {
+    Lot lot{{{p,0},use.size,yaw,use.height,Fixture::Solid,use.variant}};
+    lot.use=use.use;
+    lot.seed=siteSeed(p);
+    if (p.y<CityEdge || use.use!=Lot::Use::Works || use.variant!=std::uint8_t(Works::Shed)) return place(lot,lane);
+    // A hall on the islands comes with a lane along its doors.
+    constexpr float lead=11;
+    const V2 front=dir(yaw);
+    Lot whole=lot;
+    whole.size.x+=lead;
+    whole.base+=V3{front*(lead*.5f),0};
+    if (!place(whole,lane)) return false;
+    auto& yards=city.cells.at(cellKey(cellCoord(whole.base.x),cellCoord(whole.base.y))).yards;
+    whole=yards.back();
+    Lot way=whole;
+    way.use=Lot::Use::Alley;
+    way.size={use.size.y,lead};
+    way.yaw=yaw+Pi*.5f;
+    way.base+=V3{front*(use.size.x*.5f),0};
+    whole.size=use.size;
+    whole.base+=V3{front*(lead*-.5f),0};
+    yards.back()=whole;
+    yards.push_back(way);
+    return true;
+}
+
+void OpenLand::fill(const LandArea& area) const {
+    for (std::size_t k=0;k<area.mix.size();++k) {
+        const LandUse& kind=area.mix[k];
+        const bool turned=std::abs(std::sin(area.yaw))>.5f;
+        const V2 size=turned ? V2{kind.size.y,kind.size.x} : kind.size;
+        const bool bays=kind.use==Lot::Use::Works && kind.variant==std::uint8_t(Works::Bays);
+        const float lane=bays ? .5f : area.lane,step=std::clamp(std::min(size.x,size.y)*.25f,3.f,8.f);
+        for (float y=area.lo.y+size.y*.5f;y<=area.hi.y-size.y*.5f;y+=step) {
+            for (float x=area.lo.x+size.x*.5f;x<=area.hi.x-size.x*.5f;x+=step) {
+                // Each kind keeps to its own patches, so the same things stand together.
+                if (int(mixBits(unsigned(cellCoord(x*1.4f))*73856093u^unsigned(cellCoord(y*1.4f))*19349663u^unsigned(k*7919))%100)>=kind.share) continue;
+                if (site(kind,{x,y},area.yaw,lane)) x+=size.x+lane+1.5f-step;
+            }
+        }
+    }
+}
+
+void OpenLand::frontage(V2 a,V2 b,float setback) const {
+    const V2 axis=unit(b-a),out=right(axis);
+    const float length=len(b-a);
+    int count=0;
+    for (float s=0;s<length-15;) {
+        const V2 at=a+axis*s;
+        Rng rng{siteSeed(at)};
+        const float tall=patchy(at+V2{211,87},130);
+        Lot lot{{{},{3.f*(6+rng.index(5)),3.f*(6+rng.index(7))},heading(-out)}};
+        lot.seed=rng.next();
+        lot.height=7.2f+3.6f*float(rng.index(tall>.52f ? 9 : 4));
+        bool built=false;
+        for (;!built && lot.size.y>=15;lot.size.y-=built ? 0 : 6) {
+            lot.base=V3{at+axis*(lot.size.y*.5f)+out*(setback+lot.size.x*.5f),0};
+            built=place(lot,1.1f);
+        }
+        s+=built ? lot.size.y+(++count%3 ? 2.7f : 8.f) : 3;
+    }
+}
+
+bool yardPaved(const City& city,V2 p) {
+    const int column=cellCoord(p.x),row=cellCoord(p.y);
+    for (int y=row-1;y<=row+1;++y) for (int x=column-1;x<=column+1;++x) {
+        const auto cell=city.cells.find(cellKey(x,y));
+        if (cell!=city.cells.end() && std::any_of(cell->second.yards.begin(),cell->second.yards.end(),[p](const Lot& yard) {
+            const V2 d=p-yard.base.xy(),axis=dir(yard.yaw);
+            return yard.use!=Lot::Use::Green && std::abs(dot(d,axis))<=yard.size.x*.5f && std::abs(cross(axis,d))<=yard.size.y*.5f;
+        })) return true;
+    }
+    return false;
 }
 
 void OpenLand::connect(const Lot& site,Lot way) const {
@@ -1615,6 +1709,7 @@ void fillOpenLand(City& city) {
     const OpenLand land{city,index,spanSearchRadius(city)+.2f};
     westsideLots(land);
     eastsideLots(land);
+    outskirtsLots(land);
     viaductLots(land);
 }
 } // namespace night

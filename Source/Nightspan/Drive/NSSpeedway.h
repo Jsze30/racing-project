@@ -110,6 +110,13 @@ inline constexpr Site Paddock{from(-30,-114),{190,38}};       // Trucks and moto
 inline constexpr Site Tower{from(-162,-68),{13,13}};          // Race control, at the pit entry end of the building.
 inline constexpr V2 Hologram=from(-270,-330);              // Middle of the infield plaza, free for 60 m around, a street circles it.
 inline constexpr std::array<Site,2> Parking{{{from(0,286),{440,104}},{from(-980,-540),{84,130}}}}; // South of the ring road, and inside the west gate.
+// Paved ground for what stands around the track, from corner to corner. The sites on it are laid out by outskirtsLots.
+constexpr Site between(V2 lo,V2 hi) {return {(lo+hi)*.5f,(hi-lo)*.5f};}
+inline constexpr std::array<Site,9> Grounds{{
+    between({2502,2829},{2696,2884}),between({2698,2944},{2776,3148}),between({2502,3148},{2776,3212}), // Beside the approach, north of the tunnel road.
+    between({2502,3638},{3010,3667}),between({3010,3548},{3254,3667}),between({3926,3548},{4078,3667}), // Behind the stands.
+    between({3150,3692},{4030,3738}),between({2502,3692},{3144,3737}),between({4036,3704},{4400,3900})}}; // South of Grandstand Road.
+inline constexpr std::array<Site,2> Campgrounds{between({2946,3004},{3238,3196}),between({2946,3258},{3238,3386})}; // Fans live between the western lakes and the plaza.
 // Lowered kerbs, just off the road: two for the big car park, one for the small one, and the paddock's from Paddock Road.
 inline constexpr std::array<V2,4> Gates{from(-350,140),from(350,140),from(-1084,-536.5f),from(-264,-114)};
 inline constexpr float GateWidth=14;
