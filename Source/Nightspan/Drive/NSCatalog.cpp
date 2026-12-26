@@ -54,7 +54,8 @@ const Spec& spec(Model model) {
             .ratios = {3.20f, 2.19f, 1.64f, 1.30f, 1.07f, 0.89f},
             .eye = {-0.08f, -0.36f, 0.985f},
             .rise = 0.05f, .lift = 0.85f, .nose = 2.16f, .bumpers = {0.072f, -0.095f, 0.55f, 0.83f},
-            .caliper = 0xf2ae2b, .head = {2.106f, 0.621f, 0.383f}, .stop = {-2.32f, 0.657f, 0.634f}, .registration = "WQ 814"
+            .caliper = 0xf2ae2b, .head = {2.106f, 0.621f, 0.383f}, .stop = {-2.32f, 0.657f, 0.634f}, .registration = "WQ 814",
+            .tireWidths = {.245f, .305f}
         }, 565, 6100),
         drivetrain({
             .model = Model::Alba, .name = "Alba GT",
@@ -70,7 +71,8 @@ const Spec& spec(Model model) {
             .ratios = {1.f},
             .eye = {0.19f, -0.385f, 1.155f},
             .rise = 0.045f, .lift = 2.2f, .nose = 2.34f, .bumpers = {0.003f, -0.039f, 0.66f, 0.84f},
-            .caliper = 0x477b95, .head = {2.353f, 0.734f, 0.575f}, .stop = {-2.45f, 0.684f, 0.719f}, .registration = "PS 02"
+            .caliper = 0x477b95, .head = {2.353f, 0.734f, 0.575f}, .stop = {-2.45f, 0.684f, 0.719f}, .registration = "PS 02",
+            .tireWidths = {.255f, .255f}
         }, 850, 5400),
         drivetrain({
             .model = Model::Vesper, .name = "Vesper 12",
@@ -86,7 +88,8 @@ const Spec& spec(Model model) {
             .ratios = {3.05f, 2.14f, 1.64f, 1.33f, 1.10f, 0.93f, 0.81f},
             .eye = {-0.035f, -0.335f, 0.955f},
             .rise = 0.042f, .lift = 1.25f, .nose = 2.38f, .bumpers = {-0.087f, 0.071f, 0.43f, 0.95f},
-            .caliper = 0xe66832, .head = {2.188f, 0.652f, 0.458f}, .stop = {-2.206f, 0.756f, 0.613f}, .registration = "IM 512"
+            .caliper = 0xe66832, .head = {2.188f, 0.652f, 0.458f}, .stop = {-2.206f, 0.756f, 0.613f}, .registration = "IM 512",
+            .tireWidths = {.265f, .315f}
         }, 940, 6500),
         drivetrain({
             .model = Model::Halcyon, .name = "Halcyon",
@@ -102,7 +105,8 @@ const Spec& spec(Model model) {
             .ratios = {1.f},
             .eye = {0.065f, -0.325f, 1.005f},
             .rise = 0.042f, .lift = 1.65f, .nose = 2.4f, .bumpers = {-0.031f, 0.002f, 0.61f, 0.71f},
-            .caliper = 0xd28655, .head = {2.359f, 0.562f, 0.495f}, .stop = {-2.275f, 0.778f, 0.611f}, .registration = "PA 067"
+            .caliper = 0xd28655, .head = {2.359f, 0.562f, 0.495f}, .stop = {-2.275f, 0.778f, 0.611f}, .registration = "PA 067",
+            .tireWidths = {.275f, .295f}
         }, 1080, 6100),
         drivetrain({
             .model = Model::Kite, .name = "Kite 900",
@@ -152,7 +156,8 @@ const Spec& spec(Model model) {
             .torque = {450, 750, 900, 900, 757},
             .eye = {-0.055f, -0.340f, 0.998f},
             .rise = 0.042f, .lift = 1.25f, .nose = 2.36f, .bumpers = {-0.042f, 0.028f, 0.45f, 0.85f},
-            .caliper = 0xff6316, .head = {2.36f, 0.69f, 0.536f}, .stop = {-2.256f, 0.579f, 0.671f}, .registration = "MK 375"
+            .caliper = 0xff6316, .head = {2.36f, 0.69f, 0.536f}, .stop = {-2.256f, 0.579f, 0.671f}, .registration = "MK 375",
+            .tireWidths = {.245f, .315f}
         }),
         drivetrain({
             .model = Model::MissionS, .name = "Porsche Mission S",
@@ -168,7 +173,8 @@ const Spec& spec(Model model) {
             .ratios = {3.45f, 2.41f, 1.83f, 1.48f, 1.24f, 1.06f, 0.91f},
             .eye = {-0.025f, -0.350f, 0.995f},
             .rise = 0.05f, .lift = 0.95f, .nose = 2.41f, .bumpers = {-0.057f, 0.051f, 0.43f, 0.84f},
-            .caliper = 0xd4f22b, .head = {2.36f, 0.775f, 0.604f}, .stop = {-2.288f, 0.665f, 0.657f}, .registration = "MS 917"
+            .caliper = 0xd4f22b, .head = {2.36f, 0.775f, 0.604f}, .stop = {-2.288f, 0.665f, 0.657f}, .registration = "MS 917",
+            .tireWidths = {.275f, .325f}
         }, 680, 6750),
         drivetrain({
             .model = Model::SVJ, .name = "Lamborghini Aventador SVJ",
@@ -185,7 +191,8 @@ const Spec& spec(Model model) {
             .torque = {340, 525, 647, 720, 621},
             .eye = {-0.040f, -0.365f, 0.946f},
             .rise = 0.044f, .lift = 1.05f, .nose = 2.62f, .bumpers = {-0.083f, 0.071f, 0.43f, 0.83f},
-            .caliper = 0xe52819, .head = {2.36f, 0.728f, 0.626f}, .stop = {-2.37f, 0.655f, 0.668f}, .registration = "VA 900"
+            .caliper = 0xe52819, .head = {2.36f, 0.728f, 0.626f}, .stop = {-2.37f, 0.655f, 0.668f}, .registration = "VA 900",
+            .tireWidths = {.255f, .355f}
         }),
         drivetrain({
             .model = Model::Gannet, .name = "Gannet R8",
@@ -202,7 +209,8 @@ const Spec& spec(Model model) {
             .eye = {-0.041f, -0.334f, 0.926f},
             .rise = 0.044f, .lift = 1.19f, .nose = 2.2175f, .bumpers = {0.016f, 0.007f, 0.59f, 0.768f},
             .caliper = 0xD33822, .head = {2.155f, 0.758f, 0.473f}, .stop = {-2.194f, 0.736f, 0.59f},
-            .plate = {-2.201f, 0.f, 0.311f}, .tailpipe = {-2.223f, 0.58f, 0.499f}, .outlet = 0.064f, .registration = "NL 302"
+            .plate = {-2.201f, 0.f, 0.311f}, .tailpipe = {-2.223f, 0.58f, 0.499f}, .outlet = 0.064f, .registration = "NL 302",
+            .tireWidths = {.266f, .328f}
         }, 817, 4470),
         drivetrain({
             .model = Model::Monarch, .name = "Monarch V12",
@@ -219,7 +227,8 @@ const Spec& spec(Model model) {
             .eye = {-0.385f, -0.375f, 0.995f},
             .rise = 0.05f, .lift = 1.065f, .nose = 2.419f, .bumpers = {0.016f, 0.007f, 0.69f, 0.866f},
             .caliper = 0xAD8E55, .head = {2.368f, 0.703f, 0.525f}, .stop = {-2.379f, 0.694f, 0.647f},
-            .plate = {-2.401f, 0.f, 0.434f}, .tailpipe = {-2.424f, 0.715f, 0.249f}, .outlet = 0.055f, .registration = "WQ 079"
+            .plate = {-2.401f, 0.f, 0.434f}, .tailpipe = {-2.424f, 0.715f, 0.249f}, .outlet = 0.055f, .registration = "WQ 079",
+            .tireWidths = {.280f, .326f}
         }, 811, 6580),
         drivetrain({
             .model = Model::Relay, .name = "Relay Zero",
@@ -236,7 +245,8 @@ const Spec& spec(Model model) {
             .eye = {0.04f, -0.338f, 0.9f},
             .rise = 0.038f, .lift = 1.81f, .nose = 2.361f, .bumpers = {0.016f, 0.007f, 0.556f, 0.78f},
             .caliper = 0x38DAF8, .head = {2.294f, 0.781f, 0.446f}, .stop = {-2.316f, 0.77f, 0.625f},
-            .plate = {-2.334f, 0.f, 0.289f}, .registration = "RK 814"
+            .plate = {-2.334f, 0.f, 0.289f}, .registration = "RK 814",
+            .tireWidths = {.274f, .324f}
         }, 1380, 8125),
         drivetrain({
             .model = Model::Peregrine, .name = "Peregrine GT",
@@ -253,7 +263,8 @@ const Spec& spec(Model model) {
             .eye = {-0.045f, -0.358f, 0.954f},
             .rise = 0.04f, .lift = 1.238f, .nose = 2.27f, .bumpers = {0.016f, 0.007f, 0.41f, 0.791f},
             .caliper = 0xE6CD39, .head = {2.176f, 0.716f, 0.512f}, .stop = {-2.218f, 0.685f, 0.645f},
-            .plate = {-2.22f, 0.f, 0.375f}, .tailpipe = {-2.231f, 0.f, 0.591f}, .outlet = 0.072f, .registration = "KL 029"
+            .plate = {-2.22f, 0.f, 0.375f}, .tailpipe = {-2.231f, 0.f, 0.591f}, .outlet = 0.072f, .registration = "KL 029",
+            .tireWidths = {.266f, .328f}
         }, 692, 7200),
         drivetrain({
             .model = Model::Caldera, .name = "Caldera X6",
@@ -270,7 +281,8 @@ const Spec& spec(Model model) {
             .eye = {-0.081f, -0.351f, 0.89f},
             .rise = 0.041f, .lift = 1.43f, .nose = 2.3435f, .bumpers = {0.016f, 0.007f, 0.54f, 0.866f},
             .caliper = 0xE73D1E, .head = {2.272f, 0.789f, 0.44f}, .stop = {-2.279f, 0.743f, 0.579f},
-            .plate = {-2.323f, 0.f, 0.271f}, .tailpipe = {-2.291f, 0.225f, 0.611f}, .outlet = 0.067f, .registration = "KL 216"
+            .plate = {-2.323f, 0.f, 0.271f}, .tailpipe = {-2.291f, 0.225f, 0.611f}, .outlet = 0.067f, .registration = "KL 216",
+            .tireWidths = {.268f, .332f}
         }, 897, 5320),
         drivetrain({
             .model = Model::Meridian, .name = "Meridian IX",
@@ -287,7 +299,8 @@ const Spec& spec(Model model) {
             .eye = {-0.21f, -0.349f, 0.934f},
             .rise = 0.046f, .lift = 1.42f, .nose = 2.486f, .bumpers = {0.016f, 0.007f, 0.699f, 0.844f},
             .caliper = 0xFFB968, .head = {2.419f, 0.773f, 0.482f}, .stop = {-2.439f, 0.773f, 0.643f},
-            .plate = {-2.464f, 0.f, 0.365f}, .registration = "SG 623"
+            .plate = {-2.464f, 0.f, 0.365f}, .registration = "SG 623",
+            .tireWidths = {.280f, .342f}
         }, 1520, 7470),
         drivetrain({
             .model = Model::Tern, .name = "Tern R",
@@ -304,7 +317,8 @@ const Spec& spec(Model model) {
             .eye = {-0.27f, -0.346f, 0.954f},
             .rise = 0.041f, .lift = 1.349f, .nose = 2.1745f, .bumpers = {0.016f, 0.007f, 0.585f, 0.795f},
             .caliper = 0xE85939, .head = {2.131f, 0.649f, 0.449f}, .stop = {-2.148f, 0.715f, 0.584f},
-            .plate = {-2.149f, 0.f, 0.347f}, .tailpipe = {-2.178f, 0.36f, 0.46f}, .outlet = 0.055f, .registration = "BS 004"
+            .plate = {-2.149f, 0.f, 0.347f}, .tailpipe = {-2.178f, 0.36f, 0.46f}, .outlet = 0.055f, .registration = "BS 004",
+            .tireWidths = {.252f, .312f}
         }, 691, 4930),
         drivetrain({
             .model = Model::Parallax, .name = "Parallax One",
@@ -321,7 +335,8 @@ const Spec& spec(Model model) {
             .eye = {0.005f, -0.314f, 0.906f},
             .rise = 0.037f, .lift = 1.67f, .nose = 2.369f, .bumpers = {0.016f, 0.007f, 0.473f, 0.813f},
             .caliper = 0x5CFADB, .head = {2.286f, 0.816f, 0.456f}, .stop = {-2.303f, 0.797f, 0.593f},
-            .plate = {-2.307f, 0.f, 0.276f}, .registration = "HX 011"
+            .plate = {-2.307f, 0.f, 0.276f}, .registration = "HX 011",
+            .tireWidths = {.282f, .348f}
         }, 1445, 8420),
         drivetrain({
             .model = Model::Marlin, .name = "Marlin X",
@@ -393,7 +408,8 @@ const Spec& spec(Model model) {
             .rise = 0.048f, .lift = 0.92f, .nose = 2.374f, .bumpers = {-0.057f, 0.057f, 0.52f, 0.79f},
             .caliper = 0xD62128, .head = {2.112f, 0.731f, 0.607f}, .stop = {-2.186f, 0.682f, 0.721f},
             .plate = {-2.223f, 0.f, 0.492f}, .tailpipe = {-2.254f, 0.735f, 0.288f}, .outlet = 0.045f, .registration = "C 51",
-            .panelCenter = {1.595f, 0.f, 0.665f}, .panelHalf = {0.624f, 0.556f, 0.142f}
+            .panelCenter = {1.595f, 0.f, 0.665f}, .panelHalf = {0.624f, 0.556f, 0.142f},
+            .tireWidths = {.245f, .305f}
         },
         Spec{
             .model = Model::GoldWing, .name = "Honda Gold Wing Tour DCT",
@@ -430,7 +446,8 @@ const Spec& spec(Model model) {
             .rise = .072f, .lift = .84f, .nose = 2.318f, .bumpers = {.0485f, -.0485f, .55f, .79f},
             .caliper = 0x1472BC, .head = {2.015f, .721f, .629f}, .stop = {-2.38f, .65f, .65f},
             .plate = {-2.325f, 0, .522f}, .tailpipe = {-2.371f, .522f, .339f}, .outlet = .052f, .registration = "B 16",
-            .panelCenter = {1.615f, 0, .701f}, .panelHalf = {.658f, .584f, .148f}
+            .panelCenter = {1.615f, 0, .701f}, .panelHalf = {.658f, .584f, .148f},
+            .tireWidths = {.285f, .355f}
         },
         Spec{
             .model = Model::Jesko, .name = "Koenigsegg Jesko Absolut",
@@ -449,7 +466,8 @@ const Spec& spec(Model model) {
             .rise = .062f, .lift = 1.14f, .nose = 2.435f, .bumpers = {-.0125f, .0125f, .46f, .72f},
             .caliper = 0xEB721A, .head = {2.032f, .815f, .556f}, .stop = {-2.331f, .641f, .695f},
             .plate = {-2.339f, 0, .332f}, .tailpipe = {-2.397f, 0, .521f}, .outlet = .064f, .registration = "J 50",
-            .panelCenter = {1.545f, 0, .5665f}, .panelHalf = {.685f, .558f, .1815f}
+            .panelCenter = {1.545f, 0, .5665f}, .panelHalf = {.685f, .558f, .1815f},
+            .tireWidths = {.265f, .325f}
         },
         Spec{
             .model = Model::Huayra, .name = "Pagani Huayra BC",
@@ -468,7 +486,8 @@ const Spec& spec(Model model) {
             .rise = .064f, .lift = 1.15f, .nose = 2.55f, .bumpers = {-.2475f, .2475f, .50f, .82f},
             .caliper = 0xCB2319, .head = {2.073f, .687f, .644f}, .stop = {-1.97f, .813f, .753f},
             .plate = {-2.037f, 0, .420f}, .tailpipe = {-2.052f, .063f, .669f}, .outlet = .054f, .registration = "P 60",
-            .panelCenter = {1.795f, 0, .589f}, .panelHalf = {.624f, .589f, .173f}
+            .panelCenter = {1.795f, 0, .589f}, .panelHalf = {.624f, .589f, .173f},
+            .tireWidths = {.255f, .355f}
         },
         Spec{
             .model = Model::LaFerrari, .name = "Ferrari LaFerrari",
@@ -487,7 +506,8 @@ const Spec& spec(Model model) {
             .rise = .034f, .lift = 1.04f, .nose = 2.482f, .bumpers = {-.131f, .131f, .578f, .804f},
             .caliper = 0xF5B528, .head = {2.001f, .748f, .526f}, .stop = {-2.109f, .785f, .651f},
             .plate = {-2.189f, 0.f, .365f}, .tailpipe = {-2.137f, .735f, .229f}, .outlet = .045f, .registration = "F 70",
-            .panelCenter = {1.585f, 0.f, .521f}, .panelHalf = {.608f, .518f, .177f}
+            .panelCenter = {1.585f, 0.f, .521f}, .panelHalf = {.608f, .518f, .177f},
+            .tireWidths = {.265f, .345f}
         },
         Spec{
             .model = Model::Nevera, .name = "Rimac Nevera",
@@ -505,7 +525,8 @@ const Spec& spec(Model model) {
             .rise = 0.041f, .lift = 1.87f, .nose = 2.475f, .bumpers = {-0.1025f, 0.1025f, 0.515f, 0.775f},
             .caliper = 0xBA8F58, .head = {2.166f, 0.722f, 0.610f}, .stop = {-2.170f, 0.681f, 0.714f},
             .plate = {-2.223f, 0.f, 0.443f}, .tailpipe = {}, .outlet = 0.f, .registration = "R 24",
-            .panelCenter = {1.650f, 0.f, 0.636f}, .panelHalf = {0.690f, 0.568f, 0.152f}
+            .panelCenter = {1.650f, 0.f, 0.636f}, .panelHalf = {0.690f, 0.568f, 0.152f},
+            .tireWidths = {.275f, .315f}
         },
         Spec{
             .model = Model::Valkyrie, .name = "Aston Martin Valkyrie",
@@ -544,7 +565,8 @@ const Spec& spec(Model model) {
             .rise = .036f, .lift = 1.38f, .nose = 2.380f, .bumpers = {-.002f, .002f, .46f, .795f},
             .caliper = 0xBFC6C9, .head = {2.040f, .724f, .588f}, .stop = {-2.274f, .658f, .634f},
             .plate = {-2.309f, 0.f, .556f}, .tailpipe = {-2.355f, 0.f, .320f}, .outlet = .066f, .registration = "M 16",
-            .panelCenter = {1.675f, 0.f, .605f}, .panelHalf = {.589f, .574f, .155f}
+            .panelCenter = {1.675f, 0.f, .605f}, .panelHalf = {.589f, .574f, .155f},
+            .tireWidths = {.285f, .335f}
         },
         Spec{
             .model = Model::McLarenF1, .name = "McLaren F1",
@@ -563,7 +585,8 @@ const Spec& spec(Model model) {
             .rise = 0.039f, .lift = 1.06f, .nose = 2.329f, .bumpers = {-0.1855f, 0.1855f, 0.48f, 0.73f},
             .caliper = 0x393D42, .head = {1.921f, 0.605f, 0.532f}, .stop = {-1.932f, 0.525f, 0.651f},
             .plate = {-1.962f, 0.f, 0.651f}, .tailpipe = {-1.947f, 0.124f, 0.290f}, .outlet = 0.036f, .registration = "M 93",
-            .panelCenter = {1.615f, 0.f, 0.565f}, .panelHalf = {0.513f, 0.425f, 0.163f}
+            .panelCenter = {1.615f, 0.f, 0.565f}, .panelHalf = {0.513f, 0.425f, 0.163f},
+            .tireWidths = {.235f, .315f}
         },
         Spec{
             .model = Model::Revuelto, .name = "Lamborghini Revuelto",

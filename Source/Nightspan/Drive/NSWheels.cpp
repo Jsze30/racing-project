@@ -1093,15 +1093,12 @@ float failedRadius(const Spec& s,bool front) {
 
 void wheel(Geo g,const Spec& s,bool front,bool left,bool failed,Mesh* fixed) {
     const float radius=front ? s.frontRadius : s.rearRadius;
-    float width=s.bikeSection(front);
+    const float width=s.bike ? s.bikeSection(front) : .5f*(front ? s.tireWidths.x : s.tireWidths.y);
     float rim=.216f;
     Mat finish=WheelGunmetal,chamfer=Machined;
     // Nominal diameter is measured at the bead seat, below the outer flange.
     const auto flange=[](float inches) { return inches*.0127f+.010f; };
-    // Some car specs retain the motorcycle defaults for tireWidths.
-    const auto car=[&](int frontInches,int rearInches,Mat metal,V2 sections={}) {
-        if (sections.x==0 || s.tireWidths.x!=Spec{}.tireWidths.x) sections=s.tireWidths;
-        width=.5f*(front ? sections.x : sections.y);
+    const auto car=[&](int frontInches,int rearInches,Mat metal) {
         rim=flange(front ? frontInches : rearInches);
         finish=metal;
     };
@@ -1113,22 +1110,18 @@ void wheel(Geo g,const Spec& s,bool front,bool left,bool failed,Mesh* fixed) {
     Mat ribbon,guide;
     switch (s.model) {
     case Model::Kestrel:
-        width=front ? .1225f : .1525f;
         rim=front ? .251f : .265f;
         finish=steel(0x89919b,.27f);
         break;
     case Model::Alba:
-        width=.1275f;
         rim=.273f;
         finish=steel(0xc5c4be,.30f);
         break;
     case Model::Vesper:
-        width=front ? .1325f : .1575f;
         rim=front ? .264f : .278f;
         finish=Bronze;
         break;
     case Model::Halcyon:
-        width=front ? .1375f : .1475f;
         rim=.279f;
         finish=steel(0x544d65,.24f);
         ribbon=lit(0xff6357,3.5f); guide=lit(0xff9983,2.4f);
@@ -1140,60 +1133,49 @@ void wheel(Geo g,const Spec& s,bool front,bool left,bool failed,Mesh* fixed) {
         ribbon=lit(0x12dfff,3.8f); guide=lit(0x60f3ff,2.1f);
         break;
     case Model::P1:
-        width=front ? .1225f : .1575f;
         rim=flange(front ? 19 : 20);
         finish=steel(0x45505b,.23f);
         chamfer=WheelGunmetal;
         break;
     case Model::MissionS:
-        width=front ? .1375f : .1625f;
         rim=flange(front ? 20 : 21);
         finish=steel(0xe4e5e3,.26f);
         break;
     case Model::SVJ:
-        width=front ? .1275f : .1775f;
         rim=flange(front ? 20 : 21);
         finish=steel(0xab8966,.31f);
         break;
     case Model::Gannet:
-        width=front ? .133f : .164f;
         rim=flange(front ? 20 : 21);
         finish=steel(0x484b54,.24f);
         break;
     case Model::Monarch:
-        width=front ? .140f : .163f;
         rim=flange(front ? 21 : 22);
         finish=steel(0x978578,.25f);
         break;
     case Model::Relay:
-        width=front ? .137f : .162f;
         rim=flange(front ? 21 : 22);
         finish=steel(0xb3cbda,.23f);
         ribbon=lit(0xd6f7ff,2.8f); guide=lit(0x18dfff,3.2f);
         break;
     case Model::Peregrine:
-        width=front ? .133f : .164f;
         rim=flange(front ? 19 : 20);
         finish=steel(0x877970,.27f);
         break;
     case Model::Caldera:
-        width=front ? .134f : .166f;
         rim=flange(front ? 20 : 21);
         finish=steel(0x656970,.26f);
         break;
     case Model::Meridian:
-        width=front ? .140f : .171f;
         rim=flange(front ? 21 : 22);
         finish=steel(0xd8b27b,.24f);
         ribbon=lit(0xffdc95,2.7f); guide=lit(0xffb763,1.9f);
         break;
     case Model::Tern:
-        width=front ? .126f : .156f;
         rim=flange(front ? 19 : 20);
         finish=steel(0x45565c,.23f);
         break;
     case Model::Parallax:
-        width=front ? .141f : .174f;
         rim=flange(front ? 21 : 22);
         finish=steel(0x645580,.23f);
         ribbon=lit(0x9a40ff,4.3f); guide=lit(0xc9aaff,2.6f);
@@ -1213,7 +1195,6 @@ void wheel(Geo g,const Spec& s,bool front,bool left,bool failed,Mesh* fixed) {
         finish=steel(0x514c48,.27f);
         break;
     case Model::Stingray:
-        width=front ? .1225f : .1525f;
         rim=flange(front ? 19 : 20);
         finish=steel(0x363b43,.27f);
         break;
@@ -1221,14 +1202,14 @@ void wheel(Geo g,const Spec& s,bool front,bool left,bool failed,Mesh* fixed) {
         rim=flange(front ? 18 : 16);
         finish=steel(0x9fa6ac,.24f);
         break;
-    case Model::Chiron:    car(20,21,steel(0x919ba4,.23f),{.285f,.355f}); break;
-    case Model::Jesko:     car(20,21,steel(0x292d34,.26f),{.265f,.325f}); break;
-    case Model::Huayra:    car(20,21,steel(0x6b645c,.27f),{.255f,.355f}); break;
-    case Model::LaFerrari: car(19,20,steel(0x96989b,.26f),{.265f,.345f}); break;
-    case Model::Nevera:    car(20,20,steel(0x444b57,.26f),{.275f,.315f}); break;
+    case Model::Chiron:    car(20,21,steel(0x919ba4,.23f)); break;
+    case Model::Jesko:     car(20,21,steel(0x292d34,.26f)); break;
+    case Model::Huayra:    car(20,21,steel(0x6b645c,.27f)); break;
+    case Model::LaFerrari: car(19,20,steel(0x96989b,.26f)); break;
+    case Model::Nevera:    car(20,20,steel(0x444b57,.26f)); break;
     case Model::Valkyrie:  car(20,21,steel(0x303439,.34f)); break;
-    case Model::AMGOne:    car(19,20,steel(0x464b51,.26f),{.285f,.335f}); break;
-    case Model::McLarenF1: car(17,17,steel(0xb8b9b5,.29f),{.235f,.315f}); break;
+    case Model::AMGOne:    car(19,20,steel(0x464b51,.26f)); break;
+    case Model::McLarenF1: car(17,17,steel(0xb8b9b5,.29f)); break;
     case Model::Revuelto:  car(20,21,steel(0x484746,.25f)); break;
     case Model::FordGT:    car(20,20,steel(0x515861,.26f)); break;
     case Model::GT3RS:     car(20,21,steel(0xb19263,.32f)); break;
