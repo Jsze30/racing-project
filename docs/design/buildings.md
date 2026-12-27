@@ -131,8 +131,8 @@ They are left out of the reflections, so the floor mirrors only the lamps one ca
 Walls and ceilings carry a little light of their own in the color of the lamps, and the picture's white balance and exposure settle on it inside.
 Everything inside is drawn only in the closest tiles, where the door can be open.
 
-Two more pads sit outside these six garages.
-West Quay is the starting point, and [Hangar 3](../../README.md#flying) is the only place to choose a jet in solo free drive.
+Three more pads sit outside these six garages.
+West Quay is the starting point, and [Hangar 3](../../README.md#flying) is the only place to choose a plane and [West Quay Dock](../../README.md#boats) the only place to choose a boat.
 The white hangar on Airfield Road is Skyport Garage, for cars and bikes.
 
 ## Skywalks and roofs

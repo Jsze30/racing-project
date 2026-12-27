@@ -65,6 +65,7 @@ class MeshUpload final : public Upload {
     TStrongObjectPtr<UMaterialInterface> materials[surfaceCount];
     TStrongObjectPtr<UMaterialInterface> thins[surfaceCount]; // Of the surfaces on cars.
     TStrongObjectPtr<UMaterialInterface> walkers[surfaceCount]; // Of the surfaces on people.
+    TStrongObjectPtr<UMaterialInterface> bay;
     float roadWetness = -1.f;
     TArray<int32> localIndex;
     FProcMeshSection staging;
@@ -97,6 +98,8 @@ public:
             variant(TEXT("Thin"), thins[i]);
             variant(TEXT("Walk"), walkers[i]);
         }
+        bay.Reset(LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Generated/M_NS_Sea.M_NS_Sea")));
+        if (bay) bay->PrecachePSOs(MakeArrayView(&factory, 1), use, EPSOPrecachePriority::High, requests);
     }
 
     void setRoadWetness(float wetness) override {
@@ -156,6 +159,14 @@ public:
             surfaces[i] = instance;
         }
         mesh->Replace(crowd,surfaces);
+    }
+
+    UMaterialInstanceDynamic* setSea(UNightspanBackdropComponent* mesh, const PackedMesh& sheet) override {
+        auto* instance = bay ? UMaterialInstanceDynamic::Create(bay.Get(), owner) : nullptr;
+        UMaterialInterface* surfaces[surfaceCount]{};
+        surfaces[int32(Surface::Water)] = instance ? static_cast<UMaterialInterface*>(instance) : materials[int32(Surface::Water)].Get(); // Without its own look the bay lies flat, as it used to.
+        mesh->Replace(sheet,surfaces);
+        return instance;
     }
 
     void set(UProceduralMeshComponent* mesh, const Mesh& data, V3 origin, UMaterialInterface* paint) override {

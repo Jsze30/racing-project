@@ -1,0 +1,9 @@
+// The waves of night::Sea, repeated term by term. See NSSea.cpp, both must stay the same.
+// Swells hold the wave vector in radians per meter, the height in meters and the phase right now.
+float4 Swells[8] = {Wave0, Wave1, Wave2, Wave3, Wave4, Wave5, Wave6, Wave7};
+float2 Here = Place;
+float4 Known = Texture2DSampleLevel(Chart, ChartSampler, (Here - float2(-3456.0, -1024.0)) / 8192.0, 0); // Metres to the shore, share of the swell.
+float2 Spot = (Here - Patch.xy) / Patch.z;                          // In the simulated patch around a boat.
+float2 Rim = min(Spot, 1.0 - Spot);
+bool Live = Patch.w > 0.5 && min(Rim.x, Rim.y) > 0.008;
+float2 Texel = float2(0.5, 0.5) / 320.0;

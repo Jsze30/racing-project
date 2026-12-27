@@ -16,7 +16,9 @@ static std::string describe(const Game& game, const Canvas& seen) {
     constexpr std::size_t Most = 4000;
     std::string text = seen.screen==Screen::Drive ? "" : "menu";
     text.reserve(1024);
-    ((text += '\t') += seen.title) += '\t';
+    // On the road there is no title. In a plane or boat it tells the phone what to call its buttons.
+    const Mode craft = seen.screen==Screen::Drive ? game.mode() : Mode::Road;
+    ((text += '\t') += craft==Mode::Plane ? "Plane" : craft==Mode::Boat ? "Boat" : std::string_view(seen.title)) += '\t';
     text += seen.note;
     const Canvas::Button* main = nullptr;
     for (const auto& b : seen.buttons)
@@ -28,7 +30,7 @@ static std::string describe(const Game& game, const Canvas& seen) {
         const bool friends = b.action>=Action::Pick1 && b.action<=Action::Pick9; // Side by side here, a list on the phone.
         const int chosen = paint ? seen.screen==Screen::Garage ? game.previewFinish : game.finish() :
                            game.screen==Screen::Transmitter && game.transmitter.learning>=0 ? game.transmitter.learning :
-                           game.planeMenu() ? game.planeIndex : game.selection;
+                           game.craftMenu()!=Mode::Road ? game.craftIndex[int(game.craftMenu())] : game.selection;
         text += '\n';
         text += b.action==Action::Back ? 'b' : b.action==Action::Left ? 'l' : b.action==Action::Right ? 'r' : b.action==Action::Adjust ? 'a' : paint ? 'p' :
                 game.codeEntry && b.index>=0 && b.index<CodeJoin ? 'k' : (b.index<0 && !friends) ? 'c' : 's';
@@ -79,18 +81,22 @@ void PhoneController::update(Game& game, const Canvas& seen, Controls& input, bo
     };
     // Send a small speed/gear readout, never positions or account data.
     using Byte = std::uint8_t;
-    const auto speed = std::clamp(int(std::round(game.player.mph())),0,999);
+    const Mode craft = game.mode();
+    const auto speed = std::clamp(int(std::round(craft==Mode::Plane ? game.pilot.plane.speed*(3600.f/MetersPerMile) : game.player.mph())),0,9999);
     const bool resumable=(game.screen==Screen::Pause && game.eventSelection<0) ||
         (game.screen==Screen::Race && game.race.active && !game.race.finished() && !game.joining() && !game.awaiting());
     const Byte mode = !focused ? 3 : pairing ? 0 : !game.paused() ? 1 : resumable ? 2 : 4;
-    const Byte charge = game.player.nitro>.03f ? Byte(std::lround(clamp(game.player.nitro,0.f,1.f)*255.f)) : 0;
+    // The button for the nitro pitches a plane, so there it is never empty.
+    const float bottle = craft==Mode::Plane ? 1.f : craft==Mode::Boat ? game.skipper.boat.nitro : game.player.nitro;
+    const Byte charge = bottle>.03f ? Byte(std::lround(clamp(bottle,0.f,1.f)*255.f)) : 0;
+    const int gear = craft==Mode::Road ? game.player.gear : craft==Mode::Boat && game.skipper.boat.power<0 ? 0 : 1;
     // The picture is from before the keys of this frame.
     const bool current = seen.width>0 && seen.screen==game.screen;
     if (current && phone.phase==Phone::Paired) {
         const auto text = describe(game,seen);
         nightspan_phone_show(link,text.data(),text.size());
     }
-    const Byte display[]{mode, Byte(std::max(0,game.player.gear)), Byte(speed), Byte(speed>>8), acknowledged, charge};
+    const Byte display[]{mode, Byte(std::max(0,gear)), Byte(speed), Byte(speed>>8), acknowledged, charge};
     Byte sample[16]{};
     std::uint32_t ageMs = 0;
     const auto phase = static_cast<Phone::Phase>(nightspan_phone_poll(link,display,sample,&ageMs));
@@ -170,7 +176,8 @@ void PhoneController::update(Game& game, const Canvas& seen, Controls& input, bo
             });
             if (button!=seen.buttons.end()) press(game,seen,*button,std::min(word(10)/1000.f,1.f));
             // A held pedal goes on behind another view.
-            if (game.paused() || (game.pilot.active && mode!=1)) {
+            // It must not go on in another vehicle, nor in a plane.
+            if (game.paused() || game.mode()!=craft || (game.pilot.active && mode!=1)) {
                 input = {};
                 return;
             }

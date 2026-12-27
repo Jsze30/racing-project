@@ -22,6 +22,14 @@ const std::array<Destination,ZoneNames.size()>& destinations() {
     return stops;
 }
 
+// No street reaches the dock. From the end of Ferry Street the way goes on along the waterfront, over the open quay.
+std::span<const V2> quayLane(const Destination& stop) {
+    static constexpr std::array<V2,12> lane{{{-896,1101},{-868,1118},{-852,1134},{-842,1156},{-836,1174},{-822,1180},
+                                             {-814,1210},{-786,1232},{-786,1430},{-804,1940},{-802,1974},GaragePads[DockPad].pad.p.xy()}};
+    if (stop.seat >= 0 || stop.name != GaragePads[DockPad].name) return {};
+    return lane;
+}
+
 namespace {
 
 Hit supportedRoad(const City& city, const Vehicle& car) {
@@ -253,7 +261,48 @@ bool trackFork(Navigation& nav, const City& city, std::size_t leg, const Hit& he
     return len(center.xy() - here.p.xy()) < planned.halfWidth + actual.halfWidth;
 }
 
+// False where it is still the streets' turn.
+bool alongQuay(Navigation& nav, const Vehicle& player, const Hit& support, bool arrived) {
+    const Garage& dock = GaragePads[DockPad];
+    const auto lane = quayLane(nav.pin);
+    if (lane.empty()) return false;
+    const V3 p = player.p;
+    if (!arrived && (support.valid() || p.x < -1480 || p.y < 1108 || p.y > 2150 || std::abs(p.z-dock.pad.p.z) > 1.5f)) return false;
+    std::size_t leg = 1;
+    float nearest = 1e9f;
+    for (std::size_t i = 1; i < lane.size(); ++i) {
+        const V2 along = lane[i]-lane[i-1], from = p.xy()-lane[i-1];
+        const float off = len2(from-along*clamp(dot(from, along)/len2(along), 0, 1));
+        if (off < nearest) nearest = off, leg = i;
+    }
+    // Close to a bend the way on is the next leg.
+    if (leg+1 < lane.size() && len2(p.xy()-lane[leg]) < 8.f*8.f) ++leg;
+    auto& line = nav.route.line;
+    nav.route.roads.clear();
+    nav.route.nodes.clear();
+    line.assign(1, p);
+    for (; leg < lane.size(); ++leg) line.push_back({lane[leg], dock.pad.p.z});
+    nav.cursor = 0;
+    nav.cooldown = nav.remaining = 0;
+    for (std::size_t i = 1; i < line.size(); ++i) nav.remaining += len(line[i]-line[i-1]);
+    nav.route.distance = nav.remaining;
+    const float off = wrapAngle(heading((line[1]-p).xy())-heading(player.travelHeading()));
+    const bool ahead = std::abs(off) < radians(20);
+    nav.turnAngle = ahead ? 0.f : off;
+    nav.turnDistance = ahead ? nav.remaining : 0.f;
+    nav.nextStreet = dock.name;
+    return true;
+}
+
 } // namespace
+
+float Navigation::quay() const {
+    if (destination != Custom || route.roads.empty()) return 0;
+    const auto lane = quayLane(pin);
+    float length = 0;
+    for (std::size_t i = 1; i < lane.size(); ++i) length += len(lane[i]-lane[i-1]);
+    return length;
+}
 
 const Destination* Navigation::goal() const {
     if (destination == Custom) return &pin;
@@ -301,6 +350,11 @@ void Navigation::update(const City& city, const Vehicle& player, float dt, const
         escape = routeMatch(city, runner->p, runner->travelHeading(), road);
         target = escape.p;
     } else {
+        if (destination == Custom && pin.name == GaragePads[DockPad].name && len2(player.p-GaragePads[DockPad].pad.p) < 8.f*8.f) {
+            clearRoute();
+            return;
+        }
+        if (destination == Custom && alongQuay(*this, player, support, false)) return;
         if (!support.valid()) return;
         // At the same station on divided roads, the far lanes can be more than
         // 12 m apart. Require the same road and a nearby station on that deck.
@@ -312,6 +366,7 @@ void Navigation::update(const City& city, const Vehicle& player, float dt, const
                       std::abs(support.s-there.s)<12.f && std::abs(there.groundZ-target.z)<1.f;
         }
         if (arrived) {
+            if (destination == Custom && alongQuay(*this, player, support, true)) return;
             clearRoute();
             return;
         }

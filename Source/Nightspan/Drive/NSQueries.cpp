@@ -731,6 +731,11 @@ static bool launchHeight(const City& city,V3 p,float& z,V2* slope=nullptr) {
         }
         return city.garageHeight(p,z,slope);
     }
+    // On the deck or on the street below it, in a pipe or on the mound over it.
+    if (const StuntPark* park=p.z>=4.6f ? stuntParkAt(p) : nullptr) {
+        z=Shelf+park->rise(p.xy()-park->center,slope,p.z-Shelf);
+        return true;
+    }
     if (p.z<4.6f || p.z>60.f) return false;
     for (const Jump& jump : Jumps) {
         const V2 delta=p.xy()-jump.toe.xy();

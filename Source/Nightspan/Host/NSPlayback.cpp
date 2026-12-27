@@ -611,6 +611,20 @@ public:
         game.finishes[int(model)] = finish;
         game.ownModel = model;
         game.setVehicle(model, spawn);
+        // At the helm: hull, and where it lies and heads in metres and degrees.
+        if (FParse::Value(args,TEXT("-NightBoat="),list,false)) {
+            TArray<FString> fields;
+            float v[4]{};
+            if (list.ParseIntoArray(fields,TEXT(","),false) != 4) return false;
+            for (int32 i = 0; i < 4; ++i) if (!FDefaultValueHelper::ParseFloat(fields[i],v[i])) return false;
+            if (v[0] < 0 || v[0] >= BoatCount || !waterAt({v[1],v[2]})) return false;
+            game.launchBoat(Vessel(int(v[0])),0);
+            Boat& boat = game.skipper.boat;
+            boat.p = {v[1],v[2],game.sea.at({v[1],v[2]}).z};
+            boat.yaw = radians(v[3]);
+            game.skipper.last = boat;
+            game.skipper.clear.fill({boat.p,boat.yaw});
+        }
         if (name==TEXT("race") && (!inputs.IsEmpty() || leadIn > 0)) {
             game.action(Action::EnterRace);
             game.action(Action::Confirm);

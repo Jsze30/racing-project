@@ -73,6 +73,65 @@ void garagePad(Geo g,const Spawn& pad,V3 eye) {
     for (const auto& [a,b]:GarageWalls) floor.quad(at(a),at({b.x,a.y}),at(b),at({a.x,b.y}),enamel);
 }
 
+// Phosphor Airplane Fill on its 256-unit grid, X to starboard of the middle. Only the right half, the left one mirrors it.
+constexpr std::array<std::array<V2,4>,5> PlaneHalf{{{{{0,18},{14,20},{28,44},{0,44}}},{{{0,44},{28,44},{28,186},{0,186}}},
+    {{{28,89},{112,132},{112,176},{28,161}}},{{{0,184},{28,184},{48,206},{0,206}}},{{{0,206},{48,206},{48,240},{0,224}}}}};
+
+// The large pads: a yellow frame with an arrow at the way out. The one for boats is a floating boom that follows the swell,
+// open toward the sea.
+void craftPad(Geo g,const Game& game,Mode mode,V3 eye) {
+    const CraftPad pad=Game::craftPad(mode);
+    const float far=len(pad.p-eye);
+    if (far>3000) return;
+    const V2 half=CraftPad::half(game.craftSize(mode));
+    const bool afloat=mode==Mode::Boat;
+    // From the air it stays wider than a pixel and clear of the paving.
+    const float wide=std::max(clamp(.09f*half.y,.35f,1.1f),.0011f*far),lift=inkLift+.00025f*far;
+    const auto at=[&](V2 q,float up=0) {
+        const V2 p=pad.p.xy()+rotate(q,pad.yaw);
+        return V3{p,(afloat ? game.sea.at(p).z : pad.p.z+lift)+up};
+    };
+    // Any outline with its corners in order, seen from above. Afloat it stands on walls that reach below the troughs.
+    const auto slab=[&](V2 a,V2 b,V2 c,V2 d) {
+        const std::array<V2,4> q{a,b,c,d};
+        constexpr float top=.26f,keel=-.7f;
+        g.quad(at(a,afloat*top),at(b,afloat*top),at(c,afloat*top),at(d,afloat*top),enamel);
+        if (afloat) for (int i=0;i<4;++i) g.quad(at(q[(i+1)%4],top),at(q[i],top),at(q[i],keel),at(q[(i+1)%4],keel),enamel);
+    };
+    const auto strip=[&](V2 a,V2 b) {
+        const V2 side=right(unit(b-a))*(.5f*wide);
+        const int steps=afloat ? std::max(1,int(std::ceil(len(b-a)/2))) : 1;
+        for (int i=0;i<steps;++i) {
+            const V2 u=lerp(a,b,float(i)/float(steps)),v=lerp(a,b,float(i+1)/float(steps));
+            slab(u-side,v-side,v+side,u+side);
+        }
+    };
+    for (float s:{-1.f,1.f}) {
+        strip({-half.x,s*half.y},{half.x,s*half.y});
+        if (!afloat || s<0) {
+            const float gap=afloat ? 0.f : .35f*half.y;
+            strip({s*half.x,-half.y-.5f*wide},{s*half.x,-gap});
+            strip({s*half.x,gap},{s*half.x,half.y+.5f*wide});
+        }
+        // Lamps at the corners find the pad at night, a few pixels wide from far away.
+        for (float t:{-1.f,1.f}) {
+            const float size=.16f+.0018f*far;
+            g.box(at({s*half.x,t*half.y},.3f*afloat+.5f*size),{size,size,size},lit(0xffc315,2.2f+5*(1-game.daylight())));
+        }
+    }
+    if (afloat) return;
+    // Which way is out.
+    const float size=std::min(half.y,.35f*half.x);
+    const V2 tip{half.x+wide+size,0};
+    for (float s:{-1.f,1.f}) strip({half.x+wide,s*.8f*size},tip);
+    const float unit=1.5f*std::min(half.x,half.y)/256;
+    for (const auto& q:PlaneHalf) for (float s:{-1.f,1.f}) {
+        const auto point=[&](int i) {return V2{(128-q[i].y)*unit,s*q[i].x*unit};};
+        if (s>0) slab(point(0),point(1),point(2),point(3));
+        else slab(point(3),point(2),point(1),point(0)); // Mirrored, the corners run the other way round.
+    }
+}
+
 void entryPad(Geo g,const City& city,const Spawn& pad,V3 eye) {
     if (pad.road<0 || len2(pad.p-eye)>185.f*185.f) return;
     const Hit hit=city.sample(pad.p,pad.road);
@@ -631,6 +690,7 @@ void raceGeometry(Mesh& out,const Game& game,V3 eye) {
     if (!race.active) {
         for (const Course& course:city.courses) entryPad(g,city,course.pad,eye);
         for (const Garage& garage:GaragePads) garagePad(g,garage.pad,eye);
+        for (const Mode mode:{Mode::Plane,Mode::Boat}) craftPad(g,game,mode,eye);
         return;
     }
     if (race.tag()) {

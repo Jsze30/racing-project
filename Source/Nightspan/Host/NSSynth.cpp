@@ -1,6 +1,7 @@
 #include "Host/NSSynth.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <initializer_list>
 
@@ -44,6 +45,29 @@ Wave noise(float seconds, std::initializer_list<Band> bands) {
         out[i] = out[i] * std::sin(t) + out[count + i] * std::cos(t);
     }
     out.resize(count);
+    return out;
+}
+
+struct Dice {
+    std::uint32_t seed;
+    float operator()() {seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return float(seed) / 4294967296.f;} // 0 to 1.
+};
+
+// Lets a loop resound in pipes and hulls. It goes round twice, so the kept pass runs on into its own beginning.
+Wave resound(const Wave& in, float dry, std::initializer_list<Band> bands) {
+    Wave out(in.size());
+    for (std::size_t i = 0; i < in.size(); ++i) out[i] = dry * in[i];
+    for (const Band& band : bands) {
+        const float g = std::tan(.5f * Turn * band.center / Rate), k = band.width, a = 1.f / (1.f + g * (g + k));
+        float low = 0, mid = 0;
+        for (int pass = 0; pass < 2; ++pass)
+            for (std::size_t i = 0; i < in.size(); ++i) {
+                const float b = a * mid + g * (in[i] - low) * a, l = low + g * b;
+                mid = 2 * b - mid;
+                low = 2 * l - low;
+                if (pass) out[i] += band.level * k * b;
+            }
+    }
     return out;
 }
 
@@ -128,6 +152,172 @@ Sound intakeFan() {
     return finish(fan, .68f);
 }
 
+Sound exhaust(int cylinders) {
+    // One working cycle is two turns of the crank. Every engine reaches full power near 1.75 times this pitch.
+    const bool vee = cylinders == 12, flat = cylinders == 6, twin = cylinders == 18;
+    constexpr float seconds = 3.f;
+    const int cycles = vee ? 43 : cylinders == 9 ? 33 : 39, strokes = cycles * cylinders;
+    Wave pulse(std::size_t(seconds * Rate));
+    const Wave gas = noise(seconds, {{700,.9f,.5f},{1900,.9f,.42f},{4600,.9f,.3f}});
+    // No two cylinders push alike, which gives each engine its beat at half the crank's speed.
+    Dice dice{0x71c3u + std::uint32_t(cylinders)};
+    std::array<float, 18> push{};
+    for (float& x : push) x = 1.f + (vee ? .20f : flat ? .26f : .34f) * (2 * dice() - 1);
+    // The banks of a vee and the sides of a flat engine take turns, with one of them farther away.
+    for (int i = 1; i < cylinders && (vee || flat); i += 2) push[std::size_t(i)] *= vee ? .74f : .66f;
+    const float rise = (vee ? .00022f : twin ? .00030f : .00028f) * Rate, fall = (vee ? .0021f : flat ? .0026f : twin ? .0026f : .0034f) * Rate;
+    const float hiss = vee ? .62f : flat ? .6f : .7f;
+    for (int i = 0; i < strokes; ++i) {
+        const float at = (float(i) + (vee ? .05f : .09f) * (dice() - .5f)) * float(pulse.size()) / float(strokes);
+        const float force = push[std::size_t(i % cylinders)] * (.86f + .28f * dice());
+        const int from = int(std::ceil(at));
+        for (int j = from; float(j) - at < 7 * fall; ++j) {
+            const float t = float(j) - at;
+            // The valve cracks open, then the column of gas swings back once.
+            const float bang = (1 - std::exp(-t / rise)) * std::exp(-t / fall) - .42f * (1 - std::exp(-t / fall)) * std::exp(-.42f * t / fall);
+            const std::size_t k = std::size_t(j + int(pulse.size())) % pulse.size();
+            pulse[k] += force * (bang + hiss * std::max(0.f, bang) * gas[k]);
+        }
+    }
+    Wave out = vee  ? resound(pulse, .55f, {{88,.8f,.7f},{205,.45f,.9f},{430,.4f,.95f},{890,.45f,.8f},{1850,.6f,.55f},{3300,.7f,.35f}})
+             : flat ? resound(pulse, .5f, {{76,.7f,.35f},{170,.45f,.8f},{345,.35f,1.7f},{690,.4f,1.6f},{1450,.5f,1.1f},{2800,.7f,.5f}})
+             : twin ? resound(pulse, .34f, {{64,.7f,1.1f},{128,.45f,1.2f},{265,.45f,1.f},{520,.5f,.72f},{1150,.6f,.45f}})
+                    : resound(pulse, .42f, {{58,.7f,.5f},{105,.5f,.6f},{225,.4f,1.6f},{480,.45f,1.5f},{1000,.5f,.9f},{2100,.7f,.4f}});
+    float power = 0;
+    for (const float x : out) power += x * x;
+    const float level = .62f / std::sqrt(power / float(out.size()));
+    // The supercharger sings over the two big ones.
+    const double song = std::round((vee ? 1250. : 860.) * seconds) / seconds;
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        const double phase = 6.283185307179586 * double(i) / Rate;
+        out[i] = std::tanh(level * out[i]) + (vee || twin ? float(.022 * std::sin(song * phase + .5 * std::sin(4 * phase))) : 0.f);
+    }
+    return finish(out, .8f);
+}
+
+Sound airscrew(int blades, int props, bool contra, float revs) {
+    // Each blade slaps the air once a turn. Several propellers never keep quite the same time and beat against each other.
+    constexpr float seconds = 4.f;
+    std::array<float, 2048> chop{};
+    float top = 0;
+    for (int m = 1; m <= 14; ++m)
+        for (std::size_t i = 0; i < chop.size(); ++i)
+            chop[i] += std::pow(float(m), -.72f) * std::exp(-.13f * float(m)) * std::sin(Turn * float(m) * float(i) / float(chop.size()) + .35f * float(m));
+    for (const float x : chop) top = std::max(top, std::abs(x));
+    Wave wash = noise(seconds, {{310,.8f,.40f},{760,.8f,.46f},{1800,.9f,.36f},{4200,.9f,.2f}});
+    for (float& x : wash) x /= std::sqrt(float(props));
+    Wave out(wash.size());
+    for (int p = 0; p < props; ++p) {
+        constexpr float drift[]{0, 1, -1, 2}, share[]{1, .85f, .62f, .55f};
+        const double turns = std::round(revs * seconds) + (contra ? 0.f : drift[p]);
+        const double lead = contra ? .5 / blades * p : .137 * p;
+        for (std::size_t i = 0; i < out.size(); ++i) {
+            const double pass = (turns * double(i) / double(out.size()) + lead) * blades, x = pass - std::floor(pass);
+            const int blade = int(std::int64_t(pass) % blades);
+            // No blade is a perfect copy of the next.
+            const float slap = chop[std::size_t(x * chop.size())] / top * (blade == 0 ? 1.12f : blade == 1 ? .93f : 1.f);
+            out[i] += share[p] * (.62f * slap + wash[i] * (props > 1 ? .85f : 1.f) * (.16f + .34f * std::max(0.f, slap)));
+        }
+    }
+    for (float& x : out) x = std::tanh((props > 1 && !contra ? .95f : 1.25f) * x);
+    return finish(out, .78f);
+}
+
+Sound burner() {
+    // The roar behind an afterburner, torn by the sharp fronts that make a fighter crackle.
+    Wave out = noise(4.f, {{50,.7f,.55f},{96,.6f,.8f},{178,.7f,.85f},{350,.8f,.66f},{780,.9f,.40f},{1900,.9f,.2f}});
+    const Wave surge = noise(4.f, {{5,.9f,1.f},{17,.8f,.6f}});
+    Wave crackle(out.size());
+    Dice dice{0x2f6e2bu};
+    for (int i = 0; i < 900; ++i) {
+        const std::size_t at = std::size_t(dice() * float(out.size() - 1));
+        const float size = .3f + 1.5f * std::pow(dice(), 4.f), length = (.0009f + .0036f * dice()) * Rate;
+        for (int j = 0; j < int(length); ++j) crackle[(at + std::size_t(j)) % out.size()] += size * std::min(1.f, float(j) / 4) * (1 - 1.9f * float(j) / length);
+    }
+    for (std::size_t i = 0; i < out.size(); ++i)
+        out[i] = std::tanh(.44f * out[i] * (1 + .24f * std::tanh(surge[i])) + .62f * crackle[i] * (1 + .5f * std::tanh(surge[i])));
+    return finish(out, .82f);
+}
+
+Sound buzzsaw() {
+    // Every blade tip of a big fan drags its own shock along, no two alike, so the whole shaft can be heard.
+    constexpr int blades = 38;
+    constexpr double shaft = 40;
+    Dice dice{0x51ed27u};
+    std::array<float, blades> shock{}, gap{};
+    for (int i = 0; i < blades; ++i) {shock[std::size_t(i)] = .1f + 1.5f * dice() * dice(); gap[std::size_t(i)] = .8f * (dice() - .5f);}
+    Wave saw(std::size_t(3 * Rate));
+    for (int engine = 0; engine < 2; ++engine)
+        for (std::size_t i = 0; i < saw.size(); ++i) {
+            const double turn = (shaft + engine / 3.) * double(i) / Rate * blades;
+            const int blade = int(std::int64_t(turn) % blades);
+            const float x = float(turn - std::floor(turn)), edge = .5f + gap[std::size_t(blade)];
+            const float tooth = x < edge ? .5f - x / edge * .5f : (x - edge) / (1 - edge) * .5f - .5f;
+            saw[i] += (engine ? .7f : 1.f) * shock[std::size_t((blade + 11 * engine) % blades)] * tooth;
+        }
+    Wave out = resound(saw, 0, {{118,.5f,1.6f},{245,.4f,2.f},{420,.4f,1.6f},{660,.35f,.8f}});
+    const Wave air = noise(3.f, {{240,.8f,.4f},{900,.9f,.3f},{2600,.9f,.14f}});
+    float power = 0;
+    for (const float x : out) power += x * x;
+    const float level = .5f / std::sqrt(power / float(out.size()));
+    for (std::size_t i = 0; i < out.size(); ++i) out[i] = std::tanh(level * out[i] + .16f * air[i]);
+    return finish(out, .74f);
+}
+
+Sound ionDrive() {
+    // Coils in a slow phase dance: an open fifth over a deep pulse, with charged air on top.
+    Wave out = noise(4.f, {{1150,.10f,.10f},{2300,.14f,.10f},{5200,.6f,.05f}});
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        const double phase = 6.283185307179586 * double(i) / Rate;
+        const double sway = std::sin(.25 * phase), throb = .5 + .5 * std::sin(9 * phase + .8 * sway);
+        double sum = 0;
+        constexpr double ratio[]{1, 1.5, 2, 3, 4, 6, 8}, level[]{.5, .34, .36, .22, .15, .10, .05};
+        for (int n = 0; n < 7; ++n) {
+            const double f = 96 * ratio[n];
+            sum += level[n] * (std::sin(f * phase + .9 * sway * n) + .8 * std::sin((f + .5 * (n + 1)) * phase + n)) * (n > 2 ? .55 + .45 * std::sin((.5 + .25 * n) * phase + n) : 1);
+        }
+        out[i] = std::tanh(float(.62 * sum * (.72 + .28 * throb)) + out[i] * float(.5 + throb));
+    }
+    return finish(out, .72f);
+}
+
+Sound howl() {
+    // Air over the openings of a wing in a fast dive.
+    Wave out = noise(4.f, {{610,.035f,1.f},{655,.06f,.5f},{1225,.05f,.42f},{1840,.07f,.2f},{900,.8f,.10f}});
+    const Wave sway = noise(4.f, {{2,.9f,1.f}});
+    for (std::size_t i = 0; i < out.size(); ++i) out[i] = std::tanh(.8f * out[i] * (1 + .3f * std::tanh(sway[i])));
+    return finish(out, .7f);
+}
+
+Sound buffet() {
+    // Torn air beats on the wings about a dozen times a second, never evenly.
+    Wave out = noise(3.f, {{47,.6f,1.f},{88,.6f,.95f},{170,.6f,.8f},{390,.8f,.5f},{950,.9f,.2f}});
+    Wave beat(out.size());
+    Dice dice{0x9e11u};
+    for (int i = 0; i < 37; ++i) {
+        const std::size_t at = std::size_t((float(i) + .55f * dice()) / 37.f * float(out.size() - 1));
+        const float force = .5f + .8f * dice();
+        for (int j = 0; j < 9000; ++j) beat[(at + std::size_t(j)) % beat.size()] += force * std::min(1.f, float(j) / 140) * std::exp(-float(j) / 1500);
+    }
+    for (std::size_t i = 0; i < out.size(); ++i) out[i] = std::tanh(.7f * out[i] * (.12f + beat[i]));
+    return finish(out, .8f);
+}
+
+Sound sonicBoom() {
+    // The shocks off nose and tail arrive as one double crack, then the sky rolls.
+    Wave out = noise(2.2f, {{38,.8f,1.f},{72,.7f,.9f},{150,.8f,.6f},{420,.9f,.22f}});
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        const float t = float(i) / Rate;
+        const auto shock = [&](float at) {
+            const float u = t - at;
+            return u < 0 ? 0.f : std::min(1.f, u / .0006f) * (std::exp(-u / .011f) * (1.f - u / .013f) + .55f * std::exp(-u / .06f) * std::sin(Turn * 61 * u));
+        };
+        out[i] = std::tanh(1.5f * shock(.004f) + 1.25f * shock(.098f) + .42f * out[i] * std::min(1.f, t / .05f) * std::exp(-2.1f * t));
+        out[i] *= std::min(1.f, (2.2f - t) / .2f);
+    }
+    return finish(out, .86f);
+}
+
 Sound slipstream() {
     Wave air = noise(6.f, {{49,.73f,.31f},{185,.91f,.48f},{480,.85f,.68f},
                           {1150,.9f,.56f},{2700,.95f,.35f},{5600,.95f,.18f}});
@@ -150,6 +340,26 @@ Sound groundStrike(bool crash) {
                                                      .84f * thud * std::exp(-(crash ? 9.f : 15.f) * t));
     }
     return finish(out, .82f);
+}
+
+Sound wheelsDown() {
+    // Both main wheels are dragged up to speed one after the other, then the struts take the weight.
+    Wave rubber = noise(.62f, {{980,.10f,1.f},{1130,.12f,.7f},{1960,.14f,.5f},{3100,.8f,.22f}});
+    const Wave body = noise(.62f, {{62,.6f,1.f},{128,.6f,.9f},{300,.7f,.5f},{820,.9f,.3f}});
+    for (std::size_t i = 0; i < rubber.size(); ++i) {
+        const float t = float(i) / Rate;
+        const auto screech = [&](float at, float length) {
+            const float u = (t - at) / length;
+            return u < 0 ? 0.f : std::min(1.f, 25 * u) * std::exp(-2.6f * u * u);
+        };
+        const auto thump = [&](float at) {
+            const float u = t - at;
+            return u < 0 ? 0.f : std::min(1.f, 300 * u) * std::exp(-17 * u) * (std::sin(Turn * (58 * u + 1.1f * (1 - std::exp(-28 * u)))) + .5f * body[i]);
+        };
+        rubber[i] = std::tanh(.52f * rubber[i] * (screech(0, .10f) + .8f * screech(.055f, .13f)) + .95f * (thump(.012f) + .7f * thump(.07f)));
+        rubber[i] *= std::min(1.f, (.62f - t) / .08f);
+    }
+    return finish(rubber, .82f);
 }
 
 Sound gust() {

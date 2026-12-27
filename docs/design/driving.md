@@ -81,13 +81,13 @@ Ignore any overlap caused by the keyboard ramps after a pedal is released.
 On fast models, a quick move from rest to full gas on a trigger or transmitter stick can briefly spin the driven tires.
 At high speed, allow more steering angle for strong inputs while keeping small corrections precise.
 
-## Flying a jet
+## Flying a plane
 
-Start with the jet facing straight out of Hangar 3.
-Apply each jet's thrust and roll rate consistently across input devices.
+Start on the large pad outside Hangar 3, with the plane facing along the runway.
+Apply each plane's thrust and roll rate consistently across input devices.
 Wait for the pilot to release the menu controls before using them as [flight controls](../../README.md#flying).
 Hold Space for full thrust or squeeze the right trigger for variable thrust.
-Limit power until the tail clears the hangar door and return to idle when the pilot releases the throttle.
+Return to idle when the pilot releases the throttle.
 Use the down arrow or the left trigger to brake.
 The bottom face button and the [RadioMaster handbrake switch](../radiomaster.md#take-off-and-brake) also brake.
 Cut engine power while any brake is held, even at full throttle.
@@ -95,16 +95,16 @@ Cut engine power while any brake is held, even at full throttle.
 Steer with A / D or the left stick on the ground and bank into a coordinated turn with the same controls in flight.
 Use Q / E or the left and right shoulder buttons to yaw left or right.
 These also steer the nose wheel on the ground.
-Show the jet's takeoff speed beside the gear indicator.
-Keep the jet on the ground until it reaches takeoff speed and the pilot holds W or pulls the left stick back.
+Show the plane's takeoff speed beside the gear indicator.
+Keep the plane on the ground until it reaches takeoff speed and the pilot holds W or pulls the left stick back.
 S or a forward push lowers the nose.
 Level out when the pilot releases the pitch control.
 
 On a [Mode 2 transmitter](../radiomaster.md#mode-2-sticks), use the left stick's vertical position for thrust and its horizontal position for yaw.
 The right stick controls bank and pitch.
 On a [phone](../../README.md#phone-controller), tilt or slide to steer and hold **Gas** for thrust.
-**Nitro** pulls up at full thrust even without **Gas**.
-Release both for idle, hold **Handbrake** to lower the nose and use **Brake** to override thrust.
+**Nose up** and **Nose down** take the places of **Nitro** and **Handbrake** and only change pitch.
+Release **Gas** for idle and use **Brake** to override thrust.
 
 ## Views
 
@@ -168,23 +168,24 @@ Toggle the map, speed and turn prompts together with H or the Instruments option
 Freeze the shared clock, traffic, signals and driving input in all menus and photo mode, using real time only for UI and camera controls.
 In a room with friends the city keeps moving behind every menu, because it belongs to everyone.
 Use WASD, arrows or the D-pad to navigate menus, Space or bottom face to accept and Escape or right face to cancel.
-On the road, open the [garage](../../README.md#garage) at rest on one of the eight yellow `GaragePads`.
-Six are inside `Garages`, one is at the West Quay starting point and one is at Hangar 3.
+On the road, open the [garage](../../README.md#garage) at rest on one of the nine yellow `GaragePads`.
+Six are inside `Garages`, one is at the West Quay starting point, one is at Hangar 3 and one is at West Quay Dock.
 Away from a pad, G opens the atlas on the nearest garage.
 
 Keep the seven road garages limited to cars and bikes, including Skyport Garage on Airfield Road.
-Offer **Planes** only at Hangar 3 in solo free drive.
-Open that tab first on the hangar pad and let keys 1 through 7 select a jet directly.
-In a room, let friends share the Hangar 3 pad and show **Planes require solo free drive** above the car and bike choices.
-Treat a jet as parked only when grounded inside the marked circle in Hangar 3 at up to 3 m/s with no crash in progress.
-G, D-pad up or **Garage** in the pause menu opens the garage there and shows Hangar 3 on the atlas elsewhere.
-Closing the atlas returns to the previous screen, while confirming travel puts the player in their road vehicle.
-Face the jet out of the hangar on entry and keep the jet, livery, view and route on **Back**.
-After **Fly**, **Back** or a reset, keep Space for thrust and A / Cross for braking until the jet leaves the circle.
+Offer **Planes** only at Hangar 3 and **Boats** only at West Quay Dock, alone and in a room.
+Open that tab first on the pad there and let keys 1 through 9 select one of the first nine planes or boats directly.
+Treat a plane as parked only when grounded on its large pad outside Hangar 3 at up to 3 m/s with no crash in progress.
+Treat a boat as parked in its berth at the dock at up to 3 m/s.
+G, D-pad up or **Garage** in the pause menu opens the garage there and shows Hangar 3 or the dock on the atlas elsewhere.
+Closing the atlas returns to the previous screen, while traveling to its own pad puts the plane or boat back there and traveling anywhere else puts the player in their road vehicle.
+Keep the plane or boat, livery, view and route on **Back**.
+After **Fly**, **Back** or a reset, keep Space for thrust and A / Cross for braking until the plane leaves the pad.
 Once it returns and stops, a fresh press of Select also opens the garage.
-Hold Backspace or D-pad left for one second to **Reset jet in hangar** with the same livery.
+Hold Backspace or D-pad left for one second to **Reset plane on its pad** with the same livery.
 Use the same recovery after a crash.
-Offer **Leave jet** in the pause menu only when parked in the circle.
+The same input puts a boat back in clear water where it last was.
+Offer **Leave plane** or **Leave boat** in the pause menu only when parked on the pad.
 
 Use W / S to browse, Q / E to preview paint and A / D to change class for cars and bikes.
 Number keys 1 through 9 select a road vehicle directly.
@@ -276,8 +277,8 @@ Zoom with the wheel, minus and plus, or LT and RT.
 Point at the map to preview the lane and street a click will pin, or drop a pin at the center with E or Y.
 Custom pins snap to a clear lane with wheel support and space for the vehicle.
 F or A sets the route, Space or gamepad X teleports to the selection, and Escape or B closes the map.
-Mark Hangar 3 with a cyan airplane, separate from the house at Skyport Garage.
-Route to the street outside the hangar and place the player on its yellow pad when they travel there.
+Mark Hangar 3 with a cyan airplane, separate from the house at Skyport Garage, and West Quay Dock with a cyan boat.
+Route to the street outside the hangar, or from the end of Ferry Street over the open quay to the dock, and place the player on the yellow pad when they travel there by car or bike.
 Press X on the keyboard or LB on the gamepad to end guidance.
 
 [Routing](../../Source/Nightspan/Drive/NSRoute.cpp) uses A* over directed roads, accounting for speed limits, approach direction, turns and signals.

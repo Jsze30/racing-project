@@ -1,4 +1,5 @@
 #include "NSGame.h"
+#include "NSPark.h"
 
 // Nitro: how it is earned and how it burns. The same rules for everybody, people and computers.
 namespace night {
@@ -8,7 +9,7 @@ constexpr float Push=10.f;                     // Along the chassis, m/s². It p
 constexpr float Reach=1.20f;                   // speed and is gone at this many times that.
 constexpr float Quick=15.f;                    // Slower than this nothing is worth a reward, m/s.
 constexpr float DriftPay=.36f, WakePay=.30f;   // Bottles a second.
-constexpr float AirPay=.20f, FreePay=.022f;
+constexpr float AirPay=.20f, RingPay=.15f, FreePay=.022f;
 constexpr float WakeShare=.25f;                // The slipstream pays in portions this large.
 constexpr float MissRoom=1.f;                  // Metres between the bodies that still count as a near miss.
 constexpr float StartRoom=.13f;                // Seconds around GO that count as a perfect start.
@@ -142,10 +143,22 @@ void earnNitro(Game& game,Vehicle& car,const Vehicle& before,float dt) {
     }
 
     // Down again on the wheels, straight and without hitting anything.
-    if (std::none_of(car.wheels.begin(),car.wheels.end(),[](const Wheel& w) {return w.contact;})) owed.air+=dt;
-    else {
-        if (owed.air>.35f && !touched && hang<.3f) pay(game,car,Moment::Air,std::min(.4f,AirPay*owed.air));
-        owed.air=0;
+    if (std::none_of(car.wheels.begin(),car.wheels.end(),[](const Wheel& w) {return w.contact;})) {
+        const V3 now=car.body().origin;
+        if (owed.air==0) owed.from=before.body().origin;
+        owed.rise=std::max(owed.rise,now.z-owed.from.z);
+        owed.air+=dt;
+        if (const StuntPark* park=stuntParkAt(now)) for (const ParkRing& ring:parkLayout(*park).rings) {
+            const V3 middle{park->center+ring.at.xy(),Shelf+ring.at.z},was=before.body().origin;
+            owed.rings+=dot((now-middle).xy(),ring.way)*dot((was-middle).xy(),ring.way)<0 && len(now-middle)<ring.radius;
+        }
+    } else {
+        if (owed.air>.35f && !touched && hang<.3f) {
+            car.flown={owed.air,owed.rise,len((car.p-owed.from).xy()),owed.rings};
+            pay(game,car,Moment::Air,std::min(.4f,AirPay*owed.air)+RingPay*owed.rings);
+        }
+        owed.air=owed.rise=0;
+        owed.rings=0;
     }
 
     if (speed>Quick && car.clean>.5f) nearMisses(game,car,before);

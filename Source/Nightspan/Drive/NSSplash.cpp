@@ -5,6 +5,7 @@ namespace night {
 // The eight corners hold nothing, the noise in the material tears the straight edges between them.
 void puffs(Geo g, const Frame& eye, std::vector<Puff>& cloud) {
     std::sort(cloud.begin(),cloud.end(),[&](const Puff& a, const Puff& b) { return dot(a.p-b.p,eye.x) > 0; });
+    static const auto rim = [] { std::array<V2,8> r; for (int i = 0; i < 8; ++i) r[std::size_t(i)] = dir(Tau*i/8); return r; }();
     for (const Puff& puff : cloud) {
         const V3 offset = puff.p-eye.origin;
         const float depth = dot(offset,eye.x);
@@ -22,7 +23,7 @@ void puffs(Geo g, const Frame& eye, std::vector<Puff>& cloud) {
         const float light = mat.glow;
         mat.rough = 0;
         for (int i = 0; i < 8; ++i) {
-            const V2 d = dir(Tau*i/8);
+            const V2 d = rim[std::size_t(i)];
             mat.glow = light*(1+puff.relief*(x.z*d.x+y.z*d.y));
             g.vertex(puff.p+x*(half*d.x)+y*(puff.radius*d.y),-ray,puff.grain+V2{1.5f*puff.radius*d.y,.6f*half*d.x}*puff.scale,mat);
         }
@@ -84,6 +85,8 @@ Shot fly(V3 from, V3 launch, float age, float drag) {
 
 } // namespace
 
+V3 skylight(const City& city, V3 p, float daylight); // In NSWake.cpp.
+
 // A car hits the harbor. Water it pushes aside stands up around it, the hole it leaves closes behind it and
 // throws up a column, and all of that rains down again. Foam, rings and bubbles stay where it went under.
 void harborSplash(Geo g, const City& city, const Vehicle& v, const Frame* eye, bool high, float daylight) {
@@ -95,7 +98,7 @@ void harborSplash(Geo g, const City& city, const Vehicle& v, const Frame* eye, b
     const float force = (.55f+.4f*fall+.35f*drive)*(s.bike ? .62f : 1.f);
     const V3 origin = v.splashOrigin, travel{(v.p-v.splashOrigin).xy(),0};
     const float sunk = smooth(0,1,(origin.z-v.p.z)/s.height);
-    const V3 low = airLight(city,origin+Up*.5f,daylight), top = airLight(city,origin+Up*5.f,daylight);
+    const V3 low = skylight(city,origin+Up*.5f,daylight), top = skylight(city,origin+Up*5.f,daylight);
     // The car's own lamps still burn, white ahead of it and red behind.
     const float lamps = (1-smooth(.35f,.6f,daylight))*smooth(1.9f,.9f,t);
     const V3 nose = v.body().point({.5f*s.length,0,.5f*s.height}), tail = v.body().point({-.5f*s.length,0,.55f*s.height});
@@ -105,7 +108,7 @@ void harborSplash(Geo g, const City& city, const Vehicle& v, const Frame* eye, b
         return lerp(low,top,sat((p.z-origin.z)/5.f))+(V3{1,.95f,.86f}*beam+V3{1,.13f,.03f}*glow)*lamps;
     };
     std::vector<Puff> cloud;
-    cloud.reserve(160);
+    cloud.reserve(300);
 
     // Whatever flies between the eye and the hull thins out, so that one sees the car float and go down.
     const V3 aim = v.p+Up*(.5f*s.height)-eye->origin;
@@ -114,21 +117,23 @@ void harborSplash(Geo g, const City& city, const Vehicle& v, const Frame* eye, b
         const float along = dot(from,aim)/len2(aim), off = len(from-aim*along)/std::max(.2f,along);
         return lerp(1.f,std::max(smooth(.9f,1.15f,along),lerp(.22f,1.f,smooth(.3f*s.length,.75f*s.length,off))),smooth(.1f,.45f,t));
     };
-    // Unbroken water is a clear blue-green sheet. Only where it tears into drops does it turn white.
+    // Unbroken water is a clear blue-green sheet. Only where it tears into drops does it turn white. At night all of it
+    // has to, or it would stand darker than the sea behind it.
     const auto spray = [&](const Shot& shot, float age, float end, float size, float white, Rng& rng) {
+        white = lerp(1.f,white,smooth(0,.6f,daylight));
         const float share = age/end, thick = smooth(0,.05f,age)*smooth(1,.45f,share);
         const V3 p = shot.p, light = lit(p), sheet{.19f*light.x,.40f*light.y,.43f*light.z};
-        cloud.push_back({p+Up*(.25f*size),shot.velocity*(.075f*(1-.5f*share)),size,torn(lerp(sheet,light,white)*rng.range(.72f,1.08f),lerp(.5f,.85f,white)*thick*clear(p),lerp(.55f,.93f,share)),
-                         {rng.value(),rng.value()-.35f*age},.42f/size,.5f});
+        cloud.push_back({p+Up*(.25f*size),shot.velocity*(.05f*(1-.5f*share)),size,torn(lerp(sheet,light,white)*rng.range(.8f,1.08f),lerp(.34f,.50f,white)*thick*clear(p),lerp(.24f,.38f,share)),
+                         {rng.value(),rng.value()-.35f*age},.72f/size,.3f});
     };
 
     // The wall of water around the hull. It leaves lowest at the tail and highest where the nose goes in.
     // It breaks into jets with air between them, and the fastest water leads each one.
-    const int wall = high ? 84 : 40, jets = high ? 14 : 10;
+    const int wall = high ? 190 : 76, jets = high ? 14 : 10;
     for (int i = 0; i < wall; ++i) {
         Rng rng{mixBits(i+0x513af7u)}, jet{mixBits(i%jets+0x9d2cu)};
         const float lead = rng.value(), power = jet.range(.55f,1.f);
-        const V2 d = dir((i%jets+jet.range(-.3f,.3f)+rng.range(-.16f,.16f))*Tau/jets);
+        const V2 d = dir((i%jets+jet.range(-.3f,.3f)+rng.range(-.34f,.34f))*Tau/jets);
         const float front = .5f+.5f*d.x, age = t-rng.range(0,.16f)-.05f*front;
         if (age <= 0) continue;
         const V3 radial = forward*d.x+across*d.y;
@@ -137,11 +142,11 @@ void harborSplash(Geo g, const City& city, const Vehicle& v, const Frame* eye, b
         if (age >= end) continue;
         const V3 from = origin+forward*(.40f*s.length*d.x)+across*(.46f*s.width*d.y)+travel*(.25f+.5f*front);
         const Shot shot = fly(from,radial*out+forward*(std::min(speed,45.f)*rng.range(.06f,.26f)*front)+Up*rise,age,1.1f);
-        spray(shot,age,end,lerp(1.25f,.75f,lead)*(.26f+.75f*std::sqrt(age/end))*(.55f+.6f*force)*rng.range(.7f,1.25f),smooth(.35f,.9f,lead+.35f*age/end),rng);
+        spray(shot,age,end,lerp(1.25f,.75f,lead)*(.18f+.58f*std::sqrt(age/end))*(.55f+.6f*force)*rng.range(.6f,1.25f),smooth(.35f,.9f,lead+.35f*age/end),rng);
     }
 
     // The column stands where the hole closed and falls back on itself.
-    const int column = high ? 30 : 16;
+    const int column = high ? 64 : 26;
     const V3 well = origin+travel*.45f;
     for (int i = 0; i < column; ++i) {
         Rng rng{mixBits(i+0x70d1u)};
@@ -153,7 +158,7 @@ void harborSplash(Geo g, const City& city, const Vehicle& v, const Frame* eye, b
         const V2 d = dir(i*2.39996f);
         const float side = rng.value();
         const Shot shot = fly(well+V3{d*(.75f*side),0},V3{d*(1.7f*side*side),rise*(1-.45f*side)}+forward*(.05f*speed),age,.4f);
-        spray(shot,age,end,(.26f+.55f*age)*(.6f+.5f*force)*rng.range(.7f,1.2f),smooth(.1f,.8f,rng.value()*.5f+.7f*age/end),rng);
+        spray(shot,age,end,(.20f+.42f*age)*(.6f+.5f*force)*rng.range(.6f,1.2f),smooth(.1f,.8f,rng.value()*.5f+.7f*age/end),rng);
     }
 
     // Fine spray hangs in the light and drifts off with the wind.
@@ -166,7 +171,7 @@ void harborSplash(Geo g, const City& city, const Vehicle& v, const Frame* eye, b
         const float size = (.7f+1.05f*std::sqrt(age))*(.6f+.6f*force)*rng.range(.8f,1.2f);
         const V3 p = origin+travel*rng.range(.1f,.7f)+(forward*d.x+across*d.y)*(force*rng.range(.6f,2.6f)*(1+.5f*age))
                    + breeze*(.6f*age)+Up*(force*rng.range(.7f,3.4f)*smooth(0,.7f,age)-.22f*age*age);
-        cloud.push_back({p,{},size,torn(lit(p)*rng.range(.72f,1.08f),.13f*smooth(0,.25f,age)*smooth(3.1f,.9f,age)*clear(p),.35f),{rng.value(),rng.value()-.05f*t},.16f,.3f});
+        cloud.push_back({p,{},size,torn(lit(p)*rng.range(.72f,1.08f),.10f*smooth(0,.25f,age)*smooth(3.1f,.9f,age)*clear(p),.15f),{rng.value(),rng.value()-.05f*t},.16f,.3f});
     }
 
     // Air leaves the cabin for as long as the car goes down.
@@ -180,7 +185,9 @@ void harborSplash(Geo g, const City& city, const Vehicle& v, const Frame* eye, b
         cloud.push_back({p+Up*(.16f*std::sin(Pi*age)),{},size,torn(low,.8f*smooth(.35f,.8f,sunk)*smooth(0,.2f,age)*smooth(1,.5f,age),.5f),{spot.value(),spot.value()},.5f/size,.4f});
     }
 
-    // Swells run on over the harbor after everything else has fallen.
+    puffs(g,*eye,cloud);
+
+    // Swells run on over a lake after everything else has fallen. The bay carries its own, see Sea::splash.
     const float swell = .30f*force*smooth(.05f,.4f,t)/(1+.9f*t), front = 1.2f+3.4f*t, width = 2.9f+2.f*t;
     const V3 middle = origin+travel*.5f;
     const auto wave = [&](float r) { // Height and slope.
@@ -197,10 +204,10 @@ void harborSplash(Geo g, const City& city, const Vehicle& v, const Frame* eye, b
         return std::max(smooth(1.f,.6f,out)*lerp(.56f,.3f,smooth(.2f,2.4f,t)),smooth(1.f,.2f,ahead)*lerp(.62f,.12f,smooth(0,1.7f,t)))*smooth(0,.1f,t);
     };
     const int sectors = high ? 40 : 24, rings = high ? 16 : 10;
-    const Mat sea = origin.z > 0 ? Mat{0x0d2432,.07f,.3f,0,Surface::Water} : Mat{0x163441,.16f,.28f,0,Surface::Water};
+    const Mat pond{0x0d2432,.07f,.3f,0,Surface::Water};
     // Whole repeats less, because the mesh keeps few digits of them this far out.
     const V2 repeats{std::floor(origin.x/12),std::floor(origin.y/12)};
-    for (const bool froth : {false,true}) for (int i = 0; i <= sectors; ++i) {
+    if (origin.z > 0) for (const bool froth : {false,true}) for (int i = 0; i <= sectors; ++i) {
         const V2 d = i == sectors ? V2{1,0} : dir(Tau*i/sectors);
         std::uint32_t k = 0;
         for (int j = 0; j <= rings; ++j) {
@@ -209,7 +216,7 @@ void harborSplash(Geo g, const City& city, const Vehicle& v, const Frame* eye, b
             V3 p = middle+V3{d*r,.008f+rise.x};
             const V3 normal = unit(V3{d*-rise.y,1});
             const auto vertex = froth ? g.vertex(p+Up*.025f,normal,(p-origin).xy()*.31f,torn(lit(p)*.9f,.85f,-.75f,j == rings ? 0.f : foam(p)))
-                                      : g.vertex(p,normal,p.xy()/12.f-repeats,sea);
+                                      : g.vertex(p,normal,p.xy()/12.f-repeats,pond);
             if (!j) k = vertex;
         }
         if (i) for (unsigned a = k; a < k+rings; ++a) {
@@ -217,9 +224,8 @@ void harborSplash(Geo g, const City& city, const Vehicle& v, const Frame* eye, b
             g.face(a,a-rings,a+1);
         }
     }
-    puffs(g,*eye,cloud);
 
-    const int drops = high ? 150 : 70;
+    const int drops = high ? 260 : 90;
     for (int i = 0; i < drops; ++i) {
         Rng rng{mixBits(i+0x5f160u)};
         const bool late = i%3 == 0;

@@ -557,13 +557,19 @@ class NightLighting final : public Lighting {
     float daylight(const Game& game, V3 eye, const Vehicle& car, float room) {
         const float cycle = float(game.localSeconds / 86400.);
         const float height = game.solarHeight();
-        const FVector sun(std::sin(cycle*Tau), height*(.5267827f/.85f), height);
+        const V3 toward = game.sunward();
+        const FVector sun(toward.x, toward.y, toward.z);
         const bool high = quality == Quality::High;
         const float cloud = game.weather.cloud, rain = game.weather.rain;
         const float storm = smooth(.42f,.96f,cloud);
         const float fullDay = smooth(0.f,.80f,height);
         const float rotation = cycle * 360.f - 10.f; // Crescent at 24 degrees at the last sailing.
         sky->SetWorldLocationAndRotation(centimeters(eye), FRotator(0,rotation,0));
+        // Around the eye the sky looks the same at any size. It grows with the height, or the sea would end at it far below the
+        // horizon. The haze has to reach just as far, and stop before the sky.
+        const float wide = std::max(1.f,eye.z/10);
+        sky->SetWorldScale3D(FVector(wide));
+        fog->SetFogCutoffDistance(2450000*wide);
         if (dome) {
             dome->SetVectorParameterValue(TEXT("Sun"),FLinearColor(sun.X,sun.Y,sun.Z));
             dome->SetVectorParameterValue(TEXT("Air"),FLinearColor(cloud,rain,cycle));
@@ -618,8 +624,9 @@ class NightLighting final : public Lighting {
         // A thin haze reaches above the roofs and sets the towers of the skyline apart.
         fog->SetSecondFogDensity(lerp(.003f,.0055f,day)*(1.f-bore));
         fog->SetFogInscatteringColor(lerp(nightFog, haze*(shade*(1.f-.58f*storm)), day));
-        fog->SetDirectionalInscatteringColor(lerp(FLinearColor(.042f,.051f,.09f),
-            FLinearColor(1.65f,.88f,.47f),direct*(1.f-storm)));
+        // From high up one sees far more of it, and against the pale sky its warmth would end in a hard line.
+        const FLinearColor sunHaze = lerp(FLinearColor(1.65f,.88f,.47f),FLinearColor(.50f,.52f,.58f),smooth(50.f,170.f,eye.z)*crisp);
+        fog->SetDirectionalInscatteringColor(lerp(FLinearColor(.042f,.051f,.09f),sunHaze,direct*(1.f-storm)));
 
         auto& p = volume->Settings;
         // The eye settles on the lamps of a room.
@@ -742,7 +749,7 @@ public:
             const float speed=len(game.player.velocity.xy());
             const float rush=smooth(4.f,15.f,speed);
             const float express=smooth(14.f,52.f,speed);
-            const bool drive=game.screen==Screen::Drive && !game.frozen() && !game.showPlane() && !game.gridView();
+            const bool drive=game.screen==Screen::Drive && !game.frozen() && game.shown()==Mode::Road && !game.gridView();
             const bool expose=drive && rush>0 && dt>0 && dt<.125f;
             volume->Settings.WeightedBlendables.Array[motionSlot].Weight=expose || pictures<2 ? 1.f : 0.f;
             if (expose || pictures<2) {
@@ -771,19 +778,20 @@ public:
         city.update(lens.p,pose(lens.p,lens.yaw,car.pitch),{{float(sun.X),float(sun.Y),float(sun.Z)},
             color(FLinearColor::MakeFromColorTemperature(key->Temperature)) * key->Intensity,
             color(ambient->GetLightColor()) * ambient->Intensity,1.f - game.daylight()},tiles);
-        // The road fleet supplies the player's low beam first. Planes use ordinary landing lights.
-        const bool jet=game.showPlane();
-        if (!jet && !vehicles.empty()) aimHeadlamp(head,vehicles[0],car,*game.city);
+        // The road fleet supplies the player's low beam first. Planes and boats use ordinary landing lights.
+        const bool away=game.shown()!=Mode::Road;
+        if (!away && !vehicles.empty()) aimHeadlamp(head,vehicles[0],car,*game.city);
         // In a lit garage a beam made for dark streets would burn out the wall in front of the car.
-        head->SetIntensity(jet || vehicles.empty() ? 0.f : vehicles[0].power * lerp(1.12f,.08f,day * (1.f - .65f * game.weather.rain))
+        head->SetIntensity(away || vehicles.empty() ? 0.f : vehicles[0].power * lerp(1.12f,.08f,day * (1.f - .65f * game.weather.rain))
                                                   * (1.f - .75f * room));
         // Keep the bay lit while the chase camera crosses the threshold behind the tail.
         const float nearBay = smooth(130,75,len(car.p-skyport::ShowFloor));
         bayKey->SetIntensity(74000.f * nearBay);
-        bayFill->SetIntensity(30000.f * nearBay);
+        // Light without any wide lamp is a shader of its own. A start in the bay has to build that one behind the loading screen too.
+        bayFill->SetIntensity(pictures == 3 ? 0.f : 30000.f * nearBay);
         // The start and finish shots borrow the garage lights at half strength.
         const bool inspecting = rehearsal || game.screen == Screen::Garage || game.setup();
-        const float inspect = jet ? 0.f : inspecting ? 1.f : .5f * sat(game.rig.reveal);
+        const float inspect = away ? 0.f : inspecting ? 1.f : .5f * sat(game.rig.reveal);
         for (int i = 0; i < 2; ++i) {
             if (inspect > 0) {
                 const Frame bay = car.body();
@@ -800,7 +808,7 @@ public:
         const std::size_t movingLimit = high ? moving.size() : 3 + 2;
         std::size_t used = 0;
         // Then come brake lights and traffic in range order. These lamps follow their mounts every tick.
-        for (std::size_t i = jet ? 0 : 1; i < vehicles.size() && used < movingLimit; ++i) {
+        for (std::size_t i = away ? 0 : 1; i < vehicles.size() && used < movingLimit; ++i) {
             const Lamp& lamp = vehicles[i];
             if (lamp.power <= 0) continue;
             auto* spot = moving[used++];

@@ -171,6 +171,7 @@ button:disabled { opacity: .53; }
 
 .pedal.held svg { color: white; }
 #nitro.empty:not(.held) { opacity: .5; }
+#nitro.plain::after { display: none; }
 
 /* What is left in the bottle. */
 #nitro::after {
@@ -562,6 +563,7 @@ h2 {
 }
 
 #mph { letter-spacing: -.035em; }
+#mph.long { font-size: .76em; }
 
 .units {
   display: grid;
@@ -574,6 +576,7 @@ h2 {
 
 #gear {
   width: 1.28em;
+  height: 1.25em;
   line-height: 1.25;
   text-align: center;
   font-size: 1.95em;

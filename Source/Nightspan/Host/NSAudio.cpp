@@ -89,6 +89,13 @@ public:
         bind(owner, storage, spatial, 0);
     }
 
+    // Another sound for a voice that release() has let go.
+    void remake(const synth::Sound& sound) {
+        TArray<uint8> fresh(reinterpret_cast<const uint8*>(sound.data()), int32(sound.size() * sizeof(int16)));
+        source(fresh, 0);
+        storage = MoveTemp(fresh);
+    }
+
     void bind(AActor* owner, TConstArrayView<uint8> sample, bool spatial, int32 offset, bool reverberate = false) {
         if (sample.IsEmpty()) return;
         pcm = sample;
@@ -240,9 +247,13 @@ class DriveAudio final : public Audio {
     Track tires, skid, harbor, rain, wind, suspension;
     // The loudest aircraft in earshot. Its roar reuses the spray recording an octave down over the low rumble.
     Track roar, thunder;
-    Track turbine, fanOne, fanTwo, slipstream, runway, touchdown, planeCrash;
-    bool flying = false, crashed = false;
-    float shaftSpeed = 0.f, airborneTime = 0.f, sinkRate = 0.f;
+    Track turbine, fanOne, fanTwo, slipstream, runway, touchdown, planeCrash, airscrew, barrier, howl, buffet, wheelsDown;
+    Track signature; // Exhaust, burner, buzz-saw or drive, whichever tells the plane's engine from others.
+    skyport::Craft voiced = skyport::Craft::Manta; // The plane these two are made for.
+    Mode riding = Mode::Road;
+    bool flying = false, crashed = false, afloat = false;
+    float shaftSpeed = 0.f, flame = 0.f, airborneTime = 0.f, sinkRate = 0.f, lastBoom = 60.f, lastStow = 0.f, rolling = 0.f;
+    float soaking = 0.f, lastSlam = 0.f, lastKnock = 0.f; // Spray still coming down, and the last blows from the water and from anything harder.
     Track shutter; // The door of the nearest garage.
     std::array<float, Garages.size()> doors{};
     Track nitro, compressor, inverter, gust;
@@ -772,11 +783,12 @@ class DriveAudio final : public Audio {
         const auto level = [&](const Airfield::Flight& flight) {
             const float distance = len(flight.p - listener);
             constexpr float loudness[]{1.f, 1.5f, .45f, 1.15f};
-            return loudness[int(flight.craft)] * (.06f + flight.power * flight.power) *
+            return (skyport::flyable(flight.craft) ? 1.2f : loudness[int(flight.craft)]) * (.06f + flight.power * flight.power) *
                    (170.f / std::max(170.f, distance)) * (1.f - smooth(1500.f, 2800.f, distance)) *
                    smooth(0.f, .02f, flight.power);
         };
-        const auto& flights = game.airfield.flights;
+        std::vector<Airfield::Flight> flights = game.airfield.flights;
+        for (const auto& rival : game.race.rivals) flights.push_back(rival.out() == Mode::Plane ? rival.pilot.plane : Airfield::Flight{}); // Silent without power.
         int next = 0;
         for (int i = 1; i < int(flights.size()); ++i)
             if (level(flights[i]) > level(flights[next]) * (next == loudest ? 1.5f : i == loudest ? .67f : 1.f)) next = i;
@@ -798,33 +810,204 @@ class DriveAudio final : public Audio {
         thunder.loop(.42f * gain * outside, .60f * doppler, master, dt, std::min(air, 1200.f));
     }
 
+    // How much of each recording a boat's engines take, and how it is tuned. In the order of Vessel.
+    struct Motor { float eight, moto, four, lug, rumble, turbine, fan, hum, tune; };
+    static constexpr std::array<Motor, BoatCount> Motors{{
+        {0, .50f, .22f, 0, .06f, 0, 0, 0, 1.f},           // RXP-X
+        {0, 0, 0, 0, 0, 0, 0, .16f, 1.25f},               // Midge
+        {0, .30f, .60f, 0, .06f, 0, 0, 0, .95f},          // Zodiac
+        {.50f, 0, 0, 0, .12f, 0, 0, 0, 1.f},              // MasterCraft
+        {.38f, 0, .16f, 0, .08f, 0, 0, 0, 1.1f},          // Whaler
+        {.66f, 0, 0, 0, .22f, 0, 0, 0, 1.05f},            // Cigarette
+        {0, 0, 0, 0, .18f, .30f, .16f, 0, 1.f},           // Mystic
+        {0, 0, 0, 0, .16f, .36f, .20f, 0, 1.15f},         // Hydroplane
+        {0, 0, 0, 0, 0, 0, .05f, .18f, 1.f},              // Selkie
+        {.42f, 0, 0, 0, .16f, 0, 0, 0, .85f},             // Riva
+        {0, 0, 0, .16f, .18f, .22f, .08f, 0, .7f},        // Wally
+        {0, 0, 0, .44f, .50f, 0, 0, 0, .6f},              // Sable Star
+        {0, 0, 0, 0, 0, 0, 0, 0, 1.f},                    // AC75
+        {0, 0, 0, 0, 0, 0, 0, 0, 1.f},                    // Spindrift
+        {.55f, 0, 0, 0, .10f, 0, .22f, 0, 1.f},           // Airboat
+        {0, 0, 0, .80f, .52f, 0, 0, 0, .55f},             // Damen
+        {0, 0, 0, .68f, .34f, 0, 0, 0, .65f},             // Rimehook
+        {0, 0, 0, .60f, .48f, 0, 0, 0, .6f},              // Cormorant
+        {0, 0, 0, .46f, .22f, .10f, 0, 0, .95f},          // Response
+        {.42f, 0, .14f, 0, .08f, 0, 0, 0, 1.15f},         // Constable
+        {.45f, 0, 0, .15f, .24f, 0, 0, 0, .8f},           // Elco
+        {0, 0, 0, .22f, .08f, 0, .30f, 0, 1.f},           // Griffon
+        {0, 0, 0, 0, .16f, .20f, 0, .10f, .75f},          // Nocturne
+        {0, 0, 0, 0, 0, .22f, .12f, .14f, 1.1f},          // Ember
+        {0, 0, 0, 0, 0, 0, 0, .12f, .6f},                 // Gondola
+        {0, 0, 0, 0, 0, 0, .08f, .24f, .9f},              // Ion
+    }};
+
+    // Engines, water along the hull and slams.
+    void updateBoat(const Game& game, float dt, float outside, float cutoff, bool changed) {
+        const Boat& boat = game.skipper.boat;
+        const Hull& h = hullOf(boat.vessel);
+        const Motor& m = Motors[std::size_t(boat.vessel)];
+        const float speed = len(boat.velocity.xy()), fast = sat(speed / h.top), load = sat(std::abs(boat.power));
+        const bool aloft = h.drive == Drive::Air || h.drive == Drive::Ion;
+        if (changed) shaftSpeed = soaking = lastSlam = lastKnock = 0.f;
+        if (!paused) {
+            // Out of the water nothing holds the screw back, so it screams until the hull is down again.
+            const bool racing = !aloft && boat.air > .04f;
+            shaftSpeed = damp(shaftSpeed, .10f + .48f * load + .30f * fast + .12f * boat.boost + (racing ? .55f * load : 0.f),
+                              racing ? 18.f : 5.5f, dt);
+            if (boat.slam > lastSlam + .5f && boat.slam > 1.6f) {
+                const float force = smooth(1.f, 12.f, boat.slam);
+                touchdown.hit(.2f + .8f * force, (.16f + .34f * force) * master, clamp(1.35f - .012f * (h.bow + h.stern), .7f, 1.3f));
+                soaking = std::max(soaking, .3f + .7f * force);
+            }
+            if (boat.impact > lastKnock + .5f && boat.impact > .8f) {
+                const float force = smooth(.5f, 14.f, boat.impact);
+                chassis.hit(.2f + .8f * force, .5f * master);
+                if (boat.impact > 5.f) crunch.hit(force, .5f * master);
+            }
+            lastSlam = boat.slam;
+            lastKnock = boat.impact;
+            soaking = std::max(0.f, soaking - 1.5f * dt);
+        }
+        const float engine = master * (.42f + .58f * load) * (1.f - .2f * cabin), rate = m.tune * (.52f + .98f * shaftSpeed);
+        const float filter = lerp(18000.f, 5200.f, cabin);
+        eight.loop(m.eight, rate, engine, dt, filter);
+        moto.loop(m.moto, rate, engine, dt, filter);
+        four.loop(m.four, rate, engine, dt, filter);
+        lug.loop(m.lug, rate, engine, dt, filter);
+        rumble.loop(m.rumble, .8f * rate, engine, dt, 2600.f);
+        belt.loop(boat.vessel == Vessel::Cigarette ? .14f * load : 0.f, .7f + shaftSpeed, engine, dt, filter);
+        turbine.loop(m.turbine, rate, engine, dt, filter);
+        fanOne.loop(m.fan, rate, engine, dt, filter);
+        inverter.loop(m.hum, rate, engine, dt, filter);
+        nitro.loop(.26f * boat.boost, .85f + .2f * fast, master, dt, filter);
+
+        // The hull hisses while it runs and falls silent on its foils or in the air.
+        const float touch = sat(1.6f * boat.wet), rush = smooth(1.5f, 24.f, speed) * touch;
+        const float slide = std::abs(cross(dir(boat.yaw), boat.velocity.xy())) / std::max(6.f, speed);
+        slipstream.loop((.17f * rush + .12f * smooth(.1f, .6f, slide) * rush) * outside, .62f + .35f * fast, master, dt,
+                        std::min(cutoff, 700.f + 2600.f * fast));
+        rain.loop((.14f * std::sqrt(game.weather.rain) + .10f * rush * (.4f + fast + slide)) * outside, .82f + .3f * fast, master, dt, cutoff);
+        jet.loop(.26f * soaking * outside, .74f, master, dt, cutoff);
+        const float sails = h.drive == Drive::Sail ? .10f : 0.f;
+        wind.loop((.34f * smooth(5.f, 60.f, speed) + sails) * outside, .82f + .3f * fast, master, dt, cutoff);
+        scrape.loop(boat.aground ? .34f * smooth(.4f, 12.f, speed) : 0.f, .6f + .4f * fast, master, dt, cutoff);
+        shore = damp(shore, 1.f, 5.f, dt);
+        harbor.loop(.15f * (1.f - .6f * fast) * outside, 1.f, master, dt, cutoff);
+    }
+
+    // Pitch of the signature at full power, and for a propeller its turns a second at pitch 1.
+    struct Tone { float full = 1.f, revs = 0.f; int cylinders = 0; };
+    static Tone toneOf(skyport::Craft craft) {
+        using skyport::Craft;
+        switch (craft) {
+        case Craft::Mustang:  return {1.74f, 13.75f, 12}; // 3000 rpm: 300 firings and 96 blades a second.
+        case Craft::Corsair:  return {1.73f, 13.f, 18};   // 2700 rpm: 405 and 90.
+        case Craft::Shrike:   return {1.82f, 15.25f, 12};  // Two screws against each other, 167 crossings a second.
+        case Craft::Beaver:   return {1.74f, 22.f, 9};    // 2300 rpm without a gear: 172 and 115.
+        case Craft::Extra:    return {1.73f, 26.f, 6};    // 2700 rpm without a gear: 135 and 135.
+        case Craft::Hercules: return {1.f, 17.f};         // Held at 1020 rpm: 68 blades a second from four screws.
+        case Craft::Petrel:   return {1.f, 30.f};
+        case Craft::Jumbo:    return {1.45f};             // 58 turns of the fan a second.
+        case Craft::B2:       return {1.2f};
+        case Craft::A10:      return {1.9f};
+        case Craft::Solace:   return {1.52f};
+        case Craft::F16:      return {1.12f};             // Burners have no turns to match, only a size.
+        case Craft::SR71:     return {.86f};
+        case Craft::Concorde: return {1.05f};
+        case Craft::Umbra:    return {1.5f};
+        case Craft::Harrow:   return {1.65f};
+        case Craft::Scythe:   return {1.18f};
+        case Craft::Nacre:    return {.86f};
+        case Craft::Sundog:   return {1.32f};
+        case Craft::Jester:   return {1.62f};
+        case Craft::Wisp:     return {1.8f};
+        case Craft::Corona:   return {1.02f};
+        case Craft::Cumulus:  return {.70f};
+        default: return {};
+        }
+    }
+
+    void voicePlane(skyport::Craft craft, const Tone& motor) {
+        using skyport::Engine;
+        const Engine kind = skyport::airframe(craft).engine;
+        signature.remake(kind == Engine::Jet ? synth::burner() : kind == Engine::Ion ? synth::ionDrive() :
+                         kind == Engine::Piston ? synth::exhaust(motor.cylinders) : synth::buzzsaw());
+        if (motor.revs > 0.f) {
+            const auto& props = fittings(craft).props;
+            const bool contra = props[0].hub.y == 0.f && props[1].radius > 0.f;
+            const int count = contra ? 2 : (props[0].hub.y != 0.f ? 2 : 1) * (props[1].radius > 0.f ? 2 : 1);
+            airscrew.remake(synth::airscrew(props[0].blades, count, contra, motor.revs));
+        }
+        voiced = craft;
+    }
+
     void updatePilot(const Game& game, float dt, float outside, float cutoff, bool changed) {
         using skyport::Craft;
         const auto& pilot = game.pilot;
         const auto& plane = pilot.plane;
         const Craft craft = plane.craft;
-        const bool electric = skyport::airframe(craft).original;
-        const bool paired = craft == Craft::F22 || craft == Craft::F15 || craft == Craft::Scythe || craft == Craft::Nacre;
+        const auto& type = skyport::airframe(craft);
+        const auto kind = type.engine;
+        const bool electric = kind == skyport::Engine::Ion, burning = kind == skyport::Engine::Jet;
+        const bool piston = kind == skyport::Engine::Piston, turboprop = kind == skyport::Engine::Turboprop, fan = kind == skyport::Engine::Fan;
+        const bool paired = !piston && fittings(craft).jets[0].y != 0.f;
         const bool ion = craft == Craft::Sundog;
+        const Tone motor = toneOf(craft);
+        if (craft != voiced) {
+            const bool quiet = signature.release(master, dt), still = airscrew.release(master, dt);
+            if (quiet && still) voicePlane(craft, motor);
+            changed = true;
+        }
+        // The bigger the plane, the deeper its engines.
+        const float size = std::max(.5f * (type.nose + type.tail), type.halfSpan);
         const float tune = craft == Craft::F15 ? .91f : craft == Craft::F16 ? 1.09f : craft == Craft::F35 ? .96f :
-                           craft == Craft::Scythe ? 1.13f : craft == Craft::Nacre ? .83f : ion ? 1.19f : 1.f;
-        const float power = sat(plane.power);
+                           craft == Craft::Scythe ? 1.13f : craft == Craft::Nacre ? .83f : ion ? 1.19f : craft == Craft::F22 ? 1.f :
+                           craft == Craft::SR71 ? .8f : craft == Craft::Umbra ? .74f : craft == Craft::A10 ? 1.22f : clamp(1.28f - .021f * size, .66f, 1.27f);
+        // Upright on its engines a plane needs most of them whatever the lever says.
+        const float lift = pilot.grounded ? 0.f : smooth(.2f, 1.2f, plane.tilt);
+        const float power = std::max(sat(plane.power), lift * clamp(.38f + .22f * pilot.load, .4f, .85f));
         const float burner = smooth(.9f, 1.f, power);
+        const float pace = plane.speed / type.top;
         const bool impact = pilot.impact > 0.f;
         if (changed) {
             shaftSpeed = power;
+            flame = burner;
             airborneTime = 0.f;
             crashed = false;
+            lastStow = plane.stow;
+            rolling = 0.f;
         }
         if (!paused) {
-            const float target = impact ? 0.f : power;
-            shaftSpeed = damp(shaftSpeed, target, electric ? 9.f : target > shaftSpeed ? 4.7f : 2.5f, dt);
-            if (impact && !crashed)
-                planeCrash.hit(1.f, .62f * master * (1.f - .16f * cabin), FMath::FRandRange(.87f, 1.06f));
-            if (!impact && pilot.grounded && airborneTime > .25f && plane.speed > 3.f) {
-                const float force = .18f + .58f * smooth(.3f, 5.f, sinkRate) + .24f * sat(plane.speed / 95.f);
-                touchdown.hit(force, .36f * master, FMath::FRandRange(.94f, 1.08f));
+            // The air keeps a screw turning when the gas is cut.
+            const float windmill = piston && !pilot.grounded ? .62f * smooth(.1f, .75f, pace) : 0.f;
+            const float target = impact ? 0.f : std::max(power, windmill);
+            const float quick = electric ? 9.f : piston ? 3.2f : fan ? 2.1f : 4.7f;
+            shaftSpeed = damp(shaftSpeed, target, target > shaftSpeed ? quick * lerp(1.f, .72f, sat(size / 40.f)) : electric ? 9.f : 2.5f, dt);
+            flame = damp(flame, burner, 2.4f, dt);
+            const float level = master * (1.f - .3f * cabin);
+            // A plane put back on its pad starts the count anew, which is no boom.
+            if (pilot.wake.boom < lastBoom && pilot.wake.boom < .5f) barrier.hit(1.f, .52f * level, lerp(1.2f, .92f, sat(size / 30.f)));
+            lastBoom = pilot.wake.boom;
+            if (impact && !crashed) {
+                const float blow = lerp(.3f, 1.f, pilot.wake.force);
+                const bool water = pilot.sinking(*game.city);
+                planeCrash.hit(1.f, (water ? .34f : .62f) * blow * master, FMath::FRandRange(.87f, 1.06f) * (water ? .8f : 1.f));
+                if (water) post.hit(1.f, .55f * blow * master);
+                else if (pilot.wrecked(*game.city)) blowout.hit(1.f, .5f * master, .8f);
             }
+            if (!impact && pilot.grounded && airborneTime > .25f) {
+                const float sink = smooth(.3f, 5.f, sinkRate);
+                if (waterAt(plane.p.xy())) {
+                    chassis.hit(.3f + .7f * sink, .40f * level);
+                    post.hit(.4f + .6f * sink, .30f * level);
+                } else if (plane.speed > 12.f)
+                    wheelsDown.hit(.22f + .56f * sink + .22f * sat(plane.speed / 95.f), .44f * level, FMath::FRandRange(.94f, 1.08f) * lerp(1.14f, .84f, sat(size / 34.f)));
+                else chassis.hit(.2f + .6f * sink, .34f * level);
+            }
+            // The gear locks at either end. Light planes keep theirs out.
+            const float stow = std::exchange(lastStow, plane.stow);
+            if (!impact && stow != plane.stow && std::abs(stow - plane.stow) < .3f && (plane.stow == 0.f || plane.stow == 1.f) && type.top > 125.f)
+                chassis.hit(.3f, .20f * master * (1.f - .1f * cabin), lerp(1.1f, .9f, sat(size / 34.f)));
             airborneTime = pilot.grounded || impact ? 0.f : airborneTime + dt;
             sinkRate = -plane.velocity.z;
             crashed = impact;
@@ -836,29 +1019,60 @@ class DriveAudio final : public Audio {
         const float forward = smooth(-.75f, .85f, dot(axis, unit(game.camera().p - plane.p)));
         const float ram = sat(dot(axis, plane.velocity) / 350.f);
         const float live = impact ? 0.f : 1.f;
-        const float engine = master * (1.f - .32f * cabin) * (1.f - .1f * burner);
+        const float own = craft == voiced ? live : 0.f;
+        // The boom drowns the engines for a moment.
+        const float engine = master * (1.f - .32f * cabin) * (1.f - .1f * burner) * lerp(.4f, 1.f, smooth(.1f, 1.1f, pilot.wake.boom));
         const float filter = lerp(18000.f, 2300.f, cabin);
-        const float core = (.115f + .19f * power + .085f * shaftSpeed) * (electric ? .56f : 1.f) * (1.f - .26f * forward);
+        const float core = (.115f + .19f * power + .085f * shaftSpeed) * (electric ? .5f : piston ? 0.f : turboprop ? .22f : fan ? .86f : 1.f) *
+                           (1.f - .26f * forward);
         turbine.loop(live * core, (.76f + .32f * shaftSpeed) * std::sqrt(tune), engine, dt, filter);
         // Let the two shafts beat and draw closer as they spin up.
         const float rate = tune * (.66f + .84f * shaftSpeed + .035f * ram);
         const float fanGain = live * (.08f + .145f * shaftSpeed) * (paired ? .68f : 1.f) *
-                              (electric ? .52f : 1.f) * (.86f + .36f * forward);
+                              (electric ? .4f : piston ? 0.f : turboprop ? .7f : craft == Craft::A10 ? 1.7f : fan ? 1.15f : 1.f) * (.86f + .36f * forward);
         fanOne.loop(fanGain, rate, engine, dt, filter);
         fanTwo.loop(paired ? fanGain : 0.f, rate * (1.012f - .008f * shaftSpeed), engine, dt, filter);
-        inverter.loop(electric ? live * (.08f + .16f * shaftSpeed + (ion ? .085f : .035f) * burner) : 0.f,
+        inverter.loop(electric ? live * (.06f + .11f * shaftSpeed + (ion ? .085f : .035f) * burner) : 0.f,
                       rate * (ion ? 1.08f : .89f), engine, dt, cutoff);
-        nitro.loop(live * burner * (electric ? .12f : .23f), tune * (.81f + .22f * power), engine, dt, filter);
+        nitro.loop(live * burner * (electric ? .10f : burning ? .11f : 0.f), tune * (.81f + .22f * power), engine, dt, filter);
+
+        if (motor.revs > 0.f) {
+            // It runs ahead in a dive and labours in a pull.
+            const float strain = .035f * smooth(2.f, 7.f, std::abs(pilot.load)) - .09f * smooth(.75f, 1.3f, pace);
+            const float turning = (piston ? .25f + .75f * shaftSpeed : .74f + .26f * smooth(0.f, .35f, shaftSpeed)) * (1.f - strain);
+            const float bite = turning * turning * (.4f + .6f * power);
+            airscrew.loop(own * (piston ? .03f + .26f * bite : .07f + .45f * bite), motor.full * turning, engine, dt,
+                          std::min(filter, lerp(2600.f, 17900.f, turning * turning)));
+            // Off the gas an engine only mutters. Its exhaust opens up at once, the crank follows.
+            if (piston) signature.loop(own * (.13f + .05f * turning + .13f * power), motor.full * turning, engine, dt,
+                                       std::min(filter, lerp(4200.f, 17900.f, power)));
+        } else if (electric) {
+            signature.loop(own * (.07f + .16f * shaftSpeed + .05f * burner), motor.full * (.58f + .42f * shaftSpeed + .06f * ram), engine, dt, filter);
+        } else if (fan) {
+            // Only near full power do the tips of the fan pass the speed of sound.
+            signature.loop(own * (craft == Craft::B2 ? .08f : craft == Craft::Solace ? .17f : .27f) * (1.f - .45f * cabin) * smooth(.6f, .96f, shaftSpeed) * (.8f + .5f * forward),
+                           motor.full * (.5f + .5f * shaftSpeed), engine, dt, filter);
+        } else {
+            // It lights with a thump and then settles.
+            signature.loop(own * burner * (.17f + .14f * sat(burner - flame)), motor.full * std::sqrt(tune) * (.86f + .14f * flame), engine, dt, filter);
+        }
 
         const float speed = plane.speed;
         const float fast = smooth(32.f, 370.f, speed);
-        const float buffeting = std::max(smooth(1.3f, 6.f, std::abs(pilot.load)), pilot.stall ? .85f : 0.f);
-        const float drag = .07f * (1.f - plane.stow) + .09f * buffeting;
-        const float rush = smooth(6.f, 86.f, speed) * (.105f + drag + .145f * fast);
-        slipstream.loop(live * rush * outside, .76f + .55f * fast + .11f * buffeting, master, dt, cutoff);
-        // The runway rumble recedes as the wheels clear the ground.
-        const float roll = pilot.grounded ? smooth(1.f, 56.f, speed) : 0.f;
-        runway.loop(live * .18f * roll, .56f + .29f * roll, master, dt, 480.f);
+        const float pull = smooth(.2f, .95f, std::abs(pilot.load) / type.pull);
+        const float drag = .07f * (1.f - plane.stow) + .06f * plane.surfaces.brake + .13f * pull;
+        const float rush = smooth(6.f, std::min(86.f, .8f * type.top), speed) * (.16f + drag + .20f * fast) + .06f * lift;
+        slipstream.loop(live * rush * outside, .76f + .55f * fast + .13f * pull, master, dt, cutoff);
+        howl.loop(piston ? live * .15f * smooth(.8f, 1.2f, pace) * smooth(.12f, .5f, -plane.velocity.z / std::max(1.f, speed)) * outside : 0.f,
+                  .62f + .62f * pace, master, dt, cutoff);
+        // The wing starts to shake a little before it lets go, and at the end of a hard pull.
+        const float shake = pilot.grounded || plane.tilt > .2f ? 0.f :
+            std::max({pilot.stall ? 1.f : 0.f, .7f * plane.stow * smooth(1.f, .84f, speed / type.rotate), .4f * smooth(.82f, 1.05f, std::abs(pilot.load) / type.pull)});
+        buffet.loop(live * .30f * shake, .84f + .3f * smooth(40.f, 160.f, speed), master, dt, lerp(cutoff, 2600.f, cabin));
+        // The runway rumble recedes as the wheels clear the ground. Floats hiss along instead.
+        if (pilot.grounded) afloat = waterAt(plane.p.xy());
+        rolling = damp(rolling, pilot.grounded ? smooth(1.f, afloat ? 24.f : 56.f, speed) : 0.f, 9.f, dt);
+        runway.loop(live * (afloat ? .24f : .18f) * rolling, (afloat ? .9f : .56f) + .29f * rolling, master, dt, afloat ? std::min(cutoff, 5200.f) : 480.f);
         const float low = 1.f - smooth(Shelf + 10.f, Shelf + 260.f, plane.p.z);
         shore = damp(shore, low > 0.f ? waterfront(plane.p.xy()) : 0.f, 5.f, dt);
         harbor.loop((.035f + .11f * shore) * low * outside, 1.f, master, dt, cutoff);
@@ -932,8 +1146,13 @@ public:
         fanTwo.bind(owner, fanOne.samples(), false, BytesPerSecond / 5);
         slipstream.make(owner, synth::slipstream());
         runway.bind(owner, slipstream.samples(), false, BytesPerSecond * 2);
+        for (Track* track : {&airscrew, &signature}) track->bind(owner, slipstream.samples(), false, 0);
+        howl.make(owner, synth::howl());
+        buffet.make(owner, synth::buffet());
         touchdown.make(owner, synth::groundStrike(false));
         planeCrash.make(owner, synth::groundStrike(true));
+        barrier.make(owner, synth::sonicBoom());
+        wheelsDown.make(owner, synth::wheelsDown());
         gust.make(owner, synth::gust(), true);
         shutter.make(owner, synth::shutter(), true);
         ahead.make(owner, synth::ahead());
@@ -960,29 +1179,32 @@ public:
         const Race& event = game.race;
         const double start = game.seconds - event.elapsed;
         const bool started = event.active && !game.frozen() && start > raceStart + .5 * FixedDt;
-        const bool switched = flying != game.pilot.active;
+        const bool switched = riding != game.mode();
         const bool changed = started || model != v.model || switched;
         if (paused && game.frozen() && master == 0.f && !changed) return;
-        flying = game.pilot.active;
+        riding = game.mode();
+        flying = riding == Mode::Plane;
+        const bool away = riding != Mode::Road;
         const City& city = *game.city;
-        const float depth = flying ? 0.f : city.tunnelDepth(v.p, v.road);
+        const float depth = away ? 0.f : city.tunnelDepth(v.p, v.road);
         acoustics(depth);
         if (switched) {
             // Park the old voices once. The burner and inverter serve both sets of engines.
             for (Track* track : {&nitro,&inverter}) track->release(0.f, dt);
-            if (flying) {
+            if (away) {
                 for (Track* track : roadLoops()) track->release(0.f, dt);
                 for (Track* track : {&compressor,&gust,&wind}) track->release(0.f, dt);
                 for (Track& voice : traffic) voice.release(0.f, dt);
                 assigned.fill(0);
-            } else {
-                for (Track* track : {&turbine,&fanOne,&fanTwo,&slipstream,&runway}) track->release(0.f, dt);
+            }
+            if (!flying) {
+                for (Track* track : {&turbine,&fanOne,&fanTwo,&airscrew,&signature,&howl,&buffet,&slipstream,&runway}) track->release(0.f, dt);
             }
         }
         if (changed || (!paused && game.frozen())) {
             for (Track* track : {&tap,&chassis,&crunch,&wreck,&post,&glassBreak,&blowout,
                                  &suspension,&shift,&blip,&overrun,&bypass,&grid,&go,
-                                 &ahead,&behind,&finalLap,&launch,&triumph,&touchdown,&planeCrash})
+                                 &ahead,&behind,&finalLap,&launch,&triumph,&touchdown,&planeCrash,&barrier,&wheelsDown})
                 track->silenceHit();
             for (Track& voice : others) voice.silenceHit();
             shifting = false;
@@ -993,7 +1215,7 @@ public:
         paused = game.frozen();
         master = approach(master, paused ? 0.f : 1.f, dt / (paused ? .08f : .15f));
         bool crossed = false;
-        if (!flying && event.active && !paused) {
+        if (!away && event.active && !paused) {
             raceStart = start;
             const float left = (event.launch() - event.elapsed) / event.beat();
             const int first = std::max(3, int(event.launch()));
@@ -1019,12 +1241,12 @@ public:
             caught = event.caught;
             crossed = event.finished() && !std::exchange(ended, event.finished());
         }
-        if (!flying && !paused) moments(game, crossed);
+        if (!away && !paused) moments(game, crossed);
         // Hold the engines back under the countdown, then open up off the line.
         const float duck = event.active ? lerp(.7f, 1.f, smooth(.25f, .9f, event.elapsed - event.launch())) *
                                           lerp(1.f, .4f, smooth(Race::Leave, Race::Results, event.over)) : 1.f;
         const bool enclosed = flying ? game.showPlane() && game.lastView == View::Cockpit && !game.previewing() && game.camera().hideCar
-                                     : !s.bike && game.cockpitView();
+                                     : !away && !s.bike && game.cockpitView();
         cabin = approach(cabin, enclosed ? 1.f : 0.f, dt / .18f);
         const float outside = 1.f - .5f * cabin;
         const float cutoff = lerp(18000.f, 4000.f, cabin);
@@ -1033,6 +1255,10 @@ public:
         updateDoors(game, dt, outside, cutoff);
         if (flying) {
             updatePilot(game, dt, outside, cutoff, switched);
+            return;
+        }
+        if (away) {
+            updateBoat(game, dt, outside, cutoff, switched);
             return;
         }
         const float speed = len(v.velocity.xy());

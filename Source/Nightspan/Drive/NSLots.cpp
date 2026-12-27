@@ -561,8 +561,7 @@ public:
         }
         for (const StuntPark& park:StuntParks) {
             // A reservation on the ground alone can still grow trees on the high decks.
-            add({{park.center,Shelf},park.half*2,0,2*park.loopRadius()},shopProjection);
-            if (park.runout>0) add(park.runoutLane(),shopProjection);
+            add({{park.center,Shelf},park.half*2,0,StuntPark::NetWall+StuntPark::NetVault},shopProjection);
             // The gate is wider than the kerb cut. Keep projecting shop fronts clear of its posts.
             const V2 edge{park.center.x+park.half.x,park.entrance.y};
             add({{(edge+park.entrance)*.5f,Shelf},{park.entrance.x-edge.x,2*StuntPark::EntranceHalfWidth}},shopProjection);

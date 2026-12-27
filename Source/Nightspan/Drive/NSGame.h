@@ -1,5 +1,7 @@
 #pragma once
 #include "NSAircraft.h"
+#include "NSBoat.h"
+#include "NSSea.h"
 #include <map>
 #include <functional>
 #include <memory>
@@ -9,6 +11,7 @@
 
 namespace night {
 enum class View : std::uint8_t { Chase, Cockpit, Nose };
+enum class Mode : std::uint8_t { Road, Plane, Boat }; // What the player steers. The road vehicle waits for them in the other two.
 enum class Screen : std::uint8_t { Drive, Garage, Routes, Pause, Photo, Atlas, Time, Handling, Phone, Race, Room, Transmitter, Controls, QuickTP };
 enum class Quality : std::uint8_t { Core, High };
 enum class Action : std::uint8_t {
@@ -19,7 +22,7 @@ enum class Action : std::uint8_t {
     NextLevel, NextRace,
     PlayTogether, HostRoom, EnterCode, EraseCode, PasteCode, JoinRoom, CopyCode, LeaveRoom, FriendArrows, MapFriend, JoinEvent, InviteFriends, MapGarage,
     Handbrake, Nitro, LookBack, Reset, ShowPhoto, MapPark,
-    SetClass, Cars, Bikes, NextType, PrevClass, NextClass, Planes
+    SetClass, Cars, Bikes, NextType, PrevClass, NextClass, Craft
 };
 // Atlas icons carry the index of the place or friend they represent.
 constexpr bool mapEvent(Action kind) {
@@ -99,16 +102,20 @@ struct Rig {
     }
     void update(const Vehicle& v,const City& city,const Controls& controls,Screen screen,View view,float dt);
     void followPlane(const Airfield::Flight& plane,const City& city,const Controls& controls,Screen screen,View view,float dt,
-                     float previewAspect=.95f);
+                     float previewAspect=.95f,const Airfield::Pilot* pilot=nullptr); // The pilot's load and wake shake the lens.
+    void followBoat(const Boat& boat,const City& city,const Sea& sea,const Controls& controls,Screen screen,View view,float dt,
+                    float previewAspect=.95f); // NSBoatCamera.cpp
     void followFall(const Vehicle& v,bool begin,bool switchView,float dt);
 };
 bool openLine(const City& city,V3 from,V3 to); // No house, hill or deck in between.
 struct Destination {std::string name; V3 p; int seat=-1; /* Of the friend it stays with. */};
 const std::array<Destination,ZoneNames.size()>& destinations();
+std::span<const V2> quayLane(const Destination& stop); // On from the last street to the dock, empty for every other stop.
 struct Navigation {
     static constexpr int Custom=int(ZoneNames.size())+1; // After the districts and the row that clears the active route.
     Destination pin{"Waypoint",{}};
     const Destination* goal() const;
+    float quay() const; // Metres from the end of the route to the dock, over the open quay.
     Route route;
     int destination=-1;
     float remaining=0,turnDistance=0,turnAngle=0,cooldown=0;
@@ -117,6 +124,20 @@ struct Navigation {
     std::size_t cursor=0;
     void choose(int index,const City& city,const Vehicle& player);
     void update(const City& city,const Vehicle& player,float dt,const Vehicle* runner=nullptr);
+};
+// Whoever steers a boat, as Airfield::Pilot does for a plane.
+struct Skipper {
+    Boat boat{},last{};
+    bool active=false;
+    float outside=0; // Seconds beyond the bay.
+    static constexpr float Penalty=5; // Seconds for a gate of the slalom that was missed.
+    static constexpr float Offshore=1500,Grace=5; // Metres past the edge of the map, and the seconds to turn round.
+    static V2 landward(V2 p) {return V2{clamp(p.x,MapLow.x,MapHigh.x),clamp(p.y,MapLow.y,MapHigh.y)}-p;}
+    bool beyond() const {return len2(landward(boat.p.xy()))>Offshore*Offshore;}
+    Boat shown(float f) const; // This far from the last step to the newest.
+    std::array<Spawn,2> clear{}; // Where it last lay in open water, the older one first.
+    // A run through the slalom, from either end. Nothing is timed while passed is zero.
+    struct Slalom {int passed=0,missed=0; bool south=false; float time=0;} slalom{};
 };
 struct Weather {
     static constexpr int Count = 5;
@@ -200,7 +221,7 @@ struct Room {
     static constexpr bool StreetCars=true; // False keeps the streets empty while friends are here.
     static constexpr std::uint8_t Everyone=255;
     static constexpr double Notice=30; // Seconds that the word of a running race stays on the road.
-    static constexpr std::uint32_t Version=15; // Raise whenever a message, a road or a course changes. Only equal versions meet.
+    static constexpr std::uint32_t Version=16; // Raise whenever a message, a road or a course changes. Only equal versions meet.
     static constexpr std::string_view Alphabet="346789ACDEFGHJKMNPQRTUVWXY"; // Codes leave out what is easily misread.
     static constexpr std::uint16_t Silent=65535; // The ping of a friend who has stopped answering.
     // One per seat, clear of the yellow, coral and cyan the instruments already use.
@@ -455,8 +476,10 @@ struct Race {
             double time=-1,until=0; // Stamp of that state, and when to stop showing it.
             V3 p{},velocity{},spin{}; // Spin is the angular velocity in world axes.
             float heave=0,along=0,across=0; // Acceleration along and across the path.
+            V3 pull{}; // That of a plane or boat, in world axes.
             Frame axes{};
             bool loose=false,menu=false;
+            bool away=false; // In a plane or a boat, while the car seen here waits on its pad.
             V2 heard{}; // Velocity as sent. For a computer driver of ours p, heard and heardAt hold what went out last.
             double heardAt=0;
             std::uint8_t cuts=0;
@@ -474,6 +497,11 @@ struct Race {
             // and what the player has taken of what this one gave, by the word of the other Mac.
             struct Bout { double time=-1,last=-1; Knock sum{}; } given{},taken{};
         } feed{};
+        // What a friend is out in while their car waits on its pad. It is only seen, nobody can hit it.
+        Airfield::Pilot pilot{};
+        Skipper skipper{};
+        Feed craft{};
+        night::Mode out()const {return !person() ? night::Mode::Road : pilot.active ? night::Mode::Plane : skipper.active ? night::Mode::Boat : night::Mode::Road;}
     };
     std::array<Rival,Field-1> rivals{};
     Progress player{};
@@ -589,7 +617,8 @@ struct Game {
     const Vehicle* friendCar(int seat)const; // Null for the player and for a seat nobody drives in.
     bool friendRow(int seat)const {return race.active ? (invitable()>>seat)&1 : friendCar(seat)!=nullptr;} // Can be picked on the Play together page.
     bool friendRacing(int seat)const {return (!room.event.over && ((room.event.racing>>seat)&1)) || apart(seat);}
-    bool showQuickTP()const {return room.together() && !race.active && eventSelection<0 && !pilot.active;}
+    bool showQuickTP()const {return room.together() && !race.active && eventSelection<0;}
+    V3 friendGoal(int seat)const; // Where the way to a friend ends: at their car, and from the air or the water at their plane or boat.
     std::string_view travelBlock(int seat)const; // Empty if we can teleport to this friend now.
     std::uint8_t teleportTargets()const;
     std::pair<Screen,int> beforeQuickTP{Screen::Drive,0};
@@ -661,6 +690,7 @@ struct Game {
     void rideOn(float dt); // NSRider.cpp. Everyone's riders, after the contacts of a step.
     void watchStart(float gas,float dt);
     Vehicle visibleRival(int index)const;
+    std::pair<V3,V3> sightOf(int index)const; // Where a rival or friend is, in their car, plane or boat, and the top of it.
     Traffic visibleTraffic()const;
     Phone phone{};
     Transmitter transmitter{};
@@ -691,6 +721,7 @@ struct Game {
     void breakTireMarks();
     void drawTireMarks(Mesh& out,int detail) const;
     void drawTireSmoke(Mesh& out,const Frame& eye,int detail,float daylight) const;
+    void drawPlaneWake(Tile& out,const Airfield::Pilot& flown,const Frame& eye,int detail,float daylight) const; // Vapor, trails, spray, turning propellers and crashes. NSContrail.cpp
     Spawn lastRoad{};
     Traffic traffic{};
     // For the host of a room: on the open road, in an event that began as somebody's own race, and in the player's own race.
@@ -699,21 +730,46 @@ struct Game {
     int myStreet=0;
     Airfield airfield{};
     Airfield::Pilot pilot{};
-    bool departingHangar=false; // Select stays on thrust or brake until the jet leaves the bay.
-    bool planeTab=false;
-    int planeIndex=0;
-    std::array<int,skyport::PlaneCount> liveries{};
-    bool canFly()const {
-        return screen==Screen::Garage && !room.together() && !room.opening() && nearbyGarage()==HangarPad;
-    }
-    bool planeMenu()const {return planeTab && canFly();}
-    bool showPlane()const {return screen==Screen::Garage ? planeMenu() : pilot.active;}
-    skyport::Craft planeChoice()const {return skyport::planeAt(planeIndex);}
+    Skipper skipper{};
+    Sea sea{};
+    // NSCraft.cpp: the change between the road vehicle, a plane and a boat. Each has a home among the garage pads.
+    Mode mode()const {return pilot.active ? Mode::Plane : skipper.active ? Mode::Boat : Mode::Road;}
+    bool departing=false; // Select stays on thrust or brake until the plane or boat has left its pad.
+    Mode tab=Mode::Road; // Of the garage menu.
+    static constexpr int MostCraft=std::max(skyport::PlaneCount,BoatCount);
+    std::array<int,3> craftIndex{}; // The last choice of each mode, in the order of its menu.
+    std::array<std::array<int,MostCraft>,3> liveries{};
+    static constexpr int craftCount(Mode mode) {return mode==Mode::Plane ? skyport::PlaneCount : mode==Mode::Boat ? BoatCount : 0;}
+    static constexpr int homePad(Mode mode) {return mode==Mode::Plane ? HangarPad : mode==Mode::Boat ? DockPad : -1;}
+    static constexpr Mode craftAt(int pad) {return pad==HangarPad ? Mode::Plane : pad==DockPad ? Mode::Boat : Mode::Road;}
+    static CraftPad craftPad(Mode mode) {return mode==Mode::Boat ? CraftPad{dock::berth(),dock::heading()} : skyport::PlanePad;}
+    // What the menus say about a plane or boat.
+    struct Listing {std::string_view name,kind; bool original; float length,width,top;};
+    static Listing listing(Mode mode,int index);
+    int craft(Mode mode)const; // The one that is out, or else the last choice.
+    V2 craftSize(Mode mode)const {const auto it=listing(mode,craft(mode)); return {it.length,it.width};}
+    Mode offers()const; // What this place has besides cars and bikes.
+    Mode craftMenu()const {return tab!=Mode::Road && tab==offers() ? tab : Mode::Road;}
+    Mode shown()const {return screen==Screen::Garage ? craftMenu() : mode();}
+    bool planeMenu()const {return craftMenu()==Mode::Plane;}
+    bool showPlane()const {return shown()==Mode::Plane;}
+    bool showBoat()const {return shown()==Mode::Boat;}
+    skyport::Craft planeChoice()const {return skyport::planeAt(craftIndex[int(Mode::Plane)]);}
+    Boat visibleBoat()const;
+    void startCraft(); // From the menu.
+    void parkCraft(); // Back on its pad.
+    void leaveCraft(); // Into the road vehicle beside it.
+    void launchBoat(Vessel vessel,int livery);
+    void boatStep(Controls input,float dt);
+    Vehicle waitingCar()const; // The road vehicle on its pad, for friends, while the player flies or sails.
+    void overlook(V3 from,float dt); // Street cars under a plane or beside a boat, with nobody on the road to run into.
+    void craftIdle(); // Behind a menu in a room. The city goes on, the plane or boat waits.
+    void bayCourse(float dt); // The speed trap, the slalom and jumps.
+    void friendWakes(); // Of friends' boats close by. Whoever steers a boat here stirs the water first.
+    void craftGuide(); // Friends and the goal on the map, after each step.
     Airfield::Flight visiblePlane()const;
     void parkPlane(skyport::Craft craft,int livery);
-    void startFlight();
     void flightStep(Controls input,float dt);
-    void leaveFlight();
     std::vector<V3> cars()const; // Everyone the planes have to look out for.
     void flyPlanes(float dt);
     std::array<float,Garages.size()> doors{}; // How far the door of each garage is open.
@@ -750,6 +806,7 @@ struct Game {
     Weather weather{};
     float solarHeight() const {return -.85f*std::cos(float((localSeconds/86400.)*Tau));}
     float daylight() const {return smooth(-.20f,.16f,solarHeight());}
+    V3 sunward() const {return {std::sin(float((localSeconds/86400.)*Tau)),solarHeight()*(.5267827f/.85f),solarHeight()};}
     float resetTime=0,uiTime=0,noticeTime=0;
     int selection=0,pauseSelection=-1,emergencyResets=0;
     Screen beforePhone=Screen::Drive, beforeRace=Screen::Drive;
@@ -757,8 +814,8 @@ struct Game {
     std::vector<int> pauseRows()const;
     bool settingsRow(int row)const {
         if (row==QuickTPRow) return showQuickTP();
-        if (pilot.active && row==6) return nearbyGarage()==HangarPad;
-        if (pilot.active && (row==7 || row==RaceRow || row==ChaseRow || row==TogetherRow)) return false;
+        if (mode()!=Mode::Road && row==6) return nearbyGarage()>=0;
+        if (mode()!=Mode::Road && (row==7 || row==RaceRow || row==ChaseRow)) return false;
         if (row==TrafficRow && eventSelection>=0 && race.closed && !race.tag()) return false;
         if (((row==TrafficRow && eventSelection<0) || row==5) && room.guest()) return false; // The host's.
         if (row==TrafficRow && room.together() && !Room::StreetCars) return false;
@@ -787,6 +844,8 @@ struct Game {
         std::array<float,2> thump{}; // What a curb or a landing left over.
         float push=0; // Follows the nitro late, so only its start is a kick.
         void feel(const Vehicle& v,const Vehicle& before);
+        void feel(const Boat& boat);
+        void feel(const Airfield::Pilot& pilot);
     } vibration;
     bool gamepad=false,playstation=false; // The controller used last is one of those, with other names on its buttons.
     Keys keys{};
@@ -845,7 +904,7 @@ struct Game {
     void notify(std::string text);
     int eventPaint(const Race& r)const{return r.paint>=0 ? r.paint : finishes[int(r.choice)];}
     int paint()const{return race.active && player.model==race.choice ? eventPaint(race) : finishes[int(player.model)];} // Of the vehicle on the road.
-    int finish()const{return screen==Screen::Garage && !planeMenu() ? previewFinish : setup() ? eventPaint(page()) : paint();}
+    int finish()const{return screen==Screen::Garage && craftMenu()==Mode::Road ? previewFinish : setup() ? eventPaint(page()) : paint();}
     void pick(Race& next,Race::Setup row,int d); // The next vehicle or color.
     Vehicle visible() const;
     Lens camera() const;
@@ -862,7 +921,7 @@ struct Game {
     // The driver's view is only shown between the start and the finish.
     View shownView()const{return player.tumbling || race.intro() || race.over>Race::Leave ? View::Chase : view;}
     bool photoView()const{return screen==Screen::Photo || (screen==Screen::Time && timeInPhoto);}
-    bool cockpitView()const{return !pilot.active && lastView==View::Cockpit && !player.overboard && !filtered.lookBack && screen!=Screen::Garage && !photoView() && !setup();}
+    bool cockpitView()const{return mode()==Mode::Road && lastView==View::Cockpit && !player.overboard && !filtered.lookBack && screen!=Screen::Garage && !photoView() && !setup();}
     bool previewing()const{return screen==Screen::Photo || screen==Screen::Garage || setup();}
 };
 
@@ -929,6 +988,7 @@ void invitation(Canvas& canvas,const Game& game,V2 topLeft,float height,float al
 void friendTags(Canvas& canvas,const Game& game); // Clear of every pane already on the canvas.
 void rivalMark(Canvas& canvas,const Game& game);
 std::string raceTime(float seconds);
+std::string distanceLabel(float meters);
 Model quickest(const Course& course,std::span<const Model> field,const Handling& rules,float wet);
 std::string raceSplit(float seconds); // With its sign.
 V2 raceMap(Canvas& canvas,const Game& game,V2 bottomLeft);
@@ -938,6 +998,7 @@ void raceGeometry(Mesh& out,const Game& game,V3 eye);
 void garageDoors(Mesh& out,const Game& game,V3 eye);
 std::string flightRadioBrake(const Game& game);
 void flightHud(Canvas& c,const Game& game);
+void boatHud(Canvas& c,const Game& game);
 Spawn placeBehind(Game& game,const Vehicle& car); // Right behind a friend, facing the way they do.
 void advanceRivals(Game& game,float dt);
 void settle(V3& gap,V3& rate,float hardest); // One step of closing a gap no harder than this, in m/s².

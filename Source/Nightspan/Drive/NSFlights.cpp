@@ -157,6 +157,36 @@ bool onRunway(V3 p,float margin) {
     return std::abs(p.y-Centre)<.5f*skyport::Runway::width+margin && std::abs(p.x)<1700+margin && p.z<Shelf+40;
 }
 
+// How soon a guest may want the runway: near it at a landing height, or on the way down to it.
+struct Claim {bool near=false,final=false;};
+Claim claim(const Airfield::Flight* guest) {
+    if (!guest) return {};
+    const V2 to=V2{clamp(guest->p.x,-1700,1700),Centre}-guest->p.xy(),v=guest->velocity.xy();
+    const float away=len(to),speed=len(v),height=guest->p.z-Shelf;
+    const bool closing=dot(to,v)>.5f*away*speed;
+    return {(away<4000 && height<500) || (closing && away<60*speed && height<150+.25f*away),
+            away<300 ? height<120 : closing && away<40*speed && height<80+.2f*away && std::abs(v.y)<.6f*speed};
+}
+
+// Room for a guest that a flight in the air would meet within 25 seconds: the height that clears it, and the side to
+// step to over the runway. One that comes up towards the flight, or is too close to climb over, is left to pass above.
+struct Evasion {float height=0,side=0;};
+Evasion evade(const Flight& f,const Flight* guest) {
+    if (!guest || !f.airborne()) return {};
+    const V3 to=guest->p-f.p,v=guest->velocity-f.velocity;
+    const float t=clamp(-dot(to,v)/std::max(1.f,dot(v,v)),0,25);
+    const V3 miss=to+v*t;
+    if (len(miss.xy())>reach(f)+reach(*guest)+70 || std::min(to.z,miss.z)>60 || std::max(to.z,miss.z)<-60) return {};
+    Evasion out;
+    if (std::abs(f.p.y-f.aside-Centre)<.1f) {
+        const float beside=dot(miss.xy(),right(dir(f.yaw)));
+        out.side=std::abs(f.aside)>5 ? std::copysign(1.f,f.aside) : beside>0 ? -1.f : 1.f;
+    }
+    const bool rising=dot(guest->velocity.xy(),f.velocity.xy())<0 && guest->velocity.z>3;
+    if (!rising && (to.z<=0 || to.z+75<7*t)) out.height=guest->p.z-Shelf+75;
+    return out;
+}
+
 // Pushing back or crossing the apron to a stand, which nobody may cut into.
 bool sweeping(const Flight& f,const Circuit& c) {
     return f.stage==Stage::Push || (f.stage==Stage::Away && f.s>c.gate-25 && (f.s>c.gate+2 || f.limit>c.gate+2));
@@ -231,17 +261,19 @@ Airfield::Airfield(bool busy) {
     }
 }
 
-void Airfield::tick(std::span<const V3> cars,float dt) {
+void Airfield::tick(std::span<const V3> cars,float dt,const Flight* guest) {
     time+=dt;
     clock+=dt;
     const bool decide=clock>=.1f;
     if (decide) clock=0;
+    const Claim claimed=claim(guest);
     const auto carOnRunway=[&]{return std::any_of(cars.begin(),cars.end(),[](V3 p){return onRunway(p,8);});};
     for (std::size_t i=0;i<flights.size();++i) {
         Flight& f=flights[i];
         const Circuit& c=circuits()[i];
         const Performance& perf=Performances[std::size_t(f.craft)];
         f.wait=std::max(0.f,f.wait-dt);
+        const auto [over,side]=evade(f,guest);
 
         if (decide) {
             const float stop=f.speed*f.speed/8;
@@ -250,14 +282,20 @@ void Airfield::tick(std::span<const V3> cars,float dt) {
                   : f.s+clearRun(flights,i,cars,f.stage==Stage::Push ? c.push-f.s+60 : std::max(70.f,stop+f.speed+50));
             if (f.stage==Stage::Away && f.s>c.gate-60 && !crossing &&
                 (f.s<c.gate-25 || clearRun(flights,i,cars,c.end-f.s+20,true)<c.end-f.s+10)) f.limit=std::min(f.limit,c.gate);
+            // Wait beside the runway for a guest. One that already stands on it leaves at once.
+            if (f.stage==Stage::LineUp && claimed.near) {
+                if (f.p.y+skyport::airframe(f.craft).nose<Centre-.5f*skyport::Runway::width) f.limit=f.s;
+                else f.wait=0;
+            }
             const bool landing=f.stage==Stage::Away && f.s>c.lift;
             const float down=c.touch-f.s;
+            if ((over>0 || side!=0) && !f.climbing) {f.climbing=true; f.climb=f.velocity.z; f.arounds+=down>0 && down<9000;}
             if (landing && !f.climbing && down>0 && f.p.z>Shelf+9 && down<1500) {
                 const bool taken=std::any_of(flights.begin(),flights.end(),[&](const Flight& g) {
                     // One about to turn off at the far end will be gone in time.
                     return &g!=&f && !g.airborne() && onRunway(g.p,0) && !(g.p.x>300 && g.s>circuits()[std::size_t(&g-flights.data())].touch);
                 });
-                if (carOnRunway() || (taken && down<700)) {f.climbing=true; f.climb=f.velocity.z; ++f.arounds;}
+                if (carOnRunway() || claimed.final || (taken && down<700)) {f.climbing=true; f.climb=f.velocity.z; ++f.arounds;}
             }
             const bool rolling=f.stage==Stage::Away && !f.airborne() && std::abs(f.p.y-Centre)<.1f;
             if (rolling && f.limit<f.s+stop+20 && f.speed>.72f*perf.rotate && f.p.x<700) {
@@ -282,7 +320,7 @@ void Airfield::tick(std::span<const V3> cars,float dt) {
                 if (f.s>=c.hold-.5f) f.stage=Stage::Hold;
                 break;
             case Stage::Hold: {
-                bool clear=!carOnRunway();
+                bool clear=!carOnRunway() && !claimed.near;
                 for (std::size_t j=0;j<flights.size();++j) {
                     const Flight& g=flights[j];
                     const Circuit& o=circuits()[j];
@@ -297,7 +335,7 @@ void Airfield::tick(std::span<const V3> cars,float dt) {
                 break;
             }
             case Stage::LineUp:
-                if (f.s<c.line-.3f) {f.wait=4; break;}
+                if (f.s<c.line-.3f) {f.wait=claimed.near ? 0.f : 4.f; break;}
                 if (f.wait<=0 && !carOnRunway()) f.stage=Stage::Away;
                 break;
             case Stage::Away:
@@ -335,7 +373,7 @@ void Airfield::tick(std::span<const V3> cars,float dt) {
         float z=Shelf+n.z;
         if (f.climbing) {
             // Over the field the climb picks up the departure at the same place on the runway.
-            if (f.s>c.lift+4000 && f.p.x>LineX+20 && std::abs(f.p.y-Centre)<.1f) {
+            if (f.s>c.lift+4000 && f.p.x>LineX+20 && std::abs(f.p.y-f.aside-Centre)<.1f) {
                 f.s=c.line+f.p.x-LineX;
                 n=c.at(f.s);
             }
@@ -343,15 +381,24 @@ void Airfield::tick(std::span<const V3> cars,float dt) {
             const float profile=joined ? n.z : 0;
             const float slope=joined ? (c.at(f.s+20).z-n.z)/20*f.speed : 0;
             const float height=f.p.z-Shelf;
-            const float want=profile>85 ? slope+.22f*(profile-height) : clamp(.22f*(90-height),-2,9);
+            float want=profile>85 ? slope+.22f*(profile-height) : clamp(.22f*(90-height),-2,9);
+            if (over>0) want=std::max(want,std::min(9.f,.4f*(over-height)));
+            else if (side!=0) want=std::min(want,0.f);
             f.climb=approach(f.climb,want,2.6f*dt);
             z=std::max(Shelf,f.p.z+f.climb*dt);
-            if (profile>85 && std::abs(profile-height)<.12f && std::abs(slope-f.climb)<.1f) f.climbing=false;
+            if (over==0 && side==0 && profile>85 && std::abs(profile-height)<.12f && std::abs(slope-f.climb)<.1f) f.climbing=false;
         }
-        const V3 next{n.p,z};
+        // Step aside smoothly and come back once the guest has passed.
+        const V2 beam=right(n.nose);
+        const float drift=f.aside==0 ? 0.f : dot(f.velocity.xy(),beam);
+        const float slide=side==0 && f.aside==0 ? 0.f : approach(drift,clamp(.3f*(170*side-f.aside),-16,16),4.5f*dt);
+        const float sway=dt>0 ? (slide-drift)/dt : 0;
+        f.aside+=slide*dt;
+        if (side==0 && std::abs(f.aside)<.5f && std::abs(slide)<.5f) f.aside=0;
+        const V3 next{n.p+beam*f.aside,z};
         f.velocity=dt>0 && len2(next.xy()-before)<400 ? (next-f.p)/dt : V3{};
         f.p=next;
-        f.yaw=heading(n.nose);
+        f.yaw=heading(n.nose+beam*(slide/std::max(f.speed,40.f)));
 
         const float height=f.p.z-Shelf;
         const bool up=f.airborne();
@@ -360,7 +407,7 @@ void Airfield::tick(std::span<const V3> cars,float dt) {
         float pitch=up ? path+perf.alpha*lerp(1.f,.42f,smooth(perf.approach,Cruise,f.speed)) : rotating ? radians(5) : 0;
         pitch=std::min(pitch,radians(lerp(5.f,16.f,smooth(1.5f,14,height))));
         f.pitch=damp(f.pitch,pitch,up ? .9f : .8f,dt);
-        const float bank=clamp(std::atan(f.speed*f.speed*n.curve/Gravity),-.66f,.66f)*smooth(20,90,height);
+        const float bank=clamp(std::atan((f.speed*f.speed*n.curve+sway)/Gravity),-.66f,.66f)*smooth(20,90,height);
         f.roll=damp(f.roll,bank,1.2f,dt);
         const bool dirty=!up || height<32 || (f.s>c.lift+4000 && c.touch-f.s<6200 && !f.climbing);
         f.stow=approach(f.stow,dirty ? 0.f : 1.f,dt/7);

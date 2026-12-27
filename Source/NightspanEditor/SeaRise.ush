@@ -1,0 +1,10 @@
+// Lifts the sheet to where physics feels the water. Far away it lies flat and only its normals move.
+float Close = 1.0 - smoothstep(150.0, 235.0, length(Near.xy) * 0.01);
+if (Close <= 0.0) return float3(0, 0, 0);
+float Rise = 0.0;
+for (int i = 0; i < 8; ++i) {
+    float C = cos(dot(Swells[i].xy, Here) + Swells[i].w);
+    Rise += Swells[i].z * Known.y * (C + 0.22 * (2.0 * C * C - 1.0));
+}
+if (Live) Rise += Texture2DSampleLevel(Wake, WakeSampler, Spot + Texel, 0).x;
+return float3(0, 0, Rise * Close * 100.0);

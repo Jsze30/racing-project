@@ -647,6 +647,7 @@ std::vector<Model> Game::opponents(int course,Model model,int skill) const {
 }
 
 void Game::lineUp(Race next,const Spawn& box,bool late) {
+    if (mode()!=Mode::Road) leaveCraft();
     race=std::move(next);
     theirs.reset();
     player.nitro=0; // Whoever joins later starts with nothing as well.

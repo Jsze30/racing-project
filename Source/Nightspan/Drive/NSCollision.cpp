@@ -1,3 +1,4 @@
+#include "NSPark.h"
 #include "NSGame.h"
 #include <span>
 
@@ -290,10 +291,41 @@ static void sweepScenery(Contact& hit, const City& city, const Course* fenced, c
         const V3 center=j.toe+V3{j.direction*(.5f*(start+j.length)),0};
         sweepSolid(hit,body,{center,center,j.direction,j.direction,{.5f*(j.length-start),.5f*j.width},j.rise(j.length)});
     }
+    // The upright faces in a park. Whoever rides on top of a piece or drops off its edge passes its own.
+    const StuntPark* park=stuntParkAt(body.start);
+    const V3 from=park ? body.start-V3{park->center,Shelf} : V3{};
+    if (park) {
+        const ParkLayout& layout=parkLayout(*park);
+        for (const ParkFace& face:layout.faces) {
+            const V2 middle=(face.a+face.b)*.5f,along=face.b-face.a;
+            const float half=.5f*len(along);
+            if (len2(middle-from.xy())>(half+reach)*(half+reach) || from.z+body.height<face.low) continue;
+            if (from.z>=face.high-(flightZ!=0 ? .75f : .24f)) continue; // A short landing still climbs onto it.
+            const V2 off=from.xy()-middle;
+            if (dot(off,face.normal)<.05f) continue; // Behind or above it.
+            if (flightZ!=0 && dot(face.normal,body.velocity)>0) continue;
+            const V2 f=unit(along);
+            const V3 base{park->center+middle-face.normal*.3f,Shelf+face.low};
+            Contact met;
+            sweepSolid(met,body,{base,base,f,f,{half,.3f},face.high-face.low});
+            if (met.time<1 && dot(met.normal,face.normal)<.7f) { // It has no ends. A car that brushes one slides along the face.
+                met={};
+                sweepSolid(met,body,{base,base,f,f,{half+2*reach,.3f},face.high-face.low});
+                if (dot(met.normal,face.normal)<.7f) continue; // Never pushed on into it.
+            }
+            met.rail=true; // As smooth as a guard rail.
+            if (met.precedes(hit)) hit=met;
+        }
+    }
     // Lots belong to their center cell and fixtures to their road span.
     // Include overhangs from adjacent cells, but reject other decks.
+    const bool netted = park && park->edge(from.xy()) > 0;
     auto sweep = [&](const Footprint& bounds) {
         if (bounds.base.z >= body.start.z + body.height || bounds.base.z + bounds.height <= body.start.z) return;
+        if (netted) { // The net catches whoever is inside, before the wall behind it. Only the gate is open.
+            const V2 at = bounds.base.xy() - park->center;
+            if (park->edge(at) < 0 && (at.x < 0 || std::abs(bounds.base.y - park->entrance.y) > StuntPark::EntranceHalfWidth + 6)) return;
+        }
         const V2 extent = bounds.size * .5f;
         const float range = extent.x + extent.y + reach;
         if (len2(bounds.base.xy() - body.start.xy()) > range * range) return;
@@ -658,7 +690,7 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
             if (i == 0 || (a.car && a.ours && (a.touched || a.car->hold < 0))) {
                 if (!a.swept) {
                     a.wall = {};
-                    sweepScenery(a.wall, city, fenced, a, broken, i == 0 && v.freeMotion() ? previous.z : 0.f);
+                    if (i != 0 || !v.onLoop()) sweepScenery(a.wall, city, fenced, a, broken, i == 0 && v.freeMotion() ? previous.z : 0.f);
                     a.swept = true;
                 }
                 if (a.wall.precedes(hit) && open(a, {}, a.wall)) {
@@ -732,7 +764,8 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
     if (v.overboard) return;
     // Dynamics stores vertical motion as deck motion plus suspension travel.
     // Changing the ground reference after a slide must not launch the body.
-    v.p = {player.end.xy(), previous.z};
+    // A landing can bring the ground up by the height of a whole block at once.
+    v.p = {player.end.xy(), std::abs(integratedZ - previous.z) < 1.f ? previous.z : integratedZ};
     if (player.touched) {
         v.yaw = heading(player.last);
         v.yawRate = player.spin;
@@ -745,12 +778,14 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
     }
     if (v.freeMotion() || v.onLoop()) {
         v.p.z=integratedZ;
+        catchNet(v,previous);
         return;
     }
+    catchNet(v,previous);
     followRoad(v.p, v.road, city);
-    const float groundSpeed = (v.p.z - previous.z) / dt;
-    if (player.touched && std::abs(integratedZ - v.p.z) < 1.f) {
-        v.heave += integratedZ - v.p.z;
+    const float groundSpeed = v.velocity.z + (v.p.z - integratedZ) / dt;
+    if (v.p.z != integratedZ) {
+        if (std::abs(integratedZ - v.p.z) < 1.f) v.heave += integratedZ - v.p.z;
         v.heaveRate += v.velocity.z - groundSpeed;
     }
     v.velocity.z = groundSpeed;

@@ -196,12 +196,16 @@ bool supportedSpawn(const Game& game, const Spawn& spawn, const Spec& candidate)
     return sample.road == spawn.road && std::abs(sample.groundZ - spawn.p.z) < .35f;
 }
 
+// The only road there is an aqueduct, far overhead.
+bool byDock(V3 p) {return p.z < 12 && len2((p-GaragePads[DockPad].pad.p).xy()) < 500.f*500.f;}
+
 Spawn safeSpawn(const Game& game, Model model) {
     const City& city = *game.city;
     const Vehicle& v = game.player;
     const Hit here = city.sample(v.p, v.road);
     if (!here.valid()) return game.waypoint(v.p.xy(), game.lastRoad.road);
     if (here.road == city.garage.road) return city.garage;
+    if (here.groundZ-v.p.z > 4 && byDock(v.p)) return GaragePads[DockPad].parked();
     const Road& road = city.roads[here.road];
     const bool forward = road.oneWay || dot(dir(v.yaw), here.tangent.xy()) >= 0;
     const Spec& candidate = spec(model);
@@ -246,7 +250,7 @@ Spawn safeSpawn(const Game& game, Model model) {
 
 void clearMenuInput(Game& game) {
     // The flight guide still needs to know which controller was in use.
-    const bool pausedFlight = game.pilot.active && game.paused();
+    const bool pausedFlight = game.mode()!=Mode::Road && game.paused();
     game.filtered = {.tilt=pausedFlight && game.filtered.tilt, .stick=pausedFlight && game.filtered.stick};
 }
 
@@ -261,10 +265,11 @@ void show(Game& game, Screen next, int focus = 0) {
     game.screen = next;
     game.selection = focus;
     game.binding = false;
-    game.planeTab = game.canFly();
     if (next == Screen::Garage) {
-        if (game.pilot.active) game.planeIndex=int(game.pilot.plane.craft)-int(skyport::Craft::F22);
-        game.previewFinish=game.planeTab ? game.liveries[game.planeIndex] : game.finishes[focus];
+        game.tab = game.offers();
+        const int mode = int(game.tab);
+        game.craftIndex[mode] = game.craft(game.tab);
+        game.previewFinish = mode ? game.liveries[mode][game.craftIndex[mode]] : game.finishes[focus];
     }
     game.resetTime = 0;
     game.directionHold = 0;
@@ -391,7 +396,7 @@ std::vector<V3> Game::cars() const {
 }
 
 void Game::flyPlanes(float dt) {
-    airfield.tick(cars(),dt);
+    airfield.tick(cars(),dt,pilot.active && !pilot.grounded ? &pilot.plane : nullptr);
     airfield.solids(player.p,traffic.movers);
 }
 
@@ -603,8 +608,11 @@ void Game::notify(std::string text) {
 }
 
 void Game::setVehicle(Model model, Spawn spawn) {
+    // The way back to a plane's or boat's pad ends with it.
+    if (mode()!=Mode::Road && nav.pin.name==GaragePads[homePad(mode())].name) nav={};
     pilot={};
-    departingHangar=false;
+    skipper={};
+    departing=false;
     breakTireMarks();
     if (len2(player.p-spawn.p)>150.f*150.f || std::abs(player.p.z-spawn.p.z)>18.f) {
         traffic.populateNearby=true;
@@ -633,17 +641,13 @@ void Game::setVehicle(Model model, Spawn spawn) {
     }
 }
 
-// Hangar 3 has a separate aircraft bay, marked by the compass rose around the main wheels.
-static bool inAircraftBay(const Airfield::Flight& plane) {
-    const V3 at=plane.p-skyport::ShowFloor;
-    return std::abs(at.z)<2 && len2(at.xy())<18.f*18.f;
-}
-
 int Game::nearbyGarage() const {
     constexpr float speedLimit=3.f;
     if (race.active) return -1;
-    if (pilot.active)
-        return pilot.grounded && pilot.impact<=0 && pilot.plane.speed<=speedLimit && inAircraftBay(pilot.plane) ? HangarPad : -1;
+    if (const Mode now=mode(); now!=Mode::Road) {
+        const bool settled=now==Mode::Plane ? pilot.grounded && pilot.impact<=0 : !skipper.boat.capsized;
+        return settled && len2(player.velocity.xy())<=speedLimit*speedLimit && craftPad(now).holds(player.p,craftSize(now)) ? homePad(now) : -1;
+    }
     if (player.freeMotion() || player.overboard || len2(player.velocity.xy())>speedLimit*speedLimit) return -1;
     for (int i=0;i<int(GaragePads.size());++i) {
         const V2 at=GaragePads[i].local(player.p.xy());
@@ -659,8 +663,8 @@ int Game::mapGarage() const {
 }
 
 void Game::park() {
-    if (pilot.active) {
-        if (nearbyGarage()==HangarPad) parkPlane(pilot.plane.craft,pilot.plane.livery);
+    if (mode()!=Mode::Road) {
+        if (nearbyGarage()>=0) parkCraft();
         return;
     }
     const auto around=std::ranges::find_if(GaragePads,[&](const Garage& g) {return g.inside(player.p);});
@@ -863,6 +867,32 @@ static bool standsSafely(const Game& game, const Spawn& spawn) {
     return stable;
 }
 
+// In a stunt park a car is put back where it was: the nearest level spot, facing a way that is free.
+static Spawn parkSpawn(const Game& game) {
+    const V3 p=game.player.body().origin;
+    const StuntPark* park=stuntParkAt(p);
+    if (!park) return {};
+    const V2 local=p.xy()-park->center;
+    for (float out=0;out<=80;out+=4) for (int side=0;side<(out>0 ? 12 : 1);++side) {
+        const V2 q=local+dir(game.player.yaw+Tau*side/12)*out;
+        if (park->edge(q)<6) continue;
+        V2 slope;
+        const float z=park->rise(q,&slope,std::max(1.f,p.z-Shelf));
+        if (len(slope)>.1f) continue;
+        for (int turn=0;turn<12;++turn) {
+            const float yaw=wrapAngle(game.player.yaw+Tau/12*float(turn%2 ? -(turn+1)/2 : turn/2));
+            bool clear=true;
+            for (float ahead:{4.f,9.f,15.f,22.f,30.f}) {
+                const V2 next=q+dir(yaw)*ahead;
+                clear&=park->edge(next)>6 && std::abs(park->rise(next,nullptr,z+1)-z)<.3f;
+            }
+            const Spawn spawn{{park->center+q,Shelf+z},yaw,park->road};
+            if (clear && standsSafely(game,spawn)) return spawn;
+        }
+    }
+    return {};
+}
+
 void Game::swapVehicle(Model model) {
     const Hit here = city->sample(player.p, player.road);
     const Spawn place{{player.p.xy(), city->driveHeight(player.p, here)}, player.yaw, here.road};
@@ -875,7 +905,14 @@ static void recoverUpright(Game& game) {
     // A tumble can end several lanes away from the last saved checkpoint.
     // Use the ground reference rather than the height of the rolling body.
     const Spawn saved = game.lastRoad;
-    Spawn spawn;
+    Spawn spawn = parkSpawn(game);
+    if (spawn.road >= 0) {
+        game.setVehicle(game.player.model, spawn);
+        game.previous.damage = game.player.damage = damage;
+        game.lastRoad = saved;
+        game.notify("Wheels down");
+        return;
+    }
     for (const Spawn& origin : {Spawn{game.player.p, game.player.yaw, game.player.road},
                                 Spawn{game.previous.p, game.previous.yaw, game.previous.road}, saved}) {
         // Bound coordinates before the spatial index converts them to integers.
@@ -915,6 +952,10 @@ const Vehicle* Game::friendCar(int seat) const {
     return other.person() ? &other.car : nullptr;
 }
 
+V3 Game::friendGoal(int seat) const {
+    return mode()==Mode::Road ? friendCar(seat)->p : sightOf(room.slot(seat)).first;
+}
+
 std::string_view Game::travelBlock(int seat) const {
     if (!showQuickTP() || !room.member(seat) || seat==room.self) return "Unavailable";
     if (room.ping[seat]==Room::Silent) return "Reconnecting";
@@ -924,6 +965,7 @@ std::string_view Game::travelBlock(int seat) const {
     if (!car || room.entered!=room.session) return "Connecting";
     const auto& feed=race.rivals[room.slot(seat)].feed;
     if (feed.time<0 || room.time>feed.until) return "Reconnecting";
+    if (feed.away) return len2(car->p-GaragePads[DockPad].pad.p)<100.f*100.f ? "On the water" : "Flying";
     if (feed.menu) return "In menu";
     if (!validPose(*car) || car->overboard || car->tumbling || car->freeMotion() || car->onLoop()) return "Unsafe";
     return {};
@@ -949,8 +991,8 @@ std::vector<int> Game::pauseRows() const {
 void Game::followFriends() {
     for (Destination* pin : {&mapPin, &nav.pin}) {
         if (pin->seat < 0) continue;
-        if (const Vehicle* car = friendCar(pin->seat)) {
-            pin->p = car->p;
+        if (friendCar(pin->seat)) {
+            pin->p = friendGoal(pin->seat);
             pin->name = room.name(pin->seat);
             continue;
         }
@@ -1048,7 +1090,8 @@ static void closeQuickTP(Game& game) {
 
 void Game::recover() {
     if (race.active) {raceRecover();return;}
-    setVehicle(player.model, safeSpawn(*this, player.model));
+    const Spawn park = parkSpawn(*this);
+    setVehicle(player.model, park.road >= 0 ? park : safeSpawn(*this, player.model));
     needResetRelease = true;
     notify("Recovered and repaired");
 }
@@ -1214,10 +1257,12 @@ void Game::frame(float delta, Controls raw) {
     if (race.active && race.event) handling = race.rules;
     advance(delta, raw);
     handling = mine;
-    // A burst of thrust followed by braking can leave the jet inside the same bay.
-    if (departingHangar && !inAircraftBay(pilot.plane)) departingHangar=false;
+    // A burst of thrust followed by braking can leave it on the same pad.
+    if (departing && (mode()==Mode::Road || !craftPad(mode()).holds(player.p,craftSize(mode())))) departing=false;
     // Only hands that drive with a controller feel the road.
-    if (paused() || pilot.active || !raw.pad || raw.tilt || raw.stick || player.overboard || (race.active && race.elapsed < race.launch())) vibration.now = {};
+    if (skipper.active) vibration.feel(skipper.boat);
+    if (pilot.active) vibration.feel(pilot);
+    if (paused() || !raw.pad || raw.tilt || raw.stick || player.overboard || (race.active && race.elapsed < race.launch())) vibration.now = {};
     // What is chosen, typed or waited for on a page goes with it, also when a race begins underneath.
     if (theirs && screen != Screen::Race && screen != Screen::Phone) theirs.reset();
     if (screen != Screen::Room && screen != Screen::Phone) nameEntry.reset();
@@ -1233,6 +1278,12 @@ void Game::turnPreview(const Controls& input, float dt) {
         const float width=720.f*aspect;
         const float previewAspect=std::max(.95f,(width-panelEdge(width)-24.f)/720.f);
         previewRig.followPlane(visiblePlane(),*city,input,photoView() ? Screen::Photo : screen,view,dt,previewAspect);
+        return;
+    }
+    if (showBoat()) {
+        const float width=720.f*aspect;
+        previewRig.followBoat(visibleBoat(),*city,sea,input,photoView() ? Screen::Photo : screen,view,dt,
+                              std::max(.95f,(width-panelEdge(width)-24.f)/720.f));
         return;
     }
     previewRig.headroom = setup() && !page().tag() ? .30f : .95f; // Below the course.
@@ -1270,6 +1321,13 @@ void Game::advance(float delta, Controls raw) {
         seconds += FixedDt;
         const bool brakeTap=transmitter.takeBrakeTap();
         weather.tick(FixedDt);
+        sea.tick(seconds+room.ahead,weather.cloud,weather.rain,FixedDt);
+        // Whoever fell in during the last step leaves rings and foam.
+        const auto fell=[&](const Vehicle& car) {
+            if (car.waterTime==0) sea.splash(car.splashOrigin,std::min(9.f,.35f*len(car.entryVelocity)+2),.32f*spec(car.model).length);
+        };
+        fell(player);
+        for (const auto& rival:race.rivals) if (rival.here) fell(rival.car);
         flyPlanes(FixedDt);
         moveDoors(FixedDt);
         if (!timeFixed) {
@@ -1277,6 +1335,10 @@ void Game::advance(float delta, Controls raw) {
             if (localSeconds >= 86400) localSeconds -= 86400;
         }
         if (room.together()) roomStep();
+        if (mode()!=Mode::Road && paused()) {
+            craftIdle();
+            continue;
+        }
         if (pilot.active) {
             Controls demand=raw;
             demand.handbrake|=brakeTap;
@@ -1287,6 +1349,14 @@ void Game::advance(float delta, Controls raw) {
                 transmitter.drive(*this,demand,false,0);
                 if (raw.stick) raw.throttle=0; // Remaining ticks share this frame's sample, including held Recover.
             }
+            craftGuide();
+            continue;
+        }
+        if (skipper.active) {
+            Controls demand=raw;
+            demand.handbrake|=brakeTap;
+            boatStep(demand,FixedDt);
+            craftGuide();
             continue;
         }
         if (race.active) {
@@ -1414,8 +1484,9 @@ void Game::advance(float delta, Controls raw) {
             }
             if (player.waterTime>=(race.active || raw.reset ? 1.f : Sinking)-1.e-5f || player.heave < -1.55f) {
                 if (race.active) {raceRecover();return;}
-                setVehicle(player.model, findSpawn(*this, lastRoad.p.xy(), lastRoad.road, true));
-                notify("Back on " + city->roads[player.road].name);
+                const bool dock = byDock(player.p);
+                setVehicle(player.model, dock ? GaragePads[DockPad].parked() : findSpawn(*this, lastRoad.p.xy(), lastRoad.road, true));
+                notify("Back on " + (dock ? "the quay" : city->roads[player.road].name));
                 return;
             }
         }
@@ -1516,11 +1587,10 @@ int Game::mapPark() const {
 void Game::pinEvent(Action kind, int index) {
     if (!inMap()) return;
     if (kind==Action::MapFriend) {
-        const Vehicle* car = friendCar(index);
-        if (!car) return;
+        if (!friendCar(index)) return;
         mapLevels.clear();
-        mapPin = {room.name(index),car->p,index};
-        mapCursor = car->p.xy();
+        mapPin = {room.name(index),friendGoal(index),index};
+        mapCursor = mapPin.p.xy();
         selection = Navigation::Custom;
         mapMoved = true;
         return;
@@ -1529,10 +1599,11 @@ void Game::pinEvent(Action kind, int index) {
         const Garage& garage = GaragePads[index];
         mapLevels.assign(1,garage.parked());
         selectLevel(0);
-        // Road directions lead to the street. A pilot aims for the aircraft bay.
-        const V3 street=index==HangarPad ? skyport::placed(1450,4035,6) : garage.pad.p;
-        mapPin = {std::string(garage.name),pilot.active && index==HangarPad ? skyport::ShowFloor : city->sample(street,garage.pad.road).p};
-        mapCursor = garage.pad.p.xy();
+        // Road directions lead to the street. Planes and boats head for their own pad there.
+        const bool home=index==homePad(mode());
+        const V3 street=index==HangarPad ? skyport::placed(1450,4035,6) : index==DockPad ? V3{-900,1100,6} : garage.pad.p;
+        mapPin = {std::string(garage.name),home ? craftPad(mode()).p : city->sample(street,garage.pad.road).p};
+        mapCursor = (home ? mapPin.p : garage.pad.p).xy();
         return;
     }
     const auto pin = [&](Spawn spot, std::string_view name, V2 marker) {
@@ -1605,26 +1676,37 @@ bool Game::garageIncludes(const Spec& vehicle) const {
 void Game::filterGarage(Action command,int index) {
     if (screen!=Screen::Garage) return;
     if (command==Action::NextType) {
-        if (planeMenu()) command=Action::Cars;
-        else if (spec(Model(selection)).bike) command=canFly() ? Action::Planes : Action::Cars;
+        if (craftMenu()!=Mode::Road) command=Action::Cars;
+        else if (spec(Model(selection)).bike) command=offers()!=Mode::Road ? Action::Craft : Action::Cars;
         else command=Action::Bikes;
     }
-    if (command==Action::Planes) {
-        if (!canFly() || planeTab) return;
-        planeTab=true;
-        previewFinish=liveries[planeIndex];
+    if (command==Action::Craft) {
+        const Mode offer=offers();
+        if (offer==Mode::Road || tab==offer) return;
+        tab=offer;
+        previewFinish=liveries[int(tab)][craftIndex[int(tab)]];
         previewRig={};
         turnPreview({},0);
         return;
     }
-    if (planeTab) {
-        if ((command==Action::Prev || command==Action::Next) && canFly()) {
-            const int step=command==Action::Next ? 1 : -1;
-            select((planeIndex+skyport::PlaneCount+step)%skyport::PlaneCount);
+    if (tab!=Mode::Road) {
+        const Mode craft=craftMenu();
+        if (craft!=Mode::Road && command!=Action::Bikes && command!=Action::Cars) {
+            // One long list, sorted by class. The class keys skip to the first of the next one.
+            const int count=craftCount(craft),now=craftIndex[int(craft)];
+            const int step=command==Action::Prev || command==Action::PrevClass ? -1 : 1;
+            const auto kind=[&](int i) {return listing(craft,(i+count)%count).kind;};
+            if (command==Action::Prev || command==Action::Next) select((now+count+step)%count);
+            else if (command==Action::PrevClass || command==Action::NextClass) {
+                int to=now;
+                while (to-now<count && now-to<count && kind(to)==kind(now)) to+=step;
+                if (step<0) while (kind(to-1)==kind(to) && now-to<count) --to;
+                select((to+count)%count);
+            }
             return;
         }
         if (command!=Action::Bikes && command!=Action::Cars) return;
-        planeTab=false;
+        tab=Mode::Road;
         previewFinish=finishes[selection];
         previewRig={};
         turnPreview({},0);
@@ -1664,10 +1746,10 @@ void Game::select(int index) {
         selection=index;
         return;
     }
-    if (planeMenu()) {
-        if (index>=0 && index<skyport::PlaneCount && planeIndex!=index) {
-            planeIndex=index;
-            previewFinish=liveries[index];
+    if (const int craft=int(craftMenu())) {
+        if (index>=0 && index<craftCount(Mode(craft)) && craftIndex[craft]!=index) {
+            craftIndex[craft]=index;
+            previewFinish=liveries[craft][index];
         }
         return;
     }
@@ -1759,7 +1841,7 @@ void press(Game& game,const Canvas& seen,const Canvas::Button& button,float plac
         game.filterGarage(command,button.index);
     } else if (command==Action::Paint) {
         if (game.screen!=Screen::Garage && game.screen!=Screen::Race) return;
-        if (button.index<0 || button.index>=(game.planeMenu() ? LiveryCount : FinishCount)) return;
+        if (button.index<0 || button.index>=(game.craftMenu()!=Mode::Road ? LiveryCount : FinishCount)) return;
         (game.screen==Screen::Garage ? game.previewFinish : game.joining() ? game.theirs->paint : game.race.paint)=button.index;
     } else if (mapEvent(command)) {
         game.pinEvent(command,button.index);
@@ -1950,8 +2032,7 @@ void Game::action(Action command,const Controls* pedals) {
         else if (command==Action::ExitRace && race.active) exitRace();
         return;
     }
-    if (pilot.active && (command==Action::EnterRace || command==Action::EnterChase ||
-                         command==Action::JoinEvent || command==Action::PlayTogether || command==Action::Reverse)) return;
+    if (mode()!=Mode::Road && (command==Action::EnterRace || command==Action::EnterChase || command==Action::Reverse)) return;
     // Pairing is modal. Keep the orbit, map cursor and any open event intact.
     if (screen==Screen::Phone) {
         const bool confirm=command==Action::Confirm;
@@ -1992,7 +2073,10 @@ void Game::action(Action command,const Controls* pedals) {
     if (command==Action::JoinEvent) {
         if (codeEntry || nameEntry) return;
         if (joining()) joinEvent();
-        else if (const auto call=invitation(); call && !call->joined) setUpJoining(*this,*call);
+        else if (const auto call=invitation(); call && !call->joined) {
+            if (mode()!=Mode::Road) leaveCraft();
+            setUpJoining(*this,*call);
+        }
         return;
     }
     if (screen==Screen::Room) {
@@ -2096,7 +2180,7 @@ void Game::action(Action command,const Controls* pedals) {
         return;
     }
     if (command == Action::Repair && (screen == Screen::Drive || screen == Screen::Pause)) {
-        if (pilot.active) return;
+        if (mode()!=Mode::Road) return;
         const bool damaged = player.damage.revision != 0;
         if (screen == Screen::Pause) show(*this,Screen::Drive);
         bool syncPose = false;
@@ -2146,7 +2230,7 @@ void Game::action(Action command,const Controls* pedals) {
                 action(Action::ClearRoute);
                 return;
             }
-            if (pilot.active) {
+            if (mode()!=Mode::Road) {
                 nav={};
                 nav.destination=selection;
                 if (movingPin()) nav.pin=mapPin;
@@ -2182,13 +2266,19 @@ void Game::action(Action command,const Controls* pedals) {
         if (command == Action::Teleport) {
             if (mapFriend()>=0) return teleportToFriend(*this,mapFriend());
             if (const int course = mapRace(); course >= 0 && !race.active) {
-                if (pilot.active) leaveFlight();
+                if (mode()!=Mode::Road) leaveCraft();
                 setUp(*this, Race::Mode::Circuit, course, true);
                 return;
             }
             if (!mapGoal()) pinAt(mapCenter);
             const auto* stop = mapGoal();
             if (!stop) return;
+            if (const int pad=mapGarage(); pad>=0 && pad==homePad(mode())) {
+                if (nav.destination==Navigation::Custom && nav.pin.name==mapPin.name) nav={};
+                parkCraft();
+                show(*this,Screen::Drive);
+                return;
+            }
             const Jump* jump=mapJump();
             const int park=mapPark();
             if (jump || park>=0) {
@@ -2286,7 +2376,7 @@ void Game::action(Action command,const Controls* pedals) {
         }
         return;
     }
-    if (screen==Screen::Garage && (command==Action::Cars || command==Action::Bikes || command==Action::Planes ||
+    if (screen==Screen::Garage && (command==Action::Cars || command==Action::Bikes || command==Action::Craft ||
                                   command==Action::NextType || command==Action::PrevClass || command==Action::NextClass)) {
         filterGarage(command);
         return;
@@ -2300,7 +2390,7 @@ void Game::action(Action command,const Controls* pedals) {
     if (command == Action::Left || command == Action::Right) {
         if (screen == Screen::Garage) {
             const int step = command == Action::Right ? 1 : -1;
-            const int colors=planeMenu() ? LiveryCount : FinishCount;
+            const int colors=craftMenu()!=Mode::Road ? LiveryCount : FinishCount;
             previewFinish = (previewFinish + step + colors) % colors;
             return;
         }
@@ -2339,7 +2429,7 @@ void Game::action(Action command,const Controls* pedals) {
             show(*this, Screen::Garage, int(player.model));
             return;
         }
-        const bool findHangar=pilot.active && mapGarage()<0;
+        const bool findHome=mode()!=Mode::Road && mapGarage()<0;
         if (!inMap()) action(Action::Atlas);
         // The nearest one, and with one selected the next nearest.
         const auto distance = [&](int i) {return len2(GaragePads[i].pad.p.xy()-player.p.xy());};
@@ -2349,7 +2439,7 @@ void Game::action(Action command,const Controls* pedals) {
             if (distance(i) < distance(nearest)) nearest = i;
             if (distance(i) > beyond && (next < 0 || distance(i) < distance(next))) next = i;
         }
-        pinEvent(Action::MapGarage, findHangar ? HangarPad : next >= 0 ? next : nearest);
+        pinEvent(Action::MapGarage, findHome ? homePad(mode()) : next >= 0 ? next : nearest);
         if (mapZoom > 1) panMap(mapCursor);
         else mapMoved = false;
         return;
@@ -2385,9 +2475,11 @@ void Game::action(Action command,const Controls* pedals) {
     }
     if (!paused()) {
         if (command == Action::Camera) {
-            View& chosen=pilot.active ? lastView : view;
+            View& chosen=mode()!=Mode::Road ? lastView : view;
             chosen = View((int(chosen) + 1) % 3);
             rig.cut = true;
+        } else if (mode()!=Mode::Road) {
+            return;
         } else if (command == Action::Reverse) {
             // The pedal dead zones have already been applied. At a stop the
             // driver can press the brake and change direction in one frame.
@@ -2410,7 +2502,7 @@ void Game::action(Action command,const Controls* pedals) {
         return;
     }
     if (command == Action::Prev || command == Action::Next) {
-        if (planeMenu()) return filterGarage(command);
+        if (craftMenu()!=Mode::Road) return filterGarage(command);
         const int step = command == Action::Next ? 1 : -1;
         if (screen==Screen::Pause) {
             const auto rows=pauseRows();
@@ -2439,9 +2531,9 @@ void Game::action(Action command,const Controls* pedals) {
             case 4: action(Action::Hud); break;
             case 5: action(Action::Time); break;
             case 6:
-                if (pilot.active) {
-                    if (nearbyGarage()!=HangarPad) return;
-                    leaveFlight();
+                if (mode()!=Mode::Road) {
+                    if (nearbyGarage()<0) return;
+                    leaveCraft();
                     show(*this,Screen::Drive);
                 } else action(Action::Repair);
                 break;
@@ -2455,18 +2547,18 @@ void Game::action(Action command,const Controls* pedals) {
             case PauseRows-1: requestQuit = true; break;
         }
     } else if (screen == Screen::Garage) {
-        if (pilot.active && !canFly()) return action(Action::Back);
-        if (planeTab) {
-            if (!canFly()) return show(*this,Screen::Garage,selection);
-            liveries[planeIndex]=previewFinish;
-            startFlight();
+        if (mode()!=Mode::Road && offers()==Mode::Road) return action(Action::Back);
+        if (tab!=Mode::Road) {
+            if (craftMenu()==Mode::Road) return show(*this,Screen::Garage,selection);
+            liveries[int(tab)][craftIndex[int(tab)]]=previewFinish;
+            startCraft();
             show(*this,Screen::Drive);
             return;
         }
         const Model model = Model(selection);
         finishes[selection] = previewFinish;
         ownModel = model;
-        if (pilot.active) leaveFlight();
+        if (mode()!=Mode::Road) leaveCraft();
         else if (model != player.model) {
             noticeTime = 0;
             swapVehicle(model);
@@ -2679,6 +2771,22 @@ Vehicle Game::visibleRival(int index)const {
     return interpolateCar(r.previous,r.car,sat(float(accumulator/FixedDt)));
 }
 
+std::pair<V3,V3> Game::sightOf(int index) const {
+    const Race::Rival& r=race.rivals[index];
+    const float f=sat(float(accumulator/FixedDt));
+    if (r.out()==Mode::Plane) {
+        const auto plane=r.pilot.shown(f);
+        return {plane.p,plane.p+Up*(skyport::airframe(plane.craft).height+.6f)};
+    }
+    if (r.out()==Mode::Boat) {
+        const auto boat=r.skipper.shown(f);
+        return {boat.p,boat.p+Up*(hullOf(boat.vessel).height+.6f)};
+    }
+    const Vehicle car=visibleRival(index);
+    const Spec& shape=spec(car.model);
+    return {car.p,car.body().point({0,0,(shape.bike ? shape.eye.z+.16f : shape.height)+.25f})};
+}
+
 Traffic Game::visibleTraffic() const {
     Traffic shown=traffic;
     const float f=sat(float(accumulator/FixedDt));
@@ -2694,18 +2802,8 @@ Traffic Game::visibleTraffic() const {
     return shown;
 }
 
-Airfield::Flight Game::visiblePlane() const {
-    if (planeMenu()) {
-        Airfield::Flight parked;
-        parked.craft=planeChoice();
-        parked.livery=previewFinish;
-        parked.p=skyport::ShowFloor;
-        parked.yaw=.5f*Pi;
-        return parked;
-    }
-    const float f=sat(float(accumulator/FixedDt));
-    const auto& last=pilot.last;
-    Airfield::Flight now=pilot.plane;
+Airfield::Flight Airfield::Pilot::shown(float f) const {
+    Flight now=plane;
     const V3 angles=interpolateRotation(last.frame(),now.frame(),f);
     now.yaw=angles.x;
     now.pitch=angles.y;
@@ -2713,10 +2811,63 @@ Airfield::Flight Game::visiblePlane() const {
     now.p=lerp(last.p,now.p,f);
     now.stow=lerp(last.stow,now.stow,f);
     now.power=lerp(last.power,now.power,f);
+    now.tilt=lerp(last.tilt,now.tilt,f);
+    now.spin=last.spin+wrapAngle(now.spin-last.spin)*f;
+    for (auto part : {&Surfaces::elevator,&Surfaces::aileron,&Surfaces::rudder,&Surfaces::flap,&Surfaces::brake})
+        now.surfaces.*part=lerp(last.surfaces.*part,now.surfaces.*part,f);
     return now;
 }
 
+Boat Skipper::shown(float f) const {
+    Boat now=boat;
+    const V3 angles=interpolateRotation(last.frame(),now.frame(),f);
+    now.yaw=angles.x;
+    now.pitch=angles.y;
+    now.roll=angles.z;
+    now.p=lerp(last.p,now.p,f);
+    now.power=lerp(last.power,now.power,f);
+    now.rudder=lerp(last.rudder,now.rudder,f);
+    now.rise=lerp(last.rise,now.rise,f);
+    now.shaft=interpolateAngle(last.shaft,now.shaft,f);
+    return now;
+}
+
+Airfield::Flight Game::visiblePlane() const {
+    if (planeMenu()) {
+        Airfield::Flight parked;
+        parked.craft=planeChoice();
+        parked.livery=previewFinish;
+        parked.p=skyport::ShowFloor;
+        // The long ones stand with their middle in the middle of the bay.
+        const auto& size=skyport::airframe(parked.craft);
+        if (std::max(.5f*(size.nose+size.tail),size.halfSpan)>14) parked.p.y-=.5f*(size.nose-size.tail);
+        parked.yaw=.5f*Pi;
+        return parked;
+    }
+    return pilot.shown(sat(float(accumulator/FixedDt)));
+}
+
+Boat Game::visibleBoat() const {
+    if (craftMenu()==Mode::Boat) {
+        const CraftPad pad=craftPad(Mode::Boat);
+        return {.vessel=Vessel(craftIndex[int(Mode::Boat)]),.livery=previewFinish,.p={pad.p.xy(),sea.at(pad.p.xy()).z},.yaw=pad.yaw};
+    }
+    return skipper.shown(sat(float(accumulator/FixedDt)));
+}
+
 Vehicle Game::visible() const {
+    if (showBoat()) {
+        const auto boat=visibleBoat();
+        Vehicle focus{};
+        focus.model=player.model;
+        focus.p=boat.p;
+        focus.velocity=boat.velocity;
+        focus.yaw=boat.yaw;
+        focus.pitch=boat.pitch;
+        focus.roll=boat.roll;
+        focus.road=player.road;
+        return focus;
+    }
     if (showPlane()) {
         const auto plane=visiblePlane();
         Vehicle focus{};
@@ -2730,7 +2881,7 @@ Vehicle Game::visible() const {
         return focus;
     }
     const Model shown = screen == Screen::Garage ? Model(selection) : setup() ? page().choice : player.model;
-    if (pilot.active && screen==Screen::Garage) return spawnVehicle(shown,GaragePads[HangarPad].parked());
+    if (mode()!=Mode::Road && screen==Screen::Garage) return spawnVehicle(shown,GaragePads[homePad(mode())].parked());
     // An event begins with a whole car.
     if (setup() || shown != player.model) {
         Vehicle preview = spawnVehicle(shown, {player.p, player.yaw, player.road});
@@ -2789,7 +2940,7 @@ Lens Game::camera() const {
     Lens lens = rig.lens;
     const float f = sat(float(accumulator / FixedDt));
     lens.p = lerp(lastLens.p, lens.p, f);
-    if (pilot.active || player.onLoop() || previous.onLoop()) {
+    if (mode()!=Mode::Road || player.onLoop() || previous.onLoop()) {
         const V3 angles=interpolateRotation(pose({},lastLens.yaw,lastLens.pitch,lastLens.roll),
                                             pose({},lens.yaw,lens.pitch,lens.roll),f);
         lens.yaw=angles.x;

@@ -3,7 +3,7 @@
 [![Drive through Port Sable in Nightspan](Site/poster.jpg)](https://racing-project-gamma.vercel.app/)
 
 Nightspan is an open-world driving game for Apple silicon Macs, to play alone or [with up to seven friends](#play-together).
-Drive 30 cars and 26 motorcycles in [Port Sable, 2096](docs/design/port-sable.md), or [fly seven jets](#flying) in solo free drive.
+Drive 30 cars and 26 motorcycles through [Port Sable, 2096](docs/design/port-sable.md), take off in [26 planes](#flying) or head out on the water in [26 boats](#boats).
 Explore ten districts and about 168 miles of roads, from Bay Tunnel to Beacon Line, 673 feet above the harbor.
 
 **[Download for Mac](https://github.com/Jsze30/racing-project/releases/latest/download/Nightspan-Mac.dmg)** · Apple silicon · macOS 14 or later.
@@ -14,7 +14,7 @@ See the [release notes](https://github.com/Jsze30/racing-project/releases/latest
 When a newer version is out, the game tells you once and adds **Update available** to the pause menu, which downloads it.
 To change the game yourself, [build from source](#build-for-mac).
 
-[Watch gameplay](https://racing-project-gamma.vercel.app/) · [First drive](#first-drive) · [Time and weather](#time-and-weather) · [Controls](#controls)
+[Watch gameplay](https://racing-project-gamma.vercel.app/) · [First drive](#first-drive) · [Flying](#flying) · [Boats](#boats) · [Stunt parks](#stunt-parks) · [Controls](#controls)
 
 ## First drive
 
@@ -142,19 +142,22 @@ It is always race weekend there: fans camp along the shore and inside the oval, 
 
 ## Flying
 
-You can choose a jet only at **Hangar 3** in solo free drive.
+Choose one of 26 planes at **Hangar 3**, on your own or in a room with friends.
 Open the [City atlas](#city-atlas) with **M** or **D-pad right** and select the cyan airplane at Skyport.
 Press **Space**, **X** on Xbox or **Square** on PlayStation to travel there, or double-click the airplane.
-In a car or on a bike, stop on the yellow pad and press **Space**, **A** or **Cross** to open **Planes**.
-The number keys **1 to 7** also open the hangar and select a jet directly.
-Browse with **W / S** and try the five liveries with **Q / E**.
-Press **Space**, **A** on Xbox or **Cross** on PlayStation to confirm **Fly** and start inside Hangar 3.
+In a car or on a bike, stop on the yellow pad and press **Space**, **A** or **Cross**.
+The garage opens on **Planes**.
+Browse with **W / S**, skip to the next type with **A / D** or the controller bumpers and try the five liveries with **Q / E**.
+The number keys **1 to 9** select the first nine planes.
+The menu shows each plane's size, top speed, takeoff speed and roll rate.
+Press **Space**, **A** or **Cross** to confirm **Fly**.
 
-Release the confirm button, then hold **Space** or the right trigger to taxi straight out.
+You start outside the hangar on a large yellow pad marked with an airplane, made to the size of your plane.
+It points along runway 3, so you can take off straight from the pad.
+Release the confirm button, then hold **Space** or the right trigger.
 On a controller, squeeze the right trigger farther for more thrust.
-Power is limited until the tail clears the door.
-Accelerate straight ahead to the **Takeoff** speed shown beside the gear indicator.
-The jet stays on the ground until you pull up.
+Accelerate to the **Takeoff** speed shown beside the gear indicator.
+The plane stays on the ground until you pull up.
 Keep holding **Space** and add **W**, or hold the right trigger and pull back on the left stick.
 Release **W** or center the stick to level out.
 Releasing **Space** or the trigger brings the engine back to idle.
@@ -167,38 +170,154 @@ Releasing **Space** or the trigger brings the engine back to idle.
 | Pitch up / down | W / S | Left stick back / forward | Left stick back / forward |
 | Yaw left / right | Q / E | LB / RB | L1 / R1 |
 | Chase, cockpit or nose camera | C | Y | Triangle |
-| Reset jet in hangar | Hold Backspace for 1 second | Hold D-pad left for 1 second | Hold D-pad left for 1 second |
+| Reset plane on its pad | Hold Backspace for 1 second | Hold D-pad left for 1 second | Hold D-pad left for 1 second |
 | Find or open Hangar 3 | G | D-pad up | D-pad up |
 
 Both **A / D** and **Q / E** steer on the ground.
-In the air, **A / D** bank the jet and **Q / E** point the nose left or right.
+In the air, **A / D** bank the plane and **Q / E** point the nose left or right.
+Bank and yaw to the same side to roll all the way round.
+Pull up and brake together for a tighter turn that costs speed.
+With enough speed and height, keep pulling up to fly a loop.
 If you see **Level wings**, ease out of the turn to avoid losing height.
 Braking overrides thrust immediately and applies the wheel brakes on the ground or the airbrake in flight.
 Flight controls leave your saved road bindings unchanged.
-On a [RadioMaster Pocket](docs/radiomaster.md#mode-2-sticks), pull back on the right stick to lift off and hold **SE** to brake.
+You can also fly with a [phone](#phone-controller) or a [RadioMaster Pocket](#rc-transmitter).
 
-The arrow by the gear indicator points to a runway.
+The **Harrow** and **Corona** take off vertically.
+Hold **W** or pull back on the stick to lift off, and hold **Space** or the right trigger to fly ahead.
+While hovering, **A / D** turn, **Q / E** or the bumpers slide sideways and **S** sinks.
+Let go to stay in place.
+At speed they fly like the others, and they hover again when you slow down.
+
+The **DHC-2 Beaver** and **Petrel** can also land on open water and take off from it.
+
+The arrow by the gear indicator points to a runway, or to the pad in the Harrow and Corona.
 Line up with the runway, level the wings and begin a gentle descent.
 Slow to less than 1.5 times the takeoff speed.
 The gear lowers automatically once you're within about 280 ft of the ground.
 Check that the indicator reads **Gear down** before landing.
+A crash puts your plane back on its pad.
+Airliners make way for you in the air, but in a room only for the host's plane.
 If you cross the flight boundary or fly above 11,811 ft, turn back or descend within five seconds.
 Otherwise the game places you back inside the boundary, flying toward the city.
 
-Away from the jet bay, **G** or **D-pad up** opens the atlas at Hangar 3.
+Away from the pad, **G** or **D-pad up** opens the atlas at Hangar 3.
+Press **Space**, **X** or **Square** there to put your plane back on its pad.
+Traveling anywhere else puts you in your road vehicle at the destination.
 Close the map with **Esc**, **B** on Xbox or **Circle** on PlayStation to resume your flight.
-Confirming travel with **Space**, **X** or **Square** puts you in your road vehicle at the destination.
+You can also land, taxi back onto the pad and stop.
+Then press **G**, **D-pad up**, **Space**, **A** or **Cross** to open the garage.
+Choose **Back** to keep your plane, **Fly** to switch planes, or open **Cars** or **Bikes** and choose **Drive**.
+Your road vehicle starts on the smaller yellow pad.
+**Leave plane** in the pause menu does the same and is available only while you're stopped on the pad.
 
-To open the garage, stop your jet in the marked circle at the center of Hangar 3 and press **G** or **D-pad up**.
-After you taxi out and return, you can also tap **Space**, **A** or **Cross** once stopped.
-Choose **Back** to keep your jet, **Fly** to switch jets or **Drive** to leave in a car or on a bike.
-If you used **Garage** in the pause menu, choose **Back** and then **Resume** to continue.
-**Leave jet** returns you to your road vehicle and is available only while parked in the circle.
+| Type | Planes |
+| --- | --- |
+| Fighters | F-22 Raptor, F-35A Lightning II, F-15 Eagle, F-16 Fighting Falcon, Scythe (N), Sundog (N) |
+| Attack | A-10 Thunderbolt II, Harrow (N) |
+| Flying wings | B-2 Spirit, Nacre (N) |
+| High speed | SR-71 Blackbird, Umbra (N) |
+| Warbirds | P-51D Mustang, F4U Corsair, Shrike (N) |
+| Stunt planes | Extra 330SC, Jester (N) |
+| Racer and ring wing | Wisp (N), Corona (N) |
+| Bush plane and flying boat | DHC-2 Beaver, Petrel (N) |
+| Airliners and private jet | Concorde, 747-400, Solace (N) |
+| Cargo | C-130 Hercules, Cumulus (N) |
 
-The four fighters use the silhouettes and proportions of the [F-22](https://www.af.mil/About-Us/Fact-Sheets/Display/Article/104506/f-22-raptor/), [F-15](https://www.af.mil/About-Us/Fact-Sheets/Display/Article/104501/f-15-eagle/), [F-16](https://www.af.mil/About-Us/Fact-Sheets/Display/Article/104505/f-16-fighting-falcon/) and [F-35A](https://www.af.mil/About-Us/Fact-Sheets/Display/Article/478441/f-35a-lightning-ii-conventional-takeoff-and-landing-variant/).
-Three Nightspan originals explore other shapes inspired by NASA aircraft.
+An **N** marks the 12 Nightspan originals.
+The other 14 are unofficial models of real planes with original geometry.
+The four real fighters use the silhouettes and proportions of the [F-22](https://www.af.mil/About-Us/Fact-Sheets/Display/Article/104506/f-22-raptor/), [F-15](https://www.af.mil/About-Us/Fact-Sheets/Display/Article/104501/f-15-eagle/), [F-16](https://www.af.mil/About-Us/Fact-Sheets/Display/Article/104505/f-16-fighting-falcon/) and [F-35A](https://www.af.mil/About-Us/Fact-Sheets/Display/Article/478441/f-35a-lightning-ii-conventional-takeoff-and-landing-variant/).
+Three of the originals explore other shapes inspired by NASA aircraft.
 Scythe has forward-swept wings like the [X-29](https://www.nasa.gov/aeronautics/nasa-aircraft/x-29-demonstrator/), Nacre has a broad [blended wing](https://www.nasa.gov/gallery/x-48-blended-wing-body/), and Sundog uses a [lifting body](https://www.nasa.gov/aeronautics/nasa-aircraft/hl-10-aircraft/) with a split nose.
 Flight speeds and handling are tuned for Port Sable.
+
+## Boats
+
+Choose one of 26 boats at **West Quay Dock**, on the waterfront off Ferry Street, on your own or in a room with friends.
+Open the [City atlas](#city-atlas) and select the cyan boat.
+Press **Space**, **X** on Xbox or **Square** on PlayStation to travel there, or **F**, **A** or **Cross** for directions.
+The route leaves the end of Ferry Street and follows the open quay to the dock.
+Stop on the yellow pad on the quay and press **Space**, **A** or **Cross**.
+The garage opens on **Boats**.
+Browse with **W / S**, skip to the next class with **A / D** or the controller bumpers and try the five liveries with **Q / E**.
+The number keys **1 to 9** select the first nine boats.
+The menu shows each boat's size, top speed, acceleration and weight.
+Confirm **Launch** to start in the marked berth at the dock, with your bow toward the open water.
+
+| Control | Keyboard | Xbox | PlayStation |
+| --- | --- | --- | --- |
+| Ahead | Hold W | Hold RT | Hold R2 |
+| Brake, then go astern | Hold S | Hold LT | Hold L2 |
+| Steer | A / D | Left stick | Left stick |
+| Slide | Shift | LB | L1 |
+| Nitro | Hold Space | Hold A | Hold Cross |
+| Bow up / down | E / Q | Left stick back / forward in the air | Left stick back / forward in the air |
+| Chase, helm or bow camera | C | Y | Triangle |
+| Reset in clear water | Hold Backspace for 1 second | Hold D-pad left for 1 second | Hold D-pad left for 1 second |
+| Find or open the dock | G | D-pad up | D-pad up |
+
+Fast hulls climb onto the surface as they speed up, and foilers rise clear of it.
+Hold **Shift**, **LB** or **L1** in a turn to let the stern slide.
+On the keyboard, hold **E** to raise the bow for more speed or **Q** to lower it for a tighter turn.
+A full bottle of [nitro](#nitro) burns for about four seconds and refills by itself in about 16.
+At top speed, nitro or a raised bow can flip the Cigarette 515, Mystic C5000 and Unlimited Hydroplane over backward.
+A capsized boat rolls back up by itself after a moment.
+If you're stuck, hold **Backspace** or **D-pad left** for a second to return to clear water.
+
+Waves are calmer in the harbor and higher in the open bay, and they build as clouds and rain move in.
+Your wake and the wakes of ferries are real waves too, so you can jump them.
+Head out of the dock for floating launch ramps and a slalom of ten gates between red and green buoys.
+The first gate starts the clock, from either end, and each gate you miss adds five seconds.
+Pass between the two **SPEED** beacons beyond the first ramps to measure your speed.
+A clean jump of about a second or more earns nitro.
+With **Instruments** on, you see your results, and Nightspan keeps the best slalom time, speed and jump for each boat.
+The mini-map marks the ramps, gates and speed trap while you're in a boat, and so does the [City atlas](#city-atlas) when you zoom in.
+Lit marks show the openings under the low bridges, but a tall boat may not fit.
+If you see **TURN BACK**, head for the city within five seconds or the game puts you back in the bay.
+
+Away from the berth, **G** or **D-pad up** opens the atlas at West Quay Dock.
+Press **Space**, **X** or **Square** there to put your boat back in its berth.
+You can also steer back into the berth and stop.
+Then press **G**, **D-pad up**, **Space**, **A** or **Cross** to open the garage.
+Choose **Back** to keep your boat, **Launch** to switch boats, or open **Cars** or **Bikes** and choose **Drive**.
+Your road vehicle starts on the yellow pad on the quay.
+**Leave boat** in the pause menu does the same and is available only while you're stopped in the berth.
+
+| Class | Boats |
+| --- | --- |
+| Sport | Sea-Doo RXP-X, Midge (N), Zodiac Milpro 470, MasterCraft X24, Boston Whaler 420 |
+| Race | Cigarette 515, Mystic C5000, Unlimited Hydroplane, Selkie (N) |
+| Cruiser | Riva Aquarama, Wally 118, Sable Star (N) |
+| Sail | AC75, Spindrift (N) |
+| Work | Everglades Airboat, Damen ASD 2810, Rimehook Trawler (N), Cormorant (N) |
+| Patrol | Response Boat 45, Constable (N), Elco 80 PT, Griffon 2000TD, Nocturne (N) |
+| Exotic | Ember (N), Lantern Gondola (N), Ion Skimmer (N) |
+
+An **N** marks the 11 Nightspan originals.
+The other 15 are unofficial models of real boats with original geometry.
+
+## Stunt parks
+
+Orange mountains on the [City atlas](#city-atlas) mark two stunt parks open to every car and motorcycle.
+Select a park and press **Space** to travel there or **F** for directions to its entrance.
+Drive in through the gate on the east side.
+A net closes each park at the sides and overhead, so you can't fly out.
+It throws you back in, and you leave by driving out through the gate.
+
+**Breakwater Bowls** off Seawall sends you straight from the gate into a loop.
+A wide deck crosses over Breakwater Avenue and joins the street plaza to the bowls.
+Try the corkscrew, the breaking wave you ride through, container jumps, stepped blocks, a pyramid, rails, a half-pipe and a bowl with three rooms.
+
+**Kiln Jump Yard** off Kiln Coast Road is the bigger park, with longer runs and higher jumps.
+After the loop, clear the long table or take the banked corners to the corkscrew.
+Try the great pyramid, the spiral around the chimney that ends in the air, the terraces, a full pipe, the volcano, a crater, a banked wall and the mega ramp.
+
+Keep your speed up in loops, the corkscrews, the full pipe and on the banked wall, or you fall off.
+In the air above a park, steering turns you a little and shifts your landing.
+Gas lifts the nose and the brake lowers it.
+Land straight on your wheels to earn [nitro](#nitro), and jump through a hoop of light on the way for more.
+With **Instruments** on, each clean jump shows its airtime, distance and height.
+If you roll over or get stuck, hold **Backspace** or **D-pad left** for a second to get back on level ground inside the park.
 
 ## Play together
 
@@ -214,13 +333,18 @@ To join, press **N**, choose **Join a friend**, type or paste the code and choos
 You can type your name or room code without losing your Xbox or PlayStation button prompts.
 If macOS asks about devices on your local network, choose **Allow**.
 
-You all share one city, with the same time, weather, planes, street traffic and people on the sidewalks.
+You all share one city, with the same time, weather, airport traffic, street traffic and people on the sidewalks.
 The host chooses how much traffic there is.
 Everyone has their own color on the road, the mini-map and the atlas.
 An arrow in that color leads to each friend wherever they are and shows how far away they are.
 Press **F** to toggle **Friend arrows**.
 In **Chase**, the runner's tag stays visible with **Instruments** on.
 A dimmed mark means a friend has a menu open, so you can't teleport to them yet.
+You can take a [plane](#flying) or [boat](#boats) in a room as well.
+Friends see you flying past or crossing the bay, and their arrows lead to your plane or boat.
+You pass through each other's planes and boats, but you can feel the wake of a friend's boat.
+You can't teleport to a friend who is flying or on the water.
+On the road, directions to them lead to the pad where their car or bike is waiting.
 Choose a friend on the atlas or under **Play together**, then press **F** for directions that follow them or **Space** to teleport nearby.
 The city doesn't stop when you open a menu.
 
@@ -237,6 +361,8 @@ Only the friends you pick get the invitation.
 In a race, set **Rivals** to **Friends only** to leave out computer racers, or choose a skill level to race against them too.
 **Traffic** controls street cars separately.
 When **Join** appears on the road, tap **Enter**, **A** on Xbox or **Cross** on PlayStation to open the invitation.
+In a plane or boat, press **Enter**, **View** on Xbox or the **Touchpad** on PlayStation instead.
+That puts you back in your road vehicle.
 Pick a vehicle and color, then press the same button again or **Space** to join.
 In a Chase everyone drives the organizer's vehicle and picks their own color.
 Afterwards everyone is back in their own vehicle.
@@ -267,26 +393,20 @@ Press **Esc** to return to driving or **X** to clear the route.
 **Space** teleports you to the selection at rest.
 A small house marks each [road garage](#garage) here and on the mini-map.
 At Skyport, the cyan airplane marks [Hangar 3](#flying) and the house marks **Skyport Garage**.
+The cyan boat marks [West Quay Dock](#boats).
+Press **G** to select the nearest garage, dock or hangar and again for the next one.
+In a plane or boat, **G** selects your own pad first and **Space** puts you back on it.
+Teleporting anywhere else returns you to your car or bike.
+**F** sets a straight course, which the mini-map shows with the distance.
 Orange wedges on both maps point along 14 jumps that send you through the air onto a different road.
 Follow the **RAMP** signs from the street onto the launch lanes.
 Select one and press **Space** to line up on its approach or **F** for directions to the entrance.
 You can still take the ordinary highway ramps near **Mint Flight** and **Station Spur**.
 On jumps, hold the throttle and steer straight through the launch.
-Cars and bikes come down sooner on unassisted street jumps and in both stunt parks.
+Cars and bikes come down sooner on unassisted street jumps and in both [stunt parks](#stunt-parks).
 Powered highway jumps keep their usual arcs.
 Take **Lantern Rise** to merge right onto Outer Quay Rise or **Rivet Drop** to land on Kiln Coast Road.
 After crossing **Tidemark Gap**, brake for the turn onto Tidemark Drive.
-
-Orange mountains mark two stunt parks open to every car and motorcycle.
-Select a park and press **Space** to travel there or **F** for directions to its entrance.
-Look for the signed east gate in each park's tall, lit fence.
-Drive straight in for the loop and its exit jump, then brake before the painted bends.
-
-**Breakwater Bowls** off Seawall has five jumps on two circuits.
-Jump Breakwater Avenue in both directions on the banked circuit, or climb the terraces into the bowl and return over the narrow ledge.
-
-**Kiln Jump Yard** off Kiln Coast Road has nine jumps on five circuits, with a half-pipe, a diagonal switchback and decks at 16 m and 34 m.
-After the loop, turn onto the balance ledge or continue straight and follow the white arrows around the west U-turn.
 
 Where roads overlap, check the road name and elevation and press **L** to cycle through the available levels.
 
@@ -330,11 +450,17 @@ A friend's code can be typed or pasted on the phone.
 The speed makes room for one big button when there is something to start: **Race** on a race pad, **Skip** during the opening shot and after the finish, and **Join** when a friend starts a race or Chase.
 After a break in the Wi-Fi, a call or a reload the same phone gets back in without a new code.
 
-In a [jet](#flying), hold **Gas** to taxi straight out of Hangar 3 and tilt or slide to steer.
-At takeoff speed, hold **Nitro** to pull up at full thrust, even without **Gas**.
-Release both **Gas** and **Nitro** for idle.
-Hold **Handbrake** to lower the nose or **Brake** to cut thrust and slow down.
-Once parked in the marked circle inside Hangar 3, tap **Garage** to change vehicles.
+In a [plane](#flying), **Handbrake** and **Nitro** become **Nose down** and **Nose up**.
+Hold **Gas** and tilt or slide to steer.
+At takeoff speed, add **Nose up** to lift off.
+Release **Gas** for idle, or hold **Brake** to cut thrust and slow down.
+Yaw stays on **Q / E** on the keyboard.
+
+In a [boat](#boats), **Gas** goes ahead and **Brake** slows down, then goes astern.
+Hold **Slide** to let the stern go or **Nitro** for a push.
+
+In both, hold the button marked **Hold to reset** to reset.
+Once you're stopped on your pad or in your berth, tap **Garage** to change vehicles.
 
 ## RC transmitter
 
@@ -373,11 +499,17 @@ Each radio keeps its own setup.
 If your radio uses the Pocket layout but you have a separate driving model, bind **Repair** to channel 8 in **Transmitter**.
 When the signal stops, the car coasts and the game pauses.
 
-To [fly a jet](#flying) with [Mode 2 sticks](docs/radiomaster.md#mode-2-sticks), lower the left stick fully, then raise it to set thrust.
+To [fly a plane](#flying) with [Mode 2 sticks](docs/radiomaster.md#mode-2-sticks), lower the left stick fully, then raise it to set thrust.
 At takeoff speed, pull the right stick back to lift off.
 Push it forward to lower the nose.
 Move the right stick sideways to steer or bank and the left stick sideways to yaw.
 Hold the handbrake switch to brake.
+On a stock Pocket that is **SE**.
+
+A [boat](#boats) uses your driving setup.
+Raise the left stick to go ahead and lower it to brake, then go astern.
+Steer with the right stick, and pull it back or push it forward in the air to raise or lower the bow.
+Hold the handbrake switch to slide and press the nitro switch for a push.
 
 ## Nitro
 
@@ -388,6 +520,7 @@ The bar flashes when you earn nitro.
 In **Chase** and **Escape**, drafting gives neither extra speed nor nitro.
 Touching anything on the way earns nothing.
 Outside races and Chase it also fills slowly by itself.
+A [boat](#boats) has its own bottle, which fills by itself and with clean jumps.
 
 ## Time and weather
 
@@ -424,7 +557,8 @@ When you leave the menu, Nightspan saves each **Fixed** setting for your next dr
 ## Controls
 
 Choose **Controls** in the pause menu to change the road and menu bindings below.
-Jets use separate [flight controls](#flying).
+Planes use separate [flight controls](#flying).
+[Boats](#boats) follow your road bindings.
 Pick an action, press **Space**, then the new key, or **Esc** to leave it as it was.
 If another action has that key, the two swap.
 With a controller in hand the same page lists its buttons.
@@ -469,7 +603,7 @@ Quit and reopen Nightspan if macOS asks.
 
 ## Garage
 
-There are seven road garages in West Quay, Crown, Kiln, Northline, Highbank, Skyport and Speedway, plus [Hangar 3](#flying) at Skyport.
+There are seven road garages in West Quay, Crown, Kiln, Northline, Highbank, Skyport and Speedway, plus [Hangar 3](#flying) at Skyport and [West Quay Dock](#boats).
 In a car or on a bike, press **G** or **D-pad up** away from a pad to find the nearest garage on the map.
 Press **G** again for the next one.
 **Space** puts you on its yellow pad, and **F** gives you directions to it.
@@ -477,20 +611,20 @@ Stop on the pad and press **Space**, **A** or **Cross** to open the garage.
 **G** or **D-pad up** also works on the pad.
 The garage preview hides other players' vehicles while you browse.
 Press **C** for cars or **B** for bikes.
-Only Hangar 3 in solo free drive has a **Planes** tab, which you can reopen with **F**.
-In multiplayer, friends can share the Hangar 3 pad.
-If you see **Planes require solo free drive**, you can still choose a car or bike.
+Only Hangar 3 has a **Planes** tab and only the dock has a **Boats** tab, which you can reopen with **F**.
 Switch tabs with **X** on Xbox or **Square** on PlayStation.
 For cars and bikes, use **A / D**, the controller bumpers or a click to choose class **C**, **B**, **A** or **S**.
 Each type has its own classes based on top speed, acceleration, braking and cornering, with **S** at the top.
 A small **N** marks a Nightspan original.
 Use **W / S** or D-pad up / down to browse and **Q / E** or D-pad left / right to preview colors.
-Cars and bikes have seven paint finishes, and planes have five liveries.
+Cars and bikes have seven paint finishes, and planes and boats have five liveries.
 Hold the right mouse button and drag, or use the right stick to look around the vehicle.
 The number keys **1 to 9** jump directly to the first nine road vehicles and show the matching class.
+On **Planes** or **Boats** they select the first nine there.
 A strip below the car or bike shows its top speed, acceleration, braking and cornering, as in the setup of a race.
 Choose **Drive** to take the car or bike in that color or go back to keep your own.
 It stays yours until you change it in a garage again, also after you quit.
+Nightspan also remembers your last plane and boat and their liveries.
 Choose any car or bike and color for a race or Chase, then return to your own vehicle afterwards.
 
 See the [additional cars and motorcycles by class](docs/design/coachwork.md#vehicle-references) for all 34 additions and their sources.
@@ -585,7 +719,7 @@ In free drive, repair when you see **Vehicle fire** to stop the countdown.
 After 10 continuous seconds on fire, a vehicle explodes once.
 The blast can ignite exposed cars and bikes within about 30 ft, including street traffic.
 Each new fire starts its own countdown.
-Repairing a wreck after the blast restores power.
+A burnt-out wreck stays black until you repair it, which also restores its power.
 
 A car that slides sideways into a curb tips over the held wheels, and a fast one rolls over.
 By default, damage to your vehicle in a race or Chase is cosmetic.

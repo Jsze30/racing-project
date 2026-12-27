@@ -425,9 +425,10 @@ void grandstand(Tile& out,const Bay& bay,const StandPlan& plan,int detail) {
     } else {
         // Low stands show their frame from behind.
         const float y=plan.back(),z=plan.top();
-        backFace(g,bay,y,z-2.4f,y,z+1.3f,shellWhite);
+        backFace(g,bay,y+.12f,z-2.4f,y+.12f,z+1.3f,shellWhite);
         face(g,bay,y,z,y,z+1.3f,cladding);
-        backFace(g,bay,y+.04f,z+.9f,y+.04f,z+1.1f,ice);
+        face(g,bay,y,z+1.3f,y+.12f,z+1.3f,cladding);
+        backFace(g,bay,y+.16f,z+.9f,y+.16f,z+1.1f,ice);
         backFace(g,bay,low.y+1,low.z-.4f,y,z-.4f,{0x59646d,.7f,.1f,.05f});
         if (detail<2) for (float u:{0.f,.5f}) {
             for (int i=1;i<=4;++i) {
@@ -1103,8 +1104,8 @@ Frame wallFrame(const Wall& wall) { // Origin under the middle of the picture, w
     const V2 side=right(h.tangent.xy()),p=h.p.xy()+side*wall.u;
     return pose({p,Shelf+speedway::rise(p)},heading(-1.f*h.tangent.xy()));
 }
-void videoWall(Tile& out,const Wall& wall,int detail) {
-    Geo g{out.mesh,wallFrame(wall)};
+void videoWall(Tile& out,const Frame& at,const Wall& wall,std::string_view name,int detail) {
+    Geo g{out.mesh,at};
     const float w=wall.width,z=wall.foot+.5f*wall.height;
     if (out.mesh.layout) {
         for (float s:{-1.f,1.f}) g.fixture({1.6f,3.4f},wall.foot+wall.height,{s*.32f*w,1.8f,0});
@@ -1121,9 +1122,9 @@ void videoWall(Tile& out,const Wall& wall,int detail) {
             g.beam({s*.32f*w,i%2 ? .9f : 3.1f,a},{s*.32f*w,i%2 ? 3.1f : .9f,b},.2f,.2f,frame);
         }
     }
-    // The back carries the name for everyone in the infield.
+    // The back carries the name for everyone behind it.
     for (float q:{-.36f,.36f}) g.box({0,1.13f,z+q*wall.height},{w-2,.06f,.16f},q>0 ? coral : ice);
-    g.text({0,1.16f,z},Outward,Up,"SABLE SPEEDWAY",w/17,lit(0xffffff,2.4f));
+    g.text({0,1.16f,z},Outward,Up,name,.82f*w/float(name.size()),lit(0xffffff,2.4f));
     if (detail) return;
     for (int i=0;i<10;++i) g.box({w*(float(i)-4.5f)/10,1.05f,z},{.16f,.12f,wall.height},frame);
     for (float q:{-.47f,.47f}) g.box({0,1.5f,z+q*wall.height},{w,.9f,.12f},frame);
@@ -1896,7 +1897,7 @@ void arenaGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
         lightMast(out,cell,h.p.xy()+right(h.tangent.xy())*site.y,h.p.xy(),site.y>0 ? 54.f : 46.f,detail);
     }
     for (const auto& [foot,spot]:CircuitMasts) lightMast(out,cell,foot,spot,46,detail);
-    for (const Wall& wall:Walls) if (owns(cell,wallFrame(wall).origin.xy())) videoWall(out,wall,detail);
+    for (const Wall& wall:Walls) if (owns(cell,wallFrame(wall).origin.xy())) videoWall(out,wallFrame(wall),wall,"SABLE SPEEDWAY",detail);
     for (const auto& site:speedway::Parking) parkingField(out,city,cell,site,detail);
 }
 
@@ -1939,5 +1940,18 @@ void arenaMotion(Mesh& out,V3 observer,double time,int detail,float daylight) {
     crowdMotion(g,observer,time,detail);
     wallRunners(g,observer,time);
 }
+
+void lowStand(Tile& out,const Frame& at,float length,int rows,float low,int index,int bays,int detail) {
+    const V3 reach=at.x*(.5f*length);
+    const StandPlan plan{{rows,1.4f,low,.92f,.46f,.010f},{},false};
+    grandstand(out,{{at.origin-reach,at.y.xy()},{at.origin+reach,at.y.xy()},mixBits(7300u+unsigned(index)),index,index==0,index+1==bays},plan,detail);
+}
+
+void videoBoard(Tile& out,const Frame& at,float width,float height,float foot,std::string_view name,int campaign,int detail) {
+    videoWall(out,at,{0,0,width,height,foot},name,detail);
+    if (!out.mesh.fixturesOnly()) campaignPicture({Geo{out.mesh,at}.local(Up*(foot+.5f*height)),width,height},campaign);
+}
+
+void foodStall(Geo g,int kind,unsigned seed,int detail) {kiosk(g,kind,seed,detail);}
 
 } // namespace night

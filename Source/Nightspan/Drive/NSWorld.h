@@ -312,57 +312,67 @@ inline constexpr std::array<Garage,6> Garages{{
     {"Skyport Garage",{{210,3160.5f,Shelf},.5f*Pi,440},{18,22},9},
     {"Speedway Garage",{{3339.5f,3375,6},0,476},{18,24},10}
 }};
-// Keep the original garage and West Quay pad indices. The airfield models the hangar itself.
-inline constexpr int HangarPad=int(Garages.size())+1;
+// Keep the original garage and West Quay pad indices. The airfield models the hangar itself, the dock its boathouse.
+inline constexpr int HangarPad=int(Garages.size())+1, DockPad=HangarPad+1;
 inline constexpr auto GaragePads=[] {
-    std::array<Garage,HangarPad+1> pads{};
+    std::array<Garage,DockPad+1> pads{};
     std::copy(Garages.begin(),Garages.end(),pads.begin());
     pads[Garages.size()].name="West Quay Garage";
     pads[Garages.size()].pad={{-1160,1110,6},Pi,250};
     pads[HangarPad].name="Hangar 3";
     pads[HangarPad].pad={{1450,4093.5f-SkyportShift,Shelf},.5f*Pi,456};
+    pads[DockPad].name="West Quay Dock";
+    pads[DockPad].pad={{-820.5f,1976.9f,Shelf+.0085f},.0339f,248}; // On the dock's paving, where cars start away from the water. From the east end of Ferry Street the way goes on over the open quay.
     return pads;
 }();
-// Both yards open east onto a street. GPS leads to the street, travel puts
+// The large pad where a plane or a boat starts and can end, drawn to the size of the one that uses it. X points the way out.
+struct CraftPad {
+    V3 p;
+    float yaw;
+    static V2 half(V2 size) {return {std::max(.5f*size.x+2.5f,6.f),std::max(.5f*size.y+2.f,4.5f)};} // Around a craft of this length and width.
+    bool holds(V3 at,V2 size) const {
+        const V2 q=rotate(at.xy()-p.xy(),-yaw),reach=half(size);
+        return std::abs(at.z-p.z)<3 && std::abs(q.x)<reach.x && std::abs(q.y)<reach.y;
+    }
+};
+// Both parks open east onto a street. GPS leads to the street, travel puts
 // the driver on the approach, and the atlas marks the centre of the park.
+// What stands inside is in NSPark.h.
 struct StuntPark {
     std::string_view name;
     V2 center,half,entrance;
     int road;
-    float loopX=0,avenueHalf=0,runout=0;
-    static constexpr float LoopHalfWidth=8.5f;
+    float avenueHalf=0; // Half width of a street that runs through, under a deck.
     static constexpr float EntranceHalfWidth=13.f;
-    static constexpr float LaneShift=22.f;
-    V2 marker() const {return center+V2{loopX,0};}
+    static constexpr float Corner=40.f; // Radius of the four corners.
+    static constexpr float Deck=6.6f; // Top of the deck over a street.
+    static constexpr float NetWall=24.f,NetVault=26.f; // The net stands straight up to here, then curves in to the roof.
+    static constexpr float GateHeight=8.f;
+    V2 marker() const {return center;}
     float inset(V2 local) const {
         const float edge=std::min(half.x-std::abs(local.x),half.y-std::abs(local.y));
         return avenueHalf>0 ? std::min(edge,std::abs(local.x)-avenueHalf) : edge;
     }
-    Footprint runoutLane() const {
-        return {{center.x-half.x-runout*.5f,entrance.y+LaneShift,Shelf},{runout,42},0,2*loopRadius()};
+    bool bridges(V2 local) const {return std::abs(local.x)<avenueHalf && std::abs(local.y)<half.y;}
+    // Metres in from the rounded edge, negative outside.
+    float edge(V2 local,V2* inward=nullptr) const;
+    // Metres in from the net and the way back in. The gate counts as open.
+    float net(V3 local,V3& inward) const;
+    bool gate(V3 local) const {
+        return local.x>half.x-12 && std::abs(local.y+center.y-entrance.y)<EntranceHalfWidth && local.z<GateHeight;
     }
     bool reserves(V2 point,float margin=0) const {
         const V2 d=point-center;
-        if (runout>0 && d.x< -half.x+margin) {
-            const auto lane=runoutLane();
-            if (d.x>=-half.x-runout-margin && std::abs(point.y-lane.base.y)<=.5f*lane.size.y+margin) return true;
-        }
         return (std::abs(d.x)<=half.x+margin && std::abs(d.y)<=half.y+margin)
             || (d.x>=half.x-margin && point.x<=entrance.x+margin
                 && std::abs(point.y-entrance.y)<=EntranceHalfWidth+margin);
     }
-    std::span<const Jump> kickers() const;
-    float loopRadius() const;
-    Frame loop(float angle) const;
-    // Radians per metre follow the tangent projected into the vertical circle.
-    float loopRate(const Frame& track) const {return len(V2{track.x.x,track.x.z})/loopRadius();}
     Spawn start(const City& city) const;
-    float rise(V2 local) const;
-    V2 slope(V2 local) const;
+    float rise(V2 local,V2* slope=nullptr,float z=1e6f) const; // Above the shelf, on the deck too. Below a height it finds the floor of a pipe under its mound.
 };
 inline constexpr std::array<StuntPark,2> StuntParks{{
-    {"Breakwater Bowls",{0,1548},{276,112},{300,1542},252,144,14},
-    {"Kiln Jump Yard",{2640,1690},{232,410},{2900,1661.5f},240,0,0,204}
+    {"Breakwater Bowls",{0,1548},{276,112},{300,1542},252,14},
+    {"Kiln Jump Yard",{2640,1690},{232,410},{2900,1661.5f},240}
 }};
 inline bool launchRoom(V2 point,float margin) {
     for (const Jump& jump:Jumps) if (jump.needs(point,margin)) return true;
@@ -375,6 +385,14 @@ inline const StuntPark* stuntParkAt(V2 p) {
         if (park.inset(d)>=0) return &park;
     }
     return nullptr;
+}
+// The same for something at this height, which can be on the deck over the street.
+inline const StuntPark* stuntParkAt(V3 p) {
+    if (p.z>Shelf+StuntPark::Deck-1.6f)
+        for (const StuntPark& park:StuntParks) if (park.bridges(p.xy()-park.center)) return &park;
+    if (p.z>Shelf+1) // Up on the rim it still counts while the net stretches.
+        for (const StuntPark& park:StuntParks) if (park.edge(p.xy()-park.center)>-3) return &park;
+    return stuntParkAt(p.xy());
 }
 struct Route {
     std::vector<int> roads, nodes;

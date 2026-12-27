@@ -49,7 +49,7 @@ constexpr Mat white{0xe5e4d9,.42f,0,.065f,Surface::Marking};
 constexpr Mat yellow{0xf0b02c,.42f,0,.07f,Surface::Marking};
 constexpr Mat red{0xc23a2c,.44f,0,.05f,Surface::Marking};
 constexpr Mat black{0x1d2024,.5f,0,0,Surface::Marking};
-constexpr float paveLift=.004f,paintLift=.012f;
+constexpr float paveLift=.004f,joinLift=.008f,paintLift=.012f; // Two grounds at one height would flicker.
 constexpr float runwayHalf=.5f*Runway::width;
 constexpr float taxiHalf=12,laneHalf=22;
 
@@ -148,7 +148,7 @@ struct Plan {
                 const float a=Pi*.5f*k/steps;
                 return center-V2{toward.x*std::cos(a),toward.y*std::sin(a)}*radius;
             };
-            add({corner,at(i),at(i+1)},mat,2,finish,paveLift);
+            add({corner,at(i),at(i+1)},mat,2,finish,joinLift);
         }
     }
 };
@@ -237,7 +237,7 @@ void holdShort(Plan& plan,V2 center,V2 ahead,float half) {
 }
 
 void crossing(Plan& plan,float x,float north,float south,float half,float radius,Mat mat,Finish finish) {
-    plan.box({x-half,north},{x+half,south},mat,2,finish,paveLift);
+    plan.box({x-half,north},{x+half,south},mat,2,finish,joinLift);
     for (float side:{-1.f,1.f}) {
         plan.fillet({x+side*half,north},{side,1},radius,mat,finish);
         plan.fillet({x+side*half,south},{side,-1},radius,mat,finish);
@@ -349,13 +349,11 @@ Plan layout() {
     // Freight yards at both ends of the terminal, the airship hangar's mouth and the tower's forecourt.
     plan.box(placed(-785,4052),{-610,laneNorth},apron,2,Slab,paveLift);
     plan.box(placed(630,4052),{850,laneNorth},apron,2,Slab,paveLift);
-    plan.box({shed.center.x+shed.half.x-1,shed.center.y-46},{shed.center.x+shed.half.x+80,laneNorth},apron,2,Slab,paveLift);
+    plan.box({shed.center.x+shed.half.x-1,shed.center.y-46},{shed.center.x+shed.half.x+80,laneNorth},apron,2,Slab,joinLift);
     for (int i=0;i<24;++i)
         plan.add({Tower.center,Tower.center+dir(Tau*i/24)*27,Tower.center+dir(Tau*(i+1)/24)*27},apron,2,Slab,paveLift);
     plan.box(placed(Tower.center.x-6,3530),{Tower.center.x+6,Tower.center.y-26},asphalt,2,Pavement,paveLift);
-    // Short drives from the Perimeter Road to the doors on the north side.
-    for (const Site& hangar:Hangars)
-        plan.box(placed(hangar.center.x-8,4046),{hangar.center.x+8,hangar.center.y-hangar.half.y},asphalt,2,Pavement,paveLift);
+    // Short drives from the Perimeter Road to the airship hangar's side doors. The other hangars have a concrete forecourt.
     for (float x:{shed.center.x-82.5f,shed.center.x+67.5f})
         plan.box(placed(x-7,4046),{x+7,shed.center.y-shed.half.y},asphalt,2,Pavement,paveLift);
     guide(plan,{{-1690,ApronLane},{1630,ApronLane}},true);

@@ -55,6 +55,9 @@ struct MeshBuffers {
     }
 };
 
+// The flat bay in the tiles only carries the light of the streets. What one sees there is the sheet of the sea.
+static bool stillWater(const Vertex& v) { return v.mat.surface == Surface::Water && v.p.z == 0 && !v.mat.shelter; }
+
 PackedMesh pack(std::span<const Mesh> parts, V3 origin, uint32 closeups) {
     constexpr uint32 count = uint32(Surface::Count);
     std::size_t vertexCount = 0, indexCount = 0;
@@ -93,9 +96,11 @@ PackedMesh pack(std::span<const Mesh> parts, V3 origin, uint32 closeups) {
             writeVertex(converted[base+i],data.vertices[i],mesh.origin);
             box += converted[base+i].Position;
         }
+        const auto still = [&](uint32 i) { return stillWater(data.vertices[i]); };
         for (std::size_t i = 0; i < data.indices.size(); i += 3) {
             const uint32 a = data.indices[i], b = data.indices[i+1], c = data.indices[i+2];
             if (!ensure(a < data.vertices.size() && b < data.vertices.size() && c < data.vertices.size())) return nullptr;
+            if (still(a) && still(b) && still(c)) continue;
             const Surface surface = data.vertices[a].mat.surface;
             if (!ensure(data.vertices[b].mat.surface == surface && data.vertices[c].mat.surface == surface)) return nullptr;
             accumulateTangent(converted[base+a],converted[base+b],converted[base+c]);
@@ -117,6 +122,7 @@ PackedMesh pack(std::span<const Mesh> parts, V3 origin, uint32 closeups) {
     for (uint32 part = 0; part < partCount; ++part) {
         const Mesh& data = parts[part];
         for (std::size_t i = 0; i < data.indices.size(); i += 3) {
+            if (stillWater(data.vertices[data.indices[i]]) && stillWater(data.vertices[data.indices[i+1]]) && stillWater(data.vertices[data.indices[i+2]])) continue;
             uint32& next = cursor[uint32(data.vertices[data.indices[i]].mat.surface)*partCount + part];
             // UE front faces use the opposite winding to Geo::face.
             grouped[next++] = base + data.indices[i];

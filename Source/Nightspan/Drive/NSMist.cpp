@@ -168,6 +168,8 @@ void spark(Geo g, const Frame& eye, V3 p, V3 velocity, float heat) {
     streak(g,p,ray,velocity,std::min(10.f,depth),heat*9.f,color);
 }
 
+} // namespace
+
 // A single expansion at the wreck. The hottest gas clears first and
 // leaves just a few rolling tufts of soot rising above the roof.
 void fireball(Geo g, const Damage::Burst& b, const Frame& eye, bool high, float daylight, float scale, float distance) {
@@ -200,6 +202,8 @@ void fireball(Geo g, const Damage::Burst& b, const Frame& eye, bool high, float 
     }
     puffs(g,eye,cloud);
 }
+
+namespace {
 
 // Steel along a wall or another car, for as long as they touch.
 void metalContact(Geo g, const Vehicle& v, const Frame& eye, double time, bool high) {

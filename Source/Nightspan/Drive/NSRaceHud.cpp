@@ -562,24 +562,24 @@ void friendTags(Canvas& c,const Game& game) {
     struct Tag {float distance=std::numeric_limits<float>::infinity(),alpha=1; V2 at,aim;};
     std::array<Tag,Room::Seats> tags;
     const auto placeTag=[&](int i,int seat) {
-        const Vehicle car=game.visibleRival(i);
-        const Spec& shape=spec(car.model);
-        const V3 top=car.body().point({0,0,(shape.bike ? shape.eye.z+.16f : shape.height)+.25f}),ray=top-eye.origin;
-        const float depth=dot(ray,eye.x), distance=len(car.p-game.player.p);
-        if (!arrows(seat) && (depth<2.f || distance>170.f)) return;
+        const auto [at,top]=game.sightOf(i);
+        const V3 ray=top-eye.origin;
+        const float depth=dot(ray,eye.x), distance=len(at-game.player.p);
+        const float reach=race.rivals[i].out()==night::Mode::Road ? 170.f : 1400.f; // Out there nothing else tells who it is.
+        if (!arrows(seat) && (depth<2.f || distance>reach)) return;
         // Behind the view the arrow goes on round the edge, down to the middle for a car straight behind.
         V2 aim=V2{dot(ray,eye.y),-dot(ray,eye.z)-std::min(0.f,depth)}*(scale/std::max(.01f,depth));
         // Behind the lens or hidden by a building, give the bearing from the driver at the edge.
         const bool inView=std::abs(aim.x)<middle.x && std::abs(aim.y)<middle.y;
         const bool bearing=seat==runner && (depth<=0 || (solo && inView && !rivalInSight(game,eye.origin,top)));
         if (bearing) {
-            const V2 local=unit(rotate((car.p-game.player.p).xy(),-lens.yaw),{1,0});
+            const V2 local=unit(rotate((at-game.player.p).xy(),-lens.yaw),{1,0});
             aim=V2{local.y,-local.x}*(c.width+c.height);
         }
         const float lift=seat==runner ? 32*smooth(MarkFrom,5.f,distance) : 0.f;
         const V2 rest=bearing ? aim : aim-V2{0,around.y+lift};
         // Without its arrow a name leaves the view with the car.
-        tags[seat]={distance,fade*(arrows(seat) ? 1.f : smooth(170.f,80.f,distance)*smooth(1.f,1.2f,limit(rest))),
+        tags[seat]={distance,fade*(arrows(seat) ? 1.f : smooth(reach,.47f*reach,distance)*smooth(1.f,1.2f,limit(rest))),
                     held(rest),aim};
     };
     if (solo) placeTag(race.foe,runner);

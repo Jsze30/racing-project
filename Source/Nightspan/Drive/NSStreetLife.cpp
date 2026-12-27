@@ -1,3 +1,4 @@
+#include "NSDockLife.h"
 #include "NSGame.h"
 #include <atomic>
 #include <future>
@@ -588,7 +589,8 @@ void armAndHand(Geo g,int lod,float side,float swing,float breath,float draw,
 // The anchor and the entire walking strip belong to one frontage. Selection
 // uses only the anchor so a step or a glance never reorders nearby people.
 struct Shift {
-    enum Task { Idle, Catch, Returns, Linen, Case, Gauge, Ticket, Nap };
+    using Task=Duty::Task;
+    using enum Duty::Task;
     V3 anchor{};
     float yaw=0,run=0;
     unsigned seed=0;
@@ -598,7 +600,7 @@ struct Shift {
     float finish=0,counterSide=0;
     float seatHeight=action==Nap ? .5f : 0.f;
     float distance2=0;
-    bool labor() const {return action==Catch || action==Returns || action==Gauge;}
+    bool labor() const {return action==Catch || action==Returns || action==Gauge || action>=Push;}
 };
 
 // A full basket goes out of Lantern. Kiln gets the same chipped crates back empty.
@@ -694,7 +696,7 @@ void carry(Geo g,int lod,Shift::Task action,float lift,float swing,float breath,
     }
     const bool reading=action==Shift::Gauge || action==Shift::Ticket;
     const bool linen=action==Shift::Linen || action==Shift::Nap;
-    float width=linen ? .219f : .269f;
+    float width=linen ? .219f : action==Shift::Hold ? .07f : .269f;
     Frame load=pose({.363f-.032f*lift,0,.151f+.109f*lift+.009f*breath},0,.06f+.031f*lift);
     if (reading) {
         width=action==Shift::Gauge ? .098f : .081f;
@@ -715,7 +717,7 @@ void carry(Geo g,int lod,Shift::Task action,float lift,float swing,float breath,
     } else if (linen) {
         if (action==Shift::Nap) load=pose({.23f,0,.229f},0,.32f);
         foldedLinen(g.local(load),lod);
-    } else fishCrate(g.local(load),lod,action==Shift::Catch);
+    } else if (action<Shift::Push) fishCrate(g.local(load),lod,action==Shift::Catch);
     for (float side:{-1.f,1.f})
         grip(g,lod,side,load.point({-.025f*side,width*side,0}),shell,trim,hand,true);
 }
@@ -895,6 +897,7 @@ void figure(Geo g,const Shift& site,const Outfit& wear,const Gait& gait,int lod,
     // both hands. Give each motion a hold and a slower return.
     const float beat=float(std::abs(std::remainder(clock,reading ? 10.9 : 8.3)));
     float lift=(1-smooth(reading ? 1.67f : .36f,reading ? 2.83f : 1.41f,beat))*(1-.76f*pace);
+    if (action>=Shift::Push) lift=0; // What the caller draws in these hands stays where it is.
     // As the ticket or gauge comes down, turn towards the standing passenger.
     const float glanceUp=seated && reading ? 1-lift : 0;
     float turn=-.39f*stance*glanceUp;
@@ -946,6 +949,24 @@ void figure(Geo g,const Shift& site,const Outfit& wear,const Gait& gait,int lod,
     // Last, so that the crowd can fold it. See PosedCrowd.
     if (sheltered) umbrella(chest,lod,{.235f,.15f,.29f},shade,pole);
 }
+
+} // namespace
+
+Frame deckhand(Geo g,Duty::Task task,float run,float seat,unsigned seed,double time,int lod) {
+    const Shift site{.run=run,.seed=seed,.zone=Zone::WestQuay,.pavement=false,.action=task,.seatHeight=seat};
+    Rng rng{seed};
+    const Outfit wear=outfit(site,rng);
+    Gait gait{time+rng.range(0,57)};
+    Frame frame;
+    if (run>0) gait.pivot=walk(frame,gait.cycle,gait.pace,time,run,wear.scale,rng);
+    frame.x*=wear.scale;
+    frame.y*=wear.scale;
+    frame.z*=wear.scale;
+    figure(g.local(frame),site,wear,gait,lod,[](V2 foot,float yaw) {return pose({foot,0},yaw);});
+    return frame;
+}
+
+namespace {
 
 // Match the bays of NSShops. Only the top tread sits under the rain cover
 // and behind the line of the vending cabinets, projecting signs and railings.

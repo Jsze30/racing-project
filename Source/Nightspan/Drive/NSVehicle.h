@@ -260,7 +260,8 @@ struct Vehicle {
     float clean=0; // Seconds since this car last touched anything.
     float pushing=0; // Above 0 while the car leans on another one, and a moment longer.
     float pressed=0; // How hard the car has leaned on a rail or wall in the last seconds, as the speed that took, m/s.
-    struct Earning { float drift=0,wake=0,air=0; } earning{}; // Nitro on its way into the bottle, and seconds in the air.
+    struct Earning { float drift=0,wake=0,air=0,rise=0; V3 from{}; int rings=0; } earning{}; // Nitro on its way into the bottle, and the jump so far.
+    struct Flown { float time=0,rise=0,distance=0; int rings=0; } flown{}; // The last jump that ended well, for the instruments. Moment::Air says when.
     float columnAngle=0,columnRate=0; // Filtered rack pose for the driver animation.
     float rpm=0,shiftTime=0,aero=0,skid=0,impact=0,accelDemand=0,brakeDemand=0;
     float crashDelta=0, scrapeSpeed=0; // Recent normal speed lost and tangential rubbing speed, m/s.
@@ -280,8 +281,9 @@ struct Vehicle {
     // World XY arm from axle midpoint, unit normal into the player, m/s and contact width in meters.
     void strike(V2 arm,V2 inward,float closing,float deltaV,float slide,float span);
     bool shifting()const{return shiftTime>ShiftHold;}
-    float loopAngle=-1;
-    bool onLoop()const{return loopAngle>=0;}
+    int track=-1; // Which of the park's tracks carries it, metres along that and to the right of its middle.
+    float trackAt=0,trackSide=0,trackLean=0;
+    bool onLoop()const{return track>=0;}
     float speed()const{return onLoop() ? dot(velocity,body().x) : dot(velocity.xy(),dir(yaw));}
     float groundSpeed()const{return onLoop() ? len(velocity) : len(velocity.xy());}
     float kmh()const{return groundSpeed()*3.6f;}
@@ -292,6 +294,7 @@ struct Vehicle {
     // The ground datum stays on the selected deck while the body moves freely above it.
     float freeTime=-1,restTime=0;
     bool tumbling=false;
+    bool netted=false; // Thrown back by the net of a park, until it is down again.
     bool aimedJump=false; // A powered transfer has to reach a fixed stretch of motorway.
     V3 angularMomentum{};
     Rider rider{}; // A motorcycle that tumbles or falls into the water has lost them.
@@ -322,6 +325,7 @@ void startTumble(Vehicle& v);
 constexpr float JumpGravity=2.4f*Gravity; // Cars and bikes after takeoff, before the wheels carry any load.
 void beginFlight(Vehicle& v,const Vehicle& previous,const City& city);
 void advanceFlight(Vehicle& v,const City& city,const Controls& controls,float dt);
+void catchNet(Vehicle& v,V3 previous); // Nobody leaves a stunt park except through its gate.
 Vehicle spawnVehicle(Model model,const Spawn& where);
 Rider::Pose saddlePose(const Vehicle& v); // Of a motorcycle with its rider on it.
 // NSRider.cpp. One step after the contacts: whether a blow throws them, and where they are if one has.

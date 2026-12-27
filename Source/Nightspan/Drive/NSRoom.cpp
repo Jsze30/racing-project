@@ -1,4 +1,5 @@
 #include "NSMessages.h"
+#include "NSPark.h"
 #include "NSSpeedway.h"
 #include <bit>
 #include <cctype>
@@ -30,7 +31,7 @@ constexpr float OffCourse=Race::OffCourse;
 
 // Older peers read bit 128 only on the ground, where it marks a loop.
 // In the air it marks a free jump. Plain Loose keeps the original transfer arc.
-enum Flag : std::uint8_t { Braking=1, Handbrake=2, Loose=4, Tumbling=8, Water=16, Menu=32, Burning=64, Stunt=128 };
+enum Flag : std::uint16_t { Braking=1, Handbrake=2, Loose=4, Tumbling=8, Water=16, Menu=32, Burning=64, Stunt=128, Aboard=256 };
 
 struct CarState {
     int model=0,paint=0,flags=0,gear=1,road=-1;
@@ -40,8 +41,8 @@ struct CarState {
     std::array<float,4> travel{};
 };
 
-void writeCar(Writer& out,int entrant,const Vehicle& v,int paint,std::uint8_t cuts,V2 push,V2 held,float distance,bool handbrake,bool menu) {
-    int flags=0;
+void writeCar(Writer& out,int entrant,const Vehicle& v,int paint,std::uint8_t cuts,V2 push,V2 held,float distance,bool handbrake,bool menu,bool away=false) {
+    int flags=away ? Aboard|Menu : 0;
     if (v.braking) flags|=Braking;
     if (handbrake) flags|=Handbrake;
     if (v.freeMotion()) flags|=Loose;
@@ -56,7 +57,7 @@ void writeCar(Writer& out,int entrant,const Vehicle& v,int paint,std::uint8_t cu
     out.put(std::uint8_t(entrant));
     out.put(std::uint8_t(v.model));
     out.put(std::uint8_t(paint));
-    out.put(std::uint8_t(flags));
+    out.put(std::uint16_t(flags));
     out.put(cuts);
     out.put(std::int8_t(v.gear));
     out.put(std::int16_t(v.road));
@@ -83,7 +84,7 @@ CarState readCar(Reader& in,const City& city) {
     CarState c;
     c.model=in.below(ModelCount);
     c.paint=in.below(FinishCount);
-    c.flags=in.get<std::uint8_t>();
+    c.flags=in.get<std::uint16_t>();
     c.cuts=in.get<std::uint8_t>();
     c.gear=in.get<std::int8_t>();
     c.road=in.get<std::int16_t>();
@@ -104,6 +105,70 @@ CarState readCar(Reader& in,const City& city) {
     for (float& travel:c.travel) travel=in.unpack<std::int8_t>(TravelScale);
     c.distance=clamp(in.get<float>(),OffCourse,1.e6f);
     if (c.road<-1 || c.road>=int(city.roads.size()) || std::abs(c.gear)>9) in.good=false;
+    return c;
+}
+
+// A plane or boat, after the car that waits for it. The same length for both, so one that this Mac doesn't know can be skipped.
+struct CraftState {
+    night::Mode mode=night::Mode::Road; // The road for one that can't be shown.
+    int index=0,livery=0;               // In the order of its menu.
+    bool grounded=false,boosting=false;
+    V3 p{},velocity{},pull{},spin{};
+    float yaw=0,pitch=0,roll=0,power=0;
+    float stow=0,tilt=0;                // Of a plane.
+    float rudder=0,rise=0;              // Of a boat.
+};
+
+constexpr float CraftSpeedScale=30,CraftSpeedLimit=1000,CraftPull=125,CraftReach=16000; // Planes are five times as fast as any car, pull 12 g and leave the map.
+
+void writeCraft(Writer& out,const Game& game) {
+    const bool plane=game.mode()==night::Mode::Plane;
+    const auto& pilot=game.pilot;
+    const auto& skipper=game.skipper;
+    const Frame before=plane ? pilot.last.frame() : skipper.last.frame(),now=plane ? pilot.plane.frame() : skipper.boat.frame();
+    const V3 was=plane ? pilot.last.velocity : skipper.last.velocity;
+    const bool still=game.paused(); // It waits in the air or on the water.
+    const V3 velocity=still ? V3{} : plane ? pilot.plane.velocity : skipper.boat.velocity;
+    const V3 pull=still || len2(velocity-was)>FixedDt*FixedDt*CraftPull*CraftPull ? V3{} : (velocity-was)/FixedDt; // A blow is over by the time it is read.
+    out.put(std::uint8_t(game.mode()));
+    out.put(std::uint8_t(game.craft(game.mode())));
+    out.put(std::uint8_t(plane ? pilot.plane.livery : skipper.boat.livery));
+    out.put(std::uint8_t((plane && pilot.grounded)+2*(!plane && skipper.boat.boost>.5f)));
+    out.put(now.origin);
+    for (float v:{velocity.x,velocity.y,velocity.z}) out.pack<std::int16_t>(v,CraftSpeedScale);
+    for (float v:{pull.x,pull.y,pull.z}) out.pack<std::int8_t>(v,1);
+    const V3 angles=frameAngles(now),spin=still ? V3{} : rotationBetween(before,now)/FixedDt;
+    for (float angle:{angles.x,angles.y,angles.z}) out.pack<std::int16_t>(wrapAngle(angle),AngleScale);
+    for (float rate:{spin.x,spin.y,spin.z}) out.pack<std::int16_t>(rate,SpinScale);
+    out.pack<std::int8_t>(plane ? pilot.plane.power : skipper.boat.power,127);
+    out.pack<std::int8_t>(plane ? pilot.plane.stow : skipper.boat.rudder,127);
+    out.pack<std::int8_t>(plane ? .5f*pilot.plane.tilt : skipper.boat.rise,127);
+}
+
+CraftState readCraft(Reader& in) {
+    CraftState c;
+    const int mode=in.get<std::uint8_t>();
+    c.index=in.get<std::uint8_t>();
+    c.livery=in.get<std::uint8_t>();
+    const int flags=in.get<std::uint8_t>();
+    c.grounded=(flags&1)!=0;
+    c.boosting=(flags&2)!=0;
+    for (float* v:{&c.p.x,&c.p.y,&c.p.z}) *v=in.get<float>();
+    for (float* v:{&c.velocity.x,&c.velocity.y,&c.velocity.z}) *v=in.unpack<std::int16_t>(CraftSpeedScale);
+    c.velocity*=std::min(1.f,CraftSpeedLimit/std::max(1.f,len(c.velocity)));
+    for (float* v:{&c.pull.x,&c.pull.y,&c.pull.z}) *v=in.unpack<std::int8_t>(1);
+    for (float* angle:{&c.yaw,&c.pitch,&c.roll}) *angle=in.unpack<std::int16_t>(AngleScale);
+    for (float* rate:{&c.spin.x,&c.spin.y,&c.spin.z}) *rate=in.unpack<std::int16_t>(SpinScale);
+    c.spin*=std::min(1.f,12.f/std::max(1.f,len(c.spin)));
+    c.power=clamp(in.unpack<std::int8_t>(127),-1,1);
+    const float first=clamp(in.unpack<std::int8_t>(127),-1,1),second=sat(in.unpack<std::int8_t>(127));
+    c.stow=sat(first);
+    c.tilt=2*second;
+    c.rudder=first;
+    c.rise=second;
+    if (mode!=int(night::Mode::Plane) && mode!=int(night::Mode::Boat)) return c;
+    if (c.index<Game::craftCount(night::Mode(mode)) && c.livery<LiveryCount &&
+        std::max(std::abs(c.p.x),std::abs(c.p.y))<CraftReach && c.p.z>-60 && c.p.z<6000) c.mode=night::Mode(mode);
     return c;
 }
 
@@ -151,48 +216,48 @@ V2 heldUp(const Vehicle& v,V3 place,V2 before,double seconds) {
 
 // The position already sent locates the car on the loop. Refine the angle for
 // a car off centre, since the two ends of the track are in different lanes.
-float loopAngleAt(V3 p) {
-    const StuntPark* park=stuntParkAt(p.xy());
-    if (!park) return -1;
-    const V3 start=park->loop(0).origin;
-    float angle=std::atan2(start.x-p.x,start.z+park->loopRadius()-p.z);
-    if (angle<0 || (angle==0 && len2(p-park->loop(Tau).origin)<len2(p-start))) angle+=Tau;
-    for (int i=0;i<2;++i) {
-        const Frame track=park->loop(angle);
-        angle=clamp(angle+dot(p-track.origin,track.x)*park->loopRate(track),0,Tau);
+// Which track of the park carries a car that is reported at this point.
+void placeOnTrack(Vehicle& car,V3 p) {
+    car.track=-1;
+    const StuntPark* park=stuntParkAt(p);
+    if (!park) return;
+    const auto& tracks=parkLayout(*park).tracks;
+    for (int i=0;i<int(tracks.size());++i) {
+        float s=-1,side=0;
+        if (!tracks[i].find(p-V3{park->center,Shelf},s,side)) continue;
+        car.track=i;
+        car.trackAt=s;
+        car.trackSide=side;
+        return;
     }
-    const Frame track=park->loop(angle);
-    const V3 gap=p-track.origin;
-    return std::abs(dot(gap,track.y))<=StuntPark::LoopHalfWidth &&
-           std::abs(dot(gap,track.z))<1 && std::abs(dot(gap,track.x))<1 ? angle : -1.f;
 }
 
-void carryLoop(const StuntPark& park,Feed& f,Vehicle& car,float dt) {
-    const Frame before=park.loop(car.loopAngle);
+void carryLoop(const ParkTrack& track,Feed& f,Vehicle& car,float dt) {
+    const Frame before=track.at(car.trackAt,car.trackSide);
     const float along=dot(f.velocity,before.x),across=dot(f.velocity,before.y);
-    const float angle=car.loopAngle+along*dt*park.loopRate(before);
-    car.loopAngle=clamp(angle,0,Tau);
-    const Frame after=park.loop(car.loopAngle);
-    const float side=clamp(dot(f.p-before.origin,before.y)+across*dt,-StuntPark::LoopHalfWidth,StuntPark::LoopHalfWidth);
-    f.p=after.point({0,side,dot(f.p-before.origin,before.z)});
+    const float at=car.trackAt+along*dt;
+    car.trackAt=clamp(at,0,track.length());
+    car.trackSide=clamp(car.trackSide+across*dt,-track.half,track.half);
+    const Frame after=track.at(car.trackAt,car.trackSide);
+    f.p+=after.origin-before.origin;
     f.velocity=after.x*along+after.y*across;
     // Keep the received heading and lean relative to the track in either direction.
     const V3 turn=rotationBetween(before,after);
     turnBody(f.axes,turn);
     if (std::abs(dt)>.0001f) f.spin=turn/dt;
-    if (angle!=car.loopAngle) {
-        f.p+=after.x*((angle-car.loopAngle)*park.loopRadius());
+    if (at!=car.trackAt) {
+        f.p+=after.x*(at-car.trackAt);
         f.along=f.across=0; // The last bend tells us nothing about the flat run out.
         f.spin={};
-        car.loopAngle=-1;
+        car.track=-1;
     }
 }
 
 // Carry a car on along its bend, up and down the road, or through the air. A negative step takes it back.
 void carry(const City& city,Feed& f,Vehicle& car,float dt,float push=1) {
     if (car.onLoop()) {
-        if (const StuntPark* park=stuntParkAt(f.p.xy())) return carryLoop(*park,f,car,dt);
-        car.loopAngle=-1;
+        if (const StuntPark* park=stuntParkAt(f.p)) return carryLoop(parkLayout(*park).tracks[std::size_t(car.track)],f,car,dt);
+        car.track=-1;
     }
     int& on=car.road;
     if (f.loose) {
@@ -334,6 +399,7 @@ void hear(const City& city,Race::Rival& r,const CarState& c,double stamp,double 
     f.cuts=c.cuts;
     f.loose=(c.flags&(Loose|Water))!=0;
     f.menu=(c.flags&Menu)!=0;
+    f.away=(c.flags&Aboard)!=0;
     f.handbrake=(c.flags&Handbrake)!=0;
     f.burning=(c.flags&Burning)!=0;
     f.heard=c.velocity.xy();
@@ -364,7 +430,8 @@ void hear(const City& city,Race::Rival& r,const CarState& c,double stamp,double 
     car.brakeDemand=c.brake;
     car.parking=false;
     car.road=c.road;
-    car.loopAngle=!f.loose && (c.flags&Stunt) ? loopAngleAt(c.p) : -1.f;
+    car.track=-1;
+    if (!f.loose && (c.flags&Stunt)) placeOnTrack(car,c.p);
     if (!f.loose && !car.onLoop()) {
         V2 slope{};
         city.driveHeight(c.p,city.sample(c.p,c.road),&slope);
@@ -414,6 +481,120 @@ void hear(const City& city,Race::Rival& r,const CarState& c,double stamp,double 
     f.driftRate=crash && len2(kick)>9 ? V3{} : kick;
     f.twist=rotationBetween(f.axes,shownAxes);
     f.twistRate=crash && len2(turn)>4 ? V3{} : turn;
+}
+
+// The same for a plane or a boat. The air and the water have no road to follow, so it only keeps to its own bend.
+void carry(Feed& f,float dt,float push=1) {
+    f.p+=f.velocity*dt+f.pull*(.5f*push*dt*dt);
+    f.velocity+=f.pull*(push*dt);
+    const V3 turn=f.spin*(push*dt);
+    f.pull+=cross(turn,f.pull); // The lift turns along with the wings.
+    turnBody(f.axes,turn);
+}
+
+void dressCraft(Race::Rival& r) {
+    const Feed& f=r.craft;
+    Frame axes=f.axes;
+    turnBody(axes,f.twist);
+    const V3 angles=frameAngles(axes);
+    const auto put=[&](auto& craft) {
+        craft.p=f.p+f.drift;
+        craft.velocity=f.velocity;
+        craft.yaw=angles.x;
+        craft.pitch=angles.y;
+        craft.roll=angles.z;
+    };
+    if (r.skipper.active) return put(r.skipper.boat);
+    put(r.pilot.plane);
+    r.pilot.plane.speed=len(f.velocity);
+}
+
+void hearCraft(Race::Rival& r,const CraftState& c,double stamp,double now) {
+    Feed& f=r.craft;
+    auto& plane=r.pilot.plane;
+    auto& boat=r.skipper.boat;
+    const bool flies=c.mode==night::Mode::Plane,sails=c.mode==night::Mode::Boat;
+    const bool same=flies ? r.pilot.active && plane.craft==skyport::planeAt(c.index) : sails && r.skipper.active && boat.vessel==Vessel(c.index);
+    if (!same) {
+        r.pilot={};
+        r.skipper={};
+        r.pilot.active=flies;
+        r.skipper.active=sails;
+    }
+    if (!flies && !sails) return;
+    const float push=pushing(float(now-f.time));
+    const V3 shown=f.p+f.drift,shownVelocity=f.velocity+f.driftRate,shownSpin=f.spin*push+f.twistRate;
+    Frame shownAxes=f.axes;
+    turnBody(shownAxes,f.twist);
+    const bool lost=!same || stamp-f.time>Shown;
+    const float reach=12+.35f*std::max(len(shownVelocity),len(c.velocity)); // Ran into something, it slides back to there.
+    f.time=stamp;
+    f.p=c.p;
+    f.velocity=c.velocity;
+    f.pull=c.pull;
+    f.spin=c.spin;
+    f.axes=pose({},c.yaw,c.pitch,c.roll);
+    if (flies) {
+        plane.craft=skyport::planeAt(c.index);
+        plane.livery=c.livery;
+        plane.stage=c.grounded ? Airfield::Stage::Taxi : Airfield::Stage::Away;
+        r.pilot.grounded=c.grounded;
+    } else {
+        boat.vessel=Vessel(c.index);
+        boat.livery=c.livery;
+    }
+    // What the rest eases to, step by step.
+    f.steer=flies ? c.stow : c.rudder;
+    f.heave=flies ? c.tilt : c.rise;
+    f.along=c.power;
+    f.burning=c.boosting;
+    const double stride=std::max(double(FixedDt),(now-stamp)/18);
+    for (double at=stamp;at<now;at+=stride) carry(f,float(std::min(stride,now-at)),pushing(float(at-stamp)));
+    if (now<stamp) carry(f,float(now-stamp));
+    f.drift=shown-f.p;
+    // Back on its pad, turned round at the edge of the map, or out of sight for too long.
+    if (lost || len(f.drift)>reach || dot(shownAxes.x,f.axes.x)<-.8f) {
+        f.drift=f.driftRate=f.twist=f.twistRate={};
+        r.pilot.wake={};
+        plane.power=boat.power=f.along;
+        plane.stow=boat.rudder=f.steer;
+        plane.tilt=boat.rise=f.heave;
+        dressCraft(r);
+        r.pilot.last=plane;
+        r.skipper.last=boat;
+        return;
+    }
+    const V3 kick=shownVelocity-f.velocity;
+    f.driftRate=len2(kick)>15*15 ? V3{} : kick; // Only a crash or a pause stops it that hard, and then it stops here as well.
+    f.twist=rotationBetween(f.axes,shownAxes);
+    f.twistRate=shownSpin-f.spin;
+}
+
+// One fixed step of a friend's plane or boat.
+void followCraft(const Game& game,Race::Rival& r) {
+    if (r.out()==night::Mode::Road) return;
+    Feed& f=r.craft;
+    auto& plane=r.pilot.plane;
+    auto& boat=r.skipper.boat;
+    r.pilot.last=plane;
+    r.skipper.last=boat;
+    carry(f,FixedDt,pushing(float(game.room.time-f.time)));
+    settle(f.drift,f.driftRate,120.f);
+    settle(f.twist,f.twistRate,40.f);
+    dressCraft(r);
+    if (r.pilot.active) {
+        plane.power=damp(plane.power,f.along,12.f,FixedDt);
+        plane.stow=approach(plane.stow,f.steer,.8f*FixedDt);
+        plane.tilt=damp(plane.tilt,f.heave,10.f,FixedDt);
+        plane.spin=std::remainder(plane.spin+(19+120*plane.power)*FixedDt,Tau); // As the pilot's own.
+        r.pilot.wake.follow(r.pilot,*game.city,FixedDt);
+    } else {
+        boat.power=damp(boat.power,f.along,12.f,FixedDt);
+        boat.rudder=damp(boat.rudder,f.steer,12.f,FixedDt);
+        boat.rise=damp(boat.rise,f.heave,8.f,FixedDt);
+        boat.boost=approach(boat.boost,f.burning ? 1.f : 0.f,FixedDt/.2f);
+        boat.shaft=wrapAngle(boat.shaft+(boat.speed()*.4f+46*boat.power)*FixedDt);
+    }
 }
 
 // A friend's Mac says that their car has run into ours since this time. A hit counts on both or on neither, so take what this one has missed.
@@ -1061,6 +1242,7 @@ void hearCars(Game& game,int seat,Reader& in) {
     for (int i=0;i<Race::Field && !in.bytes.empty();++i) {
         const int entrant=in.below(Race::Field);
         const CarState car=readCar(in,*game.city);
+        const CraftState craft=car.flags&Aboard ? readCraft(in) : CraftState{};
         if (!in.good) return;
         if (entrant==room.self) continue; // A computer has our place until we join.
         if (event && event==room.event.id && (entrant==seat || seat==room.event.lead)) room.event.along[entrant]=car.distance;
@@ -1087,6 +1269,7 @@ void hearCars(Game& game,int seat,Reader& in) {
             if (stamp<=r.feed.time) continue;
             if (hit>=0) struck(game,r,hit,told);
             hear(*game.city,r,car,stamp,room.time);
+            hearCraft(r,craft,stamp,room.time);
             if (!race.event || event!=race.event) r.progress.distance=OffCourse;
         } else {
             // A late state must not bring back the rivals of a lead who has left the event.
@@ -1768,7 +1951,10 @@ void depart(Game& game) {
 void sendCars(Game& game) {
     Room& room=game.room;
     Race& race=game.race;
-    const Vehicle& car=game.player;
+    // Whoever flies or sails has their car waiting on its pad.
+    const bool away=game.mode()!=night::Mode::Road;
+    const Vehicle waiting=away ? game.waitingCar() : Vehicle{};
+    const Vehicle& car=away ? waiting : game.player;
     const double since=room.time-room.sent;
     // Tell a knock at once. The other half of it is being solved elsewhere.
     if (since<StateInterval-.004 && !(since>.01 && car.crashAge<=float(since))) return;
@@ -1788,7 +1974,8 @@ void sendCars(Game& game) {
     writeCar(out,room.self,car,game.paint(),room.cuts,
              car.crashAge<.06f ? V2{} : pathPush(car,room.sentVelocity,since),
              heldUp(car,room.sentPlace,room.sentVelocity,since),
-             race.event ? race.player.distance : OffCourse,game.filtered.handbrake,game.paused());
+             race.event ? race.player.distance : OffCourse,!away && game.filtered.handbrake,game.paused(),away);
+    if (away) writeCraft(out,game);
     room.sentVelocity=car.velocity.xy();
     room.sentPlace=car.p;
     room.sent=room.time;
@@ -1995,6 +2182,7 @@ void Game::roomStep() {
     for (int slot=0;slot<int(race.rivals.size());++slot) {
         auto& r=race.rivals[slot];
         follow(*this,r);
+        followCraft(*this,r);
         if (!r.remote() || !r.car.damage.live()) continue;
         Vehicle& car=r.car;
         const bool freeRoam=!race.active && slot<race.company;
@@ -2004,6 +2192,7 @@ void Game::roomStep() {
         if (!freeRoam || !r.person() || !r.solid || r.feed.time<0 || r.feed.menu || paused() ||
             !room.member(seat) || room.ping[seat]==Room::Silent || friendRacing(seat)) stopWatchingFire(car.damage);
     }
+    if (mode()!=night::Mode::Boat) friendWakes();
     if (race.active && race.tag()) {
         // The runner watches whoever is closest.
         float nearest=std::numeric_limits<float>::infinity();
@@ -2025,7 +2214,7 @@ void Game::roomStep() {
     }
     // The later seat makes room on the road or on first meeting at the starting garage.
     // Friends can share every other garage pad, including Hangar 3.
-    if (room.time-room.moved<1 || len2(player.velocity)>1) return;
+    if (mode()!=night::Mode::Road || room.time-room.moved<1 || len2(player.velocity)>1) return;
     const int pad=nearbyGarage();
     if (pad>=0 && (room.moved>0 || GaragePads[pad].pad.road!=city->garage.road)) return;
     for (int slot=0;slot<race.company && room.seat(slot)<room.self;++slot) {

@@ -1253,6 +1253,94 @@ public:
         Output(MP_Specular, Specular);
     }
 
+    // The sheet of the bay. Lifts it, and returns its color. The scene hands over the waves, the chart and the wake.
+    Expr* Sea(const TMap<FString, UTexture2D*>& Textures, Expr* Tint, Expr* Day, Expr*& Emission, Expr*& Roughness, Expr*& Metallic) {
+        const auto Told = [&](UMaterialExpressionCustom* Shader) {
+            Shader->Code = ShaderFile(TEXT("SeaWaves.ush")) + Shader->Code;
+            ShaderInput(Shader, TEXT("Place"), Meters());
+            const auto Vector = [&](const FString& Name) {
+                auto* Parameter = Node<UMaterialExpressionVectorParameter>();
+                Parameter->ParameterName = FName(*Name);
+                Parameter->DefaultValue = FLinearColor(0, 0, Name == TEXT("Patch") ? 1 : 0, 0);
+                auto& Pin = Shader->Inputs.AddDefaulted_GetRef();
+                Pin.InputName = FName(*Name);
+                Pin.Input.Connect(5, Parameter); // All four.
+            };
+            for (int32 Index = 0; Index < 8; ++Index) Vector(FString::Printf(TEXT("Wave%d"), Index));
+            Vector(TEXT("Patch"));
+            for (const TCHAR* Name : {TEXT("Chart"), TEXT("Wake")}) {
+                auto* Object = Node<UMaterialExpressionTextureObjectParameter>();
+                Object->ParameterName = Name;
+                Object->Texture = Textures.FindChecked(TEXT("HarborFlow")); // The game brings its own.
+                Object->SamplerType = MaterialExpressionUtils::GetSamplerTypeForTexture(Object->Texture);
+                ShaderInput(Shader, Name, Object);
+            }
+        };
+        auto* Lift = FileShader(TEXT("SeaRise.ush"));
+        Told(Lift);
+        auto* Near = Node<UMaterialExpressionWorldPosition>();
+        Near->WorldPositionShaderOffset = WPT_CameraRelative;
+        ShaderInput(Lift, TEXT("Near"), Near);
+        Output(MP_WorldPositionOffset, Lift);
+
+        auto* Shader = FileShader(TEXT("Sea.ush"));
+        Told(Shader);
+        ShaderInput(Shader, TEXT("Tint"), Tint);
+        auto* Gale = Node<UMaterialExpressionScalarParameter>();
+        Gale->ParameterName = TEXT("Gale");
+        ShaderInput(Shader, TEXT("Gale"), Gale);
+        ShaderInput(Shader, TEXT("Day"), Day);
+        // Sizes without a common measure and four headings, so that no patch looks like the next one. The crests in the
+        // picture stand across its U. Sea.ush turns the slopes back by the same headings.
+        UTexture2D* Detail = Textures.FindChecked(TEXT("HarborWaves"));
+        const auto Drift = [&](float Period, float Speed, float Heading) {
+            auto* At = Node<UMaterialExpressionCustom>();
+            At->Description = TEXT("Along and across a heading");
+            At->OutputType = CMOT_Float2;
+            At->Inputs.Reset();
+            ShaderInput(At, TEXT("Place"), Meters());
+            At->Code = FString::Printf(TEXT("float2 Way; sincos(radians(%f), Way.y, Way.x); return float2(dot(Place, Way), dot(Place, float2(-Way.y, Way.x))) / %f;"), Heading, Period);
+            auto* Pan = Node<UMaterialExpressionPanner>();
+            Pan->Coordinate.Connect(0, At);
+            Pan->SpeedX = -Speed / Period;
+            Pan->SpeedY = 0;
+            Pan->bFractionalPart = true;
+            return Pan;
+        };
+        // They run slowly, because a picture made of several earlier ones smears what moves in it.
+        ShaderInput(Shader, TEXT("Wind"), Sample(Detail, Drift(38.4f, .45f, -78.f)));
+        ShaderInput(Shader, TEXT("Small"), Sample(Detail, Drift(7.3f, .22f, -128.f)));
+        ShaderInput(Shader, TEXT("Cross"), Sample(Detail, Drift(16.1f, .30f, -36.f)));
+        ShaderInput(Shader, TEXT("Long"), Sample(Detail, Drift(127.f, .8f, -101.f)));
+        UTexture2D* Noise = Textures.FindChecked(TEXT("Torn"));
+        auto* Lather = Node<UMaterialExpressionTextureObject>();
+        Lather->Texture = Noise;
+        Lather->SamplerType = MaterialExpressionUtils::GetSamplerTypeForTexture(Noise);
+        ShaderInput(Shader, TEXT("Lather"), Lather);
+        ShaderInput(Shader, TEXT("Fine"), Channel(Sample(Noise, Drift(2.9f, .10f, 60.f))));
+        ShaderInput(Shader, TEXT("Grain"), Channel(Sample(Noise, Drift(.83f, .05f, 200.f))));
+        ShaderInput(Shader, TEXT("Coarse"), Channel(Sample(Noise, Drift(13.7f, .17f, -113.f))));
+        ShaderOutput(Shader, TEXT("Bump"), CMOT_Float3);
+        ShaderOutput(Shader, TEXT("Finish"), CMOT_Float1);
+        ShaderOutput(Shader, TEXT("Ashore"), CMOT_Float1);
+        ShaderOutput(Shader, TEXT("Glow"), CMOT_Float3);
+        auto* Bump = Node<UMaterialExpressionComponentMask>();
+        Bump->Input.Connect(1, Shader);
+        Bump->R = Bump->G = Bump->B = true;
+        Bump->A = false;
+        Output(MP_Normal, Bump);
+        auto* Glow = Node<UMaterialExpressionComponentMask>();
+        Glow->Input.Connect(4, Shader);
+        Glow->R = Glow->G = Glow->B = true;
+        Glow->A = false;
+        Emission = Add(Emission, Glow);
+        Roughness = Component(Shader, 2, 0);
+        Output(MP_OpacityMask, Component(Shader, 3, 0));
+        Metallic = Even(0);
+        Output(MP_Specular, Even(.26f)); // F0 = .08 * .26, for an index of refraction near 1.34.
+        return Shader;
+    }
+
     bool Finish() {
         if (!Connected) return false;
         Editor::LayoutMaterialExpressions(Material);
@@ -1324,7 +1412,7 @@ bool BuildGhost(UMaterial* Material) {
 }
 
 bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTexture2D*>& Textures, TConstArrayView<UVolumeTexture*> Light,
-                   const Mirrors& Reflected, bool Walks = false) {
+                   const Mirrors& Reflected, bool Walks = false, bool Sheet = false) {
     const bool Letters = Slot == Surface::Letters;
     const bool Foliage = Slot == Surface::Foliage;
     const bool Spill = Slot == Surface::Spill;
@@ -1337,7 +1425,7 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
     Material->PreEditChange(nullptr);
     Editor::DeleteAllMaterialExpressions(Material);
     Material->TwoSided = !Pane; // The far windows of a car would darken what is behind them once more.
-    Material->BlendMode = Letters || Foliage ? BLEND_Masked : Spill ? BLEND_Additive :
+    Material->BlendMode = Letters || Foliage || Sheet ? BLEND_Masked : Spill ? BLEND_Additive :
                           Shade ? BLEND_Translucent : Pane ? BLEND_AlphaComposite : BLEND_Opaque;
     if (Pane) {
         // Every window mirrors the sky and the lamps at its own place, and moves with its car in the next picture.
@@ -1351,7 +1439,7 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
 
     MaterialGraph G(Material);
     Expr* Facing = Walks ? G.Walker(Textures.FindChecked(TEXT("Torn")), Light[1], Shade) : nullptr;
-    Material->bTangentSpaceNormal = !Walks;
+    Material->bTangentSpaceNormal = !Walks && !Sheet;
     auto* Tint = G.Node<UMaterialExpressionPower>();
     Tint->Base.Connect(0, G.Node<UMaterialExpressionVertexColor>());
     Tint->ConstExponent = 2.2f;
@@ -1534,7 +1622,19 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
             G.Output(MP_Normal, G.Normal(Normal, Tile.NormalStrength));
             break;
         }
-        if (Slot == Surface::Water) {
+        if (Sheet) {
+            Base = G.Sea(Textures, Tint, G.Around(Reflected.Around, TEXT("Air")), Emission, Roughness, Metallic);
+            // Nothing out there hides the sky. A fast eye would only see what the grid still holds of some other place.
+            auto* Clear = G.Node<UMaterialExpressionCustom>();
+            Clear->Description = TEXT("Open water");
+            Clear->OutputType = CMOT_Float4;
+            Clear->Inputs.Reset();
+            G.ShaderInput(Clear, TEXT("Around"), Around);
+            G.ShaderInput(Clear, TEXT("Ashore"), G.Component(Base, 3, 0));
+            Clear->Code = TEXT("return lerp(Around, float4(0.0, 0.0, 0.0, 1.0), saturate((Ashore - 34.0) / 40.0));");
+            Around = Clear;
+        }
+        else if (Slot == Surface::Water) {
             G.Waves(Textures.FindChecked(TEXT("HarborWaves")), Textures.FindChecked(TEXT("HarborFlow")),
                     Roughness, Metallic);
         }
@@ -1706,6 +1806,11 @@ int32 UAuthorCityCommandlet::Main(const FString&) {
             UMaterial* Walker = OpenAsset<UMaterial>(FString::Printf(TEXT("M_NS_Walk_%d"), Index));
             if (!Walker || !BuildMaterial(Walker, static_cast<Surface>(Index), Textures, Light, Reflected, true)) return 1;
             Assets.Add(Walker);
+        }
+        if (static_cast<Surface>(Index) == Surface::Water) {
+            UMaterial* Sheet = OpenAsset<UMaterial>(TEXT("M_NS_Sea"));
+            if (!Sheet || !BuildMaterial(Sheet, Surface::Water, Textures, Light, Reflected, false, true)) return 1;
+            Assets.Add(Sheet);
         }
         if (!OnCars(static_cast<Surface>(Index))) continue;
         auto* Thin = OpenAsset<UMaterialInstanceConstant>(FString::Printf(TEXT("M_NS_Thin_%d"), Index));

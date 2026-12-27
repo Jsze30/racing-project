@@ -1,48 +1,13 @@
-#include "NSAircraft.h"
+#include "NSAircut.h"
 #include "NSCoachwork.h"
 
 namespace night {
 namespace {
 
+using airwork::tone;
+using airwork::groove;
+
 constexpr Mat Seal35{0x232931,.59f,.17f}, Duct35{0x10151d,.75f}, Ceramic35{0x766e62,.53f,.32f};
-
-Mat shade35(Mat m,float scale,float roughDelta=0) {
-    m.color=tint(m.color,scale);
-    m.rough+=roughDelta;
-    return m;
-}
-
-// Follow a joint on a curved surface. Width and stand-off are in metres even on tapered panels.
-void trace35(Geo g,const auto& surface,Mat m,float width,std::initializer_list<V2> points,
-             bool reverse=false,float lift=.008f) {
-    const auto first=points.begin(),last=points.end()-1;
-    const bool closed=len2(*first-*last)==0;
-    for (auto end=first+1;end<=last;++end) {
-        const V2 a=end[-1],b=*end;
-        const V2 before=end>first+1 ? a-end[-2] : closed ? a-last[-1] : b-a;
-        const V2 after=end<last ? end[1]-b : closed ? first[1]-b : b-a;
-        const int count=std::max(2,int(std::ceil(len(surface(a.x,a.y)-surface(b.x,b.y))/.105f)));
-        V3 prev{},half{};
-        for (int i=0;i<=count;++i) {
-            const auto [u,v]=i==count ? b : lerp(a,b,float(i)/count);
-            const V3 du=surface(u+.001f,v)-surface(u-.001f,v);
-            const V3 dv=surface(u,v+.001f)-surface(u,v-.001f);
-            const V3 n=unit(cross(unit(du),unit(dv)))*(reverse?-1.f:1.f);
-            const V3 at=surface(u,v)+lift*n;
-            const auto across=[&](V2 d){return unit(cross(n,du*d.x+dv*d.y));};
-            const V3 side=across(b-a);
-            V3 band=side*(.5f*width);
-            // Adjacent segments share the same mitre at each tooth.
-            if (i==0 || i==count) {
-                const V3 neighbor=across(i==0 ? before : after);
-                band=(side+neighbor)*(.5f*width/std::max(.5f,1.f+dot(side,neighbor)));
-            }
-            if (i) g.quad(prev-half,at-band,at+band,prev+half,m);
-            prev=at;
-            half=band;
-        }
-    }
-}
 
 // One continuous spine from the engine collar to the radome. Separate sweeps above
 // and below the chine allow the hard forebody edge to dissolve into the round aft end.
@@ -63,8 +28,8 @@ V3 body35(float x,float v,bool top) {
 }
 
 void fuselage35(Geo g,Mat paint,int detail) {
-    const int rows=detail==0?18:detail==1?10:5;
-    const Mat trim=shade35(paint,1.17f,-.035f),joint=shade35(paint,.69f,.09f),nose=shade35(paint,.84f,.07f);
+    const int rows=detail==0?18:detail==1?7:4;
+    const Mat trim=tone(paint,1.17f,-.035f),joint=tone(paint,.69f,.09f),nose=tone(paint,.84f,.07f);
     Mat bronze=clear(92);
     bronze.color=0x422b13;
     const Mat canopy=detail ? glass(0x866034,.65f) : bronze;
@@ -89,9 +54,9 @@ void fuselage35(Geo g,Mat paint,int detail) {
             if (detail==2) strip(0,5,paint,rows*3);
             else {
                 const Mat join=upper && !side ? joint : paint;
-                strip(0,1,shade35(paint,.90f,.05f),rows-1);
+                strip(0,1,tone(paint,.90f,.05f),rows-1);
                 strip(1,2,join,1);
-                strip(2,3,shade35(paint,.955f,.08f),rows*2/3);
+                strip(2,3,tone(paint,.955f,.08f),rows*2/3);
                 strip(3,4,join,1);
                 strip(4,5,paint,rows*4/3-1);
             }
@@ -122,8 +87,8 @@ void fuselage35(Geo g,Mat paint,int detail) {
         lining(rows*2,[&](float t){return glassLine(t,1);});
         lining(rows,[&](float t){return glassLine(1,1-t);});
     }
-    trace35(g,glassLine,Seal35,.102f,{{0,0},{0,1},{1,1},{1,0}},false,.012f);
-    trace35(g,glassLine,trim,.056f,{{0,0},{0,1},{1,1},{1,0}},false,.019f);
+    groove(g,glassLine,false,{{0,0},{0,1},{1,1},{1,0}},.102f,Seal35,.012f);
+    if (detail<2) groove(g,glassLine,false,{{0,0},{0,1},{1,1},{1,0}},.056f,trim,.019f);
     // Faceted chin window and its recessed surround below the radome.
     const V3 rim[]{{7.01f,0,1.23f},{7.22f,.203f,1.29f},{7.83f,.17f,1.324f},{8.03f,0,1.33f}};
     const V3 sill[]{{7.14f,0,1.14f},{7.28f,.174f,1.145f},{7.77f,.143f,1.199f},{7.92f,0,1.22f}};
@@ -133,20 +98,19 @@ void fuselage35(Geo g,Mat paint,int detail) {
         g.quad(sill[i],sill[i+1],pane[i+1],pane[i],glass(i==1?0x364c54:0x24313b));
     }
     g.quad(pane[0],pane[1],pane[2],pane[3],glass(0x202d35));
-    if (detail==2) return;
-    trace35(g,glassLine,steel(0xa79775),.017f,{{.612f,0},{.625f,1}},false,.009f);
-    trace35(g,back,joint,.017f,{{7.78f,0},{7.78f,1}});
-    trace35(g,belly,joint,.017f,{{7.78f,0},{7.78f,1}},true);
-    trace35(g,belly,joint,.018f,{{6.24f,0},{6.06f,.29f},{5.88f,.21f},{5.7f,.29f},
-                                 {4.25f,.29f},{4.07f,.18f},{4.2f,0}},true);
-    trace35(g,back,joint,.034f,{{3.96f,0},{4.09f,.14f},{3.85f,.35f},{3.29f,.35f},{3.04f,.17f},{3.18f,0}});
-    trace35(g,back,trim,.055f,{{2.68f,0},{2.87f,.23f},{2.12f,.16f},{2.22f,0}});
-    for (float x : {2.85f,2.56f,2.29f}) trace35(g,back,Seal35,.056f,{{x,0},{x,.075f}});
     if (detail) return;
-    trace35(g,back,joint,.031f,{{.416f,.12f},{-1.46f,.12f}});
-    trace35(g,back,joint,.036f,{{-2.34f,0},{-2.17f,.16f},{-2.38f,.29f},{-2.64f,.29f},{-2.8f,.13f},{-2.66f,0}});
-    trace35(g,belly,joint,.021f,{{6.99f,.68f},{6.83f,.82f},{6.66f,.71f},{6.51f,.82f},
-                                 {6.33f,.68f},{6.51f,.47f},{6.78f,.47f},{6.99f,.68f}},true);
+    groove(g,glassLine,false,{{.612f,0},{.625f,1}},.017f,steel(0xa79775),.009f);
+    groove(g,back,false,{{7.78f,0},{7.78f,1}},.017f,joint,.008f);
+    groove(g,belly,true,{{7.78f,0},{7.78f,1}},.017f,joint,.008f);
+    groove(g,belly,true,{{6.24f,0},{6.06f,.29f},{5.88f,.21f},{5.7f,.29f},
+                                 {4.25f,.29f},{4.07f,.18f},{4.2f,0}},.018f,joint,.008f);
+    groove(g,back,false,{{3.96f,0},{4.09f,.14f},{3.85f,.35f},{3.29f,.35f},{3.04f,.17f},{3.18f,0}},.034f,joint,.008f);
+    groove(g,back,false,{{2.68f,0},{2.87f,.23f},{2.12f,.16f},{2.22f,0}},.055f,trim,.008f);
+    for (float x : {2.85f,2.56f,2.29f}) groove(g,back,false,{{x,0},{x,.075f}},.056f,Seal35,.008f);
+    groove(g,back,false,{{.416f,.12f},{-1.46f,.12f}},.031f,joint,.008f);
+    groove(g,back,false,{{-2.34f,0},{-2.17f,.16f},{-2.38f,.29f},{-2.64f,.29f},{-2.8f,.13f},{-2.66f,0}},.036f,joint,.008f);
+    groove(g,belly,true,{{6.99f,.68f},{6.83f,.82f},{6.66f,.71f},{6.51f,.82f},
+                                 {6.33f,.68f},{6.51f,.47f},{6.78f,.47f},{6.99f,.68f}},.021f,joint,.008f);
 }
 
 // Walk clockwise around the right intake looking aft. The outer lip projects
@@ -172,8 +136,8 @@ V3 ramp35(float x,int i) {
 }
 
 void shoulder35(Geo g,Mat paint,int detail) {
-    const Mat trim=shade35(paint,1.12f,-.03f),joint=shade35(paint,.71f,.09f);
-    const int steps=detail==0?62:detail==1?35:18;
+    const Mat trim=tone(paint,1.12f,-.03f),joint=tone(paint,.71f,.09f);
+    const int steps=detail==0?62:detail==1?20:9;
     const V3 center{4.53f,1.04f,1.72f},deep{3.29f,1.12f,1.71f};
     const auto edge=[&](int i){return lerp(ramp35(4,i),center,.095f)-V3{.012f,0,0};};
     const auto throat=[&](int i) {
@@ -191,26 +155,25 @@ void shoulder35(Geo g,Mat paint,int detail) {
         g.tri(deep,throat(i+1),throat(i),Duct35);
         g.tri({-4.64f,1.18f,1.96f},ramp35(-4.64f,i),ramp35(-4.64f,i+1),joint);
     }
-    if (detail==2) return;
+    if (detail) return;
     const auto deck=[](float x,float v){return lerp(ramp35(x,0),ramp35(x,1),v);};
     const auto flank=[](float x,float v){return lerp(ramp35(x,2),ramp35(x,3),v);};
     const auto base=[](float x,float v){return lerp(ramp35(x,4),ramp35(x,5),v);};
     for (float x : {-1.53f,.35f,1.39f})
-        trace35(g,deck,joint,.047f,{{x,.34f},{x+.15f,.46f},{x,.58f},{x+.15f,.7f},{x,.82f},{x+.15f,.94f}});
-    trace35(g,deck,joint,.034f,{{-1.44f,.65f},{1.48f,.65f}});
-    trace35(g,flank,joint,.027f,{{-1.75f,.92f},{-1.75f,.66f},{-1.6f,.54f},{.22f,.54f},{.35f,.71f},{.35f,.96f}});
-    trace35(g,base,joint,.024f,{{-1.75f,0},{-1.75f,.36f},{-1.62f,.45f},{.2f,.45f},{.35f,.29f},{.35f,0}});
-    trace35(g,flank,joint,.021f,{{.65f,.8f},{.75f,.71f},{.63f,.62f},{.74f,.53f},{.62f,.44f},
-                                 {.74f,.35f},{2.94f,.35f},{3.11f,.52f},{3.01f,.63f},{3.11f,.74f},{.65f,.8f}});
-    if (detail) return;
+        groove(g,deck,false,{{x,.34f},{x+.15f,.46f},{x,.58f},{x+.15f,.7f},{x,.82f},{x+.15f,.94f}},.047f,joint,.008f);
+    groove(g,deck,false,{{-1.44f,.65f},{1.48f,.65f}},.034f,joint,.008f);
+    groove(g,flank,false,{{-1.75f,.92f},{-1.75f,.66f},{-1.6f,.54f},{.22f,.54f},{.35f,.71f},{.35f,.96f}},.027f,joint,.008f);
+    groove(g,base,false,{{-1.75f,0},{-1.75f,.36f},{-1.62f,.45f},{.2f,.45f},{.35f,.29f},{.35f,0}},.024f,joint,.008f);
+    groove(g,flank,false,{{.65f,.8f},{.75f,.71f},{.63f,.62f},{.74f,.53f},{.62f,.44f},
+                                 {.74f,.35f},{2.94f,.35f},{3.11f,.52f},{3.01f,.63f},{3.11f,.74f},{.65f,.8f}},.021f,joint,.008f);
     // Shallow flush louvres ahead of the wing.
-    trace35(g,deck,Seal35,.145f,{{2.03f,.93f},{2.65f,.93f}});
+    groove(g,deck,false,{{2.03f,.93f},{2.65f,.93f}},.145f,Seal35,.008f);
     for (int j=0;j<6;++j) {
         const float x=2.035f+.10f*j;
-        trace35(g,deck,trim,.034f,{{x,.859f},{x+.053f,.99f}},false,.016f);
+        groove(g,deck,false,{{x,.859f},{x+.053f,.99f}},.034f,trim,.016f);
     }
-    trace35(g,deck,joint,.023f,{{2.72f,.7f},{2.83f,.61f},{3.47f,.61f},{3.58f,.72f},{3.48f,.83f},{2.82f,.83f},{2.72f,.7f}});
-    trace35(g,flank,trim,.036f,{{3.3f,.31f},{3.85f,.31f}});
+    groove(g,deck,false,{{2.72f,.7f},{2.83f,.61f},{3.47f,.61f},{3.58f,.72f},{3.48f,.83f},{2.82f,.83f},{2.72f,.7f}},.023f,joint,.008f);
+    groove(g,flank,false,{{3.3f,.31f},{3.85f,.31f}},.036f,trim,.008f);
 }
 
 // Each section runs from the trailing edge to the nose. Chordwise bands let the
@@ -218,9 +181,9 @@ void shoulder35(Geo g,Mat paint,int detail) {
 void foil35(Geo g,Mat paint,int detail,V3 root,V3 tip,float inner,float outer,float depth,
             float hinge,bool rudder=false) {
     const V3 normal=unit(cross({1,0,0},tip-root));
-    const Mat edge=shade35(paint,1.13f,-.04f),control=shade35(paint,.86f,.065f),joint=shade35(paint,.62f,.10f);
+    const Mat edge=tone(paint,1.13f,-.04f),control=tone(paint,.86f,.065f),joint=tone(paint,.62f,.10f);
     const bool wing=hinge>0&&!rudder;
-    const int rows=detail==0?14:detail==1?7:3;
+    const int rows=detail==0?14:detail==1?4:3;
     const auto point=[&](float u,float v,float side) {
         const float chord=lerp(inner,outer,v);
         const float aft=hinge>0?hinge*lerp(1.f,.78f,v):.24f*chord;
@@ -241,19 +204,19 @@ void foil35(Geo g,Mat paint,int detail,V3 root,V3 tip,float inner,float outer,fl
         bands([&](float a,float b,int count,Mat m) {
             skin(g,m,count,rows,[&](float u,float v){return surface(lerp(a,b,u),v);},side<0);
         });
-        if (detail==2) continue;
-        if (hinge>0) for (float v : {.09f,.91f}) trace35(g,surface,joint,.033f,{{0,v},{split,v}},side<0);
-        trace35(g,surface,joint,.031f,{{.02f,.956f},{.92f,.956f}},side<0);
+        if (detail) continue;
+        if (hinge>0) for (float v : {rudder ? .14f : .09f,.91f}) groove(g,surface,side<0,{{0,v},{split,v}},.033f,joint,.008f);
+        groove(g,surface,side<0,{{.02f,.956f},{.92f,.956f}},.031f,joint,.008f);
         if (rudder) {
-            trace35(g,surface,edge,.061f,{{.43f,.34f},{.49f,.62f}},side<0);
-            trace35(g,surface,joint,.034f,{{.25f,.14f},{.77f,.14f},{.86f,.22f},{.92f,.22f}},side<0);
+            groove(g,surface,side<0,{{.43f,.34f},{.49f,.62f}},.061f,edge,.008f);
+            groove(g,surface,side<0,{{.25f,.14f},{.77f,.14f},{.86f,.22f},{.92f,.22f}},.034f,joint,.008f);
         }
-        if (!wing||detail) continue;
-        trace35(g,surface,joint,.037f,{{.02f,.52f},{split,.52f}},side<0);
-        trace35(g,surface,joint,.034f,{{.25f,.15f},{.42f,.15f},{.45f,.19f},{.48f,.15f},
-                                       {.51f,.19f},{.54f,.15f},{.84f,.15f},{.92f,.22f}},side<0);
-        trace35(g,surface,joint,.029f,{{.68f,.15f},{.74f,.9f},{.92f,.9f}},side<0);
-        trace35(g,surface,edge,.043f,{{.79f,.42f},{.81f,.61f}},side<0);
+        if (!wing) continue;
+        groove(g,surface,side<0,{{.02f,.52f},{split,.52f}},.037f,joint,.008f);
+        groove(g,surface,side<0,{{.25f,.15f},{.42f,.15f},{.45f,.19f},{.48f,.15f},
+                                       {.51f,.19f},{.54f,.15f},{.84f,.15f},{.92f,.22f}},.034f,joint,.008f);
+        groove(g,surface,side<0,{{.68f,.15f},{.74f,.9f},{.92f,.9f}},.029f,joint,.008f);
+        groove(g,surface,side<0,{{.79f,.42f},{.81f,.61f}},.043f,edge,.008f);
     }
     for (float t : {0.f,1.f}) {
         skin(g,t==0?joint:edge,rows,1,[&](float v,float w){return point(t,v,2*w-1);},t==0);
@@ -263,11 +226,11 @@ void foil35(Geo g,Mat paint,int detail,V3 root,V3 tip,float inner,float outer,fl
     }
 }
 
-void planes35(Geo g,Mat paint,int detail) {
-    foil35(g,paint,detail,{-3.19f,1.38f,2.015f},{-2.045f,5.337f,1.98f},5.29f,1.45f,.151f,.724f);
-    foil35(g,paint,detail,{-6.3f,1.035f,1.945f},{-5.79f,3.43f,1.955f},3.55f,1.36f,.093f,0);
+void planes35(Geo g,Geo wings,Geo rear,Mat paint,int detail) {
+    foil35(wings,paint,detail,{-3.19f,1.38f,2.015f},{-2.045f,5.337f,1.98f},5.29f,1.45f,.151f,.724f);
+    foil35(rear,paint,detail,{-6.3f,1.035f,1.945f},{-5.79f,3.43f,1.955f},3.55f,1.36f,.093f,0);
     constexpr V3 root{-4.48f,1.325f,1.958f},tip{-5.71f,2.245f,4.366f};
-    foil35(g,paint,detail,root,tip,2.53f,1.36f,.104f,.434f,true);
+    foil35(wings,paint,detail,root,tip,2.53f,1.36f,.104f,.434f,true);
     if (detail==2) return;
     // The fin straddles two faces of the intake ramp. Sink both feet into the
     // deck and follow the cant of the blade up to the fairing's crown.
@@ -282,7 +245,7 @@ void planes35(Geo g,Mat paint,int detail) {
         return std::array{corner(-1,0),corner(-.76f,.32f),corner(-.31f,1),
                           corner(.31f,1),corner(.76f,.32f),corner(1,0)};
     };
-    const Mat seal=shade35(paint,.67f,.12f),slope=shade35(paint,.91f,.055f),cap=shade35(paint,1.07f);
+    const Mat seal=tone(paint,.67f,.12f),slope=tone(paint,.91f,.055f),cap=tone(paint,1.07f);
     const Mat finish[]{seal,slope,cap,slope,seal};
     auto aft=fairing(-4.63f,.06f,0);
     for (V3 station : {V3{-4.54f,.11f,.11f},V3{-4.20f,.17f,.16f},V3{-3.36f,.235f,.22f},
@@ -298,11 +261,11 @@ void planes35(Geo g,Mat paint,int detail) {
 // The last ring turns back into the tube so the rim has a visible cut edge.
 void nozzle35(Geo g,Mat paint,int detail) {
     constexpr int leaves=15;
-    const int cuts=detail==0?6:detail==1?4:2;
+    const int cuts=detail==0?6:detail==1?2:1;
     const int sides=leaves*cuts;
     constexpr Mat metal=steel(0x78726a,.41f),lip=steel(0xb2a696,.36f),joint=steel(0x373437,.51f);
     constexpr Mat collar=steel(0x595c63,.38f),tempered=steel(0x796457,.49f);
-    const Mat shroud=shade35(paint,.87f,.07f),liner=shade35(Ceramic35,.83f,.06f);
+    const Mat shroud=tone(paint,.87f,.07f),liner=tone(Ceramic35,.83f,.06f);
     const auto radial=[&](int index,float x,float radius) {
         const float t=Tau*(index%sides)/sides;
         return V3{x,radius*std::sin(t),1.93f+radius*std::cos(t)};
@@ -323,12 +286,12 @@ void nozzle35(Geo g,Mat paint,int detail) {
     for (int i=0;i<sides;++i) {
         const auto a=contour(i),b=contour(i+1);
         const bool fold=cuts>2&&(i%cuts==0||i%cuts==cuts-1);
-        const Mat leaf=fold ? joint : shade35(metal,i/cuts%2 ? .95f : 1.04f);
+        const Mat leaf=fold ? joint : tone(metal,i/cuts%2 ? .95f : 1.04f);
         const Mat finish[]{paint,shroud,joint,collar,fold ? joint : metal,leaf,fold ? joint : tempered,
                            fold ? collar : metal,lip,Ceramic35,fold ? joint : liner,joint,Seal35};
         for (std::size_t k=0;k+1<a.size();) {
             // The distant nozzle uses one face across the heat-tinted bands.
-            const std::size_t next=detail==2 && k==4 ? 7 : k+1;
+            const std::size_t next=detail && k==4 ? 7 : k+1;
             g.quad(a[k],b[k],b[next],a[next],finish[k]);
             k=next;
         }
@@ -338,20 +301,40 @@ void nozzle35(Geo g,Mat paint,int detail) {
             g.quad(root,tip,radial(i+5,-3.565f,.51f),radial(i+1,-3.565f,.185f),steel(0x343539,.49f));
         }
     }
-    if (detail==2) return;
+    if (detail) return;
     for (int i=0;i<2;++i) g.torus({-3.66f-i*.21f,0,1.93f},{1,0,0},.52f+i*.012f,.019f,joint,30,4);
     g.cone({-3.83f,0,1.93f},{-3.54f,0,1.93f},.062f,.195f,steel(0x252428,.49f),24);
 }
 
 } // namespace
 
-void f35(Geo g,Mat paint,int detail) {
-    Mesh half;
+void f35(Aircraft& plane,Mat paint,int livery,int detail) {
+    Geo g{plane.body};
+    Mesh half,sheet,tail;
     Geo side{half};
     fuselage35(side,paint,detail);
+    if (!detail) airwork::lined(half,{4.1f,-.1f,2.2f},{7.7f,.7f,3.4f},.003f,Seal35);
     shoulder35(side,paint,detail);
-    planes35(side,paint,detail);
+    planes35(side,{sheet},{tail},paint,detail);
+    constexpr airwork::Coat coat{9.4f,-6.3f,5.35f,{2.95f,4.38f},.95f};
+    for (Mesh* part : {&half,&sheet,&tail}) airwork::houses(*part,livery,detail,paint.color,coat);
+    airwork::swing(plane,tail,{-4.9f,1.035f,1.945f},{0,2.395f,.01f},{.elevator=.42f,.aileron=.2f});
+    if (detail<2) { // Leaning out, both rudders brake her while the flaperons droop.
+        const Mat cove=tone(paint,.42f,.2f);
+        auto flap=airwork::prism(2,{{-2.377f,1.736f},{-1.569f,4.98f},{-4.f,4.98f},{-4.f,1.736f}});
+        flap.push_back({-Up,-2.2f});
+        airwork::sawn(plane,sheet,flap,{-2.377f,1.736f,2.012f},{-1.569f,4.98f,1.983f},{.088f,.040f},{.aileron=.36f,.flap=-.5f,.brake=-.3f},cove);
+        mirrorPart(plane);
+        airwork::sawn(plane,sheet,airwork::prism(1,{{-4.232f,2.295f},{-5.252f,4.149f},{-7,4.149f},{-7,2.295f}}),
+                      {-4.232f,1.454f,2.295f},{-5.252f,2.162f,4.149f},{.061f,.030f},{.rudder=.45f,.brake=.42f},cove);
+        mirrorPart(plane);
+        constexpr Mat white{0xb9c0bd,.6f,.1f};
+        airwork::wheelBay(plane,half,{4.36f,0},{6.22f,.20f},1.4f,.45f,white);
+        airwork::wheelBay(plane,half,{-1.55f,1.06f},{.30f,1.52f},1.7f,.45f,white);
+    }
+    half.append(sheet);
     mirrorBody(g,half);
+    if (!detail) airwork::tailCode(g,{-3.95f,1.862f,3.162f},{0,.92f,2.408f},livery,3,.26f);
     nozzle35(g,paint,detail);
     for (float sign : {-1.f,1.f}) {
         g.ellipsoid({-1.18f,sign*5.33f,1.98f},{.16f,.02f,.066f},
@@ -361,9 +344,12 @@ void f35(Geo g,Mat paint,int detail) {
     // Offset dorsal vents, upstream of the right shoulder's louvres.
     const auto vent=[](float x,float v){return lerp(ramp35(x,0),ramp35(x,1),v);};
     for (float x : {2.91f,3.19f}) {
-        trace35(g,vent,Duct35,.114f,{{x,.72f},{x+.19f,.72f}});
-        trace35(g,vent,steel(0x555961),.023f,{{x,.665f},{x+.04f,.775f}},false,.011f);
+        groove(g,vent,false,{{x,.72f},{x+.19f,.72f}},.114f,Duct35,.008f);
+        groove(g,vent,false,{{x,.665f},{x+.04f,.775f}},.023f,steel(0x555961),.011f);
     }
 }
+
+constinit const Fittings F35Fit{{5.95f,0,1.57f},{{{-4.78f,0,1.93f}}},.49f,{-1.18f,5.33f,1.98f},{-4.8f,0,2.5f},
+    {5.92f,0,2.88f},{0,1.36f,1.54f},.27f,.39f,.49f,0x707982,0xff954e,f35};
 
 } // namespace night

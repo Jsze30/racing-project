@@ -1,4 +1,4 @@
-import { panel, parse } from "./menu.js?v=menus8";
+import { panel, parse } from "./menu.js?v=menus9";
 /** @typedef {import("./menu.js").Entry} Entry */
 
 /** @param {string} id */
@@ -98,6 +98,9 @@ const NONE = 0, DRIVE = 1, PAUSE = 2, DISCONNECT = 3, REPAIR = 4,
   UP = 5, DOWN = 6, LEFT = 7, RIGHT = 8, SELECT = 9, BACK = 10, AGAIN = 11, LEVEL = 12, NEXT = 13, EXIT = 14, JOIN = 15, TOUCH = 16;
 // Elsewhere only the Mac itself helps. Newer games take the keys of their menus.
 const PAIRED = 0, DRIVING = 1, PAUSED = 2, ELSEWHERE = 3, MENU = 4;
+// What the thumbs on the handbrake and the nitro do elsewhere. The Mac names the vehicle.
+/** @type {Record<string, string[]>} */
+const names = { Plane: ["Nose down", "Nose up"], Boat: ["Slide", "Nitro"] };
 const levels = ["Rookie", "Club", "Sport", "Expert", "Elite"];
 /** @param {number} value */
 const clamp = value => Math.max(-1, Math.min(1, value));
@@ -281,6 +284,7 @@ function controller(writer, signal, close, motion, startRequested) {
   const [gas, brake, handbrake, nitro] = pedals;
   handbrake.button.hidden = !pairing?.canDrift;
   nitro.button.hidden = !pairing?.latest;
+  const icons = [handbrake, nitro].map(({ button }) => button.children[0].innerHTML);
   let state = -1;
   // Bits of the newest games: a race is over, there is a next race or, on the way, no repair, a room, a friend to join, charge in the bottle and the next level.
   let more = 0;
@@ -410,6 +414,17 @@ function controller(writer, signal, close, motion, startRequested) {
       taps.length = 0;
     }
     if (menu.open) showMenu(menu, !before.open);
+    else {
+      const plane = menu.title === "Plane";
+      const words = names[menu.title] ?? ["Handbrake", "Nitro"];
+      [handbrake, nitro].forEach(({ button }, i) => {
+        const [icon, word] = button.children;
+        icon.innerHTML = !plane ? icons[i] : i ? '<use href="#caret"/>' : '<use href="#caret" transform="rotate(180 128 128)"/>';
+        word.textContent = words[i];
+      });
+      nitro.button.classList.toggle("plain", plane);
+      brake.button.ariaLabel = plane ? "Brake" : "Brake, hold for reverse";
+    }
     updateControls();
   }
 
@@ -479,8 +494,8 @@ function controller(writer, signal, close, motion, startRequested) {
     const transmitting = driving && now >= neutralUntil;
     if (driving) packet.setInt16(2, Math.round(steer * 32767), true);
     if (transmitting) {
-      // Nitro alone is full gas as well.
-      packet.setUint8(4, gas.pointer === null && nitro.pointer === null ? 0 : 255);
+      // Nitro alone is full gas as well. In a plane that button only lifts the nose.
+      packet.setUint8(4, gas.pointer === null && (nitro.pointer === null || menu.title === "Plane") ? 0 : 255);
       packet.setUint8(5, brake.pointer === null ? 0 : 255);
     }
     // The high bits are held input. Repair and pause keep their own acknowledgement.
@@ -545,8 +560,10 @@ function controller(writer, signal, close, motion, startRequested) {
     // The Mac pauses when the phone falls silent. Nobody asked for that, so drive on.
     if (driving && state === PAUSED && now - lastReply > 1000) startRequested = true;
     lastReply = now;
-    gear.textContent = String(reply.getUint8(1) || "R");
+    // Planes and boats have no gears, but a boat goes astern.
+    gear.textContent = reply.getUint8(1) ? names[menu.title] ? "" : String(reply.getUint8(1)) : "R";
     mph.textContent = String(reply.getUint16(2, true));
+    mph.classList.toggle("long", mph.textContent.length > 3);
     const before = more;
     const last = pairing?.latest ? reply.getUint8(5) : 0;
     if (pairing?.menus) nitro.button.style.setProperty("--charge", last / 2.55 + "%");

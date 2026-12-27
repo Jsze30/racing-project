@@ -1,0 +1,364 @@
+#include "NSBayCourse.h"
+#include "NSBoat.h"
+#include "NSSea.h"
+
+// What a boat does beyond floating: engine, helm, lean, foils and cushion, and everything hard it can run into.
+// All forces are per kilogram. The sea's own come from hydrodynamics().
+namespace night {
+namespace {
+
+constexpr float AirPull=1.5f; // Gravity off a crest or a ramp. Less of it feels like floating.
+constexpr float NitroPush=.75f,NitroTop=1.28f; // Share of the thrust it adds, and how far past the top speed it carries.
+constexpr float NitroRefill=1/16.f; // Bottles a second.
+
+V3 inertia(const Hull& h) { // Radii of gyration squared about the boat's own axes.
+    const float length=h.bow+h.stern,beam=2*h.halfBeam;
+    return {.115f*(beam*beam+.25f*h.height*h.height),.068f*length*length,.073f*length*length};
+}
+
+// What the helm holds, before the water has its say.
+struct Motion {
+    Frame b;
+    V3 velocity,spin,k;
+    V3 at(V3 arm) const {return velocity+cross(spin,arm);}
+    V3 turned(V3 torque) const {return b.vector({dot(b.x,torque)/k.x,dot(b.y,torque)/k.y,dot(b.z,torque)/k.z});}
+    void kick(V3 arm,V3 impulse) {
+        velocity+=impulse;
+        spin+=turned(cross(arm,impulse));
+    }
+    // Stop what closes in along the normal, with friction along the face. Returns the closing speed.
+    float stop(V3 arm,V3 normal,V3 moving,float rebound,float friction) {
+        const V3 slide=at(arm)-moving;
+        const float closing=-dot(slide,normal);
+        if (closing<=0) return 0;
+        const auto weight=[&](V3 axis) {return 1+dot(cross(arm,axis),turned(cross(arm,axis)));};
+        const float push=closing*(1+rebound)/weight(normal);
+        kick(arm,normal*push);
+        const V3 along=slide+normal*closing;
+        const float rub=len(along);
+        if (rub>.01f) kick(arm,along*(-std::min(friction*push,rub/weight(along/rub))/rub));
+        return closing;
+    }
+};
+
+// The waterline from above: a pointed bow, full shoulders and a square stern. Clockwise.
+std::array<V2,8> outline(const Hull& h) {
+    const float w=h.halfBeam;
+    if (h.kind==Craftwork::Race && h.ride==Ride::Plane && w>1.7f) // Twin bows.
+        return {{{h.bow,.7f*w},{.5f*h.bow,w},{-.4f*h.stern,w},{-h.stern,.9f*w},{-h.stern,-.9f*w},{-.4f*h.stern,-w},{.5f*h.bow,-w},{h.bow,-.7f*w}}};
+    return {{{h.bow,.10f*w},{.52f*h.bow,.78f*w},{-.2f*h.stern,w},{-h.stern,.86f*w},{-h.stern,-.86f*w},{-.2f*h.stern,-w},{.52f*h.bow,-.78f*w},{h.bow,-.10f*w}}};
+}
+
+struct Touch {V2 normal{}; float depth=0; V2 point{};};
+
+// Separating axes between the hull from above and a box. The normal points at the hull.
+bool overlap(std::span<const V2> hull,const Footprint& box,Touch& out) {
+    const V2 f=dir(box.yaw),r=right(f),half=box.size*.5f,c=box.base.xy();
+    out.depth=1.e9f;
+    const auto axis=[&](V2 n) {
+        float low=1.e9f,high=-1.e9f;
+        for (V2 p:hull) {const float d=dot(p-c,n); low=std::min(low,d); high=std::max(high,d);}
+        const float reach=half.x*std::abs(dot(f,n))+half.y*std::abs(dot(r,n));
+        const float ahead=reach-low,behind=high+reach;
+        if (ahead<=0 || behind<=0) return false;
+        const float depth=std::min(ahead,behind);
+        if (depth<out.depth) {out.depth=depth; out.normal=ahead<behind ? n : -n;}
+        return true;
+    };
+    if (!axis(f) || !axis(r)) return false;
+    for (std::size_t i=0;i<hull.size();++i) if (!axis(unit(right(hull[(i+1)%hull.size()]-hull[i])))) return false;
+    // Halfway along what the two share across the normal.
+    const V2 t=right(out.normal);
+    const auto run=[&](auto each,float sign) {
+        float best=1.e9f,low=1.e9f,high=-1.e9f;
+        each([&](V2 p) {best=std::min(best,sign*dot(p,out.normal));});
+        each([&](V2 p) {if (sign*dot(p,out.normal)<best+out.depth+.05f) {low=std::min(low,dot(p,t)); high=std::max(high,dot(p,t));}});
+        return V2{low,high};
+    };
+    const V2 a=run([&](auto see) {for (V2 p:hull) see(p);},1);
+    const V2 b=run([&](auto see) {for (float x:{-1.f,1.f}) for (float y:{-1.f,1.f}) see(c+f*(x*half.x)+r*(y*half.y));},-1);
+    const float along=.5f*(std::max(a.x,b.x)+std::min(a.y,b.y));
+    float face=1.e9f;
+    for (V2 p:hull) face=std::min(face,dot(p,out.normal));
+    out.point=t*along+out.normal*face;
+    return true;
+}
+
+// Which way the water lies from a point on or near the shore.
+V2 seaward(V2 p) {
+    constexpr float e=5;
+    V2 way{};
+    for (int i=0;i<16;++i) {
+        const V2 d=dir(i*Tau/16);
+        for (float r:{.35f*e,e,2.5f*e}) if (waterAt(p+d*r)) way+=d;
+    }
+    return unit(way,{});
+}
+
+void collide(Boat& boat,Motion& m,const Hull& h,const City& city,std::span<const std::pair<Footprint,V3>> moving,float dt) {
+    std::array<V2,8> shape=outline(h);
+    const V2 center=m.b.origin.xy();
+    for (V2& p:shape) p=m.b.point({p,0}).xy();
+    const float keel=m.b.origin.z-.6f*h.draft,rail=m.b.origin.z+std::max(.5f,.28f*std::min(h.height,.5f*(h.bow+h.stern)));
+    const float reach=std::hypot(std::max(h.bow,h.stern),h.halfBeam);
+    float hardest=0;
+    const auto shove=[&](V2 normal,float depth,V2 point,V3 speed) {
+        const V3 arm{point-center,.12f*(rail-m.b.origin.z)};
+        hardest=std::max(hardest,m.stop(arm,{normal,0},speed,.22f,.16f));
+        m.b.origin+=V3{normal*std::min(depth,8*dt+.5f*depth),0};
+    };
+    const auto solid=[&](const Footprint& f,V3 speed) {
+        if (f.base.z>rail || f.base.z+f.height<keel) return;
+        const float room=reach+.5f*(f.size.x+f.size.y);
+        Touch touch;
+        if (len2(f.base.xy()-center)<room*room && overlap(shape,f,touch)) shove(touch.normal,touch.depth,touch.point,speed);
+    };
+    // Fast hulls run up the ramps, ships only bump into them.
+    const std::array<V2,8> own=outline(h);
+    bool climbing=false;
+    if (h.ride!=Ride::Displace) for (float x:{.85f*h.bow,.2f*h.bow,-.9f*h.stern}) for (float y:{-.6f*h.halfBeam,.6f*h.halfBeam}) {
+        const V3 low=m.b.point({x,y,-.5f*std::min(h.draft,.5f)});
+        V2 slope{};
+        const float into=bay::rampAt(low.xy(),&slope)-low.z;
+        if (into<-3 || into>1.3f) continue;
+        climbing=true;
+        if (into<=0) continue;
+        m.stop(low-m.b.origin,unit(V3{-slope,1}),{},0,.02f);
+        m.b.origin.z+=std::min(into,4*dt+.35f*into);
+        boat.air=0;
+    }
+    const int column=cellCoord(center.x),row=cellCoord(center.y);
+    for (int y=row-1;y<=row+1;++y) for (int x=column-1;x<=column+1;++x)
+        if (const auto cell=city.cells.find(cellKey(x,y)); cell!=city.cells.end())
+            if (!climbing) for (const Footprint& f:cell->second.fixtures) solid(f,{});
+    for (const auto& [f,speed]:moving) solid(f,speed);
+    // Buoys give way: the hull throws them aside, they lie over and swing back on their chains.
+    for (Nudge& k:boat.nudges) if (k.buoy>=0) {
+        k.rate-=(k.shift*2.2f+k.rate*1.1f)*dt;
+        k.shift+=k.rate*dt;
+        k.sway-=(k.lean*16+k.sway*1.5f)*dt;
+        k.lean+=k.sway*dt;
+        if (const float far=len(k.lean); far>1.3f) k.lean*=1.3f/far;
+        if (len2(k.shift)+len2(k.rate)+len2(k.lean)+len2(k.sway)<1.e-4f) k={};
+    }
+    const V2 ahead=unit(m.b.x.xy()),abeam=right(ahead);
+    for (std::size_t i=0;i<bay::Buoys.size();++i) {
+        const V2 anchor=bay::Buoys[i].p;
+        if (len2(anchor-center)>(reach+9)*(reach+9)) continue;
+        Nudge* k=std::ranges::find(boat.nudges,int(i),&Nudge::buoy);
+        const bool fresh=k==boat.nudges.end();
+        const V2 off=anchor+(fresh ? V2{} : k->shift)-center;
+        const float x=dot(off,ahead),y=dot(off,abeam),bow=sat(x/h.bow),past=std::max({0.f,x-h.bow,-h.stern-x});
+        if (past>=1.1f || m.b.point({x,0,-.5f*h.draft}).z>2.6f) continue;
+        const float depth=h.halfBeam*lerp(1.f,.1f,bow*bow)+std::sqrt(1.21f-past*past)-std::abs(y);
+        if (depth<=0) continue;
+        if (fresh) {
+            k=std::ranges::min_element(boat.nudges,{},[](const Nudge& old) {return old.buoy<0 ? -1.f : len2(old.shift);});
+            *k={.buoy=int(i)};
+        }
+        const V2 out=abeam*(y<0 ? -1.f : 1.f),normal=unit(out+ahead*(.4f*bow));
+        const V3 arm{off,0};
+        const float closing=dot(m.at(arm).xy()-k->rate,normal);
+        k->shift+=out*std::min(depth,30*dt);
+        if (closing<=0) continue;
+        k->rate+=normal*(1.25f*closing);
+        k->sway+=normal*std::min(.5f*closing,7.f);
+        m.kick(arm*.3f,{normal*(-1.25f*closing*60/(60+h.mass)),0}); // Little of it turns the boat, or a dinghy would spin.
+        hardest=std::max(hardest,std::min(.35f*closing,6.f));
+    }
+    // Whatever stands too tall for a bridge stops at its deck. A foiler stands higher the faster she goes, so her masthead may brush it.
+    const float mast=(h.ride==Ride::Foil && h.drive==Drive::Sail ? .9f : 1.f)*h.height;
+    if (const auto over=city.nearby.find(cellKey(column,row)); over!=city.nearby.end()) for (Span span:over->second) {
+        const Road& road=city.roads[std::size_t(span.road)];
+        if (road.deck!=Deck::HighBridge && road.deck!=Deck::LowBridge && road.deck!=Deck::Viaduct) continue;
+        const V3 a=road.path[std::size_t(span.segment)],d=road.path[std::size_t(span.segment)+1]-a;
+        const float run=len(d.xy());
+        if (run<.01f) continue;
+        const V2 axis=d.xy()/run,offset=center-a.xy();
+        const float along=dot(offset,axis),aside=cross(axis,offset),z=a.z+d.z*sat(along/run);
+        const float depth=road.halfWidth+.12f*(h.bow+h.stern)-std::abs(aside);
+        if (along<0 || along>run || depth<=0 || z<rail || z-road.girder(z)>m.b.origin.z+mast) continue;
+        const V2 out=right(axis)*(aside<0 ? -1.f : 1.f);
+        shove(out,depth,center+out*(-.12f*(h.bow+h.stern)),{});
+    }
+
+    // Quays drop straight into the water. Whoever clears the coping comes down on the paving instead.
+    boat.aground=false;
+    for (std::size_t i=0;i<shape.size();++i) {
+        const V2 p=shape[i];
+        if (waterAt(p)) continue;
+        const float land=std::max(city.landHeight(p),waterLevel(p));
+        const V3 low=m.b.point({own[i],-.5f*std::min(h.draft,.5f)});
+        if (low.z<land-1.1f) {
+            const V2 out=seaward(p);
+            if (len2(out)==0) continue;
+            float depth=0;
+            while (depth<6 && !waterAt(p+out*depth)) depth+=.1f;
+            shove(out,depth,p,{});
+        } else if (low.z<land) {
+            boat.aground=true;
+            hardest=std::max(hardest,.4f*m.stop(low-m.b.origin,Up,{},.05f,.55f));
+            m.b.origin.z+=std::min(land-low.z,2*dt);
+        }
+    }
+    boat.impact=std::max(boat.impact,hardest);
+}
+
+} // namespace
+
+void helm(Boat& boat,const City& city,const Sea& sea,const Controls& input,std::span<const std::pair<Footprint,V3>> moving,float dt) {
+    const Hull& h=hullOf(boat.vessel);
+    const float length=h.bow+h.stern;
+    const bool racer=h.kind==Craftwork::Race && h.ride==Ride::Plane;
+    const float brisk=clamp(9.5f/std::sqrt(length),1.3f,6.f)*(racer ? 1.7f : 1.f); // How quickly a hull this size answers.
+    const float speed=boat.speed();
+
+    // Engine. Ahead at once, and astern only when it has all but stopped, like the brake pedal of a car.
+    const float gas=sat(input.throttle),brake=sat(input.brake);
+    const bool stopping=brake>0 && speed>.8f;
+    const float demand=brake>0 ? (stopping ? 0.f : -.45f*brake) : gas;
+    boat.power=approach(boat.power,demand,dt*(std::abs(demand)<std::abs(boat.power) ? 5.f : 2.2f*brisk));
+    if (!input.nitro) boat.spent=false;
+    const bool lit=input.nitro && !boat.spent && boat.nitro>0 && boat.wet>.02f;
+    boat.boost=approach(boat.boost,lit ? 1.f : 0.f,dt/(lit ? .12f : .3f));
+    boat.nitro=clamp(boat.nitro+(lit ? -1/NitroSeconds : NitroRefill)*dt,0,1);
+    if (boat.nitro==0) boat.spent=true;
+    boat.rudder=damp(boat.rudder,clamp(input.steer,-1,1),3*brisk+5,dt);
+    boat.shaft=wrapAngle(boat.shaft+(speed*.4f+46*boat.power)*dt);
+
+    Motion m{boat.frame(),boat.velocity,boat.spin,inertia(h)};
+    const Hydro water=hydrodynamics(boat,h,sea,dt);
+    const Swell under=sea.at(boat.p.xy());
+    const bool rides=h.ride==Ride::Foil || h.ride==Ride::Hover;
+    const float upright=m.b.z.z;
+    // Foils bite only while they are still under the surface.
+    const float clearance=boat.p.z-under.z,deep=h.ride==Ride::Foil ? .62f*h.draft : .30f+.05f*h.halfBeam;
+    if (h.plane>0) boat.rise=approach(boat.rise,smooth(.72f*h.plane,1.25f*h.plane,std::abs(speed)),1.6f*dt);
+    else if (h.ride==Ride::Hover) boat.rise=approach(boat.rise,1,.8f*dt);
+    const float carried=rides && upright>.3f ? boat.rise*smooth(1.35f*deep+.5f,1.02f*deep,clearance) : 0.f;
+    const float grip=std::max(sat(water.wet*1.6f),carried); // Of the water on the hull, or on what carries it.
+    boat.wet=water.wet;
+    boat.air=grip<.02f ? boat.air+dt : 0.f;
+
+    const V3 ahead=m.b.x;
+    const V2 bearing=unit(ahead.xy(),dir(boat.yaw)),side=right(bearing);
+    V3 force=water.force-Up*(Gravity*lerp(1.f,AirPull,smooth(.02f,.12f,boat.air)));
+    V3 torque=water.torque;
+
+    // Thrust leaves the screw, so it dies when the stern comes out of the water. Fans push anywhere.
+    // The screws of a racer are made to run half out of it.
+    const bool aloft=h.drive==Drive::Air || h.drive==Drive::Ion || h.drive==Drive::Sail;
+    const float bite=aloft ? 1.f : smooth(0,racer ? .04f : .15f,grip);
+    float push=h.thrust*boat.power;
+    // More pull off the line, where a planing hull has to climb its own bow wave.
+    if (h.ride==Ride::Plane) push*=1+.35f*smooth(1.2f*h.plane,.4f*h.plane,std::abs(speed));
+    // The fastest keep pulling through the middle, or the last third of their speed takes half a minute.
+    if (h.ride==Ride::Plane && boat.power>0) push*=1+.75f*smooth(56,63,h.top)*smooth(.15f*h.top,.4f*h.top,speed)*smooth(h.top,.7f*h.top,speed);
+    const float limit=lerp(1.f,NitroTop,boat.boost);
+    push+=h.thrust*NitroPush*boat.boost*smooth(limit*h.top,.8f*limit*h.top,speed);
+    // Bow up runs free and fast, bow down digs in and turns.
+    const float trim=clamp(input.pitch,-1,1);
+    push*=1+(.10f+.05f*trim)*smooth(.5f*h.top,.9f*h.top,speed);
+    force+=V3{bearing*push,ahead.z*push*.3f}*bite;
+    // A square stern pushes a wall of water.
+    if (speed<0) force+=V3{bearing*(.45f*h.thrust*std::pow(-speed/std::min(9.f,.4f*h.top),2.f)),0}*grip;
+    if (stopping) force-=V3{bearing*(brake*(2.2f+.5f*h.thrust)*smooth(0,3,speed)),0}*grip;
+    if (carried>0) {
+        // Hold the height over the averaged surface, and slide less than a hull because the struts do not.
+        const float target=under.z+deep*boat.rise;
+        const float lift=clamp(Gravity+(target-boat.p.z)*30-(boat.velocity.z-.6f*under.velocity.z)*8,0,4*Gravity);
+        force+=Up*(lift*carried);
+        const float free=1-sat(water.wet*1.6f);
+        force-=V3{side*(h.grip*dot(boat.velocity.xy(),side)*carried*free),0};
+        force-=V3{bearing*((h.ride==Ride::Foil ? .5f : 1.f)*h.thrust*speed*std::abs(speed)/(h.top*h.top)*carried*free),0}; // The struts of a foiler take the rest.
+    }
+    const float skid=dot(boat.velocity.xy(),side);
+    // Half of what a slide takes comes back along the keel, so a carved turn keeps its pace. In the air only the wind holds it.
+    force+=V3{bearing*std::copysign(std::min(.55f*h.grip*skid*skid/std::max(4.f,std::abs(speed)),.5f*h.thrust),speed),0}*(input.handbrake ? 0.f : grip);
+    force-=V3{bearing*((h.ride==Ride::Plane && !aloft ? .35f : .6f)*h.thrust*speed*std::abs(speed)/(h.top*h.top)*(1-grip)),0};
+    // The handbrake lets the stern go.
+    const float loose=input.handbrake ? .55f : 0.f;
+    if (loose>0) {
+        force+=V3{side*(h.grip*skid*grip*loose),0};
+        force-=V3{bearing*(.10f*speed),0}*grip;
+    }
+    // What skates before a fan runs wide at speed while the helm is over. Slowly, or once it is let go, it catches itself.
+    if (h.drive==Drive::Air && !input.handbrake)
+        force-=V3{side*(1.6f*std::max(1-std::abs(boat.rudder),smooth(.75f*h.top,.35f*h.top,len(boat.velocity.xy())))*skid*grip),0};
+    // Left alone it settles where it lies, so a boat stands on its berth.
+    if (std::abs(boat.power)<.03f && std::abs(speed)<2) force-=V3{boat.velocity.xy()*(.9f*grip),0};
+
+    // The helm asks for a yaw rate. Low down it comes from the wash over the rudder, at speed from the grip of the hull.
+    const float flow=speed+(speed>-.5f ? 5.f : 0.f)*std::max(0.f,boat.power)+3*std::min(0.f,boat.power);
+    // What only skims over the water turns its nose first and slides after it.
+    const float drift=h.drive==Drive::Air ? .8f : h.drive==Drive::Ion ? .5f : h.ride==Ride::Foil ? .20f : .19f+.02f*brisk;
+    const float bend=drift*h.grip*h.top; // Sideways pull it can take, m/s^2.
+    float most=std::min(h.turn,bend/std::max(4.f,std::abs(speed)));
+    // Below a fast cruise it turns slower the slower it goes, or a held turn winds itself up to a pirouette. That takes the handbrake.
+    if (h.ride!=Ride::Displace && !input.handbrake) {
+        const float cruise=(h.drive==Drive::Air || h.drive==Drive::Ion ? .4f*h.top : std::min(.7f*h.top,30.f)),pace=sat(std::abs(speed)/cruise);
+        most=std::min(most,std::min(h.turn,bend/cruise)*lerp(.5f+.25f*std::abs(boat.power),1.f,pace));
+    }
+    const float swing=most*(1+(h.drive==Drive::Air ? 2.2f : .5f)*loose-.16f*trim)*clamp(flow/(1.6f+.09f*length),-1,1);
+    const float want=boat.rudder*swing;
+    const float hold=lerp(.12f,1.f,grip); // A little body English in the air.
+    const float yawRate=dot(boat.spin,m.b.z);
+    torque+=m.b.z*(clamp((want-yawRate)*(1.5f+2.4f*brisk),-15,15)*hold);
+
+    // Lean into the turn, and hold the bow where the pilot wants it. The water still moves both.
+    float lean=radians(h.lean)*boat.rudder*smooth(.10f*h.top,.45f*h.top,std::abs(speed))*sat(upright*2);
+    if (h.drive==Drive::Sail) {
+        // The wind runs with the longest wave. It lays the boat over and holds the sail out on the lee side, tight against it
+        // and wide before it, and through the wind the sail swings across. A foiler makes so much wind of its own that hers stays tight.
+        const V2 wind=unit(sea.waves[0].k);
+        const float across=dot(wind,side),along=dot(wind,bearing);
+        const float gust=1+.22f*float(std::sin(std::fmod(sea.time*.70,double(Tau))))+.12f*float(std::sin(std::fmod(sea.time*1.90,double(Tau))));
+        const float lee=std::abs(across)>.08f ? across : boat.boom,wide=h.ride==Ride::Foil ? lerp(.16f,.34f,sat(.5f+.5f*along)) : lerp(.20f,1.15f,sat(.5f+.5f*along));
+        boat.boom=damp(boat.boom,std::copysign(wide,lee),2.6f,dt);
+        lean+=radians(h.ride==Ride::Foil ? -5.f : 13.f)*across*gust*lerp(.35f,1.f,std::abs(boat.power))*(1-.5f*std::abs(boat.rudder))*sat(upright*2);
+    }
+    const V2 slope=under.slope*(boat.air>0 ? 0.f : 1.f);
+    const float bank=std::atan2(-m.b.y.z,m.b.z.z),nose=std::asin(clamp(ahead.z,-1,1));
+    const float level=-std::atan(dot(slope,side))*(rides ? .25f : 1.f);
+    // On the plane and on foils the helm owns the roll. The slope under the hull still comes through it.
+    const float quick=1.2f+1.5f*brisk,owned=(rides ? carried : .9f*smooth(.10f*h.top,.35f*h.top,std::abs(speed))*grip)*smooth(.1f,.45f,upright);
+    const float firm=std::max(owned,boat.air>0 ? .2f*smooth(.1f,.45f,upright) : 0.f)*quick*quick;
+    torque-=m.b.x*(dot(water.torque,m.b.x)*owned)+m.b.z*(dot(water.torque,m.b.z)*.8f*owned); // Most of the yaw too, or she hesitates and then snaps round.
+    torque-=m.b.x*((level+lean-bank)*firm+dot(boat.spin,m.b.x)*1.5f*std::sqrt(firm));
+    float rake=(rides ? .25f*std::atan(dot(slope,bearing))+radians(1.5f) : 0.f)+trim*radians(boat.air>0 ? 24.f : 5.f);
+    if (boat.air>.05f) rake+=.55f*std::atan2(boat.velocity.z,std::max(8.f,std::abs(speed)));
+    const float steady=boat.air>0 ? 9.f : rides ? 26.f*carried : 5.f*std::abs(trim)*grip;
+    torque-=m.b.y*(((rake-nose)*steady+dot(boat.spin,m.b.y)*steady*.16f)*sat(brisk/3)*smooth(.05f,.4f,upright));
+
+    // At the very top of its speed a racer flies on its own deck. With nitro or the bow held up it goes over backwards,
+    // otherwise the crew trims it down again, or every big wave would throw it over.
+    if (racer) {
+        const float pace=std::max(0.f,speed)/h.top,angle=nose+std::atan2(-boat.velocity.z,std::max(20.f,speed));
+        torque-=m.b.y*(lerp(-14*pace,46*pace*pace*pace,std::max(boat.boost,sat(trim)))*clamp(angle-radians(9.f),0,.5f));
+        force+=Up*(26*pace*pace*clamp(angle-radians(3.f),0,.3f));
+    }
+    // A boat on its side or its roof rolls back up by itself after a moment.
+    boat.capsized=upright<.25f;
+    boat.over=boat.capsized ? boat.over+dt : 0.f;
+    if (boat.over>.9f) torque-=m.b.x*((bank>0 ? -1.f : 1.f)*20+dot(boat.spin,m.b.x)*3);
+
+    m.velocity+=force*dt;
+    m.spin+=torque*dt;
+    const float spinning=len(m.spin);
+    if (spinning>9) m.spin*=9/spinning;
+    m.b.origin+=m.velocity*dt;
+    turnBody(m.b,m.spin*dt);
+    boat.slam=std::max(water.slam,boat.slam-std::max(4.f,2.5f*boat.slam)*dt);
+    boat.impact=std::max(0.f,boat.impact-std::max(6.f,3*boat.impact)*dt);
+    collide(boat,m,h,city,moving,dt);
+
+    const V3 angles=frameAngles(m.b);
+    boat.p=m.b.origin;
+    boat.velocity=m.velocity;
+    boat.spin=m.spin;
+    boat.yaw=angles.x;
+    boat.pitch=angles.y;
+    boat.roll=angles.z;
+}
+
+} // namespace night

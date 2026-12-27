@@ -9,6 +9,25 @@ std::string flightRadioBrake(const Game& game) {
     return std::string(brake)+" on keyboard";
 }
 
+bool onPhone(const Game& game) {return !game.filtered.stick && game.filtered.tilt && game.phone.phase==Phone::Paired;}
+
+// A line at the top of the view, for planes and boats.
+void craftMessage(Canvas& c,V2 top,std::string_view message,RGB color) {
+    const float size=std::min(19.f,(.9f*c.width-40)/keyWidth(message,1));
+    const float half=keyWidth(message,size)*.5f+20;
+    c.glass(top-V2{half,0},{half*2,44},14,.84f);
+    c.text(top+V2{0,21.5f-.5f*size},message,size,color,Align::Center,1,Typeface::Emphasis);
+}
+
+// How to open the garage from the large pad.
+std::string garageHint(const Game& game) {
+    if (onPhone(game)) return "Tap Garage";
+    std::string keys(game.key(Action::Garage,Keys::Road));
+    const auto select=game.key(Action::Confirm,Keys::Menu);
+    if (!select.empty() && select!=keys) keys+=(keys.empty() ? "" : " / ")+std::string(select);
+    return keys+"  Garage";
+}
+
 namespace {
 constexpr RGB FlightInk=0x0d1219, FlightWhite=0xf8fbff, FlightSilver=0xccd4de;
 constexpr RGB FlightMint=0x8cf4ec, FlightAmber=0xffb567, FlightRed=0xff856e;
@@ -79,7 +98,11 @@ void flightPath(Canvas& c,const Lens& lens,const Airfield::Flight& plane) {
     stroke(2,FlightMint,1);
 }
 
-V2 runwayCourse(const Airfield::Flight& plane) {
+// Lands where it likes, so the way home leads to its own pad.
+bool needsNoRunway(skyport::Craft craft) {return skyport::airframe(craft).hover;}
+
+V2 homeCourse(const Airfield::Flight& plane) {
+    if (needsNoRunway(plane.craft)) return skyport::PlanePad.p.xy()-plane.p.xy();
     const auto& strips=skyport::Runways;
     const auto& runway=*std::min_element(strips.begin(),strips.end(),[&](const auto& a,const auto& b) {
         return std::abs(a.a.y-plane.p.y)<std::abs(b.a.y-plane.p.y);
@@ -109,75 +132,97 @@ void instruments(Canvas& c,V2 at,const Airfield::Flight& plane,const Airfield::P
     c.text(at+V2{18,122},gear,16,moving ? FlightAmber : FlightSilver,Align::Left,1,Typeface::Emphasis);
     if (pilot.grounded) {
         if (returning) return;
-        const auto speed=airspeed(skyport::airframe(plane.craft).rotate);
-        c.text(at+V2{282,122},"Takeoff  "+speed+" mph",16,FlightMint,Align::Right,1,Typeface::Emphasis);
+        const auto takeoff=needsNoRunway(plane.craft) ? "Vertical takeoff" : "Takeoff  "+airspeed(skyport::airframe(plane.craft).rotate)+" mph";
+        c.text(at+V2{282,122},takeoff,16,FlightMint,Align::Right,1,Typeface::Emphasis);
     } else {
-        const V2 to=runwayCourse(plane);
-        courseArrow(c,at+V2{161,130},to,plane.yaw,FlightMint);
-        c.text(at+V2{282,122},"Runway  "+bearing(heading(to)),16,FlightMint,Align::Right,1,Typeface::Emphasis);
+        const V2 to=homeCourse(plane);
+        const auto course=(needsNoRunway(plane.craft) ? "Pad  " : "Runway  ")+bearing(heading(to));
+        c.text(at+V2{282,122},course,16,FlightMint,Align::Right,1,Typeface::Emphasis);
+        courseArrow(c,at+V2{264-keyWidth(course,16),130},to,plane.yaw,FlightMint);
     }
 }
 
-void flightMessage(Canvas& c,V2 top,std::string_view message,RGB color) {
-    const float half=keyWidth(message,19)*.5f+20;
-    c.glass(top-V2{half,0},{half*2,44},14,.84f);
-    c.text(top+V2{0,12},message,19,color,Align::Center,1,Typeface::Emphasis);
+} // namespace
+
+// Out of the area, with the seconds left. Without a way home it is too high.
+void turnBackCard(Canvas& c,V2 top,float left,float grace,V2 home,float yaw) {
+    left=std::max(0.f,left);
+    const bool high=len2(home)==0;
+    const int ticks=int(std::ceil(left*10));
+    const auto time=std::to_string(ticks/10)+"."+std::to_string(ticks%10)+" s";
+    const RGB color=left<=2 ? FlightRed : FlightAmber;
+    c.glass(top-V2{132,0},{264,54},16,.84f);
+    if (!high) courseArrow(c,top+V2{-104,25},home,yaw,color);
+    c.text(top+V2{high ? -111.f : -80.f,12},high ? "DESCEND" : "TURN BACK",23,color,Align::Left,1,Typeface::Display);
+    c.text(top+V2{112,12},time,23,FlightWhite,Align::Right,1,Typeface::Display);
+    c.rect(top+V2{-112,43},{224*left/grace,3},color);
 }
 
-void groundTips(Canvas& c,const Game& game,V2 top,bool atHangar,bool returning) {
-    const auto& pilot=game.pilot;
-    const auto& plane=pilot.plane;
-    const bool radio=game.filtered.stick;
-    const bool phone=!radio && game.filtered.tilt && game.phone.phase==Phone::Paired;
-    const auto key=[&](Action action) {return std::string(game.key(action,Keys::Road));};
-    if (returning) {
-        if (!atHangar) flightMessage(c,top,"Stop in the Hangar 3 circle",FlightWhite);
-        else if (phone) flightMessage(c,top,"Tap Garage",FlightMint);
-        else {
-            auto garage=key(Action::Garage);
-            const auto select=game.key(Action::Confirm,Keys::Menu);
-            if (!select.empty() && select!=garage) garage+=" / "+std::string(select);
-            flightMessage(c,top,garage+"  Garage",FlightMint);
-        }
-        return;
-    }
-    if (plane.stage!=Airfield::Stage::LineUp) return;
-    const bool taxi=skyport::taxiing(plane.p.xy());
-    const auto thrust=radio ? "Raise the left stick" : phone ? "Hold Gas" : "Hold "+key(Action::Prev);
-    if (!taxi && plane.speed>=skyport::airframe(plane.craft).rotate) {
-        if (pilot.brake>0) return;
-        const auto pull=radio ? "Pull the right stick back" : phone ? "Hold Nitro" :
-                        game.gamepad ? thrust+" and pull the left stick back" : thrust+" + "+key(Action::Nitro);
-        flightMessage(c,top,pull+" to take off",FlightMint);
-        return;
-    }
-    std::string first=thrust+(taxi ? " to taxi straight out" : " for thrust"),second;
-    if (phone) {
-        first+="      Brake  Slow down      Tilt or slide  Steer / roll";
-        second="Nitro  Pitch up at full thrust      Handbrake  Pitch down      Q / E on keyboard  Yaw";
-    } else if (radio || game.gamepad) {
-        if (radio) {
-            first+="      "+flightRadioBrake(game)+"  Brake";
-            second="Left stick  Yaw      Right stick";
-        } else {
-            const auto padKey=[&](std::string_view button) {return std::string(Keys::name(button,game.playstation));};
-            first+="      "+key(Action::Next)+" / "+padKey("Gamepad_FaceButton_Bottom")+
-                   "  Brake      "+padKey("Gamepad_LeftShoulder")+" / "+padKey("Gamepad_RightShoulder")+"  Yaw";
-            second="Left stick";
-        }
-        second+="  Steer / roll      Pull back  Pitch up      Push forward  Pitch down";
-    } else {
-        first+="      "+key(Action::Next)+" arrow  Brake";
-        second=key(Action::Nitro)+" / "+key(Action::Handbrake)+"  Pitch up / down      Q / E  Yaw      "+
-               key(Action::Left)+" / "+key(Action::Right)+"  Steer / roll";
-    }
-    if (atHangar && !phone) first+="      "+key(Action::Garage)+"  Garage";
+namespace {
+// Two lines of controls. The first says what to do now.
+void tips(Canvas& c,V2 top,std::string_view first,std::string_view second) {
     const float units=std::max(keyWidth(first,1),keyWidth(second,1));
     const float size=std::min(17.f,(.9f*c.width-36)/units);
     const V2 extent{units*size+36,62};
     c.glass(top-V2{extent.x*.5f,0},extent,16,.84f);
     c.text(top+V2{0,9},first,size,FlightWhite,Align::Center,1,Typeface::Emphasis);
     c.text(top+V2{0,34},second,size,FlightSilver,Align::Center,1,Typeface::Emphasis);
+}
+
+// The names of the controls on the device in use.
+struct Hands {
+    std::string thrust,pull,sink,brake,steer,yaw;
+    Hands(const Game& game) {
+        const auto key=[&](Action action) {return std::string(game.key(action,Keys::Road));};
+        const auto button=[&](std::string_view name) {return std::string(Keys::name(name,game.playstation));};
+        if (game.filtered.stick) {
+            thrust="Raise the left stick"; pull="pull the right stick back"; sink="Right stick forward";
+            brake=flightRadioBrake(game); steer="Right stick"; yaw="Left stick left / right";
+        } else if (onPhone(game)) {
+            thrust="Hold Gas"; pull="hold Nose up"; sink="Nose down"; brake="Brake"; steer="Tilt or slide"; yaw="Q / E on keyboard";
+        } else if (game.gamepad) {
+            thrust="Hold "+key(Action::Prev); pull="pull the left stick back"; sink="Left stick forward";
+            brake=key(Action::Next)+" / "+button("Gamepad_FaceButton_Bottom"); steer="Left stick";
+            yaw=button("Gamepad_LeftShoulder")+" / "+button("Gamepad_RightShoulder");
+        } else {
+            thrust="Hold "+key(Action::Prev); pull="hold "+key(Action::Nitro); sink=key(Action::Handbrake);
+            brake=key(Action::Next)+" arrow"; steer=key(Action::Left)+" / "+key(Action::Right); yaw="Q / E";
+        }
+    }
+};
+
+std::string capital(std::string text) {
+    if (!text.empty() && text[0]>='a' && text[0]<='z') text[0]-=32;
+    return text;
+}
+
+void groundTips(Canvas& c,const Game& game,V2 top,bool atHangar,bool returning) {
+    const auto& pilot=game.pilot;
+    const auto& plane=pilot.plane;
+    const auto& type=skyport::airframe(plane.craft);
+    if (returning) {
+        if (atHangar) craftMessage(c,top,garageHint(game),FlightMint);
+        else craftMessage(c,top,"Stop on the yellow pad",FlightWhite);
+        return;
+    }
+    if (plane.stage!=Airfield::Stage::LineUp) return;
+    const Hands hands(game);
+    const std::string garage=atHangar ? "      "+std::string(game.key(Action::Garage,Keys::Road))+"  Garage" : "";
+    const bool phone=onPhone(game); // Its buttons already carry their names.
+    if (needsNoRunway(plane.craft)) {
+        if (phone) craftMessage(c,top,capital(hands.pull)+" to lift off",FlightWhite);
+        else tips(c,top,capital(hands.pull)+" to lift off"+garage,
+             hands.thrust+"  Fly ahead      "+hands.brake+"  Stop      "+hands.sink+"  Sink      "+hands.steer+"  Turn");
+        return;
+    }
+    if (plane.speed>=type.rotate) {
+        if (pilot.brake<=0) craftMessage(c,top,capital(hands.pull)+" to take off",FlightMint);
+        return;
+    }
+    const auto roll=hands.thrust+" to speed up";
+    if (phone) craftMessage(c,top,roll,FlightWhite);
+    else tips(c,top,roll+"      "+hands.brake+"  Brake"+garage,
+         capital(hands.pull)+"  Nose up      "+hands.steer+(game.filtered.stick || game.gamepad ? " left / right" : "")+"  Steer / roll      "+hands.yaw+"  Yaw");
 }
 
 bool flightWarning(Canvas& c,V2 top,const Airfield::Pilot& pilot,const Airfield::Flight& plane) {
@@ -188,7 +233,7 @@ bool flightWarning(Canvas& c,V2 top,const Airfield::Pilot& pilot,const Airfield:
     // Allow for the pilot's reaction and the roll into a coordinated turn.
     // A circular boundary also curves in on the outside wing. Check which
     // turn circle fits, even on a shallow crossing at maximum speed.
-    const float radius=len2(travel)/(Gravity*std::tan(Pilot::MaxBank));
+    const float radius=len2(travel)/(Gravity*std::tan(Pilot::turnBank(skyport::airframe(plane.craft))));
     const V2 ahead=travel*2.35f-toCity, offset=right(unit(travel))*radius;
     const float extent=std::min(len(ahead+offset),len(ahead-offset))+radius;
     const bool nearEdge=dot(toCity,travel)<0 && extent>=Pilot::Radius;
@@ -196,15 +241,7 @@ bool flightWarning(Canvas& c,V2 top,const Airfield::Pilot& pilot,const Airfield:
     const bool high=plane.p.z>Pilot::Ceiling;
     const bool outside=pilot.outside>0 || pilot.beyond();
     if (!crash && outside) {
-        const float left=std::max(0.f,Pilot::Grace-pilot.outside);
-        const int ticks=int(std::ceil(left*10));
-        const auto time=std::to_string(ticks/10)+"."+std::to_string(ticks%10)+" s";
-        const RGB color=left<=2 ? FlightRed : FlightAmber;
-        c.glass(top-V2{132,0},{264,54},16,.84f);
-        if (!high) courseArrow(c,top+V2{-104,25},toCity,plane.yaw,color);
-        c.text(top+V2{high ? -111.f : -80.f,12},high ? "DESCEND" : "TURN BACK",23,color,Align::Left,1,Typeface::Display);
-        c.text(top+V2{112,12},time,23,FlightWhite,Align::Right,1,Typeface::Display);
-        c.rect(top+V2{-112,43},{224*left/Pilot::Grace,3},color);
+        turnBackCard(c,top,Pilot::Grace-pilot.outside,Pilot::Grace,high ? V2{} : toCity,plane.yaw);
         top.y+=62;
     } else if (!crash && (nearEdge || nearTop)) {
         c.glass(top-V2{113,0},{226,42},14,.72f);
@@ -215,7 +252,7 @@ bool flightWarning(Canvas& c,V2 top,const Airfield::Pilot& pilot,const Airfield:
     }
     if (!crash && !pilot.stall && !pilot.bankLimited) return outside || nearEdge || nearTop;
     const auto message=crash ? "CRASH   Resetting" : pilot.stall ? "STALL   Lower nose" : "Level wings";
-    flightMessage(c,top,message,FlightAmber);
+    craftMessage(c,top,message,FlightAmber);
     return true;
 }
 } // namespace
@@ -233,10 +270,20 @@ void flightHud(Canvas& c,const Game& game) {
     if (!show) return;
     compass(c,top,plane.yaw);
     const V2 panel=V2{c.width,c.height}*.95f-Instruments;
-    const bool returning=pilot.grounded && !game.departingHangar &&
-                         (atHangar || skyport::returningToHangar(pilot.plane.p.xy(),pilot.plane.yaw));
+    // Rolling toward its pad, or stopped on it. Whoever opens the throttle on the pad wants to leave.
+    const auto& own=pilot.plane;
+    const V2 home=skyport::PlanePad.p.xy()-own.p.xy();
+    const bool leaving=pilot.throttle>0 && skyport::PlanePad.holds(own.p,game.craftSize(Mode::Plane));
+    const bool returning=pilot.grounded && !game.departing && !leaving &&
+                         (atHangar || (len2(home)<220.f*220.f && own.speed<30 && dot(unit(home),dir(own.yaw))>.7f));
     instruments(c,panel,plane,pilot,returning);
-    if (!pilot.grounded) flightPath(c,game.camera(),plane);
-    else if (!warning && game.noticeTime<=0 && game.resetTime<=0) groundTips(c,game,message,atHangar,returning);
+    const bool quiet=!warning && game.noticeTime<=0 && game.resetTime<=0;
+    if (pilot.grounded) {
+        if (quiet) groundTips(c,game,message,atHangar,returning);
+    } else if (own.tilt<=.75f) flightPath(c,game.camera(),plane);
+    else if (quiet && own.speed<12 && own.p.z<Shelf+40) {
+        const Hands hands(game);
+        craftMessage(c,message,hands.thrust+"  Fly ahead      "+hands.sink+"  Sink      Let go to stay",FlightWhite);
+    }
 }
 } // namespace night

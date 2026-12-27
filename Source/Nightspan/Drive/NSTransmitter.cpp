@@ -283,7 +283,7 @@ void Transmitter::drive(Game& game, Controls& input, bool focused, float silence
         return;
     }
     // One press burns until the bottle is dry, and then takes another.
-    if (game.player.spent) on[Nitro] = false;
+    if (game.skipper.active ? game.skipper.boat.spent : game.player.spent) on[Nitro] = false;
     if (silence>=Quiet) {
         syncSwitches();
         if (active) game.player.accelDemand = game.filtered.throttle = 0;
@@ -350,7 +350,8 @@ void Transmitter::drive(Game& game, Controls& input, bool focused, float silence
     // AETR elevator is the spring-loaded vertical axis of the right stick.
     // A custom binding on that channel takes priority, e.g. a separate brake.
     const int pitch=flightAxes[1];
-    if (spec(game.player.model).bike && input.pitch==0 && pitch>=0 && pitch<int(now.size()) &&
+    // It leans a bike and trims a boat that has left the water.
+    if ((game.skipper.active || spec(game.player.model).bike) && input.pitch==0 && pitch>=0 && pitch<int(now.size()) &&
         std::ranges::none_of(layout,[&](const Input& source){return source.index==pitch;}))
         input.pitch=-stick(pitch);
     std::array<float,2> pedals{amount(Gas),amount(Brake)};

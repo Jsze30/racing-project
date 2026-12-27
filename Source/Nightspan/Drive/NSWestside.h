@@ -2,6 +2,11 @@
 #include "NSMath.h"
 #include <array>
 
+namespace night {
+struct Geo;
+void yacht(Geo g,Rng rng,int detail); // A sailing or a motor boat of 7 to 15 m, afloat at the origin with its bow at +X. Solid.
+}
+
 // Site plan of the land between the streets in the west: its lawns, its lake and the lanes that cars can take.
 namespace night::westside {
 // Grass in place of paving: the belt of towers along the city's edge, the south shore
@@ -41,6 +46,8 @@ inline constexpr float CircusRadius=32;
 
 // The harbour park. Its outline turns to the right all the way around.
 inline constexpr std::array<V2,9> ParkLawn{{{-1436,1905},{-808,1903},{-816,2074},{-1400,2386},{-1470,2417},{-1556,2417},{-1548,2030},{-1497,1963},{-1470,1930}}};
+// The paved yard of the dock on the park's shore, in the frame of the sea wall.
+inline constexpr Field DockYard{{-43,404},{-11.5f,553}};
 inline constexpr V2 Lake{-1246,2076},LakeSize{60,37};
 bool lawn(V2 p,float reach=0); // Grass, with no walk, run-up or water on it and no lane within reach. Buildings do not count.
 } // namespace night::westside

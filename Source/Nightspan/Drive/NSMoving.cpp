@@ -778,28 +778,32 @@ void exhaust(Geo body, const Vehicle& v, double time) {
 }
 
 // Nitro burns as one steady stream, blue around a white core with standing waves in it. It breathes a little and
-// never breaks. An electric car has no pipes, so its two jets sit low at the tail.
+// never breaks. The frame looks ahead, so the stream leaves along -X.
+void nitroStream(Mesh& out, const Frame& f, V2 bore, const Frame& eye, float heat, double time) {
+    const float breath = 1.f + .03f*std::sin(float(std::fmod(time*23.,double(Tau)))) + .02f*std::sin(float(std::fmod(time*41.,double(Tau))));
+    // A flat outlet still makes a nearly round jet. It thins and cools from white to blue on the way.
+    const float width = std::sqrt(bore.x*bore.y), reach = heat*breath*(.85f + 7.f*width);
+    const V2 half{lerp(width,bore.x,.4f),lerp(width,bore.y,.4f)};
+    const auto puff = [&](float at, float length, float wide, RGB color, float energy) {
+        vapor({out},eye,f.origin-f.x*(at*reach),f.y*(wide*half.x),f.x*(length*reach),f.z*(wide*half.y),color,energy*heat);
+    };
+    puff(.42f,.58f,2.5f,0x2457ff,11.f);
+    constexpr RGB cooling[]{0xf2f9ff,0xd9edff,0xa6d2ff,0x6fb0ff,0x4686ff};
+    for (int k = 0; k < 5; ++k) puff(.08f+.16f*k,.21f,1.30f-.15f*k,cooling[k],32.f-5.5f*k);
+    for (const float wave : {.24f,.40f,.56f}) puff(wave,.05f,1.30f-.75f*wave,0xe6f4ff,11.f);
+    puff(.01f,.05f,1.7f,0x8cc4ff,8.f);
+}
+
+// An electric car has no pipes, so its two jets sit low at the tail.
 void nitroJet(Tile& out, const Vehicle& v, const Frame& eye, double time) {
     if (v.burn <= 0 || v.overboard || len2(v.p-eye.origin) > 400.f*400.f) return;
     const Spec& s = spec(v.model);
     const Geo body{out.mesh,v.body()};
     const float heat = smooth(0,1,v.burn);
-    const float breath = 1.f + .03f*std::sin(float(std::fmod(time*23.,double(Tau)))) + .02f*std::sin(float(std::fmod(time*41.,double(Tau))));
     bool piped = false;
     const auto jet = [&](Geo pipe, V2 bore, V2, float, float) {
         piped = true;
-        // A flat outlet still makes a nearly round jet. It thins and cools from white to blue on the way.
-        const float width = std::sqrt(bore.x*bore.y), reach = heat*breath*(.85f + 7.f*width);
-        const V2 half{lerp(width,bore.x,.4f),lerp(width,bore.y,.4f)};
-        const Frame& f = pipe.frame;
-        const auto puff = [&](float at, float length, float wide, RGB color, float energy) {
-            vapor({out.mesh},eye,f.origin-f.x*(at*reach),f.y*(wide*half.x),f.x*(length*reach),f.z*(wide*half.y),color,energy*heat);
-        };
-        puff(.42f,.58f,2.5f,0x2457ff,11.f);
-        constexpr RGB cooling[]{0xf2f9ff,0xd9edff,0xa6d2ff,0x6fb0ff,0x4686ff};
-        for (int k = 0; k < 5; ++k) puff(.08f+.16f*k,.21f,1.30f-.15f*k,cooling[k],32.f-5.5f*k);
-        for (const float wave : {.24f,.40f,.56f}) puff(wave,.05f,1.30f-.75f*wave,0xe6f4ff,11.f);
-        puff(.01f,.05f,1.7f,0x8cc4ff,8.f);
+        nitroStream(out.mesh,pipe.frame,bore,eye,heat,time);
     };
     if (!s.electric) tailpipes(body,s,jet);
     if (!piped) for (float side : {-1.f,1.f}) {

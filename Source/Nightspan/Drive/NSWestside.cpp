@@ -1,4 +1,4 @@
-#include "NSMesh.h"
+#include "NSBayCourse.h"
 #include "NSWestside.h"
 
 // The open land west of the water: the cruise and yacht harbour on the West Quay
@@ -394,13 +394,25 @@ void terminal(Geo g,const Cell& cell,int gate,int detail) {
         for (float side:{-1.f,1.f}) street.box({4.6f,side*8,floor+.45f},{1.2f,9,.9f},Plinth);
 }
 
-// A yacht or a motor boat of 7 to 15 m at its finger berth. X points to the bow.
+} // namespace
+
 void yacht(Geo g,Rng rng,int detail) {
     const float length=rng.range(7,15),beam=length*rng.range(.26f,.32f),half=beam*.5f,l=length*.5f;
     const bool sail=rng.value()<.55f;
     const RGB paints[]{0xe6e8e6,0xe6e8e6,0x1d3550,0xc9d4d8,0x7f2730,0x20444a};
     const Mat paint{paints[rng.index(6)],.25f,.12f};
     const float rail=.09f*length+.35f;
+    if (g.mesh.layout) {
+        // A metre of each reaches below the water. The bow narrows, so two boxes follow the outline.
+        g.fixture({1.45f*l,.94f*beam},rail+(sail ? 1.6f : 2.3f),{-.275f*l,0,-1});
+        g.fixture({.5f*l,.6f*beam},rail+1.1f,{.7f*l,0,-1});
+        if (sail) {
+            Rng after=rng; // The mast's own draw follows the one for the window.
+            after.next();
+            g.fixture({.4f,.4f},length*after.range(1.12f,1.3f)+1,{.1f*l,0,-1});
+        }
+        return;
+    }
     const std::array<Rib,4> ribs{{{-l,half*.72f,half*.86f,rail*.86f},{0,half*.86f,half,rail*.92f},
                                   {l*.58f,half*.5f,half*.74f,rail*1.06f},{l,.04f,.07f,rail*1.24f}}};
     hull(g,detail==2 ? std::span<const Rib>(ribs).last<2>() : std::span<const Rib>(ribs),-.25f,paint,Teak,detail ? 1 : 4);
@@ -436,22 +448,32 @@ void yacht(Geo g,Rng rng,int detail) {
     }
 }
 
+namespace {
+
 constexpr int Pontoons=6;
 constexpr float PontoonPitch=44,FirstPontoon=132;
 
 // Floating pontoons with finger berths, a gangway down from the quay and a lit rail.
 void pontoon(Geo g,int detail) {
     constexpr float reach=50,deck=.62f;
-    g.box({28,0,deck*.5f-.1f},{44,3,deck+.2f},Teak);
-    g.beam({-1.2f,0,Shelf+.05f},{12,0,deck+.1f},2.2f,.18f,Zinc);
+    const bool drawn=!g.mesh.layout;
+    if (!drawn) {
+        g.fixture({44,3},deck+1,{28,0,-1});
+        g.fixture({6.5f,2.2f},4.1f,{8.7f,0,-1}); // Below the low end of the gangway.
+        for (float side:{-1.f,1.f}) g.fixture({.5f,.5f},4.3f,{reach-.6f,side*2.4f,-1});
+    }
+    if (drawn) g.box({28,0,deck*.5f-.1f},{44,3,deck+.2f},Teak);
+    if (drawn) g.beam({-1.2f,0,Shelf+.05f},{12,0,deck+.1f},2.2f,.18f,Zinc);
     Rng rng{siteSeed(g.frame.origin.xy())};
     for (int i=0;i<6;++i) for (float side:{-1.f,1.f}) {
         const float x=13+7.2f*i;
         Rng berth{rng.next()};
-        if (detail<2) g.box({x+3.6f,side*6.2f,deck*.5f-.1f},{.9f,9.4f,deck},Teak);
+        if (!drawn) g.fixture({.9f,9.4f},deck+1,{x+3.6f,side*6.2f,-1});
+        else if (detail<2) g.box({x+3.6f,side*6.2f,deck*.5f-.1f},{.9f,9.4f,deck},Teak);
         if (berth.value()>.84f) continue;
         yacht(g.local({x+berth.range(-.3f,.3f),side*10.2f,0},side*Pi*.5f*(berth.index(4) ? 1.f : -1.f)),berth,detail);
     }
+    if (!drawn) return;
     if (detail==2) {
         g.box({28,0,deck+.12f},{44,.2f,.12f},Warm);
         return;
@@ -1279,6 +1301,9 @@ bool westside::lawn(V2 p,float reach) {
     if (!wild) for (std::size_t i=0;i<ParkLawn.size();++i)
         if (cross(ParkLawn[(i+1)%ParkLawn.size()]-ParkLawn[i],p-ParkLawn[i])<0) return false;
     if (onLane(p,wild ? reach : 5) || p.y>CityEdge-1.8f) return false;
+    const V3 shore=V3{p,0}-Harbour.origin;
+    const V2 yard{dot(shore,Harbour.x),dot(shore,Harbour.y)};
+    if (yard.x>DockYard.lo.x-reach && yard.x<DockYard.hi.x+reach && yard.y>DockYard.lo.y-reach && yard.y<DockYard.hi.y+reach) return false;
     for (const auto& path:walks()) for (std::size_t i=1;i<path.size();++i) {
         const V2 a=path[i-1],d=path[i]-a;
         if (len2(p-a-d*sat(dot(p-a,d)/len2(d)))<(WalkHalf+.3f)*(WalkHalf+.3f)) return false;
@@ -1305,7 +1330,7 @@ void westsideGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
             stand(p,Pi*.5f,[&](Geo at) {hut(at,siteSeed(p.xy()),detail);});
         }
         // Piers for small boats, X out to sea.
-        if (!out.mesh.fixturesOnly()) for (float x:{-2905.f,-2820.f,-2735.f,-2650.f})
+        if (!out.mesh.loose) for (float x:{-2905.f,-2820.f,-2735.f,-2650.f})
             stand({x,CityEdge-1,0},Pi*.5f,[&](Geo at) {pontoon(at.local({1,0,0}),detail);});
     }
     if (middle.x<-1664 || middle.y<1024) return;
@@ -1332,10 +1357,8 @@ void westsideGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
         for (int i=0;i<3;++i) part({-33,-92+62.f*i},0,[&](Geo hall) {terminal(hall,cell,i,detail);});
         if (out.mesh.layout) {
             for (int i=-1;i<=1;++i) part({16.4f,-36+61.f*i},0,[&](Geo side) {side.fixture({27,61},14);});
-        } else {
-            part({16.4f,-36},Pi*.5f,[&](Geo ship) {liner(ship,0x14294a,detail);});
-            for (int i=0;i<Pontoons;++i) part({2,FirstPontoon+PontoonPitch*i},0,[&](Geo pier) {pontoon(pier,detail);});
-        }
+        } else part({16.4f,-36},Pi*.5f,[&](Geo ship) {liner(ship,0x14294a,detail);});
+        if (!out.mesh.loose) for (int i=0;i<Pontoons;++i) part({2,FirstPontoon+PontoonPitch*i},0,[&](Geo pier) {pontoon(pier,detail);});
     });
 }
 
@@ -1466,6 +1489,7 @@ void westsideLots(const OpenLand& land) {
     const float along=heading(Harbour.x.xy());
     land.keep({Harbour.point({-24,-30,Shelf}),{48,194},along});
     for (int i=0;i<Pontoons;++i) land.keep({Harbour.point({-3,FirstPontoon+PontoonPitch*i,Shelf}),{8,6},along});
+    land.keep({Harbour.point({(DockYard.lo+DockYard.hi)*.5f,Shelf}),DockYard.hi-DockYard.lo,along});
     land.keep({Aquarium,{2*DomeRadius+26,2*DomeRadius+8}});
     land.keep({Aquarium+V3{61,1,0},{44,24}});
     land.keep({Aquarium-V3{0,46,0},{14,40}});

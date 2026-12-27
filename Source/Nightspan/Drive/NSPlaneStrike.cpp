@@ -148,12 +148,18 @@ bool planeStrike(const City& city,const Airfield& field,const Traffic& traffic,
     const auto wing=[&](float t) {
         return path({tip.x*std::abs(t),tip.y*t,lerp(.46f*body.height,tip.z,std::abs(t))});
     };
-    std::array<std::pair<V3,V3>,17> points{
+    // A flying wing has nothing standing on its tail.
+    const float length=body.nose+body.tail,fin=body.halfSpan>length ? 0.f : -.76f*body.tail;
+    std::array<std::pair<V3,V3>,48> points{
         path({body.nose,0,.38f*body.height}),path(pilotEye(to.craft)),path({0,0,.23f*body.height}),
-        path({0,0,.48f*body.height}),path({-body.tail,0,.46f*body.height}),path({-.76f*body.tail,0,body.height}),
-        wing(-1),wing(-.75f),wing(-.5f),wing(-.25f),wing(.25f),wing(.5f),wing(.75f),wing(1)
+        path({0,0,.48f*body.height}),path({-body.tail,0,.46f*body.height}),path({fin,0,body.height})
     };
-    std::size_t count=points.size()-3;
+    std::size_t count=6;
+    // Big planes get more probes, so that no pole fits between two of them.
+    const int ribs=std::clamp(int(std::ceil(tip.y/3)),4,11);
+    for (int i=1;i<=ribs;++i) for (float side:{-1.f,1.f}) points[count++]=wing(side*float(i)/float(ribs));
+    if (length>24) for (int i=1,n=std::min(16,int(length/4.5f));i<n;++i)
+        points[count++]=path({lerp(body.nose,-body.tail,float(i)/float(n)),0,.42f*body.height});
     if (std::min(from.stow,to.stow)<.995f) for (float side:{0.f,-1.f,1.f}) {
         const auto wheel=[&](float stow) {return gearContact(to.craft,side,stow)+Up*strikeMargin;};
         points[count++]=track(start.point(wheel(from.stow)),end.point(wheel(to.stow)));

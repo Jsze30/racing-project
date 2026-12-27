@@ -1,46 +1,28 @@
 #include "NSAircraft.h"
-#include "NSCoachwork.h"
+#include "NSAirwork.h"
 
 namespace night {
 namespace {
 using skyport::Craft;
+using namespace airwork;
 
-// Relative to the pavement between the main wheels. The right side mirrors to port.
-// The hangar uses the same sockets for the model, the flight lights and the crew's eye.
-struct Fittings {
-    V3 lamp;
-    std::array<V3,2> jets;
-    float nozzle;
-    V3 tip,tail;
-    V3 eye{},main{};
-    float noseRadius=0,mainRadius=0,halfWidth=0;
-    RGB paint=0,burner=0;
-    void (*draw)(Geo,Mat,int)=nullptr;
-};
+constinit const Fittings MantaFit{{9.6f,7.6f,4.3f},{{{-12.6f,4.6f,9.5f}}},1.05f,{-14.7f,34.1f,11.4f},{-17.6f,0,5.6f}}, LanceFit{{11.f,2.2f,3.9f},{{{-19.8f,4,3.2f},{-22.1f,7.5f,3.2f}}},.62f,{-20.3f,13.5f,4.05f},{-28.1f,0,6.1f}},
+    SwiftFit{{10.9f,.8f,1.9f},{},0,{-4.f,8.4f,5.3f},{-10.5f,0,4.3f}},
+    DroverFit{{4.f,5.f,8.3f},{{{-4.7f,9.4f,5.1f},{-8.8f,17.9f,4.9f}}},.95f,{-10.4f,30.1f,9.1f},{-26.9f,0,16.5f}};
+
+} // namespace
+
 const Fittings& fittings(Craft craft) {
-    static constexpr std::array<Fittings,skyport::Airframes.size()> all{{
-        {{9.6f,7.6f,4.3f},{{{-12.6f,4.6f,9.5f}}},1.05f,{-14.7f,34.1f,11.4f},{-17.6f,0,5.6f}},
-        {{11.f,2.2f,3.9f},{{{-19.8f,4,3.2f},{-22.1f,7.5f,3.2f}}},.62f,{-20.3f,13.5f,4.05f},{-28.1f,0,6.1f}},
-        {{10.9f,.8f,1.9f},{},0,{-4.f,8.4f,5.3f},{-10.5f,0,4.3f}},
-        {{4.f,5.f,8.3f},{{{-4.7f,9.4f,5.1f},{-8.8f,17.9f,4.9f}}},.95f,{-10.4f,30.1f,9.1f},{-26.9f,0,16.5f}},
-        {{6,0,1.24f},{{{-5.62f,.84f,2.02f}}},.34f,{-1.39f,6.78f,1.86f},{-6.3f,0,2.1f},
-            {7.16f,0,2.91f},{0,1.45f,1.22f},.30f,.44f,.61f,0x828b93,0xff8137,f22},
-        {{5.42f,0,1.90f},{{{-6.10f,.73f,2.15f}}},.435f,{-1.81f,6.45f,2.45f},{-6.1f,0,2.3f},
-            {6.74f,0,3.39f},{0,1.375f,1.84f},.28f,.438f,.435f,0x98a6b3,0xff692e,f15},
-        {{4,0,1.02f},{{{-5.10f,0,1.80f}}},.49f,{-.49f,4.94f,1.82f},{-4.7f,0,2.7f},
-            {4.92f,0,2.65f},{0,.53f,1.07f},.23f,.34f,.49f,0x788795,0xff8d43,f16},
-        {{5.95f,0,1.57f},{{{-4.78f,0,1.93f}}},.49f,{-1.18f,5.33f,1.98f},{-4.8f,0,2.5f},
-            {5.92f,0,2.88f},{0,1.36f,1.54f},.27f,.39f,.49f,0x707982,0xff954e,f35},
-        {{5.45f,0,1.53f},{{{-6.50f,1.20f,1.96f}}},.23f,{5.65f,7.46f,2.16f},{-6.4f,0,1.95f},
-            {4.90f,0,3.04f},{0,1.42f,1.43f},.29f,.38f,.74f,0xe5edf0,0xff4916,scythe},
-        {{4.70f,0,1.72f},{{{-2.95f,3.20f,3.49f}}},.86f,{-5.12f,9.34f,3.96f},{-4.3f,0,2.4f},
-            {3.55f,0,4.40f},{0,1.30f,1.88f},.27f,.36f,.86f,0xa2d9ed,0x35edff,nacre},
-        {{3.10f,0,1.73f},{{{-6.15f,0,2.36f}}},.91f,{-3.30f,6.34f,2.34f},{-5.8f,0,3.2f},
-            {1.45f,0,3.53f},{0,2.25f,1.82f},.28f,.37f,.91f,0x20232b,0x9c57ff,sundog}
-    }};
-    return all[std::size_t(craft)];
+    static constexpr std::array<const Fittings*,skyport::Airframes.size()> all{
+        &MantaFit,&LanceFit,&SwiftFit,&DroverFit,
+        &F22Fit,&F15Fit,&F16Fit,&F35Fit,&ScytheFit,&NacreFit,&SundogFit,
+        &A10Fit,&SR71Fit,&B2Fit,&MustangFit,&CorsairFit,&ExtraFit,&BeaverFit,&JumboFit,&ConcordeFit,&HerculesFit,
+        &ShrikeFit,&JesterFit,&CumulusFit,&UmbraFit,&PetrelFit,&HarrowFit,&SolaceFit,&WispFit,&CoronaFit
+    };
+    return *all[std::size_t(craft)];
 }
 
+namespace {
 struct Livery {
     std::string_view name,registration;
     RGB hull,belly,accent;
@@ -54,239 +36,19 @@ constexpr std::array<Livery,LiveryCount> Liveries{{
     {"KILN FREIGHT","PS-906",0xaeb4b6,0x353c44,0xe0932a,0xffbe5c}
 }};
 
-const Mat Ink{0x1a2026,.62f}, Dark=steel(0x20272e,.46f), Alloy=steel(0x9aa5ad,.24f), Pale=steel(0xc9d1d5,.2f);
-const Mat Hot=steel(0x5f564f,.38f);
-Mat enamel(RGB color) {return {color,.27f,.22f,0,Surface::Paint};}
-
-template<class P>
-V3 facing(const P& p,float u,float v,bool flip) {
-    const V3 a=unit(p(u+.004f,v)-p(u-.004f,v)), b=unit(p(u,v+.004f)-p(u,v-.004f));
-    return unit(cross(a,b),Up)*(flip ? -1.f : 1.f);
-}
-
-// Paint, glass and hatches lie a few millimetres over the skin they belong to.
-template<class P>
-void overlay(Geo g,Mat m,const P& p,bool flip,V2 from,V2 to,int nu,int nv,float lift=.012f) {
-    skin(g,m,nu,nv,[&](float s,float t) {
-        const float u=lerp(from.x,to.x,s),v=lerp(from.y,to.y,t);
-        return p(u,v)+facing(p,u,v,flip)*lift;
-    },flip!=((to.x<from.x)!=(to.y<from.y)));
-}
-
-template<class P>
-void seam(Geo g,const P& p,bool flip,V2 from,V2 to,float width=.035f,Mat m=Ink,float lift=.022f) {
-    float reach=0;
-    for (int i=0;i<6;++i) {
-        const V2 at=lerp(from,to,i/6.f),next=lerp(from,to,(i+1)/6.f);
-        reach+=len(p(next.x,next.y)-p(at.x,at.y));
-    }
-    const int steps=std::max(1,int(std::ceil(reach/.85f)));
-    V3 a{},wa{};
-    for (int i=0;i<=steps;++i) {
-        const float t=float(i)/steps;
-        const V2 at=lerp(from,to,t),next=lerp(from,to,t+.01f);
-        const V3 n=facing(p,at.x,at.y,flip),b=p(at.x,at.y)+n*lift;
-        const V3 wb=unit(cross(n,p(next.x,next.y)-p(at.x,at.y)))*(.5f*width);
-        if (i) g.quad(a-wa,b-wb,b+wb,a+wa,m);
-        a=b; wa=wb;
-    }
-}
-
-template<class P>
-void hatch(Geo g,const P& p,bool flip,V2 a,V2 b,float width=.035f) {
-    for (auto [from,to] : {std::pair{a,V2{b.x,a.y}},{V2{b.x,a.y},b},{b,V2{a.x,b.y}},{V2{a.x,b.y},a}})
-        seam(g,p,flip,from,to,width);
-}
-
-// Rounded pane sized in metres, its long axis up the skin.
-template<class P>
-void pane(Geo g,const P& p,bool flip,V2 at,V2 half,Mat m,int sides,float lift=.02f) {
-    const V3 n=facing(p,at.x,at.y,flip),x=unit(p(at.x+.004f,at.y)-p(at.x-.004f,at.y)),y=cross(n,x);
-    const V3 center=p(at.x,at.y)+n*lift;
-    const auto base=std::uint32_t(g.mesh.vertices.size());
-    for (int i=0;i<sides;++i) {
-        const V2 d=dir(Tau*(i+.5f)/sides);
-        const float square=std::pow(std::pow(std::abs(d.x),4.f)+std::pow(std::abs(d.y),4.f),-.25f);
-        g.vertex(center+x*(d.x*square*half.x)+y*(d.y*square*half.y),n,{.5f+.5f*d.x,.5f-.5f*d.y},m);
-        if (i>1) g.face(base,base+i-1,base+i);
-    }
-}
-
-// Lettering bends around the hull. The first character sits at the reader's left.
-template<class P>
-void script(Geo g,const P& p,bool flip,V2 at,V2 along,V2 rise,std::string_view text,Mat m,int bands=4,float lift=.022f) {
-    m.surface=Surface::Letters;
-    for (std::size_t i=0;i<text.size();++i) {
-        const int code=text[i];
-        if (code==' ') continue;
-        const V2 left=at+along*(float(i)-.5f*text.size()),right=left+along;
-        for (int j=0;j<bands;++j) {
-            const V2 lo=rise*(float(j)/bands-.5f),hi=rise*(float(j+1)/bands-.5f);
-            const auto point=[&](V2 q){return p(q.x,q.y)+facing(p,q.x,q.y,flip)*lift;};
-            const float u=(code%16)/16.f,v=(code/16+1)/8.f;
-            g.panel(point(left+hi),point(right+hi),point(right+lo),point(left+lo),m,
-                    {u,v-float(j+1)/bands/8},{u+1/16.f,v-float(j+1)/bands/8},{u+1/16.f,v-float(j)/bands/8},{u,v-float(j)/bands/8});
-        }
-    }
-}
-
-// Surface of revolution along +X. Profile returns station and radius.
-template<class P>
-void lathe(Geo g,Mat m,int steps,int sides,const P& profile,bool inside=false) {
-    skin(g,m,steps,sides,[&](float u,float v) {
-        const V2 q=profile(u);
-        return V3{q.x,q.y*std::sin(Tau*v),q.y*std::cos(Tau*v)};
-    },inside);
-}
-
-// Upper (+1) or lower (-1) side of a section, from the leading edge at w=0 to the trailing edge at w=1.
-V3 airfoil(V3 lead,float chord,float depth,V2 span,float w,float side,float share=.5f) {
-    const float c=1-std::cos(.5f*Pi*sat(w));
-    const float t=5*(.2969f*std::sqrt(c)-c*(.126f+c*(.3516f-c*(.2843f-.1036f*c))));
-    const float h=side*2*t*depth*(side>0 ? share : 1-share);
-    return lead+V3{-chord*c,-h*span.y,h*span.x};
-}
-
-template<class W>
-void wing(Geo g,const W& w,int nu,int nv,Mat top,Mat under,float from=0,float to=1) {
-    skin(g,top,nu,nv,[&](float u,float v){return w(lerp(from,to,u),v,1.f);});
-    skin(g,under,nu,nv,[&](float u,float v){return w(lerp(from,to,u),v,-1.f);},true);
-}
-
-// Straight tapered surface between two sections, for tails, pylons and stub wings.
-struct Fin {
-    V3 root,tip; // Leading edges.
-    float rootChord,tipChord,rootDepth,tipDepth;
-    V3 operator()(float u,float v,float side) const {
-        const V3 span=unit(tip-root);
-        const V2 across=unit(V2{span.y,span.z});
-        return airfoil(lerp(root,tip,u),lerp(rootChord,tipChord,u),lerp(rootDepth,tipDepth,u),across,v,side);
-    }
-};
-void fin(Geo g,const Fin& f,int detail,Mat outer,Mat inner,int spans=1) {
-    // On an upright fin the upper side of the section is the inboard one.
-    wing(g,f,detail==0 ? std::max(2,spans) : spans,detail==0 ? 12 : detail==1 ? 6 : 2,inner,outer);
-    if (detail==2) return;
-    // Close the tip with a shallow rounded cap.
-    const int n=detail ? 6 : 12;
-    const V3 out=unit(f.tip-f.root)*(.35f*f.tipDepth);
-    for (int i=0;i<n;++i) {
-        const float a=float(i)/n,b=float(i+1)/n;
-        const V3 ridgeA=(f(1,a,1)+f(1,a,-1))*.5f+out,ridgeB=(f(1,b,1)+f(1,b,-1))*.5f+out;
-        g.quad(f(1,b,1),ridgeB,ridgeA,f(1,a,1),inner);
-        g.quad(f(1,a,-1),ridgeA,ridgeB,f(1,b,-1),outer);
-    }
-}
-
-struct Pod {
-    float length,radius,mouth; // Shell length, widest radius and inlet radius.
-    int blades;
-    bool spike=false; // Supersonic inlet with a centre cone.
-};
-
-// Turbofan nacelle about the local X axis, mouth forward at x=0.
-void nacelle(Geo g,const Pod& p,const Livery& l,int detail,Mat shell) {
-    const int sides=detail==0 ? 32 : detail==1 ? 14 : 8;
-    const float r=p.radius,m=p.mouth,L=p.length,exit=p.spike ? .82f*r : .74f*r;
-    const float throat=.93f*m,fanAt=p.spike ? .30f*L : .13f*L;
-    lathe(g,shell,detail==0 ? 12 : detail==1 ? 5 : 3,sides,[&](float u) {
-        const float x=u*u*(1.6f-.6f*u);
-        return V2{-L*x,section(x,{{0,m+.035f*r},{.03f,m+.12f*r},{.12f,lerp(m,r,.72f)},{.34f,r},{.6f,.985f*r},{1,exit}})};
-    },true);
-    // Polished lip, rolled into the intake.
-    if (detail<2) lathe(g,Pale,detail==0 ? 6 : 2,sides,[&](float u) {
-        const float a=Pi*u;
-        return V2{.045f*r*std::sin(a)+.004f,m+.0175f*r+.0225f*r*std::cos(a)};
-    });
-    lathe(g,Dark,detail==0 ? 4 : 1,sides,[&](float u){return V2{-fanAt*u,lerp(m,throat,u)};});
-    const Mat face=detail==2 ? Dark : Mat{0x0b0e12,.7f};
-    const auto disc=[&](float x,float radius,Mat mat,bool aft) {
-        g.cone({x,0,0},{x+(aft ? -.001f : .001f),0,0},radius,radius,mat,sides);
-    };
-    disc(-fanAt,throat,face,false);
-    if (detail<2) {
-        const int blades=detail==0 ? p.blades : p.blades/2;
-        for (int i=0;i<blades;++i) {
-            const V2 a=dir(Tau*i/blades),b=dir(Tau*(i+.62f)/blades),c=dir(Tau*(i+.95f)/blades),d=dir(Tau*(i+.35f)/blades);
-            const float hub=.3f*throat;
-            g.quad({-fanAt+.02f,a.x*hub,a.y*hub},{-fanAt+.02f,d.x*throat*.99f,d.y*throat*.99f},
-                   {-fanAt+.16f*r,c.x*throat*.99f,c.y*throat*.99f},{-fanAt+.11f*r,b.x*hub,b.y*hub},
-                   steel(0x56626d,.3f));
-        }
-        const float cone=p.spike ? fanAt+.16f*L : .34f*r;
-        lathe(g,p.spike ? Pale : Dark,detail==0 ? 6 : 3,detail==0 ? 18 : 8,[&](float u) {
-            return p.spike ? V2{-fanAt+cone*(1-u),.62f*throat*u+.001f}
-                           : V2{-fanAt+cone*(1-u*u),.31f*throat*std::sqrt(sat(u*(2-u)))+.001f};
-        },true);
-        if (!p.spike) g.quad({-fanAt+.8f*cone,.10f*throat,0},{-fanAt+.3f*cone,.27f*throat,.05f*throat},
-                             {-fanAt+.3f*cone,.24f*throat,.13f*throat},{-fanAt+.8f*cone,.08f*throat,.06f*throat},lit(0xdfe6ea,.35f));
-    }
-    // Exhaust: a recessed core with a bright ring, hidden from the front.
-    lathe(g,Hot,detail==0 ? 4 : 1,sides,[&](float u){return V2{-L+.16f*L*u,exit*(1-.10f*u)};},true);
-    disc(-L*.86f,.9f*exit,lit(p.spike ? 0xff9a5a : mixColor(l.glow,0xffffff,.2f),p.spike ? 2.6f : 1.5f),true);
-    if (detail<2) {
-        const float core=.58f*exit;
-        lathe(g,Hot,detail==0 ? 4 : 2,detail==0 ? 24 : 10,[&](float u){return V2{-L*(.87f+.17f*u),core*(1-.28f*u)};},true);
-        lathe(g,Dark,2,detail==0 ? 24 : 10,[&](float u){return V2{-L*(1.04f-.05f*u),core*(.72f-.08f*u)};},true);
-        lathe(g,Alloy,detail==0 ? 5 : 2,detail==0 ? 18 : 8,[&](float u){return V2{-L*(1.f+.13f*u),core*.55f*(1-u*u)+.002f};},true);
-        // Lit trim ring and the split line of the cowl.
-        for (auto [x,w,mat] : {std::tuple{.055f,.05f,lit(l.glow,1.1f)},{.42f,.04f,Ink},{.72f,.04f,Ink}}) {
-            const float s=x;
-            const auto rim=[&](float q){return section(q,{{0,m+.035f*r},{.03f,m+.12f*r},{.12f,lerp(m,r,.72f)},{.34f,r},{.6f,.985f*r},{1,exit}})+.014f;};
-            lathe(g,mat,1,sides,[&](float u){const float q=s+u*w/L;return V2{-L*q,rim(q)};},true);
-        }
-    }
-}
-
-// Tire and hub around the local Y axis.
-void tire(Geo g,V3 at,float radius,float width,int detail) {
-    const int sides=detail==0 ? 22 : 10;
-    Geo w=g.local(Frame{at,{0,1,0},{-1,0,0},Up});
-    w.tube({-.34f*width,0,0},{.34f*width,0,0},radius,rubber(),sides,false);
-    for (float s : {-1.f,1.f}) {
-        w.cone({s*.34f*width,0,0},{s*.5f*width,0,0},radius,.80f*radius,rubber(),sides,false);
-        w.cone({s*.5f*width,0,0},{s*.46f*width,0,0},.80f*radius,.55f*radius,rubber(0x24282d),sides,false);
-        w.cone({s*.45f*width,0,0},{s*.36f*width,0,0},.56f*radius,.2f*radius,Alloy,detail==0 ? 14 : 6);
-    }
-}
-
-// One leg, its pivot at the origin and the paving at z=-drop.
-void leg(Geo g,float drop,float radius,int axles,float pitch,float gauge,int detail,RGB lamp=0) {
-    const float hub=-drop+radius;
-    const float bore=.17f*radius+.05f;
-    if (detail==2) {
-        g.tube({0,0,.25f},{0,0,hub},bore*1.2f,Alloy,4,false);
-        g.box({0,0,hub},{pitch*(axles-1)+1.7f*radius,gauge+.5f*radius,1.6f*radius},rubber());
-        return;
-    }
-    g.tube({0,0,.25f},{0,0,.52f*hub},bore*1.35f,Pale,detail==0 ? 16 : 8);
-    g.tube({0,0,.5f*hub},{0,0,hub},bore,Alloy,detail==0 ? 14 : 6);
-    if (axles>1) g.beam({.5f*pitch*(axles-1)+.12f,0,hub},{-.5f*pitch*(axles-1)-.12f,0,hub},.24f,.28f,Pale);
-    for (int i=0;i<axles;++i) {
-        const float x=pitch*(.5f*(axles-1)-i);
-        g.tube({x,-.5f*gauge-.1f,hub},{x,.5f*gauge+.1f,hub},.09f,Alloy,8);
-        for (float s : {-1.f,1.f}) tire(g,{x,s*.5f*gauge,hub},radius,.62f*radius,detail);
-    }
-    if (detail) return;
-    g.beam({.95f,0,.1f},{.08f,0,.56f*hub},.13f,.13f,Pale);
-    g.beam({-.42f,0,.68f*hub},{-.05f,0,.5f*hub},.2f,.06f,Pale);
-    g.beam({-.42f,0,.68f*hub},{-.05f,0,.94f*hub},.2f,.06f,Pale);
-    g.tube({.13f,.1f,.1f},{.1f,.1f,.9f*hub},.018f,rubber(),5,false);
-    g.tube({.13f,-.1f,.1f},{.1f,-.1f,.9f*hub},.018f,rubber(),5,false);
-    if (lamp) for (float s : {-1.f,1.f}) {
-        g.cone({.16f,s*.2f,.42f*hub},{.32f,s*.2f,.42f*hub},.07f,.13f,Dark,12);
-        g.cone({.32f,s*.2f,.42f*hub},{.325f,s*.2f,.42f*hub},.115f,.115f,lit(lamp,3.f),12);
-    }
-}
-
 Aircraft::Leg strut(Craft craft,const Fittings& fit,float side) {
-    const V3 pivot=side==0 ? fit.lamp : V3{fit.main.x,side*fit.main.y,fit.main.z};
-    return {pivot,craft==Craft::Nacre && side!=0 ? .5f*Pi : -.5f*Pi,{}};
+    const V3 pivot=side==0 ? fit.nose.z>0 ? fit.nose : fit.lamp : V3{fit.main.x,side*fit.main.y,fit.main.z};
+    // The Falcon's splayed main legs fold forward and lay their wheels flat inside the belly.
+    if (craft==Craft::F16 && side!=0) return {pivot,1.929f,{},unit(V3{-.509f*side,.509f,.694f*side})};
+    const float tuck=craft==Craft::F22 ? .40f : craft==Craft::F16 ? .28f : 0; // Their bays are shallow.
+    return {pivot,craft==Craft::Nacre && side!=0 ? .5f*Pi : -.5f*Pi-tuck,{}};
 }
 
 // The Falcon's main legs splay out of a narrow ventral well.
 V3 wheelHub(Craft craft,float side,float r,V3 pivot) {
-    return {0,craft==Craft::F16 ? side*.66f : 0,r-pivot.z};
+    // A tail wheel hangs above the level of the main wheels while the airframe is level.
+    const float ground=side==0 ? -pivot.x*std::tan(radians(skyport::airframe(craft).stance)) : 0.f;
+    return {0,craft==Craft::F16 ? side*.66f : 0,ground+r-pivot.z};
 }
 
 // The outer brake face stays with the folding leg. The inner face carries the fork.
@@ -319,10 +81,11 @@ void undercarriage(Aircraft& out,Craft craft,const Fittings& fit,int detail) {
         // Keep the whole shock to the inside of the tire, even on the short main legs.
         const V3 axis{0,-.62f*r*outer,0};
         const auto piston=[&](float t){return hub*t+axis;};
+        const int round=detail==2 ? 6 : 12;
         tire(g,hub,r,.63f*r,detail);
-        g.tube(hub-axis*.5f,piston(1),.22f*r,Alloy,12);
-        g.tube(axis+Up*.16f,piston(.55f),.26f*r,strutPaint,12);
-        g.tube(piston(.54f),piston(1),.176f*r,chrome,12);
+        g.tube(hub-axis*.5f,piston(1),.22f*r,Alloy,round);
+        g.tube(axis+Up*.16f,piston(.55f),.26f*r,strutPaint,round);
+        g.tube(piston(.54f),piston(1),.176f*r,chrome,round);
         if (detail==2) continue;
         const V3 knee=piston(.64f)+V3{-.56f*r,0,0};
         g.tube(Up*.08f,axis+Up*.08f,.20f*r,Alloy,9);
@@ -513,7 +276,7 @@ void manta(Build& b) {
         hatch(g,under,true,{.0f,.20f},{.05f,.33f},.04f);
         hatch(g,under,true,{.27f,.55f},{.40f,.70f},.04f);
     }
-    nacelle(g.local(V3{-5.1f,4.6f,9.35f},-.025f,.02f),{8.2f,1.95f,1.55f,26},l,d,paint);
+    nacelle(g.local(V3{-5.1f,4.6f,9.35f},-.025f,.02f),{8.2f,1.95f,1.55f,26},l.glow,d,paint);
     fin(g,{{-7.2f,4.6f,6.3f},{-6.4f,4.6f,8.1f},5.6f,5.4f,.62f,.5f},d,belly,belly);
     const Fin tail{{-10.2f,8.5f,5.5f},{-15.9f,10.6f,12.4f},6.6f,2.9f,.62f,.24f};
     fin(g,tail,d,accent,paint,3);
@@ -618,7 +381,7 @@ void lance(Build& b) {
         g.tube(body(at(33.9f),.5f)-V3{0,body(at(33.9f),.5f).y,0},{35.2f,0,4.33f},.03f,Alloy,8);
     }
     for (auto [y,x] : {std::pair{4.0f,-8.6f},{7.5f,-10.9f}})
-        nacelle(g.local(V3{x,y,3.18f}),{10.8f,.84f,.68f,18,true},l,d,belly);
+        nacelle(g.local(V3{x,y,3.18f}),{10.8f,.84f,.68f,18,true},l.glow,d,belly);
     const Fin stab{{-22.6f,.5f,5.8f},{-26.2f,4.4f,5.95f},4.2f,1.5f,.24f,.08f};
     fin(g,stab,d,belly,paint);
     pane(g,top,false,{.30f,.05f},{.4f,.06f},lit(0xf2f7ff,2.2f),d ? 6 : 12,.03f);
@@ -767,7 +530,7 @@ void drover(Build& b) {
     },true);
     for (auto [y,x] : {std::pair{9.4f,4.9f},{17.9f,.8f}}) {
         const V3 seat=plank(.9f*y/27.6f,.15f,-1);
-        nacelle(g.local(V3{x,y,seat.z-2.35f}),{6.6f,1.66f,1.34f,22},l,d,paint);
+        nacelle(g.local(V3{x,y,seat.z-2.35f}),{6.6f,1.66f,1.34f,22},l.glow,d,paint);
         fin(g,{{x-1.3f,y,seat.z-1.0f},{x-3.1f,y,seat.z+.35f},5.1f,5.6f,.5f,.5f},d,belly,belly);
     }
     lathe(g.local(V3{7.2f,2.95f,1.95f}),paint,b.steps(16,8,4),b.steps(18,10,6),[](float u){return V2{-14.f*u,1.08f*std::pow(sat(4*u*(1-u)),.38f)+.002f};},true);
@@ -817,27 +580,6 @@ void drover(Build& b) {
     beacon(f,{-10.4f,30,9.1f},.16f,0x62e6ae,4,d);
     beacon(f,{-26.8f,0,16.4f},.13f,0xf4f6ff,3,d);
     legs(b,{20,0,2.35f},{0,3.35f,2.3f},.52f,.64f,3,1.5f,1.1f);
-}
-
-// Lamps are too small to survive distance as geometry, so their glare holds a steady size on screen.
-struct Glare {
-    Mesh& out;
-    const Frame& frame;
-    V3 toward,across,rise;
-    float range;
-    Glare(Mesh& mesh,const Frame& body,V3 eye) : out(mesh),frame(body),toward(unit(eye-body.origin)),
-        across(unit(cross(Up,toward),{1,0,0})),rise(cross(toward,across)),range(len(eye-body.origin)) {}
-    void operator()(V3 p,float radius,float reach,RGB color,float power) const {
-        const float r=std::max(radius,reach*range);
-        const V3 center=frame.point(p)+toward*(r+.1f);
-        for (int i=0;i<8;++i) {
-            const V2 a=dir(Tau*i/8)*r,b=dir(Tau*(i+1)/8)*r;
-            Geo{out}.tri(center,center+across*a.x+rise*a.y,center+across*b.x+rise*b.y,lit(color,power));
-        }
-    }
-};
-float blink(double time,double period) {
-    return 1-smooth(.03f,.09f,float(std::abs(std::remainder(time,period))));
 }
 
 void jetExhaust(Geo jet,const Frame& view,const Fittings& fit,float power,double time,float side) {
@@ -998,6 +740,49 @@ void airship(Build& b) {
 
 } // namespace
 
+Geo movingPart(Aircraft& plane,V3 pivot,V3 axis,Travel travel) {
+    return {plane.parts.emplace_back(Aircraft::Part{pivot,unit(axis,{0,1,0}),travel,{}}).mesh,pose(-pivot,0)};
+}
+
+void mirrorPart(Aircraft& plane) {
+    Aircraft::Part port=plane.parts.back();
+    port.pivot.y=-port.pivot.y;
+    port.axis={-port.axis.x,port.axis.y,-port.axis.z};
+    port.travel.aileron=-port.travel.aileron;
+    port.travel.rudder=-port.travel.rudder;
+    for (auto& v : port.mesh.vertices) {
+        v.p.y=-v.p.y;
+        v.n.y=-v.n.y;
+    }
+    for (std::size_t i=0;i<port.mesh.indices.size();i+=3) std::swap(port.mesh.indices[i+1],port.mesh.indices[i+2]);
+    plane.parts.push_back(std::move(port));
+}
+
+// Twisted blades about the local X axis, thick at the root and thin at the coloured tip.
+void propeller(Geo g,const Propeller& p,int detail) {
+    const int nu=detail==0 ? 10 : detail==1 ? 5 : 2,nv=detail==0 ? 5 : detail==1 ? 3 : 1;
+    const Mat blade{p.blade,.42f,.35f},tip{p.tip,.5f,.1f};
+    for (int i=0;i<p.blades;++i) {
+        const V2 out=dir(Tau*i/p.blades),across=right(out)*p.turn;
+        for (float side : {-1.f,1.f}) {
+            const auto face=[&](float u,float v) {
+                const float r=lerp(.10f,1.f,u)*p.radius;
+                const float chord=p.chord*section(u,{{0,.45f},{.12f,.62f},{.45f,1.f},{.8f,.92f},{.95f,.68f},{1,.30f}});
+                const float twist=lerp(1.05f,.34f,std::sqrt(u)),t=v-.42f;
+                const float thick=chord*lerp(.20f,.055f,std::sqrt(u))*(detail==2 ? .3f : std::sqrt(std::max(0.f,v*(1-v))))*side; // Far blades are two flat faces, a little apart.
+                // The leading edge runs ahead, on the way the blade turns, so that it screws itself forward.
+                const float along=thick*std::cos(twist)-chord*t*std::sin(twist);
+                const float turn=thick*std::sin(twist)+chord*t*std::cos(twist);
+                const V2 q=out*r+across*turn;
+                return V3{along,q.x,q.y};
+            };
+            const bool flip=(side>0)!=(p.turn>0);
+            skin(g,blade,nu,nv,[&](float u,float v){return face(.92f*u,v);},flip);
+            skin(g,tip,1,nv,[&](float u,float v){return face(.92f+.08f*u,v);},flip);
+        }
+    }
+}
+
 void rotor(Geo hub,float radius,float angle) {
     constexpr int blades=7;
     for (int i=0;i<blades;++i) {
@@ -1005,19 +790,50 @@ void rotor(Geo hub,float radius,float angle) {
         const auto at=[&](float r,float turn,float x){const V2 p=dir(a+turn)*r; return V3{x,p.x,p.y};};
         const V3 p=at(.2f*radius,-.30f,-.12f),q=at(.2f*radius,.30f,.12f),r=at(.96f*radius,.05f,.05f),s=at(.96f*radius,-.09f,-.04f);
         const Mat blade=steel(0x2c343c,.34f);
-        hub.quad(p,q,r,s,blade);
-        hub.quad(s,r,q,p,blade);
-        const V3 t=at(.90f*radius,-.085f,-.04f),u=at(.90f*radius,.06f,.055f);
-        hub.quad(t+V3{.012f,0,0},u+V3{.012f,0,0},r+V3{.012f,0,0},s+V3{.012f,0,0},Mat{0xe8a53a,.5f});
+        const V3 back=unit(cross(q-p,s-p))*-.014f;
+        hub.tri(p,q,r,blade); hub.tri(p,r,s,blade); // Both sides split along the same diagonal.
+        hub.tri(r+back,q+back,p+back,blade); hub.tri(s+back,r+back,p+back,blade);
+        const V3 t=lerp(p,s,.92f),u=lerp(q,r,.92f),lift=back*-.9f;
+        hub.quad(t+lift,u+lift,r+lift,s+lift,Mat{0xe8a53a,.5f});
     }
+}
+
+// Takes everything within a quarter of the radius out of a propeller, so that it stays solid while the blades blur.
+Aircraft::Prop spinner(Aircraft::Prop& prop) {
+    const auto radius=[](const Vertex& v) {return std::hypot(v.p.y,v.p.z);};
+    float reach=0;
+    for (const auto& v : prop.mesh.vertices) reach=std::max(reach,radius(v));
+    Aircraft::Prop out{prop.hub,prop.turn,{},false};
+    out.mesh.vertices=prop.mesh.vertices;
+    std::vector<std::uint32_t> blades;
+    const auto& all=prop.mesh.indices;
+    for (std::size_t i=0;i+2<all.size();i+=3) {
+        const bool inner=std::all_of(all.begin()+i,all.begin()+i+3,[&](std::uint32_t v) {return radius(prop.mesh.vertices[v])<.25f*reach;});
+        auto& to=inner ? out.mesh.indices : blades;
+        to.insert(to.end(),all.begin()+i,all.begin()+i+3);
+    }
+    prop.mesh.indices=std::move(blades);
+    return out;
 }
 
 RGB planeColor(Craft craft,int livery) {
     constexpr std::array<RGB,LiveryCount-1> colors{0x232735,0xe8e9de,0xa52825,0x1c6587};
-    return livery>0 && livery<LiveryCount ? colors[livery-1] : fittings(craft).paint;
+    const auto& fit=fittings(craft);
+    if (livery<=0 || livery>=LiveryCount) return fit.paint;
+    return fit.coats[livery-1] ? fit.coats[livery-1] : colors[livery-1];
 }
 
-V3 pilotEye(Craft craft) {return fittings(craft).eye;}
+V3 pilotEye(Craft craft) {
+    V3 eye=fittings(craft).eye;
+    // The captain of two sits left of the middle, clear of the post between the windows.
+    switch (craft) {
+    case Craft::Jumbo: case Craft::Concorde: case Craft::Hercules: case Craft::Cumulus: case Craft::B2: eye.y-=.50f; break;
+    case Craft::Beaver: eye=eye+V3{0,-.30f,.19f}; break; // Over the cowling.
+    case Craft::Petrel: case Craft::Solace: eye.y-=.33f; break;
+    default: break;
+    }
+    return eye;
+}
 V3 wingTip(Craft craft) {return fittings(craft).tip;}
 V3 gearContact(Craft craft,float side,float stow) {
     const auto& fit=fittings(craft);
@@ -1033,9 +849,16 @@ Aircraft aircraft(Craft craft,int livery,int detail) {
         Aircraft jet;
         const RGB color=planeColor(craft,livery);
         const Mat paint=skyport::airframe(craft).original || livery ? enamel(color) : Mat{color,.56f,.19f,0,Surface::Paint};
-        fit.draw({jet.body},paint,detail);
-        if (!detail) flightCrew({jet.body,pose(fit.eye,0)});
-        undercarriage(jet,craft,fit,detail);
+        fit.draw(jet,paint,livery,detail);
+        if (!detail && fit.crew) flightCrew({jet.body,pose(fit.eye,0)});
+        if (jet.legs.empty()) undercarriage(jet,craft,fit,detail);
+        if (jet.props.empty()) for (const auto& prop : fit.props) if (prop.radius>0)
+            for (float side : {-1.f,1.f}) if (prop.hub.y!=0 || side>0) {
+                auto& out=jet.props.emplace_back(Aircraft::Prop{{prop.hub.x,side*prop.hub.y,prop.hub.z},prop.turn,{}});
+                propeller({out.mesh},prop,detail);
+            }
+        for (std::size_t i=0,count=jet.props.size();i<count;++i)
+            if (auto cone=spinner(jet.props[i]); !cone.mesh.empty()) jet.props.push_back(std::move(cone));
         return jet;
     }
     Build b{Liveries[livery],detail};
@@ -1065,7 +888,23 @@ void blimpLights(Mesh& out,const Frame& frame,V3 eye,double time) {
         glare({-68,side*23,rise*21.2f},.34f,.0008f,side<0 ? 0xff3828 : 0x62e6ae,5+(rise<0 ? 9*strobe : 0.f));
 }
 
-Frame legFrame(const Aircraft::Leg& l,float stow) {return pose(l.pivot,0,l.stow*stow);}
+Frame legFrame(const Aircraft::Leg& l,float stow) {
+    Frame out=pose(l.pivot,0);
+    turnBody(out,l.axis*(-l.stow*stow));
+    return out;
+}
+Frame partFrame(const Aircraft::Part& part,const Airfield::Flight& flight) {
+    const auto& s=flight.surfaces;
+    const auto& t=part.travel;
+    Frame out=pose(part.pivot,0);
+    const float shut=flight.stow*flight.stow*flight.stow; // The doors wait for the wheels.
+    turnBody(out,part.axis*(t.elevator*s.elevator+t.aileron*s.aileron+t.rudder*s.rudder+t.flap*s.flap+t.brake*s.brake+
+                            t.gear*shut+t.power*flight.power));
+    return out;
+}
+Frame propFrame(const Aircraft::Prop& prop,float spin) {return pose(prop.hub,0,0,prop.turn*spin);}
+// The air keeps them turning in flight, throttle or not.
+float propPower(const Airfield::Flight& f) {return std::max(f.power,.45f*smooth(.35f,.8f,f.speed/skyport::airframe(f.craft).rotate));}
 Frame ductFrame(const Aircraft::Fan& f,float tilt) {return pose(f.hub,0,tilt);}
 
 std::span<const Footprint> solidParts(Craft craft) {
@@ -1135,13 +974,30 @@ void flightLights(Mesh& out,std::vector<Lamp>& lamps,const Airfield::Flight& fli
         if (!exterior) return;
         // Preview lights sit in the physical lenses. Only running engines make a plume.
         const Frame view{eye,-toward,-glare.across,glare.rise};
+        const float size=clamp(skyport::airframe(flight.craft).halfSpan/8,1.f,3.f);
+        // A burner lights up the ground and whatever stands behind.
+        if (const float heat=smooth(.53f,1.f,flight.power); alive && fit.burner && heat>0) for (V3 nozzle : fit.jets) if (nozzle.x!=0)
+            lamps.push_back({frame.point({nozzle.x-3,0,nozzle.z}),fit.burner,34,7600*heat});
+        // Close by a lamp is a point in a soft glow, from afar the point alone carries.
+        const auto lamp=[&](V3 p,float radius,float reach,RGB color,float power) {
+            glare(p,.45f*radius,reach,color,power);
+            wisp({out},frame.point(p)+toward*(radius+.1f),3*radius*glare.across,3*radius*glare.rise,color,.3f*power);
+        };
         for (float side : {-1.f,1.f}) {
-            glare({fit.tip.x,side*fit.tip.y,fit.tip.z},.046f,0,side<0 ? 0xff3328 : 0x39e8aa,3);
-            if (alive && strobe>.02f) glare({fit.tip.x,side*fit.tip.y,fit.tip.z},.079f,0,0xf2f6ff,6*strobe);
-            const V3 nozzle=fit.jets[0];
-            if (!alive || (nozzle.y==0 && side<0) || flight.power<.01f) continue;
-            jetExhaust(Geo{out,frame}.local({nozzle.x,side*nozzle.y,nozzle.z}),view,fit,flight.power,time,side);
+            const V3 tip{fit.tip.x,side*fit.tip.y,fit.tip.z};
+            lamp(tip,.046f*size,.00055f,side<0 ? 0xff3328 : 0x39e8aa,3);
+            if (alive && strobe>.02f) lamp(tip,.079f*size,.0011f,0xf2f6ff,6*strobe);
+            if (!alive || flight.power<.01f) continue;
+            for (V3 nozzle : fit.jets) {
+                if (nozzle.x==0 || (nozzle.y==0 && side<0)) continue;
+                const V3 at{nozzle.x,side*nozzle.y,nozzle.z};
+                // Without a burner only the hot core shows, from behind.
+                if (fit.burner) jetExhaust(Geo{out,frame}.local(at),view,fit,flight.power,time,side);
+                else if (const float astern=smooth(.2f,.95f,-dot(toward,frame.x)); astern>0)
+                    glare(at,.42f*fit.nozzle,0,0xff9a5c,.9f*flight.power*astern);
+            }
         }
+        if (alive && size>1.2f && beacon>.02f) lamp(fit.tail,.09f*size,.0009f,0xff2a1c,6*beacon);
         planeShadow({out},flight,frame,fit);
         return;
     }

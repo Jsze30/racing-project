@@ -50,6 +50,16 @@ FString paintKey(int index) {
     return FString::Printf(TEXT("Finish%d"), index + 1);
 }
 
+// By name, so that the menus may grow and change their order.
+FString craftName(Mode craft, int index) {
+    const auto name = Game::listing(craft,index).name;
+    return FString::ConstructFromPtrSize(name.data(),name.size());
+}
+
+FString craftKey(Mode craft, int index) { return TEXT("Livery ") + craftName(craft,index); }
+
+const TCHAR* craftSetting(Mode craft) { return craft==Mode::Plane ? TEXT("Plane") : TEXT("Boat"); }
+
 constexpr int32 HandlingScale = 5;
 
 FString keySetting(int device, int row) {
@@ -130,6 +140,12 @@ struct KeyMap {
     }
     bool steers(const FKey& key, int place) const {
         return all.ContainsByPredicate([&](const Bound& bound) { return bound.key == key && (bound.places&place) && turns(bound.action); });
+    }
+    // E raises and Q lowers the bow of a boat, unless the player gave the key to something that works there.
+    bool trims(const FKey& key) const {
+        return (key == EKeys::Q || key == EKeys::E) && !all.ContainsByPredicate([&](const Bound& bound) {
+            return bound.key == key && (bound.places&Keys::Road) && bound.action != Action::Repair;
+        });
     }
     static bool turns(Action action) {
         return action == Action::Prev || action == Action::Next || action == Action::Left || action == Action::Right;
@@ -243,6 +259,12 @@ Controls readControls(APlayerController& pc, V2 look, const Game& game, const Ke
     input.pressed = held(EKeys::Gamepad_LeftThumbstick);
     input.handbrake = map.any(Action::Handbrake, Keys::Road, held);
     input.nitro = map.any(Action::Nitro, Keys::Road, held);
+    if (game.skipper.active && screen==Screen::Drive) {
+        const auto trim = [&](const FKey& key) { return map.trims(key) && held(key); };
+        const bool raise = trim(EKeys::E), lower = trim(EKeys::Q);
+        // Back raises the bow of a boat that has left the water, as in a plane.
+        input.pitch = raise || lower ? float(raise)-float(lower) : -stick(axis(EKeys::Gamepad_LeftY), .2f, .96f);
+    }
     return input;
 }
 
@@ -300,7 +322,8 @@ void buttons(APlayerController& pc, Game& game, const KeyMap& map, const Canvas&
             return;
         }
     }
-    if (game.screen==Screen::Drive && !game.pilot.active && tapped(EKeys::Gamepad_FaceButton_Bottom) &&
+    const bool road = game.mode()==Mode::Road;
+    if (game.screen==Screen::Drive && road && tapped(EKeys::Gamepad_FaceButton_Bottom) &&
         seen.screen==Screen::Drive && joinOffered(seen)) {
         // An expired offer must not fall through to a nearby garage, race or a menu-only invitation.
         const auto call = game.invitation();
@@ -317,10 +340,10 @@ void buttons(APlayerController& pc, Game& game, const KeyMap& map, const Canvas&
     if (game.screen==Screen::Drive && !game.race.active && (press(Action::EnterChase) || press(Action::EnterRace))) return;
     if (game.race.active && press(Action::RestartRace)) return;
     if (game.screen==Screen::Drive && map.any(Action::Confirm, Keys::Menu, tapped)) {
-        const bool skip = !game.pilot.active && (game.race.intro() || game.race.finished());
-        const bool racePad = !game.pilot.active && game.nearbyRace()>=0;
-        // Space and A/Cross must still power and brake the jet on the way out.
-        const bool garagePad = game.pilot.active ? !game.departingHangar && game.nearbyGarage()==HangarPad : game.nearbyGarage()>=0;
+        const bool skip = road && (game.race.intro() || game.race.finished());
+        const bool racePad = road && game.nearbyRace()>=0;
+        // Space and A/Cross must still work the engine, brake or nitro of a plane or boat on the way out.
+        const bool garagePad = game.nearbyGarage()>=0 && !game.departing;
         if (skip || racePad || garagePad) {
             // Consume Select through release so the same press cannot drive the vehicle.
             for (const auto& bound : map.all)
@@ -340,7 +363,7 @@ void buttons(APlayerController& pc, Game& game, const KeyMap& map, const Canvas&
         else game.action(pick);
     }
     if (game.screen == Screen::Garage &&
-        (press(Action::Cars) || press(Action::Bikes) || press(Action::Planes) || press(Action::NextType) ||
+        (press(Action::Cars) || press(Action::Bikes) || press(Action::Craft) || press(Action::NextType) ||
          press(Action::PrevClass) || press(Action::NextClass))) return;
     press(Action::Repair);
     if (game.paused()) {
@@ -657,7 +680,7 @@ struct FNightspanRuntime {
             for (const auto& bound : keyMap.all)
                 if (KeyMap::held(bound.action) && (bound.places&night::Keys::Road) && !bound.key.IsGamepadKey() && pc.IsInputKeyDown(bound.key))
                     menuKeys.AddUnique(bound.key);
-            if (game.pilot.active)
+            if (game.pilot.active || game.skipper.active)
                 for (const FKey& key : {EKeys::Q,EKeys::E})
                     if (pc.IsInputKeyDown(key)) menuKeys.AddUnique(key);
         }
@@ -687,27 +710,29 @@ struct FNightspanRuntime {
         }
     }
 
-    void updateDriveKeys(APlayerController& pc, bool entering) {
+    // Entering is a return to driving from a menu. Changed says that it is with another kind of vehicle.
+    void updateDriveKeys(APlayerController& pc, bool entering, bool changed) {
         using namespace night;
-        if (game.screen!=Screen::Drive || !game.pilot.active) {
-            if (keyMap.from!=game.keys) keyMap.read(game.keys);
-            return;
-        }
-        if (entering) {
+        const bool driving = game.screen==Screen::Drive, flying = driving && game.pilot.active;
+        // A car or boat drives on with what is held, but never with what was held for another vehicle.
+        const bool consume = flying ? entering : driving && changed;
+        if (consume) {
             // Consume the outgoing menu's confirm binding before switching layouts.
             for (const auto& bound : keyMap.all)
                 if (bound.action==Action::Confirm && (bound.places&Keys::Menu) && pc.IsInputKeyDown(bound.key))
                     menuKeys.AddUnique(bound.key);
         }
-        const auto keys = game.keys.forFlight();
+        const auto keys = flying ? game.keys.forFlight() : game.keys;
         if (keyMap.from!=keys) keyMap.read(keys);
-        if (!entering) return;
+        // The rudder and trim keys can also change paint, move a pin or fly the photo camera.
+        if (consume || (entering && driving && game.skipper.active))
+            for (const FKey& key : {EKeys::Q,EKeys::E}) if (pc.IsInputKeyDown(key)) menuKeys.AddUnique(key);
+        if (!consume) return;
         // Browsing, zooming or confirming must not steer or rotate a jet on entry or resume.
         for (const auto& bound : keyMap.all)
             if ((bound.places&Keys::Road) && KeyMap::held(bound.action) && pc.IsInputKeyDown(bound.key))
                 menuKeys.AddUnique(bound.key);
-        // The rudder keys can also change paint or class in the garage.
-        for (const FKey& key : {EKeys::Q,EKeys::E,EKeys::Gamepad_LeftShoulder,EKeys::Gamepad_RightShoulder})
+        for (const FKey& key : {EKeys::Gamepad_LeftShoulder,EKeys::Gamepad_RightShoulder})
             if (pc.IsInputKeyDown(key)) menuKeys.AddUnique(key);
         for (const FKey& key : {EKeys::Gamepad_LeftX,EKeys::Gamepad_LeftY,EKeys::Gamepad_LeftTriggerAxis,EKeys::Gamepad_RightTriggerAxis})
             if (axisHeld(pc,key)) menuKeys.AddUnique(key);
@@ -777,10 +802,10 @@ struct FNightspanRuntime {
         if (!started || neutral || game.paused() || !event.EventTimestamp ||
             (event.Event != IE_Pressed && event.Event != IE_Released)) return;
         const FKey& k = event.Key;
-        // A quick tap on either rudder or the brake can fit between two frames.
+        // A quick tap on either rudder, the brake or a boat's trim can fit between two frames.
         const bool flightButton=game.pilot.active && (k==EKeys::Q || k==EKeys::E || k==EKeys::Gamepad_FaceButton_Bottom ||
                                 k==EKeys::Gamepad_LeftShoulder || k==EKeys::Gamepad_RightShoulder);
-        if (flightButton || keyMap.all.ContainsByPredicate([&](const KeyMap::Bound& bound) {
+        if (flightButton || (game.skipper.active && keyMap.trims(k)) || keyMap.all.ContainsByPredicate([&](const KeyMap::Bound& bound) {
                 return bound.key == k && (bound.places&night::Keys::Road) && KeyMap::held(bound.action) &&
                        (k.IsGamepadKey() ? bound.action == night::Action::Handbrake : bound.action != night::Action::Reset);
             })) {
@@ -1038,6 +1063,14 @@ void ANightspanPawn::BeginPlay() {
             if (GConfig->GetInt(TEXT("Nightspan"), *paintKey(i), finish, GGameUserSettingsIni) &&
                 finish >= 0 && finish < night::FinishCount) Runtime->game.finishes[i] = finish;
         }
+        for (const auto Craft : {night::Mode::Plane, night::Mode::Boat}) for (int i = 0; i < night::Game::craftCount(Craft); ++i) {
+            int32 Livery = 0;
+            if (GConfig->GetInt(TEXT("Nightspan"), *craftKey(Craft,i), Livery, GGameUserSettingsIni) &&
+                Livery >= 0 && Livery < night::LiveryCount) Runtime->game.liveries[int(Craft)][i] = Livery;
+            FString Last;
+            if (GConfig->GetString(TEXT("Nightspan"), craftSetting(Craft), Last, GGameUserSettingsIni) &&
+                Last == craftName(Craft,i)) Runtime->game.craftIndex[int(Craft)] = i;
+        }
         if (!Runtime->isAutomated())
             Runtime->game.records.open(TCHAR_TO_UTF8(*IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(
                 *(FPaths::ProjectSavedDir() / TEXT("Records")))));
@@ -1197,10 +1230,12 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     const auto OldCar = Game.player.model;
     const auto OldOwn = Game.ownModel;
     const auto OldFinishes = Game.finishes;
+    const auto OldLiveries = Game.liveries;
+    const auto OldCraft = Game.craftIndex;
     float AudioDelta = DeltaSeconds;
     const bool Ready = !State.scene || State.scene->ready();
     const bool WasPaused = Game.paused();
-    const bool WasPilot = Game.pilot.active;
+    const auto WasMode = Game.mode();
     if (!Ready && !State.isAutomated()) {
         night::Controls ignored;
         State.transmitter.update(Game,ignored,false,DeltaSeconds);
@@ -1234,13 +1269,13 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
         }
         if (Driver && PlayerInput && AcceptInput) {
             // Focus loss or a phone can pause a flight between keyboard polls.
-            if (Game.pilot.active && Game.paused()) State.updateDriveKeys(*Driver, false);
+            if (Game.pilot.active && Game.paused()) State.updateDriveKeys(*Driver, false, false);
             const auto Platform = FSlateApplication::IsInitialized() ? FSlateApplication::Get().GetPlatformApplication() : nullptr;
             const bool Connected = State.transmitter.gamepad() || (Platform && Platform->IsGamepadAttached());
             if (!State.discardPadInput && (Connected || State.isDrivingReplay())) State.readPadAxes(*Driver);
             State.readButtons(*Driver,Step);
             State.updateMenuKeys(*Driver, OldScreen);
-            State.updateDriveKeys(*Driver, OldScreen!=Game.screen || WasPilot!=Game.pilot.active);
+            State.updateDriveKeys(*Driver, OldScreen!=Game.screen || WasMode!=Game.mode(), WasMode!=Game.mode());
             const auto Look = State.readLook(*Driver, Step, OldScreen != Game.screen || OldView != Game.shownView());
             Input = readControls(*Driver, Look, Game, State.keyMap, State.menuKeys);
             if (FSlateApplication::IsInitialized()) {
@@ -1278,16 +1313,18 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
                     Game.noticeTime = 0;
                 }
                 Input = {};
-            } else if (!Game.paused() && OldScreen == Game.screen && WasPilot==Game.pilot.active) {
+            } else if (!Game.paused() && OldScreen == Game.screen && WasMode==Game.mode()) {
                 Step = State.advanceToLastKey(*Driver, Look, Step, PreviousInput, Events, Input.gasTrigger);
                 if (State.keyMap.any(night::Action::Reverse, night::Keys::Road, [&](const FKey& Key) { return Driver->WasInputKeyJustPressed(Key); }))
                     Game.action(night::Action::Reverse, &Input);
             }
         }
-        const bool FlyingBeforePhone = Game.pilot.active && !Game.paused();
+        const auto ModeBeforePhone = Game.mode();
+        const bool PausedBeforePhone = Game.paused();
         State.phone.update(Game, State.overlay, Input, PlayerInput && AcceptInput && !State.neutral);
-        if (!FlyingBeforePhone && Game.pilot.active && !Game.paused() && Driver && PlayerInput && AcceptInput)
-            State.updateDriveKeys(*Driver, true);
+        if (const bool Changed = ModeBeforePhone != Game.mode();
+            !Game.paused() && (Changed || PausedBeforePhone) && Driver && PlayerInput && AcceptInput)
+            State.updateDriveKeys(*Driver, true, Changed);
         if (!State.isAutomated()) State.transmitter.update(Game, Input, PlayerInput && AcceptInput && !State.neutral && !WasPaused, DeltaSeconds);
         Game.frame(Step, Input);
         if (State.updateNotice && !Game.paused() && Game.noticeTime <= 0) {
@@ -1346,8 +1383,9 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     const bool vibrationChanged=OldVibration!=Game.vibration.strength && !State.isAutomated();
     const bool nameChanged=OldName!=Game.room.mine && !State.isAutomated();
     const bool ownChanged=OldOwn!=Game.ownModel && !State.isAutomated();
+    const bool craftChanged=(OldLiveries!=Game.liveries || OldCraft!=Game.craftIndex) && !State.isAutomated();
     const bool keysChanged=OldKeys!=Game.keys && !State.isAutomated();
-    if ((OldQuality != Game.quality || OldFinishes != Game.finishes || clockSet || saveTuning || volumeChanged || arrowsChanged || barricadesChanged || vibrationChanged || nameChanged || ownChanged || keysChanged) &&
+    if ((OldQuality != Game.quality || OldFinishes != Game.finishes || craftChanged || clockSet || saveTuning || volumeChanged || arrowsChanged || barricadesChanged || vibrationChanged || nameChanged || ownChanged || keysChanged) &&
         GConfig && !State.isDrivingReplay()) {
         if (saveTuning) {
             GConfig->SetInt(TEXT("Nightspan"),TEXT("HandlingScale"),HandlingScale,GGameUserSettingsIni);
@@ -1385,12 +1423,19 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
         for (int i = 0; i < night::ModelCount; ++i)
             if (OldFinishes[i] != Game.finishes[i])
                 GConfig->SetInt(TEXT("Nightspan"), *paintKey(i), Game.finishes[i], GGameUserSettingsIni);
+        if (craftChanged) for (const auto Craft : {night::Mode::Plane, night::Mode::Boat}) {
+            const int Kind = int(Craft);
+            for (int i = 0; i < night::Game::craftCount(Craft); ++i)
+                if (OldLiveries[Kind][i] != Game.liveries[Kind][i])
+                    GConfig->SetInt(TEXT("Nightspan"), *craftKey(Craft,i), Game.liveries[Kind][i], GGameUserSettingsIni);
+            GConfig->SetString(TEXT("Nightspan"), craftSetting(Craft), *craftName(Craft,Game.craftIndex[Kind]), GGameUserSettingsIni);
+        }
         GConfig->Flush(false, GGameUserSettingsIni);
     }
     const auto Lens = Game.camera();
     const float CutDistance=6.f+night::len(Game.player.velocity)*night::clamp(DeltaSeconds,0.f,.125f);
     const bool Cut = !Ready || (OldScreen != Game.screen && !Game.results()) || OldLensView != Game.lastView ||
-                     OldGridView != Game.gridView() || OldCar != Game.player.model ||
+                     OldGridView != Game.gridView() || OldCar != Game.player.model || WasMode != Game.mode() ||
                      WasLookingBack != Game.filtered.lookBack ||
                      (OldScreen == night::Screen::Time && (OldTime != Game.localSeconds || OldWeather != Game.weather.phase)) ||
                      (Game.pilot.active

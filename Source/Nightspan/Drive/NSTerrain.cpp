@@ -9,6 +9,7 @@ namespace {
 
 constexpr float CoastStep = 16.f;
 constexpr float Bank=7; // Reach of the Skyport's rubble slope beyond the edge of the turf.
+constexpr float Foot=-3; // Walls reach this deep, below every trough of the waves.
 constexpr Mat Basin{0x163441,.16f,.28f,0,Surface::Water};
 constexpr Mat Granite{0x424a50,.81f};
 constexpr Mat Caisson{0x757977,.66f,0,0,Surface::Concrete};
@@ -72,16 +73,6 @@ V2 tideLine(V2 dry,V2 wet) {
     return (dry+wet)*.5f;
 }
 
-void glints(Geo g,V2 center,V2 across,float width,float depth,RGB color,int count,Rng& rng) {
-    for (int i=0;i<count;++i) {
-        float t=rng.value();
-        V2 p=center+across*rng.range(-width,width)+right(across)*(t*depth);
-        V2 u=across*rng.range(.22f,1.8f), v=right(across)*rng.range(.035f,.17f);
-        g.quad({p-u,.035f},{p-v,.035f},{p+u,.035f},{p+v,.035f},
-               lit(color,rng.range(.12f,.65f)*(1-.75f*t)));
-    }
-}
-
 void outcrop(Geo g,float width,float depth,float height,Rng& source,int detail,float shelter=0);
 
 // Loose rock tipped along the coast. The foot of it stays in the splash zone.
@@ -142,7 +133,7 @@ void seawall(Geo g,V2 a,V2 b,int detail) {
             float u=dot(p,axis)-offset;
             float salt=.5f+.5f*std::sin(p.x*.17f+p.y*.11f);
             RGB stone=mixColor(0x66777d,0xa39e8e,salt);
-            auto foot=wall.vertex({x,0,-.4f},{0,-1,0},{u,-.4f*Grain},bedrock(0x374745,.22f));
+            auto foot=wall.vertex({x,0,Foot},{0,-1,0},{u,Foot*Grain},bedrock(0x374745,.22f));
             wall.vertex({x,0,Shelf},{0,-1,0},{u,Shelf*Grain},bedrock(stone,.57f));
             return foot;
         };
@@ -154,7 +145,8 @@ void seawall(Geo g,V2 a,V2 b,int detail) {
             const V3 out=unit(V3{0,-Shelf,Bank});
             auto toe=[&](V2 p,float x) {
                 const float u=dot(p,axis)-offset;
-                const auto low=wall.vertex({x,-Bank,-.8f},out,{u,-Bank*.36f},bedrock(0x3f4b49,.24f));
+                const float run=Bank*(Shelf-Foot)/(Shelf+.8f);
+                const auto low=wall.vertex({x,-run,Foot},out,{u,-run*.36f},bedrock(0x3f4b49,.24f));
                 wall.vertex({x,0,Shelf},out,{u,0},bedrock(0x868a82,.62f));
                 return low;
             };
@@ -168,7 +160,7 @@ void seawall(Geo g,V2 a,V2 b,int detail) {
     // Light the wall under the coping every fourth panel. Bake the pool
     // into the wall so it survives when the lens falls below one pixel.
     float along=std::abs(b.x-a.x)>std::abs(b.y-a.y) ? mid.x : mid.y;
-    float low=detail==2 ? -.4f : 1.28f,high=detail==2 ? Shelf : Shelf-.35f;
+    float low=detail==2 ? Foot : 1.28f,high=detail==2 ? Shelf : Shelf-.35f;
     if (length>=CoastStep-1 && (int(std::floor(along/CoastStep))&3)==3) {
         auto point=[&](float x,float z,Mat m) {
             return wall.vertex({x,0,z},{0,-1,0},{x/5,(z-low)/5},m);
@@ -190,7 +182,7 @@ void seawall(Geo g,V2 a,V2 b,int detail) {
         }
     } else band(low,high,Caisson);
     if (detail==2) return;
-    band(-.4f,1.28f,{0x334744,.33f});
+    band(Foot,1.28f,{0x334744,.33f});
     band(Shelf-.35f,Shelf,{0xaca99a,.48f});
     if (length<5) return;
     wall.box({length*.5f,0,Shelf+.065f},{length-.06f,.62f,.16f},Caisson);
@@ -1435,11 +1427,10 @@ void berths(Geo g,V2 lo,V2 hi,int detail) {
         for (float x : {-17.f,17.f}) {
             pier.box({x,-30,1.64f},{.66f,.66f,4.4f},steel(0x444945));
             pier.box({x,-30,4},{.62f,.62f,.36f},lit(0xffbc62,2.4f));
-            if (detail<2) glints(pier,{x,-35},{1,0},1.3f,-19,0xffac53,detail ? 6 : 16,rng);
         }
         if (detail==2) continue;
         for (float x : {-15.f,-7.f,7.f,15.f}) {
-            pier.tube({x,-32,-.5f},{x,-32,1.8f},.35f,steel(),6);
+            pier.tube({x,-32,Foot},{x,-32,1.8f},.35f,steel(),6);
             if (!detail) mooringPost(pier.local({x,-32,1.8f}));
         }
         for (float side : {-1.f,1.f}) {
@@ -1451,7 +1442,6 @@ void berths(Geo g,V2 lo,V2 hi,int detail) {
         }
         pier.beam({-5,-35,2},{-15,-32,2.22f},.065f,.065f,{0xb2a485});
         pier.beam({11,-35,2.8f},{15,-32,2.22f},.065f,.065f,{0xb2a485});
-        glints(pier,{6,-41},{1,0},2.4f,-15,0xffcd92,detail ? 8 : 22,rng);
     }
 }
 
@@ -1822,8 +1812,7 @@ float City::landHeight(V2 point,V2* slope) const {
     if (slope) *slope={};
     if (const auto* park=stuntParkAt(point)) {
         const V2 local=point-park->center;
-        if (slope) *slope=park->slope(local);
-        return Shelf+park->rise(local);
+        return Shelf+park->rise(local,slope);
     }
     constexpr float absent=-10.f;
     for (const Garage& room:Garages) if (len2(point-room.pad.p.xy())<300 && room.floor(point)) return room.pad.p.z;

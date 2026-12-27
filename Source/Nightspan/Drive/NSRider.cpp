@@ -357,7 +357,9 @@ void ride(Vehicle& v,const Vehicle& previous,const City& city,std::span<const st
         const Frame before=previous.body();
         incoming=v.body().vector({dot(incoming,before.x),dot(incoming,before.y),dot(incoming,before.z)});
     }
-    const V2 change=(incoming-v.velocity).xy(),lost=unit(change)*std::max(0.f,len(change)-14*dt),nose=dir(v.yaw);
+    // A net gives way and a slope turns the way down into the way along. Neither throws anybody off.
+    const bool soft=v.netted || (previous.freeMotion() && !v.freeMotion() && stuntParkAt(v.p));
+    const V2 change=soft ? V2{} : (incoming-v.velocity).xy(),lost=unit(change)*std::max(0.f,len(change)-14*dt),nose=dir(v.yaw);
     r.blow=r.blow*std::exp(-dt/.12f)+V3{lost,0};
     // Settle back into the chosen riding position after a bump. Deliberate
     // weight shifts never count as an impact or force a boot off the peg.

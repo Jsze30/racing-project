@@ -653,7 +653,7 @@ Lens loopLens(const Frame& body, V3 offset, float pan, float tilt, float fov, bo
 
 void chase(Rig& rig, const Vehicle& v, const City& city, float dt, bool rear) {
     const Spec& s = spec(v.model);
-    const float arc = v.onLoop() ? std::min(v.loopAngle, Tau - v.loopAngle) : 0.f;
+    const float arc = v.onLoop() ? std::acos(clamp(v.body().z.z, -1, 1)) : 0.f;
     const float bend = smooth(0, radians(40), arc);
     // Chase and inspection use separate rigs. Ease the extra framing back
     // out over the landing, even when contact returns for only a few ticks.
@@ -1160,7 +1160,30 @@ std::span<const V3> hangarPoints(skyport::Craft craft) {
 
 Lens frameHangar(skyport::Craft craft, const Frame& body, float yaw, float pitch, float zoom, float aspect) {
     const auto points = hangarPoints(craft);
-    const V3 camera = V3{1.7f, 0, 2.1f} - pose({}, yaw, pitch).x * 30.f;
+    // Step back from the big ones as far as the walls and the roof allow.
+    const auto& size = skyport::airframe(craft);
+    const float radius = std::max(.5f * (size.nose + size.tail), size.halfSpan);
+    const V3 middle{radius > 14.f ? .5f * (size.nose - size.tail) : 1.7f, 0, std::max(2.1f, .3f * size.height)};
+    const float want = std::max(30.f, 1.9f * radius), least = std::max(30.f, 1.5f * radius);
+    const auto indoors = [&](V3 p) {
+        const V3 q = body.point(p) - skyport::ShowFloor;
+        return std::abs(q.x) < skyport::Hangars[2].half.x - 5.f && std::abs(q.y) < skyport::Hangars[2].half.y - 3.f &&
+               q.z < skyport::archAt(q.x) - 4.f;
+    };
+    const auto room = [&](float tilt) {
+        const V3 sight = pose({}, yaw, tilt).x;
+        if (want <= 30.f || indoors(middle - sight * want)) return want;
+        float near = 30.f, far = want;
+        for (int i = 0; i < 12; ++i) (indoors(middle - sight * (.5f * (near + far))) ? near : far) = .5f * (near + far);
+        return near;
+    };
+    // The roof stops the lens before it comes so close that a big plane would need a fisheye.
+    if (const float flat = -radians(3.f); room(pitch) < least && pitch < flat) {
+        float steep = pitch, fine = flat;
+        for (int i = 0; i < 12; ++i) (room(.5f * (steep + fine)) < least ? steep : fine) = .5f * (steep + fine);
+        pitch = fine;
+    }
+    const V3 camera = middle - pose({}, yaw, pitch).x * room(pitch);
     V2 low{}, high{};
     for (int pass = 0; pass < 3; ++pass) {
         const Frame eye = pose(camera, yaw, pitch);
@@ -1182,20 +1205,52 @@ Lens frameHangar(skyport::Craft craft, const Frame& body, float yaw, float pitch
     const float close = sat((zoom - 1.f) / .6f);
     const float width = std::max(-low.x, high.x) / (lerp(.86f, .95f, close) * aspect);
     const float height = std::max(-low.y, high.y) / lerp(.69f, .76f, close);
-    const float fov = degrees(2.f * std::atan(std::max(width, height) / std::min(1.f, zoom)));
+    const auto lensFor = [&](float open) { return degrees(2.f * std::atan(std::max(width, height) / open)); };
+    const float fov = std::max(lensFor(1.f), std::min(82.f, lensFor(std::min(1.f, zoom))));
     return {body.point(camera), heading(body.x.xy()) + yaw, pitch, 0, fov};
+}
+
+// The burner, a loaded wing, the stall, rough ground and the sound barrier. It moves the lens and never turns it.
+void buffet(Rig& rig, const Airfield::Pilot& pilot, View view, float dt) {
+    const auto& plane = pilot.plane;
+    const auto& craft = skyport::airframe(plane.craft);
+    if (pilot.wake.touch <= dt && pilot.wake.count > 1) rig.joltRate.z -= 2.f + 5.f * pilot.wake.force;
+    if (pilot.wake.boom <= dt && pilot.wake.count > 1) {
+        rig.joltRate -= plane.frame().x * 7.f;
+        rig.rattle = 1;
+    }
+    if (pilot.impact == 1) rig.joltRate += (plane.frame().x * 24.f + Up * 14.f) * pilot.wake.force; // The lens keeps going for a moment.
+    rig.rattle = damp(rig.rattle, 0, 3, dt);
+    spring(rig.jolt.x, rig.joltRate.x, 0, 11, dt);
+    spring(rig.jolt.y, rig.joltRate.y, 0, 11, dt);
+    spring(rig.jolt.z, rig.joltRate.z, 0, 11, dt);
+    rig.tremble = std::fmod(rig.tremble + dt, 10.f);
+    const auto wave = [&](float hertz, float phase) { return std::sin(Tau * hertz * rig.tremble + phase); };
+    const float strain = pilot.grounded ? 0.f : smooth(.55f, 1.f, pilot.load / craft.pull);
+    const float burner = craft.engine == skyport::Engine::Jet ? smooth(.9f, 1.f, plane.power) : 0.f;
+    const float rough = pilot.grounded ? .4f * smooth(5.f, 70.f, plane.speed) : 0.f;
+    const float fast = pilot.grounded ? 0.f : .35f * smooth(.75f, 1.05f, plane.speed / craft.top);
+    // Close to the ground the air is rough.
+    const float height = plane.p.z - pilot.wake.marks[std::size_t(pilot.wake.head)].floor;
+    const float skim = pilot.grounded ? 0.f : .55f * plane.stow * smooth(45.f, 8.f, height) * smooth(45.f, 200.f, plane.speed);
+    const float stir = std::min(1.6f, .8f * strain + .22f * burner + rough + fast + skim + (pilot.stall ? .9f : 0.f) + 1.3f * rig.rattle) + 5.f * pilot.wake.force * smooth(.35f, 1.f, pilot.impact);
+    const Frame eye = pose({}, rig.lens.yaw, rig.lens.pitch, rig.lens.roll);
+    // From behind, the lens stands farther off a big plane, which hides a shake of the same size.
+    const float reach = view == View::Chase ? .035f * (.6f + .05f * rig.camLength) : view == View::Cockpit ? .007f : .02f;
+    rig.lens.shift = rig.jolt * (view == View::Cockpit ? .12f : 1.f) +
+                     (eye.y * (.55f * wave(9.1f, 0) + .30f * wave(14.3f, 1)) + eye.z * (.6f * wave(11.7f, 2) + .35f * wave(17.3f, 3))) * (reach * stir);
 }
 
 } // namespace
 
 void Rig::followPlane(const Airfield::Flight& plane, const City& city, const Controls& controls,
-                      Screen screen, View view, float dt, float previewAspect) {
+                      Screen screen, View view, float dt, float previewAspect, const Airfield::Pilot* pilot) {
     dt = clamp(dt, 0.f, .05f);
     const bool begin = cut;
     cut = false;
     const bool garage = screen == Screen::Garage;
     const bool photo = screen == Screen::Photo;
-    const Frame body = garage ? pose(skyport::ShowFloor, .5f * Pi) : plane.frame();
+    const Frame body = plane.frame();
     const auto& craft = skyport::airframe(plane.craft);
     const float radius = std::max(.5f * (craft.nose + craft.tail), craft.halfSpan);
     if (garage || photo) {
@@ -1224,10 +1279,14 @@ void Rig::followPlane(const Airfield::Flight& plane, const City& city, const Con
         const float speed = sat(plane.speed / std::max(1.f, craft.top));
         const float demand = .7f * speed + .3f * sat(plane.power);
         if (begin) {
-            orbit = tilt = lookTimer = rushRate = 0;
+            orbit = tilt = lookTimer = rushRate = heightRate = 0;
             rush = demand;
+            height = plane.speed;
+            jolt = joltRate = {};
+            rattle = 0;
         }
         spring(rush, rushRate, demand, 6, dt);
+        spring(height, heightRate, plane.speed, 3, dt); // Lags behind the speed by how hard the plane pushes or brakes.
         if (!controls.lookBack) lookAround(*this, controls, dt, view == View::Chase);
         if (!controls.lookBack && view != View::Chase) {
             if (view == View::Cockpit) {
@@ -1235,21 +1294,25 @@ void Rig::followPlane(const Airfield::Flight& plane, const City& city, const Con
             } else {
                 const V3 start = body.point({0, 0, .4f * craft.height});
                 const float reach = clearLength(*this, city, start, body.x, craft.nose + .2f, plane.p.z, false, nullptr, true);
-                lens = loopLens(body, {reach, 0, .4f * craft.height}, orbit, tilt, 56 + 5 * rush, true);
+                lens = loopLens(body, {reach, 0, .4f * craft.height}, orbit, tilt, 58 + 10 * rush, true);
             }
+            if (pilot) buffet(*this, *pilot, view, dt);
             return;
         }
     }
 
     const bool resetArm = begin || lens.hideCar || photo;
-    Frame mount = body;
+    // Lean only part of the way into a bank, so the plane rolls in the picture and the horizon stays readable. The share
+    // fades out on the back and in a vertical climb, where the lens turns with the wings and never flips.
+    const Frame behind = photo ? body : body.compose(pose({}, 0, 0, .6f * body.y.z * len(body.x.xy())));
+    Frame mount = behind;
     if (resetArm) {
         lagRate = {};
     } else {
         // Spring the rotation in world space. An inverted pass or a vertical
         // climb never needs a horizon reference or an Euler angle wrap.
         mount = pose({}, lag.x, lag.y, lag.z);
-        const V3 error = rotationBetween(mount, body);
+        const V3 error = rotationBetween(mount, behind);
         V3 step{};
         spring(step.x, lagRate.x, error.x, 15, dt);
         spring(step.y, lagRate.y, error.y, 15, dt);
@@ -1259,8 +1322,12 @@ void Rig::followPlane(const Airfield::Flight& plane, const City& city, const Con
     lag = frameAngles(mount);
     const bool rear = !photo && controls.lookBack;
     const float pan = rear ? Pi : orbit;
-    const float elevation = photo ? tilt : radians(17.f + 2.f * plane.stow) + (rear ? 0.f : tilt);
-    const float distance = photo ? zoom : 14.5f + radius + 2.f * rush;
+    // Fast and close to the ground the lens comes down as well, so that the ground runs away beneath it.
+    const float above = plane.p.z - flightSurface(city, plane.p.xy());
+    const float low = photo ? 0.f : smooth(110.f, 12.f, above) * smooth(30.f, 140.f, plane.speed) * lerp(.35f, 1.f, plane.stow); // Less of it on the way to a landing.
+    const float elevation = photo ? tilt : radians(17.f + 2.f * plane.stow - 8.f * low) + (rear ? 0.f : tilt);
+    // Small planes are followed closely, the longest from far enough to keep their wings clear of the panels. A burst of power leaves the lens behind and the brakes bring it up.
+    const float distance = photo ? zoom : 8.8f + 1.6f * radius + .3f * std::max(0.f, radius - 16) + 2.f * rush + clamp(.07f * (plane.speed - height), -1.8f, 2.6f);
     const V3 pivot = body.point({.5f * (craft.nose - craft.tail), 0, .42f * craft.height});
     Frame sight = mount.compose(pose({}, pan, -elevation));
 
@@ -1279,7 +1346,10 @@ void Rig::followPlane(const Airfield::Flight& plane, const City& city, const Con
     camLength = resetArm ? limit : std::min(limit, damp(camLength, limit, 7, dt));
     sight.origin = pivot - sight.x * camLength;
     // Leave the aircraft below center with room to see ahead over its nose.
-    lens = loopLens(sight, {}, 0, photo ? 0.f : radians(7.f), photo ? lens.fov : 48.f + 6.f * rush);
+    // Speed opens the view, and most of all close to the ground.
+    if (!photo) lens.fov = damp(resetArm ? 50.f + 10.f * rush : lens.fov, 50.f + 10.f * rush + 10.f * low, 5, dt);
+    lens = loopLens(sight, {}, 0, photo ? 0.f : radians(7.f), lens.fov);
+    if (pilot && !photo) buffet(*this, *pilot, view, dt);
 }
 
 void Rig::followFall(const Vehicle& v,bool begin,bool switchView,float dt) {

@@ -4,32 +4,92 @@
 
 namespace night {
 
+inline constexpr int LiveryCount=5;
 // Rigid parts of one airframe, so the host can place them without rebuilding a mesh.
+// Radians a hinged part turns at full deflection of each control. Positive about an axis that points to starboard
+// lifts the trailing edge, and about one that points down swings it to starboard.
+struct Travel {float elevator=0,aileron=0,rudder=0,flap=0,brake=0,gear=0,power=0;};
 struct Aircraft {
     Mesh body;
-    struct Leg {V3 pivot; float stow; Mesh mesh;}; // Folds by this pitch into its bay.
+    struct Leg {V3 pivot; float stow; Mesh mesh; V3 axis{0,1,0};}; // Folds by this pitch into its bay.
     std::vector<Leg> legs; // Nose, left, right.
     struct Fan {V3 hub; float radius; Mesh mesh;}; // Ducts tilt from forward to lift.
     std::vector<Fan> fans;
+    struct Part {V3 pivot,axis; Travel travel; Mesh mesh;}; // Elevators, ailerons, rudders, flaps, airbrakes, gear doors.
+    std::vector<Part> parts;
+    struct Prop {V3 hub; float turn; Mesh mesh; bool blades=true;}; // Turns about the local X axis. A blur takes over from the blades.
+    std::vector<Prop> props; // The spinners follow the blades.
 };
-inline constexpr int LiveryCount=5;
+// A propeller off the centre line stands for both sides.
+struct Propeller {
+    V3 hub{};
+    float radius=0,chord=.2f;
+    int blades=3;
+    float turn=1; // Seen from behind, 1 turns clockwise.
+    bool pusher=false;
+    RGB blade=0x1b1e22,tip=0xe3b13a;
+};
+// Relative to the pavement between the main wheels. The right side mirrors to port.
+// The hangar uses the same sockets for the model, the flight lights and the crew's eye.
+struct Fittings {
+    V3 lamp;
+    std::array<V3,2> jets;
+    float nozzle;
+    V3 tip,tail;
+    V3 eye{},main{};
+    float noseRadius=0,mainRadius=0,halfWidth=0;
+    RGB paint=0,burner=0; // Without a burner colour an engine only shimmers.
+    void (*draw)(Aircraft&,Mat paint,int livery,int detail)=nullptr;
+    V3 nose{}; // Pivot of the nose or tail leg, where the landing lamp does not sit on it.
+    std::array<Propeller,2> props{};
+    std::array<RGB,LiveryCount-1> coats{}; // Main colours of liveries 1 to 4, else the house colours.
+    bool crew=true; // A pilot under a clear canopy.
+};
+extern const Fittings F22Fit,F15Fit,F16Fit,F35Fit,ScytheFit,NacreFit,SundogFit,A10Fit,SR71Fit,B2Fit,MustangFit,CorsairFit,ExtraFit,BeaverFit,JumboFit,ConcordeFit,HerculesFit,
+    ShrikeFit,JesterFit,CumulusFit,UmbraFit,PetrelFit,HarrowFit,SolaceFit,WispFit,CoronaFit;
+
 Aircraft aircraft(skyport::Craft craft,int livery,int detail);
+const Fittings& fittings(skyport::Craft craft);
 // The hangar and the runway share the same model, livery and fittings.
 RGB planeColor(skyport::Craft craft,int livery);
 V3 pilotEye(skyport::Craft craft);
 V3 wingTip(skyport::Craft craft);
 V3 gearContact(skyport::Craft craft,float side,float stow);
-Mesh planeCockpit(skyport::Craft craft);
-void f22(Geo g,Mat paint,int detail);
-void f15(Geo g,Mat paint,int detail);
-void f16(Geo g,Mat paint,int detail);
-void f35(Geo g,Mat paint,int detail);
-void scythe(Geo g,Mat paint,int detail);
-void nacre(Geo g,Mat paint,int detail);
-void sundog(Geo g,Mat paint,int detail);
+Mesh planeCockpit(skyport::Craft craft,int livery); // With what the pilot sees of the own plane around it.
+void f22(Aircraft& plane,Mat paint,int livery,int detail);
+void f15(Aircraft& plane,Mat paint,int livery,int detail);
+void f16(Aircraft& plane,Mat paint,int livery,int detail);
+void f35(Aircraft& plane,Mat paint,int livery,int detail);
+void scythe(Aircraft& plane,Mat paint,int livery,int detail);
+void nacre(Aircraft& plane,Mat paint,int livery,int detail);
+void sundog(Aircraft& plane,Mat paint,int livery,int detail);
+void a10(Aircraft& plane,Mat paint,int livery,int detail);
+void sr71(Aircraft& plane,Mat paint,int livery,int detail);
+void b2(Aircraft& plane,Mat paint,int livery,int detail);
+void mustang(Aircraft& plane,Mat paint,int livery,int detail);
+void corsair(Aircraft& plane,Mat paint,int livery,int detail);
+void extra(Aircraft& plane,Mat paint,int livery,int detail);
+void beaver(Aircraft& plane,Mat paint,int livery,int detail);
+void jumbo(Aircraft& plane,Mat paint,int livery,int detail);
+void concorde(Aircraft& plane,Mat paint,int livery,int detail);
+void hercules(Aircraft& plane,Mat paint,int livery,int detail);
+void shrike(Aircraft& plane,Mat paint,int livery,int detail);
+void jester(Aircraft& plane,Mat paint,int livery,int detail);
+void cumulus(Aircraft& plane,Mat paint,int livery,int detail);
+void umbra(Aircraft& plane,Mat paint,int livery,int detail);
+void petrel(Aircraft& plane,Mat paint,int livery,int detail);
+void harrow(Aircraft& plane,Mat paint,int livery,int detail);
+void solace(Aircraft& plane,Mat paint,int livery,int detail);
+void wisp(Aircraft& plane,Mat paint,int livery,int detail);
+void corona(Aircraft& plane,Mat paint,int livery,int detail);
 // Everything in place: gear folded from 0 to 1 and ducts tilted up by an angle.
 Frame legFrame(const Aircraft::Leg& leg,float stow);
 Frame ductFrame(const Aircraft::Fan& fan,float tilt);
+Frame propFrame(const Aircraft::Prop& prop,float spin);
+// Work in the frame of the airframe on a part that turns about a hinge. The returned Geo is good until the next part.
+Geo movingPart(Aircraft& plane,V3 pivot,V3 axis,Travel travel);
+void mirrorPart(Aircraft& plane); // Copies the last part to port, with ailerons and rudders working the right way round.
+void propeller(Geo hub,const Propeller& prop,int detail);
 // Solid parts in the frame of the airframe. Those off the centre line stand for both sides.
 std::span<const Footprint> solidParts(skyport::Craft craft);
 // Turning blades inside a duct, drawn while somebody is near enough to see them.
@@ -37,6 +97,7 @@ void rotor(Geo hub,float radius,float angle);
 
 // Every flight runs one closed loop: push back, taxi, take off on runway 3, circle over the harbour, land and return.
 struct Airfield {
+    struct Surfaces {float elevator=0,aileron=0,rudder=0,flap=0,brake=0;}; // Pull, roll right and yaw right are positive.
     enum class Stage : std::uint8_t { Parked, Push, Taxi, Hold, LineUp, Away };
     struct Flight {
         skyport::Craft craft=skyport::Craft::Manta;
@@ -47,11 +108,37 @@ struct Airfield {
         V3 p{},velocity{};
         float yaw=0,pitch=0,roll=0;
         float stow=0,tilt=0,power=0; // Gear, ducts and engine demand.
+        Surfaces surfaces{};
+        float spin=0; // Propeller angle, radians.
         bool climbing=false; // Off the profile after giving up a landing or lifting over an obstacle.
         float climb=0;       // Vertical speed while climbing away, m/s.
+        float aside=0;       // To starboard of the line while a player passes, metres.
         int arounds=0;
         Frame frame(double ahead=0) const {return pose(p+velocity*float(ahead),yaw,pitch,roll);}
         bool airborne() const {return p.z>Shelf+.4f;}
+    };
+    struct Pilot;
+    // What the player's plane leaves in the air behind it, for the last ten seconds.
+    struct Wake {
+        struct Mark {
+            V3 p{},wing{};    // Between the wing tips, and from there to the starboard one.
+            float vapor=0;    // Off the tips under load.
+            float trail=0;    // Behind the engines high up, or the smoke of a stunt plane.
+            float spray=0;    // Torn off open water below.
+            float smoke=0;    // Off the tires as they spin up.
+            float floor=0;
+        };
+        static constexpr float Step=.06f;
+        std::array<Mark,160> marks{}; // A ring, the newest at head.
+        int head=0,count=0;
+        int serial=0;                // Of the newest mark, so that the same ones are drawn from one picture to the next.
+        float clock=0;               // Since the newest mark.
+        float boom=60,touch=60;      // Seconds since it broke the sound barrier and since the wheels met the ground.
+        float force=0;               // How hard they did, or how hard the plane crashed.
+        V3 spot{};                   // Where that was.
+        bool grounded=true;
+        static constexpr float Sound=340;
+        void follow(const Pilot& pilot,const City& city,float dt);
     };
     // This flight responds to controls instead of running on the airport timetable.
     struct Pilot {
@@ -59,17 +146,21 @@ struct Airfield {
         bool active=false,grounded=true,stall=false,bankLimited=false;
         float throttle=0,bankRate=0,pitchRate=0,yawRate=0;
         float brake=0,load=1,outside=0,impact=0;
+        Wake wake{};
         static constexpr float Radius=11200,Ceiling=3600,Grace=5;
-        static constexpr float MaxBank=radians(81);
         static constexpr V2 Center{600,700};
+        static float turnBank(const skyport::Airframe& type); // Steepest a full turn holds without a pull.
+        bool wrecked(const City& city) const; // Hit something so hard that it burst into flames.
+        bool sinking(const City& city) const; // Went into open water, and into nothing else.
         bool beyond() const {return len2(plane.p.xy()-Center)>Radius*Radius || plane.p.z>Ceiling;}
+        Flight shown(float f) const; // This far from the last step to the newest.
     };
     std::vector<Flight> flights;
     float clock=0;
     double time=0; // Seconds it has run, which also place the airships.
     explicit Airfield(bool busy=true); // Otherwise every flight still waits at its stand.
     // Cars are the ones that must never be run over.
-    void tick(std::span<const V3> cars,float dt);
+    void tick(std::span<const V3> cars,float dt,const Flight* guest=nullptr); // The guest is a player in the air, who has right of way on the runway.
     // Keep to the airfield of a room's host, as it was this many seconds ago.
     void follow(Airfield host,std::span<const V3> cars,float age);
     // World solids and their velocities near a point.
@@ -80,11 +171,33 @@ inline constexpr int Blimps=2;
 Aircraft blimp(int livery,int detail);
 Frame blimpFrame(int livery,double time);
 void blimpLights(Mesh& out,const Frame& frame,V3 eye,double time);
+Frame partFrame(const Aircraft::Part& part,const Airfield::Flight& flight);
+float propPower(const Airfield::Flight& flight); // How hard its propellers seem to work, from the first blades to a full blur.
 // Livery a stand's aircraft wears, by its index.
 int standLivery(const skyport::Stand& stand);
 // Strobes, landing lights, spinning blades and exhaust for one flight, drawn into the moving mesh.
+// Lamps are too small to survive distance as geometry, so their glare holds a steady size on screen.
+struct Glare {
+    Mesh& out;
+    const Frame& frame;
+    V3 toward,across,rise;
+    float range;
+    Glare(Mesh& mesh,const Frame& body,V3 eye) : out(mesh),frame(body),toward(unit(eye-body.origin)),
+        across(unit(cross(Up,toward),{1,0,0})),rise(cross(toward,across)),range(len(eye-body.origin)) {}
+    void operator()(V3 p,float radius,float reach,RGB color,float power) const {
+        const float r=std::max(radius,reach*range);
+        const V3 center=frame.point(p)+toward*(r+.1f);
+        for (int i=0;i<8;++i) {
+            const V2 a=dir(Tau*i/8)*r,b=dir(Tau*(i+1)/8)*r;
+            Geo{out}.tri(center,center+across*a.x+rise*a.y,center+across*b.x+rise*b.y,lit(color,power));
+        }
+    }
+};
+inline float blink(double time,double period) {
+    return 1-smooth(.03f,.09f,float(std::abs(std::remainder(time,period))));
+}
 void flightLights(Mesh& out,std::vector<Lamp>& lamps,const Airfield::Flight& flight,const Frame& frame,V3 eye,double time,bool exterior=true);
-void planeInstruments(Mesh& mesh,const Airfield::Flight& plane,float load);
+void planeInstruments(Mesh& mesh,const Airfield::Flight& plane,const Airfield::Pilot& pilot);
 // Swept contact with scenery and traffic. The flight model handles runway touchdown separately.
 bool planeStrike(const City& city,const Airfield& field,const Traffic& traffic,const Airfield::Flight& from,const Airfield::Flight& to);
 

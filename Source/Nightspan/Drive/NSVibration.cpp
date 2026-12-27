@@ -41,4 +41,30 @@ void Game::Vibration::feel(const Vehicle& v,const Vehicle& before) {
         now[side]={sat(all.x*share),sat(all.y*share)};
     }
 }
+
+// Waves that slap the hull, quays, the ground under the keel, a slide and the nitro.
+void Game::Vibration::feel(const Boat& boat) {
+    const V2 along=dir(boat.yaw), way=boat.velocity.xy();
+    const float slap=.9f*std::pow(sat(boat.slam/12),1.2f);
+    const float crash=boat.impact>.45f ? lerp(.3f,1.f,smooth(.45f,13.f,boat.impact)) : 0.f;
+    const float scrape=boat.aground ? .5f*smooth(.5f,12.f,len(way)) : 0.f;
+    const float slide=.35f*smooth(2.f,9.f,std::abs(dot(way,right(along))))*boat.wet;
+    const float low=std::max({slap,crash,scrape,.16f*boat.boost}), high=std::max({.5f*slap,.6f*crash,.7f*scrape,slide});
+    now.fill({sat(low*.01f*float(strength)),sat(high*.01f*float(strength))});
+}
+
+// The wheels, the air over a loaded wing, the burner and whatever the plane meets.
+void Game::Vibration::feel(const Airfield::Pilot& flown) {
+    const auto& plane=flown.plane;
+    const auto& type=skyport::airframe(plane.craft);
+    const float roll=flown.grounded ? .16f*smooth(4,60,plane.speed) : 0.f;
+    const float strain=flown.grounded ? 0.f : smooth(.6f,1.f,flown.load/type.pull);
+    const float touch=lerp(.25f,.9f,flown.wake.force)*smooth(.28f,.05f,flown.wake.touch);
+    const float boom=smooth(.45f,.05f,flown.wake.boom);
+    const float crash=flown.impact>0 ? lerp(.35f,1.f,flown.wake.force)*smooth(.6f,1.f,flown.impact) : 0.f;
+    const float burner=type.engine==skyport::Engine::Jet ? .10f*smooth(.92f,1.f,plane.power) : 0.f;
+    const float low=std::max({roll,touch,.8f*boom,crash,burner,flown.stall ? .35f : 0.f});
+    const float high=std::max({.34f*strain,.5f*touch,.7f*crash,.5f*roll,flown.stall ? .3f : 0.f});
+    now.fill({sat(low*.01f*float(strength)),sat(high*.01f*float(strength))});
+}
 } // namespace night

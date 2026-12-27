@@ -1,0 +1,104 @@
+// Color, finish and normal of the sea. The waves are the ones that lift the sheet, and ripples lie on top of them.
+float Pixel = max(length(ddx(Here)), length(ddy(Here)));
+// Past the ends of the chart, and behind the hills in the north where the map ends, it is sea to the horizon.
+float Open = Known.y, Shore = abs(Here.x - 640.0) > 4090.0 || Here.y < -2700.0 ? 128.0 : Known.x;
+float2 Slope = 0.0;
+float Rise = 0.0, Lost = 0.0;
+for (int i = 0; i < 8; ++i) {
+    float2 K = Swells[i].xy;
+    float A = Swells[i].z * Open, S, C;
+    sincos(dot(K, Here) + Swells[i].w, S, C);
+    float Kept = exp(-0.9 * dot(K, K) * Pixel * Pixel); // What one pixel can still show. The rest makes it rougher.
+    Slope -= K * (A * S * (1.0 + 0.88 * C) * Kept);
+    Rise += A * (C + 0.22 * (2.0 * C * C - 1.0));
+    Lost += dot(K, K) * A * A * (1.0 - Kept * Kept);
+}
+float Foam = 0.0;
+float2 Thicker = 0.0; // Where the foam gets thicker.
+if (Live) {
+    float2 At = Spot + Texel;
+    float2 Step = float2(1.0 / 320.0, 0.0);
+    float2 Middle = Texture2DSampleLevel(Wake, WakeSampler, At, 0).xy;
+    float2 East = Texture2DSampleLevel(Wake, WakeSampler, At + Step.xy, 0).xy - Texture2DSampleLevel(Wake, WakeSampler, At - Step.xy, 0).xy;
+    float2 South = Texture2DSampleLevel(Wake, WakeSampler, At + Step.yx, 0).xy - Texture2DSampleLevel(Wake, WakeSampler, At - Step.yx, 0).xy;
+    Slope += float2(East.x, South.x);
+    Thicker = float2(East.y, South.y);
+    Rise += Middle.x;
+    Foam = Middle.y;
+}
+
+// Wind drives the ripples. They are finest close by and calm in the lee of the quays.
+float Breeze = lerp(0.55, 1.0, Open) * lerp(0.75, 1.7, Gale);
+float2 Tiny = Small.x * float2(-0.6157, -0.7880) + Small.y * float2(0.7880, -0.6157); // Back from their headings, see AuthorCityCommandlet.cpp.
+float2 Ripple = Wind.x * float2(0.2079, -0.9781) + Wind.y * float2(0.9781, 0.2079);
+Ripple = Ripple * 0.52 + Tiny * 0.34 + (Cross.x * float2(0.8090, -0.5878) + Cross.y * float2(0.5878, 0.8090)) * 0.30;
+Ripple = (Ripple + (Long.x * float2(-0.1908, -0.9816) + Long.y * float2(0.9816, -0.1908)) * 0.30) * 0.42 * Breeze;
+// What is too small for a pixel only makes it duller. Left in, it throws single dark dots of far piers about.
+Ripple *= lerp(1.0, 0.30, saturate(Pixel * 1.4));
+Slope -= Ripple;
+
+// Foam: what boats and splashes leave, a lace that breathes along the quays, and white horses in the wind.
+float Lace = Fine * 0.46 + Coarse * 0.30 + Grain * 0.24;
+if (Foam > 0.01 && Foam < 0.95) {
+    // Along its rim a wake is drawn out into streaks, which run the way the water was torn.
+    float2 Along = float2(-Thicker.y, Thicker.x) / max(length(Thicker), 0.0001);
+    float Drawn = 0.0, Lod = log2(max(1.0, Pixel * 512.0 / 1.9));
+    for (int k = -3; k <= 3; ++k) Drawn += Texture2DSampleLevel(Lather, LatherSampler, (Here + Along * (0.42 * k)) / 1.9, Lod).x;
+    Lace = lerp(Lace, 0.5 + (Drawn / 7.0 - 0.5) * 1.7, saturate(length(Thicker) * 9.0) * smoothstep(0.95, 0.55, Foam) * 0.85);
+}
+float Swash = 0.35 + 0.30 * sin(dot(Swells[3].xy, Here) * 0.6 + Swells[3].w) + 0.8 * Rise;
+float Edge = saturate(1.0 - Shore / max(0.6, 1.5 + 1.8 * Open + Swash)) * smoothstep(-2.0, -0.2, Shore) * lerp(0.42, 0.85, saturate(Open * 2.0));
+float Horses = saturate((length(Slope + Ripple) - 0.21) * 4.5) * saturate(Rise * 1.6 + 0.2) * saturate(Gale * 1.6 - 0.2);
+float Cover = saturate(max(max(Foam * 1.05, Edge), Horses));
+float Melt = lerp(0.36, 0.17, saturate(Cover * 1.15)); // Thin foam has no edges, it melts into the water.
+float White = smoothstep(Lace - Melt, Lace + Melt, Cover * 0.96 - 0.02) * saturate(Cover * 6.0);
+White = lerp(White, Cover * 0.62, saturate(Pixel * 1.4 - 0.25)); // From afar the lace is an even veil.
+
+// Light comes through the thin top of a wave, and churned water is full of air.
+float Thin = saturate(0.30 + 0.62 * Rise) * saturate(length(Slope) * 3.2);
+float3 Water = Tint * (0.58 + 0.16 * Coarse) + float3(0.004, 0.036, 0.034) * Thin + float3(0.012, 0.075, 0.072) * saturate(Foam * 1.3) * (1.0 - White);
+Water = lerp(Water, Water * 1.25 + float3(0.004, 0.012, 0.010), smoothstep(26.0, 2.0, Shore) * 0.6);
+
+// At a low angle one sees the sides of the waves that face the eye, also of those too small or too far away to be drawn.
+float3 Eye = Parameters.CameraVector;
+float2 Level = Eye.xy / max(length(Eye.xy), 0.001);
+float Hidden = sqrt(0.5 * Lost) + 0.055 * Breeze * saturate(Pixel * 2.0);
+Slope -= Level * (0.02 + 1.3 * Hidden) * smoothstep(0.30, 0.0, Eye.z);
+Slope -= (Tiny * 0.42 + Ripple) * White * saturate(1.0 - Pixel * 2.0); // Froth is rough.
+Bump = normalize(float3(-Slope * lerp(1.0, 0.72, White), 1.0));
+// What a slope that leans away mirrors is other water, which mirrors the sky in turn. So no ray may go down into the dark.
+float3 Mirrored = reflect(-Eye, Bump);
+Mirrored.z = 0.5 * (Mirrored.z + sqrt(Mirrored.z * Mirrored.z + 0.0064));
+if (Eye.z > 0.0) Bump = normalize(normalize(Mirrored) + Eye);
+
+// The city lies on the water at night. Follow the mirrored ray to the next shore, where the chart says how far it can go
+// at once, and light the lamps and windows that stand there. Every wave turns the ray a little and draws them out.
+Glow = 0.0;
+float Night = 1.0 - Day.z;
+if (Night > 0.01) {
+    float3 Ray = reflect(-Eye, Bump);
+    float Run = max(length(Ray.xy), 0.02), Way = 3.0, Land = 0.0;
+    float2 Ahead = Ray.xy / Run;
+    for (int n = 0; n < 9; ++n) {
+        Land = Texture2DSampleLevel(Chart, ChartSampler, (Here + Ahead * Way + float2(3456.0, 1024.0)) / 8192.0, 0).x;
+        if (Land < 1.0) break;
+        Way += max(Land, 4.0);
+    }
+    float Height = Way * max(Ray.z, 0.0) / Run;
+    if (Land < 2.0) {
+        float Street = floor(dot(Here + Ahead * Way, float2(0.83, 0.56)) / 7.0);
+        float Apart = frac(dot(Here + Ahead * Way, float2(0.83, 0.56)) / 7.0) - 0.5;
+        float3 Dice = frac(sin(float3(Street, Street + 57.0, Street + 113.0) * 12.9898) * 43758.5453);
+        float3 Lamp = Dice.x < 0.52 ? float3(1.0, 0.72, 0.42) : Dice.x < 0.80 ? float3(0.62, 0.82, 1.0) : Dice.x < 0.91 ? float3(0.10, 0.85, 1.0) : float3(1.0, 0.16, 0.55);
+        float Tower = 14.0 + 130.0 * Dice.y * Dice.y * Dice.y; // Few of them stand tall.
+        float Lit = (0.10 + 3.4 * Dice.z * Dice.z * Dice.z) * exp(-14.0 * Apart * Apart) * 1.7 * exp(-Height / Tower) * smoothstep(1.0, 7.0, Height);
+        float Fresnel = 0.02 + 0.98 * pow(1.0 - saturate(dot(Eye, Bump)), 5.0);
+        Glow = Lamp * (Lit * Fresnel * Night * (1.0 - White) * exp(-Way / 1400.0));
+    }
+}
+Finish = lerp(saturate(0.085 + 0.05 * Gale + min(0.12, sqrt(0.5 * Lost) * 1.1) + 0.10 * saturate(Pixel * 1.6) * (1.0 - saturate(Pixel * 0.12))), 0.72, White);
+Ashore = Shore + 14.0; // Under the quays the sheet ends, before it reaches a tunnel.
+// Froth is thick and white where it heaps up, and thin and green between its bubbles.
+float Thick = saturate(0.55 * Cover + 0.9 * (Cover * 0.96 - Lace) + 0.5 * (Grain - 0.5));
+float3 Froth = lerp(float3(0.20, 0.38, 0.40), float3(0.74, 0.78, 0.78), Thick) * lerp(0.62, 1.0, Day.z);
+return lerp(Water, Froth, White);

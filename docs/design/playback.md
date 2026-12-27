@@ -28,7 +28,7 @@ The host supplies inputs before each game frame, including while running in the 
 | `highbank` | Follow the pass toward the overlook. |
 | `road` | Select the road by `-NightRoad=271`, lane from the inside by `-NightLane=0`, distance in meters by `-NightStation=140` and direction by `-NightForward=1` or `0`. |
 | `tour` | Drive the 164-checkpoint, 51-mile (81 km) DriveLab itinerary under rendering load, with traffic recruitment off. |
-| `garage` | Use `-NightGarage` values 0 through 6 for road garages or `-NightGarage=7` for [Hangar 3](#fly-a-jet). |
+| `garage` | Use `-NightGarage` values 0 through 6 for road garages, `-NightGarage=7` for [Hangar 3](#fly-a-plane) or `-NightGarage=8` for West Quay Dock. |
 | `atlas` or `pause` | Hold the selected screen open. |
 | `route` | Open routes, select Breakwater at one second, confirm at two seconds, then drive. |
 
@@ -39,25 +39,25 @@ Use `-NightLength=7200 -NightFPS=60` to time just the first two minutes.
 It shares the route and steering logic with DriveLab and samples the controls once per displayed frame.
 The standalone lab samples at every physics tick and also checks individual wheel loads and gate crossings.
 
-## Fly a jet
+## Fly a plane
 
 Without custom input, garage playback previews one vehicle per second and confirms the last selection.
-To [fly a jet](../../README.md#flying), start at Hangar 3 and supply the menu and flight keys.
-This example selects the F-22 Raptor and starts it inside the hangar.
+To [fly a plane](../../README.md#flying), start at Hangar 3 and supply the menu and flight keys.
+This example selects the F-22 Raptor and starts it on the pad outside the hangar.
 
 ```text
 -NightDrive=garage -NightGarage=7 -NightFPS=30 -NightTime=14:30 -NightFixed=1 -NightWeather=Clear -NightWeatherFixed=1 -NightTraffic=0 -NightKeys=3.G,12.One,23.SpaceBar -NightFrames=19,31 -NightTake=hangar
 ```
 
-On the hangar pad, `G` opens **Planes**, `One` selects the jet and `SpaceBar` confirms **Fly**.
-After the confirm tap ends, add a longer `SpaceBar` press to `-NightKeys` to taxi straight out.
+On the hangar pad, `G` opens **Planes**, `One` selects the plane and `SpaceBar` confirms **Fly**.
+After the confirm tap ends, add a longer `SpaceBar` press to `-NightKeys` to accelerate straight ahead.
 Add later frames to `-NightFrames` to find the takeoff prompt.
 At that frame, start holding `W` and keep `SpaceBar` down through liftoff.
 Release `W` to level out and `SpaceBar` for idle.
 Use `S` to lower the nose, `A` or `D` to bank and `Q` or `E` to yaw.
 Hold `Down` to cut thrust and brake on the ground or in the air.
-Away from the marked circle inside Hangar 3, `G` opens the atlas and `Escape` resumes the flight.
-After taxiing back into the circle, stop and tap `G` or `SpaceBar` to reopen the garage.
+Away from the large pad outside Hangar 3, `G` opens the atlas and `Escape` resumes the flight.
+After taxiing back onto the pad, stop and tap `G` or `SpaceBar` to reopen the garage.
 
 On a controller, use `Gamepad_RightTriggerAxis` for variable thrust, `Gamepad_LeftTriggerAxis` for braking and `Gamepad_LeftX` to steer or bank.
 A negative `Gamepad_LeftY` pulls up and a positive value lowers the nose.

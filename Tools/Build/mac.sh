@@ -60,6 +60,7 @@ author_materials() {
     test -s "Content/Generated/M_NS_Frost.uasset"
     test -s "Content/Generated/M_NS_RoadMotion.uasset"
     test -s "Content/Generated/M_NS_Ghost.uasset"
+    test -s "Content/Generated/M_NS_Sea.uasset"
     test -s "Content/Generated/T_NS_Clouds.uasset"
     test -s "Content/Generated/T_NS_RoadWear.uasset"
     test -s "Content/Generated/T_NS_Torn.uasset"

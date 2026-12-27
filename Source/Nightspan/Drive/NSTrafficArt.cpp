@@ -98,7 +98,11 @@ void trafficBody(Mesh& shell,LooseParts& off,const TrafficCar& car,int detail) {
     ahead.steer=0; // The wheels stay like this until the next build, so a turn must not stick.
     const auto axles=trafficWheelFrames(ahead,{});
     for (int i=0;i<4;++i)
-        if (!car.damage.detached(Damage::Corner+TrafficCar::corner(i))) shell.append(streetWheel(car.body(),detail,car.flatAtMount(i)),axles[i]);
+        if (!car.damage.detached(Damage::Corner+TrafficCar::corner(i))) {
+            Mesh wheel=streetWheel(car.body(),detail,car.flatAtMount(i));
+            if (car.damage.exploded()) soot(wheel);
+            shell.append(wheel,axles[i]);
+        }
 }
 
 // Subpixel strips can miss every sample on a distant car. Spread the

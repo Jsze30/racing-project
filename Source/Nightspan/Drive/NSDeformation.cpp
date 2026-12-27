@@ -519,14 +519,39 @@ void shatter(Mesh& mesh, const Spec& s, std::span<const Damage::Dent> dents) {
     mesh.append(teeth);
 }
 
-} // namespace
-
-void deform(Mesh& mesh, const Vehicle& car, bool worldSpace) {
-    const Frame frame = worldSpace ? car.body() : Frame{};
-    deform(mesh,spec(car.model),car.damage,worldSpace ? &frame : nullptr);
+// What a fire leaves: windows and plates gone, every lamp dead and soot over all of it. Pale ash lies on top,
+// and where it burned hottest the paint flaked off down to dull metal that already rusts.
+void scorch(Mesh& mesh, const Spec& s, const Damage& damage, const Frame* world) {
+    const Frame frame = world ? *world : Frame{};
+    std::size_t kept = 0;
+    for (std::size_t i = 0; i < mesh.indices.size(); i += 3) {
+        const Surface surface = mesh.vertices[mesh.indices[i]].mat.surface;
+        if (surface == Surface::Pane || surface == Surface::Letters || surface == Surface::Display) continue;
+        for (int k = 0; k < 3; ++k) mesh.indices[kept++] = mesh.indices[i+k];
+    }
+    mesh.indices.resize(kept);
+    const auto noise = [&](V3 p) {
+        // Four turned waves, each bent by the last, leave no pattern to see.
+        float sum = 0, bend = 5*s.length;
+        for (float scale = 5.1f, part = .42f; part > .08f; scale *= 1.9f, part *= .62f) {
+            p = {.8f*p.x-.6f*p.y,.48f*p.x+.64f*p.y-.6f*p.z,.36f*p.x+.48f*p.y+.8f*p.z};
+            bend = std::sin(scale*p.x+1.9f*bend)+std::sin(scale*p.y-1.3f*bend);
+            sum += .5f*part*bend;
+        }
+        return sum;
+    };
+    for (auto& v : mesh.vertices) {
+        const V3 p = localVector(frame,v.p-frame.origin), n = localVector(frame,v.n);
+        const float up = std::max(0.f,n.z), grain = noise(p);
+        const float hot = smooth(.40f*s.length,.05f*s.length,std::abs(p.x-damage.heatEnd*.30f*s.length));
+        const float bare = v.mat.surface == Surface::Paint ? smooth(.27f,.43f,grain+.20f*up*hot+.10f*hot) : 0.f;
+        const RGB soot = mixColor(0x0b0a0a,0x2b2927,sat(.08f+(.30f+.45f*up)*smooth(-.35f,.35f,grain)));
+        const RGB metal = mixColor(0x5a5652,0x432d22,smooth(-.3f,.5f,noise(p*.6f+V3{3,1,2})));
+        v.mat = {mixColor(soot,metal,bare),lerp(.96f,.70f,bare),.35f*bare};
+    }
 }
 
-void deform(Mesh& mesh, const Spec& s, const Damage& damage, const Frame* world, LooseParts* off, float fine) {
+void crumple(Mesh& mesh, const Spec& s, const Damage& damage, const Frame* world, LooseParts* off, float fine) {
     if (mesh.vertices.empty()) return;
     if (s.bike) {
         bikeLenses(mesh,s,damage,world);
@@ -554,7 +579,7 @@ void deform(Mesh& mesh, const Spec& s, const Damage& damage, const Frame* world,
     if (!world && !s.bike) refine(mesh,dents,fine);
 
     // Cut the bumpers along lines on the clean car, before those bend.
-    if (off && !(*off)[Damage::Hood].empty()) deform((*off)[Damage::Hood],s,damage,nullptr,nullptr,fine);
+    if (off && !(*off)[Damage::Hood].empty()) crumple((*off)[Damage::Hood],s,damage,nullptr,nullptr,fine);
     const auto torn = [&](int part) { return !s.bike && (damage.detached(part) || damage.loose[part].hang != 0); };
     const auto onBumper = [&](V3 p) {
         const int part = p.x > 0 ? Damage::Nose : Damage::Tail;
@@ -862,6 +887,24 @@ void deform(Mesh& mesh, const Spec& s, const Damage& damage, const Frame* world,
         g.cone(hub-.05f*axle,hub,radius,radius,steel(0x8c8781,.42f),20);
         g.cone(hub,hub+.05f*axle,.075f,.06f,steel(0x3a3836,.6f),12);
     }
+}
+
+} // namespace
+
+void deform(Mesh& mesh, const Vehicle& car, bool worldSpace) {
+    const Frame frame = worldSpace ? car.body() : Frame{};
+    deform(mesh,spec(car.model),car.damage,worldSpace ? &frame : nullptr);
+}
+
+void deform(Mesh& mesh, const Spec& s, const Damage& damage, const Frame* world, LooseParts* off, float fine) {
+    crumple(mesh,s,damage,world,off,fine);
+    if (!damage.exploded()) return;
+    scorch(mesh,s,damage,world);
+    if (off) for (Mesh& part : *off) scorch(part,s,damage,nullptr);
+}
+
+void soot(Mesh& wheel) {
+    for (auto& v : wheel.vertices) v.mat = {0x100f0e,.96f};
 }
 
 } // namespace night

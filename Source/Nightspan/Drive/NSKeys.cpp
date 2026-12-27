@@ -92,7 +92,7 @@ constexpr std::array table{
     Keys::Row{Action::Select,{},{},0,{{{"RightMouseButton",Keys::Paused}}}}, // Turns the vehicle in the garage.
     Keys::Row{Action::Cars,{},{},0,{{{"C",0,Keys::Garage}}}},
     Keys::Row{Action::Bikes,{},{},0,{{{"B",0,Keys::Garage}}}},
-    Keys::Row{Action::Planes,{},{},0,{{{"F",0,Keys::Garage}}}},
+    Keys::Row{Action::Craft,{},{},0,{{{"F",0,Keys::Garage}}}},
     Keys::Row{Action::NextType,{},{},0,{{{"X",0,Keys::Garage},{"Gamepad_FaceButton_Left",0,Keys::Garage}}}},
     Keys::Row{Action::PrevClass,{},{},0,{{{"A",0,Keys::Garage},{"Gamepad_LeftShoulder",0,Keys::Garage}}}},
     Keys::Row{Action::NextClass,{},{},0,{{{"D",0,Keys::Garage},{"Gamepad_RightShoulder",0,Keys::Garage}}}},
@@ -259,8 +259,9 @@ std::string_view Game::key(Action command,int where) const {
     const auto device=gamepad ? Keys::Gamepad : Keys::Keyboard;
     if (pilot.active && (area==Keys::Road || (screen==Screen::Drive && command==Action::Confirm)))
         return keys.forFlight().name(command,device,area,playstation);
-    // The road offer takes A/Cross. In menus it stays on View/Touchpad so Select can act on the focused row.
-    if (gamepad && area==Keys::Road && command==Action::JoinEvent) return Keys::name("Gamepad_FaceButton_Bottom",playstation);
+    // The road offer takes A/Cross. In menus it stays on View/Touchpad so Select can act on the focused row, and in
+    // planes and boats so that a brake or nitro never gives up the vehicle.
+    if (gamepad && area==Keys::Road && mode()==Mode::Road && command==Action::JoinEvent) return Keys::name("Gamepad_FaceButton_Bottom",playstation);
     return keys.name(command,device,area,playstation);
 }
 

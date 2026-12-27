@@ -1,52 +1,14 @@
-#include "NSAircraft.h"
+#include "NSAircut.h"
 #include "NSCoachwork.h"
-#include <tuple>
 
 namespace night {
 namespace {
 
+using airwork::tone;
+using airwork::groove;
+
 constexpr Mat joint{0x343c43,.55f,.18f}, recess{0x0e1318,.83f}, graphite=steel(0x414448,.49f);
 constexpr float lip=6.70f, stern=-4.32f, point=11.38f;
-
-Mat tone(Mat m,float scale,float roughness=0) {
-    m.color=tint(m.color,scale);
-    m.rough+=roughness;
-    return m;
-}
-
-// Both sides of a joint share the same cut at a turn, including the last corner of a hatch.
-template<class P>
-void trace(Geo g,const P& p,Mat m,float width,int steps,std::initializer_list<V2> path,
-           bool reverse=false,float lift=.012f) {
-    const auto first=path.begin(),last=path.end()-1;
-    const bool closed=len2(*first-*last)==0;
-    float distance=0;
-    for (auto it=first;it!=last;++it) {
-        const V2 run=it[1]-*it;
-        const V2 next=it+1!=last ? it[2]-it[1] : closed ? first[1]-*first : run;
-        const float length=len(p(it->x,it->y)-p(it[1].x,it[1].y));
-        const int count=std::min(steps,std::max(1,int(std::ceil(length/.065f))));
-        for (int j=it==first ? 0 : 1;j<=count;++j) {
-            const float t=float(j)/count;
-            const V2 q=lerp(*it,it[1],t);
-            const V3 du=p(q.x+.001f,q.y)-p(q.x-.001f,q.y);
-            const V3 dv=p(q.x,q.y+.001f)-p(q.x,q.y-.001f);
-            const V3 n=unit(cross(unit(du),unit(dv)))*(reverse ? -1.f : 1.f);
-            const auto across=[&](V2 d){return unit(cross(n,du*d.x+dv*d.y));};
-            const V3 a=across(!j && closed ? *last-last[-1] : run);
-            const V3 b=across(j==count ? next : run);
-            const V3 half=(a+b)*(.5f*width/std::max(.65f,1+dot(a,b)));
-            const V3 center=p(q.x,q.y)+n*lift;
-            const auto k=g.vertex(center-half,n,{distance+t*length,0},m);
-            g.vertex(center+half,n,{distance+t*length,1},m);
-            if (j) {
-                g.face(k-2,k,k-1);
-                g.face(k-1,k,k+1);
-            }
-        }
-        distance+=length;
-    }
-}
 
 // Paint between two contours. P takes the longitudinal and transverse coordinates.
 template<class P>
@@ -126,7 +88,7 @@ V3 jaw(float x,float v) {
 }
 
 void fuselage(Geo g,Mat paint,int detail) {
-    const int across=detail==0 ? 16 : detail==1 ? 9 : 5;
+    const int across=detail==0 ? 16 : detail==1 ? 6 : 3;
     const Mat bottom=tone(paint,1.095f,.045f),edge=tone(paint,1.15f,.065f);
     const Mat rail=tone(paint,1.17f,-.075f),side=tone(paint,.94f,.025f);
     // Matching longitudinal cuts on all facets keep the return at the intake continuous.
@@ -145,10 +107,10 @@ void fuselage(Geo g,Mat paint,int detail) {
             part(jaw,across/2,lower);
         }
     };
-    band(stern,3,detail==0 ? 36 : detail==1 ? 18 : 8,paint,bottom);
-    band(3,lip,detail==0 ? 24 : detail==1 ? 12 : 6,paint,bottom);
-    band(lip,8.9f,detail==0 ? 20 : detail==1 ? 10 : 5,paint,bottom);
-    band(8.9f,point,detail==0 ? 24 : detail==1 ? 12 : 6,edge,edge);
+    band(stern,3,detail==0 ? 36 : detail==1 ? 14 : 6,paint,bottom);
+    band(3,lip,detail==0 ? 24 : detail==1 ? 8 : 4,paint,bottom);
+    band(lip,8.9f,detail==0 ? 20 : detail==1 ? 6 : 3,paint,bottom);
+    band(8.9f,point,detail==0 ? 24 : detail==1 ? 8 : 4,edge,edge);
 
     // Caps follow the same samples as the loft. The aft one is deep in the exhaust.
     const auto cap=[&](auto p,float x,int n,bool back) {
@@ -217,8 +179,8 @@ void canopy(Geo g,Mat paint,int detail) {
         const float z=lerp(foot,height,(std::cos(theta)-.17981f)/.82019f);
         return V3{x,y,z};
     };
-    const int panes=detail==0 ? 32 : detail==1 ? 16 : 9;
-    const int ribs=detail==0 ? 14 : detail==1 ? 8 : 5;
+    const int panes=detail==0 ? 32 : detail==1 ? 8 : 5;
+    const int ribs=detail==0 ? 14 : detail==1 ? 5 : 3;
     const auto bubble=[&](float u,float t) {
         return dome(lerp(.091f+.106f*t*t,.936f-.101f*t*t,u),t);
     };
@@ -255,9 +217,9 @@ void canopy(Geo g,Mat paint,int detail) {
         }
     }
     if (!detail) {
-        trace(g,dome,joint,.026f,28,{{.15f,.965f},{.866f,.965f}},false,.006f);
+        groove(g,dome,false,{{.15f,.965f},{.866f,.965f}},.026f,joint,.006f);
         for (float u : {.22f,.38f,.69f,.82f})
-            trace(g,dome,graphite,.025f,2,{{u,.91f},{u+.032f,.91f}},false,.007f);
+            groove(g,dome,false,{{u,.91f},{u+.032f,.91f}},.025f,graphite,.007f);
     }
 }
 
@@ -278,7 +240,7 @@ void plane(Geo g,Mat paint,int detail,const P& p,std::initializer_list<float> sp
     };
     for (auto it=spans.begin()+1;it!=spans.end();++it) {
         const float start=it[-1],end=*it;
-        const int n=std::max(1,int(std::ceil((end-start)*(detail==0 ? 5.f : detail==1 ? 2.f : .8f))));
+        const int n=std::max(1,int(std::ceil((end-start)*(detail==0 ? 5.f : detail==1 ? 1.f : .3f))));
         const auto band=[&](float a,float b,int count,Mat upper,Mat lower) {
             for (float side : {-1.f,1.f}) {
                 skin(g,side>0 ? upper : lower,n,count,[&](float u,float v){
@@ -293,12 +255,12 @@ void plane(Geo g,Mat paint,int detail,const P& p,std::initializer_list<float> sp
             band(.025f,.053f,2,edge,edge);
         } else band(0,.053f,1,edge,edge);
         band(.053f,.16f,detail ? 1 : 3,tone(paint,1.055f,-.025f),under);
-        band(.16f,.765f,detail==0 ? 10 : detail==1 ? 5 : 2,paint,under);
+        band(.16f,.765f,detail==0 ? 10 : detail==1 ? 3 : 1,paint,under);
         const Mat control=tone(paint,.91f,.055f);
         if (!detail) {
             band(.765f,.95f,4,control,under);
             band(.95f,1,1,tone(paint,1.09f,-.035f),edge);
-        } else band(.765f,1,2,control,under);
+        } else band(.765f,1,detail==1 ? 2 : 1,control,under);
         for (float w : {0.f,1.f})
             skin(g,edge,n,1,[&](float u,float v){return p(lerp(start,end,u),w,2*v-1);},w>0);
     }
@@ -323,56 +285,52 @@ V3 fin(float z,float w,float side) {
                 {0,-1,0},lerp(.139f,.047f,s),w,side);
 }
 
-void surfaces(Geo g,Mat paint,int detail) {
+void surfaces(Geo g,Geo rear,Mat paint,int detail) {
     plane(g,paint,detail,wing,{1.6f,3.05f,6.02f,6.8f});
-    plane(g,paint,detail,stabilator,{1.48f,2.84f,3.06f,4.50f});
+    plane(rear,paint,detail,stabilator,{1.48f,2.84f,3.06f,4.50f});
     plane(g,paint,detail,fin,{2.04f,5.10f});
-    if (detail>=2) return;
+    if (detail) return;
     const Mat dark=tone(paint,.79f,.06f),pale=tone(paint,1.205f,-.055f),line=tone(paint,.64f,.08f);
     const auto top=[](float s,float w){return wing(s,w,1);};
     const auto tail=[](float s,float w){return stabilator(s,w,1);};
-    const V3 lift=Up*(detail ? .014f : .006f);
+    const V3 lift=Up*.006f;
     // Low-contrast fields terminate before the light erosion strips and hinge gaps.
     inlay(g,top,dark,lift,{2.11f,.18f},{3.05f,.19f},{3.05f,.67f},{2.11f,.58f},6,8);
     inlay(g,top,dark,lift,{3.05f,.19f},{4.30f,.23f},{4.38f,.54f},{3.05f,.67f},8,8);
     inlay(g,top,dark,lift,{4.3f,.23f},{4.53f,.31f},{4.71f,.47f},{4.38f,.54f},3,6);
     inlay(g,top,dark,lift,{4.62f,.59f},{5.41f,.33f},{5.92f,.43f},{5.65f,.71f},7,6);
     inlay(g,top,pale,lift,{6.59f,.054f},{6.8f,.054f},{6.8f,.964f},{6.63f,.942f},2,12);
-    inlay(g,tail,dark,lift,{1.61f,.18f},{2.84f,.173f},{2.84f,.84f},{1.61f,.65f},6,9);
-    inlay(g,tail,dark,lift,{2.84f,.173f},{3.49f,.33f},{3.75f,.65f},{2.84f,.84f},6,9);
-    inlay(g,tail,pale,lift,{4.29f,.054f},{4.5f,.054f},{4.5f,.97f},{4.29f,.89f},2,11);
+    inlay(rear,tail,dark,lift,{1.61f,.18f},{2.84f,.173f},{2.84f,.84f},{1.61f,.65f},6,9);
+    inlay(rear,tail,dark,lift,{2.84f,.173f},{3.49f,.33f},{3.75f,.65f},{2.84f,.84f},6,9);
+    inlay(rear,tail,pale,lift,{4.29f,.054f},{4.5f,.054f},{4.5f,.97f},{4.29f,.89f},2,11);
     for (float side : {-1.f,1.f}) {
         const auto blade=[&](float z,float w){return fin(z,w,side);};
-        const V3 outward{0,-side*(detail ? .013f : .006f),0};
+        const V3 outward{0,-side*.006f,0};
         inlay(g,blade,dark,outward,{2.62f,.19f},{4.48f,.22f},{4.38f,.5f},{2.96f,.59f},11,7,side<0);
         inlay(g,blade,pale,outward,{4.92f,.053f},{5.1f,.053f},{5.1f,.987f},{4.92f,.987f},2,12,side<0);
-        const float clearance=detail ? .019f : .012f;
-        trace(g,blade,line,.035f,12,{{2.29f,.98f},{2.29f,.705f},{4.39f,.68f},{4.39f,1}},side<0,clearance);
-        if (!detail) {
-            trace(g,blade,line,.026f,12,{{2.43f,.109f},{4.88f,.124f}},side<0);
-            trace(g,blade,joint,.032f,5,{{4.91f,.096f},{4.91f,.96f}},side<0);
-            trace(g,blade,pale,.061f,6,{{4.0f,.157f},{4.78f,.186f}},side<0);
-            trace(g,blade,line,.024f,7,{{3.22f,.713f},{3.22f,.99f}},side<0);
-        }
+        constexpr float clearance=.012f;
+        groove(g,blade,side<0,{{2.62f,1},{2.62f,.70f},{4.39f,.68f},{4.39f,1}},.035f,line,clearance);
+        groove(g,blade,side<0,{{2.43f,.109f},{4.88f,.124f}},.026f,line,.012f);
+        groove(g,blade,side<0,{{4.91f,.096f},{4.91f,.96f}},.032f,joint,.012f);
+        groove(g,blade,side<0,{{4.0f,.157f},{4.78f,.186f}},.061f,pale,.012f);
+        groove(g,blade,side<0,{{3.22f,.713f},{3.22f,.99f}},.024f,line,.012f);
         const auto panel=[&](float s,float w){return wing(s,w,side);};
-        trace(g,panel,joint,.039f,12,{{2.46f,.765f},{3.05f,.765f},{6.02f,.765f}},side<0,clearance);
-        trace(g,panel,line,.029f,12,{{2.67f,.16f},{3.05f,.16f},{6.02f,.16f},{6.54f,.16f}},side<0,clearance);
-        for (float s : {2.72f,4.58f,6.02f}) trace(g,panel,joint,.034f,5,{{s,.765f},{s,1}},side<0,clearance);
-        if (detail) continue;
-        trace(g,panel,line,.026f,10,{{2.83f,.16f},{2.83f,.234f},{2.98f,.258f},{2.98f,.729f}},side<0);
-        trace(g,panel,line,.027f,6,{{4.54f,.017f},{4.54f,.16f}},side<0);
-        trace(g,panel,line,.028f,9,{{6.02f,.765f},{6.63f,.794f},{6.63f,.061f}},side<0);
-        trace(g,panel,line,.029f,8,{{3.05f,.95f},{5.97f,.95f}},side<0);
-        trace(g,panel,pale,.048f,5,{{5.17f,.853f},{5.76f,.855f}},side<0);
+        groove(g,panel,side<0,{{2.73f,.816f},{3.05f,.765f},{6.02f,.765f}},.039f,joint,clearance);
+        groove(g,panel,side<0,{{2.67f,.16f},{3.05f,.16f},{6.02f,.16f},{6.54f,.16f}},.029f,line,clearance);
+        for (auto [s,w] : {std::pair{2.73f,.816f},{4.58f,.765f},{6.02f,.765f}}) groove(g,panel,side<0,{{s,w},{s,1}},.034f,joint,clearance);
+        groove(g,panel,side<0,{{2.83f,.16f},{2.83f,.234f},{2.98f,.258f},{2.98f,.729f}},.026f,line,.012f);
+        groove(g,panel,side<0,{{4.54f,.017f},{4.54f,.16f}},.027f,line,.012f);
+        groove(g,panel,side<0,{{6.02f,.765f},{6.63f,.794f},{6.63f,.061f}},.028f,line,.012f);
+        groove(g,panel,side<0,{{3.05f,.95f},{5.97f,.95f}},.029f,line,.012f);
+        groove(g,panel,side<0,{{5.17f,.853f},{5.76f,.855f}},.048f,pale,.012f);
         for (float s : {2.90f,4.34f,4.76f,5.81f}) {
-            trace(g,panel,graphite,.051f,2,{{s,.751f},{s,.8f}},side<0,.016f);
-            trace(g,panel,pale,.03f,2,{{s+.05f,.755f},{s+.05f,.79f}},side<0,.016f);
+            groove(g,panel,side<0,{{s,.751f},{s,.8f}},.051f,graphite,.016f);
+            groove(g,panel,side<0,{{s+.05f,.755f},{s+.05f,.79f}},.03f,pale,.016f);
         }
     }
-    if (detail) return;
-    trace(g,tail,line,.03f,8,{{1.67f,.128f},{3.06f,.11f},{4.31f,.119f}});
-    trace(g,tail,line,.029f,8,{{1.48f,.885f},{2.84f,.91f},{4.33f,.876f}});
-    trace(g,tail,line,.026f,12,{{2.26f,.119f},{2.26f,.896f}});
+    groove(rear,tail,false,{{1.67f,.128f},{3.06f,.11f},{4.31f,.119f}},.03f,line,.012f);
+    groove(rear,tail,false,{{1.48f,.885f},{2.84f,.91f},{4.33f,.876f}},.029f,line,.012f);
+    groove(rear,tail,false,{{2.26f,.119f},{2.26f,.896f}},.026f,line,.012f);
     // Flush diamond access plates outboard of the flap line.
     inlay(g,top,graphite,lift*1.8f,{6.12f,.458f},{6.24f,.393f},{6.39f,.466f},{6.26f,.527f},3,3);
     inlay(g,top,pale,lift*2.4f,{6.18f,.458f},{6.24f,.431f},{6.32f,.466f},{6.26f,.50f},2,2);
@@ -393,7 +351,7 @@ void nozzle(Geo g,Mat paint,int detail) {
             q.z-=side*h*lerp(.11f,.047f,u);
             return q;
         };
-        const int count=detail==0 ? 12 : detail==1 ? 6 : 2;
+        const int count=detail==0 ? 12 : detail==1 ? 4 : 2;
         for (int j=0;j<count;++j) {
             const float a=float(j)/count,b=float(j+1)/count;
             const auto sheet=[&](float start,float end,float h,Mat m,float lo=0,float hi=1) {
@@ -437,9 +395,10 @@ void nozzle(Geo g,Mat paint,int detail) {
         for (float side : {-1.f,1.f}) {
             const auto panel=[&](float u,float v){return fair(u,v,side);};
             skin(g,tone(paint,.93f,.04f),5,2,panel,lateral==side);
+            if (!detail) skin(g,graphite,3,1,[&](float u,float v){return panel(u,v)-Up*(side*.008f);},lateral!=side);
             if (!detail) {
-                trace(g,panel,graphite,.029f,4,{{.48f,.04f},{.62f,.94f}},lateral==side);
-                trace(g,panel,graphite,.026f,4,{{.81f,.06f},{.85f,.94f}},lateral==side);
+                groove(g,panel,lateral==side,{{.48f,.04f},{.62f,.94f}},.029f,graphite,.012f);
+                groove(g,panel,lateral==side,{{.81f,.06f},{.85f,.94f}},.026f,graphite,.012f);
             }
         }
         for (float v : {0.f,1.f}) {
@@ -456,16 +415,16 @@ void nozzle(Geo g,Mat paint,int detail) {
             skin(g,ceramic,3,1,wall,side==lateral);
             if (!detail) {
                 for (float u : {.18f,.35f,.52f,.69f,.86f})
-                    trace(g,wall,graphite,.018f,2,{{u,.02f},{u,.98f}},side==lateral,.004f);
+                    groove(g,wall,side==lateral,{{u,.02f},{u,.98f}},.018f,graphite,.004f);
             }
         }
     }
 }
 
 void panels(Geo g,Mat paint,int detail) {
-    if (detail>=2) return;
+    if (detail) return;
     const Mat edge=tone(paint,1.19f,-.055f),dark=tone(paint,.81f,.07f),line=tone(paint,.64f,.09f);
-    const V3 lift=Up*(detail ? .017f : .007f);
+    const V3 lift=Up*.007f;
     // Contours running aft from the intakes and over the engine cases.
     inlay(g,shoulder,edge,lift,{6.31f,0},{lip,0},{lip,1},{6.31f,1},3,5);
     inlay(g,flank,edge,V3{0,.008f,0},{6.39f,0},{lip,0},{lip,1},{6.39f,1},2,3);
@@ -474,68 +433,94 @@ void panels(Geo g,Mat paint,int detail) {
     inlay(g,crown,dark,lift,{-.65f,.28f},{.68f,.52f},{.31f,.81f},{-.45f,.88f},8,9);
     inlay(g,shoulder,dark,lift,{1.46f,.12f},{4.86f,.09f},{5.36f,.32f},{2.55f,.66f},16,4);
     inlay(g,crown,graphite,lift,{4.02f,.24f},{4.59f,.24f},{4.48f,.69f},{3.91f,.69f},4,6);
-    trace(g,crown,line,.033f,6,{{8.9f,0},{8.9f,.36f},{8.81f,.5f},{8.98f,.73f},{8.9f,1}});
-    trace(g,jaw,line,.033f,5,{{8.9f,0},{8.81f,.28f},{8.98f,.57f},{8.87f,.76f},{8.9f,1}});
-    const float clearance=detail ? .025f : .014f;
-    trace(g,crown,line,.031f,12,{{-4.26f,.215f},{-2.1f,.19f},{.4f,.15f}},false,clearance);
-    trace(g,crown,line,.031f,12,{{-4.26f,.915f},{-1.74f,.89f},{.58f,.87f}},false,clearance);
-    if (detail) return;
+    groove(g,crown,false,{{8.9f,0},{8.9f,.36f},{8.81f,.5f},{8.98f,.73f},{8.9f,1}},.033f,line,.012f);
+    groove(g,jaw,false,{{8.9f,0},{8.81f,.28f},{8.98f,.57f},{8.87f,.76f},{8.9f,1}},.033f,line,.012f);
+    constexpr float clearance=.014f;
+    groove(g,crown,false,{{-4.26f,.215f},{-2.1f,.19f},{.4f,.15f}},.031f,line,clearance);
+    groove(g,crown,false,{{-4.26f,.915f},{-1.74f,.89f},{.58f,.87f}},.031f,line,clearance);
     // Sawtooth boundaries at the exhaust shrouds and the small panels on the spine.
     const std::initializer_list<V2> shroud{{-4.02f,0},{-3.72f,.125f},{-4.02f,.25f},{-3.72f,.375f},
         {-4.02f,.5f},{-3.72f,.625f},{-4.02f,.75f},{-3.72f,.875f},{-4.02f,1}};
     for (auto p=shroud.begin()+1;p!=shroud.end();++p) {
         inlay(g,crown,edge,lift,{stern,p[-1].y},p[-1],*p,{stern,p->y},3,3);
     }
-    trace(g,crown,graphite,.028f,4,shroud,false,.016f);
+    groove(g,crown,false,shroud,.028f,graphite,.016f);
     // A pair of stepped access covers follows the bulge of each engine case.
     const Mat cover=tone(paint,.9f,.025f);
     inlay(g,crown,cover,lift,{-3.38f,0},{-.25f,0},{.04f,.116f},{-3.09f,.15f},18,4);
-    trace(g,crown,line,.026f,9,{{-2.76f,.2f},{-2.52f,.34f},{-2.7f,.47f},{-2.34f,.73f},{-2.54f,.895f}},false,.017f);
-    trace(g,crown,line,.026f,9,{{-.83f,.17f},{-.63f,.31f},{-.83f,.47f},{-.47f,.73f},{-.65f,.88f}},false,.017f);
-    trace(g,crown,line,.029f,7,{{.49f,0},{.49f,.16f},{.64f,.234f},{1.59f,.223f},{1.72f,.11f},{1.72f,0}});
+    groove(g,crown,false,{{-2.76f,.2f},{-2.52f,.34f},{-2.7f,.47f},{-2.34f,.73f},{-2.54f,.895f}},.026f,line,.017f);
+    groove(g,crown,false,{{-.83f,.17f},{-.63f,.31f},{-.83f,.47f},{-.47f,.73f},{-.65f,.88f}},.026f,line,.017f);
+    groove(g,crown,false,{{.49f,0},{.49f,.16f},{.64f,.234f},{1.59f,.223f},{1.72f,.11f},{1.72f,0}},.029f,line,.012f);
     inlay(g,crown,tone(paint,1.1f,-.04f),lift,{.65f,0},{1.61f,0},{1.5f,.19f},{.74f,.19f},5,4);
     for (float x : {.74f,.953f,1.16f,1.37f})
-        trace(g,crown,line,.027f,2,{{x,0},{x+.066f,.08f},{x,.167f}},false,.015f);
-    trace(g,crown,line,.03f,9,{{1.98f,0},{1.98f,.32f},{2.28f,.55f},{3.65f,.66f},{4.1f,.86f}});
-    trace(g,crown,line,.03f,11,{{5.21f,0},{5.21f,.37f},{5.51f,.63f},{6.6f,.78f},{8.16f,.69f}});
-    trace(g,crown,line,.024f,5,{{6.61f,.84f},{6.44f,.84f},{6.3f,.68f},{5.89f,.68f},{5.75f,.84f},{5.48f,.84f}});
-    trace(g,shoulder,line,.03f,11,{{2.82f,.97f},{2.97f,.82f},{3.33f,.82f},{3.45f,.69f},{5.94f,.68f},{6.25f,.42f}});
+        groove(g,crown,false,{{x,0},{x+.066f,.08f},{x,.167f}},.027f,line,.015f);
+    groove(g,crown,false,{{1.98f,0},{1.98f,.32f},{2.28f,.55f},{3.65f,.66f},{4.1f,.86f}},.03f,line,.012f);
+    groove(g,crown,false,{{5.21f,0},{5.21f,.37f},{5.51f,.63f},{6.6f,.78f},{8.16f,.69f}},.03f,line,.012f);
+    groove(g,crown,false,{{6.61f,.84f},{6.44f,.84f},{6.3f,.68f},{5.89f,.68f},{5.75f,.84f},{5.48f,.84f}},.024f,line,.012f);
+    groove(g,shoulder,false,{{2.82f,.97f},{2.97f,.82f},{3.33f,.82f},{3.45f,.69f},{5.94f,.68f},{6.25f,.42f}},.03f,line,.012f);
     for (int i=0;i<7;++i) {
         const float x=4.f+i*.079f;
-        trace(g,crown,steel(0x727b82,.48f),.039f,5,{{x+.062f,.278f},{x-.025f,.645f}},false,.016f);
+        groove(g,crown,false,{{x+.062f,.278f},{x-.025f,.645f}},.039f,steel(0x727b82,.48f),.016f);
     }
     inlay(g,shoulder,graphite,lift*2,{4.75f,.39f},{4.91f,.39f},{5.55f,.74f},{5.39f,.74f},4,3);
     inlay(g,shoulder,edge,lift*2,{4.65f,.39f},{4.73f,.39f},{5.37f,.74f},{5.29f,.74f},4,3);
     inlay(g,crown,dark,lift,{5.14f,.805f},{5.62f,.805f},{5.78f,.965f},{5.33f,.965f},4,3);
     inlay(g,flank,cover,{0,.008f,0},{1.25f,.22f},{4.79f,.22f},{4.56f,.44f},{1.58f,.44f},18,2);
     inlay(g,flank,dark,{0,.008f,0},{4.99f,.17f},{6.12f,.17f},{5.91f,.63f},{5.18f,.45f},7,3);
-    trace(g,flank,line,.03f,12,{{-2.f,.59f},{-1.7f,.81f},{1.35f,.81f},{1.57f,.64f},{4.73f,.64f},{5.f,.42f}});
-    trace(g,flank,line,.027f,6,{{-1.09f,.22f},{-.88f,.4f},{-.97f,.5f},{-.42f,.94f},{.52f,.94f},{.6f,.74f},{.41f,.62f},{.55f,.45f},{.38f,.22f}});
-    trace(g,flank,line,.029f,16,{{1.25f,.22f},{1.58f,.44f},{4.56f,.44f},{4.79f,.22f},{1.25f,.22f}},false,.016f);
-    trace(g,jaw,line,.026f,7,{{6.89f,.18f},{7.03f,.34f},{7.43f,.34f},{7.56f,.18f},{6.89f,.18f}});
-    trace(g,jaw,edge,.05f,6,{{7.85f,.24f},{8.34f,.24f}});
+    groove(g,flank,false,{{-2.f,.59f},{-1.7f,.81f},{1.35f,.81f},{1.57f,.64f},{4.73f,.64f},{5.f,.42f}},.03f,line,.012f);
+    groove(g,flank,false,{{-1.09f,.22f},{-.88f,.4f},{-.97f,.5f},{-.42f,.94f},{.52f,.94f},{.6f,.74f},{.41f,.62f},{.55f,.45f},{.38f,.22f}},.027f,line,.012f);
+    groove(g,flank,false,{{1.25f,.22f},{1.58f,.44f},{4.56f,.44f},{4.79f,.22f},{1.25f,.22f}},.029f,line,.016f);
+    groove(g,jaw,false,{{6.89f,.18f},{7.03f,.34f},{7.43f,.34f},{7.56f,.18f},{6.89f,.18f}},.026f,line,.012f);
+    groove(g,jaw,false,{{7.85f,.24f},{8.34f,.24f}},.05f,edge,.012f);
     // Closed door outlines follow the underside at the nose and main struts.
-    trace(g,keel,line,.03f,7,{{5.89f,0},{6.08f,.78f},{6.69f,.78f},{7.68f,.78f},{7.76f,0}},true);
-    trace(g,belly,line,.031f,7,{{-.76f,.01f},{-.76f,.88f},{-.48f,.68f},{.63f,.68f},{.46f,.44f},{.61f,.19f},{.54f,.01f}});
-    trace(g,keel,line,.028f,11,{{-1.04f,.13f},{1.93f,.13f},{2.3f,.67f},{4.21f,.67f}},true);
+    groove(g,keel,true,{{5.89f,0},{6.08f,.78f},{6.69f,.78f},{7.68f,.78f},{7.76f,0}},.03f,line,.012f);
+    groove(g,belly,false,{{-.76f,.01f},{-.76f,.88f},{-.48f,.68f},{.63f,.68f},{.46f,.44f},{.61f,.19f},{.54f,.01f}},.031f,line,.012f);
+    groove(g,keel,true,{{-1.04f,.13f},{1.93f,.13f},{2.3f,.67f},{4.21f,.67f}},.028f,line,.012f);
 }
 
 } // namespace
 
-void f22(Geo g,Mat paint,int detail) {
-    Mesh half;
+void f22(Aircraft& plane,Mat paint,int livery,int detail) {
+    Geo g{plane.body};
+    Mesh half,sheet,tail;
     Geo starboard{half};
     fuselage(starboard,paint,detail);
     intake(starboard,paint,detail);
     canopy(starboard,paint,detail);
-    surfaces(starboard,paint,detail);
+    if (!detail) airwork::lined(half,{5.4f,-.1f,2.2f},{9,.62f,3.3f},.003f,recess);
+    surfaces({sheet},{tail},paint,detail);
     nozzle(starboard,paint,detail);
     panels(starboard,paint,detail);
+    constexpr airwork::Coat coat{11.4f,-7.5f,6.8f,{2.85f,5.1f},.92f};
+    for (Mesh* part : {&half,&sheet,&tail}) airwork::houses(*part,livery,detail,paint.color,coat);
+    // The tailplanes turn as a whole. Leaning out, both rudders brake her together with the ailerons.
+    airwork::swing(plane,tail,{-5.1f,1.98f,2.016f},{0,2.42f,-.046f},{.elevator=.42f,.aileron=.2f});
+    if (detail<2) {
+        const Mat cove=tone(paint,.42f,.2f);
+        auto flap=airwork::prism(2,{{-2.602f,2.73f},{-2.535f,4.58f},{-4.4f,4.58f},{-4.4f,2.73f}});
+        auto aileron=airwork::prism(2,{{-2.535f,4.58f},{-2.483f,6.02f},{-4.4f,6.02f},{-4.4f,4.58f}});
+        for (auto* hole : {&flap,&aileron}) hole->push_back({-Up,-2.4f});
+        airwork::sawn(plane,sheet,flap,{-2.602f,2.73f,2.024f},{-2.535f,4.58f,1.950f},{.113f,.076f},{.elevator=.12f,.aileron=.2f,.flap=-.55f,.brake=-.45f},cove);
+        mirrorPart(plane);
+        airwork::sawn(plane,sheet,aileron,{-2.535f,4.58f,1.950f},{-2.483f,6.02f,1.891f},{.076f,.047f},{.aileron=.42f,.flap=-.25f,.brake=.5f},cove);
+        mirrorPart(plane);
+        airwork::sawn(plane,sheet,airwork::prism(1,{{-4.392f,2.62f},{-3.99f,4.39f},{-7.f,4.39f},{-7.f,2.62f}}),
+                      {-4.392f,1.737f,2.62f},{-3.99f,2.60f,4.39f},{.082f,.045f},{.rudder=.45f,.brake=.42f},cove);
+        mirrorPart(plane);
+        constexpr Mat white{0xb9c0bd,.6f,.1f};
+        airwork::wheelBay(plane,half,{4.72f,0},{6.27f,.18f},1.4f,.5f,white);
+        airwork::wheelBay(plane,half,{-1.36f,1.03f},{.26f,1.62f},1.3f,.52f,white);
+    }
+    half.append(sheet);
     mirrorBody(g,half);
+    if (!detail) airwork::tailCode(g,{-3.05f,1.455f+.4869f*(3.62f-2.04f)+.10f,3.62f},{-.2f,.4869f,1},livery,0,.30f);
     for (float side : {-1.f,1.f}) {
         const V3 p{-1.39f,side*6.78f,1.86f};
         g.ellipsoid(p,{.139f,.02f,.058f},glass(side>0 ? 0x148367 : 0xb32c26,.36f),detail ? 8 : 16,detail ? 4 : 8);
     }
 }
+
+constinit const Fittings F22Fit{{6,0,1.24f},{{{-5.62f,.84f,2.02f}}},.34f,{-1.39f,6.78f,1.86f},{-6.3f,0,2.1f},
+    {7.16f,0,2.91f},{0,1.45f,1.22f},.30f,.44f,.61f,0x828b93,0xff8137,f22};
 
 } // namespace night

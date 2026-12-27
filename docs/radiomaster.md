@@ -38,9 +38,10 @@ The [radio's update rate](https://github.com/ExpressLRS/ExpressLRS/pull/2050) an
 
 Press and release **SE** once after connecting so Nightspan recognizes the stock layout.
 Hold **SE** (CH9) for the handbrake.
-Flip the top-left **SA** (CH5) either way to repair.
+Flip the top-left **SA** (CH5) either way to repair a car or bike.
 Press **SD** (CH6 or CH8) to toggle nitro.
-CH7 controls rear view.
+Flip the switch on CH7 to look back and flip it again to look ahead.
+**SA** controls rear view only with the [dedicated mixes](#optional-dedicated-mixes), which put it on CH7.
 
 If **SE** fails, check CH9 on the radio and **Switch 1** in **Pause > Controls > Transmitter**.
 Saved assignments override detection, even if you change models on the radio.
@@ -50,31 +51,41 @@ To restore the stock switches, select **Handbrake** and press **SE**, then assig
 
 Check **AETR** order on the radio’s channel monitor.
 
-| Channel | Source | Stick | Road | Jet |
-| --- | --- | --- | --- | --- |
-| CH1 | Ail | Right sideways | Steer | Steer or bank into a turn |
-| CH2 | Ele | Right forward/back | Lean forward/back on bikes | Pitch down/up |
-| CH3 | Thr | Left up/down | Gas/brake, hold down to reverse | Full thrust at the top, idle at the bottom |
-| CH4 | Rud | Left sideways | | Yaw left/right |
+| Channel | Source | Stick | Road | Plane | Boat |
+| --- | --- | --- | --- | --- | --- |
+| CH1 | Ail | Right sideways | Steer | Steer or bank into a turn | Steer |
+| CH2 | Ele | Right forward/back | Lean forward/back on bikes | Pitch down/up | Bow down/up in the air |
+| CH3 | Thr | Left up/down | Gas/brake, hold down to reverse | Full thrust at the top, idle at the bottom | Ahead/brake, hold down to go astern |
+| CH4 | Rud | Left sideways | | Yaw left/right | |
 
-On the road, center CH3 by hand before driving and after each pause.
+On the road and in a boat, center CH3 by hand before driving and after each pause.
 On fast models, moving CH3 quickly from center to full gas at a stop can make the tires chirp.
-Leave CH2 free of other assignments in Nightspan so it can control bike lean.
+Leave CH2 free of other assignments in Nightspan so it can control bike lean and a boat's bow.
 
 ## Take off and brake
 
-Choose a jet at [Hangar 3](../README.md#flying) in solo free drive.
+Choose a plane at [Hangar 3](../README.md#flying).
 Nightspan reserves CH1 through CH4 for flight without changing your road assignments.
-Inside the hangar, lower the left stick fully to take control, then raise it to taxi straight out.
-The position of CH3 sets thrust, with power limited until the tail clears the door.
+You start on the pad outside, facing along the runway.
+Lower the left stick fully to take control, then raise it to accelerate straight ahead.
+The position of CH3 sets thrust.
 Keep the left stick up and pull back on the **right stick** at takeoff speed to lift off.
 Keep pulling to climb and center the stick to level out.
 Push forward to lower the nose.
+In the **Harrow** and **Corona**, pull back on the right stick to lift off vertically and raise the left stick to fly ahead.
 
 Hold **SE** to override thrust and apply the wheel brakes on the ground or the airbrake in flight.
 If you remapped **Handbrake**, use its switch on CH5 or higher.
 If you have no brake switch, hold the **Down arrow** on the keyboard.
 Lower the left stick before releasing the brake if you want to stay at idle.
+
+## Drive a boat
+
+Choose a boat at [West Quay Dock](../README.md#boats).
+Boats use your road assignments.
+Raise the left stick to go ahead and lower it to brake, then go astern.
+Steer with the right stick.
+Hold **SE** to let the stern slide and press **SD** for nitro.
 
 ## Optional dedicated mixes
 

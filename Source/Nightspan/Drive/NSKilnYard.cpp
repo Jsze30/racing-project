@@ -1,166 +1,164 @@
-#include "NSMesh.h"
+#include "NSPark.h"
 
+// Kiln Jump Yard, 464 m by 820 m. Long runs from side to side with big air, all of them open both ways,
+// and a tall curved edge that turns everybody round. Everything here suits 90 to 300 km/h.
 namespace night {
 
-void parkStripe(Geo g,const StuntPark& park,int detail,V2 a,V2 b,float width,Mat m);
-void parkTurn(Geo g,const StuntPark& park,int detail,V2 from,V2 to,V2 forward,float span,Mat paint,bool joinLoop=false);
-float parkBank(V2 p,V2 center,float radius,float side);
+void kilnLayout(ParkLayout& to,const StuntPark& park) {
+    using Lobe=ParkPiece::Lobe;
+    parkRim(to,park,26,1.1f,5);
 
-namespace {
+    // The gate line. The loop, then the long table.
+    to.add(loopTrack({96,-28.5f},Pi,22,17,8));
+    to.add(hipped(runPiece({20,-45.5f},Pi,33,table(30,6,.34f,42,.34f)),1,6));
 
-constexpr float PipeY=-152,PipeRim=62;
-constexpr float LoopTurn=168,DeckTurn=160,PipeTurn=176,LowTurn=165;
-constexpr float LoopY=-6.5f,LedgeY=34,EntryY=LoopY-StuntPark::LaneShift;
-constexpr V2 West{-1,0},East{1,0};
-constexpr Jump LoopExitRamp{"Kiln Runout",{-46,LoopY,0},West,24,24,20,.105f,{},-1};
-constexpr Jump SummitRamp{"Kiln Summit",{128,98,0},West,50,24,36,.36f,{},-1};
-constexpr Jump TerraceRamp{"Kiln Terrace",{-124,172,0},East,40,24,32,.27f,{},-1};
-constexpr Jump EastRamp{"Kiln East",{-138,PipeY+17,0},East,36,20,30,.27f,{},-1};
-constexpr Jump WestRamp{"Kiln West",{134,PipeY-17,0},West,30,20,24,.185f,{},-1};
-constexpr Jump LowRamp{"Kiln Low",{118,-282,0},West,32,20,26,.16f,{},-1};
-constexpr Jump HighRamp{"Kiln High",{-130,-348,0},East,40,20,32,.43f,{},-1};
+    // Corkscrew and its way back over the waves.
+    to.add(corkscrew({-104,32},0,190,10,7));
+    to.add(hipped(runPiece({120,78},Pi,20,rollers(7,33,2.f),Skin::Asphalt),.6f,2));
 
-constexpr Jump TraverseRamp{"Kiln Traverse",{-126,262,0},{.96f,.28f},44,22,36,.295f,{},-1};
-constexpr float NearTurn=-36,FarTurn=240,Offset=52,BackToe=188;
-constexpr V2 diagonal(float along,float across) {
-    return TraverseRamp.toe.xy()+TraverseRamp.direction*along+right(TraverseRamp.direction)*across;
-}
-constexpr Jump BackRamp{"Kiln Switchback",{diagonal(BackToe,Offset),0},-TraverseRamp.direction,34,22,26,.21f,{},-1};
-
-// Keep the outgoing tangent flat so drivers can also join from the apron.
-float turns(V2 p,float x,float westbound,float eastbound) {
-    const float side=p.x<0 ? -1.f : 1.f;
-    const float exit=side<0 ? eastbound : westbound;
-    const V2 center{side*x,(westbound+eastbound)*.5f};
-    return parkBank(p,center,std::abs(westbound-eastbound)*.5f,side)*smooth(10,32,std::abs(p.y-exit));
-}
-
-float traverse(V2 p) {
-    const V2 d=p-TraverseRamp.toe.xy();
-    const float s=dot(d,TraverseRamp.direction),t=cross(TraverseRamp.direction,d);
-    // A step up on the outward run, then two rolling crests coming back.
-    const float deck=(7*smooth(36,73,s)+6*smooth(93,129,s))*smooth(222,155,s);
-    const float waves=4.5f*smooth(166,122,s)*smooth(42,84,s)+2.8f*smooth(-22,10,s)*smooth(64,28,s);
-    const bool far=s>(NearTurn+FarTurn)*.5f;
-    const float bank=parkBank({s,t},{far ? FarTurn : NearTurn,Offset*.5f},Offset*.5f,far ? 1.f : -1.f);
-    return std::max({deck*smooth(27,13,std::abs(t)),waves*smooth(23,11,std::abs(t-Offset)),bank});
-}
-
-float decks(V2 p) {
-    // The two landings share a hillside. Slow arrivals can climb all the
-    // way from the first shelf to the summit, or traverse to the lower deck.
-    const float high=(16*smooth(110,40,p.x)+18*smooth(30,-26,p.x))*smooth(-154,-52,p.x);
-    const float low=16*smooth(-108,-28,p.x)*smooth(151,55,p.x);
-    const float h=lerp(high,low,smooth(112,158,p.y))*smooth(48,83,p.y)*smooth(214,186,p.y);
-    return std::max(h,turns(p,DeckTurn,SummitRamp.toe.y,TerraceRamp.toe.y));
-}
-
-float loopReturn(V2 p) {
-    // The fast line continues straight into the reserved runout. Turn before
-    // it for the balance ledge and rollers leading back to the loop.
-    const float lip=LoopExitRamp.toe.x-LoopExitRamp.length;
-    if (p.x<=lip && p.y<15) {
-        const float h=lerp(LoopExitRamp.rise(LoopExitRamp.length),2.3f,smooth(lip,-108,p.x));
-        return h*smooth(-165,-128,p.x)*smooth(21,12,std::abs(p.y-LoopY));
+    // The great pyramid. Straight over, or from one face to the next across its hips.
+    const Profile face=climb(9,.42f,20);
+    ParkPiece pyramid=runPiece({face.back().d-14,150},Pi,2*(face.back().d+8),face+straight({{0,0},{16,0}})+reversed(face));
+    pyramid.across=face;
+    to.add(pyramid);
+    // Four tilted boxes and a round table between them. Hop from one to the next.
+    for (V2 at:{V2{-112,102},V2{-72,102},V2{-112,158},V2{-72,158}}) {
+        const Profile side=climb(1.9f,.6f,4);
+        const V2 way=dir(.25f*Pi);
+        ParkPiece crate=runPiece(at-way*(side.back().d+5),.25f*Pi,2*side.back().d+10,box(10,1.9f,4,.6f),Skin::Painted);
+        crate.across=side;
+        crate.accent=at.x==(at.y<130 ? -112.f : -72.f) ? 0xb23a2e : 0xf0b429;
+        to.add(crate);
     }
-    const float across=std::abs(p.y-LedgeY);
-    const float ledge=3.5f*smooth(-154,-110,p.x)*smooth(26,-26,p.x)*smooth(14,5,across);
-    const float rollers=3*smooth(10,40,p.x)*smooth(80,52,p.x)+2*smooth(72,98,p.x)*smooth(142,112,p.x);
-    const float lane=p.x<0 ? LoopY : EntryY;
-    const float side=p.x<0 ? -1.f : 1.f;
-    const float bank=parkBank(p,{side*LoopTurn,(lane+LedgeY)*.5f},(LedgeY-lane)*.5f,side);
-    return std::max({ledge,rollers*smooth(14,8,across),bank*smooth(15,34,p.y)*smooth(48,35,p.y)});
-}
+    to.add(mound({-92,130},2.6f,.45f,6));
+    // The spiral round the chimney. It ends high in the air, and a long slope below catches everybody and leads to the pyramid.
+    to.add(spiral({168,124},.5f*Pi,26,1.25f,45,20,7,.85f));
+    to.add(runPiece({20,150},0,34,kicker(115,14.6f,.135f)));
 
-float halfPipe(V2 p) {
-    // Both lines drop into the same channel. The narrow spine between
-    // them runs out before the turns, and the walls stay open at both ends.
-    const float x=std::abs(p.x),y=std::abs(p.y-PipeY);
-    const float catches=(2.5f+2.8f*smooth(8,56,x))*smooth(116,73,x);
-    const float spine=3.5f*smooth(11,3,y)*smooth(96,48,x);
-    const float rim=19*smooth(166,100,x)*smooth(102,PipeRim,y);
-    return std::max(lerp(catches+spine,rim,smooth(30,PipeRim,y)),
-                    turns(p,PipeTurn,WestRamp.toe.y,EastRamp.toe.y));
-}
+    // Where the big jumps are highest: the long table, the pyramid, the mega ramp, the end of the spiral, and the gaps.
+    to.rings={{{-28,-45.5f,14.5f},7.5f},{{-22,150,18.5f},8.5f},{{-56,322,18},8.5f},{{126,150,21},7},{{56,-121,10},5},{{-56,-104,10},5},
+              {{130,199,7.5f},4.5f},{{86,213,7.5f},4.5f}};
 
-} // namespace
-
-std::span<const Jump> kilnKickers() {
-    static constexpr std::array ramps{LoopExitRamp,SummitRamp,TerraceRamp,TraverseRamp,BackRamp,
-                                      EastRamp,WestRamp,LowRamp,HighRamp};
-    return ramps;
-}
-
-float kilnRise(V2 p) {
-    if (p.y>=214) return traverse(p);
-    if (p.y>48) return decks(p);
-    if (p.y>=-50) return loopReturn(p);
-    if (p.y>=-254) return halfPipe(p);
-
-    // The short westbound pair of rollers sets up a longer eastbound jump.
-    const float low=3.3f*smooth(98,54,p.x)*smooth(-32,10,p.x)+2.4f*smooth(-6,-56,p.x)*smooth(-137,-84,p.x);
-    const float high=(12*smooth(-102,-53,p.x)+13*smooth(-46,12,p.x))*smooth(151,38,p.x);
-    const float bank=turns(p,LowTurn,LowRamp.toe.y,HighRamp.toe.y)*smooth(-254,-268,p.y);
-    return std::max({low*smooth(26,12,std::abs(p.y-LowRamp.toe.y)),
-                     high*smooth(40,13,std::abs(p.y-HighRamp.toe.y)),bank});
-}
-
-void kilnPaint(Geo g,const StuntPark& park,RGB color,int detail) {
-    if (detail>=2) return;
-    const Mat amber{color,.51f,0,.54f,Surface::Marking};
-    constexpr Mat white{0xeee9d9,.56f,0,.17f,Surface::Marking};
-    auto line=[&](V2 a,V2 b,float width,Mat m) {parkStripe(g,park,detail,a,b,width,m);};
-    auto bend=[&](V2 from,V2 to,V2 along,float span) {parkTurn(g,park,detail,from,to,along,span,amber);};
-    // Pick the lane up at the last bend. White thresholds mark the catch,
-    // then paired bars call out the turn before it disappears over a crest.
-    auto route=[&](const Jump& ramp,float start,float threshold,float end) {
-        for (float side:{-1.f,1.f}) {
-            const float edge=side*(.5f*ramp.width-.65f);
-            const auto at=[&](float s,float inset=0.f) {return ramp.at(s,edge-side*inset).xy();};
-            if (start<-6) line(at(start),at(-6),.48f,amber);
-            line(at(ramp.length),at(threshold),.48f,amber);
-            line(at(threshold),at(end-32),.48f,white);
-            line(at(end-32),at(end),.48f,amber);
-            for (float inset:{2.f,4.f,6.f})
-                line(at(threshold+2,inset),at(threshold+9,inset),.9f,white);
-            for (float s:{end-37,end-32}) line(at(s,1),at(s,5),.84f,white);
-        }
+    // Small things between the big ones: beams, rails, kerbs, wedges and bumps.
+    to.add(ledge({-84,257},0,{36,3.2f},1.6f,.45f,Skin::Steel));
+    to.add(ledge({-84,276},0,{30,4},2.6f,.45f,Skin::Steel));
+    const auto rail=[&](V2 middle,float yaw,float length,float height) {
+        to.add(ledge(middle,yaw,{.75f*length,1.1f},.75f*height,.42f,Skin::Steel));
     };
-    auto circuit=[&](const Jump& west,const Jump& east,float x,float westCatch,float eastCatch) {
-        route(west,west.toe.x-x,westCatch,west.toe.x+x);
-        route(east,-x-east.toe.x,eastCatch,x-east.toe.x);
-        const float span=.5f*west.width-.65f;
-        bend({-x,west.toe.y},{-x,east.toe.y},West,span);
-        bend({x,east.toe.y},{x,west.toe.y},East,span);
+    const auto kerb=[&](V2 middle,float yaw,V2 size,std::uint32_t color) {
+        to.add(ledge(middle,yaw,size-V2{3,3},.45f,.30f,Skin::Painted,color));
     };
-    circuit(SummitRamp,TerraceRamp,DeckTurn,88,96);
-    circuit(WestRamp,EastRamp,PipeTurn,68,72);
-    circuit(LowRamp,HighRamp,LowTurn,68,78);
-    route(TraverseRamp,NearTurn,73,FarTurn);
-    route(BackRamp,BackToe-FarTurn,BackToe-122,BackToe-NearTurn);
-    bend(diagonal(FarTurn,0),diagonal(FarTurn,Offset),TraverseRamp.direction,10.35f);
-    bend(diagonal(NearTurn,Offset),diagonal(NearTurn,0),BackRamp.direction,10.35f);
-
-    route(LoopExitRamp,-6,56,LoopTurn+LoopExitRamp.toe.x);
-    bend({-LoopTurn,LoopY},{-LoopTurn,LedgeY},West,11.35f);
-    parkTurn(g,park,detail,{LoopTurn,LedgeY},{LoopTurn,EntryY},East,8,amber,true);
+    for (float y:{-8.f,1.f,10.f}) rail({-6,y},0,34,y==1 ? 1.4f : .9f);
+    kerb({62,-4},Pi,{24,8},0xb23a2e);
+    kerb({-72,-6},Pi,{24,8},0xf0b429);
+    to.add(ledge({164,-68},.25f*Pi,{8,8},2.6f,.45f,Skin::Timber));
+    rail({140,-58},0,26,1);
+    rail({186,-84},.5f*Pi,26,1);
+    // Inside the great corners.
     for (float side:{-1.f,1.f}) {
-        // Flare to meet the outer edges of the west runout without closing
-        // the branch. The inner line of the fork leads to the balance ledge.
-        line({-LoopTurn,LoopY+side*11.35f},{-park.half.x,LoopY+side*17},.48f,amber);
-        line({-LoopTurn,LedgeY+side*11.35f},{-112,LedgeY+side*8},.48f,amber);
-        line({-112,LedgeY+side*8},{LoopTurn,LedgeY+side*8},.48f,amber);
-        line({-128,LedgeY+side*5},{-12,LedgeY+side*5},.55f,white);
-        for (float x:{40.f,98.f}) line({x,LedgeY+side*3},{x,LedgeY+side*7},.8f,white);
-
-        line({-81,PipeY+side*3},{81,PipeY+side*3},.58f,amber);
-        const float rim=PipeY+PipeRim*side;
-        line({-152,rim},{152,rim},.78f,amber);
-        for (int i=-14;i<=14;++i) {
-            const V2 mark{10.f*i,rim-2*side};
-            line(mark,mark-V2{0,side*(i%3 ? 5.f : 15.f)},.45f,white);
-        }
+        to.add(mound({side*112,-170},3.2f,.42f,9));
+        rail({side*112,-200},0,28,1);
+        kerb({side*112,-142},0,{22,8},side>0 ? 0xf0b429 : 0xb23a2e);
     }
+    // A gap onto a box on the way north, one lane each way.
+    for (float side:{-1.f,1.f}) to.add(hipped(runPiece({108+side*52,206-side*7},side>0 ? Pi : 0,17,lip(24,3.4f,.30f),Skin::Timber),1,3.4f));
+    ParkPiece isle=runPiece({0,206},0,28,box(14,3.4f,6,.55f),Skin::Container);
+    isle.at.x=108-.5f*isle.line.back().d;
+    to.add(isle);
+    // Bumps to weave through behind the mega ramp, and a round ridge in the south.
+    for (int i=0;i<6;++i) to.add(mound({-70+44.f*float(i),i%2 ? 366.f : 354.f},1.7f,.34f,2));
+    to.add(donut({-78,-326},13,2,.42f));
+    // A crater to jump into and out of again, a wide box between the steps and the mega ramp, and something inside every turn.
+    to.add(donut({-146,338},30,4,.5f));
+    ParkPiece ridge=hipped(runPiece({0,278},0,26,box(22,3.2f,9,.42f),Skin::Painted),.5f,3.2f);
+    ridge.at.x=34-.5f*ridge.line.back().d;
+    to.add(ridge);
+    for (float y:{266.f,286.f}) rail({178,y},0,30,1);
+    to.add(ledge({-158,212},.25f*Pi,{9,9},2.6f,.45f,Skin::Timber));
+    to.add(mound({-124,-7},2.4f,.42f,8));
+    for (V2 at:{V2{-196,-90},V2{-196,-60},V2{-196,52}}) to.add(mound(at,1.6f,.34f,2));
+
+    // Terraces. A step up from either side onto the high ground, over the edge or down the slope.
+    const Profile bank=climb(5.6f,.85f,6);
+    ParkPiece high=runPiece({46+bank.back().d,-128},Pi,66+2*bank.back().d,box(92,5.6f,6,.85f));
+    high.across=bank;
+    to.add(high);
+    for (float side:{-1.f,1.f}) {
+        const float yaw=side>0 ? Pi : 0,lane=side>0 ? -121 : -104;
+        // A gap of 20 m between the lip and the edge, for the fast line. Each way has its own lane.
+        to.add(hipped(runPiece({side*(46+20+30),lane},yaw,19,lip(30,6.2f,.36f),Skin::Timber),1.2f,6.2f));
+        // Everywhere else the way up and down is a wide slope.
+        const Profile way=climb(5.6f,.30f,18);
+        const float foot=side*(46+way.back().d);
+        if (side<0) to.add(runPiece({foot,-137.5f},yaw,47,way,Skin::Painted));
+        else for (V2 strip:{V2{-104,15},V2{-146,30}}) to.add(runPiece({foot,strip.x},yaw,strip.y,way,Skin::Painted));
+    }
+    // A funbox in the middle of the high ground, with hips.
+    ParkPiece hill=hipped(runPiece({0,-146},Pi,20,box(9,2.2f,6,.42f)),.42f,2.2f);
+    hill.at.x=.5f*hill.line.back().d;
+    hill.base=5.6f;
+    hill.skin=Skin::Painted;
+    to.add(hill);
+
+    // The full pipe under its mound. Ride through it, around in it, or over the top.
+    constexpr float bore=9;
+    const std::array<V3,3> way{{{-104,-232,0},{0,-232,0},{104,-232,0}}};
+    to.add(pipe(way,bore,26));
+    ParkPiece mound=runPiece({-76,-232},0,96,{{0,2*bore+1},{152,2*bore+1}});
+    mound.across=climb(2*bore+1,.62f,14);
+    mound.bore=bore+.05f;
+    to.add(mound);
+
+    // Banked corners join the lines into circuits. Out of the pipe, round, over the terrace, round and into the pipe again.
+    for (float side:{-1.f,1.f}) to.add(berm({side*118,-170},side>0 ? 0 : Pi,60,.56f*Pi,19,10));
+    // From the long table to the corkscrew, and from there to the waves.
+    to.add(berm({-126,-6.75f},Pi,37,.56f*Pi,16,8.5f));
+    to.add(berm({128,55},0,21,.56f*Pi,13,7));
+
+    // South. The volcano, a half pipe and a deep bowl.
+    to.add(volcano({-140,-326},9,.6f,11,2.4f));
+    for (float side:{-1.f,1.f}) {
+        const Profile wall=quarter(17,1.1f,4);
+        to.add(runPiece({10,-330+side*10.f},side*.5f*Pi,110,wall+reversed(climb(wall.back().z,.62f,4))));
+    }
+    to.add(bowl({142,-318},{Lobe{{-12,10},{},25,0},Lobe{{14,-12},{},22,0}},20,1.1f,4,.5f));
+
+    // North. The mega ramp: up the tower, down the roll-in and over the long table. From the west it is the way up.
+    // Wide crests, or a fast car would leave the tower before the slope begins.
+    const auto slopeUp=[](float slope,float foot,float crest) {
+        const Profile a=curveUp(foot,slope),b=curveOver(crest,slope);
+        const float rest=26-a.back().z-b.back().z;
+        return a+straight({{0,0},{rest/slope,rest}})+b;
+    };
+    const Profile mega=slopeUp(.36f,30,56)+straight({{0,0},{5,0}})+reversed(slopeUp(.55f,36,64))+straight({{0,0},{12,0}})+table(34,8,.44f,48,.40f);
+    to.add(runPiece({202,322},Pi,24,mega));
+    // A stepped pyramid. Climb it stage by stage, or clear a corner.
+    for (int i=0;i<3;++i) {
+        const Profile side=climb(1.7f,.7f,3);
+        const float top=34.f-13.f*float(i);
+        ParkPiece stage=runPiece({-160-.5f*top-side.back().d,276},0,top+2*side.back().d,box(top,1.7f,3,.7f),i%2 ? Skin::Painted : Skin::Concrete);
+        stage.across=side;
+        stage.base=1.7f*float(i);
+        to.add(stage);
+    }
+    // Boxes in a row, each higher than the last. A lip on each throws a car onto the next.
+    const std::array<float,5> rise{1.6f,2.6f,3.6f,4.6f,5.6f};
+    to.add(runPiece({168,238},Pi,16,kicker(16,1.6f,.18f),Skin::Timber));
+    for (int i=0;i<5;++i) {
+        ParkPiece step=block({140-24.f*float(i),238},0,{24,16},rise[std::size_t(i)],i%2 ? Skin::Painted : Skin::Container);
+        step.accent=i%2 ? 0xf0b429 : 0xb23a2e;
+        to.add(step);
+        if (i==4) continue;
+        ParkPiece lip=runPiece({135-24.f*float(i),238},Pi,16,kicker(7,.95f,.22f),Skin::Timber);
+        lip.base=rise[std::size_t(i)];
+        to.add(lip);
+    }
+    ParkPiece out=runPiece({0,238},0,16,climb(5.6f,.3f,14));
+    out.at.x=32-out.line.back().d;
+    to.add(out);
+    // A long banked wall, from the boxes round the corner and out into the yard.
+    const std::array<V2,6> wall{{{-14,236},{-74,234},{-130,216},{-168,174},{-180,118},{-180,56}}};
+    to.add(wallRide(wall,6,.95f,95));
 }
 
 } // namespace night

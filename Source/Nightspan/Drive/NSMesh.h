@@ -5,6 +5,8 @@
 
 namespace night {
 
+struct Sea;
+
 // Surface ordinals also select landscape and sign textures in the two render paths.
 enum class Surface : std::uint8_t {
     Plain, Asphalt, Concrete, FacadeA, FacadeB, Metal, Marking,
@@ -297,7 +299,8 @@ void arenaGeometry(Tile& out,const City& city,const Cell& cell,int detail); // W
 void skylineGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void elevatedTransit(Tile& out,const City& city,const Cell& cell,int detail);
 void signalGeometry(Mesh& out,const City& city,V3 focus,double time);
-void cityMotion(Mesh& out,const City& city,V3 focus,double time,int detail,float daylight);
+void cityMotion(Mesh& out,const City& city,const Sea& sea,V3 focus,double time,int detail,float daylight);
+void ferrySolids(V3 near,double time,std::vector<std::pair<Footprint,V3>>& out); // Adds the harbor ferries close by, and their velocities.
 void arenaMotion(Mesh& out,V3 observer,double time,int detail,float daylight);
 void landmarkMotion(Mesh& out,const City& city,V3 observer,double time,int detail);
 void crossingMotion(Mesh& out,const City& city,V3 observer,double time,int detail);
@@ -493,6 +496,7 @@ void deform(Mesh& mesh,const Vehicle& car,bool worldSpace=false);
 // The lid has to be in there already if the bay is open, still in its place. Edges in a dent get as short as fine, in meters.
 using LooseParts=std::array<Mesh,Damage::Parts>;
 void deform(Mesh& mesh,const Spec& s,const Damage& damage,const Frame* world=nullptr,LooseParts* off=nullptr,float fine=.085f);
+void soot(Mesh& wheel); // Of a car that burnt out.
 void missionS(Geo g,const Spec& s,Mesh* hood=nullptr);
 void svj(Geo g,const Spec& s,Mesh* hood=nullptr);
 void cabin(Geo g,const Spec& s);
@@ -510,7 +514,9 @@ void wheel(Geo g,const Spec& s,bool front,bool left,bool failed=false,
            Mesh* fixed=nullptr);
 void fixedTrim(Geo g,const Spec& s);
 void exhaust(Geo body,const Vehicle& v,double time);
+void nitroStream(Mesh& out,const Frame& pipe,V2 bore,const Frame& eye,float heat,double time);
 void nitroJet(Tile& out,const Vehicle& v,const Frame& eye,double time);
+void fireball(Geo g,const Damage::Burst& b,const Frame& eye,bool high,float daylight,float scale,float distance);
 void crashDebris(Geo g,const Spec& s,const Damage& damage,const Frame& body,V3 motion,RGB paint,const Frame& eye,double time,bool high,float daylight);
 void wisp(Geo g,V3 center,V3 across,V3 rise,RGB color,float energy,Surface surface=Surface::Spill);
 // One soft puff with its three half axes, turned to the eye if there is one.
@@ -570,7 +576,7 @@ Frame wheelFrame(const Vehicle& vehicle,int wheelIndex);
 void contactPatch(Geo g,const City& city,float length,float width,const Vehicle* car=nullptr); // The shade below it, in level body frame.
 // Returns the number of street cars to draw this frame. The renderer keeps parts for each,
 // and only their shade, smoke, spray and light are added here.
-std::size_t movingScene(Tile& out,Mesh& hardware,const City& city,const Vehicle& player,const Traffic& traffic,
+std::size_t movingScene(Tile& out,Mesh& hardware,const City& city,const Sea& sea,const Vehicle& player,const Traffic& traffic,
                         double time,bool cockpit,int detail,int finish,const Frame& eye,
                         std::span<std::pair<const TrafficCar*,Frame>> cars,float wet=1.f,float daylight=0.f,bool plane=false);
 Mesh raceMesh(const Mesh& mesh,float spacing);

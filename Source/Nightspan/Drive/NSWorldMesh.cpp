@@ -1,3 +1,4 @@
+#include "NSBoat.h"
 #include "NSGame.h"
 #include <map>
 
@@ -326,6 +327,7 @@ void indexFixtures(City& city) {
         yards(plan,city,cell,0);
         ridgeWalkGeometry(plan,city,cell,0);
         westsideGeometry(plan,city,cell,0);
+        dock::dockGeometry(plan,city,cell,0);
     }
 }
 
@@ -348,6 +350,7 @@ Tile buildTile(const City& city, const Cell& cell, int detail, std::span<const B
     rivetGeometry(result,city,cell,detail);
     surveyGeometry(result,city,cell,detail);
     westsideGeometry(result, city, cell, detail);
+    dock::dockGeometry(result, city, cell, detail);
     streetProps(result, city, cell, detail);
     yards(result,city,cell,detail);
     ridgeWalkGeometry(result,city,cell,detail);

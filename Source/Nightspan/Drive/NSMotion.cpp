@@ -1,4 +1,6 @@
+#include "NSDockLife.h"
 #include "NSPanels.h"
+#include "NSSea.h"
 #include <initializer_list>
 #include <numbers>
 
@@ -206,130 +208,73 @@ void skycar(Geo world, Frame route, V3 focus, int detail, RGB color) {
     }
 }
 
-// Both sides meet the raked stem at the waterline, independent of deck roll.
-void bowWash(Geo g, float bow, float side, float drive, float fade, double time, int drops) {
-    const float pulse=std::sin(phase(time,1.37)+side*1.4f);
-    const float lift=drive*(.47f+.09f*pulse);
-    auto point=[&](float aft,float beam,float height) {
-        return V3{bow-aft,side*beam,height-.12f*(1-fade)};
-    };
-    const V3 stem=point(1.65f,.28f,.065f);
-    const V3 root=point(4.6f,1.82f,.055f);
-    const V3 crest=point(4.6f,2.32f+.59f*drive,.08f+lift);
-    const V3 foot=point(4.6f,2.38f+1.07f*drive,.029f);
-    const V3 lip=point(6.9f,3.55f+.93f*drive,.06f+lift*.47f);
-    const V3 edge=point(6.95f,3.6f+1.42f*drive,.032f);
-    const V3 end=point(8.5f+6*drive,3.57f+1.76f*drive,.024f);
-    auto facet=[&](V3 a,V3 b,V3 c,Mat m) {
-        if (side>0) g.tri(a,b,c,m);
-        else g.tri(a,c,b,m);
-    };
-    const Mat foam{0xc2d8d6,.49f}, face{0x70959f,.21f};
-    facet(stem,crest,root,foam);
-    facet(root,crest,lip,foam);
-    facet(root,lip,end,Mat{0x92b1b7,.4f});
-    facet(stem,foot,crest,face);
-    facet(crest,foot,edge,face);
-    facet(crest,edge,lip,face);
-    facet(lip,edge,end,face);
+// Keep each service clear of the bridge piers and the island shoreline.
+struct Service {V3 center; V2 radii; double lead,period; RGB color; std::string_view name;}; // Lead is her start on the round, in seconds.
+constexpr Service Services[]{{{-580,1090,0},{126,84},34,132,0x245463,"SANDPIPER"},
+                             {{0,75,0},{550,355},95,427,0x923a2d,"CORMORANT"},
+                             {{110,2200,0},{825,242},301,650,0x233c56,"GREAT HERON"}};
+constexpr float Lengths[]{28,38,46};
 
-    // Spray peels off the moving lip and falls back under gravity.
-    Rng rng{side>0 ? 0x41c7u : 0x9e23u};
-    for (int i=0;i<drops;++i) {
-        const float fraction=rng.value();
-        const V3 source=lerp(crest,lip,fraction);
-        const float rise=drive*rng.range(1.15f,2.45f);
-        const float life=(rise+std::sqrt(rise*rise+2*Gravity*source.z))/Gravity;
-        const double cycle=time/rng.range(.68f,.89f)+i/double(drops);
-        const float age=static_cast<float>(cycle-std::floor(cycle))*life;
-        const V3 velocity{-drive*rng.range(2.8f,5.3f),side*drive*rng.range(2.1f,3.3f),rise};
-        const V3 p=source+velocity*age-Up*(.5f*Gravity*age*age);
-        const float size=smooth(0,.055f,age)*smooth(0,.105f,p.z);
-        const V3 tail=(velocity-Up*(Gravity*age))*(.022f*size);
-        const V3 radius=Up*(drive*size*rng.range(.021f,.048f));
-        facet(p-tail+radius,p-tail-radius,p+tail,foam);
+// She leaves foam wherever she has been, so it bends through her turns, and it rides on the waves.
+void wake(Geo world, const City& city, const Sea& sea, V3 focus, int size, double sailing, int detail, float daylight) {
+    const Service& service=Services[size];
+    const auto at=[&](double age) {return circuit(service.center,service.radii,sailing-age,service.period,0);};
+    const Frame route=at(0);
+    const float length=Lengths[size],speed=len(route.origin-at(.1).origin)*10,drive=sat(speed/7);
+    const V3 light=airLight(city,{route.origin.xy(),500},daylight);
+    const auto corner=[&](V2 p, float lift, float body, float tear) {
+        const float far=len(p-focus.xy());
+        const float z=far<235 ? sea.at(p).z*smooth(235,150,far) : 0.f; // Further out the sheet of the sea is flat.
+        const V2 grain=p/5.3f;
+        world.mesh.vertices.push_back({{p,z+lift+.0009f*far},Up,{grain.x-std::round(focus.x/5.3f),grain.y-std::round(focus.y/5.3f)},torn(light*.88f,.85f,tear,body)});
+    };
+    const auto join=[&](std::uint32_t row, int columns) {
+        for (std::uint32_t k=0;k+1<std::uint32_t(columns);++k) {
+            const std::uint32_t a=row+k,b=a+std::uint32_t(columns);
+            world.mesh.indices.insert(world.mesh.indices.end(),{a,b+1,a+1,a,b,b+1});
+        }
+    };
+    // The wash of the screws astern, and an arm that peels off either side of the stem.
+    for (int lane=-1;lane<=1;++lane) {
+        const float life=lane ? 9.f : 34.f;
+        const int rows=detail==0 ? 26 : 14;
+        for (int i=0;i<=rows;++i) {
+            const float u=float(i)/float(rows),age=life*u*u;
+            const Frame then=at(age);
+            const float out=float(lane)*(.8f+3.3f*sat(age*speed/(.22f*length))+.26f*speed*age),half=lane ? .5f+.34f*age : 2.5f+.9f*std::sqrt(age);
+            const V2 middle=then.point({lane ? .46f*length : -.47f*length,out,0}).xy();
+            const float foam=drive*(lane ? .74f*std::exp(-age/3.6f) : .88f*std::exp(-age/12))*smooth(1,.6f,u);
+            for (float side : {-1.f,-.6f,0.f,.6f,1.f})
+                corner(middle+then.y.xy()*(side*half),.05f,std::abs(side)==1 ? 0.f : foam,-.75f);
+            if (i) join(std::uint32_t(world.mesh.vertices.size())-10,5);
+        }
     }
-}
-
-// Trace the stern at earlier points on the crossing so the wake bends through turns.
-void wake(Geo world, Frame route, V3 center, V2 radii, double sailing, double period,
-          float length, double time, int detail, float distance) {
-    const float range=detail==0 ? 270.f : 175.f;
-    const float proximity=smooth(range,range*.62f,distance);
-    const float swell=std::sin(phase(time,3.8));
-    const float stern=-length*.5f;
-    Geo level=world.local(route);
-    const double lifetime=length*.85/5;
-    double age=lifetime;
-    float drive=0;
-    Frame middle{}, tip{};
-    if (proximity>0) {
-        const V2 arm=(route.origin-center).xy();
-        const float speed=len(V2{-radii.x*arm.y/radii.y,radii.y*arm.x/radii.x})*Tau/float(period);
-        drive=proximity*sat(speed/8.f);
-        age=length*.85/std::max(5.f,speed);
-        middle=circuit(center,radii,sailing-age*.365,period,0);
-        tip=circuit(center,radii,sailing-age,period,0);
-    }
+    // Her stem parts the water, which stands up against the plates and rolls over.
+    constexpr float stations[][3]={{.485f,.15f,.35f},{.45f,.9f,.8f},{.39f,1.8f,.9f},{.32f,2.7f,.62f},{.24f,3.5f,.34f},{.13f,3.8f,.08f}}; // Along her, half her width there, and height.
     for (float side : {-1.f,1.f}) {
-        const V3 a{-length*.43f,side*3.4f,.075f}, b{-length*.81f,side*(5.4f+swell*.25f),.06f};
-        const V3 c{-length*1.35f,side*8.7f,.04f};
-        const V3 width{0,.68f,0};
-        if (proximity==0) {
-            level.quad(a+width*.3f,b+width,b-width,a-width*.3f,Mat(0x8ca3ae,.48f));
-            level.tri(b-width,b+width,c,Mat(0x566f7f,.46f));
-            continue;
-        }
-        const V3 start=lerp(route.point(a),route.point({stern+.35f,side*3.34f,.095f}),proximity);
-        const V3 peak=lerp(route.point(b),middle.point({stern,side*(4.6f+drive+.26f*swell),.06f}),proximity);
-        const V3 end=lerp(route.point(c),tip.point({stern,side*(6.3f+3*drive),.028f}),proximity);
-        const V3 beam=lerp(route.y,middle.y,proximity)*(.68f+.57f*drive);
-        const V3 roll=peak+Up*(drive*(.16f+.045f*side*swell));
-        for (float flank : {-1.f,1.f}) {
-            const V3 outer=start+route.vector(width)*(flank*(.3f+.41f*drive));
-            const V3 shoulder=peak+beam*flank;
-            const bool outside=flank==side;
-            const Mat m{mixColor(0x8ca3ae,outside ? 0x57818e : 0xabc5c8,proximity),
-                        lerp(.48f,outside ? .18f : .45f,proximity)};
-            if (flank>0) {
-                world.quad(start,outer,shoulder,roll,m);
-                world.tri(roll,shoulder,end,Mat{0x566f7f,.46f});
-            } else {
-                world.quad(outer,start,roll,shoulder,m);
-                world.tri(shoulder,roll,end,Mat{0x566f7f,.46f});
-            }
-        }
-        const bool fine=distance<range*.64f;
-        bowWash(level,-stern,side,drive,proximity,time,fine ? (detail==0 ? 6 : 3) : 0);
-        if (!fine) continue;
-
-        // Detached foam and small slick facets travel aft and taper away.
-        const int count=detail==0 ? 7 : 4;
-        for (int i=0;i<count;++i) {
-            const double cycle=time/lifetime+i/double(count)+side*.13;
-            const float u=static_cast<float>((cycle-std::floor(cycle))*lifetime/age);
-            if (u>=1) continue;
-            const V3 p=lerp(lerp(start,peak,u),lerp(peak,end,u),u);
-            const float scale=drive*4*u*(1-u);
-            const V3 across=lerp(route.y,tip.y,u);
-            const V3 patch{p.xy()+across.xy()*(side*(i%2 ? 1.82f : -1.61f)),.032f};
-            const V3 along=lerp(route.x,tip.x,u)*(scale*(.55f+.28f*(i%3)));
-            const V3 shard=across*(.21f*scale)-Up*(.055f*scale);
-            world.tri(patch-along,patch-shard,patch+along,
-                      i%3 ? Mat{0x9db7ba,.43f} : Mat{0x5a8492,.12f});
+        bool joined=false;
+        for (const auto& [along,beam,height] : stations) {
+            const auto place=[&](float y) {return route.point({along*length,side*y,0}).xy();};
+            const float roll=1+.14f*std::sin(phase(sailing,1.37)+9*along+side),wide=.7f+3.2f*(.485f-along)*2;
+            corner(place(beam-.1f),height*drive*.7f*roll,.9f*drive,.7f);
+            corner(place(beam+.4f*wide),height*drive*roll,.85f*drive,.7f);
+            corner(place(beam+wide),.03f,.1f*drive,.7f);
+            if (joined) join(std::uint32_t(world.mesh.vertices.size())-6,3);
+            joined=true;
         }
     }
 }
 
-void ferry(Geo world, V3 focus, V3 center, V2 radii, double sailing, double period,
-           double time, int detail, int size, RGB color, std::string_view name, float daylight) {
+void ferry(Geo world, const City& city, const Sea& sea, V3 focus, int size, double time, int detail, float daylight) {
+    const auto& [center,radii,lead,period,color,name]=Services[size];
+    const double sailing=time+lead;
+    time+=size;
     Frame route=circuit(center,radii,sailing,period,0);
     float distance=len(route.origin-focus);
     if (distance>3100) return;
-    constexpr float Lengths[]{28,38,46};
     float wave=std::sin(phase(time,4.3));
-    Geo level=world.local(route);
-    Geo g=level.local({0,0,.095f*wave},0,.009f*std::sin(phase(time,5.7)),.019f*wave);
+    const Swell swell=distance<235 ? sea.at(route.origin.xy()) : Swell{};
+    Geo g=world.local(route).local({0,0,.095f*wave+.6f*swell.z*smooth(235,150,distance)},0,.009f*std::sin(phase(time,5.7)),.019f*wave);
     const int step=std::max(detail,distance<110 ? 0 : distance<(detail==0 ? 560 : 360) ? 1 : 2);
     ferryBoat(g,size,color,name,daylight,step);
     // The radar turns above the bridge.
@@ -337,13 +282,51 @@ void ferry(Geo world, V3 focus, V3 center, V2 radii, double sailing, double peri
     lens(mast,{0,0,.25f},.25f,lit(0xfff1ce,5));
     if (step<2) mast.box({.12f,0,-1.1f},{.28f,3.1f,.22f},{0xd8d7cb,.47f},phase(time,2.6));
     if (distance<900 && detail<2)
-        wake(world,route,center,radii,sailing,period,Lengths[size],time,detail,distance);
+        wake(world,city,sea,focus,size,sailing,detail,daylight);
 }
 
-void buoy(Geo world, V3 focus, V2 p, float side, double time) {
-    if (len2(p-focus.xy())>1250*1250) return;
+// The sea washes around whatever stands on its bed and leaves a soft collar of foam, in calm water hardly any.
+void collars(Geo world, const City& city, const Sea& sea, V3 focus, float daylight) {
+    constexpr float reach=150;
+    if (seaChart().at(focus.xy()).shore<-reach) return;
+    const V3 light=airLight(city,{focus.xy(),500},daylight);
+    const int column=cellCoord(focus.x),row=cellCoord(focus.y);
+    for (int y=row-1;y<=row+1;++y) for (int x=column-1;x<=column+1;++x) {
+        const auto cell=city.cells.find(cellKey(x,y));
+        if (cell==city.cells.end()) continue;
+        for (const Footprint& f:cell->second.fixtures) {
+            const V2 middle=f.base.xy();
+            const float far=len(middle-focus.xy());
+            // Boats and pontoons reach one metre down and ride the waves. Their boxes are wider than a bow, foam would show that.
+            if (far>reach || f.base.z>-1.05f || f.base.z+f.height<1.2f || seaChart().at(middle).shore<1 || waterLevel(middle)!=0) continue;
+            const V2 out=dir(f.yaw),side=right(out);
+            const auto first=std::uint32_t(world.mesh.vertices.size());
+            const float open=seaChart().at(middle).open,shown=smooth(reach,.7f*reach,far)*lerp(.10f,1.f,sat(2*open));
+            for (int i=0;i<=12;++i) {
+                // Three points round each corner, with the first one again at the end.
+                const V2 q=dir(radians(15+30.f*float(i%12)));
+                const V2 corner=out*(std::copysign(.5f*f.size.x,q.x))+side*(std::copysign(.5f*f.size.y,q.y)),away=out*q.x+side*q.y;
+                const Swell swell=sea.at(middle+corner+away*.5f);
+                const float wide=lerp(.5f,1.1f,sat(2*open))+sat(.5f+1.1f*swell.velocity.z)+.35f*std::sin(5.1f*float(i%12)+middle.x);
+                for (const float edge:{-.05f,.45f,1.f}) {
+                    const V2 p=middle+corner+away*(wide*edge),grain=p/3.1f,near=focus.xy()/3.1f;
+                    world.mesh.vertices.push_back({{p,swell.z+.05f+.0009f*far},Up,{grain.x-std::round(near.x),grain.y-std::round(near.y)},
+                        torn(light*.70f,.62f,-.42f,shown*(edge==1 ? 0.f : edge>0 ? .5f : .8f))});
+                }
+                if (i) for (std::uint32_t k=0;k<2;++k) {
+                    const std::uint32_t a=first+std::uint32_t(3*i-3)+k,b=a+3;
+                    world.mesh.indices.insert(world.mesh.indices.end(),{a,b+1,a+1,a,b,b+1});
+                }
+            }
+        }
+    }
+}
+
+void buoy(Geo world, const Sea& sea, V3 focus, V2 p, float side, double time) {
+    const float far=len(p-focus.xy());
+    if (far>1250) return;
     float swell=std::sin(phase(time+side*.3,3.1));
-    Geo g=world.local({p,.15f*swell},0,.07f*swell,.05f*std::cos(phase(time,4.1)));
+    Geo g=world.local({p,.05f*swell+(far<235 ? sea.at(p).z*smooth(235,150,far) : 0.f)},0,.07f*swell,.05f*std::cos(phase(time,4.1)));
     Mat enamel{side<0 ? 0x17765fU : 0xab3828U,.38f};
     g.cone({0,0,-.45f},{0,0,.87f},1.24f,.85f,enamel,6);
     g.cone({0,0,.84f},{0,0,3.1f},.55f,.22f,steel(0xb3b9b2),5);
@@ -352,7 +335,21 @@ void buoy(Geo world, V3 focus, V2 p, float side, double time) {
 
 } // namespace
 
-void cityMotion(Mesh& out, const City&, V3 focus, double time, int detail, float daylight) {
+void ferrySolids(V3 near, double time, std::vector<std::pair<Footprint,V3>>& out) {
+    for (int i=0;i<3;++i) {
+        const auto& [center,radii,lead,period,color,name]=Services[i];
+        const auto at=[&](double ahead) {return circuit(center,radii,time+lead+ahead,period,0);};
+        const Frame route=at(0);
+        if (len2(route.origin-near)>150*150) continue;
+        const V3 velocity=(at(.05).origin-at(-.05).origin)/.1f;
+        // Her sides run straight for three quarters of her length and then close to the stem.
+        for (V3 part : {V3{-.125f,.75f,7.4f},V3{.33f,.16f,5.2f},V3{.45f,.09f,2.2f}})
+            out.push_back({{route.point({part.x*Lengths[i],0,-1.5f}),{part.y*Lengths[i],part.z},heading(route.x.xy()),9},velocity});
+    }
+    dock::launchSolids(near,time,out);
+}
+
+void cityMotion(Mesh& out, const City& city, const Sea& sea, V3 focus, double time, int detail, float daylight) {
     Geo world{out};
     commuter(world,focus,time,detail,daylight);
     courier(world,circuit({-567,619,67},{108,550},time+6,138,.27f),focus,time,detail);
@@ -367,13 +364,11 @@ void cityMotion(Mesh& out, const City&, V3 focus, double time, int detail, float
     for (double offset : {13.,29.,62.})
         skycar(world,circuit({-548,531,104},{107,634},time+offset,89,.36f),focus,detail,0xff633e);
 
-    // Keep each service clear of the bridge piers and the island shoreline.
-    ferry(world,focus,{-580,1090,0},{126,84},time+34,132,time,detail,0,0x245463,"SANDPIPER",daylight);
-    ferry(world,focus,{0,75,0},{550,355},time+95,427,time+1,detail,1,0x923a2d,"CORMORANT",daylight);
-    ferry(world,focus,{110,2200,0},{825,242},time+301,650,time+2,detail,2,0x233c56,"GREAT HERON",daylight);
+    collars(world,city,sea,focus,daylight);
+    for (int i=0;i<3;++i) ferry(world,city,sea,focus,i,time,detail,daylight);
     for (float side : {-1.f,1.f}) {
-        buoy(world,focus,{-580+136*side,1210},side,time);
-        buoy(world,focus,{-580+136*side,1620},side,time+1.5);
+        buoy(world,sea,focus,{-580+136*side,1210},side,time);
+        buoy(world,sea,focus,{-580+136*side,1620},side,time+1.5);
     }
 }
 

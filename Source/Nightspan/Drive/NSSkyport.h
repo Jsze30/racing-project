@@ -101,7 +101,10 @@ inline constexpr std::array<Board,10> Boards{{
 }};
 
 // Aircraft face +X with the origin on the paving between the main wheels.
-enum class Craft : std::uint8_t { Manta, Lance, Swift, Drover, F22, F15, F16, F35, Scythe, Nacre, Sundog };
+enum class Craft : std::uint8_t { Manta, Lance, Swift, Drover, F22, F15, F16, F35, Scythe, Nacre, Sundog,
+    A10, SR71, B2, Mustang, Corsair, Extra, Beaver, Jumbo, Concorde, Hercules,
+    Shrike, Jester, Cumulus, Umbra, Petrel, Harrow, Solace, Wisp, Corona };
+enum class Engine : std::uint8_t { Jet, Fan, Piston, Turboprop, Ion }; // A jet has an afterburner, a fan has none.
 struct Airframe {
     float nose,tail,halfSpan,height;
     V3 door; // Sill of the forward left entry, where a jet bridge meets the hull.
@@ -109,25 +112,62 @@ struct Airframe {
     std::string_view name{};
     float rotate=0,top=0,thrust=0,rollRate=0; // Rotation, level speed, static acceleration and roll rate in degrees/s.
     bool original=false;
+    std::string_view kind{}; // On the menu.
+    Engine engine=Engine::Jet;
+    float pull=9,agility=1; // Load limit in g, and how quickly roll and pitch build next to a fighter.
+    float stance=0;         // Nose up on a tail wheel, degrees.
+    bool hover=false,floats=false; // Lands upright on its lift, or on open water.
 };
-inline constexpr std::array<Airframe,11> Airframes{{
+inline constexpr std::array<Airframe,30> Airframes{{
     {27,19,34,12.5f,{17.5f,-6.f,4.1f}},
     {34,28,13.5f,11.f,{22.f,-1.75f,4.3f}},
     {11.5f,10.5f,14,7.5f,{6.5f,-1.5f,1.4f}},
     {28,28,30,17,{20.f,-2.9f,2.6f}},
-    {11.4f,7.5f,6.8f,5.1f,{},"F-22 Raptor",71,385,21.f,270},
-    {11.9f,7.54f,6.5f,5.6f,{},"F-15 Eagle",75,413,20.f,235},
-    {9.5f,5.56f,4.98f,4.9f,{},"F-16 Fighting Falcon",65,350,18.7f,320},
-    {9.4f,6.3f,5.35f,4.38f,{},"F-35A Lightning II",73,325,17.8f,225},
-    {10.1f,6.5f,7.9f,3.9f,{},"Scythe",68,398,20.4f,340,true},
-    {7.4f,5.4f,9.4f,4.8f,{},"Nacre",55,292,16.9f,190,true},
-    {8.65f,6.15f,6.4f,4.5f,{},"Sundog",81,440,23.5f,255,true}
+    {11.4f,7.5f,6.8f,5.1f,{},"F-22 Raptor",71,385,21.f,270,false,"Stealth fighter",Engine::Jet},
+    {11.9f,7.54f,6.5f,5.6f,{},"F-15 Eagle",75,413,20.f,235,false,"Fighter",Engine::Jet},
+    {9.5f,5.56f,4.98f,4.9f,{},"F-16 Fighting Falcon",65,350,18.7f,320,false,"Fighter",Engine::Jet},
+    {9.4f,6.3f,5.35f,4.38f,{},"F-35A Lightning II",73,325,17.8f,225,false,"Stealth fighter",Engine::Jet},
+    {10.1f,6.5f,7.9f,3.9f,{},"Scythe",68,398,20.4f,340,true,"Fighter",Engine::Ion},
+    {7.4f,5.4f,9.4f,4.8f,{},"Nacre",55,292,16.9f,190,true,"Flying wing",Engine::Ion},
+    {8.65f,6.15f,6.4f,4.5f,{},"Sundog",81,440,23.5f,255,true,"Interceptor",Engine::Ion},
+    {8.3f,8.05f,8.8f,4.65f,{},"A-10 Thunderbolt II",56,215,13.5f,165,false,"Attack jet",Engine::Fan,8,0.95f},
+    {22.9f,9.9f,8.47f,5.65f,{},"SR-71 Blackbird",88,560,24,110,false,"Spy plane",Engine::Jet,5.5f,0.7f},
+    {10.8f,10.23f,26.2f,5.1f,{},"B-2 Spirit",62,270,11.5f,95,false,"Stealth bomber",Engine::Fan,4.5f,0.65f},
+    {2.74f,7.09f,5.64f,3.67f,{},"P-51D Mustang",42,195,14,190,false,"Warbird",Engine::Piston,8.5f,0.95f,12},
+    {2.33f,7.95f,6.25f,4.67f,{},"F4U Corsair",40,190,15,205,false,"Warbird",Engine::Piston,8,0.95f,12.6f},
+    {1.72f,4.97f,3.75f,2.57f,{},"Extra 330SC",30,118,17,420,false,"Stunt plane",Engine::Piston,10,1.4f,11},
+    {4.3f,5.86f,7.32f,4.2f,{},"DHC-2 Beaver",24,72,8,100,false,"Bush plane",Engine::Piston,4.5f,0.85f,0,false,true},
+    {33.35f,37.25f,32.4f,19.5f,{},"747-400",72,265,11,60,false,"Airliner",Engine::Fan,4,0.5f},
+    {38.5f,23.4f,12.8f,12.3f,{},"Concorde",82,440,17,95,false,"Supersonic airliner",Engine::Jet,4.5f,0.6f},
+    {13.1f,16.7f,20.35f,11.7f,{},"C-130 Hercules",48,175,11,75,false,"Cargo plane",Engine::Turboprop,4,0.55f},
+    {5.62f,4.38f,5.42f,3.4f,{},"Shrike",45,225,17,260,true,"Warbird",Engine::Piston,8.5f,1.05f},
+    {2.02f,4.09f,3.4f,2.39f,{},"Jester",26,105,16,460,true,"Stunt plane",Engine::Ion,10,1.5f,10},
+    {26,21.8f,38.1f,14.1f,{},"Cumulus",58,240,12,62,true,"Cargo plane",Engine::Ion,4,0.5f},
+    {17.45f,11,6.6f,4.9f,{},"Umbra",85,640,28,150,true,"Hypersonic plane",Engine::Jet,6.5f,0.75f},
+    {7,7.75f,9.5f,5.12f,{},"Petrel",32,120,11,130,true,"Flying boat",Engine::Turboprop,5.5f,0.9f,0,false,true},
+    {8.55f,8.02f,7.8f,5.02f,{},"Harrow",45,190,15,150,true,"Gunship",Engine::Fan,6.5f,0.85f,0,true},
+    {17.6f,8.3f,8.42f,6.15f,{},"Solace",56,360,15,150,true,"Private jet",Engine::Fan,6.5f,0.8f},
+    {4.2f,3.4f,3.52f,2.21f,{},"Wisp",48,320,26,400,true,"Racer",Engine::Ion,10,1.35f},
+    {5,4.42f,5,6.21f,{},"Corona",40,300,20,300,true,"Ring wing",Engine::Ion,9,1.2f,0,true}
 }};
 constexpr const Airframe& airframe(Craft craft) {return Airframes[std::size_t(craft)];}
-inline constexpr int PlaneCount=int(Airframes.size())-int(Craft::F22);
-constexpr Craft planeAt(int index) {return Craft(int(Craft::F22)+index);}
 constexpr bool flyable(Craft craft) {return craft>=Craft::F22;}
+// The player's fleet in the order of the menu, one class after the other.
+inline constexpr int PlaneCount=int(Airframes.size())-int(Craft::F22);
+inline constexpr std::array<Craft,PlaneCount> Fleet{
+    Craft::F22,Craft::F35,Craft::F15,Craft::F16,Craft::Scythe,Craft::Sundog,Craft::A10,Craft::Harrow,
+    Craft::B2,Craft::Nacre,Craft::SR71,Craft::Umbra,Craft::Mustang,Craft::Corsair,Craft::Shrike,Craft::Extra,Craft::Jester,
+    Craft::Wisp,Craft::Corona,Craft::Beaver,Craft::Petrel,Craft::Solace,Craft::Concorde,Craft::Jumbo,Craft::Hercules,Craft::Cumulus
+};
+constexpr Craft planeAt(int index) {return Fleet[std::size_t(index)];}
+constexpr int planeIndex(Craft craft) {
+    for (int i=0;i<PlaneCount;++i) if (Fleet[std::size_t(i)]==craft) return i;
+    return 0;
+}
 inline constexpr V3 ShowFloor{Hangars[2].center,Shelf};
+// Every plane of the player starts here. The apron from x 1400 to 1500 stays clear of the airport's own.
+// Ten degrees off west leads past the hangars and along runway 3, so whoever just holds the gas meets nothing.
+inline constexpr CraftPad PlanePad{placed(1450,4262,Shelf),radians(170)};
 // Light sources just under the two suspended fittings, relative to the display floor.
 inline constexpr V3 HangarKey{-8,15,26.6f}, HangarFill{8,-16.5f,26.6f};
 
@@ -136,23 +176,6 @@ inline float hangarDepth(V3 p,float margin=0) {
     constexpr V2 half=Hangars[2].half;
     const float inset=std::min(half.x-std::abs(local.x),half.y-std::abs(local.y))+margin;
     return inset>0 && local.z<archAt(local.x) ? inset : 0.f;
-}
-
-// Allow the longest tail to clear the door before applying full thrust.
-inline constexpr float HangarExit=ShowFloor.y+Hangars[2].half.y+9.f;
-
-constexpr bool taxiing(V2 p) {
-    constexpr V2 half=Hangars[2].half;
-    return p.y>=ShowFloor.y-half.y && p.y<HangarExit && p.x>=ShowFloor.x-half.x && p.x<=ShowFloor.x+half.x;
-}
-
-constexpr bool onDeparture(V2 p) {
-    constexpr float half=LinkHalf-3.f; // Keep the main wheels on the pavement.
-    return p.y>=ShowFloor.y && p.y<=Runways[2].a.y && p.x>ShowFloor.x-half && p.x<ShowFloor.x+half;
-}
-
-inline bool returningToHangar(V2 p,float yaw) {
-    return (taxiing(p) || onDeparture(p)) && std::sin(yaw)<-.5f;
 }
 
 // Planes park nose north on the south side of the terminal. Those that fly leave their stand empty while they are away.
