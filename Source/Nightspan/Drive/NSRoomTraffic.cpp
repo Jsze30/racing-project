@@ -11,6 +11,8 @@ using Share=Room::Street;
 using Density=Traffic::Density;
 
 constexpr double CarsInterval=1./15, HitInterval=1./60, ViewInterval=.1, WreckInterval=1./30, DentsInterval=.2;
+constexpr double StreetAge=1.5;
+constexpr float HitRange=25.f;
 constexpr float Reach=620.f;      // Cars grow out of the distance at 540 m.
 constexpr std::size_t Budget=760; // Bytes in one message, for 11 KB a second at most.
 constexpr double Lap=655.36;      // As in NSTraffic.cpp.
@@ -137,9 +139,10 @@ void write(Writer& out,const Damage& d) {
 
 Damage readDamage(Reader& in,const City& city) {
     Damage d;
-    const int count=in.get<std::uint8_t>()-16;
-    if (count<0) return d;
-    if (count>int(d.dents.size())) {in.good=false;return d;}
+    const int code=in.get<std::uint8_t>();
+    if (!code) return d;
+    const int count=code-16;
+    if (count<0 || count>int(d.dents.size())) {in.good=false;return d;}
     d.revision=1;
     for (int i=0;i<count;++i) {
         auto& dent=d.dents[i];
@@ -289,7 +292,9 @@ void sendWrecks(Game& game) {
         return race.event && r.here && !r.remote() && room.event.lead==room.self ? &r.car.damage : nullptr;
     };
     const double since=room.time-room.wrecked;
-    if (since<DentsInterval) return;
+    // A quick second crash must not hide the repair between two fires.
+    const bool repaired=room.wrecks[room.self] && !game.player.damage.revision;
+    if (since<DentsInterval && !repaired) return;
     // Now and then all of it goes out again, for whoever has just joined.
     const bool all=since>8;
     std::uint8_t count=0;
@@ -320,7 +325,9 @@ void hearWrecks(Game& game,int seat,Reader& in,int count) {
         if (!in.good) return;
         if (entrant==room.self || (entrant!=seat && (!race.event || seat!=room.event.lead))) continue;
         auto& r=race.rivals[room.slot(entrant)];
-        if (!r.here || !r.remote() || (r.driver==Race::Rival::Driver::Friend)!=(entrant==seat)) continue;
+        if (!r.remote() || (r.driver==Race::Rival::Driver::Friend)!=(entrant==seat)) continue;
+        // A friend's reliable repair may arrive before their next visible pose.
+        if (!r.here && (entrant!=seat || told.revision)) continue;
         r.car.damage.follow(told,spec(r.car.model),r.car.body(),r.car.velocity);
     }
 }
@@ -336,6 +343,7 @@ void sendDents(Game& game,int seat) {
     out.put(room.guest() ? room.street[0].round : to.round);
     const auto empty=out.bytes.size();
     for (const TrafficCar& c:game.traffic.cars) {
+        if (room.guest() && c.link.driver!=room.self) continue;
         const auto told=std::find_if(to.told.begin(),to.told.end(),[&](const auto& t) {return t.id==c.id;});
         if (told==to.told.end() || told->dents==c.damage.revision || out.bytes.size()>8000 || c.link.driver==seat) continue;
         // Once the bumpers have parted, or while they grind on.
@@ -380,7 +388,7 @@ void sendView(Game& game) {
 // May this guest have run into the car? Whoever hit it last drives it.
 bool believable(Game& game,int seat,const TrafficCar& state,double struck) {
     const TrafficCar* c=find(game.traffic,state.id);
-    if (!c || state.hold>=0 || len2(state.p-c->p)>25.f*25.f || len2(state.p-game.room.seen[seat].p)>Reach*Reach) return false;
+    if (!c || state.hold>=0 || len2(state.p-c->p)>HitRange*HitRange || len2(state.p-game.room.seen[seat].p)>Reach*Reach) return false;
     return c->link.driver==seat || struck>c->link.struck+.1;
 }
 
@@ -392,7 +400,7 @@ void hearStreet(Game& game,int seat,Reader& in) {
     Share& from=room.street[seat];
     const double stamp=in.get<double>();
     const std::uint8_t round=in.get<std::uint8_t>();
-    if (!in.good || stamp>room.time+.5 || stamp<room.time-1.5) return;
+    if (!in.good || stamp>room.time+.5 || stamp<room.time-StreetAge) return;
     if (room.guest()) {
         if (round!=from.round) return; // From before this street was emptied.
         if (in.get<std::uint8_t>()) std::erase_if(traffic.cars,[&](const TrafficCar& c) {return c.id>0 && c.link.time<stamp;});
@@ -442,7 +450,14 @@ void hearDents(Game& game,int seat,Reader& in) {
         TrafficCar* c=find(game.traffic,state.id);
         if (!room.guest()) {
             // Only for a car they drive, or did a moment ago.
-            if (!c || len2(state.p-c->p)>25.f*25.f || (c->link.driver!=seat && c->link.struck>stamp)) continue;
+            if (!c || len2(state.p-c->p)>HitRange*HitRange || (c->link.driver!=seat && c->link.struck>stamp)) continue;
+            if (damage.heat>0 || damage.exploded() || c->damage.heat>0 || c->damage.exploded()) {
+                const auto& seen=room.seen[seat];
+                if (state.link.driver!=seat || state.hold>=0 || round!=room.street[seat].round || game.apart(seat) ||
+                    stamp<room.time-StreetAge || seen.time<0 || seen.time<room.time-StreetAge || room.ping[seat]==Room::Silent) continue;
+                // Damage can arrive before the skid that hands this car to the guest.
+                if (c->link.driver!=seat && (c->link.driver!=0 || damage.exploded() || len2(c->p-seen.p)>HitRange*HitRange)) continue;
+            }
         } else if (c && c->link.driver==room.self) continue;
         if (!c) {
             game.traffic.hear(*game.city,state,stamp);

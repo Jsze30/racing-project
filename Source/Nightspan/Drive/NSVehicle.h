@@ -118,6 +118,9 @@ struct Controls {
     bool stick=false; // Steer is the plain way of a transmitter's stick.
     bool pad=false,pressed=false; // Steer is the way of a controller's stick, and the thumb on it presses it.
     float pitch=0,rudder=0; // Positive to pull up or lean back on a bike. Positive rudder yaws right.
+    bool gasTrigger=false,gasStick=false; // Live analog gas sources, including a real sample at rest.
+    bool burnout=false; // Both pedals held together near a stop, before release smoothing.
+    float launch=0; // Brief 0..1 request from a quick analog stroke.
 };
 struct Wheel {
     float spin=0,omega=0,travel=0,load=0,slip=0,slide=0,steer=0;
@@ -132,13 +135,14 @@ struct Damage {
     std::array<Dent,12> dents{};
     // What one crash throws about: sparks, dust and shards. They come to rest on the road and lie there for a while.
     struct Burst {
-        static constexpr float Life=32.f;
+        static constexpr float Life=32.f, ExplosionLife=1.6f;
         V3 at{},velocity{}; // World axes. Where the two met, and the car's speed right after.
         V2 out{},slope{};   // Unit, away from what it hit, and the grade of the road.
         float ground=0,force=0,age=Life; // Force is the speed lost, m/s.
         std::uint32_t seed=0;
         bool head=false,stop=false,window=false; // Whose glass is on the road.
         bool radiator=false; // It boils dry in Life seconds.
+        bool explosion=false;
     };
     std::array<Burst,4> bursts{};
     // Contact bursts can span many fixed steps and several solver passes.
@@ -151,6 +155,19 @@ struct Damage {
     std::array<float,4> wheel{}; // Alignment damage, normalized per corner.
     float powerLoss=0; // Fraction of usable drive torque lost.
     float heat=0, heatEnd=1; // Smoke grows into fire at the damaged end.
+    static constexpr float FireHeat=.7f;
+    static constexpr std::uint16_t FireTicks=std::uint16_t(10.f/FixedDt+.5f);
+    std::uint16_t fireTicks=0;
+    bool exploded() const { return powerLoss==1.f; } // An impact alone costs at most .9.
+    bool onFire() const { return heat>=FireHeat && !exploded(); }
+    bool stalled() const { return heat>=.82f || exploded(); }
+    void ignite(float end);
+    void explode(const Spec& s,const Frame& body,V3 velocity);
+    void restoreDrive() {
+        wheel={};
+        powerLoss=heat=0;
+        fireTicks=0;
+    }
     static constexpr float WindowDepth=.105f; // Side and rear glass crumbles over a dent this deep.
     static float darkness(float crush) { return smooth(.038f,.085f,crush); } // Of a lamp bent this far.
     float crush(V2 p) const {
@@ -210,7 +227,10 @@ struct Damage {
         const auto lying=bursts;
         *this={};
         bursts=lying; // Keep shards at the impact, but stop steam at the restored radiator.
-        for (auto& burst:bursts) burst.radiator=false;
+        for (auto& burst:bursts) {
+            if (burst.explosion) burst={};
+            else burst.radiator=false;
+        }
     }
 };
 // Whoever rides a motorcycle, once it has thrown them off. In the saddle it carries them.
@@ -272,6 +292,7 @@ struct Vehicle {
     // The ground datum stays on the selected deck while the body moves freely above it.
     float freeTime=-1,restTime=0;
     bool tumbling=false;
+    bool aimedJump=false; // A powered transfer has to reach a fixed stretch of motorway.
     V3 angularMomentum{};
     Rider rider{}; // A motorcycle that tumbles or falls into the water has lost them.
     bool freeMotion() const {return freeTime>=0;}
@@ -298,6 +319,7 @@ V3 spinOf(const Vehicle& v); // Angular velocity in world axes.
 void turnBody(Frame& b,V3 delta); // Rotate by a small vector of radians in world axes.
 void storeAxes(Vehicle& v,const Frame& b,V3 omega);
 void startTumble(Vehicle& v);
+constexpr float JumpGravity=2.4f*Gravity; // Cars and bikes after takeoff, before the wheels carry any load.
 void beginFlight(Vehicle& v,const Vehicle& previous,const City& city);
 void advanceFlight(Vehicle& v,const City& city,const Controls& controls,float dt);
 Vehicle spawnVehicle(Model model,const Spawn& where);
@@ -408,12 +430,13 @@ struct Sight {
 struct Traffic {
     static constexpr int Capacity=64; // Around one person.
     static constexpr int Crowd=4*Capacity; // Around everyone in a room.
+    static constexpr double Forgotten=2.5; // Seconds without a host update before a guest drops a street car.
     // Street cars come and go beyond the horizon and grow out of it. Any nearer, only where nobody looks.
     static constexpr float Horizon=540.f;
     static float scale(float distance) {return smooth(Horizon,Horizon-100,distance);}
     static bool around(const Vehicle& person,V3 p) {return len2(p-person.p)<=840.f*840.f;} // Farther away they are taken out.
     Sight sight{};
-    void resolveContacts(const City& city,Vehicle& player,V3 previous,float dt,Race* grid=nullptr);
+    void resolveContacts(const City& city,Vehicle& player,V3 previous,float dt,Race* grid=nullptr,bool allowLocalSpread=true);
     std::vector<TrafficCar> cars;
     std::vector<Breakage> broken;
     std::vector<std::pair<Footprint,V3>> movers; // Solid parts of aircraft beside the player and their velocities.
@@ -438,9 +461,9 @@ struct Traffic {
     float decisionClock=0;
     const Course* fenced=nullptr; // The course whose barricades stand.
     bool populateNearby=false; // A camera cut shows a new street, so cars may stand anywhere in it.
-    void tick(const City& city,Vehicle& player,double time,float dt,int limit,V3 previousPlayer,Race* grid=nullptr);
+    void tick(const City& city,Vehicle& player,double time,float dt,int limit,V3 previousPlayer,Race* grid=nullptr,bool allowLocalSpread=true);
     // The same for a guest, who only drives the cars they ran into.
-    void follow(const City& city,Vehicle& player,double time,float dt,V3 previousPlayer,Race* grid);
+    void follow(const City& city,Vehicle& player,double time,float dt,V3 previousPlayer,Race* grid,bool allowLocalSpread=true);
     void hear(const City& city,TrafficCar state,double stamp); // A car as it was on the Mac that drives it.
     void own(); // Back to driving everything here.
     void clearAt(V3 p,float radius);

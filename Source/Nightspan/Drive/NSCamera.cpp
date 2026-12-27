@@ -555,7 +555,7 @@ float rearOrbit(const Rig& rig, const City& city, const Vehicle& v, V2 from, V2 
 
 // Speed opens the view, and nitro opens it further. Before GO it draws in, so the launch can open it.
 float opening(Rig& rig, const Vehicle& v, float dt) {
-    const float speed = v.onLoop() ? len(v.velocity) : len(v.velocity.xy());
+    const float speed = v.groundSpeed();
     const float pace = smooth(3.f, 47.f, speed) + .45f * smooth(40.f, 95.f, speed) - .5f * rig.brace;
     if (rig.cut) rig.lag.y = pace;
     spring(rig.lag.y, rig.lagRate.y, pace, 12, dt);
@@ -563,7 +563,7 @@ float opening(Rig& rig, const Vehicle& v, float dt) {
 }
 
 // What the ride does to the lens on top of where the boom holds it. It only moves and never turns, so the horizon stays calm.
-void shake(Rig& rig, const Vehicle& v, const City& city, View view, float dt) {
+void shake(Rig& rig, const Vehicle& v, const City& city, View view, bool rear, float dt) {
     const bool aloft = !v.onLoop() && (v.freeMotion() ||
         std::none_of(v.wheels.begin(), v.wheels.end(), [](const Wheel& wheel) { return wheel.contact; }));
     if (rig.cut) {
@@ -588,13 +588,24 @@ void shake(Rig& rig, const Vehicle& v, const City& city, View view, float dt) {
     spring(rig.jolt.y, rig.joltRate.y, 0, 14, dt);
     spring(rig.jolt.z, rig.joltRate.z, 0, 14, dt);
 
-    const float size = .030f * rig.rattle;
     rig.tremble = std::fmod(rig.tremble + dt, 10.f);
-    const auto wave = [&](float hertz, float phase) { return size * std::sin(Tau * hertz * rig.tremble + phase); };
-    V3 shift = rig.jolt + V3{right(dir(rig.lens.yaw)) * (.5f * wave(11.3f, 0) + .3f * wave(17.9f, 1)), 0}
-             + Up * (.6f * wave(13.7f, 2) + .4f * wave(20.9f, 3));
+    const auto wave = [&](float hertz, float phase) { return std::sin(Tau * hertz * rig.tremble + phase); };
+    V3 shift = rig.jolt;
+    if (rig.rattle > 0) {
+        const float side = .5f * wave(11.3f, 0) + .3f * wave(17.9f, 1);
+        const float rise = .6f * wave(13.7f, 2) + .4f * wave(20.9f, 3);
+        shift += V3{right(dir(rig.lens.yaw)) * side, rise} * (.030f * rig.rattle);
+    }
+    // Use filtered speed so steering never starts a shake. Both waves
+    // complete whole cycles in ten seconds and stay below 9 Hz at 30 fps.
+    if (!rear && view != View::Cockpit && v.gear > 0 && !v.onLoop() && !v.rider.off()) {
+        const float road = view == View::Chase ? (1.f - rig.zoom) * (1.f - sat(rig.reveal)) * (1.f - rig.meet)
+                                              : v.freeMotion() ? 0.f : .5f;
+        const float travel = spec(v.model).bike ? .0045f : .006f;
+        shift.z += travel * road * smooth(.035f, .8f, rig.lag.y) * (.65f * wave(5.3f, 0) + .35f * wave(8.1f, 1));
+    }
     // The driver's head sits closer to everything it sees.
-    shift = shift * (view == View::Chase ? 1.f : view == View::Nose ? .6f : .25f);
+    shift = shift * (rear || view == View::Chase ? 1.f : view == View::Nose ? .6f : .25f);
     // Small shakes stay within the room the lens always keeps.
     if (const float far = len(shift); far > contactGap)
         shift = shift * (clearLength(rig, city, rig.lens.p, shift * (1 / far), far, v.p.z, false, nullptr, true) / far);
@@ -718,11 +729,15 @@ void chase(Rig& rig, const Vehicle& v, const City& city, float dt, bool rear) {
     const float meet = rear ? 0.f : rig.meet;
     distance = lerp(distance, (s.bike ? 6.5f : 8.f) + axle + 2.8f * roof, meet);
     const float open = opening(rig, v, dt);
+    // Widen the lens around town without moving the boom. The extra angle
+    // and its slope both reach zero where the high-speed range begins.
+    const float pace = v.gear > 0 ? sat(rig.lag.y) : 0.f;
+    const float early = 14.f * pace * (1.f - pace) * (1.f - pace) * (1.f - air);
     const float trailing=rear ? 2.4f : s.bike ? 2.20f : 2.05f-.2f*sat(rig.lag.y);
     const float rise = lerp(lerp(trailing + 1.9f * roof, .8f * s.height, reveal), 2.7f + 1.9f * roof, meet);
     const float down = lerp(lerp((rear ? (s.bike ? 14.f : 11.f) : (s.bike ? 13.f : 8.f)) + 4.f * roof, 1.f, reveal), 7.5f, meet);
     const float pitch = -radians(down) + (rear ? 0.f : rig.tilt);
-    const float fov = rear ? 60.f : lerp(lerp(55.f + open, 40.f, reveal), 48.f, meet);
+    const float fov = rear ? 60.f : lerp(lerp(55.f + open + early, 40.f, reveal), 48.f, meet);
     if (v.onLoop()) {
         // Curvature starts abruptly at the joins. Ease the boom into the
         // turn so its tip doesn't dive as the front wheels start to climb.
@@ -1124,10 +1139,57 @@ void showcase(Rig& rig, const Vehicle& v, const City& city, const Controls& inpu
     if (!photo) frameGarage(rig.lens, v, rig.zoom, rig.headroom, bay);
 }
 
+// The low-detail model keeps the swept tips, fins and split noses. Keep just
+// its positions across orbits and paint changes, with the gear down.
+std::span<const V3> hangarPoints(skyport::Craft craft) {
+    static thread_local std::array<std::vector<V3>, skyport::Airframes.size()> shapes;
+    auto& points = shapes[std::size_t(craft)];
+    if (points.empty()) {
+        const Aircraft jet = aircraft(craft, 0, 2);
+        std::size_t count = jet.body.vertices.size();
+        for (const auto& leg : jet.legs) count += leg.mesh.vertices.size();
+        points.reserve(count);
+        for (const auto& vertex : jet.body.vertices) points.push_back(vertex.p);
+        for (const auto& leg : jet.legs) {
+            const Frame down = legFrame(leg, 0);
+            for (const auto& vertex : leg.mesh.vertices) points.push_back(down.point(vertex.p));
+        }
+    }
+    return points;
+}
+
+Lens frameHangar(skyport::Craft craft, const Frame& body, float yaw, float pitch, float zoom, float aspect) {
+    const auto points = hangarPoints(craft);
+    const V3 camera = V3{1.7f, 0, 2.1f} - pose({}, yaw, pitch).x * 30.f;
+    V2 low{}, high{};
+    for (int pass = 0; pass < 3; ++pass) {
+        const Frame eye = pose(camera, yaw, pitch);
+        low = high = {};
+        for (V3 p : points) {
+            const V3 d = p - camera;
+            const float depth = std::max(.05f, dot(d, eye.x));
+            const V2 projected{dot(d, eye.y) / depth, dot(d, eye.z) / depth};
+            low = {std::min(low.x, projected.x), std::min(low.y, projected.y)};
+            high = {std::max(high.x, projected.x), std::max(high.y, projected.y)};
+        }
+        // At steep angles the pan can move a swept tip vertically. Recenter
+        // once more if needed, then fit the final silhouette on both axes.
+        if (pass == 2 || len2(low + high) < 1.e-7f) break;
+        yaw += .5f * (std::atan(low.x) + std::atan(high.x)) / std::cos(pitch);
+        pitch += .5f * (std::atan(low.y) + std::atan(high.y));
+    }
+    // Zoom out freely, but keep both wingtips inside the pane even at full zoom.
+    const float close = sat((zoom - 1.f) / .6f);
+    const float width = std::max(-low.x, high.x) / (lerp(.86f, .95f, close) * aspect);
+    const float height = std::max(-low.y, high.y) / lerp(.69f, .76f, close);
+    const float fov = degrees(2.f * std::atan(std::max(width, height) / std::min(1.f, zoom)));
+    return {body.point(camera), heading(body.x.xy()) + yaw, pitch, 0, fov};
+}
+
 } // namespace
 
 void Rig::followPlane(const Airfield::Flight& plane, const City& city, const Controls& controls,
-                      Screen screen, View view, float dt) {
+                      Screen screen, View view, float dt, float previewAspect) {
     dt = clamp(dt, 0.f, .05f);
     const bool begin = cut;
     cut = false;
@@ -1152,10 +1214,7 @@ void Rig::followPlane(const Airfield::Flight& plane, const City& city, const Con
             followYaw = wrapAngle(followYaw + damp(0, wrapAngle(orbit - followYaw), 24, dt));
             height = damp(height, tilt, 24, dt);
             zoom = clamp(zoom + (controls.throttle - controls.brake) * dt, .72f, 1.6f);
-            const V3 pivot = body.point({1.7f, 0, 2.1f});
-            const float yaw = .5f * Pi + followYaw;
-            const float fov = degrees(2 * std::atan(std::tan(radians(21)) / zoom));
-            lens = {pivot - pose({}, yaw, -height).x * 30.f, yaw, -height, 0, fov};
+            lens = frameHangar(plane.craft, body, followYaw, -height, zoom, previewAspect);
             return;
         }
         zoom = clamp(zoom + 12.f * (controls.brake - controls.throttle) * dt, radius + 1.f, radius + 42.f);
@@ -1201,7 +1260,7 @@ void Rig::followPlane(const Airfield::Flight& plane, const City& city, const Con
     const bool rear = !photo && controls.lookBack;
     const float pan = rear ? Pi : orbit;
     const float elevation = photo ? tilt : radians(17.f + 2.f * plane.stow) + (rear ? 0.f : tilt);
-    const float distance = photo ? zoom : 12.f + radius + 2.f * rush;
+    const float distance = photo ? zoom : 14.5f + radius + 2.f * rush;
     const V3 pivot = body.point({.5f * (craft.nose - craft.tail), 0, .42f * craft.height});
     Frame sight = mount.compose(pose({}, pan, -elevation));
 
@@ -1307,7 +1366,7 @@ void Rig::update(const Vehicle& v, const City& city, const Controls& controls, S
         if (controls.lookBack || view == View::Chase) chase(*this, v, city, dt, controls.lookBack);
         else if (view == View::Cockpit) cockpit(*this, v, dt);
         else bumper(*this, v, city, dt);
-        shake(*this, v, city, controls.lookBack ? View::Chase : view, dt);
+        shake(*this, v, city, view, controls.lookBack, dt);
     }
     cut = false;
 }

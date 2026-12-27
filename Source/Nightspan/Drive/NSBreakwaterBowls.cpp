@@ -3,53 +3,70 @@
 namespace night {
 
 void parkStripe(Geo g,const StuntPark& park,int detail,V2 a,V2 b,float width,Mat m);
+void parkTurn(Geo g,const StuntPark& park,int detail,V2 from,V2 to,V2 forward,float span,Mat paint,bool joinLoop=false);
+float parkBank(V2 p,V2 center,float radius,float side);
 
 namespace {
 
-constexpr float EntryY=-6, ExitY=EntryY+StuntPark::LaneShift, ReturnY=-68;
-constexpr V2 WestTurn{-186,(ExitY+ReturnY)*.5f}, EastTurn{194,(EntryY+ReturnY)*.5f};
-constexpr float WestRadius=ExitY-WestTurn.y, EastRadius=EntryY-EastTurn.y;
-constexpr float BankRim=20;
-constexpr V2 Bowl{-222,78};
-constexpr float BowlRim=20, BowlOuter=30;
+constexpr float EntryY=-6,ExitY=EntryY+StuntPark::LaneShift,ReturnY=-68;
+constexpr float TerraceY=78,SpineY=44;
+constexpr V2 WestTurn{-186,(ExitY+ReturnY)*.5f},EastTurn{208,(EntryY+ReturnY)*.5f};
+constexpr V2 Bowl{-190,(TerraceY+SpineY)*.5f},EastPocket{226,Bowl.y};
+constexpr float WestRadius=ExitY-WestTurn.y,EastRadius=EntryY-EastTurn.y;
+constexpr float BowlRadius=TerraceY-Bowl.y;
+constexpr V2 West{-1,0},East{1,0};
 
-// The outer bank continues onto both straights, with a flat apron inside.
-// On the east side it fades out before crossing the loop's starting lane.
-float bank(V2 p,V2 center,float radius,float side) {
-    const float along=side*(p.x-center.x);
-    if (along<=-52) return 0;
-    const float offset=len(V2{std::max(0.f,along),p.y-center.y})-radius;
-    return 8.5f*smooth(-52,0,along)*smooth(4,BankRim-1,offset)*smooth(32,BankRim+1,offset);
+// All four avenue lips end 16 m before the edge of the street. A long
+// approach gives the crossing its height without pitching fast cars skyward.
+constexpr Jump Crossing{"Breakwater Crossing",{92,ExitY,0},West,62,20,24,.17f,{},-1};
+constexpr Jump Return{"Breakwater Return",{-104,ReturnY,0},East,74,20,28,.16f,{},-1};
+constexpr Jump Terrace{"Breakwater Terrace",{208,TerraceY,0},West,32,18,22,.255f,{},-1};
+constexpr Jump BowlJump{"Breakwater Bowl",{78,TerraceY,5.5f},West,48,18,20,.145f,{},-1};
+constexpr Jump Spine{"Breakwater Spine",{-99,SpineY,0},East,69,18,24,.16f,{},-1};
+
+float landing(float x,float across) {
+    return 4*smooth(16,42,x)*smooth(128,68,x)*smooth(22,11,std::abs(across));
 }
 
 } // namespace
 
 std::span<const Jump> breakwaterKickers() {
-    static constexpr std::array<Jump,4> kickers{{
-        {"Breakwater Crossing",{92,ExitY,0},{-1,0},32,20,20,.15f,{},-1},
-        {"Breakwater Return",{-92,ReturnY,0},{1,0},32,20,20,.15f,{},-1},
-        {"Breakwater Terrace",{238,Bowl.y,0},{-1,0},32,20,24,.8f,{},-1},
-        {"Breakwater Bowl",{-54,Bowl.y,0},{-1,0},28,18,18,.54f,{},-1}
-    }};
+    static constexpr std::array kickers{Crossing,Return,Terrace,BowlJump,Spine};
     return kickers;
 }
 
 float breakwaterRise(V2 p) {
     if (p.x>0) {
-        if (p.y<0) return bank(p,EastTurn,EastRadius,1)*smooth(-18,-38,p.y);
+        if (p.y<0) {
+            // Leave the approach perfectly level from the gate to the loop.
+            const float turn=parkBank(p,EastTurn,EastRadius,1)*smooth(-16,-38,p.y);
+            return std::max(landing(p.x,p.y-ReturnY),turn);
+        }
 
-        // Two shelves and a long descent to the avenue. The second takeoff
-        // is across the street, on the same axis as the terrace.
-        const float deck=8*smooth(152,128,p.x)+8*smooth(116,90,p.x);
-        return deck*smooth(20,60,p.x)*smooth(32,13,std::abs(p.y-Bowl.y));
+        // The first terrace catches the short jump. A second shelf carries
+        // the next launch over the traffic and straight into the bowl.
+        const float step=4.25f*smooth(176,152,p.x)+(BowlJump.toe.z-4.25f)*smooth(126,94,p.x);
+        const float deck=step*smooth(14,30,p.x)*smooth(24,11,std::abs(p.y-TerraceY));
+
+        // On the way back, balance on the narrow flat top or use either flank.
+        const float across=std::abs(p.y-SpineY);
+        const float ledge=2.8f*smooth(102,136,p.x)*smooth(204,174,p.x)*smooth(14,5,across);
+        const float pocket=parkBank(p,EastPocket,BowlRadius,1)*smooth(74,55,p.y);
+        return std::max({deck,landing(p.x,across),ledge,pocket});
     }
-    if (p.y<=Bowl.y-BowlOuter) return bank(p,WestTurn,WestRadius,-1);
 
-    // The low landing rolls down between the walls into the closed end.
+    const float run=-p.x;
+    const float turn=parkBank(p,WestTurn,WestRadius,-1)*smooth(38,22,p.y);
+    const float crossing=landing(run,p.y-ExitY);
+    if (p.y<=20) return std::max(turn,crossing);
+
+    // A rounded end links the two halves of the bowl. The central spine
+    // falls away before the turn so both lanes can carve the same wall.
     const float radius=len(V2{std::min(0.f,p.x-Bowl.x),p.y-Bowl.y});
-    const float deck=6*smooth(-104,-136,p.x)*smooth(-206,-166,p.x);
-    const float wall=10*smooth(-98,-140,p.x)*smooth(BowlOuter,BowlRim+1,radius);
-    return lerp(deck,wall,smooth(8,BowlRim-1,radius));
+    const float wall=7*smooth(76,148,run)*smooth(18,38,radius)*smooth(49,38,radius)*smooth(20,36,p.y);
+    const float spine=3.4f*smooth(88,122,run)*smooth(190,154,run)*smooth(12,3,std::abs(p.y-Bowl.y));
+    const float shelf=5.5f*smooth(16,42,run)*smooth(151,78,run)*smooth(22,10,std::abs(p.y-TerraceY));
+    return std::max({turn,crossing,wall,spine,shelf});
 }
 
 void breakwaterPaint(Geo g,const StuntPark& park,RGB color,int detail) {
@@ -57,48 +74,41 @@ void breakwaterPaint(Geo g,const StuntPark& park,RGB color,int detail) {
     const Mat teal{color,.51f,0,.54f,Surface::Marking};
     constexpr Mat white{0xe7e7d9,.56f,0,.17f,Surface::Marking};
     auto line=[&](V2 a,V2 b,float width,Mat m) {parkStripe(g,park,detail,a,b,width,m);};
-    auto arc=[&](V2 center,float radius,float start,float sweep,float width,Mat m) {
-        const int steps=int(std::ceil(radius*std::abs(sweep)/2));
-        V2 a=center+dir(start)*radius;
-        for (int i=1;i<=steps;++i) {
-            const V2 b=center+dir(start+sweep*i/steps)*radius;
-            line(a,b,width,m);
-            a=b;
+    auto turn=[&](float x,float from,float to,V2 forward,float span) {
+        parkTurn(g,park,detail,{x,from},{x,to},forward,span,teal);
+    };
+    auto straight=[&](float from,float to,float y,float span) {
+        for (float side:{-1.f,1.f}) line({from,y+side*span},{to,y+side*span},.48f,teal);
+    };
+    // White pairs frame the catch and give a braking reference before each turn.
+    auto receive=[&](const Jump& ramp,float end) {
+        const float span=.5f*ramp.width-.65f;
+        straight(ramp.direction.x*18,end,ramp.toe.y,span);
+        for (float side:{-1.f,1.f}) for (float s:{46.f,50.f,122.f,126.f}) {
+            const float edge=ramp.toe.y+side*span,x=ramp.direction.x*s;
+            line({x,edge-side},{x,edge-side*5},.84f,white);
         }
     };
 
-    // Match the kicker edge paint where the west bend feeds the return.
-    constexpr float guide=10.f-.65f;
+    receive(Crossing,WestTurn.x);
+    turn(WestTurn.x,ExitY,ReturnY,West,9.35f);
+    straight(WestTurn.x,Return.toe.x-6,ReturnY,9.35f);
+    receive(Return,EastTurn.x);
+    parkTurn(g,park,detail,{EastTurn.x,ReturnY},{EastTurn.x,EntryY},East,9.35f,teal,true);
+
+    straight(Terrace.toe.x-Terrace.length,BowlJump.toe.x+6,TerraceY,8.35f);
+    receive(BowlJump,Bowl.x);
+    turn(Bowl.x,TerraceY,SpineY,West,8.35f);
+    straight(Bowl.x,Spine.toe.x-6,SpineY,8.35f);
+    receive(Spine,EastPocket.x);
+    turn(EastPocket.x,SpineY,TerraceY,East,8.35f);
+    straight(EastPocket.x,Terrace.toe.x+6,TerraceY,8.35f);
     for (float side:{-1.f,1.f}) {
-        const float out=ExitY+side*guide,back=ReturnY-side*guide;
-        line({-22,out},{WestTurn.x,out},.48f,teal);
-        arc(WestTurn,WestRadius+side*guide,Pi*.5f,Pi,.48f,teal);
-        line({WestTurn.x,back},{-98,back},.48f,teal);
-        line({22,back},{EastTurn.x,back},.48f,teal);
-        arc(EastTurn,EastRadius+side*guide,-Pi*.5f,Pi*.62f,.48f,teal);
-        for (float x:{66.f,70.f,134.f,138.f}) {
-            line({-x,out-side*2},{-x,out-side*7},.84f,white);
-            line({x,back+side*2},{x,back+side*7},.84f,white);
-        }
-
-        const float rim=WestTurn.y+side*(WestRadius+BankRim);
-        line({WestTurn.x+48,rim},{WestTurn.x,rim},.72f,teal);
-
-        const float edge=Bowl.y+13*side;
-        line({152,edge},{24,edge},.62f,teal);
-        for (float x:{126.f,119.f,88.f,85.f,65.f,62.f,-138.f,-141.f,-161.f,-164.f})
-            line({x,Bowl.y+side*4},{x,Bowl.y+side*(x>0 ? 12 : 8)},.84f,white);
-
-        const float wall=Bowl.y+side*BowlRim;
-        line({-100,wall},{Bowl.x,wall},.72f,teal);
-        for (float x=Bowl.x+8;x<=-104;x+=8)
-            line({x,edge},{x-4,edge},.4f,white);
+        for (float x:{152.f,148.f,98.f,94.f})
+            line({x,TerraceY+side*3},{x,TerraceY+side*7},.84f,white);
+        line({-108,Bowl.y+side*3},{-170,Bowl.y+side*3},.53f,teal);
+        line({119,SpineY+side*5},{189,SpineY+side*5},.53f,white);
     }
-    arc(WestTurn,WestRadius+BankRim,Pi*.5f,Pi,.72f,teal);
-    line({EastTurn.x-48,ReturnY-BankRim},{EastTurn.x,ReturnY-BankRim},.72f,teal);
-    arc(EastTurn,EastRadius+BankRim,-Pi*.5f,Pi*.5f,.72f,teal);
-    arc(Bowl,BowlRim,Pi*.5f,Pi,.72f,teal);
-    for (int i=0;i<5;++i) arc(Bowl,13,Pi*(.55f+i*.2f),Pi*.1f,.4f,white);
 }
 
 } // namespace night

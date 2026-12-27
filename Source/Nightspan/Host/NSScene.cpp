@@ -302,6 +302,7 @@ class StreamedScene final : public Scene {
         }
     };
     bool onGrid=false,gridReady=true;
+    std::size_t visibleOpponents=0;
     bool chasing=false; // The camera follows the player from behind.
     std::array<TrafficComponents,Race::Field> grid{}; // The last place belongs to the ghost of the best run.
     TStrongObjectPtr<UMaterialInstanceDynamic> ghostPaint;
@@ -799,12 +800,12 @@ class StreamedScene final : public Scene {
                 }
                 continue;
             }
-            const bool person=!ghost && game.race.rivals[i].person();
+            const bool hideUntilReady=!visibleOpponents || (!ghost && game.race.rivals[i].person());
             const Model id=ghost ? game.race.ghost.car.model : game.race.rivals[i].car.model;
             const int paint=ghost ? -1 : game.race.rivals[i].finish;
             if (slot.racer!=id || slot.paint!=paint) {
                 if (busy>=limit || (slot.bake.IsValid() && !slot.bake.IsReady())) {
-                    if (person) slot.hide();
+                    if (hideUntilReady) slot.hide();
                     else gridReady=!waits;
                     continue;
                 }
@@ -839,7 +840,7 @@ class StreamedScene final : public Scene {
             }
             if (slot.bake.IsValid()) {
                 if ((uploaded && FPlatformTime::Seconds()>=deadline) || !slot.bake.IsReady()) {
-                    if (person) slot.hide();
+                    if (hideUntilReady) slot.hide();
                     else gridReady=!waits;
                     continue;
                 }
@@ -898,6 +899,11 @@ class StreamedScene final : public Scene {
                     for (Mesh& part:bent.off) part=raceMesh(part,spacing);
                     return bent;
                 },EQueuedWorkPriority::High);
+            }
+            // Keep friends' models up to date behind the garage menu, ready for the first frame back.
+            if (!visibleOpponents) {
+                slot.hide();
+                continue;
             }
             const Vehicle car=ghost ? game.visibleGhost() : game.visibleRival(int(i));
             const float strength=!ghost ? 1.f : ghostPaint ? game.ghostStrength(car) : 0.f;
@@ -995,7 +1001,7 @@ class StreamedScene final : public Scene {
             add(other.p,other.velocity,other.yaw,other.yawRate,{.5f*s.length,.5f*s.width},false);
         };
         drive(car);
-        for (std::size_t i = 0; i < game.race.opponents(); ++i) if (game.race.rivals[i].here) drive(game.visibleRival(int(i)));
+        for (std::size_t i = 0; i < visibleOpponents; ++i) if (game.race.rivals[i].here) drive(game.visibleRival(int(i)));
         for (const TrafficCar& other : traffic.cars)
             add(other.p,other.velocity,other.yaw,other.yawRate,{other.halfLength(),other.halfWidth()},other.damage.revision==0);
         people->update(*city,eye,time+game.room.ahead,dt,float(game.localSeconds/3600.),game.weather.rain,movers,
@@ -1372,12 +1378,14 @@ class StreamedScene final : public Scene {
             (playerPlane.next>=0 || playerPlane.detail<0 || mountedPlane!=std::pair{player.craft,player.livery}));
         const bool raining = game.weather.rain > .001f;
         const float daylight = game.daylight();
-        const bool viewChanged = planeChanged || ((showPlane || raining || game.photoView()) &&
+        const auto opponents = game.screen == Screen::Garage ? 0 : game.race.opponents();
+        const bool viewChanged = opponents != visibleOpponents || planeChanged || ((showPlane || raining || game.photoView()) &&
             (len2(lens.p - lastLens.p) != 0.f || lens.yaw != lastLens.yaw || lens.pitch != lastLens.pitch ||
              lens.roll != lastLens.roll || lens.fov != lastLens.fov));
         if (gridReady && planesReady && walkers[0] && !dressing.IsValid() && onGrid==(game.race.opponents()>0) && !newShape && !bent && !qualityChanged && !viewChanged && lastTime == sampleTime
             && game.weather.rain == lastWeather.rain && game.weather.wet == lastWeather.wet && daylight == lastDaylight
             && lastExterior == exterior && len2(focus - car.p) == 0.f) return;
+        visibleOpponents = opponents;
         motion.mesh.vertices.clear();
         motion.mesh.indices.clear();
         motion.lights.clear();
@@ -1389,25 +1397,48 @@ class StreamedScene final : public Scene {
         const Traffic traffic = game.visibleTraffic();
         const auto placed = movingScene(motion,parts,*city,car,traffic,game.seconds,interior,
                                         detail,finish,eye,cars,game.weather.wet,daylight,showPlane);
-        for (std::size_t i=0;i<game.race.opponents();++i)
+        for (std::size_t i=0;i<visibleOpponents;++i)
             if (game.race.rivals[i].here && game.race.rivals[i].car.waterTime>=0)
                 roadMist(motion.mesh,*city,game.visibleRival(int(i)),game.seconds,detail,&eye,daylight); // Its splash.
         chasing=game.lastView==View::Chase && !game.photoView();
         updateGrid(game,eye.origin,qualityChanged);
-        for (std::size_t i=0;i<game.race.opponents();++i)
+        for (std::size_t i=0;i<visibleOpponents;++i)
             if (const auto& rival=game.race.rivals[i]; rival.here) {
-                const Vehicle shown=game.visibleRival(int(i));
-                if (const Spec& kind=spec(shown.model); len2(shown.p-eye.origin) < 95.f*95.f)
+                Vehicle shown=game.visibleRival(int(i));
+                const Spec& kind=spec(shown.model);
+                const float d2=len2(shown.p-eye.origin);
+                if (d2 < 95.f*95.f)
                     contactPatch({motion.mesh,pose(shown.p,shown.yaw)},*city,kind.length,kind.width,&shown);
-                glare({motion.mesh},*city,spec(shown.model),shown.damage,shown.body(),eye,shown.road,shown.braking,1-daylight,game.weather.wet);
+                glare({motion.mesh},*city,kind,shown.damage,shown.body(),eye,shown.road,shown.braking,1-daylight,game.weather.wet);
                 nitroJet(motion,shown,eye,game.seconds);
-                crashDebris({motion.mesh},spec(shown.model),shown.damage,shown.body(),shown.velocity,paintColor(shown.model,rival.finish),eye,game.seconds,detail==0,daylight);
+                // roomStep ends the observation when a friend leaves this street.
+                // Also wait until the corresponding body is actually visible.
+                const bool burning=shown.damage.onFire() && shown.damage.fireTicks>0;
+                if (rival.person() && (burning || shown.damage.exploded())) {
+                    const auto& slot=grid[i];
+                    const bool mounted=(slot.shell && slot.shell->IsVisible()) || (slot.bare && slot.bare->IsVisible());
+                    if (!mounted || game.paused() || game.race.active || !rival.solid || rival.feed.menu || shown.overboard) {
+                        for (auto& burst:shown.damage.bursts) if (burst.explosion) burst={};
+                    } else {
+                        const double phase=game.seconds+.37*(i+1);
+                        if (burning && d2<110.f*110.f && dot(shown.p-eye.origin,eye.x)>-6.f)
+                            engineFire({motion.mesh},*city,kind,shown.damage,shown.body(),shown.velocity,shown.yawRate,
+                                       eye,phase,detail==0 && d2<26.f*26.f,false,daylight);
+                        if (d2<52.f*52.f) {
+                            Lamp fire=fireLight(kind,shown.damage,shown.body(),phase,false);
+                            fire.power*=smooth(52.f,30.f,std::sqrt(d2));
+                            if (fire.power>0) motion.lights.push_back(fire);
+                        }
+                    }
+                }
+                crashDebris({motion.mesh},kind,shown.damage,shown.body(),shown.velocity,paintColor(shown.model,rival.finish),eye,game.seconds,detail==0,daylight);
             }
         updateCrowd(game,car,traffic,eye,sampleTime,float(std::clamp(sampleTime-lastTime,0.,.1)));
         updatePlanes(game,eye.origin,player,planeView);
         raceGeometry(motion.mesh,game,eye.origin);
         garageDoors(motion.mesh,game,eye.origin);
         if (!showPlane) game.drawTireMarks(motion.mesh,detail);
+        if (exterior && game.screen != Screen::Garage && !game.setup()) game.drawTireSmoke(motion.mesh,eye,detail,daylight);
         if (raining)
             rainfall(motion.mesh,*city,car,eye,game.seconds,detail,game.weather.rain,daylight);
         // Use the same reflection as the body on active aero and suspension.

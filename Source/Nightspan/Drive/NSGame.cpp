@@ -1,5 +1,6 @@
 #include "NSGame.h"
 #include "NSSpeedway.h"
+#include <bit>
 #include <cctype>
 
 namespace night {
@@ -33,10 +34,52 @@ bool validPose(const Vehicle& v) {
 void changeDirection(Game& game) {
     // Never carry a throttle release ramp across a gear reversal.
     game.filtered.throttle = 0;
+    game.filtered.gasTrigger = game.filtered.gasStick = game.filtered.burnout = false;
+    game.filtered.launch = 0;
     game.player.accelDemand = 0;
     game.player.gear = game.player.gear < 0 ? 1 : -1;
     game.player.shiftTime = 0;
     game.directionHold = 0;
+}
+
+void samplePedals(Game& game, const Controls& raw) {
+    Controls& input = game.filtered;
+    const Vehicle& car = game.player;
+    const bool driving = !game.paused() && car.gear>0 && !car.freeMotion() && !car.onLoop() && !car.rider.off() &&
+                         !raw.reset && !raw.handbrake && !raw.nitro && car.burn==0;
+    // Only a real overlap counts. Let the brakes hold a slight roll once the tires are spinning.
+    const float speed = car.groundSpeed();
+    input.burnout = driving && raw.throttle>0 && raw.brake>0 && speed<=(input.burnout ? 1.5f : .5f);
+
+    // An idle phone still reports tilt. Its pedals, like the keyboard's, always select direction.
+    const bool phoneSteering = raw.tilt && raw.steer!=0;
+    const bool analog = driving && !raw.directional && !phoneSteering && raw.brake==0 && (raw.gasTrigger || raw.gasStick);
+    if (!analog || raw.throttle==0) {
+        const bool arm = analog && speed<=.5f;
+        input.gasTrigger = arm && raw.gasTrigger;
+        input.gasStick = arm && raw.gasStick;
+        input.launch = game.pedalTime = 0;
+        return;
+    }
+    // Follow only the axis that actually traveled from rest. A held pedal cannot rearm on entry or reconnect.
+    input.gasTrigger &= raw.gasTrigger;
+    input.gasStick &= raw.gasStick;
+    if (!input.gasTrigger && !input.gasStick) {
+        input.launch = 0;
+        return;
+    }
+    game.pedalTime += FixedDt;
+    if (input.launch>0) {
+        input.launch = raw.throttle>=.85f ? 1.f-smooth(.08f,.15f,game.pedalTime) : 0.f;
+        if (input.launch>0) return;
+    } else if (game.pedalTime<=.1f+1.e-6f) {
+        if (raw.throttle>=.9f) {
+            input.launch = 1;
+            game.pedalTime = 0;
+        }
+        return;
+    }
+    input.gasTrigger = input.gasStick = false;
 }
 
 void sampleControls(Game& game, Controls raw, bool brakeTap) {
@@ -57,12 +100,15 @@ void sampleControls(Game& game, Controls raw, bool brakeTap) {
         }
         if (player.gear < 0) std::swap(raw.throttle, raw.brake);
     }
+    samplePedals(game, raw);
+    const bool braking = raw.brake>0 && !input.burnout;
+    if (braking) raw.throttle = 0;
     // The handbrake can engage on the same tick that the driver releases the throttle or brake.
     const bool releasingKey = input.directional && raw.throttle == 0 && raw.brake == 0;
     const bool drift=raw.handbrake && player.gear>0 && len(player.velocity.xy())>3.f &&
                      (std::abs(raw.steer)>.05f || std::abs(player.yawRate)>.25f ||
                       std::abs(cross(dir(player.yaw),player.velocity.xy()))>1.f);
-    if ((raw.directional || releasingKey) && (raw.brake>0 || (raw.handbrake && !drift))) {
+    if ((raw.directional || releasingKey) && (braking || (raw.handbrake && !drift))) {
         raw.throttle = input.throttle = 0;
         player.accelDemand = 0;
     }
@@ -291,6 +337,10 @@ void setUpJoining(Game& game, const Game::Invitation& call) {
     if (editing) game.pauseSelection = parent;
 }
 
+bool waitingForFriend(const Game& game, const Destination* pin) {
+    return pin && pin->seat >= 0 && !game.friendCar(pin->seat);
+}
+
 void confirmArrival(Game& game, int destination) {
     if (!game.hud || game.nav.destination >= 0 || destination < 0) return;
     if (destination == Navigation::Custom) game.notify(std::string(game.nav.pin.seat >= 0 ? game.nav.pin.name : "Waypoint") + " reached");
@@ -318,9 +368,11 @@ void Game::raceContacts(V3 from,float dt) {
     if (previous.freeMotion() && !player.freeMotion()) from.z=player.p.z-player.velocity.z*dt;
     if (room.together()) slipOut(dt);
     const bool empty=room.together() && (!Room::StreetCars || (!room.guest() && !fillStreet(myStreet)));
-    if (room.guest() && race.company && !empty) traffic.follow(*city,player,seconds,dt,from,&race);
-    else traffic.tick(*city,player,seconds,dt,empty ? 0 : trafficTarget(*city,player,race.active ? race.density() : traffic.density),from,&race);
+    // A room keeps running behind the menu, but friends cannot see a fire on this car.
+    if (room.guest() && race.company && !empty) traffic.follow(*city,player,seconds,dt,from,&race,!paused());
+    else traffic.tick(*city,player,seconds,dt,empty ? 0 : trafficTarget(*city,player,race.active ? race.density() : traffic.density),from,&race,!paused());
     if (room.together()) roomBreaks(Room::Everyone,false);
+    if (!race.active) return; // On the open road roomStep advanced friends before the contacts.
     // What the others have broken is for the eye. A computer driver in a Chase has already moved its own on.
     for (std::size_t i=0;i<race.opponents();++i) {
         auto& rival=race.rivals[i];
@@ -328,9 +380,7 @@ void Game::raceContacts(V3 from,float dt) {
         if (!rival.here || !damage.live()) continue;
         if (rival.remote() || (!race.tag() && !rival.previous.freeMotion()))
             damage.advance(spec(rival.car.model),rival.car.body(),rival.car.velocity,*city,dt,rival.car.road,rival.car.yawRate);
-        if (!race.active && rival.remote()) continue; // On the open road a friend's engine may burn.
-        damage.wheel={};
-        damage.powerLoss=damage.heat=0;
+        damage.restoreDrive();
     }
 }
 
@@ -432,7 +482,10 @@ void Game::restoreScenery(float dt) {
     // Do the separation checks before compacting the traffic array, so
     // no damaged vehicle is tested against an already moved neighbour.
     if (ours) for (TrafficCar& car:cars) {
-        if ((!car.damage.revision && !spare(car)) || car.link.driver!=traffic.seat) {
+        // Looking away must not cancel the countdown or cut off the blast.
+        const bool burning=car.damage.onFire() || (car.damage.exploded() &&
+            std::ranges::any_of(car.damage.bursts,&Damage::Burst::explosion));
+        if (burning || (!car.damage.revision && !spare(car)) || car.link.driver!=traffic.seat) {
             car.unseen=0;
             continue;
         }
@@ -551,6 +604,7 @@ void Game::notify(std::string text) {
 
 void Game::setVehicle(Model model, Spawn spawn) {
     pilot={};
+    departingHangar=false;
     breakTireMarks();
     if (len2(player.p-spawn.p)>150.f*150.f || std::abs(player.p.z-spawn.p.z)>18.f) {
         traffic.populateNearby=true;
@@ -573,11 +627,24 @@ void Game::setVehicle(Model model, Spawn spawn) {
     previous = player;
     rig.update(player, *city, {}, Screen::Drive, view, 0);
     lastLens = rig.lens;
-    if (nav.destination >= 0) nav.choose(nav.destination, *city, player);
+    if (!race.active && nav.destination >= 0) {
+        if (waitingForFriend(*this, nav.goal())) nav = {.pin=nav.pin, .destination=Navigation::Custom};
+        else nav.choose(nav.destination, *city, player);
+    }
+}
+
+// Hangar 3 has a separate aircraft bay, marked by the compass rose around the main wheels.
+static bool inAircraftBay(const Airfield::Flight& plane) {
+    const V3 at=plane.p-skyport::ShowFloor;
+    return std::abs(at.z)<2 && len2(at.xy())<18.f*18.f;
 }
 
 int Game::nearbyGarage() const {
-    if (pilot.active || race.active || player.freeMotion() || player.overboard || len2(player.velocity.xy())>3.f*3.f) return -1;
+    constexpr float speedLimit=3.f;
+    if (race.active) return -1;
+    if (pilot.active)
+        return pilot.grounded && pilot.impact<=0 && pilot.plane.speed<=speedLimit && inAircraftBay(pilot.plane) ? HangarPad : -1;
+    if (player.freeMotion() || player.overboard || len2(player.velocity.xy())>speedLimit*speedLimit) return -1;
     for (int i=0;i<int(GaragePads.size());++i) {
         const V2 at=GaragePads[i].local(player.p.xy());
         if (std::abs(player.p.z-GaragePads[i].pad.p.z)<2 && std::abs(at.x)<4.5f && std::abs(at.y)<2.5f) return i;
@@ -592,6 +659,10 @@ int Game::mapGarage() const {
 }
 
 void Game::park() {
+    if (pilot.active) {
+        if (nearbyGarage()==HangarPad) parkPlane(pilot.plane.craft,pilot.plane.livery);
+        return;
+    }
     const auto around=std::ranges::find_if(GaragePads,[&](const Garage& g) {return g.inside(player.p);});
     if (around==GaragePads.end() || player.freeMotion()) return;
     const Damage damage=player.damage;
@@ -839,25 +910,64 @@ Spawn Game::waypoint(V2 target, int preferRoad) const {
 }
 
 const Vehicle* Game::friendCar(int seat) const {
-    if (seat<0 || seat==room.self || !race.company) return nullptr;
+    if (seat<0 || seat>=Room::Seats || seat==room.self || !race.company) return nullptr;
     const auto& other = race.rivals[room.slot(seat)];
     return other.person() ? &other.car : nullptr;
+}
+
+std::string_view Game::travelBlock(int seat) const {
+    if (!showQuickTP() || !room.member(seat) || seat==room.self) return "Unavailable";
+    if (room.ping[seat]==Room::Silent) return "Reconnecting";
+    if (friendRacing(seat)) return "In event";
+    if (awaiting() || room.waiting || (room.call.id && ((room.call.joined>>seat)&1))) return "Busy";
+    const auto* car=friendCar(seat);
+    if (!car || room.entered!=room.session) return "Connecting";
+    const auto& feed=race.rivals[room.slot(seat)].feed;
+    if (feed.time<0 || room.time>feed.until) return "Reconnecting";
+    if (feed.menu) return "In menu";
+    if (!validPose(*car) || car->overboard || car->tumbling || car->freeMotion() || car->onLoop()) return "Unsafe";
+    return {};
+}
+
+std::uint8_t Game::teleportTargets() const {
+    std::uint8_t seats=0;
+    for (int seat=0;seat<Room::Seats;++seat) if (travelBlock(seat).empty()) seats|=std::uint8_t(1u<<seat);
+    return seats;
+}
+
+std::vector<int> Game::pauseRows() const {
+    std::vector<int> rows;
+    rows.reserve(PauseRows+1);
+    for (int i=0;i<PauseRows;++i) {
+        if (settingsRow(i)) rows.push_back(i);
+        if (i==0 && showQuickTP()) rows.push_back(QuickTPRow);
+    }
+    return rows;
 }
 
 // Whoever is picked in the atlas or followed drives on, or leaves.
 void Game::followFriends() {
     for (Destination* pin : {&mapPin, &nav.pin}) {
-        if (pin->seat < 0 || (!race.company && room.member(pin->seat))) continue; // Their cars are out of sight in a race of one's own.
+        if (pin->seat < 0) continue;
         if (const Vehicle* car = friendCar(pin->seat)) {
             pin->p = car->p;
             pin->name = room.name(pin->seat);
             continue;
         }
+        if (room.together() && room.member(pin->seat) && pin->seat!=room.self) {
+            if (!race.company) continue; // Their cars are out of sight in a race of one's own.
+            const auto& feed=race.rivals[room.slot(pin->seat)].feed;
+            if (!race.active && feed.time>=0 && room.time<=feed.until) continue;
+        }
         pin->seat = -1;
         if (pin == &mapPin && movingPin()) select(int(zoneAt(pin->p.xy())));
+        if (pin==&mapPin && screen==Screen::QuickTP && beforeQuickTP.first!=Screen::Pause && beforeQuickTP.second==Navigation::Custom)
+            beforeQuickTP.second=int(zoneAt(pin->p.xy()));
         if (pin == &nav.pin && nav.destination == Navigation::Custom) nav = {};
     }
 }
+
+static constexpr float FriendRange=60.f;
 
 Spawn placeBehind(Game& game, const Vehicle& car) {
     const City& city = *game.city;
@@ -872,7 +982,7 @@ Spawn placeBehind(Game& game, const Vehicle& car) {
         std::abs(here.groundZ-car.p.z) < (flying ? 15.f : 1.f)) {
         game.lastRoad = {car.p, car.yaw, here.road};
         spot = findSpawn(game, target, here.road, true, true, &car);
-        if (spot.road >= 0 && len2(spot.p.xy()-car.p.xy()) < 60.f*60.f) return spot;
+        if (spot.road >= 0 && len2(spot.p.xy()-car.p.xy()) < FriendRange*FriendRange) return spot;
     }
     // Off the road or at its end: back away on the same floor, around whatever is in the way.
     for (float angle : {0.f, .5f, -.5f, 1.f, -1.f, 1.5f, -1.5f, 2.2f, -2.2f, Pi}) {
@@ -892,6 +1002,48 @@ Spawn placeBehind(Game& game, const Vehicle& car) {
         }
     }
     return spot.road >= 0 ? spot : game.waypoint(target, here.road);
+}
+
+// A friend can leave or start a race between drawing the row and choosing it.
+static void teleportToFriend(Game& game,int seat) {
+    if (const auto why=game.travelBlock(seat); !why.empty()) return game.notify(std::string(why));
+    const auto& car=*game.friendCar(seat);
+    const Spawn saved=game.lastRoad;
+    const Spawn target=placeBehind(game,car);
+    if (target.road<0 || len2(target.p-car.p)>FriendRange*FriendRange ||
+        !friendsClear(game,target,spec(game.player.model)) || !standsSafely(game,target)) {
+        game.lastRoad=saved;
+        return game.notify("No safe spot nearby");
+    }
+    if (game.nav.destination==Navigation::Custom && game.nav.pin.seat==seat) game.nav={};
+    game.setVehicle(game.player.model,target);
+    show(game,Screen::Drive);
+    game.notify("Teleported to "+game.room.name(seat));
+}
+
+static bool quickTPButton(const Canvas::Button& button) {
+    return button.index==QuickTPRow && (button.action==Action::Select || (button.action>=Action::Pick1 && button.action<=Action::Pick9));
+}
+
+static void quickTP(Game& game,const Canvas* seen=nullptr) {
+    // A click is for the seat on the presented row, or for its list, even if a friend just left.
+    if (seen) {
+        const auto row=std::ranges::find_if(seen->buttons,quickTPButton);
+        if (row==seen->buttons.end() || row->off) return;
+        if (row->action!=Action::Select) return teleportToFriend(game,int(row->action)-int(Action::Pick1));
+    }
+    const auto targets=game.teleportTargets();
+    if (!targets) return;
+    const int first=std::countr_zero(targets);
+    if (!seen && std::has_single_bit(targets)) return teleportToFriend(game,first);
+    game.beforeQuickTP={game.screen,game.selection};
+    show(game,Screen::QuickTP,first);
+}
+
+static void closeQuickTP(Game& game) {
+    auto [screen,row]=game.beforeQuickTP;
+    if (!game.showQuickTP() && row==QuickTPRow) row=screen==Screen::Pause ? 0 : int(zoneAt(game.player.p.xy()));
+    show(game,screen,row);
 }
 
 void Game::recover() {
@@ -939,12 +1091,14 @@ bool adrift(const City& city,const Vehicle& v) {
 void enterWater(Vehicle& v) {
     v.freeTime=-1;
     v.tumbling=false;
+    v.aimedJump=false;
     v.overboard=true;
     v.p.z+=v.heave;
     v.velocity.z+=v.heaveRate;
     v.heave=v.heaveRate=0;
     v.splashOrigin.z=waterLevel(v.p.xy());
     v.accelDemand=v.brakeDemand=v.exhaustPulse=v.skid=v.regeneration=v.burn=0;
+    for (auto& burst:v.damage.bursts) if (burst.explosion) burst={};
     v.braking=false;
     for (auto& wheel:v.wheels) {
         wheel.contact=false;
@@ -968,6 +1122,11 @@ void advanceOverboard(Vehicle& v,float dt,float sinking) {
             v.splashOrigin={v.p.xy(),v.splashOrigin.z};
             v.entryVelocity=v.velocity;
             v.waterTime=0;
+            if (v.damage.heat>0) {
+                v.damage.heat=0;
+                v.damage.fireTicks=0;
+                ++v.damage.revision;
+            }
         }
     } else {
         v.waterTime+=dt;
@@ -986,7 +1145,7 @@ void advanceOverboard(Vehicle& v,float dt,float sinking) {
         v.yawRate=damp(v.yawRate,0,5.f,dt);
         v.yaw=wrapAngle(v.yaw+v.yawRate*dt);
     }
-    v.rpm=damp(v.rpm,v.waterTime<0 ? s.idle : 0.f,5.f,dt);
+    v.rpm=v.damage.stalled() ? 0.f : damp(v.rpm,v.waterTime<0 ? s.idle : 0.f,5.f,dt);
     for (auto& wheel:v.wheels) {
         wheel.spin=wrapAngle(wheel.spin+wheel.omega*dt);
         wheel.omega=damp(wheel.omega,0,v.waterTime<0 ? 1.f : 8.f,dt);
@@ -996,7 +1155,7 @@ void advanceOverboard(Vehicle& v,float dt,float sinking) {
 // Out of gear the engine answers the gas pedal at once. The first step on the road sets its speed anew.
 static void rev(Vehicle& v, float throttle) {
     const Spec& s = spec(v.model);
-    if (!s.electric && v.damage.heat < .82f)
+    if (!s.electric && !v.damage.stalled())
         v.rpm = damp(v.rpm, lerp(s.idle, .82f * s.redline, throttle), throttle > 0 ? 9.f : 5.f, FixedDt);
 }
 
@@ -1046,11 +1205,17 @@ static V2 chartBounds(V2 position) {
 void Game::frame(float delta, Controls raw) {
     if (!std::isfinite(delta) || delta <= 0) return;
     const bool shared = roomBegin(delta);
+    if (screen==Screen::QuickTP && !showQuickTP()) closeQuickTP(*this);
+    if (screen==Screen::QuickTP && !room.member(selection)) selection=-1;
+    if ((screen==Screen::Pause || inMap()) && selection==QuickTPRow && !showQuickTP())
+        selection=inMap() ? int(zoneAt(player.p.xy())) : 0;
     // Everyone drives a shared event on the host's settings, without touching their own, to its end even if the room is gone.
     const Handling mine = handling;
     if (race.active && race.event) handling = race.rules;
     advance(delta, raw);
     handling = mine;
+    // A burst of thrust followed by braking can leave the jet inside the same bay.
+    if (departingHangar && !inAircraftBay(pilot.plane)) departingHangar=false;
     // Only hands that drive with a controller feel the road.
     if (paused() || pilot.active || !raw.pad || raw.tilt || raw.stick || player.overboard || (race.active && race.elapsed < race.launch())) vibration.now = {};
     // What is chosen, typed or waited for on a page goes with it, also when a race begins underneath.
@@ -1064,7 +1229,10 @@ void Game::frame(float delta, Controls raw) {
 
 void Game::turnPreview(const Controls& input, float dt) {
     if (showPlane()) {
-        previewRig.followPlane(visiblePlane(),*city,input,photoView() ? Screen::Photo : screen,view,dt);
+        // Match the host's minimum projection width and twelve-unit gutters beside the menu.
+        const float width=720.f*aspect;
+        const float previewAspect=std::max(.95f,(width-panelEdge(width)-24.f)/720.f);
+        previewRig.followPlane(visiblePlane(),*city,input,photoView() ? Screen::Photo : screen,view,dt,previewAspect);
         return;
     }
     previewRig.headroom = setup() && !page().tag() ? .30f : .95f; // Below the course.
@@ -1095,6 +1263,8 @@ void Game::advance(float delta, Controls raw) {
     if (!raw.directional) directionHold = 0;
     traffic.sight = sight();
     accumulator += delta;
+    // The first pose after regrouping can reach the atlas between driving steps.
+    if (accumulator < FixedDt && room.together() && !race.active) followFriends();
     while (accumulator >= FixedDt) {
         accumulator -= FixedDt;
         seconds += FixedDt;
@@ -1110,7 +1280,13 @@ void Game::advance(float delta, Controls raw) {
         if (pilot.active) {
             Controls demand=raw;
             demand.handbrake|=brakeTap;
+            const bool canReset=!needResetRelease, crashed=pilot.impact>0;
             flightStep(demand,FixedDt);
+            if (!transmitter.name.empty() && ((canReset && needResetRelease) || (crashed && pilot.impact==0))) {
+                // Recover and crash returns both need a fresh idle sample, just like a grounded pause.
+                transmitter.drive(*this,demand,false,0);
+                if (raw.stick) raw.throttle=0; // Remaining ticks share this frame's sample, including held Recover.
+            }
             continue;
         }
         if (race.active) {
@@ -1172,10 +1348,7 @@ void Game::advance(float delta, Controls raw) {
             if (race.active) {
                 raceStep(FixedDt);
                 // In an event a crash costs everyone only the time it takes. The rest is for the eye, unless nobody may repair.
-                if (race.repair) {
-                    player.damage.wheel={};
-                    player.damage.powerLoss=player.damage.heat=0;
-                }
+                if (race.repair) player.damage.restoreDrive();
             } else if (room.together()) raceContacts(from,FixedDt);
             else traffic.tick(*city, player, seconds, FixedDt, trafficTarget(*city, player, traffic.density), from);
             if (racing && race.finished()) rig.side = openSide(*this);
@@ -1201,10 +1374,14 @@ void Game::advance(float delta, Controls raw) {
             if (!race.finished()) earnNitro(*this,player,previous,FixedDt);
             const auto& now = player.damage;
             const auto& before = previous.damage;
-            const auto warn = [&](std::string what) { notify(what+(race.active ? "" : gamepad ? "    Repair in pause menu" : "    "+std::string(key(Action::Repair))+"  Repair")); };
+            const auto warn = [&](std::string what) {
+                notify(what+(race.active ? "" : "    "+std::string(key(Action::Repair,Keys::Road))+"  Repair"));
+            };
             if (race.finished() || setup()) {
                 // Leave the results and an event's page clear of repair prompts.
-            } else if (before.heat<.7f && now.heat>=.7f) {
+            } else if (!before.exploded() && now.exploded()) {
+                warn("Vehicle exploded");
+            } else if (!before.onFire() && now.onFire()) {
                 warn("Vehicle fire");
             } else if (before.revision != now.revision) {
                 bool failed=false, lost=false;
@@ -1257,7 +1434,7 @@ void Game::advance(float delta, Controls raw) {
         }
         vibration.feel(player, previous);
         followFriends();
-        if (!race.active) {
+        if (!race.active && !waitingForFriend(*this, nav.goal())) {
             const int destination = nav.destination;
             nav.update(*city, player, FixedDt);
             confirmArrival(*this, destination);
@@ -1286,7 +1463,7 @@ void Game::advance(float delta, Controls raw) {
 }
 
 const Destination* Game::mapGoal() const {
-    if (selection == Navigation::Custom) return &mapPin;
+    if (selection == Navigation::Custom) return waitingForFriend(*this, &mapPin) ? nullptr : &mapPin;
     if (selection >= 0 && selection < int(destinations().size())) return &destinations()[selection];
     return nullptr;
 }
@@ -1352,9 +1529,9 @@ void Game::pinEvent(Action kind, int index) {
         const Garage& garage = GaragePads[index];
         mapLevels.assign(1,garage.parked());
         selectLevel(0);
-        // Directions lead to the street in front of the door.
+        // Road directions lead to the street. A pilot aims for the aircraft bay.
         const V3 street=index==HangarPad ? skyport::placed(1450,4035,6) : garage.pad.p;
-        mapPin = {std::string(garage.name),city->sample(street,garage.pad.road).p};
+        mapPin = {std::string(garage.name),pilot.active && index==HangarPad ? skyport::ShowFloor : city->sample(street,garage.pad.road).p};
         mapCursor = garage.pad.p.xy();
         return;
     }
@@ -1479,6 +1656,14 @@ void Game::filterGarage(Action command,int index) {
 }
 
 void Game::select(int index) {
+    if (screen==Screen::QuickTP) {
+        if (room.member(index) && index!=room.self) selection=index;
+        return;
+    }
+    if (index==QuickTPRow && (screen==Screen::Pause || inMap()) && showQuickTP()) {
+        selection=index;
+        return;
+    }
     if (planeMenu()) {
         if (index>=0 && index<skyport::PlaneCount && planeIndex!=index) {
             planeIndex=index;
@@ -1553,12 +1738,18 @@ static const Canvas::Button* nearestFlag(const Game& game,const Canvas& seen) {
 
 void press(Game& game,const Canvas& seen,const Canvas::Button& button,float place) {
     const Action command=button.action;
+    if (button.off || seen.screen!=game.screen) return;
     // Mouse and phone can still have the previous frame's setup buttons.
     if (game.awaiting()) {
         game.action(command);
         return;
     }
-    if (command==Action::Adjust) {
+    if (game.screen==Screen::QuickTP && (command==Action::Teleport || command==Action::Confirm)) {
+        teleportToFriend(game,button.index);
+    } else if ((game.screen==Screen::Pause || game.inMap()) &&
+               (quickTPButton(button) || (game.selection==QuickTPRow && (command==Action::Confirm || command==Action::Teleport)))) {
+        quickTP(game,&seen);
+    } else if (command==Action::Adjust) {
         if (game.screen==Screen::Handling) {
             game.select(button.index);
             game.handling.at(button.index)=int(std::round(place*(Handling::Max/Handling::Step)))*Handling::Step;
@@ -1775,6 +1966,19 @@ void Game::action(Action command,const Controls* pedals) {
         }
         return;
     }
+    if (screen==Screen::QuickTP) {
+        if (command==Action::Back || command==Action::Pause) closeQuickTP(*this);
+        else if (command==Action::Confirm || command==Action::Teleport) teleportToFriend(*this,selection);
+        else if (command==Action::Prev || command==Action::Next) {
+            const int step=command==Action::Next ? 1 : -1;
+            const int start=selection<0 && step<0 ? 0 : selection;
+            for (int i=1;i<=Room::Seats;++i) {
+                const int seat=(start+i*step+Room::Seats)%Room::Seats;
+                if (travelBlock(seat).empty()) return select(seat);
+            }
+        }
+        return;
+    }
     if (command==Action::PairPhone) {
         if (joining()) return; // The invitation can expire while pairing.
         if (phone.phase!=Phone::Paired) phone={};
@@ -1915,13 +2119,18 @@ void Game::action(Action command,const Controls* pedals) {
         return;
     }
     if (inMap()) {
+        if (selection==QuickTPRow) {
+            if (command==Action::Teleport || command==Action::Confirm) return quickTP(*this);
+            if (command==Action::SetRoute) return;
+        }
         if (command == Action::Right && !movingPin()) {
             const auto* stop = mapGoal();
             pinAt(stop ? stop->p.xy() : player.p.xy());
             return;
         }
         if (command == Action::Areas && movingPin()) {
-            select(int(zoneAt(mapPin.p.xy())));
+            const auto* stop = mapGoal();
+            select(int(zoneAt(stop ? stop->p.xy() : player.p.xy())));
             return;
         }
         if (command == Action::ClearRoute) {
@@ -1971,6 +2180,7 @@ void Game::action(Action command,const Controls* pedals) {
             return;
         }
         if (command == Action::Teleport) {
+            if (mapFriend()>=0) return teleportToFriend(*this,mapFriend());
             if (const int course = mapRace(); course >= 0 && !race.active) {
                 if (pilot.active) leaveFlight();
                 setUp(*this, Race::Mode::Circuit, course, true);
@@ -2016,10 +2226,7 @@ void Game::action(Action command,const Controls* pedals) {
                 }
                 return;
             }
-            const Vehicle* mate = friendCar(mapFriend());
-            if (mate && friendRacing(mapFriend())) return;
-            const Spawn target = mate ? placeBehind(*this,*mate) :
-                                 movingPin() && !mapLevels.empty() ? mapLevels[mapLevel] :
+            const Spawn target = movingPin() && !mapLevels.empty() ? mapLevels[mapLevel] :
                                  waypoint(stop->p.xy(), city->sample(stop->p).road);
             if (target.road < 0) return;
             // All dropped pins share one selection index. A jump to another pin
@@ -2127,11 +2334,12 @@ void Game::action(Action command,const Controls* pedals) {
             action(Action::Back);
             return;
         }
-        if (!inMap() && (pilot.active || nearbyGarage() >= 0)) {
-            if (!pilot.active) park();
+        if (!inMap() && nearbyGarage() >= 0) {
+            park();
             show(*this, Screen::Garage, int(player.model));
             return;
         }
+        const bool findHangar=pilot.active && mapGarage()<0;
         if (!inMap()) action(Action::Atlas);
         // The nearest one, and with one selected the next nearest.
         const auto distance = [&](int i) {return len2(GaragePads[i].pad.p.xy()-player.p.xy());};
@@ -2141,7 +2349,7 @@ void Game::action(Action command,const Controls* pedals) {
             if (distance(i) < distance(nearest)) nearest = i;
             if (distance(i) > beyond && (next < 0 || distance(i) < distance(next))) next = i;
         }
-        pinEvent(Action::MapGarage, next >= 0 ? next : nearest);
+        pinEvent(Action::MapGarage, findHangar ? HangarPad : next >= 0 ? next : nearest);
         if (mapZoom > 1) panMap(mapCursor);
         else mapMoved = false;
         return;
@@ -2157,7 +2365,10 @@ void Game::action(Action command,const Controls* pedals) {
             mapCenter = player.p.xy();
             if (district == Navigation::Custom) {
                 mapLevels.clear();
-                if (nav.pin.seat>=0) pinEvent(Action::MapFriend,nav.pin.seat);
+                if (waitingForFriend(*this, &nav.pin)) {
+                    mapPin=nav.pin;
+                    mapCursor=mapCenter;
+                } else if (nav.pin.seat>=0) pinEvent(Action::MapFriend,nav.pin.seat);
                 else if (const int park=parkIndex(nav.pin); park>=0) pinEvent(Action::MapPark,park);
                 else if (const auto pad=std::ranges::find(GaragePads,nav.pin.name,&Garage::name); pad!=GaragePads.end())
                     pinEvent(Action::MapGarage,int(pad-GaragePads.begin()));
@@ -2200,21 +2411,28 @@ void Game::action(Action command,const Controls* pedals) {
     }
     if (command == Action::Prev || command == Action::Next) {
         if (planeMenu()) return filterGarage(command);
-        const int count = screen == Screen::Garage ? ModelCount :
-                          screen == Screen::Pause ? PauseRows : int(destinations().size()) + int(nav.goal()!=nullptr);
         const int step = command == Action::Next ? 1 : -1;
-        const int start = selection == Navigation::Custom && inMap() ? (step == 1 ? -1 : count) : selection;
         if (screen==Screen::Pause) {
-            for (int row=start+step;row>=0 && row<count;row+=step) {
-                if (settingsRow(row)) { select(row); break; }
-            }
-        } else select((start+count+step)%count);
+            const auto rows=pauseRows();
+            const int next=int(std::ranges::find(rows,selection)-rows.begin())+step;
+            if (next>=0 && next<int(rows.size())) select(rows[next]);
+        } else if (inMap()) {
+            // The room shortcut precedes the districts without taking a district's number.
+            const int first=showQuickTP() ? -1 : 0;
+            const int end=int(destinations().size())+int(nav.goal()!=nullptr);
+            const int start=movingPin() ? (step>0 ? -1 : end) : selection==QuickTPRow ? -1 : selection;
+            int next=start+step;
+            if (next<first) next=end-1;
+            if (next>=end) next=first;
+            select(next<0 ? QuickTPRow : next);
+        } else if (screen==Screen::Garage) select((selection+ModelCount+step)%ModelCount);
         return;
     }
     if (command != Action::Confirm) return;
     if (screen == Screen::Pause) {
         switch (selection) {
             case 0: show(*this, Screen::Drive); break;
+            case QuickTPRow: quickTP(*this); break;
             case 1: action(Action::Garage); break;
             case 2: action(Action::Atlas); break;
             case 3: action(Action::QualitySwitch); break;
@@ -2222,6 +2440,7 @@ void Game::action(Action command,const Controls* pedals) {
             case 5: action(Action::Time); break;
             case 6:
                 if (pilot.active) {
+                    if (nearbyGarage()!=HangarPad) return;
                     leaveFlight();
                     show(*this,Screen::Drive);
                 } else action(Action::Repair);
@@ -2236,6 +2455,7 @@ void Game::action(Action command,const Controls* pedals) {
             case PauseRows-1: requestQuit = true; break;
         }
     } else if (screen == Screen::Garage) {
+        if (pilot.active && !canFly()) return action(Action::Back);
         if (planeTab) {
             if (!canFly()) return show(*this,Screen::Garage,selection);
             liveries[planeIndex]=previewFinish;

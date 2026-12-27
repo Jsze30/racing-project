@@ -76,7 +76,7 @@ Circuit plan(const skyport::Stand& stand) {
     const auto& body=skyport::airframe(stand.craft);
     const Performance& perf=Performances[std::size_t(stand.craft)];
     const float x=stand.nose.x,home=stand.nose.y+body.nose,lane=skyport::ApronLane,taxi=skyport::Taxiway;
-    const float exit=std::max(x+200.f,640.f);
+    const float exit=&stand==&skyport::Bays[1] ? skyport::RunwayLinks[4] : std::max(x+200.f,640.f); // Exit west of bay 2 to keep Hangar 3 clear.
     Circuit c;
     c.route({{x,home,0},{x,lane,38},{x+76,lane,0}},2);
     c.push=c.nodes.back().s;

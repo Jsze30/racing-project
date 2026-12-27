@@ -86,8 +86,8 @@ For positive loads use `μ = μdry × surface × clamp((Fz/Mg)^−0.16, 0.75, 1.
 For q = length(p), return zero shear at zero demand, otherwise `(Fx,Fy) = μ Fz (p/q) G(q)`.
 Use `G(q) = q(2−q)` up to unity and `0.88 + 0.12 exp(−(q−1)²)` thereafter so a slide retains steering authority.
 Solve `Iwheel Δω/dt = Tdrive − Tbrake − R Fx(ωnew)` implicitly with signed braking limited at lock, using 1.5 kg·m² per car wheel and 0.60 kg·m² per bike wheel.
-Below 1 m/s blend toward a rolling constraint at zero speed, solving for impulses that cancel lateral and rolling slip within a combined μ Fz dt budget.
-With brakes held constrain wheel spin to zero within brake torque capacity so a stopped vehicle can hold a grade.
+Below 1 m/s blend toward a rolling constraint within the combined μ Fz dt budget, except on wheels allowed to spin during a burnout or launch.
+With the throttle released, let the brakes stop the wheels and hold the vehicle only within the available brake force and tire grip.
 
 ## Steering and assists
 
@@ -97,7 +97,8 @@ Below 30 m/s shorten the car's yaw radius of gyration toward 0.21 × length at 8
 Between 10 and 30 m/s, reduce the rear tires' peak slip angle and increase yaw damping to keep small corrections predictable.
 Give cars up to 42° of steering lock for parking and 34° at speed.
 Set the turn radius from speed, tire grip and road bank, then steer the inside front wheel more than the outside one.
-At speed, let a driver who keeps steering hard tighten the turn as the body settles onto the outside tires.
+At speed, allow more front wheel angle under strong steering as the body settles onto the outside tires.
+Increase lateral grip in the loaded turn while keeping the longitudinal grip limit independent of the extra steering.
 Measure roll relative to the road so a banked surface alone cannot trigger the extra steering.
 Fade it out as a wheel unloads, during a handbrake slide and while the tires regain grip.
 Keep the usual response for short taps, reversing and low-speed turns.
@@ -111,7 +112,11 @@ Split service demand `1.2 mg × brake` by measured front and rear normal loads, 
 Blend lift-off linearly to zero by 15% throttle and below 2 m/s, and fade it out in proportion to brake pressure so the first touch of the pedal still slows the car.
 Give car tires 1.08 times their dry μ along the tread, and another 1.11 under drive.
 Give motorcycle tires 2.3 times their μ under drive, so that they get away before any car.
-Let the driven tires chirp up to 1 m/s, then hold them at peak slip until 9 m/s with torque to spare for the engine's own inertia.
+On a normal launch from 1 to 9 m/s, target peak grip with enough torque left to accelerate the wheels and drivetrain.
+On fast models, a rapid pull from idle to full throttle on a trigger or transmitter stick briefly allows extra wheel slip in first gear.
+For a burnout near a stop, hold first gear, bias torque toward the primary drive axle and ease its brakes while both pedals are held.
+Keep the vehicle still only if the other axle has enough brake force and grip left to resist the drive and the slope.
+During a chirp or burnout, limit drive torque each step to what the wheel needs to reach the allowed tread speed.
 Apply lift only to driven axles and replace up to the listed lift amount of service braking there with regeneration on electric and hybrid drives.
 Limit drive and braking at each wheel using the larger of its previous lateral demand and the grip reserved for cornering.
 Reduce the remaining drive and braking by up to another 8% as a bike leans.

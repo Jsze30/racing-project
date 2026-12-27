@@ -763,7 +763,10 @@ void Game::exitRace() {
 static void putBack(Game& game,const Spawn& spawn) {
     const Damage damage=game.player.damage;
     game.setVehicle(game.player.model,spawn);
-    if (!game.race.repair) game.previous.damage=game.player.damage=damage;
+    if (!game.race.repair) {
+        game.previous.damage=game.player.damage=damage;
+        if (damage.stalled()) game.previous.rpm=game.player.rpm=0.f;
+    }
 }
 
 void Game::chaseRecover() {
@@ -771,9 +774,18 @@ void Game::chaseRecover() {
     const float speed=regained(player,20);
     // A viaduct overhead can be closer in plan than the street below it.
     putBack(*this,local.road>=0 && std::abs(local.p.z-player.p.z)<8 ? local : lastRoad);
-    if (speed>0) {roll(player,speed);previous=player;}
+    if (speed>0 && !player.damage.stalled()) {roll(player,speed);previous=player;}
     for (auto& r:race.rivals) r.reroute=0;
+    race.chaseNav={};
     needResetRelease=true;
+}
+
+bool Race::chaseTarget() const {
+    if (!active || mode!=Mode::Chase || ending() || finished() || clock()>=limit() ||
+        foe<0 || foe>=(event ? company : pack)) return false;
+    const Rival& runner=rivals[foe];
+    if (!runner.racing() || runner.progress.finish>0) return false;
+    return !event || (runner.person() && runner.feed.time>=0 && go+elapsed<=runner.feed.until);
 }
 
 void Game::chaseStep(float dt) {
@@ -847,7 +859,7 @@ void Game::raceRecover() {
     const Hit axis=course.at(s);
     const float speed=regained(player,std::min(35.f,course.targetSpeed(s)));
     putBack(*this,gridPoint(*city,course,s,course.closed() && s>0 ? std::copysign(axis.halfWidth-2.f,axis.bank) : 0.f));
-    if (speed>0) {roll(player,speed);previous=player;}
+    if (speed>0 && !player.damage.stalled()) {roll(player,speed);previous=player;}
     traffic.clearJam(course,player,player);
     if (room.guest()) ++room.street[0].round; // The host clears it too, and tells what is left.
     race.missedTime=0;
@@ -868,7 +880,24 @@ void Game::raceRoll(float distance,float speed) {
 }
 
 void Game::raceStep(float dt) {
-    if (race.tag()) { chaseStep(dt); return; }
+    if (race.tag()) {
+        const int lastFoe=race.foe;
+        chaseStep(dt);
+        auto& guide=race.chaseNav;
+        if (!race.chaseTarget() || race.elapsed<race.launch()) {
+            if (guide.goal()) guide={};
+            return;
+        }
+        // An endless catch can replace the runner in this very step.
+        if (lastFoe!=race.foe) guide={};
+        const Vehicle& runner=race.rivals[race.foe].car;
+        guide.destination=Navigation::Custom;
+        guide.pin.seat=race.event ? room.seat(race.foe) : -1;
+        guide.pin.name=race.event ? room.name(guide.pin.seat) : "Rival";
+        guide.pin.p=runner.p;
+        guide.update(*city,player,dt,&runner);
+        return;
+    }
     const Course& c=city->courses[race.course];
     const float length=c.length();
     auto& driver=race.player;

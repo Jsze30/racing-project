@@ -4,11 +4,16 @@ namespace night {
 namespace {
 using Pilot=Airfield::Pilot;
 constexpr float PitchThreshold=.12f;
+constexpr float TaxiSpeed=18.f,ExcursionSpeed=36.f;
 
 bool onStrip(V2 p,float margin=0) {
     for (const auto& strip:skyport::Runways)
         if (p.x>=strip.a.x && p.x<=strip.b.x && std::abs(p.y-strip.a.y)<skyport::Runway::width*.5f-margin) return true;
     return false;
+}
+
+bool onPavement(V2 p) {
+    return skyport::onDeparture(p) || onStrip(p,2);
 }
 
 // The driving systems use the player's position for streaming, time of day, the map and ambient life.
@@ -36,18 +41,6 @@ void cutTo(Game& game) {
     game.resetTime=0;
 }
 
-void runway(Game& game,skyport::Craft craft,int livery) {
-    auto& pilot=game.pilot;
-    pilot={};
-    pilot.active=true;
-    auto& plane=pilot.plane;
-    plane.craft=craft;
-    plane.livery=livery;
-    plane.p={skyport::Runways.front().a+V2{165,0},Shelf};
-    plane.stage=Airfield::Stage::LineUp;
-    cutTo(game);
-}
-
 void turnBack(Game& game) {
     auto& pilot=game.pilot;
     auto& plane=pilot.plane;
@@ -60,8 +53,7 @@ void turnBack(Game& game) {
     plane.stow=1;
     plane.speed=clamp(plane.speed,126,245);
     plane.velocity={-plane.speed*out,0};
-    plane.power=pilot.throttle=.54f;
-    pilot.bankRate=pilot.pitchRate=pilot.yawRate=pilot.brake=pilot.outside=0;
+    pilot.bankRate=pilot.pitchRate=pilot.yawRate=pilot.outside=0;
     pilot.load=1;
     pilot.stall=pilot.bankLimited=pilot.grounded=false;
     cutTo(game);
@@ -69,12 +61,19 @@ void turnBack(Game& game) {
 }
 
 void spool(Pilot& pilot,const Controls& input,float dt) {
-    // Keys and triggers move a throttle lever. A transmitter has a physical lever of its own.
     pilot.brake=input.handbrake ? 1.f : sat(input.brake);
-    const float rate=pilot.brake>0 ? -1.13f*pilot.brake : input.throttle*lerp(.82f,3.f,input.throttle*input.throttle);
-    pilot.throttle=input.stick ? sat(input.throttle) : sat(pilot.throttle+dt*rate);
+    pilot.throttle=pilot.brake>0 ? 0.f : sat(input.throttle);
     auto& plane=pilot.plane;
-    plane.power=pilot.brake>0 ? 0.f : damp(plane.power,pilot.throttle,plane.power<pilot.throttle ? 9.f : 6.f,dt);
+    // Limit power through the door and on the inbound taxi lane. The pilot still steers and brakes.
+    float target=pilot.throttle;
+    const V2 at=plane.p.xy();
+    if (pilot.grounded && (skyport::taxiing(at) || skyport::returningToHangar(at,plane.yaw)))
+        target=std::min(target,.45f*(1-smooth(9.f,TaxiSpeed,plane.speed)));
+    plane.power=pilot.brake>0 ? 0.f : damp(plane.power,target,plane.power<target ? 9.f : 12.f,dt);
+}
+
+float airbrakeDrag(float speed,float deployment) {
+    return deployment*(5.2f+.00049f*speed*speed);
 }
 
 // Return false after a runway excursion at speed or a ground collision.
@@ -87,15 +86,17 @@ bool roll(Pilot& pilot,const City& city,const Controls& input,float wet,float dt
     const float yaw=steer*speed/(10.f+speed*speed/6.6f);
     pilot.yawRate=damp(pilot.yawRate,yaw,15,dt);
     p.yaw=wrapAngle(p.yaw+pilot.yawRate*dt);
-    const float friction=onStrip(p.p.xy(),2) ? .20f : 1.32f;
-    const float wheelBrake=pilot.brake*lerp(8.8f,6.4f,wet);
-    const float acceleration=type.thrust*p.power-friction-wheelBrake-.00022f*speed*speed;
+    const float friction=onPavement(p.p.xy()) ? .20f : 1.32f;
+    const float wheelBrake=pilot.brake*lerp(13.f,10.f,wet);
+    // Keep the airbrake working on rollout and stow it as the jet slows to taxi speed.
+    const float drag=.00022f*speed*speed+airbrakeDrag(speed,pilot.brake*smooth(TaxiSpeed,ExcursionSpeed,speed));
+    const float acceleration=type.thrust*p.power-friction-wheelBrake-drag;
     p.speed=std::max(0.f,speed+acceleration*dt);
     p.velocity={dir(p.yaw)*p.speed,0};
     p.p+=p.velocity*dt;
     p.p.z=Shelf;
     const float z=flightSurface(city,p.p.xy());
-    if (std::abs(z-Shelf)>.5f || (p.speed>36 && !onStrip(p.p.xy(),2))) return false;
+    if (std::abs(z-Shelf)>.5f || (p.speed>ExcursionSpeed && !onPavement(p.p.xy()))) return false;
     const bool pull=input.pitch>PitchThreshold;
     if (p.stage==Airfield::Stage::Taxi && (pull || p.speed<type.rotate))
         p.stage=Airfield::Stage::LineUp;
@@ -189,7 +190,7 @@ void fly(Pilot& pilot,const Controls& input,float dt) {
     const float gearDrag=.85f*p.stow+1.65f*(1-p.stow);
     const float throttle=p.power*(.81f+.19f*smooth(.81f,1,p.power));
     const float drag=type.thrust*speed*speed/(type.top*type.top)*density*(gearDrag+.15f)+wingDrag+
-                     pilot.brake*(5.2f+.00049f*speed*speed);
+                     airbrakeDrag(speed,pilot.brake);
     const float thrust=type.thrust*throttle*std::sqrt(density);
     const V3 acceleration=body.x*thrust-along*drag-Up*Gravity+wing*Gravity+side*(speed*pilot.yawRate);
     const V3 before=p.velocity;
@@ -240,22 +241,36 @@ bool touchdown(Pilot& pilot,const City& city,float dt) {
     pilot.grounded=true;
     pilot.pitchRate=pilot.bankRate=pilot.yawRate=0;
     pilot.load=1;
-    pilot.throttle=0;
     return true;
 }
 } // namespace
 
+void Game::parkPlane(skyport::Craft craft,int livery) {
+    pilot={};
+    pilot.active=true;
+    departingHangar=true;
+    auto& plane=pilot.plane;
+    plane.craft=craft;
+    plane.livery=livery;
+    plane.p=skyport::ShowFloor;
+    plane.yaw=.5f*Pi;
+    plane.stage=Airfield::Stage::LineUp;
+    cutTo(*this);
+}
+
 void Game::startFlight() {
     if (!canFly()) return;
-    const float charge=player.nitro;
-    player=spawnVehicle(ownModel,GaragePads[HangarPad].parked());
-    player.nitro=charge;
-    breakTireMarks();
-    nav={};
-    lastView=View::Chase;
+    if (!pilot.active || pilot.plane.craft!=planeChoice()) {
+        const float charge=player.nitro;
+        player=spawnVehicle(ownModel,GaragePads[HangarPad].parked());
+        player.nitro=charge;
+        breakTireMarks();
+        nav={};
+        lastView=View::Chase;
+    }
     accumulator=0;
     noticeTime=0;
-    runway(*this,planeChoice(),liveries[planeIndex]);
+    parkPlane(planeChoice(),liveries[planeIndex]);
 }
 
 void Game::leaveFlight() {
@@ -272,7 +287,7 @@ void Game::flightStep(Controls input,float dt) {
         needResetRelease=false;
     } else if (!needResetRelease && (resetTime+=dt)>=1.f-1.e-6f) {
         needResetRelease=true;
-        runway(*this,p.craft,p.livery);
+        parkPlane(p.craft,p.livery);
         return;
     }
     previous=player;
@@ -280,7 +295,7 @@ void Game::flightStep(Controls input,float dt) {
     lastLens=rig.lens;
     if (pilot.impact>0) {
         pilot.impact=std::max(0.f,pilot.impact-dt);
-        if (pilot.impact==0) runway(*this,p.craft,p.livery);
+        if (pilot.impact==0) parkPlane(p.craft,p.livery);
         return;
     }
 
@@ -307,7 +322,7 @@ void Game::flightStep(Controls input,float dt) {
         p=pilot.last;
         pilot.impact=1;
         pilot.outside=0;
-        p.power=0;
+        p.power=pilot.throttle=0;
         p.velocity={};
         p.speed=p.climb=0;
     }

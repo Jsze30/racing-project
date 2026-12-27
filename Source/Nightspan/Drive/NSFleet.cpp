@@ -135,7 +135,7 @@ std::size_t streetTraffic(Tile& out, const City& city, const Traffic& traffic,
         Frame frame = trafficFrame(city,car);
         for (V3* axis : {&frame.x,&frame.y,&frame.z}) *axis *= scale;
         cars[placed++] = {&car,frame};
-        if (car.damage.heat>0 && d2<80.f*80.f) {
+        if (d2<80.f*80.f && (car.damage.heat>0 || car.damage.exploded())) {
             trafficWreck({out.mesh},city,car,frame,eye,time,detail,daylight);
             if (Lamp fire=fireLight(car.chassis(),car.damage,frame,time+car.id,true); d2<52.f*52.f && fire.power>0) {
                 fire.power*=smooth(52.f,30.f,std::sqrt(d2));

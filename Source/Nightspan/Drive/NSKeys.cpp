@@ -42,7 +42,7 @@ constexpr std::array table{
     Keys::Row{Action::Nitro,"Nitro","Nitro",0,{{{"SpaceBar",Keys::Road},{"Gamepad_FaceButton_Bottom",Keys::Road}}}},
     Keys::Row{Action::Reverse,"Reverse","Reverse",0,{{{},{"Gamepad_FaceButton_Left",Keys::Road}}}},
     Keys::Row{Action::Reset,"Recover","Recover",0,{{{"BackSpace",Keys::Road},{"Gamepad_DPad_Left",Keys::Road}}}},
-    Keys::Row{Action::Repair,"Repair","Repair",0,{{{"Q",Keys::Road|Keys::Menu}}}},
+    Keys::Row{Action::Repair,"Repair","Repair",0,{{{"Q",Keys::Road|Keys::Menu},{"Gamepad_RightShoulder",Keys::Road}}}},
     Keys::Row{Action::RestartRace,"Restart race","Restart",0,{{{"Y",Keys::Road|Keys::Menu}}}},
 
     Keys::Row{Action::Camera,"Camera","Camera",1,{{{"C",Keys::Road},{"Gamepad_FaceButton_Top",Keys::Road}}}},
@@ -222,11 +222,16 @@ Keys Keys::forFlight() const {
         const auto onRoad=[&](int i){return table[i].standard[device].places&Road;};
         for (int i=0;i<Count;++i) {
             const auto action=table[i].action;
+            // Repair is road-only. Its key can steer the rudder in flight.
+            if (action==Action::Repair) {
+                set[i]={};
+                continue;
+            }
             const bool flight=action==Action::Prev || action==Action::Next || action==Action::Left || action==Action::Right ||
                               action==Action::Handbrake || action==Action::Nitro;
             const auto key=set[i];
-            if (!onRoad(i) || (!flight && key!="Up" && key!="Down" && key!="Left" && key!="Right" &&
-                key!="Gamepad_LeftShoulder" && key!="Gamepad_RightShoulder")) continue;
+            const bool rudder=key=="Q" || key=="E" || key=="Gamepad_LeftShoulder" || key=="Gamepad_RightShoulder";
+            if (!onRoad(i) || (!flight && !rudder && key!="Down")) continue;
             int row=i;
             while (row<Count && set[row]!=table[row].standard[device].key) {
                 const auto original=table[row].standard[device].key;
@@ -237,19 +242,25 @@ Keys Keys::forFlight() const {
             }
         }
     }
-    // Swap the throttle and elevator keys only after freeing them from any road remaps.
+    // Set the throttle and elevator keys only after freeing them from any road remaps.
     const auto key=[&](Action action) -> std::string_view& {
         return result.now[Keyboard][std::ranges::find(table,action,&Row::action)-table.begin()];
     };
     std::swap(key(Action::Prev),key(Action::Nitro));
-    std::swap(key(Action::Next),key(Action::Handbrake));
+    key(Action::Handbrake)=key(Action::Next); // S pitches down.
+    key(Action::Next)={}; // Leave only the Down arrow brake alias.
+    // Select also works at the hangar pad. Neither Shift should activate it in flight.
+    if (key(Action::Confirm)=="LeftShift") key(Action::Confirm)=key(Action::Prev);
     return result;
 }
 
 std::string_view Game::key(Action command,int where) const {
     const int area=where ? where : place();
     const auto device=gamepad ? Keys::Gamepad : Keys::Keyboard;
-    if (pilot.active && area==Keys::Road) return keys.forFlight().name(command,device,area,playstation);
+    if (pilot.active && (area==Keys::Road || (screen==Screen::Drive && command==Action::Confirm)))
+        return keys.forFlight().name(command,device,area,playstation);
+    // The road offer takes A/Cross. In menus it stays on View/Touchpad so Select can act on the focused row.
+    if (gamepad && area==Keys::Road && command==Action::JoinEvent) return Keys::name("Gamepad_FaceButton_Bottom",playstation);
     return keys.name(command,device,area,playstation);
 }
 

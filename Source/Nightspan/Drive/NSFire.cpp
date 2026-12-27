@@ -24,14 +24,28 @@ V3 firebox(const Spec& s, const Damage& damage, bool traffic) {
     return vent;
 }
 
+// Even a fire that settles just above ignition must show through the smoke.
+float flameStrength(const Damage& damage) {
+    return damage.onFire() ? std::max(.32f,smooth(Damage::FireHeat,.95f,damage.heat)) : 0.f;
+}
+
 } // namespace
 
 // It gutters: seldom steady, never in step with another one.
 Lamp fireLight(const Spec& s, const Damage& damage, const Frame& body, double time, bool traffic) {
+    // The same lamp flares once at the blast, even if the wreck rolls on.
+    if (damage.exploded()) {
+        for (const auto& b : damage.bursts) if (b.explosion && b.age < .38f) {
+            const float flare = smooth(.38f,.04f,b.age), scale = s.bike ? .72f : 1.f;
+            return {b.at+Up*(1.35f*scale),mixColor(0xff5915,0xffce82,flare),11.f*scale,14500.f*scale*scale*flare*flare};
+        }
+    }
+    const float fire = flameStrength(damage);
+    if (!fire) return {.power=0};
     const auto wave = [&](double rate, double phase) { return float(std::sin(time*rate+phase)); };
     const float flicker = 1+.17f*wave(11.3,0)*wave(3.1,1)+.13f*wave(23.7,2)+.10f*wave(41.9,4)*wave(7.7,3);
     const V3 at = firebox(s,damage,traffic)+V3{.10f*wave(9.1,1),.14f*wave(12.7,5),.85f+.10f*wave(17.3,2)};
-    return {body.point(at),mixColor(0xff6a1c,0xff9a40,sat(flicker-.5f)),9.5f,3400*smooth(.7f,.95f,damage.heat)*flicker*flicker};
+    return {body.point(at),mixColor(0xff6a1c,0xff9a40,sat(flicker-.5f)),9.5f,3400*fire*flicker*flicker};
 }
 
 // Smoke from a hot engine, then flames out of every gap of the bay with black smoke over them. Everything is thrown out
@@ -42,7 +56,7 @@ void engineFire(Geo g, const City& city, const Spec& s, const Damage& damage, co
     const float away = len(base-eye.origin), near = smooth(110,75,away);
     if (!near) return;
     if (traffic && away > 26) high = false;
-    const float heat = damage.heat, soot = smooth(.3f,.8f,heat), fire = smooth(.7f,.95f,heat);
+    const float heat = damage.heat, soot = smooth(.3f,.8f,heat), fire = flameStrength(damage);
     const float speed = len(motion.xy()), rush = smooth(4.f,32.f,speed), scale = s.bike ? .62f : 1.f;
     const V3 wind{.35f,-1.1f,0};
 

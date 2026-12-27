@@ -26,8 +26,6 @@ inline constexpr float NorthLane=placed(3465); // Service lane between runway 2 
 // Crossing lanes, given by the x of their centre lines.
 inline constexpr std::array<float,3> NorthLinks{-860,100,900};                      // Runway 2 to the service lane.
 inline constexpr std::array<float,3> InfieldLinks{-900,0,900};                      // Runway 1 to runway 2.
-inline constexpr std::array<float,5> ApronLinks{-1450,-640,100,740,1270};           // Apron lane to the taxiway.
-inline constexpr std::array<float,6> RunwayLinks{-1660,-1100,-450,450,1100,1660};   // Taxiway to runway 3.
 
 // Runways 1 and 2 meet in a banked loop at either end. The four quarters are mirror images: each flares
 // outward on a wide radius, then holds one circle. Stations start at the flare, offsets grow toward the rim.
@@ -52,9 +50,19 @@ inline constexpr float GateWidth=14;
 inline constexpr std::array<std::array<V2,2>,2> GarageGates{{{{placed(-382.5f,3732),placed(-277.5f,3732)}},{{placed(529,3732),placed(475.6f,3732)}}}};
 // The freighter leaves hangar 1, so its south door is at least 72 m wide and 19 m high.
 inline constexpr std::array<Site,3> Hangars{{{placed(1090,4140),{70,55}},{placed(1270,4140),{70,55}},{placed(1450,4140),{70,55}}}};
+inline constexpr float HangarEave=9, HangarCrest=31;
+inline float archAt(float x) {
+    const float t=x/Hangars[0].half.x;
+    return HangarEave+(HangarCrest-HangarEave)*std::sqrt(std::max(0.f,1-t*t));
+}
 inline constexpr Site AirshipHangar{placed(-1450,4110),{150,48}};
 inline constexpr std::array<V2,2> Masts{{placed(-1330,3690),placed(-1000,3690)}}; // Blimps moor nose to mast, swinging through a 160 m circle.
 inline constexpr float MastTop=34; // Nose coupling above the paving. The hull hangs 11 m to 57 m up, its cabin down to 5 m.
+
+// The two crossings outside Hangar 3 line up with its south door all the way to runway 3.
+inline constexpr float LinkHalf=16;
+inline constexpr std::array<float,6> ApronLinks{-1450,-640,100,740,1270,Hangars[2].center.x};
+inline constexpr std::array<float,7> RunwayLinks{-1660,-1100,-450,450,1100,Hangars[2].center.x,1660};
 
 // The two kerb roads are stacked along the terminal's north face. Centre line, half width and running surface.
 // Between their edge and the glass (y 4015 to 4026) the terminal draws its own forecourts, level with a raised walk.
@@ -120,6 +128,32 @@ inline constexpr int PlaneCount=int(Airframes.size())-int(Craft::F22);
 constexpr Craft planeAt(int index) {return Craft(int(Craft::F22)+index);}
 constexpr bool flyable(Craft craft) {return craft>=Craft::F22;}
 inline constexpr V3 ShowFloor{Hangars[2].center,Shelf};
+// Light sources just under the two suspended fittings, relative to the display floor.
+inline constexpr V3 HangarKey{-8,15,26.6f}, HangarFill{8,-16.5f,26.6f};
+
+inline float hangarDepth(V3 p,float margin=0) {
+    const V3 local=p-ShowFloor;
+    constexpr V2 half=Hangars[2].half;
+    const float inset=std::min(half.x-std::abs(local.x),half.y-std::abs(local.y))+margin;
+    return inset>0 && local.z<archAt(local.x) ? inset : 0.f;
+}
+
+// Allow the longest tail to clear the door before applying full thrust.
+inline constexpr float HangarExit=ShowFloor.y+Hangars[2].half.y+9.f;
+
+constexpr bool taxiing(V2 p) {
+    constexpr V2 half=Hangars[2].half;
+    return p.y>=ShowFloor.y-half.y && p.y<HangarExit && p.x>=ShowFloor.x-half.x && p.x<=ShowFloor.x+half.x;
+}
+
+constexpr bool onDeparture(V2 p) {
+    constexpr float half=LinkHalf-3.f; // Keep the main wheels on the pavement.
+    return p.y>=ShowFloor.y && p.y<=Runways[2].a.y && p.x>ShowFloor.x-half && p.x<ShowFloor.x+half;
+}
+
+inline bool returningToHangar(V2 p,float yaw) {
+    return (taxiing(p) || onDeparture(p)) && std::sin(yaw)<-.5f;
+}
 
 // Planes park nose north on the south side of the terminal. Those that fly leave their stand empty while they are away.
 struct Stand {V2 nose; float yaw; Craft craft; bool flies=false;};

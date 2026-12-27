@@ -99,6 +99,11 @@ void nacreWing(Geo g,Mat paint,int detail) {
     const int steps=detail==0 ? 8 : detail==1 ? 5 : 3;
     Mat shade=paint;
     shade.color=mixColor(paint.color,indigo.color,.23f);
+    shade.rough=.39f;
+    Mat leading=paint;
+    leading.color=mixColor(paint.color,0xd4edf2,.18f);
+    leading.rough=.21f;
+    leading.metal=.36f;
 
     // Five swept, undercut louvers. Carry their sweep back into the upper skin so
     // each lip joins the shoulder at the same span stations as its recess.
@@ -131,7 +136,7 @@ void nacreWing(Geo g,Mat paint,int detail) {
             }
         };
         const bool outer=a>=4.95f;
-        band({0,.075f},{0,.075f},detail ? 1 : 3,paint);
+        band({0,.075f},{0,.075f},detail ? 1 : 3,leading);
         band({.075f,.375f},{.075f,.51f},steps,face);
         band({.375f,.418f},{.51f,.78f},steps/2,outer ? indigo : paint);
         band({.418f,.426f},{.78f,.808f},1,outer ? nacreRim : paint);
@@ -210,7 +215,7 @@ void nacreDuct(Geo g,Mat paint,int detail) {
     const auto cowl=[&](Mat m,float a,float b,int rows) {
         shell(m,rows,[&](float u,float angle) {
             const float cut=-1.32f-.60f*std::cos(angle+.36f);
-            const float x=lerp(a<0 ? -2.16f : cut+a,b>1 ? 1.08f : cut+b,u);
+            const float x=lerp(a<0 ? -2.16f : cut+a,b>1 ? .81f : cut+b,u);
             return jacket(x,angle);
         });
     };
@@ -218,18 +223,25 @@ void nacreDuct(Geo g,Mat paint,int detail) {
     cowl(nacreRim,0,.05f,1);
     cowl(recess,.05f,.08f,1);
     cowl(paint,.08f,2,detail ? 5 : 10);
+    const auto collar=[&](float a,float b,Mat m) {
+        shell(m,1,[&](float u,float angle){return jacket(lerp(a,b,u),angle);});
+    };
+    collar(.81f,.845f,recess);
+    collar(.845f,.91f,nacreRim);
+    collar(.91f,1.08f,indigo);
 
     // Rolled bellmouth, machined inlet and uninterrupted sight line to the exit.
     shell(nacreRim,detail ? 5 : 10,[](float u,float) {
         return V2{1.08f+.18f*std::sin(Pi*u),1.07f+.15f*std::cos(Pi*u)};
     });
     band(graphite,{.88f,.875f},{1.08f,.92f},true);
-    band(aqua,{.808f,.863f},{.88f,.875f},true);
-    band(recess,{.48f,.82f},{.808f,.863f},true);
+    // Cold anodized rings leave the through-duct dark until the engine lights.
+    band(steel(0x62bfce,.27f),{.782f,.84f},{.88f,.875f},true);
+    band(recess,{.48f,.82f},{.782f,.84f},true);
     band(graphite,{.40f,.82f},{.48f,.82f},true);
     band(recess,{-1.78f,.775f},{.40f,.82f},true);
     band(graphite,{-2.30f,.80f},{-1.78f,.775f},true);
-    band(aqua,{-2.40f,.81f},{-2.30f,.80f},true);
+    band(steel(0x4192a5,.32f),{-2.40f,.81f},{-2.30f,.80f},true);
     band(steel(0x50526a),{-2.86f,.85f},{-2.40f,.81f},true);
     band(nacreRim,{outlet.x,.86f},{-2.86f,.85f},true);
     band(nacreRim,{outlet.x,.86f},{outlet.x,.936f});
@@ -248,15 +260,18 @@ void nacreDuct(Geo g,Mat paint,int detail) {
             const float r=.948f+.115f*u-.032f*t*t+.046f*std::sin(Pi*u);
             return nacreRing(x,r,base+(.95f*v+.025f)*Tau/16+.06f*u);
         };
-        skin(g,i%2 ? steel(0x647489) : steel(0x535d73),detail ? 2 : 5,4,petal);
+        skin(g,i%2 ? steel(0x738098,.29f) : steel(0x4d586f,.42f),detail ? 2 : 5,4,petal);
         if (!detail) for (bool intake : {true,false}) {
-            // Shallow helical ribs in the liner stop short of the illuminated rings.
-            skin(g,graphite,6,4,[&](float u,float v) {
+            // Sweep the vanes through the light at the inlet, leaving the bore open.
+            const auto vane=[&](float u,float v) {
                 const float x=intake ? lerp(-.52f,.38f,u) : lerp(-2.84f,-2.43f,u);
                 const float r=intake ? lerp(.801f,.82f,u) : lerp(.848f,.813f,u);
-                const float height=.037f*std::sin(Pi*v)*std::sin(Pi*u);
-                return nacreRing(x,r-height+.004f,base+.24f*u+.093f*v);
-            },true);
+                const float height=(intake ? .118f : .052f)*std::sin(Pi*v)*std::sin(Pi*u);
+                return nacreRing(x,r-height+.004f,base+.31f*u+.124f*v);
+            };
+            skin(g,graphite,6,2,[&](float u,float v){return vane(u,.48f*v);},true);
+            skin(g,nacreRim,6,1,[&](float u,float v){return vane(u,.48f+.17f*v);},true);
+            skin(g,enamelBlue,6,2,[&](float u,float v){return vane(u,.65f+.35f*v);},true);
         }
     }
 }
@@ -278,6 +293,26 @@ void nacreGlass(Geo g,Mat paint,int detail) {
         return p;
     };
     const int steps=detail==0 ? 14 : detail==1 ? 9 : 5;
+    if (!detail) {
+        // Raise the seat plinth above the blended wing and roll it down to the sill.
+        const float seat=pilotEye(skyport::Craft::Nacre).z-.52f;
+        const auto deck=[&](float x,float v) {
+            const V3 roof=bead(x,.89f*v);
+            V3 p=deckAt(roof.x,roof.y);
+            const float rise=smooth(1.35f,2.7f,p.x)*smooth(5.77f,4.35f,p.x)*(1-v*v*v*v);
+            p.z=std::min(roof.z-.012f,lerp(p.z+.028f,seat,rise));
+            return p;
+        };
+        skin(g,recess,44,12,[&](float u,float v){return deck(lerp(-.18f,5.97f,u),v);});
+        constexpr float strip[]{.20f,.28f,.30f,.52f};
+        for (int i=0;i<3;++i) {
+            const Mat finish=i==0 ? graphite : i==1 ? aqua : indigo;
+            skin(g,finish,18,3,[&](float u,float v) {
+                const float t=lerp(strip[i],strip[i+1],v);
+                return deck(2.16f+2.37f*u,t)+Up*((.133f-.17f*t)*std::sin(Pi*u));
+            });
+        }
+    }
     const auto pane=[&](float start,float end,int rows,Mat m) {
         const auto line=[&](float a,float b,int spans,Mat finish) {
             skin(g,finish,rows,spans,[&](float u,float v){return bead(lerp(start,end,u),lerp(a,b,v));});
@@ -289,11 +324,13 @@ void nacreGlass(Geo g,Mat paint,int detail) {
     };
     pane(-1.2f,-.25f,steps/2,paint);
     pane(-.25f,-.18f,1,nacreRim);
-    pane(-.18f,1.42f,steps,glass(0x10243b,.47f));
+    Mat glazing=clear(92);
+    glazing.color=0x103447;
+    pane(-.18f,1.42f,steps,detail ? glass(0x10243b,.47f) : glazing);
     pane(1.42f,1.47f,1,graphite);
     pane(1.47f,1.57f,1,paint);
     pane(1.57f,1.61f,1,nacreRim);
-    pane(1.61f,5.97f,2*steps,glass(0x103447,.38f));
+    pane(1.61f,5.97f,2*steps,detail ? glass(0x103447,.38f) : glazing);
     pane(5.97f,6.06f,1,nacreRim);
     pane(6.06f,6.65f,steps/2,indigo);
 }

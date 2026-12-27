@@ -24,9 +24,12 @@ const std::array<Destination,ZoneNames.size()>& destinations() {
 
 namespace {
 
-bool hasContact(const Vehicle& player) {
-    return std::any_of(player.wheels.begin(), player.wheels.end(),
-                       [](const Wheel& wheel) { return wheel.contact; });
+Hit supportedRoad(const City& city, const Vehicle& car) {
+    if (std::none_of(car.wheels.begin(), car.wheels.end(), [](const Wheel& wheel) { return wheel.contact; })) return {};
+    const Hit support = city.sample(car.p, car.road);
+    if (!support.valid() || support.distance > support.halfWidth + .5f ||
+        std::abs(car.p.z - support.groundZ) > 1.f) return {};
+    return support;
 }
 
 // routeTo can include a junction at either endpoint. Only the N-1
@@ -99,6 +102,40 @@ bool exitReady(const City& city, const Route& route, const Hit& here, const Vehi
     });
 }
 
+std::ptrdiff_t goalSegments(const Road& road, float station, bool forward) {
+    const auto& arc = road.arc;
+    return forward ? std::lower_bound(arc.begin(), arc.end(), station) - arc.begin()
+                   : arc.end() - std::upper_bound(arc.begin(), arc.end(), station);
+}
+
+// While the runner stays on the last road, move the end of the line with them.
+// Only crossing a bend changes which road vertices belong on that line.
+bool followRunner(Navigation& nav, const City& city, const Hit& here, const Hit& goal, float station) {
+    Route& route = nav.route;
+    if (goal.road != route.roads.back()) return false;
+    const Road& road = city.roads[goal.road];
+    const auto joins = routeJoins(city, route);
+    const float begin = joins.empty() ? city.sample(route.line.front(), goal.road).s :
+                        road.a == joins.back() ? 0.f : road.length();
+    const bool forward = begin < station;
+    const auto segments = goalSegments(road, station, forward);
+    const auto start = joins.empty() ? 0 : std::ssize(route.line) - 1 - segments;
+    if (start < std::ssize(joins) || (forward ? goal.s <= begin : goal.s >= begin)) return false;
+    // After passing the runner a one-way street may require a trip around the block.
+    if (here.road == goal.road && std::ptrdiff_t(nav.cursor) >= start &&
+        (forward ? here.s >= goal.s : here.s <= goal.s)) return false;
+    if (len2(route.line.back() - goal.p) == 0) return true;
+    if (station <= 0 || station >= road.length() || goal.s <= 0 || goal.s >= road.length()) return false;
+    if (segments == goalSegments(road, goal.s, forward)) {
+        route.line.back() = goal.p;
+    } else {
+        route.line.resize(start + 1);
+        appendRouteSpan(route, road, begin, goal.s);
+    }
+    route.distance += forward ? goal.s - station : station - goal.s;
+    return true;
+}
+
 // routeTo keeps the interior vertices of each road in travel order. Count
 // back from the destination to locate the current leg even on a route that
 // visits a road twice. The first road can start midway through its path.
@@ -112,9 +149,7 @@ std::size_t currentLeg(const City& city, const Navigation& nav, float goalStatio
         if (i == joins.size()) {
             const bool forward = i ? road.a == joins.back() :
                 city.sample(route.line.front(), route.roads.front()).s < goalStation;
-            const auto& arc = road.arc;
-            start -= forward ? std::lower_bound(arc.begin(), arc.end(), goalStation) - arc.begin()
-                             : arc.end() - std::upper_bound(arc.begin(), arc.end(), goalStation);
+            start -= goalSegments(road, goalStation, forward);
         } else {
             start -= std::ssize(road.path) - 1;
         }
@@ -238,37 +273,48 @@ void Navigation::choose(int index, const City& city, const Vehicle& player) {
     update(city, player, 0.f);
 }
 
-void Navigation::update(const City& city, const Vehicle& player, float dt) {
+void Navigation::update(const City& city, const Vehicle& player, float dt, const Vehicle* runner) {
     const Destination* stop = goal();
     if (!stop) return;
-    const auto arrive = [&] {
-        const Destination there = pin;
+    const auto clearRoute = [&] {
+        Destination there = std::move(pin);
         *this = {};
-        pin = there;
+        pin = std::move(there);
+        if (runner) destination = Custom;
     };
-    // A friend can stand anywhere, on a road or not.
-    if (stop->seat >= 0 && len2(player.p.xy()-stop->p.xy()) < 20.f*20.f && std::abs(player.p.z-stop->p.z) < 2.f) {
-        arrive();
+    // A friend can stand anywhere. In a Chase only a tag ends the pursuit.
+    if (!runner && stop->seat >= 0 && len2(player.p.xy()-stop->p.xy()) < 20.f*20.f && std::abs(player.p.z-stop->p.z) < 2.f) {
+        clearRoute();
         return;
     }
-    if (!hasContact(player)) return;
-    const Hit support = city.sample(player.p, player.road);
-    if (!support.valid() || support.distance > support.halfWidth + .5f ||
-        std::abs(player.p.z - support.groundZ) > 1.f) return;
-
-    const V3 target = stop->p;
-    // At the same station on divided roads, the far lanes can be more than
-    // 12 m apart. Require the same road and a nearby station on that deck.
-    bool arrived = atStop({player.p.xy(), support.groundZ}, target);
-    if (!arrived && support.halfWidth>6.f && len2(player.p.xy()-target.xy())<26.f*26.f &&
-        std::abs(support.groundZ-target.z)<2.f) {
-        const Hit there = city.sample(target,support.road);
-        arrived = there.road==support.road && there.distance<=there.halfWidth+.5f &&
-                  std::abs(support.s-there.s)<12.f && std::abs(there.groundZ-target.z)<1.f;
-    }
-    if (arrived) {
-        arrive();
-        return;
+    const Hit support = supportedRoad(city, player);
+    Hit escape;
+    V3 target = stop->p;
+    if (runner) {
+        const Hit road = supportedRoad(city, *runner);
+        if (!support.valid() || !road.valid() || player.overboard || player.freeMotion() || player.onLoop() ||
+            runner->overboard || runner->freeMotion() || runner->onLoop()) {
+            if (!route.roads.empty()) clearRoute();
+            return;
+        }
+        // Match the runner's lane and deck before asking the graph for the way there.
+        escape = routeMatch(city, runner->p, runner->travelHeading(), road);
+        target = escape.p;
+    } else {
+        if (!support.valid()) return;
+        // At the same station on divided roads, the far lanes can be more than
+        // 12 m apart. Require the same road and a nearby station on that deck.
+        bool arrived = atStop({player.p.xy(), support.groundZ}, target);
+        if (!arrived && support.halfWidth>6.f && len2(player.p.xy()-target.xy())<26.f*26.f &&
+            std::abs(support.groundZ-target.z)<2.f) {
+            const Hit there = city.sample(target,support.road);
+            arrived = there.road==support.road && there.distance<=there.halfWidth+.5f &&
+                      std::abs(support.s-there.s)<12.f && std::abs(there.groundZ-target.z)<1.f;
+        }
+        if (arrived) {
+            clearRoute();
+            return;
+        }
     }
 
     const V2 travel = player.travelHeading();
@@ -278,13 +324,32 @@ void Navigation::update(const City& city, const Vehicle& player, float dt) {
     }
     Hit here = routeMatch(city, player.p, travel, support);
     std::ptrdiff_t start = 0;
-    // A friend drives on. Plan again between the turns, and less often from far away.
     age += dt;
     const float speed = len(player.velocity.xy());
-    const bool moved = stop->seat >= 0 && !route.roads.empty() && len2(route.line.back()-target) > 15.f*15.f &&
-                       age > .5f+1.5f*smooth(180,800,remaining) && (speed < 3.f || turnDistance > 4*speed);
+    float station = route.roads.empty() ? 0.f : city.sample(route.line.back(), route.roads.back()).s;
+    bool moved = false;
+    if ((runner || stop->seat >= 0) && !route.roads.empty()) {
+        const V3 shift = target - route.line.back();
+        const bool canRetry = age >= .18f;
+        const bool betweenTurns = age > .5f+1.5f*smooth(180,800,remaining) && (speed < 3.f || turnDistance > 4*speed);
+        if (!runner) {
+            moved = betweenTurns && len2(shift) > 15.f*15.f;
+        } else if (len2(shift) > 30.f*30.f || std::abs(shift.z) > 2.f) {
+            moved = true; // A reset can put the runner on a different deck.
+        } else if (followRunner(*this, city, here, escape, station)) {
+            station = escape.s;
+            // Drop a trip around the block if the driver turns back toward the runner.
+            const bool turnedBack = canRetry && turnAngle == Pi && here.road == escape.road &&
+                                    (station - here.s) * dot(travel, here.tangent.xy()) > 0;
+            const bool alongStreet = betweenTurns && len2(runner->velocity.xy()) * age * age > 15.f*15.f;
+            moved = route.roads.size() > 1 && (turnedBack || alongStreet);
+        } else {
+            // The two arms of a fork can trade the same strip of pavement for a few frames.
+            // After a turn or overtake, refresh even if the current instruction is "Now".
+            moved = canRetry && (escape.road == route.roads.back() || len2(shift) > .0001f);
+        }
+    }
     if (!route.roads.empty() && !moved) {
-        const float station = city.sample(route.line.back(), route.roads.back()).s;
         std::size_t leg = currentLeg(city, *this, station, start);
         if (here.road != route.roads[leg])
             here = branchMatch(city, *this, leg, here, player.p, travel, station, target);
@@ -317,7 +382,7 @@ void Navigation::update(const City& city, const Vehicle& player, float dt) {
         // A brief crossing of another road's axis must not run A* again.
         if (cooldown == AwaitingExit) cooldown = 0;
         cooldown += dt;
-        if (cooldown < .3f) return;
+        if (cooldown < (runner ? .15f : .3f)) return;
         const Road& actual = city.roads[here.road];
         if (here.s < junctionSetback(city, actual, actual.a) ||
             actual.length() - here.s < junctionSetback(city, actual, actual.b)) return;
@@ -325,17 +390,21 @@ void Navigation::update(const City& city, const Vehicle& player, float dt) {
 
     age = 0;
     // The turn that is already announced stays possible at the speed the driver will have braked to.
-    const float pace = moved ? std::min(speed, std::sqrt(89.f+10.f*std::max(0.f, turnDistance-25.f))-5.f) : speed;
+    const bool announced = moved && (!runner || (turnAngle != 0 && turnAngle != Pi));
+    const float pace = announced ? std::min(speed, std::sqrt(89.f+10.f*std::max(0.f, turnDistance-25.f))-5.f) : speed;
     Route replacement = routeTo(city, player.p, heading(travel), target, pace);
     if (replacement.roads.empty() || replacement.line.size() < 2) {
-        if (!moved) cooldown = -1.f;
+        if (runner) {
+            clearRoute();
+            cooldown = -.25f;
+        } else if (!moved) cooldown = -1.f;
         return;
     }
     route = std::move(replacement);
     cursor = 0;
     cooldown = 0;
+    station = city.sample(route.line.back(), route.roads.back()).s;
     if (here.road == route.roads.front()) {
-        const float station = city.sample(route.line.back(), route.roads.back()).s;
         currentLeg(city, *this, station, start);
         directions(*this, city, here, travel, 0, start, station);
         if (bypassesGoal(city, route) && !exitReady(city, route, here, player))
@@ -346,7 +415,6 @@ void Navigation::update(const City& city, const Vehicle& player, float dt) {
         const Road& first = city.roads[route.roads.front()];
         const float angle = maneuver(city.roads[here.road], first, travel, startHeading);
         if (std::abs(angle) < radians(20)) {
-            const float station = city.sample(route.line.back(), route.roads.back()).s;
             upcoming(*this, city, 0, route.roads.size() == 1 ? route.distance : first.length(), station, false);
         } else {
             remaining = route.distance;

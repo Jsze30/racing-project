@@ -28,7 +28,9 @@ constexpr double Alone=.8;          // And before this Mac drives a computer car
 constexpr float Push=.3f, Ease=.2f; // Nobody brakes or turns the same way for much longer than this.
 constexpr float OffCourse=Race::OffCourse;
 
-enum Flag : std::uint8_t { Braking=1, Handbrake=2, Loose=4, Tumbling=8, Water=16, Menu=32, Burning=64, Looping=128 };
+// Older peers read bit 128 only on the ground, where it marks a loop.
+// In the air it marks a free jump. Plain Loose keeps the original transfer arc.
+enum Flag : std::uint8_t { Braking=1, Handbrake=2, Loose=4, Tumbling=8, Water=16, Menu=32, Burning=64, Stunt=128 };
 
 struct CarState {
     int model=0,paint=0,flags=0,gear=1,road=-1;
@@ -48,9 +50,9 @@ void writeCar(Writer& out,int entrant,const Vehicle& v,int paint,std::uint8_t cu
     if (menu) flags|=Menu;
     if (v.burn>.5f) flags|=Burning;
     if (v.onLoop()) {
-        flags|=Looping;
+        flags|=Stunt;
         held={}; // A shrinking horizontal speed on the climb isn't a contact.
-    }
+    } else if (v.freeMotion() && !v.aimedJump && !v.tumbling && !v.overboard) flags|=Stunt;
     out.put(std::uint8_t(entrant));
     out.put(std::uint8_t(v.model));
     out.put(std::uint8_t(paint));
@@ -194,8 +196,9 @@ void carry(const City& city,Feed& f,Vehicle& car,float dt,float push=1) {
     }
     int& on=car.road;
     if (f.loose) {
-        f.p+=f.velocity*dt-Up*(.5f*Gravity*dt*dt);
-        f.velocity.z-=Gravity*dt;
+        const float gravity=car.aimedJump || car.tumbling || car.overboard ? Gravity : JumpGravity;
+        f.p+=f.velocity*dt-Up*(.5f*gravity*dt*dt);
+        f.velocity.z-=gravity*dt;
         if (f.velocity.z<0) {
             const float under=city.driveHeight(f.p,city.sample(f.p,on))-f.p.z;
             if (under>0 && under<1.5f && speedway::lakeDepth(f.p.xy())<=0) { // A lake lets it sink.
@@ -300,6 +303,12 @@ V2 wayOut(const Vehicle& a,const Vehicle& b,V2 gap,float margin) {
 
 bool overlaps(const Vehicle& a,const Vehicle& b,float margin) {return len2(wayOut(a,b,(b.p-a.p).xy(),margin))>0;}
 
+// Losing sight of a friend's fire ends the local count without repairing their car.
+void stopWatchingFire(Damage& damage) {
+    if (damage.onFire()) damage.fireTicks=0;
+    for (auto& burst:damage.bursts) if (burst.explosion) burst={};
+}
+
 // Take a newer state, bring it up to now and hide the difference in the drift.
 void hear(const City& city,Race::Rival& r,const CarState& c,double stamp,double now) {
     Feed& f=r.feed;
@@ -348,13 +357,14 @@ void hear(const City& city,Race::Rival& r,const CarState& c,double stamp,double 
     car.freeTime=f.loose ? 0.f : -1.f;
     car.tumbling=(c.flags&Tumbling)!=0;
     car.overboard=(c.flags&Water)!=0;
+    car.aimedJump=f.loose && !car.tumbling && !car.overboard && !(c.flags&Stunt);
     car.braking=(c.flags&Braking)!=0;
     car.gear=c.gear;
     car.accelDemand=c.throttle;
     car.brakeDemand=c.brake;
     car.parking=false;
     car.road=c.road;
-    car.loopAngle=!f.loose && (c.flags&Looping) ? loopAngleAt(c.p) : -1.f;
+    car.loopAngle=!f.loose && (c.flags&Stunt) ? loopAngleAt(c.p) : -1.f;
     if (!f.loose && !car.onLoop()) {
         V2 slope{};
         city.driveHeight(c.p,city.sample(c.p,c.road),&slope);
@@ -386,6 +396,7 @@ void hear(const City& city,Race::Rival& r,const CarState& c,double stamp,double 
 
     f.drift=shown-bodyOrigin(f);
     if (cut || len2(f.drift)>40.f*40.f) {
+        stopWatchingFire(car.damage);
         f.drift=f.driftRate=f.twist=f.twistRate={};
         f.aside=f.asideRate={};
         car.yaw=c.yaw; // storeAxes keeps to the side it finds, so facing the other way would count as lying on the roof.
@@ -654,7 +665,10 @@ void takeOver(const Game& game,Race::Rival& r) {
     r.previous=r.car;
     r.cuts=r.feed.cuts;
     r.feed={.p=r.car.p,.heard=r.car.velocity.xy(),.heardAt=game.room.time};
-    if (!flying) r.car.freeTime=-1;
+    if (!flying) {
+        r.car.freeTime=-1;
+        r.car.aimedJump=false;
+    }
     r.car.tumbling=false;
     r.blocked=0;
     r.remainder=0;
@@ -1701,6 +1715,8 @@ void arrive(Game& game) {
     game.called.reset();
     room.time=room.clock;
     room.sent=room.shared=room.started=room.moved=0;
+    room.wrecked=0;
+    room.wrecks={};
     room.budget.fill(60);
     game.race.company=Room::Seats-1;
     game.race.skill=std::max(game.race.lowest(),game.race.skill);
@@ -1899,7 +1915,10 @@ bool Game::roomBegin(float delta) {
         if (room.known&bit(seat)) {
             room.budget[seat]=60;
             room.seen[seat]={};
-            if (r.driver==Race::Rival::Driver::Friend) r.feed={};
+            if (r.driver==Race::Rival::Driver::Friend) {
+                r.feed={};
+                r.car.damage={};
+            }
             room.street[seat]={};
             room.names[seat].clear();
             sendName(room,std::uint8_t(seat));
@@ -1973,7 +1992,18 @@ void Game::roomStep() {
     }
     traffic.clock=room.time;
     makeRoom(race);
-    for (auto& r:race.rivals) follow(*this,r);
+    for (int slot=0;slot<int(race.rivals.size());++slot) {
+        auto& r=race.rivals[slot];
+        follow(*this,r);
+        if (!r.remote() || !r.car.damage.live()) continue;
+        Vehicle& car=r.car;
+        const bool freeRoam=!race.active && slot<race.company;
+        if (freeRoam && r.here)
+            car.damage.advance(spec(car.model),car.body(),car.velocity,*city,FixedDt,car.road,car.yawRate);
+        const int seat=room.seat(slot);
+        if (!freeRoam || !r.person() || !r.solid || r.feed.time<0 || r.feed.menu || paused() ||
+            !room.member(seat) || room.ping[seat]==Room::Silent || friendRacing(seat)) stopWatchingFire(car.damage);
+    }
     if (race.active && race.tag()) {
         // The runner watches whoever is closest.
         float nearest=std::numeric_limits<float>::infinity();
@@ -1993,10 +2023,11 @@ void Game::roomStep() {
         }
         return;
     }
-    // Two cars left on one spot: the later seat makes room. Friends can share the pad of a garage,
-    // except when they meet on the one where the game starts.
+    // The later seat makes room on the road or on first meeting at the starting garage.
+    // Friends can share every other garage pad, including Hangar 3.
+    if (room.time-room.moved<1 || len2(player.velocity)>1) return;
     const int pad=nearbyGarage();
-    if (room.time-room.moved<1 || len2(player.velocity)>1 || (pad>=0 && (pad<int(Garages.size()) || room.moved>0))) return;
+    if (pad>=0 && (room.moved>0 || GaragePads[pad].pad.road!=city->garage.road)) return;
     for (int slot=0;slot<race.company && room.seat(slot)<room.self;++slot) {
         const auto& r=race.rivals[slot];
         if (!r.here || r.solid || len2(r.car.velocity)>1 || !overlaps(player,r.car,-.1f)) continue;
@@ -2188,6 +2219,11 @@ void Game::roomRegroup(Race& next) const {
         r.here=r.solid=false;
         if (old.driver!=r.driver || !old.here) {
             r.progress.distance=OffCourse;
+            // After a solo event keep the friend's expiry, but wait for a newer pose before showing the car.
+            if (race.active && !race.company && !next.active) {
+                const double stamp=room.seen[room.seat(slot)].time;
+                if (stamp>=0) r.feed={.time=stamp,.until=stamp+Shown};
+            }
             continue;
         }
         r=old;

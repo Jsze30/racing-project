@@ -1,4 +1,5 @@
 #include "Host/NSPresentation.h"
+#include "Drive/NSSkyport.h"
 #include "Drive/NSSpeedway.h"
 
 #include "Camera/CameraComponent.h"
@@ -490,7 +491,7 @@ UPlanarReflectionComponent* streetMirror(AActor* owner) {
 
 // From 0 in the door of a garage to 1 well inside.
 float indoors(V3 p) {
-    float in = 0;
+    float in = smooth(0,20,skyport::hangarDepth(p));
     for (const Garage& room : Garages)
         if (std::abs(p.z - room.pad.p.z) < room.ceiling) in = std::max(in, smooth(1,6,room.depth(p.xy())));
     return in;
@@ -509,6 +510,8 @@ class NightLighting final : public Lighting {
     UDirectionalLightComponent* key;
     UPlanarReflectionComponent* mirror = nullptr;
     std::array<URectLightComponent*, 2> strips{};
+    USpotLightComponent* bayKey = nullptr;
+    URectLightComponent* bayFill = nullptr;
     Quality quality;
     USpotLightComponent* head = nullptr;
     // Allow for two tail lamps and a reverse lamp without evicting the
@@ -551,7 +554,7 @@ class NightLighting final : public Lighting {
         p.AmbientOcclusionQuality = high ? 75 : 40;
     }
 
-    float daylight(const Game& game, V3 eye) {
+    float daylight(const Game& game, V3 eye, const Vehicle& car, float room) {
         const float cycle = float(game.localSeconds / 86400.);
         const float height = game.solarHeight();
         const FVector sun(std::sin(cycle*Tau), height*(.5267827f/.85f), height);
@@ -567,16 +570,13 @@ class NightLighting final : public Lighting {
         }
         filmSky(sun,{cloud,rain});
 
-        // The elevated roads pass above the two bores. Select the occupied
-        // deck, keeping the actual sun visible through either tunnel mouth.
-        const Vehicle car = game.visible();
-        // Under a garage deck the eye settles between the daylit openings and the lamps.
+        // Only the occupied deck shades the eye. Keep the sun visible through the openings.
         const float cover = game.city->garageCover(car.p);
         const float shade = 1.f - .7f*smooth(0,7,cover);
         const float depth = cover > 0 ? 0.f : game.city->tunnelDepth(car.p,car.road);
         const float bore = smooth(0,30,depth);
         const float day = game.daylight() * (1.f-bore);
-        setAround(sky,TEXT("Air"),{(1.f-bore) * (1.f-smooth(0,7,cover)) * (1.f-indoors(car.p)),game.weather.wet,day,city.mean()});
+        setAround(sky,TEXT("Air"),{(1.f-bore) * (1.f-smooth(0,7,cover)) * (1.f-room),game.weather.wet,day,city.mean()});
         const float bright = day * shade * lerp(.38f,1.f,fullDay);
         // The surroundings darken a tunnel by themselves. The world outside only fades once its mouth is out of their reach.
         const float outside = game.daylight() * (1.f-smooth(150,210,depth));
@@ -623,7 +623,6 @@ class NightLighting final : public Lighting {
 
         auto& p = volume->Settings;
         // The eye settles on the lamps of a room.
-        const float room = indoors(car.p);
         const float shift = std::log2(1.f + 7.f * bright * (1.f-.52f*storm)) * (1.f-.45f*room);
         p.WhiteTemp = lerp(4300.f,6500.f,std::max(day,.6f*room));
         // In stops. The eye opens in the shade of a street and closes on a sunlit one, however much of the other it sees.
@@ -677,6 +676,30 @@ public:
             strip->RegisterComponent();
             strips[i] = strip;
         }
+        // The display floor and the takeoff roll share these fixed roof fittings.
+        const V3 target{0,2,1.5f};
+        bayKey = makeLocal(owner);
+        aim(bayKey,{skyport::ShowFloor+skyport::HangarKey,0xffdfb9,52,0,unit(target-skyport::HangarKey),39});
+        bayKey->SetSourceRadius(65.f);
+        bayKey->SetSpecularScale(.55f);
+        bayKey->SetVolumetricScatteringIntensity(.22f);
+        bayKey->ContactShadowLength = 24.f;
+        bayKey->ContactShadowLengthInWS = true;
+        bayKey->SetCastShadows(true);
+
+        bayFill = worldComponent<URectLightComponent>(owner);
+        bayFill->SetWorldLocationAndRotation(centimeters(skyport::ShowFloor+skyport::HangarFill),
+            FRotationMatrix::MakeFromXY(centimeters(target-skyport::HangarFill),FVector::ForwardVector).Rotator());
+        bayFill->SetCastShadows(false);
+        bayFill->SetIntensityUnits(ELightUnits::Lumens);
+        bayFill->SetSourceWidth(600.f);
+        bayFill->SetSourceHeight(115.f);
+        bayFill->SetAttenuationRadius(5200.f);
+        bayFill->SetLightFColor(FColor(173,215,255));
+        bayFill->SetVolumetricScatteringIntensity(.18f);
+        bayFill->SetIntensity(0);
+        bayFill->RegisterComponent();
+
         auto* beam = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Generated/M_NS_LowBeam.M_NS_LowBeam"));
         if (!beam) UE_LOG(LogTemp, Error, TEXT("Missing Nightspan low beam material"));
         head = makeLocal(owner, true);
@@ -717,8 +740,8 @@ public:
         if (game.quality != quality) preset(game.quality);
         if (roadMotion) {
             const float speed=len(game.player.velocity.xy());
-            const float rush=smooth(4.f,25.f,speed);
-            const float express=smooth(35.f,74.f,speed);
+            const float rush=smooth(4.f,15.f,speed);
+            const float express=smooth(14.f,52.f,speed);
             const bool drive=game.screen==Screen::Drive && !game.frozen() && !game.showPlane() && !game.gridView();
             const bool expose=drive && rush>0 && dt>0 && dt<.125f;
             volume->Settings.WeightedBlendables.Array[motionSlot].Weight=expose || pictures<2 ? 1.f : 0.f;
@@ -731,39 +754,44 @@ public:
             }
         }
         const Lens lens = game.camera();
+        const Vehicle car = game.visible();
+        const float room = indoors(car.p);
         // The loading screen hides the first two pictures. Light what is seldom seen there,
         // so that its shaders are not first built in the middle of a drive.
         const bool rehearsal = ++pictures <= 2;
         if (mirror) {
-            const bool visible = rehearsal || (game.weather.wet > .04f && lens.p.z > 6.08f && game.visible().p.z < 10.f);
+            const bool visible = rehearsal || (game.weather.wet > .04f && lens.p.z > 6.08f && car.p.z < 10.f);
             if (mirror->IsVisible() != visible) mirror->SetVisibility(visible);
         }
         // The limits of the exposure hold at once, so they may only move as fast as an eye.
         sunlit = FMath::FInterpConstantTo(sunlit,smooth(.3f,.9f,city.sunlit()),dt,.7f);
-        const float day = daylight(game,lens.p);
+        const float day = daylight(game,lens.p,car,room);
         const auto color = [](FLinearColor c) {return V3{c.R,c.G,c.B};};
         const FVector sun = -key->GetForwardVector();
-        city.update(lens.p,pose(lens.p,lens.yaw,game.visible().pitch),{{float(sun.X),float(sun.Y),float(sun.Z)},
+        city.update(lens.p,pose(lens.p,lens.yaw,car.pitch),{{float(sun.X),float(sun.Y),float(sun.Z)},
             color(FLinearColor::MakeFromColorTemperature(key->Temperature)) * key->Intensity,
             color(ambient->GetLightColor()) * ambient->Intensity,1.f - game.daylight()},tiles);
         // The road fleet supplies the player's low beam first. Planes use ordinary landing lights.
         const bool jet=game.showPlane();
-        if (!jet && !vehicles.empty()) aimHeadlamp(head,vehicles[0],game.visible(),*game.city);
+        if (!jet && !vehicles.empty()) aimHeadlamp(head,vehicles[0],car,*game.city);
         // In a lit garage a beam made for dark streets would burn out the wall in front of the car.
         head->SetIntensity(jet || vehicles.empty() ? 0.f : vehicles[0].power * lerp(1.12f,.08f,day * (1.f - .65f * game.weather.rain))
-                                                  * (1.f - .75f * indoors(game.visible().p)));
+                                                  * (1.f - .75f * room));
+        // Keep the bay lit while the chase camera crosses the threshold behind the tail.
+        const float nearBay = smooth(130,75,len(car.p-skyport::ShowFloor));
+        bayKey->SetIntensity(74000.f * nearBay);
+        bayFill->SetIntensity(30000.f * nearBay);
         // The start and finish shots borrow the garage lights at half strength.
-        const float inspect = rehearsal || game.screen == Screen::Garage || game.setup() ? 1.f : .5f * sat(game.rig.reveal);
+        const bool inspecting = rehearsal || game.screen == Screen::Garage || game.setup();
+        const float inspect = jet ? 0.f : inspecting ? 1.f : .5f * sat(game.rig.reveal);
         for (int i = 0; i < 2; ++i) {
             if (inspect > 0) {
-                const Frame bay = game.visible().body();
-                const V3 pos = bay.point(jet ? V3{i ? -4.f : 7.f,i ? 8.f : -7.f,i ? 10.f : 12.f} :
-                                               V3{.2f, i ? 3.35f : -3.35f, i ? 2.9f : 3.9f});
-                const V3 aim = bay.point({.2f,0,jet ? 2.1f : .72f}) - pos;
+                const Frame bay = car.body();
+                const V3 pos = bay.point({.2f, i ? 3.35f : -3.35f, i ? 2.9f : 3.9f});
+                const V3 aim = bay.point({.2f,0,.72f}) - pos;
                 strips[i]->SetWorldLocationAndRotation(centimeters(pos),centimeters(aim).Rotation());
-                strips[i]->SetAttenuationRadius(jet ? 2600.f : 860.f);
             }
-            strips[i]->SetIntensity(inspect * (i ? 860.f : 1360.f) * (jet ? 10.f : 1.f));
+            strips[i]->SetIntensity(inspect * (i ? 860.f : 1360.f));
         }
 
         const bool high = quality == Quality::High;
@@ -783,8 +811,8 @@ public:
         while (used < moving.size()) moving[used++]->SetIntensity(0);
 
         const V3 view = pose({}, lens.yaw, lens.pitch).x;
-        const V3 driver = game.player.p;
-        const V3 ahead = driver + game.player.velocity * .18f;
+        const V3 driver = car.p;
+        const V3 ahead = driver + car.velocity * .18f;
         for (const Lamp& lamp : street) {
             if (lamp.power <= 0) continue;
 
@@ -815,7 +843,7 @@ public:
         }
         // In daylight street lamps and signs glow, but no longer color the road.
         roads.commit(dt, 1.f - day);
-        signs.commit(dt, 1.f - day * (1.f - indoors(game.player.p))); // Those of a garage burn all day for whoever is inside.
+        signs.commit(dt, 1.f - day * (1.f - room)); // Those of a garage burn all day for whoever is inside.
     }
 };
 

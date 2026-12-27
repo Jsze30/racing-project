@@ -251,8 +251,8 @@ class DriveAudio final : public Audio {
     std::array<int, Moment::Count> toned{}; // How many of each moment have had their tone.
     int called = 0; // The friend's call that has had one.
     int loudest = -1;
-    double lastBreak=-1, lastCrash=-1;
-    // Crashes of everyone else, heard from where they happen.
+    double lastBreak=-1, lastCrash=-1, lastExplosion=-1;
+    // Passing crashes and explosions, heard from where they happen.
     std::array<Track, 3> others;
     int nextOther=0;
     int lastFlatCount=0;
@@ -321,23 +321,48 @@ class DriveAudio final : public Audio {
             lastCrash=game.seconds-v.crashAge;
         }
         const V3 listener=game.camera().p;
+        const auto at=[&](const Track& sound,V3 p) -> Track& {
+            Track& voice=others[nextOther++%others.size()];
+            voice.source(sound.samples(),0);
+            voice.place(p,0,0);
+            return voice;
+        };
+        const Damage::Burst* explosion=nullptr;
+        float nearest=95.f;
         const auto overhear=[&](const Damage& damage) {
             for (const auto& burst:damage.bursts) {
-                // Both cars of one crash, and one with the player, count once.
+                if (burst.age>=.13f) continue;
                 const double when=game.seconds-burst.age;
                 const float distance=len(burst.at-listener);
-                if (!live || burst.age>=.12f || when<=lastCrash+.035 || distance>130.f) continue;
+                if (burst.explosion) {
+                    if (when>lastExplosion+.05 && distance<nearest) {
+                        explosion=&burst;
+                        nearest=distance;
+                    }
+                    continue;
+                }
+                // Both cars of one crash, and one with the player, count once.
+                if (&damage==&v.damage || !live || burst.age>=.12f || when<=lastCrash+.035 || distance>130.f) continue;
                 lastCrash=when;
-                Track& voice=others[nextOther++%others.size()];
-                voice.source((burst.force>9.f ? wreck : burst.force>4.f ? crunch : chassis).samples(),0);
-                voice.place(burst.at,0,0);
+                Track& voice=at(burst.force>9.f ? wreck : burst.force>4.f ? crunch : chassis,burst.at);
                 voice.hit(smooth(1.5f,15.f,burst.force),.74f*(6.f/std::max(6.f,distance))*sat((130.f-distance)/40.f)*level,
                           FMath::FRandRange(.88f,1.08f));
             }
         };
+        overhear(v.damage);
         for (const TrafficCar& car:game.traffic.cars) overhear(car.damage);
         for (std::size_t i=0;i<game.race.opponents();++i)
             if (game.race.rivals[i].here) overhear(game.race.rivals[i].car.damage);
+        // A sharp crack over a low thump. When a row goes up together,
+        // use just the nearest pair of voices, even across a slow frame.
+        if (explosion) {
+            lastExplosion=game.seconds;
+            if (live && game.screen==Screen::Drive && !game.setup() && !game.loading) {
+                const float gain=level*(8.f/std::max(8.f,nearest))*smooth(95.f,60.f,nearest);
+                at(planeCrash,explosion->at).hit(1.f,.72f*gain,.84f);
+                at(blowout,explosion->at).hit(1.f,.27f*gain,1.06f);
+            }
+        }
         int flatCount=0;
         for (int i=0;i<4;++i) if (v.damage.failed(i)) ++flatCount;
         if (live && flatCount>lastFlatCount) blowout.hit(1.f,.44f*level);
@@ -438,7 +463,8 @@ class DriveAudio final : public Audio {
         // The driver's foot stays down at the limiter. Track sustained
         // engine load, leaving the combustion texture intact through a cut.
         const float load=sat(gas)*(v.shifting() ? .45f : 1.f);
-        const float motor=master*duck*(1.f-.14f*cabin);
+        const float drive=v.damage.exploded() ? 0.f : master;
+        const float motor=drive*duck*(1.f-.14f*cabin);
         const float muffler=lerp(18000.f,3600.f,cabin);
         const auto [mix, tune]=voicing(v.model);
         const bool svj=mix==Model::SVJ, monarch=mix==Model::Monarch;
@@ -466,7 +492,7 @@ class DriveAudio final : public Audio {
         if (changed) flow=surge=0;
         flow=damp(flow,paused ? 0.f : v.burn,v.burn>flow ? 23.f : 10.f,dt);
         surge=damp(surge,flow,flow>surge ? 4.6f : 5.8f,dt);
-        const float boostGain=master*(1.f-.36f*cabin);
+        const float boostGain=drive*(1.f-.36f*cabin);
         const float spin=.72f+.36f*surge+.12f*smooth(4.f,94.f,v.speed());
         const float rate=s.electric ? tone*(s.bike ? 1.12f : .93f)
             : std::sqrt(tune)*(s.bike ? 1.18f : twelve || w16 || blower ? .84f : turbo ? 1.03f : .94f);
@@ -648,14 +674,14 @@ class DriveAudio final : public Audio {
                 if (!nearest[i].id || car.rank < nearest[i].rank) std::swap(nearest[i], car);
         };
         for (const TrafficCar& car : game.traffic.cars) {
-            consider({car.id, car.p, car.velocity, car.yaw, car.pitch, car.speed}, 80.f, 1.f);
+            if (!car.damage.exploded()) consider({car.id, car.p, car.velocity, car.yaw, car.pitch, car.speed}, 80.f, 1.f);
             brush(car.p, car.velocity, 2 * car.halfLength(), 2 * car.halfWidth());
         }
         const Race& event = game.race;
         for (int i = 0; i < int(event.opponents()); ++i) {
             if (!event.rivals[i].here) continue;
             const Vehicle& car = event.rivals[i].car;
-            consider({-1 - i, car.p, car.velocity, car.yaw, car.pitch, 0.f, 0.f, &car}, 140.f, .25f);
+            if (!car.damage.exploded()) consider({-1 - i, car.p, car.velocity, car.yaw, car.pitch, 0.f, 0.f, &car}, 140.f, .25f);
             brush(car.p, car.velocity, spec(car.model).length, spec(car.model).width);
         }
         gust.loop(cut ? 0.f : .62f * blast * outside, .85f + .3f * blast, master, dt, cutoff);

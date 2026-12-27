@@ -7,7 +7,6 @@ namespace {
 constexpr Mat champagne=steel(0xe5bf79,.26f), brass=steel(0xa6753e,.31f);
 constexpr Mat graphite=steel(0x34343c,.36f), ceramic{0x12141b,.46f,.34f}, recess{0x06070b,.82f};
 constexpr Mat amberLine=lit(0xff9c35,2.1f), violetLine=lit(0xac7cff,2.45f);
-constexpr Mat smoked=glass(0x261f35,.61f);
 
 // Leave the lower skin open over each wheel's sweep. The nose bay straddles the mirror plane.
 void sundogBay(Geo g,float aft,float fore,float y,float half,float ceiling,int detail) {
@@ -115,6 +114,25 @@ void sundogCanopy(Geo g,int detail) {
         const float sill=sundogDeck(x,w/keelWidth(x)).z-.15f;
         return V3{x,y,lerp(sill,roof,std::cos(angle))};
     };
+    Mat smoked=detail ? glass(0x261f35,.61f) : clear(92);
+    smoked.color=0x261f35;
+    if (!detail) {
+        const float seat=pilotEye(skyport::Craft::Sundog).z-.50f;
+        const auto deck=[&](float x,float v) {
+            const V3 roof=bubble(x,.86f*v);
+            V3 p=sundogDeck(x,roof.y/keelWidth(x));
+            const float rise=smooth(-.32f,.84f,x)*smooth(3.3f,2.16f,x)*(1-v*v*v*v);
+            p.z=std::min(roof.z-.012f,lerp(p.z+.024f,seat,rise));
+            return p;
+        };
+        skin(g,ceramic,30,10,[&](float u,float v){return deck(lerp(-.39f,3.43f,u),v);});
+        // Twin brass-edged consoles taper into the instrument shroud.
+        const auto console=[&](float u,float v) {
+            return deck(.31f+2.14f*u,.30f+.26f*v)+Up*((.097f-.072f*v)*std::sin(Pi*u));
+        };
+        skin(g,brass,14,1,[&](float u,float v){return console(u,.18f*v);});
+        skin(g,graphite,14,3,[&](float u,float v){return console(u,.18f+.82f*v);});
+    }
     float start=-1.22f;
     for (float end : {-.54f,-.48f,-.39f,.12f,.20f,2.09f,2.15f,3.43f,3.53f,3.78f}) {
         const Mat face=end==-.54f || end==3.78f ? graphite : end==-.48f ? recess :
@@ -168,9 +186,10 @@ void sundogDuct(Geo g,bool inlet,int detail) {
         const auto strip=[&](float s,float z,float t,float w,Mat m) {
             wall(ring(s,z,a),ring(s,z,b),ring(t,w,b),ring(t,w,a),m);
         };
-        strip(1,0,.83f,0,inlet ? champagne : graphite);
-        strip(.83f,0,.76f,.055f,brass);
-        strip(.76f,.055f,.69f,depth,ceramic);
+        strip(1,0,.88f,0,inlet ? champagne : graphite);
+        strip(.88f,0,.79f,.025f,inlet ? brass : champagne);
+        strip(.79f,.025f,.75f,.083f,graphite);
+        strip(.75f,.083f,.69f,depth,ceramic);
         const V3 p=ring(.69f,depth,a),q=ring(.69f,depth,b);
         if (inlet) g.tri(ring(0,depth,a),q,p,recess);
         else g.tri(ring(0,depth,a),p,q,recess);
@@ -191,8 +210,9 @@ void sundogDuct(Geo g,bool inlet,int detail) {
 void sundogTine(Geo g,Mat paint,int detail) {
     const int density=detail==0 ? 5 : detail==1 ? 2 : 1;
     Mat satin=paint;
-    satin.color=tint(paint.color,1.36f);
-    satin.rough=.32f;
+    satin.color=mixColor(paint.color,0x92877b,.22f);
+    satin.rough=.39f;
+    satin.metal=.48f;
     float start=-5.36f;
     for (float end : {-5.20f,-4.74f,-4.69f,-3.21f,-3.17f,-2.05f,-.88f,-.83f,.30f,
                       1.86f,1.91f,3.44f,3.49f,5.38f,5.43f,7.64f,7.69f,8.41f,8.65f}) {
@@ -224,6 +244,18 @@ void sundogTine(Geo g,Mat paint,int detail) {
             const bool light=lamp && (end==7.64f || end==3.44f || end==-4.74f || end==8.41f);
             const Mat m=gap ? recess : lamp && !light ? recess : finishes[i];
             skin(g,m,n,i==2 ? density : 1,surface);
+            if (!detail && i==2 && end==3.44f) {
+                // Recessed vents on the inboard shoulders of the fork.
+                const auto vent=[&](float u,float v,float lift) {
+                    return surface(.105f+.70f*u+.076f*v,.20f+.60f*v)+Up*lift;
+                };
+                skin(g,recess,n,4,[&](float u,float v){return vent(u,v,.015f);});
+                for (int k=0;k<5;++k) {
+                    skin(g,k==0 ? brass : satin,1,4,[&](float u,float v) {
+                        return vent(.04f+.19f*k+.12f*u,v,lerp(.075f,.015f,u));
+                    });
+                }
+            }
         }
         start=end;
     }
@@ -318,7 +350,7 @@ void sundogPlanes(Geo g,Mat paint,int detail) {
 void sundogNozzle(Geo g,int detail) {
     constexpr int sides=12;
     constexpr Mat nickel=steel(0x827973,.29f),burnt=steel(0x534357,.42f);
-    constexpr Mat hot=lit(0x7140fe,2.7f),core=lit(0xe2caff,3.6f);
+    constexpr Mat liner=steel(0x554774,.36f);
     // Flat top and bottom. Radii measure to a flat, including the clear bore.
     const auto corner=[](int i,float x,float r) {
         const V2 d=dir(Tau*((i%sides)+.5f)/sides)*(r/std::cos(Pi/sides));
@@ -336,15 +368,16 @@ void sundogNozzle(Geo g,int detail) {
         band(-6.08f,1.03f,-6.15f,.99f,brass);
         band(-6.15f,.99f,-6.15f,.91f,champagne);
         band(-6.15f,.91f,-6.06f,.91f,burnt);
-        band(-6.06f,.91f,-5.97f,.884f,violetLine);
+        band(-6.06f,.91f,-5.97f,.884f,liner);
         band(-5.97f,.884f,-5.61f,.81f,i%2 ? burnt : graphite);
         band(-5.61f,.81f,-5.57f,.75f,nickel);
         band(-5.57f,.75f,-5.27f,.69f,ceramic);
-        band(-5.27f,.69f,-5.22f,.61f,hot);
+        // The cold liner stays metallic. The flight mesh supplies all of the engine light.
+        band(-5.27f,.69f,-5.22f,.61f,liner);
         band(-5.22f,.61f,-4.92f,.57f,burnt);
-        band(-4.92f,.57f,-4.92f,.37f,hot);
-        band(-4.92f,.37f,-4.96f,.29f,core);
-        g.tri(corner(i,-4.96f,.29f),corner(i+1,-4.96f,.29f),{-4.91f,0,2.36f},violetLine);
+        band(-4.92f,.57f,-4.92f,.37f,i%2 ? graphite : ceramic);
+        band(-4.92f,.37f,-4.96f,.29f,nickel);
+        g.tri(corner(i,-4.96f,.29f),corner(i+1,-4.96f,.29f),{-4.91f,0,2.36f},recess);
         if (detail==2) continue;
 
         const auto tile=[&](float x,float r,float t) {

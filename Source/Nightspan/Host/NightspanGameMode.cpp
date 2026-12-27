@@ -211,8 +211,8 @@ Controls readControls(APlayerController& pc, V2 look, const Game& game, const Ke
     const bool flying=game.pilot.active && screen==Screen::Drive;
     const auto typed = [&](Action action) { // Of the pedals only the keys, since the triggers are read above.
         return map.any(action, place, [&](const FKey& key) {
-            // Arrow aliases for the road must never add thrust or bank to a rudder command.
-            if (flying && (key==EKeys::Up || key==EKeys::Down || key==EKeys::Left || key==EKeys::Right)) return false;
+            // Of the arrow aliases, only Down brakes a jet.
+            if (flying && (key==EKeys::Up || key==EKeys::Left || key==EKeys::Right)) return false;
             return !key.IsGamepadKey() && held(key);
         });
     };
@@ -228,15 +228,16 @@ Controls readControls(APlayerController& pc, V2 look, const Game& game, const Ke
         const bool pull=typed(Action::Nitro), push=typed(Action::Handbrake);
         const float pitch=-stick(axis(EKeys::Gamepad_LeftY),.085f,.96f);
         input.pitch=pull || push ? float(pull)-float(push) : pitch;
-        input.rudder=float(held(EKeys::Right) || held(EKeys::Gamepad_RightShoulder))-
-                     float(held(EKeys::Left) || held(EKeys::Gamepad_LeftShoulder));
+        input.rudder=float(held(EKeys::E) || held(EKeys::Gamepad_RightShoulder))-
+                     float(held(EKeys::Q) || held(EKeys::Gamepad_LeftShoulder));
         input.handbrake=held(EKeys::Gamepad_FaceButton_Bottom);
         if (!input.handbrake && input.brake==0) input.throttle=forward ? 1.f : power;
         input.analog=input.pad=game.gamepad || steer!=0 || pitch!=0 || power>0 || brake>0;
         return input;
     }
     input.directional = (forward || backward) && brake == 0.f;
-    input.throttle = brake > 0.f ? 0.f : forward ? 1.f : backward ? 0.f : power;
+    // Keep the two pedals independent until the road filter sees both.
+    input.throttle = forward ? 1.f : power;
     // A resting trigger must not switch the keyboard to instantaneous steering.
     input.analog = input.pad = !left && !rightward && (game.gamepad || steer != 0 || power > 0 || brake > 0);
     input.pressed = held(EKeys::Gamepad_LeftThumbstick);
@@ -249,6 +250,12 @@ Controls readControls(APlayerController& pc, V2 look, const Game& game, const Ke
 void menuStep(Game& game,Action action) {
     if (game.screen==Screen::Garage && (action==Action::Next || action==Action::Prev)) game.filterGarage(action);
     else game.action(action);
+}
+
+bool joinOffered(const Canvas& seen) {
+    return std::ranges::any_of(seen.buttons, [](const Canvas::Button& button) {
+        return button.action==Action::JoinEvent && !button.off;
+    });
 }
 
 void buttons(APlayerController& pc, Game& game, const KeyMap& map, const Canvas& seen, TArray<FKey, TInlineAllocator<8>>& menuKeys) {
@@ -293,34 +300,32 @@ void buttons(APlayerController& pc, Game& game, const KeyMap& map, const Canvas&
             return;
         }
     }
+    if (game.screen==Screen::Drive && !game.pilot.active && tapped(EKeys::Gamepad_FaceButton_Bottom) &&
+        seen.screen==Screen::Drive && joinOffered(seen)) {
+        // An expired offer must not fall through to a nearby garage, race or a menu-only invitation.
+        const auto call = game.invitation();
+        if (call && !call->joined && (!call->running || call->wait>0)) game.action(Action::JoinEvent);
+        return;
+    }
     if (pressed(Action::JoinEvent)) {
         // Only a visible invitation takes Enter away from the focused menu action.
-        const bool join = game.joining() || std::ranges::any_of(seen.buttons, [](const Canvas::Button& button) {
-            return button.action==Action::JoinEvent && !button.off;
-        });
-        if (join || !game.paused()) game.action(Action::JoinEvent);
-        else if (!game.inMap() && !game.gamepad) game.action(Action::Confirm);
+        if (!game.paused() || game.joining() || joinOffered(seen)) game.action(Action::JoinEvent);
+        else if (!game.inMap() && tapped(EKeys::Enter)) game.action(Action::Confirm);
         return;
     }
     if (press(Action::PlayTogether) || press(Action::PairPhone)) return;
     if (game.screen==Screen::Drive && !game.race.active && (press(Action::EnterChase) || press(Action::EnterRace))) return;
     if (game.race.active && press(Action::RestartRace)) return;
-    if (!game.pilot.active && game.screen==Screen::Drive && map.any(Action::Confirm, Keys::Menu, tapped)) {
-        // Nitro has the same key. This press is not for it.
-        if (game.race.intro() || game.race.finished() || game.nearbyRace()>=0 || game.nearbyGarage()>=0)
+    if (game.screen==Screen::Drive && map.any(Action::Confirm, Keys::Menu, tapped)) {
+        const bool skip = !game.pilot.active && (game.race.intro() || game.race.finished());
+        const bool racePad = !game.pilot.active && game.nearbyRace()>=0;
+        // Space and A/Cross must still power and brake the jet on the way out.
+        const bool garagePad = game.pilot.active ? !game.departingHangar && game.nearbyGarage()==HangarPad : game.nearbyGarage()>=0;
+        if (skip || racePad || garagePad) {
+            // Consume Select through release so the same press cannot drive the vehicle.
             for (const auto& bound : map.all)
                 if (bound.action==Action::Confirm && (bound.places&Keys::Menu) && tapped(bound.key)) menuKeys.AddUnique(bound.key);
-        // Skip the shots before the countdown and after the finish.
-        if (game.race.intro() || game.race.finished()) {
-            game.action(Action::Confirm);
-            return;
-        }
-        if (game.nearbyRace()>=0) {
-            game.action(Action::EnterRace);
-            return;
-        }
-        if (game.nearbyGarage()>=0) {
-            game.action(Action::Garage);
+            game.action(skip ? Action::Confirm : racePad ? Action::EnterRace : Action::Garage);
             return;
         }
     }
@@ -389,6 +394,7 @@ struct FNightspanRuntime {
     night::V2 pendingMouse{}, pressedAt{}, lastPointer{};
     TOptional<night::V2> pointerStart, pointerEnd;
     bool pointerDown = false, dragging = false, rightDrag = false;
+    std::optional<std::pair<night::Action,int>> pressedFriend;
     bool tuningChanged = false;
     bool updateNotice = false;
     std::optional<night::Action> stickMove; // Where the left stick is held in a menu, and when it moves on.
@@ -406,6 +412,9 @@ struct FNightspanRuntime {
     TArray<FKey, TInlineAllocator<8>> menuKeys;
     KeyMap keyMap;
     FKey caught; // Pressed while an action waits for its new key.
+    FKey keyboardPress;
+    bool padBeforeMenu = false;
+    std::array<float,6> padAxes{};
     FString pendingPhoto, lastPhoto;
     night::Canvas overlay;
 
@@ -463,6 +472,15 @@ struct FNightspanRuntime {
         if (tilted && !game.inMap() && !game.binding && (!again || stickWait<=0)) {
             stickWait = again ? .13f : .38f;
             menuStep(game,*tilted);
+        }
+        // Use the same pictured friend as a click. This map row has no destination to pin or clear.
+        const bool quick = game.selection==QuickTPRow && (map || game.screen==Screen::Pause);
+        if (quick && tapped(map ? Action::Teleport : Action::Confirm)) {
+            for (const auto& row : overlay.buttons) if (row.index==QuickTPRow && !mapEvent(row.action)) {
+                press(game,overlay,row);
+                break;
+            }
+            return true;
         }
         const float scroll = rawAxis(pc,EKeys::MouseWheelAxis);
         const float wheel = scroll != 0 ? clamp(scroll,-2.f,2.f) :
@@ -532,11 +550,22 @@ struct FNightspanRuntime {
             pointerDown = dragging = false;
             return false;
         }
+        // A friend can leave or a row can move under a held mouse button.
+        const auto friendChoice = [&](const Canvas::Button* b) -> std::optional<std::pair<Action,int>> {
+            if (!b || b->off) return {};
+            if (game.screen==Screen::QuickTP) return std::pair{b->action,b->index};
+            if (game.screen!=Screen::Pause && !map) return {};
+            if (b->index==QuickTPRow && !mapEvent(b->action)) return std::pair{b->action,b->index};
+            if (quick && (b->action==Action::Confirm || b->action==Action::Teleport))
+                return std::pair{b->action,int(game.teleportTargets())};
+            return {};
+        };
         if (!pointerDown && (pressed(EKeys::LeftMouseButton) || (garage && pressed(EKeys::RightMouseButton)))) {
             pointerDown = true;
             rightDrag = !pressed(EKeys::LeftMouseButton);
             dragging = false;
             pressedAt = lastPointer = pointerStart.Get(pixel);
+            pressedFriend = friendChoice(overlay.buttonAt(pressedAt));
             pinDrag = map && game.movingPin() && !rightDrag && len2(pressedAt-overlay.pixelAt(game.mapCursor))<18*18;
         }
         if (!pointerDown) return false;
@@ -586,7 +615,7 @@ struct FNightspanRuntime {
             return true;
         }
         const Canvas::Button* button = overlay.buttonAt(pixel);
-        if (button != overlay.buttonAt(pressedAt)) return true;
+        if (button != overlay.buttonAt(pressedAt) || pressedFriend!=friendChoice(button)) return true;
         if (onMap && (!button || mapEvent(button->action))) {
             const double now = FPlatformTime::Seconds();
             const bool twice = now-lastClick<.35 && len2(pixel-clickedAt)<8*8;
@@ -628,8 +657,16 @@ struct FNightspanRuntime {
             for (const auto& bound : keyMap.all)
                 if (KeyMap::held(bound.action) && (bound.places&night::Keys::Road) && !bound.key.IsGamepadKey() && pc.IsInputKeyDown(bound.key))
                     menuKeys.AddUnique(bound.key);
+            if (game.pilot.active)
+                for (const FKey& key : {EKeys::Q,EKeys::E})
+                    if (pc.IsInputKeyDown(key)) menuKeys.AddUnique(key);
         }
-        if (before == night::Screen::Drive) return;
+        if (before == night::Screen::Drive) {
+            // Consume A through release even if it was already held for nitro when the offer appeared.
+            if (overlay.screen==before && pc.IsInputKeyDown(EKeys::Gamepad_FaceButton_Bottom) && joinOffered(overlay))
+                menuKeys.AddUnique(EKeys::Gamepad_FaceButton_Bottom);
+            return;
+        }
         if (before == night::Screen::Garage && game.screen != before) {
             for (const FKey& key : {EKeys::Gamepad_LeftTriggerAxis,EKeys::Gamepad_RightTriggerAxis})
                 if (axisHeld(pc,key)) menuKeys.AddUnique(key);
@@ -669,8 +706,9 @@ struct FNightspanRuntime {
         for (const auto& bound : keyMap.all)
             if ((bound.places&Keys::Road) && KeyMap::held(bound.action) && pc.IsInputKeyDown(bound.key))
                 menuKeys.AddUnique(bound.key);
-        // The right bumper has no default road action.
-        if (pc.IsInputKeyDown(EKeys::Gamepad_RightShoulder)) menuKeys.AddUnique(EKeys::Gamepad_RightShoulder);
+        // The rudder keys can also change paint or class in the garage.
+        for (const FKey& key : {EKeys::Q,EKeys::E,EKeys::Gamepad_LeftShoulder,EKeys::Gamepad_RightShoulder})
+            if (pc.IsInputKeyDown(key)) menuKeys.AddUnique(key);
         for (const FKey& key : {EKeys::Gamepad_LeftX,EKeys::Gamepad_LeftY,EKeys::Gamepad_LeftTriggerAxis,EKeys::Gamepad_RightTriggerAxis})
             if (axisHeld(pc,key)) menuKeys.AddUnique(key);
     }
@@ -711,10 +749,15 @@ struct FNightspanRuntime {
 
     void keyChanged(const FInputKeyEventArgs& event) {
         if (!acceptsInput()) return;
+        // An idle Shift in flight should not switch controller prompts to the keyboard.
+        if (game.pilot.active && !game.paused() && (event.Key==EKeys::LeftShift || event.Key==EKeys::RightShift)) return;
         if (event.Event == IE_Pressed) {
-            game.gamepad = event.Key.IsGamepadKey();
-            if (const auto device = FInputDeviceRegistry::FindDescriptor(event.InputDevice); game.gamepad && device)
-                game.playstation = device->InputDeviceName.ToString().StartsWith(TEXT("PS")); // PS4 or PS5 Wireless Controller.
+            if (event.Key.IsGamepadKey()) {
+                keyboardPress = FKey();
+                game.gamepad = true;
+                if (const auto device = FInputDeviceRegistry::FindDescriptor(event.InputDevice))
+                    game.playstation = device->InputDeviceName.ToString().StartsWith(TEXT("PS")); // PS4 or PS5 Wireless Controller.
+            } else if (game.gamepad) keyboardPress = event.Key;
             if (game.binding) caught = event.Key;
         }
         // A complete click or drag can arrive between two controller ticks.
@@ -735,7 +778,7 @@ struct FNightspanRuntime {
             (event.Event != IE_Pressed && event.Event != IE_Released)) return;
         const FKey& k = event.Key;
         // A quick tap on either rudder or the brake can fit between two frames.
-        const bool flightButton=game.pilot.active && (k==EKeys::Gamepad_FaceButton_Bottom ||
+        const bool flightButton=game.pilot.active && (k==EKeys::Q || k==EKeys::E || k==EKeys::Gamepad_FaceButton_Bottom ||
                                 k==EKeys::Gamepad_LeftShoulder || k==EKeys::Gamepad_RightShoulder);
         if (flightButton || keyMap.all.ContainsByPredicate([&](const KeyMap::Bound& bound) {
                 return bound.key == k && (bound.places&night::Keys::Road) && KeyMap::held(bound.action) &&
@@ -746,6 +789,41 @@ struct FNightspanRuntime {
             if (liveMac && !event.IsSimulatedInput()) {
                 if (event.Event == IE_Pressed) keyPresses.AddUnique(k);
             } else transitions.Add(event);
+        }
+    }
+
+    void readButtons(APlayerController& pc, float dt) {
+        using namespace night;
+        // Wait for the same controller snapshot that will dispatch the key or click.
+        // The name editor uses the actual device to distinguish arrows from the D-pad.
+        if (keyboardPress.IsValid() && pc.WasInputKeyJustPressed(keyboardPress)) {
+            keyboardPress = FKey();
+            if (game.binding || !keyboardShortcut(pc)) padBeforeMenu = std::exchange(game.gamepad, false);
+        }
+        const auto inRoomMenu = [&] { return game.screen==Screen::Room || game.joining() || game.awaiting(); };
+        const bool wasRoom = inRoomMenu();
+        if (!bindKey(pc) && !menuInput(pc,dt)) buttons(pc, game, keyMap, overlay, menuKeys);
+        // Play together can be reached by shortcut, by a pause row or by accepting an invite.
+        // Borrowing the keyboard for that flow leaves the driver's controls in place.
+        if (padBeforeMenu && (wasRoom || inRoomMenu())) game.gamepad = true;
+        const bool pauseMenu = game.screen==Screen::Pause || (game.screen==Screen::Race && game.race.active && !game.race.finished());
+        if (game.gamepad || (!pauseMenu && !pointerDown)) padBeforeMenu = false;
+    }
+
+    void readPadAxes(const APlayerController& pc) {
+        // Mouse orbit also contributes to Controls::analog. Only a fresh stick or trigger
+        // movement should take the hints back from a keyboard player.
+        int i = 0;
+        for (const FKey& key : {EKeys::Gamepad_LeftX,EKeys::Gamepad_LeftY,EKeys::Gamepad_RightX,EKeys::Gamepad_RightY,
+                                EKeys::Gamepad_LeftTriggerAxis,EKeys::Gamepad_RightTriggerAxis}) {
+            const float value = rawAxis(pc,key);
+            const float threshold = key==EKeys::Gamepad_LeftTriggerAxis || key==EKeys::Gamepad_RightTriggerAxis ? .08f : .16f;
+            auto& last = padAxes[i++];
+            if (std::abs(value)<threshold*.5f) last = 0;
+            else if (std::abs(value)>=threshold && value*last<=0) {
+                last = value;
+                game.gamepad = true;
+            }
         }
     }
 
@@ -772,7 +850,7 @@ struct FNightspanRuntime {
     // Preserve steering and pedal taps shorter than a display frame. The normal
     // simulation accumulator still integrates the entire drive at 120 Hz.
     float advanceToLastKey(APlayerController& driver, night::V2 look, float delta, uint64 previous,
-                           TConstArrayView<FInputKeyEventArgs> events) {
+                           TConstArrayView<FInputKeyEventArgs> events, bool gasTrigger) {
         keyPresses.RemoveAll([&](const FKey& key) {
             return driver.IsInputKeyDown(key) || !driver.WasInputKeyJustReleased(key);
         });
@@ -784,6 +862,7 @@ struct FNightspanRuntime {
         const auto advance = [&](float until, night::Controls controls) {
             // A timestamped key can split one display frame across physics
             // ticks. Each slice still needs the current radio controls.
+            controls.gasTrigger = gasTrigger;
             if (!game.transmitter.name.empty()) transmitter.update(game,controls,true,0.f);
             // The room's clock is for the end of the whole frame.
             game.room.clock = clock-(duration-until);
@@ -1016,7 +1095,9 @@ void ANightspanPawn::BeginPlay() {
                 // Focus can leave and return between polls. Drop that queue before accepting menu or driving input.
                 if (std::exchange(Runtime->discardPadInput, false) && focused())
                     Runtime->transmitter.updateGamepad(Runtime->game, false, false);
-                Runtime->transmitter.updateGamepad(Runtime->game, focused(), Platform && Platform->IsGamepadAttached());
+                const bool sampling = focused();
+                if (!sampling) Runtime->discardPadInput = true;
+                Runtime->transmitter.updateGamepad(Runtime->game, sampling, Platform && Platform->IsGamepadAttached());
                 // The default UE slot can still carry the last PlayStation controller's descriptor.
                 if (Runtime->transmitter.gamepad()) Runtime->game.playstation = false;
             });
@@ -1060,6 +1141,7 @@ void ANightspanPawn::SuspendDrive() {
     Runtime->heldLook = true;
     Runtime->transitions.Reset();
     Runtime->keyPresses.Reset();
+    Runtime->keyboardPress = FKey();
     Runtime->inputStart = 0;
 }
 
@@ -1153,21 +1235,31 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
         if (Driver && PlayerInput && AcceptInput) {
             // Focus loss or a phone can pause a flight between keyboard polls.
             if (Game.pilot.active && Game.paused()) State.updateDriveKeys(*Driver, false);
-            if (!State.bindKey(*Driver) && !State.menuInput(*Driver,Step)) buttons(*Driver, Game, State.keyMap, State.overlay, State.menuKeys);
+            const auto Platform = FSlateApplication::IsInitialized() ? FSlateApplication::Get().GetPlatformApplication() : nullptr;
+            const bool Connected = State.transmitter.gamepad() || (Platform && Platform->IsGamepadAttached());
+            if (!State.discardPadInput && (Connected || State.isDrivingReplay())) State.readPadAxes(*Driver);
+            State.readButtons(*Driver,Step);
             State.updateMenuKeys(*Driver, OldScreen);
             State.updateDriveKeys(*Driver, OldScreen!=Game.screen || WasPilot!=Game.pilot.active);
             const auto Look = State.readLook(*Driver, Step, OldScreen != Game.screen || OldView != Game.shownView());
             Input = readControls(*Driver, Look, Game, State.keyMap, State.menuKeys);
             if (FSlateApplication::IsInitialized()) {
-                const auto Platform = FSlateApplication::Get().GetPlatformApplication();
-                const bool Connected = State.transmitter.gamepad() || (Platform && Platform->IsGamepadAttached());
-                if (State.pad && !Connected) {
-                    Game.gamepad = false;
-                    SuspendDrive();
-                } else if (Input.analog && (Connected || (Game.pilot.active && !Game.paused()))) Game.gamepad = true;
-                // Lying aside while somebody plays on the keyboard, it may switch itself off.
-                State.pad = Connected && (Game.gamepad || rawAxis(*Driver,EKeys::Gamepad_RightTriggerAxis)>.02f ||
-                                          rawAxis(*Driver,EKeys::Gamepad_LeftTriggerAxis)>.02f);
+                // Only an unmasked trigger can establish pedal rest. Of replays, only -NightKeys feeds these axes.
+                const FKey& Gas = State.keyMap.gas;
+                Input.gasTrigger = (Connected || State.isDrivingReplay()) && !Game.paused() && !Game.pilot.active &&
+                    ((Gas == EKeys::Gamepad_RightTrigger && !State.menuKeys.Contains(EKeys::Gamepad_RightTriggerAxis)) ||
+                     (Gas == EKeys::Gamepad_LeftTrigger && !State.menuKeys.Contains(EKeys::Gamepad_LeftTriggerAxis)));
+                // The Nano reader closes while unfocused or loading. Only a focused poll can confirm removal.
+                if (!State.discardPadInput) {
+                    if (!Connected && !State.isDrivingReplay()) State.padAxes = {};
+                    if (State.pad && !Connected) {
+                        Game.gamepad = Game.playstation = State.padBeforeMenu = false;
+                        SuspendDrive();
+                    }
+                    // Lying aside while somebody plays on the keyboard, it may switch itself off.
+                    State.pad = Connected && (Game.gamepad || State.padBeforeMenu || rawAxis(*Driver,EKeys::Gamepad_RightTriggerAxis)>.02f ||
+                                              rawAxis(*Driver,EKeys::Gamepad_LeftTriggerAxis)>.02f);
+                }
             }
             if (State.neutral) {
                 // Space can confirm Resume. Still check the physical throttle trigger.
@@ -1187,7 +1279,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
                 }
                 Input = {};
             } else if (!Game.paused() && OldScreen == Game.screen && WasPilot==Game.pilot.active) {
-                Step = State.advanceToLastKey(*Driver, Look, Step, PreviousInput, Events);
+                Step = State.advanceToLastKey(*Driver, Look, Step, PreviousInput, Events, Input.gasTrigger);
                 if (State.keyMap.any(night::Action::Reverse, night::Keys::Road, [&](const FKey& Key) { return Driver->WasInputKeyJustPressed(Key); }))
                     Game.action(night::Action::Reverse, &Input);
             }
@@ -1219,6 +1311,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     State.keyPresses.Reset();
     if (!Ready) {
         State.transitions.Reset();
+        State.keyboardPress = FKey();
         State.pendingMouse = {};
         State.inputStart = 0;
     }

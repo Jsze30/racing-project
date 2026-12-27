@@ -1,4 +1,5 @@
-#include "NSMesh.h"
+#include "NSGame.h"
+#include "NSSkyport.h"
 #include "NSSpeedway.h"
 
 namespace night {
@@ -167,6 +168,39 @@ void spark(Geo g, const Frame& eye, V3 p, V3 velocity, float heat) {
     streak(g,p,ray,velocity,std::min(10.f,depth),heat*9.f,color);
 }
 
+// A single expansion at the wreck. The hottest gas clears first and
+// leaves just a few rolling tufts of soot rising above the roof.
+void fireball(Geo g, const Damage::Burst& b, const Frame& eye, bool high, float daylight, float scale, float distance) {
+    const float near = smooth(1.f,3.4f,distance)*smooth(90.f,62.f,distance);
+    if (!near) return;
+    const float age = b.age, spread = 1-std::exp(-8.5f*age);
+    const V3 center = b.at+Up*(.62f*scale);
+    const float flash = smooth(.21f,.035f,age);
+    if (flash > 0) {
+        const float r = scale*(.95f+1.25f*spread);
+        vapor(g,eye,center,{r,0,0},{0,r,0},Up*(.76f*r),0xffca74,near*flash*(8.f+9.f*daylight));
+    }
+    std::vector<Puff> cloud;
+    const int count = high ? 16 : 8;
+    cloud.reserve(count);
+    for (int i = 0; i < count; ++i) {
+        Rng rng{mixBits(b.seed+0x737u*(i+1))};
+        const float hot = smooth(rng.range(.31f,.54f),.06f,age);
+        const float smoke = i%3 ? 0.f : .62f*smooth(Damage::Burst::ExplosionLife,.42f,age);
+        if (!hot && !smoke) continue;
+        const V2 outward = dir(2.4f*i+rng.range(-.26f,.26f))*rng.range(.8f,1.95f);
+        const V3 push{outward,rng.range(-.21f,1.34f)};
+        const V3 p = center+scale*(push*spread+Up*(age*rng.range(.94f,1.68f)));
+        const float size = scale*rng.range(.75f,1.2f)*(.27f+.48f*spread+.34f*age);
+        const V3 reach = scale*(push*(.32f*(1-spread))+Up*(.14f+.19f*age));
+        const RGB flame = mixColor(0xff5210,0xffdf94,hot*hot);
+        const float glow = lerp(lerp(.035f,1.12f,daylight),(4.f+12.f*hot)*(1+daylight),hot);
+        const Mat mat = torn(mixColor(0x534e4a,flame,hot),glow,near*lerp(smoke,.93f,hot),1,.72f-.35f*hot);
+        cloud.push_back({p,reach,size,mat,{rng.value(),rng.value()-.39f*age},.34f/size,.22f-.52f*hot});
+    }
+    puffs(g,eye,cloud);
+}
+
 // Steel along a wall or another car, for as long as they touch.
 void metalContact(Geo g, const Vehicle& v, const Frame& eye, double time, bool high) {
     const float grind = smooth(7.f,26.f,v.scrapeSpeed);
@@ -238,6 +272,11 @@ void crashDebris(Geo g, const Spec& s, const Damage& damage, const Frame& body, 
     for (const auto& b : damage.bursts) {
         const float distance = len(b.at-eye.origin);
         if (b.age >= Damage::Burst::Life || std::min(distance,away) > 110.f) continue;
+        const bool detailed = high && (!b.explosion || distance < 32.f);
+        if (b.explosion) {
+            if (b.age >= Damage::Burst::ExplosionLife || distance > 90.f || dot(b.at-eye.origin,eye.x) < -6.f) continue;
+            fireball(g,b,eye,detailed,daylight,s.bike ? .72f : 1.f,distance);
+        }
         const float force = smooth(2.8f,22.f,b.force);
         if (b.radiator && speed < 24.f)
             steamColumn(g,body.point({.5f*s.length-.55f,0,.86f*s.head.z+.10f}),eye.origin,time*17+b.seed%97,.20f,2.3f,high ? 9 : 5,
@@ -245,12 +284,13 @@ void crashDebris(Geo g, const Spec& s, const Damage& damage, const Frame& body, 
         const V3 out{b.out,0}, along = cross(Up,out);
         const float sweep = clamp(dot(b.velocity,along),-40.f,40.f);
         if (b.age < .55f && b.force > 4.f) {
-            const int sparks = 3+int((high ? 26 : 12)*smooth(4.f,20.f,b.force));
+            const int sparks = 3+int((detailed ? 26 : 12)*smooth(4.f,20.f,b.force));
             for (int i = 0; i < sparks; ++i) {
                 Rng rng{mixBits(b.seed+i)};
                 const float life = rng.range(.16f,.52f), age = b.age-(i%3 ? rng.range(.004f,.04f) : 0.f);
                 if (age < 0 || age >= life) continue;
-                const V3 velocity = along*(rng.range(-1.f,1.f)*(3.f+8.f*force)+sweep*rng.range(.5f,1.f))
+                const V3 velocity = b.explosion ? V3{dir(rng.range(0,Tau))*rng.range(6.f,16.f),rng.range(.5f,9.f)}
+                                  : along*(rng.range(-1.f,1.f)*(3.f+8.f*force)+sweep*rng.range(.5f,1.f))
                                   + out*rng.range(.05f,1.6f+3.f*force) + Up*rng.range(-.7f,7.f);
                 const V3 p = b.at + along*rng.range(-.25f,.25f) + velocity*age - Up*(.5f*Gravity*age*age);
                 const float fade = smooth(life,.36f*life,age)*smooth(.02f,.19f,p.z-b.ground);
@@ -258,7 +298,7 @@ void crashDebris(Geo g, const Spec& s, const Damage& damage, const Frame& body, 
             }
         }
         // Dry dirt from the wheel wells and powdered paint hang in the air for a moment.
-        if (b.age < 1.7f && b.force > 5.f) {
+        if (!b.explosion && b.age < 1.7f && b.force > 5.f) {
             const int puffs = high ? 7 : 4;
             for (int i = 0; i < puffs; ++i) {
                 Rng rng{mixBits(b.seed+0x51u*(i+1))};
@@ -272,8 +312,10 @@ void crashDebris(Geo g, const Spec& s, const Damage& damage, const Frame& body, 
             }
         }
         // Glass crumbs and splinters of trim. Skip what would be finer than a pixel.
-        const int shards = int((high ? 64 : 30)*lerp(.12f,1.f,force)) + (b.window ? (high ? 60 : 26) : 0);
-        const float gone = smooth(Damage::Burst::Life,Damage::Burst::Life-1.5f,b.age);
+        const int shards = b.explosion ? (detailed ? 24 : 12)
+                         : int((high ? 64 : 30)*lerp(.12f,1.f,force)) + (b.window ? (high ? 60 : 26) : 0);
+        const float gone = b.explosion ? smooth(Damage::Burst::ExplosionLife,.85f,b.age)
+                         : smooth(Damage::Burst::Life,Damage::Burst::Life-1.5f,b.age);
         for (int i = 0; i < shards; ++i) {
             Rng rng{mixBits(b.seed^(0x9e37u*(i+1)))};
             const float kind = rng.value(), grain = rng.value();
@@ -282,7 +324,8 @@ void crashDebris(Geo g, const Spec& s, const Damage& damage, const Frame& body, 
             const float size = (crumb ? lerp(.008f,.024f,grain*grain) : panel ? lerp(.06f,.15f,grain) : lerp(.018f,.075f,grain*grain*grain))
                              * gone*smooth(.0005f,.0011f,(crumb ? .024f : panel ? .2f : .05f)/std::max(1.f,distance));
             if (size < .002f) continue;
-            const V3 scatter = along*(rng.range(-1.f,1.f)*(1.1f+4.5f*force)) + out*(rng.value()*(.6f+3.2f*force))
+            const V3 scatter = b.explosion ? V3{dir(rng.range(0,Tau))*rng.range(2.8f,7.4f),rng.range(1.8f,6.5f)}
+                             : along*(rng.range(-1.f,1.f)*(1.1f+4.5f*force)) + out*(rng.value()*(.6f+3.2f*force))
                              + Up*(rng.range(.1f,1.f)*(1.1f+3.4f*force));
             const V3 velocity = V3{b.velocity.xy()*rng.range(crumb ? .15f : .3f,1.05f),0} + scatter;
             const V3 from = b.at + along*rng.range(-.55f,.55f) + Up*rng.range(-.25f,.2f);
@@ -330,7 +373,7 @@ int rainCover(const City& city, V3 eye, std::span<Span> roofs) {
 }
 
 bool sheltered(const City& city, std::span<const Span> roofs, V3 p, float margin, float rise) {
-    if (city.garageCover(p) > 0) return true;
+    if (city.garageCover(p) > 0 || skyport::hangarDepth(p-Up*rise,margin)>0) return true;
     if (city.garage.road >= 0 && len2((p-city.garage.p).xy()) < 21*21) {
         // The inspection shed and the shorter canopy behind the launch bay.
         const V2 apron = rotate((p-city.garage.p).xy(),-city.garage.yaw);
@@ -630,6 +673,43 @@ void trafficWreck(Geo g, const City& city, const TrafficCar& car, const Frame& b
     if (car.damage.heat <= smokeThreshold || dot(body.origin-eye.origin,eye.x) < -6.f) return;
     const double phase = mixBits(car.id)*0x1p-32;
     engineFire(g,city,car.chassis(),car.damage,body,car.velocity,0,eye,time+phase,detail == 0,true,daylight);
+}
+
+void Game::drawTireSmoke(Mesh& out, const Frame& eye, int detail, float sun) const {
+    const std::size_t budget = detail ? 4 : 8;
+    std::vector<Puff> cloud;
+    V3 light{};
+    for (unsigned i = 0; i < tireTrails.size() && cloud.size() < budget; ++i) {
+        const auto& smoke = tireTrails[i].smoke;
+        for (unsigned j = 0; j < smoke.size() && cloud.size() < budget; j += detail ? 2 : 1) {
+            const auto& source = smoke[j];
+            if (!source.opacity) continue;
+            const float age = float(seconds+accumulator-source.time)/TireTrail::SmokeLife;
+            if (age < 0 || age >= 1) continue;
+            const float near = smooth(42*42,25*25,len2(source.center-eye.origin));
+            const float fade = source.opacity*near*smooth(0,.14f,age)*smooth(1,.31f,age);
+            if (fade < .01f) continue;
+            if (cloud.empty()) {
+                cloud.reserve(budget);
+                light = airLight(*city,source.center+Up*.6f,sun)*.78f;
+            }
+            // The tread throws smoke back along its own heading, then the
+            // cloud slows, spreads and rises above the rubber left behind.
+            Rng rng{mixBits(std::uint32_t(std::int64_t(source.time/FixedDt))+i*131)};
+            const V3 across = unit(source.halfSpan);
+            const V3 back{right(across.xy()),0};
+            const float outward = spec(player.model).bike ? 0.f : (i%2 ? 1.f : -1.f);
+            const float drift = age*(2-age);
+            const float run = rng.range(.9f,1.55f)*drift;
+            const float aside = (.33f*outward+rng.range(-.19f,.19f))*drift;
+            const float rise = .09f+age*rng.range(.64f,.97f);
+            const float size = (.15f+.59f*drift)*rng.range(.85f,1.12f);
+            cloud.push_back({source.center+back*run+across*aside+Up*rise,back*.19f+Up*(.13f*age),size,
+                             torn(light,fade*(detail ? .43f : .29f),lerp(.28f,.56f,age)),
+                             {rng.value(),rng.value()-.09f*age},.34f/size,.25f});
+        }
+    }
+    if (!cloud.empty()) puffs({out},eye,cloud);
 }
 
 void roadMist(Mesh& out, const City& city, const Vehicle& player, double time, int detail, const Frame* eye, float daylight) {

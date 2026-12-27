@@ -103,6 +103,27 @@ void scytheHull(Geo g,Mat paint,int detail) {
         const float angle=v*Pi*.5f;
         return V3{x,width*std::sin(angle),lerp(low,high,std::cos(angle))};
     };
+    if (!detail) {
+        // The deck narrows under the raked windscreen and drops into the nose.
+        const auto deck=[&](float u,float v) {
+            const float x=lerp(2.43f,7.26f,u);
+            const float span=bubble(x,1).y,width=span/body(x,0,1).y;
+            V3 p=body(x,0,v*width*(.70f+.29f*width));
+            const V3 roof=bubble(x,std::asin(sat(p.y/span))*2/Pi);
+            p.z=std::min(p.z+.018f,roof.z-.012f);
+            return p;
+        };
+        skin(g,joint,36,8,deck);
+        skin(g,gunmetal,24,2,[&](float u,float v){
+            return deck(.115f+.64f*u,.73f+.145f*v)+Up*(.059f-.044f*v);
+        });
+        for (int i=0;i<4;++i) {
+            const float a=.135f+.043f*i;
+            skin(g,titanium,1,3,[&](float u,float v){
+                return deck(a+.019f*u,.60f*v)+Up*(.062f-.05f*u);
+            });
+        }
+    }
     const auto canopy=[&](float start,float end,Mat m,int steps) {
         const auto bow=[](float x,float v) {
             return x+v*v*(x<3 ? -.52f : x<6 ? .54f : 0.f);
@@ -114,10 +135,13 @@ void scytheHull(Geo g,Mat paint,int detail) {
     };
     canopy(1.1f,2.59f,paint,n);
     canopy(2.59f,2.73f,gunmetal,2);
-    canopy(2.73f,4.7f,glass(0x101a26,.59f),n*2);
-    canopy(4.7f,5.48f,glass(0x101a26,.59f),n);
+    Mat smoke=clear(92);
+    smoke.color=0x101d2e;
+    canopy(2.73f,4.7f,detail ? glass(0x101a26,.59f) : smoke,n*2);
+    canopy(4.7f,5.48f,detail ? glass(0x101a26,.59f) : smoke,n);
     canopy(5.48f,5.55f,titanium,2);
-    canopy(5.55f,7.35f,glass(0x172433,.52f),n*2);
+    smoke.color=0x172936;
+    canopy(5.55f,7.35f,detail ? glass(0x172433,.52f) : smoke,n*2);
 }
 
 // Follow the same eight chines from the inlet lip to the pitched nozzle
@@ -160,7 +184,12 @@ void scytheDuct(Geo g,Mat paint,int detail) {
     shell(-5.59f,-5.36f,3,titanium);
     shell(-5.36f,-4.45f,n,gunmetal);
     shell(-4.45f,-4.39f,1,joint);
-    shell(-4.39f,-1.65f,n*2,paint,true);
+    Mat shield=paint;
+    shield.color=mixColor(paint.color,0x576477,.22f);
+    shield.rough=.43f;
+    shell(-4.39f,-3.72f,n,shield,true);
+    shell(-3.72f,-3.68f,1,joint);
+    shell(-3.68f,-1.65f,n*2,paint,true);
     shell(-1.65f,.45f,n,paint,true,true);
     shell(.45f,2.71f,n*2,paint,true);
     shell(2.71f,2.85f,3,titanium);
@@ -183,7 +212,8 @@ void scytheDuct(Geo g,Mat paint,int detail) {
             const auto lining=[&](float d0,float d1,Mat m) {
                 g.quad(opening(a,d0),opening(b,d0),opening(b,d1),opening(a,d1),m);
             };
-            lining(0,.16f,titanium);
+            lining(0,.055f,edge);
+            lining(.055f,.16f,intake ? gunmetal : steel(0x67594f,.46f));
             lining(.16f,.22f,intake ? joint : gunmetal);
             lining(.22f,1,joint);
             g.tri(center+V3{intake ? -1.12f : .84f,0,0},opening(a,1),opening(b,1),throat);
@@ -195,7 +225,10 @@ void scytheDuct(Geo g,Mat paint,int detail) {
                 const float t=float(k)/(count+1);
                 V3 a=lerp(opening(0,.48f),opening(1,.48f),t);
                 V3 b=lerp(opening(5,.48f),opening(4,.48f),t);
-                g.beam(a,b,intake ? .064f : .07f,.023f,gunmetal);
+                const V3 rake{0,.047f*(1-2*t),0};
+                const V3 back{intake ? -.185f : .178f,.052f,0};
+                g.quad(a,b+rake,b+rake+back,a+back,gunmetal);
+                g.beam(a,b+rake,.026f,.025f,intake ? titanium : steel(0xa4876d,.42f));
             }
         }
     }
@@ -209,7 +242,9 @@ void scytheDuct(Geo g,Mat paint,int detail) {
                 const float aft=-6.48f+.12f*std::abs(v-.5f);
                 return casing(lerp(aft,-5.74f,u),i,(k+.025f+.95f*v)/9)+lift*(.012f+.032f*u);
             };
-            skin(g,k%2 ? titanium : steel(0x746e69,.34f),4,2,petal,true);
+            const Mat tile=k%2 ? steel(0x81796e,.36f) : steel(0x746e69,.39f);
+            skin(g,tile,4,2,[&](float u,float v){return petal(.89f*u,v);},true);
+            skin(g,titanium,1,2,[&](float u,float v){return petal(.89f+.11f*u,v);},true);
             for (float end : {0.f,1.f}) {
                 skin(g,joint,2,1,[&](float u,float v){return petal(end,u)-lift*((.014f+.032f*end)*v);},end==0);
                 skin(g,gunmetal,4,1,[&](float u,float v){return petal(u,end)-lift*((.014f+.032f*u)*v);},end==1);
@@ -229,6 +264,11 @@ template<class Shape>
 void scytheFoil(Geo g,Mat paint,int detail,const Shape& point,bool mainWing,bool fin) {
     Mat flap=paint;
     flap.color=mixColor(paint.color,0x687485,.38f);
+    flap.rough=.44f;
+    Mat leading=paint;
+    leading.color=mixColor(paint.color,titanium.color,.23f);
+    leading.rough=.22f;
+    leading.metal=.47f;
     const int n=detail==0 ? 6 : detail==1 ? 3 : 1;
     const auto span=[&](float s0,float s1,int count,bool cut,bool tip) {
         const auto strip=[&](float a,float b,int steps,Mat top,Mat bottom) {
@@ -251,7 +291,7 @@ void scytheFoil(Geo g,Mat paint,int detail,const Shape& point,bool mainWing,bool
         strip(.29f,.311f,1,cut ? joint : tracer,mainWing ? tracer : titanium);
         strip(.311f,.78f,n*2,tip ? gunmetal : paint,tip ? gunmetal : flap);
         strip(.78f,.789f,1,cut ? joint : titanium,titanium);
-        strip(.789f,.961f,n,tip ? tracer : paint,tip ? tracer : flap);
+        strip(.789f,.961f,n,tip ? tracer : leading,tip ? tracer : flap);
         strip(.961f,1,detail==0 ? 5 : 2,titanium,titanium);
         for (float chord : {0.f,1.f}) {
             skin(g,chord==0 ? gunmetal : edge,count,1,[&](float u,float v) {

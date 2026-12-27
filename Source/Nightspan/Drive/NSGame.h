@@ -9,7 +9,7 @@
 
 namespace night {
 enum class View : std::uint8_t { Chase, Cockpit, Nose };
-enum class Screen : std::uint8_t { Drive, Garage, Routes, Pause, Photo, Atlas, Time, Handling, Phone, Race, Room, Transmitter, Controls };
+enum class Screen : std::uint8_t { Drive, Garage, Routes, Pause, Photo, Atlas, Time, Handling, Phone, Race, Room, Transmitter, Controls, QuickTP };
 enum class Quality : std::uint8_t { Core, High };
 enum class Action : std::uint8_t {
     Garage, Routes, Pause, Photo, Reverse, Camera, Hud, QualitySwitch,
@@ -98,7 +98,8 @@ struct Rig {
         return f.fixture!=Fixture::Solid && std::any_of(fallen.begin(),fallen.end(),[&](V3 p) { return len2(f.base-p)<.0025f; });
     }
     void update(const Vehicle& v,const City& city,const Controls& controls,Screen screen,View view,float dt);
-    void followPlane(const Airfield::Flight& plane,const City& city,const Controls& controls,Screen screen,View view,float dt);
+    void followPlane(const Airfield::Flight& plane,const City& city,const Controls& controls,Screen screen,View view,float dt,
+                     float previewAspect=.95f);
     void followFall(const Vehicle& v,bool begin,bool switchView,float dt);
 };
 bool openLine(const City& city,V3 from,V3 to); // No house, hill or deck in between.
@@ -115,7 +116,7 @@ struct Navigation {
     std::string nextStreet;
     std::size_t cursor=0;
     void choose(int index,const City& city,const Vehicle& player);
-    void update(const City& city,const Vehicle& player,float dt);
+    void update(const City& city,const Vehicle& player,float dt,const Vehicle* runner=nullptr);
 };
 struct Weather {
     static constexpr int Count = 5;
@@ -180,7 +181,7 @@ private:
     bool everything=false,active=false,told=false;
     // AETR axes are independent of a saved two-stick driving layout.
     std::array<int,4> flightAxes{-1,-1,-1,-1};
-    float flightLever=-1; // Arm on low throttle, then remember the last physical position.
+    float flightLever=-1; // Arm at idle, then use CH3 movement to detect radio takeover.
     int pocketButton=-1, alternateSD=-1, pocketSA=-1;
     bool alternateHigh=false, armBrake=true, tapped=false, cameraTap=false, repairTap=false;
     std::array<bool,Count> down{},on{}; // Where each switch is, and what a press of one that stays down turned on.
@@ -325,6 +326,8 @@ struct Room {
 // Below the characters of a code and the key that takes the last one back.
 constexpr int CodeColumns=9, CodeJoin=27, CodePaste=28;
 constexpr int ControlsRow=8, PhoneRow=9, TrafficRow=10, RaceRow=11, ChaseRow=12, TogetherRow=13, UpdateRow=14, PauseRows=16;
+constexpr int QuickTPRow=PauseRows; // A room-only row shared by the menu and atlas. Keep solo row numbers intact.
+static_assert(QuickTPRow>Navigation::Custom);
 inline constexpr RGB GhostColor=0x9d8bff; // The player's best run, on the road and on the map.
 // The player's own results in races and Chase, kept on this Mac. NSRecords.cpp.
 struct Records {
@@ -375,6 +378,8 @@ struct Race {
     Handling rules{}; // The host's, used by everyone during the event.
     Handling even{}; // The same with the best abilities of all friends' cars.
     int foe=0; // Rival the Chase instruments point at.
+    Navigation chaseNav{}; // The route to the runner lasts only for this event.
+    bool chaseTarget()const;
     std::array<std::uint8_t,Field> grid{0,1,2,3,4,5,6,7,8}; // Starting place of each rival, then the player's.
     static constexpr std::array<int,4> minutes{1,3,5,10};
     int duration=0;
@@ -584,6 +589,10 @@ struct Game {
     const Vehicle* friendCar(int seat)const; // Null for the player and for a seat nobody drives in.
     bool friendRow(int seat)const {return race.active ? (invitable()>>seat)&1 : friendCar(seat)!=nullptr;} // Can be picked on the Play together page.
     bool friendRacing(int seat)const {return (!room.event.over && ((room.event.racing>>seat)&1)) || apart(seat);}
+    bool showQuickTP()const {return room.together() && !race.active && eventSelection<0 && !pilot.active;}
+    std::string_view travelBlock(int seat)const; // Empty if we can teleport to this friend now.
+    std::uint8_t teleportTargets()const;
+    std::pair<Screen,int> beforeQuickTP{Screen::Drive,0};
     bool apart(int seat)const {return room.offers[seat].plan && !((room.event.racing>>seat)&1);} // In a race of their own.
     bool shared()const {return race.event && race.event==room.event.id && room.together() && (room.event.racing&~(1u<<room.self));} // With a friend in it.
     // What friends are about to start or already in, as long as the player can still join and was asked.
@@ -668,6 +677,10 @@ struct Game {
         std::vector<Sample> samples;
         int next=0;
         float pressure=0;
+        // Keep the last few hot contacts in world space as the vehicle pulls away.
+        static constexpr float SmokeLife=.9f;
+        std::array<Sample,4> smoke{};
+        float heat=0;
         V3 advance{}; // Current contact motion for the interpolated render pose.
         Span span{};
         std::vector<std::array<V3,3>> pavement;
@@ -677,6 +690,7 @@ struct Game {
     void recordTireMarks();
     void breakTireMarks();
     void drawTireMarks(Mesh& out,int detail) const;
+    void drawTireSmoke(Mesh& out,const Frame& eye,int detail,float daylight) const;
     Spawn lastRoad{};
     Traffic traffic{};
     // For the host of a room: on the open road, in an event that began as somebody's own race, and in the player's own race.
@@ -685,18 +699,18 @@ struct Game {
     int myStreet=0;
     Airfield airfield{};
     Airfield::Pilot pilot{};
+    bool departingHangar=false; // Select stays on thrust or brake until the jet leaves the bay.
     bool planeTab=false;
     int planeIndex=0;
     std::array<int,skyport::PlaneCount> liveries{};
     bool canFly()const {
-        // A pilot's garage always opens at Hangar 3, even while the flight is paused in midair.
-        return screen==Screen::Garage && !room.together() && !room.opening() && !race.active &&
-               (pilot.active || nearbyGarage()==HangarPad);
+        return screen==Screen::Garage && !room.together() && !room.opening() && nearbyGarage()==HangarPad;
     }
     bool planeMenu()const {return planeTab && canFly();}
     bool showPlane()const {return screen==Screen::Garage ? planeMenu() : pilot.active;}
     skyport::Craft planeChoice()const {return skyport::planeAt(planeIndex);}
     Airfield::Flight visiblePlane()const;
+    void parkPlane(skyport::Craft craft,int livery);
     void startFlight();
     void flightStep(Controls input,float dt);
     void leaveFlight();
@@ -711,6 +725,7 @@ struct Game {
     void restoreScenery(float dt);
     Sight sight()const;
     Controls filtered{};
+    float pedalTime=0; // Seconds into the analog gas stroke or its launch pulse.
     Handling handling{};
     Navigation nav{};
     Destination mapPin{"Waypoint",{}};
@@ -739,7 +754,10 @@ struct Game {
     int selection=0,pauseSelection=-1,emergencyResets=0;
     Screen beforePhone=Screen::Drive, beforeRace=Screen::Drive;
     int phoneSelection=0, eventSelection=-1, eventParent=-1;
+    std::vector<int> pauseRows()const;
     bool settingsRow(int row)const {
+        if (row==QuickTPRow) return showQuickTP();
+        if (pilot.active && row==6) return nearbyGarage()==HangarPad;
         if (pilot.active && (row==7 || row==RaceRow || row==ChaseRow || row==TogetherRow)) return false;
         if (row==TrafficRow && eventSelection>=0 && race.closed && !race.tag()) return false;
         if (((row==TrafficRow && eventSelection<0) || row==5) && room.guest()) return false; // The host's.
@@ -914,6 +932,7 @@ std::string raceTime(float seconds);
 Model quickest(const Course& course,std::span<const Model> field,const Handling& rules,float wet);
 std::string raceSplit(float seconds); // With its sign.
 V2 raceMap(Canvas& canvas,const Game& game,V2 bottomLeft);
+void guidance(Canvas& canvas,const Navigation& nav,V2 at,std::string_view caption={},RGB color=0xccd4de);
 void raceHud(Canvas& canvas,const Game& game);
 void raceGeometry(Mesh& out,const Game& game,V3 eye);
 void garageDoors(Mesh& out,const Game& game,V3 eye);

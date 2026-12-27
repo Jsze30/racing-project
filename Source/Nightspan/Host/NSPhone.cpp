@@ -201,16 +201,16 @@ void PhoneController::update(Game& game, const Canvas& seen, Controls& input, bo
         input.tilt = !piloting && (input.tilt || !released);
         if (input.pitch==0) input.pitch = float(nitro)-float(handbrake);
         input.brake = std::max(input.brake, sample[5]/255.f);
-        // Nitro also sends full gas. Pull up at the current thrust setting.
+        // The phone sends full gas while Nitro is held, including during a pull-up.
         if (input.brake>0 || input.handbrake) input.throttle = 0;
-        else if (!nitro) input.throttle = std::max(input.throttle, sample[4]/255.f);
+        else input.throttle = std::max(input.throttle, sample[4]/255.f);
         return;
     }
     input.handbrake |= handbrake;
     input.nitro |= nitro;
     if (sample[4] || sample[5]) {
-        // Preserve both directions. The same brake-priority logic as W+S
-        // stops the car and inhibits a shift until the opposite pedal lifts.
+        // Keep both pedals so holding Gas and Brake together can start
+        // a burnout near a standstill. At speed, braking takes priority.
         input.brake = std::max(input.brake, sample[5]/255.f);
         input.throttle = std::max(input.throttle, sample[4]/255.f);
         input.directional = true;

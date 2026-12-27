@@ -326,9 +326,9 @@ Plan layout() {
         if (rubbed) for (float d:{-3.3f,-2.5f,2.4f,3.2f}) plan.stroke(arc(radius+d),.42f,*rubbed,1,false,.009f);
     };
     for (float x:RunwayLinks) {
-        crossing(plan,x,Taxiway+15,field,16,28,asphalt,Pavement);
+        crossing(plan,x,Taxiway+15,field,LinkHalf,28,asphalt,Pavement);
         guide(plan,{{x,Taxiway},{x,field+runwayHalf}},false);
-        holdShort(plan,{x,field-24},{0,1},15);
+        holdShort(plan,{x,field-24},{0,1},LinkHalf-1);
         for (float side:{-1.f,1.f}) {
             swing({x,Taxiway},{side,0},{0,1},38,&scuff);
             if (std::abs(x)<1600 || side*x<0) swing({x,Runways[2].a.y},{side,0},{0,-1},46);
@@ -361,7 +361,7 @@ Plan layout() {
     guide(plan,{{-1690,ApronLane},{1630,ApronLane}},true);
     plan.line({-1700,laneSouth-.8f},{1640,laneSouth-.8f},.32f,yellow);
     for (float x:ApronLinks) {
-        crossing(plan,x,laneSouth,Taxiway-15,16,24,asphalt,Pavement);
+        crossing(plan,x,laneSouth,Taxiway-15,LinkHalf,24,asphalt,Pavement);
         guide(plan,{{x,ApronLane},{x,Taxiway}},false);
         for (float side:{-1.f,1.f}) {
             swing({x,Taxiway},{side,0},{0,-1},38,&scuff);

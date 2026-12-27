@@ -55,23 +55,25 @@ Check **AETR** order on the radio’s channel monitor.
 | CH1 | Ail | Right sideways | Steer | Steer or bank into a turn |
 | CH2 | Ele | Right forward/back | Lean forward/back on bikes | Pitch down/up |
 | CH3 | Thr | Left up/down | Gas/brake, hold down to reverse | Full thrust at the top, idle at the bottom |
-| CH4 | Rud | Left sideways | | Rudder |
+| CH4 | Rud | Left sideways | | Yaw left/right |
 
 On the road, center CH3 by hand before driving and after each pause.
+On fast models, moving CH3 quickly from center to full gas at a stop can make the tires chirp.
 Leave CH2 free of other assignments in Nightspan so it can control bike lean.
 
 ## Take off and brake
 
 Choose a jet at [Hangar 3](../README.md#flying) in solo free drive.
 Nightspan reserves CH1 through CH4 for flight without changing your road assignments.
-On the runway, lower the left stick fully to take control, then raise it to build speed.
-The jet stays on the ground until you pull back on the **right stick** at takeoff speed.
+Inside the hangar, lower the left stick fully to take control, then raise it to taxi straight out.
+The position of CH3 sets thrust, with power limited until the tail clears the door.
+Keep the left stick up and pull back on the **right stick** at takeoff speed to lift off.
 Keep pulling to climb and center the stick to level out.
 Push forward to lower the nose.
 
 Hold **SE** to override thrust and apply the wheel brakes on the ground or the airbrake in flight.
 If you remapped **Handbrake**, use its switch on CH5 or higher.
-If you have no brake switch, hold either **Shift** key on the keyboard.
+If you have no brake switch, hold the **Down arrow** on the keyboard.
 Lower the left stick before releasing the brake if you want to stay at idle.
 
 ## Optional dedicated mixes

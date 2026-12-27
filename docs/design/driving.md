@@ -10,7 +10,8 @@ Use button positions for unfamiliar pads and show the current bindings in Pause.
 Keep every action with its standard key in the one table of [NSKeys.cpp](../../Source/Nightspan/Drive/NSKeys.cpp), and take both the input and every hint on screen from there.
 Say for each key where it counts: on the road, in menus, in photo mode, in the time menu, on the map or while moving its pin.
 The same key may do different things in different places, but never two things in one.
-On the Controls page show the keys of the device used last.
+On the Controls page show the bindings for the last device used to drive or navigate.
+Keep the active controller's button labels while the player enters a name or room code and after they join.
 Ask the engine for the kind of the controller with every press, and name the buttons of a PlayStation controller as printed on it, with the four shapes drawn on key badges and written out in sentences.
 Move through menus with the left stick as with the D-pad, but only after it was back in the middle once.
 When a chosen key is taken, give the old one to the action that had it, and go on until nothing shares a key.
@@ -26,7 +27,7 @@ The table below lists the standard road controls.
 | Handbrake or bike rear brake | Shift | Left shoulder |
 | Nitro while held | Space | Bottom face |
 | Reverse / drive | Hold S / W through a stop | Stop, hold left trigger and tap left face |
-| Repair a car or bike in place | Q | Pause > Repair vehicle |
+| Repair a car or bike in place | Q | Right shoulder (RB / R1) |
 | Cycle chase, cockpit, nose | C | Top face |
 | Look around | Mouse movement | Right stick |
 | Look back while held | R | Press the left stick |
@@ -75,26 +76,35 @@ The handbrake blocks this shift.
 On a gamepad, release the throttle and tap X below 0.3 m/s with the brake or parking hold engaged.
 Use the [drivetrain reverse limits](dynamics.md) and keep steering relative to the vehicle in both directions.
 
+In drive near a stop, hold gas and brake together for a burnout with W + S or both triggers.
+Ignore any overlap caused by the keyboard ramps after a pedal is released.
+On fast models, a quick move from rest to full gas on a trigger or transmitter stick can briefly spin the driven tires.
+At high speed, allow more steering angle for strong inputs while keeping small corrections precise.
+
 ## Flying a jet
 
-Use the [flight controls](../../README.md#flying) on the runway and in the air.
+Start with the jet facing straight out of Hangar 3.
 Apply each jet's thrust and roll rate consistently across input devices.
-Wait for the pilot to release the menu controls before using those inputs for flight.
-Hold Space or the right trigger to increase thrust and keep that setting on release.
-Either Shift key or the left trigger reduces thrust and brakes immediately.
+Wait for the pilot to release the menu controls before using them as [flight controls](../../README.md#flying).
+Hold Space for full thrust or squeeze the right trigger for variable thrust.
+Limit power until the tail clears the hangar door and return to idle when the pilot releases the throttle.
+Use the down arrow or the left trigger to brake.
 The bottom face button and the [RadioMaster handbrake switch](../radiomaster.md#take-off-and-brake) also brake.
 Cut engine power while any brake is held, even at full throttle.
 
 Steer with A / D or the left stick on the ground and bank into a coordinated turn with the same controls in flight.
-Use the left and right arrows or the shoulder buttons for rudder.
+Use Q / E or the left and right shoulder buttons to yaw left or right.
+These also steer the nose wheel on the ground.
 Show the jet's takeoff speed beside the gear indicator.
-At takeoff speed, keep the jet on the runway until the pilot holds W or pulls the left stick back.
+Keep the jet on the ground until it reaches takeoff speed and the pilot holds W or pulls the left stick back.
 S or a forward push lowers the nose.
 Level out when the pilot releases the pitch control.
 
-On a [Mode 2 transmitter](../radiomaster.md#mode-2-sticks), read thrust and rudder from the left stick and bank and pitch from the right.
-On a [phone](../../README.md#phone-controller), tilt to turn and use **Gas** and **Brake** for thrust and braking.
-In a jet, **Nitro** pulls up without adding thrust and **Handbrake** lowers the nose.
+On a [Mode 2 transmitter](../radiomaster.md#mode-2-sticks), use the left stick's vertical position for thrust and its horizontal position for yaw.
+The right stick controls bank and pitch.
+On a [phone](../../README.md#phone-controller), tilt or slide to steer and hold **Gas** for thrust.
+**Nitro** pulls up at full thrust even without **Gas**.
+Release both for idle, hold **Handbrake** to lower the nose and use **Brake** to override thrust.
 
 ## Views
 
@@ -103,7 +113,9 @@ In chase, measure from the axle midpoint projected onto the road at static ride 
 Let the car run up to 0.5 m ahead of the chase lens under power and come up to 0.35 m closer on the brakes, too slowly to follow a gear change.
 Place the car lens 5.6 m behind and 2.05 m above that point, pitched down 8° relative to road grade.
 For motorcycles use 4.0 m behind, 2.20 m above and 13° down to see over the helmet.
-Use a 58° vertical field of view at 16:9.
+Start the chase view at 55° vertically at 16:9 and widen it early as the vehicle accelerates.
+At speed, add a slight vertical movement in chase and a smaller one in nose view without tilting the horizon.
+Build up motion blur on the road and nearby scenery while keeping the vehicle and wheels sharp.
 Preserve vertical coverage on wider screens and widen vertically on narrow screens until both rear corners fit with 8% side clearance.
 Keep the rear tires in frame and the roof below the horizon, with a clear view of the next stop line on approach.
 Blend body yaw toward travel yaw from 3 to 18 m/s forward speed, limiting the shortest signed difference to ±18° and using body yaw in reverse.
@@ -142,9 +154,13 @@ Use segmented figures for speed and [Barlow Semi Condensed SemiBold](../sources/
 Show whole mph from ground speed and the engaged gear, D for single speed or R for reverse, at lower right in chase and nose.
 Drive cockpit gauges from the same values and offer the digital overlay when the cluster is hard to read.
 Keep directions at upper left, wrapping the district below the arrow and distance on narrow screens.
-In a Chase, fill the panel behind the distance with red once a hunter needs less than 2 s to where the player is, and empty it beyond 2.5 s.
+In **Chase**, start directions at **GO** and update the hunter's mini-map route as the runner moves.
+Show the next turn, the road distance to it and the street name when known.
+Put the straight-line distance and direction on a separate tag labeled **Rival** in solo play or with the runner's name in a room.
+Keep the tag at the screen edge when the runner is out of view, even without a road route.
+In **Escape**, turn the distance panel red when the hunter is less than 2 s behind and clear it beyond 2.5 s.
 Count the distance to the rival in steps of 10 ft from afar, so a gap that closes by a few feet a second is seen to close.
-From 25 m on, set the arrow that points down on friends over the computer's vehicle as well, in the color of the distance's arrow and without a name, while no house, hill or deck hides it.
+In solo **Escape**, mark the hunter beyond 25 m with a downward arrow while the vehicle is in sight.
 Toggle the map, speed and turn prompts together with H or the Instruments option in Pause.
 
 ## Choosing and recovering a vehicle
@@ -159,9 +175,16 @@ Away from a pad, G opens the atlas on the nearest garage.
 Keep the seven road garages limited to cars and bikes, including Skyport Garage on Airfield Road.
 Offer **Planes** only at Hangar 3 in solo free drive.
 Open that tab first on the hangar pad and let keys 1 through 7 select a jet directly.
-In flight, G opens Hangar 3 and Escape resumes the flight.
-Choose **Fly** to start on the runway.
-In the pause menu, **Return to hangar** puts the player back in their road vehicle at Hangar 3.
+In a room, let friends share the Hangar 3 pad and show **Planes require solo free drive** above the car and bike choices.
+Treat a jet as parked only when grounded inside the marked circle in Hangar 3 at up to 3 m/s with no crash in progress.
+G, D-pad up or **Garage** in the pause menu opens the garage there and shows Hangar 3 on the atlas elsewhere.
+Closing the atlas returns to the previous screen, while confirming travel puts the player in their road vehicle.
+Face the jet out of the hangar on entry and keep the jet, livery, view and route on **Back**.
+After **Fly**, **Back** or a reset, keep Space for thrust and A / Cross for braking until the jet leaves the circle.
+Once it returns and stops, a fresh press of Select also opens the garage.
+Hold Backspace or D-pad left for one second to **Reset jet in hangar** with the same livery.
+Use the same recovery after a crash.
+Offer **Leave jet** in the pause menu only when parked in the circle.
 
 Use W / S to browse, Q / E to preview paint and A / D to change class for cars and bikes.
 Number keys 1 through 9 select a road vehicle directly.
@@ -179,6 +202,14 @@ Recovery looks for a clear lane on the current road, then a connecting road on t
 It clears dents, scrapes, wheel damage and power loss.
 Use Repair vehicle to clear the same damage without changing position or speed.
 In a race or Chase set up without Repair, neither clears anything.
+
+Start a separate 10-second countdown for each vehicle when it catches fire and clear it if the fire goes out.
+Show **Vehicle fire**, then the time left with instruments on.
+At zero, show **Vehicle exploded** and let the blast ignite exposed vehicles within 9 m and at most 3 m above or below it.
+Respect damage protection and never restart an existing fire or explode the same wreck twice.
+Let a successful repair put out the fire before the blast or restore engine power afterward.
+Pausing solo stops the countdown, but opening a menu in a live room lets it run.
+
 Flush held menu actions before returning to driving and discard paused time from the simulation accumulator.
 Gas, brake and steering are the exception: whoever holds them while a menu closes drives on at once.
 On focus loss or active pad disconnect, pause and require neutral controls before returning to the road.
@@ -208,9 +239,16 @@ Whoever calls friends to something else gives up their first call.
 Let them pick a vehicle and a color first, while the event and whatever they are in themselves go on.
 A race can begin while any page is open, so what the player types, picks or waits for there goes with the page.
 In a Chase everybody drives the model that the one who started it picked.
-The phone page gets `Room::plain`, never a name.
+Use numbered `Room::plain` labels on the paired phone and keep player names on the Mac.
 Float the name above the roof and no lower than the point where the road ahead vanishes, fading it out from 80 to 170 m.
 Dim the mark of a friend with a menu open.
+
+In multiplayer free drive, show **Quick TP to Friend** below **Resume** in the pause menu and above the districts in the atlas and Routes.
+Use the menu's confirm button in Pause and the teleport button on the map.
+Go straight to the only available friend or show a list when there are several.
+Show why a friend is unavailable and skip them when navigating the list.
+Check availability again and leave the player in place if there's no safe spot nearby.
+
 The [room screen](../../Source/Nightspan/Drive/NSRaceMenu.cpp) shows a connection as Weak above 200 ms and as Reconnecting while nothing arrives.
 Leave out of its codes the characters that are easily misread, both on the keyboard and in the controller's grid.
 The [Mac bridge](../../Source/Nightspan/Host/NSRoomBridge.cpp) only moves messages, and the game checks everything a friend sends.

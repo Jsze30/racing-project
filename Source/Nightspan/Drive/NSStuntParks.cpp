@@ -110,16 +110,71 @@ void parkStripe(Geo g,const StuntPark& park,int detail,V2 a,V2 b,float width,Mat
     });
 }
 
+// The berm builds up on the outside of a return, then fades back into both
+// straights. A driver running wide climbs a long bank instead of a sharp lip.
+float parkBank(V2 p,V2 center,float radius,float side) {
+    const float along=side*(p.x-center.x);
+    if (along<=-40 || along>=radius+32 || std::abs(p.y-center.y)>=radius+32) return 0;
+    const float outside=len(V2{std::max(0.f,along),p.y-center.y})-radius;
+    return 5*smooth(-40,0,along)*smooth(0,21,outside)*smooth(32,22,outside);
+}
+
+static void loopEdge(Geo g,const StuntPark& park,int detail,float y,float side,float a,float b,Mat paint) {
+    constexpr Mat white{0xe7e7d9,.56f,0,.17f,Surface::Marking};
+    const float outer=y+side*(StuntPark::LoopHalfWidth-.5f);
+    const float inner=y+side*(StuntPark::LoopHalfWidth-1.1f);
+    parkStripe(g,park,detail,{a,outer},{b,outer},.52f,paint);
+    parkStripe(g,park,detail,{a,inner},{b,inner},.20f,white);
+}
+
+// The two tangent points set the diameter, including on the diagonal run.
+void parkTurn(Geo g,const StuntPark& park,int detail,V2 from,V2 to,V2 forward,float span,Mat paint,bool joinLoop) {
+    const V2 center=(from+to)*.5f;
+    const V2 radial=unit(from-to);
+    const float radius=.5f*len(from-to);
+    const int steps=int(std::ceil((radius+span)*Pi*.5f));
+    auto normal=[&](float angle){return radial*std::cos(angle)+forward*std::sin(angle);};
+    // Cut the outside arc where it meets the near edge of the approach.
+    // The gate and the turn then feed a single unobstructed loop lane.
+    constexpr float lane=StuntPark::LoopHalfWidth-.5f;
+    if (joinLoop) {
+        const float merge=to.x+2*std::sqrt(radius*lane);
+        loopEdge(g,park,detail,to.y,-radial.y,park.loopX,park.half.x,paint);
+        loopEdge(g,park,detail,to.y,radial.y,park.loopX,to.x,paint);
+        loopEdge(g,park,detail,to.y,radial.y,merge,park.half.x,paint);
+    }
+    for (float side:{-1.f,1.f}) {
+        const float sweep=joinLoop && side>0 ? std::acos((lane-radius)/(lane+radius)) : Pi;
+        V2 a=from+radial*(side*span);
+        for (int i=1;i<=steps;++i) {
+            const float t=float(i)/steps;
+            const float edge=joinLoop ? lerp(span,lane,smooth(0,1,t)) : span;
+            const V2 b=center+normal(sweep*t)*(radius+side*edge);
+            parkStripe(g,park,detail,a,b,.48f,paint);
+            a=b;
+        }
+    }
+    constexpr Mat white{0xeee9d9,.56f,0,.17f,Surface::Marking};
+    for (float t:{.18f,.5f,.82f}) {
+        if (joinLoop && t>.7f) continue;
+        const V2 out=normal(t*Pi),along=normal((t+.5f)*Pi);
+        const V2 at=center+out*radius;
+        for (float side:{-1.f,1.f})
+            parkStripe(g,park,detail,at+along*1.5f,at-along*1.5f+out*(side*3.6f),.65f,white);
+    }
+}
+
 namespace {
 
 void floodlights(Tile& out,const Cell& cell,const StuntPark& park,RGB color,bool marine,int detail) {
     constexpr Mat zinc=steel(0x79848a,.42f),housing=steel(0x343e47,.53f);
-    const float height=marine ? 19.f : 32.f;
-    auto place=[&](V2 local,V2 inward) {
-        const V2 foot=park.center+local;
-        if (cell.x!=cellCoord(foot.x) || cell.y!=cellCoord(foot.y)) return;
-        if (park.inset(local)<3 || park.rise(local)>.05f || len2(park.slope(local))>0) return;
-        Geo g{out.mesh,pose({foot,Shelf+.05f},heading(inward))};
+    const float height=marine ? 22.f : 38.f;
+    auto place=[&](V2 edge,V2 inward) {
+        // Put the mast behind the catch fence. The tile on the riding side
+        // owns it even when the fence follows a tile seam.
+        const V2 fence=park.center+edge,owner=fence+inward*.5f;
+        if (cell.x!=cellCoord(owner.x) || cell.y!=cellCoord(owner.y)) return;
+        Geo g{out.mesh,pose({fence-inward*1.5f,Shelf},heading(inward))};
         if (g.fixture({1,1},height)) return;
         g.box({0,0,.64f},{1,1,1.28f},laid(Cover::Cast,0x838481,.77f));
         g.cone({0,0,1.24f},{0,0,height},.27f,.11f,zinc,8);
@@ -138,12 +193,12 @@ void floodlights(Tile& out,const Cell& cell,const StuntPark& park,RGB color,bool
     for (float side:{-1.f,1.f}) {
         if (marine) {
             for (float x:{-262.f,-162.f,-62.f,18.f,174.f,262.f})
-                place({x,side*(park.half.y-3)},{-x*.002f,-side});
+                place({x,side*park.half.y},{-x*.002f,-side});
         } else {
             for (float x:{-154.f,-52.f,52.f,154.f})
-                place({x,side*(park.half.y-4)},{-x*.002f,-side});
+                place({x,side*park.half.y},{-x*.002f,-side});
             for (float y:{-394.f,-232.f,-76.f,44.f,202.f,310.f,396.f})
-                place({side*(park.half.x-4),y},{-side,-y*.0008f});
+                place({side*park.half.x,y},{-side,-y*.0008f});
         }
     }
 }
@@ -188,17 +243,12 @@ void ridingSurface(Geo g,const StuntPark& park,RGB color,bool marine,int detail)
         }
         line(point(ramp.length-.5f,.24f-span),point(ramp.length-.5f,span-.24f),.40f,white);
     }
-    // The exit guides stop before the first kicker's approach stripes.
+    // The return turn owns the entrance guides. The exit meets the first kicker.
     for (float side:{-1.f,1.f}) {
         const float y=park.entrance.y-park.center.y+(side<0 ? StuntPark::LaneShift : 0.f);
-        const float distance=side<0 ? (marine ? 46.f : 40.f) : park.half.x-park.loopX;
+        const float distance=side<0 ? park.loopX-park.kickers().front().toe.x-6 : park.half.x-park.loopX;
         const float end=park.loopX+side*distance;
-        for (float edge:{-1.f,1.f}) {
-            const float outer=y+edge*(StuntPark::LoopHalfWidth-.5f);
-            const float inner=y+edge*(StuntPark::LoopHalfWidth-1.1f);
-            line({park.loopX,outer},{end,outer},.52f,stripe);
-            line({park.loopX,inner},{end,inner},.20f,white);
-        }
+        if (side<0) for (float edge:{-1.f,1.f}) loopEdge(g,park,detail,y,edge,park.loopX,end,stripe);
         for (float x=0;x<distance;x+=9.f)
             line({park.loopX+side*x,y},{park.loopX+side*std::min(x+4.5f,distance),y},.24f,white);
     }
@@ -224,11 +274,15 @@ float StuntPark::rise(V2 p) const {
     float h=marine ? breakwaterRise(p) : kilnRise(p);
     for (const Jump& ramp:marine ? breakwaterKickers() : kilnKickers()) {
         const V2 d=p-ramp.toe.xy();
-        if (std::abs(d.y)>=.5f*ramp.width+9+std::abs(ramp.direction.y)*(ramp.length+16)) continue;
-        const float s=dot(d,ramp.direction),outside=std::abs(cross(ramp.direction,d))-.5f*ramp.width;
-        if (s<=0 || s>=ramp.length+16 || outside>=9) continue;
-        const float taper=smooth(9,0,outside)*smooth(ramp.length+16,ramp.length,s);
-        h=std::max(h,ramp.rise(s)*taper);
+        const float s=dot(d,ramp.direction);
+        if (s<=0 || s>=ramp.length+16) continue;
+        // Raised takeoffs start at the deck height. Widen the shoulder of a
+        // tall jump so the side can be ridden across on the way to another line.
+        const float height=ramp.at(s).z;
+        const float outside=std::abs(cross(ramp.direction,d))-.5f*ramp.width;
+        const float shoulder=std::max(9.f,1.25f*height);
+        if (outside>=shoulder) continue;
+        h=std::max(h,height*smooth(shoulder,0,outside)*smooth(ramp.length+16,ramp.length,s));
     }
     return (.05f+h)*smooth(0,2,edge);
 }

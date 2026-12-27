@@ -756,7 +756,50 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
     v.velocity.z = groundSpeed;
 }
 
-void Traffic::resolveContacts(const City& city, Vehicle& player, V3 previous, float dt, Race* grid) {
+// All the engines have taken their step before a blast can light a neighbour.
+// That gives every new fire its full ten seconds, in any traffic order.
+static void resolveFires(const City& city, Traffic& traffic, Vehicle& player, Race* grid, bool allowLocalSpread) {
+    const bool driving = !player.overboard && (!grid || !grid->active ||
+        (!grid->repair && grid->elapsed >= grid->launch() && !grid->finished()));
+    const auto current = [&](const TrafficCar& car) {
+        return car.id >= 0 && (!traffic.seat || (car.id > 0 && traffic.clock-car.link.time <= Traffic::Forgotten));
+    };
+    const auto spread = [&](V3 origin) {
+        if (player.crashScale <= 0) return;
+        const auto ignite = [&](Damage& damage, V3 p, float yaw) {
+            constexpr float radius = 9.f;
+            const V3 delta = origin - p;
+            if (damage.onFire() || damage.exploded()) return;
+            if (len2(delta) <= radius*radius && std::abs(delta.z) <= 3.f && openLine(city,origin+Up*1.5f,p+Up*1.5f))
+                damage.ignite(dot(delta.xy(),dir(yaw)) >= 0 ? 1.f : -1.f);
+        };
+        // Each Mac applies damage only to the vehicles it drives.
+        if (driving) ignite(player.damage,player.p+Up*player.heave,player.yaw);
+        for (auto& car : traffic.cars)
+            if (car.link.driver == traffic.seat && current(car)) ignite(car.damage,car.p,car.yaw);
+    };
+    const auto due = [](const Damage& d) { return d.fireTicks == Damage::FireTicks && d.onFire(); };
+    const auto detonate = [&](Vehicle& car, bool allowSpread) {
+        if (!due(car.damage)) return;
+        const Frame body = car.body();
+        car.damage.explode(spec(car.model),body,car.velocity+Up*car.heaveRate);
+        car.rpm = car.burn = car.exhaustPulse = 0;
+        if (allowSpread) spread(body.origin);
+    };
+    if (driving) detonate(player,allowLocalSpread);
+    if (grid && !grid->active) for (std::size_t i = 0; i < grid->opponents(); ++i) {
+        auto& rival = grid->rivals[i];
+        if (rival.person() && rival.solid && !rival.car.overboard && !rival.feed.menu && rival.feed.time >= 0)
+            detonate(rival.car,true);
+    }
+    for (auto& car : traffic.cars) {
+        if (!due(car.damage) || !current(car)) continue;
+        car.damage.explode(car.chassis(),trafficFrame(city,car),car.velocity);
+        spread(car.p);
+    }
+}
+
+void Traffic::resolveContacts(const City& city, Vehicle& player, V3 previous, float dt, Race* grid, bool allowLocalSpread) {
     if (dt <= 0) return;
     for (auto& entry : broken) entry.age = std::min(60.f, entry.age + dt);
     const std::size_t count = std::min<std::size_t>(cars.size(), Crowd);
@@ -849,6 +892,7 @@ void Traffic::resolveContacts(const City& city, Vehicle& player, V3 previous, fl
         car.velocity = {body.velocity, car.velocity.z};
         car.clean = 0;
     }
+    resolveFires(city,*this,player,grid,allowLocalSpread);
 }
 
 void constrainVehicle(Vehicle& v, const City& city, V3 previous, float dt, std::vector<Breakage>* broken) {

@@ -806,7 +806,7 @@ static bool canEnter(const City& city,const TrafficCar& c,const std::vector<Traf
     if (!permitted(city,c,node,gap,time) || !movementClear(city,c,node,cars,racers,false,around)) return false;
     for (const TrafficCar& other:cars) {
         if (other.node>=0 || other.next<0 || sameApproach(c,other) ||
-            (other.speed==0 && other.damage.heat>=.82f) ||
+            (other.speed==0 && other.damage.stalled()) ||
             destination(city.roads[other.road],other.forward)!=node) continue;
         if (!hasPriority(city,c,other,node,gap,time) && conflict(city,c,other) &&
             movementClear(city,other,node,cars,racers,other.hold>patience)) return false;
@@ -830,6 +830,8 @@ static void leaveLane(const City& city,TrafficCar& c) {
 static void drive(const City& city,TrafficCar& c,const Traffic& traffic,
                   Racers racers,double time,float dt,Rng& rng,
                   const DriveLimits& limits,const Course* race=nullptr,const Course* fenced=nullptr) {
+    // Fire can strand a car in its lane without a collision to release it.
+    if (c.speed==0 && c.damage.stalled()) return leaveLane(city,c);
     const std::vector<TrafficCar>& cars=traffic.cars;
     const Road& r=city.roads[c.road];
     float entry=c.progress==0 ? toEntry(city,c) : 0;
@@ -1783,7 +1785,6 @@ void Traffic::clearJam(const Course& course,const Vehicle& player,const Vehicle&
 }
 
 static constexpr double Lap=655.36; // Metres travelled start over after this many on the way to another Mac.
-static constexpr double Forgotten=2.5; // Seconds until a guest drops a car that the host no longer mentions.
 
 static DriveLimits startStep(const City& city,TrafficCar& c,float dt) {
     c.previous={c.p,c.stance,c.yaw,c.pitch,c.steer,c.travelMeters};
@@ -2012,7 +2013,7 @@ void Traffic::own() {
     seat=0;
 }
 
-void Traffic::follow(const City& city,Vehicle& player,double time,float dt,V3 previousPlayer,Race* grid) {
+void Traffic::follow(const City& city,Vehicle& player,double time,float dt,V3 previousPlayer,Race* grid,bool allowLocalSpread) {
     populateNearby=false;
     // Whatever the host no longer mentions is far away, or was taken out where nobody looked.
     // What is left of this Mac's own street goes as soon as nobody looks, or one of the host's cars is in the way.
@@ -2028,6 +2029,8 @@ void Traffic::follow(const City& city,Vehicle& player,double time,float dt,V3 pr
     Rng rng{seed};
     for (TrafficCar& c:cars) {
         const DriveLimits limits=startStep(city,c,dt);
+        // The host echoes even cars we hit. A vanished wreck may still be in view here.
+        if (c.id>0 && clock-c.link.time>Forgotten && c.damage.onFire()) c.damage.fireTicks=0;
         Hit hit;
         if (c.link.driver==seat || (c.id<0 && c.hold<0)) slide(city,c,dt,limits,hit);
         else if (c.id>0) night::follow(city,c,clock,dt,limits);
@@ -2037,11 +2040,11 @@ void Traffic::follow(const City& city,Vehicle& player,double time,float dt,V3 pr
         }
     }
     seed=rng.seed;
-    resolveContacts(city,player,previousPlayer,dt,grid);
+    resolveContacts(city,player,previousPlayer,dt,grid,allowLocalSpread);
     for (TrafficCar& c:cars) settleBody(city,c,dt);
 }
 
-void Traffic::tick(const City& city,Vehicle& player,double time,float dt,int limit,V3 previousPlayer,Race* grid) {
+void Traffic::tick(const City& city,Vehicle& player,double time,float dt,int limit,V3 previousPlayer,Race* grid,bool allowLocalSpread) {
     if (dt<=0) return;
     // A race has its own setting. Free roam keeps the driver's preference.
     const Density level=grid && grid->active ? grid->density() : density;
@@ -2059,7 +2062,7 @@ void Traffic::tick(const City& city,Vehicle& player,double time,float dt,int lim
     const bool filled=level!=Density::Off && limit>0;
     if ((!filled && std::none_of(guests.begin(),guests.end(),[](const Guest& g) {return g.limit>0;})) || city.roads.empty()) {
         cars.clear();
-        resolveContacts(city,player,previousPlayer,dt,grid);
+        resolveContacts(city,player,previousPlayer,dt,grid,allowLocalSpread);
         return;
     }
     if (cars.capacity()<Crowd) cars.reserve(Crowd);
@@ -2131,7 +2134,7 @@ void Traffic::tick(const City& city,Vehicle& player,double time,float dt,int lim
             drive(city,c,*this,racers,time,dt,rng,limits,race,fenced);
         }
     }
-    resolveContacts(city,player,previousPlayer,dt,grid);
+    resolveContacts(city,player,previousPlayer,dt,grid,allowLocalSpread);
     // A side impact can move a stopped car without turning its wheels.
     // Hand off only after the sweep. A fresh impact cancels the connector.
     for (int i=0;i<count;++i) {

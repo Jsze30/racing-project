@@ -7,19 +7,26 @@ namespace {
 constexpr Mat EagleJoint{0x3d4852,.59f}, EagleSeal{0x151e25,.56f}, EagleStrip{0xd6d6af,.46f};
 constexpr Mat EagleBurner=steel(0x544e4b,.48f), EagleRib=steel(0x948d80,.36f);
 
-Mat eagleTone(Mat paint,float value) {
+Mat eagleTone(Mat paint,float value,float roughness=0) {
     paint.color=tint(paint.color,value);
+    paint.rough+=roughness;
     return paint;
 }
 
-// A narrow strip following the skin between stations.
+// Cross each cut with the local tangent so adjoining segments meet on the same edge.
 template<class Path>
-void eagleLine(Geo g,Mat finish,int steps,Path path,float width=.016f) {
-    V3 last=path(0);
-    for (int i=1;i<=steps;++i) {
-        const V3 next=path(float(i)/steps);
-        g.beam(last,next,width,width,finish);
-        last=next;
+void eagleLine(Geo g,Mat finish,int steps,Path path,V3 outward,float width=.029f,float lift=.009f) {
+    for (int i=0;i<=steps;++i) {
+        const float t=float(i)/steps;
+        const V3 tangent=unit(path(sat(t+.001f))-path(sat(t-.001f)));
+        const V3 across=unit(cross(outward,tangent)),normal=cross(tangent,across);
+        const V3 center=path(t)+normal*lift,half=across*(width*.5f);
+        const auto k=g.vertex(center-half,normal,{t,0},finish);
+        g.vertex(center+half,normal,{t,1},finish);
+        if (i) {
+            g.face(k-2,k,k-1);
+            g.face(k-1,k,k+1);
+        }
     }
 }
 
@@ -45,7 +52,7 @@ void eagleSpine(Geo g,Mat paint,int detail) {
     };
     shell(-5.63f,9.54f,detail==0 ? 68 : detail==1 ? 36 : 23,paint);
     shell(9.54f,9.57f,1,EagleJoint);
-    shell(9.57f,11.9f,rings/2,eagleTone(paint,.79f));
+    shell(9.57f,11.9f,rings/2,eagleTone(paint,.79f,.085f));
     for (float x : {-5.63f,11.9f}) {
         const V3 middle=(eagleBody(x,0)+eagleBody(x,Pi))*.5f;
         for (int i=0;i<rings;++i) {
@@ -66,6 +73,19 @@ void eagleSpine(Geo g,Mat paint,int detail) {
         return V3{x,width*std::sin(a),lerp(rail,crown,std::cos(a))};
     };
     const int bows=detail==0 ? 16 : detail==1 ? 10 : 6;
+    Mat bubble=glass(0x233d4b,.65f),windshield=glass(0x344e58,.61f);
+    if (!detail) {
+        bubble=clear(92);
+        bubble.color=0x102333;
+        windshield=bubble;
+        // A flat glare deck turns down inside the glass where the nose overtakes the windshield.
+        skin(g,EagleSeal,48,12,[&](float u,float v) {
+            const float x=lerp(4.61f,8.74f,u);
+            V3 p=canopy(x,.96f*v);
+            p.z=std::min(eagleBody(x,0).z+.012f,p.z-.015f);
+            return p;
+        });
+    }
     const auto pane=[&](float rear,float front,int steps,Mat finish,float outset) {
         skin(g,finish,steps,bows,[&](float u,float v) {
             const float x=lerp(rear,front,u);
@@ -75,34 +95,36 @@ void eagleSpine(Geo g,Mat paint,int detail) {
     };
     pane(4.32f,4.61f,4,paint,0);
     pane(4.61f,4.66f,1,EagleSeal,0);
-    pane(4.66f,7.53f,bows*2,glass(0x233d4b,.65f),0);
+    pane(4.66f,7.53f,bows*2,bubble,0);
     pane(7.53f,7.61f,3,EagleSeal,0);
-    pane(7.61f,8.74f,bows,glass(0x344e58,.61f),0);
+    pane(7.61f,8.74f,bows,windshield,0);
     pane(7.54f,7.6f,2,paint,.012f);
     skin(g,paint,bows*3,2,[&](float u,float v) {
         const V3 p=canopy(lerp(4.32f,8.74f,u),1);
         return p+V3{0,.025f*v,-.32f*v};
     });
-    eagleLine(g,EagleSeal,bows*3,[&](float u){return canopy(lerp(4.6f,8.69f,u),1);},.043f);
+    eagleLine(g,EagleSeal,bows*3,[&](float u){return canopy(lerp(4.6f,8.69f,u),1);},{0,1,0},.054f);
     if (detail==2) return;
     eagleLine(g,paint,bows,[&](float u) {
         return canopy(lerp(7.58f,8.67f,u),.44f+.32f*u);
-    },.03f);
+    },{0,1,.65f},.04f);
 
     // Flush dorsal air brake, with a reveal following the shoulder on each side.
-    const auto brake=[](float u,float v,float lift) {
+    const auto brake=[](float u,float v) {
         const float x=lerp(.66f,3.82f,u);
         const float edge=section(u,{{0,.48f},{.05f,.627f},{.71f,.625f},{.95f,.504f},{1,.415f}});
-        return eagleBody(x,edge*v)+Up*lift;
+        return eagleBody(x,edge*v)+Up*.014f;
     };
-    skin(g,eagleTone(paint,.93f),24,8,[&](float u,float v){return brake(u,v,.017f);});
-    eagleLine(g,EagleJoint,28,[&](float u){return brake(u,1,.018f);},.022f);
-    for (float u : {0.f,1.f}) eagleLine(g,EagleJoint,8,[&](float v){return brake(u,v,.018f);},.022f);
+    skin(g,eagleTone(paint,.89f,.05f),24,8,brake);
+    eagleLine(g,EagleJoint,24,[&](float u){return brake(u,1);},{0,.55f,1},.036f);
+    for (float u : {0.f,1.f}) eagleLine(g,EagleJoint,8,[&](float v){return brake(u,v);},Up,.034f);
+    const Mat seam=eagleTone(paint,.56f,.08f);
     for (float x : {6.67f,8.39f,8.84f})
-        eagleLine(g,EagleJoint,16,[&](float v){return eagleBody(x,lerp(.99f,2.59f,v));},.012f);
+        eagleLine(g,seam,16,[&](float v){return eagleBody(x,lerp(.99f,2.59f,v));},{0,1,0},.026f);
     for (float angle : {1.42f,2.16f})
-        eagleLine(g,EagleJoint,17,[&](float u){return eagleBody(lerp(6.67f,9.54f,u),angle);},.012f);
-    eagleLine(g,EagleStrip,8,[](float u){return eagleBody(lerp(7.18f,8.14f,u),1.83f);},.059f);
+        eagleLine(g,seam,17,[&](float u){return eagleBody(lerp(6.67f,9.54f,u),angle);},
+                  {0,std::sin(angle),std::cos(angle)},.026f);
+    eagleLine(g,EagleStrip,8,[](float u){return eagleBody(lerp(7.18f,8.14f,u),1.83f);},{0,1,-.26f},.061f);
 }
 
 // Top centre, outside, keel, inside. A rounded rectangle at the splitter transitions
@@ -117,51 +139,107 @@ V3 eagleDuct(float x,float t) {
     const float roundness=lerp(2.f,26.f,flat);
     const float norm=std::pow(std::pow(std::abs(d.x),roundness)+std::pow(std::abs(d.y),roundness),-1.f/roundness);
     const float vertical=d.x*norm,lateral=d.y*norm;
-    const float rake=sat((x-3.6f)/.72f)*(.97f+.97f*vertical);
+    // Sweep the outer lip back from the splitter while keeping the upper inboard tip fixed.
+    const float rake=sat((x-3.6f)/.72f)*(1.04f+.75f*vertical-.15f*lateral);
     return {x+rake,cy+ry*lateral,lerp(base,top,.5f+.5f*vertical)};
 }
 
 void eagleIntake(Geo g,Mat paint,int detail) {
     const int sides=detail==0 ? 40 : detail==1 ? 24 : 16;
-    const auto fairing=[&](float rear,float front,int n,Mat finish) {
-        skin(g,finish,n,sides,[&](float u,float v){return eagleDuct(lerp(rear,front,u),v);});
+    const auto fairing=[&](float rear,float front,int n,Mat finish,float aft=0,float fore=0) {
+        skin(g,finish,n,sides,[&](float u,float v) {
+            const V3 p=eagleDuct(lerp(rear,front,u),v);
+            if (aft==0 && fore==0) return p;
+            const V2 d=dir(Tau*v);
+            return p+V3{0,d.y,d.x}*lerp(aft,fore,u);
+        });
     };
-    fairing(-4.82f,-4.5f,3,steel(0x706e69,.4f));
-    fairing(-4.5f,-3.32f,sides/4,steel(0x918e87,.41f));
-    fairing(-3.32f,3.6f,sides,paint);
-    fairing(3.6f,4.32f,5,eagleTone(paint,.96f));
+    if (detail==2) {
+        fairing(-4.82f,-4.5f,2,EagleBurner);
+        fairing(-4.5f,-3.32f,4,steel(0x918e87,.41f));
+        fairing(-3.32f,3.6f,sides,paint);
+    } else {
+        // Exposed titanium cases, with a raised retaining hoop and individual heat shields.
+        fairing(-4.82f,-4.58f,2,steel(0x655e58,.49f));
+        fairing(-4.58f,-4.54f,1,EagleRib,0,.018f);
+        fairing(-4.54f,-4.46f,1,steel(0x77746e,.38f),.018f,.018f);
+        fairing(-4.46f,-4.42f,1,EagleBurner,.018f,0);
+        fairing(-4.42f,-4.18f,2,steel(0x7b7773,.48f));
+        fairing(-4.18f,-4.14f,1,EagleJoint);
+        for (int i=0;i<sides;i+=4) {
+            const Mat plate=i%8 ? steel(0x878580,.43f) : steel(0x938e85,.37f);
+            skin(g,plate,sides/5,4,[&](float u,float v) {
+                return eagleDuct(lerp(-4.14f,-3.41f,u),(i+4*v)/sides);
+            });
+        }
+        fairing(-3.41f,-3.36f,1,EagleBurner);
+        fairing(-3.36f,-3.30f,1,EagleRib);
+        fairing(-3.30f,-2.25f,sides/6,paint);
+        const Mat joint=eagleTone(paint,.59f,.09f);
+        fairing(-2.25f,-2.215f,1,joint);
+        fairing(-2.215f,1.66f,sides/2,paint);
+        fairing(1.66f,1.696f,1,joint);
+        fairing(1.696f,3.56f,sides/4,eagleTone(paint,.945f,.035f));
+        fairing(3.56f,3.6f,1,joint);
+    }
+    fairing(3.6f,4.23f,5,eagleTone(paint,.90f,.055f));
+    fairing(4.23f,4.32f,1,eagleTone(paint,1.09f,-.055f));
 
     const auto aperture=[](float v,float inset,float back) {
         const V3 p=eagleDuct(4.32f,v);
         return V3{p.x-back,lerp(p.y,1.13f,inset/.421f),lerp(p.z,2.155f,inset/.635f)};
     };
-    // The intake rim is rolled inward. Its inner ceiling drops through two ramp angles.
-    skin(g,steel(0x81878a,.38f),2,sides,[&](float u,float v) {
-        return aperture(v,.047f*u,.058f*u*u);
-    });
+    // The rounded bare edge turns into a dark return before the compression ramps.
+    const auto rim=[&](V2 a,V2 b,Mat finish) {
+        skin(g,finish,1,sides,[&](float u,float v) {
+            const V2 p=lerp(a,b,u);
+            return aperture(v,p.x,p.y);
+        });
+    };
+    constexpr V2 roll{.033f,.013f},lip{.052f,.061f},seal{.056f,.136f};
+    rim({},roll,steel(0xadb1b2,.32f));
+    rim(roll,lip,steel(0x707579,.43f));
+    rim(lip,seal,EagleSeal);
     const auto throat=[&](float u,float v) {
-        const V3 a=aperture(v,.047f,.058f);
-        const float h=(a.z-1.567f)/1.176f;
-        const float drop=.155f*sat(2*u)+.244f*sat(2*u-1);
+        const V3 a=aperture(v,seal.x,seal.y);
+        const float h=(a.z-1.52f-seal.x)/(1.27f-2*seal.x);
+        const float drop=.10f*sat(2*u)+.299f*sat(2*u-1);
         return V3{lerp(a.x,3.25f,u),lerp(a.y,1.10f,.1f*u),a.z-drop*h+.051f*u};
     };
     for (int i=0;i<2;++i)
-        skin(g,i==0 ? steel(0x4e5357,.59f) : EagleSeal,2,sides,[&](float u,float v) {
+        skin(g,i==0 ? steel(0x393f46,.61f) : EagleSeal,2,sides,[&](float u,float v) {
             return throat((i+u)*.5f,v);
         });
     for (int i=0;i<sides;++i)
         g.tri({3.25f,1.1f,1.98f},throat(1,float(i+1)/sides),throat(1,float(i)/sides),{0x070b0e});
     if (detail==2) return;
-    for (float x : {-4.52f,-4.15f,-3.34f,-2.23f,1.68f,3.59f})
-        eagleLine(g,EagleJoint,sides,[&](float v){return eagleDuct(x,v);},.018f);
-    for (int i=0;i<9;++i) {
-        const float x=3.676f+.032f*i;
-        eagleLine(g,EagleJoint,6,[&](float v){return eagleDuct(x,lerp(-.093f,.093f,v));},.032f);
+    // The bleed grille and the cheek panel follow the rake of the intake, including its flare.
+    const auto grille=[](float x,float v) {
+        return eagleDuct(x,lerp(-.097f,.097f,v))+Up*.009f;
+    };
+    skin(g,EagleSeal,4,8,[&](float u,float v){return grille(lerp(3.66f,3.965f,u),v);});
+    for (int i=0;i<7;++i) {
+        const float x=3.687f+.041f*i;
+        eagleLine(g,steel(0x7c8589,.43f),8,[&](float v){return grille(x,lerp(.035f,.965f,v));},Up,.068f,.008f);
     }
     for (float v : {.36f,.555f}) eagleLine(g,EagleJoint,16,[&](float u) {
         return eagleDuct(lerp(-.32f,1.68f,u),v);
+    },v<.5f ? V3{0,1,-.5f} : -Up);
+    eagleLine(g,EagleJoint,15,[](float v){return eagleDuct(-.32f,lerp(.36f,.555f,v));},-Up);
+    if (detail) return;
+    const Mat line=eagleTone(paint,.57f,.08f);
+    const V3 outside{0,.011f,0};
+    skin(g,eagleTone(paint,1.045f,-.035f),6,6,[&](float u,float v) {
+        return eagleDuct(lerp(3.662f,4.135f,u),lerp(.175f,.316f,v))+outside;
     });
-    eagleLine(g,EagleJoint,12,[](float v){return eagleDuct(-.32f,lerp(.36f,.555f,v));});
+    for (float x : {3.662f,4.135f})
+        eagleLine(g,line,8,[&](float v){return eagleDuct(x,lerp(.175f,.316f,v));},{0,1,0},.03f,.017f);
+    for (float v : {.175f,.316f})
+        eagleLine(g,line,6,[&](float u){return eagleDuct(lerp(3.662f,4.135f,u),v);},{0,1,0},.03f,.017f);
+    for (float t : {-.056f,.056f}) {
+        eagleLine(g,line,26,[&](float u){return eagleDuct(lerp(-3.3f,1.66f,u),t);},Up,.03f);
+        eagleLine(g,line,10,[&](float u){return eagleDuct(lerp(1.696f,3.56f,u),t);},Up,.03f);
+    }
 }
 
 // Each station stores trailing x, distance along the span, leading x. The hinge
@@ -177,7 +255,7 @@ void eagleFoil(Geo g,Mat paint,int detail,std::initializer_list<V3> stations,
     // Sample the caps and skins on identical chord lines, including the hinge.
     const auto panels=[&](auto draw) {
         if (hingeDepth>0) {
-            draw(0.f,-.004f,chord/3,eagleTone(paint,.93f));
+            draw(0.f,-.004f,chord/3,eagleTone(paint,.91f,.045f));
             draw(-.004f,.004f,1,EagleJoint);
             draw(.004f,1.f,chord,paint);
         } else draw(0.f,1.f,chord,paint);
@@ -186,7 +264,8 @@ void eagleFoil(Geo g,Mat paint,int detail,std::initializer_list<V3> stations,
         const float split=std::min(.48f,hingeDepth/(station.z-station.x));
         const float lo=from==0 ? 0 : split+from;
         const float hi=to==1 ? 1 : split+to;
-        return edge(station,sat(lerp(lo,hi,u)),side);
+        // Cluster cuts on the rounded leading edge without adding another row.
+        return edge(station,sat(lerp(lo,hi,to==1 ? u*(2-u) : u)),side);
     };
     const auto closeEnd=[&](V3 at,bool tip) {
         panels([&](float from,float to,int steps,Mat finish) {
@@ -207,12 +286,14 @@ void eagleFoil(Geo g,Mat paint,int detail,std::initializer_list<V3> stations,
                     return chordPoint(lerp(a,b,v),from,to,u,side);
                 },reverse);
             });
-            if (detail==0 && side>0 && it!=stations.begin()+1) {
-                eagleLine(g,EagleJoint,chord,[&](float u){return edge(a,u,side);},.012f);
+            const bool cap=vertical && it+1==stations.end();
+            if (!detail && side>0 && it!=stations.begin()+1 && !cap && b.y-a.y>.05f) {
+                eagleLine(g,eagleTone(paint,.62f,.07f),chord,[&](float u){return edge(a,u*(2-u),side);},
+                          vertical ? V3{0,side,0} : Up*side,.025f);
             }
         }
         for (float u : {0.f,1.f})
-            skin(g,eagleTone(paint,.84f),span,1,[&](float v,float w) {
+            skin(g,u==0 ? eagleTone(paint,.84f) : eagleTone(paint,1.16f,-.075f),span,1,[&](float v,float w) {
                 return edge(lerp(a,b,v),u,2*w-1);
             },(u==0)!=vertical);
     }
@@ -231,22 +312,25 @@ void eaglePlanes(Geo g,Mat paint,int detail) {
               wing,.664f,false);
     if (detail<2) {
         // Aileron and inboard flap end faces, and the leading edge panel break.
-        for (float y : {2.12f,3.93f,5.73f}) {
+        for (float y : {2.12f,3.94f,5.73f}) {
             const float rear=-3.14f-.233f*std::max(0.f,y-3.94f);
-            for (float side : {-1.f,1.f})
+            for (float side : {-1.f,1.f}) {
+                if (!detail && y==3.94f && side>0) continue;
                 eagleLine(g,EagleJoint,5,[&](float t) {
                     return wing(rear+.66f*t,y,.66f*t/(4.51f-y-rear),side);
-                },.023f);
+                },Up*side,.032f);
+            }
         }
-        eagleLine(g,EagleJoint,24,[&](float t) {
+        eagleLine(g,eagleTone(paint,.61f,.07f),24,[&](float t) {
             const float y=lerp(2.02f,6.17f,t),x=4.51f-y;
             const float rear=y<3.94f ? -3.14f : y<5.76f ? -3.15f-.23f*(y-3.94f) : -3.57f+1.429f*(y-5.76f);
             return wing(x-.285f,y,1-.285f/(x-rear),1);
-        });
+        },Up,.028f);
         eagleLine(g,EagleStrip,6,[&](float u) {
             const float y=lerp(5.94f,6.29f,u);
-            return wing(4.51f-y-.19f,y,.84f,1);
-        },.045f);
+            const float lead=4.51f-y,rear=-3.57f+1.429f*(y-5.76f);
+            return wing(lead-.19f,y,1-.19f/(lead-rear),1);
+        },Up,.051f);
     }
     g.cone({-2.15f,6.441f,2.45f},{-1.83f,6.45f,2.45f},.059f,.046f,paint,10);
 
@@ -270,10 +354,10 @@ void eaglePlanes(Geo g,Mat paint,int detail) {
         for (float side : {-1.f,1.f}) {
             eagleLine(g,EagleJoint,15,[&](float u) {
                 return fin(lerp(-6.44f,-5.17f,u),5.255f,u,side);
-            },.024f);
+            },{0,side,0},.033f);
             eagleLine(g,EagleStrip,12,[&](float u) {
                 return fin(lerp(-5.54f,-4.73f,u),3.08f,lerp(.26f,.55f,u),side);
-            },.052f);
+            },{0,side,0},.055f);
             const V3 link=fin(-5.81f,3.16f,.17f,side);
             g.ellipsoid(link,{.275f,.044f,.059f},paint,12,6);
         }
@@ -295,7 +379,21 @@ void eagleBoom(Geo g,Mat paint,int detail) {
         return V3{x,offset+half*d.y,lerp(low,high,.5f+.5f*d.x)};
     };
     const int n=detail==0 ? 20 : detail==1 ? 12 : 8;
-    skin(g,paint,n*2,n,[&](float u,float v) {return contour(lerp(-7.19f,3.54f,u),v);});
+    const auto shell=[&](float rear,float front,Mat m) {
+        const int cuts=std::max(1,int(std::ceil((front-rear)*n/5.5f)));
+        skin(g,m,cuts,n,[&](float u,float v){return contour(lerp(rear,front,u),v);});
+    };
+    if (detail==2) shell(-7.19f,3.54f,paint);
+    else {
+        const Mat seam=eagleTone(paint,.55f,.08f);
+        float start=-7.19f;
+        for (float x : {-6.23f,-4.02f,-2.91f,2.38f}) {
+            shell(start,x-.017f,paint);
+            shell(x-.017f,x+.017f,seam);
+            start=x+.017f;
+        }
+        shell(start,3.54f,eagleTone(paint,1.07f,-.045f));
+    }
     for (float x : {-7.19f,3.54f}) {
         const V3 center=(contour(x,0)+contour(x,.5f))*.5f;
         for (int i=0;i<n;++i) {
@@ -305,9 +403,7 @@ void eagleBoom(Geo g,Mat paint,int detail) {
         }
     }
     if (detail<2) {
-        for (float x : {-6.23f,-4.02f,-2.91f,2.38f})
-            eagleLine(g,EagleJoint,n,[&](float v){return contour(x,v);});
-        eagleLine(g,EagleStrip,7,[&](float u){return contour(lerp(-5.4f,-4.74f,u),.25f);},.046f);
+        eagleLine(g,EagleStrip,7,[&](float u){return contour(lerp(-5.4f,-4.74f,u),.25f);},{0,1,0},.053f);
         g.ellipsoid({-6.86f,1.79f,2.147f},{.171f,.054f,.041f},steel(0x676266),12,6);
     }
 }
@@ -329,7 +425,9 @@ void eagleNozzle(Geo g,int detail) {
             return eagleJet(pos.x,pos.y,v);
         });
     };
-    band({-4.95f,.617f},{-4.82f,.628f},EagleBurner);
+    // Tuck the return into the housing, whose round section uses a different vertex count.
+    band({-4.83f,.632f},{-4.79f,.611f},EagleJoint);
+    band({-4.95f,.617f},{-4.83f,.632f},EagleBurner);
     band({-4.98f,.621f},{-4.95f,.617f},EagleRib);
     band({-5.19f,.576f},{-4.98f,.621f},steel(0x403e3b,.37f));
     band({-5.32f,.548f},{-5.19f,.576f},EagleRib);
@@ -351,7 +449,7 @@ void eagleNozzle(Geo g,int detail) {
             });
         };
         plate({-6.085f,.477f},{-5.535f,.468f},.414f,steel(i%3==0 ? 0x817269 : 0x706860,.47f));
-        plate({-6.09f,.433f},{-5.57f,.378f},.395f,steel(0x857a70,.65f));
+        plate({-5.57f,.378f},{-6.09f,.433f},.395f,steel(0x857a70,.65f));
         const V3 socket=eagleJet(-5.28f,.589f,t),pin=eagleJet(-5.87f,.507f,t);
         g.beam(socket,pin,.039f,.042f,EagleRib);
         g.beam(eagleJet(-5.02f,.626f,t),socket,.089f,.071f,EagleBurner);
@@ -363,8 +461,10 @@ void eagleNozzle(Geo g,int detail) {
             }
             g.tube(eagleJet(-5.87f,.506f,t-.011f),eagleJet(-5.87f,.506f,t+.011f),.025f,EagleRib,8);
             g.tube(eagleJet(-5.27f,.602f,t-.012f),eagleJet(-5.27f,.602f,t+.012f),.035f,EagleRib,8);
-            g.beam(eagleJet(-4.84f,.629f,t),eagleJet(-4.98f,.629f,t),.025f,.024f,EagleJoint);
-            g.beam(eagleJet(-5.047f,.18f,t),eagleJet(-5.047f,.45f,t),.018f,.017f,inner);
+            const V2 d=dir(Tau*t);
+            eagleLine(g,EagleJoint,1,[&](float u){return eagleJet(lerp(-4.95f,-4.83f,u),lerp(.617f,.632f,u),t);},
+                      {0,d.y,d.x},.03f,.005f);
+            eagleLine(g,inner,1,[&](float u){return eagleJet(-5.02f,lerp(.18f,.45f,u),t);},{-1,0,0},.022f);
         }
     }
     g.torus({-5.05f,.73f,2.15f},{1,0,0},.26f,.02f,inner,sides,6);
@@ -390,7 +490,9 @@ void f15(Geo g,Mat paint,int detail) {
         const float patch=std::sin(1.54f*x+.95f*y)+.68f*std::cos(2.55f*y-.63f*x)
                          +.36f*std::sin(4*x+2.7f*y)+.31f*std::cos(4*z+2*y);
         const float exposure=smooth(1.91f,2.47f,z)*smooth(-.66f,.18f,vertex.n.z);
-        vertex.mat.color=mixColor(paint.color,accent,smooth(-.34f,.38f,patch)*exposure);
+        const float coverage=smooth(-.34f,.38f,patch)*exposure;
+        vertex.mat.color=mixColor(paint.color,accent,coverage);
+        vertex.mat.rough+=.045f*coverage;
     }
     mirrorBody(g,half);
     for (float side : {-1.f,1.f}) {

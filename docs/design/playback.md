@@ -43,21 +43,25 @@ The standalone lab samples at every physics tick and also checks individual whee
 
 Without custom input, garage playback previews one vehicle per second and confirms the last selection.
 To [fly a jet](../../README.md#flying), start at Hangar 3 and supply the menu and flight keys.
-This example lines up the F-22 Raptor on the runway.
+This example selects the F-22 Raptor and starts it inside the hangar.
 
 ```text
--NightDrive=garage -NightGarage=7 -NightFPS=30 -NightTime=14:30 -NightFixed=1 -NightWeather=Clear -NightWeatherFixed=1 -NightTraffic=0 -NightKeys=3.G,12.One,23.SpaceBar -NightFrames=19,31 -NightTake=lineup
+-NightDrive=garage -NightGarage=7 -NightFPS=30 -NightTime=14:30 -NightFixed=1 -NightWeather=Clear -NightWeatherFixed=1 -NightTraffic=0 -NightKeys=3.G,12.One,23.SpaceBar -NightFrames=19,31 -NightTake=hangar
 ```
 
-`G` opens **Planes**, `One` selects the jet and `SpaceBar` confirms **Fly**.
-For takeoff, append a second `SpaceBar` press to `-NightKeys` and hold it to increase thrust.
-The jet holds that setting on release and stays on the runway until you pull up.
-Hold `W` at the takeoff prompt to raise the nose and lift off.
-Use `S` to lower the nose, `A` or `D` to turn and `Left` or `Right` for rudder.
-Hold `LeftShift` or `RightShift` to reduce thrust and brake on the runway or in the air.
+On the hangar pad, `G` opens **Planes**, `One` selects the jet and `SpaceBar` confirms **Fly**.
+After the confirm tap ends, add a longer `SpaceBar` press to `-NightKeys` to taxi straight out.
+Add later frames to `-NightFrames` to find the takeoff prompt.
+At that frame, start holding `W` and keep `SpaceBar` down through liftoff.
+Release `W` to level out and `SpaceBar` for idle.
+Use `S` to lower the nose, `A` or `D` to bank and `Q` or `E` to yaw.
+Hold `Down` to cut thrust and brake on the ground or in the air.
+Away from the marked circle inside Hangar 3, `G` opens the atlas and `Escape` resumes the flight.
+After taxiing back into the circle, stop and tap `G` or `SpaceBar` to reopen the garage.
 
-On a controller, use `Gamepad_RightTriggerAxis` for thrust, `Gamepad_LeftTriggerAxis` for braking and `Gamepad_LeftX` to turn.
+On a controller, use `Gamepad_RightTriggerAxis` for variable thrust, `Gamepad_LeftTriggerAxis` for braking and `Gamepad_LeftX` to steer or bank.
 A negative `Gamepad_LeftY` pulls up and a positive value lowers the nose.
+Use `Gamepad_LeftShoulder` and `Gamepad_RightShoulder` for yaw.
 
 ## Repeat the handling checks in Unreal
 
@@ -126,11 +130,14 @@ Pointer samples use `frame.x.y` in viewport thousandths from the top left (0 to 
 They use displayed frames even with `-NightKeyHz=120` and leave the system cursor alone.
 Pair them with `LeftMouseButton` in `-NightKeys` to click or hold across samples to drag.
 Use `F` to set or clear a route and `SpaceBar` to teleport from the map or save a photo.
-With the default controls, press `Q` to repair a car or bike in place.
+With the default road controls, press `Q` or `Gamepad_RightShoulder` to repair a car or bike in place.
 On the road, holding `S` through a stop engages reverse, while a CSV brake sample only brakes unless its row is marked `keyboard`.
+For a burnout, start at rest in drive and hold `W` and `S` together.
 
 For a stick, trigger or mouse axis, use `start.key.duration.amount` with the key rate equal to the frame rate.
 For example, `-NightKeys=0.Gamepad_RightTriggerAxis.120.40,30.Gamepad_LeftX.25.-35` holds 40% throttle and steers left at 35% for 25 frames.
+For a quick launch on a fast model, start at rest with the trigger released, then set `Gamepad_RightTriggerAxis` to 100.
+A CSV throttle value does not count as a trigger pull.
 Mouse amounts are counts per frame, so `-NightKeys=0.O,12.MouseX.60.10` orbits the photo camera by 600 counts.
 Mouse counts range from -8192 to 8192 and pad percentages range from -100 to 100.
 Each continuous stroke lasts up to one minute.

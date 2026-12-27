@@ -7,9 +7,11 @@ namespace {
 constexpr Mat FalconSeal{0x222b32,.54f};
 constexpr Mat FalconTrim{0x394856,.36f,.22f,0,Surface::Paint};
 constexpr Mat FalconAlloy=steel(0xaab1b3,.32f);
+constexpr int FalconHullArcs=22,FalconDeckArcs=5;
 
-Mat falconTone(Mat paint,float scale) {
+Mat falconTone(Mat paint,float scale,float roughDelta=0) {
     paint.color=tint(paint.color,scale);
+    paint.rough+=roughDelta;
     return paint;
 }
 
@@ -35,8 +37,14 @@ V3 falconHull(float x,float v,float side) {
     return {x,breadth*std::sin(a),lerp(waist,crown,profile)};
 }
 
+float falconSill(float x) {
+    constexpr float end=float(FalconDeckArcs)/FalconHullArcs;
+    return section(x,{{3.02f,.02f},{3.37f,end},{3.82f,.33f},{4.78f,.448f},
+        {5.38f,.472f},{5.94f,.40f},{6.28f,.249f},{6.32f,end},{6.46f,.028f}});
+}
+
 void falconFuselage(Geo g,Mat paint,int detail) {
-    const int arcs=detail==0 ? 22 : detail==1 ? 12 : 7;
+    const int arcs=detail==0 ? FalconHullArcs : detail==1 ? 12 : 7;
     const Mat radome{0x626e78,.51f,.09f};
     for (float side : {-1.f,1.f}) {
         const Mat enamel=side>0 ? paint : falconTone(paint,1.14f);
@@ -46,30 +54,48 @@ void falconFuselage(Geo g,Mat paint,int detail) {
             },side<0);
         };
         panel(-4.4f,-4.23f,2,steel(0x6f706e,.47f));
-        panel(-4.23f,3.40f,detail==0 ? 45 : detail==1 ? 24 : 13,enamel);
-        panel(3.40f,6.692f,detail==0 ? 22 : detail==1 ? 12 : 7,falconTone(enamel,1.065f));
+        panel(-4.23f,-3.48f,detail==0 ? 5 : detail==1 ? 3 : 2,falconTone(enamel,.89f,.06f));
+        panel(-3.48f,3.37f,detail==0 ? 40 : detail==1 ? 21 : 11,enamel);
+        const Mat forward=falconTone(enamel,1.065f);
+        if (detail==0) {
+            if (side>0) {
+                // The deck replaces the hull under the glass and shares its edge with the sill.
+                for (bool deck : {false,true}) {
+                    const int count=deck ? FalconDeckArcs : arcs-FalconDeckArcs;
+                    skin(g,deck ? Mat{0x181e23,.78f} : forward,24,count,[&](float u,float v) {
+                        const float x=lerp(3.37f,6.32f,u),sill=falconSill(x);
+                        V3 p=falconHull(x,deck ? sill*v : lerp(sill,1.f,v),1);
+                        if (deck) p.z-=.16f*(1-v*v)*smooth(3.37f,4.18f,x)*smooth(6.32f,5.72f,x);
+                        return p;
+                    });
+                }
+            } else panel(3.37f,6.32f,24,forward);
+            panel(6.32f,6.692f,3,forward);
+        } else panel(3.37f,6.692f,detail==1 ? 12 : 7,forward);
         panel(6.692f,6.72f,1,FalconSeal);
         panel(6.72f,9.06f,detail==0 ? 18 : detail==1 ? 10 : 6,radome);
         if (detail==2) continue;
-        const Mat seam=falconTone(enamel,.68f);
+        const Mat seam=falconTone(enamel,.72f,.09f);
         const auto trace=[&](float x0,float x1,float v0,float v1,int nx,int nv,Mat material) {
             skin(g,material,nx,nv,[&](float u,float v) {
                 const float angle=lerp(v0,v1,v);
                 const V3 p=falconHull(lerp(x0,x1,u),angle,side);
-                return p+V3{0,.005f*angle,.005f*side*(1-angle)};
+                return p+V3{0,angle,side*(1-angle)}*(detail ? .012f : .007f);
             },side<0);
         };
-        for (float x : {-4.19f,-3.48f,-2.42f,-1.52f,-.41f,.56f,1.23f,2.27f,3.39f,5.92f})
-            trace(x,x+.014f,0,.94f,1,arcs,seam);
-        for (float v : {.195f,.43f})
-            trace(-3.48f,2.27f,v,v+.006f,detail ? 17 : 36,1,seam);
+        for (float x : {-3.48f,-1.52f,.56f,2.27f,3.32f})
+            trace(x,x+.029f,0,.94f,1,arcs,seam);
+        trace(-3.48f,2.27f,.195f,.209f,detail ? 17 : 36,1,seam);
+        if (!detail) trace(-1.52f,2.27f,.43f,.442f,24,1,seam);
         if (side>0) {
             // Flush spine panels and the recessed dorsal fuel door.
-            for (float x : {1.40f,2.f}) trace(x,x+.04f,0,.115f,1,5,FalconTrim);
-            trace(1.44f,2.f,.105f,.115f,5,1,FalconTrim);
-            trace(1.44f,2.f,0,.105f,5,5,falconTone(paint,.86f));
-            for (float x : {-1.25f,-.86f,-.47f})
-                trace(x,x+.12f,.265f,.34f,2,3,falconTone(paint,.84f));
+            for (float x : {1.40f,2.f}) trace(x,x+.04f,0,.133f,1,4,FalconTrim);
+            trace(1.44f,2.f,.116f,.133f,5,1,FalconTrim);
+            trace(1.44f,2.f,0,.116f,5,4,falconTone(paint,.81f,.09f));
+            for (float x : {-1.25f,-.86f,-.47f}) {
+                trace(x,x+.14f,.265f,.348f,2,3,falconTone(paint,.77f,.08f));
+                trace(x+.14f,x+.18f,.265f,.348f,1,3,FalconTrim);
+            }
         } else {
             for (float x : {-.47f,1.13f}) trace(x,x+.018f,.038f,.317f,1,10,FalconTrim);
             for (float v : {.038f,.31f}) trace(-.47f,1.13f,v,v+.007f,14,1,FalconTrim);
@@ -81,11 +107,9 @@ void falconFuselage(Geo g,Mat paint,int detail) {
 void falconCanopy(Geo g,Mat paint,int detail) {
     const int arcs=detail==0 ? 20 : detail==1 ? 13 : 8;
     const auto canopy=[](float x,float v) {
-        const float sill=section(x,{{3.02f,.02f},{3.38f,.19f},{3.82f,.33f},{4.78f,.448f},
-            {5.38f,.472f},{5.94f,.40f},{6.28f,.249f},{6.46f,.028f}});
         const float top=section(x,{{3.02f,2.52f},{3.56f,2.685f},{4.15f,2.84f},{4.80f,2.91f},
             {5.26f,2.875f},{5.78f,2.705f},{6.16f,2.46f},{6.46f,2.125f}});
-        const V3 rim=falconHull(x,sill,1);
+        const V3 rim=falconHull(x,falconSill(x),1);
         const float angle=1.77f*v;
         return V3{x,rim.y*std::sin(angle)/std::sin(1.77f),
             lerp(rim.z-.027f,top,(std::cos(angle)-std::cos(1.77f))/(1-std::cos(1.77f)))};
@@ -95,12 +119,14 @@ void falconCanopy(Geo g,Mat paint,int detail) {
         skin(g,FalconSeal,steps,1,[&](float u,float v){return canopy(lerp(x0,x1,u),.87f+.026f*v);});
         skin(g,paint,steps,3,[&](float u,float v){return canopy(lerp(x0,x1,u),.896f+.104f*v);});
     };
+    Mat smoke=clear(92);
+    smoke.color=0x25221b;
     band(3.02f,3.37f,4,paint);
-    band(3.37f,4.09f,detail ? 6 : 11,glass(0x393d40,.6f));
+    band(3.37f,4.09f,detail ? 6 : 11,detail ? glass(0x393d40,.6f) : smoke);
     band(4.09f,4.12f,1,FalconSeal);
     band(4.12f,4.22f,2,paint);
     band(4.22f,4.245f,1,FalconSeal);
-    band(4.245f,6.29f,detail==0 ? 30 : detail==1 ? 16 : 9,glass(0x514939,.68f));
+    band(4.245f,6.29f,detail==0 ? 30 : detail==1 ? 16 : 9,detail ? glass(0x514939,.68f) : smoke);
     band(6.29f,6.32f,1,FalconSeal);
     band(6.32f,6.46f,4,paint);
     if (detail==0) for (int i=0;i<11;++i)
@@ -125,16 +151,24 @@ void falconIntake(Geo g,Mat paint,int detail) {
         const float floor=section(x,{{.45f,.88f},{1.52f,.79f},{2.49f,.82f},{4,.90f},{4.72f,.913f}});
         return duct(x,width,roof,floor,v);
     };
-    skin(g,underside,detail==0 ? 27 : 14,arcs,[&](float u,float v){return scoop(lerp(.45f,4.72f,u),v);});
-    skin(g,FalconAlloy,detail ? 4 : 8,arcs,[&](float u,float v) {
+    const auto casing=[&](float a,float b,int steps,Mat finish) {
+        skin(g,finish,steps,arcs,[&](float u,float v){return scoop(lerp(a,b,u),v);});
+    };
+    casing(.45f,4.41f,detail==0 ? 23 : 12,underside);
+    casing(4.41f,4.45f,1,falconTone(paint,.65f,.1f));
+    casing(4.45f,4.72f,detail ? 1 : 3,falconTone(paint,1.03f,-.04f));
+    const auto lip=[&](float u,float v) {
         const float t=.5f-.5f*std::cos(Pi*u);
         return duct(4.72f+.043f*std::sin(Pi*u),.645f-.059f*t,1.46f-.047f*t,.913f+.061f*t,v);
-    });
+    };
+    skin(g,FalconAlloy,detail ? 2 : 4,arcs,[&](float u,float v){return lip(.57f*u,v);});
+    skin(g,steel(0x62696c,.45f),detail ? 2 : 4,arcs,[&](float u,float v){return lip(.57f+.43f*u,v);});
     const auto throat=[&](float u,float v) {
         return duct(4.72f-1.46f*u,.586f-.118f*u,1.413f-.022f*u,.974f+.125f*u*u,v);
     };
-    skin(g,Mat{0x4b5358,.69f},5,arcs,[&](float u,float v){return throat(u*.24f,v);});
-    skin(g,Mat{0x192025,.81f},7,arcs,[&](float u,float v){return throat(.24f+.76f*u,v);});
+    skin(g,Mat{0x4b5358,.69f},3,arcs,[&](float u,float v){return throat(.13f*u,v);});
+    skin(g,Mat{0x272f34,.78f},2,arcs,[&](float u,float v){return throat(.13f+.19f*u,v);});
+    skin(g,Mat{0x10151b,.86f},3,arcs,[&](float u,float v){return throat(.32f+.68f*u,v);});
     for (int i=0;i<arcs;++i)
         g.tri({3.26f,0,1.26f},throat(1,float(i+1)/arcs),throat(1,float(i)/arcs),Mat{0x080b0d,.98f});
     if (detail==2) return;
@@ -230,21 +264,61 @@ float falconProfile(float chord,float depth) {
 void falconWings(Geo g,Mat paint,int detail) {
     const int n=detail==0 ? 22 : detail==1 ? 13 : 7;
     const Mat belly=falconTone(paint,1.125f);
-    const auto wing=[](float u,float c,float side) {
+    constexpr float flapStart=.103f,flapEnd=.728f,flapDepth=.56f;
+    const auto chord=[](float span){return 4.35f-3.49f*span;};
+    const auto cuts=[&](float span) {
+        const float width=chord(span),slat=.55f-.40f*span;
+        return std::array{0.f,(slat-.016f)/width,(slat+.016f)/width,
+                          1-(flapDepth+.024f)/width,1-(flapDepth-.024f)/width,1.f};
+    };
+    const auto wing=[&](float u,float c,float side) {
         const float y=lerp(.77f,4.91f,u);
-        const float lead=2.80f-3.49f*u;
         const float h=falconProfile(c,lerp(.172f,.043f,u));
         const float wash=.045f*u*u*(c-.4f);
-        return V3{lerp(lead,-1.55f,c),y,1.841f-.022f*u+wash+side*h};
+        return V3{chord(u)*(1-c)-1.55f,y,1.841f-.022f*u+wash+side*h};
     };
-    falconFoil(g,wing,n,n,paint,belly);
+    // Cut the sweep and the straight flaperon hinge into the skin. Their widths
+    // stay constant in metres as the chord narrows.
+    const Mat joint=falconTone(paint,.57f,.12f);
+    const Mat leading=falconTone(paint,1.08f,-.045f),flap=falconTone(paint,.85f,.07f);
+    const auto panels=[&](float start,float end,int spans,bool movable) {
+        const auto band=[&](int i,int steps,Mat upper,Mat lower) {
+            const auto point=[&](float u,float v,float side) {
+                const float span=lerp(start,end,u);
+                const auto edges=cuts(span);
+                const float c=lerp(edges[i],edges[i+1],i==0 ? v*v : v);
+                V3 p=wing(span,c,side);
+                if (movable && i>=3) p.z-=side*.006f*(4*u*(1-u))*(i==3 ? v : 1-v);
+                return p;
+            };
+            for (float side : {-1.f,1.f})
+                skin(g,side>0 ? upper : lower,spans,steps,[&](float u,float v){return point(u,v,side);},side<0);
+            if (start==0) skin(g,upper,steps,1,[&](float u,float v){return point(0,u,2*v-1);},true);
+            if (end==1) skin(g,upper,steps,1,[&](float u,float v){return point(1,u,2*v-1);});
+        };
+        band(0,detail ? 4 : 6,leading,belly);
+        band(1,1,joint,joint);
+        band(2,detail ? 4 : 9,paint,belly);
+        band(3,1,movable ? joint : paint,movable ? joint : belly);
+        band(4,detail ? 2 : 4,movable ? flap : paint,movable ? paint : belly);
+        for (float edge : {0.f,1.f})
+            skin(g,edge==0 ? leading : FalconTrim,spans,1,[&](float u,float v) {
+                return wing(lerp(start,end,u),edge,2*v-1);
+            },edge>0);
+    };
+    if (detail==2) falconFoil(g,wing,n,n,paint,belly);
+    else {
+        panels(0,flapStart,detail ? 2 : 3,false);
+        panels(flapStart,flapEnd,detail ? 7 : 13,true);
+        panels(flapEnd,1,detail ? 3 : 5,false);
+    }
     const auto tail=[](float u,float c,float side) {
         const float y=.94f+2.04f*u;
         const float lead=-2.61f-1.76f*u;
         const float rear=-5.18f+.219f*std::max(0.f,(u-.87f)/.13f);
         return V3{lerp(lead,rear,c),y,1.755f-.352f*u+side*falconProfile(c,lerp(.13f,.036f,u))};
     };
-    falconFoil(g,tail,detail ? 8 : 16,n,paint,belly);
+    falconFoil(g,tail,detail ? 8 : 16,n,falconTone(paint,.94f,.035f),belly);
     const auto strake=[](float u,float c,float side) {
         const float h=side*falconProfile(c,.053f-.029f*u);
         return V3{lerp(-1.07f-.42f*u,-2.60f+.005f*u,c),.54f+.231f*u+h,1.34f-.79f*u+.292f*h+.20f*u*c};
@@ -263,38 +337,26 @@ void falconWings(Geo g,Mat paint,int detail) {
     // Rounded tip fairing, clear of the red and green position lenses.
     g.ellipsoid({-1.09f,4.912f,1.82f},{.809f,.068f,.071f},FalconTrim,detail ? 12 : 24,detail ? 6 : 10);
     if (detail==2) return;
-    const Mat line=falconTone(paint,.59f);
+    const Mat line=falconTone(paint,.70f,.09f);
     for (float side : {1.f,-1.f}) {
-        const auto overlay=[&](float u,float c) {return wing(u,c,side)+Up*(side*.004f);};
-        // The flaperon hinge is parallel to the trailing edge. Leading edge
-        // flaps follow the sweep, narrowing towards the position light.
-        for (int aft=0;aft<2;++aft) {
-            const float start=aft ? .103f : .17f,stop=aft ? .728f : .992f;
-            const auto hinge=[&](float u) {
-                const float chord=4.35f-3.49f*u;
-                return aft ? 1-.56f/chord : (.55f-.40f*u)/chord;
-            };
-            skin(g,FalconTrim,n,1,[&](float u,float v) {
-                const float span=lerp(start,stop,u);
-                return overlay(span,hinge(span)+.019f*v/(4.35f-3.49f*span));
+        const V3 lift=Up*(side*(detail ? .010f : .006f));
+        for (float border : {flapStart,flapEnd})
+            skin(g,joint,1,4,[&](float u,float v) {
+                const float span=border+.008f*(u-.5f);
+                return wing(span,1-flapDepth*(1-v)/chord(span),side)+lift;
             },side<0);
-            for (float border : {start,stop}) {
-                skin(g,line,1,8,[&](float u,float v) {
-                    const float span=border+.004f*u;
-                    return overlay(span,aft ? lerp(hinge(span),1.f,v) : hinge(span)*v*v);
-                },side<0);
-            }
-        }
-        for (float span : {.212f,.49f,.728f,.888f})
-            skin(g,line,1,10,[&](float u,float v) {
-                return overlay(span+.0025f*u,.15f+.50f*v);
+        if (!detail) for (float span : {.49f,flapEnd})
+            skin(g,line,1,8,[&](float u,float v) {
+                const float s=span+.006f*(u-.5f);
+                const auto edges=cuts(s);
+                return wing(s,lerp(edges[2],edges[3],v),side)+lift;
             },side<0);
         skin(g,line,15,1,[&](float u,float v) {
-            return tail(.10f+.89f*u,.14f+.009f*v,side)+Up*(side*.004f);
+            return tail(.10f+.89f*u,.13f+.018f*v,side)+lift;
         },side<0);
         for (float c : {.69f,.848f})
-            skin(g,FalconTrim,7,1,[&](float u,float v) {
-                return boom(u,c+v*.003f,side)+Up*(side*.005f);
+            skin(g,joint,7,1,[&](float u,float v) {
+                return boom(u,c+v*.006f,side)+lift;
             },side<0);
     }
     if (detail==0) {
@@ -385,6 +447,7 @@ void f16(Geo g,Mat paint,int detail) {
 
     falconNozzle(g,detail);
     const int sides=detail==0 ? 20 : detail==1 ? 12 : 8;
+    if (detail<2) g.beam({4.44f,0,.968f},{4.57f,0,1.425f},.032f,.078f,steel(0x717a7e,.48f));
     g.ellipsoid({4.52f,0,1.512f},{.34f,.23f,.097f},FalconSeal,sides,6);
     g.ellipsoid({4.57f,0,1.511f},{.276f,.53f,.023f},falconTone(paint,1.14f),sides,6);
     g.cone({9.052f,0,1.49f},{9.19f,0,1.49f},.031f,.016f,FalconAlloy,sides);

@@ -5,8 +5,7 @@ namespace {
 constexpr float Moved = .25f; // Of the whole range. Less is a stick that was only brushed.
 constexpr float Quiet = .2f, Gone = 1.f; // Seconds without a report.
 
-// A parked radio must not leave a jet accelerating while the throttle is
-// disarmed. In the air, keep the last setting until the pilot takes over.
+// CH3 commands thrust directly. Cut even residual engine power on the ground when the radio disarms.
 void idleOnGround(Game& game) {
     if (game.pilot.active && game.pilot.grounded) game.pilot.throttle=game.pilot.plane.power=0;
 }
@@ -272,13 +271,15 @@ bool Transmitter::flightBrake() const {
 
 void Transmitter::drive(Game& game, Controls& input, bool focused, float silence) {
     switches();
-    if (!game.pilot.active) flightLever=-1;
+    if (!game.pilot.active || silence>=Gone) flightLever=-1;
     if (!focused || game.paused()) {
         live = {};
         syncSwitches();
         if (active) idleOnGround(game);
         if (game.pilot.grounded) flightLever=-1;
-        active = told = false;
+        // An armed radio flying straight can resume without moving CH3.
+        active = active && flightLever>=0;
+        told = false;
         return;
     }
     // One press burns until the bottle is dry, and then takes another.
@@ -329,7 +330,10 @@ void Transmitter::drive(Game& game, Controls& input, bool focused, float silence
         // Use the phone's initial tilt threshold only to decide who flies.
         // Small corrections still reach the jet while the radio is idle.
         const bool steering=input.tilt ? std::abs(input.steer)>=.08f : input.steer!=0;
-        const bool keys=steering || input.pitch!=0 || input.rudder!=0 || input.throttle>0 || input.brake>0;
+        // Shift brakes over the current sticks. Only the phone's brake takes
+        // flight control away from an active radio on its own.
+        const bool keys=steering || input.pitch!=0 || input.rudder!=0 || input.throttle>0 ||
+                        (input.brake>0 && (!active || input.tilt));
         if (keys) active=false;
         else if (std::abs(lever-flightLever)>.012f || bank!=0 || pull!=0 || rudder!=0) active=true;
         if (keys || active) flightLever=lever;
@@ -363,9 +367,16 @@ void Transmitter::drive(Game& game, Controls& input, bool focused, float silence
     const float steer = amount(Steering);
     input.nitro |= on[Nitro];
     // Whoever takes the keys drives with them until a stick moves again.
-    if (input.steer!=0 || input.throttle>0 || input.brake>0) active = false;
-    else if (std::abs(steer)>.03f || pedals[0]>0 || pedals[1]>0) active = true;
+    if (input.steer!=0 || input.throttle>0 || input.brake>0) {
+        active = false;
+        return;
+    }
+    // A real neutral sample can precede the first movement that gives the radio control.
+    const Input& gas = layout[Gas];
+    input.gasStick = live[0] && gas.valid(false) && gas.index<axes && gas.index<int(now.size());
+    if (std::abs(steer)>.03f || pedals[0]>0 || pedals[1]>0) active = true;
     if (!active) return;
+    if (pedals[0]>0) input.gasTrigger = false;
     input.steer = steer;
     input.throttle = pedals[0];
     input.brake = pedals[1];

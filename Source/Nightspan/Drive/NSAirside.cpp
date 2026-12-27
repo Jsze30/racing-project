@@ -161,13 +161,8 @@ void tower(Tile& out,int detail) {
 }
 
 // Hangar arch, x from side to side.
-constexpr float HangarEave=9, HangarCrest=31;
 V2 arch(float a) { // Angle from the east foot over the crown to the west foot.
     return {Hangars[0].half.x*std::cos(a),HangarEave+(HangarCrest-HangarEave)*std::sin(a)};
-}
-float archAt(float x) {
-    const float t=x/Hangars[0].half.x;
-    return HangarEave+(HangarCrest-HangarEave)*std::sqrt(std::max(0.f,1-t*t));
 }
 
 void workStand(Geo g,int detail) {
@@ -206,17 +201,24 @@ void hangarMarker(Geo g,int detail) {
     }
 }
 
-void hangarFloor(Geo g,float d,int detail) {
-    constexpr Mat ivory{0xe4e3d6,.36f,0,.14f,Surface::Marking},ink{0x26323b,.4f,0,0,Surface::Marking};
-    constexpr Mat enamel{0xffc315,.4f,0,.46f,Surface::Marking};
+void hangarFloor(Geo g,float d,int detail,Mat yellow) {
+    constexpr Mat approach{0xe4e3d6,.36f,0,.14f,Surface::Marking};
+    Mat ivory=approach,ink{0x26323b,.4f,0,0,Surface::Marking},enamel{0xffc315,.4f,0,.46f,Surface::Marking};
+    ivory.shelter=ink.shelter=enamel.shelter=255;
     const auto stripe=[&](float x,float y,float width,float length,Mat paint,float z=.032f) {
         const float a=x-width*.5f,b=x+width*.5f,u=y-length*.5f,v=y+length*.5f;
-        paint.shelter=255;
         g.quad({a,u,z},{b,u,z},{b,v,z},{a,v,z},paint,{width*.5f,length*.5f});
     };
     const float pad=GaragePads[HangarPad].pad.p.y-ShowFloor.y;
     for (float s:{-1.f,1.f}) {
-        stripe(s*5.6f,-d-18,.18f,36,ivory,.018f);
+        // Flush tie-down sockets leave the tow path and the swept wing tips clear.
+        if (!detail) for (V2 p:{V2{6.4f,-8.8f},V2{11,0},V2{6.4f,8.8f}}) {
+            Geo socket=g.local({s*p.x,p.y,0},heading({s*p.x,p.y}));
+            socket.tube({0,0,.016f},{0,0,.024f},.17f,tire,16);
+            socket.torus({0,0,.019f},Up,.17f,.019f,frame,16,5);
+            socket.box({0,0,.028f},{.046f,.32f,.018f},frame);
+        }
+        stripe(s*5.6f,-d-18,.18f,36,approach,.018f);
         stripe(s*5.6f,-d+2,.18f,4,ivory);
         stripe(s*2.5f,pad,.15f,9,enamel);
         for (float t:{-1.f,1.f}) stripe(s*1.96f,pad+t*4.42f,.92f,.16f,enamel);
@@ -224,8 +226,8 @@ void hangarFloor(Geo g,float d,int detail) {
     }
     // Pick up the bordered lead-in already painted on the apron.
     stripe(0,.5f*(d+8),.75f,d-8,ink);
-    stripe(0,.5f*(d+8),.32f,d-8,hazard,.04f);
-    for (float y:{8.f,16.f,24.f}) stripe(0,y,3.6f,.18f,hazard,.042f);
+    stripe(0,.5f*(d+8),.32f,d-8,yellow,.04f);
+    for (float y:{8.f,16.f,24.f}) stripe(0,y,3.6f,.18f,yellow,.042f);
 
     // Four arcs of the compass rose, with a gap on each axis for the tow line.
     const int steps=detail ? 12 : 24;
@@ -240,7 +242,7 @@ void hangarFloor(Geo g,float d,int detail) {
         for (int i=1;i<9;++i) {
             const V2 a=dir(start+Pi*float(i)/18),b=right(a)*.065f;
             const float r=i%3 ? 18.68f : 19.22f;
-            g.quad({a*18.32f-b,.032f},{a*r-b,.032f},{a*r+b,.032f},{a*18.32f+b,.032f},i%3 ? ivory : hazard);
+            g.quad({a*18.32f-b,.032f},{a*r-b,.032f},{a*r+b,.032f},{a*18.32f+b,.032f},i%3 ? ivory : yellow);
         }
     }
 }
@@ -250,6 +252,7 @@ void hangar(Tile& out,int id,int detail) {
     Geo g=at(out,site.center);
     const float w=site.half.x,d=site.half.y;
     constexpr float door=50,head=21; // Half width and height of the south opening.
+    const V3 header{0,d-.2f,head+.35f},headerSize{2*door+30,1.6f,.7f};
     const bool garage=id==2;
     const float gate=garage ? 7.f : 6.5f;
     constexpr float lintel=5.6f; // Car door in the north wall.
@@ -260,12 +263,18 @@ void hangar(Tile& out,int id,int detail) {
             g.fixture({w-gate,1.2f},HangarEave+6,{s*.5f*(w+gate),-d+.6f,0});
         }
         g.fixture({2*gate,1.2f},HangarEave,{0,-d+.6f,lintel});
+        if (garage) g.roof(header,headerSize);
     }
     // Loose equipment is placed in every pass, so its solids and its pictures agree.
     if (detail<2) {
         workStand(g.local({-46,-18,0},.5f*Pi),detail);
         workStand(g.local({-46,2,0},.5f*Pi),detail);
         workStand(g.local({44,-26,0},-.5f*Pi),detail);
+        if (garage) {
+            tug(g.local({-43,-32,0},.45f*Pi),detail);
+            generatorCart(g.local({-46,-10,0},.5f*Pi),detail);
+            generatorCart(g.local({44,-20,0},-.5f*Pi),detail);
+        }
     }
     if (g.mesh.fixturesOnly()) return;
 
@@ -331,7 +340,7 @@ void hangar(Tile& out,int id,int detail) {
             if (!detail) g.box({x+s*.06f,y+4.9f,4.6f},{.1f,.16f,6.4f},warm);
         }
     }
-    g.box({0,d-.2f,head+.35f},{2*door+30,1.6f,.7f},frame);
+    g.box(header,headerSize,frame);
     g.box({0,-d,lintel+.3f},{2*gate+.5f,.9f,.6f},hazard);
     g.box({0,-d-.5f,lintel+.72f},{2*gate-1,.24f,.12f},warm);
     const std::string number=std::to_string(id+1);
@@ -342,12 +351,17 @@ void hangar(Tile& out,int id,int detail) {
         g.text({0,-d-.64f,7.74f},North,Up,"5.6 M CLEAR",1.12f,lit(0xffc315,1.8f));
         g.text({0,-d+1.35f,9.95f},South,Up,"HANGAR 3",3.55f,lit(0xf4fbff,2.4f));
         if (detail<2) {
+            g.box({-45,-d+1.25f,9.85f},{9.8f,.10f,8.3f},dark);
+            g.text({-45,-d+1.33f,9.85f},South,Up,number,8.2f,{0xffc548,.46f,.04f,.32f},.72f);
             g.box({0,-d+.82f,lintel+.4f},{2*gate,.74f,.8f},dark);
             g.box({0,-d+1.25f,lintel+.42f},{2*gate-1,.12f,.16f},warm);
             for (float s:{-1.f,1.f}) {
                 const V3 p{s*4.4f,-d+1.4f,lintel+.35f};
                 out.lights.push_back({g.frame.point(p),0xffdfae,15,5200,unit(V3{-.32f*s,1,-.8f}),58});
             }
+            // A wash from the inside of the header carries the tow line to the apron at night.
+            for (float x:{-24.f,0.f,24.f}) g.box({x,d-1.06f,head+.35f},{7,.12f,.21f},warm);
+            out.lights.push_back({g.frame.point({0,d-1.25f,head+.28f}),0xffdfb4,46,32000,unit(V3{0,-.62f,-1}),52,0,.44f});
         }
     } else g.text({-25,-d-.3f,9.6f},North,Up,number,7,lit(0xe8f6ff,2.2f));
     if (detail==2) {
@@ -355,17 +369,18 @@ void hangar(Tile& out,int id,int detail) {
         return;
     }
 
-    Mat floor=epoxy;
+    Mat floor=epoxy,yellow=hazard,edge{0xc23a30,.5f,0,.08f,Surface::Marking};
     if (garage) {
-        floor={0x626e76,.16f,.08f,.10f,Surface::Concrete};
-        floor.shelter=255;
-        hangarFloor(g,d,detail);
+        // Continue the apron's poured bays through the door with a dry, sealed finish.
+        floor={0x626b71,.32f,-4.f-float(Cover::Count),0,Surface::Concrete};
+        floor.shelter=yellow.shelter=edge.shelter=255;
+        hangarFloor(g,d,detail,yellow);
     }
     g.quad({-w+1.4f,-d+.2f,.02f},{w-1.4f,-d+.2f,.02f},{w-1.4f,d,.02f},{-w+1.4f,d,.02f},floor,{w/2,d/2});
     for (float s:{-1.f,1.f}) {
         const float lane=s*(garage ? 36.f : 24.f);
-        g.quad({lane-.15f,-d+4,.032f},{lane+.15f,-d+4,.032f},{lane+.15f,d,.032f},{lane-.15f,d,.032f},hazard,{.15f,40});
-        g.quad({s*(w-9)-.1f,-d+2,.032f},{s*(w-9)+.1f,-d+2,.032f},{s*(w-9)+.1f,d-3,.032f},{s*(w-9)-.1f,d-3,.032f},{0xc23a30,.5f,0,.08f,Surface::Marking},{.1f,40});
+        g.quad({lane-.15f,-d+4,.032f},{lane+.15f,-d+4,.032f},{lane+.15f,d,.032f},{lane-.15f,d,.032f},yellow,{.15f,40});
+        g.quad({s*(w-9)-.1f,-d+2,.032f},{s*(w-9)+.1f,-d+2,.032f},{s*(w-9)+.1f,d-3,.032f},{s*(w-9)-.1f,d-3,.032f},edge,{.1f,40});
     }
     // Clerestory and cladding joints on the north side.
     for (float x=-45;x<45;x+=5) {
@@ -374,11 +389,18 @@ void hangar(Tile& out,int id,int detail) {
         if (garage) {
             const float y=-d+1.24f;
             g.quad({x+4.9f,y,14.2f},{x+.1f,y,14.2f},{x+.1f,y,17.4f},{x+4.9f,y,17.4f},lit(0xffe2b8,.78f));
+            g.box({x,y+.09f,15.8f},{.20f,.24f,3.2f},dark);
+            if (!detail) g.box({x+2.5f,y+.06f,15.8f},{.09f,.12f,3.2f},frame);
         }
     }
-    for (float z:{14.1f,17.5f}) g.box({0,-d-.12f,z},{90.4f,.3f,.22f},frame);
+    if (garage) g.box({45,-d+1.33f,15.8f},{.20f,.24f,3.2f},dark);
+    for (float z:{14.1f,17.5f}) {
+        g.box({0,-d-.12f,z},{90.4f,.3f,.22f},frame);
+        if (garage) g.box({0,-d+1.36f,z},{90.4f,.34f,.22f},dark);
+    }
     for (float x=-60;x<=60;x+=10) if (std::abs(x)>gate+2) {
         g.box({x,-d-.1f,.5f*archAt(x)-.4f},{.3f,.26f,archAt(x)-.8f},shellWhite);
+        if (garage) g.box({x,-d+1.32f,7},{.24f,.28f,14},frame);
         if (detail || (garage && std::abs(x+5)<gate)) continue;
         g.box({x+5,-d-.2f,6.4f},{.5f,.4f,.24f},dark);
         g.quad({x+4.6f,-d-.04f,6.3f},{x+3.8f,-d-.04f,.5f},{x+6.2f,-d-.04f,.5f},{x+5.4f,-d-.04f,6.3f},glow(0xffd9a8,.14f));
@@ -401,14 +423,19 @@ void hangar(Tile& out,int id,int detail) {
     }
     for (int j=0;j<bays;++j) for (int i=-2;i<=2;++i) {
         const float y=lerp(-d+1.5f,d-3,(float(j)+.5f)/float(bays)),x=21.f*float(i),z=archAt(x)-3.6f;
-        if (garage && std::abs(i)<=1 && (j==bays/3 || j==bays-1-bays/3)) {
-            const RGB color=i==0 ? 0xffecd2u : 0xe2f2ffu;
-            g.box({x,y,z},{6.4f,1.6f,.26f},dark);
+        if (garage && std::abs(i)!=1 && (j==bays/3 || j==bays-1-bays/3)) {
+            const V3 center=y>0 ? HangarKey : HangarFill;
+            const V3 source=i==0 ? center : V3{x,center.y,z-.35f};
+            const RGB color=i!=0 ? 0xe2f2ffu : y>0 ? 0xffdfb9u : 0xadd7ffu;
+            Geo lamp=g.local(source);
+            lamp.box({0,0,.35f},{6.4f,1.6f,.26f},dark);
             for (float s:{-1.f,1.f}) {
-                g.box({x+s*2.6f,y,z+1.6f},{.09f,.09f,3.2f},frame);
-                g.box({x,y+s*.36f,z-.14f},{6,.52f,.04f},lit(color,5));
+                const float top=archAt(source.x+s*2.6f)-source.z-.8f;
+                lamp.box({s*2.6f,0,.5f*(top+.4f)},{.09f,.09f,top-.4f},frame);
+                lamp.box({0,s*.36f,.2f},{6,.52f,.04f},lit(color,5));
             }
-            out.lights.push_back({g.frame.point({x,y,z-.2f}),color,46,56000,unit(V3{-.55f*x,-.55f*y,-z}),54});
+            // Only the service aisles use pooled lights. The center pair stays fixed through launch.
+            if (i!=0) out.lights.push_back({g.frame.point(source),color,50,28000,-Up,43,0,.42f});
             continue;
         }
         g.box({x,y,z},{2.6f,.9f,.18f},dark);
@@ -421,6 +448,14 @@ void hangar(Tile& out,int id,int detail) {
         const float y=-44+13.5f*float(i)*(detail ? 2 : 1);
         g.interior({-w+1.46f,y,5.6f},{0,-1,0},i%4,12.4f,2.9f,2.3f);
         g.box({-w+2.4f,y,3.9f},{2,13.2f,.24f},frame);
+        if (garage) {
+            for (float t:{-6.2f,-3.1f,0.f,3.1f,6.2f}) g.box({-w+1.56f,y+t,5.6f},{.2f,.15f,3.1f},dark);
+            g.box({-w+1.62f,y,7.13f},{.48f,12.8f,.2f},dark);
+            if (!detail) {
+                for (float t:{-6.5f,-3.25f,0.f,3.25f,6.5f}) g.box({-w+3.35f,y+t,4.5f},{.08f,.08f,1},frame);
+                g.box({-w+3.35f,y,4.54f},{.06f,13.2f,.06f},frame);
+            }
+        }
         g.box({w-2.6f,y,2.4f},{1.8f,11.4f,.1f},steel(0x2f63a8,.4f));
         g.box({w-2.6f,y,4.6f},{1.8f,11.4f,.1f},steel(0x2f63a8,.4f));
         if (detail) continue;

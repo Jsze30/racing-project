@@ -289,30 +289,103 @@ V3 wheelHub(Craft craft,float side,float r,V3 pivot) {
     return {0,craft==Craft::F16 ? side*.66f : 0,r-pivot.z};
 }
 
+// The outer brake face stays with the folding leg. The inner face carries the fork.
+void wheelFace(Geo g,V3 hub,float side,float r) {
+    const V3 out{0,side*r,0};
+    g.cone(hub+out*.288f,hub+out*.318f,.55f*r,.47f*r,Pale,22,false);
+    g.cone(hub+out*.318f,hub+out*.30f,.47f*r,.41f*r,Dark,22,false);
+    g.tube(hub+out*.286f,hub+out*.30f,.415f*r,Dark,18);
+    for (int i=0;i<8;++i) {
+        const auto point=[&](float t,float radius) {
+            const V2 p=dir(side*(i+t)*Tau/8)*(r*radius);
+            return hub+out*.306f+V3{p.x,0,p.y};
+        };
+        g.quad(point(-.26f,.22f),point(.26f,.22f),point(.18f,.456f),point(-.18f,.456f),Alloy);
+    }
+    g.cone(hub+out*.31f,hub+out*.365f,.26f*r,.19f*r,Pale,12);
+    g.tube(hub+out*.36f,hub+out*.38f,.11f*r,Dark,8);
+}
+
 // Single-wheel trailing strut.
 void undercarriage(Aircraft& out,Craft craft,const Fittings& fit,int detail) {
+    constexpr Mat strutPaint{0xb0bcc1,.42f,.22f},chrome=steel(0xdde4e5,.14f);
     for (float side:{0.f,-1.f,1.f}) {
         auto& part=out.legs.emplace_back(strut(craft,fit,side));
         const V3 pivot=part.pivot;
         Geo g{part.mesh};
         const float r=side==0 ? fit.noseRadius : fit.mainRadius;
         const V3 hub=wheelHub(craft,side,r,pivot);
-        const V3 axis{0,.36f*r*(side==0 ? 1.f : -side),0};
-        const V3 foot=hub+axis;
+        const float outer=side==0 ? -1.f : side;
+        // Keep the whole shock to the inside of the tire, even on the short main legs.
+        const V3 axis{0,-.62f*r*outer,0};
+        const auto piston=[&](float t){return hub*t+axis;};
         tire(g,hub,r,.63f*r,detail);
-        g.tube(hub-axis,foot,.22f*r,Alloy,12);
-        g.tube(Up*.16f,foot*.61f,.24f*r,Pale,12);
-        g.tube(foot*.57f,foot,.17f*r,Alloy,12);
+        g.tube(hub-axis*.5f,piston(1),.22f*r,Alloy,12);
+        g.tube(axis+Up*.16f,piston(.55f),.26f*r,strutPaint,12);
+        g.tube(piston(.54f),piston(1),.176f*r,chrome,12);
         if (detail==2) continue;
-        const V3 knee=foot*.64f+V3{-.47f*r,0,0};
-        g.tube(knee,foot*.42f,.086f*r,Dark,7);
-        g.tube(knee,foot*.92f,.083f*r,Alloy,7);
-        g.tube({-.41f*pivot.z,0,.08f},foot*.56f,.116f*r,Pale,9);
-        g.tube(foot*.18f+axis*.65f,foot*.83f+axis*.4f,.033f*r,Dark,6);
+        const V3 knee=piston(.64f)+V3{-.56f*r,0,0};
+        g.tube(Up*.08f,axis+Up*.08f,.20f*r,Alloy,9);
+        g.tube(knee,piston(.42f),.095f*r,Dark,7);
+        g.tube(knee,piston(.89f),.092f*r,strutPaint,7);
+        g.tube({-.41f*pivot.z,0,.08f},piston(.46f),.125f*r,strutPaint,9);
+        g.tube(piston(.18f)+axis*.39f,piston(.83f)+axis*.36f,.043f*r,Dark,6);
+        if (!detail) {
+            wheelFace(g,hub,outer,r);
+            g.tube(piston(.485f),piston(.56f),.299f*r,Dark,12);
+            g.tube(piston(.72f),piston(.96f),.228f*r,strutPaint,12);
+            g.tube(knee-axis*.28f,knee+axis*.28f,.125f*r,Alloy,8);
+            g.tube(piston(.27f),piston(.305f),.272f*r,Dark,12,false);
+        }
         if (side!=0) continue;
+        g.tube(axis-Up*.22f,{.03f,0,-.22f},.052f,Dark,8);
         g.tube({.03f,0,-.22f},{.16f,0,-.22f},.104f,Dark,16);
         g.tube({.16f,0,-.22f},{.166f,0,-.22f},.089f,lit(0xfff6de,3),16);
     }
+}
+
+// A shallow exterior cockpit is part of the body. The flight deck and its live
+// instruments have a separate mesh, visible only from the pilot's eye.
+void flightCrew(Geo g) {
+    constexpr Mat cushion{0x20262d,.81f},suit{0x424e49,.78f},webbing{0x9d936f,.72f};
+    constexpr Mat helmet{0xd6dbd5,.32f,.13f},visor=glass(0x102536,.58f);
+    g.beam({-.19f,0,-.61f},{-.35f,0,-.1f},.42f,.13f,cushion);
+    g.box({-.36f,0,-.046f},{.15f,.33f,.25f},Dark);
+    g.ellipsoid({-.063f,0,-.386f},{.15f,.218f,.263f},suit,12,7);
+    g.tube({-.086f,0,-.246f},{-.09f,0,-.08f},.098f,cushion,10,false);
+    for (float side : {-1.f,1.f}) {
+        const V3 shoulder{-.066f,side*.18f,-.234f},elbow{.068f,side*.198f,-.468f};
+        const V3 grip{.306f,side*.136f,-.376f};
+        g.ellipsoid(shoulder,{.092f,.075f,.08f},suit,10,5);
+        g.cone(shoulder,elbow,.075f,.058f,suit,9,false);
+        g.cone(elbow,grip,.059f,.042f,suit,8,false);
+        g.ellipsoid(grip,{.058f,.044f,.052f},cushion,8,4);
+        g.tube(grip,grip+V3{.036f,0,-.22f},.022f,Dark,6,false);
+        g.beam({-.22f,.13f*side,-.18f},{-.03f,.121f*side,-.147f},.054f,.027f,webbing);
+        g.beam({-.03f,.121f*side,-.147f},{.076f,.08f*side,-.395f},.052f,.025f,webbing);
+        g.tube({-.35f,.178f*side,-.18f},{-.225f,.20f*side,-.58f},.034f,Alloy,7);
+    }
+    Geo head=g.local({-.086f,0,.003f});
+    head.ellipsoid({},{.151f,.138f,.151f},helmet,16,10);
+    head.ellipsoid({.052f,0,.005f},{.119f,.145f,.085f},visor,16,7);
+    head.ellipsoid({.128f,0,-.076f},{.06f,.076f,.064f},Dark,10,5);
+    head.tube({.14f,0,-.108f},{.175f,.08f,-.225f},.025f,cushion,7);
+    head.tube({.175f,.08f,-.225f},{.105f,.125f,-.31f},.024f,cushion,7);
+
+    // A rolled glare shield with a cut-back outer edge follows the nose.
+    const auto hood=[](float u,float v) {
+        const float t=2*v-1;
+        return V3{.40f+.42f*u,lerp(.30f,.23f,u)*t,-.19f-.13f*u-.144f*t*t};
+    };
+    skin(g,Ink,3,10,hood);
+    for (float end : {0.f,1.f}) {
+        skin(g,cushion,10,1,[&](float u,float v){
+            const V3 p=hood(end,u);
+            return V3{p.x,p.y,lerp(p.z,-.59f,v)};
+        },end>0);
+    }
+    for (float edge : {0.f,1.f})
+        skin(g,Dark,3,1,[&](float u,float v){return hood(u,edge)-Up*(.26f*v);},edge==0);
 }
 
 void beacon(Geo g,V3 p,float r,RGB color,float power,int detail) {
@@ -767,6 +840,78 @@ float blink(double time,double period) {
     return 1-smooth(.03f,.09f,float(std::abs(std::remainder(time,period))));
 }
 
+void jetExhaust(Geo jet,const Frame& view,const Fittings& fit,float power,double time,float side) {
+    const Frame& f=jet.frame;
+    const float heat=smooth(.53f,1.f,power);
+    const float pulse=1+.028f*std::sin(float(std::remainder(time*39.+side,double(Tau))));
+    const RGB hot=mixColor(fit.burner,0xfff7ed,.34f+.48f*heat);
+    // Keep the core fixed in the nozzle even as the chase view swings around it.
+    // The rim recedes at the corners of a flat exhaust. Open ducts stay clear from the front.
+    const float intensity=power*(5+17*heat)*pulse*smooth(0,.36f,dot(view.x,f.x));
+    if (intensity>.01f) {
+        const bool flat=fit.halfWidth>fit.nozzle;
+        const auto light=[&](V3 p,RGB color,float strength) {
+            return jet.vertex(p,{-1,0,0},{},{color,.5f,0,intensity*strength,Surface::Spill});
+        };
+        constexpr unsigned steps=16;
+        constexpr V3 axis{.15f,0,0};
+        const auto center=light(axis,hot,1.f);
+        for (unsigned i=0;i<steps;++i) {
+            V2 d=dir(Tau*i/steps);
+            if (flat) d=d/std::max({.80f,std::abs(d.x),std::abs(d.y)});
+            const V3 rim{flat ? .25f*std::abs(d.x) : 0,fit.halfWidth*d.x,fit.nozzle*d.y};
+            light(axis+rim*(.44f+.17f*heat),fit.burner,.72f);
+            light(axis+rim*.90f,fit.burner,0);
+        }
+        for (unsigned i=0;i<steps;++i) {
+            const auto a=center+1+2*i,b=center+1+2*((i+1)%steps);
+            jet.face(center,b,a);
+            jet.face(a,b,b+1);
+            jet.face(a,b+1,a+1);
+        }
+    }
+    // At taxi power the visible flame hugs the lip. Only full power draws out the shock cells.
+    const float reach=power*(.66f+heat*(1.6f+1.8f*fit.nozzle))*pulse;
+    const auto plume=[&](float at,float length,float width,RGB color,float strength) {
+        vapor({jet.mesh},view,f.origin-f.x*(at*reach),f.y*(fit.halfWidth*width),
+              f.x*(reach*length),f.z*(fit.nozzle*width),color,power*strength);
+    };
+    plume(.38f,.65f,1.17f,fit.burner,.65f+4.4f*heat);
+    plume(.06f,.25f,.83f,hot,1.3f+9.f*heat);
+    if (heat>0) {
+        plume(.30f,.26f,.65f,mixColor(hot,fit.burner,.26f),7.f*heat);
+        plume(.55f,.23f,.46f,mixColor(hot,fit.burner,.54f),4.6f*heat);
+        plume(.76f,.22f,.29f,fit.burner,2.8f*heat);
+    }
+}
+
+void planeShadow(Geo g,const Airfield::Flight& flight,const Frame& frame,const Fittings& fit) {
+    const float height=frame.origin.z-Shelf;
+    if (height<-.1f || height>=3 || frame.z.z<=.75f) return;
+    if (zoneAt(frame.origin.xy())!=Zone::Skyport || waterAt(frame.origin.xy())) return;
+    const float shade=smooth(3.f,0,height)*smooth(.75f,.97f,frame.z.z);
+    const auto& type=skyport::airframe(flight.craft);
+    const V3 along{dir(flight.yaw),0},across=cross(Up,along);
+    // Clear the hangar lead-in and apron markings. The key light casts the hard shadow.
+    constexpr float floor=Shelf+.048f;
+    const V3 origin{frame.origin.xy(),floor};
+    const float length=type.nose+type.tail;
+    const V3 belly=origin+along*((type.nose-type.tail)*.36f);
+    wisp(g,belly,along*(.51f*length),across*(.34f*type.halfSpan),0x090e17,.27f*shade,Surface::Shade);
+    const float root=flight.craft==Craft::Scythe ? -3.f : flight.craft==Craft::Nacre ? 2.2f : 0.f;
+    for (float side : {-1.f,1.f}) {
+        const V3 wing=along*(fit.tip.x-root)+across*(side*fit.tip.y);
+        wisp(g,origin+along*root+wing*.48f,along*(side*.19f*length),wing*.56f,0x090e17,.16f*shade,Surface::Shade);
+    }
+    if (flight.stow>=.25f) return;
+    for (float side : {-1.f,0.f,1.f}) {
+        const V3 p=frame.point(gearContact(flight.craft,side,flight.stow));
+        const float contact=shade*smooth(.26f,.015f,p.z-Shelf)*smooth(.25f,0,flight.stow);
+        const float r=side==0 ? fit.noseRadius : fit.mainRadius;
+        wisp(g,{p.xy(),floor},along*(2.4f*r),across*(1.5f*r),0x070911,.98f*contact,Surface::Shade);
+    }
+}
+
 // ---- Airships. Origin on the axis of the hull, 79 m behind the nose coupling.
 constexpr float HullNose=79;
 void airship(Build& b) {
@@ -889,6 +1034,7 @@ Aircraft aircraft(Craft craft,int livery,int detail) {
         const RGB color=planeColor(craft,livery);
         const Mat paint=skyport::airframe(craft).original || livery ? enamel(color) : Mat{color,.56f,.19f,0,Surface::Paint};
         fit.draw({jet.body},paint,detail);
+        if (!detail) flightCrew({jet.body,pose(fit.eye,0)});
         undercarriage(jet,craft,fit,detail);
         return jet;
     }
@@ -994,25 +1140,9 @@ void flightLights(Mesh& out,std::vector<Lamp>& lamps,const Airfield::Flight& fli
             if (alive && strobe>.02f) glare({fit.tip.x,side*fit.tip.y,fit.tip.z},.079f,0,0xf2f6ff,6*strobe);
             const V3 nozzle=fit.jets[0];
             if (!alive || (nozzle.y==0 && side<0) || flight.power<.01f) continue;
-            const V3 exit=frame.point({nozzle.x,side*nozzle.y,nozzle.z});
-            const float heat=smooth(.72f,1.f,flight.power);
-            const float breath=1+.035f*std::sin(float(std::remainder(time*39.+side,double(Tau))));
-            const float reach=(.11f+heat*(1.6f+fit.nozzle*2.5f))*breath;
-            const float bright=flight.power*(.32f+heat*3.25f);
-            for (int i=0;i<5;++i) {
-                const float t=i*.21f,fall=1-t*t;
-                const RGB color=mixColor(fit.burner,0xffebd9,heat*.59f*(1-t));
-                vapor({out},view,exit-frame.x*(.02f+t*reach),frame.y*(fit.halfWidth*fall),
-                      frame.x*(reach*.30f),frame.z*(fit.nozzle*fall),color,bright*fall);
-            }
+            jetExhaust(Geo{out,frame}.local({nozzle.x,side*nozzle.y,nozzle.z}),view,fit,flight.power,time,side);
         }
-        if (frame.origin.z>=Shelf-.1f && frame.origin.z<Shelf+2 && flight.stow<.1f && std::abs(frame.x.z)<.3f) {
-            for (float side:{-1.f,0.f,1.f}) {
-                const V3 p=frame.point(gearContact(flight.craft,side,flight.stow));
-                if (p.z<Shelf+.15f) wisp({out},{p.xy(),Shelf+.028f},V3{dir(flight.yaw)*.89f,0},
-                    V3{right(dir(flight.yaw))*.53f,0},0x070911,.96f*smooth(.15f,0,p.z-Shelf),Surface::Shade);
-            }
-        }
+        planeShadow({out},flight,frame,fit);
         return;
     }
     for (float side : {-1.f,1.f}) {

@@ -31,6 +31,7 @@ void releaseWheels(Vehicle& v) {
 void takeLoad(Vehicle& v,const Spec& s,float closing,float grade=0,float bank=0) {
     v.freeTime=-1;
     v.tumbling=false;
+    v.aimedJump=false;
     v.angularMomentum={};
     v.restTime=0;
     v.heaveRate=-std::min(s.bike ? 1.6f : 3.15f,closing*.50f);
@@ -60,7 +61,11 @@ void aimFlight(Vehicle& v,const Spec& s,const Jump& jump,float& vertical) {
     const float station=dot(delta,jump.direction),offset=cross(jump.direction,delta),lip=v.p.z+v.heave;
     const float forward=dot(v.velocity.xy(),jump.direction),across=cross(jump.direction,v.velocity.xy());
     if (forward<8) return;
-    if (to.from>0 && forward>=.72f*jump.boost) {
+    // Keep the same gravity throughout a powered transfer. More pull at
+    // fixed range and speed would only force the launch higher.
+    v.aimedJump=to.from>0 && forward>=.72f*jump.boost;
+    const float gravity=v.aimedJump ? Gravity : JumpGravity;
+    if (v.aimedJump) {
         const float range=jump.length+to.from-station;
         const float drag=.6125f*s.drag/s.mass;
         const auto toward=[&](float distance) {
@@ -68,12 +73,12 @@ void aimFlight(Vehicle& v,const Spec& s,const Jump& jump,float& vertical) {
             // distance. Expand the small drag term to avoid cancellation.
             const float travel=distance/forward;
             const float x=distance*drag;
-            const float fall=Gravity*(1+x*(2.f+x)/3.f)+wingLoad(s)*forward*forward;
+            const float fall=gravity*(1+x*(2.f+x)/3.f)+wingLoad(s)*forward*forward;
             return (to.z-lip)/travel+.5f*fall*travel;
         };
         vertical=clamp(vertical,toward(range-10),toward(range+10));
     }
-    const float fall=Gravity+wingLoad(s)*forward*forward;
+    const float fall=gravity+wingLoad(s)*forward*forward;
     const float t=(vertical+std::sqrt(std::max(0.f,vertical*vertical+2*fall*(lip-to.z))))/fall;
     if (t<.01f) return;
     const float room=.5f*(to.width-s.width)-1.6f;
@@ -88,7 +93,9 @@ void sail(Vehicle& v,const City& city,const Spec& s,float dt) {
     const float speed=len(v.velocity.xy());
     const float drag=.6125f*s.drag*speed/s.mass;
     const V2 travel=v.velocity.xy()*(1.f-drag*dt);
-    const float vz=vertical-(Gravity+wingLoad(s)*speed*speed+drag*vertical)*dt;
+    const float gravity=v.aimedJump ? Gravity : JumpGravity;
+    const float fall=gravity+wingLoad(s)*speed*speed;
+    const float vz=vertical-(fall+drag*vertical)*dt;
     const V3 origin=v.body().origin+V3{(v.velocity.xy()+travel)*.5f,(vertical+vz)*.5f}*dt;
     const V3 reference{origin.xy(),v.p.z};
     Hit hit=city.sample(reference,v.road);
@@ -117,9 +124,10 @@ void sail(Vehicle& v,const City& city,const Spec& s,float dt) {
         }
     }
     const float datum=supported ? floor : std::min(reference.z,std::max(Shelf,origin.z-1.f));
+    const float climb=dot(travel,slope);
     v.p={origin.xy(),datum};
     v.heave=origin.z-datum;
-    v.velocity={travel,supported ? dot(travel,slope) : 0.f};
+    v.velocity={travel,supported ? climb : 0.f};
     v.heaveRate=vz-v.velocity.z;
     if (hit.valid() && std::abs(hit.groundZ-datum)<1.f && hit.distance<hit.halfWidth) v.road=hit.road;
 
@@ -128,25 +136,27 @@ void sail(Vehicle& v,const City& city,const Spec& s,float dt) {
     const V2 axis=dir(v.yaw);
     const float slopePitch=std::atan(dot(axis,slope));
     const float slopeRoll=-std::atan(cross(axis,slope));
-    const float closingSpeed=(park ? dot(travel,slope) : 0.f)-vz;
-    const float remaining=v.heave/std::max(2.f,closingSpeed);
-    const float landing=supported && closingSpeed>0 ? smooth(s.bike ? .48f : .22f,.035f,remaining) : 0.f;
+    // On a drop the datum follows the body. Brace for the lower street
+    // before it comes into wheel reach, allowing for the rest of the fall.
+    const float closing=climb-vz,clearance=origin.z-floor;
+    const float remaining=(std::sqrt(closing*closing+2*fall*std::max(0.f,clearance))-closing)/fall;
+    const float landing=closing>0 && (supported || clearance>0) ? smooth(s.bike ? .48f : .22f,.035f,remaining) : 0.f;
     const float path=std::atan2(vz,std::max(10.f,speed));
     const float attitude=s.bike ? clamp(.64f*path,-.053f,.14f)-1.2f*v.rider.sway.x
                                 : clamp(.80f*path,-.39f,.58f);
     const float target=lerp(attitude,slopePitch,landing);
-    const float rate=lerp(s.bike ? 4.f : lerp(2.5f,5.f,smooth(12.f,82.f,speed)),s.bike ? 14.f : 9.f,landing);
+    const float response=s.bike ? 4.f : lerp(2.5f,5.f,smooth(12.f,82.f,speed));
+    const float rate=std::sqrt(gravity/Gravity)*lerp(response,s.bike ? 14.f : 9.f,landing);
     v.pitchRate+=((target-v.pitch)*rate*rate-1.85f*rate*v.pitchRate)*dt;
     v.rollRate+=((slopeRoll*landing-v.roll)*rate*rate-1.8f*rate*v.rollRate)*dt;
     v.yawRate*=std::exp(-.52f*dt);
     v.pitch+=v.pitchRate*dt;
     v.roll+=v.rollRate*dt;
     v.yaw=wrapAngle(v.yaw+v.yawRate*dt);
-    if (!supported || vz>=dot(travel,slope)) return;
+    if (!supported || closing<=0) return;
     const float reach=.5f*(s.wheelbase*std::abs(std::sin(v.pitch-slopePitch))
                          +s.track*std::abs(std::sin(v.roll-slopeRoll)));
     if (v.heave>reach+(s.bike ? .028f : .065f)) return;
-    const float closing=dot(travel,slope)-vz;
     // Resolve the fast part of the impact here. Only the damped residual
     // reaches the spring solver, so a bump stop cannot catapult the axle.
     v.heave=reach+(s.bike ? .016f : .033f);
@@ -155,7 +165,6 @@ void sail(Vehicle& v,const City& city,const Spec& s,float dt) {
     const float impulse=std::min(1.5f,closing/s.wheelbase);
     v.pitchRate=v.pitchRate*.25f-impulse*clamp(5.f*(v.pitch-slopePitch),-1.f,1.f);
     v.rollRate=v.rollRate*.25f-impulse*clamp(4.f*(v.roll-slopeRoll),-1.f,1.f);
-    v.velocity.z=dot(travel,slope);
     takeLoad(v,s,closing,slopePitch,slopeRoll);
 }
 
@@ -292,6 +301,7 @@ void tumble(Vehicle& v,const City& city,const Spec& s,float dt) {
 void startTumble(Vehicle& v) {
     v.loopAngle=-1;
     v.tumbling=true;
+    v.aimedJump=false;
     v.restTime=v.freeTime=0;
     const Frame b=v.body();
     V3 omega=spinOf(v);
@@ -351,6 +361,7 @@ void beginFlight(Vehicle& v,const Vehicle& previous,const City& city) {
     }
     const auto leave=[&](float datum,float vertical) {
         v.freeTime=v.restTime=0;
+        v.aimedJump=false;
         v.heave+=v.p.z-datum;
         v.p.z=datum;
         v.velocity.z=0;
@@ -367,7 +378,7 @@ void beginFlight(Vehicle& v,const Vehicle& previous,const City& city) {
         const V2 now=v.p.xy()-park->center-ramp.toe.xy();
         const float across=cross(ramp.direction,start);
         if (dot(start,ramp.direction)>=ramp.length || dot(now,ramp.direction)<ramp.length ||
-            std::abs(across)>.5f*ramp.width || v.body().origin.z<Shelf+ramp.rise(ramp.length)-.5f) continue;
+            std::abs(across)>.5f*ramp.width || v.body().origin.z<Shelf+ramp.at(ramp.length).z-.5f) continue;
         // Leave the lip along its tangent. Preserve speed and cross-track
         // motion, so a shallow approach or a slow run will miss the deck.
         const float forward=dot(v.velocity.xy(),ramp.direction);
@@ -443,7 +454,7 @@ void advanceFlight(Vehicle& v,const City& city,const Controls& controls,float dt
     v.exhaustPulse=approach(v.exhaustPulse,0,dt*3.f);
     v.driftTime=0;
     burnNitro(v,s,controls.nitro && !v.tumbling,dt,false);
-    v.rpm=damp(v.rpm,lerp(s.idle,s.redline*.96f,v.accelDemand),2.5f,dt);
+    v.rpm=v.damage.stalled() ? 0.f : damp(v.rpm,lerp(s.idle,s.redline*.96f,v.accelDemand),2.5f,dt);
     for (int i=0;i<4;i+=s.bike ? 2 : 1) {
         Wheel& w=v.wheels[i];
         w.travel=damp(w.travel,s.bike ? -.037f : -.090f,20.f,dt);
