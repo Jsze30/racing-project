@@ -748,16 +748,15 @@ public:
         if (roadMotion) {
             const float speed=len(game.player.velocity.xy());
             const float rush=smooth(4.f,15.f,speed);
-            const float express=smooth(14.f,52.f,speed);
             const bool drive=game.screen==Screen::Drive && !game.frozen() && game.shown()==Mode::Road && !game.gridView();
             const bool expose=drive && rush>0 && dt>0 && dt<.125f;
             volume->Settings.WeightedBlendables.Array[motionSlot].Weight=expose || pictures<2 ? 1.f : 0.f;
             if (expose || pictures<2) {
                 // Match exposure time at 30 and 60 fps. Motion vectors measure
                 // displacement per picture, not speed in meters per second.
-                const float duration=(game.cockpitView() ? .36f : .52f)+.16f*express+.12f*game.rig.rush;
+                const float duration=(game.cockpitView() ? .36f : .50f)+(game.cockpitView() ? .3f : .7f)*smooth(20.f,45.f,speed)+.12f*game.rig.rush;
                 const float amount=expose ? duration*rush/std::max(.5f,60.f*dt) : 0.f;
-                roadMotion->SetVectorParameterValue(TEXT("Shutter"),FLinearColor(amount,.013f+.008f*express,0,0));
+                roadMotion->SetVectorParameterValue(TEXT("Shutter"),FLinearColor(amount,.013f+.017f*smooth(20.f,40.f,speed)+.015f*smooth(38.f,85.f,speed),0,0));
             }
         }
         const Lens lens = game.camera();

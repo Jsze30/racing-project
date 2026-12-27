@@ -36,7 +36,7 @@ void Rig::followBoat(const Boat& boat,const City& city,const Sea& sea,const Cont
         lens.p=aim-pose({},yaw,-pitch).x*away;
         lens.p.z=dry(lens.p,.5f);
         lens.yaw=yaw;
-        lens.pitch=std::atan2(aim.z-lens.p.z,len((aim-lens.p).xy()));
+        lens.pitch=std::atan2(aim.z-lens.p.z,len((aim-lens.p).xy()))-(screen==Screen::Garage ? radians(1.5f) : 0.f); // Above the figures.
         lens.roll=0;
         lens.fov=40;
         lens.hideCar=false;
@@ -49,8 +49,10 @@ void Rig::followBoat(const Boat& boat,const City& city,const Sea& sea,const Cont
         x+=rate*dt;
     };
     // The picture opens and the lens drops back as she runs, more so with nitro.
-    spring(rush,rushRate,quick+.55f*boat.boost,4.5f);
-    spring(pull,pullRate,clamp(.045f*(h.thrust*boat.power*(1-quick)),-.35f,.6f),5);
+    spring(rush,rushRate,quick+.55f*boat.boost,boat.boost>.5f ? 7.f : 4.5f);
+    // Nitro leaves it behind until she has the extra speed.
+    const float kick=.45f*boat.boost*smooth(1.25f*h.top+4,h.top,speed);
+    spring(pull,pullRate,clamp(.045f*(h.thrust*boat.power*(1-quick))+kick,-.35f,.8f),boat.boost>.5f ? 8.f : 5.f);
     if (controls.lookX!=0 || controls.lookY!=0) {
         orbit=wrapAngle(orbit+radians(150.f)*controls.lookX*dt);
         tilt=clamp(tilt+radians(62.f)*controls.lookY*dt,radians(-10.f),radians(60.f));
@@ -63,7 +65,7 @@ void Rig::followBoat(const Boat& boat,const City& city,const Sea& sea,const Cont
     tremble+=dt;
     // The hull drums on the water at speed and falls quiet the moment it leaves it.
     const float drum=boat.air>0 || h.ride==Ride::Hover ? 0.f : (.12f*quick*quick+.10f*boat.boost)*sat(3*boat.wet);
-    const float jar=std::max(rattle,drum)*(.05f+.010f*std::min(length,20.f));
+    const float jar=std::max({rattle,drum,.14f*boat.boost})*(.05f+.010f*std::min(length,20.f));
     lens.shift=V3{std::sin(61*tremble),std::sin(53*tremble+1.3f),1.5f*std::sin(71*tremble+.6f)}*jar;
 
     if (!controls.lookBack && view!=View::Chase) {
@@ -72,9 +74,11 @@ void Rig::followBoat(const Boat& boat,const City& city,const Sea& sea,const Cont
         const V3 eye=helmed ? h.eye : V3{.96f*h.bow,0,.10f*length+.75f};
         lens.p=body.point(eye);
         lens.p.z=clear(lens.p,.25f);
-        lens.yaw=boat.yaw+orbit+(helmed ? radians(5.f)*boat.rudder*quick : 0.f);
-        lens.pitch=.55f*boat.pitch-tilt-radians(helmed ? 4.f : 3.f);
-        lens.roll=.55f*boat.roll*std::cos(orbit);
+        // The head comes round a moment after the bow and stays close to the horizon.
+        followYaw=begin ? boat.yaw : wrapAngle(boat.yaw+clamp(wrapAngle(followYaw-boat.yaw)*std::exp(-9*dt),-.12f,.12f));
+        lens.yaw=followYaw+orbit;
+        lens.pitch=.4f*boat.pitch-tilt-radians(helmed ? 4.f : 3.f);
+        lens.roll=.25f*boat.roll*std::cos(orbit);
         lens.fov=62+9*rush;
         lens.hideCar=!helmed;
         return;

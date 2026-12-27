@@ -20,10 +20,10 @@ void bar(Canvas& c,V2 at,std::string_view label,float amount,RGB color) {
 
 std::string startHint(const Game& game) {
     const auto key=[&](Action action) {return std::string(game.key(action,Keys::Road));};
-    if (game.filtered.stick) return "Left stick  Ahead / astern      Right stick  Steer";
+    if (game.filtered.stick) return "Left stick  Ahead / astern      Right stick  Steer      "+garageHint(game);
     if (onPhone(game)) return "Gas  Ahead      Brake  Astern      Tilt or slide  Steer";
     return key(Action::Prev)+"  Ahead      "+key(Action::Next)+"  Astern      "+
-           (game.gamepad ? "Left stick" : key(Action::Left)+" / "+key(Action::Right))+"  Steer      "+key(Action::Nitro)+"  Nitro";
+           (game.gamepad ? "Left stick" : key(Action::Left)+" / "+key(Action::Right))+"  Steer      Hold "+key(Action::Nitro)+"  Nitro      "+garageHint(game);
 }
 } // namespace
 

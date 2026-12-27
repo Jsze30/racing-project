@@ -3,6 +3,7 @@
 #include "Host/NSPhone.h"
 #include "Host/NSRoomBridge.h"
 #include "Host/NSJoystick.h"
+#include "Host/NSSpotify.h"
 #include "Async/Async.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
@@ -85,6 +86,8 @@ void loadPreferences(Game& game) {
         game.setTraffic(Game::Density(traffic));
     GConfig->GetBool(TEXT("Nightspan"), TEXT("FriendArrows"), game.friendArrows, GGameUserSettingsIni);
     GConfig->GetBool(TEXT("Nightspan"), TEXT("Barricades"), game.race.barricades, GGameUserSettingsIni);
+    game.music.met = GConfig->GetBool(TEXT("Nightspan"), TEXT("MusicBar"), game.music.shown, GGameUserSettingsIni);
+    GConfig->GetBool(TEXT("Nightspan"), TEXT("MusicStarted"), game.music.started, GGameUserSettingsIni);
     int32 vibration=0;
     if (GConfig->GetInt(TEXT("Nightspan"), TEXT("Vibration"), vibration, GGameUserSettingsIni) &&
         vibration>=0 && vibration<=Game::Vibration::Most && vibration%Game::Vibration::Step==0)
@@ -146,6 +149,10 @@ struct KeyMap {
         return (key == EKeys::Q || key == EKeys::E) && !all.ContainsByPredicate([&](const Bound& bound) {
             return bound.key == key && (bound.places&Keys::Road) && bound.action != Action::Repair;
         });
+    }
+    // The music has no buttons on a controller, so its keys say nothing about what the player drives with.
+    bool plays(const FKey& key, int place) const {
+        return all.ContainsByPredicate([&](const Bound& bound) { return bound.key == key && (bound.places&place) && Music::owns(bound.action); });
     }
     static bool turns(Action action) {
         return action == Action::Prev || action == Action::Next || action == Action::Left || action == Action::Right;
@@ -246,8 +253,18 @@ Controls readControls(APlayerController& pc, V2 look, const Game& game, const Ke
         input.pitch=pull || push ? float(pull)-float(push) : pitch;
         input.rudder=float(held(EKeys::E) || held(EKeys::Gamepad_RightShoulder))-
                      float(held(EKeys::Q) || held(EKeys::Gamepad_LeftShoulder));
-        input.handbrake=held(EKeys::Gamepad_FaceButton_Bottom);
-        if (!input.handbrake && input.brake==0) input.throttle=forward ? 1.f : power;
+        input.nitro=held(EKeys::V) || held(EKeys::Gamepad_FaceButton_Bottom); // The afterburner.
+        if (game.pilot.taxiing()) {
+            // On the ground a plane drives like a car, until Space or the button calls for takeoff power.
+            input.takeoff=forward || input.nitro;
+            input.pitch=pull || push ? 0.f : pitch;
+            input.throttle=pull ? 1.f : power;
+            if (backward && game.pilot.plane.speed<.5f) input.brake=0; // Only S goes on to back up.
+            if (push) input.brake=1;
+        } else {
+            input.takeoff=input.nitro && game.pilot.grounded;
+            if (input.brake==0) input.throttle=forward ? 1.f : power;
+        }
         input.analog=input.pad=game.gamepad || steer!=0 || pitch!=0 || power>0 || brake>0;
         return input;
     }
@@ -259,6 +276,7 @@ Controls readControls(APlayerController& pc, V2 look, const Game& game, const Ke
     input.pressed = held(EKeys::Gamepad_LeftThumbstick);
     input.handbrake = map.any(Action::Handbrake, Keys::Road, held);
     input.nitro = map.any(Action::Nitro, Keys::Road, held);
+    if (game.player.freeMotion() && !game.skipper.active) input.pitch = -stick(axis(EKeys::Gamepad_LeftY), .2f, .96f); // Back lifts the nose of a car in the air.
     if (game.skipper.active && screen==Screen::Drive) {
         const auto trim = [&](const FKey& key) { return map.trims(key) && held(key); };
         const bool raise = trim(EKeys::E), lower = trim(EKeys::Q);
@@ -342,8 +360,7 @@ void buttons(APlayerController& pc, Game& game, const KeyMap& map, const Canvas&
     if (game.screen==Screen::Drive && map.any(Action::Confirm, Keys::Menu, tapped)) {
         const bool skip = road && (game.race.intro() || game.race.finished());
         const bool racePad = road && game.nearbyRace()>=0;
-        // Space and A/Cross must still work the engine, brake or nitro of a plane or boat on the way out.
-        const bool garagePad = game.nearbyGarage()>=0 && !game.departing;
+        const bool garagePad = road && game.nearbyGarage()>=0; // For planes and boats see tapGarage.
         if (skip || racePad || garagePad) {
             // Consume Select through release so the same press cannot drive the vehicle.
             for (const auto& bound : map.all)
@@ -404,6 +421,7 @@ struct FNightspanRuntime {
     TSharedPtr<ISceneViewExtension> upscaler = night::host::createUpscaler();
     night::host::PhoneController phone;
     night::host::TransmitterReader transmitter;
+    night::host::SpotifyPlayer spotify;
     std::array<FDynamicForceFeedbackHandle,4> motorHandles{};
     float vibrating = 0; // Seconds without a break.
     night::host::RoomBridge room;
@@ -435,6 +453,8 @@ struct FNightspanRuntime {
     TArray<FKey, TInlineAllocator<8>> menuKeys;
     KeyMap keyMap;
     FKey caught; // Pressed while an action waits for its new key.
+    FKey padKey; // Select, pressed in a plane or boat at rest on its pad, and for how long.
+    float padHeld = 0;
     FKey keyboardPress;
     bool padBeforeMenu = false;
     std::array<float,6> padAxes{};
@@ -471,8 +491,11 @@ struct FNightspanRuntime {
             (lean.x>0 ? Action::Right : Action::Left) : lean.y>0 ? Action::Next : Action::Prev;
         const bool again = tilted == std::exchange(stickMove, tilted);
         stickWait = game.paused() && game.screen != Screen::Photo ? stickWait-dt : 1e9f;
+        game.music.held.reset();
+        game.music.hovered = false;
         if (!game.paused() || game.screen == Screen::Photo || overlay.width<=0 || overlay.height<=0)
             return false;
+        game.music.hovered = overlay.overMusic;
         V2 pixel{game.pointer.x*overlay.width,game.pointer.y*overlay.height};
         if (!isAutomated()) {
             if (!pc.GetMousePosition(pixel.x,pixel.y)) pixel = {-1,-1};
@@ -593,9 +616,10 @@ struct FNightspanRuntime {
         }
         if (!pointerDown) return false;
         const FKey& dragButton = rightDrag ? EKeys::RightMouseButton : EKeys::LeftMouseButton;
-        if (game.screen==Screen::Handling) {
-            const auto* track=overlay.buttonAt(pressedAt);
-            if (track && track->action==Action::Adjust) {
+        if (const auto* track=overlay.buttonAt(pressedAt); track && !rightDrag) {
+            if (Music::owns(track->action) && (track->action==Action::MusicVolume || track->contains(pixel)) && pc.IsInputKeyDown(dragButton))
+                game.music.held = track->action;
+            if (track->action==Action::MusicVolume || (game.screen==Screen::Handling && track->action==Action::Adjust)) {
                 if (pixel.x>=0) {
                     const float inset=track->size.y*(6.f/28.f);
                     press(game,overlay,*track,sat((pixel.x-track->p.x-inset)/(track->size.x-2*inset)));
@@ -724,9 +748,9 @@ struct FNightspanRuntime {
         }
         const auto keys = flying ? game.keys.forFlight() : game.keys;
         if (keyMap.from!=keys) keyMap.read(keys);
-        // The rudder and trim keys can also change paint, move a pin or fly the photo camera.
+        // The rudder, afterburner and trim keys can also change paint, move a pin or fly the photo camera.
         if (consume || (entering && driving && game.skipper.active))
-            for (const FKey& key : {EKeys::Q,EKeys::E}) if (pc.IsInputKeyDown(key)) menuKeys.AddUnique(key);
+            for (const FKey& key : {EKeys::Q,EKeys::E,EKeys::V}) if (pc.IsInputKeyDown(key)) menuKeys.AddUnique(key);
         if (!consume) return;
         // Browsing, zooming or confirming must not steer or rotate a jet on entry or resume.
         for (const auto& bound : keyMap.all)
@@ -774,15 +798,13 @@ struct FNightspanRuntime {
 
     void keyChanged(const FInputKeyEventArgs& event) {
         if (!acceptsInput()) return;
-        // An idle Shift in flight should not switch controller prompts to the keyboard.
-        if (game.pilot.active && !game.paused() && (event.Key==EKeys::LeftShift || event.Key==EKeys::RightShift)) return;
         if (event.Event == IE_Pressed) {
             if (event.Key.IsGamepadKey()) {
                 keyboardPress = FKey();
                 game.gamepad = true;
                 if (const auto device = FInputDeviceRegistry::FindDescriptor(event.InputDevice))
                     game.playstation = device->InputDeviceName.ToString().StartsWith(TEXT("PS")); // PS4 or PS5 Wireless Controller.
-            } else if (game.gamepad) keyboardPress = event.Key;
+            } else if (game.gamepad && (game.binding || !keyMap.plays(event.Key, game.place()))) keyboardPress = event.Key;
             if (game.binding) caught = event.Key;
         }
         // A complete click or drag can arrive between two controller ticks.
@@ -802,8 +824,8 @@ struct FNightspanRuntime {
         if (!started || neutral || game.paused() || !event.EventTimestamp ||
             (event.Event != IE_Pressed && event.Event != IE_Released)) return;
         const FKey& k = event.Key;
-        // A quick tap on either rudder, the brake or a boat's trim can fit between two frames.
-        const bool flightButton=game.pilot.active && (k==EKeys::Q || k==EKeys::E || k==EKeys::Gamepad_FaceButton_Bottom ||
+        // A quick tap on either rudder, the afterburner or a boat's trim can fit between two frames.
+        const bool flightButton=game.pilot.active && (k==EKeys::Q || k==EKeys::E || k==EKeys::V || k==EKeys::Gamepad_FaceButton_Bottom ||
                                 k==EKeys::Gamepad_LeftShoulder || k==EKeys::Gamepad_RightShoulder);
         if (flightButton || (game.skipper.active && keyMap.trims(k)) || keyMap.all.ContainsByPredicate([&](const KeyMap::Bound& bound) {
                 return bound.key == k && (bound.places&night::Keys::Road) && KeyMap::held(bound.action) &&
@@ -817,8 +839,50 @@ struct FNightspanRuntime {
         }
     }
 
+    // In a plane or boat Select also is the engine, the brake or the nitro. At rest on the pad
+    // letting go of it at once opens the garage, and holding it does what it does everywhere else.
+    bool tapGarage(const APlayerController& pc, float dt) {
+        using namespace night;
+        if (game.paused() || game.mode()==Mode::Road) {
+            padKey = FKey();
+            return false;
+        }
+        const bool shortcut = keyboardShortcut(pc);
+        keyMap.any(Action::Confirm, Keys::Menu, [&](const FKey& key) {
+            if (!pc.WasInputKeyJustPressed(key) || (shortcut && !key.IsGamepadKey())) return false;
+            // Whoever gives gas already is on the way out.
+            padKey = game.nearbyGarage()>=0 && game.filtered.throttle==0 ? key : FKey();
+            padHeld = 0;
+            return true;
+        });
+        if (!padKey.IsValid()) return false;
+        if (pc.IsInputKeyDown(padKey)) {
+            padHeld += dt;
+            return false;
+        }
+        padKey = FKey();
+        if (padHeld>.25f) return false;
+        game.parkCraft(); // The tap may have moved it a little.
+        game.action(Action::Garage);
+        return true;
+    }
+
+    // The music answers everywhere, whatever else the player does there.
+    void readMusicKeys(const APlayerController& pc) {
+        using namespace night;
+        game.music.turning = 0;
+        if (game.binding || game.nameEntry || game.codeEntry || keyboardShortcut(pc)) return;
+        const int place = game.place();
+        for (const auto& bound : keyMap.all) {
+            if (!Music::owns(bound.action) || !(bound.places&place)) continue;
+            if (pc.WasInputKeyJustPressed(bound.key)) game.action(bound.action);
+            if (pc.IsInputKeyDown(bound.key)) game.music.turning += (bound.action==Action::MusicLouder) - (bound.action==Action::MusicQuieter);
+        }
+    }
+
     void readButtons(APlayerController& pc, float dt) {
         using namespace night;
+        readMusicKeys(pc);
         // Wait for the same controller snapshot that will dispatch the key or click.
         // The name editor uses the actual device to distinguish arrows from the D-pad.
         if (keyboardPress.IsValid() && pc.WasInputKeyJustPressed(keyboardPress)) {
@@ -827,7 +891,7 @@ struct FNightspanRuntime {
         }
         const auto inRoomMenu = [&] { return game.screen==Screen::Room || game.joining() || game.awaiting(); };
         const bool wasRoom = inRoomMenu();
-        if (!bindKey(pc) && !menuInput(pc,dt)) buttons(pc, game, keyMap, overlay, menuKeys);
+        if (!bindKey(pc) && !menuInput(pc,dt) && !tapGarage(pc,dt)) buttons(pc, game, keyMap, overlay, menuKeys);
         // Play together can be reached by shortcut, by a pause row or by accepting an invite.
         // Borrowing the keyboard for that flow leaves the driver's controls in place.
         if (padBeforeMenu && (wasRoom || inRoomMenu())) game.gamepad = true;
@@ -1218,6 +1282,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     const auto OldTraffic = Game.traffic.density;
     const bool OldArrows = Game.friendArrows;
     const bool OldBarricades = Game.race.barricades;
+    const std::pair OldMusic{Game.music.shown,Game.music.started};
     const int OldVibration = Game.vibration.strength;
     const auto OldName = Game.room.mine;
     const auto OldKeys = Game.keys;
@@ -1326,6 +1391,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
             !Game.paused() && (Changed || PausedBeforePhone) && Driver && PlayerInput && AcceptInput)
             State.updateDriveKeys(*Driver, true, Changed);
         if (!State.isAutomated()) State.transmitter.update(Game, Input, PlayerInput && AcceptInput && !State.neutral && !WasPaused, DeltaSeconds);
+        State.spotify.update(Game, AcceptInput, State.isAutomated());
         Game.frame(Step, Input);
         if (State.updateNotice && !Game.paused() && Game.noticeTime <= 0) {
             Game.notify("Update available");
@@ -1380,12 +1446,13 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     const bool volumeChanged=OldTraffic!=Game.traffic.density && !State.isAutomated();
     const bool arrowsChanged=OldArrows!=Game.friendArrows && !State.isAutomated();
     const bool barricadesChanged=OldBarricades!=Game.race.barricades && !Game.race.active && !State.isAutomated();
+    const bool musicChanged=OldMusic!=std::pair{Game.music.shown,Game.music.started} && !State.isAutomated();
     const bool vibrationChanged=OldVibration!=Game.vibration.strength && !State.isAutomated();
     const bool nameChanged=OldName!=Game.room.mine && !State.isAutomated();
     const bool ownChanged=OldOwn!=Game.ownModel && !State.isAutomated();
     const bool craftChanged=(OldLiveries!=Game.liveries || OldCraft!=Game.craftIndex) && !State.isAutomated();
     const bool keysChanged=OldKeys!=Game.keys && !State.isAutomated();
-    if ((OldQuality != Game.quality || OldFinishes != Game.finishes || craftChanged || clockSet || saveTuning || volumeChanged || arrowsChanged || barricadesChanged || vibrationChanged || nameChanged || ownChanged || keysChanged) &&
+    if ((OldQuality != Game.quality || OldFinishes != Game.finishes || craftChanged || clockSet || saveTuning || volumeChanged || arrowsChanged || barricadesChanged || musicChanged || vibrationChanged || nameChanged || ownChanged || keysChanged) &&
         GConfig && !State.isDrivingReplay()) {
         if (saveTuning) {
             GConfig->SetInt(TEXT("Nightspan"),TEXT("HandlingScale"),HandlingScale,GGameUserSettingsIni);
@@ -1400,6 +1467,10 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
             GConfig->SetBool(TEXT("Nightspan"),TEXT("FriendArrows"),Game.friendArrows,GGameUserSettingsIni);
         if (barricadesChanged)
             GConfig->SetBool(TEXT("Nightspan"),TEXT("Barricades"),Game.race.barricades,GGameUserSettingsIni);
+        if (musicChanged) {
+            GConfig->SetBool(TEXT("Nightspan"),TEXT("MusicBar"),Game.music.shown,GGameUserSettingsIni);
+            GConfig->SetBool(TEXT("Nightspan"),TEXT("MusicStarted"),Game.music.started,GGameUserSettingsIni);
+        }
         if (vibrationChanged)
             GConfig->SetInt(TEXT("Nightspan"),TEXT("Vibration"),Game.vibration.strength,GGameUserSettingsIni);
         if (nameChanged)
@@ -1470,9 +1541,9 @@ void ANightspanPawn::DrawInstruments(UCanvas* Target) const {
         return;
     }
     if (Runtime->overlay.width == W && Runtime->overlay.height == H)
-        night::host::drawCanvas(Target, Runtime->overlay, DisplayFont);
+        night::host::drawCanvas(Target, Runtime->overlay, DisplayFont, Runtime->spotify.covers());
     else
-        night::host::drawCanvas(Target, night::drawInterface(Runtime->game, W, H), DisplayFont);
+        night::host::drawCanvas(Target, night::drawInterface(Runtime->game, W, H), DisplayFont, Runtime->spotify.covers());
 }
 
 void ANightspanHUD::DrawHUD() {

@@ -372,7 +372,7 @@ void ride(Vehicle& v,const Vehicle& previous,const City& city,std::span<const st
     // At a stop the left foot goes down, in a slow bump the one on that side.
     const float speed=len(v.velocity),side=std::copysign(1.f,r.foot!=0 ? r.foot : std::abs(r.sway.y)>.03f ? r.sway.y : -1);
     r.foot=side*approach(std::abs(r.foot),speed<(r.foot!=0 ? 1.2f : .5f) || (speed<6 && std::abs(r.sway.y)>.063f),4*dt);
-    if (ours && !v.tumbling && !v.overboard && len(r.blow)*std::sqrt(v.crashScale)>Hold) {
+    if (ours && !v.tumbling && !v.overboard && len(r.blow)*std::sqrt(v.harm(len(r.blow)))>Hold) {
         const V2 blow{dot(nose,r.blow.xy()),cross(nose,r.blow.xy())};
         v.pitchRate-=clamp(.17f*blow.x,-3.5f,3.5f);
         v.rollRate+=std::copysign(.9f,std::abs(blow.y)>1 ? blow.y : v.roll)+clamp(.12f*blow.y,-2.5f,2.5f);

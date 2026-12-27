@@ -27,6 +27,17 @@ template<class T> constexpr T lerp(T a,T b,float f) {return a+(b-a)*f;}
 inline float wrapAngle(float x){return std::remainder(x,Tau);}
 inline float approach(float x,float target,float delta){return x+clamp(target-x,-delta,delta);}
 inline float damp(float x,float target,float rate,float dt){return lerp(x,target,1.f-std::exp(-rate*dt));}
+// Solved, not stepped, so it moves the same at every frame rate. The pace is in radians per second, and a damping of 1 never overshoots.
+struct Spring {
+    float x=0,v=0;
+    void step(float target,float pace,float damping,float dt) {
+        const float gap=x-target, pull=damping*pace, turn=pace*std::sqrt(std::max(0.f,1-damping*damping)), left=std::exp(-pull*dt);
+        const float c=std::cos(turn*dt), s=turn>0 ? std::sin(turn*dt)/turn : dt;
+        x=target+left*(gap*c+(v+pull*gap)*s);
+        v=left*(v*c-(pull*v+pace*pace*gap)*s);
+    }
+    void rest(float at){x=at;v=0;}
+};
 
 struct V2 {
     float x=0, y=0;

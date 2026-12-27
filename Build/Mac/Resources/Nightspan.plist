@@ -6,6 +6,10 @@
     <string>Nightspan</string>
     <key>NSLocalNetworkUsageDescription</key>
     <string>Connect to your phone as a controller and to friends who play on this Wi-Fi network.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Show the song in Spotify and control it from the music bar.</string>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>Let the sound bars move with the song in Spotify. Nothing is recorded or sent.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
 </dict>

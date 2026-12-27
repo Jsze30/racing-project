@@ -6,10 +6,10 @@ namespace night {
 Game::Listing Game::listing(Mode mode,int index) {
     if (mode==Mode::Boat) {
         const Hull& h=Hulls[std::size_t(index)];
-        return {h.name,CraftworkNames[std::size_t(h.kind)],h.original,h.bow+h.stern,2*h.halfBeam,h.top};
+        return {h.name,int(h.kind),h.original,h.bow+h.stern,2*h.halfBeam};
     }
     const auto& a=skyport::airframe(skyport::planeAt(index));
-    return {a.name,a.kind,a.original,a.nose+a.tail,2*a.halfSpan,a.top};
+    return {a.name,int(a.kind),a.original,a.nose+a.tail,2*a.halfSpan};
 }
 
 int Game::craft(Mode mode) const {
@@ -19,7 +19,7 @@ int Game::craft(Mode mode) const {
 }
 
 Mode Game::offers() const {
-    return screen==Screen::Garage ? craftAt(nearbyGarage()) : Mode::Road;
+    return screen==Screen::Garage && !choosing() ? craftAt(nearbyGarage()) : Mode::Road;
 }
 
 void Game::startCraft() {

@@ -145,11 +145,19 @@ struct Airfield {
         Flight plane{},last{};
         bool active=false,grounded=true,stall=false,bankLimited=false;
         float throttle=0,bankRate=0,pitchRate=0,yawRate=0;
-        float brake=0,load=1,outside=0,impact=0;
+        float brake=0,load=1,outside=0,impact=0; // Load is what the crew, the wing and the instruments feel, in g.
+        float lift=1;  // What turns the flight path, in g. A game's tight loop at speed asks for far more than a load limit.
+        V3 stick{};    // Roll, pitch and yaw as far as the hand has moved them.
+        float aloft=0; // Seconds since the wheels left the ground.
+        float parked=0; // Seconds the brake has been held at a standstill, which then backs the plane up. Below zero it is still held from the landing.
+        bool fresh=true; // The gas was let go since the landing, so a held flare is none.
+        bool inReach=false,landing=false; // Lined up with a runway, and brought down onto it for a pilot who lets go.
         Wake wake{};
         static constexpr float Radius=11200,Ceiling=3600,Grace=5;
         static constexpr V2 Center{600,700};
         static float turnBank(const skyport::Airframe& type); // Steepest a full turn holds without a pull.
+        // On the ground the player's plane drives like a car in Taxi, runs up in LineUp, and rolls out in Away.
+        bool taxiing() const {return grounded && plane.stage==Stage::Taxi;}
         bool wrecked(const City& city) const; // Hit something so hard that it burst into flames.
         bool sinking(const City& city) const; // Went into open water, and into nothing else.
         bool beyond() const {return len2(plane.p.xy()-Center)>Radius*Radius || plane.p.z>Ceiling;}

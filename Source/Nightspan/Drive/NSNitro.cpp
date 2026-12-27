@@ -88,18 +88,23 @@ float slipstream(const Game& game,const Vehicle& car) {
 
 // The flame is one stream for as long as the button is held, over crests and jumps too, where it costs nothing.
 // Once the bottle is dry it stays off until there is enough for another long one, or the button is pressed again.
+bool burnBottle(float& charge,float& burn,bool& spent,bool held,float dt,float cost) {
+    spent=held && charge<.35f && (spent || (burn==0 && charge<NitroMinimum));
+    const bool lit=held && !spent;
+    burn=approach(burn,lit ? 1.f : 0.f,dt/(lit ? .12f : .30f));
+    if (cost<=0) return lit;
+    charge=std::max(0.f,charge-burn*cost*dt/NitroSeconds);
+    if (charge==0) spent=held;
+    return lit;
+}
+
 float burnNitro(Vehicle& v,const Spec& s,bool held,float dt,bool grounded) {
     if (v.damage.exploded()) {
         v.burn=0;
         return 0;
     }
-    v.spent=held && v.nitro<.35f && (v.spent || (v.burn==0 && v.nitro<NitroMinimum));
-    const bool lit=held && !v.spent;
-    v.burn=approach(v.burn,lit ? 1.f : 0.f,dt/(lit ? .12f : .30f));
-    if (!grounded) return 0;
-    v.nitro=std::max(0.f,v.nitro-v.burn*dt/NitroSeconds);
-    if (v.nitro==0) v.spent=held;
-    return nitroPush(v,s);
+    burnBottle(v.nitro,v.burn,v.spent,held,dt,grounded ? 1.f : 0.f);
+    return grounded ? nitroPush(v,s) : 0.f;
 }
 
 float nitroPush(const Vehicle& v,const Spec& s) {

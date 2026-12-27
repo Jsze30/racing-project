@@ -24,17 +24,6 @@ Spawn startLine(const City& city,Model model,const Spawn& box) {
     return {road.at(at),heading(road.tangent(at).xy()*travel),box.road};
 }
 
-// The whole race from its start.
-float bestSeconds(const Course& course,const Spec& s,const Handling& handling,float wet) {
-    return raceSeconds(course,s,handling,wet,Race::Perfect,0,leanLimit);
-}
-
-// The share of its best time that a car loses in the bends of a course.
-float bends(const Course& course,const Spec& s,const Handling& handling,float wet) {
-    const auto glued=[](const Spec&,const Handling&,float,float,float) {return 1e4f;};
-    return 1.f-raceSeconds(course,s,handling,wet,Race::Perfect,0,glued)/raceSeconds(course,s,handling,wet);
-}
-
 // The pace at which a driver needs this long. Both as logarithms, where they are close to a straight line.
 template<class F> float paceFor(float seconds,const F& run) {
     struct End {float pace,off;};
@@ -223,7 +212,7 @@ void slideOn(Game& game,Race::Rival& r,float dt) {
 void recoverChaser(Game& game,Race::Rival& r,float dt) {
     Race& race=game.race;
     if (race.ending() || race.elapsed<r.reaction) return;
-    if (r.car.tumbling && !r.car.rider.done(true)) return;
+    if (r.car.spilled()) return;
     const V3 player=game.player.p;
     const bool hunting=race.mode==Race::Mode::Escape,sunk=r.car.overboard;
     // On its side or on the way down from a deck, no driver can do anything any more. Only the body falls, on its springs.
@@ -260,7 +249,7 @@ void recoverRival(Game& game,Race::Rival& r,float dt) {
     if (r.progress.finish>0 || race.ending() || race.elapsed<r.reaction) return;
     if (r.car.overboard || r.car.tumbling) {
         // The water has it for one second, as it has the player. With no room on the road, look again in a moment.
-        const bool wait=r.car.overboard ? r.car.waterTime<1.f : !r.car.rider.done(true);
+        const bool wait=r.car.overboard ? r.car.waterTime<1.f : r.car.spilled();
         r.blocked=wait ? 0.f : r.blocked-dt;
         if (wait || r.blocked>0) return;
         r.blocked=.25f;
@@ -408,6 +397,13 @@ float runOut(const Course& c,V3 p,float distance) {
 
 } // namespace
 
+float Race::par(int skill,int place) {
+    constexpr std::array<float,5> quickest{1.165f,1.11f,1.07f,1.047f,1.036f},spread{.06f,.05f,.04f,.035f,.03f};
+    const auto level=std::size_t(std::max(0,skill));
+    const float back=float(place)/float(Field-2); // The front half stays close together.
+    return quickest[level]+spread[level]*back*back;
+}
+
 void rank(Race& race) {
     const auto& driver=race.player;
     race.place=1;
@@ -466,6 +462,48 @@ bool crossed(const Course& c,const Hit& gate,V3 from,V3 to,float& fraction) {
     return std::abs(aside)<reach(c,gate) && std::abs(delta.z+std::tan(gate.bank)*aside)<3.f;
 }
 
+// Whether all of a car is beside the road and its kerbs.
+bool offRoad(const Course& c,const Hit& axis,const Vehicle& car) {
+    if (speedway::onOval(c,axis)) return !onBanking(axis,car.p);
+    return std::abs(cross(unit(axis.tangent.xy()),(car.p-axis.p).xy()))>axis.halfWidth+.5f*spec(car.model).width;
+}
+
+// Whoever takes a shorter way beside the road, and would gain by it, gets the time back that a good driver needs on the road and a little more.
+// Running wide, spinning off or being pushed off takes longer than that anyway, so it costs nothing extra.
+void watchCuts(Game& game,const Course& c,float dt) {
+    constexpr float Before=1.f,After=1.f,Metres=2.f,Slower=1.06f,Extra=.4f,Least=.3f;
+    Race& race=game.race;
+    auto& cut=race.cut;
+    if (cut.pace.size()<2 || (c.jump && race.player.next==0 && race.player.splits.empty())) return;
+    const float at=std::max(0.f,race.player.distance),now=race.elapsed;
+    const Hit axis=c.at(c.circuit ? std::fmod(at,c.length()) : std::min(at,c.length()));
+    const bool off=offRoad(c,axis,game.player),was=cut.open && cut.inside==0;
+    if (off || was) cut.saved+=at-cut.at-len((game.player.p-game.previous.p).xy());
+    cut.at=at;
+    cut.open|=off;
+    if (!cut.open) {
+        if (now>cut.mark.time+Before) {cut.from=cut.mark;cut.mark={now,at};}
+        return;
+    }
+    cut.inside=off ? 0.f : cut.inside+dt;
+    if (cut.inside<After && race.player.finish<=0 && cut.home<=0) return;
+    // How long a perfect driver takes for the same piece.
+    const auto perfect=[&](float to) {
+        const float laps=to/c.length(),x=(laps-std::floor(laps))*float(cut.pace.size()-1);
+        const auto i=std::min(std::size_t(x),cut.pace.size()-2);
+        return std::floor(laps)*cut.pace.back()+lerp(cut.pace[i],cut.pace[i+1],x-float(i));
+    };
+    const float added=Slower*(perfect(at)-perfect(cut.from.at))+Extra-(now-cut.from.time);
+    if (cut.saved>Metres && added>=Least) {
+        cut.total+=added;
+        game.moment(Moment::Cut,added);
+        race.splitTime=race.splitTime>0 ? .9f*Race::Split : Race::Split;
+    }
+    cut.open=false;
+    cut.inside=cut.saved=0;
+    cut.from=cut.mark={now,at};
+}
+
 // Columns of the starting grid, metres to either side of the middle.
 float gridColumn(const Course& course) {return course.closed() ? 3.5f : 1.46f;}
 
@@ -473,7 +511,7 @@ float gridColumn(const Course& course) {return course.closed() ? 3.5f : 1.46f;}
 
 Model quickest(const Course& course,std::span<const Model> field,const Handling& rules,float wet) {
     return *std::min_element(field.begin(),field.end(),[&](Model a,Model b) {
-        return bestSeconds(course,spec(a),rules,wet)<bestSeconds(course,spec(b),rules,wet);
+        return raceSeconds(course,spec(a),rules,wet)<raceSeconds(course,spec(b),rules,wet);
     });
 }
 
@@ -502,6 +540,7 @@ Race Race::fresh() const {
     next.skill=skill;
     next.ghost.on=ghost.on;
     next.repair=repair;
+    next.own=own;
     next.barricades=barricades;
     next.head=head;
     next.traffic=traffic;
@@ -623,7 +662,7 @@ void Game::startRace(bool intro) {
 // another order. Whoever can be as quick as the level asks gets the front places.
 std::vector<Model> Game::opponents(int course,Model model,int skill) const {
     const auto best=[&](Model car) {return raceSeconds(city->courses[course],spec(car),handling,weather.wet);};
-    const float mine=best(model),lost=bends(city->courses[course],spec(model),handling,weather.wet);
+    const float mine=best(model);
     std::vector<std::pair<float,Model>> all,near,left; // Best time over that of this car.
     for (int j=1;j<ModelCount;++j) {
         const auto other=Model((j+int(model))%ModelCount);
@@ -632,13 +671,13 @@ std::vector<Model> Game::opponents(int course,Model model,int skill) const {
     std::ranges::sort(all,{},[](const auto& entry) {return std::abs(entry.first-1);});
     // A much quicker car could not crawl slowly enough for a beginner, a slower one not keep up. With nobody near, this car races its own kind.
     // On a race track whoever cannot hold the pace never comes back.
-    const float slowest=city->courses[course].closed() ? std::min(1.12f,Race::par(skill,Race::Field-2,mine,lost)) : 1.12f;
+    const float slowest=city->courses[course].closed() ? std::min(1.12f,Race::par(skill,Race::Field-2)) : 1.12f;
     for (const auto& entry:all) if (near.size()<race.rivals.size() && entry.first>.85f && entry.first<slowest) near.push_back(entry);
     while (near.size()<2) near.push_back({1.f,model});
     for (std::size_t i=0;i<race.rivals.size();++i) left.push_back(near[(std::size_t(course)*3+i)%near.size()]);
     std::vector<Model> grid;
     for (int i=0;!left.empty();++i) {
-        auto next=std::ranges::find_if(left,[&](const auto& entry) {return entry.first<=Race::par(skill,i,mine,lost);});
+        auto next=std::ranges::find_if(left,[&](const auto& entry) {return entry.first<=Race::par(skill,i);});
         if (next==left.end()) next=std::ranges::min_element(left);
         grid.push_back(next->second);
         left.erase(next);
@@ -682,7 +721,7 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
         const int seed=std::max(0,race.origin.road)+race.skill;
         // Both sides get the same drivetrain and gearing in a one-on-one.
         rival.finish=rivalFinish(model,finish(),seed);
-        rival.reaction=.08f+.108f*(4-race.skill)+race.headStart()-race.launch();
+        rival.reaction=.08f+.045f*(4-race.skill)+race.headStart()-race.launch();
         const auto grid=chaseGrid();
         race.line=startLine(*city,model,grid[0]);
         setVehicle(model,grid[0]);
@@ -716,8 +755,7 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
     // the body, line, reaction, grid position and skill vary by opponent.
     const Spec mine=race.performance();
     const auto run=[&](float pace,int i) {return raceSeconds(c,mine,rules,weather.wet,pace,place(i));};
-    const auto own=[&](float pace) {return run(pace,Race::Field-1);};
-    const float best=own(Race::Perfect),lost=bends(c,mine,rules,weather.wet);
+    const float best=raceSeconds(c,mine,rules,weather.wet,Race::Perfect,place(Race::Field-1),&race.cut.pace);
     // In a room the host has already chosen.
     const auto entries=race.event || race.skill<=Race::Off ? std::vector<Model>{} : opponents(id,model,race.skill);
     for (int slot=0;slot<int(race.rivals.size());++slot) {
@@ -730,9 +768,7 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
         r.progress.distance=place(i);
         r.reaction=.08f+.05f*(4-race.skill)+.014f*((i*3+id)%8);
         const auto drive=[&](float pace) {return run(pace,i);};
-        // The best never drive worse than at this pace in the player's own car.
-        const float most=race.skill==4 ? own(1.02f*(1-.04f*float(i)/float(Race::Field-2))) : 1e9f;
-        const float time=std::min(best*Race::par(race.skill,i,best,lost),most)-r.reaction;
+        const float time=best*Race::par(race.skill,i)-r.reaction;
         // Near the limit more pace saves hardly any time. Whoever fades from there loses it too late and beats the plan, so only the best may.
         const float fade=clamp(1-drive(race.skill==4 ? Race::Perfect : 1.2f)/time,0.f,Fade);
         r.pace=paceFor(time*(1-fade),drive);
@@ -771,7 +807,7 @@ static void putBack(Game& game,const Spawn& spawn) {
 }
 
 void Game::chaseRecover() {
-    const Spawn local=waypoint(player.p.xy(),player.road);
+    const Spawn local=backOnRoad();
     const float speed=regained(player,20);
     // A viaduct overhead can be closer in plan than the street below it.
     putBack(*this,local.road>=0 && std::abs(local.p.z-player.p.z)<8 ? local : lastRoad);
@@ -880,6 +916,21 @@ void Game::raceRoll(float distance,float speed) {
     rank(race);
 }
 
+// Through the next gate, and maybe home.
+static void arrive(Game& game,const Course& c,float clock) {
+    Race& race=game.race;
+    auto& driver=race.player;
+    game.raceGate(clock);
+    if (++driver.next==int(c.checkpoints.size())) {
+        completeLap(driver,c,clock);
+        race.splitTime=Race::Split;
+    }
+    if (driver.finish<=0) return;
+    rank(race);
+    if (race.event) game.roomFinish(-1,driver.finish);
+    else game.raceRecord();
+}
+
 void Game::raceStep(float dt) {
     if (race.tag()) {
         const int lastFoe=race.foe;
@@ -956,12 +1007,17 @@ void Game::raceStep(float dt) {
             if (p.finish>0 && race.event) roomFinish(int(&r-race.rivals.data()),p.finish);
         }
     }
+    if (race.cut.home>0 && !race.finished() && race.elapsed>=race.cut.home) arrive(*this,c,race.cut.home);
     if (race.finished()) {
         // In a room the others are still racing.
         if (race.event) {
             driver.distance=runOut(c,player.p,driver.distance);
             rank(race);
         }
+        return;
+    }
+    if (race.cut.home>0) { // Over the line, until the added time is up.
+        rank(race);
         return;
     }
     float lapStart=float(driver.splits.size())*length;
@@ -975,13 +1031,14 @@ void Game::raceStep(float dt) {
     const bool pass=eligible && !player.overboard && !player.tumbling && crossed(c,gate,previous.p,player.p,fraction);
     if (pass) {
         const float clock=driver.passed=race.elapsed-(1-fraction)*dt;
-        raceGate(clock);
-        if (++driver.next==int(c.checkpoints.size())) {
-            completeLap(driver,c,clock);
-            race.lapStart=clock;
-            race.splitTime=Race::Split;
-        }
         driver.distance=lapStart+next;
+        const bool lap=driver.next+1==int(c.checkpoints.size()),home=lap && int(driver.splits.size())+1==c.laps;
+        if (home) {
+            race.cut.home=clock;
+            watchCuts(*this,c,dt);
+            race.cut.home=clock+race.cut.total;
+        }
+        if (!home || race.cut.total<=0) arrive(*this,c,clock+race.cut.total);
         race.missedTime=0;
         race.offCourse=false;
     } else {
@@ -994,11 +1051,9 @@ void Game::raceStep(float dt) {
         race.offCourse=race.missedTime>.35f;
         if (!missed) driver.distance=lapStart+std::min(station,next-.001f);
     }
+    if (race.cut.home<=0) watchCuts(*this,c,dt);
     rank(race);
     raceMoments(dt);
-    if (driver.finish<=0) return;
-    if (race.event) roomFinish(-1,driver.finish);
-    else raceRecord();
 }
 
 } // namespace night

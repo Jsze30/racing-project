@@ -126,7 +126,7 @@ std::size_t streetTraffic(Tile& out, const City& city, const Traffic& traffic,
         reach = *first;
     }
     for (const TrafficCar& car : traffic.cars) {
-        if (car.damage.live()) crashDebris({out.mesh},car.chassis(),car.damage,trafficFrame(city,car),car.velocity,car.color,eye,time,detail == 0,daylight);
+        if (car.damage.live()) crashDebris({out.mesh},city,car.chassis(),car.damage,trafficFrame(city,car),car.velocity,car.color,eye,time,detail == 0,daylight);
         if (atLens(car) || placed == cars.size()) continue;
         const V3 delta = car.p-focus;
         const float d2 = len2(delta);
@@ -138,13 +138,14 @@ std::size_t streetTraffic(Tile& out, const City& city, const Traffic& traffic,
         cars[placed++] = {&car,frame};
         if (d2<80.f*80.f && (car.damage.heat>0 || car.damage.exploded())) {
             trafficWreck({out.mesh},city,car,frame,eye,time,detail,daylight);
-            if (Lamp fire=fireLight(car.chassis(),car.damage,frame,time+car.id,true); d2<52.f*52.f && fire.power>0) {
+            if (Lamp fire=fireLight(car.chassis(),car.damage,frame,time+car.id,true); d2<52.f*52.f && fire.power>0 && !car.damage.exploded()) {
                 fire.power*=smooth(52.f,30.f,std::sqrt(d2));
                 out.lights.push_back(fire);
             }
         }
+        if (Lamp flare=fireLight(car.chassis(),car.damage,frame,time,true); car.damage.exploded() && flare.power>0) out.lights.push_back(flare); // Seen from afar.
         if (d2 < 95.f*95.f) // The shade stays on the road when a car lies on its side or roof.
-            contactPatch({out.mesh,car.rolled() ? pose({car.p.xy(),city.tireHeight(car.p,city.sample(car.p,car.road),0)},car.yaw) : frame},city,car.style == 1 ? 4.8f : 4.1f,1.8f);
+            contactPatch({out.mesh,car.rolled() || car.rise!=0 ? pose({car.p.xy(),city.tireHeight(car.p,city.sample(car.p,car.road),0)},car.yaw) : frame},city,car.style == 1 ? 4.8f : 4.1f,1.8f);
         glare({out.mesh},city,car.chassis(),car.damage,frame,eye,car.road,car.braking,1-daylight,wet);
         if (!eligible(delta)) continue;
         auto candidate = std::pair{d2,&car};
@@ -530,7 +531,7 @@ std::size_t movingScene(Tile& out, Mesh& hardware, const City& city, const Sea& 
             s.model!=Model::Gannet && s.model!=Model::Tern)
             exhaust(body,player,time);
         if (!cockpit) nitroJet(out,player,eye,time);
-        crashDebris({out.mesh},s,player.damage,body.frame,player.velocity,paintColor(player.model,finish),eye,time,detail == 0,daylight);
+        crashDebris({out.mesh},city,s,player.damage,body.frame,player.velocity,paintColor(player.model,finish),eye,time,detail == 0,daylight);
         if (const Lamp fire = fireLight(s,player.damage,body.frame,time,false); fire.power>0) out.lights.push_back(fire);
     }
     signalGeometry(out.mesh,city,player.p,time);

@@ -301,6 +301,7 @@ void Transmitter::drive(Game& game, Controls& input, bool focused, float silence
     if (!game.pilot.active || flightBrake()) input.handbrake |= armBrake && down[Handbrake];
     else tapped=false;
     input.lookBack |= available(LookBack) && on[LookBack];
+    input.nitro |= game.pilot.active && available(Nitro) && on[Nitro];
     input.reset |= available(Reset) && amount(Reset)>.6f;
     const auto stick=[&](int axis) {
         const float v=2*now[axis]-1;
@@ -351,7 +352,7 @@ void Transmitter::drive(Game& game, Controls& input, bool focused, float silence
     // A custom binding on that channel takes priority, e.g. a separate brake.
     const int pitch=flightAxes[1];
     // It leans a bike and trims a boat that has left the water.
-    if ((game.skipper.active || spec(game.player.model).bike) && input.pitch==0 && pitch>=0 && pitch<int(now.size()) &&
+    if ((game.skipper.active || spec(game.player.model).bike || game.player.freeMotion()) && input.pitch==0 && pitch>=0 && pitch<int(now.size()) &&
         std::ranges::none_of(layout,[&](const Input& source){return source.index==pitch;}))
         input.pitch=-stick(pitch);
     std::array<float,2> pedals{amount(Gas),amount(Brake)};

@@ -95,7 +95,7 @@ struct Shoulder {
 const std::vector<Shoulder>& shoulders();
 float laneOffset(float s); // Offset of the pit lane's middle line.
 // Dry grip of the ground beside the roads: paving, grass or gravel.
-inline constexpr float TurfGrip=.82f, GravelGrip=.55f;
+inline constexpr float TurfGrip=.48f, GravelGrip=.42f;
 float grip(V2 p,bool* kerb=nullptr); // And whether it is a painted kerb of the circuit.
 
 // Ground for the arena, as stations and offsets. City::landHeight and rise() give its level.

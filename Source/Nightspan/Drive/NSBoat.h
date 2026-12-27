@@ -5,13 +5,13 @@
 // A boat faces +X with +Y to starboard. Its origin lies amidships on its waterline at rest.
 namespace night {
 
-enum class Craftwork : std::uint8_t { Sport, Race, Cruiser, Sail, Work, Patrol, Exotic, Count };
-inline constexpr std::array<std::string_view,std::size_t(Craftwork::Count)> CraftworkNames{
-    "Sport","Race","Cruiser","Sail","Work","Patrol","Exotic"};
+// The classes of the dock's menu, from left to right.
+enum class Craftwork : std::uint8_t { Sport, Race, Yacht, Work, Count };
+inline constexpr std::array<std::string_view,std::size_t(Craftwork::Count)> CraftworkNames{"Sport","Race","Yacht","Work"};
 // How the hull carries its weight at speed.
 enum class Ride : std::uint8_t { Plane, Displace, Foil, Hover };
 enum class Drive : std::uint8_t { Jet, Screw, Outboard, Air, Sail, Ion };
-// In the order of the menu, so the rows of one class stand together.
+// The menu lists each class in this order.
 enum class Vessel : std::uint8_t {
     RXPX, Midge, Zodiac, MasterCraft, Whaler,
     Cigarette, Mystic, Hydroplane, Selkie,

@@ -37,10 +37,72 @@ bool meetsWall(const StuntPark& park,V2 last,V3 now,float ground) {
     return park.rise(now.xy(),nullptr,z)>limit && park.rise(last,nullptr,z)<=limit;
 }
 
+// Springs alone cannot lift a fast car up the foot of a steep ramp in time, and a corner that swings round can cut an
+// edge. Where a wheel or the body has gone in, a slope lifts it out and an upright side pushes it back. Either takes the speed into it.
+void bearOnPark(Vehicle& v,const Spec& s,const StuntPark& park) {
+    const V3 floor{park.center,Shelf},scale=radiiSquared(s);
+    const auto& faces=parkLayout(park).faces;
+    const float half=.5f*s.track,axle=.5f*s.wheelbase,nose=.47f*s.length,side=(s.bike ? .1f : .4f)*s.width;
+    const std::array<V3,10> points{{{axle,half,.085f},{axle,-half,.085f},{-axle,half,.085f},{-axle,-half,.085f},
+        {nose,side,.2f},{nose,-side,.2f},{-nose,side,.2f},{-nose,-side,.2f},{0,side,.2f},{0,-side,.2f}}};
+    for (int pass=0;pass<3;++pass) {
+        bool touched=false;
+        for (const V3& at:points) {
+            const Frame b=v.body();
+            const V3 p=b.point(at)-floor;
+            const V2 arm=(b.point(at)-b.origin).xy();
+            V2 slope;
+            const float z=park.ground(p.xy(),&slope,p.z),deep=z-p.z;
+            if (deep<=.002f) continue;
+            // Where the ground steps up on the way there from the middle of the car, it is no way up.
+            bool step=v.freeMotion();
+            const int parts=std::max(1,int(std::ceil(len(arm)/.3f)));
+            float last=park.ground(b.origin.xy()-park.center,nullptr,p.z);
+            for (int i=1;i<=parts && !step;++i) {
+                const float next=park.ground(b.origin.xy()-park.center+arm*(float(i)/float(parts)),nullptr,p.z);
+                step=next-last>.66f;
+                last=next;
+            }
+            if (step) {
+                const ParkFace* wall=nullptr;
+                float least=1.2f;
+                for (const ParkFace& face:faces) {
+                    const V2 along=unit(face.b-face.a),off=p.xy()-face.a;
+                    const float in=-dot(off,face.normal),on=dot(off,along);
+                    if (in<0 || in>=least || on<-.05f || on>len(face.b-face.a)+.05f || p.z<face.low-.3f || p.z>face.high || dot(arm,face.normal)>0) continue;
+                    wall=&face;
+                    least=in;
+                }
+                if (!wall) continue;
+                v.p+=V3{wall->normal*std::min(least+.002f,.25f),0}; // Eased out, never thrown across in one step.
+                if (const float into=-dot(v.velocity.xy(),wall->normal);into>0) v.velocity+=V3{wall->normal*into,0};
+                touched=true;
+                continue;
+            }
+            const V3 n=unit(V3{-slope,1});
+            const float x=dot(arm,dir(v.yaw)),y=cross(dir(v.yaw),arm);
+            const float share=1/(1+x*x/scale.y+(s.bike ? 0.f : y*y/scale.x)),lift=deep*share;
+            v.heave+=lift;
+            v.pitch+=lift*x/scale.y;
+            if (!s.bike) v.roll-=lift*y/scale.x;
+            const V3 speed{v.velocity.xy()+right(arm)*v.yawRate,v.velocity.z+v.heaveRate+x*v.pitchRate-y*v.rollRate};
+            if (const float into=-dot(speed,n);into>0) {
+                const float blow=into/(1+n.z*n.z*(1/share-1));
+                v.velocity+=V3{n.xy()*blow,0};
+                v.heaveRate+=n.z*blow;
+                v.pitchRate+=n.z*blow*x/scale.y;
+                if (!s.bike) v.rollRate-=n.z*blow*y/scale.x;
+            }
+            touched=true;
+        }
+        if (!touched) return;
+    }
+}
+
 void takeLoad(Vehicle& v,const Spec& s,float closing,float grade=0,float bank=0) {
     v.freeTime=-1;
     v.tumbling=v.netted=false;
-    v.aimedJump=false;
+    v.aimedJump=v.turned=false;
     v.angularMomentum={};
     v.restTime=0;
     v.heaveRate=-std::min(s.bike ? 1.6f : 3.15f,closing*.50f);
@@ -97,6 +159,78 @@ void aimFlight(Vehicle& v,const Spec& s,const Jump& jump,float& vertical) {
     if (std::abs(turn)<.5f) v.yawRate=turn*.52f/(1-std::exp(-.52f*t)); // The spin fades in flight.
 }
 
+// One step of a free turn about the mass center.
+void turnTo(Vehicle& v,const Spec& s,Frame b,V3 omega,float dt) {
+    const V3 center=b.point(cg(s));
+    turnBody(b,omega*dt);
+    b.origin=center-b.vector(cg(s));
+    storeAxes(v,b,omega);
+    if (b.z.z>0 && std::abs(v.pitch)>.5f*Pi) { // The same attitude, said the plain way for the wheels.
+        const V3 angles=frameAngles(b);
+        v.yaw=angles.x;
+        v.pitch=angles.y;
+        v.roll=angles.z;
+    }
+    // Yaw and roll share a part of their axes on a steep nose.
+    const float along=dot(omega,b.x),steep=b.x.z;
+    v.yawRate=(omega.z-steep*along)/std::max(.1f,1-steep*steep);
+    v.rollRate=steep*v.yawRate-along;
+    v.pitchRate=-dot(omega.xy(),right(dir(v.yaw)));
+    v.p={b.origin.xy(),v.p.z};
+    v.heave=b.origin.z-v.p.z;
+}
+
+// In the air the driver turns the body by hand: the pedals tip it, the wheel spins it, and with the handbrake the wheel rolls it.
+// It changes no arc. Hands off, a car that is on its side or its roof comes back onto its wheels by itself, along its path.
+// Reports whether it did anything, because a plain jump needs none of this.
+bool trick(Vehicle& v,const Spec& s,const Controls& controls,V2 travel,V2 slope,float path,float landing,float remaining,float dt) {
+    // A hop over a curb or a crest is over before the hands take hold.
+    const float hold=smooth(.18f,.42f,v.freeTime)*smooth(.3f,1.2f,v.heave);
+    const float lift=controls.pitch*hold,spin=controls.handbrake ? 0.f : controls.rudder*hold,roll=controls.handbrake ? controls.rudder*hold : 0.f;
+    const bool asked=std::max({std::abs(lift),std::abs(spin),std::abs(roll)})>.02f;
+    Frame b=v.body();
+    v.turned|=asked || v.barrel!=0;
+    if (std::abs(roll)>.02f || std::abs(lift)>.02f) v.barrel=0; // Whoever takes over has it.
+    if (v.barrel!=0) {
+        // Once around, and level again a moment before the wheels are down.
+        const float rate=clamp(v.barrel/std::max(.05f,remaining-.2f),-9.f,9.f);
+        V3 omega=spinOf(v);
+        omega+=(cross(b.x,V3{unit(b.x.xy(),dir(v.yaw))*std::cos(path),std::sin(path)})*4.f-b.x*rate-omega)*(1-std::exp(-14.f*dt));
+        const float done=-dot(omega,b.x)*dt;
+        turnTo(v,s,b,omega,dt);
+        v.barrel=(v.barrel-done)*v.barrel>.0004f ? v.barrel-done : 0.f;
+        return true;
+    }
+    if (!v.turned && b.z.z>.35f && std::abs(b.y.z)<.5f) return false;
+    V3 want=b.z*(2.3f*spin)-b.y*(4.f*lift)-b.x*(6.6f*roll),level{};
+    if (!asked) {
+        // The near end goes first, so a car that turned round lands on its wheels backwards.
+        V2 way=len2(travel)>9 ? unit(travel) : unit(b.x.xy(),dir(v.yaw));
+        const float end=dot(way,b.x.xy())<0 ? -1.f : 1.f;
+        way=way*end;
+        level=rotationBetween(b,pose({},heading(way),lerp(end*path,std::atan(dot(way,slope)),landing),-std::atan(cross(way,slope))*landing));
+    } else if (std::abs(roll)>.02f) {
+        level=cross(b.x,V3{unit(b.x.xy())*std::cos(path),std::sin(path)});
+    } else level=b.x*-std::atan2(b.y.z*(b.z.z<0 ? -1.f : 1.f),std::abs(b.z.z));
+    level*=3.2f;
+    want+=level*std::min(1.f,lerp(3.6f,7.f,smooth(.9f,.3f,remaining))/std::max(.01f,len(level)));
+    V3 omega=spinOf(v);
+    omega+=(want-omega)*(1-std::exp(-9.f*dt));
+    turnTo(v,s,b,omega,dt);
+    return true;
+}
+
+// How far a body reaches down to a surface from its origin.
+float underside(const Vehicle& v,const Spec& s,V3 normal) {
+    const Frame b=v.body();
+    float most=0;
+    for (float end:{-1.f,1.f}) for (float side:{-1.f,1.f})
+        for (const V3& at:{V3{.46f*end*s.length,(s.bike ? .2f : .43f)*side*s.width,.12f},V3{.40f*end*s.length,.48f*side*s.width,.46f*s.height},
+                           V3{(s.bike ? .1f : .2f)*end*s.length,(s.bike ? .1f : .36f)*side*s.width,s.height-.04f}})
+            most=std::max(most,-dot(b.vector(at),normal));
+    return most;
+}
+
 void sail(Vehicle& v,const City& city,const Spec& s,const Controls& controls,float dt) {
     const float vertical=v.velocity.z+v.heaveRate;
     const float speed=len(v.velocity.xy());
@@ -144,9 +278,9 @@ void sail(Vehicle& v,const City& city,const Spec& s,const Controls& controls,flo
 
     // Keep the attitude at release. At speed the airflow brings the nose
     // around with the arc. Only start bracing in reach of a landing.
-    const V2 axis=dir(v.yaw);
-    const float slopePitch=std::atan(dot(axis,slope));
-    const float slopeRoll=-std::atan(cross(axis,slope));
+    V2 axis=dir(v.yaw);
+    float slopePitch=std::atan(dot(axis,slope));
+    float slopeRoll=-std::atan(cross(axis,slope));
     // On a drop the datum follows the body. Brace for the lower street
     // before it comes into wheel reach, allowing for the rest of the fall.
     const float closing=climb-vz,clearance=origin.z-floor;
@@ -158,26 +292,36 @@ void sail(Vehicle& v,const City& city,const Spec& s,const Controls& controls,flo
     // Gas lifts the nose and the brake drops it, as spinning and stopping wheels do. A pad has its own axis.
     const float lean=park ? clamp((s.bike ? .5f : .28f)*controls.pitch+.13f*(controls.throttle-controls.brake),-.5f,.5f) : 0.f;
     const float target=lerp(attitude+lean,slopePitch,landing);
-    // The spin of the takeoff runs on before the nose settles into the arc.
-    const float response=(s.bike ? 4.f : lerp(2.5f,5.f,smooth(12.f,82.f,speed)))*(park ? smooth(-.12f,.45f,v.freeTime) : 1.f);
-    const float rate=std::sqrt(gravity/Gravity)*lerp(response,s.bike ? 14.f : 9.f,landing);
-    v.pitchRate+=((target-v.pitch)*rate*rate-1.85f*rate*v.pitchRate)*dt;
-    const float tilt=park ? .16f*controls.steer*(1-landing) : 0.f;
-    v.rollRate+=((slopeRoll*landing+tilt-v.roll)*rate*rate-1.8f*rate*v.rollRate)*dt;
-    v.yawRate*=std::exp(-.52f*dt);
-    if (park && speed>(v.netted ? 1.5f : 5.f)) {
-        // It turns as far as the wheel asks and comes back in line with its path before it lands.
-        float off=wrapAngle(v.yaw-heading(travel));
-        if (v.netted) {
-            // Thrown back by the net it turns all the way round, the way the wheel is held.
-            if (std::abs(off)>2.6f && controls.steer*off>0) off-=std::copysign(Tau,off);
-            v.yawRate+=clamp(8.f*(clamp(-3.f*off,-3.4f,3.4f)-v.yawRate),-16.f,16.f)*dt;
-        } else if (std::abs(off)<1.2f) v.yawRate+=clamp(5.f*(clamp(3.f*(.5f*controls.steer-off),-1.3f,1.3f)-v.yawRate),-7.f,7.f)*dt;
+    if (!trick(v,s,controls,travel,slope,clamp(.80f*path,-.39f,.58f),landing,remaining,dt)) {
+        // The spin of the takeoff runs on before the nose settles into the arc.
+        const float response=(s.bike ? 4.f : lerp(2.5f,5.f,smooth(12.f,82.f,speed)))*(park ? smooth(-.12f,.45f,v.freeTime) : 1.f);
+        const float rate=std::sqrt(gravity/Gravity)*lerp(response,s.bike ? 14.f : 9.f,landing);
+        v.pitchRate+=((target-v.pitch)*rate*rate-1.85f*rate*v.pitchRate)*dt;
+        const float tilt=park ? .16f*controls.steer*(1-landing) : 0.f;
+        v.rollRate+=((slopeRoll*landing+tilt-v.roll)*rate*rate-1.8f*rate*v.rollRate)*dt;
+        v.yawRate*=std::exp(-.52f*dt);
+        if (park && speed>(v.netted ? 1.5f : 5.f)) {
+            // It turns as far as the wheel asks and comes back in line with its path before it lands.
+            float off=wrapAngle(v.yaw-heading(travel));
+            if (v.netted) {
+                // Thrown back by the net it turns all the way round, the way the wheel is held.
+                if (std::abs(off)>2.6f && controls.steer*off>0) off-=std::copysign(Tau,off);
+                v.yawRate+=clamp(8.f*(clamp(-3.f*off,-3.4f,3.4f)-v.yawRate),-16.f,16.f)*dt;
+            } else if (std::abs(off)<1.2f) v.yawRate+=clamp(5.f*(clamp(3.f*(.5f*controls.steer-off),-1.3f,1.3f)-v.yawRate),-7.f,7.f)*dt;
+        }
+        v.pitch+=v.pitchRate*dt;
+        v.roll+=v.rollRate*dt;
+        v.yaw=wrapAngle(v.yaw+v.yawRate*dt);
+    } else {
+        axis=dir(v.yaw);
+        slopePitch=std::atan(dot(axis,slope));
+        slopeRoll=-std::atan(cross(axis,slope));
     }
-    v.pitch+=v.pitchRate*dt;
-    v.roll+=v.rollRate*dt;
-    v.yaw=wrapAngle(v.yaw+v.yawRate*dt);
     if (!supported || closing<=0 || (park && meetsWall(*park,start.xy()-park->center,origin-V3{park->center,Shelf},ground-Shelf))) return;
+    if (const V3 normal=unit(V3{-slope,1});dot(v.body().z,normal)<(s.bike ? .35f : .5f)) { // On its side or its roof nothing carries it.
+        if (v.heave*normal.z<underside(v,s,normal)+.02f) startTumble(v);
+        return;
+    }
     const float reach=.5f*(s.wheelbase*std::abs(std::sin(v.pitch-slopePitch))
                          +s.track*std::abs(std::sin(v.roll-slopeRoll)));
     if (v.heave>reach+(s.bike ? .028f : .065f)) return;
@@ -319,7 +463,7 @@ void tumble(Vehicle& v,const City& city,const Spec& s,float dt) {
         v.strike(arm,unit(-arm,dir(v.yaw)),strongest,.6f*strongest,len(velocity.xy()),.5f);
     }
     if (touch) v.scrapeSpeed=std::max(v.scrapeSpeed,std::min(36.f,len(velocity.xy())));
-    if (!s.bike && touch && b.z.z>.97f && len(omega)<2.1f && v.heave<.21f) {
+    if (!s.bike && touch && b.z.z>.97f && len(omega)<2.1f && v.heave<.21f && v.heaveRate<1.5f) { // Not while a blast lifts it off its wheels.
         // Restore the unique wheels-down representation even after a full
         // somersault where pitch and roll could both be close to pi.
         v.yaw=heading(b.x.xy());
@@ -376,17 +520,28 @@ void storeAxes(Vehicle& v,const Frame& b,V3 omega) {
     v.rollRate=-dot(omega,b.x);
 }
 
-// Onto a track from beside or above. The surface takes the speed into it.
+// Onto a track or the cage, wheels first. The surface takes the speed into it, and the body comes down into line with it.
 static void settle(Vehicle& v,int track,float at,float side,const Frame& on,V3 floor) {
+    const Frame body=v.body();
+    const V3 nose=unit(body.x-on.z*dot(body.x,on.z),on.x);
     v.track=track;
     v.trackAt=at;
     v.trackSide=side;
-    v.trackLean=spec(v.model).bike ? v.roll : 0.f;
+    v.trackLean=spec(v.model).bike ? std::atan2(-dot(body.y,on.z),dot(body.z,on.z)) : 0.f;
+    v.trackTurn=rotationBetween(Frame{{},nose,cross(on.z,nose),on.z}.compose(pose({},0,0,v.trackLean)),body);
+    v.trackGap=clamp(dot(body.origin-floor-on.origin,on.z),0.f,1.f);
     const V3 velocity=v.velocity+Up*v.heaveRate;
-    v.velocity=velocity-on.z*dot(velocity,on.z);
+    const float closing=-dot(velocity,on.z);
+    v.velocity=velocity+on.z*closing;
     v.p=on.origin+floor;
     v.heave=v.heaveRate=0;
+    if (v.freeMotion()) {
+        v.cling=std::max(v.accelDemand,.7f);
+        v.impact=std::max(v.impact,smooth(3,15,closing)*.26f);
+    }
     v.freeTime=-1;
+    v.barrel=0;
+    v.netted=v.turned=v.aimedJump=false;
 }
 
 void beginFlight(Vehicle& v,const Vehicle& previous,const City& city) {
@@ -396,6 +551,11 @@ void beginFlight(Vehicle& v,const Vehicle& previous,const City& city) {
     if (park && std::abs(v.heave)<.35f) {
         // Tracks only take a car at one of their two ends or over an edge that lies on the ground, never from the floor below.
         const V3 floor{park->center,Shelf};
+        // Up the bend at the edge, where that is what carries it.
+        if (V3 up; !park->gate(v.p-floor) && park->bends(v.p-floor) && std::abs(park->net(v.p-floor,up))<.3f && up.z<.95f) {
+            settle(v,Vehicle::Cage,0,0,park->shell(v.p-floor,v.body().x),floor);
+            return;
+        }
         const auto& tracks=parkLayout(*park).tracks;
         for (int i=0;i<int(tracks.size());++i) {
             const ParkTrack& track=tracks[i];
@@ -429,7 +589,8 @@ void beginFlight(Vehicle& v,const Vehicle& previous,const City& city) {
     }
     const auto leave=[&](float datum,float vertical) {
         v.freeTime=v.restTime=0;
-        v.aimedJump=v.netted=false;
+        v.aimedJump=v.netted=v.turned=false;
+        v.barrel=0;
         v.heave+=v.p.z-datum;
         v.p.z=datum;
         v.velocity.z=0;
@@ -438,6 +599,15 @@ void beginFlight(Vehicle& v,const Vehicle& previous,const City& city) {
         v.pitchRate=clamp(v.pitchRate,-spin,spin);
         v.rollRate=clamp(v.rollRate,-.25f,.25f);
         releaseWheels(v);
+        if (park) for (const ParkPiece& piece:parkLayout(*park).pieces) {
+            // Over the edge of a twisted ramp, with the time to come around before the ground.
+            if (piece.twist==0 || dot(v.velocity.xy(),dir(piece.yaw))<4) continue;
+            const V2 q=piece.local(previous.p.xy()-park->center);
+            const auto crest=std::max_element(piece.line.begin(),piece.line.end(),[](const Knot& a,const Knot& b) {return a.z<b.z;});
+            if (q.x<crest->d-3 || q.x>piece.line.back().d || std::abs(q.y)>.5f*piece.width+.5f) continue;
+            const float air=(vertical+std::sqrt(std::max(0.f,vertical*vertical+2*JumpGravity*(v.p.z+v.heave-Shelf))))/JumpGravity;
+            if (air>.66f) v.barrel=std::copysign(Tau,-piece.twist)-v.roll;
+        }
     };
     // Past a lip the ground falls away from the line of the face that led there. Leave along that line,
     // with all of the speed. A slope beyond that points down says nothing about the takeoff.
@@ -525,10 +695,40 @@ void beginFlight(Vehicle& v,const Vehicle& previous,const City& city) {
     }
 }
 
+// Nose, side or roof first into something of a park that the sweeps along the ground do not know. `inward` leads out of it.
+static void slam(Vehicle& v,V3 inward,float closing) {
+    if (closing<1.5f) return;
+    const Spec& s=spec(v.model);
+    const Frame b=v.body();
+    const V3 velocity=v.velocity+Up*v.heaveRate;
+    const V2 in=len2(inward.xy())>.09f ? unit(inward.xy()) : unit(-velocity.xy(),-dir(v.yaw));
+    const V2 nose=dir(v.yaw),side=right(nose);
+    const V2 arm=nose*std::copysign(.5f*s.length*smooth(.1f,.5f,std::abs(dot(nose,in))),-dot(nose,in))
+                +side*std::copysign(.5f*s.width*smooth(.1f,.5f,std::abs(dot(side,in))),-dot(side,in));
+    const float slide=len(velocity+inward*closing);
+    v.impact=std::max(v.impact,smooth(.5f,6.f,closing));
+    v.crashDelta=std::max(v.crashDelta,closing);
+    v.scrapeSpeed=std::max(v.scrapeSpeed,std::min(42.f,slide)*smooth(1.f,6.f,closing));
+    if (v.crashAge>.6f || closing>v.crashSpeed) {
+        v.contactPoint={dot(nose,arm),dot(side,arm)};
+        v.contactNormal={dot(nose,in),dot(side,in)};
+        v.crashAge=0;
+        v.crashSpeed=closing;
+        v.crashSlide=slide;
+    }
+    v.clean=0;
+    v.strike(arm,in,closing,closing,slide,.7f*lerp(s.length,s.width,std::abs(dot(nose,in))));
+    if (!v.freeMotion() || v.tumbling || closing<=11) return;
+    // It turns over the end that struck.
+    startTumble(v);
+    v.angularMomentum+=applyInertia(b,radiiSquared(s),cross(V3{arm,0}-b.z*(.5f*s.height),inward)*std::min(2.f,.05f*closing));
+}
+
 // The nets around and over a park. They give a little, take the speed that points outward and let a car slide on
 // along them and back down. Behind them nothing holds, so a car can only be on the inside or come in by the gate.
 void catchNet(Vehicle& v,V3 previous) {
     if (v.overboard || v.onLoop()) return;
+    if (const StuntPark* park=stuntParkAt(v.p+Up*v.heave)) bearOnPark(v,spec(v.model),*park);
     const V3 origin=v.p+Up*v.heave;
     for (const StuntPark& park:StuntParks) {
         const V3 local=origin-V3{park.center,Shelf},last=previous-V3{park.center,Shelf};
@@ -538,20 +738,22 @@ void catchNet(Vehicle& v,V3 previous) {
             if (!meetsWall(park,last.xy(),now,last.z)) return false;
             v.p.x=previous.x;
             v.p.y=previous.y;
+            const V2 pace=v.velocity.xy();
             v.velocity={v.velocity.xy()*-.2f,v.velocity.z};
             if (v.freeMotion()) {
                 v.p.z=Shelf+park.rise(last.xy(),nullptr,local.z);
                 v.heave=origin.z-v.p.z;
             }
+            if (len2(pace)>1) slam(v,V3{-unit(pace),0},len(pace));
             return true;
         };
         const auto& tracks=parkLayout(park).tracks;
         if (v.freeMotion() && !v.tumbling) for (int i=0;i<int(tracks.size());++i) {
-            // Where a track is still low and nearly level, a car that skipped comes down on it again and not beneath it.
+            // Wheels first through its upper side, a car comes down on a track.
             float s=-1,side=0;
             if (!tracks[i].find(local,s,side,1.6f)) continue;
             const Frame on=tracks[i].at(s,side);
-            if (on.origin.z>2.4f || on.z.z<.75f || dot(local-on.origin,on.z)>0 || dot(last-on.origin,on.z)<=0) continue;
+            if (dot(v.body().z,on.z)<.5f || dot(local-on.origin,on.z)>0 || dot(last-on.origin,on.z)<=0) continue;
             settle(v,i,s,side,on,{park.center,Shelf});
             return;
         }
@@ -567,9 +769,11 @@ void catchNet(Vehicle& v,V3 previous) {
             V3 velocity=v.velocity+Up*v.heaveRate;
             v.p+=V3{push.xy(),0};
             v.heave+=push.z;
-            if (const float away=-dot(velocity,in);away>0) velocity+=in*(1.1f*away);
+            const float away=-dot(velocity,in);
+            if (away>0) velocity+=in*(1.1f*away);
             v.velocity={velocity.xy(),v.velocity.z};
             v.heaveRate=velocity.z-v.velocity.z;
+            if (dot(v.body().z,in)<.5f) slam(v,in,away); // On its wheels it only comes down.
             return;
         }
         V3 back;
@@ -578,14 +782,32 @@ void catchNet(Vehicle& v,V3 previous) {
         if (street || passed || (!park.gate(last) && park.net(last,back)<-1.5f)) continue; // It never was inside.
         const Spec& s=spec(v.model);
         float in=park.net(local,back);
-        if (park.gate(local) && v.freeMotion() && v.heave>.8f) { // The way out is for wheels on the ground.
+        const float gap=local.y+park.center.y-park.entrance.y,depth=park.half.x-local.x;
+        const bool cheek=depth>0 && depth<park.foot && local.z<StuntPark::GateHeight && (park.gate(last) || park.gate(local)) &&
+            local.z<park.foot-std::sqrt(park.foot*park.foot-(park.foot-depth)*(park.foot-depth));
+        if (cheek) { // Beside the way out the bend ends in an upright side.
+            in=StuntPark::EntranceHalfWidth-std::abs(gap);
+            back={0,gap>0 ? -1.f : 1.f,0};
+        } else if (!v.freeMotion()) { // The bend carries wheels that are down.
+            if (in>-1) continue;
+        } else if (!park.gate(local) && local.z<StuntPark::NetWall && park.edge(local.xy())>park.foot*(1-std::sin(RimAngle))) continue; // The solid foot is ground.
+        if (!cheek && park.gate(local) && v.freeMotion() && v.heave>.8f) { // The way out is for wheels on the ground.
             in=park.half.x-local.x;
             back={-1,0,0};
         }
         const Frame body=v.body();
         const float room=.5f*(s.length*std::abs(dot(body.x,back))+s.width*std::abs(dot(body.y,back)))+(back.z<-.1f ? s.height*-back.z : 0.f);
+        if (const float closing=-dot(v.velocity+Up*v.heaveRate,back); v.freeMotion() && !v.tumbling && !v.rider.off() && !cheek && !park.gate(local) &&
+            dot(body.z,back)>(s.bike ? .35f : .5f)) { // Wheels first it lands on a wall and on the roof.
+            if (in<.5f*(s.wheelbase*std::abs(dot(body.x,back))+s.track*std::abs(dot(body.y,back)))+.08f && closing>.3f) {
+                settle(v,Vehicle::Cage,0,0,park.shell(local,body.x),{park.center,Shelf});
+                return;
+            }
+            continue;
+        }
         if (in>=room) continue;
-        const V3 push=back*(room-in);
+        // A car that turns its nose into the wall is eased off it.
+        const V3 push=back*std::min(room-in,std::max(.06f,1.2f*FixedDt*len(v.velocity+Up*v.heaveRate))+std::max(0.f,-in));
         if (stays(local+push)) return; // Beside the gate the net would push it into the rim.
         v.p+=V3{push.xy(),0};
         if (v.freeMotion()) v.heave+=push.z;
@@ -597,6 +819,7 @@ void catchNet(Vehicle& v,V3 previous) {
             v.netted=true;
             v.velocity={velocity.xy(),v.velocity.z};
             v.heaveRate=velocity.z-v.velocity.z;
+            if (dot(v.body().z,back)<.5f) slam(v,back,out);
         }
     }
 }

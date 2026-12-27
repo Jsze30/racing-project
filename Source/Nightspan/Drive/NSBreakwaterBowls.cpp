@@ -6,10 +6,10 @@ namespace night {
 
 void breakwaterLayout(ParkLayout& to,const StuntPark& park) {
     using Lobe=ParkPiece::Lobe;
-    parkRim(to,park,18,1.05f,4);
+    parkRim(to,park);
 
     // The deck over the avenue, with a long slope up to it on both sides. Two kickers on its edge send the fast ones across.
-    const Profile up=climb(StuntPark::Deck,.34f,22);
+    const Profile up=deckRamp();
     for (float side:{-1.f,1.f}) {
         const float yaw=side>0 ? Pi : 0;
         const float foot=side*(park.avenueHalf+up.back().d);
@@ -48,6 +48,10 @@ void breakwaterLayout(ParkLayout& to,const StuntPark& park) {
 
     // Where the big jumps are highest: off the deck, out of the wave and onto the container.
     to.rings={{{0,-41,13},6},{{0,25,13},6},{{86,-77,7},5.5f},{{188,-47,6.6f},4}};
+
+    // Twisted ramps that throw a car once around: to the right along the south wall, to the left beside the deck.
+    to.add(barrelRamp({-180,-88},0,1,0xf0b429));
+    to.add(barrelRamp({48,-56},.5f*Pi,-1,0x2ec4b6));
 
     // Small things between the big ones: rails, kerbs and wedges.
     const auto rail=[&](V2 middle,float yaw,float length,float height) {

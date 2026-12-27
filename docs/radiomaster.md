@@ -55,7 +55,7 @@ Check **AETR** order on the radio’s channel monitor.
 | --- | --- | --- | --- | --- | --- |
 | CH1 | Ail | Right sideways | Steer | Steer or bank into a turn | Steer |
 | CH2 | Ele | Right forward/back | Lean forward/back on bikes | Pitch down/up | Bow down/up in the air |
-| CH3 | Thr | Left up/down | Gas/brake, hold down to reverse | Full thrust at the top, idle at the bottom | Ahead/brake, hold down to go astern |
+| CH3 | Thr | Left up/down | Gas/brake, hold down to reverse | Taxi speed on the ground, thrust in the air, idle at the bottom | Ahead/brake, hold down to go astern |
 | CH4 | Rud | Left sideways | | Yaw left/right | |
 
 On the road and in a boat, center CH3 by hand before driving and after each pause.
@@ -66,15 +66,19 @@ Leave CH2 free of other assignments in Nightspan so it can control bike lean and
 
 Choose a plane at [Hangar 3](../README.md#flying).
 Nightspan reserves CH1 through CH4 for flight without changing your road assignments.
-You start on the pad outside, facing along the runway.
-Lower the left stick fully to take control, then raise it to accelerate straight ahead.
-The position of CH3 sets thrust.
+You start inside the hangar, facing its south door.
+Lower the left stick fully to take control, then raise it a little to roll out like a car, steering with the right stick.
+On the ground, the position of CH3 sets the taxi speed.
+Turn right onto the runway and raise the left stick past the middle for takeoff power.
+From then on, the position of CH3 sets thrust.
 Keep the left stick up and pull back on the **right stick** at takeoff speed to lift off.
 Keep pulling to climb and center the stick to level out.
 Push forward to lower the nose.
+To land, line up with a runway, lower the left stick and center the right one when you see **Let go to land**.
 In the **Harrow** and **Corona**, pull back on the right stick to lift off vertically and raise the left stick to fly ahead.
 
 Hold **SE** to override thrust and apply the wheel brakes on the ground or the airbrake in flight.
+Held at a standstill, it backs the plane up.
 If you remapped **Handbrake**, use its switch on CH5 or higher.
 If you have no brake switch, hold the **Down arrow** on the keyboard.
 Lower the left stick before releasing the brake if you want to stay at idle.

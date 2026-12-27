@@ -776,6 +776,8 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
         v.heaveRate += dot(slope, player.velocity - v.velocity.xy());
         v.velocity = {player.velocity, v.velocity.z};
     }
+    // Whoever flies into a wall this hard has lost the car.
+    if (v.freeMotion() && !v.tumbling && v.crashAge==0 && v.crashSpeed>11) startTumble(v);
     if (v.freeMotion() || v.onLoop()) {
         v.p.z=integratedZ;
         catchNet(v,previous);
@@ -791,46 +793,146 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
     v.velocity.z = groundSpeed;
 }
 
+// How hard an explosion hits something there: 1 beside it, still half at the radius, and beyond that only a gust.
+static float blastForce(const City& city, V3 from, V3 to) {
+    const float far = len(to-from)/Damage::BlastRadius;
+    if (far >= 1.6f) return 0;
+    const float force = lerp(1.f,.5f,smooth(.15f,1.f,far))*smooth(1.6f,1.f,far);
+    return force > .08f && openLine(city,from+Up*1.5f,to+Up*1.5f) ? force : 0;
+}
+
+// What that does to a body with this forward direction. Its top goes over away from the fire.
+struct Toss {
+    Knock knock{};
+    V2 tip{}; // Pitch and roll rates.
+    float rise=0;
+};
+static Toss tossed(V3 from, V3 p, V2 f, V2 half, float mass, float force) {
+    const V2 gap = (p-from).xy(), way = unit(gap,f);
+    const float light = force*clamp(std::sqrt(1500.f/mass),.55f,1.2f);
+    // Never quite square, or a whole queue would only nod.
+    const V2 push = rotate(way,.35f*std::sin(p.x+1.7f*p.y));
+    const float along = dot(f,push), across = cross(f,push);
+    const float edge = std::min(half.x/std::max(.01f,std::abs(dot(f,way))),half.y/std::max(.01f,std::abs(cross(f,way))));
+    const float over = 3.6f*light*std::sqrt(force);
+    return {{way*(10.5f*light),way*-std::min(edge,len(gap)),way,4.5f*light*along*across},{-.45f*over*along,over*across},7.4f*light};
+}
+
+static void throwVehicle(Vehicle& v, V3 from, float force) {
+    const Spec& s = spec(v.model);
+    const bool close = len(v.body().origin-from) <= Damage::BlastRadius;
+    const Toss toss = tossed(from,v.body().origin,dir(v.yaw),{.5f*s.length,.5f*s.width},s.mass,force);
+    takeKnock(v,toss.knock);
+    v.parking = false;
+    v.impact = std::max(v.impact,force);
+    if (!close) return;
+    v.strike(toss.knock.arm,toss.knock.normal,25.f*force,25.f*force,0,.6f*s.width);
+    v.rider.blow += V3{toss.knock.velocity,0}; // It takes the rider along.
+    v.pitchRate += toss.tip.x;
+    v.rollRate += toss.tip.y;
+    v.heaveRate += v.velocity.z+toss.rise;
+    v.velocity.z = 0;
+    startTumble(v);
+}
+
+static void throwCar(TrafficCar& car, const City& city, V3 from, float force, bool ours, float crashScale, float dt) {
+    const Toss toss = tossed(from,car.p,dir(car.yaw),{car.halfLength(),car.halfWidth()},car.mass(),force);
+    if (ours) {
+        SweepBody body;
+        body.end = car.p;
+        body.last = dir(car.yaw);
+        body.velocity = car.velocity.xy()+toss.knock.velocity;
+        body.spin = car.yawRate+toss.knock.spin;
+        if (len(car.p-from) <= Damage::BlastRadius)
+            car.damage.strike(car.chassis(),trafficFrame(city,car),car.velocity,toss.knock.arm,toss.knock.normal,25.f*force,25.f*force,0,car.halfWidth(),crashScale);
+        releaseLane(car,body,city,car.p.z,dt);
+    }
+    // How it turns over is up to every Mac that sees it.
+    car.rock += toss.tip;
+    if (len(car.p-from) <= Damage::BlastRadius) car.rise = std::max(car.rise,0.f)+toss.rise;
+}
+
+static void topple(const City& city, Traffic& traffic, V3 from) {
+    constexpr float reach = Damage::BlastRadius;
+    for (int y = cellCoord(from.y-reach); y <= cellCoord(from.y+reach); ++y) for (int x = cellCoord(from.x-reach); x <= cellCoord(from.x+reach); ++x) {
+        const auto cell = city.cells.find(cellKey(x,y));
+        if (cell == city.cells.end()) continue;
+        for (const Footprint& prop : cell->second.fixtures) {
+            const Breakaway& piece = breakaway(prop.fixture);
+            const V3 gap = prop.base-from;
+            if (piece.mass <= 0 || len2(gap) > reach*reach || traffic.broken.size() >= 200) continue;
+            if (std::ranges::any_of(traffic.broken,[&](const Breakage& hit) { return hit.matches(prop.base); })) continue;
+            const V2 way = unit(gap.xy(),{1,0});
+            const float speed = 16.f*std::min(1.f,std::sqrt(60.f/piece.mass))*blastForce(city,from,prop.base-V3{way*std::min(len(gap.xy()),.5f*len(prop.size)+.3f),0});
+            if (speed >= piece.hold) traffic.broken.push_back({prop,way,speed,0});
+        }
+    }
+}
+
 // All the engines have taken their step before a blast can light a neighbour.
 // That gives every new fire its full ten seconds, in any traffic order.
-static void resolveFires(const City& city, Traffic& traffic, Vehicle& player, Race* grid, bool allowLocalSpread) {
+static void resolveFires(const City& city, Traffic& traffic, Vehicle& player, float dt, Race* grid, bool allowLocalSpread) {
     const bool driving = !player.overboard && (!grid || !grid->active ||
         (!grid->repair && grid->elapsed >= grid->launch() && !grid->finished()));
+    const bool held = grid && grid->active && grid->elapsed < grid->launch(); // On the grid nothing moves before GO.
     const auto current = [&](const TrafficCar& car) {
         return car.id >= 0 && (!traffic.seat || (car.id > 0 && traffic.clock-car.link.time <= Traffic::Forgotten));
     };
-    const auto spread = [&](V3 origin) {
-        if (player.crashScale <= 0) return;
-        const auto ignite = [&](Damage& damage, V3 p, float yaw) {
-            constexpr float radius = 9.f;
-            const V3 delta = origin - p;
-            if (damage.onFire() || damage.exploded()) return;
-            if (len2(delta) <= radius*radius && std::abs(delta.z) <= 3.f && openLine(city,origin+Up*1.5f,p+Up*1.5f))
-                damage.ignite(dot(delta.xy(),dir(yaw)) >= 0 ? 1.f : -1.f);
-        };
-        // Each Mac applies damage only to the vehicles it drives.
-        if (driving) ignite(player.damage,player.p+Up*player.heave,player.yaw);
-        for (auto& car : traffic.cars)
-            if (car.link.driver == traffic.seat && current(car)) ignite(car.damage,car.p,car.yaw);
-    };
     const auto due = [](const Damage& d) { return d.fireTicks == Damage::FireTicks && d.onFire(); };
-    const auto detonate = [&](Vehicle& car, bool allowSpread) {
+    const auto detonate = [&](Vehicle& car) {
         if (!due(car.damage)) return;
-        const Frame body = car.body();
-        car.damage.explode(spec(car.model),body,car.velocity+Up*car.heaveRate);
+        car.damage.explode(spec(car.model),car.body(),car.velocity+Up*car.heaveRate);
         car.rpm = car.burn = car.exhaustPulse = 0;
-        if (allowSpread) spread(body.origin);
     };
-    if (driving) detonate(player,allowLocalSpread);
-    if (grid && !grid->active) for (std::size_t i = 0; i < grid->opponents(); ++i) {
+    std::vector<std::pair<V3,const Damage*>> blasts;
+    const auto collect = [&](Damage& damage, bool counts) {
+        for (auto& burst : damage.bursts)
+            if (std::exchange(burst.fresh,false) && counts) blasts.push_back({{burst.at.xy(),burst.ground},&damage});
+    };
+    if (driving) detonate(player);
+    collect(player.damage,driving && allowLocalSpread);
+    const std::size_t opponents = grid ? grid->opponents() : 0;
+    for (std::size_t i = 0; i < opponents; ++i) {
         auto& rival = grid->rivals[i];
-        if (rival.person() && rival.solid && !rival.car.overboard && !rival.feed.menu && rival.feed.time >= 0)
-            detonate(rival.car,true);
+        const bool counts = !grid->active && rival.person() && rival.solid && !rival.car.overboard && !rival.feed.menu && rival.feed.time >= 0;
+        if (counts) detonate(rival.car);
+        collect(rival.car.damage,counts);
     }
     for (auto& car : traffic.cars) {
-        if (!due(car.damage) || !current(car)) continue;
-        car.damage.explode(car.chassis(),trafficFrame(city,car),car.velocity);
-        spread(car.p);
+        const bool counts = current(car);
+        if (counts && due(car.damage)) car.damage.explode(car.chassis(),trafficFrame(city,car),car.velocity);
+        collect(car.damage,counts);
+    }
+    player.blast *= std::exp(-dt/.3f);
+    // Every Mac throws, dents and lights only the vehicles it drives, and learns from the others what became of theirs.
+    for (const auto& [from,source] : blasts) {
+        player.blast = std::max(player.blast,smooth(90.f,.5f*Damage::BlastRadius,len(player.p-from)));
+        topple(city,traffic,from);
+        const auto ignite = [&, at=from](Damage& damage, V3 p, float yaw) {
+            if (player.crashScale > 0 && len(p-at) <= .55f*Damage::BlastRadius) damage.ignite(dot((at-p).xy(),dir(yaw)) >= 0 ? 1.f : -1.f);
+        };
+        if (!player.overboard && !held && &player.damage != source)
+            if (const V3 p = player.body().origin; const float force = blastForce(city,from,p)) {
+                if (driving) ignite(player.damage,p,player.yaw);
+                throwVehicle(player,from,force);
+            }
+        for (std::size_t i = 0; i < opponents && !held; ++i) {
+            auto& rival = grid->rivals[i];
+            Vehicle& car = rival.car;
+            if (rival.remote() || !rival.here || !rival.solid || car.overboard) continue;
+            const float force = blastForce(city,from,car.body().origin);
+            if (!force) continue;
+            throwVehicle(car,from,force);
+            rival.speed = std::max(0.f,dot(dir(car.yaw),car.velocity.xy()));
+        }
+        for (auto& car : traffic.cars) {
+            if (&car.damage == source || !current(car)) continue;
+            const float force = blastForce(city,from,car.p);
+            if (!force) continue;
+            const bool ours = car.link.driver == traffic.seat;
+            if (ours) ignite(car.damage,car.p,car.yaw);
+            throwCar(car,city,from,force,ours,player.crashScale,dt);
+        }
     }
 }
 
@@ -927,7 +1029,7 @@ void Traffic::resolveContacts(const City& city, Vehicle& player, V3 previous, fl
         car.velocity = {body.velocity, car.velocity.z};
         car.clean = 0;
     }
-    resolveFires(city,*this,player,grid,allowLocalSpread);
+    resolveFires(city,*this,player,dt,grid,allowLocalSpread);
 }
 
 void constrainVehicle(Vehicle& v, const City& city, V3 previous, float dt, std::vector<Breakage>* broken) {

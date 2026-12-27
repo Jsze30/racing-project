@@ -33,19 +33,20 @@ float flameStrength(const Damage& damage) {
 
 // It gutters: seldom steady, never in step with another one.
 Lamp fireLight(const Spec& s, const Damage& damage, const Frame& body, double time, bool traffic) {
-    // The same lamp flares once at the blast, even if the wreck rolls on.
+    // The same lamp flares once at the blast, even if the wreck rolls on, and lights all the ground that it reaches.
     if (damage.exploded()) {
-        for (const auto& b : damage.bursts) if (b.explosion && b.age < .38f) {
-            const float flare = smooth(.38f,.04f,b.age), scale = s.bike ? .72f : 1.f;
-            return {b.at+Up*(1.35f*scale),mixColor(0xff5915,0xffce82,flare),11.f*scale,14500.f*scale*scale*flare*flare};
+        for (const auto& b : damage.bursts) if (b.explosion && b.age < .8f) {
+            const float flare = smooth(.8f,.05f,b.age);
+            return {b.at+Up*2.4f,mixColor(0xff5915,0xffce82,flare),1.25f*Damage::BlastRadius,95000.f*flare*flare*flare};
         }
     }
     const float fire = flameStrength(damage);
     if (!fire) return {.power=0};
     const auto wave = [&](double rate, double phase) { return float(std::sin(time*rate+phase)); };
+    const float fuse = damage.fuse(); // Before it blows, its light grows to where the blast will reach.
     const float flicker = 1+.17f*wave(11.3,0)*wave(3.1,1)+.13f*wave(23.7,2)+.10f*wave(41.9,4)*wave(7.7,3);
-    const V3 at = firebox(s,damage,traffic)+V3{.10f*wave(9.1,1),.14f*wave(12.7,5),.85f+.10f*wave(17.3,2)};
-    return {body.point(at),mixColor(0xff6a1c,0xff9a40,sat(flicker-.5f)),9.5f,3400*fire*flicker*flicker};
+    const V3 at = firebox(s,damage,traffic)+V3{.10f*wave(9.1,1),.14f*wave(12.7,5),.85f+.10f*wave(17.3,2)+.8f*fuse};
+    return {body.point(at),mixColor(0xff6a1c,0xff9a40,sat(flicker-.5f)),lerp(9.5f,1.1f*Damage::BlastRadius,fuse),3400*fire*flicker*flicker*(1+5*fuse)};
 }
 
 // Smoke from a hot engine, then flames out of every gap of the bay with black smoke over them. Everything is thrown out
@@ -57,7 +58,7 @@ void engineFire(Geo g, const City& city, const Spec& s, const Damage& damage, co
     if (!near) return;
     if (traffic && away > 26) high = false;
     const float heat = damage.heat, soot = smooth(.3f,.8f,heat), fire = flameStrength(damage);
-    const float speed = len(motion.xy()), rush = smooth(4.f,32.f,speed), scale = s.bike ? .62f : 1.f;
+    const float speed = len(motion.xy()), rush = smooth(4.f,32.f,speed), fuse = damage.fuse(), scale = (s.bike ? .62f : 1.f)*(1+.55f*fuse);
     const V3 wind{.35f,-1.1f,0};
 
     // What left the car so long ago from there, and how it moves against the car now.
@@ -122,6 +123,18 @@ void engineFire(Geo g, const City& city, const Spec& s, const Damage& damage, co
         const RGB color = cool < .4f ? mixColor(0xffd98c,0xffa23c,cool/.4f) : mixColor(0xffa23c,0xf0480c,(cool-.4f)/.6f);
         Mat mat = torn(color,lerp(15.f,4.2f,cool)*(1+1.1f*daylight),near*fire*smooth(0,.10f,now.share)*smooth(1,.6f,now.share)*lerp(.96f,.72f,rush),1,lerp(.38f,.88f,now.share));
         cloud.push_back({at.p+body.y*sway,(at.velocity+Up*1.2f)*lerp(.07f,.055f,rush),size,mat,{now.rng.value(),now.rng.value()-1.1f*now.age},.34f/size});
+    }
+    // In the last seconds burning bits pop out of it and land, still aflame, as far out as the blast will reach.
+    const int pops = fuse > 0 ? int((high ? 46 : 24)*std::sqrt(fuse)) : 0;
+    for (int i = 0; i < pops; ++i) {
+        Turn now = turn(i,pops,1.9f,0x90b5u);
+        const V2 way = dir(now.rng.range(0,Tau))*(Damage::BlastRadius*std::sqrt(now.rng.range(.06f,1.f)));
+        const float flight = now.rng.range(.7f,1.25f), t = std::min(now.age,flight), fall = base.z-body.origin.z-.08f;
+        const V3 launch{way*(1/flight),.5f*Gravity*flight-fall/flight};
+        const V3 run = now.age < flight ? launch-Up*(Gravity*t) : Up*2.f; // It lies there and burns out.
+        const float size = now.rng.range(.09f,.17f)*smooth(1.9f,1.2f,now.age);
+        if (size > .01f) cloud.push_back({base+launch*t-Up*(.5f*Gravity*t*t)+Up*(.4f*size),run*.03f,size,
+                                          torn(mixColor(0xffa23c,0xf0480c,now.share),12.f*(1+1.1f*daylight),near*sat(2*fuse),1,.5f),{now.rng.value(),now.rng.value()-1.1f*now.age},.34f/size});
     }
     puffs(g,eye,cloud);
 

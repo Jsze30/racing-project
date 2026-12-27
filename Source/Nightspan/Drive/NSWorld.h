@@ -342,11 +342,12 @@ struct StuntPark {
     std::string_view name;
     V2 center,half,entrance;
     int road;
+    float foot=0; // Radius of the bend that leads from the floor up into the wall.
     float avenueHalf=0; // Half width of a street that runs through, under a deck.
     static constexpr float EntranceHalfWidth=13.f;
     static constexpr float Corner=40.f; // Radius of the four corners.
     static constexpr float Deck=6.6f; // Top of the deck over a street.
-    static constexpr float NetWall=24.f,NetVault=26.f; // The net stands straight up to here, then curves in to the roof.
+    static constexpr float NetWall=24.f,NetVault=26.f; // The wall stands straight up to here, then curves in to the roof.
     static constexpr float GateHeight=8.f;
     V2 marker() const {return center;}
     float inset(V2 local) const {
@@ -356,10 +357,14 @@ struct StuntPark {
     bool bridges(V2 local) const {return std::abs(local.x)<avenueHalf && std::abs(local.y)<half.y;}
     // Metres in from the rounded edge, negative outside.
     float edge(V2 local,V2* inward=nullptr) const;
-    // Metres in from the net and the way back in. The gate counts as open.
+    // Metres in from the cage and the way back in, square to it. It rises from the floor in a bend, stands up straight, curves over
+    // and lies flat above the park. The gate counts as open.
     float net(V3 local,V3& inward) const;
+    bool bends(V3 local) const {return local.z>NetWall || edge(local.xy())<foot;} // On the cage and not on the floor.
+    Frame shell(V3 local,V3 along) const; // The place on the cage next to this one. X is the way along, Z leads in.
+    float sill(V2 local,float* grade=nullptr) const; // The floor that the bend starts from. It climbs along X to the deck.
     bool gate(V3 local) const {
-        return local.x>half.x-12 && std::abs(local.y+center.y-entrance.y)<EntranceHalfWidth && local.z<GateHeight;
+        return local.x>half.x-foot && std::abs(local.y+center.y-entrance.y)<EntranceHalfWidth && local.z<GateHeight;
     }
     bool reserves(V2 point,float margin=0) const {
         const V2 d=point-center;
@@ -368,11 +373,12 @@ struct StuntPark {
                 && std::abs(point.y-entrance.y)<=EntranceHalfWidth+margin);
     }
     Spawn start(const City& city) const;
+    float ground(V2 local,V2* slope=nullptr,float z=1e6f) const {return rise(local,slope,z);}
     float rise(V2 local,V2* slope=nullptr,float z=1e6f) const; // Above the shelf, on the deck too. Below a height it finds the floor of a pipe under its mound.
 };
 inline constexpr std::array<StuntPark,2> StuntParks{{
-    {"Breakwater Bowls",{0,1548},{276,112},{300,1542},252,14},
-    {"Kiln Jump Yard",{2640,1690},{232,410},{2900,1661.5f},240}
+    {"Breakwater Bowls",{0,1548},{276,112},{300,1542},252,17,14},
+    {"Kiln Jump Yard",{2640,1690},{232,410},{2900,1661.5f},240,24}
 }};
 inline bool launchRoom(V2 point,float margin) {
     for (const Jump& jump:Jumps) if (jump.needs(point,margin)) return true;

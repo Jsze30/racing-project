@@ -7,6 +7,7 @@
 #include "Engine/Engine.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/Font.h"
+#include "Engine/Texture2D.h"
 #include "Fonts/CompositeFont.h"
 #include "Fonts/FontMeasure.h"
 #include "Fonts/SlateFontInfo.h"
@@ -16,6 +17,7 @@
 #include "HitProxies.h"
 #include "Misc/Paths.h"
 #include "Rendering/SlateRenderer.h"
+#include "TextureResource.h"
 #include "UObject/Package.h"
 
 namespace night::host {
@@ -82,10 +84,12 @@ void drawText(FCanvas& screen, const Draw& item, UFont* font, const FSlateFontMe
     }
 }
 
-void drawShape(FBatchedElements& batch, FHitProxyId hit, const Draw& item) {
-    const FLinearColor color = ink(item);
+void drawShape(FBatchedElements& batch, FHitProxyId hit, const Draw& item, const FTexture* texture) {
+    const bool cover = item.kind == Glyph::Cover;
+    const FLinearColor color = cover ? FLinearColor(1,1,1,sat(item.alpha)) : ink(item);
     auto tintedVertex = [&](V2 p, const FLinearColor& tint) {
-        return batch.AddVertexf(FVector4f(p.x, p.y, 0, 1), FVector2f::ZeroVector, tint, hit);
+        const FVector2f at = cover ? FVector2f((p.x-item.a.x)/item.b.x, (p.y-item.a.y)/item.b.y) : FVector2f::ZeroVector;
+        return batch.AddVertexf(FVector4f(p.x, p.y, 0, 1), at, tint, hit);
     };
     auto vertex = [&](V2 p, float coverage = 1.f) {
         FLinearColor tint = color;
@@ -93,7 +97,7 @@ void drawShape(FBatchedElements& batch, FHitProxyId hit, const Draw& item) {
         return tintedVertex(p, tint);
     };
     auto triangle = [&](int32 a, int32 b, int32 c) {
-        batch.AddTriangle(a, b, c, GWhiteTexture, SE_BLEND_Translucent, FDepthFieldGlowInfo());
+        batch.AddTriangle(a, b, c, texture, SE_BLEND_Translucent, FDepthFieldGlowInfo());
     };
     auto quad = [&](int32 a, int32 b, int32 c, int32 d) {
         triangle(a, b, c);
@@ -101,7 +105,7 @@ void drawShape(FBatchedElements& batch, FHitProxyId hit, const Draw& item) {
     };
     if (item.kind == Glyph::Triangle) {
         triangle(vertex(item.a), vertex(item.b), vertex(item.c));
-    } else if (item.kind == Glyph::Rect || item.kind == Glyph::Glass) {
+    } else if (item.kind == Glyph::Rect || item.kind == Glyph::Glass || cover) {
         const bool glass = item.kind == Glyph::Glass;
         if ((!glass && item.size <= 0) || item.b.x <= 1 || item.b.y <= 1) {
             // Snap shared edges together so adjacent water strips stay seamless.
@@ -169,7 +173,7 @@ void drawShape(FBatchedElements& batch, FHitProxyId hit, const Draw& item) {
 }
 } // namespace
 
-void drawCanvas(UCanvas* target, const Canvas& canvas, UFont* font) {
+void drawCanvas(UCanvas* target, const Canvas& canvas, UFont* font, const std::array<UTexture2D*,2>& covers) {
     if (!target || !target->Canvas || canvas.items.empty()) return;
     FCanvas& screen = *target->Canvas;
     if (!font) font = UEngine::GetMediumFont();
@@ -199,11 +203,17 @@ void drawCanvas(UCanvas* target, const Canvas& canvas, UFont* font) {
             batch = nullptr;
             continue;
         }
+        if (item.kind == Glyph::Cover) {
+            const FTexture* texture = covers[item.color] ? covers[item.color]->GetResource() : nullptr;
+            if (texture) drawShape(*screen.GetBatchedElements(FCanvas::ET_Triangle, nullptr, texture, SE_BLEND_Translucent, FDepthFieldGlowInfo(), false), hit, item, texture);
+            batch = nullptr;
+            continue;
+        }
         if (!batch) {
             batch = screen.GetBatchedElements(FCanvas::ET_Triangle, nullptr, GWhiteTexture,
                                               SE_BLEND_Translucent, FDepthFieldGlowInfo(), false);
         }
-        drawShape(*batch, hit, item);
+        drawShape(*batch, hit, item, GWhiteTexture);
     }
 }
 } // namespace night::host

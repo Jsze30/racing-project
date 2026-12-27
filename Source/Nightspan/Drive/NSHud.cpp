@@ -849,6 +849,7 @@ void remainingRoute(Canvas& c, const Chart& map, const Navigation& nav) {
 }
 
 constexpr V2 MiniMapSize{246,154}, GaugeSize{198,102};
+float gaugeWidth(const Game& game) {return game.pilot.active ? 300.f : game.skipper.active ? 230.f : GaugeSize.x;}
 
 constexpr RGB MiniMapYellow = 0xffda38;
 
@@ -1346,6 +1347,29 @@ void guidance(Canvas& c, const Navigation& nav, V2 at, std::string_view caption,
 
 namespace {
 
+// In the middle between the map and the gauge, or above them when that is too narrow, and at the bottom of the pause menu.
+struct MusicPlace { V2 middle; float width; bool aboveMap; };
+MusicPlace musicPlace(const Canvas& c, const Game& game) {
+    constexpr float least = 300, most = 376;
+    const V2 inset{c.width*.05f,c.height*.05f};
+    const float middle = c.width*.5f;
+    MusicPlace road{{middle,c.height-inset.y-.5f*Music::Height},std::min(most,c.width-2*inset.x),false};
+    if (game.hud) {
+        const V2 map = game.race.active && !game.race.tag() ? V2{raceMapSide(c),raceMapSide(c)} : MiniMapSize;
+        const float left = inset.x+map.x+12, right = c.width-inset.x-gaugeWidth(game)-12;
+        const float centered = 2*std::min(middle-left,right-middle);
+        if (centered >= least) road.width = std::min(most,centered);
+        else if (right-left >= least) road = {{(left+right)*.5f,road.middle.y},std::min(most,right-left),false};
+        else {
+            road.middle.y -= map.y+12;
+            road.aboveMap = true;
+        }
+    }
+    const float dock = game.music.dock.x;
+    const V2 menu{middle,c.height-Music::Margin-.5f*Music::Height};
+    return {lerp(road.middle,menu,dock),lerp(road.width,std::min(most,c.width-124),dock),road.aboveMap};
+}
+
 void drive(Canvas& c, const Game& game) {
     const V2 inset{c.width*.05f,c.height*.05f};
     const bool instruments = game.screen == Screen::Drive && game.hud;
@@ -1362,16 +1386,18 @@ void drive(Canvas& c, const Game& game) {
     if (game.skipper.active && game.screen==Screen::Drive) boatHud(c,game);
     const bool event = game.race.active || (!craft && game.screen==Screen::Drive && (game.nearbyRace()>=0 || game.nearbyGarage()>=0));
     if (event) raceHud(c,game);
+    const auto music = musicPlace(c,game);
+    musicBar(c,game,music.middle,music.width);
     if (game.race.intro() || game.race.finished()) return;
     if (instruments && !craft && !event) guidance(c, game.nav, inset);
     // Between the map and the speedometer, or above them when that is too narrow.
     const float afterMap = inset.x + mapSize.x + 12;
-    const float gauge = game.pilot.active ? 300.f : game.skipper.active ? 230.f : GaugeSize.x;
-    const float available = c.width - inset.x - gauge - 12 - afterMap;
+    const float available = c.width - inset.x - gaugeWidth(game) - 12 - afterMap;
     const auto bottom = [&](float width) {
         const bool aboveMap = instruments && width > available;
         const float x = (c.width-width)*.5f;
-        return V2{instruments && !aboveMap ? std::clamp(x,afterMap,afterMap+available-width) : x, c.height-inset.y-48-(aboveMap ? mapSize.y+12 : 0)};
+        const float overMusic = aboveMap==(instruments && music.aboveMap) ? game.music.lift() : 0;
+        return V2{instruments && !aboveMap ? std::clamp(x,afterMap,afterMap+available-width) : x, c.height-inset.y-48-(aboveMap ? mapSize.y+12 : 0)-overMusic};
     };
     // A race that friends are in stays on offer for a while, and in the Play together menu after that.
     const auto call = game.invitation();
@@ -1388,9 +1414,16 @@ void drive(Canvas& c, const Game& game) {
     if (calling && call && !call->running && !holding && !counting) return;
     const float fromBay = len(game.player.p - garage.p);
     const bool firstDrive = !counting && !calling && instruments && !craft && !game.race.active && inBay && fromBay < 5 && game.noticeTime <= 0;
+    // Someone else's fire, as long as this car stands where it will throw it.
+    float near = 0;
+    if (instruments && !craft && !game.player.overboard && !counting && !calling && game.noticeTime <= 0) {
+        const auto watch = [&](const Damage& other, V3 p) { if (len2(p-game.player.p) < Damage::BlastRadius*Damage::BlastRadius && other.fuse() > 0) near = std::max(near,float(other.fireTicks)); };
+        for (const TrafficCar& car : game.traffic.cars) watch(car.damage,car.p);
+        for (std::size_t i = 0; i < game.race.opponents() && !game.race.active; ++i) if (game.race.rivals[i].here) watch(game.race.rivals[i].car.damage,game.race.rivals[i].car.p);
+    }
     // The last jump, for as long as nothing else needs this line.
     const float landed = float(std::min(60.,game.seconds-game.moments[Moment::Air].time));
-    const bool jump = instruments && !game.pilot.active && !holding && !counting && !calling && game.noticeTime <= 0 && landed < 2;
+    const bool jump = instruments && !game.pilot.active && !holding && !counting && !calling && !near && game.noticeTime <= 0 && landed < 2;
     std::string hint;
     std::string_view message = game.notice;
     if (holding) message = game.pilot.active ? "Reset plane on its pad" : craft ? "Reset boat" : "Reset vehicle";
@@ -1398,6 +1431,9 @@ void drive(Canvas& c, const Game& game) {
         const int left = 1+int((Damage::FireTicks-1-damage.fireTicks)*FixedDt);
         hint = "Explosion in "+std::to_string(left)+" s";
         if (!game.race.active || game.race.repair) hint += "    "+key(Action::Repair)+"  Repair";
+        message = hint;
+    } else if (near) {
+        hint = "Explosion nearby in "+std::to_string(1+int((Damage::FireTicks-1-near)*FixedDt))+" s";
         message = hint;
     } else if (jump) {
         const auto& flown = game.player.flown;
@@ -1427,7 +1463,7 @@ void drive(Canvas& c, const Game& game) {
     } else if (game.noticeTime <= 0 || message.empty()) {
         return;
     }
-    const float alpha = holding || counting ? 1.f : jump ? smooth(0,.12f,landed)*smooth(2,1.7f,landed) : firstDrive ? smooth(5,2,fromBay) :
+    const float alpha = holding || counting || near ? 1.f : jump ? smooth(0,.12f,landed)*smooth(2,1.7f,landed) : firstDrive ? smooth(5,2,fromBay) :
         smooth(0,.25f,game.noticeTime);
     const float maxWidth = firstDrive || jump ? available : c.width*.9f;
     const Typeface face = jump ? Typeface::Display : Typeface::Label;
@@ -1525,8 +1561,8 @@ void classArrows(Canvas& c,const Game& game,V2 row,float width,float side) {
 }
 
 void garageHeader(Canvas& c,const Game& game,V2 title,float width) {
-    const Mode here=Game::craftAt(game.nearbyGarage()),offer=game.offers();
-    menuTitle(c,title,here!=Mode::Road ? GaragePads[Game::homePad(here)].name : "Garage");
+    const Mode offer=game.offers();
+    menuTitle(c,title,offer!=Mode::Road ? GaragePads[Game::homePad(offer)].name : "Garage");
     const V2 at=title+V2{0,42};
     const Model model=Model(game.selection);
     const std::pair<Action,std::string_view> tabs[]{
@@ -1535,10 +1571,17 @@ void garageHeader(Canvas& c,const Game& game,V2 title,float width) {
     const int count=offer!=Mode::Road ? 3 : 2;
     const int current=game.craftMenu()!=Mode::Road ? 2 : spec(model).bike ? 1 : 0;
     const float tabWidth=width/count;
+    // With the vehicle given, the other tabs and classes only show where it stands.
+    const bool given=game.choosing() && game.page().given();
+    const auto fade=[&](std::size_t button,std::size_t item) {
+        for (;button<c.buttons.size();++button) c.buttons[button].off=true;
+        for (;item<c.items.size();++item) c.items[item].alpha*=.45f;
+    };
     for (int i=0;i<count;++i) {
         const auto [command,label]=tabs[i];
         const V2 pos=at+V2{tabWidth*i,0};
         const bool active=i==current;
+        const auto button=c.buttons.size(),item=c.items.size();
         c.buttons.push_back({pos,{tabWidth,35},command,-1});
         c.describe(label);
         if (active) c.note=label;
@@ -1556,29 +1599,33 @@ void garageHeader(Canvas& c,const Game& game,V2 title,float width) {
             keyMark(c,badge+V2{badgeWidth*.5f,11},key,14,color);
         }
         c.rect(pos+V2{0,33},{tabWidth,2},active ? Cyan : Paper,active ? 1.f : hover ? .55f : .16f);
+        if (given && !active) fade(button,item);
     }
     const V2 row=at+V2{0,45};
     constexpr float side=50;
-    if (const Mode craft=game.craftMenu(); craft!=Mode::Road) {
-        const auto kind=Game::listing(craft,game.craftIndex[int(craft)]).kind;
-        c.note+=" / ";
-        c.note+=kind;
-        c.text(row+V2{width*.5f,6},kind,19,Cyan,Align::Center,1,Typeface::Emphasis);
-        classArrows(c,game,row,width,side);
-        return;
-    }
-    const int grade=game.garageClass(model);
+    const auto classes=game.garageClasses();
+    const int grade=game.garageClass(game.garagePick());
     c.note+=" / ";
-    c.note+=GarageClasses[grade];
-    const float span=(width-2*side)/GarageClasses.size();
-    for (int i=0;i<int(GarageClasses.size());++i) {
-        const V2 p=row+V2{side+span*i,0};
+    c.note+=classes[grade];
+    const bool words=game.craftMenu()!=Mode::Road; // A word takes the room it needs, letters share it evenly.
+    const float letter=words ? 17 : 19;
+    const auto wide=[&](std::string_view name) {return words ? textWidth(name,letter,Typeface::Emphasis) : 0.f;};
+    float spare=width-2*side;
+    for (const auto name:classes) spare-=wide(name);
+    V2 p=row+V2{side,0};
+    for (int i=0;i<int(classes.size());++i) {
+        const float span=wide(classes[i])+spare/classes.size();
+        const auto button=c.buttons.size(),item=c.items.size();
         c.buttons.push_back({p,{span,34},Action::SetClass,i});
         const bool hover=c.buttons.back().contains(c.pointer);
         if (i==grade || hover) c.rect(p+V2{3,0},{span-6,34},i==grade ? Cyan : Paper,i==grade ? 1.f : .13f,8);
-        c.text(p+V2{span*.5f,6},GarageClasses.substr(i,1),19,i==grade ? Ink : Paper,Align::Center,1,Typeface::Emphasis);
+        c.text(p+V2{span*.5f,words ? 7.f : 6.f},classes[i],letter,i==grade ? Ink : Paper,Align::Center,1,Typeface::Emphasis);
+        if (given && i!=grade) fade(button,item);
+        p.x+=span;
     }
+    const auto button=c.buttons.size(),item=c.items.size();
     classArrows(c,game,row,width,side);
+    if (given) fade(button,item);
 }
 
 void garage(Canvas& c, const Game& game) {
@@ -1590,29 +1637,24 @@ void garage(Canvas& c, const Game& game) {
     c.glass(origin,size,23,.68f);
     const Mode craft=game.craftMenu();
     const bool crafts=craft!=Mode::Road;
-    const int selected=crafts ? game.craftIndex[int(craft)] : game.selection;
+    const int selected=game.garagePick();
     garageHeader(c,game,p,width);
-    std::array<int,ModelCount> models{};
+    std::array<int,std::max(ModelCount,Game::MostCraft)> shown{};
     int count=0,position=0;
-    if (crafts) {
-        count=Game::craftCount(craft);
-        position=selected;
-    } else {
-        for (int i=0;i<ModelCount;++i) {
-            if (!game.garageIncludes(spec(Model(i)))) continue;
-            if (i==selected) position=count;
-            models[count++]=i;
-        }
+    for (int i=0;i<game.garageRows();++i) {
+        if (!game.garageIncludes(i)) continue;
+        if (i==selected) position=count;
+        shown[count++]=i;
     }
-    const float listHeight=crafts ? 252 : 296; // Planes and boats have more to say below the list.
-    const int rows=std::min(count,crafts ? 7 : 8);
+    constexpr float listHeight=296;
+    const int rows=std::min(count,8);
     const int first=std::clamp(position-(rows-1)/2,0,count-rows);
-    const float step=listHeight/rows;
+    const float step=listHeight/(crafts ? 8 : rows); // The classes of planes and boats differ in size.
     const V2 list=p+V2{0,151};
     c.text(list+V2{0,-23},(game.gamepad ? "D-pad up/down" : pairOf(game,Action::Prev,Action::Next))+"   Browse",15,Silver);
     c.text(list+V2{width,-25},std::to_string(position+1)+" / "+std::to_string(count),17,Silver,Align::Right,1,Typeface::Display);
     for (int row=0;row<count;++row) {
-        const int i=crafts ? row : models[row];
+        const int i=shown[row];
         std::string_view name;
         bool original,active=false;
         if (crafts) {
@@ -1624,7 +1666,7 @@ void garage(Canvas& c, const Game& game) {
             const Spec& entry=spec(Model(i));
             name=entry.name;
             original=!entry.real;
-            active=entry.model==game.player.model;
+            active=entry.model==game.garageModel();
         }
         if (row<first || row>=first+rows) c.offer(Action::Select,i,name);
         else {
@@ -1644,33 +1686,17 @@ void garage(Canvas& c, const Game& game) {
 
     const V2 info=p+V2{0,407};
     c.rect(list+V2{0,listHeight+5},{width,1},Paper,.17f);
+    std::array<std::string,2> facts;
     if (crafts) {
         const auto entry=Game::listing(craft,selected);
-        c.text(info+V2{0,8},entry.original ? "Nightspan" : "Real",17,Paper,Align::Left,1,Typeface::Emphasis);
-        const auto dimensions=distanceLabel(entry.length)+" long    "+distanceLabel(entry.width)+(craft==Mode::Boat ? " wide" : " span");
-        c.text(info+V2{width,8},dimensions,17,Silver,Align::Right);
-        const auto stat=[&](float x,Align align,std::string_view label,std::string_view value) {
-            c.text(info+V2{x,34},label,15,Silver,align);
-            c.text(info+V2{x,52},value,19,Paper,align,1,Typeface::Display);
-        };
-        const auto speed=[](float value) {return whole(value*3600/MetersPerMile)+" mph";};
-        stat(0,Align::Left,"Top speed",speed(entry.top));
-        if (craft==Mode::Boat) {
-            const Hull& h=Hulls[std::size_t(selected)];
-            const int tenths=int(std::lround(10*h.thrust/Gravity));
-            stat(width*.5f,Align::Center,"Acceleration",std::to_string(tenths/10)+"."+std::to_string(tenths%10)+" g");
-            stat(width,Align::Right,"Weight",h.mass<20000 ? whole(h.mass/.45359237f)+" lb" : whole(h.mass/907.18474f)+" tons");
-        } else {
-            const auto& frame=skyport::airframe(game.planeChoice());
-            stat(width*.5f,Align::Center,"Takeoff",frame.hover ? std::string("Vertical") : speed(frame.rotate));
-            stat(width,Align::Right,"Roll rate",whole(frame.rollRate)+" deg/s");
-        }
+        facts={distanceLabel(entry.length)+" long",distanceLabel(entry.width)+(craft==Mode::Boat ? " wide" : " span")};
     } else {
         const Spec& car=spec(Model(selected));
         constexpr float KilogramsPerPound=.45359237f;
-        c.text(info+V2{0,57},whole(car.mass/KilogramsPerPound)+" lb",20,Paper,Align::Left,1,Typeface::Display);
-        c.text(info+V2{width,57},whole(car.redline)+" rpm",20,Paper,Align::Right,1,Typeface::Display);
+        facts={whole(car.mass/KilogramsPerPound)+" lb",whole(car.redline)+" rpm"};
     }
+    c.text(info+V2{0,57},facts[0],20,Paper,Align::Left,1,Typeface::Display);
+    c.text(info+V2{width,57},facts[1],20,Paper,Align::Right,1,Typeface::Display);
     const V2 paint=info+V2{0,89};
     c.button(paint,{35,36},Action::Left);
     c.button(paint+V2{width-35,0},{35,36},Action::Right);
@@ -1694,8 +1720,9 @@ void garage(Canvas& c, const Game& game) {
     }
     c.text(info+V2{0,137},game.gamepad ? "Right stick   Orbit" : "Drag to orbit",15,Silver);
     c.text(info+V2{width,137},game.gamepad ? pairOf(game,Action::ZoomOut,Action::ZoomIn)+"   Zoom" : "Scroll to zoom",15,Silver,Align::Right);
-    menuFooter(c,game,info+V2{0,166},width,craft==Mode::Plane ? "Fly" : crafts ? "Launch" : "Drive");
-    if (!crafts) abilities(c,game,Model(selected));
+    menuFooter(c,game,info+V2{0,166},width,craft==Mode::Plane ? "Fly" : crafts ? "Launch" : game.choosing() ? "Choose" : "Drive");
+    if (crafts) abilities(c,game,craft,selected);
+    else abilities(c,game,Model(selected));
     if (game.room.together()) menuNotice(c,game,origin,size);
 }
 
@@ -1894,6 +1921,7 @@ void pauseMenu(Canvas& c, const Game& game) {
         {"Look around",pad ? "Right stick" : "Mouse"}, {"Rear view","Hold "+key(Action::LookBack)},
         {"Photo / capture",key(Action::Photo)+" / "+std::string(game.key(Action::Confirm))}, {"Garage",key(Action::Garage)},
         {"City atlas",key(Action::Atlas)}, {"Routes",key(Action::Routes,"Set in city atlas")}, {"Instruments",key(Action::Hud)},
+        {"Music bar",key(Action::MusicBar)},
         {"Friend arrows",key(Action::FriendArrows,"Play together menu")},
         {"Time & weather",key(Action::Time)}, {"Repair",key(Action::Repair)}, {"Recover",key(Action::Reset)+"  1 s"}
     };
@@ -1904,15 +1932,12 @@ void pauseMenu(Canvas& c, const Game& game) {
         if (phone) return std::string(onPhone);
         return input;
     };
-    const bool atHangar=game.pilot.active && game.nearbyGarage()==HangarPad;
-    // After taxiing back, a fresh Select opens the garage instead of powering or braking the jet.
-    const auto entry=atHangar && !game.departing ?
-        game.keys.forFlight().name(Action::Confirm,pad ? Keys::Gamepad : Keys::Keyboard,Keys::Menu,game.playstation) : std::string_view{};
-    const auto bottom=padKey("Gamepad_FaceButton_Bottom");
-    const auto padBrake=entry==bottom ? brake : entry==brake ? bottom : brake+" / "+bottom;
+    const bool atHangar=game.pilot.active && game.nearbyGarage()==HangarPad, atDock=game.skipper.active && game.nearbyGarage()==DockPad;
     const Binding flight[]{
-        {"Thrust",flightKey(entry==gas ? "Select Fly in Garage" : "Hold "+gas,"Left stick up / down","Hold Gas")},
-        {"Brake",flightKey(pad ? padBrake : brake+" arrow",flightRadioBrake(game),"Brake")},
+        {"Taxi / back up",flightKey(pad ? gas+" / "+brake : key(Action::Nitro)+" / "+key(Action::Handbrake),"Left stick up / "+flightRadioBrake(game),"Gas / Brake")},
+        {"Takeoff / thrust",flightKey("Hold "+gas,"Left stick up / down","Nose up / Gas")},
+        {"Afterburner",flightKey(pad ? "Hold "+padKey("Gamepad_FaceButton_Bottom") : "Hold V",game.transmitter.automatic ? "SD" : "Nitro switch","V on keyboard")},
+        {"Airbrake",flightKey(brake,flightRadioBrake(game),"Brake")},
         {"Steer / roll",flightKey(pad ? "Left stick left / right" : key(Action::Left)+" / "+key(Action::Right),
                                   "Right stick left / right","Tilt or slide")},
         {"Pitch up / down",flightKey(pad ? "Left stick back / forward" : key(Action::Nitro)+" / "+key(Action::Handbrake),
@@ -1922,9 +1947,9 @@ void pauseMenu(Canvas& c, const Game& game) {
         {"Camera",phone ? "View" : key(Action::Camera)},{"Look around",pad ? "Right stick" : "Mouse"},
         {"Rear view",phone ? "Hold View" : "Hold "+key(Action::LookBack)},
         {"Photo / capture",key(Action::Photo)+" / "+std::string(game.key(Action::Confirm))},
-        {atHangar ? "Garage" : "Find Hangar 3",key(Action::Garage)},
-        {"City atlas",key(Action::Atlas)},{"Instruments",key(Action::Hud)},
-        {"Time & weather",key(Action::Time)},{"Reset plane on its pad",phone ? "Hold to reset" : key(Action::Reset)+"  1 s"}
+        {atHangar ? "Garage" : "Find Hangar 3",atHangar ? garageTap(game) : key(Action::Garage)},
+        {"City atlas",key(Action::Atlas)},{"Instruments",key(Action::Hud)},{"Music bar",key(Action::MusicBar)},
+        {"Time & weather",key(Action::Time)},{"Back to the runway",phone ? "Hold to reset" : key(Action::Reset)+"  1 s"}
     };
     const Binding water[]{
         {"Ahead / astern",flightKey(gas+" / "+brake,"Left stick up / down","Gas / Brake")},
@@ -1935,8 +1960,8 @@ void pauseMenu(Canvas& c, const Game& game) {
         {"Camera",phone ? "View" : key(Action::Camera)}, {"Look around",pad ? "Right stick" : "Mouse"},
         {"Rear view",flightKey("Hold "+key(Action::LookBack),game.transmitter.automatic ? "Channel 7" : "Rear view switch","Hold View")},
         {"Photo / capture",key(Action::Photo)+" / "+std::string(game.key(Action::Confirm))},
-        {game.nearbyGarage()==DockPad ? "Garage" : "Find the dock",key(Action::Garage)},
-        {"City atlas",key(Action::Atlas)}, {"Instruments",key(Action::Hud)},
+        {atDock ? "Garage" : "Find the dock",atDock ? garageTap(game) : key(Action::Garage)},
+        {"City atlas",key(Action::Atlas)}, {"Instruments",key(Action::Hud)}, {"Music bar",key(Action::MusicBar)},
         {"Time & weather",key(Action::Time)}, {"Back to clear water",phone ? "Hold to reset" : key(Action::Reset)+"  1 s"}
     };
     const auto bindings = game.pilot.active ? std::span<const Binding>(flight) : game.skipper.active ? std::span<const Binding>(water) : std::span<const Binding>(road);
@@ -1944,7 +1969,7 @@ void pauseMenu(Canvas& c, const Game& game) {
     const float step = (footer+19-header-row*.5f-2*groupGap)/(std::size(bindings)-1);
     y = p.y+header+row*.5f;
     for (int i = 0; i < int(std::size(bindings)); ++i) {
-        if (i == 5 || i == 9) y += groupGap;
+        if (const int place = i-2*game.pilot.active; place == 5 || place == 9) y += groupGap;
         const auto& [action,input] = bindings[i];
         const float height = std::clamp((edge-controls-14)/(textWidth(action,1)+textWidth(input,1)),14.f,17.f);
         const float top = y-height*.54f;
@@ -2933,15 +2958,18 @@ Canvas drawInterface(const Game& game, float width, float height) {
     if (width <= 0 || height <= 0) return c;
     streetSpots(game.city); // Found while the game starts, so the first look at the map does not wait.
 
-    // Author at a 720-unit short side. Stack the atlas below its map in portrait.
+    // Author at a 720-unit short side. Stack the atlas below its map in portrait. The pause menu leaves room for the music bar.
     const bool atlasScreen = game.screen == Screen::Atlas || game.screen == Screen::Routes;
     const bool stacked = atlasScreen && width/height < 1.25f;
-    float scale = stacked ? std::min(width/680, height/1000) : std::min(width,height)/720;
+    const bool pause = game.screen == Screen::Pause;
+    const float whole = std::min(width,height)/720, room = pause ? whole*game.music.room() : 0.f;
+    float scale = stacked ? std::min(width/680, height/1000) : std::min(width,height-room)/720;
     if (game.screen == Screen::Handling)
         scale = std::max(scale,std::min({1.f,width/(HandlingSize.x+44),height/(HandlingSize.y+44)}));
     c.width /= scale;
-    c.height /= scale;
-    if (!game.gamepad) c.pointer = {game.pointer.x*c.width,game.pointer.y*c.height};
+    c.height = (height-room)/scale;
+    const V2 pointer{game.pointer.x*width,game.pointer.y*height};
+    if (!game.gamepad) c.pointer = pointer/scale;
     const auto parcels = game.screen == Screen::Atlas ? game.city->lots.size() : 0;
     c.items.reserve(atlasScreen ? 3072+parcels : game.screen == Screen::Drive && game.hud ? 1536 : 128);
     switch (game.screen) {
@@ -2955,7 +2983,7 @@ Canvas drawInterface(const Game& game, float width, float height) {
             break;
         case Screen::Drive:
             drive(c,game);
-            if (game.hud) {friendTags(c,game);rivalMark(c,game);}
+            if (game.hud || (game.race.active && game.race.mode==Race::Mode::Escape)) friendTags(c,game); // The warning of a hunter stays.
             if (game.mode()==Mode::Road && (!game.race.active || game.race.repair)) c.offer(Action::Repair,-1,"Repair");
             c.offer(Action::Camera,-1,"View");
             break;
@@ -2977,21 +3005,42 @@ Canvas drawInterface(const Game& game, float width, float height) {
             invitation(c,game,c.mapOrigin+V2{(c.mapSize.x-invitationWidth(game))*.5f,c.mapSize.y-60},48,.95f);
             break;
     }
+    const auto enlarge = [](Canvas& canvas, float by) {
+        for (auto& button : canvas.buttons) {
+            button.p *= by;
+            button.size *= by;
+        }
+        for (Draw& item : canvas.items) {
+            item.a *= by;
+            item.b *= by;
+            item.c *= by;
+            if (item.kind != Glyph::Triangle) item.size *= by;
+        }
+    };
+    enlarge(c,scale);
     c.width = width;
     c.height = height;
     c.pointer *= scale;
     c.mapOrigin *= scale;
     c.mapSize *= scale;
     c.mapScale *= scale;
-    for (auto& button : c.buttons) {
-        button.p *= scale;
-        button.size *= scale;
-    }
-    for (Draw& item : c.items) {
-        item.a *= scale;
-        item.b *= scale;
-        item.c *= scale;
-        if (item.kind != Glyph::Triangle) item.size *= scale;
+    if (game.paused() && game.screen != Screen::Photo && game.music.phase != Music::None) {
+        Canvas below{width/whole,height/whole,{}};
+        if (!game.gamepad) below.pointer = pointer/whole;
+        const auto music = musicPlace(below,game);
+        musicBar(below,game,music.middle,music.width);
+        if (pause) { // On any other page it is only on its way out.
+            // In the corner, clear of the panel's margin, and in line with the bar.
+            const float corner = clamp(.04f*below.width-34,6,Music::Margin), side = 32;
+            const float y = lerp(corner+.5f*side,Music::Margin+.5f*Music::Height,sat(game.music.grow.x));
+            musicButton(below,game,{below.width-corner-side,below.height-y-.5f*side},{side,side});
+        }
+        enlarge(below,whole);
+        c.items.insert(c.items.end(),std::make_move_iterator(below.items.begin()),std::make_move_iterator(below.items.end()));
+        if (pause) {
+            c.buttons.insert(c.buttons.end(),below.buttons.begin(),below.buttons.end());
+            c.overMusic = below.overMusic;
+        }
     }
     return c;
 }

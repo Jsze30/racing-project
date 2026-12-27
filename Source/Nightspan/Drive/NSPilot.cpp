@@ -5,6 +5,9 @@ namespace {
 using Pilot=Airfield::Pilot;
 constexpr float PitchThreshold=.12f;
 constexpr float TaxiSpeed=18.f,RolloutSpeed=36.f;
+constexpr float TaxiTop=24.f; // As fast as it drives without takeoff power.
+constexpr float Cruise=.4f,Dry=.9f; // Power a plane holds by itself in the air, and all of it without the afterburner.
+constexpr float ApproachPace=1.3f; // Of the takeoff speed. The airbrake alone never slows a plane below it.
 constexpr float NudgeSpeed=14.f; // Slower than this, running into something only pushes a plane back.
 
 using skyport::Airframe;
@@ -26,9 +29,15 @@ Footing footing(const Game& game,V2 p) {
 
 bool propeller(const Airframe& type) {return type.engine==Engine::Piston || type.engine==Engine::Turboprop;}
 
-// Acceleration at full power. A propeller pulls hardest when slow and both end at the same level speed.
+// Acceleration at full power. Every engine shoves hard until well past half of the level speed, a propeller hardest when slow.
 float thrustAt(const Airframe& type,float speed) {
-    return type.thrust*(propeller(type) ? 1.25f-.25f*sat(speed/type.top) : 1.f);
+    const float pace=speed/type.top;
+    return type.thrust*(propeller(type) ? 1.25f-.25f*sat(pace) : 1.f)*lerp(1.65f,1.f,smooth(.25f,.95f,pace));
+}
+
+// What the engine gives of that. The afterburner shoves on past it, and past the level speed.
+float shareAt(const Airframe& type,float speed,float power) {
+    return std::min(1.f,power/Dry)+smooth(Dry,1.f,power)*lerp(.6f,propeller(type) ? .16f : .32f,smooth(.25f,.95f,speed/type.top));
 }
 
 // The driving systems use the player's position for streaming, time of day, the map and ambient life.
@@ -72,23 +81,105 @@ void turnBack(Game& game) {
     plane.tilt=0;
     plane.velocity={-plane.speed*out,0};
     pilot.bankRate=pilot.pitchRate=pilot.yawRate=pilot.outside=0;
-    pilot.load=1;
+    pilot.load=pilot.lift=1;
+    pilot.stick={};
     pilot.stall=pilot.bankLimited=pilot.grounded=false;
     cutTo(game);
     game.notify("Back in the flight area");
 }
 
-void spool(Pilot& pilot,const Controls& input,float dt) {
+// Help close to a landing. A pilot who lines up with a runway and lets go is brought down onto it.
+struct Approach {
+    float bank=0,sink=0;    // Bank toward the centre line and descent for a pilot who lets go.
+    float pace=0;           // Speed to hold on the way down, zero for none.
+    float limit=1.e6f;      // Fastest sink this close to the ground.
+    float clearance=1.e6f;  // Of the main wheels.
+    float ground=0;         // Its height below the plane.
+};
+Approach approaching(Game& game,const Controls& input) {
+    auto& pilot=game.pilot;
+    const auto& p=pilot.plane;
+    const auto& type=skyport::airframe(p.craft);
+    Approach out;
+    const Footing below=footing(game,p.p.xy());
+    out.ground=below.z;
+    const bool held=std::exchange(pilot.landing,false); // On its way down it is not given up so easily.
+    pilot.inReach=false;
+    if (p.p.z>Shelf+900) return out;
+    const float height=std::max(0.f,p.p.z-below.z);
+    const bool alighting=below.water && type.floats && p.speed<1.54f*type.rotate;
+    if (p.stow<=.5f || alighting) {
+        out.clearance=height;
+        if (!below.water || type.floats) out.limit=1.3f+.30f*height;
+    }
+    const V3 along=unit(p.velocity,{dir(p.yaw),0});
+    if (len2(along.xy())<.25f) return out;
+    const float course=heading(along.xy()),way=std::cos(course)>0 ? 1.f : -1.f;
+    const bool idle=input.throttle<.05f && !input.takeoff && !input.nitro;
+    const skyport::Runway* best=nullptr;
+    float to=0,aside=0; // Metres to the threshold, and south of the centre line.
+    for (const auto& strip:skyport::Runways) {
+        const float half=.5f*(strip.b.x-strip.a.x),ahead=-half-way*(p.p.x-.5f*(strip.a.x+strip.b.x)),off=p.p.y-strip.a.y;
+        const float left=ahead+2*half; // Of the paving.
+        const float axis=std::abs(wrapAngle(course-(way>0 ? 0.f : Pi)));
+        // The bridges stand in the way of the two northern ones.
+        if (ahead>(strip.planes ? 4200.f : 300.f) || std::abs(off)>(held ? 250 : 70)+(held ? .45f : .3f)*std::max(0.f,ahead) || axis>radians(held ? 65.f : lerp(16.f,42.f,smooth(100,900,ahead)))) continue;
+        if (left<(height>15 ? 700.f : 150.f) || height>.13f*(left-600)) continue;
+        if (!best || std::abs(off)<std::abs(aside)) {best=&strip; to=ahead; aside=off;}
+    }
+    if (!best || std::abs(along.z)>.35f) {
+        if (idle && alighting && height<25) out.sink=1+.12f*height;
+        return out;
+    }
+    // Straight after takeoff the same runway still lies below.
+    pilot.inReach=pilot.aloft>12 || to>0;
+    if (!idle || !pilot.inReach) return out;
+    pilot.landing=true;
+    // Meet the centre line on the arc of an easy turn, and keep the wings level close to the ground.
+    const float gap=std::abs(aside),arc=p.speed*p.speed/(.55f*Gravity);
+    const float turn=std::copysign(std::min({gap/std::max(200.f,2.2f*p.speed),std::sqrt(2*gap/arc),lerp(.06f,.7f,smooth(12,70,height))}),aside);
+    const float error=wrapAngle((way>0 ? -turn : Pi+turn)-course);
+    const float steepest=std::min(Pilot::turnBank(type),radians(lerp(8.f,50.f,smooth(15,110,height))));
+    out.bank=clamp(std::atan(error*p.speed*.7f/Gravity),-steepest,steepest);
+    out.sink=to>0 ? p.speed*std::min(.13f,height/(to+250)) : 1.1f+.20f*height;
+    // Not beside it, nor while it still swings across the line: low down it cannot turn back.
+    const float astray=std::max(gap,3*std::abs(p.velocity.y));
+    if (astray>20 && height<70 && height>10) out.sink=std::max(.01f,out.sink*smooth(60,20,astray));
+    if (to>0 || height>10) out.pace=type.rotate*lerp(1.22f,1.5f,smooth(300,2200,to));
+    return out;
+}
+
+void spool(Pilot& pilot,const Controls& input,const Approach& help,float dt) {
+    auto& p=pilot.plane;
+    const auto& type=skyport::airframe(p.craft);
     pilot.brake=input.handbrake ? 1.f : sat(input.brake);
-    pilot.throttle=pilot.brake>0 ? 0.f : sat(input.throttle);
-    auto& plane=pilot.plane;
-    // Bring a returning plane onto its pad at taxi speed. Nothing holds one that leaves.
-    float target=pilot.throttle;
-    const V2 home=skyport::PlanePad.p.xy()-plane.p.xy();
-    const float distance=len(home);
-    if (pilot.grounded && distance>4 && distance<120 && dot(home,dir(plane.yaw))>.5f*distance)
-        target=std::min(target,.45f*(1-smooth(9.f,TaxiSpeed,plane.speed)));
-    plane.power=pilot.brake>0 ? 0.f : damp(plane.power,target,plane.power<target ? 9.f : 12.f,dt);
+    const bool burning=input.nitro && !pilot.taxiing(),gas=input.throttle>0 || input.takeoff || burning;
+    if (pilot.grounded && !pilot.taxiing() && !gas) {
+        // Out of the landing it slows down by itself. Nose down is the brake there.
+        if (input.pitch<-.5f) pilot.brake=1;
+        else if (p.stage==Airfield::Stage::Away && input.pitch<=PitchThreshold && p.speed>TaxiSpeed) pilot.brake=std::max(pilot.brake,.55f);
+    }
+    const bool braking=pilot.brake>0;
+    if (help.pace>0) pilot.brake=std::max(pilot.brake,sat((p.speed-1.08f*help.pace)/20));
+    pilot.throttle=braking ? 0.f : burning ? 1.f : input.takeoff ? Dry : Dry*sat(input.throttle);
+    // On the gear or behind the airbrake the engine keeps a landing speed. Only a plane that can hover slows down further.
+    const bool flying=!pilot.grounded && p.tilt<=.75f;
+    const float pace=help.pace>0 ? help.pace : flying && !type.hover && (braking || (!gas && p.stow<.5f && pilot.aloft>12)) ? ApproachPace*type.rotate : 0.f;
+    const float target=pilot.taxiing() ? .12f+.26f*pilot.throttle : pace>0 ? clamp((pace-p.speed)*.15f,pilot.throttle,Dry) :
+                       flying && !braking && !input.stick ? std::max(pilot.throttle,Cruise) : pilot.throttle; // The lever of a radio stays where it is.
+    p.power=damp(p.power,target,p.power<target ? 9.f : 12.f,dt);
+}
+
+// How far the hands have moved the stick and the pedals. A key builds up, so that a tap is a small correction.
+void hands(Pilot& pilot,const Controls& input,float dt) {
+    const auto follow=[&](float& at,float to,float quick) {
+        to=clamp(to,-1,1);
+        const bool back=to*at<=0 || std::abs(to)<std::abs(at);
+        at=approach(at,to,(back ? 10.f : input.analog ? 14.f : quick)*dt);
+    };
+    follow(pilot.stick.x,input.steer,8);
+    follow(pilot.stick.y,input.pitch,9);
+    follow(pilot.stick.z,input.rudder,8);
 }
 
 // Control surfaces, flaps and propellers follow what the pilot and the flight model do.
@@ -125,6 +216,31 @@ float alongStrip(const skyport::Runway& strip,V2 at,float yaw,float lean) {
     return wrapAngle((std::cos(yaw)>0 ? -off : Pi+off)-yaw);
 }
 
+// From driving like a car to the takeoff run, and back after a landing.
+void phase(Pilot& pilot,const Controls& input) {
+    using Stage=Airfield::Stage;
+    auto& p=pilot.plane;
+    const auto& type=skyport::airframe(p.craft);
+    const bool gas=input.throttle>0 || input.takeoff;
+    pilot.fresh|=!gas && input.pitch<=PitchThreshold;
+    if (p.stage==Stage::Taxi) {
+        // A trigger or a lever has no key of its own for the takeoff. Pushed on a runway, or pulled up in a plane that needs none, it is one.
+        const bool analog=input.pad || input.tilt || input.stick;
+        const auto* strip=stripAt(p.p.xy());
+        const bool ready=strip && std::abs(alongStrip(*strip,p.p.xy(),p.yaw,.07f))<radians(12);
+        if (input.takeoff || (analog && ((ready && input.throttle>.6f) || (type.hover && input.pitch>.5f)))) p.stage=Stage::LineUp;
+        else return;
+    }
+    if (p.stage==Stage::Away) {
+        // A held landing flare still belongs to the flight. Release it before a touch-and-go.
+        if (gas && input.pitch<=PitchThreshold) p.stage=Stage::LineUp;
+        else if (p.speed<TaxiSpeed) {
+            p.stage=Stage::Taxi;
+            pilot.fresh=false;
+        }
+    } else if (!gas && p.speed<TaxiSpeed && (!type.hover || pilot.brake>0)) p.stage=Stage::Taxi;
+}
+
 // Taxi, takeoff run and rollout on paving, grass or water. Return false after running into something at speed.
 bool roll(Game& game,const Controls& input,float dt) {
     auto& pilot=game.pilot;
@@ -145,15 +261,23 @@ bool roll(Game& game,const Controls& input,float dt) {
     p.yaw=wrapAngle(p.yaw+pilot.yawRate*dt);
 
     const bool grass=!here.water && airfieldGrass(*game.city,p.p.xy());
-    const bool parked=pilot.throttle==0 && len2(p.p.xy()-skyport::PlanePad.p.xy())<14*14;
+    const bool taxi=p.stage==Airfield::Stage::Taxi;
+    const float gas=taxi && pilot.fresh ? pilot.throttle : 0.f;
     // Floats plough at first and then rise onto their steps.
     const float friction=here.water ? .4f+1.5f*smooth(1,9,speed)*(1-.6f*smooth(.45f,.8f,ratio)) :
-                         grass ? 1.1f+.02f*speed : parked ? 1.6f : .20f;
+                         grass ? 1.1f+.02f*speed : taxi && gas==0 ? 1.6f : .20f;
     const float wheelBrake=pilot.brake*(here.water ? 3.6f : grass ? 5.5f : lerp(13.f,10.f,game.weather.wet));
     // Keep the airbrake working on rollout and stow it as the plane slows to taxi speed.
     const float drag=.00022f*speed*speed+airbrakeDrag(speed,pilot.brake*smooth(TaxiSpeed,RolloutSpeed,speed));
     const float slowing=(friction+wheelBrake+drag)*dt;
-    v=approach(v,0,slowing)+thrustAt(type,speed)*std::max(0.f,p.power-(pilot.throttle==0 ? .02f : 0.f))*dt;
+    v=approach(v,0,slowing);
+    // The brake backs up a plane that already stands, as in a car. One held since the landing only holds it.
+    if (!taxi) pilot.parked=-1;
+    else if (pilot.brake==0) pilot.parked=0;
+    else if (pilot.parked>=0 && (speed<.3f || v<0)) pilot.parked+=dt;
+    if (pilot.parked>.3f) v=std::max(v-(slowing+2.2f*pilot.brake*dt),-4.5f);
+    else if (gas>0) v=std::max(v,std::min(v+slowing+5.5f*dt,gas*TaxiTop));
+    else if (!taxi) v+=thrustAt(type,speed)*shareAt(type,speed,std::max(0.f,p.power-(pilot.throttle==0 ? .02f : 0.f)))*dt;
 
     const V2 next=p.p.xy()+dir(p.yaw)*(v*dt);
     const Footing there=footing(game,next);
@@ -169,6 +293,7 @@ bool roll(Game& game,const Controls& input,float dt) {
     p.climb=0;
     if (rise<-.6f) { // Off the edge of a quay.
         pilot.grounded=false;
+        pilot.aloft=0;
         p.stage=Airfield::Stage::Away;
         p.p={next,p.p.z};
         return true;
@@ -176,29 +301,28 @@ bool roll(Game& game,const Controls& input,float dt) {
     p.p={next,damp(p.p.z,there.z,here.water ? 9.f : 30.f,dt)};
 
     const bool pull=input.pitch>PitchThreshold;
-    if (p.stage==Airfield::Stage::Taxi && (pull || p.speed<type.rotate))
-        p.stage=Airfield::Stage::LineUp;
     const bool ready=p.stage==Airfield::Stage::LineUp && pull && pilot.brake==0;
-    const bool rotating=ready && p.speed>=type.rotate-std::min(4.f,.08f*type.rotate);
+    const bool rotating=ready && !type.hover && p.speed>=type.rotate;
     // A tail wheel comes up with the speed. Floats lift their bows until they plane.
     float nose=radians(type.stance)*(1-smooth(.3f,.6f,ratio));
     if (here.water) nose=radians(4.5f)*smooth(.12f,.3f,ratio)*(1-smooth(.5f,.8f,ratio));
     if (rotating) nose=rotation(type);
-    p.pitch=approach(p.pitch,nose,radians(rotating ? 29.f : 14.f)*dt);
+    p.pitch=approach(p.pitch,nose,radians(rotating ? 9.f : 14.f)*dt);
     p.roll=damp(p.roll,0,9,dt);
     p.stow=type.floats && here.water ? approach(p.stow,1,.74f*dt) : 0.f;
-    if ((rotating && p.speed>=type.rotate) || (ready && type.hover)) {
+    if ((rotating && p.pitch>.6f*nose) || (ready && type.hover)) {
         p.stage=Airfield::Stage::Away;
         pilot.grounded=false;
         pilot.yawRate=0;
-        p.climb=p.velocity.z=.75f;
+        pilot.aloft=0;
+        p.climb=p.velocity.z=.4f;
         p.p.z+=p.velocity.z*dt;
     }
     return true;
 }
 
 // Fade to the wing reference only as the horizon passes through a loop.
-float horizonAssist(float upright) {return smooth(0,.10f,upright);}
+float horizonAssist(float upright) {return smooth(0,.7f,upright);}
 
 // A push or a climb correction should lower the nose without swinging it out of the turn.
 V3 pitchDownAxis(V3 along,V3 normal) {
@@ -206,59 +330,9 @@ V3 pitchDownAxis(V3 along,V3 normal) {
     return unit(lerp(normal,vertical,horizonAssist(normal.z)),normal);
 }
 
-// Quiet help close to a landing: a course along the runway ahead, and a sink rate that suits the height.
-struct Approach {
-    float bank=0,sink=0;    // Bank toward the centre line and descent for a pilot who lets go.
-    float limit=1.e6f;      // Fastest sink this close to the ground.
-    float clearance=1.e6f;  // Of the main wheels.
-    float ground=0;         // Its height below the plane.
-};
-Approach approaching(const Game& game) {
-    const auto& pilot=game.pilot;
-    const auto& p=pilot.plane;
-    const auto& type=skyport::airframe(p.craft);
-    Approach out;
-    const Footing below=footing(game,p.p.xy());
-    out.ground=below.z;
-    if (p.p.z>Shelf+200) return out;
-    if (p.stow>.5f && !(below.water && type.floats && p.speed<1.54f*type.rotate)) return out;
-    const float height=std::max(0.f,p.p.z-below.z);
-    out.clearance=height;
-    if (below.water && !type.floats) return out;
-    out.limit=1.3f+.30f*height;
-    const bool idle=p.power<.3f;
-    if (below.water) {
-        if (idle && height<25) out.sink=1+.12f*height;
-        return out;
-    }
-    const float way=std::cos(p.yaw)>0 ? 1.f : -1.f;
-    for (const auto& strip:skyport::Runways) {
-        const float half=.5f*(strip.b.x-strip.a.x),to=-half-way*(p.p.x-.5f*(strip.a.x+strip.b.x)); // Metres to the threshold.
-        const float error=alongStrip(strip,p.p.xy(),p.yaw,.12f);
-        if (std::abs(p.p.y-strip.a.y)>60 || to>1800 || to<-2*half+250 || std::abs(error)>radians(16)) continue;
-        out.bank=clamp(std::atan(error*p.speed*.7f/Gravity),-radians(10),radians(10));
-        if (idle) out.sink=to>0 ? p.speed*std::min(.085f,height/(to+220)) : 1.1f+.12f*height;
-    }
-    return out;
-}
-
-// Most the wing carries, in g. A tight turn and the way down a loop may ask for more.
-float strongest(const Airframe& type,float pressure,float extra) {
-    return std::min(type.pull*(1+.35f*extra),pressure*(lerp(1.65f,2.8f,smooth(.76f,1.15f,pressure))+.9f*extra));
-}
-
-// What a held pull adds to the trim, in g.
-float pulled(const Airframe& type,float elevator,float extra) {
-    return elevator*(.7f+.3f*std::abs(elevator))*(type.pull-1)*(elevator>0 ? 1+.35f*extra : .62f);
-}
-
-// How much more a loop bites on its way down, so that it closes near the height where it began.
-float diving(float rise,float elevator) {return smooth(.15f,.8f,-rise)*smooth(.35f,.8f,elevator);}
-
-// A fast jet pulled through the vertical eases its power too, or its loops outgrow the sky.
-float easing(const Airframe& type,float rise,float elevator,float ratio) {
-    const float dive=diving(rise,elevator);
-    return type.engine==Engine::Piston ? .6f*dive : std::max(dive,.8f*smooth(.25f,.7f,rise)*smooth(.35f,.8f,elevator)*smooth(1.7f,2.4f,ratio));
+// Most the wing carries in a steady turn, in g.
+float strongest(const Airframe& type,float pressure) {
+    return std::min(type.pull,pressure*lerp(1.65f,2.8f,smooth(.76f,1.15f,pressure)));
 }
 
 // Drag of the airframe and of the wing at this load.
@@ -274,34 +348,21 @@ float dragAt(const Airframe& type,float speed,float density,float load2,float st
 float densityAt(float z) {return std::exp(-std::max(0.f,z-Shelf)/10100.f);}
 
 float engineAt(const Airframe& type,float speed,float power,float density) {
-    return thrustAt(type,speed)*power*(.81f+.19f*smooth(.81f,1,power))*std::sqrt(density);
+    return thrustAt(type,speed)*shareAt(type,speed,power)*std::sqrt(density);
 }
 
-// Height of the lowest point of the loop that this pull would fly from here, wings level.
-float loopFloor(const Pilot& pilot,float elevator,float climb,float speed) {
-    constexpr float step=.05f;
-    const auto& p=pilot.plane;
-    const auto& type=skyport::airframe(p.craft);
-    const float level=std::cos(Pilot::turnBank(type));
-    float z=p.p.z;
-    for (int i=0;i<1200 && climb<Tau;++i) {
-        const float up=std::cos(climb),rise=std::sin(climb),ratio=speed/type.rotate,density=densityAt(z);
-        const float pressure=ratio*ratio*density;
-        if (pressure<.35f || z<Shelf) return -1.e6f;
-        const float dive=diving(rise,elevator);
-        const float trim=up>.10f ? up*up/std::max(level,up) : up;
-        const float load=std::min(trim+pulled(type,elevator,dive),strongest(type,pressure,dive));
-        const float held=type.engine==Engine::Piston ? 0.f : .6f*Gravity*dive*std::max(0.f,-rise);
-        const float push=engineAt(type,speed,p.power,density)*(1-easing(type,rise,elevator,ratio));
-        speed+=(push-dragAt(type,speed,density,load*load,p.stow)-held-Gravity*rise)*step;
-        climb+=(load-up)*Gravity/std::max(speed,1.f)*step;
-        z+=speed*rise*step;
-    }
-    return climb<Tau ? -1.e6f : z;
+// The stick answers finely around the middle.
+float eased(float stick) {return stick*(.4f+.6f*std::abs(stick));}
+
+// What the crew and the wing feel of a load, in g. It never passes what this plane is built for.
+float felt(float lift,float pull) {
+    const float easy=.6f*pull,size=std::abs(lift);
+    return size<=easy ? lift : std::copysign(easy+.4f*pull*(1-std::exp((easy-size)/(1.6f*pull))),lift);
 }
 
-// Resolve acceleration in the wind frame. The banked wing supplies normal force, the engine acts
-// along the fuselage, and drag and gravity still slow a climb even at full thrust.
+// The stick asks for turn rates, so that a held one goes all the way round in every axis, and the plane flies on
+// where it points when the pilot lets go. The path is resolved in the wind frame: the wing turns it, the engine acts
+// along the fuselage, and drag and gravity slow a climb.
 void fly(Pilot& pilot,const Controls& input,const Approach& help,float dt) {
     auto& p=pilot.plane;
     const auto& type=skyport::airframe(p.craft);
@@ -317,91 +378,96 @@ void fly(Pilot& pilot,const Controls& input,const Approach& help,float dt) {
     const float jets=std::sin(p.tilt); // Share of the weight that tilted engines can carry.
     pilot.stall=jets<.2f && pressure<(pilot.stall ? .76f : .58f);
 
-    const float steer=clamp(input.steer,-1,1);
-    const float elevator=clamp(input.pitch,-1,1);
-    const float rudder=clamp(input.rudder,-1,1);
-    const bool pulling=std::abs(elevator)>PitchThreshold;
-    // Brake and pull together for a tighter turn that burns speed.
-    const float dig=pilot.brake*smooth(.35f,.8f,elevator);
-    const float extra=std::max(dig,diving(along.z,elevator));
-    const float maximum=std::max(1.6f*jets,strongest(type,pressure,extra));
+    hands(pilot,input,dt);
+    const float elevator=eased(pilot.stick.y),rudder=eased(pilot.stick.z);
+    const bool idle=input.steer==0 && input.rudder==0;
+    const float quick=std::sqrt(type.agility);
+    const float height=p.p.z-help.ground;
     const float horizontal2=std::max(0.f,1-along.z*along.z);
+    const float maximum=std::max(1.6f*jets,strongest(type,pressure));
 
-    // The pilot commands bank angle. Over the top of a loop keep the local horizon continuous.
     const float bank=std::atan2(-span.z,normal.z);
     const float available=radians(type.rollRate)*flow;
-    const bool invert=pulling && (normal.z<0 || std::abs(along.z)>.87f);
-    // Rudder and stick to the same side roll all the way round.
-    const bool barrel=steer*rudder>.3f;
-    // A pull leans further and spends itself on the turn rather than on height.
-    float widest=lerp(Pilot::turnBank(type),std::acos(std::min(.6f,1.15f/type.pull)),sat(elevator));
-    // Never bank past what holds the height at this speed, nor put a wing into the ground.
-    widest=std::min(widest,std::max(radians(30),std::acos(clamp(horizontal2/(.94f*std::max(.1f,maximum)),0,1))));
+    float demand=eased(pilot.stick.x)*available;
+    // The plane follows a phone to the bank it is held at. Turned all the way it rolls on. Held level, it lets the landing help steer.
+    if (input.tilt && std::abs(input.steer)<.97f)
+        demand=clamp(wrapAngle(Pilot::turnBank(type)*input.steer+help.bank*smooth(.3f,.1f,std::abs(input.steer))-bank)*5*quick,-available,available);
+    // Without a hand on the stick it keeps its bank, and only a small one levels itself.
+    else if (idle && pilot.landing && std::abs(bank)<radians(100)) demand=clamp((help.bank-bank)*2.5f,-std::min(1.f,available),std::min(1.f,available));
+    else if (idle) demand=clamp((help.bank-bank)*3,-.4f,.4f)*smooth(radians(16),radians(9),std::abs(bank))*smooth(.5f,.8f,horizontal2);
+    // Never put a wing into the ground on the runway.
     const V3 tip=wingTip(p.craft);
-    widest=std::min(widest,std::asin(clamp((help.clearance+tip.z+tip.x*body.x.z-1.5f)/tip.y,.05f,1)));
-    float target=widest*steer*(1.32f-.32f*steer*steer);
-    if (steer==0 && rudder==0) target=help.bank;
-    const float quick=std::sqrt(type.agility);
-    const float demand=invert || barrel ? steer*available : clamp(wrapAngle(target-bank)*9*quick,-available,available);
-    pilot.bankRate=damp(pilot.bankRate,demand,26*std::min(1.3f,std::pow(type.agility,.7f)),dt);
+    if (help.clearance<1.5f*tip.y) {
+        const float safe=std::asin(clamp((help.clearance+tip.z+tip.x*body.x.z-1.5f)/tip.y,.05f,1));
+        if (std::abs(bank)>safe && demand*bank>=0) demand=clamp((std::copysign(safe,bank)-bank)*5,-available,available);
+    }
+    pilot.bankRate=damp(pilot.bankRate,demand,16*std::pow(type.agility,.7f),dt);
     // A burst of throttle twists the plane against its propeller.
     if (propeller(type)) pilot.bankRate-=radians(75)*(p.power-pilot.last.power)*std::max(.4f,1.6f-ratio*.4f);
     const float bankStep=pilot.bankRate*dt;
     const V3 liftAxis=normal*std::cos(bankStep)+span*std::sin(bankStep);
     const V3 side=cross(liftAxis,along);
-
-    // Fly-by-wire trim for a coordinated turn. An elevator command adds normal acceleration,
-    // limited by dynamic pressure first and the aircraft's load limit at higher speeds.
     const float upright=liftAxis.z;
-    // Let a low-speed pull carry through rotation. Quicken the level-out at cruise and in dives.
-    const float recovery=p.climb>0 && help.sink==0 ? lerp(.36f,1.12f,smooth(1.65f,3.f,ratio)) : 1.12f;
+    const float spinning=smooth(.45f,.9f,std::abs(pilot.bankRate)/std::max(.1f,available)); // In a quick roll the path stays straight.
+
+    // The nose comes round a little slower at the highest speeds, and gently right after takeoff.
+    const float rate=radians(type.pitchRate)*smooth(.4f,1.f,ratio)*lerp(1.f,.8f,smooth(2.5f,5.5f,ratio))*
+                     lerp(1.f,.35f,smooth(70,0,height)*smooth(-.1f,.05f,along.z));
+    float pull=elevator*rate*(1+.3f*pilot.brake*smooth(.35f,.8f,elevator)); // Brake as well for a tighter turn that costs speed.
+    // The turn rate that levels out just above the ground. A held loop closes with it, and it saves a pilot who lets go in a dive.
+    const float room=std::max(8.f,height-12-.3f*type.halfSpan);
+    if (along.z<0 && (elevator>.3f || (elevator<-.3f && normal.z<0))) {
+        const float closing=speed*(1-std::copysign(normal.z,elevator*normal.z))/room;
+        pull=std::copysign(clamp(closing,std::abs(pull),3*std::abs(pull)),pull);
+    } else if (along.z<0 && input.pitch==0 && help.sink==0 && upright>.5f*std::sqrt(horizontal2) && p.stow>.5f) {
+        const float closing=speed*(1-std::sqrt(horizontal2))/room;
+        if (closing>rate*lerp(.05f,.4f,smooth(40,300,height))) pull=std::min(1.15f*closing,1.5f*rate);
+    }
+
+    // Off the runway a held key first gives a steady climb, and the whole stick a few seconds later.
+    const float settled=std::max(smooth(6,11,pilot.aloft),smooth(200,420,height)),steep=radians(lerp(6.f,13.f,smooth(0,4,pilot.aloft)));
+    if (pull>0 && upright>0) pull*=lerp(1-smooth(.5f*steep,steep,std::asin(clamp(along.z,-1,1))),1.f,settled);
+    // On the way to a landing a push cannot drive it into the runway.
+    if (upright>.8f && pull<0) pull*=smooth(help.limit,.5f*help.limit,-p.velocity.z);
+
+    // Let go, the plane holds its climb or descent. Only a gentle one levels out by itself, as does any climb near the ceiling.
+    const float climbing=std::asin(clamp(along.z,-1,1));
+    const float settle=help.sink>0 ? 1.f : std::max(1-smooth(radians(5),radians(12),std::abs(climbing)),
+                                                    p.climb>0 ? smooth(Pilot::Ceiling-700,Pilot::Ceiling-250,p.p.z) : 0.f);
+    const float recovery=p.climb>0 && help.sink==0 ? lerp(.5f,1.12f,smooth(1.3f,2.5f,ratio)) : 1.12f;
     const float strength=std::min(1.f,(type.pull-1)/5);
-    const float hold=clamp((-help.sink-p.velocity.z)*recovery,-26*strength,32*strength)*(1-smooth(.06f,.24f,std::abs(elevator)));
+    const float hold=clamp((-help.sink-p.velocity.z)*recovery,-26*strength,32*strength)*settle*(1-smooth(.02f,.12f,std::abs(elevator)));
     const float level=Gravity*horizontal2+(pilot.stall ? 0.f : hold);
     const float support=std::max(std::cos(Pilot::turnBank(type)),upright);
-    const float trim=upright>.10f ? level/support : Gravity*upright;
-    const float command=trim+Gravity*pulled(type,elevator,extra);
+    const float trim=lerp(upright>.10f ? level/support : Gravity*upright,Gravity*upright,spinning);
     // In a steep climb the lift axis is nearly horizontal even with the wings level.
     // Compare bank and available lift against the same flight path used for trim.
-    pilot.bankLimited=!pulling && !pilot.stall && jets<.2f && upright>0 && upright<.92f*std::sqrt(horizontal2) &&
+    pilot.bankLimited=std::abs(elevator)<.05f && !pilot.stall && spinning<.1f && jets<.2f && upright>0 && upright<.92f*std::sqrt(horizontal2) &&
                       maximum*upright<horizontal2*(pilot.bankLimited ? 1.08f : 1.f);
-    float lift=clamp(command/Gravity,-std::min(.45f*type.pull,1.2f*pressure),maximum);
-    // A held pull becomes a loop only with the height and speed to finish one. Until then it settles into the
-    // steepest climb the plane can keep, after a short zoom while there is speed to spare.
-    if (elevator>PitchThreshold && upright>0 && pilot.brake==0) {
-        const float climb=std::asin(clamp(along.z,-1,1));
-        const float spare=engineAt(type,speed,p.power,density)-dragAt(type,speed,density,1,p.stow);
-        const float zoom=lerp(.03f,.64f,smooth(.9f,1.15f,ratio));
-        const float steady=std::asin(clamp((spare+.3f*(speed-1.4f*type.rotate))/Gravity,zoom,.94f));
-        const float flat=std::max(.05f,std::cos(climb)),wings=std::max(std::cos(Pilot::turnBank(type)),upright/flat);
-        const float follow=(flat+3*(steady-climb)*speed/Gravity)/wings;
-        if (follow<lift) {
-            const float room=loopFloor(pilot,elevator,climb,speed)-std::max(help.ground,Shelf);
-            lift=lerp(std::max(follow,.2f),lift,smooth(25,60,room));
-        }
-    }
-    pilot.load=damp(pilot.load,lift,18*quick,dt);
+    // At flying speed the wing gives whatever the stick asks for. Near the stall it cannot.
+    const float reach=std::max(maximum,pressure*lerp(1.5f,9.f,smooth(.7f,1.35f,pressure)));
+    pilot.lift=damp(pilot.lift,clamp((trim+pull*speed)/Gravity,-.8f*reach,reach),20*quick,dt);
+    pilot.load=felt(pilot.lift,type.pull);
     // Keep the bank's level-turn force when unloading. Only correct across
     // the track so pitch, gravity and the return to level keep their vertical response.
     const V3 across=unit(cross(Up,along));
     const float turnLoad=std::min(maximum,horizontal2/support);
-    const float unloaded=barrel ? 0.f : std::max(0.f,turnLoad-pilot.load)*horizonAssist(upright);
-    const V3 wing=liftAxis*pilot.load+across*(dot(liftAxis,across)*unloaded);
-    const float alpha=clamp((pilot.load/std::max(.16f,pressure)-.13f)*.136f,-.17f,.225f+.2f*dig*type.agility)*flow;
+    const float unloaded=std::max(0.f,turnLoad-pilot.lift)*horizonAssist(upright)*(1-spinning);
+    const V3 wing=liftAxis*pilot.lift+across*(dot(liftAxis,across)*unloaded);
+    // The nose leads a pull, so that the plane answers at once.
+    const float alpha=(clamp((pilot.load/std::max(.16f,pressure)-.13f)*.136f,-.17f,.225f)+.08f*elevator)*flow;
     const float down=dot(body.z,along);
     const float incidence=down>0 ? std::atan2(-down,dot(body.z,pitchDownAxis(along,normal))) :
         std::asin(clamp(dot(body.x,normal),-1,1));
     pilot.pitchRate=damp(pilot.pitchRate,(alpha-incidence)*13*quick,22*quick,dt);
     const float nextAngle=incidence+pilot.pitchRate*dt;
-    const float yaw=barrel ? 0.f : rudder*flow*std::min(.25f*type.agility,16.f/std::max(30.f,speed));
-    pilot.yawRate=damp(pilot.yawRate,yaw,11,dt);
+    pilot.yawRate=damp(pilot.yawRate,rudder*.55f*rate,11,dt);
 
-    // A tight turn stops braking before it runs out of speed. A loop holds its speed on the way down.
-    const float airbrake=airbrakeDrag(speed,pilot.brake)*(1-dig*(1-.45f*smooth(1.3f,2.2f,ratio)));
-    const float held=type.engine==Engine::Piston ? 0.f : .6f*Gravity*diving(along.z,elevator)*std::max(0.f,-along.z);
-    const float drag=dragAt(type,speed,density,len2(wing)*(1-.4f*dig),p.stow)+airbrake+held;
-    const float thrust=engineAt(type,speed,p.power,density)*(1-easing(type,along.z,elevator,ratio));
-    V3 acceleration=body.x*thrust-along*drag-Up*Gravity+wing*Gravity+side*(speed*pilot.yawRate);
+    // Hard turns cost speed, but never so much that a loop cannot be finished.
+    const float drag=dragAt(type,speed,density,std::min(len2(wing),.36f*type.pull*type.pull),p.stow)+
+                     airbrakeDrag(speed,pilot.brake*(type.hover || pilot.landing ? 1.f : smooth(ApproachPace,1.2f*ApproachPace,ratio)));
+    V3 acceleration=body.x*engineAt(type,speed,p.power,density)-along*drag-Up*Gravity+wing*Gravity+
+                    side*(speed*pilot.yawRate+Gravity*side.z*spinning);
     // Round out for the pilot.
     if (upright>.8f) acceleration.z+=clamp((-help.limit-p.velocity.z)*5,0,30);
     const V3 before=p.velocity;
@@ -436,7 +502,7 @@ void hover(Pilot& pilot,const Controls& input,const Approach& help,float dt) {
     const V2 ahead=dir(p.yaw),aside=right(ahead);
     const float v=dot(p.velocity.xy(),ahead),w=dot(p.velocity.xy(),aside);
     const float push=pilot.brake>0 ? clamp((-9*pilot.brake-v)*1.3f,-12,12) :
-                     type.thrust*p.power-clamp(v*.6f,-8,8)*(1-smooth(0,.3f,p.power));
+                     thrustAt(type,p.speed)*shareAt(type,p.speed,p.power)-clamp(v*.6f,-8,8)*(1-smooth(0,.3f,p.power));
     const float shove=clamp((11*slide-w)*2.2f,-14,14);
     const float rate=std::max(-help.limit,lift*(lift>0 ? 15.f : 12.f));
     const float up=clamp((rate-p.velocity.z)*3.8f,-16,14);
@@ -444,7 +510,8 @@ void hover(Pilot& pilot,const Controls& input,const Approach& help,float dt) {
     p.p+=p.velocity*dt;
     p.speed=len(p.velocity);
     p.climb=p.velocity.z;
-    pilot.load=damp(pilot.load,1+up/Gravity,12,dt);
+    pilot.load=pilot.lift=damp(pilot.load,1+up/Gravity,12,dt);
+    pilot.stick={};
     pilot.stall=pilot.bankLimited=false;
     const float before=p.roll;
     p.pitch=damp(p.pitch,clamp(-.012f*push+.05f*lift,-.2f,.2f),6,dt);
@@ -460,10 +527,11 @@ bool touchdown(Game& game,float dt) {
     const Footing ground=footing(game,p.p.xy());
     const float height=p.p.z-ground.z,sink=-p.climb;
     const bool afloat=ground.water && type.floats;
-    // Over a runway the gear also comes down for a pilot who arrives fast.
-    const float slow=type.rotate*(stripAt(p.p.xy()) && sink>0 ? 1.95f : 1.54f);
-    const bool lower=height<85.f && p.speed<slow && !afloat;
-    if (lower || height>22.f || p.speed>type.rotate*2 || afloat)
+    // The gear comes out by itself near the ground, over a runway even for a pilot who arrives fast. The afterburner or a climb away keeps it in.
+    const float slack=p.stow<.5f ? 1.15f : 1.f,slow=type.rotate*slack*(stripAt(p.p.xy()) && sink>0 ? 4.2f : 2.1f);
+    const bool leaving=pilot.throttle>Dry || (pilot.throttle>.5f && p.climb>3);
+    const bool lower=!afloat && !leaving && ((height<120*slack && p.speed<slow) || (pilot.landing && p.speed<2.4f*type.rotate));
+    if (lower || height>22.f || p.speed>slow || afloat)
         p.stow=approach(p.stow,lower ? 0.f : 1.f,dt*.74f);
     if (height>type.nose+type.halfSpan) return true;
     const bool gentle=(afloat || p.stow<.5f) && sink<13 && std::abs(p.roll)<radians(32) && p.pitch>radians(-20);
@@ -495,7 +563,7 @@ bool touchdown(Game& game,float dt) {
     pilot.stall=pilot.bankLimited=false;
     pilot.grounded=true;
     pilot.pitchRate=pilot.bankRate=pilot.yawRate=0;
-    pilot.load=1;
+    pilot.load=pilot.lift=1;
     return true;
 }
 } // namespace
@@ -510,11 +578,25 @@ void Game::parkPlane(skyport::Craft craft,int livery) {
     auto& plane=pilot.plane;
     plane.craft=craft;
     plane.livery=livery;
-    plane.p=skyport::PlanePad.p;
-    plane.yaw=skyport::PlanePad.yaw;
+    plane.p=skyport::berth(craft);
+    plane.yaw=.5f*Pi;
     plane.pitch=radians(skyport::airframe(craft).stance);
     plane.tilt=skyport::airframe(craft).hover ? 1.5f : 0.f;
-    plane.stage=Airfield::Stage::LineUp;
+    plane.stage=Airfield::Stage::Taxi;
+    cutTo(*this);
+}
+
+void Game::retryPlane() {
+    parkPlane(pilot.plane.craft,pilot.plane.livery);
+    // Heading west on the runway outside the hangar, or on the one that only cars use while an airliner needs it.
+    const auto busy=[&](const skyport::Runway& strip) {
+        return std::ranges::any_of(airfield.flights,[&](const Airfield::Flight& f) {
+            return f.stage!=Airfield::Stage::Parked && std::abs(f.p.y-strip.a.y)<45 && f.p.z<Shelf+250 && std::abs(f.p.x)<5000;
+        });
+    };
+    const auto& strip=skyport::Runways[busy(skyport::Runways[2]) ? 1 : 2];
+    pilot.plane.p={{skyport::ShowFloor.x,strip.a.y},Shelf};
+    pilot.plane.yaw=Pi;
     cutTo(*this);
 }
 
@@ -525,7 +607,7 @@ void Game::flightStep(Controls input,float dt) {
         needResetRelease=false;
     } else if (!needResetRelease && (resetTime+=dt)>=1.f-1.e-6f) {
         needResetRelease=true;
-        parkPlane(p.craft,p.livery);
+        retryPlane();
         return;
     }
     previous=player;
@@ -534,7 +616,7 @@ void Game::flightStep(Controls input,float dt) {
     if (pilot.impact>0) {
         pilot.impact=std::max(0.f,pilot.impact-dt);
         if (pilot.impact==0) {
-            parkPlane(p.craft,p.livery);
+            retryPlane();
             return;
         }
         // What is left of the speed carries it on under the water. Anything else stopped it dead, only the lens still settles.
@@ -549,19 +631,21 @@ void Game::flightStep(Controls input,float dt) {
 
     bool change=rig.cut || input.lookBack!=filtered.lookBack;
     filtered=input;
-    spool(pilot,input,dt);
     bool safe=true;
-    if (pilot.grounded) safe=roll(*this,input,dt);
-    else {
-        const Approach help=approaching(*this);
+    if (pilot.grounded) {
+        pilot.inReach=pilot.landing=false;
+        phase(pilot,input);
+        spool(pilot,input,{},dt);
+        safe=roll(*this,input,dt);
+    } else {
+        pilot.aloft+=dt;
+        const Approach help=approaching(*this,input);
+        spool(pilot,input,help,dt);
         if (p.tilt>.75f) hover(pilot,input,help,dt);
         else fly(pilot,input,help,dt);
         safe=touchdown(*this,dt);
     }
     actuate(pilot,input,dt);
-    // A held landing flare still belongs to the flight. Release it before a touch-and-go.
-    if (pilot.grounded && p.stage==Airfield::Stage::Away && input.pitch<=PitchThreshold)
-        p.stage=Airfield::Stage::Taxi;
     if (safe && pilot.beyond()) {
         pilot.outside+=dt;
         if (pilot.outside>=Airfield::Pilot::Grace-1.e-5f) {

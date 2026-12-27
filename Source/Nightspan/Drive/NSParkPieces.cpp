@@ -56,11 +56,6 @@ float swell(bool marine,float t) {
     return (.55f+.45f*float(mixBits(unsigned(int(whole))*77u+5)%100)/100)*std::pow(tongue,1.5f);
 }
 
-bool onRim(const StuntPark& park,const ParkPiece& piece) {
-    if (piece.shape==ParkPiece::Shape::Ring) return piece.sweep<Pi && piece.fade==0;
-    return piece.across.empty() && piece.base==0 && piece.width>8 && std::abs(park.edge(piece.world({piece.line.back().d,0})))<.1f;
-}
-
 Murals muralsOf(const StuntPark& park,const ParkPiece& piece) {
     const bool marine=park.avenueHalf>0,ring=piece.shape==ParkPiece::Shape::Ring;
     if (piece.skin==Skin::Painted) {
@@ -86,7 +81,7 @@ Murals muralsOf(const StuntPark& park,const ParkPiece& piece) {
                             : paint({.30f,.56f,.80f},{Charcoal,Brick,Ember,Ochre},.28f,small);
     const Mural slope=marine ? paint({.24f,.30f,.60f,.84f},{Sand,Foam,Shallow,Blue,Deep},wide ? .16f : 0.f,small)
                              : paint({.05f,.10f,.42f,.78f},{Charcoal,Cream,Ember,Brick,Charcoal});
-    if (!ring) return {onRim(park,piece) || (piece.line.front().z<.01f && wide && piece.width<200) ? wall : slope,onRim(park,piece) ? wall : slope};
+    if (!ring) return {piece.rim || (piece.line.front().z<.01f && wide && piece.width<200) ? wall : slope,piece.rim ? wall : slope};
     if (piece.sweep<Pi) {
         if (piece.fade==0 || marine) return {wall,wall};
         return {paint({.10f,.16f,.58f,.80f},{Brick,Cream,Charcoal,Ember,Ochre},.10f,15),paint({.36f,.60f,.82f},{Charcoal,Brick,Ember,Ochre},.32f,15)};
@@ -486,7 +481,7 @@ void runGeometry(Geo g,const StuntPark& park,const ParkPiece& piece,float y0,flo
     const float foot=level ? piece.base : piece.base>1 ? piece.base-.9f : 0.f;
     auto xs=stations(line,detail);
     Murals murals=muralsOf(park,piece);
-    const bool timber=piece.skin==Skin::Timber && detail<2,rim=onRim(park,piece);
+    const bool timber=piece.skin==Skin::Timber && detail<2,rim=piece.rim;
     if (timber) {
         const Mural worn{{.30f},{planked(0xd9b98c),skin.top},0,0};
         murals={worn,worn};
@@ -551,10 +546,12 @@ void runGeometry(Geo g,const StuntPark& park,const ParkPiece& piece,float y0,flo
     else for (float d:stations(piece.across,detail)) for (float y:{d-half,half-d}) if (y>y0+.01f && y<y1-.01f) ys.push_back(y);
     if (!piece.across.empty() && detail<2 && piece.base==0) for (float y:{.16f-half,half-.16f}) if (y>y0 && y<y1) ys.push_back(y);
     if (timber && piece.across.empty() && half>2) for (float in:{.9f,1.5f}) for (float y:{in-half,half-in}) if (y>y0 && y<y1) ys.push_back(y);
+    if (piece.twist!=0) for (float y=std::ceil(y0);y<y1;y+=1) ys.push_back(y);
     for (int k=1,n=waves*4;k<n;++k) {
         const float y=lerp(-half,half,float(k)/n);
         if (y>y0+.6f && y<y1-.6f) ys.push_back(y);
     }
+    if (!piece.floor.empty()) for (float d:stations(piece.floor,detail)) if (const float y=d-half; y>y0+.01f && y<y1-.01f) ys.push_back(y);
     std::sort(ys.begin(),ys.end());
     // A single hump lets each row be cut where its hip meets the profile.
     float peak=-1e9f,summit=start;
@@ -588,7 +585,10 @@ void runGeometry(Geo g,const StuntPark& park,const ParkPiece& piece,float y0,flo
                 profileHeight(line,clamp(x,u+nudge,v-nudge),&slope);
                 float z=x>=v ? before(v) : profileHeight(line,x);
                 if (std::abs(z-limit(y))<1.e-3f) z=limit(y); // Meets the hip in the same point as its neighbor.
-                return std::pair{V3{x,y,drawn(piece,std::min(z,limit(y)),detail)},unit(V3{-slope,0,1})};
+                float climb=0;
+                if (!piece.floor.empty()) profileHeight(piece.floor,y+half,&climb);
+                return std::pair{V3{x,y,drawn(piece,std::min(z,limit(y))*piece.tilt(y),detail)+piece.under(y)-piece.base},
+                                 unit(V3{-slope*piece.tilt(y),-climb-2*z*piece.twist/piece.width,1})};
             };
             const auto [pa,na]=at(ua,a);
             const auto [qa,ma]=at(va,a);
@@ -602,7 +602,7 @@ void runGeometry(Geo g,const StuntPark& park,const ParkPiece& piece,float y0,flo
             }
             const auto deep=[&](V3 p,float x) {
                 if (timber) return std::min(half-.45f-std::abs(p.y),1.f)+.5f*float(mixBits(unsigned(int(x*10))*31u+unsigned(int(p.y*10+999)))%100)/100-.2f;
-                return (peak+piece.base-p.z)/std::max(.01f,peak);
+                return (peak+piece.under(p.y)-p.z)/std::max(.01f,peak);
             };
             sheet.coat({{{pa,na,deep(pa,u)},{qa,ma,deep(qa,v)},{qb,mb,deep(qb,v)},{pb,nb,deep(pb,u)}}},paint,waves ? detail ? 2 : 3 : 1,
                        [&](float t) {return waves ? swell(marine,(lerp(a,b,t)+half)/piece.width*waves) : 0.f;});
@@ -648,7 +648,7 @@ void runGeometry(Geo g,const StuntPark& park,const ParkPiece& piece,float y0,flo
             const float zu=profileHeight(line,u),zv=before(v);
             const V3 n=unit(V3{(zu-zv)/(v-u),0,1});
             const auto put=[&](V2 p) {
-                const V3 on=V3{p,lerp(drawn(piece,zu,detail),drawn(piece,zv,detail),(p.x-u)/(v-u))}+n*lifted(detail);
+                const V3 on=V3{p,lerp(drawn(piece,zu*piece.tilt(p.y),detail),drawn(piece,zv*piece.tilt(p.y),detail),(p.x-u)/(v-u))}+n*lifted(detail);
                 Geo to=g;
                 return to.vertex(on,n,p/3.2f,m);
             };
@@ -740,7 +740,7 @@ void runGeometry(Geo g,const StuntPark& park,const ParkPiece& piece,float y0,flo
             sign({.5f*(meet(y,true)+meet(y,false)),y},{0,-side},std::min(11.f,.42f*in*std::sqrt(1+peak*peak/(in*in))),run-6,piece.bore>0 ? 0 : side>0 ? 2 : 3);
     } else if (piece.skin==Skin::Concrete && piece.width>60 && piece.across.empty()) {
         if (rim) {
-            if (y1-y0>30 && part%2==0) sign({where(marine ? .56f : .44f),.5f*(y0+y1)},{1,0},marine ? 3.2f : 4.4f,y1-y0-4,part/2);
+            if (y1-y0>30 && part%2==0 && std::max(piece.under(y0),piece.under(y1))<.01f) sign({where(marine ? .56f : .44f),.5f*(y0+y1)},{1,0},marine ? 3.2f : 4.4f,y1-y0-4,part/2);
         } else for (int k=1;36*k<piece.width-24;++k) if (const float y=36*k-half; y>=y0 && y<y1) sign({where(marine ? .36f : .5f),y},{1,0},4.6f,27,unsigned(k)+unsigned(std::int32_t(piece.at.x+piece.at.y)));
     }
     if (lane && piece.base==0 && piece.width<60 && peak>1.4f && y0==-half) for (bool back:{false,true}) {
@@ -799,16 +799,20 @@ void runGeometry(Geo g,const StuntPark& park,const ParkPiece& piece,float y0,flo
             if (behind) top.insert(top.begin(),{-b,-a,zb,za});
             else top.push_back({a,b,za,zb});
         }
-        if (piece.across.empty()) top={{top.front().a,top.back().b,high,high}};
+        if (piece.twist!=0) for (Span& t:top) {
+            t.za=low+(high-low)*piece.tilt(behind ? -t.a : t.a);
+            t.zb=low+(high-low)*piece.tilt(behind ? -t.b : t.b);
+        }
+        else if (piece.across.empty()) top={{top.front().a,top.back().b,high,high}};
         upright(w,top,low,piece,skin,true,detail);
         written(w,top,low,side);
     };
-    wall(start,foot,drawn(piece,line.front().z,detail),false,3);
+    if (!rim) wall(start,foot,drawn(piece,line.front().z,detail),false,3);
     for (std::size_t i=1;i<line.size();++i) if (line[i].d==line[i-1].d) {
         const float a=drawn(piece,line[i-1].z,detail),b=drawn(piece,line[i].z,detail);
         wall(line[i].d,std::min(a,b),std::max(a,b),a>b,3);
     }
-    wall(end,foot,drawn(piece,line.back().z,detail),true,3);
+    if (!rim) wall(end,foot,drawn(piece,line.back().z,detail),true,3);
     // Both long sides.
     for (float side:{-1.f,1.f}) {
         if ((side<0 ? y0>-half+.01f : y1<half-.01f)) continue;
@@ -818,7 +822,7 @@ void runGeometry(Geo g,const StuntPark& park,const ParkPiece& piece,float y0,flo
         for (std::size_t i=1;i<xs.size();++i) {
             if (xs[i]<=xs[i-1]) continue;
             const float u=xs[i-1],v=xs[i];
-            const float zu=drawn(piece,std::min(low,profileHeight(line,u)),detail),zv=drawn(piece,std::min(low,before(v)),detail);
+            const float zu=drawn(piece,std::min(low,profileHeight(line,u))*piece.tilt(side*half),detail),zv=drawn(piece,std::min(low,before(v))*piece.tilt(side*half),detail);
             if (side>0) top.push_back({u,v,zu,zv});
             else top.insert(top.begin(),{-v,-u,zv,zu});
         }
@@ -828,8 +832,8 @@ void runGeometry(Geo g,const StuntPark& park,const ParkPiece& piece,float y0,flo
     }
     // Coping where a slope ends in a deck.
     if (detail<2) for (std::size_t i=1;i+1<line.size();++i) if (line[i].in-line[i].out>.35f && line[i+1].d>line[i].d && line[i].d>line[i-1].d) {
-        const float z=drawn(piece,line[i].z,detail);
-        if (piece.across.empty()) g.tube({line[i].d,y0,z-.05f},{line[i].d,y1,z-.05f},.085f,Coping,detail ? 4 : 8,false);
+        const auto z=[&](float y) {return drawn(piece,line[i].z*piece.tilt(y),detail);};
+        if (piece.across.empty()) g.tube({line[i].d,y0,z(y0)-.05f},{line[i].d,y1,z(y1)-.05f},.085f,Coping,detail ? 4 : 8,false);
     }
 }
 
@@ -852,17 +856,34 @@ void ringGeometry(Geo g,const StuntPark& park,const ParkPiece& piece,float from,
         std::sort(ds.begin(),ds.end());
     }
     const float reach=piece.reach();
-    const int n=std::max(1,int(std::ceil((to-from)*reach/((detail==0 ? 1.f : detail==1 ? 2.f : 4.5f)*(piece.lobes.size()>1 ? 2.1f : std::max(1.7f,.23f*std::sqrt(reach)))))));
-    // The outline is seen from the middle of the piece. Find each height line along the way out.
-    const auto radius=[&](V2 way,float d) {
-        float a=0,b=reach+.1f;
-        if (piece.outline({})>=d) return 0.f;
+    const int n=std::max(1,int(std::ceil((to-from)*reach/((detail==0 ? 1.f : detail==1 ? 2.f : 4.5f)*(piece.lobes.size()>1 ? 1.7f : std::max(1.7f,.23f*std::sqrt(reach)))))));
+    // Find each height line along the way out from a lobe. Where another lobe is nearer, that one draws on.
+    const auto radius=[&](V2 from,V2 way,float d,float most) {
+        float a=0,b=most;
+        if (piece.outline(from)>=d) return 0.f;
+        if (piece.outline(from+way*most)<d) return most;
         for (int i=0;i<24;++i) {
             const float m=.5f*(a+b);
-            if (piece.outline(way*m)<d) a=m;
+            if (piece.outline(from+way*m)<d) a=m;
             else b=m;
         }
         return .5f*(a+b);
+    };
+    const auto outermost=[&](V2 way,float d) {
+        float a=reach;
+        while (a>0 && piece.outline(way*a)>=d) a-=.5f;
+        return std::max(0.f,a)+radius(way*std::max(0.f,a),way,d,.5f);
+    };
+    const auto share=[&](int lobe,V2 way) {
+        const V2 middle=piece.lobes[std::size_t(lobe)].at;
+        float a=0,b=2*reach;
+        if (piece.nearest(middle+way*b)==lobe) return b;
+        for (int i=0;i<24;++i) {
+            const float m=.5f*(a+b);
+            if (piece.nearest(middle+way*m)==lobe) a=m;
+            else b=m;
+        }
+        return b;
     };
     const bool hem=detail<2 && piece.line.back().z<.05f;
     struct Rib {std::vector<V3> p,n;};
@@ -870,34 +891,45 @@ void ringGeometry(Geo g,const StuntPark& park,const ParkPiece& piece,float from,
     const auto corner=[&](const Rib& rib,std::size_t i) {
         return Sheet::Corner{rib.p[i],rib.n[i],(crown.z+piece.base-rib.p[i].z)/std::max(.01f,crown.z)};
     };
-    std::vector<Rib> ribs(std::size_t(n+1));
-    for (int k=0;k<=n;++k) {
-        const float angle=lerp(from,to,float(k)/n);
-        const V2 way=dir(angle);
-        for (std::size_t i=0;i<ds.size();++i) {
-            const V2 at=way*radius(way,ds[i]);
-            float z;
-            V2 slope;
-            // Step a hair to the inside, so that rounding cannot fall off the outer edge.
-            const V2 near=at*(1-1.e-4f);
-            if (!piece.height(piece.world(near),z,&slope)) z=piece.base+piece.line.back().z;
-            slope=rotate(slope,-piece.yaw);
-            const float share=piece.sweep<Pi && piece.fade>0 ? 1.f : 0.f;
-            if (share==0) z=piece.base+profileHeight(piece.line,ds[i]+(i+1<ds.size() && ds[i+1]==ds[i] ? -.002f : 0.f));
-            ribs[k].p.push_back({at,drawn(piece,z-piece.base,detail)});
-            ribs[k].n.push_back(unit(V3{-slope,1}));
+    for (int lobe=0;lobe<int(piece.lobes.size());++lobe) {
+        const V2 center=piece.lobes[std::size_t(lobe)].at;
+        std::vector<Rib> ribs(std::size_t(n+1));
+        for (int k=0;k<=n;++k) {
+            const float angle=lerp(from,to,float(k)/n);
+            const V2 way=dir(angle);
+            const float most=share(lobe,way);
+            for (std::size_t i=0;i<ds.size();++i) {
+                const float out=radius(center,way,ds[i],most);
+                const V2 at=center+way*out;
+                float z;
+                V2 slope;
+                // Step a hair to the inside, so that rounding cannot fall off the outer edge.
+                const V2 near=center+way*(out*(1-1.e-4f));
+                if (!piece.height(piece.world(near),z,&slope)) z=piece.base+piece.line.back().z;
+                slope=rotate(slope,-piece.yaw);
+                if (out<most && !(piece.sweep<Pi && piece.fade>0)) z=piece.base+profileHeight(piece.line,ds[i]+(i+1<ds.size() && ds[i+1]==ds[i] ? -.002f : 0.f));
+                ribs[k].p.push_back({at,drawn(piece,z-piece.base,detail)});
+                ribs[k].n.push_back(unit(V3{-slope,1}));
+            }
         }
-    }
-    for (int k=1;k<=n;++k) for (std::size_t i=1;i<ds.size();++i) {
-        const auto &a=ribs[k-1],&b=ribs[k];
-        const Knot* lip=nullptr;
-        for (const Knot& knot:piece.line) if (knot.d==ds[i] && knot.in-knot.out>.35f) lip=&knot;
-        const bool bright=edge(.5f*(ds[i-1]+ds[i])) || lined(.5f*(ds[i-1]+ds[i])),last=hem && i+1==ds.size();
-        const Mural& paint=ds[i]<=crown.d ? murals.in : murals.out;
-        if (bright || last || paint.coats.empty()) sheet.quad(a.p[i-1],a.p[i],b.p[i],b.p[i-1],a.n[i-1],a.n[i],b.n[i],b.n[i-1],bright ? skin.edge : last ? White : skin.top);
-        else sheet.coat({{corner(a,i-1),corner(a,i),corner(b,i),corner(b,i-1)}},paint,waves>0 && detail<2 ? 2 : 1,
-                        [&](float t) {return waves>0 ? swell(marine,(lerp(from,to,(float(k-1)+t)/n)+piece.sweep)/(2*piece.sweep)*waves) : 0.f;});
-        if (lip && detail<2) g.tube(a.p[i]-Up*.05f,b.p[i]-Up*.05f,.085f,Coping,detail ? 4 : 8,false);
+        for (int k=1;k<=n;++k) for (std::size_t i=1;i<ds.size();++i) {
+            const auto &a=ribs[k-1],&b=ribs[k];
+            if (piece.lobes.size()>1 && len(a.p[i]-a.p[i-1])+len(b.p[i]-b.p[i-1])<.001f) continue;
+            const Knot* lip=nullptr;
+            for (const Knot& knot:piece.line) if (knot.d==ds[i] && knot.in-knot.out>.35f) lip=&knot;
+            const bool bright=edge(.5f*(ds[i-1]+ds[i])) || lined(.5f*(ds[i-1]+ds[i])),last=hem && i+1==ds.size();
+            const Mural& paint=ds[i]<=crown.d ? murals.in : murals.out;
+            if (bright || last || paint.coats.empty()) sheet.quad(a.p[i-1],a.p[i],b.p[i],b.p[i-1],a.n[i-1],a.n[i],b.n[i],b.n[i-1],bright ? skin.edge : last ? White : skin.top);
+            else sheet.coat({{corner(a,i-1),corner(a,i),corner(b,i),corner(b,i-1)}},paint,waves>0 && detail<2 ? 2 : 1,
+                            [&](float t) {return waves>0 ? swell(marine,(lerp(from,to,(float(k-1)+t)/n)+piece.sweep)/(2*piece.sweep)*waves) : 0.f;});
+            if (lip && detail<2) g.tube(a.p[i]-Up*.05f,b.p[i]-Up*.05f,.085f,Coping,detail ? 4 : 8,false);
+        }
+        const float middle=drawn(piece,piece.line.front().z,detail),foot=drawn(piece,piece.line.back().z,detail);
+        if (piece.base+piece.line.front().z>.02f) for (int k=1;k<=n;++k) sheet.quad({center,middle},ribs[k-1].p[0],ribs[k].p[0],{center,middle},Up,Up,Up,Up,piece.lobes.size()==1 && piece.sweep==Pi && detail<2 ? lit(skin.edge.color,1.1f) : murals.in.coats.empty() ? skin.top : piece.line.front().z>.5f*crown.z ? murals.in.coats.front() : murals.in.coats.back()); // The crater glows.
+        if (foot>.06f && !piece.rim) for (int k=1;k<=n;++k) {
+            const V3 a=ribs[k-1].p.back(),b=ribs[k].p.back();
+            g.panel({a.xy(),0},{b.xy(),0},b,a,skin.side,{0,0},{len(b-a)/3,0},{len(b-a)/3,-foot/3},{0,-foot/3});
+        }
     }
     // Marks on the way up from outside, all round.
     if (detail<2 && piece.sweep==Pi && piece.line.back().z<.05f && piece.base==0) {
@@ -915,7 +947,7 @@ void ringGeometry(Geo g,const StuntPark& park,const ParkPiece& piece,float from,
             if (angle-Pi<from || angle-Pi>=to) continue;
             const V2 way=dir(angle-Pi),out=right(way);
             const auto put=[&](float d,float y) {
-                const V2 p=way*radius(way,d)+out*y;
+                const V2 p=way*outermost(way,d)+out*y;
                 float z;
                 V2 slope;
                 if (!piece.height(piece.world(p),z,&slope)) z=0;
@@ -935,7 +967,7 @@ void ringGeometry(Geo g,const StuntPark& park,const ParkPiece& piece,float from,
         const V2 gate=piece.local(park.entrance-park.center);
         const float facing=clamp(heading(gate),-piece.sweep+.7f,piece.sweep-.7f),half=.5f*(crown.d+piece.line.back().d),high=crown.z>9 ? 6.2f : 4.4f;
         const std::string_view name=crown.z>9 ? piece.at.x>0 ? "NIGHTSPAN" : "FURNACE" : "KILN";
-        const float round=radius(dir(facing),half);
+        const float round=radius({},dir(facing),half,reach+.1f);
         const auto on=[&](V2 p) { // The reader looks at its middle, so his right is against the turn.
             const float flat=high/std::hypot(high,.7f*high);
             return dir(facing-p.x/round)*(round-p.y*flat);
@@ -955,12 +987,6 @@ void ringGeometry(Geo g,const StuntPark& park,const ParkPiece& piece,float from,
             const float z=height(q,&slope);
             return std::pair{V3{q,drawn(piece,z,detail)},unit(V3{-rotate(slope,-piece.yaw),1})};
         },Cream,0x17110f,detail);
-    }
-    const float middle=drawn(piece,piece.line.front().z,detail),outer=drawn(piece,piece.line.back().z,detail);
-    if (piece.base+piece.line.front().z>.02f) for (int k=1;k<=n;++k) sheet.quad({0,0,middle},ribs[k-1].p[0],ribs[k].p[0],{0,0,middle},Up,Up,Up,Up,piece.lobes.size()==1 && piece.sweep==Pi && detail<2 ? lit(skin.edge.color,1.1f) : murals.in.coats.empty() ? skin.top : piece.line.front().z>.5f*crown.z ? murals.in.coats.front() : murals.in.coats.back()); // The crater glows.
-    if (outer>.06f) for (int k=1;k<=n;++k) {
-        const V3 a=ribs[k-1].p.back(),b=ribs[k].p.back();
-        g.panel({a.xy(),0},{b.xy(),0},b,a,skin.side,{0,0},{len(b-a)/3,0},{len(b-a)/3,-outer/3},{0,-outer/3});
     }
 }
 

@@ -286,18 +286,18 @@ void Sea::draw(Mesh& out,const City& city,const Frame& eye,double ahead,int deta
     }
 
     // The screws of a racer run half out of the water and throw it high up behind her. So does the jet of a jet ski, and
-    // every engine with nitro.
-    if (screwed(hull)) {
+    // everything that burns nitro, from a standstill too.
+    {
         const auto tail=[&](const Mark& m) {
             const Hull& h=hullOf(m);
             const float pace=std::max(0.f,dot(m.velocity,m.ahead)),share=pace/h.top;
             const float push=sat(m.power)*smooth(.25f,.7f,share)*touch(m);
             const float eager=h.kind==Craftwork::Race ? (h.ride==Ride::Foil ? .35f : 1.f) : h.drive==Drive::Jet && h.bow<3 ? .85f : h.plane>0 ? .55f*smooth(16,30,h.top) : 0.f;
             const float up=h.kind==Craftwork::Race ? 3.2f+.2f*pace : (4.4f+.15f*pace)*std::sqrt(girth(h));
-            return V2{push*std::max(eager,.75f*m.boost),up*(1+.22f*m.boost)};
+            return V2{std::max(screwed(h) ? push*eager : 0.f,.85f*m.boost*touch(m)),up*(1+.35f*m.boost)};
         };
         const double rate=high ? 72 : 28;
-        const float highest=1.22f*(hull.kind==Craftwork::Race ? 3.2f+.26f*hull.top : (4.4f+.19f*hull.top)*std::sqrt(size)); // With nitro.
+        const float highest=1.35f*(hull.kind==Craftwork::Race ? 3.2f+.26f*hull.top : (4.4f+.19f*hull.top)*std::sqrt(size)); // With nitro.
         each(rate,.25f+2*highest/Gravity,0x7001u,[&](const Mark& m,float age,Rng& rng,std::int64_t) {
             const V2 power=tail(m);
             if (power.x<.03f) return;
@@ -316,7 +316,7 @@ void Sea::draw(Mesh& out,const City& city,const Frame& eye,double ahead,int deta
             puff(p,past*(.9f/float(rate)),radius,sat(.6f+1.5f*share),.60f*std::sqrt(power.x)*smooth(0,.04f,age)*smooth(.9f,.15f,share),lerp(.32f,.46f,share),rng,.4f);
         });
         // Behind the screws the water boils, ahead of them when she goes astern.
-        each(high ? 26 : 13,1.9f,0x3c05u,[&](const Mark& m,float age,Rng& rng,std::int64_t) {
+        if (screwed(hull)) each(high ? 26 : 13,1.9f,0x3c05u,[&](const Mark& m,float age,Rng& rng,std::int64_t) {
             const Hull& h=hullOf(m);
             const float force=std::abs(m.power)*touch(m)*(1-.55f*smooth(.4f,.9f,len(m.velocity)/h.top));
             const float life=rng.range(.35f,.6f)*(1+.9f*girth(h)),share=age/life;

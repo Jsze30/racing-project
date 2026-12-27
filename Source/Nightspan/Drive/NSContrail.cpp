@@ -62,6 +62,8 @@ void blur(Geo hub,const Propeller& prop,float spin,float power,V3 light) {
 }
 constexpr float CrashSpeed=100; // Nothing gets worse above it.
 constexpr float Blaze=.3f;      // From this share of it on a plane burns, below it only scrapes.
+// The two that fly at shows leave smoke in their own color.
+constexpr bool showSmoke(skyport::Craft craft) {return craft==skyport::Craft::Extra || craft==skyport::Craft::Jester;}
 
 // Everything a crash throws starts here and follows from its strength and its age. The larger the plane, the larger and slower the fire.
 struct Crash {
@@ -274,7 +276,7 @@ void Wake::follow(const Pilot& pilot,const City& city,float dt) {
     if (pilot.grounded || pilot.impact>0) return;
     const float height=plane.p.z-m.floor;
     m.vapor=smooth(.46f,.86f,pilot.load/type.pull)*smooth(.9f,1.5f,plane.speed/type.rotate);
-    const bool stunt=type.kind=="Stunt plane",jet=type.engine==skyport::Engine::Jet || type.engine==skyport::Engine::Fan;
+    const bool stunt=showSmoke(plane.craft),jet=type.engine==skyport::Engine::Jet || type.engine==skyport::Engine::Fan;
     m.trail=stunt ? smooth(.86f,.98f,plane.power) : jet ? smooth(1000,1500,plane.p.z)*smooth(.15f,.6f,plane.power) : 0.f;
     if (water) m.spray=smooth(14+.6f*type.halfSpan,5,height)*smooth(30,95,plane.speed);
 }
@@ -330,7 +332,7 @@ void Game::drawPlaneWake(Tile& tile,const Airfield::Pilot& flown,const Frame& ey
     };
     for (float side : {-1.f,1.f})
         trail(body.point({fit.tip.x,side*fit.tip.y,fit.tip.z}),side,0,.75f+.35f*size,.035f+.02f*size,.32f,.62f,&Wake::Mark::vapor,light,.12f);
-    if (type.kind=="Stunt plane") {
+    if (showSmoke(plane.craft)) {
         // Smoke in the colour of the plane, as at a show.
         const RGB color=mixColor(planeColor(plane.craft,plane.livery),0xffffff,.45f);
         const V3 smoke=V3{float(color>>16),float((color>>8)&255),float(color&255)}/255.f*std::max({light.x,light.y,light.z});

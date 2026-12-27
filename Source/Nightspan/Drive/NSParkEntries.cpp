@@ -91,8 +91,8 @@ void fenceBay(Geo g,float length,float height,Mat enamel,RGB color,bool last,int
     }
 }
 
-// The cage. Its inner side runs along StuntPark::net everywhere: a padded wall on the edge, a net that stands up straight,
-// curves in and lies flat over the park. What carries it stands outside.
+// The cage. Its inner side runs along StuntPark::net everywhere, for cars drive on it: a bend up from the floor, a wall,
+// a curve over and a roof. See-through panels with bright seams, above a solid foot. What carries it stands outside.
 struct Bay {V2 a,b,inA,inB; bool main=false,mouth=false;}; // Two neighbors on the edge, and the ways in from there. The first one may carry a main rib.
 
 struct Grid { // The ribs of facing walls line up, and the cables of the roof run from one to the other.
@@ -112,6 +112,11 @@ std::vector<Bay> cageBays(const StuntPark& park) {
         std::vector<std::pair<float,bool>> posts;
         for (int i=0;i<=grid.count;++i) if (half<=0 || std::abs(grid.at(i)-middle)>half+2) posts.push_back({grid.at(i),i%3==0});
         if (half>0) for (float end:{middle-half,middle+half}) posts.push_back({end,true});
+        if (in.y!=0 && half>0) for (float side:{-1.f,1.f}) { // Closer together where the foot climbs to the deck.
+            const float length=deckRamp().back().d;
+            std::erase_if(posts,[&](const auto& p) {return p.first*side>half+.1f && p.first*side<half+length+3;});
+            for (int i=1;i<=8;++i) posts.push_back({side*(half+length*float(i)/8),i==8});
+        }
         std::sort(posts.begin(),posts.end());
         for (std::size_t i=1;i<posts.size();++i)
             bays.push_back({point(posts[i-1].first),point(posts[i].first),in,in,posts[i-1].second,
@@ -120,51 +125,110 @@ std::vector<Bay> cageBays(const StuntPark& park) {
     for (float side:{-1.f,1.f}) {
         wall(s.x,0,park.avenueHalf,[&](float x) {return V2{x,side*h.y};},{0,-side});
         wall(s.y,gate,side>0 ? open : 0.f,[&](float y) {return V2{side*h.x,y};},{-side,0});
-        for (float up:{-1.f,1.f}) for (int i=0;i<8;++i) {
-            const auto way=[&](int k) {const V2 d=dir(.5f*Pi*k/8); return V2{side*d.x,up*d.y};};
+        for (float up:{-1.f,1.f}) for (int i=0;i<16;++i) {
+            const auto way=[&](int k) {const V2 d=dir(.5f*Pi*k/16); return V2{side*d.x,up*d.y};};
             const V2 p=way(i),q=way(i+1),middle{side*s.x,up*s.y};
-            bays.push_back({middle+p*corner,middle+q*corner,-p,-q,i%4==0});
+            bays.push_back({middle+p*corner,middle+q*corner,-p,-q,i%8==0});
         }
     }
     return bays;
 }
 
-constexpr float padHeight=1.5f; // Above the edge of the rim.
+constexpr float barrier=1.5f; // From the solid foot up to the top of the wall that stands behind it.
 constexpr std::string_view Sponsors[]{"WAKEBELL","KITE","RIMEHOOK","HELIX","SALTGLASS","VESPER","FATHOMFOLD","THREE LADLES"};
+// Every other panel is smoked and the rest are clear. Pale ones take on the blue of the sky, and a car on them seems to hang in the air.
+constexpr Mat Smoked{0x0e1c24,1,0,.18f,Surface::Shade}; // Any darker and they flicker past a fast car.
+constexpr bool smoked(int turn) {return turn%2!=0;}
 
 void cageWall(Geo g,const StuntPark& park,const Bay& bay,int number,Mat enamel,RGB color,int detail) {
     constexpr float vault=StuntPark::NetVault,wall=StuntPark::NetWall;
+    const float bend=park.foot,rim=bend*(1-std::cos(RimAngle));
     const V2 middle=(bay.a+bay.b)*.5f,in=unit(bay.inA+bay.inB),along=unit(bay.b-bay.a);
-    const float width=len(bay.b-bay.a),foot=bay.mouth ? StuntPark::GateHeight-padHeight : park.rise(middle+in*.4f);
-    const float pad=foot+padHeight;
-    // The solid part keeps cars on the street out. It starts a hand behind the pads, which are for those inside.
+    const float width=len(bay.b-bay.a),pad=rim+barrier;
+    // The solid part keeps cars on the street out.
     const bool deck=park.bridges(middle+in);
     if (!bay.mouth && !deck)
         if (g.local({middle-in*.6f,0},heading(along)).fixture({width+.1f,.8f},pad)) return;
     if (g.mesh.fixturesOnly()) return;
+    const float sillA=park.sill(bay.a+bay.inA),sillB=park.sill(bay.b+bay.inB);
     const auto at=[&](float t,float inset,float z) {return V3{lerp(bay.a+bay.inA*inset,bay.b+bay.inB*inset,t),z};};
     const bool flip=cross(along,in)>0; // Which way round a face looks to the inside.
-    const auto band=[&](float inset0,float z0,float inset1,float z1,float t0,float t1,Mat m) {
-        const V3 p=at(t0,inset0,z0),q=at(t1,inset0,z0),r=at(t1,inset1,z1),s=at(t0,inset1,z1);
+    const auto face=[&](V3 p,V3 q,V3 r,V3 s,Mat m) {
         if (flip) g.quad(q,p,s,r,m);
         else g.quad(p,q,r,s,m);
     };
-
-    // Pads: a soft wall in the dark color of the park, a line of light on top.
-    const Mat soft{enamel.color,.78f,0,.05f},cap=lit(color,1.7f);
-    const auto slab=[&](float inset,float thick,float z0,float z1,Mat m) {
-        band(inset,z0,inset,z1,0,1,m);
-        const V3 a=at(0,inset-thick,z0),b=at(1,inset-thick,z0),up=Up*(z1-z0);
-        if (flip) g.quad(a,b,b+up,a+up,m);
-        else g.quad(b,a,a+up,b+up,m);
-        band(inset,z1,inset-thick,z1,0,1,m);
-        if (z0>foot+.1f || bay.mouth) band(inset-thick,z0,inset,z0,0,1,m);
+    const auto band=[&](float inset0,float z0,float inset1,float z1,float t0,float t1,Mat m) {
+        face(at(t0,inset0,z0),at(t1,inset0,z0),at(t1,inset1,z1),at(t0,inset1,z1),m);
     };
-    slab(-.04f,.46f,foot,pad-.12f,soft); // Clear of the light along the edge of the rim.
-    slab(-.10f,.34f,pad-.12f,pad,cap);
+    const bool marine=park.avenueHalf>0;
+    const Mat solid=marine ? laid(Cover::Cast,0x2b6f95,.72f) : laid(Cover::Brick,0xa5482f,.84f),cap=lit(color,1.7f);
+
+    // The way up on both sides of the bay: inset and height.
+    const int low=detail==0 ? 5 : detail==1 ? 3 : 2,high=detail==0 ? 12 : detail==1 ? 6 : 4;
+    std::vector<V3> rise; // Inset, and the heights at A and at B.
+    const float from=bay.mouth ? std::acos(1-(StuntPark::GateHeight-.05f)/bend) : RimAngle;
+    for (int i=0;i<=low;++i) {
+        const float a=lerp(from,.5f*Pi,float(i)/low),up=bend*(1-std::cos(a));
+        rise.push_back({bend*(1-std::sin(a)),sillA+up,sillB+up});
+    }
+    if (std::max(rise.back().y,rise.back().z)<wall-.02f) rise.push_back({0,wall,wall});
+    const std::size_t bent=rise.size()-1; // The vault begins here.
+    for (int i=1;i<=high;++i) {
+        const float a=.5f*Pi*i/high;
+        rise.push_back({vault*(1-std::cos(a)),wall+vault*std::sin(a),wall+vault*std::sin(a)});
+    }
+    const auto on=[&](std::size_t j,float t) {return at(t,rise[j].x,lerp(rise[j].y,rise[j].z,t));};
+    // A stripe on the surface along seam j, or up it at one place.
+    const auto seam=[&](std::size_t j,float half,Mat m) {
+        const auto lean=[&](float t) {
+            const V3 d=unit(on(std::min(j+1,rise.size()-1),t)-on(j>0 ? j-1 : j,t));
+            return d*half;
+        };
+        const V3 a=on(j,0),b=on(j,1),da=lean(0),db=lean(1);
+        face(a-da,b-db,b+db,a+da,m);
+    };
+    for (std::size_t j=1;j<rise.size();++j) if (smoked(number+int(j-1)*(detail==0 ? 1 : detail==1 ? 2 : 3)/3))
+        face(on(j-1,0),on(j-1,1),on(j,1),on(j,0),Smoked);
+    const Mat line{mixColor(0xe9eef0,color,.25f),.5f,0,.30f,Surface::Marking},bright{color,.5f,0,.75f,Surface::Marking};
+    // Seams that run level tell how high it is and seams that run up tell which way is up.
+    for (std::size_t j=1;j+1<rise.size();++j) {
+        const bool ring=j==bent;
+        if (detail==2 ? ring : ring || j<=bent || (j-bent)%(detail ? 2 : 3)==0) seam(j,ring ? .16f : detail ? .06f : .045f,ring ? bright : line);
+    }
+    if (detail<2) for (std::size_t j=1;j<rise.size();++j) {
+        const float t=.045f/width*(detail ? 1.6f : 1.f);
+        face(on(j-1,0),on(j-1,t),on(j,t),on(j,0),line);
+    }
+    // Arrows show that the way goes on up the wall.
+    if (detail<2 && !bay.mouth && !deck && number%3==1 && width>6) for (std::size_t j=1;j<4;++j) for (float side:{-1.f,1.f}) {
+        const auto arm=[&](std::size_t k,float t) {return on(k,t)+unit(on(k+1,t)-on(k,t))*.45f;};
+        const float t=.5f+side*1.7f/width;
+        if (side>0) face(on(j,.5f),on(j-1,t),arm(j-1,t),arm(j,.5f),bright);
+        else face(on(j-1,t),on(j,.5f),arm(j,.5f),arm(j-1,t),bright);
+    }
+
+    // Behind the foot stands the wall that the street sees.
+    if (!bay.mouth && !deck) {
+        constexpr float back=-.5f;
+        const float top=std::max(sillA,sillB)-.05f+pad;
+        band(0,0,0,top,0,1,solid);
+        const V3 a=at(0,back,0),b=at(1,back,0),up=Up*top;
+        face(b,a,a+up,b+up,solid);
+        band(0,top,back,top,0,1,cap);
+    }
     if (bay.mouth) {
-        // Soft strips hang from the beam over the gate: only wheels on the ground get out.
-        constexpr float low=4,tip=.22f,inset=-.27f;
+        // The lower edge over the gate. Soft strips hang from it: only wheels on the ground get out.
+        const float edge=rise.front().x,sill=StuntPark::GateHeight;
+        const auto beam=[&](float inset0,float z0,float inset1,float z1,Mat m) {band(inset0,z0,inset1,z1,0,1,m);};
+        beam(edge,sill-.62f,edge,sill,enamel);
+        beam(edge-.6f,sill-.62f,edge,sill-.62f,enamel);
+        beam(edge+.02f,sill-.16f,edge+.02f,sill,cap);
+        {
+            const V3 a=at(0,edge-.6f,sill-.62f),b=at(1,edge-.6f,sill-.62f),up=Up*.62f;
+            face(b,a,a+up,b+up,enamel);
+        }
+        constexpr float hang=4,tip=.22f;
+        const float inset=edge-.27f;
         const auto cloth=[&](float z0,float z1,float t0,float t1,Mat m) {
             band(inset,z0,inset,z1,t0,t1,m);
             band(inset-.02f,z1,inset-.02f,z0,t0,t1,m); // Upside down, so it looks the other way.
@@ -173,54 +237,30 @@ void cageWall(Geo g,const StuntPark& park,const Bay& bay,int number,Mat enamel,R
         const float gap=detail==2 ? 0.f : .05f/width;
         for (int i=0;i<strips;++i) {
             const float t0=float(i)/strips+gap,t1=float(i+1)/strips-gap;
-            cloth(low+tip,foot,t0,t1,{i%2 ? mixColor(enamel.color,color,.30f) : mixColor(enamel.color,color,.62f),.8f,0,.10f});
-            cloth(low,low+tip,t0,t1,cap);
+            cloth(hang+tip,sill-.6f,t0,t1,{i%2 ? mixColor(enamel.color,color,.30f) : mixColor(enamel.color,color,.62f),.8f,0,.10f});
+            cloth(hang,hang+tip,t0,t1,cap);
         }
     }
-    if (detail<2 && !bay.mouth) {
+    // Both cheeks of the gate, from the solid foot back to the edge.
+    if (const float gate=park.entrance.y-park.center.y; bay.a.x>0 && std::abs(in.y)<.01f && !bay.mouth) for (float side:{0.f,1.f}) {
+        const V2 p=side>0 ? bay.b : bay.a;
+        if (std::abs(std::abs(p.y-gate)-StuntPark::EntranceHalfWidth)>.05f) continue;
+        const float dark=p.y>gate ? 1.f : -1.f;
+        const int n=detail==2 ? 3 : 8;
+        for (int i=0;i<n;++i) {
+            const float most=bend*(1-std::sin(RimAngle)),u=most*float(i)/n,v=most*float(i+1)/n;
+            const auto top=[&](float d) {return std::min(StuntPark::GateHeight,.05f+bend-std::sqrt(std::max(0.f,bend*bend-(bend-d)*(bend-d))));};
+            const V3 a{p.x-u,p.y,0},b{p.x-v,p.y,0};
+            if (dark>0) g.quad(b,a,a+Up*top(u),b+Up*top(v),solid);
+            else g.quad(a,b,b+Up*top(v),a+Up*top(u),solid);
+        }
+    }
+    if (detail<2 && !bay.mouth && !deck && number%3==1 && width>6 && sillA<.06f && sillB<.06f) { // Names for the street.
         const std::string_view name=Sponsors[std::size_t(number/3)%std::size(Sponsors)];
-        const bool board=number%3==1;
-        for (float out:{0.f,1.f}) {
-            const V2 look=out>0 ? -in : in;
-            const V3 face=V3{middle,foot+.70f}+V3{look*(out>0 ? .53f : .03f),0};
-            const V3 read=cross(V3{look,0},Up);
-            if (!board) continue;
-            const V3 half=read*(.5f*width-.35f),rise=Up*.5f;
-            g.quad(face+half-rise,face-half-rise,face-half+rise,face+half+rise,{0xe9e9e2,.6f,0,.16f});
-            g.text(face+V3{look*.02f,0},read,Up,name,std::min(.86f,(width-1.2f)/(.62f*float(name.size()))),{enamel.color,.6f},.60f);
-        }
-        // Seams between the mats.
-        if (!detail && !board) for (float t:{.25f,.5f,.75f}) band(.012f,foot+.06f,.012f,pad-.16f,t-.03f/width,t+.03f/width,{0x1a2226,.8f});
+        const V3 board=V3{middle-in*.53f,pad-.85f},read=cross(V3{-in,0},Up),half=read*(.5f*width-.35f),up=Up*.5f;
+        g.quad(board+half-up,board-half-up,board-half+up,board+half+up,{0xe9e9e2,.6f,0,.16f});
+        g.text(board-V3{in*.02f,0},read,Up,name,std::min(.86f,(width-1.2f)/(.62f*float(name.size()))),{enamel.color,.6f},.60f);
     }
-
-    // The way up, as inset and height.
-    const int arcs=detail==2 ? 4 : 6;
-    std::vector<V2> rise{{0,pad},{0,wall}};
-    for (int i=1;i<=arcs;++i) {
-        const float a=.5f*Pi*i/arcs;
-        rise.push_back({vault*(1-std::cos(a)),wall+vault*std::sin(a)});
-    }
-    constexpr Mat net{0x26333a,1,0,.075f,Surface::Shade},cable=steel(0xa3afb4,.5f);
-    for (std::size_t j=1;j<rise.size();++j) band(rise[j-1].x,rise[j-1].y,rise[j].x,rise[j].y,0,1,net);
-    // Cables in the plane of the net, flat so that they cost little.
-    if (detail<2) {
-        const float half=detail ? .04f : .03f;
-        const int rows=detail ? 3 : 5;
-        for (int k=1;k<rows;++k) {
-            const float z=lerp(pad,wall,float(k)/rows);
-            band(0,z-half,0,z+half,0,1,cable);
-        }
-        for (int k=1;k<=arcs;++k) {
-            const float a=.5f*Pi*k/arcs;
-            const V2 t{std::sin(a)*half,std::cos(a)*half},p=rise[std::size_t(k)+1];
-            band(p.x-t.x,p.y-t.y,p.x+t.x,p.y+t.y,0,1,cable);
-        }
-    }
-    if (!detail) for (std::size_t j=1;j<rise.size();++j)
-        band(rise[j-1].x,rise[j-1].y,rise[j].x,rise[j].y,.5f-.03f/width,.5f+.03f/width,cable);
-    // A ring of light where the net begins to lean in.
-    const V3 ringA=at(0,-.12f,wall),ringB=at(1,-.12f,wall);
-    g.tube(ringA,ringB,detail==2 ? .16f : .1f,lit(color,1.7f),3,false);
 
     // The post on the first side.
     const auto rib=[&](V2 q) {return V3{bay.a+bay.inA*q.x,q.y};};
@@ -228,25 +268,30 @@ void cageWall(Geo g,const StuntPark& park,const Bay& bay,int number,Mat enamel,R
         const float a=q.y<=wall ? 0.f : std::acos(clamp(1-q.x/vault,0,1));
         return V3{bay.inA*-std::cos(a),std::sin(a)};
     };
+    std::vector<V2> frame{{0,pad},{0,wall}}; // It stands on the edge, behind the bend.
+    for (int i=1,n=detail==2 ? 4 : detail ? 6 : 12;i<=n;++i) {
+        const float a=.5f*Pi*i/n;
+        frame.push_back({vault*(1-std::cos(a)),wall+vault*std::sin(a)});
+    }
     if (!bay.main) {
-        for (std::size_t j=1;j<rise.size();++j) {
+        for (std::size_t j=1;j<frame.size();++j) {
             if (bay.mouth && j==1) continue;
-            g.tube(rib(rise[j-1])+outward(rise[j-1])*.09f,rib(rise[j])+outward(rise[j])*.09f,.085f,enamel,3,false);
+            g.tube(rib(frame[j-1])+outward(frame[j-1])*.34f,rib(frame[j])+outward(frame[j])*.34f,.085f,enamel,3,false);
         }
         return;
     }
     // A main rib is a truss: two chords and the lacing between them. It thins out towards the roof.
     const bool portal=park.avenueHalf>0 && std::abs(std::abs(bay.a.x)-park.avenueHalf)<.1f; // Stands on the beam over the street.
-    const float ground=portal ? StuntPark::Deck : deck || bay.mouth ? foot : 0.f;
+    const float ground=portal || deck ? StuntPark::Deck : bay.mouth ? StuntPark::GateHeight : 0.f;
     const auto depth=[&](V2 q) {return lerp(1.5f,.45f,sat((q.y-pad)/(wall+vault-pad)));};
     const Mat paint{mixColor(enamel.color,0x9fb0b6,.34f),.45f,.3f,0,Surface::Metal};
     std::vector<V2> knots{{0,ground},{0,pad}};
     const int half=detail ? 1 : 3;
     for (int k=1;k<=half;++k) knots.push_back({0,lerp(pad,wall,float(k)/half)});
-    knots.insert(knots.end(),rise.begin()+2,rise.end());
+    knots.insert(knots.end(),frame.begin()+2,frame.end());
     for (std::size_t j=1;j<knots.size();++j) {
         const V2 p=knots[j-1],q=knots[j];
-        const V3 innerA=rib(p)+outward(p)*.17f,innerB=rib(q)+outward(q)*.17f;
+        const V3 innerA=rib(p)+outward(p)*.4f,innerB=rib(q)+outward(q)*.4f;
         const V3 outerA=rib(p)+outward(p)*depth(p),outerB=rib(q)+outward(q)*depth(q);
         const int sides=detail || q.y>wall+.1f ? 3 : 4;
         if (j>1) g.tube(innerA,innerB,.16f,paint,sides,false);
@@ -257,15 +302,21 @@ void cageWall(Geo g,const StuntPark& park,const Bay& bay,int number,Mat enamel,R
         g.tube(innerB,outerB,.06f,paint,3,false);
     }
     if (detail<2 && ground==0) g.local({bay.a-bay.inA*1.25f,0},heading(bay.inA)).box({0,0,.45f},{1.2f,1.1f,.9f},concrete);
-    if (detail<2) g.ellipsoid(rib({0,wall})+outward({0,wall})*.17f,{.3f,.3f,.3f},lit(color,3.2f),5,3);
+    if (detail<2) g.ellipsoid(rib({0,wall})+outward({0,wall})*.4f,{.3f,.3f,.3f},lit(color,3.2f),5,3);
 }
 
-// The flat part, 50 m up. Only cables, so that the sky stays open.
-void cageRoof(Geo g,const Cell& cell,const StuntPark& park,Mat enamel,int detail) {
+// The flat part, 50 m up. Clear panels between bright seams, so that the sky stays open.
+void cageRoof(Geo g,const Cell& cell,const StuntPark& park,Mat enamel,RGB color,int detail) {
     const V2 low=V2{cell.x*CellSize,cell.y*CellSize}-park.center,high=low+V2{CellSize,CellSize};
     const V2 reach=park.half-V2{StuntPark::NetVault,StuntPark::NetVault},s=park.half-V2{StuntPark::Corner,StuntPark::Corner};
     const float z=StuntPark::NetWall+StuntPark::NetVault;
-    constexpr Mat cable=steel(0xa3afb4,.5f);
+    const Mat line{mixColor(0xe9eef0,color,.25f),.5f,0,.30f,Surface::Marking},bright{color,.5f,0,.75f,Surface::Marking};
+    const V2 a{std::max(low.x,-reach.x),std::max(low.y,-reach.y)},b{std::min(high.x,reach.x),std::min(high.y,reach.y)};
+    const Grid columns(s.x),rows(s.y);
+    for (int i=-2;i<columns.count+2;++i) for (int j=-2;j<rows.count+2;++j) { // The grid goes on beyond the last seams.
+        const V2 p{std::max(a.x,columns.at(i)),std::max(a.y,rows.at(j))},q{std::min(b.x,columns.at(i+1)),std::min(b.y,rows.at(j+1))};
+        if (q.x>p.x && q.y>p.y && smoked(i+j+4)) g.quad({p.x,p.y,z},{p.x,q.y,z},{q.x,q.y,z},{q.x,p.y,z},Smoked);
+    }
     const auto lines=[&](bool alongX) {
         const Grid grid(alongX ? s.y : s.x);
         const float from=alongX ? low.x : low.y,to=alongX ? high.x : high.y;
@@ -278,12 +329,11 @@ void cageRoof(Geo g,const Cell& cell,const StuntPark& park,Mat enamel,int detail
             if (b<=a) continue;
             const bool main=i%3==0;
             const V3 p=alongX ? V3{a,c,z} : V3{c,a,z},q=alongX ? V3{b,c,z} : V3{c,b,z};
+            const V3 wide=(alongX ? V3{0,1,0} : V3{-1,0,0})*(main ? .11f : .06f);
+            g.quad(p-wide,p+wide,q+wide,q-wide,main ? bright : line);
             if (main) {
-                g.tube(p+Up*.17f,q+Up*.17f,.16f,{enamel.color,.5f,.3f,0,Surface::Metal},detail ? 3 : 4,false);
-                continue;
+                g.tube(p+Up*.4f,q+Up*.4f,.16f,{enamel.color,.5f,.3f,0,Surface::Metal},detail ? 3 : 4,false);
             }
-            const V3 wide=(alongX ? V3{0,1,0} : V3{-1,0,0})*.06f;
-            g.quad(p-wide,p+wide,q+wide,q-wide,cable);
         }
     };
     lines(true);
@@ -298,7 +348,7 @@ void parkNet(Tile& out,const Cell& cell,const StuntPark& park,Mat enamel,RGB col
         const V2 middle=park.center+(bays[i].a+bays[i].b)*.5f-(bays[i].inA+bays[i].inB)*.01f;
         if (cell.x==cellCoord(middle.x) && cell.y==cellCoord(middle.y)) cageWall(g,park,bays[i],int(i),enamel,color,detail);
     }
-    if (!out.mesh.fixturesOnly()) cageRoof(g,cell,park,enamel,detail);
+    if (!out.mesh.fixturesOnly()) cageRoof(g,cell,park,enamel,color,detail);
 }
 
 } // namespace

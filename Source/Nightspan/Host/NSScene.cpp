@@ -1619,14 +1619,14 @@ class StreamedScene final : public Scene {
                         if (burning && d2<110.f*110.f && dot(shown.p-eye.origin,eye.x)>-6.f)
                             engineFire({motion.mesh},*city,kind,shown.damage,shown.body(),shown.velocity,shown.yawRate,
                                        eye,phase,detail==0 && d2<26.f*26.f,false,daylight);
-                        if (d2<52.f*52.f) {
+                        if (d2<52.f*52.f || !burning) {
                             Lamp fire=fireLight(kind,shown.damage,shown.body(),phase,false);
-                            fire.power*=smooth(52.f,30.f,std::sqrt(d2));
+                            if (burning) fire.power*=smooth(52.f,30.f,std::sqrt(d2));
                             if (fire.power>0) motion.lights.push_back(fire);
                         }
                     }
                 }
-                crashDebris({motion.mesh},kind,shown.damage,shown.body(),shown.velocity,paintColor(shown.model,rival.finish),eye,game.seconds,detail==0,daylight);
+                crashDebris({motion.mesh},*city,kind,shown.damage,shown.body(),shown.velocity,paintColor(shown.model,rival.finish),eye,game.seconds,detail==0,daylight);
             }
         updateCrowd(game,car,traffic,eye,sampleTime,float(std::clamp(sampleTime-lastTime,0.,.1)));
         updatePlanes(game,eye.origin,player,planeView);
@@ -1642,6 +1642,7 @@ class StreamedScene final : public Scene {
             if (const auto& rival=game.race.rivals[i]; rival.out()==Mode::Plane && len2(rival.pilot.plane.p-eye.origin)<2500.f*2500.f)
                 game.drawPlaneWake(motion,rival.pilot,eye,1,daylight);
         if (exterior && game.screen != Screen::Garage && !game.setup()) game.drawTireSmoke(motion.mesh,eye,detail,daylight);
+        if (game.screen==Screen::Drive && !away && !game.gridView()) airstream(motion.mesh,*city,car,eye,detail,daylight);
         if (raining)
             rainfall(motion.mesh,*city,car,eye,game.seconds,detail,game.weather.rain,daylight);
         // Use the same reflection as the body on active aero and suspension.

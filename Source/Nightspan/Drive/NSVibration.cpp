@@ -33,7 +33,7 @@ void Game::Vibration::feel(const Vehicle& v,const Vehicle& before) {
     const float lean=clamp(v.contactPoint.y/(.5f*s.width),-1.f,1.f)*lerp(.25f,1.f,std::abs(v.contactNormal.y));
     for (int side=0;side<2;++side) {
         const float away=std::max(0.f,side ? -lean : lean);
-        const float blow=std::max(thump[side],crash*(1-.65f*away)), touch=rub*(1-.8f*away);
+        const float blow=std::max({thump[side],crash*(1-.65f*away),v.blast}), touch=rub*(1-.8f*away);
         const float low=std::max({touch,rough[side],nitro}), high=std::max(.7f*touch,grip);
         // A blow comes on top of all the rest, but never beyond what there is.
         const V2 all{blow>0 ? blow+(1-blow)*std::max(low,high) : low,std::max(.5f*blow,high)};

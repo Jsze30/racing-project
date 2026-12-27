@@ -9,6 +9,7 @@ class UMaterialInterface;
 class UCameraComponent;
 class UCanvas;
 class UFont;
+class UTexture2D;
 class UTextureCube;
 class USceneCaptureComponentCube;
 class UWorld;
@@ -48,7 +49,7 @@ UTextureCube* createAmbientCube();
 USceneCaptureComponentCube* createMirror(AActor* owner,const TCHAR* target);
 void setAround(UObject* world,FName parameter,FLinearColor value);
 UFont* createFont(UObject* outer);
-void drawCanvas(UCanvas* target,const Canvas& canvas,UFont* font);
+void drawCanvas(UCanvas* target,const Canvas& canvas,UFont* font,const std::array<UTexture2D*,2>& covers={}); // The pictures for Glyph::Cover.
 void applyQuality(Quality quality,FIntPoint viewport);
 void capFrames(Quality quality,bool foreground);
 TSharedPtr<ISceneViewExtension> createUpscaler();

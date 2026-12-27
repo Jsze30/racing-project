@@ -380,6 +380,7 @@ void roadMist(Mesh& out,const City& city,const Vehicle& player,double time,int d
               float daylight=0.f);
 void rainfall(Mesh& out,const City& city,const Vehicle& player,const Frame& eye,double time,int detail,
               float rain,float daylight);
+void airstream(Mesh& out,const City& city,const Vehicle& player,const Frame& eye,int detail,float daylight); // Dust that rushes past at speed.
 
 // Vehicle-local +X forward, +Y right. Wheel center X = +/- wheelbase/2 at rest.
 // Body geometry is built once per model. Glass may be omitted for an open cockpit view.
@@ -517,11 +518,11 @@ void exhaust(Geo body,const Vehicle& v,double time);
 void nitroStream(Mesh& out,const Frame& pipe,V2 bore,const Frame& eye,float heat,double time);
 void nitroJet(Tile& out,const Vehicle& v,const Frame& eye,double time);
 void fireball(Geo g,const Damage::Burst& b,const Frame& eye,bool high,float daylight,float scale,float distance);
-void crashDebris(Geo g,const Spec& s,const Damage& damage,const Frame& body,V3 motion,RGB paint,const Frame& eye,double time,bool high,float daylight);
+void crashDebris(Geo g,const City& city,const Spec& s,const Damage& damage,const Frame& body,V3 motion,RGB paint,const Frame& eye,double time,bool high,float daylight);
 void wisp(Geo g,V3 center,V3 across,V3 rise,RGB color,float energy,Surface surface=Surface::Spill);
 // One soft puff with its three half axes, turned to the eye if there is one.
 void vapor(Geo g,const Frame& eye,V3 center,V3 span,V3 trail,V3 lift,RGB color,float energy,Surface surface=Surface::Spill);
-void streak(Geo g,V3 center,V3 ray,V3 velocity,float depth,float glow,RGB color=0xc8e1f5); // A drop or an ember in flight.
+void streak(Geo g,V3 center,V3 ray,V3 velocity,float depth,float glow,RGB color=0xc8e1f5,float length=1); // A drop or an ember in flight.
 // What a lit lamp does to the eye it shines at: the glare around it, and after dark its long streak on a wet road.
 void glare(Geo g,const City& city,const Spec& s,const Damage& damage,const Frame& body,const Frame& eye,int road,bool braking,float dark,float wet);
 // A torn puff that faces the eye, drawn out by its reach. Grain picks its place in the noise, and scale is repeats per meter.

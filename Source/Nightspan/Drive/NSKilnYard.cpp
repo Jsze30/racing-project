@@ -6,7 +6,7 @@ namespace night {
 
 void kilnLayout(ParkLayout& to,const StuntPark& park) {
     using Lobe=ParkPiece::Lobe;
-    parkRim(to,park,26,1.1f,5);
+    parkRim(to,park);
 
     // The gate line. The loop, then the long table.
     to.add(loopTrack({96,-28.5f},Pi,22,17,8));
@@ -14,7 +14,7 @@ void kilnLayout(ParkLayout& to,const StuntPark& park) {
 
     // Corkscrew and its way back over the waves.
     to.add(corkscrew({-104,32},0,190,10,7));
-    to.add(hipped(runPiece({120,78},Pi,20,rollers(7,33,2.f),Skin::Asphalt),.6f,2));
+    for (int i=0;i<7;++i) to.add(hipped(runPiece({120-33*float(i),78},Pi,20,rollers(1,33,2.f),Skin::Asphalt),.6f,2));
 
     // The great pyramid. Straight over, or from one face to the next across its hips.
     const Profile face=climb(9,.42f,20);
@@ -38,6 +38,10 @@ void kilnLayout(ParkLayout& to,const StuntPark& park) {
     // Where the big jumps are highest: the long table, the pyramid, the mega ramp, the end of the spiral, and the gaps.
     to.rings={{{-28,-45.5f,14.5f},7.5f},{{-22,150,18.5f},8.5f},{{-56,322,18},8.5f},{{126,150,21},7},{{56,-121,10},5},{{-56,-104,10},5},
               {{130,199,7.5f},4.5f},{{86,213,7.5f},4.5f}};
+
+    // Twisted ramps that throw a car once around: to the right along the south, to the left along the west.
+    to.add(barrelRamp({72,-378},Pi,1,0xf0b429));
+    to.add(barrelRamp({-196,130},.5f*Pi,-1,0xb23a2e));
 
     // Small things between the big ones: beams, rails, kerbs, wedges and bumps.
     to.add(ledge({-84,257},0,{36,3.2f},1.6f,.45f,Skin::Steel));

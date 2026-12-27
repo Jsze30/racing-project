@@ -61,13 +61,13 @@ float cycle(double turns) {
 
 // Keep a bright center with zero energy at both ends and along both edges.
 // A drop narrower than a pixel still covers a sample as the camera moves.
-void streak(Geo g, V3 center, V3 ray, V3 velocity, float depth, float glow, RGB color) {
+void streak(Geo g, V3 center, V3 ray, V3 velocity, float depth, float glow, RGB color, float length) {
     const V3 normal = -unit(ray);
     const V3 side = cross(normal,velocity);
     const float speed = len(side);
     if (speed < .5f) return;
     const V3 across = side*(.0021f*depth/speed);
-    const V3 along = velocity*std::min(.009f,.034f*depth/speed);
+    const V3 along = velocity*(length*std::min(.009f,.034f*depth/speed));
     // Spread the same light over a longer trace at speed.
     glow *= smooth(.5f,2.f,speed)*std::sqrt(9.f/std::max(9.f,speed));
     auto vertex = [&](V3 p, float weight) {
@@ -205,6 +205,71 @@ void fireball(Geo g, const Damage::Burst& b, const Frame& eye, bool high, float 
 
 namespace {
 
+// The front of an explosion runs out over the ground to exactly its radius. It takes the dust along, lets it stand there
+// and leaves a burnt patch below the wreck.
+void shockwave(Geo g, const City& city, const Damage::Burst& b, const Frame& eye, bool high, float daylight, float distance) {
+    constexpr float reach = Damage::BlastRadius, dusty = 3.2f;
+    const auto ground = [&](V2 at) {
+        const V3 p{at,b.ground+dot(b.slope,at-b.at.xy())};
+        if (distance > 50.f) return p;
+        const float z = city.tireHeight(p,city.sample(p,-1),0);
+        return V3{at,std::abs(z-p.z) < 1.5f ? z : p.z}; // Past the edge of a deck it stays level.
+    };
+    if (const float burnt = smooth(0,.12f,b.age)*smooth(Damage::Burst::Life,Damage::Burst::Life-6,b.age)*smooth(110.f,80.f,distance); burnt > 0) {
+        constexpr int sides = 18;
+        constexpr float rings[]{0,.4f,.72f,1}, dark[]{.86f,.80f,.42f,0};
+        const auto first = unsigned(g.mesh.vertices.size());
+        for (int i = 0; i < sides; ++i) {
+            Rng rng{mixBits(b.seed+0x3b1u*unsigned(i+1))};
+            const float tongue = i%3 ? rng.range(3.1f,4.4f) : rng.range(5.f,7.6f);
+            for (int k = i ? 1 : 0; k < 4; ++k) {
+                const V3 p = ground(b.at.xy()+dir(Tau*(float(i)+rng.range(-.3f,.3f))/sides)*(rings[k]*(k == 1 ? 3.4f : tongue)));
+                g.vertex(p+Up*(.018f+.0007f*distance),Up,{},{0x050403,1,0,burnt*dark[k]*rng.range(.88f,1.f),Surface::Shade});
+            }
+        }
+        for (unsigned i = 0; i < sides; ++i) {
+            const unsigned a = first+1+3*i, c = first+1+3*((i+1)%sides);
+            g.face(first,a,c);
+            for (unsigned k = 0; k < 2; ++k) {
+                g.face(a+k,a+k+1,c+k+1);
+                g.face(a+k,c+k+1,c+k);
+            }
+        }
+    }
+    const float away = smooth(230.f,170.f,distance);
+    if (b.age >= dusty || !away) return;
+    const float front = 1-std::pow(1-sat(b.age/.36f),2.f), old = b.age/dusty;
+    const V3 light = airLight(city,{b.at.xy(),b.ground+1},daylight)+V3{1.f,.42f,.13f}*(smooth(.9f,.02f,b.age)*(3.2f+7.f*daylight));
+    std::vector<Puff> cloud;
+    const int wall = high ? 44 : 26, inner = high ? 16 : 8;
+    cloud.reserve(std::size_t(wall+inner));
+    for (int i = 0; i < wall+inner; ++i) {
+        Rng rng{mixBits(b.seed+0x2d7u*unsigned(i+1))};
+        const bool rim = i < wall;
+        const V2 way = dir(rim ? Tau*(float(i)+rng.range(-.3f,.3f))/float(wall) : 2.4f*float(i));
+        const float size = (rim ? .75f+1.1f*std::sqrt(old) : 1.1f+2.2f*std::sqrt(old))*rng.range(.8f,1.2f);
+        const float share = rim ? 1.f : std::sqrt(rng.range(.03f,.7f));
+        const float out = std::max(0.f,std::min(share,front)*reach-size); // Its outer edge is the radius.
+        const V3 p = ground(b.at.xy()+way*out)+Up*(.42f*size+(rim ? 1.1f : 1.9f)*old*rng.range(.5f,1.f));
+        const float thick = away*(rim ? .74f : .34f)*smooth(0,.05f,b.age)*smooth(1,.22f,old);
+        cloud.push_back({p,V3{way*(size*(.9f*(1-front)+.15f)),0}+V3{right(way)*(.5f*size),0},size,
+                         torn(V3{light.x*.62f,light.y*.56f,light.z*.47f},thick,lerp(.35f,.72f,old)),
+                         {rng.value(),rng.value()-.08f*b.age},.34f/size,.3f});
+    }
+    // Burning scraps that come down anywhere inside.
+    for (int i = 0; i < (high ? 40 : 22); ++i) {
+        Rng rng{mixBits(b.seed+0x6a9u*unsigned(i+1))};
+        const float flight = rng.range(.55f,1.5f), t = std::min(b.age,flight), height = std::max(0.f,b.at.z-b.ground);
+        const V2 way = dir(rng.range(0,Tau))*(reach*std::sqrt(rng.range(.05f,1.f)));
+        const V3 launch{way*(1/flight),.5f*Gravity*flight-height/flight+dot(b.slope,way)/flight};
+        const V3 run = b.age < flight ? launch-Up*(Gravity*t) : Up*2.f;
+        const float left = smooth(flight+1.1f,flight,b.age), size = rng.range(.12f,.26f)*left;
+        if (size > .01f) cloud.push_back({b.at+launch*t-Up*(.5f*Gravity*t*t)+Up*(.4f*size),run*.028f,size,
+                                          torn(mixColor(0xf0480c,0xffb04c,left),13.f*(1+1.1f*daylight),away,1,.5f),{rng.value(),rng.value()-b.age},.34f/size});
+    }
+    puffs(g,eye,cloud);
+}
+
 // Steel along a wall or another car, for as long as they touch.
 void metalContact(Geo g, const Vehicle& v, const Frame& eye, double time, bool high) {
     const float grind = smooth(7.f,26.f,v.scrapeSpeed);
@@ -254,7 +319,7 @@ Throw thrown(const Damage::Burst& b, V3 from, V3 velocity, float age, float boun
 
 // What every crash leaves behind, whoever had it. All of it follows from the burst and its age.
 // Steam and whatever drags along the road stay with the car.
-void crashDebris(Geo g, const Spec& s, const Damage& damage, const Frame& body, V3 motion, RGB paint,
+void crashDebris(Geo g, const City& city, const Spec& s, const Damage& damage, const Frame& body, V3 motion, RGB paint,
                  const Frame& eye, double time, bool high, float daylight) {
     const float speed = len(motion), away = len(body.origin-eye.origin);
     const float grind = smooth(3.f,18.f,speed)*smooth(70.f,40.f,away);
@@ -275,11 +340,17 @@ void crashDebris(Geo g, const Spec& s, const Damage& damage, const Frame& body, 
     }
     for (const auto& b : damage.bursts) {
         const float distance = len(b.at-eye.origin);
-        if (b.age >= Damage::Burst::Life || std::min(distance,away) > 110.f) continue;
+        if (b.age >= Damage::Burst::Life || std::min(distance,away) > (b.explosion ? 230.f : 110.f)) continue;
         const bool detailed = high && (!b.explosion || distance < 32.f);
         if (b.explosion) {
-            if (b.age >= Damage::Burst::ExplosionLife || distance > 90.f || dot(b.at-eye.origin,eye.x) < -6.f) continue;
-            fireball(g,b,eye,detailed,daylight,s.bike ? .72f : 1.f,distance);
+            shockwave(g,city,b,eye,high && distance < 90.f,daylight,distance);
+            // A bigger fire rolls more slowly.
+            Damage::Burst flames = b;
+            flames.age *= .72f;
+            const float scale = s.bike ? 1.5f : 1.9f;
+            if (flames.age < Damage::Burst::ExplosionLife && dot(b.at-eye.origin,eye.x) > -6.f)
+                fireball(g,flames,eye,high && distance < 60.f,daylight,scale,std::max(.38f*distance,std::min(3.4f,distance/scale)));
+            if (distance > 90.f) continue;
         }
         const float force = smooth(2.8f,22.f,b.force);
         if (b.radiator && speed < 24.f)
@@ -318,8 +389,7 @@ void crashDebris(Geo g, const Spec& s, const Damage& damage, const Frame& body, 
         // Glass crumbs and splinters of trim. Skip what would be finer than a pixel.
         const int shards = b.explosion ? (detailed ? 24 : 12)
                          : int((high ? 64 : 30)*lerp(.12f,1.f,force)) + (b.window ? (high ? 60 : 26) : 0);
-        const float gone = b.explosion ? smooth(Damage::Burst::ExplosionLife,.85f,b.age)
-                         : smooth(Damage::Burst::Life,Damage::Burst::Life-1.5f,b.age);
+        const float gone = smooth(Damage::Burst::Life,Damage::Burst::Life-1.5f,b.age);
         for (int i = 0; i < shards; ++i) {
             Rng rng{mixBits(b.seed^(0x9e37u*(i+1)))};
             const float kind = rng.value(), grain = rng.value();
@@ -328,7 +398,7 @@ void crashDebris(Geo g, const Spec& s, const Damage& damage, const Frame& body, 
             const float size = (crumb ? lerp(.008f,.024f,grain*grain) : panel ? lerp(.06f,.15f,grain) : lerp(.018f,.075f,grain*grain*grain))
                              * gone*smooth(.0005f,.0011f,(crumb ? .024f : panel ? .2f : .05f)/std::max(1.f,distance));
             if (size < .002f) continue;
-            const V3 scatter = b.explosion ? V3{dir(rng.range(0,Tau))*rng.range(2.8f,7.4f),rng.range(1.8f,6.5f)}
+            const V3 scatter = b.explosion ? V3{dir(rng.range(0,Tau))*rng.range(2.8f,10.5f),rng.range(1.8f,8.f)}
                              : along*(rng.range(-1.f,1.f)*(1.1f+4.5f*force)) + out*(rng.value()*(.6f+3.2f*force))
                              + Up*(rng.range(.1f,1.f)*(1.1f+3.4f*force));
             const V3 velocity = V3{b.velocity.xy()*rng.range(crumb ? .15f : .3f,1.05f),0} + scatter;
@@ -633,6 +703,31 @@ void rainfall(Mesh& out, const City& city, const Vehicle& player, const Frame& e
         if (glow < .003f) continue;
         streak({out},p,ray,velocity,depth,glow);
         --budget;
+    }
+}
+
+// Dust and insects that the lamps and the sun catch in the air. From about 50 mph they shoot past on both sides and
+// over the roof, more and longer with the speed. The road ahead stays free of them.
+void airstream(Mesh& out, const City& city, const Vehicle& player, const Frame& eye, int detail, float daylight) {
+    const float speed = len(player.velocity), build = .6f*smooth(20,42,speed)+.4f*smooth(40,85,speed);
+    if (build <= 0) return;
+    const float indoors = std::size_t(player.road) < city.roads.size() && city.roads[player.road].deck == Deck::Tunnel ? .5f : 1.f;
+    const V3 way = player.velocity*(1/speed), ahead = eye.x*7.f;
+    constexpr float radius = 14;
+    const int count = int((detail == 0 ? 420 : 200)*lerp(.35f,1.f,build));
+    for (int i = 0; i < count; ++i) {
+        Rng rng{mixBits(i+0x2c71d9e3u)};
+        const V3 focus = eye.origin+ahead;
+        const auto wrap = [&](float position) {return radius*(2*cycle(position/(2*radius)+rng.value())-1);};
+        const V3 offset{wrap(-focus.x),wrap(-focus.y),wrap(-focus.z)};
+        const float r2 = len2(offset)/(radius*radius);
+        const V3 ray = ahead+offset, p = eye.origin+ray;
+        const float depth = dot(ray,eye.x);
+        if (r2 >= 1 || depth <= 1.5f || p.z < player.p.z+.25f) continue;
+        const V3 off = p-player.p;
+        const float aside = len(off-way*dot(off,way)); // From the line the car drives along.
+        const float glow = lerp(.16f,.30f,daylight)*indoors*lerp(.45f,1.3f,build)*smooth(2.2f,4.5f,aside)*smooth(1,.4f,r2)*smooth(1.5f,4,depth)*rng.range(.3f,1.2f);
+        if (glow > .004f) streak({out},p,ray,-player.velocity,depth,glow,0xe9eef5,lerp(1.5f,5.f,build));
     }
 }
 

@@ -50,7 +50,7 @@ struct Spec {
     }
     float reverseLimit() const {
         if (reverseSpeed>0) return reverseSpeed;
-        if (bike) return real ? 1.f : (electric ? 15.f : 10.f)*MetersPerMile/3600.f;
+        if (bike) return (electric ? 15.f : 10.f)*MetersPerMile/3600.f;
         if (reverseRatio==0) return (electric ? 25.f : 23.f)*MetersPerMile/3600.f;
         const float wheelRate=driveFront/frontRadius+(1.f-driveFront)/rearRadius;
         return redline*Tau/(60.f*reverseRatio*finalDrive*wheelRate);
@@ -68,7 +68,6 @@ struct Spec {
     V3 panelCenter{}, panelHalf{}; // Optional dimensions for a separately modeled front lid.
     float seatHeight=0; // Motorcycle seat above the ground, meters.
     V2 tireWidths{.120f,.180f}; // Front and rear tire sections in meters.
-    std::uint64_t company=0; // As in Handling.
 };
 const Spec& spec(Model model);
 float failedRadius(const Spec& s,bool front);
@@ -81,7 +80,6 @@ struct Handling {
                          GripRow=4, StabilityRow=5, RollRow=6, Count=7;
     int acceleration=Default, braking=Default, steering=Default, crash=Default;
     int grip=Default, stability=Default, roll=Default;
-    std::uint64_t company=0; // Among friends, one bit for each model they drive. Every car then has the best abilities of them all.
 
     struct Range {
         std::string_view label, key;
@@ -121,6 +119,7 @@ struct Controls {
     bool gasTrigger=false,gasStick=false; // Live analog gas sources, including a real sample at rest.
     bool burnout=false; // Both pedals held together near a stop, before release smoothing.
     float launch=0; // Brief 0..1 request from a quick analog stroke.
+    bool takeoff=false; // Full power for a plane that taxis.
 };
 struct Wheel {
     float spin=0,omega=0,travel=0,load=0,slip=0,slide=0,steer=0;
@@ -135,15 +134,17 @@ struct Damage {
     std::array<Dent,12> dents{};
     // What one crash throws about: sparks, dust and shards. They come to rest on the road and lie there for a while.
     struct Burst {
-        static constexpr float Life=32.f, ExplosionLife=1.6f;
+        static constexpr float Life=32.f, ExplosionLife=1.6f; // The flames of an explosion. Its scorch stays as long as the rest.
         V3 at{},velocity{}; // World axes. Where the two met, and the car's speed right after.
         V2 out{},slope{};   // Unit, away from what it hit, and the grade of the road.
         float ground=0,force=0,age=Life; // Force is the speed lost, m/s.
         std::uint32_t seed=0;
         bool head=false,stop=false,window=false; // Whose glass is on the road.
         bool radiator=false; // It boils dry in Life seconds.
-        bool explosion=false;
+        bool explosion=false,fresh=false; // Fresh until it has thrown whatever stands around it.
     };
+    // Every vehicle this near to an explosion is thrown, in meters. The dust, the flash and the embers before it reach as far.
+    static constexpr float BlastRadius=16.f;
     std::array<Burst,4> bursts{};
     // Contact bursts can span many fixed steps and several solver passes.
     float quiet=1, priorLoss=0;
@@ -158,6 +159,7 @@ struct Damage {
     static constexpr float FireHeat=.7f;
     static constexpr std::uint16_t FireTicks=std::uint16_t(10.f/FixedDt+.5f);
     std::uint16_t fireTicks=0;
+    float fuse() const { return onFire() ? smooth(float(FireTicks)-4.f/FixedDt,FireTicks,fireTicks) : 0.f; } // The last four seconds, from 0 to 1.
     bool exploded() const { return powerLoss==1.f; } // An impact alone costs at most .9.
     bool onFire() const { return heat>=FireHeat && !exploded(); }
     bool stalled() const { return heat>=.82f || exploded(); }
@@ -226,9 +228,9 @@ struct Damage {
     void repair() {
         const auto lying=bursts;
         *this={};
-        bursts=lying; // Keep shards at the impact, but stop steam at the restored radiator.
+        bursts=lying; // Keep shards and the scorch where they are, but stop steam at the restored radiator.
         for (auto& burst:bursts) {
-            if (burst.explosion) burst={};
+            if (burst.explosion && burst.age<Burst::ExplosionLife) burst={};
             else burst.radiator=false;
         }
     }
@@ -267,12 +269,14 @@ struct Vehicle {
     float crashDelta=0, scrapeSpeed=0; // Recent normal speed lost and tangential rubbing speed, m/s.
     V2 contactPoint{}, contactNormal{}; // Vehicle-local contact for fragments and sparks.
     float crashAge=1, crashSpeed=0, crashSlide=0;
+    float blast=0; // How hard an explosion nearby shakes the driver, fading from 1.
     // Impact with the water starts the one-second immersion. The surface is at splashOrigin.z.
     bool overboard=false;
     float waterTime=-1;
     V3 splashOrigin{}, entryVelocity{};
     float exhaustPulse=0; // Exhaust flame envelope from sustained load, shifts and throttle changes.
     float crashScale=1; // Damage response at the instant of contact. Impulses remain physical.
+    float harm(float closing) const; // The same for a blow this fast. A stunt park forgives touches, not crashes.
     float regeneration=0; // Fraction of rated energy recovery delivered by the tires.
     int gear=1,road=-1; // -1 denotes reverse.
     bool parking=true,braking=false;
@@ -282,7 +286,10 @@ struct Vehicle {
     void strike(V2 arm,V2 inward,float closing,float deltaV,float slide,float span);
     bool shifting()const{return shiftTime>ShiftHold;}
     int track=-1; // Which of the park's tracks carries it, metres along that and to the right of its middle.
+    static constexpr int Cage=1000; // The walls and the roof of the park do, instead of a track.
     float trackAt=0,trackSide=0,trackLean=0;
+    float cling=0; // How firmly it holds on to a wall or a roof, from 0 to 1. Gas and speed build it up.
+    V3 trackTurn{}; float trackGap=0; // What is left of the attitude and the height that it came down with.
     bool onLoop()const{return track>=0;}
     float speed()const{return onLoop() ? dot(velocity,body().x) : dot(velocity.xy(),dir(yaw));}
     float groundSpeed()const{return onLoop() ? len(velocity) : len(velocity.xy());}
@@ -295,9 +302,12 @@ struct Vehicle {
     float freeTime=-1,restTime=0;
     bool tumbling=false;
     bool netted=false; // Thrown back by the net of a park, until it is down again.
+    float barrel=0; // Left of the roll that a twisted ramp has begun, in radians. Positive goes to the right.
+    bool turned=false; // The driver has turned it by hand in this flight.
     bool aimedJump=false; // A powered transfer has to reach a fixed stretch of motorway.
     V3 angularMomentum{};
     Rider rider{}; // A motorcycle that tumbles or falls into the water has lost them.
+    bool spilled() const {return tumbling && !(rider.off() ? rider.done(true) : restTime>.3f || freeTime>5.5f);} // Still sliding or rolling, so nobody can drive on.
     bool freeMotion() const {return freeTime>=0;}
     Frame body()const{return pose(p+Up*heave,yaw,pitch,roll);}
 };
@@ -337,6 +347,7 @@ inline float streetBite(float rack) {
 }
 constexpr float NitroMinimum=.05f; // The smallest charge that can start a new burn.
 constexpr float NitroSeconds=4.f; // How long a full bottle lasts.
+bool burnBottle(float& charge,float& burn,bool& spent,bool held,float dt,float cost); // The key and the bottle alone, for boats too. Whether the flame is lit.
 float burnNitro(Vehicle& v,const Spec& s,bool held,float dt,bool grounded=true); // One step of the button. Returns the push it gives now.
 float nitroPush(const Vehicle& v,const Spec& s); // Of the flame that burns, along the car.
 constexpr float LoadFade=-.16f; // Exponent of a tire's friction over its share of the weight.
@@ -358,14 +369,14 @@ constexpr float WetGrip=.80f; // Share of dry grip left on soaked asphalt.
 // brakes with drag, and at full throttle after drag. A corner can also be banked,
 // with the slope falling toward its inside.
 float cornerLimit(const Spec& s,const Handling& handling,float speed,float wet,float slope=0);
-float leanLimit(const Spec& s,const Handling& handling,float speed,float wet,float slope=0); // The same, but as far as a rider really leans.
 float brakeLimit(const Spec& s,const Handling& handling,float speed,float wet);
 float driveLimit(const Spec& s,const Handling& handling,float speed,float wet);
+// How far to turn the wheel for this share of cornerLimit(). All the way asks for more than the tires hold at speed.
+float rackShare(const Spec& s,const Handling& handling,float speed,float wet,float share,float slope=0);
 float tiltTravel(float turned);
 float stickSteer(const Spec& s,float pushed);
-float padSteer(const Spec& s,float pushed,bool drifting=false);
+float padSteer(float pushed,bool drifting=false);
 float tiltSteer(const Spec& s,const Handling& handling,float speed,float wet,float turned,float slope=0);
-Spec tuned(const Spec& own,const Handling& handling); // The car as it drives with these settings.
 void integrateVehicle(Vehicle& v,const Controls& controls,const City& city,float dt,float wet=1.f,const Handling& handling={});
 void constrainVehicle(Vehicle& v,const City& city,V3 previous,float dt,std::vector<Breakage>* broken=nullptr); // Everything stands firm without a list.
 struct TrafficCar {
@@ -376,6 +387,7 @@ struct TrafficCar {
     double travelMeters=0; // Longitudinal travel, continuous across connectors and stops.
     V3 stance{}; // Pitch, roll and height of the body on its springs, only out of the lane.
     V2 rock{}; // Pitch and roll rates after a blow, until the springs have calmed down.
+    float rise=0; // Upward speed while an explosion has it off the ground, otherwise 0.
     bool stranded() const {return hold<0 && arcLength==0 && !link.backing && damage.revision;} // Stands where a crash left it, with its hazard lights on.
     bool rolled() const {return std::abs(stance.y)>.6f;} // Off its wheels, on the way to its side or its roof.
     static constexpr float Bumper=-.16f; // Where others hit it, from the mass center.

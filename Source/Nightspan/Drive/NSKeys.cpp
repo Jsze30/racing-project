@@ -16,7 +16,7 @@ constexpr std::array<std::pair<std::string_view,std::string_view>,118> names{{
     {"NumPadFive","Num 5"},{"NumPadSix","Num 6"},{"NumPadSeven","Num 7"},{"NumPadEight","Num 8"},{"NumPadNine","Num 9"},
     {"Multiply","Num *"},{"Add","Num +"},{"Subtract","Num -"},{"Decimal","Num ."},{"Divide","Num /"},
     {"Semicolon",";"},{"Equals","="},{"Comma",","},{"Hyphen","-"},{"Period","."},{"Slash","/"},{"Tilde","`"},{"LeftBracket","["},
-    {"Backslash","\\"},{"RightBracket","]"},{"Apostrophe","'"},{"Section","\u00a7"},
+    {"Backslash","\\"},{"RightBracket","]"},{"Apostrophe","' \""},{"Section","\u00a7"},
     {"A_AccentGrave","\u00e0"},{"C_Cedille","\u00e7"},{"E_AccentAigu","\u00e9"},{"E_AccentGrave","\u00e8"},
     {"RightMouseButton","Mouse 2"},{"MiddleMouseButton","Mouse 3"},{"ThumbMouseButton","Mouse 4"},{"ThumbMouseButton2","Mouse 5"},
     {"Gamepad_FaceButton_Bottom","A"},{"Gamepad_FaceButton_Right","B"},{"Gamepad_FaceButton_Left","X"},{"Gamepad_FaceButton_Top","Y"},
@@ -74,6 +74,13 @@ constexpr std::array table{
     Keys::Row{Action::Fit,"Fit","Fit",3,{{{"Home",Keys::Atlas},{"Gamepad_RightThumbstick",Keys::Atlas}}}},
     Keys::Row{Action::ZoomIn,"Zoom in","ZoomIn",3,{{{"Equals",Keys::Atlas}}}},
     Keys::Row{Action::ZoomOut,"Zoom out","ZoomOut",3,{{{"Hyphen",Keys::Atlas}}}},
+
+    Keys::Row{Action::MusicBar,"Music bar","MusicBar",4,{{{"Apostrophe",Keys::All&~Keys::Photo}}}},
+    Keys::Row{Action::MusicPrev,"Previous song","MusicPrevious",4,{{{"Comma",Keys::All}}}},
+    Keys::Row{Action::MusicNext,"Next song","MusicNext",4,{{{"Period",Keys::All}}}},
+    Keys::Row{Action::MusicPlay,"Play / pause","MusicPlay",4,{{{"Slash",Keys::All}}}},
+    Keys::Row{Action::MusicQuieter,"Quieter","MusicQuieter",4,{{{"Hyphen",Keys::All&~Keys::Atlas}}}},
+    Keys::Row{Action::MusicLouder,"Louder","MusicLouder",4,{{{"Equals",Keys::All&~Keys::Atlas}}}},
 
     // What always works, so that nobody can lock themselves out.
     Keys::Row{Action::Back,{},{},0,{{{"Escape",Keys::All},{"Gamepad_FaceButton_Right",Keys::Paused,Keys::Road}}}},
@@ -230,8 +237,8 @@ Keys Keys::forFlight() const {
             const bool flight=action==Action::Prev || action==Action::Next || action==Action::Left || action==Action::Right ||
                               action==Action::Handbrake || action==Action::Nitro;
             const auto key=set[i];
-            const bool rudder=key=="Q" || key=="E" || key=="Gamepad_LeftShoulder" || key=="Gamepad_RightShoulder";
-            if (!onRoad(i) || (!flight && !rudder && key!="Down")) continue;
+            const bool extra=key=="Q" || key=="E" || key=="V" || key=="Gamepad_LeftShoulder" || key=="Gamepad_RightShoulder";
+            if (!onRoad(i) || (!flight && !extra && key!="Down")) continue;
             int row=i;
             while (row<Count && set[row]!=table[row].standard[device].key) {
                 const auto original=table[row].standard[device].key;
@@ -247,8 +254,7 @@ Keys Keys::forFlight() const {
         return result.now[Keyboard][std::ranges::find(table,action,&Row::action)-table.begin()];
     };
     std::swap(key(Action::Prev),key(Action::Nitro));
-    key(Action::Handbrake)=key(Action::Next); // S pitches down.
-    key(Action::Next)={}; // Leave only the Down arrow brake alias.
+    std::swap(key(Action::Handbrake),key(Action::Next)); // S pitches down and Shift is the airbrake.
     // Select also works at the hangar pad. Neither Shift should activate it in flight.
     if (key(Action::Confirm)=="LeftShift") key(Action::Confirm)=key(Action::Prev);
     return result;
@@ -276,14 +282,15 @@ std::optional<V2> Game::controlsRow(int row) const {
     std::array<float,3> lines{};
     for (int i=0,group=-1;i<Keys::Count;++i) {
         if (table[i].standard[gamepad].key.empty()) continue;
-        float& line=lines[std::max(0,table[i].group-1)];
+        const int column=std::clamp(table[i].group-1,0,2);
+        float& line=lines[column];
         if (table[i].group!=group) line+=line>0 ? 1+gap : 1; // The name of the group.
         group=table[i].group;
-        if (i==row) return V2{float(std::max(0,group-1)),line};
+        if (i==row) return V2{float(column),line};
         line+=1;
     }
     if (row==Keys::VibrationRow) return gamepad ? std::optional(V2{2,lines[2]+gap}) : std::nullopt;
-    if (row==Keys::TransmitterRow) return transmitter.name.empty() ? std::nullopt : std::optional(V2{2,lines[2]+gap+gamepad});
+    if (row==Keys::TransmitterRow) return transmitter.name.empty() ? std::nullopt : std::optional(gamepad ? V2{2,lines[2]+gap+1} : V2{1,lines[1]+gap}); // Below the shorter column.
     const float bottom=*std::ranges::max_element(lines)+gap;
     if (row==Keys::ResetRow) return V2{0,bottom};
     if (row==Keys::BackRow) return V2{2,bottom};

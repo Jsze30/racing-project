@@ -1717,7 +1717,7 @@ static bool slide(const City& city,TrafficCar& c,float dt,const DriveLimits& lim
     const V2 f=dir(c.yaw);
     const V2 speed{dot(c.velocity.xy(),f),dot(c.velocity.xy(),right(f))};
     const bool rolled=c.rolled(); // Then sheet metal scrapes along, equally in every direction.
-    const float grip=(rolled ? Scrape : limits.scrub)*dt,arm=.5f*c.chassis().wheelbase,radius=c.gyration();
+    const float grip=(c.rise!=0 ? 0.f : rolled ? Scrape : limits.scrub)*dt,arm=.5f*c.chassis().wheelbase,radius=c.gyration();
     V2 slowed{};
     float turned=0;
     bool still=true;
@@ -1731,7 +1731,7 @@ static bool slide(const City& city,TrafficCar& c,float dt,const DriveLimits& lim
     }
     c.velocity=still ? V3{} : V3{c.velocity.xy()-f*slowed.x-right(f)*slowed.y,0};
     c.yawRate=still ? 0 : c.yawRate-turned;
-    for (int i=0;i<4 && !rolled;++i) {
+    for (int i=0;i<4 && !rolled && c.rise==0;++i) {
         Knock knock;
         float tip=0;
         if (!catchCurb(city,c.chassis(),c.p,c.yaw,c.road,c.velocity.xy(),c.yawRate,i,dt,knock,tip)) continue;
@@ -1794,28 +1794,43 @@ static DriveLimits startStep(const City& city,TrafficCar& c,float dt) {
     return driveLimits(c.damage,chassis);
 }
 
+// The lowest edge of the body at this roll, to the right and up from the mass center.
+static V2 lowestEdge(const Spec& s,float roll) {
+    const V2 outline[]{{.5f*s.track,0},{.48f*s.width,.46f*s.height},{.405f*s.width,.8f*s.height},{.3f*s.width,s.height}};
+    V2 lowest{0,1.e6f};
+    for (V2 p:outline) for (float side:{-1.f,1.f}) {
+        const V2 at=rotate({side*p.x,p.y-s.cg},-roll);
+        if (at.y<lowest.y) lowest=at;
+    }
+    return lowest;
+}
+
+// Thrown up by an explosion it turns freely until a wheel or an edge of the body is down again.
+static void soar(TrafficCar& c,V3 rest,float dt) {
+    const Spec& s=c.chassis();
+    c.rise-=Gravity*dt;
+    const float next=c.stance.y+c.rock.y*dt,pitch=clamp(c.stance.x+c.rock.x*dt,rest.x-.16f,rest.x+.16f);
+    c.previous.stance.y+=wrapAngle(next)-next;
+    const float roll=wrapAngle(next)-rest.y;
+    const float ground=rest.z-lowestEdge(s,roll).y-s.cg*std::cos(roll)+.5f*s.wheelbase*std::abs(std::sin(pitch-rest.x));
+    c.stance={pitch,wrapAngle(next),c.stance.z+c.previous.p.z-c.p.z+c.rise*dt};
+    if (c.stance.z>ground) return;
+    c.stance.z=ground;
+    if (c.rise<0) c.rise=c.rise<-3 ? -.2f*c.rise : 0.f;
+}
+
 // A car that has been tipped off its springs rolls over the edges of its body: gravity pulls it down past the edge it
 // stands on, sliding along drives it on, and every edge it falls onto takes speed away. It ends on its wheels, side or roof.
 static void rollOver(TrafficCar& c,V3 rest,float dt) {
     const Spec& s=c.chassis();
-    // The lowest edge at this angle, to the right and up from the mass center.
-    const auto edge=[&](float roll) {
-        const V2 outline[]{{.5f*s.track,0},{.48f*s.width,.46f*s.height},{.405f*s.width,.8f*s.height},{.3f*s.width,s.height}};
-        V2 lowest{0,1.e6f};
-        for (V2 p:outline) for (float side:{-1.f,1.f}) {
-            const V2 at=rotate({side*p.x,p.y-s.cg},-roll);
-            if (at.y<lowest.y) lowest=at;
-        }
-        return lowest;
-    };
     if (!c.damage.revision) ++c.damage.revision; // It stays there until it is repaired.
     const float inertia=.1444f*s.width*s.width,roll=c.stance.y-rest.y;
-    const V2 on=edge(roll);
+    const V2 on=lowestEdge(s,roll);
     const float load=std::max(0.f,Gravity+c.rock.y*c.rock.y*on.y);
     const float slip=dot(c.velocity.xy(),right(dir(c.yaw)))+c.rock.y*on.y;
     c.rock.y-=load*(on.x+clamp(slip,-1.f,1.f)*Scrape/Gravity*on.y)/(inertia+on.x*on.x)*dt;
     const float next=roll+c.rock.y*dt;
-    const V2 onto=edge(next);
+    const V2 onto=lowestEdge(s,next);
     if (len2(onto-on)>.01f) c.rock.y*=std::max(0.f,(inertia+on.x*onto.x)/(inertia+onto.x*onto.x));
     c.previous.stance.y+=wrapAngle(next)-next; // Upside down, the angle starts over from the other end.
     c.stance={damp(c.stance.x,rest.x,4,dt),rest.y+wrapAngle(next),rest.z-onto.y-s.cg*std::cos(next)};
@@ -1823,7 +1838,13 @@ static void rollOver(TrafficCar& c,V3 rest,float dt) {
 
 static void settleBody(const City& city,TrafficCar& c,float dt) {
     c.travelMeters+=dot(c.p-c.previous.p,pose({},c.yaw,c.pitch).x);
-    if (c.hold>=0) return;
+    if (c.hold>=0) {
+        // Its driver on another Mac has not said yet that the blast moved it.
+        c.rise=std::max(0.f,c.rise-Gravity*dt);
+        if (c.rise==0) c.rock={};
+        return;
+    }
+    if (c.rise!=0) return soar(c,trafficStance(city,c),dt);
     // The body glides along its own plane and settles on the ground below it through its springs.
     // Neither a curb nor the first knock out of the lane can jolt it.
     const V3 up=pose({},c.yaw,c.stance.x,c.stance.y).z;
@@ -1983,6 +2004,7 @@ void Traffic::hear(const City& city,TrafficCar state,double stamp) {
     state.link.drift=drift;
     state.link.twist={0,0,twist};
     state.rock=c.rock;
+    state.rise=c.rise;
     if (crash) state.rock+=bodyKick(c.chassis(),dir(c.yaw),TrafficCar::Bumper,-change);
     else {
         state.link.driftRate={change,0};

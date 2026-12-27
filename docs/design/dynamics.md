@@ -57,10 +57,7 @@ The [Ford GT](https://www.drom.ru/catalog/ford/gt/418170/) and [P1](https://www.
 The Stingray uses [2.63 in reverse](https://www.corvette-mag.com/issues/135/articles/two-clutches-no-waiting) and the [observed 31 mph ceiling](https://www.corvetteblogger.com/2020/03/30/video-the-stradman-tests-the-top-speed-of-the-2020-corvette-in-both-forward-and-reverse-gears/).
 Use an estimated 23 mph when a combustion car has no reverse data.
 Use 32 km/h for Alba and about 40 km/h for the other electric cars, informed by [two measured EVs](https://origin.carexpert.com.au/car-videos/watch/how-fast-can-an-ev-go-in-reverse-is-there-a-speed-limit-blKsqul2).
-The [Gold Wing's Walking Mode](https://hondanews.com/en-US/powersports/releases/release-17db0ac392e05757a316a01194020fc4-2024-honda-gold-wing-features-benefits) backs up at 1.2 km/h.
-Estimate 2.8 km/h on the Ego+ from the [earlier Ego](https://asset.moto.it/pricelist/moto/9b9bcbb9e76d162330960794f468d8c3/web-catalogo-ego-2017.pdf#page=12).
-Model other real motorcycles as being walked back at up to 1 m/s.
-Nightspan's fictional bikes have powered reverse at 10 mph for combustion models and 15 mph for electric ones.
+Give every motorcycle powered reverse, at 10 mph for combustion models and 15 mph for electric ones, because walking one back like a real rider takes too long.
 On any bike the rider can shift weight over the fork or rear tire and adjust pitch in flight.
 
 ## Contact, pitch and roll
@@ -91,21 +88,20 @@ With the throttle released, let the brakes stop the wheels and hold the vehicle 
 
 ## Steering and assists
 
-At the default setting of 100, double the drive torque and vary braking and cornering assistance with speed.
+At the default setting of 100, double the drive torque and vary braking assistance with speed.
+Never add cornering grip: a car holds sideways what the real one does, about 0.9 to 1.2 g plus its downforce.
 Keep tire grip and stability assist at the driver's chosen settings.
 Below 30 m/s shorten the car's yaw radius of gyration toward 0.21 × length at 8 m/s, so the nose turns in at once in town.
 Between 10 and 30 m/s, reduce the rear tires' peak slip angle and increase yaw damping to keep small corrections predictable.
 Give cars up to 42° of steering lock for parking and 34° at speed.
 Set the turn radius from speed, tire grip and road bank, then steer the inside front wheel more than the outside one.
-At speed, allow more front wheel angle under strong steering as the body settles onto the outside tires.
-Increase lateral grip in the loaded turn while keeping the longitudinal grip limit independent of the extra steering.
-Measure roll relative to the road so a banked surface alone cannot trigger the extra steering.
-Fade it out as a wheel unloads, during a handbrake slide and while the tires regain grip.
-Keep the usual response for short taps, reversing and low-speed turns.
+Full lock asks for 1.18 times the grip up to 14 m/s, rising to 1.6 times at 42 m/s, so the driver has to choose the turn.
+A key goes to 80% of the limit at once and then winds on, reaching the limit after about 0.5 s and full lock after about 1.2 s at 45 m/s.
 
-At full lock the driver can ask for a tighter turn than the tires can hold.
-The front can slide wide or the rear can swing out, especially under power.
-Easing off the throttle leaves more grip for turning, and unwinding the steering helps a sliding front tire grip again.
+Past the grip the front tires only scrub, and from 16 to 40 m/s the rear loses side grip too, more with rear weight, rear drive and gas.
+Fade the yaw damping, the drive reserve and the help of the wheels turning into the slide by themselves while the driver keeps asking for more.
+Hands off, a small slide still settles alone, but at speed one past about 25° keeps going round unless the driver steers against it.
+Below 16 m/s the car only runs a little wide.
 
 Multiply available wheel torque by front share for the front axle and its complement for the rear, splitting each axle equally between its driven wheels before assist corrections.
 Split service demand `1.2 mg × brake` by measured front and rear normal loads, then by wheel load within each axle, skipping unloaded wheels.
@@ -130,15 +126,15 @@ With the brake held, steering into the bend on the keyboard swings the rear fart
 Release the steering key to hold the angle or press the opposite key to bring the rear back in.
 With a stick or phone tilt, set the angle directly until near full travel, where the rear can swing farther out.
 The rear swings faster in the wet, and too much angle can spin a car or tip a bike.
-On release under power, turn the path toward the nose at up to `min(2.4 × speed, 52)` m/s² as the tires regain grip.
+On release under power, turn the path toward the nose at up to `min(2.4 × speed, 52)` m/s² in town and little more than the grip from 40 m/s on.
 
 ## Assisted rider
 
 Sweep rounded shoulders with 0.060/0.090 m front/rear section radii and move the patch with [bike lean](../research/bikes.md#steering-and-balance).
 At walking speed turn the fork directly while the rider keeps the bike upright.
 At speed, a right input makes the rider briefly turn the fork left to lean the bike right, then steer right to hold the turn.
-Let the rider tighten a fast turn with strong steering once the bike leans into the bend and both tires carry weight.
-Fade out the extra steering if either wheel unloads or the rear starts to slide.
+Let the rider lean as far as the tires hold and no farther, about 1.1 g on a sport bike and 0.8 g on a touring bike that touches down first.
+Past that the rear slides, and a rider who keeps pulling into the bend beyond 34° of slide goes down.
 Under power, reserve more rear tire grip for cornering as the bike leans.
 If the rear slips, ease the drive further until the wheel tracks again.
 

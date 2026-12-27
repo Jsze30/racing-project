@@ -1,5 +1,6 @@
 #include "NSAircraft.h"
 #include "NSCoachwork.h"
+#include "NSPark.h"
 
 namespace night {
 namespace {
@@ -243,6 +244,30 @@ bool planeStrike(const City& city,const Airfield& field,const Traffic& traffic,
         }
     if (low<Shelf+114 && center.y+radius>=skyport::Low.y && center.y-radius<=skyport::High.y &&
         std::abs(center.x)<=skyport::High.x+radius && sweep([&](V3 p){return skyportStrike(city,p);})) return true;
+
+    // Stunt parks: the cage from both sides, whatever stands inside and the ribbons.
+    for (const StuntPark& park:StuntParks) {
+        if (low>Shelf+StuntPark::NetWall+StuntPark::NetVault+1 || len2(center.xy()-park.center)>(radius+len(park.half))*(radius+len(park.half))) continue;
+        const V3 floor{park.center,Shelf};
+        const auto caged=[&](V3 p) {
+            V3 inward;
+            return park.gate(p-floor) || park.net(p-floor,inward)>0;
+        };
+        for (const auto& [a,b]:paths) if (caged(a)!=caged(b)) return true;
+        const auto& tracks=parkLayout(park).tracks;
+        if (sweep([&](V3 p) {
+                const V3 at=p-floor;
+                if (park.edge(at.xy())<0) return false;
+                if (const float top=park.rise(at.xy(),nullptr,at.z);top>.3f && at.z<top && !park.bridges(at.xy())) return true;
+                return std::any_of(tracks.begin(),tracks.end(),[&](const ParkTrack& track) {
+                    float s=-1,side=0;
+                    if (at.x<track.low.x-1 || at.x>track.high.x+1 || at.y<track.low.y-1 || at.y>track.high.y+1 || at.z>track.high.z+1) return false;
+                    if (!track.find(at,s,side,strikeMargin+.3f) || std::abs(side)>track.half) return false;
+                    const Frame on=track.at(s,side);
+                    return std::abs(dot(at-on.origin,on.z))<strikeMargin;
+                });
+            })) return true;
+    }
 
     // Test the previous point relative to where the other vehicle was one tick ago.
     for (const auto& car:traffic.cars) {

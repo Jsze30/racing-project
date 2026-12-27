@@ -28,7 +28,7 @@ static std::string describe(const Game& game, const Canvas& seen) {
         if (text.size()+b.label.size()+b.value.size()+32>Most) break;
         const bool paint = b.action==Action::Paint;
         const bool friends = b.action>=Action::Pick1 && b.action<=Action::Pick9; // Side by side here, a list on the phone.
-        const int chosen = paint ? seen.screen==Screen::Garage ? game.previewFinish : game.finish() :
+        const int chosen = paint ? game.previewFinish :
                            game.screen==Screen::Transmitter && game.transmitter.learning>=0 ? game.transmitter.learning :
                            game.craftMenu()!=Mode::Road ? game.craftIndex[int(game.craftMenu())] : game.selection;
         text += '\n';
@@ -206,6 +206,7 @@ void PhoneController::update(Game& game, const Canvas& seen, Controls& input, bo
     input.reset |= (sample[15] & 0x20)!=0;
     if (game.pilot.active) {
         input.tilt = !piloting && (input.tilt || !released);
+        input.takeoff |= nitro && game.pilot.taxiing();
         if (input.pitch==0) input.pitch = float(nitro)-float(handbrake);
         input.brake = std::max(input.brake, sample[5]/255.f);
         // The phone sends full gas while Nitro is held, including during a pull-up.

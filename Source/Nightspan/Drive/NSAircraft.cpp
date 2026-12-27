@@ -584,7 +584,7 @@ void drover(Build& b) {
 
 void jetExhaust(Geo jet,const Frame& view,const Fittings& fit,float power,double time,float side) {
     const Frame& f=jet.frame;
-    const float heat=smooth(.53f,1.f,power);
+    const float heat=smooth(.86f,1.f,power);
     const float pulse=1+.028f*std::sin(float(std::remainder(time*39.+side,double(Tau))));
     const RGB hot=mixColor(fit.burner,0xfff7ed,.34f+.48f*heat);
     // Keep the core fixed in the nozzle even as the chase view swings around it.
@@ -612,18 +612,18 @@ void jetExhaust(Geo jet,const Frame& view,const Fittings& fit,float power,double
             jet.face(a,b+1,a+1);
         }
     }
-    // At taxi power the visible flame hugs the lip. Only full power draws out the shock cells.
-    const float reach=power*(.66f+heat*(1.6f+1.8f*fit.nozzle))*pulse;
+    // At taxi power the visible flame hugs the lip. Only the afterburner draws out the shock cells.
+    const float reach=power*(.66f+heat*(5.5f+5.f*fit.nozzle))*pulse;
     const auto plume=[&](float at,float length,float width,RGB color,float strength) {
         vapor({jet.mesh},view,f.origin-f.x*(at*reach),f.y*(fit.halfWidth*width),
               f.x*(reach*length),f.z*(fit.nozzle*width),color,power*strength);
     };
-    plume(.38f,.65f,1.17f,fit.burner,.65f+4.4f*heat);
-    plume(.06f,.25f,.83f,hot,1.3f+9.f*heat);
+    plume(.38f,.65f,1.17f+.45f*heat,fit.burner,.65f+9.f*heat);
+    plume(.06f,.25f,.83f+.25f*heat,hot,1.3f+15.f*heat);
     if (heat>0) {
-        plume(.30f,.26f,.65f,mixColor(hot,fit.burner,.26f),7.f*heat);
-        plume(.55f,.23f,.46f,mixColor(hot,fit.burner,.54f),4.6f*heat);
-        plume(.76f,.22f,.29f,fit.burner,2.8f*heat);
+        plume(.30f,.26f,.80f,mixColor(hot,fit.burner,.26f),12.f*heat);
+        plume(.55f,.23f,.60f,mixColor(hot,fit.burner,.54f),8.f*heat);
+        plume(.76f,.22f,.40f,fit.burner,5.f*heat);
     }
 }
 
@@ -975,9 +975,12 @@ void flightLights(Mesh& out,std::vector<Lamp>& lamps,const Airfield::Flight& fli
         // Preview lights sit in the physical lenses. Only running engines make a plume.
         const Frame view{eye,-toward,-glare.across,glare.rise};
         const float size=clamp(skyport::airframe(flight.craft).halfSpan/8,1.f,3.f);
-        // A burner lights up the ground and whatever stands behind.
-        if (const float heat=smooth(.53f,1.f,flight.power); alive && fit.burner && heat>0) for (V3 nozzle : fit.jets) if (nozzle.x!=0)
-            lamps.push_back({frame.point({nozzle.x-3,0,nozzle.z}),fit.burner,34,7600*heat});
+        // The afterburner lights up the ground and whatever stands behind. An engine without a flame of its own burns orange.
+        const float heat=alive ? smooth(.86f,1.f,flight.power) : 0.f;
+        Fittings fire=fit;
+        if (!fire.burner) fire.burner=0xff8a3c;
+        if (heat>0) for (V3 nozzle : fit.jets) if (nozzle.x!=0)
+            lamps.push_back({frame.point({nozzle.x-3,0,nozzle.z}),fire.burner,34,7600*heat});
         // Close by a lamp is a point in a soft glow, from afar the point alone carries.
         const auto lamp=[&](V3 p,float radius,float reach,RGB color,float power) {
             glare(p,.45f*radius,reach,color,power);
@@ -992,8 +995,10 @@ void flightLights(Mesh& out,std::vector<Lamp>& lamps,const Airfield::Flight& fli
                 if (nozzle.x==0 || (nozzle.y==0 && side<0)) continue;
                 const V3 at{nozzle.x,side*nozzle.y,nozzle.z};
                 // Without a burner only the hot core shows, from behind.
-                if (fit.burner) jetExhaust(Geo{out,frame}.local(at),view,fit,flight.power,time,side);
-                else if (const float astern=smooth(.2f,.95f,-dot(toward,frame.x)); astern>0)
+                if (fit.burner || heat>0) jetExhaust(Geo{out,frame}.local(at),view,fire,flight.power*(fit.burner ? 1.f : heat),time,side);
+                // Its glow carries to the lens far behind.
+                if (const float halo=1.1f+2.6f*fit.nozzle; heat>0) wisp({out},frame.point(at-V3{1.5f,0,0}),halo*glare.across,halo*glare.rise,fire.burner,2.2f*heat);
+                if (const float astern=smooth(.2f,.95f,-dot(toward,frame.x)); !fit.burner && astern>0)
                     glare(at,.42f*fit.nozzle,0,0xff9a5c,.9f*flight.power*astern);
             }
         }

@@ -52,14 +52,20 @@ struct ParkPiece {
     float sweep=Pi;     // Half of the angle that a ring covers, around +X. Pi is all of it.
     float fade=0;       // Metres over which an open ring falls to nothing at its two ends. Zero cuts it off.
     float base=0;       // What it stands on.
+    float twist=0;      // Share by which its right side stands higher than the middle and its left side lower. Throws a car into a roll.
     float bore=0;       // Radius of a pipe that runs through a mound along X. Its mouths stay open.
+    bool rim=false;     // The foot of the cage. Whatever goes on up from its upper end is drawn with that.
+    Profile floor;      // What it stands on may climb along its width, from left to right.
     Skin skin=Skin::Concrete;
     std::uint32_t accent=0; // Color of its edges. Zero takes the park's own.
     std::string_view label{}; // Painted large on its flanks or its top.
 
     V2 local(V2 p) const {return rotate(p-at,-yaw);}
     V2 world(V2 p) const {return at+rotate(p,yaw);}
+    float under(float y) const {return base+(floor.empty() ? 0.f : profileHeight(floor,y+.5f*width));}
+    float tilt(float y) const {return 1+2*twist*y/std::max(.01f,width);}
     float outline(V2 local) const; // Distance out from the lobes.
+    int nearest(V2 local) const; // The lobe that is closest.
     bool height(V2 p,float& z,V2* slope=nullptr) const; // Whether it covers this point, and how high.
     float reach() const; // No part of it lies farther than this from its origin.
 };
@@ -110,6 +116,7 @@ const ParkLayout& parkLayout(const StuntPark& park);
 // The usual obstacles. `at` is the middle of the foot that a car meets first when it heads for `yaw`, or the middle of round ones.
 ParkPiece runPiece(V2 at,float yaw,float width,Profile line,Skin skin=Skin::Concrete);
 ParkPiece block(V2 middle,float yaw,V2 size,float height,Skin skin=Skin::Concrete);
+ParkPiece barrelRamp(V2 at,float yaw,float way,std::uint32_t accent); // Rolls a car once around, to the right with a positive `way`.
 ParkPiece hipped(ParkPiece piece,float slope,float height); // Slopes on both long sides instead of walls.
 ParkPiece ledge(V2 middle,float yaw,V2 top,float height,float slope,Skin skin,std::uint32_t accent=0); // Flat on top with a slope on all four sides, so nobody is stopped by it.
 Profile table(float up,float height,float slope,float top,float down); // Kicker, flat top and a landing with the slope `down`.
@@ -121,8 +128,10 @@ ParkPiece volcano(V2 at,float height,float slope,float top,float crater);
 ParkPiece mound(V2 at,float height,float slope,float top); // A round hill, or a flat round table if its top is wide.
 ParkPiece donut(V2 at,float radius,float height,float slope); // A round ridge with level ground inside.
 ParkPiece berm(V2 middle,float yaw,float radius,float sweep,float width,float height); // A banked corner around `middle`.
-// The edge of a park: a quarter pipe all the way round, open at the gate. Adds its pieces.
-void parkRim(ParkLayout& to,const StuntPark& park,float radius,float slope,float deck);
+Profile deckRamp(); // The way up to a deck over a street.
+// The edge of a park, all the way round and open at the gate: the lower part of the bend that leads up into the cage. Adds its pieces.
+void parkRim(ParkLayout& to,const StuntPark& park);
+constexpr float RimAngle=.84f; // How steep it is where the cage goes on, in radians.
 void breakwaterLayout(ParkLayout& to,const StuntPark& park);
 void kilnLayout(ParkLayout& to,const StuntPark& park);
 

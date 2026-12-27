@@ -200,6 +200,14 @@ Profile rollers(int count,float pitch,float height) {
     return line;
 }
 
+ParkPiece barrelRamp(V2 at,float yaw,float way,std::uint32_t accent) {
+    ParkPiece piece=runPiece(at,yaw,11,lip(22,3.8f,.46f),Skin::Painted);
+    piece.twist=-.6f*way; // The left side stands high to roll it over to the right.
+    piece.accent=accent;
+    piece.label="BARREL ROLL";
+    return piece;
+}
+
 ParkPiece bowl(V2 at,std::vector<ParkPiece::Lobe> lobes,float radius,float slope,float deck,float outer) {
     ParkPiece piece;
     piece.shape=ParkPiece::Shape::Ring;
@@ -264,6 +272,10 @@ float ParkPiece::outline(V2 p) const {
     return d;
 }
 
+int ParkPiece::nearest(V2 p) const {
+    return int(std::min_element(lobes.begin(),lobes.end(),[&](const Lobe& a,const Lobe& b) {return lobeDistance(a,p)<lobeDistance(b,p);})-lobes.begin());
+}
+
 float ParkPiece::reach() const {
     if (shape==Shape::Run) return std::hypot(std::max(std::abs(line.front().d),std::abs(line.back().d)),.5f*width);
     float far=0;
@@ -277,8 +289,14 @@ bool ParkPiece::height(V2 p,float& z,V2* slope) const {
         const float side=.5f*width-std::abs(q.y);
         if (q.x<line.front().d || q.x>line.back().d || side<0) return false;
         float grade;
-        z=base+profileHeight(line,q.x,&grade);
-        V2 fall{grade,0};
+        const float middle=profileHeight(line,q.x,&grade);
+        z=under(q.y)+middle*tilt(q.y);
+        V2 fall{grade*tilt(q.y),2*middle*twist/width};
+        if (!floor.empty()) {
+            float climb;
+            profileHeight(floor,q.y+.5f*width,&climb);
+            fall.y+=climb;
+        }
         if (!across.empty()) {
             float hip;
             const float limit=base+profileHeight(across,side,&hip);
@@ -485,33 +503,39 @@ ParkTrack wallRide(std::span<const V2> path,float half,float bank,float ease) {
     return finish(std::move(track));
 }
 
-void parkRim(ParkLayout& to,const StuntPark& park,float radius,float slope,float deck) {
-    const Profile face=quarter(radius,slope,deck);
-    const float depth=face.back().d,corner=StuntPark::Corner;
+Profile deckRamp() {return climb(StuntPark::Deck,.34f,22);}
+
+void parkRim(ParkLayout& to,const StuntPark& park) {
+    const Profile face=curveUp(park.foot,std::tan(RimAngle));
+    const float corner=StuntPark::Corner;
     const V2 straight=park.half-V2{corner,corner};
-    const auto wall=[&](V2 from,V2 along,float length) { // It climbs outward, to the right of the way along.
+    const auto wall=[&](V2 from,V2 along,float length,bool deck=false) { // It climbs outward, to the right of the way along.
         ParkPiece piece;
+        piece.rim=true;
         piece.width=length;
         piece.yaw=heading(right(along));
-        piece.at=from+along*(.5f*length)-right(along)*depth;
+        piece.at=from+along*(.5f*length)-right(along)*park.foot;
         piece.line=face;
+        if (deck) { // Over the street and up to it on both sides.
+            const Profile up=deckRamp();
+            const float out=.5f*length-park.avenueHalf-up.back().d;
+            piece.floor=Profile{{0,0},{out,0}}+up+Profile{{0,0},{2*park.avenueHalf,0}}+reversed(up);
+        }
         to.add(piece);
     };
     const float gate=park.entrance.y-park.center.y,open=StuntPark::EntranceHalfWidth;
-    // Nothing stands in the street below a deck.
-    const float street=park.avenueHalf,side=straight.x-street;
-    for (float x:{-straight.x,street}) wall({x,park.half.y},{1,0},side);
-    for (float x:{straight.x,-street}) wall({x,-park.half.y},{-1,0},side);
+    for (float side:{-1.f,1.f}) wall({-side*straight.x,side*park.half.y},{side,0},2*straight.x,park.avenueHalf>0);
     wall({-park.half.x,-straight.y},{0,1},2*straight.y);
     wall({park.half.x,gate-open},{0,-1},gate-open+straight.y);
     wall({park.half.x,straight.y},{0,-1},straight.y-gate-open);
     for (float x:{-1.f,1.f}) for (float y:{-1.f,1.f}) {
         ParkPiece turn;
+        turn.rim=true;
         turn.shape=ParkPiece::Shape::Ring;
         turn.at={x*straight.x,y*straight.y};
         turn.yaw=heading({x,y});
         turn.sweep=.25f*Pi;
-        turn.lobes={{{},{},corner-depth,0}};
+        turn.lobes={{{},{},corner-park.foot,0}};
         turn.line=face;
         to.add(turn);
     }
@@ -588,12 +612,23 @@ const ParkLayout& parkLayout(const StuntPark& park) {
                             }
                             return;
                         }
+                        if (piece.twist!=0) {
+                            const int parts=std::max(1,int(std::ceil(piece.width)));
+                            for (int i=0;i<parts;++i) {
+                                const float u=lerp(-y,y,float(i)/parts),v=lerp(-y,y,float(i+1)/parts),tilt=std::min(piece.tilt(u),piece.tilt(v));
+                                if (behind>before) face({d,v},{d,u},piece.base+std::max(before,-piece.base),piece.base+behind*tilt);
+                                else face({d,u},{d,v},piece.base+std::max(behind,-piece.base),piece.base+before*tilt);
+                            }
+                            return;
+                        }
                         if (behind>before) face({d,y-inset},{d,inset-y},piece.base+before,piece.base+behind);
                         else face({d,inset-y},{d,y-inset},piece.base+behind,piece.base+before);
                     };
-                    step(line.front().d,-piece.base,line.front().z);
-                    for (std::size_t i=1;i<line.size();++i) if (line[i].d==line[i-1].d) step(line[i].d,line[i-1].z,line[i].z);
-                    step(line.back().d,line.back().z,-piece.base);
+                    if (!piece.rim) { // The cage goes on behind that.
+                        step(line.front().d,-piece.base,line.front().z);
+                        for (std::size_t i=1;i<line.size();++i) if (line[i].d==line[i-1].d) step(line[i].d,line[i-1].z,line[i].z);
+                        step(line.back().d,line.back().z,-piece.base);
+                    }
                     if (!piece.across.empty() && piece.across.front().z<=0) continue;
                     const int count=std::max(1,int(std::ceil((line.back().d-line.front().d)/2.f)));
                     for (int i=0;i<count;++i) {
@@ -601,8 +636,8 @@ const ParkLayout& parkLayout(const StuntPark& park) {
                         const float middle=.5f*(a+b);
                         float top=piece.base+std::min(profileHeight(line,middle-.4f),profileHeight(line,middle+.4f));
                         if (!piece.across.empty()) top=std::min(top,piece.base+piece.across.front().z);
-                        face({b,y},{a,y},0,top);
-                        face({a,-y},{b,-y},0,top);
+                        face({b,y},{a,y},0,piece.base+(top-piece.base)*piece.tilt(y));
+                        face({a,-y},{b,-y},0,piece.base+(top-piece.base)*piece.tilt(-y));
                     }
                 } else if (line.back().z+piece.base>.2f && piece.sweep==Pi && piece.lobes.size()==1) {
                     // A drum or a round block.
@@ -686,12 +721,32 @@ float StuntPark::edge(V2 p,V2* inward) const {
     return Corner-std::max(d.x,d.y);
 }
 
+float StuntPark::sill(V2 p,float* grade) const {
+    if (grade) *grade=0;
+    if (avenueHalf<=0) return .05f;
+    static const Profile up=deckRamp();
+    const float z=profileHeight(up,up.back().d+avenueHalf-std::abs(p.x),grade);
+    if (grade && p.x>0) *grade=-*grade;
+    return z+.05f;
+}
+
 float StuntPark::net(V3 p,V3& inward) const {
     V2 back;
     const float in=edge(p.xy(),&back);
     if (gate(p)) {
         inward={};
         return 1e6f;
+    }
+    if (p.z<NetWall) {
+        float grade;
+        const V2 off{std::max(0.f,foot-in),sill(p.xy(),&grade)+foot-p.z}; // From the middle of the bend, outward and down.
+        if (off.y>0 && (in<foot || foot-off.y<in)) { // Farther in that is the floor itself.
+            const V2 out=unit(off);
+            const V3 way{back*out.x-V2{grade*out.y,0},out.y};
+            const float steep=len(way);
+            inward=way/steep;
+            return (foot-len(off))/steep;
+        }
     }
     if (p.z<=NetWall) {
         inward={back,0};
@@ -705,6 +760,17 @@ float StuntPark::net(V3 p,V3& inward) const {
     const V2 out=unit(off);
     inward={back*out.x,-out.y};
     return NetVault-len(off);
+}
+
+Frame StuntPark::shell(V3 p,V3 along) const {
+    V3 up;
+    for (int i=0;i<3;++i) {
+        const float in=net(p,up);
+        if (in>1e5f) break;
+        p-=up*in;
+    }
+    const V3 x=unit(along-up*dot(along,up));
+    return {p,x,cross(up,x),up};
 }
 
 Spawn StuntPark::start(const City& city) const {

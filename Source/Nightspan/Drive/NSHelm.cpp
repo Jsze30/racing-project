@@ -1,6 +1,7 @@
 #include "NSBayCourse.h"
 #include "NSBoat.h"
 #include "NSSea.h"
+#include "NSVehicle.h"
 
 // What a boat does beyond floating: engine, helm, lean, foils and cushion, and everything hard it can run into.
 // All forces are per kilogram. The sea's own come from hydrodynamics().
@@ -8,7 +9,9 @@ namespace night {
 namespace {
 
 constexpr float AirPull=1.5f; // Gravity off a crest or a ramp. Less of it feels like floating.
-constexpr float NitroPush=.75f,NitroTop=1.28f; // Share of the thrust it adds, and how far past the top speed it carries.
+constexpr float Shove=.55f,ShoveLeast=1.8f;    // Off the line: share of the thrust it adds, and m/s^2 for even the heaviest.
+constexpr float NitroPush=10,NitroShare=.35f;  // m/s^2 for every hull, as much as a car gets, and the share of its thrust on top.
+constexpr float NitroTop=1.20f,NitroLead=7;    // How far past the top speed it carries: a share, and m/s that count most for the slow.
 constexpr float NitroRefill=1/16.f; // Bottles a second.
 
 V3 inertia(const Hull& h) { // Radii of gyration squared about the boat's own axes.
@@ -217,12 +220,11 @@ void helm(Boat& boat,const City& city,const Sea& sea,const Controls& input,std::
     const float gas=sat(input.throttle),brake=sat(input.brake);
     const bool stopping=brake>0 && speed>.8f;
     const float demand=brake>0 ? (stopping ? 0.f : -.45f*brake) : gas;
-    boat.power=approach(boat.power,demand,dt*(std::abs(demand)<std::abs(boat.power) ? 5.f : 2.2f*brisk));
-    if (!input.nitro) boat.spent=false;
-    const bool lit=input.nitro && !boat.spent && boat.nitro>0 && boat.wet>.02f;
-    boat.boost=approach(boat.boost,lit ? 1.f : 0.f,dt/(lit ? .12f : .3f));
-    boat.nitro=clamp(boat.nitro+(lit ? -1/NitroSeconds : NitroRefill)*dt,0,1);
-    if (boat.nitro==0) boat.spent=true;
+    boat.power=approach(boat.power,demand,dt*std::max(5.f,std::abs(demand)<std::abs(boat.power) ? 0.f : 2.2f*brisk));
+    // Foils and cushions keep the hull dry and a racer skips from crest to crest, so only a real jump takes the push away.
+    const bool aloft=h.drive==Drive::Air || h.drive==Drive::Ion || h.drive==Drive::Sail;
+    const float jet=aloft ? 1.f : smooth(.5f,.2f,boat.air);
+    if (!burnBottle(boat.nitro,boat.boost,boat.spent,input.nitro && !boat.capsized,dt,jet)) boat.nitro=std::min(1.f,boat.nitro+NitroRefill*dt);
     boat.rudder=damp(boat.rudder,clamp(input.steer,-1,1),3*brisk+5,dt);
     boat.shaft=wrapAngle(boat.shaft+(speed*.4f+46*boat.power)*dt);
 
@@ -247,19 +249,23 @@ void helm(Boat& boat,const City& city,const Sea& sea,const Controls& input,std::
 
     // Thrust leaves the screw, so it dies when the stern comes out of the water. Fans push anywhere.
     // The screws of a racer are made to run half out of it.
-    const bool aloft=h.drive==Drive::Air || h.drive==Drive::Ion || h.drive==Drive::Sail;
     const float bite=aloft ? 1.f : smooth(0,racer ? .04f : .15f,grip);
     float push=h.thrust*boat.power;
     // More pull off the line, where a planing hull has to climb its own bow wave.
     if (h.ride==Ride::Plane) push*=1+.35f*smooth(1.2f*h.plane,.4f*h.plane,std::abs(speed));
-    // The fastest keep pulling through the middle, or the last third of their speed takes half a minute.
-    if (h.ride==Ride::Plane && boat.power>0) push*=1+.75f*smooth(56,63,h.top)*smooth(.15f*h.top,.4f*h.top,speed)*smooth(h.top,.7f*h.top,speed);
-    const float limit=lerp(1.f,NitroTop,boat.boost);
-    push+=h.thrust*NitroPush*boat.boost*smooth(limit*h.top,.8f*limit*h.top,speed);
+    // They keep pulling through the middle, the fastest most, or the last third of their speed takes half a minute.
+    // With the helm over only the fastest do, or a turn runs wide.
+    const bool planes=h.ride==Ride::Plane;
+    const float middle=std::max(planes ? .75f*smooth(56,63,h.top) : 0.f,(planes ? lerp(.35f,.95f,smooth(34,60,h.top)) : .35f)*(1-std::abs(boat.rudder)));
+    if (boat.power>0) push*=1+middle*smooth(.15f*h.top,.4f*h.top,speed)*smooth(h.top,.7f*h.top,speed);
+    // Full gas throws her off the line. A tap still only nudges her, as onto a berth.
+    push+=(Shove*h.thrust+ShoveLeast)*smooth(.55f,1,boat.power)*smooth(.55f*h.top,0,speed);
+    const float boost=(NitroPush+NitroShare*h.thrust)*boat.boost*smooth(NitroTop*h.top+NitroLead,h.top,speed);
     // Bow up runs free and fast, bow down digs in and turns.
     const float trim=clamp(input.pitch,-1,1);
     push*=1+(.10f+.05f*trim)*smooth(.5f*h.top,.9f*h.top,speed);
-    force+=V3{bearing*push,ahead.z*push*.3f}*bite;
+    const float drive=push*bite+boost*jet;
+    force+=V3{bearing*drive,ahead.z*drive*.3f};
     // A square stern pushes a wall of water.
     if (speed<0) force+=V3{bearing*(.45f*h.thrust*std::pow(-speed/std::min(9.f,.4f*h.top),2.f)),0}*grip;
     if (stopping) force-=V3{bearing*(brake*(2.2f+.5f*h.thrust)*smooth(0,3,speed)),0}*grip;
@@ -327,6 +333,10 @@ void helm(Boat& boat,const City& city,const Sea& sea,const Controls& input,std::
     torque-=m.b.x*((level+lean-bank)*firm+dot(boat.spin,m.b.x)*1.5f*std::sqrt(firm));
     float rake=(rides ? .25f*std::atan(dot(slope,bearing))+radians(1.5f) : 0.f)+trim*radians(boat.air>0 ? 24.f : 5.f);
     if (boat.air>.05f) rake+=.55f*std::atan2(boat.velocity.z,std::max(8.f,std::abs(speed)));
+    // She sits down on her stern for as long as she is thrown forward. Long ones less.
+    const float squat=radians(9.f)*(1-std::exp(-std::max(0.f,drive)/22))*std::min(1.f,5/std::sqrt(length))*smooth(h.top,.25f*h.top,speed);
+    if (rides) rake+=squat*carried;
+    torque-=m.b.y*(squat*1.3f*Gravity/std::max(.25f,h.draft)*grip*(1-carried));
     const float steady=boat.air>0 ? 9.f : rides ? 26.f*carried : 5.f*std::abs(trim)*grip;
     torque-=m.b.y*(((rake-nose)*steady+dot(boat.spin,m.b.y)*steady*.16f)*sat(brisk/3)*smooth(.05f,.4f,upright));
 

@@ -110,19 +110,22 @@ Release **Gas** for idle and use **Brake** to override thrust.
 
 Advance the shared [camera](../research/experience.md) at 120 Hz and interpolate its pose with the chassis without additional engine lag.
 In chase, measure from the axle midpoint projected onto the road at static ride height, following chassis translation in the air.
-Let the car run up to 0.5 m ahead of the chase lens under power and come up to 0.35 m closer on the brakes, too slowly to follow a gear change.
+Let the car run up to 0.5 m ahead of the chase lens under power, about 1 m farther on nitro, and come up to 0.35 m closer on the brakes.
 Place the car lens 5.6 m behind and 2.05 m above that point, pitched down 8° relative to road grade.
 For motorcycles use 4.0 m behind, 2.20 m above and 13° down to see over the helmet.
-Start the chase view at 55° vertically at 16:9 and widen it early as the vehicle accelerates.
-At speed, add a slight vertical movement in chase and a smaller one in nose view without tilting the horizon.
-Build up motion blur on the road and nearby scenery while keeping the vehicle and wheels sharp.
+Start the chase view at 55° vertically at 16:9.
+Keep speed effects calm below 50 mph, make them clear by 80 mph and let them grow to top speed so 120 and 180 mph look different.
+Widen the view, lower the lens, add motion blur and drifting dust beside the road, and raise the wind and tire noise.
+Let nitro and each full-power gear change throw the car ahead of the lens for a moment.
+Tremble the road in chase and nose view without moving the vehicle in the picture or tilting the horizon.
+Keep the vehicle and wheels sharp.
 Preserve vertical coverage on wider screens and widen vertically on narrow screens until both rear corners fit with 8% side clearance.
 Keep the rear tires in frame and the roof below the horizon, with a clear view of the next stop line on approach.
 Blend body yaw toward travel yaw from 3 to 18 m/s forward speed, limiting the shortest signed difference to ±18° and using body yaw in reverse.
 Apply critically damped springs `a = ω²(target - value) - 2ωv` to height and unwrapped yaw with ω of 22 and 16 rad/s respectively.
 In a drift look along the path and up to 19° into the bend, through a full spin too, and swing behind the car at no more than about 180°/s when it drives off another way.
 Keep the rear axle in the middle of the picture, and move on to the middle of the car as it turns from 45° to 135° away from the view.
-Follow 15% of bike lean up to 6° in chase and 35% up to 15° in cockpit.
+Follow 15% of bike lean up to 6° in chase and 18% up to 8° in cockpit.
 Near a lamp post, ease the chase camera to one side and keep that side through an orbit.
 Sweep a 0.15 m sphere from the vehicle center at seat height to the desired lens, ignoring the player, whatever covers that center and what just broke off, and stop 0.03 m before contact.
 Ease extension over 0.35 s and hide obstructing player meshes if the camera is forced inside the body.
@@ -130,8 +133,10 @@ In chase, let every jump that a wall gives the lens run out as a glide, no close
 When a rider comes off, move on from the wheels of the motorcycle to the rider within 0.4 s, and stay above the water.
 Mount the cockpit camera 30 mm above and 30 mm ahead of each [car's](../research/vehicles.md) authored eye point with 62° vertical coverage.
 On motorcycles raise the eye by 60 mm and allow room for the grips as the bike leans.
-Move the eye outward 20 mm per g of cornering, clamped at 1 g.
-Mount nose view 0.1 m ahead of the foremost bodywork at eye height clamped to 0.95–1.10 m, looking down 2.5° from chassis pitch with a level roll and 56° vertical coverage.
+Keep cockpit and nose view calm while turning.
+Follow yaw through a critically damped spring at 14 rad/s that never lags more than 3.5°, and look about two thirds of the way toward the path in a slide.
+Pitch with the road and take only a quarter of the suspension pitch, and in the cockpit a quarter of the body roll, until the vehicle tips over.
+Mount nose view 0.1 m ahead of the foremost bodywork at eye height clamped to 0.95–1.10 m, looking down 2.5° with a level roll and 56° vertical coverage.
 Turn the view by 0.12° per count of the mouse, or by the right stick at up to 225°/s sideways and 135°/s up and down, half of it cubic and with less up and down the more sideways the stick is.
 Go all the way round in chase, up to 100° to each side in other views and up to 35° up and down.
 Turn back 0.6 s after the stick is let go, over 0.8 s in chase and 0.3 s in other views, and 1.5 s after the mouse in chase, canceling on fresh input.
@@ -158,9 +163,8 @@ In **Chase**, start directions at **GO** and update the hunter's mini-map route 
 Show the next turn, the road distance to it and the street name when known.
 Put the straight-line distance and direction on a separate tag labeled **Rival** in solo play or with the runner's name in a room.
 Keep the tag at the screen edge when the runner is out of view, even without a road route.
-In **Escape**, turn the distance panel red when the hunter is less than 2 s behind and clear it beyond 2.5 s.
+In **Escape**, give every hunter the arrow, name and distance that friends have, even with instruments hidden, and fill the tag red when that hunter is less than about 2 s behind.
 Count the distance to the rival in steps of 10 ft from afar, so a gap that closes by a few feet a second is seen to close.
-In solo **Escape**, mark the hunter beyond 25 m with a downward arrow while the vehicle is in sight.
 Toggle the map, speed and turn prompts together with H or the Instruments option in Pause.
 
 ## Choosing and recovering a vehicle
@@ -225,6 +229,9 @@ Spell a name on a controller like in an arcade, the last letter up and down, one
 Say that somebody has joined only once their name is there.
 With **Start solo**, begin a race or Chase in a room with the same opponents, street traffic, ghost and records as when playing alone.
 With **Invite & wait**, start only if at least one invited friend joins.
+In a Chase with friends, list both sides in the setup and let the organizer move anyone, but always keep somebody on each.
+Give everyone an arrow to each driver on the other side.
+Friends keep the full abilities of the vehicle they picked, or all get the organizer's.
 With **Rivals** set to **Friends only**, a race keeps its own **Traffic** setting and has no computer racers.
 The event becomes shared when the first friend joins.
 From then on even the cars out and keep no records.

@@ -74,7 +74,7 @@ void boatLights(Mesh& out,std::vector<Lamp>& lamps,const Boat& boat,const Frame&
     if (boat.boost>.02f) {
         const bool aloft=h.drive==Drive::Air || h.drive==Drive::Ion;
         const V3 tail=aloft ? h.screw : V3{std::min(h.screw.x,-h.stern),h.screw.y,std::max(.20f+.02f*length,h.screw.z)};
-        const float bore=std::min(.055f+.0075f*length,.40f);
+        const float bore=std::min(.055f+.014f*length,.70f);
         for (float side:{-1.f,1.f}) if (side>0 || tail.y>0)
             nitroStream(out,{body.point({tail.x,side*tail.y,tail.z}),body.x,body.y,body.z},{bore,bore},eye,smooth(0,1,boat.boost),time);
         lamps.push_back({body.point({tail.x-.1f*length,0,tail.z+.2f}),0x49c8ff,8+.8f*length,(1500+240*length)*boat.boost});

@@ -26,6 +26,8 @@ std::string raceResult(const Game& game) {
     if (!race.tag()) return ordinal(race.place);
     const bool chase=race.mode==Race::Mode::Chase;
     if (chase && race.endless()) return std::to_string(race.caught)+" caught";
+    if (const int free=std::popcount(unsigned(game.room.event.runners&~game.room.event.caught));chase && !race.tagged && race.event && free>1)
+        return std::to_string(free)+" escaped";
     if (chase && !race.tagged) return (race.event ? game.room.name(game.room.seat(race.foe)) : "Rival")+" escaped";
     return race.tagged ? "Caught" : "Escaped";
 }
@@ -172,7 +174,7 @@ void standings(Canvas& c,const Game& game,const Course& course,V2 at,int lap) {
     const float close=race.finished() || left>450 ? 0.f : smooth(1.5f,1.1f,gap.seconds)*smooth(450,400,left);
     // A single lap needs no count, so the clock takes the middle while nothing stands below it.
     const float down=laps>1 ? 0.f : 15*smooth(0,.3f,race.elapsed)*(1-close);
-    figures(c,edge+V2{0,43+down},raceTime(race.finished() ? race.player.finish : race.elapsed),46,RaceWhite);
+    figures(c,edge+V2{0,43+down},raceTime(race.time()),46,RaceWhite);
     if (race.elapsed<0) {
         label(c,edge+V2{0,68},std::string(game.key(Action::Pause))+(game.gamepad ? "   Race" : "   Race menu"),18,RaceSilver,Align::Right);
     } else {
@@ -189,6 +191,11 @@ void standings(Canvas& c,const Game& game,const Course& course,V2 at,int lap) {
 
     const float alpha=smooth(.6f,1,open);
     if (alpha<=0) return;
+    if (const auto& cut=game.moments[Moment::Cut]; cut.time>game.seconds-Race::Split) {
+        label(c,at+V2{Margin,103},"Cut",20,RaceWhite,Align::Left,alpha,Typeface::Emphasis);
+        figures(c,edge+V2{0,103},raceSplit(cut.value),28,RaceRed,alpha);
+        return;
+    }
     const auto& split=game.moments[Moment::Split];
     const bool compared=split.time>game.seconds-Race::Split, lapped=race.player.next==0;
     if (compared) figures(c,edge+V2{0,103},raceSplit(split.value),28,splitColor(split.value),alpha);
@@ -291,11 +298,10 @@ void chaseHud(Canvas& c,const Game& game,V2 inset) {
     constexpr float clockWidth=160;
     // While the player runs alone, the clock counts down the hunter instead.
     const bool alone=!chase && race.elapsed<race.headStart() && !race.finished();
-    const std::string mode=chase ? "Chase" : "Escape";
     const int seat=race.event && race.foe>=0 && race.foe<race.company ? game.room.seat(race.foe) : -1;
-    const std::string line=seat>=0 ? mode+" "+game.room.name(seat) : !race.endless() ? "1v1 "+mode : race.slipping<0 ? "Rival escaped" :
-        chase ? std::to_string(race.caught)+" caught" : std::to_string(race.pack)+(race.pack>1 ? " hunters" : " hunter");
-    const bool record=chase && race.endless() && race.best>0 && float(race.caught)>race.best;
+    const std::string line=seat>=0 ? "Chase "+std::string(game.room.name(seat)) : !race.endless() ? "1v1 Chase" : race.slipping<0 ? "Rival escaped" :
+        std::to_string(race.caught)+" caught";
+    const bool record=race.endless() && race.best>0 && float(race.caught)>race.best;
     const RGB runner=seat>=0 ? Room::colors[seat] : record ? RaceMint : RaceYellow;
     const Navigation& nav=race.chaseNav;
     if (directions && !nav.route.line.empty() && (nav.turnAngle!=0 || nav.remaining>=3.f)) {
@@ -304,26 +310,16 @@ void chaseHud(Canvas& c,const Game& game,V2 inset) {
         // No road to follow. The tag still points to a live runner, even off the streets.
         c.glass(inset,{advance(line,18,Typeface::Emphasis)+2*Margin,42},14,.76f);
         label(c,inset+V2{Margin,26},line,18,runner,Align::Left,1,Typeface::Emphasis);
-    } else {
-        // Escape keeps its warning. On the grid or with instruments hidden there is no runner tag.
-        const Vehicle& foe=race.rivals[race.foe].car;
-        const V3 gap=foe.p-game.player.p;
+    } else if (chase) {
+        // On the grid or with instruments hidden there is no runner tag.
+        const V3 gap=race.rivals[race.foe].car.p-game.player.p;
         const V2 local=unit(rotate(gap.xy(),-game.player.yaw),{1,0});
         constexpr float width=236;
-        static bool close=false;
-        static float filled=0,before=0;
-        const float since=clamp(game.uiTime-std::exchange(before,game.uiTime),0.f,.1f);
-        const float behind=(len(gap)-spec(foe.model).length)/std::max(6.f,len(foe.velocity.xy()));
-        close=!chase && !alone && !race.finished() && behind<(close ? 2.5f : 2.f);
-        filled=chase ? 0.f : close ? std::min(1.f,filled+7*since) : std::max(0.f,filled-3.5f*since);
-        const bool dark=filled>.5f;
-        const RGB accent=chase ? RaceYellow : dark ? RaceInk : RaceRed;
         c.glass(inset,{width,PaneHeight},18,.76f);
-        if (filled>0) c.rect(inset,{width,PaneHeight},RaceRed,filled*(.86f+.14f*std::cos(2*Tau*std::fmod(game.uiTime,1.f))),18);
-        straightArrow(c,inset+V2{44,42},{local.y,-local.x},60,accent);
-        distanceLabel(c,inset+V2{width-Margin,45},len(gap),56,22,dark ? RaceInk : RaceWhite,dark ? RaceInk : RaceSilver,1000);
+        straightArrow(c,inset+V2{44,42},{local.y,-local.x},60,RaceYellow);
+        distanceLabel(c,inset+V2{width-Margin,45},len(gap),56,22,RaceWhite,RaceSilver,1000);
         label(c,inset+V2{width-Margin,69},line,std::min(18.f,(width-Margin-78)/advance(line,1,Typeface::Emphasis)),
-              record ? RaceMint : accent,Align::Right,1,Typeface::Emphasis);
+              record ? RaceMint : RaceYellow,Align::Right,1,Typeface::Emphasis);
     }
 
     const bool lasting=!chase && !alone && race.endless(); // Counts up.
@@ -501,18 +497,19 @@ bool rivalInSight(const Game& game,V3 eye,V3 top) {
 }
 }
 
-// A name and an arrow down onto the car, or from the edge of the view toward it.
+// A name and an arrow down onto the car, or from the edge of the view toward it. In Escape every hunter has one.
 void friendTags(Canvas& c,const Game& game) {
     // The countdown has the view to itself. The names come as it goes.
     const Race& race=game.race;
     const float fade=race.active ? smooth(.9f,1.2f,race.elapsed-race.launch()) : 1.f;
-    const bool target=race.chaseTarget(), solo=target && !race.event;
+    const bool target=race.chaseTarget(), hunted=race.active && race.mode==Race::Mode::Escape, solo=(target || hunted) && !race.event;
     if ((!race.company && !solo) || race.finished() || fade<=0) return;
+    const unsigned others=race.event ? game.room.event.others(target) : 0; // Everyone on the other side keeps an arrow.
     // The driver's own slot is always free in the label layout.
-    const int runner=solo ? game.room.self : target ? game.room.seat(race.foe) : -1;
-    const auto arrows=[&](int seat) {return seat==runner || game.friendArrows;};
+    const int runner=!target ? -1 : solo ? game.room.self : game.room.seat(race.foe);
+    const auto arrows=[&](int seat) {return seat==runner || (solo && hunted) || ((others>>seat)&1) || game.friendArrows;};
     const auto nameOf=[&](int seat) -> std::string_view {
-        if (solo && seat==runner) return "Rival";
+        if (solo) return hunted ? "Hunter" : "Rival";
         return game.room.name(seat);
     };
     constexpr auto face=Typeface::Emphasis;
@@ -559,7 +556,7 @@ void friendTags(Canvas& c,const Game& game) {
     };
     const auto held=[&](V2 at) {return at*std::min(1.f,limit(at));};
 
-    struct Tag {float distance=std::numeric_limits<float>::infinity(),alpha=1; V2 at,aim;};
+    struct Tag {float distance=std::numeric_limits<float>::infinity(),alpha=1,danger=0; V2 at,aim;};
     std::array<Tag,Room::Seats> tags;
     const auto placeTag=[&](int i,int seat) {
         const auto [at,top]=game.sightOf(i);
@@ -578,11 +575,18 @@ void friendTags(Canvas& c,const Game& game) {
         }
         const float lift=seat==runner ? 32*smooth(MarkFrom,5.f,distance) : 0.f;
         const V2 rest=bearing ? aim : aim-V2{0,around.y+lift};
+        // A hunter less than two seconds behind turns red.
+        const Vehicle& car=race.rivals[i].car;
+        const float behind=(distance-spec(car.model).length)/std::max(6.f,len(car.velocity.xy()));
+        const float danger=hunted && (solo || ((others>>seat)&1)) && race.elapsed>=race.headStart() ? smooth(2.3f,1.9f,behind) : 0.f;
         // Without its arrow a name leaves the view with the car.
         tags[seat]={distance,fade*(arrows(seat) ? 1.f : smooth(reach,.47f*reach,distance)*smooth(1.f,1.2f,limit(rest))),
-                    held(rest),aim};
+                    danger,held(rest),aim};
     };
-    if (solo) placeTag(race.foe,runner);
+    if (solo && target) placeTag(race.foe,runner);
+    // Alone no friend needs a slot, so every hunter has one.
+    for (int i=0;solo && hunted && i<race.pack;++i)
+        if (race.rivals[i].here && race.rivals[i].progress.finish<=0) placeTag(i,i);
     for (int i=0;i<race.company;++i) {
         if (race.active && race.mode==Race::Mode::Chase && i==race.foe && !target) continue;
         if (race.rivals[i].person()) placeTag(i,game.room.seat(i));
@@ -624,42 +628,21 @@ void friendTags(Canvas& c,const Game& game) {
         taken.push_back(place);
         shift[seat]=lerp(shift[seat],V2{moved ? 1.f : 0.f,place.at.y-tag.at.y},ease);
         const V2 name=held(tag.at+V2{0,shift[seat].y}), text=middle+name-V2{0,.54f*size};
-        const RGB color=solo && seat==runner ? RaceYellow : Room::colors[seat];
+        const RGB color=!solo ? Room::colors[seat] : hunted ? RaceRed : RaceYellow, ink=tag.danger>.5f ? RaceInk : color;
         if (!arrows(seat)) {
             const float width=advance(nameOf(seat),size,face)+18;
             plate(c,middle+name-V2{.5f*width,half.y-1},{width,row-2},RaceInk,.8f*tag.alpha);
             c.text(text,nameOf(seat),size,color,Align::Center,tag.alpha,face);
             continue;
         }
-        const Distance far=raceDistance(tag.distance,seat==runner ? 1000.f : 200.f);
-        plate(c,middle+name-half+V2{0,1},{2*half.x,row-2},RaceInk,.8f*tag.alpha);
-        c.text(text-V2{half.x-9,0},nameOf(seat),size,color,Align::Left,tag.alpha,face);
-        c.text(text+V2{half.x-9,0},far.value+" "+std::string(far.unit),size,color,Align::Right,tag.alpha,face);
+        const Distance far=raceDistance(tag.distance,seat==runner || (solo && hunted) || ((others>>seat)&1) ? 1000.f : 200.f);
+        plate(c,middle+name-half+V2{0,1},{2*half.x,row-2},RaceInk,.8f*tag.alpha*(1-tag.danger));
+        if (tag.danger>0) plate(c,middle+name-half+V2{0,1},{2*half.x,row-2},RaceRed,.95f*tag.alpha*tag.danger);
+        c.text(text-V2{half.x-9,0},nameOf(seat),size,ink,Align::Left,tag.alpha,face);
+        c.text(text+V2{half.x-9,0},far.value+" "+std::string(far.unit),size,ink,Align::Right,tag.alpha,face);
         const V2 centre=lerp(tag.at+facing,name-V2{stem.x,0},shift[seat].x);
         arrowHead(c,middle+centre,unit(lerp(toward,unit(tag.aim-centre,toward),shift[seat].x),toward),color,tag.alpha);
     }
-}
-
-// In Escape, point down onto a distant hunter only while the car itself can be seen.
-void rivalMark(Canvas& c,const Game& game) {
-    const Race& race=game.race;
-    static float shown=0,before=0;
-    const float since=clamp(game.uiTime-std::exchange(before,game.uiTime),0.f,.1f);
-    if (!race.active || race.mode!=Race::Mode::Escape || race.event || race.finished() || race.elapsed<race.launch() || !race.rivals[race.foe].here) {
-        shown=0;
-        return;
-    }
-    const Vehicle car=game.visibleRival(race.foe);
-    const Spec& shape=spec(car.model);
-    const Lens lens=game.camera();
-    const Frame eye=pose(lens.p,lens.yaw,lens.pitch,lens.roll);
-    const V3 top=car.body().point({0,0,(shape.bike ? shape.eye.z+.16f : shape.height)+.25f}),ray=top-eye.origin;
-    const float depth=dot(ray,eye.x),distance=len(car.p-game.player.p);
-    const float scale=.5f*c.width/(std::tan(.5f*radians(lens.fov))*std::max(1.25f,c.width/c.height));
-    const V2 at=V2{dot(ray,eye.y),-dot(ray,eye.z)}*(scale/std::max(.01f,depth));
-    const bool inside=depth>2 && distance>MarkFrom && std::abs(at.x)<.48f*c.width && std::abs(at.y)<.46f*c.height;
-    shown=!inside ? 0.f : rivalInSight(game,eye.origin,top) ? std::min(1.f,shown+5*since) : std::max(0.f,shown-5*since);
-    if (shown>0) arrowHead(c,V2{.5f*c.width,.5f*c.height-ArrowTip-5}+at,{0,1},RaceRed,shown*smooth(MarkFrom,MarkFrom+6,distance));
 }
 
 // Runs after the map and speedometer, so one pass fades the whole HUD.

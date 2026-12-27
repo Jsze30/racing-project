@@ -339,7 +339,7 @@ class DriveAudio final : public Audio {
             return voice;
         };
         const Damage::Burst* explosion=nullptr;
-        float nearest=95.f;
+        float nearest=420.f;
         const auto overhear=[&](const Damage& damage) {
             for (const auto& burst:damage.bursts) {
                 if (burst.age>=.13f) continue;
@@ -364,14 +364,14 @@ class DriveAudio final : public Audio {
         for (const TrafficCar& car:game.traffic.cars) overhear(car.damage);
         for (std::size_t i=0;i<game.race.opponents();++i)
             if (game.race.rivals[i].here) overhear(game.race.rivals[i].car.damage);
-        // A sharp crack over a low thump. When a row goes up together,
+        // A sharp crack over a low thump, of which only a dull one is left far away. When a row goes up together,
         // use just the nearest pair of voices, even across a slow frame.
         if (explosion) {
             lastExplosion=game.seconds;
             if (live && game.screen==Screen::Drive && !game.setup() && !game.loading) {
-                const float gain=level*(8.f/std::max(8.f,nearest))*smooth(95.f,60.f,nearest);
-                at(planeCrash,explosion->at).hit(1.f,.72f*gain,.84f);
-                at(blowout,explosion->at).hit(1.f,.27f*gain,1.06f);
+                const float far=smooth(20.f,200.f,nearest),gain=level*std::pow(12.f/std::max(12.f,nearest),.75f)*smooth(420.f,260.f,nearest);
+                at(planeCrash,explosion->at).hit(1.f,.95f*gain,lerp(.80f,.46f,far));
+                if (far<.7f) at(blowout,explosion->at).hit(1.f,.34f*gain*(1-far/.7f),1.02f);
             }
         }
         int flatCount=0;
@@ -879,7 +879,13 @@ class DriveAudio final : public Audio {
         turbine.loop(m.turbine, rate, engine, dt, filter);
         fanOne.loop(m.fan, rate, engine, dt, filter);
         inverter.loop(m.hum, rate, engine, dt, filter);
-        nitro.loop(.26f * boat.boost, .85f + .2f * fast, master, dt, filter);
+        // As on the road: the burst starts low, and the rotor gathers speed behind it.
+        if (changed) flow = surge = 0.f;
+        flow = damp(flow, paused ? 0.f : boat.boost, boat.boost > flow ? 23.f : 10.f, dt);
+        surge = damp(surge, flow, flow > surge ? 4.6f : 5.8f, dt);
+        const float bore = clamp(1.25f - .15f * std::sqrt(h.halfBeam * 2.f), .8f, 1.08f), burst = master * (1.f - .36f * cabin);
+        nitro.loop(.46f * flow * (1.33f - .33f * surge), bore * (.85f + .17f * flow + .10f * surge), burst, dt, filter);
+        compressor.loop(.22f * surge, bore * (.72f + .36f * surge + .12f * fast), burst, dt, filter);
 
         // The hull hisses while it runs and falls silent on its foils or in the air.
         const float touch = sat(1.6f * boat.wet), rush = smooth(1.5f, 24.f, speed) * touch;
@@ -1275,7 +1281,8 @@ public:
             if (wheel.travel > .055f || before < -.020f)
                 compression = std::max(compression, (wheel.travel - before) / std::max(dt, FixedDt));
             const float share = wheel.load / (s.mass * Gravity);
-            const float slip = std::hypot(wheel.slip, wheel.slide) * std::max(1.f, speed);
+            // Rolling tires always slip a little. At speed only the last part before the grip ends may squeal, as a warning.
+            const float slip = (std::hypot(wheel.slip, wheel.slide) - .035f * smooth(10.f, 30.f, speed)) * std::max(1.f, speed);
             const float slide = sat((slip - .4f) / 3.6f);
             weight += share;
             scrub += share * slide * slide;
@@ -1302,7 +1309,7 @@ public:
                 rainExposure = city.rainExposure(city.roads[hit.road], hit.s);
         }
         const float wet = game.weather.wet * rainExposure;
-        const float tread = (.22f + .14f * pace) * roll * outside * lerp(.7f, 1.f, wet);
+        const float tread = (.22f + .22f * pace) * roll * outside * lerp(.7f, 1.f, wet);
         const float tireCutoff = lerp(lerp(2200.f, 1500.f, cabin), cutoff, wet);
         tires.loop(tread, .73f + .56f * pace + .24f * fast, master, dt, tireCutoff);
         skid.loop(.31f * slide * (1.f - .28f * cabin), .86f + .2f * pace + .09f * slide, master, dt);
@@ -1310,7 +1317,7 @@ public:
         const Deck deck = std::size_t(v.road) < city.roads.size() ? city.roads[v.road].deck : Deck::Ground;
         const bool bridge = deck == Deck::HighBridge || deck == Deck::LowBridge;
         const float exposure = bridge ? 1.4f : lerp(1.f, .25f, interior);
-        const float rush = lerp(.115f,.38f,fast) * smooth(5.f,45.f,speed) * outside * (s.bike ? 1.58f : 1.f);
+        const float rush = std::min(.7f, lerp(.115f,.55f,smooth(20.f,85.f,speed)) * smooth(5.f,45.f,speed) * (s.bike ? 1.58f : 1.f)) * outside;
         wind.loop(rush * (bridge ? 1.41f : 1.f), .84f + .32f * pace + .20f * fast, master, dt, cutoff);
         const float rainfall = rainExposure * std::sqrt(game.weather.rain);
         rain.loop(.14f * rainfall * outside, 1.f, master, dt, cutoff);
