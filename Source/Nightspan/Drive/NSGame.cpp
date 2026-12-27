@@ -111,6 +111,7 @@ void sampleControls(Game& game, Controls raw, bool brakeTap) {
     input.pad = raw.pad;
     input.lookX = raw.lookX;
     input.lookY = raw.lookY;
+    input.pitch = spec(player.model).bike ? clamp(raw.pitch,-1.f,1.f) : 0.f;
     input.lookBack = raw.lookBack;
     input.reset = raw.reset;
     input.directional = raw.directional;
@@ -208,7 +209,11 @@ void show(Game& game, Screen next, int focus = 0) {
     game.screen = next;
     game.selection = focus;
     game.binding = false;
-    if (next == Screen::Garage) game.previewFinish = game.finishes[focus];
+    if (next == Screen::Garage) {
+        game.planeTab=game.pilot.active || (game.canFly() && game.nearbyGarage()==HangarPad);
+        if (game.pilot.active) game.planeIndex=int(game.pilot.plane.craft)-int(skyport::Craft::F22);
+        game.previewFinish=game.planeTab ? game.liveries[game.planeIndex] : game.finishes[focus];
+    }
     game.resetTime = 0;
     game.directionHold = 0;
     game.needResetRelease = game.needResetRelease || game.filtered.reset;
@@ -245,6 +250,7 @@ void setUp(Game& game, Race::Mode mode, int course, bool chosen) {
     race.choice = player.model;
     race.paint = -1;
     race.skill = std::max(race.lowest(), race.skill);
+    game.lostInvite = false;
     game.beforeRace = game.screen;
     show(game, Screen::Race, chosen ? race.startRow() : 0);
 }
@@ -252,20 +258,31 @@ void setUp(Game& game, Race::Mode mode, int course, bool chosen) {
 // What to drive in the event of a friend. Whatever the player is in goes on until they are there.
 void setUpJoining(Game& game, const Game::Invitation& call) {
     const Room::Plan& plan = *call.plan;
+    // A guest can look at an invitation without discarding their own setup.
+    const bool editing = game.setup();
+    const int parent = game.eventSelection >= 0 ? game.eventParent : game.pauseSelection;
     game.eventSelection = game.eventParent = -1;
-    show(game, Screen::Drive);
-    if (!game.race.active) {
-        game.race.course = game.race.paint = -1;
-        game.race.mode = Race::Mode::Circuit;
-        game.park();
+    if (!editing) {
+        show(game, Screen::Drive);
+        if (!game.race.active) game.park();
     }
     Race& next = game.theirs.emplace();
     next.joins = call.seat;
+    next.event = call.running ? 0 : game.room.call.id;
     next.mode = Race::Mode(plan.mode);
     next.course = plan.mode ? -1 : plan.course;
-    next.choice = plan.mode ? Model(plan.model) : game.player.model;
-    if (next.choice == game.player.model) next.paint = game.paint();
+    next.closed = !plan.mode && game.city->courses[next.course].closed();
+    next.duration = plan.duration;
+    next.head = plan.head;
+    next.skill = plan.skill;
+    next.density() = Traffic::Density(plan.traffic);
+    next.repair = plan.repair;
+    next.barricades = plan.barricades;
+    const Model choice = editing ? game.race.choice : game.player.model;
+    next.choice = plan.mode ? Model(plan.model) : choice;
+    if (next.choice == choice) next.paint = editing ? game.eventPaint(game.race) : game.paint();
     show(game, Screen::Race, next.startRow());
+    if (editing) game.pauseSelection = parent;
 }
 
 void confirmArrival(Game& game, int destination) {
@@ -527,6 +544,7 @@ void Game::notify(std::string text) {
 }
 
 void Game::setVehicle(Model model, Spawn spawn) {
+    pilot={};
     breakTireMarks();
     if (len2(player.p-spawn.p)>150.f*150.f || std::abs(player.p.z-spawn.p.z)>18.f) {
         traffic.populateNearby=true;
@@ -553,7 +571,7 @@ void Game::setVehicle(Model model, Spawn spawn) {
 }
 
 int Game::nearbyGarage() const {
-    if (race.active || player.freeMotion() || player.overboard || len2(player.velocity.xy())>3.f*3.f) return -1;
+    if (pilot.active || race.active || player.freeMotion() || player.overboard || len2(player.velocity.xy())>3.f*3.f) return -1;
     for (int i=0;i<int(GaragePads.size());++i) {
         const V2 at=GaragePads[i].local(player.p.xy());
         if (std::abs(player.p.z-GaragePads[i].pad.p.z)<2 && std::abs(at.x)<4.5f && std::abs(at.y)<2.5f) return i;
@@ -884,15 +902,19 @@ static void animateColumn(Vehicle& v, float dt) {
     // correction, while unwinding from full lock takes several hand strokes.
     // At speed the rack corrects faster than the driver's arms. Keep
     // deliberate low-speed hand-over-hand steering quick and direct.
-    const float frequency=lerp(25.f,16.f,smooth(16.f,28.f,std::abs(v.speed())));
-    constexpr float maxRate = radians(43.f);
-    const float delta = v.columnAngle-v.steerAngle;
+    const bool bike=spec(v.model).bike;
+    const float fast=smooth(10.f,33.f,std::abs(v.speed()));
+    const float frequency=lerp(22.f,bike ? 13.f : 11.f,fast);
+    const float maxRate=radians(bike ? lerp(65.f,20.f,fast) : lerp(39.f,22.f,fast));
+    const float maxChange=radians(lerp(520.f,175.f,fast))*dt;
+    const float delta = v.columnAngle-(bike ? v.wheels[0].steer : v.steerAngle);
     const float impulse = (v.columnRate+frequency*delta)*dt;
     const float decay = std::exp(-frequency*dt);
     const float move = (delta+impulse)*decay-delta;
-    const float step = clamp(move,-maxRate*dt,maxRate*dt);
-    v.columnRate = step==move ? clamp((v.columnRate-frequency*impulse)*decay,-maxRate,maxRate) : step/dt;
-    v.columnAngle += step;
+    const float rate=(v.columnRate-frequency*impulse)*decay;
+    const float next=approach(v.columnRate,clamp(rate,-maxRate,maxRate),maxChange);
+    v.columnAngle+=next==rate ? move : .5f*(v.columnRate+next)*dt;
+    v.columnRate=next;
 }
 
 bool adrift(const City& city,const Vehicle& v) {
@@ -1010,6 +1032,11 @@ static Vehicle thrown(const Vehicle& v, const City& city) {
     return out;
 }
 
+static V2 chartBounds(V2 position) {
+    // Match the terrain and road index, including the outer Carriage climb.
+    return {clamp(position.x,MapLow.x,MapHigh.x),clamp(position.y,MapLow.y,MapHigh.y)};
+}
+
 void Game::frame(float delta, Controls raw) {
     if (!std::isfinite(delta) || delta <= 0) return;
     const bool shared = roomBegin(delta);
@@ -1019,7 +1046,7 @@ void Game::frame(float delta, Controls raw) {
     advance(delta, raw);
     handling = mine;
     // Only hands that drive with a controller feel the road.
-    if (paused() || !raw.pad || raw.tilt || raw.stick || player.overboard || (race.active && race.elapsed < race.launch())) vibration.now = {};
+    if (paused() || pilot.active || !raw.pad || raw.tilt || raw.stick || player.overboard || (race.active && race.elapsed < race.launch())) vibration.now = {};
     // What is chosen, typed or waited for on a page goes with it, also when a race begins underneath.
     if (theirs && screen != Screen::Race && screen != Screen::Phone) theirs.reset();
     if (screen != Screen::Room && screen != Screen::Phone) nameEntry.reset();
@@ -1030,6 +1057,10 @@ void Game::frame(float delta, Controls raw) {
 }
 
 void Game::turnPreview(const Controls& input, float dt) {
+    if (showPlane()) {
+        previewRig.followPlane(visiblePlane(),*city,input,photoView() ? Screen::Photo : screen,view,dt);
+        return;
+    }
     previewRig.headroom = setup() && !page().tag() ? .30f : .95f; // Below the course.
     previewRig.update(visible(), *city, input, setup() ? Screen::Garage : screen, view, dt);
 }
@@ -1070,6 +1101,12 @@ void Game::advance(float delta, Controls raw) {
             if (localSeconds >= 86400) localSeconds -= 86400;
         }
         if (room.together()) roomStep();
+        if (pilot.active) {
+            Controls demand=raw;
+            demand.handbrake|=brakeTap;
+            flightStep(demand,FixedDt);
+            continue;
+        }
         if (race.active) {
             const bool intro=race.intro();
             if (gridView()) rig.side=openSide(*this);
@@ -1120,7 +1157,7 @@ void Game::advance(float delta, Controls raw) {
             sampleControls(*this, raw, brakeTap);
             if (player.freeMotion()) advanceFlight(player,*city,filtered,FixedDt);
             else integrateVehicle(player, filtered, *city, FixedDt, weather.wet, tuning());
-            if (!spec(player.model).bike) animateColumn(player,FixedDt);
+            animateColumn(player,FixedDt);
         }
         if (validPose(player)) {
             const V3 from=player.freeMotion() ? previous.body().origin : previous.p;
@@ -1142,9 +1179,13 @@ void Game::advance(float delta, Controls raw) {
                 if (!previous.freeMotion()) breakTireMarks();
                 Rider& rider=player.rider;
                 rider.free|=rider.off() && raw.throttle<.1f;
+                // A high park jump can stay airborne for more than seven seconds.
+                // Let gravity finish the arc while still above the mapped ground.
+                const bool expired=player.tumbling ? player.freeTime>5.5f :
+                    player.freeTime>7.f && (player.heave<=0 || len2(chartBounds(player.p.xy())-player.p.xy())>0);
                 // Whoever pulls the gas anew does not want to wait.
                 if (!race.caughtOut() && (rider.off() ? rider.done(race.active) || (rider.time>.6f && (raw.reset || (rider.free && raw.throttle>.5f)))
-                                : player.restTime>.65f || player.freeTime>(player.tumbling ? 5.5f : 7.f))) {
+                                : player.restTime>.65f || expired)) {
                     if (race.active) raceRecover(); else recoverUpright(*this);
                     needResetRelease |= raw.reset;
                     return;
@@ -1244,11 +1285,6 @@ const Destination* Game::mapGoal() const {
     return nullptr;
 }
 
-static V2 chartBounds(V2 position) {
-    // Match the terrain and road index, including the outer Carriage climb.
-    return {clamp(position.x,MapLow.x,MapHigh.x),clamp(position.y,MapLow.y,MapHigh.y)};
-}
-
 void Game::panMap(V2 world) {
     if (!inMap()) return;
     mapMoved = true;
@@ -1311,7 +1347,8 @@ void Game::pinEvent(Action kind, int index) {
         mapLevels.assign(1,garage.parked());
         selectLevel(0);
         // Directions lead to the street in front of the door.
-        mapPin = {std::string(garage.name),city->sample(garage.pad.p,garage.pad.road).p};
+        const V3 street=index==HangarPad ? skyport::placed(1450,4035,6) : garage.pad.p;
+        mapPin = {std::string(garage.name),city->sample(street,garage.pad.road).p};
         mapCursor = garage.pad.p.xy();
         return;
     }
@@ -1327,7 +1364,7 @@ void Game::pinEvent(Action kind, int index) {
         pin(course.pad,course.name,course.pad.p.xy());
     } else if (kind==Action::MapPark) {
         const auto& park = StuntParks[index];
-        pin(waypoint(park.entrance,park.road),park.name,park.center);
+        pin(waypoint(park.entrance,park.road),park.name,park.marker());
     } else if (kind==Action::MapJump) {
         if (index>=0 && index<int(Jumps.size())) {
             const auto& jump=Jumps[index];
@@ -1384,6 +1421,31 @@ bool Game::garageIncludes(const Spec& vehicle) const {
 
 void Game::filterGarage(Action command,int index) {
     if (screen!=Screen::Garage) return;
+    if (command==Action::NextType) {
+        if (planeTab) command=Action::Cars;
+        else if (spec(Model(selection)).bike) command=canFly() ? Action::Planes : Action::Cars;
+        else command=Action::Bikes;
+    }
+    if (command==Action::Planes) {
+        if (!canFly() || planeTab) return;
+        planeTab=true;
+        previewFinish=liveries[planeIndex];
+        previewRig={};
+        turnPreview({},0);
+        return;
+    }
+    if (planeTab) {
+        if (command==Action::Prev || command==Action::Next) {
+            const int step=command==Action::Next ? 1 : -1;
+            select((planeIndex+skyport::PlaneCount+step)%skyport::PlaneCount);
+            return;
+        }
+        if (command!=Action::Bikes && command!=Action::Cars) return;
+        planeTab=false;
+        previewFinish=finishes[selection];
+        previewRig={};
+        turnPreview({},0);
+    }
     if (command==Action::Prev || command==Action::Next) {
         const int step=command==Action::Next ? 1 : -1;
         int row=selection;
@@ -1400,7 +1462,6 @@ void Game::filterGarage(Action command,int index) {
     if (command==Action::SetClass) grade=index;
     else if (command==Action::PrevClass) grade=(grade+count-1)%count;
     else if (command==Action::NextClass) grade=(grade+1)%count;
-    else if (command==Action::NextType) bike=!bike;
     else bike=command==Action::Bikes;
     const auto fits=[&](Model m) {return spec(m).bike==bike && garageClass(m)==grade;};
     if (fits(current)) return;
@@ -1412,6 +1473,13 @@ void Game::filterGarage(Action command,int index) {
 }
 
 void Game::select(int index) {
+    if (planeMenu()) {
+        if (index>=0 && index<skyport::PlaneCount && planeIndex!=index) {
+            planeIndex=index;
+            previewFinish=liveries[index];
+        }
+        return;
+    }
     if (screen==Screen::Room && index>=0) {
         const int rows=codeEntry ? CodePaste+1 : int(roomRows().size());
         if (index>=rows && (codeEntry || (index!=nameRow() && !friendRow(index-rows)))) return;
@@ -1479,6 +1547,11 @@ static const Canvas::Button* nearestFlag(const Game& game,const Canvas& seen) {
 
 void press(Game& game,const Canvas& seen,const Canvas::Button& button,float place) {
     const Action command=button.action;
+    // Mouse and phone can still have the previous frame's setup buttons.
+    if (game.awaiting()) {
+        game.action(command);
+        return;
+    }
     if (command==Action::Adjust) {
         if (game.screen==Screen::Handling) {
             game.select(button.index);
@@ -1576,10 +1649,10 @@ bool Game::raceAction(Action command) {
         const int start=theirs->startRow();
         if (back) {
             theirs.reset();
-            show(*this,race.finished() ? Screen::Race : Screen::Drive);
+            if (!race.active && (race.tag() || race.course>=0)) show(*this,Screen::Race,race.startRow());
+            else show(*this,race.finished() ? Screen::Race : Screen::Drive);
         } else if (command==Action::Next || command==Action::Prev) selection=(selection+(command==Action::Next ? 1 : start))%(start+1);
-        else if (confirm && selection==start) joinEvent();
-        else if (confirm) selection=start;
+        else if (confirm) joinEvent();
         else if ((command==Action::Left || command==Action::Right) && selection<start) pick(*theirs,theirs->setupRows()[selection],command==Action::Right ? 1 : -1);
         return true;
     }
@@ -1597,10 +1670,10 @@ bool Game::raceAction(Action command) {
             race.course=race.paint=-1;
             race.mode=Race::Mode::Circuit;
             show(*this,beforeRace,beforeRace==Screen::Pause ? pauseSelection : beforeRace==Screen::Drive ? 0 : Navigation::Custom);
-        } else if (command==Action::StartRace || (confirm && selection==race.startRow())) {
-            startRace(true);
-        } else if (race.friends && (command==Action::CallFriends || (confirm && selection==race.startRow()+1))) {
+        } else if (command==Action::StartRace || command==Action::CallFriends || (confirm && selection==race.startRow())) {
             if (wanting()) roomRequest(false,true);
+            else if (lostInvite) notify("Friend left. Go back to start alone.");
+            else if (command!=Action::CallFriends) startRace(true);
         } else if (race.friends && confirm && selection==race.startRow()-1) {
             want(chosen());
         } else if (command>=Action::Pick1 && command<=Action::Pick9) {
@@ -1620,16 +1693,25 @@ bool Game::raceAction(Action command) {
                 race.closed=city->courses[race.course].closed();
                 break;
             case Race::Setup::Vehicle: case Race::Setup::Color: pick(race,race.setupRows()[selection],d); break;
-            case Race::Setup::Skill: race.skill=std::clamp(race.skill+d,race.lowest(),int(Race::levels.size())-1); break;
-            case Race::Setup::Ghost: race.ghost.on=!race.ghost.on; break;
+            case Race::Setup::Skill:
+                if (!race.tag() || !wanting()) race.skill=std::clamp(race.skill+d,race.lowest(),int(Race::levels.size())-1);
+                break;
+            case Race::Setup::Ghost:
+                if (!wanting()) race.ghost.on=!race.ghost.on;
+                break;
             case Race::Setup::Repair: race.repair=!race.repair; break;
             case Race::Setup::Barricades: race.barricades=!race.barricades; break;
-            case Race::Setup::Limit: race.duration=std::clamp(race.duration+d,0,Race::Endless); break;
+            case Race::Setup::Limit: {
+                const int last=wanting() ? Race::Endless-1 : Race::Endless;
+                race.duration=std::clamp(std::min(race.duration,last)+d,0,last);
+                break;
+            }
             case Race::Setup::Head: {
-                // Zero follows the time limit. An explicit choice stays fixed across rounds.
+                // Start from the value on screen. Auto follows the time limit only when alone.
                 const auto& heads=Race::Heads;
-                const auto pos=race.head>0 ? std::ranges::find(heads,race.head)-heads.begin()+1 : 0;
-                const int next=std::clamp(int(pos)+d,0,int(heads.size()));
+                const float head=wanting() && race.head<=0 ? Race::FriendHead : race.head;
+                const auto pos=head>0 ? std::ranges::find(heads,head)-heads.begin()+1 : 0;
+                const int next=std::clamp(int(pos)+d,wanting() ? 1 : 0,int(heads.size()));
                 race.head=next ? heads[next-1] : 0;
                 break;
             }
@@ -1663,6 +1745,14 @@ bool Game::raceAction(Action command) {
 }
 
 void Game::action(Action command,const Controls* pedals) {
+    // Only the host can launch a pending event. Enter and repeated start presses do nothing.
+    if (awaiting()) {
+        if (command==Action::Back || command==Action::Pause) goOn();
+        else if (command==Action::ExitRace && race.active) exitRace();
+        return;
+    }
+    if (pilot.active && (command==Action::EnterRace || command==Action::EnterChase ||
+                         command==Action::JoinEvent || command==Action::PlayTogether || command==Action::Reverse)) return;
     // Pairing is modal. Keep the orbit, map cursor and any open event intact.
     if (screen==Screen::Phone) {
         const bool confirm=command==Action::Confirm;
@@ -1678,6 +1768,7 @@ void Game::action(Action command,const Controls* pedals) {
         return;
     }
     if (command==Action::PairPhone) {
+        if (joining()) return; // The invitation can expire while pairing.
         if (phone.phase!=Phone::Paired) phone={};
         beforePhone=screen;
         phoneSelection=selection;
@@ -1688,9 +1779,8 @@ void Game::action(Action command,const Controls* pedals) {
     }
     if (command==Action::JoinEvent) {
         if (codeEntry || nameEntry) return;
-        if (const auto call=invitation(); !joining() && call && !call->joined) setUpJoining(*this,*call);
-        else joinEvent();
-        if (screen==Screen::Room) show(*this,Screen::Drive);
+        if (joining()) joinEvent();
+        else if (const auto call=invitation(); call && !call->joined) setUpJoining(*this,*call);
         return;
     }
     if (screen==Screen::Room) {
@@ -1794,6 +1884,7 @@ void Game::action(Action command,const Controls* pedals) {
         return;
     }
     if (command == Action::Repair && (screen == Screen::Drive || screen == Screen::Pause)) {
+        if (pilot.active) return;
         const bool damaged = player.damage.revision != 0;
         if (screen == Screen::Pause) show(*this,Screen::Drive);
         bool syncPose = false;
@@ -1838,6 +1929,13 @@ void Game::action(Action command,const Controls* pedals) {
                 action(Action::ClearRoute);
                 return;
             }
+            if (pilot.active) {
+                nav={};
+                nav.destination=selection;
+                if (movingPin()) nav.pin=mapPin;
+                noticeTime=0;
+                return;
+            }
             if (movingPin()) nav.pin = mapPin;
             nav.choose(selection, *city, player);
             confirmArrival(*this, selection);
@@ -1866,6 +1964,7 @@ void Game::action(Action command,const Controls* pedals) {
         }
         if (command == Action::Teleport) {
             if (const int course = mapRace(); course >= 0 && !race.active) {
+                if (pilot.active) leaveFlight();
                 setUp(*this, Race::Mode::Circuit, course, true);
                 return;
             }
@@ -1878,8 +1977,26 @@ void Game::action(Action command,const Controls* pedals) {
                 const Spawn fallback=mapLevels.front();
                 if (nav.destination==Navigation::Custom && atStop(fallback.p,nav.pin.p)) nav={};
                 if (jump) {
-                    const V3 start=jump->start();
-                    setVehicle(player.model,{start,heading(jump->direction),city->sample(start).road});
+                    V3 start=jump->start();
+                    Hit here=city->sample(start);
+                    // Seat the tires on the approach without snapping a raised deck to the street below.
+                    const float surface=city->driveHeight(start,here);
+                    if (std::abs(surface-start.z)<1.f) start.z=surface;
+                    // If the curb would bottom the rear springs, put the rear axle
+                    // on the start line, provided the approach stays level ahead.
+                    const Spec& car=spec(player.model);
+                    if (!car.bike) {
+                        const V3 axle{jump->direction*(.5f*car.wheelbase),0};
+                        const V3 rear=start-axle,front=start+axle;
+                        if (city->tireHeight(rear,city->sample(rear,here.road),car.rearRadius)>start.z+.085f) {
+                            const Hit ahead=city->sample(front,here.road);
+                            if (std::abs(city->driveHeight(front,ahead)-start.z)<.01f) {
+                                start=front;
+                                here=ahead;
+                            }
+                        }
+                    }
+                    setVehicle(player.model,{start,heading(jump->direction),here.road});
                 } else setVehicle(player.model,StuntParks[park].start(*city));
                 lastRoad=fallback;
                 show(*this,Screen::Drive);
@@ -1954,7 +2071,7 @@ void Game::action(Action command,const Controls* pedals) {
         }
         return;
     }
-    if (screen==Screen::Garage && (command==Action::Cars || command==Action::Bikes ||
+    if (screen==Screen::Garage && (command==Action::Cars || command==Action::Bikes || command==Action::Planes ||
                                   command==Action::NextType || command==Action::PrevClass || command==Action::NextClass)) {
         filterGarage(command);
         return;
@@ -1968,7 +2085,8 @@ void Game::action(Action command,const Controls* pedals) {
     if (command == Action::Left || command == Action::Right) {
         if (screen == Screen::Garage) {
             const int step = command == Action::Right ? 1 : -1;
-            previewFinish = (previewFinish + step + FinishCount) % FinishCount;
+            const int colors=planeTab ? LiveryCount : FinishCount;
+            previewFinish = (previewFinish + step + colors) % colors;
             return;
         }
         if (screen == Screen::Pause) {
@@ -2001,8 +2119,8 @@ void Game::action(Action command,const Controls* pedals) {
             action(Action::Back);
             return;
         }
-        if (nearbyGarage() >= 0) {
-            park();
+        if (!inMap() && (pilot.active || nearbyGarage() >= 0)) {
+            if (!pilot.active) park();
             show(*this, Screen::Garage, int(player.model));
             return;
         }
@@ -2033,6 +2151,8 @@ void Game::action(Action command,const Controls* pedals) {
                 mapLevels.clear();
                 if (nav.pin.seat>=0) pinEvent(Action::MapFriend,nav.pin.seat);
                 else if (const int park=parkIndex(nav.pin); park>=0) pinEvent(Action::MapPark,park);
+                else if (const auto pad=std::ranges::find(GaragePads,nav.pin.name,&Garage::name); pad!=GaragePads.end())
+                    pinEvent(Action::MapGarage,int(pad-GaragePads.begin()));
                 else pinAt(nav.pin.p.xy(),city->sample(nav.pin.p).road);
                 mapMoved = false;
             }
@@ -2046,7 +2166,8 @@ void Game::action(Action command,const Controls* pedals) {
     }
     if (!paused()) {
         if (command == Action::Camera) {
-            view = View((int(view) + 1) % 3);
+            View& chosen=pilot.active ? lastView : view;
+            chosen = View((int(chosen) + 1) % 3);
             rig.cut = true;
         } else if (command == Action::Reverse) {
             // The pedal dead zones have already been applied. At a stop the
@@ -2070,6 +2191,7 @@ void Game::action(Action command,const Controls* pedals) {
         return;
     }
     if (command == Action::Prev || command == Action::Next) {
+        if (planeMenu()) return filterGarage(command);
         const int count = screen == Screen::Garage ? ModelCount :
                           screen == Screen::Pause ? PauseRows : int(destinations().size()) + int(nav.goal()!=nullptr);
         const int step = command == Action::Next ? 1 : -1;
@@ -2090,7 +2212,12 @@ void Game::action(Action command,const Controls* pedals) {
             case 3: action(Action::QualitySwitch); break;
             case 4: action(Action::Hud); break;
             case 5: action(Action::Time); break;
-            case 6: action(Action::Repair); break;
+            case 6:
+                if (pilot.active) {
+                    leaveFlight();
+                    show(*this,Screen::Drive);
+                } else action(Action::Repair);
+                break;
             case 7: show(*this, Screen::Handling); break;
             case ControlsRow: show(*this, Screen::Controls); break;
             case PhoneRow: action(Action::PairPhone); break;
@@ -2101,10 +2228,18 @@ void Game::action(Action command,const Controls* pedals) {
             case PauseRows-1: requestQuit = true; break;
         }
     } else if (screen == Screen::Garage) {
+        if (planeTab) {
+            if (!canFly()) return;
+            liveries[planeIndex]=previewFinish;
+            show(*this,Screen::Drive);
+            startFlight();
+            return;
+        }
         const Model model = Model(selection);
         finishes[selection] = previewFinish;
         ownModel = model;
-        if (model != player.model) {
+        if (pilot.active) leaveFlight();
+        else if (model != player.model) {
             noticeTime = 0;
             swapVehicle(model);
         }
@@ -2134,6 +2269,8 @@ Vehicle interpolateCar(const Vehicle& previous,const Vehicle& player,float f) {
         v.roll = interpolateAngle(previous.roll, player.roll, f);
     }
     v.heave = lerp(previous.heave, player.heave, f);
+    v.rider.sway=lerp(previous.rider.sway,player.rider.sway,f);
+    v.rider.foot=lerp(previous.rider.foot,player.rider.foot,f);
     if (previous.rider.off())
         for (int i = 0; i < Rider::Joints; ++i) v.rider.at[i] = lerp(previous.rider.at[i], player.rider.at[i], f);
     v.steerAngle = lerp(previous.steerAngle, player.steerAngle, f);
@@ -2329,8 +2466,43 @@ Traffic Game::visibleTraffic() const {
     return shown;
 }
 
+Airfield::Flight Game::visiblePlane() const {
+    if (planeMenu()) {
+        Airfield::Flight parked;
+        parked.craft=planeChoice();
+        parked.livery=previewFinish;
+        parked.p=skyport::ShowFloor;
+        parked.yaw=.5f*Pi;
+        return parked;
+    }
+    const float f=sat(float(accumulator/FixedDt));
+    const auto& last=pilot.last;
+    Airfield::Flight now=pilot.plane;
+    const V3 angles=interpolateRotation(last.frame(),now.frame(),f);
+    now.yaw=angles.x;
+    now.pitch=angles.y;
+    now.roll=angles.z;
+    now.p=lerp(last.p,now.p,f);
+    now.stow=lerp(last.stow,now.stow,f);
+    now.power=lerp(last.power,now.power,f);
+    return now;
+}
+
 Vehicle Game::visible() const {
+    if (showPlane()) {
+        const auto plane=visiblePlane();
+        Vehicle focus{};
+        focus.model=player.model;
+        focus.p=plane.p;
+        focus.velocity=plane.velocity;
+        focus.yaw=plane.yaw;
+        focus.pitch=plane.pitch;
+        focus.roll=plane.roll;
+        focus.road=player.road;
+        return focus;
+    }
     const Model shown = screen == Screen::Garage ? Model(selection) : setup() ? page().choice : player.model;
+    if (pilot.active && screen==Screen::Garage) return spawnVehicle(shown,GaragePads[HangarPad].parked());
     // An event begins with a whole car.
     if (setup() || shown != player.model) {
         Vehicle preview = spawnVehicle(shown, {player.p, player.yaw, player.road});
@@ -2350,7 +2522,11 @@ Vehicle Game::visible() const {
         integrateVehicle(preview, {}, *city, FixedDt, weather.wet);
         return preview;
     }
-    return interpolateCar(previous,player,sat(float(accumulator/FixedDt)));
+    Vehicle viewCar = interpolateCar(previous, player, sat(float(accumulator / FixedDt)));
+    // Fork, bars, front wheel and both wrists must share one pose. Never put
+    // the visual damping in the tire solver or in the input path.
+    if (spec(viewCar.model).bike && !viewCar.rider.off()) viewCar.wheels[0].steer = viewCar.columnAngle;
+    return viewCar;
 }
 
 // Look back along the grid from just past the line, drifting in.
@@ -2385,7 +2561,7 @@ Lens Game::camera() const {
     Lens lens = rig.lens;
     const float f = sat(float(accumulator / FixedDt));
     lens.p = lerp(lastLens.p, lens.p, f);
-    if (player.onLoop() || previous.onLoop()) {
+    if (pilot.active || player.onLoop() || previous.onLoop()) {
         const V3 angles=interpolateRotation(pose({},lastLens.yaw,lastLens.pitch,lastLens.roll),
                                             pose({},lens.yaw,lens.pitch,lens.roll),f);
         lens.yaw=angles.x;

@@ -103,24 +103,60 @@ static void straight(Game g, bool analog) {
     std::cout << "  stop from " << speed << " km/h " << seconds << " s / " << meters << " m\n";
 }
 
-static void reverseDrive(Game g, bool analog) {
-    for (int i = 0; i < 30; ++i) drive(g, {.brake = 1, .analog = analog});
-    g.action(Action::Reverse);
-    require(g.player.gear == -1, "Reverse unavailable at rest with brakes held");
-    const V3 stopped = g.player.p;
-    const V2 forward = dir(g.player.yaw);
-    float peak = 0;
-    for (int i = 0; i < 360; ++i) {
-        drive(g, {.throttle = 1, .analog = analog});
-        peak = std::max(peak, -g.player.speed());
+static void reverseDrive(const Game& initial, bool analog) {
+    const Spec& s = spec(initial.player.model);
+    // Independent road references (km/h at speed, meters after 3 s).
+    // Geared cars use rounded game measurements, not claimed real-world limits.
+    const auto [kmh, meters] = [&]() -> std::pair<float, float> {
+        switch (s.model) {
+            case Model::GoldWing: return {1.2f, .9f};
+            case Model::Ego: return {2.8f, 2.f};
+            case Model::Alba: return {32, 20};
+            case Model::Stingray: return {50, 24};
+            case Model::GTR:
+            case Model::LFA: return {75, 25};
+            case Model::GT3RS: return {85, 25};
+            case Model::FordGT: return {90, 25};
+            case Model::AMGOne: return {99, 24};
+            case Model::F40: return {105, 25};
+            case Model::SVJ: return {119, 26};
+            case Model::P1: return {120, 25};
+            default:
+                if (s.bike && s.real) return {3.6f, 2.5f};
+                if (s.bike) return s.electric ? std::pair{24.f, 12.f} : std::pair{16.f, 9.f};
+                return s.electric ? std::pair{40.f, 23.f} : std::pair{37.f, 21.f};
+        }
+    }();
+    for (bool wet : {false, true}) {
+        Game g = initial;
+        g.weather.fixed = true;
+        g.weather.wet = wet ? 1.f : 0.f;
+        for (int i = 0; i < 30; ++i) drive(g, {.brake = 1, .analog = analog});
+        g.action(Action::Reverse);
+        require(g.player.gear == -1, "Reverse unavailable at rest with brakes held");
+        const V3 stopped = g.player.p;
+        const V2 forward = dir(g.player.yaw);
+        // Keep the launch sample even when the car needs longer to reach redline.
+        const int ticks = kmh > 50 ? 960 : 360;
+        float peak = 0, backwards = 0, error = 0;
+        for (int i = 1; i <= ticks; ++i) {
+            drive(g, {.throttle = 1, .analog = analog});
+            require(g.player.gear == -1, "Left reverse under throttle");
+            peak = std::max(peak, g.player.groundSpeed());
+            if (i == 360) backwards = dot((stopped - g.player.p).xy(), forward);
+            if (i > ticks - 30)
+                error = std::max(error, std::abs(-dot(g.player.velocity.xy(), forward) * 3.6f - kmh));
+        }
+        std::cout << (wet ? "  wet" : "  dry") << " reverse " << peak << " m/s peak / "
+                  << backwards << " m in 3 s\n";
+        require(peak <= s.reverseLimit() + .25f && peak * 3.6f <= 1.03f * kmh, "Exceeded reverse limit");
+        require(error <= .03f * kmh, "Did not sustain expected reverse speed");
+        require(std::abs(backwards - meters) <= .15f * meters && (s.model != Model::GoldWing || backwards < 1),
+                "Reverse distance outside limits");
+        brake(g, analog);
+        g.action(Action::Reverse);
+        require(g.player.gear > 0, "Could not return to drive");
     }
-    const float backwards = dot((stopped - g.player.p).xy(), forward);
-    require(backwards > 1 && peak <= (spec(g.player.model).bike ? 1.5f : 5.f) + .25f,
-            "Reverse distance or speed outside limits");
-    brake(g, analog);
-    g.action(Action::Reverse);
-    require(g.player.gear > 0, "Could not return to drive");
-    std::cout << "  reverse " << peak << " m/s peak / " << backwards << " m in 3 s\n";
 }
 
 static void turn(Game g, bool analog, bool rearBrake) {

@@ -225,7 +225,10 @@ static void flashing(Geo wall,float width,float low,float depth,float height,Mat
 static void storeys(Geo g,V2 size,float lo,float hi,Mat wall,unsigned seed,int detail,float roadHeight) {
     float x=size.x*.5f,y=size.y*.5f;
     if (g.mesh.layout) {
-        if (lo>=0) return;
+        if (lo>=0) {
+            g.roof(Up*(.5f*(lo+hi)),{size,hi-lo});
+            return;
+        }
         g.fixture(size,hi-lo,Up*lo);
     } else {
         constexpr Mat decks[]={roofing(Roofing::Felt,0x43484e),roofing(Roofing::Gravel,0x827c70),roofing(Roofing::Membrane,0x858a88)};
@@ -384,6 +387,13 @@ static void storeys(Geo g,V2 size,float lo,float hi,Mat wall,unsigned seed,int d
 }
 
 static void aerial(Geo g,float rise,Mat accent,int detail) {
+    if (g.mesh.layout) {
+        for (int i=0;i<4;++i) {
+            const float width=std::max(1.8f,(4-i)*.044f*rise);
+            g.roof(Up*((i+.5f)*.25f*rise),{width,width,.25f*rise});
+        }
+        return;
+    }
     int sides=detail==2 ? 5 : 10;
     g.cone({},Up*(rise*.78f),rise*.088f,1.12f,Rib,sides,false);
     g.cone(Up*(rise*.78f),Up*rise,1.12f,.51f,accent,sides,false);
@@ -405,6 +415,13 @@ static void orbitalDeck(Geo mast,float radius,Mat edge,int detail,float pitch=0)
     for (int i=0;i<n;++i) {
         V2 a=radius*dir(Tau*i/n), b=radius*dir(Tau*((i+1)%n)/n);
         V2 c=b*.81f,d=a*.81f;
+        if (g.mesh.layout) {
+            const V3 here=g.frame.point({(a+b)*.4525f,2});
+            const V3 edgeRay=g.frame.vector({b-a,0});
+            const float height=4+std::abs(edgeRay.z)+.19f*radius*std::abs(g.frame.x.z);
+            Geo{g.mesh,pose(here,heading(edgeRay.xy()))}.roof({},{len(b-a),radius*.19f,height});
+            continue;
+        }
         g.quad({a,0},{b,0},{b,4},{a,4},i%(n/4)==0 ? Casing : edge);
         g.quad({c,0},{d,0},{d,4},{c,4},Casing);
         g.quad({a,4},{b,4},{c,4},{d,4},Rib);
@@ -441,7 +458,6 @@ static void receiver(Geo g,V2 size,float h,Mat glassWall,Mat accent,unsigned see
         stripe(face,0,h*.721f,size.x*.55f,2.2f,accent,size.x*.275f+.72f);
         if (i%2==0) face.text({r+.81f,0,h*.505f},{0,-1,0},Up,"HELIX",8,lit(0xe1faff,5));
     }
-    if (g.mesh.layout) return;
     // Show the underside of the lower array from Crown Approach.
     orbitalDeck(g.local(Up*(h*.798f)),radius,accent,detail,h>400 ? -.54f : 0);
     if (h>400) orbitalDeck(g.local(Up*(h*.85f)),radius*.74f,lit(0xaacfff,3.2f),detail);
@@ -461,12 +477,16 @@ static void powerExchange(Geo g,V2 size,float h,Mat windows,Mat accent,unsigned 
             if (!g.mesh.layout) stripe(side,s*.81f*y,high*.75f,1.55f,high*.48f,accent,x+1.38f);
         }
     }
-    if (g.mesh.layout) return;
     float crossHeight=h*.793f;
     for (float s : {-1.f,1.f}) {
         float top=h*(s<0 ? .965f : .877f);
         Geo pylon=g.local({0,s*.586f*y,0});
         storeys(pylon,{x*1.54f,y*.56f},deck,top,windows,seed+(s<0 ? 5 : 10),detail,roadHeight);
+        if (g.mesh.layout) {
+            pylon.roof(Up*(top+2),{1.41f*x,.49f*y,4});
+            if (s<0) aerial(pylon.local(Up*(top+4)),h-top-4,accent,detail);
+            continue;
+        }
         pylon.box({0,0,top+2},{1.41f*x,.49f*y,4},Casing);
         if (s<0) aerial(pylon.local(Up*(top+4)),h-top-4,accent,detail);
         for (float face : {0.f,Pi}) {
@@ -477,6 +497,7 @@ static void powerExchange(Geo g,V2 size,float h,Mat windows,Mat accent,unsigned 
             stripe(bank,0,(top+deck-30)*.5f,2.8f,top-deck-30,accent,.778f*x+1.18f);
         }
     }
+    if (g.mesh.layout) return g.roof({0,0,crossHeight},{x*1.34f,.64f*y,11});
     g.box({0,0,crossHeight},{x*1.34f,.64f*y,11},Rib);
     for (float face : {0.f,Pi}) {
         Geo side=g.local({},face);
@@ -499,6 +520,7 @@ static void steppedSpire(Geo g,V2 size,float h,Mat windows,Mat accent,unsigned s
         float lo=i ? h*levels[i] : -1,hi=h*levels[i+1];
         V2 plan=size*(.92f-.19f*i);
         storeys(g,plan,lo,hi,windows,seed+4*i,detail,roadHeight);
+        if (g.mesh.layout && i) continue;
         for (int j=0;j<4;++j) {
             Geo side=g.local({},j*Pi*.5f);
             float x=j%2 ? plan.y*.5f : plan.x*.5f;
@@ -510,7 +532,6 @@ static void steppedSpire(Geo g,V2 size,float h,Mat windows,Mat accent,unsigned s
             }
             if (!g.mesh.layout) stripe(side,0,hi-3,y*1.53f,2.6f,accent,x+.83f);
         }
-        if (g.mesh.layout) return;
     }
     aerial(g.local(Up*(h*.89f)),h*.11f,accent,detail);
 }
@@ -596,11 +617,15 @@ static void splitSummit(Geo g,const Lot& lot,Mat windows,unsigned seed,int detai
     float x=lot.size.x,y=lot.size.y,h=lot.height;
     float shoulder=h*(ring ? .71f : .57f);
     storeys(g,{.8f*x,.94f*y},-1,shoulder,windows,seed,detail,roadHeight);
-    if (g.mesh.layout) return;
     for (float s : {-1.f,1.f}) {
         Geo fin=g.local({0,s*y*.35f,0});
         float top=h*(ring ? .94f : s<0 ? .96f : .78f);
         storeys(fin,{.55f*x,.20f*y},shoulder,top,windows,seed+(s<0 ? 4 : 8),detail,roadHeight);
+        if (g.mesh.layout) {
+            const float high=ring || s<0 ? h : top+.045f*h;
+            fin.roof({0,s*.078f*y,.5f*(top+high)},{.34f*x,.03f*y,high-top});
+            continue;
+        }
         for (float face : {0.f,Pi}) {
             Geo wall=fin.local({},face);
             stripe(wall,0,(top+shoulder)*.5f,.1f*y,top-shoulder,Casing,.275f*x+.58f);
@@ -625,11 +650,23 @@ static void splitSummit(Geo g,const Lot& lot,Mat windows,unsigned seed,int detai
     if (ring) {
         V3 hub=Up*(h*.83f);
         int n=detail==2 ? 20 : 48;
+        if (g.mesh.layout) {
+            // Preserve the opening through the ring for low passes.
+            for (int i=0;i<n;++i) {
+                const V2 p=dir(Tau*i/n)*(y*.242f);
+                g.roof(hub+V3{0,p.x,p.y},{8.8f,7.2f,7.2f});
+            }
+            return;
+        }
         g.torus(hub,{1,0,0},y*.242f,3.2f,Rib,n,6);
         for (float s : {-1.f,1.f})
             g.torus(hub+V3{3*s,0,0},{1,0,0},y*.242f,1.4f,neon,n,4);
     } else {
         V3 a{0,-.35f*y,h*.89f},b{0,.35f*y,h*.72f};
+        if (g.mesh.layout) {
+            for (int i=0;i<12;++i) g.roof(lerp(a,b,(i+.5f)/12),{.45f*x,.70f*y/12,15+(a.z-b.z)/12});
+            return;
+        }
         g.beam(a,b,.45f*x,15,Casing);
         for (float s : {-1.f,1.f}) {
             V3 offset{s*.226f*x,0,0};

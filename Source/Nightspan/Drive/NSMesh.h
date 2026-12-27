@@ -512,6 +512,7 @@ void fixedTrim(Geo g,const Spec& s);
 void exhaust(Geo body,const Vehicle& v,double time);
 void nitroJet(Tile& out,const Vehicle& v,const Frame& eye,double time);
 void crashDebris(Geo g,const Spec& s,const Damage& damage,const Frame& body,V3 motion,RGB paint,const Frame& eye,double time,bool high,float daylight);
+void wisp(Geo g,V3 center,V3 across,V3 rise,RGB color,float energy,Surface surface=Surface::Spill);
 // One soft puff with its three half axes, turned to the eye if there is one.
 void vapor(Geo g,const Frame& eye,V3 center,V3 span,V3 trail,V3 lift,RGB color,float energy,Surface surface=Surface::Spill);
 void streak(Geo g,V3 center,V3 ray,V3 velocity,float depth,float glow,RGB color=0xc8e1f5); // A drop or an ember in flight.
@@ -571,7 +572,7 @@ void contactPatch(Geo g,const City& city,float length,float width,const Vehicle*
 // and only their shade, smoke, spray and light are added here.
 std::size_t movingScene(Tile& out,Mesh& hardware,const City& city,const Vehicle& player,const Traffic& traffic,
                         double time,bool cockpit,int detail,int finish,const Frame& eye,
-                        std::span<std::pair<const TrafficCar*,Frame>> cars,float wet=1.f,float daylight=0.f);
+                        std::span<std::pair<const TrafficCar*,Frame>> cars,float wet=1.f,float daylight=0.f,bool plane=false);
 Mesh raceMesh(const Mesh& mesh,float spacing);
 Mesh rivalParts(Model model,int finish,bool thrown=false); // With or without a rider's upper body.
 void barricadeGeometry(Mesh& out,const City& city,std::span<const Footprint> pieces);

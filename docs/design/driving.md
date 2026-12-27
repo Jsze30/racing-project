@@ -26,7 +26,8 @@ The table below lists the standard keys.
 | Handbrake or bike rear brake | Shift | Left shoulder |
 | Nitro while held | Space | Bottom face |
 | Reverse / drive | Hold S / W through a stop | Stop, hold left trigger and tap left face |
-| Repair in place | Q | Pause > Repair vehicle |
+| Lean forward / back on a motorcycle | E / Q | |
+| Repair in place | Q in a car, X on a motorcycle | Pause > Repair vehicle |
 | Cycle chase, cockpit, nose | C | Top face |
 | Look around | Mouse movement | Right stick |
 | Look back while held | R | Press the left stick |
@@ -51,7 +52,8 @@ Turn the way of a transmitter's stick into a share of the turn the car can take,
 Leave 0.6% around its middle and 1.5% at its ends for a stick that never stops at the very same place.
 Put gas and brake on the two halves of the throttle stick, with 5% of each half around the middle, and change to reverse only from 15% of brake.
 Keep each of them off after every pause until the stick was in the middle or beyond, because a throttle stick stays where it was left.
-Take handbrake, nitro and look back from channels 5, 6 and 7, and nothing from a channel in its middle, which has no switch.
+With dedicated driving mixes, take handbrake, nitro and look back from channels 5, 6 and 7, ignoring centered channels.
+The [stock RadioMaster Pocket layout](../radiomaster.md#stock-switches) uses channel 9 for the handbrake, 5 for repair, 6 or 8 for nitro and 7 for look back.
 Let every change of a switch start or end nitro and look back, so one that stays pressed in works like one that springs back, and end nitro when the bottle is dry.
 Keep a setup from before this standard, except for what its driver never changed.
 Read it from the kernel once per frame just before the simulation, and only where the registry marks no keyboard, mouse or trackpad, so macOS has nothing to ask.
@@ -129,12 +131,13 @@ Toggle the map, speed and turn prompts together with H or the Instruments option
 Freeze the shared clock, traffic, signals and driving input in all menus and photo mode, using real time only for UI and camera controls.
 In a room with friends the city keeps moving behind every menu, because it belongs to everyone.
 Use WASD, arrows or the D-pad to navigate menus, Space or bottom face to accept and Escape or right face to cancel.
-Open the [garage](../../README.md#garage) only at rest on one of the yellow `GaragePads`, with the vehicle parked on it, facing the way out.
-Six of them lie in the rooms of `Garages` and the seventh where the game starts.
-Anywhere else its key opens the atlas on the nearest garage.
-Use W / S to browse the vehicles and A / D to preview paint.
+On the road, open the [garage](../../README.md#garage) at rest on one of the eight yellow `GaragePads`.
+Six are inside `Garages`, one is at the West Quay starting point and one is at Hangar 3.
+Away from a pad, G opens the atlas on the nearest garage.
+In flight, G opens the hangar directly.
+Use W / S to browse, Q / E to preview paint and A / D to change class for cars and bikes.
 Number keys select a row directly.
-Click a paint swatch to preview it, then choose Drive to save the finish.
+Click a paint swatch to preview it, then choose **Drive** for road vehicles or **Fly** for planes.
 Cancel or reselect the current vehicle to keep its damage and nitro.
 On a change, place the new vehicle at rest in drive on the same pad.
 Keep that vehicle and its finish as the player's own, also between sessions.
@@ -160,14 +163,16 @@ Give each seat in the room one color and one name, and use them in every list, t
 Keep only characters that all three typefaces have, at most twelve, and cut a name again when it arrives from another Mac.
 Spell a name on a controller like in an arcade, the last letter up and down, one more to the right and one less to the left.
 Say that somebody has joined only once their name is there.
-Begin a race or Chase in a room exactly as alone, with the same opponents, street traffic, ghost and records.
-It becomes an event that they share only when the first friend joins.
+With **Start solo**, begin a race or Chase in a room with the same opponents, street traffic, ghost and records as when playing alone.
+With **Invite & wait**, start only if at least one invited friend joins.
+With **Rivals** set to **Friends only**, a race keeps its own **Traffic** setting and has no computer racers.
+The event becomes shared when the first friend joins.
 From then on even the cars out and keep no records.
 On a crest press a motorcycle among them down as the air presses the cars, or it takes off at their speed.
 Among motorcycles alone hold the rear tire exactly at its limit, or the strongest engine swings the tail round in every bend.
 The street around the friends who are not in it goes on beside it, and the race keeps its own street cars for as long as anybody is in it.
 So nobody sees one turn up or vanish when somebody joins or leaves.
-Give a friend who joins a race the place of the computer nobody will miss, the last on the grid before GO and the last behind the player on the road.
+When a friend replaces a computer racer, pick the last one on the grid before GO or the last one behind the player on the road.
 Show an invitation only to the friends who are asked, with who asks and what for.
 Never pull anybody into an event who hasn't accepted.
 While others race, keep what each friend wants to start next and give everyone their turn.

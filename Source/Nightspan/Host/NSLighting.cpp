@@ -61,7 +61,8 @@ void applyQuality(Quality quality, FIntPoint viewport) {
     set(TEXT("r.SSR.Quality"), high ? 2 : 1);
     set(TEXT("r.AmbientOcclusionLevels"), high ? 2 : 1);
     set(TEXT("r.BloomQuality"), high ? 4 : 3);
-    set(TEXT("r.MotionBlurQuality"), high ? 3 : 1);
+    // The velocity pass below keeps the player and wheels sharp at the edges.
+    set(TEXT("r.MotionBlurQuality"), 0);
     set(TEXT("r.VolumetricFog.GridPixelSize"), 12);
     set(TEXT("r.VolumetricFog.GridSizeZ"), 72);
     capFrames(quality, true);
@@ -291,7 +292,7 @@ UDirectionalLightComponent* atmosphere(AActor* owner, USkyLightComponent*& ambie
     fog->SetVolumetricFogStartDistance(650);
     fog->SetVolumetricFogNearFadeInDistance(1200);
     fog->SetStartDistance(4000);
-    fog->SetFogCutoffDistance(900000);
+    fog->SetFogCutoffDistance(2450000);
     fog->SetFogDensity(.013f);
     fog->SetFogHeightFalloff(.12f);
     fog->SetSecondFogHeightFalloff(.015f);
@@ -501,6 +502,8 @@ class NightLighting final : public Lighting {
     UMaterialInstanceDynamic* dome = nullptr;
     UMaterialInstanceDynamic* frost = nullptr;
     int32 frostSlot = INDEX_NONE;
+    UMaterialInstanceDynamic* roadMotion = nullptr;
+    int32 motionSlot = INDEX_NONE;
     USkyLightComponent* ambient = nullptr;
     UExponentialHeightFogComponent* fog = nullptr;
     UDirectionalLightComponent* key;
@@ -654,6 +657,10 @@ public:
             frost = UMaterialInstanceDynamic::Create(panel,volume);
             frostSlot = volume->Settings.WeightedBlendables.Array.Emplace(0.f,frost);
         } else UE_LOG(LogTemp,Error,TEXT("Missing Nightspan frost material"));
+        if (auto* material=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Generated/M_NS_RoadMotion.M_NS_RoadMotion"))) {
+            roadMotion=UMaterialInstanceDynamic::Create(material,volume);
+            motionSlot=volume->Settings.WeightedBlendables.Array.Emplace(0.f,roadMotion);
+        } else UE_LOG(LogTemp,Error,TEXT("Missing Nightspan road motion material"));
         const FVector eye = camera->GetComponentLocation();
         sky->SetWorldLocation(eye);
         // The garage uses two soft inspection strips that reflect along the fenders.
@@ -708,22 +715,27 @@ public:
     void update(const Game& game, std::span<const Lamp> vehicles,
                 std::span<const Lamp> street, std::vector<std::shared_ptr<const LitTile>> tiles, float dt) override {
         if (game.quality != quality) preset(game.quality);
-        // The road's motion bleeds across the rear tires and body in chase view.
-        const bool chase = game.lastView == View::Chase || game.filtered.lookBack;
-        const float speed = len(game.player.velocity.xy());
-        const float rush = smooth(10.f, game.cockpitView() ? 39.f : 34.f, speed);
-        const float express = smooth(38.f,69.f,speed);
-        const float nitro = game.rig.rush;
-        const float shutter = game.cockpitView() ? .35f+.10f*express+.10f*nitro : .60f+.26f*express+.19f*nitro;
-        volume->Settings.MotionBlurAmount = chase || game.frozen() ? 0.f : rush * shutter;
-        // How far a streak may reach, in percent of the picture.
-        volume->Settings.MotionBlurMax = 3.5f + (game.cockpitView() ? 1.f : 3.f) * std::max(express, nitro);
+        if (roadMotion) {
+            const float speed=len(game.player.velocity.xy());
+            const float rush=smooth(4.f,25.f,speed);
+            const float express=smooth(35.f,74.f,speed);
+            const bool drive=game.screen==Screen::Drive && !game.frozen() && !game.showPlane() && !game.gridView();
+            const bool expose=drive && rush>0 && dt>0 && dt<.125f;
+            volume->Settings.WeightedBlendables.Array[motionSlot].Weight=expose || pictures<2 ? 1.f : 0.f;
+            if (expose || pictures<2) {
+                // Match exposure time at 30 and 60 fps. Motion vectors measure
+                // displacement per picture, not speed in meters per second.
+                const float duration=(game.cockpitView() ? .36f : .52f)+.16f*express+.12f*game.rig.rush;
+                const float amount=expose ? duration*rush/std::max(.5f,60.f*dt) : 0.f;
+                roadMotion->SetVectorParameterValue(TEXT("Shutter"),FLinearColor(amount,.013f+.008f*express,0,0));
+            }
+        }
         const Lens lens = game.camera();
         // The loading screen hides the first two pictures. Light what is seldom seen there,
         // so that its shaders are not first built in the middle of a drive.
         const bool rehearsal = ++pictures <= 2;
         if (mirror) {
-            const bool visible = rehearsal || (game.weather.wet > .04f && lens.p.z > 6.08f && game.player.p.z < 10.f);
+            const bool visible = rehearsal || (game.weather.wet > .04f && lens.p.z > 6.08f && game.visible().p.z < 10.f);
             if (mirror->IsVisible() != visible) mirror->SetVisibility(visible);
         }
         // The limits of the exposure hold at once, so they may only move as fast as an eye.
@@ -734,21 +746,24 @@ public:
         city.update(lens.p,pose(lens.p,lens.yaw,game.visible().pitch),{{float(sun.X),float(sun.Y),float(sun.Z)},
             color(FLinearColor::MakeFromColorTemperature(key->Temperature)) * key->Intensity,
             color(ambient->GetLightColor()) * ambient->Intensity,1.f - game.daylight()},tiles);
-        // The fleet supplies the player's low beam first.
-        if (!vehicles.empty()) aimHeadlamp(head,vehicles[0],game.visible(),*game.city);
+        // The road fleet supplies the player's low beam first. Planes use ordinary landing lights.
+        const bool jet=game.showPlane();
+        if (!jet && !vehicles.empty()) aimHeadlamp(head,vehicles[0],game.visible(),*game.city);
         // In a lit garage a beam made for dark streets would burn out the wall in front of the car.
-        head->SetIntensity(vehicles.empty() ? 0.f : vehicles[0].power * lerp(1.12f,.08f,day * (1.f - .65f * game.weather.rain))
+        head->SetIntensity(jet || vehicles.empty() ? 0.f : vehicles[0].power * lerp(1.12f,.08f,day * (1.f - .65f * game.weather.rain))
                                                   * (1.f - .75f * indoors(game.visible().p)));
         // The start and finish shots borrow the garage lights at half strength.
         const float inspect = rehearsal || game.screen == Screen::Garage || game.setup() ? 1.f : .5f * sat(game.rig.reveal);
         for (int i = 0; i < 2; ++i) {
             if (inspect > 0) {
                 const Frame bay = game.visible().body();
-                const V3 pos = bay.point({.2f, i ? 3.35f : -3.35f, i ? 2.9f : 3.9f});
-                const V3 aim = bay.point({.2f,0,.72f}) - pos;
+                const V3 pos = bay.point(jet ? V3{i ? -4.f : 7.f,i ? 8.f : -7.f,i ? 10.f : 12.f} :
+                                               V3{.2f, i ? 3.35f : -3.35f, i ? 2.9f : 3.9f});
+                const V3 aim = bay.point({.2f,0,jet ? 2.1f : .72f}) - pos;
                 strips[i]->SetWorldLocationAndRotation(centimeters(pos),centimeters(aim).Rotation());
+                strips[i]->SetAttenuationRadius(jet ? 2600.f : 860.f);
             }
-            strips[i]->SetIntensity(inspect * (i ? 860.f : 1360.f));
+            strips[i]->SetIntensity(inspect * (i ? 860.f : 1360.f) * (jet ? 10.f : 1.f));
         }
 
         const bool high = quality == Quality::High;
@@ -757,7 +772,7 @@ public:
         const std::size_t movingLimit = high ? moving.size() : 3 + 2;
         std::size_t used = 0;
         // Then come brake lights and traffic in range order. These lamps follow their mounts every tick.
-        for (std::size_t i = 1; i < vehicles.size() && used < movingLimit; ++i) {
+        for (std::size_t i = jet ? 0 : 1; i < vehicles.size() && used < movingLimit; ++i) {
             const Lamp& lamp = vehicles[i];
             if (lamp.power <= 0) continue;
             auto* spot = moving[used++];

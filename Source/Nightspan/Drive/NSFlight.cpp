@@ -28,24 +28,31 @@ void releaseWheels(Vehicle& v) {
     v.parking=false;
 }
 
-void takeLoad(Vehicle& v,const Spec& s,float closing) {
+void takeLoad(Vehicle& v,const Spec& s,float closing,float grade=0,float bank=0) {
     v.freeTime=-1;
     v.tumbling=false;
     v.angularMomentum={};
     v.restTime=0;
-    v.heaveRate=-std::min(s.bike ? 1.6f : 2.4f,closing*.50f);
+    v.heaveRate=-std::min(s.bike ? 1.6f : 3.15f,closing*.50f);
     v.impact=std::max(v.impact,smooth(3,15,closing)*.26f);
     for (int i=0;i<4;i+=s.bike ? 2 : 1) {
         Wheel& w=v.wheels[i];
-        w.travel=clamp(-v.heave-(i<2 ? .5f : -.5f)*s.wheelbase*std::sin(v.pitch)
-                       +(i%2 ? .5f : -.5f)*s.track*std::sin(v.roll),s.bike ? -.037f : -.09f,.085f);
-        w.contact=true;
-        w.load=Gravity*s.mass*(i<2 ? s.frontWeight : 1-s.frontWeight)*(s.bike ? 1.f : .5f);
+        const float travel=-v.heave-(i<2 ? .5f : -.5f)*s.wheelbase*std::sin(v.pitch-grade)
+                          +(i%2 ? .5f : -.5f)*s.track*std::sin(v.roll-bank);
+        const float droop=s.bike ? .037f : .09f;
+        w.travel=clamp(travel,-droop,.085f);
+        w.contact=travel>=-droop;
+        w.load=w.contact ? Gravity*s.mass*(i<2 ? s.frontWeight : 1-s.frontWeight)*(s.bike ? 1.f : .5f) : 0.f;
     }
 }
 
-// Each launch is aimed at a real road. On the four narrow motorway
-// entries, trim the powered takeoff to stay in the receiving lane.
+// Away from the pavement the underfloor loses ground effect. Only a
+// fraction of the catalog downforce remains on the body and wings.
+float wingLoad(const Spec& s) {
+    return s.bike ? 0.f : .6125f*.36f*s.downforce/s.mass;
+}
+
+// On narrow motorway entries trim the powered takeoff to stay in the receiving lane.
 // A driver who brakes before the lip can still fall short.
 void aimFlight(Vehicle& v,const Spec& s,const Jump& jump,float& vertical) {
     const Landing& to=jump.landing;
@@ -57,12 +64,17 @@ void aimFlight(Vehicle& v,const Spec& s,const Jump& jump,float& vertical) {
         const float range=jump.length+to.from-station;
         const float drag=.6125f*s.drag/s.mass;
         const auto toward=[&](float distance) {
-            const float seconds=distance*(1+.5f*drag*distance)/forward;
-            return (to.z-lip)/seconds+.5f*Gravity*seconds;
+            // Integrate the same drag and wing load as sail over horizontal
+            // distance. Expand the small drag term to avoid cancellation.
+            const float travel=distance/forward;
+            const float x=distance*drag;
+            const float fall=Gravity*(1+x*(2.f+x)/3.f)+wingLoad(s)*forward*forward;
+            return (to.z-lip)/travel+.5f*fall*travel;
         };
         vertical=clamp(vertical,toward(range-10),toward(range+10));
     }
-    const float t=(vertical+std::sqrt(std::max(0.f,vertical*vertical+2*Gravity*(lip-to.z))))/Gravity;
+    const float fall=Gravity+wingLoad(s)*forward*forward;
+    const float t=(vertical+std::sqrt(std::max(0.f,vertical*vertical+2*fall*(lip-to.z))))/fall;
     if (t<.01f) return;
     const float room=.5f*(to.width-s.width)-1.6f;
     const float drift=(clamp(offset+across*t,-room,room)-offset)/t;
@@ -76,7 +88,7 @@ void sail(Vehicle& v,const City& city,const Spec& s,float dt) {
     const float speed=len(v.velocity.xy());
     const float drag=.6125f*s.drag*speed/s.mass;
     const V2 travel=v.velocity.xy()*(1.f-drag*dt);
-    const float vz=vertical-(Gravity+drag*vertical)*dt;
+    const float vz=vertical-(Gravity+wingLoad(s)*speed*speed+drag*vertical)*dt;
     const V3 origin=v.body().origin+V3{(v.velocity.xy()+travel)*.5f,(vertical+vz)*.5f}*dt;
     const V3 reference{origin.xy(),v.p.z};
     Hit hit=city.sample(reference,v.road);
@@ -111,16 +123,19 @@ void sail(Vehicle& v,const City& city,const Spec& s,float dt) {
     v.heaveRate=vz-v.velocity.z;
     if (hit.valid() && std::abs(hit.groundZ-datum)<1.f && hit.distance<hit.halfWidth) v.road=hit.road;
 
-    // Let the nose follow the trajectory. The rear wheels load first on a
-    // clean takeoff. Dampen pitch oscillation as the ground approaches.
+    // Keep the attitude at release. At speed the airflow brings the nose
+    // around with the arc. Only start bracing in reach of a landing.
     const V2 axis=dir(v.yaw);
     const float slopePitch=std::atan(dot(axis,slope));
     const float slopeRoll=-std::atan(cross(axis,slope));
     const float closingSpeed=(park ? dot(travel,slope) : 0.f)-vz;
     const float remaining=v.heave/std::max(2.f,closingSpeed);
-    const float landing=supported && closingSpeed>0 ? smooth(.48f,.10f,remaining) : 0.f;
-    const float target=lerp(clamp(.64f*std::atan2(vz,std::max(10.f,speed)),-.053f,.14f),slopePitch+.005f,landing);
-    const float rate=lerp(4.f,14.f,landing);
+    const float landing=supported && closingSpeed>0 ? smooth(s.bike ? .48f : .22f,.035f,remaining) : 0.f;
+    const float path=std::atan2(vz,std::max(10.f,speed));
+    const float attitude=s.bike ? clamp(.64f*path,-.053f,.14f)-1.2f*v.rider.sway.x
+                                : clamp(.80f*path,-.39f,.58f);
+    const float target=lerp(attitude,slopePitch,landing);
+    const float rate=lerp(s.bike ? 4.f : lerp(2.5f,5.f,smooth(12.f,82.f,speed)),s.bike ? 14.f : 9.f,landing);
     v.pitchRate+=((target-v.pitch)*rate*rate-1.85f*rate*v.pitchRate)*dt;
     v.rollRate+=((slopeRoll*landing-v.roll)*rate*rate-1.8f*rate*v.rollRate)*dt;
     v.yawRate*=std::exp(-.52f*dt);
@@ -135,10 +150,13 @@ void sail(Vehicle& v,const City& city,const Spec& s,float dt) {
     // Resolve the fast part of the impact here. Only the damped residual
     // reaches the spring solver, so a bump stop cannot catapult the axle.
     v.heave=reach+(s.bike ? .016f : .033f);
-    v.pitchRate*=.25f;
-    v.rollRate*=.25f;
+    // The first axle down turns the other toward the road. Do not preload
+    // wheels that are still above the limit of their suspension travel.
+    const float impulse=std::min(1.5f,closing/s.wheelbase);
+    v.pitchRate=v.pitchRate*.25f-impulse*clamp(5.f*(v.pitch-slopePitch),-1.f,1.f);
+    v.rollRate=v.rollRate*.25f-impulse*clamp(4.f*(v.roll-slopeRoll),-1.f,1.f);
     v.velocity.z=dot(travel,slope);
-    takeLoad(v,s,closing);
+    takeLoad(v,s,closing,slopePitch,slopeRoll);
 }
 
 void tumble(Vehicle& v,const City& city,const Spec& s,float dt) {
@@ -317,7 +335,8 @@ void beginFlight(Vehicle& v,const Vehicle& previous,const City& city) {
     const StuntPark* park=stuntParkAt(v.p.xy());
     if (park && std::abs(v.heave)<.3f) {
         // Engage only at a flush end, never from the floor below the arch.
-        const float x=v.p.x-park->center.x,last=previous.p.x-park->center.x;
+        const float at=park->marker().x;
+        const float x=v.p.x-at,last=previous.p.x-at;
         if (last*x<=0 && x!=last) {
             const bool reverse=x>last;
             const float end=reverse ? Tau : 0.f;
@@ -336,7 +355,8 @@ void beginFlight(Vehicle& v,const Vehicle& previous,const City& city) {
         v.p.z=datum;
         v.velocity.z=0;
         v.heaveRate=vertical;
-        v.pitchRate=clamp(v.pitchRate,-.12f,.12f);
+        const float spin=s.bike ? .12f : .36f;
+        v.pitchRate=clamp(v.pitchRate,-spin,spin);
         v.rollRate=clamp(v.rollRate,-.25f,.25f);
         releaseWheels(v);
     };
@@ -374,6 +394,20 @@ void beginFlight(Vehicle& v,const Vehicle& previous,const City& city) {
         return;
     }
     if (previous.p.z<5.2f || previous.p.z>60.f) return;
+    // On a nose-first landing the rear axle is still falling after the
+    // front springs take the load. Resolve its impact once, leaving the
+    // compression speed the dampers can handle to the suspension.
+    if (!park && !s.bike && v.heaveRate<0 && v.pitchRate>0 && v.crashDelta==0 &&
+        previous.wheels[0].contact && previous.wheels[1].contact &&
+        !previous.wheels[2].contact && !previous.wheels[3].contact &&
+        (v.wheels[2].contact || v.wheels[3].contact)) {
+        const float arm=s.frontWeight*s.wheelbase*std::cos(v.pitch);
+        const float closing=arm*v.pitchRate-v.heaveRate;
+        const float response=arm/radiiSquared(s).y;
+        const float impulse=std::max(0.f,closing-2.f)/(1.f+arm*response);
+        v.heaveRate+=impulse;
+        v.pitchRate-=impulse*response;
+    }
     // A bowl has a rounded lip that can be crossed in any direction. Carry
     // the actual launch velocity into the same flight as an open-ended ramp.
     if (v.heave>.3f && stuntParkAt(previous.p.xy()) &&

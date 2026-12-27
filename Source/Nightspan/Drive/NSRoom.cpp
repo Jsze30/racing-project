@@ -34,7 +34,7 @@ struct CarState {
     int model=0,paint=0,flags=0,gear=1,road=-1;
     std::uint8_t cuts=0;
     V3 p{},velocity{},spin{};
-    float yaw=0,pitch=0,roll=0,heave=0,along=0,across=0,steer=0,throttle=0,brake=0,rpm=0,distance=0;
+    float yaw=0,pitch=0,roll=0,heave=0,along=0,across=0,steer=0,throttle=0,brake=0,rpm=0,distance=0,riderLean=0;
     std::array<float,4> travel{};
 };
 
@@ -69,6 +69,7 @@ void writeCar(Writer& out,int entrant,const Vehicle& v,int paint,std::uint8_t cu
     out.pack<std::int8_t>(push.x,AccelScale);
     out.pack<std::int8_t>(push.y,AccelScale);
     out.pack<std::int16_t>(v.steerAngle,SteerScale);
+    if (spec(v.model).bike) out.pack<std::int8_t>(v.rider.sway.x,256.f);
     out.pack<std::uint8_t>(v.accelDemand,255);
     out.pack<std::uint8_t>(v.brakeDemand,255);
     out.pack<std::uint16_t>(v.rpm,1);
@@ -94,6 +95,7 @@ CarState readCar(Reader& in,const City& city) {
     c.along=in.unpack<std::int8_t>(AccelScale);
     c.across=in.unpack<std::int8_t>(AccelScale);
     c.steer=clamp(in.unpack<std::int16_t>(SteerScale),-1,1);
+    if (spec(Model(c.model)).bike) c.riderLean=clamp(in.unpack<std::int8_t>(256.f),-.24f,.45f);
     c.throttle=in.unpack<std::uint8_t>(255);
     c.brake=in.unpack<std::uint8_t>(255);
     c.rpm=std::min(in.unpack<std::uint16_t>(1),1.1f*spec(Model(c.model)).redline);
@@ -339,6 +341,7 @@ void hear(const City& city,Race::Rival& r,const CarState& c,double stamp,double 
     }
     f.axes=pose({},c.yaw,c.pitch,c.roll);
     f.steer=c.steer;
+    f.riderLean=c.riderLean;
     f.rpm=c.rpm;
     f.travel=c.travel;
     Vehicle& car=r.car;
@@ -538,6 +541,7 @@ void writePlan(Writer& out,const Room::Plan& plan) {
     out.put(std::uint8_t(plan.barricades));
     out.put(plan.head);
     out.put(plan.origin);
+    out.put(plan.request);
 }
 
 Room::Plan readPlan(Reader& in,const City& city) {
@@ -556,6 +560,7 @@ Room::Plan readPlan(Reader& in,const City& city) {
     plan.barricades=in.below(2)!=0;
     plan.head=in.get<std::uint8_t>();
     plan.origin=in.spawn(city);
+    plan.request=in.get<std::uint32_t>();
     if (plan.runner<-1 || plan.runner>=Room::Seats) in.good=false;
     if (plan.mode && !std::ranges::count(Race::Heads,plan.head)) in.good=false;
     if (Mode(plan.mode)==Mode::Circuit &&
@@ -709,6 +714,7 @@ void closeUp(Game& game) {
 }
 
 void quit(Game& game,std::uint8_t event);
+void closePicker(Game& game);
 void sendOffer(Room& room,std::uint8_t to,std::uint8_t now);
 
 // A race that this Mac runs by itself, which friends can still join.
@@ -727,6 +733,13 @@ void enter(Game& game,const Lineup& line) {
     Race& old=game.race;
     const bool tag=line.plan.mode!=0,late=line.late>=0,starts=line.late==Lineup::Starts;
     if (line.id==room.event.id && (!late || room.event.over)) return;
+    const bool invited=starts && line.plan.request;
+    const bool accepted=room.call.id==line.id && room.call.by==line.by && room.call.plan.request==line.plan.request &&
+        (line.by==room.self ? game.called && room.request==line.plan.request : game.joining() && game.awaiting() && game.theirs->event==line.id);
+    if (starts && game.theirs && game.theirs->event && (!accepted || !(line.people&bit(room.self)))) {
+        closePicker(game);
+        game.notify("Too late to join");
+    }
     // Whoever comes along asks nobody to something of their own any more.
     const bool told=room.offers[room.self].plan.has_value();
     const int along=late ? bit(line.late) : starts && line.plan.intro ? line.people&~bit(line.by) : 0;
@@ -743,7 +756,8 @@ void enter(Game& game,const Lineup& line) {
         room.plan=line.plan;
         room.event={line.id,tag,false,tag ? line.plan.runner : -1,line.lead,line.go,
                     60.f*Race::minutes[line.plan.duration],line.people,line.driving,line.along};
-        room.call={};
+        if (invited) room.event.by=line.by;
+        if (starts) room.call={};
         for (int seat=0;seat<Room::Seats;++seat) if ((line.people>>seat)&1) room.wishes[seat].reset();
         room.started=room.time;
         room.event.own=late;
@@ -751,6 +765,10 @@ void enter(Game& game,const Lineup& line) {
         // The player may have left what they had asked friends to.
         const bool here=late ? alone(old) && std::abs(room.time-line.go-old.elapsed)<1
                              : game.called || !line.plan.intro || (old.active && !old.event && old.tag() && !old.finished());
+        if (invited && line.plan.intro && (line.people&bit(room.self)) && !accepted) {
+            quit(game,line.id); // Cancellation and the start crossed on the wire.
+            return;
+        }
         if (line.by==room.self && ((line.people>>room.self)&1) && !here) {
             quit(game,line.id);
             sendOffer(room,Room::Everyone,0); // The others take this for what the player has begun.
@@ -841,7 +859,10 @@ void enter(Game& game,const Lineup& line) {
         r.car=spawnVehicle(Model(line.model[entrant]),tag ? line.spots[entrant] : Spawn{});
         r.car.p.z+=tag ? 0.f : 1.e4f; // Out of the way until the grid is set.
     }
-    if (tag) next.rivals.back().driver=Driver::Friend;
+    if (tag) {
+        next.rivals.back().driver=Driver::Friend;
+        next.rivals.back().progress.distance=OffCourse;
+    }
     game.eventSelection=game.eventParent=-1;
     // A hunter who joins later comes from where they are or, from far away, from behind another hunter. Until the runner has left they wait like the others.
     Spawn box=tag && !late ? line.spots[room.self] : Spawn{};
@@ -954,14 +975,44 @@ void settle(Room& room,int seat,float time=0) {
     room.event.times[seat]=time;
 }
 
+// An invited grid still needs its organizer, a partner and (for Chase) the runner until GO.
+void abandonGrid(Game& game,int seat) {
+    Room& room=game.room;
+    Room::Event& event=room.event;
+    if (event.by<0 || room.clock>=event.go || event.over) return;
+    auto drivers=event.racing&room.members;
+    for (int who=0;who<Room::Seats;++who) if (room.ping[who]==Room::Silent) drivers&=~bit(who);
+    if (room.together() && (drivers&bit(event.by)) && (drivers&~bit(event.by)) &&
+        (!event.tag || (drivers&bit(event.runner)))) return;
+    const bool organizer=event.by==room.self;
+    for (int who=0;who<Room::Seats;++who)
+        if (who==seat || (event.racing&bit(who))) room.offers[who]={};
+    event.over=true;
+    event.racing=event.driving=0;
+    if (seat==room.self || game.race.event!=event.id) return;
+    Race next=game.race.anew();
+    dismiss(game,"Friend left");
+    if (organizer) {
+        game.roomRegroup(next);
+        game.race=std::move(next);
+        game.beforeRace=Screen::Drive;
+        game.screen=Screen::Race;
+        game.selection=game.race.startRow();
+        game.previewRig={};
+        game.turnPreview({},0);
+    }
+}
+
 // Someone is out of the event, on their own request or because they left the room.
 void withdraw(Game& game,int seat) {
     Room& room=game.room;
     Race& race=game.race;
+    if (!(room.event.racing&bit(seat))) return;
     room.event.racing&=std::uint8_t(~bit(seat));
+    abandonGrid(game,seat);
     settle(room,seat);
     if (seat==room.event.lead && room.event.racing) room.event.lead=std::countr_zero(room.event.racing);
-    if (!race.event || race.event!=room.event.id || seat==room.self) return;
+    if (!race.event || race.event!=room.event.id || seat==room.self || room.event.over) return;
     if (auto& r=race.rivals[room.slot(seat)]; r.driver==Driver::Friend) r.progress.distance=OffCourse;
     if (!race.finished()) rank(race);
     handOver(game);
@@ -1098,7 +1149,10 @@ Lineup running(const Game& game) {
     return line;
 }
 
-std::uint8_t issue(Room& room) {return room.issued=std::uint8_t(room.issued==255 ? 1 : room.issued+1);}
+std::uint8_t issue(Room& room) {
+    do room.issued=std::uint8_t(room.issued==255 ? 1 : room.issued+1); while (room.issued==room.event.id);
+    return room.issued;
+}
 
 // What the player has set up.
 Room::Plan planned(const Game& game) {
@@ -1111,7 +1165,7 @@ Room::Plan planned(const Game& game) {
     plan.repair=race.repair;
     plan.barricades=race.barricades;
     plan.head=race.head>0 ? std::uint8_t(race.head) : Race::FriendHead;
-    plan.asked=std::uint8_t(game.room.wanted|(game.shared() ? game.room.event.racing : 0));
+    plan.asked=std::uint8_t(race.friends&(game.room.wanted|(game.shared() ? game.room.event.racing : 0)));
     plan.model=std::uint8_t(race.choice);
     plan.paint=std::uint8_t(game.eventPaint(race));
     plan.traffic=std::uint8_t(race.density());
@@ -1178,13 +1232,17 @@ void start(Game& game) {
     line.by=std::uint8_t(by);
     const Mode mode=Mode(plan.mode);
 
-    line.go=room.time+(plan.intro ? 3+Race::Intro : GridTime);
+    line.go=room.clock+(plan.intro ? 3+Race::Intro : GridTime);
     line.rules=game.handling;
     for (int who=0;who<Room::Seats;++who) if ((line.people>>who)&1) {
         // For another go everybody stays in what they have.
         const bool you=who==room.self;
         line.model[who]=who==by || plan.mode ? plan.model : plan.intro ? room.call.model[who] : you ? std::uint8_t(game.player.model) : room.seen[who].model;
         line.paint[who]=who==by ? plan.paint : plan.intro ? room.call.paint[who] : you ? std::uint8_t(game.paint()) : room.seen[who].paint;
+    }
+    if (plan.request && plan.intro) {
+        plan.asked&=line.people;
+        plan.runner=mode==Mode::Escape ? std::int8_t(by) : -1;
     }
     if (mode==Mode::Circuit) {
         plan.runner=-1;
@@ -1202,16 +1260,16 @@ void start(Game& game) {
         const Course& course=game.city->courses[plan.course];
         const int people=int(order.size()),watching=std::popcount(line.present)-people;
         const int front=plan.skill==Race::Off ? 0 : Race::Field-watching-people;
-        const auto field=game.opponents(plan.course,quickest(course,cars,line.rules,game.weather.wet),plan.skill);
+        const auto field=front ? game.opponents(plan.course,quickest(course,cars,line.rules,game.weather.wet),plan.skill) : std::vector<Model>{};
         int watcher=Race::Field-watching,computer=front ? 0 : people;
         for (int i=0;i<people;++i) line.grid[order[i]]=std::uint8_t(front+i);
         for (int entrant=0;entrant<Race::Field;++entrant) {
             const auto in=[&](std::uint8_t seats) {return entrant<Room::Seats && ((seats>>entrant)&1);};
             if (in(line.people)) continue;
             line.grid[entrant]=std::uint8_t(in(line.present) ? watcher++ : computer++);
-            if (in(line.present)) continue;
+            if (in(line.present) || !front) continue;
             const int i=line.grid[entrant];
-            line.model[entrant]=std::uint8_t(field[std::size_t(i)%field.size()]); // Without computers there is one place more.
+            line.model[entrant]=std::uint8_t(field[i]);
             line.paint[entrant]=std::uint8_t((plan.course+i*3+1)%FinishCount);
         }
     } else {
@@ -1266,46 +1324,56 @@ void hearOffer(Game& game,int seat,Reader& in) {
     std::optional<Room::Plan> plan;
     if (in.below(2)) plan=readPlan(in,*game.city);
     if (!in.done()) return;
+    if (plan && plan->request && (!(room.event.racing&bit(seat)) || plan->request!=room.plan.request)) return;
     room.offers[seat].plan=plan;
-    if (plan && ((now>>room.self)&1)) room.offers[seat].since=room.time;
+    if (plan && (now&plan->asked&bit(room.self))) room.offers[seat].since=room.time;
 }
 
-// The player waits no longer for the friends they called.
-void begin(Game& game) {
+void missed(Game& game,std::string notice) {
+    game.room.waiting=false;
     if (!game.called) return;
-    if (game.race.event) quit(game,game.race.event);
-    game.race=std::move(*game.called);
-    game.eventSelection=game.eventParent=-1;
-    game.startRace(true);
+    game.called.reset();
+    if (game.setup()) game.selection=game.race.startRow();
+    game.notify(std::move(notice));
 }
 
-// Nobody came. That is a race all the same, but a Chase against the computer was not meant.
-void missed(Game& game) {
-    if (game.called && game.called->tag()) {
-        game.called.reset();
-        game.notify("Nobody joined");
-    } else begin(game);
+void closePicker(Game& game) {
+    if (!game.theirs) return;
+    game.theirs->event=0;
+    if (game.joining()) game.raceAction(Action::Back);
+    else game.theirs.reset();
 }
 
-// Everyone hears of a call, of who has joined it, and when it is off.
+// A refusal goes only to the requester. A cancellation ends the same call on every Mac.
+void refuse(Room& room,int by,std::uint32_t request,std::uint8_t to) {
+    Writer out(Kind::Call);
+    out.put(std::uint8_t(0));
+    out.put(std::uint8_t(by));
+    out.put(request);
+    post(room,to,true,std::move(out));
+}
+
 void sendCall(Game& game,std::uint8_t to=Room::Everyone) {
-    const Room::Call& call=game.room.call;
+    Room& room=game.room;
+    const Room::Call& call=room.call;
     Writer out(Kind::Call);
     out.put(call.id);
     out.put(std::uint8_t(call.by));
-    if (call.id) {
-        out.put(call.joined);
-        out.put(call.until);
-        writePlan(out,call.plan);
-    }
-    post(game.room,to,true,std::move(out));
+    out.put(call.joined);
+    out.put(call.until);
+    writePlan(out,call.plan);
+    post(room,to,true,std::move(out));
 }
 
 void callOff(Game& game) {
     Room& room=game.room;
-    room.call.id=0;
-    sendCall(game);
-    if (std::exchange(room.call,{}).by==room.self) missed(game);
+    const Room::Call call=std::exchange(room.call,{});
+    if (!room.guest()) refuse(room,call.by,call.plan.request,Room::Everyone);
+    if (call.by==room.self && call.plan.request==room.request) missed(game,"Nobody joined");
+    if (game.theirs && game.theirs->event==call.id) {
+        closePicker(game);
+        game.notify("Invite cancelled");
+    }
 }
 
 void hearCall(Game& game,Reader& in) {
@@ -1313,41 +1381,50 @@ void hearCall(Game& game,Reader& in) {
     Room::Call call;
     call.id=in.get<std::uint8_t>();
     call.by=in.below(Room::Seats);
-    if (call.id) {
-        call.joined=in.get<std::uint8_t>();
-        call.until=in.get<double>();
-        call.plan=readPlan(in,*game.city);
+    if (!call.id) {
+        const auto request=in.get<std::uint32_t>();
+        if (!in.done()) return;
+        if (room.call.id && room.call.by==call.by && room.call.plan.request==request) callOff(game);
+        else if (call.by==room.self && request==room.request) missed(game,"Invite unavailable");
+        return;
     }
-    if (!in.done() || (call.id && call.id==room.event.id) || call.until>room.time+2*AnswerTime) return;
-    if (call.id && call.id==room.call.id) call.joined|=room.call.joined&bit(room.self); // Our answer may still be on its way.
-    call.joined&=room.members; // And some may have left since.
-    room.call=call.id ? call : Room::Call{};
-    room.waiting=room.waiting && call.by!=room.self;
-    if (!call.id && call.by==room.self) missed(game);
+    call.joined=in.get<std::uint8_t>();
+    call.until=in.get<double>();
+    call.plan=readPlan(in,*game.city);
+    if (!in.done() || call.id==room.event.id || call.until>room.clock+2*AnswerTime || !room.member(call.by)) return;
+    if (call.by==room.self && (!game.called || call.plan.request!=room.request)) return;
+    if (room.call.id && room.call.id!=call.id) callOff(game);
+    if (call.id==room.call.id && game.awaiting() && (call.plan.asked&bit(room.self))) call.joined|=room.call.joined&bit(room.self);
+    call.joined&=room.members;
+    room.call=call;
+    if (call.by==room.self) room.waiting=false;
 }
 
-// Go as soon as nobody is missing of those who were asked. Only those who raced last time have to agree to another go.
+// Only the host closes the roster, after processing all answers and departures in this frame.
 void answered(Game& game) {
     Room& room=game.room;
     Room::Call& call=room.call;
     if (!call.id) return;
+    const auto caller=bit(call.by);
     call.joined&=room.members;
+    for (int seat=0;seat<Room::Seats;++seat) if (room.ping[seat]==Room::Silent) call.joined&=std::uint8_t(~bit(seat));
     const std::uint8_t awaited=(call.plan.intro ? call.plan.asked : room.event.racing)&room.members;
-    if (!((call.joined>>call.by)&1)) callOff(game);
-    else if (room.time<call.until && (awaited&~call.joined)) return;
-    else if (std::has_single_bit(call.joined)) callOff(game); // An event takes two.
+    if (!(call.joined&caller)) callOff(game);
+    else if (room.clock<call.until && (awaited&~call.joined)) return;
+    else if (!(call.joined&~caller)) callOff(game);
     else start(game);
 }
 
-// Whoever called or asked for something waits no longer.
-void hurry(Game& game,int seat) {
+void cancel(Game& game,int seat,int by,std::uint32_t request) {
     Room& room=game.room;
-    room.wishes[seat].reset();
-    if (!room.call.id || room.call.by!=seat) return;
-    if (game.apart(seat)) callOff(game); // They have begun without them.
-    else {
-        room.call.until=room.time;
-        answered(game);
+    auto& wish=room.wishes[seat];
+    if (by==seat && wish && wish->request==request) wish.reset();
+    if (!room.call.id || room.call.by!=by || room.call.plan.request!=request) return;
+    if (room.call.by==seat) callOff(game);
+    else if (room.call.joined&bit(seat)) {
+        room.call.joined&=std::uint8_t(~bit(seat));
+        room.call.plan.asked&=std::uint8_t(~bit(seat));
+        sendCall(game);
     }
 }
 
@@ -1362,13 +1439,15 @@ bool busy(const Room& room,int seat) {
 // Into the event that was called, the one that is running, or what this friend began alone.
 void join(Game& game,int seat,int by,int id,std::uint8_t model,std::uint8_t paint) {
     Room& room=game.room;
-    if (room.call.id && id==room.call.id) {
-        if ((room.call.joined>>seat)&1) return;
-        room.call.model[seat]=model;
-        room.call.paint[seat]=paint;
-        room.call.joined|=bit(seat);
+    if (!room.member(seat) || room.ping[seat]==Room::Silent) return;
+    if (by<Room::Seats && id) {
+        Room::Call& call=room.call;
+        if (id!=call.id || by!=call.by || !room.member(by) || room.clock>=call.until ||
+            !(call.plan.asked&bit(seat)) || (call.joined&bit(seat))) return;
+        call.model[seat]=model;
+        call.paint[seat]=paint;
+        call.joined|=bit(seat);
         sendCall(game);
-        answered(game);
         return;
     }
     if (seat!=room.self && room.seen[seat].time<0) return;
@@ -1387,7 +1466,11 @@ void join(Game& game,int seat,int by,int id,std::uint8_t model,std::uint8_t pain
             for (const std::uint8_t byte:{std::uint8_t(seat),std::uint8_t(0),model,paint}) out.put(byte);
             post(room,std::uint8_t(by),true,std::move(out));
         } else if (alone(game.race)) open(game,opened(game,seat,model,paint));
-    } else if ((by<Room::Seats ? (room.event.racing>>by)&1 : id==room.event.id) && game.eventOpen(seat)) {
+    } else if ((by<Room::Seats ? (room.event.racing>>by)&1 : by==Room::Everyone && id==room.event.id) && game.eventOpen(seat)) {
+        bool asked=(room.plan.asked&bit(seat))!=0;
+        for (int who=0;who<Room::Seats;++who)
+            if ((room.event.racing&bit(who)) && room.offers[who].plan && (room.offers[who].plan->asked&bit(seat))) asked=true;
+        if (!asked) return;
         Lineup line=running(game);
         line.late=std::int8_t(seat);
         line.people|=bit(seat);
@@ -1415,12 +1498,6 @@ void hold(Game& game) {
     game.notify(std::string(Room::Held));
 }
 
-// Two friends with the same idea: this seat is asked into the call and wants the same.
-bool agree(const Room& room,const Room::Plan& plan,int seat) {
-    const Room::Plan& other=room.call.plan;
-    return room.call.id && (((other.asked|room.call.joined)>>seat)&1) && (plan.mode ? other.mode!=0 : !other.mode && plan.course==other.course);
-}
-
 // Whether what this seat asks for is held until everybody is done.
 bool held(const Room& room,const Room::Plan& plan,int seat) {
     // The host, and whoever has asked others into it, can take everyone back to the grid in the middle of a race.
@@ -1431,28 +1508,29 @@ bool held(const Room& room,const Room::Plan& plan,int seat) {
 // Two friends press for another go at once.
 bool twice(const Room& room,bool intro) {return !intro && room.time-room.started<2 && room.started>0;}
 
-void consider(Game& game,const Room::Plan& plan,int seat) {
+void consider(Game& game,Room::Plan plan,int seat) {
     Room& room=game.room;
-    if (seat!=room.self && twice(room,plan.intro)) return;
-    if (agree(room,plan,seat)) {
-        if (room.call.by!=seat) join(game,seat,Room::Everyone,room.call.id,plan.model,plan.paint);
-        else {
-            // On another level or in another vehicle. Those who have joined stay.
-            room.call.plan=plan;
-            sendCall(game);
-            answered(game);
-        }
+    const auto reject=[&] {
+        if (seat==room.self) missed(game,"Invite unavailable");
+        else refuse(room,seat,plan.request,std::uint8_t(seat));
+    };
+    plan.asked&=std::uint8_t(room.members&~bit(seat));
+    // A fresh Ask is never an answer to a different call. Only current participants may restart.
+    if (!plan.request || room.call.id || !room.member(seat) || room.ping[seat]==Room::Silent ||
+        (plan.intro ? !plan.asked : !(room.event.racing&bit(seat)) || !(room.event.racing&room.members&~bit(seat))) ||
+        (seat!=room.self && twice(room,plan.intro))) {
+        reject();
         return;
     }
     if (held(room,plan,seat)) {
-        room.wishes[seat]=plan;
+        if (plan.intro) reject();
+        else room.wishes[seat]=plan;
         return;
     }
-    // Once more is one key for the group. Anything else is an invitation.
-    room.call={issue(room),std::uint8_t(bit(seat)|(plan.intro ? 0 : room.event.racing&room.members)),seat,room.time+AnswerTime,plan};
+    room.wishes[seat].reset();
+    room.call={issue(room),std::uint8_t(bit(seat)|(plan.intro ? 0 : room.event.racing&room.members)),seat,room.clock+AnswerTime,plan};
     if (seat==room.self) room.waiting=false;
-    answered(game);
-    if (room.call.id) sendCall(game);
+    sendCall(game);
 }
 
 void hearFinish(Game& game,int seat,Reader& in) {
@@ -1504,7 +1582,10 @@ void hearMessage(Game& game,const Room::Message& message) {
     case Kind::Finish: hearFinish(game,seat,in); break;
     case Kind::Ask: {
         const Room::Plan plan=readPlan(in,*game.city);
-        if (!room.guest() && in.done()) consider(game,plan,seat);
+        if (!room.guest()) {
+            if (in.done()) consider(game,plan,seat);
+            else if (plan.request) refuse(room,seat,plan.request,std::uint8_t(seat));
+        }
         break;
     }
     case Kind::Start: {
@@ -1521,6 +1602,7 @@ void hearMessage(Game& game,const Room::Message& message) {
     case Kind::Join: {
         const int who=in.get<std::uint8_t>(),id=in.get<std::uint8_t>();
         const std::uint8_t model=std::uint8_t(in.below(ModelCount)),paint=std::uint8_t(in.below(FinishCount));
+        if (who<Room::Seats && id && in.get<std::uint32_t>()!=room.call.plan.request) break;
         if (!in.done()) break;
         if (!room.guest()) join(game,seat,who,id,model,paint);
         else if (host && who!=room.self && room.member(who) && alone(game.race)) {
@@ -1547,9 +1629,13 @@ void hearMessage(Game& game,const Room::Message& message) {
     }
     case Kind::Quit: {
         const int event=in.get<std::uint8_t>();
-        if (!in.done()) break;
-        if (event && event==room.event.id) withdraw(game,seat);
-        else if (!event && !room.guest()) hurry(game,seat);
+        if (event) {
+            if (in.done() && event==room.event.id) withdraw(game,seat);
+        } else if (!room.guest()) {
+            const int by=in.below(Room::Seats);
+            const auto request=in.get<std::uint32_t>();
+            if (in.done()) cancel(game,seat,by,request);
+        }
         break;
     }
     case Kind::Name: {
@@ -1572,15 +1658,17 @@ void follow(Game& game) {
     ++game.room.street[0].round;
 }
 
-// The setup and the pause of a race have a row and a button more with friends around. Keep the one in focus.
+// Setup and pause each gain a row with friends around. Keep the one in focus.
 void meet(Game& game,std::uint8_t friends) {
     Race& race=game.race;
     const bool more=friends && !race.friends,less=!friends && race.friends;
     const int start=race.startRow(),settings=race.settingsRow();
     race.friends=friends;
     if (!more && !less) return;
-    int& row=game.eventSelection>=0 ? game.eventSelection : game.selection;
-    if (game.setup()) {
+    if (game.joining()) return;
+    const bool pairing=game.screen==Screen::Phone && game.beforePhone==Screen::Race && !race.active;
+    int& row=game.eventSelection>=0 ? game.eventSelection : pairing ? game.phoneSelection : game.selection;
+    if (game.setup() || pairing) {
         if (row>=start) row=row==settings ? race.settingsRow() : race.startRow();
     } else if (game.screen==Screen::Race && !race.finished() && row>settings) row+=more ? 1 : -1;
 }
@@ -1589,6 +1677,7 @@ void meet(Game& game,std::uint8_t friends) {
 void refocus(Game& game) {
     if (game.eventSelection>=0 && !game.race.active) game.eventSelection=game.race.settingsRow();
     if (game.screen==Screen::Race && !game.race.active) game.selection=game.race.startRow();
+    if (game.screen==Screen::Phone && game.beforePhone==Screen::Race && !game.race.active) game.phoneSelection=game.race.startRow();
     if (game.screen==Screen::Pause && !game.settingsRow(game.selection)) game.selection=0;
 }
 
@@ -1606,6 +1695,8 @@ void arrive(Game& game) {
     room.seen={};
     room.offers={};
     room.wanted=255;
+    room.waiting=false;
+    game.lostInvite=false;
     room.wishes={};
     game.called.reset();
     room.time=room.clock;
@@ -1623,13 +1714,15 @@ void arrive(Game& game) {
 
 void depart(Game& game) {
     Room& room=game.room;
+    abandonGrid(game,-1);
+    if (game.wanting() && !game.race.active) game.lostInvite=true;
     room.entered=-1;
     room.call={};
     room.offers={};
     room.wishes={};
     room.waiting=false;
-    if (game.joining()) game.raceAction(Action::Back);
-    game.called.reset();
+    closePicker(game);
+    missed(game,"Connection lost");
     // A race goes on without the others, against the computers. Only a Chase needs them.
     const bool shared=!game.race.active || (game.race.event && game.race.tag());
     if (!shared && game.race.event) {
@@ -1810,7 +1903,7 @@ bool Game::roomBegin(float delta) {
             room.street[seat]={};
             room.names[seat].clear();
             sendName(room,std::uint8_t(seat));
-            if (room.offers[room.self].plan) sendOffer(room,std::uint8_t(seat),bit(seat));
+            if (room.offers[room.self].plan) sendOffer(room,std::uint8_t(seat),0);
             if (!room.guest()) {
                 sendWorld(*this,std::uint8_t(seat));
                 roomBreaks(std::uint8_t(seat),true);
@@ -1820,8 +1913,16 @@ bool Game::roomBegin(float delta) {
         } else {
             withdraw(*this,seat);
             room.call.joined&=std::uint8_t(~bit(seat));
+            room.call.plan.asked&=std::uint8_t(~bit(seat));
+            room.plan.asked&=std::uint8_t(~bit(seat));
+            for (auto& offer:room.offers) if (offer.plan) offer.plan->asked&=std::uint8_t(~bit(seat));
+            for (auto& wish:room.wishes) if (wish) wish->asked&=std::uint8_t(~bit(seat));
+            room.wishes[seat].reset();
+            for (auto& seen:room.seen) if (seen.into==seat) seen.into=-1;
+            room.seen[seat]={};
             room.offers[seat]={};
-            room.wanted|=bit(seat);
+            if (!race.active && wanting() && !(room.members&race.friends&room.wanted)) lostInvite=true;
+            room.wanted&=std::uint8_t(~bit(seat));
             if (r.driver==Race::Rival::Driver::Friend) r.here=r.solid=false;
             if (seat!=0) notify(room.name(seat)+" left");
         }
@@ -1834,8 +1935,24 @@ bool Game::roomBegin(float delta) {
         hearMessage(*this,message);
     }
     room.inbox.clear();
+    abandonGrid(*this,-1);
     meet(*this,room.members&std::uint8_t(~bit(room.self)));
-    if (room.guest() && race.company && !traffic.seat) follow(*this);
+    if (room.call.id && !room.member(room.call.by)) callOff(*this);
+    if (room.guest()) {
+        if (room.call.id && room.clock>=room.call.until+Shown) callOff(*this);
+        if (called && !room.waiting && (!room.call.id || room.call.by!=room.self) && room.clock>=called->go) {
+            goOn();
+            notify("Invite unavailable");
+        }
+        if (race.company && !traffic.seat) follow(*this);
+    }
+    if (theirs && !awaiting()) {
+        const auto call=invitation(theirs->joins);
+        if (!call || theirs->event!=(call->running ? 0 : room.call.id)) {
+            closePicker(*this);
+            notify("Too late to join");
+        }
+    }
     return true;
 }
 
@@ -1943,8 +2060,8 @@ std::optional<Game::Invitation> Game::invitation(int from) const {
     const Room::Call& call=room.call;
     const bool joined=(call.joined>>room.self)&1;
     const auto wanted=[&](int seat) {return from<0 || seat==from;};
-    if (call.id && wanted(call.by) && (joined || ((call.plan.asked>>room.self)&1)))
-        return Invitation{call.by,&call.plan,float(std::max(0.,call.until-room.time)),joined,false};
+    if (call.id && room.member(call.by) && wanted(call.by) && (joined || (room.clock<call.until && (call.plan.asked&bit(room.self)))))
+        return Invitation{call.by,&call.plan,float(std::max(0.,call.until-room.clock)),joined,false};
     std::optional<Invitation> newest;
     if (wanted(room.event.lead) && eventOpen(room.self) && ((room.plan.asked>>room.self)&1)) newest=Invitation{room.event.lead,&room.plan,-std::numeric_limits<float>::infinity(),false,true};
     for (int seat=0;seat<Room::Seats;++seat) {
@@ -1960,26 +2077,21 @@ std::optional<Game::Invitation> Game::invitation(int from) const {
 }
 
 void Game::joinEvent() {
-    if (!joining()) {
-        // Whoever called starts with those who are in, or alone.
-        const auto call=invitation();
-        if (!call || !call->joined || call->seat!=room.self) return;
-        if (std::has_single_bit(room.call.joined)) begin(*this);
-        else goOn();
-        return;
-    }
-    const Race next=*theirs;
+    if (!joining() || awaiting()) return;
+    const Race& next=*theirs;
     const auto call=invitation(next.joins);
-    raceAction(Action::Back);
-    // The friend may have begun something else by now.
-    if (!call || call->joined || next.mode!=Race::Mode(call->plan->mode) || (!next.tag() && next.course!=call->plan->course)) {
+    if (!call || call->joined || next.event!=(call->running ? 0 : room.call.id) ||
+        next.mode!=Race::Mode(call->plan->mode) || (!next.tag() && next.course!=call->plan->course)) {
+        closePicker(*this);
         notify("Too late to join");
         return;
     }
-    room.offers[call->seat].since=-1.e9; // They have answered, so the word goes from the road.
+    room.offers[call->seat].since=-1.e9;
     const bool own=call->running && apart(call->seat);
-    const std::uint8_t who=own ? std::uint8_t(call->seat) : Room::Everyone,id=own ? 0 : call->running ? room.event.id : room.call.id;
+    const std::uint8_t who=call->running && !own ? Room::Everyone : std::uint8_t(call->seat);
+    const std::uint8_t id=own ? 0 : call->running ? room.event.id : room.call.id;
     const auto model=std::uint8_t(next.choice),color=std::uint8_t(eventPaint(next));
+    if (call->running) closePicker(*this);
     if (!room.guest()) {
         join(*this,room.self,who,id,model,color);
         return;
@@ -1987,19 +2099,27 @@ void Game::joinEvent() {
     if (!call->running) room.call.joined|=bit(room.self);
     Writer out(Kind::Join);
     for (const std::uint8_t byte:{who,id,model,color}) out.put(byte);
+    if (!call->running) out.put(room.call.plan.request);
     post(room,0,true,std::move(out));
 }
 
 void Game::roomRequest(bool again,bool intro) {
-    if (room.guest() && twice(room,intro)) return;
+    if (awaiting() || !room.together() || room.entered!=room.session || (room.guest() && twice(room,intro))) return;
     Room::Plan plan=again && race.event==room.event.id ? room.plan : planned(*this);
+    plan.asked&=std::uint8_t(room.members&~bit(room.self));
+    if (room.call.id || (intro && !plan.asked)) {
+        notify("Invite unavailable");
+        return;
+    }
     plan.intro=intro;
     plan.model=std::uint8_t(race.choice);
     plan.paint=std::uint8_t(eventPaint(race));
+    if (!++room.request) ++room.request;
+    plan.request=room.request;
     called=race.anew();
-    for (int seat=0;seat<Room::Seats;++seat) if ((plan.asked>>seat)&1) room.seen[seat].asked=room.time;
+    called->go=room.clock+AnswerTime;
     if (room.guest()) {
-        if (!agree(room,plan,room.self) && held(room,plan,room.self)) hold(*this);
+        if (!intro && held(room,plan,room.self)) hold(*this);
         Writer out(Kind::Ask);
         writePlan(out,plan);
         post(room,0,true,std::move(out));
@@ -2007,36 +2127,25 @@ void Game::roomRequest(bool again,bool intro) {
         consider(*this,plan,room.self);
         if (room.wishes[room.self]) hold(*this);
     }
-    // Nothing to set up any more. Drive on until it starts.
-    if (setup()) {
-        beforeRace=Screen::Drive;
-        action(Action::Back);
-    }
-}
-
-void Game::roomOffer(bool intro) {
-    if (!room.together()) return;
-    if (room.guest()) traffic.own();
-    // Another go at it is open to the same friends, without another word.
-    auto& mine=room.offers[room.self].plan;
-    const std::uint8_t asked=mine ? mine->asked : room.wanted;
-    mine=planned(*this);
-    mine->asked=asked;
-    sendOffer(room,Room::Everyone,intro ? asked : 0);
-    called.reset();
-    if (room.waiting || (room.call.id && room.call.by==room.self)) goOn();
 }
 
 void Game::goOn() {
-    room.waiting=false;
-    if (!room.guest()) {
-        hurry(*this,room.self);
-        return;
+    if (!awaiting()) return;
+    const bool caller=called.has_value();
+    const int by=caller ? room.self : room.call.by;
+    const auto request=caller ? room.request : room.call.plan.request;
+    if (caller) missed(*this,"Invite cancelled");
+    if (!room.guest()) cancel(*this,room.self,by,request);
+    else {
+        if (caller && room.call.by==room.self) room.call={};
+        else if (!caller) room.call.joined&=std::uint8_t(~bit(room.self));
+        Writer out(Kind::Quit);
+        out.put(std::uint8_t(0));
+        out.put(std::uint8_t(by));
+        out.put(request);
+        post(room,0,true,std::move(out));
     }
-    if (room.call.by==room.self && std::has_single_bit(room.call.joined)) room.call={};
-    Writer out(Kind::Quit);
-    out.put(std::uint8_t(0));
-    post(room,0,true,std::move(out));
+    if (!caller) closePicker(*this);
 }
 
 std::uint8_t Game::invitable() const {
@@ -2049,7 +2158,7 @@ std::uint8_t Game::invitable() const {
 void Game::invite(std::uint8_t seats) {
     auto& plan=room.offers[room.self].plan;
     if (!plan) {
-        plan=room.plan;
+        plan=race.event ? room.plan : planned(*this);
         plan->asked=0;
     }
     plan->asked|=seats;
@@ -2064,6 +2173,7 @@ std::vector<int> Game::invitees() const {
 }
 
 void Game::want(int seat) {
+    lostInvite=false;
     invitee=seat;
     if (seat>=Room::Seats) room.wanted=255;
     else room.wanted^=race.friends&bit(seat);
@@ -2076,7 +2186,10 @@ void Game::roomRegroup(Race& next) const {
         const auto& old=race.rivals[slot];
         r.driver=Race::Rival::Driver::Friend;
         r.here=r.solid=false;
-        if (old.driver!=r.driver || !old.here) continue;
+        if (old.driver!=r.driver || !old.here) {
+            r.progress.distance=OffCourse;
+            continue;
+        }
         r=old;
         r.progress={};
         r.progress.distance=OffCourse;
@@ -2084,7 +2197,14 @@ void Game::roomRegroup(Race& next) const {
     if (next.company) next.rivals.back().here=next.rivals.back().solid=false;
 }
 
-void Game::roomQuit() {quit(*this,race.event);}
+void Game::roomQuit() {
+    if (awaiting()) goOn();
+    if (race.event) quit(*this,race.event);
+    if (room.offers[room.self].plan) {
+        room.offers[room.self]={};
+        sendOffer(room,Room::Everyone,0);
+    }
+}
 
 void Game::roomFinish(int slot,float time) {
     const int entrant=slot<0 ? room.self : room.seat(slot);

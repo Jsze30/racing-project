@@ -93,18 +93,33 @@ inline constexpr std::array<Board,10> Boards{{
 }};
 
 // Aircraft face +X with the origin on the paving between the main wheels.
-enum class Craft : std::uint8_t { Manta, Lance, Swift, Drover }; // Blended wing, supersonic, tilt fan, freighter.
+enum class Craft : std::uint8_t { Manta, Lance, Swift, Drover, F22, F15, F16, F35, Scythe, Nacre, Sundog };
 struct Airframe {
     float nose,tail,halfSpan,height;
     V3 door; // Sill of the forward left entry, where a jet bridge meets the hull.
+    // Aircraft available at the hangar also carry a flight envelope. Speeds are m/s.
+    std::string_view name{};
+    float rotate=0,top=0,thrust=0,rollRate=0; // Rotation, level speed, static acceleration and roll rate in degrees/s.
+    bool original=false;
 };
-inline constexpr std::array<Airframe,4> Airframes{{
+inline constexpr std::array<Airframe,11> Airframes{{
     {27,19,34,12.5f,{17.5f,-6.f,4.1f}},
     {34,28,13.5f,11.f,{22.f,-1.75f,4.3f}},
     {11.5f,10.5f,14,7.5f,{6.5f,-1.5f,1.4f}},
-    {28,28,30,17,{20.f,-2.9f,2.6f}}
+    {28,28,30,17,{20.f,-2.9f,2.6f}},
+    {11.4f,7.5f,6.8f,5.1f,{},"F-22 Raptor",71,385,12.3f,174},
+    {11.9f,7.54f,6.5f,5.6f,{},"F-15 Eagle",75,413,11.7f,153},
+    {9.5f,5.56f,4.98f,4.9f,{},"F-16 Fighting Falcon",65,350,10.9f,207},
+    {9.4f,6.3f,5.35f,4.38f,{},"F-35A Lightning II",73,325,10.4f,145},
+    {10.1f,6.5f,7.9f,3.9f,{},"Scythe",68,398,11.8f,218,true},
+    {7.4f,5.4f,9.4f,4.8f,{},"Nacre",55,292,10.2f,126,true},
+    {8.65f,6.15f,6.4f,4.5f,{},"Sundog",81,440,13.6f,165,true}
 }};
 constexpr const Airframe& airframe(Craft craft) {return Airframes[std::size_t(craft)];}
+inline constexpr int PlaneCount=int(Airframes.size())-int(Craft::F22);
+constexpr Craft planeAt(int index) {return Craft(int(Craft::F22)+index);}
+constexpr bool flyable(Craft craft) {return craft>=Craft::F22;}
+inline constexpr V3 ShowFloor{Hangars[2].center,Shelf};
 
 // Planes park nose north on the south side of the terminal. Those that fly leave their stand empty while they are away.
 struct Stand {V2 nose; float yaw; Craft craft; bool flies=false;};
@@ -114,9 +129,9 @@ inline constexpr std::array<Stand,10> Stands{{
     {placed(245,4112),-.5f*Pi,Craft::Lance,true},{placed(340,4112),-.5f*Pi,Craft::Manta},{placed(435,4112),-.5f*Pi,Craft::Swift,true},
     {placed(530,4112),-.5f*Pi,Craft::Lance}
 }};
-// More of them rest away from the gates, nose north: one in each hangar and a freighter on the open apron before them.
-inline constexpr std::array<Stand,4> Bays{{
-    {placed(1090,4098),-.5f*Pi,Craft::Lance},{placed(1270,4100),-.5f*Pi,Craft::Drover,true},{placed(1478,4116),-.5f*Pi,Craft::Swift},
+// Hangar 3 is the player's. Leave the apron between it and the runway clear.
+inline constexpr std::array<Stand,3> Bays{{
+    {placed(1090,4098),-.5f*Pi,Craft::Lance},{placed(1270,4100),-.5f*Pi,Craft::Drover,true},
     {placed(800,4116),-.5f*Pi,Craft::Drover}
 }};
 } // namespace night::skyport

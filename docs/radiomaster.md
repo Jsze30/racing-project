@@ -1,0 +1,70 @@
+# RadioMaster Pocket ELRS in Nightspan
+
+Keep all aircraft and receivers powered off.
+Use a simulator-only model and never bind it to an aircraft.
+
+## Copy the stock layout
+
+1. On the [Pocket](https://cdn.shopify.com/s/files/1/0701/8066/7584/files/Pocket_A1.8.pdf?v=1770617495), press **MDL**, highlight **POCKET** or **FPV DRONE**, press the wheel and choose [Copy Model](https://manual.edgetx.org/bw-radios/model-select).
+2. Confirm an empty slot and choose **Select Model** on the copy.
+3. Press **PAGE>** for **Setup**, name it **Nightspan** and disable **External RF**.
+
+### USB
+
+Disable **Internal RF** and select [USB Joystick > Classic](https://manual.edgetx.org/bw-radios/model-select/setup#usb-joystick) if available.
+Connect the top USB-C port with a data cable and choose **USB Joystick (HID)**.
+
+### Bluetooth
+
+Set **Internal RF** to **CRSF**.
+From home, choose **SYS > ExpressLRS >** [BLE Joystick](https://www.expresslrs.org/quick-start/transmitters/lua-howto/#ble-joystick-esp32-txes-only).
+On the Mac, open **System Settings > Bluetooth** and connect **ExpressLRS Joystick** or **ELRS Joystick**.
+
+## Stock switches
+
+Press and release **SE** once after connecting so Nightspan recognizes the stock layout.
+Hold **SE** (CH9) for the handbrake.
+Flip the top-left **SA** (CH5) either way to repair.
+Press **SD** (CH6 or CH8) to toggle nitro.
+CH7 controls rear view.
+
+If **SE** fails, check CH9 on the radio and **Switch 1** in **Pause > Controls > Transmitter**.
+Saved assignments override detection, even if you change models on the radio.
+To restore the stock switches, select **Handbrake** and press **SE**, then assign **Repair** to **SA** and **Nitro** to **SD**.
+
+## Mode 2 sticks
+
+Check **AETR** order on the radio’s channel monitor.
+
+| Channel | Source | Stick | Road | Jet |
+| --- | --- | --- | --- | --- |
+| CH1 | Ail | Right sideways | Steer | Bank |
+| CH2 | Ele | Right up/down | Lean forward/back on bikes (E/Q) | Dive/pull up |
+| CH3 | Thr | Left up/down | Gas/brake, hold down to reverse | Thrust |
+| CH4 | Rud | Left sideways | | Rudder |
+
+Center CH3 by hand before driving and after each pause.
+Leave CH2 free of other assignments in Nightspan so it can control bike lean.
+In jets, lower CH3 fully before raising it for takeoff.
+Hold **SE** for the airbrake.
+
+## Optional dedicated mixes
+
+1. On **Nightspan**, press **MDL**, then **PAGE>** to [Mixes](https://manual.edgetx.org/bw-radios/model-select/inputs-mixes-and-outputs/mixes).
+2. Press the wheel on an empty channel or hold it for **Edit**.
+3. Use the stick sources above for CH1 through CH4.
+   Set CH5 to **SE**, CH6 to **SD**, CH7 to **SA** and CH8 to **SB**.
+4. Use one mix per channel with **Weight** at +100% and **Offset** at 0.
+   Leave **Switch** blank, even for switch sources.
+5. Remove the CH9 mix so **SE** sends only CH5.
+
+Center **SB** before connecting and open **Pause > Controls > Transmitter**.
+Follow these steps even if you already moved **SB** and it triggered nitro.
+
+1. Select **Repair**, move **SB** to one end and wait for **Axis 8**.
+   Return it to center between repairs.
+2. Select **Nitro** and press **SD** to bind CH6.
+   This restores nitro if CH8 took its place.
+3. Select **Handbrake** and press **SE** to bind CH5.
+4. Check that **SA** moves the **Rear view** bar.
+   If needed, select **Rear view** and flip **SA**.

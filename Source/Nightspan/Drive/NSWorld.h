@@ -245,7 +245,8 @@ struct Cell {
     std::vector<std::array<V3,3>> promenades; // Clipped footprints of closed city blocks.
     bool onPromenade(V2 point) const;
     std::vector<Footprint> fixtures; // Street hardware, independent of streamed visual detail.
-    std::vector<Footprint> roofs; // Canopies over open ground, in nobody's way but the camera's.
+    std::vector<Footprint> roofs; // Canopies over open ground, clear of road traffic.
+    std::vector<std::pair<V3,V3>> stays; // Bridge cables, from the deck to the pylon.
 };
 constexpr float CellSize=128.f;
 // The surveyed chart, on whole cells. South of the city's own edge lies the outer bay with the Skyport and the Speedway.
@@ -311,12 +312,15 @@ inline constexpr std::array<Garage,6> Garages{{
     {"Skyport Garage",{{210,3160.5f,Shelf},.5f*Pi,440},{18,22},9},
     {"Speedway Garage",{{3339.5f,3375,6},0,476},{18,24},10}
 }};
-// Every pad to change vehicles on: in those rooms, and last where the game starts, under the open roof of West Quay.
+// Keep the original garage and West Quay pad indices. The airfield models the hangar itself.
+inline constexpr int HangarPad=int(Garages.size())+1;
 inline constexpr auto GaragePads=[] {
-    std::array<Garage,Garages.size()+1> pads{};
+    std::array<Garage,HangarPad+1> pads{};
     std::copy(Garages.begin(),Garages.end(),pads.begin());
-    pads.back().name="West Quay Garage";
-    pads.back().pad={{-1160,1110,6},Pi,250};
+    pads[Garages.size()].name="West Quay Garage";
+    pads[Garages.size()].pad={{-1160,1110,6},Pi,250};
+    pads[HangarPad].name="Hangar 3";
+    pads[HangarPad].pad={{1450,4093.5f-SkyportShift,Shelf},.5f*Pi,456};
     return pads;
 }();
 // Both yards open east onto a street. GPS leads to the street, travel puts
@@ -325,10 +329,24 @@ struct StuntPark {
     std::string_view name;
     V2 center,half,entrance;
     int road;
+    float loopX=0,avenueHalf=0,runout=0;
     static constexpr float LoopHalfWidth=8.5f;
-    static constexpr float EntranceHalfWidth=8.f;
+    static constexpr float EntranceHalfWidth=13.f;
+    static constexpr float LaneShift=22.f;
+    V2 marker() const {return center+V2{loopX,0};}
+    float inset(V2 local) const {
+        const float edge=std::min(half.x-std::abs(local.x),half.y-std::abs(local.y));
+        return avenueHalf>0 ? std::min(edge,std::abs(local.x)-avenueHalf) : edge;
+    }
+    Footprint runoutLane() const {
+        return {{center.x-half.x-runout*.5f,entrance.y+LaneShift,Shelf},{runout,42},0,2*loopRadius()};
+    }
     bool reserves(V2 point,float margin=0) const {
         const V2 d=point-center;
+        if (runout>0 && d.x< -half.x+margin) {
+            const auto lane=runoutLane();
+            if (d.x>=-half.x-runout-margin && std::abs(point.y-lane.base.y)<=.5f*lane.size.y+margin) return true;
+        }
         return (std::abs(d.x)<=half.x+margin && std::abs(d.y)<=half.y+margin)
             || (d.x>=half.x-margin && point.x<=entrance.x+margin
                 && std::abs(point.y-entrance.y)<=EntranceHalfWidth+margin);
@@ -343,8 +361,8 @@ struct StuntPark {
     V2 slope(V2 local) const;
 };
 inline constexpr std::array<StuntPark,2> StuntParks{{
-    {"Breakwater Bowls",{144,1548},{120,112},{300,1542},252},
-    {"Kiln Jump Yard",{2644,1580},{158,182},{2900,1551.5f},240}
+    {"Breakwater Bowls",{0,1548},{276,112},{300,1542},252,144,14},
+    {"Kiln Jump Yard",{2640,1690},{232,410},{2900,1661.5f},240,0,0,204}
 }};
 inline bool launchRoom(V2 point,float margin) {
     for (const Jump& jump:Jumps) if (jump.needs(point,margin)) return true;
@@ -354,7 +372,7 @@ inline bool launchRoom(V2 point,float margin) {
 inline const StuntPark* stuntParkAt(V2 p) {
     for (const StuntPark& park:StuntParks) {
         const V2 d=p-park.center;
-        if (std::abs(d.x)<=park.half.x && std::abs(d.y)<=park.half.y) return &park;
+        if (park.inset(d)>=0) return &park;
     }
     return nullptr;
 }
@@ -526,6 +544,7 @@ inline void apronSections(const City& city,V3 a,V3 b,V2 runA,V2 runB,Emit emit) 
 
 // Pure map functions. The road author defines the coastline and base terrain.
 bool waterAt(V2 p);
+float flightSurface(const City& city,V2 point); // Terrain and open water, including the distant coastline.
 float waterLevel(V2 p); // Of the lake at that point, or else of the bay.
 float terrainAt(V2 p);
 float districtRise(V2 p);

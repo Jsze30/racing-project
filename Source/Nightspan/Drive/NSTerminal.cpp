@@ -13,6 +13,7 @@ constexpr float Front=Terminal.center.y-Terminal.half.y, Depth=2*Terminal.half.y
 constexpr float Level=Departures.z-Shelf; // Upper floor above the paving.
 constexpr float Kerbside=Departures.y+Departures.halfWidth-Front; // Edge of the upper road, seen from the glass.
 constexpr float Shops=40, Gallery=Level+6.2f;
+constexpr float NorthLean=2.6f, SouthLean=1.4f;
 constexpr std::array<int,2> Passages{7,32}; // Open lanes under the building, from arrivals to the apron.
 constexpr float PassageHalf=7.2f, PassageHeight=5.3f;
 
@@ -29,8 +30,9 @@ bool passage(int k) {return k==Passages[0] || k==Passages[1];}
 
 // One long wing. It is highest at the middle doors, and its lip sweeps back towards both ends.
 struct Roof {
+    static constexpr float overhang=14;
     static float sweep(float x) {
-        const float e=(x-Terminal.center.x)/(Terminal.half.x+14);
+        const float e=(x-Terminal.center.x)/(Terminal.half.x+overhang);
         return 1-e*e;
     }
     static float wave(float x) {return 1.3f*std::cos(Tau*(x-Terminal.center.x)/(8*BayWidth));}
@@ -84,7 +86,7 @@ void roofStrip(Geo g,float x,float half,float from,float to,int n,bool under,flo
 }
 
 void roof(Geo g,int k,float x,int detail) {
-    const float a=x-Half-(k==0 ? 14 : 0),b=x+Half+(k==BayCount-1 ? 14 : 0);
+    const float a=x-Half-(k==0 ? Roof::overhang : 0),b=x+Half+(k==BayCount-1 ? Roof::overhang : 0);
     const int nu=detail==0 ? 4 : detail==1 ? 2 : 1,nv=detail==0 ? 18 : detail==1 ? 9 : 5;
     vault(g,a,b,nu,nv,false,shellWhite);
     vault(g,a,b,nu,nv,true,timber);
@@ -554,13 +556,45 @@ void silhouette(Geo g,int k,float x) {
     g.quad({x-Half,Kerbside,Level-.85f},{x+Half,Kerbside,Level-.85f},{x+Half,Kerbside,Level},{x-Half,Kerbside,Level},shellWhite);
 }
 
+// Above the gallery, follow the vault in short strips. Only the shell extends past the glass.
+void upperSolids(Geo g,float x,float width,bool hallBelow) {
+    const auto panel=[&](float a,float b,float bottom) {
+        const float top=std::max(Roof::height(x,a,false),Roof::height(x,b,false));
+        g.roof({x,.5f*(a+b),.5f*(bottom+top)},{width,std::abs(b-a),top-bottom});
+    };
+    const auto span=[&](float from,float to,bool enclosed) {
+        const int n=int(std::ceil((to-from)/3.f));
+        for (int i=0;i<n;++i) {
+            const float a=lerp(from,to,float(i)/n),b=lerp(from,to,float(i+1)/n);
+            panel(a,b,enclosed ? Gallery : std::min(Roof::height(x,a,true),Roof::height(x,b,true)));
+        }
+    };
+    if (!hallBelow) return span(Roof::lip(x),Roof::eave,false);
+    const auto glazing=[&](float y,float lean) {
+        const float head=Roof::height(x,y+lean,true);
+        for (int i=0;i<4;++i)
+            panel(y+lean*i/4,y+lean*(i+1)/4,lerp(Level,head,i*.25f));
+    };
+    span(Roof::lip(x),-NorthLean,false);
+    glazing(0,-NorthLean);
+    span(0,Depth,true);
+    glazing(Depth,SouthLean);
+    span(Depth+SouthLean,Roof::eave,false);
+}
+
 void solids(Geo g,int k,float x) {
-    const float tall=Roof::height(x,30,false);
     if (passage(k)) {
         const float w=Half-PassageHalf;
-        for (float s:{-1.f,1.f}) g.fixture({w,Depth},tall,{x+s*(PassageHalf+.5f*w),.5f*Depth,0});
-        g.fixture({2*PassageHalf,Depth},tall-PassageHeight,{x,.5f*Depth,PassageHeight});
-    } else g.fixture({BayWidth,Depth},tall,{x,.5f*Depth,0});
+        for (float s:{-1.f,1.f}) g.fixture({w,Depth},Gallery,{x+s*(PassageHalf+.5f*w),.5f*Depth,0});
+        g.fixture({2*PassageHalf,Depth},Gallery-PassageHeight,{x,.5f*Depth,PassageHeight});
+    } else g.fixture({BayWidth,Depth},Gallery,{x,.5f*Depth,0});
+    for (float s:{-1.f,1.f}) {
+        upperSolids(g,x+s*.5f*Half,Half,true);
+        if (k!=(s<0 ? 0 : BayCount-1)) continue;
+        // The lip turns sharply at the wing tips.
+        constexpr float strip=Roof::overhang/4;
+        for (int i=0;i<4;++i) upperSolids(g,x+s*(Half+(i+.5f)*strip),strip,false);
+    }
     // Upper slab, so nothing taller than the lower road drives through its edge.
     g.fixture({BayWidth,-Kerbside},.8f,{x,.5f*Kerbside,Level-.85f});
     for (float y:{Kerbside+1.35f,Depth+8})
@@ -591,8 +625,8 @@ void terminal(Tile& out,const Cell& cell,int detail) {
         lowerFront(out,g,k,x,detail);
         kerbFurniture(g,k,x,detail);
         apronFront(g,k,x,detail);
-        curtain(g,x,0,2.6f,Level,false,detail);
-        curtain(g,x,Depth,1.4f,Level,true,detail);
+        curtain(g,x,0,NorthLean,Level,false,detail);
+        curtain(g,x,Depth,SouthLean,Level,true,detail);
         if (!detail && !passage(k)) entrance(g.local({x+5.875f,0,Level}),k+1,true);
         for (int last=0;last<=int(k==BayCount-1);++last) {
             const float u=x-Half+last*BayWidth;

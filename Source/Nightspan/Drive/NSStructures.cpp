@@ -825,6 +825,10 @@ void cableFan(Geo g,const Road& road,float s,float side,int detail) {
             V3 head=tower.point({0,side*legOffset(z),z});
             V3 edge=road.surface(station,side*road.halfWidth);
             V3 foot=edge+V3{right(unit(road.tangent(station).xy()))*(side*2.08f),detail==2 ? -.12f : .27f};
+            if (g.mesh.layout) {
+                g.mesh.layout->stays.emplace_back(foot,head);
+                continue;
+            }
             // Give the outer stay enough coverage to hold the fan silhouette.
             const bool edgeStay=i==12;
             float radius=edgeStay ? .21f : detail==2 ? .18f : .135f;
@@ -859,7 +863,7 @@ void pylon(Geo g,const Road& road,float s,int detail) {
     float base=(waterAt(p.xy()) ? -2.f : terrainAt(p.xy())-1)-p.z;
     for (float side:{-1.f,1.f}) {
         towerLeg(tower,side,base,detail);
-        if (!g.mesh.layout) cableFan(g,road,s,side,detail);
+        cableFan(g,road,s,side,detail);
     }
     solidBox(tower,{0,0,-3.55f},{5.8f,35.5f,3.25f},fascia);
     if (g.mesh.layout) return;

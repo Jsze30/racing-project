@@ -220,6 +220,7 @@ class StreamedScene final : public Scene {
     V2 refuge{}; // Where a car that sinks comes back onto the road.
     std::optional<V2> line; // Where a restart leads back to during a race or Chase.
     bool warmed = false;
+    bool flying = false;
     int rehearsed = 0;
 
     UProceduralMeshComponent* body = nullptr;
@@ -311,9 +312,14 @@ class StreamedScene final : public Scene {
         TFuture<std::pair<Aircraft,std::vector<PackedMesh>>> bake;
         std::vector<Aircraft::Leg> legs;
         std::vector<Aircraft::Fan> fans;
-        std::vector<UNightspanBackdropComponent*> parts; // Hull, legs, fans.
+        std::vector<UNightspanBackdropComponent*> parts; // Hull, legs, fans, then the player's cockpit.
     };
     std::vector<PlaneComponents> planes;
+    PlaneComponents playerPlane;
+    UProceduralMeshComponent* instruments = nullptr;
+    Mesh readouts;
+    std::pair<skyport::Craft,int> mountedPlane{},bakingPlane{};
+    std::optional<View> lastPlaneView;
     bool planesReady=true;
     std::vector<UNightspanBackdropComponent*> barricades; // Of the race, by blocks of 512 m.
     const Course* fenced = nullptr;
@@ -464,6 +470,10 @@ class StreamedScene final : public Scene {
         travel = len2(car.velocity.xy()) > 1.f ? unit(car.velocity.xy())
                                               : dir(car.yaw) * (car.gear < 0 ? -1.f : 1.f);
         const std::array<float,2> radius = high ? std::array{192.f,640.f} : std::array{128.f,384.f};
+        // Jets can cross a tile before its close meshes are ready. Read ahead
+        // on the flight path and fade the demand for street detail at altitude.
+        const V3 lead = car.p + car.velocity * .48f;
+        const float height = std::max(0.f,std::min({car.p.z,lens.p.z,lead.z})-85.f);
         visible.clear();
         retiring.clear();
         for (SceneCell& entry : cells) {
@@ -471,6 +481,10 @@ class StreamedScene final : public Scene {
             const V2 center = cellCenter(cell.x,cell.y);
             const V2 delta = center - driver;
             entry.distance = std::min({distanceToCell(delta), distanceToCell(center - eye), distanceToCell(center - refuge)});
+            if (flying) {
+                const float ground=std::min(entry.distance,distanceToCell(center-lead.xy())+32.f);
+                entry.distance=std::sqrt(ground*ground+height*height);
+            }
             const V2 direction = unit(delta);
             const float ahead = std::max(0.f, dot(direction, travel));
             const float facing = std::max(0.f, dot(direction, look));
@@ -677,7 +691,10 @@ class StreamedScene final : public Scene {
         if (slot.shell) return;
         slot.shell=upload->create(false);
         slot.lamps=upload->create(false);
-        for (auto& tire:slot.tires) tire=upload->create(false);
+        for (auto& tire:slot.tires) {
+            tire=upload->create(false);
+            tire->SetRenderCustomDepth(true);
+        }
     }
 
     void mountRider(RiderComponents& limbs,const std::array<Mesh,Rider::Parts>& meshes) {
@@ -721,7 +738,10 @@ class StreamedScene final : public Scene {
     }
 
     void mountRing(UProceduralMeshComponent*& ring,const Mesh& mesh) {
-        if (!ring && !mesh.empty()) ring=upload->create(false);
+        if (!ring && !mesh.empty()) {
+            ring=upload->create(false);
+            ring->SetRenderCustomDepth(true);
+        }
         if (ring) upload->set(ring,mesh);
     }
 
@@ -834,6 +854,7 @@ class StreamedScene final : public Scene {
                 slot.bent=0;
                 slot.shell->SetCastShadow(high && !ghost);
                 for (int j=0;j<4;++j) {
+                    slot.tires[j]->SetRenderCustomDepth(!ghost);
                     upload->set(slot.tires[j],fleet.wheels[j],{},coat);
                     mountRing(slot.rings[j],fleet.rings[j]);
                 }
@@ -1000,55 +1021,99 @@ class StreamedScene final : public Scene {
         return made;
     }
 
-    void updatePlanes(const Game& game, V3 eye) {
+    void updatePlanes(const Game& game, V3 eye, const Airfield::Flight& player, std::optional<View> planeView) {
         const std::size_t flights=game.airfield.flights.size();
         planes.resize(flights+Blimps);
         planesReady=true;
+        if (instruments && planeView!=View::Cockpit) instruments->SetVisibility(false);
         bool uploaded=false;
-        for (std::size_t i=0;i<planes.size();++i) {
-            auto& plane=planes[i];
-            const auto* flight=i<flights ? &game.airfield.flights[i] : nullptr;
-            const int hull=int(i-flights);
-            const double late=game.accumulator-FixedDt;
+        const auto selection=std::pair{player.craft,player.livery};
+        // Keep one hangar job in flight and skip any selections passed over while it ran.
+        if (playerPlane.next>=0 && (!planeView || bakingPlane!=selection) && playerPlane.bake.IsReady()) {
+            playerPlane.bake={};
+            playerPlane.next=-1;
+        }
+        const auto draw=[&](PlaneComponents& plane,const Airfield::Flight* flight,int hull) {
+            const bool local = &plane == &playerPlane;
+            const double late=local ? 0. : game.accumulator-FixedDt;
             const Frame frame=flight ? flight->frame(late) : blimpFrame(hull,game.airfield.time+late);
             const float range=len(frame.origin-eye)*(quality==Quality::High ? 1.f : 1.5f);
             // A tenth of slack on the way out keeps a plane near a boundary from flickering between levels.
             const auto level=[&](float near,float far) { return range<near ? 0 : range<far ? 1 : 2; };
-            int wanted=level(flight ? 260.f : 340.f,1100.f);
+            int wanted=local ? 0 : level(flight ? 260.f : 340.f,1100.f);
             if (plane.detail>=0 && wanted>plane.detail) wanted=std::max(plane.detail,level(flight ? 290.f : 380.f,1220.f));
-            if (wanted!=plane.detail && plane.next<0) {
+            if (plane.next<0 && (wanted!=plane.detail || (local && mountedPlane!=selection))) {
+                if (local) bakingPlane=selection;
                 plane.next=wanted;
-                plane.bake=build([plan=flight ? *flight : Airfield::Flight{},airship=!flight,hull,wanted] {
+                plane.bake=build([plan=flight ? *flight : Airfield::Flight{},airship=!flight,hull,wanted,local] {
                     Aircraft fresh=airship ? blimp(hull,wanted) : aircraft(plan.craft,plan.livery,wanted);
                     std::vector<PackedMesh> meshes{pack({&fresh.body,1})};
                     for (auto& leg : fresh.legs) { meshes.push_back(pack({&leg.mesh,1})); leg.mesh={}; }
                     for (auto& fan : fresh.fans) { meshes.push_back(pack({&fan.mesh,1})); fan.mesh={}; }
+                    if (local) {
+                        const Mesh cockpit=planeCockpit(plan.craft);
+                        meshes.push_back(pack({&cockpit,1}));
+                    }
                     return std::pair{std::move(fresh),std::move(meshes)};
-                });
+                },local ? EQueuedWorkPriority::High : EQueuedWorkPriority::Normal);
             }
-            if (plane.next>=0 && !uploaded && plane.bake.IsReady()) {
+            if (plane.next>=0 && !uploaded && (!local || bakingPlane==selection) && plane.bake.IsReady()) {
                 auto [fresh,meshes]=plane.bake.Consume();
                 while (plane.parts.size()<meshes.size()) plane.parts.push_back(upload->createBackdrop(true));
-                for (std::size_t part=0;part<meshes.size();++part) upload->set(plane.parts[part],meshes[part]);
-                for (auto* component : plane.parts) component->SetCastShadow(plane.next<2);
+                for (std::size_t part=0;part<meshes.size();++part) {
+                    upload->set(plane.parts[part],meshes[part]);
+                    plane.parts[part]->SetCastShadow(plane.next<2 && (!local || part+1<meshes.size()));
+                }
+                for (std::size_t part=meshes.size();part<plane.parts.size();++part) plane.parts[part]->SetVisibility(false);
+                if (local) mountedPlane=selection;
                 plane.legs=std::move(fresh.legs);
                 plane.fans=std::move(fresh.fans);
                 plane.detail=plane.next;
                 plane.next=-1;
                 uploaded=true;
             }
-            if (plane.detail<0 || (plane.next==0 && plane.detail>0 && !game.room.together())) planesReady=false; // Friends drive on meanwhile.
-            if (plane.detail<0) continue;
+            if (local) {
+                const bool matches=plane.detail>=0 && mountedPlane==selection;
+                const std::size_t cockpit=1+plane.legs.size()+plane.fans.size();
+                if (!matches || planeView!=View::Chase) {
+                    const bool inside=matches && planeView==View::Cockpit;
+                    for (std::size_t i=0;i<plane.parts.size();++i) plane.parts[i]->SetVisibility(inside && i==cockpit);
+                    if (matches) flightLights(motion.mesh,motion.lights,*flight,frame,eye,game.seconds,false);
+                    if (instruments) instruments->SetVisibility(inside);
+                    if (inside) {
+                        upload->place(plane.parts[cockpit],frame);
+                        // Work in the cockpit's own frame, even miles offshore.
+                        if (!instruments) instruments=upload->create(false);
+                        readouts.vertices.clear();
+                        readouts.indices.clear();
+                        planeInstruments(readouts,*flight,game.pilot.load);
+                        upload->set(instruments,readouts);
+                        upload->place(instruments,frame);
+                    }
+                    return;
+                }
+                plane.parts[cockpit]->SetVisibility(false);
+            } else if (plane.detail<0 || (plane.next==0 && plane.detail>0 && !game.room.together())) planesReady=false;
+            if (plane.detail<0) return;
             std::size_t part=0;
+            plane.parts[part]->SetVisibility(true);
             upload->place(plane.parts[part++],frame);
             for (const auto& leg : plane.legs) {
                 plane.parts[part]->SetVisibility(flight->stow<.995f);
                 upload->place(plane.parts[part++],frame.compose(legFrame(leg,flight->stow)));
             }
-            for (const auto& fan : plane.fans) upload->place(plane.parts[part++],frame.compose(ductFrame(fan,flight->tilt)));
+            for (const auto& fan : plane.fans) {
+                plane.parts[part]->SetVisibility(true);
+                upload->place(plane.parts[part++],frame.compose(ductFrame(fan,flight->tilt)));
+            }
             if (flight) flightLights(motion.mesh,motion.lights,*flight,frame,eye,game.seconds);
             else blimpLights(motion.mesh,frame,eye,game.seconds);
-        }
+        };
+        if (planeView) draw(playerPlane,&player,0);
+        else if (lastPlaneView) for (auto* part : playerPlane.parts) part->SetVisibility(false);
+        lastPlaneView=planeView;
+        for (std::size_t i=0;i<flights;++i) draw(planes[i],&game.airfield.flights[i],0);
+        for (int hull=0;hull<Blimps;++hull) draw(planes[flights+hull],nullptr,hull);
     }
 
     // They come and go on the cut to and from the grid, so that nobody sees it.
@@ -1164,8 +1229,10 @@ class StreamedScene final : public Scene {
     }
 
     void updateVehicle(const Game& game, const Vehicle& car, const Lens& lens, bool qualityChanged) {
-        const bool interior = game.cockpitView() && !lens.hideCar;
-        const bool exterior = !interior && !lens.hideCar;
+        const bool showPlane = game.showPlane();
+        const bool showCar = !showPlane && !lens.hideCar;
+        const bool interior = showCar && game.cockpitView();
+        const bool exterior = showCar && !interior;
         const bool fromSaddle = interior && spec(car.model).seatHeight>0;
         const bool changed = !body || car.model != model || game.finish() != finish;
         const bool newShape = changed || car.damage.revision != damageRevision;
@@ -1178,12 +1245,15 @@ class StreamedScene final : public Scene {
                 cabin = upload->create(false);
                 moving = upload->create(false);
                 hardware = upload->create(true);
+                for (auto* part:{body,cabin,hardware}) part->SetRenderCustomDepth(true);
             }
             undamaged = std::make_shared<const Mesh>(std::move(fleet.body));
             rider = std::move(fleet.rider);
             if (spec(model).bike) {
                 if (!seated) seated = upload->create(true);
                 mountRider(thrown,riderParts(model,finish));
+                seated->SetRenderCustomDepth(true);
+                for (auto* limb:thrown) limb->SetRenderCustomDepth(true);
             }
             wreck = {};
             shed.made = {};
@@ -1194,12 +1264,16 @@ class StreamedScene final : public Scene {
                 const auto meshes = cabinControls(model,finish);
                 for (std::size_t i = 0; i < controls.size(); ++i) {
                     if (!controls[i]) controls[i] = upload->create(false);
+                    controls[i]->SetRenderCustomDepth(true);
                     upload->set(controls[i],meshes[i]);
                 }
             }
             for (int i = 0; i < 4; ++i) {
                 if (!wheels[i] && !fleet.wheels[i].empty()) wheels[i] = upload->create(true);
-                if (wheels[i]) upload->set(wheels[i], fleet.wheels[i]);
+                if (wheels[i]) {
+                    wheels[i]->SetRenderCustomDepth(true);
+                    upload->set(wheels[i], fleet.wheels[i]);
+                }
                 mountRing(rings[i],fleet.rings[i]);
             }
         }
@@ -1246,7 +1320,7 @@ class StreamedScene final : public Scene {
                 return result;
             },EQueuedWorkPriority::High);
         }
-        placePieces(shed,car.damage,spec(model),!lens.hideCar);
+        placePieces(shed,car.damage,spec(model),showCar);
         if (newShape || bent || qualityChanged) {
             reflection.bind(body,model);
             auto* const paint=body->GetMaterial(int32(Surface::Paint));
@@ -1267,7 +1341,7 @@ class StreamedScene final : public Scene {
         }
         body->SetCustomPrimitiveDataFloat(1,tailLevel(car,game.daylight()<.5f));
         if (exterior || interior) upload->place(interior && !fromSaddle ? cabin : body, car.body());
-        placeRider(thrown,car,car.rider.off() ? !lens.hideCar : exterior);
+        placeRider(thrown,car,car.rider.off() ? showCar : exterior);
         if (seated) {
             seated->SetVisibility(exterior && !car.rider.loose());
             upload->place(seated,car.body());
@@ -1276,22 +1350,31 @@ class StreamedScene final : public Scene {
             if (!wheels[i]) continue;
             const bool show = exterior && (!spec(model).bike || i % 2 == 0);
             const int part = Damage::Corner+i;
-            const bool there = car.damage.detached(part) ? !lens.hideCar && car.damage.lying(part) : show;
+            const bool there = car.damage.detached(part) ? showCar && car.damage.lying(part) : show;
             wheels[i]->SetVisibility(there);
             if (there) upload->place(wheels[i], wheelFrame(car,i));
             if (rings[i]) {
-                rings[i]->SetVisibility(show);
-                if (show) upload->place(rings[i],wheelCarrier(car,i));
+                rings[i]->SetVisibility(there);
+                if (there) upload->place(rings[i],car.damage.detached(part) ? wheelFrame(car,i) : wheelCarrier(car,i));
             }
         }
 
         const double sampleTime = game.seconds + (game.frozen() ? FixedDt : game.accumulator);
-        // Photo framing and rain streaks can change while the simulation is frozen.
+        // Hangar selections, camera changes and completed bakes can all arrive with time stopped.
+        const auto player = showPlane ? game.visiblePlane() : Airfield::Flight{};
+        std::optional<View> planeView;
+        if (showPlane) {
+            if (!lens.hideCar) planeView=View::Chase;
+            else if (game.lastView==View::Cockpit && !game.previewing()) planeView=View::Cockpit;
+            else planeView=View::Nose;
+        }
+        const bool planeChanged = planeView!=lastPlaneView || (showPlane &&
+            (playerPlane.next>=0 || playerPlane.detail<0 || mountedPlane!=std::pair{player.craft,player.livery}));
         const bool raining = game.weather.rain > .001f;
         const float daylight = game.daylight();
-        const bool viewChanged = (raining || game.photoView()) &&
+        const bool viewChanged = planeChanged || ((showPlane || raining || game.photoView()) &&
             (len2(lens.p - lastLens.p) != 0.f || lens.yaw != lastLens.yaw || lens.pitch != lastLens.pitch ||
-             lens.roll != lastLens.roll || lens.fov != lastLens.fov);
+             lens.roll != lastLens.roll || lens.fov != lastLens.fov));
         if (gridReady && planesReady && walkers[0] && !dressing.IsValid() && onGrid==(game.race.opponents()>0) && !newShape && !bent && !qualityChanged && !viewChanged && lastTime == sampleTime
             && game.weather.rain == lastWeather.rain && game.weather.wet == lastWeather.wet && daylight == lastDaylight
             && lastExterior == exterior && len2(focus - car.p) == 0.f) return;
@@ -1305,7 +1388,7 @@ class StreamedScene final : public Scene {
         const int detail = quality == Quality::High ? 0 : 1;
         const Traffic traffic = game.visibleTraffic();
         const auto placed = movingScene(motion,parts,*city,car,traffic,game.seconds,interior,
-                                        detail,finish,eye,cars,game.weather.wet,daylight);
+                                        detail,finish,eye,cars,game.weather.wet,daylight,showPlane);
         for (std::size_t i=0;i<game.race.opponents();++i)
             if (game.race.rivals[i].here && game.race.rivals[i].car.waterTime>=0)
                 roadMist(motion.mesh,*city,game.visibleRival(int(i)),game.seconds,detail,&eye,daylight); // Its splash.
@@ -1321,10 +1404,10 @@ class StreamedScene final : public Scene {
                 crashDebris({motion.mesh},spec(shown.model),shown.damage,shown.body(),shown.velocity,paintColor(shown.model,rival.finish),eye,game.seconds,detail==0,daylight);
             }
         updateCrowd(game,car,traffic,eye,sampleTime,float(std::clamp(sampleTime-lastTime,0.,.1)));
-        updatePlanes(game,eye.origin);
+        updatePlanes(game,eye.origin,player,planeView);
         raceGeometry(motion.mesh,game,eye.origin);
         garageDoors(motion.mesh,game,eye.origin);
-        game.drawTireMarks(motion.mesh,detail);
+        if (!showPlane) game.drawTireMarks(motion.mesh,detail);
         if (raining)
             rainfall(motion.mesh,*city,car,eye,game.seconds,detail,game.weather.rain,daylight);
         // Use the same reflection as the body on active aero and suspension.
@@ -1380,6 +1463,7 @@ public:
         // the simulation's 125 ms cap. Garage and photo orbits move only the eye.
         const bool relocated = current != -1 && len2(car.p.xy() - focus.xy()) > .25f * CellSize * CellSize;
         if (relocated) warmed = false;
+        flying = game.pilot.active && game.screen!=Screen::Garage;
         refuge = (car.overboard ? game.lastRoad.p : car.p).xy();
         line = game.race.active ? std::optional(game.race.line.p.xy()) : std::nullopt;
         elapsed += dt;
@@ -1406,11 +1490,13 @@ public:
         lastLocalSeconds = game.localSeconds;
         lastWeather = game.weather;
         // Deferred captures see this frame's lighting, which is set after the scene update.
-        if (warmed) rear.update(cabin,controls,car,quality,game.seconds,newCabin || qualityChanged,!ready());
+        if (warmed) rear.update(cabin,controls,car,quality,game.seconds,newCabin || qualityChanged,!ready() && !game.showPlane());
         reflection.update(visible,car.p,warmed && body->IsVisible() && quality == Quality::High,dt);
         focus = car.p;
         // The captures only start with the finished city. Draw them behind the loading screen too.
-        rehearsed = warmed && gridReady && planesReady && walkers[0] && (rehearsed || lit) ? std::min(rehearsed + 1,3) : 0;
+        const bool aircraftReady = game.showPlane() ? (game.planeMenu() && rehearsed) ||
+            (playerPlane.detail>=0 && playerPlane.next<0) : planesReady;
+        rehearsed = warmed && gridReady && aircraftReady && walkers[0] && (rehearsed || lit) ? std::min(rehearsed + 1,3) : 0;
     }
 
     std::span<const Lamp> vehicleLights() const override { return motion.lights; }

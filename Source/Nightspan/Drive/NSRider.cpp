@@ -115,8 +115,17 @@ void solveBody(Pose& x,const Pose& sit) {
         bend(KneeL+i,AnkleL+i,{{},thigh,hinge,cross(hinge,thigh)},[](V3 d) {return V3{std::max(d.x,-.72f),clamp(d.y,-.15f,.15f),std::max(d.z,.02f)};});
         const V3 shin=unit(x[AnkleL+i]-x[KneeL+i],-body.z),level=unit(hinge-shin*dot(hinge,shin),hinge);
         bend(AnkleL+i,ToeL+i,{{},shin,level,cross(shin,level)},[](V3 d) {return V3{clamp(d.x,-.1f,.72f),clamp(d.y,-.2f,.2f),std::max(d.z,.5f)};});
-        const V3 upper=unit(x[ElbowL+i]-x[ShoulderL+i]);
-        bend(ElbowL+i,WristL+i,{{},upper,{},{}},[&](V3 d) {return d.x<-.80f ? V3{-.80f,0,0} : d;});
+        const V3 upper=unit(x[ElbowL+i]-x[ShoulderL+i],-body.z);
+        const V3 forearm=x[WristL+i]-x[ElbowL+i];
+        const float along=dot(forearm,upper),length=len(forearm);
+        if (along<-.8f*length) {
+            // Keep the plane of the bend. Projecting onto the upper arm alone
+            // would fold the glove all the way back into the shoulder.
+            const V3 axis=std::abs(dot(body.x,upper))<.9f ? body.x : body.z;
+            const V3 outward=unit(forearm-upper*along,unit(axis-upper*dot(axis,upper)));
+            const V3 limit=(outward*.6f-upper*.8f)*length;
+            pull(x,ElbowL+i,WristL+i,(limit-forearm)*.6f);
+        }
         // Arms and knees stay out of the chest.
         for (int j:{ElbowL+i,WristL+i,KneeL+i}) {
             const V3 p=inside(body,x[j]-body.origin);
@@ -333,7 +342,7 @@ static void advanceRider(Vehicle& v,const City& city,std::span<const std::pair<F
     r.rest=(touch || wet) && len(velocity)<.6f ? r.rest+dt : 0;
 }
 
-void ride(Vehicle& v,const Vehicle& previous,const City& city,std::span<const std::pair<Footprint,V3>> solids,float dt,bool ours) {
+void ride(Vehicle& v,const Vehicle& previous,const City& city,std::span<const std::pair<Footprint,V3>> solids,float dt,bool ours,float forward) {
     if (!spec(v.model).bike) return;
     Rider& r=v.rider;
     if (r.off()) {
@@ -350,14 +359,17 @@ void ride(Vehicle& v,const Vehicle& previous,const City& city,std::span<const st
     }
     const V2 change=(incoming-v.velocity).xy(),lost=unit(change)*std::max(0.f,len(change)-14*dt),nose=dir(v.yaw);
     r.blow=r.blow*std::exp(-dt/.12f)+V3{lost,0};
-    // A small one only bends them, and their arms push them up again.
-    r.swayRate+=V2{dot(nose,lost),cross(nose,lost)}*.7f-(r.sway*85+r.swayRate*9)*dt;
+    // Settle back into the chosen riding position after a bump. Deliberate
+    // weight shifts never count as an impact or force a boot off the peg.
+    r.swayRate+=V2{dot(nose,lost),cross(nose,lost)}*.7f;
+    r.swayRate.x+=((forward-r.sway.x)*144-r.swayRate.x*22)*dt;
+    r.swayRate.y-=(r.sway.y*85+r.swayRate.y*9)*dt;
     r.sway+=r.swayRate*dt;
-    r.sway={clamp(r.sway.x,-.10f,.45f),clamp(r.sway.y,-.35f,.35f)};
+    r.sway={clamp(r.sway.x,-.24f,.45f),clamp(r.sway.y,-.35f,.35f)};
     if (len2(r.sway)<1.e-5f && len2(r.swayRate)<1.e-3f) r.sway=r.swayRate={};
     // At a stop the left foot goes down, in a slow bump the one on that side.
     const float speed=len(v.velocity),side=std::copysign(1.f,r.foot!=0 ? r.foot : std::abs(r.sway.y)>.03f ? r.sway.y : -1);
-    r.foot=side*approach(std::abs(r.foot),speed<(r.foot!=0 ? 1.2f : .5f) || (speed<6 && len2(r.sway)>.004f),4*dt);
+    r.foot=side*approach(std::abs(r.foot),speed<(r.foot!=0 ? 1.2f : .5f) || (speed<6 && std::abs(r.sway.y)>.063f),4*dt);
     if (ours && !v.tumbling && !v.overboard && len(r.blow)*std::sqrt(v.crashScale)>Hold) {
         const V2 blow{dot(nose,r.blow.xy()),cross(nose,r.blow.xy())};
         v.pitchRate-=clamp(.17f*blow.x,-3.5f,3.5f);
@@ -369,7 +381,7 @@ void ride(Vehicle& v,const Vehicle& previous,const City& city,std::span<const st
 
 void Game::rideOn(float dt) {
     std::vector<std::pair<Footprint,V3>> solids;
-    const auto step=[&](Vehicle& v,const Vehicle& before,bool ours) {
+    const auto step=[&](Vehicle& v,const Vehicle& before,bool ours,float forward) {
         solids.clear();
         if (v.rider.off()) {
             const V3 at=v.rider.at[Head];
@@ -404,15 +416,15 @@ void Game::rideOn(float dt) {
             vehicle(player);
             for (std::size_t i=0;i<race.opponents();++i) if (race.rivals[i].here) vehicle(race.rivals[i].car);
         }
-        ride(v,before,*city,solids,dt,ours);
+        ride(v,before,*city,solids,dt,ours,forward);
     };
-    step(player,previous,true);
+    step(player,previous,true,-filtered.pitch*(filtered.pitch<0 ? .24f : .20f));
     for (std::size_t i=0;i<race.opponents();++i) {
         auto& r=race.rivals[i];
         if (!r.here) continue;
         // Nobody else looks whether an opponent of a Chase has fallen over.
         if (race.tag() && !r.remote() && spec(r.car.model).bike && !r.car.onLoop() && !r.car.tumbling && !r.car.overboard && std::abs(r.car.roll)>1.2f) startTumble(r.car);
-        step(r.car,r.previous,!r.remote());
+        step(r.car,r.previous,!r.remote(),r.remote() ? r.feed.riderLean : 0.f);
     }
 }
 

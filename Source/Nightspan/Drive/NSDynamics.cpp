@@ -242,10 +242,6 @@ static float rotorInertia(const Spec& s) {
     return *std::max_element(s.torque.begin(), s.torque.end()) * (s.electric ? 5e-5f : s.bike ? 1.3e-4f : 2.4e-4f);
 }
 
-static float reverseLimit(const Spec& s) {
-    return s.bike ? 1.5f : 5.f;
-}
-
 // The clutch slips until the wheels catch up, holding the engine where it pulls.
 static float clutchSpeed(const Spec& s, float throttle) {
     return s.electric ? 0.f : lerp(s.idle, .46f * s.redline, throttle);
@@ -282,7 +278,7 @@ static float axleTorque(Vehicle& v, const Spec& s, float speed, float thrust, fl
     const float output = std::abs(lerp(axleSpeed(2), axleSpeed(0), s.driveFront)) * s.finalDrive * 60.f / Tau;
     const bool reverse = v.gear < 0;
     const int gear = reverse ? 0 : v.gear - 1;
-    float ratio = s.ratios[gear];
+    float ratio = s.gearRatio(v.gear);
     const float rpm = std::max(s.idle, output * ratio);
     v.shiftTime = std::max(0.f, v.shiftTime - dt);
     bool hold = v.shiftTime > 0.f || reverse || s.electric;
@@ -309,7 +305,9 @@ static float axleTorque(Vehicle& v, const Spec& s, float speed, float thrust, fl
             v.shiftTime = Vehicle::ShiftHold + (s.bike ? .045f : .075f);
         }
     }
-    const float shaft = std::max(clutchSpeed(s, v.accelDemand), output * ratio);
+    // Walking a road bike backwards does not rev the engine in first.
+    const bool walking=reverse && s.bike && s.real;
+    const float shaft = walking ? s.idle : std::max(clutchSpeed(s, v.accelDemand), output * ratio);
     // Progressively close the throttle at the rev ceiling instead of
     // latching the drive off until wheel speed has fallen by three percent.
     const float limiter = 1.f-smooth(.967f*s.redline,s.redline,shaft);
@@ -326,8 +324,9 @@ static float axleTorque(Vehicle& v, const Spec& s, float speed, float thrust, fl
     if (s.company) torque = thrust * s.mass * v.accelDemand / lerp(1.f / s.rearRadius, 1.f / s.frontRadius, s.driveFront);
     torque *= (1.f - v.damage.powerLoss) * (1.f-smooth(.55f,.82f,v.damage.heat));
     if (reverse) {
-        torque = -std::min(torque, s.mass * s.rearRadius * (s.bike ? 1.6f : 3.5f))
-                 * sat((reverseLimit(s) - speed) / .5f);
+        const float limit=s.reverseLimit();
+        const float force=s.mass*s.rearRadius*(walking ? .65f : s.bike ? 1.6f : 3.5f);
+        torque = -std::min(torque,force)*sat((limit-speed)/std::min(.5f,.16f*limit));
     }
     // Fade drive at the rated road speed. Downhill momentum stays physical.
     if (!reverse && s.maxSpeed>0.f) torque *= 1.f-smooth(s.maxSpeed-1.15f,s.maxSpeed,speed);
@@ -607,7 +606,7 @@ static float steerWheels(Vehicle& v, const Spec& s, const Controls& c, V2 veloci
         return 0.f;
     }
 
-    const float riding = ridingBlend(speed);
+    const float riding = ridingBlend(std::max(0.f,velocity.x));
     // Higher sensitivity increases the rider's commitment through a sweeping
     // turn while leaving the planted-foot maneuver and tire grip independent.
     const float fast = cornerCommitment(v,speed);
@@ -916,6 +915,10 @@ static void advanceBody(Vehicle& v, const Spec& s, const City& city, V2 forward,
     const float rollAccel = s.bike ? riderAcceleration(v, s, lean, -moment.x, inertia.x, steering)
                                   : -moment.x / inertia.x;
     v.rollRate += dt * rollAccel;
+    // Move the rider's upper body around the hips. The weight acts through
+    // the suspension, so leaning forward loads the fork without adding grip.
+    if (s.bike && (v.wheels[0].contact || v.wheels[2].contact))
+        moment.y+=41.f*Gravity*.42f*std::sin(v.rider.sway.x);
     if (v.wheels[0].contact && v.wheels[2].contact)
         moment.y += 9.f * v.pitchRate * inertia.y;
     v.pitchRate -= dt * moment.y / inertia.y;
@@ -1173,8 +1176,11 @@ void Damage::advance(const Spec& s,const Frame& body,V3 motion,const City& city,
 }
 
 // Extra tire bite that the steering setting adds on top of the real car.
-static float steeringGrip(const Spec& s, float rack) {
-    return clamp(rack,.65f,2.f)*(s.bike ? 1.f : streetBite(rack));
+static float steeringGrip(const Spec& s, float rack, float speed) {
+    // Ease only the extra cornering help. Keep the underlying tires and
+    // the stability assist that catches a slide at their selected settings.
+    const float extra=s.bike ? 1.f : lerp(streetBite(rack),1.f,.25f*smooth(20.f,40.f,speed));
+    return clamp(rack,.65f,2.f)*extra;
 }
 
 static float brakingGain(const Spec& s, float pedal, float speed) {
@@ -1227,7 +1233,7 @@ float cornerLimit(const Spec& s, const Handling& handling, float speed, float we
         return best(s, [&](const Spec& car) { return leanLimit(car, handling, speed, wet, slope) * (car.bike == s.bike ? 1.f : rider); });
     }
     const float rack = handling.gain(Handling::SteeringRow);
-    float grip = .89f * roadGrip(s, handling, speed, wet) * steeringGrip(s, rack);
+    float grip = .89f * roadGrip(s, handling, speed, wet) * steeringGrip(s, rack, speed);
     if (s.bike) {
         // A rider runs out of lean before the tires let go.
         const float response = bikeResponse(rack) * smooth(9.f, 18.f, speed);
@@ -1323,6 +1329,9 @@ Spec tuned(const Spec& own, const Handling& handling) {
     s.company = handling.company;
     s.drag = slip * s.mass;
     s.electric = own.electric;
+    s.real = own.real;
+    s.reverseRatio = own.reverseRatio;
+    s.reverseSpeed = own.reverseLimit();
     s.length = own.length;
     s.width = own.width;
     s.height = own.height;
@@ -1506,7 +1515,7 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
     // lateral grip for a sustained corner, ramped by speed and lean.
     const float engagement = s.bike ? cornerCommitment(v,speed) : 0.f;
     const float cornerGain = std::min(.7f+1.15f*smooth(12.f,34.f,speed),1.38f*bikeResponse(rackGain));
-    const float steering = more.corner*(steeringGrip(s,rackGain)+engagement*cornerGain);
+    const float steering = more.corner*(steeringGrip(s,rackGain,speed)+engagement*cornerGain);
     // Unwind residual torque over the first 5% of brake travel, keeping
     // the requested throttle and its rise time when both pedals are held.
     const float step = dt * acceleration / s.rise;
@@ -1516,7 +1525,7 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
     v.accelDemand += clamp(controls.throttle - v.accelDemand, -release, step);
     // Count sideways travel in both stages of reverse speed control.
     const float driveSpeed = v.gear < 0 ? (velocity.x < 0.f ? len(velocity) : 0.f) : speed;
-    const float governor = v.gear < 0 ? sat((driveSpeed - reverseLimit(s) + .08f) * 2.f) : 0.f;
+    const float governor = v.gear < 0 ? sat((driveSpeed - s.reverseLimit()) * 2.f) : 0.f;
     v.brakeDemand = v.parking ? 1.f : controls.brake;
     const int stride = s.bike ? 2 : 1;
     std::array<TirePatch, 4> patches{};
@@ -1604,7 +1613,7 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
     const float pressure = v.parking ? 1.f : std::max(v.brakeDemand * braking, governor);
     const float service = (s.bike ? 1.23f : 1.47f) * s.mass * Gravity * pressure;
     // Engine braking follows the gearing and the power setting. The rating is for third.
-    const float gearing = s.electric ? 1.f : clamp(s.ratios[std::max(0, v.gear - 1)] / s.ratios[2], .55f, 1.6f);
+    const float gearing = s.electric ? 1.f : clamp(s.gearRatio(v.gear) / s.ratios[2], .55f, 1.6f);
     const float coast = acceleration * s.mass * s.lift * gearing * sat(speed / 2.f) * sat(1.f - v.accelDemand / .15f);
     // Fade the engine out as the pedal goes down, so its first touch still adds.
     const float extra = coast * (1.f - sat(pressure));
@@ -1617,7 +1626,7 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
     const float play = bikes ? 0.f : 1.f - .5f * handling.gain(Handling::StabilityRow);
     const float corner = std::min(.96f, std::abs(velocity.x * v.yawRate) /
         (bankedGrip(mu * steering, std::copysign(1.f, v.yawRate) * crossFall(v, s, patches)))) * (1.f - .3f * play);
-    const float reduction = v.shifting() ? 0.f : s.ratios[std::max(0, v.gear - 1)] * s.finalDrive;
+    const float reduction = v.shifting() ? 0.f : s.gearRatio(v.gear) * s.finalDrive;
     const float rotor = s.company ? 0.f : rotorInertia(s) * reduction * reduction;
     V3 force{0, 0, -s.mass * Gravity}, moment{};
     const float drag = aeroLoads(v, s, speed, dt, force, moment);

@@ -25,6 +25,7 @@ struct Spec {
     float mass=0,frontWeight=0,cg=0,frontRide=0,rearRide=0,frontBar=0,rearBar=0;
     float mu=0,slipRatio=0,frontSlip=0,rearSlip=0,drag=0,downforce=0;
     float driveFront=0,finalDrive=0,redline=0,idle=0,maxSpeed=0;
+    float reverseRatio=0,reverseSpeed=0; // Positive reduction, optional speed limit in m/s.
     constexpr float bikeSection(bool front) const {
         if (seatHeight>0) return .5f*(front ? tireWidths.x : tireWidths.y);
         if (model==Model::GoldWing) return front ? .065f : .100f;
@@ -44,6 +45,16 @@ struct Spec {
     // Nominal front share under 0.7 g braking on level ground.
     constexpr float brakeBias() const {return frontWeight + .7f*cg/wheelbase;}
     std::array<float,9> ratios{}; // Forward gears from index 0, zero terminator if fewer than nine.
+    float gearRatio(int gear) const {
+        return gear<0 && reverseRatio>0 ? reverseRatio : ratios[std::max(0,gear-1)];
+    }
+    float reverseLimit() const {
+        if (reverseSpeed>0) return reverseSpeed;
+        if (bike) return real ? 1.f : (electric ? 15.f : 10.f)*MetersPerMile/3600.f;
+        if (reverseRatio==0) return (electric ? 25.f : 23.f)*MetersPerMile/3600.f;
+        const float wheelRate=driveFront/frontRadius+(1.f-driveFront)/rearRadius;
+        return redline*Tau/(60.f*reverseRatio*finalDrive*wheelRate);
+    }
     std::array<float,5> torque{}; // Nm at normalized engine speed 0, .25, .5, .75, 1.
     V3 eye{};
     float rise=0, lift=0; // Throttle uptake and off-pedal deceleration.
@@ -106,6 +117,7 @@ struct Controls {
     bool tilt=false; // Steer is how far a phone is turned, not a share of the car's lock.
     bool stick=false; // Steer is the plain way of a transmitter's stick.
     bool pad=false,pressed=false; // Steer is the way of a controller's stick, and the thumb on it presses it.
+    float pitch=0,rudder=0; // Positive to pull up or lean back on a bike. Positive rudder yaws right.
 };
 struct Wheel {
     float spin=0,omega=0,travel=0,load=0,slip=0,slide=0,steer=0;
@@ -194,7 +206,12 @@ struct Damage {
     }
     std::uint32_t revision=0;
     bool live() const { return revision || std::any_of(bursts.begin(),bursts.end(),[](const Burst& b) { return b.age<Burst::Life; }); }
-    void repair() { const auto lying=bursts; *this={}; bursts=lying; } // The shards stay on the road.
+    void repair() {
+        const auto lying=bursts;
+        *this={};
+        bursts=lying; // Keep shards at the impact, but stop steam at the restored radiator.
+        for (auto& burst:bursts) burst.radiator=false;
+    }
 };
 // Whoever rides a motorcycle, once it has thrown them off. In the saddle it carries them.
 struct Rider {
@@ -205,7 +222,7 @@ struct Rider {
     float time=-1,down=-1,rest=0; // Seconds since the throw, since they first touched something, and of lying still.
     int road=-1;
     bool free=false; // The gas was let go since.
-    V2 sway{},swayRate{}; // How far a small hit has bent them forward and to the right in the saddle, in radians.
+    V2 sway{},swayRate{}; // Rider lean and impact response, forward and right in radians.
     float foot=0; // How far one foot is down at a stop, up to 1. The left one is negative.
     bool off()const{return time>=0;}
     bool loose()const{return off() || foot!=0 || len2(sway)>0;} // Not in the usual pose.
@@ -286,7 +303,7 @@ void advanceFlight(Vehicle& v,const City& city,const Controls& controls,float dt
 Vehicle spawnVehicle(Model model,const Spawn& where);
 Rider::Pose saddlePose(const Vehicle& v); // Of a motorcycle with its rider on it.
 // NSRider.cpp. One step after the contacts: whether a blow throws them, and where they are if one has.
-void ride(Vehicle& v,const Vehicle& previous,const City& city,std::span<const std::pair<Footprint,V3>> solids,float dt,bool ours=true);
+void ride(Vehicle& v,const Vehicle& previous,const City& city,std::span<const std::pair<Footprint,V3>> solids,float dt,bool ours=true,float forward=0);
 std::array<Frame,Rider::Parts> riderFrames(const Rider::Pose& at);
 // Extra bite in corners once the steering setting passes the real car.
 inline float streetBite(float rack) {

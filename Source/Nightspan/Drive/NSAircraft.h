@@ -14,6 +14,19 @@ struct Aircraft {
 };
 inline constexpr int LiveryCount=5;
 Aircraft aircraft(skyport::Craft craft,int livery,int detail);
+// The hangar and the runway share the same model, livery and fittings.
+RGB planeColor(skyport::Craft craft,int livery);
+V3 pilotEye(skyport::Craft craft);
+V3 wingTip(skyport::Craft craft);
+V3 gearContact(skyport::Craft craft,float side,float stow);
+Mesh planeCockpit(skyport::Craft craft);
+void f22(Geo g,Mat paint,int detail);
+void f15(Geo g,Mat paint,int detail);
+void f16(Geo g,Mat paint,int detail);
+void f35(Geo g,Mat paint,int detail);
+void scythe(Geo g,Mat paint,int detail);
+void nacre(Geo g,Mat paint,int detail);
+void sundog(Geo g,Mat paint,int detail);
 // Everything in place: gear folded from 0 to 1 and ducts tilted up by an angle.
 Frame legFrame(const Aircraft::Leg& leg,float stow);
 Frame ductFrame(const Aircraft::Fan& fan,float tilt);
@@ -40,6 +53,17 @@ struct Airfield {
         Frame frame(double ahead=0) const {return pose(p+velocity*float(ahead),yaw,pitch,roll);}
         bool airborne() const {return p.z>Shelf+.4f;}
     };
+    // This flight responds to controls instead of running on the airport timetable.
+    struct Pilot {
+        Flight plane{},last{};
+        bool active=false,grounded=true,stall=false,bankLimited=false;
+        float throttle=0,bankRate=0,pitchRate=0,yawRate=0;
+        float brake=0,load=1,outside=0,impact=0;
+        static constexpr float Radius=11200,Ceiling=3600,Grace=5;
+        static constexpr float MaxBank=radians(76);
+        static constexpr V2 Center{600,700};
+        bool beyond() const {return len2(plane.p.xy()-Center)>Radius*Radius || plane.p.z>Ceiling;}
+    };
     std::vector<Flight> flights;
     float clock=0;
     double time=0; // Seconds it has run, which also place the airships.
@@ -59,6 +83,9 @@ void blimpLights(Mesh& out,const Frame& frame,V3 eye,double time);
 // Livery a stand's aircraft wears, by its index.
 int standLivery(const skyport::Stand& stand);
 // Strobes, landing lights, spinning blades and exhaust for one flight, drawn into the moving mesh.
-void flightLights(Mesh& out,std::vector<Lamp>& lamps,const Airfield::Flight& flight,const Frame& frame,V3 eye,double time);
+void flightLights(Mesh& out,std::vector<Lamp>& lamps,const Airfield::Flight& flight,const Frame& frame,V3 eye,double time,bool exterior=true);
+void planeInstruments(Mesh& mesh,const Airfield::Flight& plane,float load);
+// Swept contact with scenery and traffic. The flight model handles runway touchdown separately.
+bool planeStrike(const City& city,const Airfield& field,const Traffic& traffic,const Airfield::Flight& from,const Airfield::Flight& to);
 
 } // namespace night

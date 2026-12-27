@@ -5,6 +5,42 @@ namespace night {
 namespace {
 using skyport::Craft;
 
+// Relative to the pavement between the main wheels. The right side mirrors to port.
+// The hangar uses the same sockets for the model, the flight lights and the crew's eye.
+struct Fittings {
+    V3 lamp;
+    std::array<V3,2> jets;
+    float nozzle;
+    V3 tip,tail;
+    V3 eye{},main{};
+    float noseRadius=0,mainRadius=0,halfWidth=0;
+    RGB paint=0,burner=0;
+    void (*draw)(Geo,Mat,int)=nullptr;
+};
+const Fittings& fittings(Craft craft) {
+    static constexpr std::array<Fittings,skyport::Airframes.size()> all{{
+        {{9.6f,7.6f,4.3f},{{{-12.6f,4.6f,9.5f}}},1.05f,{-14.7f,34.1f,11.4f},{-17.6f,0,5.6f}},
+        {{11.f,2.2f,3.9f},{{{-19.8f,4,3.2f},{-22.1f,7.5f,3.2f}}},.62f,{-20.3f,13.5f,4.05f},{-28.1f,0,6.1f}},
+        {{10.9f,.8f,1.9f},{},0,{-4.f,8.4f,5.3f},{-10.5f,0,4.3f}},
+        {{4.f,5.f,8.3f},{{{-4.7f,9.4f,5.1f},{-8.8f,17.9f,4.9f}}},.95f,{-10.4f,30.1f,9.1f},{-26.9f,0,16.5f}},
+        {{6,0,1.24f},{{{-5.62f,.84f,2.02f}}},.34f,{-1.39f,6.78f,1.86f},{-6.3f,0,2.1f},
+            {7.16f,0,2.91f},{0,1.45f,1.22f},.30f,.44f,.61f,0x828b93,0xff8137,f22},
+        {{5.42f,0,1.90f},{{{-6.10f,.73f,2.15f}}},.435f,{-1.81f,6.45f,2.45f},{-6.1f,0,2.3f},
+            {6.74f,0,3.39f},{0,1.375f,1.84f},.28f,.438f,.435f,0x98a6b3,0xff692e,f15},
+        {{4,0,1.02f},{{{-5.10f,0,1.80f}}},.49f,{-.49f,4.94f,1.82f},{-4.7f,0,2.7f},
+            {4.92f,0,2.65f},{0,.53f,1.07f},.23f,.34f,.49f,0x788795,0xff8d43,f16},
+        {{5.95f,0,1.57f},{{{-4.78f,0,1.93f}}},.49f,{-1.18f,5.33f,1.98f},{-4.8f,0,2.5f},
+            {5.92f,0,2.88f},{0,1.36f,1.54f},.27f,.39f,.49f,0x707982,0xff954e,f35},
+        {{5.45f,0,1.53f},{{{-6.50f,1.20f,1.96f}}},.23f,{5.65f,7.46f,2.16f},{-6.4f,0,1.95f},
+            {4.90f,0,3.04f},{0,1.42f,1.43f},.29f,.38f,.74f,0xe5edf0,0xff4916,scythe},
+        {{4.70f,0,1.72f},{{{-2.95f,3.20f,3.49f}}},.86f,{-5.12f,9.34f,3.96f},{-4.3f,0,2.4f},
+            {3.55f,0,4.40f},{0,1.30f,1.88f},.27f,.36f,.86f,0xa2d9ed,0x35edff,nacre},
+        {{3.10f,0,1.73f},{{{-6.15f,0,2.36f}}},.91f,{-3.30f,6.34f,2.34f},{-5.8f,0,3.2f},
+            {1.45f,0,3.53f},{0,2.25f,1.82f},.28f,.37f,.91f,0x20232b,0x9c57ff,sundog}
+    }};
+    return all[std::size_t(craft)];
+}
+
 struct Livery {
     std::string_view name,registration;
     RGB hull,belly,accent;
@@ -240,6 +276,42 @@ void leg(Geo g,float drop,float radius,int axles,float pitch,float gauge,int det
     if (lamp) for (float s : {-1.f,1.f}) {
         g.cone({.16f,s*.2f,.42f*hub},{.32f,s*.2f,.42f*hub},.07f,.13f,Dark,12);
         g.cone({.32f,s*.2f,.42f*hub},{.325f,s*.2f,.42f*hub},.115f,.115f,lit(lamp,3.f),12);
+    }
+}
+
+Aircraft::Leg strut(Craft craft,const Fittings& fit,float side) {
+    const V3 pivot=side==0 ? fit.lamp : V3{fit.main.x,side*fit.main.y,fit.main.z};
+    return {pivot,craft==Craft::Nacre && side!=0 ? .5f*Pi : -.5f*Pi,{}};
+}
+
+// The Falcon's main legs splay out of a narrow ventral well.
+V3 wheelHub(Craft craft,float side,float r,V3 pivot) {
+    return {0,craft==Craft::F16 ? side*.66f : 0,r-pivot.z};
+}
+
+// Single-wheel trailing strut.
+void undercarriage(Aircraft& out,Craft craft,const Fittings& fit,int detail) {
+    for (float side:{0.f,-1.f,1.f}) {
+        auto& part=out.legs.emplace_back(strut(craft,fit,side));
+        const V3 pivot=part.pivot;
+        Geo g{part.mesh};
+        const float r=side==0 ? fit.noseRadius : fit.mainRadius;
+        const V3 hub=wheelHub(craft,side,r,pivot);
+        const V3 axis{0,.36f*r*(side==0 ? 1.f : -side),0};
+        const V3 foot=hub+axis;
+        tire(g,hub,r,.63f*r,detail);
+        g.tube(hub-axis,foot,.22f*r,Alloy,12);
+        g.tube(Up*.16f,foot*.61f,.24f*r,Pale,12);
+        g.tube(foot*.57f,foot,.17f*r,Alloy,12);
+        if (detail==2) continue;
+        const V3 knee=foot*.64f+V3{-.47f*r,0,0};
+        g.tube(knee,foot*.42f,.086f*r,Dark,7);
+        g.tube(knee,foot*.92f,.083f*r,Alloy,7);
+        g.tube({-.41f*pivot.z,0,.08f},foot*.56f,.116f*r,Pale,9);
+        g.tube(foot*.18f+axis*.65f,foot*.83f+axis*.4f,.033f*r,Dark,6);
+        if (side!=0) continue;
+        g.tube({.03f,0,-.22f},{.16f,0,-.22f},.104f,Dark,16);
+        g.tube({.16f,0,-.22f},{.166f,0,-.22f},.089f,lit(0xfff6de,3),16);
     }
 }
 
@@ -795,13 +867,38 @@ void rotor(Geo hub,float radius,float angle) {
     }
 }
 
+RGB planeColor(Craft craft,int livery) {
+    constexpr std::array<RGB,LiveryCount-1> colors{0x232735,0xe8e9de,0xa52825,0x1c6587};
+    return livery>0 && livery<LiveryCount ? colors[livery-1] : fittings(craft).paint;
+}
+
+V3 pilotEye(Craft craft) {return fittings(craft).eye;}
+V3 wingTip(Craft craft) {return fittings(craft).tip;}
+V3 gearContact(Craft craft,float side,float stow) {
+    const auto& fit=fittings(craft);
+    const auto leg=strut(craft,fit,side);
+    const float radius=side==0 ? fit.noseRadius : fit.mainRadius;
+    const V3 hub=wheelHub(craft,side,radius,leg.pivot);
+    return legFrame(leg,stow).point(hub)-Up*radius;
+}
+
 Aircraft aircraft(Craft craft,int livery,int detail) {
+    if (skyport::flyable(craft)) {
+        const auto& fit=fittings(craft);
+        Aircraft jet;
+        const RGB color=planeColor(craft,livery);
+        const Mat paint=skyport::airframe(craft).original || livery ? enamel(color) : Mat{color,.56f,.19f,0,Surface::Paint};
+        fit.draw({jet.body},paint,detail);
+        undercarriage(jet,craft,fit,detail);
+        return jet;
+    }
     Build b{Liveries[livery],detail};
     switch (craft) {
         case Craft::Manta: manta(b); break;
         case Craft::Lance: lance(b); break;
         case Craft::Swift: swift(b); break;
         case Craft::Drover: drover(b); break;
+        default: break;
     }
     return std::move(b.out);
 }
@@ -842,6 +939,7 @@ std::span<const Footprint> solidParts(Craft craft) {
          {{1.6f,9.4f,3.5f},{6.8f,3.4f},0,3.4f},{{-2.5f,17.9f,3.2f},{6.8f,3.4f},0,3.4f},{{-.5f,8,6.9f},{11.5f,12},0,1.6f},{{-6,21,6.6f},{7.5f,17},0,1.4f},
          {{-22,0,8.6f},{9,1},0,8}}
     }};
+    if (skyport::flyable(craft)) return {}; // Player contact uses the moving wing and gear positions.
     return parts[std::size_t(craft)];
 }
 
@@ -874,16 +972,8 @@ void parkedAircraft(Tile& out,const City&,const Cell& cell,int detail) {
     for (const auto& stand : skyport::Bays) park(stand);
 }
 
-void flightLights(Mesh& out,std::vector<Lamp>& lamps,const Airfield::Flight& flight,const Frame& frame,V3 eye,double time) {
-    // Landing lamp and exhaust positions on the right half. The left mirrors them.
-    struct Fittings {V3 lamp; std::array<V3,2> jets; float nozzle; V3 tip,tail;};
-    static constexpr std::array<Fittings,4> all{{
-        {{9.6f,7.6f,4.3f},{{{-12.6f,4.6f,9.5f}}},1.05f,{-14.7f,34.1f,11.4f},{-17.6f,0,5.6f}},
-        {{11.f,2.2f,3.9f},{{{-19.8f,4,3.2f},{-22.1f,7.5f,3.2f}}},.62f,{-20.3f,13.5f,4.05f},{-28.1f,0,6.1f}},
-        {{10.9f,.8f,1.9f},{},0,{-4.f,8.4f,5.3f},{-10.5f,0,4.3f}},
-        {{4.f,5.f,8.3f},{{{-4.7f,9.4f,5.1f},{-8.8f,17.9f,4.9f}}},.95f,{-10.4f,30.1f,9.1f},{-26.9f,0,16.5f}}
-    }};
-    const Fittings& fit=all[std::size_t(flight.craft)];
+void flightLights(Mesh& out,std::vector<Lamp>& lamps,const Airfield::Flight& flight,const Frame& frame,V3 eye,double time,bool exterior) {
+    const Fittings& fit=fittings(flight.craft);
     const Livery& livery=Liveries[std::size_t(flight.livery)];
     const Glare glare{out,frame,eye};
     const V3 toward=glare.toward;
@@ -891,6 +981,40 @@ void flightLights(Mesh& out,std::vector<Lamp>& lamps,const Airfield::Flight& fli
     const double own=.37*double(flight.livery)+.61*double(flight.craft);
     const float strobe=std::max(blink(time+own,1.3),blink(time+own+.17,1.3)),beacon=blink(time+2*own,1.1);
     const bool alive=flight.stage!=Airfield::Stage::Parked;
+    if (skyport::flyable(flight.craft)) {
+        if (alive && flight.stow<.45f) {
+            lamps.push_back({frame.point(fit.lamp+V3{.35f,0,-.22f}),0xfff7de,150,10200*(1-smooth(0,.45f,flight.stow)),
+                             unit(frame.x-.057f*frame.z),17});
+        }
+        if (!exterior) return;
+        // Preview lights sit in the physical lenses. Only running engines make a plume.
+        const Frame view{eye,-toward,-glare.across,glare.rise};
+        for (float side : {-1.f,1.f}) {
+            glare({fit.tip.x,side*fit.tip.y,fit.tip.z},.046f,0,side<0 ? 0xff3328 : 0x39e8aa,3);
+            if (alive && strobe>.02f) glare({fit.tip.x,side*fit.tip.y,fit.tip.z},.079f,0,0xf2f6ff,6*strobe);
+            const V3 nozzle=fit.jets[0];
+            if (!alive || (nozzle.y==0 && side<0) || flight.power<.01f) continue;
+            const V3 exit=frame.point({nozzle.x,side*nozzle.y,nozzle.z});
+            const float heat=smooth(.72f,1.f,flight.power);
+            const float breath=1+.035f*std::sin(float(std::remainder(time*39.+side,double(Tau))));
+            const float reach=(.11f+heat*(1.6f+fit.nozzle*2.5f))*breath;
+            const float bright=flight.power*(.32f+heat*3.25f);
+            for (int i=0;i<5;++i) {
+                const float t=i*.21f,fall=1-t*t;
+                const RGB color=mixColor(fit.burner,0xffebd9,heat*.59f*(1-t));
+                vapor({out},view,exit-frame.x*(.02f+t*reach),frame.y*(fit.halfWidth*fall),
+                      frame.x*(reach*.30f),frame.z*(fit.nozzle*fall),color,bright*fall);
+            }
+        }
+        if (frame.origin.z>=Shelf-.1f && frame.origin.z<Shelf+2 && flight.stow<.1f && std::abs(frame.x.z)<.3f) {
+            for (float side:{-1.f,0.f,1.f}) {
+                const V3 p=frame.point(gearContact(flight.craft,side,flight.stow));
+                if (p.z<Shelf+.15f) wisp({out},{p.xy(),Shelf+.028f},V3{dir(flight.yaw)*.89f,0},
+                    V3{right(dir(flight.yaw))*.53f,0},0x070911,.96f*smooth(.15f,0,p.z-Shelf),Surface::Shade);
+            }
+        }
+        return;
+    }
     for (float side : {-1.f,1.f}) {
         const V3 tip{fit.tip.x,side*fit.tip.y,fit.tip.z};
         glare(tip,.10f,.00055f,side<0 ? 0xff3828 : 0x62e6ae,5);

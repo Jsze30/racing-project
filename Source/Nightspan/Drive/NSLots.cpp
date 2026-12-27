@@ -449,8 +449,6 @@ static bool sunken(const Footprint& fixture) {
     return fixture.base.z+fixture.height<terrainAt(fixture.base.xy())-4;
 }
 
-static constexpr float parkDriveWidth=10;
-
 // Cut the kerbs before lamps and loading rails take their places on the walk.
 void stuntParkKerbs(City& city) {
     for (const StuntPark& park:StuntParks) {
@@ -459,10 +457,15 @@ void stuntParkKerbs(City& city) {
         Road& road=city.roads[park.road];
         const float side=cross(street.tangent.xy(),park.center-park.entrance)>0 ? 1.f : -1.f;
         // A grate can sit just inside the mouth. Keep the centre line between the wings.
-        for (float shift:{0.f,3.25f,-3.25f}) {
-            if (!acceptsDriveway(city,road,street.s+shift,side,parkDriveWidth)) continue;
-            road.driveways.push_back({street.s+shift,side,parkDriveWidth});
-            break;
+        for (float width:{21.f,17.f,13.f,10.f}) {
+            bool cut=false;
+            for (float shift:{0.f,3.25f,-3.25f}) {
+                if (!acceptsDriveway(city,road,street.s+shift,side,width)) continue;
+                road.driveways.push_back({street.s+shift,side,width});
+                cut=true;
+                break;
+            }
+            if (cut) break;
         }
     }
 }
@@ -557,7 +560,9 @@ public:
             add({garage.pad.p+V3{dir(garage.pad.yaw)*(Garage::door-.5f*reach),0},{reach,Garage::opening.x},garage.pad.yaw},shopProjection);
         }
         for (const StuntPark& park:StuntParks) {
-            add({{park.center,Shelf},park.half*2},shopProjection);
+            // A reservation on the ground alone can still grow trees on the high decks.
+            add({{park.center,Shelf},park.half*2,0,2*park.loopRadius()},shopProjection);
+            if (park.runout>0) add(park.runoutLane(),shopProjection);
             // The gate is wider than the kerb cut. Keep projecting shop fronts clear of its posts.
             const V2 edge{park.center.x+park.half.x,park.entrance.y};
             add({{(edge+park.entrance)*.5f,Shelf},{park.entrance.x-edge.x,2*StuntPark::EntranceHalfWidth}},shopProjection);

@@ -32,8 +32,10 @@ static std::array<int,7> channels(const std::string& name, std::span<const int> 
 bool Transmitter::guess(std::span<const int> usages) {
     layout = {};
     automatic = false;
-    pocketButton = alternateSD = -1;
+    pocketButton = alternateSD = pocketSA = -1;
     const auto [roll,pitch,throttle,yaw,handbrake,nitro,back] = channels(name,usages);
+    flightAxes={roll,pitch,throttle,yaw};
+    flightLever=-1;
     if (std::min({roll,pitch,throttle,yaw})<0) return false;
     layout[Steering] = {roll,.5f,1,0};
     layout[Gas] = {throttle,.5f,1};
@@ -42,6 +44,13 @@ bool Transmitter::guess(std::span<const int> usages) {
     layout[Handbrake] = {handbrake,0,1};
     layout[Nitro] = {nitro,0,1};
     layout[LookBack] = {back,0,1};
+    // CH8 is a dial on newer USB radios and a second slider on older USB and BLE.
+    for (int i=0; i<int(usages.size()); ++i) {
+        if (usages[i]==0x37 || (usages[i]==0x36 && i!=back)) {
+            layout[Repair] = {i,0,1};
+            break;
+        }
+    }
     if (axes+1<int(now.size())) {
         layout[Reset] = {axes,0,1};
         layout[Camera] = {axes+1,0,1};
@@ -52,21 +61,30 @@ bool Transmitter::guess(std::span<const int> usages) {
     if ((name.find("LRS")!=std::string::npos || name.find("Pocket")!=std::string::npos) &&
         axes>=8 && axes<int(now.size()) && back>=0 && int(usages.size())==axes) {
         pocketButton = axes;
-        // BLE advertises two sliders. USB usually calls the second one a dial.
-        for (int i=back+1; i<int(usages.size()); ++i)
-            if (usages[i]==0x36 || usages[i]==0x37) { alternateSD = i; break; }
+        pocketSA = handbrake;
+        // Reserve CH8 even if SD is pressed before SE identifies the stock model.
+        alternateSD = layout[Repair].index;
+        layout[Repair] = {};
     }
     automatic = true;
     syncSwitches();
     return true;
 }
 
-void Transmitter::adopt(const Layout& saved, std::span<const int> usages) {
-    const auto [roll,pitch,throttle,yaw,handbrake,nitro,back] = channels(name,usages);
-    const auto was = [&](int use, const Input& input) { return saved[use]==input; };
-    const bool pedals = was(Gas,{throttle,0,1}) && was(Brake,{pitch,.5f,0});
-    const std::array untouched{false,pedals,pedals,was(Handbrake,{yaw,.5f,0}),was(Nitro,{yaw,.5f,1}),true,false,false};
-    const Layout fresh = std::exchange(layout,saved);
+void Transmitter::adopt(const Layout& saved, std::span<const int> usages, bool beforeRearView) {
+    std::array<bool,Count> untouched{};
+    untouched[Repair] = true;
+    if (beforeRearView) {
+        const auto [roll,pitch,throttle,yaw,handbrake,nitro,back] = channels(name,usages);
+        const auto was = [&](int use, const Input& input) { return saved[use]==input; };
+        untouched[Gas] = untouched[Brake] = was(Gas,{throttle,0,1}) && was(Brake,{pitch,.5f,0});
+        untouched[Handbrake] = was(Handbrake,{yaw,.5f,0});
+        untouched[Nitro] = was(Nitro,{yaw,.5f,1});
+        untouched[LookBack] = true;
+    }
+    Layout fresh = std::exchange(layout,saved);
+    // A saved nitro assignment rules out automatic SD detection. CH8 can be used if still free.
+    if (alternateSD>=0 && !untouched[Nitro]) fresh[Repair] = {alternateSD,0,1};
     for (int use=0; use<Count; ++use) {
         if (!untouched[use]) continue;
         // Never on something its driver uses for another job.
@@ -152,9 +170,12 @@ void Transmitter::listen(float dt) {
             return;
         }
     } else if (settled<.12f) return;
-    for (int i=0; i<Count; ++i)
-        if (i!=learning && layout[i].index==best && (i==Steering || learning==Steering || (layout[i].full-layout[i].rest)*(shown.full-shown.rest)>0))
-            layout[i] = {};
+    for (int i=0; i<Count; ++i) {
+        if (i==learning || layout[i].index!=best) continue;
+        // A latching switch can fire on either edge. Never share it with Repair.
+        if (i==Steering || learning==Steering || i==Repair || learning==Repair ||
+            (layout[i].full-layout[i].rest)*(shown.full-shown.rest)>0) layout[i] = {};
+    }
     layout[learning] = shown;
     skip();
 }
@@ -173,7 +194,7 @@ void Transmitter::syncSwitches() {
     armBrake = !down[Handbrake];
     alternateHigh = alternateSD>=0 && now[alternateSD]>.6f;
     on = {};
-    tapped = cameraTap = false;
+    tapped = cameraTap = repairTap = false;
 }
 
 void Transmitter::receive(int index,float value) {
@@ -184,7 +205,8 @@ void Transmitter::receive(int index,float value) {
         low[index]=std::min(low[index],value);
         high[index]=std::max(high[index],value);
     } else if (index==pocketButton || index==alternateSD || index==layout[Handbrake].index ||
-               index==layout[Nitro].index || index==layout[LookBack].index || index==layout[Camera].index) {
+               index==layout[Nitro].index || index==layout[LookBack].index || index==layout[Camera].index ||
+               index==layout[Repair].index) {
         switches();
     }
 }
@@ -193,9 +215,8 @@ void Transmitter::switches() {
     if (automatic && learning<0) {
         if (pocketButton>=0 && now[pocketButton]>.6f) {
             // On the stock Pocket CH5 is SA, and CH10 is a knob.
-            layout[LookBack]=layout[Handbrake];
-            down[LookBack]=amount(LookBack)>.6f;
-            on[LookBack]=false;
+            layout[Repair]=layout[Handbrake];
+            down[Repair]=amount(Repair)>.6f;
             layout[Handbrake]={pocketButton,0,1};
             layout[Reset]=layout[Camera]={};
             armBrake=true;
@@ -213,13 +234,17 @@ void Transmitter::switches() {
             }
         }
     }
-    for (int use : {Handbrake,Nitro,LookBack,Camera}) {
+    for (int use : {Handbrake,Nitro,LookBack,Camera,Repair}) {
         const float at=amount(use),rest=layout[use].rest;
         const bool pushed=down[use] ? at>.4f : at>.6f;
         const bool flipped=std::exchange(down[use],pushed)!=pushed;
         if (use==Handbrake) {
             if (!pushed) armBrake=true;
             tapped |= armBrake && flipped && pushed;
+        } else if (use==Repair) {
+            // SA stays at the new endpoint after each press. A momentary button must release silently.
+            const bool latched = pocketSA>=0 && layout[Repair].index==pocketSA && layout[Handbrake].index==axes;
+            repairTap |= flipped && (pushed || latched);
         } else if (use==Camera) cameraTap |= flipped && pushed;
         else if (rest>.2f && rest<.8f) on[use]=pushed;
         else if (flipped) on[use]=!on[use]; // SD and SA stay at their new endpoints.
@@ -228,9 +253,11 @@ void Transmitter::switches() {
 
 void Transmitter::drive(Game& game, Controls& input, bool focused, float silence) {
     switches();
+    if (!game.pilot.active) flightLever=-1;
     if (!focused || game.paused()) {
         live = {};
         syncSwitches();
+        if (game.pilot.grounded) flightLever=-1;
         active = told = false;
         return;
     }
@@ -246,6 +273,48 @@ void Transmitter::drive(Game& game, Controls& input, bool focused, float silence
         return;
     }
     if (std::exchange(cameraTap,false)) game.action(Action::Camera);
+    if (std::exchange(repairTap,false)) game.action(Action::Repair);
+    input.handbrake |= armBrake && down[Handbrake];
+    input.lookBack |= on[LookBack];
+    input.reset |= amount(Reset)>.6f;
+    const auto stick=[&](int axis) {
+        const float v=2*now[axis]-1;
+        return std::copysign(sat((std::abs(v)-.035f)/.94f),v);
+    };
+    if (game.pilot.active) {
+        if (std::ranges::any_of(flightAxes,[&](int i){return i<0 || i>=int(now.size());})) return;
+        const auto [roll,pitch,throttle,yaw]=flightAxes;
+        const float lever=sat((now[throttle]-.035f)/.94f);
+        if (flightLever<0) {
+            if (lever>0) {
+                if (!told && game.noticeTime<=0) {
+                    game.notify("Lower the throttle to fly with the radio");
+                    told=true;
+                }
+                return;
+            }
+            flightLever=0;
+        }
+        const float bank=stick(roll), pull=-stick(pitch), rudder=stick(yaw);
+        const bool keys=input.steer!=0 || input.pitch!=0 || input.rudder!=0 || input.throttle>0 || input.brake>0;
+        if (keys) active=false;
+        else if (std::abs(lever-flightLever)>.012f || bank!=0 || pull!=0 || rudder!=0) active=true;
+        if (keys || active) flightLever=lever;
+        if (active) {
+            input.analog=input.stick=true;
+            input.throttle=lever;
+            input.steer=bank;
+            input.pitch=pull;
+            input.rudder=rudder;
+        }
+        return;
+    }
+    // AETR elevator is the spring-loaded vertical axis of the right stick.
+    // A custom binding on that channel takes priority, e.g. a separate brake.
+    const int pitch=flightAxes[1];
+    if (spec(game.player.model).bike && input.pitch==0 && pitch>=0 && pitch<int(now.size()) &&
+        std::ranges::none_of(layout,[&](const Input& source){return source.index==pitch;}))
+        input.pitch=-stick(pitch);
     std::array<float,2> pedals{amount(Gas),amount(Brake)};
     for (int i=0; i<2; ++i) {
         // A throttle stick stays where it was left, so it has to come back once before it drives.
@@ -258,10 +327,7 @@ void Transmitter::drive(Game& game, Controls& input, bool focused, float silence
         game.notify(rest>.2f && rest<.8f ? "Bring the gas stick back to the middle" : "Bring the gas stick back to start");
     }
     const float steer = amount(Steering);
-    input.handbrake |= armBrake && down[Handbrake];
     input.nitro |= on[Nitro];
-    input.lookBack |= on[LookBack];
-    input.reset |= amount(Reset)>.6f;
     // Whoever takes the keys drives with them until a stick moves again.
     if (input.steer!=0 || input.throttle>0 || input.brake>0) active = false;
     else if (std::abs(steer)>.03f || pedals[0]>0 || pedals[1]>0) active = true;

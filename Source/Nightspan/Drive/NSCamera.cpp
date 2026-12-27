@@ -556,7 +556,7 @@ float rearOrbit(const Rig& rig, const City& city, const Vehicle& v, V2 from, V2 
 // Speed opens the view, and nitro opens it further. Before GO it draws in, so the launch can open it.
 float opening(Rig& rig, const Vehicle& v, float dt) {
     const float speed = v.onLoop() ? len(v.velocity) : len(v.velocity.xy());
-    const float pace = smooth(3.f, 67.f, speed) + .45f * smooth(40.f, 95.f, speed) - .5f * rig.brace;
+    const float pace = smooth(3.f, 47.f, speed) + .45f * smooth(40.f, 95.f, speed) - .5f * rig.brace;
     if (rig.cut) rig.lag.y = pace;
     spring(rig.lag.y, rig.lagRate.y, pace, 12, dt);
     return 9.f * rig.lag.y + 6.5f * rig.rush;
@@ -718,7 +718,8 @@ void chase(Rig& rig, const Vehicle& v, const City& city, float dt, bool rear) {
     const float meet = rear ? 0.f : rig.meet;
     distance = lerp(distance, (s.bike ? 6.5f : 8.f) + axle + 2.8f * roof, meet);
     const float open = opening(rig, v, dt);
-    const float rise = lerp(lerp((rear ? 2.4f : (s.bike ? 2.20f : 2.05f)) + 1.9f * roof, .8f * s.height, reveal), 2.7f + 1.9f * roof, meet);
+    const float trailing=rear ? 2.4f : s.bike ? 2.20f : 2.05f-.2f*sat(rig.lag.y);
+    const float rise = lerp(lerp(trailing + 1.9f * roof, .8f * s.height, reveal), 2.7f + 1.9f * roof, meet);
     const float down = lerp(lerp((rear ? (s.bike ? 14.f : 11.f) : (s.bike ? 13.f : 8.f)) + 4.f * roof, 1.f, reveal), 7.5f, meet);
     const float pitch = -radians(down) + (rear ? 0.f : rig.tilt);
     const float fov = rear ? 60.f : lerp(lerp(55.f + open, 40.f, reveal), 48.f, meet);
@@ -817,13 +818,14 @@ void chase(Rig& rig, const Vehicle& v, const City& city, float dt, bool rear) {
 
 void cockpit(Rig& rig, const Vehicle& v, float dt) {
     const Spec& s = spec(v.model);
-    const float outward = -.02f * clamp(v.ay / Gravity, -1, 1);
-    rig.lag.y = damp(rig.lag.y, outward, 30, dt);
+    const float outward = -.009f * clamp(v.ay / Gravity, -1, 1);
+    rig.lag.y = rig.cut ? outward : damp(rig.lag.y, outward, 12, dt);
     // The dash and mirror are built around s.eye. Lean forward slightly as
     // the driver sits higher to keep the header out of the road sightline.
     // Riders have more headroom but need space for the inside grip at lean.
     const float forward = s.bike ? (s.electric ? -.10f : -.13f) : .03f;
-    const V3 seat = s.eye + V3{forward, rig.lag.y, s.bike ? .06f : .03f};
+    const float shift=s.bike ? clamp(v.rider.sway.x,-.20f,.24f) : 0.f;
+    const V3 seat = s.eye + V3{forward+.37f*shift, rig.lag.y, s.bike ? .06f-.18f*shift : .03f};
     const Frame body = v.body();
     // Higher cabs still look at the road about thirteen metres ahead.
     const float down = s.bike ? radians(11) : std::max(radians(5), std::atan2(seat.z, 13.25f));
@@ -1123,6 +1125,103 @@ void showcase(Rig& rig, const Vehicle& v, const City& city, const Controls& inpu
 }
 
 } // namespace
+
+void Rig::followPlane(const Airfield::Flight& plane, const City& city, const Controls& controls,
+                      Screen screen, View view, float dt) {
+    dt = clamp(dt, 0.f, .05f);
+    const bool begin = cut;
+    cut = false;
+    const bool garage = screen == Screen::Garage;
+    const bool photo = screen == Screen::Photo;
+    const Frame body = garage ? pose(skyport::ShowFloor, .5f * Pi) : plane.frame();
+    const auto& craft = skyport::airframe(plane.craft);
+    const float radius = std::max(.5f * (craft.nose + craft.tail), craft.halfSpan);
+    if (garage || photo) {
+        if (begin) {
+            orbit = followYaw = radians(garage ? 132.f : 32.f);
+            tilt = height = radians(garage ? 13.f : 16.f);
+            zoom = garage ? 1.f : 2.75f * radius;
+            lens.fov = 45.f;
+        }
+        orbit = wrapAngle(orbit + radians(garage ? 105.f : 150.f) * controls.lookX * dt);
+        tilt = clamp(tilt + radians(garage ? 62.f : 90.f) * controls.lookY * dt,
+                     radians(garage ? 3.f : -75.f), radians(garage ? 40.f : 80.f));
+        if (garage) {
+            // One fixed track for the whole lineup. Even at full elevation the
+            // camera stays below the trusses and inside the ring of work stands.
+            followYaw = wrapAngle(followYaw + damp(0, wrapAngle(orbit - followYaw), 24, dt));
+            height = damp(height, tilt, 24, dt);
+            zoom = clamp(zoom + (controls.throttle - controls.brake) * dt, .72f, 1.6f);
+            const V3 pivot = body.point({1.7f, 0, 2.1f});
+            const float yaw = .5f * Pi + followYaw;
+            const float fov = degrees(2 * std::atan(std::tan(radians(21)) / zoom));
+            lens = {pivot - pose({}, yaw, -height).x * 30.f, yaw, -height, 0, fov};
+            return;
+        }
+        zoom = clamp(zoom + 12.f * (controls.brake - controls.throttle) * dt, radius + 1.f, radius + 42.f);
+        lens.fov = clamp(lens.fov + 30.f * controls.steer * dt, 25.f, 80.f);
+    } else {
+        if (screen != Screen::Drive && !begin) return;
+        const float speed = sat(plane.speed / std::max(1.f, craft.top));
+        const float demand = .7f * speed + .3f * sat(plane.power);
+        if (begin) {
+            orbit = tilt = lookTimer = rushRate = 0;
+            rush = demand;
+        }
+        spring(rush, rushRate, demand, 6, dt);
+        if (!controls.lookBack) lookAround(*this, controls, dt, view == View::Chase);
+        if (!controls.lookBack && view != View::Chase) {
+            if (view == View::Cockpit) {
+                lens = loopLens(body, pilotEye(plane.craft), orbit, tilt - radians(2), 62, true);
+            } else {
+                const V3 start = body.point({0, 0, .4f * craft.height});
+                const float reach = clearLength(*this, city, start, body.x, craft.nose + .2f, plane.p.z, false, nullptr, true);
+                lens = loopLens(body, {reach, 0, .4f * craft.height}, orbit, tilt, 56 + 5 * rush, true);
+            }
+            return;
+        }
+    }
+
+    const bool resetArm = begin || lens.hideCar || photo;
+    Frame mount = body;
+    if (resetArm) {
+        lagRate = {};
+    } else {
+        // Spring the rotation in world space. An inverted pass or a vertical
+        // climb never needs a horizon reference or an Euler angle wrap.
+        mount = pose({}, lag.x, lag.y, lag.z);
+        const V3 error = rotationBetween(mount, body);
+        V3 step{};
+        spring(step.x, lagRate.x, error.x, 15, dt);
+        spring(step.y, lagRate.y, error.y, 15, dt);
+        spring(step.z, lagRate.z, error.z, 15, dt);
+        turnBody(mount, step);
+    }
+    lag = frameAngles(mount);
+    const bool rear = !photo && controls.lookBack;
+    const float pan = rear ? Pi : orbit;
+    const float elevation = photo ? tilt : radians(17.f + 2.f * plane.stow) + (rear ? 0.f : tilt);
+    const float distance = photo ? zoom : 12.f + radius + 2.f * rush;
+    const V3 pivot = body.point({.5f * (craft.nose - craft.tail), 0, .42f * craft.height});
+    Frame sight = mount.compose(pose({}, pan, -elevation));
+
+    // Slide a low orbit along the surface before shortening the arm. Turn
+    // the whole frame with it so the jet stays centered even in a bank.
+    const V3 end = pivot - sight.x * distance;
+    const float floor = flightSurface(city,end.xy()) + .45f;
+    if (end.z < floor) {
+        const float rise = clamp((pivot.z - floor) / distance, 0.f, 1.f);
+        const V2 bearing = unit(sight.x.xy(), -sight.z.xy());
+        const V3 aim{bearing * std::sqrt(1.f - rise * rise), rise};
+        const V3 axis = cross(sight.x, aim);
+        turnBody(sight, unit(axis) * std::atan2(len(axis), dot(sight.x, aim)));
+    }
+    const float limit = clearLength(*this, city, pivot, -sight.x, distance, plane.p.z, false, nullptr, true);
+    camLength = resetArm ? limit : std::min(limit, damp(camLength, limit, 7, dt));
+    sight.origin = pivot - sight.x * camLength;
+    // Leave the aircraft below center with room to see ahead over its nose.
+    lens = loopLens(sight, {}, 0, photo ? 0.f : radians(7.f), photo ? lens.fov : 48.f + 6.f * rush);
+}
 
 void Rig::followFall(const Vehicle& v,bool begin,bool switchView,float dt) {
     // Clear the 31 cm coping and the fender bands projecting 49 cm out

@@ -3,7 +3,7 @@
 [![Drive through Port Sable in Nightspan](Site/poster.jpg)](https://racing-project-gamma.vercel.app/)
 
 Nightspan is an open-world driving game for Apple silicon Macs, to play alone or [with up to seven friends](#play-together).
-You have the keys to 30 cars and 26 motorcycles in [Port Sable, 2096](docs/design/port-sable.md).
+Drive 30 cars and 26 motorcycles in [Port Sable, 2096](docs/design/port-sable.md), or [fly seven jets](#flying) in solo free drive.
 Explore ten districts and about 168 miles of roads, from Bay Tunnel to Beacon Line, 673 feet above the harbor.
 
 **[Download for Mac](https://github.com/Jsze30/racing-project/releases/latest/download/Nightspan-Mac.dmg)** · Apple silicon · macOS 14 or later.
@@ -127,6 +127,44 @@ The banking rises out of the flat apron in an even curve and starts to build 100
 City traffic never drives on the track, so you can practice there any time.
 It is always race weekend there: fans camp along the shore and inside the oval, and the approach is lined with motels, tuning shops, markets, kart tracks and full car parks.
 
+## Flying
+
+Choose the airplane icon at **Hangar 3** on the Skyport map and travel there with **Space**.
+Press **G** on the pad to open the hangar.
+You can also press **F** in any garage to go straight to the **Planes** tab.
+Choose a jet with **W / S** or **1 to 7**, try five paint finishes with **Q / E**, then select **Fly**.
+
+Hold **W** to build speed on the runway.
+The nose lifts automatically at the takeoff speed shown next to the gear indicator.
+Release **W** to keep the throttle where it is.
+After climbing clear of the airport, bank left toward the skyline.
+Ease back on the throttle for tighter turns.
+
+| Control | Keyboard | Controller |
+| --- | --- | --- |
+| Increase / decrease thrust | W / S | RT / LT or R2 / L2 |
+| Bank or steer on the ground | A / D | Left stick left / right |
+| Pull up / dive | Down arrow / up arrow | Left stick down / up |
+| Rudder | Left / right arrow | LB / RB or L1 / R1 |
+| Airbrake or wheel brakes | Space or Left Shift | A or Cross |
+| Chase, cockpit or nose camera | C | Y or Triangle |
+| Reset to runway | Hold Backspace for 1 second | Hold D-pad left for 1 second |
+| Open the hangar | G | D-pad up |
+
+The arrow by the gear indicator points to a runway.
+Line up with the runway, level the wings and begin a gentle descent.
+Slow to less than 1.5 times the takeoff speed.
+The gear lowers automatically once you're within about 280 ft of the ground.
+Check that the indicator reads **Gear down** before landing.
+If you cross the flight boundary or fly above 11,811 ft, turn back or descend within five seconds.
+Otherwise the game places you back inside the boundary, flying toward the city.
+Choose **Return to hangar** in the pause menu to get back in your road vehicle.
+
+The four fighters use the silhouettes and proportions of the [F-22](https://www.af.mil/About-Us/Fact-Sheets/Display/Article/104506/f-22-raptor/), [F-15](https://www.af.mil/About-Us/Fact-Sheets/Display/Article/104501/f-15-eagle/), [F-16](https://www.af.mil/About-Us/Fact-Sheets/Display/Article/104505/f-16-fighting-falcon/) and [F-35A](https://www.af.mil/About-Us/Fact-Sheets/Display/Article/478441/f-35a-lightning-ii-conventional-takeoff-and-landing-variant/).
+Three Nightspan originals explore other shapes inspired by NASA aircraft.
+Scythe has forward-swept wings like the [X-29](https://www.nasa.gov/aeronautics/nasa-aircraft/x-29-demonstrator/), Nacre has a broad [blended wing](https://www.nasa.gov/gallery/x-48-blended-wing-body/), and Sundog uses a [lifting body](https://www.nasa.gov/aeronautics/nasa-aircraft/hl-10-aircraft/) with a split nose.
+Flight speeds and handling are tuned for Port Sable.
+
 ## Play together
 
 Each of you plays on your own Mac with the same version of Nightspan.
@@ -149,23 +187,27 @@ A dimmed mark means that this friend has a menu open.
 Choose a friend on the atlas or under **Play together**, then press **F** for directions that follow them or **Space** to teleport right behind them.
 The city doesn't stop when you open a menu.
 Anyone can start a race or Chase.
-**Start now** begins at once, just like alone, while your friends can still join.
-**Wait for friends** begins as soon as you are all in, or after ten seconds with those who are.
-Under **Invite** you choose which friends to ask, and only they see your name and the event on the screen.
-They press **Enter**, pick a vehicle and a color, and press **Enter** again to join, on the grid before GO and right behind you after it.
-In a Chase everyone drives the vehicle you picked, each in their own color.
+Choose friends under **Invite**, then select **Invite & wait**.
+Only the friends you pick get the invitation.
+In a race, set **Rivals** to **Friends only** to leave out computer racers, or choose a skill level to race against them too.
+**Traffic** controls street cars separately.
+Press **Enter** to open an invitation, pick a vehicle and color, then press **Enter** or **Space** to join.
+In a Chase everyone drives the organizer's vehicle and picks their own color.
 Afterwards everyone is back in their own vehicle.
-As long as nobody joins, a race has the same opponents as alone and your best times count.
-A Chase runs against the computer until the first friend joins, then it starts again against them.
-Everyone who joins it later is one more hunter.
-Press **N** during a race or Chase to invite more friends.
+The event starts when everyone joins, or after ten seconds if at least one friend has joined.
+If nobody joins or you cancel with **Esc**, you can try again with the same settings.
+To start alone, turn off every invitation and select **Start solo**.
+Press **N** during a race or Chase to invite friends later.
+A solo Chase restarts against the first friend to join, and each extra friend becomes a hunter.
 Type a name of up to twelve characters at the top of **Play together**, or in your own line of the list once the room is open.
 Without one, you are Player 1 to Player 8.
 On a controller, turn the last letter with **D-pad up** and **down**, add one with **right** and take it back with **left**.
 Only the friends in your room see it, and Nightspan never sends the name of your Mac.
 In a race with friends every car gets the best push, grip, brakes and top speed of all your cars, so any of them can win.
 The quicker you were last time, the further back you start in the next race.
-The room closes when its host leaves, and a race that is running goes on against the computers.
+When the host leaves, the room closes.
+If the race is already underway, you keep racing against any remaining computer rivals or finish alone in **Friends only**.
+A shared Chase ends if the room closes, the runner leaves or the last hunter leaves.
 
 ## City atlas
 
@@ -186,9 +228,9 @@ On jumps, hold the throttle and steer straight through the launch.
 Take **Lantern Rise** to merge right onto Outer Quay Rise or **Rivet Drop** to land on Kiln Coast Road.
 After crossing **Tidemark Gap**, brake for the turn onto Tidemark Drive.
 Orange mountains mark two stunt parks open to every car and motorcycle.
-Both parks have a full loop straight ahead of the entrance.
-At **Breakwater Bowls** off Seawall, try landing on the 18 m terrace or riding the banked bowl.
-At **Kiln Jump Yard** off Kiln Coast Road, try the half-pipe and the two decks at 14 m and 28 m.
+Both parks have a full loop straight ahead of the entrance, with a jump on the way out.
+At **Breakwater Bowls** off Seawall, jump the avenue, ride the banked return or head for the two terraces and bowl.
+At **Kiln Jump Yard** off Kiln Coast Road, try the eight ramps, the half-pipe and the two decks at 16 m and 34 m.
 Select a park and press **Space** to travel there or **F** for directions to its entrance.
 Where roads overlap, check the road name and elevation and press **L** to cycle through the available levels.
 
@@ -222,7 +264,7 @@ The left thumb holds **Brake**, also for reverse, and slides up to **Handbrake**
 The nitro button fills up with what is left in the bottle.
 If sensor readings stop, the controller retries automatically.
 You can still steer by sliding sideways on a held pedal or across the steering scale.
-Tap **Repair** to fix the vehicle while driving, just like **Q** on the Mac, or hold it to reset the vehicle.
+Tap **Repair** to fix the vehicle while driving, or hold it to reset the vehicle.
 Tap **View** for another camera, or hold it to look back.
 Every menu of the game is on the phone as well, with its values to change, the main choice in amber and **Back** in the top left corner.
 What you choose on one of the two is chosen on the other.
@@ -235,6 +277,7 @@ After a break in the Wi-Fi, a call or a reload the same phone gets back in witho
 ## RC transmitter
 
 Drive with the sticks of an EdgeTX radio, such as a RadioMaster or a Jumper.
+The [RadioMaster Pocket mixing guide](docs/radiomaster.md) covers USB, Bluetooth, channel order and both switch layouts.
 Without a cable, open **ExpressLRS** on the radio, start **BLE Joystick** and connect **ExpressLRS Joystick** or **ELRS Joystick** under Bluetooth in System Settings.
 Hold **RTN** to leave that page with the joystick still running.
 With a cable, choose **USB Joystick (HID)** on the radio.
@@ -242,7 +285,9 @@ Nightspan recognizes it while the game runs.
 
 On a RadioMaster Pocket with the **POCKET** or **FPV DRONE** model, press **SE** for the handbrake and **SD** for nitro.
 Press **SD** again to stop using nitro.
-Press **SE** once before using **SA** for rear view so Nightspan recognizes the stock switch layout.
+Press **SE** once to identify the stock switch layout, then flip the top-left **SA** switch either way to repair.
+Rear view stays on channel 7.
+Nightspan reserves channel 8 for **SD** on Pocket and ExpressLRS layouts with a channel 9 button.
 The radio needs to send channel 9 as a joystick button for **SE** to work.
 For the shortest input path, use USB.
 
@@ -251,17 +296,24 @@ The following assignments also work on a dedicated driving model.
 | Stick or switch | Action |
 | --- | --- |
 | Right stick sideways | Steer |
+| Right stick up / down on CH2 | Lean forward / back on a motorcycle |
 | Left stick up | Gas |
 | Left stick down | Brake, also for reverse |
 | **SE** on channel 5 | Handbrake |
 | **SD** on channel 6 | Nitro, until the bottle is dry or the next press |
 | **SA** on channel 7 | Rear view, until the next press |
+| Channel 8, when free | Repair on press |
 
 Assign the switches on the **Mixes** page of the driving model.
 After a pause, bring the gas stick back to the middle once before it drives.
 To use other sticks and switches, choose **Controls** in the pause menu, **Transmitter**, and then **Set up**, or a single row.
 Each radio keeps its own setup.
+If your radio uses the Pocket layout but you have a separate driving model, bind **Repair** to channel 8 in **Transmitter**.
 When the signal stops, the car coasts and the game pauses.
+
+In a jet, lower the throttle once to take control with the radio.
+Use channels 1 through 4 for bank, pitch, thrust and rudder in that order.
+The handbrake switch operates the airbrake.
 
 ## Nitro
 
@@ -335,7 +387,8 @@ Set **Vibration** on the same page from 0 to 150%.
 | Find a [garage](#garage) | G | D-pad up | D-pad up |
 | [City atlas](#city-atlas) or Routes | M or Tab | D-pad right for atlas | D-pad right for atlas |
 | Navigate menus and confirm | WASD or arrows, Space or Enter | D-pad or left stick, A | D-pad or left stick, Cross |
-| Repair in place | Q | Pause > Repair vehicle | Pause > Repair vehicle |
+| Lean forward / back on a motorcycle | E / Q | | |
+| Repair in place | Q in a car, X on a bike | Pause > Repair vehicle | Pause > Repair vehicle |
 | Recover on the road and repair | Hold Backspace for one second | Hold D-pad left for one second | Hold D-pad left for one second |
 | [Time and weather](#time-and-weather) | T | Pause menu, or Y in photo mode | Pause menu, or Triangle in photo mode |
 | [Phone controller](#phone-controller) | P | Pause menu | Pause menu |
@@ -347,21 +400,24 @@ Set **Vibration** on the same page from 0 to 150%.
 
 ## Garage
 
-Your vehicle is changed in one of seven garages, in West Quay, Crown, Kiln, Northline, Highbank, Skyport and Speedway.
-Press **G** or **D-pad up** anywhere to open the map on the nearest one, and **G** again for the next.
+There are seven road garages in West Quay, Crown, Kiln, Northline, Highbank, Skyport and Speedway, plus [Hangar 3](#flying) at Skyport.
+On the road, press **G** or **D-pad up** to open the map on the nearest one, and **G** again for the next.
 **Space** puts you on its yellow pad, and **F** gives you directions to it.
 Stop on the pad and press **Space** to open the garage.
-Press **C** for cars or **B** for bikes, or switch with **X** on Xbox and **Square** on PlayStation.
-Use **A / D**, the controller bumpers or a click to choose class **C**, **B**, **A** or **S**.
+Press **C** for cars, **B** for bikes or, in solo free drive, **F** for planes.
+Switch tabs with **X** on Xbox or **Square** on PlayStation.
+For cars and bikes, use **A / D**, the controller bumpers or a click to choose class **C**, **B**, **A** or **S**.
 Each type has its own classes based on top speed, acceleration, braking and cornering, with **S** at the top.
 A small **N** marks a Nightspan original.
-Use **W / S** or D-pad up / down to browse and **Q / E** or D-pad left / right to preview seven paint finishes.
+Use **W / S** or D-pad up / down to browse and **Q / E** or D-pad left / right to preview colors.
+Cars and bikes have seven paint finishes, and planes have five liveries.
 Hold the right mouse button and drag, or use the right stick to look around the vehicle.
-The number keys **1 to 9** jump directly to the first nine vehicles and show the matching class.
-A strip below the vehicle shows its top speed, acceleration, braking and cornering, as in the setup of a race.
-Choose **Drive** to take the vehicle in that color or go back to keep your own.
+For planes, press **1 to 7** to pick a jet and choose **Fly** to start on the runway.
+The number keys **1 to 9** jump directly to the first nine road vehicles and show the matching class.
+A strip below the car or bike shows its top speed, acceleration, braking and cornering, as in the setup of a race.
+Choose **Drive** to take the car or bike in that color or go back to keep your own.
 It stays yours until you change it in a garage again, also after you quit.
-A race or a Chase can be driven in any vehicle and color, and afterwards you are back in your own.
+Choose any car or bike and color for a race or Chase, then return to your own vehicle afterwards.
 
 See the [additional cars and motorcycles by class](docs/design/coachwork.md#vehicle-references) for all 34 additions and their sources.
 Performance figures describe the simulation and can differ from published road tests.
@@ -447,7 +503,7 @@ Evenings in Lantern and Crown are crowded, four in the morning is quiet, and in 
 They glance at fast cars and keep walking, disappearing only while a vehicle overlaps them.
 During a race they watch from behind the barricades.
 A crash that takes less than 50 km/h from the car leaves marks, but it drives on as before.
-Beyond that, damage affects steering, grip and power until you repair with Q.
+Beyond that, damage affects steering, grip and power until you repair with **Q** in a car or **X** on a bike.
 A car that slides sideways into a curb tips over the held wheels, and a fast one rolls over.
 In a race or Chase it only shows, so a crash costs you no more than the time it takes.
 Turn **Repair** off in the setup, and damage counts there until the end, even after a reset.

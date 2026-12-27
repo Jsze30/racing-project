@@ -195,15 +195,17 @@ static bool load(Transmitter& radio, std::span<const int> usages) {
     if (!GConfig || !GConfig->GetString(TEXT("Nightspan"),*settingKey(radio),text,GGameUserSettingsIni)) return false;
     TArray<FString> parts;
     text.ParseIntoArray(parts,TEXT(" "));
-    const bool old = parts.Num()==4*(Transmitter::Count-1); // From 0.4.8, which could not look back.
-    if (!old && parts.Num()!=4*Transmitter::Count) return false;
+    // Repair was appended. The earlier rear view was inserted before Recover and Camera.
+    const bool beforeRearView = parts.Num()==4*(Transmitter::Repair-1);
+    const bool beforeRepair = beforeRearView || parts.Num()==4*Transmitter::Repair;
+    if (!beforeRepair && parts.Num()!=4*Transmitter::Count) return false;
     Transmitter::Layout layout{};
     for (int i=0; i<parts.Num()/4; ++i) {
         Transmitter::Input input{FCString::Atoi(*parts[4*i]),FCString::Atof(*parts[4*i+1]),FCString::Atof(*parts[4*i+2]),FCString::Atof(*parts[4*i+3])};
         const bool usable = input.valid(i==Transmitter::Steering) && input.index<int(radio.now.size());
-        if (usable) layout[i+(old && i>=Transmitter::LookBack)] = input;
+        if (usable) layout[i+(beforeRearView && i>=Transmitter::LookBack)] = input;
     }
-    if (old) radio.adopt(layout,usages);
+    if (beforeRepair) radio.adopt(layout,usages,beforeRearView);
     else radio.layout = layout;
     return true;
 }

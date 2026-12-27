@@ -513,23 +513,25 @@ Frame wheelFrame(const Vehicle& v, int wheelIndex) {
 
 std::size_t movingScene(Tile& out, Mesh& hardware, const City& city, const Vehicle& player, const Traffic& traffic,
                         double time, bool cockpit, int detail, int finish, const Frame& eye,
-                        std::span<std::pair<const TrafficCar*,Frame>> cars,float wet,float daylight) {
+                        std::span<std::pair<const TrafficCar*,Frame>> cars,float wet,float daylight,bool plane) {
     const Geo body{hardware,player.body()};
     const Spec& s = spec(player.model);
-    if (!player.onLoop()) contactPatch({out.mesh,pose(player.p,player.yaw)},city,s.length,s.width,&player);
-    movingParts(body,player,daylight<.5f);
-    if (cockpit || s.bike) liveCabin(body,player,cockpit);
-    if (s.bike) bikeSuspension(body,player);
-    // The cached mudguards, cockpit and moving aero use the factory enamel.
-    // Refinish the player's copy, leaving the shared parts and traffic untouched.
-    if (finish) repaint(hardware,s.color,paintColor(player.model,finish));
-    playerLights(out.lights,player,body.frame);
-    if (player.exhaustPulse>0 && !s.electric && s.model!=Model::GoldWing && s.model!=Model::Kite &&
-        s.model!=Model::Gannet && s.model!=Model::Tern)
-        exhaust(body,player,time);
-    if (!cockpit) nitroJet(out,player,eye,time);
-    crashDebris({out.mesh},s,player.damage,body.frame,player.velocity,paintColor(player.model,finish),eye,time,detail == 0,daylight);
-    if (const Lamp fire = fireLight(s,player.damage,body.frame,time,false); fire.power>0) out.lights.push_back(fire);
+    if (!plane) {
+        if (!player.onLoop()) contactPatch({out.mesh,pose(player.p,player.yaw)},city,s.length,s.width,&player);
+        movingParts(body,player,daylight<.5f);
+        if (cockpit || s.bike) liveCabin(body,player,cockpit);
+        if (s.bike) bikeSuspension(body,player);
+        // The cached mudguards, cockpit and moving aero use the factory enamel.
+        // Refinish the player's copy, leaving the shared parts and traffic untouched.
+        if (finish) repaint(hardware,s.color,paintColor(player.model,finish));
+        playerLights(out.lights,player,body.frame);
+        if (player.exhaustPulse>0 && !s.electric && s.model!=Model::GoldWing && s.model!=Model::Kite &&
+            s.model!=Model::Gannet && s.model!=Model::Tern)
+            exhaust(body,player,time);
+        if (!cockpit) nitroJet(out,player,eye,time);
+        crashDebris({out.mesh},s,player.damage,body.frame,player.velocity,paintColor(player.model,finish),eye,time,detail == 0,daylight);
+        if (const Lamp fire = fireLight(s,player.damage,body.frame,time,false); fire.power>0) out.lights.push_back(fire);
+    }
     signalGeometry(out.mesh,city,player.p,time);
     cityMotion(out.mesh,city,player.p,time,detail,daylight);
     landmarkMotion(out.mesh,city,player.p,time,detail);
@@ -549,7 +551,7 @@ std::size_t movingScene(Tile& out, Mesh& hardware, const City& city, const Vehic
             default: brokenStreetProp({out.mesh}, city, hit, lod);
         }
     }
-    roadMist(out.mesh,city,player,time,detail,cockpit ? nullptr : &eye,daylight);
+    if (!plane) roadMist(out.mesh,city,player,time,detail,cockpit ? nullptr : &eye,daylight);
     return streetTraffic(out,city,traffic,player,time,detail,eye,cars,wet,daylight);
 }
 

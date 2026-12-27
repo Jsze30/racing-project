@@ -1489,12 +1489,21 @@ float relief(float station,float scale) {
 }
 
 // Station zero is the middle of the north edge. Walk from the east
-// cape (-8600) to the west (+8600), fanning out around both corners.
-// Keep the shelf level through the last cells used by landHeight.
-auto highlandProfile(float s) {
+// cape to the west, fanning out around both corners.
+constexpr float HillStep=16,SideOrigin=CityEast-MapLow.y;
+constexpr float CapeStation=SideOrigin+CityEdge;
+constexpr float OuterRun=2450,OuterVariation=120;
+
+std::pair<V2,V2> highlandRay(float s) {
     float side=std::abs(s)-CityEast;
     V2 edge{clamp(-s,MapLow.x,CityEast),MapLow.y+std::max(0.f,side)};
     V2 out{std::copysign(smooth(-640,0,side),-s),-smooth(640,0,side)};
+    return {edge,out};
+}
+
+// Keep the shelf level through the last cells used by landHeight.
+auto highlandProfile(float s) {
+    const auto [edge,out]=highlandRay(s);
     float cape=smooth(CityEdge,CityEdge-530,edge.y);
     float uplands=smooth(-420,-2050,edge.y);
 
@@ -1532,7 +1541,7 @@ auto highlandProfile(float s) {
         point(790-45*buttress,peak*(.58f+.08f*fold)),
         point(927-59*buttress,peak),point(1130+41*rib,114+31*fold),
         point(1560+84*fold,distant),
-        V3{edge+out*(2450+120*fold),-3} // The far side runs into the sea, seen from the islands to the south.
+        V3{edge+out*(OuterRun+OuterVariation*fold),-3} // The far side runs into the sea.
     }};
 }
 
@@ -1565,6 +1574,74 @@ std::array<V3,HillRows> hillRows(float s) {
     }
     rows[n]=bones[last];
     return rows;
+}
+
+inline void sampleGround(V2 point,const V3& a,const V3& b,const V3& c,float& height,V2* slope=nullptr) {
+    if (point.y<std::min({a.y,b.y,c.y}) || point.y>std::max({a.y,b.y,c.y}) ||
+        point.x<std::min({a.x,b.x,c.x}) || point.x>std::max({a.x,b.x,c.x})) return;
+    V3 ab=b-a,ac=c-a;
+    V3 n=cross(ab,ac);
+    if (std::abs(n.z)<1.e-6f) return;
+    V2 delta=point-a.xy();
+    float u=cross(delta,ac.xy())/n.z,v=cross(ab.xy(),delta)/n.z;
+    if (u<-.00001f || v<-.00001f || u+v>1.00001f) return;
+    // Take the exposed surface where a rock bank or slab overlaps
+    // the base. Never average across a portal or probe its far side.
+    float z=a.z+u*ab.z+v*ac.z;
+    if (z<=height) return;
+    height=z;
+    if (slope) {
+        // Limit the attitude on near-vertical rock, never its height.
+        V2 grade=-n.xy()/n.z;
+        *slope=len2(grade)>1 ? unit(grade) : grade;
+    }
+}
+
+float headlandHeight(V2 point) {
+    // The side cells count from the cape, leaving a short step at each north corner.
+    constexpr int corner=int(CityEast/HillStep);
+    const int last=corner+int(std::ceil((CityEdge-MapLow.y)/HillStep));
+    const auto station=[&](int i) {
+        const int k=std::abs(i);
+        const float s=k<=corner ? k*HillStep : CapeStation-(last-k)*HillStep;
+        return i<0 ? -s : s;
+    };
+    const auto side=[&](int i) {
+        const auto [edge,out]=highlandRay(station(i));
+        return cross(out,point-edge);
+    };
+    // Rays sweep monotonically around each half of the coast.
+    int lo=point.x>0 ? -last : 0,hi=lo+last;
+    while (hi-lo>1) {
+        const int mid=lo+(hi-lo)/2;
+        if (side(mid)<0) lo=mid;
+        else hi=mid;
+    }
+    // Also test the adjoining strip within rounding distance of a shared ray.
+    if (lo>-last && side(lo)>-.01f) --lo;
+    if (hi<last && side(hi)<.01f) ++hi;
+
+    // Keep the three rows meeting a probe near a seam, keyed from one.
+    const auto row=[&](int i) -> const std::array<V3,HillRows>& {
+        static thread_local std::array<V3,HillRows> rows[3];
+        static thread_local int keys[3]{};
+        const int key=i+last+1,slot=key%3;
+        if (keys[slot]!=key) {
+            rows[slot]=hillRows(station(i));
+            keys[slot]=key;
+        }
+        return rows[slot];
+    };
+    float height=0;
+    for (int i=lo;i<hi;++i) {
+        const auto& a=row(i);
+        const auto& b=row(i+1);
+        for (int j=1;j<HillRows;++j) {
+            sampleGround(point,a[j-1],b[j-1],b[j],height);
+            sampleGround(point,a[j-1],b[j],a[j],height);
+        }
+    }
+    return height;
 }
 
 // How densely firs stand, from 0 to 1. They need soil under them and stop below the bare tops.
@@ -1612,16 +1689,16 @@ void headlands(Geo g,V2 lo,V2 hi,int detail) {
         // One extra section on either side gives matching normals at
         // tile borders, even when the two tiles have different detail.
         constexpr float HillGrain=Grain*.3f; // At this range the cracks of the stone read as crags.
-        auto prev=hillRows(std::max(-8600.f,start-16)),row=hillRows(start);
+        auto prev=hillRows(start-HillStep),row=hillRows(start);
         float origin=std::floor(start*HillGrain);
-        int steps=int(std::ceil((end-start)/16));
+        int steps=int(std::ceil((end-start)/HillStep));
         std::uint32_t last=0;
         for (int i=0;i<=steps;++i) {
-            float s=std::min(start+16*i,end);
+            float s=std::min(start+HillStep*i,end);
             // The end cells only span 12 m. Use the same 16 m normal
             // sample as their neighbors, then clip the mesh to the edge.
-            if (steps==1 && i==1) prev=hillRows(std::max(-8600.f,s-16));
-            auto next=hillRows(std::min(s+16,8600.f));
+            if (steps==1 && i==1) prev=hillRows(s-HillStep);
+            auto next=hillRows(s+HillStep);
             float v=0;
             auto first=std::uint32_t(g.mesh.vertices.size());
             for (int j=0;j<HillRows;++j) {
@@ -1637,7 +1714,7 @@ void headlands(Geo g,V2 lo,V2 hi,int detail) {
                 }
             }
             if (i<steps) {
-                if (s+16>end) next=hillRows(end);
+                if (s+HillStep>end) next=hillRows(end);
                 // The last range is too far away for single trees.
                 for (int j=1;j+1<HillRows;++j) {
                     const float run=len((row[j]-row[0]).xy());
@@ -1651,12 +1728,12 @@ void headlands(Geo g,V2 lo,V2 hi,int detail) {
     };
     if (lo.y==MapLow.y) ridge(-hi.x,-lo.x);
     const float south=std::min(hi.y,CityEdge);
-    if (lo.x==MapLow.x && lo.y<south) ridge(5900+lo.y,5900+south);
-    if (hi.x==CityEast && lo.y<south) ridge(-5900-south,-5900-lo.y);
+    if (lo.x==MapLow.x && lo.y<south) ridge(SideOrigin+lo.y,SideOrigin+south);
+    if (hi.x==CityEast && lo.y<south) ridge(-SideOrigin-south,-SideOrigin-lo.y);
 
-    // Open sea out to the horizon, past the flat ends of both capes. The
-    // corner cells fill the corners of the sheet.
-    constexpr float horizon=16000,cape=4700,panel=2000;
+    // Cover the camera's 26 km sky dome even 14 km offshore. Only a few
+    // boundary cells own the sea, so most tiles retain tight culling bounds.
+    constexpr float horizon=42000,panel=3024; // Whole 12 m repeats.
     auto sheet=[&](V2 a,V2 b) {
         for (float y=a.y;y<b.y;y+=panel) for (float x=a.x;x<b.x;x+=panel) {
             const V2 p{x,y},q{std::min(b.x,x+panel),std::min(b.y,y+panel)};
@@ -1664,22 +1741,32 @@ void headlands(Geo g,V2 lo,V2 hi,int detail) {
             g.quad({p,0},{q.x,p.y,0},{q,0},{p.x,q.y,0},Basin,(q-p)/12,p/12-phase);
         }
     };
-    const bool bottom=hi.y==MapHigh.y;
-    if (bottom) sheet({lo.x,hi.y},{hi.x,horizon});
     for (float side : {-1.f,1.f}) {
         const float shore=side<0 ? MapLow.x : CityEast,edge=side<0 ? MapLow.x : MapHigh.x;
+        const float x=side<0 ? lo.x : hi.x;
         auto beside=[&](float from,float top,float base) {
-            if (side<0) sheet({-horizon,top},{-from,base});
+            if (side<0) sheet({-horizon,top},{from,base});
             else sheet({from,top},{horizon,base});
         };
-        if ((side<0 ? lo.x : hi.x)==shore) {
-            if (lo.y<south) beside(cape,lo.y,south);
+        if (x==shore) {
+            if (lo.y==MapLow.y) beside(0,-horizon,MapLow.y);
+            if (lo.y==0) beside(shore,MapLow.y,CityEdge);
             if (lo.y<CityEdge && hi.y>=CityEdge) {
                 const V2 a{shore,CityEdge},b{shore+side*1650,CityEdge};
                 seawall(g,side<0 ? a : b,side<0 ? b : a,2);
+                // Close the flat cape past the armour stone, including the final slope below sea level.
+                const auto tip=hillRows(-side*CapeStation);
+                V3 start{b,Shelf};
+                for (V3 end:tip) {
+                    if (side*(end.x-start.x)<=0) continue;
+                    const V3 l=side<0 ? end : start,r=side<0 ? start : end;
+                    g.quad({r.xy(),-4},{l.xy(),-4},l,r,bedrock(0x66777d,.57f),{(r.x-l.x)*Grain,3});
+                    start=end;
+                }
             }
         }
-        if ((side<0 ? lo.x : hi.x)==edge && hi.y>CityEdge) beside(std::abs(edge),std::max(lo.y,CityEdge),bottom ? horizon : hi.y);
+        if (x==edge && lo.y==CityEdge) beside(edge,CityEdge,MapHigh.y);
+        if (x==edge && hi.y==MapHigh.y) beside(0,MapHigh.y,horizon);
     }
 }
 
@@ -1766,26 +1853,7 @@ float City::landHeight(V2 point,V2* slope) const {
             const int j=int((point.y-y*CellSize)/PavingStep);
             ground=ground.subspan(2*(j*PavingSteps+i),2);
         }
-        for (const auto& [a,b,c] : ground) {
-            if (point.y<std::min({a.y,b.y,c.y}) || point.y>std::max({a.y,b.y,c.y}) ||
-                point.x<std::min({a.x,b.x,c.x}) || point.x>std::max({a.x,b.x,c.x})) continue;
-            V3 ab=b-a,ac=c-a;
-            V3 n=cross(ab,ac);
-            if (std::abs(n.z)<1.e-6f) continue;
-            V2 delta=point-a.xy();
-            float u=cross(delta,ac.xy())/n.z,v=cross(ab.xy(),delta)/n.z;
-            if (u<-.00001f || v<-.00001f || u+v>1.00001f) continue;
-            // Take the exposed surface where a rock bank or slab overlaps
-            // the base. Never average across a portal or probe its far side.
-            float z=a.z+u*ab.z+v*ac.z;
-            if (z<=height) continue;
-            height=z;
-            if (slope) {
-                // Limit the attitude on near-vertical rock, never its height.
-                V2 grade=-n.xy()/n.z;
-                *slope=len2(grade)>1 ? unit(grade) : grade;
-            }
-        }
+        for (const auto& [a,b,c] : ground) sampleGround(point,a,b,c,height,slope);
     };
     sample(owner->second);
     if (raised) return height+WalkRise;
@@ -1803,6 +1871,16 @@ float City::landHeight(V2 point,V2* slope) const {
             if (other!=cells.end()) sample(other->second);
         }
     return height;
+}
+
+float flightSurface(const City& city,V2 point) {
+    if (point.y<=CityEdge && (point.y<MapLow.y || point.x<=MapLow.x || point.x>=CityEast)) {
+        constexpr float reach=OuterRun+OuterVariation;
+        if (std::abs(point.x)>CityEast+reach || point.y<MapLow.y-reach) return 0;
+        return headlandHeight(point);
+    }
+    if (point.x<MapLow.x || point.x>=MapHigh.x || point.y>=MapHigh.y) return 0;
+    return std::max(city.landHeight(point),waterLevel(point));
 }
 
 // One paving for a whole cell, because a triangle has room for only one.

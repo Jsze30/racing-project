@@ -19,7 +19,7 @@ enum class Action : std::uint8_t {
     NextLevel, NextRace,
     PlayTogether, HostRoom, EnterCode, EraseCode, PasteCode, JoinRoom, CopyCode, LeaveRoom, FriendArrows, MapFriend, JoinEvent, InviteFriends, MapGarage,
     Handbrake, Nitro, LookBack, Reset, ShowPhoto, MapPark,
-    SetClass, Cars, Bikes, NextType, PrevClass, NextClass
+    SetClass, Cars, Bikes, NextType, PrevClass, NextClass, Planes
 };
 // Atlas icons carry the index of the place or friend they represent.
 constexpr bool mapEvent(Action kind) {
@@ -54,6 +54,8 @@ struct Keys {
     Keys();
     struct Bound { Action action; Device device; std::string_view key; int places; };
     std::vector<Bound> bound()const; // Everything that has a key at the moment.
+    Keys forFlight()const;
+    Keys forBike()const;
     std::string_view name(Action action,Device device,int place,bool playstation=false)const;
     bool bind(int row,Device device,std::string_view key); // The actions that had it take the old one. False where a fixed key is in the way.
     void load(Device device,const std::array<std::string_view,Count>& saved); // Empty where nothing is.
@@ -97,6 +99,7 @@ struct Rig {
         return f.fixture!=Fixture::Solid && std::any_of(fallen.begin(),fallen.end(),[&](V3 p) { return len2(f.base-p)<.0025f; });
     }
     void update(const Vehicle& v,const City& city,const Controls& controls,Screen screen,View view,float dt);
+    void followPlane(const Airfield::Flight& plane,const City& city,const Controls& controls,Screen screen,View view,float dt);
     void followFall(const Vehicle& v,bool begin,bool switchView,float dt);
 };
 bool openLine(const City& city,V3 from,V3 to); // No house, hill or deck in between.
@@ -139,8 +142,8 @@ struct Game;
 // A radio control transmitter, plugged in or paired as a joystick. The Mac side fills in name, axes and now before each
 // frame. What each stick and switch is for is guessed from the usual layout until the driver shows it.
 struct Transmitter {
-    enum Use : std::uint8_t { Steering, Gas, Brake, Handbrake, Nitro, LookBack, Reset, Camera, Count };
-    static constexpr std::array<std::string_view,Count> names{"Steering","Gas","Brake","Handbrake","Nitro","Rear view","Recover","Camera"};
+    enum Use : std::uint8_t { Steering, Gas, Brake, Handbrake, Nitro, LookBack, Reset, Camera, Repair, Count };
+    static constexpr std::array<std::string_view,Count> names{"Steering","Gas","Brake","Handbrake","Nitro","Rear view","Recover","Camera","Repair"};
     struct Input {
         int index=-1; // Into now, or none.
         float rest=0, full=1, left=0; // Where it lies untouched, all the way and, for the steering, all the way left.
@@ -156,14 +159,14 @@ struct Transmitter {
     int learning=-1; // The use being shown.
     // An axis from the report. One pushed past its end comes round as a huge number.
     static float scaled(long value,long low,long high,int bits);
-    // The sticks as every radio sends them and the switches on channels 5 to 7. False for any other joystick.
+    // The sticks as every radio sends them and the switches on channels 5 to 8. False for any other joystick.
     bool guess(std::span<const int> usages);
     void syncSwitches();
     // Hold a press across display frames, exactly until the next physics tick.
     bool takeBrakeTap() {return std::exchange(tapped,false);}
     void receive(int index,float value);
-    // A setup of 0.4.8, over that guess. What its driver never touched makes way for the new standard.
-    void adopt(const Layout& saved,std::span<const int> usages);
+    // Upgrade a setup without Repair. Only the oldest ones also lack rear view.
+    void adopt(const Layout& saved,std::span<const int> usages,bool beforeRearView=true);
     float amount(int use) const; // 0 to 1, the steering from -1.
     void learn(int use,bool everything);
     void skip();
@@ -174,8 +177,11 @@ struct Transmitter {
 private:
     void switches();
     bool everything=false,active=false,told=false;
-    int pocketButton=-1, alternateSD=-1;
-    bool alternateHigh=false, armBrake=true, tapped=false, cameraTap=false;
+    // AETR axes are independent of a saved two-stick driving layout.
+    std::array<int,4> flightAxes{-1,-1,-1,-1};
+    float flightLever=-1; // Arm on low throttle, then remember the last physical position.
+    int pocketButton=-1, alternateSD=-1, pocketSA=-1;
+    bool alternateHigh=false, armBrake=true, tapped=false, cameraTap=false, repairTap=false;
     std::array<bool,Count> down{},on{}; // Where each switch is, and what a press of one that stays down turned on.
     std::array<bool,2> live{}; // The pedals, once they were seen at rest.
     Layout before{};
@@ -192,7 +198,7 @@ struct Room {
     static constexpr bool StreetCars=true; // False keeps the streets empty while friends are here.
     static constexpr std::uint8_t Everyone=255;
     static constexpr double Notice=30; // Seconds that the word of a running race stays on the road.
-    static constexpr std::uint32_t Version=13; // Raise whenever a message, a road or a course changes. Only equal versions meet.
+    static constexpr std::uint32_t Version=15; // Raise whenever a message, a road or a course changes. Only equal versions meet.
     static constexpr std::string_view Alphabet="346789ACDEFGHJKMNPQRTUVWXY"; // Codes leave out what is easily misread.
     static constexpr std::uint16_t Silent=65535; // The ping of a friend who has stopped answering.
     // One per seat, clear of the yellow, coral and cyan the instruments already use.
@@ -235,6 +241,7 @@ struct Room {
         std::int8_t runner=-1; // Seat that everyone else hunts.
         std::uint8_t asked=255; // Whom it is open to, a bit per seat.
         bool intro=true,repair=true,barricades=true;
+        std::uint32_t request=0; // Matches an Ask to its reply, even across an immediate retry.
         Spawn origin{};
     };
     // The event the host started last, kept even by a Mac that has left it.
@@ -248,10 +255,12 @@ struct Room {
         std::array<float,Seats+1> along{}; // Course distance of each entrant when last heard, also for those who only look on.
         std::array<float,Seats> times{}; // Of those across the line.
         double home=0; // When the last one was.
+        int by=-1; // Organizer of an invited start until GO.
         bool own=false; // Began as somebody's own race, with street cars of its own.
     } event{};
     Plan plan{}; // Of that event, for another go.
     std::array<std::optional<Plan>,Seats> wishes{}; // What each seat has asked for, held by the host until nobody is mid-race.
+    std::uint32_t request=0; // Last request made here.
     bool waiting=false; // The player's own request is held.
     static constexpr std::string_view Held="Starts when everyone is done";
     int entered=-1; // The session this game has taken its seat in.
@@ -445,7 +454,7 @@ struct Race {
             V2 heard{}; // Velocity as sent. For a computer driver of ours p, heard and heardAt hold what went out last.
             double heardAt=0;
             std::uint8_t cuts=0;
-            float steer=0,rpm=0;
+            float steer=0,rpm=0,riderLean=0;
             bool handbrake=false,burning=false;
             std::array<float,4> travel{};
             // What is left of the last correction, faded out instead of jumping.
@@ -530,7 +539,7 @@ struct Race {
         return rows;
     }
     int startRow()const{return int(setupRows().size());}
-    int settingsRow()const{return active ? 1 : startRow()+(friends ? 2 : 1);} // Behind the two ways to start.
+    int settingsRow()const{return active ? 1 : startRow()+1;}
     // The buttons of the results. The next level is there for the taking after a win, but not after the first few seconds of an endless
     // Chase, which are a record as well.
     std::vector<Action> resultRows()const{
@@ -592,7 +601,9 @@ struct Game {
     std::vector<int> invitees()const; // Every friend, and everyone at once while somebody is left out.
     int chosen()const {const auto seats=invitees(); return std::ranges::count(seats,invitee) ? invitee : seats.front();} // Among them.
     void want(int seat); // Turns a friend in the setup on or off, or everyone on.
-    void goOn(); // Waits no longer for those who were called.
+    bool lostInvite=false; // Everyone selected left while setup was open.
+    bool awaiting()const {return called || (joining() && theirs->event && theirs->event==room.call.id && ((room.call.joined>>room.self)&1));}
+    void goOn(); // Cancel a request or withdraw an answer.
     bool wanting()const {return (race.friends&room.wanted)!=0;} // Whether there is anybody to wait for.
     std::uint8_t invitable()const; // Who could be asked into what the player is in, a bit per seat.
     bool invited(int seat)const {return room.time<room.seen[seat].asked+Room::Notice;} // A moment ago.
@@ -672,6 +683,18 @@ struct Game {
     std::array<Traffic,3> otherStreets{};
     int myStreet=0;
     Airfield airfield{};
+    Airfield::Pilot pilot{};
+    bool planeTab=false;
+    int planeIndex=0;
+    std::array<int,skyport::PlaneCount> liveries{};
+    bool canFly()const {return !room.together() && !room.opening() && !race.active;}
+    bool planeMenu()const {return screen==Screen::Garage && planeTab;}
+    bool showPlane()const {return screen==Screen::Garage ? planeTab : pilot.active;}
+    skyport::Craft planeChoice()const {return skyport::planeAt(planeIndex);}
+    Airfield::Flight visiblePlane()const;
+    void startFlight();
+    void flightStep(Controls input,float dt);
+    void leaveFlight();
     std::vector<V3> cars()const; // Everyone the planes have to look out for.
     void flyPlanes(float dt);
     std::array<float,Garages.size()> doors{}; // How far the door of each garage is open.
@@ -712,6 +735,7 @@ struct Game {
     Screen beforePhone=Screen::Drive, beforeRace=Screen::Drive;
     int phoneSelection=0, eventSelection=-1, eventParent=-1;
     bool settingsRow(int row)const {
+        if (pilot.active && (row==7 || row==RaceRow || row==ChaseRow || row==TogetherRow)) return false;
         if (row==TrafficRow && eventSelection>=0 && race.closed && !race.tag()) return false;
         if (((row==TrafficRow && eventSelection<0) || row==5) && room.guest()) return false; // The host's.
         if (row==TrafficRow && room.together() && !Room::StreetCars) return false;
@@ -745,7 +769,7 @@ struct Game {
     Keys keys{};
     bool binding=false; // The next key pressed belongs to the selected action.
     int place()const; // Of Keys.
-    std::string_view key(Action command,int where=0)const {return keys.name(command,gamepad ? Keys::Gamepad : Keys::Keyboard,where ? where : place(),playstation);} // On the device in use.
+    std::string_view key(Action command,int where=0)const; // On the device in use.
     std::optional<V2> controlsRow(int row)const; // Its column and line on the Controls page, none while it isn't there.
     void bindKey(std::string_view key,bool pad);
     std::string notice;
@@ -767,7 +791,6 @@ struct Game {
     void roomEnd();
     void roomBreaks(std::uint8_t to,bool all); // Props broken in this step, or every one lying about.
     void roomRequest(bool again,bool intro); // Starts it with friends.
-    void roomOffer(bool intro); // Tells friends of what the player has begun alone.
     void roomRegroup(Race& next)const; // Friends keep their places when an event starts or ends.
     void roomQuit();
     void roomFinish(int slot,float time); // Slot -1 is the player.
@@ -799,7 +822,7 @@ struct Game {
     void notify(std::string text);
     int eventPaint(const Race& r)const{return r.paint>=0 ? r.paint : finishes[int(r.choice)];}
     int paint()const{return race.active && player.model==race.choice ? eventPaint(race) : finishes[int(player.model)];} // Of the vehicle on the road.
-    int finish()const{return screen==Screen::Garage ? previewFinish : setup() ? eventPaint(page()) : paint();}
+    int finish()const{return screen==Screen::Garage && !planeTab ? previewFinish : setup() ? eventPaint(page()) : paint();}
     void pick(Race& next,Race::Setup row,int d); // The next vehicle or color.
     Vehicle visible() const;
     Lens camera() const;
@@ -816,7 +839,7 @@ struct Game {
     // The driver's view is only shown between the start and the finish.
     View shownView()const{return player.tumbling || race.intro() || race.over>Race::Leave ? View::Chase : view;}
     bool photoView()const{return screen==Screen::Photo || (screen==Screen::Time && timeInPhoto);}
-    bool cockpitView()const{return lastView==View::Cockpit && !player.overboard && !filtered.lookBack && screen!=Screen::Garage && !photoView() && !setup();}
+    bool cockpitView()const{return !pilot.active && lastView==View::Cockpit && !player.overboard && !filtered.lookBack && screen!=Screen::Garage && !photoView() && !setup();}
     bool previewing()const{return screen==Screen::Photo || screen==Screen::Garage || setup();}
 };
 
@@ -879,7 +902,7 @@ void menuNotice(Canvas& canvas,const Game& game,V2 origin,V2 size); // Below a p
 float keyWidth(std::string_view key,float height);
 void keyMark(Canvas& canvas,V2 middle,std::string_view key,float height,RGB color,float alpha=1); // On a badge: its name, or the shape on a PlayStation controller.
 float invitationWidth(const Game& game); // Zero when there is nothing to show.
-void invitation(Canvas& canvas,const Game& game,V2 topLeft,float height,float alpha=.68f);
+void invitation(Canvas& canvas,const Game& game,V2 topLeft,float height,float alpha=.68f,float maxWidth=RaceWidth);
 void friendTags(Canvas& canvas,const Game& game); // Clear of every pane already on the canvas.
 void rivalMark(Canvas& canvas,const Game& game);
 std::string raceTime(float seconds);
@@ -889,6 +912,7 @@ V2 raceMap(Canvas& canvas,const Game& game,V2 bottomLeft);
 void raceHud(Canvas& canvas,const Game& game);
 void raceGeometry(Mesh& out,const Game& game,V3 eye);
 void garageDoors(Mesh& out,const Game& game,V3 eye);
+void flightHud(Canvas& c,const Game& game);
 Spawn placeBehind(Game& game,const Vehicle& car); // Right behind a friend, facing the way they do.
 void advanceRivals(Game& game,float dt);
 void settle(V3& gap,V3& rate,float hardest); // One step of closing a gap no harder than this, in m/s².

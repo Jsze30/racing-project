@@ -58,6 +58,7 @@ author_materials() {
         "-ini:Engine:[/Script/Engine.GarbageCollectionSettings]:gc.AllowParallelGC=False"
     test -s "Content/Generated/M_NS_LowBeam.uasset"
     test -s "Content/Generated/M_NS_Frost.uasset"
+    test -s "Content/Generated/M_NS_RoadMotion.uasset"
     test -s "Content/Generated/M_NS_Ghost.uasset"
     test -s "Content/Generated/T_NS_Clouds.uasset"
     test -s "Content/Generated/T_NS_RoadWear.uasset"

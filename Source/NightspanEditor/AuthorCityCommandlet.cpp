@@ -1,5 +1,5 @@
 #include "AuthorCityCommandlet.h"
-#include "Frost.h"
+#include "PostEffects.h"
 #include "HarborClouds.h"
 #include "HarborWater.h"
 #include "RoadWear.h"
@@ -1724,6 +1724,9 @@ int32 UAuthorCityCommandlet::Main(const FString&) {
     UMaterial* Frost = OpenAsset<UMaterial>(TEXT("M_NS_Frost"));
     if (!Frost || !BuildFrost(Frost)) return 1;
     Assets.Add(Frost);
+    UMaterial* Motion = OpenAsset<UMaterial>(TEXT("M_NS_RoadMotion"));
+    if (!Motion || !BuildRoadMotion(Motion)) return 1;
+    Assets.Add(Motion);
     UMaterial* Ghost = OpenAsset<UMaterial>(TEXT("M_NS_Ghost"));
     if (!Ghost || !BuildGhost(Ghost)) return 1;
     Assets.Add(Ghost);

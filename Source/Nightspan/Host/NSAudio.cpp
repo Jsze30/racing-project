@@ -240,6 +240,9 @@ class DriveAudio final : public Audio {
     Track tires, skid, harbor, rain, wind, suspension;
     // The loudest aircraft in earshot. Its roar reuses the spray recording an octave down over the low rumble.
     Track roar, thunder;
+    Track turbine, fanOne, fanTwo, slipstream, runway, touchdown, planeCrash;
+    bool flying = false, crashed = false;
+    float shaftSpeed = 0.f, airborneTime = 0.f, sinkRate = 0.f;
     Track shutter; // The door of the nearest garage.
     std::array<float, Garages.size()> doors{};
     Track nitro, compressor, inverter, gust;
@@ -274,6 +277,12 @@ class DriveAudio final : public Audio {
     bool ended = false; // Finish tone of the running event.
     V3 lastPlayer{};
 
+    auto roadLoops() {
+        return std::array{&idle,&rumble,&intake,&eight,&boost,&flatSix,&lug,&v12,&moto,&race,
+                          &torqueBed,&ten,&six,&twin,&four,&straight,&induction,&headers,&growl,&field,
+                          &pulse,&flux,&reduction,&belt,&regeneration,&jet,&fire,&scrape,&flat,&tires,&skid};
+    }
+
     void acoustics(float depth) {
         const float amount = sat(depth / 15.f);
         if (amount != interior && device.IsValid()) {
@@ -281,11 +290,9 @@ class DriveAudio final : public Audio {
                 device->ActivateReverbEffect(tunnel.Get(),tunnel->GetFName(),1.f,1.f,.02f);
             if (amount == 0.f)
                 device->DeactivateReverbEffect(tunnel->GetFName());
-            for (Track* track : {&idle,&rumble,&intake,&eight,&boost,&flatSix,&lug,&v12,&moto,&race,
-                                 &torqueBed,&ten,&six,&twin,&four,&straight,&induction,&headers,&growl,&field,
-                                 &pulse,&flux,&reduction,&belt,&regeneration,&shift,&blip,&overrun,&bypass,
-                                 &tap,&chassis,&crunch,&wreck,&glassBreak,&post,&jet,&fire,&scrape,&flat,
-                                 &blowout,&tires,&skid,&suspension})
+            for (Track* track : roadLoops()) track->send(.35f * amount);
+            for (Track* track : {&shift,&blip,&overrun,&bypass,&tap,&chassis,&crunch,&wreck,
+                                 &glassBreak,&post,&blowout,&suspension})
                 track->send(.35f * amount);
             interior = amount;
         }
@@ -755,13 +762,81 @@ class DriveAudio final : public Audio {
         loudest = next;
         const auto& flight = flights[next];
         const float distance = len(flight.p - listener), gain = level(flight);
-        const float closing = dot(game.player.velocity - flight.velocity, unit(flight.p - listener));
-        const float doppler = clamp(343.f / (343.f - closing), .75f, 1.35f);
+        const V3 velocity = flying ? game.pilot.plane.velocity : game.player.velocity;
+        const float closing = dot(velocity - flight.velocity, unit(flight.p - listener));
+        const float doppler = clamp(343.f / std::max(1.f, 343.f - closing), .75f, 1.35f);
         // Air swallows the hiss first, which leaves a distant take off as a low growl.
         const float air = std::min(cutoff, lerp(7000.f, 420.f, std::sqrt(sat(distance / 1800.f))));
         for (Track* track : {&roar, &thunder}) track->place(flight.p, flight.yaw, flight.pitch);
         roar.loop(.36f * gain * outside, .52f * doppler * lerp(.8f, 1.f, flight.power), master, dt, air);
         thunder.loop(.42f * gain * outside, .60f * doppler, master, dt, std::min(air, 1200.f));
+    }
+
+    void updatePilot(const Game& game, float dt, float outside, float cutoff, bool changed) {
+        using skyport::Craft;
+        const auto& pilot = game.pilot;
+        const auto& plane = pilot.plane;
+        const Craft craft = plane.craft;
+        const bool electric = skyport::airframe(craft).original;
+        const bool paired = craft == Craft::F22 || craft == Craft::F15 || craft == Craft::Scythe || craft == Craft::Nacre;
+        const bool ion = craft == Craft::Sundog;
+        const float tune = craft == Craft::F15 ? .91f : craft == Craft::F16 ? 1.09f : craft == Craft::F35 ? .96f :
+                           craft == Craft::Scythe ? 1.13f : craft == Craft::Nacre ? .83f : ion ? 1.19f : 1.f;
+        const float power = sat(plane.power);
+        const float burner = smooth(.9f, 1.f, power);
+        const bool impact = pilot.impact > 0.f;
+        if (changed) {
+            shaftSpeed = power;
+            airborneTime = 0.f;
+            crashed = false;
+        }
+        if (!paused) {
+            const float target = impact ? 0.f : power;
+            shaftSpeed = damp(shaftSpeed, target, electric ? 9.f : target > shaftSpeed ? 4.7f : 2.5f, dt);
+            if (impact && !crashed)
+                planeCrash.hit(1.f, .62f * master * (1.f - .16f * cabin), FMath::FRandRange(.87f, 1.06f));
+            if (!impact && pilot.grounded && airborneTime > .25f && plane.speed > 3.f) {
+                const float force = .18f + .58f * smooth(.3f, 5.f, sinkRate) + .24f * sat(plane.speed / 95.f);
+                touchdown.hit(force, .36f * master, FMath::FRandRange(.94f, 1.08f));
+            }
+            airborneTime = pilot.grounded || impact ? 0.f : airborneTime + dt;
+            sinkRate = -plane.velocity.z;
+            crashed = impact;
+        }
+
+        // Ahead of the intakes the whine carries over the exhaust. Pitching across the
+        // airstream reduces the ram air reaching the fan, even at constant throttle.
+        const V3 axis = plane.frame().x;
+        const float forward = smooth(-.75f, .85f, dot(axis, unit(game.camera().p - plane.p)));
+        const float ram = sat(dot(axis, plane.velocity) / 350.f);
+        const float live = impact ? 0.f : 1.f;
+        const float engine = master * (1.f - .32f * cabin) * (1.f - .1f * burner);
+        const float filter = lerp(18000.f, 2300.f, cabin);
+        const float core = (.115f + .19f * power + .085f * shaftSpeed) * (electric ? .56f : 1.f) * (1.f - .26f * forward);
+        turbine.loop(live * core, (.76f + .32f * shaftSpeed) * std::sqrt(tune), engine, dt, filter);
+        // Let the two shafts beat and draw closer as they spin up.
+        const float rate = tune * (.66f + .84f * shaftSpeed + .035f * ram);
+        const float fanGain = live * (.08f + .145f * shaftSpeed) * (paired ? .68f : 1.f) *
+                              (electric ? .52f : 1.f) * (.86f + .36f * forward);
+        fanOne.loop(fanGain, rate, engine, dt, filter);
+        fanTwo.loop(paired ? fanGain : 0.f, rate * (1.012f - .008f * shaftSpeed), engine, dt, filter);
+        inverter.loop(electric ? live * (.08f + .16f * shaftSpeed + (ion ? .085f : .035f) * burner) : 0.f,
+                      rate * (ion ? 1.08f : .89f), engine, dt, cutoff);
+        nitro.loop(live * burner * (electric ? .12f : .23f), tune * (.81f + .22f * power), engine, dt, filter);
+
+        const float speed = plane.speed;
+        const float fast = smooth(32.f, 370.f, speed);
+        const float buffeting = std::max(smooth(1.3f, 6.f, std::abs(pilot.load)), pilot.stall ? .85f : 0.f);
+        const float drag = .07f * (1.f - plane.stow) + .09f * buffeting;
+        const float rush = smooth(6.f, 86.f, speed) * (.105f + drag + .145f * fast);
+        slipstream.loop(live * rush * outside, .76f + .55f * fast + .11f * buffeting, master, dt, cutoff);
+        // The runway rumble recedes as the wheels clear the ground.
+        const float roll = pilot.grounded ? smooth(1.f, 56.f, speed) : 0.f;
+        runway.loop(live * .18f * roll, .56f + .29f * roll, master, dt, 480.f);
+        const float low = 1.f - smooth(Shelf + 10.f, Shelf + 260.f, plane.p.z);
+        shore = damp(shore, low > 0.f ? waterfront(plane.p.xy()) : 0.f, 5.f, dt);
+        harbor.loop((.035f + .11f * shore) * low * outside, 1.f, master, dt, cutoff);
+        rain.loop(.14f * std::sqrt(game.weather.rain) * outside, 1.f + .12f * fast, master, dt, cutoff);
     }
 
 public:
@@ -826,6 +901,13 @@ public:
         nitro.make(owner, synth::nitro());
         compressor.make(owner, synth::compressor(false));
         inverter.make(owner, synth::compressor(true));
+        turbine.make(owner, synth::turbine());
+        fanOne.make(owner, synth::intakeFan());
+        fanTwo.bind(owner, fanOne.samples(), false, BytesPerSecond / 5);
+        slipstream.make(owner, synth::slipstream());
+        runway.bind(owner, slipstream.samples(), false, BytesPerSecond * 2);
+        touchdown.make(owner, synth::groundStrike(false));
+        planeCrash.make(owner, synth::groundStrike(true));
         gust.make(owner, synth::gust(), true);
         shutter.make(owner, synth::shutter(), true);
         ahead.make(owner, synth::ahead());
@@ -852,15 +934,29 @@ public:
         const Race& event = game.race;
         const double start = game.seconds - event.elapsed;
         const bool started = event.active && !game.frozen() && start > raceStart + .5 * FixedDt;
-        const bool changed = started || model != v.model;
+        const bool switched = flying != game.pilot.active;
+        const bool changed = started || model != v.model || switched;
         if (paused && game.frozen() && master == 0.f && !changed) return;
+        flying = game.pilot.active;
         const City& city = *game.city;
-        const float depth = city.tunnelDepth(v.p, v.road);
+        const float depth = flying ? 0.f : city.tunnelDepth(v.p, v.road);
         acoustics(depth);
+        if (switched) {
+            // Park the old voices once. The burner and inverter serve both sets of engines.
+            for (Track* track : {&nitro,&inverter}) track->release(0.f, dt);
+            if (flying) {
+                for (Track* track : roadLoops()) track->release(0.f, dt);
+                for (Track* track : {&compressor,&gust,&wind}) track->release(0.f, dt);
+                for (Track& voice : traffic) voice.release(0.f, dt);
+                assigned.fill(0);
+            } else {
+                for (Track* track : {&turbine,&fanOne,&fanTwo,&slipstream,&runway}) track->release(0.f, dt);
+            }
+        }
         if (changed || (!paused && game.frozen())) {
             for (Track* track : {&tap,&chassis,&crunch,&wreck,&post,&glassBreak,&blowout,
                                  &suspension,&shift,&blip,&overrun,&bypass,&grid,&go,
-                                 &ahead,&behind,&finalLap,&launch,&triumph})
+                                 &ahead,&behind,&finalLap,&launch,&triumph,&touchdown,&planeCrash})
                 track->silenceHit();
             for (Track& voice : others) voice.silenceHit();
             shifting = false;
@@ -871,7 +967,7 @@ public:
         paused = game.frozen();
         master = approach(master, paused ? 0.f : 1.f, dt / (paused ? .08f : .15f));
         bool crossed = false;
-        if (event.active && !paused) {
+        if (!flying && event.active && !paused) {
             raceStart = start;
             const float left = (event.launch() - event.elapsed) / event.beat();
             const int first = std::max(3, int(event.launch()));
@@ -897,17 +993,22 @@ public:
             caught = event.caught;
             crossed = event.finished() && !std::exchange(ended, event.finished());
         }
-        if (!paused) moments(game, crossed);
+        if (!flying && !paused) moments(game, crossed);
         // Hold the engines back under the countdown, then open up off the line.
         const float duck = event.active ? lerp(.7f, 1.f, smooth(.25f, .9f, event.elapsed - event.launch())) *
                                           lerp(1.f, .4f, smooth(Race::Leave, Race::Results, event.over)) : 1.f;
-        const bool enclosed = !s.bike && game.cockpitView();
+        const bool enclosed = flying ? game.showPlane() && game.view == View::Cockpit && game.camera().hideCar
+                                     : !s.bike && game.cockpitView();
         cabin = approach(cabin, enclosed ? 1.f : 0.f, dt / .18f);
         const float outside = 1.f - .5f * cabin;
         const float cutoff = lerp(18000.f, 4000.f, cabin);
-        updateTraffic(game, dt, outside * duck, cutoff, changed);
-        updateAircraft(game, dt, outside, cutoff);
+        if (!flying) updateTraffic(game, dt, outside * duck, cutoff, changed);
+        updateAircraft(game, dt, flying ? .55f * outside : outside, cutoff);
         updateDoors(game, dt, outside, cutoff);
+        if (flying) {
+            updatePilot(game, dt, outside, cutoff, switched);
+            return;
+        }
         const float speed = len(v.velocity.xy());
         impacts(game, dt, speed, cutoff, changed);
         // Out of gear before GO the revs alone tell what the foot does.

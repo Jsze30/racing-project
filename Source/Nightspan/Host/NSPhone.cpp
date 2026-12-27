@@ -27,10 +27,11 @@ static std::string describe(const Game& game, const Canvas& seen) {
         const bool paint = b.action==Action::Paint;
         const bool friends = b.action>=Action::Pick1 && b.action<=Action::Pick9; // Side by side here, a list on the phone.
         const int chosen = paint ? seen.screen==Screen::Garage ? game.previewFinish : game.finish() :
-                           game.screen==Screen::Transmitter && game.transmitter.learning>=0 ? game.transmitter.learning : game.selection;
+                           game.screen==Screen::Transmitter && game.transmitter.learning>=0 ? game.transmitter.learning :
+                           game.planeMenu() ? game.planeIndex : game.selection;
         text += '\n';
         text += b.action==Action::Back ? 'b' : b.action==Action::Left ? 'l' : b.action==Action::Right ? 'r' : b.action==Action::Adjust ? 'a' : paint ? 'p' :
-                game.codeEntry && b.index>=0 && b.index<CodeJoin ? 'k' : (b.index<0 && !friends) || b.action==Action::CallFriends ? 'c' : 's';
+                game.codeEntry && b.index>=0 && b.index<CodeJoin ? 'k' : (b.index<0 && !friends) ? 'c' : 's';
         if (&b==main) text += '!';
         if (b.off) text += '-';
         if (b.index>=0 && b.index==chosen) text += '*';
@@ -80,7 +81,7 @@ void PhoneController::update(Game& game, const Canvas& seen, Controls& input, bo
     using Byte = std::uint8_t;
     const auto speed = std::clamp(int(std::round(game.player.mph())),0,999);
     const bool resumable=(game.screen==Screen::Pause && game.eventSelection<0) ||
-        (game.screen==Screen::Race && game.race.active && !game.race.finished());
+        (game.screen==Screen::Race && game.race.active && !game.race.finished() && !game.joining() && !game.awaiting());
     const Byte mode = !focused ? 3 : pairing ? 0 : !game.paused() ? 1 : resumable ? 2 : 4;
     const Byte charge = game.player.nitro>.03f ? Byte(std::lround(clamp(game.player.nitro,0.f,1.f)*255.f)) : 0;
     // The picture is from before the keys of this frame.

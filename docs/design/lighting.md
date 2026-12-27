@@ -63,7 +63,7 @@ At noon sunlit asphalt should land between 125 and 160 of 255, a white line betw
 No asphalt may return less than 2.3% of the light, not on a lot, in a yard or on a garage roof, because anything darker looks like a hole as soon as it lies in the shade.
 At night the range stays where the original design had it, so give a dark wall light from a lamp, a sign or the sky and not from the exposure.
 White balance shifts from 4300 K at night to 6500 K by day as bloom intensity falls from 0.54 to 0.31.
-After tonemapping, the [frost material](../../Source/NightspanEditor/Frost.h) blurs the scene only inside rounded menu panels.
+After tonemapping, the [frost material](../../Source/NightspanEditor/PostEffects.h) blurs the scene only inside rounded menu panels.
 
 When balancing fixtures, read scene luminance before tonemapping in Pixel Inspector and account for pre-exposure once.
 Dim an overexposed source at its material before changing the shared film curve.

@@ -203,10 +203,16 @@ Controls readControls(APlayerController& pc, V2 look, const Game& game, const Ke
         input.analog = game.gamepad || power > 0 || brake > 0 || len2(look) > 0;
         return input;
     }
-    const auto typed = [&](Action action) { // Of the pedals only the keys, since the triggers are read above.
-        return map.any(action, place, [&](const FKey& key) { return !key.IsGamepadKey() && held(key); });
+    const bool flying=game.pilot.active && screen==Screen::Drive;
+    const auto flightAxis=[&](const FKey& key) {
+        return key==EKeys::Up || key==EKeys::Down || key==EKeys::Left || key==EKeys::Right ||
+               key==EKeys::Gamepad_LeftShoulder || key==EKeys::Gamepad_RightShoulder;
     };
-    const bool left = down(Action::Left), rightward = down(Action::Right);
+    const auto typed = [&](Action action) { // Of the pedals only the keys, since the triggers are read above.
+        return map.any(action, place, [&](const FKey& key) { return !key.IsGamepadKey() && (!flying || !flightAxis(key)) && held(key); });
+    };
+    const bool left = flying ? typed(Action::Left) : down(Action::Left);
+    const bool rightward = flying ? typed(Action::Right) : down(Action::Right);
     input.steer = left || rightward ? float(rightward) - float(left) : steer;
     const bool forward = typed(Action::Prev), backward = typed(Action::Next);
     input.directional = (forward || backward) && brake == 0.f;
@@ -219,6 +225,18 @@ Controls readControls(APlayerController& pc, V2 look, const Game& game, const Ke
     input.nitro = map.any(Action::Nitro, Keys::Road, held);
     input.lookBack = map.any(Action::LookBack, Keys::Road, held);
     input.reset = map.any(Action::Reset, Keys::Road, held);
+    if (flying) {
+        // Reserve the four arrows for pitch and rudder. Their normal road aliases would also change thrust and bank.
+        const float pull=float(held(EKeys::Down))-float(held(EKeys::Up));
+        input.pitch=pull!=0 ? pull : -stick(axis(EKeys::Gamepad_LeftY),.085f,.96f);
+        input.rudder=float(held(EKeys::Right) || held(EKeys::Gamepad_RightShoulder))-
+                     float(held(EKeys::Left) || held(EKeys::Gamepad_LeftShoulder));
+        input.handbrake=map.any(Action::Handbrake,Keys::Road,[&](const FKey& key) {return !flightAxis(key) && held(key);});
+        input.handbrake|=input.nitro;
+        input.nitro=false;
+    } else if (screen==Screen::Drive && spec(game.player.model).bike) {
+        input.pitch=float(held(EKeys::Q))-float(held(EKeys::E));
+    }
     return input;
 }
 
@@ -228,7 +246,7 @@ void menuStep(Game& game,Action action) {
     else game.action(action);
 }
 
-void buttons(APlayerController& pc, Game& game, const KeyMap& map, TArray<FKey, TInlineAllocator<8>>& menuKeys) {
+void buttons(APlayerController& pc, Game& game, const KeyMap& map, const Canvas& seen, TArray<FKey, TInlineAllocator<8>>& menuKeys) {
     const bool shortcut = keyboardShortcut(pc);
     auto tapped = [&](const FKey& key) { return (!shortcut || key.IsGamepadKey()) && pc.WasInputKeyJustPressed(key); };
     const int place = game.place();
@@ -271,16 +289,18 @@ void buttons(APlayerController& pc, Game& game, const KeyMap& map, TArray<FKey, 
         }
     }
     if (pressed(Action::JoinEvent)) {
-        // Enter confirms in every menu, whatever else does, unless a friend is waiting for an answer.
-        const auto call = game.invitation();
-        const bool confirm = game.paused() && !game.inMap() && !game.gamepad && (!call || call->joined);
-        game.action(confirm ? Action::Confirm : Action::JoinEvent);
+        // Only a visible invitation takes Enter away from the focused menu action.
+        const bool join = game.joining() || std::ranges::any_of(seen.buttons, [](const Canvas::Button& button) {
+            return button.action==Action::JoinEvent && !button.off;
+        });
+        if (join || !game.paused()) game.action(Action::JoinEvent);
+        else if (!game.inMap() && !game.gamepad) game.action(Action::Confirm);
         return;
     }
     if (press(Action::PlayTogether) || press(Action::PairPhone)) return;
     if (game.screen==Screen::Drive && !game.race.active && (press(Action::EnterChase) || press(Action::EnterRace))) return;
     if (game.race.active && press(Action::RestartRace)) return;
-    if (game.screen==Screen::Drive && map.any(Action::Confirm, Keys::Menu, tapped)) {
+    if (!game.pilot.active && game.screen==Screen::Drive && map.any(Action::Confirm, Keys::Menu, tapped)) {
         // Nitro has the same key. This press is not for it.
         if (game.race.intro() || game.race.finished() || game.nearbyRace()>=0 || game.nearbyGarage()>=0)
             for (const auto& bound : map.all)
@@ -310,7 +330,7 @@ void buttons(APlayerController& pc, Game& game, const KeyMap& map, TArray<FKey, 
         else game.action(pick);
     }
     if (game.screen == Screen::Garage &&
-        (press(Action::Cars) || press(Action::Bikes) || press(Action::NextType) ||
+        (press(Action::Cars) || press(Action::Bikes) || press(Action::Planes) || press(Action::NextType) ||
          press(Action::PrevClass) || press(Action::NextClass))) return;
     press(Action::Repair);
     if (game.paused()) {
@@ -682,7 +702,8 @@ struct FNightspanRuntime {
             (event.Event != IE_Pressed && event.Event != IE_Released)) return;
         const FKey& k = event.Key;
         // Of the gamepad only the handbrake is this short.
-        if (keyMap.all.ContainsByPredicate([&](const KeyMap::Bound& bound) {
+        const bool bikeLean=!game.pilot.active && night::spec(game.player.model).bike && (k==EKeys::Q || k==EKeys::E);
+        if (bikeLean || keyMap.all.ContainsByPredicate([&](const KeyMap::Bound& bound) {
                 return bound.key == k && (bound.places&night::Keys::Road) && KeyMap::held(bound.action) &&
                        (k.IsGamepadKey() ? bound.action == night::Action::Handbrake : bound.action != night::Action::Reset);
             })) {
@@ -1067,9 +1088,21 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
             State.windowFocused = AcceptInput;
         }
         if (Driver && PlayerInput && AcceptInput) {
-            if (!State.bindKey(*Driver) && !State.menuInput(*Driver,Step)) buttons(*Driver, Game, State.keyMap, State.menuKeys);
-            if (State.keyMap.from != Game.keys) State.keyMap.read(Game.keys);
+            if (!State.bindKey(*Driver) && !State.menuInput(*Driver,Step)) buttons(*Driver, Game, State.keyMap, State.overlay, State.menuKeys);
             State.updateMenuKeys(*Driver, OldScreen);
+            if (Game.screen==night::Screen::Drive && (Game.pilot.active || night::spec(Game.player.model).bike)) {
+                // Use the outgoing layout to consume the menu gesture, even if
+                // it becomes a fixed pitch or rudder input in the vehicle.
+                if (OldScreen!=Game.screen) {
+                    for (const auto& Bound : State.keyMap.all)
+                        if (Bound.action==night::Action::Confirm && (Bound.places&night::Keys::Menu) && Driver->IsInputKeyDown(Bound.key))
+                            State.menuKeys.AddUnique(Bound.key);
+                    if (!Game.pilot.active) for (const FKey& Key : {EKeys::Q,EKeys::E})
+                        if (Driver->IsInputKeyDown(Key)) State.menuKeys.AddUnique(Key);
+                }
+                const auto DriveKeys=Game.pilot.active ? Game.keys.forFlight() : Game.keys.forBike();
+                if (State.keyMap.from!=DriveKeys) State.keyMap.read(DriveKeys);
+            } else if (State.keyMap.from != Game.keys) State.keyMap.read(Game.keys);
             const auto Look = State.readLook(*Driver, Step, OldScreen != Game.screen || OldView != Game.shownView());
             Input = readControls(*Driver, Look, Game, State.keyMap, State.menuKeys);
             if (FSlateApplication::IsInitialized()) {
@@ -1086,7 +1119,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
             }
             if (State.neutral) {
                 const auto Physical = readControls(*Driver,{},Game,State.keyMap,{});
-                State.neutral = Physical.throttle>0 || Physical.brake>0 || Physical.steer!=0 ||
+                State.neutral = Physical.throttle>0 || Physical.brake>0 || Physical.steer!=0 || Physical.pitch!=0 || Physical.rudder!=0 ||
                                 Input.handbrake || Physical.reset || Physical.lookBack;
                 // A return from another app or a disconnected controller must
                 // never advance the car while its steering and brakes are masked.
@@ -1203,12 +1236,15 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
         GConfig->Flush(false, GGameUserSettingsIni);
     }
     const auto Lens = Game.camera();
+    const float CutDistance=6.f+night::len(Game.player.velocity)*night::clamp(DeltaSeconds,0.f,.125f);
     const bool Cut = !Ready || (OldScreen != Game.screen && !Game.results()) || OldLensView != Game.lastView ||
                      OldGridView != Game.gridView() || OldCar != Game.player.model ||
                      WasLookingBack != Game.filtered.lookBack ||
                      (OldScreen == night::Screen::Time && (OldTime != Game.localSeconds || OldWeather != Game.weather.phase)) ||
-                     std::abs(night::wrapAngle(Lens.yaw - OldCamera.yaw)) > night::Pi * .5f ||
-                     night::len2(Lens.p - OldCamera.p) > 36.f;
+                     (Game.pilot.active
+                        ? night::len2(Lens.p-OldCamera.p)>100.f*100.f
+                        : std::abs(night::wrapAngle(Lens.yaw-OldCamera.yaw))>night::Pi*.5f ||
+                          night::len2(Lens.p-OldCamera.p)>CutDistance*CutDistance);
     UpdateLens(Driver, Cut);
     if (State.scene) {
         State.scene->update(Game, State.lighting->settled(), DeltaSeconds);

@@ -13,7 +13,7 @@
 namespace night::host {
 namespace {
 
-constexpr float SkyRadius = 12000.f;
+constexpr float SkyRadius = 26000.f;
 
 // Work in linear radiance. Put the peak in the floating-point glow channel so
 // the dark end of the sky still gets the full precision of vertex color.

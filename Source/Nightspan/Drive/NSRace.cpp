@@ -517,6 +517,7 @@ Race Race::anew() const {
     next.mode=mode;
     next.origin=origin;
     next.course=course;
+    next.closed=closed;
     next.choice=choice;
     next.paint=paint;
     return next;
@@ -532,13 +533,16 @@ int Game::courseBeside(int step) const {
 
 void Game::nextRace(int course,int skill) {
     const int here=race.course,level=race.skill;
+    const bool track=race.closed;
     race.course=course;
+    race.closed=course>=0 && course<int(city->courses.size()) && city->courses[course].closed();
     race.skill=skill;
     if (shared()) roomRequest(false,course!=here);
     else startRace(course!=here);
     // In a room the race on screen may go on until everyone is home.
     if (race.finished()) {
         race.course=here;
+        race.closed=track;
         race.skill=level;
     }
 }
@@ -597,7 +601,13 @@ Controls Game::rollOut(const Vehicle& car) const {
 void Game::startRace(bool intro) {
     if (!race.tag() && (race.course<0 || race.course>=int(city->courses.size()) ||
                         city->courses[race.course].checkpoints.empty())) return;
-    if (race.event) roomQuit();
+    // A shared rematch cannot silently turn into a solo run after the last friend leaves.
+    if (race.event) {
+        notify("Friends left. Exit to set up another event.");
+        return;
+    }
+    if (awaiting()) return;
+    if (room.offers[room.self].plan) roomQuit();
     // Preserve setup across restarts, reset the entire simulation and split history.
     Race next=race.anew();
     next.company=0;
@@ -605,7 +615,8 @@ void Game::startRace(bool intro) {
     next.again=!intro;
     next.elapsed=next.ready()-(intro ? Race::Intro : 0.f);
     lineUp(std::move(next));
-    roomOffer(intro);
+    if (room.guest()) traffic.own();
+    if (room.together()) invite(0); // Share racing status and keep traffic separate without inviting anyone.
 }
 
 // Every car keeps its own performance, so line up the ones closest to this one's pace on the course, each course in
@@ -734,7 +745,7 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
 
 void Game::exitRace() {
     Spawn entry=race.tag() || !race.event ? race.origin : city->courses[race.course].pad;
-    if (race.event) roomQuit();
+    if (race.event || awaiting() || room.offers[room.self].plan) roomQuit();
     Race next=race.fresh();
     roomRegroup(next);
     race=std::move(next);

@@ -28,7 +28,7 @@ The host supplies inputs before each game frame, including while running in the 
 | `highbank` | Follow the pass toward the overlook. |
 | `road` | Select the road by `-NightRoad=271`, lane from the inside by `-NightLane=0`, distance in meters by `-NightStation=140` and direction by `-NightForward=1` or `0`. |
 | `tour` | Drive the 164-checkpoint, 51-mile (81 km) DriveLab itinerary under rendering load, with traffic recruitment off. |
-| `garage` | On the pad of a garage, 0 through 6 with `-NightGarage`, preview each vehicle for one second, confirm the last, then drive. |
+| `garage` | Use `-NightGarage` values 0 through 6 for road garages or `-NightGarage=7` for Hangar 3, then preview one vehicle per second and confirm the last selection. |
 | `atlas` or `pause` | Hold the selected screen open. |
 | `route` | Open routes, select Breakwater at one second, confirm at two seconds, then drive. |
 
@@ -105,7 +105,10 @@ Key sequences replace scripted menu actions, so include `0.M` to open the atlas.
 Pointer samples use `frame.x.y` in viewport thousandths from the top left (0 to 1000 per axis).
 They use displayed frames even with `-NightKeyHz=120` and leave the system cursor alone.
 Pair them with `LeftMouseButton` in `-NightKeys` to click or hold across samples to drag.
-Use `SpaceBar` to set a route or save a photo, `F` to teleport from the map and `Q` to repair while driving.
+Use `F` to set or clear a route and `SpaceBar` to teleport from the map or save a photo.
+Press `Q` to repair a car or `X` to repair a bike with the default controls.
+On a bike, hold `E` to lean forward or `Q` to lean back.
+In flight, hold `Down` to pull up, `Up` to dive and `Left` or `Right` to use the rudder.
 Holding `S` through a stop engages reverse, while a CSV brake sample only brakes unless its row is marked `keyboard`.
 
 For a stick, trigger or mouse axis, use `start.key.duration.amount` with the key rate equal to the frame rate.

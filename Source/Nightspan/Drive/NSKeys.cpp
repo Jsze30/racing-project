@@ -92,6 +92,7 @@ constexpr std::array table{
     Keys::Row{Action::Select,{},{},0,{{{"RightMouseButton",Keys::Paused}}}}, // Turns the vehicle in the garage.
     Keys::Row{Action::Cars,{},{},0,{{{"C",0,Keys::Garage}}}},
     Keys::Row{Action::Bikes,{},{},0,{{{"B",0,Keys::Garage}}}},
+    Keys::Row{Action::Planes,{},{},0,{{{"F",0,Keys::Garage}}}},
     Keys::Row{Action::NextType,{},{},0,{{{"X",0,Keys::Garage},{"Gamepad_FaceButton_Left",0,Keys::Garage}}}},
     Keys::Row{Action::PrevClass,{},{},0,{{{"A",0,Keys::Garage},{"Gamepad_LeftShoulder",0,Keys::Garage}}}},
     Keys::Row{Action::NextClass,{},{},0,{{{"D",0,Keys::Garage},{"Gamepad_RightShoulder",0,Keys::Garage}}}},
@@ -210,6 +211,57 @@ void Keys::load(Device device,const std::array<std::string_view,Count>& saved) {
         mine=standard;
         return;
     }
+}
+
+Keys Keys::forFlight() const {
+    // Only the controls displaced by the fixed pitch and rudder axes need
+    // their usual keys back. Follow a saved swap through to its other end.
+    Keys result=*this;
+    for (int device=0; device<2; ++device) {
+        auto& set=result.now[device];
+        const auto onRoad=[&](int i){return table[i].standard[device].places&Road;};
+        for (int i=0;i<Count;++i) {
+            const auto key=set[i];
+            if (!onRoad(i) || (key!="Up" && key!="Down" && key!="Left" && key!="Right" &&
+                key!="Gamepad_LeftShoulder" && key!="Gamepad_RightShoulder")) continue;
+            int row=i;
+            while (row<Count && set[row]!=table[row].standard[device].key) {
+                const auto original=table[row].standard[device].key;
+                set[row]=original;
+                int other=0;
+                while (other<Count && (other==row || !onRoad(other) || set[other]!=original)) ++other;
+                row=other;
+            }
+        }
+    }
+    return result;
+}
+
+Keys Keys::forBike() const {
+    // Leave the saved layout alone. Only displace an action if a lean key
+    // actually operates it on the road. Prefer X for the usual Q repair.
+    Keys result=*this;
+    auto& set=result.now[Keyboard];
+    for (int row=0;row<Count;++row) {
+        if (!(table[row].standard[Keyboard].places&Road) || (set[row]!="Q" && set[row]!="E")) continue;
+        const auto free=[&](std::string_view key) {
+            if (key=="Q" || key=="E") return false;
+            for (int i=0;i<int(table.size());++i)
+                if ((table[i].standard[Keyboard].places&Road) && keyOf(result,i,Keyboard)==key) return false;
+            return true;
+        };
+        if (free("X")) set[row]="X";
+        else for (const auto& entry:names) if (free(entry.first)) {set[row]=entry.first;break;}
+    }
+    return result;
+}
+
+std::string_view Game::key(Action command,int where) const {
+    const int area=where ? where : place();
+    const auto device=gamepad ? Keys::Gamepad : Keys::Keyboard;
+    if (pilot.active && area==Keys::Road) return keys.forFlight().name(command,device,area,playstation);
+    if (area==Keys::Road && spec(player.model).bike) return keys.forBike().name(command,device,area,playstation);
+    return keys.name(command,device,area,playstation);
 }
 
 int Game::place() const {

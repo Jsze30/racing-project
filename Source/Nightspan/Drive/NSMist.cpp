@@ -2,10 +2,9 @@
 #include "NSSpeedway.h"
 
 namespace night {
-namespace {
 
 // Two rings taper radiance (Spill) or opacity (Shade) to zero at the rim.
-void wisp(Geo g, V3 center, V3 across, V3 rise, RGB tintColor, float glow, Surface surface=Surface::Spill) {
+void wisp(Geo g, V3 center, V3 across, V3 rise, RGB tintColor, float glow, Surface surface) {
     if (glow < .001f) return;
     constexpr float d = .70710678f;
     constexpr V2 rim[] = {{1,0},{d,d},{0,1},{-d,d},{-1,0},{-d,-d},{0,-1},{d,-d}};
@@ -26,8 +25,6 @@ void wisp(Geo g, V3 center, V3 across, V3 rise, RGB tintColor, float glow, Surfa
         g.face(a,b+1,b);
     }
 }
-
-} // namespace
 
 // Project the three radii of a puff onto one eye-facing ellipse. A long
 // wake seen end-on still has a cross section, even directly above a wheel.

@@ -49,7 +49,19 @@ Upshift at 96% of limit in 75 ms (45 ms on Kite), keeping 70% of the torque thro
 Downshift below 48% of limit or above 70% throttle if the lower gear yields at least 10% more wheel torque and stays below 90% of limit.
 Require the rpm guard on every downshift and hold gear during ABS intervention or driven wheelspin.
 While a car leans on another one, shift by rpm alone and bring every driven wheel exactly to its slip peak instead of letting it spin on the spot.
-Use the [direction interlock](driving.md#controls) below 0.5 m/s with brake held and throttle released, limiting reverse to 5 m/s for cars and walking assist to 1.5 m/s for bikes.
+Use the [direction interlock](driving.md#controls) below 0.5 m/s with brake held and throttle released.
+Use the car's reverse gear, final drive, wheel radii and redline to estimate its mechanical limit unless a lower speed is specified.
+These estimates describe the game and do not establish the real car's electronic limit.
+The [GT-R](https://usa.nissannews.com/en-US/releases/release-7cbe21246a278271e35b71171c0103cc), [LFA](https://www.carmanualsonline.info/lexus-lfa-2012-technical-information-lexus-2012-lfa-inside-the-lfa/12), [911 GT3 RS](https://download.newsroom.porsche.com/dam/jcr%3A1d390f77-93c3-49c0-89c7-634f5f02b26a/S22_3515_en.pdf#page=2), [F40](https://manualzz.com/doc/55811640/ferrari-1992-f40--f40-technical-manual), [Aventador SVJ](https://wearemotordriven.com/auto-exotica/ae-inside-lane/lamborghini-aventador-svj-the-pinnacle-of-lamborghini-v12-super-sports-cars/) and [AMG ONE](https://media.mercedes-benz.com/en/article/f2612158-3abe-409c-8b75-6581489ee0f2) use their listed reverse reductions.
+The [Ford GT](https://www.drom.ru/catalog/ford/gt/418170/) and [P1](https://www.4enthusiasts.com/1-car-specs-data/2015-mclaren-p1) reductions come from secondary sources.
+The Stingray uses [2.63 in reverse](https://www.corvette-mag.com/issues/135/articles/two-clutches-no-waiting) and the [observed 31 mph ceiling](https://www.corvetteblogger.com/2020/03/30/video-the-stradman-tests-the-top-speed-of-the-2020-corvette-in-both-forward-and-reverse-gears/).
+Use an estimated 23 mph when a combustion car has no reverse data.
+Use 32 km/h for Alba and about 40 km/h for the other electric cars, informed by [two measured EVs](https://origin.carexpert.com.au/car-videos/watch/how-fast-can-an-ev-go-in-reverse-is-there-a-speed-limit-blKsqul2).
+The [Gold Wing's Walking Mode](https://hondanews.com/en-US/powersports/releases/release-17db0ac392e05757a316a01194020fc4-2024-honda-gold-wing-features-benefits) backs up at 1.2 km/h.
+Estimate 2.8 km/h on the Ego+ from the [earlier Ego](https://asset.moto.it/pricelist/moto/9b9bcbb9e76d162330960794f468d8c3/web-catalogo-ego-2017.pdf#page=12).
+Model other real motorcycles as being walked back at up to 1 m/s.
+Nightspan's fictional bikes have powered reverse at 10 mph for combustion models and 15 mph for electric ones.
+On any bike the rider can shift weight over the fork or rear tire and adjust pitch in flight.
 
 ## Contact, pitch and roll
 
