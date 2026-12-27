@@ -58,48 +58,56 @@ Throw back 11% straight ahead from the glass of a flat and 22% from a coated off
 ## District kits
 
 ### Crown | Splitlight Exchange
+
 Raise two silver fins to 216 m and 204 m above the street, leaving a 24 m through-slot above 165 m with its opening facing the high bridge.
 Run amber maintenance lights down the inner faces and keep the slot empty through every mesh reduction.
 Surround it with 25 to 40 office floors at 3.9 m spacing above podiums, pairing blue glass and silver spandrels with amber hotel canopies over recessed drop-offs.
 
 ### Lantern | Ladle Hall
+
 Terminate the market bend with three stepped tile gables, the middle ridge 27 m high above the Three Ladles corner counter.
 Fit four to eight floors on 6 to 12 m shop lots, with brick party walls, stacked balconies and kitchen flues on the alley side.
 Fold red lacquer shutters back into deep jambs and hang ivory paper shades below the awning so the lit counter reads between dark neighbors.
 
 ### West Quay | Wakebell Terminal
+
 Lift a folded brushed-metal roof from 9 m at ticketing to a 21 m seaward lip on paired branching columns visible from the garage.
 Repeat 12 m truss bays over the waiting hall and expose the gutter in each valley down to the column drain.
 Keep adjacent parking decks below 15 m with open slab edges, ramp landings, warm stair cores and ribbed steel kick plates at the garage mouth.
 
 ### Breakwater | Sounding Gate
+
 Set a 14 m white radar dish on a 36 m concrete control shaft beside the flood gate, offset from its two squat winch houses in the bridge view.
 Seat the dish on a fork and bearing ring above a railed service platform, with cable trays descending to the control room.
 Step oxide-red repair sheds down to the perimeter road, exposing hoist rails over sliding doors and tide stains below raised equipment plinths.
 
 ### Kiln | Rimehook Lift
+
 Mark the low-span landfall with a yellow 72 m quayside crane, its raised boom crossing open sky above two horizontal working booms.
 Place portal legs on parallel berth rails and connect the boom stays to a backstay frame above the landward counterweight.
 Keep cold stores 10 to 16 m high with insulated white panels, dark dock seals, reefer sockets and overhead pipe racks clear of the truck gates.
 
 ### Helix | Orbit House
+
 Thread a 114 m mast through a tilted maintenance ring 42 m across on three radial braces, exposing the ring's broad face to the long approach from Kiln.
 Set pale ceramic lab wings four to seven floors high around sunken courts, with continuous dark glazing and teal soffits at the skywalk landings.
 Align service stacks with opaque stair bays and leave a full 12 m gap between wings to reveal the mast on the inside of the bend.
 
 ### Northline | Fanlight Station
+
 Fan three offset barrel roofs across the tracks, stepping their apexes from 18 to 30 m toward the bypass exit.
 Spring steel ribs from paired platform piers every 9 m and expose the end trusses against warm clerestories.
 Step buff brick housing uphill in six-floor terraces with recessed loggias, bicycle stores and tiled stairs facing the station forecourt.
 
 ### Highbank | Redwatch House
+
 Set a single red beacon atop a 24 m open lattice tower above a low slate relay house on the ridge, visible across the last two uphill bends.
 Bench two to four floors of housing into the contour with uphill garage entries, downhill balconies and muted lilac tile at stair landings.
 Break retaining walls into lifts up to 3 m high with planted setbacks, weep holes and dark runoff below each joint, keeping the overlook open toward Crown.
 
 ## Six garages
 
-Vehicles are changed in six garages, listed as `Garages` in `NSWorld.h` and drawn by `NSGarageRooms.cpp`.
+The six enclosed road garages are listed as `Garages` in `NSWorld.h` and drawn by `NSGarageRooms.cpp`.
 Each stands on an ordinary street, with a door 7.6 m wide and 4.3 m high and a lowered kerb in front of it.
 All of them share one room, 17.5 by 19.2 m under a 5.2 m ceiling, with the pad 8.5 m behind the door.
 Keep the floor between `low` and `high` empty and furnish only the strips along the walls, so the longest vehicle and the camera around it always fit.
@@ -122,6 +130,10 @@ Four soft lamps point straight down and end at the walls, because lamps in a bui
 They are left out of the reflections, so the floor mirrors only the lamps one can see.
 Walls and ceilings carry a little light of their own in the color of the lamps, and the picture's white balance and exposure settle on it inside.
 Everything inside is drawn only in the closest tiles, where the door can be open.
+
+Two more pads sit outside these six garages.
+West Quay is the starting point, and [Hangar 3](../../README.md#flying) is the only place to choose a jet in solo free drive.
+The white hangar on Airfield Road is Skyport Garage, for cars and bikes.
 
 ## Skywalks and roofs
 
@@ -146,7 +158,7 @@ Use the [shared distance bands](performance.md#detail-and-travel) measured horiz
 On [both presets](../research/rendering.md), keep detail for 32 m beyond each boundary and until the replacement is ready.
 
 | Core | High | Visible geometry |
-|---|---|---|
+| --- | --- | --- |
 | 0 to 128 m | 0 to 192 m | Recesses, lit ceilings, blind depth, fasteners, drain fittings and legible tenant marks |
 | 128 to 384 m | 192 to 640 m | Instanced bays, opaque window tiles, canopy depth, balcony slabs and truss chords |
 | 384 to 896 m | 640 to 1,536 m | Merged block shells, courts, stepped roofs, open spans and filtered window masks |

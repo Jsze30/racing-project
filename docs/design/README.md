@@ -6,7 +6,7 @@ The [player guide](../../README.md) covers the current build, controls and Mac s
 The drive starts on the west quay of Port Sable, a fictional Pacific harbor after the rain.
 A driver should be able to spot a landmark from a bridge, find a way to it without opening a map and discover a better road back.
 There is no race countdown, objective feed or mandatory route.
-All seven cars and both motorcycles are available from the start.
+All cars and motorcycles are available from the start.
 
 ## One city
 
@@ -22,7 +22,7 @@ Use real distances for braking and cornering, then compress repetitive blocks.
 Give each district a skyline silhouette, a curb detail, a palette, a reason to visit and multiple ways out.
 
 | District | Approximate center (X,Y) | Look and role |
-|---|---|---|
+| --- | --- | --- |
 | Crown | -1450, -350 | Financial district, double-pronged high rise, hotel canopies, cool silver and amber |
 | Lantern | -1740, 590 | Old market, narrow service roads, midnight diners, red lacquer, ivory paper signs |
 | West Quay | -1160, 1100 | Ferry terminal and garage, ship lights, wet brushed metal, bridge view |
@@ -44,9 +44,10 @@ The network spans 5.8 by 4.65 km with 132 m of elevation change between its lowe
 
 ## Garage
 
-The full [garage](../../README.md#garage) includes 30 cars and 26 motorcycles.
+The seven [road garages](../../README.md#garage) offer 30 cars and 26 motorcycles.
+In solo free drive, choose one of seven jets only at Skyport's [Hangar 3](../../README.md#flying).
 The [vehicle references](coachwork.md#vehicle-references) list the most recent additions by class.
-The table below covers the nine number keys.
+The table below covers the nine road vehicle shortcuts.
 
 The first six vehicles are fictional.
 The three [hypercars](hypercars.md) are unofficial models built with original geometry.
@@ -54,7 +55,7 @@ The Mission S dimensions, drivetrain and performance are estimates.
 All dimensions below are in meters.
 
 | Key | Vehicle | Kind | Length / width / height | Wheelbase / track | Character |
-|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- |
 | 1 | Kestrel R | Mid-engine coupe | 4.48 / 1.96 / 1.17 | 2.60 / 1.60 | Vermilion wedge, naturally aspirated, rear drive, rear buttresses |
 | 2 | Alba GT | Electric touring fastback | 4.86 / 1.99 / 1.36 | 3.02 / 1.67 | Pearl, graphite roof, strong regenerative braking and all-wheel drive |
 | 3 | Vesper 12 | Hybrid hypercar | 4.59 / 2.01 / 1.15 | 2.72 / 1.66 | Deep teal, carbon canopy, active airbrake and high-speed aero |

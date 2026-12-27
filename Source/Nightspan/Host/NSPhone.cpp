@@ -119,7 +119,10 @@ void PhoneController::update(Game& game, const Canvas& seen, Controls& input, bo
     const auto applySteer = [&](float weight) {
         if (input.steer) return;
         const auto steer = std::int16_t(sample[2] | (sample[3]<<8));
-        input.steer = clamp(float(steer)/32767.f,-1.f,1.f)*weight;
+        const float turn = clamp(float(steer)/32767.f,-1.f,1.f)*weight;
+        // A paired phone lying still shouldn't take the flight controls from a radio or keyboard.
+        if (game.pilot.active && !game.filtered.tilt && std::abs(turn)<.08f) return;
+        input.steer = turn;
         input.analog = input.tilt = true;
     };
     if (ageMs >= 180) {
@@ -167,7 +170,7 @@ void PhoneController::update(Game& game, const Canvas& seen, Controls& input, bo
             });
             if (button!=seen.buttons.end()) press(game,seen,*button,std::min(word(10)/1000.f,1.f));
             // A held pedal goes on behind another view.
-            if (game.paused()) {
+            if (game.paused() || (game.pilot.active && mode!=1)) {
                 input = {};
                 return;
             }
@@ -184,6 +187,7 @@ void PhoneController::update(Game& game, const Canvas& seen, Controls& input, bo
         }
     }
     if (!focused || game.paused()) return;
+    const bool piloting = input.steer!=0 || input.pitch!=0 || input.rudder!=0 || input.throttle>0 || input.brake>0 || input.handbrake;
     applySteer(1.f);
     // After any menu, require a neutral packet before accepting a pedal.
     if (!armed) {
@@ -191,10 +195,19 @@ void PhoneController::update(Game& game, const Canvas& seen, Controls& input, bo
         started = true;
         if (!armed) return;
     }
-    input.handbrake |= handbrake;
-    input.nitro |= nitro;
     input.lookBack |= (sample[15] & 0x40)!=0;
     input.reset |= (sample[15] & 0x20)!=0;
+    if (game.pilot.active) {
+        input.tilt = !piloting && (input.tilt || !released);
+        if (input.pitch==0) input.pitch = float(nitro)-float(handbrake);
+        input.brake = std::max(input.brake, sample[5]/255.f);
+        // Nitro also sends full gas. Pull up at the current thrust setting.
+        if (input.brake>0 || input.handbrake) input.throttle = 0;
+        else if (!nitro) input.throttle = std::max(input.throttle, sample[4]/255.f);
+        return;
+    }
+    input.handbrake |= handbrake;
+    input.nitro |= nitro;
     if (sample[4] || sample[5]) {
         // Preserve both directions. The same brake-priority logic as W+S
         // stops the car and inhibits a shift until the opposite pedal lifts.

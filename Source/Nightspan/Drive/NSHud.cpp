@@ -1401,12 +1401,15 @@ void nightspanMark(Canvas& c,V2 center,RGB color) {
     quad(c,pt(90,0),pt(110,0),pt(110,80),pt(90,80),color);
 }
 
-void garageFilters(Canvas& c,const Game& game,V2 at,float width) {
+void garageHeader(Canvas& c,const Game& game,V2 title,float width) {
+    const bool hangar=game.canFly();
+    menuTitle(c,title,hangar ? GaragePads[HangarPad].name : "Garage");
+    const V2 at=title+V2{0,42};
     const Model model=Model(game.selection);
     constexpr std::pair<Action,std::string_view> tabs[]{
         {Action::Cars,"Cars"},{Action::Bikes,"Bikes"},{Action::Planes,"Planes"}
     };
-    const int count=game.canFly() ? 3 : 2;
+    const int count=hangar ? 3 : 2;
     const int current=game.planeMenu() ? 2 : spec(model).bike ? 1 : 0;
     const float tabWidth=width/count;
     for (int i=0;i<count;++i) {
@@ -1420,13 +1423,14 @@ void garageFilters(Canvas& c,const Game& game,V2 at,float width) {
         const RGB color=active ? Cyan : hover ? Paper : Silver;
         const bool next=i==(current+1)%count;
         const auto key=game.gamepad ? (next ? game.key(Action::NextType) : std::string_view{}) : game.key(command);
-        const float total=textWidth(label,18,Typeface::Emphasis)+(key.empty() ? 0.f : 30.f);
+        const float badgeWidth=std::max(22.f,keyWidth(key,14)+8.f);
+        const float total=textWidth(label,18,Typeface::Emphasis)+(key.empty() ? 0.f : badgeWidth+8.f);
         const V2 begin=pos+V2{(tabWidth-total)*.5f,5};
         c.text(begin,label,18,color,Align::Left,1,Typeface::Emphasis);
         if (!key.empty()) {
-            const V2 badge=begin+V2{total-22,-1};
-            c.rect(badge,{22,22},color,.12f,5);
-            keyMark(c,badge+V2{11,11},key,14,color);
+            const V2 badge=begin+V2{total-badgeWidth,-1};
+            c.rect(badge,{badgeWidth,22},color,.12f,5);
+            keyMark(c,badge+V2{badgeWidth*.5f,11},key,14,color);
         }
         c.rect(pos+V2{0,33},{tabWidth,2},active ? Cyan : Paper,active ? 1.f : hover ? .55f : .16f);
     }
@@ -1469,8 +1473,7 @@ void garage(Canvas& c, const Game& game) {
     c.glass(origin,size,23,.68f);
     const bool planes=game.planeMenu();
     const int selected=planes ? game.planeIndex : game.selection;
-    menuTitle(c,p,"Garage");
-    garageFilters(c,game,p+V2{0,42},width);
+    garageHeader(c,game,p,width);
     std::array<int,ModelCount> models{};
     int count=0,position=0;
     if (planes) {
@@ -1532,7 +1535,7 @@ void garage(Canvas& c, const Game& game) {
         };
         const auto speed=[](float value) {return whole(value*3600/MetersPerMile)+" mph";};
         stat(0,Align::Left,"Top speed",speed(frame.top));
-        stat(width*.5f,Align::Center,"Takeoff",speed(frame.rotate));
+        stat(width*.5f,Align::Center,"Pull up at",speed(frame.rotate));
         stat(width,Align::Right,"Roll rate",whole(frame.rollRate)+" deg/s");
     } else {
         const Spec& car=spec(Model(selected));
@@ -1684,7 +1687,8 @@ void pauseMenu(Canvas& c, const Game& game) {
         if (i == PhoneRow) value = game.phone.phase==Phone::Paired ? "Connected" : game.gamepad ? "Pair" : "";
         if (i == PhoneRow) key = game.key(Action::PairPhone);
         const bool back = event && !i;
-        const auto title=game.pilot.active && i==6 ? "Return to hangar" : options[i];
+        const auto title=game.pilot.active && i==1 ? GaragePads[HangarPad].name :
+                         game.pilot.active && i==6 ? "Return to hangar" : options[i];
         menuRow(c, {p.x,y}, {width,row}, back ? "Back" : title, game.selection == i, value, false, i,
                 back ? Action::Back : Action::Select, key);
         c.buttons.back().main = !event && !i;
@@ -1718,14 +1722,28 @@ void pauseMenu(Canvas& c, const Game& game) {
         {"Lean forward / back","E / Q"}
     };
     const auto padKey=[&](std::string_view name){return std::string(Keys::name(name,game.playstation));};
+    const bool phone=!game.filtered.stick && game.filtered.tilt && game.phone.phase==Phone::Paired;
+    const auto flightKey=[&](std::string input,std::string_view onRadio,std::string_view onPhone) {
+        if (game.filtered.stick) return std::string(onRadio);
+        if (phone) return std::string(onPhone);
+        return input;
+    };
     const Binding flight[]{
-        {"Thrust",gas+" / "+brake},{"Bank",pad ? "Left stick X" : key(Action::Left)+" / "+key(Action::Right)},
-        {"Pull up / dive",pad ? "Left stick down / up" : "Down / Up"},
-        {"Rudder",pad ? padKey("Gamepad_LeftShoulder")+" / "+padKey("Gamepad_RightShoulder") : "Left / Right"},
-        {"Airbrake",key(Action::Nitro)},{"Camera",key(Action::Camera)},{"Look around",pad ? "Right stick" : "Mouse"},
-        {"Rear view","Hold "+key(Action::LookBack)},{"Photo / capture",key(Action::Photo)+" / "+std::string(game.key(Action::Confirm))},
-        {"Hangar",key(Action::Garage)},{"City atlas",key(Action::Atlas)},{"Instruments",key(Action::Hud)},
-        {"Time & weather",key(Action::Time)},{"Reset to runway",key(Action::Reset)+"  1 s"}
+        {"Thrust",flightKey(gas,"Left stick up / down","Gas")},
+        {"Brake",flightKey(pad ? brake+" / "+padKey("Gamepad_FaceButton_Bottom") : brake,
+                           !game.transmitter.flightBrake() ? "S on keyboard" :
+                           game.transmitter.automatic ? "SE" : "Handbrake switch","Brake")},
+        {"Turn",flightKey(pad ? "Left stick left / right" : key(Action::Left)+" / "+key(Action::Right),
+                          "Right stick left / right","Tilt or slide")},
+        {"Pitch up / down",flightKey(pad ? "Left stick back / forward" : "Space / Shift",
+                                     "Right stick back / forward","Nitro / Handbrake")},
+        {"Rudder",flightKey(pad ? padKey("Gamepad_LeftShoulder")+" / "+padKey("Gamepad_RightShoulder") : "Left / Right arrows",
+                            "Left stick left / right","Left / Right on keyboard")},
+        {"Camera",phone ? "View" : key(Action::Camera)},{"Look around",pad ? "Right stick" : "Mouse"},
+        {"Rear view",phone ? "Hold View" : "Hold "+key(Action::LookBack)},
+        {"Photo / capture",key(Action::Photo)+" / "+std::string(game.key(Action::Confirm))},
+        {GaragePads[HangarPad].name,key(Action::Garage)},{"City atlas",key(Action::Atlas)},{"Instruments",key(Action::Hud)},
+        {"Time & weather",key(Action::Time)},{"Reset to runway",phone ? "Hold Repair" : key(Action::Reset)+"  1 s"}
     };
     const auto roadRows = std::size(road) - (pad || !spec(game.player.model).bike ? 1 : 0);
     const auto bindings = game.pilot.active ? std::span<const Binding>(flight) : std::span<const Binding>(road, roadRows);

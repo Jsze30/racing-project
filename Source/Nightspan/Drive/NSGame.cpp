@@ -57,7 +57,7 @@ void sampleControls(Game& game, Controls raw, bool brakeTap) {
         }
         if (player.gear < 0) std::swap(raw.throttle, raw.brake);
     }
-    // Space can arrive on the same tick that the driver releases W or S.
+    // The handbrake can engage on the same tick that the driver releases the throttle or brake.
     const bool releasingKey = input.directional && raw.throttle == 0 && raw.brake == 0;
     const bool drift=raw.handbrake && player.gear>0 && len(player.velocity.xy())>3.f &&
                      (std::abs(raw.steer)>.05f || std::abs(player.yawRate)>.25f ||
@@ -73,7 +73,7 @@ void sampleControls(Game& game, Controls raw, bool brakeTap) {
             const Hit road = game.city->sample(player.p, player.road);
             inward = std::tan(road.bank) * dot(dir(player.yaw), road.tangent.xy()) * std::copysign(1.f, steer);
         }
-        // With Space the tilt sets how far the tail hangs out, the same at any speed.
+        // With the handbrake held, tilt sets how far the tail hangs out at any speed.
         input.steer = raw.handbrake ? tiltTravel(steer)
                                     : tiltSteer(tuned(spec(player.model), game.tuning()), game.tuning(), speed, game.weather.wet, steer, inward);
     } else if (raw.stick) {
@@ -198,6 +198,12 @@ Spawn safeSpawn(const Game& game, Model model) {
     return best.road >= 0 ? best : game.waypoint(v.p.xy(), here.road);
 }
 
+void clearMenuInput(Game& game) {
+    // The flight guide still needs to know which controller was in use.
+    const bool pausedFlight = game.pilot.active && game.paused();
+    game.filtered = {.tilt=pausedFlight && game.filtered.tilt, .stick=pausedFlight && game.filtered.stick};
+}
+
 void show(Game& game, Screen next, int focus = 0) {
     if (game.screen == Screen::Photo) {
         game.noticeTime = 0;
@@ -209,8 +215,8 @@ void show(Game& game, Screen next, int focus = 0) {
     game.screen = next;
     game.selection = focus;
     game.binding = false;
+    game.planeTab = game.canFly();
     if (next == Screen::Garage) {
-        game.planeTab=game.pilot.active || (game.canFly() && game.nearbyGarage()==HangarPad);
         if (game.pilot.active) game.planeIndex=int(game.pilot.plane.craft)-int(skyport::Craft::F22);
         game.previewFinish=game.planeTab ? game.liveries[game.planeIndex] : game.finishes[focus];
     }
@@ -219,7 +225,7 @@ void show(Game& game, Screen next, int focus = 0) {
     game.needResetRelease = game.needResetRelease || game.filtered.reset;
     // The frozen lens still faces backward if R was held when pausing.
     const bool rearView = game.filtered.lookBack;
-    game.filtered = {};
+    clearMenuInput(game);
     game.filtered.lookBack = rearView;
     // Preserve the fraction of the last physics step that was on screen.
     // Menu time never enters the simulation accumulator.
@@ -1422,7 +1428,7 @@ bool Game::garageIncludes(const Spec& vehicle) const {
 void Game::filterGarage(Action command,int index) {
     if (screen!=Screen::Garage) return;
     if (command==Action::NextType) {
-        if (planeTab) command=Action::Cars;
+        if (planeMenu()) command=Action::Cars;
         else if (spec(Model(selection)).bike) command=canFly() ? Action::Planes : Action::Cars;
         else command=Action::Bikes;
     }
@@ -1435,7 +1441,7 @@ void Game::filterGarage(Action command,int index) {
         return;
     }
     if (planeTab) {
-        if (command==Action::Prev || command==Action::Next) {
+        if ((command==Action::Prev || command==Action::Next) && canFly()) {
             const int step=command==Action::Next ? 1 : -1;
             select((planeIndex+skyport::PlaneCount+step)%skyport::PlaneCount);
             return;
@@ -1561,6 +1567,8 @@ void press(Game& game,const Canvas& seen,const Canvas::Button& button,float plac
     } else if (command==Action::SetClass) {
         game.filterGarage(command,button.index);
     } else if (command==Action::Paint) {
+        if (game.screen!=Screen::Garage && game.screen!=Screen::Race) return;
+        if (button.index<0 || button.index>=(game.planeMenu() ? LiveryCount : FinishCount)) return;
         (game.screen==Screen::Garage ? game.previewFinish : game.joining() ? game.theirs->paint : game.race.paint)=button.index;
     } else if (mapEvent(command)) {
         game.pinEvent(command,button.index);
@@ -1762,7 +1770,7 @@ void Game::action(Action command,const Controls* pedals) {
             if (confirm) phone={};
             screen=beforePhone;
             selection=phoneSelection;
-            filtered={};
+            clearMenuInput(*this);
             resetTime=directionHold=0;
         }
         return;
@@ -1773,7 +1781,7 @@ void Game::action(Action command,const Controls* pedals) {
         beforePhone=screen;
         phoneSelection=selection;
         screen=Screen::Phone;
-        filtered={};
+        clearMenuInput(*this);
         resetTime=directionHold=0;
         return;
     }
@@ -2085,7 +2093,7 @@ void Game::action(Action command,const Controls* pedals) {
     if (command == Action::Left || command == Action::Right) {
         if (screen == Screen::Garage) {
             const int step = command == Action::Right ? 1 : -1;
-            const int colors=planeTab ? LiveryCount : FinishCount;
+            const int colors=planeMenu() ? LiveryCount : FinishCount;
             previewFinish = (previewFinish + step + colors) % colors;
             return;
         }
@@ -2229,10 +2237,10 @@ void Game::action(Action command,const Controls* pedals) {
         }
     } else if (screen == Screen::Garage) {
         if (planeTab) {
-            if (!canFly()) return;
+            if (!canFly()) return show(*this,Screen::Garage,selection);
             liveries[planeIndex]=previewFinish;
-            show(*this,Screen::Drive);
             startFlight();
+            show(*this,Screen::Drive);
             return;
         }
         const Model model = Model(selection);

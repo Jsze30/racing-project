@@ -17,10 +17,10 @@ When a chosen key is taken, give the old one to the action that had it, and go o
 Leave Escape, Enter, the arrows, the mouse buttons and the D-pad as they are in menus, and refuse a swap that would need one of them.
 While driving, an arrow, a number or the right face button keeps its usual job only until an action takes it.
 Save only the keys that differ from the standard, and let an action that is new since then give way to them.
-The table below lists the standard keys.
+The table below lists the standard road controls.
 
 | Action | Keyboard and mouse | Gamepad |
-|---|---|---|
+| --- | --- | --- |
 | Steer | A / D or left / right | Left stick X |
 | Throttle / service brake | W / S or up / down | Right / left trigger |
 | Handbrake or bike rear brake | Shift | Left shoulder |
@@ -60,7 +60,8 @@ Read it from the kernel once per frame just before the simulation, and only wher
 Drop its demands after 0.2 s without a report and pause after 1 s, if it is one that repeats its reports.
 Rescale dead zones to full travel once, with 8% around the middle and 8% at the ends of a controller's steering, 3% and 4% on its triggers, and 12% and 5% on the stick for looking.
 Raise the way of the steering stick to the power 1.5 and take that as a share of the turn the car can take, at every speed.
-Take the stick as it is with the handbrake, but only 90% of the lock until just before its end, so there is room for every angle up to 50° and the very end throws the tail right round.
+With the handbrake or bike rear brake held, use most of the stick's travel to set the [slide angle](dynamics.md#steering-and-assists).
+Near full travel, let the rear swing farther out.
 From 25 m/s up let a car's wheels take a moment for the last 15% of the way back, up to 0.09 s at 80 m/s, because its tail swings over when a thumb lets go at once.
 At each press and release of the left stick keep the steering of 75 ms before for the next 83 ms and go on from there, up to a quarter of the way apart, because the thumb tilts the stick as it presses.
 Raise the way of each trigger to the power 1.35, so half of it is about half of the push of engine or brakes.
@@ -74,6 +75,25 @@ On keyboard, hold only the opposite direction for 175 ms below 0.3 m/s to change
 The handbrake blocks this shift.
 On a gamepad, release the throttle and tap X below 0.3 m/s with the brake or parking hold engaged.
 Use the [drivetrain reverse limits](dynamics.md) and keep steering relative to the vehicle in both directions.
+
+## Flying a jet
+
+Use the [flight controls](../../README.md#flying) on the runway and in the air.
+Hold W or the right trigger to increase thrust and keep that setting on release.
+S or the left trigger reduces thrust and brakes immediately.
+The bottom face button and the [RadioMaster handbrake switch](../radiomaster.md#take-off-and-brake) also brake.
+Cut engine power while any brake is held, even at full throttle.
+
+Steer with A / D or the left stick on the ground and bank into a coordinated turn with the same controls in flight.
+Use the left and right arrows or the shoulder buttons for rudder.
+Show the jet's takeoff speed beside the gear indicator.
+At takeoff speed, keep the jet on the runway until the pilot holds Space or pulls the left stick back.
+Either Shift key or a forward push lowers the nose.
+Level out when the pilot releases the pitch control.
+
+On a [Mode 2 transmitter](../radiomaster.md#mode-2-sticks), read thrust and rudder from the left stick and bank and pitch from the right.
+On a [phone](../../README.md#phone-controller), tilt to turn and use **Gas** and **Brake** for thrust and braking.
+In a jet, **Nitro** pulls up without adding thrust and **Handbrake** lowers the nose.
 
 ## Views
 
@@ -134,10 +154,17 @@ Use WASD, arrows or the D-pad to navigate menus, Space or bottom face to accept 
 On the road, open the [garage](../../README.md#garage) at rest on one of the eight yellow `GaragePads`.
 Six are inside `Garages`, one is at the West Quay starting point and one is at Hangar 3.
 Away from a pad, G opens the atlas on the nearest garage.
-In flight, G opens the hangar directly.
+
+Keep the seven road garages limited to cars and bikes, including Skyport Garage on Airfield Road.
+Offer **Planes** only at Hangar 3 in solo free drive.
+Open that tab first on the hangar pad and let keys 1 through 7 select a jet directly.
+In flight, G opens Hangar 3 and Escape resumes the flight.
+Choose **Fly** to start on the runway.
+In the pause menu, **Return to hangar** puts the player back in their road vehicle at Hangar 3.
+
 Use W / S to browse, Q / E to preview paint and A / D to change class for cars and bikes.
-Number keys select a row directly.
-Click a paint swatch to preview it, then choose **Drive** for road vehicles or **Fly** for planes.
+Number keys 1 through 9 select a road vehicle directly.
+For a car or bike, click a paint swatch to preview it, then choose **Drive**.
 Cancel or reselect the current vehicle to keep its damage and nitro.
 On a change, place the new vehicle at rest in drive on the same pad.
 Keep that vehicle and its finish as the player's own, also between sessions.
@@ -210,6 +237,8 @@ Zoom with the wheel, minus and plus, or LT and RT.
 Point at the map to preview the lane and street a click will pin, or drop a pin at the center with E or Y.
 Custom pins snap to a clear lane with wheel support and space for the vehicle.
 F or A sets the route, Space or gamepad X teleports to the selection, and Escape or B closes the map.
+Mark Hangar 3 with a cyan airplane, separate from the house at Skyport Garage.
+Route to the street outside the hangar and place the player on its yellow pad when they travel there.
 Press X on the keyboard or LB on the gamepad to end guidance.
 
 [Routing](../../Source/Nightspan/Drive/NSRoute.cpp) uses A* over directed roads, accounting for speed limits, approach direction, turns and signals.

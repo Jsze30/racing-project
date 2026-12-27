@@ -11,7 +11,7 @@ These are original starting values for the shared vehicle definitions, including
 F is the static front weight fraction, h is center height, pairs are front/rear and the last two columns are effective drag and downforce areas.
 
 | Vehicle | Mass kg | F | h m | Radius m | Ride Hz | Anti-roll kN/m | Dry μ | Peak slip ratio | Peak slip angle rad | CdA m² | ClA m² |
-|---|---:|---:|---:|---|---|---|---:|---:|---|---:|---:|
+| --- | ---: | ---: | ---: | --- | --- | --- | ---: | ---: | --- | ---: | ---: |
 | Kestrel R | 1500 | .46 | .50 | .335/.350 | 1.60/1.70 | 12/8 | 1.18 | .105 | .120/.130 | .63 | .16 |
 | Alba GT | 2210 | .50 | .43 | .360/.360 | 1.32/1.43 | 13/7.5 | 1.09 | .115 | .135/.120 | .54 | .06 |
 | Vesper 12 | 1630 | .43 | .44 | .345/.365 | 1.95/2.05 | 18/14 | 1.30 | .095 | .105/.110 | .68 | .94 |
@@ -32,7 +32,7 @@ Torque is total shaft torque before reduction, with electric outputs summed at e
 The last column gives maximum lift-off retardation in m/s² at closed throttle.
 
 | Vehicle | Drive | Front share | Peak N·m | Peak or base / limit rpm | Forward ratios | Final reduction | Full torque rise s | Lift |
-|---|---|---:|---:|---|---|---:|---:|---:|
+| --- | --- | ---: | ---: | --- | --- | ---: | ---: | ---: |
 | Kestrel R | V8 | 0 | 510 | 6100 / 8600 | 3.20, 2.19, 1.64, 1.30, 1.07, .89 | 3.95 | .12 | .85 |
 | Alba GT | Electric | .48 | 850 | 5400 / 17200 | 1 | 9.10 | .20 | 2.20 |
 | Vesper 12 | V12 hybrid | .28 | 940 | 6500 / 9500 | 3.05, 2.14, 1.64, 1.33, 1.10, .93, .81 | 3.80 | .09 | 1.25 |
@@ -91,13 +91,21 @@ With brakes held constrain wheel spin to zero within brake torque capacity so a 
 
 ## Steering and assists
 
-At 100 the settings give the car described here twice the drive, about three times the braking and 2.3 times the cornering grip, so it answers at once and stays easy to place at its real weight.
-Pick these for fun rather than realism, by driving the same courses with a simulated person on on/off keys and with one tilting a phone.
+At the default setting of 100, double the drive torque and vary braking and cornering assistance with speed.
+Keep tire grip and stability assist at the driver's chosen settings.
 Below 30 m/s shorten the car's yaw radius of gyration toward 0.21 × length at 8 m/s, so the nose turns in at once in town.
-Above 10 m/s halve the rear tires' peak slip angle and double the steering's yaw damping by 30 m/s, so a full key does not swing the nose far past the bend.
-Scale car steering input by a center wheel angle of `atan(L × 10/max(speed²,1)) + 0.055` radians capped at 34°, then derive inner and outer angles from turn radius and half track.
-Above town speed step the requested yaw rate at most `0.036 (1500/m)^0.7 (1 + 3(0.47−F))` rad/s beyond the one the tires already carry, so heavy cars answer later than light mid-engine ones.
-Limit center wheel motion to 180°/s below 10 m/s, falling linearly to 60°/s at 40 m/s.
+Between 10 and 30 m/s, reduce the rear tires' peak slip angle and increase yaw damping to keep small corrections predictable.
+Give cars up to 42° of steering lock for parking and 34° at speed.
+Set the turn radius from speed, tire grip and road bank, then steer the inside front wheel more than the outside one.
+At speed, let a driver who keeps steering hard tighten the turn as the body settles onto the outside tires.
+Measure roll relative to the road so a banked surface alone cannot trigger the extra steering.
+Fade it out as a wheel unloads, during a handbrake slide and while the tires regain grip.
+Keep the usual response for short taps, reversing and low-speed turns.
+
+At full lock the driver can ask for a tighter turn than the tires can hold.
+The front can slide wide or the rear can swing out, especially under power.
+Easing off the throttle leaves more grip for turning, and unwinding the steering helps a sliding front tire grip again.
+
 Multiply available wheel torque by front share for the front axle and its complement for the rear, splitting each axle equally between its driven wheels before assist corrections.
 Split service demand `1.2 mg × brake` by measured front and rear normal loads, then by wheel load within each axle, skipping unloaded wheels.
 Blend lift-off linearly to zero by 15% throttle and below 2 m/s, and fade it out in proportion to brake pressure so the first touch of the pedal still slows the car.
@@ -105,26 +113,30 @@ Give car tires 1.08 times their dry μ along the tread, and another 1.11 under d
 Give motorcycle tires 2.3 times their μ under drive, so that they get away before any car.
 Let the driven tires chirp up to 1 m/s, then hold them at peak slip until 9 m/s with torque to spare for the engine's own inertia.
 Apply lift only to driven axles and replace up to the listed lift amount of service braking there with regeneration on electric and hybrid drives.
-Limit each wheel's longitudinal demand to `sqrt(max(0,(μ Fz)²−Fy²))` using previous lateral force, reserving a further 8% on leaned bikes.
+Limit drive and braking at each wheel using the larger of its previous lateral demand and the grip reserved for cornering.
+Reduce the remaining drive and braking by up to another 8% as a bike leans.
 Above 2 m/s cut individual brake or drive gain by 0.12 per step beyond peak braking or driving slip respectively and restore 0.025 per step below 80% of peak.
 Reduce regeneration with ABS.
 Light the brake lamps for the brake or the handbrake only, never for lifting off.
-On handbrake input cut rear drive and request rear brake torque of 1.4 × static rear load × rear radius, bypassing rear ABS and the longitudinal demand cap.
-With the tail more than 6° out and power on, spin the locked rear tires faster than the road instead, so they push across the path with `1.5 sin²(tail)` of their grip and stop dragging.
-While the handbrake is held, let steering into the turn swing the tail out at 1.6 rad/s, slowing to 0.95 at 50°, hold the angle without steering and bring it back at up to 2.5 rad/s against it.
-Past about 75° nothing holds a car any more and it spins right round, while a motorcycle goes down past about 60°.
-Let a stick or a tilted phone set the angle itself, 1.05 rad at full travel for cars and 0.8 for motorcycles, and flare out only past 85%.
-On release turn the path toward the nose at up to `min(2.4 × speed, 52)` m/s² until the tires have bitten.
 For Halcyon shift up to 15% of rear axle drive torque to the outside wheel in proportion to yaw rate deficit reaching 0.3 rad/s, respecting both tire limits.
+
+Use the handbrake or bike rear brake to start a deliberate slide by locking the rear wheels.
+With the brake held, steering into the bend on the keyboard swings the rear farther out.
+Release the steering key to hold the angle or press the opposite key to bring the rear back in.
+With a stick or phone tilt, set the angle directly until near full travel, where the rear can swing farther out.
+The rear swings faster in the wet, and too much angle can spin a car or tip a bike.
+On release under power, turn the path toward the nose at up to `min(2.4 × speed, 52)` m/s² as the tires regain grip.
 
 ## Assisted rider
 
 Sweep rounded shoulders with 0.060/0.090 m front/rear section radii and move the patch with [bike lean](../research/bikes.md#steering-and-balance).
-Below 2 m/s steer directly to 30° and stabilize rightward lean φ with `clamp(−Iroll(100φ + 16φ̇), ±0.65mgh)` in the rightward direction.
-Fade balance torque and direct steering out with smoothstep from 2 to 7 m/s, disabling balance immediately on either lost contact and restoring over 0.2 s after landing.
-Request `a = steer × g × min(tan(leanLimit), 0.9μ)` using the weaker contact and lean limits of 45° for Kite and 39° for Wraith.
-Rate-limit target lean `atan(a/g)` to 112°/s on Kite and 102°/s on the others, scaled in from 10 to 28 m/s by `(260/m)^0.6` and a gyroscopic factor falling from 0.80 to 0.58 at 60 m/s, and blend toward `δ = atan(Lg tan φ/max(speed²,4)) − 0.14(target−φ) + 0.035φ̇` capped at ±12°.
-A right input should briefly steer left, roll right and settle near 34° at 20 m/s on a level 60 m bend with sufficient grip.
+At walking speed turn the fork directly while the rider keeps the bike upright.
+At speed, a right input makes the rider briefly turn the fork left to lean the bike right, then steer right to hold the turn.
+Let the rider tighten a fast turn with strong steering once the bike leans into the bend and both tires carry weight.
+Fade out the extra steering if either wheel unloads or the rear starts to slide.
+Under power, reserve more rear tire grip for cornering as the bike leans.
+If the rear slips, ease the drive further until the wheel tracks again.
+
 Throw the rider off once a crash takes more than 19.4 m/s, scaled by the square root of Crash damage, or once a drift has brought the tail so far round that the motorcycle lies on its side.
 From about there a car that hits the same barricade in the same way loses steering and power too.
 Let the rider catch everything short of that at 68° of lean, 48° of pitch and 1.2 rad between nose and path, and change nothing below these limits.

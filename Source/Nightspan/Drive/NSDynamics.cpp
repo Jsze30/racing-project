@@ -519,6 +519,12 @@ static float cornerCommitment(const Vehicle& v, float speed) {
     return smooth(9.f,18.f,speed)*smooth(radians(6.f),radians(12.f),std::abs(v.roll));
 }
 
+// Both tires have to carry the turn. Fade out as either wheel lifts.
+static float bikeCornerSupport(const Vehicle& v, const Spec& s, float forwardSpeed) {
+    const float load = std::min(v.wheels[0].load, v.wheels[2].load);
+    return v.gear > 0 ? smooth(16.f, 30.f, forwardSpeed) * smooth(0.f, .14f * s.mass * Gravity, load) : 0.f;
+}
+
 static float bikeYawRadius(const Spec& s) {
     return .33f * s.wheelbase;
 }
@@ -558,11 +564,21 @@ static float steerWheels(Vehicle& v, const Spec& s, const Controls& c, V2 veloci
         const float parking = v.gear < 0
             ? std::min(lock, std::atan(s.wheelbase * .30f * Gravity * s.mu / std::max(1.f, len2(velocity))))
             : lock;
-        // Ask for a curvature the tires can actually sustain. Follow the front
-        // contact's direction as the car turns, trimming lock as yaw builds.
+        // A tap must leave room to unwind the rack. Bring in the extra lock
+        // as the body settles onto the outside tires, relative to the road bank.
+        const float camber = .5f * (patches[0].camber + patches[1].camber);
+        const float lean = -std::copysign(1.f, c.steer) * camber;
+        const float rolling = std::abs(v.rollRate);
+        const float settled = smooth(.055f * rolling, .11f * rolling + radians(.2f), lean);
+        const auto& wheels = v.wheels;
+        const float lightest = std::min({wheels[0].load, wheels[1].load, wheels[2].load, wheels[3].load});
+        const float support = smooth(0.f, .04f * s.mass * Gravity, lightest);
+        const float reach = v.gear > 0 ? settled * support * smooth(20.f, 38.f, velocity.x) *
+            smooth(.4f, 1.f, std::abs(c.steer)) * (1.f - std::max(slide, hook)) : 0.f;
+        // At full lock the driver can ask for more than the weakest tire holds.
         const float inward = std::copysign(fall, c.steer * fall);
         const float grip = bankedLock(mu * Gravity, bankedGrip(mu, inward), inward, speed);
-        const float turn = std::min(std::tan(lock) / s.wheelbase, .94f * grip / std::max(1.f, speed2));
+        const float turn = std::min(std::tan(lock) / s.wheelbase, (.94f + .16f * reach) * grip / std::max(1.f, speed2));
         const float demand = c.steer * (1.f + .62f * (1.f - std::abs(c.steer)));
         // Feed the turn in at speed, so the nose settles into a bend instead
         // of darting past it. A higher setting asks for all of it at once.
@@ -637,10 +653,14 @@ static float steerWheels(Vehicle& v, const Spec& s, const Controls& c, V2 veloci
     }
     const float target = approach(v.roll, lean, radians(s.model == Model::Kite ? 9.f : 7.f));
     const float lead = .74f * entry * (target - v.roll);
-    // Let a committed rider tighten the line without tilting the bike
-    // past its clearance. Actual cornering still comes from the two tires.
-    const float lateral = raised * std::tan(v.roll+lead) * (1.f+1.15f*response);
-    const float targetYawRate = clamp(Gravity * lateral,-bankedGrip(.91f*mu,-fall),bankedGrip(.91f*mu,fall)) / std::max(2.f,speed);
+    // Only ask for the last part of the turn once leaned into it. As the
+    // rear steps out, give the bars back to the rider's balance correction.
+    const float reach = bikeCornerSupport(v, s, velocity.x) * smooth(.5f, 1.f, std::abs(c.steer))
+        * smooth(radians(14.f), radians(34.f), c.steer * v.roll) * (1.f - std::max(slide, hook))
+        * smooth(s.rearSlip, .4f * s.rearSlip, std::abs(angle));
+    const float lateral = raised * std::tan(v.roll + lead) * (1.f + 1.15f * response) * (1.f + .24f * reach);
+    const float limit = (.91f + .17f * reach) * mu;
+    const float targetYawRate = clamp(Gravity * lateral, -bankedGrip(limit, -fall), bankedGrip(limit, fall)) / std::max(2.f, speed);
     // A bank presses the front tire into more bite. Ease the correction by as
     // much, or the bars tremble all the way round and a fast bike falls.
     const float press = fall == 0.f ? 1.f : std::max(1.f, v.wheels[0].load / (cornerMass(s, 0) * Gravity));
@@ -1572,7 +1592,7 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
         totalLoad += load;
     }
     v.pushing = std::max(0.f, v.pushing - dt);
-    // Space lets the tail go. Once it hangs out, the engine spins the locked rear tires up again.
+    // The handbrake lets the tail go. Once it hangs out, the engine spins the locked rear tires up again.
     const float slidingSpeed = len(velocity);
     const float tail = v.tail();
     float slide = 0.f, power = 0.f, hook = 0.f;
@@ -1663,7 +1683,14 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
         const V2 axis = dir(w.steer);
         const V2 atPatch = velocity + right(patch.arm.xy()) * v.yawRate;
         const V2 rolling{dot(atPatch, axis), cross(axis, atPatch)};
-        const float reserve = front || s.bike || rearBrake ? 0.f : corner;
+        float reserve = front || s.bike || rearBrake ? 0.f : corner;
+        if (s.bike && !front && drive > 0.f && brake == 0.f) {
+            // Leave room for cornering before the driven tire spins up.
+            // Keep easing the drive through a slide until the rear tracks again.
+            const float leaned = smooth(radians(10.f), radians(42.f), std::abs(patch.camber));
+            const float slipping = smooth(.22f * s.rearSlip, .85f * s.rearSlip, std::abs(w.slide));
+            reserve = bikeCornerSupport(v, s, velocity.x) * (1.f - hook) * lerp(.92f * leaned, .99f, slipping);
+        }
         const float spun = w.omega;
         V2 tire = wheelForce(w, s, patch, i, rolling, drive, brake, rearBrake,
                              stretch, reserve, slide, rearBrake ? 0.f : rotor * share, play, v.pushing > 0.f, dt);

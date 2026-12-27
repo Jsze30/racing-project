@@ -26,10 +26,15 @@ On a controller, use **RT** or **R2** for power, the **left stick** to steer and
 Ease left onto Ferry Street and open the [City atlas](#city-atlas) with **M** or **D-pad right**.
 Select **Highbank**, press **F**, **A** or **Cross** to set a pin, then close the map to follow directions to the old beacon.
 
-Tap **Shift** in a turn to step the rear tires out.
-Hold both and the tail swings out further and further, on cars and motorcycles, until you spin.
-Straighten the wheel to hold the drift, or countersteer to catch it.
-Let go of **Shift** with **W** held and you shoot off where the nose points.
+At speed, tap **A** or **D** for a small correction.
+Hold the key or push the left stick farther to tighten the turn as the car settles on its outside tires or the bike leans in.
+Accelerating and turning share the tires' grip, so too much gas or steering can start a slide.
+If you start to run wide, ease off the gas and steer a little less.
+
+To slide on purpose, tap **Shift**, **LB** or **L1** as you turn.
+Holding the handbrake while steering hard into the bend can spin a car or tip a bike.
+If the rear swings left, release the handbrake and steer gently left to catch it.
+Straighten as the tires grip again.
 
 ## Street races
 
@@ -129,27 +134,34 @@ It is always race weekend there: fans camp along the shore and inside the oval, 
 
 ## Flying
 
-Choose the airplane icon at **Hangar 3** on the Skyport map and travel there with **Space**.
-Press **G** on the pad to open the hangar.
-You can also press **F** in any garage to go straight to the **Planes** tab.
-Choose a jet with **W / S** or **1 to 7**, try five paint finishes with **Q / E**, then select **Fly**.
+You can choose a jet only at **Hangar 3** in solo free drive.
+Open the [City atlas](#city-atlas) with **M** or **D-pad right** and select the cyan airplane at Skyport.
+Press **Space**, **X** on Xbox or **Square** on PlayStation to travel there, or double-click the airplane.
+On the yellow pad, press **G** or **D-pad up** to open **Planes**.
+The number keys **1 to 7** also open the hangar and select a jet directly.
+Browse with **W / S** and try the five liveries with **Q / E**.
+Press **Space**, **A** on Xbox or **Cross** on PlayStation to confirm **Fly** and line up on the runway.
 
-Hold **W** to build speed on the runway.
-The nose lifts automatically at the takeoff speed shown next to the gear indicator.
-Release **W** to keep the throttle where it is.
-After climbing clear of the airport, bank left toward the skyline.
-Ease back on the throttle for tighter turns.
+Hold **W** or the right trigger to increase thrust and release it to keep that setting.
+The jet stays on the runway until you pull up.
+At the **Takeoff** speed shown beside the gear indicator, hold **Space** or pull back on the controller's left stick.
+Keep pulling to climb, then release to level out.
 
-| Control | Keyboard | Controller |
-| --- | --- | --- |
-| Increase / decrease thrust | W / S | RT / LT or R2 / L2 |
-| Bank or steer on the ground | A / D | Left stick left / right |
-| Pull up / dive | Down arrow / up arrow | Left stick down / up |
-| Rudder | Left / right arrow | LB / RB or L1 / R1 |
-| Airbrake or wheel brakes | Space or Left Shift | A or Cross |
-| Chase, cockpit or nose camera | C | Y or Triangle |
-| Reset to runway | Hold Backspace for 1 second | Hold D-pad left for 1 second |
-| Open the hangar | G | D-pad up |
+| Control | Keyboard | Xbox | PlayStation |
+| --- | --- | --- | --- |
+| Increase thrust | W | RT | R2 |
+| Reduce thrust and brake | S | LT or A | L2 or Cross |
+| Turn left / right | A / D | Left stick left / right | Left stick left / right |
+| Pitch up / down | Space / either Shift | Left stick back / forward | Left stick back / forward |
+| Rudder | Left / right arrow | LB / RB | L1 / R1 |
+| Chase, cockpit or nose camera | C | Y | Triangle |
+| Reset to runway | Hold Backspace for 1 second | Hold D-pad left for 1 second | Hold D-pad left for 1 second |
+| Open Hangar 3 | G | D-pad up | D-pad up |
+
+The same turn controls steer on the runway and bank the jet in the air.
+Braking overrides thrust immediately and applies the wheel brakes on the ground or the airbrake in flight.
+Flight controls leave your saved road bindings unchanged.
+On a [RadioMaster Pocket](docs/radiomaster.md#mode-2-sticks), pull back on the right stick to lift off and hold **SE** to brake.
 
 The arrow by the gear indicator points to a runway.
 Line up with the runway, level the wings and begin a gentle descent.
@@ -158,7 +170,10 @@ The gear lowers automatically once you're within about 280 ft of the ground.
 Check that the indicator reads **Gear down** before landing.
 If you cross the flight boundary or fly above 11,811 ft, turn back or descend within five seconds.
 Otherwise the game places you back inside the boundary, flying toward the city.
-Choose **Return to hangar** in the pause menu to get back in your road vehicle.
+
+Press **G** in flight to choose another jet at Hangar 3.
+Press **Esc** in the hangar to resume your flight.
+To get back in your road vehicle at Hangar 3, choose **Return to hangar** in the pause menu.
 
 The four fighters use the silhouettes and proportions of the [F-22](https://www.af.mil/About-Us/Fact-Sheets/Display/Article/104506/f-22-raptor/), [F-15](https://www.af.mil/About-Us/Fact-Sheets/Display/Article/104501/f-15-eagle/), [F-16](https://www.af.mil/About-Us/Fact-Sheets/Display/Article/104505/f-16-fighting-falcon/) and [F-35A](https://www.af.mil/About-Us/Fact-Sheets/Display/Article/478441/f-35a-lightning-ii-conventional-takeoff-and-landing-variant/).
 Three Nightspan originals explore other shapes inspired by NASA aircraft.
@@ -219,7 +234,8 @@ Press **F** to set a route without closing the map.
 Press **F** again at the same spot to clear it, or select another spot and press **F** to move the pin.
 Press **Esc** to return to driving or **X** to clear the route.
 **Space** teleports you to the selection at rest.
-A small house marks each [garage](#garage), here and on the mini-map.
+A small house marks each [road garage](#garage) here and on the mini-map.
+At Skyport, the cyan airplane marks [Hangar 3](#flying) and the house marks **Skyport Garage**.
 Orange wedges on both maps point along 14 jumps that send you through the air onto a different road.
 Follow the **RAMP** signs from the street onto the launch lanes.
 Select one and press **Space** to line up on its approach or **F** for directions to the entrance.
@@ -274,6 +290,10 @@ A friend's code can be typed or pasted on the phone.
 The speed makes room for one big button when there is something to start: **Race** on a race pad, **Skip** during the opening shot and after the finish, and **Join** when a friend starts a race or Chase.
 After a break in the Wi-Fi, a call or a reload the same phone gets back in without a new code.
 
+In a [jet](#flying), hold **Gas** to increase thrust and tilt or slide to turn.
+At takeoff speed, hold **Nitro** to pull up.
+Hold **Handbrake** to lower the nose and **Brake** to slow down.
+
 ## RC transmitter
 
 Drive with the sticks of an EdgeTX radio, such as a RadioMaster or a Jumper.
@@ -311,9 +331,11 @@ Each radio keeps its own setup.
 If your radio uses the Pocket layout but you have a separate driving model, bind **Repair** to channel 8 in **Transmitter**.
 When the signal stops, the car coasts and the game pauses.
 
-In a jet, lower the throttle once to take control with the radio.
-Use channels 1 through 4 for bank, pitch, thrust and rudder in that order.
-The handbrake switch operates the airbrake.
+To [fly a jet](#flying) with [Mode 2 sticks](docs/radiomaster.md#mode-2-sticks), lower the left stick fully, then raise it to set thrust.
+At takeoff speed, pull the right stick back to lift off.
+Push it forward to lower the nose.
+Move the right stick sideways to turn and the left stick sideways for rudder.
+Hold the handbrake switch to brake.
 
 ## Nitro
 
@@ -359,7 +381,8 @@ When you leave the menu, Nightspan saves each **Fixed** setting for your next dr
 
 ## Controls
 
-Choose **Controls** in the pause menu to give any of these actions another key.
+Choose **Controls** in the pause menu to change the road and menu bindings below.
+Jets use separate [flight controls](#flying).
 Pick an action, press **Space**, then the new key, or **Esc** to leave it as it was.
 If another action has that key, the two swap.
 With a controller in hand the same page lists its buttons.
@@ -373,7 +396,7 @@ Set **Vibration** on the same page from 0 to 150%.
 | --- | --- | --- | --- |
 | Accelerate, brake, steer | W, S, A / D or arrows | RT, LT, left stick | R2, L2, left stick |
 | Reverse or drive | Hold S or W through the stop | Release RT, stop, hold LT and tap X | Release R2, stop, hold L2 and tap Square |
-| Handbrake or drift | Shift | LB | L1 |
+| Handbrake or bike rear brake | Shift | LB | L1 |
 | [Nitro](#nitro) | Hold Space | Hold A | Hold Cross |
 | Enter a street race at a yellow flag | Space | A | Cross |
 | Change vehicles on the yellow pad of a [garage](#garage) | Space | A | Cross |
@@ -401,10 +424,11 @@ Set **Vibration** on the same page from 0 to 150%.
 ## Garage
 
 There are seven road garages in West Quay, Crown, Kiln, Northline, Highbank, Skyport and Speedway, plus [Hangar 3](#flying) at Skyport.
-On the road, press **G** or **D-pad up** to open the map on the nearest one, and **G** again for the next.
+Away from a pad, press **G** or **D-pad up** to open the map on the nearest one, and **G** again for the next.
 **Space** puts you on its yellow pad, and **F** gives you directions to it.
 Stop on the pad and press **Space** to open the garage.
-Press **C** for cars, **B** for bikes or, in solo free drive, **F** for planes.
+Press **C** for cars or **B** for bikes.
+Only Hangar 3 in solo free drive has a **Planes** tab, which you can reopen with **F**.
 Switch tabs with **X** on Xbox or **Square** on PlayStation.
 For cars and bikes, use **A / D**, the controller bumpers or a click to choose class **C**, **B**, **A** or **S**.
 Each type has its own classes based on top speed, acceleration, braking and cornering, with **S** at the top.
@@ -412,7 +436,6 @@ A small **N** marks a Nightspan original.
 Use **W / S** or D-pad up / down to browse and **Q / E** or D-pad left / right to preview colors.
 Cars and bikes have seven paint finishes, and planes have five liveries.
 Hold the right mouse button and drag, or use the right stick to look around the vehicle.
-For planes, press **1 to 7** to pick a jet and choose **Fly** to start on the runway.
 The number keys **1 to 9** jump directly to the first nine road vehicles and show the matching class.
 A strip below the car or bike shows its top speed, acceleration, braking and cornering, as in the setup of a race.
 Choose **Drive** to take the car or bike in that color or go back to keep your own.

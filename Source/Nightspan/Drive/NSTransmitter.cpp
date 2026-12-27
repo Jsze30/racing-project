@@ -4,6 +4,12 @@ namespace night {
 namespace {
 constexpr float Moved = .25f; // Of the whole range. Less is a stick that was only brushed.
 constexpr float Quiet = .2f, Gone = 1.f; // Seconds without a report.
+
+// A parked radio must not leave a jet accelerating while the throttle is
+// disarmed. In the air, keep the last setting until the pilot takes over.
+void idleOnGround(Game& game) {
+    if (game.pilot.active && game.pilot.grounded) game.pilot.throttle=game.pilot.plane.power=0;
+}
 }
 
 bool Transmitter::Input::valid(bool both) const {
@@ -180,10 +186,11 @@ void Transmitter::listen(float dt) {
     skip();
 }
 
-// Nothing the transmitter asked for outlives its signal.
 void Transmitter::lost(Game& game, Controls& input) {
     syncSwitches();
     if (!std::exchange(active,false)) return;
+    idleOnGround(game);
+    flightLever=-1;
     game.player.accelDemand = game.filtered.throttle = game.directionHold = 0;
     if (!game.paused()) game.action(Action::Pause);
     input = {};
@@ -251,12 +258,25 @@ void Transmitter::switches() {
     }
 }
 
+bool Transmitter::flightSwitch(Use use) const {
+    const auto& source=layout[use];
+    return source.valid(false) && source.index<int(now.size()) &&
+           std::ranges::find(flightAxes,source.index)==flightAxes.end();
+}
+
+bool Transmitter::flightBrake() const {
+    // On a stock Pocket, the first press of SE identifies its CH9 button.
+    return flightSwitch(Handbrake) || (automatic && learning<0 && layout[Handbrake].index<0 &&
+                                      pocketButton>=0 && pocketButton<int(now.size()));
+}
+
 void Transmitter::drive(Game& game, Controls& input, bool focused, float silence) {
     switches();
     if (!game.pilot.active) flightLever=-1;
     if (!focused || game.paused()) {
         live = {};
         syncSwitches();
+        if (active) idleOnGround(game);
         if (game.pilot.grounded) flightLever=-1;
         active = told = false;
         return;
@@ -272,11 +292,15 @@ void Transmitter::drive(Game& game, Controls& input, bool focused, float silence
         }
         return;
     }
-    if (std::exchange(cameraTap,false)) game.action(Action::Camera);
-    if (std::exchange(repairTap,false)) game.action(Action::Repair);
-    input.handbrake |= armBrake && down[Handbrake];
-    input.lookBack |= on[LookBack];
-    input.reset |= amount(Reset)>.6f;
+    // A saved road switch may be on the elevator or rudder. Reserve all
+    // four stick channels in flight, including taps queued between frames.
+    const auto available=[&](Use use) {return !game.pilot.active || flightSwitch(use);};
+    if (std::exchange(cameraTap,false) && available(Camera)) game.action(Action::Camera);
+    if (std::exchange(repairTap,false) && available(Repair)) game.action(Action::Repair);
+    if (!game.pilot.active || flightBrake()) input.handbrake |= armBrake && down[Handbrake];
+    else tapped=false;
+    input.lookBack |= available(LookBack) && on[LookBack];
+    input.reset |= available(Reset) && amount(Reset)>.6f;
     const auto stick=[&](int axis) {
         const float v=2*now[axis]-1;
         return std::copysign(sat((std::abs(v)-.035f)/.94f),v);
@@ -286,21 +310,31 @@ void Transmitter::drive(Game& game, Controls& input, bool focused, float silence
         const auto [roll,pitch,throttle,yaw]=flightAxes;
         const float lever=sat((now[throttle]-.035f)/.94f);
         if (flightLever<0) {
+            // Lowering a raised stick is a command for idle. A radio that
+            // was already at idle when connected leaves the keys in charge.
+            constexpr float Raised=-2;
             if (lever>0) {
+                active=false;
+                flightLever=Raised;
                 if (!told && game.noticeTime<=0) {
                     game.notify("Lower the throttle to fly with the radio");
                     told=true;
                 }
                 return;
             }
+            active=flightLever==Raised;
             flightLever=0;
         }
         const float bank=stick(roll), pull=-stick(pitch), rudder=stick(yaw);
-        const bool keys=input.steer!=0 || input.pitch!=0 || input.rudder!=0 || input.throttle>0 || input.brake>0;
+        // Use the phone's initial tilt threshold only to decide who flies.
+        // Small corrections still reach the jet while the radio is idle.
+        const bool steering=input.tilt ? std::abs(input.steer)>=.08f : input.steer!=0;
+        const bool keys=steering || input.pitch!=0 || input.rudder!=0 || input.throttle>0 || input.brake>0;
         if (keys) active=false;
         else if (std::abs(lever-flightLever)>.012f || bank!=0 || pull!=0 || rudder!=0) active=true;
         if (keys || active) flightLever=lever;
         if (active) {
+            input.tilt=false;
             input.analog=input.stick=true;
             input.throttle=lever;
             input.steer=bank;
@@ -335,6 +369,7 @@ void Transmitter::drive(Game& game, Controls& input, bool focused, float silence
     input.steer = steer;
     input.throttle = pedals[0];
     input.brake = pedals[1];
+    input.tilt = false;
     input.analog = input.stick = true;
     // Holding the brake at a stop turns to reverse, as on the keyboard and the phone. A stick just below its middle does not.
     input.directional = pedals[1]>.15f || game.player.gear<0;

@@ -214,15 +214,18 @@ void Keys::load(Device device,const std::array<std::string_view,Count>& saved) {
 }
 
 Keys Keys::forFlight() const {
-    // Only the controls displaced by the fixed pitch and rudder axes need
-    // their usual keys back. Follow a saved swap through to its other end.
+    // Restore the flight controls on a copy. Follow any road swap to its
+    // other end so a camera or menu key never doubles as a flight control.
     Keys result=*this;
     for (int device=0; device<2; ++device) {
         auto& set=result.now[device];
         const auto onRoad=[&](int i){return table[i].standard[device].places&Road;};
         for (int i=0;i<Count;++i) {
+            const auto action=table[i].action;
+            const bool flight=action==Action::Prev || action==Action::Next || action==Action::Left || action==Action::Right ||
+                              action==Action::Handbrake || action==Action::Nitro;
             const auto key=set[i];
-            if (!onRoad(i) || (key!="Up" && key!="Down" && key!="Left" && key!="Right" &&
+            if (!onRoad(i) || (!flight && key!="Up" && key!="Down" && key!="Left" && key!="Right" &&
                 key!="Gamepad_LeftShoulder" && key!="Gamepad_RightShoulder")) continue;
             int row=i;
             while (row<Count && set[row]!=table[row].standard[device].key) {

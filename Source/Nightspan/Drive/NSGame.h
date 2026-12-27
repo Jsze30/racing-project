@@ -162,6 +162,7 @@ struct Transmitter {
     // The sticks as every radio sends them and the switches on channels 5 to 8. False for any other joystick.
     bool guess(std::span<const int> usages);
     void syncSwitches();
+    bool flightBrake() const;
     // Hold a press across display frames, exactly until the next physics tick.
     bool takeBrakeTap() {return std::exchange(tapped,false);}
     void receive(int index,float value);
@@ -176,6 +177,7 @@ struct Transmitter {
     void lost(Game& game,Controls& input);
 private:
     void switches();
+    bool flightSwitch(Use use) const;
     bool everything=false,active=false,told=false;
     // AETR axes are independent of a saved two-stick driving layout.
     std::array<int,4> flightAxes{-1,-1,-1,-1};
@@ -687,9 +689,13 @@ struct Game {
     bool planeTab=false;
     int planeIndex=0;
     std::array<int,skyport::PlaneCount> liveries{};
-    bool canFly()const {return !room.together() && !room.opening() && !race.active;}
-    bool planeMenu()const {return screen==Screen::Garage && planeTab;}
-    bool showPlane()const {return screen==Screen::Garage ? planeTab : pilot.active;}
+    bool canFly()const {
+        // A pilot's garage always opens at Hangar 3, even while the flight is paused in midair.
+        return screen==Screen::Garage && !room.together() && !room.opening() && !race.active &&
+               (pilot.active || nearbyGarage()==HangarPad);
+    }
+    bool planeMenu()const {return planeTab && canFly();}
+    bool showPlane()const {return screen==Screen::Garage ? planeMenu() : pilot.active;}
     skyport::Craft planeChoice()const {return skyport::planeAt(planeIndex);}
     Airfield::Flight visiblePlane()const;
     void startFlight();
@@ -822,7 +828,7 @@ struct Game {
     void notify(std::string text);
     int eventPaint(const Race& r)const{return r.paint>=0 ? r.paint : finishes[int(r.choice)];}
     int paint()const{return race.active && player.model==race.choice ? eventPaint(race) : finishes[int(player.model)];} // Of the vehicle on the road.
-    int finish()const{return screen==Screen::Garage && !planeTab ? previewFinish : setup() ? eventPaint(page()) : paint();}
+    int finish()const{return screen==Screen::Garage && !planeMenu() ? previewFinish : setup() ? eventPaint(page()) : paint();}
     void pick(Race& next,Race::Setup row,int d); // The next vehicle or color.
     Vehicle visible() const;
     Lens camera() const;
