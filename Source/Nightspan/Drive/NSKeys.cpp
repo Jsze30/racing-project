@@ -79,8 +79,10 @@ constexpr std::array table{
     Keys::Row{Action::MusicPrev,"Previous song","MusicPrevious",4,{{{"Comma",Keys::All}}}},
     Keys::Row{Action::MusicNext,"Next song","MusicNext",4,{{{"Period",Keys::All}}}},
     Keys::Row{Action::MusicPlay,"Play / pause","MusicPlay",4,{{{"Slash",Keys::All}}}},
-    Keys::Row{Action::MusicQuieter,"Quieter","MusicQuieter",4,{{{"Hyphen",Keys::All&~Keys::Atlas}}}},
-    Keys::Row{Action::MusicLouder,"Louder","MusicLouder",4,{{{"Equals",Keys::All&~Keys::Atlas}}}},
+    Keys::Row{Action::MusicQuieter,"Music quieter","MusicQuieter",4,{{{"Hyphen",Keys::All&~Keys::Atlas}}}},
+    Keys::Row{Action::MusicLouder,"Music louder","MusicLouder",4,{{{"Equals",Keys::All&~Keys::Atlas}}}},
+    Keys::Row{Action::CarsQuieter,"Cars quieter","CarsQuieter",4,{{{"LeftBracket",Keys::All&~Keys::Garage}}}},
+    Keys::Row{Action::CarsLouder,"Cars louder","CarsLouder",4,{{{"RightBracket",Keys::All&~Keys::Garage}}}},
 
     // What always works, so that nobody can lock themselves out.
     Keys::Row{Action::Back,{},{},0,{{{"Escape",Keys::All},{"Gamepad_FaceButton_Right",Keys::Paused,Keys::Road}}}},

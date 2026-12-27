@@ -88,6 +88,9 @@ void loadPreferences(Game& game) {
     GConfig->GetBool(TEXT("Nightspan"), TEXT("Barricades"), game.race.barricades, GGameUserSettingsIni);
     game.music.met = GConfig->GetBool(TEXT("Nightspan"), TEXT("MusicBar"), game.music.shown, GGameUserSettingsIni);
     GConfig->GetBool(TEXT("Nightspan"), TEXT("MusicStarted"), game.music.started, GGameUserSettingsIni);
+    int32 cars=100;
+    if (GConfig->GetInt(TEXT("Nightspan"), TEXT("CarSound"), cars, GGameUserSettingsIni) && cars>=0 && cars<=100)
+        game.music.cars=cars/100.f;
     int32 vibration=0;
     if (GConfig->GetInt(TEXT("Nightspan"), TEXT("Vibration"), vibration, GGameUserSettingsIni) &&
         vibration>=0 && vibration<=Game::Vibration::Most && vibration%Game::Vibration::Step==0)
@@ -437,6 +440,7 @@ struct FNightspanRuntime {
     bool pointerDown = false, dragging = false, rightDrag = false;
     std::optional<std::pair<night::Action,int>> pressedFriend;
     bool tuningChanged = false;
+    bool carsChanged = false; // How loud they are, saved once the slider rests.
     bool updateNotice = false;
     std::optional<night::Action> stickMove; // Where the left stick is held in a menu, and when it moves on.
     float stickWait = 0;
@@ -617,9 +621,9 @@ struct FNightspanRuntime {
         if (!pointerDown) return false;
         const FKey& dragButton = rightDrag ? EKeys::RightMouseButton : EKeys::LeftMouseButton;
         if (const auto* track=overlay.buttonAt(pressedAt); track && !rightDrag) {
-            if (Music::owns(track->action) && (track->action==Action::MusicVolume || track->contains(pixel)) && pc.IsInputKeyDown(dragButton))
+            if (Music::owns(track->action) && (Music::slides(track->action) || track->contains(pixel)) && pc.IsInputKeyDown(dragButton))
                 game.music.held = track->action;
-            if (track->action==Action::MusicVolume || (game.screen==Screen::Handling && track->action==Action::Adjust)) {
+            if (Music::slides(track->action) || (game.screen==Screen::Handling && track->action==Action::Adjust)) {
                 if (pixel.x>=0) {
                     const float inset=track->size.y*(6.f/28.f);
                     press(game,overlay,*track,sat((pixel.x-track->p.x-inset)/(track->size.x-2*inset)));
@@ -870,13 +874,15 @@ struct FNightspanRuntime {
     // The music answers everywhere, whatever else the player does there.
     void readMusicKeys(const APlayerController& pc) {
         using namespace night;
-        game.music.turning = 0;
+        game.music.turning = {};
         if (game.binding || game.nameEntry || game.codeEntry || keyboardShortcut(pc)) return;
         const int place = game.place();
         for (const auto& bound : keyMap.all) {
             if (!Music::owns(bound.action) || !(bound.places&place)) continue;
             if (pc.WasInputKeyJustPressed(bound.key)) game.action(bound.action);
-            if (pc.IsInputKeyDown(bound.key)) game.music.turning += (bound.action==Action::MusicLouder) - (bound.action==Action::MusicQuieter);
+            if (!pc.IsInputKeyDown(bound.key)) continue;
+            game.music.turning[0] += (bound.action==Action::MusicLouder) - (bound.action==Action::MusicQuieter);
+            game.music.turning[1] += (bound.action==Action::CarsLouder) - (bound.action==Action::CarsQuieter);
         }
     }
 
@@ -1282,6 +1288,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     const auto OldTraffic = Game.traffic.density;
     const bool OldArrows = Game.friendArrows;
     const bool OldBarricades = Game.race.barricades;
+    const float OldCars = Game.music.cars;
     const std::pair OldMusic{Game.music.shown,Game.music.started};
     const int OldVibration = Game.vibration.strength;
     const auto OldName = Game.room.mine;
@@ -1443,6 +1450,8 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     const bool clockSet = OldScreen == night::Screen::Time && Game.screen != OldScreen;
     if (OldHandling!=Game.handling && !State.isAutomated()) State.tuningChanged=true;
     const bool saveTuning=State.tuningChanged && (!State.pointerDown || OldScreen!=Game.screen);
+    if (OldCars!=Game.music.cars && !State.isAutomated()) State.carsChanged=true;
+    const bool saveCars=State.carsChanged && !State.pointerDown && !Game.music.turning[1];
     const bool volumeChanged=OldTraffic!=Game.traffic.density && !State.isAutomated();
     const bool arrowsChanged=OldArrows!=Game.friendArrows && !State.isAutomated();
     const bool barricadesChanged=OldBarricades!=Game.race.barricades && !Game.race.active && !State.isAutomated();
@@ -1452,7 +1461,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     const bool ownChanged=OldOwn!=Game.ownModel && !State.isAutomated();
     const bool craftChanged=(OldLiveries!=Game.liveries || OldCraft!=Game.craftIndex) && !State.isAutomated();
     const bool keysChanged=OldKeys!=Game.keys && !State.isAutomated();
-    if ((OldQuality != Game.quality || OldFinishes != Game.finishes || craftChanged || clockSet || saveTuning || volumeChanged || arrowsChanged || barricadesChanged || musicChanged || vibrationChanged || nameChanged || ownChanged || keysChanged) &&
+    if ((OldQuality != Game.quality || OldFinishes != Game.finishes || craftChanged || clockSet || saveTuning || saveCars || volumeChanged || arrowsChanged || barricadesChanged || musicChanged || vibrationChanged || nameChanged || ownChanged || keysChanged) &&
         GConfig && !State.isDrivingReplay()) {
         if (saveTuning) {
             GConfig->SetInt(TEXT("Nightspan"),TEXT("HandlingScale"),HandlingScale,GGameUserSettingsIni);
@@ -1460,6 +1469,10 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
                 GConfig->SetInt(TEXT("Nightspan"),UTF8_TO_TCHAR(night::Handling::ranges[i].key.data()),
                                 Game.handling.at(i),GGameUserSettingsIni);
             State.tuningChanged=false;
+        }
+        if (saveCars) {
+            GConfig->SetInt(TEXT("Nightspan"),TEXT("CarSound"),int(std::lround(100*Game.music.cars)),GGameUserSettingsIni);
+            State.carsChanged=false;
         }
         if (volumeChanged)
             GConfig->SetInt(TEXT("Nightspan"),TEXT("Traffic"),int(Game.traffic.density),GGameUserSettingsIni);

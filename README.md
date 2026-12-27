@@ -605,8 +605,9 @@ Press **'** (the apostrophe key) to show or hide a music bar for the Spotify app
 In the pause menu you can also click the note in the bottom right corner.
 Every other page hides the bar until you leave it, and the keys for the song and the volume keep working there.
 The bar shows the song with its cover and has buttons for the previous song, play or pause and the next one.
-Point at it or press a volume key, and a slider for the volume appears above it.
-The slider sets the volume in Spotify and leaves the volume of the Mac alone.
+Point at it or press a volume key, and two sliders appear above it.
+The one with the note sets the volume in Spotify and leaves the volume of the Mac alone.
+The one with the car sets how loud the game itself is, from its engines to its crashes, and Nightspan remembers it.
 The first time you open the bar it starts [The Racing Project](https://open.spotify.com/playlist/6uQ9XSaa95lpEYUzsnCgRK), and after that it follows whatever you play in Spotify.
 The music keys below work while you drive, with the bar open or hidden.
 If Spotify is closed, press the play key or click **Open Spotify** to start it behind the game.
@@ -661,6 +662,7 @@ Set **Vibration** on the same page from 0 to 150%.
 | Show or hide the [music bar](#music) | ' | | |
 | Previous song, play or pause, next song | Comma, slash, period | | |
 | Music volume down / up | Minus / equals, except on the atlas | | |
+| Car sound down / up | [ / ], except in the garage | | |
 | Pause, go back | Esc | Menu or B | Options or Circle |
 
 If your paired **Xbox Nano** doesn't respond on Mac, you can add and enable **Nightspan** in **System Settings > Privacy & Security > Input Monitoring**.
@@ -822,7 +824,7 @@ Core lowers 3D resolution, shadow detail and reflections.
 Below 50 mph the picture stays calm.
 From there the view opens wider, the roadside blurs, dust shoots past on both sides, the wind gets louder and the road trembles, all of it growing up to top speed.
 Your vehicle and the instruments stay sharp and still.
-Nitro and each gear under full power throw the car ahead of the camera.
+Each gear under full power throws the car ahead of the camera.
 Both presets keep the instruments at display resolution and use the same city, traffic and handling.
 
 Run `./Tools/DriveLab/run.sh` with a C++20 compiler for the handling checks and two 39-mile simulation drives.

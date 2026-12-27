@@ -89,6 +89,15 @@ void noteMark(const Icon& icon) {
     icon.bar(128,36,186);
     icon.fill({{128,42},{206,65},{206,110},{128,87}},8);
 }
+void carMark(const Icon& icon) {
+    const std::array frame{icon.at({37,108}),icon.at({69,40}),icon.at({187,40}),icon.at({219,108})};
+    ribbon(icon.c,frame,16*icon.scale,icon.color);
+    const auto box=[&](V2 from,V2 size,float radius,RGB color) {icon.c.rect(icon.at(from),size*icon.scale,color,1,radius*icon.scale);};
+    box({8,104},{240,16},8,icon.color);
+    box({24,104},{208,88},8,icon.color);
+    for (const float x:{24.f,176.f}) box({x,150},{56,66},16,icon.color);
+    for (const float x:{48.f,168.f}) box({x,136},{40,16},8,Ink);
+}
 } // namespace
 
 float musicNote(const Game& game,Music::Phase phase) {
@@ -107,9 +116,11 @@ void Music::action(Action command,Screen screen) {
         shown=!shown;
         met|=shown;
         pressed[3].v=-5;
-    } else if (command==Action::MusicQuieter || command==Action::MusicLouder) {
+    } else if (command>=Action::MusicQuieter) {
         // To the next whole step of five.
-        turn((command==Action::MusicLouder ? std::floor(volume*20+.1f)+1 : std::ceil(volume*20-.1f)-1)/20);
+        const bool own=command>=Action::CarsQuieter, louder=command==Action::MusicLouder || command==Action::CarsLouder;
+        const float now=20*(own ? cars : volume);
+        turn(own ? Action::CarsVolume : Action::MusicVolume,(louder ? std::floor(now+.1f)+1 : std::ceil(now-.1f)-1)/20);
     } else if (phase!=Ready) {
         // The bar says what is missing. Only then does the same key open Spotify.
         if (!shown) {
@@ -133,10 +144,13 @@ void Music::action(Action command,Screen screen) {
     }
 }
 
-void Music::turn(float to) {
-    if (phase!=Ready) return;
-    volume=sat(to);
-    sinceVolume=0;
+void Music::turn(Action slider,float to) {
+    if (slider==Action::CarsVolume) cars=sat(to);
+    else if (phase!=Ready) return;
+    else {
+        volume=sat(to);
+        sinceVolume=0;
+    }
     lingering=1.5f;
 }
 
@@ -167,13 +181,15 @@ void Music::update(const Game& game,float dt) {
     sincePlay+=dt;
     sinceVolume+=dt;
     skipping=std::max(0.f,skipping-dt);
-    turned=turning ? turned+dt : 0;
-    if (turned>.35f) turn(volume+turning*.5f*dt);
+    for (int i=0;i<2;++i) {
+        turned[i]=turning[i] ? turned[i]+dt : 0;
+        if (turned[i]>.35f) turn(i ? Action::CarsVolume : Action::MusicVolume,(i ? cars : volume)+turning[i]*.5f*dt);
+    }
 
-    // The volume shows itself while it is wanted, with or without the bar.
-    if (hovered || held==Action::MusicVolume) lingering=1.5f;
+    // The volumes show themselves while they are wanted, with or without the bar.
+    if (hovered || (held && slides(*held))) lingering=1.5f;
     lingering=here ? std::max(0.f,lingering-dt) : 0;
-    const bool louder=lingering>0 && phase==Ready;
+    const bool louder=lingering>0;
     swell.step(louder,louder ? 19 : 13,louder ? .7f : 1,dt);
 
     // First the bar, then what is on it from the middle outwards. The way back is the same and quicker.
@@ -213,8 +229,12 @@ void Music::update(const Game& game,float dt) {
         pressed[i].step(held==button ? .82f : 1,held==button ? 40 : 24,held==button ? 1 : .42f,dt);
     }
     morph.step(playing,28,.8f,dt);
-    grip.step(held==Action::MusicVolume,28,.55f,dt);
-    fill=held==Action::MusicVolume || turning ? volume : damp(fill,volume,20,dt);
+    for (int i=0;i<2;++i) {
+        const bool grabbed=held==(i ? Action::CarsVolume : Action::MusicVolume);
+        const float level=i ? cars : volume;
+        grip[i].step(grabbed,28,.55f,dt);
+        fill[i]=grabbed || turning[i] ? level : damp(fill[i],level,20,dt);
+    }
 
     // The old name leaves at once, even before Spotify tells the new one.
     const bool leaving=skipping>0 || sung!=song;
@@ -235,23 +255,27 @@ void Music::update(const Game& game,float dt) {
 
 constexpr float Veil=.6f; // Lighter than the panels, and without their edge.
 
-static void volumeBar(Canvas& c,const Music& m,V2 middle) {
+// The music on the left and the cars on the right. Side is 0 where the cars are alone.
+static void volumeBar(Canvas& c,const Music& m,V2 middle,bool cars,int side) {
     const float open=m.swell.x;
     if (open<=.05f) return;
     const float tall=Music::Slider.y*std::min(1.f,3*open);
-    const V2 size{std::max(tall,Music::Slider.x*open),tall}, p=middle-size*.5f;
+    const V2 size{std::max(tall,Music::Slider.x*open),tall}, p=middle+V2{.5f*side*(size.x+Music::Gap),0}-size*.5f;
     c.rect(p,size,Ink,Veil,.5f*tall);
-    const float inset=13, span=size.x-2*inset, strength=smooth(.45f,.9f,open);
+    const float inset=29, span=size.x-inset-13, strength=smooth(.45f,.9f,open);
     if (span<=0 || strength<=0) return;
+    const Icon icon{c,p+V2{15,.5f*tall},13*strength/256,Silver};
+    if (cars) carMark(icon);
+    else noteMark(icon);
     // Every slider button ends this far beyond its track.
     const float beyond=tall*6/28;
-    c.buttons.push_back({p+V2{inset-beyond,0},{span+2*beyond,tall},Action::MusicVolume,-1});
+    c.buttons.push_back({p+V2{inset-beyond,0},{span+2*beyond,tall},cars ? Action::CarsVolume : Action::MusicVolume,-1});
     const bool hover=c.buttons.back().contains(c.pointer);
     const V2 track=p+V2{inset,.5f*tall-1.5f};
-    const float knob=10*(1+.3f*m.grip.x);
+    const float grip=m.grip[cars].x, fill=span*m.fill[cars], knob=10*(1+.3f*grip);
     c.rect(track,{span,3},Paper,.22f*strength,1.5f);
-    c.rect(track,{span*m.fill,3},SeaGlass,strength,1.5f);
-    c.rect(track+V2{span*m.fill-.5f*knob,1.5f-.5f*knob},{knob,knob},hover || m.grip.x>.1f ? Paper : 0xe6ebf2,strength,.5f*knob);
+    c.rect(track,{fill,3},SeaGlass,strength,1.5f);
+    c.rect(track+V2{fill-.5f*knob,1.5f-.5f*knob},{knob,knob},hover || grip>.1f ? Paper : 0xe6ebf2,strength,.5f*knob);
 }
 
 void musicBar(Canvas& c,const Game& game,V2 middle,float width) {
@@ -263,8 +287,11 @@ void musicBar(Canvas& c,const Game& game,V2 middle,float width) {
     };
     if (m.swell.x>.02f) {
         const V2 at=middle-V2{0,.5f*(Music::Height+Music::Slider.y)+Music::Gap};
-        volumeBar(c,m,at);
-        over(at-Music::Slider*.5f,Music::Slider+V2{0,Music::Gap});
+        const bool both=m.phase==Music::Ready;
+        if (both) volumeBar(c,m,at,false,-1);
+        volumeBar(c,m,at,true,both);
+        const V2 extent{Music::Slider.x*(1+both)+Music::Gap*both,Music::Slider.y};
+        over(at-extent*.5f,extent+V2{0,Music::Gap});
     }
     if (open<=.02f) return;
     const bool offer=m.seen==Music::Closed;

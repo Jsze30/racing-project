@@ -2074,7 +2074,7 @@ void transmitterMenu(Canvas& c, const Game& game) {
 }
 
 void controlsMenu(Canvas& c, const Game& game) {
-    constexpr float inset=22, header=52, line=29, button=42;
+    constexpr float inset=22, header=52, line=27, button=42;
     const float bottom=game.controlsRow(Keys::BackRow)->y*line;
     const V2 size{std::min(c.width-32,860.f),2*inset+header+bottom+button};
     const V2 origin=(V2{c.width,c.height}-size)*.5f, p=origin+V2{inset,inset};

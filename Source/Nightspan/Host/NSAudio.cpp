@@ -121,6 +121,8 @@ public:
         component = output;
     }
 
+    static inline float loudness = 1.f; // The player's own level for the whole game.
+
     TConstArrayView<uint8> samples() const { return pcm; }
 
     // Release the voice before changing its recording.
@@ -147,7 +149,7 @@ public:
         auto* output = component.Get();
         if (!output) return;
         gain = damp(gain, volume, 50.f, dt);
-        const float level = gain * master;
+        const float level = gain * master * loudness;
         if (level < .0001f) {
             if (!suspended && output->IsPlaying()) {
                 output->SetPaused(true);
@@ -201,7 +203,7 @@ public:
         wave->QueueAudio(pcm.GetData(), pcm.Num());
         const float rate = lerp(1.12f, .88f, strength) * tune;
         output->SetPitchMultiplier(rate);
-        output->SetVolumeMultiplier(level * std::sqrt(strength) * MixGain);
+        output->SetVolumeMultiplier(level * loudness * std::sqrt(strength) * MixGain);
         output->Play();
         output->StopDelayed(wave->Duration / rate);
     }
@@ -1181,6 +1183,7 @@ public:
         const Vehicle& v = game.player;
         const Spec& s = spec(v.model);
         dt = clamp(dt, 0.f, .25f);
+        Track::loudness = game.music.cars * game.music.cars; // Even steps to the ear.
         // Both clocks advance together, so only a new start moves their difference.
         const Race& event = game.race;
         const double start = game.seconds - event.elapsed;

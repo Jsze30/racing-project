@@ -23,7 +23,7 @@ enum class Action : std::uint8_t {
     PlayTogether, HostRoom, EnterCode, EraseCode, PasteCode, JoinRoom, CopyCode, LeaveRoom, FriendArrows, MapFriend, JoinEvent, InviteFriends, MapGarage,
     Handbrake, Nitro, LookBack, Reset, ShowPhoto, MapPark,
     SetClass, Cars, Bikes, NextType, PrevClass, NextClass, Craft,
-    MusicBar, MusicPrev, MusicPlay, MusicNext, MusicQuieter, MusicLouder, MusicVolume
+    MusicBar, MusicPrev, MusicPlay, MusicNext, MusicQuieter, MusicLouder, MusicVolume, CarsQuieter, CarsLouder, CarsVolume
 };
 // Atlas icons carry the index of the place or friend they represent.
 constexpr bool mapEvent(Action kind) {
@@ -49,7 +49,7 @@ struct Keys {
         int group=0;
         std::array<Use,2> standard{};
     };
-    static constexpr int Count=42;
+    static constexpr int Count=44;
     static constexpr int VibrationRow=Count, TransmitterRow=Count+1, ResetRow=Count+2, BackRow=Count+3, Rows=Count+4; // On the page.
     static constexpr std::array<std::string_view,5> groups{"Driving","View","Menus","Map","Music"};
     static std::span<const Row> rows(); // First those that can be changed.
@@ -181,25 +181,27 @@ struct Music {
     };
     static constexpr int Bars=15;
     static constexpr float Height=42,Margin=14; // Of the bar, and below it in the pause menu.
-    static constexpr V2 Slider{150,20}; // For the volume, above the bar.
+    static constexpr V2 Slider{150,20}; // For either volume, above the bar.
     static constexpr float Gap=5;
     Phase phase=None;
     Song song{}; // Empty while there is none.
     bool playing=false;
     float volume=.5f; // Of Spotify, never of the Mac.
+    float cars=1; // How loud the game itself is beside it.
     std::optional<std::array<float,Bars>> levels{}; // Heard in the song itself, where macOS allows it.
     std::vector<Action> wishes{};
     bool shown=false,met=false; // Whether the bar is open, and whether it ever was. macOS is asked for nothing before that.
     bool started=false; // Whether it has put on its own playlist, which it does once.
     std::optional<Action> held{}; // Under the finger.
-    int turning=0; // Which way a volume key is held.
+    std::array<int,2> turning{}; // Which way a volume key is held, for the music and the cars.
     bool hovered=false; // The mouse is on the bar.
-    static constexpr bool owns(Action command) {return command>=Action::MusicBar && command<=Action::MusicVolume;}
+    static constexpr bool owns(Action command) {return command>=Action::MusicBar && command<=Action::CarsVolume;}
+    static constexpr bool slides(Action command) {return command==Action::MusicVolume || command==Action::CarsVolume;}
     static constexpr bool fits(Screen screen) {return screen==Screen::Drive || screen==Screen::Pause;} // Every other page has the window to itself.
     static bool welcome(const Game& game); // Also not before a start and after a finish.
     bool open(const Game& game) const {return shown && phase!=None && welcome(game);}
     void action(Action command,Screen screen);
-    void turn(float to);
+    void turn(Action slider,float to);
     void hear(const News& news);
     void picture(bool has) {pictures={pictures[1],has}; developed=0;} // Of the song. The Mac side holds the last one and this one.
     void update(const Game& game,float dt);
@@ -209,10 +211,12 @@ struct Music {
     // What there is to see of it, all on its way to the state above.
     enum Part : std::uint8_t { Play, Prev, Next, Title, Levels, Cover, Parts };
     Phase seen=None;
-    Spring grow{},swell{},player{},note{},fit{},dock{},morph{},grip{}; // Open, the volume too, controls instead of a note, the width of either, in the pause menu, a pause sign, the knob.
+    Spring grow{},swell{},player{},note{},fit{},dock{},morph{}; // Open, the volumes too, controls instead of a note, the width of either, in the pause menu, a pause sign.
+    std::array<Spring,2> grip{}; // The knobs.
     std::array<Spring,Parts> parts{};
     std::array<Spring,4> pressed{{{1},{1},{1},{1}}}; // The three buttons and the one that opens the bar.
-    float stage=0,fill=.5f;
+    float stage=0;
+    std::array<float,2> fill{.5f,1};
     Song sung{};
     float ink=1,drift=0;
     int way=1;
@@ -220,7 +224,8 @@ struct Music {
     float developed=1;
     std::array<float,Bars> bars{};
 private:
-    float sincePlay=9,sinceVolume=9,skipping=0,turned=0,lingering=0;
+    float sincePlay=9,sinceVolume=9,skipping=0,lingering=0;
+    std::array<float,2> turned{};
 };
 // A radio control transmitter, plugged in or paired as a joystick. The Mac side fills in name, axes and now before each
 // frame. What each stick and switch is for is guessed from the usual layout until the driver shows it.

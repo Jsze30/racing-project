@@ -1846,7 +1846,7 @@ static const Canvas::Button* nearestFlag(const Game& game,const Canvas& seen) {
 void press(Game& game,const Canvas& seen,const Canvas::Button& button,float place) {
     const Action command=button.action;
     if (button.off || seen.screen!=game.screen) return;
-    if (command==Action::MusicVolume) return game.music.turn(place);
+    if (Music::slides(command)) return game.music.turn(command,place);
     // Mouse and phone can still have the previous frame's setup buttons.
     if (game.awaiting()) {
         game.action(command);

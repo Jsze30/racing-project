@@ -553,14 +553,14 @@ float rearOrbit(const Rig& rig, const City& city, const Vehicle& v, V2 from, V2 
     return clamp(turn, -radians(22), radians(22)) * smooth(6.f, 4.f, speed);
 }
 
-// Speed opens the view, and nitro opens it further. Before GO it draws in, so the launch can open it.
+// Speed opens the view, and nitro opens it a touch further. Before GO it draws in, so the launch can open it.
 float opening(Rig& rig, const Vehicle& v, float dt) {
     const float speed = v.groundSpeed();
     // Calm in town, clearly wider from about 50 mph and still growing at 200.
     const float pace = .3f * smooth(3.f, 22.f, speed) + .8f * smooth(20.f, 40.f, speed) + .7f * smooth(38.f, 95.f, speed) - .5f * rig.brace;
     if (rig.cut) rig.lag.y = pace;
     spring(rig.lag.y, rig.lagRate.y, pace, 12, dt);
-    return 12.f * rig.lag.y + 6.5f * rig.rush;
+    return 12.f * rig.lag.y + 2.f * rig.rush;
 }
 
 // A slightly uneven road: long swells and shorter bumps, rough in some stretches and nearly smooth in others.
@@ -741,7 +741,7 @@ void chase(Rig& rig, const Vehicle& v, const City& city, float dt, bool rear) {
     const float pull = rear || flying ? 0.f : .5f * clamp(v.ax / (2.f * Gravity), -.7f, 1.f) * (1.f - reveal);
     if (rig.cut) rig.pull = rig.pullRate = 0.f;
     else spring(rig.pull, rig.pullRate, pull, 6.f, dt);
-    distance += rig.pull + (rear ? 0.f : (.35f * rig.rush - .3f * rig.brace) * (1.f - reveal));
+    distance += rig.pull + (rear ? 0.f : (.1f * rig.rush - .3f * rig.brace) * (1.f - reveal));
     if (reveal > 0) {
         // Stay over the pavement beside the vehicle.
         const Hit here = city.sample(v.p, v.road);
@@ -1537,8 +1537,7 @@ void Rig::update(const Vehicle& v, const City& city, const Controls& controls, S
         lag = lagRate = {};
         postShift = {};
     }
-    // The first push of the nitro and every gear under full power throw the car ahead of the lens.
-    if (!cut && v.burn > 0 && rush < .02f) pullRate += 3.f;
+    // Every gear under full power throws the car ahead of the lens.
     if (!cut && v.gear > gear && gear > 0 && v.accelDemand > .8f) pullRate += 1.3f;
     gear = v.gear;
     spring(rush, rushRate, v.burn, v.burn > rush ? 8.f : 4.f, dt);
