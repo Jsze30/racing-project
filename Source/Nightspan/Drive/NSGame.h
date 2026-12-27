@@ -760,6 +760,7 @@ struct Game {
     void startRace(bool intro=false); // Alone. Friends can come along.
     void restartRace(); // With everyone who is in it.
     const Handling& tuning()const{return race.active && race.event ? race.rules : handling;} // Of the player's car.
+    Handling grounded()const{Handling now=tuning(); now.tread=player.damage.tread(); return now;} // The same on its tires as they are.
     void lineUp(Race next,const Spawn& box={},bool late=false);
     std::vector<Model> opponents(int course,Model mine,int skill)const; // For each place on the grid.
     void advanceChase(Race::Rival& rival,float dt);

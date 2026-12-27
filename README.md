@@ -38,7 +38,13 @@ Accelerating and turning share the tires' grip, so full gas or a sudden lift in 
 
 For a burnout, stop and hold gas and brake together with **W + S**, **RT + LT** or **R2 + L2**.
 Release the brake to pull away.
-From a stop, a quick, full squeeze of the gas trigger can make the tires chirp on fast models.
+From a stop, slam the gas trigger all the way down and a powerful car or bike spins its tires for a moment before they grip.
+Squeeze it gently to pull away without wheelspin.
+
+Burnouts and long slides wear the tires out, and worn tires grip less and less.
+You see **Worn tires** after about 15 seconds of burnout, and at about 30 seconds they burst.
+Sliding wears them more slowly, and normal driving hardly at all.
+[Repair](#driving-and-performance) gives you new ones.
 
 To slide on purpose, tap **Shift**, **LB** or **L1** as you turn.
 Holding the handbrake while steering hard into the bend can spin a car or tip a bike.
@@ -178,7 +184,8 @@ The plane climbs gently for the first few seconds and then answers to the whole 
 Release **W** or center the stick and the plane keeps climbing where it points.
 Only a gentle climb levels out by itself.
 Release **Space** or the trigger in the air and the engine holds a steady cruise by itself.
-Hold **V**, **A** or **Cross** for the afterburner, which pushes harder and past the normal top speed.
+Hold **V**, **A** or **Cross** at any time for the afterburner, which pushes harder and past the normal top speed.
+It lights at once at any thrust, even with the airbrake out.
 
 | Control | Keyboard | Xbox | PlayStation |
 | --- | --- | --- | --- |

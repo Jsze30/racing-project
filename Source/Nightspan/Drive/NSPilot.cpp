@@ -159,7 +159,7 @@ void spool(Pilot& pilot,const Controls& input,const Approach& help,float dt) {
         if (input.pitch<-.5f) pilot.brake=1;
         else if (p.stage==Airfield::Stage::Away && input.pitch<=PitchThreshold && p.speed>TaxiSpeed) pilot.brake=std::max(pilot.brake,.55f);
     }
-    const bool braking=pilot.brake>0;
+    const bool braking=pilot.brake>0 && !burning;
     if (help.pace>0) pilot.brake=std::max(pilot.brake,sat((p.speed-1.08f*help.pace)/20));
     pilot.throttle=braking ? 0.f : burning ? 1.f : input.takeoff ? Dry : Dry*sat(input.throttle);
     // On the gear or behind the airbrake the engine keeps a landing speed. Only a plane that can hover slows down further.
@@ -167,7 +167,7 @@ void spool(Pilot& pilot,const Controls& input,const Approach& help,float dt) {
     const float pace=help.pace>0 ? help.pace : flying && !type.hover && (braking || (!gas && p.stow<.5f && pilot.aloft>12)) ? ApproachPace*type.rotate : 0.f;
     const float target=pilot.taxiing() ? .12f+.26f*pilot.throttle : pace>0 ? clamp((pace-p.speed)*.15f,pilot.throttle,Dry) :
                        flying && !braking && !input.stick ? std::max(pilot.throttle,Cruise) : pilot.throttle; // The lever of a radio stays where it is.
-    p.power=damp(p.power,target,p.power<target ? 9.f : 12.f,dt);
+    p.power=damp(p.power,target,burning ? 40.f : p.power<target ? 9.f : 12.f,dt); // The afterburner lights at once, whatever the engine gave before.
 }
 
 // How far the hands have moved the stick and the pedals. A key builds up, so that a tap is a small correction.

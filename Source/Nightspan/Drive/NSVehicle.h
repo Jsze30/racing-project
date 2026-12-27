@@ -80,6 +80,7 @@ struct Handling {
                          GripRow=4, StabilityRow=5, RollRow=6, Count=7;
     int acceleration=Default, braking=Default, steering=Default, crash=Default;
     int grip=Default, stability=Default, roll=Default;
+    float tread=1; // What worn tires leave of the grip.
 
     struct Range {
         std::string_view label, key;
@@ -103,7 +104,7 @@ struct Handling {
     float gain(int i) const {
         const auto& r=ranges[i];
         const float t=clamp(at(i)*.01f,0.f,2.f);
-        return t<=1 ? lerp(r.low,r.normal,t) : lerp(r.normal,r.high,t-1);
+        return (t<=1 ? lerp(r.low,r.normal,t) : lerp(r.normal,r.high,t-1))*(i==GripRow ? tread : 1.f);
     }
     bool operator==(const Handling&) const = default;
 };
@@ -154,6 +155,8 @@ struct Damage {
     void advance(const Spec& s,const Frame& body,V3 velocity,const City& city,float dt,
                  int road,float yawRate);
     std::array<float,4> wheel{}; // Alignment damage, normalized per corner.
+    float worn=0; // Rubber scrubbed off by burnouts and slides. The first bit of it costs nothing, and at 1 a tire bursts.
+    float tread() const { return 1.f-.35f*smooth(.12f,1.f,worn); }
     float powerLoss=0; // Fraction of usable drive torque lost.
     float heat=0, heatEnd=1; // Smoke grows into fire at the damaged end.
     static constexpr float FireHeat=.7f;
@@ -167,7 +170,7 @@ struct Damage {
     void explode(const Spec& s,const Frame& body,V3 velocity);
     void restoreDrive() {
         wheel={};
-        powerLoss=heat=0;
+        worn=powerLoss=heat=0;
         fireTicks=0;
     }
     static constexpr float WindowDepth=.105f; // Side and rear glass crumbles over a dent this deep.
@@ -378,6 +381,7 @@ float stickSteer(const Spec& s,float pushed);
 float padSteer(float pushed,bool drifting=false);
 float tiltSteer(const Spec& s,const Handling& handling,float speed,float wet,float turned,float slope=0);
 void integrateVehicle(Vehicle& v,const Controls& controls,const City& city,float dt,float wet=1.f,const Handling& handling={});
+void burstTires(Vehicle& v); // Lets worn-out tires go.
 void constrainVehicle(Vehicle& v,const City& city,V3 previous,float dt,std::vector<Breakage>* broken=nullptr); // Everything stands firm without a list.
 struct TrafficCar {
     int id=0,road=-1,lane=0,next=-1;

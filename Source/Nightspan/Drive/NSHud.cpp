@@ -1881,7 +1881,7 @@ void pauseMenu(Canvas& c, const Game& game) {
             const bool flat=std::any_of(d.wheel.begin(),d.wheel.end(),[](float wear){return wear>=.90f;});
             value=d.onFire() ? "On fire" : d.stalled() ? "Stalled" : flat ? "Flat tire" :
                   d.powerLoss>=.30f ? "Power loss" : d.detached() ? "Hood lost" :
-                  depth>.15f ? "Crushed" : depth>.015f ? "Dented" : d.revision ? "Scuffed" : "Intact";
+                  depth>.15f ? "Crushed" : depth>.015f ? "Dented" : d.worn>=.3f ? "Worn tires" : d.revision ? "Scuffed" : "Intact";
         }
         if (i == 7) value = "Sensitivity";
         if (i == RaceRow) key = game.key(Action::EnterRace,Keys::Road);

@@ -1359,6 +1359,21 @@ void Damage::bend(int i, float into, float crashScale) {
     ++revision;
 }
 
+void burstTires(Vehicle& v) {
+    Damage& d = v.damage;
+    if (d.worn < 1.f) return;
+    const Spec s = spec(v.model);
+    const auto scrub = [&](int i) {
+        const Wheel& w = v.wheels[i];
+        return d.failed(i) ? 0.f : std::hypot(w.slip / s.slipRatio, w.slide / (i < 2 ? s.frontSlip : s.rearSlip));
+    };
+    // The axle that slides the most goes. The other one has more left.
+    const int axle = std::max(scrub(0), scrub(1)) > std::max(scrub(2), scrub(3)) ? 0 : 2;
+    for (int i = axle; i < axle + (s.bike ? 1 : 2); ++i) d.wheel[i] = std::max(d.wheel[i], .9f);
+    d.worn = .5f;
+    ++d.revision;
+}
+
 static void catchCurbs(Vehicle& v, const Spec& s, const City& city, float dt) {
     if (stuntParkAt(v.p)) return; // Its banks rise as fast as a curb under a car that slides up them.
     for (int i = 0; i < 4; ++i) {
@@ -1636,6 +1651,7 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
     }
     const float unload = smooth(4.f, 10.f, v.crashSpeed) * (1.f-smooth(.17f,.47f,v.crashAge));
     float burnout = 0.f, chirp = 0.f;
+    bool flat = false;
     const bool spinFront = s.driveFront > .5f;
     // Lifting the gas reapplies the driven axle's brakes. Let them absorb the
     // remaining wheel speed before returning to the ordinary parking hold.
@@ -1644,8 +1660,10 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
     if ((controls.burnout || controls.launch > 0.f || spinDown) && v.gear > 0 && !controls.handbrake &&
         !controls.nitro && v.pushing == 0.f && unload == 0.f) {
         bool grounded = true;
-        for (int i = 0; i < 4; i += stride)
-            if (v.damage.failed(i) || v.wheels[i].load < .1f * cornerMass(s, i) * Gravity) grounded = false;
+        for (int i = 0; i < 4; i += stride) {
+            flat |= v.damage.failed(i);
+            if (flat || v.wheels[i].load < .1f * cornerMass(s, i) * Gravity) grounded = false;
+        }
         if (grounded && (controls.burnout || spinDown)) {
             burnout = smooth(.2f, .65f, v.brakeDemand) * smooth(4.f, 2.f, slidingSpeed);
             if (!spinDown) burnout *= smooth(.15f, .45f, v.accelDemand);
@@ -1654,10 +1672,11 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
             if (burnout > 0.f) v.gear = 1;
         } else if (grounded && controls.launch > 0.f && v.brakeDemand == 0.f && v.gear == 1) {
             // Judge the stock launch on dry pavement, independent of weather, opponents and assist settings.
-            chirp = controls.launch * smooth(22.f, 26.f, driveLimit(spec(v.model), {}, 0.f, 0.f)) * smooth(6.f, 3.f, slidingSpeed);
+            chirp = controls.launch * smooth(22.f, 26.f, driveLimit(spec(v.model), {}, 0.f, 0.f)) * smooth(12.f, 7.f, slidingSpeed);
         }
     }
-    const float torque = (1.f-unload) * acceleration * axleTorque(v, s, driveSpeed, dt);
+    // With a flat tire the brakes hold the car instead of letting it spin its wheels.
+    const float torque = (flat && controls.burnout ? 0.f : (1.f-unload) * acceleration) * axleTorque(v, s, driveSpeed, dt);
     const bool firing = !s.electric && v.gear > 0 && !v.damage.exploded() && v.damage.heat < .5f && v.crashAge > .4f;
     // Only the competition exhausts sustain a plume at high engine load.
     // Ordinary exhausts show brief overrun or hard-shift flashes.
@@ -1695,7 +1714,7 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
     const float drag = aeroLoads(v, s, speed, dt, force, moment);
     const V2 course = unit(velocity);
     force -= V3{course * (drag * (1.f - power)), 0}; // In a slide the engine only just makes up for the air.
-    float skid = 0.f, regen = 0.f, brakeReserve = 0.f;
+    float skid = 0.f, regen = 0.f, brakeReserve = 0.f, wear = 0.f;
     for (int i = 0; i < 4; i += stride) {
         Wheel& w = v.wheels[i];
         TirePatch& patch = patches[i];
@@ -1713,7 +1732,7 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
         }
         float stretch = aspect;
         const float lineLock = front == spinFront ? burnout : 0.f;
-        const float spinLimit = share > 0.f ? (spinDown ? s.slipRatio : 14.f * v.accelDemand) * lineLock + 2.6f * chirp : 0.f;
+        const float spinLimit = share > 0.f ? (spinDown ? s.slipRatio : 14.f * v.accelDemand) * lineLock + 7.f * chirp : 0.f;
         if (spinLimit > 0.f) {
             // Lose the launch grip assistance as the tread breaks loose. A snap of
             // the trigger only eases it briefly and leaves both brakes alone.
@@ -1780,8 +1799,14 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
             regen += std::min({brake, std::abs(tire.x), s.mass * s.lift * share});
         const float scrub = std::hypot(w.slip / s.slipRatio, w.slide / (front ? s.frontSlip : s.rearSlip));
         const float slipSpeed = spinLimit > 0.f ? patch.radius * w.omega - rolling.x : 0.f;
+        // Only rubber that slides over paving comes off, never that of a tire that still grips.
+        if (!w.rough && !v.damage.failed(i)) wear += smooth(1.1f, 1.9f, scrub) * std::min(20.f, std::hypot(patch.radius * w.omega - rolling.x, rolling.y)) * w.load / std::max(1.f, totalLoad);
         skid = std::max(skid, smooth(.75f, 1.6f, scrub) * smooth(1.f, 5.f, std::max(len(atPatch), slipSpeed)));
     }
+    constexpr float TreadLife = 450.f; // Meters that all tires together can slide.
+    // Spinning on the spot also burns them.
+    if (handling.gain(Handling::CrashRow) > 0.f)
+        v.damage.worn = std::min(1.f, v.damage.worn + wear * lerp(2.f, 1.f, smooth(3.f, 8.f, slidingSpeed)) * dt / TreadLife);
     v.skid = damp(v.skid, skid, skid > v.skid ? 35.f : 11.f, dt);
     v.regeneration = sat(regen / (s.mass * s.lift));
     v.braking = v.brakeDemand > 0.f || controls.handbrake;

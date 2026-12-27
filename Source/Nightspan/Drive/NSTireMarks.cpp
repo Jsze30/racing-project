@@ -111,7 +111,7 @@ void Game::recordTireMarks() {
         float excess=0;
         const bool driven=i<2 ? s.driveFront>0 : s.driveFront<1;
         const bool launching=filtered.burnout || filtered.launch>0 || trail.heat>0;
-        if (launching && speed<4.f && driven && !bare && !wheel.rough && player.gear>0 &&
+        if (launching && speed<(filtered.launch>0 ? 12.f : 4.f) && driven && !bare && !wheel.rough && player.gear>0 &&
             !filtered.handbrake && wheel.omega>0 && wheel.slip>s.slipRatio) {
             const V2 axis=dir(previous.yaw+wheel.steer);
             const V2 velocity=previous.velocity.xy()+right(arm)*previous.yawRate;
@@ -122,7 +122,7 @@ void Game::recordTireMarks() {
         const float travel=moving ? smooth(1.f,4.f,speed) : 0.f;
         float opacity=std::max(std::max(target,trail.pressure*.73f)*travel,
                                target*spin*lerp(.32f,1.f,trail.heat));
-        if (filtered.launch>0 && spin>0) opacity=std::min(.10f,opacity);
+        if (filtered.launch>0 && spin>0) opacity=std::min(.45f,opacity);
         if (opacity<.015f || speed>140.f) {
             trail.pressure=trail.heat=0;
             continue;
@@ -143,10 +143,11 @@ void Game::recordTireMarks() {
         const V3 center{point.xy(),ground+.014f};
         const V3 span{across,dot(grade,across)};
         const float wet=weather.wet*(covered ? 0.f : road ? city->rainExposure(city->roads[hit.road],hit.s) : 1.f);
-        // A short launch chirp leaves at most a faint scuff. Stagger the
+        // Floored from a stop, the tires smoke at once but not for long. Stagger the
         // two sides and keep the hot contact fixed at the time of emission.
-        const float heat=filtered.burnout ? smooth(4.f,11.f,excess)*smooth(.08f,.50f,target) : 0.f;
-        trail.heat=approach(trail.heat,heat,FixedDt*1.9f);
+        const bool floored=filtered.launch>0;
+        const float heat=filtered.burnout || floored ? smooth(floored ? 1.f : 4.f,floored ? 6.f : 11.f,excess)*smooth(.08f,.50f,target) : 0.f;
+        trail.heat=approach(trail.heat,heat,FixedDt*(floored ? 5.f : 1.9f));
         if (heat>0 && trail.heat>.32f) {
             const float smoke=smooth(.32f,.94f,trail.heat)*smooth(.95f,.12f,wet);
             const double rate=double(trail.smoke.size())/TireTrail::SmokeLife;

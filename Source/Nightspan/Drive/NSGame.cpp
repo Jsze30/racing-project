@@ -70,7 +70,7 @@ void samplePedals(Game& game, const Controls& raw) {
     }
     game.pedalTime += FixedDt;
     if (input.launch>0) {
-        input.launch = raw.throttle>=.85f ? 1.f-smooth(.08f,.15f,game.pedalTime) : 0.f;
+        input.launch = raw.throttle>=.85f ? 1.f-smooth(.55f,.85f,game.pedalTime) : 0.f;
         if (input.launch>0) return;
     } else if (game.pedalTime<=.1f+1.e-6f) {
         if (raw.throttle>=.9f) {
@@ -136,7 +136,7 @@ void sampleControls(Game& game, Controls raw, bool brakeTap) {
         }
         // With the handbrake held, tilt sets how far the tail hangs out at any speed.
         input.steer = raw.handbrake ? tiltTravel(steer)
-                                    : tiltSteer(spec(player.model), game.tuning(), speed, game.weather.wet, steer, inward);
+                                    : tiltSteer(spec(player.model), game.grounded(), speed, game.weather.wet, steer, inward);
     } else if (raw.stick) {
         input.steer = raw.handbrake ? steer : stickSteer(spec(player.model), steer);
     } else if (raw.pad) {
@@ -155,7 +155,7 @@ void sampleControls(Game& game, Controls raw, bool brakeTap) {
         // Discard outstanding demand in the old direction on an actual
         // reversal. The physical rack still has to travel through center.
         if (changing) input.steer = 0.f;
-        const float full = rackShare(car, game.tuning(), speed, game.weather.wet, 1.f);
+        const float full = rackShare(car, game.grounded(), speed, game.weather.wet, 1.f);
         const float easy = raw.handbrake || player.driftTime > 0 || countering ? 1.f : .8f * full;
         const float quick = steer == 0 ? lerp(.032f, .16f, fast) : lerp(.041f, .14f, fast);
         const float travel = std::abs(input.steer) < easy || steer == 0 ? quick : std::abs(input.steer) < full ? 3.2f : lerp(1.8f, 1.f, smooth(25.f, 75.f, speed));
@@ -1435,7 +1435,10 @@ void Game::advance(float delta, Controls raw) {
         } else {
             sampleControls(*this, raw, brakeTap);
             if (player.freeMotion()) advanceFlight(player,*city,filtered,FixedDt);
-            else integrateVehicle(player, filtered, *city, FixedDt, weather.wet, tuning());
+            else {
+                integrateVehicle(player, filtered, *city, FixedDt, weather.wet, grounded());
+                burstTires(player);
+            }
             animateColumn(player,FixedDt);
         }
         if (validPose(player)) {
@@ -1481,14 +1484,17 @@ void Game::advance(float delta, Controls raw) {
             } else if (!before.onFire() && now.onFire()) {
                 warn("Vehicle fire");
             } else if (before.revision != now.revision) {
-                bool failed=false, lost=false;
+                int failed=0;
+                bool lost=false;
                 for (int i=0; i<4; ++i) {
-                    failed |= now.failed(i) && !before.failed(i);
+                    failed += now.failed(i) && !before.failed(i);
                     lost |= now.lost(i) && !before.lost(i);
                 }
-                if (failed || lost) warn(lost ? "Wheel lost" : "Blown tire");
+                if (failed || lost) warn(lost ? "Wheel lost" : failed>1 ? "Blown tires" : "Blown tire");
                 else if (before.powerLoss<.30f && now.powerLoss>=.30f)
                     warn("Power loss");
+            } else if (before.worn<.5f && now.worn>=.5f) {
+                warn("Worn tires");
             }
         }
         if (validPose(player)) {
@@ -2233,7 +2239,7 @@ void Game::action(Action command,const Controls* pedals) {
     }
     if (command == Action::Repair && (screen == Screen::Drive || screen == Screen::Pause)) {
         if (mode()!=Mode::Road) return;
-        const bool damaged = player.damage.revision != 0;
+        const bool damaged = player.damage.revision != 0, worn = player.damage.worn > .01f;
         if (screen == Screen::Pause) show(*this,Screen::Drive);
         bool syncPose = false;
         if (damaged && !makeRepairRoom(player, previous, *city, traffic, syncPose, race.fenced(*city))) {
@@ -2251,7 +2257,7 @@ void Game::action(Action command,const Controls* pedals) {
             rig.update(player, *city, filtered, screen, view, 0);
             lastLens = rig.lens;
         }
-        notify(damaged ? "Vehicle repaired" : "No damage");
+        notify(damaged ? "Vehicle repaired" : worn ? "New tires" : "No damage");
         return;
     }
     if (inMap()) {
