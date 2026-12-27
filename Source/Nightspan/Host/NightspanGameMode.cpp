@@ -747,7 +747,7 @@ struct FNightspanRuntime {
             })) {
             // Mac timestamps keys at dispatch, just before simulation. Sample
             // their current state immediately, retaining taps within the batch.
-            if (liveMac && !event.IsSimulatedInput() && !k.IsGamepadKey()) {
+            if (liveMac && !event.IsSimulatedInput()) {
                 if (event.Event == IE_Pressed) keyPresses.AddUnique(k);
             } else transitions.Add(event);
         }

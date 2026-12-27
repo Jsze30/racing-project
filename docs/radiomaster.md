@@ -17,8 +17,22 @@ Connect the top USB-C port with a data cable and choose **USB Joystick (HID)**.
 ### Bluetooth
 
 Set **Internal RF** to **CRSF**.
-From home, choose **SYS > ExpressLRS >** [BLE Joystick](https://www.expresslrs.org/quick-start/transmitters/lua-howto/#ble-joystick-esp32-txes-only).
+From home, choose **SYS > Tools > ExpressLRS >** [BLE Joystick](https://www.expresslrs.org/quick-start/transmitters/lua-howto/#ble-joystick-esp32-txes-only).
 On the Mac, open **System Settings > Bluetooth** and connect **ExpressLRS Joystick** or **ELRS Joystick**.
+
+### If Bluetooth feels slow
+
+In **Pause > Controls > Transmitter**, move a stick and compare the raw dots with the calibrated bars below.
+If only the bars lag, run **Set up**.
+USB and Bluetooth can appear as different products, each with its own calibration.
+If the dots lag too, use [USB](#usb) for the least delay.
+Try **High** with **F6** if your Mac can sustain 60 FPS.
+
+On a 2.4 GHz Pocket with ELRS 3.3 or later, use only the **Nightspan** model with its own receiver number and all receivers off.
+Check **SYS > Tools > ExpressLRS >** [Packet Rate](https://www.expresslrs.org/quick-start/transmitters/lua-howto/#packet-rate-and-telemetry-ratio).
+If it's below 250 Hz, try **250Hz** (skip **D250**) and save before starting **BLE Joystick**.
+Keep a stable 250 or 500 Hz setting.
+The [radio's update rate](https://github.com/ExpressLRS/ExpressLRS/pull/2050) and the Mac's Bluetooth timing are separate.
 
 ## Stock switches
 
