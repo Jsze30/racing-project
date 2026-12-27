@@ -55,7 +55,6 @@ struct Keys {
     struct Bound { Action action; Device device; std::string_view key; int places; };
     std::vector<Bound> bound()const; // Everything that has a key at the moment.
     Keys forFlight()const;
-    Keys forBike()const;
     std::string_view name(Action action,Device device,int place,bool playstation=false)const;
     bool bind(int row,Device device,std::string_view key); // The actions that had it take the old one. False where a fixed key is in the way.
     void load(Device device,const std::array<std::string_view,Count>& saved); // Empty where nothing is.
@@ -918,6 +917,7 @@ V2 raceMap(Canvas& canvas,const Game& game,V2 bottomLeft);
 void raceHud(Canvas& canvas,const Game& game);
 void raceGeometry(Mesh& out,const Game& game,V3 eye);
 void garageDoors(Mesh& out,const Game& game,V3 eye);
+std::string flightRadioBrake(const Game& game);
 void flightHud(Canvas& c,const Game& game);
 Spawn placeBehind(Game& game,const Vehicle& car); // Right behind a friend, facing the way they do.
 void advanceRivals(Game& game,float dt);

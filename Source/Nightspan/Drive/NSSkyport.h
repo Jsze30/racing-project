@@ -107,13 +107,13 @@ inline constexpr std::array<Airframe,11> Airframes{{
     {34,28,13.5f,11.f,{22.f,-1.75f,4.3f}},
     {11.5f,10.5f,14,7.5f,{6.5f,-1.5f,1.4f}},
     {28,28,30,17,{20.f,-2.9f,2.6f}},
-    {11.4f,7.5f,6.8f,5.1f,{},"F-22 Raptor",71,385,12.3f,174},
-    {11.9f,7.54f,6.5f,5.6f,{},"F-15 Eagle",75,413,11.7f,153},
-    {9.5f,5.56f,4.98f,4.9f,{},"F-16 Fighting Falcon",65,350,10.9f,207},
-    {9.4f,6.3f,5.35f,4.38f,{},"F-35A Lightning II",73,325,10.4f,145},
-    {10.1f,6.5f,7.9f,3.9f,{},"Scythe",68,398,11.8f,218,true},
-    {7.4f,5.4f,9.4f,4.8f,{},"Nacre",55,292,10.2f,126,true},
-    {8.65f,6.15f,6.4f,4.5f,{},"Sundog",81,440,13.6f,165,true}
+    {11.4f,7.5f,6.8f,5.1f,{},"F-22 Raptor",71,385,21.f,270},
+    {11.9f,7.54f,6.5f,5.6f,{},"F-15 Eagle",75,413,20.f,235},
+    {9.5f,5.56f,4.98f,4.9f,{},"F-16 Fighting Falcon",65,350,18.7f,320},
+    {9.4f,6.3f,5.35f,4.38f,{},"F-35A Lightning II",73,325,17.8f,225},
+    {10.1f,6.5f,7.9f,3.9f,{},"Scythe",68,398,20.4f,340,true},
+    {7.4f,5.4f,9.4f,4.8f,{},"Nacre",55,292,16.9f,190,true},
+    {8.65f,6.15f,6.4f,4.5f,{},"Sundog",81,440,23.5f,255,true}
 }};
 constexpr const Airframe& airframe(Craft craft) {return Airframes[std::size_t(craft)];}
 inline constexpr int PlaneCount=int(Airframes.size())-int(Craft::F22);

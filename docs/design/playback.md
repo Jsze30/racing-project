@@ -43,21 +43,18 @@ The standalone lab samples at every physics tick and also checks individual whee
 
 Without custom input, garage playback previews one vehicle per second and confirms the last selection.
 To [fly a jet](../../README.md#flying), start at Hangar 3 and supply the menu and flight keys.
+This example lines up the F-22 Raptor on the runway.
 
 ```text
--NightDrive=garage -NightGarage=7 -NightFPS=30 -NightTime=14:30 -NightFixed=1 -NightWeather=Clear -NightWeatherFixed=1 -NightTraffic=0 -NightKeys=3.G,12.One,23.SpaceBar,35.W.245,300.SpaceBar.43 -NightFrames=19,297,345 -NightTake=takeoff
+-NightDrive=garage -NightGarage=7 -NightFPS=30 -NightTime=14:30 -NightFixed=1 -NightWeather=Clear -NightWeatherFixed=1 -NightTraffic=0 -NightKeys=3.G,12.One,23.SpaceBar -NightFrames=19,31 -NightTake=lineup
 ```
 
-`G` opens **Planes** and `One` selects the F-22 Raptor.
-Frame 19 shows **Pull up at 159 mph**.
-The first `SpaceBar` confirms **Fly** at frame 23.
-Playback holds `W` from frame 35 and releases it at frame 280.
-At frame 297 the jet is still on the runway at 200 mph and 100% thrust, with **Hold Space to take off** on screen.
-The second `SpaceBar` pulls up at frame 300.
-By frame 345 the altitude has risen from 19 ft on the runway to 91 ft.
-
-Use `LeftShift` or `RightShift` to lower the nose, `A` or `D` to turn and `Left` or `Right` for rudder.
-Hold `S` to reduce thrust and brake on the runway or in the air.
+`G` opens **Planes**, `One` selects the jet and `SpaceBar` confirms **Fly**.
+For takeoff, append a second `SpaceBar` press to `-NightKeys` and hold it to increase thrust.
+The jet holds that setting on release and stays on the runway until you pull up.
+Hold `W` at the takeoff prompt to raise the nose and lift off.
+Use `S` to lower the nose, `A` or `D` to turn and `Left` or `Right` for rudder.
+Hold `LeftShift` or `RightShift` to reduce thrust and brake on the runway or in the air.
 
 On a controller, use `Gamepad_RightTriggerAxis` for thrust, `Gamepad_LeftTriggerAxis` for braking and `Gamepad_LeftX` to turn.
 A negative `Gamepad_LeftY` pulls up and a positive value lowers the nose.
@@ -129,8 +126,7 @@ Pointer samples use `frame.x.y` in viewport thousandths from the top left (0 to 
 They use displayed frames even with `-NightKeyHz=120` and leave the system cursor alone.
 Pair them with `LeftMouseButton` in `-NightKeys` to click or hold across samples to drag.
 Use `F` to set or clear a route and `SpaceBar` to teleport from the map or save a photo.
-Press `Q` to repair a car or `X` to repair a bike with the default controls.
-On a bike, hold `E` to lean forward or `Q` to lean back.
+With the default controls, press `Q` to repair a car or bike in place.
 On the road, holding `S` through a stop engages reverse, while a CSV brake sample only brakes unless its row is marked `keyboard`.
 
 For a stick, trigger or mouse axis, use `start.key.duration.amount` with the key rate equal to the frame rate.

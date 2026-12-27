@@ -53,7 +53,7 @@ Check **AETR** order on the radio’s channel monitor.
 | Channel | Source | Stick | Road | Jet |
 | --- | --- | --- | --- | --- |
 | CH1 | Ail | Right sideways | Steer | Steer or bank into a turn |
-| CH2 | Ele | Right forward/back | Lean forward/back on bikes (E/Q) | Pitch down/up |
+| CH2 | Ele | Right forward/back | Lean forward/back on bikes | Pitch down/up |
 | CH3 | Thr | Left up/down | Gas/brake, hold down to reverse | Full thrust at the top, idle at the bottom |
 | CH4 | Rud | Left sideways | | Rudder |
 
@@ -71,6 +71,7 @@ Push forward to lower the nose.
 
 Hold **SE** to override thrust and apply the wheel brakes on the ground or the airbrake in flight.
 If you remapped **Handbrake**, use its switch on CH5 or higher.
+If you have no brake switch, hold either **Shift** key on the keyboard.
 Lower the left stick before releasing the brake if you want to stay at idle.
 
 ## Optional dedicated mixes

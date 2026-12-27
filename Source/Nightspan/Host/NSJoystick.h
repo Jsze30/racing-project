@@ -3,13 +3,17 @@
 
 namespace night::host {
 struct HidJoystick;
-// Reads the plain joysticks that the engine leaves out, by cable and by Bluetooth alike.
+struct XboxPad;
+// Devices that the engine leaves out, by cable and by Bluetooth alike.
 class TransmitterReader {
     std::unique_ptr<HidJoystick> joystick;
+    std::unique_ptr<XboxPad> pad;
     Transmitter::Layout saved{};
 public:
     TransmitterReader();
     ~TransmitterReader();
+    void updateGamepad(Game& game,bool focused,bool native);
+    bool gamepad() const;
     void update(Game& game,Controls& input,bool focused,float dt);
 };
 } // namespace night::host

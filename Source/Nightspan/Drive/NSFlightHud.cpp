@@ -1,6 +1,14 @@
 #include "NSGame.h"
 
 namespace night {
+
+std::string flightRadioBrake(const Game& game) {
+    if (!game.filtered.stick) return {};
+    if (game.transmitter.flightBrake()) return game.transmitter.automatic ? "SE" : "Handbrake switch";
+    const auto brake=game.keys.forFlight().name(Action::Next,Keys::Keyboard,Keys::Road);
+    return std::string(brake)+" on keyboard";
+}
+
 namespace {
 constexpr RGB FlightInk=0x0d1219, FlightWhite=0xf8fbff, FlightSilver=0xccd4de;
 constexpr RGB FlightMint=0x8cf4ec, FlightAmber=0xffb567, FlightRed=0xff856e;
@@ -121,23 +129,21 @@ void launchTips(Canvas& c,const Game& game,V2 top) {
     if (plane.stage!=Airfield::Stage::LineUp) return;
     const bool radio=game.filtered.stick;
     const bool phone=!radio && game.filtered.tilt && game.phone.phase==Phone::Paired;
+    const auto key=[&](Action action) {return std::string(game.key(action,Keys::Road));};
     if (plane.speed>=skyport::airframe(plane.craft).rotate) {
         if (pilot.brake>0) return;
         const auto cue=radio ? "Pull the right stick back to take off" : phone ? "Hold Nitro to take off" :
-                       game.gamepad ? "Pull the left stick back to take off" : "Hold Space to take off";
+                       game.gamepad ? "Pull the left stick back to take off" : "Hold "+key(Action::Nitro)+" to take off";
         flightMessage(c,top,cue,FlightMint);
         return;
     }
-    const auto key=[&](Action action) {return std::string(game.key(action,Keys::Road));};
     std::string first,second;
     if (phone) {
         first="Gas  Thrust      Brake  Slow down      Tilt or slide  Turn";
         second="Nitro  Pitch up      Handbrake  Pitch down";
     } else if (radio || game.gamepad) {
         if (radio) {
-            first="Left stick  Thrust and rudder      ";
-            first+=!game.transmitter.flightBrake() ? "S on keyboard  Brake" :
-                   game.transmitter.automatic ? "SE  Brake" : "Handbrake switch  Brake";
+            first="Left stick  Thrust and rudder      "+flightRadioBrake(game)+"  Brake";
         } else {
             const auto padKey=[&](std::string_view button) {return std::string(Keys::name(button,game.playstation));};
             first=key(Action::Prev)+"  Thrust      "+key(Action::Next)+" / "+padKey("Gamepad_FaceButton_Bottom")+
@@ -148,8 +154,9 @@ void launchTips(Canvas& c,const Game& game,V2 top) {
         second+="  Turn      Pull back  Pitch up      Push forward  Pitch down";
     } else {
         first=key(Action::Prev)+"  Thrust      "+key(Action::Next)+"  Brake      "+
-              key(Action::Left)+" / "+key(Action::Right)+"  Turn      Left / Right arrows  Rudder";
-        second="Space  Pitch up      Shift  Pitch down      "+key(Action::Garage)+"  Hangar";
+              key(Action::Nitro)+"  Pitch up      "+key(Action::Handbrake)+"  Pitch down";
+        second=key(Action::Left)+" / "+key(Action::Right)+"  Turn      Left / Right arrows  Rudder      "+
+               key(Action::Garage)+"  Hangar";
     }
     const float units=std::max(keyWidth(first,1),keyWidth(second,1));
     const float size=std::min(17.f,(.9f*c.width-36)/units);

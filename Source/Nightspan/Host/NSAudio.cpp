@@ -997,7 +997,7 @@ public:
         // Hold the engines back under the countdown, then open up off the line.
         const float duck = event.active ? lerp(.7f, 1.f, smooth(.25f, .9f, event.elapsed - event.launch())) *
                                           lerp(1.f, .4f, smooth(Race::Leave, Race::Results, event.over)) : 1.f;
-        const bool enclosed = flying ? game.showPlane() && game.view == View::Cockpit && game.camera().hideCar
+        const bool enclosed = flying ? game.showPlane() && game.lastView == View::Cockpit && !game.previewing() && game.camera().hideCar
                                      : !s.bike && game.cockpitView();
         cabin = approach(cabin, enclosed ? 1.f : 0.f, dt / .18f);
         const float outside = 1.f - .5f * cabin;

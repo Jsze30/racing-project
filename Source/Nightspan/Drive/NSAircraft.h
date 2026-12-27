@@ -60,7 +60,7 @@ struct Airfield {
         float throttle=0,bankRate=0,pitchRate=0,yawRate=0;
         float brake=0,load=1,outside=0,impact=0;
         static constexpr float Radius=11200,Ceiling=3600,Grace=5;
-        static constexpr float MaxBank=radians(76);
+        static constexpr float MaxBank=radians(81);
         static constexpr V2 Center{600,700};
         bool beyond() const {return len2(plane.p.xy()-Center)>Radius*Radius || plane.p.z>Ceiling;}
     };

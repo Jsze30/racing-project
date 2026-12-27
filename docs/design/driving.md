@@ -26,8 +26,7 @@ The table below lists the standard road controls.
 | Handbrake or bike rear brake | Shift | Left shoulder |
 | Nitro while held | Space | Bottom face |
 | Reverse / drive | Hold S / W through a stop | Stop, hold left trigger and tap left face |
-| Lean forward / back on a motorcycle | E / Q | |
-| Repair in place | Q in a car, X on a motorcycle | Pause > Repair vehicle |
+| Repair a car or bike in place | Q | Pause > Repair vehicle |
 | Cycle chase, cockpit, nose | C | Top face |
 | Look around | Mouse movement | Right stick |
 | Look back while held | R | Press the left stick |
@@ -79,16 +78,18 @@ Use the [drivetrain reverse limits](dynamics.md) and keep steering relative to t
 ## Flying a jet
 
 Use the [flight controls](../../README.md#flying) on the runway and in the air.
-Hold W or the right trigger to increase thrust and keep that setting on release.
-S or the left trigger reduces thrust and brakes immediately.
+Apply each jet's thrust and roll rate consistently across input devices.
+Wait for the pilot to release the menu controls before using those inputs for flight.
+Hold Space or the right trigger to increase thrust and keep that setting on release.
+Either Shift key or the left trigger reduces thrust and brakes immediately.
 The bottom face button and the [RadioMaster handbrake switch](../radiomaster.md#take-off-and-brake) also brake.
 Cut engine power while any brake is held, even at full throttle.
 
 Steer with A / D or the left stick on the ground and bank into a coordinated turn with the same controls in flight.
 Use the left and right arrows or the shoulder buttons for rudder.
 Show the jet's takeoff speed beside the gear indicator.
-At takeoff speed, keep the jet on the runway until the pilot holds Space or pulls the left stick back.
-Either Shift key or a forward push lowers the nose.
+At takeoff speed, keep the jet on the runway until the pilot holds W or pulls the left stick back.
+S or a forward push lowers the nose.
 Level out when the pilot releases the pitch control.
 
 On a [Mode 2 transmitter](../radiomaster.md#mode-2-sticks), read thrust and rudder from the left stick and bank and pitch from the right.

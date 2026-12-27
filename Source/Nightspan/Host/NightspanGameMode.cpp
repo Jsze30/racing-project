@@ -224,8 +224,8 @@ Controls readControls(APlayerController& pc, V2 look, const Game& game, const Ke
     input.lookBack = map.any(Action::LookBack, Keys::Road, held);
     input.reset = map.any(Action::Reset, Keys::Road, held);
     if (flying) {
-        // Space and either Shift move the elevator. Pulling the stick back is negative Y.
-        const bool pull=held(EKeys::SpaceBar), push=held(EKeys::LeftShift) || held(EKeys::RightShift);
+        // W and S move the elevator. Pulling the stick back is negative Y.
+        const bool pull=typed(Action::Nitro), push=typed(Action::Handbrake);
         const float pitch=-stick(axis(EKeys::Gamepad_LeftY),.085f,.96f);
         input.pitch=pull || push ? float(pull)-float(push) : pitch;
         input.rudder=float(held(EKeys::Right) || held(EKeys::Gamepad_RightShoulder))-
@@ -242,9 +242,6 @@ Controls readControls(APlayerController& pc, V2 look, const Game& game, const Ke
     input.pressed = held(EKeys::Gamepad_LeftThumbstick);
     input.handbrake = map.any(Action::Handbrake, Keys::Road, held);
     input.nitro = map.any(Action::Nitro, Keys::Road, held);
-    if (screen==Screen::Drive && spec(game.player.model).bike) {
-        input.pitch=float(held(EKeys::Q))-float(held(EKeys::E));
-    }
     return input;
 }
 
@@ -404,12 +401,15 @@ struct FNightspanRuntime {
     uint64 inputStart = 0;
     TArray<FInputKeyEventArgs, TInlineAllocator<12>> transitions;
     TArray<FKey, TInlineAllocator<4>> keyPresses;
-    bool liveMac = false, windowFocused = false;
+    bool liveMac = false, windowFocused = false, discardPadInput = false;
+    TWeakPtr<SWindow> inputWindow;
     TArray<FKey, TInlineAllocator<8>> menuKeys;
     KeyMap keyMap;
     FKey caught; // Pressed while an action waits for its new key.
     FString pendingPhoto, lastPhoto;
     night::Canvas overlay;
+
+    void windowDeactivated() { discardPadInput = true; }
 
     void beforeDraw(UGameViewportClient* client) {
         // The viewport can first acquire its Retina size between BeginPlay and
@@ -652,8 +652,7 @@ struct FNightspanRuntime {
 
     void updateDriveKeys(APlayerController& pc, bool entering) {
         using namespace night;
-        const bool flying = game.pilot.active;
-        if (game.screen!=Screen::Drive || (!flying && !spec(game.player.model).bike)) {
+        if (game.screen!=Screen::Drive || !game.pilot.active) {
             if (keyMap.from!=game.keys) keyMap.read(game.keys);
             return;
         }
@@ -662,12 +661,10 @@ struct FNightspanRuntime {
             for (const auto& bound : keyMap.all)
                 if (bound.action==Action::Confirm && (bound.places&Keys::Menu) && pc.IsInputKeyDown(bound.key))
                     menuKeys.AddUnique(bound.key);
-            if (!flying) for (const FKey& key : {EKeys::Q,EKeys::E})
-                if (pc.IsInputKeyDown(key)) menuKeys.AddUnique(key);
         }
-        const auto keys = flying ? game.keys.forFlight() : game.keys.forBike();
+        const auto keys = game.keys.forFlight();
         if (keyMap.from!=keys) keyMap.read(keys);
-        if (!entering || !flying) return;
+        if (!entering) return;
         // Browsing, zooming or confirming must not steer or rotate a jet on entry or resume.
         for (const auto& bound : keyMap.all)
             if ((bound.places&Keys::Road) && KeyMap::held(bound.action) && pc.IsInputKeyDown(bound.key))
@@ -740,8 +737,7 @@ struct FNightspanRuntime {
         // A quick tap on either rudder or the brake can fit between two frames.
         const bool flightButton=game.pilot.active && (k==EKeys::Gamepad_FaceButton_Bottom ||
                                 k==EKeys::Gamepad_LeftShoulder || k==EKeys::Gamepad_RightShoulder);
-        const bool bikeLean=!game.pilot.active && night::spec(game.player.model).bike && (k==EKeys::Q || k==EKeys::E);
-        if (flightButton || bikeLean || keyMap.all.ContainsByPredicate([&](const KeyMap::Bound& bound) {
+        if (flightButton || keyMap.all.ContainsByPredicate([&](const KeyMap::Bound& bound) {
                 return bound.key == k && (bound.places&night::Keys::Road) && KeyMap::held(bound.action) &&
                        (k.IsGamepadKey() ? bound.action == night::Action::Handbrake : bound.action != night::Action::Reset);
             })) {
@@ -977,7 +973,10 @@ void ANightspanPawn::BeginPlay() {
     if (FSlateApplication::IsInitialized()) {
         FSlateApplication::Get().OnApplicationActivationStateChanged().AddWeakLambda(
             this, [this](bool active) {
-                if (!active) SuspendDrive();
+                if (!active) {
+                    if (Runtime && Runtime->liveMac) Runtime->discardPadInput = true;
+                    SuspendDrive();
+                }
                 if (Runtime) night::host::capFrames(Runtime->game.quality, active);
                 if (Runtime && !Runtime->isDrivingReplay())
                     Runtime->syncPointer(Cast<APlayerController>(GetController()), GetWorld()->GetGameViewport());
@@ -990,16 +989,36 @@ void ANightspanPawn::BeginPlay() {
 #if PLATFORM_MAC && !WITH_EDITOR
         if (!Runtime->isAutomated()) {
             Runtime->liveMac = true;
-            // Slate normally drains the Mac event queue after the world tick.
-            // Drain it before controller polling too, without ticking Slate twice.
             FCoreDelegates::OnSamplingInput.AddWeakLambda(this, [this] {
-                if (!Runtime || !Runtime->started || Runtime->game.paused() ||
-                    (Runtime->scene && !Runtime->scene->ready()) || !FSlateApplication::IsInitialized()) return;
+                if (!Runtime || !FSlateApplication::IsInitialized()) return;
                 auto& Slate = FSlateApplication::Get();
-                if (!Slate.IsActive() || Slate.IsProcessingInput() || Slate.GetActiveModalWindow()) return;
-                if (!gameWindowActive(GetWorld()->GetGameViewport())) return;
-                if (const auto Platform = Slate.GetPlatformApplication())
+                if (Slate.IsProcessingInput()) {
+                    Runtime->discardPadInput = true;
+                    return;
+                }
+                if (!Runtime->inputWindow.IsValid()) {
+                    const auto* Client = GetWorld()->GetGameViewport();
+                    if (const auto Window = Client ? Client->GetWindow() : nullptr) {
+                        Runtime->inputWindow = Window;
+                        Window->GetOnWindowDeactivatedEvent().AddSP(Runtime.ToSharedRef(), &FNightspanRuntime::windowDeactivated);
+                    }
+                }
+                const auto Platform = Slate.GetPlatformApplication();
+                const auto focused = [&] {
+                    return Platform && Runtime->started && (!Runtime->scene || Runtime->scene->ready()) &&
+                           Slate.IsActive() && !Slate.GetActiveModalWindow() &&
+                           gameWindowActive(GetWorld()->GetGameViewport());
+                };
+                // Drain driving events before the world tick, then recheck focus in case the window changed.
+                if (!Runtime->game.paused() && focused())
                     Platform->ProcessDeferredEvents(Slate.GetDeltaTime());
+                if (!Runtime) return;
+                // Focus can leave and return between polls. Drop that queue before accepting menu or driving input.
+                if (std::exchange(Runtime->discardPadInput, false) && focused())
+                    Runtime->transmitter.updateGamepad(Runtime->game, false, false);
+                Runtime->transmitter.updateGamepad(Runtime->game, focused(), Platform && Platform->IsGamepadAttached());
+                // The default UE slot can still carry the last PlayStation controller's descriptor.
+                if (Runtime->transmitter.gamepad()) Runtime->game.playstation = false;
             });
         }
 #endif
@@ -1018,6 +1037,8 @@ void ANightspanPawn::BeginPlay() {
 void ANightspanPawn::EndPlay(const EEndPlayReason::Type Reason) {
 #if PLATFORM_MAC && !WITH_EDITOR
     FCoreDelegates::OnSamplingInput.RemoveAll(this);
+    if (const auto Window = Runtime ? Runtime->inputWindow.Pin() : nullptr)
+        Window->GetOnWindowDeactivatedEvent().RemoveAll(Runtime.Get());
 #endif
     if (FSlateApplication::IsInitialized())
         FSlateApplication::Get().OnApplicationActivationStateChanged().RemoveAll(this);
@@ -1123,10 +1144,15 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
             // A different window can take focus while the app is still active.
             // Drop accumulated relative motion and any active drag on that edge.
             AcceptInput = AcceptInput && gameWindowActive(GetWorld()->GetGameViewport());
-            if (State.windowFocused && !AcceptInput) SuspendDrive();
+            if (State.windowFocused && !AcceptInput) {
+                State.discardPadInput = true;
+                SuspendDrive();
+            }
             State.windowFocused = AcceptInput;
         }
         if (Driver && PlayerInput && AcceptInput) {
+            // Focus loss or a phone can pause a flight between keyboard polls.
+            if (Game.pilot.active && Game.paused()) State.updateDriveKeys(*Driver, false);
             if (!State.bindKey(*Driver) && !State.menuInput(*Driver,Step)) buttons(*Driver, Game, State.keyMap, State.overlay, State.menuKeys);
             State.updateMenuKeys(*Driver, OldScreen);
             State.updateDriveKeys(*Driver, OldScreen!=Game.screen || WasPilot!=Game.pilot.active);
@@ -1134,7 +1160,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
             Input = readControls(*Driver, Look, Game, State.keyMap, State.menuKeys);
             if (FSlateApplication::IsInitialized()) {
                 const auto Platform = FSlateApplication::Get().GetPlatformApplication();
-                const bool Connected = Platform && Platform->IsGamepadAttached();
+                const bool Connected = State.transmitter.gamepad() || (Platform && Platform->IsGamepadAttached());
                 if (State.pad && !Connected) {
                     Game.gamepad = false;
                     SuspendDrive();
@@ -1144,16 +1170,19 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
                                           rawAxis(*Driver,EKeys::Gamepad_LeftTriggerAxis)>.02f);
             }
             if (State.neutral) {
-                const auto Physical = readControls(*Driver,{},Game,State.keyMap,{});
-                const float Pitch = Game.pilot.active ? Input.pitch : Physical.pitch; // Space may be confirming Resume.
+                // Space can confirm Resume. Still check the physical throttle trigger.
+                const bool MenuSpace = Game.pilot.active && State.menuKeys.Contains(EKeys::SpaceBar);
+                const auto Physical = readControls(*Driver,{},Game,State.keyMap,{&EKeys::SpaceBar,MenuSpace ? 1 : 0});
+                const float Pitch = Game.pilot.active ? Input.pitch : Physical.pitch;
                 State.neutral = Physical.throttle>0 || Physical.brake>0 || Physical.steer!=0 || Pitch!=0 || Physical.rudder!=0 ||
                                 Input.handbrake || Physical.reset || Physical.lookBack;
                 // A return from another app or a disconnected controller must
                 // never advance the car while its steering and brakes are masked.
+                constexpr auto ReleaseControls = "Release driving controls, then resume";
                 if (State.neutral && !Game.paused()) {
                     Game.action(night::Action::Pause);
-                    Game.notify("Release driving controls, then resume");
-                } else if (!State.neutral && OldScreen == night::Screen::Pause) {
+                    Game.notify(ReleaseControls);
+                } else if (!State.neutral && OldScreen == night::Screen::Pause && Game.notice == ReleaseControls) {
                     Game.noticeTime = 0;
                 }
                 Input = {};

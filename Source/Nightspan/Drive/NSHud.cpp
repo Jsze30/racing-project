@@ -1718,8 +1718,7 @@ void pauseMenu(Canvas& c, const Game& game) {
         {"Photo / capture",key(Action::Photo)+" / "+std::string(game.key(Action::Confirm))}, {"Garage",key(Action::Garage)},
         {"City atlas",key(Action::Atlas)}, {"Routes",key(Action::Routes,"Set in city atlas")}, {"Instruments",key(Action::Hud)},
         {"Friend arrows",key(Action::FriendArrows,"Play together menu")},
-        {"Time & weather",key(Action::Time)}, {"Repair",key(Action::Repair)}, {"Recover",key(Action::Reset)+"  1 s"},
-        {"Lean forward / back","E / Q"}
+        {"Time & weather",key(Action::Time)}, {"Repair",key(Action::Repair)}, {"Recover",key(Action::Reset)+"  1 s"}
     };
     const auto padKey=[&](std::string_view name){return std::string(Keys::name(name,game.playstation));};
     const bool phone=!game.filtered.stick && game.filtered.tilt && game.phone.phase==Phone::Paired;
@@ -1731,11 +1730,10 @@ void pauseMenu(Canvas& c, const Game& game) {
     const Binding flight[]{
         {"Thrust",flightKey(gas,"Left stick up / down","Gas")},
         {"Brake",flightKey(pad ? brake+" / "+padKey("Gamepad_FaceButton_Bottom") : brake,
-                           !game.transmitter.flightBrake() ? "S on keyboard" :
-                           game.transmitter.automatic ? "SE" : "Handbrake switch","Brake")},
+                           flightRadioBrake(game),"Brake")},
         {"Turn",flightKey(pad ? "Left stick left / right" : key(Action::Left)+" / "+key(Action::Right),
                           "Right stick left / right","Tilt or slide")},
-        {"Pitch up / down",flightKey(pad ? "Left stick back / forward" : "Space / Shift",
+        {"Pitch up / down",flightKey(pad ? "Left stick back / forward" : key(Action::Nitro)+" / "+key(Action::Handbrake),
                                      "Right stick back / forward","Nitro / Handbrake")},
         {"Rudder",flightKey(pad ? padKey("Gamepad_LeftShoulder")+" / "+padKey("Gamepad_RightShoulder") : "Left / Right arrows",
                             "Left stick left / right","Left / Right on keyboard")},
@@ -1745,8 +1743,7 @@ void pauseMenu(Canvas& c, const Game& game) {
         {GaragePads[HangarPad].name,key(Action::Garage)},{"City atlas",key(Action::Atlas)},{"Instruments",key(Action::Hud)},
         {"Time & weather",key(Action::Time)},{"Reset to runway",phone ? "Hold Repair" : key(Action::Reset)+"  1 s"}
     };
-    const auto roadRows = std::size(road) - (pad || !spec(game.player.model).bike ? 1 : 0);
-    const auto bindings = game.pilot.active ? std::span<const Binding>(flight) : std::span<const Binding>(road, roadRows);
+    const auto bindings = game.pilot.active ? std::span<const Binding>(flight) : std::span<const Binding>(road);
     c.text({controls,p.y+8},game.pilot.active ? "While flying" : "While driving",22,Paper,Align::Left,1,Typeface::Emphasis);
     const float step = (footer+19-header-row*.5f-2*groupGap)/(std::size(bindings)-1);
     y = p.y+header+row*.5f;

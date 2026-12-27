@@ -6,16 +6,18 @@
 #include <cctype>
 #include <vector>
 #if PLATFORM_MAC
+#include "Framework/Application/SlateApplication.h"
 #include "Mac/MacSystemIncludes.h"
 #import <GameController/GameController.h>
 #include <IOKit/IOKitLib.h>
 #include <IOKit/hid/IOHIDLib.h>
+#include <IOKit/hidsystem/IOHIDLib.h>
 #endif
 
 namespace night::host {
 #if PLATFORM_MAC
 struct HidJoystick {
-    IONotificationPortRef port = IONotificationPortCreate(kIOMainPortDefault);
+    IONotificationPortRef port = nullptr;
     io_iterator_t arrivals = 0;
     IOHIDDeviceRef device = nullptr;
     IOHIDQueueRef changes = nullptr;
@@ -35,7 +37,7 @@ struct HidJoystick {
     ~HidJoystick() {
         close();
         if (arrivals) IOObjectRelease(arrivals);
-        IONotificationPortDestroy(port);
+        if (port) IONotificationPortDestroy(port);
     }
 
     static long number(io_service_t service, CFStringRef key) {
@@ -48,25 +50,41 @@ struct HidJoystick {
         return value;
     }
 
-    // The registry tells what something is without opening it. macOS asks for permission as soon as anyone looks closer at
-    // a keyboard, so whatever it guards has to be passed over here.
+    static long nano(io_service_t service) {
+        if (number(service,CFSTR(kIOHIDVendorIDKey))!=0x045e) return 0;
+        const long id = number(service,CFSTR(kIOHIDProductIDKey));
+        return id==0x0b4f || id==0x0b4e ? id : 0;
+    }
+
+    // The radio reader sees whole reports. Never give it a protected device or a mixed Xbox interface.
     static bool plain(io_service_t service) {
         const long usage = number(service,CFSTR(kIOHIDPrimaryUsageKey));
         return number(service,CFSTR(kIOHIDPrimaryUsagePageKey))==kHIDPage_GenericDesktop &&
                (usage==kHIDUsage_GD_Joystick || usage==kHIDUsage_GD_GamePad || usage==kHIDUsage_GD_MultiAxisController) &&
-               !number(service,CFSTR("RequiresTCCAuthorization"));
+               !number(service,CFSTR("RequiresTCCAuthorization")) && !nano(service);
     }
 
-    void search() {
-        if (!arrivals) {
+    template<class Found>
+    void search(Found found) {
+        if (!port) {
+            port = IONotificationPortCreate(kIOMainPortDefault);
+            if (!port) return;
             CFRunLoopAddSource(CFRunLoopGetCurrent(),IONotificationPortGetRunLoopSource(port),Mode);
+        }
+        if (!arrivals) {
             if (IOServiceAddMatchingNotification(port,kIOFirstMatchNotification,IOServiceMatching(kIOHIDDeviceKey),
                                                  [](void*,io_iterator_t){},nullptr,&arrivals)!=KERN_SUCCESS) return;
         }
         while (const io_service_t service = device ? 0 : IOIteratorNext(arrivals)) {
-            if (plain(service)) open(service);
+            found(service);
             IOObjectRelease(service);
         }
+    }
+
+    void watchRemoval() {
+        loop = CFRunLoopGetCurrent();
+        IOHIDDeviceRegisterRemovalCallback(device,[](void* context,IOReturn,void*) {static_cast<HidJoystick*>(context)->gone = true;},this);
+        IOHIDDeviceScheduleWithRunLoop(device,loop,Mode);
     }
 
     void open(io_service_t service) {
@@ -110,7 +128,6 @@ struct HidJoystick {
             for (const auto element : elements) IOHIDQueueAddElement(changes,element);
             IOHIDQueueStart(changes);
         }
-        loop = CFRunLoopGetCurrent();
         IOHIDDeviceRegisterInputReportCallback(device,buffer.data(),size,
             [](void* context,IOReturn,void*,IOHIDReportType,uint32_t,uint8_t* report,CFIndex length) {
                 auto& self = *static_cast<HidJoystick*>(context);
@@ -122,8 +139,7 @@ struct HidJoystick {
                 self.reported = true;
                 self.heard = FPlatformTime::Seconds();
             },this);
-        IOHIDDeviceRegisterRemovalCallback(device,[](void* context,IOReturn,void*) {static_cast<HidJoystick*>(context)->gone = true;},this);
-        IOHIDDeviceScheduleWithRunLoop(device,loop,Mode);
+        watchRemoval();
     }
 
     void close() {
@@ -181,8 +197,279 @@ struct HidJoystick {
     }
 };
 
+// The Nano has a keyboard and a mouse on the same service. Only queue the
+// controls of its gamepad collection, never a callback for whole reports.
+struct XboxPad {
+    HidJoystick hid;
+    static constexpr int Hat = 6;
+    static constexpr int DPad = 10, Triggers = 14, Sticks = 16;
+    static constexpr std::array<std::pair<uint32,uint32>,17> inputs{{
+        {kHIDPage_GenericDesktop,kHIDUsage_GD_X}, {kHIDPage_GenericDesktop,kHIDUsage_GD_Y},
+        {kHIDPage_GenericDesktop,kHIDUsage_GD_Z}, {kHIDPage_GenericDesktop,kHIDUsage_GD_Rz},
+        {kHIDPage_Simulation,kHIDUsage_Sim_Brake}, {kHIDPage_Simulation,kHIDUsage_Sim_Accelerator},
+        {kHIDPage_GenericDesktop,kHIDUsage_GD_Hatswitch},
+        {kHIDPage_Button,1}, {kHIDPage_Button,2}, {kHIDPage_Button,4}, {kHIDPage_Button,5},
+        {kHIDPage_Button,7}, {kHIDPage_Button,8}, {kHIDPage_Button,11}, {kHIDPage_Button,12},
+        {kHIDPage_Button,14}, {kHIDPage_Button,15}
+    }};
+    std::array<bool,inputs.size()> masked{};
+    std::array<bool,Sticks+8> down{};
+    std::array<float,Hat> axes{}, sent{};
+    bool needsAccess = false, explained = false, announced = false;
+    uint64_t pending = 0;
+    int attempts = 0;
+    double checkAt = 0;
+
+    static bool matches(io_service_t service) {
+        const long id = HidJoystick::nano(service);
+        if (!id || HidJoystick::number(service,CFSTR(kIOHIDGCSyntheticDeviceKey)) ||
+            HidJoystick::number(service,CFSTR(kIOHIDPrimaryUsagePageKey))!=kHIDPage_GenericDesktop ||
+            HidJoystick::number(service,CFSTR(kIOHIDPrimaryUsageKey))!=kHIDUsage_GD_GamePad) return false;
+        const auto transport = IORegistryEntryCreateCFProperty(service,CFSTR(kIOHIDTransportKey),kCFAllocatorDefault,0);
+        if (!transport) return false;
+        const bool ok = id==0x0b4e ? CFEqual(transport,CFSTR(kIOHIDTransportUSBValue)) :
+            CFEqual(transport,CFSTR("Bluetooth Low Energy")) || CFEqual(transport,CFSTR(kIOHIDTransportBluetoothLowEnergyValue));
+        CFRelease(transport);
+        return ok;
+    }
+
+    bool descriptor() {
+        const auto all = IOHIDDeviceCopyMatchingElements(hid.device,nullptr,kIOHIDOptionsTypeNone);
+        if (!all) return false;
+        hid.elements.assign(inputs.size(),nullptr);
+        IOHIDElementRef gamepad = nullptr;
+        for (CFIndex i=0; i<CFArrayGetCount(all); ++i) {
+            const auto element = IOHIDElementRef(CFArrayGetValueAtIndex(all,i));
+            const auto type = IOHIDElementGetType(element);
+            if (type!=kIOHIDElementTypeInput_Misc && type!=kIOHIDElementTypeInput_Axis && type!=kIOHIDElementTypeInput_Button) continue;
+            if (IOHIDElementGetReportID(element)!=1 || IOHIDElementIsRelative(element) || IOHIDElementIsArray(element)) continue;
+            const auto usage = std::pair{IOHIDElementGetUsagePage(element),IOHIDElementGetUsage(element)};
+            const auto found = std::ranges::find(inputs,usage);
+            if (found==inputs.end()) continue;
+            auto parent = IOHIDElementGetParent(element);
+            while (parent && IOHIDElementGetCollectionType(parent)!=kIOHIDElementCollectionTypeApplication)
+                parent = IOHIDElementGetParent(parent);
+            if (!parent || IOHIDElementGetUsagePage(parent)!=kHIDPage_GenericDesktop ||
+                IOHIDElementGetUsage(parent)!=kHIDUsage_GD_GamePad) continue;
+            const int slot = int(found-inputs.begin());
+            const int bits = slot<4 ? 16 : slot<Hat ? 10 : slot==Hat ? 4 : 1;
+            if ((gamepad && gamepad!=parent) || hid.elements[slot] || IOHIDElementGetReportSize(element)!=uint32(bits) ||
+                IOHIDElementGetLogicalMin(element)!=(slot==Hat ? 1 : 0) ||
+                IOHIDElementGetLogicalMax(element)!=(slot==Hat ? 8 : (1<<bits)-1)) {
+                CFRelease(all);
+                return false;
+            }
+            gamepad = parent;
+            hid.elements[slot] = element;
+        }
+        CFRelease(all);
+        return std::ranges::find(hid.elements,nullptr)==hid.elements.end();
+    }
+
+    static bool approved() {
+        return IOHIDCheckAccess(kIOHIDRequestTypeListenEvent)==kIOHIDAccessTypeGranted;
+    }
+
+    void open(io_service_t service) {
+        // Even creating the device can ask for Input Monitoring. Only the
+        // player can opt in, in System Settings, on either transport.
+        needsAccess = !approved();
+        if (needsAccess) return;
+        hid.device = IOHIDDeviceCreate(kCFAllocatorDefault,service);
+        if (!hid.device) return;
+        if (!descriptor()) {
+            pending = 0;
+            hid.close();
+            return;
+        }
+        // This service can have a GCMouse but no GCController. Defer to a
+        // live controller, including one that Unreal has yet to poll.
+        if ([GCController controllers].count || !approved() || IOHIDDeviceOpen(hid.device,kIOHIDOptionsTypeNone)!=kIOReturnSuccess) {
+            hid.close();
+            return;
+        }
+        hid.changes = IOHIDQueueCreate(kCFAllocatorDefault,hid.device,HidJoystick::QueueDepth,kIOHIDOptionsTypeNone);
+        if (!hid.changes) {
+            hid.close();
+            return;
+        }
+        for (const auto element : hid.elements) {
+            IOHIDQueueAddElement(hid.changes,element);
+            if (!IOHIDQueueContainsElement(hid.changes,element)) {
+                hid.close();
+                return;
+            }
+        }
+        hid.watchRemoval();
+        IOHIDQueueStart(hid.changes);
+        snapshot(true);
+    }
+
+    void search(double now) {
+        if (!pending) {
+            hid.search([&](io_service_t service) {
+                if (!pending && matches(service)) IORegistryEntryGetRegistryEntryID(service,&pending);
+            });
+            if (!pending) return;
+            attempts = 0;
+        } else if (now<checkAt) return;
+        // Retry only the matched registry entry. An access change doesn't
+        // need a reconnect, and a transient open error gets two retries.
+        const auto match = IORegistryEntryIDMatching(pending);
+        const auto service = match ? IOServiceGetMatchingService(kIOMainPortDefault,match) : 0;
+        if (!service || [GCController controllers].count) {
+            close();
+        } else {
+            open(service);
+            if (hid.device || (!needsAccess && ++attempts>=3)) pending = 0;
+            checkAt = now+1;
+        }
+        if (service) IOObjectRelease(service);
+    }
+
+    void close() {
+        if (hid.device) {
+            release();
+            hid.close();
+        }
+        if (hid.arrivals) IOObjectRelease(std::exchange(hid.arrivals,0));
+        needsAccess = false;
+        pending = 0;
+    }
+
+    void button(int index,bool pressed);
+    void receive(int slot,int raw,bool sync);
+    void sendAxes();
+    void release();
+    void snapshot(bool sync);
+    void read();
+};
+
+void XboxPad::button(int index,bool pressed) {
+    if (std::exchange(down[index],pressed)==pressed) return;
+    using K = FGamepadKeyNames;
+    static const FName keys[]{K::FaceButtonBottom,K::FaceButtonRight,K::FaceButtonLeft,K::FaceButtonTop,
+        K::LeftShoulder,K::RightShoulder,K::SpecialLeft,K::SpecialRight,K::LeftThumb,K::RightThumb,
+        K::DPadUp,K::DPadRight,K::DPadDown,K::DPadLeft,K::LeftTriggerThreshold,K::RightTriggerThreshold,
+        K::LeftStickLeft,K::LeftStickRight,K::LeftStickDown,K::LeftStickUp,
+        K::RightStickLeft,K::RightStickRight,K::RightStickDown,K::RightStickUp};
+    auto& mapper = IPlatformInputDeviceMapper::Get();
+    const auto user = mapper.GetPrimaryPlatformUser();
+    const auto device = mapper.GetPrimaryInputDeviceForUser(user);
+    auto& slate = FSlateApplication::Get();
+    if (pressed) slate.OnControllerButtonPressed(keys[index],user,device,false);
+    else slate.OnControllerButtonReleased(keys[index],user,device,false);
+}
+
+void XboxPad::receive(int slot,int raw,bool sync) {
+    // A control already held at connection or on return to the window has to rest first.
+    if (slot<Hat) {
+        const bool stick = slot<4;
+        float value = stick ? float(raw-(raw>=32768 ? 32768 : 32767))/32767.f : float(raw)/1023.f;
+        if (slot==1 || slot==3) value = -value; // Both sticks point up in Slate.
+        if (sync || masked[slot]) {
+            masked[slot] = std::abs(value)>(stick ? .08f : .02f);
+            return;
+        }
+        axes[slot] = value;
+        if (!stick) button(Triggers+(slot-4),value>=.12f);
+        return;
+    }
+    if (slot==Hat && (raw<1 || raw>8)) raw = 0;
+    if (sync || masked[slot]) {
+        masked[slot] = raw!=0;
+        return;
+    }
+    if (slot==Hat) {
+        button(DPad,raw==8 || raw==1 || raw==2);
+        button(DPad+1,raw>=2 && raw<=4);
+        button(DPad+2,raw>=4 && raw<=6);
+        button(DPad+3,raw>=6 && raw<=8);
+    } else button(slot-Hat-1,raw!=0);
+}
+
+void XboxPad::sendAxes() {
+    // PlayerInput adds all samples received in one frame. Send just the last.
+    using K = FGamepadKeyNames;
+    static const FName keys[]{K::LeftAnalogX,K::LeftAnalogY,K::RightAnalogX,K::RightAnalogY,
+        K::LeftTriggerAnalog,K::RightTriggerAnalog};
+    auto& mapper = IPlatformInputDeviceMapper::Get();
+    const auto user = mapper.GetPrimaryPlatformUser();
+    const auto device = mapper.GetPrimaryInputDeviceForUser(user);
+    for (int i=0; i<Hat; ++i) if (std::exchange(sent[i],axes[i])!=axes[i]) {
+        FSlateApplication::Get().OnControllerAnalog(keys[i],user,device,axes[i]);
+        // Unreal also sends stick directions as buttons, which switch menu hints.
+        if (i<4) {
+            button(Sticks+2*i,axes[i]<=-.24f);
+            button(Sticks+2*i+1,axes[i]>=.24f);
+        }
+    }
+}
+
+void XboxPad::release() {
+    for (int i=0; i<int(down.size()); ++i) button(i,false);
+    axes = {};
+    sendAxes();
+    masked = {};
+}
+
+void XboxPad::snapshot(bool sync) {
+    for (int slot=0; slot<int(inputs.size()); ++slot) {
+        IOHIDValueRef value = nullptr;
+        if (IOHIDDeviceGetValueWithOptions(hid.device,hid.elements[slot],&value,kIOHIDDeviceGetValueWithoutUpdate)==kIOReturnSuccess &&
+            value && IOHIDValueGetTimeStamp(value)) receive(slot,int(IOHIDValueGetIntegerValue(value)),sync);
+    }
+}
+
+void XboxPad::read() {
+    int count = 0;
+    while (count<HidJoystick::QueueDepth) {
+        const auto value = IOHIDQueueCopyNextValue(hid.changes);
+        if (!value) break;
+        const auto found = std::ranges::find(hid.elements,IOHIDValueGetElement(value));
+        if (found!=hid.elements.end()) receive(int(found-hid.elements.begin()),int(IOHIDValueGetIntegerValue(value)),false);
+        CFRelease(value);
+        ++count;
+    }
+    if (count==HidJoystick::QueueDepth) snapshot(false);
+    sendAxes();
+}
+
 TransmitterReader::TransmitterReader() = default;
 TransmitterReader::~TransmitterReader() = default;
+
+bool TransmitterReader::gamepad() const {
+    return pad && pad->hid.device;
+}
+
+void TransmitterReader::updateGamepad(Game& game,bool focused,bool native) {
+    if (!focused || native || (pad && (gamepad() || pad->pending) && [GCController controllers].count)) {
+        if (pad) pad->close();
+        return;
+    }
+    if (!pad) pad = std::make_unique<XboxPad>();
+    const double now = FPlatformTime::Seconds();
+    if (gamepad()) {
+        CFRunLoopRunInMode(HidJoystick::Mode,0,false);
+        if (pad->hid.gone || (now>=pad->checkAt && !XboxPad::approved())) {
+            pad->announced = false;
+            pad->close();
+            return;
+        }
+        if (now>=pad->checkAt) pad->checkAt = now+1;
+        pad->read();
+    } else pad->search(now);
+    const bool visible = game.screen==Screen::Drive || game.screen==Screen::Pause || game.screen==Screen::Controls;
+    if (!visible || game.noticeTime>0) return;
+    if (gamepad() && !pad->announced) {
+        game.notify("Xbox Nano connected");
+        pad->announced = true;
+    } else if (pad->needsAccess && !pad->explained) {
+        game.notify("To use Xbox Nano, allow Nightspan in Input Monitoring");
+        game.noticeTime = 5;
+        pad->explained = true;
+    }
+}
 
 static FString settingKey(const Transmitter& radio) {
     FString key = TEXT("Transmitter");
@@ -223,7 +510,7 @@ void TransmitterReader::update(Game& game, Controls& input, bool focused, float 
     if (!joystick) joystick = std::make_unique<HidJoystick>();
     auto& stick = *joystick;
     CFRunLoopRunInMode(HidJoystick::Mode,0,false);
-    stick.search();
+    stick.search([&](io_service_t service) { if (HidJoystick::plain(service)) stick.open(service); });
     if (!stick.device) return;
     if (stick.gone) {
         const bool known = !radio.name.empty();
@@ -259,8 +546,11 @@ void TransmitterReader::update(Game& game, Controls& input, bool focused, float 
 }
 #else
 struct HidJoystick {};
+struct XboxPad {};
 TransmitterReader::TransmitterReader() = default;
 TransmitterReader::~TransmitterReader() = default;
+void TransmitterReader::updateGamepad(Game&,bool,bool) {}
+bool TransmitterReader::gamepad() const { return false; }
 void TransmitterReader::update(Game&, Controls&, bool, float) {}
 #endif
 } // namespace night::host

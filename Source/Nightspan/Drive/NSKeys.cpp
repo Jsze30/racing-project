@@ -237,25 +237,12 @@ Keys Keys::forFlight() const {
             }
         }
     }
-    return result;
-}
-
-Keys Keys::forBike() const {
-    // Leave the saved layout alone. Only displace an action if a lean key
-    // actually operates it on the road. Prefer X for the usual Q repair.
-    Keys result=*this;
-    auto& set=result.now[Keyboard];
-    for (int row=0;row<Count;++row) {
-        if (!(table[row].standard[Keyboard].places&Road) || (set[row]!="Q" && set[row]!="E")) continue;
-        const auto free=[&](std::string_view key) {
-            if (key=="Q" || key=="E") return false;
-            for (int i=0;i<int(table.size());++i)
-                if ((table[i].standard[Keyboard].places&Road) && keyOf(result,i,Keyboard)==key) return false;
-            return true;
-        };
-        if (free("X")) set[row]="X";
-        else for (const auto& entry:names) if (free(entry.first)) {set[row]=entry.first;break;}
-    }
+    // Swap the throttle and elevator keys only after freeing them from any road remaps.
+    const auto key=[&](Action action) -> std::string_view& {
+        return result.now[Keyboard][std::ranges::find(table,action,&Row::action)-table.begin()];
+    };
+    std::swap(key(Action::Prev),key(Action::Nitro));
+    std::swap(key(Action::Next),key(Action::Handbrake));
     return result;
 }
 
@@ -263,7 +250,6 @@ std::string_view Game::key(Action command,int where) const {
     const int area=where ? where : place();
     const auto device=gamepad ? Keys::Gamepad : Keys::Keyboard;
     if (pilot.active && area==Keys::Road) return keys.forFlight().name(command,device,area,playstation);
-    if (area==Keys::Road && spec(player.model).bike) return keys.forBike().name(command,device,area,playstation);
     return keys.name(command,device,area,playstation);
 }
 

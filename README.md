@@ -142,23 +142,27 @@ The number keys **1 to 7** also open the hangar and select a jet directly.
 Browse with **W / S** and try the five liveries with **Q / E**.
 Press **Space**, **A** on Xbox or **Cross** on PlayStation to confirm **Fly** and line up on the runway.
 
-Hold **W** or the right trigger to increase thrust and release it to keep that setting.
+On the runway, hold **Space** again or squeeze the right trigger to increase thrust.
+Release it to keep that setting.
 The jet stays on the runway until you pull up.
-At the **Takeoff** speed shown beside the gear indicator, hold **Space** or pull back on the controller's left stick.
-Keep pulling to climb, then release to level out.
+At the **Takeoff** speed shown beside the gear indicator, hold **W** or pull back on the controller's left stick.
+Climb clear of the runway, then release to level out.
+Press **S** or push the stick forward to lower the nose.
 
 | Control | Keyboard | Xbox | PlayStation |
 | --- | --- | --- | --- |
-| Increase thrust | W | RT | R2 |
-| Reduce thrust and brake | S | LT or A | L2 or Cross |
+| Increase thrust | Space | RT | R2 |
+| Reduce thrust and brake | Either Shift key | LT or A | L2 or Cross |
 | Turn left / right | A / D | Left stick left / right | Left stick left / right |
-| Pitch up / down | Space / either Shift | Left stick back / forward | Left stick back / forward |
+| Pitch up / down | W / S | Left stick back / forward | Left stick back / forward |
 | Rudder | Left / right arrow | LB / RB | L1 / R1 |
 | Chase, cockpit or nose camera | C | Y | Triangle |
 | Reset to runway | Hold Backspace for 1 second | Hold D-pad left for 1 second | Hold D-pad left for 1 second |
 | Open Hangar 3 | G | D-pad up | D-pad up |
 
 The same turn controls steer on the runway and bank the jet in the air.
+Tap **A** or **D** for a small correction, or hold the key for a tighter turn.
+If you see **Level wings**, ease out of the turn to avoid losing height.
 Braking overrides thrust immediately and applies the wheel brakes on the ground or the airbrake in flight.
 Flight controls leave your saved road bindings unchanged.
 On a [RadioMaster Pocket](docs/radiomaster.md#mode-2-sticks), pull back on the right stick to lift off and hold **SE** to brake.
@@ -388,7 +392,7 @@ If another action has that key, the two swap.
 With a controller in hand the same page lists its buttons.
 Xbox, PlayStation and other controllers that macOS knows work over Bluetooth and USB, and every hint names the buttons of the one in your hands.
 The left stick is fine around its middle and reaches full lock a little before its end, and half a trigger is about half the push.
-It vibrates when you crash, scrape along a wall, slide, land, use nitro or leave the pavement, on the side where it happens.
+When available, vibration follows the side where you crash, scrape along a wall, slide, land, use nitro or leave the pavement.
 Set **Vibration** on the same page from 0 to 150%.
 **Reset defaults** brings back the keys below, and every hint in the game shows the keys you have now.
 
@@ -410,8 +414,7 @@ Set **Vibration** on the same page from 0 to 150%.
 | Find a [garage](#garage) | G | D-pad up | D-pad up |
 | [City atlas](#city-atlas) or Routes | M or Tab | D-pad right for atlas | D-pad right for atlas |
 | Navigate menus and confirm | WASD or arrows, Space or Enter | D-pad or left stick, A | D-pad or left stick, Cross |
-| Lean forward / back on a motorcycle | E / Q | | |
-| Repair in place | Q in a car, X on a bike | Pause > Repair vehicle | Pause > Repair vehicle |
+| Repair a car or bike in place | Q | Pause > Repair vehicle | Pause > Repair vehicle |
 | Recover on the road and repair | Hold Backspace for one second | Hold D-pad left for one second | Hold D-pad left for one second |
 | [Time and weather](#time-and-weather) | T | Pause menu, or Y in photo mode | Pause menu, or Triangle in photo mode |
 | [Phone controller](#phone-controller) | P | Pause menu | Pause menu |
@@ -420,6 +423,11 @@ Set **Vibration** on the same page from 0 to 150%.
 | Show this session's last photo in Finder | F in photo mode | X in photo mode | Square in photo mode |
 | Toggle instruments, switch graphics | H, F6 | Pause menu | Pause menu |
 | Pause, go back | Esc | Menu or B | Options or Circle |
+
+If your paired **Xbox Nano** doesn't respond on Mac, you can add and enable **Nightspan** in **System Settings > Privacy & Security > Input Monitoring**.
+This [macOS permission](https://support.apple.com/guide/mac-help/control-access-to-input-monitoring-on-mac-mchl4cedafb6/mac) also allows keyboard, mouse and trackpad monitoring in other apps.
+Nightspan never requests this permission automatically and uses it only for Nano gamepad input while the game has focus.
+Quit and reopen Nightspan if macOS asks.
 
 ## Garage
 
@@ -526,7 +534,8 @@ Evenings in Lantern and Crown are crowded, four in the morning is quiet, and in 
 They glance at fast cars and keep walking, disappearing only while a vehicle overlaps them.
 During a race they watch from behind the barricades.
 A crash that takes less than 50 km/h from the car leaves marks, but it drives on as before.
-Beyond that, damage affects steering, grip and power until you repair with **Q** in a car or **X** on a bike.
+Beyond that, damage affects steering, grip and power until you repair the vehicle.
+Press **Q** to repair a car or bike, or remap **Repair** in [Controls](#controls).
 A car that slides sideways into a curb tips over the held wheels, and a fast one rolls over.
 In a race or Chase it only shows, so a crash costs you no more than the time it takes.
 Turn **Repair** off in the setup, and damage counts there until the end, even after a reset.

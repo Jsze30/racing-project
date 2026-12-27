@@ -71,10 +71,10 @@ void turnBack(Game& game) {
 void spool(Pilot& pilot,const Controls& input,float dt) {
     // Keys and triggers move a throttle lever. A transmitter has a physical lever of its own.
     pilot.brake=input.handbrake ? 1.f : sat(input.brake);
-    const float rate=pilot.brake>0 ? -1.13f*pilot.brake : .82f*input.throttle;
+    const float rate=pilot.brake>0 ? -1.13f*pilot.brake : input.throttle*lerp(.82f,3.f,input.throttle*input.throttle);
     pilot.throttle=input.stick ? sat(input.throttle) : sat(pilot.throttle+dt*rate);
     auto& plane=pilot.plane;
-    plane.power=pilot.brake>0 ? 0.f : damp(plane.power,pilot.throttle,plane.power<pilot.throttle ? 2.9f : 4.1f,dt);
+    plane.power=pilot.brake>0 ? 0.f : damp(plane.power,pilot.throttle,plane.power<pilot.throttle ? 9.f : 6.f,dt);
 }
 
 // Return false after a runway excursion at speed or a ground collision.
@@ -84,8 +84,8 @@ bool roll(Pilot& pilot,const City& city,const Controls& input,float wet,float dt
     const float steer=clamp(input.rudder+input.steer,-1,1);
     // Nose wheel steering gives way to a smaller rudder correction down the runway.
     const float speed=p.speed;
-    const float yaw=steer*speed/(12.f+speed*speed/5.6f);
-    pilot.yawRate=damp(pilot.yawRate,yaw,9,dt);
+    const float yaw=steer*speed/(10.f+speed*speed/6.6f);
+    pilot.yawRate=damp(pilot.yawRate,yaw,15,dt);
     p.yaw=wrapAngle(p.yaw+pilot.yawRate*dt);
     const float friction=onStrip(p.p.xy(),2) ? .20f : 1.32f;
     const float wheelBrake=pilot.brake*lerp(8.8f,6.4f,wet);
@@ -100,7 +100,7 @@ bool roll(Pilot& pilot,const City& city,const Controls& input,float wet,float dt
     if (p.stage==Airfield::Stage::Taxi && (pull || p.speed<type.rotate))
         p.stage=Airfield::Stage::LineUp;
     const bool rotating=p.stage==Airfield::Stage::LineUp && pull && pilot.brake==0 && p.speed>=type.rotate-4.f;
-    p.pitch=approach(p.pitch,rotating ? radians(10) : 0,radians(rotating ? 17.f : 10.f)*dt);
+    p.pitch=approach(p.pitch,rotating ? radians(10) : 0,radians(rotating ? 29.f : 10.f)*dt);
     p.stow=0;
     if (rotating && p.speed>=type.rotate) {
         p.stage=Airfield::Stage::Away;
@@ -145,9 +145,9 @@ void fly(Pilot& pilot,const Controls& input,float dt) {
     const float available=radians(type.rollRate)*flow;
     const bool pulling=std::abs(elevator)>PitchThreshold;
     const bool invert=pulling && (normal.z<0 || std::abs(along.z)>.87f);
-    const float demand=invert ? steer*available :
-        clamp(wrapAngle(steer*Pilot::MaxBank-bank)*4.2f,-available,available);
-    pilot.bankRate=damp(pilot.bankRate,demand,10,dt);
+    const float target=Pilot::MaxBank*steer*(1.32f-.32f*steer*steer);
+    const float demand=invert ? steer*available : clamp(wrapAngle(target-bank)*9.f,-available,available);
+    pilot.bankRate=damp(pilot.bankRate,demand,26,dt);
     const float bankStep=pilot.bankRate*dt;
     const V3 liftAxis=normal*std::cos(bankStep)+span*std::sin(bankStep);
     const V3 side=cross(liftAxis,along);
@@ -155,30 +155,35 @@ void fly(Pilot& pilot,const Controls& input,float dt) {
     // Fly-by-wire trim for a coordinated turn. An elevator command adds normal acceleration,
     // limited by dynamic pressure first and the aircraft's load limit at higher speeds.
     const float upright=liftAxis.z;
-    const float hold=clamp(-p.velocity.z*.64f,-16,18);
+    // Let a low-speed pull carry through rotation. Quicken the level-out at cruise and in dives.
+    const float recovery=p.climb>0 ? lerp(.36f,1.12f,smooth(1.65f,3.f,ratio)) : 1.12f;
+    const float hold=clamp(-p.velocity.z*recovery,-26,32)*(1-smooth(.06f,.24f,std::abs(elevator)));
     const float horizontal2=std::max(0.f,1-along.z*along.z);
-    const float level=Gravity*horizontal2+(pulling || pilot.stall ? 0.f : hold);
-    const float trim=upright>.10f ? level/std::max(.22f,upright) : Gravity*upright;
-    const float command=trim+Gravity*elevator*(elevator>0 ? 7.8f : 4.6f);
-    const float maximum=std::min(9.f,1.65f*pressure);
+    const float level=Gravity*horizontal2+(pilot.stall ? 0.f : hold);
+    const float support=std::max(std::cos(Pilot::MaxBank),upright);
+    const float trim=upright>.10f ? level/support : Gravity*upright;
+    const float command=trim+Gravity*elevator*(.7f+.3f*std::abs(elevator))*(elevator>0 ? 8.f : 5.f);
+    const float authority=smooth(.76f,1.15f,pressure);
+    const float maximum=std::min(9.f,pressure*lerp(1.65f,2.8f,authority));
     // In a steep climb the lift axis is nearly horizontal even with the wings level.
     // Compare bank and available lift against the same flight path used for trim.
     pilot.bankLimited=!pulling && !pilot.stall && upright>0 && upright<.92f*std::sqrt(horizontal2) &&
                       maximum*upright<horizontal2*(pilot.bankLimited ? 1.08f : 1.f);
-    const float lift=clamp(command/Gravity,-std::min(4.f,1.05f*pressure),maximum);
-    pilot.load=damp(pilot.load,lift,11,dt);
-    // Keep the bank's share of a one-g turn when unloading. Only correct across
+    const float lift=clamp(command/Gravity,-std::min(4.f,1.2f*pressure),maximum);
+    pilot.load=damp(pilot.load,lift,18,dt);
+    // Keep the bank's level-turn force when unloading. Only correct across
     // the track so pitch, gravity and the return to level keep their vertical response.
     const V3 across=unit(cross(Up,along));
-    const float unloaded=std::max(0.f,std::min(1.f,maximum)-pilot.load)*horizonAssist(upright);
+    const float turnLoad=std::min(maximum,horizontal2/support);
+    const float unloaded=std::max(0.f,turnLoad-pilot.load)*horizonAssist(upright);
     const V3 wing=liftAxis*pilot.load+across*(dot(liftAxis,across)*unloaded);
     const float alpha=clamp((pilot.load/std::max(.16f,pressure)-.13f)*.136f,-.17f,.225f)*flow;
     const float down=dot(body.z,along);
     const float incidence=down>0 ? std::atan2(-down,dot(body.z,pitchDownAxis(along,normal))) :
         std::asin(clamp(dot(body.x,normal),-1,1));
-    pilot.pitchRate=damp(pilot.pitchRate,(alpha-incidence)*10.f,16,dt);
+    pilot.pitchRate=damp(pilot.pitchRate,(alpha-incidence)*13.f,22,dt);
     const float nextAngle=incidence+pilot.pitchRate*dt;
-    pilot.yawRate=damp(pilot.yawRate,rudder*flow*std::min(.19f,12.f/std::max(30.f,speed)),7,dt);
+    pilot.yawRate=damp(pilot.yawRate,rudder*flow*std::min(.25f,16.f/std::max(30.f,speed)),11,dt);
 
     const float wingDrag=.68f*len2(wing)/std::max(.35f,pressure);
     const float gearDrag=.85f*p.stow+1.65f*(1-p.stow);
