@@ -744,7 +744,7 @@ struct Game {
     void startCraftRace(bool intro);
     void leaveCraftRace();
     void recoverCraft();
-    void positionCraft(int index,bool fresh);
+    void positionCraft(int course,int index,bool fresh);
     void locateCraft();
     void cutToCraft();
     bool craftCountdown(float dt);
@@ -962,7 +962,7 @@ struct Game {
     V2 pointer{-1,-1}; // Normalized viewport coordinates.
     float mapZoom=1, directionHold=0;
     bool heldGas=false, heldBrake=false, heldRoll=false; // Since before the takeoff, and the handbrake since a roll in the air.
-    bool mapMoved=false;
+    bool mapMoved=false, mapList=false; // The selected pin and the control with focus can differ.
     void panMap(V2 world);
     void zoomMap(float factor,V2 anchor);
     Rig rig{},previewRig{};
@@ -1067,7 +1067,7 @@ struct Game {
     Spawn backOnRoad() const; // The closest free lane of the last road that leads the way the player was going.
     bool inMap() const {return screen==Screen::Atlas || screen==Screen::Routes;}
     bool movingPin() const { return inMap() && selection == Navigation::Custom; }
-    bool onList() const; // Up and down go through the list, not over the map. A garage is a row of it until its pin is moved away.
+    bool onList() const {return !inMap() || mapList;}
     const Destination* mapGoal() const;
     bool mapRouteSelected() const {
         if (selection != nav.destination || !nav.goal()) return false;
@@ -1150,6 +1150,7 @@ struct Canvas {
     void text(V2 p,std::string_view s,float height,RGB color=0xffffff,Align anchor=Align::Left,
               float alpha=1,Typeface face=Typeface::Label);
     void line(V2 a,V2 b,float thickness,RGB color,float alpha=1);
+    void sweep(std::span<const V2> path,float power,RGB color,int divisions);
     void rect(V2 topLeft,V2 extent,RGB color,float alpha=1,float radius=0);
     void glass(V2 topLeft,V2 extent,float radius,float alpha=.57f);
     void playerMark(V2 at,V2 forward,float scale=1);

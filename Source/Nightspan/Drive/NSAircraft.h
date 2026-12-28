@@ -168,6 +168,7 @@ struct Airfield {
         float lift=1;  // What turns the flight path, in g. A game's tight loop at speed asks for far more than a load limit.
         V3 stick{};    // Roll, pitch and yaw as far as the hand has moved them.
         float aloft=0; // Seconds since the wheels left the ground.
+        int startPad=-1; // Hold an airborne race start until the pilot flies away or enters.
         float protection=0; // Brief cover on returning from a shootdown. Firing ends it.
         float parked=0; // Seconds the brake has been held at a standstill, which then backs the plane up. Below zero it is still held from the landing.
         bool fresh=true; // The gas was let go since the landing, so a held flare is none.

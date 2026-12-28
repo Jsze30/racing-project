@@ -611,19 +611,31 @@ public:
         game.finishes[int(model)] = finish;
         game.ownModel = model;
         game.setVehicle(model, spawn);
+        // Start an aerial shot in free flight using a course's actual launch trim.
+        if (FParse::Value(args,TEXT("-NightPlane="),list,false)) {
+            TArray<FString> fields;
+            int32 slot=0,course=0;
+            if (list.ParseIntoArray(fields,TEXT(","),false)!=2 ||
+                !FDefaultValueHelper::ParseInt(fields[0],slot) || slot<0 || slot>=skyport::PlaneCount ||
+                !FDefaultValueHelper::ParseInt(fields[1],course) || course<0 || finish>=LiveryCount) return false;
+            game.parkPlane(skyport::planeAt(slot),finish);
+            if (course>=int32(game.craftCourses().size())) return false;
+            game.positionCraft(course,0,true);
+            game.pilot.startPad=-1;
+        }
         // At the helm: hull, and where it lies and heads in metres and degrees.
-        if (FParse::Value(args,TEXT("-NightBoat="),list,false)) {
+        else if (FParse::Value(args,TEXT("-NightBoat="),list,false)) {
             TArray<FString> fields;
             float v[4]{};
             if (list.ParseIntoArray(fields,TEXT(","),false) != 4) return false;
             for (int32 i = 0; i < 4; ++i) if (!FDefaultValueHelper::ParseFloat(fields[i],v[i])) return false;
-            if (v[0] < 0 || v[0] >= BoatCount || !waterAt({v[1],v[2]})) return false;
-            game.launchBoat(Vessel(int(v[0])),0);
+            if (v[0] < 0 || v[0] >= BoatCount || !waterAt({v[1],v[2]}) || finish>=LiveryCount) return false;
+            game.launchBoat(Vessel(int(v[0])),finish);
             Boat& boat = game.skipper.boat;
             boat.p = {v[1],v[2],game.sea.at({v[1],v[2]}).z};
             boat.yaw = radians(v[3]);
-            game.skipper.last = boat;
             game.skipper.clear.fill({boat.p,boat.yaw});
+            game.cutToCraft();
         }
         if (name==TEXT("race") && (!inputs.IsEmpty() || leadIn > 0)) {
             game.action(Action::EnterRace);

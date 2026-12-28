@@ -261,15 +261,17 @@ Controls readControls(APlayerController& pc, V2 look, const Game& game, const Ke
     input.lookBack = map.any(Action::LookBack, Keys::Road, held);
     input.reset = map.any(Action::Reset, Keys::Road, held);
     if (flying) {
-        // W and S move the elevator. Pulling the stick back is negative Y.
-        const bool pull=typed(Action::Nitro), push=typed(Action::Handbrake);
+        // W drives a rotorcraft forward but pulls a plane's nose up.
+        // Keep the stick's physical direction the same on both.
+        const bool pull=typed(rotor ? Action::Handbrake : Action::Nitro);
+        const bool push=typed(rotor ? Action::Nitro : Action::Handbrake);
         const float pitch=-stick(axis(EKeys::Gamepad_LeftY),.085f,.96f);
         input.pitch=pull || push ? float(pull)-float(push) : pitch;
         input.rudder=float(held(EKeys::E) || held(EKeys::Gamepad_RightShoulder))-
                      float(held(EKeys::Q) || held(EKeys::Gamepad_LeftShoulder));
         input.nitro=held(EKeys::V) || held(EKeys::Gamepad_FaceButton_Bottom); // The afterburner.
         input.fire=held(map.fireKey) || held(map.fireButton);
-        if (skyport::rotorcraft(game.pilot.plane.craft)) {
+        if (rotor) {
             input.throttle=forward ? 1.f : power;
             input.nitro=input.nitro && skyport::drone(game.pilot.plane.craft);
         } else if (game.pilot.taxiing()) {
@@ -379,7 +381,7 @@ void buttons(APlayerController& pc, Game& game, const KeyMap& map, const Canvas&
     if (game.race.active && press(Action::RestartRace)) return;
     if (game.screen==Screen::Drive && map.any(Action::Confirm, Keys::Menu, tapped)) {
         const bool skip = game.race.finished() || (road && game.race.intro());
-        const bool racePad = road && game.nearbyRace()>=0;
+        const bool racePad = game.nearbyRace()>=0;
         const bool garagePad = road && game.nearbyGarage()>=0; // For planes and boats see tapGarage.
         if (skip || racePad || garagePad) {
             // Consume Select through release so the same press cannot drive the vehicle.
@@ -539,9 +541,11 @@ struct FNightspanRuntime {
         const auto held = [&](Action action) {
             return keyMap.any(action,place,[&](const FKey& key) {return !shortcut && pc.IsInputKeyDown(key);});
         };
-        if (tilted && !game.inMap() && !game.binding && (!again || stickWait<=0)) {
+        if (tilted && !game.binding && (!again || stickWait<=0) &&
+            (!game.inMap() || (map && game.onList() && stickRested))) {
             stickWait = again ? .13f : .38f;
             menuStep(game,*tilted);
+            if (map) return true;
         }
         // Use the same pictured friend as a click. This map row has no destination to pin or clear.
         const bool quick = game.selection==QuickTPRow && (map || game.screen==Screen::Pause);
@@ -593,21 +597,20 @@ struct FNightspanRuntime {
                                   game.movingPin() ? game.mapCursor : overlay.mapCenter;
                 game.zoomMap(std::exp2(zoom),anchor);
             }
-            if (!game.movingPin() && tapped(Action::Right)) {
-                game.action(Action::Right);
-                enteringMap = true;
+            if (game.onList() && tapped(Action::Left)) {
+                game.action(Action::Left);
+                pinHeld=0;
                 return true;
             }
-            if (!held(Action::Right)) enteringMap = false;
-            V2 movement = stickRested ? lean : V2{}, keys{};
+            if (!held(Action::Right) && !held(Action::Left) && !held(Action::Prev) && !held(Action::Next)) enteringMap=false;
+            V2 movement = !game.onList() && stickRested ? lean : V2{}, keys{};
             // A light push creeps along one street, a full one crosses the city.
             const float push = stick(len(movement),.16f);
             movement = unit(movement)*(push*lerp(.3f,.9f,push));
-            if (game.movingPin()) {
-                // The button that brought up a garage must not push the pin off it.
-                const auto direction = [&](Action way) {return float((held(way) && !game.onList()) || tapped(way));};
-                keys = {(enteringMap ? 0 : direction(Action::Right))-direction(Action::Left),
-                        game.onList() ? 0.f : direction(Action::Next)-direction(Action::Prev)};
+            if (!game.onList()) {
+                // Wait for driving keys to be released when opening the map mid-turn.
+                const auto direction = [&](Action way) {return float((held(way) && !enteringMap) || tapped(way));};
+                keys = {direction(Action::Right)-direction(Action::Left),direction(Action::Next)-direction(Action::Prev)};
             }
             // The pin sets off at once. A tap still places it, and holding the key crosses the city.
             pinHeld = len2(keys)>0 ? pinHeld+step : 0;
@@ -615,7 +618,10 @@ struct FNightspanRuntime {
                 movement += unit(keys)*lerp(.22f,.9f,smooth(.06f,.35f,pinHeld));
                 idlePointer = pixel;
             }
-            if (len2(movement)>.0000001f) movePin(game,overlay,movement*step);
+            if (len2(movement)>.0000001f) {
+                movePin(game,overlay,movement*step);
+                if (game.onList()) return true;
+            }
         }
         if (pixel.x<0 || pixel.y<0) {
             pointerDown = dragging = false;

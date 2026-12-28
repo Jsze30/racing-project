@@ -886,6 +886,22 @@ void Game::flightStep(Controls input,float dt) {
     if (input.stick && filtered.stick && input.nitro!=filtered.nitro && skyport::drone(p.craft))
         notify(input.nitro ? "Stunts on    Right stick to roll or flip" : "Stunts off");
     filtered=input;
+    if (pilot.startPad>=0) {
+        // The start may be hundreds of feet up. Hold the launch trim while
+        // looking around or reading the prompt, then fly away on any flight input.
+        const float movement=std::max({std::abs(input.steer),std::abs(input.pitch),std::abs(input.rudder),input.throttle,input.brake});
+        // A drone's stunt switch can stay armed between flights.
+        const bool boost=input.nitro && !skyport::rotorcraft(p.craft);
+        if (!disabled && movement<.04f && !input.fire && !input.reset && !boost) {
+            p.spin=wrapAngle(p.spin+propSpeed(p.craft,propPower(p))*dt);
+            overlook(p.p,dt);
+            craftGuide();
+            rig.followPlane(p,*city,input,Screen::Drive,lastView,dt,aspect,&pilot);
+            if (change) lastLens=rig.lens;
+            return;
+        }
+        pilot.startPad=-1;
+    }
     const float control=1-.45f*p.damage;
     input.steer*=control;
     input.pitch*=control;

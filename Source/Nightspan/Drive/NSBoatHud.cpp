@@ -11,39 +11,39 @@ namespace {
 constexpr RGB White=0xf8fbff, Silver=0xccd4de, Mint=0x8cf4ec, Amber=0xffb567;
 constexpr V2 Panel{230,154};
 
-// The outside sweep reads the bottle. The lever on the right reads the propeller.
 void instruments(Canvas& c,V2 at,const Boat& boat,float time) {
     c.glass(at,Panel,21,.68f);
-    const V2 pivot=at+V2{78,78};
+    const bool astern=boat.power<0;
+    const float power=sat(std::abs(boat.power));
+    const RGB color=astern ? Amber : Mint;
+    // The motor trace crests over the speed and curls up at the bow.
+    std::array<V2,61> wave;
+    for (int i=0;i<=60;++i) {
+        const float t=i/60.f, lead=1-sat(t/.28f);
+        wave[i]=at+V2{16+199*t-12*lead*(1-lead),21+57*lead*lead+17*smooth(.30f,.74f,t)-20*smooth(.74f,1.f,t)};
+    }
+    c.sweep(wave,power,color,20);
+    const auto speed=std::to_string(std::lround(len(boat.velocity.xy())*(3600.f/MetersPerMile)));
+    c.text(at+V2{76,35},speed,54,White,Align::Center,1,Typeface::Display);
+    c.text(at+V2{76,88},"mph",16,Silver,Align::Center,1,Typeface::Emphasis);
+    c.text(at+V2{173,53},astern ? "Astern" : "Power",16,Silver,Align::Center,1,Typeface::Emphasis);
+    c.text(at+V2{173,72},std::to_string(std::lround(100*power))+"%",28,color,Align::Center,1,Typeface::Display);
+
+    // Two tapered wakes grow outwards from the bottle reading.
     const float charge=sat(boat.nitro);
     const RGB water=boat.spent ? Silver : boat.boost>0 ? Mint : 0x69dfff;
-    const auto radial=[](float f) {return dir(radians(144+252*f));};
-    for (int i=0;i<=40;++i) {
-        const V2 d=radial(i/40.f);
-        const bool mark=i%5==0;
-        const float filled=sat(charge*41-i);
-        const float flash=boat.boost*smooth(6,0,std::abs(std::fmod(time*38,50.f)-i));
-        const V2 start=pivot+d*(mark ? 49.f : 53.f), end=pivot+d*63;
-        c.line(start,end,mark ? 3.6f : 3.f,Silver,.22f);
-        if (filled>0) c.line(start,end,mark ? 3.6f : 3.f,mixColor(water,White,flash),filled);
+    const V2 middle=at+V2{115,127};
+    c.text(middle-V2{0,9},"Nitro  "+std::to_string(std::lround(100*charge))+"%",16,water,Align::Center,1,Typeface::Emphasis);
+    for (int i=0;i<9;++i) {
+        const float fill=sat(charge*9-i);
+        const float flash=boat.boost*smooth(3,0,std::abs(std::fmod(time*17,12.f)-i));
+        for (float side:{-1.f,1.f}) {
+            const V2 start=middle+V2{side*(48+6*i),7.f};
+            const V2 end=start+V2{side*4,-15.f+i};
+            c.line(start,end,3.5f,Silver,.24f);
+            if (fill>0) c.line(start,end,3.5f,mixColor(water,White,flash),fill);
+        }
     }
-    const V2 hand=radial(charge);
-    c.tri(pivot+hand*57,pivot+hand*46+right(hand)*4,pivot+hand*46-right(hand)*4,White);
-    c.text(pivot-V2{0,33},std::to_string(std::lround(len(boat.velocity.xy())*(3600.f/MetersPerMile))),43,White,Align::Center,1,Typeface::Display);
-    c.text(pivot+V2{0,11},"mph",16,Silver,Align::Center,1,Typeface::Emphasis);
-    c.text(pivot+V2{0,42},"Nitro  "+std::to_string(std::lround(100*charge))+"%",16,water,Align::Center,1,Typeface::Emphasis);
-    const bool astern=boat.power<0;
-    const RGB color=astern ? Amber : Mint;
-    const float power=sat(std::abs(boat.power));
-    const V2 lever=at+V2{186,15};
-    c.text(lever,astern ? "Astern" : "Power",16,Silver,Align::Center,1,Typeface::Emphasis);
-    for (int i=0;i<10;++i) {
-        const float value=sat(power*10-i);
-        const V2 p=lever+V2{-17,96.f-i*8};
-        c.rect(p,{34,5},Silver,.22f);
-        if (value>0) c.rect(p,{34,5},color,value);
-    }
-    c.text(lever+V2{0,105},std::to_string(std::lround(power*100))+"%",16,color,Align::Center,1,Typeface::Emphasis);
 }
 
 std::string startHint(const Game& game) {

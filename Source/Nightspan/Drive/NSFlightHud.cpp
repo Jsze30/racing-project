@@ -124,39 +124,72 @@ void afterburner(Canvas& c,V2 at,const Airfield::Pilot& pilot,float time) {
 
 void instruments(Canvas& c,V2 at,const Airfield::Flight& plane,const Airfield::Pilot& pilot,float time) {
     c.glass(at,Instruments,21,.68f);
-    c.text(at+V2{74,7},airspeed(plane.speed),46,FlightWhite,Align::Center,1,Typeface::Display);
-    c.text(at+V2{220,7},std::to_string(std::lround(plane.p.z/MetersPerFoot)),46,FlightWhite,Align::Center,1,Typeface::Display);
-    c.text(at+V2{74,53},"Speed (mph)",16,FlightSilver,Align::Center,1,Typeface::Emphasis);
-    c.text(at+V2{220,53},"Altitude (ft)",16,FlightSilver,Align::Center,1,Typeface::Emphasis);
     const bool rotor=skyport::rotorcraft(plane.craft);
-    const float thrust=rotor ? sat(plane.power) : sat(pilot.plane.power/.9f); // The afterburner starts past that.
-    const bool moving=plane.stow>.01f && plane.stow<.99f;
-    const auto gear=moving ? "Gear moving" : plane.stow<.5f ? "Gear down" : "Gear up";
-    const auto state=pilot.grounded ? "Landed" : plane.velocity.z>1 ? "Climbing" : plane.velocity.z<-1 ? "Descending" :
-                     len2(plane.velocity.xy())<1 ? "Hovering" : "In flight";
-    const V2 status=at+V2{18,rotor ? 121.f : 78.f};
-    if (pilot.protection>0)
-        c.text(status,"Protected  "+std::to_string(int(std::ceil(pilot.protection)))+" s",16,FlightMint,Align::Left,1,Typeface::Emphasis);
-    else if (plane.damage>0)
-        c.text(status,"Hull  "+std::to_string(std::lround(100*sat(1-plane.damage)))+"%",16,plane.damage>.6f ? FlightRed : FlightAmber,Align::Left,1,Typeface::Emphasis);
-    else c.text(status,rotor ? state : gear,16,!rotor && moving ? FlightAmber : FlightSilver,Align::Left,1,Typeface::Emphasis);
+    const float thrust=rotor ? sat(plane.power) : sat(plane.power/.9f);
+    const std::string power=std::to_string(std::lround(100*thrust))+"%";
+    const auto speed=airspeed(pilot.startPad>=0 ? 0 : plane.speed);
+    const auto altitude=std::to_string(std::lround(plane.p.z/MetersPerFoot));
+    const auto value=[&](V2 p,const std::string& number,float size,std::string_view unit) {
+        c.text(at+p,number,size,FlightWhite,Align::Center,1,Typeface::Display);
+        c.text(at+p+V2{0,size},unit,16,FlightSilver,Align::Center,1,Typeface::Emphasis);
+    };
+    const auto status=[&](V2 p,std::string_view normal,RGB color,Align align) {
+        std::string text(normal);
+        if (pilot.protection>0) {
+            text="Protected  "+std::to_string(int(std::ceil(pilot.protection)))+" s";
+            color=FlightMint;
+        } else if (plane.damage>0) {
+            text="Hull  "+std::to_string(std::lround(100*sat(1-plane.damage)))+"%";
+            color=plane.damage>.6f ? FlightRed : FlightAmber;
+        }
+        c.text(at+p,text,16,color,align,1,Typeface::Emphasis);
+    };
+
     if (rotor) {
+        // The power dial frames airspeed. The separate climb scale has
+        // its zero in the middle, so hover and descent read at a glance.
+        std::array<V2,61> ring;
+        for (int i=0;i<=60;++i) ring[i]=at+V2{76,76}+dir(radians(132+276*i/60.f))*55;
+        c.sweep(ring,thrust,FlightMint,20);
+        value({76,41},speed,48,"mph");
+        c.text(at+V2{76,119},"PWR "+power,16,FlightMint,Align::Center,1,Typeface::Emphasis);
+        value({202,19},altitude,altitude.size()>4 ? 35.f : 40.f,"ft");
         const auto rate=std::lround(plane.velocity.z/MetersPerFoot);
-        c.text(at+V2{18,83},"Power",17,FlightWhite,Align::Left,1,Typeface::Emphasis);
-        c.rect(at+V2{83,90},{145,5},FlightSilver,.26f,2);
-        c.rect(at+V2{83,90},{145*thrust,5},FlightMint,1,2);
-        c.text(at+V2{282,83},std::to_string(std::lround(thrust*100))+"%",17,FlightMint,Align::Right,1,Typeface::Emphasis);
-        c.line(at+V2{18,112},at+V2{282,112},1,FlightSilver,.24f);
-        c.text(status+V2{264,0},(rate>0 ? "+" : "")+std::to_string(rate)+" ft/s",16,FlightMint,Align::Right,1,Typeface::Emphasis);
+        const RGB color=rate<0 ? FlightAmber : FlightMint;
+        c.text(at+V2{202,83},(rate>0 ? "+" : "")+std::to_string(rate)+" ft/s",20,color,Align::Center,1,Typeface::Emphasis);
+        const auto state=pilot.grounded ? "Landed" : rate>3 ? "Climbing" : rate<-3 ? "Descending" :
+                         len2(plane.velocity.xy())<1 ? "Hovering" : "In flight";
+        status({202,119},state,FlightSilver,Align::Center);
+        const V2 zero=at+V2{279,77};
+        const float full=skyport::climbSpeed(plane.craft)*(rate<0 ? .72f : 1.f);
+        const V2 level=zero-V2{0,54*clamp(plane.velocity.z/full,-1,1)};
+        c.line(zero-V2{0,54},zero+V2{0,54},3,FlightSilver,.25f);
+        for (int i=-4;i<=4;++i) {
+            const V2 tick=zero+V2{0,13.5f*i};
+            c.line(tick+V2{4,0},tick+V2{i%4 ? 7.f : 10.f,0},1.5f,FlightSilver,.8f);
+        }
+        c.line(zero,level,3,color);
+        c.tri(level-V2{2,0},level-V2{11,5},level+V2{-11,5},color);
         return;
     }
-    std::string mode="Thrust  "+std::to_string(std::lround(thrust*100))+"%";
-    if (pilot.grounded) {
-        mode=plane.stage!=Airfield::Stage::LineUp ? "Taxi" : needsNoRunway(plane.craft) ? "Vertical takeoff" :
-             "Takeoff  "+airspeed(skyport::airframe(plane.craft).rotate)+" mph";
+
+    // The outer parts of the thrust scale sweep back like a jet's wings.
+    std::array<V2,61> wing;
+    for (int i=0;i<=60;++i) {
+        const float side=(i-30)/30.f,edge=smooth(.46f,1.f,std::abs(side));
+        wing[i]=at+V2{150+side*(151-17*edge),17+39*edge};
     }
-    c.text(status+V2{264,0},mode,16,FlightMint,Align::Right,1,Typeface::Emphasis);
-    afterburner(c,at+V2{18,102},pilot,time);
+    c.sweep(wing,thrust,FlightMint,20);
+    value({94,29},speed,39,"mph");
+    value({206,29},altitude,altitude.size()>4 ? 34.f : 39.f,"ft");
+    const bool moving=plane.stow>.01f && plane.stow<.99f;
+    status({18,86},moving ? "Gear moving" : plane.stow<.5f ? "Gear down" : "Gear up",
+           moving ? FlightAmber : FlightSilver,Align::Left);
+    std::string mode="Thrust  "+power;
+    if (pilot.grounded && plane.stage==Airfield::Stage::LineUp)
+        mode=needsNoRunway(plane.craft) ? "Vertical takeoff" : "Takeoff  "+airspeed(skyport::airframe(plane.craft).rotate)+" mph";
+    c.text(at+V2{282,86},mode,16,FlightMint,Align::Right,1,Typeface::Emphasis);
+    afterburner(c,at+V2{18,108},pilot,time);
 }
 
 } // namespace
@@ -226,7 +259,8 @@ void groundTips(Canvas& c,const Game& game,V2 top,bool atHangar,bool returning) 
         const auto lift=game.filtered.stick ? "Left stick   Up / down" : onPhone(game) ? "Gas   Up      Brake   Down" :
                         key(Action::Prev)+"   Up      "+key(Action::Next)+"   Down";
         const auto fly=game.filtered.stick ? "Right stick   Fly      Left stick   Yaw" : game.gamepad ?
-                       "Left stick   Fly      "+Hands(game).yaw+"   Yaw" : "S   Forward      W   Back      A / D   Roll      Q / E   Yaw";
+                       "Left stick   Fly      "+Hands(game).yaw+"   Yaw" :
+                       key(Action::Nitro)+"   Forward      "+key(Action::Handbrake)+"   Back      "+Hands(game).steer+"   Roll      Q / E   Yaw";
         const auto stunts=!skyport::drone(plane.craft) || onPhone(game) ? std::string{} :
             (game.filtered.stick ? "      SD + stick" : game.gamepad ? "      "+Hands(game).burner+" + stick" : "      V + direction")+std::string("   Flip / roll");
         tips(c,top,lift+"      "+fire+"   Fire"+(atHangar ? "      "+garageHint(game) : ""),fly+stunts);

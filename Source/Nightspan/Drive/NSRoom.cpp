@@ -127,7 +127,7 @@ void writeCraft(Writer& out,const Game& game) {
     const auto& skipper=game.skipper;
     const Frame before=plane ? pilot.last.frame() : skipper.last.frame(),now=plane ? pilot.plane.frame() : skipper.boat.frame();
     const V3 was=plane ? pilot.last.velocity : skipper.last.velocity;
-    const bool still=game.paused(); // It waits in the air or on the water.
+    const bool still=game.paused() || pilot.startPad>=0; // It waits in the air or on the water.
     const V3 velocity=still ? V3{} : plane ? pilot.plane.velocity : skipper.boat.velocity;
     const V3 pull=still || len2(velocity-was)>FixedDt*FixedDt*CraftPull*CraftPull ? V3{} : (velocity-was)/FixedDt; // A blow is over by the time it is read.
     out.put(std::uint8_t(game.mode()));

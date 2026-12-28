@@ -158,9 +158,15 @@ void sampleControls(Game& game, Controls raw, bool brakeTap) {
         const float full = rackShare(car, game.grounded(), speed, game.weather.wet, 1.f);
         const float easy = raw.handbrake || player.driftTime > 0 || countering ? 1.f : .8f * full;
         const float quick = steer == 0 ? lerp(.032f, .16f, fast) : lerp(.041f, .14f, fast);
-        const float creep = car.bike ? lerp(1.8f, lerp(19.f, 8.f, smooth(45.f, 90.f, speed)), smooth(31.f, 45.f, speed)) : 1.8f;
+        // Keep fine corrections below the limit. At highway speed a held key should
+        // overload the fronts during turn-in, while there's still time to ease off.
+        const float highway = car.bike ? 0.f : smooth(22.f, 62.f, speed);
+        const float build = lerp(lerp(.16f, .30f, smooth(30.f, 70.f, speed)), .18f, highway);
+        const float creep = car.bike ? lerp(1.8f, lerp(19.f, 8.f, smooth(45.f, 90.f, speed)), smooth(31.f, 45.f, speed))
+                                     : lerp(1.8f, .50f, highway);
         const float nudge = easy < 1.f ? .5f * easy : easy, now = std::abs(input.steer);
-        const float travel = now < nudge || steer == 0 ? quick : now < easy ? lerp(.16f, .30f, smooth(30.f, 70.f, speed)) / (easy - nudge) : now < 1.1f * full ? 3.2f : creep;
+        const float travel = now < nudge || steer == 0 ? quick : now < easy ? build / (easy - nudge) :
+                             now < 1.1f * full ? lerp(3.2f, .62f, highway) : creep;
         const float next = approach(input.steer, steer, FixedDt * game.handling.gain(Handling::SteeringRow) / travel), stop = now < nudge ? nudge : easy;
         input.steer = steer != 0 && now < stop && std::abs(next) > stop ? steer * stop : next;
     }
@@ -286,7 +292,7 @@ void show(Game& game, Screen next, int focus = 0) {
     game.selection = focus;
     game.binding = false;
     if (next == Screen::Garage) {
-        game.tab = game.offers();
+        game.tab = game.mode()==game.offers() ? game.mode() : Mode::Road;
         const int mode = int(game.tab);
         game.craftIndex[mode] = game.craft(game.tab);
         game.previewFinish = mode ? game.liveries[mode][game.craftIndex[mode]] : game.garagePaint(focus);
@@ -703,12 +709,6 @@ int Game::mapGarage() const {
     if (movingPin() && mapFriend()<0) for (int i=0;i<int(GaragePads.size());++i)
         if (GaragePads[i].name==mapPin.name) return i;
     return -1;
-}
-
-bool Game::onList() const {
-    if (!movingPin()) return true;
-    const int garage=mapGarage();
-    return garage>=0 && len2(mapCursor-(garage==homePad(mode()) ? mapPin.p : GaragePads[garage].pad.p).xy())<.01f;
 }
 
 void Game::park() {
@@ -1638,6 +1638,7 @@ void Game::selectLevel(int level) {
     const Road& road = city->roads[spot.road];
     mapPin = {road.name.empty() ? "Waypoint" : road.name,spot.p};
     selection = Navigation::Custom;
+    mapList = false;
     mapMoved = true;
 }
 
@@ -1666,6 +1667,7 @@ void Game::pinEvent(Action kind, int index) {
         mapPin = {room.name(index),friendGoal(index),index};
         mapCursor = mapPin.p.xy();
         selection = Navigation::Custom;
+        mapList = false;
         mapMoved = true;
         return;
     }
@@ -1697,6 +1699,7 @@ void Game::pinEvent(Action kind, int index) {
             mapPin={std::string(course.name),course.pad.p};
             mapCursor=course.pad.p.xy();
             selection=Navigation::Custom;
+            mapList=false;
             mapMoved=true;
         }
     } else if (kind==Action::MapPark) {
@@ -1838,6 +1841,7 @@ void Game::select(int index) {
     }
     if (index==QuickTPRow && (screen==Screen::Pause || inMap()) && showQuickTP()) {
         selection=index;
+        if (inMap()) mapList=true;
         return;
     }
     if (const int craft=int(craftMenu())) {
@@ -1865,7 +1869,11 @@ void Game::select(int index) {
         selection = index;
     } else if (inMap() && index >= 0 && index <= int(destinations().size())) {
         selection = index;
-        if (const Destination* stop = mapGoal(); stop && mapMoved) panMap(stop->p.xy());
+        mapList = true;
+        if (const Destination* stop=mapGoal()) {
+            mapCursor=stop->p.xy();
+            if (mapZoom>1) panMap(mapCursor);
+        }
     } else if ((screen == Screen::Pause && index >= 0 && index < PauseRows && settingsRow(index)) ||
                (screen == Screen::Handling && index >= 0 && index < Handling::Count+2) ||
                (screen == Screen::Transmitter && index >= 0 && index < Transmitter::Count+2) ||
@@ -1876,8 +1884,16 @@ void Game::select(int index) {
 }
 
 void movePin(Game& game,const Canvas& seen,V2 travel) {
-    if (!game.movingPin()) game.action(Action::Right);
+    if (!game.inMap() || seen.mapScale<=0) return;
+    if (game.onList() || !game.movingPin()) game.action(Action::Left);
     const V2 cursor=game.mapCursor+travel*(std::min(seen.mapSize.x,seen.mapSize.y)/seen.mapScale);
+    // The fitted map often has open water between the easternmost road
+    // and the presets. Zoomed in, scroll across the city before handing off.
+    const float east=seen.worldAt(seen.mapOrigin+seen.mapSize-V2{10,0}).x;
+    if (travel.x>0 && (cursor.x>=MapHigh.x || (seen.mapZoom<=1 && cursor.x>=east))) {
+        game.action(Action::Areas);
+        return;
+    }
     const auto* event=seen.buttonAt(seen.pixelAt(cursor));
     if (event && mapEvent(event->action)) {
         game.pinEvent(event->action,event->index);
@@ -1885,6 +1901,7 @@ void movePin(Game& game,const Canvas& seen,V2 travel) {
     } else game.pinAt(cursor,-1,true);
     // Keep the cursor inside the frame. Snapping to the nearest safe
     // lane affects the destination only, never the next step.
+    if (seen.mapZoom<=1 && seen.overMap(seen.pixelAt(game.mapCursor))) return;
     const V2 bounds=seen.mapSize*(.39f/seen.mapScale), off=game.mapCursor-game.mapCenter;
     game.panMap(game.mapCursor-V2{clamp(off.x,-bounds.x,bounds.x),clamp(off.y,-bounds.y,bounds.y)});
 }
@@ -1986,7 +2003,10 @@ bool Game::raceAction(Action command) {
     }
     if (mode()!=Mode::Road && !race.active && (screen==Screen::Drive || screen==Screen::Pause) &&
         (command==Action::EnterRace || command==Action::EnterChase)) {
-        setUp(*this,command==Action::EnterChase ? Race::Mode::Chase : Race::Mode::Circuit,-1,false);
+        const bool chase=command==Action::EnterChase;
+        const int here=nearbyRace();
+        const bool atStart=here>=0 && ((screen==Screen::Drive && !chase) || (craftCourses()[here].pursuit>0)==chase);
+        setUp(*this,chase ? Race::Mode::Chase : Race::Mode::Circuit,atStart ? here : -1,atStart);
         return true;
     }
     if (!race.active && (screen==Screen::Drive || screen==Screen::Pause) && command==Action::EnterChase) {
@@ -2352,14 +2372,18 @@ void Game::action(Action command) {
             if (command==Action::Teleport || command==Action::Confirm) return quickTP(*this);
             if (command==Action::SetRoute) return;
         }
-        if (command == Action::Right && !movingPin()) {
+        if (command==Action::Left && (onList() || !movingPin())) {
             const auto* stop = mapGoal();
-            pinAt(stop ? stop->p.xy() : player.p.xy());
+            mapList=false;
+            if (!movingPin()) pinAt(stop ? stop->p.xy() : player.p.xy(),-1,true);
+            if (mapZoom>1) panMap(mapCursor);
             return;
         }
-        if (command == Action::Areas && movingPin()) {
+        if (command==Action::Areas && !onList()) {
             const auto* stop = mapGoal();
-            select(int(zoneAt(stop ? stop->p.xy() : player.p.xy())));
+            if (showQuickTP() && !std::has_single_bit(room.members)) select(QuickTPRow);
+            else if (mapGarage()>=0) mapList=true;
+            else select(int(zoneAt(stop ? stop->p.xy() : player.p.xy())));
             return;
         }
         if (command == Action::ClearRoute) {
@@ -2410,8 +2434,12 @@ void Game::action(Action command) {
         }
         if (command == Action::Teleport) {
             if (mapFriend()>=0) return teleportToFriend(*this,mapFriend());
-            if (const int course = mapRace(); course >= 0 && !race.active) {
-                setUp(*this, Race::Mode::Circuit, course, true);
+            // A flag is a travel destination. Only entering at the pad opens setup.
+            if (const int course=mapRace(); course>=0 && !race.active && mode()!=Mode::Road) {
+                if (mapRouteSelected()) nav={};
+                positionCraft(course,0,true);
+                noticeTime=accumulator=0;
+                show(*this,Screen::Drive);
                 return;
             }
             if (!mapGoal()) pinAt(mapCenter);
@@ -2468,7 +2496,10 @@ void Game::action(Action command) {
             if (nav.destination == selection && (selection != Navigation::Custom || atStop(stop->p,nav.pin.p))) nav = {};
             setVehicle(player.model, target);
             show(*this,Screen::Drive);
-            if (nearbyGarage() >= 0) return; // The pad says its name.
+            if (nearbyGarage()>=0 || nearbyRace()>=0) {
+                noticeTime=0;
+                return; // The pad says its name.
+            }
             const auto& road = city->roads[target.road];
             notify(std::string(zoneName(zoneAt(target.p.xy()))) + (road.kind == Street::Ramp || road.name.empty()
                    ? "" : "   /   " + road.name));
@@ -2573,11 +2604,12 @@ void Game::action(Action command) {
             show(*this, Screen::Garage, int(player.model));
             return;
         }
-        const bool findHome=mode()!=Mode::Road && mapGarage()<0;
+        const int current=mapGarage();
+        const bool findHome=mode()!=Mode::Road && current<0;
         if (!inMap()) action(Action::Atlas);
         // The nearest one, and with one selected the next nearest.
         const auto distance = [&](int i) {return len2(GaragePads[i].pad.p.xy()-player.p.xy());};
-        const float beyond = mapGarage() >= 0 ? distance(mapGarage()) : -1;
+        const float beyond = current>=0 ? distance(current) : -1;
         int nearest = 0, next = -1;
         for (int i = 0; i < int(GaragePads.size()); ++i) {
             if (distance(i) < distance(nearest)) nearest = i;
@@ -2590,27 +2622,30 @@ void Game::action(Action command) {
     }
     if (command == Action::Routes || command == Action::Atlas) {
         const auto next = command == Action::Routes ? Screen::Routes : Screen::Atlas;
-        // With friends in the city the map opens on the way to them.
-        const bool friends = showQuickTP() && !std::has_single_bit(room.members);
-        const int first = friends ? QuickTPRow : nav.destination >= 0 ? nav.destination : int(zoneAt(player.p.xy()));
+        const int first=nav.goal() ? nav.destination : Navigation::Custom;
         if (screen == next) action(Action::Pause);
         else {
             show(*this, next, first);
             mapZoom = 1;
-            mapMoved = false;
-            mapCenter = player.p.xy();
-            if (first == Navigation::Custom) {
-                mapLevels.clear();
+            mapList=false;
+            mapLevels.clear();
+            mapCenter=mapCursor=player.p.xy();
+            if (!nav.goal()) {
+                if (const int here=nearbyRace(); here>=0) pinEvent(Action::MapRace,here);
+                else if (const int garage=nearbyGarage(); garage>=0) pinEvent(Action::MapGarage,garage);
+                else pinAt(mapCursor,mode()==Mode::Road ? player.road : -1,true);
+            } else if (first == Navigation::Custom) {
+                mapPin=nav.pin;
                 if (waitingForFriend(*this, &nav.pin)) {
-                    mapPin=nav.pin;
                     mapCursor=mapCenter;
                 } else if (nav.pin.seat>=0) pinEvent(Action::MapFriend,nav.pin.seat);
+                else if (const int course=mapRace(); course>=0) pinEvent(Action::MapRace,course);
                 else if (const int park=parkIndex(nav.pin); park>=0) pinEvent(Action::MapPark,park);
                 else if (const auto pad=std::ranges::find(GaragePads,nav.pin.name,&Garage::name); pad!=GaragePads.end())
                     pinEvent(Action::MapGarage,int(pad-GaragePads.begin()));
                 else pinAt(nav.pin.p.xy(),city->sample(nav.pin.p).road);
-                mapMoved = false;
-            }
+            } else mapCursor=nav.goal()->p.xy();
+            mapMoved=false;
         }
         return;
     }
@@ -2645,7 +2680,10 @@ void Game::action(Action command) {
             int next=start+step;
             if (next<first) next=end-1;
             if (next>=end) next=first;
-            if (next==garage) action(Action::Garage);
+            if (next==garage) {
+                action(Action::Garage);
+                mapList=true;
+            }
             else select(next<0 ? QuickTPRow : std::min(next,garage));
         } else if (screen==Screen::Garage) select((selection+ModelCount+step)%ModelCount);
         return;

@@ -31,6 +31,7 @@ The tires hold more the faster you go, as if every vehicle had the wings of a [J
 A fast car takes nearly 5 g at 100 mph and more than 8 g at 200 mph.
 The bends still get wider with speed: a right-angle turn takes about 75 ft at 60 mph, 160 ft at 100 mph and 350 ft at 200 mph.
 A tap on **A** or **D** only nudges the car, and the turn builds up as you hold it.
+At highway speeds a held key pushes the front tires past their grip limit sooner, so use short presses to hold a line.
 
 At high speed, try about four fifths of the stick for a tight turn.
 Too much steering makes the front tires slide and the car run wide.
@@ -60,7 +61,8 @@ Straighten as the tires grip again.
 ## Street races
 
 Press **K** on the road or choose **Race** in the pause menu, then go through the courses with **A / D** on their name.
-You can also stop on a yellow grid and press **Space**, or pick a yellow flag on the atlas.
+Select a yellow flag on the atlas and press **Space** to teleport to its starting grid.
+Press **Space** on the grid to enter the race.
 Of the 44 races, 30 run from point to point, five loop back to the start once and seven run for two laps.
 The other two run at [Sable Speedway](#skyport-and-sable-speedway), five laps of the oval or three of the infield circuit, with no traffic.
 Sprint 870 m down Quay Boulevard in **Quay Dash** or thread the side streets to Port Road in **First Crate**.
@@ -171,7 +173,7 @@ Choose from 26 planes, 30 drones and 24 helicopters at **Hangar 3**, on your own
 Open the [City atlas](#city-atlas) with **M** or **D-pad right** and select the cyan airplane at Skyport.
 Press **Space**, **A** on Xbox or **Cross** on PlayStation to travel there, or double-click the airplane.
 In a car or on a bike, stop on the yellow pad and press **Space**, **A** or **Cross**.
-The garage opens on **Planes** the first time.
+The hangar opens on the vehicle you arrived in.
 Press **F** for planes, **U** for drones or **J** for helicopters.
 Use **X** on Xbox or **Square** on PlayStation to cycle through the tabs.
 Choose a class with **A / D**, the controller bumpers or a click, browse it with **W / S** and try the five liveries with **Q / E**.
@@ -184,15 +186,16 @@ Press **Space**, **A** or **Cross** to confirm **Fly**.
 Helicopters launch from the helipad beside Hangar 3.
 Drones have a smaller pad alongside it.
 The six real-world drone designs use game scale and flight rates so you can see and race them alongside the rest of the fleet.
+At Hangar 3, press **U** for drones, use **A / D** to choose a class, then press **W** from its first entry to jump to the real-world models at the end.
 Hold **Space** to climb or **Shift** to descend.
 Use the right or left trigger on a controller.
-Pitch, roll and yaw work like a plane's controls.
-Pitch down with **S** to fly forward, pull back with **W** to brake or reverse, roll with **A / D** to move sideways and turn with **Q / E**.
+On a controller, push the left stick forward to fly ahead or pull back to slow down and reverse.
+Press **W** to fly forward, **S** to brake or reverse, **A / D** to move sideways and **Q / E** to turn.
 Let go to brake into a hover.
 Hold **Shift** over a clear surface to land.
 The Tanager can land on water.
 
-On a drone, hold **V** and tap **A / D** to roll left or right, **S** to flip forward or **W** to flip backward.
+On a drone, hold **V** and tap **A / D** to roll left or right, **W** to flip forward or **S** to flip backward.
 On a controller, hold **A** or **Cross** and push the left stick in that direction.
 Center the stick or release the button before another trick.
 Leave room above the ground to complete the rotation.
@@ -220,7 +223,9 @@ When stopped there, press **G** or **D-pad left** to reopen the hangar.
 
 Open **City atlas** in a boat, plane, drone or helicopter.
 The map shows six races and three timed chases for your current vehicle type.
-Select a yellow flag for a race or orange chevrons for a chase, then press **Space**, **A** or **Cross**.
+Select a yellow flag for a race or orange chevrons for a chase, then press **Space**, **A** or **Cross** to teleport to the start.
+Press the same button again to enter the event or just drive or fly away.
+Aircraft hold position at an airborne start until you take control.
 You can also choose **Race** or **Chase** from the pause menu.
 Use left and right to change the course or rival skill.
 Choose **Time trial** to race the clock alone.
@@ -349,7 +354,7 @@ Open the [City atlas](#city-atlas) and select the cyan boat.
 Press **Space**, **A** on Xbox or **Cross** on PlayStation to travel there, or **F**, **X** or **Square** for directions.
 The route leaves the end of Ferry Street and follows the open quay to the dock.
 Stop on the yellow pad on the quay and press **Space**, **A** or **Cross**.
-The garage opens on **Boats**.
+Press **F** for **Boats**, or cycle through the tabs with **X** on Xbox or **Square** on PlayStation.
 Choose a class with **A / D**, the controller bumpers or a click, browse it with **W / S** and try the five liveries with **Q / E**.
 The number keys **1 to 9** select the first nine boats.
 The strip below the boat shows its top speed, acceleration, handling and weight.
@@ -477,10 +482,9 @@ On the road, directions to them lead to the pad where their car or bike is waiti
 Choose a friend on the atlas or under **Play together**, then press **F** for directions that follow them or **Space** to teleport nearby.
 The city doesn't stop when you open a menu.
 
-With friends in your city, the map opens with **Quick TP to Friend** selected.
+With friends in your city, **Quick TP to Friend** is the first preset on the map.
 In multiplayer free drive, click **Quick TP to Friend** below **Resume** in the pause menu or above the districts in the [City atlas](#city-atlas) or **Routes**.
-You can also press **Space**, **A** or **Cross** in either menu.
-If you're moving a pin, press **Tab** or click the left stick for **Areas** first.
+To select it from the map, press **Tab** or click the left stick, then confirm with **Space**, **A** or **Cross**.
 With one available friend, you teleport near them without opening a list.
 With several, click a name or choose one with **W / S** or the D-pad and confirm with **Space**, **A** or **Cross**.
 If there's no safe spot nearby, you stay where you are.
@@ -518,6 +522,8 @@ A shared Chase ends if the room closes or nobody is left on one side.
 
 ## City atlas
 
+The map opens with the pin ready to move at your location or current destination.
+Move all the way right or press **Tab** to browse presets, then press left to return to the map.
 Pick one of ten district waypoints or click anywhere on the map to drop a custom pin.
 Point at the map first to see the street and the exact lane a click will pick.
 Pins snap to a clear stretch of road, even if you click a building or the harbor.
@@ -531,7 +537,7 @@ At Skyport, the cyan airplane marks [Hangar 3](#flying) and the house marks **Sk
 The cyan boat marks [West Quay Dock](#boats).
 Press **G** to select the nearest garage, dock or hangar and again for the next one.
 In a plane or boat, **G** selects your own hangar or dock first and **Space** takes you back there.
-Choose a flag or a chase to enter an event with the craft you're using.
+Choose a race or chase marker to travel to its start with the craft you're using.
 Teleporting to a road destination returns you to your car or bike.
 **F** sets a straight course, which the mini-map shows with the distance.
 Orange wedges on both maps point along 14 jumps that send you through the air onto a different road.
@@ -555,8 +561,9 @@ Where roads overlap, check the road name and elevation and press **L** to cycle 
 | Action | Keyboard and mouse | Xbox | PlayStation |
 | --- | --- | --- | --- |
 | Browse districts and the nearest garage | W / S | D-pad up / down | D-pad up / down |
-| Move the pin | D then WASD, click or drag the pin | Left stick or D-pad right then D-pad | Left stick or D-pad right then D-pad |
-| Return to districts | Tab | Click left stick | Click left stick |
+| Move the pin | WASD, click or drag the pin | Left stick or D-pad | Left stick or D-pad |
+| Browse presets | Tab or move to the right edge | Click left stick or move to the right edge | Click left stick or move to the right edge |
+| Return to the map | A or left arrow | Left stick or D-pad left | Left stick or D-pad left |
 | Change road level at a crossing | L | RB | R1 |
 | Zoom out / in | Scroll wheel or minus / plus | LT / RT | L2 / R2 |
 | Pan | Drag | Left stick | Left stick |
@@ -779,6 +786,7 @@ In a car or on a bike, press **G** or **D-pad left** away from a pad to find the
 Press **G** again for the next one.
 **Space** puts you on its yellow pad, and **F** gives you directions to it.
 Stop on the pad and press **Space**, **A** or **Cross** to open the garage.
+The selector starts on your current vehicle, including at the hangar and dock.
 **G** or **D-pad left** also works on the pad.
 The garage preview hides other players' vehicles while you browse.
 Press **C** for cars or **B** for bikes.

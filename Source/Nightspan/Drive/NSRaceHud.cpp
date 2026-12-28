@@ -110,6 +110,11 @@ void padEntry(Canvas& c,std::string_view name,std::string_view detail,std::strin
 }
 
 void raceEntry(Canvas& c,const Course& course,V2 at,const Game& game) {
+    if (course.pursuit>0) {
+        padEntry(c,course.name,game.pilot.active ? "Shoot down" : "Intercept","Enter chase",at,game);
+        c.offer(Action::EnterRace,-1,"Chase",{},true);
+        return;
+    }
     const auto [length,unit]=raceDistance(course.length()*course.laps);
     padEntry(c,course.name,length+" "+std::string(unit)+"   /   "+std::to_string(course.laps)+
              (course.laps==1 ? " lap" : " laps"),"Enter race",at,game);
@@ -760,16 +765,19 @@ void raceHud(Canvas& c,const Game& game) {
     const Race& race=game.race;
     const V2 inset{c.width*.05f,c.height*.05f};
     const int index=race.active ? race.course : game.nearbyRace();
-    const bool listed=index>=0 && index<int(game.city->courses.size());
     if (!race.active) {
-        if (listed) raceEntry(c,game.city->courses[index],inset,game);
+        const auto courses=game.mapCourses();
+        if (index>=0 && index<int(courses.size())) {
+            const bool narrow=game.pilot.active && game.hud && inset.x+350>c.width*.5f-166;
+            raceEntry(c,courses[index],inset+V2{0,narrow ? 60.f : 0.f},game);
+        }
         else if (const int i=game.nearbyGarage(); i>=0) {
             padEntry(c,GaragePads[i].name,{},"Garage",inset,game);
             c.offer(Action::Garage,-1,"Garage",{},true);
         }
         return;
     }
-    if (!race.tag() && !listed) return;
+    if (!race.tag() && (index<0 || index>=int(game.city->courses.size()))) return;
     const Course* course=race.tag() ? nullptr : &game.city->courses[index];
 
     const float fade=smooth(race.ready()-.5f,race.ready(),race.elapsed)*(race.finished() ? 1-smooth(0,.33f,race.over) : 1.f);

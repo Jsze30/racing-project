@@ -46,10 +46,11 @@ To [fly a plane](../../README.md#flying), start at Hangar 3 and supply the menu 
 This example selects the F-22 Raptor and starts it on the pad outside the hangar.
 
 ```text
--NightDrive=garage -NightGarage=7 -NightFPS=30 -NightTime=14:30 -NightFixed=1 -NightWeather=Clear -NightWeatherFixed=1 -NightTraffic=0 -NightKeys=3.G,12.One,23.SpaceBar -NightFrames=19,31 -NightTake=hangar
+-NightDrive=garage -NightGarage=7 -NightFPS=30 -NightTime=14:30 -NightFixed=1 -NightWeather=Clear -NightWeatherFixed=1 -NightTraffic=0 -NightKeys=3.G,8.F,12.One,23.SpaceBar -NightFrames=19,31 -NightTake=hangar
 ```
 
-On the hangar pad, `G` opens **Planes**, `One` selects the plane and `SpaceBar` confirms **Fly**.
+On the hangar pad, `G` opens the garage on your current vehicle.
+Press `F` for **Planes**, `One` to select the plane and `SpaceBar` to confirm **Fly**.
 After the confirm tap ends, add a longer `SpaceBar` press to `-NightKeys` to accelerate straight ahead.
 Add later frames to `-NightFrames` to find the takeoff prompt.
 At that frame, start holding `W` and keep `SpaceBar` down through liftoff.
@@ -86,6 +87,8 @@ The analog samples enter the simulation after device processing, so this check c
 | --- | --- |
 | `-NightVehicle=Kestrel` | Use the vehicle name or its slot in the full garage, from 1 through 56. For example, `-NightVehicle=23` selects the Chiron Super Sport. |
 | `-NightCamera=chase` | Start in chase, cockpit or nose view. |
+| `-NightPlane=0,1` | Start in free flight at the launch point of the second course for the first aircraft. Both indices start at zero. |
+| `-NightBoat=5,-385,86,16` | Start in the sixth boat at a water position in metres with a heading in degrees. |
 | `-NightHUD=0` | Hide instruments, or use 1 to show them. |
 | `-NightTime=18:30` | Set the starting local time in `HH:MM` format, from `00:00` through `23:59`, with two ASCII digits per field. |
 | `-NightFixed=1` | Hold local time constant, or use `0` to let it advance while driving. |
@@ -181,7 +184,7 @@ Refresh footage only when requested.
 The Mac button follows the latest release independently of the videos.
 Build the Development app first and install FFmpeg with `libx264` and `ffprobe`.
 Run `./Tools/Build/reel.sh` from the project root.
-It stages eight shots without the HUD or audio under `Saved/Gameplay/` for review and leaves `Site/` untouched.
+It stages twelve shots of cars, motorcycles, planes and boats without the HUD or audio under `Saved/Gameplay/` for review and leaves `Site/` untouched.
 Both cuts run at 60 frames per second, with one continuous clock across the cuts.
 Desktop uses 1920 by 1080 and portrait uses 960 by 1080.
 Each shot has a separate portrait recording.

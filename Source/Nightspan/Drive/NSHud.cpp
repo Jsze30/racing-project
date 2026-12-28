@@ -23,6 +23,30 @@ void Canvas::line(V2 a, V2 b, float thickness, RGB color, float alpha) {
     items.push_back({Glyph::Line, a, b, {}, color, sat(alpha), thickness, {}});
 }
 
+// Each point represents the same change in engine output. The graduation
+// marks and the moving index follow the normal of the dial at that point.
+void Canvas::sweep(std::span<const V2> path,float power,RGB color,int divisions) {
+    const int count=int(path.size())-1;
+    if (count<1 || divisions<1) return;
+    const float tip=sat(power)*count;
+    for (int i=0;i<count;++i) {
+        const V2 a=path[i],b=path[i+1];
+        if (tip<i+1) line(a,b,5,Silver,.25f);
+        if (tip>i) line(a,lerp(a,b,sat(tip-i)),5,color);
+    }
+    const auto mark=[&](float pos,float from,float to,float stroke,RGB ink,float alpha) {
+        const int i=std::min(int(pos),count-1);
+        const V2 at=lerp(path[i],path[i+1],pos-i),out=-right(unit(path[i+1]-path[i]));
+        line(at+from*out,at+to*out,stroke,ink,alpha);
+    };
+    for (int i=0;i<=divisions;++i) {
+        const float pos=float(i*count)/divisions;
+        const bool major=i%5==0;
+        mark(pos,5,major ? 10.f : 8.f,major ? 1.8f : 1.2f,Silver,pos<=tip ? .95f : .60f);
+    }
+    mark(tip,-5,5,3,Paper,1);
+}
+
 void Canvas::rect(V2 topLeft, V2 extent, RGB color, float alpha, float radius) {
     if (extent.x <= 0 || extent.y <= 0 || alpha <= 0) return;
     items.push_back({Glyph::Rect, topLeft, extent, {}, color, sat(alpha), radius, {}});
@@ -1421,7 +1445,7 @@ void drive(Canvas& c, const Game& game) {
     }
     if (game.pilot.active && game.screen==Screen::Drive) flightHud(c,game);
     if (game.skipper.active && game.screen==Screen::Drive) boatHud(c,game);
-    const bool event = game.race.active || (!craft && game.screen==Screen::Drive && (game.nearbyRace()>=0 || game.nearbyGarage()>=0));
+    const bool event = game.race.active || (game.screen==Screen::Drive && (game.nearbyRace()>=0 || (!craft && game.nearbyGarage()>=0)));
     if (game.race.active && game.race.craft) craftRaceHud(c,game);
     else if (event) raceHud(c,game);
     const auto music = musicPlace(c,game);
@@ -1997,7 +2021,7 @@ void pauseMenu(Canvas& c, const Game& game) {
         {"Taxi / back up",flightKey(pad ? gas+" / "+brake : key(Action::Nitro)+" / "+key(Action::Handbrake),"Left stick up / "+flightRadioBrake(game),"Gas / Brake")},
         {"Takeoff / thrust",flightKey("Hold "+gas,"Left stick up / down","Nose up / Gas")},
         {drone ? "Flip / barrel roll" : "Afterburner",drone ?
-            flightKey(pad ? padKey("Gamepad_FaceButton_Bottom")+" + left stick" : "V + S / W / A / D",
+            flightKey(pad ? padKey("Gamepad_FaceButton_Bottom")+" + left stick" : "V + W / S / A / D",
                       game.transmitter.automatic ? "SD + right stick" : "Nitro + right stick","V + direction on keyboard") :
             flightKey(pad ? "Hold "+padKey("Gamepad_FaceButton_Bottom") : "Hold V",game.transmitter.automatic ? "SD" : "Nitro switch","V on keyboard")},
         {rotor ? "Rise / descend" : "Airbrake",rotor ? flightKey(gas+" / "+brake,"Left stick up / down","Gas / Brake") :
@@ -2006,8 +2030,9 @@ void pauseMenu(Canvas& c, const Game& game) {
                          pad ? padKey(Keys::FireButton) : std::string(Keys::FireKey))},
         {rotor ? "Roll" : "Steer / roll",flightKey(pad ? "Left stick left / right" : key(Action::Left)+" / "+key(Action::Right),
                                   "Right stick left / right","Tilt or slide")},
-        {"Pitch up / down",flightKey(pad ? "Left stick back / forward" : key(Action::Nitro)+" / "+key(Action::Handbrake),
-                                     "Right stick back / forward","Nose up / Nose down")},
+        {rotor ? "Forward / back" : "Pitch up / down",
+            flightKey(pad ? (rotor ? "Left stick forward / back" : "Left stick back / forward") : key(Action::Nitro)+" / "+key(Action::Handbrake),
+                      rotor ? "Right stick forward / back" : "Right stick back / forward",rotor ? "Nose down / Nose up" : "Nose up / Nose down")},
         {"Yaw",flightKey(pad ? padKey("Gamepad_LeftShoulder")+" / "+padKey("Gamepad_RightShoulder") : "Q / E",
                          "Left stick left / right","Q / E on keyboard")},
         {"Camera",phone ? "View" : key(Action::Camera)},{"Look around",pad ? "Right stick" : "Mouse"},
@@ -2261,7 +2286,7 @@ Chart atlasChart(Canvas& c,const Game& game,V2 origin,V2 size) {
     };
     for (const Road& road : game.city->roads)
         for (V3 point : road.path) include(point.xy());
-    const float overview = std::min((size.x-60)/std::max(1.f,hi.x-lo.x),(size.y-64)/std::max(1.f,hi.y-lo.y));
+    const float overview = std::min((size.x-46)/std::max(1.f,hi.x-lo.x),(size.y-48)/std::max(1.f,hi.y-lo.y));
     c.mapCenter = game.mapMoved ? game.mapCenter : (hi+lo)*.5f;
     c.mapZoom = game.mapZoom;
     c.mapOrigin = origin;
@@ -2664,8 +2689,9 @@ std::string_view atlasNames(Canvas& c, const Chart& map, const Game& game, const
             }
         }
         placed.emplace_back(center,half);
-        // Pin mode leaves pavement clickable between events. Areas restores district buttons.
-        const bool selectable = !game.movingPin() && index>=0;
+        // District names are clickable on the overview. Leave the pavement
+        // underneath them available for precise pins at street scale.
+        const bool selectable = index>=0 && (!game.movingPin() || game.mapZoom<=1);
         if (selectable) c.buttons.push_back({center-half,half*2,Action::Select,index});
         const bool hover = selectable && (index==hoveredMarker || c.buttons.back().contains(c.pointer));
         const bool friendly = index<0 && selected && focus->action==Action::MapFriend;
@@ -2727,14 +2753,15 @@ std::string_view atlasNames(Canvas& c, const Chart& map, const Game& game, const
     return fallback;
 }
 
-std::string_view atlasMap(Canvas& c,const Game& game,const Chart& map,const Route* route,const StorySite* story,bool freePin) {
-    c.rect(map.origin-V2{8,8},map.size+V2{16,16},0x809fb8,.29f,16);
-    c.rect(map.origin-V2{7,7},map.size+V2{14,14},0x081521,.95f,15);
-    harbor(c,map,*game.city);
-    airfield(c,map);
-    raceway(c,map);
-    waterfront(c,map);
-    blocks(c,map,*game.city,false);
+std::string_view atlasMap(Canvas& c,const Game& game,const Chart& map,V2 extent,const Route* route,const StorySite* story,bool freePin) {
+    // The shoreline continues under the controls. Roads, labels and every
+    // hit target use only the unobstructed part of the same projection.
+    const Chart terrain{map.origin,extent,map.center+(extent-map.size)/(2.f*map.east.x),map.east};
+    harbor(c,terrain,*game.city);
+    airfield(c,terrain);
+    raceway(c,terrain);
+    waterfront(c,terrain);
+    blocks(c,terrain,*game.city,false);
     const auto streetStart = c.items.size();
     streets(c,map,*game.city,false);
     startLine(c,map);
@@ -2764,9 +2791,10 @@ std::string_view atlasMap(Canvas& c,const Game& game,const Chart& map,const Rout
         const auto& district = destinations()[i];
         const V2 at = map.project(district.p.xy());
         if (!map.contains(at,10)) continue;
-        if (!game.movingPin()) c.buttons.push_back({at-V2{13,13},{26,26},Action::Select,i});
+        const bool selectable=!game.movingPin() || game.mapZoom<=1;
+        if (selectable) c.buttons.push_back({at-V2{13,13},{26,26},Action::Select,i});
         if (&district == stop) continue;
-        if (!game.movingPin() && c.buttons.back().contains(c.pointer)) c.rect(at-V2{11,11},{22,22},Cyan,.38f,11);
+        if (selectable && c.buttons.back().contains(c.pointer)) c.rect(at-V2{11,11},{22,22},Cyan,.38f,11);
         marker(c,at,false);
     }
 
@@ -2835,9 +2863,10 @@ std::string_view atlasMap(Canvas& c,const Game& game,const Chart& map,const Rout
 }
 
 void atlas(Canvas& c,const Game& game,bool stacked) {
-    const V2 area{std::min(c.width*.934f,1512.f),std::min(c.height*.916f,stacked ? 1096.f : 788.f)};
+    const V2 area{std::min(c.width-28,1690.f),std::min(c.height-24,stacked ? 1270.f : 900.f)};
     const V2 p = (V2{c.width,c.height}-area)*.5f;
-    c.glass(p-V2{17,17},area+V2{34,34},24,.68f);
+    c.glass(p,area,20,.74f);
+    c.rect(p+V2{1,1},area-V2{2,2},0x081521,.94f,19);
     const auto* stop = game.mapGoal();
     const int mate = game.mapFriend();
     const int garage = game.mapGarage();
@@ -2856,28 +2885,27 @@ void atlas(Canvas& c,const Game& game,bool stacked) {
             break;
         }
     }
-    const int districts=int(destinations().size()), rows=districts+2+int(quick);
-    // Leave the map intact in portrait, and room for three decks and Switch level below a landscape list.
-    const float listHeight=33.f*(districts+2);
-    constexpr float belowList=15+155+28;
-    const float pitch=(quick && !stacked ? std::min(listHeight,area.y-109-belowList) : listHeight)/rows;
-    const float width = stacked ? 265 : 286;
-    const float gap = width+28;
-    const V2 top=p+V2{0,stacked ? area.y-pitch*rows : 109};
-    const V2 list=top+V2{0,quick ? pitch : 0};
-    const V2 rowSize{width,pitch-3};
-    const V2 notes = top+(stacked ? V2{gap,0} : V2{0,15+pitch*rows});
-    const float notesWidth = stacked ? area.x-gap : width;
-    const V2 origin = p+(stacked ? V2{8,58} : V2{gap,8});
-    const V2 size = area-(stacked ? V2{16,136+pitch*rows} : V2{gap+8,69});
-    const Chart map = atlasChart(c,game,origin,size);
     const auto* active = game.nav.goal();
+    const int districts=int(destinations().size()), rows=districts+1+int(quick)+int(active!=nullptr);
+    const float width=stacked ? 242.f : clamp(area.x*.20f,238.f,258.f);
+    const V2 panel=stacked ? V2{area.x-28,376} : V2{width+32,area.y-28};
+    const V2 corner=p+area-panel-V2{14,14}, title=corner+V2{16,14};
+    const V2 top=title+V2{0,48};
+    const float pitch=(panel.y-(stacked ? 76.f : 302.f))/rows;
+    const V2 list=top+V2{0,quick ? pitch : 0},rowSize{width,pitch-2};
+    const V2 notes=stacked ? top+V2{width+24,0} : top+V2{0,pitch*rows+17};
+    const float notesWidth=stacked ? panel.x-width-56 : width;
+    const V2 origin=p+V2{7,7},extent=area-V2{14,14};
+    const V2 size=extent-(stacked ? V2{0,panel.y+68} : V2{panel.x+17,52});
+    const Chart map=atlasChart(c,game,origin,size);
     const bool chosen = game.mapRouteSelected();
-    const auto fallback = atlasMap(c,game,map,active ? (chosen ? route : &game.nav.route) : nullptr,story,game.movingPin() && !event);
+    const auto fallback=atlasMap(c,game,map,extent,active ? (chosen ? route : &game.nav.route) : nullptr,story,game.movingPin() && !event);
 
     const bool pad = game.gamepad;
+    const bool pin = !game.onList();
     const float keyHeight = stacked ? 18.f : 14.f;
-    const V2 bar = origin+V2{-8,size.y+22};
+    const V2 bar=origin+V2{8,size.y+7};
+    c.rect(origin+V2{0,size.y},{size.x,52},0x0b1926,.92f,10);
     auto square = [&](float x,Action action,std::string_view text,float w) {
         c.button(bar+V2{x,0},{w,38},action);
         c.text(bar+V2{x+w*.5f,text.size()==1 ? 7.f : 10.f},text,text.size()==1 ? 21.f : 17.f,Paper,Align::Center);
@@ -2885,36 +2913,44 @@ void atlas(Canvas& c,const Game& game,bool stacked) {
     square(0,Action::ZoomOut,"-",38);
     square(44,Action::ZoomIn,"+",38);
     square(88,Action::Fit,"Fit",53);
-    const float available = size.x+16-141-110;
+    const float available = size.x-16-141-110;
     const auto zoom = pairOf(game,Action::ZoomOut,Action::ZoomIn)+"  Zoom";
-    std::string help = pad ? "Stick  Move pin     "+zoom+"     "+std::string(game.key(Action::Pin))+"  Center" :
-                             "Drag  Pan     Scroll  Zoom     Click  Pin";
+    const std::string move=pin ? (pad ? "Stick" : directions(game))+"  Move pin" :
+        (pad ? "D-pad" : pairOf(game,Action::Prev,Action::Next))+"  Select";
+    std::string help=move+(pad ? "     "+zoom+"     "+std::string(game.key(Action::Pin))+"  Center" :
+                                "     Drag  Pan     Scroll  Zoom     Click  Pin");
     const float hint = stacked ? 18.f : 16.f;
-    if (available < textWidth(help,hint)+22)
-        help = pad ? "Stick  Pin     "+zoom : "Drag  Pan     Click  Pin";
+    if (available < textWidth(help,hint)+22) help=move+(pad ? "     "+zoom : "     Scroll  Zoom");
     if (!fallback.empty()) help = fallback;
     const float hintSize = std::min(hint,(available-12)/textWidth(help,1));
     c.text(bar+V2{141+available*.5f,19-hintSize*.54f},help,hintSize,fallback.empty() ? Silver : Amber,Align::Center);
-    menuAction(c,bar+V2{size.x+16-110,0},{110,38},Action::Back,"Close",game.key(Action::Back),keyHeight);
-    menuTitle(c,p,game.screen == Screen::Routes ? "Routes" : "City atlas");
-    if (event && mate<0) c.note = stop->name; // Only what belongs to the city.
+    menuAction(c,bar+V2{size.x-16-110,0},{110,38},Action::Back,"Close",game.key(Action::Back),keyHeight);
+    c.rect(corner,panel,pin ? Silver : Cyan,pin ? .19f : .80f,16);
+    c.rect(corner+V2{1,1},panel-V2{2,2},0x101e2c,.97f,15);
+    menuTitle(c,title,game.screen == Screen::Routes ? "Routes" : "City atlas",30);
+    const std::string control=pin ? std::string(game.key(Action::Areas))+"  Presets" :
+                                  (pad ? "Left" : std::string(game.key(Action::Left)))+"  Map";
+    const float shortcut=std::min(16.f,(panel.x-164)/textWidth(control,1,Typeface::Emphasis));
+    c.text(title+V2{panel.x-32,16-shortcut*.54f},control,shortcut,Cyan,Align::Right,1,Typeface::Emphasis);
+    c.line(title+V2{0,38},title+V2{panel.x-32,38},1,Paper,.15f);
+    if (event && mate<0 && stop) c.note = stop->name; // Only what belongs to the city.
     c.offer(Action::Adjust,-1,"Map");
-    c.text(p+V2{stacked ? area.x : width,12},"Port Sable",16,Silver,Align::Right,1,Typeface::Emphasis);
     if (quick) quickTPRow(c,game,top,rowSize,targets);
     for (int i=0; i<districts; ++i) {
         const bool selected = i==game.selection;
         const auto name = destinations()[i].name;
         const auto distance = selected && route && !route->line.empty() ? distanceLabel(route->distance) : "";
-        menuRow(c,list+V2{0,float(i)*pitch},rowSize,name,selected,distance,game.nav.destination==i,i);
+        menuRow(c,list+V2{0,float(i)*pitch},rowSize,name,!pin && selected,distance,game.nav.destination==i,i);
         c.buttons.back().label.clear(); // A phone moves the map itself.
     }
-    menuRow(c,list+V2{0,float(districts)*pitch},rowSize,"Garage",garage>=0,{},false,-1,Action::Garage,game.key(Action::Garage));
+    menuRow(c,list+V2{0,float(districts)*pitch},rowSize,"Garage",!pin && garage>=0,{},false,-1,Action::Garage,game.key(Action::Garage));
     if (active)
         menuRow(c,list+V2{0,float(districts+1)*pitch},rowSize,"Clear route",game.selection==districts,{},false,districts,
                 Action::ClearRoute,game.key(Action::ClearRoute));
+    if (!stacked) c.line(notes-V2{0,10},notes+V2{notesWidth,-10},1,Paper,.15f);
     if (story) {
         c.text(notes,story->name,21,SeaGlass,Align::Left,1,Typeface::Emphasis);
-        paragraph(c,notes+V2{0,29},story->story,notesWidth,15);
+        paragraph(c,notes+V2{0,29},story->story,notesWidth,stacked ? 16.f : 14.5f);
     } else if (stop) {
         const auto district = zoneName(zoneAt(stop->p.xy()));
         const bool levels = !event && game.movingPin() && game.mapLevels.size()>1;
@@ -2961,14 +2997,7 @@ void atlas(Canvas& c,const Game& game,bool stacked) {
             c.text(notes+V2{notesWidth,levels ? 0.f : 30.f},distanceLabel(len(stop->p.xy()-game.player.p.xy())),17,Amber,Align::Right);
         }
     }
-    const V2 buttons = stacked ? V2{notes.x,p.y+area.y-39} : p+V2{0,58};
-    const V2 hints{notes.x,stacked ? buttons.y-32 : p.y+area.y-20};
-    const bool pin = !game.onList();
-    const std::string move = (pad ? "D-pad" : pin ? directions(game) : pairOf(game,Action::Prev,Action::Next))+(pin ? "  Move pin" : quick ? "  Move" : "  District");
-    const std::string control = pin ? std::string(game.key(Action::Areas))+"  Areas" : (pad ? "Right" : std::string(game.key(Action::Right)))+"  Map";
-    const float shortcut = stacked ? 19.f : 15.f;
-    c.text(hints,move,shortcut,pin ? SeaGlass : Silver);
-    c.text(hints+V2{notesWidth,0},control,shortcut,pin ? Silver : SeaGlass,Align::Right);
+    const V2 buttons{notes.x,corner.y+panel.y-55};
     if (quick && game.selection==QuickTPRow) {
         menuAction(c,buttons,{notesWidth,39},Action::Teleport,std::popcount(targets)>1 ? "Choose friend" : "Teleport",
                    game.key(Action::Teleport),keyHeight,targets!=0);
@@ -2976,9 +3005,9 @@ void atlas(Canvas& c,const Game& game,bool stacked) {
         return;
     }
     if (!stop) return;
-    const float split = notesWidth*(event ? .47f : .53f);
+    const float split = notesWidth*(travel ? .47f : .53f);
     menuAction(c,buttons,{split,39},Action::Teleport,
-               chase ? "Chase" : course>=0 ? "Race" : travel ? "Travel" : "Teleport",game.key(Action::Teleport),keyHeight,blocked.empty());
+               travel ? "Travel" : "Teleport",game.key(Action::Teleport),keyHeight,blocked.empty());
     menuAction(c,buttons+V2{split+7,0},{notesWidth-split-7,39},Action::SetRoute,
                chosen ? "Clear route" : event ? "Directions" : "Set pin",game.key(Action::SetRoute),keyHeight);
 }

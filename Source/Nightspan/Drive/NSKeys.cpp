@@ -280,7 +280,7 @@ std::string_view Game::key(Action command,int where) const {
 
 int Game::place() const {
     if (screen==Screen::Garage) return Keys::Garage;
-    if (inMap()) return movingPin() ? Keys::Pin : Keys::Map;
+    if (inMap()) return onList() ? Keys::Map : Keys::Pin;
     return screen==Screen::Time ? Keys::Clock : screen==Screen::Photo ? Keys::Photo : paused() ? Keys::Menu : Keys::Road;
 }
 

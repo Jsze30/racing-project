@@ -106,8 +106,8 @@ V3 Game::craftTarget() const {
     return c.route.line[race.finished() ? int(c.checkpoints.size()) : 1+race.player.next%int(c.checkpoints.size())];
 }
 
-void Game::positionCraft(int index,bool fresh) {
-    const Course& c=*race.craft;
+void Game::positionCraft(int course,int index,bool fresh) {
+    const Course& c=craftCourses()[course];
     const V3 p=c.route.line[index];
     const V2 forward=unit((c.route.line[index+1]-p).xy());
     const float yaw=heading(forward);
@@ -119,7 +119,7 @@ void Game::positionCraft(int index,bool fresh) {
         pilot.active=true;
         pilot.grounded=false;
         pilot.aloft=21;
-        if (!fresh) pilot.nitro=charge;
+        if (!fresh || !race.active) pilot.nitro=charge;
         auto& f=pilot.plane;
         f.craft=craft;
         f.livery=livery;
@@ -132,7 +132,10 @@ void Game::positionCraft(int index,bool fresh) {
         const float pace=c.pace[index];
         f.speed=rotor ? std::min(.20f*type.top,.60f*pace) :
             std::max(1.48f*type.rotate,std::min(.42f*type.top,.85f*pace));
-        if (fresh && race.tag()) {
+        if (!race.active) {
+            pilot.startPad=course;
+            if (rotor) f.speed=0;
+        } else if (fresh && race.tag()) {
             // Approach in the next lane, with the runner already visible.
             // A burst straight ahead should need at least one correction.
             const float span=type.halfSpan*(rotor && !skyport::drone(craft) ? .46f : 1.1f);
@@ -150,7 +153,7 @@ void Game::positionCraft(int index,bool fresh) {
     } else {
         const auto& old=skipper.boat;
         Boat boat{.vessel=old.vessel,.livery=old.livery,.p={p.xy(),sea.at(p.xy()).z},.yaw=yaw};
-        if (!fresh) boat.nitro=old.nitro;
+        if (!fresh || !race.active) boat.nitro=old.nitro;
         skipper={};
         skipper.active=true;
         skipper.boat=boat;
@@ -183,7 +186,7 @@ void Game::startCraftRace(bool intro) {
     selection=0;
     moments={};
     accumulator=noticeTime=0;
-    positionCraft(0,true);
+    positionCraft(race.course,0,true);
     lineUpCraftRivals();
 }
 
@@ -214,7 +217,7 @@ void Game::recoverCraft() {
     }
     race.missedTime=0;
     race.offCourse=false;
-    positionCraft(index,false);
+    positionCraft(race.course,index,false);
     needResetRelease=true;
 }
 

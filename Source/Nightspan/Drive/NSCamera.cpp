@@ -1397,7 +1397,7 @@ void followRotorcraft(Rig& rig, const Airfield::Flight& plane, const City& city,
     const float roll = bank * .11f * std::cos(pan);
     Frame sight = pose({}, rig.lag.x + pan, clamp(gaze, -radians(76), radians(72)), roll).compose(pose({}, 0, -offset));
     const float steep = smooth(.3f, .8f, std::abs(dot(sight.x, body.z)));
-    const float distance = radius * ((drone ? 3.05f : 2.85f) + .16f * rig.rush + .6f * steep);
+    const float distance = radius * ((drone ? 3.60f : 3.35f) + .16f * rig.rush + .6f * steep);
     flightBoom(rig, plane, city, sight, body.point(rotorCenter(size)), distance, begin, dt);
     // A wall can push the lens through the tail. Leave a little room on
     // release so the aircraft doesn't flicker at the edge of the obstruction.

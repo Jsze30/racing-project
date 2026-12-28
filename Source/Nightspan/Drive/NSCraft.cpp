@@ -65,7 +65,11 @@ void Game::locateCraft() {
         player.roll=body.roll;
         player.velocity=body.velocity;
     };
-    if (pilot.active) follow(pilot.plane); else follow(skipper.boat);
+    if (pilot.active) {
+        follow(pilot.plane);
+        // The plane holds its launch trim, but the player is stationary until release.
+        if (pilot.startPad>=0) player.velocity={};
+    } else follow(skipper.boat);
 }
 
 void Game::cutToCraft() {
