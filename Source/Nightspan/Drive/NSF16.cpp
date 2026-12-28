@@ -490,6 +490,6 @@ void f16(Aircraft& plane,Mat paint,int livery,int detail) {
 }
 
 constinit const Fittings F16Fit{{4,0,1.02f},{{{-5.10f,0,1.80f}}},.49f,{-.49f,4.94f,1.82f},{-4.7f,0,2.7f},
-    {4.92f,0,2.65f},{0,.53f,1.27f},.23f,.34f,.49f,0x788795,0xff8d43,f16};
+    {4.92f,0,2.65f},{0,.53f,1.27f},.23f,.34f,.49f,0x788795,0xff8d43,f16,{1.67f,2.49f,1.82f}};
 
 } // namespace night

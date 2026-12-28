@@ -336,7 +336,8 @@ constinit const Fittings HerculesFit{
     .lamp={9.8f,0,1.1f},.jets={{}},.nozzle=0,
     .tip={1.1f,20.32f,5.18f},.tail={-16.68f,0,4.66f},
     .eye={10.2f,.0f,3.62f},.main={0,2.17f,1.7f},.noseRadius=.49f,.mainRadius=.71f,.halfWidth=0,
-    .paint=0x5c665d,.burner=0,.draw=hercules,.nose={9.65f,0,1.42f},
+    .paint=0x5c665d,.burner=0,.draw=hercules,.muzzle={2.99f,14.24f,4.99f},
+    .nose={9.65f,0,1.42f},
     .props={{{{4.42f,5.08f,4.02f},2.055f,.48f,4},{{4.42f,10.24f,4.22f},2.055f,.48f,4}}},.coats={0xe2571f,0x2b1d3a,0xe0932a,0x1d5a58},.crew=false,
 };
 

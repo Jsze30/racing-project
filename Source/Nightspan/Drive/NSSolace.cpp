@@ -337,7 +337,8 @@ constinit const Fittings SolaceFit{
     .lamp={11.55f,0,1.75f},.jets={{{Engine.x-Length+Shift,Engine.y,Engine.z}}},.nozzle=.50f,
     .tip={-3.12f,8.4f,2.715f},.tail={-8.3f,0,6.f},
     .eye={10.33f,0,3.72f},.main={0,2.43f,2.42f},.noseRadius=.27f,.mainRadius=.36f,.halfWidth=.50f,
-    .paint=0xe9e7e2,.burner=0,.draw=solace,.nose={11.5f,0,2.38f},
+    .paint=0xe9e7e2,.burner=0,.draw=solace,.muzzle={.32f,5.05f,2.57f},
+    .nose={11.5f,0,2.38f},
     .coats={0x18202e,0xe6dccb,0xeef0ee,0xb9c0c5},.crew=false,
 };
 

@@ -1122,7 +1122,7 @@ class StreamedScene final : public Scene {
         return made;
     }
 
-    void updatePlanes(const Game& game, V3 eye, const Airfield::Flight& player, std::optional<View> planeView) {
+    void updatePlanes(const Game& game, V3 eye, const Airfield::Flight& player, std::optional<View> planeView,float daylight) {
         const std::size_t flights=game.airfield.flights.size();
         planes.resize(flights+Blimps);
         planesReady=true;
@@ -1194,9 +1194,13 @@ class StreamedScene final : public Scene {
                 }
                 if (local || company) for (const auto& fan : plane.fans)
                     rotor({motion.mesh,frame.compose(ductFrame(fan,flight->tilt))},fan.radius,std::copysign(1.f,fan.hub.y)*flight->spin);
+                const bool rotating=flight && skyport::rotorcraft(flight->craft) && !inside && flight->power>.08f && range<230.f;
+                const V3 light=rotating ? airLight(*city,frame.origin,daylight) : V3{};
                 for (const auto& prop : plane.props) {
-                    plane.parts[part]->SetVisibility(!prop.blades || propPower(*flight)<.2f); // Then a blurred disc takes over, see drawPlaneWake.
-                    upload->place(plane.parts[part++],frame.compose(propFrame(prop,flight->spin)));
+                    plane.parts[part]->SetVisibility(!prop.blurAtSpeed || propPower(*flight)<.2f);
+                    const Frame hub=frame.compose(propFrame(prop,flight->spin));
+                    upload->place(plane.parts[part++],hub);
+                    if (rotating && range<prop.radius*130) rotorBlur({motion.mesh,hub},prop,flight->power,light);
                 }
             };
             if (local) {
@@ -1205,7 +1209,7 @@ class StreamedScene final : public Scene {
                 if (!matches || planeView!=View::Chase) {
                     const bool inside=matches && planeView==View::Cockpit;
                     for (std::size_t i=0;i<plane.parts.size();++i) plane.parts[i]->SetVisibility(inside && i==cockpit);
-                    if (matches) flightLights(motion.mesh,motion.lights,*flight,frame,eye,game.seconds,false);
+                    if (matches) flightLights(motion.mesh,motion.lights,*city,*flight,frame,eye,game.seconds,false);
                     if (instruments) instruments->SetVisibility(inside);
                     if (inside) {
                         upload->place(plane.parts[cockpit],frame);
@@ -1216,7 +1220,7 @@ class StreamedScene final : public Scene {
                         planeInstruments(readouts,*flight,game.pilot);
                         upload->set(instruments,readouts);
                         upload->place(instruments,frame);
-                        placeMovable(1+plane.legs.size(),true);
+                        if (!skyport::rotorcraft(flight->craft)) placeMovable(1+plane.legs.size(),true);
                     }
                     return;
                 }
@@ -1234,7 +1238,7 @@ class StreamedScene final : public Scene {
                 upload->place(plane.parts[part++],frame.compose(legFrame(leg,flight->stow)));
             }
             placeMovable(part,false);
-            if (flight) flightLights(motion.mesh,motion.lights,*flight,frame,eye,game.seconds);
+            if (flight) flightLights(motion.mesh,motion.lights,*city,*flight,frame,eye,game.seconds);
             else blimpLights(motion.mesh,frame,eye,game.seconds);
         };
         if (planeView && !game.pilot.wrecked(*city)) draw(playerPlane,&player,0);
@@ -1242,7 +1246,7 @@ class StreamedScene final : public Scene {
         lastPlaneView=planeView;
         for (std::size_t i=0;i<friendPlanes.size();++i) {
             const auto& rival=game.race.rivals[i];
-            if (i<visibleOpponents && rival.out()==Mode::Plane) {
+            if (i<visibleOpponents && rival.out()==Mode::Plane && !rival.pilot.wrecked(*city)) {
                 const auto shown=rival.pilot.shown(sat(float(game.accumulator/FixedDt)));
                 draw(friendPlanes[i],&shown,0,true);
             } else for (auto* part : friendPlanes[i].parts) part->SetVisibility(false);
@@ -1655,13 +1659,14 @@ class StreamedScene final : public Scene {
                 crashDebris({motion.mesh},*city,kind,shown.damage,shown.body(),shown.velocity,paintColor(shown.model,rival.finish),eye,game.seconds,detail==0,daylight);
             }
         updateCrowd(game,car,traffic,eye,sampleTime,float(std::clamp(sampleTime-lastTime,0.,.1)));
-        updatePlanes(game,eye.origin,player,planeView);
+        updatePlanes(game,eye.origin,player,planeView,daylight);
         updateBoats(game,eye,daylight);
         bay::bayMotion(motion.mesh,game.sea,game.skipper.boat,car.p,game.seconds,detail);
         game.sea.draw(motion.mesh,*city,eye,game.frozen() ? 0. : game.accumulator-FixedDt,detail,daylight,
                       unit(game.sunward())*(smooth(-.02f,.15f,game.solarHeight())*(1-smooth(.42f,.96f,game.weather.cloud))));
         raceGeometry(motion.mesh,game,eye.origin);
         garageDoors(motion.mesh,game,eye.origin);
+        if (game.screen!=Screen::Garage) game.drawGunfire(motion,eye,detail,daylight);
         if (!away) game.drawTireMarks(motion.mesh,detail);
         else if (showPlane && planeView!=View::Nose && game.screen!=Screen::Garage) game.drawPlaneWake(motion,game.pilot,eye,detail,daylight);
         for (std::size_t i=0;i<friendPlanes.size() && i<visibleOpponents;++i)

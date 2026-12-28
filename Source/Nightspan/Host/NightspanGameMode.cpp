@@ -257,7 +257,11 @@ Controls readControls(APlayerController& pc, V2 look, const Game& game, const Ke
         input.rudder=float(held(EKeys::E) || held(EKeys::Gamepad_RightShoulder))-
                      float(held(EKeys::Q) || held(EKeys::Gamepad_LeftShoulder));
         input.nitro=held(EKeys::V) || held(EKeys::Gamepad_FaceButton_Bottom); // The afterburner.
-        if (game.pilot.taxiing()) {
+        input.fire=held(EKeys::LeftMouseButton) || held(EKeys::X) || held(EKeys::Gamepad_FaceButton_Right);
+        if (skyport::rotorcraft(game.pilot.plane.craft)) {
+            input.throttle=forward ? 1.f : power;
+            input.nitro=false;
+        } else if (game.pilot.taxiing()) {
             // On the ground a plane drives like a car, until Space or the button calls for takeoff power.
             input.takeoff=forward || input.nitro;
             input.pitch=pull || push ? 0.f : pitch;
@@ -312,7 +316,8 @@ void buttons(APlayerController& pc, Game& game, const KeyMap& map, const Canvas&
         menuStep(game,action);
         return true;
     };
-    if (pressed(Action::Back) || pressed(Action::Pause)) {
+    const bool flying=game.screen==Screen::Drive && game.pilot.active;
+    if ((!flying && pressed(Action::Back)) || pressed(Action::Pause)) {
         game.action(Action::Back);
         return;
     }
@@ -384,7 +389,7 @@ void buttons(APlayerController& pc, Game& game, const KeyMap& map, const Canvas&
         else game.action(pick);
     }
     if (game.screen == Screen::Garage &&
-        (press(Action::Cars) || press(Action::Bikes) || press(Action::Craft) || press(Action::NextType) ||
+        (press(Action::Cars) || press(Action::Bikes) || press(Action::Craft) || press(Action::Drones) || press(Action::Helicopters) || press(Action::NextType) ||
          press(Action::PrevClass) || press(Action::NextClass))) return;
     press(Action::Repair);
     if (game.paused()) {
@@ -765,7 +770,7 @@ struct FNightspanRuntime {
         for (const auto& bound : keyMap.all)
             if ((bound.places&Keys::Road) && KeyMap::held(bound.action) && pc.IsInputKeyDown(bound.key))
                 menuKeys.AddUnique(bound.key);
-        for (const FKey& key : {EKeys::Gamepad_LeftShoulder,EKeys::Gamepad_RightShoulder})
+        for (const FKey& key : {EKeys::Gamepad_LeftShoulder,EKeys::Gamepad_RightShoulder,EKeys::Gamepad_FaceButton_Right,EKeys::X,EKeys::LeftMouseButton})
             if (pc.IsInputKeyDown(key)) menuKeys.AddUnique(key);
         for (const FKey& key : {EKeys::Gamepad_LeftX,EKeys::Gamepad_LeftY,EKeys::Gamepad_LeftTriggerAxis,EKeys::Gamepad_RightTriggerAxis})
             if (axisHeld(pc,key)) menuKeys.AddUnique(key);
@@ -834,7 +839,8 @@ struct FNightspanRuntime {
             (event.Event != IE_Pressed && event.Event != IE_Released)) return;
         const FKey& k = event.Key;
         // A quick tap on either rudder, the afterburner or a boat's trim can fit between two frames.
-        const bool flightButton=game.pilot.active && (k==EKeys::Q || k==EKeys::E || k==EKeys::V || k==EKeys::Gamepad_FaceButton_Bottom ||
+        const bool flightButton=game.pilot.active && (k==EKeys::Q || k==EKeys::E || k==EKeys::V || k==EKeys::X ||
+                                k==EKeys::LeftMouseButton || k==EKeys::Gamepad_FaceButton_Right || k==EKeys::Gamepad_FaceButton_Bottom ||
                                 k==EKeys::Gamepad_LeftShoulder || k==EKeys::Gamepad_RightShoulder);
         if (flightButton || (game.skipper.active && keyMap.trims(k)) || keyMap.all.ContainsByPredicate([&](const KeyMap::Bound& bound) {
                 return bound.key == k && (bound.places&night::Keys::Road) && KeyMap::held(bound.action) &&
@@ -852,7 +858,8 @@ struct FNightspanRuntime {
     // letting go of it at once opens the garage, and holding it does what it does everywhere else.
     bool tapGarage(const APlayerController& pc, float dt) {
         using namespace night;
-        if (game.paused() || game.mode()==Mode::Road) {
+        if (game.paused() || game.mode()==Mode::Road ||
+            (game.pilot.active && skyport::rotorcraft(game.pilot.plane.craft))) {
             padKey = FKey();
             return false;
         }

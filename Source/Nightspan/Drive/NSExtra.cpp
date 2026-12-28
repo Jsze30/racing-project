@@ -303,7 +303,8 @@ constinit const Fittings ExtraFit{
     .lamp={.02f,.60f,.85f},.jets={{}},.nozzle=0,
     .tip={-.24f,3.75f,1.10f},.tail={-4.96f,0,2.20f},
     .eye=Eye,.main={0,.88f,.80f},.noseRadius=.076f,.mainRadius=Tyre,.halfWidth=0,
-    .paint=0xeceae3,.burner=0,.draw=extra,.nose={-4.60f,0,1.16f},
+    .paint=0xeceae3,.burner=0,.draw=extra,.muzzle={.33f,1.88f,1.06f},
+    .nose={-4.60f,0,1.16f},
     .props={{{.hub={Spin,0,Shaft},.radius=1.f,.chord=.215f,.blades=3}}},
     .coats={0xf4c21f,0x14181d,0xee6a1f,0x4d2170},
 };

@@ -242,6 +242,8 @@ float clearRun(const std::vector<Flight>& flights,std::size_t self,std::span<con
 } // namespace
 
 Airfield::Airfield(bool busy) {
+    for (const auto& stand:skyport::Stands) if (!stand.flies) parked.push_back(atStand(stand));
+    for (const auto& stand:skyport::Bays) if (!stand.flies) parked.push_back(atStand(stand));
     if (busy) {
         // Run the field in, so that a new drive finds it busy.
         static const std::vector<Flight> settled=[] {
@@ -253,15 +255,15 @@ Airfield::Airfield(bool busy) {
         return;
     }
     for (const auto* stand : homes()) {
-        Flight f;
-        f.craft=stand->craft;
-        f.livery=standLivery(*stand);
+        Flight f=atStand(*stand);
         f.wait=62.f*float(flights.size());
         flights.push_back(f);
     }
 }
 
-void Airfield::tick(std::span<const V3> cars,float dt,const Flight* guest) {
+void Airfield::tick(std::span<const V3> cars,float dt,const Flight* guest,const City* city) {
+    constexpr float ClearAfter=14;
+    for (Flight& f:parked) if (f.damage>=1 && (f.wreck+=dt)>ClearAfter) f.wreck=f.damage=0;
     time+=dt;
     clock+=dt;
     const bool decide=clock>=.1f;
@@ -271,6 +273,40 @@ void Airfield::tick(std::span<const V3> cars,float dt,const Flight* guest) {
     for (std::size_t i=0;i<flights.size();++i) {
         Flight& f=flights[i];
         const Circuit& c=circuits()[i];
+        if (f.damage>=1) {
+            f.power=approach(f.power,0,dt*2);
+            if (f.wreck>0) {
+                if ((f.wreck+=dt)>ClearAfter) {
+                    f=atStand(*homes()[i]);
+                    f.wait=35;
+                }
+                continue;
+            }
+            // Keep the same station on every Mac, but let the unpowered aircraft sink away from its approach.
+            if (f.airborne() || f.climbing) {
+                if (!f.climbing) f.climb=f.velocity.z;
+                f.climbing=true;
+                f.climb=std::max(-112.f,f.climb-9.81f*dt);
+                f.speed=std::max(0.f,f.speed-2.2f*dt);
+                f.s=std::min(c.end,f.s+f.speed*dt);
+                const auto n=c.at(f.s);
+                const V2 at=n.p+right(n.nose)*f.aside;
+                const float z=f.p.z+f.climb*dt;
+                const float ground=city ? flightSurface(*city,at) : Shelf;
+                f.velocity={n.nose*f.speed,f.climb};
+                f.p={at,std::max(z,ground)};
+                f.yaw=heading(n.nose);
+                f.roll=approach(f.roll,i%2 ? .78f : -.78f,.32f*dt);
+                f.pitch=approach(f.pitch,std::atan2(f.climb,std::max(20.f,f.speed)),.5f*dt);
+                if (z>ground) continue;
+            }
+            f.climbing=false;
+            f.wreck=dt;
+            f.velocity={};
+            f.speed=f.climb=0;
+            f.roll=f.pitch=0;
+            continue;
+        }
         const Performance& perf=Performances[std::size_t(f.craft)];
         f.wait=std::max(0.f,f.wait-dt);
         const auto [over,side]=evade(f,guest);
@@ -418,7 +454,7 @@ void Airfield::tick(std::span<const V3> cars,float dt,const Flight* guest) {
     }
 }
 
-void Airfield::follow(Airfield host,std::span<const V3> cars,float age) {
+void Airfield::follow(Airfield host,std::span<const V3> cars,float age,const City* city) {
     for (std::size_t i=0;i<flights.size();++i) {
         Flight& f=host.flights[i];
         const Circuit& c=circuits()[i];
@@ -426,20 +462,23 @@ void Airfield::follow(Airfield host,std::span<const V3> cars,float age) {
         f.livery=flights[i].livery;
         f.s=clamp(f.s,0,c.end);
         f.speed=clamp(f.speed,0,Cruise);
-        f.p={c.at(f.s).p,clamp(f.p.z,Shelf,Shelf+2*Ceiling)};
+        const auto n=c.at(f.s);
+        f.p={n.p+right(n.nose)*f.aside,clamp(f.p.z,-30.f,Shelf+2*Ceiling)};
+        f.yaw=heading(n.nose);
     }
     host.clock=1; // Look out for cars first.
     do {
         const float step=clamp(age,FixedDt,.05f);
-        host.tick(cars,step);
+        host.tick(cars,step,nullptr,city);
         age-=step;
     } while (age>0);
+    parked=std::move(host.parked);
     if (std::abs(time-host.time)>.25) time=host.time;
     // Small steps would show. Only follow a real change.
     for (std::size_t i=0;i<flights.size();++i) {
         const Flight& f=host.flights[i];
         Flight& mine=flights[i];
-        if (mine.stage!=f.stage || mine.climbing!=f.climbing || std::abs(mine.s-f.s)>.3f+.05f*f.speed ||
+        if (mine.damage!=f.damage || (mine.wreck>0)!=(f.wreck>0) || mine.stage!=f.stage || mine.climbing!=f.climbing || std::abs(mine.s-f.s)>.3f+.05f*f.speed ||
             std::abs(mine.p.z-f.p.z)>1.f || std::abs(mine.wait-f.wait)>.5f) mine=f;
     }
 }

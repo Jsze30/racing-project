@@ -577,7 +577,8 @@ constinit const Fittings A10Fit{
     .lamp={5.32f,.335f,1.35f},.jets={{{-4.95f,1.45f,3.01f}}},.nozzle=.3f,
     .tip={-.35f,8.80f,2.38f},.tail={-8.02f,0,2.41f},
     .eye={5.0f,0,3.42f},.main={0,2.59f,1.75f},.noseRadius=.345f,.mainRadius=.5f,.halfWidth=.3f,
-    .paint=0x98a4aa,.burner=0,.draw=a10,.nose={5.18f,.335f,1.75f},
+    .paint=0x98a4aa,.burner=0,.draw=a10,.muzzle={8.26f,0,1.70f},
+    .nose={5.18f,.335f,1.75f},
     .coats={0x47523d,0xb79d72,0x24262b,0xe8e6de},
 };
 

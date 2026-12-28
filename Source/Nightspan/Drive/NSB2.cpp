@@ -387,7 +387,8 @@ constinit const Fittings B2Fit{
     .lamp={8.9f,0,1.55f},.jets={{{-4.5f,4.2f,3.3f}}},.nozzle=.45f,
     .tip={-7.4f,26.1f,3.13f},.tail={-9.8f,0,2.62f},
     .eye={7.5f,0,3.72f},.main={0,6.1f,2.1f},.noseRadius=.4f,.mainRadius=.5f,.halfWidth=.95f,
-    .paint=0x3c4147,.burner=0,.draw=b2,.nose={9.05f,0,2.3f},
+    .paint=0x3c4147,.burner=0,.draw=b2,.muzzle={3.85f,10.48f,2.97f},
+    .nose={9.05f,0,2.3f},
     .coats={0x1d1926,0xe4e8e4,0xc2a27a,0xe8ecec},.crew=false,
 };
 

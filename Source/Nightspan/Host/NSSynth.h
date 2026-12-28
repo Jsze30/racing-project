@@ -11,6 +11,10 @@ Sound turbine(); // Exhaust pressure, pitched separately from the intake.
 Sound intakeFan();
 Sound exhaust(int cylinders); // 6 lie flat, 9 and 18 stand in a star, 12 make a vee. Full power is near 1.75 times this pitch.
 Sound airscrew(int blades, int props, bool contra, float revs); // At so many turns a second.
+Sound bladeSlap(); // Main rotor, wake and tail rotor.
+Sound droneMotors(); // A pair of electric rotors.
+Sound gunshot(std::uint32_t seed);
+Sound hitMarker();
 Sound burner();   // Afterburner with the crackle of a fighter.
 Sound buzzsaw();  // The fan of a big engine at full power, 40 turns a second.
 Sound ionDrive();

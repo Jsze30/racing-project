@@ -112,10 +112,10 @@ CarState readCar(Reader& in,const City& city) {
 struct CraftState {
     night::Mode mode=night::Mode::Road; // The road for one that can't be shown.
     int index=0,livery=0;               // In the order of its menu.
-    bool grounded=false,boosting=false;
+    bool grounded=false,boosting=false,paused=false;
     V3 p{},velocity{},pull{},spin{};
     float yaw=0,pitch=0,roll=0,power=0;
-    float stow=0,tilt=0;                // Of a plane.
+    float stow=0,tilt=0,damage=0,impact=0,force=0,protection=0; // Of a plane.
     float rudder=0,rise=0;              // Of a boat.
 };
 
@@ -133,7 +133,11 @@ void writeCraft(Writer& out,const Game& game) {
     out.put(std::uint8_t(game.mode()));
     out.put(std::uint8_t(game.craft(game.mode())));
     out.put(std::uint8_t(plane ? pilot.plane.livery : skipper.boat.livery));
-    out.put(std::uint8_t((plane && pilot.grounded)+2*(!plane && skipper.boat.boost>.5f)));
+    const int damage=plane ? int(std::lround(sat(pilot.plane.damage)*63)) : 0;
+    out.put(std::uint8_t((plane && pilot.grounded)+2*(plane ? still : skipper.boat.boost>.5f)+4*damage));
+    out.pack<std::uint8_t>(plane ? pilot.impact : 0.f,255);
+    out.pack<std::uint8_t>(plane ? pilot.wake.force : 0.f,255);
+    out.pack<std::uint8_t>(plane ? pilot.protection : 0.f,50);
     out.put(now.origin);
     for (float v:{velocity.x,velocity.y,velocity.z}) out.pack<std::int16_t>(v,CraftSpeedScale);
     for (float v:{pull.x,pull.y,pull.z}) out.pack<std::int8_t>(v,1);
@@ -152,7 +156,12 @@ CraftState readCraft(Reader& in) {
     c.livery=in.get<std::uint8_t>();
     const int flags=in.get<std::uint8_t>();
     c.grounded=(flags&1)!=0;
-    c.boosting=(flags&2)!=0;
+    c.boosting=mode==int(night::Mode::Boat) && (flags&2);
+    c.paused=mode==int(night::Mode::Plane) && (flags&2);
+    c.damage=float(flags>>2)/63;
+    c.impact=in.unpack<std::uint8_t>(255);
+    c.force=in.unpack<std::uint8_t>(255);
+    c.protection=in.unpack<std::uint8_t>(50);
     for (float* v:{&c.p.x,&c.p.y,&c.p.z}) *v=in.get<float>();
     for (float* v:{&c.velocity.x,&c.velocity.y,&c.velocity.z}) *v=in.unpack<std::int16_t>(CraftSpeedScale);
     c.velocity*=std::min(1.f,CraftSpeedLimit/std::max(1.f,len(c.velocity)));
@@ -543,7 +552,7 @@ void hearCraft(Race::Rival& r,const CraftState& c,double stamp,double now) {
     const V3 shown=f.p+f.drift,shownVelocity=f.velocity+f.driftRate,shownSpin=f.spin*push+f.twistRate;
     Frame shownAxes=f.axes;
     turnBody(shownAxes,f.twist);
-    const bool lost=!same || stamp-f.time>Shown;
+    const bool lost=!same || stamp-f.time>Shown || (flies && c.impact==0 && r.pilot.impact>0);
     const float reach=12+.35f*std::max(len(shownVelocity),len(c.velocity)); // Ran into something, it slides back to there.
     f.time=stamp;
     f.p=c.p;
@@ -554,6 +563,14 @@ void hearCraft(Race::Rival& r,const CraftState& c,double stamp,double now) {
     if (flies) {
         plane.craft=skyport::planeAt(c.index);
         plane.livery=c.livery;
+        plane.damage=c.damage;
+        r.pilot.protection=c.protection;
+        r.pilot.impact=c.impact;
+        if (c.impact>0) {
+            r.pilot.wake.spot=c.p;
+            r.pilot.wake.force=c.force;
+        }
+        f.menu=c.paused;
         plane.stage=c.grounded ? Airfield::Stage::Taxi : Airfield::Stage::Away;
         r.pilot.grounded=c.grounded;
     } else {
@@ -572,7 +589,7 @@ void hearCraft(Race::Rival& r,const CraftState& c,double stamp,double now) {
     // Back on its pad, turned round at the edge of the map, or out of sight for too long.
     if (lost || len(f.drift)>reach || dot(shownAxes.x,f.axes.x)<-.8f) {
         f.drift=f.driftRate=f.twist=f.twistRate={};
-        r.pilot.wake={};
+        if (c.impact==0) r.pilot.wake={};
         plane.power=boat.power=f.along;
         plane.stow=boat.rudder=f.steer;
         plane.tilt=boat.rise=f.heave;
@@ -603,7 +620,8 @@ void followCraft(const Game& game,Race::Rival& r) {
         plane.power=damp(plane.power,f.along,12.f,FixedDt);
         plane.stow=approach(plane.stow,f.steer,.8f*FixedDt);
         plane.tilt=damp(plane.tilt,f.heave,10.f,FixedDt);
-        plane.spin=std::remainder(plane.spin+(19+120*plane.power)*FixedDt,Tau); // As the pilot's own.
+        plane.spin=std::remainder(plane.spin+propSpeed(plane.craft,plane.power)*FixedDt,Tau); // As the pilot's own.
+        if (r.pilot.impact>0 && !f.menu) r.pilot.impact=std::max(.001f,r.pilot.impact-FixedDt);
         r.pilot.wake.follow(r.pilot,*game.city,FixedDt);
     } else {
         boat.power=damp(boat.power,f.along,12.f,FixedDt);
@@ -1099,6 +1117,11 @@ void sendWorld(Game& game,std::uint8_t to) {
         for (float v:{f.s,f.p.z,f.speed,f.wait,f.climb}) out.put(v);
         for (float angle:{f.pitch,f.roll,f.tilt}) out.pack<std::int16_t>(angle,AngleScale);
         for (float share:{f.stow,f.power}) out.pack<std::uint8_t>(share,255);
+        out.pack<std::int16_t>(f.aside,100);
+    }
+    for (const auto* group:{&game.airfield.flights,&game.airfield.parked}) for (const auto& f:*group) {
+        out.pack<std::uint8_t>(f.damage,255);
+        out.pack<std::uint16_t>(f.wreck,1000);
     }
     post(game.room,to,false,std::move(out));
 }
@@ -1116,11 +1139,16 @@ void hearWorld(Game& game,Reader& in) {
         for (float* v:{&f.s,&f.p.z,&f.speed,&f.wait,&f.climb}) *v=clamp(in.get<float>(),-1.e5f,1.e5f);
         for (float* angle:{&f.pitch,&f.roll,&f.tilt}) *angle=in.unpack<std::int16_t>(AngleScale);
         for (float* share:{&f.stow,&f.power}) *share=in.unpack<std::uint8_t>(255);
+        f.aside=in.unpack<std::int16_t>(100);
+    }
+    for (auto* group:{&field.flights,&field.parked}) for (auto& f:*group) {
+        f.damage=in.unpack<std::uint8_t>(255);
+        f.wreck=in.unpack<std::uint16_t>(1000);
     }
     if (!in.done() || field.time<0 || field.time>1.e9 || std::abs(game.room.time-stamp)>5 || local<0 || local>=86400 ||
         phase<0 || phase>1.e5 || clock<0 || clock>1.e9) return;
     const double since=std::max(0.,game.room.time-stamp);
-    if (since<1) game.airfield.follow(std::move(field),game.cars(),float(since));
+    if (since<1) game.airfield.follow(std::move(field),game.cars(),float(since),game.city.get());
     game.timeFixed=flags&1;
     game.weather.fixed=flags&2;
     // Small steps would show in the light. Only follow a real change.
@@ -1831,6 +1859,7 @@ void hearMessage(Game& game,const Room::Message& message) {
         break;
     }
     case Kind::Offer: hearOffer(game,seat,in); break;
+    case Kind::Shot: hearShot(game,seat,in); break;
     case Kind::Tag: {
         const int event=in.get<std::uint8_t>(),runner=in.below(Room::Seats);
         const float time=in.get<float>();

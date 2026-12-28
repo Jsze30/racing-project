@@ -169,15 +169,59 @@ It is always race weekend there: fans camp along the shore and inside the oval, 
 
 ## Flying
 
-Choose one of 26 planes at **Hangar 3**, on your own or in a room with friends.
+Choose from 26 planes, 24 drones and 24 helicopters at **Hangar 3**, on your own or in a room with friends.
 Open the [City atlas](#city-atlas) with **M** or **D-pad right** and select the cyan airplane at Skyport.
 Press **Space**, **A** on Xbox or **Cross** on PlayStation to travel there, or double-click the airplane.
 In a car or on a bike, stop on the yellow pad and press **Space**, **A** or **Cross**.
-The garage opens on **Planes**.
+The garage opens on **Planes** the first time.
+Press **F** for planes, **U** for drones or **J** for helicopters.
+Use **X** on Xbox or **Square** on PlayStation to cycle through the tabs.
 Choose a class with **A / D**, the controller bumpers or a click, browse it with **W / S** and try the five liveries with **Q / E**.
-The number keys **1 to 9** select the first nine planes.
-The strip below the plane compares its top speed, acceleration, turn and roll with the best of the fleet.
+The number keys **1 to 9** select the first nine aircraft on the current tab.
+The strip below the aircraft compares its performance with others on that tab.
 Press **Space**, **A** or **Cross** to confirm **Fly**.
+
+### Drones and helicopters
+
+Helicopters launch from the helipad beside Hangar 3.
+Drones have a smaller pad alongside it.
+Hold **Space** to climb or **Shift** to descend.
+Use the right or left trigger on a controller.
+Pitch, roll and yaw work like a plane's controls.
+Pitch down with **S** to fly forward, pull back with **W** to brake or reverse, roll with **A / D** to move sideways and turn with **Q / E**.
+Let go to brake into a hover.
+Hold **Shift** over a clear surface to land.
+The Tanager can land on water.
+
+Press **C**, **Y** or **Triangle** to change cameras.
+The cockpit view puts you behind the helicopter's instruments or in the drone's front camera.
+Hold **Backspace** or **D-pad down** for one second to return to your pad.
+When stopped there, press **G** or **D-pad left** to reopen the hangar.
+
+| Drone class | Aircraft |
+| --- | --- |
+| Sprint | Redshift, Razorfish, Helior, Crossbolt, Firetail, Ionwing |
+| Freestyle | Kickflip, Pinwheel, Sidewinder, Tumbler, Spinel, Jackknife |
+| Scout | Glasswing, Aperture, Nightjar, Periscope, Farsight, Echolot |
+| Hauler | Portage, Trestle, Windlass, Cistern, Boxcar, Mammoth |
+
+| Helicopter class | Aircraft |
+| --- | --- |
+| Light | Bell 47G, MD 500E, Bell 206 JetRanger, Cabri G2, Pika, Tanager |
+| Sport | Airbus H130, A109 Power, S-97 Raider, Katana, Sailfin, Razorwing |
+| Rescue | Airbus H145, MH-65 Dolphin, MH-60T Jayhawk, AW139, Ka-32, Puffin |
+| Heavy | CH-47 Chinook, CH-53K King Stallion, S-64 Skycrane, Mi-26 Halo, Ironclad, Crossbill |
+
+### Aircraft guns
+
+Aim with the center sight on any plane, drone or helicopter.
+Hold the **left mouse button** or **X** to fire, or use **B** on Xbox or **Circle** on PlayStation.
+The sight flashes on a hit and turns red when the target is disabled.
+Sustained hits can stall a car or bring down an aircraft.
+In a room, friends can hit each other while driving or flying in free roam.
+A crash returns a plane to the runway and a drone or helicopter to its pad.
+
+### Planes
 
 You start inside the hangar, facing its south door.
 On the ground a plane first drives like a car: **W** is gas, **S** brakes and then backs up, and **A / D** steer.
@@ -398,9 +442,9 @@ An arrow in that color leads to each friend wherever they are and shows how far 
 Press **F** to toggle **Friend arrows**.
 In a Chase, the arrows to everyone on the other side stay on.
 A dimmed mark means a friend has a menu open, and you can still teleport to them.
-You can take a [plane](#flying) or [boat](#boats) in a room as well.
+You can take an [aircraft](#flying) or [boat](#boats) in a room as well.
 Friends see you flying past or crossing the bay, and their arrows lead to your plane or boat.
-You pass through each other's planes and boats, but you can feel the wake of a friend's boat.
+Aircraft and boats can pass through each other, but you can hit a friend with [aircraft guns](#aircraft-guns) or feel the wake of a friend's boat.
 You can't teleport to a friend who is flying or on the water.
 On the road, directions to them lead to the pad where their car or bike is waiting.
 Choose a friend on the atlas or under **Play together**, then press **F** for directions that follow them or **Space** to teleport nearby.
@@ -576,6 +620,7 @@ Push it forward to lower the nose.
 Move the right stick sideways to steer or bank and the left stick sideways to yaw.
 Hold the handbrake switch for the airbrake and press the nitro switch to turn the afterburner on or off.
 On a stock Pocket those are **SE** and **SD**.
+For drones and helicopters, center the left stick to hover, raise it to climb or lower it to descend.
 
 A [boat](#boats) uses your driving setup.
 Raise the left stick to go ahead and lower it to brake, then go astern.
@@ -706,17 +751,18 @@ Stop on the pad and press **Space**, **A** or **Cross** to open the garage.
 **G** or **D-pad left** also works on the pad.
 The garage preview hides other players' vehicles while you browse.
 Press **C** for cars or **B** for bikes.
-Only Hangar 3 has a **Planes** tab and only the dock has a **Boats** tab, which you can reopen with **F**.
+Only Hangar 3 has **Planes** (**F**), **Drones** (**U**) and **Helicopters** (**J**).
+Only the dock has **Boats** (**F**).
 Switch tabs with **X** on Xbox or **Square** on PlayStation.
 Use **A / D**, the controller bumpers or a click to choose a class.
 Cars and bikes have the classes **C**, **B**, **A** and **S**, [planes](#flying) have **Jets**, **Stunt**, **Props** and **Big**, and [boats](#boats) have **Sport**, **Race**, **Yacht** and **Work**.
 Cars and bikes are each graded based on top speed, acceleration, braking and cornering, with **S** at the top.
 A small **N** marks a Nightspan original.
 Use **W / S** or D-pad up / down to browse and **Q / E** or D-pad left / right to preview colors.
-Cars and bikes have seven paint finishes, and planes and boats have five liveries.
+Cars and bikes have seven paint finishes, and aircraft and boats have five liveries.
 Hold the right mouse button and drag, or use the right stick to look around the vehicle.
 The number keys **1 to 9** jump directly to the first nine road vehicles and show the matching class.
-On **Planes** or **Boats** they select the first nine there.
+On an aircraft or boat tab they select the first nine there.
 A strip below the car or bike shows its top speed, acceleration, braking and cornering, as in the setup of a race.
 Choose **Drive** to take the car or bike in that color or go back to keep your own.
 It stays yours until you change it in a garage again, also after you quit.

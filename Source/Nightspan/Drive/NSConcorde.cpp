@@ -362,7 +362,8 @@ constinit const Fittings ConcordeFit{
     .lamp={18.35f,0,2.95f},.jets={{{-13.42f,4.84f,3.63f},{-13.42f,6.16f,3.63f}}},.nozzle=.55f,
     .tip={-10.1f,12.62f,3.98f},.tail={-23.12f,0,6.44f},
     .eye={28.3f,0,6.72f},.main={0,3.86f,4.62f},.noseRadius=.395f,.mainRadius=.60f,.halfWidth=.55f,
-    .paint=0xf1f1ee,.burner=0xff8a3c,.draw=concorde,.nose={18.19f,0,4.55f},.coats={0x2b1d3a,0xe9e4d6,0xa52825,0xaab2b6},.crew=false,
+    .paint=0xf1f1ee,.burner=0xff8a3c,.draw=concorde,.muzzle={4.35f,6.40f,4.07f},
+    .nose={18.19f,0,4.55f},.coats={0x2b1d3a,0xe9e4d6,0xa52825,0xaab2b6},.crew=false,
 };
 
 } // namespace night

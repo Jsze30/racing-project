@@ -303,7 +303,8 @@ constinit const Fittings JesterFit{
     .lamp={.12f,.62f,.98f},.jets={{}},.nozzle=0,
     .tip={-.40f,3.40f,1.09f},.tail={-4.09f,0,1.90f},
     .eye=Eye,.main={0,.86f,.80f},.noseRadius=.080f,.mainRadius=Tyre,.halfWidth=0,
-    .paint=0xe3412f,.burner=0x6ee7ff,.draw=jester,.nose={-3.62f,0,1.15f},
+    .paint=0xe3412f,.burner=0x6ee7ff,.draw=jester,.muzzle={1.22f,1.70f,2.15f},
+    .nose={-3.62f,0,1.15f},
     .props={{{.hub={Spin,0,Shaft},.radius=.95f,.chord=.205f,.blades=3}}},
     .coats={0x5b2a86,0xffd23f,0x232a3a,0x2fb3a3},
 };

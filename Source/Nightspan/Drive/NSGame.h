@@ -23,7 +23,8 @@ enum class Action : std::uint8_t {
     PlayTogether, HostRoom, EnterCode, EraseCode, PasteCode, JoinRoom, CopyCode, LeaveRoom, FriendArrows, MapFriend, JoinEvent, InviteFriends, MapGarage,
     Handbrake, Nitro, LookBack, Reset, ShowPhoto, MapPark,
     SetClass, Cars, Bikes, NextType, PrevClass, NextClass, Craft,
-    MusicBar, MusicPrev, MusicPlay, MusicNext, MusicQuieter, MusicLouder, MusicVolume, CarsQuieter, CarsLouder, CarsVolume
+    MusicBar, MusicPrev, MusicPlay, MusicNext, MusicQuieter, MusicLouder, MusicVolume, CarsQuieter, CarsLouder, CarsVolume,
+    Drones, Helicopters
 };
 // Atlas icons carry the index of the place or friend they represent.
 constexpr bool mapEvent(Action kind) {
@@ -111,6 +112,7 @@ struct Rig {
                     float previewAspect=.95f); // NSBoatCamera.cpp
     void followFall(const Vehicle& v,bool begin,bool switchView,float dt);
 };
+float sightRange(const City& city,V3 from,V3 to);
 bool openLine(const City& city,V3 from,V3 to); // No house, hill or deck in between.
 struct Destination {std::string name; V3 p; int seat=-1; /* Of the friend it stays with. */};
 const std::array<Destination,ZoneNames.size()>& destinations();
@@ -288,7 +290,7 @@ struct Room {
     static constexpr bool StreetCars=true; // False keeps the streets empty while friends are here.
     static constexpr std::uint8_t Everyone=255;
     static constexpr double Notice=30; // Seconds that the word of a running race stays on the road.
-    static constexpr std::uint32_t Version=17; // Raise whenever a message, a road or a course changes. Only equal versions meet.
+    static constexpr std::uint32_t Version=18; // Raise whenever a message, a road or a course changes. Only equal versions meet.
     static constexpr std::string_view Alphabet="346789ACDEFGHJKMNPQRTUVWXY"; // Codes leave out what is easily misread.
     static constexpr std::uint16_t Silent=65535; // The ping of a friend who has stopped answering.
     // One per seat, clear of the yellow, coral and cyan the instruments already use.
@@ -457,6 +459,19 @@ private:
     void save();
 };
 struct Ground; // What the computer driver in a Chase knows of the land around, see NSChase.
+struct Gun {
+    static constexpr float Interval=.10f, Flash=.092f, Range=1200.f;
+    float flash=0,hit=0,cooldown=0;
+    std::uint32_t serial=0;
+    V3 muzzle{},end{};
+    bool struck=false,disabled=false,impact=false;
+    double stamp=-1;
+    void tick(float dt) {
+        cooldown=std::max(0.f,cooldown-dt);
+        flash=std::max(0.f,flash-dt);
+        hit=std::max(0.f,hit-dt);
+    }
+};
 struct Race {
     static constexpr int Field=9;
     enum class Mode { Circuit, Chase, Escape };
@@ -512,6 +527,7 @@ struct Race {
     static constexpr float OffCourse=-200; // The distance of a driver who isn't in the event.
     struct Rival {
         Vehicle car{},previous{};
+        Gun gun{};
         int finish=0; // Paint option.
         Progress progress{};
         float offset=0,speed=0,pace=1,late=1,reaction=0,blocked=0; // The pace goes from that of the start to the late one of the finish.
@@ -562,7 +578,7 @@ struct Race {
             // and what the player has taken of what this one gave, by the word of the other Mac.
             struct Bout { double time=-1,last=-1; Knock sum{}; } given{},taken{};
         } feed{};
-        // What a friend is out in while their car waits on its pad. It is only seen, nobody can hit it.
+        // What a friend is out in while their car waits on its pad.
         Airfield::Pilot pilot{};
         Skipper skipper{};
         Feed craft{};
@@ -830,6 +846,10 @@ struct Game {
     int myStreet=0;
     Airfield airfield{};
     Airfield::Pilot pilot{};
+    Gun gun{};
+    float sightY() const; // Fraction of the picture down from its top.
+    void fireGun();
+    void drawGunfire(Tile& out,const Frame& eye,int detail,float daylight) const;
     Skipper skipper{};
     Sea sea{};
     // NSCraft.cpp: the change between the road vehicle, a plane and a boat. Each has a home among the garage pads.
@@ -843,6 +863,7 @@ struct Game {
     static constexpr int homePad(Mode mode) {return mode==Mode::Plane ? HangarPad : mode==Mode::Boat ? DockPad : -1;}
     static constexpr Mode craftAt(int pad) {return pad==HangarPad ? Mode::Plane : pad==DockPad ? Mode::Boat : Mode::Road;}
     static CraftPad craftPad(Mode mode) {return mode==Mode::Boat ? CraftPad{dock::berth(),dock::heading()} : skyport::PlanePad;}
+    CraftPad craftPad()const {return pilot.active ? skyport::padFor(pilot.plane.craft) : craftPad(mode());}
     // What the menus say about a plane or boat.
     struct Listing {std::string_view name; int kind; bool original; float length,width;};
     static Listing listing(Mode mode,int index);
@@ -947,7 +968,7 @@ struct Game {
         float push=0; // Follows the nitro late, so only its start is a kick.
         void feel(const Vehicle& v,const Vehicle& before);
         void feel(const Boat& boat);
-        void feel(const Airfield::Pilot& pilot);
+        void feel(const Airfield::Pilot& pilot,const Gun& weapon);
     } vibration;
     bool gamepad=false,playstation=false; // The controller used last is one of those, with other names on its buttons.
     Keys keys{};
@@ -967,6 +988,7 @@ struct Game {
     int garageRows()const {return craftMenu()!=Mode::Road ? craftCount(craftMenu()) : ModelCount;}
     std::span<const std::string_view> garageClasses()const;
     int garageClass(int row)const;
+    bool garageType(int row)const;
     bool garageIncludes(int row)const; // In the class of the current pick.
     void filterGarage(Action command,int index=-1);
     explicit Game(std::shared_ptr<const City> map,Quality preset=Quality::High);

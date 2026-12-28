@@ -13,7 +13,9 @@ constinit const Fittings MantaFit{{9.6f,7.6f,4.3f},{{{-12.6f,4.6f,9.5f}}},1.05f,
 } // namespace
 
 const Fittings& fittings(Craft craft) {
-    static constexpr std::array<const Fittings*,skyport::Airframes.size()> all{
+    if (skyport::drone(craft)) return droneFittings(craft);
+    if (skyport::helicopter(craft)) return helicopterFittings(craft);
+    static constexpr std::array<const Fittings*,std::size_t(Craft::Redshift)> all{
         &MantaFit,&LanceFit,&SwiftFit,&DroverFit,
         &F22Fit,&F15Fit,&F16Fit,&F35Fit,&ScytheFit,&NacreFit,&SundogFit,
         &A10Fit,&SR71Fit,&B2Fit,&MustangFit,&CorsairFit,&ExtraFit,&BeaverFit,&JumboFit,&ConcordeFit,&HerculesFit,
@@ -843,13 +845,38 @@ V3 gearContact(Craft craft,float side,float stow) {
     return legFrame(leg,stow).point(hub)-Up*radius;
 }
 
+// Most of the flight line gets a pair of short, faired barrels on the leading edge.
+// The A-10, Harrow and Mustang have armament built into their own airframes.
+static void wingGuns(Geo body,const Fittings& fit,Mat paint,int detail) {
+    if (detail>1) return;
+    for (float side:{-1.f,1.f}) {
+        Geo pod=body.local(fit.gun(side));
+        const int around=detail ? 6 : 12;
+        pod.ellipsoid({-.48f,0,0},{.37f,.105f,.083f},paint,around,detail ? 4 : 6);
+        pod.cone({-.24f,0,0},{-.112f,0,0},.073f,.048f,airwork::Dark,around);
+        pod.tube({-.12f,0,0},{0,0,0},.032f,airwork::Hot,around);
+        if (!detail) {
+            pod.tube({-.13f,0,0},{-.10f,0,0},.052f,airwork::Alloy,around);
+            pod.tube({-.047f,0,0},{-.001f,0,0},.041f,airwork::Dark,around);
+            pod.tube({-.001f,0,0},{.001f,0,0},.025f,Mat{0x050607,.9f},around);
+        }
+    }
+}
+
 Aircraft aircraft(Craft craft,int livery,int detail) {
     if (skyport::flyable(craft)) {
         const auto& fit=fittings(craft);
         Aircraft jet;
         const RGB color=planeColor(craft,livery);
         const Mat paint=skyport::airframe(craft).original || livery ? enamel(color) : Mat{color,.56f,.19f,0,Surface::Paint};
+        if (skyport::rotorcraft(craft)) {
+            const auto draw=skyport::drone(craft) ? drawDrone : drawHelicopter;
+            draw(jet,craft,paint,livery,detail);
+            return jet;
+        }
         fit.draw(jet,paint,livery,detail);
+        if (craft!=Craft::A10 && craft!=Craft::Harrow && craft!=Craft::Mustang)
+            wingGuns({jet.body},fit,paint,detail);
         if (!detail && fit.crew) flightCrew({jet.body,pose(fit.eye,0)});
         if (jet.legs.empty()) undercarriage(jet,craft,fit,detail);
         if (jet.props.empty()) for (const auto& prop : fit.props) if (prop.radius>0)
@@ -902,7 +929,11 @@ Frame partFrame(const Aircraft::Part& part,const Airfield::Flight& flight) {
                             t.gear*shut+t.power*flight.power));
     return out;
 }
-Frame propFrame(const Aircraft::Prop& prop,float spin) {return pose(prop.hub,0,0,prop.turn*spin);}
+Frame propFrame(const Aircraft::Prop& prop,float spin) {
+    Frame frame=pose(prop.hub,0);
+    turnBody(frame,prop.axis*(-prop.turn*spin));
+    return frame;
+}
 // The air keeps them turning in flight, throttle or not.
 float propPower(const Airfield::Flight& f) {return std::max(f.power,.45f*smooth(.35f,.8f,f.speed/skyport::airframe(f.craft).rotate));}
 Frame ductFrame(const Aircraft::Fan& f,float tilt) {return pose(f.hub,0,tilt);}
@@ -933,18 +964,27 @@ int standLivery(const skyport::Stand& stand) {
     return stand.craft==Craft::Drover ? 4 : int(mixBits(std::uint32_t(stand.nose.x+4000.f)*7u)%4u);
 }
 
+Airfield::Flight Airfield::atStand(const skyport::Stand& stand) {
+    Flight f;
+    f.craft=stand.craft;
+    f.livery=standLivery(stand);
+    f.yaw=stand.yaw;
+    f.p={stand.nose-dir(f.yaw)*skyport::airframe(f.craft).nose,Shelf};
+    return f;
+}
+
 void parkedAircraft(Tile& out,const City&,const Cell& cell,int detail) {
     const auto park=[&](const skyport::Stand& stand) {
         if (stand.flies) return;
-        const V2 p=stand.nose-dir(stand.yaw)*skyport::airframe(stand.craft).nose;
-        if (cellCoord(p.x)!=cell.x || cellCoord(p.y)!=cell.y) return;
-        const Geo g=Geo{out.mesh}.local(V3{p,Shelf},stand.yaw);
+        const auto parked=Airfield::atStand(stand);
+        if (cellCoord(parked.p.x)!=cell.x || cellCoord(parked.p.y)!=cell.y) return;
+        const Geo g=Geo{out.mesh}.local(parked.p,parked.yaw);
         if (out.mesh.layout) {
             for (const Footprint& f : solidParts(stand.craft)) for (float side : {-1.f,1.f})
                 if (f.base.y!=0 || side>0) g.fixture(f.size,f.height,{f.base.x,side*f.base.y,f.base.z});
             return;
         }
-        const Aircraft craft=aircraft(stand.craft,standLivery(stand),detail);
+        const Aircraft craft=aircraft(parked.craft,parked.livery,detail);
         out.mesh.append(craft.body,g.frame);
         for (const auto& l : craft.legs) out.mesh.append(l.mesh,g.frame.compose(legFrame(l,0)));
         for (const auto& f : craft.fans) {
@@ -957,7 +997,7 @@ void parkedAircraft(Tile& out,const City&,const Cell& cell,int detail) {
     for (const auto& stand : skyport::Bays) park(stand);
 }
 
-void flightLights(Mesh& out,std::vector<Lamp>& lamps,const Airfield::Flight& flight,const Frame& frame,V3 eye,double time,bool exterior) {
+void flightLights(Mesh& out,std::vector<Lamp>& lamps,const City& city,const Airfield::Flight& flight,const Frame& frame,V3 eye,double time,bool exterior) {
     const Fittings& fit=fittings(flight.craft);
     const Livery& livery=Liveries[std::size_t(flight.livery)];
     const Glare glare{out,frame,eye};
@@ -965,8 +1005,27 @@ void flightLights(Mesh& out,std::vector<Lamp>& lamps,const Airfield::Flight& fli
     const float range=glare.range;
     const double own=.37*double(flight.livery)+.61*double(flight.craft);
     const float strobe=std::max(blink(time+own,1.3),blink(time+own+.17,1.3)),beacon=blink(time+2*own,1.1);
-    const bool alive=flight.stage!=Airfield::Stage::Parked;
+    const bool alive=flight.stage!=Airfield::Stage::Parked && flight.damage<1;
     if (skyport::flyable(flight.craft)) {
+        if (skyport::rotorcraft(flight.craft)) {
+            const float size=skyport::drone(flight.craft) ? .33f : 1.f;
+            if (alive) {
+                // Keep the light on the pad steady as the lamp gets close, especially under the FPV lens.
+                const V3 lamp=frame.point(fit.lamp);
+                const float reach=95*size;
+                const float height=std::max(0.f,lamp.z-flightSurface(city,lamp.xy()));
+                const float power=std::min(2700*size,145*height*height)*smooth(reach,.8f*reach,height);
+                if (power>0) lamps.push_back({lamp,0xf1f8ff,reach,power,unit(frame.x-.48f*frame.z),23});
+            }
+            if (!exterior) return;
+            for (float side:{-1.f,1.f}) {
+                const V3 tip{fit.tip.x,side*fit.tip.y,fit.tip.z};
+                glare(tip,.045f*size,.00047f,side<0 ? 0xff3328 : 0x39e8aa,3);
+                if (alive && strobe>.02f) glare(tip,.075f*size,.001f,0xf2f6ff,5*strobe);
+            }
+            if (alive && beacon>.02f) glare(fit.tail,.07f*size,.0009f,0xff2a1c,5*beacon);
+            return;
+        }
         if (alive && flight.stow<.45f) {
             lamps.push_back({frame.point(fit.lamp+V3{.35f,0,-.22f}),0xfff7de,150,10200*(1-smooth(0,.45f,flight.stow)),
                              unit(frame.x-.057f*frame.z),17});

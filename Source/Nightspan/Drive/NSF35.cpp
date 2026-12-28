@@ -350,6 +350,6 @@ void f35(Aircraft& plane,Mat paint,int livery,int detail) {
 }
 
 constinit const Fittings F35Fit{{5.95f,0,1.57f},{{{-4.78f,0,1.93f}}},.49f,{-1.18f,5.33f,1.98f},{-4.8f,0,2.5f},
-    {5.92f,0,2.88f},{0,1.36f,1.54f},.27f,.39f,.49f,0x707982,0xff954e,f35};
+    {5.92f,0,2.88f},{0,1.36f,1.54f},.27f,.39f,.49f,0x707982,0xff954e,f35,{1.54f,2.67f,2.02f}};
 
 } // namespace night

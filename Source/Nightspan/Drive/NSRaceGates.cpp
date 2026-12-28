@@ -80,6 +80,7 @@ constexpr std::array<std::array<V2,4>,5> PlaneHalf{{{{{0,18},{14,20},{28,44},{0,
 // The large pads: a yellow frame with an arrow at the way out. The one for boats is a floating boom that follows the swell,
 // open toward the sea.
 void craftPad(Geo g,const Game& game,Mode mode,V3 eye) {
+    if (mode==Mode::Plane && game.pilot.active && skyport::rotorcraft(game.pilot.plane.craft)) return;
     const CraftPad pad=Game::craftPad(mode);
     const float far=len(pad.p-eye);
     if (far>3000) return;

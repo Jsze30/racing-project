@@ -551,6 +551,6 @@ void f15(Aircraft& plane,Mat paint,int livery,int detail) {
 }
 
 constinit const Fittings F15Fit{{5.42f,0,1.90f},{{{-6.10f,.73f,2.15f}}},.435f,{-1.81f,6.45f,2.45f},{-6.1f,0,2.3f},
-    {6.74f,0,3.39f},{0,1.375f,1.84f},.28f,.438f,.435f,0x98a6b3,0xff692e,f15};
+    {6.74f,0,3.39f},{0,1.375f,1.84f},.28f,.438f,.435f,0x98a6b3,0xff692e,f15,{1.58f,3.25f,2.53f}};
 
 } // namespace night

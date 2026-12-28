@@ -21,11 +21,10 @@ Sound finish(const Wave& wave, float peak) {
 
 // Noise through resonant bands, each with its center in hertz, its width as a share of that and its level.
 struct Band { float center, width, level; };
-Wave noise(float seconds, std::initializer_list<Band> bands) {
+Wave noise(float seconds, std::initializer_list<Band> bands, std::uint32_t seed = 0x5eed1234u) {
     // The tail beyond the end fades into the beginning, so the loop has no seam.
     const int count = int(seconds * Rate), fade = int(.25f * Rate);
     Wave out(count + fade);
-    std::uint32_t seed = 0x5eed1234u;
     for (const Band& band : bands) {
         // A state-variable filter keeps its shape down to the lowest band.
         const float g = std::tan(.5f * Turn * band.center / Rate), k = band.width, a = 1.f / (1.f + g * (g + k));
@@ -221,6 +220,81 @@ Sound airscrew(int blades, int props, bool contra, float revs) {
     }
     for (float& x : out) x = std::tanh((props > 1 && !contra ? .95f : 1.25f) * x);
     return finish(out, .78f);
+}
+
+Sound bladeSlap() {
+    constexpr float seconds = 4.f;
+    Wave wake = noise(seconds, {{71,.66f,.56f},{145,.7f,.75f},{310,.8f,.68f},{740,.85f,.42f},{1600,.87f,.23f},{3300,.9f,.09f}});
+    Wave pressure(wake.size());
+    Dice dice{0x6ab291u};
+    // Four blades, two of them cutting harder. The tip meets the previous blade's
+    // wake just after the main pulse. Wrap both passes through the loop seam.
+    constexpr float force[]{1.f,.70f,.91f,.64f};
+    for (int pass = 0; pass < 64; ++pass) {
+        const float push = force[pass % 4] * (.91f + .18f * dice());
+        const int at = int((float(pass) + .03f * dice()) * Rate / 16.f);
+        const float lag = .006f + .003f * dice();
+        for (int j = 0; j < int(.08f * Rate); ++j) {
+            const std::size_t k = std::size_t(at + j) % pressure.size();
+            const float t = float(j) / Rate, u = std::max(0.f, t - lag);
+            const float beat = std::exp(-105.f * t) * std::sin(Turn * (62.f * t + .23f * (1.f - std::exp(-510.f * t))));
+            const float slap = std::exp(-330.f * u) * std::sin(Turn * 285.f * u);
+            const float gust = std::min(1.f, 580.f * t) * std::exp(-83.f * t) + .38f * std::abs(slap);
+            pressure[k] += push * (beat + .38f * slap + .68f * gust * wake[k]);
+        }
+    }
+    Wave out = resound(pressure, .68f, {{67,.58f,.5f},{137,.48f,.68f},{255,.53f,.48f},{540,.65f,.25f}});
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        const double phase = 6.283185307179586 * double(i) / Rate;
+        const double tail = 103.5 * phase + .27 * std::sin(4 * phase) + .46 * std::sin(1.25 * phase);
+        out[i] = std::tanh(1.48f * out[i] + .12f * wake[i] + float(.10 * std::sin(tail) + .054 * std::sin(2 * tail)));
+    }
+    return finish(out, .76f);
+}
+
+Sound droneMotors() {
+    Wave out = noise(3.f, {{168,.35f,.42f},{345,.39f,.53f},{620,.6f,.42f},{1110,.8f,.3f},{2650,.88f,.17f},{4900,.9f,.06f}});
+    // Two shafts hunting slightly about the same speed. Blade passes carry the
+    // buzz, with a quieter electrical whine at seven pole pairs per turn.
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        const double phase = 6.283185307179586 * double(i) / Rate;
+        const double a = 117 * phase + .23 * std::sin(3 * phase) + .08 * std::sin(13 * phase);
+        const double b = (355. / 3.) * phase - .27 * std::sin(4 * phase) + .1 * std::sin(9 * phase);
+        const auto motor = [](double shaft) {
+            return .16 * std::sin(shaft) + .29 * std::sin(2 * shaft) + .11 * std::sin(4 * shaft + .42) +
+                   .076 * std::sin(7 * shaft) + .033 * std::sin(14 * shaft + .91);
+        };
+        const double air = .47 + .12 * std::sin(2 * a) + .09 * std::sin(2 * b);
+        out[i] = std::tanh(float(motor(a) + .78 * motor(b) + air * out[i]));
+    }
+    return finish(out, .69f);
+}
+
+Sound gunshot(std::uint32_t seed) {
+    // A sharp muzzle crack, the low report and a short, scattered return.
+    constexpr float seconds = .23f;
+    Wave out = noise(seconds, {{620,.8f,.51f},{1510,.81f,.62f},{3050,.85f,.46f},{5700,.95f,.22f}}, seed);
+    const Wave body = noise(seconds, {{94,.6f,.63f},{185,.71f,.86f},{387,.8f,.54f},{875,.93f,.23f}}, seed ^ 0xbef19u);
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        const float t = float(i) / Rate, echo = std::max(0.f, t - .043f);
+        const float thump = std::sin(Turn * (76.f * t + 1.25f * (1.f - std::exp(-128.f * t))));
+        const float crack = out[i] * (1.32f * std::exp(-171.f * t) + .25f * std::exp(-57.f * t));
+        const float blast = (.96f * thump + .80f * body[i]) * std::exp(-44.f * t);
+        const float tail = .31f * body[i] * std::min(1.f, 170.f * echo) * std::exp(-22.f * echo);
+        out[i] = std::min({1.f, t * 3600.f, (seconds - t) * 50.f}) * std::tanh(crack + blast + tail);
+    }
+    return finish(out, .78f);
+}
+
+Sound hitMarker() {
+    // Leave the first few milliseconds clear for the shot, then ring like struck metal.
+    Wave out = noise(.09f, {{1320,.8f,.75f},{3200,.9f,.5f}});
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        const float t = std::max(0.f, float(i) / Rate - .024f);
+        const float ring = std::sin(Turn * 1540.f * t) + .52f * std::sin(Turn * 2465.f * t);
+        out[i] = std::min(1.f, t * 1800.f) * (ring * std::exp(-77.f * t) + out[i] * std::exp(-295.f * t));
+    }
+    return finish(out, .56f);
 }
 
 Sound burner() {

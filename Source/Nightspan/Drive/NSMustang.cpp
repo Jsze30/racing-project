@@ -457,7 +457,8 @@ constinit const Fittings MustangFit{
     .lamp={-.10f,1.60f,1.40f},.jets={{}},.nozzle=0,
     .tip={-.80f,5.63f,1.83f},.tail={-7.07f,0,2.36f},
     .eye=Eye,.main={0,2.f,1.47f},.noseRadius=.158f,.mainRadius=.343f,.halfWidth=0,
-    .paint=0xc6cbcf,.burner=0,.draw=mustang,.nose={-4.98f,0,1.60f},
+    .paint=0xc6cbcf,.burner=0,.draw=mustang,.muzzle={-.06f,2.23f,1.52f},
+    .nose={-4.98f,0,1.60f},
     .props={{{.hub={Spin,0,Shaft},.radius=1.70f,.chord=.285f,.blades=4}}},
     .coats={0x4a5138,0xa8241d,0xc2a679,0x16283f},
 };

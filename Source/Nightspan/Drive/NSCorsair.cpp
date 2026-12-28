@@ -449,7 +449,8 @@ constinit const Fittings CorsairFit{
     .lamp={-.05f,2.05f,1.60f},.jets={{}},.nozzle=0,
     .tip={-.70f,6.23f,2.25f},.tail={-7.93f,0,2.66f},
     .eye=Eye,.main={0,1.908f,1.60f},.noseRadius=.162f,.mainRadius=Tyre,.halfWidth=0,
-    .paint=0x1d2f55,.burner=0,.draw=corsair,.nose={-6.23f,0,2.14f},
+    .paint=0x1d2f55,.burner=0,.draw=corsair,.muzzle={.36f,3.12f,1.74f},
+    .nose={-6.23f,0,2.14f},
     .props={{{.hub={Spin,0,Shaft},.radius=2.f,.chord=.325f,.blades=4}}},
     .coats={0x2f4a63,0xe9e6da,0xe8a823,0x35203f},
 };

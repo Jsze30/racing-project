@@ -238,7 +238,8 @@ constinit const Fittings CoronaFit{
     .lamp={2.15f,0,.80f},.jets={{{-4.4f,0,Axis}}},.nozzle=.235f,
     .tip={.62f,4.965f,Axis},.tail={-4.4f,0,3.62f},
     .eye={1.42f,0,4.02f},.main={0,PodY,PodZ-.02f},.noseRadius=.29f,.mainRadius=.29f,.halfWidth=.235f,
-    .paint=0xcfd6dc,.burner=0x6ee7ff,.draw=corona,.nose={1.60f,0,PodZ-.02f},
+    .paint=0xcfd6dc,.burner=0x6ee7ff,.draw=corona,.muzzle={2.52f,2.50f,1.31f},
+    .nose={1.60f,0,PodZ-.02f},
     .coats={0x6a3f7e,0xc98a4e,0xd8342c,0x1c6f6b},
 };
 

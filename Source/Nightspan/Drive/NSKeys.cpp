@@ -102,6 +102,8 @@ constexpr std::array table{
     Keys::Row{Action::Cars,{},{},0,{{{"C",0,Keys::Garage}}}},
     Keys::Row{Action::Bikes,{},{},0,{{{"B",0,Keys::Garage}}}},
     Keys::Row{Action::Craft,{},{},0,{{{"F",0,Keys::Garage}}}},
+    Keys::Row{Action::Drones,{},{},0,{{{"U",0,Keys::Garage}}}},
+    Keys::Row{Action::Helicopters,{},{},0,{{{"J",0,Keys::Garage}}}},
     Keys::Row{Action::NextType,{},{},0,{{{"X",0,Keys::Garage},{"Gamepad_FaceButton_Left",0,Keys::Garage}}}},
     Keys::Row{Action::PrevClass,{},{},0,{{{"A",0,Keys::Garage},{"Gamepad_LeftShoulder",0,Keys::Garage}}}},
     Keys::Row{Action::NextClass,{},{},0,{{{"D",0,Keys::Garage},{"Gamepad_RightShoulder",0,Keys::Garage}}}},
@@ -241,7 +243,7 @@ Keys Keys::forFlight() const {
             const bool flight=action==Action::Prev || action==Action::Next || action==Action::Left || action==Action::Right ||
                               action==Action::Handbrake || action==Action::Nitro;
             const auto key=set[i];
-            const bool extra=key=="Q" || key=="E" || key=="V" || key=="Gamepad_LeftShoulder" || key=="Gamepad_RightShoulder";
+            const bool extra=key=="Q" || key=="E" || key=="V" || key=="X" || key=="Gamepad_FaceButton_Right" || key=="Gamepad_LeftShoulder" || key=="Gamepad_RightShoulder";
             if (!onRoad(i) || (!flight && !extra && key!="Down")) continue;
             int row=i;
             while (row<Count && set[row]!=standard(row)) {

@@ -121,6 +121,7 @@ struct Controls {
     bool burnout=false; // Both pedals held together near a stop, before release smoothing.
     float launch=0; // Brief 0..1 request from a quick analog stroke.
     bool takeoff=false; // Full power for a plane that taxis.
+    bool fire=false;
 };
 struct Wheel {
     float spin=0,omega=0,travel=0,load=0,slip=0,slide=0,steer=0;

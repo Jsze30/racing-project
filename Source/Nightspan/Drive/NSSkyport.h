@@ -103,17 +103,33 @@ inline constexpr std::array<Board,10> Boards{{
 // Aircraft face +X with the origin on the paving between the main wheels.
 enum class Craft : std::uint8_t { Manta, Lance, Swift, Drover, F22, F15, F16, F35, Scythe, Nacre, Sundog,
     A10, SR71, B2, Mustang, Corsair, Extra, Beaver, Jumbo, Concorde, Hercules,
-    Shrike, Jester, Cumulus, Umbra, Petrel, Harrow, Solace, Wisp, Corona };
-enum class Engine : std::uint8_t { Jet, Fan, Piston, Turboprop, Ion }; // A jet has an afterburner, a fan has none.
+    Shrike, Jester, Cumulus, Umbra, Petrel, Harrow, Solace, Wisp, Corona,
+    Redshift, Razorfish, Helior, Crossbolt, Firetail, Ionwing,
+    Kickflip, Pinwheel, Sidewinder, Tumbler, Spinel, Jackknife,
+    Glasswing, Aperture, Nightjar, Periscope, Farsight, Echolot,
+    Portage, Trestle, Windlass, Cistern, Boxcar, Mammoth,
+    Bell47, MD500, Bell206, Cabri, Pika, Tanager,
+    H130, A109, S97, Katana, Sailfin, Razorwing,
+    H145, Dolphin, Jayhawk, AW139, Ka32, Puffin,
+    Chinook, KingStallion, Skycrane, Mi26, Ironclad, Crossbill, Count };
+enum class Engine : std::uint8_t { Jet, Fan, Piston, Turboprop, Ion, Electric, Turbine }; // A jet has an afterburner, a fan has none.
 // The classes of the hangar's menu, from left to right.
-enum class Kind : std::uint8_t { Jet, Stunt, Prop, Big, Count };
-inline constexpr std::array<std::string_view,std::size_t(Kind::Count)> KindNames{"Jets","Stunt","Props","Big"};
+enum class Family : std::uint8_t { Plane, Drone, Helicopter };
+enum class Kind : std::uint8_t { Jet, Stunt, Prop, Big, Sprint, Freestyle, Scout, Hauler, Light, Sport, Rescue, Heavy, Count };
+inline constexpr std::array<std::string_view,std::size_t(Kind::Count)> KindNames{
+    "Jets","Stunt","Props","Big", "Sprint","Freestyle","Scout","Hauler", "Light","Sport","Rescue","Heavy"
+};
+inline constexpr int ClassesPerFamily=4;
+constexpr std::string_view familyName(Family family) {
+    constexpr std::string_view names[]{"Planes","Drones","Helicopters"};
+    return names[int(family)];
+}
 struct Airframe {
     float nose,tail,halfSpan,height;
     V3 door; // Sill of the forward left entry, where a jet bridge meets the hull.
     // Aircraft available at the hangar also carry a flight envelope. Speeds are m/s.
     std::string_view name{};
-    float rotate=0,top=0,thrust=0,rollRate=0,pitchRate=0; // Rotation, level speed, static acceleration, and the degrees/s a held stick rolls and loops with.
+    float rotate=0,top=0,thrust=0,rollRate=0,pitchRate=0; // Rotation (climb rate for rotors), level speed, acceleration, roll and pitch in degrees/s.
     bool original=false;
     Kind kind=Kind::Jet;
     Engine engine=Engine::Jet;
@@ -121,7 +137,7 @@ struct Airframe {
     float stance=0;         // Nose up on a tail wheel, degrees.
     bool hover=false,floats=false; // Lands upright on its lift, or on open water.
 };
-inline constexpr std::array<Airframe,30> Airframes{{
+inline constexpr std::array<Airframe,std::size_t(Craft::Count)> Airframes{{
     {27,19,34,12.5f,{17.5f,-6.f,4.1f}},
     {34,28,13.5f,11.f,{22.f,-1.75f,4.3f}},
     {11.5f,10.5f,14,7.5f,{6.5f,-1.5f,1.4f}},
@@ -151,17 +167,82 @@ inline constexpr std::array<Airframe,30> Airframes{{
     {8.55f,8.02f,7.8f,5.02f,{},"Harrow",45,190,15,90,50,true,Kind::Jet,Engine::Fan,6.5f,0.85f,0,true},
     {17.6f,8.3f,8.42f,6.15f,{},"Solace",56,360,15,90,48,true,Kind::Jet,Engine::Fan,6.5f,0.8f},
     {4.2f,3.4f,3.52f,2.21f,{},"Wisp",48,320,26,180,84,true,Kind::Stunt,Engine::Ion,10,1.35f},
-    {5,4.42f,5,6.21f,{},"Corona",40,300,20,150,70,true,Kind::Stunt,Engine::Ion,9,1.2f,0,true}
+    {5,4.42f,5,6.21f,{},"Corona",40,300,20,150,70,true,Kind::Stunt,Engine::Ion,9,1.2f,0,true},
+    {1.06f,1.06f,.86f,.46f,{},"Redshift",52,131,77,225,180,true,Kind::Sprint,Engine::Electric,11,1.48f,0,true},
+    {.87f,1.08f,1.13f,.48f,{},"Razorfish",49,121,71,245,188,true,Kind::Sprint,Engine::Electric,10,1.55f,0,true},
+    {1.39f,1.39f,.63f,.52f,{},"Helior",44,114,58,198,164,true,Kind::Sprint,Engine::Electric,10,1.32f,0,true},
+    {1.12f,1.12f,1.01f,.44f,{},"Crossbolt",55,135,74,215,175,true,Kind::Sprint,Engine::Electric,11,1.41f,0,true},
+    {.95f,1.28f,1.13f,.54f,{},"Firetail",47,126,69,235,186,true,Kind::Sprint,Engine::Electric,10,1.51f,0,true},
+    {1.16f,1.04f,1.39f,.58f,{},"Ionwing",42,105,56,182,156,true,Kind::Sprint,Engine::Electric,9,1.25f,0,true},
+    {.71f,.71f,.71f,.47f,{},"Kickflip",51,102,76,310,242,true,Kind::Freestyle,Engine::Electric,12,1.84f,0,true},
+    {.79f,.79f,.79f,.45f,{},"Pinwheel",43,85,61,282,232,true,Kind::Freestyle,Engine::Electric,11,1.69f,0,true},
+    {.99f,.99f,.89f,.5f,{},"Sidewinder",50,110,72,288,216,true,Kind::Freestyle,Engine::Electric,11,1.73f,0,true},
+    {.86f,.86f,.93f,.51f,{},"Tumbler",46,96,70,305,254,true,Kind::Freestyle,Engine::Electric,12,1.88f,0,true},
+    {.98f,.98f,1.08f,.57f,{},"Spinel",39,78,49,253,205,true,Kind::Freestyle,Engine::Electric,10,1.6f,0,true},
+    {.85f,1.03f,1.11f,.49f,{},"Jackknife",48,106,68,298,225,true,Kind::Freestyle,Engine::Electric,11,1.77f,0,true},
+    {1.12f,1.1f,1.37f,.75f,{},"Glasswing",37,90,46,158,126,true,Kind::Scout,Engine::Electric,8,1.17f,0,true},
+    {1.31f,1.31f,1.46f,1.05f,{},"Aperture",31,72,35,130,105,true,Kind::Scout,Engine::Electric,7,1.03f,0,true},
+    {1.17f,1.4f,1.75f,.8f,{},"Nightjar",41,95,51,170,142,true,Kind::Scout,Engine::Electric,9,1.28f,0,true},
+    {1.02f,1.02f,1.07f,1.24f,{},"Periscope",30,68,33,133,101,true,Kind::Scout,Engine::Electric,7,.98f,0,true},
+    {1.55f,1.55f,1.4f,.91f,{},"Farsight",35,84,40,142,112,true,Kind::Scout,Engine::Electric,8,1.11f,0,true},
+    {1.12f,1.48f,1.34f,.97f,{},"Echolot",32,76,39,152,122,true,Kind::Scout,Engine::Electric,8,1.14f,0,true},
+    {1.33f,1.33f,1.48f,1.18f,{},"Portage",34,78,34,120,96,true,Kind::Hauler,Engine::Electric,7,1.05f,0,true},
+    {2.21f,2.21f,1.86f,1.58f,{},"Trestle",26,61,25,93,74,true,Kind::Hauler,Engine::Electric,6,.89f,0,true},
+    {1.81f,1.81f,1.99f,1.72f,{},"Windlass",29,69,28,110,86,true,Kind::Hauler,Engine::Electric,6,.95f,0,true},
+    {1.98f,1.98f,2.15f,1.55f,{},"Cistern",23,54,21,84,71,true,Kind::Hauler,Engine::Electric,5,.82f,0,true},
+    {2.06f,2.06f,1.72f,1.41f,{},"Boxcar",27,65,27,98,81,true,Kind::Hauler,Engine::Electric,6,.91f,0,true},
+    {2.43f,2.43f,2.43f,1.91f,{},"Mammoth",20,48,18,76,65,true,Kind::Hauler,Engine::Electric,5,.76f,0,true},
+    {2.35f,9.1f,5.65f,2.95f,{},"Bell 47G",15,75,21,95,73,false,Kind::Light,Engine::Turbine,5,1.07f,0,true},
+    {2.55f,7.05f,4.02f,2.83f,{},"MD 500E",22,89,28,135,92,false,Kind::Light,Engine::Turbine,7,1.31f,0,true},
+    {3.35f,8.75f,5.08f,3.52f,{},"Bell 206 JetRanger",18,83,23,111,81,false,Kind::Light,Engine::Turbine,6,1.14f,0,true},
+    {2.33f,6.7f,3.6f,2.57f,{},"Cabri G2",17,79,25,128,89,false,Kind::Light,Engine::Turbine,6,1.24f,0,true},
+    {1.98f,3.85f,3.42f,3.38f,{},"Pika",24,86,30,145,106,true,Kind::Light,Engine::Turbine,7,1.42f,0,true},
+    {3.24f,8.08f,4.77f,3.57f,{},"Tanager",20,92,26,118,85,true,Kind::Light,Engine::Turbine,6,1.21f,0,true,true},
+    {3.65f,9.2f,5.35f,3.68f,{},"Airbus H130",21,94,28,129,94,false,Kind::Sport,Engine::Turbine,7,1.27f,0,true},
+    {4.42f,9.73f,5.5f,3.62f,{},"A109 Power",22,101,30,135,96,false,Kind::Sport,Engine::Turbine,7,1.32f,0,true},
+    {4.8f,7.65f,5.18f,4.47f,{},"S-97 Raider",26,113,36,151,107,false,Kind::Sport,Engine::Turbine,8,1.48f,0,true},
+    {4.92f,7.3f,5.02f,3.82f,{},"Katana",27,115,38,157,112,true,Kind::Sport,Engine::Turbine,8,1.5f,0,true},
+    {3.52f,7.96f,4.38f,3.24f,{},"Sailfin",24,104,32,143,99,true,Kind::Sport,Engine::Turbine,7,1.37f,0,true},
+    {3.84f,8.12f,4.56f,3.08f,{},"Razorwing",25,109,34,163,114,true,Kind::Sport,Engine::Turbine,8,1.52f,0,true},
+    {3.96f,8.98f,5.4f,3.95f,{},"Airbus H145",20,83,24,105,78,false,Kind::Rescue,Engine::Turbine,6,1.12f,0,true},
+    {4.67f,10.1f,5.97f,4.1f,{},"MH-65 Dolphin",19,88,26,110,81,false,Kind::Rescue,Engine::Turbine,6,1.17f,0,true},
+    {5.86f,12.45f,8.18f,5.23f,{},"MH-60T Jayhawk",18,91,25,96,70,false,Kind::Rescue,Engine::Turbine,6,1.05f,0,true},
+    {5.25f,11.24f,6.9f,4.96f,{},"AW139",21,93,27,101,75,false,Kind::Rescue,Engine::Turbine,6,1.1f,0,true},
+    {4.75f,7.8f,7.95f,5.62f,{},"Ka-32",17,76,22,91,68,false,Kind::Rescue,Engine::Turbine,5,1.02f,0,true},
+    {5.42f,11.6f,7.02f,5.16f,{},"Puffin",16,79,21,87,66,true,Kind::Rescue,Engine::Turbine,5,.98f,0,true},
+    {7.95f,15.12f,9.15f,5.88f,{},"CH-47 Chinook",16,83,22,85,63,false,Kind::Heavy,Engine::Turbine,5,.97f,0,true},
+    {7.63f,18.65f,12.04f,8.52f,{},"CH-53K King Stallion",15,81,21,79,59,false,Kind::Heavy,Engine::Turbine,5,.93f,0,true},
+    {6.36f,17.2f,10.98f,5.96f,{},"S-64 Skycrane",13,69,19,73,55,false,Kind::Heavy,Engine::Turbine,4,.88f,0,true},
+    {8.95f,25.3f,16,8.32f,{},"Mi-26 Halo",11,65,17,65,51,false,Kind::Heavy,Engine::Turbine,4,.82f,0,true},
+    {6.92f,11.8f,10.4f,7.8f,{},"Ironclad",18,85,24,88,67,true,Kind::Heavy,Engine::Turbine,5,1.01f,0,true},
+    {7.11f,13.8f,7.85f,6.48f,{},"Crossbill",14,73,20,77,58,true,Kind::Heavy,Engine::Turbine,4,.91f,0,true},
 }};
 constexpr const Airframe& airframe(Craft craft) {return Airframes[std::size_t(craft)];}
-constexpr bool flyable(Craft craft) {return craft>=Craft::F22;}
+constexpr bool flyable(Craft craft) {return craft>=Craft::F22 && craft<Craft::Count;}
+constexpr Family family(Craft craft) {return Family(int(airframe(craft).kind)/ClassesPerFamily);}
+constexpr bool drone(Craft craft) {return family(craft)==Family::Drone;}
+constexpr bool helicopter(Craft craft) {return family(craft)==Family::Helicopter;}
+constexpr bool rotorcraft(Craft craft) {return family(craft)!=Family::Plane;}
+constexpr int firstIndex(Family family) {
+    constexpr Craft first[]{Craft::F22,Craft::Redshift,Craft::Bell47};
+    return int(first[int(family)])-int(Craft::F22);
+}
+constexpr int familySize(Family family) {
+    const int end=family==Family::Helicopter ? int(Craft::Count)-int(Craft::F22) : firstIndex(Family(int(family)+1));
+    return end-firstIndex(family);
+}
 // The player's fleet. The menu lists each class in this order.
 inline constexpr int PlaneCount=int(Airframes.size())-int(Craft::F22);
-inline constexpr std::array<Craft,PlaneCount> Fleet{
+inline constexpr auto Fleet=[] {
+    // Keep the original indices on the wire. New families are already in hangar order.
+    std::array<Craft,PlaneCount> fleet{
     Craft::F22,Craft::F35,Craft::F15,Craft::F16,Craft::Scythe,Craft::Sundog,Craft::A10,Craft::Harrow,
     Craft::B2,Craft::Nacre,Craft::SR71,Craft::Umbra,Craft::Mustang,Craft::Corsair,Craft::Shrike,Craft::Extra,Craft::Jester,
     Craft::Wisp,Craft::Corona,Craft::Beaver,Craft::Petrel,Craft::Solace,Craft::Concorde,Craft::Jumbo,Craft::Hercules,Craft::Cumulus
-};
+    };
+    for (int i=firstIndex(Family::Drone);i<PlaneCount;++i) fleet[i]=Craft(int(Craft::F22)+i);
+    return fleet;
+}();
 constexpr Craft planeAt(int index) {return Fleet[std::size_t(index)];}
 constexpr int planeIndex(Craft craft) {
     for (int i=0;i<PlaneCount;++i) if (Fleet[std::size_t(i)]==craft) return i;
@@ -176,6 +257,9 @@ constexpr V3 berth(Craft craft) {
 }
 // The way back to the hangar's menu. The apron from x 1400 to 1500 stays clear of the airport's own.
 inline constexpr CraftPad PlanePad{placed(1450,4262,Shelf),radians(170)};
+inline constexpr CraftPad Helipad{placed(1550,4240,Shelf),.5f*Pi};
+inline constexpr CraftPad DronePad{placed(1508,4240,Shelf),.5f*Pi};
+constexpr CraftPad padFor(Craft craft) {return drone(craft) ? DronePad : helicopter(craft) ? Helipad : PlanePad;}
 // Light sources just under the two suspended fittings, relative to the display floor.
 inline constexpr V3 HangarKey{-8,15,26.6f}, HangarFill{8,-16.5f,26.6f};
 

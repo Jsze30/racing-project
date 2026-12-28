@@ -388,7 +388,8 @@ constinit const Fittings PetrelFit{
     .lamp={4.6f,0,.95f},.jets={{}},.nozzle=0,
     .tip={.22f,9.49f,3.74f},.tail={-7.74f,0,4.7f},
     .eye={2.62f,0,2.52f},.main={0,1.0f,.98f},.noseRadius=.27f,.mainRadius=.38f,.halfWidth=0,
-    .paint=0xe9e2d0,.burner=0,.draw=petrel,.nose={4.6f,0,1.38f},.props={{{{2.10f,Nacelle.y,3.76f},1.38f,.25f,5,1,false,0x1b1e22,0xe8e4d8}}},
+    .paint=0xe9e2d0,.burner=0,.draw=petrel,.muzzle={1.42f,5.70f,3.63f},
+    .nose={4.6f,0,1.38f},.props={{{{2.10f,Nacelle.y,3.76f},1.38f,.25f,5,1,false,0x1b1e22,0xe8e4d8}}},
     .coats={0xe2601f,0x152238,0xbfc6ca,0x2d6b62},.crew=false,
 };
 

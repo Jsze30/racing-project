@@ -219,7 +219,8 @@ constinit const Fittings WispFit{
     .lamp={2.30f,0,.60f},.jets={{{-3.3f,0,Axis}}},.nozzle=.165f,
     .tip={.30f,TipY+.055f,1.02f},.tail={-3.3f,0,1.32f},
     .eye={.12f,0,1.405f},.main={-.02f,.45f,.655f},.noseRadius=.125f,.mainRadius=.165f,.halfWidth=.165f,
-    .paint=0xf3c23c,.burner=0x6ee7ff,.draw=wisp,.nose={2.40f,0,.76f},
+    .paint=0xf3c23c,.burner=0x6ee7ff,.draw=wisp,.muzzle={1.58f,2.11f,.74f},
+    .nose={2.40f,0,.76f},
     .coats={0xf1f0ea,0x15171b,0xb8232a,0x3fb0b8},
 };
 

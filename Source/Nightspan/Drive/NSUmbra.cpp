@@ -342,7 +342,8 @@ constinit const Fittings UmbraFit{
     .lamp={7.4f,0,1.55f},.jets={{{-10.3f,.8f,2.0f}}},.nozzle=.42f,
     .tip={-9.5f,6.55f,2.4f},.tail={-11.f,0,2.72f},
     .eye={6.4f,0,3.36f},.main={0,1.95f,2.28f},.noseRadius=.31f,.mainRadius=.37f,.halfWidth=.6f,
-    .paint=0x1c1d24,.burner=0xff8a3c,.draw=umbra,.nose={7.1f,0,2.25f},
+    .paint=0x1c1d24,.burner=0xff8a3c,.draw=umbra,.muzzle={.36f,2.64f,2.45f},
+    .nose={7.1f,0,2.25f},
     .coats={0xe2ddd0,0xb06a3e,0x3a2a5a,0xd9e4ea},
 };
 

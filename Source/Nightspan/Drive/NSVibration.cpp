@@ -54,7 +54,7 @@ void Game::Vibration::feel(const Boat& boat) {
 }
 
 // The wheels, the air over a loaded wing, the burner and whatever the plane meets.
-void Game::Vibration::feel(const Airfield::Pilot& flown) {
+void Game::Vibration::feel(const Airfield::Pilot& flown,const Gun& weapon) {
     const auto& plane=flown.plane;
     const auto& type=skyport::airframe(plane.craft);
     const float roll=flown.grounded ? .16f*smooth(4,60,plane.speed) : 0.f;
@@ -63,8 +63,10 @@ void Game::Vibration::feel(const Airfield::Pilot& flown) {
     const float boom=smooth(.45f,.05f,flown.wake.boom);
     const float crash=flown.impact>0 ? lerp(.35f,1.f,flown.wake.force)*smooth(.6f,1.f,flown.impact) : 0.f;
     const float burner=type.engine==skyport::Engine::Jet ? .10f*smooth(.92f,1.f,plane.power) : 0.f;
-    const float low=std::max({roll,touch,.8f*boom,crash,burner,flown.stall ? .35f : 0.f});
-    const float high=std::max({.34f*strain,.5f*touch,.7f*crash,.5f*roll,flown.stall ? .3f : 0.f});
+    const float rotor=skyport::rotorcraft(plane.craft) ? smooth(.6f,1.f,plane.power)*.074f : 0.f;
+    const float round=smooth(.032f,Gun::Flash,weapon.flash);
+    const float low=std::max({roll,touch,.8f*boom,crash,burner,flown.stall ? .35f : 0.f,rotor,.17f*round});
+    const float high=std::max({.34f*strain,.5f*touch,.7f*crash,.5f*roll,flown.stall ? .3f : 0.f,.33f*round});
     now.fill({sat(low*.01f*float(strength)),sat(high*.01f*float(strength))});
 }
 } // namespace night

@@ -741,7 +741,7 @@ void sundog(Aircraft& plane,Mat paint,int livery,int detail) {
 }
 
 constinit const Fittings SundogFit{{3.10f,0,1.73f},{{{-6.15f,0,2.36f}}},.91f,{-3.30f,6.34f,2.34f},{-5.8f,0,3.2f},
-    {1.45f,0,3.53f},{0,2.25f,1.82f},.28f,.37f,.91f,0x20232b,0x9c57ff,sundog,
+    {1.45f,0,3.53f},{0,2.25f,1.82f},.28f,.37f,.91f,0x20232b,0x9c57ff,sundog,{1.20f,4.48f,2.10f},
     {},{},{0xece9e1,0xf1b21a,0xdfe6e9,0xeef0ee}};
 
 } // namespace night

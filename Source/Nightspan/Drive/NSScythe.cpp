@@ -721,7 +721,7 @@ void scythe(Aircraft& plane,Mat paint,int livery,int detail) {
 }
 
 constinit const Fittings ScytheFit{{5.45f,0,1.53f},{{{-6.50f,1.20f,1.96f}}},.23f,{5.65f,7.46f,2.16f},{-6.4f,0,1.95f},
-    {4.90f,0,3.04f},{0,1.42f,1.43f},.29f,.38f,.74f,0xe5edf0,0xff4916,scythe,
+    {4.90f,0,3.04f},{0,1.42f,1.43f},.29f,.38f,.74f,0xe5edf0,0xff4916,scythe,{2.87f,4.74f,1.93f},
     {},{},{0x1c1d22,0x8b9784,0xc4271e,0x1b469b}};
 
 } // namespace night

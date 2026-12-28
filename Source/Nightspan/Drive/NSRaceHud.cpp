@@ -574,7 +574,14 @@ void friendTags(Canvas& c,const Game& game) {
             aim=V2{local.y,-local.x}*(c.width+c.height);
         }
         const float lift=seat==runner ? 32*smooth(MarkFrom,5.f,distance) : 0.f;
-        const V2 rest=bearing ? aim : aim-V2{0,around.y+lift};
+        V2 rest=bearing ? aim : aim-V2{0,around.y+lift};
+        // The label and its arrow must never cover the aircraft's sight.
+        if (game.pilot.active && !game.filtered.lookBack && !bearing) {
+            const float sight=(game.sightY()-.5f)*c.height;
+            const float center=smooth(around.x+50,around.x,std::abs(rest.x));
+            const float near=smooth(100,38,std::abs(rest.y-sight));
+            rest.y-=center*near*std::max(0.f,rest.y-sight+around.y+24);
+        }
         // A hunter less than two seconds behind turns red.
         const Vehicle& car=race.rivals[i].car;
         const float behind=(distance-spec(car.model).length)/std::max(6.f,len(car.velocity.xy()));

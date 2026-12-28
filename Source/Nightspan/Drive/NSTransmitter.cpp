@@ -341,7 +341,10 @@ void Transmitter::drive(Game& game, Controls& input, bool focused, float silence
         if (active) {
             input.tilt=false;
             input.analog=input.stick=true;
-            input.throttle=lever;
+            if (skyport::rotorcraft(game.pilot.plane.craft)) {
+                input.throttle=sat((lever-.54f)/.46f);
+                input.brake=std::max(input.brake,sat((.46f-lever)/.46f));
+            } else input.throttle=lever;
             input.steer=bank;
             input.pitch=pull;
             input.rudder=rudder;

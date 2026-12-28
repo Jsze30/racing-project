@@ -419,7 +419,7 @@ std::vector<V3> Game::cars() const {
 }
 
 void Game::flyPlanes(float dt) {
-    airfield.tick(cars(),dt,pilot.active && !pilot.grounded ? &pilot.plane : nullptr);
+    airfield.tick(cars(),dt,pilot.active && !pilot.grounded ? &pilot.plane : nullptr,city.get());
     airfield.solids(player.p,traffic.movers);
 }
 
@@ -670,7 +670,7 @@ int Game::nearbyGarage() const {
     if (race.active) return -1;
     if (const Mode now=mode(); now!=Mode::Road) {
         const bool settled=now==Mode::Plane ? pilot.grounded && pilot.impact<=0 : !skipper.boat.capsized;
-        const bool there=craftPad(now).holds(player.p,craftSize(now)) || (now==Mode::Plane && skyport::hangarDepth(player.p)>0);
+        const bool there=craftPad().holds(player.p,craftSize(now)) || (now==Mode::Plane && skyport::hangarDepth(player.p)>0);
         return settled && there && len2(player.velocity.xy())<=speedLimit*speedLimit ? homePad(now) : -1;
     }
     if (player.freeMotion() || player.overboard || len2(player.velocity.xy())>speedLimit*speedLimit) return -1;
@@ -1292,10 +1292,10 @@ void Game::frame(float delta, Controls raw) {
     advance(delta, raw);
     handling = mine;
     // A burst of thrust followed by braking can leave it on the same pad.
-    if (departing && (mode()==Mode::Plane ? !pilot.grounded : mode()==Mode::Road || !craftPad(mode()).holds(player.p,craftSize(mode())))) departing=false;
+    if (departing && (mode()==Mode::Plane ? !pilot.grounded : mode()==Mode::Road || !craftPad().holds(player.p,craftSize(mode())))) departing=false;
     // Only hands that drive with a controller feel the road.
     if (skipper.active) vibration.feel(skipper.boat);
-    if (pilot.active) vibration.feel(pilot);
+    if (pilot.active) vibration.feel(pilot,gun);
     if (paused() || !raw.pad || raw.tilt || raw.stick || player.overboard || (race.active && race.elapsed < race.launch())) vibration.now = {};
     // What is chosen, typed or waited for on a page goes with it, also when a race begins underneath.
     if (theirs && !joining() && screen != Screen::Phone) theirs.reset();
@@ -1369,7 +1369,11 @@ void Game::advance(float delta, Controls raw) {
             localSeconds += 24.0 * FixedDt;
             if (localSeconds >= 86400) localSeconds -= 86400;
         }
-        if (room.together()) roomStep();
+        gun.tick(FixedDt);
+        if (room.together()) {
+            for (auto& rival:race.rivals) rival.gun.tick(FixedDt);
+            roomStep();
+        }
         if (mode()!=Mode::Road && paused()) {
             craftIdle();
             continue;
@@ -1379,6 +1383,8 @@ void Game::advance(float delta, Controls raw) {
             demand.handbrake|=brakeTap;
             const bool canReset=!needResetRelease, crashed=pilot.impact>0;
             flightStep(demand,FixedDt);
+            if (demand.fire && !demand.lookBack && !crashed && !demand.reset && pilot.impact<=0 &&
+                pilot.plane.damage<1 && gun.cooldown<1.e-5f) fireGun();
             if (!transmitter.name.empty() && ((canReset && needResetRelease) || (crashed && pilot.impact==0))) {
                 // Recover and crash returns both need a fresh idle sample, just like a grounded pause.
                 transmitter.drive(*this,demand,false,0);
@@ -1646,7 +1652,7 @@ void Game::pinEvent(Action kind, int index) {
         // Road directions lead to the street. Planes and boats head for their own pad there.
         const bool home=index==homePad(mode());
         const V3 street=index==HangarPad ? skyport::placed(1450,4035,6) : index==DockPad ? V3{-900,1100,6} : garage.pad.p;
-        mapPin = {std::string(garage.name),home ? craftPad(mode()).p : city->sample(street,garage.pad.road).p};
+        mapPin = {std::string(garage.name),home ? craftPad().p : city->sample(street,garage.pad.road).p};
         mapCursor = (home ? mapPin.p : garage.pad.p).xy();
         return;
     }
@@ -1713,26 +1719,43 @@ void Game::pinAt(V2 world, int preferRoad, bool nudge) {
 }
 
 std::span<const std::string_view> Game::garageClasses() const {
-    if (craftMenu()==Mode::Plane) return skyport::KindNames;
+    if (planeMenu()) {
+        const auto first=int(skyport::family(planeChoice()))*skyport::ClassesPerFamily;
+        return std::span{skyport::KindNames}.subspan(first,skyport::ClassesPerFamily);
+    }
     if (craftMenu()==Mode::Boat) return CraftworkNames;
     return GarageClasses;
 }
 
+bool Game::garageType(int row) const {
+    if (planeMenu()) return skyport::family(skyport::planeAt(row))==skyport::family(planeChoice());
+    return craftMenu()!=Mode::Road || spec(Model(row)).bike==spec(Model(selection)).bike;
+}
+
 bool Game::garageIncludes(int row) const {
-    return garageClass(row)==garageClass(garagePick()) &&
-           (craftMenu()!=Mode::Road || spec(Model(row)).bike==spec(Model(selection)).bike);
+    return garageType(row) && garageClass(row)==garageClass(garagePick());
 }
 
 void Game::filterGarage(Action command,int index) {
     if (screen!=Screen::Garage || (choosing() && page().given())) return;
     if (command==Action::NextType) {
-        if (craftMenu()!=Mode::Road) command=Action::Cars;
+        if (planeMenu() && !skyport::helicopter(planeChoice()))
+            command=skyport::drone(planeChoice()) ? Action::Helicopters : Action::Drones;
+        else if (craftMenu()!=Mode::Road) command=Action::Cars;
         else if (spec(Model(selection)).bike) command=offers()!=Mode::Road ? Action::Craft : Action::Cars;
         else command=Action::Bikes;
     }
-    if (command==Action::Craft) {
+    if (command==Action::Craft || command==Action::Drones || command==Action::Helicopters) {
         const Mode offer=offers();
-        if (offer==Mode::Road || tab==offer) return;
+        if (offer==Mode::Road || (offer==Mode::Boat && command!=Action::Craft)) return;
+        if (offer==Mode::Plane) {
+            const auto family=command==Action::Drones ? skyport::Family::Drone :
+                              command==Action::Helicopters ? skyport::Family::Helicopter : skyport::Family::Plane;
+            if (skyport::family(planeChoice())!=family)
+                craftIndex[int(offer)]=pilot.active && skyport::family(pilot.plane.craft)==family
+                    ? skyport::planeIndex(pilot.plane.craft) : skyport::firstIndex(family);
+            else if (tab==offer) return;
+        } else if (tab==offer) return;
         tab=offer;
         previewFinish=liveries[int(tab)][craftIndex[int(tab)]];
         previewRig={};
@@ -1765,7 +1788,7 @@ void Game::filterGarage(Action command,int index) {
     else if (command==Action::PrevClass) grade=(grade+count-1)%count;
     else if (command==Action::NextClass) grade=(grade+1)%count;
     else bike=command==Action::Bikes;
-    const auto fits=[&](int row) {return garageClass(row)==grade && (!road || spec(Model(row)).bike==bike);};
+    const auto fits=[&](int row) {return garageClass(row)==grade && (road ? spec(Model(row)).bike==bike : garageType(row));};
     if (fits(current)) return;
     // The one that is out comes first.
     if (const int own=road ? int(garageModel()) : craft(tab); fits(own)) return select(own);
@@ -2452,14 +2475,14 @@ void Game::action(Action command) {
         return;
     }
     if (screen==Screen::Garage && (command==Action::Cars || command==Action::Bikes || command==Action::Craft ||
-                                  command==Action::NextType || command==Action::PrevClass || command==Action::NextClass)) {
+                                  command==Action::Drones || command==Action::Helicopters || command==Action::NextType || command==Action::PrevClass || command==Action::NextClass)) {
         filterGarage(command);
         return;
     }
     const int pick = int(command) - int(Action::Pick1);
     if (pick >= 0 && pick < GarageShortcuts && (screen == Screen::Drive || screen == Screen::Garage)) {
         if (screen != Screen::Garage && nearbyGarage() >= 0) action(Action::Garage);
-        if (screen == Screen::Garage) select(pick);
+        if (screen == Screen::Garage) select(pick+(planeMenu() ? skyport::firstIndex(skyport::family(planeChoice())) : 0));
         return;
     }
     if (command == Action::Left || command == Action::Right) {

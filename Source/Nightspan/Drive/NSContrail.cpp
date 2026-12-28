@@ -228,6 +228,12 @@ void plunge(Tile& out,const Airfield::Flight& plane,const Crash& hit,const Frame
 }
 } // namespace
 
+void rotorBlur(Geo hub,const Aircraft::Prop& prop,float power,V3 light) {
+    const V3 side=prop.axis.x ? V3{0,1,0} : V3{1,0,0};
+    const Frame disc{{},prop.axis,side,cross(prop.axis,side)};
+    blur(hub.local(disc),prop,prop.phase+.5f*Pi,power,light);
+}
+
 bool Airfield::Pilot::wrecked(const City& city) const {return impact>0 && wake.force>=Blaze && !sinking(city);}
 
 bool Airfield::Pilot::sinking(const City& city) const {
@@ -255,7 +261,7 @@ void Wake::follow(const Pilot& pilot,const City& city,float dt) {
         spot=plane.p;
     }
     if (pilot.impact==1) {
-        force=sat(len(pilot.last.velocity)/CrashSpeed);
+        force=plane.damage>=1 ? 1.f : sat(len(pilot.last.velocity)/CrashSpeed);
         spot=plane.p;
     }
     grounded=pilot.grounded;
@@ -271,6 +277,7 @@ void Wake::follow(const Pilot& pilot,const City& city,float dt) {
     m={.p=body.point({tip.x,0,tip.z}),.wing=body.y*tip.y};
     m.floor=flightSurface(city,plane.p.xy());
     const bool water=waterAt(plane.p.xy());
+    if (skyport::rotorcraft(plane.craft)) return;
     if (pilot.grounded && touch<.5f && !water) m.smoke=(.6f+.4f*force)*smooth(.35f,.9f,plane.speed/type.rotate);
     if (pilot.grounded && type.floats && water) m.spray=sat(smooth(.25f,1.1f,plane.speed/type.rotate)*(.5f+.5f*smooth(1,0,touch)));
     if (pilot.grounded || pilot.impact>0) return;
@@ -420,13 +427,15 @@ void Game::drawPlaneWake(Tile& tile,const Airfield::Pilot& flown,const Frame& ey
     });
     // Standing on its engines a plane blows dust off the ground, or spray off the water, out in a ring.
     const float under=flightSurface(*city,plane.p.xy()),above=plane.p.z-under;
-    const float blow=type.hover ? smooth(.5f,1.3f,plane.tilt)*smooth(16,3,above)*smooth(38,14,speed)*(flown.grounded ? smooth(.1f,.7f,plane.power) : 1.f) : 0.f;
+    const float wash=skyport::drone(plane.craft) ? clamp(type.halfSpan*.32f,.14f,.45f) : 1.f;
+    const float blow=type.hover && plane.damage<1 ? smooth(.5f,1.3f,plane.tilt)*smooth(16*wash,3*wash,above)*smooth(38,14,speed)*
+                     (flown.grounded ? smooth(.1f,.7f,plane.power) : 1.f)*std::sqrt(wash) : 0.f;
     if (blow>.02f) {
         const bool wet=waterAt(plane.p.xy());
         const V3 tone=wet ? light : V3{light.x*.80f,light.y*.72f,light.z*.60f};
         // A low skirt that runs outward, and the gusts that tear off it.
         const float foot=.5f*type.halfSpan,wind=wet ? .8f : .5f;
-        const auto ring=[&](float radius,float height,float opacity) {return std::pair{V2{foot+radius,height},torn(tone,wind*blow*opacity,2.5f,opacity)};};
+        const auto ring=[&](float radius,float height,float opacity) {return std::pair{V2{foot+radius*wash,height*wash},torn(tone,wind*blow*opacity,2.5f,opacity)};};
         const std::array<std::pair<V2,Mat>,5> skirt{{ring(0,.15f,0),ring(2.5f,.4f,.8f),ring(6,1.1f,1),ring(10,2.2f,.5f),ring(15,3.6f,0)}};
         sleeve({out,pose({plane.p.xy(),under},0)},skirt,detail ? 18 : 30,{4,.07f});
         const int count=detail ? 16 : 32;
@@ -435,9 +444,9 @@ void Game::drawPlaneWake(Tile& tile,const Airfield::Pilot& flown,const Frame& ey
             const float t=float(turns-std::floor(turns));
             Rng place{mixBits(unsigned(i)*2654435761u+unsigned(std::int64_t(std::floor(turns))))};
             const V3 away{dir(Tau*(i+place.value())/count),0};
-            const float reach=.6f*type.halfSpan+(2+11*std::sqrt(t))*(.8f+.4f*place.value()),radius=1.f+3.4f*t;
+            const float reach=.6f*type.halfSpan+wash*(2+11*std::sqrt(t))*(.8f+.4f*place.value()),radius=wash*(1.f+3.4f*t);
             const V2 at=plane.p.xy()+away.xy()*reach;
-            cloud.push_back({{at,flightSurface(*city,at)+.35f*radius+2.2f*t*t*place.range(.4f,1.2f)},away*(1.3f*radius*(1-.6f*t)),radius,
+            cloud.push_back({{at,flightSurface(*city,at)+.35f*radius+wash*2.2f*t*t*place.range(.4f,1.2f)},away*(1.3f*radius*(1-.6f*t)),radius,
                              torn(tone,(wet ? .75f : .5f)*blow*smooth(0,.14f,t)*(1-t)*(1-t),lerp(.35f,.75f,t)),{place.value(),place.value()},.30f/radius,.25f});
         }
     }
@@ -450,4 +459,88 @@ void Game::drawPlaneWake(Tile& tile,const Airfield::Pilot& flown,const Frame& ey
         blur({out,body.compose(pose({prop.hub.x,side*prop.hub.y,prop.hub.z},0))},prop,-prop.turn*drift,turning,light);
 }
 
+// Tracers start at the muzzle. Only a short stretch lights up at a time,
+// so rapid fire reads as separate rounds even at the edge of the map.
+void Game::drawGunfire(Tile& tile,const Frame& eye,int detail,float sun) const {
+    Geo g{tile.mesh};
+    const auto shot=[&](const Gun& weapon,const Airfield::Flight& plane) {
+        if (weapon.flash<=0 || len2(weapon.muzzle-eye.origin)>2500*2500) return;
+        const V3 path=weapon.end-weapon.muzzle;
+        const float reach=len(path),t=1-weapon.flash/Gun::Flash;
+        if (reach<.04f) return;
+        const V3 dir=path/reach;
+        const float head=std::min(reach,(.045f+t)*std::max(1.35f*reach,135.f));
+        const float tail=head*smooth(.04f,.89f,t)*.86f;
+        // The flash rides the moving wing. The round keeps its original trajectory.
+        const Frame body=plane.frame();
+        const float side=dot(weapon.muzzle-body.origin,body.y)<0 ? -1.f : 1.f;
+        const V3 barrel=body.point(fittings(plane.craft).gun(side));
+        const V3 a=lerp(barrel,weapon.muzzle,smooth(0.f,.4f,t))+dir*tail,b=weapon.muzzle+dir*head;
+        const float glow=(3.8f+5.f*sun)*(1-.6f*t);
+        if (t<.88f && head>tail+.02f) {
+            // A taper keeps the line the same width on screen as it races away.
+            const float root=clamp(len(eye.origin-a)*.0018f,.009f,.21f);
+            const float tip=clamp(len(eye.origin-b)*.0022f,.018f,.6f);
+            g.cone(a,b,root,tip,lit(0xffb053,glow),6);
+        }
+        const auto flash=[&](V3 p,float width,float hot) {
+            const float r=width*clamp(.0034f*len(p-eye.origin),.035f,1.4f);
+            g.ellipsoid(p,{r,r,r},lit(0xffe297,glow*hot),6,4);
+        };
+        if (t<.51f && len2(barrel-eye.origin)>.75f) flash(barrel,1.9f-2.8f*t,2);
+        if (weapon.impact && head>=reach*.8f) {
+            flash(weapon.end,1.4f-.75f*t,1.6f);
+            Rng rng{mixBits(weapon.serial)};
+            const float range=len(weapon.end-eye.origin),size=clamp(.013f*range,.4f,3.2f);
+            for (int i=0;i<(detail ? 5 : 9);++i) {
+                const V3 away=unit(V3{rng.range(-1,1),rng.range(-1,1),rng.range(-.2f,1.5f)}-dir*.7f)*size*rng.range(.6f,1.6f);
+                const V3 p=weapon.end+away*t;
+                g.tube(p-away*.35f,p,.048f*size,lit(0xffae4b,glow),4,false);
+            }
+        }
+    };
+    const auto smoke=[&](const Airfield::Flight& plane) {
+        if (plane.damage<=.12f || len2(plane.p-eye.origin)>2500*2500) return;
+        const auto& size=skyport::airframe(plane.craft);
+        const float scale=clamp(.26f*size.halfSpan,.2f,5.f);
+        const Frame body=plane.frame();
+        const V3 at=body.point({-.22f*size.tail,0,.58f*size.height});
+        const V3 light=airLight(*city,plane.p,sun);
+        const auto seed=mixBits(unsigned(plane.craft)+unsigned(plane.livery)*39);
+        if (plane.wreck>0 && plane.wreck<1.25f) {
+            const Crash hit{plane.p,body.x,1,plane.wreck,scale,plane.p.z,false,seed};
+            if (waterAt(plane.p.xy())) plunge(tile,plane,hit,eye,detail==0,light);
+            else explode(tile,plane,hit,eye,detail==0,light,sun);
+        }
+        if (plane.wreck>0 && waterAt(plane.p.xy())) return;
+        const float loss=smooth(.12f,.96f,plane.damage),fade=smooth(14,10,plane.wreck);
+        std::vector<Puff> cloud;
+        const int count=detail ? 12 : 23;
+        const float life=plane.wreck>0 ? 3.f : 1.2f;
+        for (int i=0;i<count;++i) {
+            const double turns=seconds/life+double(i)/count;
+            const float t=float(turns-std::floor(turns)),age=t*life;
+            Rng rng{mixBits(seed+unsigned(i)*723u+unsigned(std::floor(turns)))};
+            const float r=scale*(.25f+1.8f*t)*rng.range(.82f,1.22f);
+            const V3 drift{rng.range(-.4f,.6f),rng.range(-.45f,.45f),rng.range(1.7f,2.3f)};
+            const V3 p=at-plane.velocity*(age/(1+.24f*age))+drift*(age*scale);
+            const float ember=plane.damage>=1 ? smooth(.23f,.015f,t) : 0.f;
+            const V3 tint=light*lerp(.44f,.045f,loss)+V3{3.8f,1.1f,.22f}*ember;
+            cloud.push_back({p,Up*r*.42f-plane.velocity*(life*.47f/count),r,
+                             torn(tint,fade*loss*(1-t)*.86f,.54f),{rng.value(),rng.value()},.33f/r,.3f});
+        }
+        puffs(g,eye,cloud);
+    };
+    if (pilot.active) {
+        const auto plane=pilot.shown(sat(float(accumulator/FixedDt)));
+        shot(gun,plane);
+        if (pilot.impact<=0 && lastView==View::Chase) smoke(plane);
+    }
+    for (const auto& r:race.rivals) if (r.out()==Mode::Plane) {
+        shot(r.gun,r.pilot.plane);
+        if (r.pilot.impact<=0) smoke(r.pilot.plane);
+    }
+    for (const auto& f:airfield.flights) smoke(f);
+    for (const auto& f:airfield.parked) smoke(f);
+}
 } // namespace night

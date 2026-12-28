@@ -22,6 +22,7 @@ void craftMessage(Canvas& c,V2 top,std::string_view message,RGB color) {
 // How to open the garage from the large pad. Held down, the same key works the engine, brake or nitro.
 std::string garageTap(const Game& game) {
     if (onPhone(game)) return "Tap Garage";
+    if (game.pilot.active && skyport::rotorcraft(game.pilot.plane.craft)) return std::string(game.key(Action::Garage,Keys::Road));
     const auto keys=game.pilot.active ? game.keys.forFlight() : game.keys;
     return "Tap "+std::string(keys.name(Action::Confirm,game.gamepad ? Keys::Gamepad : Keys::Keyboard,Keys::Menu,game.playstation));
 }
@@ -75,7 +76,7 @@ void flightPath(Canvas& c,const Lens& lens,const Airfield::Flight& plane) {
     const float scale=.5f*c.width/(std::tan(.5f*radians(lens.fov))*std::max(1.25f,c.width/c.height));
     const V2 offset=V2{dot(plane.velocity,eye.y),-dot(plane.velocity,eye.z)}*(scale/depth);
     const V2 at=V2{c.width,c.height}*.5f+offset;
-    if (std::abs(offset.x)>.45f*c.width || at.y<.05f*c.height || at.y>.95f*c.height-Instruments.y-24) return;
+    if (len2(offset)<34*34 || std::abs(offset.x)>.45f*c.width || at.y<.05f*c.height || at.y>.95f*c.height-Instruments.y-24) return;
     // In a steep dive or a look around, let the cue leave the view rather than pinning it to a pane.
     for (const Draw& item:c.items) if (item.kind==Glyph::Glass) {
         const V2 p=at-item.a;
@@ -102,7 +103,7 @@ bool needsNoRunway(skyport::Craft craft) {return skyport::airframe(craft).hover;
 
 // Anything else is led to a point well out from the nearer end first, and from there down the runway.
 V2 homeCourse(const Airfield::Flight& plane) {
-    if (needsNoRunway(plane.craft)) return skyport::PlanePad.p.xy()-plane.p.xy();
+    if (needsNoRunway(plane.craft)) return skyport::padFor(plane.craft).p.xy()-plane.p.xy();
     const auto& runway=*std::ranges::find_if(skyport::Runways,&skyport::Runway::planes); // The one with a free way in.
     V2 to=(runway.a+runway.b)*.5f-plane.p.xy();
     const float beyond=std::abs(to.x)-.5f*(runway.b.x-runway.a.x);
@@ -123,23 +124,35 @@ void instruments(Canvas& c,V2 at,const Airfield::Flight& plane,const Airfield::P
     c.text(at+V2{220,7},std::to_string(std::lround(plane.p.z/MetersPerFoot)),46,FlightWhite,Align::Center,1,Typeface::Display);
     c.text(at+V2{74,53},"Speed (mph)",16,FlightSilver,Align::Center,1,Typeface::Emphasis);
     c.text(at+V2{220,53},"Altitude (ft)",16,FlightSilver,Align::Center,1,Typeface::Emphasis);
-    const float thrust=sat(pilot.plane.power/.9f); // The afterburner starts past that.
+    const bool rotor=skyport::rotorcraft(plane.craft);
+    const float thrust=rotor ? sat(plane.power) : sat(pilot.plane.power/.9f); // The afterburner starts past that.
     const RGB glow=mixColor(FlightMint,FlightAmber,smooth(.92f,1.f,pilot.plane.power));
-    c.text(at+V2{18,83},"Thrust",17,FlightWhite,Align::Left,1,Typeface::Emphasis);
+    c.text(at+V2{18,83},rotor ? "Power" : "Thrust",17,FlightWhite,Align::Left,1,Typeface::Emphasis);
     c.rect(at+V2{83,90},{145,5},FlightSilver,.26f,2);
     c.rect(at+V2{83,90},{145*thrust,5},glow,1,2);
     c.text(at+V2{282,83},std::to_string(std::lround(thrust*100))+"%",17,glow,Align::Right,1,Typeface::Emphasis);
     c.line(at+V2{18,112},at+V2{282,112},1,FlightSilver,.24f);
     const bool moving=plane.stow>.01f && plane.stow<.99f;
     const auto gear=moving ? "Gear moving" : plane.stow<.5f ? "Gear down" : "Gear up";
-    c.text(at+V2{18,122},gear,16,moving ? FlightAmber : FlightSilver,Align::Left,1,Typeface::Emphasis);
-    if (pilot.grounded) {
+    const auto state=pilot.grounded ? "Landed" : plane.velocity.z>1 ? "Climbing" : plane.velocity.z<-1 ? "Descending" :
+                     len2(plane.velocity.xy())<1 ? "Hovering" : "In flight";
+    if (pilot.protection>0) {
+        c.text(at+V2{18,122},"Protected  "+std::to_string(int(std::ceil(pilot.protection)))+" s",16,FlightMint,Align::Left,1,Typeface::Emphasis);
+    } else if (plane.damage>0) {
+        const auto hull="Hull  "+std::to_string(std::lround(100*sat(1-plane.damage)))+"%";
+        c.text(at+V2{18,122},hull,16,plane.damage>.6f ? FlightRed : FlightAmber,Align::Left,1,Typeface::Emphasis);
+    } else c.text(at+V2{18,122},rotor ? state : gear,16,!rotor && moving ? FlightAmber : FlightSilver,Align::Left,1,Typeface::Emphasis);
+    if (pilot.grounded && !rotor) {
         if (returning) return;
         const auto mode=plane.stage!=Airfield::Stage::LineUp ? "Taxi" : needsNoRunway(plane.craft) ? "Vertical takeoff" :
                         "Takeoff  "+airspeed(skyport::airframe(plane.craft).rotate)+" mph";
         c.text(at+V2{282,122},mode,16,FlightMint,Align::Right,1,Typeface::Emphasis);
     } else {
         const V2 to=homeCourse(plane);
+        if (rotor && pilot.grounded && len2(to)<16) {
+            c.text(at+V2{282,122},"On pad",16,FlightMint,Align::Right,1,Typeface::Emphasis);
+            return;
+        }
         const auto course=(needsNoRunway(plane.craft) ? "Pad  " : "Runway  ")+bearing(heading(to));
         c.text(at+V2{282,122},course,16,FlightMint,Align::Right,1,Typeface::Emphasis);
         courseArrow(c,at+V2{264-keyWidth(course,16),130},to,plane.yaw,FlightMint);
@@ -206,6 +219,16 @@ void groundTips(Canvas& c,const Game& game,V2 top,bool atHangar,bool returning) 
     const auto& pilot=game.pilot;
     const auto& plane=pilot.plane;
     const auto& type=skyport::airframe(plane.craft);
+    if (skyport::rotorcraft(plane.craft)) {
+        const auto key=[&](Action action) {return std::string(game.key(action,Keys::Road));};
+        const auto fire=game.gamepad ? std::string(Keys::name("Gamepad_FaceButton_Right",game.playstation)) : "Click / X";
+        const auto lift=game.filtered.stick ? "Left stick   Up / down" : onPhone(game) ? "Gas   Up      Brake   Down" :
+                        key(Action::Prev)+"   Up      "+key(Action::Next)+"   Down";
+        const auto fly=game.filtered.stick ? "Right stick   Fly      Left stick   Yaw" : game.gamepad ?
+                       "Left stick   Fly      "+Hands(game).yaw+"   Yaw" : "S   Forward      W   Back      A / D   Roll      Q / E   Yaw";
+        tips(c,top,lift+"      "+fire+"   Fire"+(atHangar ? "      "+garageHint(game) : ""),fly);
+        return;
+    }
     if (returning) {
         if (atHangar) craftMessage(c,top,garageHint(game),FlightMint);
         else craftMessage(c,top,"Stop on the yellow pad",FlightWhite);
@@ -268,12 +291,36 @@ bool flightWarning(Canvas& c,V2 top,const Airfield::Pilot& pilot,const Airfield:
                18,FlightAmber,Align::Center,1,Typeface::Emphasis);
         top.y+=50;
     }
+    if (!crash && plane.damage>=1) {
+        craftMessage(c,top,"Engine disabled",FlightRed);
+        return true;
+    }
     if (!crash && !pilot.stall && !pilot.bankLimited) return outside || nearEdge || nearTop;
     const auto message=crash ? "CRASH   Resetting" : pilot.stall ? "STALL   Lower nose" : "Level wings";
     craftMessage(c,top,message,FlightAmber);
     return true;
 }
 } // namespace
+
+static void gunsight(Canvas& c,const Game& game) {
+    const V2 center{c.width*.5f,c.height*game.sightY()};
+    const bool hit=game.gun.hit>0;
+    const RGB color=hit ? (game.gun.disabled ? FlightRed : FlightMint) :
+                    game.gun.flash>.04f ? FlightAmber : FlightWhite;
+    const float gap=6+2*game.gun.flash/Gun::Flash;
+    for (int i=0;i<4;++i) {
+        const V2 n=dir(.5f*Pi*i+(hit ? Pi*.25f : 0));
+        const V2 from=center+n*gap,to=center+n*(gap+(hit ? 9.f : 6.f));
+        c.line(from,to,4,FlightInk,.72f);
+        c.line(from,to,2,color);
+    }
+    c.rect(center-V2{2,2},{4,4},FlightInk,.8f,1);
+    c.rect(center-V2{1,1},{2,2},color);
+    if (hit && game.gun.disabled) {
+        c.text(center+V2{0,23},"Disabled",16,FlightInk,Align::Center,.92f,Typeface::Emphasis);
+        c.text(center+V2{0,21},"Disabled",16,FlightRed,Align::Center,1,Typeface::Emphasis);
+    }
+}
 
 void flightHud(Canvas& c,const Game& game) {
     const auto& pilot=game.pilot;
@@ -290,13 +337,16 @@ void flightHud(Canvas& c,const Game& game) {
     const V2 panel=V2{c.width,c.height}*.95f-Instruments;
     // Rolling toward its pad, or stopped on it.
     const auto& own=pilot.plane;
-    const V2 home=skyport::PlanePad.p.xy()-own.p.xy();
+    const V2 home=skyport::padFor(own.craft).p.xy()-own.p.xy();
     const bool returning=pilot.taxiing() && !game.departing &&
                          (atHangar || (len2(home)<220.f*220.f && own.speed<30 && dot(unit(home),dir(own.yaw))>.7f));
     instruments(c,panel,plane,pilot,returning);
+    if (!game.filtered.lookBack && plane.damage<1) gunsight(c,game);
     const bool quiet=!warning && game.noticeTime<=0 && game.resetTime<=0;
     if (pilot.grounded) {
         if (quiet) groundTips(c,game,message,atHangar,returning);
+    } else if (skyport::rotorcraft(own.craft)) {
+        if (quiet && pilot.aloft<3 && own.speed<4) craftMessage(c,message,"Release the controls to hover",FlightMint);
     } else if (own.tilt<=.75f) {
         if (game.lastView!=View::Chase) flightPath(c,game.camera(),plane);
         // The one thing to know near a runway: let go, and it comes down by itself.

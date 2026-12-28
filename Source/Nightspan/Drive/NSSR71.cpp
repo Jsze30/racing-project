@@ -586,7 +586,8 @@ constinit const Fittings SR71Fit{
     .lamp={12.6f,0,1.1f},.jets={{{-6.9f,4.20f,2.34f}}},.nozzle=.6f,
     .tip={-6.02f,8.45f,1.98f},.tail={-9.85f,0,2.4f},
     .eye={16.62f,0,2.68f},.main={0,2.5f,1.86f},.noseRadius=.32f,.mainRadius=.36f,.halfWidth=.6f,
-    .paint=0x15171b,.burner=0xff8a3c,.draw=sr71,.nose={12.28f,0,1.75f},
+    .paint=0x15171b,.burner=0xff8a3c,.draw=sr71,.muzzle={1.33f,5.93f,1.89f},
+    .nose={12.28f,0,1.75f},
     .coats={0x9a9fa3,0xe6e7e2,0x363b42,0x64808a},
 };
 

@@ -5,6 +5,15 @@
 namespace night {
 
 inline constexpr int LiveryCount=5;
+// A propeller off the centre line stands for both sides.
+struct Propeller {
+    V3 hub{};
+    float radius=0,chord=.2f;
+    int blades=3;
+    float turn=1; // Seen from behind, 1 turns clockwise.
+    bool pusher=false;
+    RGB blade=0x1b1e22,tip=0xe3b13a;
+};
 // Rigid parts of one airframe, so the host can place them without rebuilding a mesh.
 // Radians a hinged part turns at full deflection of each control. Positive about an axis that points to starboard
 // lifts the trailing edge, and about one that points down swings it to starboard.
@@ -17,17 +26,15 @@ struct Aircraft {
     std::vector<Fan> fans;
     struct Part {V3 pivot,axis; Travel travel; Mesh mesh;}; // Elevators, ailerons, rudders, flaps, airbrakes, gear doors.
     std::vector<Part> parts;
-    struct Prop {V3 hub; float turn; Mesh mesh; bool blades=true;}; // Turns about the local X axis. A blur takes over from the blades.
+    struct Prop : Propeller {
+        Mesh mesh;
+        bool blurAtSpeed; // The blur replaces a plane's propeller, but just softens a helicopter's blades.
+        V3 axis;
+        float phase=0;
+        Prop(V3 center,float rate,Mesh surface,bool replace=true,V3 normal={1,0,0})
+            :Propeller{.hub=center,.turn=rate},mesh(std::move(surface)),blurAtSpeed(replace),axis(normal) {}
+    };
     std::vector<Prop> props; // The spinners follow the blades.
-};
-// A propeller off the centre line stands for both sides.
-struct Propeller {
-    V3 hub{};
-    float radius=0,chord=.2f;
-    int blades=3;
-    float turn=1; // Seen from behind, 1 turns clockwise.
-    bool pusher=false;
-    RGB blade=0x1b1e22,tip=0xe3b13a;
 };
 // Relative to the pavement between the main wheels. The right side mirrors to port.
 // The hangar uses the same sockets for the model, the flight lights and the crew's eye.
@@ -40,6 +47,8 @@ struct Fittings {
     float noseRadius=0,mainRadius=0,halfWidth=0;
     RGB paint=0,burner=0; // Without a burner colour an engine only shimmers.
     void (*draw)(Aircraft&,Mat paint,int livery,int detail)=nullptr;
+    V3 muzzle{}; // Right barrel, or the firing bore of a centreline gun.
+    constexpr V3 gun(float side) const {return {muzzle.x,side*muzzle.y,muzzle.z};}
     V3 nose{}; // Pivot of the nose or tail leg, where the landing lamp does not sit on it.
     std::array<Propeller,2> props{};
     std::array<RGB,LiveryCount-1> coats{}; // Main colours of liveries 1 to 4, else the house colours.
@@ -50,6 +59,11 @@ extern const Fittings F22Fit,F15Fit,F16Fit,F35Fit,ScytheFit,NacreFit,SundogFit,A
 
 Aircraft aircraft(skyport::Craft craft,int livery,int detail);
 const Fittings& fittings(skyport::Craft craft);
+const Fittings& droneFittings(skyport::Craft craft);
+const Fittings& helicopterFittings(skyport::Craft craft);
+void drawDrone(Aircraft& out,skyport::Craft craft,Mat paint,int livery,int detail);
+void drawHelicopter(Aircraft& out,skyport::Craft craft,Mat paint,int livery,int detail);
+float propSpeed(skyport::Craft craft,float power);
 // The hangar and the runway share the same model, livery and fittings.
 RGB planeColor(skyport::Craft craft,int livery);
 V3 pilotEye(skyport::Craft craft);
@@ -86,6 +100,7 @@ void corona(Aircraft& plane,Mat paint,int livery,int detail);
 Frame legFrame(const Aircraft::Leg& leg,float stow);
 Frame ductFrame(const Aircraft::Fan& fan,float tilt);
 Frame propFrame(const Aircraft::Prop& prop,float spin);
+void rotorBlur(Geo hub,const Aircraft::Prop& prop,float power,V3 light);
 // Work in the frame of the airframe on a part that turns about a hinge. The returned Geo is good until the next part.
 Geo movingPart(Aircraft& plane,V3 pivot,V3 axis,Travel travel);
 void mirrorPart(Aircraft& plane); // Copies the last part to port, with ailerons and rudders working the right way round.
@@ -110,6 +125,8 @@ struct Airfield {
         float stow=0,tilt=0,power=0; // Gear, ducts and engine demand.
         Surfaces surfaces{};
         float spin=0; // Propeller angle, radians.
+        float damage=0; // At one the engines fail and the airframe comes down.
+        float wreck=0; // Seconds since a disabled aircraft hit the ground.
         bool climbing=false; // Off the profile after giving up a landing or lifting over an obstacle.
         float climb=0;       // Vertical speed while climbing away, m/s.
         float aside=0;       // To starboard of the line while a player passes, metres.
@@ -149,6 +166,7 @@ struct Airfield {
         float lift=1;  // What turns the flight path, in g. A game's tight loop at speed asks for far more than a load limit.
         V3 stick{};    // Roll, pitch and yaw as far as the hand has moved them.
         float aloft=0; // Seconds since the wheels left the ground.
+        float protection=0; // Brief cover on returning from a shootdown. Firing ends it.
         float parked=0; // Seconds the brake has been held at a standstill, which then backs the plane up. Below zero it is still held from the landing.
         bool fresh=true; // The gas was let go since the landing, so a held flare is none.
         bool inReach=false,landing=false; // Lined up with a runway, and brought down onto it for a pilot who lets go.
@@ -163,14 +181,15 @@ struct Airfield {
         bool beyond() const {return len2(plane.p.xy()-Center)>Radius*Radius || plane.p.z>Ceiling;}
         Flight shown(float f) const; // This far from the last step to the newest.
     };
-    std::vector<Flight> flights;
+    static Flight atStand(const skyport::Stand& stand);
+    std::vector<Flight> flights,parked; // Scheduled traffic and the aircraft that stay at their gates.
     float clock=0;
     double time=0; // Seconds it has run, which also place the airships.
     explicit Airfield(bool busy=true); // Otherwise every flight still waits at its stand.
     // Cars are the ones that must never be run over.
-    void tick(std::span<const V3> cars,float dt,const Flight* guest=nullptr); // The guest is a player in the air, who has right of way on the runway.
+    void tick(std::span<const V3> cars,float dt,const Flight* guest=nullptr,const City* city=nullptr); // The guest is a player in the air, who has right of way on the runway.
     // Keep to the airfield of a room's host, as it was this many seconds ago.
-    void follow(Airfield host,std::span<const V3> cars,float age);
+    void follow(Airfield host,std::span<const V3> cars,float age,const City* city=nullptr);
     // World solids and their velocities near a point.
     void solids(V3 near,std::vector<std::pair<Footprint,V3>>& out) const;
 };
@@ -204,7 +223,7 @@ struct Glare {
 inline float blink(double time,double period) {
     return 1-smooth(.03f,.09f,float(std::abs(std::remainder(time,period))));
 }
-void flightLights(Mesh& out,std::vector<Lamp>& lamps,const Airfield::Flight& flight,const Frame& frame,V3 eye,double time,bool exterior=true);
+void flightLights(Mesh& out,std::vector<Lamp>& lamps,const City& city,const Airfield::Flight& flight,const Frame& frame,V3 eye,double time,bool exterior=true);
 void planeInstruments(Mesh& mesh,const Airfield::Flight& plane,const Airfield::Pilot& pilot);
 // Swept contact with scenery and traffic. The flight model handles runway touchdown separately.
 bool planeStrike(const City& city,const Airfield& field,const Traffic& traffic,const Airfield::Flight& from,const Airfield::Flight& to);

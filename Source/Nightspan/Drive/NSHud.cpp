@@ -975,7 +975,7 @@ void padMark(Canvas& c,V2 at,float size,int pad,RGB color,RGB craft) {
 }
 // In a plane or boat their own pad there counts.
 V2 padPlace(const Game& game,int pad) {
-    return pad==Game::homePad(game.mode()) ? Game::craftPad(game.mode()).p.xy() : GaragePads[pad].pad.p.xy();
+    return pad==Game::homePad(game.mode()) ? game.craftPad().p.xy() : GaragePads[pad].pad.p.xy();
 }
 
 // Two-unit checks and a solid yellow hem at both map scales.
@@ -1426,7 +1426,7 @@ void drive(Canvas& c, const Game& game) {
     const bool jump = instruments && !game.pilot.active && !holding && !counting && !calling && !near && game.noticeTime <= 0 && landed < 2;
     std::string hint;
     std::string_view message = game.notice;
-    if (holding) message = game.pilot.active ? "Reset plane on its pad" : craft ? "Reset boat" : "Reset vehicle";
+    if (holding) message = game.pilot.active ? (skyport::rotorcraft(game.pilot.plane.craft) ? "Return to pad" : "Return to runway") : craft ? "Reset boat" : "Reset vehicle";
     else if (counting) {
         const int left = 1+int((Damage::FireTicks-1-damage.fireTicks)*FixedDt);
         hint = "Explosion in "+std::to_string(left)+" s";
@@ -1565,12 +1565,14 @@ void garageHeader(Canvas& c,const Game& game,V2 title,float width) {
     menuTitle(c,title,offer!=Mode::Road ? GaragePads[Game::homePad(offer)].name : "Garage");
     const V2 at=title+V2{0,42};
     const Model model=Model(game.selection);
+    const bool hangar=offer==Mode::Plane;
     const std::pair<Action,std::string_view> tabs[]{
-        {Action::Cars,"Cars"},{Action::Bikes,"Bikes"},{Action::Craft,offer==Mode::Boat ? "Boats" : "Planes"}
+        {Action::Cars,"Cars"},{Action::Bikes,"Bikes"},{Action::Craft,offer==Mode::Boat ? "Boats" : skyport::familyName(skyport::Family::Plane)},
+        {Action::Drones,skyport::familyName(skyport::Family::Drone)},{Action::Helicopters,skyport::familyName(skyport::Family::Helicopter)}
     };
-    const int count=offer!=Mode::Road ? 3 : 2;
-    const int current=game.craftMenu()!=Mode::Road ? 2 : spec(model).bike ? 1 : 0;
-    const float tabWidth=width/count;
+    const int count=hangar ? 5 : offer==Mode::Boat ? 3 : 2;
+    const int current=game.planeMenu() ? 2+int(skyport::family(game.planeChoice())) :
+                      game.craftMenu()==Mode::Boat ? 2 : spec(model).bike ? 1 : 0;
     // With the vehicle given, the other tabs and classes only show where it stands.
     const bool given=game.choosing() && game.page().given();
     const auto fade=[&](std::size_t button,std::size_t item) {
@@ -1579,7 +1581,10 @@ void garageHeader(Canvas& c,const Game& game,V2 title,float width) {
     };
     for (int i=0;i<count;++i) {
         const auto [command,label]=tabs[i];
-        const V2 pos=at+V2{tabWidth*i,0};
+        // The three aircraft share a second row. Leave the full name of the helicopter tab room.
+        const bool flying=hangar && i>=2;
+        const float tabWidth=flying ? width*(i==4 ? .42f : .29f) : width/(hangar ? 2 : count);
+        const V2 pos=at+(flying ? V2{width*.29f*(i-2),37} : V2{tabWidth*i,0});
         const bool active=i==current;
         const auto button=c.buttons.size(),item=c.items.size();
         c.buttons.push_back({pos,{tabWidth,35},command,-1});
@@ -1590,9 +1595,11 @@ void garageHeader(Canvas& c,const Game& game,V2 title,float width) {
         const bool next=i==(current+1)%count;
         const auto key=game.gamepad ? (next ? game.key(Action::NextType) : std::string_view{}) : game.key(command);
         const float badgeWidth=std::max(22.f,keyWidth(key,14)+8.f);
-        const float total=textWidth(label,18,Typeface::Emphasis)+(key.empty() ? 0.f : badgeWidth+8.f);
+        const float hint=key.empty() ? 0.f : badgeWidth+(flying ? 4.f : 8.f);
+        const float letter=std::min(flying ? 16.f : 18.f,(tabWidth-hint-6)/textWidth(label,1,Typeface::Emphasis));
+        const float total=textWidth(label,letter,Typeface::Emphasis)+hint;
         const V2 begin=pos+V2{(tabWidth-total)*.5f,5};
-        c.text(begin,label,18,color,Align::Left,1,Typeface::Emphasis);
+        c.text(begin+V2{0,(18-letter)*.55f},label,letter,color,Align::Left,1,Typeface::Emphasis);
         if (!key.empty()) {
             const V2 badge=begin+V2{total-badgeWidth,-1};
             c.rect(badge,{badgeWidth,22},color,.12f,5);
@@ -1601,14 +1608,19 @@ void garageHeader(Canvas& c,const Game& game,V2 title,float width) {
         c.rect(pos+V2{0,33},{tabWidth,2},active ? Cyan : Paper,active ? 1.f : hover ? .55f : .16f);
         if (given && !active) fade(button,item);
     }
-    const V2 row=at+V2{0,45};
-    constexpr float side=50;
+    const V2 row=at+V2{0,hangar ? 82.f : 45.f};
+    const float side=hangar ? 43.f : 50.f;
     const auto classes=game.garageClasses();
     const int grade=game.garageClass(game.garagePick());
     c.note+=" / ";
     c.note+=classes[grade];
     const bool words=game.craftMenu()!=Mode::Road; // A word takes the room it needs, letters share it evenly.
-    const float letter=words ? 17 : 19;
+    float letter=words ? 17 : 19;
+    if (words) {
+        float units=0;
+        for (const auto name:classes) units+=textWidth(name,1,Typeface::Emphasis);
+        letter=std::min(letter,(width-2*side-14*classes.size())/units);
+    }
     const auto wide=[&](std::string_view name) {return words ? textWidth(name,letter,Typeface::Emphasis) : 0.f;};
     float spare=width-2*side;
     for (const auto name:classes) spare-=wide(name);
@@ -1646,11 +1658,13 @@ void garage(Canvas& c, const Game& game) {
         if (i==selected) position=count;
         shown[count++]=i;
     }
-    constexpr float listHeight=296;
-    const int rows=std::min(count,8);
+    const bool hangar=game.offers()==Mode::Plane;
+    const int capacity=hangar ? 7 : 8;
+    const float listHeight=37.f*capacity;
+    const int rows=std::min(count,capacity);
     const int first=std::clamp(position-(rows-1)/2,0,count-rows);
-    const float step=listHeight/(crafts ? 8 : rows); // The classes of planes and boats differ in size.
-    const V2 list=p+V2{0,151};
+    const float step=listHeight/(crafts ? capacity : rows);
+    const V2 list=p+V2{0,hangar ? 188.f : 151.f};
     c.text(list+V2{0,-23},(game.gamepad ? "D-pad up/down" : pairOf(game,Action::Prev,Action::Next))+"   Browse",15,Silver);
     c.text(list+V2{width,-25},std::to_string(position+1)+" / "+std::to_string(count),17,Silver,Align::Right,1,Typeface::Display);
     for (int row=0;row<count;++row) {
@@ -1892,7 +1906,10 @@ void pauseMenu(Canvas& c, const Game& game) {
         if (i == PhoneRow) value = game.phone.phase==Phone::Paired ? "Connected" : game.gamepad ? "Pair" : "";
         if (i == PhoneRow) key = game.key(Action::PairPhone);
         const bool back = event && !i;
-        const auto title=i==6 && game.mode()!=Mode::Road ? (game.pilot.active ? "Leave plane" : "Leave boat") : options[i];
+        const auto craft=game.pilot.plane.craft;
+        const auto leave=!game.pilot.active ? "Leave boat" : skyport::drone(craft) ? "Leave drone" :
+                         skyport::helicopter(craft) ? "Leave helicopter" : "Leave plane";
+        const auto title=i==6 && game.mode()!=Mode::Road ? leave : options[i];
         menuRow(c, {p.x,y}, {width,row}, back ? "Back" : title, game.selection == i, value, false, i,
                 back ? Action::Back : Action::Select, key);
         c.buttons.back().main = !event && !i;
@@ -1934,12 +1951,15 @@ void pauseMenu(Canvas& c, const Game& game) {
         return input;
     };
     const bool atHangar=game.pilot.active && game.nearbyGarage()==HangarPad, atDock=game.skipper.active && game.nearbyGarage()==DockPad;
+    const bool rotor=game.pilot.active && skyport::rotorcraft(game.pilot.plane.craft);
     const Binding flight[]{
         {"Taxi / back up",flightKey(pad ? gas+" / "+brake : key(Action::Nitro)+" / "+key(Action::Handbrake),"Left stick up / "+flightRadioBrake(game),"Gas / Brake")},
         {"Takeoff / thrust",flightKey("Hold "+gas,"Left stick up / down","Nose up / Gas")},
         {"Afterburner",flightKey(pad ? "Hold "+padKey("Gamepad_FaceButton_Bottom") : "Hold V",game.transmitter.automatic ? "SD" : "Nitro switch","V on keyboard")},
-        {"Airbrake",flightKey(brake,flightRadioBrake(game),"Brake")},
-        {"Steer / roll",flightKey(pad ? "Left stick left / right" : key(Action::Left)+" / "+key(Action::Right),
+        {rotor ? "Rise / descend" : "Airbrake",rotor ? flightKey(gas+" / "+brake,"Left stick up / down","Gas / Brake") :
+                                                      flightKey(brake,flightRadioBrake(game),"Brake")},
+        {"Fire",pad ? "Hold "+padKey("Gamepad_FaceButton_Right") : "Left mouse or X"},
+        {rotor ? "Roll" : "Steer / roll",flightKey(pad ? "Left stick left / right" : key(Action::Left)+" / "+key(Action::Right),
                                   "Right stick left / right","Tilt or slide")},
         {"Pitch up / down",flightKey(pad ? "Left stick back / forward" : key(Action::Nitro)+" / "+key(Action::Handbrake),
                                      "Right stick back / forward","Nose up / Nose down")},
@@ -1950,7 +1970,7 @@ void pauseMenu(Canvas& c, const Game& game) {
         {"Photo / capture",photo+" / "+std::string(game.key(Action::Confirm))},
         {atHangar ? "Garage" : "Find Hangar 3",atHangar ? garageTap(game) : key(Action::Garage)},
         {"City atlas",key(Action::Atlas)},{"Instruments",key(Action::Hud)},{"Music bar",key(Action::MusicBar)},
-        {"Time & weather",key(Action::Time)},{"Back to the runway",phone ? "Hold to reset" : key(Action::Reset)+"  1 s"}
+        {"Time & weather",key(Action::Time)},{rotor ? "Return to pad" : "Back to the runway",phone ? "Hold to reset" : key(Action::Reset)+"  1 s"}
     };
     const Binding water[]{
         {"Ahead / astern",flightKey(gas+" / "+brake,"Left stick up / down","Gas / Brake")},
@@ -1965,7 +1985,7 @@ void pauseMenu(Canvas& c, const Game& game) {
         {"City atlas",key(Action::Atlas)}, {"Instruments",key(Action::Hud)}, {"Music bar",key(Action::MusicBar)},
         {"Time & weather",key(Action::Time)}, {"Repair",key(Action::Repair)}, {"Back to clear water",phone ? "Hold to reset" : key(Action::Reset)+"  1 s"}
     };
-    const auto bindings = game.pilot.active ? std::span<const Binding>(flight) : game.skipper.active ? std::span<const Binding>(water) : std::span<const Binding>(road);
+    const auto bindings = game.pilot.active ? std::span<const Binding>(flight).subspan(rotor ? 3 : 0) : game.skipper.active ? std::span<const Binding>(water) : std::span<const Binding>(road);
     c.text({controls,p.y+8},game.pilot.active ? "While flying" : game.skipper.active ? "On the water" : "While driving",22,Paper,Align::Left,1,Typeface::Emphasis);
     const float step = (footer+19-header-row*.5f-2*groupGap)/(std::size(bindings)-1);
     y = p.y+header+row*.5f;

@@ -434,7 +434,8 @@ constinit const Fittings ShrikeFit{
     .lamp={3.52f,0,1.10f},.jets={{}},.nozzle=0,
     .tip={-1.02f,5.40f,1.88f},.tail={-2.74f,5.36f,2.95f},
     .eye=Eye,.main=Pivot,.noseRadius=Little,.mainRadius=Tyre,.halfWidth=0,
-    .paint=0x7f8b91,.burner=0,.draw=shrike,.nose=Front,
+    .paint=0x7f8b91,.burner=0,.draw=shrike,.muzzle={.45f,2.71f,1.78f},
+    .nose=Front,
     .props={{{{-3.54f,0,Shaft},1.35f,.265f,4,1,true},{{-3.90f,0,Shaft},1.35f,.265f,4,-1,true}}},
     .coats={0x323f33,0x16213d,0xc9a068,0xe9e6da},
 };

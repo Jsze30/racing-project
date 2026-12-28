@@ -669,7 +669,8 @@ void courseMap(Canvas& c,const Game& game,const Course& course) {
 } // namespace
 
 int Game::garageClass(int row) const {
-    if (craftMenu()!=Mode::Road) return listing(craftMenu(),row).kind;
+    if (planeMenu()) return listing(Mode::Plane,row).kind%skyport::ClassesPerFamily;
+    if (craftMenu()==Mode::Boat) return listing(Mode::Boat,row).kind;
     // Grade cars and bikes independently on the four displayed measurements.
     // Speed and launch carry most of the weight, with braking and grip counting on tighter streets.
     static const auto grades=[this] {
@@ -732,7 +733,7 @@ void abilities(Canvas& c,const Game& game,Model model) {
         {"Cornering",figure("%.1f g",f.corner),shares[3]}}});
 }
 
-// The best of all planes or of all boats fills a bar.
+// The best of each family fills a bar.
 void abilities(Canvas& c,const Game& game,Mode craft,int index) {
     const auto rate=[](const auto& fleet,const auto& own,std::string_view label,const char* format,float unit,auto member) {
         const float best=std::ranges::max(fleet,{},member).*member;
@@ -741,11 +742,14 @@ void abilities(Canvas& c,const Game& game,Mode craft,int index) {
     constexpr float mph=3600/MetersPerMile;
     if (craft==Mode::Plane) {
         using skyport::Airframe;
-        const auto& all=skyport::Airframes;
-        const Airframe& own=skyport::airframe(skyport::planeAt(index));
+        const auto model=skyport::planeAt(index);
+        const auto family=skyport::family(model);
+        const auto all=std::span{skyport::Airframes}.subspan(int(skyport::Craft::F22)+skyport::firstIndex(family),skyport::familySize(family));
+        const Airframe& own=skyport::airframe(model);
         abilities(c,game,{{rate(all,own,"Top speed","%.0f mph",mph,&Airframe::top),
             rate(all,own,"Acceleration","%.1f g",1/Gravity,&Airframe::thrust),
-            rate(all,own,"Turn","%.0f deg/s",1,&Airframe::pitchRate),
+            skyport::rotorcraft(model) ? rate(all,own,"Climb","%.0f ft/s",1/MetersPerFoot,&Airframe::rotate) :
+                rate(all,own,"Turn","%.0f deg/s",1,&Airframe::pitchRate),
             rate(all,own,"Roll","%.0f deg/s",1,&Airframe::rollRate)}});
         return;
     }

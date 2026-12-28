@@ -405,7 +405,8 @@ constinit const Fittings HarrowFit{
     .lamp={5.42f,0,1.08f},.jets={{{-3.7f,.82f,3.5f}}},.nozzle=.2f,
     .tip={.35f,7.74f,3.09f},.tail={-7.95f,0,3.2f},
     .eye={3.28f,0,3.36f},.main={-.32f,1.24f,1.48f},.noseRadius=.27f,.mainRadius=.37f,.halfWidth=.24f,
-    .paint=0x4a4f45,.burner=0,.draw=harrow,.nose={5.42f,0,1.42f},
+    .paint=0x4a4f45,.burner=0,.draw=harrow,.muzzle={7.864f,.09f,.829f},
+    .nose={5.42f,0,1.42f},
     .coats={0xc2a878,0x1d2024,0xe9e8e1,0x27466e},
 };
 

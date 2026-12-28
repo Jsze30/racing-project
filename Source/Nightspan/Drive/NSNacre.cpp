@@ -746,7 +746,7 @@ void nacre(Aircraft& plane,Mat paint,int livery,int detail) {
 }
 
 constinit const Fittings NacreFit{{4.70f,0,1.72f},{{{-2.95f,3.20f,3.49f}}},.86f,{-5.12f,9.34f,3.96f},{-4.3f,0,2.4f},
-    {3.55f,0,4.40f},{0,1.30f,1.88f},.27f,.36f,.86f,0xa2d9ed,0x35edff,nacre,
+    {3.55f,0,4.40f},{0,1.30f,1.88f},.27f,.36f,.86f,0xa2d9ed,0x35edff,nacre,{3.66f,6.58f,2.27f},
     {},{},{0x16181d,0x2f6577,0xf2f2ec,0xf4ecda}};
 
 } // namespace night

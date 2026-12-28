@@ -405,7 +405,8 @@ constinit const Fittings JumboFit{
     .lamp={25.75f,0,2.35f},.jets={{{4.5f,11.68f,2.45f}}},.nozzle=.62f,
     .tip={-13.45f,31.80f,6.53f},.tail={-35.69f,0,8.86f},
     .eye={27.1f,0,8.95f},.main={1.53f,5.5f,3.4f},.noseRadius=.62f,.mainRadius=.62f,.halfWidth=.62f,
-    .paint=0xeceff1,.burner=0,.draw=jumbo,.nose={25.6f,0,3.75f},.coats={0x2b1d3a,0xe9e4d6,0xb4bcc2,0x343b42},.crew=false,
+    .paint=0xeceff1,.burner=0,.draw=jumbo,.muzzle={1.53f,16.20f,5.10f},
+    .nose={25.6f,0,3.75f},.coats={0x2b1d3a,0xe9e4d6,0xb4bcc2,0x343b42},.crew=false,
 };
 
 } // namespace night

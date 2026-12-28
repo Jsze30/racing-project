@@ -28,6 +28,18 @@ bool crossesBox(V3 a,V3 b,V3 half) {
     return slab(a.z,b.z,half.z) && slab(a.x,b.x,half.x) && slab(a.y,b.y,half.y);
 }
 
+// A pole or bridge stay can cut through a spinning disc between its rim probes.
+// Intersect the long axis of the obstacle with the plane of the blades.
+bool cutsRotor(V3 hub,V3 normal,float radius,const Frame& obstacle,V3 half) {
+    const V3 arm=half.z>=std::max(half.x,half.y) ? obstacle.z*half.z :
+                 half.x>half.y ? obstacle.x*half.x : obstacle.y*half.y;
+    const V3 offset=obstacle.origin-hub;
+    const float rise=dot(arm,normal);
+    const float at=std::abs(rise)>.001f ? -dot(offset,normal)/rise : -dot(offset,arm)/std::max(.001f,len2(arm));
+    const V3 near=offset+arm*clamp(at,-1,1);
+    return std::abs(dot(near,normal))<strikeMargin && len2(near)<radius*radius;
+}
+
 // Only the foot of each leg is in the street fixture index. Leave the centre arch open.
 bool abovePylonFoot(V3 p) {
     if (p.z<3.4f || p.z>91 || std::abs(p.x)>2.2f) return false;
@@ -146,22 +158,57 @@ bool planeStrike(const City& city,const Airfield& field,const Traffic& traffic,
         return std::pair{a,b};
     };
     const auto path=[&](V3 local) {return track(start.point(local),end.point(local));};
-    const auto wing=[&](float t) {
-        return path({tip.x*std::abs(t),tip.y*t,lerp(.46f*body.height,tip.z,std::abs(t))});
-    };
-    // A flying wing has nothing standing on its tail.
-    const float length=body.nose+body.tail,fin=body.halfSpan>length ? 0.f : -.76f*body.tail;
     std::array<std::pair<V3,V3>,48> points{
         path({body.nose,0,.38f*body.height}),path(pilotEye(to.craft)),path({0,0,.23f*body.height}),
-        path({0,0,.48f*body.height}),path({-body.tail,0,.46f*body.height}),path({fin,0,body.height})
+        path({0,0,.48f*body.height}),path({-body.tail,0,.46f*body.height})
     };
-    std::size_t count=6;
-    // Big planes get more probes, so that no pole fits between two of them.
-    const int ribs=std::clamp(int(std::ceil(tip.y/3)),4,11);
-    for (int i=1;i<=ribs;++i) for (float side:{-1.f,1.f}) points[count++]=wing(side*float(i)/float(ribs));
+    std::size_t count=5;
+    const float length=body.nose+body.tail;
+    const bool rotor=skyport::rotorcraft(to.craft);
+    const bool heli=skyport::helicopter(to.craft);
+    const bool tandem=to.craft==skyport::Craft::Chinook || to.craft==skyport::Craft::Crossbill;
+    V3 hub{0,0,.95f*body.height},front{};
+    if (rotor) {
+        const auto& fit=fittings(to.craft);
+        points[count++]=path(fit.tail);
+        points[count++]=path({0,0,body.height});
+        for (float side:{-1.f,1.f}) {
+            points[count++]=path({tip.x,side*tip.y,tip.z});
+            if (heli) {
+                points[count++]=path({fit.main.x,side*fit.main.y,strikeMargin});
+                if (side>0 || fit.nose.y!=0) points[count++]=path({fit.nose.x,side*fit.nose.y,strikeMargin});
+            }
+        }
+        // Sweep the rim regardless of blade phase. On a drone the outer motors
+        // run around the body, while a helicopter's disc projects past its nose.
+        if (tandem) {
+            // Each mast is outboard of its truck, the forward one a deck lower.
+            hub.x=.5f*(fit.main.x+fit.tail.x);
+            front={.5f*(fit.nose.x+fit.eye.x),0,.78f*body.height};
+        }
+        const int samples=tandem ? 12 : heli ? 16 : 8;
+        for (int i=0;i<samples;++i) {
+            const V2 d=dir(Tau*i/samples);
+            if (heli) {
+                const V3 blade{d*body.halfSpan,0};
+                points[count++]=path(hub+blade);
+                if (tandem) points[count++]=path(front+blade);
+            } else points[count++]=path({d.x*(d.x>0 ? body.nose : body.tail),d.y*body.halfSpan,tip.z});
+        }
+    } else {
+        // A flying wing has nothing standing on its tail.
+        const float fin=body.halfSpan>length ? 0.f : -.76f*body.tail;
+        points[count++]=path({fin,0,body.height});
+        // Big planes get more probes, so that no pole fits between two of them.
+        const int ribs=std::clamp(int(std::ceil(tip.y/3)),4,11);
+        for (int i=1;i<=ribs;++i) for (float side:{-1.f,1.f}) {
+            const float t=float(i)/float(ribs);
+            points[count++]=path({tip.x*t,side*tip.y*t,lerp(.46f*body.height,tip.z,t)});
+        }
+    }
     if (length>24) for (int i=1,n=std::min(16,int(length/4.5f));i<n;++i)
         points[count++]=path({lerp(body.nose,-body.tail,float(i)/float(n)),0,.42f*body.height});
-    if (std::min(from.stow,to.stow)<.995f) for (float side:{0.f,-1.f,1.f}) {
+    if (!rotor && std::min(from.stow,to.stow)<.995f) for (float side:{0.f,-1.f,1.f}) {
         const auto wheel=[&](float stow) {return gearContact(to.craft,side,stow)+Up*strikeMargin;};
         points[count++]=track(start.point(wheel(from.stow)),end.point(wheel(to.stow)));
     }
@@ -173,7 +220,8 @@ bool planeStrike(const City& city,const Airfield& field,const Traffic& traffic,
     const auto box=[&](const Frame& frame,V3 half,V3 motion=V3{}) {
         for (const auto& [a,b]:paths)
             if (crossesBox(strikeLocal(frame,a+motion),strikeLocal(frame,b),half)) return true;
-        return false;
+        return (heli && cutsRotor(end.point(hub),end.z,body.halfSpan,frame,half)) ||
+               (tandem && cutsRotor(end.point(front),end.z,body.halfSpan,frame,half));
     };
     const auto solid=[&](const Footprint& f) {
         if (f.base.z>high || f.base.z+f.height<low) return false;

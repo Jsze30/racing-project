@@ -251,6 +251,58 @@ std::vector<V2> ring(V2 center,float radius,int steps) {
     return path;
 }
 
+void rotorPads(Plan& plan) {
+    constexpr Mat green{0x254b48,.58f,0,.03f,Surface::Marking},blue{0x243e54,.58f,0,.03f,Surface::Marking};
+    constexpr Mat ivory{0xf3f1df,.42f,0,.24f,Surface::Marking},aqua{0x6ee5ec,.42f,0,.26f,Surface::Marking};
+    constexpr float ink=paintLift+.008f; // The anti-skid coat is already at paintLift.
+    auto surface=[&](V2 c,float r,float flat,Mat color) {
+        plan.add({c+V2{-flat,-r},c+V2{flat,-r},c+V2{r,-flat},c+V2{r,flat},
+                  c+V2{flat,r},c+V2{-flat,r},c+V2{-r,flat},c+V2{-r,-flat}},color);
+    };
+    auto headingMarks=[&](const CraftPad& pad,float scale) {
+        const V2 ahead=dir(pad.yaw)*scale,wing=right(ahead)*3.2f;
+        for (float y:{19.f,21.5f}) {
+            const V2 p=pad.p.xy()+ahead*y;
+            plan.stroke({p-wing,p+ahead*1.6f,p+wing},.8f*scale,yellow,2,false,ink);
+        }
+    };
+
+    // The large octagon takes the tail of the heaviest helicopter with its hub over the H.
+    constexpr V2 h=Helipad.p.xy();
+    surface(h,27.5f,11.4f,green);
+    plan.stroke(ring(h,16,80),1.2f,yellow,2,true,ink);
+    for (float s:{-1.f,1.f}) plan.line(h+V2{s*4.5f,-7.5f},h+V2{s*4.5f,7.5f},3,ivory,2,ink);
+    plan.box(h-V2{3,1.5f},h+V2{3,1.5f},ivory,2,Finish::Paint,ink);
+    for (int i=0;i<8;++i) {
+        const V2 d=dir(Helipad.yaw+i*Pi/4),side=right(d),edge=h+d*25.6f;
+        plan.line(edge-side*9,edge+side*9,.56f,ivory,2,ink);
+        if (i) plan.line(h+d*17.4f,h+d*(i%2 ? 19.2f : 21.f),i%2 ? .36f : .8f,ivory,1,ink);
+    }
+    headingMarks(Helipad,1);
+
+    // Four corner brackets around the drone's aiming point.
+    constexpr V2 d=DronePad.p.xy();
+    surface(d,7,4.8f,blue);
+    plan.stroke(ring(d,2.4f,4),.38f,ivory,2,true,ink);
+    for (int i=0;i<4;++i) {
+        const V2 a=dir(DronePad.yaw+i*Pi/2),b=right(a);
+        plan.stroke({d+a*6+b*1.6f,d+a*6+b*4.3f,d+a*4.3f+b*6,d+a*1.6f+b*6},.34f,aqua,2,false,ink);
+        plan.line(d+a*.45f,d+a*1.24f,.22f,aqua,1,ink);
+        if (i) plan.line(d+a*3,d+a*4.4f,.32f,ivory,1,ink);
+    }
+    headingMarks(DronePad,.2f);
+
+    // Leave a break in the safety hatching between the two pads.
+    for (float s:{-1.f,1.f}) {
+        const V2 p=d+V2{11,s*2};
+        for (float x:{-1.6f,1.6f}) plan.line(p+V2{x,0},p+V2{x,s*11},.18f,yellow);
+        for (int i=0;i<5;++i) {
+            const V2 q=p+V2{0,s*(1.5f+2*i)};
+            plan.line(q-V2{1.2f,1.2f},q+V2{1.2f,1.2f},.4f,yellow);
+        }
+    }
+}
+
 Plan layout() {
     Plan plan;
     constexpr Mat scuff{0x8c8f93,.4f,0,12,Surface::Asphalt};
@@ -341,8 +393,11 @@ Plan layout() {
     const float gates=Terminal.center.y+Terminal.half.y;
     plan.box({-430,gates},{630,laneNorth},apron,2,Slab,paveLift);
     const float doors=Hangars[0].center.y+Hangars[0].half.y;
-    plan.box({Hangars[0].center.x-Hangars[0].half.x-20,doors},{Hangars[2].center.x+Hangars[2].half.x+25,laneNorth},
-             apron,2,Slab,paveLift);
+    const float apronEnd=Helipad.p.x+35;
+    plan.box({Hangars[0].center.x-Hangars[0].half.x-20,doors},{apronEnd,laneNorth},apron,2,Slab,paveLift);
+    // Keep service yards and trees out of the heavy helicopter's chase view beside the hangar.
+    plan.box({Hangars[2].center.x+Hangars[2].half.x,doors-20},{apronEnd,doors},apron,2,Slab,paveLift);
+    rotorPads(plan);
     const Site shed=AirshipHangar;
     plan.box({shed.center.x-shed.half.x-10,shed.center.y+shed.half.y},{shed.center.x+shed.half.x+10,laneNorth},
              apron,2,Slab,paveLift);

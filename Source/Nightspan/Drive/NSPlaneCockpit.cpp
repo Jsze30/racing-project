@@ -38,6 +38,35 @@ Office office(Craft craft) {
     const auto& type=skyport::airframe(craft);
     const Fittings& fit=fittings(craft);
     o.middle=-pilotEye(craft).y;
+    if (skyport::helicopter(craft)) {
+        // The eye socket sets the seat spacing, including the single-seat ships.
+        const bool heavy=type.kind==skyport::Kind::Heavy;
+        o.width=o.middle+(heavy ? .49f : .44f);
+        o.power=Power::Collective;
+        o.root=-.965f;
+        o.top=-.221f;
+        o.sill=-.35f;
+        o.droop=heavy ? .07f : .129f;
+        o.brow=heavy ? .38f : .36f;
+        o.frame={0x414a50,.51f,.32f};
+        o.face={0x272e35,.58f,.14f};
+        o.shield={0x161d24,.82f};
+        o.light=lit(0x79e2ff,.78f);
+        if (type.kind==skyport::Kind::Light) {
+            o.light=lit(0xffc476,.75f);
+            o.wall={0x4e4943,.8f};
+            o.face={0x3c4346,.59f};
+        } else if (type.kind==skyport::Kind::Sport) {
+            o.wall={0x252c35,.71f};
+            o.brow=.345f;
+        } else if (heavy) {
+            o.frame={0x535b55,.6f,.15f};
+            o.face={0x333b35,.6f};
+            o.wall={0x424941,.77f};
+            o.light=lit(0x95f7b4,.72f);
+        }
+        return o;
+    }
     if (type.original) {
         o.trim=lacquer(fit.paint);
         o.light=lit(fit.burner ? fit.burner : 0x78e0ed,.75f);
@@ -337,6 +366,33 @@ void sixPack(Geo panel,Mat ink,const Airfield::Flight* plane,float load,bool wid
     for (int i=0;i<4;++i) clock(panel.local({-.008f,(i<2 ? -1.f : 1.f)*(1.98f*step),-.073f-drop-(i%2)*.078f}),.027f,&side[std::size_t(i)],ink);
 }
 
+// A plan view for the last few metres of a landing. The dot moves with
+// ground velocity in the pilot's axes. The outer marks are 10 m/s.
+void hoverDisplay(Geo g,const Office& o,const Airfield::Flight* plane) {
+    constexpr V2 lens{.087f,.071f};
+    Geo plot=g.local({LensFace-.0008f,-.04f,0});
+    if (!plane) {
+        display(g,.21f,.178f,lens,o.trim,o.light,true);
+        constexpr Mat line=lit(0x608294,.62f);
+        inlay(plot,{},.078f,.0015f,line);
+        inlay(plot,{},.0015f,.078f,line);
+        for (float sign : {-1.f,1.f}) for (float tick : {.019f,.038f}) {
+            inlay(plot,{0,sign*tick,0},.0015f,.009f,line);
+            inlay(plot,{0,0,sign*tick},.009f,.0015f,line);
+        }
+        plot.text({0,0,.052f},{0,1,0},Up,"DRIFT",.012f,o.light);
+        return;
+    }
+    const V2 drift=rotate(plane->velocity.xy(),-plane->yaw);
+    const V3 dotAt=V3{0,drift.y,drift.x}*(.038f/std::max(10.f,len(drift)));
+    inlay(plot,dotAt-V3{.0007f,0,0},.011f,.011f,well);
+    inlay(plot,dotAt-V3{.0011f,0,0},.007f,.007f,lit(0xffc357,2.f));
+    const Mat ink=lit(o.light.color,1.45f);
+    const auto percent=std::to_string(std::lround(100*sat(plane->power)))+"%";
+    readout(plot.local({0,.084f,.03f}),.073f,.022f,"PWR",percent,ink);
+    readout(plot.local({0,.084f,-.025f}),.073f,.022f,"FT/S",std::to_string(std::lround(plane->climb/MetersPerFoot)),ink);
+}
+
 void instruments(Geo panel,Craft craft,const Office& o,const Airfield::Flight* plane,float load) {
     const Mat trim=o.trim,light=o.light;
     const Mat ink=lit(light.color,1.45f);
@@ -360,6 +416,31 @@ void instruments(Geo panel,Craft craft,const Office& o,const Airfield::Flight* p
         const float share=plane ? lerp(rest,1.f,.6f*sat(plane->power)) : 0.f;
         clock(g,r,plane ? &share : nullptr,light);
     };
+    if (skyport::helicopter(craft)) {
+        const auto kind=skyport::airframe(craft).kind;
+        const bool analog=craft==Craft::Bell47 || craft==Craft::Bell206 || craft==Craft::Skycrane || craft==Craft::Mi26;
+        const auto at=[&](float y) {return panel.local({-.016f,y,-.133f});};
+        if (analog) {
+            sixPack(panel,light,plane,load,false);
+            hoverDisplay(at(o.middle),o,plane);
+        } else {
+            const bool keys=kind!=skyport::Kind::Sport;
+            screen(at(-.113f),.231f,.184f,trim,keys);
+            hoverDisplay(at(.121f),o,plane);
+        }
+        if (!plane) {
+            outlet(at(-.316f),.04f,trim);
+            for (float y : {-.343f,-.289f}) dial(panel.local({0,y,-.205f}),.014f);
+        }
+        if (o.middle>0) {
+            // Keep a separate set for the other seat, with the radios in
+            // between on the wider rescue and heavy flight decks.
+            if (kind==skyport::Kind::Heavy) sixPack(panel.local({0,2*o.middle,0}),light,plane,load,true);
+            else screen(at(2*o.middle),.31f,.177f,trim,true);
+            if (!plane && !analog && o.middle>.38f) keypad(at(o.middle),light);
+        }
+        return;
+    }
     switch (craft) {
     case Craft::F15:
         screen(panel.local({-.016f,-.177f,-.123f}),.153f,.148f,alloy,true);
@@ -518,7 +599,7 @@ void coaming(Geo g,Craft craft,const Office& o) {
     band(1.48f,1.64f,trim,1);
     band(1.64f,Pi,seal,6);
 
-    if (o.round || o.middle>0) return;
+    if (o.round || o.middle>0 || skyport::helicopter(craft)) return;
     // Demister and a bank of switches tucked under the outer end of the shield.
     Geo vent=g.local({.085f,.20f,-.0136f},0,-std::atan(.16f));
     vent.box({},{.046f,.093f,.004f},seal);
@@ -721,8 +802,65 @@ void canopyBow(Geo g,Craft craft,const Office& o) {
     if (flat) g.beam({1.05f,craft==Craft::A10 ? .235f : .21f,craft==Craft::A10 ? -.34f : o.top-(craft==Craft::Shrike ? .16f : .05f)},arch(.40f,.5f*Wide)+V3{.012f,0,0},.020f,.013f,o.frame);
 }
 
+// Half of the wraparound windscreen. The header rolls into a padded
+// headliner, with a narrow painted return just outside the rubber seal.
+void helicopterWindows(Geo g,Craft craft,const Office& o) {
+    const auto kind=skyport::airframe(craft).kind;
+    const bool heavy=kind==skyport::Kind::Heavy;
+    const auto rim=[&](float t) {
+        const float bend=heavy ? smooth(.65f,1,t) : t*t;
+        return V3{.80f-.255f*bend,o.width*t,o.brow-.044f*bend};
+    };
+    skin(g,o.wall,24,5,[&](float u,float v) {
+        const V3 front=rim(u);
+        return V3{lerp(front.x,-.55f,v),front.y,front.z+.02f+.075f*smooth(0,.45f,v)};
+    },true);
+    skin(g,o.frame,24,6,[&](float u,float v) {
+        return rim(u)+V3{.031f*std::cos(Pi*v),0,.026f*(1-std::sin(Pi*v))};
+    },true);
+    skin(g,o.trim,24,1,[&](float u,float v) {
+        return rim(u)+V3{.028f,0,.01f-.022f*v};
+    });
+    for (int i=0;i<16;++i) {
+        const V3 a=rim(i/16.f),b=rim((i+1)/16.f);
+        g.tube(a,b,.009f,seal,8,false);
+    }
+    const V3 corner=rim(1),foot=railing(o,1);
+    g.beam(foot,corner,heavy ? .065f : .043f,.049f,o.frame);
+    g.beam(corner,{-.55f,o.width,corner.z+.09f},.052f,.063f,o.wall);
+    g.beam({-.29f,o.width,o.sill},{-.32f,o.width,corner.z+.09f},.06f,.074f,o.frame);
+    g.box({-.43f,o.width,.035f},{.25f,.044f,.81f},o.wall);
+    for (float x : {-.024f,.024f}) {
+        const V3 edge{x,-.012f,0};
+        g.tube(foot+edge,corner+edge,.008f,seal,8);
+    }
+    // A grip on the door pillar and two clamps on the inboard face.
+    const V3 low=lerp(foot,corner,.41f),high=lerp(foot,corner,.71f);
+    const V3 reach{-.046f,-.035f,0};
+    for (V3 end : {low,high}) {
+        g.tube(end,end+reach,.009f,alloy,8);
+        g.tube(end+reach,end+reach*1.12f,.013f,o.trim,10);
+    }
+    g.tube(low+reach,high+reach,.010f,seal,10);
+    if (heavy || kind==skyport::Kind::Rescue) {
+        g.beam({.27f,o.width,o.sill},{.195f,o.width,corner.z+.05f},.034f,.037f,o.frame);
+    }
+    // Mirrored banks of guarded overhead switches behind the header.
+    Geo bank=g.local({.634f,.077f,o.brow+.007f},0,radians(34));
+    bezel(bank,.145f,.104f,.064f,.009f,o.face,seal);
+    for (int i=0;i<5;++i) {
+        const float y=(i-2)*.026f;
+        bank.box({-.003f,y,-.018f},{.008f,.019f,.033f},seal);
+        bank.box({-.008f,y,-.016f},{.006f,.015f,.021f},i==4 ? Mat{0xb83220,.51f} : keyCap);
+        inlay(bank,{-.0115f,y,-.012f},.009f,.003f,i%3==0 ? o.light : legend);
+        inlay(bank,{-.0006f,y,.018f},.016f,.003f,legend);
+    }
+    for (float y : {-.067f,.067f}) fastener(bank,{0,y,.04f});
+}
+
 // The right half of the windows of a cabin: posts, a slim header and glass above it, so the pilot sees into a climb or a turn.
 void windowFrames(Geo g,Craft craft,const Office& o) {
+    if (skyport::helicopter(craft)) return helicopterWindows(g,craft,o);
     const float brow=o.brow,width=o.width+.02f;
     const Mat metal=o.frame;
     const auto front=[&](float y) {return .90f-.26f*smooth(.4f*width,width,y);}; // The windscreen wraps around toward the sides.
@@ -776,7 +914,9 @@ void windowFrames(Geo g,Craft craft,const Office& o) {
 // Stick or yoke, thrust levers and warning lamps, wherever the pilot's hands have put them.
 void controls(Geo eye,const Frame& slope,Craft craft,const Office& o,const Airfield::Flight& plane,const Airfield::Pilot& pilot) {
     const auto& type=skyport::airframe(craft);
-    const float pull=clamp(plane.surfaces.elevator,-1,1),right=clamp(plane.surfaces.aileron,-1,1),power=sat(plane.power);
+    const bool helicopter=skyport::helicopter(craft);
+    const float pull=clamp(helicopter ? pilot.stick.y : plane.surfaces.elevator,-1,1);
+    const float right=clamp(helicopter ? pilot.stick.x : plane.surfaces.aileron,-1,1),power=sat(plane.power);
     const auto handle=[&](Geo g,float scale) { // A grip standing on its root, with a trigger and a red button.
         g.cone({},{.004f*scale,0,.045f*scale},.019f*scale,.016f*scale,seal,10);
         g.cone({.004f*scale,0,.045f*scale},{-.004f*scale,0,.115f*scale},.016f*scale,.021f*scale,seal,10,false);
@@ -856,7 +996,8 @@ void controls(Geo eye,const Frame& slope,Craft craft,const Office& o,const Airfi
             break;
         }
         case Power::Collective: {
-            const V3 foot{.02f,-(o.width-.13f),-.62f},knob{.47f,foot.y+.02f,-.315f+.10f*power};
+            const float lift=helicopter ? .5f*(1+pilot.throttle-pilot.brake) : power;
+            const V3 foot{.02f,o.middle-(o.width-.13f),-.62f},knob{.47f,foot.y+.02f,-.315f+.10f*lift};
             eye.tube(foot,knob,.014f,frameMetal,10,false);
             eye.tube(lerp(foot,knob,.80f),knob,.020f,seal,12);
             eye.box(knob+V3{.012f,0,.006f},{.045f,.05f,.035f},keyCap);
@@ -872,6 +1013,12 @@ void controls(Geo eye,const Frame& slope,Craft craft,const Office& o,const Airfi
         inlay(g,{-.0025f,0,0},.050f,.016f,on ? lit(color,1.9f) : well);
         g.text({-.0032f,0,0},{0,1,0},Up,word,.0135f,on ? Mat{0x05080a,.8f} : Mat{0x88949c,.6f,0,.16f});
     };
+    if (helicopter) {
+        lamp(-.15f,"GND",0x70dbff,pilot.grounded);
+        lamp(.128f,"HOV",0x43f58a,!pilot.grounded && plane.speed<.75f && plane.damage<1);
+        lamp(.190f,"ENG",plane.damage>=1 ? 0xff3b26 : 0xffa526,plane.damage>0);
+        return;
+    }
     const bool moving=plane.stow>.02f && plane.stow<.98f;
     lamp(-.150f,"GEAR",moving ? 0xffa526 : 0x43f58a,plane.stow<.98f);
     lamp(.128f,"STALL",0xff3b26,pilot.stall);
@@ -1008,8 +1155,9 @@ Frame panelSlope(const Office& o) {return pose({.695f,0,o.top},0,-.205f);}
 
 Mesh planeCockpit(Craft craft,int livery) {
     Mesh out;
-    if (!skyport::flyable(craft)) return out;
-    const Office o=office(craft);
+    if (!skyport::flyable(craft) || skyport::drone(craft)) return out;
+    Office o=office(craft);
+    if (skyport::helicopter(craft)) o.trim=lacquer(planeColor(craft,livery));
     Geo eye{out,pose(pilotEye(craft),0)},middle=eye.local({0,o.middle,0});
     const Frame slope=panelSlope(o);
     instruments(eye.local(slope),craft,o,nullptr,0);
@@ -1021,7 +1169,10 @@ Mesh planeCockpit(Craft craft,int livery) {
     if (o.brow>0) windowFrames(right,craft,o);
     if (o.bow.x>0) canopyBow(right,craft,o);
     mirrorBody(middle,half);
-    if (o.brow>0 && craft!=Craft::Cumulus && craft!=Craft::Umbra) {
+    if (skyport::helicopter(craft)) {
+        if (skyport::airframe(craft).kind==skyport::Kind::Heavy)
+            middle.beam({1.04f,0,o.top-.125f},{.8f,0,o.brow},.042f,.05f,o.frame);
+    } else if (o.brow>0 && craft!=Craft::Cumulus && craft!=Craft::Umbra) {
         const float wide=craft==Craft::SR71 ? .012f : craft==Craft::Jumbo || craft==Craft::Concorde || craft==Craft::B2 ? .05f : .028f;
         middle.beam({craft==Craft::Beaver ? .75f : 1.f,0,o.top-.09f},{.82f,0,o.brow+.025f},wide,.045f,o.frame);
     }
@@ -1039,12 +1190,12 @@ Mesh planeCockpit(Craft craft,int livery) {
             middle.box({.16f+.07f*row,s*.09f,-.466f},{.045f,.07f,.012f},row%2 ? keyCap : seal);
     } else if (o.power==Power::Console) eye.box({.47f,-(o.width-.056f),-.42f},{.24f,.130f,.10f},o.face);
     else if (o.power==Power::Overhead) middle.box({.60f,0,.49f},{.20f,.19f,.14f},o.face);
-    ownPlane(out,craft,livery);
+    if (!skyport::helicopter(craft)) ownPlane(out,craft,livery);
     return out;
 }
 
 void planeInstruments(Mesh& mesh,const Airfield::Flight& plane,const Airfield::Pilot& pilot) {
-    if (!skyport::flyable(plane.craft)) return;
+    if (!skyport::flyable(plane.craft) || skyport::drone(plane.craft)) return;
     const Office o=office(plane.craft);
     Geo eye{mesh,pose(pilotEye(plane.craft),0)};
     const Frame slope=panelSlope(o);

@@ -826,6 +826,38 @@ void stud(Geo g,V3 p,RGB color,float power,int detail) {
     g.quad(lerp(c[0],p,.4f)+Up*h,lerp(c[1],p,.4f)+Up*h,lerp(c[2],p,.4f)+Up*h,lerp(c[3],p,.4f)+Up*h,m);
 }
 
+// Flush lenses outside the painted borders. Each belongs to the same streamed cell as the paint below it.
+void padLights(Tile& out,const Cell& cell,int detail) {
+    if (out.mesh.fixturesOnly()) return;
+    const V2 center=cellCenter(cell.x,cell.y);
+    const auto edge=[&](const CraftPad& pad,int sides,float radius,float pitch,int count,RGB color) {
+        const V2 offset=pad.p.xy()-center;
+        if (std::max(std::abs(offset.x),std::abs(offset.y))>CellSize*.5f+radius*1.2f) return;
+        for (int i=0;i<sides;++i) {
+            const V2 normal=dir(pad.yaw+Tau*i/sides);
+            for (int j=0;j<count;++j) {
+                const float across=(float(j)-.5f*(count-1))*pitch;
+                const V2 p=pad.p.xy()+normal*radius+right(normal)*across;
+                if (!owns(cell,p)) continue;
+                Geo lamp=at(out,p);
+                // The two warm lamps bracket the way out, in line with the yellow chevrons.
+                const RGB lens=!i && std::abs(across)<pitch ? 0xffc25eu : color;
+                if (detail==2) {
+                    lamp.quad({-.4f,0,.08f},{0,-.4f,.08f},{.4f,0,.08f},{0,.4f,.08f},lit(lens,9));
+                    continue;
+                }
+                const int n=detail ? 6 : 12;
+                const float r=detail ? .22f : .15f;
+                lamp.cone({0,0,.014f},{0,0,.036f},.32f,r,frame,n,false);
+                lamp.cone({0,0,.036f},{0,0,.056f},r,0,lit(lens,7),n,false);
+                lightPool(lamp,1.65f,lens,.42f,n);
+            }
+        }
+    };
+    edge(Helipad,8,26.6f,5.5f,4,0x39ffa0);
+    edge(DronePad,4,6.54f,6,2,0x55dfff);
+}
+
 void runwayLights(Tile& out,const Cell& cell,int detail) {
     Geo g{out.mesh,{V3{0,0,Shelf}}};
     const float lo=float(cell.x)*CellSize,hi=lo+CellSize;
@@ -1118,6 +1150,7 @@ void airsideGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
     apron(out,cell,detail);
     freightYard(out,cell,detail);
     for (const Board& board:Boards) if (owns(cell,board.road.xy())) roadBoard(out,city,board,detail);
+    padLights(out,cell,detail);
     runwayLights(out,cell,detail);
 }
 

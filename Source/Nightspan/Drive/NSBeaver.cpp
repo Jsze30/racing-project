@@ -491,7 +491,8 @@ constinit const Fittings BeaverFit{
     .lamp={.93f,5.52f,3.61f},.jets={{}},.nozzle=0,
     .tip={.18f,7.31f,3.68f},.tail={-5.85f,0,3.3f},
     .eye={.52f,0,2.93f},.main={0,FloatY,.92f},.noseRadius=.19f,.mainRadius=.27f,.halfWidth=0,
-    .paint=0xd9b23a,.burner=0,.draw=beaver,.nose={3.52f,0,.93f},.props={{{{3.24f,0,Thrust},1.295f,.21f,3,1,false,0x1b1e22,0xe8e4d8}}},
+    .paint=0xd9b23a,.burner=0,.draw=beaver,.muzzle={1.24f,3.66f,3.55f},
+    .nose={3.52f,0,.93f},.props={{{{3.24f,0,Thrust},1.295f,.21f,3,1,false,0x1b1e22,0xe8e4d8}}},
     .coats={0xe9e6dc,0x2d5a4a,0x9aa3a0,0x1f5f8a},.crew=false, // Floats at z=.78.
 };
 

@@ -21,7 +21,8 @@ enum class Kind : std::uint8_t {
     Join,   // Guest to host: in the event that was called, in the one that is running, or in what a friend began alone, with this vehicle and color. Host to that friend: who comes.
     Dents,  // Damage, which has to arrive. Of the cars a Mac drives to everyone, or as Traffic, for a street car.
     Name,   // To whoever is new, and to everyone when it changes: what the sender wants to be called.
-    Offer   // The same: what the sender has begun, and whom they ask along.
+    Offer,  // The same: what the sender has begun, and whom they ask along.
+    Shot    // Aircraft fire. The owner of the target decides whether to take damage.
 };
 
 constexpr float MapLimit=8000, SpeedLimit=160;
@@ -96,6 +97,9 @@ inline void post(Room& room,std::uint8_t to,bool reliable,Writer&& message) {
 
 constexpr float AngleScale=32767/Pi, SpinScale=1000, SpeedScale=100, HeaveScale=300,
                 AccelScale=1.8f, SteerScale=10000, TravelScale=1000, ArmScale=40, BoutScale=2000;
+
+// Aircraft fire, in NSGuns.cpp.
+void hearShot(Game& game,int seat,Reader& in);
 
 // Street cars, in NSRoomTraffic.cpp.
 void hearStreet(Game& game,int seat,Reader& in);

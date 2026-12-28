@@ -296,7 +296,8 @@ constinit const Fittings CumulusFit{
     .lamp={15.7f,0,1.9f},.jets={{{-19.15f,4.5f,6.70f}}},.nozzle=.74f,
     .tip={-18.6f,38.02f,12.2f},.tail={-21.7f,0,5.f},
     .eye={22.9f,.0f,7.1f},.main={1.75f,4.5f,4.3f},.noseRadius=.65f,.mainRadius=.65f,.halfWidth=4.3f,
-    .paint=0xd9dfe2,.burner=Glow,.draw=cumulus,.nose={15.5f,0,2.95f},.coats={0x2b1d3a,0xe0932a,0xf0f0ec,0x1d5a58},.crew=false,
+    .paint=0xd9dfe2,.burner=Glow,.draw=cumulus,.muzzle={-.22f,22.86f,7.17f},
+    .nose={15.5f,0,2.95f},.coats={0x2b1d3a,0xe0932a,0xf0f0ec,0x1d5a58},.crew=false,
 };
 
 } // namespace night
