@@ -361,6 +361,9 @@ static constexpr float TreadGrip = 1.08f;
 // Sideways bite of the car tires, set so that every car holds as many g as the real one.
 static constexpr float TireBite = 1.11f;
 
+// Every vehicle turns this much harder than a real one, so that a street corner can be taken at speed.
+static constexpr float Keen = 1.5f;
+
 // How much harder downforce presses the vehicle on the road than its weight alone.
 static float pressed(const Spec& s, float speed) {
     return 1.f + .61f * speed * speed * s.downforce / (s.mass * Gravity);
@@ -370,7 +373,7 @@ static float pressed(const Spec& s, float speed) {
 // Those press 1,480 kg on the road with 1,000 kg at 275 km/h and never more than 1,400 kg.
 static float fastBite(const Spec& s, float speed) {
     const float own = pressed(s, speed) - 1.f, wings = std::min(1400.f, 1000.f * speed * speed / (76.4f * 76.4f)) / 1480.f;
-    return (1.f + std::hypot(own, wings)) / (1.f + own);
+    return Keen * (1.f + std::hypot(own, wings)) / (1.f + own);
 }
 // Launch-warmed tires pull harder still, as test-track starts show. A motorcycle gets away before any car.
 static constexpr float DriveGrip = 1.11f, RiderDrive = 2.3f;
@@ -576,7 +579,7 @@ static float bikeYawRadius(const Spec& s) {
 
 // Tangent of the furthest lean before something touches down.
 static float riderLean(const Spec& s) {
-    return std::tan(radians(s.model == Model::GoldWing ? 40.f : 58.f));
+    return std::tan(radians(s.model == Model::GoldWing ? 44.f : 61.f));
 }
 
 // Friction that the driver may count on when turning in, of what the weakest tire has.
@@ -1664,7 +1667,7 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
     }
     if (held > 0.f) {
         // Past the grip the rear lets go as well, sooner with the engine behind and on the gas, later with driven fronts.
-        const float loose = s.bike ? .07f : .07f + (.07f + .05f * v.accelDemand) * (1.f - s.driveFront) + .5f * (.5f - s.frontWeight);
+        const float loose = s.bike ? .47f : .07f + (.07f + .05f * v.accelDemand) * (1.f - s.driveFront) + .5f * (.5f - s.frontWeight);
         const float pace = len(velocity);
         const float lost = held * lerp(1.f, 1.7f, smooth(40.f, 80.f, pace)) * clamp(2.f - handling.gain(Handling::StabilityRow), 0.f, 1.5f) * std::max(0.f, loose);
         patches[2].grip *= 1.f - lost;
@@ -1698,7 +1701,9 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
     }
     v.warmth = sat(v.warmth + (burnout > .5f && !spinDown ? .7f : -.4f) * dt);
     // With a flat tire the brakes hold the car instead of letting it spin its wheels.
-    const float torque = (flat && controls.burnout ? 0.f : (1.f-unload) * acceleration) * axleTorque(v, s, driveSpeed, dt);
+    // Tires that are busy turning leave little for the engine, or the car runs wide as it gains speed.
+    const float busy = (1.f - slide) * smooth(.55f, .95f, std::abs(velocity.x * v.yawRate) / (mu * steering * Gravity));
+    const float torque = (1.f - .8f * busy) * (flat && controls.burnout ? 0.f : (1.f-unload) * acceleration) * axleTorque(v, s, driveSpeed, dt);
     const bool firing = !s.electric && v.gear > 0 && !v.damage.exploded() && v.damage.heat < .5f && v.crashAge > .4f;
     // Only the competition exhausts sustain a plume at high engine load.
     // Ordinary exhausts show brief overrun or hard-shift flashes.

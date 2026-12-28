@@ -26,15 +26,16 @@ On a controller, use **RT** or **R2** for power, the **left stick** to steer and
 Ease left onto Ferry Street and open the [City atlas](#city-atlas) with **M** or **D-pad right**.
 Select **Highbank**, press **F**, **X** or **Square** to set a pin, then close the map to follow directions to the old beacon.
 
-In town the tires hold about as much as those of the real car or bike.
-Above that they hold more the faster you go, as if every vehicle had the wings of a [Jesko Attack](https://www.koenigsegg.com/model/jesko-attack), which press it down with 1,000 kg at 171 mph.
-A fast car takes about 1.5 g at 100 mph and more than 2 g at 200 mph.
+Every car and bike turns about half again as hard as the real one, so you can take a street corner at speed.
+The tires hold more the faster you go, as if every vehicle had the wings of a [Jesko Attack](https://www.koenigsegg.com/model/jesko-attack), which press it down with 1,000 kg at 171 mph.
+A fast car takes about 2 g at 100 mph and 3 g at 200 mph.
 The bends still get wider with speed, so at 180 mph you turn far less than at 60 mph.
 
-Hold **A** or **D** or most of the stick, and the vehicle stays at the limit of its tires through a long bend.
+On a controller, about four fifths of the stick stays clean at any speed.
+Hold **A** or **D** or that much of the stick, and the vehicle stays at the limit of its tires through a long bend.
 Ask for more, and they squeal and push wide first, as real tires do past 6 to 10 degrees of slip.
 Up to about 70 mph turning alone never spins a car.
-Faster than that, keeping the stick pushed all the way brings the rear round after about two and a half seconds at 100 mph and one second at 200 mph.
+Faster than that, keeping the stick pushed all the way brings the rear round after about two seconds at 100 mph and one second at 200 mph.
 If you keep turning then, the car spins right round and loses much of its speed.
 Rear-engine and rear-drive cars let go first, and all-wheel drive takes longer.
 A bike slides its rear tire and goes down only if you keep pulling into the bend.
@@ -185,8 +186,8 @@ Leave through the door, roll straight on past the large yellow pad and turn righ
 Hold **Space** for takeoff power, or squeeze the right trigger most of the way on the runway.
 The afterburner gets you off the ground sooner.
 Accelerate to the **Takeoff** speed shown beside the gear indicator.
-Keep the power on and add **W**, or pull back on the left stick, to raise the nose and lift off.
-The plane climbs gently for the first few seconds and then answers to the whole stick.
+Keep the power on and add **W**, or pull back on the left stick, shortly before that.
+The nose comes up slowly, the plane lifts off by itself and climbs gently for the first few seconds, then it answers to the whole stick.
 Release **W** or center the stick and the plane keeps climbing where it points.
 Only a gentle climb levels out by itself.
 Release **Space** or the trigger in the air and the engine holds a steady cruise by itself.
@@ -385,7 +386,7 @@ Everyone has their own color on the road, the mini-map and the atlas.
 An arrow in that color leads to each friend wherever they are and shows how far away they are.
 Press **F** to toggle **Friend arrows**.
 In a Chase, the arrows to everyone on the other side stay on.
-A dimmed mark means a friend has a menu open, so you can't teleport to them yet.
+A dimmed mark means a friend has a menu open, and you can still teleport to them.
 You can take a [plane](#flying) or [boat](#boats) in a room as well.
 Friends see you flying past or crossing the bay, and their arrows lead to your plane or boat.
 You pass through each other's planes and boats, but you can feel the wake of a friend's boat.
@@ -394,8 +395,9 @@ On the road, directions to them lead to the pad where their car or bike is waiti
 Choose a friend on the atlas or under **Play together**, then press **F** for directions that follow them or **Space** to teleport nearby.
 The city doesn't stop when you open a menu.
 
+With friends in your city, the map opens with **Quick TP to Friend** selected.
 In multiplayer free drive, click **Quick TP to Friend** below **Resume** in the pause menu or above the districts in the [City atlas](#city-atlas) or **Routes**.
-You can also press **Space** in either menu, **A / Cross** in the pause menu or **X / Square** on the map.
+You can also press **Space**, **A** or **Cross** in either menu.
 If you're moving a pin, press **Tab** or click the left stick for **Areas** first.
 With one available friend, you teleport near them without opening a list.
 With several, click a name or choose one with **W / S** or the D-pad and confirm with **Space**, **A** or **Cross**.

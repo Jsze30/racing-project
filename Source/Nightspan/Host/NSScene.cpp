@@ -1563,7 +1563,8 @@ class StreamedScene final : public Scene {
                 // It turns before the eye only where the car stands. The picture before would not fit a turning one, and it would show as grain.
                 const bool still = len2(car.velocity)<1;
                 if (there && blur>0) upload->place(smears[i],still ? wheelFrame(car,i) : wheelCarrier(car,i),still);
-                upload->fade(smears[i],true,1-blur*smearCover[i]);
+                // Its holes would show as a pattern against the smoke of a burnout, so there it is a whole disc.
+                upload->fade(smears[i],true,1-blur*lerp(1.f,smearCover[i],smooth(1.f,5.f,len(car.velocity))));
             }
             if (rings[i]) {
                 rings[i]->SetVisibility(there);

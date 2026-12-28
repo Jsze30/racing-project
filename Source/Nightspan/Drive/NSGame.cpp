@@ -999,7 +999,6 @@ std::string_view Game::travelBlock(int seat) const {
     const auto& feed=race.rivals[room.slot(seat)].feed;
     if (feed.time<0 || room.time>feed.until) return "Reconnecting";
     if (feed.away) return len2(car->p-GaragePads[DockPad].pad.p)<100.f*100.f ? "On the water" : "Flying";
-    if (feed.menu) return "In menu";
     if (!validPose(*car) || car->overboard || car->tumbling || car->freeMotion() || car->onLoop()) return "Unsafe";
     return {};
 }
@@ -2511,14 +2510,16 @@ void Game::action(Action command) {
     }
     if (command == Action::Routes || command == Action::Atlas) {
         const auto next = command == Action::Routes ? Screen::Routes : Screen::Atlas;
-        const int district = nav.destination >= 0 ? nav.destination : int(zoneAt(player.p.xy()));
+        // With friends in the city the map opens on the way to them.
+        const bool friends = showQuickTP() && !std::has_single_bit(room.members);
+        const int first = friends ? QuickTPRow : nav.destination >= 0 ? nav.destination : int(zoneAt(player.p.xy()));
         if (screen == next) action(Action::Pause);
         else {
-            show(*this, next, district);
+            show(*this, next, first);
             mapZoom = 1;
             mapMoved = false;
             mapCenter = player.p.xy();
-            if (district == Navigation::Custom) {
+            if (first == Navigation::Custom) {
                 mapLevels.clear();
                 if (waitingForFriend(*this, &nav.pin)) {
                     mapPin=nav.pin;
