@@ -271,7 +271,8 @@ Controls readControls(APlayerController& pc, V2 look, const Game& game, const Ke
         input.analog=input.pad=game.gamepad || steer!=0 || pitch!=0 || power>0 || brake>0;
         return input;
     }
-    input.directional = (forward || backward) && brake == 0.f;
+    // Holding the brake at a stop turns to reverse with every kind of pedal. A trigger that only rests under a finger does not.
+    input.directional = brake > .15f || game.player.gear < 0 || ((forward || backward) && brake == 0.f);
     // Keep the two pedals independent until the road filter sees both.
     input.throttle = forward ? 1.f : power;
     // A resting trigger must not switch the keyboard to instantaneous steering.
@@ -387,7 +388,7 @@ void buttons(APlayerController& pc, Game& game, const KeyMap& map, const Canvas&
          press(Action::PrevClass) || press(Action::NextClass))) return;
     press(Action::Repair);
     if (game.paused()) {
-        if (!game.movingPin()) {
+        if (game.onList()) {
             press(Action::Prev);
             press(Action::Next);
         }
@@ -444,6 +445,7 @@ struct FNightspanRuntime {
     bool updateNotice = false;
     std::optional<night::Action> stickMove; // Where the left stick is held in a menu, and when it moves on.
     float stickWait = 0;
+    bool stickRested = false; // It has come back since driving.
     bool enteringMap = false, pinDrag = false;
     double lastClick = 0; // On the map. A second one right after it teleports there.
     night::V2 clickedAt{};
@@ -495,6 +497,8 @@ struct FNightspanRuntime {
             (lean.x>0 ? Action::Right : Action::Left) : lean.y>0 ? Action::Next : Action::Prev;
         const bool again = tilted == std::exchange(stickMove, tilted);
         stickWait = game.paused() && game.screen != Screen::Photo ? stickWait-dt : 1e9f;
+        stickRested = game.paused() && (stickRested || len2(lean)<.16f*.16f);
+        if (!game.paused()) enteringMap = true; // The button that opens the map must not push the pin away.
         game.music.held.reset();
         game.music.hovered = false;
         if (!game.paused() || game.screen == Screen::Photo || overlay.width<=0 || overlay.height<=0)
@@ -579,14 +583,15 @@ struct FNightspanRuntime {
                 return true;
             }
             if (!held(Action::Right)) enteringMap = false;
-            V2 movement{rawAxis(pc,EKeys::Gamepad_LeftX),-rawAxis(pc,EKeys::Gamepad_LeftY)}, keys{};
+            V2 movement = stickRested ? lean : V2{}, keys{};
             // A light push creeps along one street, a full one crosses the city.
             const float push = stick(len(movement),.16f);
             movement = unit(movement)*(push*lerp(.3f,.9f,push));
             if (game.movingPin()) {
-                const auto direction = [&](Action way) {return float(held(way) || tapped(way));};
+                // The button that brought up a garage must not push the pin off it.
+                const auto direction = [&](Action way) {return float((held(way) && !game.onList()) || tapped(way));};
                 keys = {(enteringMap ? 0 : direction(Action::Right))-direction(Action::Left),
-                        direction(Action::Next)-direction(Action::Prev)};
+                        game.onList() ? 0.f : direction(Action::Next)-direction(Action::Prev)};
             }
             // The pin sets off at once. A tap still places it, and holding the key crosses the city.
             pinHeld = len2(keys)>0 ? pinHeld+step : 0;
@@ -1387,8 +1392,6 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
                 Input = {};
             } else if (!Game.paused() && OldScreen == Game.screen && WasMode==Game.mode()) {
                 Step = State.advanceToLastKey(*Driver, Look, Step, PreviousInput, Events, Input.gasTrigger);
-                if (State.keyMap.any(night::Action::Reverse, night::Keys::Road, [&](const FKey& Key) { return Driver->WasInputKeyJustPressed(Key); }))
-                    Game.action(night::Action::Reverse, &Input);
             }
         }
         const auto ModeBeforePhone = Game.mode();
@@ -1532,7 +1535,8 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
         State.lighting->update(Game, State.scene->vehicleLights(), State.scene->streetLights(), State.scene->surroundings(), DeltaSeconds);
     }
     if (State.audio) State.audio->update(Game, AudioDelta);
-    State.updatePhoto(State.acceptsInput() ? Driver : nullptr);
+    // The button that opened photo mode must not show the last photo too.
+    State.updatePhoto(State.acceptsInput() && OldScreen == Game.screen ? Driver : nullptr);
 }
 
 void ANightspanPawn::DrawInstruments(UCanvas* Target) const {

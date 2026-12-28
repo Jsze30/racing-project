@@ -515,7 +515,7 @@ void stingrayDisc(Geo g,float inner,float outer,float y) {
     }
 }
 
-void carFace(Geo g,const Spec& s,float rim,float width,float hand,bool front,Mat finish) {
+void carFace(Geo middle,Geo g,const Spec& s,float rim,float width,float hand,bool front,Mat finish) {
     const Model model=s.model;
     const float edge=rim-.014f;
     const float y=width*.88f;
@@ -526,11 +526,11 @@ void carFace(Geo g,const Spec& s,float rim,float width,float hand,bool front,Mat
     constexpr float disc=.042f;
     const float outer=s.brakeDiscRadius(front);
     const float inner=outer-.060f;
-    if (model==Model::Stingray) stingrayDisc(g,inner,outer,disc);
-    else rotor(g,inner,outer,disc,.024f,36,ceramicBrakes(model));
-    annulus(g,.067f,inner+.001f,disc-.002f,.018f,WheelGunmetal,Barrel);
-    boltCircle(g,inner-.013f,disc-.002f,10,.005f,Bronze);
-    carHub(g,model,hub,finish);
+    if (model==Model::Stingray) stingrayDisc(middle,inner,outer,disc);
+    else rotor(middle,inner,outer,disc,.024f,36,ceramicBrakes(model));
+    annulus(middle,.067f,inner+.001f,disc-.002f,.018f,WheelGunmetal,Barrel);
+    boltCircle(middle,inner-.013f,disc-.002f,10,.005f,Bronze);
+    carHub(middle,model,hub,finish);
 
     // Half-spans are angles. A narrow waist leaves the brake face visible
     // even on the ten-spoke forgings. Sweep follows the outboard face.
@@ -907,14 +907,14 @@ void bikeSpokes(Geo face,float side,float rim,float width,bool front,Model model
     }
 }
 
-void spokedWheel(Geo g,float rim,bool front,const Spec& s,Mat finish) {
+void spokedWheel(Geo middle,Geo g,float rim,bool front,const Spec& s,Mat finish) {
     const Model model=s.model;
     const bool touring=model==Model::GoldWing;
     const float half=front ? (touring ? .058f : .062f) : .079f;
-    g.tube({0,-half,0},{0,half,0},.041f,Barrel,32);
+    middle.tube({0,-half,0},{0,half,0},.041f,Barrel,32);
     for (float side : {-1.f,1.f}) {
         Geo face=wheelSide(g,side);
-        if (front || side>0) bikeDisc(face,s,front);
+        if (front || side>0) bikeDisc(wheelSide(middle,side),s,front);
         if (touring) {
             if (side>0) goldWingEncoder(face,half+.001f);
             face.cone({0,half-.001f,0},{0,half+.002f,0},.036f,.030f,WheelGunmetal,32);
@@ -1091,7 +1091,7 @@ float failedRadius(const Spec& s,bool front) {
     return radius-std::min(radius*(s.bike ? .14f : .17f),s.bike ? .045f : .074f);
 }
 
-void wheel(Geo g,const Spec& s,bool front,bool left,bool failed,Mesh* fixed) {
+void wheel(Geo g,const Spec& s,bool front,bool left,bool failed,Mesh* fixed,Mesh* spokes) {
     const float radius=front ? s.frontRadius : s.rearRadius;
     const float width=s.bike ? s.bikeSection(front) : .5f*(front ? s.tireWidths.x : s.tireWidths.y);
     float rim=.216f;
@@ -1253,10 +1253,97 @@ void wheel(Geo g,const Spec& s,bool front,bool left,bool failed,Mesh* fixed) {
         if (open) ringFace(rimFace,s,lip,width,side,front,finish,ribbon,guide);
     }
     if (open) return;
-    const Geo face=wheelSide(g,s.bike ? 1.f : hand);
+    const Geo web{spokes ? *spokes : g.mesh,g.frame};
+    const Geo face=wheelSide(web,s.bike ? 1.f : hand);
     valve(face,rim,width,s.model==Model::P1 ? 0.f : s.model==Model::MissionS ? Pi/5 : .51f);
-    if (!s.bike) carFace(face,s,rim,width,hand,front,finish);
-    else spokedWheel(g,rim,front,s,finish);
+    if (!s.bike) carFace(wheelSide(g,hand),face,s,rim,width,hand,front,finish);
+    else spokedWheel(g,web,rim,front,s,finish);
+}
+
+Smear smeared(const Mesh& spokes) {
+    constexpr int rings=16,around=180,sides=64;
+    struct Seen {
+        float y=-1e9f,metal=0,rough=0;
+        V3 color{};
+    };
+    Smear out;
+    float inner=1e9f,outer=0;
+    for (const Vertex& v:spokes.vertices) {
+        const float r=std::hypot(v.p.x,v.p.z);
+        inner=std::min(inner,r);
+        outer=std::max(outer,r);
+    }
+    if (outer<=inner) return out;
+    const float step=(outer-inner)/rings;
+    float filled=0,area=0;
+    for (float side:{-1.f,1.f}) {
+        // Look along the axle and keep what is nearest in every direction from the hub.
+        std::vector<Seen> seen(rings*around);
+        for (std::size_t t=0;t<spokes.indices.size();t+=3) {
+            const Vertex &a=spokes.vertices[spokes.indices[t]],&b=spokes.vertices[spokes.indices[t+1]],&c=spokes.vertices[spokes.indices[t+2]];
+            const float facing=side*unit(a.n+b.n+c.n).y;
+            if (facing<=.02f) continue;
+            const Mat& m=a.mat;
+            const V3 color=V3{float(m.color>>16),float((m.color>>8)&255),float(m.color&255)}*(.35f+.65f*facing);
+            const int n=clamp(int(std::max({len(b.p-a.p),len(c.p-b.p),len(a.p-c.p)})/.003f)+1,1,80);
+            for (int i=0;i<=n;++i) for (int j=0;i+j<=n;++j) {
+                const V3 p=a.p+(b.p-a.p)*(float(i)/n)+(c.p-a.p)*(float(j)/n);
+                const int ring=clamp(int((std::hypot(p.x,p.z)-inner)/step),0,rings-1);
+                const int way=int((std::atan2(p.z,p.x)/Tau+1)*around)%around;
+                Seen& cell=seen[std::size_t(ring*around+way)];
+                if (side*p.y>cell.y) cell={side*p.y,m.metal,m.rough,color};
+            }
+        }
+        struct Row {float y=0,cover=0; Mat mat;};
+        std::array<Row,rings> rows;
+        for (int ring=0;ring<rings;++ring) {
+            Seen sum{.y=0};
+            float count=0;
+            for (int way=0;way<around;++way) if (const Seen& cell=seen[std::size_t(ring*around+way)]; cell.y>-1) {
+                sum.y+=cell.y; sum.metal+=cell.metal; sum.rough+=cell.rough; sum.color+=cell.color;
+                ++count;
+            }
+            if (!count) continue;
+            const V3 mean=sum.color/count;
+            rows[std::size_t(ring)]={sum.y/count,count/around,
+                Mat{RGB(mean.x)<<16 | RGB(mean.y)<<8 | RGB(mean.z),std::max(.34f,sum.rough/count),sum.metal/count}};
+            const float r=inner+(float(ring)+.5f)*step;
+            filled+=r*count/around;
+            area+=r;
+        }
+        if (!area) continue;
+        const float whole=filled/area;
+        Geo face=wheelSide({out.mesh},side);
+        std::uint32_t last=0;
+        bool joined=false;
+        for (int ring=rings-1;ring>=0;--ring) {
+            const Row& row=rows[std::size_t(ring)];
+            if (!row.cover) {joined=false; continue;}
+            const Row& next=rows[std::size_t(std::max(0,ring-1))];
+            const V2 n=next.cover && ring ? unit(V2{next.y-row.y,step}) : V2{0,1};
+            const float r=inner+(ring==rings-1 ? float(rings) : ring ? float(ring)+.5f : 0.f)*step;
+            const float level=std::min(1.15f,std::sqrt(row.cover/whole));
+            const auto first=std::uint32_t(out.mesh.vertices.size());
+            for (int i=0;i<=sides;++i) {
+                const float turn=Tau*float(i%sides)/sides;
+                // One long smear and a shorter one opposite show which way it turns, and never seem to stand still like the spokes.
+                const float glint=.72f+.62f*std::pow(.5f+.5f*std::cos(turn),3.f)+.22f*std::pow(.5f+.5f*std::cos(turn-2.6f),6.f);
+                Mat m=row.mat;
+                const auto tone=[&](int shift) {return RGB(clamp(float((row.mat.color>>shift)&255)*level*glint,0.f,255.f))<<shift;};
+                m.color=tone(16)|tone(8)|tone(0);
+                const V3 ray{std::cos(turn),0,std::sin(turn)};
+                face.vertex(ray*r+V3{0,row.y+.002f,0},ray*n.x+V3{0,n.y,0},{float(i)/sides,r},m);
+            }
+            if (joined) for (std::uint32_t i=0;i<sides;++i) {
+                face.face(last+i,first+i,first+i+1);
+                face.face(last+i,first+i+1,last+i+1);
+            }
+            last=first;
+            joined=true;
+        }
+    }
+    out.cover=area ? clamp(1.15f*filled/area,.22f,.86f) : 0.f;
+    return out;
 }
 
 } // namespace night

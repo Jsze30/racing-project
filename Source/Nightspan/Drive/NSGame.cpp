@@ -148,7 +148,7 @@ void sampleControls(Game& game, Controls raw, bool brakeTap) {
         input.steer = lerp(steer, steer * steer * steer, .25f * sat(speed / 30));
     } else {
         // A key goes straight to three quarters of what the tires hold, and back from there. Held on, it winds up to that
-        // limit and past it, so the time it is down decides how hard the car turns. Against a slide it answers at once.
+        // limit and stays about there through a long bend. At speed it slowly creeps past it, until the tail goes. Against a slide it answers at once.
         const Spec& car = spec(player.model);
         const float fast = smooth(14.f, 44.f, speed), tail = player.tail();
         const bool changing = input.steer * steer < 0, countering = std::abs(tail) > .08f && steer * tail < 0;
@@ -158,12 +158,13 @@ void sampleControls(Game& game, Controls raw, bool brakeTap) {
         const float full = rackShare(car, game.grounded(), speed, game.weather.wet, 1.f);
         const float easy = raw.handbrake || player.driftTime > 0 || countering ? 1.f : .8f * full;
         const float quick = steer == 0 ? lerp(.032f, .16f, fast) : lerp(.041f, .14f, fast);
-        const float travel = std::abs(input.steer) < easy || steer == 0 ? quick : std::abs(input.steer) < full ? 3.2f : lerp(1.8f, 1.f, smooth(25.f, 75.f, speed));
+        const float creep = lerp(1.8f, lerp(19.f, 8.f, smooth(45.f, 90.f, speed)), smooth(31.f, 45.f, speed));
+        const float travel = std::abs(input.steer) < easy || steer == 0 ? quick : std::abs(input.steer) < 1.1f * full ? 3.2f : creep;
         const float next = approach(input.steer, steer, FixedDt * game.handling.gain(Handling::SteeringRow) / travel);
         input.steer = travel == quick && steer != 0 && std::abs(next) > easy ? steer * easy : next;
     }
     const float gas = sat(raw.throttle), brake = sat(raw.brake);
-    if (raw.analog && (!raw.directional || raw.stick)) {
+    if (raw.analog && (!raw.directional || raw.stick || raw.pad)) {
         input.throttle = gas;
         input.brake = brake;
     } else {
@@ -682,6 +683,12 @@ int Game::mapGarage() const {
     if (movingPin() && mapFriend()<0) for (int i=0;i<int(GaragePads.size());++i)
         if (GaragePads[i].name==mapPin.name) return i;
     return -1;
+}
+
+bool Game::onList() const {
+    if (!movingPin()) return true;
+    const int garage=mapGarage();
+    return garage>=0 && len2(mapCursor-(garage==homePad(mode()) ? mapPin.p : GaragePads[garage].pad.p).xy())<.01f;
 }
 
 void Game::park() {
@@ -1917,7 +1924,7 @@ bool Game::raceAction(Action command) {
         // Settings can be changed without leaving the event or moving the car.
         return command==Action::EnterChase || command==Action::EnterRace || command==Action::Garage ||
                command==Action::Routes || command==Action::Atlas || command==Action::Photo ||
-               command==Action::Repair || command==Action::Reverse ||
+               command==Action::Repair ||
                (!choosing() && command>=Action::Pick1 && command<=Action::Pick9);
     }
     if (!race.active && (screen==Screen::Drive || screen==Screen::Pause) && command==Action::EnterChase) {
@@ -1951,7 +1958,7 @@ bool Game::raceAction(Action command) {
         else if (command==Action::ExitRace) exitRace();
         else if (back) show(*this,Screen::Race);
         else if ((command==Action::Repair && race.repair) || command==Action::Camera || command==Action::Hud || command==Action::FriendArrows ||
-                 command==Action::QualitySwitch || command==Action::Reverse || (command==Action::PlayTogether && race.friends)) return false;
+                 command==Action::QualitySwitch || (command==Action::PlayTogether && race.friends)) return false;
         return true;
     }
     if (screen!=Screen::Race) return false;
@@ -2081,7 +2088,7 @@ bool Game::raceAction(Action command) {
     return true;
 }
 
-void Game::action(Action command,const Controls* pedals) {
+void Game::action(Action command) {
     if (Music::owns(command)) return music.action(command,screen);
     // Only the host can launch a pending event. Enter and repeated start presses do nothing.
     if (awaiting()) {
@@ -2089,7 +2096,7 @@ void Game::action(Action command,const Controls* pedals) {
         else if (command==Action::ExitRace && race.active) exitRace();
         return;
     }
-    if (mode()!=Mode::Road && (command==Action::EnterRace || command==Action::EnterChase || command==Action::Reverse)) return;
+    if (mode()!=Mode::Road && (command==Action::EnterRace || command==Action::EnterChase)) return;
     // Pairing is modal. Keep the orbit, map cursor and any open event intact.
     if (screen==Screen::Phone) {
         const bool confirm=command==Action::Confirm;
@@ -2536,22 +2543,6 @@ void Game::action(Action command,const Controls* pedals) {
             View& chosen=mode()!=Mode::Road ? lastView : view;
             chosen = View((int(chosen) + 1) % 3);
             rig.cut = true;
-        } else if (mode()!=Mode::Road) {
-            return;
-        } else if (command == Action::Reverse) {
-            // The pedal dead zones have already been applied. At a stop the
-            // driver can press the brake and change direction in one frame.
-            const Controls& demand = pedals ? *pedals : filtered;
-            if (demand.directional) return;
-            if (len(player.velocity.xy()) < .3f && (player.parking || demand.brake > 0) &&
-                demand.throttle == 0) {
-                changeDirection(*this);
-                notify(player.gear < 0 ? "Reverse" : "Drive");
-            } else if (demand.throttle > 0 && demand.brake > 0) {
-                notify("Release the throttle and keep braking to shift");
-            } else {
-                notify("Stop and hold the brake to shift");
-            }
         }
         return;
     }
@@ -2567,14 +2558,14 @@ void Game::action(Action command,const Controls* pedals) {
             const int next=int(std::ranges::find(rows,selection)-rows.begin())+step;
             if (next>=0 && next<int(rows.size())) select(rows[next]);
         } else if (inMap()) {
-            // The room shortcut precedes the districts without taking a district's number.
-            const int first=showQuickTP() ? -1 : 0;
-            const int end=int(destinations().size())+int(nav.goal()!=nullptr);
-            const int start=movingPin() ? (step>0 ? -1 : end) : selection==QuickTPRow ? -1 : selection;
+            // The room shortcut precedes the districts without taking a district's number. The garage and the row that clears the route follow them.
+            const int first=showQuickTP() ? -1 : 0, garage=int(destinations().size()), end=garage+1+int(nav.goal()!=nullptr);
+            const int start=mapGarage()>=0 ? garage : movingPin() ? (step>0 ? -1 : end) : selection==QuickTPRow ? -1 : selection+int(selection==garage);
             int next=start+step;
             if (next<first) next=end-1;
             if (next>=end) next=first;
-            select(next<0 ? QuickTPRow : next);
+            if (next==garage) action(Action::Garage);
+            else select(next<0 ? QuickTPRow : std::min(next,garage));
         } else if (screen==Screen::Garage) select((selection+ModelCount+step)%ModelCount);
         return;
     }

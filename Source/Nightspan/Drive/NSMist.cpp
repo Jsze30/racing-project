@@ -775,7 +775,7 @@ void trafficWreck(Geo g, const City& city, const TrafficCar& car, const Frame& b
 }
 
 void Game::drawTireSmoke(Mesh& out, const Frame& eye, int detail, float sun) const {
-    const std::size_t budget = detail ? 4 : 8;
+    const std::size_t budget = detail ? 12 : 24;
     std::vector<Puff> cloud;
     V3 light{};
     for (unsigned i = 0; i < tireTrails.size() && cloud.size() < budget; ++i) {
@@ -786,7 +786,7 @@ void Game::drawTireSmoke(Mesh& out, const Frame& eye, int detail, float sun) con
             const float age = float(seconds+accumulator-source.time)/TireTrail::SmokeLife;
             if (age < 0 || age >= 1) continue;
             const float near = smooth(42*42,25*25,len2(source.center-eye.origin));
-            const float fade = source.opacity*near*smooth(0,.14f,age)*smooth(1,.31f,age);
+            const float fade = source.opacity*near*smooth(0,.08f,age)*smooth(1,.31f,age);
             if (fade < .01f) continue;
             if (cloud.empty()) {
                 cloud.reserve(budget);
@@ -799,10 +799,10 @@ void Game::drawTireSmoke(Mesh& out, const Frame& eye, int detail, float sun) con
             const V3 back{right(across.xy()),0};
             const float outward = spec(player.model).bike ? 0.f : (i%2 ? 1.f : -1.f);
             const float drift = age*(2-age);
-            const float run = rng.range(.9f,1.55f)*drift;
-            const float aside = (.33f*outward+rng.range(-.19f,.19f))*drift;
-            const float rise = .09f+age*rng.range(.64f,.97f);
-            const float size = (.15f+.59f*drift)*rng.range(.85f,1.12f);
+            const float run = rng.range(1.f,2.3f)*drift;
+            const float aside = (.62f*outward+rng.range(-.35f,.35f))*drift;
+            const float rise = .09f+age*rng.range(.8f,1.7f);
+            const float size = (.17f+1.05f*drift)*rng.range(.85f,1.15f);
             cloud.push_back({source.center+back*run+across*aside+Up*rise,back*.19f+Up*(.13f*age),size,
                              torn(light,fade*(detail ? .43f : .29f),lerp(.28f,.56f,age)),
                              {rng.value(),rng.value()-.09f*age},.34f/size,.25f});

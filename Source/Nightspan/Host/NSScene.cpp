@@ -227,7 +227,8 @@ class StreamedScene final : public Scene {
     UProceduralMeshComponent* body = nullptr;
     UProceduralMeshComponent* cabin = nullptr;
     std::array<UProceduralMeshComponent*,CabinControlCount> controls{};
-    std::array<UProceduralMeshComponent*,4> wheels{},rings{};
+    std::array<UProceduralMeshComponent*,4> wheels{},rings{},spokes{},smears{}; // Fast spokes give way to their smear.
+    std::array<float,4> smearCover{};
     UProceduralMeshComponent* moving = nullptr;
     UProceduralMeshComponent* hardware = nullptr;
     Model model = Model::Kestrel;
@@ -760,9 +761,9 @@ class StreamedScene final : public Scene {
         }
     }
 
-    void mountRing(UProceduralMeshComponent*& ring,const Mesh& mesh) {
+    void mountRing(UProceduralMeshComponent*& ring,const Mesh& mesh,bool shadow=false) {
         if (!ring && !mesh.empty()) {
-            ring=upload->create(false);
+            ring=upload->create(shadow);
             ring->SetRenderCustomDepth(true);
         }
         if (ring) upload->set(ring,mesh);
@@ -1455,7 +1456,7 @@ class StreamedScene final : public Scene {
             wreck = {};
             shed.made = {};
             openBay = {};
-            blown = {};
+            blown.fill(255);
             upload->set(cabin, fleet.cockpit);
             if (!spec(model).bike) {
                 const auto meshes = cabinControls(model,finish);
@@ -1465,14 +1466,8 @@ class StreamedScene final : public Scene {
                     upload->set(controls[i],meshes[i]);
                 }
             }
-            for (int i = 0; i < 4; ++i) {
-                if (!wheels[i] && !fleet.wheels[i].empty()) wheels[i] = upload->create(true);
-                if (wheels[i]) {
-                    wheels[i]->SetRenderCustomDepth(true);
-                    upload->set(wheels[i], fleet.wheels[i]);
-                }
-                mountRing(rings[i],fleet.rings[i]);
-            }
+            if (spec(model).bike) for (int i : {1,3})
+                for (auto* part : {wheels[i],rings[i],spokes[i],smears[i]}) if (part) upload->set(part,{});
         }
         // Browsing the garage should build each model once. Prepare the open
         // hood on departure, or immediately when previewing an existing wreck.
@@ -1495,11 +1490,15 @@ class StreamedScene final : public Scene {
                 const uint8 state=uint8(car.damage.failed(i))+2*uint8(car.damage.exploded());
                 if (blown[i]==state) continue;
                 blown[i]=state;
-                Mesh tire,ring;
-                wheel({tire},vehicle,i<2,i%2==0,car.damage.failed(i),&ring);
-                if (car.damage.exploded()) for (Mesh* part:{&tire,&ring}) soot(*part);
+                Mesh tire,ring,web;
+                wheel({tire},vehicle,i<2,i%2==0,car.damage.failed(i),&ring,&web);
+                if (car.damage.exploded()) for (Mesh* part:{&tire,&ring,&web}) soot(*part);
+                const Smear smear=smeared(web);
+                smearCover[i]=smear.cover;
                 mountRing(rings[i],ring);
-                upload->set(wheels[i],tire);
+                mountRing(wheels[i],tire,true);
+                mountRing(spokes[i],web,true);
+                mountRing(smears[i],smear.mesh);
             }
         }
         // Each hit bends a fresh skin on a builder, a few milliseconds late instead of a longer frame.
@@ -1552,6 +1551,20 @@ class StreamedScene final : public Scene {
             const bool there = car.damage.detached(part) ? showCar && car.damage.lying(part) : show;
             wheels[i]->SetVisibility(there);
             if (there) upload->place(wheels[i], wheelFrame(car,i));
+            // At 60 pictures a second ten spokes seem to stand still at 30 mph. An eye sees them run together long before.
+            const float blur = car.damage.detached(part) ? 0.f : smooth(9.f,24.f,std::abs(car.wheels[i].omega));
+            if (spokes[i]) {
+                spokes[i]->SetVisibility(there);
+                if (there) upload->place(spokes[i],wheelFrame(car,i));
+                upload->fade(spokes[i],blur>0,blur);
+            }
+            if (smears[i]) {
+                smears[i]->SetVisibility(there && blur>0);
+                // It turns before the eye only where the car stands. The picture before would not fit a turning one, and it would show as grain.
+                const bool still = len2(car.velocity)<1;
+                if (there && blur>0) upload->place(smears[i],still ? wheelFrame(car,i) : wheelCarrier(car,i),still);
+                upload->fade(smears[i],true,1-blur*smearCover[i]);
+            }
             if (rings[i]) {
                 rings[i]->SetVisibility(there);
                 if (there) upload->place(rings[i],car.damage.detached(part) ? wheelFrame(car,i) : wheelCarrier(car,i));

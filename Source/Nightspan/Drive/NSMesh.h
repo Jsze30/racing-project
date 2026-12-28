@@ -510,9 +510,12 @@ std::array<Frame,CabinControlCount> cabinControlFrames(const Vehicle& v);
 void saddle(Geo g,const Spec& s); // What the rider's feet and eyes need of the motorcycle.
 void rider(Geo hips,Geo head,std::span<const Geo,6> legs,const Spec& s); // Without jacket and arms. Thighs, shins and boots, left before right.
 std::array<Mesh,Rider::Parts> riderParts(Model model,int finish);
-// Centered at origin, axle is +Y. Split off the stationary rim when requested.
+// Centered at origin, axle is +Y. Split off the stationary rim and the spokes when requested.
 void wheel(Geo g,const Spec& s,bool front,bool left,bool failed=false,
-           Mesh* fixed=nullptr);
+           Mesh* fixed=nullptr,Mesh* spokes=nullptr);
+// What the eye makes of spokes too fast to follow, a disc that covers this share of what is behind it.
+struct Smear {Mesh mesh; float cover=0;};
+Smear smeared(const Mesh& spokes);
 void fixedTrim(Geo g,const Spec& s);
 void exhaust(Geo body,const Vehicle& v,double time);
 void nitroStream(Mesh& out,const Frame& pipe,V2 bore,const Frame& eye,float heat,double time);

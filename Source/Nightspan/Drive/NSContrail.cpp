@@ -356,26 +356,6 @@ void Game::drawPlaneWake(Tile& tile,const Airfield::Pilot& flown,const Frame& ey
     std::vector<Puff> cloud;
     const float speed=plane.speed,root=std::sqrt(size);
     const auto rush=[&](float turns) {return float(std::remainder(-seconds*turns,1.));}; // Noise that streams aft.
-    // Air pressed out over the wings in a hard pull. The cloud stands still on the wing and the noise runs through it.
-    const float pull=flown.grounded || type.halfSpan>20 ? 0.f : smooth(.62f,.98f,flown.load/type.pull)*smooth(1.1f,1.7f,speed/type.rotate);
-    if (pull>.02f) for (float side : {-1.f,1.f}) for (int i=0;i<(detail ? 4 : 8);++i) {
-        Rng place{mixBits(unsigned(i)*131u+(side>0 ? 7u : 0u))};
-        const float y=lerp(.16f,.90f,(i+.5f)/(detail ? 4 : 8));
-        const V3 p=body.point({lerp(.05f,.9f,y)*fit.tip.x-place.range(.3f,1.1f)*root,side*y*fit.tip.y,fit.tip.z+place.range(.16f,.42f)*root});
-        cloud.push_back({p,body.x*(-place.range(1.2f,2.4f)*root*(.6f+.6f*pull)),place.range(.55f,.95f)*root,
-                         torn(light,.62f*pull*(1.15f-y),.45f),{place.value(),place.value()+rush(2.3f)},.32f,.2f});
-    }
-    if (!cloud.empty()) puffs(g,eye,cloud);
-    cloud.clear();
-    // The cone around the hull at the speed of sound, a soft skin that opens aft and ends in a ragged rim.
-    const float edge=flown.grounded ? 0.f : std::max(.7f*sat(1-std::abs(speed-Wake::Sound)/14.f),smooth(.7f,.0f,wake.boom));
-    if (edge>.02f) {
-        const float r=.17f*(type.nose+type.tail)*(1+.5f*smooth(0,.7f,wake.boom)*(wake.boom<.7f));
-        const auto ring=[&](float x,float radius,float opacity) {return std::pair{V2{radius*r,x*r},torn(light,.62f*edge*opacity,.55f,opacity)};};
-        const std::array<std::pair<V2,Mat>,6> rings{{ring(-1.5f,.22f,0),ring(-.9f,.62f,.35f),ring(-.25f,.98f,.9f),ring(.12f,1.10f,1),ring(.5f,1.16f,.55f),ring(1.15f,1.22f,0)}};
-        const V3 aft=-body.x;
-        sleeve({out,{body.point({-.05f*type.tail,0,.42f*type.height}),body.y,cross(aft,body.y),aft}},rings,detail ? 18 : 28,{3,.10f});
-    }
     // Low over the bay the wake tears two walls of spray off the water. They stand below the plane from the first moment.
     if (const float torrent=flown.grounded || !wake.count ? 0.f : mark(0).spray; torrent>.02f) {
         constexpr int steps=14;

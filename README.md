@@ -21,23 +21,29 @@ To change the game yourself, [build from source](#build-for-mac).
 You start at West Quay Garage, the first time in the Kestrel R and later in the vehicle you chose last.
 Hold **W** to accelerate, steer with **A** and **D**, and brake with **S**.
 Keep holding **S** after you stop to reverse, then hold **W** to drive forward again.
-On a controller, use **RT** or **R2** for power, the **left stick** to steer and **LT** or **L2** to brake.
+On a controller, use **RT** or **R2** for power, the **left stick** to steer and **LT** or **L2** to brake and reverse.
 
 Ease left onto Ferry Street and open the [City atlas](#city-atlas) with **M** or **D-pad right**.
-Select **Highbank**, press **F**, **A** or **Cross** to set a pin, then close the map to follow directions to the old beacon.
+Select **Highbank**, press **F**, **X** or **Square** to set a pin, then close the map to follow directions to the old beacon.
 
-The tires hold about as much as those of the real car or bike, so the faster you go, the less you can turn.
-At 40 mph you can turn hard, at 100 mph only a little and at 180 mph very little.
-At speed, tap **A** or **D** or use a small part of the stick, and hold a bend with more short taps.
-A key held down for more than about half a second at speed, or a stick pushed all the way, asks for more than the tires can hold.
-First they squeal, then the rear steps out, and if you keep turning the car spins right round and loses much of its speed.
+In town the tires hold about as much as those of the real car or bike.
+Above that they hold more the faster you go, as if every vehicle had the wings of a [Jesko Attack](https://www.koenigsegg.com/model/jesko-attack), which press it down with 1,000 kg at 171 mph.
+A fast car takes about 1.5 g at 100 mph and more than 2 g at 200 mph.
+The bends still get wider with speed, so at 180 mph you turn far less than at 60 mph.
+
+Hold **A** or **D** or most of the stick, and the vehicle stays at the limit of its tires through a long bend.
+Ask for more, and they squeal and push wide first, as real tires do past 6 to 10 degrees of slip.
+Up to about 70 mph turning alone never spins a car.
+Faster than that, keeping the stick pushed all the way brings the rear round after about two and a half seconds at 100 mph and one second at 200 mph.
+If you keep turning then, the car spins right round and loses much of its speed.
 Rear-engine and rear-drive cars let go first, and all-wheel drive takes longer.
 A bike slides its rear tire and goes down only if you keep pulling into the bend.
 To catch a slide, let go of the key at once, ease off the gas and steer gently against it.
 Accelerating and turning share the tires' grip, so full gas or a sudden lift in the middle of a fast bend starts a slide too.
 
 For a burnout, stop and hold gas and brake together with **W + S**, **RT + LT** or **R2 + L2**.
-Release the brake to pull away.
+Release the brake to shoot forward.
+The hot tires push about a fifth harder off the line, which gains the tenth or two that drag racers get from a burnout.
 From a stop, slam the gas trigger all the way down and a powerful car or bike spins its tires for a moment before they grip.
 Squeeze it gently to pull away without wheelspin.
 
@@ -163,7 +169,7 @@ It is always race weekend there: fans camp along the shore and inside the oval, 
 
 Choose one of 26 planes at **Hangar 3**, on your own or in a room with friends.
 Open the [City atlas](#city-atlas) with **M** or **D-pad right** and select the cyan airplane at Skyport.
-Press **Space**, **X** on Xbox or **Square** on PlayStation to travel there, or double-click the airplane.
+Press **Space**, **A** on Xbox or **Cross** on PlayStation to travel there, or double-click the airplane.
 In a car or on a bike, stop on the yellow pad and press **Space**, **A** or **Cross**.
 The garage opens on **Planes**.
 Choose a class with **A / D**, the controller bumpers or a click, browse it with **W / S** and try the five liveries with **Q / E**.
@@ -198,9 +204,9 @@ It lights at once at any thrust, even with the airbrake out.
 | Pitch up / down | W / S | Left stick back / forward | Left stick back / forward |
 | Yaw left / right | Q / E | LB / RB | L1 / R1 |
 | Chase, cockpit or nose camera | C | Y | Triangle |
-| Back to the start of the runway | Hold Backspace for 1 second | Hold D-pad left for 1 second | Hold D-pad left for 1 second |
+| Back to the start of the runway | Hold Backspace for 1 second | Hold D-pad down for 1 second | Hold D-pad down for 1 second |
 | Open the garage at rest in the hangar or on the pad | Tap Space | Tap A | Tap Cross |
-| Find Hangar 3 | G | D-pad up | D-pad up |
+| Find Hangar 3 | G | D-pad left | D-pad left |
 
 Both **A / D** and **Q / E** steer on the ground.
 In the air, tap **A / D** to bank and hold them to roll all the way round.
@@ -240,8 +246,8 @@ Airliners make way for you in the air, but in a room only for the host's plane.
 If you cross the flight boundary or fly above 11,811 ft, turn back or descend within five seconds.
 Otherwise the game places you back inside the boundary, flying toward the city.
 
-Away from the pad, **G** or **D-pad up** opens the atlas at Hangar 3.
-Press **Space**, **X** or **Square** there to put your plane back in the hangar.
+Away from the pad, **G** or **D-pad left** opens the atlas at Hangar 3.
+Press **Space**, **A** or **Cross** there to put your plane back in the hangar.
 Traveling anywhere else puts you in your road vehicle at the destination.
 Close the map with **Esc**, **B** on Xbox or **Circle** on PlayStation to resume your flight.
 You can also land, taxi back onto the pad or into the hangar and stop.
@@ -268,7 +274,7 @@ Flight speeds and handling are tuned for Port Sable.
 
 Choose one of 26 boats at **West Quay Dock**, on the waterfront off Ferry Street, on your own or in a room with friends.
 Open the [City atlas](#city-atlas) and select the cyan boat.
-Press **Space**, **X** on Xbox or **Square** on PlayStation to travel there, or **F**, **A** or **Cross** for directions.
+Press **Space**, **A** on Xbox or **Cross** on PlayStation to travel there, or **F**, **X** or **Square** for directions.
 The route leaves the end of Ferry Street and follows the open quay to the dock.
 Stop on the yellow pad on the quay and press **Space**, **A** or **Cross**.
 The garage opens on **Boats**.
@@ -288,9 +294,9 @@ Held down, the same button burns nitro.
 | Nitro | Hold Space | Hold A | Hold Cross |
 | Bow up / down | E / Q | Left stick back / forward in the air | Left stick back / forward in the air |
 | Chase, helm or bow camera | C | Y | Triangle |
-| Reset in clear water | Hold Backspace for 1 second | Hold D-pad left for 1 second | Hold D-pad left for 1 second |
+| Reset in clear water | Hold Backspace for 1 second | Hold D-pad down for 1 second | Hold D-pad down for 1 second |
 | Open the garage at rest in the berth | Tap Space | Tap A | Tap Cross |
-| Find the dock | G | D-pad up | D-pad up |
+| Find the dock | G | D-pad left | D-pad left |
 
 Fast hulls climb onto the surface as they speed up, and foilers rise clear of it.
 Hold **Shift**, **LB** or **L1** in a turn to let the stern slide.
@@ -298,7 +304,7 @@ On the keyboard, hold **E** to raise the bow for more speed or **Q** to lower it
 A full bottle of [nitro](#nitro) burns for about four seconds and refills by itself in about 16.
 At top speed, nitro or a raised bow can flip the Cigarette 515, Mystic C5000 and Unlimited Hydroplane over backward.
 A capsized boat rolls back up by itself after a moment.
-If you're stuck, hold **Backspace** or **D-pad left** for a second to return to clear water.
+If you're stuck, hold **Backspace** or **D-pad down** for a second to return to clear water.
 
 Waves are calmer in the harbor and higher in the open bay, and they build as clouds and rain move in.
 Your wake and the wakes of ferries are real waves too, so you can jump them.
@@ -311,8 +317,8 @@ The mini-map marks the ramps, gates and speed trap while you're in a boat, and s
 Lit marks show the openings under the low bridges, but a tall boat may not fit.
 If you see **TURN BACK**, head for the city within five seconds or the game puts you back in the bay.
 
-Away from the berth, **G** or **D-pad up** opens the atlas at West Quay Dock.
-Press **Space**, **X** or **Square** there to put your boat back in its berth.
+Away from the berth, **G** or **D-pad left** opens the atlas at West Quay Dock.
+Press **Space**, **A** or **Cross** there to put your boat back in its berth.
 You can also steer back into the berth and stop.
 Then tap **Space**, **A** or **Cross** to open the garage.
 Choose **Back** to keep your boat, **Launch** to switch boats, or open **Cars** or **Bikes** and choose **Drive**.
@@ -357,7 +363,7 @@ Keep your speed up in loops, the corkscrews, the full pipe and on the banked wal
 In the air you control the car as on [every other jump](#city-atlas), and above a park steering also shifts your landing a little.
 Land straight on your wheels to earn [nitro](#nitro), and jump through a hoop of light on the way for more.
 With **Instruments** on, each clean jump shows its airtime, distance and height.
-If you roll over or get stuck, hold **Backspace** or **D-pad left** for a second to get back on level ground inside the park.
+If you roll over or get stuck, hold **Backspace** or **D-pad down** for a second to get back on level ground inside the park.
 
 ## Play together
 
@@ -463,7 +469,7 @@ Where roads overlap, check the road name and elevation and press **L** to cycle 
 
 | Action | Keyboard and mouse | Xbox | PlayStation |
 | --- | --- | --- | --- |
-| Browse districts | W / S | D-pad up / down | D-pad up / down |
+| Browse districts and the nearest garage | W / S | D-pad up / down | D-pad up / down |
 | Move the pin | D then WASD, click or drag the pin | Left stick or D-pad right then D-pad | Left stick or D-pad right then D-pad |
 | Return to districts | Tab | Click left stick | Click left stick |
 | Change road level at a crossing | L | RB | R1 |
@@ -471,10 +477,10 @@ Where roads overlap, check the road name and elevation and press **L** to cycle 
 | Pan | Drag | Left stick | Left stick |
 | Pin the center of the map | E | Y | Triangle |
 | Fit the city | Home | Click right stick | Click right stick |
-| Set pin | F | A | Cross |
+| Set pin | F | X | Square |
 | Clear route | X | LB | L1 |
 | Close map | Esc | B | Circle |
-| Teleport to the selection | Space or double-click | X | Square |
+| Teleport to the selection | Space or double-click | A | Cross |
 
 ## Phone controller
 
@@ -642,7 +648,7 @@ Set **Vibration** on the same page from 0 to 150%.
 | Action | Keyboard and mouse | Xbox | PlayStation |
 | --- | --- | --- | --- |
 | Accelerate, brake, steer | W, S, A / D or arrows | RT, LT, left stick | R2, L2, left stick |
-| Reverse or drive | Hold S or W through the stop | Release RT, stop, hold LT and tap X | Release R2, stop, hold L2 and tap Square |
+| Reverse or drive | Hold S or W through the stop | Hold LT or RT through the stop | Hold L2 or R2 through the stop |
 | Handbrake or bike rear brake | Shift | LB | L1 |
 | [Nitro](#nitro) | Hold Space | Hold A | Hold Cross |
 | Enter a street race at a yellow flag | Space | A | Cross |
@@ -654,20 +660,20 @@ Set **Vibration** on the same page from 0 to 150%.
 | Show arrows to your friends | F | Play together menu | Play together menu |
 | Restart race or chase | Y | Pause menu | Pause menu |
 | Camera, look around, rear view | C, mouse, hold R | Y, right stick, hold down left stick | Triangle, right stick, hold down left stick |
-| Find a [garage](#garage) | G | D-pad up | D-pad up |
-| [City atlas](#city-atlas) or Routes | M or Tab | D-pad right for atlas | D-pad right for atlas |
+| Find a [garage](#garage) | G | D-pad left | D-pad left |
+| [City atlas](#city-atlas) or Routes | M or Tab | X or D-pad right for atlas | Square or D-pad right for atlas |
 | Navigate menus and confirm | WASD or arrows, Space or Enter | D-pad or left stick, A | D-pad or left stick, Cross |
 | Spin, roll and tip in the air | A / D, with handbrake, W / S pressed anew | Left stick, with handbrake | Left stick, with handbrake |
 | Repair a car or bike in place | Q | RB | R1 |
-| Recover on the road and repair | Hold Backspace for one second | Hold D-pad left for one second | Hold D-pad left for one second |
+| Recover on the road and repair | Hold Backspace for one second | Hold D-pad down for one second | Hold D-pad down for one second |
 | [Time and weather](#time-and-weather) | T | Pause menu, or Y in photo mode | Pause menu, or Triangle in photo mode |
 | [Phone controller](#phone-controller) | P | Pause menu | Pause menu |
-| Photo mode, capture | O, Space | D-pad down, A | D-pad down, Cross |
+| Photo mode, capture | O, Space | Menu then X, A | Options then Square, Cross |
 | Orbit, adjust distance, change lens | Mouse, W / S, A / D | Right stick, triggers, LB / RB | Right stick, triggers, L1 / R1 |
 | Show this session's last photo in Finder | F in photo mode | X in photo mode | Square in photo mode |
 | Toggle instruments, switch graphics | H, F6 | Pause menu | Pause menu |
 | Show or hide the [music bar](#music) | ' | | |
-| Previous song, play or pause, next song | Comma, slash, period | | |
+| Previous song, play or pause, next song | Comma, slash, period | D-pad up for next | D-pad up for next |
 | Music volume down / up | Minus / equals, except on the atlas | | |
 | Car sound down / up | [ / ], except in the garage | | |
 | Pause, go back | Esc | Menu or B | Options or Circle |
@@ -680,11 +686,11 @@ Quit and reopen Nightspan if macOS asks.
 ## Garage
 
 There are seven road garages in West Quay, Crown, Kiln, Northline, Highbank, Skyport and Speedway, plus [Hangar 3](#flying) at Skyport and [West Quay Dock](#boats).
-In a car or on a bike, press **G** or **D-pad up** away from a pad to find the nearest garage on the map.
+In a car or on a bike, press **G** or **D-pad left** away from a pad to find the nearest garage on the map.
 Press **G** again for the next one.
 **Space** puts you on its yellow pad, and **F** gives you directions to it.
 Stop on the pad and press **Space**, **A** or **Cross** to open the garage.
-**G** or **D-pad up** also works on the pad.
+**G** or **D-pad left** also works on the pad.
 The garage preview hides other players' vehicles while you browse.
 Press **C** for cars or **B** for bikes.
 Only Hangar 3 has a **Planes** tab and only the dock has a **Boats** tab, which you can reopen with **F**.

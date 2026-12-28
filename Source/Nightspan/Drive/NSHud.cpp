@@ -1447,13 +1447,13 @@ void drive(Canvas& c, const Game& game) {
         const auto steer = pad ? "Left stick" : key(Action::Left)+" / "+key(Action::Right);
         const auto help = key(Action::Pause)+"  Help";
         hint = game.player.gear < 0
-            ? (pad ? "Stop, hold "+brake+" and tap "+key(Action::Reverse)+" to drive forward" : "Hold "+gas+" to brake and drive forward")
-            : gas+"  Drive    "+brake+(pad ? "  Brake    " : "  Brake / reverse    ")+steer+"  Steer    "+
+            ? "Hold "+gas+" to brake and drive forward"
+            : gas+"  Drive    "+brake+"  Brake / reverse    "+steer+"  Steer    "+
               (pad ? help : key(Action::Atlas)+"  Map");
         // Keep the launch hint between the map and speedometer, clear of the car.
         if (textWidth(hint,17)+32 > available) {
             if (game.player.gear < 0)
-                hint = (pad ? brake+" + "+key(Action::Reverse) : gas)+"  Drive forward";
+                hint = gas+"  Drive forward";
             else if (available >= 440)
                 hint = gas+"  Drive    "+brake+"  Brake    "+(pad ? "" : steer+"  Steer    ")+help;
             else
@@ -1913,13 +1913,14 @@ void pauseMenu(Canvas& c, const Game& game) {
         return std::string(name.empty() ? other : name);
     };
     const auto gas = key(Action::Prev), brake = key(Action::Next);
+    const auto photo = key(Action::Photo,key(Action::Pause)+" + "+std::string(game.key(Action::Photo,Keys::Menu)));
     using Binding=std::pair<std::string_view,std::string>;
     const Binding road[]{
         {"Drive / brake",gas+" / "+brake}, {"Steer",pad ? "Left stick" : key(Action::Left)+" / "+key(Action::Right)},
         {"Handbrake",key(Action::Handbrake)}, {"Nitro","Hold "+key(Action::Nitro)},
-        {"Reverse",pad ? "Stop, hold "+brake+" + tap "+key(Action::Reverse) : "Brake and keep holding "+brake}, {"Camera",key(Action::Camera)},
+        {"Reverse","Brake and keep holding "+brake}, {"Camera",key(Action::Camera)},
         {"Look around",pad ? "Right stick" : "Mouse"}, {"Rear view","Hold "+key(Action::LookBack)},
-        {"Photo / capture",key(Action::Photo)+" / "+std::string(game.key(Action::Confirm))}, {"Garage",key(Action::Garage)},
+        {"Photo / capture",photo+" / "+std::string(game.key(Action::Confirm))}, {"Garage",key(Action::Garage)},
         {"City atlas",key(Action::Atlas)}, {"Routes",key(Action::Routes,"Set in city atlas")}, {"Instruments",key(Action::Hud)},
         {"Music bar",key(Action::MusicBar)},
         {"Friend arrows",key(Action::FriendArrows,"Play together menu")},
@@ -1946,7 +1947,7 @@ void pauseMenu(Canvas& c, const Game& game) {
                          "Left stick left / right","Q / E on keyboard")},
         {"Camera",phone ? "View" : key(Action::Camera)},{"Look around",pad ? "Right stick" : "Mouse"},
         {"Rear view",phone ? "Hold View" : "Hold "+key(Action::LookBack)},
-        {"Photo / capture",key(Action::Photo)+" / "+std::string(game.key(Action::Confirm))},
+        {"Photo / capture",photo+" / "+std::string(game.key(Action::Confirm))},
         {atHangar ? "Garage" : "Find Hangar 3",atHangar ? garageTap(game) : key(Action::Garage)},
         {"City atlas",key(Action::Atlas)},{"Instruments",key(Action::Hud)},{"Music bar",key(Action::MusicBar)},
         {"Time & weather",key(Action::Time)},{"Back to the runway",phone ? "Hold to reset" : key(Action::Reset)+"  1 s"}
@@ -1959,7 +1960,7 @@ void pauseMenu(Canvas& c, const Game& game) {
         {"Nitro",flightKey("Hold "+key(Action::Nitro),game.transmitter.automatic ? "SD" : "Nitro switch","Hold Nitro")},
         {"Camera",phone ? "View" : key(Action::Camera)}, {"Look around",pad ? "Right stick" : "Mouse"},
         {"Rear view",flightKey("Hold "+key(Action::LookBack),game.transmitter.automatic ? "Channel 7" : "Rear view switch","Hold View")},
-        {"Photo / capture",key(Action::Photo)+" / "+std::string(game.key(Action::Confirm))},
+        {"Photo / capture",photo+" / "+std::string(game.key(Action::Confirm))},
         {atDock ? "Garage" : "Find the dock",atDock ? garageTap(game) : key(Action::Garage)},
         {"City atlas",key(Action::Atlas)}, {"Instruments",key(Action::Hud)}, {"Music bar",key(Action::MusicBar)},
         {"Time & weather",key(Action::Time)}, {"Back to clear water",phone ? "Hold to reset" : key(Action::Reset)+"  1 s"}
@@ -2887,7 +2888,7 @@ void atlas(Canvas& c,const Game& game,bool stacked) {
     }
     const V2 buttons = stacked ? V2{notes.x,p.y+area.y-39} : p+V2{0,58};
     const V2 hints{notes.x,stacked ? buttons.y-32 : p.y+area.y-20};
-    const bool pin = game.movingPin();
+    const bool pin = !game.onList();
     const std::string move = (pad ? "D-pad" : pin ? directions(game) : pairOf(game,Action::Prev,Action::Next))+(pin ? "  Move pin" : quick ? "  Move" : "  District");
     const std::string control = pin ? std::string(game.key(Action::Areas))+"  Areas" : (pad ? "Right" : std::string(game.key(Action::Right)))+"  Map";
     const float shortcut = stacked ? 19.f : 15.f;

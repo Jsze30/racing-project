@@ -112,7 +112,7 @@ struct Controls {
     float steer=0,throttle=0,brake=0;
     bool handbrake=false,nitro=false,analog=false,lookBack=false,reset=false;
     float lookX=0,lookY=0; // Signed normalized camera demand.
-    bool directional=false; // Keyboard pedals select direction after stopping.
+    bool directional=false; // The pedals select direction after stopping.
     bool tilt=false; // Steer is how far a phone is turned, not a share of the car's lock.
     bool stick=false; // Steer is the plain way of a transmitter's stick.
     bool pad=false,pressed=false; // Steer is the way of a controller's stick, and the thumb on it presses it.
@@ -259,6 +259,8 @@ struct Vehicle {
     V3 p{},velocity{}; // Ground reference at the axle midpoint, in world axes.
     float yaw=0,pitch=0,roll=0,yawRate=0,pitchRate=0,rollRate=0;
     float heave=0,heaveRate=0,steerAngle=0,ax=0,ay=0;
+    float strain=0; // How long the driver has kept asking the tires for more than they hold, 1 once the tail goes.
+    float warmth=0; // Of the driven tires after a burnout, up to 1. They push harder off the line.
     float driftTime=0; // The car drifts while this is above 0: from Space letting the tail go until the tires have bitten again. At most .6.
     float nitro=0,burn=0; // Charge left in the bottle, and how hard it burns now. Both from 0 to 1.
     bool spent=false; // The bottle ran dry while the button was held.

@@ -15,7 +15,7 @@ enum class Mode : std::uint8_t { Road, Plane, Boat }; // What the player steers.
 enum class Screen : std::uint8_t { Drive, Garage, Routes, Pause, Photo, Atlas, Time, Handling, Phone, Race, Room, Transmitter, Controls, QuickTP };
 enum class Quality : std::uint8_t { Core, High };
 enum class Action : std::uint8_t {
-    Garage, Routes, Pause, Photo, Reverse, Camera, Hud, QualitySwitch,
+    Garage, Routes, Pause, Photo, Camera, Hud, QualitySwitch,
     Prev, Next, Confirm, Back, Pick1, Pick2, Pick3, Pick4, Pick5, Pick6, Pick7, Pick8, Pick9, Atlas,
     Left, Right, Time, Weather, Select, Teleport, Pin, Level, ZoomIn, ZoomOut, Fit, Repair, Paint, Adjust,
     SetRoute, ClearRoute, Areas, EnterRace, StartRace, CallFriends, RestartRace, ExitRace, MapJump, MapRace, EnterChase, Settings, PairPhone,
@@ -49,7 +49,7 @@ struct Keys {
         int group=0;
         std::array<Use,2> standard{};
     };
-    static constexpr int Count=44;
+    static constexpr int Count=43;
     static constexpr int VibrationRow=Count, TransmitterRow=Count+1, ResetRow=Count+2, BackRow=Count+3, Rows=Count+4; // On the page.
     static constexpr std::array<std::string_view,5> groups{"Driving","View","Menus","Map","Music"};
     static std::span<const Row> rows(); // First those that can be changed.
@@ -807,8 +807,8 @@ struct Game {
         int next=0;
         float pressure=0;
         // Keep the last few hot contacts in world space as the vehicle pulls away.
-        static constexpr float SmokeLife=.9f;
-        std::array<Sample,4> smoke{};
+        static constexpr float SmokeLife=1.7f;
+        std::array<Sample,12> smoke{};
         float heat=0;
         V3 advance{}; // Current contact motion for the interpolated render pose.
         Span span{};
@@ -989,12 +989,13 @@ struct Game {
     int streetOf(int seat)const;
     bool fillStreet(int which); // Tells the traffic who is there, on the host. False while it stays empty.
     void swapStreet(int which); // Puts it in the place of the player's, or back.
-    void action(Action command,const Controls* pedals=nullptr);
+    void action(Action command);
     void recover();
     Spawn waypoint(V2 target, int preferRoad=-1) const;
     Spawn backOnRoad() const; // The closest free lane of the last road that leads the way the player was going.
     bool inMap() const {return screen==Screen::Atlas || screen==Screen::Routes;}
     bool movingPin() const { return inMap() && selection == Navigation::Custom; }
+    bool onList() const; // Up and down go through the list, not over the map. A garage is a row of it until its pin is moved away.
     const Destination* mapGoal() const;
     bool mapRouteSelected() const {
         if (selection != nav.destination || !nav.goal()) return false;

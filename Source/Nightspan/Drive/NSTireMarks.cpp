@@ -131,10 +131,7 @@ void Game::recordTireMarks() {
         const float width=bare ? .03f : s.bike ? section*.74f : (i<2 ? .116f : .139f);
         const bool road=hit.valid() && hit.distance+width<=hit.halfWidth && std::abs(hit.groundZ-point.z)<1.f;
         const bool covered=(!road || spin>0) && (city->garageCover(point)>0 || skyport::hangarDepth(point)>0);
-        if ((!road && point.y<=CityEdge && !(spin>0 && covered)) || (spin>0 && speedway::lakeDepth(point.xy())>0)) {
-            trail.pressure=trail.heat=0;
-            continue;
-        }
+        const bool lake=spin>0 && speedway::lakeDepth(point.xy())>0;
         V2 grade;
         const float ground=road ? trail.height(*city,point,hit,grade) : city->driveHeight(point,hit,&grade);
         const V2 across=right(along)*width;
@@ -144,17 +141,22 @@ void Game::recordTireMarks() {
         const V3 span{across,dot(grade,across)};
         const float wet=weather.wet*(covered ? 0.f : road ? city->rainExposure(city->roads[hit.road],hit.s) : 1.f);
         // Floored from a stop, the tires smoke at once but not for long. Stagger the
-        // two sides and keep the hot contact fixed at the time of emission.
+        // two sides and keep the hot contact fixed at the time of emission. On a wet
+        // road the water steams off, so it takes little from the cloud.
         const bool floored=filtered.launch>0;
-        const float heat=filtered.burnout || floored ? smooth(floored ? 1.f : 4.f,floored ? 6.f : 11.f,excess)*smooth(.08f,.50f,target) : 0.f;
+        const float heat=(filtered.burnout || floored) && !lake ? smooth(floored ? 1.f : 4.f,floored ? 6.f : 11.f,excess)*smooth(.08f,.50f,target) : 0.f;
         trail.heat=approach(trail.heat,heat,FixedDt*(floored ? 5.f : 1.9f));
         if (heat>0 && trail.heat>.32f) {
-            const float smoke=smooth(.32f,.94f,trail.heat)*smooth(.95f,.12f,wet);
+            const float smoke=smooth(.32f,.94f,trail.heat)*(1-.15f*wet);
             const double rate=double(trail.smoke.size())/TireTrail::SmokeLife;
             const double phase=seconds*rate+.5*(i%2);
             const auto tick=std::size_t(phase);
             if (smoke>.01f && tick!=std::size_t(phase-FixedDt*rate))
                 trail.smoke[tick%trail.smoke.size()]={center,span,seconds,smoke,false};
+        }
+        if (lake || (!road && point.y<=CityEdge && !(spin>0 && covered))) {
+            trail.pressure=0;
+            continue;
         }
         bool start=!trail.pressure;
         auto& samples=trail.samples;
