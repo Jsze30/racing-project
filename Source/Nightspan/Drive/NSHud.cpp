@@ -1958,7 +1958,7 @@ void pauseMenu(Canvas& c, const Game& game) {
         {"Afterburner",flightKey(pad ? "Hold "+padKey("Gamepad_FaceButton_Bottom") : "Hold V",game.transmitter.automatic ? "SD" : "Nitro switch","V on keyboard")},
         {rotor ? "Rise / descend" : "Airbrake",rotor ? flightKey(gas+" / "+brake,"Left stick up / down","Gas / Brake") :
                                                       flightKey(brake,flightRadioBrake(game),"Brake")},
-        {"Fire",pad ? "Hold "+padKey("Gamepad_FaceButton_Right") : "Left mouse or X"},
+        {"Fire","Hold "+(pad ? padKey(Keys::FireButton) : std::string(Keys::FireKey))},
         {rotor ? "Roll" : "Steer / roll",flightKey(pad ? "Left stick left / right" : key(Action::Left)+" / "+key(Action::Right),
                                   "Right stick left / right","Tilt or slide")},
         {"Pitch up / down",flightKey(pad ? "Left stick back / forward" : key(Action::Nitro)+" / "+key(Action::Handbrake),

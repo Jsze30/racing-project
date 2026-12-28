@@ -118,7 +118,11 @@ void loadPreferences(Game& game) {
 // The keys as Unreal knows them.
 struct KeyMap {
     struct Bound { Action action; FKey key; int places; };
+    static FKey unrealKey(std::string_view name) {
+        return FKey(FName(FString::ConstructFromPtrSize(name.data(), name.size())));
+    }
     TArray<Bound> all;
+    FKey fireKey = unrealKey(Keys::FireKey), fireButton = unrealKey(Keys::FireButton);
     FKey gas, brake; // On the gamepad.
     Keys from;
     KeyMap() { read(from); }
@@ -126,7 +130,7 @@ struct KeyMap {
         from = keys;
         all.Reset();
         for (const auto& bound : keys.bound()) {
-            const FKey key{FName(FString::ConstructFromPtrSize(bound.key.data(), bound.key.size()))};
+            const FKey key = unrealKey(bound.key);
             all.Add({bound.action, key, bound.places});
             // Both sides of the keyboard have one of these.
             if (key == EKeys::LeftShift) all.Add({bound.action, EKeys::RightShift, bound.places});
@@ -257,7 +261,7 @@ Controls readControls(APlayerController& pc, V2 look, const Game& game, const Ke
         input.rudder=float(held(EKeys::E) || held(EKeys::Gamepad_RightShoulder))-
                      float(held(EKeys::Q) || held(EKeys::Gamepad_LeftShoulder));
         input.nitro=held(EKeys::V) || held(EKeys::Gamepad_FaceButton_Bottom); // The afterburner.
-        input.fire=held(EKeys::LeftMouseButton) || held(EKeys::X) || held(EKeys::Gamepad_FaceButton_Right);
+        input.fire=held(map.fireKey) || held(map.fireButton);
         if (skyport::rotorcraft(game.pilot.plane.craft)) {
             input.throttle=forward ? 1.f : power;
             input.nitro=false;
@@ -770,7 +774,7 @@ struct FNightspanRuntime {
         for (const auto& bound : keyMap.all)
             if ((bound.places&Keys::Road) && KeyMap::held(bound.action) && pc.IsInputKeyDown(bound.key))
                 menuKeys.AddUnique(bound.key);
-        for (const FKey& key : {EKeys::Gamepad_LeftShoulder,EKeys::Gamepad_RightShoulder,EKeys::Gamepad_FaceButton_Right,EKeys::X,EKeys::LeftMouseButton})
+        for (const FKey& key : {EKeys::Gamepad_LeftShoulder,EKeys::Gamepad_RightShoulder,keyMap.fireButton,flying ? keyMap.fireKey : EKeys::X})
             if (pc.IsInputKeyDown(key)) menuKeys.AddUnique(key);
         for (const FKey& key : {EKeys::Gamepad_LeftX,EKeys::Gamepad_LeftY,EKeys::Gamepad_LeftTriggerAxis,EKeys::Gamepad_RightTriggerAxis})
             if (axisHeld(pc,key)) menuKeys.AddUnique(key);
@@ -838,9 +842,9 @@ struct FNightspanRuntime {
         if (!started || neutral || game.paused() || !event.EventTimestamp ||
             (event.Event != IE_Pressed && event.Event != IE_Released)) return;
         const FKey& k = event.Key;
-        // A quick tap on either rudder, the afterburner or a boat's trim can fit between two frames.
-        const bool flightButton=game.pilot.active && (k==EKeys::Q || k==EKeys::E || k==EKeys::V || k==EKeys::X ||
-                                k==EKeys::LeftMouseButton || k==EKeys::Gamepad_FaceButton_Right || k==EKeys::Gamepad_FaceButton_Bottom ||
+        // A quick tap on the guns, rudder, afterburner or boat trim can fit between two frames.
+        const bool flightButton=game.pilot.active && (k==EKeys::Q || k==EKeys::E || k==EKeys::V ||
+                                k==keyMap.fireKey || k==keyMap.fireButton || k==EKeys::Gamepad_FaceButton_Bottom ||
                                 k==EKeys::Gamepad_LeftShoulder || k==EKeys::Gamepad_RightShoulder);
         if (flightButton || (game.skipper.active && keyMap.trims(k)) || keyMap.all.ContainsByPredicate([&](const KeyMap::Bound& bound) {
                 return bound.key == k && (bound.places&night::Keys::Road) && KeyMap::held(bound.action) &&

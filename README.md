@@ -215,7 +215,7 @@ When stopped there, press **G** or **D-pad left** to reopen the hangar.
 ### Aircraft guns
 
 Aim with the center sight on any plane, drone or helicopter.
-Hold the **left mouse button** or **X** to fire, or use **B** on Xbox or **Circle** on PlayStation.
+Hold **K** to fire, or use **B** on Xbox or **Circle** on PlayStation.
 The sight flashes on a hit and turns red when the target is disabled.
 Sustained hits can stall a car or bring down an aircraft.
 In a room, friends can hit each other while driving or flying in free roam.

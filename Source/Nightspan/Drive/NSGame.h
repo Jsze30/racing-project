@@ -37,6 +37,7 @@ constexpr std::array<std::string_view,4> GarageClasses{"C","B","A","S"};
 // The key of every action on the keyboard and on the gamepad. The host, the menus and the instruments all ask here. NSKeys.cpp.
 struct Keys {
     enum Device : std::uint8_t { Keyboard, Gamepad };
+    static constexpr std::string_view FireKey="K", FireButton="Gamepad_FaceButton_Right";
     // Where a key counts. The same one can do something else in another place.
     enum Place : std::uint8_t { Road=1, Menu=2, Photo=4, Clock=8, Map=16, Pin=32 /* While it is being moved. */, Garage=64,
                                 Atlas=Map|Pin, Paused=Menu|Photo|Clock|Atlas|Garage, All=Road|Paused };

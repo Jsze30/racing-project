@@ -235,15 +235,16 @@ Keys Keys::forFlight() const {
         const auto standard=[&](int i){return table[i].action==Action::Camera ? table[std::ranges::find(table,device==Gamepad ? Action::Repair : Action::Camera,&Row::action)-table.begin()].standard[device].key : table[i].standard[device].key;};
         for (int i=0;i<Count;++i) {
             const auto action=table[i].action;
-            // Repair is road-only. Its key can steer the rudder in flight.
-            if (action==Action::Repair) {
+            // In flight Q steers the rudder and K fires, even with remapped road controls.
+            if (action==Action::Repair || action==Action::EnterRace) {
                 set[i]={};
                 continue;
             }
             const bool flight=action==Action::Prev || action==Action::Next || action==Action::Left || action==Action::Right ||
                               action==Action::Handbrake || action==Action::Nitro;
             const auto key=set[i];
-            const bool extra=key=="Q" || key=="E" || key=="V" || key=="X" || key=="Gamepad_FaceButton_Right" || key=="Gamepad_LeftShoulder" || key=="Gamepad_RightShoulder";
+            const bool extra=key=="Q" || key=="E" || key=="V" || key==FireKey || key==FireButton ||
+                             key=="Gamepad_LeftShoulder" || key=="Gamepad_RightShoulder";
             if (!onRoad(i) || (!flight && !extra && key!="Down")) continue;
             int row=i;
             while (row<Count && set[row]!=standard(row)) {

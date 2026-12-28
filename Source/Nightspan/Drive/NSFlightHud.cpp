@@ -221,7 +221,7 @@ void groundTips(Canvas& c,const Game& game,V2 top,bool atHangar,bool returning) 
     const auto& type=skyport::airframe(plane.craft);
     if (skyport::rotorcraft(plane.craft)) {
         const auto key=[&](Action action) {return std::string(game.key(action,Keys::Road));};
-        const auto fire=game.gamepad ? std::string(Keys::name("Gamepad_FaceButton_Right",game.playstation)) : "Click / X";
+        const auto fire=std::string(game.gamepad ? Keys::name(Keys::FireButton,game.playstation) : Keys::FireKey);
         const auto lift=game.filtered.stick ? "Left stick   Up / down" : onPhone(game) ? "Gas   Up      Brake   Down" :
                         key(Action::Prev)+"   Up      "+key(Action::Next)+"   Down";
         const auto fly=game.filtered.stick ? "Right stick   Fly      Left stick   Yaw" : game.gamepad ?
