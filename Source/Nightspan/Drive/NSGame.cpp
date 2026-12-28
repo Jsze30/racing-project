@@ -147,8 +147,9 @@ void sampleControls(Game& game, Controls raw, bool brakeTap) {
     } else if (raw.analog) {
         input.steer = lerp(steer, steer * steer * steer, .25f * sat(speed / 30));
     } else {
-        // A key goes straight to three quarters of what the tires hold, and back from there. Held on, it winds up to that
-        // limit and stays about there through a long bend. At speed it slowly creeps past it, until the tail goes. Against a slide it answers at once.
+        // A key goes straight to two fifths of what the tires hold, so a tap only nudges the car, a moment later to four
+        // fifths, and back from there. Held on, it winds up to that limit and stays about there through a long bend. At speed
+        // it slowly creeps past it, until the tail goes. Against a slide it answers at once.
         const Spec& car = spec(player.model);
         const float fast = smooth(14.f, 44.f, speed), tail = player.tail();
         const bool changing = input.steer * steer < 0, countering = std::abs(tail) > .08f && steer * tail < 0;
@@ -159,9 +160,10 @@ void sampleControls(Game& game, Controls raw, bool brakeTap) {
         const float easy = raw.handbrake || player.driftTime > 0 || countering ? 1.f : .8f * full;
         const float quick = steer == 0 ? lerp(.032f, .16f, fast) : lerp(.041f, .14f, fast);
         const float creep = lerp(1.8f, lerp(19.f, 8.f, smooth(45.f, 90.f, speed)), smooth(31.f, 45.f, speed));
-        const float travel = std::abs(input.steer) < easy || steer == 0 ? quick : std::abs(input.steer) < 1.1f * full ? 3.2f : creep;
-        const float next = approach(input.steer, steer, FixedDt * game.handling.gain(Handling::SteeringRow) / travel);
-        input.steer = travel == quick && steer != 0 && std::abs(next) > easy ? steer * easy : next;
+        const float nudge = easy < 1.f ? .5f * easy : easy, now = std::abs(input.steer);
+        const float travel = now < nudge || steer == 0 ? quick : now < easy ? lerp(.16f, .30f, smooth(30.f, 70.f, speed)) / (easy - nudge) : now < 1.1f * full ? 3.2f : creep;
+        const float next = approach(input.steer, steer, FixedDt * game.handling.gain(Handling::SteeringRow) / travel), stop = now < nudge ? nudge : easy;
+        input.steer = steer != 0 && now < stop && std::abs(next) > stop ? steer * stop : next;
     }
     const float gas = sat(raw.throttle), brake = sat(raw.brake);
     if (raw.analog && (!raw.directional || raw.stick || raw.pad)) {
@@ -2244,6 +2246,15 @@ void Game::action(Action command) {
         return;
     }
     if (command == Action::Repair && (screen == Screen::Drive || screen == Screen::Pause)) {
+        if (mode()==Mode::Boat) {
+            const bool damaged = skipper.boat.damage.powerLoss>0 || skipper.boat.flooded>0 || std::ranges::any_of(skipper.boat.damage.dents,[](const auto& d) {return d.depth>0;});
+            if (screen == Screen::Pause) show(*this,Screen::Drive);
+            repair(skipper.boat);
+            skipper.last.damage = skipper.boat.damage;
+            skipper.last.flooded = 0;
+            notify(damaged ? "Boat repaired" : "No damage");
+            return;
+        }
         if (mode()!=Mode::Road) return;
         const bool damaged = player.damage.revision != 0, worn = player.damage.worn > .01f;
         if (screen == Screen::Pause) show(*this,Screen::Drive);

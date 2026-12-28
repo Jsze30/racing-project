@@ -71,7 +71,7 @@ void locate(Game& game) {
 // At rest in open water, with the lens behind it.
 void layAt(Game& game,V3 p,float yaw) {
     const Boat old=game.skipper.boat;
-    Boat& boat=game.skipper.boat=Boat{.vessel=old.vessel,.livery=old.livery,.p={p.xy(),game.sea.at(p.xy()).z},.yaw=yaw,.nitro=old.nitro,.spent=old.spent};
+    Boat& boat=game.skipper.boat=Boat{.vessel=old.vessel,.livery=old.livery,.p={p.xy(),game.sea.at(p.xy()).z},.yaw=yaw,.nitro=old.nitro,.spent=old.spent,.damage=old.damage,.flooded=old.flooded};
     game.skipper.last=boat;
     game.skipper.outside=0;
     game.skipper.slalom={};
@@ -221,7 +221,11 @@ void Game::boatStep(Controls input,float dt) {
     const bool change=rig.cut || input.lookBack!=filtered.lookBack;
     filtered=input;
     ferrySolids(boat.p,seconds,traffic.movers);
-    helm(boat,*city,sea,input,traffic.movers,dt);
+    helm(boat,*city,sea,input,traffic.movers,dt,handling.gain(Handling::CrashRow));
+    const auto warn=[&](std::string_view what) {notify(std::string(what)+"    "+std::string(key(Action::Repair,Keys::Road))+"  Repair");};
+    if (const Boat& before=skipper.last; before.flooded<.95f && boat.flooded>=.95f) warn("Swamped");
+    else if (before.flooded==0 && boat.flooded>0) warn("Taking on water");
+    else if (before.damage.powerLoss<.30f && boat.damage.powerLoss>=.30f) warn("Power loss");
     sea.stir(boat,dt);
     friendWakes();
     bayCourse(dt);

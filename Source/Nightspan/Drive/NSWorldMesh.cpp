@@ -328,6 +328,7 @@ void indexFixtures(City& city) {
         ridgeWalkGeometry(plan,city,cell,0);
         westsideGeometry(plan,city,cell,0);
         dock::dockGeometry(plan,city,cell,0);
+        shoreRocks(city,cell); // Last, since nothing on land has to keep clear of them.
     }
 }
 

@@ -149,6 +149,7 @@ struct Damage {
     std::array<Burst,4> bursts{};
     // Contact bursts can span many fixed steps and several solver passes.
     float quiet=1, priorLoss=0;
+    bool record(const Dent& hit); // Whether it shows next to the dents there are.
     void strike(const Spec& s,const Frame& body,V3 velocity,V2 arm,V2 inward,
                 float closing,float deltaV,float slide,float span,float scale);
     void follow(Damage told,const Spec& s,const Frame& body,V3 velocity); // Takes over what another Mac has solved.

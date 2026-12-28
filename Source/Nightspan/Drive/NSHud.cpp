@@ -1955,7 +1955,7 @@ void pauseMenu(Canvas& c, const Game& game) {
     const Binding water[]{
         {"Ahead / astern",flightKey(gas+" / "+brake,"Left stick up / down","Gas / Brake")},
         {"Steer",flightKey(pad ? "Left stick" : key(Action::Left)+" / "+key(Action::Right),"Right stick left / right","Tilt or slide")},
-        {"Bow up / down",flightKey(pad ? "Left stick back / forward" : "E / Q","Right stick back / forward","E / Q on keyboard")},
+        {"Bow up / down",flightKey(pad ? "Left stick back / forward" : "E / X","Right stick back / forward","E / X on keyboard")},
         {"Slide",flightKey(key(Action::Handbrake),game.transmitter.automatic ? "SE" : "Handbrake switch","Slide")},
         {"Nitro",flightKey("Hold "+key(Action::Nitro),game.transmitter.automatic ? "SD" : "Nitro switch","Hold Nitro")},
         {"Camera",phone ? "View" : key(Action::Camera)}, {"Look around",pad ? "Right stick" : "Mouse"},
@@ -1963,7 +1963,7 @@ void pauseMenu(Canvas& c, const Game& game) {
         {"Photo / capture",photo+" / "+std::string(game.key(Action::Confirm))},
         {atDock ? "Garage" : "Find the dock",atDock ? garageTap(game) : key(Action::Garage)},
         {"City atlas",key(Action::Atlas)}, {"Instruments",key(Action::Hud)}, {"Music bar",key(Action::MusicBar)},
-        {"Time & weather",key(Action::Time)}, {"Back to clear water",phone ? "Hold to reset" : key(Action::Reset)+"  1 s"}
+        {"Time & weather",key(Action::Time)}, {"Repair",key(Action::Repair)}, {"Back to clear water",phone ? "Hold to reset" : key(Action::Reset)+"  1 s"}
     };
     const auto bindings = game.pilot.active ? std::span<const Binding>(flight) : game.skipper.active ? std::span<const Binding>(water) : std::span<const Binding>(road);
     c.text({controls,p.y+8},game.pilot.active ? "While flying" : game.skipper.active ? "On the water" : "While driving",22,Paper,Align::Left,1,Typeface::Emphasis);
@@ -2985,7 +2985,7 @@ Canvas drawInterface(const Game& game, float width, float height) {
         case Screen::Drive:
             drive(c,game);
             if (game.hud || (game.race.active && game.race.mode==Race::Mode::Escape)) friendTags(c,game); // The warning of a hunter stays.
-            if (game.mode()==Mode::Road && (!game.race.active || game.race.repair)) c.offer(Action::Repair,-1,"Repair");
+            if (game.mode()!=Mode::Plane && (!game.race.active || game.race.repair)) c.offer(Action::Repair,-1,"Repair");
             c.offer(Action::Camera,-1,"View");
             break;
         case Screen::Pause: pauseMenu(c,game); break;

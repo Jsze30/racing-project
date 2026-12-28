@@ -28,14 +28,14 @@ Vehicle spawnVehicle(Model model, const Spawn& where) {
     return v;
 }
 
-static bool recordDent(Damage& damage, const Damage::Dent& hit) {
+bool Damage::record(const Dent& hit) {
     // Keep the deepest deformation and worst abrasion independently. A
     // glancing pass over a crushed panel must not move or widen the crush.
     const auto weight = [](const Damage::Dent& dent) { return dent.depth + .025f * dent.scrape; };
-    Damage::Dent* weakest = &damage.dents.front();
+    Damage::Dent* weakest = &dents.front();
     Damage::Dent* match = nullptr;
     float nearest = 1.f;
-    for (auto& dent : damage.dents) {
+    for (auto& dent : dents) {
         if (weight(dent) < weight(*weakest)) weakest = &dent;
         if (dent.depth == 0.f || dot(dent.inward, hit.inward) < .65f) continue;
         const float reach = .36f * (dent.radius + hit.radius);
@@ -125,7 +125,7 @@ void Damage::strike(const Spec& s,const Frame& body,V3 velocity,V2 arm,V2 inward
     const float depth = std::max(.003f, travel * crush);
     const float radius = std::min(s.bike ? .65f : 1.55f,
         (s.bike ? .25f : .40f) + .45f * span + .50f * crush + .16f * rub);
-    bool changed = recordDent(damage, {center, normal, depth, radius, scrape});
+    bool changed = record({center, normal, depth, radius, scrape});
 
     if (severity > 2.8f) throwShards(damage,s,body,center,inward,velocity+V3{inward*deltaV,0},severity,depth,lamps);
 
@@ -361,8 +361,11 @@ static constexpr float TreadGrip = 1.08f;
 // Sideways bite of the car tires, set so that every car holds as many g as the real one.
 static constexpr float TireBite = 1.11f;
 
-// Every vehicle turns this much harder than a real one, so that a street corner can be taken at speed.
-static constexpr float Keen = 1.5f;
+// Every vehicle turns this much harder than a real one, and the faster it goes the more so.
+static float keen(float speed) {return lerp(2.8f, 3.4f, smooth(20.f, 80.f, speed));}
+
+// A bike can only lean so far, so it is held by this much more than its weight in a turn.
+static float cling(const Spec& s, float speed) {return s.bike ? keen(speed) / 1.5f : 1.f;}
 
 // How much harder downforce presses the vehicle on the road than its weight alone.
 static float pressed(const Spec& s, float speed) {
@@ -373,7 +376,7 @@ static float pressed(const Spec& s, float speed) {
 // Those press 1,480 kg on the road with 1,000 kg at 275 km/h and never more than 1,400 kg.
 static float fastBite(const Spec& s, float speed) {
     const float own = pressed(s, speed) - 1.f, wings = std::min(1400.f, 1000.f * speed * speed / (76.4f * 76.4f)) / 1480.f;
-    return Keen * (1.f + std::hypot(own, wings)) / (1.f + own);
+    return keen(speed) * (1.f + std::hypot(own, wings)) / (1.f + own);
 }
 // Launch-warmed tires pull harder still, as test-track starts show. A motorcycle gets away before any car.
 static constexpr float DriveGrip = 1.11f, RiderDrive = 2.3f;
@@ -587,7 +590,7 @@ static constexpr float SteadyGrip = .94f;
 
 // How far past the grip full lock asks for at speed. Nothing holds the car there: the driver has to choose the turn.
 static float overreach(float speed) {
-    return lerp(1.18f, 1.6f, smooth(14.f, 42.f, speed));
+    return lerp(1.18f, 1.5f, smooth(14.f, 42.f, speed));
 }
 
 // A tire peaks at 6 to 10 degrees of slip and past that first pushes wide. The tail only follows a driver who keeps at it, sooner
@@ -688,20 +691,21 @@ static float steerWheels(Vehicle& v, const Spec& s, const Controls& c, V2 veloci
 
     const float riding = ridingBlend(std::max(0.f,velocity.x));
     const float lock = radians(lerp(41.f,36.f,smooth(3.5f,7.f,speed)));
-    const float grip = std::min(.86f, mu * .78f) * Gravity;
+    const float firm = cling(s, speed);
+    const float grip = std::min(.86f * firm, mu * .78f) * Gravity;
     const float curvature = std::min(std::tan(lock) / s.wheelbase, grip / std::max(1.f,speed2));
     const float directYaw = c.steer * velocity.x * curvature;
     // At a walk the rider counterbalances while the fork turns directly.
     // Blend to lean steering only as corner speed builds.
     const float balance = smooth(3.1f,7.5f,speed);
-    const float directLean = .62f * balance * std::atan(directYaw * velocity.x / Gravity);
+    const float directLean = .62f * balance * std::atan(directYaw * velocity.x / (firm * Gravity));
     // Build steering support once the bike has tipped into the requested
     // turn. Leave the initial countersteer and small corrections alone.
     const float entry = smooth(radians(5), radians(15), c.steer * v.roll);
     const float share = c.steer * overreach(speed);
     const float demand = share * (1.f + .32f * entry * std::max(0.f, 1.f - std::abs(share)));
     held = overstay(v, smooth(1.1f, 1.45f, std::abs(share)) * smooth(radians(22.f), radians(38.f), std::copysign(v.roll, v.roll * c.steer)) * (1.f - std::max(slide, hook)), speed, dt);
-    float hold = std::min(riderLean(s), .9f * mu);
+    float hold = std::min(riderLean(s), .9f * mu / firm);
     if (fall != 0.f) {
         const float inward = std::copysign(fall, c.steer * fall);
         hold = bankedLock(hold, bankedGrip(hold, inward) / Gravity, inward, speed);
@@ -712,14 +716,14 @@ static float steerWheels(Vehicle& v, const Spec& s, const Controls& c, V2 veloci
     float lean = lerp(directLean, std::atan(clamp(demand, -most, most) * hold), riding);
     if (slide > 0.f) {
         // Lean into the bend that the sliding bike really takes. Once the tail has come far round there is no holding it.
-        const float bank = std::atan(clamp((velocity.x * v.ay - velocity.y * v.ax) / (Gravity * std::max(3.f, len(velocity))), -.85f, .85f));
+        const float bank = std::atan(clamp((velocity.x * v.ay - velocity.y * v.ax) / (firm * Gravity * std::max(3.f, len(velocity))), -.85f, .85f));
         lean = lerp(lean, lerp(bank, std::copysign(1.4f, -velocity.y), smooth(1.f, 1.15f, std::abs(angle))), slide);
     }
     const float target = approach(v.roll, lean, radians(s.model == Model::Kite ? 9.f : 7.f));
     const float lead = .74f * entry * (target - v.roll);
     const float lateral = std::tan(v.roll + lead);
     const float limit = .91f * mu;
-    const float targetYawRate = clamp(Gravity * lateral, -bankedGrip(limit, -fall), bankedGrip(limit, fall)) / std::max(2.f, speed);
+    const float targetYawRate = clamp(firm * Gravity * lateral, -bankedGrip(limit, -fall), bankedGrip(limit, fall)) / std::max(2.f, speed);
     // A bank presses the front tire into more bite. Ease the correction by as
     // much, or the bars tremble all the way round and a fast bike falls.
     const float press = fall == 0.f ? 1.f : std::max(1.f, v.wheels[0].load / (cornerMass(s, 0) * Gravity));
@@ -1294,7 +1298,7 @@ float cornerLimit(const Spec& s, const Handling& handling, float speed, float we
     float grip = .89f * roadGrip(s, handling, speed, wet) * fastBite(s, speed);
     if (s.bike) {
         // A low bike touches down before the tires let go.
-        grip = std::min(grip, Gravity * riderLean(s)) * lerp(.9f, 1.f, smooth(27.f, 45.f, speed));
+        grip = std::min(grip, cling(s, speed) * Gravity * riderLean(s)) * lerp(.9f, 1.f, smooth(27.f, 45.f, speed));
     } else {
         // Measured in steady turns. Tires pressed down harder give a smaller share of it, and in the wet the outer ones carry less.
         grip *= std::pow(pressed(s, speed), LoadFade) * lerp(.96f, 1.f, smooth(9.f, 17.f, speed)) * lerp(1.f, .94f, smooth(16.f, 36.f, speed)) * lerp(1.f, 1.035f, wet);
@@ -1334,7 +1338,7 @@ float stickSteer(const Spec& s, float pushed) {
 float padSteer(float pushed, bool drifting) {
     const float way = std::abs(pushed);
     if (drifting) return pushed * lerp(.9f, 1.f, smooth(.88f, 1.f, way));
-    return std::copysign(std::pow(way, 1.5f), pushed);
+    return std::copysign(std::pow(way, 1.4f), pushed);
 }
 
 // The same tilt swings the nose round at about the same rate at any speed. A
@@ -1642,7 +1646,7 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
     // The aspect ratio keeps the longitudinal limit independent of the sideways bite.
     const float steering = (s.bike ? 1.f : TireBite) * fastBite(s, speed);
     const float aspect = tread * longitudinal / steering;
-    const float rollGain = s.bike ? 1.f : handling.gain(Handling::RollRow) / std::max(1.f, steering);
+    const float rollGain = s.bike ? 1.f / cling(s, speed) : handling.gain(Handling::RollRow) / std::max(1.f, steering);
     float totalLoad = 0.f, mu = s.mu;
     for (int i = 0; i < 4; i += stride) {
         const float load = v.wheels[i].load;
@@ -1875,7 +1879,7 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
         const float lunge = std::max(0.f, turn - across * bend * slidingSpeed) * hook * smooth(.1f, .6f, v.accelDemand)
                           * sat(totalLoad / (s.mass * Gravity));
         force += V3{right(course) * (across * lunge * s.mass), 0};
-        turning = (s.bike ? std::tan(v.roll) : controls.steer * .9f * mu * steering) * Gravity / std::max(8.f, slidingSpeed);
+        turning = (s.bike ? cling(s, speed) * std::tan(v.roll) : controls.steer * .9f * mu * steering) * Gravity / std::max(8.f, slidingSpeed);
     }
     // The pull of a flight takes over while the wheels unload, so the arc has no kink where they let go.
     const StuntPark* park = stuntParkAt(v.p);

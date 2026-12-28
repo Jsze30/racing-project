@@ -37,6 +37,7 @@ struct Hull {
     float plane;                 // Speed at which it climbs onto the plane or its foils, m/s. Zero if it never does.
     V3 screw;                    // Where the thrust leaves the hull. With y above zero there is one on either side.
     V3 eye;                      // Of whoever stands at the helm.
+    float give() const {return clamp(.30f*halfBeam,.2f,.8f);} // How deep a dent can get. The deepest are holes.
 };
 inline constexpr int BoatCount=int(Vessel::Count);
 extern const std::array<Hull,BoatCount> Hulls;
@@ -63,9 +64,17 @@ struct Boat {
     float boom=0;                // Where the wind holds the sail, radians to starboard.
     std::array<Nudge,4> nudges{};
     bool aground=false,capsized=false;
+    Damage damage{};             // Dents in the hull and what the engine has lost, as on a car.
+    float flooded=0;             // The water she has taken in through her holes. At 1 it reaches the deck.
     Frame frame(double ahead=0) const {return pose(p+velocity*float(ahead),yaw,pitch,roll);}
     float speed() const {return dot(velocity.xy(),dir(yaw));} // Along the keel, negative astern.
 };
+
+// The holes in her hull: how much water they let in, and where they lie, from -1 to 1 along the hull and across it.
+struct Breach {float size=0; V2 at{};};
+Breach breach(const Boat& boat);
+void repair(Boat& boat); // Also pumps her dry.
+void deform(Mesh& hull,const Hull& h,const Damage& damage);
 
 // Parts that move apart from the body. The host keeps one mesh for each.
 struct Watercraft {
@@ -115,9 +124,9 @@ void skipper(Geo g,bool seated,int detail); // Whoever has the helm, feet or sea
 RGB boatColor(Vessel vessel,int livery);
 void boatLights(Mesh& out,std::vector<Lamp>& lamps,const Boat& boat,const Frame& eye,double time,float dark);
 
-// Bring the boat one step forward: engine, helm, water, air, ground and everything solid around it.
+// Bring the boat one step forward: engine, helm, water, air, ground and everything solid around it. Harm scales what a crash does to her.
 struct Sea;
-void helm(Boat& boat,const City& city,const Sea& sea,const Controls& input,std::span<const std::pair<Footprint,V3>> moving,float dt);
+void helm(Boat& boat,const City& city,const Sea& sea,const Controls& input,std::span<const std::pair<Footprint,V3>> moving,float dt,float harm=1);
 
 // The dock stands south of the yacht harbour. X points out to sea, Y south along the coping, height zero on the water.
 namespace dock {

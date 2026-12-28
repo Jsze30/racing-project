@@ -26,10 +26,11 @@ On a controller, use **RT** or **R2** for power, the **left stick** to steer and
 Ease left onto Ferry Street and open the [City atlas](#city-atlas) with **M** or **D-pad right**.
 Select **Highbank**, press **F**, **X** or **Square** to set a pin, then close the map to follow directions to the old beacon.
 
-Every car and bike turns about half again as hard as the real one, so you can take a street corner at speed.
+Every car and bike turns about three times as hard as the real one, so you can take a street corner at speed.
 The tires hold more the faster you go, as if every vehicle had the wings of a [Jesko Attack](https://www.koenigsegg.com/model/jesko-attack), which press it down with 1,000 kg at 171 mph.
-A fast car takes about 2 g at 100 mph and 3 g at 200 mph.
-The bends still get wider with speed, so at 180 mph you turn far less than at 60 mph.
+A fast car takes nearly 5 g at 100 mph and more than 8 g at 200 mph.
+The bends still get wider with speed: a right-angle turn takes about 75 ft at 60 mph, 160 ft at 100 mph and 350 ft at 200 mph.
+A tap on **A** or **D** only nudges the car, and the turn builds up as you hold it.
 
 On a controller, about four fifths of the stick stays clean at any speed.
 Hold **A** or **D** or that much of the stick, and the vehicle stays at the limit of its tires through a long bend.
@@ -293,19 +294,29 @@ Held down, the same button burns nitro.
 | Steer | A / D | Left stick | Left stick |
 | Slide | Shift | LB | L1 |
 | Nitro | Hold Space | Hold A | Hold Cross |
-| Bow up / down | E / Q | Left stick back / forward in the air | Left stick back / forward in the air |
-| Chase, helm or bow camera | C | Y | Triangle |
+| Bow up / down | E / X | Left stick back / forward in the air | Left stick back / forward in the air |
+| Repair | Q | Y | Triangle |
+| Chase, helm or bow camera | C | RB | R1 |
 | Reset in clear water | Hold Backspace for 1 second | Hold D-pad down for 1 second | Hold D-pad down for 1 second |
 | Open the garage at rest in the berth | Tap Space | Tap A | Tap Cross |
 | Find the dock | G | D-pad left | D-pad left |
 
 Fast hulls climb onto the surface as they speed up, and foilers rise clear of it.
 Hold **Shift**, **LB** or **L1** in a turn to let the stern slide.
-On the keyboard, hold **E** to raise the bow for more speed or **Q** to lower it for a tighter turn.
+On the keyboard, hold **E** to raise the bow for more speed or **X** to lower it for a tighter turn.
 A full bottle of [nitro](#nitro) burns for about four seconds and refills by itself in about 16.
 At top speed, nitro or a raised bow can flip the Cigarette 515, Mystic C5000 and Unlimited Hydroplane over backward.
 A capsized boat rolls back up by itself after a moment.
 If you're stuck, hold **Backspace** or **D-pad down** for a second to return to clear water.
+
+The rocks along the shore are as solid as the quays.
+A bump at walking pace leaves no mark.
+From about 10 mph a hit dents the hull, and from about 25 mph it can tear a hole at the waterline.
+A holed boat takes on water, heels toward the hole and slows down, until the engine drowns and she lies awash.
+Hard hits also cost power, and a badly damaged engine smokes.
+Big steel ships take far more than a light speedboat.
+Press **Q**, **Y** on Xbox or **Triangle** on PlayStation to repair the hull and pump her dry.
+**Crash damage** under **Handling** counts for boats too.
 
 Waves are calmer in the harbor and higher in the open bay, and they build as clouds and rain move in.
 Your wake and the wakes of ferries are real waves too, so you can jump them.
@@ -661,12 +672,12 @@ Set **Vibration** on the same page from 0 to 150%.
 | Open a race or Chase invitation | Enter | A on the road or View | Cross on the road or Touchpad |
 | Show arrows to your friends | F | Play together menu | Play together menu |
 | Restart race or chase | Y | Pause menu | Pause menu |
-| Camera, look around, rear view | C, mouse, hold R | Y, right stick, hold down left stick | Triangle, right stick, hold down left stick |
+| Camera, look around, rear view | C, mouse, hold R | RB, right stick, hold down left stick | R1, right stick, hold down left stick |
 | Find a [garage](#garage) | G | D-pad left | D-pad left |
 | [City atlas](#city-atlas) or Routes | M or Tab | X or D-pad right for atlas | Square or D-pad right for atlas |
 | Navigate menus and confirm | WASD or arrows, Space or Enter | D-pad or left stick, A | D-pad or left stick, Cross |
 | Spin, roll and tip in the air | A / D, with handbrake, W / S pressed anew | Left stick, with handbrake | Left stick, with handbrake |
-| Repair a car or bike in place | Q | RB | R1 |
+| Repair a car, bike or boat in place | Q | Y | Triangle |
 | Recover on the road and repair | Hold Backspace for one second | Hold D-pad down for one second | Hold D-pad down for one second |
 | [Time and weather](#time-and-weather) | T | Pause menu, or Y in photo mode | Pause menu, or Triangle in photo mode |
 | [Phone controller](#phone-controller) | P | Pause menu | Pause menu |
@@ -798,7 +809,7 @@ They glance at fast cars and keep walking, disappearing only while a vehicle ove
 During a race they watch from behind the barricades.
 A crash that takes less than 50 km/h from the car leaves marks, but it drives on as before.
 Beyond that, damage affects steering, grip and power until you repair the vehicle.
-Press **Q**, **RB** on Xbox or **R1** on PlayStation to repair a car or bike in place.
+Press **Q**, **Y** on Xbox or **Triangle** on PlayStation to repair a car, bike or boat in place.
 You can remap **Repair** in [Controls](#controls).
 
 In free drive, repair when you see **Vehicle fire** to stop the countdown.

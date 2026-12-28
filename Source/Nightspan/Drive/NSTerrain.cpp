@@ -75,17 +75,23 @@ V2 tideLine(V2 dry,V2 wet) {
 
 void outcrop(Geo g,float width,float depth,float height,Rng& source,int detail,float shelter=0);
 
+// A rock in the water. Boats run into it, a little inside its uneven sides.
+void shoreRock(Geo g,float width,float depth,float height,Rng& rng,int detail) {
+    if (g.fixture({1.7f*width,1.7f*depth},.88f*height+1,{0,-depth,-1})) rng.next(); // Leaves the next rock as it is drawn.
+    else outcrop(g,width,depth,height,rng,detail);
+}
+
 // Loose rock tipped along the coast. The foot of it stays in the splash zone.
 void riprap(Geo g,float length,int detail,Rng& rng) {
     const int count=std::max(1,int(length/(detail==2 ? 5 : 2.6f)));
     for (int i=0;i<count;++i) {
         const float size=rng.range(2.5f,4.8f),y=rng.range(-2.f,-.4f),height=size*rng.range(.8f,1.45f);
         Rng shape{rng.next()};
-        outcrop(g.local({length*(float(i)+.5f)/float(count),y-size*.9f,-.6f},Pi+shape.range(-.4f,.4f)),
+        shoreRock(g.local({length*(float(i)+.5f)/float(count),y-size*.9f,-.6f},Pi+shape.range(-.4f,.4f)),
                 size*.62f,size*.74f,height*.62f,shape,detail);
         if (detail) continue;
         const float small=size*shape.range(.22f,.36f);
-        outcrop(g.local({length*(float(i)+shape.range(.7f,1.3f))/float(count),y-size*shape.range(.9f,1.3f),-.6f},shape.range(0,Tau)),
+        shoreRock(g.local({length*(float(i)+shape.range(.7f,1.3f))/float(count),y-size*shape.range(.9f,1.3f),-.6f},shape.range(0,Tau)),
                 small,small*.8f,small*1.2f,shape,detail);
     }
 }
@@ -101,7 +107,7 @@ void armourStone(Geo g,float length,int detail,Rng& rng) {
             const float width=pitch*rng.range(.42f,.66f),depth=width*rng.range(.6f,.95f);
             const float fall=sat(t+rng.range(-.13f,.13f)); // Tipped, not laid in rows.
             const V3 foot{length*(i+rng.range(.1f,.9f))/count,-Bank*fall-depth,lerp(Shelf-.35f,-.5f,fall)-.2f};
-            outcrop(g.local(foot,Pi+rng.range(-.5f,.5f)),width,depth,width*rng.range(.5f,.85f),rng,detail);
+            shoreRock(g.local(foot,Pi+rng.range(-.5f,.5f)),width,depth,width*rng.range(.5f,.85f),rng,detail);
         }
     }
 }
@@ -153,6 +159,10 @@ void seawall(Geo g,V2 a,V2 b,int detail) {
             const auto a0=toe(a,0),b0=toe(b,length);
             wall.face(a0,b0,b0+1);
             wall.face(a0,b0+1,a0+1);
+            for (float top:{.4f,2.4f,4.4f}) { // The slope in steps, for whoever runs onto it.
+                const float reach=Bank*(Shelf-top+.8f)/(Shelf+.8f);
+                wall.fixture({length,reach},top-Foot,{length*.5f,-reach*.5f,Foot});
+            }
             armourStone(wall,length,detail,rng);
         } else if (length>1) riprap(wall,length,detail,rng);
         return;
@@ -342,7 +352,7 @@ bool openCut(Geo g,const City& city,const Cell& cell,V2 lo,V2 hi,int detail) {
         const float north=road.path.front().y-road.halfWidth-1,south=road.path.front().y+road.halfWidth+1;
         if (north>=hi.y || south<=lo.y) continue;
         // The Speedway's ramp starts close to its shore.
-        if (lo.y>=CityEdge && !g.mesh.layout) coast(g,lo,{start,hi.y},detail);
+        if (lo.y>=CityEdge && g.mesh.layout!=&cell) coast(g,lo,{start,hi.y},detail);
         else rectangle(g,lo,{start,hi.y},Shelf,paving);
         rectangle(g,{end,lo.y},hi,Shelf,paving);
         rectangle(g,{start,lo.y},{end,std::max(lo.y,north)},Shelf,paving);
@@ -1885,6 +1895,17 @@ Mat forecourt(V2 p,bool raised) {
         default: break;
     }
     return paved(Cover::Cast,0x868784,.62f);
+}
+
+void shoreRocks(const City& city,Cell& cell) {
+    const V2 lo{cell.x*CellSize,cell.y*CellSize},hi{lo.x+CellSize,std::min(MapHigh.y,lo.y+CellSize)};
+    if (hi.y<=1790 || hi.y<=lo.y || hi.x<=MapLow.x || lo.x>=(lo.y<CityEdge ? CityEast : MapHigh.x) || gradedDistrict(cell)) return;
+    Cell shore;
+    Tile plan;
+    plan.mesh.layout=&shore; // The ground of the cell is laid out already.
+    const Geo g{plan.mesh};
+    if (!openCut(g,city,cell,lo,hi,0)) coast(g,lo,hi,0);
+    cell.fixtures.insert(cell.fixtures.end(),shore.fixtures.begin(),shore.fixtures.end());
 }
 
 void terrainGeometry(Tile& out,const City& city,const Cell& cell,int detail) {

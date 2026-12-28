@@ -41,10 +41,10 @@ constexpr std::array table{
     Keys::Row{Action::Handbrake,"Handbrake","Handbrake",0,{{{"LeftShift",Keys::Road},{"Gamepad_LeftShoulder",Keys::Road}}}},
     Keys::Row{Action::Nitro,"Nitro","Nitro",0,{{{"SpaceBar",Keys::Road},{"Gamepad_FaceButton_Bottom",Keys::Road}}}},
     Keys::Row{Action::Reset,"Recover","Recover",0,{{{"BackSpace",Keys::Road},{"Gamepad_DPad_Down",Keys::Road}}}},
-    Keys::Row{Action::Repair,"Repair","Repair",0,{{{"Q",Keys::Road|Keys::Menu},{"Gamepad_RightShoulder",Keys::Road}}}},
+    Keys::Row{Action::Repair,"Repair","Repair",0,{{{"Q",Keys::Road|Keys::Menu},{"Gamepad_FaceButton_Top",Keys::Road}}}},
     Keys::Row{Action::RestartRace,"Restart race","Restart",0,{{{"Y",Keys::Road|Keys::Menu}}}},
 
-    Keys::Row{Action::Camera,"Camera","Camera",1,{{{"C",Keys::Road},{"Gamepad_FaceButton_Top",Keys::Road}}}},
+    Keys::Row{Action::Camera,"Camera","Camera",1,{{{"C",Keys::Road},{"Gamepad_RightShoulder",Keys::Road}}}},
     Keys::Row{Action::LookBack,"Rear view","RearView",1,{{{"R",Keys::Road},{"Gamepad_LeftThumbstick",Keys::Road}}}},
     Keys::Row{Action::Photo,"Photo mode","PhotoMode",1,{{{"O",Keys::All},{"Gamepad_FaceButton_Left",Keys::Menu}}}},
     Keys::Row{Action::ShowPhoto,"Show in Finder","ShowPhoto",1,{{{"F",Keys::Photo},{"Gamepad_FaceButton_Left",Keys::Photo}}}},
@@ -229,6 +229,8 @@ Keys Keys::forFlight() const {
     for (int device=0; device<2; ++device) {
         auto& set=result.now[device];
         const auto onRoad=[&](int i){return table[i].standard[device].places&Road;};
+        // The right bumper yaws, so the camera takes the button of the repair that a plane has no use for.
+        const auto standard=[&](int i){return table[i].action==Action::Camera ? table[std::ranges::find(table,device==Gamepad ? Action::Repair : Action::Camera,&Row::action)-table.begin()].standard[device].key : table[i].standard[device].key;};
         for (int i=0;i<Count;++i) {
             const auto action=table[i].action;
             // Repair is road-only. Its key can steer the rudder in flight.
@@ -242,8 +244,8 @@ Keys Keys::forFlight() const {
             const bool extra=key=="Q" || key=="E" || key=="V" || key=="Gamepad_LeftShoulder" || key=="Gamepad_RightShoulder";
             if (!onRoad(i) || (!flight && !extra && key!="Down")) continue;
             int row=i;
-            while (row<Count && set[row]!=table[row].standard[device].key) {
-                const auto original=table[row].standard[device].key;
+            while (row<Count && set[row]!=standard(row)) {
+                const auto original=standard(row);
                 set[row]=original;
                 int other=0;
                 while (other<Count && (other==row || !onRoad(other) || set[other]!=original)) ++other;

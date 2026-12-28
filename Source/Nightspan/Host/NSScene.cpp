@@ -340,6 +340,7 @@ class StreamedScene final : public Scene {
         std::pair<Vessel,int> mounted{},baking{};
         bool ready=false,waiting=false;
         int detail=0,next=0;
+        uint32 bent=0,bending=0; // Revisions of her damage.
         TFuture<std::pair<Watercraft,std::vector<PackedMesh>>> bake;
         std::vector<Watercraft::Part> moves;
         std::vector<UNightspanBackdropComponent*> parts;
@@ -1261,12 +1262,14 @@ class StreamedScene final : public Scene {
         const float range=local || !boat ? 0.f : len(boat->p-eye.origin)*(quality==Quality::High ? 1.f : 1.5f);
         const auto level=[&](float slack) { return range<slack*110 ? 0 : range<slack*450 ? 1 : 2; };
         const int wanted=craft.ready ? std::clamp(craft.detail,level(1.1f),level(1)) : level(1);
-        if (boat && !craft.waiting && (!craft.ready || craft.mounted!=selection || craft.detail!=wanted)) {
+        if (boat && !craft.waiting && (!craft.ready || craft.mounted!=selection || craft.detail!=wanted || craft.bent!=boat->damage.revision)) {
             craft.baking=selection;
             craft.next=wanted;
+            craft.bending=boat->damage.revision;
             craft.waiting=true;
-            craft.bake=build([selection,wanted] {
+            craft.bake=build([selection,wanted,damage=boat->damage] {
                 Watercraft fresh=watercraft(selection.first,selection.second,wanted);
+                deform(fresh.body,hullOf(selection.first),damage);
                 std::vector<PackedMesh> meshes{pack({&fresh.body,1})};
                 for (auto& part : fresh.parts) { meshes.push_back(pack({&part.mesh,1})); part.mesh={}; }
                 return std::pair{std::move(fresh),std::move(meshes)};
@@ -1282,6 +1285,7 @@ class StreamedScene final : public Scene {
             craft.moves=std::move(fresh.parts);
             craft.mounted=selection;
             craft.detail=craft.next;
+            craft.bent=craft.bending;
             craft.ready=true;
             craft.waiting=false;
         }
@@ -1295,6 +1299,14 @@ class StreamedScene final : public Scene {
         upload->place(craft.parts[0],frame);
         for (std::size_t i=0;i<craft.moves.size();++i) upload->place(craft.parts[i+1],frame.compose(partFrame(craft.moves[i],*boat,game.seconds)));
         boatLights(motion.mesh,motion.lights,*boat,eye,game.seconds,1-daylight);
+        if (boat->damage.heat>0) {
+            const Hull& hull=hullOf(boat->vessel);
+            Spec shape;
+            shape.length=hull.bow+hull.stern;
+            shape.width=2*hull.halfBeam;
+            shape.height=std::min(hull.height,1.3f*hull.halfBeam+.5f);
+            engineFire({motion.mesh},*city,shape,boat->damage,frame,boat->velocity,boat->spin.z,eye,game.seconds,quality==Quality::High,false,daylight);
+        }
     }
 
     void updateBoats(const Game& game, const Frame& eye, float daylight) {
@@ -1744,8 +1756,9 @@ public:
         reflection.update(visible,car.p,warmed && body->IsVisible() && quality == Quality::High,dt);
         focus = car.p;
         // The captures only start with the finished city. Draw them behind the loading screen too.
+        // Fresh dents may take a few pictures to show. Only another boat is worth waiting for.
         const bool craftReady = game.showPlane() ? (game.planeMenu() && rehearsed) || (playerPlane.detail>=0 && playerPlane.next<0) :
-            game.showBoat() ? (game.craftMenu()==Mode::Boat && rehearsed) || (playerBoat.ready && !playerBoat.waiting) : planesReady;
+            game.showBoat() ? (game.craftMenu()==Mode::Boat && rehearsed) || (playerBoat.ready && (!playerBoat.waiting || playerBoat.baking==playerBoat.mounted)) : planesReady;
         rehearsed = warmed && gridReady && craftReady && walkers[0] && (rehearsed || lit) ? std::min(rehearsed + 1,3) : 0;
     }
 

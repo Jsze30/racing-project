@@ -189,6 +189,7 @@ void structureGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void spanGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void streetFurniture(Tile& out,const City& city,const Cell& cell,int detail);
 void terrainGeometry(Tile& out,const City& city,const Cell& cell,int detail);
+void shoreRocks(const City& city,Cell& cell); // Lays out what the coast is drawn with, for the boats.
 void buildingGeometry(Tile& out,const City& city,const Lot& lot,int detail);
 // A roof behind its parapet, which rises above the facade unless the house ends there.
 void flatRoof(Geo g,V2 size,float top,Mat deck,Mat wall,Mat coping,bool ends,int detail);

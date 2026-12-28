@@ -147,10 +147,10 @@ struct KeyMap {
     bool steers(const FKey& key, int place) const {
         return all.ContainsByPredicate([&](const Bound& bound) { return bound.key == key && (bound.places&place) && turns(bound.action); });
     }
-    // E raises and Q lowers the bow of a boat, unless the player gave the key to something that works there.
+    // E raises and X lowers the bow of a boat, unless the player gave the key to something that works there.
     bool trims(const FKey& key) const {
-        return (key == EKeys::Q || key == EKeys::E) && !all.ContainsByPredicate([&](const Bound& bound) {
-            return bound.key == key && (bound.places&Keys::Road) && bound.action != Action::Repair;
+        return (key == EKeys::X || key == EKeys::E) && !all.ContainsByPredicate([&](const Bound& bound) {
+            return bound.key == key && (bound.places&Keys::Road);
         });
     }
     // The music has no buttons on a controller, so its keys say nothing about what the player drives with.
@@ -283,7 +283,7 @@ Controls readControls(APlayerController& pc, V2 look, const Game& game, const Ke
     if (game.player.freeMotion() && !game.skipper.active) input.pitch = -stick(axis(EKeys::Gamepad_LeftY), .2f, .96f); // Back lifts the nose of a car in the air.
     if (game.skipper.active && screen==Screen::Drive) {
         const auto trim = [&](const FKey& key) { return map.trims(key) && held(key); };
-        const bool raise = trim(EKeys::E), lower = trim(EKeys::Q);
+        const bool raise = trim(EKeys::E), lower = trim(EKeys::X);
         // Back raises the bow of a boat that has left the water, as in a plane.
         input.pitch = raise || lower ? float(raise)-float(lower) : -stick(axis(EKeys::Gamepad_LeftY), .2f, .96f);
     }

@@ -52,6 +52,29 @@ std::array<V2,8> outline(const Hull& h) {
     return {{{h.bow,.10f*w},{.52f*h.bow,.78f*w},{-.2f*h.stern,w},{-h.stern,.86f*w},{-h.stern,-.86f*w},{-.2f*h.stern,-w},{.52f*h.bow,-.78f*w},{h.bow,-.10f*w}}};
 }
 
+// A blow at this point of the outline. A touch at a berth leaves no mark. From about 10 mph the hull dents, and from about 25
+// it breaks open. Ships are built of steel.
+void strike(Boat& boat,const Hull& h,V2 at,V2 inward,float load,float slide,float harm) {
+    if (harm<=0) return;
+    const float severity=load*std::sqrt(harm)*lerp(1.f,.6f,smooth(8000.f,80000.f,h.mass));
+    const float crush=sat((severity-2.5f)/14),scrape=std::max(.9f*smooth(2.f,13.f,severity),smooth(2.f,30.f,std::abs(slide)*std::min(severity,2.f)));
+    if (crush<.02f && scrape<.08f) return;
+    Damage& d=boat.damage;
+    // The steps that one contact takes count as one blow.
+    if (d.quiet>=.16f) d.priorLoss=d.powerLoss;
+    d.quiet=0;
+    bool changed=d.record({at,inward,std::max(.004f,h.give()*crush),clamp(h.halfBeam,.6f,3.2f)*lerp(.7f,1.15f,crush),scrape});
+    // The engine sits aft, but a hard stop shakes it off its mounts from anywhere.
+    const float hit=.85f*smooth(8.f,22.f,severity)*lerp(.45f,1.f,smooth(.3f*h.bow,-.7f*h.stern,at.x));
+    const float loss=std::min(.85f,std::max(d.priorLoss,hit)+.35f*std::min(d.priorLoss,hit));
+    if (loss>d.powerLoss+.01f) {
+        d.powerLoss=loss;
+        d.heatEnd=-1;
+        changed=true;
+    }
+    if (changed) ++d.revision;
+}
+
 struct Touch {V2 normal{}; float depth=0; V2 point{};};
 
 // Separating axes between the hull from above and a box. The normal points at the hull.
@@ -98,16 +121,20 @@ V2 seaward(V2 p) {
     return unit(way,{});
 }
 
-void collide(Boat& boat,Motion& m,const Hull& h,const City& city,std::span<const std::pair<Footprint,V3>> moving,float dt) {
+void collide(Boat& boat,Motion& m,const Hull& h,const City& city,std::span<const std::pair<Footprint,V3>> moving,float dt,float harm) {
     std::array<V2,8> shape=outline(h);
     const V2 center=m.b.origin.xy();
     for (V2& p:shape) p=m.b.point({p,0}).xy();
     const float keel=m.b.origin.z-.6f*h.draft,rail=m.b.origin.z+std::max(.5f,.28f*std::min(h.height,.5f*(h.bow+h.stern)));
     const float reach=std::hypot(std::max(h.bow,h.stern),h.halfBeam);
+    const V2 ahead=unit(m.b.x.xy()),abeam=right(ahead);
     float hardest=0;
-    const auto shove=[&](V2 normal,float depth,V2 point,V3 speed) {
-        const V3 arm{point-center,.12f*(rail-m.b.origin.z)};
-        hardest=std::max(hardest,m.stop(arm,{normal,0},speed,.22f,.16f));
+    const auto shove=[&](V2 normal,float depth,V2 point,V3 speed,bool hull=true) {
+        const V3 arm{point-center,.12f*(rail-m.b.origin.z)},was=m.velocity;
+        const float slide=cross(normal,(m.at(arm)-speed).xy()),closing=m.stop(arm,{normal,0},speed,.22f,.16f);
+        hardest=std::max(hardest,closing);
+        // What she is hurt by is the speed it takes from her.
+        if (hull) strike(boat,h,{dot(arm.xy(),ahead),dot(arm.xy(),abeam)},{dot(normal,ahead),dot(normal,abeam)},std::min(closing,1.3f*len(m.velocity-was)),slide,harm);
         m.b.origin+=V3{normal*std::min(depth,8*dt+.5f*depth),0};
     };
     const auto solid=[&](const Footprint& f,V3 speed) {
@@ -144,7 +171,6 @@ void collide(Boat& boat,Motion& m,const Hull& h,const City& city,std::span<const
         if (const float far=len(k.lean); far>1.3f) k.lean*=1.3f/far;
         if (len2(k.shift)+len2(k.rate)+len2(k.lean)+len2(k.sway)<1.e-4f) k={};
     }
-    const V2 ahead=unit(m.b.x.xy()),abeam=right(ahead);
     for (std::size_t i=0;i<bay::Buoys.size();++i) {
         const V2 anchor=bay::Buoys[i].p;
         if (len2(anchor-center)>(reach+9)*(reach+9)) continue;
@@ -182,7 +208,7 @@ void collide(Boat& boat,Motion& m,const Hull& h,const City& city,std::span<const
         const float depth=road.halfWidth+.12f*(h.bow+h.stern)-std::abs(aside);
         if (along<0 || along>run || depth<=0 || z<rail || z-road.girder(z)>m.b.origin.z+mast) continue;
         const V2 out=right(axis)*(aside<0 ? -1.f : 1.f);
-        shove(out,depth,center+out*(-.12f*(h.bow+h.stern)),{});
+        shove(out,depth,center+out*(-.12f*(h.bow+h.stern)),{},false);
     }
 
     // Quays drop straight into the water. Whoever clears the coping comes down on the paving instead.
@@ -200,7 +226,9 @@ void collide(Boat& boat,Motion& m,const Hull& h,const City& city,std::span<const
             shove(out,depth,p,{});
         } else if (low.z<land) {
             boat.aground=true;
-            hardest=std::max(hardest,.4f*m.stop(low-m.b.origin,Up,{},.05f,.55f));
+            const float closing=m.stop(low-m.b.origin,Up,{},.05f,.55f);
+            hardest=std::max(hardest,.4f*closing);
+            strike(boat,h,own[i],unit(-own[i]),.8f*closing,0,harm);
             m.b.origin.z+=std::min(land-low.z,2*dt);
         }
     }
@@ -209,17 +237,43 @@ void collide(Boat& boat,Motion& m,const Hull& h,const City& city,std::span<const
 
 } // namespace
 
-void helm(Boat& boat,const City& city,const Sea& sea,const Controls& input,std::span<const std::pair<Footprint,V3>> moving,float dt) {
+Breach breach(const Boat& boat) {
+    const Hull& h=hullOf(boat.vessel);
+    Breach out;
+    for (const auto& d:boat.damage.dents) {
+        const float open=smooth(.5f,1.f,d.depth/h.give());
+        out.size+=open;
+        out.at+=V2{d.center.x/(d.center.x>0 ? h.bow : h.stern),d.center.y/h.halfBeam}*open;
+    }
+    if (out.size>0) out.at*=1/out.size;
+    return out;
+}
+
+void repair(Boat& boat) {
+    const auto revision=boat.damage.revision;
+    boat.damage={};
+    if (revision) boat.damage.revision=revision+1; // The hull has to be drawn again.
+    boat.flooded=0;
+}
+
+void helm(Boat& boat,const City& city,const Sea& sea,const Controls& input,std::span<const std::pair<Footprint,V3>> moving,float dt,float harm) {
     const Hull& h=hullOf(boat.vessel);
     const float length=h.bow+h.stern;
     const bool racer=h.kind==Craftwork::Race && h.ride==Ride::Plane;
     const float brisk=clamp(9.5f/std::sqrt(length),1.3f,6.f)*(racer ? 1.7f : 1.f); // How quickly a hull this size answers.
     const float speed=boat.speed();
 
+    // Water comes in through every hole, and her pump only keeps up with a crack. Once it reaches the engine, that dies.
+    Damage& damage=boat.damage;
+    damage.quiet=std::min(1.f,damage.quiet+dt);
+    if (const float hole=std::min(breach(boat).size,2.5f); hole>.15f && boat.wet>0) boat.flooded=std::min(1.f,boat.flooded+hole/32*dt);
+    const float dry=smooth(.95f,.7f,boat.flooded),health=(1-damage.powerLoss)*dry;
+    if (damage.powerLoss>.30f) damage.heat=approach(damage.heat,dry*(.12f+.5f*smooth(.30f,.85f,damage.powerLoss)),(dry>.5f ? .06f : .2f)*dt);
+
     // Engine. Ahead at once, and astern only when it has all but stopped, like the brake pedal of a car.
     const float gas=sat(input.throttle),brake=sat(input.brake);
     const bool stopping=brake>0 && speed>.8f;
-    const float demand=brake>0 ? (stopping ? 0.f : -.45f*brake) : gas;
+    const float demand=(brake>0 ? (stopping ? 0.f : -.45f*brake) : gas)*dry;
     boat.power=approach(boat.power,demand,dt*std::max(5.f,std::abs(demand)<std::abs(boat.power) ? 0.f : 2.2f*brisk));
     // Foils and cushions keep the hull dry and a racer skips from crest to crest, so only a real jump takes the push away.
     const bool aloft=h.drive==Drive::Air || h.drive==Drive::Ion || h.drive==Drive::Sail;
@@ -233,10 +287,11 @@ void helm(Boat& boat,const City& city,const Sea& sea,const Controls& input,std::
     const Swell under=sea.at(boat.p.xy());
     const bool rides=h.ride==Ride::Foil || h.ride==Ride::Hover;
     const float upright=m.b.z.z;
+    const float afloat=smooth(.5f,.1f,boat.flooded); // The water in her weighs more than foils or a cushion can lift.
     // Foils bite only while they are still under the surface.
     const float clearance=boat.p.z-under.z,deep=h.ride==Ride::Foil ? .62f*h.draft : .30f+.05f*h.halfBeam;
-    if (h.plane>0) boat.rise=approach(boat.rise,smooth(.72f*h.plane,1.25f*h.plane,std::abs(speed)),1.6f*dt);
-    else if (h.ride==Ride::Hover) boat.rise=approach(boat.rise,1,.8f*dt);
+    if (h.plane>0) boat.rise=approach(boat.rise,smooth(.72f*h.plane,1.25f*h.plane,std::abs(speed))*afloat,1.6f*dt);
+    else if (h.ride==Ride::Hover) boat.rise=approach(boat.rise,afloat,.8f*dt);
     const float carried=rides && upright>.3f ? boat.rise*smooth(1.35f*deep+.5f,1.02f*deep,clearance) : 0.f;
     const float grip=std::max(sat(water.wet*1.6f),carried); // Of the water on the hull, or on what carries it.
     boat.wet=water.wet;
@@ -250,7 +305,7 @@ void helm(Boat& boat,const City& city,const Sea& sea,const Controls& input,std::
     // Thrust leaves the screw, so it dies when the stern comes out of the water. Fans push anywhere.
     // The screws of a racer are made to run half out of it.
     const float bite=aloft ? 1.f : smooth(0,racer ? .04f : .15f,grip);
-    float push=h.thrust*boat.power;
+    float push=h.thrust*boat.power*(1-damage.powerLoss);
     // More pull off the line, where a planing hull has to climb its own bow wave.
     if (h.ride==Ride::Plane) push*=1+.35f*smooth(1.2f*h.plane,.4f*h.plane,std::abs(speed));
     // They keep pulling through the middle, the fastest most, or the last third of their speed takes half a minute.
@@ -259,8 +314,8 @@ void helm(Boat& boat,const City& city,const Sea& sea,const Controls& input,std::
     const float middle=std::max(planes ? .75f*smooth(56,63,h.top) : 0.f,(planes ? lerp(.35f,.95f,smooth(34,60,h.top)) : .35f)*(1-std::abs(boat.rudder)));
     if (boat.power>0) push*=1+middle*smooth(.15f*h.top,.4f*h.top,speed)*smooth(h.top,.7f*h.top,speed);
     // Full gas throws her off the line. A tap still only nudges her, as onto a berth.
-    push+=(Shove*h.thrust+ShoveLeast)*smooth(.55f,1,boat.power)*smooth(.55f*h.top,0,speed);
-    const float boost=(NitroPush+NitroShare*h.thrust)*boat.boost*smooth(NitroTop*h.top+NitroLead,h.top,speed);
+    push+=(Shove*h.thrust+ShoveLeast)*health*smooth(.55f,1,boat.power)*smooth(.55f*h.top,0,speed);
+    const float boost=(NitroPush+NitroShare*h.thrust)*boat.boost*dry*smooth(NitroTop*h.top+NitroLead,h.top,speed);
     // Bow up runs free and fast, bow down digs in and turns.
     const float trim=clamp(input.pitch,-1,1);
     push*=1+(.10f+.05f*trim)*smooth(.5f*h.top,.9f*h.top,speed);
@@ -268,6 +323,8 @@ void helm(Boat& boat,const City& city,const Sea& sea,const Controls& input,std::
     force+=V3{bearing*drive,ahead.z*drive*.3f};
     // A square stern pushes a wall of water.
     if (speed<0) force+=V3{bearing*(.45f*h.thrust*std::pow(-speed/std::min(9.f,.4f*h.top),2.f)),0}*grip;
+    // Full of water she wallows and never gets onto the plane.
+    if (boat.flooded>0) force-=V3{bearing*(1.1f*h.thrust*boat.flooded*clamp(speed/std::max(3.f,.4f*(h.plane>0 ? h.plane : h.top)),-1,1)),0}*grip;
     if (stopping) force-=V3{bearing*(brake*(2.2f+.5f*h.thrust)*smooth(0,3,speed)),0}*grip;
     if (carried>0) {
         // Hold the height over the averaged surface, and slide less than a hull because the struts do not.
@@ -306,7 +363,10 @@ void helm(Boat& boat,const City& city,const Sea& sea,const Controls& input,std::
         most=std::min(most,std::min(h.turn,bend/cruise)*lerp(.5f+.25f*std::abs(boat.power),1.f,pace));
     }
     const float swing=most*(1+(h.drive==Drive::Air ? 2.2f : .5f)*loose-.16f*trim)*clamp(flow/(1.6f+.09f*length),-1,1);
-    const float want=boat.rudder*swing;
+    // A bent bow drags her round to its side.
+    float bent=0;
+    for (const auto& d:damage.dents) bent+=d.depth/h.give()*d.center.y/h.halfBeam*(d.center.x>0 ? 1.f : .4f);
+    const float want=boat.rudder*swing*(1-.5f*boat.flooded)+.16f*most*clamp(bent,-1.5f,1.5f)*smooth(2,12,speed);
     const float hold=lerp(.12f,1.f,grip); // A little body English in the air.
     const float yawRate=dot(boat.spin,m.b.z);
     torque+=m.b.z*(clamp((want-yawRate)*(1.5f+2.4f*brisk),-15,15)*hold);
@@ -360,7 +420,7 @@ void helm(Boat& boat,const City& city,const Sea& sea,const Controls& input,std::
     turnBody(m.b,m.spin*dt);
     boat.slam=std::max(water.slam,boat.slam-std::max(4.f,2.5f*boat.slam)*dt);
     boat.impact=std::max(0.f,boat.impact-std::max(6.f,3*boat.impact)*dt);
-    collide(boat,m,h,city,moving,dt);
+    collide(boat,m,h,city,moving,dt,harm);
 
     const V3 angles=frameAngles(m.b);
     boat.p=m.b.origin;

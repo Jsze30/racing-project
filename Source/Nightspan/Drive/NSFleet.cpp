@@ -501,7 +501,9 @@ Frame wheelCarrier(const Vehicle& v, int i) {
     const float radius = front ? s.frontRadius : s.rearRadius;
     // The body origin is on the ground. The suspension solver already includes
     // the effect of the rounded tire section in travel when a bike leans.
-    const Frame hub = pose({x, y, radius + w.travel}, w.steer);
+    // At speed a few degrees turn a car hard. They are shown larger, so that its wheels are seen to turn.
+    const float shown = s.bike ? w.steer : clamp(w.steer * lerp(1.f, 2.4f, smooth(8.f, 38.f, std::abs(v.speed()))), -std::max(.7f, std::abs(w.steer)), std::max(.7f, std::abs(w.steer)));
+    const Frame hub = pose({x, y, radius + w.travel}, shown);
     return v.body().compose(s.bike ? hub : hub.compose(v.damage.lame({x,y},i)));
 }
 

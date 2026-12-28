@@ -362,11 +362,15 @@ Hydro hydrodynamics(const Boat& boat,const Hull& hull,const Sea& sea,float dt) {
 
     const float stiff=std::min(Gravity/depth*(1+1.6f*up),.012f/(dt*dt)),ease=2*std::sqrt(stiff);
     const float ceiling=draft+std::min(.45f*hull.height,1.2f*hull.halfBeam),deck=std::min(.3f*hull.height,1.2f*hull.halfBeam);
+    const Breach hole=breach(boat);
+    // She settles until her deck is awash, most where the water comes in. Masts say nothing about how high that is.
+    const float sunk=boat.flooded*std::min({.24f*hull.height,.62f*hull.halfBeam,.65f*hull.eye.z});
     V3 torque{};
     for (const Column& c : columns) {
         const V3 keel=body.vector(c.keel),top=body.vector({c.keel.x,c.keel.y,deck});
         const Swell water=sea.at((boat.p+keel).xy());
-        const float under=std::min(water.z-(boat.p.z+std::min(keel.z,top.z))+c.keel.x*std::tan(trim),ceiling);
+        const float under=std::min(water.z-(boat.p.z+std::min(keel.z,top.z))+c.keel.x*std::tan(trim)
+            -sunk*std::max(0.f,1+.5f*hole.at.x*c.keel.x/(c.keel.x>0 ? hull.bow : hull.stern)+.6f*hole.at.y*c.keel.y/hull.halfBeam),ceiling);
         if (under<=0) continue;
         const V3 normal=unit(V3{-water.slope,1});
         const V3 motion=boat.velocity+cross(boat.spin,keel)-water.velocity;

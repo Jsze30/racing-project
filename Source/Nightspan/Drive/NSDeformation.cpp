@@ -1,3 +1,4 @@
+#include "NSBoat.h"
 #include "NSMesh.h"
 #include <cstring>
 #include <map>
@@ -901,6 +902,46 @@ void deform(Mesh& mesh, const Spec& s, const Damage& damage, const Frame* world,
     if (!damage.exploded()) return;
     scorch(mesh,s,damage,world);
     if (off) for (Mesh& part : *off) scorch(part,s,damage,nullptr);
+}
+
+// A hull caves in up to her rail, which rises toward the stem. Where it has gone in as far as it can, it is open, and dark behind.
+void deform(Mesh& hull, const Hull& h, const Damage& damage) {
+    std::vector<Damage::Dent> dents;
+    for (const auto& dent : damage.dents) if (dent.radius > 0) dents.push_back(dent);
+    if (dents.empty()) return;
+    refine(hull,dents,.17f);
+    const float side = std::max(.5f,.28f*std::min(h.height,.5f*(h.bow+h.stern)));
+    const float stem = std::max(side,.2f+std::ranges::max(hull.vertices,{},[](const auto& v) { return v.p.x; }).p.z);
+    const auto weight = [&](V3 p, const Damage::Dent& d) {
+        const float t = std::max(0.f,1-len2(p.xy()-d.center)/(d.radius*d.radius));
+        const float rail = lerp(side,stem,smooth(.2f,.8f,p.x/h.bow));
+        return t*t*smooth(rail+.5f*d.radius,.7f*rail,p.z);
+    };
+    const auto bent = [&](V3 p) {
+        V3 shift{};
+        for (const auto& d : dents) if (const float w = weight(p,d); w > 0) shift += V3{d.inward*(w*d.depth),0}+creases(p,d)*(w*std::min(.3f*d.depth,.09f));
+        return p+shift;
+    };
+    for (auto& v : hull.vertices) {
+        float rub = 0, open = 0;
+        for (const auto& d : dents) {
+            const float w = weight(v.p,d);
+            rub = std::max(rub,sat(1.5f*w)*d.scrape);
+            open = std::max(open,smooth(.60f,.72f,w*d.depth/h.give()));
+        }
+        if (rub == 0) continue;
+        const V3 along = unit(std::abs(v.n.z) < .9f ? cross(Up,v.n) : cross(V3{1,0,0},v.n)), rise = cross(v.n,along);
+        constexpr float step = .03f;
+        const V3 n = cross(bent(v.p+along*step)-bent(v.p-along*step),bent(v.p+rise*step)-bent(v.p-rise*step));
+        v.n = unit(n,v.n);
+        v.p = bent(v.p);
+        // Gel coat rubs off to the pale laminate and dirt.
+        if (v.mat.surface == Surface::Glass || v.mat.surface == Surface::Pane) open = 0;
+        v.mat.color = mixColor(mixColor(v.mat.color,0x4a4742,.62f*rub),0x07090a,open);
+        v.mat.rough = lerp(v.mat.rough,.88f,std::max(rub,open));
+        v.mat.metal *= 1-std::max(.7f*rub,open);
+        if (open > .5f) v.mat.glow = 0;
+    }
 }
 
 void soot(Mesh& wheel) {
