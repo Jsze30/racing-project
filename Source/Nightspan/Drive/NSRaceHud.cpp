@@ -23,6 +23,7 @@ std::string ordinal(int place) {
 std::string raceResult(const Game& game) {
     const Race& race=game.race;
     if (race.solo()) return raceTime(race.player.finish);
+    if (race.craft && race.tagged) return game.pilot.active ? "Shot down" : "Tagged";
     if (!race.tag()) return ordinal(race.place);
     const bool chase=race.mode==Race::Mode::Chase;
     if (chase && race.endless()) return std::to_string(race.caught)+" caught";
@@ -431,8 +432,9 @@ float raceBand(Canvas& c,const Game& game,V2 head,float pane) {
     const auto away=[&](float start) {const float rest=1-sat((seen-start)/.55f); return rest*rest*rest*rest;};
     const RGB ground=race.won() ? RaceYellow : RaceInk, ink=race.won() ? RaceInk : RaceWhite;
     const std::string result=raceResult(game);
-    // The time runs up to its value. Alone the time is the result, and the best one before it is what counts next to it.
-    const float roll=easeOut((seen-.2f)/.5f), best=race.player.finish-race.best;
+    // Keep the time from the craft HUD as it moves into the banner.
+    // Road races count up. Time trials compare with the previous best.
+    const float roll=race.craft ? 1.f : easeOut((seen-.2f)/.5f),best=race.player.finish-race.best;
     const std::string time=!race.solo() ? raceTime(race.player.finish*roll) : race.best>0 ? raceSplit(best) : "";
     const float from=head.x+22, end=.485f*64*float(time.size());
     // Only words reach below the line.
@@ -463,7 +465,7 @@ float raceBand(Canvas& c,const Game& game,V2 head,float pane) {
     }
     if (small<=0) return low;
     // A Chase in a room has no computer driver, so it has no level.
-    const std::string_view caption=!race.tag() ? std::string_view(game.city->courses[race.course].name) : race.event ? "" : Race::levels[race.skill];
+    const std::string_view caption=race.craft ? race.craft->name : !race.tag() ? std::string_view(game.city->courses[race.course].name) : race.event ? "" : Race::levels[race.skill];
     const float right=head.x+RaceWidth-22, full=RaceWidth-44;
     // A long result has the first line to itself.
     const bool lines=advance(result,96,Typeface::Display)>.55f*full;
@@ -503,7 +505,8 @@ void friendTags(Canvas& c,const Game& game) {
     const Race& race=game.race;
     const float fade=race.active ? smooth(.9f,1.2f,race.elapsed-race.launch()) : 1.f;
     const bool target=race.chaseTarget(), hunted=race.active && race.mode==Race::Mode::Escape, solo=(target || hunted) && !race.event;
-    if ((!race.company && !solo) || race.finished() || fade<=0) return;
+    const bool airTarget=solo && target && race.craft && game.pilot.active;
+    if ((!race.company && !solo) || race.finished() || (fade<=0 && !airTarget)) return;
     const unsigned others=race.event ? game.room.event.others(target) : 0; // Everyone on the other side keeps an arrow.
     // The driver's own slot is always free in the label layout.
     const int runner=!target ? -1 : solo ? game.room.self : game.room.seat(race.foe);
@@ -556,6 +559,7 @@ void friendTags(Canvas& c,const Game& game) {
     };
     const auto held=[&](V2 at) {return at*std::min(1.f,limit(at));};
 
+    const auto sight=game.gunSight({c.width,c.height});
     struct Tag {float distance=std::numeric_limits<float>::infinity(),alpha=1,danger=0; V2 at,aim;};
     std::array<Tag,Room::Seats> tags;
     const auto placeTag=[&](int i,int seat) {
@@ -573,14 +577,34 @@ void friendTags(Canvas& c,const Game& game) {
             const V2 local=unit(rotate((at-game.player.p).xy(),-lens.yaw),{1,0});
             aim=V2{local.y,-local.x}*(c.width+c.height);
         }
+        // Frame a distant aircraft from the countdown onward. Keep the centre
+        // clear for the sight and fall back to the bearing at the screen edges.
+        if (airTarget && seat==runner && !bearing && inView && depth>1) {
+            const auto& size=skyport::airframe(race.rivals[i].pilot.plane.craft);
+            const V3 delta=at-eye.origin;
+            const float pixels=scale/std::max(1.f,dot(delta,eye.x));
+            const V2 center=V2{dot(delta,eye.y),-dot(delta,eye.z)}*pixels;
+            const V2 box{clamp(7+pixels*size.halfSpan,16.f,68.f),clamp(7+.6f*pixels*size.height,15.f,48.f)};
+            if (limit(center)>=1) {
+                for (float x:{-1.f,1.f}) for (float y:{-1.f,1.f}) {
+                    const V2 tip=center+V2{x*box.x,y*box.y};
+                    const float arm=clamp(.38f*box.x,6.f,11.f);
+                    const float alpha=sight ? lerp(.24f,1.f,smooth(5,20,len(tip-*sight))) : 1.f;
+                    for (V2 edge:{V2{x*arm,0},V2{0,y*arm}}) {
+                        c.line(middle+tip,middle+tip-edge,4,RaceInk,.77f*alpha);
+                        c.line(middle+tip,middle+tip-edge,2,RaceYellow,alpha);
+                    }
+                }
+                return;
+            }
+        }
         const float lift=seat==runner ? 32*smooth(MarkFrom,5.f,distance) : 0.f;
         V2 rest=bearing ? aim : aim-V2{0,around.y+lift};
         // The label and its arrow must never cover the aircraft's sight.
-        if (game.pilot.active && !game.filtered.lookBack && !bearing) {
-            const float sight=(game.sightY()-.5f)*c.height;
-            const float center=smooth(around.x+50,around.x,std::abs(rest.x));
-            const float near=smooth(100,38,std::abs(rest.y-sight));
-            rest.y-=center*near*std::max(0.f,rest.y-sight+around.y+24);
+        if (sight && !bearing) {
+            const float center=smooth(around.x+50,around.x,std::abs(rest.x-sight->x));
+            const float near=smooth(100,38,std::abs(rest.y-sight->y));
+            rest.y-=center*near*std::max(0.f,rest.y-sight->y+around.y+24);
         }
         // A hunter less than two seconds behind turns red.
         const Vehicle& car=race.rivals[i].car;
@@ -653,6 +677,84 @@ void friendTags(Canvas& c,const Game& game) {
 }
 
 // Runs after the map and speedometer, so one pass fades the whole HUD.
+void craftRaceHud(Canvas& c,const Game& game) {
+    if (game.screen!=Screen::Drive) return;
+    const Race& race=game.race;
+    const Course& course=*race.craft;
+    if (race.finished()) {
+        if (race.over>.3f) c.offer(Action::Confirm,-1,"Skip",{},true);
+        raceBand(c,game,{garageInset(c.width),0},0);
+        return;
+    }
+    const V2 inset{c.width*.05f,c.height*.05f};
+    const V2 centre{.5f*c.width,.255f*c.height};
+    const bool flight=game.pilot.active;
+    const bool chase=race.tag();
+    const int count=int(course.checkpoints.size());
+    const int gate=1+race.player.next%count;
+    const int lap=1+race.player.next/count;
+    const bool final=lap==course.laps && gate==count;
+    const float left=std::max(0.f,race.limit()-race.clock());
+    const auto fraction=[](int i,int n) {return std::to_string(i)+" / "+std::to_string(n);};
+    if (game.hud) {
+        constexpr auto bold=Typeface::Emphasis;
+        constexpr auto display=Typeface::Display;
+        const bool narrow=c.width<858;
+        const V2 span{narrow ? 163.f : 204.f,78};
+        const V2 a=inset+V2{0,flight && narrow ? 60.f : 0.f},b{c.width-inset.x-span.x,a.y};
+        c.glass(a,span,16,.74f);
+        c.glass(b,span,16,.74f);
+        const auto top=a+V2{15,10};
+        if (chase) {
+            c.text(top,flight ? "Shoot down" : "Tag the boat",18,RaceWhite,Align::Left,1,bold);
+            if (flight) {
+                const float hull=sat(1-race.rivals[0].pilot.plane.damage);
+                const float step=(span.x-30)/10;
+                for (int i=0;i<10;++i) {
+                    const V2 at=top+V2{i*step,35};
+                    c.rect(at,{step-3,12},RaceSilver,.25f);
+                    if (hull*10>i) c.rect(at,{(step-3)*sat(hull*10-i),12},hull>.3f ? RaceYellow : RaceRed);
+                }
+            } else c.text(top+V2{0,24},distanceLabel(len(game.craftTarget()-game.player.p)),28,RaceYellow,Align::Left,1,display);
+        } else {
+            const auto position=race.solo() ? std::string("Time trial") : ordinal(race.called)+" of "+std::to_string(race.field());
+            c.text(top,position,17,RaceSilver,Align::Left,1,bold);
+            if (course.laps>1) {
+                const auto laps="Lap "+std::to_string(lap)+"/"+std::to_string(course.laps);
+                c.text(a+V2{span.x-14,10},laps,narrow ? 15 : 17,RaceMint,Align::Right,1,bold);
+            }
+            const auto next=final ? "Finish" : "Gate  "+fraction(gate,count);
+            const float flash=smooth(.55f,0,race.elapsed-race.player.passed);
+            c.text(a+V2{14,32},next,fitWidth(next,28,span.x-27),mixColor(RaceYellow,RaceMint,flash),Align::Left,1,display);
+        }
+        c.text(b+V2{15,10},chase ? "Time left" : "Race time",17,RaceSilver,Align::Left,1,bold);
+        c.text(b+V2{14,31},raceTime(chase ? left : race.clock()),narrow ? 27 : 31,chase && left<10 ? RaceRed : RaceWhite,Align::Left,1,display);
+        if (!chase && !race.offCourse) {
+            // World hoops give the line in view. When one slips off screen,
+            // guide toward it in the camera frame, even during a free look.
+            const Lens lens=game.camera();
+            const Frame eye=pose(lens.p,lens.yaw,lens.pitch,lens.roll);
+            const V3 ray=game.craftTarget()-eye.origin;
+            const float depth=dot(ray,eye.x);
+            const float focal=.5f*c.width/(std::tan(.5f*radians(lens.fov))*std::max(1.25f,c.width/c.height));
+            const V2 delta{dot(ray,eye.y),-dot(ray,eye.z)};
+            const V2 edge{.42f*c.width,.245f*c.height};
+            const float reach=std::max(std::abs(delta.x)/edge.x,std::abs(delta.y)/edge.y);
+            if (depth<0 || reach*focal>depth) {
+                const V2 aim=depth<0 ? V2{delta.x,std::max(.5f*std::abs(delta.x),-depth)} : delta;
+                const float scale=std::max(std::abs(aim.x)/edge.x,std::abs(aim.y)/edge.y);
+                const V2 at=V2{c.width,c.height}*.5f+aim/std::max(.0001f,scale);
+                c.rect(at-V2{16,16},{32,32},RaceInk,.82f,16);
+                arrowHead(c,at,unit(aim),RaceYellow,1);
+            }
+        }
+    }
+    raceCountdown(c,race,centre);
+    if (race.offCourse) call(c,centre,"Missed gate",38,1);
+    else if (!chase && lap==course.laps && lap>1 && race.elapsed-race.lapStart<1.7f)
+        call(c,centre,"Final lap",39,smooth(1.7f,1.2f,race.elapsed-race.lapStart));
+}
+
 void raceHud(Canvas& c,const Game& game) {
     if (game.screen!=Screen::Drive || !game.city) return;
     const Race& race=game.race;

@@ -516,7 +516,7 @@ Model quickest(const Course& course,std::span<const Model> field,const Handling&
 }
 
 int Game::nearbyRace() const {
-    if (race.active || player.freeMotion() || player.overboard || len2(player.velocity.xy())>3.f*3.f) return -1;
+    if (mode()!=Mode::Road || race.active || player.freeMotion() || player.overboard || len2(player.velocity.xy())>3.f*3.f) return -1;
     for (int i=0;i<int(city->courses.size());++i) {
         const Course& c=city->courses[i];
         if (c.pad.road<0) continue;
@@ -530,8 +530,9 @@ int Game::nearbyRace() const {
 }
 
 int Game::mapRace() const {
-    if (movingPin() && mapFriend()<0) for (int i=0;i<int(city->courses.size());++i)
-        if (city->courses[i].name==mapPin.name) return i;
+    const auto courses=mapCourses();
+    if (movingPin() && mapFriend()<0) for (int i=0;i<int(courses.size());++i)
+        if (courses[i].name==mapPin.name) return i;
     return -1;
 }
 
@@ -554,6 +555,7 @@ Race Race::fresh() const {
 Race Race::anew() const {
     Race next=fresh();
     next.mode=mode;
+    next.craft=craft;
     next.origin=origin;
     next.course=course;
     next.closed=closed;
@@ -563,14 +565,24 @@ Race Race::anew() const {
 }
 
 int Game::courseBeside(int step) const {
-    std::vector<int> order(city->courses.size());
-    for (int i=0;i<int(order.size());++i) order[i]=i;
-    std::ranges::stable_sort(order,{},[&](int i) {return city->courses[i].rating;});
+    const auto courses=race.craft ? craftCourses() : std::span<const Course>(city->courses);
+    std::vector<int> order;
+    for (int i=0;i<int(courses.size());++i)
+        if (!race.craft || (courses[i].pursuit>0)==race.tag()) order.push_back(i);
+    if (order.empty()) return race.course;
+    std::ranges::stable_sort(order,{},[&](int i) {return courses[i].rating;});
     const int count=int(order.size()),at=int(std::ranges::find(order,race.course)-order.begin());
     return order[(at+step+count)%count];
 }
 
 void Game::nextRace(int course,int skill) {
+    if (race.craft) {
+        const bool changed=course!=race.course;
+        race.course=course;
+        race.craft=&craftCourses()[course];
+        race.skill=skill;
+        return startCraftRace(changed);
+    }
     const int here=race.course,level=race.skill;
     const bool track=race.closed;
     race.course=course;
@@ -587,6 +599,7 @@ void Game::nextRace(int course,int skill) {
 }
 
 void Game::restartRace() {
+    if (race.craft) return startCraftRace(false);
     if (shared()) roomRequest(true,false);
     else startRace();
 }
@@ -638,6 +651,7 @@ Controls Game::rollOut(const Vehicle& car) const {
 }
 
 void Game::startRace(bool intro) {
+    if (race.craft) return startCraftRace(intro);
     if (!race.tag() && (race.course<0 || race.course>=int(city->courses.size()) ||
                         city->courses[race.course].checkpoints.empty())) return;
     // A shared rematch cannot silently turn into a solo run after the last friend leaves.
@@ -781,6 +795,7 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
 }
 
 void Game::exitRace() {
+    if (race.craft) return leaveCraftRace();
     Spawn entry=race.tag() || !race.event ? race.origin : city->courses[race.course].pad;
     if (race.event || awaiting() || room.offers[room.self].plan) roomQuit();
     Race next=race.fresh();

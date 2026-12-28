@@ -1,5 +1,6 @@
 #pragma once
 #include "NSWorld.h"
+#include <ranges>
 
 // Site plan of the Skyport, a flat island in the outer bay. World metres, +x east, +y south, north faces the city.
 // Every y in this plan and its comments is a drawn one. placed() moves the whole site toward the city as one piece.
@@ -111,7 +112,8 @@ enum class Craft : std::uint8_t { Manta, Lance, Swift, Drover, F22, F15, F16, F3
     Bell47, MD500, Bell206, Cabri, Pika, Tanager,
     H130, A109, S97, Katana, Sailfin, Razorwing,
     H145, Dolphin, Jayhawk, AW139, Ka32, Puffin,
-    Chinook, KingStallion, Skycrane, Mi26, Ironclad, Crossbill, Count };
+    Chinook, KingStallion, Skycrane, Mi26, Ironclad, Crossbill,
+    Avata2, Mavic3Pro, Inspire3, DJIFPV, Mark5, FlyCart30, Count };
 enum class Engine : std::uint8_t { Jet, Fan, Piston, Turboprop, Ion, Electric, Turbine }; // A jet has an afterburner, a fan has none.
 // The classes of the hangar's menu, from left to right.
 enum class Family : std::uint8_t { Plane, Drone, Helicopter };
@@ -129,13 +131,18 @@ struct Airframe {
     V3 door; // Sill of the forward left entry, where a jet bridge meets the hull.
     // Aircraft available at the hangar also carry a flight envelope. Speeds are m/s.
     std::string_view name{};
-    float rotate=0,top=0,thrust=0,rollRate=0,pitchRate=0; // Rotation (climb rate for rotors), level speed, acceleration, roll and pitch in degrees/s.
+    float rotate=0,top=0,thrust=0,rollRate=0,pitchRate=0; // Rotation (used by climbSpeed for rotors), level speed, acceleration, roll and pitch in degrees/s.
     bool original=false;
     Kind kind=Kind::Jet;
     Engine engine=Engine::Jet;
     float pull=9,agility=1; // Load limit in g, and how quickly roll and pitch build next to a fighter.
     float stance=0;         // Nose up on a tail wheel, degrees.
     bool hover=false,floats=false; // Lands upright on its lift, or on open water.
+
+    // The tall fin of a transport stands well above the passenger deck.
+    constexpr V3 bodyCenter() const {
+        return {.5f*(nose-tail),0,(kind==Kind::Big && height>8 ? .36f : .44f)*height};
+    }
 };
 inline constexpr std::array<Airframe,std::size_t(Craft::Count)> Airframes{{
     {27,19,34,12.5f,{17.5f,-6.f,4.1f}},
@@ -216,6 +223,13 @@ inline constexpr std::array<Airframe,std::size_t(Craft::Count)> Airframes{{
     {8.95f,25.3f,16,8.32f,{},"Mi-26 Halo",11,65,17,65,51,false,Kind::Heavy,Engine::Turbine,4,.82f,0,true},
     {6.92f,11.8f,10.4f,7.8f,{},"Ironclad",18,85,24,88,67,true,Kind::Heavy,Engine::Turbine,5,1.01f,0,true},
     {7.11f,13.8f,7.85f,6.48f,{},"Crossbill",14,73,20,77,58,true,Kind::Heavy,Engine::Turbine,4,.91f,0,true},
+    // Include spinning blades in each envelope. Scale the small quads up to the size of their hangar peers.
+    {.66f,.66f,.77f,.46f,{},"DJI Avata 2",44,89,63,285,228,false,Kind::Freestyle,Engine::Electric,11,1.72f,0,true},
+    {1.11f,1.11f,1.21f,.50f,{},"DJI Mavic 3 Pro",34,75,41,158,125,false,Kind::Scout,Engine::Electric,8,1.21f,0,true},
+    {1.48f,1.48f,1.68f,1.10f,{},"DJI Inspire 3",38,88,49,167,138,false,Kind::Scout,Engine::Electric,9,1.26f,0,true},
+    {.88f,.88f,1.06f,.82f,{},"DJI FPV",49,116,72,252,197,false,Kind::Sprint,Engine::Electric,11,1.58f,0,true},
+    {.72f,.72f,.79f,.51f,{},"GEPRC MARK5",53,113,78,318,256,false,Kind::Freestyle,Engine::Electric,12,1.89f,0,true},
+    {1.40f,1.40f,1.54f,.95f,{},"DJI FlyCart 30",28,62,29,107,87,false,Kind::Hauler,Engine::Electric,6,.97f,0,true},
 }};
 constexpr const Airframe& airframe(Craft craft) {return Airframes[std::size_t(craft)];}
 constexpr bool flyable(Craft craft) {return craft>=Craft::F22 && craft<Craft::Count;}
@@ -223,18 +237,19 @@ constexpr Family family(Craft craft) {return Family(int(airframe(craft).kind)/Cl
 constexpr bool drone(Craft craft) {return family(craft)==Family::Drone;}
 constexpr bool helicopter(Craft craft) {return family(craft)==Family::Helicopter;}
 constexpr bool rotorcraft(Craft craft) {return family(craft)!=Family::Plane;}
+constexpr float climbSpeed(const Airframe& type) {
+    const Family group=Family(int(type.kind)/ClassesPerFamily);
+    return group==Family::Drone ? 5+.20f*type.rotate : group==Family::Helicopter ? 4+.30f*type.rotate : 0.f;
+}
+constexpr float climbSpeed(Craft craft) {return climbSpeed(airframe(craft));}
 constexpr int firstIndex(Family family) {
     constexpr Craft first[]{Craft::F22,Craft::Redshift,Craft::Bell47};
     return int(first[int(family)])-int(Craft::F22);
 }
-constexpr int familySize(Family family) {
-    const int end=family==Family::Helicopter ? int(Craft::Count)-int(Craft::F22) : firstIndex(Family(int(family)+1));
-    return end-firstIndex(family);
-}
 // The player's fleet. The menu lists each class in this order.
 inline constexpr int PlaneCount=int(Airframes.size())-int(Craft::F22);
 inline constexpr auto Fleet=[] {
-    // Keep the original indices on the wire. New families are already in hangar order.
+    // Keep the original indices on the wire. Append new craft even when their family already exists.
     std::array<Craft,PlaneCount> fleet{
     Craft::F22,Craft::F35,Craft::F15,Craft::F16,Craft::Scythe,Craft::Sundog,Craft::A10,Craft::Harrow,
     Craft::B2,Craft::Nacre,Craft::SR71,Craft::Umbra,Craft::Mustang,Craft::Corsair,Craft::Shrike,Craft::Extra,Craft::Jester,
@@ -244,6 +259,11 @@ inline constexpr auto Fleet=[] {
     return fleet;
 }();
 constexpr Craft planeAt(int index) {return Fleet[std::size_t(index)];}
+constexpr int familySize(Family group) {return int(std::ranges::count(Fleet,group,family));}
+inline auto familyAirframes(Family group) {
+    return Fleet | std::views::filter([group](Craft craft){return family(craft)==group;})
+                 | std::views::transform(airframe);
+}
 constexpr int planeIndex(Craft craft) {
     for (int i=0;i<PlaneCount;++i) if (Fleet[std::size_t(i)]==craft) return i;
     return 0;

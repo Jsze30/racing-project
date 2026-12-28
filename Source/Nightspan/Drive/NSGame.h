@@ -8,6 +8,7 @@
 #include <optional>
 #include <set>
 #include <span>
+#include <tuple>
 
 namespace night {
 enum class View : std::uint8_t { Chase, Cockpit, Nose };
@@ -291,7 +292,7 @@ struct Room {
     static constexpr bool StreetCars=true; // False keeps the streets empty while friends are here.
     static constexpr std::uint8_t Everyone=255;
     static constexpr double Notice=30; // Seconds that the word of a running race stays on the road.
-    static constexpr std::uint32_t Version=18; // Raise whenever a message, a road or a course changes. Only equal versions meet.
+    static constexpr std::uint32_t Version=19; // Raise whenever a message, a road or a course changes. Only equal versions meet.
     static constexpr std::string_view Alphabet="346789ACDEFGHJKMNPQRTUVWXY"; // Codes leave out what is easily misread.
     static constexpr std::uint16_t Silent=65535; // The ping of a friend who has stopped answering.
     // One per seat, clear of the yellow, coral and cyan the instruments already use.
@@ -462,27 +463,53 @@ private:
 struct Ground; // What the computer driver in a Chase knows of the land around, see NSChase.
 struct Gun {
     static constexpr float Interval=.10f, Flash=.092f, Range=1200.f;
+    static constexpr float Hit=.17f, Disable=.55f;
     float flash=0,hit=0,cooldown=0;
-    std::uint32_t serial=0;
+    std::uint32_t serial=0,hitSerial=0;
     V3 muzzle{},end{};
-    bool struck=false,disabled=false,impact=false;
+    bool left=false,struck=false,disabled=false,impact=false;
+    // A burst can miss after a hit. Keep the last contact until its sparks fade.
+    V3 contact{},carry{},impactPath{};
     double stamp=-1;
+    float recoil() const {return smooth(.067f,.008f,Flash-flash);}
+    float hitAge() const {return (disabled ? Disable : Hit)-hit;}
+    void confirm(V3 velocity,bool stopped) {
+        ++hitSerial;
+        struck=true;
+        contact=end;
+        impactPath=end-muzzle;
+        carry=velocity;
+        disabled=stopped;
+        hit=stopped ? Disable : Hit;
+    }
     void tick(float dt) {
         cooldown=std::max(0.f,cooldown-dt);
         flash=std::max(0.f,flash-dt);
         hit=std::max(0.f,hit-dt);
     }
 };
+// Each entry is the gate centre, horizontal and vertical radii, and the local pace in m/s.
+Course craftCourse(std::string_view name,std::string_view story,int rating,int laps,float pursuit,
+                   std::initializer_list<std::tuple<V3,float,float,float>> gates);
+void boatCourses(std::vector<Course>& out);
+void planeCourses(std::vector<Course>& out);
+void droneCourses(std::vector<Course>& out);
+void helicopterCourses(std::vector<Course>& out);
+V3 craftGateNormal(const Course& course,int index);
+void fallCraft(Airfield::Pilot& pilot,float dt);
+float cruisePitch(skyport::Craft craft,float speed,float altitude);
+
 struct Race {
     static constexpr int Field=9;
     enum class Mode { Circuit, Chase, Escape };
     Mode mode=Mode::Circuit;
+    const Course* craft=nullptr; // Selected from the current craft's courses, which live for the whole game.
     bool tag()const{return mode!=Mode::Circuit;}
     // Slots other drivers can take, all seven other seats while in a room. Skip any that is not here.
     // None in a race of the player's own, which is the same as without a room.
     int company=0;
     std::uint8_t friends=0; // Who else is in the room, a bit per seat.
-    std::size_t opponents()const{return active && !tag() ? rivals.size() : company ? company : active ? pack : 0;}
+    std::size_t opponents()const{return active && craft ? pack : active && !tag() ? rivals.size() : company ? company : active ? pack : 0;}
     // A room's shared event. Zero when this Mac runs it alone.
     std::uint8_t event=0;
     double go=0; // Shared time of GO.
@@ -494,14 +521,14 @@ struct Race {
     static constexpr std::array<int,4> minutes{1,3,5,10};
     int duration=0;
     static constexpr int Endless=int(minutes.size()); // No time limit, alone against the computer.
-    bool endless()const{return tag() && !event && duration==Endless;}
+    bool endless()const{return tag() && !craft && !event && duration==Endless;}
     int pack=1,caught=0; // Opponents on the road in a Chase, and runners the player has caught in an endless one.
     static constexpr float Reward=30,Relief=45; // Seconds that a catch adds there, and until the next hunter joins.
     Traffic::Density traffic=Traffic::Density::Off, chaseTraffic=Traffic::Density::Off;
     bool closed=false; // The course is a race track of its own, which street traffic cannot enter.
     Traffic::Density& density() {return tag() ? chaseTraffic : traffic;}
     Traffic::Density density() const {return tag() ? chaseTraffic : closed ? Traffic::Density::Off : traffic;}
-    float limit()const{return !endless() ? 60.f*minutes[std::min(duration,Endless-1)] : mode==Mode::Chase ? 120+Reward*float(caught) : 1.e6f;}
+    float limit()const{return craft ? craft->pursuit : !endless() ? 60.f*minutes[std::min(duration,Endless-1)] : mode==Mode::Chase ? 120+Reward*float(caught) : 1.e6f;}
     Spawn origin{}; // Where it was called, and where leaving it returns to.
     Spawn line{};   // Start line, on the road's centre.
     bool tagged=false,timedOut=false;
@@ -583,7 +610,7 @@ struct Race {
         Airfield::Pilot pilot{};
         Skipper skipper{};
         Feed craft{};
-        night::Mode out()const {return !person() ? night::Mode::Road : pilot.active ? night::Mode::Plane : skipper.active ? night::Mode::Boat : night::Mode::Road;}
+        night::Mode out()const {return !here ? night::Mode::Road : pilot.active ? night::Mode::Plane : skipper.active ? night::Mode::Boat : night::Mode::Road;}
     };
     std::array<Rival,Field-1> rivals{};
     Progress player{};
@@ -601,7 +628,7 @@ struct Race {
     bool own=true; // Friends keep their own vehicles instead of driving the organizer's.
     bool repair=true; // Damage only shows and can be mended. Otherwise it counts to the end.
     bool barricades=true; // They close every way off a street course.
-    const Course* fenced(const City& city)const {return active && barricades && !tag() && !closed ? &city.courses[course] : nullptr;}
+    const Course* fenced(const City& city)const {return active && !craft && barricades && !tag() && !closed ? &city.courses[course] : nullptr;}
     Model choice=Model::Kestrel;
     int paint=-1; // Of the choice, for this event alone. Below zero it is the one from the garage.
     bool active=false,offCourse=false;
@@ -636,7 +663,7 @@ struct Race {
     static constexpr std::uint8_t FriendHead=5; // The usual one with friends.
     float head=0; // Seconds the runner leaves earlier, as chosen. Zero for the usual.
     float usualHead()const; // The runner gets the same lead in either role.
-    float headStart()const{return !tag() ? 0.f : waited+(head>0 ? head : usualHead());}
+    float headStart()const{return !tag() || craft ? 0.f : waited+(head>0 ? head : usualHead());}
     static constexpr float Grace=3; // Seconds a hunter of the computer waits at most for a player who still stands on the line. Caught within as many more is no result.
     float waited=0; // How long it did.
     float launch()const{return mode==Mode::Chase ? headStart() : 0.f;} // When the player may go.
@@ -658,6 +685,7 @@ struct Race {
     std::vector<Setup> setupRows()const{return setupRows(closed);}
     std::vector<Setup> setupRows(bool track)const{
         if (joins>=0) return {Setup::Vehicle};
+        if (craft) return {Setup::Course,Setup::Skill};
         std::vector rows{Setup::Vehicle,Setup::Skill};
         if (!tag()) rows.insert(rows.begin(),Setup::Course);
         else if (!friends) rows.insert(rows.begin(),Setup::Role); // With friends the teams say it.
@@ -679,7 +707,7 @@ struct Race {
         std::vector rows{Action::RestartRace};
         if (won() && (!endless() || pack>1 || caught) && skill>Off && skill+1<int(levels.size()) && (!company || !tag()))
             rows.push_back(Action::NextLevel);
-        if (!tag()) rows.push_back(Action::NextRace);
+        if (!tag() || craft) rows.push_back(Action::NextRace);
         rows.push_back(Action::ExitRace);
         return rows;
     }
@@ -707,6 +735,25 @@ struct Game {
     std::array<Moment,Moment::Count> moments{};
     void moment(Moment::Kind kind,float value=0,float side=0) {auto& m=moments[kind]; m={seconds,value,side,m.count+1};}
     Race race{};
+    // A local event borrows the current craft. Leaving returns to the same flight or voyage.
+    Airfield::Pilot returnPilot{};
+    Skipper returnSkipper{};
+    std::span<const Course> craftCourses()const;
+    std::span<const Course> mapCourses()const;
+    std::string craftRecord()const;
+    void startCraftRace(bool intro);
+    void leaveCraftRace();
+    void recoverCraft();
+    void positionCraft(int index,bool fresh);
+    void locateCraft();
+    void cutToCraft();
+    bool craftCountdown(float dt);
+    void craftProgress(float dt);
+    V2 craftGateSize(int index)const;
+    V3 craftTarget()const;
+    void drawCraftGates(Tile& tile,const Frame& eye,int detail,float daylight)const;
+    void lineUpCraftRivals();
+    void moveCraftRivals(float dt);
     int nearbyRace()const; // Entry pad under a stopped player, or -1.
     int mapRace()const; // Pad selected in the atlas, or -1.
     int nearbyGarage()const; // The same for the garages.
@@ -848,7 +895,8 @@ struct Game {
     Airfield airfield{};
     Airfield::Pilot pilot{};
     Gun gun{};
-    float sightY() const; // Fraction of the picture down from its top.
+    int convergence=300; // Metres ahead along the aircraft's nose.
+    std::optional<V2> gunSight(V2 viewport) const; // Offset from the centre of the canvas, when visible.
     void fireGun();
     void drawGunfire(Tile& out,const Frame& eye,int detail,float daylight) const;
     Skipper skipper{};
@@ -939,7 +987,8 @@ struct Game {
     bool settingsRow(int row)const {
         if (row==QuickTPRow) return showQuickTP();
         if (mode()!=Mode::Road && row==6) return nearbyGarage()>=0;
-        if (mode()!=Mode::Road && (row==7 || row==RaceRow || row==ChaseRow)) return false;
+        if (row==7 && mode()==Mode::Boat) return false;
+        if (row==TrafficRow && race.craft) return false;
         if (row==TrafficRow && eventSelection>=0 && race.closed && !race.tag()) return false;
         if (((row==TrafficRow && eventSelection<0) || row==5) && room.guest()) return false; // The host's.
         if (row==TrafficRow && room.together() && !Room::StreetCars) return false;
@@ -1047,7 +1096,7 @@ struct Game {
     // A finish to savor: first against others, or better than an earlier run. Alone on the road the first place is no win.
     bool triumph()const{return race.finished() && ((race.won() && race.field()>1) || moments[Moment::Best].value!=0);}
     bool frozen()const{return paused() && !results() && !room.together();}
-    bool setup()const{return joining() || (!race.active && (screen==Screen::Race || eventSelection>=0));}
+    bool setup()const{return joining() || (!race.craft && !race.active && (screen==Screen::Race || eventSelection>=0));}
     float panelEdge(float width)const; // Canvas width taken by the menu beside the vehicle.
     bool gridView()const{return race.intro() && race.elapsed<race.ready()-Race::Swing;} // Opening shot of the start line.
     // The driver's view is only shown between the start and the finish.
@@ -1133,6 +1182,7 @@ float raceMapSide(const Canvas& canvas);
 V2 raceMap(Canvas& canvas,const Game& game,V2 bottomLeft);
 void guidance(Canvas& canvas,const Navigation& nav,V2 at,std::string_view caption={},RGB color=0xccd4de);
 void raceHud(Canvas& canvas,const Game& game);
+void craftRaceHud(Canvas& canvas,const Game& game);
 void raceGeometry(Mesh& out,const Game& game,V3 eye);
 void garageDoors(Mesh& out,const Game& game,V3 eye);
 std::string flightRadioBrake(const Game& game);

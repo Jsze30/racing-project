@@ -64,9 +64,16 @@ void Game::Vibration::feel(const Airfield::Pilot& flown,const Gun& weapon) {
     const float crash=flown.impact>0 ? lerp(.35f,1.f,flown.wake.force)*smooth(.6f,1.f,flown.impact) : 0.f;
     const float burner=type.engine==skyport::Engine::Jet ? .10f*smooth(.92f,1.f,plane.power) : 0.f;
     const float rotor=skyport::rotorcraft(plane.craft) ? smooth(.6f,1.f,plane.power)*.074f : 0.f;
-    const float round=smooth(.032f,Gun::Flash,weapon.flash);
-    const float low=std::max({roll,touch,.8f*boom,crash,burner,flown.stall ? .35f : 0.f,rotor,.17f*round});
-    const float high=std::max({.34f*strain,.5f*touch,.7f*crash,.5f*roll,flown.stall ? .3f : 0.f,.33f*round});
-    now.fill({sat(low*.01f*float(strength)),sat(high*.01f*float(strength))});
+    // A short crack in the firing hand, then the deeper kick through the airframe.
+    const float crack=smooth(.041f,.012f,Gun::Flash-weapon.flash);
+    const float weight=skyport::drone(plane.craft) ? .25f : skyport::helicopter(plane.craft) ? .35f : .42f;
+    const float stop=weapon.disabled ? smooth(.22f,.055f,weapon.hitAge()) : 0.f;
+    const float low=std::max({roll,touch,.8f*boom,crash,burner,flown.stall ? .35f : 0.f,rotor,.58f*stop});
+    const float high=std::max({.34f*strain,.5f*touch,.7f*crash,.5f*roll,flown.stall ? .3f : 0.f,.34f*stop});
+    const float share=.01f*float(strength);
+    for (int side=0;side<2;++side) {
+        const float force=fittings(plane.craft).muzzle.y==0 ? .86f : weapon.left==(side==0) ? 1.f : .62f;
+        now[side]={sat(std::max(low,weight*weapon.recoil()*force)*share),sat(std::max(high,.58f*crack*force)*share)};
+    }
 }
 } // namespace night

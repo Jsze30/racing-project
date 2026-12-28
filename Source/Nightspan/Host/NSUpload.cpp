@@ -261,9 +261,10 @@ public:
         mesh->SetProcMeshSection(publish, staging);
     }
 
-    void fade(UProceduralMeshComponent* mesh, bool thin, float gone) override {
-        for (int32 i = 0; i < mesh->GetNumSections(); ++i) {
-            if (!thins[i]) continue;
+    void fade(UMeshComponent* mesh, bool thin, float gone) override {
+        const int32 count=std::min(mesh->GetNumMaterials(),int32(surfaceCount));
+        for (int32 i = 0; i < count; ++i) {
+            if (!thins[i] || !mesh->GetMaterial(i)) continue;
             auto* material = (thin ? thins : materials)[i].Get();
             if (mesh->GetMaterial(i) != material) mesh->SetMaterial(i, material);
         }

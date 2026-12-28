@@ -1,5 +1,6 @@
 #include "NSGame.h"
 #include <bit>
+#include <functional>
 #include <cstdio>
 
 namespace night {
@@ -144,8 +145,8 @@ struct Track {
     }
 };
 
-void preview(Canvas& c,const City& city,const Course& course,V2 p,V2 size) {
-    c.glass(p,size,23,.78f);
+void preview(Canvas& c,const City& city,const Course& course,V2 p,V2 size,bool panel=true) {
+    if (panel) c.glass(p,size,23,.78f);
     if (course.route.line.size()<2) return;
     Track track(course,size-V2{64,56});
     track.center=p+size*.5f;
@@ -735,20 +736,21 @@ void abilities(Canvas& c,const Game& game,Model model) {
 
 // The best of each family fills a bar.
 void abilities(Canvas& c,const Game& game,Mode craft,int index) {
-    const auto rate=[](const auto& fleet,const auto& own,std::string_view label,const char* format,float unit,auto member) {
-        const float best=std::ranges::max(fleet,{},member).*member;
-        return Ability{label,figure(format,own.*member*unit),own.*member/best};
+    const auto rate=[](auto& fleet,const auto& own,std::string_view label,const char* format,float unit,auto member) {
+        const float best=std::invoke(member,std::ranges::max(fleet,{},member));
+        const float value=std::invoke(member,own);
+        return Ability{label,figure(format,value*unit),value/best};
     };
     constexpr float mph=3600/MetersPerMile;
     if (craft==Mode::Plane) {
         using skyport::Airframe;
         const auto model=skyport::planeAt(index);
         const auto family=skyport::family(model);
-        const auto all=std::span{skyport::Airframes}.subspan(int(skyport::Craft::F22)+skyport::firstIndex(family),skyport::familySize(family));
+        auto all=skyport::familyAirframes(family);
         const Airframe& own=skyport::airframe(model);
         abilities(c,game,{{rate(all,own,"Top speed","%.0f mph",mph,&Airframe::top),
             rate(all,own,"Acceleration","%.1f g",1/Gravity,&Airframe::thrust),
-            skyport::rotorcraft(model) ? rate(all,own,"Climb","%.0f ft/s",1/MetersPerFoot,&Airframe::rotate) :
+            skyport::rotorcraft(model) ? rate(all,own,"Climb","%.0f ft/s",1/MetersPerFoot,[](const Airframe& type){return skyport::climbSpeed(type);}) :
                 rate(all,own,"Turn","%.0f deg/s",1,&Airframe::pitchRate),
             rate(all,own,"Roll","%.0f deg/s",1,&Airframe::rollRate)}});
         return;
@@ -824,6 +826,11 @@ void joining(Canvas& c,const Game& game) {
     abilities(c,game,race.choice);
 }
 
+std::string difficulty(const Course& course) {
+    constexpr std::string_view ratings[]{"Easy","Moderate","Challenging","Hard","Expert"};
+    return std::string(ratings[std::clamp(course.rating,1,int(std::size(ratings)))-1]);
+}
+
 void briefing(Canvas& c,const Game& game,const Course& course) {
     const Race& race=game.race;
     constexpr float facts=82, stats=60;
@@ -845,15 +852,77 @@ void briefing(Canvas& c,const Game& game,const Course& course) {
             focus ? Ink : Paper,focus ? Ink : Cyan);
     char miles[32];
     std::snprintf(miles,sizeof(miles),"%.2f mi",course.length()*course.laps/MetersPerMile);
-    constexpr std::string_view ratings[]{"Easy","Moderate","Challenging","Hard","Expert"};
     p.y+=facts;
     const auto* best=game.records.best(course,race.choice,race.density());
     statRow(c,p,PanelWidth,22,{{"Distance",miles},{"Laps",std::to_string(course.laps)},
-        {"Difficulty",std::string(ratings[std::clamp(course.rating,1,5)-1])},
+        {"Difficulty",difficulty(course)},
         best ? Stat{"Your best",raceTime(best->time)} : Stat{"Your best","-:--.--",Silver}});
     setup(c,game,p+V2{0,stats},PanelWidth);
     courseMap(c,game,course);
     abilities(c,game,game.race.choice);
+}
+
+void craftBriefing(Canvas& c,const Game& game) {
+    const Race& race=game.race;
+    const Course& course=*race.craft;
+    const bool flight=game.pilot.active,chase=race.tag();
+    const auto craft=game.pilot.plane.craft;
+    const std::string type=!flight ? "Boat" : skyport::drone(craft) ? "Drone" :
+                           skyport::helicopter(craft) ? "Helicopter" : "Plane";
+    c.title=type+(chase ? " chase" : " race");
+    const auto model=flight ? skyport::airframe(craft).name : hullOf(game.skipper.boat.vessel).name;
+    const float width=std::min(470.f,c.width-104);
+    const V2 size{width+2*Inset,std::min(c.height-60,618.f)},origin=(V2{c.width,c.height}-size)*.5f;
+    c.glass(origin,size,23,.82f);
+    V2 p=origin+V2{Inset,Inset};
+    const auto key=game.key(Action::Back);
+    c.text(p,c.title,18,chase ? Coral : Cyan,Align::Left,1,Bold);
+    c.text(p+V2{width,0},std::string(key)+"   Back",16,Silver,Align::Right);
+    c.buttons.push_back({p+V2{width-88,-8},{88,32},Action::Back,-1});
+    c.describe("Back");
+    p.y+=34;
+    const bool focus=game.selection==0;
+    if (focus) c.rect(p,{width,52},Paper,.95f,11);
+    for (int i=0;i<2;++i) {
+        c.buttons.push_back({p+V2{i*.5f*width,0},{width*.5f,52},i ? Action::Right : Action::Left,0});
+        c.describe("Course",course.name);
+        arrow(c,p+V2{i ? width-23 : 23,26},i,focus);
+    }
+    const float title=fit(course.name,34,width-84,Display);
+    c.text(p+V2{width*.5f,26-.55f*title},course.name,title,focus ? Ink : Paper,Align::Center,1,Display);
+    p.y+=60;
+    const float height=size.y-390;
+    c.rect(p,{width,height},Ink,.6f,12);
+    preview(c,*game.city,course,p,{width,height},false);
+    p.y+=height+14;
+    const float best=game.records.score(game.craftRecord(),race.skill);
+    statRow(c,p,width,23,{{"Difficulty",difficulty(course)},
+        chase ? Stat{"Time limit",raceTime(course.pursuit),Coral} : Stat{"Distance",distanceLabel(course.length()*course.laps)},
+        chase ? Stat{"Objective",flight ? "Shoot down" : "Tag",Cyan} : Stat{"Gates",std::to_string(course.checkpoints.size()*course.laps),Cyan},
+        {"Your best",best>0 ? raceTime(best) : "-:--.--",best>0 ? Paper : Silver}});
+    p.y+=59;
+    const auto story=course.story;
+    const bool wrap=textWidth(story,17,Typeface::Label)>width;
+    auto split=wrap ? story.find(' ',story.size()/2) : story.npos;
+    if (wrap && split==story.npos) split=story.rfind(' ');
+    const auto line=story.substr(0,split),rest=split==story.npos ? std::string_view{} : story.substr(split+1);
+    const float textSize=std::min(fit(line,17,width,Typeface::Label),fit(rest,17,width,Typeface::Label));
+    c.text(p,line,textSize,Paper);
+    if (!rest.empty()) c.text(p+V2{0,21},rest,textSize,Paper);
+    p.y+=53;
+    c.text(p,"Vehicle",17,Silver);
+    c.text(p+V2{width,0},model,fit(model,18,width-100,Bold),Paper,Align::Right,1,Bold);
+    p.y+=31;
+    const auto level=race.solo() ? std::string_view("Time trial") : Race::levels[race.skill];
+    selector(c,game,p,{width,48},1,chase ? "Target skill" : "Rival skill",level,
+             race.skill==race.lowest(),race.skill+1==int(Race::levels.size()),race.solo() ? 0 : 6);
+    if (!race.solo()) wins(c,p+V2{.68f*width,37},game.records.beaten(course),race.skill,game.selection==1);
+    p.y+=59;
+    const int start=race.startRow(),settings=race.settingsRow();
+    actionButton(c,game,p,width*.57f-5,start,Action::StartRace,chase ? "Start chase" : "Start race",
+                 game.selection==start ? game.key(Action::Confirm) : "");
+    actionButton(c,game,p+V2{width*.57f+5,0},width*.43f-5,settings,Action::Settings,"Settings",
+                 game.selection==settings ? game.key(Action::Confirm) : "");
 }
 
 void pausePanel(Canvas& c,const Game& game,const Course* course) {
@@ -865,16 +934,16 @@ void pausePanel(Canvas& c,const Game& game,const Course* course) {
     c.glass(origin,size,23,.78f);
     V2 p=origin+V2{28,28};
     c.title=race.friends ? (tag ? "Chase" : "Race") : tag ? "Chase paused" : "Race paused";
-    heading(c,p,width,c.title,tag ? spec(race.choice).name : std::string_view(course->name));
+    heading(c,p,width,c.title,course ? course->name : spec(race.choice).name);
     p.y+=86;
     if (tag) {
-        statRow(c,p,width,32,{{"Your role",std::string(role(race))},
+        statRow(c,p,width,32,{{race.craft ? "Objective" : "Your role",race.craft ? game.pilot.active ? "Shoot down" : "Tag" : std::string(role(race))},
             race.endless() && race.mode==Race::Mode::Escape ? Stat{"Time",raceTime(race.lasted())} : Stat{"Time left",raceTime(std::max(0.f,race.limit()-race.clock()))}});
     } else {
         const int lap=std::min(course->laps,int(race.player.splits.size())+1);
         std::vector<Stat> stats{{"Position",std::to_string(race.place)+" / "+std::to_string(race.field()),Yellow}};
         if (course->laps>1) stats.push_back({"Lap",std::to_string(lap)+" / "+std::to_string(course->laps)});
-        stats.push_back({"Race time",raceTime(race.time())});
+        stats.push_back({"Race time",raceTime(std::max(0.f,race.time()))});
         statRow(c,p,width,32,stats);
     }
     p.y+=76;
@@ -945,7 +1014,8 @@ void finishers(Canvas& c,const Game& game,V2 p,float height) {
         const bool you=id==Board::Player;
         const bool friendly=!you && race.rivals[id].driver==Race::Rival::Driver::Friend;
         const auto& progress=you ? race.player : race.rivals[id].progress;
-        const std::string name=friendly ? game.room.name(game.room.seat(id)) : you && race.event ? "You" :
+        const std::string name=race.craft ? (you ? "You" : "Rival "+std::to_string(id+1)) :
+            friendly ? game.room.name(game.room.seat(id)) : you && race.event ? "You" :
             std::string(spec(you ? race.choice : race.rivals[id].car.model).name);
         const RGB color=you ? Ink : friendly ? Room::colors[game.room.seat(id)] : Paper;
         const auto face=you ? Bold : Typeface::Label;
@@ -955,9 +1025,14 @@ void finishers(Canvas& c,const Game& game,V2 p,float height) {
         const float base=.5f*height;
         c.text(p+V2{28,i*height+base-10},std::to_string(i+1),18,you ? Ink : Silver,Align::Right,strength(id),Display);
         c.text(at+V2{46,base-10},name,fit(name,18,PanelWidth-150,face),color,Align::Left,alpha,face);
+        const V2 score=at+V2{PanelWidth-14,base-10};
         if (progress.finish>0)
-            c.text(at+V2{PanelWidth-14,base-10},you ? raceTime(progress.finish) : raceSplit(progress.finish-race.player.finish),18,color,Align::Right,
+            c.text(score,you ? raceTime(progress.finish) : raceSplit(progress.finish-race.player.finish),18,color,Align::Right,
                    board.home[id]*board.clear[id],Display);
+        else if (race.craft) {
+            const float left=race.craft->length()*race.craft->laps-progress.distance;
+            c.text(score,distanceLabel(left)+" left",17,color,Align::Right,alpha,face);
+        }
     }
 }
 
@@ -967,7 +1042,7 @@ void results(Canvas& c,const Game& game) {
     constexpr float rowHeight=28, button=58;
     const auto rows=race.resultRows();
     // The way on and the way out share the last line.
-    const bool split=!tag;
+    const bool split=!tag || race.craft;
     const float buttons=button*float(rows.size()-split)-10;
     const float table=tag || alone ? 0.f : race.field()*rowHeight+18;
     const float finish=race.player.finish;
@@ -1017,7 +1092,7 @@ void results(Canvas& c,const Game& game) {
     p.y+=table;
     for (int i=0;i<int(rows.size());++i) {
         const std::string name=rows[i]==Action::RestartRace ? (game.shared() ? "Restart for everyone" : "Restart") :
-            rows[i]==Action::NextLevel ? "Move up to "+std::string(Race::levels[race.skill+1]) : rows[i]==Action::NextRace ? "Next race" : "Exit";
+            rows[i]==Action::NextLevel ? "Move up to "+std::string(Race::levels[race.skill+1]) : rows[i]==Action::NextRace ? tag ? "Next chase" : "Next race" : "Exit";
         const bool exit=split && rows[i]==Action::ExitRace, half=exit || rows[i]==Action::NextRace;
         const float left=.54f*PanelWidth;
         actionButton(c,game,p+V2{exit ? left+5 : 0.f,0},!half ? PanelWidth : exit ? PanelWidth-left-5 : left-5,i,rows[i],name,
@@ -1375,8 +1450,9 @@ void raceMenu(Canvas& c,const Game& game) {
     if (game.awaiting()) return waiting(c,game);
     if (game.joining()) return joining(c,game);
     const Race& race=game.race;
-    const Course* course=nullptr;
-    if (!race.tag()) {
+    if (race.craft && !race.active) return craftBriefing(c,game);
+    const Course* course=race.craft;
+    if (!course && !race.tag()) {
         if (!game.city || race.course<0 || race.course>=int(game.city->courses.size())) return;
         course=&game.city->courses[race.course];
     }

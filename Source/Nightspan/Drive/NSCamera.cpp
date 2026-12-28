@@ -1389,7 +1389,7 @@ void followRotorcraft(Rig& rig, const Airfield::Flight& plane, const City& city,
 
     // Keep the rotors below the sight. Rise a little on descent to see
     // the landing pad, allowing the tail more room on steep orbits.
-    const float descent = smooth(0, size.rotate, -plane.velocity.z);
+    const float descent = smooth(0, .72f * skyport::climbSpeed(plane.craft), -plane.velocity.z);
     // Rise above a sprinting drone's rotor plane so it never goes edge-on.
     const float dive = drone ? smooth(0.f,radians(28),-rig.lag.y) * rig.height : 0.f;
     const float gaze = (pitch-radians(7)*dive) * std::cos(pan) + tilt - radians(2.f + 4.f * rig.height + 5.f * descent);

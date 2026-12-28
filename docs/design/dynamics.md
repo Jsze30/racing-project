@@ -96,12 +96,16 @@ Between 10 and 30 m/s, reduce the rear tires' peak slip angle and increase yaw d
 Give cars up to 42° of steering lock for parking and 34° at speed.
 Set the turn radius from speed, tire grip and road bank, then steer the inside front wheel more than the outside one.
 Full lock asks for 1.18 times the grip up to 14 m/s, rising to 1.6 times at 42 m/s, so the driver has to choose the turn.
-A key goes to 80% of the limit at once and then winds on, reaching the limit after about 0.5 s and full lock after about 1.2 s at 45 m/s.
+A key starts with a small correction and winds the front tires toward their peak, then beyond it if held.
 
-Past the grip the front tires only scrub, and from 16 to 40 m/s the rear loses side grip too, more with rear weight, rear drive and gas.
-Fade the yaw damping, the drive reserve and the help of the wheels turning into the slide by themselves while the driver keeps asking for more.
-Hands off, a small slide still settles alone, but at speed one past about 25° keeps going round unless the driver steers against it.
-Below 16 m/s the car only runs a little wide.
+[Understeer](https://www.toyota.com.au/gazoo-racing/journal/track-sessions-understeer) lets a car run wider as front slip grows past the peak.
+As speed rises, translate excess steering into slip at the front contact patches.
+The combined tire force curve loses lateral authority as the slip increases.
+Between 19 and 42 m/s, progressively reserve rear cornering force by comparing the loaded axles and their lever arms.
+Apply the limit only near peak front slip, with up to 28% reduction under unfavorable load transfer.
+Releasing some steering restores grip immediately as the tires roll back toward their peak.
+The handbrake and its release still allow the rear axle to slide and recover.
+Only motorcycle overlean builds a timed loss of rear grip.
 
 Multiply available wheel torque by front share for the front axle and its complement for the rear, splitting each axle equally between its driven wheels before assist corrections.
 Split service demand `1.2 mg × brake` by measured front and rear normal loads, then by wheel load within each axle, skipping unloaded wheels.

@@ -55,6 +55,13 @@ class Track {
         }
     }
 
+    void filter(UAudioComponent* output, float lowPass) {
+        if (std::abs(lowPass - cutoff) <= 1.f) return;
+        output->SetLowPassFilterEnabled(lowPass < 18000.f);
+        output->SetLowPassFilterFrequency(lowPass);
+        cutoff = lowPass;
+    }
+
 public:
     ~Track() {
         if (auto* output = component.Get()) {
@@ -164,11 +171,7 @@ public:
         pitch = output->IsPlaying() && !suspended ? damp(pitch, rate, 50.f, dt) : rate;
         output->SetPitchMultiplier(pitch);
         output->SetVolumeMultiplier(level * MixGain);
-        if (std::abs(lowPass - cutoff) > 1.f) {
-            output->SetLowPassFilterEnabled(lowPass < 18000.f);
-            output->SetLowPassFilterFrequency(lowPass);
-            cutoff = lowPass;
-        }
+        filter(output, lowPass);
         if (suspended) output->SetPaused(false);
         suspended = false;
         if (!output->IsPlaying()) output->Play();
@@ -194,7 +197,7 @@ public:
         loop(gain, pitch, master, dt, cutoff);
     }
 
-    void hit(float strength, float level, float tune = 1.f) {
+    void hit(float strength, float level, float tune = 1.f, float lowPass = 18000.f) {
         auto* output = component.Get();
         if (!output) return;
         // A new queue keeps the tail of an earlier collision out of this hit.
@@ -204,6 +207,7 @@ public:
         const float rate = lerp(1.12f, .88f, strength) * tune;
         output->SetPitchMultiplier(rate);
         output->SetVolumeMultiplier(level * loudness * std::sqrt(strength) * MixGain);
+        filter(output, lowPass);
         output->Play();
         output->StopDelayed(wave->Duration / rate);
     }
@@ -251,10 +255,14 @@ class DriveAudio final : public Audio {
     Track roar, thunder;
     Track blades, motors, opposing, distantRotor, distantDrive;
     int rotorSeat = -1;
-    std::array<Track, 3> shots; // Each report rings into the next two rounds.
-    Track hitMarker;
-    std::uint32_t lastShot = 0;
-    float lastHit = 0.f;
+    // At ten rounds a second the longest cannon report needs four voices.
+    std::array<std::array<Track, 4>, skyport::KindNames.size() / skyport::ClassesPerFamily> shots;
+    std::array<Track, 4> incoming;
+    std::array<std::uint32_t, Race::Field - 1> remoteShots{};
+    std::size_t nextIncoming = 0;
+    Track hitMarker, disableMarker;
+    std::uint32_t lastShot = 0, lastHit = 0;
+    double shotTime = -1, incomingTime = -1;
     Track turbine, fanOne, fanTwo, slipstream, runway, touchdown, planeCrash, airscrew, barrier, howl, buffet, wheelsDown;
     Track signature; // Exhaust, burner, buzz-saw or drive, whichever tells the plane's engine from others.
     skyport::Craft voiced = skyport::Craft::Manta; // The plane these two are made for.
@@ -698,7 +706,7 @@ class DriveAudio final : public Audio {
         }
         const Race& event = game.race;
         for (int i = 0; i < int(event.opponents()); ++i) {
-            if (!event.rivals[i].here) continue;
+            if (!event.rivals[i].here || event.rivals[i].out()!=Mode::Road) continue;
             const Vehicle& car = event.rivals[i].car;
             if (!car.damage.exploded()) consider({-1 - i, car.p, car.velocity, car.yaw, car.pitch, 0.f, 0.f, &car}, 140.f, .25f);
             brush(car.p, car.velocity, spec(car.model).length, spec(car.model).width);
@@ -790,8 +798,9 @@ class DriveAudio final : public Audio {
         const auto& p = pilot.plane;
         const auto& type = skyport::airframe(p.craft);
         const float bank = sat(std::hypot(p.pitch, p.roll));
-        const float climb = clamp(p.velocity.z / type.rotate, -1.f, 1.f);
-        const float lift = pilot.grounded ? 0.f : .38f + .21f * climb + .16f * bank;
+        const float climb = clamp(p.velocity.z / skyport::climbSpeed(p.craft), -1.f, 1.f);
+        // A drone coasts through the inverted half of a flip before catching itself.
+        const float lift = pilot.grounded ? 0.f : (.38f + .21f * climb + .16f * bank) * sat(2.f * p.frame().z.z);
         return sat(std::max(lift, p.power) + .13f * sat(p.speed / type.top) + .15f * smooth(1.f, 3.f, pilot.load));
     }
 
@@ -804,29 +813,36 @@ class DriveAudio final : public Audio {
         const float pace = sat(p.speed / type.top);
         // The previous pose is also available on a friend's aircraft, where the
         // pilot's control rates aren't sent over the network.
-        const float swing = sat(std::hypot((p.roll - pilot.last.roll) / radians(type.rollRate),
-                                           (p.pitch - pilot.last.pitch) / radians(type.pitchRate)) / FixedDt);
-        const float yaw = sat(std::abs(wrapAngle(p.yaw - pilot.last.yaw)) / FixedDt);
-        const float work = sat(shaft + .20f * swing + .12f * yaw);
+        const float roll = clamp(wrapAngle(p.roll - pilot.last.roll) / (FixedDt * radians(type.rollRate)), -1.f, 1.f);
+        const float pitch = clamp(wrapAngle(p.pitch - pilot.last.pitch) / (FixedDt * radians(type.pitchRate)), -1.f, 1.f);
+        const float turn = clamp(wrapAngle(p.yaw - pilot.last.yaw) / (2.f * FixedDt), -1.f, 1.f);
+        const float swing = sat(std::hypot(roll, pitch));
+        const V3 stick = pilot.grounded ? V3{} : pilot.stick;
+        const float cyclic = sat(len(stick.xy()));
+        const float work = sat(shaft + .16f * swing + .12f * std::abs(turn) + .11f * cyclic);
         if (skyport::drone(p.craft)) {
-            // Opposite pairs surge and unload as the controller twists or tips the drone.
-            const float tune = lerp(1.25f, .71f, sat((size - .7f) / 1.75f));
-            const float rate = tune * (.69f + .65f * shaft + .09f * pace) * doppler;
-            const float split = .009f + .077f * swing + .056f * yaw + .018f * sat(std::abs(p.roll));
-            const float buzz = gain * (.064f + .18f * work);
-            const float filter = std::min(cutoff, 2100.f + 3900.f * work);
-            rotor.loop(buzz, clamp(rate * (1.f + split), .5f, 1.98f), master, dt, filter);
-            drive.loop(.84f * buzz, clamp(rate * (1.f - split), .5f, 1.98f), master, dt, filter);
+            // Stick leads the change in attitude. On a reversal the two pairs
+            // cross in pitch as the motors on the other side take the load.
+            const float tune = lerp(1.22f, .71f, sat((size - .7f) / 1.75f));
+            const float rate = tune * (.64f + .70f * shaft + .055f * pace + .052f * cyclic + .04f * swing) * doppler;
+            const float command = .061f * stick.x + .052f * stick.y + .052f * stick.z;
+            const float split = .01f + clamp(command + .085f * roll + .074f * pitch + .07f * turn, -.16f, .16f);
+            const float buzz = gain * (.058f + .18f * work);
+            const float filter = std::min(cutoff, 1350.f + 6300.f * work * work);
+            rotor.loop(buzz * (1.f + split), clamp(rate * (1.f + split), .5f, 1.98f), master, dt, filter);
+            drive.loop(.91f * buzz * (1.f - split), clamp(rate * (1.f - split), .5f, 1.98f), master, dt, filter);
         } else {
             // The governor holds blade speed. Collective, forward flight and
             // descending through the wake change the bite more than the pitch.
             const float mass = sat((size - 3.4f) / 12.f);
-            const float descent = smooth(.04f, .56f, -p.velocity.z / type.rotate);
-            const float bite = sat(.62f * work + .32f * pace + .36f * descent + .15f * swing);
+            const float descent = smooth(.04f, .56f, -p.velocity.z / skyport::climbSpeed(p.craft));
+            const float wake = descent * (1.f - .54f * pace) + .42f * smooth(1.1f, 2.6f, pilot.load);
+            const float bite = sat(.42f * work + .23f * pace + .57f * wake + .25f * swing + .16f * cyclic);
             const float rate = propSpeed(p.craft, .73f + .27f * smooth(0.f, .78f, shaft)) / (4.f * Tau);
-            rotor.loop(gain * (.19f + .27f * bite + .045f * mass), rate * doppler, master, dt,
-                       std::min(cutoff, 1450.f + 5700.f * bite));
-            drive.loop(gain * (.094f + .14f * work), (.84f + .32f * shaft - .19f * mass) * doppler, master, dt, cutoff);
+            rotor.loop(gain * (.21f + .26f * bite + .042f * mass), rate * doppler, master, dt,
+                       std::min(cutoff, 890.f + 6900.f * bite * bite));
+            const float turbineRate = .81f + .35f * shaft + .055f * std::abs(turn) + .036f * cyclic - .19f * mass;
+            drive.loop(gain * (.094f + .14f * work), turbineRate * doppler, master, dt, cutoff);
         }
     }
 
@@ -868,6 +884,7 @@ class DriveAudio final : public Audio {
     void updateAircraft(const Game& game, float dt, float outside, float cutoff) {
         const V3 listener = game.camera().p;
         const V3 velocity = flying ? game.pilot.plane.velocity : game.player.velocity;
+        gunfire(game, listener);
         friendRotors(game, listener, velocity, dt, outside, cutoff);
         const auto level = [&](const Airfield::Flight& flight) {
             if (skyport::rotorcraft(flight.craft) || flight.damage >= 1.f) return 0.f;
@@ -1036,19 +1053,61 @@ class DriveAudio final : public Audio {
         voiced = craft;
     }
 
-    void gunfire(const Game& game) {
-        // The simulation counts the rounds. A held trigger and a lingering flash
-        // must never start a second report for the same round.
+    Track& report(const Airfield::Flight& plane, const Gun& gun) {
+        auto& bank = shots[std::size_t(skyport::family(plane.craft))];
+        return bank[gun.serial % bank.size()];
+    }
+
+    void gunfire(const Game& game, V3 listener) {
+        // Consume both counters even while silent. A missed round can still
+        // have the previous hit on the sight, and a fresh hit can reset its timer.
         const auto& gun = game.gun;
         const bool fired = std::exchange(lastShot, gun.serial) != gun.serial;
-        const bool hit = std::exchange(lastHit, gun.hit) < gun.hit;
-        if (!flying || paused || !gun.serial || Track::loudness == 0.f) return;
-        if (fired) {
-            const float tune = skyport::drone(game.pilot.plane.craft) ? 1.12f : 1.f;
-            shots[gun.serial % shots.size()].hit(.78f, .49f * master * (1.f - .27f * cabin),
-                                               tune * FMath::FRandRange(.966f, 1.034f));
+        const bool hit = std::exchange(lastHit, gun.hitSerial) != gun.hitSerial;
+        const bool live = !paused && Track::loudness > 0.f;
+        if (live && flying && fired && gun.serial) {
+            const auto& plane = game.pilot.plane;
+            const auto& type = skyport::airframe(plane.craft);
+            const float reach = 32.f + type.nose + type.tail;
+            const float distance = len(gun.muzzle - listener);
+            const float gain = master * (1.f - .21f * cabin) * reach / std::max(reach, distance);
+            const bool opening = game.seconds - shotTime > 1.7 * Gun::Interval;
+            // A little more weight on the first round. Leave room for the tails
+            // as the action speeds up and the reports overlap.
+            const float tune = FMath::FRandRange(.966f, 1.034f) * (opening ? .98f : 1.035f);
+            const float air = lerp(18000.f, 1200.f, smooth(reach, 440.f, distance));
+            report(plane, gun).hit(.86f, gain * (opening ? .555f : .49f), tune, std::min(air, lerp(18000.f, 5400.f, cabin)));
+            shotTime = game.seconds;
         }
-        if (hit) hitMarker.hit(gun.disabled ? 1.f : .5f, .24f * master, gun.disabled ? .86f : 1.f);
+        if (live && flying && hit && gun.hitSerial) {
+            const float far = smooth(30.f, Gun::Range, len(gun.contact - listener));
+            const float gain = master * (1.f - .22f * far);
+            if (gun.disabled) disableMarker.hit(.5f, .40f * gain);
+            else hitMarker.hit(.5f, .31f * gain, FMath::FRandRange(.965f, 1.045f));
+        }
+
+        // Only the nearest new report in a volley. Friends use the same banks
+        // through spatial voices, with the crack falling away before the body.
+        const Race::Rival* nearest = nullptr;
+        float distance = Gun::Range;
+        for (std::size_t i = 0; i < game.race.rivals.size(); ++i) {
+            const auto& rival = game.race.rivals[i];
+            if (std::exchange(remoteShots[i], rival.gun.serial) == rival.gun.serial || !live ||
+                !rival.gun.serial || rival.out() != Mode::Plane || rival.gun.flash <= 0.f) continue;
+            const float range = len(rival.gun.muzzle - listener);
+            if (range < distance) {
+                distance = range;
+                nearest = &rival;
+            }
+        }
+        if (!nearest || game.seconds - incomingTime < .065) return;
+        incomingTime = game.seconds;
+        const float far = smooth(25.f, 720.f, distance);
+        const float gain = master * (1.f - .46f * cabin) * (64.f / std::max(64.f, distance)) * smooth(Gun::Range, 800.f, distance);
+        Track& voice = incoming[nextIncoming++ % incoming.size()];
+        voice.source(report(nearest->pilot.plane, nearest->gun).samples(), 0);
+        voice.place(nearest->gun.muzzle, 0, 0);
+        voice.hit(.68f, .34f * gain, 1.f - .12f * far, lerp(11500.f, 760.f, std::sqrt(far)) * (1.f - .53f * cabin));
     }
 
     void updatePilot(const Game& game, float dt, float outside, float cutoff, bool changed) {
@@ -1137,7 +1196,8 @@ class DriveAudio final : public Audio {
         const float live = impact ? 0.f : 1.f;
         // Make room for the crack of each round, leaving the wind audible as
         // the aircraft falls with a disabled engine.
-        const float running = disabled ? 0.f : live * (1.f - .16f * smooth(0.f, .075f, game.gun.cooldown));
+        const float firing = smooth(.29f, Gun::Interval, float(game.seconds - shotTime));
+        const float running = disabled ? 0.f : live * (1.f - .27f * firing);
         const float filter = lerp(18000.f, 2300.f, cabin);
         if (rotor) {
             for (Track* track : {&fanTwo, &nitro, &inverter, &howl, &buffet, &runway}) track->release(master, dt);
@@ -1284,8 +1344,16 @@ public:
         opposing.bind(owner, motors.samples(), false, BytesPerSecond / 5);
         distantRotor.bind(owner, blades.samples(), true, BytesPerSecond / 3);
         distantDrive.bind(owner, turbine.samples(), true, BytesPerSecond);
-        for (std::uint32_t i = 0; i < shots.size(); ++i) shots[i].make(owner, synth::gunshot(0x5d9c3u + i));
-        hitMarker.make(owner, synth::hitMarker());
+        for (std::size_t family = 0; family < shots.size(); ++family) {
+            auto& bank = shots[family];
+            for (std::size_t i = 0; i < bank.size(); ++i) {
+                const auto seed = 0x5d9c3u + 7919u * std::uint32_t(family * bank.size() + i);
+                bank[i].make(owner, synth::gunshot(skyport::Family(family), seed));
+            }
+        }
+        for (Track& voice : incoming) voice.bind(owner, shots.front().front().samples(), true, 0);
+        hitMarker.make(owner, synth::hitMarker(false));
+        disableMarker.make(owner, synth::hitMarker(true));
         slipstream.make(owner, synth::slipstream());
         runway.bind(owner, slipstream.samples(), false, BytesPerSecond * 2);
         for (Track* track : {&airscrew, &signature}) track->bind(owner, slipstream.samples(), false, 0);
@@ -1351,8 +1419,11 @@ public:
                                  &ahead,&behind,&finalLap,&launch,&triumph,&touchdown,&planeCrash,&barrier,&wheelsDown})
                 track->silenceHit();
             for (Track& voice : others) voice.silenceHit();
-            for (Track& shot : shots) shot.silenceHit();
+            for (auto& bank : shots) for (Track& shot : bank) shot.silenceHit();
+            for (Track& voice : incoming) voice.silenceHit();
             hitMarker.silenceHit();
+            disableMarker.silenceHit();
+            shotTime = incomingTime = -1;
             shifting = false;
             moving = false;
             suspensionDelay = 0.f;
@@ -1396,7 +1467,6 @@ public:
         cabin = approach(cabin, enclosed ? 1.f : 0.f, dt / .18f);
         const float outside = 1.f - .5f * cabin;
         const float cutoff = lerp(18000.f, 4000.f, cabin);
-        gunfire(game);
         if (!flying) updateTraffic(game, dt, outside * duck, cutoff, changed);
         updateAircraft(game, dt, flying ? .55f * outside : outside, cutoff);
         updateDoors(game, dt, outside, cutoff);

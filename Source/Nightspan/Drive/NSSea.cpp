@@ -196,8 +196,11 @@ void Sea::center(V2 p) {
     const SeaChart& chart=seaChart();
     for (auto* field : {&patch.z,&patch.rise,&patch.foam,&patch.press,&patch.open}) {
         spare.assign(size*size,0.f);
-        if (!apart) for (int j=std::max(0,-dy);j<std::min(size,size-dy);++j) {
-            const int from=std::max(0,-dx),to=std::min(size,size-dx);
+        // The solver never updates the outer ring. Carrying a hull's pressure onto
+        // that ring would add it to the same wave every step until the patch moves.
+        const int edge=field==&patch.open ? 0 : 1;
+        if (!apart) for (int j=std::max(edge,-dy);j<std::min(size-edge,size-dy);++j) {
+            const int from=std::max(edge,-dx),to=std::min(size-edge,size-dx);
             std::copy_n(field->begin()+(j+dy)*size+from+dx,to-from,spare.begin()+j*size+from);
         }
         field->swap(spare);
@@ -306,7 +309,7 @@ void Sea::stir(const Boat& boat,float dt) {
             patch.busy[std::size_t(j)]=true;
             const V2 d=p-middle;
             const float x=dot(d,ahead)/halfLength,y=dot(d,side)/halfWidth,r=x*x+y*y;
-            if (r<4) patch.press[n]=std::max(patch.press[n],weight*std::exp(-1.6f*r)); 
+            if (r<4) patch.press[n]=std::max(patch.press[n],weight*std::exp(-1.6f*r));
             const V2 b=p-screw;
             const float u=dot(b,ahead),v=dot(b,side)/spread;
             const float boil=wash*sat(1-v*v)*smooth(1.2f+pace*dt,0,std::abs(u));

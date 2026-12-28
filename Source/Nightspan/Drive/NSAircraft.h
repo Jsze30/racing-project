@@ -162,6 +162,8 @@ struct Airfield {
         Flight plane{},last{};
         bool active=false,grounded=true,stall=false,bankLimited=false;
         float throttle=0,bankRate=0,pitchRate=0,yawRate=0;
+        float nitro=1,boost=0;
+        bool spent=false;
         float brake=0,load=1,outside=0,impact=0; // Load is what the crew, the wing and the instruments feel, in g.
         float lift=1;  // What turns the flight path, in g. A game's tight loop at speed asks for far more than a load limit.
         V3 stick{};    // Roll, pitch and yaw as far as the hand has moved them.
@@ -180,6 +182,9 @@ struct Airfield {
         bool sinking(const City& city) const; // Went into open water, and into nothing else.
         bool beyond() const {return len2(plane.p.xy()-Center)>Radius*Radius || plane.p.z>Ceiling;}
         Flight shown(float f) const; // This far from the last step to the newest.
+        V2 stuntAxis{}; // Signed roll or pitch for a single drone rotation.
+        float stuntTime=0; // Fraction completed, zero in level flight.
+        bool stuntLatched=false; // Release the modifier or centre the cyclic for another.
     };
     static Flight atStand(const skyport::Stand& stand);
     std::vector<Flight> flights,parked; // Scheduled traffic and the aircraft that stay at their gates.

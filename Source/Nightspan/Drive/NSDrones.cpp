@@ -12,15 +12,26 @@ constexpr V3 Forward{1,0,0},Across{0,1,0};
 constexpr float Sides[]{-1,1};
 
 // The eye is the outer face of the lens. Tip lights live on fixed motor bells or duct lips.
-constexpr float lensRadius(Kind kind) {
+constexpr float lensRadius(Craft craft) {
+    if (craft==Craft::Avata2 || craft==Craft::Mavic3Pro) return .066f;
+    if (craft==Craft::Inspire3 || craft==Craft::FlyCart30) return .054f;
+    if (craft==Craft::DJIFPV) return .073f;
+    const Kind kind=skyport::airframe(craft).kind;
     return kind==Kind::Hauler ? .091f : kind==Kind::Scout ? .103f : .048f;
 }
+// Drone IDs straddle the helicopters. Keep fittings dense and independent of the wire order.
+constexpr auto DroneSlots=[] {
+    std::array<int,std::size_t(Craft::Count)> slots{};
+    int next=0;
+    for (Craft craft : skyport::Fleet) if (skyport::drone(craft)) slots[std::size_t(craft)]=next++;
+    return slots;
+}();
 constexpr auto Drones=[] {
     std::array<Fittings,skyport::familySize(skyport::Family::Drone)> fleet{};
     const auto fit=[&](Craft craft,V3 eye,V3 tip,V3 tail,RGB paint,std::array<RGB,4> coats) {
-        auto& f=fleet[int(craft)-int(Craft::Redshift)];
+        auto& f=fleet[DroneSlots[std::size_t(craft)]];
         f.eye=eye;
-        const float r=lensRadius(skyport::airframe(craft).kind);
+        const float r=lensRadius(craft);
         f.lamp=eye+V3{-.53f,0,-1.30f}*r;
         f.muzzle=eye+V3{.25f,1.48f,-.28f}*r;
         f.tip=tip;
@@ -53,11 +64,17 @@ constexpr auto Drones=[] {
     fit(Craft::Cistern,{1.33f,0,1.03f},{.55f,1.76f,1.12f},{-1.29f,0,1.06f},0x29a78d,{0x222d38,0xf0e6da,0xab203e,0xebb024});
     fit(Craft::Boxcar,{1.48f,0,1.01f},{0,1.2f,1.06f},{-1.46f,0,1.01f},0x356cb0,{0x30313c,0xe2e6da,0xc33e24,0xb4c843});
     fit(Craft::Mammoth,{1.18f,0,1.32f},{.745f,1.91f,1.40f},{-1.13f,0,1.33f},0xe48c27,{0x22323c,0xc3cec8,0x932c34,0x3d9388});
+    fit(Craft::Avata2,{.646f,0,.318f},{.332f,.761f,.17f},{-.607f,0,.306f},0x646c71,{0x19243a,0xe5e5df,0xa52832,0x48bab4});
+    fit(Craft::Mavic3Pro,{.497f,0,.152f},{.574f,.717f,.158f},{-.499f,0,.265f},0x929798,{0x20252d,0xe7e4da,0x2f6176,0xd3a454});
+    fit(Craft::Inspire3,{.824f,0,.819f},{.812f,.956f,.483f},{-.819f,0,.798f},0x555c61,{0x192734,0xf2efe8,0x902731,0x508574});
+    fit(Craft::DJIFPV,{.486f,0,.378f},{.496f,.64f,.242f},{-.50f,0,.363f},0x515b62,{0x282336,0xedf1e9,0xe03627,0xb8e347});
+    fit(Craft::Mark5,{.367f,0,.17f},{.377f,.519f,.071f},{-.332f,0,.143f},0xff7020,{0x5925a0,0xf0eee6,0xe52765,0x27d599});
+    fit(Craft::FlyCart30,{.523f,0,.671f},{.713f,.992f,.623f},{-.544f,0,.662f},0x4f585d,{0x233041,0xe4e3d7,0xc84227,0xebb226});
     return fleet;
 }();
 
 // Separate laminations wrap the two faces of a swept and twisted blade. Mirror the pitch with the direction of travel.
-void blades(Geo g,float radius,float turn,int count,Mat tips,int detail) {
+void blades(Geo g,float radius,float turn,int count,Mat surface,Mat tips,int detail) {
     const int strips=detail==0 ? 7 : detail==1 ? 4 : 2;
     for (int i=0;i<count;++i) {
         Geo blade=g.local(V3{},Tau*i/count+turn*.37f);
@@ -71,7 +88,7 @@ void blades(Geo g,float radius,float turn,int count,Mat tips,int detail) {
         const auto band=[&](float lo,float hi,int n,Mat mat) {
             for (float side : Sides) skin(blade,mat,n,strips,[&](float u,float v){return foil(lerp(lo,hi,u),v,side);},side*turn<0);
         };
-        band(0,.83f,detail==0 ? 7 : detail==1 ? 4 : 2,Carbon);
+        band(0,.83f,detail==0 ? 7 : detail==1 ? 4 : 2,surface);
         band(.83f,1,detail==0 ? 3 : 1,tips);
         if (!detail) wingtip(blade,foil,1,Across*(.006f*radius),strips,tips);
     }
@@ -101,7 +118,8 @@ void shroud(Geo g,float radius,Mat shell,Mat trim,int detail) {
     }
 }
 
-void motor(Aircraft& out,V3 hub,float radius,float turn,int count,Mat paint,Mat trim,int detail,bool duct,bool inverted) {
+void motor(Aircraft& out,V3 hub,float radius,float turn,int count,Mat paint,Mat trim,int detail,bool duct,bool inverted,
+           const Mat* bladePaint=nullptr) {
     const float r=duct ? .82f*radius : radius;
     const V3 shaft=Up*(inverted ? -r : r);
     const int n=detail==0 ? 18 : detail==1 ? 10 : 6;
@@ -125,7 +143,8 @@ void motor(Aircraft& out,V3 hub,float radius,float turn,int count,Mat paint,Mat 
     prop.blades=count;
     prop.tip=trim.color;
     prop.phase=turn*.37f;
-    blades({prop.mesh},r,turn,count,trim,detail);
+    if (bladePaint) prop.blade=bladePaint->color;
+    blades({prop.mesh},r,turn,count,bladePaint ? *bladePaint : Carbon,trim,detail);
 }
 
 // A removable upper cowl with a separate lower tray. The waist can sit far forward on a camera pod
@@ -251,8 +270,7 @@ void cameraPod(Geo g,V3 eye,float r,Mat paint,int detail) {
     g.ellipsoid(p(.012f)+V3{0,-.19f,.21f}*r,V3{.03f,.10f,.06f}*r,lit(0x60e4fe,.84f),8,4);
 }
 
-void opticsAndLights(Geo g,const Fittings& fit,float r,Mat paint,Mat trim,int detail) {
-    cameraPod(g,fit.eye,r,paint,detail);
+void armamentAndLights(Geo g,const Fittings& fit,float r,Mat paint,Mat trim,int detail) {
     const int n=detail ? 6 : 12;
     for (float s : Sides) {
         // Two short barrels tucked into the cheeks of the camera mount.
@@ -278,22 +296,97 @@ void opticsAndLights(Geo g,const Fittings& fit,float r,Mat paint,Mat trim,int de
     if (!detail) for (float s : Sides)
         g.box(fit.tail+Across*(.87f*s*r),{.28f*r,.14f*r,.62f*r},trim);
 }
+
+// A moulded spine. Station heights are absolute so the bottom can sweep up around a camera
+// even when the battery needs a broad, level deck. All four paint breaks follow the skin.
+void spine(Geo g,std::initializer_list<V2> widths,std::initializer_list<V2> crowns,std::initializer_list<V2> keels,
+           float square,Mat paint,Mat trim,int finish,int detail) {
+    const float aft=widths.begin()->x,fore=(widths.end()-1)->x;
+    const auto ring=[&](float x) {
+        const float top=section(x,crowns),low=section(x,keels);
+        return Ring{section(x,widths),top,lerp(low,top,.45f),low,square};
+    };
+    const auto body=loft(ring);
+    const int steps=detail==0 ? 22 : detail==1 ? 12 : 7;
+    for (float s : Sides) {
+        const auto point=[&](float u,float v) {
+            V3 p=body(lerp(aft,fore,u),v);
+            p.y*=s;
+            return p;
+        };
+        const float stripe=finish==3 ? .30f : .39f;
+        const float cuts[]{0,.115f,stripe,.435f,.61f,1};
+        const Mat panels[]{finish==1 ? trim : paint,finish==4 && s<0 ? Carbon : paint,
+                           finish==0 ? Titanium : trim,finish==2 ? Carbon : paint,Carbon};
+        for (int j=0;j<5;++j) {
+            const float a=cuts[j],b=cuts[j+1];
+            const int n=std::max(1,int(std::ceil((b-a)*steps)));
+            const auto panel=[&](float u,float v){return point(u,lerp(a,b,v));};
+            skin(g,panels[j],steps,n,panel,s<0);
+            for (float u : {0.f,1.f}) {
+                const float x=lerp(aft,fore,u);
+                const V3 center{x,0,ring(x).mid};
+                for (int i=0;i<n;++i) {
+                    V3 p=panel(u,float(i)/n),q=panel(u,float(i+1)/n);
+                    if ((u>0)==(s>0)) std::swap(p,q);
+                    g.tri(center,p,q,Carbon);
+                }
+            }
+        }
+        if (detail) continue;
+        seam(g,point,s<0,{.49f,0},{.49f,.58f},.006f,Seal,.0025f);
+        seam(g,point,s<0,{.82f,0},{.82f,.61f},.005f,Seal,.0025f);
+        rivets(g,point,s<0,{.52f,.52f},{.80f,.52f},4,.007f,Alloy,.002f);
+        for (int i=0;i<6;++i) {
+            const float u=.17f+.032f*i;
+            overlay(g,Seal,point,s<0,{u,.18f},{u+.015f,.29f},1,4,.003f);
+        }
+    }
+}
+
+// The black hex socket is smaller than its countersunk washer.
+void screw(Geo g,V3 base,V3 normal,float r,int detail) {
+    const V3 stem=normal*r;
+    if (detail==2) {
+        const V3 x=Forward*r,y=cross(stem,Forward),cap=base+stem*.28f;
+        g.quad(cap+x,cap+y,cap-x,cap-y,Alloy);
+        return;
+    }
+    g.cone(base-stem*.25f,base+stem*.28f,r,r*.82f,Alloy,detail ? 6 : 10);
+    if (!detail) g.tube(base+stem*.26f,base+stem*.33f,r*.49f,Seal,6);
+}
+
+// The given point is on the cover glass. Keep the dark bezel legible even on the smallest model.
+void sensor(Geo g,V3 face,V3 direction,float r,int detail) {
+    const int n=detail==0 ? 16 : detail==1 ? 10 : 6;
+    const V3 d=unit(direction)*r;
+    g.cone(face-d*1.4f,face-d*.14f,1.19f*r,r,Seal,n);
+    g.tube(face-d*.15f,face,.81f*r,Optic,n);
+    if (!detail) {
+        g.tube(face,face+d*.04f,.56f*r,glass(0x0f172a),n);
+        g.torus(face-d*.093f,unit(d),.87f*r,.056f*r,Titanium,n,5);
+        g.ellipsoid(face+d*.045f+Up*(.29f*r),V3{.075f,.17f,.097f}*r,lit(0x8ce7ff,.75f),8,4);
+    }
+}
 } // namespace
 
 const Fittings& droneFittings(Craft craft) {
-    return Drones[int(craft)-int(Craft::Redshift)];
+    return Drones[DroneSlots[std::size_t(craft)]];
 }
 
 void drawDrone(Aircraft& out,Craft craft,Mat paint,int livery,int detail) {
     const auto& fit=droneFittings(craft);
     const auto& type=skyport::airframe(craft);
     const bool heavy=type.kind==Kind::Hauler,scout=type.kind==Kind::Scout;
-    const float lens=lensRadius(type.kind);
+    const float lens=lensRadius(craft);
     const RGB stripes[]{heavy ? 0xf4efe0u : scout ? 0x51e5eeu : 0xffe479u,0xff6135,0x24558b,0xf8e9c0,0x212837};
-    const Mat trim=enamel(stripes[std::clamp(livery,0,LiveryCount-1)]);
+    constexpr RGB accents[]{0xff712f,0xf15b31,0x18628b,0xffedc2,0x192638};
+    const int finish=std::clamp(livery,0,LiveryCount-1);
+    const Mat trim=enamel(type.original ? stripes[finish] : accents[finish]);
     const int n=detail==0 ? 16 : detail==1 ? 9 : 6;
     Geo g{out.body};
-    opticsAndLights(g,fit,lens,paint,trim,detail);
+    cameraPod(g,fit.eye,lens,type.original ? paint : Carbon,detail);
+    armamentAndLights(g,fit,lens,paint,trim,detail);
 
     const auto shell=[&](V3 center,V3 size,float waist,float square) {
         cowl(g.local(center),size,waist,square,paint,trim,livery,detail);
@@ -755,6 +848,307 @@ void drawDrone(Aircraft& out,Craft craft,Mat paint,int livery,int detail) {
             Geo hatch=g.local(V3{},Tau*i/8);
             hatch.tube({.69f,0,1.609f},{.69f,0,1.646f},.037f,Alloy,6);
             hatch.beam({.598f,0,1.644f},{.383f,0,1.836f},.075f,.023f,Carbon);
+        }
+        break;
+    case Craft::Avata2:
+        // Four almost tangent rings with a rub rail across each waist. The battery rides above
+        // the discs with rear-facing fisheyes either side of its release latch.
+        spine(g,{{-.59f,.107f},{-.45f,.173f},{.15f,.187f},{.39f,.151f},{.56f,.107f}},
+                {{-.59f,.361f},{-.42f,.415f},{.19f,.46f},{.44f,.426f},{.56f,.406f}},
+                {{-.59f,.227f},{-.28f,.184f},{.28f,.197f},{.56f,.253f}},3.8f,paint,trim,finish,detail);
+        g.box({-.034f,0,.156f},{.92f,.246f,.121f},Carbon);
+        for (float s : Sides) {
+            const V3 rib{0,.577f*s,.143f};
+            g.beam({0,.084f*s,.134f},rib,.063f,.047f,Carbon);
+            g.beam({-.177f,.716f*s,.154f},{.177f,.716f*s,.154f},.036f,.083f,paint);
+            g.box({0,.738f*s,.162f},{.204f,.017f,.046f},trim);
+            g.beam(rib,{0,.709f*s,.165f},.059f,.05f,Carbon);
+            for (float t : Sides) {
+                const V3 hub{.332f*t,.438f*s,.17f};
+                motor(out,hub,.327f,s*t,3,paint,trim,detail,true,false);
+                g.beam({.31f*t,.089f*s,.125f},hub-Up*.074f,.069f,.048f,Carbon);
+                g.beam({.14f*t,.546f*s,.095f},rib,.042f,.044f,Carbon);
+                g.box({.332f*t,.438f*s,.043f},{.093f,.092f,.086f},Seal);
+                screw(g,{.164f*t,.716f*s,.196f},Up,.011f,detail);
+            }
+            g.beam({.36f,.14f*s,.282f},{.567f,.102f*s,.332f},.054f,.153f,paint);
+            const V3 pivot{.556f,.133f*s,.327f};
+            g.tube({.556f,0,.327f},pivot,.056f,Carbon,n);
+            screw(g,pivot,Across*s,.026f,detail);
+            sensor(g,{-.603f,s*.108f,.244f},{-1,.24f*s,-.35f},.038f,detail);
+            if (detail<2) {
+                g.box({-.424f,s*.166f,.316f},{.185f,.035f,.09f},Carbon);
+                g.box({-.434f,s*.185f,.32f},{.121f,.011f,.051f},trim);
+                g.box({.493f,s*.107f,.404f},{.121f,.047f,.023f},trim);
+                g.tube({-.155f,s*.116f,.095f},{.153f,s*.116f,.095f},.013f,Seal,n);
+            }
+        }
+        if (!detail) {
+            g.tube({-.102f,0,.427f},{-.102f,0,.455f},.041f,Seal,n);
+            g.torus({-.102f,0,.456f},Up,.023f,.004f,Alloy,n,5);
+            for (int i=0;i<4;++i) g.box({-.188f,(i-1.5f)*.026f,.444f},{.025f,.012f,.012f},lit(0x91ffd9,1.7f));
+        }
+        break;
+    case Craft::Mavic3Pro:
+        // Broad front shoulders, tucked rear hinges, and two telephotos over the wide lens.
+        spine(g,{{-.488f,.12f},{-.276f,.179f},{.13f,.179f},{.307f,.201f},{.443f,.117f}},
+                {{-.488f,.328f},{-.231f,.403f},{.12f,.447f},{.31f,.429f},{.443f,.39f}},
+                {{-.488f,.166f},{-.224f,.094f},{.094f,.11f},{.258f,.258f},{.443f,.302f}},
+                3.4f,paint,trim,finish,detail);
+        g.box({.381f,0,.228f},{.157f,.228f,.127f},Carbon);
+        g.tube({.332f,0,.241f},{.332f,0,.316f},.075f,Titanium,n);
+        for (float s : Sides) {
+            const V3 pivot{.373f,.128f*s,.209f};
+            g.tube({.373f,0,.209f},pivot,.042f,Dark,n);
+            screw(g,pivot,Across*s,.017f,detail);
+            sensor(g,{.496f,.053f*s,.242f},Forward,s>0 ? .043f : .038f,detail);
+            sensor(g,{.414f,.154f*s,.356f},{1,.61f*s,0},.042f,detail);
+            sensor(g,{-.478f,.127f*s,.334f},{-1,.55f*s,.24f},.033f,detail);
+            for (float t : Sides) {
+                const V3 root=t>0 ? V3{.247f,.167f*s,.287f} : V3{-.152f,.143f*s,.211f};
+                const V3 hub=t>0 ? V3{.574f,.669f*s,.39f} : V3{-.574f,.569f*s,.445f};
+                const V3 end=axle(hub,.534f,t*s,2);
+                g.tube(root-Up*.064f,root+Up*.053f,.082f,paint,n);
+                g.tube(root+Up*.053f,root+Up*.058f,.066f,Carbon,n);
+                screw(g,root+Up*.058f,Up,.026f,detail);
+                g.beam(root,end,.115f,.079f,paint);
+                g.beam(lerp(root,end,.71f),lerp(root,end,.776f),.118f,.083f,trim);
+                if (detail<2) {
+                    g.beam(root-Up*.041f,end-Up*.041f,.08f,.016f,Carbon);
+                    g.tube(lerp(root,end,.81f),end,.059f,paint,n);
+                }
+            }
+            // Antennas in the two long forward legs and short rubber shoes under the battery.
+            const V3 foot{.53f,.663f*s,.017f};
+            g.beam(foot,{.585f,.67f*s,.226f},.089f,.094f,paint);
+            g.box(foot,{.139f,.084f,.034f},Seal);
+            g.box({-.284f,.102f*s,.075f},{.149f,.061f,.105f},paint);
+            g.box({-.284f,.102f*s,.016f},{.154f,.065f,.032f},Seal);
+            if (detail<2) {
+                g.box({-.269f,.177f*s,.249f},{.132f,.019f,.083f},Seal);
+                g.box({-.269f,.188f*s,.249f},{.101f,.01f,.054f},Titanium);
+                g.box({.559f,.709f*s,.101f},{.063f,.009f,.018f},Carbon);
+            }
+        }
+        if (!detail) {
+            g.box({.455f,0,.301f},{.032f,.141f,.026f},Carbon);
+            g.text({.472f,0,.301f},-Across,Up,"HASSELBLAD",.017f,tape);
+            for (int i=0;i<4;++i) g.box({-.491f,(i-1.5f)*.032f,.204f},{.013f,.017f,.016f},lit(0x94ffd0,1.5f));
+        }
+        break;
+    case Craft::Inspire3:
+        // Long twin spars, each carried on a pair of parallel links. In the landing stance
+        // the four motor pylons reach the ground and frame the separate X9 gimbal.
+        spine(g,{{-.804f,.154f},{-.52f,.227f},{.08f,.181f},{.41f,.227f},{.754f,.096f}},
+                {{-.804f,.91f},{-.427f,1.016f},{.262f,1.096f},{.544f,1.054f},{.754f,.92f}},
+                {{-.804f,.716f},{-.382f,.604f},{.273f,.62f},{.754f,.781f}},2.85f,paint,trim,finish,detail);
+        g.tube({.334f,0,.49f},{.334f,0,.703f},.101f,Carbon,n);
+        g.tube({.334f,0,.558f},{.334f,0,.607f},.149f,Titanium,n);
+        g.tube({.334f,0,.524f},{.334f,0,.556f},.131f,trim,n);
+        g.box({.354f,0,.321f},{.281f,.274f,.266f},Dark);
+        g.tube({.466f,0,.321f},{.708f,0,.321f},.137f,Seal,n);
+        g.tube({.586f,0,.321f},{.62f,0,.321f},.143f,Titanium,n);
+        sensor(g,{.737f,0,.321f},Forward,.111f,detail);
+        // Front and rear RTK antenna covers sit nearly flush with the spine.
+        g.ellipsoid({-.557f,0,.986f},{.103f,.096f,.03f},Carbon,n,n/2);
+        g.ellipsoid({.44f,0,1.055f},{.103f,.096f,.034f},Carbon,n,n/2);
+        for (float s : Sides) {
+            const V3 pivot{.33f,.183f*s,.321f},outer{0,.956f*s,.662f};
+            g.tube({.33f,0,.321f},pivot,.086f,Carbon,n);
+            g.beam(pivot,{.33f,.073f*s,.517f},.051f,.064f,Carbon);
+            screw(g,pivot,s*Across,.032f,detail);
+            g.tube({-.755f,.956f*s,.662f},{.755f,.956f*s,.662f},.059f,Carbon,n);
+            g.box(outer,{.257f,.161f,.157f},paint);
+            sensor(g,outer+Across*(.112f*s),Across*s,.041f,detail);
+            g.box({-.528f,.116f*s,.805f},{.487f,.211f,.297f},tone(paint,.78f));
+            g.box({-.764f,.116f*s,.823f},{.061f,.194f,.202f},Carbon);
+            for (float t : Sides) {
+                const V3 hinge{.112f*t,.177f*s,.861f},joint=outer+Forward*(.066f*t);
+                g.tube(hinge,joint,.049f,Carbon,n);
+                g.tube(hinge,lerp(hinge,joint,.20f),.068f,paint,n);
+                g.tube(lerp(hinge,joint,.77f),joint,.057f,Titanium,n);
+                const V3 hub{.755f*t,.956f*s,.856f};
+                const V3 end=axle(hub,.718f,t*s,2);
+                const V3 foot{.64f*t,.958f*s,.031f};
+                g.tube(end,{end.x,end.y,.493f},.093f,paint,n);
+                g.beam({end.x,end.y,.536f},foot,.084f,.128f,Carbon);
+                g.beam({end.x,end.y,.536f},lerp(end,foot,.54f),.096f,.144f,paint);
+                g.box(foot,{.264f,.127f,.062f},Seal);
+                g.box(foot+Up*.041f,{.196f,.102f,.036f},paint);
+                sensor(g,end+V3{.112f*t,0,-.094f},Forward*t,.041f,detail);
+                if (detail<2) {
+                    g.tube(joint+Forward*(.065f*t),joint+Forward*(.131f*t),.068f,trim,n);
+                    g.tube(hinge-Up*.135f,joint-Up*.087f,.021f,Alloy,n);
+                    g.tube(joint-Up*.09f,joint,.028f,Dark,n);
+                    g.tube(end-Forward*(.145f*t),end-Forward*(.234f*t),.072f,Titanium,n);
+                    screw(g,foot+Up*.061f,Up,.014f,detail);
+                    screw(g,{.092f*t,1.037f*s,.662f},s*Across,.023f,detail);
+                }
+            }
+            if (!detail) {
+                g.text({-.499f,.224f*s,.814f},s*Forward,Up,"TB51",.046f,tape);
+                for (int i=0;i<4;++i) g.box({-.795f,(.092f+.022f*i)*s,.866f},{.016f,.013f,.029f},lit(0x96ffd7,1.2f));
+            }
+        }
+        if (!detail) for (int i=0;i<14;++i) {
+            const V3 a{.496f+.006f*i,0,.321f};
+            g.tube(a,a+Forward*.003f,.14f,Dark,n);
+        }
+        break;
+    case Craft::DJIFPV:
+        // The battery forms the heel. The teardrop canopy and swept high rear motors
+        // give this quad a nose-down stance even when the lens is level.
+        spine(g,{{-.478f,.132f},{-.291f,.209f},{-.031f,.252f},{.215f,.205f},{.393f,.12f}},
+                {{-.478f,.47f},{-.234f,.647f},{.053f,.683f},{.226f,.632f},{.393f,.529f}},
+                {{-.478f,.254f},{-.212f,.135f},{.181f,.147f},{.393f,.279f}},2.26f,paint,trim,finish,detail);
+        g.ellipsoid({.097f,0,.594f},{.32f,.222f,.226f},finish ? paint : glass(0x303d43),n*2,n);
+        g.box({-.25f,0,.179f},{.409f,.317f,.287f},Carbon);
+        g.box({-.272f,0,.038f},{.369f,.322f,.076f},Seal);
+        g.box({-.455f,0,.166f},{.048f,.281f,.206f},paint);
+        for (float s : Sides) {
+            const V3 front=axle({.46f,.64f*s,.467f},.418f,s,3);
+            const V3 back=axle({-.46f,.64f*s,.714f},.418f,-s,3);
+            arm({.187f,.123f*s,.239f},front,.129f);
+            arm({-.189f,.136f*s,.353f},back,.147f);
+            const V3 foot{.41f,.65f*s,.022f};
+            g.beam(front,foot,.093f,.11f,paint);
+            g.box(foot,{.168f,.093f,.044f},Seal);
+            g.beam(back,back-Up*.136f,.097f,.116f,Carbon);
+            g.box(back-Up*.134f,{.097f,.094f,.026f},Running);
+            // The twin running lights sweep over the forward obstacle sensors.
+            const V3 brow{.353f,.17f*s,.542f},browEnd{.41f,.059f*s,.502f};
+            g.beam(brow,browEnd,.052f,.075f,Seal);
+            g.beam(brow+Forward*.026f,browEnd+Forward*.026f,.018f,.027f,lit(finish ? trim.color : 0x50ffe0,2.15f));
+            g.beam(brow,{.14f,.211f*s,.607f},.063f,.081f,Carbon);
+            sensor(g,{.348f,.162f*s,.275f},{1,.44f*s,0},.041f,detail);
+            g.tube({.367f,0,.378f},{.367f,.146f*s,.378f},.061f,Carbon,n);
+            screw(g,{.367f,.146f*s,.378f},s*Across,.027f,detail);
+            if (detail<2) {
+                g.box({-.35f,.158f*s,.165f},{.133f,.026f,.083f},paint);
+                g.beam({.464f,.652f*s,.203f},{.456f,.652f*s,.154f},.101f,.106f,Carbon);
+                g.tube({-.36f,.159f*s,.362f},{-.457f,.093f*s,.385f},.023f,Seal,n);
+                for (int i=0;i<4;++i) g.box({-.38f+.022f*i,.187f*s,.464f+.012f*i},{.011f,.03f,.073f},Seal);
+            }
+        }
+        if (!detail) {
+            g.tube({-.471f,0,.192f},{-.486f,0,.192f},.045f,Carbon,n);
+            for (int i=0;i<4;++i) g.box({-.481f,.036f*(i-1.5f),.11f},{.014f,.023f,.016f},lit(0x79ffa3,1.4f));
+        }
+        break;
+    case Craft::Mark5:
+        // Squashed X with an exposed controller stack between carbon plates, an O3 cage
+        // up front and a strapped LiPo. The motor pads double as soft landing shoes.
+        g.box({-.011f,0,.082f},{.594f,.177f,.016f},Carbon);
+        g.box({-.022f,0,.249f},{.547f,.172f,.015f},Carbon);
+        g.box({.028f,0,.062f},{.303f,.195f,.023f},Titanium);
+        for (int i=0;i<3;++i) {
+            const float z=.116f+.043f*i;
+            g.box({.039f,0,z},{.173f,.16f,.013f},i==1 ? Mat{0x23514c} : Dark);
+            g.box({.035f,0,z+.012f},{.068f,.075f,.016f},Seal);
+            if (!detail) for (float s : Sides) for (int k=0;k<6;++k)
+                g.box({-.032f+.024f*k,.075f*s,z+.005f},{.014f,.012f,.017f},Copper);
+        }
+        g.box({-.179f,0,.164f},{.169f,.127f,.079f},Titanium);
+        cell({-.048f,0,.358f},{.39f,.169f,.194f});
+        g.box({.274f,0,.179f},{.081f,.137f,.112f},Seal);
+        g.tube({-.291f,0,.208f},{-.503f,0,.429f},.015f,Seal,n);
+        g.cone({-.462f,0,.386f},{-.535f,0,.464f},.029f,.038f,paint,n);
+        g.ellipsoid({-.535f,0,.464f},{.037f,.037f,.035f},Carbon,n,n/2);
+        for (float s : Sides) {
+            g.beam({.165f,.081f*s,.092f},{.266f,.083f*s,.217f},.03f,.077f,paint);
+            g.beam({.195f,.081f*s,.238f},{.299f,.083f*s,.208f},.03f,.043f,paint);
+            g.tube({.28f,0,.17f},{.28f,.096f*s,.17f},.044f,paint,n);
+            screw(g,{.28f,.097f*s,.17f},s*Across,.023f,detail);
+            whip({-.257f,.067f*s,.188f},{-.423f,.195f*s,.316f},.007f);
+            for (float x : {-.257f,-.081f,.14f,.212f}) {
+                const V3 post{x,.071f*s,.089f};
+                g.tube(post,post+Up*.155f,.012f,paint,n);
+                screw(g,post+Up*.167f,Up,.013f,detail);
+            }
+            for (float t : Sides) {
+                const V3 hub{.377f*t,.447f*s,.177f},root{.063f*t,.024f*s,.066f};
+                const V3 pad{hub.x,hub.y,.068f};
+                motor(out,hub,.336f,s*t,3,paint,finish ? trim : Pale,detail,false,false,&paint);
+                g.beam(root,pad,.085f,.026f,Carbon);
+                g.tube(pad-Up*.022f,pad+Up*.025f,.079f,paint,n);
+                g.cone({pad.x,pad.y,0},pad-Up*.019f,.036f,.061f,Seal,n);
+                g.beam(lerp(root,pad,.47f),lerp(root,pad,.62f),.091f,.034f,paint);
+                if (detail<2) {
+                    const V3 lift=Up*.026f;
+                    for (int k=-1;k<=1;++k) {
+                        const V3 a=lerp(root,pad,.16f)+lift+Across*(k*.013f);
+                        g.tube(a,pad+lift,.005f,k ? Seal : Copper,6);
+                    }
+                    screw(g,lerp(root,pad,.26f)+Up*.014f,Up,.013f,detail);
+                    screw(g,pad+V3{0,.065f*s,.025f},Up,.009f,detail);
+                }
+            }
+            if (detail<2) {
+                const V3 socket{-.244f,.067f*s,.272f},bend{-.343f,.093f*s,.329f};
+                const Mat jacket=s>0 ? enamel(0xd93523) : Seal;
+                g.tube(socket,bend,.013f,jacket,n);
+                g.tube(bend,{-.231f,s*.068f,.392f},.013f,jacket,n);
+                g.box(socket,{.042f,.035f,.061f},enamel(0xf3b32c));
+                g.text({-.043f,.087f*s,.397f},s*Forward,Up,"6S",.033f,tape);
+            }
+        }
+        break;
+    case Craft::FlyCart30:
+        // Four coaxial drive units. A diagonal carbon tube enters the fixed centre collar
+        // between the two counter-rotating blades. Keep the cargo cage inboard of the lower discs.
+        spine(g,{{-.531f,.122f},{-.371f,.214f},{-.032f,.235f},{.298f,.207f},{.454f,.142f}},
+                {{-.531f,.715f},{-.231f,.79f},{.206f,.801f},{.454f,.744f}},
+                {{-.531f,.553f},{-.235f,.479f},{.217f,.486f},{.454f,.581f}},4.2f,paint,trim,finish,detail);
+        rails(1.04f,.374f,.563f,.178f,.029f);
+        g.box({0,0,.265f},{.649f,.463f,.351f},rubber(0x303840));
+        g.box({0,0,.443f},{.676f,.479f,.051f},paint);
+        g.box({0,0,.097f},{.672f,.484f,.035f},Titanium);
+        g.box({0,0,.482f},{.462f,.358f,.066f},Carbon);
+        // Opposed upper and lower radars and paired RTK receivers on short masts.
+        for (float t : Sides) {
+            const V3 radar=t>0 ? V3{.33f,0,.794f} : V3{-.44f,0,.512f};
+            g.tube(radar-Up*(t*.063f),radar+Up*(t*.017f),.13f,Dark,n);
+            g.cone(radar+Up*(t*.016f),radar+Up*(t*.055f),.132f,.096f,paint,n);
+            g.tube(radar+Up*(t*.055f),radar+Up*(t*.062f),.092f,Seal,n);
+            g.box({.326f*t,0,.27f},{.021f,.338f,.195f},Carbon);
+            g.box({.339f*t,0,.27f},{.018f,.237f,.069f},trim);
+            for (float s : Sides) {
+                const V3 mast{.713f*t,.855f*s,.623f},root{.21f*t,.164f*s,.63f};
+                axle(mast+Up*.21f,.6875f,t*s,2);
+                axle(mast-Up*.21f,.6875f,-t*s,2,false,true);
+                g.tube(mast-Up*.048f,mast+Up*.048f,.139f,Carbon,n);
+                g.tube(root,mast,.049f,Carbon,n);
+                g.tube(root,lerp(root,mast,.27f),.072f,paint,n);
+                g.tube(lerp(root,mast,.24f),lerp(root,mast,.31f),.074f,trim,n);
+                g.tube(lerp(root,mast,.76f),mast,.059f,Titanium,n);
+                const V3 hinge=lerp(root,mast,.16f);
+                g.tube(hinge-Up*.076f,hinge+Up*.076f,.057f,Carbon,n);
+                screw(g,hinge+Up*.076f,Up,.024f,detail);
+                const V3 edge{.309f*t,.228f*s,.259f};
+                g.box(edge,{.04f,.042f,.348f},Titanium);
+                g.box(edge+Up*.125f,{.058f,.053f,.085f},Seal);
+                if (detail<2) {
+                    g.box(edge+Up*.13f,{.044f,.059f,.04f},trim);
+                    g.tube(lerp(root,mast,.67f),lerp(root,mast,.704f),.054f,Alloy,n);
+                    g.tube(root+Up*.052f,mast+Up*.052f,.012f,Seal,n);
+                    screw(g,edge+Across*(.021f*s),s*Across,.012f,detail);
+                }
+            }
+        }
+        for (float s : Sides) {
+            sensor(g,{.473f,.132f*s,.638f},{1,.3f*s,-.08f},.035f,detail);
+            const V3 post{-.066f,.159f*s,.752f};
+            g.tube(post,post+Up*.156f,.023f,Carbon,n);
+            g.cone(post+Up*.135f,post+Up*.176f,.054f,.069f,Titanium,n);
+            g.ellipsoid(post+Up*.173f,{.069f,.069f,.024f},paint,n,n/2);
+            g.box({-.089f,.135f*s,.737f},{.432f,.21f,.168f},tone(paint,.77f));
+            g.box({-.085f,.235f*s,.749f},{.211f,.029f,.048f},Seal);
+            if (detail==2) continue;
+            g.box({0,.235f*s,.269f},{.311f,.02f,.117f},paint);
+            if (!detail) {
+                g.text({0,.246f*s,.267f},s*Forward,Up,"FLYCART 30",.041f,tape);
+                for (int i=0;i<4;++i) g.box({-.137f+.034f*i,.25f*s,.749f},{.019f,.008f,.012f},lit(0xb0ff83,1.6f));
+            }
         }
         break;
     default: break;

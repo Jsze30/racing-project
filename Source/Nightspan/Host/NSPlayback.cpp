@@ -161,7 +161,7 @@ Controls lap(const Game& game, int32 pace) {
 
 // Aim ahead on the player's lane. Leave traction, grade, traffic and collisions to Game.
 Controls drive(const Game& game, int laneIndex, int32 pace) {
-    if (game.race.active && !game.race.tag()) return lap(game, pace);
+    if (game.race.active && !game.race.craft && !game.race.tag()) return lap(game, pace);
     const Vehicle& v = game.player;
     const City& city = *game.city;
     const Hit hit = city.sample(v.p, v.road);

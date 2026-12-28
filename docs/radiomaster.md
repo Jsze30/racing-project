@@ -62,6 +62,24 @@ On the road and in a boat, center CH3 by hand before driving and after each paus
 On fast models, moving CH3 quickly from center to full gas at a stop can make the tires chirp.
 Leave CH2 free of other assignments in Nightspan so it can control bike lean and a boat's bow.
 
+## Drones and helicopters
+
+Center the left stick before takeoff.
+Raise it to climb and lower it to descend.
+The center band holds height.
+Use the left stick sideways for yaw and the right stick for forward, backward and sideways flight.
+Hold **SE** to fire on a drone or helicopter.
+If you remapped the handbrake, use that switch instead.
+On a drone, switch **SD** on for stunts and push the right stick past two thirds of its travel.
+Left or right rolls the drone, forward or back flips it.
+Center the right stick between tricks and switch **SD** off to fly normally.
+
+For a matching response across devices, start with linear outputs and 100% weight in [EdgeTX Inputs](https://manual.edgetx.org/bw-radios/model-select/inputs-mixes-and-outputs/inputs).
+Nightspan applies one [Actual Rates](https://github.com/betaflight/betaflight/blob/4.5.2/src/main/fc/rc.c#L192-L201) curve to each axis after the device dead zone.
+Pitch and roll use 30% center sensitivity and 12% expo, yaw uses 19% and 26%, and climb uses 50% and 15%.
+These are game settings for self-leveling flight.
+Adding expo on the radio softens the center a second time.
+
 ## Take off and brake
 
 Choose a plane at [Hangar 3](../README.md#flying).

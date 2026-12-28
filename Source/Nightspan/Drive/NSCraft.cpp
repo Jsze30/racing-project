@@ -56,35 +56,42 @@ void Game::leaveCraft() {
     noticeTime=0;
 }
 
-namespace {
-// Streaming, the clock, the map and ambient life follow the player's position.
-void locate(Game& game) {
-    Vehicle& focus=game.player;
-    const Boat& boat=game.skipper.boat;
-    focus.p=boat.p;
-    focus.yaw=boat.yaw;
-    focus.pitch=boat.pitch;
-    focus.roll=boat.roll;
-    focus.velocity=boat.velocity;
+// Streaming, the clock and the map follow the craft without putting it in the tire solver.
+void Game::locateCraft() {
+    const auto follow=[&](const auto& body) {
+        player.p=body.p;
+        player.yaw=body.yaw;
+        player.pitch=body.pitch;
+        player.roll=body.roll;
+        player.velocity=body.velocity;
+    };
+    if (pilot.active) follow(pilot.plane); else follow(skipper.boat);
 }
 
+void Game::cutToCraft() {
+    pilot.last=pilot.plane;
+    skipper.last=skipper.boat;
+    locateCraft();
+    previous=player;
+    filtered={};
+    rig={};
+    if (pilot.active) rig.followPlane(pilot.plane,*city,{},Screen::Drive,lastView,0,aspect,&pilot);
+    else rig.followBoat(skipper.boat,*city,sea,{},Screen::Drive,lastView,0);
+    lastLens=rig.lens;
+    traffic.populateNearby=true;
+    traffic.decisionClock=0;
+    resetTime=0;
+}
+
+namespace {
 // At rest in open water, with the lens behind it.
 void layAt(Game& game,V3 p,float yaw) {
     const Boat old=game.skipper.boat;
     Boat& boat=game.skipper.boat=Boat{.vessel=old.vessel,.livery=old.livery,.p={p.xy(),game.sea.at(p.xy()).z},.yaw=yaw,.nitro=old.nitro,.spent=old.spent,.damage=old.damage,.flooded=old.flooded};
-    game.skipper.last=boat;
     game.skipper.outside=0;
     game.skipper.slalom={};
     game.player.earning={.from=boat.p};
-    locate(game);
-    game.previous=game.player;
-    game.filtered={};
-    game.rig={};
-    game.rig.followBoat(boat,*game.city,game.sea,{},Screen::Drive,game.lastView,0);
-    game.lastLens=game.rig.lens;
-    game.traffic.populateNearby=true;
-    game.traffic.decisionClock=0;
-    game.resetTime=0;
+    game.cutToCraft();
 }
 } // namespace
 
@@ -112,7 +119,7 @@ Vehicle Game::waitingCar() const {
 void Game::overlook(V3 from,float dt) {
     // Traffic sees a viewpoint above the street, without a car to collide against.
     player.overboard=true;
-    if (room.together()) raceContacts(from,dt); // Its streets belong to everybody.
+    if (room.together() && !(race.active && race.craft)) raceContacts(from,dt); // Its streets belong to everybody.
     else if (player.p.z<600 && len2(Skipper::landward(player.p.xy()))==0)
         traffic.tick(*city,player,seconds,dt,trafficTarget(*city,player,traffic.density),from);
     else traffic.cars.clear();
@@ -134,6 +141,7 @@ void Game::craftIdle() {
 }
 
 void Game::craftGuide() {
+    if (race.active && race.craft) return;
     followFriends();
     const Destination* goal=nav.goal();
     if (!goal || (goal->seat>=0 && !friendCar(goal->seat))) return;
@@ -206,6 +214,7 @@ void Game::boatStep(Controls input,float dt) {
         needResetRelease=false;
     } else if (!needResetRelease && (resetTime+=dt)>=1.f-1.e-6f) {
         needResetRelease=true;
+        if (race.active && race.craft) return recoverCraft();
         const Spawn back=skipper.clear[0];
         layAt(*this,back.p,back.yaw);
         return;
@@ -228,10 +237,11 @@ void Game::boatStep(Controls input,float dt) {
     else if (before.damage.powerLoss<.30f && boat.damage.powerLoss>=.30f) warn("Power loss");
     sea.stir(boat,dt);
     friendWakes();
-    bayCourse(dt);
+    if (!race.active) bayCourse(dt);
     if (skipper.beyond()) {
         skipper.outside+=dt;
         if (skipper.outside>=Skipper::Grace) {
+            if (race.active && race.craft) return recoverCraft();
             const V2 home=Skipper::landward(boat.p.xy());
             layAt(*this,boat.p+V3{home,0},heading(home));
             notify("Back in the bay");
@@ -240,7 +250,7 @@ void Game::boatStep(Controls input,float dt) {
     } else skipper.outside=0;
     if (!boat.aground && !boat.capsized && boat.impact==0 && boat.air==0 && len2(boat.p.xy()-skipper.clear[1].p.xy())>20.f*20.f)
         skipper.clear={skipper.clear[1],Spawn{boat.p,boat.yaw}};
-    locate(*this);
+    locateCraft();
     overlook(previous.p,dt);
     rig.cut=change;
     rig.followBoat(boat,*city,sea,input,Screen::Drive,lastView,dt);

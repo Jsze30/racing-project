@@ -12,7 +12,6 @@ constexpr float AirPull=1.5f; // Gravity off a crest or a ramp. Less of it feels
 constexpr float Shove=.55f,ShoveLeast=1.8f;    // Off the line: share of the thrust it adds, and m/s^2 for even the heaviest.
 constexpr float NitroPush=10,NitroShare=.35f;  // m/s^2 for every hull, as much as a car gets, and the share of its thrust on top.
 constexpr float NitroTop=1.20f,NitroLead=7;    // How far past the top speed it carries: a share, and m/s that count most for the slow.
-constexpr float NitroRefill=1/16.f; // Bottles a second.
 
 V3 inertia(const Hull& h) { // Radii of gyration squared about the boat's own axes.
     const float length=h.bow+h.stern,beam=2*h.halfBeam;
@@ -278,7 +277,7 @@ void helm(Boat& boat,const City& city,const Sea& sea,const Controls& input,std::
     // Foils and cushions keep the hull dry and a racer skips from crest to crest, so only a real jump takes the push away.
     const bool aloft=h.drive==Drive::Air || h.drive==Drive::Ion || h.drive==Drive::Sail;
     const float jet=aloft ? 1.f : smooth(.5f,.2f,boat.air);
-    if (!burnBottle(boat.nitro,boat.boost,boat.spent,input.nitro && !boat.capsized,dt,jet)) boat.nitro=std::min(1.f,boat.nitro+NitroRefill*dt);
+    burnBottle(boat.nitro,boat.boost,boat.spent,input.nitro && !boat.capsized,dt,jet,NitroRefill);
     boat.rudder=damp(boat.rudder,clamp(input.steer,-1,1),3*brisk+5,dt);
     boat.shaft=wrapAngle(boat.shaft+(speed*.4f+46*boat.power)*dt);
 

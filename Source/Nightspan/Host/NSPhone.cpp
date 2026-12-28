@@ -206,12 +206,13 @@ void PhoneController::update(Game& game, const Canvas& seen, Controls& input, bo
     input.reset |= (sample[15] & 0x20)!=0;
     if (game.pilot.active) {
         input.tilt = !piloting && (input.tilt || !released);
-        input.takeoff |= nitro && game.pilot.taxiing();
+        const bool rotor=skyport::rotorcraft(game.pilot.plane.craft);
+        input.takeoff |= nitro && !rotor && game.pilot.taxiing();
         if (input.pitch==0) input.pitch = float(nitro)-float(handbrake);
         input.brake = std::max(input.brake, sample[5]/255.f);
         // The phone sends full gas while Nitro is held, including during a pull-up.
         if (input.brake>0 || input.handbrake) input.throttle = 0;
-        else input.throttle = std::max(input.throttle, sample[4]/255.f);
+        else if (!rotor || !nitro) input.throttle = std::max(input.throttle, sample[4]/255.f);
         return;
     }
     input.handbrake |= handbrake;

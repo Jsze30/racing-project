@@ -459,45 +459,94 @@ void Game::drawPlaneWake(Tile& tile,const Airfield::Pilot& flown,const Frame& ey
         blur({out,body.compose(pose({prop.hub.x,side*prop.hub.y,prop.hub.z},0))},prop,-prop.turn*drift,turning,light);
 }
 
-// Tracers start at the muzzle. Only a short stretch lights up at a time,
-// so rapid fire reads as separate rounds even at the edge of the map.
+// Hits resolve on the firing step. Compress the visual flight into the first
+// half of the interval so even a long shot has time to show its impact.
 void Game::drawGunfire(Tile& tile,const Frame& eye,int detail,float sun) const {
     Geo g{tile.mesh};
+    const float glow=4.f+6.f*sun;
+    const auto travel=[](float reach){return .012f+.04f*sat(reach/560.f);};
+    const auto impact=[&](V3 at,V3 path,float age,std::uint32_t seed,bool hit,bool stopped) {
+        const float t=age-travel(len(path)),life=stopped ? .34f : hit ? .12f : .075f;
+        if (t<0 || t>=life || dot(at-eye.origin,eye.x)<.4f) return;
+        const bool wet=!hit && std::abs(at.z-waterLevel(at.xy()))<.5f && waterAt(at.xy());
+        const float phase=t/life,heat=smooth(1,.15f,phase);
+        const float size=clamp(.012f*len(at-eye.origin),.34f,3.6f)*(stopped ? 2.f : hit ? 1.f : .7f);
+        const V3 back=-unit(path);
+        const V3 center=at+back*(.08f*size);
+        const RGB tint=wet ? 0xc2eaff : stopped ? 0xff6725 : hit ? 0xffb54e : 0xffdc97;
+        const float burst=smooth(.7f,.03f,phase);
+        const float radius=size*(.48f+.8f*phase);
+        wisp(g,center,-eye.y*radius,eye.z*radius,tint,glow*burst);
+        if (stopped && burst>0) {
+            tile.lights.push_back({center,tint,4*size,2200*size*size*burst});
+            vapor(g,eye,center,eye.y*size*2,back*size,Up*size,0xff4e18,glow*.48f*burst);
+        }
+        // A narrow fan of spray, a short stone chip or a longer shower of hot metal.
+        Rng rng{mixBits(seed)};
+        const int count=(detail ? 4 : 7)*(stopped ? 3 : hit ? 2 : 1);
+        for (int i=0;i<count;++i) {
+            const V3 scatter{dir(Tau*(i+rng.value())/count),rng.range(-.6f,1.25f)};
+            const V3 out=unit(scatter+(wet ? Up*1.8f : back*.8f));
+            const float run=size*rng.range(.55f,1.7f);
+            const V3 p=center+out*(run*(.06f+phase))-Up*(.5f*Gravity*t*t);
+            const float width=.055f*size*heat;
+            g.cone(p-out*(run*(.12f+.21f*heat)),p,0,width,lit(i%3 ? tint : 0xfff6d9,glow*heat),4);
+        }
+    };
     const auto shot=[&](const Gun& weapon,const Airfield::Flight& plane) {
+        if (weapon.hit>0) {
+            const float age=weapon.hitAge();
+            // Sparks follow the struck airframe briefly, then fall behind.
+            const V3 at=weapon.contact+weapon.carry*(age/(1+1.8f*age));
+            impact(at,weapon.impactPath,age,weapon.hitSerial,true,weapon.disabled);
+        }
         if (weapon.flash<=0 || len2(weapon.muzzle-eye.origin)>2500*2500) return;
         const V3 path=weapon.end-weapon.muzzle;
-        const float reach=len(path),t=1-weapon.flash/Gun::Flash;
+        const float reach=len(path),age=Gun::Flash-weapon.flash;
         if (reach<.04f) return;
-        const V3 dir=path/reach;
-        const float head=std::min(reach,(.045f+t)*std::max(1.35f*reach,135.f));
-        const float tail=head*smooth(.04f,.89f,t)*.86f;
-        // The flash rides the moving wing. The round keeps its original trajectory.
+        const V3 ray=path/reach;
         const Frame body=plane.frame();
-        const float side=dot(weapon.muzzle-body.origin,body.y)<0 ? -1.f : 1.f;
-        const V3 barrel=body.point(fittings(plane.craft).gun(side));
-        const V3 a=lerp(barrel,weapon.muzzle,smooth(0.f,.4f,t))+dir*tail,b=weapon.muzzle+dir*head;
-        const float glow=(3.8f+5.f*sun)*(1-.6f*t);
-        if (t<.88f && head>tail+.02f) {
-            // A taper keeps the line the same width on screen as it races away.
-            const float root=clamp(len(eye.origin-a)*.0018f,.009f,.21f);
-            const float tip=clamp(len(eye.origin-b)*.0022f,.018f,.6f);
-            g.cone(a,b,root,tip,lit(0xffb053,glow),6);
-        }
-        const auto flash=[&](V3 p,float width,float hot) {
-            const float r=width*clamp(.0034f*len(p-eye.origin),.035f,1.4f);
-            g.ellipsoid(p,{r,r,r},lit(0xffe297,glow*hot),6,4);
-        };
-        if (t<.51f && len2(barrel-eye.origin)>.75f) flash(barrel,1.9f-2.8f*t,2);
-        if (weapon.impact && head>=reach*.8f) {
-            flash(weapon.end,1.4f-.75f*t,1.6f);
+        const V3 mount=fittings(plane.craft).gun(weapon.left ? -1.f : 1.f);
+        const V3 barrel=body.point(mount);
+        const bool drone=skyport::drone(plane.craft),heli=skyport::helicopter(plane.craft);
+        const RGB tint=drone ? 0x71ddff : heli ? 0xff852a : 0xffad39;
+        const float flash=smooth(.06f,.014f,age);
+        if (flash>0) {
+            // The white core and broken tongues ride the muzzle, including in a roll.
             Rng rng{mixBits(weapon.serial)};
-            const float range=len(weapon.end-eye.origin),size=clamp(.013f*range,.4f,3.2f);
-            for (int i=0;i<(detail ? 5 : 9);++i) {
-                const V3 away=unit(V3{rng.range(-1,1),rng.range(-1,1),rng.range(-.2f,1.5f)}-dir*.7f)*size*rng.range(.6f,1.6f);
-                const V3 p=weapon.end+away*t;
-                g.tube(p-away*.35f,p,.048f*size,lit(0xffae4b,glow),4,false);
+            const float distance=len(barrel-eye.origin);
+            // A drone's FPV lens can sit just a few centimetres behind the muzzle.
+            const float room=smooth(.2f,1.35f,distance);
+            const float length=(drone ? .48f : heli ? 1.55f : 2.25f)*rng.range(.84f,1.12f)*(.45f+.55f*flash)*lerp(.53f,1.f,room);
+            const float width=length*clamp(.007f*distance/length,lerp(.012f,.032f,room),.16f);
+            const V3 core=barrel+ray*(.35f*length);
+            g.cone(barrel,core,.24f*width,width,lit(0xfff4cc,glow*flash),6);
+            g.cone(core,barrel+ray*length,width,0,lit(tint,glow*flash),6);
+            const int tongues=drone ? 3 : heli ? 4 : 5;
+            const float angle=rng.value()*Tau;
+            for (int i=0;i<tongues;++i) {
+                const V2 d=dir(angle+Tau*i/tongues);
+                const V3 tip=core+(body.y*d.x+body.z*d.y)*(width*rng.range(1.8f,3.4f))+ray*(length*rng.range(.03f,.38f));
+                g.cone(core,tip,.58f*width,0,lit(tint,glow*.68f*flash),4,false);
             }
+            vapor(g,eye,core,body.y*(4*width),ray*(.72f*length),body.z*(4*width),tint,glow*.54f*flash);
+            if (distance<90) tile.lights.push_back({core,tint,3*length,630*length*length*flash});
         }
+        // The tracer stays on the fired line even as the camera and wing move.
+        const float head=reach*sat((age+.002f)/travel(reach));
+        // Keep the first frame connected to the gun even on a 30 Hz display.
+        const float sweep=sat((age-.035f)/.05f);
+        const float tail=std::max(dot(barrel-weapon.muzzle,ray),head*sweep*sweep*sweep);
+        if (head>tail+.03f) {
+            const V3 a=weapon.muzzle+ray*tail,b=weapon.muzzle+ray*head;
+            const float root=clamp(.00175f*len(a-eye.origin),.0003f,.65f);
+            const float tip=clamp(.0026f*len(b-eye.origin),.005f,1.65f);
+            const V3 shoulder=lerp(a,b,.8f);
+            g.cone(a,shoulder,root,.85f*tip,lit(tint,glow*1.08f),5);
+            g.cone(shoulder,b,.85f*tip,tip,lit(0xfff4d7,glow*1.65f),5);
+            wisp(g,b,-eye.y*(3*tip),eye.z*(3*tip),tint,glow*.52f);
+        }
+        if (weapon.impact && !weapon.struck) impact(weapon.end,path,age,weapon.serial,false,false);
     };
     const auto smoke=[&](const Airfield::Flight& plane) {
         if (plane.damage<=.12f || len2(plane.p-eye.origin)>2500*2500) return;

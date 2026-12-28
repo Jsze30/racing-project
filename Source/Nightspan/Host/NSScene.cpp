@@ -59,7 +59,7 @@ struct SceneCell {
     Backdrop* backdrop;
     int band = Distant, wanted = Distant, shown = Distant;
     float distance = 0, priority = 0;
-    bool warm = false;
+    bool warm = false, arriving = false;
     // Replace estimates with the measured cost of each deterministic mesh as it arrives.
     std::array<std::size_t,3> bytes{4 * MiB, MiB / 2, 0};
     std::size_t shownBytes = 0;
@@ -208,7 +208,7 @@ class StreamedScene final : public Scene {
     Weather lastWeather{};
     std::vector<SceneCell> cells;
     std::vector<SceneCell*> visible;
-    std::vector<SceneCell*> retiring;
+    std::vector<SceneCell*> retiring, arriving;
     std::vector<UNightspanBackdropComponent*> idle;
     std::vector<TileJob> jobs;
     std::vector<std::pair<const Footprint*,SceneCell*>> fixtureOwners;
@@ -338,7 +338,7 @@ class StreamedScene final : public Scene {
     // A boat: the hull, then every part that moves on it.
     struct BoatComponents {
         std::pair<Vessel,int> mounted{},baking{};
-        bool ready=false,waiting=false;
+        bool ready=false,waiting=false,thin=false;
         int detail=0,next=0;
         uint32 bent=0,bending=0; // Revisions of her damage.
         TFuture<std::pair<Watercraft,std::vector<PackedMesh>>> bake;
@@ -458,11 +458,12 @@ class StreamedScene final : public Scene {
         },{},urgency);
     }
 
-    // Replace silhouettes in the same frame as their close meshes to avoid double geometry or holes.
+    // A recycled component can still be occluded at its old location for
+    // a frame. Leave the distant tile in place through that first draw.
     void coverSkyline(const Backdrop& block) {
         uint32 covered = 0;
         for (std::size_t i = 0; i < block.members.size(); ++i)
-            if (block.members[i]->shown != Distant) covered |= 1u << i;
+            if (block.members[i]->shown != Distant && !block.members[i]->arriving) covered |= 1u << i;
         if (block.component) block.component->Hide(covered);
     }
 
@@ -590,11 +591,15 @@ class StreamedScene final : public Scene {
             reflection.invalidate();
             entry.publishedRevision = entry.revision[0];
         }
+        if (warmed && entry.shown == Distant && tile.mesh) {
+            entry.arriving = true;
+            arriving.push_back(&entry);
+        }
         resident -= entry.shownBytes;
         entry.shown = entry.wanted;
         entry.shownBytes = entry.bytes[entry.shown];
         resident += entry.shownBytes;
-        coverSkyline(*entry.backdrop);
+        if (!entry.arriving) coverSkyline(*entry.backdrop);
     }
 
     void stream(const Vehicle& car, const Lens& lens, std::span<const Breakage> hits) {
@@ -606,6 +611,9 @@ class StreamedScene final : public Scene {
         const std::size_t maxJobs = (high ? 4 : 2) * (warmed ? 1 : 3);
         std::size_t used = 0;
         recordHits(hits);
+        for (SceneCell* entry : arriving) entry->arriving = false;
+        for (SceneCell* entry : arriving) coverSkyline(*entry->backdrop);
+        arriving.clear();
         auto fits = [&](const SceneCell& entry) {
             const auto incoming = entry.bytes[entry.wanted], outgoing = entry.shownBytes;
             return incoming < outgoing || skylineReserve + resident - outgoing + incoming <= memoryLimit;
@@ -777,7 +785,7 @@ class StreamedScene final : public Scene {
     void updateGrid(const Game& game,V3 eye,bool qualityChanged) {
         gridReady=true;
         const bool waits=game.race.active && (!(game.race.event || game.race.endless()) || game.race.elapsed<0);
-        if (!game.race.opponents()) {
+        if (!game.race.opponents() || (game.race.active && game.race.craft)) {
             if (!onGrid) return;
             for (auto& slot:grid) {
                 if (!slot.shell) continue;
@@ -1100,11 +1108,11 @@ class StreamedScene final : public Scene {
             add(other.p,other.velocity,other.yaw,other.yawRate,{.5f*s.length,.5f*s.width},false);
         };
         drive(car);
-        for (std::size_t i = 0; i < visibleOpponents; ++i) if (game.race.rivals[i].here) drive(game.visibleRival(int(i)));
+        for (std::size_t i = 0; i < visibleOpponents; ++i) if (game.race.rivals[i].here && !game.race.craft) drive(game.visibleRival(int(i)));
         for (const TrafficCar& other : traffic.cars)
             add(other.p,other.velocity,other.yaw,other.yawRate,{other.halfLength(),other.halfWidth()},other.damage.revision==0);
         people->update(*city,eye,time+game.room.ahead,dt,float(game.localSeconds/3600.),game.weather.rain,movers,
-                       game.race.active && !game.race.tag() ? &city->courses[game.race.course] : nullptr,game.race.fenced(*city));
+                       game.race.active && !game.race.craft && !game.race.tag() ? &city->courses[game.race.course] : nullptr,game.race.fenced(*city));
         const V3 anchor{std::round(eye.origin.x/64)*64,std::round(eye.origin.y/64)*64,std::round(eye.origin.z/64)*64};
         people->table(crowd.posed,anchor,sheltered,table);
         const auto bytes = table.size()*sizeof(float);
@@ -1313,6 +1321,34 @@ class StreamedScene final : public Scene {
         }
     }
 
+    // Non-contact races can put a long yacht between the camera and the helm.
+    // Measure the gap along the view and the keel, so a narrow pass stays solid.
+    void fadeClose(BoatComponents& slot,const Boat& rival,const Boat& own,V3 lens,bool racing) {
+        if (!racing && !slot.thin) return;
+        float gone=0;
+        if (racing) {
+            const auto& hull=hullOf(own.vessel);
+            const float length=hull.bow+hull.stern;
+            const V3 size{length,2*hull.halfBeam,std::min(hull.height,.4f*length)};
+            Frame otherHull=rival.frame();
+            otherHull.origin+=otherHull.x*(.5f*(hull.bow-hull.stern));
+            const Frame player=own.frame();
+            const V3 helm=player.origin+player.z*(.48f*size.z);
+            const float distance=apart(otherHull,size,lens);
+            float gap=distance;
+            for (int i=0;i<=12;++i) {
+                const float t=float(i)/12;
+                gap=std::min(gap,apart(otherHull,size,lerp(lens,helm,t)));
+                gap=std::min(gap,apart(otherHull,size,helm+player.x*lerp(-hull.stern,hull.bow,t)));
+            }
+            const float margin=std::max(.6f,hull.halfBeam);
+            gone=std::max(1-smooth(0,margin,distance),.84f*(1-smooth(0,1.25f*margin,gap)));
+        }
+        const bool thin=gone>.001f;
+        if (thin || slot.thin) for (auto* part:slot.parts) upload->fade(part,thin,gone);
+        slot.thin=thin;
+    }
+
     void updateBoats(const Game& game, const Frame& eye, float daylight) {
         const Boat own=game.showBoat() ? game.visibleBoat() : Boat{};
         updateBoat(playerBoat,game.showBoat() ? &own : nullptr,game,eye,daylight);
@@ -1322,6 +1358,8 @@ class StreamedScene final : public Scene {
             if (!out && friendBoats[i].parts.empty()) continue;
             const Boat boat=out ? rival.skipper.shown(sat(float(game.accumulator/FixedDt))) : Boat{};
             updateBoat(friendBoats[i],out ? &boat : nullptr,game,eye,daylight);
+            const bool racing=out && game.race.active && game.race.craft && !game.race.tag() && game.skipper.active;
+            fadeClose(friendBoats[i],boat,own,eye.origin,racing);
         }
     }
 
@@ -1607,7 +1645,7 @@ class StreamedScene final : public Scene {
         const bool viewChanged = opponents != visibleOpponents || planeChanged || boatChanged || ((away || raining || game.photoView()) &&
             (len2(lens.p - lastLens.p) != 0.f || lens.yaw != lastLens.yaw || lens.pitch != lastLens.pitch ||
              lens.roll != lastLens.roll || lens.fov != lastLens.fov));
-        if (gridReady && planesReady && walkers[0] && !dressing.IsValid() && onGrid==(game.race.opponents()>0) && !newShape && !bent && !qualityChanged && !viewChanged && lastTime == sampleTime
+        if (gridReady && planesReady && walkers[0] && !dressing.IsValid() && onGrid==(game.race.opponents()>0 && !(game.race.active && game.race.craft)) && !newShape && !bent && !qualityChanged && !viewChanged && lastTime == sampleTime
             && game.weather.rain == lastWeather.rain && game.weather.wet == lastWeather.wet && daylight == lastDaylight
             && lastExterior == exterior && len2(focus - car.p) == 0.f) return;
         visibleOpponents = opponents;
@@ -1623,12 +1661,12 @@ class StreamedScene final : public Scene {
         const auto placed = movingScene(motion,parts,*city,game.sea,car,traffic,game.seconds,interior,
                                         detail,finish,eye,cars,game.weather.wet,daylight,away);
         for (std::size_t i=0;i<visibleOpponents;++i)
-            if (game.race.rivals[i].here && game.race.rivals[i].car.waterTime>=0)
+            if (!game.race.craft && game.race.rivals[i].here && game.race.rivals[i].car.waterTime>=0)
                 roadMist(motion.mesh,*city,game.visibleRival(int(i)),game.seconds,detail,&eye,daylight); // Its splash.
         chasing=game.lastView==View::Chase && !game.photoView();
         updateGrid(game,eye.origin,qualityChanged);
         for (std::size_t i=0;i<visibleOpponents;++i)
-            if (const auto& rival=game.race.rivals[i]; rival.here) {
+            if (const auto& rival=game.race.rivals[i]; rival.here && !game.race.craft) {
                 Vehicle shown=game.visibleRival(int(i));
                 const Spec& kind=spec(shown.model);
                 const float d2=len2(shown.p-eye.origin);
@@ -1666,7 +1704,10 @@ class StreamedScene final : public Scene {
                       unit(game.sunward())*(smooth(-.02f,.15f,game.solarHeight())*(1-smooth(.42f,.96f,game.weather.cloud))));
         raceGeometry(motion.mesh,game,eye.origin);
         garageDoors(motion.mesh,game,eye.origin);
-        if (game.screen!=Screen::Garage) game.drawGunfire(motion,eye,detail,daylight);
+        if (game.screen!=Screen::Garage) {
+            game.drawCraftGates(motion,eye,detail,daylight);
+            game.drawGunfire(motion,eye,detail,daylight);
+        }
         if (!away) game.drawTireMarks(motion.mesh,detail);
         else if (showPlane && planeView!=View::Nose && game.screen!=Screen::Garage) game.drawPlaneWake(motion,game.pilot,eye,detail,daylight);
         for (std::size_t i=0;i<friendPlanes.size() && i<visibleOpponents;++i)
@@ -1731,7 +1772,7 @@ public:
         if (relocated) warmed = false;
         flying = game.pilot.active && game.screen!=Screen::Garage;
         refuge = (car.overboard ? game.lastRoad.p : car.p).xy();
-        line = game.race.active ? std::optional(game.race.line.p.xy()) : std::nullopt;
+        line = game.race.active && !game.race.craft ? std::optional(game.race.line.p.xy()) : std::nullopt;
         elapsed += dt;
         if (relocated || qualityChanged || elapsed >= .1f || current != cellKey(cellCoord(car.p.x),cellCoord(car.p.y))
             || dot(car.velocity.xy(), travel) < -1.f || dot(dir(lens.yaw), look) < .9f)

@@ -283,7 +283,7 @@ void Transmitter::drive(Game& game, Controls& input, bool focused, float silence
         return;
     }
     // One press burns until the bottle is dry, and then takes another.
-    if (game.skipper.active ? game.skipper.boat.spent : game.player.spent) on[Nitro] = false;
+    if (game.pilot.active ? game.pilot.spent : game.skipper.active ? game.skipper.boat.spent : game.player.spent) on[Nitro] = false;
     if (silence>=Quiet) {
         syncSwitches();
         if (active) game.player.accelDemand = game.filtered.throttle = 0;
@@ -303,29 +303,32 @@ void Transmitter::drive(Game& game, Controls& input, bool focused, float silence
     input.lookBack |= available(LookBack) && on[LookBack];
     input.nitro |= game.pilot.active && available(Nitro) && on[Nitro];
     input.reset |= available(Reset) && amount(Reset)>.6f;
-    const auto stick=[&](int axis) {
+    const auto stick=[&](int axis,float dead=.035f) {
         const float v=2*now[axis]-1;
-        return std::copysign(sat((std::abs(v)-.035f)/.94f),v);
+        return std::copysign(sat((std::abs(v)-dead)/(.975f-dead)),v);
     };
     if (game.pilot.active) {
         if (std::ranges::any_of(flightAxes,[&](int i){return i<0 || i>=int(now.size());})) return;
         const auto [roll,pitch,throttle,yaw]=flightAxes;
-        const float lever=sat((now[throttle]-.035f)/.94f);
+        const bool rotor=skyport::rotorcraft(game.pilot.plane.craft);
+        const float collective=rotor ? stick(throttle,.075f) : 0.f;
+        const float lever=rotor ? .5f*(1+collective) : sat((now[throttle]-.035f)/.94f);
         if (flightLever<0) {
-            // Lowering a raised stick is a command for idle. A radio that
-            // was already at idle when connected leaves the keys in charge.
+            // For rotors the neutral command is hover. A fully lowered lever
+            // is also safe on the pad, but must not start a descent in flight.
             constexpr float Raised=-2;
-            if (lever>0) {
+            const bool idle=rotor ? collective==0 || (game.pilot.grounded && lever==0) : lever==0;
+            if (!idle) {
                 active=false;
                 flightLever=Raised;
                 if (!told && game.noticeTime<=0) {
-                    game.notify("Lower the throttle to fly with the radio");
+                    game.notify(rotor ? "Center the left stick to hover" : "Lower the throttle to fly with the radio");
                     told=true;
                 }
                 return;
             }
             active=flightLever==Raised;
-            flightLever=0;
+            flightLever=lever;
         }
         const float bank=stick(roll), pull=-stick(pitch), rudder=stick(yaw);
         // Use the phone's initial tilt threshold only to decide who flies.
@@ -341,9 +344,9 @@ void Transmitter::drive(Game& game, Controls& input, bool focused, float silence
         if (active) {
             input.tilt=false;
             input.analog=input.stick=true;
-            if (skyport::rotorcraft(game.pilot.plane.craft)) {
-                input.throttle=sat((lever-.54f)/.46f);
-                input.brake=std::max(input.brake,sat((.46f-lever)/.46f));
+            if (rotor) {
+                input.throttle=std::max(0.f,collective);
+                input.brake=std::max(input.brake,-collective);
             } else input.throttle=lever;
             input.steer=bank;
             input.pitch=pull;

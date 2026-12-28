@@ -853,7 +853,7 @@ float gaugeWidth(const Game& game) {return game.pilot.active ? 300.f : game.skip
 
 constexpr RGB MiniMapYellow = 0xffda38;
 
-// A car on a map, or the place on its rim in the car's direction, both seen from a point on it.
+// A target on a map, or the place on its rim in the target's direction.
 struct Sighting {
     static constexpr float Pad=10;
     V2 at,way;
@@ -865,6 +865,14 @@ struct Sighting {
         beyond=scale>1;
         at=from+delta/std::max(1.f,scale);
     }
+    // Keep the bearing readable even when the player almost covers the target.
+    void rival(Canvas& c,V2 from,RGB color,float radius=5.f) const {
+        if (beyond) return arrow(c,color);
+        const V2 p=len2(at-from)<17*17 ? from+unit(at-from,way)*17 : at;
+        const float rim=radius+2;
+        c.rect(p-V2{rim,rim},{2*rim,2*rim},Ink,1,rim);
+        c.rect(p-V2{radius,radius},{2*radius,2*radius},color,1,radius);
+    }
     void arrow(Canvas& c,RGB color,float alpha=1) const {
         const V2 side=right(way);
         c.tri(at+way*10,at-way*5+side*9,at-way*5-side*9,Ink);
@@ -872,25 +880,35 @@ struct Sighting {
     }
 };
 
-using FriendMarks = std::vector<std::pair<int,Sighting>>; // By seat.
+using MapMarks = std::vector<std::pair<int,Sighting>>; // Room seat or race position in the pack.
 
-// Friends who drive together would hide each other and the player's own mark, so theirs make room.
-FriendMarks friendMarks(const Chart& map,const Game& game,V2 from,V2 player) {
-    FriendMarks marks;
+// Separate tightly packed markers while keeping the player and gate in place.
+MapMarks mapMarks(const Chart& map,const Game& game,V2 from,V2 player,const Sighting* gate=nullptr) {
+    MapMarks marks;
     const Race& race=game.race;
-    for (int i=0; i<race.company; ++i) {
-        if (race.active && race.mode==Race::Mode::Chase && i==race.foe && !race.chaseTarget()) continue;
-        if (race.rivals[i].person()) marks.emplace_back(game.room.seat(i),Sighting(map,from,map.project(game.sightOf(i).first.xy())));
+    const int count=gate ? race.pack : race.company;
+    marks.reserve(count);
+    for (int i=0; i<count; ++i) {
+        const auto& r=race.rivals[i];
+        if (gate) {
+            if (!r.here || r.progress.finish>0) continue;
+        } else if (!r.person() || (race.active && race.mode==Race::Mode::Chase && i==race.foe && !race.chaseTarget())) continue;
+        const Sighting mark(map,from,map.project(game.sightOf(i).first.xy()));
+        if (gate && mark.beyond) continue;
+        marks.emplace_back(gate ? i : game.room.seat(i),mark);
     }
+    const float spacing=gate ? 12.f : 15.f;
+    const bool protect=gate && (gate->beyond || len2(gate->at-player)>18*18);
     const V2 pad{Sighting::Pad,Sighting::Pad}, low=map.origin+pad, high=map.origin+map.size-pad;
     for (int pass=0; pass<12; ++pass) for (std::size_t i=0; i<marks.size(); ++i) {
         V2& p=marks[i].second.at;
         for (std::size_t j=0; j<i; ++j) {
             V2& q=marks[j].second.at;
-            const V2 push=unit(p-q,dir(float(i)))*std::max(0.f,.5f*(15-len(p-q)));
+            const V2 push=unit(p-q,dir(float(i)))*std::max(0.f,.5f*(spacing-len(p-q)));
             p+=push;
             q-=push;
         }
+        if (protect) p+=unit(p-gate->at,right(gate->way))*std::max(0.f,12-len(p-gate->at));
         p+=unit(p-player,marks[i].second.way)*std::max(0.f,17-len(p-player));
         p={clamp(p.x,low.x,high.x),clamp(p.y,low.y,high.y)};
     }
@@ -1083,16 +1101,24 @@ void miniMapPads(Canvas& c, const Chart& map, const Game& game, V2 car) {
 }
 
 V2 miniMap(Canvas& c, const Game& game, V2 bottomLeft) {
-    if (game.race.active && !game.race.tag()) {
+    if (game.race.active && !game.race.craft && !game.race.tag()) {
         return raceMap(c,game,bottomLeft);
     }
     const Vehicle& v = game.player;
     const V2 origin = bottomLeft-V2{0,MiniMapSize.y};
     c.glass(origin,MiniMapSize,21,.68f);
-    const V2 size = MiniMapSize-V2{18,40};
     const bool flying=game.pilot.active,sailing=game.skipper.active;
-    const float scale = flying ? lerp(.077f,.023f,smooth(0,980,v.p.z)*.45f+smooth(0,220,game.pilot.plane.speed)*.55f)
-                               : lerp(.175f,.135f,smooth(40,145,v.kmh()));
+    const bool racing=game.race.active && game.race.craft;
+    const V2 size=MiniMapSize-V2{18,(flying || sailing) && !racing && !game.nav.goal() ? 18.f : 40.f};
+    float scale=flying ? lerp(.077f,.023f,smooth(0,980,v.p.z)*.45f+smooth(0,220,game.pilot.plane.speed)*.55f)
+                       : lerp(.175f,.135f,smooth(40,145,v.kmh()));
+    if (racing) {
+        // A drone can pass several gates under the aircraft symbol at the
+        // cruising zoom. Keep the next two or three gates ahead in view.
+        const Course& course=*game.race.craft;
+        const float spacing=course.length()/course.checkpoints.size();
+        scale=std::max(scale,std::min(.72f,(game.race.tag() ? 54.f : 31.f)/spacing));
+    }
     const float ahead = v.gear < 0 ? -16 : 24;
     Chart map{origin+V2{9,9}, size, v.p.xy()+dir(v.yaw)*(ahead/scale),
               dir(-v.yaw-Pi*.5f)*scale};
@@ -1110,20 +1136,42 @@ V2 miniMap(Canvas& c, const Game& game, V2 bottomLeft) {
     const Navigation& nav = game.nav;
     if (flying || sailing) {
         const auto* goal=nav.goal();
-        const int home=Game::homePad(game.mode());
-        const V2 to=goal ? goal->p.xy() : padPlace(game,home);
-        const Sighting target(map,car,map.project(to));
-        if (sailing) bayMarks(c,map);
-        if (goal) {
-            // Open air and water have no lanes to follow, so the line runs straight.
+        if (sailing && !racing) bayMarks(c,map);
+        if (goal || racing) {
+            const auto& race=game.race;
+            const V2 to=racing ? game.craftTarget().xy() : goal->p.xy();
+            const RGB accent=racing ? race.tag() ? 0xff886c : MiniMapYellow : Amber;
+            const Sighting target(map,car,map.project(to));
+            if (racing && !race.tag() && !race.finished()) {
+                const Course& course=*race.craft;
+                const int count=int(course.checkpoints.size());
+                for (int i=race.player.next;i<std::min(race.player.next+5,count*course.laps-1);++i) {
+                    const V2 a=map.project(course.route.line[i%count+1].xy());
+                    const V2 b=map.project(course.route.line[(i+1)%count+1].xy());
+                    map.segment(c,a,b,6,Ink);
+                    map.segment(c,a,b,3,Cyan,.90f);
+                    if (map.contains(b,5)) c.rect(b-V2{3,3},{6,6},Cyan);
+                }
+            }
             map.segment(c,car,target.at,4,Ink);
-            map.segment(c,car,target.at,2,Amber);
-            if (!target.beyond && len2(target.at-car)>18*18) marker(c,target.at,true);
-        } else if (!target.beyond && len2(target.at-car)>18*18) {
-            c.rect(target.at-V2{10,10},{20,20},Ink,1,5);
-            padMark(c,target.at,18,home,Cyan,Cyan);
+            map.segment(c,car,target.at,2,accent);
+            if (racing && !race.tag() && !race.finished())
+                for (const auto& [index,mark]:mapMarks(map,game,car,car,&target)) mark.rival(c,car,0xff8064,3.5f);
+            if (racing && race.tag()) target.rival(c,car,accent);
+            else if (target.beyond) target.arrow(c,accent);
+            else if (len2(target.at-car)>18*18) {
+                if (!racing) marker(c,target.at,true);
+                else {
+                    c.rect(target.at-V2{6,6},{12,12},Ink,1,6);
+                    c.rect(target.at-V2{4,4},{8,8},accent,1,4);
+                }
+            }
+            const V2 label=bottomLeft-V2{0,25};
+            const auto name=racing ? race.craft->name : std::string_view(goal->name);
+            const float height=std::min(17.f,144/textWidth(name,1,Typeface::Emphasis));
+            c.text(label+V2{14,(17-height)*.5f},name,height,accent,Align::Left,1,Typeface::Emphasis);
+            c.text(label+V2{MiniMapSize.x-14,0},distanceLabel(len(to-v.p.xy())),17,Paper,Align::Right);
         }
-        if (target.beyond) target.arrow(c,goal ? Amber : Cyan);
         if (flying) {
             planeMark(c,car,28,Ink);
             planeMark(c,car,22,Paper);
@@ -1131,11 +1179,6 @@ V2 miniMap(Canvas& c, const Game& game, V2 bottomLeft) {
             bowMark(c,car,30,Ink,{0,-1});
             bowMark(c,car,23,Paper,{0,-1});
         }
-        const V2 label=bottomLeft-V2{0,25};
-        const auto name=goal ? std::string_view(goal->name) : GaragePads[home].name;
-        const float height=std::min(17.f,144/textWidth(name,1,Typeface::Emphasis));
-        c.text(label+V2{14,(17-height)*.5f},name,height,goal ? Amber : Cyan,Align::Left,1,Typeface::Emphasis);
-        c.text(label+V2{MiniMapSize.x-14,0},distanceLabel(len(to-v.p.xy())),17,Paper,Align::Right);
         return MiniMapSize;
     }
     if (game.race.active) {
@@ -1150,13 +1193,7 @@ V2 miniMap(Canvas& c, const Game& game, V2 bottomLeft) {
                 const auto& rival=race.rivals[i];
                 if (chase ? !target || i!=race.foe : !rival.here || rival.progress.finish>0) continue;
                 const V2 position=chase ? game.visibleRival(i).p.xy() : rival.car.p.xy();
-                const Sighting foe(map,car,map.project(position));
-                if (foe.beyond) foe.arrow(c,color);
-                else {
-                    const V2 p=car+foe.way*std::max(17.f,len(foe.at-car));
-                    c.rect(p-V2{7,7},{14,14},Ink,1,7);
-                    c.rect(p-V2{5,5},{10,10},color,1,5);
-                }
+                Sighting(map,car,map.project(position)).rival(c,car,color);
             }
         }
     } else if (const auto* destination = nav.goal()) {
@@ -1170,7 +1207,7 @@ V2 miniMap(Canvas& c, const Game& game, V2 bottomLeft) {
         }
     }
     if (!game.race.active) miniMapPads(c,map,game,car);
-    for (const auto& [seat,mark] : friendMarks(map,game,car,car)) friendMark(c,game,seat,mark);
+    for (const auto& [seat,mark] : mapMarks(map,game,car,car)) friendMark(c,game,seat,mark);
     c.playerMark(car, {0,-1});
 
     constexpr std::string_view bearings[]{"E","SE","S","SW","W","NW","N","NE"};
@@ -1355,7 +1392,7 @@ MusicPlace musicPlace(const Canvas& c, const Game& game) {
     const float middle = c.width*.5f;
     MusicPlace road{{middle,c.height-inset.y-.5f*Music::Height},std::min(most,c.width-2*inset.x),false};
     if (game.hud) {
-        const V2 map = game.race.active && !game.race.tag() ? V2{raceMapSide(c),raceMapSide(c)} : MiniMapSize;
+        const V2 map = game.race.active && !game.race.craft && !game.race.tag() ? V2{raceMapSide(c),raceMapSide(c)} : MiniMapSize;
         const float left = inset.x+map.x+12, right = c.width-inset.x-gaugeWidth(game)-12;
         const float centered = 2*std::min(middle-left,right-middle);
         if (centered >= least) road.width = std::min(most,centered);
@@ -1385,7 +1422,8 @@ void drive(Canvas& c, const Game& game) {
     if (game.pilot.active && game.screen==Screen::Drive) flightHud(c,game);
     if (game.skipper.active && game.screen==Screen::Drive) boatHud(c,game);
     const bool event = game.race.active || (!craft && game.screen==Screen::Drive && (game.nearbyRace()>=0 || game.nearbyGarage()>=0));
-    if (event) raceHud(c,game);
+    if (game.race.active && game.race.craft) craftRaceHud(c,game);
+    else if (event) raceHud(c,game);
     const auto music = musicPlace(c,game);
     musicBar(c,game,music.middle,music.width);
     if (game.race.intro() || game.race.finished()) return;
@@ -1406,7 +1444,7 @@ void drive(Canvas& c, const Game& game) {
     const V2 offer = bottom(offerWidth);
     if (calling) invitation(c,game,offer,48,.8f,offerWidth);
     // A course shows the reset beside its other calls.
-    const bool holding = game.resetTime > 0 && !game.needResetRelease && (!game.race.active || game.race.tag());
+    const bool holding = game.resetTime > 0 && !game.needResetRelease && (!game.race.active || game.race.tag() || game.race.craft);
     // Let the fire warning and any failed repair explain themselves first.
     const Damage& damage = game.player.damage;
     const bool counting = instruments && !craft && !game.player.overboard && damage.onFire() && game.noticeTime <= 0;
@@ -1858,6 +1896,7 @@ void pauseMenu(Canvas& c, const Game& game) {
     constexpr float inset = 20, header = 50, groupGap = 10;
     const bool event = game.eventSelection>=0;
     const auto visible=game.pauseRows();
+    const std::string convergence=std::to_string(game.convergence)+" m";
     const auto targets=game.showQuickTP() ? game.teleportTargets() : std::uint8_t{};
     const float row = std::min(40.f,440.f/visible.size()); // Every row more keeps the panel's height, with room for a notice below.
     float rows = 0;
@@ -1897,7 +1936,8 @@ void pauseMenu(Canvas& c, const Game& game) {
                   d.powerLoss>=.30f ? "Power loss" : d.detached() ? "Hood lost" :
                   depth>.15f ? "Crushed" : depth>.015f ? "Dented" : d.worn>=.3f ? "Worn tires" : d.revision ? "Scuffed" : "Intact";
         }
-        if (i == 7) value = "Sensitivity";
+        const bool sight=i==7 && game.pilot.active;
+        if (i == 7) value = sight ? std::string_view(convergence) : "Sensitivity";
         if (i == RaceRow) key = game.key(Action::EnterRace,Keys::Road);
         if (i == ChaseRow) key = game.key(Action::EnterChase,Keys::Road);
         if (i == TogetherRow) value = game.room.together() ? std::string_view(players) : game.room.opening() ? "Connecting" : "";
@@ -1909,13 +1949,13 @@ void pauseMenu(Canvas& c, const Game& game) {
         const auto craft=game.pilot.plane.craft;
         const auto leave=!game.pilot.active ? "Leave boat" : skyport::drone(craft) ? "Leave drone" :
                          skyport::helicopter(craft) ? "Leave helicopter" : "Leave plane";
-        const auto title=i==6 && game.mode()!=Mode::Road ? leave : options[i];
+        const auto title=sight ? "Gun convergence" : i==6 && game.mode()!=Mode::Road ? leave : options[i];
         menuRow(c, {p.x,y}, {width,row}, back ? "Back" : title, game.selection == i, value, false, i,
                 back ? Action::Back : Action::Select, key);
         c.buttons.back().main = !event && !i;
         if (i == PhoneRow) c.buttons.back().label.clear(); // A phone that shows this menu is connected.
-        if (i == 3 || i == 4 || i == TrafficRow)
-            for (const Action way : {Action::Left,Action::Right}) c.offer(way,i,options[i],value);
+        if (i == 3 || i == 4 || i == TrafficRow || sight)
+            for (const Action way : {Action::Left,Action::Right}) c.offer(way,i,title,value);
         y += row;
     }
     adjustmentHints(c, game, {p.x,y+10}, width);
@@ -1952,13 +1992,18 @@ void pauseMenu(Canvas& c, const Game& game) {
     };
     const bool atHangar=game.pilot.active && game.nearbyGarage()==HangarPad, atDock=game.skipper.active && game.nearbyGarage()==DockPad;
     const bool rotor=game.pilot.active && skyport::rotorcraft(game.pilot.plane.craft);
+    const bool drone=rotor && skyport::drone(game.pilot.plane.craft);
     const Binding flight[]{
         {"Taxi / back up",flightKey(pad ? gas+" / "+brake : key(Action::Nitro)+" / "+key(Action::Handbrake),"Left stick up / "+flightRadioBrake(game),"Gas / Brake")},
         {"Takeoff / thrust",flightKey("Hold "+gas,"Left stick up / down","Nose up / Gas")},
-        {"Afterburner",flightKey(pad ? "Hold "+padKey("Gamepad_FaceButton_Bottom") : "Hold V",game.transmitter.automatic ? "SD" : "Nitro switch","V on keyboard")},
+        {drone ? "Flip / barrel roll" : "Afterburner",drone ?
+            flightKey(pad ? padKey("Gamepad_FaceButton_Bottom")+" + left stick" : "V + S / W / A / D",
+                      game.transmitter.automatic ? "SD + right stick" : "Nitro + right stick","V + direction on keyboard") :
+            flightKey(pad ? "Hold "+padKey("Gamepad_FaceButton_Bottom") : "Hold V",game.transmitter.automatic ? "SD" : "Nitro switch","V on keyboard")},
         {rotor ? "Rise / descend" : "Airbrake",rotor ? flightKey(gas+" / "+brake,"Left stick up / down","Gas / Brake") :
                                                       flightKey(brake,flightRadioBrake(game),"Brake")},
-        {"Fire","Hold "+(pad ? padKey(Keys::FireButton) : std::string(Keys::FireKey))},
+        {"Fire","Hold "+(rotor && game.filtered.stick && game.transmitter.flightBrake() ? flightRadioBrake(game) :
+                         pad ? padKey(Keys::FireButton) : std::string(Keys::FireKey))},
         {rotor ? "Roll" : "Steer / roll",flightKey(pad ? "Left stick left / right" : key(Action::Left)+" / "+key(Action::Right),
                                   "Right stick left / right","Tilt or slide")},
         {"Pitch up / down",flightKey(pad ? "Left stick back / forward" : key(Action::Nitro)+" / "+key(Action::Handbrake),
@@ -1985,7 +2030,7 @@ void pauseMenu(Canvas& c, const Game& game) {
         {"City atlas",key(Action::Atlas)}, {"Instruments",key(Action::Hud)}, {"Music bar",key(Action::MusicBar)},
         {"Time & weather",key(Action::Time)}, {"Repair",key(Action::Repair)}, {"Back to clear water",phone ? "Hold to reset" : key(Action::Reset)+"  1 s"}
     };
-    const auto bindings = game.pilot.active ? std::span<const Binding>(flight).subspan(rotor ? 3 : 0) : game.skipper.active ? std::span<const Binding>(water) : std::span<const Binding>(road);
+    const auto bindings = game.pilot.active ? std::span<const Binding>(flight).subspan(drone ? 2 : rotor ? 3 : 0) : game.skipper.active ? std::span<const Binding>(water) : std::span<const Binding>(road);
     c.text({controls,p.y+8},game.pilot.active ? "While flying" : game.skipper.active ? "On the water" : "While driving",22,Paper,Align::Left,1,Typeface::Emphasis);
     const float step = (footer+19-header-row*.5f-2*groupGap)/(std::size(bindings)-1);
     y = p.y+header+row*.5f;
@@ -2283,7 +2328,7 @@ std::string_view atlasEventName(const Game& game,const Canvas::Button& event) {
     if (event.action==Action::MapFriend) return game.room.name(event.index);
     if (event.action==Action::MapGarage) return GaragePads[event.index].name;
     if (event.action==Action::MapPark) return StuntParks[event.index].name;
-    if (event.action==Action::MapRace) return game.city->courses[event.index].name;
+    if (event.action==Action::MapRace) return game.mapCourses()[event.index].name;
     return Jumps[event.index].name;
 }
 
@@ -2295,7 +2340,8 @@ bool atlasEventMatches(const Game& game,const Canvas::Button& event,const Destin
 std::vector<Canvas::Button> atlasLaunches(Canvas& c,const Chart& map,const Game& game,V2 player) {
     constexpr V2 half{12,12};
     std::vector<Canvas::Button> events;
-    events.reserve(Jumps.size()+StuntParks.size()+game.city->courses.size()+GaragePads.size());
+    const auto courses=game.mapCourses();
+    events.reserve(Jumps.size()+StuntParks.size()+courses.size()+GaragePads.size());
     std::array<V2,ZoneNames.size()> districts;
     for (std::size_t i=0; i<districts.size(); ++i) districts[i] = map.project(destinations()[i].p.xy());
 
@@ -2337,16 +2383,17 @@ std::vector<Canvas::Button> atlasLaunches(Canvas& c,const Chart& map,const Game&
         }
         events.push_back({at-half,half*2,action,index});
     };
-    for (int i=0; i<int(StuntParks.size()); ++i) place(StuntParks[i].marker(),Action::MapPark,i);
-    for (int i=0; i<int(Jumps.size()); ++i) place(Jumps[i].marker(),Action::MapJump,i);
-    for (int i=0; i<int(game.city->courses.size()); ++i)
-        place(game.city->courses[i].pad.p.xy(),Action::MapRace,i);
+    if (game.mode()==Mode::Road) {
+        for (int i=0; i<int(StuntParks.size()); ++i) place(StuntParks[i].marker(),Action::MapPark,i);
+        for (int i=0; i<int(Jumps.size()); ++i) place(Jumps[i].marker(),Action::MapJump,i);
+    }
+    for (int i=0; i<int(courses.size()); ++i) place(courses[i].pad.p.xy(),Action::MapRace,i);
     for (int i=0; i<int(GaragePads.size()); ++i) place(padPlace(game,i),Action::MapGarage,i);
 
     return events;
 }
 
-void atlasSymbols(Canvas& c,const Game& game,std::span<const Canvas::Button> events,const FriendMarks& friends,
+void atlasSymbols(Canvas& c,const Game& game,std::span<const Canvas::Button> events,const MapMarks& friends,
                   const Canvas::Button* selected) {
     // buttonAt walks backwards. Register these after district dots and captions.
     for (const auto& event : events) {
@@ -2370,9 +2417,15 @@ void atlasSymbols(Canvas& c,const Game& game,std::span<const Canvas::Button> eve
             // Keep the full 24-unit target for both the pointer and controller.
             if (ring) c.rect(at-V2{11,11},{22,22},stroke,1,6);
             c.rect(at-V2{9,9},{18,18},Ink,.95f,4);
-            raceFlag(c,at,AtlasYellow,5);
+            if (game.mapCourses()[event.index].pursuit>0) {
+                constexpr RGB chase=0xff896b;
+                c.line(at+V2{-5,-5},at+V2{0,0},2,chase);
+                c.line(at+V2{0,0},at+V2{-5,5},2,chase);
+                c.line(at+V2{1,-5},at+V2{6,0},2,chase);
+                c.line(at+V2{6,0},at+V2{1,5},2,chase);
+            } else raceFlag(c,at,AtlasYellow,5);
             // The levels won there fill up below the flag.
-            const int won = game.records.beaten(game.city->courses[event.index]);
+            const int won = game.records.beaten(game.mapCourses()[event.index]);
             for (int i=0; won>=0 && i<int(Race::levels.size()); ++i)
                 c.rect(at+V2{2.5f*i-4.5f,3},{1.5f,4},i<=won ? AtlasYellow : 0x4b5662);
         } else {
@@ -2697,7 +2750,7 @@ std::string_view atlasMap(Canvas& c,const Game& game,const Chart& map,const Rout
     const V2 player = map.project(game.player.p.xy());
     if (game.mapZoom>1.4f) bayMarks(c,map); // Over the whole city they would crowd out the names.
     auto events = atlasLaunches(c,map,game,player);
-    const auto friends = friendMarks(map,game,map.origin+map.size*.5f,player);
+    const auto friends = mapMarks(map,game,map.origin+map.size*.5f,player);
     for (const auto& [seat,mark] : friends) events.push_back({mark.at-V2{12,12},{24,24},Action::MapFriend,seat});
     const Canvas::Button* selected = nullptr;
     const Canvas::Button* hovered = nullptr;
@@ -2789,7 +2842,9 @@ void atlas(Canvas& c,const Game& game,bool stacked) {
     const int mate = game.mapFriend();
     const int garage = game.mapGarage();
     const bool travel = game.mapJump() || game.mapPark()>=0;
-    const bool event = game.mapRace()>=0 || travel || mate>=0 || garage>=0;
+    const int course=game.mapRace();
+    const bool chase=course>=0 && game.mapCourses()[course].pursuit>0;
+    const bool event = course>=0 || travel || mate>=0 || garage>=0;
     const auto blocked=mate>=0 ? game.travelBlock(mate) : std::string_view{};
     const bool quick=game.showQuickTP();
     const auto targets=quick ? game.teleportTargets() : std::uint8_t{};
@@ -2894,8 +2949,8 @@ void atlas(Canvas& c,const Game& game,bool stacked) {
         } else {
             const auto face = event ? Typeface::Emphasis : Typeface::Label;
             c.text(notes,stop->name,std::min(21.f,notesWidth/textWidth(stop->name,1,face)),
-                   mate>=0 ? Room::colors[mate] : game.mapRace()>=0 ? AtlasYellow : garage>=0 ? Paper : event ? JumpOrange : SeaGlass,Align::Left,1,face);
-            const int course = game.mapRace(), won = course>=0 ? game.records.beaten(game.city->courses[course]) : -1;
+                   mate>=0 ? Room::colors[mate] : chase ? 0xff896b : course>=0 ? AtlasYellow : garage>=0 ? Paper : event ? JumpOrange : SeaGlass,Align::Left,1,face);
+            const int won=course>=0 ? game.records.beaten(game.mapCourses()[course]) : -1;
             const std::string detail = won>=0 ? std::string(Race::levels[won])+" won" : whole(stop->p.z/MetersPerFoot)+" ft";
             c.text(notes+V2{0,30},blocked.empty() ? std::string(district)+"   /   "+detail : std::string(blocked),17,Silver);
         }
@@ -2923,7 +2978,7 @@ void atlas(Canvas& c,const Game& game,bool stacked) {
     if (!stop) return;
     const float split = notesWidth*(event ? .47f : .53f);
     menuAction(c,buttons,{split,39},Action::Teleport,
-               game.mapRace()>=0 ? "Race" : travel ? "Travel" : "Teleport",game.key(Action::Teleport),keyHeight,blocked.empty());
+               chase ? "Chase" : course>=0 ? "Race" : travel ? "Travel" : "Teleport",game.key(Action::Teleport),keyHeight,blocked.empty());
     menuAction(c,buttons+V2{split+7,0},{notesWidth-split-7,39},Action::SetRoute,
                chosen ? "Clear route" : event ? "Directions" : "Set pin",game.key(Action::SetRoute),keyHeight);
 }

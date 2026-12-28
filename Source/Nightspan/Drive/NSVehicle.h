@@ -261,7 +261,7 @@ struct Vehicle {
     V3 p{},velocity{}; // Ground reference at the axle midpoint, in world axes.
     float yaw=0,pitch=0,roll=0,yawRate=0,pitchRate=0,rollRate=0;
     float heave=0,heaveRate=0,steerAngle=0,ax=0,ay=0;
-    float strain=0; // How long the driver has kept asking the tires for more than they hold, 1 once the tail goes.
+    float strain=0; // How long the rider has leaned a motorcycle beyond its tires' limit.
     float warmth=0; // Of the driven tires after a burnout, up to 1. They push harder off the line.
     float driftTime=0; // The car drifts while this is above 0: from Space letting the tail go until the tires have bitten again. At most .6.
     float nitro=0,burn=0; // Charge left in the bottle, and how hard it burns now. Both from 0 to 1.
@@ -354,7 +354,8 @@ inline float streetBite(float rack) {
 }
 constexpr float NitroMinimum=.05f; // The smallest charge that can start a new burn.
 constexpr float NitroSeconds=4.f; // How long a full bottle lasts.
-bool burnBottle(float& charge,float& burn,bool& spent,bool held,float dt,float cost); // The key and the bottle alone, for boats too. Whether the flame is lit.
+constexpr float NitroRefill=1/16.f; // Boats and planes refill at rest between burns.
+bool burnBottle(float& charge,float& burn,bool& spent,bool held,float dt,float cost,float refill=0);
 float burnNitro(Vehicle& v,const Spec& s,bool held,float dt,bool grounded=true); // One step of the button. Returns the push it gives now.
 float nitroPush(const Vehicle& v,const Spec& s); // Of the flame that burns, along the car.
 constexpr float LoadFade=-.16f; // Exponent of a tire's friction over its share of the weight.

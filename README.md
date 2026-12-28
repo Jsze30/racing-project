@@ -3,7 +3,7 @@
 [![Drive through Port Sable in Nightspan](Site/poster.jpg)](https://racing-project-gamma.vercel.app/)
 
 Nightspan is an open-world driving game for Apple silicon Macs, to play alone or [with up to seven friends](#play-together).
-Drive 30 cars and 26 motorcycles through [Port Sable, 2096](docs/design/port-sable.md), take off in [26 planes](#flying) or head out on the water in [26 boats](#boats).
+Drive 30 cars and 26 motorcycles through [Port Sable, 2096](docs/design/port-sable.md), fly [26 planes, 30 drones and 24 helicopters](#flying) or head out on the water in [26 boats](#boats).
 Explore ten districts and about 168 miles of roads, from Bay Tunnel to Beacon Line, 673 feet above the harbor.
 
 **[Download for Mac](https://github.com/Jsze30/racing-project/releases/latest/download/Nightspan-Mac.dmg)** · Apple silicon · macOS 14 or later.
@@ -32,13 +32,11 @@ A fast car takes nearly 5 g at 100 mph and more than 8 g at 200 mph.
 The bends still get wider with speed: a right-angle turn takes about 75 ft at 60 mph, 160 ft at 100 mph and 350 ft at 200 mph.
 A tap on **A** or **D** only nudges the car, and the turn builds up as you hold it.
 
-On a controller, about four fifths of the stick stays clean at any speed.
-Hold **A** or **D** or that much of the stick, and the vehicle stays at the limit of its tires through a long bend.
-Ask for more, and they squeal and push wide first, as real tires do past 6 to 10 degrees of slip.
-Up to about 70 mph turning alone never spins a car.
-Faster than that, keeping the stick pushed all the way brings the rear round after about two seconds at 100 mph and one second at 200 mph.
-If you keep turning then, the car spins right round and loses much of its speed.
-Rear-engine and rear-drive cars let go first, and all-wheel drive takes longer.
+At high speed, try about four fifths of the stick for a tight turn.
+Too much steering makes the front tires slide and the car run wide.
+Ease the steering back a little to tighten the turn, or slow down for the corner.
+Holding full lock no longer starts a timed rear slide on cars.
+Use the handbrake to break the rear loose deliberately.
 A bike slides its rear tire and goes down only if you keep pulling into the bend.
 To catch a slide, let go of the key at once, ease off the gas and steer gently against it.
 Accelerating and turning share the tires' grip, so full gas or a sudden lift in the middle of a fast bend starts a slide too.
@@ -169,7 +167,7 @@ It is always race weekend there: fans camp along the shore and inside the oval, 
 
 ## Flying
 
-Choose from 26 planes, 24 drones and 24 helicopters at **Hangar 3**, on your own or in a room with friends.
+Choose from 26 planes, 30 drones and 24 helicopters at **Hangar 3**, on your own or in a room with friends.
 Open the [City atlas](#city-atlas) with **M** or **D-pad right** and select the cyan airplane at Skyport.
 Press **Space**, **A** on Xbox or **Cross** on PlayStation to travel there, or double-click the airplane.
 In a car or on a bike, stop on the yellow pad and press **Space**, **A** or **Cross**.
@@ -185,6 +183,7 @@ Press **Space**, **A** or **Cross** to confirm **Fly**.
 
 Helicopters launch from the helipad beside Hangar 3.
 Drones have a smaller pad alongside it.
+The six real-world drone designs use game scale and flight rates so you can see and race them alongside the rest of the fleet.
 Hold **Space** to climb or **Shift** to descend.
 Use the right or left trigger on a controller.
 Pitch, roll and yaw work like a plane's controls.
@@ -193,6 +192,11 @@ Let go to brake into a hover.
 Hold **Shift** over a clear surface to land.
 The Tanager can land on water.
 
+On a drone, hold **V** and tap **A / D** to roll left or right, **S** to flip forward or **W** to flip backward.
+On a controller, hold **A** or **Cross** and push the left stick in that direction.
+Center the stick or release the button before another trick.
+Leave room above the ground to complete the rotation.
+
 Press **C**, **Y** or **Triangle** to change cameras.
 The cockpit view puts you behind the helicopter's instruments or in the drone's front camera.
 Hold **Backspace** or **D-pad down** for one second to return to your pad.
@@ -200,10 +204,10 @@ When stopped there, press **G** or **D-pad left** to reopen the hangar.
 
 | Drone class | Aircraft |
 | --- | --- |
-| Sprint | Redshift, Razorfish, Helior, Crossbolt, Firetail, Ionwing |
-| Freestyle | Kickflip, Pinwheel, Sidewinder, Tumbler, Spinel, Jackknife |
-| Scout | Glasswing, Aperture, Nightjar, Periscope, Farsight, Echolot |
-| Hauler | Portage, Trestle, Windlass, Cistern, Boxcar, Mammoth |
+| Sprint | Redshift, Razorfish, Helior, Crossbolt, Firetail, Ionwing, DJI FPV |
+| Freestyle | Kickflip, Pinwheel, Sidewinder, Tumbler, Spinel, Jackknife, DJI Avata 2, GEPRC MARK5 |
+| Scout | Glasswing, Aperture, Nightjar, Periscope, Farsight, Echolot, DJI Mavic 3 Pro, DJI Inspire 3 |
+| Hauler | Portage, Trestle, Windlass, Cistern, Boxcar, Mammoth, DJI FlyCart 30 |
 
 | Helicopter class | Aircraft |
 | --- | --- |
@@ -212,14 +216,36 @@ When stopped there, press **G** or **D-pad left** to reopen the hangar.
 | Rescue | Airbus H145, MH-65 Dolphin, MH-60T Jayhawk, AW139, Ka-32, Puffin |
 | Heavy | CH-47 Chinook, CH-53K King Stallion, S-64 Skycrane, Mi-26 Halo, Ironclad, Crossbill |
 
+### Races and chases on water and in the air
+
+Open **City atlas** in a boat, plane, drone or helicopter.
+The map shows six races and three timed chases for your current vehicle type.
+Select a yellow flag for a race or orange chevrons for a chase, then press **Space**, **A** or **Cross**.
+You can also choose **Race** or **Chase** from the pause menu.
+Use left and right to change the course or rival skill.
+Choose **Time trial** to race the clock alone.
+
+Fly through the gold ring or steer between the gold buoys.
+Cyan marks the gates ahead.
+A missed gate sends you back for another approach while the clock keeps running.
+Hold reset for a second to return to the last gate.
+In a chase, tag the escaping boat or shoot down the escaping aircraft before time runs out.
+The chases have no required gates.
+These events are local, with computer rivals.
+Exiting returns you to your previous flight or voyage.
+
 ### Aircraft guns
 
-Aim with the center sight on any plane, drone or helicopter.
+Aim the nose of your aircraft at the target.
+The sight follows the guns when you look around.
+Pause and adjust **Gun convergence** from 50 to 1,200 m to set where the shots from both sides meet.
 Hold **K** to fire, or use **B** on Xbox or **Circle** on PlayStation.
+While firing, tap **Q / E** or a shoulder button for a small turn, or hold it for a full turn.
+On the RadioMaster Pocket, hold **SE** to fire from a drone or helicopter.
 The sight flashes on a hit and turns red when the target is disabled.
 Sustained hits can stall a car or bring down an aircraft.
 In a room, friends can hit each other while driving or flying in free roam.
-A crash returns a plane to the runway and a drone or helicopter to its pad.
+In free roam, a crash returns a plane to the runway and a drone or helicopter to its pad.
 
 ### Planes
 
@@ -237,7 +263,8 @@ Release **W** or center the stick and the plane keeps climbing where it points.
 Only a gentle climb levels out by itself.
 Release **Space** or the trigger in the air and the engine holds a steady cruise by itself.
 Hold **V**, **A** or **Cross** at any time for the afterburner, which pushes harder and past the normal top speed.
-It lights at once at any thrust, even with the airbrake out.
+The four banks of amber marks show how much charge remains.
+A full burn lasts about four seconds, and the charge returns over about 16 seconds.
 
 | Control | Keyboard | Xbox | PlayStation |
 | --- | --- | --- | --- |
@@ -278,8 +305,7 @@ At speed they fly like the others, and they hover again when you slow down with 
 
 The **DHC-2 Beaver** and **Petrel** can also land on open water and take off from it.
 
-The arrow by the gear indicator leads you to a runway: first to a point well out from its end, then straight down its middle.
-In the Harrow and Corona it points to the pad.
+Choose a destination in the atlas when you want a heading on the mini-map.
 When you see **Let go to land**, you're lined up well enough.
 Let go of everything, and the plane slows down, lowers its gear, follows the runway and touches down by itself.
 Steer, pull or push at any time to correct it, and give gas to fly on.
@@ -348,7 +374,8 @@ Held down, the same button burns nitro.
 Fast hulls climb onto the surface as they speed up, and foilers rise clear of it.
 Hold **Shift**, **LB** or **L1** in a turn to let the stern slide.
 On the keyboard, hold **E** to raise the bow for more speed or **X** to lower it for a tighter turn.
-A full bottle of [nitro](#nitro) burns for about four seconds and refills by itself in about 16.
+The blue arc around the speedometer shows the [nitro](#nitro) remaining.
+A full bottle burns for about four seconds and refills by itself in about 16.
 At top speed, nitro or a raised bow can flip the Cigarette 515, Mystic C5000 and Unlimited Hydroplane over backward.
 A capsized boat rolls back up by itself after a moment.
 If you're stuck, hold **Backspace** or **D-pad down** for a second to return to clear water.
@@ -504,7 +531,8 @@ At Skyport, the cyan airplane marks [Hangar 3](#flying) and the house marks **Sk
 The cyan boat marks [West Quay Dock](#boats).
 Press **G** to select the nearest garage, dock or hangar and again for the next one.
 In a plane or boat, **G** selects your own hangar or dock first and **Space** takes you back there.
-Teleporting anywhere else returns you to your car or bike.
+Choose a flag or a chase to enter an event with the craft you're using.
+Teleporting to a road destination returns you to your car or bike.
 **F** sets a straight course, which the mini-map shows with the distance.
 Orange wedges on both maps point along 14 jumps that send you through the air onto a different road.
 Follow the **RAMP** signs from the street onto the launch lanes.
@@ -621,6 +649,9 @@ Move the right stick sideways to steer or bank and the left stick sideways to ya
 Hold the handbrake switch for the airbrake and press the nitro switch to turn the afterburner on or off.
 On a stock Pocket those are **SE** and **SD**.
 For drones and helicopters, center the left stick to hover, raise it to climb or lower it to descend.
+Hold **SE** to fire on either of them.
+On a drone, toggle **SD** and move the right stick to roll or flip.
+Return the stick to center for another trick.
 
 A [boat](#boats) uses your driving setup.
 Raise the left stick to go ahead and lower it to brake, then go astern.

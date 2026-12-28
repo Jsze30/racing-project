@@ -419,6 +419,9 @@ struct Course {
     std::vector<int> itinerary; // The roads in order. A negative one is driven from its B junction.
     std::vector<float> arc,width,bank,curvature,pace; // The bank follows the travel, as in Hit.
     std::vector<float> checkpoints; // Ordered distances. The last one is the finish.
+    // In the air or on water each point of the line is a gate. Width and clearance are radii.
+    std::vector<float> clearance;
+    float pursuit=0; // A timed chase on this course, in seconds. Zero for a race.
     struct Turn {float s,angle,speed; int road;}; // Degrees. Right is positive.
     std::vector<Turn> turns;
     std::unordered_map<int,std::vector<Footprint>> barricades; // By map cell, like the fixtures. They close every way off the course.

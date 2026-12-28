@@ -687,9 +687,10 @@ void raceGeometry(Mesh& out,const Game& game,V3 eye) {
     if (!game.city) return;
     const City& city=*game.city;
     const Race& race=game.race;
+    if (race.active && race.craft) return;
     Geo g{out};
     if (!race.active) {
-        for (const Course& course:city.courses) entryPad(g,city,course.pad,eye);
+        if (game.mode()==Mode::Road) for (const Course& course:city.courses) entryPad(g,city,course.pad,eye);
         for (const Garage& garage:GaragePads) garagePad(g,garage.pad,eye);
         for (const Mode mode:{Mode::Plane,Mode::Boat}) craftPad(g,game,mode,eye);
         return;

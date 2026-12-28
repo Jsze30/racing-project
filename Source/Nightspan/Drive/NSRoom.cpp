@@ -950,7 +950,7 @@ void closePicker(Game& game);
 void sendOffer(Room& room,std::uint8_t to,std::uint8_t now);
 
 // A race that this Mac runs by itself, which friends can still join.
-bool alone(const Race& race) {return race.active && !race.event && !race.tag() && !race.finished();}
+bool alone(const Race& race) {return race.active && !race.craft && !race.event && !race.tag() && !race.finished();}
 
 // The vehicles that everybody is evened out by.
 // The same on the host and on every guest.
@@ -1909,6 +1909,7 @@ void follow(Game& game) {
 // Setup and pause each gain a row with friends around. Keep the one in focus.
 void meet(Game& game,std::uint8_t friends) {
     Race& race=game.race;
+    if (race.craft) return; // Repopulate the invite rows when back in free roam.
     const bool more=friends && !race.friends,less=!friends && race.friends;
     const int start=race.startRow(),settings=race.settingsRow();
     const auto rows=race.setupRows();
@@ -2239,6 +2240,7 @@ void Game::roomStep() {
         swapStreet(i);
     }
     traffic.clock=room.time;
+    if (race.active && race.craft) return;
     makeRoom(race);
     for (int slot=0;slot<int(race.rivals.size());++slot) {
         auto& r=race.rivals[slot];

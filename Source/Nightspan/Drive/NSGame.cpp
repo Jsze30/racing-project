@@ -147,9 +147,8 @@ void sampleControls(Game& game, Controls raw, bool brakeTap) {
     } else if (raw.analog) {
         input.steer = lerp(steer, steer * steer * steer, .25f * sat(speed / 30));
     } else {
-        // A key goes straight to two fifths of what the tires hold, so a tap only nudges the car, a moment later to four
-        // fifths, and back from there. Held on, it winds up to that limit and stays about there through a long bend. At speed
-        // it slowly creeps past it, until the tail goes. Against a slide it answers at once.
+        // A tap nudges the car, a short hold reaches four fifths of the grip.
+        // Wind on through the peak into front scrub. Countersteering answers at once.
         const Spec& car = spec(player.model);
         const float fast = smooth(14.f, 44.f, speed), tail = player.tail();
         const bool changing = input.steer * steer < 0, countering = std::abs(tail) > .08f && steer * tail < 0;
@@ -159,7 +158,7 @@ void sampleControls(Game& game, Controls raw, bool brakeTap) {
         const float full = rackShare(car, game.grounded(), speed, game.weather.wet, 1.f);
         const float easy = raw.handbrake || player.driftTime > 0 || countering ? 1.f : .8f * full;
         const float quick = steer == 0 ? lerp(.032f, .16f, fast) : lerp(.041f, .14f, fast);
-        const float creep = lerp(1.8f, lerp(19.f, 8.f, smooth(45.f, 90.f, speed)), smooth(31.f, 45.f, speed));
+        const float creep = car.bike ? lerp(1.8f, lerp(19.f, 8.f, smooth(45.f, 90.f, speed)), smooth(31.f, 45.f, speed)) : 1.8f;
         const float nudge = easy < 1.f ? .5f * easy : easy, now = std::abs(input.steer);
         const float travel = now < nudge || steer == 0 ? quick : now < easy ? lerp(.16f, .30f, smooth(30.f, 70.f, speed)) / (easy - nudge) : now < 1.1f * full ? 3.2f : creep;
         const float next = approach(input.steer, steer, FixedDt * game.handling.gain(Handling::SteeringRow) / travel), stop = now < nudge ? nudge : easy;
@@ -317,6 +316,25 @@ void show(Game& game, Screen next, int focus = 0) {
 void setUp(Game& game, Race::Mode mode, int course, bool chosen) {
     Race& race = game.race;
     const Vehicle& player = game.player;
+    if (game.mode()!=Mode::Road) {
+        const auto courses=game.craftCourses();
+        if (course<0) {
+            const auto match=std::ranges::find_if(courses,[&](const Course& c){return (c.pursuit>0)==(mode==Race::Mode::Chase);});
+            if (match==courses.end()) return;
+            course=int(match-courses.begin());
+        }
+        // Craft events use a private field. Keep the room and its invite
+        // choices intact, without exposing road teams in the briefing.
+        race.friends=0;
+        race.craft=&courses[course];
+        race.mode=race.craft->pursuit>0 ? Race::Mode::Chase : Race::Mode::Circuit;
+        race.course=course;
+        race.skill=std::max(race.lowest(),race.skill);
+        game.beforeRace=game.screen;
+        game.noticeTime=0;
+        show(game,Screen::Race,chosen ? race.startRow() : 0);
+        return;
+    }
     game.park(); // With room for the lens on every side.
     // Keep the chosen deck, lane and facing even where several roads cross.
     const Hit here = game.city->sample(player.p, player.road);
@@ -1374,13 +1392,17 @@ void Game::advance(float delta, Controls raw) {
             for (auto& rival:race.rivals) rival.gun.tick(FixedDt);
             roomStep();
         }
-        if (mode()!=Mode::Road && paused()) {
+        if (mode()!=Mode::Road && paused() && !results()) {
             craftIdle();
             continue;
         }
+        if (race.active && race.craft && craftCountdown(FixedDt)) continue;
         if (pilot.active) {
             Controls demand=raw;
             demand.handbrake|=brakeTap;
+            // The Pocket's spring-loaded brake is free on a rotorcraft.
+            // Keep taps received between frames, including on Bluetooth.
+            if (demand.stick && skyport::rotorcraft(pilot.plane.craft)) demand.fire|=demand.handbrake;
             const bool canReset=!needResetRelease, crashed=pilot.impact>0;
             flightStep(demand,FixedDt);
             if (demand.fire && !demand.lookBack && !crashed && !demand.reset && pilot.impact<=0 &&
@@ -1390,14 +1412,16 @@ void Game::advance(float delta, Controls raw) {
                 transmitter.drive(*this,demand,false,0);
                 if (raw.stick) raw.throttle=0; // Remaining ticks share this frame's sample, including held Recover.
             }
-            craftGuide();
+            if (race.active && race.craft) craftProgress(FixedDt);
+            else craftGuide();
             continue;
         }
         if (skipper.active) {
             Controls demand=raw;
             demand.handbrake|=brakeTap;
             boatStep(demand,FixedDt);
-            craftGuide();
+            if (race.active && race.craft) craftProgress(FixedDt);
+            else craftGuide();
             continue;
         }
         if (race.active) {
@@ -1664,8 +1688,17 @@ void Game::pinEvent(Action kind, int index) {
         mapCursor = marker;
     };
     if (kind==Action::MapRace) {
-        const auto& course = city->courses[index];
-        pin(course.pad,course.name,course.pad.p.xy());
+        const auto courses=mapCourses();
+        if (index<0 || index>=int(courses.size())) return;
+        const auto& course=courses[index];
+        if (mode()==Mode::Road) pin(course.pad,course.name,course.pad.p.xy());
+        else {
+            mapLevels.clear();
+            mapPin={std::string(course.name),course.pad.p};
+            mapCursor=course.pad.p.xy();
+            selection=Navigation::Custom;
+            mapMoved=true;
+        }
     } else if (kind==Action::MapPark) {
         const auto& park = StuntParks[index];
         pin(waypoint(park.entrance,park.road),park.name,park.marker());
@@ -1951,6 +1984,11 @@ bool Game::raceAction(Action command) {
                command==Action::Repair ||
                (!choosing() && command>=Action::Pick1 && command<=Action::Pick9);
     }
+    if (mode()!=Mode::Road && !race.active && (screen==Screen::Drive || screen==Screen::Pause) &&
+        (command==Action::EnterRace || command==Action::EnterChase)) {
+        setUp(*this,command==Action::EnterChase ? Race::Mode::Chase : Race::Mode::Circuit,-1,false);
+        return true;
+    }
     if (!race.active && (screen==Screen::Drive || screen==Screen::Pause) && command==Action::EnterChase) {
         setUp(*this,Race::Mode::Escape,-1,true);
         return true;
@@ -2023,10 +2061,12 @@ bool Game::raceAction(Action command) {
     } else if (!race.active) {
         if (back) {
             race.course=race.paint=-1;
+            race.craft=nullptr;
             race.mode=Race::Mode::Circuit;
             show(*this,beforeRace,beforeRace==Screen::Pause ? pauseSelection : beforeRace==Screen::Drive ? 0 : Navigation::Custom);
         } else if (command==Action::StartRace || command==Action::CallFriends || (confirm && selection==race.startRow())) {
-            if (wanting()) roomRequest(false,true);
+            if (race.craft) startCraftRace(true);
+            else if (wanting()) roomRequest(false,true);
             else if (lostInvite) notify("Friend left. Go back to start alone.");
             else if (command!=Action::CallFriends) startRace(true);
         } else if (race.tag() && race.friends && (confirm || (command>=Action::Pick1 && command<=Action::Pick9)) &&
@@ -2048,11 +2088,12 @@ bool Game::raceAction(Action command) {
             case Race::Setup::Role: race.mode=race.mode==Race::Mode::Chase ? Race::Mode::Escape : Race::Mode::Chase; break;
             case Race::Setup::Course:
                 race.course=courseBeside(d);
-                race.closed=city->courses[race.course].closed();
+                if (race.craft) race.craft=&craftCourses()[race.course];
+                else race.closed=city->courses[race.course].closed();
                 break;
             case Race::Setup::Vehicle: break;
             case Race::Setup::Skill:
-                if (!race.tag() || !wanting()) race.skill=std::clamp(race.skill+d,race.lowest(),int(Race::levels.size())-1);
+                if (race.craft || !race.tag() || !wanting()) race.skill=std::clamp(race.skill+d,race.lowest(),int(Race::levels.size())-1);
                 break;
             case Race::Setup::Ghost:
                 if (!wanting()) race.ghost.on=!race.ghost.on;
@@ -2120,7 +2161,6 @@ void Game::action(Action command) {
         else if (command==Action::ExitRace && race.active) exitRace();
         return;
     }
-    if (mode()!=Mode::Road && (command==Action::EnterRace || command==Action::EnterChase)) return;
     // Pairing is modal. Keep the orbit, map cursor and any open event intact.
     if (screen==Screen::Phone) {
         const bool confirm=command==Action::Confirm;
@@ -2159,6 +2199,7 @@ void Game::action(Action command) {
         return;
     }
     if (command==Action::JoinEvent) {
+        if (race.craft) return;
         if (codeEntry || nameEntry) return;
         if (choosing() && joining()) raceAction(Action::Confirm); // In what is on show.
         if (joining()) joinEvent();
@@ -2183,6 +2224,12 @@ void Game::action(Action command) {
             nameEntry.emplace();
             selection=nameRow();
         }
+        return;
+    }
+    if (screen==Screen::Pause && pilot.active && selection==7 &&
+        (command==Action::Confirm || command==Action::Left || command==Action::Right)) {
+        if (command==Action::Confirm && convergence==int(Gun::Range)) convergence=50;
+        else convergence=std::clamp(convergence+(command==Action::Left ? -50 : 50),50,int(Gun::Range));
         return;
     }
     if (screen==Screen::Pause && selection==TrafficRow &&
@@ -2364,7 +2411,6 @@ void Game::action(Action command) {
         if (command == Action::Teleport) {
             if (mapFriend()>=0) return teleportToFriend(*this,mapFriend());
             if (const int course = mapRace(); course >= 0 && !race.active) {
-                if (mode()!=Mode::Road) leaveCraft();
                 setUp(*this, Race::Mode::Circuit, course, true);
                 return;
             }
@@ -2860,7 +2906,9 @@ std::pair<V3,V3> Game::sightOf(int index) const {
     const float f=sat(float(accumulator/FixedDt));
     if (r.out()==Mode::Plane) {
         const auto plane=r.pilot.shown(f);
-        return {plane.p,plane.p+Up*(skyport::airframe(plane.craft).height+.6f)};
+        const auto& size=skyport::airframe(plane.craft);
+        const V3 center=race.craft && race.tag() ? plane.frame().point(size.bodyCenter()) : plane.p;
+        return {center,plane.p+Up*(size.height+.6f)};
     }
     if (r.out()==Mode::Boat) {
         const auto boat=r.skipper.shown(f);

@@ -68,7 +68,7 @@ void courseArrow(Canvas& c,V2 at,V2 to,float yaw,RGB color) {
     c.line(base+side*8,tip,3,color);
 }
 
-void flightPath(Canvas& c,const Lens& lens,const Airfield::Flight& plane) {
+void flightPath(Canvas& c,const Lens& lens,const Airfield::Flight& plane,std::optional<V2> sight) {
     // Project the direction of travel at infinity, independent of the chase camera's offset.
     const Frame eye=pose(lens.p,lens.yaw,lens.pitch,lens.roll);
     const float depth=dot(plane.velocity,eye.x);
@@ -76,7 +76,7 @@ void flightPath(Canvas& c,const Lens& lens,const Airfield::Flight& plane) {
     const float scale=.5f*c.width/(std::tan(.5f*radians(lens.fov))*std::max(1.25f,c.width/c.height));
     const V2 offset=V2{dot(plane.velocity,eye.y),-dot(plane.velocity,eye.z)}*(scale/depth);
     const V2 at=V2{c.width,c.height}*.5f+offset;
-    if (len2(offset)<34*34 || std::abs(offset.x)>.45f*c.width || at.y<.05f*c.height || at.y>.95f*c.height-Instruments.y-24) return;
+    if ((sight && len2(offset-*sight)<42*42) || std::abs(offset.x)>.45f*c.width || at.y<.05f*c.height || at.y>.95f*c.height-Instruments.y-24) return;
     // In a steep dive or a look around, let the cue leave the view rather than pinning it to a pane.
     for (const Draw& item:c.items) if (item.kind==Glyph::Glass) {
         const V2 p=at-item.a;
@@ -98,27 +98,31 @@ void flightPath(Canvas& c,const Lens& lens,const Airfield::Flight& plane) {
     stroke(2,FlightMint,1);
 }
 
-// Lands where it likes, so the way home leads to its own pad.
 bool needsNoRunway(skyport::Craft craft) {return skyport::airframe(craft).hover;}
 
-// Anything else is led to a point well out from the nearer end first, and from there down the runway.
-V2 homeCourse(const Airfield::Flight& plane) {
-    if (needsNoRunway(plane.craft)) return skyport::padFor(plane.craft).p.xy()-plane.p.xy();
-    const auto& runway=*std::ranges::find_if(skyport::Runways,&skyport::Runway::planes); // The one with a free way in.
-    V2 to=(runway.a+runway.b)*.5f-plane.p.xy();
-    const float beyond=std::abs(to.x)-.5f*(runway.b.x-runway.a.x);
-    if (std::abs(to.y)>60+.25f*std::max(0.f,beyond)) {
-        constexpr float Out=3000;
-        return V2{to.x>0 ? runway.a.x-Out : runway.b.x+Out,runway.a.y}-plane.p.xy();
+// Four banks of five vanes, one second of full thrust per bank.
+void afterburner(Canvas& c,V2 at,const Airfield::Pilot& pilot,float time) {
+    const float charge=pilot.nitro;
+    const bool waiting=pilot.spent || (charge<NitroMinimum && pilot.boost==0);
+    const RGB glow=waiting ? FlightSilver : pilot.boost>0 ? 0xff9966 : FlightAmber;
+    c.text(at,waiting ? "Recharging" : "Afterburner",16,glow,Align::Left,1,Typeface::Emphasis);
+    c.text(at+V2{264,0},std::to_string(std::lround(charge*100))+"%",16,FlightWhite,Align::Right,1,Typeface::Emphasis);
+    for (int i=0;i<20;++i) {
+        const V2 foot=at+V2{12.f*i+5*(i/5),34},head=foot+V2{5,-12};
+        const float amount=sat(charge*20-i);
+        const auto vane=[&](float width,RGB color,float alpha) {
+            if (width<=0) return;
+            const V2 side{9*width,0};
+            c.tri(foot,head,head+side,color,alpha);
+            c.tri(foot,head+side,foot+side,color,alpha);
+        };
+        vane(1,FlightSilver,.22f);
+        const float sweep=std::fmod(time*26,26.f)-i;
+        vane(amount,mixColor(glow,FlightWhite,pilot.boost*smooth(3,0,std::abs(sweep))),1);
     }
-    // Once lined up over the strip, keep looking down the centre line past its midpoint.
-    const float east=std::cos(plane.yaw);
-    if (std::abs(to.y)<skyport::Runway::width && std::abs(east)>.9f && plane.p.x>runway.a.x && plane.p.x<runway.b.x)
-        to.x=(east>0 ? runway.b.x : runway.a.x)-plane.p.x;
-    return to;
 }
 
-void instruments(Canvas& c,V2 at,const Airfield::Flight& plane,const Airfield::Pilot& pilot,bool returning) {
+void instruments(Canvas& c,V2 at,const Airfield::Flight& plane,const Airfield::Pilot& pilot,float time) {
     c.glass(at,Instruments,21,.68f);
     c.text(at+V2{74,7},airspeed(plane.speed),46,FlightWhite,Align::Center,1,Typeface::Display);
     c.text(at+V2{220,7},std::to_string(std::lround(plane.p.z/MetersPerFoot)),46,FlightWhite,Align::Center,1,Typeface::Display);
@@ -126,37 +130,33 @@ void instruments(Canvas& c,V2 at,const Airfield::Flight& plane,const Airfield::P
     c.text(at+V2{220,53},"Altitude (ft)",16,FlightSilver,Align::Center,1,Typeface::Emphasis);
     const bool rotor=skyport::rotorcraft(plane.craft);
     const float thrust=rotor ? sat(plane.power) : sat(pilot.plane.power/.9f); // The afterburner starts past that.
-    const RGB glow=mixColor(FlightMint,FlightAmber,smooth(.92f,1.f,pilot.plane.power));
-    c.text(at+V2{18,83},rotor ? "Power" : "Thrust",17,FlightWhite,Align::Left,1,Typeface::Emphasis);
-    c.rect(at+V2{83,90},{145,5},FlightSilver,.26f,2);
-    c.rect(at+V2{83,90},{145*thrust,5},glow,1,2);
-    c.text(at+V2{282,83},std::to_string(std::lround(thrust*100))+"%",17,glow,Align::Right,1,Typeface::Emphasis);
-    c.line(at+V2{18,112},at+V2{282,112},1,FlightSilver,.24f);
     const bool moving=plane.stow>.01f && plane.stow<.99f;
     const auto gear=moving ? "Gear moving" : plane.stow<.5f ? "Gear down" : "Gear up";
     const auto state=pilot.grounded ? "Landed" : plane.velocity.z>1 ? "Climbing" : plane.velocity.z<-1 ? "Descending" :
                      len2(plane.velocity.xy())<1 ? "Hovering" : "In flight";
-    if (pilot.protection>0) {
-        c.text(at+V2{18,122},"Protected  "+std::to_string(int(std::ceil(pilot.protection)))+" s",16,FlightMint,Align::Left,1,Typeface::Emphasis);
-    } else if (plane.damage>0) {
-        const auto hull="Hull  "+std::to_string(std::lround(100*sat(1-plane.damage)))+"%";
-        c.text(at+V2{18,122},hull,16,plane.damage>.6f ? FlightRed : FlightAmber,Align::Left,1,Typeface::Emphasis);
-    } else c.text(at+V2{18,122},rotor ? state : gear,16,!rotor && moving ? FlightAmber : FlightSilver,Align::Left,1,Typeface::Emphasis);
-    if (pilot.grounded && !rotor) {
-        if (returning) return;
-        const auto mode=plane.stage!=Airfield::Stage::LineUp ? "Taxi" : needsNoRunway(plane.craft) ? "Vertical takeoff" :
-                        "Takeoff  "+airspeed(skyport::airframe(plane.craft).rotate)+" mph";
-        c.text(at+V2{282,122},mode,16,FlightMint,Align::Right,1,Typeface::Emphasis);
-    } else {
-        const V2 to=homeCourse(plane);
-        if (rotor && pilot.grounded && len2(to)<16) {
-            c.text(at+V2{282,122},"On pad",16,FlightMint,Align::Right,1,Typeface::Emphasis);
-            return;
-        }
-        const auto course=(needsNoRunway(plane.craft) ? "Pad  " : "Runway  ")+bearing(heading(to));
-        c.text(at+V2{282,122},course,16,FlightMint,Align::Right,1,Typeface::Emphasis);
-        courseArrow(c,at+V2{264-keyWidth(course,16),130},to,plane.yaw,FlightMint);
+    const V2 status=at+V2{18,rotor ? 121.f : 78.f};
+    if (pilot.protection>0)
+        c.text(status,"Protected  "+std::to_string(int(std::ceil(pilot.protection)))+" s",16,FlightMint,Align::Left,1,Typeface::Emphasis);
+    else if (plane.damage>0)
+        c.text(status,"Hull  "+std::to_string(std::lround(100*sat(1-plane.damage)))+"%",16,plane.damage>.6f ? FlightRed : FlightAmber,Align::Left,1,Typeface::Emphasis);
+    else c.text(status,rotor ? state : gear,16,!rotor && moving ? FlightAmber : FlightSilver,Align::Left,1,Typeface::Emphasis);
+    if (rotor) {
+        const auto rate=std::lround(plane.velocity.z/MetersPerFoot);
+        c.text(at+V2{18,83},"Power",17,FlightWhite,Align::Left,1,Typeface::Emphasis);
+        c.rect(at+V2{83,90},{145,5},FlightSilver,.26f,2);
+        c.rect(at+V2{83,90},{145*thrust,5},FlightMint,1,2);
+        c.text(at+V2{282,83},std::to_string(std::lround(thrust*100))+"%",17,FlightMint,Align::Right,1,Typeface::Emphasis);
+        c.line(at+V2{18,112},at+V2{282,112},1,FlightSilver,.24f);
+        c.text(status+V2{264,0},(rate>0 ? "+" : "")+std::to_string(rate)+" ft/s",16,FlightMint,Align::Right,1,Typeface::Emphasis);
+        return;
     }
+    std::string mode="Thrust  "+std::to_string(std::lround(thrust*100))+"%";
+    if (pilot.grounded) {
+        mode=plane.stage!=Airfield::Stage::LineUp ? "Taxi" : needsNoRunway(plane.craft) ? "Vertical takeoff" :
+             "Takeoff  "+airspeed(skyport::airframe(plane.craft).rotate)+" mph";
+    }
+    c.text(status+V2{264,0},mode,16,FlightMint,Align::Right,1,Typeface::Emphasis);
+    afterburner(c,at+V2{18,102},pilot,time);
 }
 
 } // namespace
@@ -221,17 +221,19 @@ void groundTips(Canvas& c,const Game& game,V2 top,bool atHangar,bool returning) 
     const auto& type=skyport::airframe(plane.craft);
     if (skyport::rotorcraft(plane.craft)) {
         const auto key=[&](Action action) {return std::string(game.key(action,Keys::Road));};
-        const auto fire=std::string(game.gamepad ? Keys::name(Keys::FireButton,game.playstation) : Keys::FireKey);
+        const auto fire=game.filtered.stick && game.transmitter.flightBrake() ? flightRadioBrake(game) :
+            std::string(game.gamepad ? Keys::name(Keys::FireButton,game.playstation) : Keys::FireKey);
         const auto lift=game.filtered.stick ? "Left stick   Up / down" : onPhone(game) ? "Gas   Up      Brake   Down" :
                         key(Action::Prev)+"   Up      "+key(Action::Next)+"   Down";
         const auto fly=game.filtered.stick ? "Right stick   Fly      Left stick   Yaw" : game.gamepad ?
                        "Left stick   Fly      "+Hands(game).yaw+"   Yaw" : "S   Forward      W   Back      A / D   Roll      Q / E   Yaw";
-        tips(c,top,lift+"      "+fire+"   Fire"+(atHangar ? "      "+garageHint(game) : ""),fly);
+        const auto stunts=!skyport::drone(plane.craft) || onPhone(game) ? std::string{} :
+            (game.filtered.stick ? "      SD + stick" : game.gamepad ? "      "+Hands(game).burner+" + stick" : "      V + direction")+std::string("   Flip / roll");
+        tips(c,top,lift+"      "+fire+"   Fire"+(atHangar ? "      "+garageHint(game) : ""),fly+stunts);
         return;
     }
     if (returning) {
-        if (atHangar) craftMessage(c,top,garageHint(game),FlightMint);
-        else craftMessage(c,top,"Stop on the yellow pad",FlightWhite);
+        craftMessage(c,top,garageHint(game),FlightMint);
         return;
     }
     const Hands hands(game);
@@ -303,22 +305,34 @@ bool flightWarning(Canvas& c,V2 top,const Airfield::Pilot& pilot,const Airfield:
 } // namespace
 
 static void gunsight(Canvas& c,const Game& game) {
-    const V2 center{c.width*.5f,c.height*game.sightY()};
-    const bool hit=game.gun.hit>0;
-    const RGB color=hit ? (game.gun.disabled ? FlightRed : FlightMint) :
-                    game.gun.flash>.04f ? FlightAmber : FlightWhite;
-    const float gap=6+2*game.gun.flash/Gun::Flash;
-    for (int i=0;i<4;++i) {
-        const V2 n=dir(.5f*Pi*i+(hit ? Pi*.25f : 0));
-        const V2 from=center+n*gap,to=center+n*(gap+(hit ? 9.f : 6.f));
-        c.line(from,to,4,FlightInk,.72f);
-        c.line(from,to,2,color);
+    const auto offset=game.gunSight({c.width,c.height});
+    if (!offset) return;
+    const V2 center=V2{c.width,c.height}*.5f+*offset;
+    const Gun& gun=game.gun;
+    const float kick=gun.recoil(),hit=smooth(0,.06f,gun.hit);
+    const RGB mark=gun.disabled ? FlightRed : FlightMint;
+    const auto stroke=[&](V2 axis,float inner,float outer,RGB color,float alpha) {
+        const V2 a=center+axis*inner,b=center+axis*outer;
+        c.line(a,b,4,FlightInk,.78f*alpha);
+        c.line(a,b,2,color,alpha);
+    };
+    // Only the arms recoil. The pin stays exactly on the projected crossing.
+    const bool paired=fittings(game.pilot.plane.craft).muzzle.y!=0;
+    for (float side:{-1.f,1.f}) {
+        const float punch=(!paired || gun.left==(side<0) ? 1.f : .45f)*kick;
+        stroke({side,0},8+4*punch,17+5*punch,mixColor(FlightWhite,FlightAmber,punch),1);
+        stroke({0,side},8+2*kick,13+2*kick,FlightWhite,.94f);
+        if (hit>0) for (float up:{-1.f,1.f}) {
+            const float pop=smooth(.09f,0,gun.hitAge());
+            stroke(V2{side,up}*.707107f,5+3*pop,(gun.disabled ? 18.f : 12.f)+5*pop,mark,hit);
+        }
     }
-    c.rect(center-V2{2,2},{4,4},FlightInk,.8f,1);
-    c.rect(center-V2{1,1},{2,2},color);
-    if (hit && game.gun.disabled) {
-        c.text(center+V2{0,23},"Disabled",16,FlightInk,Align::Center,.92f,Typeface::Emphasis);
-        c.text(center+V2{0,21},"Disabled",16,FlightRed,Align::Center,1,Typeface::Emphasis);
+    c.rect(center-V2{2.25f,2.25f},{4.5f,4.5f},FlightInk,.84f,2);
+    c.rect(center-V2{1.25f,1.25f},{2.5f,2.5f},hit>0 ? mark : FlightWhite,1,1);
+    if (hit>0 && gun.disabled) {
+        const V2 label{clamp(center.x,42,c.width-42),center.y+(center.y<c.height-46 ? 24.f : -42.f)};
+        c.text(label+V2{0,2},"Disabled",16,FlightInk,Align::Center,.92f*hit,Typeface::Emphasis);
+        c.text(label,"Disabled",16,FlightRed,Align::Center,hit,Typeface::Emphasis);
     }
 }
 
@@ -335,20 +349,17 @@ void flightHud(Canvas& c,const Game& game) {
     if (!show) return;
     compass(c,top,plane.yaw);
     const V2 panel=V2{c.width,c.height}*.95f-Instruments;
-    // Rolling toward its pad, or stopped on it.
     const auto& own=pilot.plane;
-    const V2 home=skyport::padFor(own.craft).p.xy()-own.p.xy();
-    const bool returning=pilot.taxiing() && !game.departing &&
-                         (atHangar || (len2(home)<220.f*220.f && own.speed<30 && dot(unit(home),dir(own.yaw))>.7f));
-    instruments(c,panel,plane,pilot,returning);
+    const bool returning=pilot.taxiing() && !game.departing && atHangar;
+    instruments(c,panel,plane,pilot,float(game.seconds));
     if (!game.filtered.lookBack && plane.damage<1) gunsight(c,game);
-    const bool quiet=!warning && game.noticeTime<=0 && game.resetTime<=0;
+    const bool quiet=!game.race.active && !warning && game.noticeTime<=0 && game.resetTime<=0;
     if (pilot.grounded) {
         if (quiet) groundTips(c,game,message,atHangar,returning);
     } else if (skyport::rotorcraft(own.craft)) {
         if (quiet && pilot.aloft<3 && own.speed<4) craftMessage(c,message,"Release the controls to hover",FlightMint);
     } else if (own.tilt<=.75f) {
-        if (game.lastView!=View::Chase) flightPath(c,game.camera(),plane);
+        if (game.lastView!=View::Chase) flightPath(c,game.camera(),plane,game.gunSight({c.width,c.height}));
         // The one thing to know near a runway: let go, and it comes down by itself.
         if (quiet && pilot.landing) craftMessage(c,message,"Landing",FlightMint);
         else if (quiet && pilot.inReach && own.p.z<Shelf+350) craftMessage(c,message,"Let go to land",FlightWhite);

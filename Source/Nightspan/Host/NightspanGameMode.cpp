@@ -84,6 +84,9 @@ void loadPreferences(Game& game) {
     if (GConfig->GetInt(TEXT("Nightspan"), TEXT("Traffic"), traffic, GGameUserSettingsIni) &&
         traffic>=0 && traffic<int(Game::densities.size()))
         game.setTraffic(Game::Density(traffic));
+    int convergence=game.convergence;
+    if (GConfig->GetInt(TEXT("Nightspan"),TEXT("GunConvergence"),convergence,GGameUserSettingsIni))
+        game.convergence=std::clamp(convergence,50,int(Gun::Range))/50*50;
     GConfig->GetBool(TEXT("Nightspan"), TEXT("FriendArrows"), game.friendArrows, GGameUserSettingsIni);
     GConfig->GetBool(TEXT("Nightspan"), TEXT("Barricades"), game.race.barricades, GGameUserSettingsIni);
     game.music.met = GConfig->GetBool(TEXT("Nightspan"), TEXT("MusicBar"), game.music.shown, GGameUserSettingsIni);
@@ -222,10 +225,14 @@ Controls readControls(APlayerController& pc, V2 look, const Game& game, const Ke
     const float steer = stick(axis(EKeys::Gamepad_LeftX), .08f, .92f);
     const bool inspecting = screen == Screen::Garage || game.setup();
     // The triggers know how far they are pressed. Any other button is all or nothing.
+    const bool rotor = game.pilot.active && screen == Screen::Drive && skyport::rotorcraft(game.pilot.plane.craft);
+    const auto lever = [&](float value) {
+        return rotor ? stick(std::max(0.f,value),.03f,.96f) : trigger(value);
+    };
     const auto pedal = [&](const FKey& bound, const FKey& standard) {
         const FKey& key = inspecting || screen==Screen::Photo ? standard : bound;
-        return key == EKeys::Gamepad_RightTrigger ? trigger(axis(EKeys::Gamepad_RightTriggerAxis)) :
-               key == EKeys::Gamepad_LeftTrigger ? trigger(axis(EKeys::Gamepad_LeftTriggerAxis)) : float(held(key));
+        return key == EKeys::Gamepad_RightTrigger ? lever(axis(EKeys::Gamepad_RightTriggerAxis)) :
+               key == EKeys::Gamepad_LeftTrigger ? lever(axis(EKeys::Gamepad_LeftTriggerAxis)) : float(held(key));
     };
     const float power = pedal(map.gas, EKeys::Gamepad_RightTrigger);
     const float brake = pedal(map.brake, EKeys::Gamepad_LeftTrigger);
@@ -264,7 +271,7 @@ Controls readControls(APlayerController& pc, V2 look, const Game& game, const Ke
         input.fire=held(map.fireKey) || held(map.fireButton);
         if (skyport::rotorcraft(game.pilot.plane.craft)) {
             input.throttle=forward ? 1.f : power;
-            input.nitro=false;
+            input.nitro=input.nitro && skyport::drone(game.pilot.plane.craft);
         } else if (game.pilot.taxiing()) {
             // On the ground a plane drives like a car, until Space or the button calls for takeoff power.
             input.takeoff=forward || input.nitro;
@@ -371,7 +378,7 @@ void buttons(APlayerController& pc, Game& game, const KeyMap& map, const Canvas&
     if (game.screen==Screen::Drive && !game.race.active && (press(Action::EnterChase) || press(Action::EnterRace))) return;
     if (game.race.active && press(Action::RestartRace)) return;
     if (game.screen==Screen::Drive && map.any(Action::Confirm, Keys::Menu, tapped)) {
-        const bool skip = road && (game.race.intro() || game.race.finished());
+        const bool skip = game.race.finished() || (road && game.race.intro());
         const bool racePad = road && game.nearbyRace()>=0;
         const bool garagePad = road && game.nearbyGarage()>=0; // For planes and boats see tapGarage.
         if (skip || racePad || garagePad) {
@@ -1302,6 +1309,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     const auto OldQuality = Game.quality;
     const auto OldHandling = Game.handling;
     const auto OldTraffic = Game.traffic.density;
+    const int OldConvergence = Game.convergence;
     const bool OldArrows = Game.friendArrows;
     const bool OldBarricades = Game.race.barricades;
     const float OldCars = Game.music.cars;
@@ -1467,6 +1475,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     if (OldCars!=Game.music.cars && !State.isAutomated()) State.carsChanged=true;
     const bool saveCars=State.carsChanged && !State.pointerDown && !Game.music.turning[1];
     const bool volumeChanged=OldTraffic!=Game.traffic.density && !State.isAutomated();
+    const bool convergenceChanged=OldConvergence!=Game.convergence && !State.isAutomated();
     const bool arrowsChanged=OldArrows!=Game.friendArrows && !State.isAutomated();
     const bool barricadesChanged=OldBarricades!=Game.race.barricades && !Game.race.active && !State.isAutomated();
     const bool musicChanged=OldMusic!=std::pair{Game.music.shown,Game.music.started} && !State.isAutomated();
@@ -1475,7 +1484,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     const bool ownChanged=OldOwn!=Game.ownModel && !State.isAutomated();
     const bool craftChanged=(OldLiveries!=Game.liveries || OldCraft!=Game.craftIndex) && !State.isAutomated();
     const bool keysChanged=OldKeys!=Game.keys && !State.isAutomated();
-    if ((OldQuality != Game.quality || OldFinishes != Game.finishes || craftChanged || clockSet || saveTuning || saveCars || volumeChanged || arrowsChanged || barricadesChanged || musicChanged || vibrationChanged || nameChanged || ownChanged || keysChanged) &&
+    if ((OldQuality != Game.quality || OldFinishes != Game.finishes || craftChanged || clockSet || saveTuning || saveCars || volumeChanged || convergenceChanged || arrowsChanged || barricadesChanged || musicChanged || vibrationChanged || nameChanged || ownChanged || keysChanged) &&
         GConfig && !State.isDrivingReplay()) {
         if (saveTuning) {
             GConfig->SetInt(TEXT("Nightspan"),TEXT("HandlingScale"),HandlingScale,GGameUserSettingsIni);
@@ -1490,6 +1499,8 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
         }
         if (volumeChanged)
             GConfig->SetInt(TEXT("Nightspan"),TEXT("Traffic"),int(Game.traffic.density),GGameUserSettingsIni);
+        if (convergenceChanged)
+            GConfig->SetInt(TEXT("Nightspan"),TEXT("GunConvergence"),Game.convergence,GGameUserSettingsIni);
         if (arrowsChanged)
             GConfig->SetBool(TEXT("Nightspan"),TEXT("FriendArrows"),Game.friendArrows,GGameUserSettingsIni);
         if (barricadesChanged)
