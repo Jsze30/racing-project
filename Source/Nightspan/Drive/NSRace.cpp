@@ -92,6 +92,14 @@ void roll(Vehicle& v,float speed) {
 // After the same crash a car would long be driving again. Whoever gets back on a motorcycle has the speed that it would have by now.
 float regained(const Vehicle& v,float most) {return v.rider.off() ? std::min(most,len(v.velocity.xy())+9*v.rider.time) : 0.f;}
 
+// Back from a wreck. In a race at least this much of the bottle is full, for a way back to the others that takes skill.
+// It has to be worth less time than the wreck costs, or drivers with an empty one would crash on purpose.
+constexpr float Refill=.5f;
+void goOn(const Race& race,Vehicle& v,const Wreck& wreck,float most) {
+    goOn(v,wreck,most);
+    if (!race.tag()) v.nitro=std::max(v.nitro,Refill);
+}
+
 // Puts a driver back on the road with the car as new, if there is room. After a wreck it flashes, so it needs none.
 bool rejoin(Game& game,Race::Rival& r,const Spawn& spawn,float most=20) {
     const Wreck wreck=r.car.wreck;
@@ -102,7 +110,7 @@ bool rejoin(Game& game,Race::Rival& r,const Spawn& spawn,float most=20) {
     r.car=spawnVehicle(r.car.model,spawn);
     r.car.nitro=charge;
     r.car.damage=damage;
-    if (wreck.out()) goOn(r.car,wreck,most);
+    if (wreck.out()) goOn(game.race,r.car,wreck,most);
     else {
         r.car.wreck.count=wreck.count;
         if (speed>0) roll(r.car,speed);
@@ -850,7 +858,7 @@ void Game::exitRace() {
 static void putBack(Game& game,const Spawn& spawn,float speed,float most) {
     const Wreck wreck=game.player.wreck;
     game.setVehicle(game.player.model,spawn);
-    if (wreck.out()) goOn(game.player,wreck,most);
+    if (wreck.out()) goOn(game.race,game.player,wreck,most);
     else {
         game.player.wreck.count=wreck.count;
         if (speed>0) roll(game.player,speed);
