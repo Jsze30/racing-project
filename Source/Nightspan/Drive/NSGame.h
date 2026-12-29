@@ -115,7 +115,8 @@ struct Rig {
     void followBoat(const Boat& boat,const City& city,const Sea& sea,const Controls& controls,Screen screen,View view,float dt,
                     float previewAspect=.95f); // NSBoatCamera.cpp
     void followFall(const Vehicle& v,bool begin,bool switchView,float dt);
-    void followWreck(const Vehicle& v,const City& city,bool begin,float dt); // From beside the way it goes, where the view is free.
+    // From beside the way it goes, where the view is free and stays so. The way ahead are the places it is about to pass, and things are what stands or drives there besides the city.
+    void followWreck(const Vehicle& v,const City& city,std::span<const V3> ahead,std::span<const Footprint> things,bool begin,float dt);
 };
 float sightRange(const City& city,V3 from,V3 to);
 bool openLine(const City& city,V3 from,V3 to); // No house, hill or deck in between.
@@ -898,10 +899,12 @@ struct Game {
         };
         static constexpr float Near=120.f; // Metres.
         std::vector<Step> steps{};
+        std::vector<Footprint> posts{}; // Of the gates, which are only drawn.
         V3 middle{};
         const Step* at(float since,float& part)const; // The step after that moment, and how far it is on the way there from the one before.
     } reel{};
     void film(); // One more step of it.
+    void watchWreck(); // The lens goes with it.
     const Reel::Step* scene(float& part)const; // What the screen shows of it now. Null while there is no wreck.
     struct TireTrail {
         struct Sample {
@@ -1234,6 +1237,7 @@ void guidance(Canvas& canvas,const Navigation& nav,V2 at,std::string_view captio
 void raceHud(Canvas& canvas,const Game& game);
 void craftRaceHud(Canvas& canvas,const Game& game);
 void raceGeometry(Mesh& out,const Game& game,V3 eye);
+std::vector<Footprint> gatePosts(const City& city,const Course& course,V3 near,float range); // And the signs beside them.
 void garageDoors(Mesh& out,const Game& game,V3 eye);
 std::string flightRadioBrake(const Game& game);
 std::string garageTap(const Game& game);

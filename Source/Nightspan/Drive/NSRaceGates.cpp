@@ -683,6 +683,18 @@ void gate(Geo g,const Game& game,const Course& course,const Lane& lane,int numbe
 
 } // namespace
 
+std::vector<Footprint> gatePosts(const City& city,const Course& course,V3 near,float range) {
+    std::vector<Footprint> posts;
+    const Lane& lane=laneFor(city,course);
+    const auto stand=[&](V3 foot,V2 size,float yaw,float height) {
+        if (len2(foot-near)<range*range) posts.push_back({foot,size,yaw,height});
+    };
+    for (const Portal& gate:lane.portals) for (const float y:{gate.left,gate.right})
+        stand(gate.frame.point({0,y,0}),{gate.stripe ? .95f : .72f,2*gate.half()},heading(gate.frame.x.xy()),Portal::clear+gate.height());
+    for (const Lane::Board& board:lane.boards) stand(board.foot,{.4f,.4f},heading(board.facing),5);
+    return posts;
+}
+
 void raceGeometry(Mesh& out,const Game& game,V3 eye) {
     if (!game.city) return;
     const City& city=*game.city;
