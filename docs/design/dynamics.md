@@ -98,8 +98,11 @@ At 80 mph a cone then costs a car about 2 mph, a sign 3 and a street lamp 8.
 
 At the default setting of 100, double the drive torque and vary braking assistance with speed.
 The car grip curve is tuned for game feel so drivers can take tight city turns and still adjust their line at highway speeds.
-Multiply lateral tire grip by 1.11 and the [`fastBite`](../../Source/Nightspan/Drive/NSDynamics.cpp) factor, which stays at 2.8 through 27 m/s (60 mph) and falls to 1.6 by 87 m/s (195 mph).
-For horizontal speed `v` in m/s, the factor is `2.8 - 1.2 × t² × (3 - 2t)` where `t = clamp((v - 27) / 60, 0, 1)`.
+Multiply lateral tire grip by 1.11 and the [`fastBite`](../../Source/Nightspan/Drive/NSDynamics.cpp) factor.
+With the same factor at every speed a car turns faster the slower it goes, and darts into the bend once it is below 40 mph.
+So for cars the factor grows from 1.45 at a standstill to 3.95 at 28 m/s (63 mph), and the turn rate rises evenly on the way from 70 to 20 mph.
+Between 30 and 44.7 m/s (100 mph) it blends into the highway curve, which falls from 2.8 at 27 m/s to 1.6 by 87 m/s (195 mph).
+For horizontal speed `v` in m/s and `s(a, b) = t² × (3 - 2t)` with `t = clamp((v - a) / (b - a), 0, 1)`, town is `1.45 + 2.5 × s(0, 28)`, highway is `2.8 - 1.2 × s(27, 87)`, and the factor goes from town to highway with `s(30, 44.7)`.
 Keep tire grip and stability assist at the driver's chosen settings.
 Below 30 m/s shorten the car's yaw radius of gyration toward 0.21 × length at 8 m/s, so the nose turns in at once in town.
 Between 10 and 30 m/s, reduce the rear tires' peak slip angle and increase yaw damping to keep small corrections predictable.
@@ -109,6 +112,8 @@ At speed, let cars turn tighter on a bank when `bankedGrip` allows it.
 When tire grip limits the turn, full steering asks for 1.18 times the estimated sustainable curvature up to 14 m/s, toward 1.32 times at 27 m/s (60 mph) and back to 1.02 times from 45 m/s (100 mph) on.
 So on a fast road full steering is the tightest line, and too much speed is what spoils it.
 A key starts with a small correction and winds the front tires toward their peak, then beyond it in town if held.
+When a car brakes in a turn, keep up to 85% of the front tires' grip for the turn that the driver asks for, less in a slide.
+Fade that out from 31 to 44.7 m/s (70 to 100 mph), and leave straight braking alone.
 Fade the following rules in from 27 m/s, so nothing changes in town.
 Off the throttle give the front tires up to 12% more bite, so lifting tightens the line and power widens it.
 Fade that bite out as the tail swings from 2° to 6°, so a slide ends by itself once the driver lets go of the steering.
