@@ -1775,6 +1775,26 @@ void Passersby::update(const City& city,const Frame& eye,double time,float hour,
     };
     // Nobody keeps an even pace.
     const auto walkedBy=[](const File& file,double now,float wobble) {return now*double(file.speed)+.45*std::sin(now*.21+double(wobble));};
+    // Past whoever lies in the way, on the side that is closer.
+    const auto around=[&](V3 p,V2 way) {
+        float aside=0;
+        for (const Astray& a:people.strays) {
+            if (!a.asleep || len2(a.body.at[0]-p)>9) continue;
+            V2 low{1e6f,1e6f},high{-1e6f,-1e6f}; // Along the way and across it, as seen from here.
+            for (V3 joint:a.body.at) {
+                const V2 d=(joint-p).xy(),l{dot(d,way),dot(d,right(way))};
+                low={std::min(low.x,l.x),std::min(low.y,l.y)};
+                high={std::max(high.x,l.x),std::max(high.y,l.y)};
+            }
+            const float gap=std::max(low.x,-high.x),left=low.y-.35f,over=high.y+.35f;
+            if (left>=0 || over<=0) continue;
+            aside+=(-left<over ? left : over)*smooth(1.3f,.25f,gap);
+        }
+        if (aside==0) return p;
+        p+=V3{right(way)*aside,.3f};
+        p.z=city.tireHeight(p,city.sample(p),0);
+        return p;
+    };
     for (std::size_t f=0;f<files.size();++f) {
         const File& file=files[f];
         if (course && shut[f]) continue;
@@ -1797,7 +1817,7 @@ void Passersby::update(const City& city,const Frame& eye,double time,float hour,
             const float own=rng.range(-.12f,.12f);
             for (int m=0;m<party;++m) {
                 const V2 beside=party==1 ? V2{0,own} : V2{m==2 ? -.95f : -.1f*float(m),m==1 ? .29f : -.29f};
-                enter({.p={p.xy()+way*beside.x+across*beside.y,p.z},.yaw=heading(way)+(party>1 && m<2 ? (m ? -.1f : .1f) : 0.f),.pace=1,.rise=rise,
+                enter({.p=around({p.xy()+way*beside.x+across*beside.y,p.z},way),.yaw=heading(way)+(party>1 && m<2 ? (m ? -.1f : .1f) : 0.f),.pace=1,.rise=rise,
                        .look=int(file.seed%Strolling+unsigned(k*3+m))%Strolling,.id=mixBits(id+unsigned(m)+1u),.distance=distance,
                        .file=int(f),.start=double(where),.wobble=wobble,.beside=beside},walked+.37*m);
             }

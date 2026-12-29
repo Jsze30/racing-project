@@ -47,7 +47,8 @@ struct Astray {
     Frame rises{};  // Where they will stand.
     V2 slope{};
     bool stays=false,asleep=false,back=false;
-    float side=0;   // Which way round something in their way.
+    float side=0;   // Which way round something in their way, and how far from home they met it.
+    float met=0;
     float calm=0;   // Seconds since a car last scared them.
     std::vector<std::pair<Footprint,V3>> around; // Solid things close by, looked up now and then.
     float looked=0;

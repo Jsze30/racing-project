@@ -382,7 +382,7 @@ void Game::meetPeople(float dt) {
                 if (covers(p) && !covers(a.home)) return true; // Some belong close to a shop window.
             }
             V3 out;
-            for (const Shell& s:close) for (float z:{.4f,1.2f}) if (s.meets(p+Up*z,.3f,out)>0) return true;
+            for (const Shell& s:close) for (float z:{.25f,.6f,1.f,1.4f}) if (s.meets(p+Up*z,.3f,out)>0) return true;
             return false;
         };
 
@@ -422,9 +422,9 @@ void Game::meetPeople(float dt) {
                 const V3 hip=(a.body.at[HipL]+a.body.at[HipR])*.5f;
                 const V2 toHead=unit((a.body.at[Head]-hip).xy(),dir(a.who.yaw)),face=front ? toHead : -toHead;
                 bool found=false;
-                for (int i=0;i<9 && !found;++i) {
+                for (int i=0;i<17 && !found;++i) {
                     V3 p=hip+V3{face*((front ? .42f : .50f)*a.who.scale),0};
-                    if (i) p+=V3{dir(Tau*float(i)/8)*.35f,0};
+                    if (i) p+=V3{dir(Tau*float(i)/8)*(i<9 ? .35f : .65f),0};
                     V2 slope;
                     p.z=ground(p,&slope);
                     if (std::abs(p.z-a.body.floor)>.4f || len(slope)>.5f || blocked(p)) continue;
@@ -470,15 +470,33 @@ void Game::meetPeople(float dt) {
             if ((a.body.rest>.5f && quick<.12f) || a.body.rest>2.5f || a.body.time>25) {
                 const V3 middle=(a.body.at[HipL]+a.body.at[HipR]+a.body.at[ShoulderL]+a.body.at[ShoulderR])*.25f;
                 const bool high=middle.z>a.body.floor+.55f;
+                const auto rollOff=[&](V3 off) {
+                    for (std::size_t i=0;i<a.body.velocity.size();++i) a.body.velocity[i]+=off*(1+.5f*dot(a.body.at[i]-middle,Up));
+                    a.body.rest=0;
+                };
                 if (high && !close.empty() && a.body.time<25) {
                     // On top of a vehicle. They roll off over the nearer side.
                     const Shell* below=&close.front();
                     for (const Shell& s:close) if (len2(s.at.origin-middle)<len2(below->at.origin-middle)) below=&s;
                     const V3 l=inside(below->at,middle);
                     const bool ahead=l.x>.55f*below->shape->half.x;
-                    const V3 off=(ahead ? below->at.x : below->at.y*std::copysign(1.f,l.y))*1.6f+Up*.5f;
-                    for (std::size_t i=0;i<a.body.velocity.size();++i) a.body.velocity[i]+=off*(1+.5f*dot(a.body.at[i]-middle,Up));
-                    a.body.rest=0;
+                    rollOff((ahead ? below->at.x : below->at.y*std::copysign(1.f,l.y))*1.6f+Up*.5f);
+                    continue;
+                }
+                const V3 hip=(a.body.at[HipL]+a.body.at[HipR])*.5f;
+                const auto bench=std::ranges::find_if(a.around,[&](const auto& one) { // Or a planter, or a low wall.
+                    const Footprint& box=one.first;
+                    const float top=box.base.z+box.height;
+                    const V2 d=(hip-box.base).xy();
+                    return top>a.body.floor+.2f && top<hip.z+.15f && hip.z<top+.4f &&
+                           std::abs(dot(dir(box.yaw),d))<.5f*box.size.x+.1f && std::abs(cross(dir(box.yaw),d))<.5f*box.size.y+.1f;
+                });
+                if (bench!=a.around.end() && a.body.time<20) {
+                    const Footprint& box=bench->first;
+                    const Frame top=night::pose(box.base,box.yaw);
+                    const V3 l=inside(top,middle);
+                    const bool end=.5f*box.size.x-std::abs(l.x)<.5f*box.size.y-std::abs(l.y);
+                    rollOff((end ? top.x*std::copysign(1.f,l.x) : top.y*std::copysign(1.f,l.y))*1.4f+Up*.4f);
                     continue;
                 }
                 if (const Frame trunk=trunkOf(a.body.at); trunk.z.z>.5f && a.stays && a.body.time<20) {
@@ -518,18 +536,30 @@ void Game::meetPeople(float dt) {
                 if (std::abs(wrapAngle(a.homeYaw-who.yaw))<.06f) a.back=true;
             } else {
                 const float base=heading(way),pace=far>8 ? 1.75f : std::min(1.4f,std::max(.35f,2*far));
-                for (float turn:{0.f,.5f,1.f,1.5f,2.1f,-.5f,-1.f,-1.5f,-2.1f,3.f}) {
-                    const float yaw=base+(a.side<0 ? -turn : turn);
-                    if (blocked(who.p+V3{dir(yaw)*std::min(.45f,far),0})) continue;
-                    if (turn!=0) a.side=a.side<0 ? (turn>0 ? -1.f : 1.f) : (turn>0 ? 1.f : -1.f);
-                    want=dir(yaw)*pace;
-                    break;
-                }
+                const auto open=[&](float yaw) {return !blocked(who.p+V3{dir(yaw)*std::min(.45f,far),0});};
+                const bool straight=open(base);
+                a.met+=.3f*dt; // Where they belong may move on.
+                if (straight && (a.side==0 || far<a.met-.1f)) {
+                    a.side=0;
+                    want=dir(base)*pace;
+                } else if (far>1.2f || !blocked(a.home)) {
+                    // Along the edge of what stands there, always the same way round, until the straight way is open and shorter.
+                    float yaw=base;
+                    if (a.side==0) {
+                        a.met=far;
+                        a.side=1;
+                        for (float turn=.4f;turn<3;turn+=.4f) if (open(base+turn) || open(base-turn)) {
+                            a.side=open(base+turn) ? 1.f : -1.f;
+                            break;
+                        }
+                    } else yaw=(len2(a.velocity)>.01f ? heading(a.velocity) : who.yaw)-.9f*a.side;
+                    for (int i=0;i<21;++i,yaw+=.3f*a.side) if (open(yaw)) {want=dir(yaw)*pace; break;}
+                } // Else a vehicle stands where they belong, and they wait beside it.
             }
             a.velocity+=(want-a.velocity)*std::min(1.f,6*dt);
         }
         const float pace=len(a.velocity);
-        if (pace>.05f) {
+        if (pace>.01f) {
             who.p+=V3{a.velocity*dt,0};
             who.yaw+=clamp(wrapAngle(heading(a.velocity)-who.yaw),-7*dt,7*dt);
             who.cycle+=pace*dt/(1.22f*who.scale);
