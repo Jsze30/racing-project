@@ -674,8 +674,9 @@ struct Grip {
     float carry(float bend,float slope,float crest,float share,float bound2) const {
         bound2=std::min(200.f*200.f,bound2); // Faster than anything drives. Some ask without any bound, and the search below comes down from here.
         const float inward=std::copysign(slope,slope*bend);
-        // A long steep turn is easy to hold, so every driver gets closer to the limit there than in a street corner.
-        share=lerp(share,std::sqrt(share),smooth(.06f,.3f,inward));
+        // A long steep turn is easy to hold, so every driver gets close to the limit there, much closer than in a street corner.
+        const float all=.98f,steep=smooth(.06f,.3f,inward),brave=lerp(all,std::sqrt(all),steep);
+        share=lerp(share,std::sqrt(all)*std::pow(std::min(1.f,share/all),.1f),steep);
         if (bike && crest==0) {
             const float radius=1.f/std::max(.0001f,std::abs(bend));
             float speed2=held(20.f,inward,share,0)*radius;
@@ -689,6 +690,8 @@ struct Grip {
         const auto at=[&](float speed2) {return End{speed2,held(std::sqrt(speed2),inward,share,crest)-speed2*curvature};};
         End high=at(bound2);
         if (high.left>=0) return bound2;
+        // There it holds better again beyond 200 mph. Whoever dares less goes a little slower than the best, not all the way back to where their share holds.
+        if (inward>.06f && share<brave) return std::min(bound2,carry(bend,slope,crest,all,130.f*130.f)*share/brave);
         End low=at(0);
         // A steep bank holds better again beyond 200 mph. Come down from the top to the fastest speed that holds.
         if (inward>.06f) for (float speed=std::sqrt(bound2)-5.f,tries=40;tries>0 && speed>60.f && low.speed2==0;speed-=5.f,--tries) {
