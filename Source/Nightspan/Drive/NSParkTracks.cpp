@@ -41,7 +41,7 @@ void parkTrackGeometry(Geo g,const ParkTrack& track,RGB color,bool marine,int de
                     uv=V2{p.x,s}/sheetSize(mat);
                 }
                 // Curbs grow out of the ribbon at both of its ends.
-                if (p.y>lift) p.y=lerp(lift,p.y,sat(std::min(s,distance.back()-s)/6));
+                if (p.y>lift) p.y=lerp(lift,p.y,sat(std::min(s,distance.back()-s)/ParkTrack::CurbRun));
                 return g.vertex(f.point({0,p.x,p.y}),n,uv,mat);
             };
             const auto j=put(a,0);
@@ -87,7 +87,7 @@ void parkTrackGeometry(Geo g,const ParkTrack& track,RGB color,bool marine,int de
         band({edge-1,lift},{edge-.76f,lift},asphalt);
         band({edge-.76f,lift},{edge-.24f,lift},guide);
         if (track.walls) { // The curbs that keep a car on it.
-            constexpr float high=.34f;
+            constexpr float high=ParkTrack::CurbHeight;
             band({edge-.24f,lift},{edge-.20f,high},white);
             band({edge-.20f,high},{edge,high},enamel);
             band({edge,high},{edge,-.13f},enamel);

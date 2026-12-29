@@ -266,7 +266,7 @@ static void passLedge(Contact& hit, const City& city, const Course& course, cons
 }
 
 static void sweepScenery(Contact& hit, const City& city, const Course* fenced, const SweepBody& body,
-                         const std::vector<Breakage>* broken, float flightZ = 0) {
+                         const std::vector<Breakage>* broken, float flightZ = 0, const Vehicle* player = nullptr) {
     const int cx = cellCoord(body.start.x), cy = cellCoord(body.start.y);
     const float reach = len(body.half) + len(body.finish() - body.center()) + std::abs(body.lean) + std::abs(body.shift);
     // The deck is accessible from the low end. Sweep the driver against
@@ -296,11 +296,12 @@ static void sweepScenery(Contact& hit, const City& city, const Course* fenced, c
     const V3 from=park ? body.start-V3{park->center,Shelf} : V3{};
     if (park) {
         const ParkLayout& layout=parkLayout(*park);
+        const float allowance=flightZ!=0 ? .75f : .24f;
         for (const ParkFace& face:layout.faces) {
             const V2 middle=(face.a+face.b)*.5f,along=face.b-face.a;
             const float half=.5f*len(along);
             if (len2(middle-from.xy())>(half+reach)*(half+reach) || from.z+body.height<face.low) continue;
-            if (from.z>=face.high-(flightZ!=0 ? .75f : .24f)) continue; // A short landing still climbs onto it.
+            if (from.z>=face.high-allowance) continue; // A short landing still climbs onto it.
             const V2 off=from.xy()-middle;
             if (dot(off,face.normal)<.05f) continue; // Behind or above it.
             if (flightZ!=0 && dot(face.normal,body.velocity)>0) continue;
@@ -312,6 +313,18 @@ static void sweepScenery(Contact& hit, const City& city, const Course* fenced, c
                 met={};
                 sweepSolid(met,body,{base,base,f,f,{half+2*reach,.3f},face.high-face.low});
                 if (dot(met.normal,face.normal)<.7f) continue; // Never pushed on into it.
+            }
+            if (met.time>=1) continue;
+            // The wall sweep is flat. At a round opening check the banked floor of the car at the actual contact.
+            if (face.piece>=0 && player && !player->tumbling) {
+                const ParkPiece& piece=layout.pieces[std::size_t(face.piece)];
+                const Frame car=player->body();
+                const V2 q=piece.local(from.xy()+(body.end-body.start).xy()*met.time+met.arm);
+                if (car.z.z>.5f && std::abs(q.y)<piece.bore) {
+                    const float sill=piece.base+piece.bore-std::sqrt(piece.bore*piece.bore-q.y*q.y);
+                    const float h=car.origin.z-Shelf-dot(car.z.xy(),met.arm)/car.z.z;
+                    if (h>=sill-allowance && h<=piece.base+piece.bore) continue;
+                }
             }
             met.rail=true; // As smooth as a guard rail.
             if (met.precedes(hit)) hit=met;
@@ -690,7 +703,7 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
             if (i == 0 || (a.car && a.ours && (a.touched || a.car->hold < 0))) {
                 if (!a.swept) {
                     a.wall = {};
-                    if (i != 0 || !v.onLoop()) sweepScenery(a.wall, city, fenced, a, broken, i == 0 && v.freeMotion() ? previous.z : 0.f);
+                    if (i != 0 || !v.onLoop()) sweepScenery(a.wall, city, fenced, a, broken, i == 0 && v.freeMotion() ? previous.z : 0.f, i == 0 ? &v : nullptr);
                     a.swept = true;
                 }
                 if (a.wall.precedes(hit) && open(a, {}, a.wall)) {
@@ -787,7 +800,8 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
     followRoad(v.p, v.road, city);
     const float groundSpeed = v.velocity.z + (v.p.z - integratedZ) / dt;
     if (v.p.z != integratedZ) {
-        if (std::abs(integratedZ - v.p.z) < 1.f) v.heave += integratedZ - v.p.z;
+        // followRoad accepts a full metre. Keep the body at takeoff height when it steps off a park block.
+        if (std::abs(integratedZ - v.p.z) < 1.f || (integratedZ > v.p.z && stuntParkAt(v.p))) v.heave += integratedZ - v.p.z;
         v.heaveRate += v.velocity.z - groundSpeed;
     }
     v.velocity.z = groundSpeed;

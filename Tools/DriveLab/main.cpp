@@ -1,7 +1,10 @@
 #include "NSGame.h"
+#include "NSPark.h"
 
 #include <iomanip>
 #include <iostream>
+#include <limits>
+#include <optional>
 #include <stdexcept>
 
 using namespace night;
@@ -59,11 +62,11 @@ static void drive(Game& g, Controls input, int ticks = 1, bool allowImpact = fal
     throw;
 }
 
-static void launch(Game& g, bool analog, float kmh, int ticks = 1) {
+static void launch(Game& g, bool analog, float kmh) {
     const double startTime = g.seconds;
     while (g.player.kmh() < kmh) {
         require(g.seconds - startTime < 20, "Acceleration timed out");
-        drive(g, {.throttle = 1, .analog = analog}, ticks);
+        drive(g, {.throttle = 1, .analog = analog});
     }
     require(g.player.speed() > 0 && g.traffic.cars.empty(), "Invalid acceleration run");
 }
@@ -97,8 +100,11 @@ static void straight(Game g, bool analog) {
     const double time = g.seconds;
     const float distance = len(g.player.p - origin);
     std::cout << "  0-100 km/h " << time << " s / " << distance << " m\n";
-    g.action(Action::Reverse);
-    require(g.player.gear > 0, "Reverse engaged at speed");
+    // Test the direction change separately so braking still starts at the recorded speed.
+    Game reverse = g;
+    for (int i = 0; i < 30; ++i)
+        drive(reverse, {.brake = 1, .analog = analog, .directional = true, .pad = analog});
+    require(reverse.player.gear > 0, "Reverse engaged at speed");
     const auto [seconds, meters] = brake(g, analog);
     std::cout << "  stop from " << speed << " km/h " << seconds << " s / " << meters << " m\n";
 }
@@ -106,11 +112,9 @@ static void straight(Game g, bool analog) {
 static void reverseDrive(const Game& initial, bool analog) {
     const Spec& s = spec(initial.player.model);
     // Independent road references (km/h at speed, meters after 3 s).
-    // Geared cars use rounded game measurements, not claimed real-world limits.
+    // Geared cars use rounded game measurements. Bikes reverse at 10 mph, or 15 mph for electrics.
     const auto [kmh, meters] = [&]() -> std::pair<float, float> {
         switch (s.model) {
-            case Model::GoldWing: return {1.2f, .9f};
-            case Model::Ego: return {2.8f, 2.f};
             case Model::Alba: return {32, 20};
             case Model::Stingray: return {50, 24};
             case Model::GTR:
@@ -122,7 +126,6 @@ static void reverseDrive(const Game& initial, bool analog) {
             case Model::SVJ: return {119, 26};
             case Model::P1: return {120, 25};
             default:
-                if (s.bike && s.real) return {3.6f, 2.5f};
                 if (s.bike) return s.electric ? std::pair{24.f, 12.f} : std::pair{16.f, 9.f};
                 return s.electric ? std::pair{40.f, 23.f} : std::pair{37.f, 21.f};
         }
@@ -131,8 +134,8 @@ static void reverseDrive(const Game& initial, bool analog) {
         Game g = initial;
         g.weather.fixed = true;
         g.weather.wet = wet ? 1.f : 0.f;
-        for (int i = 0; i < 30; ++i) drive(g, {.brake = 1, .analog = analog});
-        g.action(Action::Reverse);
+        const Controls reverse{.brake = 1, .analog = analog, .directional = true, .pad = analog};
+        for (int i = 0; i < 30 && g.player.gear > 0; ++i) drive(g, reverse);
         require(g.player.gear == -1, "Reverse unavailable at rest with brakes held");
         const V3 stopped = g.player.p;
         const V2 forward = dir(g.player.yaw);
@@ -140,7 +143,7 @@ static void reverseDrive(const Game& initial, bool analog) {
         const int ticks = kmh > 50 ? 960 : 360;
         float peak = 0, backwards = 0, error = 0;
         for (int i = 1; i <= ticks; ++i) {
-            drive(g, {.throttle = 1, .analog = analog});
+            drive(g, reverse);
             require(g.player.gear == -1, "Left reverse under throttle");
             peak = std::max(peak, g.player.groundSpeed());
             if (i == 360) backwards = dot((stopped - g.player.p).xy(), forward);
@@ -151,10 +154,10 @@ static void reverseDrive(const Game& initial, bool analog) {
                   << backwards << " m in 3 s\n";
         require(peak <= s.reverseLimit() + .25f && peak * 3.6f <= 1.03f * kmh, "Exceeded reverse limit");
         require(error <= .03f * kmh, "Did not sustain expected reverse speed");
-        require(std::abs(backwards - meters) <= .15f * meters && (s.model != Model::GoldWing || backwards < 1),
-                "Reverse distance outside limits");
+        require(std::abs(backwards - meters) <= .15f * meters, "Reverse distance outside limits");
         brake(g, analog);
-        g.action(Action::Reverse);
+        for (int i = 0; i < 30 && g.player.gear < 0; ++i)
+            drive(g, {.throttle = 1, .analog = analog, .directional = true, .pad = analog});
         require(g.player.gear > 0, "Could not return to drive");
     }
 }
@@ -183,7 +186,8 @@ static double reversal(const Game& initial, bool analog, int ticks) {
     std::array<double, 3> stops{};
     for (double& meters : stops) {
         Game g = initial;
-        launch(g, analog, 80, ticks);
+        // Begin both runs on the same physics tick, even if the speed threshold falls inside a frame.
+        launch(g, analog, 80);
         // Split the frame at each 18-tick input edge, including at 30 Hz.
         for (float steer : {-1.f, 1.f})
             for (int i = 0; i < 18; i += ticks)
@@ -378,8 +382,11 @@ static void directions(const Map& city, int index) {
     std::cout << "  " << remaining << " m   " << nav.nextStreet << " in " << nav.turnDistance << " m\n";
     for (int i = 0; i < 90; ++i) drive(g, {.throttle = 1}, 2);
     require(nav.destination == index && nav.remaining < remaining - 1, "Guidance made no progress");
-    choose(g, int(destinations().size()));
-    require(nav.destination < 0 && route.roads.empty(), "Clear route failed");
+    g.action(Action::Routes);
+    require(g.screen == Screen::Routes, "Routes did not reopen");
+    g.action(Action::ClearRoute);
+    g.action(Action::Back);
+    require(!g.paused() && nav.destination < 0 && route.roads.empty(), "Clear route failed");
 }
 
 static void controls(Game g, bool analog) {
@@ -426,22 +433,261 @@ static void controls(Game g, bool analog) {
     require(g.player.parking && g.player.kmh() < .5f, "Held reset did not recover vehicle");
 }
 
-int main() {
-    std::cout << std::fixed << std::setprecision(2)
-              << "Nightspan DriveLab | C++ simulation with scripted inputs\n"
-              << "Mac input hardware, Unreal rendering, frame pacing and driving feel remain unverified.\n";
-    const auto city = std::make_shared<const City>(makeCity());
-    int failed = 0, total = 0;
-    auto check = [&](std::string_view name, auto run) {
-        ++total;
-        std::cout << name << std::endl;
-        try {
-            run();
-        } catch (const std::exception& error) {
-            ++failed;
-            std::cerr << "FAIL " << name << " - " << error.what() << '\n';
+static Game parkStart(const Map& city, const StuntPark& park, Model model, V2 at, float yaw) {
+    Game g(city);
+    g.screen = Screen::Drive;
+    g.traffic.density = Traffic::Density::Off;
+    g.weather.choose(0);
+    g.weather.fixed = true;
+    g.setVehicle(model, {{park.center + at, Shelf + park.rise(at)}, yaw, park.road});
+    return g;
+}
+
+static Frame parkStep(Game& g, const StuntPark& park) {
+    const V3 last = g.player.body().origin;
+    g.frame(FixedDt, {.throttle = 1, .directional = true});
+    Frame body = g.player.body();
+    require(len(body.origin - last) < 2, "Vehicle jumped between park samples");
+    body.origin -= V3{park.center, Shelf};
+    return body;
+}
+
+static void rampSide(const Map& city, const StuntPark& park, V2 start, float angle) {
+    Game g = parkStart(city, park, Model::Caldera, start, radians(angle));
+    const Spec& s = spec(g.player.model);
+    const V3 center{(s.frontWeight - .5f) * s.wheelbase, 0, s.cg};
+    const auto& pieces = parkLayout(park).pieces;
+    auto height = [&](V2 p) {
+        float top = 0;
+        for (const ParkPiece& piece : pieces) {
+            float z;
+            if (piece.height(p, z)) top = std::max(top, z);
         }
+        return top;
     };
+    float clearance = std::numeric_limits<float>::infinity(), highest = 0;
+    float bumper = clearance, hood = clearance;
+    for (int i = 0; i < 260; ++i) {
+        const Frame body = parkStep(g, park);
+        const V3 cg = body.point(center);
+        const float top = height(cg.xy());
+        clearance = std::min(clearance, cg.z - top);
+        highest = std::max(highest, top);
+        auto gap = [&](V3 local) {
+            const V3 p = body.point(local);
+            constexpr float meshLift = .056f; // parkPieces places the visible ramp this far above Shelf.
+            return p.z - height(p.xy()) - meshLift;
+        };
+        // Sample inside the Caldera's splitter, rear diffuser and hood, clear of the tires.
+        for (float y : {-.2f, 0.f, .2f}) {
+            bumper = std::min({bumper, gap({2.3f, y, .12f}), gap({-2.3f, y, .12f})});
+            hood = std::min(hood, gap({1.5f, y, .42f}));
+        }
+    }
+    std::cout << "  minimum clearance " << clearance << " m   ramp reached " << highest
+              << " m   bumper " << bumper << " m   hood " << hood << " m\n";
+    require(highest > 1, "Missed the steep ramp");
+    require(clearance >= 0, "Center of mass went inside the ramp");
+    constexpr float bodyTolerance = .02f; // Allow for the straight chords of the rendered curve.
+    require(hood >= -bodyTolerance, "Ramp passed through the hood");
+    require(bumper >= -bodyTolerance, "Ramp passed through a bumper");
+}
+
+static std::optional<float> trackClearance(const ParkTrack& track, const Frame& body, const Spec& s, float& station) {
+    const V3 middle = body.origin + body.z * (.5f * s.height);
+    float side;
+    if (!track.find(middle, station, side)) return std::nullopt;
+    const Frame on = track.at(station, side);
+    return dot(middle - on.origin, on.z);
+}
+
+static void trackEntry(const Map& city, const StuntPark& park, const ParkTrack& track,
+                       Model model, int angle, float offset, float minClimb = 1) {
+    const Spec& s = spec(model);
+    const Frame entry = track.at(0, offset);
+    const V2 way = rotate(unit(entry.x.xy()), radians(angle));
+    Game g = parkStart(city, park, model, entry.origin.xy() - way * 8, heading(way));
+    float station = 0;
+    float clearance = std::numeric_limits<float>::infinity(), highest = 0;
+    for (int i = 0; i < 300; ++i) {
+        const Frame body = parkStep(g, park);
+        const auto gap = trackClearance(track, body, s, station);
+        if (!gap) continue;
+        clearance = std::min(clearance, *gap);
+        highest = std::max(highest, body.origin.z);
+    }
+    std::cout << "  minimum clearance " << clearance << " m   climbed to " << highest << " m\n";
+    require(clearance >= 0, "Vehicle passed through the track");
+    require(highest > minClimb, "Did not climb the track");
+}
+
+static void behindCorkscrew(const Map& city) {
+    const auto& park = StuntParks[1];
+    const auto& track = parkLayout(park).tracks.at(1);
+    // Carry a running bike's gear, wheel speeds and throttle into the short approach.
+    Game g = start(city, Model::H2R, roadId(*city, "Kiln Coast Road", Deck::Ground), 1000);
+    launch(g, false, 180);
+    Vehicle& v = g.player;
+    const V2 at{-47, 32};
+    v.p = {park.center + at, Shelf + park.rise(at)};
+    v.yaw = -Pi;
+    v.road = park.road;
+    v.velocity = {dir(v.yaw) * v.groundSpeed(), 0};
+    g.previous = v;
+    g.heldGas = true;
+    const Spec& bike = spec(v.model);
+    // Project the outer rim of the near curb onto the yard. The bike must remain outside it.
+    const auto edge = [&](const Frame& f) { return f.point({0, -track.half, .34f}).xy(); };
+    float clearance = std::numeric_limits<float>::infinity();
+    bool hit = false;
+    for (int i = 0; i < 40; ++i) {
+        const Frame body = parkStep(g, park);
+        const V2 center = body.origin.xy();
+        for (std::size_t j = 1; j < track.line.size(); ++j) {
+            const V2 a = edge(track.line[j-1]), b = edge(track.line[j]);
+            const V2 along = unit(b - a);
+            if (dot(center - a, along) < 0 || dot(center - b, along) > 0) continue;
+            const V2 outside = -right(along);
+            const float gap = dot(center - a, outside);
+            const float alongBike = std::abs(dot(body.x.xy(), outside));
+            const float acrossBike = std::abs(dot(body.y.xy(), outside));
+            const float tires = (.5f * bike.wheelbase + bike.rearRadius) * alongBike + .5f * bike.tireWidths.y * acrossBike;
+            const float bumper = .46f * bike.length * alongBike + .2f * bike.width * acrossBike;
+            clearance = std::min(clearance, gap - std::max(tires, bumper));
+            const float reach = .5f * (bike.length * alongBike + bike.width * acrossBike);
+            if (v.impact > 0 && std::abs(gap - reach) < .1f && v.velocity.y < -5) hit = true;
+        }
+    }
+    std::cout << "  minimum curb clearance " << clearance << " m\n";
+    require(clearance >= 0, "Bike crossed the raised curb");
+    require(hit && v.velocity.x < -30, "Bike did not glance off the corkscrew");
+}
+
+static void pipeLanding(const Map& city) {
+    const auto& park = StuntParks[1];
+    const auto& pipe = parkLayout(park).tracks.at(3);
+    const Frame entry = pipe.at(0, -.5f * pipe.half);
+    const V2 way = rotate(unit(entry.x.xy()), radians(3));
+    Game g = parkStart(city, park, Model::Kestrel, entry.origin.xy() - way * 38, heading(way));
+    int supported = 0;
+    float turn = 0;
+    for (int i = 0; i < 450 && supported < 22; ++i) {
+        const Vehicle& v = g.player;
+        const bool flying = v.freeMotion();
+        const Frame before = v.body();
+        const Frame after = parkStep(g, park);
+        if (!supported && flying && v.track == 3 && v.trackGap > 0) {
+            supported = 1;
+        } else if (supported) {
+            require(v.track == 3, "Lost the pipe after landing");
+            turn = std::max(turn, degrees(len(rotationBetween(before, after))));
+            ++supported;
+        }
+    }
+    std::cout << "  largest rotation after landing " << turn << " degrees per tick\n";
+    require(supported == 22, "Missed the airborne pipe landing");
+    require(turn < 6, "Car snapped into line with the pipe");
+}
+
+static void throughPipe(const Map& city, V2 start) {
+    const auto& park = StuntParks[1];
+    constexpr int pipeIndex = 3;
+    const auto& pipe = parkLayout(park).tracks.at(pipeIndex);
+    const bool east = start.x < 0;
+    const Frame exit = pipe.middle(east ? pipe.length() : 0);
+    Game g = parkStart(city, park, Model::Caldera, start, east ? 0 : Pi);
+    bool passedMiddle = false;
+    for (int i = 0; i < 900; ++i) {
+        const Frame body = parkStep(g, park);
+        const Vehicle& v = g.player;
+        require(!v.tumbling && v.crashDelta == 0, "Car hit the pipe opening");
+        // A pass over the mound must not count as a drive through the bore.
+        if (v.track == pipeIndex && std::abs(v.trackAt - .5f * pipe.length()) < 1) passedMiddle = true;
+        if (passedMiddle && !v.onLoop() && dot(body.origin - exit.origin, exit.x) * (east ? 1 : -1) > 3) return;
+    }
+    throw std::runtime_error(passedMiddle ? "Car stuck at the pipe exit" : "Car missed the pipe");
+}
+
+static void aroundLoop(const Map& city, const StuntPark& park, const ParkTrack& loop) {
+    const Frame entry = loop.middle(0), exit = loop.middle(loop.length());
+    const V3 crown = loop.middle(loop.length() / 2).origin;
+    const V2 way = unit(entry.x.xy());
+    Game g = parkStart(city, park, Model::Kestrel, entry.origin.xy() - way * 68, heading(way));
+    bool inverted = false;
+    for (int i = 0; i < 1000; ++i) {
+        const Frame body = parkStep(g, park);
+        inverted |= body.z.z < -.9f && len(body.origin - crown) < 2;
+        if (inverted && body.z.z > .9f && !g.player.onLoop() && len(body.origin - exit.origin) < 2) return;
+    }
+    throw std::runtime_error(inverted ? "Missed the loop exit" : "Missed the loop crown");
+}
+
+static void underLoop(const Map& city, const StuntPark& park, const ParkTrack& loop) {
+    const Frame crown = loop.middle(loop.length() / 2);
+    const V2 way = right(unit(crown.x.xy()));
+    const V2 start = crown.origin.xy() - way * (loop.half + 5);
+    Game g = parkStart(city, park, Model::Kestrel, start, heading(way));
+    for (int i = 0; i < 300; ++i) {
+        const Frame body = parkStep(g, park);
+        require(!g.player.onLoop() && g.player.impact == 0 && std::abs(body.origin.z) < .25f,
+                "Loop caught a car passing underneath");
+        if (dot(body.origin.xy() - crown.origin.xy(), way) > loop.half + 3) return;
+    }
+    throw std::runtime_error("Could not drive under the loop");
+}
+
+static void rampChecks(const Map& city, auto check) {
+    check("Breakwater barrel ramp -2 degrees", [&] {
+        rampSide(city, StuntParks[0], {-188.985992f, -92.277313f}, -2);
+    });
+    check("Kiln quarter pipe +3.5 degrees", [&] {
+        rampSide(city, StuntParks[1], {-43.477657f, -328.966339f}, 93.5f);
+    });
+    auto trackChecks = [&](const StuntPark& park, std::size_t corkscrewIndex) {
+        const auto& tracks = parkLayout(park).tracks;
+        const auto& loop = tracks.at(0);
+        const auto& corkscrew = tracks.at(corkscrewIndex);
+        const std::string label(park.name);
+        for (Model model : {Model::Kestrel, Model::H2R}) {
+            const std::string vehicle = label + " " + std::string(spec(model).name);
+            for (int angle : {17, -5}) {
+                const std::string approach = vehicle + " " + std::to_string(angle) + " degrees ";
+                auto enter = [&](const ParkTrack& track) {
+                    // Aim just inside the mouth with part of the body still outside the curb.
+                    const float edge = angle < 0 ? track.half - .2f : -track.half + (spec(model).bike ? .2f : .6f);
+                    trackEntry(city, park, track, model, angle, edge);
+                };
+                check(approach + "loop", [&] { enter(loop); });
+                check(approach + "corkscrew", [&] { enter(corkscrew); });
+            }
+        }
+        check(label + " full loop", [&] { aroundLoop(city, park, loop); });
+        check(label + " under loop", [&] { underLoop(city, park, loop); });
+    };
+    trackChecks(StuntParks[0], 2);
+    trackChecks(StuntParks[1], 1);
+    check("Kiln H2R approaching the corkscrew from behind at 180 km/h", [&] { behindCorkscrew(city); });
+
+    // Climb the curling walls high enough to catch a fall through the surface at takeoff.
+    check("Breakwater Wave 18 degrees", [&] {
+        const auto& wave = parkLayout(StuntParks[0]).tracks.at(1);
+        trackEntry(city, StuntParks[0], wave, Model::Kestrel, 18, .35f * wave.half, 8);
+    });
+    check("Kiln Kestrel landing on the pipe flare", [&] { pipeLanding(city); });
+    check("Kiln pipe off center", [&] {
+        const auto& pipe = parkLayout(StuntParks[1]).tracks.at(3);
+        trackEntry(city, StuntParks[1], pipe, Model::Kestrel, 0, .7f * pipe.half, 8);
+    });
+    for (float side : {-1.f, 1.f}) {
+        const std::string label = side < 0 ? "Kiln pipe eastbound" : "Kiln pipe westbound";
+        check(label + " from bank", [&] { throughPipe(city, {side * 120, -238}); });
+        // Four extra metres on flat ground change when the wheels land on the curved entrance.
+        check(label + " 22 m approach", [&] { throughPipe(city, {side * 126, -226}); });
+        check(label + " 26 m approach", [&] { throughPipe(city, {side * 130, -226}); });
+    }
+}
+
+static void roadChecks(const Map& city, auto check) {
     check("West Quay traffic, pause and garage", [&] { trafficAndGarage(city); });
     check("Time of day, freeze and midnight", [&] { timeOfDay(city); });
     for (int i = 0; i < int(destinations().size()); ++i)
@@ -471,6 +717,31 @@ int main() {
             if (i == 0) check(label + "camera, menus and recovery", [&] { controls(initial, analog); });
         }
     }
+}
+
+int main(int argc, char** argv) {
+    const bool rampsOnly = argc == 2 && std::string_view(argv[1]) == "--ramps";
+    if (argc > 1 && !rampsOnly) {
+        std::cerr << "Usage: DriveLab [--ramps]\n";
+        return 2;
+    }
+    std::cout << std::fixed << std::setprecision(2)
+              << "Nightspan DriveLab | C++ simulation with scripted inputs\n"
+              << "Mac input hardware, Unreal rendering, frame pacing and driving feel remain unverified.\n";
+    const auto city = std::make_shared<const City>(makeCity());
+    int failed = 0, total = 0;
+    auto check = [&](std::string_view name, auto run) {
+        ++total;
+        std::cout << name << std::endl;
+        try {
+            run();
+        } catch (const std::exception& error) {
+            ++failed;
+            std::cerr << "FAIL " << name << " - " << error.what() << '\n';
+        }
+    };
+    rampChecks(city, check);
+    if (!rampsOnly) roadChecks(city, check);
     std::cout << total - failed << "/" << total << " checks passed\n";
     return failed ? 1 : 0;
 }

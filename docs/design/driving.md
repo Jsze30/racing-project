@@ -26,20 +26,21 @@ The table below lists the standard road controls.
 | Throttle / service brake | W / S or up / down | Right / left trigger |
 | Handbrake or bike rear brake | Shift | Left shoulder |
 | Nitro while held | Space | Bottom face |
-| Reverse / drive | Hold S / W through a stop | Stop, hold left trigger and tap left face |
-| Repair a car or bike in place | Q | Right shoulder (RB / R1) |
-| Cycle chase, cockpit, nose | C | Top face |
+| Reverse / drive | Hold S / W through a stop | Hold left / right trigger through a stop |
+| Repair a car or bike in place | Q | Y / Triangle |
+| Cycle chase, cockpit, nose | C | RB / R1 |
 | Look around | Mouse movement | Right stick |
 | Look back while held | R | Press the left stick |
 | Open the garage on its yellow pad | Space | Bottom face |
-| Find a garage | G | D-pad up |
-| City atlas or Routes | M or Tab | D-pad right for the atlas |
+| Find a garage | G | Click right stick (RS / R3) |
+| City atlas or Routes | M or Tab | X / Square for the atlas |
 | Time & weather | T | Pause menu or top face in photo mode |
 | Phone pairing | P | Pause menu |
 | Play together | N | Pause menu |
-| Photo mode / capture | O / Space | D-pad down / bottom face |
+| Photo mode / capture | O / Space | X / Square in the pause menu, then A / Cross |
 | Instruments / graphics preset | H / F6 | Pause menu |
-| Recover and repair after holding 1 s | Backspace | D-pad left |
+| Previous song, play or pause, next song | Comma, slash, period | D-pad left, up, right |
+| Recover and repair after holding 1 s | Backspace | D-pad down |
 | Pause | Escape | Menu or right face |
 
 Combine aliases with OR per direction, subtract left from right and cancel opposing keys.
@@ -52,16 +53,27 @@ Turn the way of a transmitter's stick into a share of the turn the car can take,
 Leave 0.6% around its middle and 1.5% at its ends for a stick that never stops at the very same place.
 Put gas and brake on the two halves of the throttle stick, with 5% of each half around the middle, and change to reverse only from 15% of brake.
 Keep each of them off after every pause until the stick was in the middle or beyond, because a throttle stick stays where it was left.
-With dedicated driving mixes, take handbrake, nitro and look back from channels 5, 6 and 7, ignoring centered channels.
-The [stock RadioMaster Pocket layout](../radiomaster.md#stock-switches) uses channel 9 for the handbrake, 5 for repair, 6 or 8 for nitro and 7 for look back.
+
+The USB [Radiomaster Pocket Joystick](../radiomaster.md#usb) reports 8 axes and 24 buttons.
+Apply its [defaults](../../Config/DefaultGameUserSettings.ini) only to `TransmitterRadiomasterPocketJoystick32`.
+Steer on CH1 and split CH3 at center for gas above and brake below.
+Use CH5 for the handbrake, CH6 for nitro, the upper half of CH7 for the camera and CH8 for repair.
+Use CH9 (Switch 1) for recovery and inverted CH10 (Switch 2) for rear view.
+Saved layouts take priority.
+
+Keep automatic detection for other devices, including ExpressLRS.
+With dedicated driving mixes, take handbrake, nitro and rear view from channels 5, 6 and 7, ignoring centered channels.
+The [detected stock Pocket layout](../radiomaster.md#stock-switches) uses channel 9 for the handbrake, 5 for repair, 6 or 8 for nitro and 7 for rear view.
 Let every change of a switch start or end nitro and look back, so one that stays pressed in works like one that springs back, and end nitro when the bottle is dry.
 Keep a setup from before this standard, except for what its driver never changed.
 Read it from the kernel once per frame just before the simulation, and only where the registry marks no keyboard, mouse or trackpad, so macOS has nothing to ask.
 Drop its demands after 0.2 s without a report and pause after 1 s, if it is one that repeats its reports.
 Rescale dead zones to full travel once, with 8% around the middle and 8% at the ends of a controller's steering, 3% and 4% on its triggers, and 12% and 5% on the stick for looking.
-Raise the way of the steering stick to the power 1.5 and take that as a share of the turn the car can take, at every speed.
+For normal steering, raise the rescaled horizontal stick travel to the power 1.4 and restore its direction.
+On an Xbox controller, half stick gives about 38% steering demand and 92% travel gives full demand.
 With the handbrake or bike rear brake held, use most of the stick's travel to set the [slide angle](dynamics.md#steering-and-assists).
 Near full travel, let the rear swing farther out.
+In a car, hold [nitro](../../README.md#nitro) during a slide to pull the path toward the nose while keeping some sideslip.
 From 25 m/s up let a car's wheels take a moment for the last 15% of the way back, up to 0.09 s at 80 m/s, because its tail swings over when a thumb lets go at once.
 At each press and release of the left stick keep the steering of 75 ms before for the next 83 ms and go on from there, up to a quarter of the way apart, because the thumb tilts the stick as it presses.
 Raise the way of each trigger to the power 1.35, so half of it is about half of the push of engine or brakes.
@@ -71,15 +83,28 @@ Rattle on curbs, grass and gravel, on the side of the wheels that touch them, bu
 Let the strongest of the steady ones win, put crashes, landings and curbs on top, and never go beyond 1.
 Send zeros in every menu, on pause, before a race starts and while a keyboard, phone or transmitter drives.
 Bypass keyboard ramps for analog input and leave road wheel limits and [bike balance](../research/bikes.md) to handling.
-On keyboard, hold only the opposite direction for 175 ms below 0.3 m/s to change direction.
+On a keyboard or gamepad, hold only the opposite pedal for 175 ms below 0.3 m/s to change direction.
 The handbrake blocks this shift.
-On a gamepad, release the throttle and tap X below 0.3 m/s with the brake or parking hold engaged.
+Require more than 15% brake demand from the trigger to shift into reverse.
 Use the [drivetrain reverse limits](dynamics.md) and keep steering relative to the vehicle in both directions.
 
 In drive near a stop, hold gas and brake together for a burnout with W + S or both triggers.
 Ignore any overlap caused by the keyboard ramps after a pedal is released.
 On fast models, a quick move from rest to full gas on a trigger or transmitter stick can briefly spin the driven tires.
-At high speed, allow more steering angle for strong inputs while keeping small corrections precise.
+At speed, pushing the stick past the [front tires' grip limit](dynamics.md#steering-and-assists) can make the car run wider.
+
+## Jumps
+
+Let cars and bikes roll, pitch and yaw at the same time with the [plane controls](#flying-a-plane).
+Show those controls under **In the air** in the pause menu without changing the player's saved road bindings.
+Wait for a fresh press of W or S after takeoff to raise or lower the nose.
+On a controller, use the left stick for roll and pitch, the bumpers for yaw and Y or Triangle for the camera by default.
+Restore the repair and handbrake shortcuts on landing.
+Wait for the player to release a held bumper before it can apply the handbrake.
+
+On a [Mode 2 transmitter](../radiomaster.md#mode-2-sticks), roll and pitch with the right stick and yaw with the left.
+On a [phone](../../README.md#phone-controller), tilt or slide to roll and press **Nose up** or **Nose down** after takeoff to pitch.
+Use Q / E on the keyboard to yaw.
 
 ## Flying a plane
 
@@ -88,8 +113,8 @@ Apply each plane's thrust and roll rate consistently across input devices.
 Wait for the pilot to release the menu controls before using them as [flight controls](../../README.md#flying).
 Hold Space for full thrust or squeeze the right trigger for variable thrust.
 Return to idle when the pilot releases the throttle.
-Use the down arrow or the left trigger to brake.
-The bottom face button and the [RadioMaster handbrake switch](../radiomaster.md#take-off-and-brake) also brake.
+Use Shift, the down arrow, the left trigger or the [RadioMaster handbrake switch](../radiomaster.md#take-off-and-brake) to brake.
+Hold V, A on Xbox or Cross on PlayStation for the afterburner.
 Cut engine power while any brake is held, even at full throttle.
 
 Steer with A / D or the left stick on the ground and bank into a coordinated turn with the same controls in flight.
@@ -102,6 +127,8 @@ Level out when the pilot releases the pitch control.
 
 On a [Mode 2 transmitter](../radiomaster.md#mode-2-sticks), use the left stick's vertical position for thrust and its horizontal position for yaw.
 The right stick controls bank and pitch.
+Use the handbrake switch to brake a plane or fire from a drone or helicopter.
+The nitro switch controls the afterburner or enables drone stunts.
 On a [phone](../../README.md#phone-controller), tilt or slide to steer and hold **Gas** for thrust.
 **Nose up** and **Nose down** take the places of **Nitro** and **Handbrake** and only change pitch.
 Release **Gas** for idle and use **Brake** to override thrust.
@@ -174,19 +201,20 @@ In a room with friends the city keeps moving behind every menu, because it belon
 Use WASD, arrows or the D-pad to navigate menus, Space or bottom face to accept and Escape or right face to cancel.
 On the road, open the [garage](../../README.md#garage) at rest on one of the nine yellow `GaragePads`.
 Six are inside `Garages`, one is at the West Quay starting point, one is at Hangar 3 and one is at West Quay Dock.
-Away from a pad, G opens the atlas on the nearest garage.
+Away from a pad, G or a right stick click opens the atlas at the nearest garage, hangar or dock.
 
 Keep the seven road garages limited to cars and bikes, including Skyport Garage on Airfield Road.
 Offer **Planes** only at Hangar 3 and **Boats** only at West Quay Dock, alone and in a room.
 Open that tab first on the pad there and let keys 1 through 9 select one of the first nine planes or boats directly.
-Treat a plane as parked only when grounded on its large pad outside Hangar 3 at up to 3 m/s with no crash in progress.
+Treat a plane as parked when grounded in Hangar 3 or on its pad at up to 3 m/s with no crash in progress.
 Treat a boat as parked in its berth at the dock at up to 3 m/s.
-G, D-pad up or **Garage** in the pause menu opens the garage there and shows Hangar 3 or the dock on the atlas elsewhere.
+Press G, click the right stick or choose **Garage** in the pause menu to open the garage when parked.
+Elsewhere, the same controls show the aircraft's hangar or the boat's dock on the atlas.
 Closing the atlas returns to the previous screen, while traveling to its own pad puts the plane or boat back there and traveling anywhere else puts the player in their road vehicle.
 Keep the plane or boat, livery, view and route on **Back**.
-After **Fly**, **Back** or a reset, keep Space for thrust and A / Cross for braking until the plane leaves the pad.
-Once it returns and stops, a fresh press of Select also opens the garage.
-Hold Backspace or D-pad left for one second to **Reset plane on its pad** with the same livery.
+At rest in the hangar, on the plane's pad or in the boat's berth, tap Space, A or Cross to open the garage.
+In free drive, hold Backspace or D-pad down for one second to recover the aircraft with its current livery.
+Planes return to the runway and drones and helicopters return to their pads.
 Use the same recovery after a crash.
 The same input puts a boat back in clear water where it last was.
 Offer **Leave plane** or **Leave boat** in the pause menu only when parked on the pad.
@@ -267,26 +295,33 @@ Save the driving view and orbit the frozen vehicle around its center using mouse
 Dolly in and out with W / S or right / left trigger at 4 m/s from 0.5 to 15 m beyond the body surface.
 Narrow or widen vertical field of view with A / D or left / right shoulder at 30°/s between 25° and 80°.
 Press Space or bottom face to save a clean PNG without instruments in `Saved/Screenshots`.
-Press F or X in photo mode to show this session's last photo in Finder.
+Press F, X or Square in photo mode to show this session's last photo in Finder.
 Report write failures in the menu and restore the saved view on cancel without advancing the clock.
 
 ## Finding a road
 
 Frame Crown's twin peaks from the island return, Kiln's cranes across the low span and Highbank's beacon above the north tunnel portals.
 Follow the [high bridge boards](signage.md) eastbound, with a [3 m arrow](../research/streets.md#paint-and-exit-signs) over the Kiln through lanes and another over the Breakwater exit toward Seawall.
-Open the [City atlas](../../README.md#city-atlas) with M or Tab, always on the whole city.
-Browse ten district waypoints with W / S or D-pad up / down.
-Press D to move the pin with WASD, use the left stick or drag the pin with the mouse.
+Open the [City atlas](../../README.md#city-atlas) with M, X on Xbox or Square on PlayStation.
+Tab opens Routes from the road.
+Move the pin with WASD, the left stick or the D-pad, or drag it with the mouse.
+Press Tab or click the left stick to browse the ten district waypoints with W / S or D-pad up / down.
 The pin moves freely from the first moment, and a dot marks the lane it will use.
 Drag anywhere else to pan.
 Zoom changes only when the driver asks for it.
 Zoom with the wheel, minus and plus, or LT and RT.
-Point at the map to preview the lane and street a click will pin, or drop a pin at the center with E or Y.
+Point at the map to preview the lane and street a click will pin.
+Press E or pull the right stick down to pin the center of the map.
+Click the right stick or press Home to fit the city.
 Custom pins snap to a clear lane with wheel support and space for the vehicle.
-F or A sets the route, Space or gamepad X teleports to the selection, and Escape or B closes the map.
+In the atlas and Routes, Y or Triangle selects and centers the road garage nearest the vehicle.
+Pressing it again keeps the same garage selected.
+Press G to select the nearest garage, dock or hangar and press it again to cycle through them.
+Press F, X on Xbox or Square on PlayStation for directions.
+Press Space, A or Cross to travel to the selection, or Escape, B or Circle to close the map.
 Mark Hangar 3 with a cyan airplane, separate from the house at Skyport Garage, and West Quay Dock with a cyan boat.
 Route to the street outside the hangar, or from the end of Ferry Street over the open quay to the dock, and place the player on the yellow pad when they travel there by car or bike.
-Press X on the keyboard or LB on the gamepad to end guidance.
+Press X on the keyboard, LB on Xbox or L1 on PlayStation to end guidance.
 
 [Routing](../../Source/Nightspan/Drive/NSRoute.cpp) uses A* over directed roads, accounting for speed limits, approach direction, turns and signals.
 Match by supported deck, heading and continuity from the previous lane, retaining the last match while airborne.

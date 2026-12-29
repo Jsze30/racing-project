@@ -86,20 +86,15 @@ void sampleControls(Game& game, Controls raw, bool brakeTap) {
     raw.handbrake |= brakeTap;
     Controls& input = game.filtered;
     Vehicle& player = game.player;
-    // In the air fresh pedals tip the body and the way of the wheel turns it. A pedal that is held since the takeoff only drives.
-    const bool aloft = player.freeMotion() && !player.tumbling;
+    // The throttle and brake keys double as the elevator only after a fresh press.
+    // Triggers and the transmitter's throttle never pitch the body.
+    const bool aloft = game.jumping();
     game.heldGas = raw.throttle > .1f && (!aloft || game.heldGas);
     game.heldBrake = raw.brake > .1f && (!aloft || game.heldBrake);
     input.pitch = aloft || spec(player.model).bike ? clamp(raw.pitch, -1, 1) : 0.f;
-    input.rudder = 0;
-    if (aloft) {
-        if (input.pitch == 0) input.pitch = (game.heldGas ? 0.f : sat(raw.throttle)) - (game.heldBrake ? 0.f : sat(raw.brake));
-        if (std::abs(raw.steer) > .08f) input.rudder = clamp(raw.steer * (raw.tilt ? 1.5f : 1.f), -1, 1);
-        game.heldRoll |= raw.handbrake && input.rudder != 0;
-    } else if (game.heldRoll) { // The handbrake that rolled the car must not lock its wheels as they touch down.
-        game.heldRoll = raw.handbrake;
-        raw.handbrake = false;
-    }
+    input.rudder = aloft ? clamp(raw.rudder, -1, 1) : 0.f;
+    game.heldHandbrake = raw.handbrake && (aloft || game.heldHandbrake);
+    if (game.heldHandbrake) raw.handbrake = false;
     const float speed = std::abs(player.speed());
     if (raw.directional) {
         const bool forward = raw.throttle > 0, backward = raw.brake > 0;
@@ -128,7 +123,10 @@ void sampleControls(Game& game, Controls raw, bool brakeTap) {
         player.accelDemand = 0;
     }
     float steer = clamp(raw.steer, -1, 1);
-    if (raw.tilt) {
+    if (aloft) {
+        // The roll axis uses the same travel as a plane, independent of road speed and steering assists.
+        input.steer = steer;
+    } else if (raw.tilt) {
         float inward = 0;
         if (player.p.y > CityEdge) {
             const Hit road = game.city->sample(player.p, player.road);
@@ -182,6 +180,8 @@ void sampleControls(Game& game, Controls raw, bool brakeTap) {
     input.nitro = raw.nitro;
     input.analog = raw.analog;
     input.pad = raw.pad;
+    input.tilt = raw.tilt;
+    input.stick = raw.stick;
     input.lookX = raw.lookX;
     input.lookY = raw.lookY;
     input.lookBack = raw.lookBack;
@@ -276,7 +276,7 @@ Spawn safeSpawn(const Game& game, Model model) {
 
 void clearMenuInput(Game& game) {
     // The flight guide still needs to know which controller was in use.
-    const bool pausedFlight = game.mode()!=Mode::Road && game.paused();
+    const bool pausedFlight = (game.mode()!=Mode::Road || game.jumping()) && game.paused();
     game.filtered = {.tilt=pausedFlight && game.filtered.tilt, .stick=pausedFlight && game.filtered.stick};
 }
 
@@ -1486,7 +1486,9 @@ void Game::advance(float delta, Controls raw) {
             animateColumn(player,FixedDt);
         }
         if (validPose(player)) {
-            const V3 from=player.freeMotion() ? previous.body().origin : previous.p;
+            // On the landing step the old park floor can still be metres below the car.
+            const bool inAir=player.freeMotion() || (previous.freeMotion() && stuntParkAt(previous.p));
+            const V3 from=inAir ? previous.body().origin : previous.p;
             const bool racing = race.active && !race.finished();
             if (!player.freeMotion() && !player.overboard && !player.onLoop()) player.velocity += V3{unit(player.velocity.xy())*(slipstream(*this,player)*FixedDt),0};
             if (race.active) {
@@ -1519,7 +1521,8 @@ void Game::advance(float delta, Controls raw) {
             const auto& now = player.damage;
             const auto& before = previous.damage;
             const auto warn = [&](std::string what) {
-                notify(what+(race.active ? "" : "    "+std::string(key(Action::Repair,Keys::Road))+"  Repair"));
+                const auto repair=key(Action::Repair,Keys::Road);
+                notify(what+(race.active || repair.empty() ? "" : "    "+std::string(repair)+"  Repair"));
             };
             if (race.finished() || setup()) {
                 // Leave the results and an event's page clear of repair prompts.
@@ -2614,7 +2617,8 @@ void Game::action(Action command) {
         notify(quality == Quality::High ? "High graphics" : "Core graphics");
         return;
     }
-    if (command == Action::Garage) {
+    const bool nearestOnly = inMap() && command == Action::MapGarage;
+    if (command == Action::Garage || nearestOnly) {
         if (screen == Screen::Garage) {
             action(Action::Back);
             return;
@@ -2624,19 +2628,20 @@ void Game::action(Action command) {
             show(*this, Screen::Garage, int(player.model));
             return;
         }
-        const int current=mapGarage();
-        const bool findHome=mode()!=Mode::Road && current<0;
+        const int current=nearestOnly ? -1 : mapGarage();
+        const bool findHome=!nearestOnly && mode()!=Mode::Road && current<0;
         if (!inMap()) action(Action::Atlas);
-        // The nearest one, and with one selected the next nearest.
+        // The map shortcut always starts from the player. Garage also cycles through the hangar and dock.
         const auto distance = [&](int i) {return len2(GaragePads[i].pad.p.xy()-player.p.xy());};
         const float beyond = current>=0 ? distance(current) : -1;
         int nearest = 0, next = -1;
         for (int i = 0; i < int(GaragePads.size()); ++i) {
+            if (nearestOnly && craftAt(i)!=Mode::Road) continue;
             if (distance(i) < distance(nearest)) nearest = i;
             if (distance(i) > beyond && (next < 0 || distance(i) < distance(next))) next = i;
         }
         pinEvent(Action::MapGarage, findHome ? homePad(mode()) : next >= 0 ? next : nearest);
-        if (mapZoom > 1) panMap(mapCursor);
+        if (nearestOnly || mapZoom > 1) panMap(mapCursor);
         else mapMoved = false;
         return;
     }

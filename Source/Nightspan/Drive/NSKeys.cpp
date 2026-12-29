@@ -4,7 +4,7 @@ namespace night {
 namespace {
 constexpr int Open=Keys::Road|Keys::Menu|Keys::Garage|Keys::Photo;
 
-constexpr std::array<std::pair<std::string_view,std::string_view>,118> names{{
+constexpr std::array<std::pair<std::string_view,std::string_view>,119> names{{
     {"A","A"},{"B","B"},{"C","C"},{"D","D"},{"E","E"},{"F","F"},{"G","G"},{"H","H"},{"I","I"},{"J","J"},{"K","K"},{"L","L"},{"M","M"},
     {"N","N"},{"O","O"},{"P","P"},{"Q","Q"},{"R","R"},{"S","S"},{"T","T"},{"U","U"},{"V","V"},{"W","W"},{"X","X"},{"Y","Y"},{"Z","Z"},
     {"Zero","0"},{"One","1"},{"Two","2"},{"Three","3"},{"Four","4"},{"Five","5"},{"Six","6"},{"Seven","7"},{"Eight","8"},{"Nine","9"},
@@ -22,6 +22,7 @@ constexpr std::array<std::pair<std::string_view,std::string_view>,118> names{{
     {"Gamepad_FaceButton_Bottom","A"},{"Gamepad_FaceButton_Right","B"},{"Gamepad_FaceButton_Left","X"},{"Gamepad_FaceButton_Top","Y"},
     {"Gamepad_LeftShoulder","LB"},{"Gamepad_RightShoulder","RB"},{"Gamepad_LeftTrigger","LT"},{"Gamepad_RightTrigger","RT"},
     {"Gamepad_LeftThumbstick","LS"},{"Gamepad_RightThumbstick","RS"},{"Gamepad_Special_Left","View"},{"Gamepad_Special_Right","Menu"},
+    {"Gamepad_RightStick_Down","Right stick down"},
     {"Gamepad_DPad_Up","D-pad up"},{"Gamepad_DPad_Down","D-pad down"},{"Gamepad_DPad_Left","D-pad left"},{"Gamepad_DPad_Right","D-pad right"}
 }};
 
@@ -51,8 +52,8 @@ constexpr std::array table{
 
     // On the road this one enters a race and skips its opening, where nitro may have the same key.
     Keys::Row{Action::Confirm,"Select","Select",2,{{{"SpaceBar",Keys::Paused&~Keys::Atlas},{"Gamepad_FaceButton_Bottom",Keys::Paused&~Keys::Atlas}}}},
-    Keys::Row{Action::Garage,"Garage","Garage",2,{{{"G",Keys::All},{"Gamepad_DPad_Left",Keys::Road}}}},
-    Keys::Row{Action::Atlas,"City atlas","Atlas",2,{{{"M",Keys::All},{"Gamepad_DPad_Right",Keys::Road}}}},
+    Keys::Row{Action::Garage,"Garage","Garage",2,{{{"G",Keys::All},{"Gamepad_RightThumbstick",Keys::Road}}}},
+    Keys::Row{Action::Atlas,"City atlas","Atlas",2,{{{"M",Keys::All},{"Gamepad_FaceButton_Left",Keys::Road}}}},
     Keys::Row{Action::Routes,"Routes","Routes",2,{{{"Tab",Open|Keys::Map}}}},
     Keys::Row{Action::EnterRace,"Race","Race",2,{{{"K",Keys::Road}}}},
     Keys::Row{Action::EnterChase,"Chase","Chase",2,{{{"J",Keys::Road}}}},
@@ -67,7 +68,8 @@ constexpr std::array table{
     Keys::Row{Action::Teleport,"Teleport","Teleport",3,{{{"SpaceBar",Keys::Atlas},{"Gamepad_FaceButton_Bottom",Keys::Atlas}}}},
     Keys::Row{Action::SetRoute,"Directions","Directions",3,{{{"F",Keys::Atlas},{"Gamepad_FaceButton_Left",Keys::Atlas}}}},
     Keys::Row{Action::ClearRoute,"Clear route","ClearRoute",3,{{{"X",Keys::Atlas},{"Gamepad_LeftShoulder",Keys::Atlas}}}},
-    Keys::Row{Action::Pin,"Center pin","Pin",3,{{{"E",Keys::Atlas},{"Gamepad_FaceButton_Top",Keys::Atlas}}}},
+    Keys::Row{Action::MapGarage,"Nearest garage","MapGarage",3,{{{},{"Gamepad_FaceButton_Top",Keys::Atlas}}}},
+    Keys::Row{Action::Pin,"Center pin","Pin",3,{{{"E",Keys::Atlas},{"Gamepad_RightStick_Down",Keys::Atlas}}}},
     Keys::Row{Action::Areas,"Areas","Areas",3,{{{"Tab",Keys::Pin},{"Gamepad_LeftThumbstick",Keys::Pin}}}},
     Keys::Row{Action::Level,"Switch level","Level",3,{{{"L",Keys::Pin},{"Gamepad_RightShoulder",Keys::Pin}}}},
     Keys::Row{Action::Fit,"Fit","Fit",3,{{{"Home",Keys::Atlas},{"Gamepad_RightThumbstick",Keys::Atlas}}}},
@@ -75,9 +77,9 @@ constexpr std::array table{
     Keys::Row{Action::ZoomOut,"Zoom out","ZoomOut",3,{{{"Hyphen",Keys::Atlas}}}},
 
     Keys::Row{Action::MusicBar,"Music bar","MusicBar",4,{{{"Apostrophe",Keys::All&~Keys::Photo}}}},
-    Keys::Row{Action::MusicPrev,"Previous song","MusicPrevious",4,{{{"Comma",Keys::All}}}},
-    Keys::Row{Action::MusicNext,"Next song","MusicNext",4,{{{"Period",Keys::All},{"Gamepad_DPad_Up",Keys::Road}}}},
-    Keys::Row{Action::MusicPlay,"Play / pause","MusicPlay",4,{{{"Slash",Keys::All}}}},
+    Keys::Row{Action::MusicPrev,"Previous song","MusicPrevious",4,{{{"Comma",Keys::All},{"Gamepad_DPad_Left",Keys::Road}}}},
+    Keys::Row{Action::MusicNext,"Next song","MusicNext",4,{{{"Period",Keys::All},{"Gamepad_DPad_Right",Keys::Road}}}},
+    Keys::Row{Action::MusicPlay,"Play / pause","MusicPlay",4,{{{"Slash",Keys::All},{"Gamepad_DPad_Up",Keys::Road}}}},
     Keys::Row{Action::MusicQuieter,"Music quieter","MusicQuieter",4,{{{"Hyphen",Keys::All&~Keys::Atlas}}}},
     Keys::Row{Action::MusicLouder,"Music louder","MusicLouder",4,{{{"Equals",Keys::All&~Keys::Atlas}}}},
     Keys::Row{Action::CarsQuieter,"Cars quieter","CarsQuieter",4,{{{"LeftBracket",Keys::All&~Keys::Garage}}}},
@@ -87,7 +89,6 @@ constexpr std::array table{
     Keys::Row{Action::Back,{},{},0,{{{"Escape",Keys::All},{"Gamepad_FaceButton_Right",Keys::Paused,Keys::Road}}}},
     Keys::Row{Action::Pause,{},{},0,{{{"Escape",Keys::All},{"Gamepad_Special_Right",Keys::All}}}},
     Keys::Row{Action::JoinEvent,{},{},0,{{{"Enter",Keys::All},{"Gamepad_Special_Left",Keys::All}}}},
-    Keys::Row{Action::Atlas,{},{},0,{{{},{"Gamepad_FaceButton_Left",0,Keys::Road}}}},
     Keys::Row{Action::Prev,{},{},0,{{{"Up",Keys::Paused,Keys::Road},{"Gamepad_DPad_Up",Keys::Paused}}}},
     Keys::Row{Action::Next,{},{},0,{{{"Down",Keys::Paused,Keys::Road},{"Gamepad_DPad_Down",Keys::Paused}}}},
     Keys::Row{Action::Left,{},{},0,{{{"Q",0,Keys::Garage}}}},
@@ -98,6 +99,7 @@ constexpr std::array table{
     Keys::Row{Action::Right,{},{},0,{{{},{"Gamepad_RightShoulder",0,Keys::Photo}}}},
     Keys::Row{Action::ZoomIn,{},{},0,{{{},{"Gamepad_RightTrigger",Keys::Paused}}}},
     Keys::Row{Action::ZoomOut,{},{},0,{{{},{"Gamepad_LeftTrigger",Keys::Paused}}}},
+    Keys::Row{Action::Adjust,{},{},0,{{{},{"Gamepad_RightStick_Down",Keys::All&~Keys::Atlas}}}}, // Reserve the camera stick outside the map.
     Keys::Row{Action::Select,{},{},0,{{{"RightMouseButton",Keys::Paused}}}}, // Turns the vehicle in the garage.
     Keys::Row{Action::Cars,{},{},0,{{{"C",0,Keys::Garage}}}},
     Keys::Row{Action::Bikes,{},{},0,{{{"B",0,Keys::Garage}}}},
@@ -224,14 +226,14 @@ void Keys::load(Device device,const std::array<std::string_view,Count>& saved) {
     }
 }
 
-Keys Keys::forFlight() const {
+Keys Keys::forJump() const {
     // Restore the flight controls on a copy. Follow any road swap to its
     // other end so a camera or menu key never doubles as a flight control.
     Keys result=*this;
     for (int device=0; device<2; ++device) {
         auto& set=result.now[device];
         const auto onRoad=[&](int i){return table[i].standard[device].places&Road;};
-        // The right bumper yaws, so the camera takes the button of the repair that a plane has no use for.
+        // The right bumper yaws, so the camera takes the repair button until the wheels are down.
         const auto standard=[&](int i){return table[i].action==Action::Camera ? table[std::ranges::find(table,device==Gamepad ? Action::Repair : Action::Camera,&Row::action)-table.begin()].standard[device].key : table[i].standard[device].key;};
         for (int i=0;i<Count;++i) {
             const auto action=table[i].action;
@@ -256,7 +258,12 @@ Keys Keys::forFlight() const {
             }
         }
     }
-    // Set the throttle and elevator keys only after freeing them from any road remaps.
+    return result;
+}
+
+Keys Keys::forFlight() const {
+    // Aircraft share their three axes with jumps, but have a separate throttle and airbrake.
+    Keys result=forJump();
     const auto key=[&](Action action) -> std::string_view& {
         return result.now[Keyboard][std::ranges::find(table,action,&Row::action)-table.begin()];
     };
@@ -275,6 +282,7 @@ std::string_view Game::key(Action command,int where) const {
     // The road offer takes A/Cross. In menus it stays on View/Touchpad so Select can act on the focused row, and in
     // planes and boats so that a brake or nitro never gives up the vehicle.
     if (gamepad && area==Keys::Road && mode()==Mode::Road && command==Action::JoinEvent) return Keys::name("Gamepad_FaceButton_Bottom",playstation);
+    if (jumping() && area==Keys::Road) return keys.forJump().name(command,device,area,playstation);
     return keys.name(command,device,area,playstation);
 }
 
@@ -296,8 +304,17 @@ std::optional<V2> Game::controlsRow(int row) const {
         if (i==row) return V2{float(column),line};
         line+=1;
     }
-    if (row==Keys::VibrationRow) return gamepad ? std::optional(V2{2,lines[2]+gap}) : std::nullopt;
-    if (row==Keys::TransmitterRow) return transmitter.name.empty() ? std::nullopt : std::optional(gamepad ? V2{2,lines[2]+gap+1} : V2{1,lines[1]+gap}); // Below the shorter column.
+    if (gamepad) {
+        lines[2]+=gap;
+        if (row==Keys::VibrationRow) return V2{2,lines[2]};
+        lines[2]+=1;
+    }
+    if (!transmitter.name.empty()) {
+        const int column=gamepad ? 2 : 1;
+        if (!gamepad) lines[column]+=gap;
+        if (row==Keys::TransmitterRow) return V2{float(column),lines[column]};
+        lines[column]+=1;
+    }
     const float bottom=*std::ranges::max_element(lines)+gap;
     if (row==Keys::ResetRow) return V2{0,bottom};
     if (row==Keys::BackRow) return V2{2,bottom};

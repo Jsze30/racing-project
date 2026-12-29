@@ -35,7 +35,10 @@ Note noteOf(Music::Phase phase) {
         default: return {};
     }
 }
-std::string_view playKey(const Game& game) {return game.keys.name(Action::MusicPlay,Keys::Keyboard,Keys::All);}
+std::string_view playKey(const Game& game) {
+    if (game.gamepad && !game.paused()) return game.key(Action::MusicPlay);
+    return game.keys.name(Action::MusicPlay,Keys::Keyboard,Keys::All);
+}
 float badgeWidth(std::string_view key) {return std::max(20.f,keyWidth(key,12)+10);}
 
 // The song goes between the cover and the sound bars, which the three buttons follow.

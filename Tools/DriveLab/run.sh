@@ -18,6 +18,10 @@ for source in "$drive"/*.cpp; do
     objects+=("$object")
 done
 compile Tools/DriveLab/main.cpp "${objects[@]}" -o "$out/DriveLab"
+# With --ramps, run only the park checks.
+if (( $# )); then
+    exec "$out/DriveLab" "$@"
+fi
 compile Tools/DriveLab/tour.cpp "${objects[@]}" -o "$out/tour"
 
 "$out/DriveLab"

@@ -1,17 +1,43 @@
 #include "NSGame.h"
 
 namespace night {
-std::string raceTime(float seconds) {
-    const int ticks=int(std::round(clamp(seconds,0.f,1.e6f)*100));
+namespace {
+int hundredths(float seconds) {return int(std::round(clamp(seconds,0.f,1.e6f)*100));}
+
+std::string clockText(int ticks) {
     const auto two=[](int n) {return (n<10 ? "0" : "")+std::to_string(n);};
     return std::to_string(ticks/6000)+":"+two(ticks/100%60)+"."+two(ticks%100);
 }
 
+std::string splitText(int ticks,bool negative) {
+    const std::string text=clockText(ticks);
+    return (negative ? "-" : "+")+text.substr(ticks<6000 ? ticks<1000 ? 3 : 2 : 0);
+}
+} // namespace
+
+std::string raceTime(float seconds) {return clockText(hundredths(seconds));}
+
 // How far behind another time, or ahead of it.
 std::string raceSplit(float seconds) {
-    const float gap=std::abs(seconds);
-    const std::string text=raceTime(gap);
-    return (seconds<0 ? "-" : "+")+text.substr(gap<59.995f ? gap<9.995f ? 3 : 2 : 0);
+    return splitText(hundredths(std::abs(seconds)),seconds<0);
+}
+
+// Subtract the displayed hundredths, but keep the actual order in a photo finish.
+std::string raceSplit(float finish,float reference) {
+    const int gap=hundredths(finish)-hundredths(reference);
+    return splitText(std::abs(gap),finish<reference);
+}
+
+// The next place up, or the runner-up for a winner. Zero until they finish.
+float nearestFinish(const Race& race) {
+    float nearest=0;
+    for (const auto& r:race.rivals) {
+        const float time=r.progress.finish;
+        if (race.place==1) {
+            if (time>=race.player.finish && (!nearest || time<nearest)) nearest=time;
+        } else if (time<race.player.finish) nearest=std::max(nearest,time);
+    }
+    return nearest;
 }
 
 std::string ordinal(int place) {
@@ -286,16 +312,6 @@ void raceTitle(Canvas& c,std::string_view name,V2 inset,float t) {
 
 constexpr float CloseFinish=.5f; // Seconds. A gap below that says more than the race time.
 
-// The gap to the next driver across the line for a winner, else to the one just ahead. Infinite until there is one.
-float finishGap(const Race& race) {
-    float gap=std::numeric_limits<float>::infinity();
-    for (const auto& r:race.rivals) {
-        const float behind=r.progress.finish-race.player.finish;
-        if (r.progress.finish>0 && (behind>=0)==(race.place==1)) gap=std::min(gap,std::abs(behind));
-    }
-    return gap;
-}
-
 void chaseHud(Canvas& c,const Game& game,V2 inset) {
     const Race& race=game.race;
     const bool chase=race.mode==Race::Mode::Chase;
@@ -439,8 +455,8 @@ float raceBand(Canvas& c,const Game& game,V2 head,float pane) {
     const std::string result=raceResult(game);
     // Keep the time from the craft HUD as it moves into the banner.
     // Road races count up. Time trials compare with the previous best.
-    const float roll=race.craft ? 1.f : easeOut((seen-.2f)/.5f),best=race.player.finish-race.best;
-    const std::string time=!race.solo() ? raceTime(race.player.finish*roll) : race.best>0 ? raceSplit(best) : "";
+    const float roll=race.craft ? 1.f : easeOut((seen-.2f)/.5f);
+    const std::string time=!race.solo() ? raceTime(race.player.finish*roll) : race.best>0 ? raceSplit(race.player.finish,race.best) : "";
     const float from=head.x+22, end=.485f*64*float(time.size());
     // Only words reach below the line.
     const float size=fitWidth(result,race.tag() ? 168 : 210,c.width-from-end-100), drop=(race.tag() ? .21f : .27f)*size;
@@ -451,9 +467,11 @@ float raceBand(Canvas& c,const Game& game,V2 head,float pane) {
 
     c.rect({},{c.width,c.height},0x000000,.32f*(1-away(.05f))*(1-fold));
     // A gap that says more than the time follows on a step of its own.
-    const float gap=finishGap(race);
-    if (!race.tag() && !race.solo() && gap<CloseFinish) {
-        const std::string line=race.place==1 ? "Won by "+shortTime(gap,2) : shortTime(gap,2)+" behind "+ordinal(race.place-1);
+    const float other=nearestFinish(race),gap=std::abs(other-race.player.finish);
+    if (!race.tag() && !race.solo() && other>0 && gap<CloseFinish) {
+        const std::string margin=raceSplit(race.player.finish,other).substr(1);
+        const std::string line=hundredths(other)==hundredths(race.player.finish) ? "Photo finish" :
+            race.place==1 ? "Won by "+margin : margin+" behind "+ordinal(race.place-1);
         // The world runs slower than the band, so count a gap in the world's time from the moment it is known.
         const float shown=std::min(t-.45f,race.place==1 ? 2*(race.elapsed-race.player.finish-gap) : t);
         const float width=from+advance(line,34,Typeface::Display)+34;

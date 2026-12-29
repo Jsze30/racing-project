@@ -26,8 +26,9 @@ Hold **W** to accelerate, steer with **A** and **D**, and brake with **S**.
 Keep holding **S** after you stop to reverse, then hold **W** to drive forward again.
 On a controller, use **RT** or **R2** for power, the **left stick** to steer and **LT** or **L2** to brake and reverse.
 
-Ease left onto Ferry Street and open the [City atlas](#city-atlas) with **M** or **D-pad right**.
-Select **Highbank**, press **F**, **X** or **Square** to set a pin, then close the map to follow directions to the old beacon.
+Ease left onto Ferry Street and open the [City atlas](#city-atlas) with **M**, **X** on Xbox or **Square** on PlayStation.
+Select **Highbank** and press **F**, **X** or **Square** for directions.
+Close the map and follow the route to the old beacon.
 
 Slow down before a tight turn.
 At highway speeds the front tires lose grip sooner and the car runs wide if you steer too hard.
@@ -104,7 +105,9 @@ Running wide or being pushed off adds nothing.
 Rivals start straight ahead in their own lane and move to the racing line once the field has stretched.
 Hold **Backspace** to recover, press **Y** to restart, or use **Esc** to resume, restart or leave the race.
 Recovering also clears the street cars that stand in your way.
-Crossing the line slows the moment down with your place and time, then opens the results with everyone's gap to you.
+When you cross the line, the game slows down to show your place and time.
+The results show each rival's finish time followed by the gap to you in smaller text.
+A negative gap means they finished ahead of you and a positive gap means they finished behind.
 Press **Space** to go straight to the results and once more to race again.
 Another go at the same race has a faster countdown.
 After a win you can move up to the next skill level right there.
@@ -163,7 +166,7 @@ It is always race weekend there: fans camp along the shore and inside the oval, 
 ## Flying
 
 Choose from 26 planes, 30 drones and 24 helicopters at **Hangar 3**, on your own or in a room with friends.
-Open the [City atlas](#city-atlas) with **M** or **D-pad right** and select the cyan airplane at Skyport.
+Open the [City atlas](#city-atlas) and select the cyan airplane at Skyport.
 Press **Space**, **A** on Xbox or **Cross** on PlayStation to travel there, or double-click the airplane.
 In a car or on a bike, stop on the yellow pad and press **Space**, **A** or **Cross**.
 The hangar opens on the vehicle you arrived in.
@@ -196,7 +199,7 @@ Leave room above the ground to complete the rotation.
 Press **C**, **Y** or **Triangle** to change cameras.
 The cockpit view puts you behind the helicopter's instruments or in the drone's front camera.
 Hold **Backspace** or **D-pad down** for one second to return to your pad.
-When stopped there, press **G** or **D-pad left** to reopen the hangar.
+When stopped there, press **G** or click the **right stick** to reopen the hangar.
 
 | Drone class | Aircraft |
 | --- | --- |
@@ -239,7 +242,7 @@ The sight follows the guns when you look around.
 Pause and adjust **Gun convergence** from 50 to 1,200 m to set where the shots from both sides meet.
 Hold **K** to fire, or use **B** on Xbox or **Circle** on PlayStation.
 While firing, tap **Q / E** or a shoulder button for a small turn, or hold it for a full turn.
-On the RadioMaster Pocket, hold **SE** to fire from a drone or helicopter.
+On a [transmitter](#rc-transmitter), hold the handbrake switch to fire from a drone or helicopter.
 The sight flashes on a hit and turns red when the target is disabled.
 Sustained hits can stall a car or bring down an aircraft.
 In a room, friends can hit each other while driving or flying in free roam.
@@ -277,7 +280,7 @@ A full burn lasts about four seconds, and the charge returns over about 16 secon
 | Chase, cockpit or nose camera | C | Y | Triangle |
 | Back to the start of the runway | Hold Backspace for 1 second | Hold D-pad down for 1 second | Hold D-pad down for 1 second |
 | Open the garage at rest in the hangar or on the pad | Tap Space | Tap A | Tap Cross |
-| Find Hangar 3 | G | D-pad left | D-pad left |
+| Find Hangar 3 | G | Click right stick | Click right stick |
 
 Both **A / D** and **Q / E** steer on the ground.
 In the air, tap **A / D** to bank and hold them to roll all the way round.
@@ -316,7 +319,7 @@ Airliners make way for you in the air, but in a room only for the host's plane.
 If you cross the flight boundary or fly above 11,811 ft, turn back or descend within five seconds.
 Otherwise the game places you back inside the boundary, flying toward the city.
 
-Away from the pad, **G** or **D-pad left** opens the atlas at Hangar 3.
+Away from the pad, press **G** or click the **right stick** to open the atlas at Hangar 3.
 Press **Space**, **A** or **Cross** there to put your plane back in the hangar.
 Traveling anywhere else puts you in your road vehicle at the destination.
 Close the map with **Esc**, **B** on Xbox or **Circle** on PlayStation to resume your flight.
@@ -367,7 +370,7 @@ Held down, the same button burns nitro.
 | Chase, helm or bow camera | C | RB | R1 |
 | Reset in clear water | Hold Backspace for 1 second | Hold D-pad down for 1 second | Hold D-pad down for 1 second |
 | Open the garage at rest in the berth | Tap Space | Tap A | Tap Cross |
-| Find the dock | G | D-pad left | D-pad left |
+| Find the dock | G | Click right stick | Click right stick |
 
 Fast hulls climb onto the surface as they speed up, and foilers rise clear of it.
 Hold **Shift**, **LB** or **L1** in a turn to let the stern slide.
@@ -398,7 +401,7 @@ The mini-map marks the ramps, gates and speed trap while you're in a boat, and s
 Lit marks show the openings under the low bridges, but a tall boat may not fit.
 If you see **TURN BACK**, head for the city within five seconds or the game puts you back in the bay.
 
-Away from the berth, **G** or **D-pad left** opens the atlas at West Quay Dock.
+Away from the berth, press **G** or click the **right stick** to open the atlas at West Quay Dock.
 Press **Space**, **A** or **Cross** there to put your boat back in its berth.
 You can also steer back into the berth and stop.
 Then tap **Space**, **A** or **Cross** to open the garage.
@@ -442,11 +445,12 @@ Try the great pyramid, the spiral around the chimney that ends in the air, the t
 
 Each park has two barrel roll ramps, a yellow one that rolls you to the right and a green or red one that rolls you to the left.
 Drive straight over the tilted lip and the car rolls once around and comes down on its wheels.
+Roll, pitch or yaw to take over.
 
 In both parks, take steep ramps head-on and give yourself a run-up before each loop.
 If you lose too much speed on the climb, you fall before you reach the top.
 Keep your speed up in the corkscrews, the full pipe and on the banked wall too.
-In the air you control the car or bike as on [every other jump](#city-atlas), and above a park steering also shifts your landing a little.
+In a park, the [roll controls](#controls) also shift your landing a little to the left or right.
 Land straight on your wheels to earn [nitro](#nitro), and jump through a hoop of light on the way for more.
 With **Instruments** on, each clean jump shows its airtime, distance and height.
 If you roll over or get stuck, hold **Backspace** or **D-pad down** for a second to get back on level ground inside the park.
@@ -520,19 +524,22 @@ A shared Chase ends if the room closes or nobody is left on one side.
 
 ## City atlas
 
-The map opens with the pin ready to move at your location or current destination.
+Open the atlas with **M**, **X** on Xbox or **Square** on PlayStation.
+The pin starts at your location or current destination, ready to move.
 Move all the way right or press **Tab** to browse presets, then press left to return to the map.
 Pick one of ten district waypoints or click anywhere on the map to drop a custom pin.
 Point at the map first to see the street and the exact lane a click will pick.
 Pins snap to a clear stretch of road, even if you click a building or the harbor.
 Tap a key for a small step, hold it to cross the city, or drag the pin with the mouse.
-Press **F** to set a route without closing the map.
-Press **F** again at the same spot to clear it, or select another spot and press **F** to move the pin.
-Press **Esc** to return to driving or **X** to clear the route.
-**Space** teleports you to the selection at rest.
+Press **Space**, **A** or **Cross** to teleport to the selection at rest.
+For directions, press **F**, **X** on Xbox or **Square** on PlayStation.
+Press the same button at another spot to move the pin or at the same spot to clear the route.
+Close the map with **Esc**, **B** or **Circle** to follow the route.
+
 A small house marks each [road garage](#garage) here and on the mini-map.
 At Skyport, the cyan airplane marks [Hangar 3](#flying) and the house marks **Skyport Garage**.
 The cyan boat marks [West Quay Dock](#boats).
+In the atlas or Routes, press **Y** on Xbox or **Triangle** on PlayStation to select and center the road garage nearest your vehicle.
 Press **G** to select the nearest garage, dock or hangar and again for the next one.
 In a plane or boat, **G** selects your own hangar or dock first and **Space** takes you back there.
 Choose a race or chase marker to travel to its start with the craft you're using.
@@ -545,11 +552,16 @@ You can still take the ordinary highway ramps near **Mint Flight** and **Station
 On jumps, hold the throttle and steer straight through the launch.
 Cars and bikes come down sooner on unassisted street jumps and in both [stunt parks](#stunt-parks).
 Powered highway jumps keep their usual arcs.
-In free drive and in races you can turn every car and bike in the air.
-**A / D** spin it, and with the handbrake held they roll it.
-Once in the air, press **W** to pitch forward or **S** to pitch backward.
-If you held either key through takeoff, let go and press it again to start the flip.
-On a controller, push the left stick forward to lower the nose or pull it back to raise it.
+
+In free drive and races, cars and bikes use the [plane controls](#planes) for roll, pitch and yaw on jumps.
+On a controller, move the left stick sideways to roll, pull back to raise the nose or push forward to lower it.
+Yaw left or right with **LB / RB** on Xbox or **L1 / R1** on PlayStation.
+On the keyboard, use **A / D** to roll and **Q / E** to yaw.
+After takeoff, press **W** to raise the nose or **S** to lower it.
+If you held either key through takeoff, release it and press it again to pitch.
+You can combine all three without the handbrake.
+Pause during a jump in free drive to see the **In the air** guide.
+
 Small hops are too short for tricks.
 A car turns more slowly in the air than a bike, so it needs a longer jump for a full flip or roll.
 Let go to level out and line up with your path.
@@ -560,16 +572,18 @@ Where roads overlap, check the road name and elevation and press **L** to cycle 
 
 | Action | Keyboard and mouse | Xbox | PlayStation |
 | --- | --- | --- | --- |
-| Browse districts and the nearest garage | W / S | D-pad up / down | D-pad up / down |
+| Browse the district and garage presets | W / S | D-pad up / down | D-pad up / down |
 | Move the pin | WASD, click or drag the pin | Left stick or D-pad | Left stick or D-pad |
 | Browse presets | Tab or move to the right edge | Click left stick or move to the right edge | Click left stick or move to the right edge |
 | Return to the map | A or left arrow | Left stick or D-pad left | Left stick or D-pad left |
 | Change road level at a crossing | L | RB | R1 |
 | Zoom out / in | Scroll wheel or minus / plus | LT / RT | L2 / R2 |
 | Pan | Drag | Left stick | Left stick |
-| Pin the center of the map | E | Y | Triangle |
+| Center the nearest road garage | | Y | Triangle |
+| Cycle through garages, the hangar and the dock | G | | |
+| Pin the center of the map | E | Pull right stick down | Pull right stick down |
 | Fit the city | Home | Click right stick | Click right stick |
-| Set pin | F | X | Square |
+| Set a pin or get directions | F | X | Square |
 | Clear route | X | LB | L1 |
 | Close map | Esc | B | Circle |
 | Teleport to the selection | Space or double-click | A | Cross |
@@ -599,12 +613,15 @@ A friend's code can be typed or pasted on the phone.
 The speed makes room for one big button when there is something to start: **Race** on a race pad, **Skip** during the opening shot and after the finish, and **Join** when a friend starts a race or Chase.
 After a break in the Wi-Fi, a call or a reload the same phone gets back in without a new code.
 
-In a [plane](#flying), **Handbrake** and **Nitro** become **Nose down** and **Nose up**, and on the ground **Nose up** gives takeoff power.
+In a [plane](#planes) or during a car or bike jump, **Handbrake** and **Nitro** become **Nose down** and **Nose up**.
+Tilt or slide to roll and use **Q / E** on the keyboard to yaw.
+On a jump, press either button after takeoff and let go on landing to bring back **Handbrake** and **Nitro**.
+
+On the runway, **Nose up** gives takeoff power.
 The phone has no button for the afterburner, so use **V** on the keyboard.
 Hold **Gas** and tilt or slide to steer.
 At takeoff speed, add **Nose up** to lift off.
 Release **Gas** for idle, or hold **Brake** to cut thrust and slow down.
-Yaw stays on **Q / E** on the keyboard.
 
 In a [boat](#boats), **Gas** goes ahead and **Brake** slows down, then goes astern.
 Hold **Slide** to let the stern go or **Nitro** for a push.
@@ -615,21 +632,26 @@ Once you're stopped on your pad or in your berth, tap **Garage** to change vehic
 ## RC transmitter
 
 Drive with the sticks of an EdgeTX radio, such as a RadioMaster or a Jumper.
-The [RadioMaster Pocket mixing guide](docs/radiomaster.md) covers USB, Bluetooth, channel order and both switch layouts.
+The [RadioMaster Pocket mixing guide](docs/radiomaster.md) covers USB, Bluetooth, channel order and switch layouts.
 Without a cable, open **ExpressLRS** on the radio, start **BLE Joystick** and connect **ExpressLRS Joystick** or **ELRS Joystick** under Bluetooth in System Settings.
 Hold **RTN** to leave that page with the joystick still running.
-With a cable, choose **USB Joystick (HID)** on the radio.
+For the shortest input path, connect a cable and choose **USB Joystick (HID)** on the radio.
 The game detects the radio even if you connect it mid-drive.
 
-On a RadioMaster Pocket with the **POCKET** or **FPV DRONE** model, press **SE** for the handbrake and **SD** for nitro.
-Press **SD** again to stop using nitro.
-Press **SE** once to identify the stock switch layout, then flip the top-left **SA** switch either way to repair.
-Rear view stays on channel 7.
-The game reserves channel 8 for **SD** on Pocket and ExpressLRS layouts with a channel 9 button.
-The radio needs to send channel 9 as a joystick button for **SE** to work.
-For the shortest input path, use USB.
+The [USB Pocket defaults](docs/radiomaster.md#usb) apply to **Radiomaster Pocket Joystick** with 8 axes and 24 buttons.
+Saved assignments take priority.
+CH1 steers and CH3 controls gas above center and braking or reverse below center.
+CH5 is the handbrake, CH6 toggles nitro, the upper half of CH7 changes cameras and CH8 repairs.
+Hold CH9 (**Switch 1**) for one second to recover.
+CH10 (**Switch 2**, inverted) controls the rear view.
 
-The following assignments also work on a dedicated driving model.
+Other devices, including ExpressLRS, use automatic detection.
+To detect the [stock Pocket switches](docs/radiomaster.md#stock-switches), send CH9 as a joystick button and press **SE** once.
+Hold **SE** for the handbrake and flip the top-left **SA** switch either way to repair.
+**SD** toggles nitro on CH6 or CH8, and CH7 controls rear view.
+On this layout, the game reserves CH8 for **SD**.
+
+An [optional driving model](docs/radiomaster.md#optional-dedicated-mixes) can use these assignments.
 
 | Stick or switch | Action |
 | --- | --- |
@@ -646,18 +668,21 @@ Assign the switches on the **Mixes** page of the driving model.
 After a pause, bring the gas stick back to the middle once before it drives.
 To use other sticks and switches, choose **Controls** in the pause menu, **Transmitter**, and then **Set up**, or a single row.
 Each radio keeps its own setup.
-If your radio uses the Pocket layout but you have a separate driving model, bind **Repair** to channel 8 in **Transmitter**.
+If the game detects the stock switches but you have a separate driving model, bind **Repair** to channel 8 in **Transmitter**.
 When the signal stops, the car coasts and the game pauses.
+
+On a car or bike jump, move the right stick sideways to roll, back to raise the nose or forward to lower it.
+Move the left stick sideways to yaw.
 
 To [fly a plane](#flying) with [Mode 2 sticks](docs/radiomaster.md#mode-2-sticks), lower the left stick fully, then raise it a little to taxi and more on the runway to take off.
 At takeoff speed, pull the right stick back to lift off.
 Push it forward to lower the nose.
 Move the right stick sideways to steer or bank and the left stick sideways to yaw.
 Hold the handbrake switch for the airbrake and press the nitro switch to turn the afterburner on or off.
-On a stock Pocket those are **SE** and **SD**.
+The USB Pocket defaults use CH5 and CH6 for these switches, and the detected stock layout uses **SE** and **SD**.
 For drones and helicopters, center the left stick to hover, raise it to climb or lower it to descend.
-Hold **SE** to fire on either of them.
-On a drone, toggle **SD** and move the right stick to roll or flip.
+Hold the handbrake switch to fire on either of them.
+On a drone, toggle the nitro switch and move the right stick to roll or flip.
 Return the stick to center for another trick.
 
 A [boat](#boats) uses your driving setup.
@@ -667,7 +692,8 @@ Hold the handbrake switch to slide and press the nitro switch for a push.
 
 ## Nitro
 
-Hold **Space** for a strong push and a little more top speed.
+Hold **Space**, **A** on Xbox or **Cross** on PlayStation for a strong push and a little more top speed.
+In a slide, nitro pulls the car toward where its nose points while leaving some sideways motion.
 A full bottle burns for about four seconds.
 Drifts, near misses, the slipstream of a car ahead, clean landings and a perfect start fill it.
 The bar flashes when you earn nitro.
@@ -720,8 +746,9 @@ Point at it or press a volume key, and two sliders appear above it.
 The one with the note sets the volume in Spotify and leaves the volume of the Mac alone.
 The slider with the car sets the game volume, from engines to crashes, and the game remembers your setting.
 The first time you open the bar it starts [The Racing Project](https://open.spotify.com/playlist/6uQ9XSaa95lpEYUzsnCgRK), and after that it follows whatever you play in Spotify.
-The music keys below work while you drive, with the bar open or hidden.
-If Spotify is closed, press the play key or click **Open Spotify** to start it behind the game.
+While driving, press **D-pad left** for the previous song, **up** to play or pause and **right** for the next song.
+Once Spotify is connected, the music controls work with the bar open or hidden.
+If Spotify is closed, press play with the bar open or click **Open Spotify** to start it behind the game.
 
 The first time, macOS asks whether The Racing Project may control Spotify.
 Choose **Allow**, or turn it on later in **System Settings > Privacy & Security > Automation**.
@@ -733,6 +760,8 @@ macOS can ask both questions again after an update of the game.
 
 Choose **Controls** in the pause menu to change the road and menu bindings below.
 Planes use separate [flight controls](#flying).
+Cars and bikes use the plane's roll, pitch and yaw controls on jumps, even with custom road bindings.
+Your road bindings return when you land.
 [Boats](#boats) follow your road bindings.
 Pick an action, press **Space**, then the new key, or **Esc** to leave it as it was.
 If another action has that key, the two swap.
@@ -758,11 +787,13 @@ Set **Vibration** on the same page from 0 to 150%.
 | Show arrows to your friends | F | Play together menu | Play together menu |
 | Restart race or chase | Y | Pause menu | Pause menu |
 | Camera, look around, rear view | C, mouse, hold R | RB, right stick, hold down left stick | R1, right stick, hold down left stick |
-| Find a [garage](#garage) | G | D-pad left | D-pad left |
-| [City atlas](#city-atlas) or Routes | M or Tab | X or D-pad right for atlas | Square or D-pad right for atlas |
+| Find a [garage](#garage) | G | Click right stick (RS) | Click right stick (R3) |
+| [City atlas](#city-atlas) or Routes | M or Tab | X for atlas | Square for atlas |
 | Navigate menus and confirm | WASD or arrows, Space or Enter | D-pad or left stick, A | D-pad or left stick, Cross |
-| Spin or roll in the air | A / D, hold Shift to roll | Left stick left / right, hold LB to roll | Left stick left / right, hold L1 to roll |
-| Pitch forward / backward in the air | Press W / S after takeoff | Left stick forward / back | Left stick forward / back |
+| Roll left / right in the air | A / D | Left stick left / right | Left stick left / right |
+| Pitch up / down in the air | Press W / S after takeoff | Left stick back / forward | Left stick back / forward |
+| Yaw left / right in the air | Q / E | LB / RB | L1 / R1 |
+| Change camera during a jump | C | Y | Triangle |
 | Repair a car, bike or boat in place | Q | Y | Triangle |
 | Recover on the road and repair | Hold Backspace for one second | Hold D-pad down for one second | Hold D-pad down for one second |
 | [Time and weather](#time-and-weather) | T | Pause menu, or Y in photo mode | Pause menu, or Triangle in photo mode |
@@ -772,7 +803,7 @@ Set **Vibration** on the same page from 0 to 150%.
 | Show this session's last photo in Finder | F in photo mode | X in photo mode | Square in photo mode |
 | Toggle instruments, switch graphics | H, F6 | Pause menu | Pause menu |
 | Show or hide the [music bar](#music) | ' | | |
-| Previous song, play or pause, next song | Comma, slash, period | D-pad up for next | D-pad up for next |
+| Previous song, play or pause, next song | Comma, slash, period | D-pad left, up, right | D-pad left, up, right |
 | Music volume down / up | Minus / equals, except on the atlas | | |
 | Car sound down / up | [ / ], except in the garage | | |
 | Pause, go back | Esc | Menu or B | Options or Circle |
@@ -795,12 +826,13 @@ The app in Applications and the website’s browser tab always show Helix.
 ## Garage
 
 There are seven road garages in West Quay, Crown, Kiln, Northline, Highbank, Skyport and Speedway, plus [Hangar 3](#flying) at Skyport and [West Quay Dock](#boats).
-In a car or on a bike, press **G** or **D-pad left** away from a pad to find the nearest garage on the map.
-Press **G** again for the next one.
-**Space** puts you on its yellow pad, and **F** gives you directions to it.
-Stop on the pad and press **Space**, **A** or **Cross** to open the garage.
+To find the nearest road garage, press **X** then **Y** on Xbox or **Square** then **Triangle** on PlayStation.
+From the road, press **G** or click the **right stick** to find the nearest garage, hangar or dock.
+On the map, press **G** to cycle through all nine locations.
+Press **Space**, **A** or **Cross** to travel to the selected pad, or **F**, **X** or **Square** for directions.
+When stopped on the pad, press **Space**, **A** or **Cross** to open the garage.
+You can also press **G** or click the **right stick** on the pad.
 The selector starts on your current vehicle, including at the hangar and dock.
-**G** or **D-pad left** also works on the pad.
 The garage preview hides other players' vehicles while you browse.
 Press **C** for cars or **B** for bikes.
 Only Hangar 3 has **Planes** (**F**), **Drones** (**U**) and **Helicopters** (**J**).
@@ -908,6 +940,7 @@ During a race they watch from behind the barricades.
 A crash that takes less than 50 km/h from the car leaves marks, but it drives on as before.
 Beyond that, damage affects steering, grip and power until you repair the vehicle.
 Press **Q**, **Y** on Xbox or **Triangle** on PlayStation to repair a car, bike or boat in place.
+On a jump, wait until you land to use these shortcuts.
 You can remap **Repair** in [Controls](#controls).
 
 In free drive, repair when you see **Vehicle fire** to stop the countdown.

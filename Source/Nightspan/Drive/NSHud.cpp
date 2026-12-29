@@ -1492,7 +1492,8 @@ void drive(Canvas& c, const Game& game) {
     else if (counting) {
         const int left = 1+int((Damage::FireTicks-1-damage.fireTicks)*FixedDt);
         hint = "Explosion in "+std::to_string(left)+" s";
-        if (!game.race.active || game.race.repair) hint += "    "+key(Action::Repair)+"  Repair";
+        if (const auto repair=key(Action::Repair); !repair.empty() && (!game.race.active || game.race.repair))
+            hint += "    "+repair+"  Repair";
         message = hint;
     } else if (near) {
         hint = "Explosion nearby in "+std::to_string(1+int((Damage::FireTicks-1-near)*FixedDt))+" s";
@@ -2062,8 +2063,10 @@ void pauseMenu(Canvas& c, const Game& game) {
         return input;
     };
     const bool atHangar=game.pilot.active && game.nearbyGarage()==HangarPad, atDock=game.skipper.active && game.nearbyGarage()==DockPad;
+    const bool jumping=game.jumping();
     const bool rotor=game.pilot.active && skyport::rotorcraft(game.pilot.plane.craft);
     const bool drone=rotor && skyport::drone(game.pilot.plane.craft);
+    const auto pitchKeys=jumping ? gas+" / "+brake+" after takeoff" : key(Action::Nitro)+" / "+key(Action::Handbrake);
     const Binding flight[]{
         {"Taxi / back up",flightKey(pad ? gas+" / "+brake : key(Action::Nitro)+" / "+key(Action::Handbrake),"Left stick up / "+flightRadioBrake(game),"Gas / Brake")},
         {"Takeoff / thrust",flightKey("Hold "+gas,"Left stick up / down","Nose up / Gas")},
@@ -2075,19 +2078,21 @@ void pauseMenu(Canvas& c, const Game& game) {
                                                       flightKey(brake,flightRadioBrake(game),"Brake")},
         {"Fire","Hold "+(rotor && game.filtered.stick && game.transmitter.flightBrake() ? flightRadioBrake(game) :
                          pad ? padKey(Keys::FireButton) : std::string(Keys::FireKey))},
-        {rotor ? "Roll" : "Steer / roll",flightKey(pad ? "Left stick left / right" : key(Action::Left)+" / "+key(Action::Right),
+        {rotor || jumping ? "Roll" : "Steer / roll",flightKey(pad ? "Left stick left / right" : key(Action::Left)+" / "+key(Action::Right),
                                   "Right stick left / right","Tilt or slide")},
         {rotor ? "Forward / back" : "Pitch up / down",
-            flightKey(pad ? (rotor ? "Left stick forward / back" : "Left stick back / forward") : key(Action::Nitro)+" / "+key(Action::Handbrake),
+            flightKey(pad ? (rotor ? "Left stick forward / back" : "Left stick back / forward") : pitchKeys,
                       rotor ? "Right stick forward / back" : "Right stick back / forward",rotor ? "Nose down / Nose up" : "Nose up / Nose down")},
         {"Yaw",flightKey(pad ? padKey("Gamepad_LeftShoulder")+" / "+padKey("Gamepad_RightShoulder") : "Q / E",
                          "Left stick left / right","Q / E on keyboard")},
         {"Camera",phone ? "View" : key(Action::Camera)},{"Look around",pad ? "Right stick" : "Mouse"},
         {"Rear view",phone ? "Hold View" : "Hold "+key(Action::LookBack)},
         {"Photo / capture",photo+" / "+std::string(game.key(Action::Confirm))},
-        {atHangar ? "Garage" : "Find Hangar 3",atHangar ? garageTap(game) : key(Action::Garage)},
+        {jumping ? "Find a garage" : atHangar ? "Garage" : "Find Hangar 3",atHangar ? garageTap(game) : key(Action::Garage)},
         {"City atlas",key(Action::Atlas)},{"Instruments",key(Action::Hud)},{"Music bar",key(Action::MusicBar)},
-        {"Time & weather",key(Action::Time)},{rotor ? "Return to pad" : "Back to the runway",phone ? "Hold to reset" : key(Action::Reset)+"  1 s"}
+        {"Time & weather",key(Action::Time)},
+        {jumping ? "Recover" : rotor ? "Return to pad" : "Back to the runway",
+            phone ? (jumping ? "Hold Repair" : "Hold to reset") : key(Action::Reset)+"  1 s"}
     };
     const Binding water[]{
         {"Ahead / astern",flightKey(gas+" / "+brake,"Left stick up / down","Gas / Brake")},
@@ -2102,12 +2107,15 @@ void pauseMenu(Canvas& c, const Game& game) {
         {"City atlas",key(Action::Atlas)}, {"Instruments",key(Action::Hud)}, {"Music bar",key(Action::MusicBar)},
         {"Time & weather",key(Action::Time)}, {"Repair",key(Action::Repair)}, {"Back to clear water",phone ? "Hold to reset" : key(Action::Reset)+"  1 s"}
     };
-    const auto bindings = game.pilot.active ? std::span<const Binding>(flight).subspan(drone ? 2 : rotor ? 3 : 0) : game.skipper.active ? std::span<const Binding>(water) : std::span<const Binding>(road);
-    c.text({controls,p.y+8},game.pilot.active ? "While flying" : game.skipper.active ? "On the water" : "While driving",22,Paper,Align::Left,1,Typeface::Emphasis);
+    const auto air=std::span<const Binding>(flight).subspan(jumping ? 5 : drone ? 2 : rotor ? 3 : 0);
+    const auto bindings=jumping || game.pilot.active ? air : game.skipper.active ? std::span<const Binding>(water) : std::span<const Binding>(road);
+    const auto heading=jumping ? "In the air" : game.pilot.active ? "While flying" : game.skipper.active ? "On the water" : "While driving";
+    c.text({controls,p.y+8},heading,22,Paper,Align::Left,1,Typeface::Emphasis);
+    const int firstGap=jumping ? 3 : game.pilot.active ? 7 : 5;
     const float step = (footer+19-header-row*.5f-2*groupGap)/(std::size(bindings)-1);
     y = p.y+header+row*.5f;
     for (int i = 0; i < int(std::size(bindings)); ++i) {
-        if (const int place = i-2*game.pilot.active; place == 5 || place == 9) y += groupGap;
+        if (i==firstGap || i==firstGap+4) y+=groupGap;
         const auto& [action,input] = bindings[i];
         const float height = std::clamp((edge-controls-14)/(textWidth(action,1)+textWidth(input,1)),14.f,17.f);
         const float top = y-height*.54f;
@@ -2990,7 +2998,8 @@ void atlas(Canvas& c,const Game& game,bool stacked) {
         menuRow(c,list+V2{0,float(i)*pitch},rowSize,name,!pin && selected,distance,game.nav.destination==i,i);
         c.buttons.back().label.clear(); // A phone moves the map itself.
     }
-    menuRow(c,list+V2{0,float(districts)*pitch},rowSize,"Garage",!pin && garage>=0,{},false,-1,Action::Garage,game.key(Action::Garage));
+    menuRow(c,list+V2{0,float(districts)*pitch},rowSize,pad ? "Nearest garage" : "Garage",!pin && garage>=0,{},false,-1,
+            Action::Garage,game.key(pad ? Action::MapGarage : Action::Garage));
     if (active)
         menuRow(c,list+V2{0,float(districts+1)*pitch},rowSize,"Clear route",game.selection==districts,{},false,districts,
                 Action::ClearRoute,game.key(Action::ClearRoute));

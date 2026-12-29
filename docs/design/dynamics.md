@@ -89,21 +89,28 @@ With the throttle released, let the brakes stop the wheels and hold the vehicle 
 ## Steering and assists
 
 At the default setting of 100, double the drive torque and vary braking assistance with speed.
-Never add cornering grip: a car holds sideways what the real one does, about 0.9 to 1.2 g plus its downforce.
+The 0.6.3 car grip curve is tuned for game feel so drivers can take tight city turns and still adjust their line at highway speeds.
+Multiply lateral tire grip by 1.11 and the [`fastBite`](../../Source/Nightspan/Drive/NSDynamics.cpp) factor, which stays at 2.8 through 27 m/s (60 mph) and falls to 1 by 87 m/s (195 mph).
+For horizontal speed `v` in m/s, the factor is `2.8 - 1.8 × t² × (3 - 2t)` where `t = clamp((v - 27) / 60, 0, 1)`.
 Keep tire grip and stability assist at the driver's chosen settings.
 Below 30 m/s shorten the car's yaw radius of gyration toward 0.21 × length at 8 m/s, so the nose turns in at once in town.
 Between 10 and 30 m/s, reduce the rear tires' peak slip angle and increase yaw damping to keep small corrections predictable.
 Give cars up to 42° of steering lock for parking and 34° at speed.
 Set the turn radius from speed, tire grip and road bank, then steer the inside front wheel more than the outside one.
-Full lock asks for 1.18 times the grip up to 14 m/s, rising to 1.6 times at 42 m/s, so the driver has to choose the turn.
+At speed, let cars turn tighter on a bank when `bankedGrip` allows it.
+When tire grip limits the turn, full steering asks for 1.18 times the estimated sustainable curvature up to 14 m/s, rising to 1.5 times at 42 m/s.
 A key starts with a small correction and winds the front tires toward their peak, then beyond it if held.
 
+At a given speed, the same steering input requests the same curvature in forward and reverse.
+Steering right in reverse swings the car's nose left, and stability assist helps it straighten as the wheel centers.
+
 [Understeer](https://www.toyota.com.au/gazoo-racing/journal/track-sessions-understeer) lets a car run wider as front slip grows past the peak.
-As speed rises, translate excess steering into slip at the front contact patches.
+Once steering demand exceeds the estimated grip limit, cap the requested turn rate and use the excess to increase front slip.
+Keep that extra slip proportional to excess demand at all speeds and reduce it in a drift.
 The combined tire force curve loses lateral authority as the slip increases.
 Between 19 and 42 m/s, progressively reserve rear cornering force by comparing the loaded axles and their lever arms.
-Apply the limit only near peak front slip, with up to 28% reduction under unfavorable load transfer.
-Releasing some steering restores grip immediately as the tires roll back toward their peak.
+As front slip rises from 60% to 100% of its peak, reduce front lateral force by up to 28% to keep the rear planted, especially under power.
+Easing off the steering restores grip as the front tires roll back toward their peak.
 The handbrake and its release still allow the rear axle to slide and recover.
 Only motorcycle overlean builds a timed loss of rear grip.
 
@@ -131,6 +138,9 @@ Release the steering key to hold the angle or press the opposite key to bring th
 With a stick or phone tilt, set the angle directly until near full travel, where the rear can swing farther out.
 The rear swings faster in the wet, and too much angle can spin a car or tip a bike.
 On release under power, turn the path toward the nose at up to `min(2.4 × speed, 52)` m/s² in town and little more than the grip from 40 m/s on.
+When a car slides forward under nitro, rotate its horizontal velocity toward the nose after updating yaw.
+Scale the correction with thrust, preserve speed and leave some sideslip.
+Fade the pull near a spin and stop it when the driver releases nitro or applies the service brake.
 
 ## Assisted rider
 

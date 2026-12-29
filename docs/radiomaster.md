@@ -14,6 +14,22 @@ Use a simulator-only model and never bind it to an aircraft.
 Disable **Internal RF** and select [USB Joystick > Classic](https://manual.edgetx.org/bw-radios/model-select/setup#usb-joystick) if available.
 Connect the top USB-C port with a data cable and choose **USB Joystick (HID)**.
 
+Check the device name in **Pause > Controls > Transmitter**.
+These defaults apply to **Radiomaster Pocket Joystick** over USB with 8 axes and 24 buttons.
+Saved assignments take priority.
+Your radio's mixes determine which physical switch sends each channel.
+
+| Channel | Action |
+| --- | --- |
+| CH1 | Steer |
+| CH3 | Gas above center, brake and reverse below center |
+| CH5 | Handbrake |
+| CH6 | Toggle nitro |
+| CH7, upper half | Change camera |
+| CH8 | Repair |
+| CH9 (Switch 1) | Hold for one second to recover |
+| CH10 (Switch 2, inverted) | Rear view |
+
 ### Bluetooth
 
 Set **Internal RF** to **CRSF**.
@@ -36,6 +52,9 @@ The [radio's update rate](https://github.com/ExpressLRS/ExpressLRS/pull/2050) an
 
 ## Stock switches
 
+With the [USB defaults](#usb), CH9 is **Recover** and you can skip to [Mode 2 sticks](#mode-2-sticks).
+
+On other Pocket and ExpressLRS profiles, the game detects the **POCKET** or **FPV DRONE** switches if CH9 is a joystick button.
 Press and release **SE** once after connecting so the game recognizes the stock layout.
 Hold **SE** (CH9) for the handbrake.
 Flip the top-left **SA** (CH5) either way to repair a car or bike.
@@ -53,10 +72,13 @@ Check **AETR** order on the radio’s channel monitor.
 
 | Channel | Source | Stick | Road | Plane | Boat |
 | --- | --- | --- | --- | --- | --- |
-| CH1 | Ail | Right sideways | Steer | Steer or bank into a turn | Steer |
-| CH2 | Ele | Right forward/back | Lean forward/back on bikes | Pitch down/up | Bow down/up in the air |
+| CH1 | Ail | Right sideways | Steer or roll in the air | Steer or bank into a turn | Steer |
+| CH2 | Ele | Right forward/back | Lean on bikes or pitch down/up in the air | Pitch down/up | Bow down/up in the air |
 | CH3 | Thr | Left up/down | Gas/brake, hold down to reverse | Taxi speed on the ground, thrust in the air, idle at the bottom | Ahead/brake, hold down to go astern |
-| CH4 | Rud | Left sideways | | Yaw left/right | |
+| CH4 | Rud | Left sideways | Yaw left/right in the air | Yaw left/right | |
+
+Cars and bikes use CH1, CH2 and CH4 for jumps even if you assigned them to other road controls.
+If you hold a remapped pedal through takeoff, return the stick to center before using it to turn in the air.
 
 On the road and in a boat, center CH3 by hand before driving and after each pause.
 On fast models, moving CH3 quickly from center to full gas at a stop can make the tires chirp.
@@ -68,11 +90,10 @@ Center the left stick before takeoff.
 Raise it to climb and lower it to descend.
 The center band holds height.
 Use the left stick sideways for yaw and the right stick for forward, backward and sideways flight.
-Hold **SE** to fire on a drone or helicopter.
-If you remapped the handbrake, use that switch instead.
-On a drone, switch **SD** on for stunts and push the right stick past two thirds of its travel.
+Hold the **Handbrake** switch to fire on a drone or helicopter.
+On a drone, toggle **Nitro** on for stunts and push the right stick past two thirds of its travel.
 Left or right rolls the drone, forward or back flips it.
-Center the right stick between tricks and switch **SD** off to fly normally.
+Center the right stick between tricks and toggle **Nitro** off to fly normally.
 
 For a matching response across devices, start with linear outputs and 100% weight in [EdgeTX Inputs](https://manual.edgetx.org/bw-radios/model-select/inputs-mixes-and-outputs/inputs).
 The game applies one [Actual Rates](https://github.com/betaflight/betaflight/blob/4.5.2/src/main/fc/rc.c#L192-L201) curve to each axis after the device dead zone.
@@ -95,8 +116,9 @@ Push forward to lower the nose.
 To land, line up with a runway, lower the left stick and center the right one when you see **Let go to land**.
 In the **Harrow** and **Corona**, pull back on the right stick to lift off vertically and raise the left stick to fly ahead.
 
-Hold **SE** to override thrust and apply the wheel brakes on the ground or the airbrake in flight.
+Hold the **Handbrake** switch to override thrust and apply the wheel brakes on the ground or the airbrake in flight.
 Held at a standstill, it backs the plane up.
+Toggle **Nitro** for the afterburner.
 If you remapped **Handbrake**, use its switch on CH5 or higher.
 If you have no brake switch, hold the **Down arrow** on the keyboard.
 Lower the left stick before releasing the brake if you want to stay at idle.
@@ -107,9 +129,11 @@ Choose a boat at [West Quay Dock](../README.md#boats).
 Boats use your road assignments.
 Raise the left stick to go ahead and lower it to brake, then go astern.
 Steer with the right stick.
-Hold **SE** to let the stern slide and press **SD** for nitro.
+Hold the **Handbrake** switch to let the stern slide and toggle **Nitro** for a push.
 
 ## Optional dedicated mixes
+
+Skip these mixes to keep the [USB defaults](#usb) for camera, recovery and rear view.
 
 1. With **TRP** selected, press **MDL**, then **PAGE>** to [Mixes](https://manual.edgetx.org/bw-radios/model-select/inputs-mixes-and-outputs/mixes).
 2. Press the wheel on an empty channel or hold it for **Edit**.

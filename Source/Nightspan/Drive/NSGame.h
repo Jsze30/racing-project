@@ -52,7 +52,7 @@ struct Keys {
         int group=0;
         std::array<Use,2> standard{};
     };
-    static constexpr int Count=43;
+    static constexpr int Count=44;
     static constexpr int VibrationRow=Count, TransmitterRow=Count+1, ResetRow=Count+2, BackRow=Count+3, Rows=Count+4; // On the page.
     static constexpr std::array<std::string_view,5> groups{"Driving","View","Menus","Map","Music"};
     static std::span<const Row> rows(); // First those that can be changed.
@@ -61,6 +61,7 @@ struct Keys {
     Keys();
     struct Bound { Action action; Device device; std::string_view key; int places; };
     std::vector<Bound> bound()const; // Everything that has a key at the moment.
+    Keys forJump()const;
     Keys forFlight()const;
     std::string_view name(Action action,Device device,int place,bool playstation=false)const;
     bool bind(int row,Device device,std::string_view key); // The actions that had it take the old one. False where a fixed key is in the way.
@@ -278,6 +279,8 @@ private:
     bool alternateHigh=false, armBrake=true, tapped=false, cameraTap=false, repairTap=false;
     std::array<bool,Count> down{},on{}; // Where each switch is, and what a press of one that stays down turned on.
     std::array<bool,2> live{}; // The pedals, once they were seen at rest.
+    bool inJump=false;
+    std::uint16_t heldAcrossJump=0; // Road bindings sharing a flight axis, until that stick returns to center.
     Layout before{};
     std::vector<float> from,low,high;
     float anchor=0,settled=0;
@@ -906,6 +909,7 @@ struct Game {
     Sea sea{};
     // NSCraft.cpp: the change between the road vehicle, a plane and a boat. Each has a home among the garage pads.
     Mode mode()const {return pilot.active ? Mode::Plane : skipper.active ? Mode::Boat : Mode::Road;}
+    bool jumping()const {return mode()==Mode::Road && player.freeMotion() && !player.tumbling;}
     bool departing=false; // The hints say how to leave until the plane is in the air or the boat has left its pad.
     Mode tab=Mode::Road; // Of the garage menu.
     static constexpr int MostCraft=std::max(skyport::PlaneCount,BoatCount);
@@ -964,7 +968,7 @@ struct Game {
     V2 mapCenter{}, mapCursor{}; // World meters. The cursor moves freely between drivable lanes.
     V2 pointer{-1,-1}; // Normalized viewport coordinates.
     float mapZoom=1, directionHold=0;
-    bool heldGas=false, heldBrake=false, heldRoll=false; // Since before the takeoff, and the handbrake since a roll in the air.
+    bool heldGas=false, heldBrake=false, heldHandbrake=false; // Pedals held through takeoff and a handbrake held through landing.
     bool mapMoved=false, mapList=false; // The selected pin and the control with focus can differ.
     void panMap(V2 world);
     void zoomMap(float factor,V2 anchor);

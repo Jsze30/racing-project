@@ -365,6 +365,17 @@ Frame ParkTrack::at(float s,float side) const {
     return {f.origin+f.y*(sn/k)+f.z*((1-cs)/k),f.x,f.y*cs+f.z*sn,f.z*cs-f.y*sn};
 }
 
+void ParkTrack::alignAxles(Frame& axes,const Frame& on,float s,float side,float wheelbase) const {
+    const float halfBase=.5f*wheelbase;
+    if (curlAt(s+halfBase)==curlAt(s-halfBase)) return;
+    // Across a flare the axles can be at different heights even with the nose straight ahead.
+    const V3 chord=at(s+halfBase,side).origin-at(s-halfBase,side).origin;
+    const float slope=dot(chord,on.z)/std::max(.01f,dot(chord,on.x));
+    axes.x=unit(axes.x+on.z*(slope*dot(axes.x,on.x)),axes.x);
+    axes.z=unit(on.z-on.x*slope,on.z);
+    axes.y=cross(axes.z,axes.x);
+}
+
 bool ParkTrack::near(V3 p,float reach) const {
     return p.x>=low.x-reach && p.y>=low.y-reach && p.z>=low.z-reach &&
            p.x<=high.x+reach && p.y<=high.y+reach && p.z<=high.z+reach;
@@ -563,13 +574,17 @@ void parkRim(ParkLayout& to,const StuntPark& park) {
 static void trackFaces(const ParkTrack& track,std::vector<ParkFace>& to) {
     constexpr float clear=2.4f;
     const int count=std::max(2,int(track.length()/2));
-    const auto edge=[&](int i,float sign) {
-        return track.at(track.length()*float(i)/count,sign*track.half).origin;
-    };
     for (int i=0;i<count;++i) for (float sign:{-1.f,1.f}) {
-        const V3 a=edge(i,sign),b=edge(i+1,sign);
-        const float s=track.length()*(i+.5f)/count,z=.5f*(a.z+b.z);
-        const float high=track.at(s,sign*track.half).origin.z;
+        const float s=track.length()*(i+.5f)/count;
+        // Leave a bumper's room at the tapered entrances. Away from them the raised
+        // curb can stand out over the ground even when the ribbon itself is flush.
+        const bool curb=track.walls && std::min(s,track.length()-s)>=ParkTrack::CurbRun+track.length()/count;
+        const auto edge=[&](float at) {
+            const Frame f=track.at(at,sign*track.half);
+            return curb ? f.origin+f.z*ParkTrack::CurbHeight : f.origin;
+        };
+        const V3 a=edge(track.length()*i/count),b=edge(track.length()*(i+1)/count);
+        const float z=.5f*(a.z+b.z),high=edge(s).z;
         if (z>clear || std::max(z,high)<.3f || len2((b-a).xy())<.01f) continue;
         const V2 out=track.middle(s).y.xy()*sign;
         V2 normal=right(unit((b-a).xy()));
@@ -597,28 +612,37 @@ const ParkLayout& parkLayout(const StuntPark& park) {
             else breakwaterLayout(to,where);
             for (int id=0;id<int(to.pieces.size());++id) {
                 const ParkPiece& piece=to.pieces[id];
-                const auto face=[&](V2 a,V2 b,float low,float high) { // Solid to the right of the way from a to b.
-                    // In short lengths, for a slope may lean against a part of it.
-                    const int parts=std::max(1,int(std::ceil(len(b-a)/4)));
-                    if (high-low>.2f) for (int i=0;i<parts;++i)
-                        to.faces.push_back({piece.world(lerp(a,b,float(i)/parts)),piece.world(lerp(a,b,float(i+1)/parts)),low,high,-rotate(right(unit(b-a)),piece.yaw)});
+                const auto face=[&](V2 a,V2 b,float low,float high,int owner=-1) { // Solid to the right of the way from a to b.
+                    // A ramp can cover the middle of a step and leave a narrow upright face at either end.
+                    const float span=a.x==b.x && piece.bore==0 ? .5f : 4.f;
+                    const int parts=std::max(1,int(std::ceil(len(b-a)/span)));
+                    if (high-low>.2f) for (int i=0;i<parts;++i) {
+                        const V2 u=lerp(a,b,float(i)/parts),v=lerp(a,b,float(i+1)/parts);
+                        float top=high;
+                        if (a.x==b.x && piece.bore==0 && !piece.across.empty())
+                            top=std::min(top,piece.base+profileHeight(piece.across,.5f*(piece.width-std::abs(u.y+v.y))));
+                        if (top-low>.2f) to.faces.push_back({piece.world(u),piece.world(v),low,top,-rotate(right(unit(b-a)),piece.yaw),owner});
+                    }
                 };
                 const Profile& line=piece.line;
                 if (piece.shape==ParkPiece::Shape::Run) {
-                    const float y=.5f*piece.width,inset=piece.across.empty() ? 0 : piece.across.back().d;
+                    const float y=.5f*piece.width;
                     // Each step in the profile, and both of its ends.
-                    const auto step=[&](float d,float before,float behind) {
-                        if (piece.bore>0) { // The mouth of a pipe is open down to its rounded floor.
+                    const auto step=[&](float d,float before,float behind,bool end=false) {
+                        if (end && piece.bore>0) { // The mouth of a pipe is open down to its rounded floor.
                             const float sign=behind>before ? 1.f : -1.f,top=std::max(before,behind);
-                            for (int i=-12;i<12;++i) {
-                                const float u=lerp(0.f,y,i/12.f),v=lerp(0.f,y,(i+1)/12.f),middle=.5f*(u+v);
-                                const float high=std::min(top,profileHeight(piece.across,y-std::abs(middle)));
-                                if (std::abs(middle)>piece.bore) face({d,sign*std::max(sign*u,sign*v)},{d,sign*std::min(sign*u,sign*v)},0,high);
+                            // End the tall walls at the actual opening and fill its curved sill up to the same edge.
+                            const auto strip=[&](float u,float v,float high) {
+                                face({d,sign*v},{d,sign*u},0,high,id);
+                                face({d,-sign*u},{d,-sign*v},0,high,id);
+                            };
+                            for (int i=0;i<12;++i) {
+                                const float u=y*(i/12.f),v=y*((i+1)/12.f);
+                                if (v>piece.bore) strip(std::max(u,piece.bore),v,std::min(top,profileHeight(piece.across,y-.5f*(u+v))));
                             }
-                            const float edge=std::floor(piece.bore)*sign;
-                            for (float u=-edge;std::abs(u-edge)>.5f;u+=sign) {
-                                const float off=std::abs(u+.5f*sign);
-                                face({d,u+sign},{d,u},0,piece.base+piece.bore-std::sqrt(piece.bore*piece.bore-off*off));
+                            for (float u=0;u<piece.bore;u+=1.f) {
+                                const float v=std::min(u+1.f,piece.bore),off=.5f*(u+v);
+                                strip(u,v,piece.base+piece.bore-std::sqrt(piece.bore*piece.bore-off*off));
                             }
                             return;
                         }
@@ -631,13 +655,13 @@ const ParkLayout& parkLayout(const StuntPark& park) {
                             }
                             return;
                         }
-                        if (behind>before) face({d,y-inset},{d,inset-y},piece.base+before,piece.base+behind);
-                        else face({d,inset-y},{d,y-inset},piece.base+behind,piece.base+before);
+                        if (behind>before) face({d,y},{d,-y},piece.base+before,piece.base+behind);
+                        else face({d,-y},{d,y},piece.base+behind,piece.base+before);
                     };
                     if (!piece.rim) { // The cage goes on behind that.
-                        step(line.front().d,-piece.base,line.front().z);
+                        step(line.front().d,-piece.base,line.front().z,true);
                         for (std::size_t i=1;i<line.size();++i) if (line[i].d==line[i-1].d) step(line[i].d,line[i-1].z,line[i].z);
-                        step(line.back().d,line.back().z,-piece.base);
+                        step(line.back().d,line.back().z,-piece.base,true);
                     }
                     if (!piece.across.empty() && piece.across.front().z<=0) continue;
                     const int count=std::max(1,int(std::ceil((line.back().d-line.front().d)/2.f)));
@@ -706,7 +730,7 @@ float surface(const ParkLayout& layout,const StuntPark& park,V2 p,V2* slope,floa
         V2 fall;
         const ParkPiece& piece=layout.pieces[std::size_t(id)];
         if (!piece.height(p,z,slope ? &fall : nullptr)) continue;
-        if (const float side=piece.local(p).y;std::abs(side)<piece.bore+1.5f && below<piece.base+2*piece.bore-.5f) {
+        if (const float side=piece.local(p).y;piece.bore>0 && std::abs(side)<piece.bore+1.5f && below<piece.base+2*piece.bore-.5f) {
             const float half=.86f*piece.bore;
             const float off=clamp(side,-half,half),drop=std::sqrt(piece.bore*piece.bore-off*off);
             z=piece.base+piece.bore-drop;

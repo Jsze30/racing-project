@@ -132,6 +132,10 @@ struct KeyMap {
         return FKey(FName(FString::ConstructFromPtrSize(name.data(), name.size())));
     }
     TArray<Bound> all;
+    TArray<Bound,TInlineAllocator<4>> carried; // Remapped pedals already down when a jump changed their keys.
+    bool carrying(const FKey& key) const {
+        return carried.ContainsByPredicate([&](const Bound& bound) {return bound.key==key;});
+    }
     FKey fireKey = unrealKey(Keys::FireKey), fireButton = unrealKey(Keys::FireButton);
     FKey gas, brake; // On the gamepad.
     Keys from;
@@ -167,7 +171,7 @@ struct KeyMap {
             return bound.key == key && (bound.places&Keys::Road);
         });
     }
-    // The music has no buttons on a controller, so its keys say nothing about what the player drives with.
+    // Keyboard music shortcuts leave the driver's controller hints in place.
     bool plays(const FKey& key, int place) const {
         return all.ContainsByPredicate([&](const Bound& bound) { return bound.key == key && (bound.places&place) && Music::owns(bound.action); });
     }
@@ -197,6 +201,18 @@ bool axisHeld(const APlayerController& pc, const FKey& key) {
     return std::abs(rawAxis(pc,key)) > dead;
 }
 
+// A trigger is bound by button name but drives a pedal through its analog axis.
+const FKey& pedalInput(const FKey& key) {
+    if (key==EKeys::Gamepad_RightTrigger) return EKeys::Gamepad_RightTriggerAxis;
+    if (key==EKeys::Gamepad_LeftTrigger) return EKeys::Gamepad_LeftTriggerAxis;
+    return key;
+}
+
+bool pedalHeld(const APlayerController& pc, const FKey& key) {
+    const FKey& source=pedalInput(key);
+    return source==key ? pc.IsInputKeyDown(key) : axisHeld(pc,source);
+}
+
 bool gameWindowActive(const UGameViewportClient* client) {
     const auto window = FSlateApplication::Get().GetActiveTopLevelWindow();
     return window && client && client->GetWindow() == window;
@@ -214,7 +230,8 @@ Controls readControls(APlayerController& pc, V2 look, const Game& game, const Ke
                       TConstArrayView<FInputKeyEventArgs> later = {}, TConstArrayView<FKey> taps = {}) {
     const Screen screen = game.screen;
     const bool shortcut = keyboardShortcut(pc);
-    auto held = [&](const FKey& key) {
+    const bool jumping=game.jumping() && screen==Screen::Drive;
+    const auto physical = [&](const FKey& key) {
         if (shortcut && !key.IsGamepadKey()) return false;
         if ((!game.paused() || screen==Screen::Photo) && menuKeys.Contains(key)) return false;
         // Before the first transition still due this frame, the key was in the opposite state.
@@ -222,6 +239,7 @@ Controls readControls(APlayerController& pc, V2 look, const Game& game, const Ke
             if (event.Key == key) return event.Event == IE_Released;
         return pc.IsInputKeyDown(key) || taps.Contains(key);
     };
+    const auto held = [&](const FKey& key) {return (!jumping || !map.carrying(key)) && physical(key);};
     const int place = screen==Screen::Photo ? Keys::Photo : Keys::Road;
     const auto down = [&](Action action) { return map.any(action, place, held); };
     auto axis = [&](const FKey& key) {
@@ -238,11 +256,15 @@ Controls readControls(APlayerController& pc, V2 look, const Game& game, const Ke
     };
     const auto pedal = [&](const FKey& bound, const FKey& standard) {
         const FKey& key = inspecting || screen==Screen::Photo ? standard : bound;
-        return key == EKeys::Gamepad_RightTrigger ? lever(axis(EKeys::Gamepad_RightTriggerAxis)) :
-               key == EKeys::Gamepad_LeftTrigger ? lever(axis(EKeys::Gamepad_LeftTriggerAxis)) : float(held(key));
+        const FKey& source=pedalInput(key);
+        return source==key ? float(physical(key)) : lever(axis(source));
     };
-    const float power = pedal(map.gas, EKeys::Gamepad_RightTrigger);
-    const float brake = pedal(map.brake, EKeys::Gamepad_LeftTrigger);
+    float power = jumping && map.carrying(map.gas) ? 0.f : pedal(map.gas, EKeys::Gamepad_RightTrigger);
+    float brake = jumping && map.carrying(map.brake) ? 0.f : pedal(map.brake, EKeys::Gamepad_LeftTrigger);
+    if (jumping) for (const auto& bound : map.carried) {
+        float& amount=bound.action==Action::Prev ? power : brake;
+        amount=std::max(amount,pedal(bound.key,bound.key));
+    }
     input.lookX = look.x;
     input.lookY = look.y;
     if (inspecting) {
@@ -267,15 +289,17 @@ Controls readControls(APlayerController& pc, V2 look, const Game& game, const Ke
     input.brake = backward ? 1.f : brake;
     input.lookBack = map.any(Action::LookBack, Keys::Road, held);
     input.reset = map.any(Action::Reset, Keys::Road, held);
-    if (flying) {
-        // W drives a rotorcraft forward but pulls a plane's nose up.
-        // Keep the stick's physical direction the same on both.
-        const bool pull=typed(rotor ? Action::Handbrake : Action::Nitro);
-        const bool push=typed(rotor ? Action::Nitro : Action::Handbrake);
-        const float pitch=-stick(axis(EKeys::Gamepad_LeftY),.085f,.96f);
+    // W pulls up in a plane or on a jump. A held pedal stays a pedal over the lip.
+    // W drives a rotorcraft forward, with the same physical stick direction.
+    const bool pull=jumping ? forward && !game.heldGas : flying && typed(rotor ? Action::Handbrake : Action::Nitro);
+    const bool push=jumping ? backward && !game.heldBrake : flying && typed(rotor ? Action::Nitro : Action::Handbrake);
+    const float pitch=flying || jumping ? -stick(axis(EKeys::Gamepad_LeftY),.085f,.96f) : 0.f;
+    if (flying || jumping) {
         input.pitch=pull || push ? float(pull)-float(push) : pitch;
         input.rudder=float(held(EKeys::E) || held(EKeys::Gamepad_RightShoulder))-
                      float(held(EKeys::Q) || held(EKeys::Gamepad_LeftShoulder));
+    }
+    if (flying) {
         input.nitro=held(EKeys::V) || held(EKeys::Gamepad_FaceButton_Bottom); // The afterburner.
         input.fire=held(map.fireKey) || held(map.fireButton);
         if (rotor) {
@@ -302,13 +326,8 @@ Controls readControls(APlayerController& pc, V2 look, const Game& game, const Ke
     // A resting trigger must not switch the keyboard to instantaneous steering.
     input.analog = input.pad = !left && !rightward && (game.gamepad || steer != 0 || power > 0 || brake > 0);
     input.pressed = held(EKeys::Gamepad_LeftThumbstick);
-    input.handbrake = map.any(Action::Handbrake, Keys::Road, held);
+    input.handbrake = !jumping && map.any(Action::Handbrake, Keys::Road, held);
     input.nitro = map.any(Action::Nitro, Keys::Road, held);
-    if (game.player.freeMotion() && game.mode()==Mode::Road) {
-        // Only a fresh press pitches the nose. W pushes it down, S pulls it up.
-        const bool push=forward && !game.heldGas, pull=backward && !game.heldBrake;
-        input.pitch=push || pull ? float(pull)-float(push) : -stick(axis(EKeys::Gamepad_LeftY), .2f, .96f);
-    }
     if (game.skipper.active && screen==Screen::Drive) {
         const auto trim = [&](const FKey& key) { return map.trims(key) && held(key); };
         const bool raise = trim(EKeys::E), lower = trim(EKeys::X);
@@ -594,7 +613,7 @@ struct FNightspanRuntime {
                 game.action(game.mapGoal() ? Action::Teleport : Action::ClearRoute);
                 return true;
             }
-            for (const auto action : {Action::ClearRoute, Action::Areas, Action::SetRoute, Action::Level, Action::Pin, Action::Fit}) {
+            for (const auto action : {Action::ClearRoute, Action::Areas, Action::SetRoute, Action::Level, Action::MapGarage, Action::Pin, Action::Fit}) {
                 if (!tapped(action)) continue;
                 game.action(action);
                 return true;
@@ -737,6 +756,9 @@ struct FNightspanRuntime {
     }
 
     void updateMenuKeys(APlayerController& pc, night::Screen before) {
+        keyMap.carried.RemoveAll([&](const KeyMap::Bound& bound) {
+            return !pedalHeld(pc,bound.key) || pc.WasInputKeyJustReleased(pedalInput(bound.key));
+        });
         menuKeys.RemoveAll([&](const FKey& key) {
             return key.IsAxis1D() ? !axisHeld(pc,key) :
                 !pc.IsInputKeyDown(key) || pc.WasInputKeyJustReleased(key);
@@ -747,7 +769,7 @@ struct FNightspanRuntime {
             for (const auto& bound : keyMap.all)
                 if (KeyMap::held(bound.action) && (bound.places&night::Keys::Road) && !bound.key.IsGamepadKey() && pc.IsInputKeyDown(bound.key))
                     menuKeys.AddUnique(bound.key);
-            if (game.pilot.active || game.skipper.active)
+            if (game.pilot.active || game.skipper.active || game.jumping())
                 for (const FKey& key : {EKeys::Q,EKeys::E})
                     if (pc.IsInputKeyDown(key)) menuKeys.AddUnique(key);
         }
@@ -777,6 +799,12 @@ struct FNightspanRuntime {
         }
     }
 
+    // A held handbrake must not yaw the car, nor a held rudder lock its wheels on landing.
+    void consumeRudder(const APlayerController& pc) {
+        for (const FKey& key : {EKeys::Q,EKeys::E,EKeys::Gamepad_LeftShoulder,EKeys::Gamepad_RightShoulder})
+            if (pc.IsInputKeyDown(key) && !keyMap.carrying(key)) menuKeys.AddUnique(key);
+    }
+
     // Entering is a return to driving from a menu. Changed says that it is with another kind of vehicle.
     void updateDriveKeys(APlayerController& pc, bool entering, bool changed) {
         using namespace night;
@@ -789,11 +817,20 @@ struct FNightspanRuntime {
                 if (bound.action==Action::Confirm && (bound.places&Keys::Menu) && pc.IsInputKeyDown(bound.key))
                     menuKeys.AddUnique(bound.key);
         }
-        const auto keys = flying ? game.keys.forFlight() : game.keys;
+        const bool jumping = driving && game.jumping();
+        if (entering && driving && !jumping) keyMap.carried.Reset();
+        const auto keys = flying ? game.keys.forFlight() : jumping ? game.keys.forJump() : game.keys;
         if (keyMap.from!=keys) keyMap.read(keys);
+        if (jumping) {
+            // A held trigger must not swallow a fresh W or S from the keyboard.
+            const auto carried=[&](const FKey& key){return pc.IsInputKeyDown(key) && !pc.WasInputKeyJustReleased(key);};
+            game.heldGas &= carried(EKeys::W) || carried(EKeys::Up);
+            game.heldBrake &= carried(EKeys::S) || carried(EKeys::Down);
+        }
         // The rudder, afterburner and trim keys can also change paint, move a pin or fly the photo camera.
         if (consume || (entering && driving && game.skipper.active))
             for (const FKey& key : {EKeys::Q,EKeys::E,EKeys::V}) if (pc.IsInputKeyDown(key)) menuKeys.AddUnique(key);
+        if (entering && jumping) consumeRudder(pc);
         if (!consume) return;
         // Browsing, zooming or confirming must not steer or rotate a jet on entry or resume.
         for (const auto& bound : keyMap.all)
@@ -803,6 +840,28 @@ struct FNightspanRuntime {
             if (pc.IsInputKeyDown(key)) menuKeys.AddUnique(key);
         for (const FKey& key : {EKeys::Gamepad_LeftX,EKeys::Gamepad_LeftY,EKeys::Gamepad_LeftTriggerAxis,EKeys::Gamepad_RightTriggerAxis})
             if (axisHeld(pc,key)) menuKeys.AddUnique(key);
+    }
+
+    void driveStep(APlayerController* driver, float delta, night::Controls input) {
+        using namespace night;
+        const bool jumping=game.jumping();
+        game.frame(delta,input);
+        if (!driver || jumping==game.jumping()) return;
+        // Swap bindings before the next input event, even if this was only part of a frame.
+        const auto previous=keyMap.all;
+        updateDriveKeys(*driver, false, false);
+        for (const auto& bound : previous) {
+            // Until release, keep a remapped pedal in its original role and suppress any other changed binding.
+            if (!(bound.places&Keys::Road) || menuKeys.Contains(pedalInput(bound.key)) || keyMap.carrying(bound.key) ||
+                !pedalHeld(*driver,bound.key) || keyMap.any(bound.action,Keys::Road,[&](const FKey& key){return key==bound.key;})) continue;
+            if (!jumping && (bound.action==Action::Prev || bound.action==Action::Next)) keyMap.carried.Add(bound);
+            else {
+                menuKeys.AddUnique(bound.key);
+                menuKeys.AddUnique(pedalInput(bound.key));
+            }
+        }
+        consumeRudder(*driver);
+        if (jumping) keyMap.carried.Reset();
     }
 
     bool acceptsInput() const {
@@ -868,10 +927,10 @@ struct FNightspanRuntime {
             (event.Event != IE_Pressed && event.Event != IE_Released)) return;
         const FKey& k = event.Key;
         // A quick tap on the guns, rudder, afterburner or boat trim can fit between two frames.
-        const bool flightButton=game.pilot.active && (k==EKeys::Q || k==EKeys::E || k==EKeys::V ||
-                                k==keyMap.fireKey || k==keyMap.fireButton || k==EKeys::Gamepad_FaceButton_Bottom ||
-                                k==EKeys::Gamepad_LeftShoulder || k==EKeys::Gamepad_RightShoulder);
-        if (flightButton || (game.skipper.active && keyMap.trims(k)) || keyMap.all.ContainsByPredicate([&](const KeyMap::Bound& bound) {
+        const bool rudder=(game.pilot.active || game.jumping()) && (k==EKeys::Q || k==EKeys::E ||
+                           k==EKeys::Gamepad_LeftShoulder || k==EKeys::Gamepad_RightShoulder);
+        const bool flightButton=game.pilot.active && (k==EKeys::V || k==keyMap.fireKey || k==keyMap.fireButton || k==EKeys::Gamepad_FaceButton_Bottom);
+        if (rudder || flightButton || (game.skipper.active && keyMap.trims(k)) || keyMap.all.ContainsByPredicate([&](const KeyMap::Bound& bound) {
                 return bound.key == k && (bound.places&night::Keys::Road) && KeyMap::held(bound.action) &&
                        (k.IsGamepadKey() ? bound.action == night::Action::Handbrake : bound.action != night::Action::Reset);
             })) {
@@ -919,7 +978,7 @@ struct FNightspanRuntime {
         if (game.binding || game.nameEntry || game.codeEntry || keyboardShortcut(pc)) return;
         const int place = game.place();
         for (const auto& bound : keyMap.all) {
-            if (!Music::owns(bound.action) || !(bound.places&place)) continue;
+            if (!Music::owns(bound.action) || !(bound.places&place) || (place==Keys::Road && menuKeys.Contains(bound.key))) continue;
             if (pc.WasInputKeyJustPressed(bound.key)) game.action(bound.action);
             if (!pc.IsInputKeyDown(bound.key)) continue;
             game.music.turning[0] += (bound.action==Action::MusicLouder) - (bound.action==Action::MusicQuieter);
@@ -1002,7 +1061,7 @@ struct FNightspanRuntime {
             if (!game.transmitter.name.empty()) transmitter.update(game,controls,true,0.f);
             // The room's clock is for the end of the whole frame.
             game.room.clock = clock-(duration-until);
-            game.frame(until-applied, controls);
+            driveStep(&driver, until-applied, controls);
             applied = until;
         };
         auto applyTap = [&](float until, TConstArrayView<FInputKeyEventArgs> later) {
@@ -1384,7 +1443,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
         }
         if (Driver && PlayerInput && AcceptInput) {
             // Focus loss or a phone can pause a flight between keyboard polls.
-            if (Game.pilot.active && Game.paused()) State.updateDriveKeys(*Driver, false, false);
+            if ((Game.pilot.active || Game.jumping()) && Game.paused()) State.updateDriveKeys(*Driver, false, false);
             const auto Platform = FSlateApplication::IsInitialized() ? FSlateApplication::Get().GetPlatformApplication() : nullptr;
             const bool Connected = State.transmitter.gamepad() || (Platform && Platform->IsGamepadAttached());
             if (!State.discardPadInput && (Connected || State.isDrivingReplay())) State.readPadAxes(*Driver);
@@ -1431,9 +1490,12 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
             } else if (!Game.paused() && OldScreen == Game.screen && WasMode==Game.mode()) {
                 const float BeforeKeys = Step;
                 Step = State.advanceToLastKey(*Driver, Look, Step, PreviousInput, Events, Input.gasTrigger);
-                // A release earlier in this frame can turn the final W or S into a fresh press.
-                if (Step < BeforeKeys && Game.player.freeMotion() && Game.mode()==night::Mode::Road)
-                    Input.pitch = readControls(*Driver, Look, Game, State.keyMap, State.menuKeys).pitch;
+                // A key release, takeoff or landing earlier in this frame can change the final bindings.
+                if (Step < BeforeKeys && Game.mode()==night::Mode::Road) {
+                    const bool GasTrigger=Input.gasTrigger;
+                    Input=readControls(*Driver, Look, Game, State.keyMap, State.menuKeys);
+                    Input.gasTrigger=GasTrigger;
+                }
             }
         }
         const auto ModeBeforePhone = Game.mode();
@@ -1444,7 +1506,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
             State.updateDriveKeys(*Driver, true, Changed);
         if (!State.isAutomated()) State.transmitter.update(Game, Input, PlayerInput && AcceptInput && !State.neutral && !WasPaused, DeltaSeconds);
         State.spotify.update(Game, AcceptInput, State.isAutomated());
-        Game.frame(Step, Input);
+        State.driveStep(Driver, Step, Input);
         if (State.updateNotice && !Game.paused() && Game.noticeTime <= 0) {
             Game.notify("Update available");
             State.updateNotice = false;

@@ -262,7 +262,7 @@ void groundTips(Canvas& c,const Game& game,V2 top,bool atHangar,bool returning) 
                        "Left stick   Fly      "+Hands(game).yaw+"   Yaw" :
                        key(Action::Nitro)+"   Forward      "+key(Action::Handbrake)+"   Back      "+Hands(game).steer+"   Roll      Q / E   Yaw";
         const auto stunts=!skyport::drone(plane.craft) || onPhone(game) ? std::string{} :
-            (game.filtered.stick ? "      SD + stick" : game.gamepad ? "      "+Hands(game).burner+" + stick" : "      V + direction")+std::string("   Flip / roll");
+            (game.filtered.stick || game.gamepad ? "      "+Hands(game).burner+" + stick" : "      V + direction")+std::string("   Flip / roll");
         tips(c,top,lift+"      "+fire+"   Fire"+(atHangar ? "      "+garageHint(game) : ""),fly+stunts);
         return;
     }

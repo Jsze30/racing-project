@@ -71,7 +71,7 @@ struct ParkPiece {
 };
 
 // A vertical face that stops a car. Its solid side lies behind the normal.
-struct ParkFace {V2 a,b; float low,high; V2 normal;};
+struct ParkFace {V2 a,b; float low,high; V2 normal; int piece=-1;}; // A pipe mouth keeps its owning piece.
 
 struct ParkTrack {
     std::vector<Frame> line; // A frame each `step` metres. X runs along, Y to the right and Z out of the surface.
@@ -82,11 +82,13 @@ struct ParkTrack {
     float thickness=.44f;    // Metres from the riding surface to the underside.
     Skin skin=Skin::Asphalt;
     std::uint32_t accent=0;
+    static constexpr float CurbHeight=.34f, CurbRun=6.f;
     bool walls=false;        // Curbs hold a car on it instead of letting it off at the sides.
     std::string_view label{};
     float length() const {return step*float(line.size()-1);}
     Frame middle(float s) const;
     Frame at(float s,float side) const; // On the surface.
+    void alignAxles(Frame& axes,const Frame& on,float s,float side,float wheelbase) const;
     float curlAt(float s) const;
     bool near(V3 p,float reach) const;
     // The nearest point of the surface, if it lies within reach. Pass a guess of the station, or a negative one for none.

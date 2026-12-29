@@ -1,4 +1,5 @@
 #include "NSGame.h"
+#include "NSPark.h"
 
 // The rider of a motorcycle after a crash: joints with weight, bones that keep their length, limits as in a real body, and
 // muscles that try to reach a pose. The world moves the joints, the muscles only answer.
@@ -411,11 +412,20 @@ void ride(Vehicle& v,const Vehicle& previous,const City& city,std::span<const st
     // so riding up the wall doesn't register as a head-on impact.
     V3 incoming=previous.velocity;
     if (previous.onLoop()) {
-        const Frame before=previous.body();
-        incoming=v.body().vector({dot(incoming,before.x),dot(incoming,before.y),dot(incoming,before.z)});
+        Frame before=previous.body(),after=v.body();
+        // On a flare the body pitches with the chord while the stored velocity follows the section.
+        if (previous.track==v.track && v.track!=Vehicle::Cage) if (const StuntPark* park=stuntParkAt(v.p)) {
+            const ParkTrack& track=parkLayout(*park).tracks[std::size_t(v.track)];
+            if (track.curlAt(previous.trackAt)!=track.curlAt(v.trackAt)) {
+                before=track.at(previous.trackAt,previous.trackSide);
+                after=track.at(v.trackAt,v.trackSide);
+            }
+        }
+        incoming=after.vector({dot(incoming,before.x),dot(incoming,before.y),dot(incoming,before.z)});
     }
-    // A net gives way and a slope turns the way down into the way along. Neither throws anybody off.
-    const bool soft=v.netted || (previous.freeMotion() && !v.freeMotion() && stuntParkAt(v.p));
+    // A flaring track turns the velocity into its launch direction. Only a real blow can throw the rider here.
+    const bool launch=previous.onLoop() && previous.track!=Vehicle::Cage && v.freeMotion() && !v.tumbling && v.crashDelta==0;
+    const bool soft=v.netted || launch || (previous.freeMotion() && !v.freeMotion() && stuntParkAt(v.p));
     const V2 change=soft ? V2{} : (incoming-v.velocity).xy(),lost=unit(change)*std::max(0.f,len(change)-14*dt),nose=dir(v.yaw);
     r.blow=r.blow*std::exp(-dt/.12f)+V3{lost,0};
     // Settle back into the chosen riding position after a bump. Deliberate

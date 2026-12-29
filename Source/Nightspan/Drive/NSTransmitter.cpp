@@ -295,21 +295,53 @@ void Transmitter::drive(Game& game, Controls& input, bool focused, float silence
     }
     // A saved road switch may be on the elevator or rudder. Reserve all
     // four stick channels in flight, including taps queued between frames.
-    const auto available=[&](Use use) {return !game.pilot.active || flightSwitch(use);};
-    if (std::exchange(cameraTap,false) && available(Camera)) game.action(Action::Camera);
-    if (std::exchange(repairTap,false) && available(Repair)) game.action(Action::Repair);
-    if (!game.pilot.active || flightBrake()) input.handbrake |= armBrake && down[Handbrake];
-    else tapped=false;
-    input.lookBack |= available(LookBack) && on[LookBack];
-    input.nitro |= game.pilot.active && available(Nitro) && on[Nitro];
-    input.reset |= available(Reset) && amount(Reset)>.6f;
+    const bool complete=std::ranges::all_of(flightAxes,[&](int i){return i>=0 && i<int(now.size());});
+    const bool jumping=game.jumping() && complete;
+    const bool flying=game.pilot.active || jumping;
+    const auto [roll,pitch,throttle,yaw]=flightAxes;
     const auto stick=[&](int axis,float dead=.035f) {
         const float v=2*now[axis]-1;
         return std::copysign(sat((std::abs(v)-dead)/(.975f-dead)),v);
     };
+    // A pedal on CH2 or CH4 stays a pedal over the lip. Conversely, a stick used
+    // for pitch or yaw must not brake, accelerate or trip a switch on touchdown.
+    const bool crossing=std::exchange(inJump,jumping)!=jumping;
+    if (!complete || game.mode()!=Mode::Road) heldAcrossJump=0;
+    else if (jumping || crossing || heldAcrossJump) {
+        for (int i=0;i<Count;++i) {
+            const int axis=layout[i].index;
+            if (axis!=roll && axis!=pitch && axis!=yaw) continue;
+            if (i==Steering && axis==roll) continue;
+            const unsigned bit=1u<<i;
+            const bool held=heldAcrossJump&bit;
+            // Returning to the original mode without ever centering restores the original role.
+            if (stick(axis)==0) heldAcrossJump&=~bit;
+            else if (crossing) heldAcrossJump^=bit;
+            // switches() can queue a toggle on either edge, even between two polls.
+            if (jumping || crossing || held) on[i]=false;
+        }
+    }
+    const auto held=[&](Use use){return (heldAcrossJump&(1u<<use))!=0;};
+    const auto available=[&](Use use) {return !held(use) && (!flying || flightSwitch(use));};
+    if (std::exchange(cameraTap,false) && available(Camera)) game.action(Action::Camera);
+    if (std::exchange(repairTap,false) && available(Repair)) game.action(Action::Repair);
+    if (!held(Handbrake) && (!flying || flightBrake())) input.handbrake |= armBrake && down[Handbrake];
+    else tapped=false;
+    input.lookBack |= available(LookBack) && on[LookBack];
+    input.nitro |= available(Nitro) && on[Nitro];
+    input.reset |= available(Reset) && amount(Reset)>.6f;
+    if (game.pilot.active && !complete) return;
+    const auto flightStick=[&](int axis) {
+        if (!flying) return 0.f;
+        for (int i=0;heldAcrossJump && i<Count;++i)
+            if ((heldAcrossJump&(1u<<i)) && layout[i].index==axis) return 0.f;
+        return stick(axis);
+    };
+    const float bank=flightStick(roll), pull=-flightStick(pitch), rudder=flightStick(yaw);
+    // Use the phone's initial tilt threshold only to decide who flies.
+    const bool steering=flying && input.tilt ? std::abs(input.steer)>=.08f : input.steer!=0;
+    const bool axesInUse=steering || (flying && (input.pitch!=0 || input.rudder!=0));
     if (game.pilot.active) {
-        if (std::ranges::any_of(flightAxes,[&](int i){return i<0 || i>=int(now.size());})) return;
-        const auto [roll,pitch,throttle,yaw]=flightAxes;
         const bool rotor=skyport::rotorcraft(game.pilot.plane.craft);
         const float collective=rotor ? stick(throttle,.075f) : 0.f;
         const float lever=rotor ? .5f*(1+collective) : sat((now[throttle]-.035f)/.94f);
@@ -330,14 +362,9 @@ void Transmitter::drive(Game& game, Controls& input, bool focused, float silence
             active=flightLever==Raised;
             flightLever=lever;
         }
-        const float bank=stick(roll), pull=-stick(pitch), rudder=stick(yaw);
-        // Use the phone's initial tilt threshold only to decide who flies.
-        // Small corrections still reach the jet while the radio is idle.
-        const bool steering=input.tilt ? std::abs(input.steer)>=.08f : input.steer!=0;
         // Shift brakes over the current sticks. Only the phone's brake takes
         // flight control away from an active radio on its own.
-        const bool keys=steering || input.pitch!=0 || input.rudder!=0 || input.throttle>0 ||
-                        (input.brake>0 && (!active || input.tilt));
+        const bool keys=axesInUse || input.throttle>0 || (input.brake>0 && (!active || input.tilt));
         if (keys) active=false;
         else if (std::abs(lever-flightLever)>.012f || bank!=0 || pull!=0 || rudder!=0) active=true;
         if (keys || active) flightLever=lever;
@@ -356,13 +383,19 @@ void Transmitter::drive(Game& game, Controls& input, bool focused, float silence
     }
     // AETR elevator is the spring-loaded vertical axis of the right stick.
     // A custom binding on that channel takes priority, e.g. a separate brake.
-    const int pitch=flightAxes[1];
     // It leans a bike and trims a boat that has left the water.
-    if ((game.skipper.active || spec(game.player.model).bike || game.player.freeMotion()) && input.pitch==0 && pitch>=0 && pitch<int(now.size()) &&
+    if (!jumping && (game.skipper.active || spec(game.player.model).bike || game.jumping()) && input.pitch==0 && pitch>=0 && pitch<int(now.size()) &&
         std::ranges::none_of(layout,[&](const Input& source){return source.index==pitch;}))
         input.pitch=-stick(pitch);
     std::array<float,2> pedals{amount(Gas),amount(Brake)};
     for (int i=0; i<2; ++i) {
+        // Keep CH3's driving range on a jump. A remapped pedal must not share a flight axis.
+        const Use use=i==0 ? Gas : Brake;
+        const int source=layout[use].index;
+        if (jumping!=held(use) && (source==roll || source==pitch || source==yaw)) {
+            pedals[i]=0;
+            continue;
+        }
         // A throttle stick stays where it was left, so it has to come back once before it drives.
         live[i] = live[i] || pedals[i]==0.f;
         if (!live[i]) pedals[i] = 0;
@@ -372,20 +405,23 @@ void Transmitter::drive(Game& game, Controls& input, bool focused, float silence
         const float rest = layout[Gas].rest;
         game.notify(rest>.2f && rest<.8f ? "Bring the gas stick back to the middle" : "Bring the gas stick back to start");
     }
-    const float steer = amount(Steering);
-    input.nitro |= on[Nitro];
+    const float steer = jumping ? bank : held(Steering) ? 0.f : amount(Steering);
     // Whoever takes the keys drives with them until a stick moves again.
-    if (input.steer!=0 || input.throttle>0 || input.brake>0) {
+    if (axesInUse || input.throttle>0 || input.brake>0) {
         active = false;
         return;
     }
     // A real neutral sample can precede the first movement that gives the radio control.
     const Input& gas = layout[Gas];
     input.gasStick = live[0] && gas.valid(false) && gas.index<axes && gas.index<int(now.size());
-    if (std::abs(steer)>.03f || pedals[0]>0 || pedals[1]>0) active = true;
+    if (std::abs(steer)>.03f || bank!=0 || pull!=0 || rudder!=0 || pedals[0]>0 || pedals[1]>0) active = true;
     if (!active) return;
     if (pedals[0]>0) input.gasTrigger = false;
     input.steer = steer;
+    if (jumping) {
+        input.pitch=pull;
+        input.rudder=rudder;
+    }
     input.throttle = pedals[0];
     input.brake = pedals[1];
     input.tilt = false;

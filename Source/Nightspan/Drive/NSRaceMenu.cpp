@@ -9,21 +9,23 @@ float raceBand(Canvas& c,const Game& game,V2 head,float pane);
 std::string raceResult(const Game& game);
 void plate(Canvas& c,V2 at,V2 size,RGB color,float alpha);
 std::string ordinal(int place);
+std::string raceSplit(float finish,float reference);
+float nearestFinish(const Race& race);
 
 namespace {
 constexpr RGB Ink=0x0d1219, Paper=0xf8fbff, Silver=0xccd4de, Cyan=0x8cf4ec, Yellow=0xffdc58, Coral=0xff8064, Amber=0xffb567;
 constexpr auto Bold=Typeface::Emphasis, Display=Typeface::Display;
 #include "NSGlyphs.inl"
 
-float textWidth(std::string_view text,float size,Typeface face) {
+float textWidth(std::string_view text,float size,Typeface face,int fallback=800) {
     int advance=0;
     for (unsigned char ch:text)
-        if ((ch&0xc0)!=0x80) advance+=ch>=32 && ch<127 ? GlyphAdvance[int(face)][ch-32] : 800;
+        if ((ch&0xc0)!=0x80) advance+=ch>=32 && ch<127 ? GlyphAdvance[int(face)][ch-32] : fallback;
     return .00084f*advance*size;
 }
 
-float fit(std::string_view text,float size,float width,Typeface face) {
-    return std::min(size,width/std::max(.001f,textWidth(text,1,face)));
+float fit(std::string_view text,float size,float width,Typeface face,int fallback=800) {
+    return std::min(size,width/std::max(.001f,textWidth(text,1,face,fallback)));
 }
 
 // Reduce the street network and the course at their actual display scale.
@@ -987,7 +989,8 @@ struct Board {
             if (in!=(b==Player || race.rivals[b].placed())) return in;
             const auto& p=progress(a);
             const auto& q=progress(b);
-            if (p.finish>0) return q.finish<=0 || p.finish<q.finish;
+            // Only a strictly quicker time beats the player, as in rank().
+            if (p.finish>0) return q.finish<=0 || (a==Player ? p.finish<=q.finish : p.finish<q.finish);
             return q.finish<=0 && p.distance>q.distance+margin;
         };
         for (int i=1;i<Race::Field;++i)
@@ -995,11 +998,12 @@ struct Board {
         for (int i=0;i<Race::Field;++i) {
             const int id=order[i];
             const float done=progress(id).finish>0 ? 1.f : 0.f;
-            row[id]=reset ? float(i) : lerp(row[id],float(i),1-std::exp(-9*dt));
             home[id]=reset ? done : lerp(home[id],done,1-std::exp(-7*dt));
-            // Names never cross in sight. A row leaves, travels and returns at its new place.
-            const float settled=std::abs(row[id]-i)<.25f ? 1.f : 0.f;
-            clear[id]=reset ? 1 : lerp(clear[id],settled,1-std::exp(-(settled>0 ? 12 : 30)*dt));
+            // Ease in from the old direction, leaving a full line between approaching rows.
+            constexpr float travel=.16f;
+            const float shift=reset ? 0.f : clamp(row[id]-i,-travel,travel)*std::exp(-12*dt);
+            row[id]=float(i)+shift;
+            clear[id]=1-std::abs(shift)/travel;
         }
     }
 };
@@ -1008,6 +1012,8 @@ void finishers(Canvas& c,const Game& game,V2 p,float height) {
     const Race& race=game.race;
     static Board board;
     board.update(race);
+    constexpr float nameLeft=32,timeRight=PanelWidth-68,splitLeft=timeRight+10;
+    const auto top=[&](float size) {return .5f*height+4-.775f*size;}; // A common baseline.
     const auto strength=[&](int id){return lerp(.5f,1.f,board.home[id]);};
     for (int i=0;i<race.field();++i) {
         const int id=board.order[i];
@@ -1022,16 +1028,22 @@ void finishers(Canvas& c,const Game& game,V2 p,float height) {
         const V2 at=p+V2{0,board.row[id]*height};
         const float alpha=strength(id)*board.clear[id];
         if (you) plate(c,at-V2{Inset,0},{RaceWidth,height},Yellow,1);
-        const float base=.5f*height;
-        c.text(p+V2{28,i*height+base-10},std::to_string(i+1),18,you ? Ink : Silver,Align::Right,strength(id),Display);
-        c.text(at+V2{46,base-10},name,fit(name,18,PanelWidth-150,face),color,Align::Left,alpha,face);
-        const V2 score=at+V2{PanelWidth-14,base-10};
-        if (progress.finish>0)
-            c.text(score,you ? raceTime(progress.finish) : raceSplit(progress.finish-race.player.finish),18,color,Align::Right,
-                   board.home[id]*board.clear[id],Display);
-        else if (race.craft) {
+        c.text(p+V2{18,i*height+top(18)},std::to_string(i+1),18,you ? Ink : Silver,Align::Right,strength(id),Display);
+        const std::string time=raceTime(progress.finish);
+        // Allow for the widest letter in a friend's name (Œ), outside the ASCII advances.
+        const float size=fit(name,18,timeRight-nameLeft-12-textWidth(time,18,Display),face,1120);
+        c.text(at+V2{nameLeft,top(size)},name,size,color,Align::Left,alpha,face);
+        if (progress.finish>0) {
+            const float fade=board.home[id]*board.clear[id];
+            c.text(at+V2{timeRight,top(18)},time,18,color,Align::Right,fade,Display);
+            if (!you) {
+                const std::string split=raceSplit(progress.finish,race.player.finish);
+                const float small=fit(split,14,PanelWidth-splitLeft,Display);
+                c.text(at+V2{splitLeft,top(small)},split,small,friendly ? color : Silver,Align::Left,fade,Display);
+            }
+        } else if (race.craft) {
             const float left=race.craft->length()*race.craft->laps-progress.distance;
-            c.text(score,distanceLabel(left)+" left",17,color,Align::Right,alpha,face);
+            c.text(at+V2{PanelWidth-14,top(17)},distanceLabel(left)+" left",17,color,Align::Right,alpha,face);
         }
     }
 }
@@ -1051,10 +1063,8 @@ void results(Canvas& c,const Game& game) {
     if (!race.solo()) c.note=raceTime(finish);
     std::vector<Stat> list;
     if (!tag && !alone && race.place>1) {
-        // The next place up is the one within reach. The table has all the others.
-        float above=0;
-        for (const auto& r:race.rivals) if (r.progress.finish<=finish) above=std::max(above,r.progress.finish);
-        if (above>0) list.push_back({race.place==2 ? "To the win" : "To "+ordinal(race.place-1),raceSplit(finish-above),Coral});
+        const float above=nearestFinish(race);
+        if (above>0) list.push_back({race.place==2 ? "To the win" : "To "+ordinal(race.place-1),raceSplit(finish,above),Coral});
     }
     if (race.endless() && race.mode==Race::Mode::Escape) list.push_back({"Hunters",std::to_string(race.pack)});
     if (const auto& laps=race.player.splits; !tag && laps.size()>1)
@@ -1063,11 +1073,11 @@ void results(Canvas& c,const Game& game) {
     // Nothing is kept with friends. An escape is over at the time limit, which leaves nothing to beat.
     const bool kept=!race.event && (race.endless() || !tag || race.tagged);
     const bool better=race.record && race.best>0 && kept;
-    const std::string gain=!better ? "" : race.endless() && race.mode==Race::Mode::Chase ? "+"+std::to_string(race.caught-int(race.best)) : raceSplit(finish-race.best);
+    const std::string gain=!better ? "" : race.endless() && race.mode==Race::Mode::Chase ? "+"+std::to_string(race.caught-int(race.best)) : raceSplit(finish,race.best);
     const bool lost=race.mode==Race::Mode::Chase && !race.tagged;
     if (race.best>0 && !race.record && (kept || lost))
         // Longer is better on the run, where a minus would read like a gain.
-        list.push_back(lost || race.endless() || race.mode==Race::Mode::Escape ? Stat{"Your best",count(race.best)} : Stat{"To your best",raceSplit(finish-race.best),Coral});
+        list.push_back(lost || race.endless() || race.mode==Race::Mode::Escape ? Stat{"Your best",count(race.best)} : Stat{"To your best",raceSplit(finish,race.best),Coral});
     else if (race.record && kept && !better) list.push_back({"Your best","New",Cyan});
     const float stats=list.empty() && !better ? 0.f : 66.f;
     const V2 size{RaceWidth,ResultHead+16+stats+table+buttons+Inset};

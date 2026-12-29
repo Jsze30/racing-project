@@ -12,12 +12,12 @@ extern "C" {
 
 // What there is to touch in the picture: the menu with its title, then a line for each button that has a name.
 // Names of friends, of this Mac and of places have none.
-static std::string describe(const Game& game, const Canvas& seen) {
+static std::string describe(const Game& game, const Canvas& seen, bool noseControls) {
     constexpr std::size_t Most = 4000;
     std::string text = seen.screen==Screen::Drive ? "" : "menu";
     text.reserve(1024);
-    // On the road there is no title. In a plane or boat it tells the phone what to call its buttons.
-    const Mode craft = seen.screen==Screen::Drive ? game.mode() : Mode::Road;
+    // The phone already has Nose down / Nose up in place of Handbrake / Nitro on a plane.
+    const Mode craft = seen.screen!=Screen::Drive ? Mode::Road : noseControls ? Mode::Plane : game.mode();
     ((text += '\t') += craft==Mode::Plane ? "Plane" : craft==Mode::Boat ? "Boat" : std::string_view(seen.title)) += '\t';
     text += seen.note;
     const Canvas::Button* main = nullptr;
@@ -46,7 +46,7 @@ static std::string describe(const Game& game, const Canvas& seen) {
 void PhoneController::close() {
     if (link) nightspan_phone_close(link);
     link = nullptr;
-    acknowledged = 0;
+    acknowledged = lastButtons = noseButtons = 0;
     armed = started = away = false;
 }
 
@@ -78,6 +78,7 @@ void PhoneController::update(Game& game, const Canvas& seen, Controls& input, bo
         }
         input = {};
         armed = false;
+        lastButtons = noseButtons = 0;
     };
     // Send a small speed/gear readout, never positions or account data.
     using Byte = std::uint8_t;
@@ -86,14 +87,17 @@ void PhoneController::update(Game& game, const Canvas& seen, Controls& input, bo
     const bool resumable=(game.screen==Screen::Pause && game.eventSelection<0) ||
         (game.screen==Screen::Race && game.race.active && !game.race.finished() && !game.joining() && !game.awaiting());
     const Byte mode = !focused ? 3 : pairing ? 0 : !game.paused() ? 1 : resumable ? 2 : 4;
-    // The button for the nitro pitches a plane, so there it is never empty.
-    const float bottle = craft==Mode::Plane ? 1.f : craft==Mode::Boat ? game.skipper.boat.nitro : game.player.nitro;
+    // Keep the phone's nose buttons until release. Relabeling a held Nose up as Nitro
+    // would make the phone send full gas at touchdown even with the gas pedal released.
+    const bool flying = craft==Mode::Plane || game.jumping();
+    const bool noseControls = flying || (craft==Mode::Road && noseButtons!=0);
+    const float bottle = noseControls ? 1.f : craft==Mode::Boat ? game.skipper.boat.nitro : game.player.nitro;
     const Byte charge = bottle>.03f ? Byte(std::lround(clamp(bottle,0.f,1.f)*255.f)) : 0;
     const int gear = craft==Mode::Road ? game.player.gear : craft==Mode::Boat && game.skipper.boat.power<0 ? 0 : 1;
     // The picture is from before the keys of this frame.
     const bool current = seen.width>0 && seen.screen==game.screen;
     if (current && phone.phase==Phone::Paired) {
-        const auto text = describe(game,seen);
+        const auto text = describe(game,seen,noseControls);
         nightspan_phone_show(link,text.data(),text.size());
     }
     const Byte display[]{mode, Byte(std::max(0,gear)), Byte(speed), Byte(speed>>8), acknowledged, charge};
@@ -127,7 +131,7 @@ void PhoneController::update(Game& game, const Canvas& seen, Controls& input, bo
         const auto steer = std::int16_t(sample[2] | (sample[3]<<8));
         const float turn = clamp(float(steer)/32767.f,-1.f,1.f)*weight;
         // A paired phone lying still shouldn't take the flight controls from a radio or keyboard.
-        if (game.pilot.active && !game.filtered.tilt && std::abs(turn)<.08f) return;
+        if (flying && !game.filtered.tilt && std::abs(turn)<.08f) return;
         input.steer = turn;
         input.analog = input.tilt = true;
     };
@@ -153,7 +157,9 @@ void PhoneController::update(Game& game, const Canvas& seen, Controls& input, bo
     moved[0] = word(10);
     moved[1] = word(12);
     spread = sample[14];
-    const bool handbrake=(sample[6] & 0x80)!=0, nitro=(sample[6] & 0x40)!=0;
+    constexpr Byte Handbrake=0x80, Nitro=0x40;
+    const Byte buttons=sample[6] & (Handbrake|Nitro);
+    const bool handbrake=(buttons & Handbrake)!=0, nitro=(buttons & Nitro)!=0;
     sample[6]&=0x3f;
     const bool released = !sample[4] && !sample[5] && !handbrake && !nitro;
     if (sample[6] && sample[7] != acknowledged) {
@@ -204,24 +210,33 @@ void PhoneController::update(Game& game, const Canvas& seen, Controls& input, bo
     }
     input.lookBack |= (sample[15] & 0x40)!=0;
     input.reset |= (sample[15] & 0x20)!=0;
-    if (game.pilot.active) {
+    // Only a press begun in a jump can pitch it. Keep that press off the brakes and nitro after landing.
+    noseButtons &= buttons;
+    if (craft==Mode::Road && noseControls) noseButtons |= buttons & ~lastButtons;
+    lastButtons = buttons;
+    if (flying) {
         input.tilt = !piloting && (input.tilt || !released);
+        const Byte nose=game.pilot.active ? buttons : noseButtons;
+        if (input.pitch==0) input.pitch = float((nose & Nitro)!=0)-float((nose & Handbrake)!=0);
+    }
+    if (game.pilot.active) {
         const bool rotor=skyport::rotorcraft(game.pilot.plane.craft);
         input.takeoff |= nitro && !rotor && game.pilot.taxiing();
-        if (input.pitch==0) input.pitch = float(nitro)-float(handbrake);
         input.brake = std::max(input.brake, sample[5]/255.f);
-        // The phone sends full gas while Nitro is held, including during a pull-up.
         if (input.brake>0 || input.handbrake) input.throttle = 0;
         else if (!rotor || !nitro) input.throttle = std::max(input.throttle, sample[4]/255.f);
         return;
     }
-    input.handbrake |= handbrake;
-    input.nitro |= nitro;
-    if (sample[4] || sample[5]) {
+    input.handbrake |= handbrake && !(noseButtons & Handbrake);
+    const bool boost = nitro && !(noseButtons & Nitro);
+    input.nitro |= boost;
+    // The phone stops including gas with Nitro as soon as it shows the nose controls.
+    const float gas = noseControls && boost ? 1.f : sample[4]/255.f;
+    if (gas>0 || sample[5]) {
         // Keep both pedals so holding Gas and Brake together can start
         // a burnout near a standstill. At speed, braking takes priority.
         input.brake = std::max(input.brake, sample[5]/255.f);
-        input.throttle = std::max(input.throttle, sample[4]/255.f);
+        input.throttle = std::max(input.throttle, gas);
         input.directional = true;
     }
 }

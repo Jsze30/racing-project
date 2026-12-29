@@ -7,6 +7,7 @@ class PhoneController {
     PhoneLink* link=nullptr;
     std::uint8_t acknowledged=0;
     bool armed=false,started=false,away=false,dragging=false;
+    std::uint8_t lastButtons=0,noseButtons=0; // Keep each thumb's role from press to release across a jump.
     int moved[2]{};
     std::uint8_t spread=0;
     void close();
